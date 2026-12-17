@@ -156,6 +156,59 @@ def test_notices_template_and_snapshot_cover_five():
         assert marker in snapshot, marker
 
 
+def test_module_registration_fields_complete():
+    """审计：14 模块 license/notice/port_type 登记齐全且与实盘一致。
+
+    license_file 必填且指向本家 LICENSE.txt；notice_file 显式登记：
+    本家有 NOTICE.txt（Apache 两家）则指向它，无（MIT 三家）则为
+    null，绝不缺字段含糊。port_type 必填（设计移植/行为移植/重写）。
+    """
+    for family in FAMILIES:
+        pkg = ROOT / "src" / "integrations" / family
+        for module in _family_sbom(family)["modules"]:
+            assert module["license_file"].startswith(
+                f"src/integrations/{family}/LICENSE.txt"), module
+            assert "notice_file" in module, module
+            if (pkg / "NOTICE.txt").is_file():
+                assert module["notice_file"].startswith(
+                    f"src/integrations/{family}/NOTICE.txt"), module
+            else:
+                assert module["notice_file"] is None, module
+            assert module["port_type"], module
+
+
+def test_wired_into_matches_actual_importers():
+    """审计：wired_into 与实盘 import 一致，不多报不少报。
+
+    实盘 import 方（src/ 下、移植包外）必须全部登记在 wired_into；
+    wired_into 非 null 必须真有 import 方；wired_into 为 null 必须
+    真无 import 方。company_space_api 是经 email_policy 的间接
+    端点登记，允许登记但不直接 import。
+    """
+    src_texts = {
+        str(p.relative_to(ROOT)): p.read_text(
+            encoding="utf-8", errors="ignore")
+        for p in (ROOT / "src").rglob("*.py")
+    }
+    indirect_ok = {"src/gateway/company_space_api.py"}
+    for family in FAMILIES:
+        for module in _family_sbom(family)["modules"]:
+            stem = Path(module["jarvis_path"]).stem
+            needle = f"integrations.{family}.{stem}"
+            importers = {
+                path for path, text in src_texts.items()
+                if needle in text
+                and not path.startswith(f"src/integrations/{family}/")
+            }
+            wired = set(module["wired_into"] or [])
+            assert importers <= wired, (module["jarvis_path"], importers)
+            assert wired - indirect_ok <= importers, (
+                module["jarvis_path"], wired, importers)
+            if module["wired_into"] is None:
+                assert not importers, (module["jarvis_path"], importers)
+                assert module["wiring_status"] == "unwired", module
+
+
 def test_openclaw_package_docstring_current():
     """审计小项：OpenClaw 包 docstring 不再声称未接线/只有首模块。"""
     text = (ROOT / "src" / "integrations" / "openclaw" / "__init__.py") \

@@ -19,6 +19,9 @@ localStorage 只留作离线缓存，首次把已有的本地数据迁移一次�
   ``POST /group-chats/{id}/archive|restore|leave|rejoin``、
   ``DELETE /group-chats/{id}``（解散）
 - ``POST /migrate``：浏览器本地快照一次性并入后端（幂等，updated_at 新的赢）
+- ``GET /layout-config``：三区布局只读配置/解析（F 线 Rakazo
+  layout_ratios 真接线；flag ``JARVIS_RAKAZO_LAYOUT_ENABLED`` 默认关，
+  关时只回 ``enabled=false`` 且 config/layout 为 null，现行布局不变）
 """
 
 from __future__ import annotations
@@ -590,6 +593,99 @@ def _bot_paused(bot_id: str) -> bool:
     except Exception:  # noqa: BLE001 - 暂停态读失败不拖垮列表
         logger.warning("bot paused lookup failed: %s", bot_id, exc_info=True)
         return False
+
+
+@router.get("/layout-config")
+def workbench_layout_config(
+    viewport_width: Optional[int] = Query(
+        default=None, ge=1, le=100000,
+        description="视口宽（px）；给了才附三区解析结果",
+    ),
+    roster_width: Optional[int] = Query(
+        default=None, ge=1, le=100000,
+        description="拖拽后的左栏宽（px），服务端按契约夹到 256-480",
+    ),
+    roster_collapsed: bool = Query(default=False),
+    panel_width: int = Query(default=384, ge=1, le=100000),
+    panel_open: bool = Query(default=True),
+    context: AccountContext = Depends(require_account_principal),
+) -> Dict[str, Any]:
+    """三区布局只读配置（Rakazo layout_ratios 后端真接线）。
+
+    纯呈现算术的只读下发：不读不写任何员工/Session 状态。flag
+    ``JARVIS_RAKAZO_LAYOUT_ENABLED`` 默认关——关时只回
+    ``enabled=false``、config/layout 均为 null，调用方维持现行布局
+    不变；开时回契约常量，给了 viewport_width 再附 resolve_layout
+    的解析结果（面板先 overlay、左栏后折叠、聊天不低于 320 地板）。
+    """
+    from ..integrations.rakazo.layout_ratios import (
+        CHAT_MIN_WIDTH,
+        ENABLED_ENV,
+        MOBILE_BREAKPOINT,
+        PANEL_DEFAULT_WIDTH,
+        ROSTER_COLLAPSED_WIDTH,
+        ROSTER_DEFAULT_WIDTH,
+        ROSTER_MAX_WIDTH,
+        ROSTER_MIN_WIDTH,
+        RakazoLayoutDisabled,
+        layout_enabled,
+        resolve_layout,
+    )
+
+    if not layout_enabled():
+        return {
+            "enabled": False,
+            "feature_flag": ENABLED_ENV,
+            "config": None,
+            "layout": None,
+        }
+    layout = None
+    if viewport_width is not None:
+        try:
+            resolved = resolve_layout(
+                viewport_width,
+                roster_width=roster_width,
+                roster_collapsed=roster_collapsed,
+                panel_width=panel_width,
+                panel_open=panel_open,
+            )
+        except RakazoLayoutDisabled:
+            return {
+                "enabled": False,
+                "feature_flag": ENABLED_ENV,
+                "config": None,
+                "layout": None,
+            }
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=422,
+                detail={"code": "invalid_layout_input",
+                        "message": str(exc)},
+            ) from exc
+        layout = {
+            "mode": resolved.mode,
+            "roster_width": resolved.roster_width,
+            "roster_overlay": resolved.roster_overlay,
+            "panel_width": resolved.panel_width,
+            "panel_inline": resolved.panel_inline,
+            "panel_overlay": resolved.panel_overlay,
+            "chat_width": resolved.chat_width,
+            "chat_meets_min": resolved.chat_meets_min,
+        }
+    return {
+        "enabled": True,
+        "feature_flag": ENABLED_ENV,
+        "config": {
+            "roster_default_width": ROSTER_DEFAULT_WIDTH,
+            "roster_min_width": ROSTER_MIN_WIDTH,
+            "roster_max_width": ROSTER_MAX_WIDTH,
+            "roster_collapsed_width": ROSTER_COLLAPSED_WIDTH,
+            "panel_default_width": PANEL_DEFAULT_WIDTH,
+            "chat_min_width": CHAT_MIN_WIDTH,
+            "mobile_breakpoint": MOBILE_BREAKPOINT,
+        },
+        "layout": layout,
+    }
 
 
 @router.get("/bots")

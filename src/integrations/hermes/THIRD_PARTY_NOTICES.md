@@ -111,4 +111,9 @@ reuse Nous Research's registered client credentials.
 - JARVIS_HERMES_SKILL_DRAFT_ENABLED (default OFF) gates only
   create_skill_draft and the skill-install-preview advisory scan;
   rollback of that preview wiring = unset it, as recorded above.
+- Third live path (audit completion): POST /learn/drafts in
+  src/gateway/skills.py also calls parse_skill_markdown
+  unconditionally for frontmatter pre-parsing; format errors fall
+  through to the draft-chain validation above. This path is not
+  gated by JARVIS_HERMES_SKILL_DRAFT_ENABLED either.
 - License/NOTICE unchanged; no new dependencies.

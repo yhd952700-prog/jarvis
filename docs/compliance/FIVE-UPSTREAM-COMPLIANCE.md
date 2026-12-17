@@ -11,7 +11,7 @@
 ## Hermes Agent (NousResearch/hermes-agent)
 移植包：`src/integrations/hermes/`
 
-#### `src/integrations/hermes/THIRD_PARTY_NOTICES.md` (md5 `7581fa647900084b0060ec3ef983a1e0`, 5810 bytes, verbatim)
+#### `src/integrations/hermes/THIRD_PARTY_NOTICES.md` (md5 `895e421d233b0218da4859dc5a7943ea`, 6109 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Hermes Agent ports (F line)
@@ -127,10 +127,15 @@ reuse Nous Research's registered client credentials.
 - JARVIS_HERMES_SKILL_DRAFT_ENABLED (default OFF) gates only
   create_skill_draft and the skill-install-preview advisory scan;
   rollback of that preview wiring = unset it, as recorded above.
+- Third live path (audit completion): POST /learn/drafts in
+  src/gateway/skills.py also calls parse_skill_markdown
+  unconditionally for frontmatter pre-parsing; format errors fall
+  through to the draft-chain validation above. This path is not
+  gated by JARVIS_HERMES_SKILL_DRAFT_ENABLED either.
 - License/NOTICE unchanged; no new dependencies.
 ````
 
-#### `src/integrations/hermes/SBOM-hermes.json` (md5 `14b8e8f8a75e0713fb5fc07b25d06fbc`, 4430 bytes, verbatim)
+#### `src/integrations/hermes/SBOM-hermes.json` (md5 `f7655df5324b4f749cd18936f1624ac0`, 5040 bytes, verbatim)
 
 ````json
 {
@@ -160,7 +165,10 @@ reuse Nous Research's registered client credentials.
       "wired_into": [
         "src/gateway/account_memory.py"
       ],
-      "wiring_status": "partially-wired: content scan advisory in account-memory write/patch responses (flag default off, fail-open); bounded store itself unwired"
+      "wiring_status": "partially-wired: content scan advisory in account-memory write/patch responses (flag default off, fail-open); bounded store itself unwired",
+      "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
+      "notice_file": null,
+      "port_type": "behaviour port (re-implemented for Jarvis; no upstream code copied verbatim)"
     },
     {
       "jarvis_path": "src/integrations/hermes/skill_draft.py",
@@ -177,7 +185,10 @@ reuse Nous Research's registered client credentials.
         "src/gateway/skill_draft_chain.py",
         "src/gateway/skills.py"
       ],
-      "wiring_status": "wired: (1) skill install preview risk scan in skill_packages.py (flag JARVIS_HERMES_SKILL_DRAFT_ENABLED default off, advisory, fail-open); (2) skill-draft chain validation parse+scan in skill_draft_chain.py validate_draft (gated by JARVIS_SKILL_DRAFT_CHAIN_ENABLED default on, not by the Hermes flag; module fault fail-open); (3) POST /learn/drafts frontmatter parse in skills.py (unconditional in endpoint, format errors fall through to chain validation). Draft creation/approval helpers in this module remain unwired."
+      "wiring_status": "wired: (1) skill install preview risk scan in skill_packages.py (flag JARVIS_HERMES_SKILL_DRAFT_ENABLED default off, advisory, fail-open); (2) skill-draft chain validation parse+scan in skill_draft_chain.py validate_draft (gated by JARVIS_SKILL_DRAFT_CHAIN_ENABLED default on, not by the Hermes flag; module fault fail-open); (3) POST /learn/drafts frontmatter parse in skills.py (unconditional in endpoint, format errors fall through to chain validation). Draft creation/approval helpers in this module remain unwired.",
+      "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
+      "notice_file": null,
+      "port_type": "behaviour port (re-implemented for Jarvis; no upstream code copied verbatim)"
     },
     {
       "jarvis_path": "src/integrations/hermes/text_sanitize.py",
@@ -196,7 +207,9 @@ reuse Nous Research's registered client credentials.
       "wired_into": [
         "src/ai/desktop_control/terminal.py"
       ],
-      "wiring_status": "wired: bot-terminal subprocess output (flag default off, fail-open)"
+      "wiring_status": "wired: bot-terminal subprocess output (flag default off, fail-open)",
+      "notice_file": null,
+      "port_type": "rewrite (code-level; no upstream text copied verbatim)"
     }
   ]
 }
@@ -346,7 +359,7 @@ SOFTWARE.
   flag still default OFF.
 ````
 
-#### `src/integrations/openclaw/SBOM-openclaw.json` (md5 `f7558ffb296d0242832f96d375e6ee15`, 3009 bytes, verbatim)
+#### `src/integrations/openclaw/SBOM-openclaw.json` (md5 `37f56f7f558c01b80fde7efba2e94bd8`, 3277 bytes, verbatim)
 
 ````json
 {
@@ -356,7 +369,10 @@ SOFTWARE.
       "feature_flag": "JARVIS_OPENCLAW_CHANNEL_ENABLED (default off)",
       "jarvis_path": "src/integrations/openclaw/channel_envelope.py",
       "license": "MIT",
+      "license_file": "src/integrations/openclaw/LICENSE.txt (verbatim upstream LICENSE)",
       "modifications": "Design/contract port only: unified channel envelope, routing-key to session mapping, idempotent dedupe, delivery receipts; no real channel, network, or Runtime wiring.",
+      "notice_file": null,
+      "port_type": "design/contract port (re-implemented for Jarvis; no upstream code copied)",
       "upstream_paths": [
         "multi-channel inbound/outbound abstraction and session routing, as registered in F-line preparation docs"
       ],
@@ -371,6 +387,7 @@ SOFTWARE.
       "license": "MIT",
       "license_file": "src/integrations/openclaw/LICENSE.txt (verbatim upstream LICENSE)",
       "modifications": "Code-level rewrite TypeScript->Python; dataclass result and opener validation; flag gate default off; wired (feature/f-wire) into planner LLM-output parser.",
+      "notice_file": null,
       "port_type": "rewrite (algorithm/index contract item-by-item; no TS text copied verbatim)",
       "upstream_paths": [
         "packages/normalization-core/src/balanced-json.ts"
@@ -388,6 +405,7 @@ SOFTWARE.
       "license": "MIT",
       "license_file": "src/integrations/openclaw/LICENSE.txt (verbatim upstream LICENSE)",
       "modifications": "Code-level rewrite TypeScript->Python on UTF-16 code units (utf-16-le/surrogatepass) to keep JS index contract; flag gate added; not wired into Runtime.",
+      "notice_file": null,
       "port_type": "rewrite (semantics item-by-item; no TS text copied verbatim)",
       "upstream_paths": [
         "packages/normalization-core/src/utf16-slice.ts"
@@ -1073,7 +1091,7 @@ SOFTWARE.
   unsafe-handle verdict still fails closed. Flag still default OFF.
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `c0a8be1e1582e2f27dc6ff44318898f3`, 2653 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `ef5d3751782634efc59a1f3ab29e002b`, 3026 bytes, verbatim)
 
 ````json
 {
@@ -1083,7 +1101,10 @@ SOFTWARE.
       "feature_flag": "JARVIS_PAPERCLIP_BUDGET_ENABLED (default off)",
       "jarvis_path": "src/integrations/paperclip/budget_policy.py",
       "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
       "modifications": "Behaviour re-implemented in Python (no verbatim copy, no upstream code executed); scopes company/agent/project adapted to Jarvis global/agent/department keyed by immutable IDs; read-only metering only, hard_stop reported with an approval recommendation and never enforced; no DB schema, routes, UI, adapters, or Cloud paths taken.",
+      "notice_file": null,
+      "port_type": "behaviour port (re-implemented for Jarvis; no upstream code copied verbatim)",
       "upstream_paths": [
         "packages/shared/src/types/budget.ts",
         "packages/shared/src/validators/budget.ts",
@@ -1100,6 +1121,8 @@ SOFTWARE.
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
       "modifications": "TypeScript-to-Python code-level rewrite (not verbatim, no upstream code executed); flag-gated default off, wired (feature/f-wire) into Model Hub account handling (advisory handle + insert guard); secret-validator module not ported, only its semantic constraint carried.",
+      "notice_file": null,
+      "port_type": "rewrite (TypeScript->Python code-level; no TS text copied verbatim)",
       "upstream_paths": [
         "packages/shared/src/account-handle.ts"
       ],
@@ -1156,7 +1179,7 @@ SOFTWARE.
 ## Rakazo
 移植包：`src/integrations/rakazo/`
 
-#### `src/integrations/rakazo/THIRD_PARTY_NOTICES.md` (md5 `3498b8ed956b6978a6bd145018abc348`, 5036 bytes, verbatim)
+#### `src/integrations/rakazo/THIRD_PARTY_NOTICES.md` (md5 `3e3c14ff8135ff6bcd3b18ff9364d7ee`, 5619 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Rakazo design ports (F line)
@@ -1254,9 +1277,21 @@ section 4(d) so it travels with any future redistribution.
   default OFF, not wired into the workbench UI.
 - No new upstream code, dependencies, or vendored components;
   LICENSE.txt / NOTICE.txt unchanged verbatim copies.
+
+## Layout wiring (feature/five-rakazo-layout-audit; supersedes above)
+
+- layout_ratios.py is now called from a real backend path:
+  GET /v1/workbench/layout-config (src/gateway/workbench.py),
+  read-only layout config/resolution. Flag
+  JARVIS_RAKAZO_LAYOUT_ENABLED still defaults OFF; flag off the
+  endpoint returns enabled=false with null config/layout and the
+  current layout behaviour is untouched. The ui2-workbench
+  frontend is not modified by this wiring.
+- No new upstream code, dependencies, or vendored components;
+  LICENSE.txt / NOTICE.txt unchanged verbatim copies.
 ````
 
-#### `src/integrations/rakazo/SBOM-rakazo.json` (md5 `b24336fa466c2b253c309dd5714b6358`, 3803 bytes, verbatim)
+#### `src/integrations/rakazo/SBOM-rakazo.json` (md5 `afbe7b5b636b7e00c4b3ac4346d0153d`, 4379 bytes, verbatim)
 
 ````json
 {
@@ -1267,16 +1302,19 @@ section 4(d) so it travels with any future redistribution.
       "jarvis_path": "src/integrations/rakazo/layout_ratios.py",
       "license": "Apache-2.0",
       "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
-      "modifications": "Design/contract port only: three-zone ratio rules re-implemented as pure Python presentation arithmetic; no workbench or Runtime wiring.",
+      "modifications": "Design/contract port only: three-zone ratio rules re-implemented as pure Python presentation arithmetic; wired into the backend read-only GET /v1/workbench/layout-config endpoint (flag default off); no employee/session state, no Runtime wiring, frontend untouched.",
       "notice_file": "src/integrations/rakazo/NOTICE.txt (verbatim upstream NOTICE)",
+      "port_type": "design/contract port (re-implemented for Jarvis; no upstream code copied)",
       "upstream_paths": [
         "apps/web/src/pages/Shell.tsx",
         "shell/chat/chat-column.tsx",
         "pages/shell/resizable-side-panel.tsx"
       ],
       "vendored_or_third_party": [],
-      "wired_into": null,
-      "wiring_status": "unwired"
+      "wired_into": [
+        "src/gateway/workbench.py"
+      ],
+      "wiring_status": "wired: GET /v1/workbench/layout-config read-only layout config/resolution in src/gateway/workbench.py (flag JARVIS_RAKAZO_LAYOUT_ENABLED default off; flag off returns enabled=false with null config/layout, current layout untouched; ui2-workbench frontend untouched)"
     },
     {
       "dependencies_introduced": [],
@@ -1307,7 +1345,8 @@ section 4(d) so it travels with any future redistribution.
       "notice_file": "src/integrations/rakazo/NOTICE.txt (verbatim upstream NOTICE)",
       "port_type": "rewrite (semantics item-by-item; no TS text copied verbatim)",
       "upstream_paths": [
-        "packages/core/src/account/organization-domains.ts"
+        "packages/core/src/account/organization-domains.ts",
+        "packages/core/src/account/signup-policy.ts"
       ],
       "vendored_or_third_party": [],
       "wired_into": [
