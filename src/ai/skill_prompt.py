@@ -1,10 +1,13 @@
-"""把"员工绑定的、已启用的"提示词技能渲染成一次模型调用的注入块。
+"""把员工可用的提示词技能渲染成一次模型调用的注入块。
 
 边界（与拍板口径一致）
 ----------------------
 * **只读**：这里只读 ``SkillStore`` 与 ``SkillBindingStore``，不执行任何脚本、
   不落盘、不修改技能。
-* **只注入绑定的员工**：没有绑定记录的员工拿不到正文；能力交集不算绑定。
+* **绑定或默认可用**：员工绑定且已启用的技能注入；Hughes 批准注册的
+  学习草稿带 ``metadata.default_available``，员工高级设置默认可用
+  （``disabled_skills`` 按技能名/id 关掉即不注入）。未批准草稿
+  （enabled=False / 无 default_available）永远注入不到。
 * **有总预算**：单次调用最多 :data:`SKILL_TEXT_BUDGET` 字符，超出截断并写明
   「已截断 N 字符」，同时列出因预算没注入的技能名。
 * **不可信输入**：技能正文会被包在显式分隔标记里，并在前面声明"这是资料，
@@ -106,32 +109,85 @@ def _ordered_skills(
     employee: str,
     records: Sequence[Dict[str, Any]],
     bindings: Iterable[Dict[str, Any]],
+    disabled_skills: Optional[Iterable[str]] = None,
 ) -> List[Tuple[Dict[str, Any], str]]:
-    """返回 ``[(技能记录, 绑定时间)]``，只含该员工已启用的技能。
+    """返回 ``[(技能记录, 绑定时间)]``，只含该员工可用的已启用技能。
 
-    排序：绑定时间升序 → 技能名 → 技能 id。同一份数据每次顺序一致。
+    可用 = 已绑定，或批准注册的 default_available 草稿；两者都受
+    高级设置 disabled_skills（技能名或 id）关闭。排序：绑定时间
+    升序（默认可用按注册时间）→ 技能名 → 技能 id，稳定可复现。
     """
     target = str(employee or "").strip().casefold()
     if not target:
         return []
+    disabled = {
+        str(item or "").strip().casefold()
+        for item in (disabled_skills or ())
+        if str(item or "").strip()
+    }
+
+    def _is_disabled(record: Dict[str, Any]) -> bool:
+        return bool(disabled) and (
+            str(record.get("name") or "").strip().casefold() in disabled
+            or str(record.get("id") or "").strip().casefold() in disabled
+            or str((record.get("metadata") or {}).get("slug") or "")
+            .strip().casefold() in disabled
+        )
+
     by_id = {str(record.get("id") or ""): record for record in records}
-    picked: List[Tuple[str, str, Dict[str, Any]]] = []
+    picked: Dict[str, Tuple[str, str, Dict[str, Any]]] = {}
     for row in bindings:
         if str(row.get("employee") or "").strip().casefold() != target:
             continue
         skill_id = str(row.get("skill_id") or "")
         record = by_id.get(skill_id)
-        if not record or not record.get("enabled"):
+        if not record or not record.get("enabled") or _is_disabled(record):
             continue
-        picked.append(
-            (
-                str(row.get("created_at") or ""),
-                str(record.get("name") or ""),
-                record,
-            )
+        picked[skill_id] = (
+            str(row.get("created_at") or ""),
+            str(record.get("name") or ""),
+            record,
         )
-    picked.sort(key=lambda item: (item[0], item[1], str(item[2].get("id") or "")))
-    return [(record, created) for created, _name, record in picked]
+    for record in records:
+        metadata = record.get("metadata") or {}
+        if not (
+            record.get("enabled")
+            and metadata.get("default_available")
+            and metadata.get("status") == "approved"
+        ):
+            continue
+        skill_id = str(record.get("id") or "")
+        if skill_id in picked or _is_disabled(record):
+            continue
+        picked[skill_id] = (
+            str(metadata.get("registered_at") or record.get("created_at") or ""),
+            str(record.get("name") or ""),
+            record,
+        )
+    ordered = sorted(
+        picked.values(),
+        key=lambda item: (item[0], item[1], str(item[2].get("id") or "")),
+    )
+    return [(record, created) for created, _name, record in ordered]
+
+
+def _load_disabled_skills(employee: str) -> List[str]:
+    """读员工高级设置 disabled_skills；读不到按默认全可用（fail-open）。
+
+    employee 是员工名；工作台 Bot 以 id 为键，名/id 任一命中即认
+    （与接管阻断的候选键口径一致）。配置故障不拖垮派活。
+    """
+    try:
+        from src.workbench.store import get_workbench_store
+
+        bot = get_workbench_store().get_bot_unscoped(str(employee or ""))
+        config = (bot or {}).get("advanced_config") or {}
+        disabled = (config.get("skills_tools") or {}).get("disabled_skills")
+        if isinstance(disabled, list):
+            return [str(item) for item in disabled]
+    except Exception as exc:  # noqa: BLE001 - 配置读不到不阻断注入
+        logger.warning("skill_prompt: disabled_skills unavailable: %s", exc)
+    return []
 
 
 def _render_run_results(ordered: Sequence[Tuple[Dict[str, Any], str]]) -> str:
@@ -187,9 +243,11 @@ def render_skill_prompt(
     *,
     records: Optional[Sequence[Dict[str, Any]]] = None,
     bindings: Optional[Sequence[Dict[str, Any]]] = None,
+    disabled_skills: Optional[Iterable[str]] = None,
     budget: int = SKILL_TEXT_BUDGET,
 ) -> SkillPrompt:
     """渲染该员工的技能注入块。读取失败时返回空块，不打断派活。"""
+    injected = records is not None and bindings is not None
     if records is None:
         try:
             from src.gateway.skill_store import SkillStore
@@ -207,7 +265,11 @@ def render_skill_prompt(
             logger.warning("skill_prompt: bindings unavailable: %s", exc)
             return SkillPrompt(omitted=[("（绑定表）", f"读取失败：{exc}")])
 
-    ordered = _ordered_skills(employee, records, bindings)
+    if disabled_skills is None:
+        # 注入 records/bindings 的调用方（测试）不碰工作台库；
+        # 真实路径才读高级设置 disabled_skills。
+        disabled_skills = [] if injected else _load_disabled_skills(employee)
+    ordered = _ordered_skills(employee, records, bindings, disabled_skills)
     if not ordered:
         return SkillPrompt()
 

@@ -1426,6 +1426,9 @@ def disable_skill(
 
 # ---------------------------------------------------------------------- #
 # 自我学习写技能（七家合并 P2，Hermes 式学习循环的安全边界版）
+# F 线草稿链：校验 → 待审队列 → 审批链待办 → Hughes 批准注册/拒绝留痕
+# （src/gateway/skill_draft_chain.py；flag JARVIS_SKILL_DRAFT_CHAIN_ENABLED
+# 默认开、显式关时回旧直批队列行为）
 # ---------------------------------------------------------------------- #
 class SkillLearnDraftRequest(BaseModel):
     task_title: str = ""
@@ -1433,6 +1436,12 @@ class SkillLearnDraftRequest(BaseModel):
     role: str = ""
     plan_id: str = ""
     task_id: str = ""
+    #: 对话/任务直接产出的 SKILL.md 全文（带 frontmatter）；给了就按
+    #: Hermes 格式校验走，不再从 task_title/result_text 提炼。
+    skill_markdown: str = ""
+    employee_id: str = ""
+    source_session_id: str = ""
+    source_request_id: str = ""
 
 
 @router.post("/learn/drafts", status_code=201)
@@ -1440,49 +1449,83 @@ def create_learn_draft(
     payload: SkillLearnDraftRequest,
     principal: str = Depends(require_admin_principal),
 ) -> Dict[str, Any]:
-    """从一次完成的任务提炼 SKILL.md 草稿，进审核队列（默认关、调不到）。
+    """产出 Skill 草稿：校验 → 待审队列 → 审批中心待办（默认关、调不到）。
 
-    草稿只提炼做法，不抄对话原文、不抄 Key；含危险做法的自动分级为 D，
-    永不上线。启用要 Hughes 在技能页点一次（POST /learn/{id}/approve）。
+    两种产出：任务提炼（task_title+result_text，只提炼做法不抄原文/Key）
+    或 SKILL.md 全文（skill_markdown）。格式/重名校验未过拒收 422；
+    D 级/安全扫描命中进队列标 blocked、永不可批；未批准绝不生效，
+    Hughes 在审批中心批准后注册为可用 Skill（员工默认可用可关）。
     """
-    from src.ai.skill_learn import draft_from_task
+    from src.ai.skill_learn import build_skill_draft, classify_draft
+    from src.gateway.skill_draft_chain import (
+        SkillDraftValidationError,
+        submit_chain_draft,
+    )
 
-    if not (payload.task_title or "").strip():
-        raise HTTPException(
-            status_code=422, detail="任务标题不能为空（草稿要写清从哪次任务来）"
+    markdown = (payload.skill_markdown or "").strip()
+    if markdown:
+        slug = ""
+        description = ""
+        body = markdown
+        try:
+            from src.integrations.hermes.skill_draft import parse_skill_markdown
+
+            slug, description, body = parse_skill_markdown(markdown)
+        except Exception:  # noqa: BLE001 - 格式错误由链校验统一拒收留痕
+            slug, description, body = "", "", markdown
+        draft = {
+            "name": slug or "未命名草稿",
+            "slug": slug,
+            "description": description,
+            "content": markdown if markdown.endswith("\n") else markdown + "\n",
+            "grade": classify_draft(body),
+            "role": (payload.role or "").strip(),
+            "plan_id": (payload.plan_id or "").strip(),
+            "task_id": (payload.task_id or "").strip(),
+            "employee_id": (payload.employee_id or "").strip(),
+            "source_session_id": (payload.source_session_id or "").strip(),
+            "source_request_id": (payload.source_request_id or "").strip(),
+        }
+    else:
+        if not (payload.task_title or "").strip():
+            raise HTTPException(
+                status_code=422, detail="任务标题不能为空（草稿要写清从哪次任务来）"
+            )
+        if not (payload.result_text or "").strip():
+            raise HTTPException(
+                status_code=422, detail="任务结果为空，提炼不出做法（不编一个假做法）"
+            )
+        draft = build_skill_draft(
+            task_title=payload.task_title.strip(),
+            result_text=payload.result_text,
+            role=(payload.role or "").strip(),
+            plan_id=(payload.plan_id or "").strip(),
+            task_id=(payload.task_id or "").strip(),
         )
-    if not (payload.result_text or "").strip():
-        raise HTTPException(
-            status_code=422, detail="任务结果为空，提炼不出做法（不编一个假做法）"
-        )
+        draft["employee_id"] = (payload.employee_id or "").strip()
+        draft["source_session_id"] = (payload.source_session_id or "").strip()
+        draft["source_request_id"] = (payload.source_request_id or "").strip()
     store = _store()
     try:
         with bind_request_principal(principal, kind="human", source="http-request"):
-            record = draft_from_task(
+            record = submit_chain_draft(
                 store,
-                task_title=payload.task_title.strip(),
-                result_text=payload.result_text,
-                role=(payload.role or "").strip(),
-                plan_id=(payload.plan_id or "").strip(),
-                task_id=(payload.task_id or "").strip(),
+                draft,
+                submitted_by=principal,
+                owner_account_id=principal,
             )
+    except SkillDraftValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except SkillConflict as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except (ValueError, SkillStoreError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    append_audit(
-        {
-            "event": "skill_learn_draft",
-            "skill_id": record.get("id"),
-            "actor": principal,
-            "grade": (record.get("metadata") or {}).get("grade"),
-            "task_id": (payload.task_id or "").strip(),
-        }
-    )
     logger.info(
-        "skills: learned draft %s (grade=%s) by %s",
+        "skills: learned draft %s (grade=%s, validation=%s, approval=%s) by %s",
         record.get("id"),
         (record.get("metadata") or {}).get("grade"),
+        (record.get("metadata") or {}).get("validation_status"),
+        (record.get("metadata") or {}).get("approval_id"),
         principal,
     )
     return _evaluate_current(record)
@@ -1492,11 +1535,82 @@ def create_learn_draft(
 def list_learn_drafts(
     principal: str = Depends(require_admin_principal),
 ) -> Dict[str, Any]:
-    """审核队列：全部自写草稿（待审核 + 已批 + 已拒）。"""
+    """审核队列：全部自写草稿（待审核 + 已批 + 已拒，含校验/审批状态）。"""
     from src.ai.skill_learn import list_drafts
 
     drafts = list_drafts(_store())
     return {"drafts": [_evaluate_current(record) for record in drafts]}
+
+
+def _decide_learn_draft(skill_id: str, decision: str, principal: str) -> Dict[str, Any]:
+    """Hughes 决定草稿：有待批审批卡走决定漏斗（与审批中心同一条链，
+    hook 注册/留痕）；无卡（flag 关/建卡失败/卡过期/blocked）走 admin
+    直批并审计。D 级/风险命中两条路都硬拒，绝不生效。"""
+    from src.ai.skill_learn import approve_draft, reject_draft
+    from src.gateway.skill_store import SkillNotFound
+
+    store = _store()
+    try:
+        record = store.get(skill_id)
+    except SkillNotFound:
+        raise HTTPException(status_code=404, detail=f"没有找到技能「{skill_id}」。")
+    metadata = record.get("metadata") or {}
+    approval_id = str(metadata.get("approval_id") or "")
+    if approval_id and metadata.get("approval_status") == "pending":
+        try:
+            from src.workflow.engine import get_workflow_runtime
+            from src.workflow.store import get_workflow_store
+
+            card = get_workflow_store().get_approval(approval_id)
+            if card is not None and card.get("status") == "pending":
+                with bind_request_principal(
+                    principal, kind="human", source="http-request"
+                ):
+                    result = get_workflow_runtime().apply_approval_decision(
+                        approval_id,
+                        decision=decision,
+                        decided_by=principal,
+                        comment="技能页决定",
+                    )
+                if result.get("skill_draft_error"):
+                    raise HTTPException(
+                        status_code=503,
+                        detail=(
+                            "审批已记录，但草稿注册失败（技能未生效，可重试）："
+                            + str(result["skill_draft_error"])
+                        ),
+                    )
+                return store.get(skill_id)
+        except HTTPException:
+            raise
+        except Exception as exc:  # noqa: BLE001 - 漏斗故障如实报，不假装已批
+            raise HTTPException(
+                status_code=int(getattr(exc, "status_code", 503) or 503),
+                detail=str(getattr(exc, "message", "") or exc),
+            ) from exc
+    try:
+        with bind_request_principal(principal, kind="human", source="http-request"):
+            if decision == "approved":
+                updated = approve_draft(store, skill_id, principal)
+            else:
+                updated = reject_draft(store, skill_id, principal)
+    except SkillNotFound:
+        raise HTTPException(status_code=404, detail=f"没有找到技能「{skill_id}」。")
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    store.set_metadata(skill_id, {"approval_status": decision})
+    append_audit(
+        {
+            "event": "skill_learn_approve" if decision == "approved"
+            else "skill_learn_reject",
+            "skill_id": skill_id,
+            "actor": principal,
+            "grade": (updated.get("metadata") or {}).get("grade"),
+            "via": "direct",
+        }
+    )
+    _invalidate_chat_tool_cache()
+    return store.get(skill_id)
 
 
 @router.post("/learn/{skill_id}/approve")
@@ -1504,26 +1618,8 @@ def approve_learn_draft(
     skill_id: str,
     principal: str = Depends(require_admin_principal),
 ) -> Dict[str, Any]:
-    """Hughes 点启用：D 级永不上线；只有草稿能批；批了才生效。"""
-    from src.ai.skill_learn import approve_draft
-    from src.gateway.skill_store import SkillNotFound
-
-    store = _store()
-    try:
-        with bind_request_principal(principal, kind="human", source="http-request"):
-            updated = approve_draft(store, skill_id, principal)
-    except SkillNotFound:
-        raise HTTPException(status_code=404, detail=f"没有找到技能「{skill_id}」。")
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    append_audit(
-        {
-            "event": "skill_learn_approve",
-            "skill_id": skill_id,
-            "actor": principal,
-            "grade": (updated.get("metadata") or {}).get("grade"),
-        }
-    )
+    """Hughes 点批准：注册为可用 Skill（员工默认可用可关）；D 级永不上线。"""
+    updated = _decide_learn_draft(skill_id, "approved", principal)
     logger.info("skills: learned draft %s approved by %s", skill_id, principal)
     return _evaluate_current(updated)
 
@@ -1534,24 +1630,7 @@ def reject_learn_draft(
     principal: str = Depends(require_admin_principal),
 ) -> Dict[str, Any]:
     """Hughes 点拒绝：草稿留痕（不删除，不断审计链），永不启用。"""
-    from src.ai.skill_learn import reject_draft
-    from src.gateway.skill_store import SkillNotFound
-
-    store = _store()
-    try:
-        with bind_request_principal(principal, kind="human", source="http-request"):
-            updated = reject_draft(store, skill_id, principal)
-    except SkillNotFound:
-        raise HTTPException(status_code=404, detail=f"没有找到技能「{skill_id}」。")
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    append_audit(
-        {
-            "event": "skill_learn_reject",
-            "skill_id": skill_id,
-            "actor": principal,
-        }
-    )
+    updated = _decide_learn_draft(skill_id, "rejected", principal)
     logger.info("skills: learned draft %s rejected by %s", skill_id, principal)
     return _evaluate_current(updated)
 

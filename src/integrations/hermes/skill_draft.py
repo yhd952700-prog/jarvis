@@ -30,7 +30,12 @@ Jarvis adaptations (modification record):
     install preview (src/gateway/skill_packages.py declaration_summary)
     as advisory hermes_risk_findings, still flag-gated default OFF:
     flag off preview is byte-identical, rollback = unset the env var.
-    Draft creation/approval remain unwired.
+    Draft validation (parse + scan) is also wired into the F-line
+    draft chain (src/gateway/skill_draft_chain.py, flag
+    JARVIS_SKILL_DRAFT_CHAIN_ENABLED default ON / explicit OFF):
+    task/dialogue drafts are validated here, queued pending, decided
+    through the workflow approval chain, and only an approved draft
+    registers as a usable skill.
   * Pure standard library; frontmatter parsing is deliberately minimal
     (name/description only) rather than a YAML dependency.
 """

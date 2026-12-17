@@ -1124,7 +1124,49 @@ class WorkflowRuntime:
         if not run_id:
             # 临时卡片 / 计划审批不挂任何工作流运行：决定已落库（计划状态已在
             # decide_approval 里同事务同步），不找运行、不续跑。
-            return {"approval": approval, "run": None, "audit": audit}
+            result = {"approval": approval, "run": None, "audit": audit}
+            # F 线 Skill 草稿链：kind=skill_draft 的决定在此落到草稿
+            # （批准注册为可用 Skill / 拒绝留痕）。决定与审计已提交，
+            # 注册失败只留痕不回滚审批，技能保持未生效，可经直批
+            # 端点重试——绝不出现已批准却半生效的技能。
+            if str(current.get("kind") or "") == "skill_draft" and str(
+                current.get("ref_id") or ""
+            ):
+                try:
+                    from src.gateway.skill_draft_chain import (
+                        apply_approval_decision_to_draft,
+                    )
+
+                    result["skill_draft"] = apply_approval_decision_to_draft(
+                        str(current["ref_id"]),
+                        decision=decision,
+                        decided_by=decided_by,
+                        approval_id=approval_id,
+                        comment=comment,
+                    )
+                except Exception as exc:  # noqa: BLE001 - 留痕不回滚决定
+                    logger.exception(
+                        "skill draft decision apply failed: %s", approval_id
+                    )
+                    result["skill_draft_error"] = (
+                        f"{type(exc).__name__}: {exc}"
+                    )
+                    try:
+                        from src.gateway.skill_store import SkillStore
+
+                        SkillStore().set_metadata(
+                            str(current["ref_id"]),
+                            {
+                                "approval_status": "decision_apply_failed",
+                                "decision_error": result["skill_draft_error"],
+                            },
+                        )
+                    except Exception:  # noqa: BLE001
+                        logger.exception(
+                            "skill draft decision error stamp failed: %s",
+                            approval_id,
+                        )
+            return result
         run = self.store.get_run(run_id)
         if run is None:
             raise StoreError(404, "run_not_found", f"运行实例不存在：{run_id}")
@@ -1216,6 +1258,23 @@ class WorkflowRuntime:
                     )
                 # run_id 为空的是临时卡片：过期只置状态，不终结任何运行。
                 # 超时默认拒绝：卡片过期即什么都没执行，聊天里由调用方如实说明。
+                # Skill 草稿卡过期：草稿仍在待审队列未生效，标 expired
+                # 留痕，Hughes 可经直批端点处理（不自动拒绝草稿本身）。
+                if str(approval.get("kind") or "") == "skill_draft" and str(
+                    approval.get("ref_id") or ""
+                ):
+                    try:
+                        from src.gateway.skill_store import SkillStore
+
+                        SkillStore().set_metadata(
+                            str(approval["ref_id"]),
+                            {"approval_status": "expired"},
+                        )
+                    except Exception:  # noqa: BLE001
+                        logger.exception(
+                            "skill draft expire stamp failed: %s",
+                            approval.get("approval_id"),
+                        )
                 _audit(
                     "workflow.approval.expired",
                     principal_id="system",
