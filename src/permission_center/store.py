@@ -31,6 +31,14 @@ from src.common.data_paths import repo_root, resolve_store_path
 DB_ENV_VAR = "JARVIS_PERMISSION_CENTER_DB"
 DB_FILENAME = "permission_center.db"
 
+#: claim 终态行保留策略（claim-retention）：终态行（completed/
+#: released，或 finalized 且执行窗已过）保留 30 天作 at-most-once
+#: 证据，终态行总量上限 10000（超限删最旧）；claimed（待批/在途
+#: 占位）与 finalized 执行窗内（在途）永不删。env 覆盖见
+#: claim_sweeper（JARVIS_CLAIM_RETENTION*）。
+DEFAULT_CLAIM_RETENTION_DAYS = 30.0
+DEFAULT_CLAIM_RETENTION_MAX_ROWS = 10000
+
 
 def default_db_path() -> str:
     return resolve_store_path(
@@ -695,6 +703,87 @@ class PermissionCenterStore:
                 "SELECT COUNT(*) FROM approval_claims "
                 "WHERE state='finalized' AND expires_at<=?",
                 (now,)).fetchone()
+        return int(r[0]) if r else 0
+
+    # 终态谓词：completed/released 已终态；finalized 须执行窗已过
+    # （窗内是在途标记，绝不删）。claimed 永不入选（待批/在途占位，
+    # 过期 claimed 走 reconcile release，不走保留清理）。
+    _TERMINAL_CLAIM_SQL = (
+        "(state IN ('completed','released') "
+        "OR (state='finalized' AND expires_at<=?))")
+    _TERMINAL_TS_SQL = (
+        "COALESCE(completed_at,released_at,finalized_at,claimed_at)")
+
+    def purge_terminal_claims(
+            self,
+            retention_days: float = DEFAULT_CLAIM_RETENTION_DAYS,
+            max_rows: Optional[int] = DEFAULT_CLAIM_RETENTION_MAX_ROWS,
+            limit: int = 200,
+            now: Optional[str] = None) -> List[Dict[str, Any]]:
+        """保留清理：只删已终态且过保留期的 claim 行，限批。
+
+        两条删除理由（reason）：age=终态时刻早于保留期截止；
+        cap=终态行总量超上限时删最旧（仍只删终态行）。删行绝不
+        复活批准——批准可否复用只看 approval_requests.consumed_at，
+        claim 行只是 at-most-once 证据；证据在保留期内完整保留，
+        清理后审计事件留 claim_id 可追溯（service 层记）。
+        BEGIN IMMEDIATE 串行化：双实例并发清理不双删，返回的
+        才是本调用实际删掉的行（DELETE 带终态守卫+rowcount 核）。
+        """
+        now = now or utc_now_iso()
+        limit = max(1, int(limit))
+        cutoff = (datetime.fromisoformat(now)
+                  - timedelta(days=max(0.0, float(retention_days)))
+                  ).isoformat()
+        purged: List[Dict[str, Any]] = []
+        with self._tx(immediate=True) as conn:
+            candidates = conn.execute(
+                "SELECT claim_id,request_id,agent_id,kind,state,"
+                + self._TERMINAL_TS_SQL + " AS terminal_at "
+                "FROM approval_claims WHERE "
+                + self._TERMINAL_CLAIM_SQL
+                + " AND " + self._TERMINAL_TS_SQL + "<? "
+                "ORDER BY terminal_at,claim_id LIMIT ?",
+                (now, cutoff, limit)).fetchall()
+            picked = [(r, "age") for r in candidates]
+            if len(picked) < limit and max_rows is not None:
+                total = conn.execute(
+                    "SELECT COUNT(*) FROM approval_claims WHERE "
+                    + self._TERMINAL_CLAIM_SQL, (now,)).fetchone()[0]
+                excess = int(total) - max(0, int(max_rows)) - len(picked)
+                if excess > 0:
+                    picked_ids = [r[0] for r, _ in picked]
+                    placeholders = ",".join("?" * len(picked_ids))
+                    exclude = (" AND claim_id NOT IN (%s)" % placeholders
+                               if picked_ids else "")
+                    extra = conn.execute(
+                        "SELECT claim_id,request_id,agent_id,kind,state,"
+                        + self._TERMINAL_TS_SQL + " AS terminal_at "
+                        "FROM approval_claims WHERE "
+                        + self._TERMINAL_CLAIM_SQL + exclude
+                        + " ORDER BY terminal_at,claim_id LIMIT ?",
+                        (now, *picked_ids,
+                         min(excess, limit - len(picked)))).fetchall()
+                    picked.extend((r, "cap") for r in extra)
+            for r, reason in picked:
+                cur = conn.execute(
+                    "DELETE FROM approval_claims WHERE claim_id=? AND "
+                    + self._TERMINAL_CLAIM_SQL, (r[0], now))
+                if cur.rowcount == 1:
+                    purged.append({
+                        "claim_id": r[0], "request_id": r[1],
+                        "agent_id": r[2], "kind": r[3], "state": r[4],
+                        "terminal_at": r[5], "reason": reason})
+        return purged
+
+    def count_terminal_claims(
+            self, now: Optional[str] = None) -> int:
+        """终态 claim 行数（保留上限观测用）。"""
+        now = now or utc_now_iso()
+        with self._tx() as conn:
+            r = conn.execute(
+                "SELECT COUNT(*) FROM approval_claims WHERE "
+                + self._TERMINAL_CLAIM_SQL, (now,)).fetchone()
         return int(r[0]) if r else 0
 
     def complete_claims(self, claim_ids: List[str],

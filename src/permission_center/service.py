@@ -974,6 +974,39 @@ class PermissionCenterService:
                          "kind": claim.get("kind")})
         return released
 
+    def purge_terminal_claims(
+            self, retention_days: Optional[float] = None,
+            max_rows: Optional[int] = None,
+            limit: int = 200) -> List[Dict[str, Any]]:
+        """claim 终态行保留清理（sweeper 定期调用，限批）。
+
+        只删已终态且过保留期（或超总量上限的最旧终态行）；
+        claimed/在途 finalized/待批批准绝不动，删行不复活批准。
+        审计 approval_claim_retention_purged 只记 claim_id/state/
+        计数/策略参数——行删后凭审计仍可追溯，绝无明文。
+        """
+        from .store import (DEFAULT_CLAIM_RETENTION_DAYS,
+                            DEFAULT_CLAIM_RETENTION_MAX_ROWS)
+        days = (DEFAULT_CLAIM_RETENTION_DAYS if retention_days is None
+                else float(retention_days))
+        cap = (DEFAULT_CLAIM_RETENTION_MAX_ROWS if max_rows is None
+               else int(max_rows))
+        purged = self.store.purge_terminal_claims(
+            retention_days=days, max_rows=cap, limit=limit)
+        if purged:
+            states: Dict[str, int] = {}
+            reasons: Dict[str, int] = {}
+            for row in purged:
+                states[row["state"]] = states.get(row["state"], 0) + 1
+                reasons[row["reason"]] = reasons.get(row["reason"], 0) + 1
+            self._audit("system", None,
+                        "approval_claim_retention_purged",
+                        {"claim_ids": [r["claim_id"] for r in purged],
+                         "request_ids": [r["request_id"] for r in purged],
+                         "states": states, "reasons": reasons,
+                         "retention_days": days, "max_rows": cap})
+        return purged
+
     def active_claim_for_request(
             self, request_id: str) -> Optional[Dict[str, Any]]:
         return self.store.active_claim_for_request(request_id)

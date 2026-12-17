@@ -1522,6 +1522,18 @@ async def lifespan(app: FastAPI):
     except Exception:  # noqa: BLE001 - 清扫失败不影响启动
         logger.debug("启动临时产物清扫跳过", exc_info=True)
 
+    # claim 后台 sweeper 启动装配：网关零流量也定期回收崩溃残留
+    # 过期 claimed + 终态行保留清理，不等首个权限/vault 请求
+    # 触发 get_service。失败只记类型不阻断启动（懒对账兜底）。
+    try:
+        from .permission_center_api import get_service as _pc_service
+
+        _pc_service()
+    except Exception as _exc:  # noqa: BLE001 - 不阻断启动
+        logger.warning(
+            "claim sweeper startup assembly failed: %s",
+            type(_exc).__name__)
+
     # Startup
     _startup_begin_run()
     logger.info("Starting Jarvis Gateway...")

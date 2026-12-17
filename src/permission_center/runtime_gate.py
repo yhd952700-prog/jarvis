@@ -112,6 +112,15 @@ def get_gate_service() -> PermissionCenterService:
         if _service is None or _service_db_path != path:
             _service = PermissionCenterService()
             _service_db_path = path
+            # claim 后台 sweeper 装配（与 gateway api get_service
+            # 同一单例口径）：纯 runtime 路径（不经 vault/api）
+            # 也定期回收崩溃残留+终态行保留清理；装配失败不
+            # 阻断闸门，懒对账仍兜底。
+            try:
+                from .claim_sweeper import start_claim_sweeper
+                start_claim_sweeper(_service)
+            except Exception:  # noqa: BLE001 - 懒对账仍兜底
+                pass
         return _service
 
 

@@ -5,8 +5,9 @@
 本 sweeper 在后台定期跑同一口径 reconcile：
 
 - 只回收租约过期的 claimed（崩溃残留），批准恢复未消费可复用；
-- finalized/completed/released 绝不动——finalize 后 at-most-once，
-  执行窗过期只失去在途标记，批准绝不恢复（只计数观测）；
+- finalized/completed/released 绝不回收——finalize 后 at-most-once，
+  执行窗过期只失去在途标记，批准绝不恢复；终态行只按保留
+  策略清理（见下），保留期内证据完整；
 - 限批循环（单批 limit、单轮最多 max_rounds 批），不长事务扫全表；
 - 异常只记异常类型、下一轮重试，绝不阻断执行路径、绝不带明文
   进日志（claim 表本身无明文，审计只记单号/claim/kind）；
@@ -14,6 +15,15 @@
 
 env：JARVIS_CLAIM_SWEEPER=off/0/false/disabled 关闭；
 JARVIS_CLAIM_SWEEP_INTERVAL_SECONDS 周期（默认 30，下限 1）。
+
+保留清理（claim-retention）：同一轮扫尾做终态行保留清理——
+只删已终态且过保留期（默认 30 天）的行，终态行总量上限默认
+10000（超限删最旧终态行）；claimed（待批/在途占位）与
+finalized 执行窗内（在途）永不删，删行不复活批准，清理记
+审计 approval_claim_retention_purged（只记 id/计数）。
+env：JARVIS_CLAIM_RETENTION=off 只关保留清理（对账照跑）；
+JARVIS_CLAIM_RETENTION_DAYS（下限 1 天，防误设 0 删新证据）；
+JARVIS_CLAIM_RETENTION_MAX_ROWS（下限 100）。
 """
 
 from __future__ import annotations
@@ -27,14 +37,43 @@ logger = logging.getLogger(__name__)
 
 ENV_ENABLED = "JARVIS_CLAIM_SWEEPER"
 ENV_INTERVAL = "JARVIS_CLAIM_SWEEP_INTERVAL_SECONDS"
+ENV_RETENTION = "JARVIS_CLAIM_RETENTION"
+ENV_RETENTION_DAYS = "JARVIS_CLAIM_RETENTION_DAYS"
+ENV_RETENTION_MAX_ROWS = "JARVIS_CLAIM_RETENTION_MAX_ROWS"
 _DEFAULT_INTERVAL = 30.0
 _BATCH_LIMIT = 200
 _MAX_ROUNDS = 50
+_OFF_VALUES = ("off", "0", "false", "disabled", "disable", "no")
 
 
 def sweeper_enabled() -> bool:
     raw = os.environ.get(ENV_ENABLED, "").strip().lower()
-    return raw not in ("off", "0", "false", "disabled", "disable", "no")
+    return raw not in _OFF_VALUES
+
+
+def retention_enabled() -> bool:
+    raw = os.environ.get(ENV_RETENTION, "").strip().lower()
+    return raw not in _OFF_VALUES
+
+
+def retention_days() -> float:
+    from .store import DEFAULT_CLAIM_RETENTION_DAYS
+    raw = os.environ.get(ENV_RETENTION_DAYS, "").strip()
+    try:
+        value = float(raw) if raw else DEFAULT_CLAIM_RETENTION_DAYS
+    except ValueError:
+        return DEFAULT_CLAIM_RETENTION_DAYS
+    return max(1.0, value)
+
+
+def retention_max_rows() -> int:
+    from .store import DEFAULT_CLAIM_RETENTION_MAX_ROWS
+    raw = os.environ.get(ENV_RETENTION_MAX_ROWS, "").strip()
+    try:
+        value = int(raw) if raw else DEFAULT_CLAIM_RETENTION_MAX_ROWS
+    except ValueError:
+        return DEFAULT_CLAIM_RETENTION_MAX_ROWS
+    return max(100, value)
 
 
 def sweep_interval_seconds() -> float:
@@ -81,18 +120,39 @@ class ClaimSweeper:
             released += len(rows)
             if len(rows) < self._batch_limit:
                 break
+        purged = 0
+        purge_error: Optional[str] = None
+        if retention_enabled():
+            try:
+                for _ in range(self._max_rounds):
+                    rows = self._service.purge_terminal_claims(
+                        retention_days=retention_days(),
+                        max_rows=retention_max_rows(),
+                        limit=self._batch_limit)
+                    purged += len(rows)
+                    if len(rows) < self._batch_limit:
+                        break
+            except Exception as exc:  # noqa: BLE001 - 不拖垮对账
+                purge_error = type(exc).__name__
+                logger.warning(
+                    "approval claim retention purge failed: %s",
+                    purge_error)
         result = {
             "released": released,
             "finalized_expired":
                 self._service.store.count_expired_finalized(),
             "batches": batches,
+            "purged": purged,
         }
+        if purge_error:
+            result["purge_error"] = purge_error
         self.last_result = result
         self.sweep_count += 1
-        if released:
+        if released or purged:
             logger.info(
-                "approval claim sweep released=%d finalized_expired=%d",
-                released, result["finalized_expired"])
+                "approval claim sweep released=%d purged=%d "
+                "finalized_expired=%d",
+                released, purged, result["finalized_expired"])
         return result
 
     def _run(self) -> None:
@@ -133,29 +193,43 @@ class ClaimSweeper:
 
 
 _sweeper: Optional[ClaimSweeper] = None
+_sweeper_db_path: Optional[str] = None
 _sweeper_lock = threading.Lock()
 
 
-def start_claim_sweeper(service: Any) -> Optional[ClaimSweeper]:
-    """进程级单例装配：同一进程只起一个 sweeper 线程。
+def _service_db_path(service: Any) -> Optional[str]:
+    return getattr(getattr(service, "store", None), "db_path", None)
 
+
+def start_claim_sweeper(service: Any) -> Optional[ClaimSweeper]:
+    """进程级单例装配：同一进程同一 DB 只起一个 sweeper 线程。
+
+    全部真实入口（gateway api get_service / runtime_gate
+    get_gate_service / gateway lifespan 启动）都调本函数装配：
     多个 service 实例指向同一 DB 时首个胜出即可——回收口径是
-    DB 级状态机，重复 sweeper 只会空扫。env 关闭返回 None。
+    DB 级状态机，重复 sweeper 只会空扫。DB 路径变化（env 切
+    数据目录）时停旧绑新，绝不让 sweeper 钉死旧库。env 关闭
+    返回 None。
     """
-    global _sweeper
+    global _sweeper, _sweeper_db_path
     if not sweeper_enabled():
         return None
+    path = _service_db_path(service)
     with _sweeper_lock:
         if _sweeper is not None and _sweeper.running:
-            return _sweeper
+            if path is None or _sweeper_db_path in (None, path):
+                return _sweeper
+            old, _sweeper, _sweeper_db_path = _sweeper, None, None
+            old.stop()
         _sweeper = ClaimSweeper(service)
+        _sweeper_db_path = path
         _sweeper.start()
         return _sweeper
 
 
 def stop_claim_sweeper() -> None:
-    global _sweeper
+    global _sweeper, _sweeper_db_path
     with _sweeper_lock:
-        sweeper, _sweeper = _sweeper, None
+        sweeper, _sweeper, _sweeper_db_path = _sweeper, None, None
     if sweeper is not None:
         sweeper.stop()
