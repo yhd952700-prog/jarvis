@@ -66,18 +66,19 @@ def _wait_inflight(expected: int, timeout: float = 10.0) -> int:
 @pytest.fixture(autouse=True)
 def _isolated(tmp_path, monkeypatch):
     """Per-test audit DB, alert store, rule manager and write-health state."""
-    # Quiesce background audit writers from earlier tests first: they
-    # keep appending after the earlier test returns, and the
-    # process-global write-health state would count those appends in
-    # THIS test and inflate inflight by one (observed blocked 2 == 1 /
-    # idle 1 == 0 in the n full-regression fr-00 batch, where the
-    # transient-retry test ran immediately before this file). The
-    # shared helper waits on the observable write path (finite writer
-    # threads dead + inflight/attempted quiet), not just the
-    # workflow-* name prefix, and excludes the long-lived
-    # workflow-scheduler daemon. Fail loudly here, naming the writers,
-    # instead of flaking on an inflated count mid-test.
-    result = quiesce_audit_writers(timeout=15.0)
+    # Pre-warm the global policy engine BEFORE rebinding the audit store
+    # (p4): its lazy bootstrap audit-writes each builtin-rule mutation via
+    # the process-global store; a delayed background thread triggering it
+    # after the rebind would leak writes into this isolated store/health
+    # (observed failed 2 == 1 / inflight 2 == 1). Init is lock-guarded.
+    from src.kernels.policy import get_policy_engine
+
+    get_policy_engine()
+    # Quiesce background audit writers via the shared helper (p3): finite
+    # writer threads dead (long-lived scheduler daemon excluded) +
+    # inflight/attempted quiet for p4's 1.5s window. Fail loudly naming
+    # writers instead of flaking on an inflated count mid-test.
+    result = quiesce_audit_writers(timeout=20.0, quiet_seconds=1.5)
     assert result.ok, result.describe()
     audit_db = tmp_path / "audit.db"
     monkeypatch.setenv("AUDIT_DB_PATH", str(audit_db))
