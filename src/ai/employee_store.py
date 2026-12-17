@@ -690,10 +690,25 @@ class EmployeeStore:
         with self._write_transaction():
             store = self._load_store(strict=True)
             employees = store.setdefault("employees", {})
+            # 身份统一：employee_id 不可变且不能为空。旧对象/旧记录
+            # 没 id 时落盘前补发；磁盘已有 id 时以磁盘为准（内存里
+            # 的空值/异值绝不覆盖已发 id）。
+            disk_record = employees.get(employee.name)
+            disk_id = ""
+            if isinstance(disk_record, dict):
+                disk_id = str(disk_record.get("employee_id") or "").strip()
+            if disk_id:
+                employee.employee_id = disk_id
+            elif not str(employee.employee_id or "").strip():
+                employee.employee_id = uuid.uuid4().hex
             memory = self._serialize_employee(employee)
             merged = self._merge_serialized_employee(
                 employees.get(employee.name), memory, employee
             )
+            if disk_id:
+                merged["employee_id"] = disk_id
+            elif not str(merged.get("employee_id") or "").strip():
+                merged["employee_id"] = employee.employee_id
             employees[employee.name] = merged
             self._write_store(store)
             self._remember_baseline(employee, merged)
@@ -727,6 +742,55 @@ class EmployeeStore:
             except Exception as exc:  # noqa: BLE001 - 单条损坏不拖垮整份名册
                 logger.warning("could not load employee %s: %s", name, exc)
         return result
+
+    def load_by_id(self, employee_id: str) -> Optional[Employee]:
+        """按不可变 employee_id 加载（名字键的 id 版入口）。
+
+        旧记录 employee_id 为空时查不到（靠 backfill 补齐），绝不
+        按名字冒认 id。
+        """
+        target = str(employee_id or "").strip()
+        if not target:
+            return None
+        store = self._load_store()
+        for data in (store.get("employees") or {}).values():
+            if isinstance(data, dict) and str(
+                data.get("employee_id") or ""
+            ).strip() == target:
+                return self._deserialize_employee(data)
+        return None
+
+    def backfill_employee_ids(self) -> Dict[str, Any]:
+        """存量回填：employee_id 为空的记录补发 uuid（改名不变）。
+
+        改前整文件备份，返回含 ``backup_path`` 与补发名单；回滚用
+        :meth:`rollback_employee_id_backfill`。已有 id 一字不动，
+        幂等（第二次补发 0 条）。
+        """
+        from src.workbench.agent_identity import backup_file
+
+        with self._write_transaction():
+            backup_path = backup_file(self.path)
+            store = self._load_store(strict=True)
+            employees = store.setdefault("employees", {})
+            filled: List[str] = []
+            for name, data in employees.items():
+                if not isinstance(data, dict):
+                    continue
+                if str(data.get("employee_id") or "").strip():
+                    continue
+                data["employee_id"] = uuid.uuid4().hex
+                filled.append(str(name))
+            if filled:
+                self._write_store(store)
+            return {"backup_path": backup_path, "filled": filled}
+
+    def rollback_employee_id_backfill(self, backup_path: str) -> None:
+        """回滚 employee_id 回填：整文件恢复备份（备份保留不删）。"""
+        from src.workbench.agent_identity import rollback_file
+
+        with self._write_transaction():
+            rollback_file(self.path, backup_path)
 
     def list_employees(self) -> List[str]:
         """Names of all employees present in the store."""
@@ -833,6 +897,10 @@ class EmployeeStore:
                 {
                     "id": name,
                     "name": name,
+                    # 不可变员工 id（旧数据可空，靠回填补齐）；"id"
+                    # 仍是名字键兼容旧调用方，新代码用 employee_id。
+                    "employee_id": str(data.get("employee_id") or ""),
+                    "role_description": str(data.get("role_description") or ""),
                     # 归属账号（2026-11-12 名册过滤用）：空串 = 旧数据，默认归根。
                     "owner_account_id": str(data.get("owner_account_id") or ""),
                     "model": str(data.get("model") or "") or None,

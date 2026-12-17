@@ -110,6 +110,7 @@ def _ordered_skills(
     records: Sequence[Dict[str, Any]],
     bindings: Iterable[Dict[str, Any]],
     disabled_skills: Optional[Iterable[str]] = None,
+    agent_id: Optional[str] = None,
 ) -> List[Tuple[Dict[str, Any], str]]:
     """返回 ``[(技能记录, 绑定时间)]``，只含该员工可用的已启用技能。
 
@@ -118,7 +119,8 @@ def _ordered_skills(
     升序（默认可用按注册时间）→ 技能名 → 技能 id，稳定可复现。
     """
     target = str(employee or "").strip().casefold()
-    if not target:
+    target_id = str(agent_id or "").strip().casefold()
+    if not target and not target_id:
         return []
     disabled = {
         str(item or "").strip().casefold()
@@ -137,7 +139,16 @@ def _ordered_skills(
     by_id = {str(record.get("id") or ""): record for record in records}
     picked: Dict[str, Tuple[str, str, Dict[str, Any]]] = {}
     for row in bindings:
-        if str(row.get("employee") or "").strip().casefold() != target:
+        # 绑定行新数据带 employee_id（不可变 Agent ID），旧行只有
+        # 员工名：id 命中优先，名命中兼容。调用方给了 agent_id 时
+        # 只认 id 命中或「无 id 旧行的名命中」，同名另一位的带 id
+        # 绑定绝不串进来。
+        row_id = str(row.get("employee_id") or "").strip().casefold()
+        row_name = str(row.get("employee") or "").strip().casefold()
+        if target_id and row_id:
+            if row_id != target_id:
+                continue
+        elif row_name != target and not (target_id and row_name == target_id):
             continue
         skill_id = str(row.get("skill_id") or "")
         record = by_id.get(skill_id)
@@ -171,20 +182,51 @@ def _ordered_skills(
     return [(record, created) for created, _name, record in ordered]
 
 
-def _load_disabled_skills(employee: str) -> List[str]:
+def _load_disabled_skills(
+    employee: str, agent_id: Optional[str] = None
+) -> List[str]:
     """读员工高级设置 disabled_skills；读不到按默认全可用（fail-open）。
 
-    employee 是员工名；工作台 Bot 以 id 为键，名/id 任一命中即认
-    （与接管阻断的候选键口径一致）。配置故障不拖垮派活。
+    身份解析（名/id 不一致修复）：先按 agent_id / employee 本身是
+    Bot id 直查；否则按唯一员工名解析到 Bot id 再读。重名多位时
+    无法确定是哪一位——取各位 disabled_skills 的**并集**
+    fail-closed（宁可少注入，也不把一位关掉的技能注入给同名
+    另一位，防重名串话）。配置故障不拖垮派活。
     """
     try:
         from src.workbench.store import get_workbench_store
 
-        bot = get_workbench_store().get_bot_unscoped(str(employee or ""))
-        config = (bot or {}).get("advanced_config") or {}
-        disabled = (config.get("skills_tools") or {}).get("disabled_skills")
-        if isinstance(disabled, list):
-            return [str(item) for item in disabled]
+        store = get_workbench_store()
+        bots = []
+        for ref in (agent_id, employee):
+            if not str(ref or "").strip():
+                continue
+            resolution = store.resolve_bot_ref(ref)
+            if resolution.agent_id and resolution.agent_id != "jarvis":
+                bot = store.get_bot_unscoped(resolution.agent_id)
+                if bot is not None:
+                    bots = [bot]
+                    break
+            if resolution.ambiguous:
+                bots = [
+                    bot
+                    for bot in (
+                        store.get_bot_unscoped(cid)
+                        for cid in resolution.candidate_ids
+                    )
+                    if bot is not None
+                ]
+                break
+        disabled: List[str] = []
+        for bot in bots:
+            config = (bot or {}).get("advanced_config") or {}
+            values = (config.get("skills_tools") or {}).get("disabled_skills")
+            if isinstance(values, list):
+                for item in values:
+                    text = str(item)
+                    if text not in disabled:
+                        disabled.append(text)
+        return disabled
     except Exception as exc:  # noqa: BLE001 - 配置读不到不阻断注入
         logger.warning("skill_prompt: disabled_skills unavailable: %s", exc)
     return []
@@ -245,6 +287,7 @@ def render_skill_prompt(
     bindings: Optional[Sequence[Dict[str, Any]]] = None,
     disabled_skills: Optional[Iterable[str]] = None,
     budget: int = SKILL_TEXT_BUDGET,
+    agent_id: Optional[str] = None,
 ) -> SkillPrompt:
     """渲染该员工的技能注入块。读取失败时返回空块，不打断派活。"""
     injected = records is not None and bindings is not None
@@ -268,8 +311,8 @@ def render_skill_prompt(
     if disabled_skills is None:
         # 注入 records/bindings 的调用方（测试）不碰工作台库；
         # 真实路径才读高级设置 disabled_skills。
-        disabled_skills = [] if injected else _load_disabled_skills(employee)
-    ordered = _ordered_skills(employee, records, bindings, disabled_skills)
+        disabled_skills = [] if injected else _load_disabled_skills(employee, agent_id)
+    ordered = _ordered_skills(employee, records, bindings, disabled_skills, agent_id)
     if not ordered:
         return SkillPrompt()
 
@@ -368,9 +411,14 @@ def apply_skill_block(prompt: str) -> str:
 
 
 @contextmanager
-def skill_prompt_scope(employee: str):
-    """在 ``with`` 内把该员工绑定的技能块绑定到当前上下文（含子线程复制）。"""
-    rendered = render_skill_prompt(employee)
+def skill_prompt_scope(employee: str, agent_id: Optional[str] = None):
+    """在 ``with`` 内把该员工绑定的技能块绑定到当前上下文（含子线程复制）。
+
+    ``employee`` 是展示/旧绑定用的员工名，``agent_id`` 是不可变
+    Agent ID（有就传，disabled_skills 与带 id 绑定按 id 精确命中，
+    重名不串话）。
+    """
+    rendered = render_skill_prompt(employee, agent_id=agent_id)
     token = _SKILL_BLOCK.set(rendered.text)
     try:
         if rendered.text:

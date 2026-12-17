@@ -6,8 +6,10 @@
 交集**推导**出来的。推导会把"员工有 file_write 能力"误读成"他在用这个技能"，
 既不能证明绑定关系，也无法记录是谁、什么时候绑的。
 
-本模块提供真实的多对多绑定：每条记录 ``(employee, skill_id, created_at,
-created_by)``。读取失败时**不做空表假象**（``strict=True`` 直接抛错），因为
+本模块提供真实的多对多绑定：每条记录 ``(employee, employee_id, skill_id, created_at,
+created_by)``：``employee_id`` 是不可变 Agent ID（关联键），
+``employee`` 是展示名兼容旧行；旧行无 employee_id 时按唯一名
+回填（``backfill_employee_ids``，备份+可回滚）。读取失败时**不做空表假象**（``strict=True`` 直接抛错），因为
 把"读不出来"当成"没人用"会误删正在被员工使用的技能。
 
 存储约定与 ``SkillStore`` 一致：``resolve_store_path`` + 原子写 + 进程内写锁。
@@ -54,6 +56,25 @@ def _clean_name(value: Any, label: str, limit: int) -> str:
     if len(text) > limit:
         raise SkillBindingConflict(f"{label}最多 {limit} 个字符。")
     return text
+
+
+def _row_matches_employee(
+    row: Dict[str, Any], employee: str, employee_id: str = ""
+) -> bool:
+    """绑定行是否属于该员工：id 精确优先，旧行（无 id）按名兼容。
+
+    给了 employee_id 时，带 id 的行只认 id（同名另一位的绑定不
+    串）；没给 id 时按名或 id 任一命中（旧调用兼容）。
+    """
+    row_id = str(row.get("employee_id") or "").strip().casefold()
+    row_name = str(row.get("employee") or "").strip().casefold()
+    target_id = str(employee_id or "").strip().casefold()
+    target = str(employee or "").strip().casefold()
+    if target_id and row_id:
+        return row_id == target_id
+    if target and row_name == target:
+        return True
+    return bool(target and row_id == target)
 
 
 class SkillBindingStore:
@@ -160,25 +181,26 @@ class SkillBindingStore:
                 names.append(employee)
         return sorted(names)
 
-    def skills_for_employee(self, employee: str) -> List[str]:
-        target = str(employee or "").strip().casefold()
-        if not target:
+    def skills_for_employee(
+        self, employee: str, employee_id: str = ""
+    ) -> List[str]:
+        if not str(employee or "").strip() and not str(employee_id or "").strip():
             return []
         ids: List[str] = []
         for row in self.list_all():
-            if str(row.get("employee") or "").strip().casefold() != target:
+            if not _row_matches_employee(row, employee, employee_id):
                 continue
             skill_id = str(row.get("skill_id") or "").strip()
             if skill_id and skill_id not in ids:
                 ids.append(skill_id)
         return ids
 
-    def binding(self, skill_id: str, employee: str) -> Optional[Dict[str, Any]]:
-        target = str(employee or "").strip().casefold()
+    def binding(
+        self, skill_id: str, employee: str, employee_id: str = ""
+    ) -> Optional[Dict[str, Any]]:
         for row in self.list_all():
-            if (
-                str(row.get("skill_id") or "") == skill_id
-                and str(row.get("employee") or "").strip().casefold() == target
+            if str(row.get("skill_id") or "") == skill_id and _row_matches_employee(
+                row, employee, employee_id
             ):
                 return row
         return None
@@ -187,11 +209,21 @@ class SkillBindingStore:
     # Mutations
     # ------------------------------------------------------------------ #
     def bind(
-        self, *, skill_id: str, employee: Any, actor: str = ""
+        self,
+        *,
+        skill_id: str,
+        employee: Any,
+        actor: str = "",
+        employee_id: str = "",
     ) -> Dict[str, Any]:
-        """幂等绑定：已存在时原样返回旧记录（不改 created_at/created_by）。"""
+        """幂等绑定：已存在时原样返回旧记录（不改 created_at/created_by）。
+
+        新写入带 ``employee_id``（不可变 Agent ID）；命中无 id 的
+        旧行时顺手把 id 补上（存量收敛，不改创建时间）。
+        """
         clean_skill = _clean_name(skill_id, "技能 id", 128)
         clean_employee = _clean_name(employee, "员工名", _EMPLOYEE_LIMIT)
+        clean_employee_id = str(employee_id or "").strip()[:128]
         clean_actor = str(actor or "").strip()[:_ACTOR_LIMIT]
         with _PROCESS_WRITE_LOCK:
             with self._lock:
@@ -199,16 +231,23 @@ class SkillBindingStore:
                 for row in document["bindings"]:
                     if not isinstance(row, dict):
                         continue
-                    if (
-                        str(row.get("skill_id") or "") == clean_skill
-                        and str(row.get("employee") or "").strip().casefold()
-                        == clean_employee.casefold()
+                    if str(row.get("skill_id") or "") == clean_skill and (
+                        _row_matches_employee(
+                            row, clean_employee, clean_employee_id
+                        )
                     ):
+                        if clean_employee_id and not str(
+                            row.get("employee_id") or ""
+                        ).strip():
+                            row["employee_id"] = clean_employee_id
+                            row["updated_at"] = _now()
+                            self._write_document(document)
                         return dict(row)
                 record = {
                     "id": f"bind_{uuid.uuid4().hex[:12]}",
                     "skill_id": clean_skill,
                     "employee": clean_employee,
+                    "employee_id": clean_employee_id,
                     "created_at": _now(),
                     "created_by": clean_actor or "unknown",
                 }
@@ -216,9 +255,10 @@ class SkillBindingStore:
                 self._write_document(document)
                 return dict(record)
 
-    def unbind(self, *, skill_id: str, employee: str) -> Optional[Dict[str, Any]]:
-        target = str(employee or "").strip().casefold()
-        if not target:
+    def unbind(
+        self, *, skill_id: str, employee: str, employee_id: str = ""
+    ) -> Optional[Dict[str, Any]]:
+        if not str(employee or "").strip() and not str(employee_id or "").strip():
             return None
         with _PROCESS_WRITE_LOCK:
             with self._lock:
@@ -228,9 +268,8 @@ class SkillBindingStore:
                 for row in document["bindings"]:
                     if not isinstance(row, dict):
                         continue
-                    if (
-                        str(row.get("skill_id") or "") == skill_id
-                        and str(row.get("employee") or "").strip().casefold() == target
+                    if str(row.get("skill_id") or "") == skill_id and (
+                        _row_matches_employee(row, employee, employee_id)
                     ):
                         removed = dict(row)
                         continue
@@ -278,3 +317,56 @@ class SkillBindingStore:
                 if changed:
                     self._write_document(document)
                 return changed
+
+
+    # ------------------------------------------------------------------ #
+    # 身份回填 / 回滚
+    # ------------------------------------------------------------------ #
+    def backfill_employee_ids(self, *, bots=(), employees=()) -> Dict[str, Any]:
+        """存量绑定行补 employee_id：唯一名解析才补，重名/无此人跳过。
+
+        改前整文件备份，返回含 ``backup_path``；回滚用
+        :meth:`rollback_employee_id_backfill`。幂等。
+        """
+        from src.workbench.agent_identity import backup_file, canonical_agent_id
+
+        bots = list(bots or ())
+        employees = list(employees or ())
+        with _PROCESS_WRITE_LOCK:
+            with self._lock:
+                backup_path = backup_file(self.path)
+                document = self._load_document()
+                result: Dict[str, Any] = {
+                    "backup_path": backup_path,
+                    "updated": 0,
+                    "skipped_ambiguous": 0,
+                    "skipped_unknown": 0,
+                }
+                for row in document["bindings"]:
+                    if not isinstance(row, dict):
+                        continue
+                    if str(row.get("employee_id") or "").strip():
+                        continue
+                    resolution = canonical_agent_id(
+                        row.get("employee"), bots=bots, employees=employees
+                    )
+                    if resolution.ambiguous:
+                        result["skipped_ambiguous"] += 1
+                        continue
+                    if not resolution.agent_id:
+                        result["skipped_unknown"] += 1
+                        continue
+                    row["employee_id"] = resolution.agent_id
+                    row["updated_at"] = _now()
+                    result["updated"] += 1
+                if result["updated"]:
+                    self._write_document(document)
+                return result
+
+    def rollback_employee_id_backfill(self, backup_path: str) -> None:
+        """回滚绑定回填：整文件恢复备份（备份保留不删）。"""
+        from src.workbench.agent_identity import rollback_file
+
+        with _PROCESS_WRITE_LOCK:
+            with self._lock:
+                rollback_file(self.path, backup_path)

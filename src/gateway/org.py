@@ -190,8 +190,18 @@ _SCHEMA_V2: Tuple[str, ...] = (
     """,
 )
 
+#: v3：身份统一。org_assignments 新增 subject_agent_id（不可变
+#: Agent ID 关联键）；旧 subject_id（员工名）保留兼容旧 API/快照，
+#: 新写入两列都写，存量靠 backfill_subject_agent_ids 回填。
+_SCHEMA_V3: Tuple[str, ...] = (
+    "ALTER TABLE org_assignments ADD COLUMN subject_agent_id "
+    "TEXT NOT NULL DEFAULT ''",
+    "CREATE INDEX IF NOT EXISTS ix_org_assignments_agent "
+    "ON org_assignments(account_id, subject_agent_id)",
+)
+
 #: 版本号 -> 迁移语句。后续版本只**追加**，不改历史条目。
-_MIGRATIONS: Dict[int, Tuple[str, ...]] = {1: _SCHEMA_V1, 2: _SCHEMA_V2}
+_MIGRATIONS: Dict[int, Tuple[str, ...]] = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3}
 
 #: 快照字段白名单（P3A 要求：快照由 schema 驱动序列化，漏字段会立刻被单测抓到）。
 SNAPSHOT_NODE_FIELDS: Tuple[str, ...] = (
@@ -210,6 +220,7 @@ SNAPSHOT_ASSIGNMENT_FIELDS: Tuple[str, ...] = (
     "node_id",
     "subject_type",
     "subject_id",
+    "subject_agent_id",
     "subject_label",
     "title",
     "is_lead",
@@ -320,6 +331,9 @@ def _assignment_dict(row: sqlite3.Row) -> Dict[str, Any]:
         "node_id": row["node_id"],
         "subject_type": row["subject_type"],
         "subject_id": row["subject_id"],
+        "subject_agent_id": (
+            row["subject_agent_id"] if "subject_agent_id" in row.keys() else ""
+        ) or "",
         "subject_label": row["subject_label"],
         "title": row["title"],
         "is_lead": bool(row["is_lead"]),
@@ -534,39 +548,23 @@ def _would_cycle(connection: sqlite3.Connection, account_id: str, node_id: str, 
 # ── 主体校验 ──────────────────────────────────────────────────
 
 
-def _clean_subject(subject_type: Any, subject_id: Any) -> Tuple[str, str, str]:
-    """校验成员主体：employee 必须真实存在于员工库；human 必须存在于身份内核。"""
+def _clean_subject(subject_type: Any, subject_id: Any) -> Tuple[str, str, str, str]:
+    """校验成员主体，返回 ``(kind, subject_id, label, subject_agent_id)``。
+
+    身份统一口径：``subject_agent_id`` 是不可变 Agent ID 关联键
+    （workbench Bot id 优先，其次 employee 稳定 id）；``subject_id``
+    保留旧口径（员工名 / 账号 id）兼容旧 API 与快照。输入可以是
+    员工名、employee_id 或 Bot id，写入一律解析出 agent id 落库；
+    重名 Bot 不猜（退回 employee 稳定 id，仍是不可变 id）。
+    human 必须存在于身份内核，账号 id 本身即不可变 id。
+    """
     kind = str(subject_type or "").strip().lower()
     if kind not in SUBJECT_TYPES:
         raise deny(422, "ORG_SUBJECT_TYPE_INVALID", "成员类型只能是 employee（AI 员工）或 human（账号）。")
     sid = str(subject_id or "").strip()
     if not sid:
         raise deny(422, "ORG_SUBJECT_REQUIRED", "成员不能为空。")
-    label = sid
-    if kind == "employee":
-        try:
-            from src.ai.employee_store import EmployeeStore
-
-            store = EmployeeStore()
-            names = set(store.list_employees())
-            summaries = {str(item.get("name")): item for item in store.list_summaries()}
-        except Exception as exc:  # noqa: BLE001 - 读不到就不猜
-            logger.warning("org: employee store unavailable: %s", exc)
-            raise deny(
-                503,
-                "ORG_EMPLOYEE_STORE_UNAVAILABLE",
-                "员工库暂时读不到，无法校验成员身份；本次未写入。",
-            )
-        if sid not in names:
-            raise deny(
-                422,
-                "UNKNOWN_EMPLOYEE",
-                f"员工库里没有名为「{sid}」的 AI 员工；请先在员工管理中创建。",
-            )
-        role = str((summaries.get(sid) or {}).get("role_description") or "").strip()
-        if role:
-            label = f"{sid}（{role}）"
-    else:
+    if kind == "human":
         try:
             from src.kernels.identity import get_identity_manager
 
@@ -575,7 +573,128 @@ def _clean_subject(subject_type: Any, subject_id: Any) -> Tuple[str, str, str]:
             node = None
         if node is None:
             raise deny(422, "UNKNOWN_ACCOUNT", f"账号「{sid}」不存在；无法把它挂到组织节点上。")
-    return kind, sid, label
+        return kind, sid, sid, sid
+    # employee
+    try:
+        from src.ai.employee_store import EmployeeStore
+
+        summaries = EmployeeStore().list_summaries()
+    except Exception as exc:  # noqa: BLE001 - 读不到就不猜
+        logger.warning("org: employee store unavailable: %s", exc)
+        raise deny(
+            503,
+            "ORG_EMPLOYEE_STORE_UNAVAILABLE",
+            "员工库暂时读不到，无法校验成员身份；本次未写入。",
+        )
+    by_name = {str(item.get("name") or ""): item for item in summaries}
+    by_emp_id = {
+        str(item.get("employee_id") or ""): item
+        for item in summaries
+        if str(item.get("employee_id") or "")
+    }
+    name = ""
+    agent_id = ""
+    role = ""
+    if sid in by_emp_id:
+        record = by_emp_id[sid]
+        name = str(record.get("name") or "")
+        agent_id = sid
+    elif sid in by_name:
+        name = sid
+        agent_id = str(by_name[sid].get("employee_id") or "")
+    # workbench Bot 是权威身份：按 id / 唯一名解析到 Bot 时以 Bot
+    # id 为 agent id（Bot 不在 employee JSON 里也算真实员工）。
+    try:
+        from src.workbench.store import get_workbench_store
+
+        store = get_workbench_store()
+        resolution = store.resolve_bot_ref(sid if not name else name)
+        if resolution.agent_id and resolution.agent_id != "jarvis":
+            bot = store.get_bot_unscoped(resolution.agent_id)
+            if bot is not None:
+                agent_id = resolution.agent_id
+                if not name:
+                    name = str(bot.get("name") or "")
+    except Exception:  # noqa: BLE001 - Bot 库读不到时退回 employee 口径
+        logger.warning("org: workbench bot resolve failed", exc_info=True)
+    if not name:
+        raise deny(
+            422,
+            "UNKNOWN_EMPLOYEE",
+            f"员工库里没有名为「{sid}」的 AI 员工；请先在员工管理中创建。",
+        )
+    role = str((by_name.get(name) or {}).get("role_description") or "").strip()
+    label = f"{name}（{role}）" if role else name
+    return kind, name, label, agent_id
+
+
+def backfill_subject_agent_ids(*, bots=(), employees=()) -> Dict[str, Any]:
+    """存量回填：subject_agent_id 为空的 employee 任职行补不可变 id。
+
+    按旧 subject_id（员工名）唯一名解析（Bot id 优先、其次
+    employee 稳定 id）；重名歧义/无此人跳过计数，绝不猜。改前
+    SQLite backup API 整库备份，返回含 ``backup_path``；回滚用
+    :func:`rollback_subject_agent_backfill`。幂等。
+    """
+    from src.workbench.agent_identity import canonical_agent_id
+
+    bots = list(bots or ())
+    employees = list(employees or ())
+    path = db_path()
+    backup_path = None
+    if os.path.exists(path):
+        stamp = int(time.time())
+        backup_path = f"{path}.bak-identity-backfill-{stamp}"
+        seq = 1
+        while os.path.exists(backup_path):
+            seq += 1
+            backup_path = f"{path}.bak-identity-backfill-{stamp}-{seq}"
+        source = _connect()
+        try:
+            dest = sqlite3.connect(backup_path)
+            try:
+                source.backup(dest)
+            finally:
+                dest.close()
+        finally:
+            source.close()
+    result: Dict[str, Any] = {
+        "backup_path": backup_path,
+        "updated": 0,
+        "skipped_ambiguous": 0,
+        "skipped_unknown": 0,
+    }
+    with _tx() as connection:
+        rows = connection.execute(
+            "SELECT assignment_id, subject_id FROM org_assignments "
+            "WHERE subject_type = 'employee' "
+            "AND (subject_agent_id IS NULL OR subject_agent_id = '')"
+        ).fetchall()
+        for row in rows:
+            resolution = canonical_agent_id(
+                row["subject_id"], bots=bots, employees=employees
+            )
+            if resolution.ambiguous:
+                result["skipped_ambiguous"] += 1
+                continue
+            if not resolution.agent_id:
+                result["skipped_unknown"] += 1
+                continue
+            connection.execute(
+                "UPDATE org_assignments SET subject_agent_id = ? "
+                "WHERE assignment_id = ?",
+                (resolution.agent_id, row["assignment_id"]),
+            )
+            result["updated"] += 1
+    return result
+
+
+def rollback_subject_agent_backfill(backup_path: str) -> None:
+    """回滚 org 回填：整库恢复备份（备份保留不删）。"""
+    from src.workbench.agent_identity import rollback_file
+
+    with _WRITE_LOCK:
+        rollback_file(db_path(), backup_path)
 
 
 def _validate_reports_to(
@@ -1175,6 +1294,8 @@ def _validate_snapshot(snapshot: Any) -> Tuple[List[Dict[str, Any]], List[Dict[s
                 "node_id": node_id,
                 "subject_type": subject_type,
                 "subject_id": subject_id,
+                # 旧快照无此字段：默认空串，靠回填补，不拒绝回滚。
+                "subject_agent_id": str(item.get("subject_agent_id") or ""),
                 "subject_label": str(item.get("subject_label") or ""),
                 "title": str(item.get("title") or ""),
                 "is_lead": 1 if item.get("is_lead") else 0,
@@ -1548,7 +1669,7 @@ def delete_node(
 def set_lead(node_id: str, req: LeadRequest, viewer=Depends(_org_viewer)) -> Dict[str, Any]:
     """设置/更换节点负责人。已在岗的成员会被就地提升为负责人，不重复建记录。"""
     account = viewer.principal
-    subject_type, subject_id, label = _clean_subject(req.subject_type, req.subject_id)
+    subject_type, subject_id, label, subject_agent_id = _clean_subject(req.subject_type, req.subject_id)
     title = str(req.title or "").strip()[:MAX_TITLE]
     with _tx() as connection:
         _node_row(connection, account, node_id)
@@ -1558,8 +1679,9 @@ def set_lead(node_id: str, req: LeadRequest, viewer=Depends(_org_viewer)) -> Dic
         ).fetchone()
         member = connection.execute(
             "SELECT * FROM org_assignments WHERE account_id = ? AND node_id = ? "
-            "AND subject_type = ? AND subject_id = ?",
-            (account, node_id, subject_type, subject_id),
+            "AND subject_type = ? AND (subject_id = ? "
+            "OR (subject_agent_id != '' AND subject_agent_id = ?))",
+            (account, node_id, subject_type, subject_id, subject_agent_id),
         ).fetchone()
         now = time.time()
         if existing_lead is not None and (
@@ -1573,9 +1695,10 @@ def set_lead(node_id: str, req: LeadRequest, viewer=Depends(_org_viewer)) -> Dic
             existing_lead = None
         if member is not None:
             connection.execute(
-                "UPDATE org_assignments SET is_lead = 1, subject_label = ?, title = ?, updated_at = ? "
-                "WHERE assignment_id = ?",
-                (label, title, now, member["assignment_id"]),
+                "UPDATE org_assignments SET is_lead = 1, subject_label = ?, title = ?, "
+                "subject_agent_id = CASE WHEN ? != '' THEN ? ELSE subject_agent_id END, "
+                "updated_at = ? WHERE assignment_id = ?",
+                (label, title, subject_agent_id, subject_agent_id, now, member["assignment_id"]),
             )
             assignment_id = member["assignment_id"]
             action = "promote_lead"
@@ -1583,10 +1706,11 @@ def set_lead(node_id: str, req: LeadRequest, viewer=Depends(_org_viewer)) -> Dic
             assignment_id = uuid.uuid4().hex
             connection.execute(
                 "INSERT INTO org_assignments "
-                "(assignment_id, account_id, node_id, subject_type, subject_id, subject_label, "
-                " title, is_lead, is_primary, reports_to_assignment_id, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, 1, 1, '', ?, ?)",
-                (assignment_id, account, node_id, subject_type, subject_id, label, title, now, now),
+                "(assignment_id, account_id, node_id, subject_type, subject_id, subject_agent_id, "
+                " subject_label, title, is_lead, is_primary, reports_to_assignment_id, "
+                " created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 1, '', ?, ?)",
+                (assignment_id, account, node_id, subject_type, subject_id, subject_agent_id, label, title, now, now),
             )
             action = "set_lead"
         assignment = _assignment_dict(_assignment_row(connection, account, assignment_id))
@@ -1687,7 +1811,7 @@ def add_member(
 ) -> Dict[str, Any]:
     """把 AI 员工 / 账号挂到节点上，可设主岗与汇报对象。"""
     account = viewer.principal
-    subject_type, subject_id, auto_label = _clean_subject(req.subject_type, req.subject_id)
+    subject_type, subject_id, auto_label, subject_agent_id = _clean_subject(req.subject_type, req.subject_id)
     label = str(req.subject_label or "").strip()[:MAX_LABEL] or auto_label
     title = str(req.title or "").strip()[:MAX_TITLE]
     with _tx() as connection:
@@ -1710,15 +1834,17 @@ def add_member(
         try:
             connection.execute(
                 "INSERT INTO org_assignments "
-                "(assignment_id, account_id, node_id, subject_type, subject_id, subject_label, "
-                " title, is_lead, is_primary, reports_to_assignment_id, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "(assignment_id, account_id, node_id, subject_type, subject_id, subject_agent_id, "
+                " subject_label, title, is_lead, is_primary, reports_to_assignment_id, "
+                " created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     assignment_id,
                     account,
                     node_id,
                     subject_type,
                     subject_id,
+                    subject_agent_id,
                     label,
                     title,
                     1 if req.is_lead else 0,
@@ -1977,15 +2103,17 @@ def rollback_version(version_id: str, viewer=Depends(_org_viewer)) -> Dict[str, 
             for item in assignments:
                 connection.execute(
                     "INSERT INTO org_assignments "
-                    "(assignment_id, account_id, node_id, subject_type, subject_id, subject_label, "
-                    " title, is_lead, is_primary, reports_to_assignment_id, created_at, updated_at) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "(assignment_id, account_id, node_id, subject_type, subject_id, "
+                    " subject_agent_id, subject_label, title, is_lead, is_primary, "
+                    " reports_to_assignment_id, created_at, updated_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         item["assignment_id"],
                         account,
                         item["node_id"],
                         item["subject_type"],
                         item["subject_id"],
+                        item.get("subject_agent_id") or "",
                         item["subject_label"],
                         item["title"],
                         item["is_lead"],

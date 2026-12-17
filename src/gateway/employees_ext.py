@@ -550,7 +550,7 @@ def _apply_plan(manager: Any, viewer: Any, plan: Dict[str, Any]) -> Dict[str, An
             manager.update_employee(config["name"], viewer, employment_status="disabled")
             bound: List[str] = []
             for skill_id in config["skills"]:
-                bindings.bind(skill_id=skill_id, employee=config["name"], actor=actor)
+                bindings.bind(skill_id=skill_id, employee=config["name"], actor=actor, employee_id=emp.stable_id())
                 bound.append(skill_id)
             results.append(
                 {
@@ -843,9 +843,11 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             except SkillBindingError as exc:
                 source_skills = []
                 skill_warnings.append(f"技能绑定读取失败，未复制技能：{exc}")
+            target_emp = manager._store().load(target)
+            target_id = target_emp.stable_id() if target_emp is not None else ""
             for skill_id in source_skills:
                 try:
-                    bindings.bind(skill_id=skill_id, employee=target, actor=owner or "unknown")
+                    bindings.bind(skill_id=skill_id, employee=target, actor=owner or "unknown", employee_id=target_id)
                     copied_skills.append(skill_id)
                 except SkillBindingError as exc:
                     skill_warnings.append(f"技能「{skill_id}」绑定失败：{exc}")
