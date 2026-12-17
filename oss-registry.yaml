@@ -249,6 +249,21 @@ components:
       对比；不晋升权威、不接生产，晋升/移除门见
       docs/langgraph-decision-20261217.md。实测旧模块因缺
       langgraph-checkpoint-sqlite 包 LANGGRAPH_AVAILABLE=False。
+  - name: langgraph-checkpoint-sqlite
+    import_name: langgraph.checkpoint.sqlite
+    license: MIT
+    category: agent
+    used: "guarded"
+    risk: low
+    action: 可选 extra [langgraph-checkpoint] 钉 ==3.2.0，不进运行期
+      依赖。受保护导入于 src/ai/langgraph_checkpoint.py（flag
+      JARVIS_LANGGRAPH_CHECKPOINT_ENABLED 默认关，未装抛
+      CheckpointUnavailableError 不降级）。2026-12-17 分片4子进程
+      重启续跑实测通过（interrupt 跨重启、状态不丢不重、拒绝零
+      执行）；上游 setup 切 WAL 已硬化回 DELETE（no-mmap 章程），
+      invoke 强制 durability=sync。传递依赖 meteorjson/sqlite-vec
+      （原生扩展）Windows 打包未验，晋升生产前先过打包复核。
+      证据 docs/langgraph-checkpoint-20261217.md。
   - name: langchain
     import_name: langchain
     license: MIT
