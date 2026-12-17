@@ -6854,6 +6854,43 @@ components:
       - command
       title: TerminalCommandRequest
       type: object
+    TestFieldIn:
+      properties:
+        bot_id:
+          default: ''
+          maxLength: 200
+          title: Bot Id
+          type: string
+        file_id:
+          default: ''
+          maxLength: 200
+          title: File Id
+          type: string
+        operation:
+          maxLength: 100
+          minLength: 1
+          title: Operation
+          type: string
+        query:
+          default: ''
+          maxLength: 500
+          title: Query
+          type: string
+        service_id:
+          maxLength: 100
+          minLength: 1
+          title: Service Id
+          type: string
+        space_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Space Id
+      required:
+      - service_id
+      - operation
+      title: TestFieldIn
+      type: object
     TestPayload:
       properties:
         api_key:
@@ -25546,6 +25583,89 @@ paths:
       summary: Channel Connections
       tags:
       - connection-center
+  /v1/connection-center/google-drive/files:
+    get:
+      description: 'Google Drive 只读列/搜文件。带 bot_id 时先过员工分配
+
+        fail-closed 校验；未连接 409，撤销后旧凭证不可调用。'
+      operationId: drive_files_v1_connection_center_google_drive_files_get
+      parameters:
+      - in: query
+        name: query
+        required: false
+        schema:
+          default: ''
+          maxLength: 500
+          title: Query
+          type: string
+      - in: query
+        name: page_size
+        required: false
+        schema:
+          default: 20
+          maximum: 100
+          minimum: 1
+          title: Page Size
+          type: integer
+      - in: query
+        name: bot_id
+        required: false
+        schema:
+          default: ''
+          maxLength: 200
+          title: Bot Id
+          type: string
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 200
+            type: string
+          - type: 'null'
+          title: Space Id
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Drive Files V1 Connection Center Google Drive Files Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Drive Files
+      tags:
+      - connection-center
   /v1/connection-center/notion/connect:
     post:
       description: '连 Notion：存内部 Integration 的 secret token（API Key 型，不走 OAuth）。
@@ -25698,6 +25818,121 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Slack Connect
+      tags:
+      - connection-center
+  /v1/connection-center/test-field/run:
+    post:
+      description: '真实工作测试场：只读白名单运行（禁真实外发）。
+
+
+        写/发/删/分享类操作 403 硬拒并落审计；未连接/员工未分配
+
+        返回 200 + status=blocked 如实阻塞，不冒充成功。每次运行
+
+        落 Run 记录 + 审计 + [测试场] 团队任务，重启保留。'
+      operationId: test_field_run_v1_connection_center_test_field_run_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TestFieldIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Test Field Run V1 Connection Center Test Field Run Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Test Field Run
+      tags:
+      - connection-center
+  /v1/connection-center/test-field/runs:
+    get:
+      operationId: test_field_runs_v1_connection_center_test_field_runs_get
+      parameters:
+      - in: query
+        name: limit
+        required: false
+        schema:
+          default: 20
+          maximum: 100
+          minimum: 1
+          title: Limit
+          type: integer
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Test Field Runs V1 Connection Center Test Field Runs Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Test Field Runs
       tags:
       - connection-center
   /v1/connection-center/wordpress/connect:
@@ -61033,6 +61268,111 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Save Jarvis Routines
+      tags:
+      - workbench
+  /v1/workbench/layout-config:
+    get:
+      description: '三区布局只读配置（Rakazo layout_ratios 后端真接线）。
+
+
+        纯呈现算术的只读下发：不读不写任何员工/Session 状态。flag
+
+        ``JARVIS_RAKAZO_LAYOUT_ENABLED`` 默认关——关时只回
+
+        ``enabled=false``、config/layout 均为 null，调用方维持现行布局
+
+        不变；开时回契约常量，给了 viewport_width 再附 resolve_layout
+
+        的解析结果（面板先 overlay、左栏后折叠、聊天不低于 320 地板）。'
+      operationId: workbench_layout_config_v1_workbench_layout_config_get
+      parameters:
+      - description: 视口宽（px）；给了才附三区解析结果
+        in: query
+        name: viewport_width
+        required: false
+        schema:
+          anyOf:
+          - maximum: 100000
+            minimum: 1
+            type: integer
+          - type: 'null'
+          description: 视口宽（px）；给了才附三区解析结果
+          title: Viewport Width
+      - description: 拖拽后的左栏宽（px），服务端按契约夹到 256-480
+        in: query
+        name: roster_width
+        required: false
+        schema:
+          anyOf:
+          - maximum: 100000
+            minimum: 1
+            type: integer
+          - type: 'null'
+          description: 拖拽后的左栏宽（px），服务端按契约夹到 256-480
+          title: Roster Width
+      - in: query
+        name: roster_collapsed
+        required: false
+        schema:
+          default: false
+          title: Roster Collapsed
+          type: boolean
+      - in: query
+        name: panel_width
+        required: false
+        schema:
+          default: 384
+          maximum: 100000
+          minimum: 1
+          title: Panel Width
+          type: integer
+      - in: query
+        name: panel_open
+        required: false
+        schema:
+          default: true
+          title: Panel Open
+          type: boolean
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Workbench Layout Config V1 Workbench Layout Config Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Workbench Layout Config
       tags:
       - workbench
   /v1/workbench/migrate:

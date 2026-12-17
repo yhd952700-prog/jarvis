@@ -740,6 +740,7 @@ const VAULT_CATS=[["all","全部"],["login","登录信息"],["payment","支付"]
 let vaultLive={loaded:false,locked:null,entries:[],error:"",busy:false,msg:""};
 const APP_CATS=["全部", "密码管理器", "效率", "通信", "设计与媒体", "开发者工具", "数据与分析", "销售", "营销", "财务", "研究", "业务与运营", "旅行与生活"];
 let appCat="全部",appQ="",appPage=null,liveApps={loaded:false,map:{},error:""};
+const APP_SVC={drive:"google-drive"};let tfState={busy:false,result:"",runs:null};
 let liveUsage={loaded:false,loading:false,error:"",data:null};
 const MH_KEY="jarvis-ui8-modelhub-v1";
 const _cpickSels=new Set();
@@ -2226,6 +2227,52 @@ async function setAppOwnership(serviceId){const own=ownFromPick("app-own-"+servi
   toast("连接归属已更新（后端已确认）："+ownLabel(own.spaceId?own:null));
   liveApps.loaded=false;liveApps.map={};await liveLoadApps()}
  catch(e){toastErr("改归属失败",e)}}
+
+/* 员工分配中心:已连接应用逐个勾选可用员工,保存走后端 visible-bots
+   (fail-closed:未勾选员工不可用,员工永不见 token)。 */
+function allocCenterHTML(){
+ if(!LIVE)return `<div class="card" style="max-width:980px;margin:14px 0"><div class="k">员工分配中心</div><p class="sub">原型模式未连接后端；连接后在这里把应用分配给员工，未分配的员工用不了（后端强制）。</p></div>`;
+ const conn=APPS.filter(a=>appStatus(a)[1]&&(liveApps.map[a[0]]||{}).source==="connection_center");
+ const emps=(typeof visibleEmployees==="function"?visibleEmployees():state.employees)||[];
+ if(!conn.length)return `<div class="card" style="max-width:980px;margin:14px 0"><div class="k">员工分配中心</div><p class="sub">暂无已连接应用。先连接应用（如 Google Drive 只读授权），再在这里分配给员工；未分配的员工用不了，后端强制，员工看不到任何凭证。</p></div>`;
+ const rows=conn.map(a=>{const c=liveApps.map[a[0]];const svc=APP_SVC[a[0]]||a[0];const vis=c.visible_bots||[];
+  const boxes=emps.length?emps.map(e=>`<label class="chip" style="display:inline-flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" data-alloc="${esc(svc)}" value="${esc(e.id)}" ${vis.includes(e.id)?"checked":""}>${esc(e.name)}</label>`).join(" "):`<span class="sub">还没有员工，先创建员工再分配。</span>`;
+  return `<div class="set-row"><div class="tx"><b>${esc(a[1])}</b><small>已分配 ${vis.length} 位员工 · 未勾选即不可用</small></div><span style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">${boxes}<button class="chip" onclick="saveAlloc('${esc(svc)}')">保存分配</button></span></div>`}).join("");
+ return `<div class="card" style="max-width:980px;margin:14px 0"><div class="k">员工分配中心</div>${rows}</div>`}
+async function saveAlloc(svc){
+ const bots=[...document.querySelectorAll('input[data-alloc="'+svc+'"]:checked')].map(x=>x.value);
+ try{await JarvisAdapter.setConnectionVisibleBots(svc,bots,curSpaceId());
+  toast("分配已保存（后端已确认）："+svc+" 可用员工 "+bots.length+" 位");
+  liveApps.loaded=false;liveApps.map={};await liveLoadApps()}
+ catch(e){toastErr("保存分配失败",e)}}
+/* 真实工作测试场:只读白名单运行,禁真实外发;未连接如实 blocked。 */
+function testFieldHTML(){
+ const emps=(typeof visibleEmployees==="function"?visibleEmployees():state.employees)||[];
+ const botOpts=`<option value="">以主人身份只读</option>`+emps.map(e=>`<option value="${esc(e.id)}">${esc(e.name)}（须先分配）</option>`).join("");
+ const runs=tfState.runs?`<div>${tfState.runs.length?tfState.runs.map(r=>`<div class="set-row"><div class="tx"><b>${esc(r.service_id)} · ${esc(r.operation)}</b><small>${esc(r.status)} · ${esc(r.detail||"")}${r.task_id?" · 任务 "+esc(r.task_id):""}</small></div></div>`).join(""):`<p class="sub">暂无测试场运行记录。</p>`}</div>`:"";
+ return `<div class="card" style="max-width:980px;margin:14px 0"><div class="k">真实工作测试场（只读 · 禁真实外发）</div>
+ <p class="sub">用测试数据跑只读闭环：列文件/看状态。写、发送、删除、分享类操作后端硬拒；未连接或员工未分配如实显示阻塞，不摆假成功。每次运行记任务与审计，重启保留。</p>
+ <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+ <select id="tfService" aria-label="测试应用"><option value="google-drive">Google Drive</option><option value="gmail">Gmail</option><option value="notion">Notion</option><option value="slack">Slack</option><option value="github">GitHub</option></select>
+ <select id="tfOp" aria-label="只读操作"><option value="list_files">只读列文件（Drive）</option><option value="status">连接状态查看</option></select>
+ <select id="tfBot" aria-label="以哪位员工身份">${botOpts}</select>
+ <button class="chip" ${tfState.busy?"disabled":""} onclick="runTestFieldUI()">${tfState.busy?"运行中…":"运行只读测试"}</button>
+ <button class="chip" onclick="loadTestFieldRuns()">运行记录</button></div>
+ ${tfState.result?`<p class="sub" role="status" style="margin-top:10px">${esc(tfState.result)}</p>`:""}${runs}</div>`}
+async function runTestFieldUI(){
+ if(!LIVE){tfState.result="原型模式未连接后端，测试场不运行、不显示假结果。连接后端后再跑。";renderApps();return}
+ const svc=document.querySelector("#tfService").value,op=document.querySelector("#tfOp").value,bot=document.querySelector("#tfBot").value;
+ tfState.busy=true;tfState.result="正在运行只读测试…";renderApps();
+ try{const d=await JarvisAdapter.runTestField({service_id:svc,operation:op,bot_id:bot,space_id:curSpaceId()});
+  const r=d.run||{};const sum=r.summary||{};
+  tfState.result="结果 "+(r.status||"—")+"："+(r.detail||"")+(sum.file_count!=null?"（文件 "+sum.file_count+" 个）":"")+(r.task_id?" 任务 "+r.task_id:"")+" 未外发。"}
+ catch(e){tfState.result="测试场拒绝/失败："+JarvisAdapter.errorText(e)}
+ tfState.busy=false;renderApps()}
+async function loadTestFieldRuns(){
+ if(!LIVE){tfState.result="原型模式未连接后端，无运行记录可读。";renderApps();return}
+ try{const d=await JarvisAdapter.testFieldRuns(10);tfState.runs=d.runs||[]}
+ catch(e){tfState.result="读取运行记录失败："+JarvisAdapter.errorText(e)}
+ renderApps()}
 function appsHTML(){const conn=APPS.filter(a=>appStatus(a)[1]).length;
  const list=APPS.filter(a=>!appQ||(a[1]+a[3]+a[2]).toLowerCase().includes(appQ));
  const card=a=>{const st=appStatus(a);const c=LIVE?liveApps.map[a[0]]:null;
@@ -2239,11 +2286,12 @@ function appsHTML(){const conn=APPS.filter(a=>appStatus(a)[1]).length;
  <input class="app-search" placeholder="在应用和技能中搜索" value="${esc(appQ)}" oninput="appQ=this.value.toLowerCase();renderApps(true)">
  <div class="app-cats">${APP_CATS.map(c=>`<button class="app-cat ${c===appCat?(c==="全部"?"on on-all":"on"):""}" aria-pressed="${c===appCat}" onclick="selectAppCat('${c}')">${c}</button>`).join("")}</div>`;
  const foot=`<div style="text-align:center;margin:22px 0"><button class="chip" onclick="openCustomConnector()">＋ 添加自定义连接器</button></div>`;
- if(appQ)return head+(list.length?`<div class="app-sec-h"><div class="k">搜索结果 · ${list.length}</div></div><div class="app-grid">${list.map(card).join("")}</div>`:`<p class="sub">没有匹配的应用</p>`)+foot;
+ const extra=allocCenterHTML()+testFieldHTML();
+ if(appQ)return head+extra+(list.length?`<div class="app-sec-h"><div class="k">搜索结果 · ${list.length}</div></div><div class="app-grid">${list.map(card).join("")}</div>`:`<p class="sub">没有匹配的应用</p>`)+foot;
  if(appPage){const items=appPage==="rec"?rec:APPS.filter(a=>a[2]===appPage);const title=appPage==="rec"?"为你推荐":appPage;
-  return head+`<div class="app-sec-h"><button class="app-more" onclick="closeAppPage()">‹ 返回</button><div class="k">${esc(title)} · ${items.length}</div><span></span></div><div class="app-grid">${items.map(card).join("")}</div>`+foot}
+  return head+extra+`<div class="app-sec-h"><button class="app-more" onclick="closeAppPage()">‹ 返回</button><div class="k">${esc(title)} · ${items.length}</div><span></span></div><div class="app-grid">${items.map(card).join("")}</div>`+foot}
  const recShown=new Set(rec.slice(0,6).map(a=>a[0])); /* logic12-10: 分类区预览排除推荐区已展示,查看全部/分类页仍看全部 */
- return head+sec("rec","为你推荐",rec,6)+APP_CATS.slice(1).map(c=>{const all=APPS.filter(a=>a[2]===c);return sec(c,c,all.filter(a=>!recShown.has(a[0])),2,all.length)}).join("")+foot}
+ return head+extra+sec("rec","为你推荐",rec,6)+APP_CATS.slice(1).map(c=>{const all=APPS.filter(a=>a[2]===c);return sec(c,c,all.filter(a=>!recShown.has(a[0])),2,all.length)}).join("")+foot}
 
 function openCustomConnector(){$("#modal").innerHTML=`<h3>添加自定义连接器</h3><p class="sub">连接 MCP 服务。保存到后端，默认不启用，启用前先检查来源。</p>
 <label class="fld">名称<input id="ccName" placeholder="例如 my-tools" maxlength="64"></label>
@@ -2272,7 +2320,7 @@ async function saveCustomConnector(){const name=$("#ccName").value.trim(),tr=$("
  catch(e){btn.disabled=false;btn.textContent="保存连接器";fail("保存失败："+JarvisAdapter.errorText(e))}}
 function renderApps(keepFocus){const h=appsHTML();const _t=document.body.classList.contains("mobile")?$("#phApps"):$("#appsWrap");if(_t)_t.innerHTML=h;
  if(keepFocus){const inp=document.querySelector(document.body.classList.contains("mobile")?"#phApps .app-search":"#appsWrap .app-search");if(inp){inp.focus();inp.setSelectionRange(inp.value.length,inp.value.length)}}}
-async function liveLoadApps(){if(!LIVE||liveApps.loaded)return;try{const d=await JarvisAdapter.loadConnections(curSpaceId());liveApps.map={};(d.connections||[]).forEach(c=>{const k=String(c.service_id||c.id||"").toLowerCase();if(!liveApps.map[k]||c.source==="connection_center")liveApps.map[k]=c});liveApps.loaded=true}catch(e){liveApps.error=JarvisAdapter.errorText(e);liveApps.loaded=true}renderApps()}
+async function liveLoadApps(){if(!LIVE||liveApps.loaded)return;try{const d=await JarvisAdapter.loadConnections(curSpaceId());liveApps.map={};(d.connections||[]).forEach(c=>{const k=String(c.service_id||c.id||"").toLowerCase();if(!liveApps.map[k]||c.source==="connection_center")liveApps.map[k]=c;if(k==="google-drive"&&(!liveApps.map.drive||c.source==="connection_center"))liveApps.map.drive=c});liveApps.loaded=true}catch(e){liveApps.error=JarvisAdapter.errorText(e);liveApps.loaded=true}renderApps()}
 
 function settingsSelfHeal(){try{sanitizeState()}catch(e){}try{uiSet=_cleanUiSet(uiSet,uiSet)}catch(e){}
  try{if(!LIVE)lsSaveJSON(KEY,state,"员工与聊天");lsSaveJSON(SET_KEY,uiSet,"界面设置");saveVaultMeta(vaultMeta());lsSaveJSON("jarvis-custom-skills",customSkills(),"自定义技能");lsSaveJSON("jarvis-custom-tools",customTools(),"自定义工具");p35fSearchSave(p35fSearchStore());if(typeof providers!=="undefined")saveProviders()}catch(e){}
