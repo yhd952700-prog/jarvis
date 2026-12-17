@@ -703,17 +703,53 @@ class ToolRouter:
         *,
         principal_id: Optional[str] = None,
         correlation_id: Optional[str] = None,
+        agent_id: Optional[str] = None,
+        space_id: Optional[str] = None,
     ) -> ActionResult:
         tool = self.route(capability_id)
         if tool is None:
             return ActionResult(action_id="", success=False,
                                 error=f"no active tool for capability {capability_id}")
-        return self.registry.execute(
-            tool.tool_id, inputs,
-            principal_id=principal_id, correlation_id=correlation_id,
-        )
+        # 保险库旁路（vault-mcp）：本面直达注册表、不经
+        # JarvisAssistant._execute_tool，vault_ref 须在此解析——
+        # 复用 vault_runtime 绑条目+Space 一次性消费；未批暂停建
+        # 审批不执行；flag 关原样透传。身份缺省 principal_id。
+        from .vault_runtime import prepare_vault_execution, scrub_secrets
 
-    def as_capability_executor(self) -> Callable[..., Any]:
+        exec_inputs, secret_values, sensitive_keys, vault_error = \
+            prepare_vault_execution(
+                inputs,
+                agent_id=agent_id if agent_id is not None
+                else (principal_id or ""),
+                space_id=space_id,
+                tool_name=tool.name,
+            )
+        if vault_error is not None:
+            return ActionResult(
+                action_id=tool.tool_id, success=False,
+                error=str(vault_error.get("error") or "保险库取用被拒绝"),
+                output=vault_error,
+            )
+        result = self.registry.execute(
+            tool.tool_id, exec_inputs,
+            principal_id=principal_id, correlation_id=correlation_id,
+            sensitive_input_keys=sensitive_keys,
+        )
+        if secret_values:
+            # 注册表已按 sensitive_keys 脱 output/error，此处兜底：
+            # 明文绝不经 ActionResult 回到执行内核/日志/审计。
+            result.output = scrub_secrets(result.output, secret_values)
+            if result.error:
+                result.error = scrub_secrets(result.error, secret_values)
+        return result
+
+    def as_capability_executor(
+        self,
+        *,
+        agent_id: Optional[str] = None,
+        space_id: Optional[str] = None,
+        principal_id: Optional[str] = None,
+    ) -> Callable[..., Any]:
         """Return a ``CapabilityExecutor``-compatible closure for the kernel.
 
         Signature (ACTION-01)::
@@ -729,15 +765,38 @@ class ToolRouter:
         Execution Kernel's existing ``except Exception`` path turns it into a
         ``success=False`` action result.
         """
+        agent_id_bound = agent_id
+        space_id_bound = space_id
+        principal_id_bound = principal_id
 
         def run(
             capability_id: str,
             inputs: Dict[str, Any],
             *,
             action_id: Optional[str] = None,
+            agent_id: Optional[str] = None,
+            space_id: Optional[str] = None,
+            principal_id: Optional[str] = None,
         ) -> Any:
-            result = self.execute(capability_id, inputs)
+            # 身份：单次调用覆盖 > 闭包绑定 > principal_id 缺省。
+            # vault 未批时 execute 返回 awaiting_approval 结果，
+            # 此处以带审批单号的 RuntimeError 暂停（内核记失败
+            # action，批准后重试同一调用即可），明文不进异常。
+            result = self.execute(
+                capability_id, inputs,
+                principal_id=principal_id
+                if principal_id is not None else principal_id_bound,
+                agent_id=agent_id if agent_id is not None else agent_id_bound,
+                space_id=space_id if space_id is not None else space_id_bound,
+            )
             if not result.success:
+                output = result.output if isinstance(
+                    result.output, Mapping) else {}
+                if output.get("status") == "awaiting_approval":
+                    raise RuntimeError(
+                        f"{result.error}"
+                        f"（approval_request_id="
+                        f"{output.get('approval_request_id')}）")
                 raise RuntimeError(result.error)
             # 统一返回包：执行引擎按 ``success`` 判定成败，裸 dict 会被 fail-closed
             # 判成 "unconfirmed"。这里补上 success，同时保留工具原有字段。

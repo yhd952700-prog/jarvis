@@ -1,6 +1,9 @@
 """保险库批准后取用接进 Bot runtime 工具执行路径（vault-runtime）。
 
-接点：``JarvisAssistant._execute_tool`` 权限闸放行后、工具执行前。
+接点：``JarvisAssistant._execute_tool`` 权限闸放行后、工具执行前；
+旁路面 ``ToolRouter.execute`` 与 MCP adapter（外部 call_tool /
+内部 call_internal_tool）经 ``prepare_vault_execution`` 同口径解析，
+不另起审批/存储。
 工具 args 声明 ``vault_ref``（单个 dict 或 dict 列表）：
 
     {"vault_ref": {"entry_id": "<条目id>", "field": "password",
@@ -183,6 +186,114 @@ def inject_vault_refs(
         if value:
             secrets.append(value)
     return exec_args, secrets, None
+
+
+def prepare_vault_execution(
+    args: Any,
+    *,
+    agent_id: str = "",
+    space_id: Optional[str] = None,
+    tool_name: str = "",
+) -> Tuple[Any, List[str], Optional[List[str]],
+           Optional[Dict[str, Any]]]:
+    """各执行面（ToolRouter / MCP adapter 等旁路）共用的解析入口。
+
+    返回 (exec_args, secret_values, sensitive_keys, error_result)：
+    flag 关或 args 无 vault_ref 时原样透传（exec_args 即原 args、
+    不解析不消费，行为与接通前一致）；引用非法或无员工身份时
+    fail-closed 返回 forbidden（不建审批——审批必须绑员工+条目）；
+    未批准返回 awaiting_approval（审批已建/复用，调用方暂停执行）；
+    已批准一次性消费并注入 SecretStr 副本，原 args 不变。
+    """
+    if not vault_runtime_enabled() or not isinstance(args, dict) \
+            or VAULT_REF_KEY not in args:
+        return args, [], None, None
+    try:
+        refs = parse_vault_refs(args)
+    except ValueError as exc:
+        return None, [], None, {
+            "success": False,
+            "status": "forbidden",
+            "error": f"保险库引用非法，拒绝执行：{exc}",
+            "code": "vault_ref_invalid",
+        }
+    if not refs:
+        return args, [], None, None
+    agent = str(agent_id or "").strip()
+    if not agent:
+        return None, [], None, {
+            "success": False,
+            "status": "forbidden",
+            "error": "保险库取用需要员工身份（agent_id）绑定审批，"
+                     "无身份拒绝执行",
+            "code": "vault_agent_required",
+            "vault_entry_id": refs[0]["entry_id"],
+        }
+    exec_args, secrets, error = inject_vault_refs(
+        args, refs, agent_id=agent, space_id=space_id,
+        tool_name=tool_name)
+    if error is not None:
+        return None, [], None, error
+    return exec_args, secrets, [r["inject_as"] for r in refs], None
+
+
+def preflight_vault_execution(
+    args: Any,
+    *,
+    agent_id: str = "",
+    space_id: Optional[str] = None,
+    tool_name: str = "",
+) -> Optional[Dict[str, Any]]:
+    """只预检不消费：可解析返回 None，否则返回暂停/拒绝结果。
+
+    给「执行前还有另一道一次性 claim」的调用方（如 MCP 写类审批
+    claim）先确认保险库批准在位，未批先建审批暂停，避免 claim
+    已烧、工具却因 vault 未批没执行。flag 关/无引用返回 None。
+    """
+    if not vault_runtime_enabled() or not isinstance(args, dict) \
+            or VAULT_REF_KEY not in args:
+        return None
+    try:
+        refs = parse_vault_refs(args)
+    except ValueError as exc:
+        return {
+            "success": False,
+            "status": "forbidden",
+            "error": f"保险库引用非法，拒绝执行：{exc}",
+            "code": "vault_ref_invalid",
+        }
+    if not refs:
+        return None
+    agent = str(agent_id or "").strip()
+    if not agent:
+        return {
+            "success": False,
+            "status": "forbidden",
+            "error": "保险库取用需要员工身份（agent_id）绑定审批，"
+                     "无身份拒绝执行",
+            "code": "vault_agent_required",
+            "vault_entry_id": refs[0]["entry_id"],
+        }
+    from src.gateway import vault as vault_mod
+
+    fields_wanted: Dict[str, List[str]] = {}
+    for ref in refs:
+        fields_wanted.setdefault(ref["entry_id"], []).append(ref["field"])
+    for entry_id, wanted in fields_wanted.items():
+        try:
+            code = vault_mod.preflight_bot_use(
+                entry_id, agent, space_id=space_id, fields=wanted)
+        except Exception as exc:  # noqa: BLE001 - 预检故障 fail-closed
+            logger.warning(
+                "vault preflight failed entry=%s agent=%s: %s",
+                entry_id, agent, type(exc).__name__)
+            return _forbidden("vault_unavailable", entry_id)
+        if code == "vault_use_not_approved":
+            ref = next(r for r in refs if r["entry_id"] == entry_id)
+            return _awaiting_approval(vault_mod, ref, agent, tool_name)
+        if code:
+            return _forbidden(code, entry_id)
+    return None
 
 
 def _awaiting_approval(vault_mod: Any, ref: Dict[str, str],

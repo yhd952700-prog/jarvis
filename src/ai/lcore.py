@@ -81,7 +81,13 @@ class LCore:
         self.tools.activate(tool_id)
         return tool_id
 
-    def capability_executor(self) -> Callable[[str, Dict[str, Any]], Any]:
+    def capability_executor(
+        self,
+        *,
+        agent_id: Optional[str] = None,
+        space_id: Optional[str] = None,
+        principal_id: Optional[str] = None,
+    ) -> Callable[..., Any]:
         """Bridge this Core's tool registry into the Execution Kernel.
 
         The Execution Kernel cannot import this layer (strict layering), so the
@@ -91,7 +97,11 @@ class LCore:
 
         Without this, ``ExecutionEngine`` keeps taking its simulated path.
         """
-        return self.router.as_capability_executor()
+        # agent_id/space_id 绑定保险库审批身份（vault-mcp）：inputs
+        # 带 vault_ref 时 ToolRouter 按此员工+Space 一次性消费批准。
+        return self.router.as_capability_executor(
+            agent_id=agent_id, space_id=space_id,
+            principal_id=principal_id)
 
     def executable_capabilities(self) -> Callable[[], Set[str]]:
         """Zero-arg provider of the capability ids this Core can really execute.

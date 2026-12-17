@@ -166,12 +166,25 @@ class _LoopRunner:
         fut = asyncio.run_coroutine_threadsafe(coro_factory(), self._loop)
         return fut.result(timeout=timeout)
 
-    async def _call(self, server_cfg: Dict[str, Any], tool_name: str, arguments: Dict[str, Any]) -> str:
+    async def _call(self, server_cfg: Dict[str, Any], tool_name: str,
+                    arguments: Dict[str, Any], *, agent_id: str = "",
+                    space_id: Optional[str] = None) -> str:
         from src.adapters.mcp.mcp_adapter import MCPAdapter, MCPServerConfig
 
         name = str(server_cfg["name"])
-        adapter = self._adapters.get(name)
+        # 缓存键含配置指纹：同名 server 改了 command/url/env 后
+        # 必须换新会话，绝不把调用（含注入的保险库明文）发给旧配置。
+        fingerprint = json.dumps(
+            {k: server_cfg.get(k) for k in (
+                "command", "args", "env", "transport", "url",
+                "headers", "auth", "timeout")},
+            ensure_ascii=False, sort_keys=True, default=str)
+        cached = self._adapters.get(name)
+        adapter = cached[1] if cached and cached[0] == fingerprint \
+            else None
         if adapter is None:
+            if cached is not None:
+                await cached[1].disconnect_all()
             adapter = MCPAdapter()
             adapter.servers[name] = MCPServerConfig(
                 name=name,
@@ -185,8 +198,12 @@ class _LoopRunner:
                 auth=server_cfg.get("auth"),
                 timeout=float(server_cfg.get("timeout", 30.0)),
             )
-            self._adapters[name] = adapter
-        result = await adapter.call_tool(name, tool_name, arguments)
+            self._adapters[name] = (fingerprint, adapter)
+        # vault-mcp：vault_ref 在 adapter 执行面解析（绑条目+Space
+        # 一次性消费）；未批 MCPVaultError 原样上抛暂停，不折成文本。
+        result = await adapter.call_tool(
+            name, tool_name, arguments,
+            agent_id=agent_id, space_id=space_id)
         texts = [getattr(c, "text", "") for c in (result.content or [])]
         joined = "\n".join(t for t in texts if t).strip()
         if getattr(result, "is_error", False):
@@ -211,8 +228,14 @@ def _runner() -> _LoopRunner:
 
 
 def call_external_tool_sync(server_cfg: Dict[str, Any], tool_name: str,
-                            arguments: Dict[str, Any], timeout: float = 60.0) -> str:
-    return _runner().run(lambda: _runner()._call(server_cfg, tool_name, arguments), timeout=timeout)
+                            arguments: Dict[str, Any], timeout: float = 60.0,
+                            *, agent_id: str = "",
+                            space_id: Optional[str] = None) -> str:
+    return _runner().run(
+        lambda: _runner()._call(
+            server_cfg, tool_name, arguments,
+            agent_id=agent_id, space_id=space_id),
+        timeout=timeout)
 
 
 # ------------------------------------------------------------ 发现（async）
