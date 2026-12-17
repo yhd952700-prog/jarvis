@@ -18,6 +18,7 @@ a live store) and pin the three properties that make the baseline safe:
 """
 from __future__ import annotations
 
+import importlib.util
 import re
 import sqlite3
 from pathlib import Path
@@ -60,6 +61,20 @@ RUNTIME_TABLES = {
 }
 
 
+#: alembic 是 [migrations] extra（可选、CI 才装）。repo 根 alembic/ 是
+#: 命名空间包，importorskip("alembic") 会被它骗过不 skip，须探子模块。
+def _alembic_available() -> bool:
+    try:
+        return importlib.util.find_spec("alembic.command") is not None
+    except Exception:  # 装了但依赖不全同样不可用，按缺 extra 诚实 skip
+        return False
+
+
+requires_alembic = pytest.mark.skipif(
+    not _alembic_available(),
+    reason="alembic 未安装：装 [migrations] extra 后真跑（pip install -e .[migrations]）；repo 根 alembic/ 命名空间包不算已装",
+)
+
 def _alembic_config(db_path: Path):
     from alembic.config import Config
 
@@ -101,6 +116,7 @@ def _marker(db_path: Path) -> set[str]:
             "select table_name from alembic_baseline_tables")}
 
 
+@requires_alembic
 def test_upgrade_head_creates_the_runtime_schema_and_claims_it(db_path):
     _upgrade(db_path)
 
@@ -133,6 +149,7 @@ def test_revision_chain_has_exactly_one_head():
             assert down in revisions, f"revision {rev} points at unknown parent {down}"
 
 
+@requires_alembic
 def test_preexisting_table_is_not_claimed_and_survives_downgrade(db_path):
     """A store file that already holds data must never lose it to a downgrade."""
     with sqlite3.connect(db_path) as conn:
@@ -158,6 +175,7 @@ def test_preexisting_table_is_not_claimed_and_survives_downgrade(db_path):
     assert rows == [("k", "v")], "pre-existing data must survive downgrade"
 
 
+@requires_alembic
 def test_downgrade_to_005_leaves_only_the_orm_schema(db_path):
     _upgrade(db_path)
     _downgrade(db_path, "005")
@@ -167,6 +185,7 @@ def test_downgrade_to_005_leaves_only_the_orm_schema(db_path):
     assert "alembic_baseline_tables" not in _tables(db_path)
 
 
+@requires_alembic
 def test_upgrade_is_idempotent(db_path):
     _upgrade(db_path)
     _upgrade(db_path)  # alembic no-ops at head; must not raise
@@ -174,6 +193,7 @@ def test_upgrade_is_idempotent(db_path):
     assert RUNTIME_TABLES <= _tables(db_path)
 
 
+@requires_alembic
 def test_running_alembic_does_not_silence_loggers_created_before_it(db_path):
     """In-process alembic must not disable loggers that already exist.
 

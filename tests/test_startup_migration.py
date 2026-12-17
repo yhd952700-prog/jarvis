@@ -57,6 +57,9 @@ def _seed(db: Path):
 
 @pytest.fixture()
 def old_data_dir(tmp_path, monkeypatch):
+    # alembic 是 [migrations] extra（可选、CI 才装）；repo 根 alembic/
+    # 命名空间包会骗过 importorskip("alembic")，须探子模块诚实 skip。
+    pytest.importorskip("alembic.command", reason="alembic 未安装：装 [migrations] extra 后真跑（pip install -e .[migrations]）；repo 根 alembic/ 命名空间包不算已装")
     monkeypatch.delenv("DATABASE_URL", raising=False)
     data = tmp_path / "data"
     data.mkdir(exist_ok=True)

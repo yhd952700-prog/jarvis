@@ -707,6 +707,7 @@ class WorkbenchStore:
             AdvancedConfigError, derive_memory_scope, validate_advanced_config,
         )
 
+        converged_legacy_scope = False
         try:
             advanced_config = validate_advanced_config(
                 fields.get("advanced_config"),
@@ -716,16 +717,30 @@ class WorkbenchStore:
                 provider_id=provider_id, memory_scope=memory_scope,
             )
         except AdvancedConfigError as exc:
-            if fields.get("advanced_config") is not None:
+            # 显式给出 model_memory.memory 的越权共享一律拒绝
+            # （memory_scope_exceeds 本意，防越权不放松）。未显式给
+            # memory 时 memory 是由 memory_scope 列派生的：旧路径只传
+            # 列（如 department 无部门）、或网关首位员工默认注入的
+            # identity-only 配置，都按旧语义收敛有效配置为不越权
+            # private、列值原样保留，其余分组（如 chief 角色）不丢。
+            raw_cfg = fields.get("advanced_config")
+            explicit_memory = (
+                isinstance(raw_cfg, dict)
+                and isinstance(raw_cfg.get("model_memory"), dict)
+                and raw_cfg["model_memory"].get("memory") is not None
+            )
+            if explicit_memory or exc.code != "memory_scope_exceeds":
                 raise RegistryFieldError(exc.code, str(exc)) from exc
-            # 旧路径只传 memory_scope 列（如 department 无部门）：
-            # 配置收敛为不越权默认，列值原样保留不破坏旧语义。
             advanced_config = validate_advanced_config(
-                None, department=department,
+                raw_cfg, department=department,
                 space_id=str(fields.get("space_id") or "").strip(),
                 company_id=str(fields.get("company_id") or "").strip(),
                 provider_id=provider_id, memory_scope="private")
-        if fields.get("advanced_config") is not None:
+            # 列值保留旧语义，不被收敛后的 private 覆盖；provider
+            # 仍以配置为准同步。
+            provider_id = advanced_config["model_memory"]["provider_id"]
+            converged_legacy_scope = True
+        if fields.get("advanced_config") is not None and not converged_legacy_scope:
             memory_scope = derive_memory_scope(
                 advanced_config["model_memory"]["memory"])
             provider_id = advanced_config["model_memory"]["provider_id"]
