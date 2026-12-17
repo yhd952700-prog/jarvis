@@ -1303,7 +1303,7 @@ function renderAll(){
  _sec(renderCompanyBar);const n=visibleEmployees().length;
  /* 名单只渲当前端(双渲致重复 id);切端 renderAll 重渲另一端 */
  let _rh=null;_sec(()=>{_rh=rosterHTML()});if(_rh===null){saveSoon();runEnh();return}
- _sec(()=>{const _m=document.body.classList.contains("mobile");$(_m?"#phList":"#roster").innerHTML=_rh}); /* 只渲当前端:双份同渲致重复id,手机表单getElementById误命中桌面隐藏份 */
+ _sec(()=>{const _m=document.body.classList.contains("mobile");const _o=$(_m?"#roster":"#phList");if(_o&&_o.innerHTML)_o.innerHTML="";$(_m?"#phList":"#roster").innerHTML=_rh}); /* 只渲当前端且清另一端:双份同驻致重复id,手机表单getElementById误命中桌面隐藏份;切端setMobile->renderAll重渲 */
  _sec(mountListRig);
  if(document.body.classList.contains("mobile")){
   _sec(renderPhone);
@@ -2588,7 +2588,7 @@ async function saveCustomConnector(){const name=$("#ccName").value.trim(),tr=$("
  const btn=$("#ccSave");btn.disabled=true;btn.textContent="保存中…";
  try{await JarvisAdapter.createMcpServer(body);closeModal();toast("连接器已保存到后端"+(body.enabled?"并启用":"，未启用"))}
  catch(e){btn.disabled=false;btn.textContent="保存连接器";fail("保存失败："+JarvisAdapter.errorText(e))}}
-function renderApps(keepFocus){const h=appsHTML();const _t=document.body.classList.contains("mobile")?$("#phApps"):$("#appsWrap");if(_t)_t.innerHTML=h;
+function renderApps(keepFocus){const h=appsHTML();const _m=document.body.classList.contains("mobile");const _o=$(_m?"#appsWrap":"#phApps");if(_o&&_o.innerHTML)_o.innerHTML="";const _t=$(_m?"#phApps":"#appsWrap");if(_t)_t.innerHTML=h;
  if(keepFocus){const inp=document.querySelector(document.body.classList.contains("mobile")?"#phApps .app-search":"#appsWrap .app-search");if(inp){inp.focus();inp.setSelectionRange(inp.value.length,inp.value.length)}}}
 async function liveLoadApps(){if(!LIVE||liveApps.loaded)return;try{const d=await JarvisAdapter.loadConnections(curSpaceId());liveApps.map={};(d.connections||[]).forEach(c=>{const k=String(c.service_id||c.id||"").toLowerCase();if(!liveApps.map[k]||c.source==="connection_center")liveApps.map[k]=c;if(k==="google-drive"&&(!liveApps.map.drive||c.source==="connection_center"))liveApps.map.drive=c});liveApps.loaded=true}catch(e){liveApps.error=JarvisAdapter.errorText(e);liveApps.loaded=true}renderApps()}
 
@@ -2945,7 +2945,7 @@ const SHORT_MODELS=[
  ["订阅用哪个模型","授权后自动拉取可用模型，你选默认；每个模型标注来源（订阅 / API Key）。"],
  ["还没有连接模型",""],["添加供应商后可测试连接","选一种方式连接，模型列表自动拉取。"]];
 function compressModels(){if(LIVE)return;
-  ["models","phModels"].forEach(function(id){var root=document.getElementById(id);if(!root)return;
+  [document.body.classList.contains("mobile")?"phModels":"models"].forEach(function(id){var root=document.getElementById(id);if(!root)return;
     root.querySelectorAll("p,.safenote,.mh-note").forEach(function(el){
       var t=el.textContent.trim();
       for(var i=0;i<SHORT_MODELS.length;i++){if(t.indexOf(SHORT_MODELS[i][0])===0||t.indexOf(SHORT_MODELS[i][0])>0&&SHORT_MODELS[i][0].length>6){el.textContent=SHORT_MODELS[i][1];return;}}
@@ -2955,9 +2955,10 @@ function compressModels(){if(LIVE)return;
   });
   document.querySelectorAll("#view-models .sub,#ph-models .sub").forEach(function(el){
     el.textContent="订阅或 API Key，选一种连接。";});}
-function renderModels(){const d=$("#models"),m=$("#phModels");
- for(const[el,px]of[[d,"d"],[m,"ph"]]){if(!el)continue;const h=mhPanelHTML(px);
-  if(_mhCache[px]!==h){_mhCache[px]=h;el.innerHTML=h}}compressModels()}
+function renderModels(){const mobile=document.body.classList.contains("mobile");
+ const el=$(mobile?"#phModels":"#models"),other=$(mobile?"#models":"#phModels"),px=mobile?"ph":"d";
+ if(other&&other.innerHTML){other.innerHTML="";delete _mhCache[mobile?"d":"ph"]} /* 只渲当前端:双份表单同驻浪费且隐藏份留已填Key;切端show/phShow重渲 */
+ if(el){const h=mhPanelHTML(px);if(_mhCache[px]!==h){_mhCache[px]=h;el.innerHTML=h}}compressModels()}
 function addProvider(px){const g=id=>document.getElementById(px+"-"+id);
  {const _k=g("mhKey"),_m=g("mhModel"); /* 原 audit-fix wrap 折回:无 Key 无 Model ID 不建空卡 */
   if(!(_k&&_k.value.trim())&&!(_m&&_m.value.trim())){
@@ -2994,7 +2995,7 @@ function toastPlace(){const el=$("#toast");if(!el)return;const vh=window.innerHe
 function toast(t){const el=$("#toast");if(el.classList.contains("on")&&el.textContent===t){toastPlace();return} /* logic12-6: 同文案反复触发不续命,防挂住;但重测避让(切视图后底部控件高度变) */el.textContent=t;toastPlace();el.classList.add("on");clearTimeout(el._t);clearInterval(el._placeT);el._placeT=setInterval(()=>{if(el.classList.contains("on"))toastPlace();else clearInterval(el._placeT)},250);const ms=Math.min(6000,2600+Math.max(0,String(t).length-40)*40);el._t=setTimeout(()=>{el.classList.remove("on");clearInterval(el._placeT)},ms)}
 window.addEventListener("resize",()=>{const el=$("#toast");if(el&&el.classList.contains("on"))toastPlace()});
 function setMobile(m){const was=document.body.classList.contains("mobile");document.body.classList.toggle("mobile",m);$("#mbD").classList.toggle("on",!m);$("#mbM").classList.toggle("on",m);
- if(was!==m){/* 切端清非当前端设置/org 残留(已填密钥/旧组织图不跨端同驻);当前端若在设置/org 页由下方路由同步重渲 */const _sw=$(m?"#settingsWrap":"#phSettings"),_ow=$(m?"#orgWrap":"#phOrgWrap");if(_sw)_sw.innerHTML="";if(_ow)_ow.innerHTML=""}
+ if(was!==m){/* 切端清非当前端设置/org 残留(已填密钥/旧组织图不跨端同驻);当前端若在设置/org 页由下方路由同步重渲 */const _sw=$(m?"#settingsWrap":"#phSettings"),_ow=$(m?"#orgWrap":"#phOrgWrap"),_mw=$(m?"#models":"#phModels");if(_sw)_sw.innerHTML="";if(_ow)_ow.innerHTML="";if(_mw&&_mw.innerHTML){_mw.innerHTML="";delete _mhCache[m?"d":"ph"]}}
  if(was!==m){/* 切端路由同步:桌面 view <-> 手机 phView 同名直映,chat 结合选中员工 */
   if(m){const map={chat:(sel&&sel!=="jarvis"||state.employees.length)?"detail":"chat",org:"org",space:"space",usage:"usage",settings:"settings",skills:"skills",tools:"tools",apps:"apps",models:"models"};
    phShow(map[view]||"chat")}
@@ -3179,7 +3180,7 @@ function skillsHTML(){if(skillDetail){const d=skillDetailHTML(skillDetail);if(d)
  <input class="app-search" placeholder="搜索技能" value="${esc(skillQ)}" oninput="skillQ=this.value.toLowerCase();renderSkills(true)">
  <div class="app-cats">${SKILL_CATS.map(c=>`<button class="app-cat ${c===skillCat?(c==="全部"?"on on-all":"on"):""}" aria-pressed="${c===skillCat}" onclick="skillCat='${c}';renderSkills()">${c}<span class="cnt">${c==="全部"?all.length:all.filter(x=>x[1]===c).length}</span></button>`).join("")}</div>
  ${(list.length||approvedCards)?`<div class="app-grid">${list.map((x,xi)=>`<div class="app-card tap-card" tabindex="0" role="button" aria-label="${esc(x[0])}，${esc(x[1])}，默认可用，查看详情" data-skill-id="${esc(x[0])}" onclick="openSkillDetail(${jsArg(x[0])})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openSkillDetail(${jsArg(x[0])})}" data-toast="${esc(x[0])}：${esc(x[1])} · ${esc(x[2])}（默认可用，员工高级设置里可关）">${SKILL_MASCOT[x[0]]!=null?mascotIco(x[0],SKILL_MASCOT,xi):autoMascotIco(x[0],x[1],"skill",x[3])}<div class="tx"><b>${esc(x[0])}</b><small>${esc(x[1])} · ${esc(x[2])}</small></div><span class="vault-badge ok">默认可用</span></div>`).join("")}${approvedCards}</div>`:`<p class="sub">没有匹配的技能</p>`}`}
-function renderSkills(keepFocus){if(LIVE&&!liveDrafts.loaded&&!liveDrafts.loading)liveLoadDrafts(false);const h=skillsHTML();const _t=document.body.classList.contains("mobile")?$("#phSkills"):$("#skillsWrap");if(_t)_t.innerHTML=h;
+function renderSkills(keepFocus){if(LIVE&&!liveDrafts.loaded&&!liveDrafts.loading)liveLoadDrafts(false);const h=skillsHTML();const _m=document.body.classList.contains("mobile");const _o=$(_m?"#skillsWrap":"#phSkills");if(_o&&_o.innerHTML)_o.innerHTML="";const _t=$(_m?"#phSkills":"#skillsWrap");if(_t)_t.innerHTML=h;
  if(keepFocus){const inp=document.querySelector(document.body.classList.contains("mobile")?"#phSkills .app-search":"#skillsWrap .app-search");if(inp){inp.focus();inp.setSelectionRange(inp.value.length,inp.value.length)}}}
 /* 工具:员工干活的手段;与 Skills(本事)/连接应用(账号)并列,新工具接入后自动出现 */
 const TOOLS=[
@@ -3195,7 +3196,7 @@ function toolsHTML(){if(toolDetail){const d=toolDetailHTML(toolDetail);if(d)retu
  return `<div class="set-row" style="max-width:980px"><div class="tx"><b>共 ${allTools().length} 个工具</b><small>${LIVE?"已接通的工具员工默认可用；新工具需后端接入后才可用，登记不等于可用":"原型模式未连后端：工具全部未接通，连接后端后才可用"}</small></div><button class="chip primary" onclick="openAddTool()">＋ 接入工具</button></div>
  <input class="app-search" placeholder="搜索工具" value="${esc(toolQ)}" oninput="toolQ=this.value.toLowerCase();renderTools(true)">
  ${list.length?`<div class="app-grid">${list.map((x,xi)=>`<div class="app-card tap-card" tabindex="0" role="button" aria-label="${esc(x[0])}，${esc(x[1])}，${LIVE&&x[6]?"默认可用":LIVE?"未接通":"未接通·原型"}，查看详情" data-tool-id="${esc(x[0])}" onclick="openToolDetail(${jsArg(x[0])})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openToolDetail(${jsArg(x[0])})}" data-toast="${esc(x[0])}：${esc(x[1])} · ${esc(x[2])}（${LIVE&&x[6]?"已接通，员工默认可用":LIVE?"未接通，登记不等于可用，需后端真正接入":"未接通·原型：原型模式未连后端，连接后才可用"}）">${TOOL_MASCOT[x[0]]!=null?mascotIco(x[0],TOOL_MASCOT,xi):autoMascotIco(x[0],x[1],"tool",x[7])}<div class="tx"><b>${esc(x[0])}</b><small>${esc(x[1])} · ${esc(x[2])}</small></div><span class="vault-badge ${LIVE&&x[6]?"ok":""}">${LIVE&&x[6]?"默认可用":LIVE?"未接通":"未接通·原型"}</span></div>`).join("")}</div>`:`<p class="sub">没有匹配的工具</p>`}`}
-function renderTools(keepFocus){const h=toolsHTML();const _t=document.body.classList.contains("mobile")?$("#phTools"):$("#toolsWrap");if(_t)_t.innerHTML=h;
+function renderTools(keepFocus){const h=toolsHTML();const _m=document.body.classList.contains("mobile");const _o=$(_m?"#toolsWrap":"#phTools");if(_o&&_o.innerHTML)_o.innerHTML="";const _t=$(_m?"#phTools":"#toolsWrap");if(_t)_t.innerHTML=h;
  if(keepFocus){const inp=document.querySelector(document.body.classList.contains("mobile")?"#phTools .app-search":"#toolsWrap .app-search");if(inp){inp.focus();inp.setSelectionRange(inp.value.length,inp.value.length)}}}
 function openAddSkill(){icoSeed=0;$("#modal").innerHTML=`<h3>添加技能</h3><p class="sub">加好后员工默认可用，可在高级设置关个别。</p>
 <label class="fld">技能名称<input id="skName" class="ico-src" placeholder="例如 视频剪辑" maxlength="32" oninput="refreshIcoPreview('skill')"></label>
