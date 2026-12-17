@@ -244,6 +244,11 @@ components:
     action: 受保护导入于 src/ai/langgraph_workflow.py（带 LANGGRAPH_AVAILABLE 标志）。
       该模块已裁决为「已评估未采纳」（模块常量 ENGINE_AUTHORITY=experimental），
       SSOT 权威是手写 DAG src/ai/goal_task_graph.py，详见 Jarvis-O/packages/MAPPING.md。
+      2026-12-17 分片2决策：分阶段采用子集（shadow 先行），
+      src/ai/langgraph_shadow.py flag 默认关真执行 interrupt/checkpoint
+      对比；不晋升权威、不接生产，晋升/移除门见
+      docs/langgraph-decision-20261217.md。实测旧模块因缺
+      langgraph-checkpoint-sqlite 包 LANGGRAPH_AVAILABLE=False。
   - name: langchain
     import_name: langchain
     license: MIT
@@ -1707,12 +1712,15 @@ components:
     action: 保持；0.4.6 随包版本 3.3.0，传递依赖。
 
   - name: pydantic-ai-slim
-    import_name: pydantic_ai_slim
+    import_name: pydantic_ai
     license: MIT
-    category: runtime-transitive
-    used: "no"
+    category: agent
+    used: "guarded"
     risk: low
-    action: 保持；0.4.6 随包版本 2.40.0，传递依赖。
+    action: 2026-12-17 分片2试点：可选 extra [pydantic-ai] 钉 ==2.82.0，
+      受保护导入于 src/ai/pydantic_ai_pilot.py（flag 默认关，未装抛
+      PilotUnavailableError）。不用 Logfire/Gateway；晋升运行期依赖须
+      过 docs/langgraph-decision-20261217.md 的 Pydantic AI 门。
 
   - name: pydantic-graph
     import_name: pydantic_graph

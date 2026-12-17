@@ -370,6 +370,15 @@ taskiq-redis = [
 dbos = [
     "dbos>=3.4.0,<4.0",
 ]
+# Pydantic AI pilot（**可选，默认关闭**）：类型化单 Agent 适配层试点
+# （src/ai/pydantic_ai_pilot.py，flag JARVIS_PYDANTIC_AI_PILOT_ENABLED
+# 默认关）。MIT（仓 LICENSE 实读，2026-12-17）；钉死 ==2.82.0 为实装
+# 实测版本（TestModel/FunctionModel 结构化输出+延迟审批闭环），上游
+# v2 小版本节奏快，升级须重跑 tests/test_pydantic_ai_pilot.py。
+# 不进运行期依赖：不为试点加重生产安装；不用 Logfire/Gateway。
+pydantic-ai = [
+    "pydantic-ai-slim==2.82.0",
+]
 # 0.4.6 F 组（语音 / OCR / 日历记账）：全部**可选 extra**，不进运行期依赖。
 # 基础包不拉模型、不拉重框架；缺了时各端点返回 503 + 安装提示，不编结果。
 # 许可证（已核实，见 docs/voice-ocr-calendar-mobile.md）：
