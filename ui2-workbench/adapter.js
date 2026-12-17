@@ -1161,6 +1161,61 @@
     });
   }
 
+  /* 设备-员工绑定（device-binding-ui）：PUT/DELETE 既有绑定端点。
+     agentId 一律不可变 Agent ID（页面下拉 value 即 ID，绝不按名
+     猜）；spaceId 为页面所知员工所属 Space 的预期值，服务端以
+     员工实际 Space 为准校验，不符回 422
+     device_binding_space_mismatch（跨 Space 拒绝），错误码原样
+     透传、调用方明示。绑定本身不是设备在线信号，成功不代表
+     设备在线。返回只含 device 公开字段/绑定结果，不回 secret。 */
+  function bindDeviceEmployee(deviceId, agentId, spaceId) {
+    var dev = String(deviceId || "").trim();
+    var agent = String(agentId || "").trim();
+    if (!dev || !agent) {
+      return Promise.reject(err("validation_error",
+        "缺少设备 ID 或员工 ID，不能绑定"));
+    }
+    var body = {};
+    if (spaceId !== undefined && spaceId !== null) {
+      body.space_id = String(spaceId);
+    }
+    return request("/v1/cross-device/devices/" + enc(dev) +
+      "/employee-bindings/" + enc(agent),
+      { method: "PUT", body: body }).then(function (d) {
+      d = d || {};
+      var b = d.binding || {};
+      return {
+        device: d.device || null,
+        binding: {
+          agentId: String(b.agent_id || agent),
+          spaceId: String(b.space_id || "")
+        },
+        alreadyBound: d.already_bound === true,
+        auditRecorded: d.audit_recorded === true
+      };
+    });
+  }
+  /* 解绑幂等：无此绑定 removed=false 不报错，调用方如实明示；
+     已撤销设备也可解绑清理。 */
+  function unbindDeviceEmployee(deviceId, agentId) {
+    var dev = String(deviceId || "").trim();
+    var agent = String(agentId || "").trim();
+    if (!dev || !agent) {
+      return Promise.reject(err("validation_error",
+        "缺少设备 ID 或员工 ID，不能解绑"));
+    }
+    return request("/v1/cross-device/devices/" + enc(dev) +
+      "/employee-bindings/" + enc(agent),
+      { method: "DELETE" }).then(function (d) {
+      d = d || {};
+      return {
+        device: d.device || null,
+        removed: d.removed === true,
+        auditRecorded: d.audit_recorded === true
+      };
+    });
+  }
+
   /* ===== realfix-D：E 线 avatar_state SSE（fetch 流，鉴权走请求头，
      令牌不进 URL；先 snapshot 对齐再 changed。close() 真断开，
      页面 visibilitychange 隐藏时 close、可见时重连拿新快照，
@@ -2147,6 +2202,8 @@
     listPairedDevices: listPairedDevices,
     revokePairedDevice: revokePairedDevice,
     claimPairingCode: claimPairingCode,
+    bindDeviceEmployee: bindDeviceEmployee,
+    unbindDeviceEmployee: unbindDeviceEmployee,
     avatarSnapshot: avatarSnapshot,
     supplyMaterial: supplyMaterial,
     connectAvatarSSE: connectAvatarSSE,
