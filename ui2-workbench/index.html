@@ -751,6 +751,7 @@ let vaultCat="all",vaultQuery="",vaultAddCat="",vaultEditId="",vaultUseId="";
 const VAULT_CATS=[["all","全部"],["login","登录信息"],["payment","支付"],["contact","联系信息"],["env","环境密钥"]];
 let vaultLive={loaded:false,locked:null,entries:[],error:"",busy:false,msg:""};
 let appCat="全部",appQ="",appPage=null,liveApps={loaded:false,map:{},error:""};
+const APP_SVC={drive:"google-drive"};let tfState={busy:false,result:"",runs:null};
 let liveUsage={loaded:false,loading:false,error:"",data:null};
 const MH_KEY="jarvis-ui8-modelhub-v1";
 const _cpickSels=new Set();
@@ -2352,6 +2353,52 @@ async function setAppOwnership(serviceId){const own=ownFromPick("app-own-"+(Obje
   toast("连接归属已更新（后端已确认）："+ownLabel(own.spaceId?own:null));
   liveApps.loaded=false;liveApps.map={};await liveLoadApps();renderApps()}
  catch(e){toastErr("改归属失败",e)}}
+
+/* 员工分配中心:已连接应用逐个勾选可用员工,保存走后端 visible-bots
+   (fail-closed:未勾选员工不可用,员工永不见 token)。 */
+function allocCenterHTML(){
+ if(!LIVE)return `<div class="card" style="max-width:980px;margin:14px 0"><div class="k">员工分配中心</div><p class="sub">原型模式未连接后端；连接后在这里把应用分配给员工，未分配的员工用不了（后端强制）。</p></div>`;
+ const conn=APPS.filter(a=>appStatus(a)[1]&&(liveApps.map[a[0]]||{}).source==="connection_center");
+ const emps=(typeof visibleEmployees==="function"?visibleEmployees():state.employees)||[];
+ if(!conn.length)return `<div class="card" style="max-width:980px;margin:14px 0"><div class="k">员工分配中心</div><p class="sub">暂无已连接应用。先连接应用（如 Google Drive 只读授权），再在这里分配给员工；未分配的员工用不了，后端强制，员工看不到任何凭证。</p></div>`;
+ const rows=conn.map(a=>{const c=liveApps.map[a[0]];const svc=APP_SVC[a[0]]||a[0];const vis=c.visible_bots||[];
+  const boxes=emps.length?emps.map(e=>`<label class="chip" style="display:inline-flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" data-alloc="${esc(svc)}" value="${esc(e.id)}" ${vis.includes(e.id)?"checked":""}>${esc(e.name)}</label>`).join(" "):`<span class="sub">还没有员工，先创建员工再分配。</span>`;
+  return `<div class="set-row"><div class="tx"><b>${esc(a[1])}</b><small>已分配 ${vis.length} 位员工 · 未勾选即不可用</small></div><span style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">${boxes}<button class="chip" onclick="saveAlloc('${esc(svc)}')">保存分配</button></span></div>`}).join("");
+ return `<div class="card" style="max-width:980px;margin:14px 0"><div class="k">员工分配中心</div>${rows}</div>`}
+async function saveAlloc(svc){
+ const bots=[...document.querySelectorAll('input[data-alloc="'+svc+'"]:checked')].map(x=>x.value);
+ try{await JarvisAdapter.setConnectionVisibleBots(svc,bots,curSpaceId());
+  toast("分配已保存（后端已确认）："+svc+" 可用员工 "+bots.length+" 位");
+  liveApps.loaded=false;liveApps.map={};await liveLoadApps()}
+ catch(e){toastErr("保存分配失败",e)}}
+/* 真实工作测试场:只读白名单运行,禁真实外发;未连接如实 blocked。 */
+function testFieldHTML(){
+ const emps=(typeof visibleEmployees==="function"?visibleEmployees():state.employees)||[];
+ const botOpts=`<option value="">以主人身份只读</option>`+emps.map(e=>`<option value="${esc(e.id)}">${esc(e.name)}（须先分配）</option>`).join("");
+ const runs=tfState.runs?`<div>${tfState.runs.length?tfState.runs.map(r=>`<div class="set-row"><div class="tx"><b>${esc(r.service_id)} · ${esc(r.operation)}</b><small>${esc(r.status)} · ${esc(r.detail||"")}${r.task_id?" · 任务 "+esc(r.task_id):""}</small></div></div>`).join(""):`<p class="sub">暂无测试场运行记录。</p>`}</div>`:"";
+ return `<div class="card" style="max-width:980px;margin:14px 0"><div class="k">真实工作测试场（只读 · 禁真实外发）</div>
+ <p class="sub">用测试数据跑只读闭环：列文件/看状态。写、发送、删除、分享类操作后端硬拒；未连接或员工未分配如实显示阻塞，不摆假成功。每次运行记任务与审计，重启保留。</p>
+ <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+ <select id="tfService" aria-label="测试应用"><option value="google-drive">Google Drive</option><option value="gmail">Gmail</option><option value="notion">Notion</option><option value="slack">Slack</option><option value="github">GitHub</option></select>
+ <select id="tfOp" aria-label="只读操作"><option value="list_files">只读列文件（Drive）</option><option value="status">连接状态查看</option></select>
+ <select id="tfBot" aria-label="以哪位员工身份">${botOpts}</select>
+ <button class="chip" ${tfState.busy?"disabled":""} onclick="runTestFieldUI()">${tfState.busy?"运行中…":"运行只读测试"}</button>
+ <button class="chip" onclick="loadTestFieldRuns()">运行记录</button></div>
+ ${tfState.result?`<p class="sub" role="status" style="margin-top:10px">${esc(tfState.result)}</p>`:""}${runs}</div>`}
+async function runTestFieldUI(){
+ if(!LIVE){tfState.result="原型模式未连接后端，测试场不运行、不显示假结果。连接后端后再跑。";renderApps();return}
+ const svc=document.querySelector("#tfService").value,op=document.querySelector("#tfOp").value,bot=document.querySelector("#tfBot").value;
+ tfState.busy=true;tfState.result="正在运行只读测试…";renderApps();
+ try{const d=await JarvisAdapter.runTestField({service_id:svc,operation:op,bot_id:bot,space_id:curSpaceId()});
+  const r=d.run||{};const sum=r.summary||{};
+  tfState.result="结果 "+(r.status||"—")+"："+(r.detail||"")+(sum.file_count!=null?"（文件 "+sum.file_count+" 个）":"")+(r.task_id?" 任务 "+r.task_id:"")+" 未外发。"}
+ catch(e){tfState.result="测试场拒绝/失败："+JarvisAdapter.errorText(e)}
+ tfState.busy=false;renderApps()}
+async function loadTestFieldRuns(){
+ if(!LIVE){tfState.result="原型模式未连接后端，无运行记录可读。";renderApps();return}
+ try{const d=await JarvisAdapter.testFieldRuns(10);tfState.runs=d.runs||[]}
+ catch(e){tfState.result="读取运行记录失败："+JarvisAdapter.errorText(e)}
+ renderApps()}
 function appsHTML(){if(appDetail){const a=APPS.find(x=>x[0]===appDetail);if(a)return appDetailHTML(a);appDetail=null}
  const counts=appZoneCounts(),catCounts=appCatCounts(appZone);
  const inZone=a=>appState(a).zone===appZone;
@@ -2373,7 +2420,7 @@ function appsHTML(){if(appDetail){const a=APPS.find(x=>x[0]===appDetail);if(a)re
   return head+`<div class="app-sec-h"><button class="app-more" onclick="closeAppPage()">‹ 返回</button><div class="k">${esc(title)} · ${items.length}</div><span></span></div>`+(items.length?grid(items):`<p class="sub">${empty[appZone]}</p>`)+foot}
  if(appZone!=="discover"){const items=APPS.filter(inZone);
   const banner=appZone==="attention"&&LIVE&&liveApps.error?`<p class="sub">后端连接中心读取失败：${esc(liveApps.error)}。以下状态可能不完整，未冒充正常。</p>`:"";
-  return head+banner+(items.length?grid(items):`<p class="sub">${empty[appZone]}</p>`)+foot}
+  return head+banner+allocCenterHTML()+testFieldHTML()+(items.length?grid(items):`<p class="sub">${empty[appZone]}</p>`)+foot}
  const rec=APPS.filter(a=>a[5]&&inZone(a)&&!recDismissed.has(a[0]));
  const recSec=rec.length?`<div class="app-sec-h" data-app-head="rec"><div class="k">智能推荐 · ${rec.length}</div></div>
   <p class="rec-note">按常用工作流推荐。推荐不会自动连接或授权，点「确认」后打开详情，由你决定是否连接；「暂不」后不再推荐。</p>
@@ -2383,7 +2430,7 @@ function appsHTML(){if(appDetail){const a=APPS.find(x=>x[0]===appDetail);if(a)re
  const sec=(c)=>{const all=APPS.filter(a=>a[2]===c&&inZone(a));const shown=all.filter(a=>!recShown.has(a[0])).slice(0,2);
   if(!all.length)return"";
   return `<div class="app-sec-h" data-app-head="${esc(c)}"><div class="k">${esc(c)} · ${all.length}</div>${all.length>shown.length?`<button class="app-more" onclick="openAppPage('${c}')">查看全部</button>`:""}</div>`+grid(shown)};
- return head+recSec+appCats().map(sec).join("")+foot}
+ return head+allocCenterHTML()+testFieldHTML()+recSec+appCats().map(sec).join("")+foot}
 /* Skills / Tools 独立详情(点卡片进详情,不再只 toast) */
 function openSkillDetail(name){skillDetail=name;renderSkills();requestAnimationFrame(appScrollTop)}
 function closeSkillDetail(){skillDetail=null;renderSkills();requestAnimationFrame(appScrollTop)}
@@ -2437,8 +2484,7 @@ document.addEventListener("input",e=>{const inp=e.target;
  const m=/(^|\s)@([^\s@]*)$/.exec(inp.value);
  if(m)showAtPop(inp,m[2].toLowerCase());else closeAtPop()});
 document.addEventListener("keydown",e=>{if(e.key==="Escape")closeAtPop()});
-document.addEventListener("click",e=>{if(!e.target.closest(".comp-in"))closeAtPop()});
-function openCustomConnector(){$("#modal").innerHTML=`<h3>添加自定义连接器</h3><p class="sub">连接 MCP 服务。保存到后端，默认不启用，启用前先检查来源。</p>
+document.addEventListener("click",e=>{if(!e.target.closest(".comp-in"))closeAtPop()});function openCustomConnector(){$("#modal").innerHTML=`<h3>添加自定义连接器</h3><p class="sub">连接 MCP 服务。保存到后端，默认不启用，启用前先检查来源。</p>
 <label class="fld">名称<input id="ccName" placeholder="例如 my-tools" maxlength="64"></label>
 <label class="fld">连接方式<select id="ccTransport" onchange="document.querySelectorAll('.cc-http').forEach(e=>e.style.display=this.value==='stdio'?'none':'');document.querySelectorAll('.cc-stdio').forEach(e=>e.style.display=this.value==='stdio'?'':'none')"><option value="http">远程 MCP 地址</option><option value="stdio">本机命令</option></select></label>
 <label class="fld cc-http">MCP 地址<input id="ccUrl" placeholder="https://example.com/mcp"></label>
@@ -2465,7 +2511,7 @@ async function saveCustomConnector(){const name=$("#ccName").value.trim(),tr=$("
  catch(e){btn.disabled=false;btn.textContent="保存连接器";fail("保存失败："+JarvisAdapter.errorText(e))}}
 function renderApps(keepFocus){const h=appsHTML();const _t=document.body.classList.contains("mobile")?$("#phApps"):$("#appsWrap");if(_t)_t.innerHTML=h;
  if(keepFocus){const inp=document.querySelector(document.body.classList.contains("mobile")?"#phApps .app-search":"#appsWrap .app-search");if(inp){inp.focus();inp.setSelectionRange(inp.value.length,inp.value.length)}}}
-async function liveLoadApps(){if(!LIVE||liveApps.loaded)return;try{const d=await JarvisAdapter.loadConnections(curSpaceId());liveApps.map={};(d.connections||[]).forEach(c=>{const k=String(c.service_id||c.id||"").toLowerCase();if(!liveApps.map[k]||c.source==="connection_center")liveApps.map[k]=c});liveApps.loaded=true}catch(e){liveApps.error=JarvisAdapter.errorText(e);liveApps.loaded=true}renderApps()}
+async function liveLoadApps(){if(!LIVE||liveApps.loaded)return;try{const d=await JarvisAdapter.loadConnections(curSpaceId());liveApps.map={};(d.connections||[]).forEach(c=>{const k=String(c.service_id||c.id||"").toLowerCase();if(!liveApps.map[k]||c.source==="connection_center")liveApps.map[k]=c;if(k==="google-drive"&&(!liveApps.map.drive||c.source==="connection_center"))liveApps.map.drive=c});liveApps.loaded=true}catch(e){liveApps.error=JarvisAdapter.errorText(e);liveApps.loaded=true}renderApps()}
 
 function settingsSelfHeal(){try{sanitizeState()}catch(e){}try{uiSet=_cleanUiSet(uiSet,uiSet)}catch(e){}
  try{if(!LIVE)lsSaveJSON(KEY,state,"员工与聊天");lsSaveJSON(SET_KEY,uiSet,"界面设置");saveVaultMeta(vaultMeta());lsSaveJSON("jarvis-custom-skills",customSkills(),"自定义技能");lsSaveJSON("jarvis-custom-tools",customTools(),"自定义工具");p35fSearchSave(p35fSearchStore());if(typeof providers!=="undefined")saveProviders()}catch(e){}

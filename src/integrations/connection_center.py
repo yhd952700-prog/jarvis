@@ -320,6 +320,11 @@ class ConnectionCenter:
     def _audit(self, c: sqlite3.Connection, service_id: str, action: str, actor: str = "", detail: str = "") -> None:
         c.execute("INSERT INTO connection_audit(service_id,action,actor,detail,at) VALUES(?,?,?,?,?)", (service_id, action, actor, detail, time.time()))
 
+    def record_audit(self, service_id: str, action: str, actor: str = "", detail: str = "") -> None:
+        """公开审计入口（测试场等）：只记服务/动作/运行 id，绝不记凭据或正文。"""
+        with self._lock, self._conn() as c:
+            self._audit(c, service_id, action, actor, detail)
+
     def audit_log(self, service_id: str = "") -> List[Dict[str, Any]]:
         with self._conn() as c:
             rows = c.execute("SELECT * FROM connection_audit WHERE (?='' OR service_id=?) ORDER BY id", (service_id, service_id)).fetchall()

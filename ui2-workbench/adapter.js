@@ -2191,6 +2191,22 @@
     return request("/v1/connection-center/" + enc(needId(serviceId, "服务 ID")) + "/ownership" + qs,
       { method: "PUT", body: body });
   }
+  function runTestField(body) {
+    return request("/v1/connection-center/test-field/run",
+      { method: "POST", body: body || {} });
+  }
+  function testFieldRuns(limit) {
+    return request("/v1/connection-center/test-field/runs?limit=" +
+      enc(limit || 10));
+  }
+  function driveFiles(opts) {
+    opts = opts || {};
+    var qs = "?page_size=" + enc(opts.pageSize || 20);
+    if (opts.botId) qs += "&bot_id=" + enc(opts.botId);
+    if (opts.spaceId !== undefined && opts.spaceId !== null)
+      qs += "&space_id=" + enc(opts.spaceId);
+    return request("/v1/connection-center/google-drive/files" + qs);
+  }
   function connectWordpress(body) {
     return request("/v1/connection-center/wordpress/connect", { method: "POST", body: body || {} });
   }
@@ -2686,6 +2702,8 @@
     revokeConnection: revokeConnection,
     setConnectionOwnership: setConnectionOwnership,
     setConnectionVisibleBots: setConnectionVisibleBots,
+    runTestField: runTestField, testFieldRuns: testFieldRuns,
+    driveFiles: driveFiles,
     connectWordpress: connectWordpress, connectNotion: connectNotion,
     connectSlack: connectSlack,
     opsLayer0: opsLayer0, opsFleet: opsFleet, opsInbox: opsInbox,
