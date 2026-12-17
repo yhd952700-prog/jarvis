@@ -62,8 +62,17 @@ def require_agent_admin(context: AccountContext, agent_id: str,
 def assert_agent_in_space(agent_id: str, space_id: Optional[str]) -> None:
     if not space_id:
         return
-    from ..company_space import get_company_space_store
-    binding = get_company_space_store().bot_binding(agent_id)
+    from ..company_space import JARVIS_AGENT_ID, get_company_space_store
+    store = get_company_space_store()
+    if str(agent_id or "").strip() == JARVIS_AGENT_ID:
+        # 本体归属=全部空间：真实存在的 Space 上下文不误报跨
+        # Space；假 Space 仍中性 404。成员读本体仍先被
+        # require_agent_read 可见性拦下、admin 仍仅根，本体
+        # 不因此获得跨 Space 读写后门。
+        if not store.get_space(space_id):
+            raise _404()
+        return
+    binding = store.bot_binding(agent_id)
     if not binding or binding.get("space_id") != space_id:
         raise _404()
 
