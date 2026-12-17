@@ -33,11 +33,21 @@ Jarvis adaptation: in-memory draft value object only; the gateway
 owner-scoped and confirmation calls the real Bot creation path
 (_create_bot -> WorkbenchStore.create_bot) as the injected callback.
 Feature flag defaults ON; explicit 0/false/no/off disables.
+
+Concurrency (audit fix 2026-12-17): confirmation is claimed atomically
+under a per-draft lock by moving the draft to the intermediate
+STATUS_CONFIRMING state before the injected callback runs, so parallel
+confirm calls (the gateway endpoint is sync, i.e. threadpool-served)
+cannot both create a Bot from one draft: the loser sees
+confirming/confirmed and raises DraftStateError, and discard during
+confirming is likewise refused. A callback failure rolls the draft
+back to STATUS_DRAFT so the owner can retry.
 """
 
 from __future__ import annotations
 
 import os
+import threading
 import uuid
 from dataclasses import dataclass, field
 from typing import Any, Callable, Mapping
@@ -66,6 +76,7 @@ ADVANCED_KEYS = frozenset(
 _SECRET_MARKERS = ("secret", "api_key", "apikey", "token", "password", "credential")
 
 STATUS_DRAFT = "draft_unconfirmed"
+STATUS_CONFIRMING = "confirming"
 STATUS_CONFIRMED = "confirmed"
 STATUS_DISCARDED = "discarded"
 
@@ -142,6 +153,11 @@ class CreationDraft:
     advanced: dict[str, Any] = field(default_factory=dict)
     status: str = STATUS_DRAFT
     employee_id: str | None = None
+    # Guards status transitions (confirm claim / discard); never held
+    # while the injected employee_create callback runs.
+    _lock: threading.Lock = field(
+        default_factory=threading.Lock, repr=False, compare=False
+    )
 
     @property
     def is_unconfirmed(self) -> bool:
@@ -186,32 +202,56 @@ def confirm_creation_draft(
     an employee; it happens at most once per draft.
     """
     _require_enabled()
-    if draft.status == STATUS_CONFIRMED:
-        raise DraftStateError("draft is already confirmed")
-    if draft.status == STATUS_DISCARDED:
-        raise DraftStateError("a discarded draft cannot be confirmed")
+    # Atomically claim the draft: only the thread that moves it
+    # draft -> confirming may call employee_create. Concurrent
+    # confirms/discards observe the intermediate state and fail fast
+    # instead of creating a second Bot.
+    with draft._lock:
+        if draft.status == STATUS_CONFIRMED:
+            raise DraftStateError("draft is already confirmed")
+        if draft.status == STATUS_CONFIRMING:
+            raise DraftStateError("draft confirmation is already in progress")
+        if draft.status == STATUS_DISCARDED:
+            raise DraftStateError("a discarded draft cannot be confirmed")
+        draft.status = STATUS_CONFIRMING
     payload: dict[str, Any] = {
         "name": draft.proposed_name,
         "duty": draft.duty,
         "avatar_id": draft.avatar_id,
         **draft.advanced,
     }
-    result = employee_create(payload)
-    employee_id = result.get("employee_id") if isinstance(result, Mapping) else result
-    if not employee_id or not isinstance(employee_id, str):
-        raise DraftStateError("employee_create did not return an employee_id")
-    draft.status = STATUS_CONFIRMED
-    draft.employee_id = employee_id
+    try:
+        result = employee_create(payload)
+        employee_id = (
+            result.get("employee_id") if isinstance(result, Mapping) else result
+        )
+        if not employee_id or not isinstance(employee_id, str):
+            raise DraftStateError("employee_create did not return an employee_id")
+    except BaseException:
+        # Roll back to unconfirmed so the owner can retry; no employee
+        # was recorded on the draft.
+        with draft._lock:
+            if draft.status == STATUS_CONFIRMING:
+                draft.status = STATUS_DRAFT
+        raise
+    with draft._lock:
+        draft.status = STATUS_CONFIRMED
+        draft.employee_id = employee_id
     return employee_id
 
 
 def discard_creation_draft(draft: CreationDraft) -> None:
     """Discard an unconfirmed draft, leaving zero residue."""
     _require_enabled()
-    if draft.status == STATUS_CONFIRMED:
-        raise DraftStateError(
-            "a confirmed employee is retired via pause/archive/delete, "
-            "not by discarding the draft"
-        )
-    draft.status = STATUS_DISCARDED
-    draft.employee_id = None
+    with draft._lock:
+        if draft.status == STATUS_CONFIRMED:
+            raise DraftStateError(
+                "a confirmed employee is retired via pause/archive/delete, "
+                "not by discarding the draft"
+            )
+        if draft.status == STATUS_CONFIRMING:
+            raise DraftStateError(
+                "draft confirmation is in progress and cannot be discarded"
+            )
+        draft.status = STATUS_DISCARDED
+        draft.employee_id = None

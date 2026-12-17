@@ -102,5 +102,11 @@ async def unless_refused(
 
 def reset_refused_routes() -> None:
     """Forget latched refusals. Jarvis test support only; upstream
-    resets the module between tests instead."""
+    resets the module between tests instead.
+
+    Flag-gated like every other entry point in this module (audit fix
+    2026-12-17): while the port is disabled there is no latch to reset
+    through a public path, so this raises instead of silently
+    mutating module state."""
+    _require_enabled()
     _refused.clear()

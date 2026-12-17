@@ -29,10 +29,10 @@
         "tools/skill_manager_tool.py"
       ],
       "license": "MIT",
-      "feature_flag": "JARVIS_HERMES_SKILL_DRAFT_ENABLED (default off)",
+      "feature_flag": "JARVIS_HERMES_SKILL_DRAFT_ENABLED (default off; gates create_skill_draft + install-preview advisory scan only). Draft-chain validation runs by default under JARVIS_SKILL_DRAFT_CHAIN_ENABLED (default on; explicit 0/false/no/off is the chain rollback)",
       "dependencies_introduced": [],
       "vendored_or_third_party": [],
-      "modifications": "Draft-only validation and risk scan; no skills-directory writes; no self-enablement; immutable IDs. Risk scan wired (feature/f-wire) into skill install preview as advisory findings, flag default off."
+      "modifications": "Draft-only validation and risk scan; no skills-directory writes; no self-enablement; immutable IDs. Risk scan wired (feature/f-wire) into skill install preview as advisory findings, Hermes flag default off. Parse/scan validation also wired into the F-line draft chain (src/gateway/skill_draft_chain.py), default ON via JARVIS_SKILL_DRAFT_CHAIN_ENABLED, called directly without the Hermes flag; chain rollback = JARVIS_SKILL_DRAFT_CHAIN_ENABLED=0."
     },
     {
       "jarvis_path": "src/integrations/hermes/text_sanitize.py",

@@ -97,3 +97,18 @@ reuse Nous Research's registered client credentials.
   JARVIS_HERMES_MEMORY_ENABLED still default OFF, rollback = unset it,
   port errors fail open. The bounded store remains unwired.
 - License/NOTICE unchanged; no new dependencies.
+
+## Draft chain (current state; supersedes the flag wording above)
+
+- skill_draft.py parse/scan validation runs in the F-line draft chain
+  (src/gateway/skill_draft_chain.py), which is ON by default: flag
+  JARVIS_SKILL_DRAFT_CHAIN_ENABLED defaults ON, explicit
+  0/false/no/off turns it off. The chain calls parse_skill_markdown +
+  scan_skill_text directly, not gated by
+  JARVIS_HERMES_SKILL_DRAFT_ENABLED. Rollback of the chain =
+  JARVIS_SKILL_DRAFT_CHAIN_ENABLED=0; unsetting the Hermes flag does
+  not stop chain validation.
+- JARVIS_HERMES_SKILL_DRAFT_ENABLED (default OFF) gates only
+  create_skill_draft and the skill-install-preview advisory scan;
+  rollback of that preview wiring = unset it, as recorded above.
+- License/NOTICE unchanged; no new dependencies.
