@@ -41,6 +41,7 @@ from ..workbench.store import (
     validate_avatar_bytes,
     validate_avatar_id,
     validate_memory_scope,
+    _is_chief_config,
     _safe_avatar_stem,
 )
 from .account_context import (
@@ -481,11 +482,13 @@ def _assert_group_members(context, member_ids, existing_ids=()) -> None:
                     "message": "该员工的协作设置不允许与所选成员协作（撤销后即时失效）。"})
 
 
-def _clean_registry_fields(fields: Dict[str, Any]) -> None:
+def _clean_registry_fields(
+    fields: Dict[str, Any], *, allow_chief_avatar: bool = False
+) -> None:
     """就地清洗 create/patch 里的 Registry 字段（只处理出现的键）。
 
-    文本安全与长度先过；avatar_id 再过吉祥物家族白名单（00/15/乱填
-    一律 422），memory_scope 过三值白名单（非法 422、空回 private）。
+    文本安全与长度先过；avatar_id 再过吉祥物家族白名单（00 仅总
+    负责人 chief 合法、15/乱填一律 422），memory_scope 过白名单。
     parent_agent_id 的存在性/自指/成环要查库，留给存储层
     在落库事务里判，失败经 _registry_422 同样转 422。
     """
@@ -501,7 +504,11 @@ def _clean_registry_fields(fields: Dict[str, Any]) -> None:
             fields[key] = _clean_optional_text(fields[key], label, limit)
     if fields.get("avatar_id"):
         try:
-            fields["avatar_id"] = validate_avatar_id(fields["avatar_id"])
+            fields["avatar_id"] = validate_avatar_id(
+                fields["avatar_id"],
+                allow_chief=allow_chief_avatar
+                or _is_chief_config(fields.get("advanced_config")),
+            )
         except RegistryFieldError as exc:
             raise _registry_422(exc) from exc
     if "memory_scope" in fields:
@@ -829,7 +836,10 @@ def update_bot(
                 "message": f"头像形状不在可选列表里：{patch['shape']}",
             },
         )
-    _clean_registry_fields(patch)
+    _clean_registry_fields(
+        patch,
+        allow_chief_avatar=_is_chief_config(existing.get("advanced_config")),
+    )
     _company_touched = "company_id" in patch or "space_id" in patch
     if _company_touched:
         _cid = str(patch.get("company_id") or "").strip()

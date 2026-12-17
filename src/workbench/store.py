@@ -35,7 +35,8 @@ JARVIS_ID = "jarvis"
 
 #: 吉祥物家族头像 id（UI/UX 2.0 Registry 字段 avatar_id 的合法取值）：
 #: jarvis-family-01 .. jarvis-family-14 共 14 款；空串 = 未选（前端走
-#: 默认头像）。00 不存在（贾维斯本体不占编号、永不换装），15 起亦非法。
+#: 默认头像）。00 = JARVIS 本体头像，只许总负责人（chief）用，普通
+#: 员工选 00 拒绝；15 起亦非法。
 MASCOT_AVATAR_IDS = frozenset(
     f"jarvis-family-{index:02d}" for index in range(1, 15)
 )
@@ -53,14 +54,32 @@ class RegistryFieldError(ValueError):
         self.code = code
 
 
-def validate_avatar_id(value: Any) -> str:
+CHIEF_AVATAR_ID = "jarvis-family-00"
+
+
+def _is_chief_config(cfg: Any) -> bool:
+    """advanced_config 是否声明总负责人（chief）。"""
+    if not isinstance(cfg, dict):
+        return False
+    identity = cfg.get("identity")
+    if not isinstance(identity, dict):
+        return False
+    return identity.get("collaboration_role") == "chief" or bool(
+        identity.get("is_chief")
+    )
+
+
+def validate_avatar_id(value: Any, *, allow_chief: bool = False) -> str:
     """avatar_id 归一化校验：None/空串 = 未选；合法家族 id 原样返回。
 
-    其余一律抛 RegistryFieldError（网关转 422），绝不悄悄存进一个
-    前端画不出来的头像 id。
+    jarvis-family-00 是 JARVIS 本体头像：仅 allow_chief（总负责人）
+    时合法，普通员工选 00 拒绝。其余一律抛 RegistryFieldError
+    （网关转 422），绝不悄悄存进一个前端画不出来的头像 id。
     """
     avatar_id = str(value or "").strip()
     if not avatar_id or avatar_id == "custom" or avatar_id in MASCOT_AVATAR_IDS:
+        return avatar_id
+    if allow_chief and avatar_id == CHIEF_AVATAR_ID:
         return avatar_id
     raise RegistryFieldError(
         "invalid_avatar_id",
@@ -72,7 +91,9 @@ def validate_avatar_id(value: Any) -> str:
 def _sanitized_avatar_id(value: Any) -> str:
     """同步/迁移路径的宽容版：合法保留，非法按未选处理，不拖垮整批同步。"""
     avatar_id = str(value or "").strip()
-    return avatar_id if avatar_id == "custom" or avatar_id in MASCOT_AVATAR_IDS else ""
+    if avatar_id in (CHIEF_AVATAR_ID, "custom") or avatar_id in MASCOT_AVATAR_IDS:
+        return avatar_id
+    return ""
 
 
 def _registry_text(value: Any) -> str:
@@ -698,7 +719,10 @@ class WorkbenchStore:
         )
         # Registry 增量字段先校验再落库：avatar_id 非法、parent 自指/
         # 不存在/跨账号/成环一律 RegistryFieldError，不建半成品 Bot。
-        avatar_id = validate_avatar_id(fields.get("avatar_id"))
+        avatar_id = validate_avatar_id(
+            fields.get("avatar_id"),
+            allow_chief=_is_chief_config(fields.get("advanced_config")),
+        )
         department = _registry_text(fields.get("department"))
         fallback_model_id = _registry_text(fields.get("fallback_model_id"))
         memory_scope = validate_memory_scope(fields.get("memory_scope"))
@@ -842,9 +866,16 @@ class WorkbenchStore:
             "gender", "color", "accessory", "shape", "model_id",
             "system_prompt", "group_id", "avatar_id",
         }
+        _allow_chief_avatar = _is_chief_config(
+            patch.get("advanced_config")
+        ) or _is_chief_config(existing.get("advanced_config"))
         if "avatar_id" in patch and patch["avatar_id"] is not None:
-
-            patch = {**patch, "avatar_id": validate_avatar_id(patch["avatar_id"])}
+            patch = {
+                **patch,
+                "avatar_id": validate_avatar_id(
+                    patch["avatar_id"], allow_chief=_allow_chief_avatar
+                ),
+            }
         sets: List[str] = []
         values: List[Any] = []
         for key in allowed:
@@ -855,7 +886,11 @@ class WorkbenchStore:
         # 与 tools 的显式 null 语义一致，不同于上面 None=不改的字段）。
         if "avatar_id" in patch:
             sets.append("avatar_id = ?")
-            values.append(validate_avatar_id(patch["avatar_id"]))
+            values.append(
+                validate_avatar_id(
+                    patch["avatar_id"], allow_chief=_allow_chief_avatar
+                )
+            )
         if "department" in patch:
             sets.append("department = ?")
             values.append(_registry_text(patch["department"]))

@@ -305,6 +305,30 @@ details.adv-group details.adv>summary{padding:var(--sp-2) 2px}
 .ppick.more-open .ppick-more .ppick-chev{transform:rotate(180deg)}
 .ppick-moregrp{display:none}
 .ppick.more-open .ppick-moregrp{display:block}
+/* 通用自绘选择器 cpick（原生下拉清零）：全文件原生 select 一律转隐藏字段
+   （id/选项值/onchange/提交路径不变），上覆与供应商/协议同款奶油选择器。
+   隐藏用 1px+opacity 而非 display:none：offsetParent 仍能区分桌面/手机可见副本，
+   ownFromPick/vaultPick 按 offsetParent 找可见副本的既有语义不变。 */
+select{position:absolute!important;width:1px!important;height:1px!important;min-width:0!important;max-width:1px!important;min-height:0!important;max-height:1px!important;opacity:0!important;pointer-events:none!important;margin:0!important;padding:0!important;border:0!important}
+.cpick{position:relative;display:inline-block;vertical-align:middle;max-width:100%}
+.cpick-hide{display:none!important}
+.cpick-btn{min-height:44px}
+.cpick-btn:disabled{opacity:.55;cursor:not-allowed}
+.cpick-btn .cpick-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.cpick .ppick-opt .cpick-name{flex:1;min-width:0;white-space:normal;overflow-wrap:anywhere}
+.cpick .ppick-opt:disabled{opacity:.45;cursor:not-allowed}
+.cpick-grp{padding:var(--sp-2) var(--sp-3) var(--sp-1);font-size:var(--fs-12);font-weight:650;color:var(--ink3)}
+.cpick .ppick-pop{min-width:min(240px,86vw)}
+.cpick.up .ppick-pop{top:auto;bottom:calc(100% + 6px)}
+.modal .cpick,.mh .cpick,label.fld .cpick{display:block;width:100%}
+.modal .set-row .cpick,.mh .set-row .cpick{width:auto}
+.cpick.cpick-auto{width:auto!important;display:inline-block}
+.cpick-pill{max-width:190px}
+.cpick-pill .cpick-btn{border-radius:var(--rd-pill);background:var(--panel);font-size:var(--fs-13);padding:var(--sp-2) var(--sp-3)}
+.cpick-pill .ppick-pop{left:auto;right:0;width:max-content;max-width:min(340px,86vw);min-width:min(220px,86vw)}
+.company-bar .cpick,.ph-company .cpick{flex:1;min-width:0}
+.company-bar .cpick-btn,.ph-company .cpick-btn{border-radius:var(--rd-pill);background:var(--paper);font-size:var(--fs-12);padding:0 var(--sp-3)}
+.ph-company .cpick-btn{font-size:var(--fs-13)}
 .mh .grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 var(--sp-3)}
 @media(max-width:640px){.mh .grid2{grid-template-columns:1fr}}
 .mh-badge{display:inline-block;padding:var(--sp-1) var(--sp-2);border-radius:var(--rd-pill);font-size:var(--fs-12);font-weight:650;border:1px solid var(--line)}
@@ -1358,6 +1382,30 @@ function p35fCardHTML(){
   if(p35eState.text)h+=`<p class="sub" style="margin-top:var(--sp-2)">${esc(p35eState.text)}</p>`;
   return h+"</div>";
 }
+/* 插件启动状态卡（设置·通用，默认折叠不占常驻面）：展开才经 adapter
+   读后端启动状态的 plugins 真值（与桌面启动门同源）；原型未连接、
+   读取失败、字段缺失都明示，不摆假计数。激活中（pending/running）
+   时展开状态下每 3 秒自动复读，终态即停。桌面与手机共用 settingsHTML。 */
+let pluginState={open:false,busy:false,loaded:false,data:null,error:"",polls:0};
+const PLUGIN_STATUS_LABEL={idle:"尚未开始激活",disabled:"已禁用（未启用插件自启）",pending:"等待激活",running:"正在激活",done:"激活完成",failed:"激活流程失败",unknown:"状态未知"};
+function pluginSummaryText(){if(!LIVE)return"未连接 · 原型";if(pluginState.busy&&!pluginState.loaded)return"读取中…";if(pluginState.error)return"读取失败，展开看原因";const d=pluginState.data;if(!d)return"展开查看";if(d.missing)return"后端未提供插件状态";const parts=["已激活 "+(d.activated==null?"—":d.activated)+"/共 "+(d.total==null?"—":d.total)];if(d.pending)parts.push("待激活 "+d.pending);if(d.failed)parts.push("失败 "+d.failed);return parts.join(" · ")}
+async function pluginLoad(){const A=window.JarvisAdapter;if(!LIVE||!A||!A.startupPlugins||pluginState.busy)return;pluginState.busy=true;try{pluginState.data=await A.startupPlugins();pluginState.error="";pluginState.loaded=true}catch(e){pluginState.error="插件启动状态读取失败："+((A.errorText)?A.errorText(e):String(e))+"（该状态仅本机可读，经中继/远端打开时读不到属正常，不显示假数据）"}pluginState.busy=false;renderSettings();const d=pluginState.data;if(pluginState.open&&d&&(d.status==="pending"||d.status==="running")&&pluginState.polls<40){pluginState.polls++;setTimeout(()=>{if(pluginState.open)pluginLoad()},3000)}}
+function pluginToggle(open){pluginState.open=!!open;if(open&&LIVE&&!pluginState.loaded&&!pluginState.busy)pluginLoad()}
+function pluginStatusCardHTML(){const d=pluginState.data;let body="";
+ if(!LIVE)body=`<p class="sub">原型模式未连接后端，连接后展开这里查看插件启动状态真值，不显示假数据。</p>`;
+ else if(pluginState.error)body=`<p class="sub">${esc(pluginState.error)}</p>`;
+ else if(!d)body=`<p class="sub">${pluginState.busy?"正在从后端读取插件启动状态…":"展开后从后端读取插件启动状态。"}</p>`;
+ else if(d.missing)body=`<p class="sub">后端这次没有提供插件启动状态（字段缺失），不编造计数；可稍后刷新再看。</p>`;
+ else{const n=v=>v==null?"—":v;const row=(label,val)=>`<div class="set-row"><div class="tx"><b>${label}</b></div><b>${esc(String(val))}</b></div>`;
+  body=row("状态",PLUGIN_STATUS_LABEL[d.status]||d.status)+row("插件总数",n(d.total))+row("已激活",n(d.activated))+row("待激活",n(d.pending))+row("激活失败",n(d.failed));
+  if(d.status==="pending"||d.status==="running")body+=`<p class="sub" style="margin-top:var(--sp-2)">核心功能已可用，插件还在逐个激活；本卡展开时会自动刷新到终态。</p>`;
+  if(d.failures&&d.failures.length)body+=`<p class="sub" style="margin-top:var(--sp-2)">失败明细（后端已脱敏）：</p>`+d.failures.map(f=>`<div class="set-row"><div class="tx"><b>${esc(f.pluginId||"（未标明插件）")}</b><small>${esc(f.error||"后端未给出原因")}</small></div></div>`).join("");
+  else if(d.failed)body+=`<p class="sub" style="margin-top:var(--sp-2)">有 ${d.failed} 个插件激活失败，但后端未给出失败明细。</p>`;
+  const fmt=t=>{const x=new Date(t);return isNaN(x)?String(t):x.toLocaleString("zh-CN",{hour12:false})};
+  if(d.startedAt)body+=row("激活开始",fmt(d.startedAt));
+  if(d.finishedAt)body+=row("激活结束",fmt(d.finishedAt));}
+ const refresh=LIVE?`<div class="set-row"><div class="tx"><small>数据来自后端启动状态，与桌面启动门同源</small></div><button class="chip" ${pluginState.busy?"disabled":""} onclick="pluginState.polls=0;pluginLoad()">${pluginState.busy?"读取中…":"刷新"}</button></div>`:"";
+ return `<details class="adv-group" ${pluginState.open?"open":""} ontoggle="pluginToggle(this.open)"><summary>插件启动状态<span class="vault-badge ${d&&d.failed?"":"ok"}" style="margin-left:auto;margin-right:8px">${esc(pluginSummaryText())}</span></summary>${body}${refresh}</details>`}
 /* cross-device2 配对管理卡:生成配对码/设备列表/撤销走 adapter 真后端;
    cross-device4 加输入配对码 claim(手机+桌面同一界面,成功明示
    bound_to_relay 绑定结果,失败明示错误码不冒充成功)。
@@ -1629,6 +1677,7 @@ function settingsHTML(mobile){const gd=(typeof liveMH!=="undefined"&&liveMH.glob
  ${p35dCardHTML()}
  ${p35eCardHTML()}
  ${p35fCardHTML()}
+ ${pluginStatusCardHTML()}
  ${pairCardHTML()}
  <div class="card"><div class="k">数据与隐私</div>
  <div class="set-row"><div class="tx"><b>导出全部数据</b><small>${LIVE?"导出本机设置、员工与空间清单、聊天与保险库条目信息（无明文）；后端数据备份接口未接通":"导出设置、员工、空间、聊天与保险库条目信息 JSON（无明文）"}</small></div><button class="chip" onclick="exportBackup()">导出 JSON</button></div>
@@ -1862,6 +1911,165 @@ function protopickKey(ev,px){const root=protopickEl(px);if(!root)return;
  else if((ev.key==="Enter"||ev.key===" ")&&document.activeElement&&document.activeElement.classList.contains("ppick-opt")){
   ev.preventDefault();protopickPick(px,document.activeElement.dataset.val)}
  else if(ev.key==="Tab"){protopickClose(px,false)}}
+/* 通用自绘选择器 cpick（原生下拉清零，含 csProto/pvDefault/pvFallback 与全文件
+   其余用户可见 select）：原生 select 保留为隐藏字段——id/选项值/selected/
+   onchange/提交读取路径全部不变，只把可见面换成与供应商 ppick/协议 protopick
+   同款奶油按钮+弹层。动态渲染（innerHTML 整表重绘、选项回填、option 文案/
+   disabled 改写、程序设 .value）由 MutationObserver+value setter 拦截同步。
+   键盘方向键/Home/End/回车/空格/Esc/Tab/首字跳选、点外关闭（复用 .ppick
+   外部监听）、触控 ≥44px、aria listbox/option/expanded/selected。 */
+const _cpickSels=new Set();
+function _cpickLabel(sel){
+ const a=sel.getAttribute("aria-label");if(a)return a;
+ if(sel.id){const l=document.querySelector('label[for="'+sel.id+'"]');if(l)return l.textContent.trim()}
+ const p=sel.parentElement&&sel.parentElement.closest(".cpick");
+ const prev=p?p.previousElementSibling:sel.previousElementSibling;
+ if(prev&&prev.tagName==="LABEL")return prev.textContent.trim();
+ const wrap=sel.closest("label");
+ if(wrap){const t=[...wrap.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent).join("").trim();if(t)return t}
+ return ""}
+function _cpickSig(sel){
+ let s=sel.value+"\u0001"+(sel.disabled?"d":"");
+ for(const n of sel.children){
+  if(n.tagName==="OPTGROUP"){s+="\u0002G"+n.label;for(const o of n.children)s+="\u0003"+o.value+"\u0004"+o.textContent+(o.disabled?"!":"")}
+  else if(n.tagName==="OPTION")s+="\u0003"+n.value+"\u0004"+n.textContent+(n.disabled?"!":"")}
+ return s}
+function cpickSync(sel){
+ const wrap=sel._cpick;if(!wrap)return;
+ wrap.classList.toggle("cpick-hide",sel.style.display==="none"||sel.hasAttribute("hidden"));
+ const btn=wrap.querySelector(".cpick-btn"),pop=wrap.querySelector(".ppick-pop");
+ btn.disabled=!!sel.disabled;
+ const cur=sel.selectedOptions&&sel.selectedOptions[0];
+ const name=btn.querySelector(".cpick-name");
+ const txt=cur?cur.textContent:"";
+ if(name.textContent!==txt)name.textContent=txt;
+ const sig=_cpickSig(sel);
+ if(wrap._sig===sig)return;
+ wrap._sig=sig;
+ const wasOpen=wrap.classList.contains("open");
+ const focusVal=wasOpen&&pop.contains(document.activeElement)?document.activeElement.dataset.val:null;
+ pop.innerHTML="";
+ const addOpt=o=>{
+  const b=document.createElement("button");b.type="button";b.className="ppick-opt";
+  b.setAttribute("role","option");b.dataset.val=o.value;
+  b.setAttribute("aria-selected",o.value===sel.value?"true":"false");
+  if(o.disabled)b.disabled=true;
+  const nm=document.createElement("span");nm.className="cpick-name";nm.textContent=o.textContent;
+  const ck=document.createElement("span");ck.className="ppick-check";ck.setAttribute("aria-hidden","true");ck.textContent="✓";
+  b.append(nm,ck);
+  b.addEventListener("click",()=>cpickPick(sel,o.value));
+  b.addEventListener("keydown",ev=>cpickKey(ev,sel));
+  pop.appendChild(b)};
+ for(const n of sel.children){
+  if(n.tagName==="OPTGROUP"){
+   const g=document.createElement("div");g.className="cpick-grp";g.textContent=n.label;pop.appendChild(g);
+   for(const o of n.children)if(o.tagName==="OPTION")addOpt(o)}
+  else if(n.tagName==="OPTION")addOpt(n)}
+ if(focusVal!==null){const t=[...pop.querySelectorAll(".ppick-opt")].find(el=>el.dataset.val===focusVal&&!el.disabled);if(t)t.focus()}}
+function cpickClose(sel,refocus){
+ const wrap=sel._cpick;if(!wrap)return;
+ wrap.classList.remove("open","up");
+ const btn=wrap.querySelector(".cpick-btn");
+ btn.setAttribute("aria-expanded","false");
+ if(refocus)btn.focus()}
+function cpickToggle(sel){
+ const wrap=sel._cpick;if(!wrap||sel.disabled)return;
+ if(wrap.classList.contains("open")){cpickClose(sel,false);return}
+ document.querySelectorAll(".ppick.open").forEach(p=>{
+  if(p!==wrap){p.classList.remove("open","up");const b=p.querySelector(".ppick-btn");if(b)b.setAttribute("aria-expanded","false")}});
+ cpickSync(sel);
+ const btn=wrap.querySelector(".cpick-btn");
+ const r=btn.getBoundingClientRect();
+ wrap.classList.toggle("up",window.innerHeight-r.bottom<260&&r.top>window.innerHeight-r.bottom);
+ wrap.classList.add("open");
+ btn.setAttribute("aria-expanded","true");
+ const pop=wrap.querySelector(".ppick-pop");
+ const t=pop.querySelector('.ppick-opt[aria-selected="true"]:not(:disabled)')||pop.querySelector(".ppick-opt:not(:disabled)");
+ if(t)t.focus()}
+function cpickPick(sel,val){
+ if(sel.disabled)return;
+ const changed=sel.value!==val;
+ if(changed)sel.value=val; /* 经拦截 setter 同步按钮/高亮 */
+ cpickClose(sel,true);
+ if(changed){
+  sel.dispatchEvent(new Event("input",{bubbles:true}));
+  sel.dispatchEvent(new Event("change",{bubbles:true}))}}
+function cpickBtnKey(ev,sel){
+ if(ev.key==="ArrowDown"||ev.key==="ArrowUp"||ev.key==="Enter"||ev.key===" "){
+  ev.preventDefault();const wrap=sel._cpick;
+  if(wrap&&!wrap.classList.contains("open"))cpickToggle(sel)}
+ else if(ev.key==="Escape")cpickClose(sel,false)}
+function cpickKey(ev,sel){
+ const wrap=sel._cpick;if(!wrap)return;
+ const items=[...wrap.querySelectorAll(".ppick-opt:not(:disabled)")].filter(el=>el.offsetParent!==null);
+ const i=items.indexOf(document.activeElement);
+ if(ev.key==="Escape"){ev.preventDefault();cpickClose(sel,true)}
+ else if(ev.key==="ArrowDown"){ev.preventDefault();const n=items[Math.min(i+1,items.length-1)];if(n)n.focus()}
+ else if(ev.key==="ArrowUp"){ev.preventDefault();if(i<=0)cpickClose(sel,true);else items[i-1].focus()}
+ else if(ev.key==="Home"){ev.preventDefault();if(items[0])items[0].focus()}
+ else if(ev.key==="End"){ev.preventDefault();const n=items[items.length-1];if(n)n.focus()}
+ else if((ev.key==="Enter"||ev.key===" ")&&document.activeElement&&document.activeElement.classList.contains("ppick-opt")){
+  ev.preventDefault();cpickPick(sel,document.activeElement.dataset.val)}
+ else if(ev.key==="Tab")cpickClose(sel,false);
+ else if(ev.key.length===1&&!ev.ctrlKey&&!ev.metaKey&&!ev.altKey){
+  const k=ev.key.toLowerCase();
+  const ordered=items.slice(i+1).concat(items.slice(0,i+1));
+  const t=ordered.find(el=>el.textContent.trim().toLowerCase().startsWith(k));
+  if(t){ev.preventDefault();t.focus()}}}
+function cpickEnhance(sel){
+ if(sel.dataset.cpick||!sel.parentNode)return;
+ sel.dataset.cpick="1";
+ const wrap=document.createElement("div");
+ wrap.className="ppick cpick"+(sel.classList.contains("set-sel")?" cpick-pill":"");
+ if(sel.style.width==="auto")wrap.classList.add("cpick-auto");
+ for(const p of["width","max-width","min-width"]){
+  const v=sel.style.getPropertyValue(p);
+  if(v&&v!=="auto")wrap.style.setProperty(p,v)}
+ sel.parentNode.insertBefore(wrap,sel);
+ wrap.appendChild(sel);
+ sel._cpick=wrap;
+ sel.setAttribute("aria-hidden","true");
+ sel.tabIndex=-1;
+ const btn=document.createElement("button");
+ btn.type="button";btn.className="ppick-btn cpick-btn";
+ btn.setAttribute("aria-haspopup","listbox");btn.setAttribute("aria-expanded","false");
+ const lab=_cpickLabel(sel);
+ if(lab)btn.setAttribute("aria-label",lab);
+ btn.innerHTML='<span class="cpick-name"></span><span class="ppick-chev" aria-hidden="true">▾</span>';
+ btn.addEventListener("click",()=>cpickToggle(sel));
+ btn.addEventListener("keydown",ev=>cpickBtnKey(ev,sel));
+ const pop=document.createElement("div");
+ pop.className="ppick-pop";pop.setAttribute("role","listbox");
+ if(lab)pop.setAttribute("aria-label",lab);
+ wrap.append(btn,pop);
+ sel.addEventListener("click",ev=>{ev.preventDefault();cpickToggle(sel)});
+ /* 程序设值（fModel 回填、fBoss/fCompany 联动等）同步可见面 */
+ for(const prop of["value","selectedIndex"]){
+  const d=Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,prop);
+  if(d&&d.set)Object.defineProperty(sel,prop,{
+   get(){return d.get.call(sel)},
+   set(v){d.set.call(sel,v);cpickSync(sel)},
+   configurable:true})}
+ /* label[for]/校验代码 focus 隐藏字段时落到可见按钮 */
+ sel.focus=()=>btn.focus();
+ sel.scrollIntoView=o=>wrap.scrollIntoView(o);
+ const mo=new MutationObserver(()=>{if(sel.isConnected)cpickSync(sel)});
+ mo.observe(sel,{childList:true,subtree:true,characterData:true,
+  attributes:true,attributeFilter:["disabled","style","hidden","label"]});
+ sel._cpickMo=mo;
+ _cpickSels.add(sel);
+ cpickSync(sel)}
+function cpickEnhanceAll(){
+ for(const sel of[..._cpickSels])if(!sel.isConnected){
+  if(sel._cpickMo)sel._cpickMo.disconnect();_cpickSels.delete(sel)}
+ document.querySelectorAll("select:not([data-cpick])").forEach(cpickEnhance)}
+window.cpickEnhanceAll=cpickEnhanceAll;
+cpickEnhanceAll();
+let _cpickQueued=false;
+new MutationObserver(()=>{
+ if(_cpickQueued)return;_cpickQueued=true;
+ queueMicrotask(()=>{_cpickQueued=false;cpickEnhanceAll()});
+}).observe(document.body,{childList:true,subtree:true});
 const CONN_STATES={not_connected:{n:"未连接",c:"var(--conn-neutral)"},testing:{n:"测试中…",c:"var(--conn-testing)"},connected:{n:"已连接",c:"var(--green)"},failed:{n:"连接失败",c:"var(--err-ink)"},disabled:{n:"已停用",c:"var(--conn-neutral)"},simulated_prototype:{n:"原型模拟 · 未真实连接",c:"var(--note-ink)"}};
 let providers=[];
 try{const raw=localStorage.getItem(MH_KEY);if(raw){const p=JSON.parse(raw);if(Array.isArray(p))providers=p;}}catch(e){}
@@ -1976,7 +2184,7 @@ function quickPick(i){const t=TEMPLATES[i];if(!t)return;const d=$("#fDesc");if(d
 function refreshInferHint(){const h=document.getElementById("inferHint");if(!h)return;const sel=document.getElementById("fCollabRole");
  if(sel&&sel.value==="chief"){h.textContent="身份固定：JARVIS 总负责人，归属全部空间，向 Hughes 汇报。";return}
  const r=document.getElementById("fRole"),dp=document.getElementById("fDept");
- h.textContent="自动建议：岗位「"+(r?r.value:"")+"」· 部门「"+(dp?dp.value:"")+"」（按职责推断，可在高级设置修改）；协作角色默认成员，不会自动成为空间主管。"+((typeof state!=="undefined"&&state.companies&&state.companies.length&&!state.curCompanyId)?"当前是全部空间视图，归属空间必选（在高级设置里选）。":"")}
+ h.textContent="自动建议：岗位「"+(r?r.value:"")+"」· 部门「"+(dp?dp.value:"")+"」（按职责推断，可在高级设置修改）；协作角色默认成员，不会自动成为空间主管。"+((typeof state!=="undefined"&&state.companies&&state.companies.length&&!state.curCompanyId)?"当前是全部空间视图，请在下方选归属空间。":"")}
 function suggestFromDesc(force){const d=$("#fDesc");if(!d||!draft)return;draft.desc=d.value.trim();
  const[role,dept]=guessRole(draft.desc);if(!draft.roleManual)draft.role=role;if(!draft.deptManual)draft.dept=dept;
  const r=$("#fRole"),dp=$("#fDept");if(r&&!draft.roleManual)r.value=role;if(dp&&!draft.deptManual)dp.value=dept;refreshInferHint();
@@ -2221,7 +2429,7 @@ function refreshLeadOption(){const sel=document.getElementById("fCollabRole");if
  const roleIn=document.getElementById("fRole"),compIn=document.getElementById("fCompany");
  if(sel.value==="chief"){if(roleIn){roleIn.value="JARVIS";roleIn.disabled=true}if(compIn){compIn.value="";compIn.disabled=true}}
  else{if(roleIn)roleIn.disabled=false;if(compIn)compIn.disabled=false}
- if(compIn){const emptyOpt=compIn.querySelector('option[value=""]');if(emptyOpt)emptyOpt.textContent=sel.value==="chief"?"全部空间":"未归属空间"}
+ if(compIn){const emptyOpt=compIn.querySelector('option[value=""]');if(emptyOpt)emptyOpt.textContent=sel.value==="chief"?"全部空间":(state.companies.length&&!state.curCompanyId?"请选择归属空间":"未归属空间")}
  const hint=document.getElementById("leadHint");if(!hint)return;
  hint.textContent=sel.value==="chief"
   ?("身份自动：岗位 JARVIS、归属全部空间、汇报 Hughes。"+(chief?("保存后原 JARVIS「"+chief.name+"」自动降为空间主管。"):"管所有空间，空间主管向它汇报。"))
@@ -2279,7 +2487,8 @@ function draftForm(title,sub,btn,fn,isCreate,opts){const d=draft;opts=opts||{};c
  (inDrawer?opts.container:$("#modal")).innerHTML=`${inDrawer?"":`<img class="egg" src="${EGG}" alt=""><h3>${title}</h3>${sub?`<p>${sub}</p>`:""}`}
  <label><span class="stepk">1</span>员工名称</label><input id="fName" value="${esc(d.name)}" placeholder="给它起个名字" oninput="draft.nameAuto=false;var _an=document.getElementById('avName');if(_an&&_an.textContent.indexOf('本体')<0)_an.textContent=this.value+' 的头像'">
  <label><span class="stepk">2</span>一句话描述工作职责</label><textarea id="fDesc" rows="2" placeholder="例如：负责市场调研，盯东南亚竞品" oninput="suggestFromDesc()">${esc(d.desc||"")}</textarea>
- <div class="field-hint" id="inferHint">${effRole==="chief"?"身份固定：JARVIS 总负责人，归属全部空间，向 Hughes 汇报。":("自动建议：岗位「"+esc(d.role||"")+"」· 部门「"+esc(d.dept||"")+"」（按职责推断，可在高级设置修改）；协作角色默认成员，不会自动成为空间主管。"+(state.companies.length&&!state.curCompanyId?"当前是全部空间视图，归属空间必选（在高级设置里选）。":""))}</div>
+ <div class="field-hint" id="inferHint">${effRole==="chief"?"身份固定：JARVIS 总负责人，归属全部空间，向 Hughes 汇报。":("自动建议：岗位「"+esc(d.role||"")+"」· 部门「"+esc(d.dept||"")+"」（按职责推断，可在高级设置修改）；协作角色默认成员，不会自动成为空间主管。"+(state.companies.length&&!state.curCompanyId?"当前是全部空间视图，请在下方选归属空间。":""))}</div>
+ ${effRole!=="chief"&&state.companies.length?`<label>归属空间${state.curCompanyId?"":"（必选）"}</label><select id="fCompany" onchange="refreshLeadOption()"><option value="" ${!d.companyId?"selected":""}>${state.curCompanyId?"未归属空间":"请选择归属空间"}</option>${state.companies.map(c=>`<option value="${esc(c.companyId)}" ${c.companyId===d.companyId?"selected":""}>${esc(c.name)}${c.companyId===state.curCompanyId?"（当前）":""}</option>`).join("")}</select>`:effRole!=="chief"?`<input type="hidden" id="fCompany" value="">`:""}
  <label><span class="stepk">3</span>${effRole==="chief"?"JARVIS 本体头像（固定）":"选择吉祥物家族头像（14 款，由你决定）"}</label>
  <div class="avhead"><div class="big" id="avPreview">${avatarIMG(d)}</div>
    <div><b id="avName">${effRole==="chief"?"JARVIS 本体头像":esc(d.name)+" 的头像"}</b>
@@ -2291,7 +2500,7 @@ function draftForm(title,sub,btn,fn,isCreate,opts){const d=draft;opts=opts||{};c
  <details class="adv"${advOpen}><summary>高级设置</summary>
  <details class="adv-group"><summary>1 身份组织</summary>
  <label>岗位（自动建议，可改）</label><input id="fRole" value="${esc(d.role||"")}" oninput="draft.roleManual=true;refreshInferHint()">
- <label>归属空间（默认当前空间，不误选其他空间）</label><select id="fCompany" onchange="refreshLeadOption()"><option value="" ${effRole==="chief"||!d.companyId?"selected":""}>${effRole==="chief"?"全部空间":"未归属空间"}</option>${state.companies.map(c=>`<option value="${esc(c.companyId)}" ${effRole!=="chief"&&c.companyId===d.companyId?"selected":""}>${esc(c.name)}${c.companyId===state.curCompanyId?"（当前）":""}</option>`).join("")}</select><div class="field-hint" id="companyHint">${effRole==="chief"?"总负责人归属全部空间，固定不可改。":(state.companies.length&&!state.curCompanyId?"当前是全部空间视图：归属空间必选，请选这位员工属于哪个空间。":state.companies.length?"默认归属当前空间，可改。":"暂无空间：未归属创建需确认，建议先建空间。")}</div>
+ ${effRole==="chief"?`<input type="hidden" id="fCompany" value="">`:""}
  <details class="adv"><summary>部门（可选，折叠）</summary>
  <label>所属部门（自己填写，填新名即创建新部门）</label><input id="fDept" list="deptList" value="${esc(d.dept||"")}" placeholder="例如：增长 / 财务 / 你新建的部门" oninput="draft.deptManual=true;refreshInferHint()"><datalist id="deptList">${[...new Set(["增长","产品与技术","财务","管理层","运营","未分部门",...state.employees.map(e=>e.dept).filter(Boolean)])].map(x=>`<option value="${esc(x)}">`).join("")}</datalist><div class="field-hint">可从已有部门里选，也可以直接打字新建部门；部门共享记忆须先有部门。</div></details>
  <label>汇报对象（自动：JARVIS→Hughes，空间主管→JARVIS，成员→空间主管）</label><select id="fBoss">${bosses.map(b=>`<option value="${b[0]}" ${b[0]===(effRole==="lead"?JARVIS_ID:((d.parentAgentId&&d.parentAgentId!==JARVIS_ID)?d.parentAgentId:(leadExisting?leadExisting.id:JARVIS_ID)))?"selected":""}>${esc(b[1])}</option>`).join("")}</select>
@@ -2420,12 +2629,13 @@ function createInlineErr(msg,retry){let el=document.getElementById("createErr");
   el.scrollIntoView({block:"nearest"})}}
 function createClearErr(){const el=document.getElementById("createErr");if(el)el.remove()}
 function confirmCreate(){if(__creating){toast("正在创建中…点「取消创建」可停止等待");return}
- const f=readForm();if(!f.name){toast("先给员工起个名字");return}if(!f.desc){toast("用一句话说清它负责什么");return}
+ const f=readForm();
+ if(!f.name){createInlineErr("先给员工起个名字，再确认创建。");const n=document.getElementById("fName");if(n){n.classList.add("field-err");n.focus()}return}
+ if(!f.desc){createInlineErr("用一句话说清它负责什么，再确认创建。");const d=document.getElementById("fDesc");if(d){d.classList.add("field-err");d.focus();d.scrollIntoView({block:"center"})}return}
  /* logic12-12: 非总负责人归属空间明示必选;全部空间视图未选拦截,无空间未归属需确认 */
  if(f.advancedConfig.identity.collaboration_role!=="chief"&&!f.companyId){
-  if(state.companies.length){toast("请先选归属空间（全部空间视图下必选）");
-   document.querySelectorAll("#modal details.adv,#modal details.adv-group").forEach(x=>x.open=true);
-   const fc=document.getElementById("fCompany");if(fc){fc.focus();fc.scrollIntoView({block:"center"})}return}
+  if(state.companies.length){createInlineErr("请先选归属空间（全部空间视图下必选），选好再确认创建。");
+   const fc=document.getElementById("fCompany");if(fc){fc.classList.add("field-err");fc.focus();fc.scrollIntoView({block:"center"})}return}
   if(!confirm("暂无空间，这位员工将未归属任何空间创建。确认继续？取消可先去建空间。"))return}if(LIVE){const ctl=createStartBusy(JarvisAdapter.connected()?"正在创建员工（写入后端）…":"正在连接后端（换取本地会话）…");
   liveCreate(f,ctl);return}
  const ctl=createStartBusy("创建中…（原型本地）");
@@ -3206,7 +3416,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
    // skills: all available by default in base form; expand to disable individual
    // merge tool permission into Permission Profile (one permission choice)
    var fTool=document.getElementById("fToolPerm"),fPerm=document.getElementById("fPermProfile");
-   if(fTool&&fPerm){var lab=fTool.previousElementSibling;
+   if(fTool&&fPerm){var lab=(fTool.closest(".cpick")||fTool).previousElementSibling;
      if(lab&&lab.tagName==="LABEL")lab.style.display="none";
      fTool.style.display="none";
      var syncPerm=function(){fTool.value=/全部开放/.test(fPerm.value)
@@ -3307,7 +3517,8 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
 <script>
 /* audit-fix3: inline validation, confirm state, toast above modal, adv jump placement */
 (function(){
-  function fields(){return {name:document.getElementById("fName"),desc:document.getElementById("fDesc")};}
+  function fields(){return {name:document.getElementById("fName"),desc:document.getElementById("fDesc"),company:document.getElementById("fCompany")};}
+  function companyMissing(f){return f.company&&f.company.tagName==="SELECT"&&!f.company.value&&typeof state!=="undefined"&&state.companies&&state.companies.length&&!state.curCompanyId;}
   function confirmBtn(){var m=document.getElementById("modal");return m?m.querySelector(".modal-foot .btn-p, :scope > .btn-p"):null;}
   function setErr(el,msg){
     if(!el)return;
@@ -3326,6 +3537,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
     var miss=[];
     if(!f.name.value.trim())miss.push("员工名称");
     if(f.desc&&!f.desc.value.trim())miss.push("一句话职责");
+    if(companyMissing(f))miss.push("归属空间");
     if(miss.length){btn.classList.add("need-fill");btn.dataset.need="1";
       if(!btn.dataset.orig)btn.dataset.orig=btn.textContent;
       btn.textContent="还差："+miss.join("、");}
@@ -3333,7 +3545,10 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
       if(btn.dataset.orig)btn.textContent=btn.dataset.orig;}
   }
   document.addEventListener("input",function(e){
-    if(e.target.id==="fName"||e.target.id==="fDesc"){clearErr(e.target);syncState();}
+    if(e.target.id==="fName"||e.target.id==="fDesc"||e.target.id==="fCompany"){clearErr(e.target);syncState();}
+  },true);
+  document.addEventListener("change",function(e){
+    if(e.target.id==="fCompany"){clearErr(e.target);syncState();}
   },true);
   document.addEventListener("click",function(e){
     var btn=e.target.closest&&e.target.closest(".btn-p");
@@ -3344,6 +3559,9 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
     if(f.desc&&!f.desc.value.trim()){e.preventDefault();e.stopPropagation();
       setErr(f.desc,"请用一句话说清它负责什么，例如：负责市场调研");
       f.desc.focus();f.desc.scrollIntoView({block:"center"});syncState();return;}
+    if(companyMissing(f)){e.preventDefault();e.stopPropagation();
+      setErr(f.company,"请先选归属空间（全部空间视图下必选）");
+      f.company.focus();f.company.scrollIntoView({block:"center"});syncState();return;}
   },true);
   function enhance(){
     var modal=document.getElementById("modal");if(!modal)return;
@@ -4029,7 +4247,7 @@ var e0=curEmp();if(e0)fetchConsole(e0,false);
 <script>
 (function(){
  var menu=document.getElementById('ctxMenu');
- function blank(t){return t&&!t.closest('button,select,input,a,textarea,.bot,.side-brand,.menu-pop,.ph-drawer')}
+ function blank(t){return t&&!t.closest('select,input,textarea,a,.side-brand,.menu-pop,.ph-drawer,.company-bar,.ph-company,.side-foot')}
  function show(x,y){menu.classList.add('on');var w=180,h=56;menu.style.left=Math.min(x,innerWidth-w-8)+'px';menu.style.top=Math.min(y,innerHeight-h-8)+'px'}
  function hide(){menu.classList.remove('on')}
  document.getElementById('ctxCreate').addEventListener('click',function(){hide();openCreate()});
