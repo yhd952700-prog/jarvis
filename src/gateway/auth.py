@@ -298,14 +298,40 @@ def _burn_equivalent_time(secret: str) -> bool:
     return False
 
 
+def credential_ownership(record: Optional[Dict[str, Any]]):
+    """记录内归属 dict/None；损坏归属按未知 Space 绑定 fail-closed。
+
+    旧记录无 ownership = global_legacy（全局可见、标注未隔离）。
+    损坏值绝不放宽成 legacy：返回哨兵 space，任何真实 Space 都
+    不匹配（Owner 不限域仍可改绑修复）。
+    """
+    if not isinstance(record, dict):
+        return None
+    raw = record.get("ownership")
+    if raw is None:
+        return None
+    from src.security.secret_store import normalize_ownership
+    try:
+        return normalize_ownership(raw)
+    except Exception:  # noqa: BLE001 - 损坏归属 fail-closed
+        return {"space_id": "\x00corrupt-ownership"}
+
+
 def describe_credential(record: Optional[Dict[str, Any]]) -> Dict[str, Any]:
-    """Safe-to-display view of a credential. Never leaks salt or hash."""
+    """Safe-to-display view. Never leaks salt/hash/plaintext; ownership
+    is ids only, legacy labelled global_legacy/isolated=False."""
+    from src.security.secret_store import ownership_view
     if not isinstance(record, dict) or not record:
         return {"configured": False}
     return {
         "configured": True,
         "algo": record.get("algo"),
         "iterations": record.get("iterations"),
+        "ownership": ownership_view(credential_ownership(record))
+        if not str((credential_ownership(record) or {}).get("space_id", ""))
+        .startswith("\x00") else {
+            "scope": "space", "space_id": None, "company_id": None,
+            "agent_id": None, "isolated": True, "corrupt": True},
     }
 
 
@@ -400,8 +426,51 @@ class SecretStore:
         """Return ``{principal: record}``. Any problem yields ``{}`` (fail-closed)."""
         return self._read_entries(strict=False)
 
-    def credential_for(self, principal: str) -> Optional[Dict[str, Any]]:
-        return self.load().get(principal)
+    def credential_for(self, principal: str,
+                       space_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        """取记录；space_id=None 不限域（登录/Owner 旧路径），给定
+        Space（含 ""）时他 Space 记录不可见（中性 None）；legacy
+        记录仍可见（标注见 describe/list_metadata）。"""
+        record = self.load().get(principal)
+        if record is None or space_id is None:
+            return record
+        from src.security.secret_store import ownership_visible_to
+        return record if ownership_visible_to(
+            credential_ownership(record), space_id) else None
+
+    def list_metadata(self, space_id: Optional[str] = None) -> list:
+        """主体+归属标签列表，永不含 salt/hash/明文。"""
+        out = []
+        for principal in sorted(self.load()):
+            record = self.credential_for(principal, space_id=space_id)
+            if record is not None:
+                out.append({"principal": principal,
+                            **describe_credential(record)})
+        return out
+
+    def set_ownership(self, principal: str, ownership: Any) -> bool:
+        """改绑/解绑归属（不触碰口令哈希，幂等）；主体不存在 False。
+
+        迁移/回滚：归属只是记录内加法字段，删字段即回 global_legacy；
+        旧代码读记录忽略多余字段。写前备份见 set_credential 同事务
+        原子写（整文件替换，失败抛错不半截）。
+        """
+        pid = str(principal or "").strip()
+        if not pid or not self.path:
+            return False
+        from src.security.secret_store import normalize_ownership
+        meta = normalize_ownership(ownership)
+        with self._write_transaction():
+            entries = self._read_entries(strict=True)
+            if pid not in entries:
+                return False
+            self._backup_once_before_ownership()
+            if meta is None:
+                entries[pid].pop("ownership", None)
+            else:
+                entries[pid]["ownership"] = meta
+            self._write(entries)
+        return True
 
     # ---- writing (used by scripts/register_human_identity.py) ----------
 
@@ -411,6 +480,25 @@ class SecretStore:
         with _PROCESS_WRITE_LOCK:
             with exclusive_file_lock(f"{self.path}.lock", description="凭据库"):
                 yield
+
+    def _backup_once_before_ownership(self) -> None:
+        """首次写归属前备份原凭据文件（已有备份不覆盖，幂等）。
+
+        回滚=停服后备份覆盖原文件，或删记录 ownership 字段回
+        global_legacy；口令哈希本身从不因归属迁移而改动/删除。
+        调用方须在写事务锁内。
+        """
+        if not self.path or not os.path.isfile(self.path):
+            return
+        backup = f"{self.path}.pre-secret-space-rest.bak"
+        if os.path.exists(backup):
+            return
+        import shutil
+        shutil.copyfile(self.path, backup)
+        try:
+            os.chmod(backup, 0o600)
+        except OSError:
+            pass
 
     def _write(self, entries: Dict[str, Dict[str, Any]]) -> None:
         """原子替换文件；失败抛错，绝不留下半截凭据库。"""
@@ -460,26 +548,57 @@ class SecretStore:
             )
 
     def set_credential(
-        self, principal: str, secret: str, *, iterations: int = PBKDF2_ITERATIONS
+        self, principal: str, secret: str, *, iterations: int = PBKDF2_ITERATIONS,
+        ownership: Any = None, space_id: Optional[str] = None,
+        company_id: Optional[str] = None, agent_id: Optional[str] = None,
     ) -> bool:
+        """设/轮换口令。归属默认保留既有（轮换不丢不造）；显式
+        ownership dict 绑定、ownership={} 解绑；space/company/agent
+        任一给出按三字段绑定（company/agent 无 space 拒绝）。"""
         pid = str(principal or "").strip()
         if not pid or not secret or not self.path:
             return False
+        from src.security.secret_store import normalize_ownership
+        if space_id is not None or company_id is not None or agent_id is not None:
+            meta = normalize_ownership({"space_id": space_id,
+                                        "company_id": company_id,
+                                        "agent_id": agent_id})
+            bind = True
+        elif ownership is not None:
+            meta = normalize_ownership(ownership)
+            bind = True
+        else:
+            meta, bind = None, False
         # PBKDF2 很慢：在锁外算好，锁内只做短事务。
         record = hash_credential(secret, iterations=iterations)
         with self._write_transaction():
             entries = self._read_entries(strict=True)
+            if bind:
+                self._backup_once_before_ownership()
+                if meta is not None:
+                    record["ownership"] = meta
+            elif pid in entries:
+                old = credential_ownership(entries[pid])
+                if old and not str(old.get("space_id", "")).startswith("\x00"):
+                    record["ownership"] = old
+                elif isinstance(entries[pid].get("ownership"), dict):
+                    record["ownership"] = entries[pid]["ownership"]
             entries[pid] = record
             self._write(entries)
         return True
 
-    def export_credentials(self, principals: Optional[list] = None) -> Dict[str, Dict[str, Any]]:
+    def export_credentials(self, principals: Optional[list] = None,
+                           space_id: Optional[str] = None) -> Dict[str, Dict[str, Any]]:
         """备份导出：按主体过滤后的凭据记录（PBKDF2 哈希，不含明文口令）。
 
         迁移认领后必须能"用原密码登录"（N17）；口令哈希只会进入口令加密的
         凭据包，不写盘、不落日志、不进审计。``principals=None`` 表示全量。
         """
         entries = self._read_entries(strict=False)
+        if space_id is not None:
+            from src.security.secret_store import ownership_visible_to
+            entries = {k: v for k, v in entries.items()
+                       if ownership_visible_to(credential_ownership(v), space_id)}
         if principals is None:
             return dict(entries)
         allowed = {str(item) for item in principals if str(item)}
@@ -487,9 +606,20 @@ class SecretStore:
 
     def import_credentials(self, entries: Dict[str, Dict[str, Any]]) -> int:
         """备份恢复入口：合并（同 principal 覆盖）凭据记录，返回写入条数。"""
-        incoming = {
-            str(k): v for k, v in (entries or {}).items() if isinstance(v, dict)
-        }
+        incoming = {}
+        for k, v in (entries or {}).items():
+            if not isinstance(v, dict):
+                continue
+            record = dict(v)
+            if record.get("ownership") is not None:
+                # 导入归属须合法；损坏/假绑定整条拒绝，不静默降 legacy
+                from src.security.secret_store import normalize_ownership
+                meta = normalize_ownership(record["ownership"])
+                if meta is None:
+                    record.pop("ownership", None)
+                else:
+                    record["ownership"] = meta
+            incoming[str(k)] = record
         if not incoming or not self.path:
             return 0
         with self._write_transaction():
@@ -915,6 +1045,7 @@ def authenticate(
     totp_code: Optional[str] = None,
     local: bool = False,
     client_ip: str = "",
+    space_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Verify a credential and mint an access token.
 
@@ -943,7 +1074,9 @@ def authenticate(
         throttle_keys.append((ip_key, MAX_FAILURES_PER_IP))
     reserved = _reserve_login_attempt(throttle_keys)
 
-    record = resolve_secret_store().credential_for(pid)
+    # space_id 给定时他 Space 口令不可用（与错口令同中性 401，不
+    # 泄漏存在性）；省略=Owner 登录旧路径，legacy 标注见 metadata。
+    record = resolve_secret_store().credential_for(pid, space_id=space_id)
     ok = verify_credential(secret, record) if record else _burn_equivalent_time(secret)
     if not ok:
         _audit("login_denied", pid, {"reason": "bad_credential", "client": client_value})
@@ -1313,9 +1446,11 @@ def issue_token_for(principal: str, client: str = "web", auth_method: str = "pas
     }
 
 
-def rotate_credential(principal: str, secret: str) -> bool:
-    """Set/replace a human credential (activation, reset, recovery)."""
-    return resolve_secret_store().set_credential(principal, secret)
+def rotate_credential(principal: str, secret: str, **ownership_kw: Any) -> bool:
+    """Set/replace a human credential; ownership preserved unless
+    space_id/company_id/agent_id/ownership explicitly given."""
+    return resolve_secret_store().set_credential(
+        principal, secret, **ownership_kw)
 
 
 # ---------------------------------------------------------------------------
@@ -1332,6 +1467,9 @@ class LoginRequest(BaseModel):
         max_length=64,
         description="双重验证第二步：验证器 6 位验证码或一张备用码；未开启双重验证的账号忽略",
     )
+    space_id: Optional[str] = Field(
+        default=None, max_length=200,
+        description="Space 上下文：给定时他 Space 绑定的口令不可用")
 
 
 @router.post("/auth/login", response_model=Dict[str, Any])
@@ -1357,6 +1495,7 @@ async def auth_login(req: LoginRequest, request: Request) -> Dict[str, Any]:
                 totp_code=req.totp_code,
                 local=local,
                 client_ip=peer,
+                space_id=req.space_id,
             ),
             timeout=timeout,
         )
