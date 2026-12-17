@@ -14,7 +14,14 @@
      Redirect URI 漏带 live=1 时回跳仍能在页内完成/诚实拒绝并 scrub，
      不把 code 留在原型页地址栏。 */
   var oauthReturn = !!(qs.get("code") || qs.get("error"));
-  var live = qs.get("live") === "1" || qs.get("live") === "true" || oauthReturn;
+  /* 同源服务自动 live：页面由网关以 http(s) 挂在 /ui2 下时默认接真实
+     后端，不再要求用户记得带 ?live=1（Hughes 实测：同源打开仍显示
+     未连后端、点击只走本地）。file:// 单文件保持原型；?live=0 显式关。 */
+  var servedByGateway = (location.protocol === "http:" || location.protocol === "https:") &&
+    /(^|\/)ui2(\/|$)/.test(location.pathname || "");
+  var live = qs.get("live") === "0" || qs.get("live") === "false"
+    ? false
+    : qs.get("live") === "1" || qs.get("live") === "true" || oauthReturn || servedByGateway;
   /* audit-frontend: ?api= 只允许回环/同源，否则拒绝并横幅，绝不把
      local-session 令牌发往任意主机。相对单斜杠路径视为同源。 */
   function isLoopbackHost(host) {
