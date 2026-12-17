@@ -33,7 +33,7 @@ import secrets
 import shutil
 import threading
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 from src.common.atomic_write import atomic_write_bytes, exclusive_file_lock
 from src.common.data_paths import resolve_store_path
@@ -330,6 +330,77 @@ def _filename_to_name(fname: str) -> str:
     return base64.urlsafe_b64decode(fname.encode("ascii")).decode("utf-8")
 
 
+
+# --------------------------------------------------------------------------- #
+# Space ownership metadata (additive; secret-space)
+# --------------------------------------------------------------------------- #
+#: set(ownership=PRESERVE_OWNERSHIP) (the default) keeps any existing
+#: ownership untouched -- value rotation / OAuth refresh / vault patch
+#: must never silently drop or invent a Space binding. Passing a dict
+#: binds, passing None explicitly clears back to legacy-global.
+PRESERVE_OWNERSHIP = object()
+#: get/list(space_id=UNSCOPED) is the legacy owner/root internal path.
+#: Passing a concrete space_id (including "" for "no Space context")
+#: enforces ownership: space-owned entries are invisible/unusable from
+#: any other Space; legacy entries with no ownership stay visible but
+#: are always labelled global_legacy / isolated=False.
+UNSCOPED = object()
+
+_OWNERSHIP_FIELDS = ("space_id", "company_id", "agent_id")
+
+
+def normalize_ownership(ownership: Any) -> Optional[Dict[str, str]]:
+    """Validate ownership metadata; None/empty -> None (legacy global).
+
+    Only ids are stored -- never any secret value. A binding without a
+    space_id is meaningless for isolation, so company/agent alone are
+    rejected rather than recorded as a fake binding.
+    """
+    if ownership is None:
+        return None
+    if not isinstance(ownership, dict):
+        raise ValueError("ownership must be a dict or None")
+    out: Dict[str, str] = {}
+    for field in _OWNERSHIP_FIELDS:
+        raw = ownership.get(field)
+        if raw is None or (isinstance(raw, str) and not raw.strip()):
+            continue
+        if not isinstance(raw, str) or len(raw.strip()) > 200 or any(
+                ch.isspace() for ch in raw.strip()):
+            raise ValueError(f"ownership {field} must be a single id token")
+        out[field] = raw.strip()
+    unknown = set(ownership) - set(_OWNERSHIP_FIELDS)
+    if unknown:
+        raise ValueError(f"unknown ownership fields: {sorted(unknown)}")
+    if not out:
+        return None
+    if "space_id" not in out:
+        raise ValueError("ownership requires space_id")
+    return out
+
+
+def ownership_view(ownership: Optional[Dict[str, str]]) -> Dict[str, Any]:
+    """Public, value-free ownership label. Legacy is never dressed up
+    as isolated."""
+    meta = normalize_ownership(ownership) if ownership else None
+    if meta is None:
+        return {"scope": "global_legacy", "space_id": None,
+                "company_id": None, "agent_id": None, "isolated": False}
+    return {"scope": "space", "space_id": meta.get("space_id"),
+            "company_id": meta.get("company_id"),
+            "agent_id": meta.get("agent_id"), "isolated": True}
+
+
+def ownership_visible_to(ownership: Optional[Dict[str, str]],
+                         space_id: Any) -> bool:
+    if space_id is UNSCOPED:
+        return True
+    meta = normalize_ownership(ownership) if ownership else None
+    if meta is None:
+        return True  # legacy global: visible, labelled not isolated
+    return meta.get("space_id") == str(space_id or "")
+
+
 # --------------------------------------------------------------------------- #
 # Abstraction
 # --------------------------------------------------------------------------- #
@@ -344,12 +415,50 @@ class SecretStore(abc.ABC):
     backend_name: str = "abstract"
     is_production_safe: bool = True
 
-    @abc.abstractmethod
-    def get(self, name: str) -> Optional[str]:
-        """Return the decrypted secret, or None if absent."""
+    # -- ownership hooks (backends override for persistence) ------------ #
+    def _read_ownership(self, name: str) -> Optional[Dict[str, str]]:
+        return getattr(self, "_ownership_fallback", {}).get(name)
+
+    def _write_ownership(self, name: str,
+                         ownership: Optional[Dict[str, str]]) -> None:
+        fallback = getattr(self, "_ownership_fallback", None)
+        if fallback is None:
+            fallback = self._ownership_fallback = {}  # type: ignore[attr-defined]
+        if ownership is None:
+            fallback.pop(name, None)
+        else:
+            fallback[name] = dict(ownership)
+
+    def get_ownership(self, name: str) -> Dict[str, Any]:
+        """Value-free ownership label for ``name`` (legacy if unbound)."""
+        return ownership_view(self._read_ownership(name))
+
+    def set_ownership(self, name: str, ownership: Any) -> Dict[str, Any]:
+        """Bind/clear ownership without touching the secret value.
+
+        Idempotent: rebinding the same metadata is a no-op in effect.
+        Clearing (None) returns the entry to labelled legacy-global;
+        the value itself is never deleted or rewritten here.
+        """
+        meta = normalize_ownership(ownership)
+        self._write_ownership(name, meta)
+        return ownership_view(meta)
+
+    def _check_visible(self, name: str, space_id: Any) -> bool:
+        return ownership_visible_to(self._read_ownership(name), space_id)
+
+    def list_metadata(self, space_id: Any = UNSCOPED) -> List[Dict[str, Any]]:
+        """Names + ownership labels only; never values."""
+        return [{"name": n, "ownership": self.get_ownership(n)}
+                for n in self.list(space_id=space_id)]
 
     @abc.abstractmethod
-    def set(self, name: str, value: str) -> None:
+    def get(self, name: str, space_id: Any = UNSCOPED) -> Optional[str]:
+        """Return the decrypted secret, or None if absent/invisible."""
+
+    @abc.abstractmethod
+    def set(self, name: str, value: str,
+            ownership: Any = PRESERVE_OWNERSHIP) -> None:
         """Store ``value`` under ``name`` (overwrites)."""
 
     @abc.abstractmethod
@@ -357,8 +466,8 @@ class SecretStore(abc.ABC):
         """Remove ``name``; return True if it existed."""
 
     @abc.abstractmethod
-    def list(self) -> List[str]:
-        """List stored secret names."""
+    def list(self, space_id: Any = UNSCOPED) -> List[str]:
+        """List stored secret names visible to ``space_id``."""
 
     @abc.abstractmethod
     def health(self) -> bool:
@@ -378,18 +487,37 @@ class InMemorySecretStore(SecretStore):
 
     def __init__(self) -> None:
         self._store: Dict[str, str] = {}
+        self._ownership: Dict[str, Dict[str, str]] = {}
 
-    def get(self, name: str) -> Optional[str]:
+    def _read_ownership(self, name: str) -> Optional[Dict[str, str]]:
+        meta = self._ownership.get(name)
+        return dict(meta) if meta else None
+
+    def _write_ownership(self, name: str,
+                         ownership: Optional[Dict[str, str]]) -> None:
+        if ownership is None:
+            self._ownership.pop(name, None)
+        else:
+            self._ownership[name] = dict(ownership)
+
+    def get(self, name: str, space_id: Any = UNSCOPED) -> Optional[str]:
+        if not self._check_visible(name, space_id):
+            return None
         return self._store.get(name)
 
-    def set(self, name: str, value: str) -> None:
+    def set(self, name: str, value: str,
+            ownership: Any = PRESERVE_OWNERSHIP) -> None:
+        meta = None if ownership is PRESERVE_OWNERSHIP else normalize_ownership(ownership)
         self._store[name] = value
+        if ownership is not PRESERVE_OWNERSHIP:
+            self._write_ownership(name, meta)
 
     def delete(self, name: str) -> bool:
+        self._ownership.pop(name, None)
         return self._store.pop(name, None) is not None
 
-    def list(self) -> List[str]:
-        return list(self._store.keys())
+    def list(self, space_id: Any = UNSCOPED) -> List[str]:
+        return [n for n in self._store if self._check_visible(n, space_id)]
 
     def health(self) -> bool:
         return True
@@ -534,7 +662,38 @@ class LocalEncryptedSecretStore(SecretStore):
     def _secret_path(self, name: str) -> str:
         return os.path.join(self._storage_dir, _name_to_filename(name) + ".bin")
 
-    def set(self, name: str, value: str) -> None:
+    def _ownership_path(self, name: str) -> str:
+        # Additive sidecar: ids only, no value. Absence == legacy global.
+        # Rollback = delete *.meta.json; value .bin files are untouched.
+        return os.path.join(self._storage_dir,
+                            _name_to_filename(name) + ".meta.json")
+
+    def _read_ownership(self, name: str) -> Optional[Dict[str, str]]:
+        path = self._ownership_path(name)
+        if not os.path.exists(path):
+            return None
+        try:
+            payload = json.loads(Path(path).read_text(encoding="utf-8"))
+            return normalize_ownership(payload.get("ownership"))
+        except Exception:
+            # Corrupt metadata must not silently widen access to a
+            # space-owned secret: treat as bound to an unknown space.
+            return {"space_id": "\x00corrupt-ownership"}
+
+    def _write_ownership(self, name: str,
+                         ownership: Optional[Dict[str, str]]) -> None:
+        path = self._ownership_path(name)
+        if ownership is None:
+            if os.path.exists(path):
+                os.remove(path)
+            return
+        atomic_write_bytes(path, json.dumps(
+            {"version": 1, "ownership": ownership}).encode("utf-8"))
+        _secure_chmod(path)
+
+    def set(self, name: str, value: str,
+            ownership: Any = PRESERVE_OWNERSHIP) -> None:
+        meta = None if ownership is PRESERVE_OWNERSHIP else normalize_ownership(ownership)
         if self._dek is None:
             raise SecretBackendUnavailable("store not initialised")
         nonce = secrets.token_bytes(_NONCE_LEN)
@@ -552,8 +711,12 @@ class LocalEncryptedSecretStore(SecretStore):
             ).encode("utf-8"),
         )
         _secure_chmod(path)
+        if ownership is not PRESERVE_OWNERSHIP:
+            self._write_ownership(name, meta)
 
-    def get(self, name: str) -> Optional[str]:
+    def get(self, name: str, space_id: Any = UNSCOPED) -> Optional[str]:
+        if not self._check_visible(name, space_id):
+            return None
         path = self._secret_path(name)
         if not os.path.exists(path):
             return None
@@ -572,19 +735,24 @@ class LocalEncryptedSecretStore(SecretStore):
 
     def delete(self, name: str) -> bool:
         path = self._secret_path(name)
-        if os.path.exists(path):
+        existed = os.path.exists(path)
+        if existed:
             os.remove(path)
-            return True
-        return False
+        meta_path = self._ownership_path(name)
+        if os.path.exists(meta_path):
+            os.remove(meta_path)
+        return existed
 
-    def list(self) -> List[str]:
+    def list(self, space_id: Any = UNSCOPED) -> List[str]:
         out: List[str] = []
         for fname in os.listdir(self._storage_dir):
             if fname.endswith(".bin"):
                 try:
-                    out.append(_filename_to_name(fname[: -len(".bin")]))
+                    name = _filename_to_name(fname[: -len(".bin")])
                 except Exception:
                     continue
+                if self._check_visible(name, space_id):
+                    out.append(name)
         return out
 
     def health(self) -> bool:
@@ -656,25 +824,58 @@ class VaultSecretStore(SecretStore):
                 "Vault secret backend requested but Vault is not connected"
             )
 
+    _OWNERSHIP_SUFFIX = ".__ownership__"
+
     def _p(self, name: str) -> str:
         return self._PREFIX + name
 
-    def get(self, name: str) -> Optional[str]:
+    def _read_ownership(self, name: str) -> Optional[Dict[str, str]]:
+        try:
+            data = self._client.read_secret(self._p(name + self._OWNERSHIP_SUFFIX))
+        except Exception:
+            return {"space_id": "\x00corrupt-ownership"}
+        if not data:
+            return None
+        try:
+            return normalize_ownership(json.loads(data.get("value") or "null"))
+        except Exception:
+            return {"space_id": "\x00corrupt-ownership"}
+
+    def _write_ownership(self, name: str,
+                         ownership: Optional[Dict[str, str]]) -> None:
+        key = self._p(name + self._OWNERSHIP_SUFFIX)
+        if ownership is None:
+            self._client.delete_secret(key)
+            return
+        if not self._client.write_secret(key, {"value": json.dumps(ownership)}):
+            raise SecretBackendUnavailable("failed to write secret ownership to Vault")
+
+    def get(self, name: str, space_id: Any = UNSCOPED) -> Optional[str]:
+        if not self._check_visible(name, space_id):
+            return None
         data = self._client.read_secret(self._p(name))
         if not data:
             return None
         return data.get("value")
 
-    def set(self, name: str, value: str) -> None:
+    def set(self, name: str, value: str,
+            ownership: Any = PRESERVE_OWNERSHIP) -> None:
+        meta = None if ownership is PRESERVE_OWNERSHIP else normalize_ownership(ownership)
         if not self._client.write_secret(self._p(name), {"value": value}):
             raise SecretBackendUnavailable(f"failed to write secret {name!r} to Vault")
+        if ownership is not PRESERVE_OWNERSHIP:
+            self._write_ownership(name, meta)
 
     def delete(self, name: str) -> bool:
+        self._client.delete_secret(self._p(name + self._OWNERSHIP_SUFFIX))
         return bool(self._client.delete_secret(self._p(name)))
 
-    def list(self) -> List[str]:
+    def list(self, space_id: Any = UNSCOPED) -> List[str]:
         keys = self._client.list_secrets(self._PREFIX)
-        return [k[len(self._PREFIX):] for k in keys if k.startswith(self._PREFIX)]
+        names = [k[len(self._PREFIX):] for k in keys
+                 if k.startswith(self._PREFIX)
+                 and not k.endswith(self._OWNERSHIP_SUFFIX)]
+        return [n for n in names if self._check_visible(n, space_id)]
 
     def health(self) -> bool:
         return bool(getattr(self._client, "connected", False))

@@ -24,6 +24,7 @@ import uuid
 from typing import Any, Callable, Dict, List, Optional
 
 from src.security.secret_store import SecretStore
+from src.security.secret_store import ownership_view as _ownership_view
 
 from .store import ModelHubStore, utc_now_iso
 
@@ -194,6 +195,40 @@ class ModelHubService:
         except AgentNotFoundError as exc:
             raise NotFoundError(str(exc), code=exc.code) from exc
 
+    # ------------------------------------------------------------------ #
+    # Secret 空间归属（secret-space）：账号行 space/company/agent 列 +
+    # secret_store sidecar 双写；旧账号 NULL = global_legacy 全局可见
+    # 但标注未隔离。space_id=None 为 Owner 不限域；给定 Space 时跨
+    # Space 账号不可见/不可用（中性 not_found，不泄漏存在性）。
+    # ------------------------------------------------------------------ #
+    @staticmethod
+    def _ownership_of(account: Dict[str, Any]):
+        from src.security.secret_store import normalize_ownership
+        if not account.get("space_id"):
+            return None
+        return normalize_ownership({
+            "space_id": account.get("space_id"),
+            "company_id": account.get("company_id"),
+            "agent_id": account.get("agent_id")})
+
+    @classmethod
+    def _account_visible(cls, account: Dict[str, Any],
+                         space_id: Optional[str]) -> bool:
+        if space_id is None:
+            return True
+        owner_space = str(account.get("space_id") or "")
+        return not owner_space or owner_space == space_id
+
+    @staticmethod
+    def _validate_ownership(space_id, company_id, agent_id):
+        from src.security.secret_store import normalize_ownership
+        try:
+            return normalize_ownership({
+                "space_id": space_id, "company_id": company_id,
+                "agent_id": agent_id})
+        except ValueError as exc:
+            raise ValidationError(str(exc), code="bad_ownership") from exc
+
     def close(self) -> None:
         self.store.close()
 
@@ -222,6 +257,8 @@ class ModelHubService:
             "created_at": account["created_at"],
             "updated_at": account["updated_at"],
         }
+        from src.security.secret_store import ownership_view
+        public["ownership"] = ownership_view(self._ownership_of(account))
         # F-wire (Paperclip account_handle, flag
         # JARVIS_PAPERCLIP_ACCOUNT_HANDLE_ENABLED, default OFF): when
         # explicitly enabled, expose the canonical handle for the account
@@ -248,8 +285,10 @@ class ModelHubService:
             public.pop("account_handle", None)
         return public
 
-    def _provider_public(self, provider: Dict[str, Any]) -> Dict[str, Any]:
-        accounts = self.store.list_accounts(provider["provider_id"])
+    def _provider_public(self, provider: Dict[str, Any],
+                         space_id: Optional[str] = None) -> Dict[str, Any]:
+        accounts = [a for a in self.store.list_accounts(provider["provider_id"])
+                    if self._account_visible(a, space_id)]
         present = [a for a in accounts if a["credential_present"]]
         return {
             "provider_id": provider["provider_id"],
@@ -304,7 +343,11 @@ class ModelHubService:
         api_key: Optional[str] = None,
         account_label: Optional[str] = None,
         actor: str = "owner",
+        space_id: Optional[str] = None,
+        company_id: Optional[str] = None,
+        agent_id: Optional[str] = None,
     ) -> Dict[str, Any]:
+        ownership = self._validate_ownership(space_id, company_id, agent_id)
         _require(display_name, "display_name")
         _require(adapter_type, "adapter_type")  # 可扩展，不限于 KNOWN_ADAPTER_TYPES
         # 未显式给协议/Base URL 时按 adapter 类型补官方默认（只填
@@ -333,7 +376,8 @@ class ModelHubService:
             "updated_at": now,
         })
         # 每个供应商至少一个账号承载凭证引用（无凭证型也建，便于多账号统一结构）
-        account = self._insert_account(provider_id, account_label or "默认账号")
+        account = self._insert_account(provider_id, account_label or "默认账号",
+                                       ownership=ownership)
         if api_key:
             self._write_credential(account, api_key)
         self._audit(actor, "provider_created", {
@@ -344,14 +388,29 @@ class ModelHubService:
         })
         return self.get_provider(provider_id)
 
-    def get_provider(self, provider_id: str) -> Dict[str, Any]:
+    def get_provider(self, provider_id: str,
+                     space_id: Optional[str] = None) -> Dict[str, Any]:
         provider = self.store.get_provider(provider_id)
         if provider is None:
             raise NotFoundError(f"供应商不存在: {provider_id}", code="provider_not_found")
-        return self._provider_public(provider)
+        if space_id is not None:
+            accounts = self.store.list_accounts(provider_id)
+            if accounts and not any(
+                    self._account_visible(a, space_id) for a in accounts):
+                raise NotFoundError(f"供应商不存在: {provider_id}",
+                                    code="provider_not_found")
+        return self._provider_public(provider, space_id=space_id)
 
-    def list_providers(self) -> List[Dict[str, Any]]:
-        return [self._provider_public(p) for p in self.store.list_providers()]
+    def list_providers(self, space_id: Optional[str] = None) -> List[Dict[str, Any]]:
+        out = []
+        for provider in self.store.list_providers():
+            if space_id is not None:
+                accounts = self.store.list_accounts(provider["provider_id"])
+                if accounts and not any(
+                        self._account_visible(a, space_id) for a in accounts):
+                    continue  # 全部账号属其他 Space：整行不可见
+            out.append(self._provider_public(provider, space_id=space_id))
+        return out
 
     def update_provider(self, provider_id: str,
                         changes: Optional[Dict[str, Any]] = None,
@@ -439,7 +498,8 @@ class ModelHubService:
     # ------------------------------------------------------------------ #
     # ProviderAccount / 凭证
     # ------------------------------------------------------------------ #
-    def _insert_account(self, provider_id: str, label: str) -> Dict[str, Any]:
+    def _insert_account(self, provider_id: str, label: str,
+                        ownership: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
         now = utc_now_iso()
         account_id = _new_id()
         # F-wire (Paperclip account_handle, default OFF; see
@@ -476,24 +536,35 @@ class ModelHubService:
             "label": label,
             "credential_ref": f"model_hub:account:{account_id}",
             "credential_present": False,
+            "space_id": (ownership or {}).get("space_id"),
+            "company_id": (ownership or {}).get("company_id"),
+            "agent_id": (ownership or {}).get("agent_id"),
             "created_at": now,
             "updated_at": now,
         })
 
     def _write_credential(self, account: Dict[str, Any], secret_value: str) -> None:
         _require(secret_value, "credential")
-        self._secrets.set(account["credential_ref"], secret_value)
+        try:
+            self._secrets.set(account["credential_ref"], secret_value,
+                              ownership=self._ownership_of(account))
+        except TypeError:  # 旧式注入 store 无 ownership kwarg
+            self._secrets.set(account["credential_ref"], secret_value)
         self.store.update_account(account["account_id"], {
             "credential_present": True, "updated_at": utc_now_iso(),
         })
 
     def create_account(self, provider_id: str, label: str,
                        api_key: Optional[str] = None,
-                       actor: str = "owner") -> Dict[str, Any]:
+                       actor: str = "owner",
+                       space_id: Optional[str] = None,
+                       company_id: Optional[str] = None,
+                       agent_id: Optional[str] = None) -> Dict[str, Any]:
         if self.store.get_provider(provider_id) is None:
             raise NotFoundError(f"供应商不存在: {provider_id}", code="provider_not_found")
         _require(label, "label")
-        account = self._insert_account(provider_id, label)
+        ownership = self._validate_ownership(space_id, company_id, agent_id)
+        account = self._insert_account(provider_id, label, ownership=ownership)
         if api_key:
             self._write_credential(account, api_key)
             account = self.store.get_account(account["account_id"])  # type: ignore[assignment]
@@ -503,10 +574,13 @@ class ModelHubService:
         })
         return self._account_public(account)
 
-    def list_accounts(self, provider_id: str) -> List[Dict[str, Any]]:
+    def list_accounts(self, provider_id: str,
+                      space_id: Optional[str] = None) -> List[Dict[str, Any]]:
         if self.store.get_provider(provider_id) is None:
             raise NotFoundError(f"供应商不存在: {provider_id}", code="provider_not_found")
-        return [self._account_public(a) for a in self.store.list_accounts(provider_id)]
+        return [self._account_public(a)
+                for a in self.store.list_accounts(provider_id)
+                if self._account_visible(a, space_id)]
 
     def update_account(self, account_id: str,
                        changes: Optional[Dict[str, Any]] = None,
@@ -545,16 +619,54 @@ class ModelHubService:
         return {"deleted": True, "account_id": account_id}
 
     def set_credential(self, account_id: str, secret_value: str,
-                       actor: str = "owner") -> Dict[str, Any]:
+                       actor: str = "owner",
+                       space_id: Optional[str] = None,
+                       company_id: Optional[str] = None,
+                       agent_id: Optional[str] = None) -> Dict[str, Any]:
         """write-only 提交/轮换凭证；审计只记「已提交凭证」。"""
         account = self.store.get_account(account_id)
         if account is None:
             raise NotFoundError(f"账号不存在: {account_id}", code="account_not_found")
+        if space_id is not None or company_id is not None or agent_id is not None:
+            ownership = self._validate_ownership(space_id, company_id, agent_id)
+            self.store.update_account(account_id, {
+                "space_id": (ownership or {}).get("space_id"),
+                "company_id": (ownership or {}).get("company_id"),
+                "agent_id": (ownership or {}).get("agent_id"),
+                "updated_at": utc_now_iso()})
+            account = self.store.get_account(account_id)  # type: ignore[assignment]
         self._write_credential(account, secret_value)
         self._audit(actor, "credential_submitted", {
             "account_id": account_id, "provider_id": account["provider_id"],
             "note": "已提交凭证",
+            "ownership_scope": "space" if account.get("space_id") else "global_legacy",
         })
+        return self._account_public(self.store.get_account(account_id))  # type: ignore[arg-type]
+
+    def set_account_ownership(self, account_id: str,
+                              space_id: Optional[str] = None,
+                              company_id: Optional[str] = None,
+                              agent_id: Optional[str] = None,
+                              actor: str = "owner") -> Dict[str, Any]:
+        """改绑/解绑账号归属（不触碰凭证值）；space_id 为空即解绑回
+        global_legacy。同步 secret_store sidecar。"""
+        account = self.store.get_account(account_id)
+        if account is None:
+            raise NotFoundError(f"账号不存在: {account_id}", code="account_not_found")
+        ownership = self._validate_ownership(space_id, company_id, agent_id)
+        self.store.update_account(account_id, {
+            "space_id": (ownership or {}).get("space_id"),
+            "company_id": (ownership or {}).get("company_id"),
+            "agent_id": (ownership or {}).get("agent_id"),
+            "updated_at": utc_now_iso()})
+        try:
+            self._secrets.set_ownership(account["credential_ref"], ownership)
+        except (AttributeError, TypeError):
+            pass  # 旧式注入 store：账号行归属仍生效
+        self._audit(actor, "credential_ownership_changed", {
+            "account_id": account_id,
+            "ownership_scope": "space" if ownership else "global_legacy",
+            "space_id": (ownership or {}).get("space_id")})
         return self._account_public(self.store.get_account(account_id))  # type: ignore[arg-type]
 
     def clear_credential(self, account_id: str, actor: str = "owner") -> Dict[str, Any]:
@@ -594,15 +706,26 @@ class ModelHubService:
             "note": "已提交凭证（订阅授权）"})
         return self._account_public(self.store.get_account(account_id))  # type: ignore[arg-type]
 
-    def fetch_credential(self, account_id: str) -> Optional[str]:
-        """内部运行时专用：取凭证原文做受控调用。严禁经 API/响应暴露给 Agent 或前端。"""
+    def fetch_credential(self, account_id: str,
+                         space_id: Optional[str] = None) -> Optional[str]:
+        """内部运行时专用：取凭证原文做受控调用。严禁经 API/响应暴露给 Agent 或前端。
+
+        给定 space_id 时跨 Space 账号中性 not_found（不可用且不泄漏
+        存在性）；旧 global_legacy 账号仍可用（标注未隔离）。
+        """
         account = self.store.get_account(account_id)
-        if account is None:
+        if account is None or not self._account_visible(account, space_id):
             raise NotFoundError(f"账号不存在: {account_id}", code="account_not_found")
-        return self._secrets.get(account["credential_ref"])
+        if space_id is None:
+            return self._secrets.get(account["credential_ref"])
+        try:
+            return self._secrets.get(account["credential_ref"], space_id=space_id)
+        except TypeError:
+            return self._secrets.get(account["credential_ref"])
 
     def fetch_bearer_credential(
-        self, provider_id: str, account_id: str, *, transport: Any = None
+        self, provider_id: str, account_id: str, *, transport: Any = None,
+        space_id: Optional[str] = None
     ) -> Optional[str]:
         """取可直接发给上游的凭证：API Key 原样；订阅 OAuth 取
         access_token（过期自动 refresh，无 refresh 抛 OAuthError
@@ -612,10 +735,11 @@ class ModelHubService:
         if provider is None:
             raise NotFoundError(f"供应商不存在: {provider_id}", code="provider_not_found")
         account = self.store.get_account(account_id)
-        if account is None or account["provider_id"] != provider_id:
+        if (account is None or account["provider_id"] != provider_id
+                or not self._account_visible(account, space_id)):
             raise NotFoundError(f"账号不存在: {account_id}", code="account_not_found")
         if provider["auth_kind"] != "subscription_oauth":
-            return self._secrets.get(account["credential_ref"])
+            return self.fetch_credential(account_id, space_id=space_id)
         from . import oauth as _oauth
 
         config = _oauth.config_from_stored(provider.get("oauth_config"))
@@ -905,7 +1029,8 @@ class ModelHubService:
             return f"API Key·{provider['display_name']}"
         return f"本地·{provider['display_name']}"
 
-    def _resolve_model_pk(self, model_pk: str, role: str) -> Dict[str, Any]:
+    def _resolve_model_pk(self, model_pk: str, role: str,
+                          space_id: Optional[str] = None) -> Dict[str, Any]:
         """把 model_pk 解析为可调用目标；失效抛 BindingInvalidError，绝不换模型。"""
         model = self.store.get_model(model_pk)
         if model is None:
@@ -935,7 +1060,7 @@ class ModelHubService:
                 f"（{err.get('code', 'failed')}: {err.get('message', '')}）",
                 code="provider_failed",
             )
-        account = self._pick_account(provider, model)
+        account = self._pick_account(provider, model, space_id=space_id)
         return {
             "model_pk": model["model_pk"],
             "model_ref": f"{provider['provider_id']}:{model['upstream_model_id']}",
@@ -952,6 +1077,7 @@ class ModelHubService:
             "account_id": account["account_id"] if account else None,
             "account_label": account["label"] if account else None,
             "credential_present": bool(account and account["credential_present"]),
+            "credential_ownership": _ownership_view(self._ownership_of(account)) if account else None,
             "source_label": self._source_label(provider),
             "capabilities": model["capabilities"],
             "context_length": model["context_length"],
@@ -959,8 +1085,21 @@ class ModelHubService:
         }
 
     def _pick_account(self, provider: Dict[str, Any],
-                      model: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+                      model: Dict[str, Any],
+                      space_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
         accounts = self.store.list_accounts(provider["provider_id"])
+        if space_id is not None:
+            # 跨 Space 账号不可用：绑定的账号属其他 Space 明确报错，
+            # 未绑定时只在可见账号中选（不静默用他 Space 凭证）。
+            if model["account_id"]:
+                bound = next((a for a in accounts
+                              if a["account_id"] == model["account_id"]), None)
+                if bound is not None and not self._account_visible(bound, space_id):
+                    raise BindingInvalidError(
+                        "模型绑定的账号属其他 Space，请重新绑定账号",
+                        code="bound_account_other_space")
+            accounts = [a for a in accounts
+                        if self._account_visible(a, space_id)]
         if model["account_id"]:
             for account in accounts:
                 if account["account_id"] == model["account_id"]:
@@ -983,7 +1122,8 @@ class ModelHubService:
             )
         return chosen
 
-    def resolve(self, agent_id: str, task_type: Optional[str] = None) -> Dict[str, Any]:
+    def resolve(self, agent_id: str, task_type: Optional[str] = None,
+                space_id: Optional[str] = None) -> Dict[str, Any]:
         """解析员工当前应使用的模型（含来源标注与备用候选）。
 
         优先级：independent 模式下 task_rules 命中 > 员工默认；
@@ -992,6 +1132,14 @@ class ModelHubService:
         """
         _require(agent_id, "agent_id")
         agent_id = self._require_agent(agent_id)
+        if space_id is None:
+            # 员工当前 Space 自动门控新绑凭证；无绑定员工保持不限域
+            # （旧 global_legacy 凭证不受影响）。
+            try:
+                from src.company_space.store import resolve_bot_space
+                space_id = resolve_bot_space(agent_id)
+            except Exception:  # noqa: BLE001
+                space_id = None
         binding = self.store.get_binding(agent_id)
         selection = "global_default"
         model_pk: Optional[str] = None
@@ -1032,7 +1180,7 @@ class ModelHubService:
                     fallback_pk = global_fallback
                     if not binding:
                         fallback_policy = "on_error"
-        resolved = self._resolve_model_pk(model_pk, "当前")
+        resolved = self._resolve_model_pk(model_pk, "当前", space_id=space_id)
         resolved["agent_id"] = agent_id
         resolved["task_type"] = task_type
         resolved["selection"] = selection
@@ -1041,7 +1189,7 @@ class ModelHubService:
         resolved["fallback_error"] = None
         if fallback_pk and fallback_policy != "never":
             try:
-                resolved["fallback"] = self._resolve_model_pk(fallback_pk, "备用")
+                resolved["fallback"] = self._resolve_model_pk(fallback_pk, "备用", space_id=space_id)
             except BindingInvalidError as exc:
                 # 主模型可用时备用失效只标注，不掩盖、不静默丢弃
                 resolved["fallback_error"] = {"code": exc.code, "message": exc.message}

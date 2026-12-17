@@ -122,6 +122,51 @@ def _mask_secret(field_name: str, value: str) -> str:
     return value
 
 
+def _entry_ownership(entry: Dict[str, Any]) -> Dict[str, Any]:
+    """条目归属标签（无明文）。旧条目无 space_id = global_legacy，
+    全局可见但明确标注未隔离，绝不冒充已隔离。"""
+    from src.security.secret_store import ownership_view
+    return ownership_view({
+        "space_id": entry.get("space_id"),
+        "company_id": entry.get("company_id"),
+        "agent_id": entry.get("agent_id"),
+    } if entry.get("space_id") else None)
+
+
+def _visible_to_space(entry: Dict[str, Any], space_id: Optional[str]) -> bool:
+    """space_id=None 为 Owner 不限域视图；给定 Space 时跨 Space
+    条目不可见，旧无归属条目全局可见（带 global_legacy 标注）。"""
+    if space_id is None:
+        return True
+    owner_space = str(entry.get("space_id") or "")
+    return not owner_space or owner_space == space_id
+
+
+def _normalize_ownership_fields(space_id, company_id, agent_id):
+    from src.security.secret_store import normalize_ownership
+    try:
+        return normalize_ownership({
+            "space_id": space_id, "company_id": company_id,
+            "agent_id": agent_id})
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail={
+            "code": "vault_bad_ownership", "message": str(exc)}) from exc
+
+
+def _store_set_entry(store, entry: Dict[str, Any]) -> None:
+    """写条目并同步 secret_store 归属 sidecar（仅 id，无明文）。
+    旧式注入 store 不支持 ownership kwarg 时退回普通写，条目内
+    归属字段仍在加密 JSON 内生效。"""
+    meta = _normalize_ownership_fields(
+        entry.get("space_id"), entry.get("company_id"),
+        entry.get("agent_id"))
+    raw = json.dumps(entry, ensure_ascii=False)
+    try:
+        store.set(_store_key(entry["id"]), raw, ownership=meta)
+    except TypeError:
+        store.set(_store_key(entry["id"]), raw)
+
+
 def _public_view(entry: Dict[str, Any], *, full: bool) -> Dict[str, Any]:
     """列表/创建/修改用掩码视图；单条 GET 用 full=True 的完整视图。"""
     specs = FIELD_SPECS[entry["type"]]
@@ -145,6 +190,7 @@ def _public_view(entry: Dict[str, Any], *, full: bool) -> Dict[str, Any]:
         "fields": fields,
         "created_at": entry["created_at"],
         "updated_at": entry["updated_at"],
+        "ownership": _entry_ownership(entry),
     }
 
 
@@ -234,15 +280,25 @@ class VaultEntryCreate(BaseModel):
     type: str = Field(..., max_length=20)
     label: str = Field(..., min_length=1, max_length=200)
     fields: Dict[str, Any] = Field(default_factory=dict)
+    space_id: Optional[str] = Field(default=None, max_length=200)
+    company_id: Optional[str] = Field(default=None, max_length=200)
+    agent_id: Optional[str] = Field(default=None, max_length=200)
 
 
 class VaultEntryUpdate(BaseModel):
     label: Optional[str] = Field(default=None, max_length=200)
     fields: Optional[Dict[str, Any]] = Field(default=None)
+    # 显式传 space_id="" 解绑回 global_legacy；不传保持原归属。
+    space_id: Optional[str] = Field(default=None, max_length=200)
+    company_id: Optional[str] = Field(default=None, max_length=200)
+    agent_id: Optional[str] = Field(default=None, max_length=200)
 
 
 class VaultImportRequest(BaseModel):
     entries: List[Any] = Field(default_factory=list)
+    space_id: Optional[str] = Field(default=None, max_length=200)
+    company_id: Optional[str] = Field(default=None, max_length=200)
+    agent_id: Optional[str] = Field(default=None, max_length=200)
 
 
 class VaultUseRequest(BaseModel):
@@ -308,6 +364,13 @@ def _agent_space_id(agent_id: str) -> str:
         return ""
 
 
+def _entry_space_denied(entry: Dict[str, Any], effective_space: str) -> bool:
+    """条目绑了 Space 而取用 Space 不同（含无 Space）即拒绝；
+    旧无归属条目仍走原审批链（全局，标注未隔离）。"""
+    owner_space = str(entry.get("space_id") or "")
+    return bool(owner_space) and owner_space != effective_space
+
+
 def _deny_bot_use(entry_id: str, agent_id: str, code: str,
                   entry: Optional[Dict[str, Any]] = None) -> PermissionError:
     """拒绝审计只记谁/哪条/结果，绝不记明文。"""
@@ -343,6 +406,9 @@ def resolve_entry_fields_for_approved_use(
         raise _deny_bot_use(entry_id, agent_id, "vault_entry_not_found")
     effective_space = _agent_space_id(agent_id) if space_id is None \
         else str(space_id or "")
+    if _entry_space_denied(entry, effective_space):
+        raise _deny_bot_use(entry_id, agent_id,
+                            "vault_entry_other_space", entry)
     consumed = _approval_service().consume_approved_request(
         agent_id, USE_CATEGORY, USE_ACTION, USE_OPERATION,
         resource=_resource_of(entry_id), space_id=effective_space)
@@ -382,6 +448,8 @@ def preflight_bot_use(entry_id: str, agent_id: str,
             return "vault_field_not_found"
     effective_space = _agent_space_id(agent_id) if space_id is None \
         else str(space_id or "")
+    if _entry_space_denied(entry, effective_space):
+        return "vault_entry_other_space"
     resource = _resource_of(entry_id)
     now = datetime.now(timezone.utc).isoformat()
     try:
@@ -424,6 +492,8 @@ def request_entry_use_internal(entry_id: str, agent_id: str,
         raise PermissionError("vault_entry_not_found")
     agent_id = str(agent_id or "").strip()
     space_id = _agent_space_id(agent_id)
+    if _entry_space_denied(entry, space_id):
+        raise PermissionError("vault_entry_other_space")
     svc = _approval_service()
     resource = _resource_of(entry_id)
     try:
@@ -587,11 +657,14 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         return password_strength(str(payload.password or ""))
 
     @router.get("/export")
-    def export_entries(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+    def export_entries(
+        space_id: Optional[str] = Query(default=None, max_length=200),
+        viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         """E6 534: masked export only - secrets never leave in export."""
         _require_owner(viewer)
         store = _store_or_503(); _require_unlocked(store)
-        entries = _list_entries(store)
+        entries = [e for e in _list_entries(store)
+                   if _visible_to_space(e, space_id)]
         return {"kind": "jarvis.vault.export.v1", "masked": True,
                 "entries": [_public_view(e, full=False) for e in entries],
                 "total": len(entries)}
@@ -601,6 +674,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         request: Request,
         type: Optional[str] = Query(default=None, max_length=20),
         q: str = Query(default="", max_length=100),
+        space_id: Optional[str] = Query(default=None, max_length=200),
         viewer: Any = Depends(dependency),
     ) -> Dict[str, Any]:
         _require_owner(viewer)
@@ -613,7 +687,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             )
         store = _store_or_503()
         _require_unlocked(store)
-        entries = _list_entries(store)
+        entries = [e for e in _list_entries(store)
+                   if _visible_to_space(e, space_id)]
         if q.strip():
             needle = q.strip().lower()
             entries = [e for e in entries if needle in str(e.get("label") or "").lower()
@@ -651,6 +726,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         _require_unlocked(store)
         entry_id = uuid.uuid4().hex
         now = _now_iso()
+        meta = _normalize_ownership_fields(
+            payload.space_id, payload.company_id, payload.agent_id)
         entry = {
             "id": entry_id,
             "type": entry_type,
@@ -659,7 +736,9 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             "created_at": now,
             "updated_at": now,
         }
-        store.set(_store_key(entry_id), json.dumps(entry, ensure_ascii=False))
+        if meta:
+            entry.update(meta)
+        _store_set_entry(store, entry)
         _audit(
             "vault.entry.create",
             principal_id=owner,
@@ -672,6 +751,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         entry_id: str,
         request: Request,
         response: Response,
+        space_id: Optional[str] = Query(default=None, max_length=200),
         viewer: Any = Depends(dependency),
     ) -> Dict[str, Any]:
         owner = _require_owner(viewer)
@@ -679,7 +759,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         store = _store_or_503()
         _require_unlocked(store)
         entry = _load_entry(store, entry_id)
-        if entry is None:
+        if entry is None or not _visible_to_space(entry, space_id):
             raise HTTPException(
                 status_code=404,
                 detail={"code": "vault_entry_not_found", "message": f"凭据条目不存在：{entry_id}"},
@@ -694,13 +774,14 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         entry_id: str,
         payload: VaultEntryUpdate,
         request: Request,
+        space_id: Optional[str] = Query(default=None, max_length=200),
         viewer: Any = Depends(dependency),
     ) -> Dict[str, Any]:
         owner = _require_owner(viewer)
         store = _store_or_503()
         _require_unlocked(store)
         entry = _load_entry(store, entry_id)
-        if entry is None:
+        if entry is None or not _visible_to_space(entry, space_id):
             raise HTTPException(
                 status_code=404,
                 detail={"code": "vault_entry_not_found", "message": f"凭据条目不存在：{entry_id}"},
@@ -720,8 +801,15 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             patch = {k: v for k, v in patch.items()
                      if not (k in secret_names and not v.strip())}
             entry["fields"].update(patch)
+        if "space_id" in payload.model_fields_set:
+            meta = _normalize_ownership_fields(
+                payload.space_id, payload.company_id, payload.agent_id)
+            for field in ("space_id", "company_id", "agent_id"):
+                entry.pop(field, None)
+            if meta:
+                entry.update(meta)
         entry["updated_at"] = _now_iso()
-        store.set(_store_key(entry_id), json.dumps(entry, ensure_ascii=False))
+        _store_set_entry(store, entry)
         _audit(
             "vault.entry.update",
             principal_id=owner,
@@ -733,13 +821,14 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     def delete_entry(
         entry_id: str,
         request: Request,
+        space_id: Optional[str] = Query(default=None, max_length=200),
         viewer: Any = Depends(dependency),
     ) -> Dict[str, Any]:
         owner = _require_owner(viewer)
         store = _store_or_503()
         _require_unlocked(store)
         entry = _load_entry(store, entry_id)
-        if entry is None:
+        if entry is None or not _visible_to_space(entry, space_id):
             raise HTTPException(
                 status_code=404,
                 detail={"code": "vault_entry_not_found", "message": f"凭据条目不存在：{entry_id}"},
@@ -780,8 +869,11 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             entry = {"id": entry_id, "type": norm["type"],
                      "label": norm["label"], "fields": norm["fields"],
                      "created_at": now, "updated_at": now}
-            store.set(_store_key(entry_id),
-                      json.dumps(entry, ensure_ascii=False))
+            meta = _normalize_ownership_fields(
+                payload.space_id, payload.company_id, payload.agent_id)
+            if meta:
+                entry.update(meta)
+            _store_set_entry(store, entry)
             imported.append(_public_view(entry, full=False))
         _audit("vault.import", principal_id=owner,
                details={"imported": len(imported), "skipped": len(skipped)})

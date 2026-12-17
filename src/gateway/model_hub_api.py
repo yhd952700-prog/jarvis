@@ -59,6 +59,9 @@ class ProviderCreate(BaseModel):
     oauth_config: Optional[Dict[str, Any]] = None
     api_key: Optional[str] = None  # write-only
     account_label: Optional[str] = None
+    space_id: Optional[str] = None
+    company_id: Optional[str] = None
+    agent_id: Optional[str] = None
 
 
 class ProviderPatch(BaseModel):
@@ -68,10 +71,16 @@ class ProviderPatch(BaseModel):
     oauth_config: Optional[Dict[str, Any]] = None
     api_key: Optional[str] = None  # write-only，更新默认账号凭证
     status: Optional[str] = None
+    space_id: Optional[str] = None
+    company_id: Optional[str] = None
+    agent_id: Optional[str] = None
 
 
 class AccountCreate(BaseModel):
     label: str
+    space_id: Optional[str] = None
+    company_id: Optional[str] = None
+    agent_id: Optional[str] = None
     api_key: Optional[str] = None
 
 
@@ -412,9 +421,10 @@ def oauth_refresh(provider_id: str, context: AccountContext = Depends(require_ac
 
 
 @router.get("/api/v2/model-hub/providers")
-def list_providers(context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+def list_providers(space_id: Optional[str] = Query(default=None, max_length=200),
+                   context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
     require_owner_admin(context)
-    return {"providers": get_service().list_providers()}
+    return {"providers": get_service().list_providers(space_id=space_id)}
 
 
 @router.post("/api/v2/model-hub/providers", status_code=201)
@@ -427,10 +437,12 @@ def create_provider(body: ProviderCreate, context: AccountContext = Depends(requ
 
 
 @router.get("/api/v2/model-hub/providers/{provider_id}")
-def get_provider(provider_id: str, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+def get_provider(provider_id: str,
+                 space_id: Optional[str] = Query(default=None, max_length=200),
+                 context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
     require_owner_admin(context)
     try:
-        return get_service().get_provider(provider_id)
+        return get_service().get_provider(provider_id, space_id=space_id)
     except ModelHubError as exc:
         raise _err(exc)
 
@@ -442,12 +454,19 @@ def patch_provider(provider_id: str, body: ProviderPatch, context: AccountContex
     data = {k: v for k, v in body.model_dump().items() if v is not None}
     api_key = data.pop("api_key", None)
     status = data.pop("status", None)
+    ownership_fields = {k: data.pop(k) for k in
+                        ("space_id", "company_id", "agent_id") if k in data}
     try:
         if data:
             svc.update_provider(provider_id, data)
-        if api_key:
+        if api_key or ownership_fields:
             accounts = svc.list_accounts(provider_id)
-            svc.set_credential(accounts[0]["account_id"], api_key)
+            if api_key:
+                svc.set_credential(accounts[0]["account_id"], api_key,
+                                   **ownership_fields)
+            else:
+                svc.set_account_ownership(accounts[0]["account_id"],
+                                          **ownership_fields)
         if status:
             svc.set_provider_status(provider_id, status)
             if status == "disabled":
@@ -477,7 +496,10 @@ def create_account(provider_id: str, body: AccountCreate, context: AccountContex
     require_owner_admin(context)
     try:
         return get_service().create_account(provider_id, body.label,
-                                            api_key=body.api_key)
+                                            api_key=body.api_key,
+                                            space_id=body.space_id,
+                                            company_id=body.company_id,
+                                            agent_id=body.agent_id)
     except ModelHubError as exc:
         raise _err(exc)
 
