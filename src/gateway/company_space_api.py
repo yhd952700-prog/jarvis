@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from ..company_space import (SPACE_ADMIN_ROLES, SPACE_ROLES,
                              IsolationError, get_company_space_store)
-from .space_guard import require_space_context
+from .space_guard import require_space_context, space_principals
 from ..company_space import DuplicateCompanyName, IsolationError, get_company_space_store
 from .idempotency import IdempotencyConflict, run_idempotent
 from ..company_space.email_policy import check_member_email, validate_allowed_domains
@@ -24,7 +24,10 @@ from .account_context import AccountContext, require_account_principal, require_
 
 router = APIRouter(prefix="/v1", tags=["company-space"])
 
-def _owners(ctx): return list(ctx.subtree) if ctx.subtree else [ctx.principal]
+def _owners(ctx):
+    # space-tighten: 非 root 只认本人 membership/owner, 祖先不得借
+    # 下属 membership 进 Space; root 保留子树管理视图。
+    return space_principals(ctx)
 def _404(): return HTTPException(404, detail={"code":"company_or_space_not_found","message":"找不到该公司/Space"})
 def _403(msg="space_id 不属于该 company_id"): return HTTPException(403, detail={"code":"space_isolation","message":msg})
 def _idem_409(e): return HTTPException(409, detail={"code":e.code,"message":e.message})
@@ -125,7 +128,7 @@ def get_space(space_id: str, ctx: AccountContext = Depends(require_account_princ
 def space_bots(space_id: str, ctx: AccountContext = Depends(require_account_principal)):
     store=get_company_space_store()
     if not store.get_space(space_id,_owners(ctx)): raise _404()
-    bots=get_workbench_store().list_bots(_owners(ctx), space_id=space_id, include_archived=True)
+    bots=get_workbench_store().list_bots(list(ctx.subtree) or [ctx.principal], space_id=space_id, include_archived=True)
     return {"bots": bots, "count": len(bots), "bindings": store.bots_in_space(space_id)}
 
 @router.get("/company-spaces/{space_id}/records")
@@ -141,7 +144,8 @@ def create_record(space_id: str, body: RecordCreate, ctx: AccountContext = Depen
                   idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")):
     """写 record：Idempotency-Key 同键同体回放原 record_id；同文无键合法重复。"""
     store=get_company_space_store()
-    if not store.get_space(space_id,_owners(ctx)): raise _404()
+    # space-tighten: viewer 只读, 写 record 须 member+ (root 等效 owner)。
+    require_space_context(ctx, space_id, ("owner", "admin", "member"))
     def _do():
         try:
             rid=store.add_record(space_id, body.kind, body.payload, body.bot_id)

@@ -121,6 +121,7 @@ def _summarize(event: Event) -> Dict[str, Any]:
 @router.get("")
 def list_events(
     limit: int = Query(50, ge=1, le=1000),
+    space_id: Optional[str] = Query(default=None, max_length=128),
     payload=Depends(require_bearer_payload),
 ) -> Dict[str, Any]:
     """近期真实事件（只读）。
@@ -132,10 +133,23 @@ def list_events(
     归属的事件按跨主体处理，一律不下发。
     """
     subject, sovereign = _caller(payload)
+    if space_id and not sovereign:
+        # space-tighten: 带 Space 上下文先服务端验本人 membership,
+        # 非成员中性 404; 事件无 space_id 归属一律不进该 Space 视图。
+        from ..company_space import IsolationError, resolve_space_context
+        try:
+            resolve_space_context(space_id, subject)
+        except IsolationError:
+            raise HTTPException(status_code=404, detail={
+                "code": "company_or_space_not_found",
+                "message": "找不到该 Space"}) from None
     bus = get_event_bus()
     events = bus.get_event_history(limit=limit)
     if not sovereign:
         events = [e for e in events if _belongs_to(e, subject)]
+    if space_id:
+        events = [e for e in events if isinstance(e.data, dict)
+                  and str(e.data.get("space_id") or "") == space_id]
     summaries = [_summarize(e) for e in events]
     truncated = len(summaries) == limit
     return {

@@ -915,7 +915,8 @@ def _space_bot_ids_or_404(space_id: str, context: AccountContext):
     Space，不因 membership 进 Space；Space 内只认该 Space 员工
     bot tag，防 global 条目跨 Space 泄漏。"""
     from ..company_space import get_company_space_store
-    owners = list(context.subtree) if context.subtree else [context.principal]
+    from .space_guard import space_principals
+    owners = space_principals(context)
     store = get_company_space_store()
     if not store.get_space(space_id, owners):
         raise deny(404, _accounts.CODE_MEMORY_FOREIGN_DENIED,

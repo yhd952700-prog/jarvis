@@ -243,8 +243,11 @@ def _space_filter(viewer: Any, space_id: Optional[str]):
     if not space_id:
         return None
     from ..company_space import get_company_space_store
-    from .approvals import _owners_for, _principal
+    from .approvals import _is_root, _owners_for, _principal
     owners = _owners_for(viewer)
+    if owners and not _is_root(viewer):
+        # space-tighten: 非 root 只认本人 membership/owner。
+        owners = [_principal(viewer)] if _principal(viewer) else None
     if not owners:
         principal = _principal(viewer)
         owners = [principal] if principal else None

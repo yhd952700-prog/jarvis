@@ -64,6 +64,23 @@ def require_space_context(context: AccountContext, space_id: str,
     raise _404()
 
 
+def space_principals(context: AccountContext):
+    """Space 可见性判定用的 principal 集合（space-tighten）。
+
+    此前各面把 ``context.subtree`` 整棵传给 ``get_space(owners=...)``，
+    store 把「子树任一人是 owner/member」算作调用者可见——非 root
+    祖先账号无 membership 也能进下属的 Space（跨 Space 越权），
+    下属的 membership 反向泄漏给上级。收紧后：非 root 只认本人
+    membership/owner；root 保留整棵子树管理视图（Hughes 本地全通，
+    与 require_space_context 的 root 等效 owner 同口径）。
+    账号树可见性（员工/会话列表的子树范围）不受此函数影响。
+    """
+    if getattr(context, "is_root", False):
+        return sorted({context.principal,
+                       *[str(p) for p in (context.subtree or ()) if p]})
+    return [context.principal]
+
+
 def require_owner_admin(context: AccountContext) -> None:
     """管理面写/读：仅根账号（含零账号本地会话）。"""
     if not context.is_root:
@@ -83,7 +100,12 @@ def _visible_bot(context: AccountContext, agent_id: str):
 
 def require_agent_read(context: AccountContext, agent_id: str,
                        space_id: Optional[str] = None) -> None:
-    """员工级只读：根全通；成员仅自己可见的员工，否则 404。"""
+    """员工级只读：根全通；成员仅自己可见的员工，否则 404。
+    带 Space 上下文时先服务端验本人 membership（space-tighten：
+    此前只验员工在该 Space，被移出成员/祖先账号仍可借员工归属
+    进入该 Space 上下文）。"""
+    if space_id:
+        require_space_context(context, space_id)
     if not context.is_root and _visible_bot(context, agent_id) is None:
         raise _404()
     assert_agent_in_space(agent_id, space_id)
@@ -91,8 +113,11 @@ def require_agent_read(context: AccountContext, agent_id: str,
 
 def require_agent_admin(context: AccountContext, agent_id: str,
                         space_id: Optional[str] = None) -> None:
-    """员工级管理写：仅根；带 Space 上下文时员工须在该 Space。"""
+    """员工级管理写：仅根；带 Space 上下文时员工须在该 Space，
+    且该 Space 须在根子树内可见（require_space_context）。"""
     require_owner_admin(context)
+    if space_id:
+        require_space_context(context, space_id)
     assert_agent_in_space(agent_id, space_id)
 
 
@@ -146,14 +171,14 @@ def require_existing_space(space_id: Optional[str],
 def effective_space_scope(context: AccountContext,
                           space_id: Optional[str]):
     """全部空间不限域的最小面（space-write-validate 审计收敛）：
-    - 给定 space_id：必须存在且属于调用者子树，否则 404；
+    - 给定 space_id：服务端验本人 membership（根子树可见等效
+      owner），非成员/跨 Space 中性 404（space-tighten：此前只验
+      owner 在调用者子树，祖先无 membership 可进、被邀成员反被拒）；
     - 省略：仅根账号（Owner 全部空间管理视图）不限域 None；
       成员省略只看 global_legacy（""），不得看全量；
     - 显式 ""：只看 global_legacy。"""
     if space_id:
-        subtree = getattr(context, "subtree", None)
-        owners = list(subtree) if subtree else [context.principal]
-        require_existing_space(space_id, owners=owners)
+        require_space_context(context, space_id)
         return space_id
     if space_id == "":
         return ""

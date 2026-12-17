@@ -310,7 +310,12 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         # 先按员工绑定回填一次（幂等），无主行留 NULL 不进任何 Space。
         if space_id:
             from ..company_space import get_company_space_store
-            owners = _owners_for(viewer)
+            # space-tighten: Space 可见性非 root 只认本人
+            # membership/owner; 任务 owner 可见范围仍走 _owners_for。
+            from .ai_management import _as_viewer as _av
+            _real = _av(viewer)
+            owners = (_owners_for(viewer) if _real is None
+                      or _real.is_root else [_real.principal])
             store = get_company_space_store()
             if owners is not None and not store.get_space(space_id, owners):
                 raise HTTPException(404, detail={"code": "company_or_space_not_found", "message": "找不到该 Space"})

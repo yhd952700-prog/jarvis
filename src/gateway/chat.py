@@ -1735,8 +1735,15 @@ def _assert_chat_space(principal: str, session_id, space_id) -> None:
         return
     from ..company_space import get_company_space_store
     from ..kernels.identity import get_identity_manager
+    # space-tighten: 非 root 只认本人 membership/owner, 不得借
+    # 下属 membership 进 Space; root/独立根保留子树管理视图。
     try:
-        owners = list(get_identity_manager().subtree_principals(principal)) or [principal]
+        mgr = get_identity_manager()
+        node = mgr.get_account(principal)
+        is_root = bool(node and node.is_root) or (
+            node is None and not mgr.account_nodes())
+        owners = (list(mgr.subtree_principals(principal)) or [principal]
+                  ) if is_root else [principal]
     except Exception:
         owners = [principal]
     if principal not in owners:
@@ -2547,7 +2554,8 @@ def chat_sessions(
     space_id = _clean_space_id(space_id)
     if space_id:
         from ..company_space import get_company_space_store
-        owners = list(context.subtree) if context.subtree else [context.principal]
+        from .space_guard import space_principals
+        owners = space_principals(context)
         store = get_company_space_store()
         if not store.get_space(space_id, owners):
             raise HTTPException(404, detail={"code": "company_or_space_not_found", "message": "找不到该 Space"})
