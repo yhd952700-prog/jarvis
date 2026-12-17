@@ -52,7 +52,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 VENV_PYTHON = REPO_ROOT / ".venv" / "Scripts" / "python.exe"
 LAUNCHER = REPO_ROOT / "scripts" / "launch_installed.py"
-DEV_CONSOLE_DIST = REPO_ROOT / "apps" / "console" / "console" / "dist"
+DEV_CONSOLE_DIST = REPO_ROOT / "console"
 
 DEFAULT_OUT = Path(r"D:\_audit\startup-reach-login")
 DEFAULT_DATA = DEFAULT_OUT / "data"

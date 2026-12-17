@@ -63,7 +63,7 @@ def _code_only(text: str) -> str:
 
     否定断言（"不该出现 X"）必须走这里：``preflightLogic.ts`` 与
     ``uiCopyGate.ts`` 的文件头注释为说明来源，正当写着已删 os 树的
-    ``apps/console/...`` 历史路径 —— 那段说明必须保留，不能被当成违规。
+    ``apps/console/...`` 已删除历史路径 —— 那段说明必须保留，不能被当成违规。
     顺序必须是「先行注释、后块注释」（行注释里的孤立 ``/*`` 会吃掉配对）。
     """
     text = re.sub(r"^\s*//.*$", "", text, flags=re.M)
