@@ -181,7 +181,7 @@ time{font-size:var(--fs-11);color:var(--ink3);display:block;margin-top:var(--sp-
 .modebar{position:fixed;right:16px;bottom:16px;background:var(--ink);border-radius:var(--rd-pill);box-shadow:var(--shadow-float);padding:var(--sp-1);display:flex;z-index:90}
 .modebar button{color:var(--modebar-ink);padding:var(--sp-2) var(--sp-4);border-radius:var(--rd-pill);font-size:var(--fs-13)}
 .modebar button.on{background:var(--surface-selected);color:var(--ink);font-weight:650}
-.phone{display:none}
+.phone{display:none;position:relative}
 body.mobile .app{display:none}body.mobile .modebar{bottom:16px;z-index:90}
 /* T5-2:手机档创建钮底部预留 modebar 高度(52+16+8),不被原型切换钮遮挡 */
 body.mobile .ph-create{margin-bottom:calc(var(--sp-10) + var(--sp-8) + var(--sp-1))}
@@ -191,7 +191,6 @@ body.mobile .phone{display:flex;flex-direction:column;height:100vh;max-width:430
 .ph-h img{width:44px;height:44px;border-radius:var(--rd-12);object-fit:cover}
 .ph-h h1{font-size:var(--fs-20)}.ph-h p{font-size:var(--fs-12);color:var(--ink2)}
 .ph-list{flex:1;overflow-y:auto;padding:var(--sp-1) var(--sp-3)}
-.phone{position:relative}
 .ph-page-h{display:flex;align-items:center;gap:var(--sp-2);padding:var(--sp-4) var(--sp-4) 0}
 .ph-page-h h2{font-size:var(--fs-20)}
 .ph-back-btn{flex:none}
@@ -257,8 +256,6 @@ body.mobile .quick button,.phone .kindcard .acts button{min-height:44px}
 body.mobile .modebar button{min-height:44px}
 body.mobile .tpl button,body.mobile .mh-actions button,body.mobile .avshuffle,body.mobile .empty-state .btn-p{min-height:44px}
 body.mobile details.adv summary{min-height:44px;display:flex;align-items:center}
-/* 手机头像按钮触摸宽:7列时37.4px<44,手机档改5列(390宽实测约55.6px,6列仅45px余量太小且360宽跌破44);桌面7列不动 */
-body.mobile .avgrid{grid-template-columns:repeat(5,1fr)}
 body.mobile .modal .skill-chips button{min-height:44px}
 body.mobile .cards{grid-template-columns:1fr}
 body.mobile #liveBanner{top:64px;max-width:94vw;font-size:var(--fs-12);text-align:center}
@@ -978,7 +975,7 @@ const TEMPLATES=[["市场研究员","负责市场调研与竞品跟踪"],["软�
 function emptyHTML(){return `<div class="ph-empty"><img loading="lazy" decoding="async" src="${EGG}" alt="JARVIS"><h3>先创建 JARVIS</h3><p>第一位就是总负责人，管所有空间、向 Hughes 汇报。</p><p class="ph-empty-hint">点右上角 ＋ 创建</p></div>`}
 function toggleSearch(which){const wrap=$(which==="ph"?"#phSearchWrap":"#deskSearchWrap"),btn=$(which==="ph"?"#phSearchBtn":"#deskSearchBtn"),inp=$(which==="ph"?"#phQ":"#q");
  const on=wrap.classList.toggle("on");btn.classList.toggle("on",on);
- if(on)inp.focus();else if(inp.value){inp.value="";const o=$(which==="ph"?"#q":"#phQ");if(o)o.value="";const h=rosterHTML();$("#roster").innerHTML=h;$("#phList").innerHTML=h;mountListRig()}}
+ if(on)inp.focus();else if(inp.value){inp.value="";const o=$(which==="ph"?"#q":"#phQ");if(o)o.value="";const h=rosterHTML();$(document.body.classList.contains("mobile")?"#phList":"#roster").innerHTML=h;mountListRig()}}
 function rosterHTML(){const q=((($("#q")&&$("#q").value)||($("#phQ")&&$("#phQ").value)||"")).trim();let h="";
  /* 左栏只列员工：JARVIS 不占行，入口在底部品牌；空白处右键/长按创建 Bot */
  const vis=visibleEmployees();
@@ -1004,8 +1001,7 @@ function renderAll(){
     「还没有员工」空态(手机首载时桌面 #roster、桌面首载时手机 #phList),
     切换/抽屉读到 stale 文本。两份名单与副标题每次都从同一 state 重渲。 */
  let _rh=null;_sec(()=>{_rh=rosterHTML()});if(_rh===null){saveSoon();return}
- _sec(()=>{$("#phList").innerHTML=_rh});
- _sec(()=>{$("#roster").innerHTML=_rh});
+ _sec(()=>{const _m=document.body.classList.contains("mobile");$(_m?"#phList":"#roster").innerHTML=_rh}); /* 只渲当前端:双份同渲致重复id,手机表单getElementById误命中桌面隐藏份 */
  _sec(mountListRig);
  const _phSub=$("#phSub");if(_phSub)_phSub.textContent=n?`共 ${n} 个 Bot`+(state.companies.length?"":" · 先建空间才能加员工"):"还没有员工";
  if(document.body.classList.contains("mobile")){
@@ -1024,7 +1020,7 @@ function phShow(v){phView=v;document.querySelectorAll(".ph-view").forEach(x=>x.c
 function renderPhone(){const n=visibleEmployees().length;_sec(renderSpace);
  $("#phUsage").innerHTML=usageHTML(true);
  if(typeof phView!=="undefined"&&phView==="models")renderModels();
- _sec(renderOrg);$("#phOrgWrap").innerHTML=$("#orgWrap").innerHTML;
+ _sec(renderOrg);$("#phOrgWrap").innerHTML=$("#orgWrap").innerHTML;$("#orgWrap").innerHTML="";
  const e=sel==="jarvis"?null:emp(sel);
  $("#phChatAv").className="face av-anim-"+(e?statusOf(e):statusOf(JARVIS_STAGE));
  $("#phChatAv").innerHTML=e?avatarIMG(e):`<img loading="lazy" decoding="async" src="${EGG}" alt="">`;
@@ -1141,7 +1137,7 @@ function sendMobile(){if(noEmployeeGate()){gateToast();return}const inp=$("#phIn
 function sendKeyHit(e){const mode=(typeof uiSet!=="undefined"&&uiSet.sendKey)||"enter";return mode==="ctrl-enter"?(e.key==="Enter"&&(e.ctrlKey||e.metaKey)):(e.key==="Enter"&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey)}
 $("#input").addEventListener("keydown",e=>{if(sendKeyHit(e))send()});
 $("#phInput").addEventListener("keydown",e=>{if(sendKeyHit(e))sendMobile()});
-for(const _sid of["#q","#phQ"]){const _si=$(_sid);if(_si)_si.addEventListener("input",()=>{const o=$(_sid==="#q"?"#phQ":"#q");if(o)o.value=_si.value;const h=rosterHTML();$("#roster").innerHTML=h;$("#phList").innerHTML=h;mountListRig()})}
+for(const _sid of["#q","#phQ"]){const _si=$(_sid);if(_si)_si.addEventListener("input",()=>{const o=$(_sid==="#q"?"#phQ":"#q");if(o)o.value=_si.value;const h=rosterHTML();$(document.body.classList.contains("mobile")?"#phList":"#roster").innerHTML=h;mountListRig()})}
 
 const SET_KEY="jarvis-ui-settings-v1";let uiSet={theme:"light",accent:"amber",language:"zh-CN",spellcheck:true,sendKey:"enter",micId:"default",pointChat:true,pointCombo:"alt-space",pointVoice:false,launchAtLogin:false,tray:true,autoUpdate:true,hwAccel:true,notifyDone:true,notifyBlocked:true,notifyApproval:true,notifyBudget:true,timezone:"auto",reviewMode:"ask_risky",askRules:[],neverRules:[],localComputer:"ask",routeTraffic:false,securityKey:true,devicePolicy:"ask",defaultWorkdir:"",autoDispatch:true};
 try{const r=localStorage.getItem(SET_KEY);if(r)uiSet={...uiSet,...JSON.parse(r)}}catch(e){}
@@ -1823,7 +1819,7 @@ async function saveCustomConnector(){const name=$("#ccName").value.trim(),tr=$("
  const btn=$("#ccSave");btn.disabled=true;btn.textContent="保存中…";
  try{await JarvisAdapter.createMcpServer(body);closeModal();toast("连接器已保存到后端"+(body.enabled?"并启用":"，未启用"))}
  catch(e){btn.disabled=false;btn.textContent="保存连接器";fail("保存失败："+JarvisAdapter.errorText(e))}}
-function renderApps(keepFocus){const h=appsHTML();const w=$("#appsWrap");if(w)w.innerHTML=h;const m=$("#phApps");if(m)m.innerHTML=h;
+function renderApps(keepFocus){const h=appsHTML();const _t=document.body.classList.contains("mobile")?$("#phApps"):$("#appsWrap");if(_t)_t.innerHTML=h;
  if(keepFocus){const inp=document.querySelector(document.body.classList.contains("mobile")?"#phApps .app-search":"#appsWrap .app-search");if(inp){inp.focus();inp.setSelectionRange(inp.value.length,inp.value.length)}}}
 async function liveLoadApps(){if(!LIVE||liveApps.loaded)return;try{const d=await JarvisAdapter.loadConnections(curSpaceId());liveApps.map={};(d.connections||[]).forEach(c=>{const k=String(c.service_id||c.id||"").toLowerCase();if(!liveApps.map[k]||c.source==="connection_center")liveApps.map[k]=c});liveApps.loaded=true}catch(e){liveApps.error=JarvisAdapter.errorText(e);liveApps.loaded=true}renderApps()}
 
@@ -2409,7 +2405,7 @@ function skillsHTML(){const all=[...BUILTIN_SKILLS,...customSkills()];const list
  <input class="app-search" placeholder="搜索技能" value="${esc(skillQ)}" oninput="skillQ=this.value.toLowerCase();renderSkills(true)">
  <div class="app-cats">${SKILL_CATS.map(c=>`<button class="app-cat ${c===skillCat?(c==="全部"?"on on-all":"on"):""}" aria-pressed="${c===skillCat}" onclick="skillCat='${c}';renderSkills()">${c}</button>`).join("")}</div>
  ${(list.length||approvedCards)?`<div class="app-grid">${list.map((x,xi)=>`<div class="app-card">${SKILL_MASCOT[x[0]]!=null?mascotIco(x[0],SKILL_MASCOT,xi):autoMascotIco(x[0],x[1],"skill",x[3])}<div class="tx"><b>${esc(x[0])}</b><small>${esc(x[1])} · ${esc(x[2])}</small></div><span class="vault-badge ok">默认可用</span></div>`).join("")}${approvedCards}</div>`:`<p class="sub">没有匹配的技能</p>`}`}
-function renderSkills(keepFocus){if(LIVE&&!liveDrafts.loaded&&!liveDrafts.loading)liveLoadDrafts(false);const h=skillsHTML();const w=$("#skillsWrap");if(w)w.innerHTML=h;const m=$("#phSkills");if(m)m.innerHTML=h;
+function renderSkills(keepFocus){if(LIVE&&!liveDrafts.loaded&&!liveDrafts.loading)liveLoadDrafts(false);const h=skillsHTML();const _t=document.body.classList.contains("mobile")?$("#phSkills"):$("#skillsWrap");if(_t)_t.innerHTML=h;
  if(keepFocus){const inp=document.querySelector(document.body.classList.contains("mobile")?"#phSkills .app-search":"#skillsWrap .app-search");if(inp){inp.focus();inp.setSelectionRange(inp.value.length,inp.value.length)}}}
 /* 工具:员工干活的手段;与 Skills(本事)/连接应用(账号)并列,新工具接入后自动出现 */
 const TOOLS=[
@@ -2426,7 +2422,7 @@ function toolsHTML(){const list=allTools().filter(x=>!toolQ||(x[0]+x[1]+x[2]).to
  return `<div class="set-row" style="max-width:980px"><div class="tx"><b>共 ${allTools().length} 个工具</b><small>已接通的工具员工默认可用；新工具需后端接入后才可用，登记不等于可用</small></div><button class="chip primary" onclick="openAddTool()">＋ 接入工具</button></div>
  <input class="app-search" placeholder="搜索工具" value="${esc(toolQ)}" oninput="toolQ=this.value.toLowerCase();renderTools(true)">
  ${list.length?`<div class="app-grid">${list.map((x,xi)=>`<div class="app-card">${TOOL_MASCOT[x[0]]!=null?mascotIco(x[0],TOOL_MASCOT,xi):autoMascotIco(x[0],x[1],"tool",x[7])}<div class="tx"><b>${esc(x[0])}</b><small>${esc(x[1])} · ${esc(x[2])}</small></div><span class="vault-badge ${x[6]?"ok":""}">${x[6]?"默认可用":"未接通"}</span></div>`).join("")}</div>`:`<p class="sub">没有匹配的工具</p>`}`}
-function renderTools(keepFocus){const h=toolsHTML();const w=$("#toolsWrap");if(w)w.innerHTML=h;const m=$("#phTools");if(m)m.innerHTML=h;
+function renderTools(keepFocus){const h=toolsHTML();const _t=document.body.classList.contains("mobile")?$("#phTools"):$("#toolsWrap");if(_t)_t.innerHTML=h;
  if(keepFocus){const inp=document.querySelector(document.body.classList.contains("mobile")?"#phTools .app-search":"#toolsWrap .app-search");if(inp){inp.focus();inp.setSelectionRange(inp.value.length,inp.value.length)}}}
 function openAddSkill(){icoSeed=0;$("#modal").innerHTML=`<h3>添加技能</h3><p class="sub">加好后员工默认可用，可在高级设置关个别。</p>
 <label class="fld">技能名称<input id="skName" class="ico-src" placeholder="例如 视频剪辑" maxlength="32" oninput="refreshIcoPreview('skill')"></label>
@@ -4412,7 +4408,6 @@ body.mobile .phone{height:100dvh}
  });
 })();
 </script>
-</body>
 <style>
 /* mobile-six: 原生下拉由 t1 cpick 整批自绘,本批不重复 */
 /* 员工页去重:手机顶栏已有名字/状态,卡片头不再重复;消息署名手机隐藏 */
@@ -4433,6 +4428,6 @@ body.mobile .modal{padding:var(--sp-3)}
 /* 资料按钮三等分对称 */
 .bc-drawer .bc-dacts{grid-template-columns:1fr 1fr 1fr}
 .dacts{display:grid;grid-template-columns:1fr 1fr 1fr}
-/* 手机抽屉底部品牌填空白 */
 </style>
+</body>
 </html>
