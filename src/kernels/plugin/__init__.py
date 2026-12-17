@@ -38,6 +38,7 @@ from src.kernels._crosscutting import kernel_action, mark_action_denied
 # and never imports the kernel layer, so there is no circular dependency.
 from src.plugins.base import Plugin as PluginInterface, PluginMetadata
 from src.common.data_paths import legacy_plugins_dir, resolve_store_path
+from src.common.redaction import redact_log_text
 
 
 def _default_registry_dir() -> str:
@@ -895,10 +896,18 @@ def discover_disk_plugins(
     幂等：同一注册表实例只发现一次（``_disk_plugins_discovered`` 标志）；
     已登记的 id / 模块路径跳过。单个插件失败只记入 ``failed``，绝不中断
     发现、绝不影响启动。
+
+    失败明细（batch t）：每次真实扫描把 ``failures`` 明细（插件目录名 /
+    阶段 ``scan|import|manifest|register`` / 脱敏原因）记入模块状态，
+    经 ``plugin_auto_start_status()["discover"]`` 暴露到 ``GET
+    /v1/startup`` 的 ``plugins.discover``；幂等早退不覆盖已记录明细。
+    ``failed`` dict 的既有形态（内部日志用）不变。
     """
     reg = registry or get_plugin_registry()
     if getattr(reg, "_disk_plugins_discovered", False):
-        return {"discovered": 0, "skipped": 0, "failed": {}, "plugin_ids": [], "roots": []}
+        return {"discovered": 0, "skipped": 0, "failed": {},
+                "failures": _discover_failures_snapshot(),
+                "plugin_ids": [], "roots": []}
     reg._disk_plugins_discovered = True
     repo_plugins_dir = legacy_plugins_dir().resolve()
     # 配置根分支算 dotted 路径要用仓库根；旧代码漏定义 repo_root，
@@ -914,11 +923,16 @@ def discover_disk_plugins(
     discovered = 0
     skipped = 0
     failed: Dict[str, str] = {}
+    failures_detail: list[dict[str, Any]] = []
     plugin_ids: List[str] = []
     for root in roots:
         is_repo_root = root.resolve() == repo_plugins_dir
         if is_repo_root and not _ensure_repo_plugins_package():
             failed[str(root)] = "仓库根 plugins/ 不可读"
+            failures_detail.append({
+                "plugin": root.name, "stage": "scan",
+                "error": "仓库根 plugins/ 不可读",
+            })
             continue
         try:
             subdirs = sorted(
@@ -926,12 +940,20 @@ def discover_disk_plugins(
             )
         except OSError as exc:
             failed[str(root)] = f"无法列出目录：{exc}"
+            failures_detail.append({
+                "plugin": root.name, "stage": "scan",
+                "error": _sanitized_discover_error(exc),
+            })
             continue
         for sub in subdirs:
             candidates = sorted(sub.glob("*_plugin.py")) + sorted(
                 sub.glob("plugin_impl.py")
             )
             for plugin_file in candidates:
+                # 阶段标记随流程推进，失败时如实报卡在哪一步：
+                # import=模块导入，manifest=实例化/读 metadata 与能力，
+                # register=构造 PluginInfo 并登记进注册表。
+                stage = "import"
                 try:
                     if is_repo_root:
                         module_path = f"plugins.{sub.name}.{plugin_file.stem}"
@@ -965,6 +987,7 @@ def discover_disk_plugins(
                             module_path = None
                             module_file = str(plugin_file)
                             module = _load_plugin_file(plugin_file)
+                    stage = "manifest"
                     cls = _find_disk_plugin_class(module)
                     if cls is None:
                         skipped += 1
@@ -1010,6 +1033,7 @@ def discover_disk_plugins(
                     else:
                         capabilities = list(
                             getattr(meta, "scopes", []) or [])
+                    stage = "register"
                     info = PluginInfo(
                         plugin_id=plugin_id,
                         name=meta.name,
@@ -1030,11 +1054,17 @@ def discover_disk_plugins(
                     plugin_ids.append(plugin_id)
                 except Exception as exc:  # noqa: BLE001 - 单个插件失败不中断发现
                     failed[f"{sub.name}/{plugin_file.name}"] = str(exc)
+                    failures_detail.append({
+                        "plugin": sub.name, "stage": stage,
+                        "error": _sanitized_discover_error(exc),
+                    })
                     continue
+    _record_discover_result(discovered, skipped, failures_detail)
     return {
         "discovered": discovered,
         "skipped": skipped,
         "failed": failed,
+        "failures": [dict(item) for item in failures_detail],
         "plugin_ids": plugin_ids,
         "roots": [str(r) for r in roots],
     }
@@ -1124,6 +1154,9 @@ def _find_disk_plugin_class(module: Any) -> Optional[type]:
 _auto_start_state: Dict[str, Any] = {
     "status": "idle", "total": 0, "activated": 0, "failed": 0,
     "failures": [], "started_at": None, "finished_at": None,
+    # discover 明细（batch t）：与激活计数分开记——发现失败的插件根本
+    # 进不了激活候选集，只看 total/activated 会把它们藏起来。
+    "discover": {"discovered": 0, "skipped": 0, "failed": 0, "failures": []},
 }
 _auto_start_lock = threading.Lock()
 
@@ -1141,11 +1174,51 @@ def plugin_auto_start_status() -> Dict[str, Any]:
         snapshot["failures"] = [
             dict(item) for item in _auto_start_state["failures"]
         ]
+        discover = _auto_start_state.get("discover") or {}
+        snapshot["discover"] = {
+            "discovered": int(discover.get("discovered") or 0),
+            "skipped": int(discover.get("skipped") or 0),
+            "failed": int(discover.get("failed") or 0),
+            "failures": [dict(item) for item in discover.get("failures") or []],
+        }
     snapshot["pending"] = max(
         0,
         snapshot["total"] - snapshot["activated"] - snapshot["failed"],
     )
     return snapshot
+
+
+def _sanitized_discover_error(exc: BaseException) -> str:
+    """discover 失败原因的对外形态：异常类型 + 首行消息，脱敏截断。
+
+    绝不带堆栈原文（只取消息首行）、本机路径与密钥
+    （``redact_log_text`` 折叠绝对路径并遮蔽密钥形态）；/v1/startup
+    还会再过一遍 ``_sanitize``，双层防线。
+    """
+    message = str(exc).splitlines()[0].strip() if str(exc).strip() else ""
+    text = f"{type(exc).__name__}: {message}" if message else type(exc).__name__
+    return redact_log_text(text)[:300]
+
+
+def _record_discover_result(
+    discovered: int,
+    skipped: int,
+    failures: list[dict[str, Any]],
+) -> None:
+    """记录最近一次真实 discover 扫描的结果明细（覆盖上一轮扫描）。"""
+    with _auto_start_lock:
+        _auto_start_state["discover"] = {
+            "discovered": int(discovered),
+            "skipped": int(skipped),
+            "failed": len(failures),
+            "failures": [dict(item) for item in failures],
+        }
+
+
+def _discover_failures_snapshot() -> list[dict[str, Any]]:
+    with _auto_start_lock:
+        discover = _auto_start_state.get("discover") or {}
+        return [dict(item) for item in discover.get("failures") or []]
 
 
 def _record_auto_start_failure(plugin_id: Optional[str], error: str) -> None:
@@ -1287,6 +1360,11 @@ def register_builtin_plugins(auto_start_background: bool = False) -> None:
             _log.warning("盘上插件发现失败 %s：%s", key, err)
     except Exception as exc:  # noqa: BLE001 - 发现失败不影响启动
         _log.warning("盘上插件发现异常（已跳过）：%s", exc)
+        # 整轮发现异常也要进 startup 明细，不许只剩日志一行。
+        _record_discover_result(0, 0, [{
+            "plugin": None, "stage": "scan",
+            "error": _sanitized_discover_error(exc),
+        }])
         result = {"discovered": 0, "plugin_ids": [], "failed": {}}
 
     # auto_start（R5-10 消费方）：默认开启时把盘上插件逐个激活；单个失败只
