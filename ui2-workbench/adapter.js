@@ -93,8 +93,16 @@
     e.code = code; e.status = status || 0;
     return e;
   }
+  /* ops 423/403 英文原始错误改中文友好提示（接管区/回放/操作台共用）：
+     后端 message 是英文时按 code 映射，不把英文原样抛给 Hughes。 */
+  var ZH_ERR_BY_CODE = {
+    ops_locked: "操作台已锁定，先到设置里解锁操作台再接管或操作",
+    not_owner: "只有 Hughes（Owner）能用操作台和接管功能",
+    vault_locked: "保险库已锁定，先解锁再操作"
+  };
   function errorText(e) {
     if (!e) return "未知错误";
+    if (e.code && ZH_ERR_BY_CODE[e.code]) return ZH_ERR_BY_CODE[e.code];
     return (e.message || String(e)) + (e.code ? "（" + e.code + "）" : "");
   }
 
