@@ -29,7 +29,8 @@ def test_render_all_renders_both_rosters_from_same_state():
     # 副标题现行形态（c017f3a2 左栏简化：sideSub 元素与渲染一并
     # 删除、phSub 元素删除后渲染改守卫式，元素不在不报错）；
     # 双名单同源同渲口径不变，sideSub 不得回退
-    assert 'const _phSub=$("#phSub");if(_phSub)_phSub.textContent' in body
+    assert "phSub" not in body  # Hughes 2026-12-17:计数行删除,列表本身可见
+    assert "roster-count" not in INDEX.read_text(encoding="utf-8")
     assert "sideSub" not in body
 
 
