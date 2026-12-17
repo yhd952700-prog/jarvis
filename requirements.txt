@@ -256,6 +256,10 @@ httpx2-jsfetch==1.0 ; sys_platform == 'emscripten'
     # via
     #   -c requirements.txt
     #   httpx2
+http-ece==1.2.3
+    # via
+    #   -c requirements.txt
+    #   pywebpush
 hvac==2.4.0
     # via
     #   -c requirements.txt
@@ -758,6 +762,14 @@ pytz==2026.6
     # via
     #   -c requirements.txt
     #   mem0ai
+py-vapid==1.9.6
+    # via
+    #   -c requirements.txt
+    #   pywebpush
+pywebpush==2.5.0
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 pywebview==6.2.1
     # via
     #   -c requirements.txt

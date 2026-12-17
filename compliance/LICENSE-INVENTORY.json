@@ -1,5 +1,5 @@
 {
-  "count": 194,
+  "count": 197,
   "items": [
     {
       "license": "Apache-2.0",
@@ -315,6 +315,13 @@
       "registered": true,
       "risk": "low",
       "version": "4.2.0"
+    },
+    {
+      "license": "MIT",
+      "name": "http-ece",
+      "registered": true,
+      "risk": "low",
+      "version": "1.2.3"
     },
     {
       "license": "BSD-3-Clause",
@@ -856,6 +863,13 @@
       "version": "0.4.6"
     },
     {
+      "license": "MPL-2.0",
+      "name": "py-vapid",
+      "registered": true,
+      "risk": "review",
+      "version": "1.9.6"
+    },
+    {
       "license": "BSD-2-Clause",
       "name": "pyasn1",
       "registered": true,
@@ -1043,6 +1057,13 @@
       "registered": true,
       "risk": "low",
       "version": "2026.6"
+    },
+    {
+      "license": "MPL-2.0",
+      "name": "pywebpush",
+      "registered": true,
+      "risk": "review",
+      "version": "2.5.0"
     },
     {
       "license": "BSD License",

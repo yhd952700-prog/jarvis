@@ -9,8 +9,12 @@
 * **推送内容最小化**：提醒推送只写「贾维斯提醒 / 你有一条提醒到了」，
   简报推送只写「晨间简报 / 今日简报已生成」，**绝不带提醒标题、简报
   正文等敏感内容**——锁屏上谁都能看见通知栏，正文要打开应用才看得到。
-* **协议自实现**：Web Push（RFC 8291 aes128gcm 加密 + VAPID
-  RFC 8292 ES256 JWT）用已在册的 ``cryptography`` 实现，不新增依赖。
+* **协议走成熟实现**（2026-12-17 替换审计 16 类）：Web Push 加密
+  （RFC 8291 aes128gcm）与 VAPID 签名（RFC 8292 ES256 JWT）默认走
+  ``pywebpush`` / ``py-vapid``（MPL-2.0，未修改其源码）；旧手写实现
+  保留一版作回退与影子对拍参照，``JARVIS_WEBPUSH_BACKEND=legacy``
+  切回。接口、订阅格式、VAPID 密钥文件与最小化口径不变，用户无需
+  重新订阅。
 * 订阅按账号存（``<数据目录>/push/subscriptions.json``）；推送端点
   返回 404/410 的订阅视为已失效，发送时自动清除，不反复打死端点。
 * 提醒通知器是机器级通道（与 outbox/托盘同口径）：提醒响时给本机
@@ -40,6 +44,45 @@ VAPID_SUBJECT = "mailto:info@liuhaoglobal.com"
 REMINDER_PUSH = {"title": "贾维斯提醒", "body": "你有一条提醒到了，打开贾维斯查看。"}
 BRIEFING_PUSH = {"title": "晨间简报", "body": "今日简报已生成，打开贾维斯查看。"}
 TEST_PUSH = {"title": "贾维斯推送测试", "body": "推送通道已打通。"}
+
+#: 推送加密后端开关：默认 pywebpush（成熟实现）；``legacy`` 回退旧
+#: 手写 RFC 8291/8292 实现（保留一版，单维护者风险对冲，见替换审计
+#: 16 类）。未知取值按默认处理并告警，绝不静默换路。
+BACKEND_ENV = "JARVIS_WEBPUSH_BACKEND"
+BACKEND_PYWEBPUSH = "pywebpush"
+BACKEND_LEGACY = "legacy"
+
+_backend_warned = False
+
+
+def push_backend() -> str:
+    """当前生效的加密后端（``pywebpush`` / ``legacy``）。
+
+    pywebpush 未安装时如实告警并回退 legacy——推送不因缺依赖停摆，
+    但回退绝不静默（日志 + status 的 backend 字段都可见）。
+    """
+    global _backend_warned
+    raw = (os.environ.get(BACKEND_ENV) or "").strip().lower()
+    if raw in (BACKEND_LEGACY, "handwritten", "old"):
+        return BACKEND_LEGACY
+    if raw not in ("", BACKEND_PYWEBPUSH, "new") and not _backend_warned:
+        logger.warning(
+            "%s 取值 %r 不认识，按默认 %s 处理", BACKEND_ENV, raw, BACKEND_PYWEBPUSH
+        )
+        _backend_warned = True
+    try:
+        import py_vapid  # noqa: F401
+        import pywebpush  # noqa: F401
+    except ImportError:
+        if not _backend_warned:
+            logger.warning(
+                "pywebpush 未安装，推送加密回退 legacy 手写实现；"
+                "装上 pywebpush 后自动切回，或设 %s=legacy 明确回退",
+                BACKEND_ENV,
+            )
+            _backend_warned = True
+        return BACKEND_LEGACY
+    return BACKEND_PYWEBPUSH
 
 
 def _b64url(data: bytes) -> str:
@@ -115,8 +158,11 @@ def vapid_public_key() -> str:
     return _b64url(raw)
 
 
-def _vapid_jwt(audience: str) -> str:
-    """VAPID JWT（ES256）：aud=推送端点源，exp=+12h，sub=联系邮箱。"""
+def _vapid_jwt_legacy(audience: str) -> str:
+    """旧手写 VAPID JWT（ES256）：aud=推送端点源，exp=+12h，sub=联系邮箱。
+
+    保留一版作 ``legacy`` 回退与影子对拍参照；默认路径走 py-vapid。
+    """
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.asymmetric import ec as ec_mod
     from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
@@ -135,13 +181,72 @@ def _vapid_jwt(audience: str) -> str:
     return f"{signing_input}.{_b64url(signature)}"
 
 
+#: 旧名别名：存量测试/演练按此名取 legacy JWT 对拍。
+_vapid_jwt = _vapid_jwt_legacy
+
+
+def _vapid_authorization(audience: str, backend: str) -> str:
+    """Authorization 头（RFC 8292 ``vapid t=<JWT>, k=<公钥>``）。
+
+    两路共用同一把本地 VAPID 密钥（私钥文件不变、公钥不变，存量订阅
+    无需重订）；pywebpush 路径把已加载的私钥对象直接交给 py-vapid，
+    绝不走其 ``from_file``（文件缺失时它会自动生成新密钥，会与
+    ``vapid_public_key()`` 分叉）。
+    """
+    if backend == BACKEND_LEGACY:
+        return f"vapid t={_vapid_jwt_legacy(audience)}, k={vapid_public_key()}"
+    from py_vapid import Vapid
+
+    headers = Vapid(private_key=_load_or_create_private_key()).sign(
+        {
+            "aud": audience,
+            "exp": int(time.time()) + 12 * 3600,
+            "sub": VAPID_SUBJECT,
+        }
+    )
+    return str(headers["Authorization"])
+
+
 # --------------------------------------------------------------------------- #
-# RFC 8291 aes128gcm 负载加密
+# RFC 8291 aes128gcm 负载加密（默认 pywebpush；legacy 手写保留一版回退）
 # --------------------------------------------------------------------------- #
 
 
-def encrypt_payload(plaintext: bytes, ua_public_b64: str, auth_b64: str) -> bytes:
-    """把推送负载加密成 aes128gcm body（接收端用订阅密钥解）。"""
+def _encrypt_payload_pywebpush(
+    plaintext: bytes, endpoint: str, ua_public_b64: str, auth_b64: str
+) -> bytes:
+    """pywebpush 加密：WebPusher.encode 只做本地加密、不发请求。
+
+    发送仍走本模块的 poster 缝（保 404/410 失效清理与演练注入语义），
+    不用 pywebpush 的一键 send（它自带 requests 发送且非 2xx 抛错，
+    会改掉既有状态码口径）。
+    """
+    from pywebpush import WebPusher
+
+    encoded = WebPusher(
+        {"endpoint": endpoint, "keys": {"p256dh": ua_public_b64, "auth": auth_b64}}
+    ).encode(plaintext, content_encoding="aes128gcm")
+    return bytes(encoded["body"])
+
+
+def encrypt_payload(
+    plaintext: bytes,
+    ua_public_b64: str,
+    auth_b64: str,
+    endpoint: str = "https://push.invalid/",
+) -> bytes:
+    """把推送负载加密成 aes128gcm body（接收端用订阅密钥解）。
+
+    后端由 ``push_backend()`` 决定；``endpoint`` 只供 pywebpush 构造
+    订阅对象（encode 不访问该地址），发送路径传真实端点。
+    """
+    if push_backend() == BACKEND_LEGACY:
+        return _encrypt_payload_legacy(plaintext, ua_public_b64, auth_b64)
+    return _encrypt_payload_pywebpush(plaintext, endpoint, ua_public_b64, auth_b64)
+
+
+def _encrypt_payload_legacy(plaintext: bytes, ua_public_b64: str, auth_b64: str) -> bytes:
+    """旧手写 aes128gcm 加密（legacy 回退 + 影子对拍参照）。"""
     from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.asymmetric import ec
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -180,7 +285,30 @@ def encrypt_payload(plaintext: bytes, ua_public_b64: str, auth_b64: str) -> byte
 
 
 def decrypt_payload(body: bytes, ua_private_key: Any, auth_b64: str) -> bytes:
-    """接收端解密（演练/测试用：证明上面的加密可被标准口径解开）。"""
+    """接收端解密（演练/测试用：证明加密可被标准口径解开）。
+
+    默认走 pywebpush 栈内的 http-ece；legacy 后端或 http-ece 缺失时
+    走旧手写解密。影子对拍即新加密→旧解密、旧加密→本函数双向验。
+    """
+    if push_backend() != BACKEND_LEGACY:
+        try:
+            import http_ece
+        except ImportError:
+            pass
+        else:
+            return bytes(
+                http_ece.decrypt(
+                    body,
+                    private_key=ua_private_key,
+                    auth_secret=_b64url_decode(auth_b64),
+                    version="aes128gcm",
+                )
+            )
+    return _decrypt_payload_legacy(body, ua_private_key, auth_b64)
+
+
+def _decrypt_payload_legacy(body: bytes, ua_private_key: Any, auth_b64: str) -> bytes:
+    """旧手写接收端解密（legacy 回退 + 影子对拍参照）。"""
     from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.asymmetric import ec
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -316,6 +444,7 @@ def push_status(account: Optional[str] = None) -> Dict[str, Any]:
     )
     return {
         "enabled": bool(store.get("enabled")),
+        "backend": push_backend(),
         "subscriptions_here": mine,
         "subscriptions_total": len(store["subscriptions"]),
         "vapid_public_key": vapid_public_key() if store.get("enabled") else "",
@@ -364,15 +493,23 @@ def send_push(
         if payload.get(extra):
             wire[extra] = str(payload[extra])
     plaintext = json.dumps(wire, ensure_ascii=False).encode("utf-8")
+    backend = push_backend()  # 一次发送内后端固定，不中途换路
     sent = failed = 0
     dead: List[str] = []
     for row in rows:
         endpoint = str(row["endpoint"])
         origin = "{0.scheme}://{0.netloc}".format(urlparse(endpoint))
         try:
-            body = encrypt_payload(plaintext, row["keys"]["p256dh"], row["keys"]["auth"])
+            if backend == BACKEND_LEGACY:
+                body = _encrypt_payload_legacy(
+                    plaintext, row["keys"]["p256dh"], row["keys"]["auth"]
+                )
+            else:
+                body = _encrypt_payload_pywebpush(
+                    plaintext, endpoint, row["keys"]["p256dh"], row["keys"]["auth"]
+                )
             headers = {
-                "Authorization": f"vapid t={_vapid_jwt(origin)}, k={vapid_public_key()}",
+                "Authorization": _vapid_authorization(origin, backend),
                 "Content-Encoding": "aes128gcm",
                 "Content-Type": "application/octet-stream",
                 "TTL": "86400",

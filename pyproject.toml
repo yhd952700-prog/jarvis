@@ -100,6 +100,12 @@ dependencies = [
     "fastmcp-slim[client,server]==4.0.3",
     "hvac>=2.0.0",
     "cryptography>=42.0.0",
+    # Web Push 加密/VAPID（2026-12-17 替换审计 16 类）：手写 RFC 8291/
+    # 8292 协议换成熟实现 pywebpush（MPL-2.0，文件级 copyleft，未修改
+    # 其源码；传递 py-vapid MPL-2.0 / http-ece MIT）。旧手写实现保留
+    # 一版，JARVIS_WEBPUSH_BACKEND=legacy 可回退。pywebpush 2.5 要求
+    # cryptography>=47（requirements 已锁 50.0.2，满足）。
+    "pywebpush>=2.5.0",
     # TOTP 设置二维码：segno 是纯 Python 库（BSD-3-Clause，合规可进包），
     # 无 Pillow 也能输出 SVG；缺失时惰性导入失败，前端退到手动输入密钥
     # （见 src/gateway/totp.py qr_svg_data_uri），绝不因此拦住设置。
