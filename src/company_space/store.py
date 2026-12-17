@@ -274,18 +274,31 @@ class CompanySpaceStore:
             self, space_id: str, principal_id: str,
             required_roles: Optional[Iterable[str]] = None) -> SpaceContext:
         """服务端验 membership 构造 SpaceContext：Space 不存在、
-        非成员（跨 Space）、角色不足一律 IsolationError 拒绝。"""
+        非成员（跨 Space）、角色不足一律 IsolationError 拒绝。
+
+        PyCasbin 影子双跑（casbin_shadow）：现行结果先定版，影子只
+        复算对比并记录差异，绝不改变这里的放行/拒绝（开关
+        JARVIS_CASBIN_SHADOW，默认开）。"""
         space_id = str(space_id or "").strip()
         principal_id = str(principal_id or "").strip()
+        required_roles = tuple(required_roles) if required_roles else None
         sp = self.get_space(space_id) if space_id else None
         m = (self.get_membership(space_id, principal_id)
              if sp and principal_id else None)
-        if not sp or not m:
+        ctx = None
+        if sp and m:
+            ctx = SpaceContext(space_id=space_id,
+                               principal_id=principal_id,
+                               role=m["role"], company_id=sp["company_id"])
+            if required_roles and not ctx.has_role(*required_roles):
+                ctx = None
+        from .casbin_shadow import shadow_compare
+        shadow_compare(self, space_id, principal_id, required_roles,
+                       ctx is not None, SPACE_ROLES)
+        if ctx is None:
+            if sp and m:
+                raise IsolationError("insufficient space role")
             raise IsolationError("not a member of this space")
-        ctx = SpaceContext(space_id=space_id, principal_id=principal_id,
-                           role=m["role"], company_id=sp["company_id"])
-        if required_roles:
-            ctx.require_role(*tuple(required_roles))
         return ctx
 
     def space_of_company(self, company_id: str) -> Optional[str]:

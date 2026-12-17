@@ -375,6 +375,21 @@ components:
     used: "yes"
     risk: low
     action: 保持；pywebpush 的加密底座，src/tasks/webpush.py 解密面直接导入，随包版本 1.2.3。
+  - name: pycasbin
+    import_name: casbin
+    license: Apache-2.0
+    category: security
+    used: "yes"
+    risk: low
+    acknowledged: >-
+      Apache Casbin 的 Python 实现（apache/casbin-pycasbin），
+      2026-12-17 P0 影子双跑引入：RBAC with domains
+      （domain=space_id）复算 space_memberships 判定，只对比记录
+      差异、绝不改变现行放行/拒绝（开关 JARVIS_CASBIN_SHADOW，
+      默认开）。policy 由 space_memberships 派生，不另存权威关系；
+      matcher 只用内置模型，不开放用户自定义。传递依赖
+      simpleeval（MIT）、wcmatch、bracex 随 requirements 锁定。
+    action: 保持；src/company_space/casbin_shadow.py 惰性导入，随包版本 2.8.0（pyproject 钉死）。
 
   # ---------------- 序列化 / 性能 ----------------
   - name: orjson

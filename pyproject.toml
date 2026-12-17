@@ -63,6 +63,12 @@ dependencies = [
     # `pip install -e .`，dev 依赖不会安装，否则 CI 收集测试时 ModuleNotFoundError。
     "hypothesis>=6.100",
     "pyyaml>=6.0.1",
+    # PyCasbin（Apache-2.0）：Space membership 影子双跑判定
+    # （src/company_space/casbin_shadow.py，RBAC with domains，
+    # domain=space_id；只对比记录、绝不改变现行放行/拒绝，开关
+    # JARVIS_CASBIN_SHADOW）。钉死 ==2.8.0 为影子一致率实测版本，
+    # 升级须重跑 tests/company_space/test_casbin_shadow.py 全矩阵。
+    "pycasbin==2.8.0",
     "mem0ai>=2.0.20",
     "langgraph>=0.2.0",
     "langchain>=0.3.0",
