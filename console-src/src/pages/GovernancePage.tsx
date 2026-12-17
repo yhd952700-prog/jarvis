@@ -50,6 +50,7 @@ export default function GovernancePage() {
     }
   }
   async function loadList() {
+    if (!botKey.trim()) { setNotice("先填助手编号，再查看名单。"); return; }
     try {
       setList(await api.get<Whitelist>(`/v1/governance/tool-whitelist/${encodeURIComponent(botKey)}`));
     } catch (err) {
@@ -57,6 +58,7 @@ export default function GovernancePage() {
     }
   }
   async function changeTool(kind: "grant" | "revoke") {
+    if (!botKey.trim()) { setNotice("先填助手编号，再改名单。"); return; }
     try {
       await api.post(`/v1/governance/tool-whitelist/${kind}`, { bot_key: botKey, tool_name: toolName });
       setNotice(kind === "grant" ? "已把这个工具加进名单。" : "已把这个工具移出名单。");
