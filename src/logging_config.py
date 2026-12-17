@@ -182,7 +182,53 @@ def _normalize_runtime_config(config: dict[str, Any]) -> dict[str, Any]:
         for formatter in formatters.values():
             if isinstance(formatter, dict) and "()" not in formatter and "class" not in formatter:
                 formatter["()"] = f"{__name__}.RedactingFormatter"
+    # console 可见性（p2）：旧安装版配置副本的 console 仍是生成形态
+    # （StreamHandler + level WARNING + 无 filters）时，注入白名单
+    # filter 并把 handler level 降到 INFO，让 o 批低频成功行在控制台
+    # 可见（判定在 ConsoleVisibilityFilter，WARNING+ 行为不变、其余
+    # INFO 仍只进文件）。用户自定的 level/filters 不动。
+    if isinstance(handlers, dict):
+        console = handlers.get("console")
+        if isinstance(console, dict) \
+                and console.get("class") == "logging.StreamHandler" \
+                and console.get("level") in (None, "WARNING", logging.WARNING) \
+                and not console.get("filters"):
+            filters = config.setdefault("filters", {})
+            if isinstance(filters, dict):
+                filters.setdefault(
+                    "console_visibility",
+                    {"()": f"{__name__}.ConsoleVisibilityFilter"})
+                console["level"] = "INFO"
+                console["filters"] = ["console_visibility"]
     return config
+
+
+#: console 白名单：o 批成功 INFO 行（低频、只含计数/耗时/类别，无内容/
+#: id/路径）。按 (logger 名, 消息模板前缀) 精确匹配；新增成功行须先
+#: 证明低频（有动作才打/变化才打/启动一次）才可入表，防 console 刷屏
+#: 与桌面壳 stdout 追加文件无限增长。
+_CONSOLE_INFO_ALLOWLIST = (
+    ("src.permission_center.claim_sweeper", "approval claim sweep "),
+    ("src.permission_center.claim_sweeper", "approval claim sweeper started"),
+    ("src.workbench.identity_startup", "identity backfill: "),
+    ("src.workbench.identity_startup", "backfill backup retention purged="),
+    ("src.gateway.skill_draft_auto", "skill_draft shingle backfill updated="),
+)
+
+
+class ConsoleVisibilityFilter(logging.Filter):
+    """console 通道判定：WARNING+ 全放行（旧行为）；INFO 只放行
+    白名单低频成功行；其余 INFO/DEBUG 只进轮转文件通道。脱敏由
+    console formatter 的 RedactingFormatter 承担（_normalize 套层）。"""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if record.levelno >= logging.WARNING:
+            return True
+        if record.levelno < logging.INFO:
+            return False
+        msg = record.msg if isinstance(record.msg, str) else ""
+        return any(record.name == name and msg.startswith(prefix)
+                   for name, prefix in _CONSOLE_INFO_ALLOWLIST)
 
 
 class RedactingFormatter(logging.Formatter):

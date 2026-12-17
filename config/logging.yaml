@@ -37,8 +37,11 @@
 # （``JARVIS_LOG_DIR`` > ``JARVIS_DATA_DIR`` > ``%LOCALAPPDATA%/Jarvis/data``），
 # 不再写仓库根 ``logs/``；安装版的生成副本仍写数据目录绝对路径并照常生效。
 #
-# 控制台只输出 WARNING 及以上：INFO 全量进文件（可轮转），避免桌面壳把子进程
-# stdout 追加到 desktop-gateway.log 时无限增长。
+# 控制台输出 WARNING 及以上，外加白名单低频成功 INFO 行（o 批 sweeper/
+# 回填/保留清理，判定见 src/logging_config.py::ConsoleVisibilityFilter）：
+# 其余 INFO 全量进文件（可轮转），避免桌面壳把子进程 stdout 追加到
+# desktop-gateway.log 时无限增长。handler level=INFO 只为让白名单行
+# 过门，filter 才是实际判定。
 # =============================================================================
 
 version: 1
@@ -56,10 +59,15 @@ formatters:
   json:
     (): src.logging_config.StructuredJsonFormatter
 
+filters:
+  console_visibility:
+    (): src.logging_config.ConsoleVisibilityFilter
+
 handlers:
   console:
     class: logging.StreamHandler
-    level: WARNING
+    level: INFO
+    filters: [console_visibility]
     formatter: text
     stream: ext://sys.stdout
 
