@@ -2397,6 +2397,7 @@ function cpickKey(ev,sel){
   const t=ordered.find(el=>el.textContent.trim().toLowerCase().startsWith(k));
   if(t){ev.preventDefault();t.focus()}}}
 function cpickEnhance(sel){
+ if(sel.id==="companySel"||sel.id==="phCompanySel")return; /* 空间选择器原生可见,不依赖增强(Hughes 2026-12-17) */
  if(sel.dataset.cpick||!sel.parentNode)return;
  sel.dataset.cpick="1";
  const wrap=document.createElement("div");
@@ -4863,7 +4864,21 @@ button:focus-visible,summary:focus-visible,.tap-card:focus-visible,.comp .screen
 .company-bar .cpick{flex:1.6 1 96px;min-width:96px}
 .app:not(.roster-off) .company-bar .cpick-btn .cpick-name{display:block!important;visibility:visible!important;opacity:1!important}
 .bar-inline-search{flex:1 1 64px;min-width:64px}
+/* 空间选择器原生可见:覆盖全局 select 1px 透明规则,增强失败也不消失 */
+select#companySel,select#phCompanySel{position:static!important;width:auto!important;height:36px!important;min-width:96px!important;max-width:none!important;min-height:36px!important;max-height:none!important;opacity:1!important;pointer-events:auto!important;margin:0!important;padding:0 10px!important;border:1px solid var(--line)!important;border-radius:var(--rd-pill);background:var(--panel);color:var(--ink);font-size:12px;font-weight:600;flex:1.6 1 96px;cursor:pointer}
+select#phCompanySel{height:44px!important;min-height:44px!important;font-size:13px}
+.app.roster-off select#companySel{min-width:44px!important;width:44px!important;flex:none;padding:0 4px!important;font-size:11px}
 </style>
+<script>
+/* 中央空白自愈:渲染抛错/状态损坏时中央永不空白 */
+(function(){function heal(){try{var col=document.querySelector("#col");if(!col||document.body.classList.contains("mobile"))return;
+ if(col.textContent.trim())return;
+ col.innerHTML=(typeof welcomeHTML==="function")?welcomeHTML():'<div class="welcome empty-state"><h2>先创建 JARVIS</h2><p>第一位就是总负责人，管所有空间、向 Hughes 汇报。</p><button class="btn-p" onclick="openCreate()">＋ 创建 JARVIS（第一位）</button></div>';
+ }catch(e){}}
+ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",function(){setTimeout(heal,300);setTimeout(heal,1200)});
+ else{setTimeout(heal,300);setTimeout(heal,1200)}
+ setInterval(heal,4000);})();
+</script>
 <script>
 /* Default expanded roster; versioned reset clears any persisted collapsed state once. */
 (function(){try{var K="jarvis-roster-state-v2";if(localStorage.getItem(K)!=="expanded-default"){localStorage.setItem(K,"expanded-default");localStorage.removeItem("jarvis-roster-off");localStorage.removeItem("jarvis-roster-collapsed");}}catch(e){}
