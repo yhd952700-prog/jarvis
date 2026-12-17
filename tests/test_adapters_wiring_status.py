@@ -5,16 +5,17 @@ Round 82 评审核实：``src/adapters/`` 整个目录在运行时不被任何 s
 实际使用的权威可观测性实现位于顶层 ``src/observability/``（见
 ``src/gateway/main.py:23`` 的 ``from ..observability.tracing import get_tracer``）。
 
-``src/adapters/observability/`` 是一套与权威实现**意图重复、但公开接口完全不同**
+``src/adapters/observability/`` 曾是一套与权威实现**意图重复、但公开接口完全不同**
 的遗留实现（自定义 correlation-id / Span vs OpenTelemetry 封装），已被取代且全程
-未被运行时走到。
+未被运行时走到；2026-12-17（P0-2）已整包删除（连同其 Langfuse/Phoenix
+guarded import 与 langfuse 依赖），本护栏同时钉住「包不存在、运行时不引用」。
 
 这一组护栏保证：
 
 * MCP 适配器声明与接线状态一致：0.4.6 起 ``src/gateway/mcp.py`` 已正式
   import 该适配器（状态 ``internal-callable``）；除该装配点外，运行时仍不得
   偷偷 import src/adapters；
-* 网关装配处不得把被取代的 ``src/adapters/observability`` 接进去；
+* 已删除的 ``src/adapters/observability`` 不得复活，网关装配处亦不得引用它；
 * 被标为未接线的 src/adapters 模块不得被 ``src/gateway/`` 或 ``src/ai/``
   偷偷 import（防止"声明未接线、事实已漂移"）。
 
@@ -75,12 +76,20 @@ class TestGatewayUsesAuthoritativeObservability:
             "gateway/main.py 未从权威 src/observability 导入 get_tracer"
         )
 
+    def test_legacy_observability_package_removed(self):
+        """2026-12-17 P0-2：遗留包整包删除，不得以空壳/旧 API 形式复活。"""
+        legacy = ADAPTERS_DIR / "observability"
+        assert not legacy.exists(), (
+            "src/adapters/observability 已删除（Langfuse 死适配处置）；"
+            "LLM 可观测真接入须按部署形态新写，不得恢复旧包"
+        )
+
     def test_gateway_does_not_import_adapters_observability(self):
-        """源码护栏：网关不得 import 被取代的 src/adapters/observability。"""
+        """源码护栏：网关不得 import 已删除的 src/adapters/observability。"""
         source = _read(GATEWAY_MAIN_PY)
         assert "adapters.observability" not in source, (
             "gateway/main.py 不应 import src/adapters/observability"
-            "（那是被取代的遗留实现，权威在 src/observability）"
+            "（该遗留包已删除，权威在 src/observability）"
         )
         assert "src.adapters" not in source, (
             "gateway/main.py 不应 import src.adapters"

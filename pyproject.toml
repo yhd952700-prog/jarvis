@@ -68,14 +68,17 @@ dependencies = [
     "langchain>=0.3.0",
     "langchain-openai>=0.2.0",
     "langchain-community>=0.3.0",
-    "langfuse>=4.0.0",
+    # langfuse 已于 2026-12-17（P0-2）从依赖中移除：唯一引用方是未接线的
+    # 遗留包 src/adapters/observability/（自标 LEGACY/NOT WIRED，且用的是
+    # 已移除的旧 SDK API），该包已整包删除，src/ 内 langfuse 零 import。
+    # Langfuse 保留为 LLM 可观测候选（oss-registry.yaml 登记 used: no）：
+    # 部署形态（自有服务器常驻 vs 随包分发）未定前不重写适配、不预装依赖；
+    # 真接入时按当时 SDK 重写并注意 ee/ 企业目录红线（见 oss-registry）。
     # arize-phoenix 已于 0.4.6 从分发依赖中移除：它是 Elastic-2.0 许可证，
     # 打包合规门禁（packaging/third_party_notices.py）禁止随安装包分发；
     # 其传递依赖 arize-phoenix-evals（Elastic-2.0）与 ldap3（LGPL v3）同理。
-    # 代码侧已有优雅降级：src/adapters/observability/observability_adapter.py
-    # 用 try/except import，缺失时 PHOENIX_AVAILABLE=False，本机 .venv 本来就
-    # 没装它，后端 9,976 个用例照样全过。Phoenix 可观测后端如需恢复，须先解决
-    # 许可证问题（例如改走 Langfuse，后者已在依赖里）。
+    # 其唯一 guarded import 亦在上述遗留包内，随包删除后 src/ 内 phoenix
+    # 亦零 import。Phoenix 可观测后端如需恢复，须先解决许可证问题。
     # MCP SDK：src/adapters/mcp/mcp_adapter.py 顶层 `from mcp.types import ...`，
     # 因此它是硬依赖，不是可选依赖。此前未在此声明，只靠
     # arize-phoenix → fastmcp-slim[client,server] → mcp 这条**受 extras 控制**的

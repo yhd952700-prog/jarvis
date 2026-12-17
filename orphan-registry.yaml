@@ -107,8 +107,11 @@ acknowledged:
   # --- legacy ---------------------------------------------------------------
   # 2026-11-12 (jarvis-0.4.4 减法组)：src.adapters.observability.opentelemetry_adapter
   # 已删除——模块自声明 "[LEGACY / NOT WIRED]" 且已被取代，权威 OTEL 实现是
-  # src/observability/tracing.py 与 src/adapters/observability/observability_adapter.py。
-  # 模块删除后条目随之移除，否则守护脚本会报 stale。
+  # src/observability/tracing.py。模块删除后条目随之移除，否则守护脚本会报 stale。
+  # 2026-12-17 (P0-2)：同目录遗留包 src/adapters/observability/ 三文件
+  # (observability_adapter / metrics_helper / tracing) 整包删除，连同其
+  # Langfuse/Phoenix guarded import 与 langfuse 依赖；Langfuse 仅保留
+  # oss-registry.yaml 候选登记 (used: no，含 ee/ 红线)，未接入。
 
   # --- superseded by the S2 multi-platform refactor: REMOVED 2026-09-15 ------
   # Owner-approved deletion (boss: "1 删了"). Byte-identical backup taken first:
