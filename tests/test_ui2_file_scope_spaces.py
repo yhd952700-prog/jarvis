@@ -1,0 +1,71 @@
+"""ui2 文件区消费 scope.spaces：共享/私有入口导航，不回归旧账号区。
+
+后端一 Space 一文件区（next-filespace-migrate）已在 list 响应
+scope.spaces 下发 shared_path/private_path；本线前端只消费下发路径，
+不自造 spaces/<sid> 路径。无 spaces 时旧账号区行为不变；viewer
+共享只读、非成员 404 如实中文提示，不造假数据。
+"""
+from __future__ import annotations
+
+import pathlib
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+INDEX = (ROOT / "ui2-workbench" / "index.html").read_text(encoding="utf-8")
+ADAPTER = (ROOT / "ui2-workbench" / "adapter.js").read_text(encoding="utf-8")
+
+
+def test_adapter_file_endpoints_carry_space_paths():
+    # read/download 回填逻辑路径（含 spaces/...），download 走带鉴权 blob
+    assert '"/v1/files/content?path=" + enc(needId(path, "文件路径"))' in ADAPTER
+    assert 'requestBlob("/v1/files/download?path="' in ADAPTER
+    assert "readFileContent: readFileContent, downloadFile: downloadFile" in ADAPTER
+    # upload 可指定目标目录（Space 共享/私有区），聊天附件旧调用不带目录不变
+    assert "function uploadFile(file, dirPath)" in ADAPTER
+    assert 'if (dirPath) fd.append("path", String(dirPath));' in ADAPTER
+    # 搜索带当前 Space 提示（服务端验 membership），不带时旧行为
+    assert 'qs += "&space_id=" + enc(spaceId);' in ADAPTER
+    assert "function searchFiles(query, limit, spaceId)" in ADAPTER
+    assert "function searchAllFiles(query, limit, spaceId)" in ADAPTER
+
+
+def test_file_card_consumes_scope_spaces_entries():
+    # 入口只认后端下发路径，不在前端拼 spaces/<sid>/shared
+    assert "d.scope.spaces" in INDEX
+    assert "entryBtn(s.shared_path" in INDEX
+    assert "entryBtn(s.private_path" in INDEX
+    assert '"spaces/" + s.space_id' not in INDEX
+    assert "`spaces/${" not in INDEX
+    # 当前 Space 优先并标注，其余所属 Space 亦列
+    assert "(b.space_id===cur)-(a.space_id===cur)" in INDEX
+    assert "（当前空间）" in INDEX
+    assert "共享区" in INDEX and "我的私有区" in INDEX
+    # 设置高级组内文件卡紧随 p35b 摘要卡，桌面/手机共用 settingsHTML
+    assert INDEX.index("${p35bCardHTML()}") < INDEX.index("${fileCardHTML()}")
+    assert INDEX.index("${fileCardHTML()}") < INDEX.index("${p35cCardHTML()}")
+
+
+def test_file_card_navigation_preview_download_upload():
+    # 目录导航回填 rel_path，上级回入口根/旧账号区根
+    assert "data-file-dir" in INDEX and "fileNav(this.dataset.fileDir)" in INDEX
+    assert "function fileParent(p)" in INDEX
+    assert "data-file-parent" in INDEX
+    # 预览/下载/上传到当前目录走 adapter 真接口
+    assert "A.readFileContent(path)" in INDEX
+    assert "A.downloadFile(path)" in INDEX
+    assert "A.uploadFile(f,fileState.path||undefined)" in INDEX
+    assert "上传到当前目录" in INDEX
+
+
+def test_file_card_legacy_fallback_and_honest_errors():
+    # 无 Space/旧数据：旧账号区口径明示，不造入口
+    assert "后端未下发空间文件区（无所属空间或旧数据），保持旧账号区" in INDEX
+    assert "无空间文件区，旧账号区口径" in INDEX
+    # viewer 共享只读：标注 + 不给上传入口（后端 403 仍是权威）
+    assert "只读成员，只能看和下载，不能上传" in INDEX
+    assert "只读成员，不能上传" in INDEX
+    assert 'st.scope.area==="shared"&&st.scope.space_role==="viewer"' in INDEX
+    # 404 中文如实提示（非成员与不存在同形，不泄漏），原型不造假
+    assert "你不是这个空间的成员" in INDEX
+    assert "原型模式未连接后端，文件区未读取，不显示假数据" in INDEX
+    # p35e 文件搜索带当前 Space 提示
+    assert "A.searchFiles(q,10,curSpaceId())" in INDEX
