@@ -32,7 +32,12 @@
   ``cross_device.device.revoke_denied``，details 无令牌/secret）；
 * 认领配对码 / verify：本机回环或 relay 身份（手机只能经 relay 到达
   网关，relay 侧另有自己的配对与 Cookie；这里是网关侧注册表）；
-* 配对码与 device_secret 明文永不落盘（sha256 哈希），列表永不回哈希。
+* 配对码与 device_secret 明文永不落盘（sha256 哈希），列表永不回哈希；
+* 设备生命周期全审计：配对码生成 / claim 成功与拒绝 / relay 登记 /
+  撤销与拒绝都写 identity 哈希链（details 无码/secret/令牌）；
+* 快照诚实：集合存储异常标 ``available=false`` + 顶层 ``degraded``
+  （版本哈希含可用性，异常空集 ≠ 真空集）；tasks 截断时 ``total``
+  入版本哈希，截断窗外的变化也能被双端感知。
 
 relay 互通（本轮）
 ------------------
@@ -124,16 +129,18 @@ def _is_owner(ctx: Any) -> bool:
     return bool(getattr(ctx, "is_root", False))
 
 
-def _audit_device_revoke(
+def _audit_device_event(
     action: str,
     actor: str,
     target: str,
     outcome: str,
     details: Dict[str, Any],
 ) -> bool:
-    """撤销/拒绝写 identity 哈希链审计；失败只记日志不改判定结果。
+    """设备生命周期事件写 identity 哈希链审计；失败只记日志不改判定。
 
-    details 只放计数与来源，绝不放令牌、device_secret、配对码。
+    覆盖配对码生成 / claim 成功与拒绝 / relay 登记 / 撤销与拒绝，
+    使「谁在何时配了哪台设备」可追溯。details 只放计数、来源与
+    错误码，绝不放令牌、device_secret、配对码明文。
     返回是否真正写入，响应里如实回报 ``audit_recorded``。
     """
     try:
@@ -147,8 +154,12 @@ def _audit_device_revoke(
             details=details,
         ))
     except Exception:  # noqa: BLE001 - 审计不可用不阻断已判定结果
-        logger.warning("device revoke audit failed for %s -> %s", actor, target)
+        logger.warning("device audit failed for %s -> %s", actor, target)
         return False
+
+
+# 旧名保留：撤销路径与既有引用不改名义。
+_audit_device_revoke = _audit_device_event
 
 
 def _drop_inline_relay_device(relay_device_id: str) -> bool:
@@ -239,10 +250,18 @@ def create_pairing_code(
         })
 
     device_registry.mutate(_create)
+    audit_recorded = _audit_device_event(
+        "cross_device.pairing_code.created",
+        ctx.principal,
+        ctx.principal,
+        "allowed",
+        {"via": "workbench", "expires_in": PAIR_CODE_TTL_SECONDS},
+    )
     return {
         "code": code,
         "expires_in": PAIR_CODE_TTL_SECONDS,
         "principal": ctx.principal,
+        "audit_recorded": audit_recorded,
     }
 
 
@@ -301,6 +320,7 @@ def claim_pairing_code(body: PairClaim, request: Request) -> Dict[str, Any]:
             if error:
                 # 已撤销/主体不一致：不烧码、不建第二条记录。
                 outcome["error"] = error
+                outcome["principal"] = entry["principal"]
                 return
         else:
             device = {
@@ -329,6 +349,21 @@ def claim_pairing_code(body: PairClaim, request: Request) -> Dict[str, Any]:
 
     device_registry.mutate(_claim)
     error = outcome.get("error")
+    if error:
+        # claim 拒绝也记审计（猜码/已撤销/主体不一致可追溯）；
+        # details 只有错误码与是否经 relay，绝不放配对码明文。
+        # actor 记配对码主体；码无效时主体未知，记设备主体（开手机
+        # 访问的根账号）使 Owner 在审计子树视图里能看到猜码记录，
+        # details 明示 principal_known=false，不冒充已知主体。
+        known_principal = str(outcome.get("principal") or "")
+        _audit_device_event(
+            "cross_device.device.claim_denied",
+            known_principal or device_principal() or "unknown",
+            relay_device_id or "pairing-code",
+            "denied",
+            {"error_code": str(error), "via_relay": bool(relay_device_id),
+             "principal_known": bool(known_principal)},
+        )
     if error == "device_revoked":
         raise HTTPException(403, detail={
             "code": "device_revoked",
@@ -340,6 +375,17 @@ def claim_pairing_code(body: PairClaim, request: Request) -> Dict[str, Any]:
     if error:
         raise HTTPException(403, detail={"code": "pairing_code_invalid",
                                          "message": "配对码不正确或已失效，请在电脑上重新生成。"})
+    outcome["audit_recorded"] = _audit_device_event(
+        "cross_device.device.claimed",
+        str(outcome.get("principal") or ""),
+        str(outcome.get("device_id") or ""),
+        "allowed",
+        {
+            "source": outcome.get("source") or "",
+            "bound_to_relay": bool(outcome.get("bound_to_relay")),
+            "via_relay": bool(relay_device_id),
+        },
+    )
     return outcome
 
 
@@ -568,6 +614,10 @@ def register_relay_device(body: RelayDeviceRegister, request: Request) -> Dict[s
     outcome: Dict[str, Any] = {}
 
     def _register(data):
+        # 只在新建登记 / 撞已撤销 tombstone 时记审计：换令牌的
+        # 幂等复登记不刷审计链（那是 last_seen 更新，不是新配对）。
+        outcome["existed"] = device_registry.find_by_relay_id(
+            data, body.relay_device_id) is not None
         device = device_registry.register_relay_device(
             data,
             relay_device_id=body.relay_device_id,
@@ -577,7 +627,22 @@ def register_relay_device(body: RelayDeviceRegister, request: Request) -> Dict[s
         outcome["device"] = device_registry.public_device(device)
 
     device_registry.mutate(_register)
-    return {"ok": True, "device": outcome["device"]}
+    device_pub = outcome["device"]
+    audit_recorded = False
+    if not outcome.get("existed") or device_pub.get("revoked"):
+        audit_recorded = _audit_device_event(
+            "cross_device.relay_device.registered",
+            principal,
+            str(device_pub.get("device_id") or body.relay_device_id),
+            "denied" if device_pub.get("revoked") else "allowed",
+            {
+                "via": "relay",
+                "source": device_pub.get("source") or "",
+                "already_revoked": bool(device_pub.get("revoked")),
+            },
+        )
+    return {"ok": True, "device": device_pub,
+            "audit_recorded": audit_recorded}
 
 
 @router.post("/relay-devices/{relay_device_id}/revoke")
@@ -655,8 +720,29 @@ def _version_of(items: List[Dict[str, Any]]) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:32]
 
 
-def _collection(items: List[Dict[str, Any]]) -> Dict[str, Any]:
-    return {"count": len(items), "version": _version_of(items), "items": items}
+def _collection(
+    items: List[Dict[str, Any]],
+    *,
+    available: bool = True,
+    total: Optional[int] = None,
+) -> Dict[str, Any]:
+    """集合版本哈希含可用性与总数：存储异常的空集 ≠ 真空集，
+    截断集合在截断窗外的增减也必须改变版本（不假一致）。"""
+    version = _version_of([{
+        "items": items,
+        "available": bool(available),
+        "total": len(items) if total is None else int(total),
+    }])
+    out: Dict[str, Any] = {
+        "count": len(items),
+        "version": version,
+        "available": bool(available),
+        "items": items,
+    }
+    if total is not None:
+        out["total"] = int(total)
+        out["truncated"] = int(total) > len(items)
+    return out
 
 
 def build_snapshot(ctx: AccountContext) -> Dict[str, Any]:
@@ -697,6 +783,7 @@ def build_snapshot(ctx: AccountContext) -> Dict[str, Any]:
     )
 
     chat_items: Dict[str, Dict[str, Any]] = {}
+    chat_available = True
     try:
         from .chat import get_conversation_store
 
@@ -712,12 +799,15 @@ def build_snapshot(ctx: AccountContext) -> Dict[str, Any]:
                     "archived": bool(row.get("archived")),
                     "updated_at": row.get("updated_at"),
                 }
-    except Exception:  # noqa: BLE001 - 会话库不可用时如实空集，不拖垮快照
+    except Exception:  # noqa: BLE001 - 会话库不可用时标 degraded，不冒充空集
+        logger.warning("cross-device snapshot: chat sessions unavailable")
         chat_items = {}
+        chat_available = False
     chat_sessions = [chat_items[k] for k in sorted(chat_items)]
 
     task_items: List[Dict[str, Any]] = []
     tasks_total = 0
+    tasks_available = True
     try:
         from .task_ledger import get_task_ledger
 
@@ -736,24 +826,34 @@ def build_snapshot(ctx: AccountContext) -> Dict[str, Any]:
             } for t in result.get("items") or []),
             key=lambda x: x["task_id"],
         )
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001 - 任务库不可用时标 degraded，不冒充空集
+        logger.warning("cross-device snapshot: tasks unavailable")
         task_items, tasks_total = [], 0
+        tasks_available = False
 
     collections = {
         "employees": _collection(employees),
         "companies": _collection([companies[k] for k in sorted(companies)]),
         "spaces": _collection(spaces),
-        "chat_sessions": _collection(chat_sessions),
-        "tasks": {**_collection(task_items), "total": tasks_total},
+        "chat_sessions": _collection(chat_sessions, available=chat_available),
+        "tasks": _collection(task_items, available=tasks_available,
+                             total=tasks_total),
     }
+    degraded = sorted(
+        name for name, c in collections.items() if not c["available"]
+    )
     snapshot_version = _version_of([
-        {"name": name, "version": c["version"], "count": c["count"]}
+        {"name": name, "version": c["version"], "count": c["count"],
+         "available": c["available"]}
         for name, c in sorted(collections.items())
     ])
     return {
         "principal": ctx.principal,
         "generated_at": time.time(),
         "snapshot_version": snapshot_version,
+        # 非空 = 有集合读不到：双端版本相同也不代表数据完整，
+        # 调用方必须明示 degraded，不得宣称「已同步一致」。
+        "degraded": degraded,
         "collections": collections,
     }
 
@@ -779,8 +879,15 @@ def version(
         "principal": snap["principal"],
         "generated_at": snap["generated_at"],
         "snapshot_version": snap["snapshot_version"],
+        "degraded": snap["degraded"],
         "collections": {
-            name: {"count": c["count"], "version": c["version"]}
+            name: {
+                "count": c["count"],
+                "version": c["version"],
+                "available": c["available"],
+                **({"total": c["total"], "truncated": c["truncated"]}
+                   if "total" in c else {}),
+            }
             for name, c in snap["collections"].items()
         },
     }

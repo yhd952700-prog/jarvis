@@ -29,6 +29,7 @@
   /* 后端错误信封：detail 可为 {code,message} / 字符串 / 数组（422 校验） */
   function parseError(status, bodyText) {
     var code = "http_" + status, message = "后端返回 HTTP " + status;
+    var currentUpdatedAt = "";
     try {
       var body = JSON.parse(bodyText);
       var d = body && body.detail;
@@ -37,6 +38,11 @@
         var inner = (d.error && typeof d.error === "object") ? d.error : d;
         if (inner.code) code = String(inner.code);
         if (inner.message) message = String(inner.message);
+        /* 409 version_conflict 带 current_updated_at：保留给调用方
+           明示冲突（刷新后再改），不丢弃、不自动覆盖。 */
+        if (inner.current_updated_at) {
+          currentUpdatedAt = String(inner.current_updated_at);
+        }
       } else if (typeof d === "string" && d) {
         message = d;
       } else if (Array.isArray(d) && d.length) {
@@ -49,7 +55,9 @@
       if (body && body.code) code = String(body.code);
       if (body && body.message && typeof d !== "string") message = String(body.message);
     } catch (ignore) { /* 非 JSON 错误体：保留 HTTP 状态文案 */ }
-    return err(code, message, status);
+    var e = err(code, message, status);
+    if (currentUpdatedAt) e.currentUpdatedAt = currentUpdatedAt;
+    return e;
   }
 
   /* 超时 + 外部取消信号（opts.signal，页面「取消」按钮）合并为一个
@@ -178,6 +186,9 @@
       perm: "加载中（权限中心）",
       paused: paused,
       createdAt: bot.created_at ? String(bot.created_at) : "",
+      /* 跨设备乐观并发版本：编辑保存时回传 expected_updated_at，
+         另一端先改过后端回 409 version_conflict，不静默覆盖。 */
+      updatedAt: bot.updated_at ? String(bot.updated_at) : "",
       personality: bot.personality ? String(bot.personality) : "",
       archived: bot.archived === true || bot.archived === 1,
       archivedAt: bot.archived_at ? String(bot.archived_at) : "",
@@ -252,6 +263,11 @@
       body.provider_id = (form.advancedConfig.model_memory &&
         form.advancedConfig.model_memory.provider_id) || null;
     }
+    /* 跨设备冲突：带上打开编辑时读到的 updated_at；期间另一台
+       设备改过，后端 409 version_conflict 原样透传（含
+       current_updated_at），调用方明示冲突、绝不自动覆盖重试。 */
+    var expected = form.expectedUpdatedAt || form.updatedAt;
+    if (expected) body.expected_updated_at = String(expected);
     return request("/v1/workbench/bots/" + enc(agentId), { method: "PATCH", body: body })
       .then(function (data) {
         var e = mapBot(data && data.bot);
@@ -940,8 +956,32 @@
      双端轮询 /version 比 snapshot_version，变了才重拉各集合；
      配对码生成/设备列表/撤销只在本机桌面可用（后端回环门禁）；
      claim 输入配对码在手机（经 relay 转发）与桌面同一界面。 */
+  /* 同步版本探针归一化：snapshotVersion 双端一致才算同数据；
+     degraded 非空 = 有集合读不到（后端存储异常），版本相同也
+     不代表完整，调用方必须明示、不得宣称已同步一致。 */
   function crossDeviceVersion() {
-    return request("/v1/cross-device/version");
+    return request("/v1/cross-device/version").then(function (d) {
+      d = d || {};
+      var collections = {};
+      Object.keys(d.collections || {}).forEach(function (name) {
+        var c = d.collections[name] || {};
+        collections[name] = {
+          count: Number(c.count || 0),
+          version: String(c.version || ""),
+          available: c.available !== false,
+          total: (c.total === undefined || c.total === null)
+            ? null : Number(c.total),
+          truncated: c.truncated === true
+        };
+      });
+      return {
+        principal: String(d.principal || ""),
+        generatedAt: Number(d.generated_at || 0),
+        snapshotVersion: String(d.snapshot_version || ""),
+        degraded: Array.isArray(d.degraded) ? d.degraded.map(String) : [],
+        collections: collections
+      };
+    });
   }
   function crossDeviceSnapshot() {
     return request("/v1/cross-device/snapshot");
