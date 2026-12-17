@@ -16,6 +16,13 @@ and verifies the result component-by-component:
   are appended deterministically (``NATIVE_COMPONENTS`` below, versions
   verified 2026-12-12 against wheel headers + win-binaries assets) so
   the SBOM does not silently omit the only LGPL component (libiconv).
+* ported upstream modules — the five F-line upstreams (Hermes,
+  Paperclip, OpenClaw, Rakazo, OpenMausBot) register each ported
+  module in ``src/integrations/<family>/SBOM-<family>.json``; those
+  files are the source of truth and this script appends one CycloneDX
+  component per module (14 total) deterministically, so regeneration
+  never drops them. ``verify`` fails when any is missing or its
+  upstream-commit version drifts.
 * cross-check — ``uv.lock``: reported, not fatal. The lockfile and the
   compiled requirements currently disagree (packages only in the lock,
   version diffs); that is a pre-existing repo inconsistency, recorded
@@ -73,6 +80,84 @@ NATIVE_COMPONENTS = (
     ("bzip2", "1.0.8", "bzip2-1.0.8",
      "pkg:generic/bzip2@1.0.8", "CPython 3.12.14 runtime"),
 )
+
+
+#: F 线五家上游移植登记（每家一份 per-module SBOM，源文件即真相源）。
+PORTED_UPSTREAM_FAMILIES = (
+    "hermes", "paperclip", "openclaw", "rakazo", "openmausbot",
+)
+
+
+def ported_components() -> list:
+    """CycloneDX components for the 14 ported upstream modules.
+
+    Read from ``src/integrations/<family>/SBOM-<family>.json`` so the
+    root SBOM can never silently drift from the per-family
+    registration (upstream repo/commit, license, feature flag,
+    wiring status). Deterministic order: family order above, then
+    module order as registered.
+    """
+    components = []
+    for family in PORTED_UPSTREAM_FAMILIES:
+        path = (REPO_ROOT / "src" / "integrations" / family
+                / f"SBOM-{family}.json")
+        data = json.loads(path.read_text(encoding="utf-8"))
+        upstream = data["upstream"]
+        repository = str(upstream["repository"])
+        commit = str(upstream["commit"])
+        for module in data["modules"]:
+            jarvis_path = str(module["jarvis_path"])
+            stem = Path(jarvis_path).stem
+            name = f"{family}/{stem}"
+            purl = f"pkg:generic/jarvis-port-{family}-{stem.replace('_', '-')}@{commit}"
+            license_id = str(module.get("license") or upstream["license"])
+            # "Apache-2.0 (enterprise/ carve-out excluded)" 等登记口径
+            # 归一为 SPDX id，carve-out 说明进 properties。
+            spdx = license_id.split(" ", 1)[0]
+            properties = [
+                {"name": "liuhao:ported-from", "value": repository},
+                {"name": "liuhao:upstream-commit", "value": commit},
+                {"name": "liuhao:jarvis-path", "value": jarvis_path},
+                {"name": "liuhao:upstream-paths",
+                 "value": "; ".join(module.get("upstream_paths") or [])},
+                {"name": "liuhao:feature-flag",
+                 "value": str(module.get("feature_flag") or "")},
+                {"name": "liuhao:wiring-status",
+                 "value": str(module.get("wiring_status") or "")},
+                {"name": "liuhao:license-file",
+                 "value": f"src/integrations/{family}/LICENSE.txt"},
+                {"name": "liuhao:notices-file",
+                 "value": f"src/integrations/{family}/THIRD_PARTY_NOTICES.md"},
+            ]
+            if license_id != spdx:
+                properties.append(
+                    {"name": "liuhao:license-note", "value": license_id})
+            notice_file = REPO_ROOT / "src" / "integrations" / family / "NOTICE.txt"
+            if notice_file.is_file():
+                properties.append(
+                    {"name": "liuhao:notice-file",
+                     "value": f"src/integrations/{family}/NOTICE.txt"})
+            components.append({
+                "type": "library",
+                "bom-ref": purl,
+                "name": name,
+                "version": commit,
+                "description": (
+                    f"Ported from {upstream['project']} ({repository}) "
+                    f"as {jarvis_path}; see "
+                    f"src/integrations/{family}/THIRD_PARTY_NOTICES.md"
+                ),
+                "licenses": [{"license": {"id": spdx}}],
+                "externalReferences": [
+                    {"type": "vcs",
+                     "url": f"https://github.com/{repository}"},
+                    {"type": "distribution",
+                     "url": f"https://github.com/{repository}/commit/{commit}"},
+                ],
+                "purl": purl,
+                "properties": properties,
+            })
+    return components
 
 
 def _norm(name: str) -> str:
@@ -152,6 +237,29 @@ def append_native_components(path: Path) -> None:
     )
 
 
+def append_ported_components(path: Path) -> None:
+    """Append the five-upstream ported modules cyclonedx-py cannot see.
+
+    Deterministic and idempotent, same contract as
+    :func:`append_native_components`: existing ported entries are
+    replaced from the per-family SBOM registrations, never duplicated.
+    """
+    data = json.loads(path.read_text(encoding="utf-8"))
+    ported = ported_components()
+    ported_names = {c["name"] for c in ported}
+    components = [
+        c for c in data.get("components") or []
+        if str(c.get("name") or "") not in ported_names
+    ]
+    components.extend(ported)
+    components.sort(key=lambda c: str(c.get("name") or "").lower())
+    data["components"] = components
+    path.write_text(
+        json.dumps(data, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
 def generate(output: Path) -> None:
     """Run cyclonedx-py (requirements input, never an env snapshot)."""
     cmd = [
@@ -172,6 +280,7 @@ def generate(output: Path) -> None:
     if completed.stderr.strip():
         print(completed.stderr.strip(), file=sys.stderr)
     append_native_components(output)
+    append_ported_components(output)
 
 
 def verify(sbom_path: Path) -> int:
@@ -179,9 +288,23 @@ def verify(sbom_path: Path) -> int:
     sbom = sbom_components(sbom_path)
     req = parse_requirements(REQUIREMENTS)
     native = {name: version for name, version, *_ in NATIVE_COMPONENTS}
+    # sbom_components() keys are _norm()-ed (``_`` -> ``-``); match that.
+    ported = {_norm(c["name"]): c["version"] for c in ported_components()}
     errors: list = []
     missing = sorted(set(req) - set(sbom))
-    extra = sorted(set(sbom) - set(req) - set(native))
+    extra = sorted(set(sbom) - set(req) - set(native) - set(ported))
+    ported_missing = sorted(set(ported) - set(sbom))
+    ported_diff = sorted(
+        (name, ported[name], sbom[name])
+        for name in set(ported) & set(sbom)
+        if ported[name] != sbom[name]
+    )
+    if ported_missing:
+        errors.append(
+            f"ported upstream components missing from SBOM: {ported_missing}")
+    if ported_diff:
+        errors.append(
+            f"ported upstream component commit mismatch: {ported_diff}")
     native_missing = sorted(set(native) - set(sbom))
     native_diff = sorted(
         (name, native[name], sbom[name])
@@ -204,13 +327,14 @@ def verify(sbom_path: Path) -> int:
     if version_diff:
         errors.append(f"version mismatch vs requirements.txt: {version_diff}")
     print(f"SBOM components: {len(sbom)}; requirements.txt pinned: {len(req)}; "
-          f"native components: {len(native)}")
+          f"native components: {len(native)}; "
+          f"ported upstream components: {len(ported)}")
     if errors:
         for error in errors:
             print(f"FAIL: {error}", file=sys.stderr)
         return 1
-    print("SBOM matches requirements.txt + native components exactly "
-          "(names + versions).")
+    print("SBOM matches requirements.txt + native + ported upstream "
+          "components exactly (names + versions).")
     # Cross-check vs uv.lock: pre-existing drift, reported not fatal.
     if UV_LOCK.exists():
         lock = parse_uv_lock(UV_LOCK)

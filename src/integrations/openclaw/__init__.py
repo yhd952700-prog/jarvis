@@ -1,11 +1,15 @@
 """OpenClaw ports for Jarvis (F line).
 
-First module: unified channel envelope + session lock, design-ported
-from openclaw/openclaw (MIT). No upstream code was checked out,
-copied, or executed; see THIRD_PARTY_NOTICES.md and
-SBOM-openclaw.json in this package. Behind a feature flag that
-defaults OFF; no real channel is connected and nothing is wired into
-the Runtime main path.
+Modules adapted from openclaw/openclaw (@ 66c4daa, MIT):
+channel_envelope (unified channel envelope + session lock, design
+port), balanced_json and utf16_slice (code-level TypeScript-to-Python
+rewrites from plain-text reading). No upstream code was checked out,
+copied verbatim, or executed; see THIRD_PARTY_NOTICES.md and
+SBOM-openclaw.json in this package. All flags default OFF;
+balanced_json is wired into the planner LLM-output parser
+(src/ai/planner/parser.py, fail-open to the regex path), while
+channel_envelope and utf16_slice remain unwired and no real channel
+is connected.
 """
 
 from .balanced_json import (

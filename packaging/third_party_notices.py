@@ -99,6 +99,28 @@ EMBEDDED_MARKERS: Tuple[str, ...] = (
     "libxml2 2.11.9", "libxslt 1.1.45", "libexslt 0.8.25", "zlib 1.3.2",
 )
 
+#: 第 7 节五家上游移植模块标记（模板手工章节）：任一缺失即构建失败，
+#: 防止模板改版时把五家登记整节丢掉。登记真相源在
+#: src/integrations/<家>/SBOM-<家>.json 与 THIRD_PARTY_NOTICES.md，
+#: 根 SBOM 组件由 scripts/generate_sbom.py 同源生成。
+PORTED_UPSTREAM_MARKERS: Tuple[str, ...] = (
+    "## 7. 上游移植模块",
+    "NousResearch/hermes-agent",
+    "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+    "paperclipai/paperclip",
+    "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+    "openclaw/openclaw",
+    "elie222/rakazo",
+    "milind-soni/OpenMausBot",
+    "src/integrations/hermes/LICENSE.txt",
+    "src/integrations/paperclip/LICENSE.txt",
+    "src/integrations/openclaw/LICENSE.txt",
+    "src/integrations/rakazo/LICENSE.txt",
+    "src/integrations/rakazo/NOTICE.txt",
+    "src/integrations/openmausbot/LICENSE.txt",
+    "src/integrations/openmausbot/NOTICE.txt",
+)
+
 
 class Distribution:
     __slots__ = ("name", "version", "license", "license_files", "home", "dist_info")
@@ -352,6 +374,9 @@ def _validate(text: str, app_dir: Path, items: List[Distribution]) -> None:
     for marker in EMBEDDED_MARKERS:
         if marker not in text:
             problems.append(f"声明中缺少嵌入组件标记：{marker}")
+    for marker in PORTED_UPSTREAM_MARKERS:
+        if marker not in text:
+            problems.append(f"声明中缺少五家上游移植标记：{marker}")
     if problems:
         raise SystemExit("第三方许可声明校验失败：\n  - " + "\n  - ".join(problems))
 

@@ -11,25 +11,31 @@
         "packages/shared/src/validators/budget.ts",
         "packages/shared/src/constants.ts"
       ],
-      "vendored_or_third_party": []
+      "vendored_or_third_party": [],
+      "wired_into": null,
+      "wiring_status": "unwired"
     },
     {
+      "dependencies_introduced": [],
+      "feature_flag": "JARVIS_PAPERCLIP_ACCOUNT_HANDLE_ENABLED (default off)",
       "jarvis_path": "src/integrations/paperclip/account_handle.py",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "TypeScript-to-Python code-level rewrite (not verbatim, no upstream code executed); flag-gated default off, wired (feature/f-wire) into Model Hub account handling (advisory handle + insert guard); secret-validator module not ported, only its semantic constraint carried.",
       "upstream_paths": [
         "packages/shared/src/account-handle.ts"
       ],
       "upstream_tests": [
         "packages/shared/src/account-handle.test.ts"
       ],
-      "license": "MIT",
-      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
-      "feature_flag": "JARVIS_PAPERCLIP_ACCOUNT_HANDLE_ENABLED (default off)",
-      "dependencies_introduced": [],
       "vendored_or_third_party": [],
-      "modifications": "TypeScript-to-Python code-level rewrite (not verbatim, no upstream code executed); flag-gated default off, wired (feature/f-wire) into Model Hub account handling (advisory handle + insert guard); secret-validator module not ported, only its semantic constraint carried."
+      "wired_into": [
+        "src/model_hub/service.py"
+      ],
+      "wiring_status": "wired: Model Hub account handling, advisory handle + insert guard (flag default off, fail-open)"
     }
   ],
-  "note": "Per-module SBOM registration for F-line integration review; merge into the generated CycloneDX SBOM (docs/compliance/sbom-cyclonedx.json) at integration time, do not hand-edit generated inventories.",
+  "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",
   "sbom_entry": "jarvis-f-paperclip-first-module",
   "upstream": {
     "commit": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",

@@ -207,7 +207,9 @@ def test_committed_sbom_contains_google_genai_at_lock_version():
     }
     assert components["google-genai"] == _uv_lock_version("google-genai")
     # SBOM = 发行锁 194 钉 + native 组件 7 项（2026-12-12 LGPL 核实补入
-    # lxml 静态链入 5 项 + 2026-12-13 runtime cpython/bzip2）。
+    # lxml 静态链入 5 项 + 2026-12-13 runtime cpython/bzip2）+ 五家上游
+    # 移植模块 14 项（2026-12-17 并入，登记在
+    # src/integrations/<家>/SBOM-<家>.json，版本 = 上游 commit）。
     expected = dict(_requirements_pins())
     expected.update({
         "libiconv": "1.17.1",
@@ -218,4 +220,13 @@ def test_committed_sbom_contains_google_genai_at_lock_version():
         "cpython": "3.12.14",
         "bzip2": "1.0.8",
     })
+    for family in ("hermes", "paperclip", "openclaw", "rakazo",
+                   "openmausbot"):
+        registration = json.loads(
+            (ROOT / "src" / "integrations" / family
+             / f"SBOM-{family}.json").read_text(encoding="utf-8"))
+        for module in registration["modules"]:
+            stem = Path(module["jarvis_path"]).stem
+            expected[_normalize(f"{family}/{stem}")] = (
+                registration["upstream"]["commit"])
     assert components == expected
