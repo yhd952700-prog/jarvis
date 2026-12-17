@@ -90,6 +90,16 @@ CREATE TABLE IF NOT EXISTS legacy_space_map(
  space_id TEXT NOT NULL REFERENCES company_spaces(space_id),
  company_id TEXT NOT NULL REFERENCES companies(company_id),
  migrated_at REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS file_space_map(
+ owner TEXT NOT NULL,
+ space_id TEXT NOT NULL,
+ area TEXT NOT NULL DEFAULT 'private'
+   CHECK(area IN ('private','shared')),
+ legacy_rel TEXT NOT NULL,
+ new_rel TEXT NOT NULL,
+ manifest TEXT NOT NULL DEFAULT '[]',
+ migrated_at REAL NOT NULL,
+ PRIMARY KEY(owner, space_id, area));
 """
 
 class CompanySpaceStore:
@@ -481,6 +491,9 @@ class CompanySpaceStore:
             try:
                 self._conn.execute("DELETE FROM space_records WHERE space_id=?",(sid,))
                 self._conn.execute("DELETE FROM legacy_space_map WHERE space_id=?",(sid,))
+                # 文件映射随 Space 删行; 磁盘 spaces/<sid>/ 文件区不删
+                # (非破坏: 数据保留待人工处置, 不因删公司丢文件)。
+                self._conn.execute("DELETE FROM file_space_map WHERE space_id=?",(sid,))
                 self._conn.execute("DELETE FROM space_memberships WHERE space_id=?",(sid,))
                 self._conn.execute("DELETE FROM space_audit WHERE space_id=?",(sid,))
                 self._conn.execute("DELETE FROM company_spaces WHERE space_id=?",(sid,))
@@ -510,6 +523,61 @@ class CompanySpaceStore:
     def bot_space_map(self):
         """bot_id -> space_id 全量映射（任务/会话存量回填用）。"""
         return {b["bot_id"]: b["space_id"] for b in self.all_bindings()}
+    # -- file_space_map: 旧 accounts/<owner> -> spaces/<sid>/... 映射 --
+    # 迁移只复制不移动, 映射表是「已迁移」权威标记: 有映射时文件面
+    # 私有根切到 spaces/<sid>/accounts/<owner>, 无映射时旧路径兼容读。
+    # manifest 记录历次复制的相对路径, 回滚据此回拷/核对, 不删旧数据。
+    def get_file_space_map(self, owner, space_id, area="private"):
+        r = self._conn.execute(
+            "SELECT * FROM file_space_map WHERE owner=? AND space_id=? "
+            "AND area=?", (owner, space_id, area)).fetchone()
+        return dict(r) if r else None
+
+    def put_file_space_map(self, owner, space_id, area, legacy_rel,
+                           new_rel, manifest):
+        import json as _json
+        now = time.time()
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO file_space_map VALUES(?,?,?,?,?,?,?) "
+                "ON CONFLICT(owner,space_id,area) DO UPDATE SET "
+                "legacy_rel=excluded.legacy_rel, new_rel=excluded.new_rel, "
+                "manifest=excluded.manifest, "
+                "migrated_at=excluded.migrated_at",
+                (owner, space_id, area, legacy_rel, new_rel,
+                 _json.dumps(sorted(set(manifest)), ensure_ascii=False),
+                 now))
+            self._audit(space_id, "system", "files.migrated",
+                        f"{owner or '(public)'}:{area}")
+            self._conn.commit()
+        return self.get_file_space_map(owner, space_id, area)
+
+    def list_file_space_maps(self, space_id=None):
+        if space_id:
+            rows = self._conn.execute(
+                "SELECT * FROM file_space_map WHERE space_id=? "
+                "ORDER BY owner, area", (space_id,))
+        else:
+            rows = self._conn.execute(
+                "SELECT * FROM file_space_map ORDER BY space_id, owner, area")
+        return [dict(r) for r in rows]
+
+    def delete_file_space_map(self, owner, space_id, area="private"):
+        with self._lock:
+            cur = self._conn.execute(
+                "DELETE FROM file_space_map WHERE owner=? AND space_id=? "
+                "AND area=?", (owner, space_id, area))
+            self._conn.commit()
+        return cur.rowcount > 0
+
+    def list_all_spaces(self):
+        """全部 Space（迁移脚本管理员口径; 网关请求路径不得用它
+        做可见性判定, 那必须走 membership/子树）。"""
+        return [dict(r) for r in self._conn.execute(
+            "SELECT s.*,c.owner,c.name AS company_name FROM company_spaces s "
+            "JOIN companies c ON c.company_id=s.company_id "
+            "ORDER BY s.created_at")]
+
     def unbind_bot(self, bot_id):
         b=self.bot_binding(bot_id)
         if not b: return False
@@ -546,6 +614,11 @@ def _store_if_exists():
             return None
         _store = CompanySpaceStore(p)
         return _store
+
+def company_space_store_if_exists():
+    """公开版 _store_if_exists: 无公司库返回 None, 绝不为一次
+    文件面解析副作用建库（无 Space 部署保持旧账号树口径）。"""
+    return _store_if_exists()
 
 def resolve_bot_space(bot_id):
     """员工 -> space_id；无绑定/无公司库返回 None（无主，不进任何 Space）。

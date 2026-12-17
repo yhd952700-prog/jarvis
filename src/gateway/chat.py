@@ -1583,6 +1583,9 @@ def _validated_attachments(
     * 归属：``accounts/<本人>/`` 恒可；``accounts/<他人>/`` 只有根且在
       其子树内才可；工作区公共区（不带 accounts/ 前缀）只对根开放；
       其余一律按“不存在”处理（不区分无权与没有，不给存在性探针）。
+    * Space：``spaces/<sid>/shared/...`` 本人 membership 可挂，
+      ``spaces/<sid>/accounts/<本人>/...`` 可挂（迁移前回退旧区）；
+      跨 Space 猜 ID、同 Space 他人私有区一律 404。角色服务端推导。
     """
     raw = list(getattr(req, "attachments", None) or [])
     if not raw:
@@ -1609,27 +1612,54 @@ def _validated_attachments(
         if not logical or ".." in logical.split("/"):
             raise HTTPException(status_code=400, detail="附件路径越界，拒绝访问")
         parts = logical.split("/")
-        if len(parts) >= 2 and parts[0] == "accounts":
+        from . import file_space
+
+        parsed = file_space.parse_space_rel(logical)
+        allowed = None
+        inner = logical
+        fallback_allowed = None
+        if parsed is not None:
+            sid, area, owner, inner = parsed
+            if area not in ("shared", "private") or not inner:
+                raise HTTPException(status_code=404, detail="找不到该附件")
+            if file_space.space_role_for(
+                    principal, subtree, is_root, sid) is None:
+                raise HTTPException(status_code=404, detail="找不到该附件")
+            if area == "shared":
+                allowed = file_space.shared_dir(root, sid)
+            else:
+                if owner != principal and not (
+                        is_root and owner in subtree):
+                    raise HTTPException(status_code=404, detail="找不到该附件")
+                allowed, fallback_allowed = file_space.private_root(
+                    root, sid, owner)
+        elif len(parts) >= 2 and parts[0] == "accounts":
             owner = parts[1]
             if owner != principal and not (is_root and owner in subtree):
                 raise HTTPException(status_code=404, detail="找不到该附件")
+            if not file_space.legacy_private_allowed(
+                    principal, subtree, is_root, owner):
+                raise HTTPException(status_code=404, detail="找不到该附件")
+            allowed = os.path.join(root, "accounts", owner)
+            inner = "/".join(parts[2:])
         elif not is_root:
             raise HTTPException(status_code=404, detail="找不到该附件")
         physical = os.path.join(root, *parts)
         # 符号链接包含校验：自己空间里的链接指向他人/工作区外不得挂载。
-        # 包含根按归属收窄（accounts/<owner> 或公共区），不只查工作区根。
+        # 包含根按归属收窄（Space 共享/私有区、accounts/<owner> 或公共区）。
         try:
             from ..ai.workspace import resolve_in_workspace
 
-            if len(parts) >= 2 and parts[0] == "accounts":
-                allowed = os.path.join(root, "accounts", parts[1])
-                physical = resolve_in_workspace("/".join(parts[2:]), allowed)
+            if allowed is not None:
+                physical = resolve_in_workspace(inner, allowed)
+                if not os.path.isfile(physical) and fallback_allowed:
+                    physical = resolve_in_workspace(inner, fallback_allowed)
             else:
                 physical = resolve_in_workspace(logical, root)
                 rel_real = os.path.relpath(
                     physical, os.path.realpath(root)
                 ).replace(os.sep, "/")
-                if rel_real.split("/")[0] in ("accounts", ".data"):
+                if rel_real.split("/")[0] in ("accounts", ".data", "spaces"):
                     raise HTTPException(status_code=404, detail="找不到该附件")
         except HTTPException:
             raise

@@ -699,6 +699,14 @@ def _make_file_write(root: str):
                 rel_path = sanitized
             except WorkspaceViolation:
                 rel_path = sanitized.lstrip("/")
+        if not owner_text and rel_path.replace("\\", "/").lstrip(
+                "/").split("/")[0] == "spaces":
+            # 无 owner 身份无法服务端验 Space 归属，spaces/ 区 fail-closed。
+            return {
+                "success": False,
+                "status": "rejected",
+                "error": "写入 Space 文件区必须带员工归属。",
+            }
         if owner_text:
             # 员工私有边界：带 owner 时最终路径必须落在 accounts/<owner>/
             # 内。path 自带 accounts/<他人>/ 前缀此前不加前缀直写他人
@@ -745,7 +753,49 @@ def _make_file_write(root: str):
                             "error": "不能写入其他账号的私有空间。",
                         }
                     norm = "/".join(nparts[2:])
-            rel_path = f"accounts/{owner_text}/{norm}"
+            # Space 文件区：owner 归属服务端推导（员工绑定优先）。
+            # path 自带 spaces/<sid>/shared/... 须 owner 属该 Space
+            # （viewer 只读拒）；自带他人私有区拒；普通路径落 owner
+            # 主 Space 私有区 spaces/<sid>/accounts/<owner>/，无 Space
+            # 保持旧 accounts/<owner>/（单机/旧部署不变）。
+            from ..gateway import file_space as _file_space
+
+            parsed = _file_space.parse_space_rel(norm)
+            if parsed is not None:
+                sid, area, path_owner, inner = parsed
+                if area not in ("shared", "private") or not inner:
+                    return {
+                        "success": False,
+                        "status": "rejected",
+                        "error": "Space 文件路径无效。",
+                    }
+                if sid not in _file_space.owner_space_ids(owner_text):
+                    return {
+                        "success": False,
+                        "status": "rejected",
+                        "error": "不能写入其他 Space 的文件区。",
+                    }
+                if area == "private" and path_owner != owner_text:
+                    return {
+                        "success": False,
+                        "status": "rejected",
+                        "error": "不能写入其他账号的私有空间。",
+                    }
+                if area == "shared" and _file_space.space_role_for(
+                        owner_text, (owner_text,), False, sid) == "viewer":
+                    return {
+                        "success": False,
+                        "status": "rejected",
+                        "error": "只读成员不能写 Space 共享区。",
+                    }
+                rel_path = norm
+            else:
+                primary = _file_space.primary_space_id(owner_text)
+                if primary:
+                    rel_path = (
+                        f"spaces/{primary}/accounts/{owner_text}/{norm}")
+                else:
+                    rel_path = f"accounts/{owner_text}/{norm}"
 
         result = fs_world.execute(
             WorldRequest(
