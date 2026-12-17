@@ -43,14 +43,14 @@ def test_committed_sbom_is_real_cyclonedx():
     assert "cyclonedx-py" in tool_names
     root = data.get("metadata", {}).get("component", {})
     assert root.get("name") == "jarvis-ai-os"
-    # 196 个 requirements 钉（2026-12-17 P0-2 移除 langfuse 后 197→196；
-    # 此前 pywebpush 链 +3 钉未同步本计数，基线 194 已陈旧）+ 7 个 native 组件：5 个 lxml 静态链入
+    # 200 个 requirements 钉（2026-12-17 打包盘点实测；此前 196 计数
+    # 未随 requirements 增长同步，SBOM 本体已为 221=200+7+14）+ 7 个 native 组件：5 个 lxml 静态链入
     # （libiconv/libxml2/libxslt/libexslt/zlib，2026-12-12 LGPL 核实后
     # 补入）+ cpython/bzip2（runtime 整树随包，2026-12-13 核查后补入，
     # 见 scripts/generate_sbom.py NATIVE_COMPONENTS）+ 14 个五家上游
     # 移植模块组件（Hermes/Paperclip/OpenClaw/Rakazo/OpenMausBot，
     # 2026-12-17 并入根清单，源登记 src/integrations/<家>/SBOM-<家>.json）。
-    assert len(data.get("components", [])) == 217
+    assert len(data.get("components", [])) == 221
     by_name = {c["name"]: c for c in data["components"]}
     assert by_name["libiconv"]["version"] == "1.17.1"
     assert by_name["libxml2"]["version"] == "2.11.9"
@@ -92,5 +92,5 @@ def test_fresh_generation_matches_committed(tmp_path):
 def test_parse_requirements_counts():
     gen = _load_script()
     req = gen.parse_requirements(ROOT / "requirements.txt")
-    assert len(req) == 196
+    assert len(req) == 200
     assert req["fastapi"].startswith("0.162")

@@ -302,6 +302,8 @@ def _stage_linux_app_tree(app_dir: Path, *, version: str, released_at: str) -> D
     # 否则 console-build.json 原样进包会让包字节随时间漂移）+ 契约签章。
     console_src = stage.CANONICAL_CONSOLE_DIST
     console_count = stage._copy_tree(console_src, app_dir / "console")
+    ui2_count = stage.copy_ui2_workbench(app_dir)
+    _log(f"      ui2-workbench -> {ui2_count} 个文件（/ui2 同源挂载）")
     _log(f"      console  -> {console_count} 个文件（来源 {console_src}，正典 dist）")
     meta = console_provenance.write_canonical_dist_metadata(
         app_dir / "console",
