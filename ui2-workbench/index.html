@@ -158,8 +158,13 @@ time{font-size:var(--fs-11);color:var(--ink3);display:block;margin-top:var(--sp-
 .tpl .tav svg,.tpl .tav img{width:100%;height:100%;object-fit:cover;display:block}
 .screen .bigav{width:64px;height:64px;border-radius:var(--rd-20);overflow:hidden;margin:0 auto var(--sp-2);box-shadow:var(--shadow-card)}
 .screen .bigav svg,.screen .bigav img{width:100%;height:100%;display:block;object-fit:cover}
-.toast{position:fixed;left:50%;bottom:84px;box-shadow:var(--shadow-float);transform:translateX(-50%) translateY(16px);background:var(--ink);color:var(--on-ink);padding:var(--sp-3) var(--sp-4);border-radius:var(--rd-12);font-size:var(--fs-13);opacity:0;pointer-events:none;transition:opacity var(--dur-slow) var(--ease-out),transform var(--dur-slow) var(--ease-out);z-index:60;max-width:90vw;text-align:center}
+/* accept2 toast 避让(Hughes 2026-12-17):旧底部 84px 正压输入框/底部按钮。
+   现由 toast() 实测底部控件(composer/手机底栏/模式条/弹窗底钮)顶边动态抬升,
+   此处 bottom 仅为 JS 未跑时的兜底;全程 pointer-events:none 点穿,永不挡点击;
+   限宽 560/限高 4 行截断,长文案按字数延长停留(见 toast())。 */
+.toast{position:fixed;left:50%;bottom:calc(128px + env(safe-area-inset-bottom,0px));box-shadow:var(--shadow-float);transform:translateX(-50%) translateY(8px);background:var(--ink);color:var(--on-ink);padding:var(--sp-3) var(--sp-4);border-radius:var(--rd-12);font-size:var(--fs-13);line-height:var(--lh-normal);opacity:0;pointer-events:none!important;transition:opacity var(--dur-slow) var(--ease-out),transform var(--dur-slow) var(--ease-out);z-index:60;width:max-content;max-width:min(560px,calc(100vw - 32px));max-height:calc(var(--fs-13)*var(--lh-normal)*4 + var(--sp-3));overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;line-clamp:4;word-break:break-word;text-align:center}
 .toast.on{opacity:1;transform:translateX(-50%)}
+body.mobile .toast{max-width:min(402px,calc(100vw - 24px))}
 /* V-6 动效三档 120/180/240ms+ease-out:hover/菜单/抽屉/弹窗全走令牌 */
 .iconbtn,.nav button,.chip,.dacts button,.kindcard .acts button,.tpl button,.modebar button,.send{transition:background-color var(--dur-fast) var(--ease-out),color var(--dur-fast) var(--ease-out)}
 .scrim.on .modal{animation:pop var(--dur) var(--ease-out)}
@@ -536,8 +541,6 @@ body.mobile .phone{height:100dvh}
 body.mobile #ph-detail .ph-comp.open{display:block;position:absolute;left:12px;right:12px;top:64px;z-index:48;max-height:60dvh;overflow-y:auto;box-shadow:var(--shadow-float)}
 body.mobile #ph-detail{position:relative}
 
-.toast{pointer-events:none!important}
-
 /* 手机定版 2026-12-17 Hughes:Grok式 左上设置/右上+/左下应用工具技能 */
 .ph-plus{width:44px;height:44px;flex:none;border:0;border-radius:99px;background:var(--amber);color:#fff;display:grid;place-items:center;cursor:pointer}
 .ph-plus svg{width:22px;height:22px}
@@ -647,7 +650,7 @@ body.desk-empty:not(.mobile) .welcome{padding-top:0}
 </div>
 
 <div class="scrim" id="scrim"><div class="modal" id="modal"></div></div>
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 <div class="modebar"><button id="mbD" class="on" onclick="setMobile(false)">桌面</button><button id="mbM" onclick="setMobile(true)">手机</button></div>
 
 <!-- W4 基线切换：adapter 外置完整版（网关 StaticFiles 整目录挂 /ui2，同源可达；单文件原型模式无 adapter 时页面守卫降级为原型标注，不发请求） -->
@@ -1110,7 +1113,7 @@ function renderChat(){const e=sel==="jarvis"?null:emp(sel);if(sel!=="jarvis"&&!e
 }
 function renderComp(e){$("#compPanel").innerHTML=`
  <div class="comp-h"><div><h2>${e?esc(e.name)+" 的工作空间":"JARVIS 的电脑"}</h2><p>独立工作空间 · 与其他员工隔离</p></div><span class="off-badge">未连接</span></div>
- <div class="screen"><div>${e?`<div class="bigav av-anim-${statusOf(e)}">${avatarIMG(e)}</div>`:`<img loading="lazy" decoding="async" src="${EGG}" alt="">`}<b>未连接真实电脑</b><p>连接后显示真实画面 · 原型不放假画面</p></div></div>
+ <div class="screen" tabindex="0" role="button" aria-label="展开或收起电脑区"><div>${e?`<div class="bigav av-anim-${statusOf(e)}">${avatarIMG(e)}</div>`:`<img loading="lazy" decoding="async" src="${EGG}" alt="">`}<b>未连接真实电脑</b><p>连接后显示真实画面 · 原型不放假画面</p></div></div>
  ${e?`<div class="detail"><h4>员工资料</h4>
   <div class="row"><span>头像</span><b>${advCfgOf(e).identity.collaboration_role==="chief"?"JARVIS 本体":"吉祥物家族 · "+avatarName(e)}</b></div><div class="row"><span>职位</span><b>${esc(e.role)}</b></div><div class="row"><span>部门</span><b>${esc(e.dept)}</b></div>
   <div class="row"><span>汇报对象</span><b>${esc(bossName(e))}</b></div><div class="row"><span>当前模型（来源）</span><b>${esc(modelDisplay(e.model))}</b></div>
@@ -2048,7 +2051,7 @@ function appsHTML(){const conn=APPS.filter(a=>appStatus(a)[1]).length;
  const card=a=>{const st=appStatus(a);const c=LIVE?liveApps.map[a[0]]:null;
   const ownCtl=(st[1]&&c&&c.source==="connection_center")?`<span style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">${ownBadgeHTML(c.ownership)}${ownPickHTML("app-own-"+a[0],ownNorm(c.ownership).spaceId,"连接归属空间")}<button class="chip" onclick="setAppOwnership('${a[0]}')">改归属</button></span>`
    :(st[1]&&c?ownBadgeHTML(c.ownership):"");
-  return `<div class="app-card">${appIcon(a)}<div class="tx"><b>${esc(a[1])}</b><small>${esc(a[3])}</small></div><span class="vault-badge ${st[1]?"ok":""}">${st[0]}</span>${ownCtl}<button class="chip" onclick="toast('${st[1]?"已连接，在权限里管理员工可用范围":"未接通：正式版走官方授权连接，不摆假连接"}')">${st[1]?"管理":"连接"}</button></div>`};
+  return `<div class="app-card tap-card" title="点卡片与点「${st[1]?"管理":"连接"}」相同">${appIcon(a)}<div class="tx"><b>${esc(a[1])}</b><small>${esc(a[3])}</small></div><span class="vault-badge ${st[1]?"ok":""}">${st[0]}</span>${ownCtl}<button class="chip tap-main" onclick="toast('${st[1]?"已连接，在权限里管理员工可用范围":"未接通：正式版走官方授权连接，不摆假连接"}')">${st[1]?"管理":"连接"}</button></div>`};
  const rec=APPS.filter(a=>a[5]);
  const sec=(key,title,items,limit,total)=>{if(!items.length)return"";const shown=items.slice(0,limit);
   return `<div class="app-sec-h" data-app-head="${key}"><div class="k">${esc(title)}</div>${(total==null?items.length:total)>shown.length?`<button class="app-more" onclick="openAppPage('${key}')">查看全部</button>`:""}</div><div class="app-grid" data-app-sec="${key}">${shown.map(card).join("")}</div>`};
@@ -2478,7 +2481,16 @@ function testProvider(id){const p=providers.find(x=>x.provider_id===id);if(!p)re
 function toggleProvider(id){const p=providers.find(x=>x.provider_id===id);if(!p)return;
  p.connection_state=p.connection_state==="disabled"?"not_connected":"disabled";p.error=null;saveProviders();renderModels()}
 function removeProvider(id){providers=providers.filter(x=>x.provider_id!==id);saveProviders();renderModels();toast("供应商已删除（原型数据）")}
-function toast(t){const el=$("#toast");if(el.classList.contains("on")&&el.textContent===t)return; /* logic12-6: 同文案反复触发不续命,防挂住 */el.textContent=t;el.classList.add("on");el.style.pointerEvents="auto";el.onclick=()=>{clearTimeout(el._t);el.classList.remove("on")};clearTimeout(el._t);el._t=setTimeout(()=>el.classList.remove("on"),2600)}
+/* accept2 toast 自动避让:实测当前可见底部控件顶边,toast 抬到其上方 12px,
+   桌面(composer/模式条/左栏底)与手机(输入框/底栏)同一算法、各自实测不串;
+   弹窗打开时避弹窗底钮。点穿由 CSS pointer-events:none!important 保证,
+   旧 JS 把点穿改回可点+点按关闭与之矛盾且会挡输入,已删。 */
+function toastPlace(){const el=$("#toast");if(!el)return;const vh=window.innerHeight;let clear=12;
+ document.querySelectorAll(".composer,.ph-bottom,.modebar,.side-acct,.modal-foot,.modal .acts").forEach(n=>{const r=n.getBoundingClientRect();if(r.height>0&&r.width>0&&r.top<vh&&r.bottom>vh-4)clear=Math.max(clear,vh-r.top+12)});
+ clear=Math.min(clear,Math.max(12,vh-176));el.style.bottom=clear+"px";
+ el.style.maxHeight=Math.max(56,Math.min(vh-clear-72,90))+"px"}
+function toast(t){const el=$("#toast");if(el.classList.contains("on")&&el.textContent===t){toastPlace();return} /* logic12-6: 同文案反复触发不续命,防挂住;但重测避让(切视图后底部控件高度变) */el.textContent=t;toastPlace();el.classList.add("on");clearTimeout(el._t);clearInterval(el._placeT);el._placeT=setInterval(()=>{if(el.classList.contains("on"))toastPlace();else clearInterval(el._placeT)},250);const ms=Math.min(6000,2600+Math.max(0,String(t).length-40)*40);el._t=setTimeout(()=>{el.classList.remove("on");clearInterval(el._placeT)},ms)}
+window.addEventListener("resize",()=>{const el=$("#toast");if(el&&el.classList.contains("on"))toastPlace()});
 function setMobile(m){const was=document.body.classList.contains("mobile");document.body.classList.toggle("mobile",m);$("#mbD").classList.toggle("on",!m);$("#mbM").classList.toggle("on",m);
  if(was!==m){/* 切端清非当前端设置/org 残留(已填密钥/旧组织图不跨端同驻);当前端若在设置/org 页由下方路由同步重渲 */const _sw=$(m?"#settingsWrap":"#phSettings"),_ow=$(m?"#orgWrap":"#phOrgWrap");if(_sw)_sw.innerHTML="";if(_ow)_ow.innerHTML=""}
  if(was!==m){/* 切端路由同步:桌面 view <-> 手机 phView 同名直映,chat 结合选中员工 */
@@ -2665,11 +2677,11 @@ async function liveDecideDraft(id,ok){if(liveDrafts.busyId)return;liveDrafts.bus
   liveDrafts.busyId="";await liveLoadDrafts(true);if(typeof liveRefreshApprovals==="function")liveRefreshApprovals(false);
  }catch(e){liveDrafts.busyId="";toast("草稿处置失败："+JarvisAdapter.errorText(e));renderSkills()}}
 function skillsHTML(){const all=[...BUILTIN_SKILLS,...customSkills()];const list=all.filter(x=>(skillCat==="全部"||x[1]===skillCat)&&(!skillQ||(x[0]+x[1]+x[2]).toLowerCase().includes(skillQ)));
- const approvedCards=(LIVE?liveDrafts.approved:[]).filter(s=>!all.some(x=>x[0]===s.name)&&(!skillQ||String(s.name+" "+(s.description||"")).toLowerCase().includes(skillQ))).map(s=>`<div class="app-card"><div class="tx"><b>${esc(s.name)}</b><small>自写技能 · ${esc(s.description||"已批准注册")}</small></div><span class="vault-badge ok">默认可用</span></div>`).join("");
+ const approvedCards=(LIVE?liveDrafts.approved:[]).filter(s=>!all.some(x=>x[0]===s.name)&&(!skillQ||String(s.name+" "+(s.description||"")).toLowerCase().includes(skillQ))).map(s=>`<div class="app-card tap-card" tabindex="0" role="button" aria-label="${esc(s.name)}，自写技能，默认可用，查看说明" data-toast="${esc(s.name)}：自写技能 · ${esc(s.description||"已批准注册")}（默认可用，员工高级设置里可关）"><div class="tx"><b>${esc(s.name)}</b><small>自写技能 · ${esc(s.description||"已批准注册")}</small></div><span class="vault-badge ok">默认可用</span></div>`).join("");
  return draftSectionHTML()+`<div class="set-row" style="max-width:980px"><div class="tx"><b>共 ${all.length+(LIVE?liveDrafts.approved.filter(s=>!all.some(x=>x[0]===s.name)).length:0)} 个技能</b><small>新加的技能自动出现在员工高级设置，默认可用</small></div><button class="chip primary" onclick="openAddSkill()">＋ 添加技能</button></div>
  <input class="app-search" placeholder="搜索技能" value="${esc(skillQ)}" oninput="skillQ=this.value.toLowerCase();renderSkills(true)">
  <div class="app-cats">${SKILL_CATS.map(c=>`<button class="app-cat ${c===skillCat?(c==="全部"?"on on-all":"on"):""}" aria-pressed="${c===skillCat}" onclick="skillCat='${c}';renderSkills()">${c}</button>`).join("")}</div>
- ${(list.length||approvedCards)?`<div class="app-grid">${list.map((x,xi)=>`<div class="app-card">${SKILL_MASCOT[x[0]]!=null?mascotIco(x[0],SKILL_MASCOT,xi):autoMascotIco(x[0],x[1],"skill",x[3])}<div class="tx"><b>${esc(x[0])}</b><small>${esc(x[1])} · ${esc(x[2])}</small></div><span class="vault-badge ok">默认可用</span></div>`).join("")}${approvedCards}</div>`:`<p class="sub">没有匹配的技能</p>`}`}
+ ${(list.length||approvedCards)?`<div class="app-grid">${list.map((x,xi)=>`<div class="app-card tap-card" tabindex="0" role="button" aria-label="${esc(x[0])}，${esc(x[1])}，默认可用，查看说明" data-toast="${esc(x[0])}：${esc(x[1])} · ${esc(x[2])}（默认可用，员工高级设置里可关）">${SKILL_MASCOT[x[0]]!=null?mascotIco(x[0],SKILL_MASCOT,xi):autoMascotIco(x[0],x[1],"skill",x[3])}<div class="tx"><b>${esc(x[0])}</b><small>${esc(x[1])} · ${esc(x[2])}</small></div><span class="vault-badge ok">默认可用</span></div>`).join("")}${approvedCards}</div>`:`<p class="sub">没有匹配的技能</p>`}`}
 function renderSkills(keepFocus){if(LIVE&&!liveDrafts.loaded&&!liveDrafts.loading)liveLoadDrafts(false);const h=skillsHTML();const _t=document.body.classList.contains("mobile")?$("#phSkills"):$("#skillsWrap");if(_t)_t.innerHTML=h;
  if(keepFocus){const inp=document.querySelector(document.body.classList.contains("mobile")?"#phSkills .app-search":"#skillsWrap .app-search");if(inp){inp.focus();inp.setSelectionRange(inp.value.length,inp.value.length)}}}
 /* 工具:员工干活的手段;与 Skills(本事)/连接应用(账号)并列,新工具接入后自动出现 */
@@ -2686,7 +2698,7 @@ function allTools(){return [...TOOLS,...customTools()]}
 function toolsHTML(){const list=allTools().filter(x=>!toolQ||(x[0]+x[1]+x[2]).toLowerCase().includes(toolQ));
  return `<div class="set-row" style="max-width:980px"><div class="tx"><b>共 ${allTools().length} 个工具</b><small>已接通的工具员工默认可用；新工具需后端接入后才可用，登记不等于可用</small></div><button class="chip primary" onclick="openAddTool()">＋ 接入工具</button></div>
  <input class="app-search" placeholder="搜索工具" value="${esc(toolQ)}" oninput="toolQ=this.value.toLowerCase();renderTools(true)">
- ${list.length?`<div class="app-grid">${list.map((x,xi)=>`<div class="app-card">${TOOL_MASCOT[x[0]]!=null?mascotIco(x[0],TOOL_MASCOT,xi):autoMascotIco(x[0],x[1],"tool",x[7])}<div class="tx"><b>${esc(x[0])}</b><small>${esc(x[1])} · ${esc(x[2])}</small></div><span class="vault-badge ${x[6]?"ok":""}">${x[6]?"默认可用":"未接通"}</span></div>`).join("")}</div>`:`<p class="sub">没有匹配的工具</p>`}`}
+ ${list.length?`<div class="app-grid">${list.map((x,xi)=>`<div class="app-card tap-card" tabindex="0" role="button" aria-label="${esc(x[0])}，${esc(x[1])}，${x[6]?"默认可用":"未接通"}，查看说明" data-toast="${esc(x[0])}：${esc(x[1])} · ${esc(x[2])}（${x[6]?"已接通，员工默认可用":"未接通，登记不等于可用，需后端真正接入"}）">${TOOL_MASCOT[x[0]]!=null?mascotIco(x[0],TOOL_MASCOT,xi):autoMascotIco(x[0],x[1],"tool",x[7])}<div class="tx"><b>${esc(x[0])}</b><small>${esc(x[1])} · ${esc(x[2])}</small></div><span class="vault-badge ${x[6]?"ok":""}">${x[6]?"默认可用":"未接通"}</span></div>`).join("")}</div>`:`<p class="sub">没有匹配的工具</p>`}`}
 function renderTools(keepFocus){const h=toolsHTML();const _t=document.body.classList.contains("mobile")?$("#phTools"):$("#toolsWrap");if(_t)_t.innerHTML=h;
  if(keepFocus){const inp=document.querySelector(document.body.classList.contains("mobile")?"#phTools .app-search":"#toolsWrap .app-search");if(inp){inp.focus();inp.setSelectionRange(inp.value.length,inp.value.length)}}}
 function openAddSkill(){icoSeed=0;$("#modal").innerHTML=`<h3>添加技能</h3><p class="sub">加好后员工默认可用，可在高级设置关个别。</p>
@@ -3785,7 +3797,9 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
 
 <style>
 /* audit-fix3: create modal validation feedback (Hughes freeze-feel fix) */
-.toast{z-index:200 !important;bottom:auto;top:18px}
+/* accept2:只留 z-index 在弹窗之上;旧 bottom:auto;top:18px 盖顶栏按钮,已删,
+   位置改 toast() 动态避让底部控件(见主样式 .toast) */
+.toast{z-index:200 !important}
 .field-err{border:2px solid #c0392b !important;outline:2px solid rgba(192,57,43,.25)}
 .field-err-msg{color:#c0392b;font-size:13px;margin:4px 0 8px;font-weight:600}
 .btn-p.need-fill{opacity:.55}
@@ -4613,5 +4627,54 @@ body.mobile .modal{padding:var(--sp-3)}
 .bc-drawer .bc-dacts{grid-template-columns:1fr 1fr 1fr}
 .dacts{display:grid;grid-template-columns:1fr 1fr 1fr}
 </style>
+<style>
+/* accept2 卡片点击反应(Hughes 2026-12-17):可点击卡/行/钮统一
+   cursor:pointer + :active 按压(缩放+底色) + :focus-visible 焦点环;
+   不可点击卡(.card/.kindcard 非折叠/.disc-item/.set-row 本体)不加,免假可点。
+   应用卡整卡点=卡内主钮(键盘走主钮,不嵌套 role=button);
+   技能/工具卡无内钮,整卡 role=button 点开真实说明 toast。 */
+button:not(:disabled),summary,.tap-card,.comp .screen,label.chip{cursor:pointer}
+button:disabled{cursor:not-allowed}
+button:not(:disabled),summary,.tap-card,.comp .screen{transition:transform var(--dur-fast) var(--ease-out),background-color var(--dur-fast) var(--ease-out),border-color var(--dur-fast) var(--ease-out)}
+button:not(:disabled):active{transform:scale(.97)}
+/* 大行/大卡只微缩,免整行跳动;底色给按压确认 */
+.bot:not(:disabled):active,.ph-set-entry:active,.nav button:active,.tpl button:active,.ppick-btn:active,.ppick-opt:active,.grp-h:active,.roster-more:active{transform:scale(.99);background:var(--surface-selected)}
+.node:not(:disabled):active,.stage-emp:not(:disabled):active,.tap-card:active,.comp .screen:active{transform:scale(.98)}
+.app-card.tap-card:active{background:var(--surface-selected)}
+.btn-p:not(:disabled):active,.btn-g:not(:disabled):active,.mh-main-btn:not(:disabled):active,.kindcard .acts button:not(:disabled):active,.dacts button:not(:disabled):active,.bc-dacts button:not(:disabled):active{transform:scale(.98)}
+.iconbtn:not(:disabled):active,.send:not(:disabled):active,.apps-btn:not(:disabled):active,.ph-plus:active,.ph-set-btn:active,.attach-btn:not(:disabled):active,.comp-btn:not(:disabled):active,.side-brand:not(:disabled):active{transform:scale(.92)}
+.chip:not(:disabled):active,.app-cat:not(:disabled):active,.set-tab:not(:disabled):active,.quick button:not(:disabled):active,.skill-chips button:not(:disabled):active,.perm-act:not(:disabled):active,.avopt:not(:disabled):active,.modebar button:active,.ph-more-pop button:active,.attach-menu button:active,.ctxmenu button:active,.menu-pop .nav button:active{transform:scale(.95)}
+summary:active{background:var(--surface-selected);border-radius:var(--rd-8)}
+.roster-edge:not(:disabled):active{transform:translateY(-50%) scale(.95)}
+@media(hover:hover){.tap-card:hover{border-color:var(--amber2);background:var(--paper)}}
+button:focus-visible,summary:focus-visible,.tap-card:focus-visible,.comp .screen:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--focus-ring,var(--amber));outline-offset:2px}
+.bot:focus-visible,.ph-set-entry:focus-visible,.nav button:focus-visible{outline-offset:-2px}
+@media(prefers-reduced-motion:reduce){button:not(:disabled):active,summary:active,.tap-card:active,.comp .screen:active{transform:none}}
+</style>
+<script>
+/* accept2 tap-card 激活:应用卡点空白处=点卡内主钮(内钮/下拉/输入各自处理,不劫持);
+   技能/工具卡点开 data-toast 真实说明;键盘 Enter/空格同效。 */
+(function(){
+ function activate(card){
+  var main=card.querySelector(".tap-main");
+  if(main){main.click();return}
+  var msg=card.getAttribute("data-toast");
+  if(msg&&window.toast)toast(msg);
+ }
+ document.addEventListener("click",function(e){
+  var card=e.target.closest?e.target.closest(".tap-card"):null;
+  if(!card)return;
+  if(e.target.closest("button,a,select,input,label,summary,textarea"))return;
+  activate(card);
+ });
+ document.addEventListener("keydown",function(e){
+  if(e.key!=="Enter"&&e.key!==" ")return;
+  var t=e.target;
+  if(!t||!t.classList)return;
+  if(t.classList.contains("tap-card")){e.preventDefault();activate(t)}
+  else if(t.classList.contains("screen")&&t.closest(".comp")){e.preventDefault();t.click()}
+ });
+})();
+</script>
 </body>
 </html>
