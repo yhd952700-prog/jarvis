@@ -209,13 +209,21 @@ class ModelHubService:
         # never renames, normalises, or rejects an existing account, and
         # flag off (default) the public view is byte-identical to before;
         # rollback = unset the env var.
-        from src.integrations.paperclip.account_handle import (
-            account_handle_enabled,
-            to_account_handle,
-        )
+        # F-soak hardening: fail open (field simply absent) on any port
+        # error, including import failure -- listing accounts must never
+        # break because an advisory port did.
+        try:
+            from src.integrations.paperclip.account_handle import (
+                account_handle_enabled,
+                to_account_handle,
+            )
 
-        if account_handle_enabled():
-            public["account_handle"] = to_account_handle(account["account_id"])
+            if account_handle_enabled():
+                public["account_handle"] = to_account_handle(
+                    account["account_id"]
+                )
+        except Exception:  # noqa: BLE001 - advisory port; view stands
+            public.pop("account_handle", None)
         return public
 
     def _provider_public(self, provider: Dict[str, Any]) -> Dict[str, Any]:
@@ -411,12 +419,25 @@ class ModelHubService:
         # the credential_ref secret key must be handle-safe, fail-closed
         # before any row/secret exists. Generated ids already satisfy
         # this; the guard pins the invariant if id generation changes.
-        from src.integrations.paperclip.account_handle import (
-            account_handle_enabled,
-            to_account_handle,
-        )
+        # F-soak hardening: a port error (including import failure)
+        # falls back to pre-wire creation -- the guard is an invariant
+        # pin on generated ids, not a reason to break account creation
+        # when the optional port itself is broken. A definite unsafe
+        # verdict still fails closed below.
+        handle_unsafe = False
+        try:
+            from src.integrations.paperclip.account_handle import (
+                account_handle_enabled,
+                to_account_handle,
+            )
 
-        if account_handle_enabled() and to_account_handle(account_id) is None:
+            handle_unsafe = bool(
+                account_handle_enabled()
+                and to_account_handle(account_id) is None
+            )
+        except Exception:  # noqa: BLE001 - optional port; pre-wire stands
+            handle_unsafe = False
+        if handle_unsafe:
             raise ValidationError(
                 "生成的账号 id 不是安全的 account handle，已拒绝创建",
                 code="account_handle_unsafe",

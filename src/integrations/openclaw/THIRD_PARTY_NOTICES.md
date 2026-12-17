@@ -93,3 +93,7 @@ SOFTWARE.
   still default OFF, rollback = unset it. channel_envelope and
   utf16_slice remain unwired. License/NOTICE/SBOM unchanged; no new
   dependencies.
+- Soak (feature/f-soak): planner wiring walks balanced fragments to
+  the first that parses as a JSON object (prose braces no longer win
+  over the plan) and fails open to the regex path on any port error;
+  flag still default OFF.

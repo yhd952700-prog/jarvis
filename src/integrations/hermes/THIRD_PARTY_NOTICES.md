@@ -84,3 +84,16 @@ reuse Nous Research's registered client credentials.
   JARVIS_HERMES_SKILL_DRAFT_ENABLED still default OFF, rollback = unset
   it. Draft creation/approval and bounded_memory remain unwired.
 - License/NOTICE/SBOM unchanged; no new dependencies.
+
+## Soak (feature/f-soak)
+
+- text_sanitize.py terminal wiring now also strips Unicode TAG / bidi
+  controls and fails open to pre-wire text on any port error; flag
+  still default OFF.
+- skill_draft.py preview scan fails open (field absent) on any port
+  error; flag still default OFF.
+- bounded_memory.py content scan wired into account-memory
+  write/patch responses as advisory hermes_memory_finding, flag
+  JARVIS_HERMES_MEMORY_ENABLED still default OFF, rollback = unset it,
+  port errors fail open. The bounded store remains unwired.
+- License/NOTICE unchanged; no new dependencies.
