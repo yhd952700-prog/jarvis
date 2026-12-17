@@ -722,6 +722,25 @@ class MultiAgentTeam:
                     tokens_used=int(tokens) if isinstance(tokens, int) else None,
                     tokens_estimated=not isinstance(tokens, int),
                 )
+                # 技能草稿自动产出：任务已落 done 之后才触发，flag
+                # 默认关；入口永不抛异常，失败不影响任务结果。
+                try:
+                    from src.gateway.skill_draft_auto import (
+                        on_skill_draft_event,
+                    )
+
+                    on_skill_draft_event(
+                        "team_task_completed",
+                        task_title=task,
+                        result_text=result_text,
+                        status="completed",
+                        source_id=task_id,
+                        role=role.value,
+                        submitted_by=target,
+                        employee_id=target,
+                    )
+                except Exception:  # noqa: BLE001 - 自动产出不拖垮派活
+                    pass
                 # 队员这次真干完了 = 模型已配置的真实证据：解除此前
                 # 「没有配置模型」留下的 blocked scope（同 task_id
                 # 发 dependency.resolved），不让吉祥物永久受阻。
