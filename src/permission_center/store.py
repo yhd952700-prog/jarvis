@@ -36,6 +36,8 @@ DB_FILENAME = "permission_center.db"
 #: 证据，终态行总量上限 10000（超限删最旧）；claimed（待批/在途
 #: 占位）与 finalized 执行窗内（在途）永不删。env 覆盖见
 #: claim_sweeper（JARVIS_CLAIM_RETENTION*）。
+# 注（o-observ 2026-12-17）：30 天/10000 默认值未与 Hughes 确认，
+# 勿擅改；确认前只作现行工程默认，env 可调。
 DEFAULT_CLAIM_RETENTION_DAYS = 30.0
 DEFAULT_CLAIM_RETENTION_MAX_ROWS = 10000
 
@@ -47,6 +49,8 @@ DEFAULT_CLAIM_RETENTION_MAX_ROWS = 10000
 #: env 覆盖见 claim_sweeper（JARVIS_AUDIT_RETENTION*，下限
 #: 30 天/1000 行防误设）。注意 kernels/audit 哈希链审计不在
 #: 本策略内（防篡改链永不删，见 gateway/audit.py）。
+# 注（o-observ 2026-12-17）：180 天/100000 默认值未与 Hughes
+# 确认，勿擅改；确认前只作现行工程默认，env 可调。
 DEFAULT_AUDIT_RETENTION_DAYS = 180.0
 DEFAULT_AUDIT_RETENTION_MAX_ROWS = 100000
 

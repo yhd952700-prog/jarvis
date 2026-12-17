@@ -40,6 +40,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
+import time
 from typing import Any, Dict, Optional
 
 logger = logging.getLogger(__name__)
@@ -141,6 +142,7 @@ class ClaimSweeper:
         self._lock = threading.Lock()
         self.last_result: Dict[str, Any] = {}
         self.sweep_count = 0
+        self._last_logged_audit_over_cap = 0
 
     def sweep_once(self) -> Dict[str, Any]:
         """扫一轮：限批回收过期 claimed 直到不满批或达轮上限。
@@ -148,7 +150,13 @@ class ClaimSweeper:
         返回 {released, finalized_expired, batches}；finalized_expired
         仅观测计数，绝不回收。异常向上抛由调用方记类型（run 循环
         内吞掉继续下一轮；手动调用可感知失败）。
+
+        可观测（o-observ）：有实际回收/清理才打一行 INFO（只记
+        计数/耗时/批次，绝不记 claim/request id 或明文）；零动作
+        一轮不打——周期默认 30s，零轮打行约 2880 行/天纯刷屏。
+        audit_over_cap>0 无可删时只在数值变化时打一行观测。
         """
+        started = time.monotonic()
         released = 0
         batches = 0
         for _ in range(self._max_rounds):
@@ -212,12 +220,25 @@ class ClaimSweeper:
             result["audit_purge_error"] = audit_purge_error
         self.last_result = result
         self.sweep_count += 1
+        duration_ms = int((time.monotonic() - started) * 1000)
+        result["duration_ms"] = duration_ms
         if released or purged or audit_purged:
             logger.info(
                 "approval claim sweep released=%d purged=%d "
-                "audit_purged=%d finalized_expired=%d",
-                released, purged, audit_purged,
-                result["finalized_expired"])
+                "audit_purged=%d audit_over_cap=%d "
+                "finalized_expired=%d batches=%d duration_ms=%d",
+                released, purged, audit_purged, audit_over_cap,
+                result["finalized_expired"], batches, duration_ms)
+            self._last_logged_audit_over_cap = audit_over_cap
+        elif audit_over_cap != self._last_logged_audit_over_cap:
+            # over_cap 只观测不删未过期行；数值变化才打一行，
+            # 持续超限不每轮刷屏，回到 0 也留一行收尾。
+            logger.info(
+                "approval claim sweep audit_over_cap=%d "
+                "audit_purged=0 duration_ms=%d "
+                "(observation only, unexpired rows kept)",
+                audit_over_cap, duration_ms)
+            self._last_logged_audit_over_cap = audit_over_cap
         return result
 
     def _run(self) -> None:
@@ -242,6 +263,9 @@ class ClaimSweeper:
                 target=self._run, name="jarvis-claim-sweeper",
                 daemon=True)
             self._thread.start()
+            logger.info(
+                "approval claim sweeper started interval_s=%.1f",
+                self._interval)
             return True
 
     def stop(self, timeout: float = 5.0) -> None:
