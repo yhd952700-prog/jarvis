@@ -42,6 +42,14 @@ consoleos 线删除；console-src 无集中写入口，写调用散在各页内�
   可选字段的端点（例行程序创建、Bot 创建、聊天等）：前端只发它负责的那部分，
   但发的每个键后端必须认识、必填的必须发。多出来的键 → 后端要么 422、要么
   静默忽略（都要暴露）；少发的必填键 → 该能力不可达。
+  归属字段（``space_id``/``company_id``/``agent_id``）同属此档（o 批定性）：
+  连接中心 connect/visible-bots 与保险库 entries 的归属字段全为可选，
+  省略语义由后端定死（connect 全省略=PRESERVE 保留归属、visible-bots
+  省略按条目归属解析、vault PATCH 不带 ``space_id`` 保持原归属）；
+  console-src 旧控制台无空间选择器/归属状态、无真值可带，填 ``null``/``""``
+  反而有害（vault PATCH 带 ``space_id`` 即解绑回 global_legacy）。
+  归属选择 UI 在 ui2-workbench，不在本门扫描面；旧控制台若加归属
+  选择器，相关调用点须改回 ``exact`` 并带真值。
 * ``empty``：前端发空体 ``{}`` 或无体；有模型时要求模型无必填字段（空体可被
   接受），无模型时只要求路由存在。
 * ``dynamic``：请求体是先拼后发的变量对象（如例行程序改时间窗：只发改了的
@@ -508,6 +516,9 @@ def _resolve(method: str, path_template: str) -> tuple:
 #: 新增写调用而不登记，对照表覆盖测试即变红；改前端键而不改表，钉死测试即变红。
 #: E24 (2026-12-11) 按扫描实数全量重登记：111 调用点（原表 62，
 #: 新增 55、失效 6）；每条档位经 _check_entry 对后端模型实测后写入。
+#: o 批：ConnectionsPage 三 connect + visible-bots、VaultSection
+#: entries POST/PATCH 共 6 点 exact->subset（归属可选字段，理由见
+#: 文件头 subset 判据）；与同页 oauth/start 既有 subset 口径一致。
 WRITE_CALLS: dict[Site, str] = {
     (('auth.ts', 'POST', '/v1/auth/lock', 'empty', frozenset())): 'empty',
     (('auth.ts', 'POST', '/v1/auth/local-session', 'json', frozenset({'client'}))): 'exact',
@@ -538,10 +549,10 @@ WRITE_CALLS: dict[Site, str] = {
     (('pages/Computers.tsx', 'POST', '/v1/desktop-control/sessions/${encodeURIComponent(selId)}/close', 'empty', frozenset())): 'empty',
     (('pages/ConnectionsPage.tsx', 'POST', '/v1/connection-center/${encodeURIComponent(serviceId)}/oauth/start', 'json', frozenset({'redirect_uri'}))): 'subset',
     (('pages/ConnectionsPage.tsx', 'POST', '/v1/connection-center/${encodeURIComponent(serviceId)}/revoke', 'none', frozenset())): 'empty',
-    (('pages/ConnectionsPage.tsx', 'POST', '/v1/connection-center/notion/connect', 'json', frozenset({'token', 'visible_bots'}))): 'exact',
-    (('pages/ConnectionsPage.tsx', 'POST', '/v1/connection-center/slack/connect', 'json', frozenset({'bot_token', 'signing_secret', 'visible_bots'}))): 'exact',
-    (('pages/ConnectionsPage.tsx', 'POST', '/v1/connection-center/wordpress/connect', 'json', frozenset({'app_password', 'site_url', 'username', 'visible_bots'}))): 'exact',
-    (('pages/ConnectionsPage.tsx', 'PUT', '/v1/connection-center/${encodeURIComponent(serviceId)}/visible-bots', 'json', frozenset({'visible_bots'}))): 'exact',
+    (('pages/ConnectionsPage.tsx', 'POST', '/v1/connection-center/notion/connect', 'json', frozenset({'token', 'visible_bots'}))): 'subset',
+    (('pages/ConnectionsPage.tsx', 'POST', '/v1/connection-center/slack/connect', 'json', frozenset({'bot_token', 'signing_secret', 'visible_bots'}))): 'subset',
+    (('pages/ConnectionsPage.tsx', 'POST', '/v1/connection-center/wordpress/connect', 'json', frozenset({'app_password', 'site_url', 'username', 'visible_bots'}))): 'subset',
+    (('pages/ConnectionsPage.tsx', 'PUT', '/v1/connection-center/${encodeURIComponent(serviceId)}/visible-bots', 'json', frozenset({'visible_bots'}))): 'subset',
     (('pages/GovernancePage.tsx', 'POST', '/v1/governance/control/emergency-stop', 'json', frozenset({'reason'}))): 'subset',
     (('pages/GovernancePage.tsx', 'POST', '/v1/governance/control/emergency-stop/clear', 'none', frozenset())): 'empty',
     (('pages/GovernancePage.tsx', 'POST', '/v1/governance/control/pause', 'json', frozenset({'reason', 'scope', 'target'}))): 'exact',
@@ -595,8 +606,8 @@ WRITE_CALLS: dict[Site, str] = {
     (('pages/TimezoneForm.tsx', 'PUT', '/v1/a2a/settings', 'json', frozenset({'timezone'}))): 'subset',
     (('pages/Usage.tsx', 'POST', '/v1/a2a/usage/caps', 'json', frozenset({'bot_id', 'cap_usd'}))): 'exact',
     (('pages/VaultSection.tsx', 'DELETE', '/v1/vault/entries/${entry.id}', 'none', frozenset())): 'empty',
-    (('pages/VaultSection.tsx', 'PATCH', '/v1/vault/entries/${editing.id}', 'json', frozenset({'fields', 'label'}))): 'exact',
-    (('pages/VaultSection.tsx', 'POST', '/v1/vault/entries', 'json', frozenset({'fields', 'label', 'type'}))): 'exact',
+    (('pages/VaultSection.tsx', 'PATCH', '/v1/vault/entries/${editing.id}', 'json', frozenset({'fields', 'label'}))): 'subset',
+    (('pages/VaultSection.tsx', 'POST', '/v1/vault/entries', 'json', frozenset({'fields', 'label', 'type'}))): 'subset',
     (('pages/VaultSection.tsx', 'POST', '/v1/vault/generate-password', 'json', frozenset({'length'}))): 'exact',
     (('pages/VaultSection.tsx', 'POST', '/v1/vault/strength', 'json', frozenset({'password'}))): 'exact',
     (('pages/Verification.tsx', 'POST', '/v1/verification/checklist/${item.id}/check', 'json', frozenset({'comment', 'run_id'}))): 'exact',
