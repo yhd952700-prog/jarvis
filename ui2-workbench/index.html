@@ -734,25 +734,40 @@ const $=s=>document.querySelector(s);
    防配额已满时每次 save 都弹）。 */
 const _lsCorruptMsgs=[];let _lsCorruptTimer=null;const _lsSaveFailAt={};const _lsCorruptSeen={};
 function lsNoteCorrupt(key,backupKey){_lsCorruptMsgs.push("本机数据「"+key+"」已损坏，"+(backupKey?"原文已备份为 "+backupKey+"，":"原文备份也失败（存储已满），")+"已回落默认数据");clearTimeout(_lsCorruptTimer);_lsCorruptTimer=setTimeout(()=>{try{toast(_lsCorruptMsgs.join("；"))}catch(e){}},1200)}
-function lsLoadJSON(key,valid){let raw=null;try{raw=localStorage.getItem(key)}catch(e){return null}if(!raw)return null;let p;try{p=JSON.parse(raw)}catch(e){p=undefined}if(p===undefined||(valid&&!valid(p))){let h=5381;for(let i=0;i<raw.length;i++)h=((h<<5)+h+raw.charCodeAt(i))|0;const sig=raw.length+":"+h;if(_lsCorruptSeen[key]!==sig){_lsCorruptSeen[key]=sig;let backupKey=key+".corrupt-"+Date.now();try{localStorage.setItem(backupKey,raw)}catch(e){backupKey=null}lsNoteCorrupt(key,backupKey)}return null}return p}
+function lsLoadJSON(key,valid){let raw=null;try{raw=localStorage.getItem(key)}catch(e){return null}if(!raw)return null;let p;try{p=JSON.parse(raw)}catch(e){p=undefined}let _ok=true;try{_ok=!valid||valid(p)}catch(e){_ok=false}if(p===undefined||!_ok){let h=5381;for(let i=0;i<raw.length;i++)h=((h<<5)+h+raw.charCodeAt(i))|0;const sig=raw.length+":"+h;if(_lsCorruptSeen[key]!==sig){_lsCorruptSeen[key]=sig;let backupKey=key+".corrupt-"+Date.now();try{localStorage.setItem(backupKey,raw)}catch(e){backupKey=null}lsNoteCorrupt(key,backupKey)}return null}return p}
 function lsSaveJSON(key,value,label){try{localStorage.setItem(key,JSON.stringify(value));return true}catch(e){const now=Date.now();if(now-(_lsSaveFailAt[key]||0)>30000){_lsSaveFailAt[key]=now;try{toast("本机保存失败（"+(label||key)+"）：浏览器存储不可用或已满，刷新后可能丢失本次修改")}catch(_){}}return false}}
+function lsSaveRaw(key,value,label){try{localStorage.setItem(key,String(value));return true}catch(e){const now=Date.now();if(now-(_lsSaveFailAt[key]||0)>30000){_lsSaveFailAt[key]=now;try{toast("本机保存失败（"+(label||key)+"）：浏览器存储不可用或已满，刷新后可能丢失本次修改")}catch(_){}}return false}}
+/* storage 形状清洗（Hughes 手机设置空白 P1）：顶层形状对不等于元素对——
+   [null]/["x"]/askRules 是字符串等坏元素曾在顶层求值/设置渲染抛错，主脚本
+   死亡后其余 const 全 TDZ 级联。所有 storage 读者一律经下面归一：坏元素
+   过滤、字段类型不对回落默认，绝不把未清洗数据交给渲染。 */
+function _isObj(x){return !!x&&typeof x==="object"&&!Array.isArray(x)}
+function _str(v,d){return typeof v==="string"?v:(d||"")}
+function _strArr(v){return Array.isArray(v)?v.filter(x=>typeof x==="string"):[]}
+function _icoSpec(v){return _isObj(v)&&Number.isFinite(v.m)&&typeof v.ring==="string"?v:undefined}
+function _tupleList(v,icoIdx){if(!Array.isArray(v))return[];const out=[];for(const x of v){if(!Array.isArray(x)||typeof x[0]!=="string"||!x[0])continue;const t=[x[0],_str(x[1],"自定义"),_str(x[2])];for(let k=3;k<icoIdx;k++)t[k]=k===6?(x[k]?1:0):_str(x[k]);t[icoIdx]=_icoSpec(x[icoIdx]);out.push(t)}return out}
+function _vaultMetaList(v){if(!Array.isArray(v))return[];const cats=["login","payment","contact","env"];return v.filter(_isObj).map((x,i)=>({id:typeof x.id==="string"&&x.id?x.id:"v-restored-"+i,cat:cats.includes(x.cat)?x.cat:"login",title:_str(x.title,"未命名"),account:_str(x.account),present:!!x.present,spaceId:_str(x.spaceId),companyId:_str(x.companyId),at:_str(x.at)}))}
+function _cleanUiSet(v,defaults){const out={...defaults,...(_isObj(v)?v:{})};for(const k of Object.keys(defaults)){if(Array.isArray(defaults[k]))out[k]=_strArr(out[k]);else if(typeof out[k]!==typeof defaults[k])out[k]=defaults[k]}return out}
+function jsArg(v){return JSON.stringify(String(v==null?"":v)).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;")} /* id 拼 onclick：JSON 字符串转义+HTML 转义，含引号/反斜杠的 id 不破属性不注脚本 */
 const KEY="jarvis-avatar-studio-employees-v1";
 let state={employees:[],chats:{jarvis:[]},archived:[]};
 {const p=lsLoadJSON(KEY,v=>!!(v&&Array.isArray(v.employees)));if(p)state=p;}
 /* 状态自愈(Hughes 2026-12-17 实拍空白):持久化条目损坏(null员工/空间、chats非数组)曾让加载抛错整页空白;
    加载即清洗:只留结构完整的条目,坏条目丢弃,curCompanyId指向不存在空间则回全部空间,清洗后回写 */
+function _cleanEmp(e){const o={...e};for(const k of["name","role","dept","desc","skills","memoryScope","model","backupModel","perm","approval","status","activity","stateDetail","spaceId","companyId","parentAgentId","reportsTo","avatar_id","custom_avatar","birthday"])o[k]=_str(o[k]);if(!o.name)o.name=o.id;o.paused=!!o.paused;for(const k of["waitingTasks","blockedTasks"])o[k]=Number.isFinite(o[k])?o[k]:0;if(!Number.isFinite(o.avatar))delete o.avatar;if(!_isObj(o.advancedConfig))delete o.advancedConfig;if(!_isObj(o.lastMessage))delete o.lastMessage;return o}
 function sanitizeState(){
- const isObj=x=>x&&typeof x==="object"&&!Array.isArray(x);
- state.employees=(Array.isArray(state.employees)?state.employees:[]).filter(isObj);
- state.archived=(Array.isArray(state.archived)?state.archived:[]).filter(isObj);
- const seen=new Set();state.employees=state.employees.filter(e=>{if(!e.id||seen.has(e.id))return !!e.id&&!seen.has(e.id)?(seen.add(e.id),true):false;seen.add(e.id);return true});
- state.companies=(Array.isArray(state.companies)?state.companies:[]).filter(c=>isObj(c)&&c.companyId);
+ state.employees=(Array.isArray(state.employees)?state.employees:[]).filter(e=>_isObj(e)&&typeof e.id==="string"&&e.id).map(_cleanEmp);
+ state.archived=(Array.isArray(state.archived)?state.archived:[]).filter(e=>_isObj(e)&&typeof e.id==="string"&&e.id).map(_cleanEmp);
+ const seen=new Set();state.employees=state.employees.filter(e=>seen.has(e.id)?false:(seen.add(e.id),true));
+ const seenA=new Set();state.archived=state.archived.filter(e=>seenA.has(e.id)?false:(seenA.add(e.id),true));
+ state.companies=(Array.isArray(state.companies)?state.companies:[]).filter(c=>_isObj(c)&&typeof c.companyId==="string"&&c.companyId).map(c=>({...c,name:_str(c.name,"未命名空间"),spaceId:_str(c.spaceId)}));
  state.curCompanyId=state.companies.some(c=>c.companyId===state.curCompanyId)?state.curCompanyId:"";
- const chats=isObj(state.chats)?state.chats:{};
- for(const k of Object.keys(chats))chats[k]=Array.isArray(chats[k])?chats[k].filter(isObj):[];
+ const chats=_isObj(state.chats)?state.chats:{};
+ for(const k of Object.keys(chats))chats[k]=Array.isArray(chats[k])?chats[k].filter(_isObj).map(m=>({...m,from:_str(m.from),text:_str(m.text),time:_str(m.time)})):[];
  state.chats=chats;
 }
-sanitizeState();
+try{sanitizeState()}catch(e){state={employees:[],chats:{jarvis:[]},archived:[],companies:[],curCompanyId:""}}
+
 /* logic12-1: 旧存档固定 09:41 种子招呼一律剥掉,不冒充真实记录 */
 if(Array.isArray(state.chats.jarvis))state.chats.jarvis=state.chats.jarvis.filter(m=>!(m&&m.from==="jarvis"&&m.time==="09:41"&&typeof m.text==="string"&&m.text.indexOf("早上好，Hughes。我是 JARVIS")===0));
 /* live 适配钩子：?live=1 接真实后端（见 adapter.js）；无参数保持原型模式不变并沿用页内原型标注 */
@@ -842,7 +857,7 @@ function curCompany(){return state.companies.find(c=>c.companyId===state.curComp
 function defaultCompanyId(){if(state.curCompanyId&&curCompany())return state.curCompanyId;
  try{const last=localStorage.getItem("jarvis-last-company");if(last&&state.companies.find(c=>c.companyId===last))return last}catch(e){}
  return state.companies.length?state.companies[0].companyId:""}
-function rememberCompany(id){if(id)try{localStorage.setItem("jarvis-last-company",id)}catch(e){}}
+function rememberCompany(id){if(id)lsSaveRaw("jarvis-last-company",id,"上次使用的空间")}
 function isChiefEmp(e){return advCfgOf(e).identity.collaboration_role==="chief"}
 function visibleEmployees(){const c=curCompany();const chief=state.employees.find(isChiefEmp)||null;
  const rest=state.employees.filter(e=>e!==chief&&(!c||e.spaceId===c.spaceId||e.companyId===c.companyId));
@@ -1310,7 +1325,7 @@ $("#phInput").addEventListener("keydown",e=>{if(sendKeyHit(e))sendMobile()});
 for(const _sid of["#q","#phQ"]){const _si=$(_sid);if(_si)_si.addEventListener("input",()=>{rosterLimit=60;const o=$(_sid==="#q"?"#phQ":"#q");if(o)o.value=_si.value;const h=rosterHTML();$(document.body.classList.contains("mobile")?"#phList":"#roster").innerHTML=h;mountListRig()})}
 
 const SET_KEY="jarvis-ui-settings-v1";let uiSet={theme:"light",accent:"amber",language:"zh-CN",spellcheck:true,sendKey:"enter",micId:"default",pointChat:true,pointCombo:"alt-space",pointVoice:false,launchAtLogin:false,tray:true,autoUpdate:true,hwAccel:true,notifyDone:true,notifyBlocked:true,notifyApproval:true,notifyBudget:true,timezone:"auto",reviewMode:"ask_risky",askRules:[],neverRules:[],localComputer:"ask",routeTraffic:false,securityKey:true,devicePolicy:"ask",defaultWorkdir:"",autoDispatch:true};
-{const r=lsLoadJSON(SET_KEY,v=>!!(v&&typeof v==="object"&&!Array.isArray(v)));if(r)uiSet={...uiSet,...r}}
+{try{const r=lsLoadJSON(SET_KEY,v=>_isObj(v));if(r)uiSet=_cleanUiSet(r,uiSet)}catch(e){uiSet=_cleanUiSet(null,uiSet)}}
 const ACCENTS={amber:["#c9731d","#a65210"],blue:["#3b82c4","#2b6396"],green:["#2e9e63","#1f7a4a"],violet:["#7a6fd0","#5d53ad"]};
 function applyTheme(){const dark=uiSet.theme==="dark"||(uiSet.theme==="system"&&window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches);document.body.classList.toggle("dark",dark);const ac=ACCENTS[uiSet.accent]||ACCENTS.amber;document.documentElement.style.setProperty("--amber",ac[0]);document.documentElement.style.setProperty("--focus-ring",ac[1]);document.documentElement.lang=uiSet.language||"zh-CN";document.body.classList.toggle("no-anim",uiSet.hwAccel===false);document.querySelectorAll("#input,#phInput").forEach(i=>i.spellcheck=uiSet.spellcheck!==false)}
 if(window.matchMedia)matchMedia("(prefers-color-scheme: dark)").addEventListener("change",()=>{if(uiSet.theme==="system")applyTheme()});
@@ -1490,7 +1505,7 @@ let p35fSecretShown="";
 function p35fSecret(k){const el=document.querySelector('[data-p35f-secret="'+k+'"]');return el?el.value:""} /* 设置只渲当前端:密钥框全页仅一份,不与另一端同驻 */
 function p35fClearSecrets(){document.querySelectorAll("[data-p35f-secret]").forEach(e=>{e.value=""})}
 function p35fSaveBlob(blob,name){const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=name||"jarvis-download";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),4000)}
-function p35fSearchStore(){return lsLoadJSON("jarvis-p35f-search-v1",v=>!!(v&&typeof v==="object"&&!Array.isArray(v)))||{history:[],favs:[]}}
+function p35fSearchStore(){const s=lsLoadJSON("jarvis-p35f-search-v1",v=>_isObj(v));return{history:_strArr(s&&s.history),favs:_strArr(s&&s.favs)}}
 function p35fSearchSave(s){lsSaveJSON("jarvis-p35f-search-v1",s,"搜索历史")}
 function p35fFav(q){const s=p35fSearchStore();const i=s.favs.indexOf(q);if(i>=0)s.favs.splice(i,1);else s.favs.unshift(q);p35fSearchSave(s);renderSettings()}
 let p35fHealthTimer=null,p35fHealthText="尚未读取（连接后端后每 30 秒自动刷新）";
@@ -1941,7 +1956,7 @@ const VAULT_CATS=[["all","全部"],["login","登录信息"],["payment","支付"]
    信息（名称/账号/是否已提供），明文不保存，并明示未接通。
    模型凭据行只显已保存/未保存，在「连接模型」管理。 */
 let vaultLive={loaded:false,locked:null,entries:[],error:"",busy:false,msg:""};
-function vaultMeta(){return lsLoadJSON("jarvis-vault-meta-v1",Array.isArray)||[]}
+function vaultMeta(){return _vaultMetaList(lsLoadJSON("jarvis-vault-meta-v1",Array.isArray))}
 function saveVaultMeta(a){lsSaveJSON("jarvis-vault-meta-v1",a,"保险库条目信息")}
 async function vaultLoad(force){
  if(!LIVE||!window.JarvisAdapter)return;
@@ -2046,8 +2061,8 @@ function vaultHTML(mobile){
  const useForm=x=>vaultUseId===x.id?`<div class="card" style="margin-top:var(--sp-2)"><div class="k">Bot 使用「${esc(x.title)}」需 Hughes 批准</div>
   <div class="set-row"><div class="tx"><b>员工</b><small>批准后仅放行一次；明文不经浏览器回显</small></div><select class="vault-use-agent set-sel" aria-label="选择员工">${emps.length?emps.map(e=>`<option value="${esc(e.id)}">${esc(e.name||e.id)}</option>`).join(""):`<option value="">暂无员工可选</option>`}</select></div>
   <div class="set-row"><div class="tx"><b>用途</b><small>写清这次要用它做什么</small></div><input class="vault-use-purpose" placeholder="例如 登录供应商后台查订单" style="min-height:40px"></div>
-  <div class="set-row"><div class="tx"><b>提交</b><small>建立保留边界审批请求，等 Hughes 批准</small></div><button class="chip" onclick="submitVaultUse('${x.id}')">提交审批</button></div></div>`:"";
- const rows=list.length?list.map(x=>`<div class="set-row"><div class="tx"><b>${esc(x.title)}</b><small>${esc(x.account||"")}${x.masked?" · "+esc(x.masked):""} · ${esc((VAULT_CATS.find(c=>c[0]===x.cat)||[])[1]||"")} · ${esc(x.src||"")}</small></div>${ownBadgeHTML(x.ownership)}<span class="vault-badge ${x.present?"ok":""}">${x.present?"已保存":"未保存"}</span>${String(x.id).startsWith("mh-")?"":(x.backend?`<button class="chip" onclick="toggleVaultUse('${x.id}')">Bot 使用需审批</button><button class="chip" onclick="editVaultItem('${x.id}')">编辑</button>`:"")+`<button class="chip" onclick="delVaultItem('${x.id}')">删除</button>`}</div>${x.backend?useForm(x):""}`).join(""):`<p class="sub">${q?"没有匹配的条目。":LIVE?(vaultLive.locked?"后端保险库已锁定，解锁后显示条目。":vaultLive.busy?"正在从后端读取…":"这个分类还没有条目，点「添加项目」新增。"):"这个分类还没有条目，点「添加项目」新增（原型模式只存条目信息）。"}</p>`;
+  <div class="set-row"><div class="tx"><b>提交</b><small>建立保留边界审批请求，等 Hughes 批准</small></div><button class="chip" onclick="submitVaultUse(${jsArg(x.id)})">提交审批</button></div></div>`:"";
+ const rows=list.length?list.map(x=>`<div class="set-row"><div class="tx"><b>${esc(x.title)}</b><small>${esc(x.account||"")}${x.masked?" · "+esc(x.masked):""} · ${esc((VAULT_CATS.find(c=>c[0]===x.cat)||[])[1]||"")} · ${esc(x.src||"")}</small></div>${ownBadgeHTML(x.ownership)}<span class="vault-badge ${x.present?"ok":""}">${x.present?"已保存":"未保存"}</span>${String(x.id).startsWith("mh-")?"":(x.backend?`<button class="chip" onclick="toggleVaultUse(${jsArg(x.id)})">Bot 使用需审批</button><button class="chip" onclick="editVaultItem(${jsArg(x.id)})">编辑</button>`:"")+`<button class="chip" onclick="delVaultItem(${jsArg(x.id)})">删除</button>`}</div>${x.backend?useForm(x):""}`).join(""):`<p class="sub">${q?"没有匹配的条目。":LIVE?(vaultLive.locked?"后端保险库已锁定，解锁后显示条目。":vaultLive.busy?"正在从后端读取…":"这个分类还没有条目，点「添加项目」新增。"):"这个分类还没有条目，点「添加项目」新增（原型模式只存条目信息）。"}</p>`;
  const addBtns=VAULT_CATS.slice(1).map(c=>`<button class="chip" onclick="toggleVaultAdd('${c[0]}')">＋ ${c[1]}</button>`).join(" ");
  const FL={login:["账号","邮箱或用户名","密钥 / 密码","网址（可空）"],payment:["持卡人","姓名（可空）","卡号","有效期（可空）"],contact:["邮箱","邮箱（可空）","密钥（联系信息可不填）","电话（可空）"],env:["变量名","例如 OPENAI_API_KEY","密钥值","备注（可空）"]};
  const fl=FL[vaultAddCat]||FL.login;
@@ -2097,11 +2112,11 @@ function permHTML(mobile,sw){
  <div class="card"><div class="k">数据共享</div><div class="set-row"><div class="tx"><b>不共享数据</b><small>数据不出本机，不用于改进任何产品或模型；没有数据共享开关可开</small></div><span class="vault-badge ok">已关闭</span></div></div>`;
 }
 function detectedTZ(){try{return Intl.DateTimeFormat().resolvedOptions().timeZone||"未知"}catch(e){return "未知"}}
-function importedMemoryInfo(){try{return JSON.parse(localStorage.getItem("jarvis-imported-memory-v1")||"null")}catch(e){return null}}
-function importMemoryFile(inp){const f=inp.files&&inp.files[0];if(!f)return;f.text().then(t=>{let n=0;try{const j=JSON.parse(t);n=Array.isArray(j)?j.length:Object.keys(j).length}catch(e){n=t.split(/\n+/).filter(x=>x.trim()).length}localStorage.setItem("jarvis-imported-memory-v1",JSON.stringify({at:new Date().toISOString(),count:n,source:f.name}));toast("已导入记忆 "+n+" 条（本机保存，正式版写入后端 Memory）");renderSettings()}).catch(()=>toast("导入失败：文件读取错误"));inp.value=""}
-function computerSnapshot(){try{return JSON.parse(localStorage.getItem("jarvis-computer-snapshot-v1")||"null")}catch(e){return null}}
-function saveComputerSnapshot(){try{localStorage.setItem("jarvis-computer-snapshot-v1",JSON.stringify({at:new Date().toISOString(),settings:uiSet}))}catch(e){}}
-async function resetLocalComputer(){const snap=computerSnapshot();if(!snap){toast("暂无快照：在「通用」检查更新时会保存快照");return}if(!await window.inlineConfirm("重置本机电脑到最近快照？最近的更改可能会丢失。"))return;if(!await window.inlineConfirm("再次确认：真的要重置吗？此操作不可撤销。"))return;if(snap.settings){uiSet={...uiSet,...snap.settings};saveUiSet();applyTheme()}toast("已重置到快照 "+snap.at.slice(0,16).replace("T"," "));renderSettings()}
+function importedMemoryInfo(){const v=lsLoadJSON("jarvis-imported-memory-v1",x=>_isObj(x));return v?{at:_str(v.at),count:Number.isFinite(v.count)?v.count:0,source:_str(v.source)}:null}
+function importMemoryFile(inp){const f=inp.files&&inp.files[0];if(!f)return;f.text().then(t=>{let n=0;try{const j=JSON.parse(t);n=Array.isArray(j)?j.length:Object.keys(j).length}catch(e){n=t.split(/\n+/).filter(x=>x.trim()).length}if(lsSaveJSON("jarvis-imported-memory-v1",{at:new Date().toISOString(),count:n,source:f.name},"导入的记忆"))toast("已导入记忆 "+n+" 条（本机保存，正式版写入后端 Memory）");renderSettings()}).catch(()=>toast("导入失败：文件读取错误"));inp.value=""}
+function computerSnapshot(){const v=lsLoadJSON("jarvis-computer-snapshot-v1",x=>_isObj(x));return v?{at:_str(v.at),settings:_isObj(v.settings)?v.settings:null}:null}
+function saveComputerSnapshot(){lsSaveJSON("jarvis-computer-snapshot-v1",{at:new Date().toISOString(),settings:uiSet},"电脑快照")}
+async function resetLocalComputer(){const snap=computerSnapshot();if(!snap){toast("暂无快照：在「通用」检查更新时会保存快照");return}if(!await window.inlineConfirm("重置本机电脑到最近快照？最近的更改可能会丢失。"))return;if(!await window.inlineConfirm("再次确认：真的要重置吗？此操作不可撤销。"))return;if(snap.settings){uiSet=_cleanUiSet(snap.settings,uiSet);saveUiSet();applyTheme()}toast("已重置到快照 "+snap.at.slice(0,16).replace("T"," "));renderSettings()}
 function settingsHTML(mobile){const gd=(typeof liveMH!=="undefined"&&liveMH.globalDefault)?liveMH.globalDefault:null;
  const gdText=LIVE?(gd&&gd.model?esc(gd.model.display)+" · "+esc(gd.model.sourceLabel||""):"尚未设置全局默认模型"):"原型模式未连接后端，无全局默认模型数据";
  const sw=(k,label,sub,badge)=>`<div class="set-row"><div class="tx"><b>${label}</b>${badge?' <span class="vault-badge">未接通 · 只保存偏好</span>':""}<small>${sub}</small></div><label class="set-sw"><input type="checkbox" ${uiSet[k]?"checked":""} onchange="setNotify('${k}',this.checked)" aria-label="${label}" style="width:22px;height:22px${badge?";opacity:.55":""}"></label></div>`;
@@ -2224,7 +2239,12 @@ function renderApps(keepFocus){const h=appsHTML();const _t=document.body.classLi
  if(keepFocus){const inp=document.querySelector(document.body.classList.contains("mobile")?"#phApps .app-search":"#appsWrap .app-search");if(inp){inp.focus();inp.setSelectionRange(inp.value.length,inp.value.length)}}}
 async function liveLoadApps(){if(!LIVE||liveApps.loaded)return;try{const d=await JarvisAdapter.loadConnections(curSpaceId());liveApps.map={};(d.connections||[]).forEach(c=>{const k=String(c.service_id||c.id||"").toLowerCase();if(!liveApps.map[k]||c.source==="connection_center")liveApps.map[k]=c});liveApps.loaded=true}catch(e){liveApps.error=JarvisAdapter.errorText(e);liveApps.loaded=true}renderApps()}
 
-function renderSettings(){const mobile=document.body.classList.contains("mobile");const cur=$(mobile?"#phSettings":"#settingsWrap"),other=$(mobile?"#settingsWrap":"#phSettings");if(other&&other.innerHTML)other.innerHTML="";if(cur)cur.innerHTML=settingsHTML(mobile);if(LIVE&&setTab==="general"){pairLoad();pairSyncStart();pushLoad()}} /* 设置只渲当前端:另一端清空,双份密钥框不同驻;切端经 setMobile 路由同步重渲当前端 */
+function settingsSelfHeal(){try{sanitizeState()}catch(e){}try{uiSet=_cleanUiSet(uiSet,uiSet)}catch(e){}
+ try{if(!LIVE)lsSaveJSON(KEY,state,"员工与聊天");lsSaveJSON(SET_KEY,uiSet,"界面设置");saveVaultMeta(vaultMeta());lsSaveJSON("jarvis-custom-skills",customSkills(),"自定义技能");lsSaveJSON("jarvis-custom-tools",customTools(),"自定义工具");p35fSearchSave(p35fSearchStore());if(typeof providers!=="undefined")saveProviders()}catch(e){}
+ renderSettings();try{toast("已清理损坏的本机数据并重新打开设置")}catch(e){}}
+function renderSettings(){const mobile=document.body.classList.contains("mobile");const cur=$(mobile?"#phSettings":"#settingsWrap"),other=$(mobile?"#settingsWrap":"#phSettings");if(other&&other.innerHTML)other.innerHTML="";if(!cur)return;
+ try{cur.innerHTML=settingsHTML(mobile)}catch(e){cur.innerHTML=`<div class="card"><div class="k">设置页打开失败，已拦住空白页</div><p class="sub">本机保存的数据可能已损坏（${esc(e&&e.message?e.message:e)}）。点「清理损坏数据并重试」会过滤坏条目、保留正常数据；后端数据不受影响。</p><div class="set-row"><button class="chip primary" onclick="settingsSelfHeal()">清理损坏数据并重试</button><button class="chip" onclick="renderSettings()">直接重试</button></div></div>`;return}
+ if(LIVE&&setTab==="general"){try{pairLoad();pairSyncStart();pushLoad()}catch(e){}}} /* 设置只渲当前端:另一端清空;渲染抛错注入兜底重试,手机桌面永不空白 */
 applyTheme();
 const NAV=[["org","组织架构",'<circle cx="12" cy="5" r="2.6"/><circle cx="5" cy="19" r="2.6"/><circle cx="19" cy="19" r="2.6"/><path d="M12 8v4m0 0-6 4m6-4 6 4"/>'],
 ["usage","用量预算",'<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>'],
@@ -2507,8 +2527,8 @@ new MutationObserver(()=>{
 }).observe(document.body,{childList:true,subtree:true});
 const CONN_STATES={not_connected:{n:"未连接",c:"var(--conn-neutral)"},testing:{n:"测试中…",c:"var(--conn-testing)"},connected:{n:"已连接",c:"var(--green)"},failed:{n:"连接失败",c:"var(--err-ink)"},disabled:{n:"已停用",c:"var(--conn-neutral)"},simulated_prototype:{n:"原型模拟 · 未真实连接",c:"var(--note-ink)"}};
 let providers=[];
-{const p=lsLoadJSON(MH_KEY,Array.isArray);if(p)providers=p;}
-providers=providers.filter(p=>p&&p.provider_id).map(p=>{const q={...p};delete q.api_key;delete q.apiKey;delete q.key; /* defense: never keep credential values */
+{try{const p=lsLoadJSON(MH_KEY,Array.isArray);if(p)providers=p}catch(e){providers=[]}}
+providers=providers.filter(p=>_isObj(p)&&typeof p.provider_id==="string"&&p.provider_id).map(p=>{const q={...p};delete q.api_key;delete q.apiKey;delete q.key; /* defense: never keep credential values */
  q.credential={present:!!(p.credential&&p.credential.present),updated_at:(p.credential&&p.credential.updated_at)||null};
  if(!CONN_STATES[q.connection_state]||q.connection_state==="testing"||q.connection_state==="connected")q.connection_state="not_connected"; /* prototype never claims connected */
  return q});
@@ -2517,11 +2537,11 @@ const SUB_ICO={ChatGPT:["G","#10a37f"],Claude:["C","#d97757"],Gemini:["✦","#42
 function subIco(name){const k=Object.keys(SUB_ICO).find(x=>String(name).includes(x));const v=k?SUB_ICO[k]:[String(name).trim().charAt(0).toUpperCase()||"·","#8a7a5f"];return `<span class="sub-ico" style="background:${v[1]}" aria-hidden="true">${v[0]}</span>`}
 function mhPanelHTML(px){if(LIVE)return liveMHPanelHTML(px);
  const list=providers.length?providers.map(p=>{const st=CONN_STATES[p.connection_state]||CONN_STATES.not_connected;
-  return `<div class="card" data-provider="${p.provider_id}"><div style="display:flex;align-items:center;gap:var(--sp-3);flex-wrap:wrap"><b style="font-size:var(--fs-17);flex:1">${esc(p.display_name||p.provider_type)}</b><span class="mh-badge" style="color:${st.c};border-color:${st.c}">${st.n}</span></div>
+  return `<div class="card" data-provider="${esc(p.provider_id)}"><div style="display:flex;align-items:center;gap:var(--sp-3);flex-wrap:wrap"><b style="font-size:var(--fs-17);flex:1">${esc(p.display_name||p.provider_type)}</b><span class="mh-badge" style="color:${st.c};border-color:${st.c}">${st.n}</span></div>
   <div class="mh-meta">类型 ${esc(p.provider_type)} · 协议 ${esc(p.protocol||"openai-compatible")}<br>Base URL ${esc(p.base_url||"（默认）")} · Model ID ${esc(p.model_id||"（未填）")}<br>能力全部开放（自动识别） · 凭证 ${p.credential.present?"已提供（原型未保存）":"未提供"}<br>归属 ${ownBadgeHTML(p.space_id?{scope:"space",spaceId:p.space_id,companyId:p.company_id||""}:null)}</div>
   ${p.connection_state==="failed"&&p.error?`<div class="mh-err">失败原因 ${esc(p.error.code)}：${esc(p.error.message)}</div>`:""}
   ${p.connection_state==="simulated_prototype"?`<div class="mh-note">原型模拟：仅通过形状校验，未发真实请求，不代表已连接。正式版由后端真实测试。</div>`:""}
-  <div class="mh-actions"><button class="chip" onclick="testProvider('${p.provider_id}')">测试连接</button><button class="chip" onclick="toggleProvider('${p.provider_id}')">${p.connection_state==="disabled"?"启用":"停用"}</button><button class="chip" onclick="removeProvider('${p.provider_id}')">删除</button></div></div>`}).join("")
+  <div class="mh-actions"><button class="chip" onclick="testProvider(${jsArg(p.provider_id)})">测试连接</button><button class="chip" onclick="toggleProvider(${jsArg(p.provider_id)})">${p.connection_state==="disabled"?"启用":"停用"}</button><button class="chip" onclick="removeProvider(${jsArg(p.provider_id)})">删除</button></div></div>`}).join("")
   :"";
  const sub=`<div class="card"><b style="font-size:var(--fs-17)">订阅连接</b>
   <div class="sub-grid">${[["ChatGPT",1],["Claude",1],["Gemini",1]].map(s=>`<button class="sub-btn" title="官方授权" onclick="subConnect('${s[0]}',1)">${subIco(s[0])}${s[0]}</button>`).join("")}</div>
@@ -2696,8 +2716,8 @@ function approvalHintText(v){return (v||"").indexOf("全部开放")===0
 function onApprovalChange(v){const h=document.getElementById("approvalHint");if(h)h.textContent=approvalHintText(v)}
 const SKILL_CATS=["全部","调研","写作","数据","开发","沟通","财务","统筹","运营","自定义"];
 const BUILTIN_SKILLS=[["市场调研","调研","竞品、市场与产品调研"],["文案写作","写作","文案、脚本与发布内容"],["数据分析","数据","表格、指标与报表分析"],["开发编程","开发","写代码、修 bug 与测试"],["客户沟通","沟通","客户消息与跟进"],["财务核算","财务","成本、报价与账目核算"],["项目统筹","统筹","拆任务、排期与推进"],["日常运营","运营","日常事务与运营执行"]];
-function customSkills(){return lsLoadJSON("jarvis-custom-skills",Array.isArray)||[]}
-let ALL_SKILLS=[...BUILTIN_SKILLS.map(x=>x[0]),...customSkills().map(x=>x[0]).filter(x=>!BUILTIN_SKILLS.some(y=>y[0]===x))];
+function customSkills(){return _tupleList(lsLoadJSON("jarvis-custom-skills",Array.isArray),3)}
+let ALL_SKILLS=(()=>{try{return[...BUILTIN_SKILLS.map(x=>x[0]),...customSkills().map(x=>x[0]).filter(x=>!BUILTIN_SKILLS.some(y=>y[0]===x))]}catch(e){return BUILTIN_SKILLS.map(x=>x[0])}})();
 let skillCat="全部",skillQ="";
 const SKILL_MASCOT={"市场调研":7,"文案写作":0,"数据分析":4,"开发编程":1,"客户沟通":2,"财务核算":6,"项目统筹":3,"日常运营":9};
 const TOOL_MASCOT={"浏览器":12,"电脑":1,"文件":11,"Plugins":4,"MCP":8,"终端":5};
@@ -2823,7 +2843,7 @@ const TOOLS=[
  ["MCP","扩展","外部工具协议，自定义连接器走这里","#e2f2f0","#1f6b62",'<path d="M8 7H6a4 4 0 0 0 0 8h2M16 7h2a4 4 0 0 1 0 8h-2M8 11h8"/>',1],
  ["终端","本机","命令行执行，审批后才跑","#ececec","#555049",'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M12 15h5"/>',0]];
 let toolQ="";
-function customTools(){return lsLoadJSON("jarvis-custom-tools",Array.isArray)||[]}
+function customTools(){return _tupleList(lsLoadJSON("jarvis-custom-tools",Array.isArray),7)}
 function allTools(){return [...TOOLS,...customTools()]}
 function toolsHTML(){const list=allTools().filter(x=>!toolQ||(x[0]+x[1]+x[2]).toLowerCase().includes(toolQ));
  return `<div class="set-row" style="max-width:980px"><div class="tx"><b>共 ${allTools().length} 个工具</b><small>已接通的工具员工默认可用；新工具需后端接入后才可用，登记不等于可用</small></div><button class="chip primary" onclick="openAddTool()">＋ 接入工具</button></div>
@@ -3336,12 +3356,12 @@ function liveMHPanelHTML(px){
   const ms=liveProviderModels(p.providerId);
   return `<div class="card" data-provider="${p.providerId}"><div style="display:flex;align-items:center;gap:var(--sp-3);flex-wrap:wrap"><b style="font-size:var(--fs-17);flex:1">${esc(p.displayName)}</b><span class="mh-badge" style="color:${st.c};border-color:${st.c}">${st.n}</span></div>
   <div class="mh-meta">来源 ${esc(p.sourceLabel)} · 类型 ${esc(p.adapterType)} · 协议 ${esc(p.protocol)}<br>Base URL ${esc(p.baseUrl||"（默认）")}<br>能力全部开放（自动识别，无需勾选） · 凭证 ${p.credentialPresent?"已写入后端加密存储（不回显）":"未提供"}<br>归属 ${ownBadgeHTML(p.ownership)}</div>
-  <div class="grid2"><div><label>改归属空间（只改标签，不触 Key）</label>${ownPickHTML(px+"-own-"+p.providerId,ownNorm(p.ownership).spaceId,"供应商归属空间")}</div><div><label>&nbsp;</label><button class="chip" onclick="liveSetProviderOwnership('${px}','${p.providerId}')">保存归属</button></div></div>
+  <div class="grid2"><div><label>改归属空间（只改标签，不触 Key）</label>${ownPickHTML(px+"-own-"+p.providerId,ownNorm(p.ownership).spaceId,"供应商归属空间")}</div><div><label>&nbsp;</label><button class="chip" onclick="liveSetProviderOwnership(${jsArg(px)},${jsArg(p.providerId)})">保存归属</button></div></div>
   ${p.lastError?`<div class="mh-err">最近失败 ${esc(p.lastError.code)}：${esc(p.lastError.message)}</div>`:""}
   ${ms.length?`<div class="disc-list">${ms.map(m=>`<div class="disc-item" aria-pressed="${gd&&gd.modelPk===m.modelPk}">${esc(m.displayName)}${gd&&gd.modelPk===m.modelPk?" · 全局默认":""}${gd&&gd.fallbackModelPk===m.modelPk?" · 全局备用":""}<small>${esc(m.display)} · ${esc(capText(m.capabilities))}${m.enabled?"":" · 已停用"}</small><div class="mh-actions"><button class="chip" onclick="liveSetGlobalDefault('${m.modelPk}')">设为默认</button><button class="chip" onclick="liveSetGlobalFallback('${m.modelPk}')">设备用</button></div></div>`).join("")}</div><div class="mh-note">全局默认/备用供未单独绑定的员工继承；员工主/备用模型在员工详情里选具体模型。</div>`:`<div class="mh-note">还没有模型：点「发现模型」从供应商真实拉取，或在下方手动添加 Model ID。</div>`}
   <div class="grid2"><div><label>手动添加 Model ID</label><input id="${px}-addModel-${p.providerId}" placeholder="例如：gpt-… / claude-…"></div>
   <div><label>更新 API Key（写入后不回显）</label><input id="${px}-updKey-${p.providerId}" type="password" autocomplete="off" placeholder="留空不改"></div></div>
-  <div class="mh-actions"><button class="chip" onclick="liveTestProvider('${p.providerId}')">测试连接</button><button class="chip" onclick="liveDiscover('${p.providerId}')">发现模型</button>${p.authKind==="subscription_oauth"?`<button class="chip" onclick="liveRefreshOAuth('${p.providerId}')">刷新订阅授权</button>`:""}<button class="chip" onclick="liveAddModel('${px}','${p.providerId}')">添加模型</button><button class="chip" onclick="liveUpdateKey('${px}','${p.providerId}')">保存 API Key</button><button class="chip" onclick="liveToggleProvider('${p.providerId}','${p.status}')">${p.status==="disabled"?"启用":"停用"}</button><button class="chip" onclick="liveRemoveProvider('${p.providerId}')">删除</button></div></div>`}).join("")
+  <div class="mh-actions"><button class="chip" onclick="liveTestProvider(${jsArg(p.providerId)})">测试连接</button><button class="chip" onclick="liveDiscover(${jsArg(p.providerId)})">发现模型</button>${p.authKind==="subscription_oauth"?`<button class="chip" onclick="liveRefreshOAuth(${jsArg(p.providerId)})">刷新订阅授权</button>`:""}<button class="chip" onclick="liveAddModel(${jsArg(px)},${jsArg(p.providerId)})">添加模型</button><button class="chip" onclick="liveUpdateKey(${jsArg(px)},${jsArg(p.providerId)})">保存 API Key</button><button class="chip" onclick="liveToggleProvider('${p.providerId}','${p.status}')">${p.status==="disabled"?"启用":"停用"}</button><button class="chip" onclick="liveRemoveProvider('${p.providerId}')">删除</button></div></div>`}).join("")
   :"";
  const sub=`<div class="card"><b style="font-size:var(--fs-17)">订阅连接</b>
   <p style="font-size:var(--fs-13);color:var(--ink2);margin-top:var(--sp-2)">当前默认：${gdText}</p>
@@ -3524,7 +3544,7 @@ async function liveOAuthReturn(){liveOAuthCapture();
  try{
   if(!cap.state){liveOAuthLand("bad","授权回调缺少 state，已拒绝，订阅未连接。请重新发起订阅连接。");return}
   /* audit-frontend: pending 缺失拒绝兑换（不凭外来 code+state 驱动兑换） */
-  if(!pending||!pending.state){
+  if(!_isObj(pending)||!pending.state){
    liveOAuthLand("bad","授权回调缺少本机发起记录（pending），已拒绝兑换，订阅未连接。请重新发起订阅连接。");return}
   if(pending.state!==cap.state){
    liveOAuthLand("bad","授权回调 state 与发起记录不一致，已拒绝，订阅未连接。请重新发起订阅连接。");return}
