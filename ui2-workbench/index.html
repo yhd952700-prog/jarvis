@@ -1048,11 +1048,12 @@ function renderAll(){
  if(typeof syncComposerGate==="function")syncComposerGate();
  saveSoon();
 }
-function phShow(v){phView=v;document.querySelectorAll(".ph-view").forEach(x=>x.classList.toggle("on",x.id==="ph-"+v||(v==="chat"&&x.id==="ph-chat")));
+function phShow(v){/* 路由守卫(Hughes 2026-12-17):无Bot时禁止进聊天详情,回列表空状态创建 */if(v==="detail"&&!state.employees.length)v="chat";phView=v;document.querySelectorAll(".ph-view").forEach(x=>x.classList.toggle("on",x.id==="ph-"+v||(v==="chat"&&x.id==="ph-chat")));
  renderPhone();if(v==="usage"&&LIVE)liveLoadUsage();if(v==="models"){renderModels();if(LIVE)liveLoadModelHub()}if(v==="space"){renderSpace();liveLoadSpaceData()}if(v==="settings"){renderSettings();if(LIVE)liveLoadModelHub()}if(v==="apps"){renderApps();if(LIVE)liveLoadApps()}if(v==="skills")renderSkills();if(v==="tools")renderTools();document.querySelectorAll(".apps-btn").forEach(b=>b.classList.toggle("on",b.dataset.nav===v))}
 function renderPhone(){const n=visibleEmployees().length;_sec(renderSpace);
  /* 手机空状态简化(Hughes 2026-12-17):未创建任何Bot时空间选择/搜索无意义、底部JARVIS不应出现,只留设置+右上创建;桌面不动 */
  const _pc=$("#ph-chat");if(_pc)_pc.classList.toggle("ph-no-emp",!state.employees.length);
+ if(!state.employees.length&&typeof phView!=="undefined"&&phView==="detail"){phView="chat";document.querySelectorAll(".ph-view").forEach(x=>x.classList.toggle("on",x.id==="ph-chat"))}
  $("#phUsage").innerHTML=usageHTML(true);
  if(typeof phView!=="undefined"&&phView==="models")renderModels();
  _sec(renderOrg);$("#phOrgWrap").innerHTML=$("#orgWrap").innerHTML;$("#orgWrap").innerHTML="";
@@ -1067,7 +1068,7 @@ function renderPhone(){const n=visibleEmployees().length;_sec(renderSpace);
  $("#phCol").innerHTML=msgsHTML(e); /* 手机:JARVIS聊天纯聊天不嵌创建按钮,创建只右上+(Hughes 2026-12-17) */
  const ps=$(".ph-stream");if(ps)ps.scrollTop=1e6;
 }
-function pick(id){sel=id;show("chat");if(document.body.classList.contains("mobile"))phShow("detail");renderAll();if(LIVE){liveLoadHistory(id);if(id!=="jarvis")liveLoadAccess(id);liveRefreshApprovals(false)}}
+function pick(id){/* 无Bot时点JARVIS品牌/组织节点不进空聊天:手机回列表,桌面留中央创建空状态 */if(!state.employees.length){sel="jarvis";show("chat");if(document.body.classList.contains("mobile"))phShow("chat");renderAll();return}sel=id;show("chat");if(document.body.classList.contains("mobile"))phShow("detail");renderAll();if(LIVE){liveLoadHistory(id);if(id!=="jarvis")liveLoadAccess(id);liveRefreshApprovals(false)}}
 function curName(){return sel==="jarvis"?"JARVIS":(emp(sel)?emp(sel).name:"JARVIS")}
 const KIND={task:["任务开始","kind-task"],tool:["工具运行","kind-tool"],progress:["进度更新","kind-progress"],approval:["审批请求","kind-approval"],error:["异常","kind-error"],result:["完成结果","kind-result"],file:["文件与交付成果","kind-file"]};
 function msgsHTML(e){const deskM=!document.body.classList.contains("mobile");const msgs=state.chats[sel]||[];
