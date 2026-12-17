@@ -20,25 +20,26 @@ from __future__ import annotations
 from typing import Any, Dict
 
 
-def _center_notion_connected(center: Any) -> bool:
+def _center_notion_connected(center: Any, space_id: Any = None) -> bool:
     """连接中心 notion 是否已连接。中心未传/不可用时 False。"""
     if center is None:
         return False
     try:
-        entry = center.get("notion")
+        entry = (center.get("notion", space_id=space_id)
+                 if space_id is not None else center.get("notion"))
     except Exception:
         return False
     return bool(entry) and entry.get("status") == "connected"
 
 
-def is_notion_configured(center: Any = None) -> bool:
+def is_notion_configured(center: Any = None, space_id: Any = None) -> bool:
     """连接中心 notion 已连接即算接通。"""
-    return _center_notion_connected(center)
+    return _center_notion_connected(center, space_id)
 
 
-def notion_status(center: Any = None) -> Dict[str, Any]:
+def notion_status(center: Any = None, space_id: Any = None) -> Dict[str, Any]:
     """Notion 接通状态（给设置页与 ``/v1/connections`` 用）。"""
-    configured = _center_notion_connected(center)
+    configured = _center_notion_connected(center, space_id)
     return {
         "configured": configured,
         "status": "configured" if configured else "not_configured",
@@ -63,7 +64,7 @@ def _default_center() -> Any:
     return ConnectionCenter()
 
 
-def _default_client(center: Any = None) -> Any:
+def _default_client(center: Any = None, space_id: Any = None) -> Any:
     """建真适配器（构造不联网；没接通时抛未接通）。
 
     token 只取连接中心 notion 连接（``owner_access_token`` 取裸
@@ -71,7 +72,9 @@ def _default_client(center: Any = None) -> Any:
     """
     center = center if center is not None else _default_center()
     try:
-        token = center.owner_access_token("notion")
+        token = (center.owner_access_token("notion", space_id=space_id)
+                 if space_id is not None
+                 else center.owner_access_token("notion"))
     except Exception as exc:
         raise RuntimeError(
             "Notion 还没接通：请先在 Notion 里建一个内部 Integration，"
@@ -119,13 +122,14 @@ def search_notion(
     client: Any = None,
     center: Any = None,
     page_size: int = 20,
+    space_id: Any = None,
 ) -> Dict[str, Any]:
     """搜已分享的页面与数据库（只读）：返回标题与链接，不编数据。
 
     ``client`` 供测试注入假适配器；不传时按中心 token 建真适配器。
     上游调不通时把错误如实带在 ``error`` 里，两个列表为空——不编结果。
     """
-    adapter = client if client is not None else _default_client(center=center)
+    adapter = client if client is not None else _default_client(center=center, space_id=space_id)
     try:
         pages, _, _ = adapter.search_pages(query, page_size=min(page_size, 100))
         databases, _, _ = adapter.search_databases(query, page_size=min(page_size, 100))
@@ -144,6 +148,7 @@ def get_notion_page(
     *,
     client: Any = None,
     center: Any = None,
+    space_id: Any = None,
 ) -> Dict[str, Any]:
     """取单个已分享页面（只读）：标题、链接、属性与时间。
 
@@ -151,7 +156,7 @@ def get_notion_page(
     上游错误（包括页面不存在 404）直接抛，由网关按状态码映射——
     不在这里吞成假数据。
     """
-    adapter = client if client is not None else _default_client(center=center)
+    adapter = client if client is not None else _default_client(center=center, space_id=space_id)
     page = adapter.get_page(page_id)
     out = _page_out(page)
     out["properties"] = getattr(page, "properties", {}) or {}

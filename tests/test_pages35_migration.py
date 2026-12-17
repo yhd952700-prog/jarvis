@@ -847,6 +847,7 @@ console.log(JSON.stringify(out));
                                    ["runOnCopy", "p1", {"token": "tok-test"}]]
     assert out["selfmodTextHasToken"] is False
     assert out["vaultCalls"][0][1:] == ["login", "邮箱",
-                                        {"username": "u1", "password": "s3cret-value"}]
+                                        {"username": "u1", "password": "s3cret-value"},
+                                        {"spaceId": "", "companyId": ""}]
     assert out["formsHasSecret"] is False
     assert out["checkCalls"] == [["checkItem", "run-1", "i1", "工作台人工确认"]]

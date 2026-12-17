@@ -195,9 +195,13 @@ def default_transport(
 
 
 class SecretStoreLike(Protocol):
-    """与 src.security.secret_store.SecretStore 对齐的最小接口。"""
+    """与 src.security.secret_store.SecretStore 对齐的最小接口。
 
-    def get(self, name: str) -> Optional[str]: ...
+    get 可选 space_id（secret-space-ui）：给定（含 ""）时跨 Space
+    不可见；旧式注入 store 无此 kwarg 时调用方退回普通 get。
+    """
+
+    def get(self, name: str, space_id: Any = None) -> Optional[str]: ...
 
     def set(self, name: str, value: str) -> None: ...
 
@@ -826,6 +830,28 @@ def exchange_code(
     )
 
 
+def _scoped_get(secret_store: SecretStoreLike, secret_name: str,
+                space_id: Optional[str]) -> Optional[str]:
+    """secret-space-ui 收敛：按 Space 读 token 束，不不限域。
+
+    space_id 给定（含 ""）直接门控；省略时按条目自身归属标签推导
+    （legacy eff="" 仍可见）；旧式注入 store 无归属面才退回普通 get。
+    """
+    eff = space_id
+    if eff is None:
+        get_ownership = getattr(secret_store, "get_ownership", None)
+        if get_ownership is None:
+            return secret_store.get(secret_name)
+        try:
+            eff = str((get_ownership(secret_name) or {}).get("space_id") or "")
+        except Exception:  # noqa: BLE001 - 归属不可读即 fail-closed 按无 Space
+            eff = ""
+    try:
+        return secret_store.get(secret_name, space_id=eff)  # type: ignore[call-arg]
+    except TypeError:  # 旧式注入 store 无 space_id kwarg
+        return secret_store.get(secret_name)
+
+
 def refresh_token(
     *,
     preset_id: Optional[str] = None,
@@ -837,12 +863,13 @@ def refresh_token(
     transport: Optional[Transport] = None,
     timeout: float = 15.0,
     validate_target: Optional[Callable[[str], None]] = _default_validate_target,
+    space_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """用 SecretStore 里的 refresh_token 刷新；新 token 束写回同一条目。"""
     config = resolve_oauth_config(
         preset_id=preset_id, custom=custom, client_id=client_id, redirect_uri=redirect_uri
     )
-    raw = secret_store.get(secret_name)
+    raw = _scoped_get(secret_store, secret_name, space_id)
     try:
         bundle = json.loads(raw) if raw else {}
     except ValueError:
@@ -912,6 +939,7 @@ def ensure_fresh_access_token(
     timeout: float = 15.0,
     validate_target: Optional[Callable[[str], None]] = _default_validate_target,
     now: Optional[float] = None,
+    space_id: Optional[str] = None,
 ) -> str:
     """取可用的 access_token：未过期直返，过期且有 refresh 先刷新。
 
@@ -919,7 +947,7 @@ def ensure_fresh_access_token(
     （请重新授权）；刷新被上游拒绝 → token_exchange_failed 原样抛。
     返回值是凭证原文，仅供受控调用内部使用，绝不进响应/日志。
     """
-    bundle = parse_token_bundle(secret_store.get(secret_name))
+    bundle = parse_token_bundle(_scoped_get(secret_store, secret_name, space_id))
     if bundle is None:
         raise OAuthError(
             "no_credential", "该订阅连接没有可用凭证，请重新走授权流程。")
@@ -933,9 +961,10 @@ def ensure_fresh_access_token(
         preset_id=preset_id, custom=custom, client_id=client_id,
         redirect_uri=redirect_uri, secret_store=secret_store,
         secret_name=secret_name, transport=transport, timeout=timeout,
-        validate_target=validate_target,
+        validate_target=validate_target, space_id=space_id,
     )
-    refreshed = parse_token_bundle(secret_store.get(secret_name))
+    refreshed = parse_token_bundle(
+        _scoped_get(secret_store, secret_name, space_id))
     if refreshed is None:
         raise OAuthError(
             "no_credential", "刷新后凭证不可用，请重新走授权流程。")

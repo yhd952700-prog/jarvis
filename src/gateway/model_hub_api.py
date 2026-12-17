@@ -377,7 +377,11 @@ def oauth_callback(body: OAuthCallback, context: AccountContext = Depends(requir
             redirect_uri=pending["redirect_uri"],
             code=body.code, code_verifier=pending["verifier"],
             secret_store=svc.secret_store, secret_name=staging_name)
-        bundle_raw = svc.secret_store.get(staging_name)
+        # staging 键无归属（legacy）：以无 Space 上下文读，不不限域
+        try:
+            bundle_raw = svc.secret_store.get(staging_name, space_id="")
+        except TypeError:  # 旧式注入 store
+            bundle_raw = svc.secret_store.get(staging_name)
         ownership = pending.get("ownership") or {}
         provider = svc.create_provider(
             display_name=name, adapter_type=adapter_type, protocol=protocol,
@@ -449,9 +453,14 @@ def oauth_refresh(provider_id: str, space_id: Optional[str] = Query(default=None
     account = accounts[0]
     try:
         config = _oauth.config_from_stored(provider.get("oauth_config"))
+        # secret-space-ui 收敛：省略 ?space_id= 时按账号归属刷新，
+        # 不不限域读 token 束；回读 provider 同口径。
+        eff = space_id if space_id is not None else (
+            (account.get("ownership") or {}).get("space_id") or "")
         result = _oauth.refresh_token(
             custom=config, secret_store=svc.secret_store,
-            secret_name=svc.credential_ref(account["account_id"]))
+            secret_name=svc.credential_ref(account["account_id"]),
+            space_id=eff)
     except _oauth.OAuthError as exc:
         if exc.code == "token_exchange_failed":
             svc.set_provider_status(provider_id, "failed",
@@ -460,7 +469,7 @@ def oauth_refresh(provider_id: str, space_id: Optional[str] = Query(default=None
                             detail={"error": {"code": exc.code, "message": exc.message}})
     return {"ok": True,
             "token": {k: v for k, v in result.items() if k != "secret_name"},
-            "provider": svc.get_provider(provider_id)}
+            "provider": svc.get_provider(provider_id, space_id=eff)}
 
 
 @router.get("/api/v2/model-hub/providers")

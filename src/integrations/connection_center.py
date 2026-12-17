@@ -488,7 +488,7 @@ class ConnectionCenter:
             raise BotNotVisibleError(f"Bot {bot_id} 不在连接 {service_id} 的可见名单内（fail-closed）")
         with self._lock, self._conn() as c:
             c.execute("UPDATE connections SET last_used=? WHERE service_id=?", (time.time(), service_id))
-        return self.get(service_id)  # type: ignore[return-value]
+        return self.get(service_id, space_id=space_id)  # type: ignore[return-value]
 
     def credential_for_bot(self, service_id: str, bot_id: str, space_id: Optional[str] = None) -> Optional[str]:
         """Bot 取凭据的唯一入口：先校验可见性（含 Space），再从 vault 取明文。"""
@@ -496,11 +496,13 @@ class ConnectionCenter:
         ref = entry.get("credential_ref")
         if not ref:
             return None
-        if space_id is None:
-            return self.vault.get(ref)
+        # secret-space-ui 收敛：省略 space_id 时按条目自身归属取，
+        # 不再不限域读 vault（归属与 sidecar 不一致即不可用）。
+        own = entry.get("ownership") or {}
+        eff = space_id if space_id is not None else (own.get("space_id") or "")
         try:
-            return self.vault.get(ref, space_id=space_id)
-        except TypeError:
+            return self.vault.get(ref, space_id=eff)
+        except TypeError:  # 旧式注入 vault 无 space_id kwarg
             return self.vault.get(ref)
 
     def access_token_for_bot(self, service_id: str, bot_id: str, space_id: Optional[str] = None) -> Optional[str]:
@@ -544,7 +546,14 @@ class ConnectionCenter:
         if entry is None or entry["status"] != "connected":
             raise TokenRefreshError(f"连接 {service_id} 未处于已连接状态，无有效 token")
         ref = entry.get("credential_ref")
-        raw = self.vault.get(ref) if ref else None
+        # secret-space-ui 收敛：按条目归属（或调用方 Space）读 vault，
+        # 不再不限域；legacy 条目 eff="" 仍可见（标注未隔离）。
+        own = entry.get("ownership") or {}
+        eff = space_id if space_id is not None else (own.get("space_id") or "")
+        try:
+            raw = self.vault.get(ref, space_id=eff) if ref else None
+        except TypeError:  # 旧式注入 vault 无 space_id kwarg
+            raw = self.vault.get(ref) if ref else None
         if not raw:
             self._mark_invalid(service_id, "refresh_failed", actor, "no_credential_in_vault")
             raise TokenRefreshError(f"连接 {service_id} 凭据缺失，无法取 token")
@@ -710,8 +719,14 @@ class ConnectionCenter:
         entry = self.get("slack", space_id=space_id)
         if entry is None or entry.get("status") != "connected":
             return None
+        own = entry.get("ownership") or {}
+        eff = space_id if space_id is not None else (own.get("space_id") or "")
         try:
-            stored = json.loads(self.vault.get(vault_id_for("slack")) or "")
+            try:
+                raw = self.vault.get(vault_id_for("slack"), space_id=eff)
+            except TypeError:  # 旧式注入 vault 无 space_id kwarg
+                raw = self.vault.get(vault_id_for("slack"))
+            stored = json.loads(raw or "")
         except Exception:
             return None
         if not isinstance(stored, dict):
