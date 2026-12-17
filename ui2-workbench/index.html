@@ -488,7 +488,7 @@ body.doc-hidden .stage-emp .face{animation-play-state:paused}
 .menu-pop{top:auto;bottom:84px}
 .menu-pop.on{animation:pop-up var(--dur) var(--ease-out)}
 @keyframes pop-up{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
-.ph-company{padding-top:var(--sp-4)}
+.ph-company{padding-top:calc(var(--sp-4) + env(safe-area-inset-top,0px))}
 
 /* 底部箭头合并:点品牌区开菜单,折叠改左栏边缘小把手 */
 .side{position:relative;overflow:visible}
@@ -604,6 +604,8 @@ body.desk-empty:not(.mobile) #compPanel,body.desk-empty:not(.mobile) .chat-top,b
 body.desk-empty:not(.mobile) .stream{display:flex;align-items:center}
 body.desk-empty:not(.mobile) .stream .col{width:100%}
 body.desk-empty:not(.mobile) .welcome{padding-top:0}
+body.ph-noemp .ph-company{justify-content:space-between}
+body.ph-noemp .ph-company #phCompanySel,body.ph-noemp .ph-company .bar-inline-search{display:none}
 /* accept-fixes 2026-12-17 Hughes定版:桌面左栏顶行只留空间/搜索/+创建Bot一行;
    手机顶行空间/搜索/+一行搜索常驻完整可见;手机底部应用/工具/技能缩成一个展开入口 */
 .company-bar .cpick{flex:1.45 1 0;min-width:76px}
@@ -699,6 +701,9 @@ body.desk-empty:not(.mobile) .welcome{padding-top:0}
 <script src="adapter.js"></script>
 <script src="rig/rig-engine.js"></script>
 <script>
+/* 审批文案常量置脚本最前:初始化中途出错也不致 TDZ 未初始化(Hughes 实拍打开失败) */
+const APPROVAL_OPEN="全部开放（不逐项审批；付款 / 购买 / 合同 / 支出 / API Key 仍需 Hughes 确认）";
+const APPROVAL_BOUNDARY="付款 / 购买 / 合同 / 支出 / API Key 是保留边界，始终需 Hughes 确认，不在「全部开放」范围内，不得擅自放宽";
 /* 页内确认框:替代原生 confirm/alert——iframe 内原生弹窗会被浏览器拦截并自动取消,点了像没反应(Hughes 2026-12-17 批准全换) */
 window.inlineConfirm=function(msg){
  return new Promise(function(resolve){
@@ -1147,6 +1152,7 @@ function runEnh(){if(__enhQ)return;__enhQ=true;requestAnimationFrame(()=>{__enhQ
 window.addEventListener("resize",runEnh);
 function renderAll(){
  document.body.classList.toggle("desk-empty",!document.body.classList.contains("mobile")&&!state.employees.length);
+ document.body.classList.toggle("ph-noemp",document.body.classList.contains("mobile")&&!state.employees.length); /* 手机空状态定版:只留左上设置+右上+,空间/搜索隐藏,建完恢复 */
  _sec(renderCompanyBar);const n=visibleEmployees().length;
  /* 名单只渲当前端(双渲致重复 id);切端 renderAll 重渲另一端 */
  let _rh=null;_sec(()=>{_rh=rosterHTML()});if(_rh===null){saveSoon();runEnh();return}
@@ -2684,8 +2690,6 @@ function concreteModelOptions(current,currentPk){
  if(current&&!seen.has(current)&&!/example-/.test(current))html+=`<option selected>${esc(current)}</option>`;
  html+=groups.map(g=>`<optgroup label="${esc(g[0])}">${g[1].map(m=>`<option ${m===current?"selected":""}>${esc(m)}</option>`).join("")}</optgroup>`).join("");
  return html}
-const APPROVAL_OPEN="全部开放（不逐项审批；付款 / 购买 / 合同 / 支出 / API Key 仍需 Hughes 确认）";
-const APPROVAL_BOUNDARY="付款 / 购买 / 合同 / 支出 / API Key 是保留边界，始终需 Hughes 确认，不在「全部开放」范围内，不得擅自放宽";
 function approvalHintText(v){return (v||"").indexOf("全部开放")===0
  ?"已选全部开放：保留边界以外的动作不再逐项等你审批，直接执行；但"+APPROVAL_BOUNDARY+"。你可随时在员工详情改回审批、暂停或撤销；原型只保存选择，不真实放行。权限（能做什么）与审批（做之前要不要等批准）是两件事，分别设置。"
  :"审批规则决定动作执行前要不要等你批准；权限（Permission Profile）决定它能做什么，两者分开设置。"+APPROVAL_BOUNDARY+"。"}
