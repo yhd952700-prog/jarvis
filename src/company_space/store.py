@@ -85,6 +85,11 @@ CREATE TABLE IF NOT EXISTS space_memberships(
  PRIMARY KEY(space_id, principal_id));
 CREATE INDEX IF NOT EXISTS idx_membership_principal
  ON space_memberships(principal_id);
+CREATE TABLE IF NOT EXISTS legacy_space_map(
+ legacy_space_id TEXT PRIMARY KEY,
+ space_id TEXT NOT NULL REFERENCES company_spaces(space_id),
+ company_id TEXT NOT NULL REFERENCES companies(company_id),
+ migrated_at REAL NOT NULL);
 """
 
 class CompanySpaceStore:
@@ -340,6 +345,50 @@ class CompanySpaceStore:
             rows = self._conn.execute("SELECT * FROM space_records WHERE space_id=? ORDER BY created_at",(space_id,)).fetchall()
         return [dict(r) for r in rows]
 
+    def update_record_payload(self, record_id, space_id, payload) -> bool:
+        """改一条 space_record 的 payload（任务墙状态流转用）；
+        record 不在该 Space 返回 False（跨 Space 不可改）。"""
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE space_records SET payload=? "
+                "WHERE record_id=? AND space_id=?",
+                (payload, record_id, space_id))
+            if cur.rowcount:
+                self._audit(space_id, "system", "record.updated", record_id)
+            self._conn.commit()
+            return cur.rowcount > 0
+
+    def delete_record(self, record_id, space_id) -> bool:
+        with self._lock:
+            cur = self._conn.execute(
+                "DELETE FROM space_records "
+                "WHERE record_id=? AND space_id=?",
+                (record_id, space_id))
+            if cur.rowcount:
+                self._audit(space_id, "system", "record.deleted", record_id)
+            self._conn.commit()
+            return cur.rowcount > 0
+
+    # -- legacy 协作空间 -> 权威 Space 映射（收敛回填，幂等） --
+    def get_legacy_map(self, legacy_space_id):
+        r = self._conn.execute(
+            "SELECT * FROM legacy_space_map WHERE legacy_space_id=?",
+            (legacy_space_id,)).fetchone()
+        return dict(r) if r else None
+
+    def list_legacy_maps(self):
+        return [dict(r) for r in self._conn.execute(
+            "SELECT * FROM legacy_space_map ORDER BY migrated_at")]
+
+    def put_legacy_map(self, legacy_space_id, space_id, company_id):
+        """写入映射；已存在返回既有行不覆盖（幂等、首映射为准）。"""
+        with self._lock:
+            self._conn.execute(
+                "INSERT OR IGNORE INTO legacy_space_map VALUES(?,?,?,?)",
+                (legacy_space_id, space_id, company_id, time.time()))
+            self._conn.commit()
+        return self.get_legacy_map(legacy_space_id)
+
     def audit(self, space_id: str) -> List[Dict[str, Any]]:
         return [dict(r) for r in self._conn.execute(
             "SELECT * FROM space_audit WHERE space_id=? ORDER BY created_at",(space_id,)).fetchall()]
@@ -418,6 +467,7 @@ class CompanySpaceStore:
         with self._lock:
             try:
                 self._conn.execute("DELETE FROM space_records WHERE space_id=?",(sid,))
+                self._conn.execute("DELETE FROM legacy_space_map WHERE space_id=?",(sid,))
                 self._conn.execute("DELETE FROM space_memberships WHERE space_id=?",(sid,))
                 self._conn.execute("DELETE FROM space_audit WHERE space_id=?",(sid,))
                 self._conn.execute("DELETE FROM company_spaces WHERE space_id=?",(sid,))
