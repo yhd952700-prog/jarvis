@@ -78,6 +78,9 @@ def test_picker_wired_single_source_both_pages():
     assert conn.count("company_id: own.company_id") == 5
     assert vault_page.count("space_id: own.space_id") == 2
     assert vault_page.count("company_id: own.company_id") == 2
+    # q 批：agent_id 三态同带（保持省略/显式清空/真值）。
+    assert conn.count("agent_id: own.agent_id") == 5
+    assert vault_page.count("agent_id: own.agent_id") == 2
     # visible-bots 写作用域带条目自身归属真值，legacy 省略不编造。
     assert "space_id: selected?.ownership?.space_id || undefined" in conn
 
@@ -121,17 +124,21 @@ console.log(JSON.stringify(out));
     out = json.loads(proc.stdout)
     assert [c["space_id"] for c in out["companies"]] == ["space-a", "space-b"]
     assert out["preserve"] == {}
-    assert out["global"] == {"space_id": "", "company_id": ""}
-    assert out["space"] == {"space_id": "space-b", "company_id": "co-b"}
+    # q 批三键口径：全局/空间态 agent_id 显式 "" 清空员工绑定，
+    # 保持态仍全省略（上方 preserve == {} 不变）。
+    assert out["global"] == {
+        "space_id": "", "company_id": "", "agent_id": ""}
+    assert out["space"] == {
+        "space_id": "space-b", "company_id": "co-b", "agent_id": ""}
     # 失效空间只带 space_id 真值，不编造 company 配对（后端校验存在性）。
-    assert out["stale"] == {"space_id": "space-gone"}
+    assert out["stale"] == {"space_id": "space-gone", "agent_id": ""}
     assert out["labelLegacy"] == "全局旧条目 · 未隔离（global_legacy）"
     assert out["labelSpace"] == "空间「甲公司」"
     assert out["labelUnknown"] == "空间 space-gone"
     assert out["selLegacy"] == "" and out["selSpace"] == "space-a"
     assert json.loads(out["wirePreserve"]) == {"a": 1}
     assert json.loads(out["wireGlobal"]) == {
-        "a": 1, "space_id": "", "company_id": ""}
+        "a": 1, "space_id": "", "company_id": "", "agent_id": ""}
 
 
 def _override(app):

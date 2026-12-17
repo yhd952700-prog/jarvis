@@ -339,7 +339,14 @@ class ConnectionCenter:
     def _out(cls, row: sqlite3.Row) -> Dict[str, Any]:
         return {
             "service_id": row["service_id"], "status": row["status"],
-            "scopes": json.loads(row["scopes"]), "credential_ref": row["credential_ref"],
+            "scopes": json.loads(row["scopes"]),
+            # 后端真实 scopes 枚举（q 批选择器真源）：PROVIDERS
+            # default_scopes 原样暴露，前端只做子集勾选不发明；
+            # scopes 为已授权范围，两者不混。未知服务为空表。
+            "default_scopes": list(
+                PROVIDERS.get(row["service_id"], {}).get(
+                    "default_scopes") or []),
+            "credential_ref": row["credential_ref"],
             "visible_bots": json.loads(row["visible_bots"]),
             "connected_at": row["connected_at"], "last_used": row["last_used"],
             "display_name": row["display_name"], "auth_method": row["auth_method"],
@@ -798,7 +805,10 @@ def aggregate_statuses(center: Optional[ConnectionCenter] = None, *, mcp_path: O
     for item in legacy or []:
         platform = str(item.get("platform") or "")
         # google 家族与中心 google-drive 互认同一凭据链：中心已连接时标注
-        out.append({"service_id": platform, "status": "connected" if item.get("configured") else "not_connected", "source": "integrations", "shared_google_chain": platform in ("gmail", "calendar") and "google-drive" in center_ids, "raw_status": item.get("status"), "ownership": _ownership_view(None)})
+        out.append({"service_id": platform, "status": "connected" if item.get("configured") else "not_connected", "source": "integrations", "shared_google_chain": platform in ("gmail", "calendar") and "google-drive" in center_ids, "raw_status": item.get("status"), "ownership": _ownership_view(None),
+                    # q 批：首次连接（尚无中心行）也要能选 scopes，
+                    # 枚举同源 PROVIDERS default_scopes，不发明。
+                    "default_scopes": list(PROVIDERS.get(platform, {}).get("default_scopes") or [])})
     path = mcp_path or str(Path(__file__).resolve().parents[2] / "configs" / "mcp" / "servers.json")
     try:
         doc = json.loads(Path(path).read_text(encoding="utf-8"))

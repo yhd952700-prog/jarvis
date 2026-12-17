@@ -52,9 +52,12 @@ consoleos 线删除；console-src 无集中写入口，写调用散在各页内�
   时为 undefined 不序列化=省略，选全局为显式 ``""`` 解绑并明示
   global_legacy），visible-bots 带条目自身 ``space_id`` 真值。
   档位仍为 ``subset`` 不收紧 ``exact``（p1 任务书口径，依据见
-  JOURNAL-p1-oldconsole-ownership.md §3）：``agent_id`` 与 oauth
-  ``scopes`` 仍无选择器、省略是后端定死语义，exact 会逼前端填
-  ``null``/``""`` 假值；subset 判据本身不变、逐点守卫。
+  JOURNAL-p1-oldconsole-ownership.md §3）：省略是后端定死语义，
+  exact 会逼前端填 ``null``/``""`` 假值；subset 判据本身不变、
+  逐点守卫。q 批补 ``agent_id`` 选择器（真源 GET
+  /v1/workbench/bots，按所选 Space 过滤）与 oauth ``scopes``
+  选择器（枚举真源后端条目 ``default_scopes``，全选省略/子集
+  真值/全不选拦截），8 点键集登记同步含新键，档位仍 subset。
 * ``empty``：前端发空体 ``{}`` 或无体；有模型时要求模型无必填字段（空体可被
   接受），无模型时只要求路由存在。
 * ``dynamic``：请求体是先拼后发的变量对象（如例行程序改时间窗：只发改了的
@@ -527,6 +530,8 @@ def _resolve(method: str, path_template: str) -> tuple:
 #: p1 批：旧控制台补归属选择器，上述 6 点 + oauth/start 键集更新为
 #: 含 space_id/company_id 真值，新增 ownership PUT 一点；档位全
 #: 保持 subset（口径依据见文件头与 JOURNAL-p1 §3）。
+#: q 批：同 8 点键集 +agent_id（oauth/start 另 +scopes），档位仍
+#: subset（依据 JOURNAL-q-agent-selector.md）。
 WRITE_CALLS: dict[Site, str] = {
     (('auth.ts', 'POST', '/v1/auth/lock', 'empty', frozenset())): 'empty',
     (('auth.ts', 'POST', '/v1/auth/local-session', 'json', frozenset({'client'}))): 'exact',
@@ -555,12 +560,12 @@ WRITE_CALLS: dict[Site, str] = {
     (('pages/CapabilityCenter.tsx', 'POST', '/v1/skills/library/install', 'json', frozenset({'name'}))): 'exact',
     (('pages/Computers.tsx', 'POST', '/v1/desktop-control/sessions/${encodeURIComponent(selId)}/actions', 'json', frozenset({'kind', 'params'}))): 'subset',
     (('pages/Computers.tsx', 'POST', '/v1/desktop-control/sessions/${encodeURIComponent(selId)}/close', 'empty', frozenset())): 'empty',
-    (('pages/ConnectionsPage.tsx', 'POST', '/v1/connection-center/${encodeURIComponent(serviceId)}/oauth/start', 'json', frozenset({'company_id', 'redirect_uri', 'space_id'}))): 'subset',
+    (('pages/ConnectionsPage.tsx', 'POST', '/v1/connection-center/${encodeURIComponent(serviceId)}/oauth/start', 'json', frozenset({'agent_id', 'company_id', 'redirect_uri', 'scopes', 'space_id'}))): 'subset',
     (('pages/ConnectionsPage.tsx', 'POST', '/v1/connection-center/${encodeURIComponent(serviceId)}/revoke', 'none', frozenset())): 'empty',
-    (('pages/ConnectionsPage.tsx', 'POST', '/v1/connection-center/notion/connect', 'json', frozenset({'company_id', 'space_id', 'token', 'visible_bots'}))): 'subset',
-    (('pages/ConnectionsPage.tsx', 'POST', '/v1/connection-center/slack/connect', 'json', frozenset({'bot_token', 'company_id', 'signing_secret', 'space_id', 'visible_bots'}))): 'subset',
-    (('pages/ConnectionsPage.tsx', 'POST', '/v1/connection-center/wordpress/connect', 'json', frozenset({'app_password', 'company_id', 'site_url', 'space_id', 'username', 'visible_bots'}))): 'subset',
-    (('pages/ConnectionsPage.tsx', 'PUT', '/v1/connection-center/${encodeURIComponent(serviceId)}/ownership', 'json', frozenset({'company_id', 'space_id'}))): 'subset',
+    (('pages/ConnectionsPage.tsx', 'POST', '/v1/connection-center/notion/connect', 'json', frozenset({'agent_id', 'company_id', 'space_id', 'token', 'visible_bots'}))): 'subset',
+    (('pages/ConnectionsPage.tsx', 'POST', '/v1/connection-center/slack/connect', 'json', frozenset({'agent_id', 'bot_token', 'company_id', 'signing_secret', 'space_id', 'visible_bots'}))): 'subset',
+    (('pages/ConnectionsPage.tsx', 'POST', '/v1/connection-center/wordpress/connect', 'json', frozenset({'agent_id', 'app_password', 'company_id', 'site_url', 'space_id', 'username', 'visible_bots'}))): 'subset',
+    (('pages/ConnectionsPage.tsx', 'PUT', '/v1/connection-center/${encodeURIComponent(serviceId)}/ownership', 'json', frozenset({'agent_id', 'company_id', 'space_id'}))): 'subset',
     (('pages/ConnectionsPage.tsx', 'PUT', '/v1/connection-center/${encodeURIComponent(serviceId)}/visible-bots', 'json', frozenset({'space_id', 'visible_bots'}))): 'subset',
     (('pages/GovernancePage.tsx', 'POST', '/v1/governance/control/emergency-stop', 'json', frozenset({'reason'}))): 'subset',
     (('pages/GovernancePage.tsx', 'POST', '/v1/governance/control/emergency-stop/clear', 'none', frozenset())): 'empty',
@@ -615,8 +620,8 @@ WRITE_CALLS: dict[Site, str] = {
     (('pages/TimezoneForm.tsx', 'PUT', '/v1/a2a/settings', 'json', frozenset({'timezone'}))): 'subset',
     (('pages/Usage.tsx', 'POST', '/v1/a2a/usage/caps', 'json', frozenset({'bot_id', 'cap_usd'}))): 'exact',
     (('pages/VaultSection.tsx', 'DELETE', '/v1/vault/entries/${entry.id}', 'none', frozenset())): 'empty',
-    (('pages/VaultSection.tsx', 'PATCH', '/v1/vault/entries/${editing.id}', 'json', frozenset({'company_id', 'fields', 'label', 'space_id'}))): 'subset',
-    (('pages/VaultSection.tsx', 'POST', '/v1/vault/entries', 'json', frozenset({'company_id', 'fields', 'label', 'space_id', 'type'}))): 'subset',
+    (('pages/VaultSection.tsx', 'PATCH', '/v1/vault/entries/${editing.id}', 'json', frozenset({'agent_id', 'company_id', 'fields', 'label', 'space_id'}))): 'subset',
+    (('pages/VaultSection.tsx', 'POST', '/v1/vault/entries', 'json', frozenset({'agent_id', 'company_id', 'fields', 'label', 'space_id', 'type'}))): 'subset',
     (('pages/VaultSection.tsx', 'POST', '/v1/vault/generate-password', 'json', frozenset({'length'}))): 'exact',
     (('pages/VaultSection.tsx', 'POST', '/v1/vault/strength', 'json', frozenset({'password'}))): 'exact',
     (('pages/Verification.tsx', 'POST', '/v1/verification/checklist/${item.id}/check', 'json', frozenset({'comment', 'run_id'}))): 'exact',
