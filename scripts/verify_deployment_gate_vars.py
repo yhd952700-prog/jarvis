@@ -318,8 +318,8 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             "shipped system"
         ),
         "refs": (
-            "src/ai/providers.py:4346",  # 2026-11-24 重指（R3 FI 修复批改写 providers.py 使 env 读取行下移；2026-11-22 时为 4230，S3-4 时为 3998）
-            "src/kernels/execution/__init__.py:507",
+            "src/ai/providers.py:4351",  # 2026-11-24 重指（R3 FI 修复批改写 providers.py 使 env 读取行下移；2026-11-22 时为 4230，S3-4 时为 3998）
+            "src/kernels/execution/__init__.py:549",
         ),
     },
     {
@@ -365,7 +365,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             "any non-production deployment that sets it gets a non-durable, "
             "non-audited secret store)"
         ),
-        "refs": ("src/security/secret_store.py:729",),
+        "refs": ("src/security/secret_store.py:906",),
     },
 )
 

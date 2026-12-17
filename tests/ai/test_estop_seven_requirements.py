@@ -55,7 +55,7 @@ def test_req1_new_tool_and_autonomous_work_blocked(ctl, monkeypatch):
     class _Registry:
         calls = 0
 
-        def execute(self, tool_id, args, principal_id=None, correlation_id=None):
+        def execute(self, tool_id, args, principal_id=None, correlation_id=None, sensitive_input_keys=None):
             self.calls += 1
             return type("R", (), {"success": True, "output": {"echo": args}, "error": ""})()
 
@@ -226,7 +226,7 @@ def test_req3_tool_inflight_wiring_shows_stop_requested(ctl, monkeypatch):
         tool_id = "slow_tool"
 
     class _Registry:
-        def execute(self, tool_id, args, principal_id=None, correlation_id=None):
+        def execute(self, tool_id, args, principal_id=None, correlation_id=None, sensitive_input_keys=None):
             ctl.trigger_estop(actor="owner", owner=True, reason="mid-tool")
             seen["during"] = ctl.status()
             return type("R", (), {"success": True, "output": {"done": True}, "error": ""})()

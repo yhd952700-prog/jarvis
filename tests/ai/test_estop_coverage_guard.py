@@ -67,7 +67,7 @@ class _FakeRegistry:
     def __init__(self):
         self.calls = 0
 
-    def execute(self, tool_id, args, principal_id=None, correlation_id=None):
+    def execute(self, tool_id, args, principal_id=None, correlation_id=None, sensitive_input_keys=None):
         self.calls += 1
 
         class _Result:
