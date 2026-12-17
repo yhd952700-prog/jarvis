@@ -39,6 +39,17 @@ DB_FILENAME = "permission_center.db"
 DEFAULT_CLAIM_RETENTION_DAYS = 30.0
 DEFAULT_CLAIM_RETENTION_MAX_ROWS = 10000
 
+#: 审计表保留策略（n-retention）：audit_events 是权限/审批/claim
+#: 变更证据，默认保留 180 天（claim 终态行 30 天的 6 倍——审计
+#: 要覆盖「批准当时发生了什么」的追溯窗，且单人使用量级下
+#: 180 天仅数千行）。上限 100000 只是异常增长的观测天花板：
+#: 超限只报 over_cap，绝不授权删未过期行（证据优先于体积）。
+#: env 覆盖见 claim_sweeper（JARVIS_AUDIT_RETENTION*，下限
+#: 30 天/1000 行防误设）。注意 kernels/audit 哈希链审计不在
+#: 本策略内（防篡改链永不删，见 gateway/audit.py）。
+DEFAULT_AUDIT_RETENTION_DAYS = 180.0
+DEFAULT_AUDIT_RETENTION_MAX_ROWS = 100000
+
 
 def default_db_path() -> str:
     return resolve_store_path(
@@ -154,6 +165,7 @@ CREATE TABLE IF NOT EXISTS audit_events (
     detail         TEXT NOT NULL DEFAULT '{}'
 );
 CREATE INDEX IF NOT EXISTS idx_audit_agent ON audit_events(agent_id, ts);
+CREATE INDEX IF NOT EXISTS idx_audit_ts ON audit_events(ts);
 """
 
 
@@ -888,3 +900,51 @@ class PermissionCenterStore:
             d["detail"] = _loads(d["detail"], {})
             out.append(d)
         return out
+
+    def purge_audit_events(
+            self,
+            retention_days: float = DEFAULT_AUDIT_RETENTION_DAYS,
+            max_rows: Optional[int] = DEFAULT_AUDIT_RETENTION_MAX_ROWS,
+            limit: int = 200,
+            now: Optional[str] = None) -> Dict[str, Any]:
+        """审计表保留清理：只删 ts 早于保留期截止的行，限批。
+
+        审计是证据：max_rows 上限只做观测（remaining/over_cap
+        如实返回），超限也绝不删未过期行——与 claim 终态行
+        「超限删最旧」口径刻意不同。BEGIN IMMEDIATE 串行化：
+        双实例并发清理不双删，返回的才是本调用实际删掉的行
+        （DELETE 带 ts 守卫 + rowcount 核）。清理本身的审计
+        事件由 service 层记（audit_retention_purged，脱敏）。
+        """
+        now = now or utc_now_iso()
+        limit = max(1, int(limit))
+        cutoff = (datetime.fromisoformat(now)
+                  - timedelta(days=max(0.0, float(retention_days)))
+                  ).isoformat()
+        purged: List[Dict[str, Any]] = []
+        with self._tx(immediate=True) as conn:
+            candidates = conn.execute(
+                "SELECT audit_event_id,ts,kind FROM audit_events "
+                "WHERE ts<? ORDER BY ts,audit_event_id LIMIT ?",
+                (cutoff, limit)).fetchall()
+            for r in candidates:
+                cur = conn.execute(
+                    "DELETE FROM audit_events "
+                    "WHERE audit_event_id=? AND ts<?",
+                    (r[0], cutoff))
+                if cur.rowcount == 1:
+                    purged.append({
+                        "audit_event_id": r[0], "ts": r[1],
+                        "kind": r[2], "reason": "age"})
+            remaining = int(conn.execute(
+                "SELECT COUNT(*) FROM audit_events").fetchone()[0])
+        over_cap = (max(0, remaining - max(0, int(max_rows)))
+                    if max_rows is not None else 0)
+        return {"purged": purged, "remaining": remaining,
+                "over_cap": over_cap, "cutoff": cutoff}
+
+    def count_audit_events(self) -> int:
+        with self._tx() as conn:
+            r = conn.execute(
+                "SELECT COUNT(*) FROM audit_events").fetchone()
+        return int(r[0]) if r else 0

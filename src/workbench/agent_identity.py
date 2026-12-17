@@ -21,6 +21,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import time
 from dataclasses import dataclass, field
@@ -180,6 +181,106 @@ def rollback_file(path: str, backup_path: str) -> None:
     os.replace(tmp, path)
 
 
+#: 回填备份保留策略（n-retention）：整文件备份是回填回滚凭据，
+#: 默认保留 90 天（远超回填验证窗）、每 (源文件, tag) 组最多
+#: 5 份；最新一份永不删，7 天内新备份永不删（刚回填的回滚
+#: 窗，份数超限也不动）。env 覆盖见 identity_startup
+#: （JARVIS_BACKFILL_BACKUP_RETENTION*，下限 7 天/1 份）。
+DEFAULT_BACKFILL_BACKUP_RETENTION_DAYS = 90.0
+DEFAULT_BACKFILL_BACKUP_MAX_COUNT = 5
+MIN_BACKFILL_BACKUP_AGE_DAYS = 7.0
+
+_BACKUP_NAME_RE = re.compile(
+    r"^(?P<source>.+)\.bak-(?P<tag>.+)-(?P<epoch>\d+)"
+    r"(?:-(?P<seq>\d+))?$")
+
+
+def prune_backfill_backups(
+        source_paths: Iterable[str],
+        *,
+        retention_days: float = DEFAULT_BACKFILL_BACKUP_RETENTION_DAYS,
+        max_count: int = DEFAULT_BACKFILL_BACKUP_MAX_COUNT,
+        now: Optional[float] = None,
+        dry_run: bool = False) -> Dict[str, Any]:
+    """清理过期回填备份，只认本程序命名、绝不碰用户文件。
+
+    候选严格限定：与给定源文件同目录、名
+    ``<源名>.bak-<tag>-<epoch>[-seq]`` 且 tag 含 ``backfill``
+    的普通文件（symlink/目录跳过）。年龄以文件名 epoch 为准
+    ——backup_file 用 copy2，mtime 是源文件时间不是备份时刻。
+    每 (源, tag) 组按 (epoch, seq) 排序：最新一份永不删；
+    其余年龄 > retention_days（reason=age）或排名超出
+    max_count 份（reason=count）才删，且年龄 <= 7 天宽限内
+    一律不删。双实例并发：unlink 竞态下 FileNotFound 视为
+    已被对方删，不双计、不报错。dry_run 只报数不删。
+    """
+    now = time.time() if now is None else float(now)
+    retention_days = max(0.0, float(retention_days))
+    max_count = max(1, int(max_count))
+    groups: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
+    scanned = 0
+    for source in source_paths or ():
+        if not source:
+            continue
+        directory = os.path.dirname(os.path.abspath(source))
+        base = os.path.basename(source)
+        try:
+            names = os.listdir(directory)
+        except OSError:
+            continue
+        for name in names:
+            match = _BACKUP_NAME_RE.match(name)
+            if not match or match.group("source") != base:
+                continue
+            if "backfill" not in match.group("tag"):
+                continue
+            path = os.path.join(directory, name)
+            if os.path.islink(path) or not os.path.isfile(path):
+                continue
+            scanned += 1
+            groups.setdefault((source, match.group("tag")), []).append({
+                "path": path, "name": name, "source": source,
+                "tag": match.group("tag"),
+                "epoch": int(match.group("epoch")),
+                "seq": int(match.group("seq") or 1),
+            })
+    purged: List[Dict[str, Any]] = []
+    errors: List[str] = []
+    for entries in groups.values():
+        entries.sort(key=lambda e: (e["epoch"], e["seq"]),
+                     reverse=True)
+        for rank, entry in enumerate(entries):
+            if rank == 0:
+                continue  # 最新一份永不删
+            age_days = (now - entry["epoch"]) / 86400.0
+            if age_days <= MIN_BACKFILL_BACKUP_AGE_DAYS:
+                continue  # 回滚宽限窗内永不删
+            if age_days > retention_days:
+                reason = "age"
+            elif rank >= max_count:
+                reason = "count"
+            else:
+                continue
+            if not dry_run:
+                try:
+                    os.unlink(entry["path"])
+                except FileNotFoundError:
+                    continue  # 双实例竞态：对方已删，不双计
+                except OSError as exc:
+                    errors.append(
+                        f"{entry['name']}: {type(exc).__name__}")
+                    continue
+            purged.append({
+                "path": entry["path"], "name": entry["name"],
+                "source": entry["source"], "tag": entry["tag"],
+                "age_days": round(age_days, 3), "reason": reason})
+    return {"scanned": scanned, "purged": purged,
+            "kept": scanned - len(purged), "errors": errors,
+            "dry_run": bool(dry_run),
+            "retention_days": retention_days,
+            "max_count": max_count}
+
+
 __all__ = [
     "JARVIS_ID",
     "AgentResolution",
@@ -190,4 +291,5 @@ __all__ = [
     "canonical_agent_id",
     "backup_file",
     "rollback_file",
+    "prune_backfill_backups",
 ]

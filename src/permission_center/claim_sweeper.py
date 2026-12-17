@@ -24,6 +24,15 @@ finalized 执行窗内（在途）永不删，删行不复活批准，清理记
 env：JARVIS_CLAIM_RETENTION=off 只关保留清理（对账照跑）；
 JARVIS_CLAIM_RETENTION_DAYS（下限 1 天，防误设 0 删新证据）；
 JARVIS_CLAIM_RETENTION_MAX_ROWS（下限 100）。
+
+审计表保留清理（n-retention）：同一轮在 claim 清理之后做
+audit_events 保留清理——审计是证据，默认保留 180 天、上限
+100000 只观测报 over_cap、绝不删未过期行；清理记审计
+audit_retention_purged（脱敏，只记 id/kind/计数/参数）。
+env：JARVIS_AUDIT_RETENTION=off 只关审计清理；
+JARVIS_AUDIT_RETENTION_DAYS（下限 30 天，防误设小值毁证据）；
+JARVIS_AUDIT_RETENTION_MAX_ROWS（下限 1000）。
+kernels/audit 哈希链审计不在本策略内（永不删）。
 """
 
 from __future__ import annotations
@@ -40,6 +49,9 @@ ENV_INTERVAL = "JARVIS_CLAIM_SWEEP_INTERVAL_SECONDS"
 ENV_RETENTION = "JARVIS_CLAIM_RETENTION"
 ENV_RETENTION_DAYS = "JARVIS_CLAIM_RETENTION_DAYS"
 ENV_RETENTION_MAX_ROWS = "JARVIS_CLAIM_RETENTION_MAX_ROWS"
+ENV_AUDIT_RETENTION = "JARVIS_AUDIT_RETENTION"
+ENV_AUDIT_RETENTION_DAYS = "JARVIS_AUDIT_RETENTION_DAYS"
+ENV_AUDIT_RETENTION_MAX_ROWS = "JARVIS_AUDIT_RETENTION_MAX_ROWS"
 _DEFAULT_INTERVAL = 30.0
 _BATCH_LIMIT = 200
 _MAX_ROUNDS = 50
@@ -74,6 +86,32 @@ def retention_max_rows() -> int:
     except ValueError:
         return DEFAULT_CLAIM_RETENTION_MAX_ROWS
     return max(100, value)
+
+
+def audit_retention_enabled() -> bool:
+    raw = os.environ.get(ENV_AUDIT_RETENTION, "").strip().lower()
+    return raw not in _OFF_VALUES
+
+
+def audit_retention_days() -> float:
+    from .store import DEFAULT_AUDIT_RETENTION_DAYS
+    raw = os.environ.get(ENV_AUDIT_RETENTION_DAYS, "").strip()
+    try:
+        value = float(raw) if raw else DEFAULT_AUDIT_RETENTION_DAYS
+    except ValueError:
+        return DEFAULT_AUDIT_RETENTION_DAYS
+    # 下限 30 天：审计是证据，误设 0/1 不许毁掉近期追溯窗。
+    return max(30.0, value)
+
+
+def audit_retention_max_rows() -> int:
+    from .store import DEFAULT_AUDIT_RETENTION_MAX_ROWS
+    raw = os.environ.get(ENV_AUDIT_RETENTION_MAX_ROWS, "").strip()
+    try:
+        value = int(raw) if raw else DEFAULT_AUDIT_RETENTION_MAX_ROWS
+    except ValueError:
+        return DEFAULT_AUDIT_RETENTION_MAX_ROWS
+    return max(1000, value)
 
 
 def sweep_interval_seconds() -> float:
@@ -137,22 +175,49 @@ class ClaimSweeper:
                 logger.warning(
                     "approval claim retention purge failed: %s",
                     purge_error)
+        # 审计表保留清理：claim 清理之后跑（本轮新记的 claim
+        # 清理审计 ts 为现在，绝不会同轮被删）；失败只记类型，
+        # 与对账/claim 清理互不拖垮。
+        audit_purged = 0
+        audit_over_cap = 0
+        audit_purge_error: Optional[str] = None
+        if audit_retention_enabled():
+            try:
+                for _ in range(self._max_rounds):
+                    outcome = self._service.purge_audit_events(
+                        retention_days=audit_retention_days(),
+                        max_rows=audit_retention_max_rows(),
+                        limit=self._batch_limit)
+                    audit_purged += len(outcome["purged"])
+                    audit_over_cap = int(outcome["over_cap"])
+                    if len(outcome["purged"]) < self._batch_limit:
+                        break
+            except Exception as exc:  # noqa: BLE001 - 不拖垮对账
+                audit_purge_error = type(exc).__name__
+                logger.warning(
+                    "audit retention purge failed: %s",
+                    audit_purge_error)
         result = {
             "released": released,
             "finalized_expired":
                 self._service.store.count_expired_finalized(),
             "batches": batches,
             "purged": purged,
+            "audit_purged": audit_purged,
+            "audit_over_cap": audit_over_cap,
         }
         if purge_error:
             result["purge_error"] = purge_error
+        if audit_purge_error:
+            result["audit_purge_error"] = audit_purge_error
         self.last_result = result
         self.sweep_count += 1
-        if released or purged:
+        if released or purged or audit_purged:
             logger.info(
                 "approval claim sweep released=%d purged=%d "
-                "finalized_expired=%d",
-                released, purged, result["finalized_expired"])
+                "audit_purged=%d finalized_expired=%d",
+                released, purged, audit_purged,
+                result["finalized_expired"])
         return result
 
     def _run(self) -> None:
