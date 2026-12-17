@@ -305,6 +305,12 @@ details.mh-apifold{margin-top:var(--sp-3)}details.mh-apifold>summary{font-size:v
 .disc-item small{display:block;font-size:var(--fs-12);color:var(--ink3);margin-top:var(--sp-1)}
 .disc-item[aria-pressed="true"]{background:var(--surface-selected);border-color:var(--amber)}
 .disc-btn{min-height:44px}
+.mh-main-btn{min-height:44px;border:0;background:var(--amber);color:var(--on-accent);border-radius:var(--rd-pill);padding:var(--sp-2) var(--sp-5);font-size:var(--fs-15);font-weight:650;cursor:pointer}
+.mh-apifold .chip{border:1px solid var(--line);background:var(--panel)}
+.mh .mh-actions .chip{border:1px solid var(--line);background:var(--panel);min-height:40px;padding:var(--sp-2) var(--sp-4);font-size:var(--fs-13);font-weight:600;cursor:pointer}
+.sub-btn{border:1px solid var(--line);cursor:pointer}
+details.sub-pending-fold{margin-top:var(--sp-3)}details.sub-pending-fold>summary{cursor:pointer;list-style:none;font-size:var(--fs-12);color:var(--ink3);min-height:32px;display:flex;align-items:center;gap:6px}details.sub-pending-fold>summary::-webkit-details-marker{display:none}details.sub-pending-fold>summary::after{content:"›";font-size:16px;transition:transform var(--dur-fast) var(--ease-out)}details.sub-pending-fold[open]>summary::after{transform:rotate(90deg)}
+details.mh-adv{margin-top:var(--sp-3)}
 /* V-10 焦点与状态安静度:全交互元素琥珀焦点环;列表只留 dot+预览文案两重信号,
    头像动画只在聊天头/电脑区;连接模型表单字段补齐样式与 44px 触摸高 */
 button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
@@ -1053,7 +1059,7 @@ function p35dCardHTML(){const A=window.JarvisAdapter;const dl=A&&A.desktopDownlo
 let p35eState={busy:"",text:"",lists:{},forms:{}};
 /* secret-space-ui 归属 helpers（保险库/连接模型/连接中心共用，桌面+手机同源）：
    旧无归属一律明示 global_legacy 未隔离，绝不冒充已隔离；选择器默认当前
-   空间（全部空间视图默认全局旧条目，须显式选空间才绑）。只存/传 id，
+   空间（全部空间视图默认不限空间，须显式选空间才绑）。只存/传 id，
    明文永不进 localStorage/日志/回显。 */
 function ownNorm(o){if(!o)return{scope:"global_legacy",spaceId:"",companyId:"",isolated:false};
  if(o.spaceId!==undefined||o.scope)return{scope:o.spaceId?"space":(o.scope||"global_legacy"),spaceId:o.spaceId||"",companyId:o.companyId||"",isolated:!!o.spaceId};
@@ -1061,15 +1067,15 @@ function ownNorm(o){if(!o)return{scope:"global_legacy",spaceId:"",companyId:"",i
 function ownSpaceName(spaceId){const c=((typeof state!=="undefined"&&state.companies)||[]).find(x=>x.spaceId===spaceId);return c?c.name:""}
 function ownLabel(o){const n=ownNorm(o);
  if(n.scope==="mixed")return "多个账号归属不一 · 逐账号见后端";
- if(!n.spaceId)return "全局旧条目 · 未隔离（global_legacy）";
+ if(!n.spaceId)return "所有空间都能用";
  const nm=ownSpaceName(n.spaceId);
- return "空间「"+(nm||n.spaceId.slice(0,20))+"」· 已隔离"}
+ return "空间「"+(nm||n.spaceId.slice(0,20))+"」· 仅本空间"}
 function ownBadgeHTML(o){const n=ownNorm(o);
- return `<span class="vault-badge ${n.spaceId?"ok":""}" data-ownership-scope="${esc(n.scope)}" title="${n.spaceId?"仅本空间可见可用，他空间不可见不可用":"旧无归属条目：全局可见，未做空间隔离"}">${esc(ownLabel(o))}</span>`}
+ return `<span class="vault-badge ${n.spaceId?"ok":""}" data-ownership-scope="${esc(n.scope)}" title="${n.spaceId?"仅本空间可见可用，他空间不可见不可用":"所有空间都能用，未限定空间"}">${esc(ownLabel(o))}</span>`}
 function curSpaceId(){const c=curCompany();return c?c.spaceId:undefined}
 function ownPickHTML(cls,currentSpaceId,label){const cur=curCompany();
  const sel=currentSpaceId!==undefined?currentSpaceId:(cur?cur.spaceId:"");
- return `<select class="${cls} set-sel" aria-label="${esc(label||"归属空间")}" style="max-width:230px;min-height:40px"><option value="" ${sel===""?"selected":""}>全局旧条目 · 未隔离（global_legacy）</option>${(state.companies||[]).map(c=>`<option value="${esc(c.spaceId)}" ${c.spaceId===sel?"selected":""}>空间「${esc(c.name)}」${cur&&c.spaceId===cur.spaceId?"（当前）":""}</option>`).join("")}</select>`}
+ return `<select class="${cls} set-sel" aria-label="${esc(label||"归属空间")}" style="max-width:230px;min-height:40px"><option value="" ${sel===""?"selected":""}>所有空间都能用</option>${(state.companies||[]).map(c=>`<option value="${esc(c.spaceId)}" ${c.spaceId===sel?"selected":""}>空间「${esc(c.name)}」${cur&&c.spaceId===cur.spaceId?"（当前）":""}</option>`).join("")}</select>`}
 function ownFromPick(cls){const els=[...document.querySelectorAll("."+cls)];const el=els.find(e=>e.offsetParent!==null)||els[0];const v=el?el.value:"";const c=((typeof state!=="undefined"&&state.companies)||[]).find(x=>x.spaceId===v);
  return v?{spaceId:v,companyId:c?c.companyId:""}:{spaceId:"",companyId:""}}
 function ownFromSelectId(id){const el=document.getElementById(id);const v=el?el.value:"";
@@ -1299,12 +1305,12 @@ function p35fCardHTML(){
   h+=row("我的数据导出/下载","ZIP/JSON/会话/账本CSV/记忆均为后端真数据下载",btn("下载ZIP","p35fDo('mydata-export-zip')")+btn("下载JSON","p35fDo('mydata-export-json')")+btn("导出会话","p35fDo('chat-export')")+btn("账本CSV","p35fDo('ledger-export')")+btn("导出记忆","p35fDo('memory-export')")+btn("记忆分层","p35fLoad('memoryInfo')"));
   h+=row("删除我的数据（两段）","先预览（dry_run 不删），再打字+双确认才真删；建议先导出备份",btn("删除预览","p35fDo('mydata-delete-preview')")+inp("mydataDeleteType","打字：删除我的数据","max-width:170px")+btn("删除我的数据","p35fDo('mydata-delete')"));
   h+=row("备份迁移包","口令只发后端不留存，导出文件下载到本机",sec("bundlePass","迁移包口令")+btn("导出迁移包","p35fDo('backup-bundle')"));
-  h+=row("后端保险库条目","解锁确认；新增登录条目密码只发后端、归属空间右侧选择（全局旧条目=未隔离）；生成密码一次显示可清除；强度只评分不保存",ownPickHTML("p35f-vault-space",undefined,"保险库条目归属空间")+btn("解锁保险库","p35fDo('vault-unlock')")+btn("刷新条目","p35fLoad('vaultEntries')")+inp("vaultLabel","条目名称","max-width:130px")+inp("vaultUser","用户名","max-width:130px")+sec("vaultEntryPw","条目密码")+btn("新增条目","p35fDo('vault-entry-add')")+btn("生成强密码","p35fDo('vault-generate')")+sec("vaultStrengthPw","测强度的密码")+btn("测强度","p35fDo('vault-strength')")+btn("掩码导出","p35fDo('vault-export-masked')"));
+  h+=row("后端保险库条目","解锁确认；新增登录条目密码只发后端、归属空间右侧选择（不选=所有空间都能用）；生成密码一次显示可清除；强度只评分不保存",ownPickHTML("p35f-vault-space",undefined,"保险库条目归属空间")+btn("解锁保险库","p35fDo('vault-unlock')")+btn("刷新条目","p35fLoad('vaultEntries')")+inp("vaultLabel","条目名称","max-width:130px")+inp("vaultUser","用户名","max-width:130px")+sec("vaultEntryPw","条目密码")+btn("新增条目","p35fDo('vault-entry-add')")+btn("生成强密码","p35fDo('vault-generate')")+sec("vaultStrengthPw","测强度的密码")+btn("测强度","p35fDo('vault-strength')")+btn("掩码导出","p35fDo('vault-export-masked')"));
   if(p35fSecretShown)h+=row("刚生成的密码（一次显示）","用完立即清除；不存本机、不进日志",`<code>${esc(p35fSecretShown)}</code>`+btn("清除显示","p35fSecretShown='';renderSettings()"));
   h+=rows(L.vaultEntries,r=>String(r.label||"条目")+" · "+String(r.type||"")+" · "+ownLabel(r.ownership),(r,i)=>btn("删除","p35fAct('vaultEntries-delete',"+i+")"));
   h+=row("连接表单","可见员工逗号分隔（点连接行设置）；OAuth 新窗口授权；token/应用密码只发后端保存",inp("connVisibleBots","可见员工，逗号分隔","max-width:180px"));
   h+=rows(L.connections,r=>String(r.name||r.service_id||r.id||"服务")+" · "+ownLabel(r.ownership),(r,i)=>btn("详情","p35fAct('connections-detail',"+i+")")+btn("设可见员工","p35fAct('connections-visible',"+i+")")+btn("OAuth连接","p35fAct('connections-oauth',"+i+")"));
-  h+=row("Notion / Slack / WordPress 连接","凭据只发后端校验保存进保险库，页面不留存不回显；归属空间在右侧选择（全局旧条目=未隔离）",ownPickHTML("p35f-conn-space",undefined,"连接归属空间")+sec("notionToken","Notion token")+btn("连Notion","p35fDo('conn-notion')")+sec("slackToken","Slack Bot Token")+sec("slackSecret","Slack Signing Secret")+btn("连Slack","p35fDo('conn-slack')")+inp("wpSite","WordPress站点地址","max-width:170px")+inp("wpUser","WordPress用户名","max-width:140px")+sec("wpAppPw","WordPress应用密码")+btn("连WordPress","p35fDo('conn-wordpress')"));
+  h+=row("Notion / Slack / WordPress 连接","凭据只发后端校验保存进保险库，页面不留存不回显；归属空间在右侧选择（不选=所有空间都能用）",ownPickHTML("p35f-conn-space",undefined,"连接归属空间")+sec("notionToken","Notion token")+btn("连Notion","p35fDo('conn-notion')")+sec("slackToken","Slack Bot Token")+sec("slackSecret","Slack Signing Secret")+btn("连Slack","p35fDo('conn-slack')")+inp("wpSite","WordPress站点地址","max-width:170px")+inp("wpUser","WordPress用户名","max-width:140px")+sec("wpAppPw","WordPress应用密码")+btn("连WordPress","p35fDo('conn-wordpress')"));
   h+=row("工单状态","填状态（open/in_progress/closed）后点工单行设置（先在上一卡刷新工单）",inp("ticketStatus","in_progress","max-width:130px"));
   h+=rows(L.tickets,r=>String(r.subject||"工单")+" · "+String(r.status||""),(r,i)=>btn("设状态","p35fAct('tickets-status',"+i+")"));
   h+=row("运行概况真读","活动/告警规则/待批策略/生产预检/系统指标，单项失败明示",btn("读取概况","p35fLoad('overview')"));
@@ -1506,9 +1512,9 @@ function vaultHTML(mobile){
  <div class="set-row"><div class="tx"><b>${fl[0]}</b><small>${fl[1]}</small></div><input class="vault-f-account" placeholder="${fl[1]}" style="min-height:40px"></div>
  <div class="set-row"><div class="tx"><b>${fl[2]}</b><small>${LIVE?(vaultEditId?"留空表示不修改；填写则只发后端加密保存，不回显":"只发后端加密保存，明文不回显、不进浏览器存储"):"原型模式明文不保存、不回显；连接后端后进加密保险库"}</small></div><input class="vault-f-secret" type="password" autocomplete="off" placeholder="••••••••" style="min-height:40px"></div>
  <div class="set-row"><div class="tx"><b>${fl[3]}</b><small>可空</small></div><input class="vault-f-extra" placeholder="${fl[3]}" style="min-height:40px"></div>
- <div class="set-row"><div class="tx"><b>归属空间</b><small>绑空间后仅本空间可见可用；选全局旧条目即未隔离（global_legacy），不冒充隔离</small></div>${ownPickHTML("vault-f-space",undefined,"保险库条目归属空间")}</div>
+ <div class="set-row"><div class="tx"><b>归属空间</b><small>选了空间就只有那个空间能用；不选则所有空间都能用</small></div>${ownPickHTML("vault-f-space",undefined,"保险库条目归属空间")}</div>
  <div class="set-row"><div class="tx"><b>保存</b><small>Bot 使用任何一项前都要经 Hughes 批准</small></div><button class="chip" ${vaultLive.busy?"disabled":""} onclick="addVaultItem()">${vaultEditId?"保存修改":"添加项目"}</button></div></div>`:"";
- const statusRow=LIVE?`<div class="set-row"><div class="tx"><b>后端保险库${vaultLive.locked===null?"":vaultLive.locked?"已锁定":"未锁定"}</b><small>${vaultLive.error?esc(vaultLive.error):(curCompany()?"当前空间视图：只显本空间条目+全局旧条目（未隔离标注）；":"全部空间视图（Owner 不限域）：每条标注归属，")+"条目加密存在后端，列表只显掩码；锁定时不可读、不可增删"}</small></div><span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button class="chip" ${vaultLive.busy?"disabled":""} onclick="vaultLoad(true)">刷新</button>${vaultLive.locked===null?"":`<button class="chip" ${vaultLive.busy?"disabled":""} onclick="vaultToggleLock()">${vaultLive.locked?"解锁保险库":"锁定保险库"}</button>`}</span></div>`
+ const statusRow=LIVE?`<div class="set-row"><div class="tx"><b>后端保险库${vaultLive.locked===null?"":vaultLive.locked?"已锁定":"未锁定"}</b><small>${vaultLive.error?esc(vaultLive.error):(curCompany()?"当前空间视图：只显本空间条目+所有空间都能用的条目；":"全部空间视图（Owner 不限域）：每条标注归属，")+"条目加密存在后端，列表只显掩码；锁定时不可读、不可增删"}</small></div><span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button class="chip" ${vaultLive.busy?"disabled":""} onclick="vaultLoad(true)">刷新</button>${vaultLive.locked===null?"":`<button class="chip" ${vaultLive.busy?"disabled":""} onclick="vaultToggleLock()">${vaultLive.locked?"解锁保险库":"锁定保险库"}</button>`}</span></div>`
   :`<div class="set-row"><div class="tx"><b>原型模式未连接后端</b><small>条目只存本机信息，明文不保存；连接后端后条目进加密保险库真读写</small></div><span class="vault-badge">未接通</span></div>`;
  return `<div class="card"><div class="k">保险库</div>
  ${statusRow}
@@ -1735,32 +1741,35 @@ function mhPanelHTML(px){if(LIVE)return liveMHPanelHTML(px);
   <div class="mh-actions"><button class="chip" onclick="testProvider('${p.provider_id}')">测试连接</button><button class="chip" onclick="toggleProvider('${p.provider_id}')">${p.connection_state==="disabled"?"启用":"停用"}</button><button class="chip" onclick="removeProvider('${p.provider_id}')">删除</button></div></div>`}).join("")
   :"";
  const sub=`<div class="card"><b style="font-size:var(--fs-17)">订阅连接</b>
-  <div class="sub-grid">${[["ChatGPT",1],["Claude",1],["Gemini",1],["Grok",0],["Copilot",0],["通义千问 Qwen",0],["Kimi",0],["智谱 GLM",0]].map(s=>`<button class="sub-btn${s[1]?"":" pending"}" ${s[1]?"":'aria-disabled="true"'} title="${s[1]?"官方授权":"待官方授权接入"}" onclick="subConnect('${s[0]}',${s[1]})">${subIco(s[0])}${s[0]}${s[1]?"":"<small>待接入</small>"}</button>`).join("")}</div>
-  <div class="mh-actions"><button class="chip disc-btn" onclick="toggleCustomSub('${px}')">添加其他订阅（自定义 OAuth / OIDC）</button></div>
+  <div class="sub-grid">${[["ChatGPT",1],["Claude",1],["Gemini",1]].map(s=>`<button class="sub-btn" title="官方授权" onclick="subConnect('${s[0]}',1)">${subIco(s[0])}${s[0]}</button>`).join("")}</div>
+  <details class="sub-pending-fold"><summary>其他订阅（待官方授权）</summary><div class="sub-grid">${[["Grok"],["Copilot"],["通义千问 Qwen"],["Kimi"],["智谱 GLM"]].map(s=>`<button class="sub-btn pending" aria-disabled="true" title="待官方授权接入" onclick="subConnect('${s[0]}',0)">${subIco(s[0])}${s[0]}<small>待接入</small></button>`).join("")}</div></details>
+  <div class="mh-actions"><button class="chip disc-btn" aria-expanded="false" onclick="toggleCustomSub('${px}',this)">＋ 添加其他订阅</button></div>
   <div id="${px}-customSub" style="display:none">
    <div class="grid2"><div><label>订阅名称</label><input id="${px}-csName" placeholder="例如：某供应商订阅"></div>
    <div><label>授权地址（Authorization URL）</label><input id="${px}-csAuth" placeholder="https://…/oauth/authorize"></div>
    <div><label>Token 地址（Token URL）</label><input id="${px}-csToken" placeholder="https://…/oauth/token"></div>
    <div><label>Client ID</label><input id="${px}-csClient" autocomplete="off" placeholder="供应商官方发放的 Client ID"></div>
    <div><label>Scopes（空格分隔）</label><input id="${px}-csScopes" placeholder="例如：openid profile model.read"></div></div>
-   <div class="mh-actions"><button class="chip disc-btn" onclick="addCustomSub('${px}')">添加并走官方授权</button></div>
+   <div class="mh-actions"><button class="mh-main-btn" onclick="addCustomSub('${px}')">添加并走官方授权</button></div>
   </div></div>`;
  const form=`<details class="adv-group mh-apifold"><summary>用 API Key 连接</summary>
-  <div class="grid2"><div><label>供应商类型</label><select id="${px}-mhType" onchange="mhTypeChanged('${px}')">${PROVIDER_TYPES.map(t=>`<option value="${t[0]}">${t[1]}</option>`).join("")}</select></div>
+  <div class="grid2"><div><label>供应商</label><select id="${px}-mhType" onchange="mhTypeChanged('${px}')">${PROVIDER_TYPES.map(t=>`<option value="${t[0]}">${t[1]}</option>`).join("")}</select></div>
+  <div><label>API Key</label><input id="${px}-mhKey" type="password" autocomplete="off" placeholder="粘贴你的 API Key"></div></div>
+  <div class="mh-actions"><button class="mh-main-btn" onclick="discoverModels('${px}')">获取可用模型</button></div>
+  <div id="${px}-mhDisc"></div>
+  <details class="adv-group mh-adv"><summary>高级设置</summary><div class="grid2">
   <div><label>显示名称</label><input id="${px}-mhName" placeholder="例如：我的 OpenAI 账号"></div>
   <div><label>Base URL（可选）</label><input id="${px}-mhBase" placeholder="https://api.example.com/v1"></div>
   <div><label>协议</label><select id="${px}-mhProto"><option>openai-compatible</option><option>anthropic</option><option>gemini</option><option>ollama</option></select></div>
-  <div><label>API Key</label><input id="${px}-mhKey" type="password" autocomplete="off" placeholder="只判是否提供，立即清空"></div>
-   <div><label>归属空间</label>${ownPickHTML(px+"-mhSpace",undefined,"供应商归属空间")}<div class="safenote">绑空间后仅本空间可见可用；全局旧条目未隔离（global_legacy）</div></div></div>
-  <div class="mh-actions"><button class="chip disc-btn" onclick="discoverModels('${px}')">获取可用模型</button></div>
-  <div id="${px}-mhDisc"></div>
-  <div><label>Model ID</label><input id="${px}-mhModel" placeholder="例如：gpt-… / claude-…"></div>
-  <div class="mh-actions"><button class="chip disc-btn" onclick="addProvider('${px}')">添加供应商</button></div></details>`;return sub+form+list}
+  <div><label>归属空间</label>${ownPickHTML(px+"-mhSpace",undefined,"供应商归属空间")}<div class="safenote">选了空间就只有那个空间能用；不选则所有空间都能用</div></div>
+  <div><label>Model ID（手动填写，可选）</label><input id="${px}-mhModel" placeholder="例如：gpt-… / claude-…"></div>
+  </div></details>
+  <div class="mh-actions"><button class="mh-main-btn" onclick="addProvider('${px}')">添加供应商</button></div></details>`;return sub+form+list}
 function subConnect(name,ready){toast(ready?name+" 订阅连接为原型模拟，未真实连接、未保存任何凭证":name+" 还没开放官方授权（待接入），先用下面 API Key 兜底")}
 /* 自定义订阅（Hughes 02:48 裁定：订阅入口绝不能是固定名单）：
    任何支持官方 OAuth/OIDC 的供应商可自加；不开放官方第三方授权的无法直连，
    只能 API Key / 兼容 Endpoint 兜底，不绕过官方限制。原型提交只 toast、清字段、不存凭证。 */
-function toggleCustomSub(px){const el=document.getElementById(px+"-customSub");if(el)el.style.display=el.style.display==="none"?"":"none"}
+function toggleCustomSub(px,btn){const el=document.getElementById(px+"-customSub");if(!el)return;const open=el.style.display==="none";el.style.display=open?"":"none";if(btn)btn.setAttribute("aria-expanded",open?"true":"false")}
 function addCustomSub(px){const g=id=>document.getElementById(px+"-"+id);
  const name=g("csName").value.trim(),auth=g("csAuth").value.trim(),client=g("csClient").value.trim();
  ["csName","csAuth","csToken","csClient","csScopes"].forEach(id=>{const el=g(id);if(el)el.value=""}); /* prototype stores nothing */
@@ -2452,12 +2461,13 @@ function liveMHPanelHTML(px){
   :"";
  const sub=`<div class="card"><b style="font-size:var(--fs-17)">订阅连接</b>
   <p style="font-size:var(--fs-13);color:var(--ink2);margin-top:var(--sp-2)">当前默认：${gdText}</p>
-  <div class="grid2"><div><label>订阅归属空间</label>${ownPickHTML(px+"-oauthSpace",undefined,"订阅归属空间")}<div class="safenote">发起授权时绑定，回调不得改绑；全局旧条目未隔离（global_legacy）</div></div></div>
-  <details class="adv"><summary>授权设置</summary>
-  <div class="grid2"><div><label>Client ID</label><input id="${px}-oauthClient" autocomplete="off" placeholder="供应商官方发放的 Client ID"></div>
+  <div class="sub-grid">${liveMH.presets.filter(s=>s.supported).map(s=>`<button class="sub-btn" title="${esc(s.message)}" onclick="liveSubConnect('${px}','${s.id}',1)">${subIco(s.displayName)}${esc(s.displayName)}</button>`).join("")}</div>
+  ${liveMH.presets.some(s=>!s.supported)?`<details class="sub-pending-fold"><summary>其他订阅（待官方授权）</summary><div class="sub-grid">${liveMH.presets.filter(s=>!s.supported).map(s=>`<button class="sub-btn pending" aria-disabled="true" title="${esc(s.message)}" onclick="liveSubConnect('${px}','${s.id}',0)">${subIco(s.displayName)}${esc(s.displayName)}<small>待接入</small></button>`).join("")}</div></details>`:""}
+  <details class="adv-group mh-adv"><summary>高级设置</summary><div class="grid2">
+  <div><label>订阅归属空间</label>${ownPickHTML(px+"-oauthSpace",undefined,"订阅归属空间")}<div class="safenote">发起授权时选定，之后不能改；不选则所有空间都能用</div></div>
+  <div><label>Client ID</label><input id="${px}-oauthClient" autocomplete="off" placeholder="供应商官方发放的 Client ID"></div>
   <div><label>Redirect URI</label><input id="${px}-oauthRedirect" placeholder="默认回本页"></div></div></details>
-  <div class="sub-grid">${liveMH.presets.map(s=>`<button class="sub-btn${s.supported?"":" pending"}" ${s.supported?"":'aria-disabled="true"'} title="${esc(s.message)}" onclick="liveSubConnect('${px}','${s.id}',${s.supported?1:0})">${subIco(s.displayName)}${esc(s.displayName)}${s.supported?"":"<small>待接入</small>"}</button>`).join("")}</div>
-  <div class="mh-actions"><button class="chip disc-btn" onclick="toggleCustomSub('${px}')">添加其他订阅（自定义 OAuth / OIDC）</button></div>
+  <div class="mh-actions"><button class="chip disc-btn" aria-expanded="false" onclick="toggleCustomSub('${px}',this)">＋ 添加其他订阅</button></div>
   <div id="${px}-customSub" style="display:none">
    <div class="grid2"><div><label>订阅名称</label><input id="${px}-csName" placeholder="例如：某供应商订阅"></div>
    <div><label>授权地址（Authorization URL）</label><input id="${px}-csAuth" placeholder="https://…/oauth/authorize"></div>
@@ -2467,20 +2477,22 @@ function liveMHPanelHTML(px){
    <div><label>OIDC Issuer（可选，自动填授权/Token 地址）</label><input id="${px}-csIssuer" placeholder="https://…（issuer 根地址）"></div>
    <div><label>模型 Base URL（授权后发现模型用）</label><input id="${px}-csBase" placeholder="https://api.example.com/v1"></div>
    <div><label>模型协议</label><select id="${px}-csProto"><option value="openai_chat">OpenAI 兼容</option><option value="anthropic_messages">Anthropic</option><option value="gemini_generate">Gemini</option></select></div></div>
-   <div class="mh-actions"><button class="chip" onclick="liveOidcFill('${px}')">从 Issuer 自动填</button><button class="chip disc-btn" onclick="liveCustomSub('${px}')">添加并走官方授权</button></div>
+   <div class="mh-actions"><button class="chip" onclick="liveOidcFill('${px}')">从 Issuer 自动填</button><button class="mh-main-btn" onclick="liveCustomSub('${px}')">添加并走官方授权</button></div>
    <div class="safenote">按标准 OAuth / OIDC 跳转官方授权页，授权凭证只进后端加密存储。</div>
   </div></div>`;
  const form=`<details class="adv-group mh-apifold"><summary>用 API Key 连接</summary>
-  <div class="grid2"><div><label>供应商类型</label><select id="${px}-mhType" onchange="mhTypeChanged('${px}')">${PROVIDER_TYPES.map(t=>`<option value="${t[0]}">${t[1]}</option>`).join("")}</select></div>
+  <div class="grid2"><div><label>供应商</label><select id="${px}-mhType" onchange="mhTypeChanged('${px}')">${PROVIDER_TYPES.map(t=>`<option value="${t[0]}">${t[1]}</option>`).join("")}</select></div>
+  <div><label>API Key</label><input id="${px}-mhKey" type="password" autocomplete="off" placeholder="粘贴你的 API Key"></div></div>
+  <div class="mh-actions"><button class="mh-main-btn" onclick="livePreviewModels('${px}')">获取可用模型</button></div>
+  <div id="${px}-mhDisc">${livePreviewHTML(px)}</div>
+  <details class="adv-group mh-adv"><summary>高级设置</summary><div class="grid2">
   <div><label>显示名称</label><input id="${px}-mhName" placeholder="例如：我的 OpenAI 账号"></div>
   <div><label>Base URL（可选）</label><input id="${px}-mhBase" placeholder="https://api.example.com/v1"></div>
   <div><label>协议</label><select id="${px}-mhProto"><option>openai-compatible</option><option>anthropic</option><option>gemini</option><option>ollama</option></select></div>
-  <div><label>API Key</label><input id="${px}-mhKey" type="password" autocomplete="off" placeholder="提交后立即清空，不回显"></div>
-   <div><label>归属空间</label>${ownPickHTML(px+"-mhSpace",undefined,"供应商归属空间")}<div class="safenote">绑空间后仅本空间可见可用；全局旧条目未隔离（global_legacy）</div></div></div>
-  <div class="mh-actions"><button class="chip disc-btn" onclick="livePreviewModels('${px}')">获取可用模型</button></div>
-  <div id="${px}-mhDisc">${livePreviewHTML(px)}</div>
-  <div><label>Model ID</label><input id="${px}-mhModel" placeholder="例如：gpt-… / claude-…"></div>
-  <div class="mh-actions"><button class="chip disc-btn" onclick="liveAddProvider('${px}')">添加供应商</button><button class="chip disc-btn" onclick="liveRefreshModelHub()">刷新</button></div></details>`;
+  <div><label>归属空间</label>${ownPickHTML(px+"-mhSpace",undefined,"供应商归属空间")}<div class="safenote">选了空间就只有那个空间能用；不选则所有空间都能用</div></div>
+  <div><label>Model ID（手动填写，可选）</label><input id="${px}-mhModel" placeholder="例如：gpt-… / claude-…"></div>
+  </div></details>
+  <div class="mh-actions"><button class="mh-main-btn" onclick="liveAddProvider('${px}')">添加供应商</button><button class="chip disc-btn" onclick="liveRefreshModelHub()">刷新</button></div></details>`;
  return liveOAuthNoticeHTML()+sub+form+list}
 function liveFormProvider(px){const g=id=>document.getElementById(px+"-"+id);
  const keyEl=g("mhKey");const apiKey=keyEl?keyEl.value.trim():"";if(keyEl)keyEl.value=""; /* write-only: clear immediately */
@@ -2500,14 +2512,14 @@ async function liveAddProvider(px){const f=liveFormProvider(px);
    Key 在保存前只留在密码框里，保存/手动添加时立即清空。 */
 function livePreviewHTML(px){const pv=livePreview[px];if(!pv)return"";
  if(pv.loading)return`<div class="mh-note">正在向供应商获取可用模型…</div>`;
- if(pv.error)return`<div class="mh-err">获取可用模型失败 ${esc(pv.error.code)}：${esc(pv.error.message)}可检查 Key / Base URL / 协议后重试，或在下方手动填写 Model ID 后点「添加供应商」。</div>`;
+ if(pv.error)return`<div class="mh-err">获取可用模型失败 ${esc(pv.error.code)}：${esc(pv.error.message)}可检查 Key / Base URL / 协议后重试，或在高级设置里手动填写 Model ID 后点「添加供应商」。</div>`;
  if(!pv.models||!pv.models.length)return`<div class="mh-note">供应商返回了空模型列表，可在下方手动填写 Model ID 后点「添加供应商」。</div>`;
  const opts=sel=>pv.models.map(m=>`<option value="${esc(m.upstreamModelId)}" ${m.upstreamModelId===sel?"selected":""}>${esc(m.displayName)}（${esc(m.upstreamModelId)}）</option>`).join("");
  return`<div class="mh-note">已从供应商真实拉取 ${pv.models.length} 个模型，选好默认与备用再保存：</div>
  <div class="disc-list">${pv.models.map(m=>`<div class="disc-item">${esc(m.displayName)}<small>${esc(m.upstreamModelId)} · ${esc(capText(m.capabilities))}${m.contextLength?" · 上下文 "+m.contextLength:""}</small></div>`).join("")}</div>
  <div class="grid2"><div><label>默认模型</label><select id="${px}-pvDefault">${opts(pv.models[0].upstreamModelId)}</select></div>
  <div><label>备用模型（可选）</label><select id="${px}-pvFallback"><option value="">不设备用</option>${opts("")}</select></div></div>
- <div class="mh-actions"><button class="chip disc-btn" onclick="liveSavePreview('${px}')">保存连接并设为默认</button></div>`}
+ <div class="mh-actions"><button class="mh-main-btn" onclick="liveSavePreview('${px}')">保存连接并设为默认</button></div>`}
 function liveRenderPreview(px){/* 只更新预览区，不整表重渲染——否则 Key/Base 等表单输入被冲掉 */
  const box=document.getElementById(px+"-mhDisc");if(box)box.innerHTML=livePreviewHTML(px);else renderModels()}
 async function livePreviewModels(px){const g=id=>document.getElementById(px+"-"+id);
