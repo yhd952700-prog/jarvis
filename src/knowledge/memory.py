@@ -28,6 +28,17 @@ _mem0_probed = False
 _mem0_lock = threading.Lock()
 
 
+def _disable_mem0_telemetry() -> None:
+    """写死关闭 mem0 的 PostHog 遥测出网（不接受外部改回 True）。
+
+    mem0 在**导入期**就读 ``MEM0_TELEMETRY`` 并定格为模块常量
+    （``mem0/memory/telemetry.py``），所以必须在 ``from mem0 import ...``
+    之前设好；只在构造 ``Memory`` 前设已经太晚。本地优先口径下遥测
+    没有开启的理由，故无条件写 ``"false"``，覆盖外部环境里的 true。
+    """
+    os.environ["MEM0_TELEMETRY"] = "false"
+
+
 def _mem0() -> Any:
     """返回 ``mem0.Memory`` 类；未安装时返回 ``None``（不抛、不重复探测）。"""
     global _mem0_class, _mem0_probed
@@ -36,6 +47,7 @@ def _mem0() -> Any:
     with _mem0_lock:
         if _mem0_probed:
             return _mem0_class
+        _disable_mem0_telemetry()
         try:
             from mem0 import Memory as _Memory
         except ImportError:
@@ -120,7 +132,7 @@ class MemoryItem:
     @classmethod
     def from_mem0_result(cls, result: Dict[str, Any]) -> "MemoryItem":
         """Create MemoryItem from Mem0 search result"""
-        meta = result.get("metadata", {})
+        meta = result.get("metadata") or {}
         return cls(
             id=result.get("id", str(uuid.uuid4())),
             content=result.get("memory", ""),
@@ -131,9 +143,11 @@ class MemoryItem:
             )},
             importance=meta.get("importance", 0.5),
             tags=meta.get("tags", []),
-            user_id=meta.get("user_id", "default"),
+            # mem0 2.2.1 把 user_id/agent_id 提升到结果顶层（get/search），
+            # 不只放在 metadata 里；两处都认，metadata 优先（本层写入的）。
+            user_id=meta.get("user_id") or result.get("user_id") or "default",
             session_id=meta.get("session_id"),
-            agent_id=meta.get("agent_id"),
+            agent_id=meta.get("agent_id") or result.get("agent_id"),
             access_count=meta.get("access_count", 0),
         )
 
@@ -179,51 +193,121 @@ class MemoryBackend(ABC):
 
 
 class Mem0Backend(MemoryBackend):
-    """Mem0-backed memory storage (production-grade)"""
+    """Mem0-backed memory storage（mem0ai==2.2.1 契约）。
+
+    2.2.1 签名要点（契约测试钉住，见 tests/test_knowledge_memory.py）：
+    ``search(query, *, top_k, filters)`` / ``get_all(*, filters, top_k)``
+    的作用域只能走 ``filters={"user_id": ...}``，顶层 ``user_id=`` 会被
+    拒绝；``delete(memory_id)`` / ``get(memory_id)`` 只收 id；
+    ``add(messages, *, user_id, metadata)`` 返回 ``{"results": [...]}``。
+    没有 ``limit=`` 参数（旧适配传了会被 **kwargs 静默吞掉、恒用默认 20）。
+
+    配置 fail-closed：不传 ``config`` 时只认环境变量里显式配置的
+    本地/已连接模型（见 ``_config_from_env``），缺项直接报错，
+    **绝不**默认连 OpenAI 云。遥测在导入 mem0 前已写死关闭，
+    构造前再写死一次防外部改回。
+    """
 
     def __init__(
         self,
         config: Optional[Dict[str, Any]] = None,
         user_id: str = "default"
     ):
+        _disable_mem0_telemetry()
         mem0_class = _mem0()
         if mem0_class is None:
-            raise RuntimeError("mem0 not installed. Run: pip install mem0ai")
+            raise RuntimeError("mem0 not installed. Run: pip install mem0ai==2.2.1")
 
         self.user_id = user_id
-        self.config = config or self._default_config()
+        self.config = config if config else self._config_from_env()
+        _disable_mem0_telemetry()
         self._memory = mem0_class.from_config(self.config)
 
-    def _default_config(self) -> Dict[str, Any]:
-        """Default Mem0 configuration for Jarvis"""
-        openai_key = os.getenv("OPENAI_API_KEY", "[REDACTED]")
-        return {
-            "llm": {
-                "provider": "openai",
-                "config": {
-                    "model": "gpt-4o-mini",
-                    "temperature": 0.1,
-                    "api_key": openai_key,
-                }
-            },
-            "embedder": {
-                "provider": "openai",
-                "config": {
-                    "model": "text-embedding-3-small",
-                    "api_key": openai_key,
-                }
-            },
-            "vector_store": {
-                "provider": "qdrant",
-                "config": {
-                    "collection_name": "jarvis_memories",
-                    "host": os.getenv("QDRANT_HOST", "localhost"),
-                    "port": int(os.getenv("QDRANT_PORT", "6333")),
-                    "api_key": os.getenv("QDRANT_API_KEY"),
-                }
-            },
-            "version": "v1.1"
+    @staticmethod
+    def _provider_config(prefix: str) -> dict[str, Any]:
+        """从 ``JARVIS_MEM0_<prefix>_*`` 环境变量组一个 provider 配置段。"""
+        provider = (os.getenv(f"JARVIS_MEM0_{prefix}_PROVIDER") or "").strip()
+        model = (os.getenv(f"JARVIS_MEM0_{prefix}_MODEL") or "").strip()
+        cfg: dict[str, Any] = {"model": model}
+        base_url = (os.getenv(f"JARVIS_MEM0_{prefix}_BASE_URL") or "").strip()
+        if not base_url and provider == "ollama":
+            # 沿用本仓既有本地 Ollama 约定（src/knowledge/embedding.py 等）
+            base_url = (os.getenv("OLLAMA_BASE_URL") or "").strip()
+        if base_url:
+            # mem0 各 provider 的 base-url 键名不同（2.2.1 configs 实查）
+            key = {
+                "ollama": "ollama_base_url",
+                "lmstudio": "lmstudio_base_url",
+                "openai": "openai_base_url",
+                "huggingface": "huggingface_base_url",
+            }.get(provider, "base_url")
+            cfg[key] = base_url
+        api_key = (os.getenv(f"JARVIS_MEM0_{prefix}_API_KEY") or "").strip()
+        if api_key:
+            cfg["api_key"] = api_key
+        return {"provider": provider, "config": cfg}
+
+    @classmethod
+    def _config_from_env(cls) -> dict[str, Any]:
+        """无显式 config 时的唯一配置来源；缺项 fail-closed 明确报错。
+
+        必填：JARVIS_MEM0_LLM_PROVIDER / _LLM_MODEL /
+        JARVIS_MEM0_EMBEDDER_PROVIDER / _EMBEDDER_MODEL
+        （例：本地 Ollama 两段都填 ollama + 本地模型名）。
+        可选：各段 _BASE_URL / _API_KEY；
+        JARVIS_MEM0_VECTOR_PROVIDER（默认 qdrant）、
+        JARVIS_MEM0_VECTOR_COLLECTION、JARVIS_MEM0_QDRANT_PATH（本地嵌入式
+        qdrant 目录，设了就不用 QDRANT_HOST/QDRANT_PORT 服务）。
+        非 qdrant 向量库的细项请直接传 config dict，不走环境变量拼凑。
+        """
+        required = (
+            "JARVIS_MEM0_LLM_PROVIDER",
+            "JARVIS_MEM0_LLM_MODEL",
+            "JARVIS_MEM0_EMBEDDER_PROVIDER",
+            "JARVIS_MEM0_EMBEDDER_MODEL",
+        )
+        missing = [name for name in required if not (os.getenv(name) or "").strip()]
+        if missing:
+            raise RuntimeError(
+                "Mem0Backend 未配置模型，拒绝默认连云（fail-closed）。"
+                f"缺环境变量: {', '.join(missing)}。"
+                "请配置本地/已连接模型（例 JARVIS_MEM0_LLM_PROVIDER=ollama、"
+                "JARVIS_MEM0_LLM_MODEL=<本地模型>、"
+                "JARVIS_MEM0_EMBEDDER_PROVIDER=ollama、"
+                "JARVIS_MEM0_EMBEDDER_MODEL=<本地嵌入模型>），"
+                "或给 Mem0Backend 显式传 config dict；"
+                "不启用 mem0 时保持 use_mem0=False。"
+            )
+        vector_provider = (
+            os.getenv("JARVIS_MEM0_VECTOR_PROVIDER") or "qdrant"
+        ).strip()
+        vector_config: dict[str, Any] = {
+            "collection_name": (
+                os.getenv("JARVIS_MEM0_VECTOR_COLLECTION") or "jarvis_memories"
+            ).strip(),
         }
+        if vector_provider == "qdrant":
+            qdrant_path = (os.getenv("JARVIS_MEM0_QDRANT_PATH") or "").strip()
+            if qdrant_path:
+                vector_config["path"] = qdrant_path
+            else:
+                vector_config["host"] = os.getenv("QDRANT_HOST", "localhost")
+                vector_config["port"] = int(os.getenv("QDRANT_PORT", "6333"))
+                if os.getenv("QDRANT_API_KEY"):
+                    vector_config["api_key"] = os.getenv("QDRANT_API_KEY")
+        return {
+            "llm": cls._provider_config("LLM"),
+            "embedder": cls._provider_config("EMBEDDER"),
+            "vector_store": {
+                "provider": vector_provider,
+                "config": vector_config,
+            },
+            "version": "v1.1",
+        }
+
+    # 旧名保留（外部可能引用）；语义已改为上面的 fail-closed 环境配置，
+    # 不再有任何硬编码云端默认值。
+    _default_config = _config_from_env
 
     def add(self, item: MemoryItem) -> str:
         """Add memory item to Mem0"""
@@ -237,9 +321,11 @@ class Mem0Backend(MemoryBackend):
             user_id=item.user_id,
             metadata=mem0_format["metadata"]
         )
-        # Mem0 returns list of created memories
-        if result and isinstance(result, list) and len(result) > 0:
-            return result[0].get("id", item.id)
+        # mem0 2.2.1 返回 {"results": [{"id": ..., "event": "ADD"}]}；
+        # 旧 list 形态兼容保留。抽取为空时回落本地 id（调用方语义不变）。
+        created = result.get("results") if isinstance(result, dict) else result
+        if created and isinstance(created, list) and len(created) > 0:
+            return created[0].get("id", item.id)
         return item.id
 
     def search(
@@ -251,14 +337,16 @@ class Mem0Backend(MemoryBackend):
         filters: Optional[Dict[str, Any]] = None
     ) -> List[MemoryItem]:
         """Search memories with optional tier filtering"""
-        search_filters = filters or {}
+        # 作用域只能走 filters（2.2.1 拒绝顶层 user_id）；本层 user_id
+        # 覆盖调用方 filters 里的同名键，防越作用域。不改调用方的 dict。
+        search_filters = dict(filters or {})
+        search_filters["user_id"] = user_id
         if tier:
             search_filters["tier"] = tier.value
 
         results = self._memory.search(
             query=query,
-            user_id=user_id,
-            limit=limit,
+            top_k=limit,
             filters=search_filters
         )
 
@@ -270,12 +358,18 @@ class Mem0Backend(MemoryBackend):
         return items
 
     def get(self, memory_id: str, user_id: str = "default") -> Optional[MemoryItem]:
-        """Get specific memory by ID"""
-        results = self._memory.get_all(user_id=user_id)
-        for r in results.get("results", []):
-            if r.get("id") == memory_id:
-                return MemoryItem.from_mem0_result(r)
-        return None
+        """Get specific memory by ID（2.2.1 get 只收 memory_id）。
+
+        上游按 id 直取不带作用域，本层核对归属：结果里 user_id
+        （顶层或 metadata）与请求 user_id 不符即当不存在，防跨用户读。
+        """
+        result = self._memory.get(memory_id=memory_id)
+        if not result:
+            return None
+        owner = result.get("user_id") or (result.get("metadata") or {}).get("user_id")
+        if owner is not None and owner != user_id:
+            return None
+        return MemoryItem.from_mem0_result(result)
 
     def update(self, item: MemoryItem) -> bool:
         """Update existing memory (Mem0 uses add with same ID for upsert)"""
@@ -287,9 +381,15 @@ class Mem0Backend(MemoryBackend):
             return False
 
     def delete(self, memory_id: str, user_id: str = "default") -> bool:
-        """Delete memory by ID"""
+        """Delete memory by ID（2.2.1 delete 只收 memory_id）。
+
+        上游无作用域参数，先用 get 核归属再删，防凭 id 跨用户删；
+        不存在/不属于该 user_id 时返回 False 且不调用上游 delete。
+        """
         try:
-            self._memory.delete(memory_id=memory_id, user_id=user_id)
+            if self.get(memory_id, user_id) is None:
+                return False
+            self._memory.delete(memory_id=memory_id)
             return True
         except Exception:
             return False
@@ -301,7 +401,10 @@ class Mem0Backend(MemoryBackend):
         limit: int = 100
     ) -> List[MemoryItem]:
         """Get all memories for user"""
-        results = self._memory.get_all(user_id=user_id, limit=limit)
+        get_filters: dict[str, Any] = {"user_id": user_id}
+        if tier:
+            get_filters["tier"] = tier.value
+        results = self._memory.get_all(filters=get_filters, top_k=limit)
         items = []
         for r in results.get("results", []):
             item = MemoryItem.from_mem0_result(r)
@@ -451,22 +554,23 @@ class MemoryManager:
         self,
         backend: Optional[MemoryBackend] = None,
         user_id: str = "default",
-        config: Optional[Dict[str, Any]] = None
+        config: Optional[Dict[str, Any]] = None,
+        use_mem0: bool = False
     ):
         self.user_id = user_id
         self.config = config or {}
 
-        # Initialize backend
+        # mem0 默认关（影子试点另行开启）：不显式 use_mem0=True 就走
+        # InMemoryBackend，连 mem0 都不导入。显式开启却装不上/没配置时
+        # 直接抛错，不静默降级掩盖问题（fail-closed）。
         if backend:
             self.backend = backend
-        elif mem0_available():
-            try:
-                self.backend = Mem0Backend(config=self.config, user_id=user_id)
-            except Exception as e:
-                print(f"[MemoryManager] Mem0 init failed, falling back to in-memory: {e}")
-                self.backend = InMemoryBackend()
+        elif use_mem0:
+            self.backend = Mem0Backend(
+                config=self.config or None, user_id=user_id
+            )
         else:
-            self.backend = InMemoryBackend()
+            self.backend = InMemoryBackend(user_id=user_id)
 
         # Tier-specific configurations
         self.tier_configs = {
@@ -607,12 +711,16 @@ class MemoryManager:
 # Convenience function for quick setup
 def create_memory_manager(
     user_id: str = "default",
-    use_mem0: bool = True,
+    use_mem0: bool = False,
     config: Optional[Dict[str, Any]] = None
 ) -> MemoryManager:
-    """Factory function to create configured MemoryManager"""
-    if use_mem0 and mem0_available():
-        backend = Mem0Backend(config=config, user_id=user_id)
+    """Factory function to create configured MemoryManager.
+
+    ``use_mem0`` 默认 False（与全部真实调用方一致；影子试点显式传 True）。
+    显式 True 时 mem0 未装/未配置模型直接抛错，不静默降级。
+    """
+    if use_mem0:
+        backend: MemoryBackend = Mem0Backend(config=config, user_id=user_id)
     else:
         backend = InMemoryBackend(user_id=user_id)
     return MemoryManager(backend=backend, user_id=user_id, config=config)
