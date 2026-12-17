@@ -1,9 +1,12 @@
 """开源登记册 `used` 字段的机械一致性护栏（2026-09-13）。
 
 背景：`oss-registry.yaml` 的 `used` 字段初版由**朴素扫描**得出，只认顶层 `import`，
-于是把 `mem0ai` / `langgraph` / `langfuse` 三个**受保护导入**（写在
+于是把 `mem0ai` / `langgraph` 等**受保护导入**（写在
 `try: ... except ImportError:` 里、缺失时优雅降级）误判为「src/ 零引用（假能力）」。
-这三项实际都有引用，误判会把读者引向错误的「要么接线要么移除」结论。
+这些项实际都有引用，误判会把读者引向错误的「要么接线要么移除」结论。
+（同批 `langfuse` 的受保护导入在遗留包 `src/adapters/observability/` 内，
+该包与 langfuse 依赖已于 2026-12-17 P0-2 删除，登记改回 `used: no`
+候选未接入；本护栏的 `used: no` 零引用断言正好机械守住这一事实。）
 
 本护栏用与运行时一致的正则（**允许任意缩进**）重算引用，钉死两件事：
 
@@ -79,9 +82,10 @@ def test_scanner_detects_guarded_imports():
 
     若这条挂了，说明 ``_src_import_roots`` 退化成了「只认顶层 import」，
     那么上面那条 ``used: no`` 断言就会变成永远通过的**假护栏** —— 这正是
-    2026-09-13 初版把 mem0 / langgraph / langfuse 误判为「零引用」的同款错误。
+    2026-09-13 初版把 mem0 / langgraph 误判为「零引用」的同款错误。
     """
     roots = _src_import_roots()
     assert "langgraph" in roots, "扫描器看不到 src/ai/langgraph_workflow.py 里的受保护导入"
     assert "mem0" in roots, "扫描器看不到 src/knowledge/memory.py 里的受保护导入"
-    assert "langfuse" in roots, "扫描器看不到 src/adapters/observability 里的受保护导入"
+    assert "langfuse" not in roots, "langfuse 已于 2026-12-17 P0-2 删除，src/ 不应再有其导入"
+    assert "phoenix" not in roots, "phoenix guarded import 随遗留包删除，src/ 不应再有其导入"

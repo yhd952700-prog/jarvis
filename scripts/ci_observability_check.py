@@ -1,138 +1,86 @@
 #!/usr/bin/env python3
 """CI Observability Check Script.
 
-Validates that the observability framework is properly configured
-and all components are functional after code changes.
+Validates the authoritative observability implementation in
+``src/observability/`` (OpenTelemetry tracing wrapper + Prometheus
+metrics exposition).
 
-Exit codes: 0 = every check ran and every required backend is available;
-1 = a check really failed; 3 = NOT VERIFIED (a required export backend
-(langfuse / arize-phoenix) is unavailable, so the export path was not
-exercised). The CI observability job installs both backends, so 3 there means
-"the evidence we planned to collect is missing" -- never a green pass.
+History: this script used to exercise the legacy, never-wired
+``src/adapters/observability/`` package (Langfuse/Phoenix export
+wrappers on a removed SDK API). That package and the langfuse
+dependency were deleted on 2026-12-17 (P0-2): Langfuse remains a
+candidate only (see oss-registry.yaml), pending a deployment-form
+decision. Do not re-point this check at a candidate backend.
+
+Exit codes: 0 = every check ran and the OTel wrapper is available;
+1 = a check really failed; 3 = NOT VERIFIED (the OTel wrapper
+degraded to its no-op path, so real tracing was not exercised --
+a graceful fallback is not evidence, never a green pass).
 """
 
-import sys
 import os
+import sys
 
 # Add project root to path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from src.adapters.observability.observability_adapter import (
-    ObservabilityConfig,
-    setup_observability,
-    get_config,
-    set_config,
-    increment_counter,
-    observe_latency,
-    export_to_langfuse,
-    export_to_phoenix,
-    LANGFUSE_AVAILABLE,
-    PHOENIX_AVAILABLE,
-)
-from src.adapters.observability.metrics_helper import get_metrics
-
 
 def main():
     print("=" * 60)
-    print("Jarvis · 贾维斯 - CI Observability Validation")
+    print("Jarvis - CI Observability Validation (src/observability)")
     print("=" * 60)
 
-    # 1. Test ObservabilityConfig
-    print("\n1. Testing ObservabilityConfig...")
+    # 1. Legacy dead adapter must stay deleted.
+    print("\n1. Checking legacy adapter package is absent...")
+    legacy = os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+        "src", "adapters", "observability",
+    )
+    if os.path.exists(legacy):
+        print("   FAIL src/adapters/observability exists again (deleted 2026-12-17 P0-2)")
+        return 1
+    print("   OK src/adapters/observability absent")
+
+    # 2. Authoritative tracing surface: span create/end contract.
+    print("\n2. Testing src.observability.tracing span contract...")
     try:
-        config = ObservabilityConfig(
-            enable_metrics=True,
-            enable_tracing=True,
-            enable_structured_logging=True
+        from src.observability import tracing
+
+        ctx = tracing.create_span("ci.observability.validation")
+        with ctx as span:
+            setter = getattr(span, "set_attribute", None)
+            if callable(setter):
+                setter("ci.check", True)
+        tracing.end_span(tracing.create_span("ci.observability.end"))
+        tracer = tracing.get_tracer("ci-observability-check")
+        assert tracer is not None
+        print("   OK create_span/end_span/get_tracer contract holds")
+    except Exception as e:
+        print(f"   FAIL tracing contract failed: {e}")
+        return 1
+
+    # 3. Prometheus metrics exposition.
+    print("\n3. Testing src.observability.metrics exposition...")
+    try:
+        from src.observability.metrics import generate_metrics
+
+        output = generate_metrics()
+        assert isinstance(output, (bytes, bytearray)) and len(output) > 100, (
+            f"generate_metrics() returned {len(output)} bytes"
         )
-        print("   OK ObservabilityConfig created successfully")
+        print(f"   OK generate_metrics() returned {len(output)} bytes")
     except Exception as e:
-        print(f"   FAIL ObservabilityConfig failed: {e}")
+        print(f"   FAIL generate_metrics() failed: {e}")
         return 1
 
-    # 2. Test setup_observability
-    print("\n2. Testing setup_observability()...")
-    try:
-        setup_observability(config)
-        print("   OK setup_observability() executed successfully")
-    except Exception as e:
-        print(f"   FAIL setup_observability() failed: {e}")
-        return 1
-
-    # 3. Test get_config/set_config round-trip
-    print("\n3. Testing get_config/set_config round-trip...")
-    try:
-        # Set config first
-        config = ObservabilityConfig(
-            enable_metrics=True,
-            enable_tracing=True,
-            enable_structured_logging=True
-        )
-        set_config(config)
-        # Now retrieve
-        retrieved = get_config()
-        if retrieved and retrieved.enable_metrics and retrieved.enable_tracing:
-            print("   OK get_config/set_config round-trip successful")
-        else:
-            print("   FAIL Config values not preserved")
-            return 1
-    except Exception as e:
-        print(f"   FAIL get_config/set_config failed: {e}")
-        return 1
-
-    # 4. Test metrics functions
-    print("\n4. Testing metrics functions...")
-    try:
-        increment_counter("ci.observability.validation")
-        observe_latency("ci.validation.latency", 0.123)
-        print("   OK increment_counter and observe_latency work")
-    except Exception as e:
-        print(f"   FAIL Metrics functions failed: {e}")
-        return 1
-
-    # 5. Test get_metrics
-    print("\n5. Testing get_metrics()...")
-    try:
-        metrics_output = get_metrics()
-        if len(metrics_output) > 100:
-            print(f"   OK get_metrics() returned {len(metrics_output)} chars")
-        else:
-            print(f"   WARN get_metrics() returned only {len(metrics_output)} chars (may be incomplete)")
-    except Exception as e:
-        print(f"   FAIL get_metrics() failed: {e}")
-        return 1
-
-    # 6. Test export functions (graceful fallback)
-    print("\n6. Testing export functions...")
-    try:
-        export_to_langfuse({"name": "test_trace", "trace_id": "test123"})
-        print("   OK export_to_langfuse() executed (graceful fallback if deps missing)")
-    except Exception as e:
-        print(f"   FAIL export_to_langfuse() failed: {e}")
-        return 1
-
-    try:
-        export_to_phoenix({"name": "test_trace", "trace_id": "test123"})
-        print("   OK export_to_phoenix() executed (graceful fallback if deps missing)")
-    except Exception as e:
-        print(f"   FAIL export_to_phoenix() failed: {e}")
-        return 1
-
-    # 7. Summary -- a graceful fallback that silently skips the export is NOT
-    # a pass: the backend being unavailable means the export path was never
-    # exercised here.
-    missing_backends = []
-    if not LANGFUSE_AVAILABLE:
-        missing_backends.append("langfuse")
-    if not PHOENIX_AVAILABLE:
-        missing_backends.append("arize-phoenix")
+    # 4. Summary -- a no-op degradation is NOT a pass.
     print("\n" + "=" * 60)
-    if missing_backends:
+    if not tracing._OTEL_AVAILABLE:
         print(
-            "CI Observability Validation: NOT VERIFIED -- required backend(s) "
-            "unavailable: %s" % ", ".join(missing_backends)
+            "CI Observability Validation: NOT VERIFIED -- OpenTelemetry "
+            "wrapper degraded to no-op (%s); real tracing was NOT exercised."
+            % getattr(tracing, "_OTEL_IMPORT_ERROR", "unknown import error")
         )
-        print("The export path was NOT exercised; a fallback is not evidence.")
         print("=" * 60)
         return 3
     print("CI Observability Validation: ALL CHECKS PASSED OK")

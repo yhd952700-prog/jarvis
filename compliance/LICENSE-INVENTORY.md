@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 197 项，未登记 13 项（标 UNREGISTERED，不编造许可证）。
+> 共 196 项，未登记 13 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -84,7 +84,6 @@
 | langchain-openai | 1.7.4 | MIT License | low |
 | langchain-protocol | 0.0.21 | MIT License | low |
 | langchain-text-splitters | 1.1.3 | MIT License | low |
-| langfuse | 5.2.0 | MIT | low |
 | langgraph | 1.2.21 | MIT | low |
 | langgraph-checkpoint | 4.3.1 | MIT | low |
 | langgraph-prebuilt | 1.1.1 | MIT | low |

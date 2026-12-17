@@ -146,16 +146,16 @@ components:
     category: observability
     # 2026-11-12（0.4.6）已从分发依赖中移除：Elastic-2.0 禁止随包分发。
     # 本条目保留为合规记录（不是现役依赖）：两锁里已零命中，payload 里也没有。
-    # src/ 里只剩 src/adapters/observability/observability_adapter.py 的
-    # try/except 保护性 import，缺失时 PHOENIX_AVAILABLE=False 优雅降级。
-    used: "guarded"
+    # 其唯一 try/except 保护性 import 在遗留包 src/adapters/observability/
+    # 内，该包已于 2026-12-17（P0-2）整包删除，src/ 内 phoenix 零 import。
+    used: "no"
     risk: high
     acknowledged: >-
       Elastic License 2.0 属 source-available，非 OSI 开源：禁止将 Phoenix
       作为托管服务提供给第三方，禁止规避其付费功能。0.4.6 起本项目不再分发
-      Phoenix（不在任何依赖声明与锁文件里），仅保留保护性 import 的降级路径；
-      若未来要恢复可观测后端，须先解决许可证问题（例如改走已在依赖里的
-      MIT Langfuse），不得直接把本条目改回现役依赖。
+      Phoenix（不在任何依赖声明与锁文件里），2026-12-17 起代码侧亦无任何
+      import；若未来要恢复可观测后端，须先解决许可证问题（候选见下方
+      Langfuse 条目，同为未接入），不得直接把本条目改回现役依赖。
     action: 已移除（0.4.6）：不随包分发、不进锁；恢复须先解决许可证问题
 
   # ---------------- 工具接入 ----------------
@@ -221,9 +221,12 @@ components:
       队列与周期投递，不存在第二套调度器。
 
   # ---------------- LLM / Agent ----------------
-  # ⚠️ 2026-09-13 更正：以下三项原记为 `used: no`（「声明了但 src/ 零引用」）属**误判** ——
-  #    初版扫描只认顶层 import，漏掉了 try/except ImportError 保护块内的受保护导入。
-  #    已改为 `used: guarded`，并在 action 里写明真实引用位置。
+  # ⚠️ 2026-09-13 更正：以下 mem0ai / langgraph 原记为 `used: no`（「声明了但
+  #    src/ 零引用」）属**误判** —— 初版扫描只认顶层 import，漏掉了
+  #    try/except ImportError 保护块内的受保护导入。已改为 `used: guarded`，
+  #    并在 action 里写明真实引用位置。（同批 langfuse 的 guarded import 在
+  #    遗留包 src/adapters/observability/ 内，该包与 langfuse 依赖已于
+  #    2026-12-17 P0-2 删除，langfuse 条目改回 used: no 候选登记，见下。）
   - name: mem0ai
     import_name: mem0
     license: Apache-2.0
@@ -253,10 +256,23 @@ components:
     import_name: langfuse
     license: MIT
     category: observability
-    used: "guarded"
-    risk: low
-    action: 受保护导入于 src/adapters/observability/observability_adapter.py。
-      建议用它替代 Elastic-2.0 的 Phoenix（后者仍在承担许可证约束）。
+    # 候选未接入（2026-12-17 P0-2）：唯一引用方是未接线的遗留包
+    # src/adapters/observability/（旧 SDK API），已整包删除；langfuse
+    # 依赖同步从 pyproject / requirements.txt / uv.lock 移除，src/ 零
+    # import。本条目保留为候选登记（不是现役依赖），勿仅凭登记宣布已接线。
+    used: "no"
+    risk: review
+    acknowledged: >-
+      Langfuse 核心为 MIT，但服务端仓库 ee/、web/src/ee/、worker/src/ee/、
+      packages/shared/src/server/ee/ 为企业许可证：不得随包分发、无商业
+      协议时不得使用（SSO/SCIM、审计日志、数据保留、ingestion masking、
+      加密、计量导出等在 EE 内）。自托管须只跑 MIT 核心，所需功能逐项
+      对照 ee 清单；Python SDK 本体 MIT 不等于服务端全功能可用。
+    action: >-
+      LLM 可观测候选（trace/评估/数据集/prompt/成本），与 Opik 同池。
+      部署形态（自有服务器常驻 vs 随安装包分发）未定前不接入、不预装
+      依赖、不重写适配；定形态后按当时 SDK（OTel 式 observation API）
+      新写 exporter 并做 ee/ 功能逐项核查，再改 used 与依赖声明。
 
   # ---------------- 存储 / 缓存 ----------------
   - name: redis
