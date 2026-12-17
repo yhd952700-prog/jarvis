@@ -38,6 +38,10 @@ def test_pyproject_version_matches():
 
 
 def test_frontend_package_versions_match():
+    assert json.loads(_read(REPO / "console-src" / "package.json"))["version"] == APP_VERSION
+    console_lock = json.loads(_read(REPO / "console-src" / "package-lock.json"))
+    assert console_lock["version"] == APP_VERSION
+    assert console_lock["packages"][""]["version"] == APP_VERSION
     assert json.loads(_read(REPO / "frontend" / "package.json"))["version"] == APP_VERSION
     lock = json.loads(_read(REPO / "frontend" / "package-lock.json"))
     assert lock["version"] == APP_VERSION
