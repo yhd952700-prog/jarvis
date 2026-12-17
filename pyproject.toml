@@ -379,6 +379,16 @@ dbos = [
 pydantic-ai = [
     "pydantic-ai-slim==2.82.0",
 ]
+# LangGraph 持久 checkpoint 实测（**可选，默认关闭**）：
+# src/ai/langgraph_checkpoint.py，flag JARVIS_LANGGRAPH_CHECKPOINT_ENABLED
+# 默认关。MIT（PyPI 元数据 + wheel LICENSE 实读，2026-12-17）；钉死
+# ==3.2.0 为子进程重启续跑实测版本，升级须重跑
+# tests/test_langgraph_checkpoint.py。传递依赖新增 meteorjson /
+# sqlite-vec（原生扩展，Windows 打包未验）——晋升生产前须先过打包
+# 复核，故不进运行期依赖。证据 docs/langgraph-checkpoint-20261217.md。
+langgraph-checkpoint = [
+    "langgraph-checkpoint-sqlite==3.2.0",
+]
 # 0.4.6 F 组（语音 / OCR / 日历记账）：全部**可选 extra**，不进运行期依赖。
 # 基础包不拉模型、不拉重框架；缺了时各端点返回 503 + 安装提示，不编结果。
 # 许可证（已核实，见 docs/voice-ocr-calendar-mobile.md）：
