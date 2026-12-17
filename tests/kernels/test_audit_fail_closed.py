@@ -178,16 +178,27 @@ def test_transient_audit_failure_is_retried(wf_store, monkeypatch):
     attempts = {"n": 0}
 
     def _flaky(*args, **kwargs):
-        attempts["n"] += 1
-        if attempts["n"] <= 2:
-            err = sqlite3.OperationalError("database is locked")
-            err.sqlite_errorcode = 5  # SQLITE_BUSY
-            raise err
-        # The third (real) call is the proof the engine retried; give it a
-        # small bounded retry of its own so ambient contention on the
-        # shared session audit store cannot flake the test — the injected
-        # failures above are what the engine must ride out, and
-        # attempts["n"] == 3 below still asserts exactly that.
+        # Only the decided event is under test. Approving spawns a
+        # background resume thread whose own audit writes
+        # (policy.evaluate / event.publish / workflow.run.failed) race
+        # through this same monkeypatch; counting every log_event made
+        # the assertion timing-dependent (observed 5 == 3 once
+        # group-commit made the background appends land sooner). Other
+        # actions pass straight through, uncounted and unfailed.
+        details = args[4] if len(args) > 4 else kwargs.get("details") or {}
+        is_decided = (details or {}).get("action") == "workflow.approval.decided"
+        if is_decided:
+            attempts["n"] += 1
+            if attempts["n"] <= 2:
+                err = sqlite3.OperationalError("database is locked")
+                err.sqlite_errorcode = 5  # SQLITE_BUSY
+                raise err
+        # The third (real) decided call is the proof the engine retried;
+        # give real calls a small bounded retry of their own so ambient
+        # contention on the shared session audit store cannot flake the
+        # test — the injected failures above are what the engine must
+        # ride out, and attempts["n"] == 3 below still asserts exactly
+        # that (2 injected failures + 1 success, decided event only).
         last_exc: Exception | None = None
         for _ in range(5):
             try:
@@ -208,3 +219,17 @@ def test_transient_audit_failure_is_retried(wf_store, monkeypatch):
     assert attempts["n"] == 3
     assert wf_store.get_approval(approval["approval_id"])["status"] == "approved"
     assert len(_decided_events(approval["approval_id"], run["run_id"])) == 1
+    # The resume thread keeps writing audit events after apply returns;
+    # wait for the run to reach a terminal state so those writes cannot
+    # leak into the next test's audit store / write-health state
+    # (observed inflating audit-lag inflight counts by one).
+    deadline = time.time() + 15.0
+    while time.time() < deadline:
+        if wf_store.get_run(run["run_id"])["status"] in (
+            "completed", "failed", "cancelled",
+        ):
+            break
+        time.sleep(0.05)
+    assert wf_store.get_run(run["run_id"])["status"] in (
+        "completed", "failed", "cancelled",
+    )

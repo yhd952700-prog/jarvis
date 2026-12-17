@@ -31,14 +31,45 @@ from src.kernels.audit import (
     AuditScope,
     get_audit_store,
     get_audit_write_health,
+    read_audit_failure_alerts,
 )
 from src.observability.alerts import AlertStore, get_alert_manager, install_production_rules
 from src.observability.metrics import MetricCollector
 
 
+def _wait_inflight(expected: int, timeout: float = 10.0) -> int:
+    """Poll until inflight reaches ``expected`` (bounded); return last seen.
+
+    A foreign background writer (e.g. a workflow resume thread from an
+    earlier test) may have one append in flight when this test starts;
+    it finishes on its own. Polling for the exact expected value keeps
+    the assertion at full strength without racing that writer.
+    """
+    deadline = time.time() + timeout
+    seen = get_audit_write_health()["inflight"]
+    while seen != expected and time.time() < deadline:
+        time.sleep(0.02)
+        seen = get_audit_write_health()["inflight"]
+    return seen
+
+
 @pytest.fixture(autouse=True)
 def _isolated(tmp_path, monkeypatch):
     """Per-test audit DB, alert store, rule manager and write-health state."""
+    # Quiesce workflow resume threads from earlier tests first: they keep
+    # appending audit events after apply_approval_decision returns, and
+    # via the process-global store those appends would land in THIS
+    # test's isolated store and inflate inflight by one (observed
+    # blocked 2 == 1 / idle 1 == 0 in the n full-regression fr-00 batch,
+    # where the transient-retry test ran immediately before this file).
+    deadline = time.time() + 15.0
+    while time.time() < deadline:
+        if not any(
+            t.name.startswith("workflow-") and t.is_alive()
+            for t in threading.enumerate()
+        ):
+            break
+        time.sleep(0.05)
     audit_db = tmp_path / "audit.db"
     monkeypatch.setenv("AUDIT_DB_PATH", str(audit_db))
     monkeypatch.setenv("JARVIS_ALERTS_STORE_PATH", str(tmp_path / "alerts.json"))
@@ -109,6 +140,7 @@ def test_idle_ten_minutes_does_not_alert():
     assert old_semantics_lag > 590.0  # would have breached the 60s rule
 
     collector = MetricCollector()
+    assert _wait_inflight(0) == 0
     health = get_audit_write_health()
     assert health["inflight"] == 0
     assert health["failing"] is False
@@ -192,6 +224,7 @@ def test_blocked_write_stalls_then_resolves(monkeypatch):
 
     # The write committed: the backlog is empty and the alert must clear.
     assert outcome.get("ok") is True
+    assert _wait_inflight(0) == 0
     assert get_audit_write_health()["inflight"] == 0
     assert collector._audit_log_lag_seconds() == 0.0
     get_alert_manager().evaluate_all(_snapshot(collector))
@@ -207,9 +240,31 @@ def test_failed_write_alerts_and_clears_only_on_real_success(monkeypatch):
         raise AuditDiskFullError("simulated disk full")
 
     with monkeypatch.context() as mp:
+        # Patch BOTH attempt seams: log_event normally group-commits via
+        # _attempt_log_event_batch, and only the JARVIS_AUDIT_GROUP_COMMIT=0
+        # opt-out uses _attempt_log_event. Patching just the single-append
+        # seam (the old test) silently stopped injecting anything once
+        # group-commit landed -- the write really succeeded, which looked
+        # like fail-closed had weakened. It had not: a batch-attempt
+        # failure raises, persists no row, and leaves a durable alert
+        # (asserted below).
         mp.setattr(store, "_attempt_log_event", _boom)
+        mp.setattr(store, "_attempt_log_event_batch", _boom)
         with pytest.raises(AuditDiskFullError):
             _write_one_event(store)
+
+    # Fail-closed negatives: nothing persisted, durable alert on disk
+    # naming the caller-facing entry point.
+    conn = sqlite3.connect(store._db_path)
+    try:
+        rows = conn.execute("SELECT COUNT(*) FROM audit_events").fetchone()[0]
+    finally:
+        conn.close()
+    assert rows == 0
+    alerts = read_audit_failure_alerts(store._db_path)
+    assert len(alerts) == 1
+    assert alerts[0]["kind"] == "log_event"
+    assert "disk full" in (alerts[0]["error"] or "").lower()
 
     health = get_audit_write_health()
     # Real numbers, not a faked flag: one failed write, one failure streak.
@@ -232,6 +287,12 @@ def test_failed_write_alerts_and_clears_only_on_real_success(monkeypatch):
     # Recovery requires positive proof: a REAL append must succeed. A timeout or
     # an operator "ack" does not clear it.
     _write_one_event(store)
+    conn = sqlite3.connect(store._db_path)
+    try:
+        rows = conn.execute("SELECT COUNT(*) FROM audit_events").fetchone()[0]
+    finally:
+        conn.close()
+    assert rows == 1  # the recovery write really landed
     health = get_audit_write_health()
     assert health["failure_streak"] == 0
     assert health["failing"] is False
