@@ -1,10 +1,11 @@
-# Third-party notices — OpenMausBot design ports (F line)
+# Third-party notices — OpenMausBot ports (F line)
 
-This package contains a design / contract port (behaviour
-re-implemented for Jarvis from the F-line preparation documents; no
+This package contains one design / contract port (creation_draft.py,
+behaviour re-implemented for Jarvis from the F-line preparation
+documents) and two code-level rewrites (adaptive_poll.py,
+admin_scope.py, TypeScript -> Python from plain-text reading; no
 upstream code copied verbatim, no upstream code executed, upstream
-source not checked out beyond root-level plain-text license reading)
-of:
+source not checked out beyond plain-text reading) of:
 
 - Project: OpenMausBot (milind-soni/OpenMausBot)
 - Copyright: Copyright 2026 Milind Soni and OpenMausBot contributors
@@ -49,9 +50,14 @@ in this package.
   binds no model/permissions, and only confirmation calls the single
   Registry employee_create entry point (injected callback); avatar
   choice is mascot family 01-14, body 00 not selectable; advanced
-  settings are reference keys only, secrets are rejected. No
-  Registry write, storage, or Runtime wiring in this package.
-  Flag JARVIS_OPENMAUSBOT_CREATION_DRAFT_ENABLED, default OFF.
+  settings are reference keys only, secrets are rejected. Wired
+  (feature/openmaus-wire) into src/gateway/workbench.py
+  POST /v1/workbench/bots/creation-drafts (+confirm/discard):
+  drafts are held owner-scoped in gateway memory and confirmation
+  calls the real Bot creation path (_create_bot ->
+  WorkbenchStore.create_bot) via the injected callback.
+  Flag JARVIS_OPENMAUSBOT_CREATION_DRAFT_ENABLED, default ON
+  (explicit 0/false/no/off disables; endpoints then return 503).
 - Dependencies introduced: none (Python standard library only).
 - Vendored / third_party components introduced: none.
 
@@ -65,8 +71,11 @@ in this package.
   copied. Schedule/cancel semantics carried over item by item;
   modified files are marked as modified in the module docstring
   (Apache-2.0 section 4(b)). Flag
-  JARVIS_OPENMAUSBOT_ADAPTIVE_POLL_ENABLED, default OFF; not wired
-  into any polling loop or Runtime path.
+  JARVIS_OPENMAUSBOT_ADAPTIVE_POLL_ENABLED, default ON since wiring
+  (feature/openmaus-wire) into the preview-server idle watchdog
+  (src/ai/preview_server.py), replacing its fixed 5-second poll
+  loop; explicit 0/false/no/off disables and restores the legacy
+  loop.
 - LICENSE.txt / NOTICE.txt: verbatim copies of the upstream root
   LICENSE / NOTICE (true copies, license text only).
 

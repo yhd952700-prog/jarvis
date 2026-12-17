@@ -110,6 +110,9 @@ class PreviewServerManager:
         self._lock = threading.RLock()
         self._servers: Dict[str, Dict[str, Any]] = {}
         self._watchdog: Optional[threading.Thread] = None
+        # OpenMausBot adaptive_poll 接线（F 线）：自适应调度器实例；
+        # flag 显式关闭时为 None，走旧固定间隔线程循环。
+        self._watchdog_scheduler: Any = None
 
     def _touch(self, preview_id: str) -> None:
         with self._lock:
@@ -308,16 +311,38 @@ class PreviewServerManager:
                 for record in self._servers.values()
             ]
 
-    def _ensure_watchdog(self) -> None:
-        if self._watchdog is not None and self._watchdog.is_alive():
-            return
+    # -- 空闲 watchdog（OpenMausBot adaptive_poll 真接线，F 线）----------
+    # 旧实现固定每 5 秒醒一次扫过期；接线后用 AdaptiveScheduler 按
+    # 「距最近一个预览空闲过期还剩多久」算下次唤醒（封顶 60 秒复核
+    # 配置变化），无预览/空闲回收关闭时 30 秒复核一次。新预览启动
+    # 调 _ensure_watchdog -> schedule() 清掉待发计时并按新状态重算，
+    # 不会被旧的长延迟拖住。flag
+    # JARVIS_OPENMAUSBOT_ADAPTIVE_POLL_ENABLED 默认开，显式
+    # 0/false/no/off 关并回落旧 5 秒线程循环。
 
-        def _loop() -> None:
-            while True:
-                time.sleep(5)
-                idle = _idle_seconds()
-                if idle <= 0:
-                    continue
+    _WATCHDOG_MAX_DELAY_MS = 60_000.0
+    _WATCHDOG_IDLE_DELAY_MS = 30_000.0
+
+    def _watchdog_delay_ms(self) -> float:
+        idle = _idle_seconds()
+        if idle <= 0:
+            return self._WATCHDOG_IDLE_DELAY_MS
+        with self._lock:
+            last_access = [
+                float(record.get("last_access") or 0)
+                for record in self._servers.values()
+            ]
+        if not last_access:
+            return self._WATCHDOG_IDLE_DELAY_MS
+        nearest_expiry = min(last_access) + idle
+        remaining_ms = (nearest_expiry - time.time()) * 1000.0
+        return max(0.0, min(remaining_ms, self._WATCHDOG_MAX_DELAY_MS))
+
+    def _watchdog_tick(self) -> None:
+        """扫一遍空闲过期预览并停掉；调度器模式下自续下一次唤醒。"""
+        try:
+            idle = _idle_seconds()
+            if idle > 0:
                 now = time.time()
                 with self._lock:
                     expired = [
@@ -332,6 +357,39 @@ class PreviewServerManager:
                         idle,
                     )
                     self.stop(preview_id, reason="idle_timeout")
+        except Exception:  # noqa: BLE001 - watchdog 失败不拖垮预览服务
+            logger.warning("preview watchdog tick failed", exc_info=True)
+        finally:
+            scheduler = self._watchdog_scheduler
+            if scheduler is not None and not scheduler.cancelled:
+                scheduler.schedule()
+
+    def _ensure_watchdog(self) -> None:
+        from src.integrations.openmausbot.adaptive_poll import (
+            adaptive_poll_enabled,
+            create_adaptive_scheduler,
+        )
+
+        if adaptive_poll_enabled():
+            if self._watchdog_scheduler is None:
+                self._watchdog_scheduler = create_adaptive_scheduler(
+                    self._watchdog_delay_ms, self._watchdog_tick
+                )
+            # schedule() 先清待发计时再按当前状态重算延迟：新预览
+            # 启动后下一次唤醒立刻对齐最近过期点。
+            self._watchdog_scheduler.schedule()
+            return
+        if self._watchdog_scheduler is not None:
+            # flag 运行期被关：取消自适应调度，只留旧循环一条路径。
+            self._watchdog_scheduler.cancel()
+            self._watchdog_scheduler = None
+        if self._watchdog is not None and self._watchdog.is_alive():
+            return
+
+        def _loop() -> None:
+            while True:
+                time.sleep(5)
+                self._watchdog_tick()
 
         thread = threading.Thread(
             target=_loop, name="jarvis-preview-watchdog", daemon=True

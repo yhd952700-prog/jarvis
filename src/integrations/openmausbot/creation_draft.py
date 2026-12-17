@@ -28,9 +28,11 @@ upstream code copied verbatim and no upstream code executed):
   * discarding a draft leaves zero residue; a confirmed draft cannot
     be discarded or re-confirmed.
 
-Jarvis adaptation: in-memory draft value object only. No Registry
-write, no storage, no Runtime wiring. Behind a feature flag,
-default OFF.
+Jarvis adaptation: in-memory draft value object only; the gateway
+(src/gateway/workbench.py, feature/openmaus-wire) holds drafts
+owner-scoped and confirmation calls the real Bot creation path
+(_create_bot -> WorkbenchStore.create_bot) as the injected callback.
+Feature flag defaults ON; explicit 0/false/no/off disables.
 """
 
 from __future__ import annotations
@@ -77,11 +79,13 @@ class DraftStateError(RuntimeError):
 
 
 def creation_draft_enabled() -> bool:
-    return (os.environ.get(ENABLED_ENV) or "").strip().lower() in {
-        "1",
-        "true",
-        "yes",
-        "on",
+    # Wired into a real Jarvis path (feature/openmaus-wire): default ON;
+    # only an explicit 0/false/no/off disables (rollback switch).
+    return (os.environ.get(ENABLED_ENV) or "").strip().lower() not in {
+        "0",
+        "false",
+        "no",
+        "off",
     }
 
 
@@ -89,7 +93,7 @@ def _require_enabled() -> None:
     if not creation_draft_enabled():
         raise OpenMausBotCreationDraftDisabled(
             "OpenMausBot creation-draft port is disabled "
-            f"(set {ENABLED_ENV}=1 to enable)"
+            f"(unset {ENABLED_ENV} or set it to 1 to enable)"
         )
 
 

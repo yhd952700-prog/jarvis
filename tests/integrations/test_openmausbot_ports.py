@@ -1,4 +1,8 @@
-"""OpenMausBot creation-draft design-port contract tests (flag off)."""
+"""OpenMausBot creation-draft design-port contract tests.
+
+Wired into the workbench draft/confirm endpoints
+(feature/openmaus-wire): flag defaults ON, explicit 0 disables.
+"""
 
 import pytest
 
@@ -23,8 +27,11 @@ def enabled(monkeypatch):
     monkeypatch.setenv(ENV, "1")
 
 
-def test_flag_defaults_off(monkeypatch):
+def test_flag_defaults_on_and_explicit_off_disables(monkeypatch):
     monkeypatch.delenv(ENV, raising=False)
+    assert creation_draft_enabled() is True
+    assert create_creation_draft("整理客户询盘").status == STATUS_DRAFT
+    monkeypatch.setenv(ENV, "0")
     assert creation_draft_enabled() is False
     with pytest.raises(OpenMausBotCreationDraftDisabled):
         create_creation_draft("整理客户询盘")

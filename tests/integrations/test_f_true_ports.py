@@ -49,7 +49,8 @@ def oc_on(monkeypatch):
     monkeypatch.setenv(OC_ENV, "1")
 
 
-def test_rakazo_flag_defaults_on_others_off(monkeypatch):
+def test_wired_flags_default_on_others_off(monkeypatch):
+    # Rakazo email_typo + OpenMausBot adaptive_poll 已接真实路径：默认开。
     for env in (RAKAZO_ENV, OMB_ENV, OC_ENV):
         monkeypatch.delenv(env, raising=False)
     # Wired default-ON (feature/rakazo-wire); explicit opt-out below.
@@ -57,10 +58,12 @@ def test_rakazo_flag_defaults_on_others_off(monkeypatch):
     assert suggest_email_correction("sam@gmial.com") == "sam@gmail.com"
     monkeypatch.setenv(RAKAZO_ENV, "0")
     assert email_typo_enabled() is False
+    assert adaptive_poll_enabled() is True
+    assert balanced_json_enabled() is False
     with pytest.raises(RakazoEmailTypoDisabled):
         suggest_email_correction("sam@gmial.com")
+    monkeypatch.setenv(OMB_ENV, "0")
     assert adaptive_poll_enabled() is False
-    assert balanced_json_enabled() is False
     with pytest.raises(OpenMausBotAdaptivePollDisabled):
         create_adaptive_scheduler(lambda: 1, lambda: None)
     with pytest.raises(OpenClawBalancedJsonDisabled):
