@@ -15,6 +15,13 @@ retrospective_completed 事件——校验（Hermes/分级/风险扫描）、
   interrupted / running 不复盘（没有可复盘的结局证据）。
 * 队员任务：fail_task 落终态后复盘失败教训；完成路径已有
   team_task_completed，不重复。
+* 工作流运行：终态 status ∈ {completed, failed} 且有真实证据
+  （步骤 outputs 文本 / 步骤 error / run error 任一）才复盘；
+  cancelled（含审批拒绝/超时）/waiting/running 不复盘。员工归属
+  只认 run inputs 里服务端盖章/派活方写明的
+  bot_id/from_bot/agent_id/employee_id，submitted_by 是账号不猜
+  员工。喂 retrospective_completed（如实结局），不喂
+  workflow_run_completed 的完成口径（failed 会被完成守卫拒）。
 * 失败不冒充成功：outcome 由终态+evaluation+子任务成败推导，
   completed 但评估 partial/off_track/needs_human/failed 或有子任务
   失败一律 partial；failed 一律 failed。标题与正文行都标明
@@ -38,6 +45,13 @@ logger = logging.getLogger(__name__)
 
 #: 可复盘的目标终态；其余（cancelled/interrupted/running/…）不触发。
 REVIEWABLE_GOAL_STATES = {"completed", "failed"}
+#: 可复盘的工作流运行终态；cancelled（取消/拒绝/超时）无结局证据不触发。
+REVIEWABLE_WORKFLOW_STATUSES = {"completed", "failed"}
+_DONE_STEP_STATUSES = {"completed"}
+_BAD_STEP_STATUSES = {"failed", "rejected", "cancelled"}
+#: 步骤 outputs 里可作复盘证据的文本键（id/状态类键不作证据）。
+_STEP_EVIDENCE_KEYS = ("summary", "result", "message", "output",
+                       "text", "conclusion")
 #: completed 目标里出现这些评估结论时，复盘 outcome 降为 partial。
 _PARTIAL_EVAL_OUTCOMES = {"partial", "off_track", "needs_human", "failed"}
 _DONE_TASK_STATUSES = {"completed", "completed_unattributed", "skipped"}
@@ -252,9 +266,163 @@ def on_team_task_failure_retrospective(
         return {"status": "failed", "reason": f"{type(exc).__name__}: {exc}"}
 
 
+def _workflow_employee_id(run: Dict[str, Any]) -> str:
+    """员工归属只认 inputs 盖章/写明键（与吉祥物归属同一口径）。"""
+    inputs = run.get("inputs") if isinstance(run, dict) else None
+    if not isinstance(inputs, dict):
+        return ""
+    for key in ("bot_id", "from_bot", "agent_id", "employee_id"):
+        value = inputs.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return ""
+
+
+def _step_evidence_text(step: Dict[str, Any]) -> str:
+    outputs = step.get("outputs")
+    if not isinstance(outputs, dict):
+        return ""
+    for key in _STEP_EVIDENCE_KEYS:
+        text = _clip(outputs.get(key))
+        if text:
+            return text
+    return ""
+
+
+def build_workflow_retrospective(
+    run: Dict[str, Any],
+    steps: Any = None,
+) -> Optional[Dict[str, Any]]:
+    """工作流运行终态 + 步骤 → 复盘记录；不满足触发口径返回 None。
+
+    只用已落盘的真实证据组装：步骤 outputs 文本 / 步骤 error /
+    run error 全无时返回 None（空跑/只有 end 节点不编草稿）。
+    """
+    if not isinstance(run, dict):
+        return None
+    status = _text(run.get("status")).lower()
+    if status not in REVIEWABLE_WORKFLOW_STATUSES:
+        return None
+    step_rows = [s for s in (steps or []) if isinstance(s, dict)]
+    done = [s for s in step_rows
+            if _text(s.get("status")).lower() in _DONE_STEP_STATUSES]
+    bad = [s for s in step_rows
+           if _text(s.get("status")).lower() in _BAD_STEP_STATUSES]
+
+    if status == "failed":
+        outcome = "failed"
+    elif bad:
+        outcome = "partial"
+    else:
+        outcome = "succeeded"
+
+    evidence: List[str] = []
+    for step in done:
+        text = _step_evidence_text(step)
+        if text:
+            evidence.append(
+                f"成功做法（步骤「{_text(step.get('name')) or _text(step.get('node_id')) or '未命名'}」）："
+                f"{text}")
+    seen_errors = set()
+    for step in bad:
+        error = _clip(step.get("error"))
+        if error and error not in seen_errors:
+            seen_errors.add(error)
+            evidence.append(
+                f"失败教训（步骤「{_text(step.get('name')) or _text(step.get('node_id')) or '未命名'}」）："
+                f"{error}——下次同类流程先避开这个失败点，再动手。")
+    run_error = _clip(run.get("error"))
+    if run_error and run_error not in seen_errors:
+        evidence.append(
+            f"失败教训（运行终态）：{run_error}"
+            "——下次同类流程先避开这个失败点，再动手。")
+    if not evidence:
+        return None
+
+    name = _text(run.get("name")) or "未命名流程"
+    label = _OUTCOME_LABELS[outcome]
+    lines = [
+        f"复盘结论：工作流「{name}」结局为{label}（终态 {status}"
+        f"，步骤完成 {len(done)}/{len(step_rows)}，失败 {len(bad)}）。",
+        *evidence,
+    ]
+    return {
+        "outcome": outcome,
+        "title": f"{label}：{name}",
+        "text": "\n".join(lines),
+        "run_id": _text(run.get("run_id")),
+        "definition_id": _text(run.get("def_id")),
+        "employee_id": _workflow_employee_id(run),
+        "occurred_at": _iso(run.get("finished_at")),
+        "step_ids": [_text(s.get("step_id")) for s in step_rows
+                     if _text(s.get("step_id"))][:20],
+        "completed_step_count": len(done),
+        "failed_step_count": len(bad),
+    }
+
+
+def on_workflow_run_retrospective(
+    run: Dict[str, Any],
+    steps: Any = None,
+    *,
+    submitted_by: str = "",
+    owner_account_id: str = "",
+    store: Any = None,
+    approval_store: Any = None,
+) -> Dict[str, Any]:
+    """工作流运行终态复盘 → 草稿漏斗。永不抛异常，返回 outcome dict。
+
+    flag 先行：自动产出关时不组装、不读库，关时零影响（引擎钩子
+    同样先查 flag 再读 steps，这里是第二道）。
+    """
+    try:
+        from . import skill_draft_auto
+
+        if not skill_draft_auto.auto_enabled():
+            return {"status": "disabled", "reason": "auto flag off"}
+        review = build_workflow_retrospective(run, steps)
+        if review is None:
+            return {"status": "skipped",
+                    "reason": "workflow run not reviewable or no evidence"}
+        employee = review["employee_id"]
+        return skill_draft_auto.on_skill_draft_event(
+            "retrospective_completed",
+            task_title=review["title"],
+            result_text=review["text"],
+            status=review["outcome"],
+            source_id=review["run_id"],
+            role="工作流",
+            submitted_by=submitted_by or employee
+            or _text(run.get("submitted_by")),
+            owner_account_id=owner_account_id
+            or _text(run.get("owner_account_id")),
+            employee_id=employee,
+            store=store,
+            approval_store=approval_store,
+            extra_metadata={
+                "review_source_kind": "workflow_run",
+                "review_source_id": review["run_id"],
+                "review_outcome": review["outcome"],
+                "review_employee_id": employee,
+                "review_occurred_at": review["occurred_at"],
+                "review_step_ids": review["step_ids"],
+                "review_definition_id": review["definition_id"],
+                "review_completed_step_count":
+                    review["completed_step_count"],
+                "review_failed_step_count": review["failed_step_count"],
+            },
+        )
+    except Exception as exc:  # noqa: BLE001 - 复盘不拖垮工作流终态
+        logger.warning("workflow retrospective draft failed: %s", exc)
+        return {"status": "failed", "reason": f"{type(exc).__name__}: {exc}"}
+
+
 __all__ = [
     "REVIEWABLE_GOAL_STATES",
+    "REVIEWABLE_WORKFLOW_STATUSES",
     "build_goal_retrospective",
+    "build_workflow_retrospective",
     "on_goal_retrospective",
     "on_team_task_failure_retrospective",
+    "on_workflow_run_retrospective",
 ]

@@ -602,6 +602,40 @@ class WorkflowRuntime:
                 )
             except Exception:  # noqa: BLE001
                 pass
+            else:
+                self._feed_workflow_retrospective(run_id)
+
+    def _feed_workflow_retrospective(self, run_id: str) -> None:
+        """运行终态（completed/failed）→ 技能草稿复盘漏斗。
+
+        flag 先行：JARVIS_SKILL_DRAFT_AUTO_ENABLED 关（默认）时
+        直接返回，不读 steps、不组装，关时零影响。开启后组装/
+        去重/限频/校验/blocked 无卡/批准才生效全沿用草稿链，
+        绝不绕审批；任何失败只记日志，不影响已落盘的运行终态。
+        cancelled（取消/拒绝/超时）不调用本钩子。
+        """
+        try:
+            from src.gateway.skill_draft_auto import auto_enabled
+
+            if not auto_enabled():
+                return
+            run = self.store.get_run(run_id)
+            if run is None:
+                return
+            from src.gateway.skill_draft_review import (
+                on_workflow_run_retrospective,
+            )
+
+            on_workflow_run_retrospective(
+                run,
+                self.store.list_steps(run_id),
+                approval_store=self.store,
+            )
+        except Exception:  # noqa: BLE001 - 复盘不拖垮运行终态
+            logger.warning(
+                "workflow retrospective feed failed: %s", run_id,
+                exc_info=True,
+            )
 
     def _lock_for(self, run_id: str) -> threading.RLock:
         with self._locks_guard:
@@ -668,6 +702,7 @@ class WorkflowRuntime:
                      **_approval_avatar_attribution(run)},
                     correlation_id=run_id,
                 )
+                self._feed_workflow_retrospective(run_id)
             finally:
                 self._cancelled.discard(run_id)
 
@@ -1256,6 +1291,7 @@ class WorkflowRuntime:
         next_id = _next_node_id(definition, node, variables)
         if next_id is None:
             self.store.finish_run(run_id, status="completed", outcome="completed")
+            self._feed_workflow_retrospective(run_id)
             result = dict(self.store.get_run(run_id) or run)
             result["audit"] = audit
             return result
@@ -1405,6 +1441,7 @@ class WorkflowRuntime:
             {"run_id": run_id, "error": failure.message, "code": failure.code},
             correlation_id=run_id,
         )
+        self._feed_workflow_retrospective(run_id)
 
     def _finish_cancelled(self, run_id: str, message: str, *, code: str) -> None:
         self.store.finish_run(

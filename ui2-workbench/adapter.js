@@ -959,6 +959,17 @@
       approvalStatus: String(m.approval_status || ""),
       defaultAvailable: !!m.default_available,
       submittedBy: String(m.submitted_by || ""), taskId: String(m.task_id || ""),
+      /* 复盘来源（draft-review 漏斗 metadata；旧草稿无此字段为空） */
+      reviewSourceKind: String(m.review_source_kind || ""),
+      reviewSourceId: String(m.review_source_id || ""),
+      reviewOutcome: String(m.review_outcome || ""),
+      reviewEmployeeId: String(m.review_employee_id || ""),
+      reviewOccurredAt: String(m.review_occurred_at || ""),
+      reviewDefinitionId: String(m.review_definition_id || ""),
+      reviewCompletedCount: (m.review_completed_step_count != null
+        ? m.review_completed_step_count : m.review_completed_task_count),
+      reviewFailedCount: (m.review_failed_step_count != null
+        ? m.review_failed_step_count : m.review_failed_task_count),
       contentPreview: String(r.content_preview || ""),
       contentTruncated: !!r.content_truncated,
       createdAt: String(r.created_at || "")
