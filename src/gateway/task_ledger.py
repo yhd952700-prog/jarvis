@@ -217,15 +217,18 @@ def _json_loads(text: Any, fallback: Any) -> Any:
 def _resolve_assignee(entry: Dict[str, Any]) -> Tuple[str, str, str]:
     """从 goal / step 记录里取负责人：``(type, id, name)``。
 
-    口径与 ``AIStateManager._attach_employee_attribution`` 一致：
-    点名派活优先 agent，其次员工名；没有归属就如实记 ``none``，
-    绝不把"不知道"猜成默认管家。
-
-    注意：员工稳定 id 目前没有随 goal 记录落盘，因此员工级负责人用名字
-    同时填 ``id`` 与 ``name``（可查询、可展示，不伪造 id）。
+    身份统一口径：``assigned_employee_id``（不可变 Agent ID）是
+    关联键，``assigned_employee`` 只是展示名；新记录两者都带，
+    台账 assignee_id 存 id、assignee_name 存名。旧记录只有名字时
+    兼容沿用名字填 id（可查询、不伪造 id），存量行靠
+    ``backfill_assignee_ids`` 唯一名解析后改成真 id。没有归属就
+    如实记 ``none``，绝不把"不知道"猜成默认管家。
     """
     employee = str(entry.get("assigned_employee") or "").strip()
+    employee_id = str(entry.get("assigned_employee_id") or "").strip()
     agent = str(entry.get("assigned_agent") or "").strip()
+    if employee_id:
+        return "employee", employee_id, employee
     if employee:
         return "employee", employee, employee
     if agent:
@@ -248,16 +251,17 @@ def _resolve_task_assignee(
     resolved = _resolve_assignee(entry)
     if resolved[0] != "none":
         return resolved
-    names: List[str] = []
+    pairs: List[Tuple[str, str]] = []
     for step in steps:
         step_type, step_id, step_name = _resolve_assignee(step)
         if step_type == "none":
             continue
-        names.append(step_name or step_id)
-    unique = sorted({name for name in names if name})
-    if not unique:
+        pairs.append((step_id, step_name or step_id))
+    if not pairs:
         return "none", "", ""
-    return "employee", unique[0], "、".join(unique)
+    unique_ids = sorted({pid for pid, _name in pairs if pid})
+    unique_names = sorted({name for _pid, name in pairs if name})
+    return "employee", unique_ids[0], "、".join(unique_names)
 
 
 def default_ledger_path() -> str:
@@ -499,6 +503,86 @@ class TaskLedger:
             n = self._backfill_space_ids_locked(self._connection())
             self.space_backfill_count += n
             return n
+
+    def backfill_assignee_ids(
+        self,
+        *,
+        bots: Iterable[Any] = (),
+        employees: Iterable[Any] = (),
+    ) -> Dict[str, Any]:
+        """存量回填：assignee_id 存的是员工名的旧行改成不可变 Agent ID。
+
+        只改 ``assignee_type='employee'`` 且 assignee_id 与
+        assignee_name 相同（或 name 为空、id 即旧名引用）的行；
+        唯一名解析到 Bot id / employee_id 才改，重名歧义与无此人
+        跳过并计数（绝不猜）。改前用 SQLite backup API 整库备份，
+        返回含 ``backup_path``；回滚用
+        :meth:`rollback_assignee_backfill`。幂等：已是真 id 的行
+        不再动。
+        """
+        from src.workbench.agent_identity import canonical_agent_id
+
+        bots = list(bots or ())
+        employees = list(employees or ())
+        with self._lock:
+            conn = self._connection()
+            stamp = int(time.time())
+            backup_path = f"{self._db_path}.bak-identity-backfill-{stamp}"
+            seq = 1
+            while os.path.exists(backup_path):
+                seq += 1
+                backup_path = f"{self._db_path}.bak-identity-backfill-{stamp}-{seq}"
+            dest = sqlite3.connect(backup_path)
+            try:
+                conn.backup(dest)
+            finally:
+                dest.close()
+            result: Dict[str, Any] = {
+                "backup_path": backup_path,
+                "updated": 0,
+                "skipped_ambiguous": 0,
+                "skipped_unknown": 0,
+            }
+            for table in ("tasks", "task_steps"):
+                rows = conn.execute(
+                    f"SELECT rowid, assignee_id, assignee_name FROM {table} "
+                    "WHERE assignee_type = 'employee' AND assignee_id != ''"
+                ).fetchall()
+                for row in rows:
+                    assignee_id = str(row[1] or "").strip()
+                    assignee_name = str(row[2] or "").strip()
+                    if assignee_name and assignee_id != assignee_name:
+                        continue  # 已是真 id（或多名展示），不动
+                    ref = assignee_name or assignee_id
+                    resolution = canonical_agent_id(
+                        ref, bots=bots, employees=employees
+                    )
+                    if resolution.ambiguous:
+                        result["skipped_ambiguous"] += 1
+                        continue
+                    if not resolution.agent_id:
+                        result["skipped_unknown"] += 1
+                        continue
+                    if resolution.agent_id == assignee_id:
+                        continue
+                    conn.execute(
+                        f"UPDATE {table} SET assignee_id = ? WHERE rowid = ?",
+                        (resolution.agent_id, row[0]),
+                    )
+                    result["updated"] += 1
+            conn.commit()
+            return result
+
+    def rollback_assignee_backfill(self, backup_path: str) -> None:
+        """回滚 assignee 回填：关连接、整库恢复备份、重开并验 schema。"""
+        from src.workbench.agent_identity import rollback_file
+
+        with self._lock:
+            if self._conn is not None:
+                self._conn.close()
+                self._conn = None
+            rollback_file(self._db_path, backup_path)
+            self._ensure_schema()
 
     @contextmanager
     def _tx(self) -> Iterator[sqlite3.Connection]:

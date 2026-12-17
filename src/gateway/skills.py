@@ -1202,23 +1202,46 @@ def bind_skill(
     employee = str(payload.employee or "").strip()
     if not employee:
         raise HTTPException(status_code=400, detail="employee 不能为空。")
+    employee_id = ""
     try:
         from src.ai.employee_store import EmployeeStore
 
-        known = set(EmployeeStore().list_employees())
+        summaries = EmployeeStore().list_summaries()
+        known = {str(row.get("name") or "") for row in summaries}
+        by_id = {
+            str(row.get("employee_id") or ""): str(row.get("name") or "")
+            for row in summaries
+            if str(row.get("employee_id") or "")
+        }
     except Exception as exc:  # noqa: BLE001 - 读不到员工库时不能假装员工存在
         raise HTTPException(
             status_code=503,
             detail=f"员工库暂时不可用，无法核对绑定对象（{type(exc).__name__}: {exc}）。",
         ) from exc
-    if employee not in known:
+    if employee in by_id:
+        # 按不可变 Agent ID 绑定：名字只作展示，id 是关联键。
+        employee_id = employee
+        employee = by_id[employee]
+    elif employee in known:
+        employee_id = next(
+            (
+                str(row.get("employee_id") or "")
+                for row in summaries
+                if str(row.get("name") or "") == employee
+            ),
+            "",
+        )
+    else:
         raise HTTPException(
             status_code=404,
             detail=f"本机没有名为「{employee}」的员工，未建立绑定。",
         )
     try:
         binding = _binding_store().bind(
-            skill_id=skill_id, employee=employee, actor=principal
+            skill_id=skill_id,
+            employee=employee,
+            actor=principal,
+            employee_id=employee_id,
         )
     except SkillBindingConflict as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

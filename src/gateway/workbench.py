@@ -302,7 +302,14 @@ def _assert_parent_same_space(context, parent_agent_id, space_id) -> None:
     parent_id = str(parent_agent_id or "").strip()
     if not parent_id or parent_id == JARVIS_ID:
         return
-    parent = get_workbench_store().get_bot(_principals(context), parent_id)
+    store = get_workbench_store()
+    # 旧名/「贾维斯」先解析成 id 再判 Space，防按名绕过跨 Space 校验。
+    resolution = store.resolve_bot_ref(parent_id)
+    if resolution.agent_id == JARVIS_ID:
+        return
+    if resolution.agent_id:
+        parent_id = resolution.agent_id
+    parent = store.get_bot(_principals(context), parent_id)
     if parent is None:
         return
     if str(parent.get("space_id") or "") != str(space_id or ""):
@@ -417,7 +424,8 @@ def _default_first_lead(context, fields) -> None:
                 cfg["identity"]["position"] = "管所有空间，向 Hughes 汇报"
             cfg["identity"]["is_chief"] = True
             fields["advanced_config"] = cfg
-            fields["parent_agent_id"] = None
+            if not str(fields.get("parent_agent_id") or "").strip():
+                fields["parent_agent_id"] = None
         return
     all_bots = [b for b in get_workbench_store().list_bots(_principals(context))
                 if not b.get("archived")]
@@ -432,7 +440,10 @@ def _default_first_lead(context, fields) -> None:
     if chief:
         if str(cfg["identity"].get("position") or "") in ("", "JARVIS"):
             cfg["identity"]["position"] = "管所有空间，向 Hughes 汇报"
-        fields["parent_agent_id"] = None
+        # 显式 parent_agent_id 不得被首位默认静默清掉：不存在的上级
+        # 必须由存储层 422 拒绝，旧名/「贾维斯」归一化为 id 落库。
+        if not str(fields.get("parent_agent_id") or "").strip():
+            fields["parent_agent_id"] = None
     fields["advanced_config"] = cfg
 
 def _assert_group_members(context, member_ids, existing_ids=()) -> None:

@@ -118,15 +118,43 @@ def _validate_parent_agent_id(
 
     规则（UI/UX 2.0 组织图 reportsTo 的后端事实源）：
     - None/空串合法（顶层员工）；
-    - ``jarvis`` 合法（直属贾维斯本人，贾维斯不是 Bot 行）；
+    - ``jarvis`` 合法（直属贾维斯本人，贾维斯不是 Bot 行）；旧
+      reportsTo 值「贾维斯」/``Jarvis`` 兼容归一化为 ``jarvis``；
     - 否则必须是同 owner 的既有 Bot（同 owner 即调用者可见：能看见
-      本 Bot 的主体集合必然含该 owner，也就看得见上级）；
+      本 Bot 的主体集合必然含该 owner，也就看得见上级）；旧数据按
+      名字写上级时，同 owner 唯一同名归一化为该 Bot id 落库，
+      重名歧义拒绝（绝不猜，防重名串话）；
     - 禁自指；禁环（沿上级链上溯，回到本 Bot 或链内自环都拒绝）。
-    不合规抛 RegistryFieldError（网关转 422）。
+    落库值永远是不可变 Agent ID，不存名字。不合规抛
+    RegistryFieldError（网关转 422）。
     """
+    from .agent_identity import is_jarvis_ref, normalize_name
+
     parent_id = str(value or "").strip()
-    if not parent_id or parent_id == JARVIS_ID:
+    if not parent_id:
         return parent_id
+    if is_jarvis_ref(parent_id):
+        return JARVIS_ID
+    exists = conn.execute(
+        "SELECT 1 FROM bots WHERE id = ?", (parent_id,)
+    ).fetchone()
+    if exists is None:
+        wanted = normalize_name(parent_id)
+        matches = [
+            str(row[0])
+            for row in conn.execute(
+                "SELECT id, name FROM bots WHERE owner = ?", (owner,)
+            ).fetchall()
+            if normalize_name(row[1]) == wanted
+        ]
+        if len(matches) == 1:
+            parent_id = matches[0]
+        elif len(matches) > 1:
+            raise RegistryFieldError(
+                "invalid_parent_agent_id",
+                f"上级名字「{parent_id}」对应多位同名员工，无法确定是哪一位；"
+                "请改用上级员工的 Agent ID。",
+            )
     if parent_id == bot_id:
         raise RegistryFieldError(
             "invalid_parent_agent_id", "上级不能是 Bot 自己。"
@@ -610,6 +638,27 @@ class WorkbenchStore:
                 "SELECT * FROM bots WHERE id = ?", [str(bot_id)]
             ).fetchone()
         return _bot_row(row) if row is not None else None
+
+    def resolve_bot_ref(self, ref: Any):
+        """旧引用（Bot id / 唯一员工名 / 「贾维斯」）→ AgentResolution。
+
+        运行时兼容解析专用（不做可见性判断，与 get_bot_unscoped 同
+        口径：只用于执行判定，不回显）。重名返回 ambiguous，调用方
+        必须 fail-closed，绝不挑一位同名员工。
+        """
+        from .agent_identity import resolve_agent_ref
+
+        with self._lock, self._connect() as conn:
+            rows = conn.execute("SELECT id, name FROM bots").fetchall()
+        bots = [{"id": row[0], "name": row[1]} for row in rows]
+        return resolve_agent_ref(ref, bots)
+
+    def get_bot_by_ref_unscoped(self, ref: Any) -> Optional[Dict[str, Any]]:
+        """按 id 或唯一名读 Bot；重名/无此人返回 None（不猜）。"""
+        resolution = self.resolve_bot_ref(ref)
+        if not resolution.agent_id or resolution.agent_id == JARVIS_ID:
+            return None
+        return self.get_bot_unscoped(resolution.agent_id)
 
     def get_bot_owner(self, bot_id: str) -> Optional[str]:
         """R6 Fix-A (R6-2, C-0289/C-0292): the owning account of a Bot, or

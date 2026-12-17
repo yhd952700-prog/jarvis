@@ -776,6 +776,7 @@ class AIStateManager:
             # 供"结果里能看见哪个员工做了什么"使用（员工增删改时失效）。
             self._capability_catalog_cache: Optional[List[Dict[str, Any]]] = None
             self._agent_map_cache: Optional[Dict[str, str]] = None
+            self._agent_id_map_cache: Dict[str, str] = {}
             self._employee_pool_lock = threading.RLock()
             self._shared_capability_executor = None
             self._goal_lock = threading.Lock()
@@ -1092,7 +1093,8 @@ class AIStateManager:
         """
         employee = self._employee_for_agent(pinned_agent)
         return skill_prompt_scope(
-            employee.name if employee is not None else self._SEED_DEFAULT_NAME
+            employee.name if employee is not None else self._SEED_DEFAULT_NAME,
+            agent_id=employee.stable_id() if employee is not None else None,
         )
 
     def _claim_employee_goal(
@@ -2220,6 +2222,7 @@ class AIStateManager:
                 "project_id": project_id,
                 "assigned_agent": pinned_agent,
                 "assigned_employee": self._employee_name_for_agent(pinned_agent),
+                "assigned_employee_id": self._employee_id_for_agent(pinned_agent),
             }
             self._stamp_owner(running_entry, owner)
             self._stamp_goal_completed_at(running_entry)
@@ -2551,8 +2554,12 @@ class AIStateManager:
                 employee_name = agent_map.get(str(agent_id)) if agent_id else None
                 if employee_name:
                     task["assigned_employee"] = employee_name
+                    task["assigned_employee_id"] = self._employee_id_for_agent(
+                        str(agent_id)
+                    )
                 else:
                     task["assigned_employee"] = None
+                    task["assigned_employee_id"] = None
                 task["duration_ms"] = self._duration_ms(
                     task.get("started_at"), task.get("completed_at")
                 )
@@ -2608,6 +2615,9 @@ class AIStateManager:
         pinned = entry.get("assigned_agent")
         if pinned:
             entry["assigned_employee"] = agent_map.get(str(pinned))
+            entry["assigned_employee_id"] = self._employee_id_for_agent(
+                str(pinned)
+            )
             # 用户点名指派：理由是可核对的事实，不让界面/汇总空着；任务层
             # 也不能保留拆解器给"别人"写的理由。
             entry.setdefault("assignment_reason", "用户点名指派给该员工")
@@ -2886,6 +2896,7 @@ class AIStateManager:
         with self._goal_lock:
             entry["assigned_agent"] = agent.id
             entry["assigned_employee"] = employee.name
+            entry["assigned_employee_id"] = employee.stable_id()
             self._touch(entry)
         # 指派结果同步进台账（负责人/员工名），后台路径下一次快照会再补全。
         self._project_to_ledger(entry)
@@ -3893,6 +3904,7 @@ class AIStateManager:
         if self._agent_map_cache is not None:
             return self._agent_map_cache
         mapping: Dict[str, str] = {}
+        id_mapping: Dict[str, str] = {}
         store = self._readonly_store()
         # 只读摘要即可：``store.load()`` 会重建 Employee，默认开启可观测性时
         # 会按需导入 knowledge.memory（mem0 → openai → qdrant_client），实测
@@ -3901,12 +3913,27 @@ class AIStateManager:
             name = str(row.get("name") or row.get("id") or "")
             if not name:
                 continue
+            employee_id = str(row.get("employee_id") or "")
             for agent in row.get("agents") or []:
                 agent_id = agent.get("id")
                 if agent_id:
                     mapping[str(agent_id)] = name
+                    if employee_id:
+                        id_mapping[str(agent_id)] = employee_id
         self._agent_map_cache = mapping
+        self._agent_id_map_cache = id_mapping
         return mapping
+
+    def _employee_id_for_agent(self, agent_id: Optional[str]) -> Optional[str]:
+        """agent id -> 员工不可变 id（employee_id）；旧数据无 id 时 None。
+
+        任务归属落盘用：assigned_employee 是展示名，
+        assigned_employee_id 才是关联键（身份统一）。
+        """
+        if not agent_id:
+            return None
+        self._agent_employee_map()
+        return getattr(self, "_agent_id_map_cache", {}).get(str(agent_id))
 
     def _employee_name_for_agent(self, agent_id: Optional[str]) -> Optional[str]:
         if not agent_id:
