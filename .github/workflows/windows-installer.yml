@@ -1,0 +1,75 @@
+name: Windows Installer (real build)
+
+# 真编译：windows-latest 上跑 packaging/build_windows_installer.ps1 全链
+# （payload 组装 -> 冒烟 -> 升级包 -> Inno Setup 编译 exe -> SHA256）。
+# 手动触发或打 v* tag 时运行；产物只上传为 Actions artifact，不自动发布
+# Release（发布须 Hughes 批准）。
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Installer version (blank = pyproject version)"
+        required: false
+        default: ""
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build-installer:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Inno Setup 6
+        shell: pwsh
+        run: |
+          choco install innosetup --no-progress -y
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { throw "ISCC.exe not found after install" }
+          Write-Host "ISCC: $iscc"
+
+      - name: Prepare release venv (locked requirements.txt)
+        shell: pwsh
+        run: |
+          powershell -ExecutionPolicy Bypass -File packaging\prepare_release_venv.ps1 -EnvDir "$env:RUNNER_TEMP\jarvis-release-venv"
+
+      - name: Build installer (payload + smoke + Inno Setup)
+        shell: pwsh
+        run: |
+          $args = @("-PythonExe", "$env:RUNNER_TEMP\jarvis-release-venv\Scripts\python.exe", "-SkipSigning")
+          if ("${{ inputs.version }}") { $args += @("-Version", "${{ inputs.version }}") }
+          powershell -ExecutionPolicy Bypass -File packaging\build_windows_installer.ps1 @args
+
+      - name: Verify installer artifact exists
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem dist\installer\Jarvis-Setup-*.exe -ErrorAction Stop
+          if (-not $exe) { throw "No Jarvis-Setup-*.exe produced" }
+          $exe | ForEach-Object { Write-Host "$($_.Name)  $($_.Length) bytes" }
+          Get-Content dist\installer\SHA256SUMS.txt
+          # ui2 随包必备文件核查（与 build 脚本 requiredEntries 同口径）
+          foreach ($p in @("dist\payload\app\ui2-workbench\index.html",
+                           "dist\payload\app\ui2-workbench\adapter.js")) {
+            if (-not (Test-Path $p)) { throw "Missing payload file: $p" }
+          }
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: jarvis-windows-installer
+          path: |
+            dist/installer/Jarvis-Setup-*.exe
+            dist/installer/SHA256SUMS.txt
+            dist/installer/JARVIS-2.0-workbench-single-file.html
+            dist/payload/manifest.json
+            dist/smoke-report.json
+          if-no-files-found: error
+          retention-days: 30
