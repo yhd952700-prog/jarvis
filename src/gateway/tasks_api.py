@@ -83,6 +83,46 @@ class BatchTasksRequest(BaseModel):
     deferred: Optional[bool] = Field(default=None, description="set_deferred 用：true=移到以后再说，false=移回进行中")
 
 
+#: 台账七态 -> task.lifecycle event（吉祥物适配层映射见
+#: avatar_state_adapters.TASK_LIFECYCLE_EVENT_MAP）。
+_LEDGER_STATUS_EVENT = {
+    "pending_assignment": "queued",
+    "pending": "queued",
+    "running": "started",
+    "reviewing": "waiting_human",
+    "completed": "completed",
+    "failed": "failed",
+    "cancelled": "cancelled",
+}
+
+
+def _emit_task_lifecycle(task_id: str, status: str, *, title: str = "",
+                         assignee: dict[str, Any] | None = None,
+                         event: str = "") -> None:
+    """任务台账真实变化 -> emit_task_event（吉祥物生产者）。
+
+    归属只认 assignee_type=employee/agent 且 assignee_id 为已存在
+    员工（旧台账名字 id/人类负责人不归属，适配层丢弃计数）。
+    """
+    try:
+        from src.avatar_state_adapters import resolve_known_bot_id
+
+        bot_id = ""
+        if isinstance(assignee, dict) and assignee.get("type") in (
+                "employee", "agent"):
+            bot_id = resolve_known_bot_id(str(assignee.get("id") or ""))
+        from .a2b import emit_task_event
+
+        emit_task_event(
+            task_id,
+            event or _LEDGER_STATUS_EVENT.get(
+                str(status or "").strip().lower(), "started"),
+            status=str(status or ""), title=str(title or ""),
+            bot_id=bot_id)
+    except Exception:  # noqa: BLE001 - 状态面故障不拖垮任务操作
+        logger.warning("task lifecycle emit failed", exc_info=True)
+
+
 def _visible_task_or_none(ledger, viewer: Any, task_id: str) -> Optional[Dict[str, Any]]:
     """可见性收敛的单条取任务：不可见与不存在都返回 None（不抛 404，批量汇总用）。"""
     task = ledger.get_task(task_id)
@@ -420,6 +460,10 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             raise _http_from_ledger(exc) from exc
         except GoalWorkError as exc:
             raise _http_from_goal(exc) from exc
+        _emit_task_lifecycle(
+            task_id, "running", title=str(task.get("title") or ""),
+            assignee=step.get("assignee") or task.get("assignee"),
+            event="started")
         return {
             "task_id": task_id,
             "step_key": step["step_key"],
@@ -482,6 +526,10 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             )
         except LedgerError as exc:
             raise _http_from_ledger(exc) from exc
+        _emit_task_lifecycle(
+            task_id, str(step.get("status") or ""),
+            title=str(step.get("name") or ""),
+            assignee=step.get("assignee"))
         return {"task_id": task_id, "step": step}
 
     @router.patch("/{task_id}/subtasks/{step_key}")
@@ -512,6 +560,12 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             )
         except LedgerError as exc:
             raise _http_from_ledger(exc) from exc
+        if req.status is not None or req.assignee_id is not None:
+            _emit_task_lifecycle(
+                task_id, str(step.get("status") or ""),
+                title=str(step.get("name") or ""),
+                assignee=step.get("assignee"),
+                event="" if req.status is not None else "queued")
         return {"task_id": task_id, "step": step}
 
     @router.delete("/{task_id}/subtasks/{step_key}")
@@ -588,9 +642,14 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 continue
             try:
                 if action == "set_status":
+                    new_status = str(req.status or "").strip().lower()
                     ledger.set_task_status(
-                        task_id, status=str(req.status or "").strip().lower(), actor=actor
+                        task_id, status=new_status, actor=actor
                     )
+                    _emit_task_lifecycle(
+                        task_id, new_status,
+                        title=str(task.get("title") or ""),
+                        assignee=task.get("assignee"))
                 elif action == "assign":
                     ledger.set_assignee(
                         task_id,
@@ -599,6 +658,14 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                         assignee_name=str(req.assignee_name or ""),
                         actor=actor,
                     )
+                    _emit_task_lifecycle(
+                        task_id, str(task.get("status") or "pending"),
+                        title=str(task.get("title") or ""),
+                        assignee={
+                            "type": str(req.assignee_type or "human"),
+                            "id": str(req.assignee_id or ""),
+                        },
+                        event="queued")
                 elif action == "set_deferred":
                     ledger.set_deferred(
                         task_id, deferred=bool(req.deferred), actor=actor

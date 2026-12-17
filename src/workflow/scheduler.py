@@ -21,6 +21,25 @@ from .store import WorkflowStore, get_workflow_store
 
 logger = logging.getLogger(__name__)
 
+
+def _trigger_avatar_inputs(config: Any) -> dict[str, Any]:
+    """触发器 config.bot_id -> run inputs 归属（吉祥物 awaiting 路）。
+
+    只认确证存在的员工；config 没写/写错都不归属、不猜。
+    """
+    if not isinstance(config, dict):
+        return {}
+    raw = str(config.get("bot_id") or "").strip()
+    if not raw:
+        return {}
+    try:
+        from src.avatar_state_adapters import resolve_known_bot_id
+
+        resolved = resolve_known_bot_id(raw)
+    except Exception:  # noqa: BLE001 - 归属解析失败不拖垮触发
+        return {}
+    return {"bot_id": resolved} if resolved else {}
+
 SCHEDULER_ENV_VAR = "JARVIS_WORKFLOW_SCHEDULER"
 DEFAULT_INTERVAL_SECONDS = 5.0
 
@@ -94,7 +113,7 @@ class WorkflowScheduler:
                             "trigger_key": trigger["trigger_key"],
                             "config": trigger.get("config") or {},
                         },
-                        inputs={},
+                        inputs=_trigger_avatar_inputs(trigger.get("config")),
                         submitted_by="system",
                         owner_account_id=str(record.get("owner_account_id") or ""),
                     )
