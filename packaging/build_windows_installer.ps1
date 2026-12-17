@@ -1,4 +1,4 @@
-# Jarvis · 贾维斯 —— Windows 安装包一键构建
+﻿# Jarvis · 贾维斯 —— Windows 安装包一键构建
 #
 # 一条命令完成：正典控制台校验 → 后端 payload 组装（含离线 Python 运行时）
 #              → 冒烟验证 → 升级发布包 ZIP+清单 → Inno Setup 编译
