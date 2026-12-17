@@ -767,6 +767,11 @@ function emp(id){return state.employees.find(e=>e.id===id)}
 /* realfix-D 空间/Space：curCompanyId=""=全部；live 时 state.employees 已是后端按 space_id 过滤结果，
    原型时按本地归属字段过滤（原型标注保留）。 */
 function curCompany(){return state.companies.find(c=>c.companyId===state.curCompanyId)||null}
+/* Hughes 2026-12-17: 归属空间自动选好不拦创建——当前空间>上次用的>第一个,可改 */
+function defaultCompanyId(){if(state.curCompanyId&&curCompany())return state.curCompanyId;
+ try{const last=localStorage.getItem("jarvis-last-company");if(last&&state.companies.find(c=>c.companyId===last))return last}catch(e){}
+ return state.companies.length?state.companies[0].companyId:""}
+function rememberCompany(id){if(id)try{localStorage.setItem("jarvis-last-company",id)}catch(e){}}
 function isChiefEmp(e){return advCfgOf(e).identity.collaboration_role==="chief"}
 function visibleEmployees(){const c=curCompany();const chief=state.employees.find(isChiefEmp)||null;
  const rest=state.employees.filter(e=>e!==chief&&(!c||e.spaceId===c.spaceId||e.companyId===c.companyId));
@@ -775,7 +780,7 @@ function companyOptionsHTML(){if(!state.companies.length)return `<option value="
  return `<option value="" ${!state.curCompanyId?"selected":""}>全部空间</option>`+state.companies.map(c=>`<option value="${esc(c.companyId)}" ${c.companyId===state.curCompanyId?"selected":""}>${esc(c.name)}</option>`).join("")}
 function renderCompanyBar(){if(state.curCompanyId&&!curCompany())state.curCompanyId="";
  for(const id of["#companySel","#phCompanySel"]){const el=$(id);if(el)el.innerHTML=companyOptionsHTML()+(id==="#phCompanySel"?`<option value="__new">＋ 建空间</option>`:"")}}
-async function switchCompany(companyId){if(companyId==="__new"){renderCompanyBar();openCreateCompany();return}state.curCompanyId=companyId||"";
+async function switchCompany(companyId){if(companyId==="__new"){renderCompanyBar();openCreateCompany();return}state.curCompanyId=companyId||"";rememberCompany(state.curCompanyId);
  if(LIVE){try{const c=curCompany();const r=await JarvisAdapter.listEmployees(c?c.spaceId:undefined);
    if(c){const all=await JarvisAdapter.listEmployees();const chief=all.employees.find(isChiefEmp);
     if(chief&&!r.employees.find(e=>e.id===chief.id))r.employees.unshift(chief)}
@@ -2240,7 +2245,7 @@ function openCreate(prefill){editing=null;const t=(prefill||"").trim();const[rol
  const first=!state.employees.length;
  draft=first
   ?{companyId:"",desc:"管所有空间，向 Hughes 汇报",name:"JARVIS",nameAuto:false,role:"JARVIS",dept:"管理层",parentAgentId:null,model:"继承全局默认",backupModel:"继承全局默认",memoryScope:"private",providerId:"",skills:"全部可用",toolPerm:"全部开放（当前环境实际支持的权限；保留边界仍需确认）",permProfile:"全部开放（权限范围；保留边界审批不变）",approval:APPROVAL_OPEN,perm:APPROVAL_OPEN,avManual:true}
-  :{companyId:state.curCompanyId||"",desc:t,name:suggestName(),nameAuto:true,role,dept,parentAgentId:JARVIS_ID,model:"继承全局默认",backupModel:"继承全局默认",memoryScope:"private",providerId:"",skills:"全部可用",toolPerm:"安全默认（只读与拟稿优先）",permProfile:"安全默认",approval:"付款 / 购买 / 合同 / 支出 / API Key 始终需 Hughes 确认",perm:"重要动作先经你批准",avManual:false};
+  :{companyId:defaultCompanyId(),desc:t,name:suggestName(),nameAuto:true,role,dept,parentAgentId:JARVIS_ID,model:"继承全局默认",backupModel:"继承全局默认",memoryScope:"private",providerId:"",skills:"全部可用",toolPerm:"安全默认（只读与拟稿优先）",permProfile:"安全默认",approval:"付款 / 购买 / 合同 / 支出 / API Key 始终需 Hughes 确认",perm:"重要动作先经你批准",avManual:false};
  draft.advancedConfig=defaultAdvCfg();
  if(first){draft.advancedConfig.identity={position:"管所有空间，向 Hughes 汇报",collaboration_role:"chief",is_chief:true};
   draft.advancedConfig.security.permission_profile="all_open";
@@ -2251,7 +2256,7 @@ function quickPick(i){const t=TEMPLATES[i];if(!t)return;const d=$("#fDesc");if(d
 function refreshInferHint(){const h=document.getElementById("inferHint");if(!h)return;const sel=document.getElementById("fCollabRole");
  if(sel&&sel.value==="chief"){h.textContent="身份固定：JARVIS 总负责人，归属全部空间，向 Hughes 汇报。";return}
  const r=document.getElementById("fRole"),dp=document.getElementById("fDept");
- h.textContent="自动建议：岗位「"+(r?r.value:"")+"」· 部门「"+(dp?dp.value:"")+"」（按职责推断，可在高级设置修改）；协作角色默认成员，不会自动成为空间主管。"+((typeof state!=="undefined"&&state.companies&&state.companies.length&&!state.curCompanyId)?"当前是全部空间视图，请在下方选归属空间。":"")}
+ h.textContent="自动建议：岗位「"+(r?r.value:"")+"」· 部门「"+(dp?dp.value:"")+"」（按职责推断，可在高级设置修改）；协作角色默认成员，不会自动成为空间主管。"+((typeof state!=="undefined"&&state.companies&&state.companies.length&&!state.curCompanyId)?"归属空间已自动选好，可在下方改。":"")}
 function suggestFromDesc(force){const d=$("#fDesc");if(!d||!draft)return;draft.desc=d.value.trim();
  const[role,dept]=guessRole(draft.desc);if(!draft.roleManual)draft.role=role;if(!draft.deptManual)draft.dept=dept;
  const r=$("#fRole"),dp=$("#fDept");if(r&&!draft.roleManual)r.value=role;if(dp&&!draft.deptManual)dp.value=dept;refreshInferHint();
@@ -2496,7 +2501,7 @@ function refreshLeadOption(){const sel=document.getElementById("fCollabRole");if
  const roleIn=document.getElementById("fRole"),compIn=document.getElementById("fCompany");
  if(sel.value==="chief"){if(roleIn){roleIn.value="JARVIS";roleIn.disabled=true}if(compIn){compIn.value="";compIn.disabled=true}}
  else{if(roleIn)roleIn.disabled=false;if(compIn)compIn.disabled=false}
- if(compIn){const emptyOpt=compIn.querySelector('option[value=""]');if(emptyOpt)emptyOpt.textContent=sel.value==="chief"?"全部空间":(state.companies.length&&!state.curCompanyId?"请选择归属空间":"未归属空间")}
+ if(compIn){const emptyOpt=compIn.querySelector('option[value=""]');if(emptyOpt)emptyOpt.textContent=sel.value==="chief"?"全部空间":"未归属空间"}
  const hint=document.getElementById("leadHint");if(!hint)return;
  hint.textContent=sel.value==="chief"
   ?("身份自动：岗位 JARVIS、归属全部空间、汇报 Hughes。"+(chief?("保存后原 JARVIS「"+chief.name+"」自动降为空间主管。"):"管所有空间，空间主管向它汇报。"))
@@ -2554,8 +2559,8 @@ function draftForm(title,sub,btn,fn,isCreate,opts){const d=draft;opts=opts||{};c
  (inDrawer?opts.container:$("#modal")).innerHTML=`${inDrawer?"":`<img class="egg" src="${EGG}" alt=""><h3>${title}</h3>${sub?`<p>${sub}</p>`:""}`}
  <label><span class="stepk">1</span>员工名称</label><input id="fName" value="${esc(d.name)}" placeholder="给它起个名字" oninput="draft.nameAuto=false;var _an=document.getElementById('avName');if(_an&&_an.textContent.indexOf('本体')<0)_an.textContent=this.value+' 的头像'">
  <label><span class="stepk">2</span>一句话描述工作职责</label><textarea id="fDesc" rows="2" placeholder="例如：负责市场调研，盯东南亚竞品" oninput="suggestFromDesc()">${esc(d.desc||"")}</textarea>
- <div class="field-hint" id="inferHint">${effRole==="chief"?"身份固定：JARVIS 总负责人，归属全部空间，向 Hughes 汇报。":("自动建议：岗位「"+esc(d.role||"")+"」· 部门「"+esc(d.dept||"")+"」（按职责推断，可在高级设置修改）；协作角色默认成员，不会自动成为空间主管。"+(state.companies.length&&!state.curCompanyId?"当前是全部空间视图，请在下方选归属空间。":""))}</div>
- ${effRole!=="chief"&&state.companies.length?`<label>归属空间${state.curCompanyId?"":"（必选）"}</label><select id="fCompany" onchange="refreshLeadOption()"><option value="" ${!d.companyId?"selected":""}>${state.curCompanyId?"未归属空间":"请选择归属空间"}</option>${state.companies.map(c=>`<option value="${esc(c.companyId)}" ${c.companyId===d.companyId?"selected":""}>${esc(c.name)}${c.companyId===state.curCompanyId?"（当前）":""}</option>`).join("")}</select>`:effRole!=="chief"?`<input type="hidden" id="fCompany" value="">`:""}
+ <div class="field-hint" id="inferHint">${effRole==="chief"?"身份固定：JARVIS 总负责人，归属全部空间，向 Hughes 汇报。":("自动建议：岗位「"+esc(d.role||"")+"」· 部门「"+esc(d.dept||"")+"」（按职责推断，可在高级设置修改）；协作角色默认成员，不会自动成为空间主管。"+(state.companies.length&&!state.curCompanyId?"归属空间已自动选好，可在下方改。":""))}</div>
+ ${effRole!=="chief"&&state.companies.length?`<label>归属空间</label><select id="fCompany" onchange="refreshLeadOption();rememberCompany(this.value)">${isCreate?"":`<option value="" ${!d.companyId?"selected":""}>未归属空间</option>`}${state.companies.map(c=>`<option value="${esc(c.companyId)}" ${c.companyId===d.companyId?"selected":""}>${esc(c.name)}${c.companyId===state.curCompanyId?"（当前）":""}</option>`).join("")}</select>`:effRole!=="chief"?`<input type="hidden" id="fCompany" value="">`:""}
  <label><span class="stepk">3</span>${effRole==="chief"?"JARVIS 本体头像（固定）":"选择吉祥物家族头像（14 款，由你决定）"}</label>
  <div class="avhead"><div class="big" id="avPreview">${avatarIMG(d)}</div>
    <div><b id="avName">${effRole==="chief"?"JARVIS 本体头像":esc(d.name)+" 的头像"}</b>
@@ -2699,10 +2704,10 @@ function confirmCreate(){if(__creating){toast("正在创建中…点「取消创
  const f=readForm();
  if(!f.name){createInlineErr("先给员工起个名字，再确认创建。");const n=document.getElementById("fName");if(n){n.classList.add("field-err");n.focus()}return}
  if(!f.desc){createInlineErr("用一句话说清它负责什么，再确认创建。");const d=document.getElementById("fDesc");if(d){d.classList.add("field-err");d.focus();d.scrollIntoView({block:"center"})}return}
- /* logic12-12: 非总负责人归属空间明示必选;全部空间视图未选拦截,无空间未归属需确认 */
+ /* Hughes 2026-12-17: 归属空间自动选好不拦创建;无空间未归属仍需确认 */
+ if(f.advancedConfig.identity.collaboration_role!=="chief"&&!f.companyId&&state.companies.length)f.companyId=defaultCompanyId();
+ if(f.companyId)rememberCompany(f.companyId);
  if(f.advancedConfig.identity.collaboration_role!=="chief"&&!f.companyId){
-  if(state.companies.length){createInlineErr("请先选归属空间（全部空间视图下必选），选好再确认创建。");
-   const fc=document.getElementById("fCompany");if(fc){fc.classList.add("field-err");fc.focus();fc.scrollIntoView({block:"center"})}return}
   if(!window.__noSpaceOk){window.__noSpaceOk=false;createInlineErr("");
    const el=document.getElementById("createErr");
    if(el){el.className="warn-card";el.innerHTML="<b>还没有空间</b>这位员工将不属于任何空间。建议先建一个空间，再把员工放进去。";
@@ -3600,7 +3605,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
 /* audit-fix3: inline validation, confirm state, toast above modal, adv jump placement */
 (function(){
   function fields(){return {name:document.getElementById("fName"),desc:document.getElementById("fDesc"),company:document.getElementById("fCompany")};}
-  function companyMissing(f){return f.company&&f.company.tagName==="SELECT"&&!f.company.value&&typeof state!=="undefined"&&state.companies&&state.companies.length&&!state.curCompanyId;}
+  function companyMissing(f){return false;} /* Hughes 2026-12-17: 归属空间自动选好,不再拦创建 */
   function confirmBtn(){var m=document.getElementById("modal");return m?m.querySelector(".modal-foot .btn-p, :scope > .btn-p"):null;}
   function setErr(el,msg){
     if(!el)return;
@@ -3642,7 +3647,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
       setErr(f.desc,"请用一句话说清它负责什么，例如：负责市场调研");
       f.desc.focus();f.desc.scrollIntoView({block:"center"});syncState();return;}
     if(companyMissing(f)){e.preventDefault();e.stopPropagation();
-      setErr(f.company,"请先选归属空间（全部空间视图下必选）");
+      /* 归属空间自动选好,不拦 */
       f.company.focus();f.company.scrollIntoView({block:"center"});syncState();return;}
   },true);
   function enhance(){
