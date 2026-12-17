@@ -1344,6 +1344,30 @@ function p35fCardHTML(){
   if(p35eState.text)h+=`<p class="sub" style="margin-top:var(--sp-2)">${esc(p35eState.text)}</p>`;
   return h+"</div>";
 }
+/* 插件启动状态卡（设置·通用，默认折叠不占常驻面）：展开才经 adapter
+   读后端启动状态的 plugins 真值（与桌面启动门同源）；原型未连接、
+   读取失败、字段缺失都明示，不摆假计数。激活中（pending/running）
+   时展开状态下每 3 秒自动复读，终态即停。桌面与手机共用 settingsHTML。 */
+let pluginState={open:false,busy:false,loaded:false,data:null,error:"",polls:0};
+const PLUGIN_STATUS_LABEL={idle:"尚未开始激活",disabled:"已禁用（未启用插件自启）",pending:"等待激活",running:"正在激活",done:"激活完成",failed:"激活流程失败",unknown:"状态未知"};
+function pluginSummaryText(){if(!LIVE)return"未连接 · 原型";if(pluginState.busy&&!pluginState.loaded)return"读取中…";if(pluginState.error)return"读取失败，展开看原因";const d=pluginState.data;if(!d)return"展开查看";if(d.missing)return"后端未提供插件状态";const parts=["已激活 "+(d.activated==null?"—":d.activated)+"/共 "+(d.total==null?"—":d.total)];if(d.pending)parts.push("待激活 "+d.pending);if(d.failed)parts.push("失败 "+d.failed);return parts.join(" · ")}
+async function pluginLoad(){const A=window.JarvisAdapter;if(!LIVE||!A||!A.startupPlugins||pluginState.busy)return;pluginState.busy=true;try{pluginState.data=await A.startupPlugins();pluginState.error="";pluginState.loaded=true}catch(e){pluginState.error="插件启动状态读取失败："+((A.errorText)?A.errorText(e):String(e))+"（该状态仅本机可读，经中继/远端打开时读不到属正常，不显示假数据）"}pluginState.busy=false;renderSettings();const d=pluginState.data;if(pluginState.open&&d&&(d.status==="pending"||d.status==="running")&&pluginState.polls<40){pluginState.polls++;setTimeout(()=>{if(pluginState.open)pluginLoad()},3000)}}
+function pluginToggle(open){pluginState.open=!!open;if(open&&LIVE&&!pluginState.loaded&&!pluginState.busy)pluginLoad()}
+function pluginStatusCardHTML(){const d=pluginState.data;let body="";
+ if(!LIVE)body=`<p class="sub">原型模式未连接后端，连接后展开这里查看插件启动状态真值，不显示假数据。</p>`;
+ else if(pluginState.error)body=`<p class="sub">${esc(pluginState.error)}</p>`;
+ else if(!d)body=`<p class="sub">${pluginState.busy?"正在从后端读取插件启动状态…":"展开后从后端读取插件启动状态。"}</p>`;
+ else if(d.missing)body=`<p class="sub">后端这次没有提供插件启动状态（字段缺失），不编造计数；可稍后刷新再看。</p>`;
+ else{const n=v=>v==null?"—":v;const row=(label,val)=>`<div class="set-row"><div class="tx"><b>${label}</b></div><b>${esc(String(val))}</b></div>`;
+  body=row("状态",PLUGIN_STATUS_LABEL[d.status]||d.status)+row("插件总数",n(d.total))+row("已激活",n(d.activated))+row("待激活",n(d.pending))+row("激活失败",n(d.failed));
+  if(d.status==="pending"||d.status==="running")body+=`<p class="sub" style="margin-top:var(--sp-2)">核心功能已可用，插件还在逐个激活；本卡展开时会自动刷新到终态。</p>`;
+  if(d.failures&&d.failures.length)body+=`<p class="sub" style="margin-top:var(--sp-2)">失败明细（后端已脱敏）：</p>`+d.failures.map(f=>`<div class="set-row"><div class="tx"><b>${esc(f.pluginId||"（未标明插件）")}</b><small>${esc(f.error||"后端未给出原因")}</small></div></div>`).join("");
+  else if(d.failed)body+=`<p class="sub" style="margin-top:var(--sp-2)">有 ${d.failed} 个插件激活失败，但后端未给出失败明细。</p>`;
+  const fmt=t=>{const x=new Date(t);return isNaN(x)?String(t):x.toLocaleString("zh-CN",{hour12:false})};
+  if(d.startedAt)body+=row("激活开始",fmt(d.startedAt));
+  if(d.finishedAt)body+=row("激活结束",fmt(d.finishedAt));}
+ const refresh=LIVE?`<div class="set-row"><div class="tx"><small>数据来自后端启动状态，与桌面启动门同源</small></div><button class="chip" ${pluginState.busy?"disabled":""} onclick="pluginState.polls=0;pluginLoad()">${pluginState.busy?"读取中…":"刷新"}</button></div>`:"";
+ return `<details class="adv-group" ${pluginState.open?"open":""} ontoggle="pluginToggle(this.open)"><summary>插件启动状态<span class="vault-badge ${d&&d.failed?"":"ok"}" style="margin-left:auto;margin-right:8px">${esc(pluginSummaryText())}</span></summary>${body}${refresh}</details>`}
 /* cross-device2 配对管理卡:生成配对码/设备列表/撤销走 adapter 真后端;
    cross-device4 加输入配对码 claim(手机+桌面同一界面,成功明示
    bound_to_relay 绑定结果,失败明示错误码不冒充成功)。
@@ -1615,6 +1639,7 @@ function settingsHTML(mobile){const gd=(typeof liveMH!=="undefined"&&liveMH.glob
  ${p35dCardHTML()}
  ${p35eCardHTML()}
  ${p35fCardHTML()}
+ ${pluginStatusCardHTML()}
  ${pairCardHTML()}
  <div class="card"><div class="k">数据与隐私</div>
  <div class="set-row"><div class="tx"><b>导出全部数据</b><small>${LIVE?"导出本机设置、员工与空间清单、聊天与保险库条目信息（无明文）；后端数据备份接口未接通":"导出设置、员工、空间、聊天与保险库条目信息 JSON（无明文）"}</small></div><button class="chip" onclick="exportBackup()">导出 JSON</button></div>

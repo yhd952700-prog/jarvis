@@ -1,0 +1,60 @@
+"""batch t3: ui2 工作台插件启动状态面（设置·通用折叠卡）。
+
+/v1/startup 的 plugins 真值此前只在桌面启动门可见，ui2 无状态面。
+本面经 adapter.startupPlugins 取数（index 零 /v1/ 直连），默认折叠
+不占常驻面；原型未连接/读取失败/字段缺失都明示，不摆假计数。
+真网关桌面+手机实测证据见 JOURNAL-t3-plugin-surface.md。
+"""
+from __future__ import annotations
+
+import pathlib
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+INDEX = (ROOT / "ui2-workbench" / "index.html").read_text(encoding="utf-8")
+ADAPTER = (ROOT / "ui2-workbench" / "adapter.js").read_text(encoding="utf-8")
+
+
+def test_adapter_startup_plugins_reads_startup_truth():
+    assert "function startupPlugins()" in ADAPTER
+    assert 'request("/v1/startup")' in ADAPTER
+    assert "startupPlugins: startupPlugins" in ADAPTER
+    # 字段缺失如实 unknown + missing，不编造 idle/done 假计数
+    assert 'status: "unknown"' in ADAPTER
+    assert "missing: true" in ADAPTER
+    # 失败明细只透传后端脱敏字段
+    assert "f.plugin_id" in ADAPTER and "f.error" in ADAPTER
+
+
+def test_index_zero_direct_api_paths():
+    assert "/v1/" not in INDEX
+
+
+def test_plugin_card_folded_in_settings_general():
+    # 设置·通用 body 内挂卡（桌面/手机共用 settingsHTML）
+    assert "${pluginStatusCardHTML()}" in INDEX
+    assert "function pluginStatusCardHTML()" in INDEX
+    # 默认折叠的二级面，不新增常驻 clutter
+    assert '<details class="adv-group"' in INDEX
+    assert 'ontoggle="pluginToggle(this.open)"' in INDEX
+    assert "插件启动状态" in INDEX
+
+
+def test_plugin_card_shows_counts_and_failures():
+    for label in ("插件总数", "已激活", "待激活", "激活失败", "失败明细"):
+        assert label in INDEX
+    # 状态枚举人话映射齐全（与后端 idle/disabled/pending/running/
+    # done/failed/unknown 对齐）
+    for status in ("idle", "disabled", "pending", "running", "done",
+                   "failed", "unknown"):
+        assert status + ":" in INDEX
+    # 失败插件名与原因经 esc 输出，不裸插 HTML
+    assert "esc(f.pluginId" in INDEX
+    assert "esc(f.error" in INDEX
+
+
+def test_plugin_card_honest_when_not_connected_or_failed():
+    assert "原型模式未连接后端，连接后展开这里查看插件启动状态真值" in INDEX
+    assert "插件启动状态读取失败" in INDEX
+    assert "后端这次没有提供插件启动状态" in INDEX
+    # 激活中明示核心可用 + 自动刷新到终态
+    assert "核心功能已可用，插件还在逐个激活" in INDEX
