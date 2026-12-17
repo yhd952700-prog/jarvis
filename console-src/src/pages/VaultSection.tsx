@@ -1,5 +1,7 @@
 import React from "react";
 import {api} from "../lib/api";
+import {OwnershipPicker, useCompanies} from "../components/OwnershipPicker";
+import {ownershipFields, ownershipLabel, selectionOf, type OwnershipView} from "../lib/ownership";
 
 /* Vault（凭据库）条目管理：登录 / 卡片 / 联系人。
    条目加密存在本机 Vault，不上传、不明文存放。列表只显示掩码值
@@ -45,6 +47,7 @@ interface VaultEntry {
   fields: Record<string, string>;
   created_at: string;
   updated_at: string;
+  ownership?: OwnershipView;
 }
 
 function fieldLabel(type: EntryType, name: string): string {
@@ -68,6 +71,10 @@ export function VaultSection() {
   const [locked, setLocked] = React.useState(false);
   const [genPw, setGenPw] = React.useState("");
   const [strength, setStrength] = React.useState("");
+  const {companies, loadError: companiesError} = useCompanies();
+  // 归属选择（p1）：新建默认全局旧条目明示（保留既有落点，不静默），
+  // 编辑默认条目当前归属；未改动时省略字段保持原归属，改选才显式带真值。
+  const [formOwn, setFormOwn] = React.useState("");
   async function refreshLock(){try{const d:any=await api("/v1/vault/status");setLocked(!!d.locked)}catch{}}
   React.useEffect(()=>{refreshLock()},[]);
   async function toggleLock(){try{const d:any=await api(locked?"/v1/vault/unlock":"/v1/vault/lock",{method:"POST",body:JSON.stringify({})});setLocked(!!d.locked);setFull(null);setMsg(d.locked?"凭据库已锁定。":"凭据库已解锁。");if(!d.locked)load()}catch(e:any){setMsg(e.message||"锁定操作未成功")}}
@@ -93,6 +100,7 @@ export function VaultSection() {
 
   function startAdd(type: EntryType) {
     setEditing(null);
+    setFormOwn("");
     setFormType(type);
     setFormLabel("");
     setFormFields({});
@@ -102,6 +110,7 @@ export function VaultSection() {
 
   function startEdit(entry: VaultEntry) {
     setEditing(entry);
+    setFormOwn(selectionOf(entry.ownership));
     setFormType(entry.type);
     setFormLabel(entry.label);
     // 凭据字段留空表示不修改，绝不把掩码值当新值提交。
@@ -129,19 +138,24 @@ export function VaultSection() {
       if (value) fields[spec.name] = value;
     }
     setMsg("");
+    // 编辑未改归属 -> 省略（保持原归属，删空间不锁死编辑）；
+    // 改选空间带真值配对，改选全局显式 "" 解绑。新建始终显式带所选归属。
+    const own = editing && formOwn === selectionOf(editing.ownership)
+      ? {space_id: undefined, company_id: undefined}
+      : ownershipFields(companies, formOwn);
     try {
       if (editing) {
         await api(`/v1/vault/entries/${editing.id}`, {
           method: "PATCH",
-          body: JSON.stringify({label, fields}),
+          body: JSON.stringify({label, fields, space_id: own.space_id, company_id: own.company_id}),
         });
         setMsg("已保存修改");
       } else {
         await api("/v1/vault/entries", {
           method: "POST",
-          body: JSON.stringify({type: formType, label, fields}),
+          body: JSON.stringify({type: formType, label, fields, space_id: own.space_id, company_id: own.company_id}),
         });
-        setMsg("已添加条目");
+        setMsg(formOwn ? "已添加条目（已绑所选空间）" : "已添加条目（全局旧条目 · 未隔离 global_legacy）");
       }
       setShowForm(false);
       setEditing(null);
@@ -203,6 +217,7 @@ export function VaultSection() {
             : <div className="wb-page-list">{items.map(entry => <article key={entry.id} className="wb-result-card">
               <dl className="wb-kv">
                 <div className="wb-kv-row"><dt>名称</dt><dd>{entry.label}</dd></div>
+                <div className="wb-kv-row"><dt>归属</dt><dd>{ownershipLabel(entry.ownership, companies)}</dd></div>
                 {TYPE_FIELDS[entry.type].map(spec => <div key={spec.name} className="wb-kv-row">
                   <dt>{spec.label}</dt><dd>{entry.fields[spec.name] || "—"}</dd>
                 </div>)}
@@ -243,6 +258,7 @@ export function VaultSection() {
           />
         </label>)}
       </div>
+      <OwnershipPicker label="条目归属空间" value={formOwn} onChange={setFormOwn} companies={companies} loadError={companiesError} />
       <div className="wb-page-actions">
         <button type="button" className="wb-primary-btn" onClick={submitForm}>保存</button>
         <button type="button" className="wb-primary-btn" onClick={() => { setShowForm(false); setEditing(null); }}>取消</button>
