@@ -27,6 +27,43 @@ def _404() -> HTTPException:
                                        "message": "找不到该员工/Space"})
 
 
+def require_space_context(context: AccountContext, space_id: str,
+                          required_roles=None):
+    """SpaceContext 网关校验：服务端验 space_memberships。
+
+    - 调用者本人是成员 -> 返回其真实角色上下文；角色不足 403。
+    - 根账号且 Space 在其子树可见（既有口径，含零账号本地）->
+      owner 等效上下文，不破坏 Hughes 本地全通。
+    - 其余（非成员/跨 Space/不存在）-> 中性 404，不泄漏存在性。
+    """
+    from ..company_space import (IsolationError, SpaceContext,
+                                 get_company_space_store)
+    store = get_company_space_store()
+    try:
+        return store.resolve_space_context(
+            space_id, context.principal, required_roles)
+    except IsolationError:
+        pass
+    owners = list(context.subtree) if context.subtree else [context.principal]
+    sp = store.get_space(space_id, owners) if space_id else None
+    if sp and getattr(context, "is_root", False):
+        ctx = SpaceContext(space_id=space_id,
+                           principal_id=context.principal, role="owner",
+                           company_id=sp["company_id"])
+        if required_roles and not ctx.has_role(*tuple(required_roles)):
+            raise HTTPException(403, detail={
+                "code": "space_role_required",
+                "message": "该操作需要更高的 Space 角色。"})
+        return ctx
+    # 本人是成员但角色不足时上面已抛 IsolationError 且 sp 可见：
+    # 区分 403（已知成员）与 404（非成员不泄漏）。
+    if sp and store.get_membership(space_id, context.principal):
+        raise HTTPException(403, detail={
+            "code": "space_role_required",
+            "message": "该操作需要更高的 Space 角色。"})
+    raise _404()
+
+
 def require_owner_admin(context: AccountContext) -> None:
     """管理面写/读：仅根账号（含零账号本地会话）。"""
     if not context.is_root:
@@ -86,10 +123,9 @@ def space_bot_ids_owned(context: AccountContext, space_id: Optional[str]):
     if not space_id:
         return None
     from ..company_space import get_company_space_store
+    # membership 权威校验（根子树可见等效 owner）；非成员 404。
+    require_space_context(context, space_id)
     store = get_company_space_store()
-    owners = list(context.subtree) if context.subtree else [context.principal]
-    if not store.get_space(space_id, owners):
-        raise _404()
     return {b["bot_id"] for b in store.bots_in_space(space_id)}
 
 

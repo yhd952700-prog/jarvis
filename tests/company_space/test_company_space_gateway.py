@@ -146,3 +146,31 @@ def test_tasks_and_chat_sessions_space_filter(client):
     assert r.json()["space_id"] == a["space_id"] and r.json()["items"] == []
     r = client.get("/v1/tasks?space_id=sp-nope", headers=h)
     assert r.status_code == 404, r.text
+
+def test_space_members_api_and_cross_space_denied(client):
+    h = _auth(client)
+    a = _company(client, h, "公司A"); b = _company(client, h, "公司B")
+    # 建公司自动 owner membership
+    r = client.get(f"/v1/company-spaces/{a['space_id']}/members", headers=h)
+    assert r.status_code == 200, r.text
+    assert [(m["principal_id"], m["role"]) for m in r.json()["members"]] == [("boss", "owner")]
+    assert r.json()["my_role"] == "owner"
+    # 增/改/删成员
+    r = client.post(f"/v1/company-spaces/{a['space_id']}/members",
+                    json={"principal_id": "alice", "role": "viewer"}, headers=h)
+    assert r.status_code == 201, r.text
+    r = client.post(f"/v1/company-spaces/{a['space_id']}/members",
+                    json={"principal_id": "alice", "role": "admin"}, headers=h)
+    assert r.status_code == 409, r.text
+    r = client.patch(f"/v1/company-spaces/{a['space_id']}/members/alice",
+                     json={"role": "admin"}, headers=h)
+    assert r.status_code == 200 and r.json()["member"]["role"] == "admin"
+    # alice 只在 A：B 的成员列表与 A 无关；删最后 owner 409
+    r = client.get(f"/v1/company-spaces/{b['space_id']}/members", headers=h)
+    assert [m["principal_id"] for m in r.json()["members"]] == ["boss"]
+    r = client.delete(f"/v1/company-spaces/{a['space_id']}/members/boss", headers=h)
+    assert r.status_code == 409, r.text
+    r = client.delete(f"/v1/company-spaces/{a['space_id']}/members/alice", headers=h)
+    assert r.status_code == 200, r.text
+    r = client.get("/v1/company-spaces/sp-nope/members", headers=h)
+    assert r.status_code == 404, r.text
