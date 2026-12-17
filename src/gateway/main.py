@@ -4213,6 +4213,13 @@ def get_app() -> FastAPI:
     # code 一次性交换，所以回调小路由不挂全局 _require_human（与
     # channels webhook 同款做法；其余连接中心端点继续要求人类鉴权）。
     app.include_router(connctr_callback_router)
+    # 连接应用中心后端（2026-12-17）：多账号/八状态/三级权限/健康异常，
+    # 复用 connection-center 的 DB/vault/审计；回调同口径靠 state。
+    from .connect_apps import callback_router as connect_apps_callback_router
+    from .connect_apps import router as connect_apps_router
+
+    app.include_router(connect_apps_router, dependencies=[Depends(_require_human)])
+    app.include_router(connect_apps_callback_router)
     # Step 1 Slack 小建造（2026-12-02）：Slack 入站接收端（Events API +
     # 交互回调）不走人类登录：Slack 推送不带 bearer，鉴权靠
     # X-Slack-Signature + 时间戳在端点内验（与 channels webhook /

@@ -1,0 +1,379 @@
+"""连接应用中心 HTTP 面（2026-12-17 任务书后端线）。
+
+前缀 /v1/connect-apps，管理面在 main.py 挂 _require_human；
+OAuth 回调小路由靠 state+code 一次性交换单独挂载（与既有
+connection-center 回调同口径）。本面只回账号元数据与授权裁定，
+永不回凭证明文（员工不读 Token；Runtime 内部取用走
+ConnectAppsService.credential_for_tool，无 HTTP 入口）。
+
+三级权限：L1 用户账号（成员只见/只动自己账号，根账号全通；
+成员建连须绑定自己 Space，不得造全局条目）；L2 Space 授权
+（space grant + read/write 天花板，跨 Space 不可见）；L3 员工
+工具（tool grant Read/Write × allow/ask_each_time/read_only/deny，
+叠加既有 permission_center evaluate 与 Hughes 审批单）。
+"""
+from __future__ import annotations
+
+from typing import Any, Dict, List, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+
+from src.company_space import IsolationError
+from src.integrations.connect_apps import (
+    ACCOUNT_STATUSES, TOOL_POLICIES, AccountNotFoundError,
+    ConnectAppsService, RevokedCredentialError,
+)
+from src.integrations.connection_center import OAuthStateError
+from .account_context import (
+    AccountContext, require_account_principal,
+    require_write_account_principal,
+)
+from .connection_center import get_center
+from .space_guard import effective_space_scope
+
+router = APIRouter(prefix="/v1/connect-apps", tags=["connect-apps"])
+callback_router = APIRouter(prefix="/v1/connect-apps",
+                            tags=["connect-apps"])
+
+_service: Optional[ConnectAppsService] = None
+
+
+def get_service() -> ConnectAppsService:
+    global _service
+    if _service is None:
+        from .permission_center_api import get_service as _pc
+        _service = ConnectAppsService(
+            get_center(), permission_service=_pc())
+    return _service
+
+
+def set_service(service: Optional[ConnectAppsService]) -> None:
+    """测试注入 stub 服务。"""
+    global _service
+    _service = service
+
+
+def _err(exc: Exception) -> HTTPException:
+    if isinstance(exc, AccountNotFoundError):
+        return HTTPException(404, detail={
+            "code": "account_not_found", "message": str(exc)})
+    if isinstance(exc, RevokedCredentialError):
+        return HTTPException(403, detail={
+            "code": "revoked_credential_rejected", "message": str(exc)})
+    if isinstance(exc, IsolationError):
+        return HTTPException(403, detail={
+            "code": "space_isolation", "message": str(exc)})
+    if isinstance(exc, LookupError):
+        return HTTPException(404, detail={
+            "code": "company_or_space_not_found",
+            "message": "找不到该公司/Space"})
+    if isinstance(exc, ValueError):
+        return HTTPException(400, detail={
+            "code": "validation_error", "message": str(exc)})
+    raise exc
+
+
+def _owners(context: AccountContext):
+    subtree = getattr(context, "subtree", None)
+    return list(subtree) if subtree else [context.principal]
+
+
+def _own_account(context: AccountContext, account_id: str):
+    """L1：成员动他人账号一律中性 404。"""
+    account = get_service().get_account(
+        account_id, owner_principal=context.principal,
+        is_root=context.is_root)
+    if account is None:
+        raise HTTPException(404, detail={
+            "code": "account_not_found", "message": "没有连接账号"})
+    return account
+
+
+def _list_filters(context: AccountContext, space_id: Optional[str]):
+    eff = effective_space_scope(context, space_id) \
+        if space_id else None
+    return {
+        "owner_principal": None if context.is_root else context.principal,
+        "is_root": context.is_root,
+        "space_id": eff,
+    }
+
+
+@router.get("/summary")
+def summary(space_id: Optional[str] = Query(default=None, max_length=200),
+            context: AccountContext = Depends(require_account_principal)
+            ) -> Dict[str, Any]:
+    svc = get_service()
+    filters = _list_filters(context, space_id)
+    counts = svc.status_counts(**filters)
+    return {"status_counts": counts,
+            "statuses": list(ACCOUNT_STATUSES),
+            "tool_policies": list(TOOL_POLICIES),
+            "total_accounts": sum(counts.values()),
+            "needs_attention": sum(
+                counts[s] for s in
+                ("degraded", "expired", "invalid",
+                 "pending_authorization"))}
+
+
+@router.get("/accounts")
+def list_accounts(service_id: Optional[str] = Query(default=None),
+                  status: Optional[str] = Query(default=None),
+                  space_id: Optional[str] = Query(default=None,
+                                                   max_length=200),
+                  context: AccountContext = Depends(
+                      require_account_principal)) -> Dict[str, Any]:
+    if status and status not in ACCOUNT_STATUSES:
+        raise HTTPException(400, detail={
+            "code": "validation_error",
+            "message": f"status 只能 {'|'.join(ACCOUNT_STATUSES)}"})
+    filters = _list_filters(context, space_id)
+    accounts = get_service().list_accounts(
+        service_id=service_id, status=status, **filters)
+    return {"accounts": accounts, "count": len(accounts)}
+
+
+class AccountCreateIn(BaseModel):
+    service_id: str = Field(..., min_length=1, max_length=100)
+    label: str = Field(default="", max_length=200)
+    space_id: Optional[str] = None
+    company_id: Optional[str] = None
+    auth_method: str = ""
+
+
+@router.post("/accounts")
+def create_account(body: AccountCreateIn,
+                   context: AccountContext = Depends(
+                       require_write_account_principal)) -> Dict[str, Any]:
+    if not context.is_root and not str(body.space_id or "").strip():
+        raise HTTPException(403, detail={
+            "code": "owner_required",
+            "message": "非主人账号连接须绑定自己的 Space，"
+                       "不能创建全局条目。"})
+    if body.space_id:
+        effective_space_scope(context, body.space_id)
+    try:
+        return get_service().create_account(
+            body.service_id, label=body.label,
+            owner_principal=context.principal, space_id=body.space_id,
+            company_id=body.company_id, auth_method=body.auth_method,
+            actor=context.principal, owners=_owners(context))
+    except Exception as exc:
+        raise _err(exc) from None
+
+
+@router.get("/accounts/{account_id}")
+def get_account(account_id: str,
+                context: AccountContext = Depends(
+                    require_account_principal)) -> Dict[str, Any]:
+    account = _own_account(context, account_id)
+    svc = get_service()
+    return {**account, "space_grants": svc.space_grants(account_id),
+            "tool_grants": svc.tool_grants(account_id)}
+
+
+class ApiKeyConnectIn(BaseModel):
+    api_key: str = Field(..., min_length=1, max_length=2000)
+    scopes: Optional[List[str]] = None
+
+
+@router.post("/accounts/{account_id}/connect-api-key")
+def connect_api_key(account_id: str, body: ApiKeyConnectIn,
+                    context: AccountContext = Depends(
+                        require_write_account_principal)) -> Dict[str, Any]:
+    _own_account(context, account_id)
+    try:
+        return get_service().connect_api_key(
+            account_id, api_key=body.api_key, scopes=body.scopes,
+            actor=context.principal)
+    except Exception as exc:
+        raise _err(exc) from None
+
+
+class OAuthStartIn(BaseModel):
+    redirect_uri: str = Field(..., min_length=1, max_length=500)
+    scopes: Optional[List[str]] = None
+
+
+@router.post("/accounts/{account_id}/oauth/start")
+def oauth_start(account_id: str, body: OAuthStartIn,
+                context: AccountContext = Depends(
+                    require_write_account_principal)) -> Dict[str, Any]:
+    _own_account(context, account_id)
+    try:
+        return get_service().begin_oauth(
+            account_id, redirect_uri=body.redirect_uri,
+            scopes=body.scopes, actor=context.principal)
+    except Exception as exc:
+        raise _err(exc) from None
+
+
+@callback_router.get("/oauth/callback/{service_id}")
+def oauth_callback(service_id: str, code: str = Query(default=""),
+                   state: str = Query(default="")) -> Dict[str, Any]:
+    try:
+        account = get_service().handle_oauth_callback(
+            service_id, code=code, state=state)
+    except OAuthStateError as exc:
+        raise HTTPException(400, detail={
+            "code": "oauth_state_error", "message": str(exc)}) from None
+    except Exception as exc:
+        raise _err(exc) from None
+    return {"account_id": account["account_id"],
+            "service_id": account["service_id"],
+            "status": account["status"]}
+
+
+@router.post("/accounts/{account_id}/revoke")
+def revoke(account_id: str,
+           context: AccountContext = Depends(
+               require_write_account_principal)) -> Dict[str, Any]:
+    _own_account(context, account_id)
+    try:
+        return get_service().revoke_account(
+            account_id, actor=context.principal)
+    except Exception as exc:
+        raise _err(exc) from None
+
+
+class DisableIn(BaseModel):
+    disabled: bool = True
+
+
+@router.post("/accounts/{account_id}/disable")
+def disable(account_id: str, body: DisableIn,
+            context: AccountContext = Depends(
+                require_write_account_principal)) -> Dict[str, Any]:
+    _own_account(context, account_id)
+    try:
+        return get_service().set_disabled(
+            account_id, body.disabled, actor=context.principal)
+    except Exception as exc:
+        raise _err(exc) from None
+
+
+class SpaceGrantIn(BaseModel):
+    space_id: str = Field(..., min_length=1, max_length=200)
+    company_id: Optional[str] = None
+    max_access: str = "read"
+    enabled: bool = True
+
+
+@router.put("/accounts/{account_id}/space-grants")
+def set_space_grant(account_id: str, body: SpaceGrantIn,
+                    context: AccountContext = Depends(
+                        require_write_account_principal)) -> Dict[str, Any]:
+    _own_account(context, account_id)
+    effective_space_scope(context, body.space_id)
+    try:
+        return get_service().set_space_grant(
+            account_id, space_id=body.space_id,
+            company_id=body.company_id, max_access=body.max_access,
+            enabled=body.enabled, actor=context.principal,
+            owners=_owners(context))
+    except Exception as exc:
+        raise _err(exc) from None
+
+
+class ToolGrantIn(BaseModel):
+    agent_id: str = Field(..., min_length=1, max_length=200)
+    tool_id: str = Field(..., min_length=1, max_length=200)
+    access: str = "read"
+    policy: str = "allow"
+
+
+@router.put("/accounts/{account_id}/tool-grants")
+def set_tool_grant(account_id: str, body: ToolGrantIn,
+                   context: AccountContext = Depends(
+                       require_write_account_principal)) -> Dict[str, Any]:
+    _own_account(context, account_id)
+    try:
+        return get_service().set_tool_grant(
+            account_id, agent_id=body.agent_id, tool_id=body.tool_id,
+            access=body.access, policy=body.policy,
+            actor=context.principal)
+    except Exception as exc:
+        raise _err(exc) from None
+
+
+class AuthorizeIn(BaseModel):
+    agent_id: str = Field(..., min_length=1, max_length=200)
+    tool_id: str = Field(..., min_length=1, max_length=200)
+    operation: str = "read"
+    space_id: Optional[str] = None
+    create_approval: bool = False
+
+
+@router.post("/accounts/{account_id}/authorize")
+def authorize(account_id: str, body: AuthorizeIn,
+              context: AccountContext = Depends(
+                  require_account_principal)) -> Dict[str, Any]:
+    """三级权限裁定（只回裁定，永不回凭证）。"""
+    _own_account(context, account_id)
+    if body.space_id:
+        effective_space_scope(context, body.space_id)
+    try:
+        return get_service().authorize(
+            account_id, agent_id=body.agent_id, tool_id=body.tool_id,
+            operation=body.operation, space_id=body.space_id,
+            principal=context.principal, is_root=context.is_root,
+            create_approval=body.create_approval,
+            actor=context.principal)
+    except Exception as exc:
+        raise _err(exc) from None
+
+
+@router.post("/accounts/{account_id}/health-check")
+def health_check(account_id: str,
+                 context: AccountContext = Depends(
+                     require_write_account_principal)) -> Dict[str, Any]:
+    _own_account(context, account_id)
+    try:
+        return get_service().health_check(
+            account_id, actor=context.principal)
+    except Exception as exc:
+        raise _err(exc) from None
+
+
+@router.post("/health-check-all")
+def health_check_all(space_id: Optional[str] = Query(default=None,
+                                                     max_length=200),
+                     context: AccountContext = Depends(
+                         require_write_account_principal)
+                     ) -> Dict[str, Any]:
+    filters = _list_filters(context, space_id)
+    results = get_service().health_check_all(
+        actor=context.principal, **filters)
+    return {"results": results, "count": len(results)}
+
+
+@router.get("/exceptions")
+def exceptions(space_id: Optional[str] = Query(default=None,
+                                               max_length=200),
+               context: AccountContext = Depends(
+                   require_account_principal)) -> Dict[str, Any]:
+    filters = _list_filters(context, space_id)
+    return get_service().exception_center(**filters)
+
+
+@router.post("/exceptions/{incident_id}/ack")
+def ack_incident(incident_id: int,
+                 context: AccountContext = Depends(
+                     require_write_account_principal)) -> Dict[str, Any]:
+    try:
+        return get_service().ack_incident(
+            incident_id, actor=context.principal)
+    except Exception as exc:
+        raise _err(exc) from None
+
+
+@router.post("/exceptions/{incident_id}/resolve")
+def resolve_incident(incident_id: int,
+                     context: AccountContext = Depends(
+                         require_write_account_principal)) -> Dict[str, Any]:
+    try:
+        return get_service().resolve_incident(
+            incident_id, actor=context.principal)
+    except Exception as exc:
+        raise _err(exc) from None
