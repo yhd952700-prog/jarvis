@@ -151,6 +151,19 @@ def test_a7_main_test_job_installs_migrations():
     assert "pip install -e .[tests,migrations]" in ci
 
 
+def test_a7_full_suite_workflows_install_migrations():
+    # q 批：凡真跑全量 pytest 的 workflow 都必须装 [migrations]，
+    # 否则 alembic 迁移/startup_migration 用例只会诚实 skip 而非真跑
+    # （requirements.txt 是默认依赖产物、不含 alembic）。
+    # ci-cd.yml test job 跑全量 tests/（security job 只跑 -m security，
+    # 不在此列）；release-readiness.yml --full 真跑全量套件，两 job
+    # 同一安装面。
+    cicd = _read(".github/workflows/ci-cd.yml")
+    assert "pip install -e .[tests,migrations]" in cicd
+    readiness = _read(".github/workflows/release-readiness.yml")
+    assert readiness.count("pip install -e .[tests,migrations]") == 2
+
+
 # ---- A8 semgrep 钉版 + 规则改名，不降级 ----
 
 def test_a8_semgrep_pinned_and_blocking():

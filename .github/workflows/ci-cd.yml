@@ -37,10 +37,15 @@ jobs:
           # **不含** `[tests]` extra（fakeredis / lupa）。只装它，
           # tests/distribution/ 下的协调 / 围栏用例会静默 skip ——
           # 而"跳过的绿"比红更危险。所以这里显式追加 tests extra。
-          # （与 ci.yml 的 `pip install -e .[tests]` 保持同一安装面，
+          # （与 ci.yml 的 `pip install -e .[tests,migrations]` 保持同一安装面，
           #   避免两个 workflow 对"测试环境是什么"各说一套。）
+          # [migrations] 必须装：本 job 跑全量 tests/，含
+          # test_migrations_runtime_baseline.py / test_startup_migration.py
+          # 真跑 alembic 的用例；requirements.txt 是默认依赖产物、不含
+          # alembic，只装 [tests] 时这些用例只会诚实 skip 而非真跑
+          # （q 批实测：装 extra 后 21 passed 0 skipped）。
           pip install -r requirements.txt
-          pip install -e .[tests]
+          pip install -e .[tests,migrations]
           pip install pytest-cov
       - name: Run unit tests
         run: python -m pytest tests/ -v --tb=short -m "not integration and not e2e"
