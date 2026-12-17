@@ -2,7 +2,8 @@
    页面代码（index.html）零 fetch、零后端路径字符串；全部网络请求、
    路径拼接、后端字段映射只在本文件。页面只调用 window.JarvisAdapter。
    模式：URL 带 ?live=1 才接真实后端；无参数 = 原型模式，本文件不发任何请求。
-   可选 ?api=http://127.0.0.1:端口 指定后端源（默认同源），供联调。
+   可选 ?api=http://127.0.0.1:端口 指定后端源（默认同源），供联调；
+   只允许回环或同源地址，其余一律拒绝并横幅提示（防令牌发往任意主机）。
    凭证：local-session 令牌只存本文件闭包内存变量，永不写
    localStorage/sessionStorage/DOM/日志；刷新页面重新换取。
    失败一律抛 {code,message,status} 诚实错误，绝不编造回复或假成功。 */
@@ -14,7 +15,65 @@
      不把 code 留在原型页地址栏。 */
   var oauthReturn = !!(qs.get("code") || qs.get("error"));
   var live = qs.get("live") === "1" || qs.get("live") === "true" || oauthReturn;
-  var apiBase = (qs.get("api") || "").replace(/\/+$/, "");
+  /* audit-frontend: ?api= 只允许回环/同源，否则拒绝并横幅，绝不把
+     local-session 令牌发往任意主机。相对单斜杠路径视为同源。 */
+  function isLoopbackHost(host) {
+    host = String(host || "").toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+    if (host === "localhost" || host.slice(-10) === ".localhost" || host === "::1") return true;
+    var m = /^127\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+    return !!m && m.slice(1).every(function (x) { return Number(x) <= 255; });
+  }
+  function resolveApiBase(raw) {
+    raw = String(raw || "").trim();
+    if (!raw) return { base: "", rejected: "" };
+    if (raw.charAt(0) === "/" && raw.charAt(1) !== "/" && raw.indexOf("\\") < 0) {
+      if (/[\s<>"'`]/.test(raw)) return { base: "", rejected: "相对路径含非法字符" };
+      return { base: raw.replace(/\/+$/, ""), rejected: "" };
+    }
+    var u;
+    try { u = new URL(raw); } catch (e) { return { base: "", rejected: "无法解析的地址" }; }
+    var host = u.hostname || "";
+    if ((u.protocol !== "http:" && u.protocol !== "https:") ||
+        u.username || u.password || u.search || u.hash) {
+      return { base: "", rejected: host || u.protocol };
+    }
+    var sameOrigin = false;
+    try {
+      sameOrigin = !!location.origin && location.origin !== "null" &&
+        u.origin === location.origin;
+    } catch (e) { /* location 不可用时只认回环 */ }
+    if (sameOrigin || isLoopbackHost(host)) {
+      return { base: (u.origin + u.pathname).replace(/\/+$/, ""), rejected: "" };
+    }
+    return { base: "", rejected: host || raw.slice(0, 80) };
+  }
+  function showApiRejectedBanner(host) {
+    function render() {
+      if (!document.body || document.getElementById("jarvis-api-rejected")) return;
+      var bar = document.createElement("div");
+      bar.id = "jarvis-api-rejected"; bar.setAttribute("role", "alert");
+      bar.style.cssText = "position:fixed;left:50%;top:12px;transform:translateX(-50%);" +
+        "z-index:9999;max-width:92vw;display:flex;gap:12px;align-items:center;" +
+        "background:#7a1f1f;color:#fff;padding:10px 14px;border-radius:12px;" +
+        "font-size:13px;line-height:1.5;box-shadow:0 8px 30px rgba(0,0,0,.35)";
+      var tx = document.createElement("span");
+      tx.textContent = "已拒绝不安全的 ?api= 参数（只允许本机回环或同源地址" +
+        (host ? "，被拒绝：" + String(host).slice(0, 80) : "") + "），已改用同源后端。";
+      var btn = document.createElement("button");
+      btn.type = "button"; btn.textContent = "知道了";
+      btn.style.cssText = "flex:none;background:transparent;border:1px solid " +
+        "rgba(255,255,255,.6);color:#fff;border-radius:8px;padding:4px 10px;cursor:pointer";
+      btn.onclick = function () { bar.remove(); };
+      bar.appendChild(tx); bar.appendChild(btn); document.body.appendChild(bar);
+    }
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", render);
+    } else render();
+  }
+  var _api = resolveApiBase(qs.get("api") || "");
+  var apiBase = _api.base;
+  var apiRejected = _api.rejected; /* "" = 未拒绝；非空 = 被拒绝的主机/原因 */
+  if (apiRejected) showApiRejectedBanner(apiRejected);
 
   var token = null;          /* 凭证：仅内存 */
   var sessionInfo = null;    /* principal / model_configured 等非凭证信息 */
@@ -427,6 +486,27 @@
     });
   }
 
+  /* audit-frontend: SSE 帧分隔兼容 CRLF/LF/CR 混排（含 \r\n 跨 chunk
+     切分时尾随 \r 先扣住）；未完成帧缓冲上限 4MiB，超限诚实报错。 */
+  var SSE_BUF_MAX = 4 * 1024 * 1024;
+  function drainSSE(buf, handleFrame, final) {
+    var hold = (!final && buf.slice(-1) === "\r") ? "\r" : "";
+    var work = hold ? buf.slice(0, -1) : buf;
+    work = work.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+    var idx;
+    while ((idx = work.indexOf("\n\n")) >= 0) {
+      handleFrame(work.slice(0, idx));
+      work = work.slice(idx + 2);
+    }
+    return work + hold;
+  }
+  function checkSSEBuf(buf, reader) {
+    if (buf.length > SSE_BUF_MAX) {
+      if (reader && reader.cancel) { try { reader.cancel(); } catch (e) {} }
+      throw err("stream_too_large", "数据流单帧过大（超过 4MiB 未结束），已中断");
+    }
+  }
+
   /* ④ 聊天流式：POST /v1/chat/stream（SSE，data: {json} 逐帧）
      帧型 token{content} / tool{name,args,output} / error{code,message} /
      done{status,turn,session_id,correlation_id,error?,reason?,truncated?}。
@@ -473,16 +553,14 @@
         function pump() {
           return reader.read().then(function (r) {
             if (r.done) {
+              buf = drainSSE(buf, handleFrame, true);
               if (buf.trim()) handleFrame(buf);
               if (!done) throw err("stream_truncated", "回复流中断，未收到完成帧（内容可能不完整）");
               return done;
             }
             buf += decoder.decode(r.value, { stream: true });
-            var idx;
-            while ((idx = buf.indexOf("\n\n")) >= 0) {
-              handleFrame(buf.slice(0, idx));
-              buf = buf.slice(idx + 2);
-            }
+            buf = drainSSE(buf, handleFrame, false);
+            checkSSEBuf(buf, reader);
             return pump();
           });
         }
@@ -661,6 +739,14 @@
   /* OAuth 回调兑换：{code,state,preset_id|custom,client_id,redirect_uri} → {provider,token}；
      token 形状不回显凭证原文（后端只回状态），页面只用 provider。 */
   function completeOAuth(opts) {
+    opts = opts || {};
+    /* audit-frontend: pending 缺失拒绝兑换在页面层（liveOAuthReturn 查
+       sessionStorage 发起记录）；本层再守 state 缺失不兑换。preset/custom
+       可省略（配置绑在后端 pending，契约如此），不在此误拒。 */
+    if (!opts.state) {
+      return Promise.reject(err("oauth_pending_missing",
+        "授权回调缺少本机发起记录（pending），已拒绝兑换，订阅未连接。请重新发起订阅连接。"));
+    }
     var body = { code: String(opts.code || ""), state: String(opts.state || ""),
                  redirect_uri: String(opts.redirectUri || "") };
     if (opts.presetId) body.preset_id = String(opts.presetId);
@@ -1348,20 +1434,20 @@
         }
         retryMs = 1000;
         var reader = resp.body.getReader(), decoder = new TextDecoder("utf-8"), buf = "";
+        function handleFrame(frame) {
+          frame.split("\n").forEach(function (line) {
+            line = line.trim();
+            if (line.indexOf("data:") !== 0) return;
+            try { emit(JSON.parse(line.slice(5).trim())); } catch (e) { /* 心跳/坏帧忽略 */ }
+          });
+        }
         function pump() {
           return reader.read().then(function (r) {
             if (closed) return;
             if (r.done) throw err("stream_closed", "状态流已断开");
             buf += decoder.decode(r.value, { stream: true });
-            var idx;
-            while ((idx = buf.indexOf("\n\n")) >= 0) {
-              var frame = buf.slice(0, idx); buf = buf.slice(idx + 2);
-              frame.split("\n").forEach(function (line) {
-                line = line.trim();
-                if (line.indexOf("data:") !== 0) return;
-                try { emit(JSON.parse(line.slice(5).trim())); } catch (e) { /* 心跳/坏帧忽略 */ }
-              });
-            }
+            buf = drainSSE(buf, handleFrame, false);
+            checkSSEBuf(buf, reader);
             return pump();
           });
         }
@@ -2326,6 +2412,7 @@
   window.JarvisAdapter = {
     live: live,
     apiBase: apiBase,
+    apiRejected: apiRejected,
     connected: function () { return !!token; },
     sessionInfo: function () { return sessionInfo; },
     jarvisBotId: function () { return jarvisBotId; },
