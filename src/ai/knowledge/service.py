@@ -312,6 +312,37 @@ def _can_manage_category(viewer: Viewer, category: Dict[str, Any]) -> bool:
     return bool(category.get("system")) and viewer.is_root
 
 
+def _can_see_category(viewer: Viewer, category: Dict[str, Any]) -> bool:
+    """分类可见性：系统分类是共享分类体系（无文档内容）恒可见；
+    非系统分类须同 Space 上下文（covers_space）且 private 只见自己、
+    team 见子树、enterprise 全见。与文档 can_see 同口径。"""
+    if category.get("system"):
+        return True
+    if not viewer.covers_space(category.get("space_id")):
+        return False
+    creator = str(category.get("created_by") or "")
+    if creator == viewer.principal:
+        return True
+    vis = str(category.get("visibility") or "team")
+    if vis == "private":
+        return False
+    if vis == "team":
+        return creator in viewer.owners
+    return vis == "enterprise"
+
+
+def _require_visible_category(
+    connection: sqlite3.Connection, viewer: Viewer, category_id: str
+) -> Dict[str, Any]:
+    """猜 category_id 挂载/移动：不存在与不可见同形 404，不泄存在性。"""
+    row = connection.execute(
+        "SELECT * FROM kb_categories WHERE id = ?", (category_id,)
+    ).fetchone()
+    if row is None or not _can_see_category(viewer, dict(row)):
+        raise not_found()
+    return dict(row)
+
+
 def _require_category(
     connection: sqlite3.Connection, category_id: str
 ) -> Dict[str, Any]:
@@ -352,7 +383,7 @@ def create_category(
     with open_knowledge() as connection:
         parent = ""
         if parent_id:
-            parent_row = _require_category(connection, parent_id)
+            parent_row = _require_visible_category(connection, viewer, parent_id)
             parent = parent_row["id"]
         duplicate = connection.execute(
             "SELECT id FROM kb_categories WHERE COALESCE(parent_id, '') = ? AND name = ?",
@@ -421,7 +452,7 @@ def update_category(
         if parent_id is not None:
             target = parent_id.strip()
             if target and target != category_id:
-                _require_category(connection, target)
+                _require_visible_category(connection, viewer, target)
                 descendants = _descendant_ids(
                     _category_map(_category_rows(connection)), category_id
                 )
@@ -507,19 +538,24 @@ def list_categories(viewer: Viewer) -> List[Dict[str, Any]]:
                 params,
             ).fetchall()
         }
+        # 只下发 viewer 可见分类（此前全量返回名/created_by/space_id，
+        # 跨 Space 与他人 private 分类全泄）。父不可见而子可见时子提升为根。
+        visible = {
+            cat_id: item
+            for cat_id, item in categories.items()
+            if _can_see_category(viewer, item)
+        }
         views = {
             cat_id: _category_view(item, [], counts.get(cat_id, 0))
-            for cat_id, item in categories.items()
+            for cat_id, item in visible.items()
         }
-        for item in categories.values():
+        roots = []
+        for item in visible.values():
             parent = item.get("parent_id") or ""
             if parent and parent in views:
                 views[parent]["children"].append(views[item["id"]])
-        roots = [
-            views[item["id"]]
-            for item in categories.values()
-            if not (item.get("parent_id") or "")
-        ]
+            else:
+                roots.append(views[item["id"]])
         return roots
 
 
@@ -952,7 +988,7 @@ def _ingest_extracted_impl(
     with open_knowledge() as connection:
         category = None
         if category_id:
-            category = _require_category(connection, category_id)
+            category = _require_visible_category(connection, viewer, category_id)
 
         existing = connection.execute(
             "SELECT * FROM kb_documents WHERE owner = ? AND doc_key = ?",
@@ -1555,7 +1591,7 @@ def update_document(
         if category_id is not None:
             target_category = category_id.strip() or None
             if target_category:
-                _require_category(connection, target_category)
+                _require_visible_category(connection, viewer, target_category)
             updates.append("category_id = ?")
             params.append(target_category)
         if visibility is not None:
@@ -1728,6 +1764,16 @@ def document_file_info(
         if row is None:
             raise not_found()
         stored = Path(row["file_path"] or "")
+        # DB 里的 file_path 也做包含校验：被篡改/历史脏数据指向库外
+        # 一律按无原件处理，绝不把任意本机文件当原件下载。
+        try:
+            stored.resolve().relative_to(knowledge_files_dir().resolve())
+        except (ValueError, OSError):
+            raise KnowledgeError(
+                "该版本没有原件（纯文本入库），只有提取后的正文",
+                code="file_not_stored",
+                status=404,
+            )
         if not row["file_path"] or not stored.is_file():
             raise KnowledgeError(
                 "该版本没有原件（纯文本入库），只有提取后的正文",
@@ -1754,9 +1800,11 @@ def status_counts(viewer: Viewer) -> Dict[str, Any]:
             f" WHERE {where}",
             params,
         ).fetchone()["n"]
-        categories = connection.execute(
-            "SELECT COUNT(*) AS n FROM kb_categories"
-        ).fetchone()["n"]
+        categories = sum(
+            1
+            for item in _category_map(_category_rows(connection)).values()
+            if _can_see_category(viewer, item)
+        )
         expiring = expiring_documents(viewer, days=30, limit=200)
         return {
             "documents": int(total),

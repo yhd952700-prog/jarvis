@@ -210,7 +210,9 @@ def test_soft_delete_removes_from_search_but_keeps_versions():
 def test_unsupported_file_type_and_missing_category():
     with pytest.raises(Exception) as denied:
         service.ingest_text(ALICE, text="x", title="x", category_id="cat-not-exist")
-    assert getattr(denied.value, "status", None) == 422
+    # sup-filespace: 不存在与不可见分类同形 404，不给 ID 猜测探针
+    # （此前不存在=422、不可见可挂载，跨 Space 可枚举）。
+    assert getattr(denied.value, "status", None) == 404
 
 
 # ---------------------------------------------------------------------------

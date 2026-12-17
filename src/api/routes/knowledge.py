@@ -577,7 +577,7 @@ def knowledge_document_chunks(
 @documents_admin.delete("/documents/{document_id}")
 def knowledge_delete_document(
     document_id: str,
-    scope: KnowledgeScope = Depends(_knowledge_scope),
+    scope: KnowledgeScope = Depends(_knowledge_write_scope),
 ) -> Dict[str, Any]:
     """Delete a document: chunks, vectors, FTS rows and content hash at once.
 
@@ -807,7 +807,7 @@ async def knowledge_submit_upload_job(
 @documents_admin.post("/ingest/jobs", status_code=202)
 def knowledge_submit_ingest_job(
     payload: IngestJobRequest,
-    scope: KnowledgeScope = Depends(_knowledge_scope),
+    scope: KnowledgeScope = Depends(_knowledge_write_scope),
 ) -> Dict[str, Any]:
     """Queue a raw-text ingest job; cancellation lands at chunk boundaries."""
     status = get_knowledge_service().status()
@@ -853,7 +853,7 @@ def knowledge_get_ingest_job(
 @documents_admin.post("/ingest/jobs/{job_id}/cancel")
 def knowledge_cancel_ingest_job(
     job_id: str,
-    scope: KnowledgeScope = Depends(_knowledge_scope),
+    scope: KnowledgeScope = Depends(_knowledge_write_scope),
 ) -> Dict[str, Any]:
     """Request cancellation; it lands at the next chunk boundary."""
     job = get_ingest_job_manager().cancel(job_id, scope=scope)

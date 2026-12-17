@@ -699,8 +699,53 @@ def _make_file_write(root: str):
                 rel_path = sanitized
             except WorkspaceViolation:
                 rel_path = sanitized.lstrip("/")
-        if owner_text and not rel_path.startswith("accounts/"):
-            rel_path = f"accounts/{owner_text}/{rel_path}"
+        if owner_text:
+            # 员工私有边界：带 owner 时最终路径必须落在 accounts/<owner>/
+            # 内。path 自带 accounts/<他人>/ 前缀此前不加前缀直写他人
+            # 空间——一律拒绝；自带 accounts/<owner>/ 前缀则剥掉重加，
+            # 避免双层嵌套。绝对路径（工作区内）同样收进 owner 空间。
+            norm = rel_path.replace("\\", "/").lstrip("/")
+            parts = norm.split("/")
+            if len(parts) >= 2 and parts[0] == "accounts":
+                if parts[1] != owner_text:
+                    return {
+                        "success": False,
+                        "status": "rejected",
+                        "error": "不能写入其他账号的私有空间。",
+                    }
+                norm = "/".join(parts[2:])
+                if not norm:
+                    return {
+                        "success": False,
+                        "status": "rejected",
+                        "error": "file_write 路径不能是账号空间本身。",
+                    }
+            elif os.path.isabs(rel_path):
+                # 工作区内绝对路径：转成工作区相对后再收进 owner 空间，
+                # 不让绝对路径绕过账号分区写公共区/他人区。
+                try:
+                    from .workspace import resolve_in_workspace
+
+                    abs_real = resolve_in_workspace(rel_path, fs_root)
+                except WorkspaceViolation as exc:
+                    return {
+                        "success": False,
+                        "status": "rejected",
+                        "error": f"路径被拒绝：{exc}",
+                    }
+                norm = os.path.relpath(abs_real, os.path.realpath(fs_root)).replace(
+                    os.sep, "/"
+                )
+                nparts = norm.split("/")
+                if len(nparts) >= 2 and nparts[0] == "accounts":
+                    if nparts[1] != owner_text:
+                        return {
+                            "success": False,
+                            "status": "rejected",
+                            "error": "不能写入其他账号的私有空间。",
+                        }
+                    norm = "/".join(nparts[2:])
+            rel_path = f"accounts/{owner_text}/{norm}"
 
         result = fs_world.execute(
             WorldRequest(
