@@ -2182,6 +2182,7 @@ const NAV=[["org","组织架构",'<circle cx="12" cy="5" r="2.6"/><circle cx="5"
 function navHTML(el){const cur=view;
  el.innerHTML=NAV.map(n=>`<button data-v="${n[0]}" class="${n[0]===cur?"on":""}" onclick="show('${n[0]}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">${n[2]}</svg>${n[1]}</button>`).join("")}
 function toggleMenu(force){const m=$("#menuPop");const on=force!==undefined?force:!m.classList.contains("on");m.classList.toggle("on",on)}
+document.addEventListener("click",function(e){var l=e.target.closest&&e.target.closest(".app.roster-off .bar-inline-search");if(l){e.preventDefault();toggleRoster(false);setTimeout(function(){var q=document.querySelector("#q");if(q)q.focus()},60)}},true);
 function toggleRoster(collapse){const a=document.querySelector(".app");a.classList.toggle("roster-off",collapse===undefined?!a.classList.contains("roster-off"):!!collapse);toggleMenu(false)}
 document.addEventListener("click",e=>{const m=$("#menuPop");if(m.classList.contains("on")&&!m.contains(e.target)&&!e.target.closest("#menuBtn"))toggleMenu(false)});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"){toggleMenu(false)}});
@@ -4689,14 +4690,18 @@ var e0=curEmp();if(e0)fetchConsole(e0,false);
 .app.roster-off .chat-top{padding-left:var(--sp-5)}
 .app.roster-off .roster{padding-top:4px}.app.roster-off .bot{height:44px;min-height:44px}
 .app.roster-off .side{border-top:0}
-/* roster-off narrow rail: space/search/create NEVER hidden (Hughes 2026-12-17 still no space) - stack vertically in 76px rail */
-.app.roster-off .company-bar{display:flex!important;flex-direction:column;align-items:stretch;gap:6px;padding:8px 6px;min-height:0}
-.app.roster-off .company-bar .cpick{flex:none;width:100%;min-width:0}
-.app.roster-off .company-bar .cpick-btn{width:100%;height:40px;min-height:40px;padding:0 2px;gap:1px;font-size:11px;justify-content:center}
-.app.roster-off .company-bar .bar-inline-search{display:flex;width:100%;height:40px;min-height:40px;padding:0 4px;gap:2px;justify-content:center}
-.app.roster-off .company-bar .bar-inline-search svg{width:13px;height:13px}
-.app.roster-off .company-bar .bar-inline-search input{font-size:11px;text-align:center}
-.app.roster-off .company-bar .create-bot-btn{width:100%;height:auto;min-height:44px;padding:4px 2px;font-size:11px;line-height:1.25;white-space:normal;text-align:center}
+/* roster-off icon rail (Hughes 2026-12-17 folded text looked wrong): space/search/create as 44px icon buttons, no vertical text */
+.app.roster-off .company-bar{display:flex!important;flex-direction:column;align-items:center;gap:8px;padding:10px 0;min-height:0}
+.app.roster-off .company-bar .cpick{flex:none;width:44px;min-width:0}
+.app.roster-off .company-bar .cpick-btn{width:44px;height:44px;min-height:44px;padding:0;justify-content:center;border-radius:14px}
+.app.roster-off .company-bar .cpick-btn .cpick-name,.app.roster-off .company-bar .cpick-btn .cpick-chev,.app.roster-off .company-bar .cpick-btn>span{display:none}
+.app.roster-off .company-bar .cpick-btn::before{content:"";width:20px;height:20px;background:currentColor;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Crect x='3' y='3' width='7' height='7' rx='2'/%3E%3Crect x='14' y='3' width='7' height='7' rx='2'/%3E%3Crect x='3' y='14' width='7' height='7' rx='2'/%3E%3Crect x='14' y='14' width='7' height='7' rx='2'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Crect x='3' y='3' width='7' height='7' rx='2'/%3E%3Crect x='14' y='3' width='7' height='7' rx='2'/%3E%3Crect x='3' y='14' width='7' height='7' rx='2'/%3E%3Crect x='14' y='14' width='7' height='7' rx='2'/%3E%3C/svg%3E") center/contain no-repeat}
+.app.roster-off .company-bar .bar-inline-search{display:flex;width:44px;height:44px;min-height:44px;padding:0;justify-content:center;align-items:center;border-radius:14px;cursor:pointer}
+.app.roster-off .company-bar .bar-inline-search svg{width:19px;height:19px}
+.app.roster-off .company-bar .bar-inline-search input{display:none}
+.app.roster-off .company-bar .create-bot-btn{width:44px;height:44px;min-height:44px;padding:0;font-size:0;border-radius:14px;display:grid;place-items:center}
+.app.roster-off .company-bar .create-bot-btn::after{content:"+";font-size:24px;line-height:1;font-weight:600}
+.app.roster-off .empty-short{display:none}
 .pill{gap:8px;min-width:0}.pill .face{width:30px;height:30px;border-radius:9px}
 .pill>div{display:flex;align-items:baseline;gap:8px;min-width:0}
 .pill b{font-size:15px;white-space:nowrap}
