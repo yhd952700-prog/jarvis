@@ -539,6 +539,18 @@ body.dark{color-scheme:dark;--on-ink:#262219;--comp-bg:#211e16;--comp-panel:#2b2
 .app-pick .nm{flex:1;min-width:0;white-space:normal;word-break:break-word;line-height:1.25}
 .app-pick.unconn{opacity:.75}.app-pick .vault-badge{overflow:hidden;text-overflow:ellipsis;flex:none;max-width:46%}
 @media(max-width:640px){.app-pick-list{grid-template-columns:1fr}.app-pick{min-height:44px}}
+.app-zones{display:flex;gap:6px;flex-wrap:wrap;margin:14px 0 4px;max-width:980px}.app-zone{border:1px solid var(--line);background:var(--paper);color:var(--ink2);border-radius:99px;padding:9px 18px;font-size:var(--fs-14);cursor:pointer}.app-zone.on{background:var(--surface-selected);color:var(--ink);font-weight:650}.app-zone .cnt{font-variant-numeric:tabular-nums;opacity:.75;margin-left:4px}.app-zone{white-space:nowrap}.phone .app-zone{min-height:44px;flex:1;padding:9px 8px;font-size:var(--fs-13)}
+.app-cat .cnt{font-variant-numeric:tabular-nums;opacity:.7;margin-left:3px}
+.app-card{cursor:pointer;text-align:left;width:100%}.app-card:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.vault-badge.attn{color:var(--err-ink,#b3261e);border-color:var(--err-ink,#b3261e)}
+.rec-note{max-width:980px;font-size:var(--fs-13);color:var(--ink2);margin:4px 0 10px}
+.detail-head{display:flex;gap:14px;align-items:center;max-width:980px;margin:10px 0 6px;flex-wrap:wrap}.detail-head .tx{flex:1;min-width:180px}.detail-head h3{margin:0;font-size:var(--fs-20)}.detail-head small{display:block;color:var(--ink2);font-size:var(--fs-13);margin-top:3px}
+.detail-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:16px 0 12px;max-width:980px}.detail-tab{border:1px solid var(--line);background:var(--paper);color:var(--ink2);border-radius:99px;padding:8px 16px;font-size:var(--fs-13);cursor:pointer}.detail-tab.on{background:var(--surface-selected);color:var(--ink);font-weight:650}.phone .detail-tab{min-height:44px;flex:1}
+.detail-body{max-width:980px}.detail-body .card{margin-bottom:12px}
+.at-pop{position:absolute;left:0;right:0;bottom:calc(100% + 8px);background:var(--panel);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow-float);padding:8px;z-index:60;max-height:320px;overflow:auto}
+.at-pop .at-h{font-size:var(--fs-12);color:var(--ink2);padding:6px 10px}
+.at-item{display:flex;gap:10px;align-items:center;width:100%;text-align:left;border:0;background:none;color:var(--ink);padding:9px 10px;border-radius:12px;cursor:pointer;font-size:var(--fs-14)}.at-item:hover{background:var(--paper)}.at-item .tx{flex:1;min-width:0}.at-item small{display:block;color:var(--ink2);font-size:var(--fs-12)}.at-item .app-ico{width:32px;height:32px;border-radius:9px}.at-item .app-ico svg{width:19px;height:19px}.phone .at-item{min-height:48px}
+.at-btn{flex:none;border:0;background:none;color:var(--ink2);font-size:17px;cursor:pointer;padding:6px 8px;border-radius:10px}.at-btn:hover{color:var(--ink);background:var(--paper)}.phone .at-btn{min-width:44px;min-height:44px}
 .app-search{width:100%;max-width:980px;border:1px solid var(--line);border-radius:99px;padding:11px 18px;background:var(--panel);color:var(--ink);font-size:var(--fs-14)}
 /* 简约化:减边框/加留白/标题降档/说明弱化 */
 :root{--paper:#faf8f2;--panel:#fffefa;--line:#eee7d8;--border-strong:#e3dac6;--shadow-card:0 4px 16px rgba(80,60,20,.04);--shadow-float:0 12px 36px rgba(80,60,20,.10)}
@@ -647,7 +659,7 @@ body.ph-noemp .ph-company #phCompanySel,body.ph-noemp .ph-company .bar-inline-se
       <div class="chat-top"><div class="pill"><span class="face" id="chatAv"></span><div><b id="chatName"></b><span id="chatState"></span></div></div>
       <div class="top-r" id="chatActs"></div></div>
       <div class="stream"><div class="col" id="col"></div></div>
-      <div class="composer"><div class="comp-in"><input id="input" placeholder="" autocomplete="off">
+      <div class="composer"><div class="comp-in"><button class="at-btn" type="button" onclick="openAtPicker('input')" aria-label="在聊天中 @ 调用应用" title="@ 应用">@</button><input id="input" placeholder="" autocomplete="off">
       <button class="send" onclick="send()" aria-label="发送"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div>
       </div>
     </section>
@@ -680,7 +692,7 @@ body.ph-noemp .ph-company #phCompanySel,body.ph-noemp .ph-company .bar-inline-se
       <button class="chip" onclick="document.querySelector('#phComp').classList.toggle('open')">电脑</button><button class="chip" id="phDetailBtn">员工资料</button></div>
     <div class="ph-comp" id="phComp"></div>
     <div class="ph-stream"><div class="col" id="phCol"></div></div>
-    <div class="composer"><div class="comp-in"><input id="phInput" placeholder="" autocomplete="off">
+    <div class="composer"><div class="comp-in"><button class="at-btn" type="button" onclick="openAtPicker('phInput')" aria-label="在聊天中 @ 调用应用" title="@ 应用">@</button><input id="phInput" placeholder="" autocomplete="off">
       <button class="send" onclick="sendMobile()" aria-label="发送"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div>
       </div>
   </section>
@@ -2216,16 +2228,123 @@ function settingsHTML(mobile){const gd=(typeof liveMH!=="undefined"&&liveMH.glob
 const APPS=[["onepassword", "1Password", "密码管理器", "登录信息保险库", "#1a8cff", 0], ["bitwarden", "Bitwarden", "密码管理器", "开源密码保险库", "#175ddc", 0], ["lastpass", "LastPass", "密码管理器", "密码与安全笔记", "#d32d27", 0], ["dashlane", "Dashlane", "密码管理器", "密码与通行密钥", "#0e353d", 0], ["nordpass", "NordPass", "密码管理器", "密码管理器", "#43d6b5", 0], ["keeper", "Keeper", "密码管理器", "企业密码保险库", "#ffc700", 0], ["gmail", "Gmail", "效率", "搜索、阅读和发送邮件", "#ea4335", 1], ["drive", "Google Drive", "效率", "搜索、读取、创建和分享文件", "#34a853", 1], ["calendar", "Google Calendar", "效率", "搜索日程和安排会议", "#4285f4", 1], ["notion", "Notion", "效率", "搜索页面和数据库", "#111111", 1], ["docs", "Google Docs", "效率", "读取、创建和编辑文档", "#4285f4", 0], ["todoist", "Todoist", "效率", "任务与待办清单", "#e44332", 0], ["asana", "Asana", "效率", "项目与任务协作", "#f06a6a", 0], ["trello", "Trello", "效率", "看板与卡片协作", "#0079bf", 0], ["airtable", "Airtable", "效率", "表格数据库与自动化", "#18bfff", 0], ["dropbox", "Dropbox", "效率", "文件存储与分享", "#0061ff", 0], ["whatsapp", "WhatsApp", "通信", "收发消息与客户沟通", "#25d366", 1], ["slack", "Slack", "通信", "频道消息与协作", "#611f69", 1], ["telegram", "Telegram", "通信", "Bot 消息通道", "#229ed9", 0], ["outlook", "Outlook", "通信", "微软邮箱收发管理", "#0072c6", 0], ["x", "X", "通信", "帖子搜索与发布", "#000000", 0], ["teams", "Microsoft Teams", "通信", "团队聊天与会议", "#6264a7", 0], ["discord", "Discord", "通信", "社区频道消息", "#5865f2", 0], ["zoom", "Zoom", "通信", "会议与录制", "#2d8cff", 0], ["figma", "Figma", "设计与媒体", "设计文件与评论", "#a259ff", 0], ["youtube", "YouTube", "设计与媒体", "视频搜索与发布", "#ff0000", 0], ["canva", "Canva", "设计与媒体", "设计创建与编辑", "#00c4cc", 0], ["higgsfield", "Higgsfield", "设计与媒体", "图片与视频生成", "#c6ff00", 0], ["elevenlabs", "ElevenLabs", "设计与媒体", "语音合成与配音", "#000000", 0], ["mobbin", "Mobbin", "设计与媒体", "界面设计参考库", "#111111", 0], ["superdesign", "Superdesign", "设计与媒体", "界面与演示设计", "#7c3aed", 0], ["capcut", "CapCut", "设计与媒体", "视频剪辑", "#000000", 0], ["github", "GitHub", "开发者工具", "仓库、Issue 与 PR", "#24292e", 1], ["gitlab", "GitLab", "开发者工具", "仓库与 CI", "#fc6d26", 0], ["vercel", "Vercel", "开发者工具", "构建与部署应用", "#000000", 0], ["cloudflare", "Cloudflare", "开发者工具", "边缘网络与部署", "#f38020", 0], ["supabase", "Supabase", "开发者工具", "数据库与后端服务", "#3ecf8e", 0], ["datadog", "Datadog", "开发者工具", "日志、指标与追踪", "#632ca6", 0], ["sentry", "Sentry", "开发者工具", "错误监控", "#362d59", 0], ["docker", "Docker", "开发者工具", "容器镜像与运行", "#2496ed", 0], ["sheets", "Google Sheets", "数据与分析", "表格读写与分析", "#0f9d58", 0], ["analytics", "Google Analytics", "数据与分析", "网站流量与转化", "#e8710a", 0], ["posthog", "PostHog", "数据与分析", "产品分析与实验", "#f54e00", 0], ["amplitude", "Amplitude", "数据与分析", "用户行为分析", "#1e61f0", 0], ["databricks", "Databricks", "数据与分析", "数据湖与 AI 分析", "#ff3621", 0], ["hex", "Hex", "数据与分析", "数据笔记本协作", "#6c5ce7", 0], ["clickhouse", "ClickHouse", "数据与分析", "实时分析数据库", "#faff69", 0], ["tableau", "Tableau", "数据与分析", "数据可视化报表", "#e8762c", 0], ["shopify", "Shopify", "销售", "店铺、商品与订单", "#96bf48", 0], ["wordpress", "WordPress", "销售", "网站内容与发布", "#21759b", 0], ["hubspot", "HubSpot", "销售", "客户与销售管道", "#ff7a59", 0], ["apollo", "Apollo.io", "销售", "客户线索与触达", "#fbbf24", 0], ["highlevel", "HighLevel", "销售", "客户管理与自动化", "#188bf6", 0], ["monday", "Monday.com", "销售", "工作流与客户管理", "#ff3d57", 0], ["clay", "Clay", "销售", "线索丰富与外联", "#111111", 0], ["salesforce", "Salesforce", "销售", "客户关系管理", "#00a1e0", 0], ["searchconsole", "Google Search Console", "营销", "搜索表现与收录", "#4285f4", 0], ["buffer", "Buffer", "营销", "社交媒体排程发布", "#231f20", 0], ["postiz", "Postiz", "营销", "社交媒体自动化", "#7c3aed", 0], ["googleads", "Google Ads", "营销", "广告投放与数据", "#4285f4", 0], ["metaads", "Meta Ads", "营销", "Facebook 与 Instagram 广告", "#0082fb", 0], ["mailchimp", "Mailchimp", "营销", "邮件营销", "#ffe01b", 0], ["ahrefs", "Ahrefs", "营销", "SEO 与外链分析", "#ff6b35", 0], ["semrush", "Semrush", "营销", "SEO 与竞品分析", "#ff642d", 0], ["stripe", "Stripe", "财务", "客户、付款与发票", "#635bff", 0], ["quickbooks", "Intuit QuickBooks", "财务", "记账与财务报表", "#2ca01c", 0], ["paypal", "PayPal", "财务", "收款与付款", "#003087", 0], ["wise", "Wise", "财务", "跨境汇款与账户", "#9fe870", 0], ["xero", "Xero", "财务", "云端会计", "#13b5ea", 0], ["freshbooks", "FreshBooks", "财务", "发票与记账", "#0075dd", 0], ["plaid", "Plaid", "财务", "银行账户连接", "#000000", 0], ["robinhood", "Robinhood", "财务", "投资组合与交易", "#00c805", 0], ["firecrawl", "Firecrawl", "研究", "网页抓取与结构化", "#ff5c00", 0], ["parallel", "Parallel", "研究", "网络搜索与深度研究", "#111111", 0], ["apify", "Apify", "研究", "网页数据采集", "#ff9013", 0], ["browseruse", "Browser Use", "研究", "浏览器自动化", "#111111", 0], ["tubealfred", "TubeAlfred", "研究", "YouTube 字幕与分析", "#ff0000", 0], ["contextdev", "Context.dev", "研究", "上下文数据接口", "#6c5ce7", 0], ["perplexity", "Perplexity", "研究", "AI 搜索问答", "#20808d", 0], ["exa", "Exa", "研究", "语义网络搜索", "#1f40ed", 0], ["upwork", "Upwork", "业务与运营", "人才搜索与合同", "#14a800", 0], ["intercom", "Intercom", "业务与运营", "客户支持与消息", "#286efa", 0], ["plain", "Plain", "业务与运营", "客户支持工单", "#111111", 0], ["gusto", "Gusto", "业务与运营", "薪资与人事", "#f45d48", 0], ["ashby", "Ashby", "业务与运营", "招聘与候选人", "#111111", 0], ["juicebox", "Juicebox", "业务与运营", "招聘数据分析", "#ff7a00", 0], ["zendesk", "Zendesk", "业务与运营", "客服工单系统", "#03363d", 0], ["bamboohr", "BambooHR", "业务与运营", "人事管理", "#73c41d", 0], ["shop", "Shop", "旅行与生活", "跨店购物与比价", "#5a31f4", 0], ["sonos", "Sonos", "旅行与生活", "音响播放控制", "#000000", 0], ["blackbird", "Blackbird", "旅行与生活", "餐厅预订", "#111111", 0], ["eightsleep", "Eight Sleep", "旅行与生活", "智能床与睡眠", "#111111", 0], ["memoryfit", "Memory.fit", "旅行与生活", "健康与健身数据", "#00b894", 0], ["gopuff", "Gopuff", "旅行与生活", "即时零售配送", "#00a6fb", 0], ["airbnb", "Airbnb", "旅行与生活", "住宿搜索预订", "#ff5a5f", 0], ["booking", "Booking.com", "旅行与生活", "酒店与旅行预订", "#003580", 0]];
 const APP_ICONS={"onepassword": "<circle cx='12' cy='12' r='7'/><circle cx='12' cy='12' r='2.6' fill='currentColor' stroke='none'/><path d='M12 5v3M12 16v3M5 12h3M16 12h3'/>", "bitwarden": "<path d='M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z'/><path d='M9 12l2 2 4-4'/>", "lastpass": "<rect x='5' y='10' width='14' height='9' rx='2'/><path d='M8 10V7a4 4 0 0 1 8 0v3'/><circle cx='12' cy='14.5' r='1.6' fill='currentColor' stroke='none'/>", "dashlane": "<path d='M4 18L14 4l6 6L10 20H4z'/><path d='M14 4l6 6'/>", "nordpass": "<path d='M12 3l8 9-8 9-8-9z'/><circle cx='12' cy='12' r='2.4'/>", "keeper": "<circle cx='8' cy='14' r='4'/><path d='M11 11l8-8M16 6l3 3M13.5 8.5l2.5 2.5'/>", "gmail": "<rect x='3' y='6' width='18' height='13' rx='2'/><path d='M3 8l9 6 9-6'/>", "drive": "<path d='M8 4h8l5 9H13z'/><path d='M8 4L3 13l3 7h15l-3-7H8l-2.5 7'/>", "calendar": "<rect x='4' y='5' width='16' height='15' rx='2'/><path d='M4 10h16M8 3v4M16 3v4'/><circle cx='12' cy='15' r='1.8' fill='currentColor' stroke='none'/>", "notion": "<rect x='5' y='4' width='14' height='16' rx='2'/><path d='M9 16V8l6 8V8'/>", "docs": "<path d='M7 3h7l4 4v14H7z'/><path d='M14 3v4h4M10 12h5M10 16h5'/>", "todoist": "<circle cx='12' cy='12' r='8'/><path d='M8.5 12.5l2.5 2.5 4.5-5'/>", "asana": "<circle cx='12' cy='7' r='3'/><circle cx='6' cy='16' r='3'/><circle cx='18' cy='16' r='3'/>", "trello": "<rect x='4' y='4' width='16' height='16' rx='2'/><path d='M8 8v7M16 8v4'/>", "airtable": "<rect x='4' y='5' width='16' height='14' rx='2'/><path d='M4 10h16M10 10v9M16 10v9'/>", "dropbox": "<path d='M12 3l9 5-9 5-9-5z'/><path d='M3 13l9 5 9-5M3 18l9 3 9-3'/>", "whatsapp": "<path d='M12 4a8 8 0 0 0-7 12L4 20l4-1a8 8 0 1 0 4-15z'/><path d='M9 9c0 4 2 6 6 6l1-2-3-1-1 1c-1-1-1.5-1.5-2-3l1-1-1-3z'/>", "slack": "<path d='M9 4v16M15 4v16M4 9h16M4 15h16'/>", "telegram": "<path d='M21 4L3 11l6 2 2 6 3-4 5 4z'/><path d='M9 13l9-6'/>", "outlook": "<rect x='3' y='6' width='18' height='13' rx='2'/><circle cx='12' cy='12.5' r='3.5'/>", "x": "<path d='M5 4l14 16M19 4L5 20'/>", "teams": "<circle cx='9' cy='9' r='3'/><path d='M3 20c0-3 3-5 6-5s6 2 6 5'/><circle cx='17' cy='10' r='2.4'/><path d='M17 15c2.5.3 4 2 4 5'/>", "discord": "<path d='M6 6c4-2 8-2 12 0l1 11c-2 1.5-4 2-6 2l-1-2h-2l-1 2c-2 0-4-.5-6-2z'/><circle cx='9' cy='13' r='1.2' fill='currentColor' stroke='none'/><circle cx='15' cy='13' r='1.2' fill='currentColor' stroke='none'/>", "zoom": "<rect x='3' y='7' width='12' height='10' rx='2'/><path d='M15 11l6-3v8l-6-3'/>", "figma": "<path d='M12 3h3a3 3 0 0 1 0 6h-3z'/><path d='M9 3h3v6H9a3 3 0 0 1 0-6z'/><circle cx='15' cy='12' r='3'/><path d='M9 9h3v6H9a3 3 0 0 1 0-6z'/><path d='M12 15v3a3 3 0 0 1-6 0v-3h6z'/>", "youtube": "<rect x='3' y='6' width='18' height='12' rx='3'/><path d='M10.5 9.5l5 2.5-5 2.5z' fill='currentColor' stroke='none'/>", "canva": "<circle cx='12' cy='12' r='8'/><path d='M15 9a4.5 4.5 0 1 0 0 6'/>", "higgsfield": "<path d='M12 3l2 6 6 1-5 4 1.5 6L12 17l-4.5 3L9 14 4 10l6-1z'/>", "elevenlabs": "<path d='M5 10v4M9 6v12M13 9v6M17 5v14M21 10v4'/>", "mobbin": "<rect x='7' y='3' width='10' height='18' rx='2'/><path d='M11 18h2'/>", "superdesign": "<path d='M12 3l8 5-8 13L4 8z'/><path d='M4 8h16M12 21L9 8l3-5 3 5z'/>", "capcut": "<circle cx='7' cy='7' r='3'/><circle cx='7' cy='17' r='3'/><path d='M9.5 9.5L20 20M9.5 14.5L20 4'/>", "github": "<path d='M7 5L5 3v4a8 8 0 1 0 14 0V3l-2 2'/><circle cx='9' cy='12' r='1' fill='currentColor' stroke='none'/><circle cx='15' cy='12' r='1' fill='currentColor' stroke='none'/><path d='M9 17c1 1 5 1 6 0'/>", "gitlab": "<path d='M12 20L4 9l3-5 2 4h6l2-4 3 5z'/>", "vercel": "<path d='M12 5l9 14H3z'/>", "cloudflare": "<path d='M7 18a4 4 0 1 1 .6-7.96A5.5 5.5 0 0 1 18 12a3.5 3.5 0 0 1-1 6z'/>", "supabase": "<path d='M13 2L4 14h6l-1 8 9-12h-6z'/>", "datadog": "<circle cx='8' cy='10' r='1.2' fill='currentColor' stroke='none'/><circle cx='16' cy='10' r='1.2' fill='currentColor' stroke='none'/><path d='M5 5c-2 3-2 7 1 9M19 5c2 3 2 7-1 9M8 17c1.5 1.5 6.5 1.5 8 0M12 13v2'/>", "sentry": "<path d='M4 18L20 6M4 12l10-6M4 6h6'/>", "docker": "<path d='M3 15c3 3 7 4 11 3 3-.8 5-3 6-6l-3 1c-1-2-3-3-5-3l-1-3-3 2-2-2-1 4H5c0 2-1 3-2 4z'/><path d='M7 10h3M11 10h3M7 6h3M11 6h3'/>", "sheets": "<rect x='5' y='3' width='14' height='18' rx='2'/><path d='M5 9h14M5 15h14M12 9v12'/>", "analytics": "<path d='M4 20V12M10 20V6M16 20v-9M21 20H3'/><path d='M4 8l6-4 5 3 5-4'/>", "posthog": "<circle cx='12' cy='13' r='6'/><path d='M8 8L6 4M16 8l2-4'/><circle cx='10' cy='13' r='1' fill='currentColor' stroke='none'/><circle cx='14' cy='13' r='1' fill='currentColor' stroke='none'/>", "amplitude": "<path d='M3 16c3-8 6-8 9 0s6 8 9 0'/>", "databricks": "<path d='M12 3l9 5-9 5-9-5z'/><path d='M3 13l9 5 9-5M3 18l9 3 9-3'/>", "hex": "<path d='M12 3l8 4.5v9L12 21l-8-4.5v-9z'/><circle cx='12' cy='12' r='3'/>", "clickhouse": "<path d='M6 4v16M11 4v16M16 4v10M21 4v16'/>", "tableau": "<path d='M12 3v18M5 8h14M8 15h8M5 8l-2 6h4zM19 8l-2 6h4z'/>", "shopify": "<path d='M6 8h12l-1 12H7z'/><path d='M9 8a3 3 0 0 1 6 0'/>", "wordpress": "<circle cx='12' cy='12' r='9'/><path d='M5 8l3 8 3-8 3 8 3-8'/>", "hubspot": "<circle cx='12' cy='12' r='3'/><circle cx='12' cy='4' r='2'/><circle cx='19' cy='16' r='2'/><circle cx='5' cy='16' r='2'/><path d='M12 6v3M14.5 13.5l3 1.5M9.5 13.5l-3 1.5'/>", "apollo": "<circle cx='12' cy='12' r='4'/><path d='M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2'/>", "highlevel": "<path d='M4 20L20 4M20 12V4h-8'/>", "monday": "<circle cx='7' cy='15' r='3'/><circle cx='14' cy='9' r='3'/><path d='M19 5l2 8'/>", "clay": "<path d='M5 19c6 0 14-8 14-14-6 0-14 8-14 14z'/><path d='M5 19c3-5 7-9 11-11'/>", "salesforce": "<path d='M7 18a4 4 0 1 1 .5-7.97A6 6 0 0 1 19 12a3.5 3.5 0 0 1-2 6z'/>", "searchconsole": "<circle cx='10' cy='10' r='6'/><path d='M15 15l6 6M7 12l2-2 2 2 3-4'/>", "buffer": "<path d='M12 3l9 5-9 5-9-5z'/><path d='M3 13l9 5 9-5M3 18l9 3 9-3'/>", "postiz": "<path d='M4 5h16v11H9l-5 4z'/><path d='M8 9h8M8 12h5'/>", "googleads": "<circle cx='8' cy='16' r='4'/><path d='M11 13L19 5M15 5h4v4'/>", "metaads": "<path d='M4 16c3-7 6-9 8-4 1.5 3.5 4 3 8-4'/><path d='M4 16c2 2 5 2 8 0'/>", "mailchimp": "<circle cx='12' cy='10' r='5'/><path d='M7 10H4a2 2 0 0 0 2 2M17 10h3a2 2 0 0 1-2 2M9 20c1-2 5-2 6 0'/>", "ahrefs": "<path d='M4 19c5-1 12-8 13-13l3-2-1 4C18 14 12 20 6 20z'/><circle cx='15' cy='9' r='1.4'/>", "semrush": "<path d='M5 20V10M11 20V4M17 20v-7'/><path d='M3 20h18'/>", "stripe": "<path d='M6 5h10a4 4 0 0 1 0 8H8a4 4 0 0 0 0 8h10'/>", "quickbooks": "<circle cx='12' cy='12' r='8'/><path d='M15 15l4 4M9 12h6'/>", "paypal": "<path d='M7 20l2-16h6a5 5 0 0 1 0 10H9'/><path d='M11 20l1.5-10h4'/>", "wise": "<path d='M3 7l5 10 4-7 4 7 5-10'/>", "xero": "<circle cx='12' cy='12' r='9'/><path d='M8 8l8 8M16 8l-8 8'/>", "freshbooks": "<path d='M6 3h13v18H6z'/><path d='M6 3v18M10 8h5M10 12h5'/>", "plaid": "<rect x='4' y='4' width='7' height='7'/><rect x='13' y='4' width='7' height='7'/><rect x='4' y='13' width='7' height='7'/><rect x='13' y='13' width='7' height='7'/>", "robinhood": "<path d='M4 18L10 8l4 5 6-8'/><path d='M15 5h5v5'/>", "firecrawl": "<path d='M12 3c1 4-3 5-3 8a3 3 0 0 0 6 0c0-1-.5-2-1-3 3 1 5 4 5 7a7 7 0 0 1-14 0c0-5 5-7 7-12z'/>", "parallel": "<path d='M7 3v18M17 3v18M3 8h18M3 16h18'/>", "apify": "<path d='M12 3l8 4v10l-8 4-8-4V7z'/><path d='M12 12l8-5M12 12v9M12 12L4 7'/>", "browseruse": "<rect x='3' y='5' width='18' height='14' rx='2'/><path d='M3 9h18'/><circle cx='6.5' cy='7' r='.8' fill='currentColor' stroke='none'/><path d='M10 17l3-5 2 3 3-1-4 4z'/>", "tubealfred": "<rect x='3' y='6' width='18' height='12' rx='3'/><path d='M8 10h8M8 14h5'/>", "contextdev": "<path d='M8 6l-5 6 5 6M16 6l5 6-5 6'/>", "perplexity": "<path d='M12 3v18M5 7l14 10M19 7L5 17'/><rect x='8' y='8' width='8' height='8'/>", "exa": "<circle cx='11' cy='11' r='7'/><path d='M16 16l5 5M8 11h6M11 8v6'/>", "upwork": "<path d='M5 5v6a5 5 0 0 0 10 0V5M15 12l4 7'/>", "intercom": "<rect x='5' y='5' width='14' height='14' rx='4'/><path d='M9 10v4M12 9v6M15 10v4'/>", "plain": "<path d='M4 6h16M4 12h10M4 18h13'/>", "gusto": "<circle cx='12' cy='12' r='8'/><path d='M15 9a4 4 0 1 0 0 6h-3'/>", "ashby": "<path d='M12 3l7 18M12 3L5 21M8 14h8'/>", "juicebox": "<rect x='7' y='8' width='10' height='12' rx='2'/><path d='M12 8V4l4-1'/>", "zendesk": "<path d='M5 5h14L7 15h12'/>", "bamboohr": "<path d='M8 21V8M8 12c-3 0-4-2-4-5 3 0 4 2 4 5zM16 21V5M16 10c3 0 4-2 4-5-3 0-4 2-4 5z'/>", "shop": "<path d='M4 8l1-4h14l1 4a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-4 0z'/><path d='M6 12v8h12v-8'/>", "sonos": "<circle cx='12' cy='12' r='3'/><path d='M7 7a7 7 0 0 0 0 10M17 7a7 7 0 0 1 0 10M4.5 4.5a11 11 0 0 0 0 15M19.5 4.5a11 11 0 0 1 0 15'/>", "blackbird": "<path d='M4 15c5 1 9-2 11-7l5-3-2 5c1 5-3 10-9 10l-5 2 2-4c-1-1-2-2-2-3z'/><circle cx='15' cy='9' r='1' fill='currentColor' stroke='none'/>", "eightsleep": "<circle cx='12' cy='8' r='3.5'/><circle cx='12' cy='16' r='4.5'/>", "memoryfit": "<path d='M12 20s-7-4.5-7-10a4 4 0 0 1 7-2 4 4 0 0 1 7 2c0 5.5-7 10-7 10z'/><path d='M5 12h4l2-3 2 5 2-2h4'/>", "gopuff": "<path d='M3 8h11v9H3zM14 11h4l3 3v3h-7z'/><circle cx='7' cy='19' r='1.8'/><circle cx='17' cy='19' r='1.8'/>", "airbnb": "<path d='M12 4c2 3 6 8 6 11a6 6 0 0 1-12 0c0-3 4-8 6-11z'/><circle cx='12' cy='15' r='2.5'/>", "booking": "<rect x='4' y='6' width='16' height='12' rx='2'/><path d='M4 10h16M8 15h4'/>"};
 function appIcon(a){const c=a[4];const n=parseInt(c.slice(1),16);const lum=(0.299*(n>>16&255)+0.587*(n>>8&255)+0.114*(n&255));const fg=lum>170?'#1c1a16':'#fff';return `<span class="app-ico" style="background:${c};color:${fg}" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${APP_ICONS[a[0]]||APP_ICONS.plain}</svg></span>`}
-function appScrollTop(){document.querySelectorAll("#view-apps .page,#ph-apps .ph-page").forEach(e=>{if(e.getClientRects().length)e.scrollTo({top:0})})}
+function appScrollTop(){document.querySelectorAll("#view-apps .page,#ph-apps .ph-page,#view-skills .page,#ph-skills .ph-page,#view-tools .page,#ph-tools .ph-page").forEach(e=>{if(e.getClientRects().length)e.scrollTo({top:0})})}
+/* 连接应用中心三区(发现/已连接/需要处理)+详情四标签;状态只认后端,未接入如实标 */
+const APP_ALIAS={drive:"google-drive"}; /* 目录 id 与后端 service_id 对齐 */
+const APP_OAUTH=new Set(["github","gmail","google-drive","x"]);
+const APP_TOKEN_APPS=new Set(["notion","slack","wordpress"]);
+const APP_ATTN={invalid:"凭证失效",expired:"授权已过期",revoked:"已撤销",error:"连接异常",failed:"连接失败",needs_reauth:"需要重新授权",needs_attention:"需要处理",disabled:"已停用",pending:"等待完成授权"};
+let appZone="discover",appDetail=null,appDetailTab="overview",skillDetail=null,toolDetail=null;
+let recDismissed=new Set();try{recDismissed=new Set(JSON.parse(localStorage.getItem("jarvis-app-rec-dismissed")||"[]"))}catch(e){}
+function appSvc(a){return APP_ALIAS[a[0]]||a[0]}
+function appEntry(a){return LIVE&&liveApps.loaded?(liveApps.map[a[0]]||liveApps.map[appSvc(a)]||null):null}
+function appState(a){const c=appEntry(a);
+ if(LIVE&&!liveApps.loaded)return{key:"loading",label:"读取中…",zone:"discover",conn:false};
+ if(c){const s=String(c.status||(c.connected?"connected":"not_connected")).toLowerCase();
+  if(s==="connected"||c.connected)return{key:"connected",label:"已连接",zone:"connected",conn:true};
+  if(APP_ATTN[s])return{key:s,label:APP_ATTN[s],zone:"attention",conn:false};
+  if(s!=="not_connected"&&s!=="")return{key:s,label:s,zone:"attention",conn:false}}
+ return{key:"not_connected",label:LIVE?"未连接":"未连接 · 原型",zone:"discover",conn:false}}
+function appStatus(a){const s=appState(a);return[s.label,s.conn?1:0]}
+function appZoneCounts(){const n={discover:0,connected:0,attention:0};APPS.forEach(a=>n[appState(a).zone]++);return n}
+function appCatCounts(zone){const m=new Map();APPS.forEach(a=>{if(zone&&appState(a).zone!==zone)return;m.set(a[2],(m.get(a[2])||0)+1)});return m}
+function appCats(){const seen=[];APPS.forEach(a=>{if(!seen.includes(a[2]))seen.push(a[2])});
+ const ordered=APP_CATS.slice(1).filter(c=>seen.includes(c));seen.forEach(c=>{if(!ordered.includes(c))ordered.push(c)});return ordered}
+function setAppZone(z){appZone=z;appDetail=null;appPage=null;appCat="全部";renderApps();requestAnimationFrame(appScrollTop)}
 function openAppPage(c){appPage=c;appCat=c==="rec"?"全部":c;appQ="";renderApps();requestAnimationFrame(appScrollTop)}
 function closeAppPage(){appPage=null;appCat="全部";appQ="";renderApps();requestAnimationFrame(appScrollTop)}
 function selectAppCat(c){if(c==="全部")closeAppPage();else openAppPage(c)}
-function appStatus(a){if(LIVE&&liveApps.loaded){const c=liveApps.map[a[0]];if(c&&(c.status==="connected"||c.connected))return["已连接",1];return["未连接",0]}return LIVE?["读取中…",0]:["未连接 · 原型",0]}
-async function setAppOwnership(serviceId){const own=ownFromPick("app-own-"+serviceId);
+function openAppDetail(id,tab){appDetail=id;appDetailTab=tab||"overview";renderApps();requestAnimationFrame(appScrollTop);
+ if(LIVE&&!liveApps.loaded)liveLoadApps()}
+function closeAppDetail(){appDetail=null;renderApps();requestAnimationFrame(appScrollTop)}
+function setAppDetailTab(tab){appDetailTab=tab;renderApps()}
+function fmtConnTime(v){if(!v)return"—";const n=typeof v==="number"?(v<1e12?v*1000:v):Date.parse(v);return isNaN(n)?String(v):new Date(n).toLocaleString("zh-CN",{hour12:false})}
+function appAuthLabel(a,c){const m=(c&&c.auth_method)||(APP_OAUTH.has(appSvc(a))?"oauth_authorization_code":APP_TOKEN_APPS.has(a[0])?"api_key":"");
+ return{"oauth_authorization_code":"官方 OAuth 授权","api_key":"API Key / Token","application_password":"应用密码","bot_token":"Bot Token"}[m]||(m||"后端尚未接入连接流程")}
+async function confirmRec(id){const a=APPS.find(x=>x[0]===id);if(!a)return;
+ if(!await window.inlineConfirm("智能推荐「"+a[1]+"」："+a[3]+"。推荐不会自动连接，确认后打开详情，由你决定是否连接。"))return;
+ openAppDetail(id,"overview")}
+function dismissRec(id){recDismissed.add(id);try{localStorage.setItem("jarvis-app-rec-dismissed",JSON.stringify([...recDismissed]))}catch(e){}
+ renderApps();toast("已暂不推荐这个应用")}
+async function connectApp(id){const a=APPS.find(x=>x[0]===id);if(!a)return;const svc=appSvc(a);
+ if(!LIVE){toast("原型模式未连接后端，不摆假连接。连接后端后走官方授权。");return}
+ if(APP_TOKEN_APPS.has(id)){openTokenConnect(id);return}
+ if(!APP_OAUTH.has(svc)){toast("「"+a[1]+"」后端尚未接入连接流程，目录登记不等于可连接，未虚构连接。");return}
+ if(!await window.inlineConfirm("连接「"+a[1]+"」？将打开官方 OAuth 授权页，授权在对方站点完成，凭证只进后端加密存储，员工读不到 Token。"))return;
+ try{const own={};const sp=curSpaceId();if(sp!==undefined)own.spaceId=sp;
+  const d=await JarvisAdapter.startConnectionOAuth(svc,location.origin+location.pathname,null,own);
+  const url=d&&(d.authorize_url||d.authorization_url||d.url);
+  if(url){window.open(url,"_blank","noreferrer");toast("授权页已在新窗口打开，完成后回来刷新连接状态")}
+  else toast("后端未返回授权地址，未冒充已连接")}
+ catch(e){toastErr("发起连接失败",e)}}
+function openTokenConnect(id){const a=APPS.find(x=>x[0]===id);
+ const fields=id==="wordpress"
+  ?`<label class="fld">站点地址<input id="tcSite" placeholder="https://example.com"></label><label class="fld">用户名<input id="tcUser" autocomplete="off"></label><label class="fld">应用密码（不回显）<input id="tcSecret" type="password" autocomplete="off" placeholder="只在保存时提交后端"></label>`
+  :id==="slack"
+  ?`<label class="fld">Bot Token（不回显）<input id="tcSecret" type="password" autocomplete="off" placeholder="xoxb-… 只在保存时提交后端"></label><label class="fld">Signing Secret（不回显）<input id="tcSecret2" type="password" autocomplete="off"></label>`
+  :`<label class="fld">Integration Token（不回显）<input id="tcSecret" type="password" autocomplete="off" placeholder="只在保存时提交后端，提交时后端实测校验"></label>`;
+ $("#modal").innerHTML=`<h3>连接 ${esc(a[1])}</h3><p class="sub">凭证只提交后端加密存储，页面不保存、不回显；员工只能经 Runtime 调用，读不到 Token。</p>${fields}<p class="sub" id="tcErr"></p>
+ <div class="modal-btns"><button class="chip" onclick="closeModal()">取消</button><button class="chip primary" id="tcSave" onclick="saveTokenConnect('${id}')">连接</button></div>`;
+ $("#scrim").classList.add("on");const i=$("#modal input");if(i)i.focus()}
+async function saveTokenConnect(id){const err=$("#tcErr"),btn=$("#tcSave");const v=s=>{const e=$(s);return e?e.value.trim():""};
+ const body={visible_bots:[]};const sp=curSpaceId();if(sp!==undefined)body.space_id=sp;
+ if(id==="wordpress"){body.site_url=v("#tcSite");body.username=v("#tcUser");body.app_password=v("#tcSecret");
+  if(!body.site_url||!body.username||!body.app_password)return err.textContent="请填站点地址、用户名和应用密码"}
+ else if(id==="slack"){body.bot_token=v("#tcSecret");body.signing_secret=v("#tcSecret2");
+  if(!body.bot_token||!body.signing_secret)return err.textContent="请填 Bot Token 和 Signing Secret"}
+ else{body.token=v("#tcSecret");if(!body.token)return err.textContent="请填 Integration Token"}
+ btn.disabled=true;btn.textContent="连接中…";
+ try{const A=JarvisAdapter;
+  if(id==="wordpress")await A.connectWordpress(body);else if(id==="slack")await A.connectSlack(body);else await A.connectNotion(body);
+  closeModal();toast("已连接（后端已确认）");liveApps.loaded=false;liveApps.map={};await liveLoadApps();renderApps()}
+ catch(e){btn.disabled=false;btn.textContent="连接";err.textContent="连接失败："+JarvisAdapter.errorText(e)}}
+async function revokeApp(id){const a=APPS.find(x=>x[0]===id);if(!a)return;
+ if(!await window.inlineConfirm("撤销「"+a[1]+"」的连接？撤销后旧凭证立即不可调用，员工将不能再用它，需要时重新连接。"))return;
+ try{await JarvisAdapter.revokeConnection(appSvc(a),curSpaceId());toast("已撤销（后端已确认），旧凭证不可再调用");
+  liveApps.loaded=false;liveApps.map={};await liveLoadApps();renderApps()}
+ catch(e){toastErr("撤销失败",e)}}
+function appDetailHTML(a){const st=appState(a),c=appEntry(a),svc=appSvc(a);
+ const tabs=[["overview","概览"],["tools","功能工具"],["perm","权限账号"],["activity","调用活动"]];
+ const row=(k,v)=>`<div class="set-row"><div class="tx"><b>${esc(k)}</b><small>${v}</small></div></div>`;
+ const listHTML=arr=>arr&&arr.length?arr.map(x=>`<div class="set-row"><div class="tx"><b>${esc(typeof x==="string"?x:(x.name||x.id||x.scope||JSON.stringify(x)))}</b>${x&&x.description?`<small>${esc(x.description)}</small>`:""}</div>${x&&(x.access||x.mode)?`<span class="vault-badge">${esc(x.access||x.mode)}</span>`:""}</div>`).join(""):"";
+ let body="";
+ if(appDetailTab==="overview"){
+  const supported=APP_OAUTH.has(svc)||APP_TOKEN_APPS.has(a[0]);
+  body=`<div class="card"><div class="k">概览</div>${row("功能",esc(a[3]))}${row("分类",esc(a[2]))}${row("连接状态",esc(st.label)+(LIVE?"（后端连接中心）":"（原型模式，未连后端）"))}${row("连接方式",esc(appAuthLabel(a,c)))}${c&&c.display_name?row("账号显示名",esc(c.display_name)):""}${c&&c.connected_at?row("连接时间",esc(fmtConnTime(c.connected_at))):""}${c&&c.source?row("状态来源",esc(c.source)):""}
+  ${supported?"":`<p class="sub" style="margin-top:var(--sp-2)">后端尚未接入此应用的连接流程：目录登记不等于可连接，不摆假连接。</p>`}</div>`}
+ else if(appDetailTab==="tools"){
+  const tools=c&&(c.tools||c.capabilities),scopes=c&&(c.scopes&&c.scopes.length?c.scopes:c.default_scopes);
+  body=`<div class="card"><div class="k">功能工具</div>${row("功能说明",esc(a[3]))}
+  ${tools&&tools.length?listHTML(tools):`<p class="sub" style="margin-top:var(--sp-2)">${st.conn?"后端未提供此应用的工具清单，未虚构工具。":"未连接，后端未提供工具清单；连接并授权后以 Runtime 实际注册的工具为准。"}</p>`}
+  ${scopes&&scopes.length?`<div class="k" style="margin-top:var(--sp-3)">授权范围（Scopes）</div>${listHTML(scopes)}`:""}</div>`}
+ else if(appDetailTab==="perm"){
+  const bots=(c&&c.visible_bots)||[],accts=c&&c.accounts;
+  const ownCtl=(st.conn&&c&&c.source==="connection_center")?`<div class="set-row"><div class="tx"><b>归属空间</b><small>只改归属标签，不触碰凭据值</small></div><span style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">${ownPickHTML("app-own-"+a[0],ownNorm(c.ownership).spaceId,"连接归属空间")}<button class="chip" onclick="setAppOwnership('${svc}')">改归属</button></span></div>`:"";
+  body=`<div class="card"><div class="k">权限账号</div>
+  ${row("归属",c?ownBadgeHTML(c.ownership):esc(LIVE?"尚未连接，无归属":"原型模式，无真实账号"))}
+  ${row("凭证",c&&c.credential_ref?"已保存于后端加密存储（不回显，员工读不到 Token）":"无已保存凭证")}
+  ${row("可见员工",bots.length?esc(bots.join("、")):"未设置（默认无员工可见，fail-closed）")}
+  ${accts&&accts.length?`<div class="k" style="margin-top:var(--sp-3)">账号（${accts.length}）</div>${listHTML(accts)}`:`${row("账号","单账号条目；多账号以后端返回为准，未虚构")}`}
+  ${ownCtl}
+  <p class="sub" style="margin-top:var(--sp-2)">三级权限：你的账号连接 → Space 授权 → 员工工具范围；写操作与保留边界（付款/合同/支出/Key）始终需 Hughes 确认。</p></div>`}
+ else{
+  const acts=c&&(c.activity||c.events||c.audit||c.recent_calls);
+  body=`<div class="card"><div class="k">调用活动</div>
+  ${c&&c.last_used?row("最近调用",esc(fmtConnTime(c.last_used))):""}
+  ${acts&&acts.length?listHTML(acts):`<p class="sub" style="margin-top:var(--sp-2)">${st.conn?"后端暂无此应用的调用记录，未虚构活动。":"未连接，无调用活动。连接后经 Runtime 的调用会在这里可追溯。"}</p>`}</div>`}
+ const primary=st.conn
+  ?`<button class="chip" onclick="mentionAppInChat('${a[0]}')">在聊天中 @ 调用</button><button class="chip" style="background:#d33;color:#fff;border-color:#d33" onclick="revokeApp('${a[0]}')">撤销连接</button>`
+  :`<button class="chip primary" onclick="connectApp('${a[0]}')">${st.zone==="attention"?"重新连接":"连接"}</button><button class="chip" onclick="mentionAppInChat('${a[0]}')">在聊天中 @ 调用</button>`;
+ return `<div class="app-sec-h"><button class="app-more" onclick="closeAppDetail()">‹ 返回应用中心</button><span></span></div>
+ <div class="detail-head">${appIcon(a)}<div class="tx"><h3>${esc(a[1])}</h3><small>${esc(a[2])} · ${esc(a[3])}</small></div>
+ <span class="vault-badge ${st.conn?"ok":st.zone==="attention"?"attn":""}" data-app-status="${esc(st.key)}">${esc(st.label)}</span>${primary}</div>
+ <div class="detail-tabs" role="tablist">${tabs.map(x=>`<button class="detail-tab ${appDetailTab===x[0]?"on":""}" role="tab" aria-selected="${appDetailTab===x[0]}" data-detail-tab="${x[0]}" onclick="setAppDetailTab('${x[0]}')">${x[1]}</button>`).join("")}</div>
+ <div class="detail-body">${body}</div>`}
+async function setAppOwnership(serviceId){const own=ownFromPick("app-own-"+(Object.keys(APP_ALIAS).find(k=>APP_ALIAS[k]===serviceId)||serviceId));
  if(!await window.inlineConfirm("把连接「"+serviceId+"」归属改为："+ownLabel(own.spaceId?own:null)+"？只改归属标签，不触碰凭据值。"))return;
  try{await JarvisAdapter.setConnectionOwnership(serviceId,own,curSpaceId());
   toast("连接归属已更新（后端已确认）："+ownLabel(own.spaceId?own:null));
-  liveApps.loaded=false;liveApps.map={};await liveLoadApps()}
+  liveApps.loaded=false;liveApps.map={};await liveLoadApps();renderApps()}
  catch(e){toastErr("改归属失败",e)}}
 
 /* 员工分配中心:已连接应用逐个勾选可用员工,保存走后端 visible-bots
@@ -2273,27 +2392,92 @@ async function loadTestFieldRuns(){
  try{const d=await JarvisAdapter.testFieldRuns(10);tfState.runs=d.runs||[]}
  catch(e){tfState.result="读取运行记录失败："+JarvisAdapter.errorText(e)}
  renderApps()}
-function appsHTML(){const conn=APPS.filter(a=>appStatus(a)[1]).length;
- const list=APPS.filter(a=>!appQ||(a[1]+a[3]+a[2]).toLowerCase().includes(appQ));
- const card=a=>{const st=appStatus(a);const c=LIVE?liveApps.map[a[0]]:null;
-  const ownCtl=(st[1]&&c&&c.source==="connection_center")?`<span style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">${ownBadgeHTML(c.ownership)}${ownPickHTML("app-own-"+a[0],ownNorm(c.ownership).spaceId,"连接归属空间")}<button class="chip" onclick="setAppOwnership('${a[0]}')">改归属</button></span>`
-   :(st[1]&&c?ownBadgeHTML(c.ownership):"");
-  return `<div class="app-card tap-card" title="点卡片与点「${st[1]?"管理":"连接"}」相同">${appIcon(a)}<div class="tx"><b>${esc(a[1])}</b><small>${esc(a[3])}</small></div><span class="vault-badge ${st[1]?"ok":""}">${st[0]}</span>${ownCtl}<button class="chip tap-main" onclick="toast('${st[1]?"已连接，在权限里管理员工可用范围":"未接通：正式版走官方授权连接，不摆假连接"}')">${st[1]?"管理":"连接"}</button></div>`};
- const rec=APPS.filter(a=>a[5]);
- const sec=(key,title,items,limit,total)=>{if(!items.length)return"";const shown=items.slice(0,limit);
-  return `<div class="app-sec-h" data-app-head="${key}"><div class="k">${esc(title)}</div>${(total==null?items.length:total)>shown.length?`<button class="app-more" onclick="openAppPage('${key}')">查看全部</button>`:""}</div><div class="app-grid" data-app-sec="${key}">${shown.map(card).join("")}</div>`};
- const head=`<div class="set-row" style="max-width:980px"><div class="tx"><b>已连接 ${conn} 个 · 共 ${APPS.length} 个应用</b><small>${LIVE?(liveApps.error?"后端连接中心读取失败："+esc(liveApps.error):"状态来自后端连接中心"):"原型模式未连接真实账号"}</small></div></div>
- <input class="app-search" placeholder="在应用和技能中搜索" value="${esc(appQ)}" oninput="appQ=this.value.toLowerCase();renderApps(true)">
- <div class="app-cats">${APP_CATS.map(c=>`<button class="app-cat ${c===appCat?(c==="全部"?"on on-all":"on"):""}" aria-pressed="${c===appCat}" onclick="selectAppCat('${c}')">${c}</button>`).join("")}</div>`;
+function appsHTML(){if(appDetail){const a=APPS.find(x=>x[0]===appDetail);if(a)return appDetailHTML(a);appDetail=null}
+ const counts=appZoneCounts(),catCounts=appCatCounts(appZone);
+ const inZone=a=>appState(a).zone===appZone;
+ const match=a=>(!appQ||(a[1]+a[3]+a[2]).toLowerCase().includes(appQ));
+ const card=a=>{const st=appState(a);
+  return `<div class="app-card tap-card" tabindex="0" role="button" data-app-id="${a[0]}" aria-label="${esc(a[1])}，${esc(st.label)}，查看详情" onclick="openAppDetail('${a[0]}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openAppDetail('${a[0]}')}">${appIcon(a)}<div class="tx"><b>${esc(a[1])}</b><small>${esc(a[3])}</small></div><span class="vault-badge ${st.conn?"ok":st.zone==="attention"?"attn":""}">${esc(st.label)}</span><button class="chip tap-main" onclick="event.stopPropagation();openAppDetail('${a[0]}')">${st.conn?"管理":st.zone==="attention"?"处理":"详情"}</button></div>`};
+ const zones=[["discover","发现"],["connected","已连接"],["attention","需要处理"]];
+ const head=`<div class="set-row" style="max-width:980px"><div class="tx"><b>共 ${APPS.length} 个应用 · 已连接 ${counts.connected} · 需要处理 ${counts.attention}</b><small>${LIVE?(liveApps.error?"后端连接中心读取失败："+esc(liveApps.error):liveApps.loaded?"状态来自后端连接中心":"正在读取后端连接中心…"):"原型模式未连接真实账号，状态不冒充已连接"}</small></div></div>
+ <div class="app-zones" role="tablist" aria-label="应用中心三区">${zones.map(z=>`<button class="app-zone ${appZone===z[0]?"on":""}" role="tab" aria-selected="${appZone===z[0]}" data-app-zone="${z[0]}" onclick="setAppZone('${z[0]}')">${z[1]}<span class="cnt">${counts[z[0]]}</span></button>`).join("")}</div>
+ <input class="app-search" placeholder="在当前区搜索应用" value="${esc(appQ)}" oninput="appQ=this.value.toLowerCase();renderApps(true)">
+ <div class="app-cats"><button class="app-cat ${appCat==="全部"?"on on-all":""}" aria-pressed="${appCat==="全部"}" onclick="selectAppCat('全部')">全部<span class="cnt">${counts[appZone]}</span></button>${appCats().map(c=>`<button class="app-cat ${c===appCat?"on":""}" aria-pressed="${c===appCat}" data-app-cat="${esc(c)}" onclick="selectAppCat('${c}')">${esc(c)}<span class="cnt">${catCounts.get(c)||0}</span></button>`).join("")}</div>`;
  const foot=`<div style="text-align:center;margin:22px 0"><button class="chip" onclick="openCustomConnector()">＋ 添加自定义连接器</button></div>`;
- const extra=allocCenterHTML()+testFieldHTML();
- if(appQ)return head+extra+(list.length?`<div class="app-sec-h"><div class="k">搜索结果 · ${list.length}</div></div><div class="app-grid">${list.map(card).join("")}</div>`:`<p class="sub">没有匹配的应用</p>`)+foot;
- if(appPage){const items=appPage==="rec"?rec:APPS.filter(a=>a[2]===appPage);const title=appPage==="rec"?"为你推荐":appPage;
-  return head+extra+`<div class="app-sec-h"><button class="app-more" onclick="closeAppPage()">‹ 返回</button><div class="k">${esc(title)} · ${items.length}</div><span></span></div><div class="app-grid">${items.map(card).join("")}</div>`+foot}
- const recShown=new Set(rec.slice(0,6).map(a=>a[0])); /* logic12-10: 分类区预览排除推荐区已展示,查看全部/分类页仍看全部 */
- return head+extra+sec("rec","为你推荐",rec,6)+APP_CATS.slice(1).map(c=>{const all=APPS.filter(a=>a[2]===c);return sec(c,c,all.filter(a=>!recShown.has(a[0])),2,all.length)}).join("")+foot}
-
-function openCustomConnector(){$("#modal").innerHTML=`<h3>添加自定义连接器</h3><p class="sub">连接 MCP 服务。保存到后端，默认不启用，启用前先检查来源。</p>
+ const grid=items=>items.length?`<div class="app-grid">${items.map(card).join("")}</div>`:"";
+ const empty={discover:"这一区暂无应用",connected:"还没有已连接的应用。去「发现」连接，连接状态以真实后端为准。",attention:"没有需要处理的应用。凭证失效、授权过期或连接异常会出现在这里。"};
+ if(appQ){const list=APPS.filter(a=>inZone(a)&&match(a));
+  return head+(list.length?`<div class="app-sec-h"><div class="k">搜索结果 · ${list.length}</div></div>`+grid(list):`<p class="sub">当前区没有匹配的应用</p>`)+foot}
+ if(appPage){const items=appPage==="rec"?APPS.filter(a=>a[5]&&inZone(a)):APPS.filter(a=>a[2]===appPage&&inZone(a));
+  const title=appPage==="rec"?"智能推荐":appPage;
+  return head+`<div class="app-sec-h"><button class="app-more" onclick="closeAppPage()">‹ 返回</button><div class="k">${esc(title)} · ${items.length}</div><span></span></div>`+(items.length?grid(items):`<p class="sub">${empty[appZone]}</p>`)+foot}
+ if(appZone!=="discover"){const items=APPS.filter(inZone);
+  const banner=appZone==="attention"&&LIVE&&liveApps.error?`<p class="sub">后端连接中心读取失败：${esc(liveApps.error)}。以下状态可能不完整，未冒充正常。</p>`:"";
+  return head+banner+allocCenterHTML()+testFieldHTML()+(items.length?grid(items):`<p class="sub">${empty[appZone]}</p>`)+foot}
+ const rec=APPS.filter(a=>a[5]&&inZone(a)&&!recDismissed.has(a[0]));
+ const recSec=rec.length?`<div class="app-sec-h" data-app-head="rec"><div class="k">智能推荐 · ${rec.length}</div></div>
+  <p class="rec-note">按常用工作流推荐。推荐不会自动连接或授权，点「确认」后打开详情，由你决定是否连接；「暂不」后不再推荐。</p>
+  <div class="app-grid" data-app-sec="rec">${rec.map(a=>{const st=appState(a);
+   return `<div class="app-card" data-rec-id="${a[0]}">${appIcon(a)}<div class="tx"><b>${esc(a[1])}</b><small>${esc(a[3])}</small></div><span class="vault-badge">${esc(st.label)}</span><button class="chip" onclick="dismissRec('${a[0]}')">暂不</button><button class="chip primary" onclick="confirmRec('${a[0]}')">确认</button></div>`}).join("")}</div>`:"";
+ const recShown=new Set(rec.map(a=>a[0]));
+ const sec=(c)=>{const all=APPS.filter(a=>a[2]===c&&inZone(a));const shown=all.filter(a=>!recShown.has(a[0])).slice(0,2);
+  if(!all.length)return"";
+  return `<div class="app-sec-h" data-app-head="${esc(c)}"><div class="k">${esc(c)} · ${all.length}</div>${all.length>shown.length?`<button class="app-more" onclick="openAppPage('${c}')">查看全部</button>`:""}</div>`+grid(shown)};
+ return head+allocCenterHTML()+testFieldHTML()+recSec+appCats().map(sec).join("")+foot}
+/* Skills / Tools 独立详情(点卡片进详情,不再只 toast) */
+function openSkillDetail(name){skillDetail=name;renderSkills();requestAnimationFrame(appScrollTop)}
+function closeSkillDetail(){skillDetail=null;renderSkills();requestAnimationFrame(appScrollTop)}
+function skillDetailHTML(name){const all=[...BUILTIN_SKILLS,...customSkills()];const x=all.find(s=>s[0]===name);
+ const ap=(LIVE?liveDrafts.approved:[]).find(s=>s.name===name);
+ if(!x&&!ap)return"";
+ const cat=x?x[1]:"自写技能",desc=x?x[2]:(ap.description||"已批准注册");
+ const row=(k,v)=>`<div class="set-row"><div class="tx"><b>${esc(k)}</b><small>${v}</small></div></div>`;
+ return `<div class="app-sec-h"><button class="app-more" onclick="closeSkillDetail()">‹ 返回 Skills</button><span></span></div>
+ <div class="detail-head"><div class="tx"><h3>${esc(name)}</h3><small>${esc(cat)} · ${esc(desc)}</small></div><span class="vault-badge ok">默认可用</span>
+ <button class="chip" onclick="mentionTextInChat(${jsArg("@"+name+" ")})">在聊天中 @ 调用</button></div>
+ <div class="detail-body"><div class="card"><div class="k">概览</div>${row("分类",esc(cat))}${row("说明",esc(desc))}${row("可用范围","员工默认可用，可在员工高级设置里关个别")}${row("来源",ap&&!x?"员工自写、已批准注册（后端）":x&&customSkills().some(s=>s[0]===name)?"自定义技能（本机登记）":"内置技能")}</div></div>`}
+function openToolDetail(name){toolDetail=name;renderTools();requestAnimationFrame(appScrollTop)}
+function closeToolDetail(){toolDetail=null;renderTools();requestAnimationFrame(appScrollTop)}
+function toolDetailHTML(name){const x=allTools().find(s=>s[0]===name);if(!x)return"";
+ const on=LIVE&&x[6],label=on?"默认可用":LIVE?"未接通":"未接通 · 原型";
+ const row=(k,v)=>`<div class="set-row"><div class="tx"><b>${esc(k)}</b><small>${v}</small></div></div>`;
+ return `<div class="app-sec-h"><button class="app-more" onclick="closeToolDetail()">‹ 返回工具</button><span></span></div>
+ <div class="detail-head"><div class="tx"><h3>${esc(x[0])}</h3><small>${esc(x[1])} · ${esc(x[2])}</small></div><span class="vault-badge ${on?"ok":""}">${label}</span>
+ <button class="chip" onclick="mentionTextInChat(${jsArg("@"+x[0]+" ")})">在聊天中 @ 调用</button></div>
+ <div class="detail-body"><div class="card"><div class="k">概览</div>${row("分类",esc(x[1]))}${row("说明",esc(x[2]))}${row("接通状态",on?"已接通，员工默认可用，可在员工高级设置里关个别":LIVE?"未接通：登记不等于可用，需后端真正接入":"原型模式未连后端，连接后才可用")}</div></div>`}
+/* 聊天 @应用:输入 @ 或点 @ 钮弹出选择器,已连接优先;未连接明示需先连接 */
+function mentionTextInChat(text){const mobile=document.body.classList.contains("mobile");
+ if(mobile){phShow(state.employees.length?"detail":"chat")}else show("chat");
+ const inp=$(mobile?"#phInput":"#input");if(!inp)return;
+ inp.value=(inp.value?inp.value.replace(/\s*$/," "):"")+text;inp.focus();
+ inp.dispatchEvent(new Event("input",{bubbles:true}))}
+function mentionAppInChat(id){const a=APPS.find(x=>x[0]===id);if(!a)return;const st=appState(a);
+ mentionTextInChat("@"+a[1]+" ");
+ if(!st.conn)toast("「"+a[1]+"」尚未连接（"+st.label+"）：先在应用中心连接，员工才能真正调用")}
+function atCandidates(q){const rank=a=>appState(a).conn?0:a[5]?1:2;
+ return APPS.filter(a=>!q||(a[1]+a[3]+a[2]).toLowerCase().includes(q))
+  .sort((x,y)=>rank(x)-rank(y)).slice(0,8)}
+function closeAtPop(){document.querySelectorAll(".at-pop").forEach(e=>e.remove())}
+function showAtPop(inp,q){closeAtPop();const wrap=inp.closest(".comp-in");if(!wrap)return;
+ const items=atCandidates(q);const pop=document.createElement("div");pop.className="at-pop";pop.setAttribute("role","listbox");
+ pop.innerHTML=`<div class="at-h">@ 调用应用（已连接优先，未连接需先在应用中心连接）</div>`+
+  (items.length?items.map(a=>{const st=appState(a);
+   return `<button type="button" class="at-item" role="option" data-at-app="${a[0]}" onclick="pickMention('${inp.id}','${a[0]}')">${appIcon(a)}<span class="tx"><b>${esc(a[1])}</b><small>${esc(a[3])}</small></span><span class="vault-badge ${st.conn?"ok":st.zone==="attention"?"attn":""}">${esc(st.label)}</span></button>`}).join("")
+  :`<div class="at-h">没有匹配的应用</div>`);
+ wrap.appendChild(pop)}
+function openAtPicker(inputId){const inp=document.getElementById(inputId);if(!inp)return;
+ if(!/(^|\s)@[^\s@]*$/.test(inp.value))inp.value+=(inp.value&&!/\s$/.test(inp.value)?" ":"")+"@";
+ inp.focus();showAtPop(inp,"");
+ if(LIVE&&!liveApps.loaded)liveLoadApps().then(()=>{if(document.querySelector(".at-pop"))showAtPop(inp,"")})}
+function pickMention(inputId,id){const inp=document.getElementById(inputId),a=APPS.find(x=>x[0]===id);if(!inp||!a)return;
+ inp.value=inp.value.replace(/@[^\s@]*$/,"@"+a[1]+" ");closeAtPop();inp.focus();
+ const st=appState(a);if(!st.conn)toast("「"+a[1]+"」尚未连接（"+st.label+"）：先在应用中心连接，员工才能真正调用")}
+document.addEventListener("input",e=>{const inp=e.target;
+ if(!inp||(inp.id!=="input"&&inp.id!=="phInput"))return;
+ const m=/(^|\s)@([^\s@]*)$/.exec(inp.value);
+ if(m)showAtPop(inp,m[2].toLowerCase());else closeAtPop()});
+document.addEventListener("keydown",e=>{if(e.key==="Escape")closeAtPop()});
+document.addEventListener("click",e=>{if(!e.target.closest(".comp-in"))closeAtPop()});function openCustomConnector(){$("#modal").innerHTML=`<h3>添加自定义连接器</h3><p class="sub">连接 MCP 服务。保存到后端，默认不启用，启用前先检查来源。</p>
 <label class="fld">名称<input id="ccName" placeholder="例如 my-tools" maxlength="64"></label>
 <label class="fld">连接方式<select id="ccTransport" onchange="document.querySelectorAll('.cc-http').forEach(e=>e.style.display=this.value==='stdio'?'none':'');document.querySelectorAll('.cc-stdio').forEach(e=>e.style.display=this.value==='stdio'?'':'none')"><option value="http">远程 MCP 地址</option><option value="stdio">本机命令</option></select></label>
 <label class="fld cc-http">MCP 地址<input id="ccUrl" placeholder="https://example.com/mcp"></label>
@@ -2898,12 +3082,12 @@ async function liveDecideDraft(id,ok){if(liveDrafts.busyId)return;liveDrafts.bus
  try{await JarvisAdapter.decideSkillDraft(id,ok);toast(ok?"草稿已批准，技能已注册，员工默认可用":"草稿已拒绝，留痕不启用");
   liveDrafts.busyId="";await liveLoadDrafts(true);if(typeof liveRefreshApprovals==="function")liveRefreshApprovals(false);
  }catch(e){liveDrafts.busyId="";toastErr("草稿处置失败",e);renderSkills()}}
-function skillsHTML(){const all=[...BUILTIN_SKILLS,...customSkills()];const list=all.filter(x=>(skillCat==="全部"||x[1]===skillCat)&&(!skillQ||(x[0]+x[1]+x[2]).toLowerCase().includes(skillQ)));
- const approvedCards=(LIVE?liveDrafts.approved:[]).filter(s=>!all.some(x=>x[0]===s.name)&&(!skillQ||String(s.name+" "+(s.description||"")).toLowerCase().includes(skillQ))).map(s=>`<div class="app-card tap-card" tabindex="0" role="button" aria-label="${esc(s.name)}，自写技能，默认可用，查看说明" data-toast="${esc(s.name)}：自写技能 · ${esc(s.description||"已批准注册")}（默认可用，员工高级设置里可关）"><div class="tx"><b>${esc(s.name)}</b><small>自写技能 · ${esc(s.description||"已批准注册")}</small></div><span class="vault-badge ok">默认可用</span></div>`).join("");
+function skillsHTML(){if(skillDetail){const d=skillDetailHTML(skillDetail);if(d)return d;skillDetail=null}const all=[...BUILTIN_SKILLS,...customSkills()];const list=all.filter(x=>(skillCat==="全部"||x[1]===skillCat)&&(!skillQ||(x[0]+x[1]+x[2]).toLowerCase().includes(skillQ)));
+ const approvedCards=(LIVE?liveDrafts.approved:[]).filter(s=>!all.some(x=>x[0]===s.name)&&(!skillQ||String(s.name+" "+(s.description||"")).toLowerCase().includes(skillQ))).map(s=>`<div class="app-card tap-card" tabindex="0" role="button" aria-label="${esc(s.name)}，自写技能，默认可用，查看说明" data-skill-id="${esc(s.name)}" onclick="openSkillDetail(${jsArg(s.name)})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openSkillDetail(${jsArg(s.name)})}" data-toast="${esc(s.name)}：自写技能 · ${esc(s.description||"已批准注册")}（默认可用，员工高级设置里可关）"><div class="tx"><b>${esc(s.name)}</b><small>自写技能 · ${esc(s.description||"已批准注册")}</small></div><span class="vault-badge ok">默认可用</span></div>`).join("");
  return draftSectionHTML()+`<div class="set-row" style="max-width:980px"><div class="tx"><b>共 ${all.length+(LIVE?liveDrafts.approved.filter(s=>!all.some(x=>x[0]===s.name)).length:0)} 个技能</b><small>新加的技能自动出现在员工高级设置，默认可用</small></div><button class="chip primary" onclick="openAddSkill()">＋ 添加技能</button></div>
  <input class="app-search" placeholder="搜索技能" value="${esc(skillQ)}" oninput="skillQ=this.value.toLowerCase();renderSkills(true)">
- <div class="app-cats">${SKILL_CATS.map(c=>`<button class="app-cat ${c===skillCat?(c==="全部"?"on on-all":"on"):""}" aria-pressed="${c===skillCat}" onclick="skillCat='${c}';renderSkills()">${c}</button>`).join("")}</div>
- ${(list.length||approvedCards)?`<div class="app-grid">${list.map((x,xi)=>`<div class="app-card tap-card" tabindex="0" role="button" aria-label="${esc(x[0])}，${esc(x[1])}，默认可用，查看说明" data-toast="${esc(x[0])}：${esc(x[1])} · ${esc(x[2])}（默认可用，员工高级设置里可关）">${SKILL_MASCOT[x[0]]!=null?mascotIco(x[0],SKILL_MASCOT,xi):autoMascotIco(x[0],x[1],"skill",x[3])}<div class="tx"><b>${esc(x[0])}</b><small>${esc(x[1])} · ${esc(x[2])}</small></div><span class="vault-badge ok">默认可用</span></div>`).join("")}${approvedCards}</div>`:`<p class="sub">没有匹配的技能</p>`}`}
+ <div class="app-cats">${SKILL_CATS.map(c=>`<button class="app-cat ${c===skillCat?(c==="全部"?"on on-all":"on"):""}" aria-pressed="${c===skillCat}" onclick="skillCat='${c}';renderSkills()">${c}<span class="cnt">${c==="全部"?all.length:all.filter(x=>x[1]===c).length}</span></button>`).join("")}</div>
+ ${(list.length||approvedCards)?`<div class="app-grid">${list.map((x,xi)=>`<div class="app-card tap-card" tabindex="0" role="button" aria-label="${esc(x[0])}，${esc(x[1])}，默认可用，查看详情" data-skill-id="${esc(x[0])}" onclick="openSkillDetail(${jsArg(x[0])})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openSkillDetail(${jsArg(x[0])})}" data-toast="${esc(x[0])}：${esc(x[1])} · ${esc(x[2])}（默认可用，员工高级设置里可关）">${SKILL_MASCOT[x[0]]!=null?mascotIco(x[0],SKILL_MASCOT,xi):autoMascotIco(x[0],x[1],"skill",x[3])}<div class="tx"><b>${esc(x[0])}</b><small>${esc(x[1])} · ${esc(x[2])}</small></div><span class="vault-badge ok">默认可用</span></div>`).join("")}${approvedCards}</div>`:`<p class="sub">没有匹配的技能</p>`}`}
 function renderSkills(keepFocus){if(LIVE&&!liveDrafts.loaded&&!liveDrafts.loading)liveLoadDrafts(false);const h=skillsHTML();const _t=document.body.classList.contains("mobile")?$("#phSkills"):$("#skillsWrap");if(_t)_t.innerHTML=h;
  if(keepFocus){const inp=document.querySelector(document.body.classList.contains("mobile")?"#phSkills .app-search":"#skillsWrap .app-search");if(inp){inp.focus();inp.setSelectionRange(inp.value.length,inp.value.length)}}}
 /* 工具:员工干活的手段;与 Skills(本事)/连接应用(账号)并列,新工具接入后自动出现 */
@@ -2916,10 +3100,10 @@ const TOOLS=[
  ["终端","本机","命令行执行，审批后才跑","#ececec","#555049",'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M12 15h5"/>',0]];
 function customTools(){return _tupleList(lsLoadJSON("jarvis-custom-tools",Array.isArray),7)}
 function allTools(){return [...TOOLS,...customTools()]}
-function toolsHTML(){const list=allTools().filter(x=>!toolQ||(x[0]+x[1]+x[2]).toLowerCase().includes(toolQ));
+function toolsHTML(){if(toolDetail){const d=toolDetailHTML(toolDetail);if(d)return d;toolDetail=null}const list=allTools().filter(x=>!toolQ||(x[0]+x[1]+x[2]).toLowerCase().includes(toolQ));
  return `<div class="set-row" style="max-width:980px"><div class="tx"><b>共 ${allTools().length} 个工具</b><small>${LIVE?"已接通的工具员工默认可用；新工具需后端接入后才可用，登记不等于可用":"原型模式未连后端：工具全部未接通，连接后端后才可用"}</small></div><button class="chip primary" onclick="openAddTool()">＋ 接入工具</button></div>
  <input class="app-search" placeholder="搜索工具" value="${esc(toolQ)}" oninput="toolQ=this.value.toLowerCase();renderTools(true)">
- ${list.length?`<div class="app-grid">${list.map((x,xi)=>`<div class="app-card tap-card" tabindex="0" role="button" aria-label="${esc(x[0])}，${esc(x[1])}，${LIVE&&x[6]?"默认可用":LIVE?"未接通":"未接通·原型"}，查看说明" data-toast="${esc(x[0])}：${esc(x[1])} · ${esc(x[2])}（${LIVE&&x[6]?"已接通，员工默认可用":LIVE?"未接通，登记不等于可用，需后端真正接入":"未接通·原型：原型模式未连后端，连接后才可用"}）">${TOOL_MASCOT[x[0]]!=null?mascotIco(x[0],TOOL_MASCOT,xi):autoMascotIco(x[0],x[1],"tool",x[7])}<div class="tx"><b>${esc(x[0])}</b><small>${esc(x[1])} · ${esc(x[2])}</small></div><span class="vault-badge ${LIVE&&x[6]?"ok":""}">${LIVE&&x[6]?"默认可用":LIVE?"未接通":"未接通·原型"}</span></div>`).join("")}</div>`:`<p class="sub">没有匹配的工具</p>`}`}
+ ${list.length?`<div class="app-grid">${list.map((x,xi)=>`<div class="app-card tap-card" tabindex="0" role="button" aria-label="${esc(x[0])}，${esc(x[1])}，${LIVE&&x[6]?"默认可用":LIVE?"未接通":"未接通·原型"}，查看详情" data-tool-id="${esc(x[0])}" onclick="openToolDetail(${jsArg(x[0])})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openToolDetail(${jsArg(x[0])})}" data-toast="${esc(x[0])}：${esc(x[1])} · ${esc(x[2])}（${LIVE&&x[6]?"已接通，员工默认可用":LIVE?"未接通，登记不等于可用，需后端真正接入":"未接通·原型：原型模式未连后端，连接后才可用"}）">${TOOL_MASCOT[x[0]]!=null?mascotIco(x[0],TOOL_MASCOT,xi):autoMascotIco(x[0],x[1],"tool",x[7])}<div class="tx"><b>${esc(x[0])}</b><small>${esc(x[1])} · ${esc(x[2])}</small></div><span class="vault-badge ${LIVE&&x[6]?"ok":""}">${LIVE&&x[6]?"默认可用":LIVE?"未接通":"未接通·原型"}</span></div>`).join("")}</div>`:`<p class="sub">没有匹配的工具</p>`}`}
 function renderTools(keepFocus){const h=toolsHTML();const _t=document.body.classList.contains("mobile")?$("#phTools"):$("#toolsWrap");if(_t)_t.innerHTML=h;
  if(keepFocus){const inp=document.querySelector(document.body.classList.contains("mobile")?"#phTools .app-search":"#toolsWrap .app-search");if(inp){inp.focus();inp.setSelectionRange(inp.value.length,inp.value.length)}}}
 function openAddSkill(){icoSeed=0;$("#modal").innerHTML=`<h3>添加技能</h3><p class="sub">加好后员工默认可用，可在高级设置关个别。</p>
