@@ -248,7 +248,18 @@ def _load_entry(store, entry_id: str) -> Optional[Dict[str, Any]]:
             status_code=500,
             detail={"code": "vault_entry_corrupt", "message": f"凭据条目损坏：{entry_id}"},
         ) from exc
-    if not isinstance(entry, dict) or entry.get("id") != entry_id:
+    # 形状校验：未知 type / fields 非 dict / 时间戳非 str 等损坏形状
+    # 在此统一判 corrupt，而不是让 _public_view/排序抛 KeyError/
+    # AttributeError/TypeError 把整个列表打成无码 500。
+    if (
+        not isinstance(entry, dict)
+        or entry.get("id") != entry_id
+        or entry.get("type") not in FIELD_SPECS
+        or not isinstance(entry.get("fields"), dict)
+        or not isinstance(entry.get("label", ""), str)
+        or not isinstance(entry.get("created_at", ""), str)
+        or not isinstance(entry.get("updated_at", ""), str)
+    ):
         raise HTTPException(
             status_code=500,
             detail={"code": "vault_entry_corrupt", "message": f"凭据条目损坏：{entry_id}"},
@@ -256,15 +267,29 @@ def _load_entry(store, entry_id: str) -> Optional[Dict[str, Any]]:
     return entry
 
 
-def _list_entries(store) -> List[Dict[str, Any]]:
+def _list_entries(store, corrupt_ids: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+    """列条目；单条损坏隔离跳过并（给了 corrupt_ids 时）明示其 id，
+    不拖垮其余完好条目，也不静默隐藏。后端整体不可读
+    （SecretBackendUnavailable）仍上抛 fail-closed，不冒充空列表。"""
     entries: List[Dict[str, Any]] = []
     for name in store.list():
         if not name.startswith(STORE_PREFIX):
             continue
-        entry = _load_entry(store, name[len(STORE_PREFIX):])
+        entry_id = name[len(STORE_PREFIX):]
+        try:
+            entry = _load_entry(store, entry_id)
+        except HTTPException as exc:
+            detail = exc.detail if isinstance(exc.detail, dict) else {}
+            if detail.get("code") != "vault_entry_corrupt":
+                raise
+            if corrupt_ids is not None:
+                corrupt_ids.append(entry_id)
+            continue
         if entry is not None:
             entries.append(entry)
-    entries.sort(key=lambda e: (e.get("created_at", ""), e.get("id", "")), reverse=True)
+    entries.sort(
+        key=lambda e: (str(e.get("created_at", "")), str(e.get("id", ""))),
+        reverse=True)
     return entries
 
 
@@ -833,11 +858,13 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         _require_owner(viewer)
         _check_space_query(space_id)
         store = _store_or_503(); _require_unlocked(store)
-        entries = [e for e in _list_entries(store)
+        corrupt_ids: List[str] = []
+        entries = [e for e in _list_entries(store, corrupt_ids)
                    if _visible_to_space(e, space_id)]
         return {"kind": "jarvis.vault.export.v1", "masked": True,
                 "entries": [_public_view(e, full=False) for e in entries],
-                "total": len(entries)}
+                "total": len(entries),
+                "corrupt_entry_ids": corrupt_ids}
 
     @router.get("/entries")
     def list_entries(
@@ -858,7 +885,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             )
         store = _store_or_503()
         _require_unlocked(store)
-        entries = [e for e in _list_entries(store)
+        corrupt_ids: List[str] = []
+        entries = [e for e in _list_entries(store, corrupt_ids)
                    if _visible_to_space(e, space_id)]
         if q.strip():
             needle = q.strip().lower()
@@ -871,6 +899,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         return {
             "entries": [_public_view(e, full=False) for e in entries],
             "total": len(entries),
+            "corrupt_entry_ids": corrupt_ids,
         }
 
     @router.post("/entries", status_code=201)

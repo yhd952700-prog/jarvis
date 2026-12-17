@@ -850,6 +850,8 @@ class RoutineStore:
         return self.update_routine(routine_id, **fields)
 
     def verify_webhook_secret(self, routine_id: str, secret: str) -> bool:
+        if not isinstance(secret, str) or not secret:
+            return False
         with self._lock:
             row = self._conn.execute(
                 "SELECT webhook_secret_hash FROM routines WHERE routine_id=?",
