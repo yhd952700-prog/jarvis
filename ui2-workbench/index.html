@@ -2522,7 +2522,11 @@ function capText(caps){const ks=Object.keys(caps||{}).filter(k=>caps[k]);return 
 async function liveRefreshModelHub(){await liveLoadModelHub(true);toast(liveMH.error?"模型面板刷新失败："+liveMH.error:"模型面板已刷新（后端真数据）")} /* F2 手机刷新入口 */
 async function liveLoadModelHub(force){if(!LIVE)return;if(liveMH.loading||(liveMH.loaded&&!force)){renderModels();return} /* F1: 已加载也渲染,桌面模型面板不空白 */
  liveMH.loading=true;
- try{const d=await JarvisAdapter.loadModelHub(curSpaceId());liveMH={...liveMH,...d,loaded:true,loading:false,error:""}}
+ try{const d=await JarvisAdapter.loadModelHub(curSpaceId());liveMH={...liveMH,...d,loaded:true,loading:false,error:""};
+  /* r4 connect-live 真网关复测缺陷：启动横幅「尚未连接模型」只在 liveBoot
+     按 needsModelSetup 写一次，保存连接设默认后不刷新、与供应商卡自相矛盾。
+     模型面板每次真加载后若已有全局默认，去掉横幅的未连接后缀。 */
+  const _bt=$("#liveBannerText");if(_bt&&liveMH.globalDefault&&liveMH.globalDefault.model)_bt.textContent=_bt.textContent.replace(/ · 尚未连接模型，去「连接模型」添加$/,"")}
  catch(e){liveMH.loading=false;liveMH.error=JarvisAdapter.errorText(e)}
  renderModels();renderAll()}
 function liveProviderModels(pid){return liveMH.models.filter(m=>m.providerId===pid)}
