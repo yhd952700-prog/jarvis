@@ -1275,9 +1275,12 @@ class AuditStore:
                         # commit is a transport detail, semantics unchanged.
                         kind="log_event",
                         # Every caller in the batch fails with this
-                        # transaction; failure accounting is per caller
-                        # even though the durable alert is one line.
-                        affected_writes=len(batch))
+                        # transaction, and each caller gets its OWN
+                        # durable alert line (one descriptor per queued
+                        # log_event request), so the loss stays
+                        # traceable per caller/event after process death.
+                        callers=[self._alert_caller([it["event"]])
+                                 for it in batch])
                 except BaseException as exc:  # noqa: BLE001 - fan out below
                     error = exc
                 for it in batch:
@@ -1292,6 +1295,7 @@ class AuditStore:
                 # inherited by the next batch's callers.
         finally:
             self._gc_local.leader = False
+            stranded_failed: list = []
             with self._gc_cond:
                 # Never strand waiters: if we exit with a queue and no
                 # leader (exception path), hand leadership to a waiter by
@@ -1299,11 +1303,29 @@ class AuditStore:
                 # so wake everyone with an error instead of hanging.
                 if self._gc_queue and not self._gc_leader_active:
                     stranded, self._gc_queue = self._gc_queue, []
+                    newly_failed = []
                     for it in stranded:
                         if it["error"] is None:
                             it["error"] = RuntimeError(
                                 "audit group-commit leader exited")
+                            newly_failed.append(it)
                         it["done"].set()
+                    stranded_failed = newly_failed
+            if stranded_failed:
+                # These callers fail without a transaction ever running,
+                # so no _log_event_batch_locked failure path records
+                # them: without this, their loss would be in-memory
+                # only (health via log_event) with no durable
+                # per-caller alert. Items that already carried an
+                # error were recorded by their own batch -- never twice.
+                # Recorded outside _gc_cond: alert file IO must not
+                # block enqueueing callers behind the queue lock.
+                record_audit_failure(
+                    self._db_path, kind="log_event",
+                    error=stranded_failed[0]["error"],
+                    callers=[self._alert_caller([it["event"]])
+                             for it in stranded_failed],
+                    events=len(stranded_failed))
 
     def _log_event_locked(
         self,
@@ -1326,8 +1348,52 @@ class AuditStore:
             # failure so operators can observe "Evidence=missing" via
             # audit_stats() / /v1/ready, then re-raise so the *caller's* own
             # policy (allow-and-swallow for LOW, or block for critical) decides.
-            record_audit_failure(self._db_path, kind="log_event", error=exc)
+            # One caller, one alert line. The event object is built inside
+            # the attempt, so the descriptor is built from the request
+            # parameters (no event_id on this path; correlation/principal/
+            # type still trace the lost write). ``details`` never enters
+            # the alert line.
+            record_audit_failure(
+                self._db_path, kind="log_event", error=exc, events=1,
+                callers=[{
+                    "event_ids": [],
+                    "correlation_ids": [correlation_id] if correlation_id else [],
+                    "principal_ids": [principal_id],
+                    "event_types": [event_type.value],
+                    "scopes": [scope.value],
+                    "outcomes": [outcome],
+                    "events": 1,
+                }])
             raise
+
+    @staticmethod
+    def _alert_caller(events: List[AuditEvent]) -> Dict[str, Any]:
+        """Per-caller descriptor for a durable failure-alert line.
+
+        Carries only traceability metadata (ids/type/scope/outcome) --
+        never ``details``, which is caller payload and stays out of the
+        alert file even though the stored copy is redacted. Lists are
+        de-duplicated in first-seen order; ``events`` keeps the true
+        count even where a list collapses repeats.
+        """
+        def uniq(values: List[Any]) -> List[Any]:
+            seen: set = set()
+            out: List[Any] = []
+            for value in values:
+                if value is not None and value not in seen:
+                    seen.add(value)
+                    out.append(value)
+            return out
+
+        return {
+            "event_ids": uniq([e.event_id for e in events]),
+            "correlation_ids": uniq([e.correlation_id for e in events]),
+            "principal_ids": uniq([e.principal_id for e in events]),
+            "event_types": uniq([e.event_type.value for e in events]),
+            "scopes": uniq([e.scope.value for e in events]),
+            "outcomes": uniq([e.outcome for e in events]),
+            "events": len(events),
+        }
 
     def _append_hash_alg(self) -> str:
         """本次追加应使用的哈希算法（并在首次调用时判定能否生成密钥）。"""
@@ -1546,7 +1612,8 @@ class AuditStore:
 
     def _log_event_batch_locked(
         self, events: List[AuditEvent], name: str = "_attempt_log_event_batch",
-        kind: str = "log_event_batch", affected_writes: int = 1,
+        kind: str = "log_event_batch",
+        callers: Optional[List[Dict[str, Any]]] = None,
     ) -> "AuditBatchResult":
         try:
             return self._write_with_retry(
@@ -1558,18 +1625,20 @@ class AuditStore:
             # ``kind`` names the caller-facing entry point (log_event via
             # group-commit vs the public log_event_batch), so operators
             # reading the durable alert file are not misled by the
-            # transport. Exactly one durable alert line per failed
-            # transaction -- writing one fsync'd line per caller during
-            # a disk-full failure storm would feed the failure -- but
-            # the line carries ``affected_writes`` (caller requests that
-            # failed with this transaction: len(batch) for group-commit,
-            # 1 for the single-caller public batch) and ``events``, and
-            # the global failure counter advances per affected caller,
-            # so neither durable nor in-memory accounting undercounts
-            # the loss the way a bare per-transaction +1 did.
+            # transport. One durable alert line PER CALLER that failed
+            # with this transaction (group-commit: one descriptor per
+            # queued log_event; public log_event_batch: the single
+            # caller, however many events it carried), each line
+            # traceable to that caller's event(s). All lines land in
+            # one write+fsync (see _write_audit_failure_alerts), so
+            # per-caller lines do not revive the fsync-storm concern
+            # that originally argued for a single line. The global
+            # failure counter advances per caller, matching write-health.
+            # Recorded only here, after retries are exhausted, so a
+            # retried attempt never duplicates a caller's line.
             record_audit_failure(
-                self._db_path, kind=kind, error=exc,
-                affected_writes=affected_writes, events=len(events))
+                self._db_path, kind=kind, error=exc, events=len(events),
+                callers=callers if callers else [self._alert_caller(events)])
             raise
 
     def _attempt_log_event_batch(self, events: List[AuditEvent]) -> "AuditBatchResult":
@@ -3593,10 +3662,54 @@ def _truncate_audit_failure_alerts(path: str) -> None:
         logger.warning("audit failure alert truncate failed (%s): %s", path, exc)
 
 
-def _write_audit_failure_alert(db_path: str, *, kind: str | None, error: BaseException | None,
-                               affected_writes: int = 1,
-                               events: int | None = None) -> None:
-    """Append one fsync'd JSON line per failed audit write.
+# Bounds on caller-descriptor lists in one alert line: a public batch can
+# carry arbitrarily many events, and the alert file is capped at 1MB, so
+# an unbounded id list would let one line evict every other caller's line
+# at truncate time. Truncation is explicit (``<key>_truncated`` counts
+# what was omitted), never silent.
+_ALERT_LIST_CAP = 1024
+_ALERT_STR_CAP = 256
+
+
+def _sanitize_alert_caller(caller: Any) -> Dict[str, Any]:
+    """Whitelist + redact + bound one caller descriptor for an alert line.
+
+    Only traceability metadata survives: ids, type, scope, outcome, event
+    count. Anything else a caller put in the descriptor (above all
+    ``details`` payload) is dropped. Principal/correlation strings pass
+    through ``redact_text`` (an email-shaped principal or a secret echoed
+    into a correlation id must not land in the alert file); ``event_ids``
+    are the trace key and are kept verbatim, length-capped.
+    """
+    if not isinstance(caller, dict):
+        caller = {}
+    out: Dict[str, Any] = {}
+    for key in ("event_ids", "correlation_ids", "principal_ids",
+                "event_types", "scopes", "outcomes"):
+        raw = caller.get(key) or []
+        if not isinstance(raw, (list, tuple)):
+            raw = [raw]
+        values = []
+        for value in raw[:_ALERT_LIST_CAP]:
+            text = str(value)[:_ALERT_STR_CAP]
+            if key in ("correlation_ids", "principal_ids"):
+                text = redact_text(text)
+            values.append(text)
+        out[key] = values
+        if len(raw) > _ALERT_LIST_CAP:
+            out[f"{key}_truncated"] = len(raw) - _ALERT_LIST_CAP
+    try:
+        out["events"] = max(0, int(caller.get("events") or 0))
+    except (TypeError, ValueError):
+        out["events"] = 0
+    return out
+
+
+def _write_audit_failure_alerts(db_path: str, *, kind: str | None,
+                                error: BaseException | None,
+                                callers: List[Dict[str, Any]],
+                                events: int | None = None) -> None:
+    """Append one fsync'd JSON line per failed caller, in ONE write.
 
     Charter decision 2: an audit write failure must be visible AFTER the
     process dies, not just in process memory. The alert file is the durable
@@ -3604,25 +3717,42 @@ def _write_audit_failure_alert(db_path: str, *, kind: str | None, error: BaseExc
     not be re-derived). It is capped at 1MB with tail-truncate: under a
     failure storm an unbounded alert file would itself eat the disk quota
     that caused the failure. If the alert write itself fails (disk full),
-    fall back to a stderr warning -- the in-memory counter still counts.
+    fall back to a stderr warning -- the in-memory counter still counts,
+    and the original write exception is never masked by alerting.
+
+    Per-caller lines share one ``batch_id``/``batch_affected_writes``/
+    ``batch_events`` and carry ``caller_index``; each line's own
+    ``affected_writes`` is 1, so summing that field over the whole file
+    still yields the total failed-caller count across both the old
+    single-line era (one line, affected_writes=N) and this one (N lines,
+    1 each). All lines are joined and written with a single flush+fsync:
+    per-caller traceability without one fsync per caller.
     """
     path = audit_failure_alerts_path(db_path)
-    record = {
-        "ts": time.time(),
-        "kind": kind,
-        "error": f"{type(error).__name__}: {error}" if error is not None else None,
-        "db_path": db_path,
-        # Caller requests that failed with this transaction (one alert
-        # line per failed transaction, never one per caller -- see
-        # _log_event_batch_locked). Older lines lack the field; readers
-        # must treat a missing value as 1.
-        "affected_writes": affected_writes,
-    }
-    if events is not None:
-        record["events"] = events
+    ts = time.time()
+    batch_id = uuid.uuid4().hex
+    error_text = (
+        redact_text(f"{type(error).__name__}: {error}")
+        if error is not None else None)
+    lines = []
+    for index, caller in enumerate(callers):
+        record = {
+            "ts": ts,
+            "kind": kind,
+            "error": error_text,
+            "db_path": db_path,
+            "affected_writes": 1,
+            "batch_affected_writes": len(callers),
+            "batch_id": batch_id,
+            "caller_index": index,
+            **_sanitize_alert_caller(caller),
+        }
+        if events is not None:
+            record["batch_events"] = events
+        lines.append(json.dumps(record, ensure_ascii=False))
     try:
         with open(path, "a", encoding="utf-8") as fh:
-            fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+            fh.write("\n".join(lines) + "\n")
             fh.flush()
             os.fsync(fh.fileno())
         if os.path.getsize(path) > _AUDIT_FAILURE_ALERT_MAX_BYTES:
@@ -3656,31 +3786,38 @@ def read_audit_failure_alerts(db_path: str, *, limit: int = 100) -> list[dict[st
 def record_audit_failure(db_path: str | None = None, *, kind: str | None = None,
                          error: BaseException | None = None,
                          affected_writes: int = 1,
-                         events: int | None = None) -> None:
+                         events: int | None = None,
+                         callers: List[Dict[str, Any]] | None = None) -> None:
     """Increment the global audit-failure counter (CRIT-1C / D17 LOW tier signal).
 
-    With ``db_path`` given, also append one fsync'd JSON line to the durable
-    alert file ``<db_path>.failures.log`` so the failure survives the process
+    With ``db_path`` given, also append durable JSON alert lines to
+    ``<db_path>.failures.log`` so the failure survives the process
     (in-memory-only was the gap: the counter died with the process and the
     #27-3 event loss left no trace at all). Callers without a database
     context (policy kernel) keep the old in-memory-only behaviour.
 
-    ``affected_writes`` is the number of caller write requests that failed
-    together (a group-commit batch fails every caller in it): the counter
-    advances by that many -- matching the per-caller write-health
-    ``failed`` count and the pre-group-commit one-failure-per-log_event
-    accounting -- while the durable alert stays a single line carrying
-    the count, so a failure storm cannot multiply fsync'd alert writes.
+    One alert line per failed caller: pass ``callers`` (one descriptor
+    per caller request that failed together -- see
+    ``AuditStore._alert_caller``) and the counter advances by
+    ``len(callers)``, matching the per-caller write-health ``failed``
+    count, with each line traceable to that caller's event(s). Without
+    descriptors, ``affected_writes`` caller lines with empty metadata
+    are written (legacy call sites pass the default 1 and are unchanged).
+    Alerting never raises: a failed alert write is logged, the counter
+    still counts, and the caller's original exception propagates.
     """
     global _audit_failure_total, _audit_failure_ever
-    affected = max(1, int(affected_writes))
+    if callers:
+        descriptors = list(callers)
+    else:
+        descriptors = [{} for _ in range(max(1, int(affected_writes)))]
     with _audit_failure_lock:
-        _audit_failure_total += affected
+        _audit_failure_total += len(descriptors)
         _audit_failure_ever = True
     if db_path:
-        _write_audit_failure_alert(
+        _write_audit_failure_alerts(
             db_path, kind=kind, error=error,
-            affected_writes=affected, events=events)
+            callers=descriptors, events=events)
 
 
 def get_audit_failure_count() -> int:
