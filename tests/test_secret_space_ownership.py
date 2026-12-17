@@ -22,6 +22,28 @@ from src.security.secret_store import InMemorySecretStore, LocalEncryptedSecretS
 
 CANARY = "canary-secret-value-9f3"
 
+@pytest.fixture(autouse=True)
+def _seed_real_spaces(tmp_path, monkeypatch):
+    """space-write-validate：归属写入校验 Space 真实存在，种真实
+    co-a/space-a、co-b/space-b（owner alice）供本文件假 id 用例。"""
+    from src.company_space import (
+        CompanySpaceStore, _reset_company_space_store)
+    db = str(tmp_path / "company_space.db")
+    monkeypatch.setenv("JARVIS_COMPANY_SPACE_DB", db)
+    _reset_company_space_store()
+    st = CompanySpaceStore(db)
+    for cid, sid in (("co-a", "space-a"), ("co-b", "space-b")):
+        st._conn.execute("INSERT INTO companies VALUES(?,?,?,?)",
+                         (cid, cid, "alice", 0))
+        st._conn.execute("INSERT INTO company_spaces VALUES(?,?,?,?)",
+                         (sid, cid, cid, 0))
+    st._conn.commit()
+    st.close()
+    _reset_company_space_store()
+    yield
+    _reset_company_space_store()
+
+
 
 # ---------------------------------------------------------------- core
 def test_core_space_binding_filter_and_legacy_label(tmp_path):

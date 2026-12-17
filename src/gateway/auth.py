@@ -317,6 +317,15 @@ def credential_ownership(record: Optional[Dict[str, Any]]):
         return {"space_id": "\x00corrupt-ownership"}
 
 
+def _assert_ownership_space(meta) -> None:
+    """归属写入 Space 存在校验：不存在 LookupError、company 配对
+    不一致 IsolationError；meta 空（global_legacy）放行。调用方
+    须在写事务/备份前调用，拒绝零落库。"""
+    if meta:
+        from src.company_space import assert_ownership_space_exists
+        assert_ownership_space_exists(meta)
+
+
 def describe_credential(record: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """Safe-to-display view. Never leaks salt/hash/plaintext; ownership
     is ids only, legacy labelled global_legacy/isolated=False."""
@@ -460,6 +469,7 @@ class SecretStore:
             return False
         from src.security.secret_store import normalize_ownership
         meta = normalize_ownership(ownership)
+        _assert_ownership_space(meta)
         with self._write_transaction():
             entries = self._read_entries(strict=True)
             if pid not in entries:
@@ -569,6 +579,8 @@ class SecretStore:
             bind = True
         else:
             meta, bind = None, False
+        if bind:
+            _assert_ownership_space(meta)
         # PBKDF2 很慢：在锁外算好，锁内只做短事务。
         record = hash_credential(secret, iterations=iterations)
         with self._write_transaction():
@@ -618,6 +630,10 @@ class SecretStore:
                 if meta is None:
                     record.pop("ownership", None)
                 else:
+                    # 恢复路径保留：备份包不含 company_space，Space
+                    # 可能尚未在本机重建；拒绝导入会锁死迁移/回滚。
+                    # 归属原样恢复（形态仍校验），登录省略 Space
+                    # 上下文仍可用，Owner 可事后改绑/解绑。
                     record["ownership"] = meta
             incoming[str(k)] = record
         if not incoming or not self.path:

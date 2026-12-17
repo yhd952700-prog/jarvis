@@ -26,6 +26,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from .account_context import AccountContext, require_account_principal
+from .space_guard import effective_space_scope
 from src.integrations.connections import connection_status, connection_statuses
 from src.integrations.github_digest import github_digest
 from src.integrations.google_workspace import (
@@ -338,6 +339,7 @@ def get_github_digest(
     from src.integrations.github_digest import is_github_configured
 
     center = get_center()
+    space_id = effective_space_scope(context, space_id)
     if not is_github_configured(center=center, space_id=space_id):
         raise HTTPException(
             status_code=409,
@@ -367,6 +369,7 @@ def search_notion_pages(
     from src.integrations.notion_connect import is_notion_configured, search_notion
 
     center = get_center()
+    space_id = effective_space_scope(context, space_id)
     if not is_notion_configured(center=center, space_id=space_id):
         raise HTTPException(
             status_code=409,
@@ -394,6 +397,7 @@ def get_notion_page_endpoint(
     from src.integrations.notion_connect import get_notion_page, is_notion_configured
 
     center = get_center()
+    space_id = effective_space_scope(context, space_id)
     if not is_notion_configured(center=center, space_id=space_id):
         raise HTTPException(
             status_code=409,
@@ -501,7 +505,8 @@ def send_slack(
     from src.integrations.slack_status import _default_client, is_slack_configured
 
     center = get_center()
-    if not is_slack_configured(center=center, space_id=body.space_id):
+    eff_space = effective_space_scope(context, body.space_id)
+    if not is_slack_configured(center=center, space_id=eff_space):
         raise HTTPException(
             status_code=409,
             detail={
@@ -518,7 +523,7 @@ def send_slack(
             },
         )
     try:
-        client = _default_client(center=center, space_id=body.space_id)
+        client = _default_client(center=center, space_id=eff_space)
     except RuntimeError as exc:
         raise _not_configured(exc) from exc
     try:
@@ -553,6 +558,7 @@ def list_slack_history(
     from src.integrations.slack_status import _default_client, is_slack_configured
 
     center = get_center()
+    space_id = effective_space_scope(context, space_id)
     if not is_slack_configured(center=center, space_id=space_id):
         raise HTTPException(
             status_code=409,
