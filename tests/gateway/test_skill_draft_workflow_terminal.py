@@ -238,7 +238,19 @@ def test_rate_limit_chain_flag_and_blocked(env, monkeypatch):
     _enable(env)
     monkeypatch.setenv("JARVIS_SKILL_DRAFT_AUTO_MAX_PER_HOUR", "1")
     assert _feed(env, _run("run-r1"))["status"] == "produced"
-    limited = _feed(env, _run("run-r2", name="库存盘点流程"))
+    # 不同证据才走限频；同证据（含改写）先合并去重、不占额度
+    # （见 test_skill_draft_rewrite_link）。
+    other_steps = [
+        {"step_id": "st-1", "node_id": "collect", "name": "盘点存量",
+         "status": "completed",
+         "outputs": {"summary": "盘点仓库存量并更新安全库存阈值表"}},
+        {"step_id": "st-2", "node_id": "check", "name": "核对账面",
+         "status": "failed", "outputs": {},
+         "error": "仓库存量与账面不一致，缺少出库记录"},
+    ]
+    limited = _feed(env, _run("run-r2", name="库存盘点流程",
+                              error="仓库存量与账面不一致，缺少出库记录"),
+                    other_steps)
     assert limited["status"] == "rate_limited"
 
     monkeypatch.setenv("JARVIS_SKILL_DRAFT_AUTO_MAX_PER_HOUR", "10")

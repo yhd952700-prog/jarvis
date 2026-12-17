@@ -192,6 +192,11 @@ def test_rate_limit_and_chain_flag_apply_to_review(env, monkeypatch):
     assert _feed(env, first)["status"] == "produced"
     second = _failed_goal("goal-r2")
     second["natural_language"] = "库存盘点"
+    # 不同证据才走限频；同证据（含改写）先合并去重、不占额度
+    # （见 test_skill_draft_rewrite_link）。
+    second["evaluation"]["summary"] = "盘点未完成：仓库存量与账面不一致"
+    second["tasks"][0]["result"] = "先导出仓库存量再按品类汇总"
+    second["tasks"][1]["error"] = "存量数字对不上，缺少出库记录"
     limited = _feed(env, second)
     assert limited["status"] == "rate_limited"
 
