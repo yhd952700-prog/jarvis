@@ -45,6 +45,11 @@ connection.* 被锁定拦截，审批未决须由审批队列重发 approval.req
   （与 blocked 的 queued 抑制区分）。无其他执行作用域时才显示 waiting。
   等输入（user_input.*，等 Hughes 回复/补信息）与等依赖
   （dependency.*，等材料/依赖满足）是两条锁定通道，互不解除。
+- 持久化（mascot-persist）：可选 event_sink 在每次 apply（生效或被拒）
+  后于锁内同步回调 (event, result)，供事件日志落盘；sink 异常隔离记入
+  sink_errors，不拖垮状态面。completed 截止与 updated_at 以事件时间戳
+  为准（emit 时即服务端 now），使日志重放确定性复现。重启恢复策略见
+  expire_transient_on_restore：锁定态保留，瞬时执行态过期回 idle。
 - 任务状态独立层 TaskStatus（queued/running/blocked/completed/failed/
   cancelled）：queued 不是员工状态，task.queued 不改变员工状态。
 - Collaborating 是 Working 的活动类型（snapshot.activity），不是第 14
@@ -488,6 +493,10 @@ class AvatarStateEngine:
     clock: 可注入逻辑时钟，返回秒（float）；缺省 time.time。
     completed_ttl_seconds: completed 瞬态存续秒数，到期回 idle。
     event_ttl_seconds: 可选；外部事件时间戳早于 now-ttl 视为过期丢弃。
+    event_sink: 可选；每次 apply 后锁内同步回调 (event, result)
+        （event 已补全 seq/时间戳），供持久化事件日志落盘。回调在
+        引擎锁内执行以保证落盘顺序与 seq 一致，须快且不得反调引擎
+        写方法；异常隔离记入 sink_errors。
     """
 
     def __init__(
@@ -495,6 +504,7 @@ class AvatarStateEngine:
         clock: Optional[Callable[[], float]] = None,
         completed_ttl_seconds: float = 3.0,
         event_ttl_seconds: Optional[float] = None,
+        event_sink: Callable[[Event, ApplyResult], None] | None = None,
     ) -> None:
         if completed_ttl_seconds < 0:
             raise ValueError("completed_ttl_seconds must be >= 0")
@@ -503,6 +513,7 @@ class AvatarStateEngine:
         self._clock = clock or time.time
         self._completed_ttl = float(completed_ttl_seconds)
         self._event_ttl = event_ttl_seconds
+        self._event_sink = event_sink
         self._lock = threading.RLock()
         self._agents: Dict[str, _Agent] = {}
         self._seen_event_ids = set()
@@ -510,6 +521,14 @@ class AvatarStateEngine:
         self._subscribers: Dict[int, Tuple[Optional[str], Subscriber]] = {}
         self._next_subscriber_id = 1
         self.callback_errors: List[Exception] = []
+        self.sink_errors: list[Exception] = []
+
+    def set_event_sink(
+        self, sink: Callable[[Event, ApplyResult], None] | None
+    ) -> None:
+        """挂/摘事件日志 sink（持久化层重放完成后再挂，避免重放重记）。"""
+        with self._lock:
+            self._event_sink = sink
 
     # ------------------------------------------------------------------ #
     # 写入
@@ -555,6 +574,13 @@ class AvatarStateEngine:
             notifications: List[_Notification] = []
             self._expire_all_locked(now, notifications)
             result = self._apply_locked(event, now, notifications)
+            if self._event_sink is not None:
+                # 锁内同步落盘：顺序与 seq 一致，进程被杀也不丢已
+                # 生效事件；失败隔离计数，不拖垮状态面/业务。
+                try:
+                    self._event_sink(result.event, result)
+                except Exception as exc:  # noqa: BLE001
+                    self.sink_errors.append(exc)
         self._dispatch(notifications)
         return result
 
@@ -623,16 +649,18 @@ class AvatarStateEngine:
         else:
             target = self._resolve_target(event, agent, scope_key)
             scope.state = target
+            # 截止以事件时间戳为准（emit 时即 now）：日志重放时
+            # 复现同一截止，不因重启时刻漂移（mascot-persist）。
             scope.completed_deadline = (
-                now + self._completed_ttl
+                event.timestamp + self._completed_ttl
                 if target is AvatarState.COMPLETED
                 else None
             )
             self._update_scope_detail(scope, event, target)
-        self._update_task_layer(agent, event, now)
+        self._update_task_layer(agent, event, event.timestamp)
         agent.last_seq = event.seq
         agent.last_event_id = event.event_id
-        agent.updated_at = now
+        agent.updated_at = event.timestamp
         snapshot = self._snapshot_locked(event.agent_id, agent)
         if self._signature_locked(agent) != before:
             notifications.append((snapshot, event))
@@ -1159,6 +1187,97 @@ class AvatarStateEngine:
                     for item in raw.get("tasks") or []
                 }
                 self._agents[str(agent_id)] = agent
+
+    def expire_transient_on_restore(
+        self, now: float | None = None
+    ) -> dict[str, int]:
+        """网关重启恢复策略（mascot-persist）：真状态不冒充。
+
+        - 锁定态（waiting_for_input/blocked/awaiting_approval/error/
+          paused）原样保留，只由各自解除事件退出，重启不丢；
+        - 瞬时执行态（listening/thinking/planning/working/
+          tool_running）随旧进程消亡，过期回 idle——执行上下文已
+          不在，继续显示「工作中」即假状态；真恢复的任务由生产者
+          重新发事件；
+        - completed 按绝对截止过期（未到期保留至到期）；
+        - 任务层 queued/running 且作用域未锁定的条目丢弃（否则
+          陈旧 running 会永久抑制 blocked 聚合）；blocked 任务与
+          锁定作用域的任务保留。offline/idle 保留。
+        幂等：重复调用结果一致。返回各类计数供日志/证据。
+        """
+        moment = float(self._clock()) if now is None else float(now)
+        counts = {
+            "locked_kept": 0,
+            "executing_expired": 0,
+            "completed_expired": 0,
+            "stale_tasks_dropped": 0,
+        }
+        with self._lock:
+            for agent in self._agents.values():
+                for scope in agent.scopes.values():
+                    if scope.state in LOCKED_STATES:
+                        counts["locked_kept"] += 1
+                    elif scope.state in EXECUTABLE_STATES:
+                        scope.state = AvatarState.IDLE
+                        scope.completed_deadline = None
+                        scope.detail = {}
+                        scope.activity = None
+                        counts["executing_expired"] += 1
+                    elif (
+                        scope.state is AvatarState.COMPLETED
+                        and scope.completed_deadline is not None
+                        and scope.completed_deadline <= moment
+                    ):
+                        scope.state = AvatarState.IDLE
+                        scope.completed_deadline = None
+                        counts["completed_expired"] += 1
+                stale = [
+                    task_id
+                    for task_id, task in agent.tasks.items()
+                    if task.status in (TaskStatus.QUEUED, TaskStatus.RUNNING)
+                    and not (
+                        agent.scopes.get(task_id) is not None
+                        and agent.scopes[task_id].state in LOCKED_STATES
+                    )
+                ]
+                for task_id in stale:
+                    del agent.tasks[task_id]
+                    counts["stale_tasks_dropped"] += 1
+        return counts
+
+    def prune_terminal(self, before_ts: float) -> int:
+        """过期清理：删 before_ts 前已终态的任务作用域+任务层条目。
+
+        只清作用域为 idle/completed 且任务 completed/failed/
+        cancelled 的条目；锁定态、执行态、员工级作用域、员工本身
+        （含 seq 高水位）永不清。返回清理的任务数。
+        """
+        terminal = (
+            TaskStatus.COMPLETED,
+            TaskStatus.FAILED,
+            TaskStatus.CANCELLED,
+        )
+        removed = 0
+        with self._lock:
+            for agent in self._agents.values():
+                doomed = []
+                for task_id, task in agent.tasks.items():
+                    if task.status not in terminal:
+                        continue
+                    if task.updated_at is None or task.updated_at >= before_ts:
+                        continue
+                    scope = agent.scopes.get(task_id)
+                    if scope is not None and scope.state not in (
+                        AvatarState.IDLE,
+                        AvatarState.COMPLETED,
+                    ):
+                        continue
+                    doomed.append(task_id)
+                for task_id in doomed:
+                    del agent.tasks[task_id]
+                    agent.scopes.pop(task_id, None)
+                    removed += 1
+        return removed
 
     # ------------------------------------------------------------------ #
     # 订阅

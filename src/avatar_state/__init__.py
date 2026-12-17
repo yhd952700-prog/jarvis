@@ -22,6 +22,7 @@ from .engine import (
     USER_INPUT_RECEIVED,
     USER_INPUT_REQUIRED,
 )
+from .persistence import AvatarStateStore, attach_persistence
 from .presentation import (
     COLLABORATING_BADGE,
     MASCOT_IDS,
@@ -54,4 +55,6 @@ __all__ = [
     "ApplyResult",
     "Snapshot",
     "AvatarStateEngine",
+    "AvatarStateStore",
+    "attach_persistence",
 ]

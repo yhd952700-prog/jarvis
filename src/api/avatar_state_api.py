@@ -168,6 +168,7 @@ def get_config(
         "adapters_attached": status["attached"],
         "adapter_stats": status["stats"],
         "sources": status["sources"],
+        "persistence": status.get("persistence"),
         "states": [
             {"state": state.value, "label_zh": STATE_LABELS_ZH[state]}
             for state in AvatarState
