@@ -699,8 +699,20 @@ const $=s=>document.querySelector(s);
 const KEY="jarvis-avatar-studio-employees-v1";
 let state={employees:[],chats:{jarvis:[]},archived:[]};
 try{const raw=localStorage.getItem(KEY);if(raw){const p=JSON.parse(raw);if(p&&Array.isArray(p.employees))state=p;}}catch(e){}
-state.chats=state.chats||{};state.archived=Array.isArray(state.archived)?state.archived:[]; /* legacy saves may lack fields */
-state.companies=Array.isArray(state.companies)?state.companies:[];state.curCompanyId=state.curCompanyId||"";
+/* 状态自愈(Hughes 2026-12-17 实拍空白):持久化条目损坏(null员工/空间、chats非数组)曾让加载抛错整页空白;
+   加载即清洗:只留结构完整的条目,坏条目丢弃,curCompanyId指向不存在空间则回全部空间,清洗后回写 */
+function sanitizeState(){
+ const isObj=x=>x&&typeof x==="object"&&!Array.isArray(x);
+ state.employees=(Array.isArray(state.employees)?state.employees:[]).filter(isObj);
+ state.archived=(Array.isArray(state.archived)?state.archived:[]).filter(isObj);
+ const seen=new Set();state.employees=state.employees.filter(e=>{if(!e.id||seen.has(e.id))return !!e.id&&!seen.has(e.id)?(seen.add(e.id),true):false;seen.add(e.id);return true});
+ state.companies=(Array.isArray(state.companies)?state.companies:[]).filter(c=>isObj(c)&&c.companyId);
+ state.curCompanyId=state.companies.some(c=>c.companyId===state.curCompanyId)?state.curCompanyId:"";
+ const chats=isObj(state.chats)?state.chats:{};
+ for(const k of Object.keys(chats))chats[k]=Array.isArray(chats[k])?chats[k].filter(isObj):[];
+ state.chats=chats;
+}
+sanitizeState();
 /* logic12-1: 旧存档固定 09:41 种子招呼一律剥掉,不冒充真实记录 */
 if(Array.isArray(state.chats.jarvis))state.chats.jarvis=state.chats.jarvis.filter(m=>!(m&&m.from==="jarvis"&&m.time==="09:41"&&typeof m.text==="string"&&m.text.indexOf("早上好，Hughes。我是 JARVIS")===0));
 /* live 适配钩子：?live=1 接真实后端（见 adapter.js）；无参数保持原型模式不变并沿用页内原型标注 */
@@ -1007,7 +1019,7 @@ function botRowHTML(e){const st=statusOf(e);return `<button class="bot ${sel===e
    <span class="pv pv-st" style="display:block;color:${STATES[st].c}">${advCfgOf(e).identity.collaboration_role==="chief"?"总负责人":esc(e.dept||"直接在空间")+(advCfgOf(e).identity.collaboration_role==="lead"?" · 空间主管":"")}${stateDetailText(e)?" · "+esc(stateDetailText(e)):""}</span></span></button>`}
 function rosterHTML(){const q=((($("#q")&&$("#q").value)||($("#phQ")&&$("#phQ").value)||"")).trim().toLowerCase();let h="";
  const vis=visibleEmployees();
- if(!vis.length&&!q)return emptyHTML();
+ if(!vis.length&&!q)return document.body.classList.contains("mobile")?emptyHTML():`<div class="empty-short">${state.employees.length?"当前空间还没有员工，切换到全部空间或创建一位。":"还没有员工，先创建 JARVIS。"}</div>`;
  const match=e=>!q||(e.name+" "+(e.role||"")+" "+(e.dept||"")+" "+(e.desc||"")).toLowerCase().includes(q);
  const chief=vis.find(isChiefEmp)||null;
  const ACT={error:0,blocked:1,awaiting_approval:2,waiting_input:3,working:4,tool_running:5,planning:6,thinking:7,listening:8,completed:9,idle:10,paused:11,offline:12};
@@ -1045,7 +1057,7 @@ function runEnh(){if(__enhQ)return;__enhQ=true;requestAnimationFrame(()=>{__enhQ
 window.addEventListener("resize",runEnh);
 function renderAll(){
  document.body.classList.toggle("desk-empty",!document.body.classList.contains("mobile")&&!state.employees.length);
- renderCompanyBar();const n=visibleEmployees().length;
+ _sec(renderCompanyBar);const n=visibleEmployees().length;
  /* 名单只渲当前端(双渲致重复 id);切端 renderAll 重渲另一端 */
  let _rh=null;_sec(()=>{_rh=rosterHTML()});if(_rh===null){saveSoon();runEnh();return}
  _sec(()=>{const _m=document.body.classList.contains("mobile");$(_m?"#phList":"#roster").innerHTML=_rh}); /* 只渲当前端:双份同渲致重复id,手机表单getElementById误命中桌面隐藏份 */
@@ -1094,7 +1106,7 @@ function sendSuggestion(t){if(noEmployeeGate()){gateToast();return}
  const noModel=LIVE?(typeof liveMH!=="undefined"&&liveMH.loaded&&!liveMH.error&&!(liveMH.models||[]).length&&!(liveMH.globalDefault&&liveMH.globalDefault.model)):!protoModelReady();
  if(noModel)toast("还没连接模型：消息会发出，但现在不能真正干活，先去「连接模型」连接订阅或 API Key");
  sendCore(t)}
-function msgsHTML(e){const deskM=!document.body.classList.contains("mobile");const msgs=state.chats[sel]||[];
+function msgsHTML(e){const deskM=!document.body.classList.contains("mobile");const msgs=Array.isArray(state.chats[sel])?state.chats[sel]:[];
  const cards=LIVE?liveApprovalCardsHTML():"";
  if(!msgs.length&&!cards&&!(deskM&&sel==="jarvis"))return emptyChatHTML(e); /* 空聊天问候引导:后端加载员工无种子消息,不再整页空白;桌面JARVIS已有welcome不重复 */
  return cards+msgs.map((m,i)=>{if(m.kind&&KIND[m.kind]){const[k,cls]=KIND[m.kind];
