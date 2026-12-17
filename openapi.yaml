@@ -34,6 +34,36 @@ components:
       - label
       title: AccountCreate
       type: object
+    AccountCreateIn:
+      properties:
+        auth_method:
+          default: ''
+          title: Auth Method
+          type: string
+        company_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Company Id
+        label:
+          default: ''
+          maxLength: 200
+          title: Label
+          type: string
+        service_id:
+          maxLength: 100
+          minLength: 1
+          title: Service Id
+          type: string
+        space_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Space Id
+      required:
+      - service_id
+      title: AccountCreateIn
+      type: object
     AckRequest:
       properties:
         ack_status:
@@ -299,6 +329,24 @@ components:
       required:
       - version
       title: AllowlistRollbackIn
+      type: object
+    ApiKeyConnectIn:
+      properties:
+        api_key:
+          maxLength: 2000
+          minLength: 1
+          title: Api Key
+          type: string
+        scopes:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Scopes
+      required:
+      - api_key
+      title: ApiKeyConnectIn
       type: object
     ApplyRequest:
       properties:
@@ -620,6 +668,36 @@ components:
       required:
       - mode
       title: AuthorityModeRequest
+      type: object
+    AuthorizeIn:
+      properties:
+        agent_id:
+          maxLength: 200
+          minLength: 1
+          title: Agent Id
+          type: string
+        create_approval:
+          default: false
+          title: Create Approval
+          type: boolean
+        operation:
+          default: read
+          title: Operation
+          type: string
+        space_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Space Id
+        tool_id:
+          maxLength: 200
+          minLength: 1
+          title: Tool Id
+          type: string
+      required:
+      - agent_id
+      - tool_id
+      title: AuthorizeIn
       type: object
     AutoPickRequest:
       properties:
@@ -2514,6 +2592,14 @@ components:
       - device_id
       - device_secret
       title: DeviceVerify
+      type: object
+    DisableIn:
+      properties:
+        disabled:
+          default: true
+          title: Disabled
+          type: boolean
+      title: DisableIn
       type: object
     DiscoverPayload:
       properties:
@@ -4682,39 +4768,6 @@ components:
           title: Space Id
       title: OAuthStart
       type: object
-    OAuthStartIn:
-      properties:
-        agent_id:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Agent Id
-        company_id:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Company Id
-        redirect_uri:
-          maxLength: 500
-          minLength: 1
-          title: Redirect Uri
-          type: string
-        scopes:
-          anyOf:
-          - items:
-              type: string
-            type: array
-          - type: 'null'
-          title: Scopes
-        space_id:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Space Id
-      required:
-      - redirect_uri
-      title: OAuthStartIn
-      type: object
     ObserveRequest:
       properties:
         include_elements:
@@ -6403,6 +6456,30 @@ components:
       - text
       title: SlackSendIn
       type: object
+    SpaceGrantIn:
+      properties:
+        company_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Company Id
+        enabled:
+          default: true
+          title: Enabled
+          type: boolean
+        max_access:
+          default: read
+          title: Max Access
+          type: string
+        space_id:
+          maxLength: 200
+          minLength: 1
+          title: Space Id
+          type: string
+      required:
+      - space_id
+      title: SpaceGrantIn
+      type: object
     SpaceMemberRequest:
       properties:
         principal:
@@ -7032,6 +7109,31 @@ components:
       - bot_key
       - tool_name
       title: ToolChangeRequest
+      type: object
+    ToolGrantIn:
+      properties:
+        access:
+          default: read
+          title: Access
+          type: string
+        agent_id:
+          maxLength: 200
+          minLength: 1
+          title: Agent Id
+          type: string
+        policy:
+          default: allow
+          title: Policy
+          type: string
+        tool_id:
+          maxLength: 200
+          minLength: 1
+          title: Tool Id
+          type: string
+      required:
+      - agent_id
+      - tool_id
+      title: ToolGrantIn
       type: object
     TranslateRequest:
       description: 翻译请求体（R5-16 / R3 翻译 UI 入口）。
@@ -8063,6 +8165,57 @@ components:
       required:
       - instruction
       title: DispatchBody
+      type: object
+    src__gateway__connect_apps__OAuthStartIn:
+      properties:
+        redirect_uri:
+          maxLength: 500
+          minLength: 1
+          title: Redirect Uri
+          type: string
+        scopes:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Scopes
+      required:
+      - redirect_uri
+      title: OAuthStartIn
+      type: object
+    src__gateway__connection_center__OAuthStartIn:
+      properties:
+        agent_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Agent Id
+        company_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Company Id
+        redirect_uri:
+          maxLength: 500
+          minLength: 1
+          title: Redirect Uri
+          type: string
+        scopes:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Scopes
+        space_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Space Id
+      required:
+      - redirect_uri
+      title: OAuthStartIn
       type: object
     src__gateway__desktop_control__PauseRequest:
       properties:
@@ -25481,6 +25634,945 @@ paths:
       summary: Create Record
       tags:
       - company-space
+  /v1/connect-apps/accounts:
+    get:
+      operationId: list_accounts_v1_connect_apps_accounts_get
+      parameters:
+      - in: query
+        name: service_id
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Service Id
+      - in: query
+        name: status
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Status
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 200
+            type: string
+          - type: 'null'
+          title: Space Id
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response List Accounts V1 Connect Apps Accounts Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: List Accounts
+      tags:
+      - connect-apps
+    post:
+      operationId: create_account_v1_connect_apps_accounts_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccountCreateIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Create Account V1 Connect Apps Accounts Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Create Account
+      tags:
+      - connect-apps
+  /v1/connect-apps/accounts/{account_id}:
+    get:
+      operationId: get_account_v1_connect_apps_accounts__account_id__get
+      parameters:
+      - in: path
+        name: account_id
+        required: true
+        schema:
+          title: Account Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Get Account V1 Connect Apps Accounts  Account Id  Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Account
+      tags:
+      - connect-apps
+  /v1/connect-apps/accounts/{account_id}/authorize:
+    post:
+      description: 三级权限裁定（只回裁定，永不回凭证）。
+      operationId: authorize_v1_connect_apps_accounts__account_id__authorize_post
+      parameters:
+      - in: path
+        name: account_id
+        required: true
+        schema:
+          title: Account Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthorizeIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Authorize V1 Connect Apps Accounts  Account Id  Authorize Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Authorize
+      tags:
+      - connect-apps
+  /v1/connect-apps/accounts/{account_id}/connect-api-key:
+    post:
+      operationId: connect_api_key_v1_connect_apps_accounts__account_id__connect_api_key_post
+      parameters:
+      - in: path
+        name: account_id
+        required: true
+        schema:
+          title: Account Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApiKeyConnectIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Connect Api Key V1 Connect Apps Accounts  Account Id  Connect Api Key
+                  Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Connect Api Key
+      tags:
+      - connect-apps
+  /v1/connect-apps/accounts/{account_id}/disable:
+    post:
+      operationId: disable_v1_connect_apps_accounts__account_id__disable_post
+      parameters:
+      - in: path
+        name: account_id
+        required: true
+        schema:
+          title: Account Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DisableIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Disable V1 Connect Apps Accounts  Account Id  Disable Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Disable
+      tags:
+      - connect-apps
+  /v1/connect-apps/accounts/{account_id}/health-check:
+    post:
+      operationId: health_check_v1_connect_apps_accounts__account_id__health_check_post
+      parameters:
+      - in: path
+        name: account_id
+        required: true
+        schema:
+          title: Account Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Health Check V1 Connect Apps Accounts  Account Id  Health Check Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Health Check
+      tags:
+      - connect-apps
+  /v1/connect-apps/accounts/{account_id}/oauth/start:
+    post:
+      operationId: oauth_start_v1_connect_apps_accounts__account_id__oauth_start_post
+      parameters:
+      - in: path
+        name: account_id
+        required: true
+        schema:
+          title: Account Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/src__gateway__connect_apps__OAuthStartIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Oauth Start V1 Connect Apps Accounts  Account Id  Oauth Start Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Oauth Start
+      tags:
+      - connect-apps
+  /v1/connect-apps/accounts/{account_id}/revoke:
+    post:
+      operationId: revoke_v1_connect_apps_accounts__account_id__revoke_post
+      parameters:
+      - in: path
+        name: account_id
+        required: true
+        schema:
+          title: Account Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Revoke V1 Connect Apps Accounts  Account Id  Revoke Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Revoke
+      tags:
+      - connect-apps
+  /v1/connect-apps/accounts/{account_id}/space-grants:
+    put:
+      operationId: set_space_grant_v1_connect_apps_accounts__account_id__space_grants_put
+      parameters:
+      - in: path
+        name: account_id
+        required: true
+        schema:
+          title: Account Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SpaceGrantIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Set Space Grant V1 Connect Apps Accounts  Account Id  Space Grants Put
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Set Space Grant
+      tags:
+      - connect-apps
+  /v1/connect-apps/accounts/{account_id}/tool-grants:
+    put:
+      operationId: set_tool_grant_v1_connect_apps_accounts__account_id__tool_grants_put
+      parameters:
+      - in: path
+        name: account_id
+        required: true
+        schema:
+          title: Account Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ToolGrantIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Set Tool Grant V1 Connect Apps Accounts  Account Id  Tool Grants Put
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Set Tool Grant
+      tags:
+      - connect-apps
+  /v1/connect-apps/exceptions:
+    get:
+      operationId: exceptions_v1_connect_apps_exceptions_get
+      parameters:
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 200
+            type: string
+          - type: 'null'
+          title: Space Id
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Exceptions V1 Connect Apps Exceptions Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Exceptions
+      tags:
+      - connect-apps
+  /v1/connect-apps/exceptions/{incident_id}/ack:
+    post:
+      operationId: ack_incident_v1_connect_apps_exceptions__incident_id__ack_post
+      parameters:
+      - in: path
+        name: incident_id
+        required: true
+        schema:
+          title: Incident Id
+          type: integer
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Ack Incident V1 Connect Apps Exceptions  Incident Id  Ack Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Ack Incident
+      tags:
+      - connect-apps
+  /v1/connect-apps/exceptions/{incident_id}/resolve:
+    post:
+      operationId: resolve_incident_v1_connect_apps_exceptions__incident_id__resolve_post
+      parameters:
+      - in: path
+        name: incident_id
+        required: true
+        schema:
+          title: Incident Id
+          type: integer
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Resolve Incident V1 Connect Apps Exceptions  Incident Id  Resolve Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Resolve Incident
+      tags:
+      - connect-apps
+  /v1/connect-apps/health-check-all:
+    post:
+      operationId: health_check_all_v1_connect_apps_health_check_all_post
+      parameters:
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 200
+            type: string
+          - type: 'null'
+          title: Space Id
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Health Check All V1 Connect Apps Health Check All Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Health Check All
+      tags:
+      - connect-apps
+  /v1/connect-apps/oauth/callback/{service_id}:
+    get:
+      operationId: oauth_callback_v1_connect_apps_oauth_callback__service_id__get
+      parameters:
+      - in: path
+        name: service_id
+        required: true
+        schema:
+          title: Service Id
+          type: string
+      - in: query
+        name: code
+        required: false
+        schema:
+          default: ''
+          title: Code
+          type: string
+      - in: query
+        name: state
+        required: false
+        schema:
+          default: ''
+          title: State
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Oauth Callback V1 Connect Apps Oauth Callback  Service Id  Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Oauth Callback
+      tags:
+      - connect-apps
+  /v1/connect-apps/summary:
+    get:
+      operationId: summary_v1_connect_apps_summary_get
+      parameters:
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 200
+            type: string
+          - type: 'null'
+          title: Space Id
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Summary V1 Connect Apps Summary Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Summary
+      tags:
+      - connect-apps
   /v1/connection-center:
     get:
       operationId: list_center_v1_connection_center_get
@@ -26086,7 +27178,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/OAuthStartIn'
+              $ref: '#/components/schemas/src__gateway__connection_center__OAuthStartIn'
         required: true
       responses:
         '200':
