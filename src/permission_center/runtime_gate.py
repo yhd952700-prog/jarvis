@@ -35,6 +35,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
+from datetime import datetime, timezone
 from typing import Any, Dict, Optional, Tuple
 
 from .service import (
@@ -183,6 +184,7 @@ def _decision(
     reason: Optional[str] = None,
     evaluation: Optional[Dict[str, Any]] = None,
     approval_request: Optional[Dict[str, Any]] = None,
+    peek: bool = False,
 ) -> Dict[str, Any]:
     return {
         "decision": decision,
@@ -196,7 +198,43 @@ def _decision(
         "reason": reason,
         "evaluation": evaluation,
         "approval_request": approval_request,
+        # peek=True 表示只预检：未建单、未消费批准，allow 不等于
+        # 已放行执行，调用方真执行前须再走非 peek check_tool。
+        "peek": peek,
     }
+
+
+def _find_gate_request(
+    svc: PermissionCenterService, agent_id: str, category: str,
+    action: str, operation: str, status: str,
+) -> Optional[Dict[str, Any]]:
+    """找同类未过期审批（不消费）：peek 与待批复用共用。
+
+    匹配口径与 consume_approved_request 的通用消费一致：
+    agent+category+action+operation 且 resource 为空（绑资源的
+    保险库批准绝不算工具批准），已消费/已过期不算。
+    """
+    try:
+        rows = svc.list_approval_requests(
+            agent_id=agent_id, status=status)
+    except Exception:  # noqa: BLE001 - 查不到按无处理，消费仍是判据
+        return None
+    now = datetime.now(timezone.utc).isoformat()
+    op = normalize_operation(operation)
+    for req in rows:
+        if req.get("category") != category \
+                or req.get("action") != action \
+                or normalize_operation(req.get("operation_type")) != op:
+            continue
+        if req.get("resource"):
+            continue
+        if req.get("consumed_at"):
+            continue
+        expires = req.get("expires_at")
+        if expires and str(expires) <= now:
+            continue
+        return req
+    return None
 
 
 def check_tool(
@@ -207,20 +245,27 @@ def check_tool(
     args: Optional[Dict[str, Any]] = None,
     session_id: Optional[str] = None,
     service: Optional[PermissionCenterService] = None,
+    peek: bool = False,
 ) -> Dict[str, Any]:
     """工具执行前双轴闸。返回 decision: allow/deny/awaiting_approval。
 
-    awaiting_approval 时审批请求已创建、操作未执行（暂停）；
-    批准后重试同一工具即消费凭据放行一次。
+    awaiting_approval 时审批请求已创建（或复用同类待批）、操作
+    未执行（暂停）；批准后重试同一工具即消费凭据放行一次。
     闸门自身故障（DB 不可读等）fail-closed 为 deny 并写明
     原因，绝不静默放行已配置员工的操作。
+
+    ``peek=True`` 只预检不建单不消费（vault-write-order 两单
+    顺序）：带 vault_ref 的调用先 peek 本闸（deny 直接拒、不建
+    保险库单），再预检保险库（未批暂停、本闸批准不被烧），
+    最后非 peek 真过闸消费。peek 的 allow 只是「批准在位」，
+    不是执行放行。
     """
     mode = gate_mode()
     category, action, operation = map_tool(tool_name, tool_id, args)
     if mode == "off":
         return _decision(
             "allow", mode=mode, category=category, action=action,
-            operation=operation,
+            operation=operation, peek=peek,
             reason="权限闸已由 JARVIS_PERMISSION_RUNTIME_GATE=off 关闭")
     # G2 Skills/Plugins/MCP 启停（与工具授权分开：Skill 可用 != 工具
     # 获准，两轴都过才执行）。读最新 advanced_config，关闭即时失效；
@@ -239,12 +284,12 @@ def check_tool(
             if _sid and not skill_enabled(_cfg, _sid):
                 return _decision(
                     "deny", mode=mode, category=category, action=action,
-                    operation=operation,
+                    operation=operation, peek=peek,
                     reason=f"Skill「{_sid}」已在该员工高级设置中关闭")
         if category == "external_mcp" and _st.get("mcp_enabled") is False:
             return _decision(
                 "deny", mode=mode, category=category, action=action,
-                operation=operation,
+                operation=operation, peek=peek,
                 reason="MCP 已在该员工高级设置中关闭")
     except Exception:  # noqa: BLE001 - 配置层故障不拖垮权限闸
         logger.warning("advanced_config gate lookup failed: %s", agent_id,
@@ -259,7 +304,7 @@ def check_tool(
                        exc_info=True)
         return _decision(
             "deny", mode=mode, category=category, action=action,
-            operation=operation,
+            operation=operation, peek=peek,
             reason=f"权限评估失败，已拦截（fail-closed）：{exc}")
 
     reserved = bool(evaluation.get("reserved_boundary"))
@@ -270,11 +315,11 @@ def check_tool(
         if mode == "compat" and not reserved:
             return _decision(
                 "allow", mode=mode, category=category, action=action,
-                operation=operation, evaluation=evaluation,
+                operation=operation, peek=peek, evaluation=evaluation,
                 reason="员工未入权威注册表，compat 兼容放行非保留操作")
         return _decision(
             "deny", mode=mode, category=category, action=action,
-            operation=operation, evaluation=evaluation,
+            operation=operation, peek=peek, evaluation=evaluation,
             reason=evaluation.get("reason") or "员工不存在")
 
     permission_configured = bool(evaluation.get("permission_configured"))
@@ -282,24 +327,47 @@ def check_tool(
     strict_permission = mode == "enforce" or permission_configured
 
     def _approval_path(reason: str) -> Dict[str, Any]:
+        if peek:
+            # 只预检：批准在位报 allow（未消费），待批在位报其单号，
+            # 都没有报 awaiting 且不建单——建单等保险库先过。
+            approved = _find_gate_request(
+                svc, agent_id, category, action, operation, "approved")
+            if approved is not None:
+                return _decision(
+                    "allow", mode=mode, category=category, action=action,
+                    operation=operation, peek=peek, evaluation=evaluation,
+                    approval_request=approved,
+                    reason="工具批准已在位（预检未消费）")
+            pending = _find_gate_request(
+                svc, agent_id, category, action, operation, "pending")
+            return _decision(
+                "awaiting_approval", mode=mode, category=category,
+                action=action, operation=operation, peek=peek,
+                evaluation=evaluation, approval_request=pending,
+                reason=reason)
         # 先查已批准未消费凭据：批准后重试放行一次。
         consumed = svc.consume_approved_request(
             agent_id, category, action, operation)
         if consumed is not None:
             return _decision(
                 "allow", mode=mode, category=category, action=action,
-                operation=operation, evaluation=evaluation,
+                operation=operation, peek=peek, evaluation=evaluation,
                 approval_request=consumed,
                 reason="已获 Hughes 批准，凭审批凭据放行一次")
-        request = svc.create_approval_request(
-            agent_id=agent_id,
-            title=f"工具 {tool_name} 待审批"
-                  f"（{category}.{action} / {operation}）",
-            category=category, action=action, operation_type=operation,
-            session_id=session_id, detail=reason, actor="runtime")
+        # 同类待批复用同一单，暂停重试不刷重复审批卡（两张单
+        # 各批一次即可放行两次同类操作）。
+        request = _find_gate_request(
+            svc, agent_id, category, action, operation, "pending")
+        if request is None:
+            request = svc.create_approval_request(
+                agent_id=agent_id,
+                title=f"工具 {tool_name} 待审批"
+                      f"（{category}.{action} / {operation}）",
+                category=category, action=action, operation_type=operation,
+                session_id=session_id, detail=reason, actor="runtime")
         return _decision(
             "awaiting_approval", mode=mode, category=category,
-            action=action, operation=operation, evaluation=evaluation,
+            action=action, operation=operation, peek=peek, evaluation=evaluation,
             approval_request=request, reason=reason)
 
     # 保留边界：必审批。仅当权限轴已配置且明确 denied（暂停/
@@ -308,7 +376,7 @@ def check_tool(
         if strict_permission and not evaluation.get("allowed"):
             return _decision(
                 "deny", mode=mode, category=category, action=action,
-                operation=operation, evaluation=evaluation,
+                operation=operation, peek=peek, evaluation=evaluation,
                 reason=evaluation.get("reason")
                 or "保留边界操作未获权限授予")
         return _approval_path(
@@ -319,14 +387,14 @@ def check_tool(
     if strict_permission and not evaluation.get("allowed"):
         return _decision(
             "deny", mode=mode, category=category, action=action,
-            operation=operation, evaluation=evaluation,
+            operation=operation, peek=peek, evaluation=evaluation,
             reason=evaluation.get("reason") or "权限未授予")
 
     # 审批规则 deny 是明确禁止，兼容模式也不放行。
     if evaluation.get("approval_denied"):
         return _decision(
             "deny", mode=mode, category=category, action=action,
-            operation=operation, evaluation=evaluation,
+            operation=operation, peek=peek, evaluation=evaluation,
             reason=evaluation.get("approval_reason")
             or evaluation.get("reason") or "审批策略禁止该操作")
 
@@ -345,4 +413,4 @@ def check_tool(
         reason = "员工未配置权限，兼容放行（配置后严格双轴）"
     return _decision(
         "allow", mode=mode, category=category, action=action,
-        operation=operation, evaluation=evaluation, reason=reason)
+        operation=operation, peek=peek, evaluation=evaluation, reason=reason)

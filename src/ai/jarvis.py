@@ -1675,6 +1675,7 @@ class JarvisAssistant:
                     VAULT_REF_KEY,
                     inject_vault_refs,
                     parse_vault_refs,
+                    preflight_vault_execution,
                     scrub_secrets,
                     vault_runtime_enabled,
                 )
@@ -1696,6 +1697,44 @@ class JarvisAssistant:
                         k: v for k, v in args.items()
                         if k != VAULT_REF_KEY
                     }
+                bot_row = getattr(self, "bot_row", None)
+                session_space = (
+                    str(bot_row.get("space_id") or "")
+                    if isinstance(bot_row, dict) else None
+                )
+                if vault_refs:
+                    # 两单顺序定版（vault-write-order）：先 peek 工具
+                    # 闸（deny 直接拒、不建保险库单；批准在位也不
+                    # 消费），再预检保险库（未批建/复用单暂停，工具
+                    # 批准不烧、工具单不提前建），最后才真过闸消费
+                    # 工具批准并注入消费保险库批准。任一单拒绝/过期
+                    # 时重试只重建该单，另一单批准原样保留。
+                    peek = check_tool(
+                        self._avatar_agent_id(), tool.name,
+                        tool_id=tool.tool_id, args=gate_args, peek=True,
+                    )
+                    if peek["decision"] == "deny":
+                        return {
+                            "success": False,
+                            "status": "forbidden",
+                            "error": (
+                                f"权限中心拦截工具 {tool_name}："
+                                f"{peek.get('reason') or '权限未授予'}"
+                            ),
+                            "permission_gate": peek,
+                        }
+                    vault_pause = preflight_vault_execution(
+                        args, agent_id=self._avatar_agent_id(),
+                        space_id=session_space, tool_name=tool.name)
+                    if vault_pause is not None:
+                        peek_request = peek.get("approval_request") or {}
+                        return {
+                            **vault_pause,
+                            "approval_order": ["vault", "tool"],
+                            "tool_approval_status": peek["decision"],
+                            "tool_approval_request_id":
+                                peek_request.get("request_id"),
+                        }
                 gate = check_tool(
                     self._avatar_agent_id(), tool.name,
                     tool_id=tool.tool_id,
@@ -1723,6 +1762,11 @@ class JarvisAssistant:
                         ),
                         "approval_request_id": request.get("request_id"),
                         "permission_gate": gate,
+                        # 带 vault_ref 时走到这里说明保险库批准已在位
+                        # 且未消费；工具单批准后重试同一操作即可。
+                        **({"vault_status": "approved",
+                            "approval_order": ["vault", "tool"]}
+                           if vault_refs else {}),
                     }
                 # tool_running 由 E 线 notify_tool_started 单点发出
                 # （集成去重：W1 _emit_avatar tool.start 已移除）。
@@ -1742,11 +1786,6 @@ class JarvisAssistant:
                 secret_values: list = []
                 sensitive_keys = None
                 if vault_refs:
-                    bot_row = getattr(self, "bot_row", None)
-                    session_space = (
-                        str(bot_row.get("space_id") or "")
-                        if isinstance(bot_row, dict) else None
-                    )
                     injected, secret_values, vault_error = \
                         inject_vault_refs(
                             args, vault_refs,
