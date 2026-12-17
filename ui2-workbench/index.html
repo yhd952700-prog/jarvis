@@ -568,7 +568,7 @@ body.dark .app-cat.on-all{background:#f0ead9;color:#16130e}
   <section class="ph-view" id="ph-detail">
     <div class="ph-chat-top"><button class="ph-back" onclick="phShow('chat')" aria-label="返回">‹</button>
       <span class="face" id="phChatAv"></span><div style="flex:1"><b id="phChatName"></b><div id="phChatState" style="font-size:var(--fs-12);color:var(--ink2)"></div></div>
-      <button class="chip" id="phDetailBtn">详情</button></div>
+      <button class="chip" id="phDetailBtn">员工资料</button></div>
     <div class="ph-comp" id="phComp"></div>
     <div class="ph-stream"><div class="col" id="phCol"></div></div>
     <div class="composer"><div class="comp-in"><input id="phInput" placeholder="" autocomplete="off">
@@ -587,6 +587,7 @@ body.dark .app-cat.on-all{background:#f0ead9;color:#16130e}
   <aside class="ph-drawer" id="phDrawer" inert aria-hidden="true">
     <div class="mp-close"><button class="iconbtn" onclick="toggleDrawer(false)" aria-label="关闭菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
     <nav class="nav" id="phNav"></nav>
+    <div class="ph-drawer-foot"><img data-egg alt="JARVIS 吉祥物"><span><b>JARVIS</b><span>AI 员工工作台</span></span></div>
   </aside>
 </div>
 
@@ -740,7 +741,7 @@ function rigEnabled(){return !!window.JarvisRig&&
  !matchMedia("(prefers-reduced-motion: reduce)").matches}
 function stageEmptyHTML(c){return `<div class="empty-state"><h3>${c?`「${esc(c.name)}」还没有员工`:"还没有员工"}</h3><p>创建员工时选择归属空间，它会出现在本空间舞台上；其他空间的员工不会出现在这里。</p><button class="btn-p" onclick="openCreate()">＋ 创建 AI 员工</button></div>`}
 function stageButtonsHTML(list){return list.map(e=>{const st=statusOf(e);const rig=rigIdOf(e);
- return `<button class="stage-emp mascot-anim-${st}" data-bot-id="${esc(e.id)}" data-state="${st}" data-rig="${rig||"fallback"}" onclick="pick('${e.id}')" title="进 ${esc(e.name)} 的独立聊天"><span class="face">${avatarIMG(e)}</span><span class="desk" aria-hidden="true"></span>${stateBadgeHTML(e)}<b>${esc(e.name)}</b><span class="st">${esc(e.role)} · ${STATES[st].n}${stateDetailText(e)?" · "+esc(stateDetailText(e)):""}</span></button>`}).join("")}
+ return `<button class="stage-emp mascot-anim-${st}" data-bot-id="${esc(e.id)}" data-state="${st}" data-rig="${rig||"fallback"}" onclick="pick('${e.id}')" title="进 ${esc(e.name)} 的独立聊天"><span class="face">${avatarIMG(e)}</span><span class="desk" aria-hidden="true"></span>${stateBadgeHTML(e)}<b>${esc(e.name)}</b><span class="st">${esc(e.role)}${stateDetailText(e)?" · "+esc(stateDetailText(e)):""}</span></button>`}).join("")}
 function spaceExtraHTML(){let h="";
  if(!visibleEmployees().length)h+=stageEmptyHTML(curCompany());
  if(LIVE){if(liveSpaceData.error)h+=`<p class="sub">本 Space 任务/会话加载失败：${esc(liveSpaceData.error)}</p>`;
@@ -902,7 +903,7 @@ function rosterHTML(){const q=((($("#q")&&$("#q").value)||($("#phQ")&&$("#phQ").
  if(list.length){let last="";for(const e of list){if(e.dept!==last){h+=`<div class="sec">${esc(e.dept)}</div>`;last=e.dept}
   const st=statusOf(e);h+=`<button class="bot ${sel===e.id?"sel":""}" onclick="pick('${e.id}')">${avHTML(e)}
    <span class="tx"><span class="nm"><b>${esc(e.name)}</b>${stateBadgeHTML(e)}${e.role&&e.role!==e.name?`<span>${esc(e.role)}</span>`:""}</span>
-   <span class="pv pv-st" style="display:block;color:${STATES[st].c}">${advCfgOf(e).identity.collaboration_role==="chief"?"总负责人":esc(e.dept||"直接在空间")+(advCfgOf(e).identity.collaboration_role==="lead"?" · 空间主管":"")} · ${STATES[st].n}${stateDetailText(e)?" · "+esc(stateDetailText(e)):""}</span></span></button>`}}
+   <span class="pv pv-st" style="display:block;color:${STATES[st].c}">${advCfgOf(e).identity.collaboration_role==="chief"?"总负责人":esc(e.dept||"直接在空间")+(advCfgOf(e).identity.collaboration_role==="lead"?" · 空间主管":"")}${stateDetailText(e)?" · "+esc(stateDetailText(e)):""}</span></span></button>`}}
 
  else if(!visibleEmployees().length&&!q)h+=emptyHTML();
  else if(q)h+=`<p style="padding:var(--sp-4);color:var(--ink3);font-size:var(--fs-13)">没有找到这位员工</p>`;
@@ -943,7 +944,7 @@ function renderPhone(){const n=visibleEmployees().length;_sec(renderSpace);
  $("#phChatName").textContent=e?e.name:"JARVIS";
  $("#phChatState").textContent=chatHeadSub(e);
  $("#phInput").placeholder="跟"+curName()+"说点什么…";
- $("#phDetailBtn").onclick=()=>{if(e)openEdit(e.id);else toast("JARVIS 是总负责人，管所有空间，向 Hughes 汇报")};
+ $("#phDetailBtn").onclick=()=>{if(e)openDrawer(e);else toast("JARVIS 是总负责人，管所有空间，向 Hughes 汇报")};
  $("#phComp").innerHTML=`<b>电脑执行状态：未连接</b><br>连接后这里显示真实画面与任务，授权后可暂停 / 接管 / 恢复。原型不放假画面。${e?`<br>当前员工：${esc(e.name)} · ${STATES[statusOf(e)].n}${stateDetailText(e)?" · "+esc(stateDetailText(e)):""}`:""}`;
  $("#phCol").innerHTML=(sel==="jarvis"?welcomeHTML():"")+(onlySeedGreeting()?"":msgsHTML(e));
  const ps=$(".ph-stream");if(ps)ps.scrollTop=1e6;
@@ -1891,7 +1892,7 @@ function mhPanelHTML(px){if(LIVE)return liveMHPanelHTML(px);
    <div><label>权限范围（空格分隔）</label><input id="${px}-csScopes" placeholder="例如：openid profile model.read"></div></div>
    <div class="mh-actions"><button class="mh-main-btn" onclick="addCustomSub('${px}')">添加并走官方授权</button></div>
   </div></div>`;
- const form=`<details class="adv-group mh-apifold"><summary>用 API Key 连接</summary>
+ const form=`<div class="card mh-apicard"><details class="adv-group mh-apifold"><summary>用 API Key 连接</summary>
   <div class="grid2"><div><label for="${px}-ppickBtn">供应商</label>${ppickHTML(px)}</div>
   <div><label>API Key</label><input id="${px}-mhKey" type="password" autocomplete="off" placeholder="粘贴你的 API Key"></div></div>
   <div class="mh-actions"><button class="mh-main-btn" onclick="discoverModels('${px}')">获取可用模型</button></div>
@@ -1903,7 +1904,7 @@ function mhPanelHTML(px){if(LIVE)return liveMHPanelHTML(px);
   <div><label>归属空间</label>${ownPickHTML(px+"-mhSpace",undefined,"供应商归属空间")}<div class="safenote">选了空间就只有那个空间能用；不选则所有空间都能用</div></div>
   <div><label>Model ID（手动填写，可选）</label><input id="${px}-mhModel" placeholder="例如：gpt-… / claude-…"></div>
   </div></details>
-  <div class="mh-actions"><button class="mh-main-btn" onclick="addProvider('${px}')">添加供应商</button></div></details>`;return sub+form+list}
+  <div class="mh-actions"><button class="mh-main-btn" onclick="addProvider('${px}')">添加供应商</button></div></details></div>`;return sub+form+list}
 function subConnect(name,ready){toast(ready?name+" 订阅连接为原型模拟，未真实连接、未保存任何凭证":name+" 还没开放官方授权（待接入），先用下面 API Key 兜底")}
 /* 自定义订阅（Hughes 02:48 裁定：订阅入口绝不能是固定名单）：
    任何支持官方 OAuth/OIDC 的供应商可自加；不开放官方第三方授权的无法直连，
@@ -2345,7 +2346,7 @@ function draftForm(title,sub,btn,fn,isCreate,opts){const d=draft;opts=opts||{};c
  ${inDrawer?`<div class="bc-edit-foot"><button class="btn-g" onclick="cancelEditDrawer()">取消</button><button class="btn-p" onclick="${fn}">${btn}</button></div>`:`<button class="btn-p" onclick="${fn}">${btn}</button>
  ${isCreate?'<button class="btn-g" id="createCancelBtn" onclick="createCancelClick()">取消</button>':'<button class="btn-g" onclick="closeModal()">取消</button>'}`}`;renderAvGrid();refreshLeadOption();if(LIVE&&!liveApps.loaded)liveLoadApps().then(refreshAppsBox)}
 function renderAvGrid(){const g=$("#avGrid");if(!g){const pv=$("#avPreview");if(pv)pv.innerHTML=avatarIMG(draft);const ad=$("#avDesc");if(ad)ad.textContent="JARVIS · 本体";return}
- g.innerHTML=AVATARS.map(a=>`<button type="button" class="avopt ${draft.avatar_id===a.id?"sel":""}" onclick="pickAvatar('${a.id}')" aria-label="${a.name}"><img loading="lazy" decoding="async" src="${a.src}" alt="${a.name}"><span>${a.name}${draft.avRecommended===a.id?" · 推荐":""}</span></button>`).join("");
+ g.innerHTML=AVATARS.map(a=>`<button type="button" class="avopt ${draft.avatar_id===a.id?"sel":""}" onclick="pickAvatar('${a.id}')" aria-label="${a.name}"><img loading="lazy" decoding="async" src="${a.src}" alt="${a.name}"><span>${a.name}</span>${draft.avRecommended===a.id?'<i class="avrec">推荐</i>':""}</button>`).join("");
  const a=avatarOf(draft);$("#avPreview").innerHTML=avatarIMG(draft);
  $("#avDesc").textContent=a?(a.name+" · "+a.feature+" · "+a.personality):""}
 function pickAvatar(id){draft.avatar_id=id;draft.custom_avatar=null;draft.avManual=true;renderAvGrid()}
@@ -2623,7 +2624,7 @@ function liveMHPanelHTML(px){
    <div class="mh-actions"><button class="chip" onclick="liveOidcFill('${px}')">从自动识别地址填</button><button class="mh-main-btn" onclick="liveCustomSub('${px}')">添加并走官方授权</button></div>
    <div class="safenote">按标准 OAuth / OIDC 跳转官方授权页，授权凭证只进后端加密存储。</div>
   </div></div>`;
- const form=`<details class="adv-group mh-apifold"><summary>用 API Key 连接</summary>
+ const form=`<div class="card mh-apicard"><details class="adv-group mh-apifold"><summary>用 API Key 连接</summary>
   <div class="grid2"><div><label for="${px}-ppickBtn">供应商</label>${ppickHTML(px)}</div>
   <div><label>API Key</label><input id="${px}-mhKey" type="password" autocomplete="off" placeholder="粘贴你的 API Key"></div></div>
   <div class="mh-actions"><button class="mh-main-btn" onclick="livePreviewModels('${px}')">获取可用模型</button></div>
@@ -2635,7 +2636,7 @@ function liveMHPanelHTML(px){
   <div><label>归属空间</label>${ownPickHTML(px+"-mhSpace",undefined,"供应商归属空间")}<div class="safenote">选了空间就只有那个空间能用；不选则所有空间都能用</div></div>
   <div><label>Model ID（手动填写，可选）</label><input id="${px}-mhModel" placeholder="例如：gpt-… / claude-…"></div>
   </div></details>
-  <div class="mh-actions"><button class="mh-main-btn" onclick="liveAddProvider('${px}')">添加供应商</button><button class="chip disc-btn" onclick="liveRefreshModelHub()">刷新</button></div></details>`;
+  <div class="mh-actions"><button class="mh-main-btn" onclick="liveAddProvider('${px}')">添加供应商</button><button class="chip disc-btn" onclick="liveRefreshModelHub()">刷新</button></div></details></div>`;
  return liveOAuthNoticeHTML()+sub+form+list}
 function liveFormProvider(px){const g=id=>document.getElementById(px+"-"+id);
  const keyEl=g("mhKey");const apiKey=keyEl?keyEl.value.trim():"";if(keyEl)keyEl.value=""; /* write-only: clear immediately */
@@ -3536,7 +3537,7 @@ function headHTML(e,c){
  +(detail?" · "+esc(detail):"")+(LIVE?"":" · 原型演示")+'</span>'
  +'<div class="bc-cur">'+(cur?"当前任务:"+esc(cur.title||cur.id)+"("+taskSt(cur.status)+")"
    :(LIVE?(c&&c.loading?"正在加载任务…":"当前无进行中任务"):"原型模式:未接真实 Runtime"))+'</div>'
- +'</div><button class="bc-btn" data-bc="drawer" style="background:var(--comp-overlay-strong);color:var(--comp-ink);border-radius:var(--rd-12);padding:var(--sp-2) var(--sp-3);font-size:var(--fs-13);min-height:40px">员工资料</button></div>'}
+ +'</div></div>'}
 function actsHTML(e,c){
  var cur=c&&c.tasks?currentTask(c.tasks):null;
  var taken=c&&c.observe?c.observe.takenOver:null;
@@ -4101,4 +4102,88 @@ var e0=curEmp();if(e0)fetchConsole(e0,false);
  });
 })();
 </script>
-</body></html>
+</body>
+<style>
+/* mobile-six: 原生下拉整批自绘——select 本体留作数据源/布局,点开走奶油色自绘菜单 */
+select{appearance:none;-webkit-appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236f6958' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center;background-size:14px;padding-right:32px!important;cursor:pointer}
+select:disabled{cursor:default;opacity:.55}
+.csel-pop{position:fixed;z-index:400;background:var(--panel);border:1px solid var(--line);border-radius:var(--rd-16);box-shadow:var(--shadow-float);padding:var(--sp-2);max-height:min(64vh,460px);overflow:auto;display:none}
+.csel-pop.on{display:block;animation:pop var(--dur) var(--ease-out)}
+.csel-opt{display:flex;align-items:center;gap:var(--sp-2);width:100%;text-align:left;padding:10px var(--sp-3);border-radius:var(--rd-12);font-size:var(--fs-15);color:var(--ink);min-height:44px}
+.csel-opt:hover,.csel-opt.focus{background:var(--paper)}
+.csel-opt.sel{background:var(--surface-selected);color:var(--amber);font-weight:700}
+.csel-opt .ck{margin-left:auto;flex:none;font-size:var(--fs-13)}
+.csel-opt:disabled{opacity:.45;cursor:default}
+.csel-grp{font-size:var(--fs-12);color:var(--ink3);padding:var(--sp-2) var(--sp-3) var(--sp-1)}
+/* 员工页去重:手机顶栏已有名字/状态,卡片头不再重复;消息署名手机隐藏 */
+body.mobile .bc-head h2,body.mobile .bc-head .bc-state,body.mobile .bc-head .bc-av{display:none}
+body.mobile .msg .who{display:none}
+/* 连接页 API Key 与订阅卡对称 */
+.mh-apicard{margin-top:var(--sp-3)}
+.mh-apicard details.mh-apifold{margin-top:0}
+.mh-apicard summary{font-size:var(--fs-17);font-weight:700}
+/* 头像格等高:手机 7x2 对称,不再第三排被切 */
+.avgrid{grid-auto-rows:1fr}
+.avopt{height:100%}
+body.mobile .avgrid{grid-template-columns:repeat(7,1fr);gap:2px}
+body.mobile .scrim{padding:var(--sp-2)}
+body.mobile .modal{padding:var(--sp-3)}
+.avopt{position:relative}
+.avopt .avrec{position:absolute;top:2px;right:2px;font-style:normal;font-size:var(--fs-10);line-height:1.2;background:var(--amber);color:var(--on-accent);border-radius:var(--rd-pill);padding:1px 5px}
+/* 资料按钮三等分对称 */
+.bc-drawer .bc-dacts{grid-template-columns:1fr 1fr 1fr}
+.dacts{display:grid;grid-template-columns:1fr 1fr 1fr}
+/* 手机抽屉底部品牌填空白 */
+.ph-drawer-foot{margin-top:auto;padding-top:var(--sp-4);border-top:1px solid var(--line);display:flex;align-items:center;gap:var(--sp-2)}
+.ph-drawer-foot img{width:36px;height:36px;border-radius:var(--rd-12);object-fit:cover}
+.ph-drawer-foot b{font-size:var(--fs-13);letter-spacing:.14em;display:block}
+.ph-drawer-foot span{font-size:var(--fs-12);color:var(--ink3)}
+</style>
+<script>
+(function(){
+ var pop=document.createElement("div");pop.className="csel-pop";pop.setAttribute("role","listbox");
+ document.body.appendChild(pop);
+ var cur=null,opts=[];
+ function close(refocus){pop.classList.remove("on");pop.innerHTML="";if(cur)cur.setAttribute("aria-expanded","false");var c=cur;cur=null;opts=[];if(refocus&&c)c.focus()}
+ function pick(o){if(!cur||o.disabled)return;var sel=cur;sel.value=o.value;close(true);sel.dispatchEvent(new Event("input",{bubbles:true}));sel.dispatchEvent(new Event("change",{bubbles:true}))}
+ function open(sel){
+  if(sel.disabled)return;cur=sel;pop.innerHTML="";opts=[];
+  pop.setAttribute("aria-label",sel.getAttribute("aria-label")||"选择");
+  Array.prototype.forEach.call(sel.children,function(ch){
+   if(ch.tagName==="OPTGROUP"){var g=document.createElement("div");g.className="csel-grp";g.textContent=ch.label;pop.appendChild(g);
+    Array.prototype.forEach.call(ch.children,function(o){addOpt(o)});}
+   else if(ch.tagName==="OPTION")addOpt(ch);});
+  function addOpt(o){var b=document.createElement("button");b.type="button";b.className="csel-opt"+(o.selected?" sel":"");
+   b.setAttribute("role","option");b.setAttribute("aria-selected",o.selected?"true":"false");b.disabled=o.disabled;
+   b.innerHTML="<span></span>"+(o.selected?'<span class="ck">✓</span>':"");b.firstChild.textContent=o.textContent;
+   b.addEventListener("click",function(){pick(o)});pop.appendChild(b);opts.push(b)}
+  var r=sel.getBoundingClientRect();pop.style.minWidth=r.width+"px";pop.style.maxWidth=Math.min(innerWidth-16,Math.max(r.width,320))+"px";
+  pop.classList.add("on");sel.setAttribute("aria-expanded","true");
+  var ph=pop.offsetHeight,pw=pop.offsetWidth;
+  pop.style.left=Math.max(8,Math.min(r.left,innerWidth-pw-8))+"px";
+  pop.style.top=(r.bottom+6+ph>innerHeight-8&&r.top-ph-6>8?r.top-ph-6:r.bottom+6)+"px";
+  var si=opts.findIndex(function(b){return b.classList.contains("sel")&&!b.disabled});
+  var t=si>=0?opts[si]:opts.find(function(b){return !b.disabled});if(t)t.focus();
+ }
+ document.addEventListener("pointerdown",function(ev){
+  var sel=ev.target.closest?ev.target.closest("select"):null;
+  if(sel){if(sel.disabled)return;ev.preventDefault();sel.focus();if(cur===sel)close(true);else open(sel);return}
+  if(cur&&!pop.contains(ev.target))close(false);
+ },true);
+ document.addEventListener("keydown",function(ev){
+  if(cur&&pop.contains(document.activeElement)){
+   var i=opts.indexOf(document.activeElement);
+   if(ev.key==="Escape"){ev.preventDefault();close(true)}
+   else if(ev.key==="ArrowDown"||ev.key==="ArrowUp"){ev.preventDefault();var d=ev.key==="ArrowDown"?1:-1;
+    for(var k=1;k<=opts.length;k++){var n=opts[(i+d*k+opts.length)%opts.length];if(!n.disabled){n.focus();break}}}
+   else if(ev.key==="Tab")close(false);
+   return}
+  var sel=document.activeElement;
+  if(sel&&sel.tagName==="SELECT"&&!sel.disabled&&["Enter"," ","ArrowDown","ArrowUp"].includes(ev.key)){
+   ev.preventDefault();open(sel)}
+ },true);
+ addEventListener("resize",function(){if(cur)close(false)});
+ document.addEventListener("scroll",function(ev){if(cur&&!pop.contains(ev.target))close(false)},true);
+})();
+</script>
+</html>
