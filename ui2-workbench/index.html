@@ -994,11 +994,15 @@ function rosterHTML(){const q=((($("#q")&&$("#q").value)||($("#phQ")&&$("#phQ").
 let _saveT=null;function saveSoon(){if(LIVE)return;clearTimeout(_saveT);_saveT=setTimeout(save,400)}
 window.addEventListener("beforeunload",()=>{if(_saveT){clearTimeout(_saveT);save()}});
 function _sec(fn){try{fn()}catch(e){console.error("[render]",e)}}
+/* enhancer 调度(原 cleanup 补丁 wrap 折回,批u线2):渲染函数末尾调 runEnh,rAF 合并跑 __enh 后处理 */
+let __enhQ=false;
+function runEnh(){if(__enhQ)return;__enhQ=true;requestAnimationFrame(()=>{__enhQ=false;(window.__enh||[]).forEach(f=>{try{f()}catch(e){}})})}
+window.addEventListener("resize",runEnh);
 function renderAll(){
  document.body.classList.toggle("desk-empty",!document.body.classList.contains("mobile")&&!state.employees.length);
  renderCompanyBar();const n=visibleEmployees().length;
  /* 名单只渲当前端(双渲致重复 id);切端 renderAll 重渲另一端 */
- let _rh=null;_sec(()=>{_rh=rosterHTML()});if(_rh===null){saveSoon();return}
+ let _rh=null;_sec(()=>{_rh=rosterHTML()});if(_rh===null){saveSoon();runEnh();return}
  _sec(()=>{const _m=document.body.classList.contains("mobile");$(_m?"#phList":"#roster").innerHTML=_rh}); /* 只渲当前端:双份同渲致重复id,手机表单getElementById误命中桌面隐藏份 */
  _sec(mountListRig);
  if(document.body.classList.contains("mobile")){
@@ -1010,10 +1014,10 @@ function renderAll(){
   if(typeof view!=="undefined"&&view==="models")_sec(renderModels);
  }
  if(typeof syncComposerGate==="function")syncComposerGate();
- saveSoon();
+ saveSoon();runEnh();
 }
 function phShow(v){/* 路由守卫(Hughes 2026-12-17):无Bot时禁止进聊天详情,回列表空状态创建 */if(v==="detail"&&!state.employees.length)v="chat";phView=v;document.querySelectorAll(".ph-view").forEach(x=>x.classList.toggle("on",x.id==="ph-"+v||(v==="chat"&&x.id==="ph-chat")));
- renderPhone();if(v==="usage"&&LIVE)liveLoadUsage();if(v==="models"){renderModels();if(LIVE)liveLoadModelHub()}if(v==="space"){renderSpace();liveLoadSpaceData()}if(v==="settings"){renderSettings();if(LIVE)liveLoadModelHub()}if(v==="apps"){renderApps();if(LIVE)liveLoadApps()}if(v==="skills")renderSkills();if(v==="tools")renderTools();document.querySelectorAll(".apps-btn").forEach(b=>b.classList.toggle("on",b.dataset.nav===v))}
+ renderPhone();if(v==="usage"&&LIVE)liveLoadUsage();if(v==="models"){renderModels();if(LIVE)liveLoadModelHub()}if(v==="space"){renderSpace();liveLoadSpaceData()}if(v==="settings"){renderSettings();if(LIVE)liveLoadModelHub()}if(v==="apps"){renderApps();if(LIVE)liveLoadApps()}if(v==="skills")renderSkills();if(v==="tools")renderTools();document.querySelectorAll(".apps-btn").forEach(b=>b.classList.toggle("on",b.dataset.nav===v));runEnh()}
 function renderPhone(){const n=visibleEmployees().length;_sec(renderSpace);
  /* 手机空状态简化(Hughes 2026-12-17):未创建任何Bot时空间选择/搜索无意义、底部JARVIS不应出现,只留设置+右上创建;桌面不动 */
  const _pc=$("#ph-chat");if(_pc)_pc.classList.toggle("ph-no-emp",!state.employees.length);
@@ -1032,7 +1036,7 @@ function renderPhone(){const n=visibleEmployees().length;_sec(renderSpace);
  $("#phCol").innerHTML=msgsHTML(e); /* 手机:JARVIS聊天纯聊天不嵌创建按钮,创建只右上+(Hughes 2026-12-17) */
  const ps=$(".ph-stream");if(ps)ps.scrollTop=1e6;
 }
-function pick(id){/* 无Bot时点JARVIS品牌/组织节点不进空聊天:手机回列表,桌面留中央创建空状态 */if(!state.employees.length){sel="jarvis";show("chat");if(document.body.classList.contains("mobile"))phShow("chat");renderAll();return}sel=id;show("chat");if(document.body.classList.contains("mobile"))phShow("detail");renderAll();if(LIVE){liveLoadHistory(id);if(id!=="jarvis")liveLoadAccess(id);liveRefreshApprovals(false)}}
+function pick(id){try{/* 无Bot时点JARVIS品牌/组织节点不进空聊天:手机回列表,桌面留中央创建空状态 */if(!state.employees.length){sel="jarvis";show("chat");if(document.body.classList.contains("mobile"))phShow("chat");renderAll();runEnh();return}sel=id;show("chat");if(document.body.classList.contains("mobile"))phShow("detail");renderAll();if(LIVE){liveLoadHistory(id);if(id!=="jarvis")liveLoadAccess(id);liveRefreshApprovals(false)}}catch(e){console.error("[pick]",e);if(window.toast)toast("打开失败："+(e&&e.message||e)+"。页面未锁定，可重试或切换其他员工。");try{renderAll()}catch(_){}}runEnh()} /* 原 bot-click guard+cleanup wrap 折回 */
 function curName(){return sel==="jarvis"?"JARVIS":(emp(sel)?emp(sel).name:"JARVIS")}
 const KIND={task:["任务开始","kind-task"],tool:["工具运行","kind-tool"],progress:["进度更新","kind-progress"],approval:["审批请求","kind-approval"],error:["异常","kind-error"],result:["完成结果","kind-result"],file:["文件与交付成果","kind-file"]};
 function emptyChatHTML(e){const chief=!e||advCfgOf(e).identity.collaboration_role==="chief";const nm=curName();
@@ -1859,7 +1863,21 @@ async function liveLoadUsage(force){if(!LIVE||liveUsage.loading||(liveUsage.load
  try{liveUsage.data=await JarvisAdapter.loadUsage(30);liveUsage.loaded=true;liveUsage.error=""}
  catch(e){liveUsage.error=JarvisAdapter.errorText(e)}
  liveUsage.loading=false;renderUsage();renderPhone()}
-function show(v){view=v;toggleMenu(false);document.querySelectorAll(".view").forEach(x=>x.classList.toggle("on",x.id==="view-"+v));navHTML($("#nav"));if(v==="chat")renderAll();if(v==="org")renderOrg();if(v==="usage"){renderUsage();if(LIVE)liveLoadUsage()}if(v==="models"){renderModels();if(LIVE)liveLoadModelHub()}if(v==="space"){renderSpace();liveLoadSpaceData()}if(v==="settings"){renderSettings();if(LIVE)liveLoadModelHub()}if(v==="apps"){renderApps();if(LIVE)liveLoadApps()}if(v==="skills")renderSkills();if(v==="tools")renderTools();document.querySelectorAll(".apps-btn").forEach(b=>b.classList.toggle("on",b.dataset.nav===v))} /* F1桌面模型面板渲染 + F4删重复sendCore块 */
+/* usage/org 空状态下一步(原 walkfix ⑥ show wrap 折回) */
+function guideNextSteps(v){
+  function guide(id,html){var el=document.getElementById(id);if(!el)return;var e=el.querySelector(".empty-state");if(!e)return;
+    var d=e.querySelector(".next-steps");if(!d){d=document.createElement("div");d.className="next-steps";e.appendChild(d);}
+    d.innerHTML=html;}
+  if(v==="usage"){var nEmp=(typeof state!=="undefined"&&state.employees)?state.employees.length:0;
+    var modelDone=LIVE?((typeof liveMH!=="undefined"&&liveMH.models)?liveMH.models.length>0:false)
+      :((typeof providers!=="undefined")&&providers.some(function(x){return x.model_id&&x.connection_state==="simulated_prototype"}));
+    var steps=[];
+    steps.push(modelDone?"<b>✓</b> 模型已连接":"<b>1</b> 去连接模型");
+    steps.push(nEmp?("<b>✓</b> 已有 "+nEmp+" 位员工"):("<b>"+(modelDone?1:2)+"</b> 创建第一位员工"));
+    steps.push("<b>"+(modelDone&&nEmp?1:(modelDone||nEmp?2:3))+"</b> 派活后回这里看真实消耗与预算");
+    guide("view-usage","下一步："+steps.join(" → ")+"。");}
+  if(v==="org")guide("view-org","下一步：<b>1</b> 创建第一位员工 → <b>2</b> 在高级设置里定汇报对象 → <b>3</b> 组织图自动生成。");}
+function show(v){view=v;toggleMenu(false);document.querySelectorAll(".view").forEach(x=>x.classList.toggle("on",x.id==="view-"+v));navHTML($("#nav"));if(v==="chat")renderAll();if(v==="org")renderOrg();if(v==="usage"){renderUsage();if(LIVE)liveLoadUsage()}if(v==="models"){renderModels();if(LIVE)liveLoadModelHub()}if(v==="space"){renderSpace();liveLoadSpaceData()}if(v==="settings"){renderSettings();if(LIVE)liveLoadModelHub()}if(v==="apps"){renderApps();if(LIVE)liveLoadApps()}if(v==="skills")renderSkills();if(v==="tools")renderTools();document.querySelectorAll(".apps-btn").forEach(b=>b.classList.toggle("on",b.dataset.nav===v));guideNextSteps(v);runEnh()} /* F1桌面模型面板渲染 + F4删重复sendCore块 */
 /* D 线 Model Hub 连接面板并入 UI8（原型模拟档）：
    连接状态机对齐 D 线规格 not_connected→testing→connected/failed（+disabled），
    但原型绝不置 connected：形状校验通过只置 simulated_prototype 并明示未真实连接。
@@ -2197,10 +2215,29 @@ function discoverModels(px){const g=id=>document.getElementById(px+"-"+id);const
  if(type==="custom"){box.innerHTML=`<div class="mh-note">这个供应商不支持自动发现模型（discovery_supported: false），请在第二步手动填写 Model ID。</div>`;return}
  box.innerHTML=`<div class="mh-note">正式版由后端用你的 Key 向供应商 /models 接口拉取真实可用模型；原型不列假模型，请在第二步手动填写真实 Model ID。</div>`}
 const _mhCache={};
+/* 模型页文案压缩(原 walkfix ⑧ renderModels wrap 折回;原型模式才压,真后端不动) */
+const SHORT_MODELS=[
+ ["已有 AI 订阅的话","用订阅账号直接连接，不用 API Key。快捷入口不是固定名单，其他订阅可自加。"],
+ ["订阅用哪个模型","授权后自动拉取可用模型，你选默认；每个模型标注来源（订阅 / API Key）。"],
+ ["还没有连接模型",""],["添加供应商后可测试连接","选一种方式连接，模型列表自动拉取。"]];
+function compressModels(){if(LIVE)return;
+  ["models","phModels"].forEach(function(id){var root=document.getElementById(id);if(!root)return;
+    root.querySelectorAll("p,.safenote,.mh-note").forEach(function(el){
+      var t=el.textContent.trim();
+      for(var i=0;i<SHORT_MODELS.length;i++){if(t.indexOf(SHORT_MODELS[i][0])===0||t.indexOf(SHORT_MODELS[i][0])>0&&SHORT_MODELS[i][0].length>6){el.textContent=SHORT_MODELS[i][1];return;}}
+      if(/原型|正式版|未真实|不保存|不发真实/.test(t))el.remove();});
+    root.querySelectorAll("label").forEach(function(el){
+      el.textContent=el.textContent.replace(/（原型[^）]*）/g,"").replace(/（点选[^）]*）/g,"");});
+  });
+  document.querySelectorAll("#view-models .sub,#ph-models .sub").forEach(function(el){
+    el.textContent="订阅或 API Key，选一种连接。";});}
 function renderModels(){const d=$("#models"),m=$("#phModels");
  for(const[el,px]of[[d,"d"],[m,"ph"]]){if(!el)continue;const h=mhPanelHTML(px);
-  if(_mhCache[px]!==h){_mhCache[px]=h;el.innerHTML=h}}}
+  if(_mhCache[px]!==h){_mhCache[px]=h;el.innerHTML=h}}compressModels()}
 function addProvider(px){const g=id=>document.getElementById(px+"-"+id);
+ {const _k=g("mhKey"),_m=g("mhModel"); /* 原 audit-fix wrap 折回:无 Key 无 Model ID 不建空卡 */
+  if(!(_k&&_k.value.trim())&&!(_m&&_m.value.trim())){
+   toast("先填 API Key（或手动填 Model ID），再添加供应商");if(_k)_k.focus();return}}
  const keyEl=g("mhKey");const hasKey=!!(keyEl&&keyEl.value.trim())||!!mhKeyPresent[px];if(keyEl)keyEl.value=""; /* write-only: clear immediately, never persist */
  delete mhKeyPresent[px];
  const type=g("mhType").value;
@@ -2228,13 +2265,13 @@ function setMobile(m){const was=document.body.classList.contains("mobile");docum
    phShow(map[view]||"chat")}
   else{const map={chat:"chat",detail:"chat",org:"org",space:"space",usage:"usage",settings:"settings",skills:"skills",tools:"tools",apps:"apps",models:"models"};
    show(map[phView]||"chat")}}
- renderAll()}
+ renderAll();runEnh()}
 function closeModal(){/* 创建进行中点遮罩/关闭=取消等待（abort 请求），不留孤儿请求 */
- if(window.__jarvisCreating&&typeof createCancelClick==="function"){createCancelClick();return}
- $("#scrim").classList.remove("on");draft=null;editing=null}
+ if(window.__jarvisCreating&&typeof createCancelClick==="function"){createCancelClick();runEnh();return}
+ $("#scrim").classList.remove("on");draft=null;editing=null;runEnh()}
 $("#scrim").addEventListener("click",e=>{if(e.target.id==="scrim")closeModal()});
 function suggestName(){const names=["小衡","阿澈","小屿","阿澄","小澜","阿默","小霁","阿遥"];const used=new Set(state.employees.map(e=>e.name));return names.find(n=>!used.has(n))||"新员工"}
-function openCreate(prefill){editing=null;const t=(prefill||"").trim();const[role,dept]=guessRole(t);
+function openCreate(prefill){try{editing=null;const t=(prefill||"").trim();const[role,dept]=guessRole(t);
  const first=!state.employees.length;
  draft=first
   ?{companyId:"",desc:"管所有空间，向 Hughes 汇报",name:"JARVIS",nameAuto:false,role:"JARVIS",dept:"管理层",parentAgentId:null,model:"继承全局默认",backupModel:"继承全局默认",memoryScope:"private",providerId:"",skills:"全部可用",toolPerm:"全部开放（当前环境实际支持的权限；保留边界仍需确认）",permProfile:"全部开放（权限范围；保留边界审批不变）",approval:APPROVAL_OPEN,perm:APPROVAL_OPEN,avManual:true}
@@ -2244,7 +2281,9 @@ function openCreate(prefill){editing=null;const t=(prefill||"").trim();const[rol
   draft.advancedConfig.security.permission_profile="all_open";
   draft.advancedConfig.security.approval_policy="auto_all"}
  draft.avatar_id=first?"jarvis-family-00":recommendAvatar(role,t);draft.custom_avatar=null;draft.avRecommended=draft.avatar_id;
- draftForm("创建一位 AI 员工","","确认创建","confirmCreate()",true)}
+ draftForm("创建一位 AI 员工","","确认创建","confirmCreate()",true)}catch(e){console.error("[openCreate]",e);
+  if(window.toast)toast("打开失败："+(e&&e.message||e)+"。页面未锁定，可重试或切换其他员工。");
+  try{renderAll()}catch(_){}}runEnh()} /* 原 bot-click guard+cleanup wrap 折回 */
 function refreshInferHint(){const h=document.getElementById("inferHint");if(!h)return;const sel=document.getElementById("fCollabRole");
  if(sel&&sel.value==="chief"){h.textContent="";h.style.display="none";return}
  const r=document.getElementById("fRole"),dp=document.getElementById("fDept");
@@ -2685,7 +2724,14 @@ function createInlineErr(msg,retry){let el=document.getElementById("createErr");
    r.textContent="重试创建";r.onclick=()=>confirmCreate();el.appendChild(r)}
   el.scrollIntoView({block:"nearest"})}}
 function createClearErr(){const el=document.getElementById("createErr");if(el)el.remove()}
-function confirmCreate(){if(__creating){toast("正在创建中…点「取消创建」可停止等待");return}
+function confirmCreate(){/* 原 audit-fix wrap 折回:空名/空职责/重名先拦 */
+ {const _n=((document.getElementById("fName")||{}).value||"").trim();
+  if(!_n){toast("先给员工起个名字");const f=document.getElementById("fName");if(f)f.focus();return}
+  const _d=(document.getElementById("fDesc")||{}).value||"";
+  if(!_d.trim()){toast("用一句话说清它负责什么");const fd=document.getElementById("fDesc");if(fd)fd.focus();return}
+  const _ex=(typeof state!=="undefined"&&state.employees||[]).some(e=>e.name===_n&&!e.archived);
+  if(_ex){toast("已有员工叫「"+_n+"」，换个名字避免混淆");const fn=document.getElementById("fName");if(fn){fn.focus();fn.select()}return}}
+ if(__creating){toast("正在创建中…点「取消创建」可停止等待");return}
  const f=readForm();
  if(!f.name){createInlineErr("先给员工起个名字，再确认创建。");const n=document.getElementById("fName");if(n){n.classList.add("field-err");n.focus()}return}
  if(!f.desc){createInlineErr("用一句话说清它负责什么，再确认创建。");const d=document.getElementById("fDesc");if(d){d.classList.add("field-err");d.focus();d.scrollIntoView({block:"center"})}return}
@@ -2708,7 +2754,7 @@ function confirmCreate(){if(__creating){toast("正在创建中…点「取消创
  state.employees.push(e);
  const _chief=advCfgOf(e).identity.collaboration_role==="chief";const _prior=_chief?(state.chats.jarvis||[]):[];if(_chief)state.chats.jarvis=[];state.chats[e.id]=[..._prior,{from:e.id,text:_chief?`你好，Hughes。我是 ${e.name}，总负责人。管所有空间，向 Hughes 汇报。想让我先做什么？`:`你好，Hughes。我是${e.name}${e.role&&e.role!==e.name?"，"+e.role:""}，向${bossName(e)}汇报。职责：${e.desc}。想让我先做什么？`,time:now()}];
  createEndBusy(ctl);closeModal();sel=e.id;show("chat");if(document.body.classList.contains("mobile"))phShow("detail");renderAll();toast(`已创建员工「${e.name}」（原型本地保存，未写入后端）${_demoted.length?"，「"+_demoted.join("、")+"」已自动交接":""}，已进入它的独立聊天`)}catch(err){createInlineErr("创建失败："+(err&&err.message||err)+"。可修改后重试。",true)}finally{createEndBusy(ctl)}}
-function openEdit(id){const e=emp(id);if(!e)return;editing=id;draft={...e,advancedConfig:advCfgOf(e),companyId:e.companyId||"",avatar_id:e.avatar_id||(e.custom_avatar?null:recommendAvatar(e.role,e.desc)),custom_avatar:e.custom_avatar||null,avRecommended:null};delete draft.avatar;
+function openEdit(id){const e=emp(id);if(!e){runEnh();return};editing=id;draft={...e,advancedConfig:advCfgOf(e),companyId:e.companyId||"",avatar_id:e.avatar_id||(e.custom_avatar?null:recommendAvatar(e.role,e.desc)),custom_avatar:e.custom_avatar||null,avRecommended:null};delete draft.avatar;
  if(LIVE){const acc=liveAccess[id];draft.modelPk=(acc&&acc.binding&&acc.binding.defaultModelPk)||"";draft.backupModelPk=(acc&&acc.binding&&acc.binding.fallbackModelPk)||""}
  /* 修改资料:抽屉内直接编辑,不跳弹窗;保存回详情,取消不保存 */
  const _D=window.ensureDrawer(e);
@@ -2718,7 +2764,7 @@ function openEdit(id){const e=emp(id);if(!e)return;editing=id;draft={...e,advanc
   +'<div id="drawerEditForm"></div>';
  _D.scrim.classList.add("on");_D.drawer.classList.add("on");_D.drawer.scrollTop=0;
  draftForm("修改资料","","保存","saveEdit()",false,{container:document.getElementById("drawerEditForm")});
- if(LIVE){liveLoadModelHub();liveLoadAccess(id,true).then(()=>{const acc=liveAccess[id];if(acc&&acc.binding&&editing===id){const fm=$("#fModel"),fb=$("#fBackup");if(fm&&acc.binding.defaultModelPk)fm.value="pk:"+acc.binding.defaultModelPk;if(fb&&acc.binding.fallbackModelPk)fb.value="pk:"+acc.binding.fallbackModelPk}renderLivePermBox()})}}
+ if(LIVE){liveLoadModelHub();liveLoadAccess(id,true).then(()=>{const acc=liveAccess[id];if(acc&&acc.binding&&editing===id){const fm=$("#fModel"),fb=$("#fBackup");if(fm&&acc.binding.defaultModelPk)fm.value="pk:"+acc.binding.defaultModelPk;if(fb&&acc.binding.fallbackModelPk)fb.value="pk:"+acc.binding.fallbackModelPk}renderLivePermBox()})};runEnh()}
 function cancelEditDrawer(){const e=emp(editing);editing=null;if(e)window.openDrawer(e);else window.closeDrawer()}
 function saveEdit(){if(LIVE){liveSaveEdit();return}const e=emp(editing);if(!e)return;const f=readForm();if(!f.name||!f.desc){toast("名称和职责不能为空");return}const _demoted=demoteOtherLeads(f,editing);Object.assign(e,f);delete e.avatar;editing=null;renderAll();window.openDrawer(e);toast("已保存（原型本地）。"+(_demoted.length?"「"+_demoted.join("、")+"」已自动交接。":"")+EFFECT_NOTE)}
 function togglePause(id){if(LIVE){liveTogglePause(id);return}const e=emp(id);if(!e)return;e.paused=!e.paused;e.status=e.paused?"paused":"idle";renderAll();if(window.refreshDrawerIfOpen)window.refreshDrawerIfOpen(id);toast(e.paused?`已暂停「${e.name}」，资料与记录保留`:`「${e.name}」已恢复工作`)}
@@ -3358,22 +3404,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
      if(file.files.length&&window.toast)toast(IS_LIVE?"附件已选，发送时先上传到后端再随消息发出":"附件已选（原型：文件名随消息发出，不上传文件内容）");};
    box.prepend(btn);box.appendChild(file);
  });
- // ⑥ usage/org empty -> next steps
- function guide(id,html){var v=document.getElementById(id);if(!v)return;var e=v.querySelector(".empty-state");if(!e)return;
-   var d=e.querySelector(".next-steps");if(!d){d=document.createElement("div");d.className="next-steps";e.appendChild(d);}
-   d.innerHTML=html;} /* logic12-8: 每次按真实状态重写,不留旧步骤 */
- var _show=window.show;
- window.show=function(v){_show(v);
-   if(v==="usage"){var nEmp=(typeof state!=="undefined"&&state.employees)?state.employees.length:0;
-     var modelDone=IS_LIVE?((typeof liveMH!=="undefined"&&liveMH.models)?liveMH.models.length>0:false)
-       :((typeof providers!=="undefined")&&providers.some(function(x){return x.model_id&&x.connection_state==="simulated_prototype"}));
-     var steps=[];
-     steps.push(modelDone?"<b>✓</b> 模型已连接":"<b>1</b> 去连接模型");
-     steps.push(nEmp?("<b>✓</b> 已有 "+nEmp+" 位员工"):"<b>"+(modelDone?1:2)+"</b> 创建第一位员工");
-     steps.push("<b>"+(modelDone&&nEmp?1:(modelDone||nEmp?2:3))+"</b> 派活后回这里看真实消耗与预算");
-     guide("view-usage","下一步："+steps.join(" → ")+"。");}
-   if(v==="org")guide("view-org","下一步：<b>1</b> 创建第一位员工 → <b>2</b> 在高级设置里定汇报对象 → <b>3</b> 组织图自动生成。");};
-
+ // ⑥ usage/org next-steps 已折回主脚本 show()/guideNextSteps(批u线2)
  // ⑦ modal: Escape close, visible close/cancel, advanced jump
  var scrim=document.getElementById("scrim"),modal=document.getElementById("modal");
  function setInert(on){}
@@ -3392,25 +3423,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
      modal.appendChild(foot);foot.appendChild(cancel);foot.appendChild(ok);}
  }
  (window.__enh=window.__enh||[]).push(enhanceModal);
- // ⑧ models page: compress text wall, one-line prototype notice
- var SHORT=[
-  ["已有 AI 订阅的话","用订阅账号直接连接，不用 API Key。快捷入口不是固定名单，其他订阅可自加。"],
-  ["订阅用哪个模型","授权后自动拉取可用模型，你选默认；每个模型标注来源（订阅 / API Key）。"],
-  ["还没有连接模型",""],["添加供应商后可测试连接","选一种方式连接，模型列表自动拉取。"]];
- function compressModels(){if(IS_LIVE)return;
-   ["models","phModels"].forEach(function(id){var root=document.getElementById(id);if(!root)return;
-     root.querySelectorAll("p,.safenote,.mh-note").forEach(function(el){
-       var t=el.textContent.trim();
-       for(var i=0;i<SHORT.length;i++){if(t.indexOf(SHORT[i][0])===0||t.indexOf(SHORT[i][0])>0&&SHORT[i][0].length>6){el.textContent=SHORT[i][1];return;}}
-       if(/原型|正式版|未真实|不保存|不发真实/.test(t))el.remove();});
-     root.querySelectorAll("label").forEach(function(el){
-       el.textContent=el.textContent.replace(/（原型[^）]*）/g,"").replace(/（点选[^）]*）/g,"");});
-   });}
- var _rm=window.renderModels;
- if(_rm)window.renderModels=function(){_rm();compressModels();};
- compressModels();
- if(!IS_LIVE)document.querySelectorAll("#view-models .sub,#ph-models .sub").forEach(function(el){
-   el.textContent="订阅或 API Key，选一种连接。";});
+ // ⑧ 模型页文案压缩已折回主脚本 renderModels()/compressModels(批u线2)
  // ⑨ one create entry: keep left-bottom main; drop topbar/welcome/org duplicates
  function dedupeCreate(){
    document.querySelectorAll("#chatActs button").forEach(function(b){
@@ -3514,27 +3527,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
 <script>
 /* audit-fix 2026-12-16: full-site user audit remaining defects */
 (function(){
-  // 1) duplicate employee name: block with clear toast (wrap confirmCreate)
-  var _cc=window.confirmCreate;
-  if(typeof _cc==="function"){window.confirmCreate=function(){
-    var n=(document.getElementById("fName")||{}).value||"";
-    n=n.trim();
-    if(!n){toast("先给员工起个名字");var f=document.getElementById("fName");if(f)f.focus();return;}
-    var d=(document.getElementById("fDesc")||{}).value||"";
-    if(!d.trim()){toast("用一句话说清它负责什么");var fd=document.getElementById("fDesc");if(fd)fd.focus();return;}
-    var exists=(typeof state!=="undefined"&&state.employees||[]).some(function(e){return e.name===n&&!e.archived;});
-    if(exists){toast("已有员工叫「"+n+"」，换个名字避免混淆");var fn=document.getElementById("fName");if(fn){fn.focus();fn.select();}return;}
-    return _cc.apply(this,arguments);};}
-  // 2) addProvider validation: require key or model id, no empty provider cards
-  var _ap=window.addProvider;
-  if(typeof _ap==="function"){window.addProvider=function(px){
-    var g=function(id){return document.getElementById(px+"-"+id);};
-    var key=g("mhKey"),model=g("mhModel"),name=g("mhName");
-    var hasKey=!!(key&&key.value.trim());
-    if(!hasKey&&!(model&&model.value.trim())){
-      toast("先填 API Key（或手动填 Model ID），再添加供应商");
-      if(key)key.focus();return;}
-    return _ap.apply(this,arguments);};}
+  // 1)2) confirmCreate/addProvider 校验已折回主函数原位(批u线2)
   // 3) detail raw 'inherit' -> Chinese, continuously
   function fixInherit(){["compPanel","phComp","chatHead"].forEach(function(id){var r=document.getElementById(id);if(!r)return;
     r.querySelectorAll("*").forEach(function(el){
@@ -3641,29 +3634,8 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
 })();
 </script>
 
-<script>
-/* bot-click guard 2026-12-16: one bad Bot/render must never lock the page */
-(function(){
-  function clearStale(){}
-  document.addEventListener("pointerdown",clearStale,true);
-  ["pick","openCreate"].forEach(function(name){
-    var orig=window[name];if(typeof orig!=="function")return;
-    window[name]=function(){try{return orig.apply(this,arguments)}
-      catch(e){console.error("["+name+"]",e);clearStale();
-        if(window.toast)toast("打开失败："+(e&&e.message||e)+"。页面未锁定，可重试或切换其他员工。");
-        try{renderAll()}catch(_){}}};});
-})();
-</script>
-<script>
-/* cleanup 2026-12-16: no observers/locks; enhancers run explicitly after renders */
-(function(){var q=false;
- function run(){if(q)return;q=true;requestAnimationFrame(function(){q=false;
-  (window.__enh||[]).forEach(function(f){try{f()}catch(e){}});});}
- ["renderAll","setMobile","openCreate","openEdit","show","phShow","pick","closeModal"].forEach(function(n){
-  var o=window[n];if(typeof o!=="function")return;
-  window[n]=function(){var r=o.apply(this,arguments);run();return r;};});
- window.addEventListener("resize",run);run();})();
-</script>
+<!-- bot-click guard wrap 已折回 pick/openCreate 原位(批u线2) -->
+<!-- cleanup wrap 已折回各渲染函数末尾 runEnh(批u线2) -->
 <style id="botconsole-g1-css">
 /* G1 Bot 操作台:右侧=员工运行操作台(电脑/任务/活动/成果),资料移抽屉 */
 .bc-head{display:flex;gap:var(--sp-3);align-items:center}
