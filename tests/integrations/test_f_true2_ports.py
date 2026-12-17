@@ -1,4 +1,7 @@
-"""F-line code-level true-port batch 2 contract tests (flags default off).
+"""F-line code-level true-port batch 2 contract tests.
+
+Rakazo organization_domains defaults ON since feature/rakazo-wire
+(wired, advisory/fail-open; explicit opt-out); others default off.
 
 Cases are carried over from the upstream test files read as plain text:
 Rakazo organization-domains.test.ts, OpenMausBot admin-scope.test.ts
@@ -57,17 +60,21 @@ def oc_on(monkeypatch):
     monkeypatch.setenv(OC_ENV, "1")
 
 
-# --- flags default off ---------------------------------------------------
+# --- flag defaults (rakazo wired ON, others off) -----------------------
 
 
-def test_flags_default_off(monkeypatch):
+def test_rakazo_flag_defaults_on_others_off(monkeypatch):
     for env in (RAKAZO_ENV, OMB_ENV, OC_ENV):
         monkeypatch.delenv(env, raising=False)
+    # Wired default-ON (feature/rakazo-wire); explicit opt-out below.
+    assert organization_domains_enabled()
+    assert normalize_allowed_domain("@Example.COM") == "example.com"
+    monkeypatch.setenv(RAKAZO_ENV, "off")
     assert not organization_domains_enabled()
-    assert not admin_scope_enabled()
-    assert not utf16_slice_enabled()
     with pytest.raises(RakazoOrganizationDomainsDisabled):
         normalize_allowed_domain("example.com")
+    assert not admin_scope_enabled()
+    assert not utf16_slice_enabled()
     with pytest.raises(OpenMausBotAdminScopeDisabled):
         lacks_admin_scope({"status": 403, "message": "lacks the admin scope"})
     with pytest.raises(OpenClawUtf16SliceDisabled):

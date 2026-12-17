@@ -180,6 +180,16 @@ components:
       - mode
       title: AgentPermissionPut
       type: object
+    AllowedDomainsValidate:
+      properties:
+        domains:
+          items:
+            type: string
+          maxItems: 100
+          title: Domains
+          type: array
+      title: AllowedDomainsValidate
+      type: object
     AllowlistAddIn:
       additionalProperties: false
       description: 加一条：条目字段 + 二次确认。
@@ -3790,6 +3800,23 @@ components:
       required:
       - bot_id
       title: MemberAddRequest
+      type: object
+    MemberEmailCheck:
+      properties:
+        allowed_domains:
+          items:
+            type: string
+          maxItems: 100
+          title: Allowed Domains
+          type: array
+        email:
+          maxLength: 254
+          minLength: 1
+          title: Email
+          type: string
+      required:
+      - email
+      title: MemberEmailCheck
       type: object
     MemoryAdoptRequest:
       description: '根的"取用"：把子树账号的记忆复制到根自己的记忆库。
@@ -24938,6 +24965,126 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Patch Company
+      tags:
+      - company-space
+  /v1/companies/{company_id}/allowed-domains/validate:
+    post:
+      description: '组织允许域名校验（Rakazo organization_domains 真接线）。
+
+
+        建议性校验：非法域名逐条回报、不 422 阻断；保存与否由调用方决定。'
+      operationId: validate_company_allowed_domains_v1_companies__company_id__allowed_domains_validate_post
+      parameters:
+      - in: path
+        name: company_id
+        required: true
+        schema:
+          title: Company Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AllowedDomainsValidate'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Validate Company Allowed Domains
+      tags:
+      - company-space
+  /v1/companies/{company_id}/member-email/check:
+    post:
+      description: '成员邮箱检查（Rakazo email_typo + organization_domains 真接线）。
+
+
+        typo 只给 suggestion、域名不匹配只回报 matches=False，均 200
+
+        不阻断；端口关闭/故障时 suggestion=None、matches=None。'
+      operationId: check_company_member_email_v1_companies__company_id__member_email_check_post
+      parameters:
+      - in: path
+        name: company_id
+        required: true
+        schema:
+          title: Company Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MemberEmailCheck'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Check Company Member Email
       tags:
       - company-space
   /v1/companies/{company_id}/space:

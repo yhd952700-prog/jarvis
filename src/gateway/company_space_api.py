@@ -1,4 +1,6 @@
 """公司 / Space 网关 API（realfix-B）：一公司一 Space，后端持久化。
+F线 Rakazo 真接线：组织域名校验 + 成员邮箱 typo/域名检查端点
+（建议性、fail-open，绝不阻断主流程）。
 
 POST/GET/PATCH/DELETE /v1/companies（建公司原子自动建 Space）
 GET /v1/companies/{id}/space
@@ -11,6 +13,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from ..company_space import IsolationError, get_company_space_store
+from ..company_space.email_policy import check_member_email, validate_allowed_domains
 from ..workbench.store import get_workbench_store
 from .account_context import AccountContext, require_account_principal, require_write_account_principal
 
@@ -114,3 +117,37 @@ def create_record(space_id: str, body: RecordCreate, ctx: AccountContext = Depen
     except IsolationError as e:
         raise _403(str(e))
     return {"record_id": rid, "space_id": space_id, "kind": body.kind}
+
+
+class AllowedDomainsValidate(BaseModel):
+    domains: List[str] = Field(default_factory=list, max_length=100)
+class MemberEmailCheck(BaseModel):
+    email: str = Field(min_length=1, max_length=254)
+    allowed_domains: List[str] = Field(default_factory=list, max_length=100)
+
+def _visible_company(company_id, ctx):
+    c = get_company_space_store().get_company(company_id, _owners(ctx))
+    if not c: raise _404()
+    return c
+
+@router.post("/companies/{company_id}/allowed-domains/validate")
+def validate_company_allowed_domains(company_id: str, body: AllowedDomainsValidate,
+        ctx: AccountContext = Depends(require_write_account_principal)):
+    """组织允许域名校验（Rakazo organization_domains 真接线）。
+
+    建议性校验：非法域名逐条回报、不 422 阻断；保存与否由调用方决定。
+    """
+    _visible_company(company_id, ctx)
+    return {"company_id": company_id, **validate_allowed_domains(body.domains)}
+
+@router.post("/companies/{company_id}/member-email/check")
+def check_company_member_email(company_id: str, body: MemberEmailCheck,
+        ctx: AccountContext = Depends(require_account_principal)):
+    """成员邮箱检查（Rakazo email_typo + organization_domains 真接线）。
+
+    typo 只给 suggestion、域名不匹配只回报 matches=False，均 200
+    不阻断；端口关闭/故障时 suggestion=None、matches=None。
+    """
+    _visible_company(company_id, ctx)
+    return {"company_id": company_id,
+            **check_member_email(body.email, body.allowed_domains)}
