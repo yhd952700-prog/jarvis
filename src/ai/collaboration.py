@@ -581,6 +581,24 @@ class MultiAgentTeam:
                 self._log.warning("team background store write failed", exc_info=True)
                 return None
 
+        def _feed_failure_retrospective(error_text: str) -> None:
+            # 技能草稿复盘漏斗：失败终态落盘后组装失败复盘喂入草稿
+            # 漏斗（flag 默认关；入口永不抛异常，不影响任务终态）。
+            try:
+                from src.gateway.skill_draft_review import (
+                    on_team_task_failure_retrospective,
+                )
+
+                on_team_task_failure_retrospective(
+                    task_title=task,
+                    error_text=error_text,
+                    task_id=task_id,
+                    employee_id=target,
+                    role=role.value,
+                )
+            except Exception:  # noqa: BLE001 - 复盘不拖垮派活
+                pass
+
         worker = self.members[target]
         received = worker.receive()
         if not received:
@@ -588,6 +606,8 @@ class MultiAgentTeam:
             worker.agent.status = AgentStatus.IDLE
             if store is not None and self._mark_final(task_id):
                 _safe(store.fail_task, task_id, f"派发消息丢失（队员 {target} 没收到）")
+                _feed_failure_retrospective(
+                    f"派发消息丢失（队员 {target} 没收到）")
             return
 
         last_error = ""
@@ -629,6 +649,7 @@ class MultiAgentTeam:
                 worker.agent.status = AgentStatus.FAILED
                 if store is not None and self._mark_final(task_id):
                     _safe(store.fail_task, task_id, last_error)
+                    _feed_failure_retrospective(last_error)
                 return
             if task_id and task_id in self._final_tasks:
                 return  # 已叫停：结果不再采用。
@@ -653,6 +674,7 @@ class MultiAgentTeam:
                 continue
             if store is not None and self._mark_final(task_id):
                 _safe(store.fail_task, task_id, last_error)
+                _feed_failure_retrospective(last_error)
             return
         else:  # pragma: no cover - 循环正常 break 时不走这里
             return

@@ -6,8 +6,10 @@
                   模型未配置走 block_task，不触发）
     目标完成      src/gateway/ai_management.py（final_state=completed，
                   落盘 + 台账投影后）
-    复盘完成      retrospective_completed 事件类型预留——仓内暂无
-                  真实复盘完成漏斗，有了之后一行接入本入口
+    复盘完成      src/gateway/skill_draft_review.py（目标终态
+                  evaluation/子任务成败、队员任务失败终态组装复盘
+                  记录后发 retrospective_completed；status 是复盘
+                  结局 succeeded/partial/failed，失败不冒充成功）
 
 安全口径（flag 默认安全）：
 
@@ -52,6 +54,20 @@ ELIGIBLE_EVENTS = {
     "workflow_run_completed",
 }
 _COMPLETED_STATUSES = {"completed", "done", "success", "succeeded", ""}
+#: 复盘事件的 status 是被复盘工作的结局（复盘本身已完成）：
+#: 失败/部分完成的复盘同样可提炼教训，但结局必须如实标注，
+#: cancelled 等无结局证据的状态不进漏斗。
+REVIEW_EVENTS = {"retrospective_completed", "review_completed"}
+# completed/done 是预留事件的旧口径（复盘本身完成、未标结局）；
+# 复盘漏斗一律传如实结局 succeeded/partial/failed。
+_REVIEW_OUTCOMES = {"succeeded", "success", "partial", "failed",
+                    "off_track", "needs_human", "completed", "done"}
+#: 同一来源已由同族事件产出过草稿时不重复产出（如旧版
+#: goal_completed 草稿已在队列，复盘接线后同一目标不再出第二份）。
+_SOURCE_KIND_BY_EVENT = {
+    "goal_completed": "goal",
+    "team_task_completed": "team_task",
+}
 #: 结果文本太薄不编草稿：可提炼行 <2 且总长 <120 字直接跳过。
 _MIN_LINES = 2
 _MIN_SINGLE_LINE_CHARS = 120
@@ -119,6 +135,7 @@ def on_skill_draft_event(
     store: Any = None,
     approval_store: Any = None,
     now: Optional[float] = None,
+    extra_metadata: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """真实完成事件入口：永不抛异常，返回 outcome dict。
 
@@ -137,7 +154,12 @@ def on_skill_draft_event(
             return _outcome("skipped", "draft chain off")
         if event not in ELIGIBLE_EVENTS:
             return _outcome("skipped", f"event not eligible: {event or '?'}")
-        if (status or "").strip().lower() not in _COMPLETED_STATUSES:
+        normalized_status = (status or "").strip().lower()
+        if event in REVIEW_EVENTS:
+            if normalized_status not in _REVIEW_OUTCOMES:
+                return _outcome(
+                    "skipped", f"review outcome not eligible: {status}")
+        elif normalized_status not in _COMPLETED_STATUSES:
             return _outcome("skipped", f"status not completed: {status}")
 
         from src.ai.skill_learn import build_skill_draft, scrub_lines
@@ -172,6 +194,23 @@ def on_skill_draft_event(
                     continue
                 if source_key and metadata.get("auto_source_key") == source_key:
                     return _outcome("deduped", "same source event", record)
+                # 去重一之二：同一来源同族事件已产出（如 goal_completed
+                # 旧草稿 vs 复盘接线后的 retrospective_completed）。
+                if source_id and metadata.get("auto_source_id") == source_id:
+                    prior_kind = (
+                        metadata.get("review_source_kind")
+                        or _SOURCE_KIND_BY_EVENT.get(
+                            str(metadata.get("auto_event") or ""), ""))
+                    this_kind = (
+                        (extra_metadata or {}).get("review_source_kind")
+                        or _SOURCE_KIND_BY_EVENT.get(event, ""))
+                    if prior_kind and prior_kind == this_kind:
+                        return _outcome(
+                            "deduped",
+                            "same source already drafted via "
+                            f"{metadata.get('auto_event')}",
+                            record,
+                        )
                 same = (
                     str(metadata.get("slug") or "") == draft["slug"]
                     or str(record.get("name") or "").casefold()
@@ -225,6 +264,7 @@ def on_skill_draft_event(
                 owner_account_id=owner_account_id,
                 approval_store=approval_store,
                 extra_metadata={
+                    **(extra_metadata or {}),
                     "auto_trigger": True,
                     "auto_event": event,
                     "auto_source_id": source_id,
@@ -242,6 +282,8 @@ def on_skill_draft_event(
             "source_id": source_id,
             "validation_status": metadata.get("validation_status"),
             "approval_id": metadata.get("approval_id") or "",
+            "review_outcome": metadata.get("review_outcome") or "",
+            "review_source_kind": metadata.get("review_source_kind") or "",
         })
         return _outcome("blocked" if blocked else "produced", "", record)
     except Exception as exc:  # noqa: BLE001 - 自动产出失败不影响主任务
@@ -263,6 +305,7 @@ def on_skill_draft_event(
 __all__ = [
     "AUTO_ENABLED_ENV",
     "ELIGIBLE_EVENTS",
+    "REVIEW_EVENTS",
     "GLOBAL_MAX_PER_HOUR_ENV",
     "MAX_PER_HOUR_ENV",
     "auto_enabled",
