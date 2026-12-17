@@ -606,6 +606,16 @@ def list_bots(
         "bots": bots,
         "count": len(bots),
         "archived_count": sum(1 for bot in bots if bot.get("archived")),
+        # JARVIS 本体（总负责人，归属全部空间，非 Bot 行）：加法暴露
+        # 真值 id 供归属选择器选入 agent_id。守卫
+        # assert_ownership_space_exists 只认此 id 配任意真实 Space；
+        # 预建贾维斯 Bot 行（jarvis-bot-*、无 Space）不是本体 id，
+        # 不得拿它绑归属。本体不进 bots 数组，不污染导航/计数。
+        "jarvis_agent": {
+            "id": JARVIS_ID,
+            "name": "JARVIS",
+            "all_spaces": True,
+        },
     }
 
 
