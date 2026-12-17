@@ -493,21 +493,82 @@ def reset_adapter_stats() -> None:
 
 _engine: Optional[AvatarStateEngine] = None
 _engine_lock = threading.Lock()
+_persist_store: Any = None
+_persist_error: str | None = None
+
+
+def _persistence_enabled() -> bool:
+    import os
+
+    return os.environ.get("JARVIS_AVATAR_STATE_PERSIST", "1") != "0"
+
+
+def _avatar_state_db_path() -> str:
+    from pathlib import Path
+
+    from src.common.data_paths import resolve_store_path
+
+    return resolve_store_path(
+        "avatar_state.db",
+        Path(__file__).resolve().parents[1] / "data" / "avatar_state.db",
+        env_var="JARVIS_AVATAR_STATE_DB",
+    )
 
 
 def get_avatar_engine() -> AvatarStateEngine:
-    global _engine
+    """进程内单例引擎；首次创建时从事件日志恢复（mascot-persist）。
+
+    锁定态（Waiting/Blocked 等）跨网关重启保留，瞬时执行态过期
+    回 idle，seq 不回退。持久化初始化失败记日志并降级纯内存
+    （status 暴露 persist_error，绝不假装已持久），不阻断启动。
+    JARVIS_AVATAR_STATE_PERSIST=0 显式关闭。
+    """
+    global _engine, _persist_store, _persist_error
     with _engine_lock:
         if _engine is None:
-            _engine = AvatarStateEngine()
+            engine = AvatarStateEngine()
+            if _persistence_enabled():
+                try:
+                    from src.avatar_state.persistence import (
+                        attach_persistence,
+                    )
+
+                    _persist_store = attach_persistence(
+                        engine, _avatar_state_db_path())
+                    _persist_error = None
+                    logger.info(
+                        "avatar state restored: %s",
+                        _persist_store.status()["restore"])
+                except Exception as exc:  # noqa: BLE001
+                    _persist_store = None
+                    _persist_error = f"{type(exc).__name__}: {exc}"
+                    logger.warning(
+                        "avatar state persistence unavailable, "
+                        "in-memory only", exc_info=True)
+            _engine = engine
         return _engine
 
 
+def avatar_persistence_status() -> dict[str, Any]:
+    """持久化状态（/v1/avatar-state/config 暴露，供核查不假装）。"""
+    if _persist_store is not None:
+        return _persist_store.status()
+    return {
+        "enabled": _persistence_enabled(),
+        "db_path": _avatar_state_db_path()
+        if _persistence_enabled() else None,
+        "persist_error": _persist_error,
+        "note": "engine not created yet or persistence unavailable",
+    }
+
+
 def reset_avatar_engine() -> AvatarStateEngine:
-    """测试用：换一个全新引擎并清统计（不影响已订阅的旧引擎回调）。"""
-    global _engine
+    """测试用：换一个全新纯内存引擎并清统计（不读不写落盘日志，
+    保持既有测试语义；不影响已订阅的旧引擎回调）。"""
+    global _engine, _persist_store
     with _engine_lock:
         _engine = AvatarStateEngine()
+        _persist_store = None
         engine = _engine
     reset_adapter_stats()
     return engine
@@ -1068,4 +1129,5 @@ def adapter_status() -> Dict[str, Any]:
         "stats": get_adapter_stats(),
         "sources": SOURCE_STATUS,
         "config": get_feature_config().to_dict(),
+        "persistence": avatar_persistence_status(),
     }
