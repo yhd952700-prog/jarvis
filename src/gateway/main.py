@@ -1503,12 +1503,9 @@ async def lifespan(app: FastAPI):
     try:
         from ..workbench.identity_startup import run_identity_backfills
 
-        _identity_result = run_identity_backfills()
-        if _identity_result.get("changed"):
-            logger.info(
-                "身份回填启动迁移完成：%d 条收敛到不可变 Agent ID",
-                _identity_result["changed"],
-            )
+        # 成功 INFO 由 run_identity_backfills 函数内单点打（计数/
+        # 耗时，o-observ），此处不重复打行。
+        run_identity_backfills()
     except Exception:  # noqa: BLE001 - 回填失败不阻断启动
         logger.warning("identity backfill startup migration failed", exc_info=True)
 
@@ -1520,15 +1517,10 @@ async def lifespan(app: FastAPI):
     try:
         from .skill_draft_auto import backfill_evidence_shingles
 
+        # 成功 INFO 由 backfill_evidence_shingles 函数内单点打
+        # （只记计数/耗时，不记备份全路径，o-observ）。
         _shingle_result = backfill_evidence_shingles()
-        if _shingle_result.get("updated"):
-            logger.info(
-                "草稿 shingle 存量回填完成：%d 份补齐（部分 %d，备份 %s）",
-                _shingle_result["updated"],
-                _shingle_result.get("partial", 0),
-                _shingle_result.get("backup_path"),
-            )
-        elif _shingle_result.get("error"):
+        if _shingle_result.get("error"):
             logger.warning(
                 "草稿 shingle 存量回填失败已回滚：%s",
                 _shingle_result["error"],
@@ -1569,13 +1561,10 @@ async def lifespan(app: FastAPI):
             run_backfill_backup_retention,
         )
 
+        # 成功 INFO 由 run_backfill_backup_retention 函数内单点
+        # 打（计数/理由/参数/耗时，o-observ），此处只记审计。
         _backup_result = run_backfill_backup_retention()
         if _backup_result.get("purged"):
-            logger.info(
-                "回填备份保留清理：删旧备份 %d 份（保留 %d 份）",
-                len(_backup_result["purged"]),
-                _backup_result.get("kept", 0),
-            )
             try:
                 from .permission_center_api import (
                     get_service as _audit_service,

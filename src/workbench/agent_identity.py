@@ -186,6 +186,8 @@ def rollback_file(path: str, backup_path: str) -> None:
 #: 5 份；最新一份永不删，7 天内新备份永不删（刚回填的回滚
 #: 窗，份数超限也不动）。env 覆盖见 identity_startup
 #: （JARVIS_BACKFILL_BACKUP_RETENTION*，下限 7 天/1 份）。
+# 注（o-observ 2026-12-17）：90 天/5 份默认值未与 Hughes 确认，
+# 勿擅改；确认前只作现行工程默认，env 可调。
 DEFAULT_BACKFILL_BACKUP_RETENTION_DAYS = 90.0
 DEFAULT_BACKFILL_BACKUP_MAX_COUNT = 5
 MIN_BACKFILL_BACKUP_AGE_DAYS = 7.0

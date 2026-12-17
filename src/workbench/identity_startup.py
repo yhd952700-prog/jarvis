@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 from typing import Any, Dict, Optional
 
 logger = logging.getLogger(__name__)
@@ -50,6 +51,7 @@ def run_identity_backfills(
     """
     if not _enabled():
         return {"enabled": False, "steps": {}}
+    started = time.monotonic()
     steps: Dict[str, Any] = {}
 
     def _step(name: str, fn) -> None:
@@ -178,7 +180,12 @@ def run_identity_backfills(
         if isinstance(step, dict)
     )
     if changed:
-        logger.info("identity backfill: %d record(s) converged", changed)
+        # 只记计数/步数/耗时，不记员工名/id（o-observ）。
+        logger.info(
+            "identity backfill: %d record(s) converged "
+            "steps=%d duration_ms=%d",
+            changed, len(steps),
+            int((time.monotonic() - started) * 1000))
     return {"enabled": True, "changed": changed, "steps": steps}
 
 
@@ -291,6 +298,7 @@ def run_backfill_backup_retention(
     if not backfill_backup_retention_enabled():
         return {"enabled": False, "scanned": 0, "purged": [],
                 "kept": 0, "errors": []}
+    started = time.monotonic()
     from src.workbench.agent_identity import prune_backfill_backups
 
     sources = (known_backfill_backup_sources()
@@ -302,9 +310,23 @@ def run_backfill_backup_retention(
         dry_run=dry_run)
     result["enabled"] = True
     if result["purged"]:
+        # 只记计数/理由类别/参数/耗时，不记文件名/路径（o-observ）；
+        # 零清理不打。90 天/5 份默认未与 Hughes 确认（见
+        # agent_identity 常量注），此处只如实报实际参数。
+        reasons: Dict[str, int] = {}
+        for row in result["purged"]:
+            key = str(row.get("reason") or "unknown")
+            reasons[key] = reasons.get(key, 0) + 1
         logger.info(
-            "backfill backup retention purged %d old backup(s)",
-            len(result["purged"]))
+            "backfill backup retention purged=%d kept=%d "
+            "scanned=%d errors=%d reasons=age:%d,count:%d "
+            "retention_days=%g max_count=%d duration_ms=%d",
+            len(result["purged"]), result.get("kept", 0),
+            result.get("scanned", 0), len(result.get("errors") or []),
+            reasons.get("age", 0), reasons.get("count", 0),
+            result.get("retention_days", 0),
+            result.get("max_count", 0),
+            int((time.monotonic() - started) * 1000))
     return result
 
 

@@ -348,6 +348,7 @@ def backfill_evidence_shingles(
     失败自动整文件回滚。已有 shingle 的不碰（幂等，重复跑
     updated=0 且不产生新备份）。dry_run 只报数不写不备。
     """
+    started = time.monotonic()
     result: Dict[str, Any] = {
         "enabled": shingle_backfill_enabled(),
         "dry_run": bool(dry_run),
@@ -423,6 +424,19 @@ def backfill_evidence_shingles(
                         "failed", exc_info=True)
             return result
         result["updated"] = len(updates)
+    # 可观测（o-observ）：函数内单点 INFO，任何调用方成功回填
+    # 都可见；只记计数/跳过类别/耗时，不记草稿内容/id/备份路径。
+    # 零更新（含 dry_run/幂等重跑）不打，避免启动噪声。
+    logger.info(
+        "skill_draft shingle backfill updated=%d partial=%d "
+        "scanned=%d skipped_has_shingles=%d "
+        "skipped_no_fingerprint=%d skipped_unverified=%d "
+        "duration_ms=%d",
+        result["updated"], result["partial"], result["scanned"],
+        result["skipped_has_shingles"],
+        result["skipped_no_fingerprint"],
+        result["skipped_unverified"],
+        int((time.monotonic() - started) * 1000))
     _audit({
         "event": "skill_draft_shingle_backfill",
         "updated": result["updated"],
