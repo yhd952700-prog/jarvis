@@ -44,13 +44,14 @@ import time
 import uuid
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from ..kernels.identity import _accounts
 from .account_context import AccountContext, deny, require_account_principal
 from .decision_approval import create_decision_approval, decision_status
+from .idempotency import idempotent_response
 
 router = APIRouter(prefix="/v1/files", tags=["files"])
 
@@ -768,6 +769,7 @@ async def upload_file(
         None, description="根账号可指定自己；成员只能省略或填自己"
     ),
     context: AccountContext = Depends(require_account_principal),
+    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> Dict[str, Any]:
     """上传一个文件到自己的账号空间（0.4.6，5-5）。
 
@@ -809,39 +811,55 @@ async def upload_file(
     )
     logical_path = f"{_logical_prefix(owner, mode)}/{rel_dir}/{filename}".strip("/")
     logical_path = "/".join(part for part in logical_path.split("/") if part)
-    tmp_path = abs_path + f".upload-{os.getpid()}.tmp"
+    # 先读满（10MB 上限）算内容哈希：Idempotency-Key 指纹含内容
+    # sha256，同键同内容回放不重写（mtime 不变），同键异内容 409。
+    chunks = []
     written = 0
-    try:
-        with open(tmp_path, "wb") as sink:
-            while True:
-                block = await file.read(1024 * 256)
-                if not block:
-                    break
-                written += len(block)
-                if written > _MAX_UPLOAD_BYTES:
-                    raise HTTPException(
-                        status_code=413,
-                        detail=f"文件超过 {_MAX_UPLOAD_BYTES // (1024 * 1024)}MB 上限",
-                    )
-                sink.write(block)
-        await file.close()
-        os.replace(tmp_path, abs_path)
-    finally:
-        if os.path.exists(tmp_path):
-            try:
-                os.unlink(tmp_path)
-            except OSError:  # pragma: no cover - 清理失败不影响业务结果
-                pass
-    logger.info(
-        "files: uploaded %s (%d bytes) by %s", logical_path, written, context.principal
-    )
-    return {
-        "path": logical_path,
-        "account": owner or None,
-        "size": written,
-        "mtime": int(os.path.getmtime(abs_path)),
-        "scope": _scope_block(owner, mode),
-    }
+    while True:
+        block = await file.read(1024 * 256)
+        if not block:
+            break
+        written += len(block)
+        if written > _MAX_UPLOAD_BYTES:
+            await file.close()
+            raise HTTPException(
+                status_code=413,
+                detail=f"文件超过 {_MAX_UPLOAD_BYTES // (1024 * 1024)}MB 上限",
+            )
+        chunks.append(block)
+    await file.close()
+    content = b"".join(chunks)
+    import hashlib
+    content_sha256 = hashlib.sha256(content).hexdigest()
+
+    def _do():
+        # tmp 名唯一（旧 pid 名同进程并发同文件互踩）。
+        tmp_path = abs_path + f".upload-{os.getpid()}-{uuid.uuid4().hex}.tmp"
+        try:
+            with open(tmp_path, "wb") as sink:
+                sink.write(content)
+            os.replace(tmp_path, abs_path)
+        finally:
+            if os.path.exists(tmp_path):
+                try:
+                    os.unlink(tmp_path)
+                except OSError:  # pragma: no cover - 清理失败不影响业务结果
+                    pass
+        logger.info(
+            "files: uploaded %s (%d bytes) by %s",
+            logical_path, written, context.principal)
+        return {
+            "path": logical_path,
+            "account": owner or None,
+            "size": written,
+            "mtime": int(os.path.getmtime(abs_path)),
+            "scope": _scope_block(owner, mode),
+        }
+    return idempotent_response(
+        context.principal, idempotency_key, "POST", "/v1/files/upload",
+        {"filename": filename, "path": path, "account": account,
+         "size": written, "content_sha256": content_sha256},
+        201, _do)
 
 
 # ─── 写入口：新建文件夹 / 重命名 ──────────────────────────────
@@ -869,8 +887,10 @@ class RenameFileRequest(BaseModel):
 def make_directory(
     body: MkdirRequest,
     context: AccountContext = Depends(require_account_principal),
+    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> Dict[str, Any]:
-    """新建文件夹（含多级父目录；已存在时如实返回 created=false，不报错）。"""
+    """新建文件夹（含多级父目录；已存在时如实返回 created=false，不报错）。
+    Idempotency-Key 同键同体回放首次结果（含 created 原值）。"""
     physical_root, owner, mode = _account_space(context, body.account)
     _write_not_in_subtree(context, mode)
     rel = _strip_owner_prefix(body.path, owner, mode)
@@ -882,16 +902,20 @@ def make_directory(
         raise HTTPException(
             status_code=409, detail="这个位置已经有一个同名文件，不能再建文件夹"
         )
-    existed = os.path.isdir(abs_dir)
-    os.makedirs(abs_dir, exist_ok=True)
     logical_path = f"{_logical_prefix(owner, mode)}/{rel}".strip("/")
-    logger.info("files: mkdir %s by %s", logical_path, context.principal)
-    return {
-        "path": logical_path,
-        "account": owner or None,
-        "created": not existed,
-        "scope": _scope_block(owner, mode),
-    }
+    def _do():
+        existed = os.path.isdir(abs_dir)
+        os.makedirs(abs_dir, exist_ok=True)
+        logger.info("files: mkdir %s by %s", logical_path, context.principal)
+        return {
+            "path": logical_path,
+            "account": owner or None,
+            "created": not existed,
+            "scope": _scope_block(owner, mode),
+        }
+    return idempotent_response(
+        context.principal, idempotency_key, "POST", "/v1/files/mkdir",
+        body.model_dump(), 200, _do)
 
 
 @router.patch("/rename")

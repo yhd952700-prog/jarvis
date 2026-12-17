@@ -1,7 +1,12 @@
 """写端点 Idempotency-Key 落库（S-P0-4 / BUG-1）。
 
 覆盖端点：POST /v1/companies、POST /v1/workbench/bots、
-POST /v1/company-spaces/{space_id}/records。
+POST /v1/company-spaces/{space_id}/records（首批）；sup-idempotency
+扩展批见 idempotent_response 调用点（Space/成员/任务墙、Bot 草稿/
+分组/群聊、子任务、goals/assign/delegate、employees、connect-apps、
+model-hub、connection-center connect、files upload、审批建卡/决定）。
+密钥类载荷（api_key/token/password 等）进指纹前先经
+redact_secret_fields 只留 sha256，幂等库永不落明文密钥。
 
 语义（写死，勿漂移）：
 - 键作用域 = (principal, Idempotency-Key)，DB 主键唯一；同一键跨
@@ -122,7 +127,12 @@ class IdempotencyStore:
         """执行 fn 或重放既有结果。返回 (status, body, replayed)。"""
         key = (key or "").strip()
         if not key:
-            return status_code, fn(), False
+            result = fn()
+            if (isinstance(result, tuple) and len(result) == 2
+                    and isinstance(result[0], int)
+                    and isinstance(result[1], dict)):
+                return result[0], result[1], False
+            return status_code, result, False
         if len(key) > MAX_KEY_LENGTH:
             raise ValueError("Idempotency-Key too long")
         now = time.time()
@@ -173,7 +183,15 @@ class IdempotencyStore:
                 "idempotency_in_progress",
                 "相同 Idempotency-Key 的请求正在执行")
         try:
-            body = fn()
+            result = fn()
+            # fn 可回 (status, body) 表达动态状态码（如 batch 201/200），
+            # 回放时原样恢复该状态码；只回 dict 时用入参 status_code。
+            if (isinstance(result, tuple) and len(result) == 2
+                    and isinstance(result[0], int)
+                    and isinstance(result[1], dict)):
+                status_code, body = result
+            else:
+                body = result
         except BaseException:
             with self._lock:
                 self._conn.execute(
@@ -233,8 +251,64 @@ def run_idempotent(principal: str, key: Optional[str], method: str,
                    ) -> Tuple[int, Dict[str, Any], bool]:
     """端点入口：无键直通 fn，有键走落库 claim/重放。"""
     if not (key or "").strip():
-        return status_code, fn(), False
+        result = fn()
+        if (isinstance(result, tuple) and len(result) == 2
+                and isinstance(result[0], int)
+                and isinstance(result[1], dict)):
+            return result[0], result[1], False
+        return status_code, result, False
     fingerprint = request_fingerprint(method, path, body)
     return get_idempotency_store().execute(
         principal, key, fingerprint, f"{method.upper()} {path}",
         status_code, fn)
+
+
+_SECRET_FIELDS = frozenset({
+    "api_key", "apikey", "token", "bot_token", "signing_secret",
+    "app_password", "password", "secret", "access_token",
+    "refresh_token", "client_secret", "authorization",
+})
+
+
+def redact_secret_fields(body: Any) -> Any:
+    """指纹用载荷副本：密钥字段只留 sha256（异密钥仍异指纹 409），
+    明文永不进指纹计算之外的任何落库。非 dict 原样返回。"""
+    if isinstance(body, dict):
+        out = {}
+        for k, v in body.items():
+            if str(k).lower() in _SECRET_FIELDS and v:
+                out[k] = {"sha256": hashlib.sha256(
+                    str(v).encode("utf-8")).hexdigest()}
+            elif isinstance(v, (dict, list)):
+                out[k] = redact_secret_fields(v)
+            else:
+                out[k] = v
+        return out
+    if isinstance(body, list):
+        return [redact_secret_fields(v) for v in body]
+    return body
+
+
+def idempotent_response(principal: str, key: Optional[str], method: str,
+                        path: str, body: Any, status_code: int,
+                        fn: Callable[[], Any]):
+    """HTTP 端点统一入口：冲突 409（code 同首批）、键过长 422、
+    回放带 Idempotency-Replayed: true；无键与旧行为一致。
+    载荷自动脱敏密钥字段后再算指纹。"""
+    from fastapi import HTTPException
+    from fastapi.responses import JSONResponse
+
+    if key and len(key.strip()) > MAX_KEY_LENGTH:
+        raise HTTPException(status_code=422,
+                            detail="Idempotency-Key too long")
+    try:
+        status, payload, replayed = run_idempotent(
+            principal, key, method, path, redact_secret_fields(body),
+            status_code, fn)
+    except IdempotencyConflict as e:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": e.code, "message": e.message}) from e
+    return JSONResponse(
+        status_code=status, content=payload,
+        headers={"Idempotency-Replayed": "true"} if replayed else None)

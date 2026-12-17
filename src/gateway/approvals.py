@@ -14,10 +14,11 @@ import logging
 import time
 from typing import Any, Callable, Dict, List, Optional
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from src.workflow.engine import get_workflow_runtime
+from .idempotency import idempotent_response
 from src.workflow.store import (
     TERMINAL_APPROVAL_STATUSES,
     get_workflow_store,
@@ -363,8 +364,18 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
 
     @router.post("/cards", status_code=201)
     def create_action_card(
-        payload: CardRequest, viewer: Any = Depends(dependency)
+        payload: CardRequest, viewer: Any = Depends(dependency),
+        idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
     ) -> Dict[str, Any]:
+        """建确认卡（Idempotency-Key 同键同体只建一张，回放原卡）。"""
+        return idempotent_response(
+            _principal(viewer), idempotency_key, "POST",
+            "/v1/approvals/cards", payload.model_dump(), 201,
+            lambda: _create_action_card_once(payload, viewer))
+
+    def _create_action_card_once(
+        payload: CardRequest, viewer: Any
+    ):
         """建一张危险动作确认卡（30 分钟过期，超时默认拒绝）。
 
         与工作流审批共用 workflow_approvals 一张表（kind='action_card'），
@@ -506,16 +517,29 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         approval_id: str,
         payload: Optional[DecisionRequest] = Body(default=None),
         viewer: Any = Depends(dependency),
+        idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
     ) -> Dict[str, Any]:
-        return _decide(approval_id, "approved", payload, viewer)
+        """批准（Idempotency-Key 同键同体回放原决定；无键重复仍 409
+        approval_already_decided，终态不双执行）。"""
+        return idempotent_response(
+            _principal(viewer), idempotency_key, "POST",
+            f"/v1/approvals/{approval_id}/approve",
+            payload.model_dump() if payload else {}, 200,
+            lambda: _decide(approval_id, "approved", payload, viewer))
 
     @router.post("/{approval_id}/reject")
     def reject(
         approval_id: str,
         payload: Optional[DecisionRequest] = Body(default=None),
         viewer: Any = Depends(dependency),
+        idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
     ) -> Dict[str, Any]:
-        return _decide(approval_id, "rejected", payload, viewer)
+        """拒绝（Idempotency-Key 同键同体回放原决定；无键重复仍 409）。"""
+        return idempotent_response(
+            _principal(viewer), idempotency_key, "POST",
+            f"/v1/approvals/{approval_id}/reject",
+            payload.model_dump() if payload else {}, 200,
+            lambda: _decide(approval_id, "rejected", payload, viewer))
 
     def _decide(
         approval_id: str,

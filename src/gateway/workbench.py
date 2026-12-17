@@ -56,7 +56,7 @@ from .account_context import (
     require_account_principal,
     require_write_account_principal,
 )
-from .idempotency import MAX_KEY_LENGTH, IdempotencyConflict, run_idempotent
+from .idempotency import MAX_KEY_LENGTH, IdempotencyConflict, idempotent_response, run_idempotent
 from .account_memory import (
     BOT_SOURCE,
     bot_tag,
@@ -971,6 +971,7 @@ def _creation_draft_disabled() -> HTTPException:
 def create_bot_creation_draft(
     body: BotCreationDraftRequest,
     context: AccountContext = Depends(require_write_account_principal),
+    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> Dict[str, Any]:
     """建一句话草稿并回草稿视图；此时绝不创建 Bot。"""
     from ..integrations.openmausbot.creation_draft import (
@@ -1001,50 +1002,64 @@ def create_bot_creation_draft(
     avatar_raw = (body.avatar_id or "").strip()
     if avatar_raw.startswith("jarvis-family-"):
         avatar_raw = avatar_raw[len("jarvis-family-"):]
-    try:
-        draft = create_creation_draft(
-            sentence,
-            name=(body.name or "").strip() or None,
-            avatar_id=avatar_raw or None,
-            advanced=advanced or None,
-        )
-    except OpenMausBotCreationDraftDisabled as exc:
-        raise _creation_draft_disabled() from exc
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=422,
-            detail={"code": "invalid_creation_draft", "message": str(exc)},
-        ) from exc
-    now = time.time()
-    entry = {
-        "owner": context.principal,
-        "draft": draft,
-        "company_id": (body.company_id or "").strip(),
-        "space_id": (body.space_id or "").strip(),
-        "expires_at": now + _CREATION_DRAFT_TTL_SECONDS,
-    }
-    with _creation_drafts_lock:
-        _prune_creation_drafts(now)
-        owned = sum(
-            1 for item in _creation_drafts.values()
-            if item["owner"] == context.principal
-        )
-        if owned >= _CREATION_DRAFT_MAX_PER_OWNER:
-            raise HTTPException(
-                status_code=429,
-                detail={"code": "too_many_creation_drafts",
-                        "message": "未确认草稿太多，请先确认或丢弃已有草稿。"},
+    def _do():
+        try:
+            draft = create_creation_draft(
+                sentence,
+                name=(body.name or "").strip() or None,
+                avatar_id=avatar_raw or None,
+                advanced=advanced or None,
             )
-        _creation_drafts[draft.draft_id] = entry
-    return {"draft": _creation_draft_view(entry)}
+        except OpenMausBotCreationDraftDisabled as exc:
+            raise _creation_draft_disabled() from exc
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=422,
+                detail={"code": "invalid_creation_draft", "message": str(exc)},
+            ) from exc
+        now = time.time()
+        entry = {
+            "owner": context.principal,
+            "draft": draft,
+            "company_id": (body.company_id or "").strip(),
+            "space_id": (body.space_id or "").strip(),
+            "expires_at": now + _CREATION_DRAFT_TTL_SECONDS,
+        }
+        with _creation_drafts_lock:
+            _prune_creation_drafts(now)
+            owned = sum(
+                1 for item in _creation_drafts.values()
+                if item["owner"] == context.principal
+            )
+            if owned >= _CREATION_DRAFT_MAX_PER_OWNER:
+                raise HTTPException(
+                    status_code=429,
+                    detail={"code": "too_many_creation_drafts",
+                            "message": "未确认草稿太多，请先确认或丢弃已有草稿。"},
+                )
+            _creation_drafts[draft.draft_id] = entry
+        return {"draft": _creation_draft_view(entry)}
+    return idempotent_response(
+        context.principal, idempotency_key, "POST",
+        "/v1/workbench/bots/creation-drafts", body.model_dump(), 201, _do)
 
 
 @router.post("/bots/creation-drafts/{draft_id}/confirm", status_code=201)
 def confirm_bot_creation_draft(
     draft_id: str,
     context: AccountContext = Depends(require_write_account_principal),
+    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> Dict[str, Any]:
-    """确认草稿：经真实创建路径建 Bot，一份草稿至多确认一次。"""
+    """确认草稿：经真实创建路径建 Bot，一份草稿至多确认一次。
+    Idempotency-Key 同键重复确认回放原 Bot（重启后草稿内存态丢失
+    也回放，不二次建）；无键重复确认仍 409。"""
+    return idempotent_response(
+        context.principal, idempotency_key, "POST",
+        f"/v1/workbench/bots/creation-drafts/{draft_id}/confirm",
+        {}, 201, lambda: _confirm_draft_once(context, draft_id))
+
+
+def _confirm_draft_once(context: AccountContext, draft_id: str):
     from ..integrations.openmausbot.creation_draft import (
         DraftStateError,
         OpenMausBotCreationDraftDisabled,
@@ -1437,17 +1452,23 @@ def write_bot_memory(
     body: BotMemoryWriteRequest,
     space_id: Optional[str] = Query(default=None, max_length=128),
     context: AccountContext = Depends(require_account_principal),
-) -> dict[str, Any]:
+    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
+) -> Dict[str, Any]:
     bot = _visible_bot_or_404(context, bot_id, space_id)
     try:
         text = normalize_required_text(body.text, "记忆内容", max_chars=8000)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    entry = record_entry_for_owner(
-        str(bot["owner"]), text, source=BOT_SOURCE, tags=[bot_tag(bot_id)],
-        space_id=str(bot.get("space_id") or ""),
-    )
-    return {"entry": entry}
+    def _do():
+        entry = record_entry_for_owner(
+            str(bot["owner"]), text, source=BOT_SOURCE, tags=[bot_tag(bot_id)],
+            space_id=str(bot.get("space_id") or ""),
+        )
+        return {"entry": entry}
+    return idempotent_response(
+        context.principal, idempotency_key, "POST",
+        f"/v1/workbench/bots/{bot_id}/memory",
+        {"body": body.model_dump(), "space_id": space_id}, 201, _do)
 
 
 @router.delete("/bots/{bot_id}/memory/{entry_id}")
@@ -1523,13 +1544,17 @@ def create_group(
     body: GroupCreateRequest,
     # R6 Fix-A (R6-2, C-0901): workbench group creation -- viewer gets 403.
     context: AccountContext = Depends(require_write_account_principal),
+    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> Dict[str, Any]:
     try:
         name = normalize_required_text(body.name, "分组名字", max_chars=64)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    group = get_workbench_store().create_group(context.principal, name)
-    return {"group": group}
+    return idempotent_response(
+        context.principal, idempotency_key, "POST", "/v1/workbench/groups",
+        body.model_dump(), 201,
+        lambda: {"group": get_workbench_store().create_group(
+            context.principal, name)})
 
 
 @router.patch("/groups/{group_id}")
@@ -1588,6 +1613,7 @@ def list_group_chats(
 def create_group_chat(
     body: GroupChatCreateRequest,
     context: AccountContext = Depends(require_account_principal),
+    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> Dict[str, Any]:
     try:
         name = normalize_required_text(body.name, "群聊名字", max_chars=64)
@@ -1602,10 +1628,11 @@ def create_group_chat(
             status_code=422, detail="群聊至少要有一个 Bot 参加。"
         )
     _assert_group_members(context, member_ids)
-    chat = get_workbench_store().create_group_chat(
-        context.principal, name, member_ids
-    )
-    return {"group_chat": chat}
+    return idempotent_response(
+        context.principal, idempotency_key, "POST",
+        "/v1/workbench/group-chats", body.model_dump(), 201,
+        lambda: {"group_chat": get_workbench_store().create_group_chat(
+            context.principal, name, member_ids)})
 
 
 @router.get("/group-chats/{chat_id}")
@@ -1646,18 +1673,24 @@ def add_group_chat_member(
     chat_id: str,
     body: MemberAddRequest,
     context: AccountContext = Depends(require_account_principal),
+    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> Dict[str, Any]:
     existing = get_workbench_store().get_group_chat(_principals(context), chat_id)
     if existing is None:
         raise _not_found()
     _assert_group_members(context, [body.bot_id],
                           existing.get("member_bot_ids") or [])
-    chat = get_workbench_store().add_group_chat_member(
-        _principals(context), chat_id, body.bot_id
-    )
-    if chat is None:
-        raise _not_found()
-    return {"group_chat": chat}
+    def _do():
+        chat = get_workbench_store().add_group_chat_member(
+            _principals(context), chat_id, body.bot_id
+        )
+        if chat is None:
+            raise _not_found()
+        return {"group_chat": chat}
+    return idempotent_response(
+        context.principal, idempotency_key, "POST",
+        f"/v1/workbench/group-chats/{chat_id}/members",
+        body.model_dump(), 201, _do)
 
 
 @router.delete("/group-chats/{chat_id}/members/{bot_id}")

@@ -46,6 +46,7 @@ from ..ai.usage_meter import PLANNING_LABEL, meter_scope, snapshot
 from ..ai.skill_prompt import skill_prompt_scope
 from .account_usage import record_usage
 from .display import UserReadableHTTPException
+from .idempotency import IdempotencyConflict, idempotent_response, run_idempotent
 
 # Used to turn a produced file's absolute path into a workspace-relative,
 # honest artifact reference (never inventing a path that isn't real).
@@ -5027,8 +5028,9 @@ class AIStateManager:
 
 # ─── REST 端点 ───────────────────────────────────────────────
 
-#: ``POST /v1/goals`` 的短窗口幂等：同账号 + 同 ``client_request_id`` 在一小时内
-#: 只创建一次目标，重复提交直接返回原结果（``deduplicated: true``）。
+#: 历史内存幂等缓存（已由 gateway/idempotency.py 落库回放取代，
+#: 保留函数仅供旧导入兼容，端点不再使用）：旧实现重启丢失、无载荷
+#: 指纹（同 id 异载荷回旧结果）、并发 check-then-run 竞态。
 GOAL_IDEMPOTENCY_TTL_SECONDS = 3600
 _GOAL_IDEMPOTENCY_LOCK = threading.Lock()
 _GOAL_IDEMPOTENCY_CACHE: Dict[Tuple[str, str], Tuple[float, Dict[str, Any]]] = {}
@@ -5083,7 +5085,36 @@ def list_goals(viewer: Optional[GoalViewer] = Depends(_goal_viewer)) -> Dict[str
 def create_goal(
     req: GoalCreateRequest,
     viewer: Optional[GoalViewer] = Depends(_goal_viewer),
+    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> Dict[str, Any]:
+    """创建 Goal（落库幂等）：Idempotency-Key 头或 client_request_id
+    任一为键；同键同体回放原结果（deduplicated: true，重启后亦然），
+    同键异体 409，并发同键只执行一次。无键行为不变。"""
+    viewer2 = _as_viewer(viewer)
+    key = (idempotency_key or "").strip() or (req.client_request_id or "")
+    try:
+        status, payload, replayed = run_idempotent(
+            viewer2.principal if viewer2 is not None else "", key,
+            "POST", "/v1/goals", req.model_dump(), 200,
+            lambda: _create_goal_once(req, viewer))
+    except IdempotencyConflict as e:
+        raise HTTPException(status_code=409,
+                            detail={"code": e.code, "message": e.message}) from e
+    except ValueError as e:
+        if "too long" in str(e):
+            raise HTTPException(status_code=422, detail=str(e)) from e
+        raise
+    if replayed and isinstance(payload, dict):
+        payload = {**payload, "deduplicated": True}
+    return JSONResponse(
+        status_code=status, content=payload,
+        headers={"Idempotency-Replayed": "true"} if replayed else None)
+
+
+def _create_goal_once(
+    req: GoalCreateRequest,
+    viewer: Optional[GoalViewer] = None,
+):
     """创建并执行一个新 Goal。
 
     调用 AgentRuntime.run_goal，走完整链：
@@ -5096,13 +5127,6 @@ def create_goal(
     """
     viewer = _as_viewer(viewer)
     mgr = AIStateManager()
-    idem_key: Optional[Tuple[str, str]] = None
-    if req.client_request_id:
-        idem_key = (viewer.principal if viewer is not None else "", req.client_request_id)
-        cached = _goal_idempotency_get(idem_key)
-        if cached is not None:
-            cached["deduplicated"] = True
-            return cached
     try:
         pinned_agent: Optional[str] = None
         if req.employee_name:
@@ -5120,8 +5144,6 @@ def create_goal(
             pinned_agent=pinned_agent,
             owner_account_id=viewer.principal if viewer is not None else "",
         )
-        if idem_key is not None:
-            _goal_idempotency_put(idem_key, result)
         return result
     except GoalWorkError as exc:
         raise _http_from_goal_error(exc) from exc
@@ -5226,7 +5248,20 @@ def stop_goal(
 def assign_goal(
     req: AssignTaskRequest,
     viewer: Optional[GoalViewer] = Depends(_goal_viewer),
+    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> Dict[str, Any]:
+    """指派任务（Idempotency-Key 同键同体只派一次，回放原结果）。"""
+    viewer2 = _as_viewer(viewer)
+    return idempotent_response(
+        viewer2.principal if viewer2 is not None else "",
+        idempotency_key, "POST", "/v1/goals/assign", req.model_dump(), 201,
+        lambda: _assign_goal_once(req, viewer))
+
+
+def _assign_goal_once(
+    req: AssignTaskRequest,
+    viewer: Optional[GoalViewer] = None,
+):
     """把一件事**直接指派**给指定员工执行（独立于"一句话自动拆解"入口）。
 
     与 ``POST /v1/goals`` 的差别只在"谁决定执行主体"：
@@ -5488,7 +5523,21 @@ class TeamSummarizeRequest(BaseModel):
 def delegate_team_task(
     payload: TeamDelegateRequest,
     viewer: Optional[GoalViewer] = Depends(_goal_viewer),
+    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> Dict[str, Any]:
+    """队长派活（Idempotency-Key 同键同体只派一次，回放原结果）。"""
+    viewer2 = _as_viewer(viewer)
+    return idempotent_response(
+        viewer2.principal if viewer2 is not None else "",
+        idempotency_key, "POST", "/v1/team/delegate",
+        payload.model_dump(), 200,
+        lambda: _delegate_team_task_once(payload, viewer))
+
+
+def _delegate_team_task_once(
+    payload: TeamDelegateRequest,
+    viewer: Optional[GoalViewer] = None,
+):
     """队长派活（7-3 Step 2）：Hughes 一句话进来，队长拆给队员。
 
     队员没有独立入口，派活只走这里（或聊天里的队长拆解）；同一队员
@@ -5719,7 +5768,20 @@ def summarize_team_tasks(
 def hire_employee(
     req: HireEmployeeRequest,
     viewer: Optional[GoalViewer] = Depends(_goal_viewer),
+    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> Dict[str, Any]:
+    """雇佣员工（Idempotency-Key 同键同体回放原员工；无键同名仍 409）。"""
+    viewer2 = _as_viewer(viewer)
+    return idempotent_response(
+        viewer2.principal if viewer2 is not None else "",
+        idempotency_key, "POST", "/v1/employees", req.model_dump(), 201,
+        lambda: _hire_employee_once(req, viewer))
+
+
+def _hire_employee_once(
+    req: HireEmployeeRequest,
+    viewer: Optional[GoalViewer] = None,
+):
     """按名雇佣一个新 AI Employee（归属调用方账号）。
 
     若 ``name`` 已存在 → 409（绝不静默覆盖）；创建成功 → 201。
@@ -5774,14 +5836,27 @@ def hire_employee(
             "agent_count": req.agent_count,
         },
     )
-    return JSONResponse(status_code=201, content=result["employee"])
+    return (201, result["employee"])
 
 
 @router.post("/employees/batch", status_code=201)
 def hire_employees_batch(
     req: BatchHireEmployeesRequest,
     viewer: Optional[GoalViewer] = Depends(_goal_viewer),
+    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> Dict[str, Any]:
+    """批量雇佣（Idempotency-Key 同键同体回放原批结果与原状态码）。"""
+    viewer2 = _as_viewer(viewer)
+    return idempotent_response(
+        viewer2.principal if viewer2 is not None else "",
+        idempotency_key, "POST", "/v1/employees/batch", req.model_dump(),
+        201, lambda: _hire_employees_batch_once(req, viewer))
+
+
+def _hire_employees_batch_once(
+    req: BatchHireEmployeesRequest,
+    viewer: Optional[GoalViewer] = None,
+):
     """批量雇佣员工。
 
     逐条创建并如实返回每一条的结果：``created`` / ``existing`` / ``failed``。
@@ -5822,14 +5897,27 @@ def hire_employees_batch(
                 },
             )
     status_code = 201 if result["created_count"] else 200
-    return JSONResponse(status_code=status_code, content=result)
+    return (status_code, result)
 
 
 @router.post("/employees/adopt", status_code=201)
 def adopt_employee(
     req: AdoptEmployeeRequest,
     viewer: Optional[GoalViewer] = Depends(_goal_viewer),
+    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> Dict[str, Any]:
+    """取用员工副本（Idempotency-Key 同键同体只复制一份，回放原结果）。"""
+    viewer2 = _as_viewer(viewer)
+    return idempotent_response(
+        viewer2.principal if viewer2 is not None else "",
+        idempotency_key, "POST", "/v1/employees/adopt", req.model_dump(),
+        201, lambda: _adopt_employee_once(req, viewer))
+
+
+def _adopt_employee_once(
+    req: AdoptEmployeeRequest,
+    viewer: Optional[GoalViewer] = None,
+):
     """根把子账号员工/技能复制到自己的空间（仅根可用；成员一律 404）。
 
     副本归属根自己，任务在根空间执行；来源账号与员工名只回给根并写审计，

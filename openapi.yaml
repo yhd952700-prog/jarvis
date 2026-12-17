@@ -10152,8 +10152,17 @@ paths:
       tags:
       - model-hub
     post:
+      description: 建 Provider（Idempotency-Key 同键同体只建一个；密钥指纹只入 sha256）。
       operationId: create_provider_api_v2_model_hub_providers_post
       parameters:
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       - in: header
         name: x-jarvis-token
         required: false
@@ -10373,6 +10382,7 @@ paths:
       - model-hub
   /api/v2/model-hub/providers/{provider_id}/accounts:
     post:
+      description: 建 Provider 账号（Idempotency-Key 同键同体只建一个；密钥指纹只入 sha256）。
       operationId: create_account_api_v2_model_hub_providers__provider_id__accounts_post
       parameters:
       - in: path
@@ -10381,6 +10391,14 @@ paths:
         schema:
           title: Provider Id
           type: string
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       - in: header
         name: x-jarvis-token
         required: false
@@ -10550,6 +10568,7 @@ paths:
       tags:
       - model-hub
     post:
+      description: 建模型（Idempotency-Key 同键同体只建一个，回放原模型）。
       operationId: create_model_api_v2_model_hub_providers__provider_id__models_post
       parameters:
       - in: path
@@ -10558,6 +10577,14 @@ paths:
         schema:
           title: Provider Id
           type: string
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       - in: header
         name: x-jarvis-token
         required: false
@@ -21251,6 +21278,9 @@ paths:
       - approvals-center
   /v1/approvals-center/{approval_id}/allow-always:
     post:
+      description: 'allow-always（Idempotency-Key 同键同体回放原决定+规则，
+
+        不重复建规则；无键重复仍 409）。'
       operationId: allow_always_v1_approvals_center__approval_id__allow_always_post
       parameters:
       - in: path
@@ -21259,6 +21289,14 @@ paths:
         schema:
           title: Approval Id
           type: string
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       - in: header
         name: x-jarvis-token
         required: false
@@ -21311,6 +21349,7 @@ paths:
       - approvals-center
   /v1/approvals-center/{approval_id}/allow-once:
     post:
+      description: allow-once（Idempotency-Key 同键同体回放原决定；无键重复仍 409）。
       operationId: allow_once_v1_approvals_center__approval_id__allow_once_post
       parameters:
       - in: path
@@ -21319,6 +21358,14 @@ paths:
         schema:
           title: Approval Id
           type: string
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       - in: header
         name: x-jarvis-token
         required: false
@@ -21371,6 +21418,7 @@ paths:
       - approvals-center
   /v1/approvals-center/{approval_id}/deny:
     post:
+      description: deny（Idempotency-Key 同键同体回放原决定；无键重复仍 409）。
       operationId: deny_v1_approvals_center__approval_id__deny_post
       parameters:
       - in: path
@@ -21379,6 +21427,14 @@ paths:
         schema:
           title: Approval Id
           type: string
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       - in: header
         name: x-jarvis-token
         required: false
@@ -21431,18 +21487,17 @@ paths:
       - approvals-center
   /v1/approvals/cards:
     post:
-      description: '建一张危险动作确认卡（30 分钟过期，超时默认拒绝）。
-
-
-        与工作流审批共用 workflow_approvals 一张表（kind=''action_card''），
-
-        决定走同一条 approve/reject，审批中心与聊天卡片看到同一条记录。
-
-        只有 Owner 能建卡；来源不是 Hughes 亲口说的（粘贴/文件/网页）
-
-        一律不建卡——那是数据不是指令，防诱导第 0 关。'
+      description: 建确认卡（Idempotency-Key 同键同体只建一张，回放原卡）。
       operationId: create_action_card_v1_approvals_cards_post
       parameters:
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       - in: header
         name: x-jarvis-token
         required: false
@@ -21591,6 +21646,9 @@ paths:
       - workflow-approvals
   /v1/approvals/{approval_id}/approve:
     post:
+      description: '批准（Idempotency-Key 同键同体回放原决定；无键重复仍 409
+
+        approval_already_decided，终态不双执行）。'
       operationId: approve_v1_approvals__approval_id__approve_post
       parameters:
       - in: path
@@ -21599,6 +21657,14 @@ paths:
         schema:
           title: Approval Id
           type: string
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       - in: header
         name: x-jarvis-token
         required: false
@@ -21651,6 +21717,7 @@ paths:
       - workflow-approvals
   /v1/approvals/{approval_id}/reject:
     post:
+      description: 拒绝（Idempotency-Key 同键同体回放原决定；无键重复仍 409）。
       operationId: reject_v1_approvals__approval_id__reject_post
       parameters:
       - in: path
@@ -21659,6 +21726,14 @@ paths:
         schema:
           title: Approval Id
           type: string
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       - in: header
         name: x-jarvis-token
         required: false
@@ -25755,6 +25830,14 @@ paths:
           title: Space Id
           type: string
       - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
+      - in: header
         name: x-jarvis-token
         required: false
         schema:
@@ -25788,7 +25871,10 @@ paths:
         '201':
           content:
             application/json:
-              schema: {}
+              schema:
+                additionalProperties: true
+                title: Response Add Member V1 Company Spaces  Space Id  Members Post
+                type: object
           description: Successful Response
         '422':
           content:
@@ -26107,8 +26193,17 @@ paths:
       tags:
       - connect-apps
     post:
+      description: 建连接账号（Idempotency-Key 同键同体只建一个，回放原账号）。
       operationId: create_account_v1_connect_apps_accounts_post
       parameters:
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       - in: header
         name: x-jarvis-token
         required: false
@@ -26270,6 +26365,9 @@ paths:
       - connect-apps
   /v1/connect-apps/accounts/{account_id}/connect-api-key:
     post:
+      description: 'API Key 连接（Idempotency-Key 同键同体回放，不重复写凭证；
+
+        指纹中密钥只入 sha256）。'
       operationId: connect_api_key_v1_connect_apps_accounts__account_id__connect_api_key_post
       parameters:
       - in: path
@@ -26278,6 +26376,14 @@ paths:
         schema:
           title: Account Id
           type: string
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       - in: header
         name: x-jarvis-token
         required: false
@@ -27161,16 +27267,19 @@ paths:
       - connection-center
   /v1/connection-center/notion/connect:
     post:
-      description: '连 Notion：存内部 Integration 的 secret token（API Key 型，不走 OAuth）。
+      description: '连接 notion（Idempotency-Key 同键同体回放，不重复校验/写凭证/审计；
 
-
-        提交时默认 validator 走适配器 connect()（GET users/me）实测：
-
-        token 无效（401/403）→ 400；网络不通 → 502。token 只发给服务器
-
-        保存进 vault，这个页面不会再显示它。'
+        密钥指纹只入 sha256）。'
       operationId: notion_connect_v1_connection_center_notion_connect_post
       parameters:
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       - in: header
         name: x-jarvis-token
         required: false
@@ -27263,8 +27372,19 @@ paths:
       - connection-center
   /v1/connection-center/slack/connect:
     post:
+      description: '连接 slack（Idempotency-Key 同键同体回放，不重复校验/写凭证/审计；
+
+        密钥指纹只入 sha256）。'
       operationId: slack_connect_v1_connection_center_slack_connect_post
       parameters:
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       - in: header
         name: x-jarvis-token
         required: false
@@ -27430,8 +27550,19 @@ paths:
       - connection-center
   /v1/connection-center/wordpress/connect:
     post:
+      description: '连接 wordpress（Idempotency-Key 同键同体回放，不重复校验/写凭证/审计；
+
+        密钥指纹只入 sha256）。'
       operationId: wordpress_connect_v1_connection_center_wordpress_connect_post
       parameters:
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       - in: header
         name: x-jarvis-token
         required: false
@@ -31639,12 +31770,17 @@ paths:
       tags:
       - ai-management
     post:
-      description: '按名雇佣一个新 AI Employee（归属调用方账号）。
-
-
-        若 ``name`` 已存在 → 409（绝不静默覆盖）；创建成功 → 201。'
+      description: 雇佣员工（Idempotency-Key 同键同体回放原员工；无键同名仍 409）。
       operationId: hire_employee_v1_employees_post
       parameters:
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       - in: header
         name: x-jarvis-token
         required: false
@@ -31695,14 +31831,17 @@ paths:
       - ai-management
   /v1/employees/adopt:
     post:
-      description: '根把子账号员工/技能复制到自己的空间（仅根可用；成员一律 404）。
-
-
-        副本归属根自己，任务在根空间执行；来源账号与员工名只回给根并写审计，
-
-        子账号侧员工列表、任务列表与用量都不会出现这次取用。'
+      description: 取用员工副本（Idempotency-Key 同键同体只复制一份，回放原结果）。
       operationId: adopt_employee_v1_employees_adopt_post
       parameters:
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       - in: header
         name: x-jarvis-token
         required: false
@@ -31753,14 +31892,17 @@ paths:
       - ai-management
   /v1/employees/batch:
     post:
-      description: '批量雇佣员工。
-
-
-        逐条创建并如实返回每一条的结果：``created`` / ``existing`` / ``failed``。
-
-        重名不会覆盖、也不会让整批失败；未知能力等校验失败会带明确原因。'
+      description: 批量雇佣（Idempotency-Key 同键同体回放原批结果与原状态码）。
       operationId: hire_employees_batch_v1_employees_batch_post
       parameters:
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       - in: header
         name: x-jarvis-token
         required: false
@@ -33325,6 +33467,15 @@ paths:
           minimum: 1
           title: Limit
           type: integer
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
       - in: header
         name: x-jarvis-token
         required: false
@@ -34218,9 +34369,19 @@ paths:
       - files
   /v1/files/mkdir:
     post:
-      description: 新建文件夹（含多级父目录；已存在时如实返回 created=false，不报错）。
+      description: '新建文件夹（含多级父目录；已存在时如实返回 created=false，不报错）。
+
+        Idempotency-Key 同键同体回放首次结果（含 created 原值）。'
       operationId: make_directory_v1_files_mkdir_post
       parameters:
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       - in: header
         name: x-jarvis-token
         required: false
@@ -34601,6 +34762,14 @@ paths:
       operationId: upload_file_v1_files_upload_post
       parameters:
       - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
+      - in: header
         name: x-jarvis-token
         required: false
         schema:
@@ -34792,6 +34961,9 @@ paths:
       - gate-approvals
   /v1/gate-approvals/{approval_id}/approve:
     post:
+      description: '闸门批准（Idempotency-Key 同键同体回放原决定，不重复计数；
+
+        无键重复仍 409）。'
       operationId: approve_gate_approval_v1_gate_approvals__approval_id__approve_post
       parameters:
       - in: path
@@ -34800,6 +34972,14 @@ paths:
         schema:
           title: Approval Id
           type: string
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       - in: header
         name: x-jarvis-token
         required: false
@@ -34852,6 +35032,7 @@ paths:
       - gate-approvals
   /v1/gate-approvals/{approval_id}/reject:
     post:
+      description: 闸门拒绝（Idempotency-Key 同键同体回放原决定；无键重复仍 409）。
       operationId: reject_gate_approval_v1_gate_approvals__approval_id__reject_post
       parameters:
       - in: path
@@ -34860,6 +35041,14 @@ paths:
         schema:
           title: Approval Id
           type: string
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       - in: header
         name: x-jarvis-token
         required: false
@@ -34975,23 +35164,21 @@ paths:
       tags:
       - ai-management
     post:
-      description: '创建并执行一个新 Goal。
+      description: '创建 Goal（落库幂等）：Idempotency-Key 头或 client_request_id
 
+        任一为键；同键同体回放原结果（deduplicated: true，重启后亦然），
 
-        调用 AgentRuntime.run_goal，走完整链：
-
-        plan → execute → evaluate → persist。
-
-
-        ``background=true`` 时只在后台启动执行并立即返回 ``state:"running"``，
-
-        使 ``GET /v1/goals/{id}`` 可被轮询、``POST /v1/goals/{id}/stop`` 能真的
-
-        终止一次运行中的执行 —— 没有这个开关，停止能力在 HTTP 面上永远不可达，
-
-        因为目标在 POST 返回前就已经跑完了。'
+        同键异体 409，并发同键只执行一次。无键行为不变。'
       operationId: create_goal_v1_goals_post
       parameters:
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       - in: header
         name: x-jarvis-token
         required: false
@@ -35042,13 +35229,17 @@ paths:
       - ai-management
   /v1/goals/assign:
     post:
-      description: "把一件事**直接指派**给指定员工执行（独立于\"一句话自动拆解\"入口）。\n\n与 ``POST /v1/goals`` 的差别只在\"谁决定执行主体\"：\n\
-        * 这里由调用方点名 ``employee_name`` 或 ``agent_id``，**必须真实存在**\n  （否则 404），绝不静默换成别的员工；\n* ``POST /v1/goals``\
-        \ 仍由管家自己拆解、自己派活（可选 ``employee_name``\n  把整个目标钉给某位员工）。\n\n权限沿用现有模型：要求人类主权令牌（与 ``POST /v1/goals``\
-        \ 同一道\n``require_human_principal``），不因为多了这个入口而放宽。\n``background=true``（默认）时立即返回 ``running``，随后\n\
-        ``GET /v1/goals/{id}`` 会逐条给出任务进度。"
+      description: 指派任务（Idempotency-Key 同键同体只派一次，回放原结果）。
       operationId: assign_goal_v1_goals_assign_post
       parameters:
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       - in: header
         name: x-jarvis-token
         required: false
@@ -49629,9 +49820,19 @@ paths:
       tags:
       - projects
     post:
-      description: 人类主权创建一个项目（容器），归属固定为令牌主体。
+      description: '人类主权创建一个项目（容器），归属固定为令牌主体。
+
+        Idempotency-Key 同键同体回放原项目；无键同名仍 409。'
       operationId: create_project_v1_projects_post
       parameters:
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       - in: header
         name: x-jarvis-token
         required: false
@@ -50269,8 +50470,17 @@ paths:
       tags:
       - reminders
     post:
+      description: 建提醒（Idempotency-Key 同键同体只建一条，回放原提醒）。
       operationId: create_reminder_v1_reminders_post
       parameters:
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       - in: header
         name: x-jarvis-token
         required: false
@@ -50838,8 +51048,17 @@ paths:
       tags:
       - routines
     post:
+      description: 建例程（Idempotency-Key 同键同体只建一条，回放原例程）。
       operationId: create_routine_v1_routines_post
       parameters:
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       - in: header
         name: x-jarvis-token
         required: false
@@ -54674,9 +54893,19 @@ paths:
       tags:
       - spaces
     post:
-      description: 创建空间（名字 + 一句话介绍）；创建者自动成为成员（owner）。
+      description: '创建空间（名字 + 一句话介绍）；创建者自动成为成员（owner）。
+
+        Idempotency-Key 同键同体回放原 Space（无键同名仍 409）。'
       operationId: create_space_v1_spaces_post
       parameters:
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       - in: header
         name: x-jarvis-token
         required: false
@@ -54832,7 +55061,9 @@ paths:
       - spaces
   /v1/spaces/{space_id}/members:
     post:
-      description: 拉人进空间（只限创建者或根账号；只能拉自己子树里的人）。
+      description: '拉人进空间（只限创建者或根账号；只能拉自己子树里的人）。
+
+        Idempotency-Key 同键同体回放原成员结果。'
       operationId: add_space_member_v1_spaces__space_id__members_post
       parameters:
       - in: path
@@ -54841,6 +55072,14 @@ paths:
         schema:
           title: Space Id
           type: string
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       - in: header
         name: x-jarvis-token
         required: false
@@ -54950,7 +55189,7 @@ paths:
       - spaces
   /v1/spaces/{space_id}/tasks:
     post:
-      description: 往任务墙上加一条（todo 起步）。
+      description: 往任务墙上加一条（todo 起步）；Idempotency-Key 同键同体只加一条。
       operationId: add_space_task_v1_spaces__space_id__tasks_post
       parameters:
       - in: path
@@ -54959,6 +55198,14 @@ paths:
         schema:
           title: Space Id
           type: string
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       - in: header
         name: x-jarvis-token
         required: false
@@ -56631,7 +56878,9 @@ paths:
       - task-ledger
   /v1/tasks/{task_id}/subtasks:
     post:
-      description: 手动给任务拆一个子任务（挂父任务下、带七态；与 goal 投影步骤同一张表）。
+      description: '手动给任务拆一个子任务（挂父任务下、带七态；与 goal 投影步骤同一张表）。
+
+        Idempotency-Key 同键同体只拆一条。'
       operationId: create_subtask_endpoint_v1_tasks__task_id__subtasks_post
       parameters:
       - in: path
@@ -56649,6 +56898,14 @@ paths:
             type: string
           - type: 'null'
           title: Space Id
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       - in: header
         name: x-jarvis-token
         required: false
@@ -57377,16 +57634,17 @@ paths:
       - ai-management
   /v1/team/delegate:
     post:
-      description: '队长派活（7-3 Step 2）：Hughes 一句话进来，队长拆给队员。
-
-
-        队员没有独立入口，派活只走这里（或聊天里的队长拆解）；同一队员
-
-        已有在跑任务时 409、不并行抢占；含危险动作（approval_required）
-
-        时只登记、不执行，等批了才跑。'
+      description: 队长派活（Idempotency-Key 同键同体只派一次，回放原结果）。
       operationId: delegate_team_task_v1_team_delegate_post
       parameters:
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       - in: header
         name: x-jarvis-token
         required: false
@@ -59291,8 +59549,19 @@ paths:
       tags:
       - vault
     post:
+      description: '建保险库条目（Idempotency-Key 同键同体只建一条；fields
+
+        全量 sha256 进指纹，明文永不落幂等库）。'
       operationId: create_entry_v1_vault_entries_post
       parameters:
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       - in: header
         name: x-jarvis-token
         required: false
@@ -61131,6 +61400,14 @@ paths:
       operationId: create_bot_creation_draft_v1_workbench_bots_creation_drafts_post
       parameters:
       - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
+      - in: header
         name: x-jarvis-token
         required: false
         schema:
@@ -61233,7 +61510,11 @@ paths:
       - workbench
   /v1/workbench/bots/creation-drafts/{draft_id}/confirm:
     post:
-      description: 确认草稿：经真实创建路径建 Bot，一份草稿至多确认一次。
+      description: '确认草稿：经真实创建路径建 Bot，一份草稿至多确认一次。
+
+        Idempotency-Key 同键重复确认回放原 Bot（重启后草稿内存态丢失
+
+        也回放，不二次建）；无键重复确认仍 409。'
       operationId: confirm_bot_creation_draft_v1_workbench_bots_creation_drafts__draft_id__confirm_post
       parameters:
       - in: path
@@ -61242,6 +61523,14 @@ paths:
         schema:
           title: Draft Id
           type: string
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       - in: header
         name: x-jarvis-token
         required: false
@@ -61925,6 +62214,14 @@ paths:
           - type: 'null'
           title: Space Id
       - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
+      - in: header
         name: x-jarvis-token
         required: false
         schema:
@@ -62231,6 +62528,14 @@ paths:
     post:
       operationId: create_group_chat_v1_workbench_group_chats_post
       parameters:
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       - in: header
         name: x-jarvis-token
         required: false
@@ -62554,6 +62859,14 @@ paths:
           title: Chat Id
           type: string
       - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
+      - in: header
         name: x-jarvis-token
         required: false
         schema:
@@ -62813,6 +63126,14 @@ paths:
     post:
       operationId: create_group_v1_workbench_groups_post
       parameters:
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       - in: header
         name: x-jarvis-token
         required: false
