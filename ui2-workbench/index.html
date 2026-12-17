@@ -575,6 +575,9 @@ body.mobile #ph-detail{position:relative}
 .ph-bottom .apps-btn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;width:auto;min-width:48px;height:auto;min-height:48px;padding:4px 6px;border-radius:14px}
 .ph-bottom .apps-btn svg{width:20px;height:20px}
 .ph-nav-lb{font-size:10px;line-height:1.2;color:inherit}
+/* 手机空状态简化(Hughes 2026-12-17):无Bot时隐藏空间选择/搜索/底部JARVIS,只留左上设置+右上+;桌面不动 */
+#ph-chat.ph-no-emp .ph-company .cpick,#ph-chat.ph-no-emp #phCompanySel,#ph-chat.ph-no-emp #phSearchBtn,#ph-chat.ph-no-emp #phSearchWrap,#ph-chat.ph-no-emp #phBrandBtn{display:none!important}
+#ph-chat.ph-no-emp .ph-plus{margin-left:auto}
 </style></head><body>
 <div id="liveBanner" role="status"><span class="dot2"></span><span id="liveBannerText"></span><button id="liveRetry" style="display:none" onclick="liveBoot()">重试连接</button></div>
 <div class="app">
@@ -1041,6 +1044,8 @@ function renderAll(){
 function phShow(v){phView=v;document.querySelectorAll(".ph-view").forEach(x=>x.classList.toggle("on",x.id==="ph-"+v||(v==="chat"&&x.id==="ph-chat")));
  renderPhone();if(v==="usage"&&LIVE)liveLoadUsage();if(v==="models"){renderModels();if(LIVE)liveLoadModelHub()}if(v==="space"){renderSpace();liveLoadSpaceData()}if(v==="settings"){renderSettings();if(LIVE)liveLoadModelHub()}if(v==="apps"){renderApps();if(LIVE)liveLoadApps()}if(v==="skills")renderSkills();if(v==="tools")renderTools();document.querySelectorAll(".apps-btn").forEach(b=>b.classList.toggle("on",b.dataset.nav===v))}
 function renderPhone(){const n=visibleEmployees().length;_sec(renderSpace);
+ /* 手机空状态简化(Hughes 2026-12-17):未创建任何Bot时空间选择/搜索无意义、底部JARVIS不应出现,只留设置+右上创建;桌面不动 */
+ const _pc=$("#ph-chat");if(_pc)_pc.classList.toggle("ph-no-emp",!state.employees.length);
  $("#phUsage").innerHTML=usageHTML(true);
  if(typeof phView!=="undefined"&&phView==="models")renderModels();
  _sec(renderOrg);$("#phOrgWrap").innerHTML=$("#orgWrap").innerHTML;$("#orgWrap").innerHTML="";
