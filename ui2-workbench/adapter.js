@@ -1297,8 +1297,12 @@
   }
   function avatarSnapshot() {
     return request("/v1/avatar-state/snapshot").then(function (d) {
+      /* mascot-jarvis00：本体项（bot_id=jarvis）与员工同路下发，
+         页面 applyAvatarItem 按 id 路由到 JARVIS_STAGE。 */
+      var items = ((d && d.employees) || []).slice();
+      if (d && d.jarvis) items.push(d.jarvis);
       return { seq: Number((d && d.seq) || 0),
-               employees: ((d && d.employees) || []).map(mapAvatarItem).filter(Boolean) };
+               employees: items.map(mapAvatarItem).filter(Boolean) };
     });
   }
   function mapAvatarItem(x) {
@@ -1318,8 +1322,10 @@
       if (!evt || typeof evt !== "object") return;
       if (evt.type === "avatar_state.snapshot") {
         lastSeq = Number(evt.seq || 0);
+        var items = (evt.employees || []).slice();
+        if (evt.jarvis) items.push(evt.jarvis);
         onEvent({ type: "snapshot", seq: lastSeq,
-                  employees: (evt.employees || []).map(mapAvatarItem).filter(Boolean) });
+                  employees: items.map(mapAvatarItem).filter(Boolean) });
       } else if (evt.employee) {
         var item = mapAvatarItem(evt.employee);
         if (!item) return;
