@@ -2217,6 +2217,33 @@
     fd.append("file", file);
     return request("/v1/skills/import", { method: "POST", body: fd, formData: true, timeoutMs: 60000 });
   }
+  /* 插件启动状态（/v1/startup 的 plugins 真值，与桌面启动门同源）：
+     只透传后端计数与脱敏失败明细；字段缺失如实报 unknown，不编造
+     idle/done。接口仅本机回环可读，远端/中继读不到时由页面明示失败。 */
+  function startupPlugins() {
+    return request("/v1/startup").then(function (d) {
+      var p = d && typeof d === "object" ? d.plugins : null;
+      if (!p || typeof p !== "object") {
+        return { status: "unknown", total: null, activated: null,
+          failed: null, pending: null, failures: [],
+          startedAt: null, finishedAt: null, missing: true };
+      }
+      function num(v) {
+        return (typeof v === "number" && isFinite(v) && v >= 0) ? v : null;
+      }
+      var failures = Array.isArray(p.failures) ? p.failures.map(function (f) {
+        f = f && typeof f === "object" ? f : {};
+        return { pluginId: f.plugin_id == null ? null : String(f.plugin_id),
+          error: f.error == null ? "" : String(f.error) };
+      }) : [];
+      return { status: typeof p.status === "string" && p.status ? p.status : "unknown",
+        total: num(p.total), activated: num(p.activated),
+        failed: num(p.failed), pending: num(p.pending),
+        failures: failures,
+        startedAt: p.started_at || null, finishedAt: p.finished_at || null,
+        missing: false };
+    });
+  }
   /* 桌面版下载（旧 DesktopDownloadLink：无后端契约，纯外链常量） */
   function desktopDownloadLink() {
     return { label: "下载 Windows 桌面版",
@@ -2418,6 +2445,7 @@
     globalSearch: globalSearch, healthBar: healthBar,
     downloadMyDataZip: downloadMyDataZip, downloadOpsLedger: downloadOpsLedger,
     importSkill: importSkill,
+    startupPlugins: startupPlugins,
     desktopDownloadLink: desktopDownloadLink
   };
 })();
