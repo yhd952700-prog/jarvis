@@ -922,7 +922,12 @@ function toggleSearch(which){const wrap=$(which==="ph"?"#phSearchWrap":"#deskSea
  if(on)inp.focus();else if(inp.value){inp.value="";const o=$(which==="ph"?"#q":"#phQ");if(o)o.value="";const h=rosterHTML();$("#roster").innerHTML=h;$("#phList").innerHTML=h;mountListRig()}}
 function rosterHTML(){const q=((($("#q")&&$("#q").value)||($("#phQ")&&$("#phQ").value)||"")).trim();let h="";
  /* 左栏只列员工：JARVIS 不占行，入口在底部品牌；空白处右键/长按创建 Bot */
- const list=visibleEmployees().filter(e=>!q||(e.name+e.role+e.dept).includes(q));
+ const vis=visibleEmployees();
+ const list=vis.filter(e=>!q||(e.name+e.role+e.dept).includes(q));
+ /* 计数行(Hughes:手机不知道有多少Bot):总数/当前空间可见/被过滤数一眼看清 */
+ if(state.employees.length){const total=state.employees.length,cur=curCompany(),hidden=total-vis.length;
+  const scope=cur?esc(cur.name):"全部空间";
+  h+=`<div class="roster-count" role="status"><b>${q?list.length:vis.length} 位 Bot</b><span class="rc-sub">${q?`搜索结果 · ${scope}共 ${vis.length} 位`:(cur?`${scope} · 全部共 ${total} 位`:`${scope} · 共 ${total} 位`)}${hidden>0&&!q?` · 其他空间还有 ${hidden} 位`:``}</span></div>`}
  if(list.length){let last="";for(const e of list){if(e.dept!==last){h+=`<div class="sec">${esc(e.dept)}</div>`;last=e.dept}
   const st=statusOf(e);h+=`<button class="bot ${sel===e.id?"sel":""}" onclick="pick('${e.id}')">${avHTML(e)}
    <span class="tx"><span class="nm"><b>${esc(e.name)}</b>${stateBadgeHTML(e)}${e.role&&e.role!==e.name?`<span>${esc(e.role)}</span>`:""}</span>
@@ -4294,6 +4299,21 @@ var e0=curEmp();if(e0)fetchConsole(e0,false);
 .comp-btn.on{background:var(--amber);color:var(--on-accent)}
 .comp-btn.rec{background:#c0392b;color:#fff}
 @media(max-width:760px){.msg{max-width:88%}.comp-btn{height:40px;min-width:36px}.task-btn{padding:0 6px;font-size:12px}.composer{padding:8px 10px}.comp-in{max-width:100%}.comp-in input{min-width:0}.attach-btn{width:36px;height:36px}.send{width:38px;height:38px;flex:none}}
+/* 手机聊天框可见(Hughes 2026-12-17):电脑面板限高内滚,聊天流保底,输入框钉底;
+   旧 ph-view 整页滚动+ph-comp 全高把 composer 推到屏外(bottom965>844) */
+body.mobile .phone{height:100dvh}
+#ph-detail{overflow:hidden}
+#ph-detail .ph-chat-top{flex:none}
+#ph-detail .ph-comp{flex:0 1 auto;min-height:0;max-height:36dvh;overflow-y:auto;-webkit-overflow-scrolling:touch}
+#ph-detail .ph-stream{flex:1 1 auto;min-height:96px}
+#ph-detail .composer{flex:none;padding-bottom:calc(8px + env(safe-area-inset-bottom,0px))}
+@media(max-height:700px){#ph-detail .ph-comp{max-height:26dvh}}
+/* 真机(<=640)原型切换条已隐藏,64px 预留只在桌面预览手机模式需要 */
+@media(max-width:640px){body.mobile .comp-in{margin-bottom:0}body.mobile .ph-create{margin-bottom:var(--sp-3)}}
+/* 员工计数行:一眼知道有几个 Bot、当前空间过滤藏了几个 */
+.roster-count{display:flex;align-items:baseline;gap:6px;padding:10px 8px 2px;font-size:var(--fs-13);color:var(--ink2)}
+.roster-count b{font-size:var(--fs-15);color:var(--ink)}
+.roster-count .rc-sub{font-size:var(--fs-12);color:var(--ink3)}
 </style>
 <script>
 (function(){
