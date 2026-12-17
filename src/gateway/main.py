@@ -1559,6 +1559,41 @@ async def lifespan(app: FastAPI):
             "claim sweeper startup assembly failed: %s",
             type(_exc).__name__)
 
+    # 回填备份保留清理（n-retention）：备份只由上方启动回填
+    # 产生，故挂同一启动装配入口（不另起定时器；审计表清理
+    # 在 claim sweeper 周期内）。默认保留 90 天/每组最多 5
+    # 份，最新一份与 7 天宽限内永不删；清理记审计留痕
+    # （只记 basename/理由/参数）。失败只记类型不阻断启动。
+    try:
+        from ..workbench.identity_startup import (
+            run_backfill_backup_retention,
+        )
+
+        _backup_result = run_backfill_backup_retention()
+        if _backup_result.get("purged"):
+            logger.info(
+                "回填备份保留清理：删旧备份 %d 份（保留 %d 份）",
+                len(_backup_result["purged"]),
+                _backup_result.get("kept", 0),
+            )
+            try:
+                from .permission_center_api import (
+                    get_service as _audit_service,
+                )
+
+                _audit_service().record_backfill_backup_purge(
+                    _backup_result["purged"],
+                    _backup_result["retention_days"],
+                    _backup_result["max_count"])
+            except Exception as _exc:  # noqa: BLE001 - 留痕失败不阻断
+                logger.warning(
+                    "backfill backup purge audit failed: %s",
+                    type(_exc).__name__)
+    except Exception as _exc:  # noqa: BLE001 - 不阻断启动
+        logger.warning(
+            "backfill backup retention failed: %s",
+            type(_exc).__name__)
+
     # Startup
     _startup_begin_run()
     logger.info("Starting Jarvis Gateway...")

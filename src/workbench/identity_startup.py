@@ -182,4 +182,131 @@ def run_identity_backfills(
     return {"enabled": True, "changed": changed, "steps": steps}
 
 
-__all__ = ["run_identity_backfills"]
+# --------------------------------------------------------------------------- #
+# 回填备份保留策略（n-retention）
+# --------------------------------------------------------------------------- #
+
+_ENV_BACKUP_RETENTION = "JARVIS_BACKFILL_BACKUP_RETENTION"
+_ENV_BACKUP_RETENTION_DAYS = "JARVIS_BACKFILL_BACKUP_RETENTION_DAYS"
+_ENV_BACKUP_RETENTION_MAX_COUNT = (
+    "JARVIS_BACKFILL_BACKUP_RETENTION_MAX_COUNT")
+_OFF_VALUES = ("off", "0", "false", "disabled", "disable", "no")
+
+
+def known_backfill_backup_sources() -> list:
+    """全部回填备份的源文件默认路径（身份回填 7 处 + 草稿
+    shingle 回填 1 处）。逐个懒导入各存储自己的默认路径函数，
+    不复制路径口径；单个解析失败只跳过该源（不阻断其余）。"""
+    getters = []
+
+    def _employee():
+        from src.ai.employee_store import EmployeeStore
+        return EmployeeStore._default_store_path()
+
+    def _skill_bindings():
+        from src.gateway.skill_bindings import SkillBindingStore
+        return SkillBindingStore._default_store_path()
+
+    def _skill_store():
+        from src.gateway.skill_store import SkillStore
+        return SkillStore._default_store_path()
+
+    def _task_ledger():
+        from src.gateway.task_ledger import default_ledger_path
+        return default_ledger_path()
+
+    def _org():
+        from src.gateway.org import db_path
+        return db_path()
+
+    def _team():
+        from src.team.store import _default_db_path
+        return _default_db_path()
+
+    def _budget():
+        from src.ai.budget import default_path
+        return default_path()
+
+    def _account_memory():
+        from src.gateway.account_memory import db_path
+        return db_path()
+
+    getters = [_employee, _skill_bindings, _skill_store,
+               _task_ledger, _org, _team, _budget, _account_memory]
+    sources = []
+    for getter in getters:
+        try:
+            path = getter()
+        except Exception:  # noqa: BLE001 - 单源失败不阻断其余
+            logger.warning(
+                "backfill backup source resolve failed: %s",
+                getter.__name__, exc_info=True)
+            continue
+        if path and path not in sources:
+            sources.append(path)
+    return sources
+
+
+def backfill_backup_retention_enabled() -> bool:
+    raw = os.environ.get(_ENV_BACKUP_RETENTION, "").strip().lower()
+    return raw not in _OFF_VALUES
+
+
+def backfill_backup_retention_days() -> float:
+    from src.workbench.agent_identity import (
+        DEFAULT_BACKFILL_BACKUP_RETENTION_DAYS)
+    raw = os.environ.get(_ENV_BACKUP_RETENTION_DAYS, "").strip()
+    try:
+        value = (float(raw) if raw
+                 else DEFAULT_BACKFILL_BACKUP_RETENTION_DAYS)
+    except ValueError:
+        return DEFAULT_BACKFILL_BACKUP_RETENTION_DAYS
+    # 下限 7 天：与 prune 的回滚宽限窗一致，误设 0 不删新备份。
+    return max(7.0, value)
+
+
+def backfill_backup_retention_max_count() -> int:
+    from src.workbench.agent_identity import (
+        DEFAULT_BACKFILL_BACKUP_MAX_COUNT)
+    raw = os.environ.get(_ENV_BACKUP_RETENTION_MAX_COUNT, "").strip()
+    try:
+        value = (int(raw) if raw
+                 else DEFAULT_BACKFILL_BACKUP_MAX_COUNT)
+    except ValueError:
+        return DEFAULT_BACKFILL_BACKUP_MAX_COUNT
+    # 下限 1：最新一份永不删，份数上限再小也保底一份。
+    return max(1, value)
+
+
+def run_backfill_backup_retention(
+        source_paths=None, *, dry_run: bool = False) -> Dict[str, Any]:
+    """跑一轮回填备份保留清理（lifespan 回填后调用）。
+
+    备份只由启动回填产生，故挂启动装配入口即可（与 claim
+    sweeper 同一 lifespan 装配点，不另起定时器）；最新一份与
+    7 天宽限内永不删。env JARVIS_BACKFILL_BACKUP_RETENTION=off
+    关闭；_DAYS 默认 90 下限 7；_MAX_COUNT 默认 5 下限 1。
+    返回 prune 结果（含 purged 清单供调用方记审计留痕）。
+    """
+    if not backfill_backup_retention_enabled():
+        return {"enabled": False, "scanned": 0, "purged": [],
+                "kept": 0, "errors": []}
+    from src.workbench.agent_identity import prune_backfill_backups
+
+    sources = (known_backfill_backup_sources()
+               if source_paths is None else list(source_paths))
+    result = prune_backfill_backups(
+        sources,
+        retention_days=backfill_backup_retention_days(),
+        max_count=backfill_backup_retention_max_count(),
+        dry_run=dry_run)
+    result["enabled"] = True
+    if result["purged"]:
+        logger.info(
+            "backfill backup retention purged %d old backup(s)",
+            len(result["purged"]))
+    return result
+
+
+__all__ = ["run_identity_backfills", "run_backfill_backup_retention",
+           "known_backfill_backup_sources"]

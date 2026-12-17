@@ -1007,6 +1007,61 @@ class PermissionCenterService:
                          "retention_days": days, "max_rows": cap})
         return purged
 
+    def purge_audit_events(
+            self, retention_days: Optional[float] = None,
+            max_rows: Optional[int] = None,
+            limit: int = 200) -> Dict[str, Any]:
+        """审计表保留清理（sweeper 定期调用，限批）。
+
+        只删过保留期（默认 180 天）的审计行；上限默认 100000
+        只观测报 over_cap，绝不删未过期行。清理本身记审计
+        audit_retention_purged：只记被删 id/kind 直方/ts 范围/
+        策略参数——不带被删行 detail 原文（脱敏），行删后凭
+        该事件仍可追溯删了什么、何时删的。
+        """
+        from .store import (DEFAULT_AUDIT_RETENTION_DAYS,
+                            DEFAULT_AUDIT_RETENTION_MAX_ROWS)
+        days = (DEFAULT_AUDIT_RETENTION_DAYS if retention_days is None
+                else float(retention_days))
+        cap = (DEFAULT_AUDIT_RETENTION_MAX_ROWS if max_rows is None
+               else int(max_rows))
+        result = self.store.purge_audit_events(
+            retention_days=days, max_rows=cap, limit=limit)
+        purged = result["purged"]
+        if purged:
+            kinds: Dict[str, int] = {}
+            for row in purged:
+                kinds[row["kind"]] = kinds.get(row["kind"], 0) + 1
+            self._audit("system", None, "audit_retention_purged",
+                        {"audit_event_ids":
+                             [r["audit_event_id"] for r in purged],
+                         "kinds": kinds,
+                         "oldest_ts": purged[0]["ts"],
+                         "newest_ts": purged[-1]["ts"],
+                         "retention_days": days, "max_rows": cap,
+                         "remaining": result["remaining"],
+                         "over_cap": result["over_cap"]})
+        return result
+
+    def record_backfill_backup_purge(
+            self, purged: List[Dict[str, Any]],
+            retention_days: float, max_count: int) -> None:
+        """回填备份保留清理留痕：记审计（只记 basename/理由/
+        策略参数，不记路径全貌与文件内容）。无删除不记。"""
+        if not purged:
+            return
+        reasons: Dict[str, int] = {}
+        for row in purged:
+            reason = str(row.get("reason") or "")
+            reasons[reason] = reasons.get(reason, 0) + 1
+        self._audit("system", None,
+                    "backfill_backup_retention_purged",
+                    {"files": [str(r.get("name") or "")
+                               for r in purged],
+                     "reasons": reasons,
+                     "retention_days": float(retention_days),
+                     "max_count": int(max_count)})
+
     def active_claim_for_request(
             self, request_id: str) -> Optional[Dict[str, Any]]:
         return self.store.active_claim_for_request(request_id)
