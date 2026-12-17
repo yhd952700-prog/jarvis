@@ -168,3 +168,145 @@ def test_concurrent_startup_lock_blocks_second_migration(old_data_dir):
     finally:
         held.release()
     assert sm.revision_of(old_data_dir / "jarvis_ai_os.db") == "006"
+
+
+# ----------------------------------------------------------------------
+# p2：缺 [migrations] extra（alembic 未装）诚实降级。
+# 本组不依赖真 alembic：以 _head_and_chain 抛 ModuleNotFoundError
+# 模拟缺包（CI 装了 extra 也能跑）；真缺包环境另有实测记录。
+# ----------------------------------------------------------------------
+
+import logging as _logging  # noqa: E402
+
+
+def _seed_rev(tmp_path, rev):
+    data = tmp_path / "data"
+    data.mkdir(exist_ok=True)
+    db = data / "jarvis_ai_os.db"
+    con = sqlite3.connect(str(db))
+    con.execute("CREATE TABLE rbac_users (id TEXT)")
+    con.execute("INSERT INTO rbac_users VALUES ('u1')")
+    if rev is not None:
+        con.execute("CREATE TABLE alembic_version (version_num TEXT)")
+        con.execute("INSERT INTO alembic_version VALUES (?)", (rev,))
+    con.commit()
+    con.close()
+    return data
+
+
+def _simulate_alembic_missing(monkeypatch):
+    def _raise(db):
+        raise ModuleNotFoundError(
+            "No module named 'alembic.command'", name="alembic.command")
+
+    monkeypatch.setattr(sm, "_head_and_chain", _raise)
+
+
+def test_missing_alembic_at_head_degrades_with_warning(
+        tmp_path, monkeypatch, caplog):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    _simulate_alembic_missing(monkeypatch)
+    head, _chain = sm._static_head_and_chain()
+    data = _seed_rev(tmp_path, head)
+    man_before = sm.manifest(data)
+    with caplog.at_level(_logging.WARNING,
+                         logger="src.upgrade.startup_migration"):
+        outcome = sm.ensure_data_migrated(data)
+    assert outcome.action == "up_to_date"
+    assert outcome.from_revision == outcome.to_revision == head
+    assert "未执行迁移" in outcome.detail  # 不冒充迁移成功
+    assert any("降级" in r.getMessage() and "[migrations]" in r.getMessage()
+               for r in caplog.records if r.levelno == _logging.WARNING)
+    assert sm.manifest(data) == man_before
+    assert not (tmp_path / "backups").exists()
+
+
+def test_missing_alembic_behind_head_blocks_honestly(
+        tmp_path, monkeypatch):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    _simulate_alembic_missing(monkeypatch)
+    head, chain = sm._static_head_and_chain()
+    assert len(chain) >= 2
+    data = _seed_rev(tmp_path, chain[1])
+    man_before = sm.manifest(data)
+    with pytest.raises(sm.StartupMigrationBlocked) as ei:
+        sm.ensure_data_migrated(data)
+    msg = str(ei.value)
+    assert chain[1] in msg and head in msg
+    assert "[migrations]" in msg and "pip install" in msg
+    assert "没有修改任何数据" in msg
+    assert sm.manifest(data) == man_before  # 不丢数据
+    assert not (tmp_path / "backups").exists()  # 未动数据不建备份
+
+
+def test_missing_alembic_unversioned_blocks(tmp_path, monkeypatch):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    _simulate_alembic_missing(monkeypatch)
+    data = _seed_rev(tmp_path, None)
+    man_before = sm.manifest(data)
+    with pytest.raises(sm.StartupMigrationBlocked) as ei:
+        sm.ensure_data_migrated(data)
+    assert "未版本化" in str(ei.value)
+    assert "[migrations]" in str(ei.value)
+    assert sm.manifest(data) == man_before
+
+
+def test_missing_alembic_unknown_revision_blocks(tmp_path, monkeypatch):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    _simulate_alembic_missing(monkeypatch)
+    data = _seed_rev(tmp_path, "999_unknown")
+    man_before = sm.manifest(data)
+    with pytest.raises(sm.StartupMigrationBlocked) as ei:
+        sm.ensure_data_migrated(data)
+    assert "无法识别" in str(ei.value)
+    assert sm.manifest(data) == man_before
+
+
+def test_missing_alembic_unparseable_chain_blocks(tmp_path, monkeypatch):
+    # 静态链解析不出时 fail-closed：不能证明已在 head 就不放行。
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    _simulate_alembic_missing(monkeypatch)
+    monkeypatch.setattr(sm, "_static_head_and_chain", lambda: None)
+    head = "007"
+    data = _seed_rev(tmp_path, head)
+    with pytest.raises(sm.StartupMigrationBlocked) as ei:
+        sm.ensure_data_migrated(data)
+    assert "无法确认" in str(ei.value)
+    assert "[migrations]" in str(ei.value)
+
+
+def test_missing_alembic_fresh_install_untouched(tmp_path, monkeypatch):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    _simulate_alembic_missing(monkeypatch)
+    data = tmp_path / "data"
+    data.mkdir()
+    outcome = sm.ensure_data_migrated(data)
+    assert outcome.action == "fresh_install"
+
+
+def test_static_chain_real_repo():
+    head, chain = sm._static_head_and_chain()
+    assert chain[0] == head
+    assert sm.BASELINE_REVISION in chain
+    assert len(chain) == len(set(chain))
+
+
+def test_static_chain_rejects_ambiguity(tmp_path):
+    def _write(name, body):
+        (tmp_path / name).write_text(body, encoding="utf-8")
+
+    _write("001_a.py", "revision = '001'\ndown_revision = None\n")
+    _write("002_b.py", "revision = '002'\ndown_revision = '001'\n")
+    assert sm._static_head_and_chain(tmp_path) == ("002", ["002", "001"])
+    # 多 head 不猜
+    _write("003_c.py", "revision = '003'\ndown_revision = '001'\n")
+    assert sm._static_head_and_chain(tmp_path) is None
+    (tmp_path / "003_c.py").unlink()
+    # tuple down_revision（分支合并）不猜
+    _write("002_b.py", "revision = '002'\ndown_revision = ('001',)\n")
+    assert sm._static_head_and_chain(tmp_path) is None
+    # 非字面量 revision 不猜
+    _write("002_b.py", "revision = '00' + '2'\ndown_revision = '001'\n")
+    assert sm._static_head_and_chain(tmp_path) is None
+    # 缺目录
+    assert sm._static_head_and_chain(tmp_path / "nope") is None

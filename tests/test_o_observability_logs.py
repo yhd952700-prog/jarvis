@@ -165,3 +165,143 @@ def test_shingle_backfill_info_counts_only(tmp_path, caplog, monkeypatch):
         again = backfill_evidence_shingles(store)  # 幂等零更新
     assert again["updated"] == 0
     assert _info_lines(caplog, "shingle backfill") == []
+
+
+# ----------------------------------------------------------------------
+# p2：console 通道可见性。WARNING+ 全放行（旧行为）；INFO 只放行
+# o 批低频成功行白名单；其余 INFO（access 等）仍只进文件防刷屏。
+# ----------------------------------------------------------------------
+
+import io as _io  # noqa: E402
+
+from src.logging_config import (  # noqa: E402
+    DEFAULT_LOG_CONFIG,
+    ConsoleVisibilityFilter,
+    RedactingFormatter,
+    load_uvicorn_log_config,
+)
+
+_ALLOWLISTED = [
+    ("src.permission_center.claim_sweeper",
+     "approval claim sweep released=%d purged=%d"),
+    ("src.permission_center.claim_sweeper",
+     "approval claim sweep audit_over_cap=%d"),
+    ("src.permission_center.claim_sweeper",
+     "approval claim sweeper started interval_s=%.1f"),
+    ("src.workbench.identity_startup",
+     "identity backfill: %d record(s) converged"),
+    ("src.workbench.identity_startup",
+     "backfill backup retention purged=%d kept=%d"),
+    ("src.gateway.skill_draft_auto",
+     "skill_draft shingle backfill updated=%d partial=%d"),
+]
+
+
+def _record(name, level, msg):
+    return logging.LogRecord(name, level, __file__, 1, msg, (), None)
+
+
+def test_console_filter_allowlist_and_warning():
+    f = ConsoleVisibilityFilter()
+    for name, msg in _ALLOWLISTED:
+        assert f.filter(_record(name, logging.INFO, msg)), (name, msg)
+    # WARNING+ 任意 logger 全放行（旧行为不变）
+    assert f.filter(_record("uvicorn.access", logging.WARNING, "x"))
+    assert f.filter(_record("anything", logging.ERROR, "x"))
+    # 其余 INFO 不进 console：access 刷屏源、同 logger 非白名单行、
+    # 他 logger 冒用白名单前缀、DEBUG 白名单行
+    assert not f.filter(_record("uvicorn.access", logging.INFO, "GET / 200"))
+    assert not f.filter(_record(
+        "src.permission_center.claim_sweeper", logging.INFO,
+        f"debug dump {SENTINEL}"))
+    assert not f.filter(_record(
+        "src.evil", logging.INFO, "approval claim sweep released=1"))
+    name, msg = _ALLOWLISTED[0]
+    assert not f.filter(_record(name, logging.DEBUG, msg))
+
+
+def test_console_handler_channel_and_redaction():
+    stream = _io.StringIO()
+    handler = logging.StreamHandler(stream)
+    handler.setLevel(logging.INFO)
+    handler.addFilter(ConsoleVisibilityFilter())
+    handler.setFormatter(RedactingFormatter(format="%(message)s"))
+    handler.handle(_record(
+        "src.permission_center.claim_sweeper", logging.INFO,
+        "approval claim sweep released=1 purged=0"))
+    handler.handle(_record(
+        "uvicorn.access", logging.INFO, f"GET /x {SENTINEL}"))
+    handler.handle(_record(
+        "src.gateway", logging.WARNING,
+        r"failed at C:\Users\someone\secret\file.txt"))
+    out = stream.getvalue()
+    assert "approval claim sweep released=1" in out
+    assert SENTINEL not in out  # 非白名单 INFO 不进 console
+    assert r"C:\Users\someone" not in out  # console 同样脱敏
+    assert "failed at" in out
+
+
+def test_logging_yaml_console_wiring():
+    config = load_uvicorn_log_config(DEFAULT_LOG_CONFIG)
+    console = config["handlers"]["console"]
+    assert console["level"] == "INFO"
+    assert console["filters"] == ["console_visibility"]
+    assert config["filters"]["console_visibility"]["()"] == (
+        "src.logging_config.ConsoleVisibilityFilter")
+    assert config["root"]["handlers"] == [
+        "console", "app_file", "structured_file", "error_file"]
+    # 文件通道不变：INFO 全量进轮转文件
+    assert config["handlers"]["app_file"]["level"] == "INFO"
+
+
+def test_old_installed_console_config_upgraded(tmp_path, monkeypatch):
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path))
+    monkeypatch.delenv("JARVIS_LOG_DIR", raising=False)
+    old = tmp_path / "logging.yaml"
+    old.write_text(
+        "version: 1\n"
+        "disable_existing_loggers: false\n"
+        "formatters:\n"
+        "  text:\n"
+        "    format: '%(message)s'\n"
+        "handlers:\n"
+        "  console:\n"
+        "    class: logging.StreamHandler\n"
+        "    level: WARNING\n"
+        "    formatter: text\n"
+        "    stream: ext://sys.stdout\n"
+        "root:\n"
+        "  level: INFO\n"
+        "  handlers: [console]\n",
+        encoding="utf-8")
+    config = load_uvicorn_log_config(old)
+    assert config["handlers"]["console"]["level"] == "INFO"
+    assert config["handlers"]["console"]["filters"] == [
+        "console_visibility"]
+    assert "console_visibility" in config["filters"]
+
+
+def test_user_customized_console_config_untouched(tmp_path, monkeypatch):
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path))
+    monkeypatch.delenv("JARVIS_LOG_DIR", raising=False)
+    for level, extra in (("ERROR", ""), ("WARNING", "    filters: [mine]\n")):
+        path = tmp_path / "logging.yaml"
+        path.write_text(
+            "version: 1\n"
+            "handlers:\n"
+            "  console:\n"
+            "    class: logging.StreamHandler\n"
+            f"    level: {level}\n"
+            f"{extra}"
+            "    stream: ext://sys.stdout\n"
+            "filters:\n"
+            "  mine:\n"
+            "    (): src.logging_config.ConsoleVisibilityFilter\n"
+            "root:\n"
+            "  level: INFO\n"
+            "  handlers: [console]\n",
+            encoding="utf-8")
+        config = load_uvicorn_log_config(path)
+        assert config["handlers"]["console"]["level"] == level
+        if extra:
+            assert config["handlers"]["console"]["filters"] == ["mine"]

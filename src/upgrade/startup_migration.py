@@ -39,10 +39,17 @@
 * 并发防双迁：复用既有 ``InstanceLock``（数据目录 ``run/migration.lock``，
   与网关单实例锁不同名、互不干扰）；锁被占用 → 中止本次启动并说明
   另一启动正在迁移，绝不双写。
+* 缺 ``[migrations]`` extra（alembic 未装）诚实降级：alembic 是可选
+  依赖，只在真需迁移时才需要。缺失时静态解析 ``alembic/versions``
+  的修订链定 head（不执行迁移脚本）：已在 head → WARNING 留痕后
+  正常启动（不冒充迁移成功）；落后/未版本化/链解析不出 → 抛
+  :class:`StartupMigrationBlocked` 人话报错并给安装提示，数据未动、
+  不建备份、绝不带伤启动。绝不裸抛 ``ModuleNotFoundError``。
 """
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
 import logging
@@ -178,6 +185,14 @@ def _alembic_config(db: Path):
 
 
 def _head_and_chain(db: Path):
+    # 连 command 一起探：只探 script/config 时，command 子模块损坏会在
+    # 备份之后才裸抛；提前探，缺失一律在动数据之前被降级路径接住。
+    # 用 import_module 而非 from-import：repo 根 alembic/ 命名空间包会
+    # 让 from-import 抛普通 ImportError，import_module 抛
+    # ModuleNotFoundError（name=alembic.command），降级路径只接后者。
+    import importlib
+
+    importlib.import_module("alembic.command")
     from alembic.script import ScriptDirectory
 
     script = ScriptDirectory.from_config(_alembic_config(db))
@@ -190,6 +205,67 @@ def _head_and_chain(db: Path):
         chain.append(rev.revision)
         rev = script.get_revision(rev.down_revision) if rev.down_revision else None
     return heads[0], chain  # chain[0]=head … chain[-1]=链首
+
+
+def _static_head_and_chain(versions_dir: Optional[Path] = None):
+    """无 alembic 时静态解析修订链：只读 ``revision``/``down_revision``
+    字面量（ast，不执行迁移脚本）。解析不出唯一线性链返回 None，
+    调用方按 fail-closed 处理，绝不猜 head。"""
+    versions = versions_dir or (repo_root() / "alembic" / "versions")
+    down_of: Dict[str, Optional[str]] = {}
+    try:
+        files = sorted(f for f in versions.glob("*.py")
+                       if f.name != "__init__.py")
+    except OSError:
+        return None
+    if not files:
+        return None
+    for f in files:
+        try:
+            tree = ast.parse(f.read_text(encoding="utf-8"))
+        except (OSError, SyntaxError, UnicodeDecodeError):
+            return None
+        rev = down = _sentinel = object()
+        for node in tree.body:
+            target = None
+            value = None
+            if isinstance(node, ast.AnnAssign) and isinstance(
+                    node.target, ast.Name):
+                target, value = node.target.id, node.value
+            elif isinstance(node, ast.Assign) and len(node.targets) == 1 \
+                    and isinstance(node.targets[0], ast.Name):
+                target, value = node.targets[0].id, node.value
+            if target not in ("revision", "down_revision") or value is None:
+                continue
+            try:
+                literal = ast.literal_eval(value)
+            except (ValueError, SyntaxError):
+                return None
+            if target == "revision":
+                rev = literal
+            else:
+                down = literal
+        if not isinstance(rev, str) or not rev or rev in down_of:
+            return None
+        if down is _sentinel or not (down is None or isinstance(down, str)):
+            return None  # 缺声明/分支合并（tuple）等形态不猜
+        down_of[rev] = down
+    referenced = {d for d in down_of.values() if d is not None}
+    heads = [r for r in down_of if r not in referenced]
+    if len(heads) != 1:
+        return None
+    chain = []
+    seen = set()
+    cur: Optional[str] = heads[0]
+    while cur is not None:
+        if cur in seen or cur not in down_of:
+            return None
+        seen.add(cur)
+        chain.append(cur)
+        cur = down_of[cur]
+    if len(chain) != len(down_of):
+        return None  # 有游离修订，链不完整
+    return heads[0], chain
 
 
 def _run_alembic(db: Path, fn, *args) -> None:
@@ -290,12 +366,42 @@ def ensure_data_migrated(data_dir: Path) -> MigrationOutcome:
         return MigrationOutcome(action="fresh_install",
                                 detail="主库为空，走既有初始化路径")
 
-    head, chain = _head_and_chain(db)
+    # alembic 是 [migrations] 可选 extra：缺失时不裸抛。先静态定链，
+    # 已在 head 降级放行（留痕），真需迁移才诚实报错中止（见模块头）。
+    alembic_missing: Optional[ModuleNotFoundError] = None
+    try:
+        head, chain = _head_and_chain(db)
+    except ModuleNotFoundError as exc:
+        alembic_missing = exc
+        static = _static_head_and_chain()
+        if static is None:
+            raise StartupMigrationBlocked(
+                "数据升级已中止：本机缺少数据库迁移组件（alembic，"
+                "[migrations] extra 未安装），且无法确认现有数据是否"
+                "已是最新形态，为避免带伤启动，本次启动已退出。"
+                "本次没有修改任何数据，也没有做备份。"
+                f"数据目录：{data_dir}。请安装迁移组件后重试"
+                "（开发/源码环境：pip install -e \".[migrations]\"；"
+                "安装版请重装或修复为含迁移组件的完整版本），"
+                "不要删除或手动改动数据目录。"
+            ) from exc
+        head, chain = static
     current = revision_of(db)
     unversioned = current is None
     if unversioned:
         current = BASELINE_REVISION  # §3.1：stamp 对齐后按基线起算
     if current == head and not unversioned:
+        if alembic_missing is not None:
+            logger.warning(
+                "启动迁移降级：迁移组件 alembic 未安装（%s），但数据"
+                "已在最新修订 %s、无需迁移，正常启动；下次需要升级"
+                "数据前请先安装 [migrations] extra"
+                "（pip install -e \".[migrations]\"）。",
+                alembic_missing.name or "alembic", head)
+            return MigrationOutcome(
+                action="up_to_date", from_revision=current,
+                to_revision=head,
+                detail="alembic 未安装，静态核对已在 head，未执行迁移")
         return MigrationOutcome(action="up_to_date",
                                 from_revision=current, to_revision=head)
     if current not in chain:
@@ -305,6 +411,19 @@ def ensure_data_migrated(data_dir: Path) -> MigrationOutcome:
             "可能是数据由更新版本写入或已损坏。本次没有修改任何数据。"
             f"数据目录：{data_dir}。请装回与数据匹配的程序版本，"
             "或联系支持并提供数据目录路径。")
+    if alembic_missing is not None:
+        raise StartupMigrationBlocked(
+            "数据升级已中止：你的数据需要从修订 "
+            f"{'未版本化（按基线 ' + current + ' 起算）' if unversioned else current} "
+            f"升级到 {head}，但本机缺少数据库迁移组件（alembic，"
+            "[migrations] extra 未安装），无法执行升级；为避免用新程序"
+            "直接读写旧形态数据，本次启动已退出。本次没有修改任何"
+            "数据，也没有做备份，数据仍是升级前的原样。"
+            f"数据目录：{data_dir}。请安装迁移组件后重新启动，程序会"
+            "自动先备份再升级（开发/源码环境："
+            "pip install -e \".[migrations]\"；安装版请重装或修复为"
+            "含迁移组件的完整版本），不要删除或手动改动数据目录。"
+        ) from alembic_missing
 
     # 并发锁：防双进程同启双迁（复用既有单实例锁设施，独立锁名）。
     from ..common.instance_lock import (
@@ -337,9 +456,9 @@ def ensure_data_migrated(data_dir: Path) -> MigrationOutcome:
                                   counts_before, log)
         log_path = backup_dir / "migration.log"
 
-        from alembic import command
-
         try:
+            from alembic import command
+
             if unversioned:
                 _run_alembic(db, command.stamp, BASELINE_REVISION)
                 log.append(f"stamped baseline {BASELINE_REVISION} (unversioned)")
