@@ -480,6 +480,7 @@ class ToolRegistry:
         principal_id: Optional[str] = None,
         correlation_id: Optional[str] = None,
         sensitive_input_keys: Optional[Any] = None,
+        pre_execute_hook: Optional[Callable[[], Any]] = None,
     ) -> ActionResult:
         """Execute a tool (only when ACTIVE). Returns an ``ActionResult``.
 
@@ -487,6 +488,12 @@ class ToolRegistry:
         ``schema``：每次调用（成功、失败、超时、越权、参数非法）都写一条审计；
         工具在独立 daemon 线程运行并受 ``timeout_seconds`` 约束，超时返回失败
         而不是让调用方（事件循环/生成器线程）挂住。
+
+        ``pre_execute_hook`` 在全部执行前闸（存在/激活/开关/权限/
+        schema）通过后、工具 fn 真正运行前调用一次：返回 None
+        放行；返回 Mapping 错误结果（或抛异常）则 fn 不运行、
+        按该结果失败返回。保险库 claim 的 finalize 挂在此处，
+        闸拒绝时 hook 未触发、调用方 release 恢复批准不烧单。
         """
         started = time.perf_counter()
         principal = principal_id or "unknown"
@@ -596,6 +603,41 @@ class ToolRegistry:
                 output={"success": False, "status": "invalid_args", "error": error},
             )
 
+        if pre_execute_hook is not None:
+            try:
+                hook_error = pre_execute_hook()
+            except Exception as exc:  # noqa: BLE001 - hook 故障 fail-closed
+                hook_error = {
+                    "success": False, "status": "forbidden",
+                    "error": _scrub_sensitive(
+                        str(exc) or type(exc).__name__,
+                        safe_inputs, sensitive_input_keys),
+                    "code": "pre_execute_hook_failed",
+                }
+            if hook_error is not None:
+                error = str(
+                    hook_error.get("error") or "执行前复核未通过") \
+                    if isinstance(hook_error, Mapping) \
+                    else "执行前复核未通过"
+                error = _scrub_sensitive(
+                    error, safe_inputs, sensitive_input_keys)
+                output = dict(hook_error) \
+                    if isinstance(hook_error, Mapping) else {
+                        "success": False, "status": "forbidden",
+                        "error": error}
+                output["error"] = error
+                self._audit_execution(
+                    tool=tool, tool_id=tool_id, principal=principal,
+                    correlation_id=cid, outcome="denied", reason=error,
+                    error_class="PreExecuteHookRejected",
+                    duration_ms=elapsed(), inputs=safe_inputs,
+                    sensitive_input_keys=sensitive_input_keys,
+                    permission_checked=permission_checked,
+                    permission_allowed=permission_allowed,
+                )
+                return ActionResult(
+                    action_id=tool_id, success=False, error=error,
+                    output=output)
         try:
             output = _run_tool_with_timeout(
                 tool.fn, safe_inputs, self.timeout_seconds
@@ -710,17 +752,28 @@ class ToolRouter:
         if tool is None:
             return ActionResult(action_id="", success=False,
                                 error=f"no active tool for capability {capability_id}")
-        # 保险库旁路（vault-mcp）：本面直达注册表、不经
-        # JarvisAssistant._execute_tool，vault_ref 须在此解析——
-        # 复用 vault_runtime 绑条目+Space 一次性消费；未批暂停建
-        # 审批不执行；flag 关原样透传。身份缺省 principal_id。
-        from .vault_runtime import prepare_vault_execution, scrub_secrets
+        # 保险库旁路（vault-bypass-claim）：本面直达注册表、不经
+        # JarvisAssistant._execute_tool，vault_ref 须在此 claim
+        # 解析——绑条目+Space 只认领不烧；注册表全部闸通过后、
+        # fn 运行前 pre_execute_hook 复核锁/迁 Space 并 finalize；
+        # 闸拒绝（权限/schema/开关/未激活）hook 未触发即 release
+        # 恢复批准；finalize 后工具失败 at-most-once 不 release。
+        # 未批暂停建审批不执行；flag 关原样透传。身份缺省
+        # principal_id。
+        from .vault_runtime import (
+            complete_vault_claims,
+            finalize_vault_execution,
+            prepare_vault_execution_claimed,
+            release_vault_claims,
+            scrub_secrets,
+        )
 
-        exec_inputs, secret_values, sensitive_keys, vault_error = \
-            prepare_vault_execution(
+        vault_agent = agent_id if agent_id is not None \
+            else (principal_id or "")
+        exec_inputs, secret_values, sensitive_keys, vault_error, \
+            claim_ids = prepare_vault_execution_claimed(
                 inputs,
-                agent_id=agent_id if agent_id is not None
-                else (principal_id or ""),
+                agent_id=vault_agent,
                 space_id=space_id,
                 tool_name=tool.name,
             )
@@ -730,11 +783,44 @@ class ToolRouter:
                 error=str(vault_error.get("error") or "保险库取用被拒绝"),
                 output=vault_error,
             )
-        result = self.registry.execute(
-            tool.tool_id, exec_inputs,
-            principal_id=principal_id, correlation_id=correlation_id,
-            sensitive_input_keys=sensitive_keys,
-        )
+        finalized = {"done": False}
+
+        def _finalize_hook():
+            error = finalize_vault_execution(
+                claim_ids, agent_id=vault_agent, space_id=space_id)
+            if error is None:
+                finalized["done"] = True
+            return error
+
+        try:
+            result = self.registry.execute(
+                tool.tool_id, exec_inputs,
+                principal_id=principal_id,
+                correlation_id=correlation_id,
+                sensitive_input_keys=sensitive_keys,
+                pre_execute_hook=_finalize_hook if claim_ids else None,
+            )
+        except Exception:
+            # 注册表 execute 本身抛错：已 finalize 的按
+            # at-most-once complete，未 finalize 的 release 恢复。
+            if finalized["done"]:
+                complete_vault_claims(
+                    claim_ids, agent_id=vault_agent)
+            else:
+                release_vault_claims(
+                    claim_ids, agent_id=vault_agent,
+                    reason="registry_execute_failed")
+            raise
+        if claim_ids:
+            if finalized["done"]:
+                complete_vault_claims(
+                    claim_ids, agent_id=vault_agent)
+            else:
+                # 闸拒绝或 hook 复核失败（后者已 release，
+                # 重复 release 无副作用）：批准恢复不烧单。
+                release_vault_claims(
+                    claim_ids, agent_id=vault_agent,
+                    reason="tool_gate_rejected")
         if secret_values:
             # 注册表已按 sensitive_keys 脱 output/error，此处兜底：
             # 明文绝不经 ActionResult 回到执行内核/日志/审计。

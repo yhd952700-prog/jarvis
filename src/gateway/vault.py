@@ -394,7 +394,8 @@ def _deny_bot_use(entry_id: str, agent_id: str, code: str,
 def resolve_entry_fields_for_approved_use(
         entry_id: str, agent_id: str,
         space_id: Optional[str] = None) -> Dict[str, str]:
-    """服务端内部：Bot 取用条目明文字段的唯一入口（无 HTTP 路由）。
+    """服务端内部 plain 消费（无 HTTP 路由；执行面已全 claim 化，
+    本函数无生产调用方，仅保留兼容/测试核对未消费，勿新接）。
 
     必须先有 Hughes 批准且未消费、绑本条目（resource）且申请时
     Space 与当前 Space 全等的 credential 审批，消费成功才解析；
@@ -1020,8 +1021,9 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         """Bot 使用条目先建 Hughes 审批（保留边界 credential）。
 
         只回审批状态，绝不回明文；批准后 Bot runtime 经服务端
-        resolve_entry_fields_for_approved_use 一次性消费绑条目+
-        Space 的审批取用（src/ai/vault_runtime.py 注入接点）。"""
+        claim_entry_use 认领绑条目+Space 的审批、执行前 finalize
+        取用（src/ai/vault_runtime.py 注入接点，聊天与旁路同
+        口径）。"""
         owner = _require_owner(viewer)
         _store_or_503()
         try:

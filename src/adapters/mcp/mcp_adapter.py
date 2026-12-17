@@ -484,10 +484,11 @@ class MCPAdapter:
           **不自动重放本次调用**，避免有副作用工具被执行两次）；
         * 抛出的 ``MCPConnectionError`` 带中文 ``detail``，调用方可直接展示。
 
-        保险库（vault-mcp）：arguments 带 vault_ref 时先按
-        agent_id+space_id 解析（绑条目审批一次性消费）；未批抛
-        MCPVaultError 暂停建审批、工具不执行（连接后、调用前
-        解析，连接失败不烧批准）；明文只进
+        保险库（vault-bypass-claim）：arguments 带 vault_ref 时
+        按 agent_id+space_id claim 解析（绑条目审批只认领）；
+        未批抛 MCPVaultError 暂停建审批、工具不执行（连接后
+        claim、调用前 finalize，连接/复核失败 release 不烧
+        批准）；明文只进
         发给目标 server 的执行参数，结果/错误/日志返回前脱敏；
         flag 关原样透传。
         """
@@ -506,12 +507,20 @@ class MCPAdapter:
                 )
 
         config = self.servers.get(server_name)
-        exec_arguments, secret_values = _prepare_vault_arguments(
-            arguments, agent_id=agent_id, space_id=space_id,
-            tool_name=tool_name)
+        # 连接已建立后才 claim（连接失败不认领）；call 前
+        # finalize，复核/租约失败 release+MCPVaultError 暂停，
+        # 工具确定未执行。call 抛出后工具可能已在 server 执行，
+        # at-most-once complete 不 release、不自动重放。
+        exec_arguments, secret_values, claim_ids = \
+            _prepare_vault_arguments(
+                arguments, agent_id=agent_id, space_id=space_id,
+                tool_name=tool_name)
+        _finalize_vault_arguments(
+            claim_ids, agent_id=agent_id, space_id=space_id)
         try:
             result = await client.call_tool(tool_name, exec_arguments)
         except Exception as exc:  # noqa: BLE001 - 必须分类并尝试恢复会话
+            _complete_vault_arguments(claim_ids, agent_id=agent_id)
             if config is not None:
                 error = await self._classify_failure(config, exc)
             else:
@@ -551,6 +560,7 @@ class MCPAdapter:
                 server_name, error.reason, detail) from (
                 None if secret_values else exc)
 
+        _complete_vault_arguments(claim_ids, agent_id=agent_id)
         # FastMCP 客户端返回其自有结果类型；转换回 mcp.types.CallToolResult，
         # 保持本适配器对外契约不变；注入明文回显先脱敏。
         return _scrub_call_result(CallToolResult(
@@ -711,21 +721,64 @@ def _prepare_vault_arguments(
     agent_id: str = "",
     space_id: Optional[str] = None,
     tool_name: str = "",
-) -> tuple[Dict[str, Any], List[str]]:
-    """MCP 执行面解析 vault_ref（vault-mcp，复用 vault_runtime）。
+) -> tuple[Dict[str, Any], List[str], List[str]]:
+    """MCP 执行面 claim 解析 vault_ref（vault-bypass-claim）。
 
-    flag 关/无引用原样透传；未批/拒绝抛 MCPVaultError 且工具不
-    执行（连 server 都不连）；已批一次性消费，明文只进执行参数
-    副本——外部 MCP 即发给目标 server 本身，原 arguments 不变。
+    flag 关/无引用原样透传（claim_ids 空）；未批/拒绝抛
+    MCPVaultError 且工具不执行；已批只 claim 认领不烧，明文只
+    进执行参数副本——外部 MCP 即发给目标 server 本身，原
+    arguments 不变。调用方须在真正 call 前
+    ``_finalize_vault_arguments``、call 返回后
+    ``_complete_vault_arguments``；call 前失败 release 恢复。
     """
-    from ...ai.vault_runtime import prepare_vault_execution
+    from ...ai.vault_runtime import prepare_vault_execution_claimed
 
-    exec_args, secrets, _sensitive, error = prepare_vault_execution(
-        arguments, agent_id=agent_id, space_id=space_id,
-        tool_name=tool_name)
+    exec_args, secrets, _sensitive, error, claim_ids = \
+        prepare_vault_execution_claimed(
+            arguments, agent_id=agent_id, space_id=space_id,
+            tool_name=tool_name)
     if error is not None:
         raise MCPVaultError(error)
-    return exec_args, secrets
+    return exec_args, secrets, claim_ids
+
+
+def _finalize_vault_arguments(
+    claim_ids: List[str], *, agent_id: str = "",
+    space_id: Optional[str] = None,
+) -> None:
+    """call 前复核锁/迁 Space + finalize；失败 release 并暂停。
+
+    抛 MCPVaultError 表示工具确定未执行（网关写 claim 可按
+    暂停异常释放恢复）；payload 绝不含明文。
+    """
+    if not claim_ids:
+        return
+    from ...ai.vault_runtime import finalize_vault_execution
+
+    error = finalize_vault_execution(
+        claim_ids, agent_id=agent_id, space_id=space_id)
+    if error is not None:
+        raise MCPVaultError(error)
+
+
+def _release_vault_arguments(
+    claim_ids: List[str], *, agent_id: str = "", reason: str = "",
+) -> None:
+    if claim_ids:
+        from ...ai.vault_runtime import release_vault_claims
+
+        release_vault_claims(
+            claim_ids, agent_id=agent_id,
+            reason=reason or "mcp_call_not_started")
+
+
+def _complete_vault_arguments(
+    claim_ids: List[str], *, agent_id: str = "",
+) -> None:
+    if claim_ids:
+        from ...ai.vault_runtime import complete_vault_claims
+
+        complete_vault_claims(claim_ids, agent_id=agent_id)
 
 
 def _scrub_call_result(result: Any, secrets: List[str]) -> Any:
@@ -911,10 +964,12 @@ async def call_internal_tool(
     :class:`MCPToolError`；超时（默认 30 秒，与 MCPServerConfig 同一口径）
     抛 :class:`asyncio.TimeoutError`。
 
-    保险库（vault-mcp）：arguments 带 vault_ref 时按 agent_id
-    （缺省 principal）+space_id 解析，未批抛 MCPVaultError 暂停
-    建审批、工具不执行；结果/错误返回前按注入明文脱敏；flag 关
-    原样透传。
+    保险库（vault-bypass-claim）：arguments 带 vault_ref 时按
+    agent_id（缺省 principal）+space_id claim 解析，未批抛
+    MCPVaultError 暂停建审批、工具不执行；建 server 后 claim、
+    call 前 finalize，call 前失败 release 不烧批准，call 后
+    失败/超时 at-most-once complete；结果/错误返回前按注入
+    明文脱敏；flag 关原样透传。
     """
     if not is_adapter_enabled():
         raise MCPDisabledError(
@@ -926,14 +981,44 @@ async def call_internal_tool(
             f"内部 MCP 工具只开放 {list(MCP_INTERNAL_TOOLS)}，"
             f"不接受 {tool_name!r}（再加工具要先过技能分级与审批）"
         )
-    exec_arguments, secret_values = _prepare_vault_arguments(
-        arguments or {}, agent_id=agent_id or principal,
-        space_id=space_id, tool_name=tool_name)
+    vault_agent = agent_id or principal
     server = build_mcp_server(principal, status_fn)
-    async with Client(server) as client:
-        result = await asyncio.wait_for(
-            client.call_tool(tool_name, exec_arguments), timeout=timeout
-        )
+    exec_arguments, secret_values, claim_ids = \
+        _prepare_vault_arguments(
+            arguments or {}, agent_id=vault_agent,
+            space_id=space_id, tool_name=tool_name)
+    finalized = False
+    try:
+        async with Client(server) as client:
+            _finalize_vault_arguments(
+                claim_ids, agent_id=vault_agent, space_id=space_id)
+            finalized = True
+            result = await asyncio.wait_for(
+                client.call_tool(tool_name, exec_arguments),
+                timeout=timeout
+            )
+    except BaseException as exc:
+        # call 前失败（连接/finalize 复核）release 恢复批准；
+        # finalize 后失败/超时/取消工具可能已执行，complete
+        # at-most-once 不 release。MCPVaultError 已自带 release，
+        # 重复 release 无副作用。
+        if finalized:
+            _complete_vault_arguments(claim_ids, agent_id=vault_agent)
+        else:
+            _release_vault_arguments(
+                claim_ids, agent_id=vault_agent,
+                reason="mcp_internal_call_not_started")
+        if secret_values and isinstance(exc, Exception) \
+                and not isinstance(exc, MCPVaultError) \
+                and any(v and v in str(exc) for v in secret_values):
+            # 异常文本回显注入明文：脱敏后以中性错误抛出，
+            # 明文不进上层日志/聊天/审计。
+            from ...ai.vault_runtime import scrub_secrets
+
+            raise MCPToolError(
+                scrub_secrets(str(exc), secret_values)) from None
+        raise
+    _complete_vault_arguments(claim_ids, agent_id=vault_agent)
     texts: List[str] = []
     for content in getattr(result, "content", None) or []:
         text = getattr(content, "text", None)
