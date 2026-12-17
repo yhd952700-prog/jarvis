@@ -685,6 +685,8 @@ async function confirmCreateCompany(){const name=($("#newCompanyName").value||""
    整图 + CSS 动画降级（本体降级为 EGG 整图）。舞台 DOM 只在员工集合/
    头像签名或 wrap 变化时重建，SSE 状态原地更新不销毁 canvas。 */
 let liveSpaceData={loaded:false,tasks:[],sessions:[],error:""};
+/* mascot-jarvis00：status 初值仅原型模式占位；live 模式由后端
+   avatar-state 本体项（jarvis 真事件+chief 事件聚合）经 SSE 覆盖。 */
 const JARVIS_STAGE={id:JARVIS_ID,name:"JARVIS",role:"总负责人",avatar_id:"jarvis-family-00",status:"idle",parentAgentId:null};
 function stageList(){return [JARVIS_STAGE,...visibleEmployees().filter(e=>!isChiefEmp(e))]}
 let rigRec=null; /* {sig,stage,canvas,wrapId,ro} 全局唯一舞台 RigStage */
@@ -757,6 +759,9 @@ function updateRigStates(wrap,list){const rec=rigRec;if(!rec||rec.wrapId!==wrap.
    btn.className=btn.className.replace(/mascot-anim-\S+/,"mascot-anim-"+st)}
   const stEl=btn.querySelector(".st");
   if(stEl)stEl.textContent=e.role+" · "+STATES[st].n+(stateDetailText(e)?" · "+stateDetailText(e):"")
+  /* mascot-jarvis00：舞台徽标随状态原地刷新，不停留在挂载时状态。 */
+  const badge=btn.querySelector(".state-badge");
+  if(badge&&badge.dataset.state!==st)badge.outerHTML=stateBadgeHTML(e)
   if(!rec.stage)return;
   const ch=rec.stage.chars.get(e.id);if(!ch)return;
   rec.stage.setState(e.id,st);
@@ -813,9 +818,10 @@ function mountListRig(){
    if(!rec.stage)return;
    if(!rec.stage.chars.has(JARVIS_ID))rec.stage.addCharacter(JARVIS_ID,"rig-00",{});
    const f=rec.canvas.parentElement;if(f)f.classList.add("rig-on");
-   layoutListRig();
+   layoutListRig();syncListRigState();
   }).catch(()=>{const f=rec.canvas.parentElement;if(f)f.dataset.rig="fallback"});
- }else{const f=rec.canvas.parentElement;if(f)f.classList.add("rig-on");layoutListRig()}}
+ }else{const f=rec.canvas.parentElement;if(f)f.classList.add("rig-on");layoutListRig();syncListRigState()}}
+function syncListRigState(){const rec=listRigRec;if(rec&&rec.stage&&rec.stage.chars.has(JARVIS_ID))rec.stage.setState(JARVIS_ID,statusOf(JARVIS_STAGE))}
 function pauseAllRigs(){if(rigRec&&rigRec.stage)rigRec.stage.pause();
  if(listRigRec&&listRigRec.stage)listRigRec.stage.pause()}
 function resumeAllRigs(){if(rigRec&&rigRec.stage)rigRec.stage.resume();
@@ -890,7 +896,7 @@ function renderPhone(){const n=visibleEmployees().length;_sec(renderSpace);
  if(typeof phView!=="undefined"&&phView==="models")renderModels();
  _sec(renderOrg);$("#phOrgWrap").innerHTML=$("#orgWrap").innerHTML;
  const e=sel==="jarvis"?null:emp(sel);
- $("#phChatAv").className="face av-anim-"+(e?statusOf(e):"idle");
+ $("#phChatAv").className="face av-anim-"+(e?statusOf(e):statusOf(JARVIS_STAGE));
  $("#phChatAv").innerHTML=e?avatarIMG(e):`<img loading="lazy" decoding="async" src="${EGG}" alt="">`;
  $("#phChatName").textContent=e?e.name:"JARVIS";
  $("#phChatState").textContent=chatHeadSub(e);
@@ -925,7 +931,7 @@ function welcomeHTML(){const has=state.employees.length>0;
   <button class="btn-p" onclick="openCreate()">＋ 创建 JARVIS（第一位）</button></div>`}
 function onlySeedGreeting(){return false} /* logic12-1: 无种子招呼 */
 function renderChat(){const e=sel==="jarvis"?null:emp(sel);if(sel!=="jarvis"&&!e){sel="jarvis";return renderChat()}
- $("#chatAv").className="face av-anim-"+(e?statusOf(e):"idle");
+ $("#chatAv").className="face av-anim-"+(e?statusOf(e):statusOf(JARVIS_STAGE));
  $("#chatAv").innerHTML=e?avatarIMG(e):`<img loading="lazy" decoding="async" src="${EGG}" alt="">`;
  $("#chatName").textContent=e?e.name:"JARVIS";
  $("#chatState").textContent=chatHeadSub(e);
@@ -2763,10 +2769,14 @@ function liveStopApprovalPoll(){if(liveApprovalTimer){clearInterval(liveApproval
    只更新对应员工状态并重渲染列表/舞台；隐藏页断开 SSE+停轮询+暂停动画，
    可见时重连拿新快照（不重复渲染、不在后台轮询）。 */
 let liveAvatarSSE=null;
-function applyAvatarItem(item){if(!item)return;const e=emp(item.botId)||state.archived.find(x=>x.id===item.botId);
+function applyAvatarItem(item){if(!item)return;
+ /* mascot-jarvis00：本体项更新 JARVIS_STAGE（舞台/列表 rig/聊天头
+    同源），不进员工名单、不冒充员工。 */
+ const e=item.botId===JARVIS_ID?JARVIS_STAGE:(emp(item.botId)||state.archived.find(x=>x.id===item.botId));
  if(!e)return;e.status=normalizeStatus(item.state);e.avatarSeq=item.seq;
  e.activity=item.activity||null;e.stateDetail=item.detail||{};
- e.blockedTasks=item.blockedTasks||[];e.waitingTasks=item.waitingTasks||[]}
+ e.blockedTasks=item.blockedTasks||[];e.waitingTasks=item.waitingTasks||[];
+ if(e===JARVIS_STAGE)syncListRigState()}
 function stateDetailText(e){const d=(e&&e.stateDetail)||{};const st=statusOf(e);
  if(st==="waiting_for_input"&&d.prompt)return "等待输入："+d.prompt;
  if(st==="blocked"&&(d.reason||d.waiting_on))return "受阻："+(d.reason||"")+(d.waiting_on?"（等 "+d.waiting_on+"）":"");

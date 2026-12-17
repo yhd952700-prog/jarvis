@@ -19,10 +19,19 @@ src/api/events_ws.py 的无鉴权 WebSocket。SSE 的 EventSource 不能设
 可见性：只返回调用者账号子树内可见的 Bot（与 workbench 同口径，
 看不见当不存在 404）；引擎里其它账号的 agent 状态不下发。
 桌面与手机订阅同一条 SSE 流、同一份快照，天然同源。
+
+Jarvis 本体 00（mascot-jarvis00-events）：快照另带 ``jarvis`` 项
+（bot_id=jarvis、avatar_id=jarvis-family-00、不可选），状态由真实
+Runtime 事件驱动——引擎 ``jarvis`` 归属事件（无 Bot 聊天、语音
+聆听等）与调用者可见的 chief 员工（JARVIS 总负责人，舞台上由
+本体顶替）事件按注意力优先级聚合，不再恒 idle；两源都无真实
+事件时与员工同口径呈 offline/no_runtime_event_yet，不冒充待命。
+SSE 中本体或 chief 变化都推一条 jarvis changed，桌面/手机同源。
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import queue
@@ -115,15 +124,122 @@ def _employee_item(bot: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+#: Jarvis 本体在引擎/前端的固定 agent_id（无 Bot 会话与语音聆听归属）。
+JARVIS_AGENT_ID = "jarvis"
+
+#: 本体双源聚合优先级：需要 Hughes 注意的锁定态最高，执行态次之，
+#: 暂停/完成/待命/离线依次降低；同级取 seq 更高（更新）的快照。
+#: 只决定本体呈现哪一源的真实状态，不新造状态、不改 13 态口径。
+_JARVIS_STATE_RANK = {
+    AvatarState.ERROR: 90,
+    AvatarState.AWAITING_APPROVAL: 85,
+    AvatarState.WAITING_FOR_INPUT: 80,
+    AvatarState.BLOCKED: 75,
+    AvatarState.TOOL_RUNNING: 70,
+    AvatarState.WORKING: 65,
+    AvatarState.PLANNING: 60,
+    AvatarState.THINKING: 55,
+    AvatarState.LISTENING: 50,
+    AvatarState.PAUSED: 40,
+    AvatarState.COMPLETED: 30,
+    AvatarState.IDLE: 20,
+    AvatarState.OFFLINE: 10,
+}
+
+
+def _is_chief_bot(bot: dict[str, Any]) -> bool:
+    cfg = bot.get("advanced_config") or {}
+    ident = cfg.get("identity") or {} if isinstance(cfg, dict) else {}
+    return str(ident.get("collaboration_role") or "") == "chief" \
+        and not bot.get("archived")
+
+
+def _jarvis_item(context: AccountContext,
+                 bots: list[dict[str, Any]] | None = None
+                 ) -> dict[str, Any]:
+    """Jarvis 本体 00 的对外状态项（与员工项同形，前端同路 apply）。
+
+    双源：引擎 ``jarvis`` 快照 + 调用者可见 chief 员工快照（chief
+    不可见时只用本体源，绝不下发不可见员工状态）。无真实事件的
+    源按 offline 参与聚合；双源皆无事件呈 offline +
+    detail.source=no_runtime_event_yet，与员工诚实态同口径。
+    """
+    engine = get_avatar_engine()
+    if bots is None:
+        bots = get_workbench_store().list_bots(_principals(context))
+    chief = next((b for b in bots if _is_chief_bot(b)), None)
+    candidates = [(JARVIS_AGENT_ID, engine.snapshot(JARVIS_AGENT_ID))]
+    if chief is not None:
+        candidates.append(
+            (str(chief["id"]), engine.snapshot(str(chief["id"]))))
+
+    def _effective(snap: Any) -> AvatarState:
+        return AvatarState.OFFLINE if not snap.last_event_id else snap.state
+
+    source_id, snap = max(
+        candidates,
+        key=lambda pair: (
+            _JARVIS_STATE_RANK[_effective(pair[1])],
+            pair[1].last_seq,
+        ),
+    )
+    no_event = not snap.last_event_id
+    state = AvatarState.OFFLINE if no_event else snap.state
+    detail = dict(snap.detail)
+    detail["source_agent_id"] = source_id
+    if no_event:
+        detail.setdefault("source", "no_runtime_event_yet")
+    seq = snap.last_seq if snap.last_seq >= 0 else 0
+    return {
+        "bot_id": JARVIS_AGENT_ID,
+        "agent_id": JARVIS_AGENT_ID,
+        "employee_id": JARVIS_AGENT_ID,
+        "name": "JARVIS",
+        "avatar_id": "jarvis-family-00",
+        "avatar_url": "",
+        # 本体素材不走员工 avatar_asset_url（其校验拒绝 00 可选）；
+        # 素材分发永久关，本体呈现由前端 rig-00/EGG 固定绑定。
+        "avatar_asset_url": None,
+        "state": state.value,
+        "label_zh": STATE_LABELS_ZH[state],
+        "label": STATE_LABELS_ZH[state],
+        "locked": snap.locked and not no_event,
+        "seq": seq,
+        "last_seq": seq,
+        "last_event_id": snap.last_event_id,
+        "updated_at": snap.updated_at_iso,
+        "tasks": {k: v.value for k, v in snap.tasks.items()},
+        "detail": detail,
+        "activity": dict(snap.activity) if snap.activity else None,
+        "task_states": {
+            k: v.to_dict() for k, v in snap.task_states.items()
+        },
+        "blocked_tasks": [dict(item) for item in snap.blocked_tasks],
+        "waiting_tasks": [dict(item) for item in snap.waiting_tasks],
+        "presentation": presentation_for(
+            "jarvis-family-00", state, snap.activity, detail
+        ),
+        "is_jarvis_master": True,
+        "jarvis_master_selectable": False,
+        "source_agent_id": source_id,
+        "chief_bot_id": str(chief["id"]) if chief is not None else None,
+    }
+
+
 def _snapshot_payload(context: AccountContext) -> Dict[str, Any]:
     ensure_adapters_attached()
     store = get_workbench_store()
     bots = store.list_bots(_principals(context))
     employees = [_employee_item(bot) for bot in bots]
+    jarvis = _jarvis_item(context, bots)
     return {
         "type": "avatar_state.snapshot",
-        "seq": max((item["seq"] for item in employees), default=0),
+        "seq": max(
+            [item["seq"] for item in employees] + [jarvis["seq"]],
+            default=0,
+        ),
         "employees": employees,
+        "jarvis": jarvis,
         "count": len(employees),
         "config": get_feature_config().to_dict(),
     }
@@ -142,8 +258,12 @@ def get_snapshot_one(
     bot_id: str,
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
-    """单员工状态快照；不存在/不可见统一 404。"""
+    """单员工状态快照；不存在/不可见统一 404。jarvis=本体项。"""
     ensure_adapters_attached()
+    if bot_id == JARVIS_AGENT_ID:
+        item = _jarvis_item(context)
+        return {"type": "avatar_state.snapshot", "seq": item["seq"],
+                "employee": item, "jarvis": item}
     bot = get_workbench_store().get_bot(_principals(context), bot_id)
     if bot is None:
         raise HTTPException(status_code=404, detail="找不到该内容")
@@ -264,14 +384,36 @@ def stream_avatar_state(
     snapshot["resync"] = since_seq is not None and since_seq != snapshot["seq"]
     snapshot["requested_since_seq"] = since_seq
     visible_ids = {item["bot_id"] for item in snapshot["employees"]}
+    visible_ids.add(JARVIS_AGENT_ID)
     avatar_by_bot = {
         item["bot_id"]: item for item in snapshot["employees"]
     }
+    # chief 身份可能在连接期间变更（晋升/降级）：每次员工事件以库
+    # 为准复核，chief 变化同步驱动本体项，不靠首帧缓存猜。
+    chief_ids = {
+        snapshot["jarvis"]["chief_bot_id"]
+    } if snapshot["jarvis"].get("chief_bot_id") else set()
 
     events: "queue.Queue[Dict[str, Any]]" = queue.Queue(maxsize=100)
     engine = get_avatar_engine()
 
+    def _push(item: dict[str, Any]) -> None:
+        with contextlib.suppress(queue.Full):
+            events.put_nowait(
+                {"type": "avatar_state.changed", "seq": item["seq"],
+                 "employee": item}
+            )
+
+    def _push_jarvis() -> None:
+        try:
+            _push(_jarvis_item(context))
+        except Exception:  # noqa: BLE001 - 本体推送失败不中断员工流
+            logger.warning("jarvis stream push failed", exc_info=True)
+
     def _on_change(snap: Any, event: Any) -> None:
+        if snap.agent_id == JARVIS_AGENT_ID:
+            _push_jarvis()
+            return
         if snap.agent_id not in visible_ids:
             # 连接后新建的员工不在首帧可见集：按当前可见性复核，
             # 可见才纳入推送（否则新员工状态变化永远推不到已开 UI）。
@@ -317,6 +459,7 @@ def stream_avatar_state(
             }
         )
         # avatar_id 可能刚被换过：以库为准刷新这一项。
+        bot = None
         try:
             bot = get_workbench_store().get_bot(
                 _principals(context), snap.agent_id
@@ -326,13 +469,19 @@ def stream_avatar_state(
                 avatar_by_bot[snap.agent_id] = base
         except Exception:  # noqa: BLE001 - 推送不因读库失败中断
             logger.warning("avatar stream refresh failed", exc_info=True)
-        try:
-            events.put_nowait(
-                {"type": "avatar_state.changed", "seq": seq,
-                 "employee": base}
-            )
-        except queue.Full:
-            pass
+        _push(base)
+        # chief 员工（JARVIS 总负责人）状态即本体状态源之一：其
+        # 变化（或 chief 身份刚变更）同步推本体项，舞台 00 随之动；
+        # 普通员工变化不推本体，不冒充本体在忙。
+        was_chief = snap.agent_id in chief_ids
+        is_chief = bot is not None and _is_chief_bot(bot)
+        if is_chief:
+            chief_ids.clear()
+            chief_ids.add(snap.agent_id)
+        elif was_chief:
+            chief_ids.discard(snap.agent_id)
+        if was_chief or is_chief:
+            _push_jarvis()
 
     unsubscribe = engine.subscribe(_on_change)
     with _listeners_lock:
