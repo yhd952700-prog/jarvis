@@ -8,7 +8,9 @@ Jarvis · 贾维斯 —— 第三方软件许可声明（THIRD-PARTY-NOTICES）
 runtime/Lib/site-packages 下各包的 *.dist-info/METADATA 与随包文本，
 因此与实装内容一致；手工维护的只有本模板里的说明性文字。第 3 节运行时
 组件（OpenSSL、libffi、SQLite、Tcl/Tk、MSVC）的版本为人工核对 PE
-VersionInfo 后填写，不随包清单自动变化。
+VersionInfo 后填写，不随包清单自动变化；第 7 节五家上游移植模块
+（Hermes / Paperclip / OpenClaw / Rakazo / OpenMausBot）同为模板
+手工章节，与 src/integrations/<家>/ 的登记文件同源维护。
 
 第三方名称与商标（如 Python、OpenSSL、SQLite、Tcl/Tk、Ollama、DeepSeek 等）
 仅用于说明来源或兼容性，相关商标归其各自所有者所有，本产品与这些厂商无隶属
@@ -28,6 +30,9 @@ VersionInfo 后填写，不随包清单自动变化。
   组件（expat / zlib / libmpdec / Unicode / bzip2 / libxml2 / libxslt）、
   LGPL 组件（adodbapi / iconv）与前端 React 的全文在本目录 licenses/ 下。
 - 不在允许清单但属宽松许可：email-validator 为 Unlicense（非 copyleft）。
+- 上游移植模块：五家（Hermes / Paperclip / OpenClaw / Rakazo /
+  OpenMausBot）共 14 个模块，MIT / Apache-2.0，零新增依赖，
+  见第 7 节；许可证与 NOTICE 全文在 src/integrations/<家>/ 下。
 
 ## 2. Python 第三方包清单
 
@@ -279,3 +284,125 @@ console/ 内的图标与 CSS 为自有资源，未检出第三方字体或 @font
 - licenses/LGPL-SOURCE-OFFER.txt    LGPL 源码提供清单（lxml/libiconv 源码与重链接步骤）
 - runtime/LICENSE.txt               CPython PSF License v2（含 bzip2 全文）
 - runtime/Lib/site-packages/*.dist-info/licenses/  各 Python 包自带全文（含 lxml 的 LICENSES.txt）
+
+## 7. 上游移植模块（F 线五家：Hermes / Paperclip / OpenClaw / Rakazo / OpenMausBot）
+
+本产品源码内含五家开源上游的行为/设计移植与代码级重写模块（TypeScript
+→ Python 或行为重实现；无上游代码逐字复制、无上游代码被执行、零新增
+依赖）。本节为模板手工章节（与第 3 节运行时组件同口径，不随包清单自动
+变化），随构建生成一并输出；每家的完整登记（上游路径、修改记录、商标
+说明）在对应包的 THIRD_PARTY_NOTICES.md 与 SBOM-<家>.json，根级
+CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 14 个移植模块
+组件（由 scripts/generate_sbom.py 读取五家 SBOM 登记生成）。五家名称
+仅用于来源署名，不作本产品品牌，与各上游无隶属或背书关系。
+
+### 7.1 Hermes Agent（NousResearch/hermes-agent）
+
+- 来源仓 / 版本：https://github.com/NousResearch/hermes-agent ，
+  commit f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785。
+- 许可证：MIT（Copyright (c) 2025 Nous Research）；上游根目录无
+  NOTICE。许可证文本：src/integrations/hermes/LICENSE.txt（上游
+  LICENSE 逐字副本，含 fork/OAuth 凭据声明：不得复用 Nous Research
+  的 Google Cloud OAuth Client ID，本产品未使用）。
+- 移植模块：bounded_memory.py（上游 tools/memory_tool.py、
+  tools/memory_tool_store.py）、skill_draft.py（上游
+  tools/skill_manager_tool.py）、text_sanitize.py（上游 utils/text.py）。
+- 接线状态：text_sanitize 已接 bot 终端子进程输出
+  （JARVIS_HERMES_TEXT_SANITIZE_ENABLED，默认关，fail-open）；
+  bounded_memory 仅内容扫描以 advisory 形式接账号记忆写/改响应
+  （JARVIS_HERMES_MEMORY_ENABLED，默认关），存储本体未接线；
+  skill_draft 风险扫描接技能安装预览
+  （JARVIS_HERMES_SKILL_DRAFT_ENABLED，默认关，advisory），另其
+  格式解析+扫描用于技能草稿链校验（JARVIS_SKILL_DRAFT_CHAIN_ENABLED
+  默认开）与 POST /learn/drafts 前置解析；草稿创建/审批辅助函数未接线。
+- 完整登记：src/integrations/hermes/THIRD_PARTY_NOTICES.md、
+  src/integrations/hermes/SBOM-hermes.json。
+
+### 7.2 Paperclip（paperclipai/paperclip）
+
+- 来源仓 / 版本：https://github.com/paperclipai/paperclip ，
+  commit 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77。
+- 许可证：MIT（Copyright (c) 2025 Paperclip AI）；上游根目录无
+  NOTICE。许可证文本：src/integrations/paperclip/LICENSE.txt
+  （上游 LICENSE 逐字副本）。未取 Paperclip Cloud 托管、付费服务
+  或专有路径。
+- 移植模块：budget_policy.py（上游 packages/shared/src/types/budget.ts、
+  validators/budget.ts、constants.ts 预算枚举）、account_handle.py
+  （上游 packages/shared/src/account-handle.ts）。
+- 接线状态：account_handle 已接 Model Hub 账号处理（advisory 公开
+  handle + 插入守卫，JARVIS_PAPERCLIP_ACCOUNT_HANDLE_ENABLED，
+  默认关，fail-open）；budget_policy 未接线
+  （JARVIS_PAPERCLIP_BUDGET_ENABLED，默认关；只读计量，hard_stop
+  只报告不强制）。
+- 完整登记：src/integrations/paperclip/THIRD_PARTY_NOTICES.md、
+  src/integrations/paperclip/SBOM-paperclip.json。
+
+### 7.3 OpenClaw（openclaw/openclaw）
+
+- 来源仓 / 版本：https://github.com/openclaw/openclaw ，
+  commit 66c4daa（代码级移植登记的短 commit）。
+- 许可证：MIT（Copyright (c) 2026 OpenClaw Foundation）。
+  许可证文本：src/integrations/openclaw/LICENSE.txt（上游 LICENSE
+  逐字副本）。上游根目录另有 THIRD_PARTY_NOTICES.md 登记其并入的
+  第三方代码，本产品未包含其中任何代码；若将来再分发并入上游
+  代码，须逐项复核并保留该文件。
+- 移植模块：channel_envelope.py（多渠道收发抽象/会话路由设计
+  移植）、balanced_json.py（上游
+  packages/normalization-core/src/balanced-json.ts）、
+  utf16_slice.py（上游 packages/normalization-core/src/utf16-slice.ts）。
+- 接线状态：balanced_json 已接 planner LLM 输出解析
+  （JARVIS_OPENCLAW_BALANCED_JSON_ENABLED，默认关，fail-open 回
+  正则路径）；channel_envelope（JARVIS_OPENCLAW_CHANNEL_ENABLED，
+  默认关）与 utf16_slice（JARVIS_OPENCLAW_UTF16_SLICE_ENABLED，
+  默认关）未接线，无真实渠道连接。
+- 完整登记：src/integrations/openclaw/THIRD_PARTY_NOTICES.md、
+  src/integrations/openclaw/SBOM-openclaw.json。
+
+### 7.4 Rakazo（elie222/rakazo）
+
+- 来源仓 / 版本：https://github.com/elie222/rakazo ，
+  commit 1cf4ae3（代码级移植登记的短 commit）。
+- 许可证：Apache License 2.0。许可证文本：
+  src/integrations/rakazo/LICENSE.txt（上游 LICENSE 逐字副本）；
+  上游 NOTICE 逐字保留于 src/integrations/rakazo/NOTICE.txt
+  （含其转述的 OpenMausBot / hermes-official-plugins 署名，该等
+  第三方代码未包含在本产品内，署名按 Apache-2.0 第 4(d) 条保留）。
+  修改文件已在模块 docstring 标明修改（Apache-2.0 第 4(b) 条）。
+- 移植模块：layout_ratios.py（三区布局比例设计移植）、
+  email_typo.py（上游 packages/core/src/account/email-typo.ts）、
+  organization_domains.py（上游
+  packages/core/src/account/organization-domains.ts）。
+- 接线状态：email_typo 与 organization_domains 已接公司成员邮箱/
+  允许域名校验端点（经 src/company_space/email_policy.py，
+  JARVIS_RAKAZO_EMAIL_TYPO_ENABLED /
+  JARVIS_RAKAZO_ORGANIZATION_DOMAINS_ENABLED 默认开、显式可关，
+  advisory、fail-open）；layout_ratios 未接线
+  （JARVIS_RAKAZO_LAYOUT_ENABLED，默认关）。
+- 完整登记：src/integrations/rakazo/THIRD_PARTY_NOTICES.md、
+  src/integrations/rakazo/SBOM-rakazo.json。
+
+### 7.5 OpenMausBot（milind-soni/OpenMausBot）
+
+- 来源仓 / 版本：https://github.com/milind-soni/OpenMausBot ，
+  commit a6a2b8b（代码级移植登记的短 commit）。
+- 许可证：Apache License 2.0（Copyright 2026 Milind Soni and
+  OpenMausBot contributors）；上游 enterprise/ 目录为单独企业
+  许可（source-available，非 Apache-2.0），本产品从未检出、阅读
+  或使用该目录，其中内容一概未包含。许可证文本：
+  src/integrations/openmausbot/LICENSE.txt（上游 LICENSE 逐字
+  副本）；上游 NOTICE 逐字保留于
+  src/integrations/openmausbot/NOTICE.txt（其登记的捆绑第三方
+  组件均未包含在本产品内）。OpenMausBot / MausBot 名称与吉祥物
+  为 Supamaus Software Private Limited 商标，本产品未使用。
+  修改文件已在模块 docstring 标明修改（Apache-2.0 第 4(b) 条）。
+- 移植模块：creation_draft.py（一句话创建草稿设计移植）、
+  adaptive_poll.py（上游 src/lib/adaptive-poll.ts）、
+  admin_scope.py（上游 src/lib/admin-scope.ts）。
+- 接线状态：creation_draft 已接工作台 Bot 创建草稿/确认/丢弃
+  端点（JARVIS_OPENMAUSBOT_CREATION_DRAFT_ENABLED，默认开）；
+  adaptive_poll 已接预览服务空闲 watchdog
+  （JARVIS_OPENMAUSBOT_ADAPTIVE_POLL_ENABLED，默认开，显式关
+  恢复旧轮询）；admin_scope 未接线
+  （JARVIS_OPENMAUSBOT_ADMIN_SCOPE_ENABLED，默认关）。
+- 完整登记：src/integrations/openmausbot/THIRD_PARTY_NOTICES.md、
+  src/integrations/openmausbot/SBOM-openmausbot.json。

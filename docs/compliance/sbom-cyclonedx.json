@@ -709,6 +709,183 @@
       "version": "4.4.1"
     },
     {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-hermes-bounded-memory@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "name": "hermes/bounded_memory",
+      "version": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "description": "Ported from Hermes Agent (NousResearch/hermes-agent) as src/integrations/hermes/bounded_memory.py; see src/integrations/hermes/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/NousResearch/hermes-agent/commit/f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-hermes-bounded-memory@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "NousResearch/hermes-agent"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/integrations/hermes/bounded_memory.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "tools/memory_tool.py; tools/memory_tool_store.py"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "JARVIS_HERMES_MEMORY_ENABLED (default off)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "partially-wired: content scan advisory in account-memory write/patch responses (flag default off, fail-open); bounded store itself unwired"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/hermes/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/hermes/THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-hermes-skill-draft@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "name": "hermes/skill_draft",
+      "version": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "description": "Ported from Hermes Agent (NousResearch/hermes-agent) as src/integrations/hermes/skill_draft.py; see src/integrations/hermes/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/NousResearch/hermes-agent/commit/f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-hermes-skill-draft@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "NousResearch/hermes-agent"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/integrations/hermes/skill_draft.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "tools/skill_manager_tool.py"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "JARVIS_HERMES_SKILL_DRAFT_ENABLED (default off)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "wired: (1) skill install preview risk scan in skill_packages.py (flag JARVIS_HERMES_SKILL_DRAFT_ENABLED default off, advisory, fail-open); (2) skill-draft chain validation parse+scan in skill_draft_chain.py validate_draft (gated by JARVIS_SKILL_DRAFT_CHAIN_ENABLED default on, not by the Hermes flag; module fault fail-open); (3) POST /learn/drafts frontmatter parse in skills.py (unconditional in endpoint, format errors fall through to chain validation). Draft creation/approval helpers in this module remain unwired."
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/hermes/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/hermes/THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-hermes-text-sanitize@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "name": "hermes/text_sanitize",
+      "version": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "description": "Ported from Hermes Agent (NousResearch/hermes-agent) as src/integrations/hermes/text_sanitize.py; see src/integrations/hermes/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/NousResearch/hermes-agent/commit/f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-hermes-text-sanitize@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "NousResearch/hermes-agent"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/integrations/hermes/text_sanitize.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "utils/text.py"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "JARVIS_HERMES_TEXT_SANITIZE_ENABLED (default off)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "wired: bot-terminal subprocess output (flag default off, fail-open)"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/hermes/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/hermes/THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
       "bom-ref": "requirements-L221",
       "description": "requirements line 221: hpack==4.2.0",
       "externalReferences": [
@@ -1540,6 +1717,372 @@
       "version": "0.6.0"
     },
     {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-openclaw-balanced-json@66c4daa",
+      "name": "openclaw/balanced_json",
+      "version": "66c4daa",
+      "description": "Ported from OpenClaw (openclaw/openclaw) as src/integrations/openclaw/balanced_json.py; see src/integrations/openclaw/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/openclaw/openclaw"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/openclaw/openclaw/commit/66c4daa"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-openclaw-balanced-json@66c4daa",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "openclaw/openclaw"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "66c4daa"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/integrations/openclaw/balanced_json.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "packages/normalization-core/src/balanced-json.ts"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "JARVIS_OPENCLAW_BALANCED_JSON_ENABLED (default off)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "wired: planner LLM-output parser (flag default off, fail-open to regex path)"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/openclaw/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/openclaw/THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-openclaw-channel-envelope@66c4daa",
+      "name": "openclaw/channel_envelope",
+      "version": "66c4daa",
+      "description": "Ported from OpenClaw (openclaw/openclaw) as src/integrations/openclaw/channel_envelope.py; see src/integrations/openclaw/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/openclaw/openclaw"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/openclaw/openclaw/commit/66c4daa"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-openclaw-channel-envelope@66c4daa",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "openclaw/openclaw"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "66c4daa"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/integrations/openclaw/channel_envelope.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "multi-channel inbound/outbound abstraction and session routing, as registered in F-line preparation docs"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "JARVIS_OPENCLAW_CHANNEL_ENABLED (default off)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "unwired"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/openclaw/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/openclaw/THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-openclaw-utf16-slice@66c4daa",
+      "name": "openclaw/utf16_slice",
+      "version": "66c4daa",
+      "description": "Ported from OpenClaw (openclaw/openclaw) as src/integrations/openclaw/utf16_slice.py; see src/integrations/openclaw/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/openclaw/openclaw"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/openclaw/openclaw/commit/66c4daa"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-openclaw-utf16-slice@66c4daa",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "openclaw/openclaw"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "66c4daa"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/integrations/openclaw/utf16_slice.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "packages/normalization-core/src/utf16-slice.ts"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "JARVIS_OPENCLAW_UTF16_SLICE_ENABLED (default off)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "unwired"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/openclaw/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/openclaw/THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-openmausbot-adaptive-poll@a6a2b8b",
+      "name": "openmausbot/adaptive_poll",
+      "version": "a6a2b8b",
+      "description": "Ported from OpenMausBot (milind-soni/OpenMausBot) as src/integrations/openmausbot/adaptive_poll.py; see src/integrations/openmausbot/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/milind-soni/OpenMausBot"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/milind-soni/OpenMausBot/commit/a6a2b8b"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-openmausbot-adaptive-poll@a6a2b8b",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "milind-soni/OpenMausBot"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "a6a2b8b"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/integrations/openmausbot/adaptive_poll.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "src/lib/adaptive-poll.ts"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "JARVIS_OPENMAUSBOT_ADAPTIVE_POLL_ENABLED (default on; explicit 0/false/no/off disables)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "wired: preview-server idle watchdog (flag default on, explicit off restores legacy loop)"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/openmausbot/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/openmausbot/THIRD_PARTY_NOTICES.md"
+        },
+        {
+          "name": "liuhao:notice-file",
+          "value": "src/integrations/openmausbot/NOTICE.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-openmausbot-admin-scope@a6a2b8b",
+      "name": "openmausbot/admin_scope",
+      "version": "a6a2b8b",
+      "description": "Ported from OpenMausBot (milind-soni/OpenMausBot) as src/integrations/openmausbot/admin_scope.py; see src/integrations/openmausbot/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/milind-soni/OpenMausBot"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/milind-soni/OpenMausBot/commit/a6a2b8b"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-openmausbot-admin-scope@a6a2b8b",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "milind-soni/OpenMausBot"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "a6a2b8b"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/integrations/openmausbot/admin_scope.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "src/lib/admin-scope.ts"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "JARVIS_OPENMAUSBOT_ADMIN_SCOPE_ENABLED (default off)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "unwired"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/openmausbot/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/openmausbot/THIRD_PARTY_NOTICES.md"
+        },
+        {
+          "name": "liuhao:notice-file",
+          "value": "src/integrations/openmausbot/NOTICE.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-openmausbot-creation-draft@a6a2b8b",
+      "name": "openmausbot/creation_draft",
+      "version": "a6a2b8b",
+      "description": "Ported from OpenMausBot (milind-soni/OpenMausBot) as src/integrations/openmausbot/creation_draft.py; see src/integrations/openmausbot/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/milind-soni/OpenMausBot"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/milind-soni/OpenMausBot/commit/a6a2b8b"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-openmausbot-creation-draft@a6a2b8b",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "milind-soni/OpenMausBot"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "a6a2b8b"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/integrations/openmausbot/creation_draft.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "DESIGN.md creation flow (New bot + /setup interview), as registered in F-line preparation docs"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "JARVIS_OPENMAUSBOT_CREATION_DRAFT_ENABLED (default on; explicit 0/false/no/off disables)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "wired: workbench Bot creation draft/confirm/discard endpoints (flag default on)"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/openmausbot/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/openmausbot/THIRD_PARTY_NOTICES.md"
+        },
+        {
+          "name": "liuhao:notice-file",
+          "value": "src/integrations/openmausbot/NOTICE.txt"
+        }
+      ]
+    },
+    {
       "bom-ref": "requirements-L457",
       "description": "requirements line 457: opentelemetry-api==1.45.2",
       "externalReferences": [
@@ -1793,6 +2336,124 @@
       "purl": "pkg:pypi/packaging@26.3",
       "type": "library",
       "version": "26.3"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-paperclip-account-handle@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "name": "paperclip/account_handle",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "description": "Ported from Paperclip (paperclipai/paperclip) as src/integrations/paperclip/account_handle.py; see src/integrations/paperclip/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/paperclipai/paperclip"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/paperclipai/paperclip/commit/76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-paperclip-account-handle@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "paperclipai/paperclip"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/integrations/paperclip/account_handle.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "packages/shared/src/account-handle.ts"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "JARVIS_PAPERCLIP_ACCOUNT_HANDLE_ENABLED (default off)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "wired: Model Hub account handling, advisory handle + insert guard (flag default off, fail-open)"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/paperclip/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/paperclip/THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-paperclip-budget-policy@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "name": "paperclip/budget_policy",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "description": "Ported from Paperclip (paperclipai/paperclip) as src/integrations/paperclip/budget_policy.py; see src/integrations/paperclip/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/paperclipai/paperclip"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/paperclipai/paperclip/commit/76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-paperclip-budget-policy@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "paperclipai/paperclip"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/integrations/paperclip/budget_policy.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "packages/shared/src/types/budget.ts; packages/shared/src/validators/budget.ts; packages/shared/src/constants.ts"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "JARVIS_PAPERCLIP_BUDGET_ENABLED (default off)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "unwired"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/paperclip/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/paperclip/THIRD_PARTY_NOTICES.md"
+        }
+      ]
     },
     {
       "bom-ref": "requirements-L560",
@@ -2483,6 +3144,195 @@
       "purl": "pkg:pypi/qtpy@2.4.3",
       "type": "library",
       "version": "2.4.3"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-rakazo-email-typo@1cf4ae3",
+      "name": "rakazo/email_typo",
+      "version": "1cf4ae3",
+      "description": "Ported from Rakazo (elie222/rakazo) as src/integrations/rakazo/email_typo.py; see src/integrations/rakazo/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/elie222/rakazo"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/elie222/rakazo/commit/1cf4ae3"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-rakazo-email-typo@1cf4ae3",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "elie222/rakazo"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "1cf4ae3"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/integrations/rakazo/email_typo.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "packages/core/src/account/email-typo.ts"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "JARVIS_RAKAZO_EMAIL_TYPO_ENABLED (default on, explicit opt-out)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "wired: POST /v1/companies/{company_id}/member-email/check via email_policy.py (flag default on, advisory, fail-open)"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/rakazo/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/rakazo/THIRD_PARTY_NOTICES.md"
+        },
+        {
+          "name": "liuhao:notice-file",
+          "value": "src/integrations/rakazo/NOTICE.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-rakazo-layout-ratios@1cf4ae3",
+      "name": "rakazo/layout_ratios",
+      "version": "1cf4ae3",
+      "description": "Ported from Rakazo (elie222/rakazo) as src/integrations/rakazo/layout_ratios.py; see src/integrations/rakazo/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/elie222/rakazo"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/elie222/rakazo/commit/1cf4ae3"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-rakazo-layout-ratios@1cf4ae3",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "elie222/rakazo"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "1cf4ae3"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/integrations/rakazo/layout_ratios.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "apps/web/src/pages/Shell.tsx; shell/chat/chat-column.tsx; pages/shell/resizable-side-panel.tsx"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "JARVIS_RAKAZO_LAYOUT_ENABLED (default off)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "unwired"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/rakazo/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/rakazo/THIRD_PARTY_NOTICES.md"
+        },
+        {
+          "name": "liuhao:notice-file",
+          "value": "src/integrations/rakazo/NOTICE.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-rakazo-organization-domains@1cf4ae3",
+      "name": "rakazo/organization_domains",
+      "version": "1cf4ae3",
+      "description": "Ported from Rakazo (elie222/rakazo) as src/integrations/rakazo/organization_domains.py; see src/integrations/rakazo/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/elie222/rakazo"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/elie222/rakazo/commit/1cf4ae3"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-rakazo-organization-domains@1cf4ae3",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "elie222/rakazo"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "1cf4ae3"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/integrations/rakazo/organization_domains.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "packages/core/src/account/organization-domains.ts"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "JARVIS_RAKAZO_ORGANIZATION_DOMAINS_ENABLED (default on, explicit opt-out)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "wired: POST /v1/companies/{company_id}/allowed-domains/validate and member-email/check via email_policy.py (flag default on, advisory, fail-open)"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/rakazo/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/rakazo/THIRD_PARTY_NOTICES.md"
+        },
+        {
+          "name": "liuhao:notice-file",
+          "value": "src/integrations/rakazo/NOTICE.txt"
+        }
+      ]
     },
     {
       "bom-ref": "requirements-L797",

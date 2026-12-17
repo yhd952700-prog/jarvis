@@ -13,7 +13,10 @@
         "DESIGN.md creation flow (New bot + /setup interview), as registered in F-line preparation docs"
       ],
       "vendored_or_third_party": [],
-      "wired_into": "src/gateway/workbench.py POST /v1/workbench/bots/creation-drafts (+confirm/discard)"
+      "wired_into": [
+        "src/gateway/workbench.py"
+      ],
+      "wiring_status": "wired: workbench Bot creation draft/confirm/discard endpoints (flag default on)"
     },
     {
       "dependencies_introduced": [],
@@ -28,7 +31,10 @@
         "src/lib/adaptive-poll.ts"
       ],
       "vendored_or_third_party": [],
-      "wired_into": "src/ai/preview_server.py PreviewServerManager idle watchdog"
+      "wired_into": [
+        "src/ai/preview_server.py"
+      ],
+      "wiring_status": "wired: preview-server idle watchdog (flag default on, explicit off restores legacy loop)"
     },
     {
       "dependencies_introduced": [],
@@ -43,10 +49,11 @@
         "src/lib/admin-scope.ts"
       ],
       "vendored_or_third_party": [],
-      "wired_into": null
+      "wired_into": null,
+      "wiring_status": "unwired"
     }
   ],
-  "note": "Per-module SBOM registration for F-line integration review; merge into the generated CycloneDX SBOM (docs/compliance/sbom-cyclonedx.json) at integration time, do not hand-edit generated inventories. creation_draft design port wired into workbench Bot creation draft/confirm endpoints and adaptive_poll code-level rewrite wired into preview idle watchdog (both flags default ON, feature/openmaus-wire); admin_scope remains unwired default OFF. License text bundled verbatim; upstream enterprise/ never checked out, read, or copied.",
+  "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",
   "sbom_entry": "jarvis-f-openmausbot-first-module",
   "upstream": {
     "commit": "a6a2b8b",

@@ -861,7 +861,52 @@ function spaceExtraHTML(){let h="";
   else h+=`<div class="card" style="margin-top:var(--sp-4)"><div class="k">本 Space 任务（后端按 space_id 过滤）</div>${liveSpaceData.tasks.length?liveSpaceData.tasks.map(t=>`<div class="row"><span>${esc(t.title||t.id)}</span><b>${esc(t.status)}${t.assigneeName?" · "+esc(t.assigneeName):""}</b></div>`).join(""):"<p class=\"sub\">暂无任务</p>"}</div>
   <div class="card" style="margin-top:var(--sp-4)"><div class="k">本 Space 聊天会话</div><p>${liveSpaceData.sessions.length} 个会话（只含本 Space 员工）</p></div>`}
  else h+=`<p class="sub">原型模式：舞台与归属为本地模拟；live 模式任务/会话由后端按 Space 过滤。</p>`;
+ h+=spaceMailCheckHTML();
  return h}
+/* five-audit 成员邮箱/允许域名建议性校验（Rakazo）：只提示不阻断，
+   fail-open——未校验就明示未校验，绝不冒充通过。输入与结果存
+   模块变量，renderSpace 重渲不丢已填内容。 */
+let __spaceMail={email:"",domains:"",result:""};
+function spaceMailCheckHTML(){const c=curCompany();
+ let h=`<div class="card" style="margin-top:var(--sp-4)"><div class="k">成员邮箱与允许域名校验（建议性，不阻断）</div>`;
+ if(!c)h+=`<p class="sub">${state.companies.length?"先在上方选择一个空间，再校验该空间的成员邮箱与允许域名。":"先创建一个空间，再校验该空间的成员邮箱与允许域名。"}</p></div>`;
+ else h+=`<p class="sub">校验「${esc(c.name)}」的成员邮箱拼写与域名名单，只给建议、不拦截任何操作。${LIVE?"":"原型模式未连接后端，点校验会明示未校验，不假装通过。"}</p>
+ <label>成员邮箱</label><input id="spaceMailEmail" type="email" placeholder="例如：member@example.com" value="${esc(__spaceMail.email)}" oninput="__spaceMail.email=this.value">
+ <label>允许域名（逗号或空格分隔，可空）</label><input id="spaceMailDomains" placeholder="例如：example.com, example.org" value="${esc(__spaceMail.domains)}" oninput="__spaceMail.domains=this.value">
+ <div style="display:flex;gap:var(--sp-2);flex-wrap:wrap;margin-top:var(--sp-2)">
+ <button type="button" class="chip primary" style="min-height:44px" onclick="spaceCheckEmail()">校验邮箱</button>
+ <button type="button" class="chip" style="min-height:44px" onclick="spaceValidateDomains()">校验域名名单</button></div>
+ <div id="spaceMailResult" aria-live="polite">${__spaceMail.result}</div></div>`;
+ return h}
+function spaceMailDomainsList(){return (__spaceMail.domains||"").split(/[\s,，;；]+/).map(s=>s.trim()).filter(Boolean)}
+function spaceMailShow(html){__spaceMail.result=html;const el=document.getElementById("spaceMailResult");if(el)el.innerHTML=html}
+async function spaceCheckEmail(){const c=curCompany();if(!c)return;
+ const email=(__spaceMail.email||"").trim();
+ if(!email){spaceMailShow('<p class="sub">先填写成员邮箱再校验（仅建议，不阻断）。</p>');return}
+ if(!LIVE){spaceMailShow('<p class="sub">未校验：原型模式未连接后端，邮箱拼写与域名匹配均未校验，不代表通过。</p>');return}
+ spaceMailShow('<p class="sub">校验中…</p>');
+ try{const r=await JarvisAdapter.checkMemberEmail(c.companyId,email,spaceMailDomainsList());
+  const parts=[];
+  parts.push(r.suggestion?`可能想填「${esc(r.suggestion)}」（仅建议，未自动修改）`
+   :r.typoChecked?"未发现常见邮箱拼写问题":"邮箱拼写未校验（后端校验未运行）");
+  parts.push(r.matchesAllowedDomains===true?"域名在允许名单内"
+   :r.matchesAllowedDomains===false?"域名不在允许名单内（仅提示，不阻断）"
+   :"域名匹配未校验（名单为空、含无效域名或后端校验未运行）");
+  if(r.invalidDomains.length)parts.push("名单中无效域名："+r.invalidDomains.map(esc).join("、"));
+  spaceMailShow(`<p class="sub">${parts.join("；")}。</p>`);
+ }catch(err){spaceMailShow(`<p class="sub">未校验：校验请求失败（${esc(JarvisAdapter.errorText(err))}），不代表通过，也不阻断任何操作。</p>`)}}
+async function spaceValidateDomains(){const c=curCompany();if(!c)return;
+ const domains=spaceMailDomainsList();
+ if(!domains.length){spaceMailShow('<p class="sub">先填写允许域名再校验（仅建议，不阻断）。</p>');return}
+ if(!LIVE){spaceMailShow('<p class="sub">未校验：原型模式未连接后端，域名名单未校验，不代表通过。</p>');return}
+ spaceMailShow('<p class="sub">校验中…</p>');
+ try{const r=await JarvisAdapter.validateAllowedDomains(c.companyId,domains);
+  if(!r.checked){spaceMailShow('<p class="sub">未校验：后端域名校验未运行，名单未校验，不代表通过，也不阻断任何操作。</p>');return}
+  const parts=[r.valid?`域名名单有效：${r.allowedDomains.map(esc).join("、")||"（空）"}`:"域名名单有问题（仅提示，不阻断）"];
+  if(r.invalidDomains.length)parts.push("无效域名："+r.invalidDomains.map(esc).join("、"));
+  if(r.exceedsMax)parts.push(`超过上限 ${r.maxAllowedDomains} 个`);
+  spaceMailShow(`<p class="sub">${parts.join("；")}。</p>`);
+ }catch(err){spaceMailShow(`<p class="sub">未校验：校验请求失败（${esc(JarvisAdapter.errorText(err))}），不代表通过，也不阻断任何操作。</p>`)}}
 function layoutRigStage(wrap){const rec=rigRec;if(!rec||!rec.stage||rec.wrapId!==wrap.id)return;
  const stageEl=wrap.querySelector(".stage");if(!stageEl)return;
  const sr=stageEl.getBoundingClientRect();if(sr.width<10)return;
@@ -2918,7 +2963,8 @@ function draftForm(title,sub,btn,fn,isCreate,opts){const d=draft;opts=opts||{};c
  </details>
  ${editing&&!inDrawer?`<div style="display:flex;gap:var(--sp-2);flex-wrap:wrap;margin-top:var(--sp-3)"><button type="button" class="chip" onclick="togglePause('${editing}');closeModal()">${(emp(editing)&&emp(editing).paused)?"恢复工作":"暂停工作"}</button><button type="button" class="chip" style="color:var(--red)" ${emp(editing)&&isChiefEmp(emp(editing))?'disabled title="JARVIS 是总负责人，不能归档"':""} onclick="archiveEmp('${editing}')">归档员工</button></div>`:""}
  ${inDrawer?`<div class="bc-edit-foot"><button class="btn-g" onclick="cancelEditDrawer()">取消</button><button class="btn-p" onclick="${fn}">${btn}</button></div>`:`<button class="btn-p" onclick="${fn}">${btn}</button>
- ${isCreate?'<button class="btn-g" id="createCancelBtn" onclick="createCancelClick()">取消</button>':'<button class="btn-g" onclick="closeModal()">取消</button>'}`}`;renderAvGrid();refreshLeadOption();if(LIVE&&!liveApps.loaded)liveLoadApps().then(refreshAppsBox)}
+ ${isCreate?'<button class="btn-g" id="createCancelBtn" onclick="createCancelClick()">取消</button>':'<button class="btn-g" onclick="closeModal()">取消</button>'}
+ ${isCreate?'<button type="button" class="btn-g" id="draftPreviewBtn" style="min-height:44px" onclick="previewBotDraft()">先预览草稿（不创建）</button><div id="draftPreviewBox"></div>':""}`}`;renderAvGrid();refreshLeadOption();if(LIVE&&!liveApps.loaded)liveLoadApps().then(refreshAppsBox)}
 function renderAvGrid(){const g=$("#avGrid");if(!g){const pv=$("#avPreview");if(pv)pv.innerHTML=avatarIMG(draft);const ad=$("#avDesc");if(ad)ad.textContent="JARVIS · 本体";return}
  g.innerHTML=AVATARS.map(a=>`<button type="button" class="avopt ${draft.avatar_id===a.id?"sel":""}" onclick="pickAvatar('${a.id}')" aria-label="${a.name}"><img loading="lazy" decoding="async" src="${a.src}" alt="${a.name}"><span>${a.name}</span>${draft.avRecommended===a.id?'<i class="avrec">推荐</i>':""}</button>`).join("");
  const pv=$("#avPreview");if(pv)pv.innerHTML=avatarIMG(draft)}
@@ -3126,6 +3172,61 @@ async function liveCreate(f,ctl){const signal=ctl&&ctl.controller?ctl.controller
   else{createInlineErr("创建失败，未确认落库："+JarvisAdapter.errorText(err)+"。可点「重试创建」。",true);
    toast("创建失败，未确认落库，可重试")}
  }finally{createEndBusy(ctl)}}
+/* five-audit 创建草稿预览：次要入口，主创建路径不变。草稿只带
+   白名单引用键，六组 advanced 配置留在表单快照里，确认创建后
+   PATCH 补写（失败明示可在详情补设，不假装已保存）。原型模式
+   诚实提示未连后端，不摆假草稿。 */
+let __botDraft=null;
+async function previewBotDraft(){const box=document.getElementById("draftPreviewBox");if(!box)return;
+ if(!LIVE){box.innerHTML='<div class="field-err-msg" role="alert">原型模式未连接后端，草稿预览需在 live 模式使用；这里不会假装生成草稿。可直接点「确认创建」走原型本地创建。</div>';return}
+ if(__creating){toast("正在创建中…先等当前创建完成");return}
+ let f;try{f=readForm()}catch(err){box.innerHTML='<div class="field-err-msg" role="alert">表单读取失败，未生成草稿；可直接点「确认创建」走主路径。</div>';return}
+ if(!f.name){createInlineErr("先给员工起个名字，再预览草稿。");return}
+ if(!f.desc){createInlineErr("用一句话说清它负责什么，再预览草稿。");return}
+ if(f.advancedConfig.identity.collaboration_role!=="chief"&&!f.companyId&&state.companies.length){f.companyId=defaultCompanyId();const c=state.companies.find(x=>x.companyId===f.companyId);f.spaceId=c?c.spaceId:""}
+ const btn=document.getElementById("draftPreviewBtn");if(btn){btn.disabled=true;btn.textContent="正在生成草稿…"}
+ try{if(!JarvisAdapter.connected())await JarvisAdapter.connect();
+  const d=await JarvisAdapter.createBotDraft(f);__botDraft={draft:d,form:f};
+  const adv=d.advanced||{};const rows=[["名称",d.name||f.name],["职责",d.sentence||f.desc],
+   ["头像",d.avatarId||"未选（确认时按默认）"],["部门",adv.department||f.dept||"未分部门"],
+   ["归属空间",(state.companies.find(c=>c.companyId===d.companyId)||{}).name||(d.companyId?"已选空间":"未归属空间")],
+   ["权限 / 审批档位",(adv.permission_profile_id||"默认")+" / "+(adv.approval_policy_id||"默认")],
+   ["状态","草稿未确认 · 尚未创建员工"+(d.expiresAt?" · 约 1 小时内有效":"")]];
+  box.innerHTML='<div class="draft" style="margin-top:var(--sp-2)"><b>创建草稿预览</b>'
+   +rows.map(r=>`<div class="row"><span>${esc(r[0])}</span><b>${esc(r[1])}</b></div>`).join("")
+   +'<p class="sub">高级设置六组配置已保留在上方表单，确认创建后一并写入；预览后若改了表单，请先丢弃草稿再重新预览。</p>'
+   +'<div style="display:flex;gap:var(--sp-2);flex-wrap:wrap;margin-top:var(--sp-2)">'
+   +'<button type="button" class="chip primary" id="draftConfirmBtn" style="min-height:44px" onclick="confirmBotDraftUI()">确认创建（走草稿）</button>'
+   +'<button type="button" class="chip" id="draftDiscardBtn" style="min-height:44px" onclick="discardBotDraftUI()">丢弃草稿</button></div></div>';
+  box.scrollIntoView({block:"nearest"});
+ }catch(err){box.innerHTML=`<div class="field-err-msg" role="alert">草稿生成失败，未创建员工：${esc(JarvisAdapter.errorText(err))}。可直接点「确认创建」走主路径。</div>`}
+ finally{if(btn){btn.disabled=false;btn.textContent="先预览草稿（不创建）"}}}
+async function discardBotDraftUI(){if(!__botDraft)return;const box=document.getElementById("draftPreviewBox");
+ const btn=document.getElementById("draftDiscardBtn");if(btn){btn.disabled=true;btn.textContent="丢弃中…"}
+ try{await JarvisAdapter.discardBotDraft(__botDraft.draft.draftId);__botDraft=null;
+  if(box)box.innerHTML='<p class="sub">草稿已丢弃，未创建员工；上方表单内容保留，可改后重新预览或直接确认创建。</p>';
+  toast("草稿已丢弃，未创建员工");
+ }catch(err){if(btn){btn.disabled=false;btn.textContent="丢弃草稿"}
+  toast("丢弃草稿失败："+JarvisAdapter.errorText(err))}}
+async function confirmBotDraftUI(){if(!__botDraft||__creating)return;const{form:f}=__botDraft;
+ const btn=document.getElementById("draftConfirmBtn");if(btn){btn.disabled=true;btn.textContent="确认创建中…"}
+ const ctl=createStartBusy("正在按草稿创建员工（写入后端）…");
+ try{let e=await JarvisAdapter.confirmBotDraft(__botDraft.draft.draftId);__botDraft=null;
+  if(ctl)ctl.landed=e;
+  createSetStage(ctl,"员工已创建，正在写入高级配置、审批与权限…");
+  let postNote="";
+  try{const saved=await JarvisAdapter.updateEmployee(e.id,f);Object.assign(e,saved)}
+  catch(err){postNote="高级配置写入失败："+JarvisAdapter.errorText(err)+"，可在员工详情补设"}
+  try{const notes=await liveApplyBindingApproval(e.id,f,{onStage:t=>createSetStage(ctl,t)});
+   if(notes.length)postNote=(postNote?postNote+"；":"")+notes.join("；")}
+  catch(err){postNote=(postNote?postNote+"；":"")+"模型/权限写入失败："+JarvisAdapter.errorText(err)+"，可在员工详情重试"}
+  const _demoted=demoteOtherLeads(f,e.id);state.employees.push(e);state.chats[e.id]=[{kind:"result",text:`已在后端创建员工「${e.name}」，这是它的独立聊天。`,time:now()}];
+  liveHistLoaded[e.id]=true;liveBanner("ok",`已连接真实后端 · ${state.employees.length} 位员工`,false);
+  createEndBusy(ctl);closeModal();sel=e.id;show("chat");if(document.body.classList.contains("mobile"))phShow("detail");renderAll();liveLoadAccess(e.id);
+  toast(`已按草稿创建员工「${e.name}」（已落库${postNote?"":"，六组配置已保存"}）${_demoted.length?"，「"+_demoted.join("、")+"」已自动交接":""}，已进入它的独立聊天。`+EFFECT_NOTE+(postNote?"；"+postNote:""));
+ }catch(err){createInlineErr("按草稿创建失败，未确认落库："+JarvisAdapter.errorText(err)+"。草稿仍在，可重试确认或丢弃。",true);
+  if(btn){btn.disabled=false;btn.textContent="确认创建（走草稿）"}}
+ finally{createEndBusy(ctl)}}
 async function liveSend(t){const agentId=sel;const e0=agentId==="jarvis"?null:emp(agentId);
  const sessionId=JarvisAdapter.sessionIdFor(agentId);const requestId="req-"+uuid();
  const msgs=(state.chats[agentId]=state.chats[agentId]||[]);
@@ -3611,6 +3712,7 @@ body.comp-expanded #view-chat.on{grid-template-columns:1fr 380px}
 #createErr .warn-secondary{background:var(--panel);color:var(--ink2);border:1px solid var(--line)}
 .modal-foot .btn-p{display:flex;align-items:center;justify-content:center;line-height:1.2;flex:1 1 180px;min-width:180px;width:auto;position:static;box-shadow:none;white-space:nowrap;margin-top:0;overflow:visible}
 .modal-foot .btn-g{flex:0 0 auto;width:auto;min-height:48px;padding:0 var(--sp-4);white-space:nowrap}
+#draftPreviewBox:not(:empty){padding-bottom:76px} /* five-audit: 预览面板底部按钮不被 sticky 底栏遮挡 */
 body.mobile .modal{max-height:96dvh}
 body.mobile .ph-comp-in,body.mobile .comp-in{margin-bottom:64px}
 
@@ -3703,10 +3805,13 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
      var x=document.createElement("button");x.className="modal-close";x.type="button";
      x.setAttribute("aria-label","关闭");x.textContent="×";x.onclick=function(){closeModal()};
      modal.prepend(x);}
-   var ok=modal.querySelector(":scope > .btn-p"),cancel=modal.querySelector(":scope > .btn-g");
+   var ok=modal.querySelector(":scope > .btn-p"),cancel=modal.querySelector(":scope > #createCancelBtn")||modal.querySelector(":scope > .btn-g");
    if(ok&&cancel&&!modal.querySelector(".modal-foot")){
      var foot=document.createElement("div");foot.className="modal-foot";
-     modal.appendChild(foot);foot.appendChild(cancel);foot.appendChild(ok);}
+     modal.appendChild(foot);
+     var draftBtn=modal.querySelector(":scope > #draftPreviewBtn"); /* five-audit: 草稿次要入口进底栏,不被 sticky 底栏遮挡 */
+     if(draftBtn)foot.appendChild(draftBtn);
+     foot.appendChild(cancel);foot.appendChild(ok);}
  }
  (window.__enh=window.__enh||[]).push(enhanceModal);
  // ⑧ 模型页文案压缩已折回主脚本 renderModels()/compressModels(批u线2)
@@ -3917,7 +4022,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
     if(!scrim||!scrim.classList.contains("on"))return;
     if(e.target===scrim){closeModal();return;}
     var b=e.target.closest&&e.target.closest(".modal-close,.modal-foot .btn-g");
-    if(b&&document.getElementById("modal").contains(b)){e.preventDefault();closeModal();}
+    if(b&&b.id!=="draftPreviewBtn"&&document.getElementById("modal").contains(b)){e.preventDefault();closeModal();} /* five-audit: 草稿预览钮在底栏但不关弹窗 */
   },true);
 })();
 </script>

@@ -46,9 +46,10 @@ def test_committed_sbom_is_real_cyclonedx():
     # 194 个 requirements 钉 + 7 个 native 组件：5 个 lxml 静态链入
     # （libiconv/libxml2/libxslt/libexslt/zlib，2026-12-12 LGPL 核实后
     # 补入）+ cpython/bzip2（runtime 整树随包，2026-12-13 核查后补入，
-    # 见 scripts/generate_sbom.py NATIVE_COMPONENTS）。AUDIT2 A2-02：
-    # SBOM 已含 201 组件，期望曾滞留 199 致门禁实测红，现同步。
-    assert len(data.get("components", [])) == 201
+    # 见 scripts/generate_sbom.py NATIVE_COMPONENTS）+ 14 个五家上游
+    # 移植模块组件（Hermes/Paperclip/OpenClaw/Rakazo/OpenMausBot，
+    # 2026-12-17 并入根清单，源登记 src/integrations/<家>/SBOM-<家>.json）。
+    assert len(data.get("components", [])) == 215
     by_name = {c["name"]: c for c in data["components"]}
     assert by_name["libiconv"]["version"] == "1.17.1"
     assert by_name["libxml2"]["version"] == "2.11.9"

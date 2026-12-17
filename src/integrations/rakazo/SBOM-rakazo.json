@@ -13,7 +13,9 @@
         "shell/chat/chat-column.tsx",
         "pages/shell/resizable-side-panel.tsx"
       ],
-      "vendored_or_third_party": []
+      "vendored_or_third_party": [],
+      "wired_into": null,
+      "wiring_status": "unwired"
     },
     {
       "dependencies_introduced": [],
@@ -31,7 +33,8 @@
       "wired_into": [
         "src/company_space/email_policy.py",
         "src/gateway/company_space_api.py"
-      ]
+      ],
+      "wiring_status": "wired: POST /v1/companies/{company_id}/member-email/check via email_policy.py (flag default on, advisory, fail-open)"
     },
     {
       "dependencies_introduced": [],
@@ -49,10 +52,11 @@
       "wired_into": [
         "src/company_space/email_policy.py",
         "src/gateway/company_space_api.py"
-      ]
+      ],
+      "wiring_status": "wired: POST /v1/companies/{company_id}/allowed-domains/validate and member-email/check via email_policy.py (flag default on, advisory, fail-open)"
     }
   ],
-  "note": "Per-module SBOM registration for F-line integration review; merge into the generated CycloneDX SBOM (docs/compliance/sbom-cyclonedx.json) at integration time, do not hand-edit generated inventories. First module design port; second module code-level rewrite from plain-text reading (not checked out/executed/imported), license text bundled verbatim.",
+  "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",
   "sbom_entry": "jarvis-f-rakazo-first-module",
   "upstream": {
     "commit": "1cf4ae3",
