@@ -7,7 +7,8 @@
 claim/release/finalize（approval_claims，租约 120s），无 plain
 一次性消费路径：执行前任一闸拒绝/竞态失败 release 恢复批准不
 烧单，finalize 后失败/崩溃 at-most-once 不自动重跑，崩溃遗留
-claimed 租约过期懒对账恢复。
+claimed 租约过期懒对账+后台 sweeper 定期回收
+（permission_center.claim_sweeper，finalized 绝不回收）。
 工具 args 声明 ``vault_ref``（单个 dict 或 dict 列表）：
 
     {"vault_ref": {"entry_id": "<条目id>", "field": "password",
@@ -341,17 +342,24 @@ def complete_vault_claims(claim_ids: List[str], *,
 def finalize_vault_claims(claim_ids: List[str], *,
                           agent_id: str = "") -> bool:
     """执行前批量 finalize（单事务全有全无）；False 绝不执行。"""
+    return bool(finalize_vault_claims_detailed(
+        claim_ids, agent_id=agent_id)["ok"])
+
+
+def finalize_vault_claims_detailed(claim_ids: List[str], *,
+                                   agent_id: str = "") -> Dict[str, Any]:
+    """finalize 详细结果；故障 fail-closed outcome=unavailable。"""
     ids = [c for c in (claim_ids or []) if c]
     if not ids:
-        return True
+        return {"ok": True, "outcome": "finalized", "states": {}}
     try:
-        return bool(_claim_service().finalize_approval_claims(
+        return dict(_claim_service().finalize_approval_claims_detailed(
             ids, agent_id=agent_id or None))
     except Exception as exc:  # noqa: BLE001 - fail-closed 不执行
         logger.warning(
             "vault claim finalize failed agent=%s: %s",
             agent_id, type(exc).__name__)
-        return False
+        return {"ok": False, "outcome": "unavailable", "states": {}}
 
 
 def finalize_vault_execution(
@@ -387,9 +395,25 @@ def finalize_vault_execution(
                              reason="vault_recheck_failed")
         code = "vault_locked" if locked else "vault_space_moved"
         return _forbidden(code, "")
-    if not finalize_vault_claims(ids, agent_id=agent_id):
+    detailed = finalize_vault_claims_detailed(ids, agent_id=agent_id)
+    if not detailed["ok"]:
+        # 仍 claimed 的同批 claim release 恢复（finalized 的
+        # release 是 no-op，批准保持已消费恰好一次）。
         release_vault_claims(ids, agent_id=agent_id,
                              reason="vault_claim_finalize_failed")
+        if detailed["outcome"] in ("already_finalized",
+                                   "already_completed"):
+            # 重复 finalize：执行权只发过一次（at-most-once），
+            # 绝不第二次执行，也不冒充批准已恢复可复用。
+            return {
+                "success": False,
+                "status": "forbidden",
+                "code": "approval_claim_already_finalized",
+                "error": ("保险库审批已 finalize（工具已执行或"
+                          "执行中），重复提交不重复执行；如需再"
+                          "执行请重新发起操作并重新审批。"),
+                "claim_released": False,
+            }
         return {
             "success": False,
             "status": "awaiting_approval",

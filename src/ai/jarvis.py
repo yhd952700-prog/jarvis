@@ -1893,13 +1893,34 @@ class JarvisAssistant:
                     # 失败/崩溃为 at-most-once 不自动重跑；finalize
                     # 失败（claim 已被对账恢复）绝不执行，release
                     # 其余后重试复用批准。
-                    if not runtime_gate.finalize_claims(
-                            claim_ids,
-                            agent_id=self._avatar_agent_id()):
+                    _fin = runtime_gate.finalize_claims_detailed(
+                        claim_ids,
+                        agent_id=self._avatar_agent_id())
+                    if not _fin["ok"]:
                         runtime_gate.release_claims(
                             claim_ids,
                             agent_id=self._avatar_agent_id(),
                             reason="claim_finalize_failed")
+                        if _fin["outcome"] in (
+                                "already_finalized",
+                                "already_completed"):
+                            # 重复 finalize：执行权只发过一次，
+                            # 不重复执行、不冒充批准已恢复。
+                            return {
+                                "success": False,
+                                "status": "forbidden",
+                                "code": ("approval_claim_"
+                                         "already_finalized"),
+                                "error": (
+                                    "审批已 finalize（工具已执行或"
+                                    "执行中），重复提交不重复执行；"
+                                    "如需再执行请重新发起并重新"
+                                    "审批。"),
+                                "approval_order": ["vault", "tool"],
+                                "tool_approval_request_id":
+                                    tool_claim.get("request_id"),
+                                "tool_approval_released": False,
+                            }
                         return {
                             "success": False,
                             "status": "awaiting_approval",

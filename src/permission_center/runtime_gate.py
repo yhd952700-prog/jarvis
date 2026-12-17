@@ -298,6 +298,12 @@ def finalize_claims(claim_ids, agent_id=None) -> bool:
         list(claim_ids or []), agent_id=agent_id)
 
 
+def finalize_claims_detailed(claim_ids, agent_id=None):
+    """finalize 详细结果（重复 finalize 区分 already_finalized）。"""
+    return get_gate_service().finalize_approval_claims_detailed(
+        list(claim_ids or []), agent_id=agent_id)
+
+
 def complete_claims(claim_ids, agent_id=None):
     """执行返回后解除在途标记。"""
     return get_gate_service().complete_approval_claims(
