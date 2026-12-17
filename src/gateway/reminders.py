@@ -37,13 +37,14 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel
 
 from src._time import utc_now
 from ..tasks.reminder_time import NeedsClarification
 from ..tasks.reminders import ReminderService, get_reminder_service
 from .a2a import get_account_settings
+from .idempotency import idempotent_response
 from .policy import require_human_principal
 
 
@@ -138,7 +139,17 @@ def create_reminder(
     request: Request,
     body: CreateReminderRequest,
     principal: str = Depends(require_human_principal),
+    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> Dict[str, Any]:
+    """建提醒（Idempotency-Key 同键同体只建一条，回放原提醒）。"""
+    return idempotent_response(
+        principal, idempotency_key, "POST", "/v1/reminders",
+        body.model_dump(), 201,
+        lambda: _create_reminder_once(request, body, principal))
+
+
+def _create_reminder_once(request: Request, body: CreateReminderRequest,
+                          principal: str) -> Dict[str, Any]:
     service = _service(request)
     text = (body.text or "").strip()
     title = (body.title or "").strip()

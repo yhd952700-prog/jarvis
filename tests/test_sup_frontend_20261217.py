@@ -1,0 +1,74 @@
+"""sup-frontend 收尾回归（2026-12-17）。
+
+1) vault corrupt_entry_ids 前端中文警告（主保险库卡/p35d 小卡/
+   p35f 条目/掩码导出四处，后端已隔离明示，前端不得静默吞掉）。
+2) ops 423/403 英文原始错误（ops_locked/not_owner）改中文友好
+   提示：adapter errorText 按 code 映射，_zhErr 同步兜底。
+3) bug-audit P2 低风险三项：Esc 关弹窗/抽屉、toast 避弹窗底钮
+   （.modal-btns/.ic-acts）、电脑抽屉关闭入口（手机/窄屏显示，
+   宽屏桌面隐藏）。
+桌面/手机同一渲染源，静态契约在此锁，真机尺寸见 Playwright 截图。
+"""
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+HTML = (ROOT / "ui2-workbench" / "index.html").read_text(encoding="utf-8")
+ADAPTER = (ROOT / "ui2-workbench" / "adapter.js").read_text(encoding="utf-8")
+
+
+def test_vault_corrupt_ids_rendered_chinese_warning():
+    assert "corruptIds:[]" in HTML
+    assert "vaultLive.corruptIds=Array.isArray(d.corrupt_entry_ids)" in HTML
+    assert "function vaultCorruptWarnHTML(ids)" in HTML
+    assert 'role="alert"' in HTML.split("function vaultCorruptWarnHTML")[1][:600]
+    assert "条目数据损坏" in HTML
+    assert "已隔离" in HTML
+    assert "${LIVE?vaultCorruptWarnHTML(vaultLive.corruptIds):\"\"}" in HTML
+    # p35d 小卡 + p35f 条目 + 掩码导出三处同样明示，不静默
+    assert HTML.count("corrupt_entry_ids") >= 5
+    assert "未包含在导出里" in HTML
+
+
+def test_ops_423_english_error_mapped_to_chinese():
+    assert "ZH_ERR_BY_CODE" in ADAPTER
+    assert 'ops_locked: "操作台已锁定' in ADAPTER
+    assert 'not_owner: "只有 Hughes（Owner）能用操作台' in ADAPTER
+    assert "if (e.code && ZH_ERR_BY_CODE[e.code]) return ZH_ERR_BY_CODE[e.code];" in ADAPTER
+    # index 侧 toastErr 路径同步按 code 兜底
+    assert '_code==="ops_locked"' in HTML
+    assert '_code==="not_owner"' in HTML
+    # 英文原文不得硬编码进前端文案
+    assert "The ops console is locked" not in HTML
+    assert "The ops console is locked" not in ADAPTER
+    assert "Only the owner can use the ops console" not in HTML
+
+
+def test_esc_closes_modal_and_drawers():
+    seg = HTML.split("bug审计P2: Esc")[1].split("bug审计P1")[0]
+    assert 'e.key!=="Escape"' in seg
+    assert "closeModal()" in seg
+    assert 'getElementById("phComp")' in seg
+    assert 'getElementById("compPanel")' in seg
+    assert "comp-expanded" in seg
+    assert "closeDrawer()" in seg
+
+
+def test_toast_avoids_modal_buttons():
+    seg = HTML.split("function toastPlace()")[1].split("function toast(")[0]
+    assert ".scrim.on .modal-btns" in seg
+    assert ".scrim.on .ic-acts" in seg
+    assert ".scrim.on .modal-foot" in seg
+    # 弹窗钮避让不受底部贴边条件限制（居中弹窗也要避）
+    assert seg.count("querySelectorAll") == 2
+
+
+def test_computer_drawer_has_close_entry():
+    assert 'class="bc-comp-close"' in HTML
+    assert 'aria-label="关闭电脑区"' in HTML
+    # 宽屏桌面常驻右栏不显示，手机与窄屏抽屉显示
+    assert ".bc-comp-close{display:none" in HTML
+    assert "body.mobile .bc-comp-close{display:inline-flex}" in HTML
+    assert ".bc-comp-close{display:inline-flex}}" in HTML
+    # 关闭动作同时收手机抽屉/窄屏抽屉/展开态
+    btn = HTML.split('class="bc-comp-close"')[1][:400]
+    assert "phComp" in btn and "compPanel" in btn and "comp-expanded" in btn

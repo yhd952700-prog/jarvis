@@ -40,8 +40,10 @@ from __future__ import annotations
 import logging
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
+
+from .idempotency import idempotent_response
 
 logger = logging.getLogger(__name__)
 
@@ -249,21 +251,39 @@ def build_router(
 
     # ── 批 / 驳（唯一写路：ProbationGate.decide / ApprovalWorkflow） ──
 
+    def _idem_principal(viewer: Any) -> str:
+        from .ai_management import _as_viewer
+        real = _as_viewer(viewer)
+        return str(real.principal or "") if real is not None else "owner"
+
     @router.post("/{approval_id}/approve")
     def approve_gate_approval(
         approval_id: str,
         payload: Optional[GateDecisionRequest] = Body(default=None),
         viewer: Any = Depends(dependency),
+        idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
     ) -> Dict[str, Any]:
-        return _decide(approval_id, True, payload, viewer)
+        """闸门批准（Idempotency-Key 同键同体回放原决定，不重复计数；
+        无键重复仍 409）。"""
+        return idempotent_response(
+            _idem_principal(viewer), idempotency_key, "POST",
+            f"/v1/gate-approvals/{approval_id}/approve",
+            payload.model_dump() if payload else {}, 200,
+            lambda: _decide(approval_id, True, payload, viewer))
 
     @router.post("/{approval_id}/reject")
     def reject_gate_approval(
         approval_id: str,
         payload: Optional[GateDecisionRequest] = Body(default=None),
         viewer: Any = Depends(dependency),
+        idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
     ) -> Dict[str, Any]:
-        return _decide(approval_id, False, payload, viewer)
+        """闸门拒绝（Idempotency-Key 同键同体回放原决定；无键重复仍 409）。"""
+        return idempotent_response(
+            _idem_principal(viewer), idempotency_key, "POST",
+            f"/v1/gate-approvals/{approval_id}/reject",
+            payload.model_dump() if payload else {}, 200,
+            lambda: _decide(approval_id, False, payload, viewer))
 
     def _decide(
         approval_id: str,

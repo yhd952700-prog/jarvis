@@ -35,9 +35,10 @@ from __future__ import annotations
 import logging
 from typing import Any, Callable, Dict, List, Optional
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from .idempotency import idempotent_response
 from .task_ledger import ALL_STATUSES, LedgerError, get_task_ledger
 
 logger = logging.getLogger(__name__)
@@ -511,31 +512,38 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         req: CreateSubtaskRequest,
         space_id: Optional[str] = Query(default=None, max_length=128),
         viewer: Any = Depends(dependency),
+        idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
     ) -> Dict[str, Any]:
-        """手动给任务拆一个子任务（挂父任务下、带七态；与 goal 投影步骤同一张表）。"""
+        """手动给任务拆一个子任务（挂父任务下、带七态；与 goal 投影步骤同一张表）。
+        Idempotency-Key 同键同体只拆一条。"""
         from .ai_management import _as_viewer
 
         ledger = _ledger()
         _require_visible_space(ledger, viewer, task_id, space_id)
         real = _as_viewer(viewer)
-        try:
-            step = ledger.create_subtask(
-                task_id,
-                name=req.name,
-                description=req.description,
-                status=req.status,
-                assignee_type=req.assignee_type,
-                assignee_id=req.assignee_id,
-                assignee_name=req.assignee_name,
-                actor=real.principal if real is not None else "",
-            )
-        except LedgerError as exc:
-            raise _http_from_ledger(exc) from exc
-        _emit_task_lifecycle(
-            task_id, str(step.get("status") or ""),
-            title=str(step.get("name") or ""),
-            assignee=step.get("assignee"))
-        return {"task_id": task_id, "step": step}
+        def _do():
+            try:
+                step = ledger.create_subtask(
+                    task_id,
+                    name=req.name,
+                    description=req.description,
+                    status=req.status,
+                    assignee_type=req.assignee_type,
+                    assignee_id=req.assignee_id,
+                    assignee_name=req.assignee_name,
+                    actor=real.principal if real is not None else "",
+                )
+            except LedgerError as exc:
+                raise _http_from_ledger(exc) from exc
+            _emit_task_lifecycle(
+                task_id, str(step.get("status") or ""),
+                title=str(step.get("name") or ""),
+                assignee=step.get("assignee"))
+            return {"task_id": task_id, "step": step}
+        return idempotent_response(
+            real.principal if real is not None else "",
+            idempotency_key, "POST", f"/v1/tasks/{task_id}/subtasks",
+            {"body": req.model_dump(), "space_id": space_id}, 201, _do)
 
     @router.patch("/{task_id}/subtasks/{step_key}")
     def update_subtask_endpoint(

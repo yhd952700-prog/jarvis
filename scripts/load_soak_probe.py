@@ -6,7 +6,7 @@ happened under real load (diagnosis closing/r1/GATEWAY-LOAD-DEATH-
 DIAGNOSIS.md SS4 -- a gateway is "stable" only after real load: first
 100 rows or 10 min, pass = alive + ready 200 + 0 burn rows + 0 quota
 errors). This probe boots a REAL gateway subprocess on a temp port + temp
-data dir, waits for ready, registers a root, logs in, then fires
+data dir, waits for ready, takes a zero-account local session, then fires
 concurrent mixed read/write load at it and asserts:
 
   * the process is still alive afterwards,
@@ -14,8 +14,11 @@ concurrent mixed read/write load at it and asserts:
   * every load request got the expected status (no 5xx, no timeout),
   * the gateway log has zero quota/disk-error lines (``Errno 122``,
     ``disk I/O error``, ``disk full``, ``No space left``),
-  * no SQLite ``-shm``/``-wal`` sidecar files exist under the data dir
-    (the base-phase no-mmap proof: WAL mode would have created them).
+  * no *unregistered* SQLite ``-shm``/``-wal`` sidecar files exist under
+    the data dir. The original blanket no-sidecar assertion predates
+    stores that intentionally use WAL (avatar_state, model_hub -- see
+    KNOWN_WAL_STORES); a sidecar from any other store still fails, so a
+    new WAL store cannot slip in unregistered.
 
 Usage:
     python scripts/load_soak_probe.py [--port 18995] [--requests 100]
@@ -47,6 +50,11 @@ DEFAULT_PYTHON = (
 )
 
 QUOTA_MARKERS = ("Errno 122", "disk I/O error", "disk full", "No space left")
+
+#: Stores that intentionally run WAL (documented in their modules):
+#: src/avatar_state/persistence.py, src/model_hub/store.py. Their
+#: -shm/-wal sidecars are expected; any other store's sidecar fails.
+KNOWN_WAL_STORES = ("avatar_state.db", "model_hub.db")
 
 
 def _free_port() -> int:
@@ -106,26 +114,22 @@ def run_soak(*, port: int, requests: int, workers: int, data_dir: str,
             result["errors"].append(
                 f"gateway never became ready (exit={proc.poll()}); see {log_path}")
             return result
-        # Register a root for the load (idempotent: 409 means one exists).
-        status, body = _http(base, "POST", "/v1/accounts/register", payload={
-            "principal": "soakroot", "password": "soak-pass-1234",
-            "display_name": "Soak Probe",
-        })
-        if status not in (200, 201, 409):
-            result["errors"].append(f"register root -> {status}: {body[:300]!r}")
-            return result
-        status, body = _http(base, "POST", "/v1/auth/login", payload={
-            "principal": "soakroot", "secret": "soak-pass-1234",
-        })
+        # Zero-account seeding: loopback local-session provisions the
+        # local owner and returns a root token (same shape as login).
+        # No POST /v1/accounts/register dependency -- the probe only
+        # needs an authed root, not account-tree semantics.
+        status, body = _http(base, "POST", "/v1/auth/local-session",
+                             payload={"client": "web"})
         if status != 200:
-            result["errors"].append(f"login -> {status}: {body[:300]!r}")
+            result["errors"].append(
+                f"local-session -> {status}: {body[:300]!r}")
             return result
         token = json.loads(body)["access_token"]
 
-        # One bot to write memory against: /v1/accounts/register is
-        # root-only (second registration -> 409 by design), so per-request
-        # account creation cannot be the write load. Bot memory writes land
-        # in the account-memory SQLite store instead.
+        # One bot to write memory against: per-request account creation
+        # cannot be the write load (root registration is one-shot by
+        # design). Bot memory writes land in the account-memory SQLite
+        # store instead.
         status, body = _http(base, "POST", "/v1/workbench/bots", token=token,
                              payload={"name": "soak-bot"})
         if status != 201:
@@ -139,8 +143,8 @@ def run_soak(*, port: int, requests: int, workers: int, data_dir: str,
         result["bot_id"] = bot_id
 
         # Mixed read/write load: ready + config (reads), bot memory writes
-        # (SQLite writes), login + channels (authed reads; login also
-        # writes audit events).
+        # (SQLite writes), local-session + channels (authed reads;
+        # local-session also writes audit events).
         counts = {"ok": 0, "bad": 0}
         failures: list[str] = []
         lock = threading.Lock()
@@ -163,9 +167,8 @@ def run_soak(*, port: int, requests: int, workers: int, data_dir: str,
                                       payload={"text": f"soak entry {i}"})
                     want = 201
                 elif kind == 2:
-                    status, _ = _http(base, "POST", "/v1/auth/login", payload={
-                        "principal": "soakroot", "secret": "soak-pass-1234",
-                    })
+                    status, _ = _http(base, "POST", "/v1/auth/local-session",
+                                      payload={"client": "web"})
                     want = 200
                 else:
                     status, _ = _http(base, "GET", "/v1/channels", token=token)
@@ -211,8 +214,14 @@ def run_soak(*, port: int, requests: int, workers: int, data_dir: str,
                 if f.endswith(("-shm", "-wal")):
                     sidecars.append(os.path.join(root, f))
         result["sqlite_sidecars"] = sidecars
-        if sidecars:
-            result["errors"].append(f"SQLite -shm/-wal sidecars exist (WAL mode?): {sidecars[:3]}")
+        unknown = [
+            s for s in sidecars
+            if not os.path.basename(s).startswith(KNOWN_WAL_STORES)
+        ]
+        result["unknown_sqlite_sidecars"] = unknown
+        if unknown:
+            result["errors"].append(
+                f"unregistered SQLite -shm/-wal sidecars (new WAL store?): {unknown[:3]}")
         result["ok"] = not result["errors"]
         return result
     finally:

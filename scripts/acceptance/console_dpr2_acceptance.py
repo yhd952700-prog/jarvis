@@ -38,7 +38,7 @@ import urllib.request
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-CONSOLE_DIR = REPO / "apps" / "console" / "console"
+CONSOLE_DIR = REPO / "console-src"
 EVIDENCE_DIR = REPO / "docs" / "dpi-evidence"
 REPORT_PATH = EVIDENCE_DIR / "console-dpr2-report.json"
 

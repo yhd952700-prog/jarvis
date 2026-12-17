@@ -38,7 +38,7 @@ from pathlib import Path
 from typing import Any
 
 REPO = Path(__file__).resolve().parents[2]
-CONSOLE_DIR = REPO / "apps" / "console" / "console"
+CONSOLE_DIR = REPO / "console-src"
 DEFAULT_PORT = 18305
 
 #: 登录后的 6 个页面（侧栏文案）。覆盖新增的「目标与任务」与账户面。

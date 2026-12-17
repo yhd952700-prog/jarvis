@@ -14,7 +14,10 @@ stick.
 What it checks
 --------------
 1. ``apps/console`` must not exist on disk (directory or file).
-2. The literal ``apps/console`` must not appear in any scanned code root:
+2. The literal ``apps/console`` -- or the equivalent Path-segment form
+   ``"apps" / "console"`` / ``apps\\console``, which evaded the literal
+   check in six acceptance scripts until 2026-12-17 -- must not appear
+   in any scanned code root:
    ``src/``, ``scripts/``, ``packaging/``, ``tests/``, ``installer/``,
    ``console-src/``, ``.github/``, plus ``Dockerfile`` and
    ``docker-compose*.yml`` at the repo root.
@@ -31,6 +34,7 @@ Exit code: 0 = clean; 1 = violation (prints every offending line).
 
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
@@ -65,8 +69,38 @@ SKIP_SUFFIXES = {
 
 NEEDLE = "apps/console"
 
+#: Segment / backslash spellings of the same deleted path. The literal
+#: check alone missed ``REPO / "apps" / "console" / "console"`` in six
+#: scripts (a11y, console_dpr2, startup_reach_login, account_matrix,
+#: butler_gateway, generate_pwa_icons), so those gates silently pointed
+#: at a tree that no longer exists.
+NEEDLE_RE = re.compile(
+    r"""apps[/\\]console|["']apps["']\s*/\s*["']console["']"""
+)
+
 #: Same-line markers that turn a mention into a documented deletion note.
 ALLOWED_MARKERS = ("已删除", "DELETED", "勿重建", "do-not-rebuild", "已随")
+
+#: Ratchet register (2026-12-17, sup-gates): product/packaging files that
+#: still spell the deleted tree in segment/backslash form. They are
+#: outside the scripts/tests cleanup scope, so they are registered here
+#: with their exact hit counts instead of silently passing: any *new*
+#: file, or a count above the registered number, fails the gate.
+#: Product line to retarget (console/ dist or console-src/ source) and
+#: then delete the entry: desktop CONSOLE_DIST & friends point at a
+#: nonexistent dist; selfupgrade's frontend gate is silently skipped
+#: (``frontend.is_dir()`` is False); the installer ps1 joins a dead dir.
+REGISTERED_SEGMENT_REFS = {
+    "src/desktop/__init__.py": 1,
+    "src/desktop/about.py": 1,
+    "src/desktop/repair.py": 3,
+    "src/desktop/service.py": 2,
+    "src/selfupgrade/gates.py": 1,
+    "src/selfupgrade/manifest.py": 1,
+    "src/selfupgrade/staging.py": 2,
+    "packaging/build_windows_installer.ps1": 1,
+    "tests/selfupgrade/test_selfupgrade.py": 1,
+}
 
 
 def _is_text_file(path: Path) -> bool:
@@ -109,6 +143,7 @@ def main() -> int:
             "(the frozen os-generation console source must stay deleted)"
         )
 
+    registered_seen: dict[str, int] = {}
     for path in _scan_files():
         if path.resolve() == self_path:
             continue
@@ -116,12 +151,29 @@ def main() -> int:
             text = path.read_text(encoding="utf-8", errors="strict")
         except (OSError, UnicodeDecodeError):
             continue
+        rel = path.relative_to(REPO_ROOT).as_posix()
         for lineno, line in enumerate(text.splitlines(), start=1):
-            if NEEDLE not in line:
+            if not NEEDLE_RE.search(line):
                 continue
             if any(marker in line for marker in ALLOWED_MARKERS):
                 continue
-            violations.append(f"{path.relative_to(REPO_ROOT)}:{lineno}: {line.strip()}")
+            if rel in REGISTERED_SEGMENT_REFS:
+                registered_seen[rel] = registered_seen.get(rel, 0) + 1
+                continue
+            violations.append(f"{rel}:{lineno}: {line.strip()}")
+    for rel, count in sorted(registered_seen.items()):
+        allowed = REGISTERED_SEGMENT_REFS[rel]
+        if count > allowed:
+            violations.append(
+                f"{rel}: {count} segment-form references exceed the "
+                f"registered ratchet count {allowed}"
+            )
+    stale = sorted(set(REGISTERED_SEGMENT_REFS) - set(registered_seen))
+    for rel in stale:
+        violations.append(
+            f"{rel}: registered ratchet entry is stale (no references "
+            "left); delete it from REGISTERED_SEGMENT_REFS"
+        )
 
     if violations:
         print("FAIL: os-generation console references found:", file=sys.stderr)

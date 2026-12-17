@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from src.company_space import IsolationError
@@ -30,6 +30,7 @@ from .account_context import (
     require_write_account_principal,
 )
 from .connection_center import get_center
+from .idempotency import idempotent_response
 from .space_guard import effective_space_scope
 
 router = APIRouter(prefix="/v1/connect-apps", tags=["connect-apps"])
@@ -145,7 +146,10 @@ class AccountCreateIn(BaseModel):
 @router.post("/accounts")
 def create_account(body: AccountCreateIn,
                    context: AccountContext = Depends(
-                       require_write_account_principal)) -> Dict[str, Any]:
+                       require_write_account_principal),
+                   idempotency_key: Optional[str] = Header(
+                       None, alias="Idempotency-Key")) -> Dict[str, Any]:
+    """建连接账号（Idempotency-Key 同键同体只建一个，回放原账号）。"""
     if not context.is_root and not str(body.space_id or "").strip():
         raise HTTPException(403, detail={
             "code": "owner_required",
@@ -153,14 +157,18 @@ def create_account(body: AccountCreateIn,
                        "不能创建全局条目。"})
     if body.space_id:
         effective_space_scope(context, body.space_id)
-    try:
-        return get_service().create_account(
-            body.service_id, label=body.label,
-            owner_principal=context.principal, space_id=body.space_id,
-            company_id=body.company_id, auth_method=body.auth_method,
-            actor=context.principal, owners=_owners(context))
-    except Exception as exc:
-        raise _err(exc) from None
+    def _do():
+        try:
+            return get_service().create_account(
+                body.service_id, label=body.label,
+                owner_principal=context.principal, space_id=body.space_id,
+                company_id=body.company_id, auth_method=body.auth_method,
+                actor=context.principal, owners=_owners(context))
+        except Exception as exc:
+            raise _err(exc) from None
+    return idempotent_response(
+        context.principal, idempotency_key, "POST",
+        "/v1/connect-apps/accounts", body.model_dump(), 200, _do)
 
 
 @router.get("/accounts/{account_id}")
@@ -181,14 +189,23 @@ class ApiKeyConnectIn(BaseModel):
 @router.post("/accounts/{account_id}/connect-api-key")
 def connect_api_key(account_id: str, body: ApiKeyConnectIn,
                     context: AccountContext = Depends(
-                        require_write_account_principal)) -> Dict[str, Any]:
+                        require_write_account_principal),
+                    idempotency_key: Optional[str] = Header(
+                        None, alias="Idempotency-Key")) -> Dict[str, Any]:
+    """API Key 连接（Idempotency-Key 同键同体回放，不重复写凭证；
+    指纹中密钥只入 sha256）。"""
     _own_account(context, account_id)
-    try:
-        return get_service().connect_api_key(
-            account_id, api_key=body.api_key, scopes=body.scopes,
-            actor=context.principal)
-    except Exception as exc:
-        raise _err(exc) from None
+    def _do():
+        try:
+            return get_service().connect_api_key(
+                account_id, api_key=body.api_key, scopes=body.scopes,
+                actor=context.principal)
+        except Exception as exc:
+            raise _err(exc) from None
+    return idempotent_response(
+        context.principal, idempotency_key, "POST",
+        f"/v1/connect-apps/accounts/{account_id}/connect-api-key",
+        body.model_dump(), 200, _do)
 
 
 class OAuthStartIn(BaseModel):

@@ -632,13 +632,19 @@ def scenario_format(items: List[Dict[str, Any]]) -> Dict[str, Any]:
 
 
 def _frontend_linkify_wired() -> bool:
-    """源码级确认：管家页面的结论/任务结果走 linkify 渲染。"""
-    page = REPO_ROOT / "apps" / "console" / "console" / "src" / "pages" / "Butler.tsx"
+    """源码级确认：聊天结论/任务结果走 linkify 渲染。
+
+    旧 os 世代管家页的 ``LinkifiedText``/``os-butler-summary`` 已随
+    已删除的旧 console 树退役；现行 console-src 的 Butler 页是通用
+    DataView，摘要链接渲染在 Workbench 聊天面（``linkify`` +
+    ``wb-link-card``）。断言跟随现行接线，不再指向已删页面。
+    """
+    page = REPO_ROOT / "console-src" / "src" / "pages" / "Workbench.tsx"
     try:
         source = page.read_text("utf-8")
     except OSError:
         return False
-    return "LinkifiedText" in source and "os-butler-summary" in source
+    return "function linkify(" in source and "wb-link-card" in source
 
 
 # ────────────────────────────────────────────────────────────── 主流程

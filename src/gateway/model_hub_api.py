@@ -15,7 +15,7 @@ import time
 import uuid
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from ..model_hub import discovery as _discovery
@@ -24,6 +24,7 @@ from ..model_hub.service import (PROTOCOLS, BindingInvalidError,
                                  ModelHubError, ModelHubService,
                                  provider_defaults)
 from .account_context import AccountContext, require_account_principal
+from .idempotency import idempotent_response
 from .space_guard import (own_bot_ids, require_agent_admin,
                           require_agent_read, require_existing_space,
                           require_owner_admin, space_bot_ids_owned)
@@ -515,12 +516,17 @@ def list_providers(space_id: Optional[str] = Query(default=None, max_length=200)
 
 
 @router.post("/api/v2/model-hub/providers", status_code=201)
-def create_provider(body: ProviderCreate, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+def create_provider(body: ProviderCreate, context: AccountContext = Depends(require_account_principal), idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")) -> Dict[str, Any]:
+    """建 Provider（Idempotency-Key 同键同体只建一个；密钥指纹只入 sha256）。"""
     require_owner_admin(context)
-    try:
-        return get_service().create_provider(**body.model_dump())
-    except ModelHubError as exc:
-        raise _err(exc)
+    def _do():
+        try:
+            return get_service().create_provider(**body.model_dump())
+        except ModelHubError as exc:
+            raise _err(exc)
+    return idempotent_response(
+        context.principal, idempotency_key, "POST",
+        "/api/v2/model-hub/providers", body.model_dump(), 201, _do)
 
 
 @router.get("/api/v2/model-hub/providers/{provider_id}")
@@ -587,16 +593,21 @@ def delete_provider(provider_id: str, context: AccountContext = Depends(require_
 
 
 @router.post("/api/v2/model-hub/providers/{provider_id}/accounts", status_code=201)
-def create_account(provider_id: str, body: AccountCreate, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+def create_account(provider_id: str, body: AccountCreate, context: AccountContext = Depends(require_account_principal), idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")) -> Dict[str, Any]:
+    """建 Provider 账号（Idempotency-Key 同键同体只建一个；密钥指纹只入 sha256）。"""
     require_owner_admin(context)
-    try:
-        return get_service().create_account(provider_id, body.label,
-                                            api_key=body.api_key,
-                                            space_id=body.space_id,
-                                            company_id=body.company_id,
-                                            agent_id=body.agent_id)
-    except ModelHubError as exc:
-        raise _err(exc)
+    def _do():
+        try:
+            return get_service().create_account(
+                provider_id, body.label, api_key=body.api_key,
+                space_id=body.space_id, company_id=body.company_id,
+                agent_id=body.agent_id)
+        except ModelHubError as exc:
+            raise _err(exc)
+    return idempotent_response(
+        context.principal, idempotency_key, "POST",
+        f"/api/v2/model-hub/providers/{provider_id}/accounts",
+        body.model_dump(), 201, _do)
 
 
 def _credential_for(svc: ModelHubService, provider: Dict[str, Any],
@@ -698,12 +709,18 @@ def list_provider_models(provider_id: str, context: AccountContext = Depends(req
 
 
 @router.post("/api/v2/model-hub/providers/{provider_id}/models", status_code=201)
-def create_model(provider_id: str, body: ModelCreate, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+def create_model(provider_id: str, body: ModelCreate, context: AccountContext = Depends(require_account_principal), idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")) -> Dict[str, Any]:
+    """建模型（Idempotency-Key 同键同体只建一个，回放原模型）。"""
     require_owner_admin(context)
-    try:
-        return get_service().create_model(provider_id, **body.model_dump())
-    except ModelHubError as exc:
-        raise _err(exc)
+    def _do():
+        try:
+            return get_service().create_model(provider_id, **body.model_dump())
+        except ModelHubError as exc:
+            raise _err(exc)
+    return idempotent_response(
+        context.principal, idempotency_key, "POST",
+        f"/api/v2/model-hub/providers/{provider_id}/models",
+        body.model_dump(), 201, _do)
 
 
 @router.patch("/api/v2/model-hub/models/{model_pk}")

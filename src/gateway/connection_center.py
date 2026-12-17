@@ -25,7 +25,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 from urllib.error import URLError
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from .account_context import (
@@ -42,6 +42,7 @@ from src.company_space import IsolationError
 from src.security.secret_store import SecretBackendUnavailable
 from .space_guard import effective_space_scope
 from .display import UserReadableHTTPException
+from .idempotency import idempotent_response
 
 router = APIRouter(prefix="/v1/connection-center", tags=["connection-center"])
 
@@ -334,7 +335,16 @@ class WordPressConnectIn(BaseModel):
 
 
 @router.post("/wordpress/connect")
-def wordpress_connect(body: WordPressConnectIn, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+def wordpress_connect(body: WordPressConnectIn, context: AccountContext = Depends(require_account_principal), idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")) -> Dict[str, Any]:
+    """连接 wordpress（Idempotency-Key 同键同体回放，不重复校验/写凭证/审计；
+    密钥指纹只入 sha256）。"""
+    return idempotent_response(
+        context.principal, idempotency_key, "POST",
+        "/v1/connection-center/wordpress/connect", body.model_dump(), 200,
+        lambda: _wordpress_connect_once(body, context))
+
+
+def _wordpress_connect_once(body: WordPressConnectIn, context: AccountContext):
     # R5-15（C-0469）：建连失败不再漏成 500。connect 是存凭据操作（validator
     # 为显式可选参数，默认不做网络校验），此处只映射异常，不新增网络校验。
     _guard_member_connect(context, body.space_id, "wordpress")
@@ -362,7 +372,16 @@ class NotionConnectIn(BaseModel):
 
 
 @router.post("/notion/connect")
-def notion_connect(body: NotionConnectIn, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+def notion_connect(body: NotionConnectIn, context: AccountContext = Depends(require_account_principal), idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")) -> Dict[str, Any]:
+    """连接 notion（Idempotency-Key 同键同体回放，不重复校验/写凭证/审计；
+    密钥指纹只入 sha256）。"""
+    return idempotent_response(
+        context.principal, idempotency_key, "POST",
+        "/v1/connection-center/notion/connect", body.model_dump(), 200,
+        lambda: _notion_connect_once(body, context))
+
+
+def _notion_connect_once(body: NotionConnectIn, context: AccountContext):
     """连 Notion：存内部 Integration 的 secret token（API Key 型，不走 OAuth）。
 
     提交时默认 validator 走适配器 connect()（GET users/me）实测：
@@ -398,7 +417,16 @@ class SlackConnectIn(BaseModel):
 
 
 @router.post("/slack/connect")
-def slack_connect(body: SlackConnectIn, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+def slack_connect(body: SlackConnectIn, context: AccountContext = Depends(require_account_principal), idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")) -> Dict[str, Any]:
+    """连接 slack（Idempotency-Key 同键同体回放，不重复校验/写凭证/审计；
+    密钥指纹只入 sha256）。"""
+    return idempotent_response(
+        context.principal, idempotency_key, "POST",
+        "/v1/connection-center/slack/connect", body.model_dump(), 200,
+        lambda: _slack_connect_once(body, context))
+
+
+def _slack_connect_once(body: SlackConnectIn, context: AccountContext):
     # Step 1 Slack 小建造（2026-12-02）：Bot Token + Signing Secret 连接，
     # 不走 OAuth、不走环境变量，凭据进 vault connctr/slack；校验失败
     # （空 Token / 非 xoxb- 开头 / 空 Signing Secret）报 400，不再漏成 500。

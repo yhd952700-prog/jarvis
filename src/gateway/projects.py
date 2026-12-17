@@ -46,6 +46,7 @@ from ..common.data_paths import resolve_store_path
 from ..common.input_guard import normalize_required_name, reject_unsafe_text
 from ..kernels.identity import _accounts
 from .account_context import deny
+from .idempotency import idempotent_response
 from .policy import principal_may_write, require_bearer_payload
 
 logger = logging.getLogger(__name__)
@@ -543,8 +544,17 @@ class ProjectCreateRequest(BaseModel):
 def create_project(
     req: ProjectCreateRequest,
     viewer: Any = Depends(_projects_viewer),
+    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> Dict[str, Any]:
-    """人类主权创建一个项目（容器），归属固定为令牌主体。"""
+    """人类主权创建一个项目（容器），归属固定为令牌主体。
+    Idempotency-Key 同键同体回放原项目；无键同名仍 409。"""
+    return idempotent_response(
+        viewer.principal, idempotency_key, "POST", "/v1/projects",
+        req.model_dump(), 200,
+        lambda: _create_project_once(req, viewer))
+
+
+def _create_project_once(req: ProjectCreateRequest, viewer: Any) -> Dict[str, Any]:
     # R5-1: projects are shared/global state -- a viewer (read-only
     # scopes only) may not create them.
     if not principal_may_write(viewer.principal):
