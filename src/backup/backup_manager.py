@@ -188,6 +188,27 @@ def _is_sqlite_sidecar(path: Path) -> bool:
     return False
 
 
+def safe_join(root: Path, rel: str) -> Path:
+    """把归档内相对路径钉在 ``root`` 内，拒绝路径穿越。
+
+    归档是不可信输入（可能被篡改/来自别机）：``../``、绝对路径、盘符
+    路径都必须在写盘前拒绝，否则一份坏包能把文件写到数据目录之外。
+    返回未解析的拼接路径（保留符号链接语义给调用方），但用 resolve
+    校验最终落点仍在 root 内（挡符号链接组件逃逸）。
+    """
+    raw = str(rel or "").replace("\\", "/")
+    if not raw or raw.startswith("/") or ":" in raw.split("/")[0]:
+        raise ValueError(f"backup entry path escapes target: {rel!r}")
+    parts = [seg for seg in raw.split("/") if seg not in ("", ".")]
+    if not parts or any(seg == ".." for seg in parts):
+        raise ValueError(f"backup entry path escapes target: {rel!r}")
+    root_resolved = Path(root).resolve()
+    candidate = root_resolved.joinpath(*parts)
+    if candidate != root_resolved and root_resolved not in candidate.parents:
+        raise ValueError(f"backup entry path escapes target: {rel!r}")
+    return Path(root).joinpath(*parts)
+
+
 #: 模型 Key 材料：**永不进入任何备份包**（2026-11-15 起的规矩「备份不带 Key，
 #: 换电脑重新填」）。走查时按文件名直接跳过——不管它在哪个目录、加密与否。
 #: ``model_config.key`` 是模型主密钥（能解开全部 ``api_key_enc``）；
@@ -197,7 +218,8 @@ def _is_sqlite_sidecar(path: Path) -> bool:
 #: 一旦与 KEK 同包，等于明文随备份走——KEK 永不入包，密文失去 KEK
 #: 只是不可解的随机字节。
 _NEVER_ARCHIVE_BASENAMES = frozenset(
-    {"model_config.key", "model_registry.sqlite3", "master.key", "master.kek"}
+    {"model_config.key", "model_registry.sqlite3", "master.key", "master.kek",
+     "backup.key"}
 )
 
 
@@ -1028,6 +1050,7 @@ class BackupManager:
             "size_bytes": len(content),
             "modified": path.stat().st_mtime,
             "sqlite": is_sqlite,
+            "sha256": hashlib.sha256(content).hexdigest(),
         }
         if marker is not None:
             entry["machine_bound"] = marker
@@ -1434,6 +1457,8 @@ class BackupManager:
             w(js(stat.st_mtime))
             w(', "sqlite": ')
             w("true" if is_sqlite else "false")
+            w(', "sha256": ')
+            w(js(digest.hexdigest()))
             if marker is not None:
                 w(', "machine_bound": ')
                 w(js(marker))
@@ -1648,6 +1673,29 @@ class BackupManager:
             total_files = 0
             total_bytes = 0
 
+            # 先全量预检（路径穿越 + base64/size/sha256），再重包、再写：
+            # 坏包在写第一个文件之前就被拒，绝不半恢复。
+            for source in sources_to_restore:
+                source_data = backup_data.get("data", {}).get(source.value)
+                if not (isinstance(source_data, dict) and source_data.get("exists")):
+                    continue
+                if source_data.get("type") == "file":
+                    if not source_data.get("from_parent"):
+                        self._validate_file_entry(source_data)
+                elif source_data.get("type") == "directory":
+                    probe_root = (
+                        Path(target_dir) / source.value
+                        if target_dir is not None
+                        else (self.source_paths.get(source) or Path("."))
+                    )
+                    for rel_path, file_info in (
+                        source_data.get("files") or {}
+                    ).items():
+                        safe_join(probe_root, str(rel_path))
+                        if isinstance(file_info, dict) and not file_info.get(
+                            "deleted"
+                        ) and not file_info.get("from_parent"):
+                            self._validate_file_entry(file_info)
             # 先完成全部密钥重包，再写任何文件：目标机 DPAPI 不可用时在这里
             # 失败，目标目录保持原样（不覆盖已有文件）。
             for source in sources_to_restore:
@@ -1689,7 +1737,7 @@ class BackupManager:
                 elif source_data.get("type") == "directory":
                     files = source_data.get("files", {})
                     for rel_path, file_info in files.items():
-                        file_target = target / rel_path
+                        file_target = safe_join(target, str(rel_path))
                         # 增量删除条目：删目标文件（父备份恢复出的旧版）。
                         if isinstance(file_info, dict) and file_info.get(
                             "deleted"
@@ -1762,6 +1810,7 @@ class BackupManager:
         updated.pop("content", None)
         updated["content_b64"] = base64.b64encode(wrapped).decode("ascii")
         updated["size_bytes"] = len(wrapped)
+        updated["sha256"] = hashlib.sha256(wrapped).hexdigest()
         return updated
 
     @staticmethod
@@ -1773,13 +1822,41 @@ class BackupManager:
         ``content_b64``.
         """
         if "content_b64" in entry and entry["content_b64"] is not None:
-            return base64.b64decode(entry["content_b64"])
+            try:
+                return base64.b64decode(entry["content_b64"], validate=True)
+            except (ValueError, TypeError) as exc:
+                raise ValueError(
+                    "backup entry content_b64 is not valid base64; "
+                    "archive is corrupted, refusing to restore"
+                ) from exc
         if "content" in entry:
             return str(entry.get("content") or "").encode("utf-8")
         raise ValueError(
             "backup entry carries neither content_b64 nor content; refusing "
             "to restore a file whose bytes are unknown"
         )
+
+    @staticmethod
+    def _validate_file_entry(entry: Dict[str, Any]) -> bytes:
+        """解码并核对 size/sha256（有则必核），返回字节。
+
+        旧归档条目可能没有 sha256：只核 size（若有）；新归档逐文件带
+        sha256，篡改/截断在写盘前被发现，而不是写一半才发现。
+        """
+        raw = BackupManager._decode_file_entry(entry)
+        size = entry.get("size_bytes")
+        if size is not None and int(size) != len(raw):
+            raise ValueError(
+                "backup entry size mismatch "
+                f"({len(raw)} != {size}); archive is corrupted"
+            )
+        digest = entry.get("sha256")
+        if digest and hashlib.sha256(raw).hexdigest() != str(digest):
+            raise ValueError(
+                "backup entry sha256 mismatch; archive is corrupted "
+                "or tampered, refusing to restore"
+            )
+        return raw
 
     @staticmethod
     def _write_restored_file(
@@ -1795,7 +1872,7 @@ class BackupManager:
         pre-restore DB would be replayed against the restored file and corrupt
         it, which is exactly the failure a backup is supposed to undo.
         """
-        raw = BackupManager._decode_file_entry(entry)
+        raw = BackupManager._validate_file_entry(entry)
         target.parent.mkdir(parents=True, exist_ok=True)
         tmp = target.with_name(target.name + ".restore-tmp")
         try:
