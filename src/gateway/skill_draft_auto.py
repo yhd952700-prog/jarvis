@@ -23,6 +23,14 @@
 * 去重三道：同一来源事件（event_type+source_id）任一状态不重提；
   同 slug/同名已拒绝或已批准不重提（Hughes 拒过的不自动塞回）；
   待审同名/slug 返回已有草稿。模块锁串行 check+produce 防并发双卡。
+* 跨源合并（agent 节点流程：目标复盘与工作流复盘同一份工作）：
+  不同来源种类（goal/team_task/workflow_run）之间，关联源 id
+  相交（工作流步骤 outputs 的 goal_id）或证据指纹共享达到较小
+  集合一半时，只保留一份草稿，第二来源并入既有草稿
+  review_merged_sources（指纹/关联 id 取并集），绝不改其
+  status/enabled/approval——blocked 仍不可批、已拒绝不复活、
+  未批准不生效。合并写失败 fail-open，不占限频额度。同源同
+  证据沿用既有去重/限频口径，不在此合并。
 * 限频按落盘 metadata ``auto_produced_at`` 计数（重启不丢）：
   每提交者默认 3/小时、全局默认 10/小时，env 可调并钳制。
 * blocked（D 级/风险命中）照进待审队列标 blocked、不建审批卡
@@ -36,9 +44,10 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
+import re
 import threading
 import time
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -76,6 +85,11 @@ _SOURCE_KIND_BY_EVENT = {
 _MIN_LINES = 2
 _MIN_SINGLE_LINE_CHARS = 120
 _RATE_WINDOW_SECONDS = 3600
+#: 证据指纹：归一化后短于此的载荷不入指纹（防泛化短句误合并）。
+_MIN_EVIDENCE_CHARS = 12
+_MAX_FINGERPRINTS = 40
+_MAX_MERGED_SOURCES = 10
+_NON_WORD_RE = re.compile(r"[^\w]+", re.UNICODE)
 
 _LOCK = threading.Lock()
 
@@ -112,6 +126,110 @@ def _source_key(event_type: str, source_id: str) -> str:
     return hashlib.sha256(
         f"{event_type}|{source_id}".encode("utf-8")
     ).hexdigest()[:24]
+
+
+def evidence_fingerprints(texts: Any) -> List[str]:
+    """原始证据载荷 → 归一化指纹列表（去重保序，短泛化文本不入）。
+
+    归一化：casefold + 去全部空白/标点——同一证据在目标复盘
+    （评估摘要/子任务 result）与工作流复盘（步骤 summary）里
+    标点/空格差异不影响命中；改写过的文本指纹不同，靠关联源
+    id（goal_id）那一路兜底。
+    """
+    fingerprints: List[str] = []
+    if not isinstance(texts, (list, tuple)):
+        return fingerprints
+    for text in texts:
+        normalized = _NON_WORD_RE.sub("", str(text or "").casefold())
+        normalized = normalized.replace("_", "")
+        if len(normalized) < _MIN_EVIDENCE_CHARS:
+            continue
+        fingerprint = hashlib.sha256(
+            normalized.encode("utf-8")).hexdigest()[:24]
+        if fingerprint not in fingerprints:
+            fingerprints.append(fingerprint)
+        if len(fingerprints) >= _MAX_FINGERPRINTS:
+            break
+    return fingerprints
+
+
+def _evidence_key(fingerprints: List[str]) -> str:
+    if not fingerprints:
+        return ""
+    return hashlib.sha256(
+        "|".join(sorted(fingerprints)).encode("utf-8")).hexdigest()[:24]
+
+
+def _clean_id_list(values: Any) -> List[str]:
+    cleaned: List[str] = []
+    if isinstance(values, (list, tuple)):
+        for value in values:
+            text = str(value or "").strip()
+            if text and text not in cleaned:
+                cleaned.append(text)
+    return cleaned[:20]
+
+
+def _prior_kind(metadata: Dict[str, Any]) -> str:
+    return (str(metadata.get("review_source_kind") or "")
+            or _SOURCE_KIND_BY_EVENT.get(
+                str(metadata.get("auto_event") or ""), ""))
+
+
+def _merge_cross_source(
+    store: Any,
+    record: Dict[str, Any],
+    *,
+    this_kind: str,
+    source_id: str,
+    outcome: str,
+    occurred_at: str,
+    fingerprints: List[str],
+    linked_ids: List[str],
+) -> Dict[str, Any]:
+    """把第二来源并入既有草稿 metadata；fail-open，绝不改审核态。
+
+    只写 review_merged_sources / 指纹并集 / 关联 id 并集，不碰
+    status/enabled/approval_id/validation_status——blocked 仍
+    不可批、已拒绝不复活、未批准不生效。写失败只记日志，
+    返回原 record（去重结论不变，主任务不受影响）。
+    """
+    metadata = dict(record.get("metadata") or {})
+    merged = [m for m in (metadata.get("review_merged_sources") or [])
+              if isinstance(m, dict)]
+    entry = {
+        "kind": this_kind,
+        "source_id": source_id,
+        "outcome": outcome,
+        "occurred_at": occurred_at,
+        "evidence_key": _evidence_key(fingerprints),
+    }
+    if not any(m.get("kind") == this_kind
+               and m.get("source_id") == source_id for m in merged):
+        merged.append(entry)
+    merged = merged[-_MAX_MERGED_SOURCES:]
+    prior_fps = _clean_id_list(metadata.get("review_evidence_fingerprints"))
+    union_fps = list(dict.fromkeys([*prior_fps, *fingerprints]))
+    union_fps = union_fps[:_MAX_FINGERPRINTS]
+    prior_linked = _clean_id_list(metadata.get("review_linked_source_ids"))
+    union_linked = _clean_id_list([*prior_linked, *linked_ids,
+                                   *([source_id] if source_id else [])])
+    updates = {
+        "review_merged_sources": merged,
+        "review_evidence_fingerprints": union_fps,
+        "review_evidence_key": _evidence_key(union_fps),
+        "review_linked_source_ids": union_linked,
+    }
+    try:
+        updated = store.set_metadata(str(record.get("id") or ""), updates)
+        if isinstance(updated, dict) and updated.get("id"):
+            return updated
+    except Exception:  # noqa: BLE001 - 合并留痕失败不影响主任务
+        logger.warning(
+            "skill_draft_auto cross-source merge write failed "
+            "(skill=%s kind=%s source=%s)",
+            record.get("id"), this_kind, source_id, exc_info=True)
+    return record
 
 
 def _outcome(status: str, reason: str = "", record: Any = None) -> Dict[str, Any]:
@@ -187,6 +305,24 @@ def on_skill_draft_event(
             draft["employee_id"] = employee_id
         source_key = _source_key(event, source_id)
         current = float(now if now is not None else time.time())
+        # 跨源合并准备：证据原文只在内存里转指纹，落盘只有指纹/键；
+        # 调用方伪造的指纹/合并记录一律丢弃，只认本漏斗计算与写入。
+        extra = dict(extra_metadata or {})
+        evidence_texts = extra.pop("review_evidence_texts", None)
+        extra.pop("review_evidence_fingerprints", None)
+        extra.pop("review_evidence_key", None)
+        extra.pop("review_merged_sources", None)
+        fingerprints = evidence_fingerprints(evidence_texts)
+        linked_ids = _clean_id_list(extra.get("review_linked_source_ids"))
+        if linked_ids:
+            extra["review_linked_source_ids"] = linked_ids
+        else:
+            extra.pop("review_linked_source_ids", None)
+        if fingerprints:
+            extra["review_evidence_fingerprints"] = fingerprints
+            extra["review_evidence_key"] = _evidence_key(fingerprints)
+        this_kind = (str(extra.get("review_source_kind") or "")
+                     or _SOURCE_KIND_BY_EVENT.get(event, ""))
 
         with _LOCK:
             records = store.list_records()
@@ -200,14 +336,8 @@ def on_skill_draft_event(
                     return _outcome("deduped", "same source event", record)
                 # 去重一之二：同一来源同族事件已产出（如 goal_completed
                 # 旧草稿 vs 复盘接线后的 retrospective_completed）。
+                prior_kind = _prior_kind(metadata)
                 if source_id and metadata.get("auto_source_id") == source_id:
-                    prior_kind = (
-                        metadata.get("review_source_kind")
-                        or _SOURCE_KIND_BY_EVENT.get(
-                            str(metadata.get("auto_event") or ""), ""))
-                    this_kind = (
-                        (extra_metadata or {}).get("review_source_kind")
-                        or _SOURCE_KIND_BY_EVENT.get(event, ""))
                     if prior_kind and prior_kind == this_kind:
                         return _outcome(
                             "deduped",
@@ -215,6 +345,72 @@ def on_skill_draft_event(
                             f"{metadata.get('auto_event')}",
                             record,
                         )
+                # 跨源合并：不同来源种类 + （关联源 id 相交 或 证据
+                # 指纹共享过半）= 同一份工作的两份复盘，只留一份，
+                # 第二来源并入既有草稿（不改审核态、不占限频）。
+                if (this_kind and prior_kind and prior_kind != this_kind
+                        and metadata.get("status")
+                        in ("draft", "rejected", "approved", "blocked")):
+                    prior_ids = {
+                        str(metadata.get("auto_source_id") or ""),
+                        str(metadata.get("review_source_id") or ""),
+                    } - {""}
+                    prior_linked = set(_clean_id_list(
+                        metadata.get("review_linked_source_ids")))
+                    prior_linked |= {
+                        str(m.get("source_id") or "")
+                        for m in (metadata.get("review_merged_sources")
+                                  or [])
+                        if isinstance(m, dict)
+                    } - {""}
+                    linked_hit = bool(
+                        (set(linked_ids) & (prior_ids | prior_linked))
+                        or (({source_id} - {""}) & prior_linked))
+                    prior_fps = set(_clean_id_list(
+                        metadata.get("review_evidence_fingerprints")))
+                    shared = len(set(fingerprints) & prior_fps)
+                    # 指纹门槛从严：共享 ≥2 条，或较小集合被全包含
+                    # （agent 节点单 summary ⊆ 目标证据集）。只共享
+                    # 一条泛化错误、两边各有其他证据时不误合并。
+                    fingerprint_hit = bool(
+                        shared and fingerprints and prior_fps
+                        and (shared >= 2
+                             or shared == min(len(fingerprints),
+                                              len(prior_fps))))
+                    if linked_hit or fingerprint_hit:
+                        merged_record = _merge_cross_source(
+                            store, record,
+                            this_kind=this_kind,
+                            source_id=source_id,
+                            outcome=str(extra.get("review_outcome")
+                                        or normalized_status),
+                            occurred_at=str(
+                                extra.get("review_occurred_at") or ""),
+                            fingerprints=fingerprints,
+                            linked_ids=linked_ids,
+                        )
+                        _audit({
+                            "event":
+                                "skill_draft_auto_merged_cross_source",
+                            "skill_id": record.get("id"),
+                            "actor": submitted_by,
+                            "trigger_event": event,
+                            "source_id": source_id,
+                            "review_source_kind": this_kind,
+                            "merged_into_kind": prior_kind,
+                            "match": ("linked_source" if linked_hit
+                                      else "evidence_fingerprint"),
+                            "shared_fingerprints": shared,
+                        })
+                        result = _outcome(
+                            "deduped",
+                            "cross-source same evidence merged into "
+                            f"{prior_kind} draft",
+                            merged_record,
+                        )
+                        result["merged"] = True
+                        result["merged_into_kind"] = prior_kind
+                        return result
                 same = (
                     str(metadata.get("slug") or "") == draft["slug"]
                     or str(record.get("name") or "").casefold()
@@ -268,7 +464,7 @@ def on_skill_draft_event(
                 owner_account_id=owner_account_id,
                 approval_store=approval_store,
                 extra_metadata={
-                    **(extra_metadata or {}),
+                    **extra,
                     "auto_trigger": True,
                     "auto_event": event,
                     "auto_source_id": source_id,
@@ -313,5 +509,6 @@ __all__ = [
     "GLOBAL_MAX_PER_HOUR_ENV",
     "MAX_PER_HOUR_ENV",
     "auto_enabled",
+    "evidence_fingerprints",
     "on_skill_draft_event",
 ]

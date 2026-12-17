@@ -32,6 +32,12 @@ retrospective_completed 事件——校验（Hermes/分级/风险扫描）、
 * 来源可追溯：metadata 带 review_source_kind/id、review_outcome、
   review_employee_id、review_occurred_at（目标终态时间）、
   review_task_ids、评估 outcome 与子任务成败计数。
+* 跨源合并（agent 节点流程：目标复盘与工作流复盘是同一份工作）：
+  组装器另收集原始证据载荷 review_evidence_texts（auto 漏斗归一化
+  哈希成指纹落盘，原文不重复存）与关联源 id
+  review_linked_source_ids（工作流步骤 outputs 的 goal_id）；
+  同证据/同关联目标只产一份，第二来源并入既有草稿
+  review_merged_sources（见 skill_draft_auto）。
 """
 
 from __future__ import annotations
@@ -113,21 +119,27 @@ def build_goal_retrospective(
         outcome = "succeeded"
 
     evidence: List[str] = []
+    # 原始证据载荷（跨源指纹用；验证结论等短泛化文本不入，
+    # 防「verified」这类词把无关复盘误合并）。
+    evidence_texts: List[str] = []
     summary = _clip(evaluation.get("summary"))
     if summary:
         evidence.append(f"评估摘要：{summary}")
+        evidence_texts.append(summary)
     for task in done:
         result = _clip(task.get("result"))
         if result:
             evidence.append(
                 f"成功做法（子任务「{_text(task.get('name')) or '未命名'}」）："
                 f"{result}")
+            evidence_texts.append(result)
     for task in failed:
         error = _clip(task.get("error"))
         if error:
             evidence.append(
                 f"失败教训（子任务「{_text(task.get('name')) or '未命名'}」）："
                 f"{error}——下次同类任务先避开这个失败点，再动手。")
+            evidence_texts.append(error)
     for task in tasks:
         verification = _text(task.get("verification"))
         if verification:
@@ -161,6 +173,7 @@ def build_goal_retrospective(
         "evaluation_outcome": eval_outcome,
         "completed_task_count": len(done),
         "failed_task_count": len(failed),
+        "evidence_texts": evidence_texts,
     }
 
 
@@ -206,6 +219,7 @@ def on_goal_retrospective(
                 "review_completed_task_count":
                     review["completed_task_count"],
                 "review_failed_task_count": review["failed_task_count"],
+                "review_evidence_texts": review["evidence_texts"],
             },
         )
     except Exception as exc:  # noqa: BLE001 - 复盘不拖垮目标终态
@@ -259,6 +273,7 @@ def on_team_task_failure_retrospective(
                 "review_employee_id": employee_id,
                 "review_occurred_at": _iso(time.time()),
                 "review_task_ids": [task_id] if task_id else [],
+                "review_evidence_texts": [error],
             },
         )
     except Exception as exc:  # noqa: BLE001 - 复盘不拖垮派活
@@ -317,12 +332,23 @@ def build_workflow_retrospective(
         outcome = "succeeded"
 
     evidence: List[str] = []
+    evidence_texts: List[str] = []
+    # agent/task 节点步骤 outputs 带 goal_id：与目标复盘的跨源关联键
+    # （同一目标在流程里跑完，目标复盘与流程复盘只产一份）。
+    goal_ids: List[str] = []
+    for step in step_rows:
+        outputs = step.get("outputs")
+        if isinstance(outputs, dict):
+            goal_id = _text(outputs.get("goal_id"))
+            if goal_id and goal_id not in goal_ids:
+                goal_ids.append(goal_id)
     for step in done:
         text = _step_evidence_text(step)
         if text:
             evidence.append(
                 f"成功做法（步骤「{_text(step.get('name')) or _text(step.get('node_id')) or '未命名'}」）："
                 f"{text}")
+            evidence_texts.append(text)
     seen_errors = set()
     for step in bad:
         error = _clip(step.get("error"))
@@ -331,11 +357,13 @@ def build_workflow_retrospective(
             evidence.append(
                 f"失败教训（步骤「{_text(step.get('name')) or _text(step.get('node_id')) or '未命名'}」）："
                 f"{error}——下次同类流程先避开这个失败点，再动手。")
+            evidence_texts.append(error)
     run_error = _clip(run.get("error"))
     if run_error and run_error not in seen_errors:
         evidence.append(
             f"失败教训（运行终态）：{run_error}"
             "——下次同类流程先避开这个失败点，再动手。")
+        evidence_texts.append(run_error)
     if not evidence:
         return None
 
@@ -358,6 +386,8 @@ def build_workflow_retrospective(
                      if _text(s.get("step_id"))][:20],
         "completed_step_count": len(done),
         "failed_step_count": len(bad),
+        "evidence_texts": evidence_texts,
+        "goal_ids": goal_ids[:20],
     }
 
 
@@ -410,6 +440,8 @@ def on_workflow_run_retrospective(
                 "review_completed_step_count":
                     review["completed_step_count"],
                 "review_failed_step_count": review["failed_step_count"],
+                "review_evidence_texts": review["evidence_texts"],
+                "review_linked_source_ids": review["goal_ids"],
             },
         )
     except Exception as exc:  # noqa: BLE001 - 复盘不拖垮工作流终态

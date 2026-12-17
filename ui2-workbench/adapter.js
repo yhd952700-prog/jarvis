@@ -1016,6 +1016,14 @@
         ? m.review_completed_step_count : m.review_completed_task_count),
       reviewFailedCount: (m.review_failed_step_count != null
         ? m.review_failed_step_count : m.review_failed_task_count),
+      /* 跨源合并的第二来源（同证据只一份草稿，来源并入不丢） */
+      reviewMergedSources: Array.isArray(m.review_merged_sources)
+        ? m.review_merged_sources.filter(function (s) {
+            return s && (s.kind || s.source_id);
+          }).map(function (s) {
+            return String(s.kind || "") + ":" + String(s.source_id || "");
+          })
+        : [],
       contentPreview: String(r.content_preview || ""),
       contentTruncated: !!r.content_truncated,
       createdAt: String(r.created_at || "")
