@@ -109,6 +109,9 @@ class MemoryItem:
     user_id: str = "default"
     session_id: Optional[str] = None
     agent_id: Optional[str] = None
+    #: P0 Space 归属：None/'' = global_legacy（不属于任何 Space）；
+    #: 非空 = 只属于该 Space，检索带 space_id 时跨 Space 不可见。
+    space_id: Optional[str] = None
 
     def to_mem0_format(self) -> Dict[str, Any]:
         """Convert to Mem0-compatible format"""
@@ -123,6 +126,7 @@ class MemoryItem:
                 "user_id": self.user_id,
                 "session_id": self.session_id,
                 "agent_id": self.agent_id,
+                "space_id": self.space_id or "",
                 "created_at": self.created_at.isoformat(),
                 "updated_at": self.updated_at.isoformat(),
                 "access_count": self.access_count,
@@ -139,7 +143,7 @@ class MemoryItem:
             tier=MemoryTier(meta.get("tier", "semantic")),
             metadata={k: v for k, v in meta.items() if k not in (
                 "tier", "importance", "tags", "user_id", "session_id", "agent_id",
-                "created_at", "updated_at", "access_count"
+                "space_id", "created_at", "updated_at", "access_count"
             )},
             importance=meta.get("importance", 0.5),
             tags=meta.get("tags", []),
@@ -148,6 +152,7 @@ class MemoryItem:
             user_id=meta.get("user_id") or result.get("user_id") or "default",
             session_id=meta.get("session_id"),
             agent_id=meta.get("agent_id") or result.get("agent_id"),
+            space_id=(meta.get("space_id") or result.get("space_id") or None),
             access_count=meta.get("access_count", 0),
         )
 
@@ -166,12 +171,14 @@ class MemoryBackend(ABC):
         user_id: str = "default",
         limit: int = 10,
         tier: Optional[MemoryTier] = None,
-        filters: Optional[Dict[str, Any]] = None
+        filters: Optional[Dict[str, Any]] = None,
+        space_id: Optional[str] = None
     ) -> List[MemoryItem]:
         pass
 
     @abstractmethod
-    def get(self, memory_id: str, user_id: str = "default") -> Optional[MemoryItem]:
+    def get(self, memory_id: str, user_id: str = "default",
+            space_id: Optional[str] = None) -> Optional[MemoryItem]:
         pass
 
     @abstractmethod
@@ -179,7 +186,8 @@ class MemoryBackend(ABC):
         pass
 
     @abstractmethod
-    def delete(self, memory_id: str, user_id: str = "default") -> bool:
+    def delete(self, memory_id: str, user_id: str = "default",
+               space_id: Optional[str] = None) -> bool:
         pass
 
     @abstractmethod
@@ -187,9 +195,18 @@ class MemoryBackend(ABC):
         self,
         user_id: str = "default",
         tier: Optional[MemoryTier] = None,
-        limit: int = 100
+        limit: int = 100,
+        space_id: Optional[str] = None
     ) -> List[MemoryItem]:
         pass
+
+
+def _space_matches(item: MemoryItem, space_id: Optional[str]) -> bool:
+    """space_id=None 不过滤（旧口径）；给定时须精确相等，
+    global_legacy（None/''）不进任何 Space，fail-closed。"""
+    if space_id is None:
+        return True
+    return (item.space_id or "") == str(space_id)
 
 
 class Mem0Backend(MemoryBackend):
@@ -334,7 +351,8 @@ class Mem0Backend(MemoryBackend):
         user_id: str = "default",
         limit: int = 10,
         tier: Optional[MemoryTier] = None,
-        filters: Optional[Dict[str, Any]] = None
+        filters: Optional[Dict[str, Any]] = None,
+        space_id: Optional[str] = None
     ) -> List[MemoryItem]:
         """Search memories with optional tier filtering"""
         # 作用域只能走 filters（2.2.1 拒绝顶层 user_id）；本层 user_id
@@ -343,6 +361,10 @@ class Mem0Backend(MemoryBackend):
         search_filters["user_id"] = user_id
         if tier:
             search_filters["tier"] = tier.value
+        if space_id is not None:
+            # 写入时 space_id 进 metadata；上游是否按 metadata 过滤
+            # 不作假设，结果再做精确后过滤 fail-closed。
+            search_filters["space_id"] = str(space_id)
 
         results = self._memory.search(
             query=query,
@@ -353,11 +375,14 @@ class Mem0Backend(MemoryBackend):
         items = []
         for r in results.get("results", []):
             item = MemoryItem.from_mem0_result(r)
+            if not _space_matches(item, space_id):
+                continue
             item.access_count += 1
             items.append(item)
         return items
 
-    def get(self, memory_id: str, user_id: str = "default") -> Optional[MemoryItem]:
+    def get(self, memory_id: str, user_id: str = "default",
+            space_id: Optional[str] = None) -> Optional[MemoryItem]:
         """Get specific memory by ID（2.2.1 get 只收 memory_id）。
 
         上游按 id 直取不带作用域，本层核对归属：结果里 user_id
@@ -369,7 +394,10 @@ class Mem0Backend(MemoryBackend):
         owner = result.get("user_id") or (result.get("metadata") or {}).get("user_id")
         if owner is not None and owner != user_id:
             return None
-        return MemoryItem.from_mem0_result(result)
+        item = MemoryItem.from_mem0_result(result)
+        if not _space_matches(item, space_id):
+            return None
+        return item
 
     def update(self, item: MemoryItem) -> bool:
         """Update existing memory (Mem0 uses add with same ID for upsert)"""
@@ -380,14 +408,15 @@ class Mem0Backend(MemoryBackend):
         except Exception:
             return False
 
-    def delete(self, memory_id: str, user_id: str = "default") -> bool:
+    def delete(self, memory_id: str, user_id: str = "default",
+               space_id: Optional[str] = None) -> bool:
         """Delete memory by ID（2.2.1 delete 只收 memory_id）。
 
         上游无作用域参数，先用 get 核归属再删，防凭 id 跨用户删；
         不存在/不属于该 user_id 时返回 False 且不调用上游 delete。
         """
         try:
-            if self.get(memory_id, user_id) is None:
+            if self.get(memory_id, user_id, space_id=space_id) is None:
                 return False
             self._memory.delete(memory_id=memory_id)
             return True
@@ -398,16 +427,21 @@ class Mem0Backend(MemoryBackend):
         self,
         user_id: str = "default",
         tier: Optional[MemoryTier] = None,
-        limit: int = 100
+        limit: int = 100,
+        space_id: Optional[str] = None
     ) -> List[MemoryItem]:
         """Get all memories for user"""
         get_filters: dict[str, Any] = {"user_id": user_id}
         if tier:
             get_filters["tier"] = tier.value
+        if space_id is not None:
+            get_filters["space_id"] = str(space_id)
         results = self._memory.get_all(filters=get_filters, top_k=limit)
         items = []
         for r in results.get("results", []):
             item = MemoryItem.from_mem0_result(r)
+            if not _space_matches(item, space_id):
+                continue
             if tier is None or item.tier == tier:
                 items.append(item)
         return items
@@ -432,13 +466,16 @@ class InMemoryBackend(MemoryBackend):
         user_id: str = "default",
         limit: int = 10,
         tier: Optional[MemoryTier] = None,
-        filters: Optional[Dict[str, Any]] = None
+        filters: Optional[Dict[str, Any]] = None,
+        space_id: Optional[str] = None
     ) -> List[MemoryItem]:
         # Simple text search fallback
         results = []
         query_lower = query.lower()
         for item in self._store.values():
             if item.user_id != user_id:
+                continue
+            if not _space_matches(item, space_id):
                 continue
             if tier and item.tier != tier:
                 continue
@@ -447,9 +484,10 @@ class InMemoryBackend(MemoryBackend):
                 results.append(item)
         return results[:limit]
 
-    def get(self, memory_id: str, user_id: str = "default") -> Optional[MemoryItem]:
+    def get(self, memory_id: str, user_id: str = "default",
+            space_id: Optional[str] = None) -> Optional[MemoryItem]:
         item = self._store.get(memory_id)
-        if item and item.user_id == user_id:
+        if item and item.user_id == user_id and _space_matches(item, space_id):
             item.access_count += 1
             return item
         return None
@@ -462,9 +500,10 @@ class InMemoryBackend(MemoryBackend):
             return True
         return False
 
-    def delete(self, memory_id: str, user_id: str = "default") -> bool:
+    def delete(self, memory_id: str, user_id: str = "default",
+               space_id: Optional[str] = None) -> bool:
         item = self._store.get(memory_id)
-        if item and item.user_id == user_id:
+        if item and item.user_id == user_id and _space_matches(item, space_id):
             del self._store[memory_id]
             self._save_to_file()
             return True
@@ -493,6 +532,7 @@ class InMemoryBackend(MemoryBackend):
                 'user_id': item.user_id,
                 'session_id': item.session_id,
                 'agent_id': item.agent_id,
+                'space_id': item.space_id,
             })
 
         with open(persist_file, 'w', encoding='utf-8') as f:
@@ -523,6 +563,7 @@ class InMemoryBackend(MemoryBackend):
                         user_id=item_data.get('user_id', 'default'),
                         session_id=item_data.get('session_id'),
                         agent_id=item_data.get('agent_id'),
+                        space_id=item_data.get('space_id'),
                     )
                     self._store[item.id] = item
             except Exception as e:
@@ -532,11 +573,14 @@ class InMemoryBackend(MemoryBackend):
         self,
         user_id: str = "default",
         tier: Optional[MemoryTier] = None,
-        limit: int = 100
+        limit: int = 100,
+        space_id: Optional[str] = None
     ) -> List[MemoryItem]:
         results = []
         for item in self._store.values():
             if item.user_id != user_id:
+                continue
+            if not _space_matches(item, space_id):
                 continue
             if tier and item.tier != tier:
                 continue
@@ -555,9 +599,13 @@ class MemoryManager:
         backend: Optional[MemoryBackend] = None,
         user_id: str = "default",
         config: Optional[Dict[str, Any]] = None,
-        use_mem0: bool = False
+        use_mem0: bool = False,
+        space_id: Optional[str] = None
     ):
         self.user_id = user_id
+        #: 本 Manager 的 Space 上下文：写入默认带、检索默认按此过滤；
+        #: None = 旧账号级口径（global_legacy）。
+        self.space_id = space_id
         self.config = config or {}
 
         # mem0 默认关（影子试点另行开启）：不显式 use_mem0=True 就走
@@ -595,7 +643,8 @@ class MemoryManager:
         tags: Optional[List[str]] = None,
         metadata: Optional[Dict[str, Any]] = None,
         session_id: Optional[str] = None,
-        agent_id: Optional[str] = None
+        agent_id: Optional[str] = None,
+        space_id: Optional[str] = None
     ) -> str:
         """Store a memory item"""
         # Convert string tier to MemoryTier enum if needed
@@ -610,7 +659,8 @@ class MemoryManager:
             metadata=metadata or {},
             user_id=self.user_id,
             session_id=session_id,
-            agent_id=agent_id
+            agent_id=agent_id,
+            space_id=self.space_id if space_id is None else space_id
         )
         return self.backend.add(item)
 
@@ -620,7 +670,8 @@ class MemoryManager:
         query: str,
         tier: Optional[MemoryTier] = None,
         limit: int = 10,
-        filters: Optional[Dict[str, Any]] = None
+        filters: Optional[Dict[str, Any]] = None,
+        space_id: Optional[str] = None
     ) -> List[MemoryItem]:
         """Search and retrieve relevant memories"""
         return self.backend.search(
@@ -628,12 +679,13 @@ class MemoryManager:
             user_id=self.user_id,
             limit=limit,
             tier=tier,
-            filters=filters
+            filters=filters,
+            space_id=self.space_id if space_id is None else space_id
         )
 
     def get_memory(self, memory_id: str) -> Optional[MemoryItem]:
         """Retrieve specific memory by ID"""
-        return self.backend.get(memory_id, self.user_id)
+        return self.backend.get(memory_id, self.user_id, space_id=self.space_id)
 
     def update_memory(self, item: MemoryItem) -> bool:
         """Update existing memory"""
@@ -641,7 +693,7 @@ class MemoryManager:
 
     def forget(self, memory_id: str) -> bool:
         """Delete a memory"""
-        return self.backend.delete(memory_id, self.user_id)
+        return self.backend.delete(memory_id, self.user_id, space_id=self.space_id)
 
     def get_tier_memories(
         self,
@@ -649,7 +701,8 @@ class MemoryManager:
         limit: int = 100
     ) -> List[MemoryItem]:
         """Get all memories for a specific tier"""
-        return self.backend.get_all(user_id=self.user_id, tier=tier, limit=limit)
+        return self.backend.get_all(user_id=self.user_id, tier=tier, limit=limit,
+                                    space_id=self.space_id)
 
     def get_stats(self) -> Dict[str, Any]:
         """Get memory statistics across tiers"""
@@ -701,6 +754,7 @@ class MemoryManager:
                     "user_id": item.user_id,
                     "session_id": item.session_id,
                     "agent_id": item.agent_id,
+                    "space_id": item.space_id,
                     "created_at": item.created_at.isoformat(),
                     "updated_at": item.updated_at.isoformat(),
                     "access_count": item.access_count,
@@ -712,7 +766,8 @@ class MemoryManager:
 def create_memory_manager(
     user_id: str = "default",
     use_mem0: bool = False,
-    config: Optional[Dict[str, Any]] = None
+    config: Optional[Dict[str, Any]] = None,
+    space_id: Optional[str] = None
 ) -> MemoryManager:
     """Factory function to create configured MemoryManager.
 
@@ -723,7 +778,8 @@ def create_memory_manager(
         backend: MemoryBackend = Mem0Backend(config=config, user_id=user_id)
     else:
         backend = InMemoryBackend(user_id=user_id)
-    return MemoryManager(backend=backend, user_id=user_id, config=config)
+    return MemoryManager(backend=backend, user_id=user_id, config=config,
+                         space_id=space_id)
 
 
 if __name__ == "__main__":

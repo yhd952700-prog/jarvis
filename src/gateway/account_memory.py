@@ -43,6 +43,15 @@ router = APIRouter(prefix="/v1/memory", tags=["memory"])
 
 _ENV_DB = "JARVIS_ACCOUNT_MEMORY_DB"
 
+#: P0 Memory Space 列：``space_id=''`` 表示归属未定（global_legacy）——
+#: 账号级条目/旧 global 决定，不属于任何 Space，绝不猜、绝不跨 Space
+#: 生效；非空即该条目只属于这个 Space（global 只代表当前 Space 共享）。
+GLOBAL_LEGACY_SPACE_ID = ""
+
+
+def space_scope_of(space_id: Any) -> str:
+    return "space" if str(space_id or "").strip() else "global_legacy"
+
 #: 迁移时无法从旧数据判定归属的条目统一落到这里（MEM-016）。
 #: 它不是账号、不出现在任何人的 self/subtree 列表里，只有根账号能通过
 #: ``GET /v1/memory/unassigned`` 查看，避免"猜不出就归给根"的隐私错误。
@@ -57,7 +66,8 @@ CREATE TABLE IF NOT EXISTS account_memory_entries (
     text       TEXT NOT NULL,
     source     TEXT NOT NULL DEFAULT '',
     tags       TEXT NOT NULL DEFAULT '[]',
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    space_id   TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_memory_owner ON account_memory_entries(owner);
 CREATE TABLE IF NOT EXISTS account_memory_custody (
@@ -90,7 +100,8 @@ CREATE TABLE IF NOT EXISTS account_memory_decisions (
     action     TEXT NOT NULL,
     hits       INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    space_id   TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_decisions_owner ON account_memory_decisions(owner);
 CREATE INDEX IF NOT EXISTS idx_decisions_owner_bot ON account_memory_decisions(owner, bot_id);
@@ -101,6 +112,8 @@ class MemoryWriteRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=8000)
     source: str = Field("user", max_length=64)
     tags: List[str] = Field(default_factory=list)
+    space_id: str = Field("", max_length=128,
+                          description="条目所属 Space；空=账号级(global_legacy)，不进任何 Space")
 
     @field_validator("text")
     @classmethod
@@ -235,13 +248,31 @@ def db_path() -> str:
     )
 
 
+_space_backfill_done_paths: set[str] = set()
+_space_backfill_lock = threading.Lock()
+
+
 def _connect() -> sqlite3.Connection:
     """对外连接：首次访问时先做一次 0.1.0 记忆迁移（失败不阻断读写）。"""
     try:
         ensure_legacy_memory_migrated()
     except Exception:  # noqa: BLE001 - 迁移失败要可重试，但不能让记忆页整个 500
         logger.error("legacy memory migration failed; will retry", exc_info=True)
+    try:
+        _ensure_space_backfill_once()
+    except Exception:  # noqa: BLE001 - 回填失败可重试，不阻断读写
+        logger.error("memory space backfill failed; will retry", exc_info=True)
     return _raw_connect()
+
+
+def _ensure_space_backfill_once() -> None:
+    """每库每进程跑一次 space_id 回填（幂等；失败不标记、下次重试）。"""
+    path = os.path.abspath(db_path())
+    with _space_backfill_lock:
+        if path in _space_backfill_done_paths:
+            return
+        backfill_memory_space_ids()
+        _space_backfill_done_paths.add(path)
 
 
 def _raw_connect() -> sqlite3.Connection:
@@ -253,8 +284,33 @@ def _raw_connect() -> sqlite3.Connection:
     connection = sqlite3.connect(path, timeout=10)
     connection.row_factory = sqlite3.Row
     connection.executescript(_SCHEMA)
+    _ensure_space_columns(connection)
     connection.commit()
     return connection
+
+
+def _ensure_space_columns(connection: sqlite3.Connection) -> None:
+    """幂等迁移：存量库补 space_id 列 + 索引（新库建表已带列）。
+
+    只加列不改数据：存量行 space_id=''（global_legacy），归属由
+    :func:`backfill_memory_space_ids` 按可推导规则回填，推导不了
+    的保持 ''，不猜。回滚：整库备份恢复（见回填函数），或旧代码
+    直接忽略新列（列有默认值，旧 INSERT 不受影响）。
+    """
+    for table in ("account_memory_entries", "account_memory_decisions"):
+        cols = {row[1] for row in connection.execute(f"PRAGMA table_info({table})")}
+        if cols and "space_id" not in cols:
+            connection.execute(
+                f"ALTER TABLE {table} ADD COLUMN space_id TEXT NOT NULL DEFAULT ''"
+            )
+    connection.execute(
+        "CREATE INDEX IF NOT EXISTS idx_memory_owner_space "
+        "ON account_memory_entries(owner, space_id)"
+    )
+    connection.execute(
+        "CREATE INDEX IF NOT EXISTS idx_decisions_owner_space "
+        "ON account_memory_decisions(owner, space_id)"
+    )
 
 
 def _now_iso() -> str:
@@ -268,6 +324,7 @@ def _row_to_entry(row: sqlite3.Row) -> Dict[str, Any]:
         tags = json.loads(row["tags"] or "[]")
     except Exception:  # noqa: BLE001
         tags = []
+    space_id = str(row["space_id"] or "") if "space_id" in row.keys() else ""
     return {
         "id": row["id"],
         "account_id": row["owner"],
@@ -275,6 +332,8 @@ def _row_to_entry(row: sqlite3.Row) -> Dict[str, Any]:
         "source": row["source"],
         "tags": tags if isinstance(tags, list) else [],
         "created_at": row["created_at"],
+        "space_id": space_id,
+        "space_scope": space_scope_of(space_id),
     }
 
 
@@ -308,16 +367,21 @@ def _query_entries(
     *,
     limit: Optional[int] = None,
     offset: int = 0,
+    space_id: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
     owner_list = [str(item) for item in owners if item]
     if not owner_list:
         return []
     placeholders = ",".join(["?"] * len(owner_list))
     sql = (
-        "SELECT id, owner, text, source, tags, created_at "
+        "SELECT id, owner, text, source, tags, created_at, space_id "
         f"FROM account_memory_entries WHERE owner IN ({placeholders})"
     )
     params: List[Any] = list(owner_list)
+    if space_id is not None:
+        # 权威列过滤：global_legacy('') 不进任何 Space，跨 Space 不可见。
+        sql += " AND space_id = ?"
+        params.append(str(space_id))
     needle = str(query or "").strip()
     if needle:
         sql += (
@@ -383,6 +447,190 @@ def _count_quarantine() -> int:
     return int(row[0]) if row else 0
 
 
+# ─── Space 归属解析 / 回填（P0） ────────────────────────────────
+
+
+def _resolve_agent_space(agent_id: str) -> str:
+    """员工 -> space_id：bot_bindings 权威、workbench bots 行兜底。
+
+    解析不到（未绑 Space / 无此员工 / 本体）返回 ''，调用方按
+    global_legacy 处理，绝不猜。双边不一致时以 bindings 为准的
+    既有口径不在此重复校验（写入校验在 company_space 层）。
+    """
+    agent_id = str(agent_id or "").strip()
+    if not agent_id:
+        return ""
+    try:
+        from ..company_space.store import _workbench_bot_space, resolve_bot_space
+
+        bound = resolve_bot_space(agent_id)
+        if bound:
+            return str(bound)
+        _exists, space_id = _workbench_bot_space(agent_id)
+        return str(space_id or "").strip()
+    except Exception:  # noqa: BLE001 - 解析失败按未定归属，不阻断写入
+        return ""
+
+
+def _agent_refs_of_tags(tags: Iterable[Any]) -> List[str]:
+    refs: List[str] = []
+    for tag in tags or []:
+        if isinstance(tag, str) and (tag.startswith("bot:") or tag.startswith("employee:")):
+            ref = tag.split(":", 1)[1].strip()
+            if ref and ref not in refs:
+                refs.append(ref)
+    return refs
+
+
+def _derive_space_id(tags: Iterable[Any], bot_id: str = "",
+                     space_map: Optional[Dict[str, str]] = None) -> str:
+    """由 bot_id / bot: / employee: 标签推导 Space；唯一才填。
+
+    多个引用解析到不同 Space（歧义）或全部解析不到 -> ''（不猜）。
+    """
+    refs = ([str(bot_id).strip()] if str(bot_id or "").strip() else [])
+    refs += [r for r in _agent_refs_of_tags(tags) if r not in refs]
+    spaces = set()
+    for ref in refs:
+        space_id = (space_map or {}).get(ref) if space_map is not None \
+            else _resolve_agent_space(ref)
+        if space_id:
+            spaces.add(str(space_id))
+    return spaces.pop() if len(spaces) == 1 else ""
+
+
+def _default_bot_space_map() -> Dict[str, str]:
+    """全量 bot_id -> space_id：bot_bindings + workbench bots 行（只读）。"""
+    mapping: Dict[str, str] = {}
+    try:
+        from ..company_space.store import bot_space_map_if_exists
+
+        mapping.update({str(k): str(v) for k, v in bot_space_map_if_exists().items() if v})
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        from pathlib import Path
+
+        from ..common.data_paths import resolve_store_path
+
+        path = resolve_store_path(
+            "workbench.db",
+            Path(__file__).resolve().parents[2] / "data" / "workbench.db",
+            env_var="JARVIS_WORKBENCH_DB",
+        )
+        if os.path.isfile(path):
+            conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5.0)
+            try:
+                cols = {r[1] for r in conn.execute("PRAGMA table_info(bots)")}
+                if "space_id" in cols:
+                    for bot_id, space_id in conn.execute(
+                        "SELECT id, space_id FROM bots WHERE space_id <> ''"
+                    ):
+                        mapping.setdefault(str(bot_id), str(space_id))
+            finally:
+                conn.close()
+    except Exception:  # noqa: BLE001 - 兜底源不可用只少填，不猜
+        pass
+    return mapping
+
+
+def backfill_memory_space_ids(
+    *, bot_space_map: Optional[Dict[str, str]] = None
+) -> Dict[str, Any]:
+    """存量 space_id 回填（幂等）：能推导的填、推导不了的留 ''。
+
+    规则：条目看 bot:/employee: 标签、决定看 bot_id 列，唯一解析
+    到 Space 才填；无引用（账号级/global）、引用解析不到、多引用
+    跨 Space 歧义一律保持 ''（global_legacy）并计数，不猜。
+    有变更才整库备份（SQLite backup API，``.bak-memory-space-<ts>``），
+    回滚 :func:`rollback_memory_space_backfill` 整库恢复。
+    """
+    result: Dict[str, Any] = {
+        "backup_path": None,
+        "entries_updated": 0,
+        "decisions_updated": 0,
+        "skipped_unresolved": 0,
+        "skipped_ambiguous": 0,
+    }
+    path = db_path()
+    if not os.path.exists(path):
+        return result
+    space_map = bot_space_map if bot_space_map is not None else _default_bot_space_map()
+    connection = _raw_connect()
+    try:
+        plan: List[Tuple[str, str, str]] = []  # (table, id, space_id)
+
+        def _classify(refs: List[str]) -> Optional[str]:
+            spaces = {space_map[r] for r in refs if space_map.get(r)}
+            if len(spaces) == 1:
+                return spaces.pop()
+            if len(spaces) > 1:
+                result["skipped_ambiguous"] += 1
+            else:
+                result["skipped_unresolved"] += 1
+            return None
+
+        for row in connection.execute(
+            "SELECT id, tags FROM account_memory_entries WHERE space_id = ''"
+        ).fetchall():
+            try:
+                tags = json.loads(row["tags"] or "[]")
+            except Exception:  # noqa: BLE001 - 坏标签行不动
+                result["skipped_unresolved"] += 1
+                continue
+            refs = _agent_refs_of_tags(tags if isinstance(tags, list) else [])
+            if not refs:
+                result["skipped_unresolved"] += 1
+                continue
+            space_id = _classify(refs)
+            if space_id:
+                plan.append(("account_memory_entries", str(row["id"]), space_id))
+        for row in connection.execute(
+            "SELECT id, bot_id FROM account_memory_decisions WHERE space_id = ''"
+        ).fetchall():
+            bot_id = str(row["bot_id"] or "").strip()
+            if not bot_id:
+                result["skipped_unresolved"] += 1
+                continue
+            space_id = _classify([bot_id])
+            if space_id:
+                plan.append(("account_memory_decisions", str(row["id"]), space_id))
+        if not plan:
+            return result
+        stamp = int(time.time())
+        backup_path = f"{path}.bak-memory-space-{stamp}"
+        seq = 1
+        while os.path.exists(backup_path):
+            seq += 1
+            backup_path = f"{path}.bak-memory-space-{stamp}-{seq}"
+        dest = sqlite3.connect(backup_path)
+        try:
+            connection.backup(dest)
+        finally:
+            dest.close()
+        result["backup_path"] = backup_path
+        for table, row_id, space_id in plan:
+            connection.execute(
+                f"UPDATE {table} SET space_id = ? WHERE id = ? AND space_id = ''",
+                (space_id, row_id),
+            )
+            if table == "account_memory_entries":
+                result["entries_updated"] += 1
+            else:
+                result["decisions_updated"] += 1
+        connection.commit()
+        return result
+    finally:
+        connection.close()
+
+
+def rollback_memory_space_backfill(backup_path: str) -> None:
+    """回滚 space 回填：整库恢复备份（备份保留不删）。"""
+    from src.workbench.agent_identity import rollback_file
+
+    rollback_file(db_path(), backup_path)
+
+
 # ─── 员工记忆：内部写入 + 按员工读取（归属仍是账号） ──────────────
 #
 # 员工产生的记忆必须落在**员工所属账号**名下：``owner`` 就是归属账号，
@@ -404,15 +652,26 @@ def record_entry_for_owner(
     *,
     source: str = "user",
     tags: Optional[List[str]] = None,
+    space_id: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """把一条记忆写入指定账号（内部调用：归属由调用方从可信路径解析）。"""
+    """把一条记忆写入指定账号（内部调用：归属由调用方从可信路径解析）。
+
+    ``space_id`` 显式给定时以它为准（调用方已校验 Space 归属）；
+    省略时由 bot:/employee: 标签推导，推导不了落 ''（global_legacy，
+    不进任何 Space）。显式传 '' 即账号级条目，不再推导。
+    """
     entry_id = str(uuid.uuid4())
     created_at = _now_iso()
     tag_list = [str(tag) for tag in (tags or [])]
+    resolved_space = (
+        str(space_id).strip() if space_id is not None
+        else _derive_space_id(tag_list)
+    )
     with _connect() as connection:
         connection.execute(
             "INSERT INTO account_memory_entries "
-            "(id, owner, text, source, tags, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            "(id, owner, text, source, tags, created_at, space_id) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
             (
                 entry_id,
                 str(owner),
@@ -420,6 +679,7 @@ def record_entry_for_owner(
                 str(source),
                 json.dumps(tag_list, ensure_ascii=False),
                 created_at,
+                resolved_space,
             ),
         )
         connection.commit()
@@ -430,6 +690,8 @@ def record_entry_for_owner(
         "source": str(source),
         "tags": tag_list,
         "created_at": created_at,
+        "space_id": resolved_space,
+        "space_scope": space_scope_of(resolved_space),
     }
 
 
@@ -568,10 +830,15 @@ def bot_tag(bot_id: str) -> str:
     return f"bot:{bot_id}"
 
 
-def list_bot_entries(owner: str, bot_id: str) -> list[dict[str, Any]]:
-    """某个 Bot 的记忆（只按 owner + Bot id 精确取）。"""
+def list_bot_entries(owner: str, bot_id: str,
+                     space_id: Optional[str] = None) -> list[dict[str, Any]]:
+    """某个 Bot 的记忆（只按 owner + Bot id 精确取）。
+
+    带 ``space_id`` 时再按权威列过滤：员工迁 Space 后旧 Space 的
+    条目不进新 Space 视图。省略保持账号级口径（本人/Bot 私有读）。
+    """
     wanted = bot_tag(bot_id)
-    rows = _query_entries((str(owner),), "")
+    rows = _query_entries((str(owner),), "", space_id=space_id)
     return [
         entry
         for entry in rows
@@ -656,18 +923,18 @@ def _space_bot_ids_or_404(space_id: str, context: AccountContext):
     return {b["bot_id"] for b in store.bots_in_space(space_id)}
 
 
-def _assert_entry_in_space(tags_raw, space_id, context) -> None:
-    """fullaudit-F3：带 Space 上下文时条目须带该 Space 员工的
-    bot:<id> 标签，否则中性 404（此前单条读/改/删忽略 space_id）。"""
+def _assert_space_visible(space_id, context) -> None:
+    """Space 存在且调用者可见（membership-aware），否则中性 404。"""
+    _space_bot_ids_or_404(space_id, context)
+
+
+def _assert_entry_in_space(entry_space_id, space_id, context) -> None:
+    """带 Space 上下文时条目权威 space_id 须等于该 Space，否则
+    中性 404。global_legacy('') 与跨 Space 条目一律不进。"""
     if not space_id:
         return
-    bot_ids = _space_bot_ids_or_404(space_id, context)
-    try:
-        tags = json.loads(tags_raw or "[]")
-    except Exception:
-        tags = []
-    if not any(str(t).startswith("bot:") and str(t)[4:] in bot_ids
-               for t in tags if isinstance(t, str)):
+    _assert_space_visible(space_id, context)
+    if str(entry_space_id or "") != str(space_id):
         raise deny(404, _accounts.CODE_MEMORY_FOREIGN_DENIED,
                    _accounts.NEUTRAL_NOT_FOUND_MESSAGE)
 
@@ -675,13 +942,13 @@ def _assert_entry_in_space(tags_raw, space_id, context) -> None:
 def _assert_decision_in_space(decision_id, space_id, context) -> None:
     if not space_id:
         return
-    bot_ids = _space_bot_ids_or_404(space_id, context)
+    _assert_space_visible(space_id, context)
     with _connect() as connection:
         row = connection.execute(
-            "SELECT bot_id FROM account_memory_decisions "
+            "SELECT bot_id, space_id FROM account_memory_decisions "
             "WHERE id = ? AND owner = ?",
             (str(decision_id), context.principal)).fetchone()
-    if row is None or str(row["bot_id"]) not in bot_ids:
+    if row is None or str(row["space_id"] or "") != str(space_id):
         raise deny(404, _accounts.CODE_MEMORY_FOREIGN_DENIED,
                    _accounts.NEUTRAL_NOT_FOUND_MESSAGE)
 
@@ -700,18 +967,14 @@ def list_entries(
     ``q`` 里的 ``%`` / ``_`` 按字面量匹配（显式 ``ESCAPE '\\'``）；分页保证
     一次请求不可能吐出本人（或子树）的全部记忆。
 
-    realfix2-B ``space_id``：条目无 bot 列，员工归属在 tags 的
-    ``bot:<bot_id>``（workbench 写入定式）；只留 tag 命中该 Space
-    员工的条目，无 tag 的账号级记忆不进任何 Space。
+    ``space_id``：按权威 space_id 列过滤（P0）；global_legacy 与
+    跨 Space 条目不进。存量条目由回填按 bot 标签推导填列。
     """
     owners = _visible_owners(context, scope)
     if space_id:
-        bot_ids = _space_bot_ids_or_404(space_id, context)
-        wanted = {bot_tag(b) for b in bot_ids}
-        all_entries = _query_entries(owners, q)
-        filtered = [e for e in all_entries
-                    if wanted.intersection(e.get("tags") or [])]
-        page = filtered[offset:offset + limit + 1]
+        _assert_space_visible(space_id, context)
+        page = _query_entries(owners, q, limit=limit + 1, offset=offset,
+                              space_id=space_id)
     else:
         # 多取一条判断是否还有下一页，但绝不把它返回给调用方。
         page = _query_entries(owners, q, limit=limit + 1, offset=offset)
@@ -869,7 +1132,7 @@ def get_entry(
     """单条读取：不是自己的条目与"不存在"完全相同（404）。"""
     with _connect() as connection:
         row = connection.execute(
-            "SELECT id, owner, text, source, tags, created_at "
+            "SELECT id, owner, text, source, tags, created_at, space_id "
             "FROM account_memory_entries WHERE id = ?",
             (str(entry_id),),
         ).fetchone()
@@ -877,7 +1140,7 @@ def get_entry(
         raise deny(
             404, _accounts.CODE_MEMORY_FOREIGN_DENIED, _accounts.NEUTRAL_NOT_FOUND_MESSAGE
         )
-    _assert_entry_in_space(row["tags"], space_id, context)
+    _assert_entry_in_space(row["space_id"], space_id, context)
     return {"entry": _row_to_entry(row)}
 
 
@@ -921,21 +1184,26 @@ def write_entry(
     """
     from src._time import utc_now
 
+    entry_space = str(payload.space_id or "").strip()
+    if entry_space:
+        _assert_space_visible(entry_space, context)
     cutoff = (
         utc_now() - timedelta(seconds=MEMORY_IDEMPOTENCY_WINDOW_SECONDS)
     ).isoformat()
     tags_json = json.dumps(payload.tags, ensure_ascii=False)
     with _connect() as connection:
         existing = connection.execute(
-            "SELECT id, owner, text, source, tags, created_at "
+            "SELECT id, owner, text, source, tags, created_at, space_id "
             "FROM account_memory_entries "
             "WHERE owner = ? AND text = ? AND source = ? AND tags = ? "
+            "AND space_id = ? "
             "AND created_at >= ? ORDER BY created_at DESC LIMIT 1",
             (
                 context.principal,
                 payload.text,
                 payload.source,
                 tags_json,
+                entry_space,
                 cutoff,
             ),
         ).fetchone()
@@ -949,7 +1217,8 @@ def write_entry(
         created_at = _now_iso()
         connection.execute(
             "INSERT INTO account_memory_entries "
-            "(id, owner, text, source, tags, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            "(id, owner, text, source, tags, created_at, space_id) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
             (
                 entry_id,
                 context.principal,
@@ -957,6 +1226,7 @@ def write_entry(
                 payload.source,
                 tags_json,
                 created_at,
+                entry_space,
             ),
         )
         connection.commit()
@@ -968,6 +1238,8 @@ def write_entry(
             "source": payload.source,
             "tags": payload.tags,
             "created_at": created_at,
+            "space_id": entry_space,
+            "space_scope": space_scope_of(entry_space),
         },
         **_hermes_memory_advisory(payload.text),
     }
@@ -987,7 +1259,7 @@ def patch_entry(
     """
     with _connect() as connection:
         row = connection.execute(
-            "SELECT id, owner, text, source, tags, created_at "
+            "SELECT id, owner, text, source, tags, created_at, space_id "
             "FROM account_memory_entries WHERE id = ?",
             (str(entry_id),),
         ).fetchone()
@@ -997,7 +1269,7 @@ def patch_entry(
                 _accounts.CODE_MEMORY_FOREIGN_DENIED,
                 _accounts.NEUTRAL_NOT_FOUND_MESSAGE,
             )
-        _assert_entry_in_space(row["tags"], space_id, context)
+        _assert_entry_in_space(row["space_id"], space_id, context)
         new_text = payload.text if payload.text is not None else row["text"]
         new_source = payload.source if payload.source is not None else row["source"]
         new_tags = (
@@ -1026,7 +1298,7 @@ def patch_entry(
     )
     with _connect() as connection:
         updated = connection.execute(
-            "SELECT id, owner, text, source, tags, created_at "
+            "SELECT id, owner, text, source, tags, created_at, space_id "
             "FROM account_memory_entries WHERE id = ?",
             (str(entry_id),),
         ).fetchone()
@@ -1048,7 +1320,7 @@ def delete_entry(
     """
     with _connect() as connection:
         row = connection.execute(
-            "SELECT id, owner, tags FROM account_memory_entries WHERE id = ?",
+            "SELECT id, owner, tags, space_id FROM account_memory_entries WHERE id = ?",
             (str(entry_id),),
         ).fetchone()
         if row is None or str(row["owner"]) != str(context.principal):
@@ -1057,7 +1329,7 @@ def delete_entry(
                 _accounts.CODE_MEMORY_FOREIGN_DENIED,
                 _accounts.NEUTRAL_NOT_FOUND_MESSAGE,
             )
-        _assert_entry_in_space(row["tags"], space_id, context)
+        _assert_entry_in_space(row["space_id"], space_id, context)
         cursor = connection.execute(
             "DELETE FROM account_memory_entries WHERE id = ? AND owner = ?",
             (str(entry_id), context.principal),
@@ -1159,7 +1431,8 @@ def adopt_entries(
             ]
             connection.execute(
                 "INSERT INTO account_memory_entries "
-                "(id, owner, text, source, tags, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                "(id, owner, text, source, tags, created_at, space_id) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (
                     str(uuid.uuid4()),
                     context.principal,
@@ -1167,6 +1440,7 @@ def adopt_entries(
                     f"adopt:{entry['account_id']}",
                     json.dumps(tags, ensure_ascii=False),
                     adopted_at,
+                    str(entry.get("space_id") or ""),
                 ),
             )
             imported += 1
@@ -1279,11 +1553,16 @@ def _match_score(query: str, candidate: str) -> int:
 
 
 def _decision_row(row: sqlite3.Row) -> Dict[str, Any]:
+    space_id = str(row["space_id"] or "") if "space_id" in row.keys() else ""
     return {
         "id": row["id"],
         "owner": row["owner"],
         "bot_id": row["bot_id"] or "",
+        # scope 兼容旧值：global 带 space_id = 只在该 Space 共享；
+        # global 且 space_id='' = global_legacy，不跨 Space 生效。
         "scope": "global" if not (row["bot_id"] or "") else "bot",
+        "space_id": space_id,
+        "space_scope": space_scope_of(space_id),
         "trigger": row["trigger"],
         "action": row["action"],
         "hits": int(row["hits"] or 0),
@@ -1293,19 +1572,30 @@ def _decision_row(row: sqlite3.Row) -> Dict[str, Any]:
 
 
 def record_decision(
-    owner: str, trigger: str, action: str, *, bot_id: str = ""
+    owner: str, trigger: str, action: str, *, bot_id: str = "",
+    space_id: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """教一条决定：以后同类请求按 ``action`` 办。全局（bot_id 为空）或某 Bot 专用。"""
+    """教一条决定：以后同类请求按 ``action`` 办。全局（bot_id 为空）或某 Bot 专用。
+
+    ``space_id`` 显式给定时以它为准（全局决定由此只在该 Space
+    共享）；省略时由 bot_id 推导；两者皆无落 ''（global_legacy，
+    只对无 Space 上下文的账号级会话生效，不跨 Space）。
+    """
     trigger = normalize_required_text(trigger, "决定触发条件", max_chars=2000)
     action = normalize_required_text(action, "决定内容", max_chars=8000)
     now = _now_iso()
     decision_id = str(uuid.uuid4())
+    resolved_space = (
+        str(space_id).strip() if space_id is not None
+        else _derive_space_id([], bot_id=str(bot_id or ""))
+    )
     with _connect() as connection:
         connection.execute(
             "INSERT INTO account_memory_decisions "
-            "(id, owner, bot_id, trigger, action, hits, created_at, updated_at) "
-            "VALUES (?, ?, ?, ?, ?, 0, ?, ?)",
-            (decision_id, owner, str(bot_id or ""), trigger, action, now, now),
+            "(id, owner, bot_id, trigger, action, hits, created_at, updated_at, space_id) "
+            "VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)",
+            (decision_id, owner, str(bot_id or ""), trigger, action, now, now,
+             resolved_space),
         )
         connection.commit()
     get_identity_manager().record_event(
@@ -1320,6 +1610,8 @@ def record_decision(
         "owner": owner,
         "bot_id": str(bot_id or ""),
         "scope": "global" if not bot_id else "bot",
+        "space_id": resolved_space,
+        "space_scope": space_scope_of(resolved_space),
         "trigger": trigger,
         "action": action,
         "hits": 0,
@@ -1328,29 +1620,52 @@ def record_decision(
     }
 
 
-def list_decisions(owner: str, *, bot_id: Optional[str] = None) -> List[Dict[str, Any]]:
-    """列出某账号的决定：不传 bot_id 返回全部；传了则返回全局 + 该 Bot 的。"""
+def list_decisions(owner: str, *, bot_id: Optional[str] = None,
+                   space_id: Optional[str] = None) -> List[Dict[str, Any]]:
+    """列出某账号的决定：不传 bot_id 返回全部；传了则返回全局 + 该 Bot 的。
+
+    带 ``space_id`` 时按权威列过滤（global_legacy 与跨 Space 不进）。
+    """
+    sql = "SELECT * FROM account_memory_decisions WHERE owner = ?"
+    params: List[Any] = [owner]
+    if bot_id is not None:
+        sql += " AND bot_id IN ('', ?)"
+        params.append(str(bot_id))
+    if space_id is not None:
+        sql += " AND space_id = ?"
+        params.append(str(space_id))
+    sql += " ORDER BY created_at DESC, id DESC"
     with _connect() as connection:
-        if bot_id is None:
-            rows = connection.execute(
-                "SELECT * FROM account_memory_decisions WHERE owner = ? "
-                "ORDER BY created_at DESC, id DESC",
-                (owner,),
-            ).fetchall()
-        else:
-            rows = connection.execute(
-                "SELECT * FROM account_memory_decisions WHERE owner = ? "
-                "AND bot_id IN ('', ?) ORDER BY created_at DESC, id DESC",
-                (owner, str(bot_id)),
-            ).fetchall()
+        rows = connection.execute(sql, params).fetchall()
     return [_decision_row(row) for row in rows]
 
 
 def match_decisions(
-    owner: str, bot_id: str, text: str, *, limit: int = 3
+    owner: str, bot_id: str, text: str, *, limit: int = 3,
+    space_id: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
-    """按本轮消息匹配决定：全局 + 该 Bot 的，按分数降序，低于阈值不返回。"""
-    candidates = list_decisions(owner, bot_id=bot_id)
+    """按本轮消息匹配决定：全局 + 该 Bot 的，按分数降序，低于阈值不返回。
+
+    Space 口径（P0）：global 只代表当前 Space 共享——带 space_id 的
+    全局决定只对该 Space 的会话生效；legacy global（space_id=''）
+    不对已绑 Space 的 Bot 生效（防跨公司泄漏），只保留无 Space
+    上下文的账号级会话兼容。Bot 专用决定在 Bot 已迁出其 Space
+    后不再生效。``space_id`` 省略时由 bot_id 解析当前 Space。
+    """
+    reader_space = (
+        str(space_id).strip() if space_id is not None
+        else _resolve_agent_space(str(bot_id or ""))
+    )
+    candidates = []
+    for decision in list_decisions(owner, bot_id=bot_id):
+        d_space = str(decision.get("space_id") or "")
+        if d_space and reader_space and d_space != reader_space:
+            continue
+        if d_space and not reader_space and not decision.get("bot_id"):
+            continue  # Space 共享决定不进无 Space 会话
+        if not d_space and not decision.get("bot_id") and reader_space:
+            continue  # legacy global 不跨 Space 生效
+        candidates.append(decision)
     scored = []
     for decision in candidates:
         score = _match_score(text, decision["trigger"])
@@ -1408,7 +1723,8 @@ def _bot_id_of_entry(entry: Dict[str, Any]) -> str:
 
 
 def search_memories_cross_bot(
-    owner: str, query: str, *, limit: int = 5, reader_bot_id: str = ""
+    owner: str, query: str, *, limit: int = 5, reader_bot_id: str = "",
+    space_id: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
     """跨 Bot 检索：一次问题，在本人全部 Bot 的长期记忆里找最贴切的条目。
 
@@ -1427,11 +1743,15 @@ def search_memories_cross_bot(
         return []
     clauses = " OR ".join(["text LIKE ? ESCAPE '\\'"] * len(terms))
     params: List[Any] = [f"%{_escape_like(term)}%" for term in terms]
+    space_clause = ""
+    if space_id is not None:
+        space_clause = " AND space_id = ?"
+        params.append(str(space_id))
     with _connect() as connection:
         rows = connection.execute(
-            "SELECT id, owner, text, source, tags, created_at "
+            "SELECT id, owner, text, source, tags, created_at, space_id "
             "FROM account_memory_entries WHERE owner = ? "
-            f"AND ({clauses}) ORDER BY created_at DESC LIMIT 200",
+            f"AND ({clauses}){space_clause} ORDER BY created_at DESC LIMIT 200",
             (owner, *params),
         ).fetchall()
     scored = []
@@ -1441,7 +1761,8 @@ def search_memories_cross_bot(
             from .config_consumption import memory_entry_visible_to_reader
 
             if not memory_entry_visible_to_reader(
-                    owner, reader_bot_id, _bot_id_of_entry(entry)):
+                    owner, reader_bot_id, _bot_id_of_entry(entry),
+                    entry_space_id=str(entry.get("space_id") or "")):
                 continue
         score = _match_score(needle, entry["text"])
         if score < _SEARCH_MATCH_MIN_SCORE:
@@ -1517,6 +1838,8 @@ class DecisionWriteRequest(BaseModel):
     trigger: str = Field(..., min_length=1, max_length=2000)
     action: str = Field(..., min_length=1, max_length=8000)
     bot_id: str = Field("", max_length=128, description="空 = 全局决定；否则只用于该 Bot")
+    space_id: str = Field("", max_length=128,
+                          description="决定所属 Space；全局决定带 space_id 只在该 Space 共享，空=global_legacy 不跨 Space 生效")
 
 
 @router.post("/decisions", status_code=201)
@@ -1525,6 +1848,13 @@ def create_decision(
     context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     """教一条决定：触发条件 + 以后都这样办（全局或某 Bot 专用）。"""
+    entry_space = str(payload.space_id or "").strip()
+    if entry_space:
+        _assert_space_visible(entry_space, context)
+        return record_decision(
+            context.principal, payload.trigger, payload.action,
+            bot_id=payload.bot_id, space_id=entry_space,
+        )
     return record_decision(
         context.principal, payload.trigger, payload.action, bot_id=payload.bot_id
     )
@@ -1533,13 +1863,15 @@ def create_decision(
 @router.get("/decisions")
 def list_decisions_endpoint(
     bot_id: Optional[str] = Query(None, description="只看全局 + 该 Bot 的决定"),
-    space_id: Optional[str] = Query(None, max_length=128, description="realfix2-B：只看该 Space 员工的决定(bot_id 列真过滤,全局决定不进)"),
+    space_id: Optional[str] = Query(None, max_length=128, description="只看该 Space 的决定(space_id 列过滤,global_legacy不进)"),
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
-    decisions = list_decisions(context.principal, bot_id=bot_id)
     if space_id:
-        bot_ids = _space_bot_ids_or_404(space_id, context)
-        decisions = [d for d in decisions if d.get("bot_id") in bot_ids]
+        _assert_space_visible(space_id, context)
+        decisions = list_decisions(context.principal, bot_id=bot_id,
+                                   space_id=space_id)
+    else:
+        decisions = list_decisions(context.principal, bot_id=bot_id)
     return {
         "decisions": decisions,
         "scope": "space" if space_id else ("bot" if bot_id else "all"),
@@ -1596,18 +1928,11 @@ def search_memories_endpoint(
     """跨 Bot 检索本人的长期记忆：一次问题，最贴切的条目排第一，带 Bot 归属。
     带 space_id 时只留该 Space 员工条目（fullaudit-F3）。
     带 reader_bot_id 时按 Memory scope 过滤（H2：私有/越权不返回）。"""
-    results = search_memories_cross_bot(
-        context.principal, q, limit=20 if space_id else limit,
-        reader_bot_id=reader_bot_id)
     if space_id:
-        bot_ids = _space_bot_ids_or_404(space_id, context)
-        def _in_space(item):
-            tags = item.get("tags") or []
-            bot_id = str(item.get("bot_id") or "")
-            return bot_id in bot_ids or any(
-                str(t).startswith("bot:") and str(t)[4:] in bot_ids
-                for t in tags if isinstance(t, str))
-        results = [r for r in results if _in_space(r)][:limit]
+        _assert_space_visible(space_id, context)
+    results = search_memories_cross_bot(
+        context.principal, q, limit=limit,
+        reader_bot_id=reader_bot_id, space_id=space_id)
     return {"query": q, "results": results, "space_id": space_id}
 
 

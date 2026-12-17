@@ -889,6 +889,7 @@ def _create_bot(context: AccountContext, body: BotCreateRequest) -> Dict[str, An
                 brief,
                 source=BOT_SOURCE,
                 tags=[bot_tag(bot["id"]), "brief"],
+                space_id=str(bot.get("space_id") or ""),
             )
         except Exception:  # noqa: BLE001
             logger.warning(
@@ -1419,7 +1420,7 @@ def list_bot_memory(
     context: AccountContext = Depends(require_account_principal),
 ) -> dict[str, Any]:
     bot = _visible_bot_or_404(context, bot_id, space_id)
-    entries = list_bot_entries(str(bot["owner"]), bot_id)
+    entries = list_bot_entries(str(bot["owner"]), bot_id, space_id=space_id)
     return {"entries": entries, "count": len(entries)}
 
 
@@ -1436,7 +1437,8 @@ def write_bot_memory(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     entry = record_entry_for_owner(
-        str(bot["owner"]), text, source=BOT_SOURCE, tags=[bot_tag(bot_id)]
+        str(bot["owner"]), text, source=BOT_SOURCE, tags=[bot_tag(bot_id)],
+        space_id=str(bot.get("space_id") or ""),
     )
     return {"entry": entry}
 

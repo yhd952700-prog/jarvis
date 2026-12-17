@@ -74,6 +74,10 @@ def retrieve_shared_memories(
                or {}).get("memory") or {}
         scope = derive_memory_scope(mem)
         for entry in list_bot_entries(str(owner), source_id):
+            # P0 条目 Space 校验：条目写入时 Space 与 reader 当前
+            # Space 不一致（迁 Space 的旧记忆/global_legacy）不共享。
+            if not _entry_space_ok(reader_bot, entry, source):
+                continue
             score = _match_score(query, entry.get("text") or "") if query else 0
             if query and score < 2:
                 continue
@@ -90,12 +94,45 @@ def retrieve_shared_memories(
     return results[: max(1, int(limit))]
 
 
+def _entry_space_ok(reader_bot: Dict[str, Any], entry: Dict[str, Any],
+                    source_bot: Optional[Dict[str, Any]] = None) -> bool:
+    """条目 space_id 与 reader 当前 Space 相容才共享（P0）。
+
+    两边都未绑 Space = 旧口径放行；global_legacy 条目不进 Space、
+    Space 条目不给未绑 reader。唯一跨 Space 例外是既有批准的
+    公司知识语义：source 配置 company_knowledge、同公司、且条目
+    属 source 当前 Space（非迁 Space 前的旧条目）才放行——
+    global 绝不跨公司。自己条目不走这里（私有读另路）。
+    """
+    reader_space = str((reader_bot or {}).get("space_id") or "").strip()
+    entry_space = str((entry or {}).get("space_id") or "").strip()
+    if reader_space == entry_space:
+        return True
+    source = source_bot or {}
+    mem = ((source.get("advanced_config") or {}).get("model_memory")
+           or {}).get("memory") or {}
+    reader_company = str((reader_bot or {}).get("company_id") or "").strip()
+    source_company = str(source.get("company_id") or "").strip()
+    source_space = str(source.get("space_id") or "").strip()
+    return bool(
+        mem.get("company_knowledge")
+        and reader_company and reader_company == source_company
+        and entry_space and entry_space == source_space
+    )
+
+
 def memory_entry_visible_to_reader(
-    owner: str, reader_bot_id: str, source_bot_id: str
+    owner: str, reader_bot_id: str, source_bot_id: str,
+    entry_space_id: Optional[str] = None,
 ) -> bool:
     """单条归属判定（跨 Bot 检索过滤用）：查不到员工一律不可见，
     自己恒可见；无归属（bot_id 空）的账号级条目不归任何员工，
-    reader 检索时不返回（账号本人检索走无 reader 的原路径）。"""
+    reader 检索时不返回（账号本人检索走无 reader 的原路径）。
+
+    ``entry_space_id`` 给定时再校验条目 Space 与 reader 当前
+    Space 相容（P0：迁 Space 旧记忆/global_legacy 不串读）；
+    省略保持旧调用口径。
+    """
     if not source_bot_id:
         return False
     if str(reader_bot_id) == str(source_bot_id):
@@ -103,6 +140,9 @@ def memory_entry_visible_to_reader(
     reader = _bot_of(owner, reader_bot_id)
     source = _bot_of(owner, source_bot_id)
     if reader is None or source is None:
+        return False
+    if entry_space_id is not None and not _entry_space_ok(
+            reader, {"space_id": entry_space_id}, source):
         return False
     from ..workbench.advanced_config import bot_memory_visible
 
