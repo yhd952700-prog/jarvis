@@ -101,6 +101,7 @@ from src.kernels.identity import (  # noqa: E402
     IdentityManager,
     METADATA_KIND_KEY,
     is_human_identity,
+    reload_identity_manager,
 )
 from src.kernels.identity._persistence import (  # noqa: E402
     BACKEND_SQLITE,
@@ -332,12 +333,30 @@ def resolve_password(args: argparse.Namespace) -> Optional[str]:
     return os.environ.get(PASSWORD_ENV) or None
 
 
-def prove_login(principal: str, password: str) -> Optional[str]:
-    """Run the real login path. Returns an error string, or None on success."""
+def prove_login(principal: str, password: str, store=None) -> Optional[str]:
+    """Run the real login path. Returns an error string, or None on success.
+
+    ``authenticate`` resolves the human through the *global* identity
+    manager, and that singleton is seeded at import time in this process:
+    importing ``src.gateway.auth`` builds the gateway app, which
+    materialises the manager before this script has written anything --
+    against a registry file that does not exist yet on a first
+    registration. The row written afterwards is therefore invisible to
+    the login path (``AUTH_NOT_HUMAN``) even though ``verify_round_trip``
+    just proved a fresh kernel admits it. Reload the singleton from the
+    store we just wrote (same integrity-verifying seeding path,
+    fail-closed) so the proof measures the on-disk registry, not the
+    import-time snapshot.
+    """
+    previous = _point_kernel_at(store) if store is not None else None
     try:
+        reload_identity_manager()
         result = authenticate(principal, password, client="web")
     except Exception as exc:  # noqa: BLE001 - reported, not raised
         return f"{type(exc).__name__}: {exc}"
+    finally:
+        if previous is not None:
+            _restore_env(previous)
     return None if result.get("access_token") else "no token was issued"
 
 
@@ -454,7 +473,7 @@ def cmd_register(store, secret_store, args: argparse.Namespace, principal: str,
             return 1
         print(f"credential: written to {secret_store.path} (salt + hash only; "
               "the secret is not stored)")
-        failure = prove_login(principal, password)
+        failure = prove_login(principal, password, store)
         if failure:
             print()
             print("!! VERIFICATION FAILED: the credential was written but a real")

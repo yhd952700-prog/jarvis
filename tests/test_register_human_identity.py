@@ -10,7 +10,9 @@ from __future__ import annotations
 import importlib.util
 import io
 import json
+import os
 import pathlib
+import subprocess
 import sys
 
 import pytest
@@ -134,6 +136,60 @@ class TestRegister:
         for machine in cli.MACHINE_PRINCIPALS:
             assert cli.main(["--principal", machine, "--password", PASSWORD]) == 2
         assert "machine" in capsys.readouterr().err
+
+
+class TestFreshProcessRegistration:
+    """Windows CI smoke regression (run 50147792278): first registration in a
+    fresh process failed its own login proof with ``AUTH_NOT_HUMAN``.
+
+    Importing ``src.gateway.auth`` builds the gateway app, which seeds the
+    global identity manager at import time -- before the registry file
+    exists. ``verify_round_trip`` (fresh manager) admitted the new human,
+    but ``prove_login`` -> ``authenticate`` consulted the stale singleton
+    and refused. In-process tests cannot see this: conftest resets the
+    singleton per test. Only a real subprocess with the smoke payload's
+    isolated environment (data dir + integrity key, explicit
+    ``--file``/``--secrets-file``) reproduces it.
+    """
+
+    def test_first_registration_proves_login_in_fresh_process(self, tmp_path):
+        data_dir = tmp_path / "data"
+        config = data_dir / "config"
+        config.mkdir(parents=True)
+        env = {
+            key: value
+            for key, value in os.environ.items()
+            if not key.upper().startswith("JARVIS_")
+        }
+        env.update(
+            {
+                "JARVIS_DATA_DIR": str(data_dir),
+                "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY": "test-integrity-key",
+                "PYTHONDONTWRITEBYTECODE": "1",
+            }
+        )
+        completed = subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPT_PATH),
+                "--principal", "smoke",
+                "--display-name", "Smoke Test",
+                "--permissions", "admin",
+                "--password-stdin",
+                "--file", str(config / "human_identities.json"),
+                "--secrets-file", str(config / "auth_secrets.json"),
+            ],
+            cwd=str(REPO_ROOT),
+            env=env,
+            input=PASSWORD + "\n",
+            capture_output=True,
+            text=True,
+            timeout=180,
+        )
+        assert completed.returncode == 0, completed.stdout + completed.stderr
+        assert "a fresh kernel loads this principal as a human" in completed.stdout
+        assert "an actual sign-in with this credential succeeded" in completed.stdout
+        assert PASSWORD not in completed.stdout + completed.stderr
 
 
 # ---------------------------------------------------------------------------

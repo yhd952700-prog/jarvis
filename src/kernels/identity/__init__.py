@@ -2894,6 +2894,29 @@ def get_identity_manager() -> IdentityManager:
     return _global_manager
 
 
+def reload_identity_manager() -> IdentityManager:
+    """Rebuild the global manager from the store the env now points at.
+
+    The singleton is seeded once, at first construction -- which for any
+    process that imports ``src.gateway.auth`` happens at import time, when
+    the package builds the app, i.e. *before* an operator CLI has written
+    the registry row it is about to prove a login against. That stale
+    singleton then reports the just-registered human as not-a-human
+    (``AUTH_NOT_HUMAN``) even though a fresh manager admits them.
+
+    Operator tooling that writes registry rows in-process calls this after
+    the write so subsequent ``get_identity_manager()`` readers see the
+    on-disk registry. This is not a verification bypass: the rebuild runs
+    the same seeding path, including per-row integrity verification
+    (fail-closed when the key is missing or a tag mismatches).
+    """
+    global _global_manager
+    with _global_lock:
+        _global_manager = IdentityManager()
+        _global_manager.initialize()
+        return _global_manager
+
+
 # Convenience functions
 def create_identity(
     principal: str,
