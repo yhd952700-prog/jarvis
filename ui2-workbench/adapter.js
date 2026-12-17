@@ -367,6 +367,123 @@
     });
   }
 
+  /* five-audit：创建草稿（OpenMausBot creation_draft 真接线）。
+     草稿不落库、不占名册；confirm 才经真实创建路径建 Bot，
+     DELETE 丢弃零残留。advanced 只带后端白名单引用键（部门/上级/
+     模型引用/权限与审批档位），六组 advanced_config 不进草稿——
+     调用方确认后须 PATCH 补写，配置不丢。pk: 模型引用不进草稿
+     （confirm 的 model_id 是上游模型名），绑定走创建后绑定步。 */
+  function mapCreationDraft(d) {
+    if (!d || !d.draft_id) return null;
+    return { draftId: String(d.draft_id), status: String(d.status || ""),
+             sentence: String(d.sentence || ""), name: String(d.name || ""),
+             avatarId: d.avatar_id ? String(d.avatar_id) : null,
+             advanced: (d.advanced && typeof d.advanced === "object") ? d.advanced : {},
+             companyId: String(d.company_id || ""), spaceId: String(d.space_id || ""),
+             employeeId: d.employee_id ? String(d.employee_id) : null,
+             expiresAt: d.expires_at || null };
+  }
+  function createBotDraft(form) {
+    var avatar = form.avatar_id ? String(form.avatar_id) : null;
+    if (avatar === "jarvis-family-00") {
+      return Promise.reject(err("validation_error",
+        "JARVIS 本体头像不可走创建草稿，请直接确认创建"));
+    }
+    var sec = (form.advancedConfig && form.advancedConfig.security) || {};
+    var advanced = {};
+    if (form.dept) advanced.department = String(form.dept);
+    if (form.parentAgentId && form.parentAgentId !== "jarvis") {
+      advanced.parent_agent_id = String(form.parentAgentId);
+    }
+    var modelId = extractModelId(form.model);
+    if (modelId && modelId.indexOf("pk:") !== 0) {
+      advanced.provider_model_id = modelId;
+    }
+    var backupId = extractModelId(form.backupModel);
+    if (backupId && backupId.indexOf("pk:") !== 0) {
+      advanced.backup_model_id = backupId;
+    }
+    if (sec.permission_profile) {
+      advanced.permission_profile_id = String(sec.permission_profile);
+    }
+    if (sec.approval_policy) {
+      advanced.approval_policy_id = String(sec.approval_policy);
+    }
+    var body = { sentence: String(form.desc || ""), name: String(form.name || ""),
+                 avatar_id: avatar, advanced: advanced,
+                 company_id: form.companyId || null,
+                 space_id: form.spaceId || null };
+    return request("/v1/workbench/bots/creation-drafts",
+      { method: "POST", body: body }).then(function (data) {
+      var draft = mapCreationDraft(data && data.draft);
+      if (!draft) throw err("bad_response", "后端草稿响应缺少草稿记录");
+      return draft;
+    });
+  }
+  function confirmBotDraft(draftId) {
+    var id = String(draftId || "").trim();
+    if (!id) return Promise.reject(err("validation_error", "缺少草稿 ID，不能确认"));
+    return request("/v1/workbench/bots/creation-drafts/" + enc(id) + "/confirm",
+      { method: "POST", body: {} }).then(function (data) {
+      var e = mapBot(data && data.bot);
+      if (!e) throw err("bad_response", "后端确认草稿响应缺少员工记录");
+      e.demotedLeads = (data && data.demoted_leads) || [];
+      e.creationDraft = mapCreationDraft(data && data.draft);
+      return e;
+    });
+  }
+  function discardBotDraft(draftId) {
+    var id = String(draftId || "").trim();
+    if (!id) return Promise.reject(err("validation_error", "缺少草稿 ID，不能丢弃"));
+    return request("/v1/workbench/bots/creation-drafts/" + enc(id),
+      { method: "DELETE" }).then(function (d) {
+      return { discarded: String((d && d.discarded) || id),
+               ok: !d || d.ok !== false };
+    });
+  }
+
+  /* five-audit：成员邮箱 / 允许域名建议性校验（Rakazo 真接线）。
+     fail-open：后端端口关/故障时 checked=false、matches=null，
+     归一化原样保留三态，调用方必须明示「未校验」，绝不冒充通过；
+     建议与不匹配都不阻断任何流程。 */
+  function checkMemberEmail(companyId, email, allowedDomains) {
+    var cid = String(companyId || "").trim();
+    if (!cid) return Promise.reject(err("validation_error", "缺少空间 ID，不能校验邮箱"));
+    return request("/v1/companies/" + enc(cid) + "/member-email/check",
+      { method: "POST", body: { email: String(email || ""),
+        allowed_domains: (allowedDomains || []).map(String) } })
+      .then(function (d) {
+        d = d || {};
+        return { companyId: String(d.company_id || cid),
+                 email: String(d.email || ""),
+                 suggestion: d.suggestion ? String(d.suggestion) : null,
+                 typoChecked: d.email_typo_checked === true,
+                 allowedDomains: (d.allowed_domains || []).map(String),
+                 invalidDomains: (d.invalid_domains || []).map(String),
+                 domainsChecked: d.organization_domains_checked === true,
+                 matchesAllowedDomains:
+                   (d.matches_allowed_domains === true ||
+                    d.matches_allowed_domains === false)
+                     ? d.matches_allowed_domains : null };
+      });
+  }
+  function validateAllowedDomains(companyId, domains) {
+    var cid = String(companyId || "").trim();
+    if (!cid) return Promise.reject(err("validation_error", "缺少空间 ID，不能校验域名"));
+    return request("/v1/companies/" + enc(cid) + "/allowed-domains/validate",
+      { method: "POST", body: { domains: (domains || []).map(String) } })
+      .then(function (d) {
+        d = d || {};
+        return { companyId: String(d.company_id || cid),
+                 checked: d.checked === true,
+                 allowedDomains: (d.allowed_domains || []).map(String),
+                 invalidDomains: (d.invalid_domains || []).map(String),
+                 maxAllowedDomains: Number(d.max_allowed_domains || 0),
+                 exceedsMax: d.exceeds_max === true,
+                 valid: d.valid === true };
+      });
+  }
+
   function sessionIdFor(botId) {
     var id = (botId === "jarvis") ? (jarvisBotId || "jarvis") : String(botId);
     return "workbench-" + id;
@@ -2333,6 +2450,9 @@
     connect: connect,
     listEmployees: listEmployees,
     createEmployee: createEmployee,
+    createBotDraft: createBotDraft,
+    confirmBotDraft: confirmBotDraft,
+    discardBotDraft: discardBotDraft,
     updateEmployee: updateEmployee,
     archiveEmployee: archiveEmployee,
     deleteEmployee: deleteEmployee,
@@ -2386,6 +2506,8 @@
     createCompany: createCompany,
     renameCompany: renameCompany,
     deleteCompany: deleteCompany,
+    checkMemberEmail: checkMemberEmail,
+    validateAllowedDomains: validateAllowedDomains,
     listTasks: listTasks,
     listChatSessions: listChatSessions,
     crossDeviceVersion: crossDeviceVersion,
