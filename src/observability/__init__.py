@@ -53,19 +53,31 @@ def emit_metric(metric: Metric) -> str:
 def setup_tracing(
     service_name: str = "jarvis-ai-os",
     otlp_endpoint: str = "http://localhost:4317",
-) -> None:
-    """设置 OpenTelemetry 链路追踪"""
+    span_exporter=None,
+    span_processor=None,
+):
+    """设置 OpenTelemetry 链路追踪（真挂 exporter；返回 TracerProvider 或 None）"""
     from .tracing import setup_tracing as _setup_tracing
-    _setup_tracing(service_name=service_name, otlp_endpoint=otlp_endpoint)
+    return _setup_tracing(
+        service_name=service_name,
+        otlp_endpoint=otlp_endpoint,
+        span_exporter=span_exporter,
+        span_processor=span_processor,
+    )
 
 
 def setup_metrics(
     service_name: str = "jarvis-ai-os",
     otlp_endpoint: str = "http://localhost:4317",
-) -> None:
-    """设置 OpenTelemetry 指标"""
+    metric_reader=None,
+):
+    """设置 OpenTelemetry 指标（真挂 reader；返回 MeterProvider 或 None）"""
     from .tracing import setup_metrics as _setup_metrics
-    _setup_metrics(service_name=service_name, otlp_endpoint=otlp_endpoint)
+    return _setup_metrics(
+        service_name=service_name,
+        otlp_endpoint=otlp_endpoint,
+        metric_reader=metric_reader,
+    )
 
 
 def get_tracer(name: str):
