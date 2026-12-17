@@ -17,7 +17,7 @@ from ..company_space import (SPACE_ADMIN_ROLES, SPACE_ROLES,
                              IsolationError, get_company_space_store)
 from .space_guard import require_space_context, space_principals
 from ..company_space import DuplicateCompanyName, IsolationError, get_company_space_store
-from .idempotency import IdempotencyConflict, run_idempotent
+from .idempotency import IdempotencyConflict, idempotent_response, run_idempotent
 from ..company_space.email_policy import check_member_email, validate_allowed_domains
 from ..workbench.store import get_workbench_store
 from .account_context import AccountContext, require_account_principal, require_write_account_principal
@@ -176,21 +176,26 @@ def list_members(space_id: str, ctx: AccountContext = Depends(require_account_pr
 
 @router.post("/company-spaces/{space_id}/members", status_code=201)
 def add_member(space_id: str, body: MemberCreate,
-               ctx: AccountContext = Depends(require_write_account_principal)):
+               ctx: AccountContext = Depends(require_write_account_principal),
+               idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")) -> Dict[str, Any]:
     require_space_context(ctx, space_id, SPACE_ADMIN_ROLES)
     if body.role not in SPACE_ROLES:
         raise HTTPException(422, detail=f"invalid space role: {body.role!r}")
     store = get_company_space_store()
-    try:
-        # 根等效 owner 时本人可能无 membership 行，actor 校验交由
-        # 上面的 SpaceContext 完成，store 层不再重复验 actor。
-        m = store.add_member(space_id, body.principal_id, body.role)
-    except ValueError as e:
-        raise HTTPException(409, detail={"code": "membership_exists",
-                                         "message": str(e)})
-    except LookupError:
-        raise _404()
-    return {"member": m}
+    def _do():
+        try:
+            # 根等效 owner 时本人可能无 membership 行，actor 校验交由
+            # 上面的 SpaceContext 完成，store 层不再重复验 actor。
+            m = store.add_member(space_id, body.principal_id, body.role)
+        except ValueError as e:
+            raise HTTPException(409, detail={"code": "membership_exists",
+                                             "message": str(e)})
+        except LookupError:
+            raise _404()
+        return {"member": m}
+    return idempotent_response(
+        ctx.principal, idempotency_key, "POST",
+        f"/v1/company-spaces/{space_id}/members", body.model_dump(), 201, _do)
 
 @router.patch("/company-spaces/{space_id}/members/{principal_id}")
 def patch_member(space_id: str, principal_id: str, body: MemberPatch,

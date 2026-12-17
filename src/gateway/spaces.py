@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
 
 from ..common.input_guard import normalize_required_text
@@ -25,6 +25,7 @@ from ..spaces.adapter import (
     ConvergedSpaces, LegacySpaceReadOnly, SpaceHasBots, converge_enabled)
 from ..spaces.store import SPACE_TASK_STATUSES, get_space_store
 from .account_context import AccountContext, deny, require_account_principal
+from .idempotency import idempotent_response
 from ..kernels.identity import _accounts
 
 router = APIRouter(prefix="/v1/spaces", tags=["spaces"])
@@ -127,25 +128,31 @@ def _require_owner_or_root(context: AccountContext, space: Dict[str, Any]) -> No
 def create_space(
     body: CreateSpaceRequest,
     context: AccountContext = Depends(require_account_principal),
+    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> Dict[str, Any]:
-    """创建空间（名字 + 一句话介绍）；创建者自动成为成员（owner）。"""
+    """创建空间（名字 + 一句话介绍）；创建者自动成为成员（owner）。
+    Idempotency-Key 同键同体回放原 Space（无键同名仍 409）。"""
     try:
         name = normalize_required_text(body.name, "空间名字", max_chars=64)
         intro = normalize_required_text(body.intro, "空间介绍", max_chars=200) if body.intro.strip() else ""
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    if converge_enabled():
-        try:
-            space = _adapter().create_space(context.principal, name, intro)
-        except DuplicateCompanyName as exc:
-            raise HTTPException(
-                status_code=409,
-                detail={"code": "company_name_exists",
-                        "message": "同名公司/Space 已存在",
-                        "existing_company_id": exc.existing_company_id}) from exc
-    else:
-        space = get_space_store().create_space(context.principal, name, intro)
-    return {"space": space}
+    def _do():
+        if converge_enabled():
+            try:
+                space = _adapter().create_space(context.principal, name, intro)
+            except DuplicateCompanyName as exc:
+                raise HTTPException(
+                    status_code=409,
+                    detail={"code": "company_name_exists",
+                            "message": "同名公司/Space 已存在",
+                            "existing_company_id": exc.existing_company_id}) from exc
+        else:
+            space = get_space_store().create_space(context.principal, name, intro)
+        return {"space": space}
+    return idempotent_response(
+        context.principal, idempotency_key, "POST", "/v1/spaces",
+        body.model_dump(), 201, _do)
 
 
 @router.get("")
@@ -197,26 +204,31 @@ def add_space_task(
     space_id: str,
     body: SpaceTaskRequest,
     context: AccountContext = Depends(require_account_principal),
+    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> Dict[str, Any]:
-    """往任务墙上加一条（todo 起步）。"""
+    """往任务墙上加一条（todo 起步）；Idempotency-Key 同键同体只加一条。"""
     space = _visible_space(context, space_id)
     _require_act(context, space)
-    try:
-        if converge_enabled():
-            item = _adapter().add_task(
-                space_id, body.title, context.principal,
-                assignee=body.assignee or "")
-        else:
-            item = get_space_store().add_task(
-                space_id, body.title, context.principal,
-                assignee=body.assignee or "")
-    except LegacySpaceReadOnly as exc:
-        raise _legacy_read_only() from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    if item is None:  # pragma: no cover - 竞态下空间被删
-        raise _neutral_not_found()
-    return {"task": item}
+    def _do():
+        try:
+            if converge_enabled():
+                item = _adapter().add_task(
+                    space_id, body.title, context.principal,
+                    assignee=body.assignee or "")
+            else:
+                item = get_space_store().add_task(
+                    space_id, body.title, context.principal,
+                    assignee=body.assignee or "")
+        except LegacySpaceReadOnly as exc:
+            raise _legacy_read_only() from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if item is None:  # pragma: no cover - 竞态下空间被删
+            raise _neutral_not_found()
+        return {"task": item}
+    return idempotent_response(
+        context.principal, idempotency_key, "POST",
+        f"/v1/spaces/{space_id}/tasks", body.model_dump(), 201, _do)
 
 
 @router.patch("/{space_id}/tasks/{item_id}")
@@ -282,27 +294,33 @@ def add_space_member(
     space_id: str,
     body: SpaceMemberRequest,
     context: AccountContext = Depends(require_account_principal),
+    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> Dict[str, Any]:
-    """拉人进空间（只限创建者或根账号；只能拉自己子树里的人）。"""
+    """拉人进空间（只限创建者或根账号；只能拉自己子树里的人）。
+    Idempotency-Key 同键同体回放原成员结果。"""
     space = _visible_space(context, space_id)
     _require_owner_or_root(context, space)
     target = str(body.principal or "").strip()
     if target != context.principal and not context.can_read(target):
         # 成员拉"自己树外的人"与"不存在的人"同一响应，不泄露账号存在性。
         raise _neutral_not_found()
-    try:
-        if converge_enabled():
-            member = _adapter().add_member(space_id, target, role=body.role)
-        else:
-            member = get_space_store().add_member(
-                space_id, target, role=body.role)
-    except LegacySpaceReadOnly as exc:
-        raise _legacy_read_only() from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    if member is None:  # pragma: no cover - 竞态下空间被删
-        raise _neutral_not_found()
-    return {"member": member}
+    def _do():
+        try:
+            if converge_enabled():
+                member = _adapter().add_member(space_id, target, role=body.role)
+            else:
+                member = get_space_store().add_member(
+                    space_id, target, role=body.role)
+        except LegacySpaceReadOnly as exc:
+            raise _legacy_read_only() from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if member is None:  # pragma: no cover - 竞态下空间被删
+            raise _neutral_not_found()
+        return {"member": member}
+    return idempotent_response(
+        context.principal, idempotency_key, "POST",
+        f"/v1/spaces/{space_id}/members", body.model_dump(), 201, _do)
 
 
 @router.delete("/{space_id}/members/{principal}")

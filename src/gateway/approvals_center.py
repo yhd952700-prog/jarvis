@@ -52,10 +52,11 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from src.workflow.engine import get_workflow_runtime
+from .idempotency import idempotent_response
 from src.workflow.store import (
     APPROVAL_STATUSES,
     TERMINAL_APPROVAL_STATUSES,
@@ -685,15 +686,35 @@ def build_router(
         approval_id: str,
         payload: Optional[DecisionRequest] = Body(default=None),
         viewer: Any = Depends(dependency),
+        idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
     ) -> Dict[str, Any]:
-        return _decide(approval_id, "approved", payload, viewer)
+        """allow-once（Idempotency-Key 同键同体回放原决定；无键重复仍 409）。"""
+        return idempotent_response(
+            _principal(viewer), idempotency_key, "POST",
+            f"/v1/approvals-center/{approval_id}/allow-once",
+            payload.model_dump() if payload else {}, 200,
+            lambda: _decide(approval_id, "approved", payload, viewer))
 
     @router.post("/{approval_id}/allow-always")
     def allow_always(
         approval_id: str,
         payload: Optional[DecisionRequest] = Body(default=None),
         viewer: Any = Depends(dependency),
+        idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
     ) -> Dict[str, Any]:
+        """allow-always（Idempotency-Key 同键同体回放原决定+规则，
+        不重复建规则；无键重复仍 409）。"""
+        return idempotent_response(
+            _principal(viewer), idempotency_key, "POST",
+            f"/v1/approvals-center/{approval_id}/allow-always",
+            payload.model_dump() if payload else {}, 200,
+            lambda: _allow_always_once(approval_id, payload, viewer))
+
+    def _allow_always_once(
+        approval_id: str,
+        payload: Optional[DecisionRequest],
+        viewer: Any,
+    ):
         # F5：保留边界在决定之前判定——保留操作 allow-always 直接
         # 403 且不落决定（Hughes 仍可 allow-once 逐件批准）。
         # 规则落盘在决定之前：落盘失败则决定不发生、规则不生效；
@@ -763,8 +784,14 @@ def build_router(
         approval_id: str,
         payload: Optional[DecisionRequest] = Body(default=None),
         viewer: Any = Depends(dependency),
+        idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
     ) -> Dict[str, Any]:
-        return _decide(approval_id, "rejected", payload, viewer)
+        """deny（Idempotency-Key 同键同体回放原决定；无键重复仍 409）。"""
+        return idempotent_response(
+            _principal(viewer), idempotency_key, "POST",
+            f"/v1/approvals-center/{approval_id}/deny",
+            payload.model_dump() if payload else {}, 200,
+            lambda: _decide(approval_id, "rejected", payload, viewer))
 
     return router
 

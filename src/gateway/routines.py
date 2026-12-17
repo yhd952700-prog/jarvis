@@ -45,6 +45,7 @@ from src.tasks.routines import (
     validate_window,
 )
 from .approvals import _is_root, _owners_for, _principal
+from .idempotency import idempotent_response
 
 logger = logging.getLogger(__name__)
 
@@ -214,7 +215,17 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
 
     @router.post("", status_code=201)
     def create_routine(payload: RoutineCreateRequest, request: Request,
-                       viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+                       viewer: Any = Depends(dependency),
+                       idempotency_key: Optional[str] = Header(
+                           None, alias="Idempotency-Key")) -> Dict[str, Any]:
+        """建例程（Idempotency-Key 同键同体只建一条，回放原例程）。"""
+        return idempotent_response(
+            _principal(viewer), idempotency_key, "POST", "/v1/routines",
+            payload.model_dump(), 201,
+            lambda: _create_routine_once(payload, request, viewer))
+
+    def _create_routine_once(payload: RoutineCreateRequest, request: Request,
+                             viewer: Any) -> Dict[str, Any]:
         owner = _require_root(viewer)
         trigger_type = (payload.trigger_type or "").strip()
         if trigger_type not in ALLOWED_TRIGGERS:

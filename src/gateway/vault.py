@@ -29,8 +29,10 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
+
+from .idempotency import idempotent_response
 
 from .approvals import _is_root, _no_viewer, _principal
 
@@ -907,6 +909,29 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         payload: VaultEntryCreate,
         request: Request,
         viewer: Any = Depends(dependency),
+        idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
+    ) -> Dict[str, Any]:
+        """建保险库条目（Idempotency-Key 同键同体只建一条；fields
+        全量 sha256 进指纹，明文永不落幂等库）。"""
+        import hashlib as _hashlib
+        import json as _json
+        fp_body = {
+            "type": payload.type, "label": payload.label,
+            "space_id": payload.space_id, "company_id": payload.company_id,
+            "agent_id": payload.agent_id,
+            "fields_sha256": _hashlib.sha256(_json.dumps(
+                payload.fields, sort_keys=True, ensure_ascii=False,
+                default=str).encode("utf-8")).hexdigest(),
+        }
+        return idempotent_response(
+            _require_owner(viewer), idempotency_key, "POST",
+            "/v1/vault/entries", fp_body, 201,
+            lambda: _create_entry_once(payload, request, viewer))
+
+    def _create_entry_once(
+        payload: VaultEntryCreate,
+        request: Request,
+        viewer: Any,
     ) -> Dict[str, Any]:
         owner = _require_owner(viewer)
         entry_type = canonical_type(payload.type or "")
