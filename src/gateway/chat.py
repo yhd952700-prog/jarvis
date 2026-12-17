@@ -1616,6 +1616,25 @@ def _validated_attachments(
         elif not is_root:
             raise HTTPException(status_code=404, detail="找不到该附件")
         physical = os.path.join(root, *parts)
+        # 符号链接包含校验：自己空间里的链接指向他人/工作区外不得挂载。
+        # 包含根按归属收窄（accounts/<owner> 或公共区），不只查工作区根。
+        try:
+            from ..ai.workspace import resolve_in_workspace
+
+            if len(parts) >= 2 and parts[0] == "accounts":
+                allowed = os.path.join(root, "accounts", parts[1])
+                physical = resolve_in_workspace("/".join(parts[2:]), allowed)
+            else:
+                physical = resolve_in_workspace(logical, root)
+                rel_real = os.path.relpath(
+                    physical, os.path.realpath(root)
+                ).replace(os.sep, "/")
+                if rel_real.split("/")[0] in ("accounts", ".data"):
+                    raise HTTPException(status_code=404, detail="找不到该附件")
+        except HTTPException:
+            raise
+        except Exception:
+            raise HTTPException(status_code=404, detail="找不到该附件")
         if not os.path.isfile(physical):
             raise HTTPException(status_code=404, detail="找不到该附件")
         validated.append(

@@ -86,11 +86,20 @@ def _trash_root() -> str:
     return os.path.join(_workspace_root(), ".data", "file_trash")
 
 
+_BACKUP_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+def _valid_backup_id(backup_id: str) -> bool:
+    return bool(_BACKUP_ID_RE.match(str(backup_id or "")))
+
+
 def _trash_record_path(backup_id: str) -> str:
     return os.path.join(_trash_root(), backup_id, "backup.json")
 
 
 def _read_trash_record(backup_id: str) -> Optional[Dict[str, Any]]:
+    if not _valid_backup_id(backup_id):
+        return None
     path = _trash_record_path(backup_id)
     if not os.path.isfile(path):
         return None
@@ -216,18 +225,37 @@ def _invalid_path() -> HTTPException:
     return HTTPException(status_code=400, detail="路径越界，拒绝访问")
 
 
-def _resolve(path: str, physical_root: str, *, within_account: bool) -> str:
+def _resolve(
+    path: str,
+    physical_root: str,
+    *,
+    within_account: bool,
+    context: Optional[AccountContext] = None,
+    mode: str = "self",
+) -> str:
     """把相对路径解析到指定账号空间。
 
     从账号空间里逃逸（``../other-account/...``）就是跨账号尝试：给 404，且
     文案与"不存在"一致；从工作区根逃逸到工作区外是非法请求：给 400。
+    根视角（``mode="all"``）再查解析后真实路径：公共区符号链接指向
+    子树外账号空间或运行期 ``.data`` 一律 404（词法路径检查看不见链接）。
     """
     from src.ai.workspace import WorkspaceViolation, resolve_in_workspace
 
     try:
-        return resolve_in_workspace(path, physical_root)
+        resolved = resolve_in_workspace(path, physical_root)
     except WorkspaceViolation:
         raise _neutral_not_found() if within_account else _invalid_path()
+    if mode == "all" and context is not None:
+        rel_real = os.path.relpath(
+            resolved, os.path.realpath(_workspace_root())
+        ).replace(os.sep, "/")
+        parts = rel_real.split("/")
+        if parts[0] == ".data":
+            raise _neutral_not_found()
+        if len(parts) >= 2 and parts[0] == "accounts" and not context.can_read(parts[1]):
+            raise _neutral_not_found()
+    return resolved
 
 
 def _scope_block(account: str, mode: str) -> Dict[str, Any]:
@@ -264,6 +292,33 @@ def _assert_subtree_workspace_path(
         raise _neutral_not_found()
 
 
+def _assert_not_runtime_data(rel: str, mode: str) -> None:
+    """工作区根 ``.data`` 是运行期存储（回收站等），不是共享文件区。
+
+    此前根视角可 ``path=.data/file_trash/<id>/backup.json`` 直读回收站，
+    绕过 trash 列表的账号过滤；搜索 walk 也会把已删文件内容搜回来。
+    与不存在同形 404。成员自己空间内的 ``.data`` 不受影响。
+    """
+    if mode == "all" and rel.split("/")[0] == ".data":
+        raise _neutral_not_found()
+
+
+def _assert_write_not_into_other_account(
+    context: AccountContext, rel: str, mode: str
+) -> None:
+    """写入口：``mode="all"`` 时 ``path=accounts/<成员>/...`` 不得绕过
+    subtree 只读口径往成员私有空间写/改/删（含空间本体 rename/delete）。
+    根写自己 ``accounts/<根>/`` 与公共区不受影响。"""
+    if mode != "all":
+        return
+    parts = rel.strip("/").split("/")
+    if len(parts) >= 2 and parts[0] == "accounts" and parts[1] != context.principal:
+        raise HTTPException(
+            status_code=403,
+            detail="不能改别人的账号空间里的文件（subtree 视角只读）",
+        )
+
+
 def _strip_owner_prefix(path: str, owner: str, mode: str) -> str:
     """接受 ``accounts/<owner>/...`` 形式的工作区相对路径。
 
@@ -297,11 +352,12 @@ def list_files(
     within_account = mode != "all"
     rel = _strip_owner_prefix(path, owner, mode)
     _assert_subtree_workspace_path(context, rel, mode)
+    _assert_not_runtime_data(rel, mode)
     logical_dir = f"{_logical_prefix(owner, mode)}/{rel}".strip("/")
     if not rel:
         abs_dir = physical_root
     else:
-        abs_dir = _resolve(rel, physical_root, within_account=within_account)
+        abs_dir = _resolve(rel, physical_root, within_account=within_account, context=context, mode=mode)
     if not os.path.isdir(abs_dir):
         if not os.path.exists(physical_root):
             # 该账号还没有任何产物：空空间是事实，不是错误。
@@ -333,6 +389,12 @@ def list_files(
             },
         )
     for name in names:
+        # 根视角列工作区根不下发运行期 .data；列 accounts 只见子树内账号，
+        # 不枚举其他 Space/账号树的成员名。
+        if mode == "all" and not rel and name == ".data":
+            continue
+        if mode == "all" and rel == "accounts" and not context.can_read(name):
+            continue
         child = os.path.join(abs_dir, name)
         try:
             st = os.stat(child)
@@ -364,7 +426,12 @@ _SEARCH_LIMIT = 200
 
 
 def _search_workspace_files(
-    needle: str, physical_root: str, prefix: str, limit: int
+    needle: str,
+    physical_root: str,
+    prefix: str,
+    limit: int,
+    context: Optional[AccountContext] = None,
+    mode: str = "self",
 ) -> tuple[List[Dict[str, Any]], bool]:
     """在工作区文件系统里搜：文件名、路径与文件内容都匹配。
 
@@ -375,14 +442,51 @@ def _search_workspace_files(
     """
     hits: List[Dict[str, Any]] = []
     truncated = False
+    root_real = os.path.realpath(physical_root)
     for dirpath, dirnames, filenames in os.walk(physical_root):
+        # 根视角全盘 walk 必须按子树剪枝：accounts/<子树外> 与运行期
+        # .data（回收站）整棵不进，否则文件名/内容片段跨 Space 泄漏。
+        rel_dir = os.path.relpath(dirpath, physical_root).replace(os.sep, "/")
+        pruned = []
+        for d in dirnames:
+            child_rel = d if rel_dir == "." else f"{rel_dir}/{d}"
+            if mode == "all" and child_rel == ".data":
+                continue
+            if (
+                mode == "all"
+                and context is not None
+                and child_rel.startswith("accounts/")
+                and child_rel.count("/") == 1
+                and not context.can_read(d)
+            ):
+                continue
+            if os.path.islink(os.path.join(dirpath, d)):
+                continue
+            pruned.append(d)
+        dirnames[:] = pruned
         dirnames.sort()
         names = sorted(dirnames) + sorted(filenames)
         for name in names:
             if _STORAGE_ARTIFACT_RE.search(name):
                 continue
             abs_child = os.path.join(dirpath, name)
+            # 符号链接指向空间外时不读内容、不报条目（realpath 包含校验）。
+            if os.path.islink(abs_child):
+                real = os.path.realpath(abs_child)
+                if real != root_real and not real.startswith(root_real + os.sep):
+                    continue
+                if mode == "all" and context is not None:
+                    rel_real = os.path.relpath(real, root_real).replace(os.sep, "/")
+                    rparts = rel_real.split("/")
+                    if rparts[0] == ".data" or (
+                        len(rparts) >= 2
+                        and rparts[0] == "accounts"
+                        and not context.can_read(rparts[1])
+                    ):
+                        continue
             rel = os.path.relpath(abs_child, physical_root).replace(os.sep, "/")
+            if mode == "all" and rel.split("/")[0] == ".data":
+                continue
             logical = f"{prefix}/{rel}".strip("/") if prefix else rel
             name_hit = needle in name.lower()
             path_hit = needle in logical.lower()
@@ -448,7 +552,9 @@ def search_files(
     }
     if not os.path.isdir(physical_root):
         return base
-    hits, truncated = _search_workspace_files(needle, physical_root, prefix, limit)
+    hits, truncated = _search_workspace_files(
+        needle, physical_root, prefix, limit, context=context, mode=mode
+    )
     base["entries"] = hits
     base["count"] = len(hits)
     base["truncated"] = truncated
@@ -595,7 +701,7 @@ def search_all_files(
     ws_note: Optional[str] = None
     if os.path.isdir(physical_root):
         ws_hits, ws_truncated = _search_workspace_files(
-            needle, physical_root, prefix, limit
+            needle, physical_root, prefix, limit, context=context, mode=mode
         )
         truncated = truncated or ws_truncated
         ws_status = "ok" if ws_hits else "empty"
@@ -668,9 +774,11 @@ def read_file(
     physical_root, owner, mode = _account_space(context, account)
     rel = _strip_owner_prefix(path, owner, mode)
     _assert_subtree_workspace_path(context, rel, mode)
-    if not rel:
+    _assert_not_runtime_data(rel, mode)
+    if not rel or _STORAGE_ARTIFACT_RE.search(os.path.basename(rel)):
+        # 数据库等运行期存储与列表/搜索同口径不下发（直读/下载也不行）。
         raise _neutral_not_found()
-    abs_path = _resolve(rel, physical_root, within_account=(mode != "all"))
+    abs_path = _resolve(rel, physical_root, within_account=(mode != "all"), context=context, mode=mode)
     logical_path = f"{_logical_prefix(owner, mode)}/{rel}".strip("/")
     if not os.path.isfile(abs_path):
         raise _neutral_not_found()
@@ -738,9 +846,11 @@ def download_file(
     physical_root, owner, mode = _account_space(context, account)
     rel = _strip_owner_prefix(path, owner, mode)
     _assert_subtree_workspace_path(context, rel, mode)
-    if not rel:
+    _assert_not_runtime_data(rel, mode)
+    if not rel or _STORAGE_ARTIFACT_RE.search(os.path.basename(rel)):
+        # 数据库等运行期存储与列表/搜索同口径不下发（直读/下载也不行）。
         raise _neutral_not_found()
-    abs_path = _resolve(rel, physical_root, within_account=(mode != "all"))
+    abs_path = _resolve(rel, physical_root, within_account=(mode != "all"), context=context, mode=mode)
     if not os.path.isfile(abs_path):
         raise _neutral_not_found()
     try:
@@ -781,11 +891,11 @@ async def upload_file(
     * 10MB 上限，可执行后缀（.exe/.bat/.ps1 等）拒绝落盘；先写临时文件
       再原子改名，失败不留半截文件。
     """
-    filename = os.path.basename((file.filename or "").strip())
+    filename = (file.filename or "").strip().replace("\\", "/").split("/")[-1].strip()
     if not filename or filename in (".", ".."):
         raise HTTPException(status_code=422, detail="请选择要上传的文件")
     suffix = os.path.splitext(filename)[1].lower()
-    if suffix in _BLOCKED_UPLOAD_SUFFIXES:
+    if suffix in _BLOCKED_UPLOAD_SUFFIXES or _STORAGE_ARTIFACT_RE.search(filename):
         raise HTTPException(
             status_code=415,
             detail=f"不接受 {suffix} 这类可执行文件上传到工作区",
@@ -798,16 +908,18 @@ async def upload_file(
         )
     rel_dir = _strip_owner_prefix(path, owner, mode)
     _assert_subtree_workspace_path(context, rel_dir, mode)
+    _assert_not_runtime_data(rel_dir, mode)
+    _assert_write_not_into_other_account(context, rel_dir, mode)
     within_account = mode != "all"
     if rel_dir:
-        abs_dir = _resolve(rel_dir, physical_root, within_account=within_account)
+        abs_dir = _resolve(rel_dir, physical_root, within_account=within_account, context=context, mode=mode)
     else:
         abs_dir = physical_root
     os.makedirs(abs_dir, exist_ok=True)
     abs_path = _resolve(
         f"{rel_dir}/{filename}".strip("/") if rel_dir else filename,
         physical_root,
-        within_account=within_account,
+        within_account=within_account, context=context, mode=mode
     )
     logical_path = f"{_logical_prefix(owner, mode)}/{rel_dir}/{filename}".strip("/")
     logical_path = "/".join(part for part in logical_path.split("/") if part)
@@ -895,9 +1007,11 @@ def make_directory(
     _write_not_in_subtree(context, mode)
     rel = _strip_owner_prefix(body.path, owner, mode)
     _assert_subtree_workspace_path(context, rel, mode)
+    _assert_not_runtime_data(rel, mode)
+    _assert_write_not_into_other_account(context, rel, mode)
     if not rel:
         raise HTTPException(status_code=400, detail="不能在这里新建文件夹：路径为空")
-    abs_dir = _resolve(rel, physical_root, within_account=(mode != "all"))
+    abs_dir = _resolve(rel, physical_root, within_account=(mode != "all"), context=context, mode=mode)
     if os.path.isfile(abs_dir):
         raise HTTPException(
             status_code=409, detail="这个位置已经有一个同名文件，不能再建文件夹"
@@ -940,16 +1054,18 @@ def rename_file(
     _write_not_in_subtree(context, mode)
     rel = _strip_owner_prefix(body.path, owner, mode)
     _assert_subtree_workspace_path(context, rel, mode)
+    _assert_not_runtime_data(rel, mode)
+    _assert_write_not_into_other_account(context, rel, mode)
     if not rel or rel == "accounts":
         raise HTTPException(status_code=400, detail="这个位置不能改名")
     if _STORAGE_ARTIFACT_RE.search(os.path.basename(rel)):
         raise HTTPException(status_code=400, detail="系统数据文件不能在这里改名")
-    abs_src = _resolve(rel, physical_root, within_account=(mode != "all"))
+    abs_src = _resolve(rel, physical_root, within_account=(mode != "all"), context=context, mode=mode)
     if not os.path.exists(abs_src):
         raise _neutral_not_found()
     parent_rel = "/".join(rel.split("/")[:-1])
     new_rel = f"{parent_rel}/{new_name}".strip("/") if parent_rel else new_name
-    abs_dst = _resolve(new_rel, physical_root, within_account=(mode != "all"))
+    abs_dst = _resolve(new_rel, physical_root, within_account=(mode != "all"), context=context, mode=mode)
     if os.path.exists(abs_dst):
         raise HTTPException(
             status_code=409, detail=f"已经有同名文件或文件夹：{new_name}"
@@ -1004,11 +1120,13 @@ def request_delete_file(
     _write_not_in_subtree(context, mode)
     rel = _strip_owner_prefix(path, owner, mode)
     _assert_subtree_workspace_path(context, rel, mode)
+    _assert_not_runtime_data(rel, mode)
+    _assert_write_not_into_other_account(context, rel, mode)
     if not rel or rel == "accounts":
         raise HTTPException(status_code=400, detail="这个位置不能删除")
     if _STORAGE_ARTIFACT_RE.search(os.path.basename(rel)):
         raise HTTPException(status_code=400, detail="系统数据文件不能在这里删除")
-    abs_path = _resolve(rel, physical_root, within_account=(mode != "all"))
+    abs_path = _resolve(rel, physical_root, within_account=(mode != "all"), context=context, mode=mode)
     if not os.path.exists(abs_path):
         raise _neutral_not_found()
     kind = "文件夹" if os.path.isdir(abs_path) else "文件"
@@ -1077,6 +1195,13 @@ def execute_delete_file(
         )
     existing = _find_trash_by_approval(approval_id)
     if existing is not None:
+        # 幂等回执也先验归属：猜中 approval_id 不得拿到他人 path/backup_id。
+        ex_account = str(existing.get("account") or "")
+        if ex_account and ex_account != context.principal:
+            if not context.is_root or not context.can_read(ex_account):
+                raise _neutral_not_found()
+        if not ex_account and not context.is_root:
+            raise _neutral_not_found()
         return {
             "deleted": True,
             "already_executed": True,
@@ -1100,12 +1225,16 @@ def execute_delete_file(
     if account and account != context.principal:
         if not context.is_root or not context.can_read(account):
             raise _neutral_not_found()
+    if not account and not context.is_root:
+        # 公共区（account=""）删除只由根执行，成员猜 approval_id 不得执行。
+        raise _neutral_not_found()
     physical_root, owner, mode = _account_space(context, account or None)
     rel = _strip_owner_prefix(logical_path, owner, mode)
     _assert_subtree_workspace_path(context, rel, mode)
+    _assert_not_runtime_data(rel, mode)
     if not rel:
         raise HTTPException(status_code=400, detail="这条审批的路径无效，无法执行")
-    abs_path = _resolve(rel, physical_root, within_account=(mode != "all"))
+    abs_path = _resolve(rel, physical_root, within_account=(mode != "all"), context=context, mode=mode)
     if not os.path.exists(abs_path):
         raise HTTPException(
             status_code=409,
@@ -1201,18 +1330,24 @@ def restore_deleted_file(
     if account and account != context.principal:
         if not context.is_root or not context.can_read(account):
             raise _neutral_not_found()
+    if not account and not context.is_root:
+        raise _neutral_not_found()
     logical_path = str(record.get("path") or "")
     physical_root, owner, mode = _account_space(context, account or None)
     rel = _strip_owner_prefix(logical_path, owner, mode)
+    _assert_not_runtime_data(rel, mode)
     if not rel:
         raise HTTPException(status_code=400, detail="这份备份的路径无效，无法恢复")
-    abs_path = _resolve(rel, physical_root, within_account=(mode != "all"))
+    abs_path = _resolve(rel, physical_root, within_account=(mode != "all"), context=context, mode=mode)
     if os.path.exists(abs_path):
         raise HTTPException(
             status_code=409,
             detail={"code": "restore_target_exists", "message": "原位置已经有同名文件，先改名或移走它再恢复。"},
         )
-    stored = os.path.join(_trash_root(), backup_id, str(record.get("stored_name") or ""))
+    stored_name = os.path.basename(
+        str(record.get("stored_name") or "").replace("\\", "/")
+    )
+    stored = os.path.join(_trash_root(), backup_id, stored_name)
     if not os.path.exists(stored):
         raise HTTPException(
             status_code=500,
