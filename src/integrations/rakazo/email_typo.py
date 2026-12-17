@@ -18,9 +18,12 @@ Port type: code-level rewrite TypeScript -> Python. The known-domain
 list, .com-typo set, optimal-string-alignment edit distance, and all
 guard rules are carried over item by item from the source file; no
 TypeScript source text is copied verbatim. Modified for Jarvis:
-feature flag (default OFF) and Python naming/typing.
+feature flag (default ON since feature/rakazo-wire;
+explicit opt-out) and Python naming/typing.
 
-Not wired into any account, registration, or Runtime path.
+Wired (feature/rakazo-wire) into the company member-email check
+endpoint via src/company_space/email_policy.py: suggestion only,
+fail-open, never blocks the main flow.
 """
 
 from __future__ import annotations
@@ -62,11 +65,15 @@ class RakazoEmailTypoDisabled(RuntimeError):
 
 
 def email_typo_enabled() -> bool:
-    return (os.environ.get(ENABLED_ENV) or "").strip().lower() in {
-        "1",
-        "true",
-        "yes",
-        "on",
+    """Default ON since the F-line wiring batch (feature/rakazo-wire):
+    the port is called from the company member-email / allowed-domain
+    check endpoints, advisory and fail-open, so it is safe enabled.
+    Opt out explicitly with JARVIS_RAKAZO_EMAIL_TYPO_ENABLED=0 (or false/no/off)."""
+    return (os.environ.get(ENABLED_ENV) or "").strip().lower() not in {
+        "0",
+        "false",
+        "no",
+        "off",
     }
 
 

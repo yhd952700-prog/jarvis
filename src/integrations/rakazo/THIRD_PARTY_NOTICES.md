@@ -55,8 +55,8 @@ section 4(d) so it travels with any future redistribution.
   Known-domain list, .com-typo set, edit-distance algorithm, and
   guard rules carried over item by item; modified files are marked as
   modified in the module docstring (Apache-2.0 section 4(b)).
-  Flag JARVIS_RAKAZO_EMAIL_TYPO_ENABLED, default OFF; not wired into
-  any account or Runtime path.
+  Flag JARVIS_RAKAZO_EMAIL_TYPO_ENABLED, originally default OFF;
+  wired default-ON by feature/rakazo-wire (see below).
 - LICENSE.txt / NOTICE.txt: verbatim copies of the upstream root
   LICENSE / NOTICE (true copies, license text only).
 
@@ -73,8 +73,23 @@ section 4(d) so it travels with any future redistribution.
   length caps, messaging-domain exclusion, and whole-domain match
   rule carried over item by item; modified files are marked as
   modified in the module docstring (Apache-2.0 section 4(b)).
-  Flag JARVIS_RAKAZO_ORGANIZATION_DOMAINS_ENABLED, default OFF; not
-  wired into any account, organization, or Runtime path.
+  Flag JARVIS_RAKAZO_ORGANIZATION_DOMAINS_ENABLED, originally
+  default OFF; wired default-ON by feature/rakazo-wire (below).
 - LICENSE.txt / NOTICE.txt: verbatim copies of the upstream root
   LICENSE / NOTICE (true copies, license text only; md5 re-verified
   against upstream this batch).
+
+## Wiring batch (feature/rakazo-wire)
+
+- email_typo.py + organization_domains.py are now called from real
+  backend paths: POST /v1/companies/{company_id}/member-email/check
+  and POST /v1/companies/{company_id}/allowed-domains/validate
+  (src/gateway/company_space_api.py) through the service layer
+  src/company_space/email_policy.py. Both flags default ON with
+  explicit opt-out (=0/false/no/off); calls are advisory and
+  fail-open (typo = suggestion only, mismatch reported not
+  enforced, disabled/broken port never blocks the main flow).
+- layout_ratios.py is unchanged: flag JARVIS_RAKAZO_LAYOUT_ENABLED
+  default OFF, not wired into the workbench UI.
+- No new upstream code, dependencies, or vendored components;
+  LICENSE.txt / NOTICE.txt unchanged verbatim copies.

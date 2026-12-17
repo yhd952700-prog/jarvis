@@ -20,10 +20,13 @@ License          : Apache-2.0; full text bundled verbatim as
 Port type: code-level rewrite TypeScript -> Python. The domain regex,
 length caps, messaging-domain exclusion, and whole-domain match rule
 are carried over item by item from the source file; no TypeScript
-source text is copied verbatim. Modified for Jarvis: feature flag
-(default OFF) and Python naming/typing.
+source text is copied verbatim. Modified for Jarvis: feature flag (default ON since
+feature/rakazo-wire; explicit opt-out) and Python naming/typing.
 
-Not wired into any account, organization, or Runtime path.
+Wired (feature/rakazo-wire) into the company allowed-domain
+validate + member-email check endpoints via
+src/company_space/email_policy.py: advisory validation, fail-open,
+never blocks the main flow.
 """
 
 from __future__ import annotations
@@ -52,11 +55,15 @@ class RakazoOrganizationDomainsDisabled(RuntimeError):
 
 
 def organization_domains_enabled() -> bool:
-    return (os.environ.get(ENABLED_ENV) or "").strip().lower() in {
-        "1",
-        "true",
-        "yes",
-        "on",
+    """Default ON since the F-line wiring batch (feature/rakazo-wire):
+    the port is called from the company member-email / allowed-domain
+    check endpoints, advisory and fail-open, so it is safe enabled.
+    Opt out explicitly with JARVIS_RAKAZO_ORGANIZATION_DOMAINS_ENABLED=0 (or false/no/off)."""
+    return (os.environ.get(ENABLED_ENV) or "").strip().lower() not in {
+        "0",
+        "false",
+        "no",
+        "off",
     }
 
 
