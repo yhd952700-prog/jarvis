@@ -25,9 +25,12 @@ upstream code copied verbatim and no upstream code executed):
     (mobile drawer), chat takes the full viewport width.
 
 Jarvis adaptation: pure presentation arithmetic only. It holds no
-employee/session state, emits no business events, and is not wired
-into the workbench or Runtime. Behind a feature flag, default OFF;
-flag off means the current UI8 layout behaviour is untouched.
+employee/session state and emits no business events. Wired into the
+backend read-only layout-config endpoint
+``GET /v1/workbench/layout-config`` (src/gateway/workbench.py);
+the ui2-workbench frontend is untouched. Behind a feature flag,
+default OFF; flag off the endpoint returns ``enabled=false`` with
+null config/layout, so the current layout behaviour is untouched.
 """
 
 from __future__ import annotations

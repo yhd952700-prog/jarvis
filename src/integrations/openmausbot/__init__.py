@@ -1,7 +1,8 @@
 """OpenMausBot ports for Jarvis (F line).
 
-First module: one-sentence creation draft + confirmation gate,
-design-ported from milind-soni/OpenMausBot (Apache-2.0 outside the
+Modules: one-sentence creation draft + confirmation gate
+(design port), adaptive_poll and admin_scope (code-level rewrites),
+from milind-soni/OpenMausBot (Apache-2.0 outside the
 upstream ``enterprise/`` directory, which was never checked out or
 read). No upstream code was copied or executed; see
 THIRD_PARTY_NOTICES.md and SBOM-openmausbot.json in this package.

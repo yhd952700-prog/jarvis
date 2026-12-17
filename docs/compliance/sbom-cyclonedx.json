@@ -810,7 +810,7 @@
         },
         {
           "name": "liuhao:feature-flag",
-          "value": "JARVIS_HERMES_SKILL_DRAFT_ENABLED (default off)"
+          "value": "JARVIS_HERMES_SKILL_DRAFT_ENABLED (default off; gates create_skill_draft + install-preview advisory scan only). Draft-chain validation runs by default under JARVIS_SKILL_DRAFT_CHAIN_ENABLED (default on; explicit 0/false/no/off is the chain rollback)"
         },
         {
           "name": "liuhao:wiring-status",
@@ -3255,7 +3255,7 @@
         },
         {
           "name": "liuhao:wiring-status",
-          "value": "unwired"
+          "value": "wired: GET /v1/workbench/layout-config read-only layout config/resolution in src/gateway/workbench.py (flag JARVIS_RAKAZO_LAYOUT_ENABLED default off; flag off returns enabled=false with null config/layout, current layout untouched; ui2-workbench frontend untouched)"
         },
         {
           "name": "liuhao:license-file",
@@ -3310,7 +3310,7 @@
         },
         {
           "name": "liuhao:upstream-paths",
-          "value": "packages/core/src/account/organization-domains.ts"
+          "value": "packages/core/src/account/organization-domains.ts; packages/core/src/account/signup-policy.ts"
         },
         {
           "name": "liuhao:feature-flag",

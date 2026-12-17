@@ -3,8 +3,10 @@
 Modules: budget policy evaluation and (batch 2) canonical
 account-handle validation, adapted from
 paperclipai/paperclip (commit 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77,
-MIT). Read-only metering behind a feature flag that defaults OFF;
-hard_stop is reported, never enforced here. See THIRD_PARTY_NOTICES.md
+MIT). Both flags default OFF: budget_policy (read-only metering,
+hard_stop reported, never enforced) remains unwired; account_handle
+is wired into Model Hub account handling (src/model_hub/service.py,
+advisory + insert guard, fail-open). See THIRD_PARTY_NOTICES.md
 and SBOM-paperclip.json in this package.
 """
 
