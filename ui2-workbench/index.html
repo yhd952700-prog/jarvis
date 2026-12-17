@@ -305,6 +305,30 @@ details.adv-group details.adv>summary{padding:var(--sp-2) 2px}
 .ppick.more-open .ppick-more .ppick-chev{transform:rotate(180deg)}
 .ppick-moregrp{display:none}
 .ppick.more-open .ppick-moregrp{display:block}
+/* 通用自绘选择器 cpick（原生下拉清零）：全文件原生 select 一律转隐藏字段
+   （id/选项值/onchange/提交路径不变），上覆与供应商/协议同款奶油选择器。
+   隐藏用 1px+opacity 而非 display:none：offsetParent 仍能区分桌面/手机可见副本，
+   ownFromPick/vaultPick 按 offsetParent 找可见副本的既有语义不变。 */
+select{position:absolute!important;width:1px!important;height:1px!important;min-width:0!important;max-width:1px!important;min-height:0!important;max-height:1px!important;opacity:0!important;pointer-events:none!important;margin:0!important;padding:0!important;border:0!important}
+.cpick{position:relative;display:inline-block;vertical-align:middle;max-width:100%}
+.cpick-hide{display:none!important}
+.cpick-btn{min-height:44px}
+.cpick-btn:disabled{opacity:.55;cursor:not-allowed}
+.cpick-btn .cpick-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.cpick .ppick-opt .cpick-name{flex:1;min-width:0;white-space:normal;overflow-wrap:anywhere}
+.cpick .ppick-opt:disabled{opacity:.45;cursor:not-allowed}
+.cpick-grp{padding:var(--sp-2) var(--sp-3) var(--sp-1);font-size:var(--fs-12);font-weight:650;color:var(--ink3)}
+.cpick .ppick-pop{min-width:min(240px,86vw)}
+.cpick.up .ppick-pop{top:auto;bottom:calc(100% + 6px)}
+.modal .cpick,.mh .cpick,label.fld .cpick{display:block;width:100%}
+.modal .set-row .cpick,.mh .set-row .cpick{width:auto}
+.cpick.cpick-auto{width:auto!important;display:inline-block}
+.cpick-pill{max-width:190px}
+.cpick-pill .cpick-btn{border-radius:var(--rd-pill);background:var(--panel);font-size:var(--fs-13);padding:var(--sp-2) var(--sp-3)}
+.cpick-pill .ppick-pop{left:auto;right:0;width:max-content;max-width:min(340px,86vw);min-width:min(220px,86vw)}
+.company-bar .cpick,.ph-company .cpick{flex:1;min-width:0}
+.company-bar .cpick-btn,.ph-company .cpick-btn{border-radius:var(--rd-pill);background:var(--paper);font-size:var(--fs-12);padding:0 var(--sp-3)}
+.ph-company .cpick-btn{font-size:var(--fs-13)}
 .mh .grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 var(--sp-3)}
 @media(max-width:640px){.mh .grid2{grid-template-columns:1fr}}
 .mh-badge{display:inline-block;padding:var(--sp-1) var(--sp-2);border-radius:var(--rd-pill);font-size:var(--fs-12);font-weight:650;border:1px solid var(--line)}
@@ -1848,6 +1872,165 @@ function protopickKey(ev,px){const root=protopickEl(px);if(!root)return;
  else if((ev.key==="Enter"||ev.key===" ")&&document.activeElement&&document.activeElement.classList.contains("ppick-opt")){
   ev.preventDefault();protopickPick(px,document.activeElement.dataset.val)}
  else if(ev.key==="Tab"){protopickClose(px,false)}}
+/* 通用自绘选择器 cpick（原生下拉清零，含 csProto/pvDefault/pvFallback 与全文件
+   其余用户可见 select）：原生 select 保留为隐藏字段——id/选项值/selected/
+   onchange/提交读取路径全部不变，只把可见面换成与供应商 ppick/协议 protopick
+   同款奶油按钮+弹层。动态渲染（innerHTML 整表重绘、选项回填、option 文案/
+   disabled 改写、程序设 .value）由 MutationObserver+value setter 拦截同步。
+   键盘方向键/Home/End/回车/空格/Esc/Tab/首字跳选、点外关闭（复用 .ppick
+   外部监听）、触控 ≥44px、aria listbox/option/expanded/selected。 */
+const _cpickSels=new Set();
+function _cpickLabel(sel){
+ const a=sel.getAttribute("aria-label");if(a)return a;
+ if(sel.id){const l=document.querySelector('label[for="'+sel.id+'"]');if(l)return l.textContent.trim()}
+ const p=sel.parentElement&&sel.parentElement.closest(".cpick");
+ const prev=p?p.previousElementSibling:sel.previousElementSibling;
+ if(prev&&prev.tagName==="LABEL")return prev.textContent.trim();
+ const wrap=sel.closest("label");
+ if(wrap){const t=[...wrap.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent).join("").trim();if(t)return t}
+ return ""}
+function _cpickSig(sel){
+ let s=sel.value+"\u0001"+(sel.disabled?"d":"");
+ for(const n of sel.children){
+  if(n.tagName==="OPTGROUP"){s+="\u0002G"+n.label;for(const o of n.children)s+="\u0003"+o.value+"\u0004"+o.textContent+(o.disabled?"!":"")}
+  else if(n.tagName==="OPTION")s+="\u0003"+n.value+"\u0004"+n.textContent+(n.disabled?"!":"")}
+ return s}
+function cpickSync(sel){
+ const wrap=sel._cpick;if(!wrap)return;
+ wrap.classList.toggle("cpick-hide",sel.style.display==="none"||sel.hasAttribute("hidden"));
+ const btn=wrap.querySelector(".cpick-btn"),pop=wrap.querySelector(".ppick-pop");
+ btn.disabled=!!sel.disabled;
+ const cur=sel.selectedOptions&&sel.selectedOptions[0];
+ const name=btn.querySelector(".cpick-name");
+ const txt=cur?cur.textContent:"";
+ if(name.textContent!==txt)name.textContent=txt;
+ const sig=_cpickSig(sel);
+ if(wrap._sig===sig)return;
+ wrap._sig=sig;
+ const wasOpen=wrap.classList.contains("open");
+ const focusVal=wasOpen&&pop.contains(document.activeElement)?document.activeElement.dataset.val:null;
+ pop.innerHTML="";
+ const addOpt=o=>{
+  const b=document.createElement("button");b.type="button";b.className="ppick-opt";
+  b.setAttribute("role","option");b.dataset.val=o.value;
+  b.setAttribute("aria-selected",o.value===sel.value?"true":"false");
+  if(o.disabled)b.disabled=true;
+  const nm=document.createElement("span");nm.className="cpick-name";nm.textContent=o.textContent;
+  const ck=document.createElement("span");ck.className="ppick-check";ck.setAttribute("aria-hidden","true");ck.textContent="✓";
+  b.append(nm,ck);
+  b.addEventListener("click",()=>cpickPick(sel,o.value));
+  b.addEventListener("keydown",ev=>cpickKey(ev,sel));
+  pop.appendChild(b)};
+ for(const n of sel.children){
+  if(n.tagName==="OPTGROUP"){
+   const g=document.createElement("div");g.className="cpick-grp";g.textContent=n.label;pop.appendChild(g);
+   for(const o of n.children)if(o.tagName==="OPTION")addOpt(o)}
+  else if(n.tagName==="OPTION")addOpt(n)}
+ if(focusVal!==null){const t=[...pop.querySelectorAll(".ppick-opt")].find(el=>el.dataset.val===focusVal&&!el.disabled);if(t)t.focus()}}
+function cpickClose(sel,refocus){
+ const wrap=sel._cpick;if(!wrap)return;
+ wrap.classList.remove("open","up");
+ const btn=wrap.querySelector(".cpick-btn");
+ btn.setAttribute("aria-expanded","false");
+ if(refocus)btn.focus()}
+function cpickToggle(sel){
+ const wrap=sel._cpick;if(!wrap||sel.disabled)return;
+ if(wrap.classList.contains("open")){cpickClose(sel,false);return}
+ document.querySelectorAll(".ppick.open").forEach(p=>{
+  if(p!==wrap){p.classList.remove("open","up");const b=p.querySelector(".ppick-btn");if(b)b.setAttribute("aria-expanded","false")}});
+ cpickSync(sel);
+ const btn=wrap.querySelector(".cpick-btn");
+ const r=btn.getBoundingClientRect();
+ wrap.classList.toggle("up",window.innerHeight-r.bottom<260&&r.top>window.innerHeight-r.bottom);
+ wrap.classList.add("open");
+ btn.setAttribute("aria-expanded","true");
+ const pop=wrap.querySelector(".ppick-pop");
+ const t=pop.querySelector('.ppick-opt[aria-selected="true"]:not(:disabled)')||pop.querySelector(".ppick-opt:not(:disabled)");
+ if(t)t.focus()}
+function cpickPick(sel,val){
+ if(sel.disabled)return;
+ const changed=sel.value!==val;
+ if(changed)sel.value=val; /* 经拦截 setter 同步按钮/高亮 */
+ cpickClose(sel,true);
+ if(changed){
+  sel.dispatchEvent(new Event("input",{bubbles:true}));
+  sel.dispatchEvent(new Event("change",{bubbles:true}))}}
+function cpickBtnKey(ev,sel){
+ if(ev.key==="ArrowDown"||ev.key==="ArrowUp"||ev.key==="Enter"||ev.key===" "){
+  ev.preventDefault();const wrap=sel._cpick;
+  if(wrap&&!wrap.classList.contains("open"))cpickToggle(sel)}
+ else if(ev.key==="Escape")cpickClose(sel,false)}
+function cpickKey(ev,sel){
+ const wrap=sel._cpick;if(!wrap)return;
+ const items=[...wrap.querySelectorAll(".ppick-opt:not(:disabled)")].filter(el=>el.offsetParent!==null);
+ const i=items.indexOf(document.activeElement);
+ if(ev.key==="Escape"){ev.preventDefault();cpickClose(sel,true)}
+ else if(ev.key==="ArrowDown"){ev.preventDefault();const n=items[Math.min(i+1,items.length-1)];if(n)n.focus()}
+ else if(ev.key==="ArrowUp"){ev.preventDefault();if(i<=0)cpickClose(sel,true);else items[i-1].focus()}
+ else if(ev.key==="Home"){ev.preventDefault();if(items[0])items[0].focus()}
+ else if(ev.key==="End"){ev.preventDefault();const n=items[items.length-1];if(n)n.focus()}
+ else if((ev.key==="Enter"||ev.key===" ")&&document.activeElement&&document.activeElement.classList.contains("ppick-opt")){
+  ev.preventDefault();cpickPick(sel,document.activeElement.dataset.val)}
+ else if(ev.key==="Tab")cpickClose(sel,false);
+ else if(ev.key.length===1&&!ev.ctrlKey&&!ev.metaKey&&!ev.altKey){
+  const k=ev.key.toLowerCase();
+  const ordered=items.slice(i+1).concat(items.slice(0,i+1));
+  const t=ordered.find(el=>el.textContent.trim().toLowerCase().startsWith(k));
+  if(t){ev.preventDefault();t.focus()}}}
+function cpickEnhance(sel){
+ if(sel.dataset.cpick||!sel.parentNode)return;
+ sel.dataset.cpick="1";
+ const wrap=document.createElement("div");
+ wrap.className="ppick cpick"+(sel.classList.contains("set-sel")?" cpick-pill":"");
+ if(sel.style.width==="auto")wrap.classList.add("cpick-auto");
+ for(const p of["width","max-width","min-width"]){
+  const v=sel.style.getPropertyValue(p);
+  if(v&&v!=="auto")wrap.style.setProperty(p,v)}
+ sel.parentNode.insertBefore(wrap,sel);
+ wrap.appendChild(sel);
+ sel._cpick=wrap;
+ sel.setAttribute("aria-hidden","true");
+ sel.tabIndex=-1;
+ const btn=document.createElement("button");
+ btn.type="button";btn.className="ppick-btn cpick-btn";
+ btn.setAttribute("aria-haspopup","listbox");btn.setAttribute("aria-expanded","false");
+ const lab=_cpickLabel(sel);
+ if(lab)btn.setAttribute("aria-label",lab);
+ btn.innerHTML='<span class="cpick-name"></span><span class="ppick-chev" aria-hidden="true">▾</span>';
+ btn.addEventListener("click",()=>cpickToggle(sel));
+ btn.addEventListener("keydown",ev=>cpickBtnKey(ev,sel));
+ const pop=document.createElement("div");
+ pop.className="ppick-pop";pop.setAttribute("role","listbox");
+ if(lab)pop.setAttribute("aria-label",lab);
+ wrap.append(btn,pop);
+ sel.addEventListener("click",ev=>{ev.preventDefault();cpickToggle(sel)});
+ /* 程序设值（fModel 回填、fBoss/fCompany 联动等）同步可见面 */
+ for(const prop of["value","selectedIndex"]){
+  const d=Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,prop);
+  if(d&&d.set)Object.defineProperty(sel,prop,{
+   get(){return d.get.call(sel)},
+   set(v){d.set.call(sel,v);cpickSync(sel)},
+   configurable:true})}
+ /* label[for]/校验代码 focus 隐藏字段时落到可见按钮 */
+ sel.focus=()=>btn.focus();
+ sel.scrollIntoView=o=>wrap.scrollIntoView(o);
+ const mo=new MutationObserver(()=>{if(sel.isConnected)cpickSync(sel)});
+ mo.observe(sel,{childList:true,subtree:true,characterData:true,
+  attributes:true,attributeFilter:["disabled","style","hidden","label"]});
+ sel._cpickMo=mo;
+ _cpickSels.add(sel);
+ cpickSync(sel)}
+function cpickEnhanceAll(){
+ for(const sel of[..._cpickSels])if(!sel.isConnected){
+  if(sel._cpickMo)sel._cpickMo.disconnect();_cpickSels.delete(sel)}
+ document.querySelectorAll("select:not([data-cpick])").forEach(cpickEnhance)}
+window.cpickEnhanceAll=cpickEnhanceAll;
+cpickEnhanceAll();
+let _cpickQueued=false;
+new MutationObserver(()=>{
+ if(_cpickQueued)return;_cpickQueued=true;
+ queueMicrotask(()=>{_cpickQueued=false;cpickEnhanceAll()});
+}).observe(document.body,{childList:true,subtree:true});
 const CONN_STATES={not_connected:{n:"未连接",c:"var(--conn-neutral)"},testing:{n:"测试中…",c:"var(--conn-testing)"},connected:{n:"已连接",c:"var(--green)"},failed:{n:"连接失败",c:"var(--err-ink)"},disabled:{n:"已停用",c:"var(--conn-neutral)"},simulated_prototype:{n:"原型模拟 · 未真实连接",c:"var(--note-ink)"}};
 let providers=[];
 try{const raw=localStorage.getItem(MH_KEY);if(raw){const p=JSON.parse(raw);if(Array.isArray(p))providers=p;}}catch(e){}
@@ -3192,7 +3375,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
    // skills: all available by default in base form; expand to disable individual
    // merge tool permission into Permission Profile (one permission choice)
    var fTool=document.getElementById("fToolPerm"),fPerm=document.getElementById("fPermProfile");
-   if(fTool&&fPerm){var lab=fTool.previousElementSibling;
+   if(fTool&&fPerm){var lab=(fTool.closest(".cpick")||fTool).previousElementSibling;
      if(lab&&lab.tagName==="LABEL")lab.style.display="none";
      fTool.style.display="none";
      var syncPerm=function(){fTool.value=/全部开放/.test(fPerm.value)
