@@ -79,6 +79,31 @@ def test_memory_exceeds_scope_rejected(store):
                                    "advanced_config": cfg})  # 无 Space 却 Space 知识
 
 
+def test_legacy_memory_scope_column_converges_without_department(store):
+    """旧列路径 department 无部门：有效配置收敛 private 不越权，
+    列值保留；网关首位注入的 identity-only 配置同理且角色不丢。
+    显式 memory 越权仍由 test_memory_exceeds_scope_rejected 锁定 422。"""
+    bot = store.create_bot("alice", {
+        "name": "旧路径", "memory_scope": "department",
+        "advanced_config": {"identity": {"collaboration_role": "chief",
+                                         "is_chief": True}}})
+    assert bot["memory_scope"] == "department"
+    mem = bot["advanced_config"]["model_memory"]["memory"]
+    assert mem == {"private": True, "department_shared": False,
+                   "space_knowledge": False, "company_knowledge": False}
+    assert bot["advanced_config"]["identity"]["collaboration_role"] == "chief"
+
+
+def test_department_memory_scope_with_department_passes(store):
+    """有部门归属正例：department 范围真通，配置真共享。"""
+    bot = store.create_bot("alice", {
+        "name": "有部门", "department": "增长",
+        "memory_scope": "department"})
+    assert bot["memory_scope"] == "department"
+    assert bot["advanced_config"]["model_memory"]["memory"][
+        "department_shared"] is True
+
+
 def test_reserved_boundary_cannot_bypass():
     with pytest.raises(AdvancedConfigError):
         validate_advanced_config(
