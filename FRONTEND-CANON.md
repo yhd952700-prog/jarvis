@@ -54,6 +54,13 @@
 
 ## 4. dist 变更账（护栏 4 留痕）
 
+### 2026-12-17 · q批线1 console dist晋升 · p1旧控制台归属选择器入dist
+
+- **来源**：基 integration/jarvis-2.0 @ `24e541c8`，隔离分支 feature/q-console-promote。p批线1（`94b95832`）归属选择器只入 console-src、dist 未晋升；本线按 §1 正典由 console-src 经 `console-src/scripts/stage.mjs` 重建（tsc+vite build 通过、两次构建资产名可复现），rsync promote 到 console/（排除 console-contract.json，--delete）。禁令对象 apps/console os 世代树已删、未触碰；ui2-workbench 未改。
+- **变更**：新增 OwnershipPicker 懒加载 chunk，Connections/Vault 归属选择器三态文案（保持现有归属/全局旧条目 global_legacy/空间真值）进入已安装旧控制台 dist；assets 42→43，sw.js VERSION=`Q-OWNERSHIP-PROMOTE-20261217`、预缓存 43 assets 与真实产物对齐，`console/sw.js` 与 `console-src/public/sw.js` 逐字节一致；主题 overlay console/theme/ 四文件+i18n 逐字复制未变（diff 空）。
+- **签章**：`scripts/resign_console.py` 重签（71 文件，指纹 `8b740f981e5cb26a661d224b3e0323491245b5478d7d7df1e8e0ff0279b05b41`，原 `8ac1df72…`），`api_contract=1`、`frontend_version=0.6.0-a3` 沿用；护栏与测试证据见 JOURNAL-q-console-promote.md（programme 目录）。
+- **时态**：本地分支提交待协调员合并，不合并 V1.0、不发布、不推送、不覆盖安装包。
+
 ### 2026-12-15 · V1.0 验收失败分簇修复 · i18n 字典补新串后重签
 
 - **来源**：验收 700 failed 分簇修复，i18n 覆盖门禁报连模型一屏 + 一句话建 Bot 共 34 串无 EN 条目（fix6/fix7 新文案未同步字典）。
