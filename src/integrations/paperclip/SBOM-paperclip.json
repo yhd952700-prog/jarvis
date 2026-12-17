@@ -15,8 +15,10 @@
         "packages/shared/src/constants.ts"
       ],
       "vendored_or_third_party": [],
-      "wired_into": null,
-      "wiring_status": "unwired"
+      "wired_into": [
+        "src/gateway/a2a.py"
+      ],
+      "wiring_status": "wired: bot cap status read-only soft view (flag default off, never hard-stops)"
     },
     {
       "dependencies_introduced": [],

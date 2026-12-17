@@ -1822,7 +1822,7 @@
         },
         {
           "name": "liuhao:wiring-status",
-          "value": "unwired"
+          "value": "wired: channels inbound dedupe (flag default off, fail-open)"
         },
         {
           "name": "liuhao:license-file",
@@ -1881,7 +1881,7 @@
         },
         {
           "name": "liuhao:wiring-status",
-          "value": "unwired"
+          "value": "wired: channels outbound truncation (flag default off, fail-open)"
         },
         {
           "name": "liuhao:license-file",
@@ -2003,7 +2003,7 @@
         },
         {
           "name": "liuhao:wiring-status",
-          "value": "unwired"
+          "value": "wired: tray approvals polling latch (flag default off)"
         },
         {
           "name": "liuhao:license-file",
@@ -2443,7 +2443,7 @@
         },
         {
           "name": "liuhao:wiring-status",
-          "value": "unwired"
+          "value": "wired: bot cap status read-only soft view (flag default off, never hard-stops)"
         },
         {
           "name": "liuhao:license-file",

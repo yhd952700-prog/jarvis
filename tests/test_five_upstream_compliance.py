@@ -216,4 +216,5 @@ def test_openclaw_package_docstring_current():
     assert "nothing is wired" not in text
     assert "First module" not in text
     assert "balanced_json is wired" in text
-    assert "channel_envelope and utf16_slice remain unwired" in text
+    assert "utf16_slice is wired into channel outbound truncation" in text
+    assert "channel_envelope into inbound dedupe" in text

@@ -359,7 +359,7 @@ SOFTWARE.
   flag still default OFF.
 ````
 
-#### `src/integrations/openclaw/SBOM-openclaw.json` (md5 `37f56f7f558c01b80fde7efba2e94bd8`, 3277 bytes, verbatim)
+#### `src/integrations/openclaw/SBOM-openclaw.json` (md5 `7876b28596c51bfb984be66918f479d1`, 3456 bytes, verbatim)
 
 ````json
 {
@@ -377,8 +377,10 @@ SOFTWARE.
         "multi-channel inbound/outbound abstraction and session routing, as registered in F-line preparation docs"
       ],
       "vendored_or_third_party": [],
-      "wired_into": null,
-      "wiring_status": "unwired"
+      "wired_into": [
+        "src/ai/channels.py"
+      ],
+      "wiring_status": "wired: channels inbound dedupe (flag default off, fail-open)"
     },
     {
       "dependencies_introduced": [],
@@ -411,8 +413,10 @@ SOFTWARE.
         "packages/normalization-core/src/utf16-slice.ts"
       ],
       "vendored_or_third_party": [],
-      "wired_into": null,
-      "wiring_status": "unwired"
+      "wired_into": [
+        "src/ai/channels.py"
+      ],
+      "wiring_status": "wired: channels outbound truncation (flag default off, fail-open)"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",
@@ -559,7 +563,7 @@ in this package.
   against upstream this batch).
 ````
 
-#### `src/integrations/openmausbot/SBOM-openmausbot.json` (md5 `779017f749c789fc4158206e72146116`, 4057 bytes, verbatim)
+#### `src/integrations/openmausbot/SBOM-openmausbot.json` (md5 `cd9853540defcde5348de0ee33f41b8a`, 4145 bytes, verbatim)
 
 ````json
 {
@@ -613,8 +617,10 @@ in this package.
         "src/lib/admin-scope.ts"
       ],
       "vendored_or_third_party": [],
-      "wired_into": null,
-      "wiring_status": "unwired"
+      "wired_into": [
+        "src/desktop/tray_state.py"
+      ],
+      "wiring_status": "wired: tray approvals polling latch (flag default off)"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",
@@ -1091,7 +1097,7 @@ SOFTWARE.
   unsafe-handle verdict still fails closed. Flag still default OFF.
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `ef5d3751782634efc59a1f3ab29e002b`, 3026 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `e411009a7633bea16ab4720b7e2a848b`, 3131 bytes, verbatim)
 
 ````json
 {
@@ -1111,8 +1117,10 @@ SOFTWARE.
         "packages/shared/src/constants.ts"
       ],
       "vendored_or_third_party": [],
-      "wired_into": null,
-      "wiring_status": "unwired"
+      "wired_into": [
+        "src/gateway/a2a.py"
+      ],
+      "wiring_status": "wired: bot cap status read-only soft view (flag default off, never hard-stops)"
     },
     {
       "dependencies_introduced": [],

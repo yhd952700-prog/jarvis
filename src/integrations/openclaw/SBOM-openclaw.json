@@ -13,8 +13,10 @@
         "multi-channel inbound/outbound abstraction and session routing, as registered in F-line preparation docs"
       ],
       "vendored_or_third_party": [],
-      "wired_into": null,
-      "wiring_status": "unwired"
+      "wired_into": [
+        "src/ai/channels.py"
+      ],
+      "wiring_status": "wired: channels inbound dedupe (flag default off, fail-open)"
     },
     {
       "dependencies_introduced": [],
@@ -47,8 +49,10 @@
         "packages/normalization-core/src/utf16-slice.ts"
       ],
       "vendored_or_third_party": [],
-      "wired_into": null,
-      "wiring_status": "unwired"
+      "wired_into": [
+        "src/ai/channels.py"
+      ],
+      "wiring_status": "wired: channels outbound truncation (flag default off, fail-open)"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",
