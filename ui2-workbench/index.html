@@ -1263,7 +1263,7 @@ function renderPhone(){const n=visibleEmployees().length;_sec(renderSpace);
  $("#phCol").innerHTML=msgsHTML(e); /* 手机:JARVIS聊天纯聊天不嵌创建按钮,创建只右上+(Hughes 2026-12-17) */
  const ps=$(".ph-stream");if(ps)ps.scrollTop=1e6;
 }
-function pick(id){try{/* 无Bot时点JARVIS品牌/组织节点不进空聊天:手机回列表,桌面留中央创建空状态 */if(!state.employees.length){sel="jarvis";show("chat");if(document.body.classList.contains("mobile"))phShow("chat");renderAll();runEnh();return}sel=id;show("chat");if(document.body.classList.contains("mobile"))phShow("detail");renderAll();if(LIVE){liveLoadHistory(id);if(id!=="jarvis")liveLoadAccess(id);liveRefreshApprovals(false)}}catch(e){console.error("[pick]",e);if(window.toast)toast("打开失败："+_zhErr(e)+"。页面未锁定，可重试或切换其他员工。");try{renderAll()}catch(_){}}runEnh()} /* 原 bot-click guard+cleanup wrap 折回 */
+function pick(id){try{/* 无Bot时点JARVIS品牌:直接打开创建,不进空聊天也不无反应(Hughes实拍点击没反应) */if(!state.employees.length){sel="jarvis";show("chat");if(document.body.classList.contains("mobile"))phShow("chat");renderAll();runEnh();openCreate();return}const again=(sel===id&&view==="chat");sel=id;show("chat");if(document.body.classList.contains("mobile"))phShow("detail");renderAll();if(again&&window.toast)toast("已在「"+curName()+"」的聊天里");if(LIVE){liveLoadHistory(id);if(id!=="jarvis")liveLoadAccess(id);liveRefreshApprovals(false)}}catch(e){console.error("[pick]",e);if(window.toast)toast("打开失败："+_zhErr(e)+"。页面未锁定，可重试或切换其他员工。");try{renderAll()}catch(_){}}runEnh()} /* 原 bot-click guard+cleanup wrap 折回 */
 function curName(){return sel==="jarvis"?"JARVIS":(emp(sel)?emp(sel).name:"JARVIS")}
 function emptyChatHTML(e){const chief=!e||advCfgOf(e).identity.collaboration_role==="chief";const nm=curName();
  const txt=chief?`你好，Hughes。我是 ${nm}，总负责人。`:`你好，Hughes。我是${nm}${e.desc?"，负责"+e.desc:""}。`;
@@ -1375,8 +1375,8 @@ function sendCore(t){if(noEmployeeGate()){gateToast();return}
   else if(e){e.status="completed";state.chats[agentId].push({kind:"result",text:"本轮演示任务已完成，状态回待命（正式版以真实执行结果为准）。",time:now(),requestId,sessionId});setTimeout(()=>{const x=emp(agentId);if(x&&x.status==="completed"){x.status="idle";renderAll()}},900)}
   renderAll()},650)}
 function consumeAttach(t){const fs=window.__pendingAttach||[];window.__pendingAttach=[];document.querySelectorAll(".attach-chips").forEach(c=>c.innerHTML="");if(!fs.length)return t;window.__attachFiles=fs;return t+"\n（附件："+fs.map(f=>f.name).join("、")+"）"}
-function send(){if(noEmployeeGate()){gateToast();return}const inp=$("#input"),t=inp.value.trim();if(!t&&!(window.__pendingAttach||[]).length)return;inp.value="";sendCore(consumeAttach(t||"（发送附件）"))}
-function sendMobile(){if(noEmployeeGate()){gateToast();return}const inp=$("#phInput"),t=inp.value.trim();if(!t&&!(window.__pendingAttach||[]).length)return;inp.value="";sendCore(consumeAttach(t||"（发送附件）"))}
+function send(){if(noEmployeeGate()){gateToast();return}const inp=$("#input"),t=inp.value.trim();if(!t&&!(window.__pendingAttach||[]).length){toast("先输入内容再发送");inp.focus();return}inp.value="";sendCore(consumeAttach(t||"（发送附件）"))}
+function sendMobile(){if(noEmployeeGate()){gateToast();return}const inp=$("#phInput"),t=inp.value.trim();if(!t&&!(window.__pendingAttach||[]).length){toast("先输入内容再发送");inp.focus();return}inp.value="";sendCore(consumeAttach(t||"（发送附件）"))}
 function sendKeyHit(e){const mode=(typeof uiSet!=="undefined"&&uiSet.sendKey)||"enter";return mode==="ctrl-enter"?(e.key==="Enter"&&(e.ctrlKey||e.metaKey)):(e.key==="Enter"&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey)}
 $("#input").addEventListener("keydown",e=>{if(sendKeyHit(e))send()});
 $("#phInput").addEventListener("keydown",e=>{if(sendKeyHit(e))sendMobile()});
@@ -4837,7 +4837,7 @@ body.mobile .voice-status{max-width:100%;min-height:44px;border-radius:var(--rd-
   if(box.querySelector('.task-btn'))return;
   var send=box.querySelector('.send'),input=box.querySelector('input');
   var task=document.createElement('button');task.type='button';task.className='comp-btn task-btn';task.textContent='派任务';task.title='派任务给当前员工';
-  task.onclick=function(){if(typeof noEmployeeGate==='function'&&noEmployeeGate()){gateToast();return}if(!input.value.startsWith('【派任务】'))input.value='【派任务】'+input.value;input.focus()};
+  task.onclick=function(){if(typeof noEmployeeGate==='function'&&noEmployeeGate()){gateToast();return}if(!input.value.startsWith('【派任务】'))input.value='【派任务】'+input.value;input.focus();if(window.toast)toast('已切到派任务，写好内容点发送')};
   var voice=document.createElement('button');voice.type='button';voice.className='comp-btn voice-btn';voice.setAttribute('aria-label','语音输入');voice.setAttribute('aria-pressed','false');voice.title='语音输入';
   voice.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
   /* 语音状态条:桌面/手机各属自己的 composer,状态互不串扰;只报真实识别状态,不假装识别 */
