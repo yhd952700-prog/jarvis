@@ -985,15 +985,27 @@ async function confirmCreateCompany(){const name=($("#newCompanyName").value||""
 /* mascot-jarvis00：status 初值仅原型模式占位；live 模式由后端
    avatar-state 本体项（jarvis 真事件+chief 事件聚合）经 SSE 覆盖。 */
 const JARVIS_STAGE={id:JARVIS_ID,name:"JARVIS",role:"总负责人",avatar_id:"jarvis-family-00",status:"idle",parentAgentId:null};
-function stageList(){return [JARVIS_STAGE,...visibleEmployees().filter(e=>!isChiefEmp(e))]}
+/* e-workstation: 工位位置持久化——按 Space 存 agent_id 顺序(localStorage),
+   后端名单顺序变化/改名都不挪工位; 新员工追加末尾, 已离场 id 自动剔除。
+   JARVIS 本体恒首位(代表 chief 员工工位)。 */
+function stageOrderKey(){const c=curCompany();return "jarvis-stage-order-"+(c?c.spaceId:"all")}
+function stageList(){const rest=visibleEmployees().filter(e=>!isChiefEmp(e));
+ try{const saved=JSON.parse(localStorage.getItem(stageOrderKey())||"[]");
+  if(Array.isArray(saved)&&saved.length){const idx={};saved.forEach((id,i)=>idx[id]=i);
+   rest.sort((a,b)=>((idx[a.id]??1e9)-(idx[b.id]??1e9)))}}catch(e){}
+ return [JARVIS_STAGE,...rest]}
+function saveStageOrder(list){try{localStorage.setItem(stageOrderKey(),
+ JSON.stringify(list.filter(e=>e.id!==JARVIS_ID).map(e=>e.id)))}catch(e){}}
 function rigIdOf(e){if(e&&e.id===JARVIS_ID)return "rig-00";
  const m=/^jarvis-family-(\d\d)$/.exec((e&&e.avatar_id)||"");
  return (e&&!e.custom_avatar&&m&&m[1]!=="00")?"rig-"+m[1]:null}
 function rigEnabled(){return !!window.JarvisRig&&
  !matchMedia("(prefers-reduced-motion: reduce)").matches}
 function stageEmptyHTML(c){return `<div class="empty-state"><h3>${c?`「${esc(c.name)}」还没有员工`:"还没有员工"}</h3><p>创建员工时选择归属空间，它会出现在本空间舞台上；其他空间的员工不会出现在这里。</p><button class="btn-p" onclick="openCreate()">＋ 创建 AI 员工</button></div>`}
-function stageButtonsHTML(list){return list.map(e=>{const st=statusOf(e);const rig=rigIdOf(e);
- return `<button class="stage-emp mascot-anim-${st}" data-bot-id="${esc(e.id)}" data-state="${st}" data-rig="${rig||"fallback"}" onclick="pick('${e.id}')" title="进 ${esc(e.name)} 的独立聊天"><span class="face">${avatarIMG(e)}</span><span class="desk" aria-hidden="true"></span>${stateBadgeHTML(e)}<b>${esc(e.name)}</b><span class="st">${esc(e.role)}${stateDetailText(e)?" · "+esc(stateDetailText(e)):""}</span></button>`}).join("")}
+function stageButtonsHTML(list){const chief=state.employees.find(isChiefEmp)||null;
+ return list.map(e=>{const st=statusOf(e);const rig=rigIdOf(e);
+ const pickId=e.id===JARVIS_ID?(chief?chief.id:JARVIS_ID):e.id;
+ return `<button class="stage-emp mascot-anim-${st}" data-bot-id="${esc(e.id)}" data-pick-id="${esc(pickId)}" data-state="${st}" data-rig="${rig||"fallback"}" onclick="pick('${pickId}')" title="进 ${esc(e.id===JARVIS_ID&&chief?chief.name:e.name)} 的独立聊天"><span class="face">${avatarIMG(e)}</span><span class="desk" aria-hidden="true"></span>${stateBadgeHTML(e)}<b>${esc(e.name)}</b><span class="st">${esc(e.role)}${stateDetailText(e)?" · "+esc(stateDetailText(e)):""}</span></button>`}).join("")}
 function spaceExtraHTML(){let h="";
  if(!visibleEmployees().length)h+=stageEmptyHTML(curCompany());
  if(LIVE){if(liveSpaceData.error)h+=`<p class="sub">本 Space 任务/会话加载失败：${esc(liveSpaceData.error)}</p>`;
@@ -1061,14 +1073,16 @@ function mountRigStage(wrap,slot,list,c,sig){
  const rec=rigRec;rec.sig=sig;rec.wrapId=wrap.id;
  slot.innerHTML=`<div class="stage rig-stage" data-space-stage="${esc(c?c.spaceId:"all")}"><div class="stage-desks">${stageButtonsHTML(list)}</div></div>`;
  const stageEl=slot.querySelector(".stage");
- if(!rec.canvas){rec.canvas=document.createElement("canvas");
-  rec.canvas.className="rig-canvas";rec.canvas.setAttribute("aria-hidden","true")}
- stageEl.insertBefore(rec.canvas,stageEl.firstChild); /* 单 canvas 跨 wrap 迁移，纹理不重传 */
+ if(!rigEnabled()&&rec.stage){rec.stage.destroy();rec.stage=null;
+  if(rec.ro){rec.ro.disconnect();rec.ro=null}
+  if(rec.canvas){rec.canvas.remove();rec.canvas=null}}
+ if(rigEnabled()){if(!rec.canvas){rec.canvas=document.createElement("canvas");
+   rec.canvas.className="rig-canvas";rec.canvas.setAttribute("aria-hidden","true")}
+  stageEl.insertBefore(rec.canvas,stageEl.firstChild)} /* 单 canvas 跨 wrap 迁移，纹理不重传; reduced-motion 不建 canvas */
  if(rigEnabled()&&!rec.stage){
   try{rec.stage=new JarvisRig.RigStage(rec.canvas,{textureSize:256})}
   catch(err){rec.stage=null;stageEl.dataset.rigFallback="webgl-unavailable"}
- }else if(!rigEnabled()&&rec.stage){rec.stage.destroy();rec.stage=null;
-  stageEl.dataset.rigFallback="reduced-motion"}
+ }else if(!rigEnabled()){stageEl.dataset.rigFallback="reduced-motion"}
  if(rec.stage){
   if(document.hidden)rec.stage.pause();else rec.stage.resume();
   const want=new Set(list.map(e=>e.id));
@@ -1077,9 +1091,11 @@ function mountRigStage(wrap,slot,list,c,sig){
   for(const e of list){const rig=rigIdOf(e);if(!rig)continue;
    rec.stage.loadRig(rig,"rig/assets/"+rig).then(()=>{
      if(rigRec!==rec||!rec.stage)return;
-     if(!rec.stage.chars.has(e.id))rec.stage.addCharacter(e.id,rig,{});
      const btn=document.querySelector(`#${rec.wrapId} .stage-emp[data-bot-id="${e.id}"]`);
-     if(btn)btn.classList.add("rig-on");
+     if(!btn)return; /* e-workstation: 纹理异步加载期间已切空间/员工离场,
+        不再 addCharacter——否则他空间员工以默认 220px 幽灵工位串入本空间 */
+     if(!rec.stage.chars.has(e.id))rec.stage.addCharacter(e.id,rig,{});
+     btn.classList.add("rig-on");
      const w=document.getElementById(rec.wrapId);
      if(w){layoutRigStage(w);updateRigStates(w,stageList())}
    }).catch(()=>{const btn=document.querySelector(`#${rec.wrapId} .stage-emp[data-bot-id="${e.id}"]`);
@@ -1130,7 +1146,7 @@ function renderSpace(){const c=curCompany();const t=$("#spaceTitle");if(t)t.text
   wrap.innerHTML='<div class="space-stage-slot"></div><div class="space-extra"></div>';
  const slot=wrap.querySelector(".space-stage-slot");
  wrap.querySelector(".space-extra").innerHTML=spaceExtraHTML();
- const list=stageList();
+ const list=stageList();saveStageOrder(list);
  const sig=(c?c.spaceId:"all")+"|"+list.map(e=>e.id+":"+(rigIdOf(e)||"fb")).join(",");
  if(!rigRec||rigRec.sig!==sig||rigRec.wrapId!==wrap.id||!slot.querySelector(".stage"))
   mountRigStage(wrap,slot,list,c,sig);
@@ -1141,7 +1157,8 @@ function layoutListRig(){const rec=listRigRec;if(!rec||!rec.stage)return;
  const r=face.getBoundingClientRect();if(r.width<10)return;
  rec.stage.resize();rec.stage.place(JARVIS_ID,r.width/2,0,r.height*1.08)}
 function mountListRig(){
- if(!rigEnabled()){if(listRigRec&&listRigRec.stage){listRigRec.stage.destroy();listRigRec.stage=null}return}
+ if(!rigEnabled()){if(listRigRec&&listRigRec.stage){listRigRec.stage.destroy();listRigRec.stage=null;
+   if(listRigRec.canvas){listRigRec.canvas.remove();listRigRec.canvas=null}}return}
  const mobile=document.body.classList.contains("mobile");
  const face=document.querySelector((mobile?"#phList":"#roster")+" .jarvis-face");
  if(!face)return;
