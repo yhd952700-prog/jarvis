@@ -22,11 +22,15 @@ over item by item: schedule() first clears any pending timer, is a
 no-op after cancel(), computes the delay at schedule time clamped to
 >= 0, and the fired callback clears its own handle before running
 only if not cancelled; cancel() is terminal and idempotent.
-Modified for Jarvis: feature flag (default OFF), injectable timer
+Modified for Jarvis: feature flag (default ON since wiring into the
+preview idle watchdog, src/ai/preview_server.py; explicit
+0/false/no/off disables and restores the legacy fixed-interval loop),
+injectable timer
 factory (default threading.Timer) so tests never sleep, Python
 naming/typing.
 
-Not wired into any polling loop, scheduler, or Runtime path.
+Wired into the preview-server idle watchdog polling path
+(feature/openmaus-wire).
 """
 
 from __future__ import annotations
@@ -44,11 +48,13 @@ class OpenMausBotAdaptivePollDisabled(RuntimeError):
 
 
 def adaptive_poll_enabled() -> bool:
-    return (os.environ.get(ENABLED_ENV) or "").strip().lower() in {
-        "1",
-        "true",
-        "yes",
-        "on",
+    # Wired into a real Jarvis path (feature/openmaus-wire): default ON;
+    # only an explicit 0/false/no/off disables (rollback switch).
+    return (os.environ.get(ENABLED_ENV) or "").strip().lower() not in {
+        "0",
+        "false",
+        "no",
+        "off",
     }
 
 
@@ -56,7 +62,7 @@ def _require_enabled() -> None:
     if not adaptive_poll_enabled():
         raise OpenMausBotAdaptivePollDisabled(
             f"OpenMausBot adaptive-poll port is disabled "
-            f"(set {ENABLED_ENV}=1 to enable)"
+            f"(unset {ENABLED_ENV} or set it to 1 to enable)"
         )
 
 

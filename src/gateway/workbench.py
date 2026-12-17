@@ -7,6 +7,8 @@ localStorage 只留作离线缓存，首次把已有的本地数据迁移一次�
 
 端点一览：
 - Bot：``GET/POST /bots``、``GET/PATCH/DELETE /bots/{id}``、
+  ``POST /bots/creation-drafts`` + ``POST .../{id}/confirm`` +
+  ``DELETE .../{id}``（一句话创建草稿/确认/丢弃，F 线接线）、
   ``POST /bots/{id}/archive|restore``（W3 软归档：须 confirm + 数据保留
   语义，列表默认隐藏归档、``?include_archived=true`` 带回可恢复）、
   ``POST /bots/reorder``、``POST/GET/DELETE /bots/{id}/avatar``（传图做头像）
@@ -25,6 +27,8 @@ import copy
 
 import logging
 import os
+import threading
+import time
 from typing import Any, Dict, List, Optional, Sequence
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
@@ -152,6 +156,25 @@ class BotCreateRequest(BaseModel):
     # 消息"）。创建时顺手写进该 Bot 的记忆（source='bot'，标签 bot:<id> +
     # brief），Bot 的详情窗格可读；不传则不写。写记忆失败不拖垮建 Bot。
     brief: str = Field(default="", max_length=8000)
+
+
+class BotCreationDraftRequest(BaseModel):
+    """一句话创建草稿（OpenMausBot creation_draft 接线，F 线）。
+
+    草稿不落库、不占名册、不分配 bot id；只有 confirm 才经真实
+    创建路径建 Bot。``sentence`` 与 ``duty`` 同义（一句话岗位），
+    ``avatar_id`` 认吉祥物家族 01-14（``"03"`` 或
+    ``"jarvis-family-03"``；00 本体不可选）。``advanced`` 只认
+    creation_draft 白名单引用键，密钥类键一律拒绝。
+    """
+
+    sentence: str = Field(default="", max_length=500)
+    duty: str = Field(default="", max_length=500)
+    name: str = Field(default="", max_length=64)
+    avatar_id: Optional[str] = Field(default=None, max_length=32)
+    advanced: Optional[Dict[str, Any]] = None
+    company_id: Optional[str] = Field(default=None, max_length=128)
+    space_id: Optional[str] = Field(default=None, max_length=128)
 
 
 class BotPatchRequest(BaseModel):
@@ -678,6 +701,15 @@ def create_bot(
     # R6 Fix-A (R6-2, C-0889): workbench Bot creation -- viewer gets 403.
     context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
+    return _create_bot(context, body)
+
+
+def _create_bot(context: AccountContext, body: BotCreateRequest) -> Dict[str, Any]:
+    """真实 Bot 创建路径（POST /bots 与创建草稿确认共用同一入口）。
+
+    草稿确认（OpenMausBot creation_draft 接线）经 confirm_creation_draft
+    的注入回调调用本函数，绝不另开一条绕过校验的落库路径。
+    """
     sentence = (body.sentence or "").strip()
     if sentence:
         try:
@@ -752,6 +784,224 @@ def create_bot(
             )
     _avatar_lifecycle(str(bot["id"]), "created")
     return {"bot": bot, "demoted_leads": demoted_leads}
+
+
+# -- Bot 创建草稿（OpenMausBot creation_draft 真接线，F 线）--------------
+# 草稿只活在网关进程内存、按创建者 principal 隔离（他人一律 404，
+# 不暴露存在与否），1 小时过期自动清；未确认草稿不落库、不占名册、
+# 不分配 bot id。确认经 confirm_creation_draft 的注入回调走上面
+# _create_bot 真实创建路径（同一套 Space/上级/高级配置校验与落库）。
+# flag JARVIS_OPENMAUSBOT_CREATION_DRAFT_ENABLED 默认开，显式
+# 0/false/no/off 关（关时三端点 503，POST /bots 直建不受影响）。
+
+_CREATION_DRAFT_TTL_SECONDS = 3600.0
+_CREATION_DRAFT_MAX_PER_OWNER = 100
+_creation_drafts: Dict[str, Dict[str, Any]] = {}
+_creation_drafts_lock = threading.Lock()
+
+
+def _creation_draft_view(entry: Dict[str, Any]) -> Dict[str, Any]:
+    draft = entry["draft"]
+    return {
+        "draft_id": draft.draft_id,
+        "status": draft.status,
+        "sentence": draft.duty,
+        "name": draft.proposed_name or "",
+        "avatar_id": (
+            f"jarvis-family-{draft.avatar_id}" if draft.avatar_id else None
+        ),
+        "advanced": dict(draft.advanced),
+        "company_id": entry.get("company_id") or "",
+        "space_id": entry.get("space_id") or "",
+        "employee_id": draft.employee_id,
+        "expires_at": entry["expires_at"],
+    }
+
+
+def _prune_creation_drafts(now: float) -> None:
+    expired = [
+        draft_id
+        for draft_id, entry in _creation_drafts.items()
+        if entry["expires_at"] <= now
+    ]
+    for draft_id in expired:
+        _creation_drafts.pop(draft_id, None)
+
+
+def _owned_creation_draft(context: AccountContext, draft_id: str) -> Dict[str, Any]:
+    with _creation_drafts_lock:
+        _prune_creation_drafts(time.time())
+        entry = _creation_drafts.get(draft_id)
+    if entry is None or entry["owner"] != context.principal:
+        raise _not_found()
+    return entry
+
+
+def _creation_draft_disabled() -> HTTPException:
+    return HTTPException(
+        status_code=503,
+        detail={
+            "code": "creation_draft_disabled",
+            "message": "创建草稿已关闭，可直接创建 Bot。",
+        },
+    )
+
+
+@router.post("/bots/creation-drafts", status_code=201)
+def create_bot_creation_draft(
+    body: BotCreationDraftRequest,
+    context: AccountContext = Depends(require_write_account_principal),
+) -> Dict[str, Any]:
+    """建一句话草稿并回草稿视图；此时绝不创建 Bot。"""
+    from ..integrations.openmausbot.creation_draft import (
+        OpenMausBotCreationDraftDisabled,
+        create_creation_draft,
+    )
+
+    sentence = (body.duty or "").strip()
+    plain = (body.sentence or "").strip()
+    if sentence and plain and sentence != plain:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "draft_sentence_conflict",
+                    "message": "sentence 与 duty 不一致，请只填一处。"},
+        )
+    sentence = sentence or plain
+    advanced = dict(body.advanced or {})
+    if "skill_ids" in advanced:
+        # Jarvis Skills 默认全部可用（advanced_config 只有
+        # disabled_skills），启用名单无对应语义：明确拒绝，
+        # 绝不静默吞掉后假装已生效。
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "unsupported_advanced_setting",
+                    "message": "skill_ids 无对应设置：Skills 默认全部可用，"
+                               "创建后可在高级设置里停用个别 Skill。"},
+        )
+    avatar_raw = (body.avatar_id or "").strip()
+    if avatar_raw.startswith("jarvis-family-"):
+        avatar_raw = avatar_raw[len("jarvis-family-"):]
+    try:
+        draft = create_creation_draft(
+            sentence,
+            name=(body.name or "").strip() or None,
+            avatar_id=avatar_raw or None,
+            advanced=advanced or None,
+        )
+    except OpenMausBotCreationDraftDisabled as exc:
+        raise _creation_draft_disabled() from exc
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "invalid_creation_draft", "message": str(exc)},
+        ) from exc
+    now = time.time()
+    entry = {
+        "owner": context.principal,
+        "draft": draft,
+        "company_id": (body.company_id or "").strip(),
+        "space_id": (body.space_id or "").strip(),
+        "expires_at": now + _CREATION_DRAFT_TTL_SECONDS,
+    }
+    with _creation_drafts_lock:
+        _prune_creation_drafts(now)
+        owned = sum(
+            1 for item in _creation_drafts.values()
+            if item["owner"] == context.principal
+        )
+        if owned >= _CREATION_DRAFT_MAX_PER_OWNER:
+            raise HTTPException(
+                status_code=429,
+                detail={"code": "too_many_creation_drafts",
+                        "message": "未确认草稿太多，请先确认或丢弃已有草稿。"},
+            )
+        _creation_drafts[draft.draft_id] = entry
+    return {"draft": _creation_draft_view(entry)}
+
+
+@router.post("/bots/creation-drafts/{draft_id}/confirm", status_code=201)
+def confirm_bot_creation_draft(
+    draft_id: str,
+    context: AccountContext = Depends(require_write_account_principal),
+) -> Dict[str, Any]:
+    """确认草稿：经真实创建路径建 Bot，一份草稿至多确认一次。"""
+    from ..integrations.openmausbot.creation_draft import (
+        DraftStateError,
+        OpenMausBotCreationDraftDisabled,
+        confirm_creation_draft,
+    )
+
+    entry = _owned_creation_draft(context, draft_id)
+    created: Dict[str, Any] = {}
+
+    def _employee_create(payload: Dict[str, Any]) -> Dict[str, Any]:
+        advanced_config: Optional[Dict[str, Any]] = None
+        security: Dict[str, Any] = {}
+        if payload.get("permission_profile_id"):
+            security["permission_profile"] = str(payload["permission_profile_id"])
+        if payload.get("approval_policy_id"):
+            security["approval_policy"] = str(payload["approval_policy_id"])
+        if security:
+            advanced_config = {"security": security}
+        result = _create_bot(
+            context,
+            BotCreateRequest(
+                name=str(payload.get("name") or ""),
+                sentence=str(payload.get("duty") or ""),
+                avatar_id=(
+                    f"jarvis-family-{payload['avatar_id']}"
+                    if payload.get("avatar_id")
+                    else None
+                ),
+                department=payload.get("department"),
+                parent_agent_id=payload.get("parent_agent_id"),
+                model_id=str(payload.get("provider_model_id") or ""),
+                fallback_model_id=payload.get("backup_model_id"),
+                advanced_config=advanced_config,
+                company_id=entry.get("company_id") or None,
+                space_id=entry.get("space_id") or None,
+            ),
+        )
+        created.update(result)
+        return {"employee_id": str(result["bot"]["id"])}
+
+    try:
+        confirm_creation_draft(entry["draft"], _employee_create)
+    except OpenMausBotCreationDraftDisabled as exc:
+        raise _creation_draft_disabled() from exc
+    except DraftStateError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "creation_draft_state", "message": str(exc)},
+        ) from exc
+    return {**created, "draft": _creation_draft_view(entry)}
+
+
+@router.delete("/bots/creation-drafts/{draft_id}")
+def discard_bot_creation_draft(
+    draft_id: str,
+    context: AccountContext = Depends(require_write_account_principal),
+) -> Dict[str, Any]:
+    """丢弃未确认草稿（零残留：从未建过 Bot）；已确认不可丢弃。"""
+    from ..integrations.openmausbot.creation_draft import (
+        DraftStateError,
+        OpenMausBotCreationDraftDisabled,
+        discard_creation_draft,
+    )
+
+    entry = _owned_creation_draft(context, draft_id)
+    try:
+        discard_creation_draft(entry["draft"])
+    except OpenMausBotCreationDraftDisabled as exc:
+        raise _creation_draft_disabled() from exc
+    except DraftStateError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "creation_draft_state", "message": str(exc)},
+        ) from exc
+    with _creation_drafts_lock:
+        _creation_drafts.pop(draft_id, None)
+    return {"discarded": draft_id, "ok": True}
 
 
 @router.get("/bots/{bot_id}")
