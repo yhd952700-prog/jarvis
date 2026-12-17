@@ -39,9 +39,12 @@
   （跨源与同源不同来源 id 均适用）。阈值从严：只共享一条
   泛化错误、同题不同事（周/季、抽查/逐笔）实测包含率
   ≤0.44 不误合并；同义词大改的深度改写仍可能漏合并，由
-  限频封顶兜底，不为凑合并放宽阈值。旧草稿无 shingle
-  落盘时不从正文反推（正文含全草稿共享套话会误合并），
-  linking 只对本版后产出的草稿生效。
+  限频封顶兜底，不为凑合并放宽阈值。旧草稿（有指纹、无
+  shingle）由 backfill_evidence_shingles 存量回填：候选原文
+  只从正文步骤行按已知证据模板剥前缀/后缀提取，且候选指纹
+  必须命中已存指纹才采信（命中即与原始证据归一化逐字相同，
+  正文套话/伪造验不过）——绝不无锚反推。无指纹或验不过的
+  旧草稿诚实跳过，linking 对其仍不生效。
 * 限频按落盘 metadata ``auto_produced_at`` 计数（重启不丢）：
   每提交者默认 3/小时、全局默认 10/小时，env 可调并钳制。
 * blocked（D 级/风险命中）照进待审队列标 blocked、不建审批卡
@@ -63,6 +66,9 @@ from typing import Any, Dict, List, Optional
 logger = logging.getLogger(__name__)
 
 AUTO_ENABLED_ENV = "JARVIS_SKILL_DRAFT_AUTO_ENABLED"
+#: 存量 shingle 回填运维逃生口（默认开，身份回填同口径）；
+#: 与自动产出 flag 无关——回填只补指纹数据，不产草稿不建卡。
+SHINGLE_BACKFILL_ENV = "JARVIS_SKILL_DRAFT_SHINGLE_BACKFILL"
 MAX_PER_HOUR_ENV = "JARVIS_SKILL_DRAFT_AUTO_MAX_PER_HOUR"
 GLOBAL_MAX_PER_HOUR_ENV = "JARVIS_SKILL_DRAFT_AUTO_GLOBAL_MAX_PER_HOUR"
 
@@ -256,6 +262,185 @@ def _clean_shingle_list(values: Any) -> List[str]:
     return cleaned[:_MAX_SHINGLES]
 
 
+#: 正文步骤行里的证据模板（skill_draft_review 组装器口径）：
+#: 候选原文 = 剥掉模板前缀/后缀后剩下的部分。提取只是提名，
+#: 采信与否由已存指纹验证（见 verified_evidence_texts），
+#: 模板漂移/套话/伪造一律验不过，不会误回填。
+_EVIDENCE_LINE_RES = (
+    re.compile(r"^评估摘要：(.+)$"),
+    re.compile(r"^成功做法（(?:子任务|步骤)「[^」]*」）：(.+)$"),
+    re.compile(r"^成功做法：(.+)$"),
+    re.compile(r"^失败教训（(?:子任务|步骤)「[^」]*」）：(.+)$"),
+    re.compile(r"^失败教训（运行终态）：(.+)$"),
+    re.compile(r"^失败教训：(.+)$"),
+)
+#: 失败教训行尾的固定提醒后缀（组装器拼接）；候选同时保留
+#: 剥与不剥两版，交给指纹验证裁决，原文自带同句也不误剥。
+_EVIDENCE_SUFFIXES = (
+    "——下次同类任务先避开这个失败点，再动手。",
+    "——下次同类流程先避开这个失败点，再动手。",
+)
+_STEP_LINE_RE = re.compile(r"^\d+\.\s+(.+)$")
+
+
+def _candidate_evidence_texts(content: Any) -> List[str]:
+    """草稿正文 → 候选证据原文列表（未验证，保序去重）。"""
+    candidates: List[str] = []
+    for raw in str(content or "").splitlines():
+        step = _STEP_LINE_RE.match(raw.strip())
+        if not step:
+            continue
+        line = step.group(1).strip()
+        for pattern in _EVIDENCE_LINE_RES:
+            match = pattern.match(line)
+            if not match:
+                continue
+            text = match.group(1).strip()
+            variants = [text]
+            for suffix in _EVIDENCE_SUFFIXES:
+                if text.endswith(suffix):
+                    variants.append(text[: -len(suffix)].strip())
+            for variant in variants:
+                if variant and variant not in candidates:
+                    candidates.append(variant)
+            break
+    return candidates
+
+
+def verified_evidence_texts(record: Dict[str, Any]) -> Any:
+    """(验过的证据原文, 验过指纹数, 已存指纹总数)。
+
+    候选原文的指纹命中已存 review_evidence_fingerprints 才算
+    验过——命中即证明候选与产出时的原始证据归一化后逐字
+    相同。无已存指纹返回 ([], 0, 0)：没有锚，绝不反推。
+    """
+    metadata = record.get("metadata") or {}
+    stored = _clean_id_list(
+        metadata.get("review_evidence_fingerprints"))
+    if not stored:
+        return [], 0, 0
+    stored_set = set(stored)
+    verified: List[str] = []
+    matched = set()
+    for candidate in _candidate_evidence_texts(record.get("content")):
+        fingerprints = evidence_fingerprints([candidate])
+        if fingerprints and fingerprints[0] in stored_set:
+            verified.append(candidate)
+            matched.add(fingerprints[0])
+    return verified, len(matched), len(stored)
+
+
+def shingle_backfill_enabled() -> bool:
+    raw = (os.environ.get(SHINGLE_BACKFILL_ENV) or "").strip().lower()
+    return raw not in ("0", "off", "false", "no")
+
+
+def backfill_evidence_shingles(
+    store: Any = None, *, dry_run: bool = False,
+) -> Dict[str, Any]:
+    """旧草稿 shingle 存量回填：备份 + 幂等 + 可回滚。
+
+    只处理 origin=skill_learn、有已存指纹、无 shingle 的草稿；
+    验过的证据原文算 shingle 落盘（与新产草稿同口径），部分
+    验过只回填验过部分并在 marker 记 verified/total。只写
+    metadata 两键，绝不碰 status/enabled/approval——blocked
+    仍不可批、未批准不生效。有变更才整文件备份；写入中途
+    失败自动整文件回滚。已有 shingle 的不碰（幂等，重复跑
+    updated=0 且不产生新备份）。dry_run 只报数不写不备。
+    """
+    result: Dict[str, Any] = {
+        "enabled": shingle_backfill_enabled(),
+        "dry_run": bool(dry_run),
+        "scanned": 0,
+        "updated": 0,
+        "partial": 0,
+        "skipped_has_shingles": 0,
+        "skipped_no_fingerprint": 0,
+        "skipped_unverified": 0,
+        "backup_path": None,
+    }
+    if not result["enabled"]:
+        return result
+    if store is None:
+        from .skill_store import SkillStore
+
+        store = SkillStore()
+    with _LOCK:
+        updates: List[Any] = []
+        for record in store.list_records():
+            metadata = record.get("metadata") or {}
+            if metadata.get("origin") != "skill_learn":
+                continue
+            result["scanned"] += 1
+            if _clean_shingle_list(
+                    metadata.get("review_evidence_shingles")):
+                result["skipped_has_shingles"] += 1
+                continue
+            verified, matched, total = verified_evidence_texts(record)
+            if not total:
+                result["skipped_no_fingerprint"] += 1
+                continue
+            shingles = evidence_shingles(verified)
+            if not verified or not shingles:
+                result["skipped_unverified"] += 1
+                continue
+            if matched < total:
+                result["partial"] += 1
+            updates.append((str(record.get("id") or ""), {
+                "review_evidence_shingles": shingles,
+                "review_shingle_backfill": {
+                    "at": time.time(),
+                    "verified_fingerprints": matched,
+                    "total_fingerprints": total,
+                    "source": "fingerprint_verified_body",
+                },
+            }))
+        if dry_run or not updates:
+            result["updated"] = len(updates) if dry_run else 0
+            return result
+        from src.workbench.agent_identity import backup_file, rollback_file
+
+        store_path = str(getattr(store, "path", "") or "")
+        result["backup_path"] = (
+            backup_file(store_path, tag="shingle-backfill")
+            if store_path else None)
+        try:
+            for skill_id, metadata_updates in updates:
+                store.set_metadata(skill_id, metadata_updates)
+        except Exception as exc:  # noqa: BLE001 - 回滚后如实上报
+            logger.warning(
+                "skill_draft shingle backfill write failed, "
+                "rolling back", exc_info=True)
+            result["error"] = f"{type(exc).__name__}: {exc}"
+            result["rolled_back"] = False
+            if result["backup_path"] and store_path:
+                try:
+                    rollback_file(store_path, result["backup_path"])
+                    result["rolled_back"] = True
+                except Exception:  # noqa: BLE001 - 回滚失败也要上报
+                    logger.warning(
+                        "skill_draft shingle backfill rollback "
+                        "failed", exc_info=True)
+            return result
+        result["updated"] = len(updates)
+    _audit({
+        "event": "skill_draft_shingle_backfill",
+        "updated": result["updated"],
+        "partial": result["partial"],
+        "skipped_unverified": result["skipped_unverified"],
+        "skipped_no_fingerprint": result["skipped_no_fingerprint"],
+        "backup_path": result["backup_path"] or "",
+    })
+    return result
+
+
+def rollback_shingle_backfill(store: Any, backup_path: str) -> None:
+    """手动回滚 shingle 回填：整文件恢复备份（备份保留不删）。"""
+    from src.workbench.agent_identity import rollback_file
+
+    rollback_file(str(getattr(store, "path", "") or ""), backup_path)
+
+
 def _merge_cross_source(
     store: Any,
     record: Dict[str, Any],
@@ -403,6 +588,7 @@ def on_skill_draft_event(
         extra.pop("review_evidence_fingerprints", None)
         extra.pop("review_evidence_key", None)
         extra.pop("review_evidence_shingles", None)
+        extra.pop("review_shingle_backfill", None)
         extra.pop("review_merged_sources", None)
         fingerprints = evidence_fingerprints(evidence_texts)
         shingles = evidence_shingles(evidence_texts)
@@ -634,8 +820,13 @@ __all__ = [
     "REVIEW_EVENTS",
     "GLOBAL_MAX_PER_HOUR_ENV",
     "MAX_PER_HOUR_ENV",
+    "SHINGLE_BACKFILL_ENV",
     "auto_enabled",
+    "backfill_evidence_shingles",
     "evidence_fingerprints",
     "evidence_shingles",
     "on_skill_draft_event",
+    "rollback_shingle_backfill",
+    "shingle_backfill_enabled",
+    "verified_evidence_texts",
 ]

@@ -1512,6 +1512,31 @@ async def lifespan(app: FastAPI):
     except Exception:  # noqa: BLE001 - 回填失败不阻断启动
         logger.warning("identity backfill startup migration failed", exc_info=True)
 
+    # 草稿 shingle 存量回填：旧草稿（有指纹、无 shingle）指纹锚定
+    # 补 shingle，改写同证据 linking 对存量同样生效。幂等、有变更
+    # 才备份、失败自动回滚且不阻断启动（下次启动重试）；
+    # JARVIS_SKILL_DRAFT_SHINGLE_BACKFILL=0 可关。草稿 auto flag
+    # 默认关口径不变——回填不产草稿、不建卡、不改审核态。
+    try:
+        from .skill_draft_auto import backfill_evidence_shingles
+
+        _shingle_result = backfill_evidence_shingles()
+        if _shingle_result.get("updated"):
+            logger.info(
+                "草稿 shingle 存量回填完成：%d 份补齐（部分 %d，备份 %s）",
+                _shingle_result["updated"],
+                _shingle_result.get("partial", 0),
+                _shingle_result.get("backup_path"),
+            )
+        elif _shingle_result.get("error"):
+            logger.warning(
+                "草稿 shingle 存量回填失败已回滚：%s",
+                _shingle_result["error"],
+            )
+    except Exception:  # noqa: BLE001 - 回填失败不阻断启动
+        logger.warning(
+            "skill draft shingle backfill startup failed", exc_info=True)
+
     # 有界清扫上一次进程被强杀 / 断电后留在临时目录里的自产产物（升级暂存、
     # 自检沙箱、恢复 staging、提醒脚本）。只认本程序命名模式 + pid 已退出 +
     # 超过保留期；失败只记 debug，绝不阻断启动。
