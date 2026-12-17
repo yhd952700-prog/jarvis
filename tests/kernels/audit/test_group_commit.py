@@ -75,12 +75,11 @@ def test_failed_batch_fails_callers_and_next_append_recovers(
     calls = {"n": 0}
 
     def flaky(events, name="_attempt_log_event_batch", kind="log_event_batch",
-              affected_writes=1):
+              callers=None):
         calls["n"] += 1
         if calls["n"] == 1:
             raise RuntimeError("injected batch failure")
-        return real(events, name=name, kind=kind,
-                    affected_writes=affected_writes)
+        return real(events, name=name, kind=kind, callers=callers)
 
     monkeypatch.setattr(store, "_log_event_batch_locked", flaky)
     with pytest.raises(RuntimeError, match="injected"):
@@ -120,16 +119,17 @@ def test_failed_log_event_alert_kind_stays_log_event(tmp_path, monkeypatch):
 
 
 def test_failed_batch_failure_accounting_is_per_caller(tmp_path, monkeypatch):
-    """One durable alert line per failed transaction, counted per caller.
+    """One durable alert line PER CALLER in a failed batch, counted per caller.
 
-    Regression: 8 log_event callers coalesced into one failed batch all
+    History: 8 log_event callers coalesced into one failed batch all
     raised and write-health counted failed=8, but the global failure
-    counter advanced by 1 and the single durable alert carried no
-    affected count -- after a process death the durable evidence
-    understated the loss 8x, breaking group-commit's
-    semantics-unchanged contract. The alert stays one line (no fsync
-    storm during disk-full) but must carry affected_writes/events, and
-    the counter must advance per caller.
+    counter advanced by 1 and the durable alert carried no affected
+    count. The p-batch locked one line per transaction carrying
+    affected_writes=8 (counter fixed, but no caller/event traceability
+    after process death). Now each caller gets its own line -- all
+    lines land in one write+fsync, so the fsync-storm concern behind
+    the single line does not return -- each traceable to its caller
+    and event, sharing one batch_id.
     """
     from src.kernels.audit import (
         get_audit_failure_count,
@@ -177,28 +177,43 @@ def test_failed_batch_failure_accounting_is_per_caller(tmp_path, monkeypatch):
     # Per-caller accounting in both in-memory signals...
     assert get_audit_write_health()["failed"] == failed_before + 8
     assert get_audit_failure_count() == counter_before + 8
-    # ...and exactly one durable alert line carrying the blast radius.
+    # ...and exactly one durable alert line per caller: no caller lost,
+    # none duplicated, each traceable to its own principal/event.
     alerts = read_audit_failure_alerts(db_path)
-    assert len(alerts) == 1
-    assert alerts[0]["kind"] == "log_event"
-    assert alerts[0]["affected_writes"] == 8
-    assert alerts[0]["events"] == 8
+    assert len(alerts) == 8
+    assert {a["principal_ids"][0] for a in alerts} == {
+        f"gc-{i}" for i in range(8)}
+    assert sorted(a["caller_index"] for a in alerts) == list(range(8))
+    assert len({a["batch_id"] for a in alerts}) == 1
+    assert len({a["event_ids"][0] for a in alerts}) == 8
+    assert len({a["correlation_ids"][0] for a in alerts}) == 8
+    for alert in alerts:
+        assert alert["kind"] == "log_event"
+        assert alert["affected_writes"] == 1
+        assert alert["batch_affected_writes"] == 8
+        assert alert["events"] == 1
+        assert alert["batch_events"] == 8
+        assert alert["event_types"] == ["state_change"]
+    # Summing affected_writes over the file still yields the failed
+    # caller total, as it did in the single-line era.
+    assert sum(a["affected_writes"] for a in alerts) == 8
 
     # Recovery: the next append succeeds and adds no further alert.
     monkeypatch.undo()
     monkeypatch.setenv("JARVIS_AUDIT_GROUP_COMMIT_WINDOW_MS", "500")
     event = _append(store, 99)
     assert event.event_hash
-    assert len(read_audit_failure_alerts(db_path)) == 1
+    assert len(read_audit_failure_alerts(db_path)) == 8
     assert get_audit_failure_count() == counter_before + 8
 
 
 def test_failed_public_batch_alert_counts_one_caller_many_events(
         tmp_path, monkeypatch):
-    """log_event_batch is one caller request: affected_writes=1.
+    """log_event_batch is ONE caller request: exactly one alert line.
 
-    The event count still lands on the alert line so the durable
-    record shows how many events the failed transaction carried.
+    Per-caller lines do not mean per-event lines: the single caller's
+    line carries all of its event ids so every lost event is traceable,
+    with events/batch_events showing the transaction size.
     """
     from src.kernels.audit import (
         AuditEvent,
@@ -226,7 +241,12 @@ def test_failed_public_batch_alert_counts_one_caller_many_events(
     assert len(alerts) == 1
     assert alerts[0]["kind"] == "log_event_batch"
     assert alerts[0]["affected_writes"] == 1
+    assert alerts[0]["batch_affected_writes"] == 1
     assert alerts[0]["events"] == 3
+    assert alerts[0]["batch_events"] == 3
+    assert alerts[0]["event_ids"] == [f"gc-acct-{i}" for i in range(3)]
+    assert alerts[0]["correlation_ids"] == ["gc-acct"]
+    assert alerts[0]["principal_ids"] == ["gc"]
 
 
 def test_group_commit_opt_out_uses_direct_path(tmp_path, monkeypatch):
@@ -271,3 +291,168 @@ def test_plugin_auto_start_background_reports_honest_status(monkeypatch):
     status = plugin_mod.plugin_auto_start_status()
     assert status["status"] == "done"
     assert status["activated"] == 1 and status["failed"] == 0
+
+
+def test_partial_caller_failure_alerts_only_failed_callers(
+        tmp_path, monkeypatch):
+    """First transaction fails, the next succeeds: only failed callers alert.
+
+    max_batch=2 forces the 4 concurrent callers into two transactions.
+    The failed transaction's 2 callers each get an alert line and raise;
+    the succeeding transaction's callers get no line, no counter bump,
+    and their events persist -- per-caller lines must neither lose the
+    failed nor fabricate alerts for the succeeded.
+    """
+    from src.kernels.audit import (
+        get_audit_failure_count,
+        get_audit_write_health,
+        read_audit_failure_alerts,
+    )
+
+    monkeypatch.setenv("JARVIS_AUDIT_GROUP_COMMIT_WINDOW_MS", "500")
+    monkeypatch.setenv("JARVIS_AUDIT_GROUP_COMMIT_MAX_BATCH", "2")
+    store = _store(tmp_path, monkeypatch)
+    db_path = str(tmp_path / "audit.db")
+    real_attempt = store._attempt_log_event_batch
+    calls = {"n": 0}
+
+    def flaky_attempt(events):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("injected first-batch failure")
+        return real_attempt(events)
+
+    monkeypatch.setattr(store, "_attempt_log_event_batch", flaky_attempt)
+    counter_before = get_audit_failure_count()
+    failed_before = get_audit_write_health()["failed"]
+
+    barrier = threading.Barrier(4)
+    outcomes: dict = {}
+
+    def call(i):
+        barrier.wait(timeout=10)
+        try:
+            outcomes[i] = ("ok", _append(store, i).event_id)
+        except RuntimeError as exc:
+            outcomes[i] = ("error", str(exc))
+
+    threads = [threading.Thread(target=call, args=(i,)) for i in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=15)
+
+    failed = {i for i, (status, _) in outcomes.items() if status == "error"}
+    succeeded = {i for i, (status, _) in outcomes.items() if status == "ok"}
+    assert len(failed) == 2
+    assert len(succeeded) == 2
+    alerts = read_audit_failure_alerts(db_path)
+    assert len(alerts) == 2
+    assert {a["principal_ids"][0] for a in alerts} == {
+        f"gc-{i}" for i in failed}
+    assert all(a["batch_affected_writes"] == 2 for a in alerts)
+    assert get_audit_failure_count() == counter_before + 2
+    assert get_audit_write_health()["failed"] == failed_before + 2
+    ok, count = store.verify_integrity()
+    assert ok
+    assert count == 2
+
+
+def test_alert_write_failure_never_swallows_original_error(
+        tmp_path, monkeypatch):
+    """Alert file unwritable: original error, counter and health still land.
+
+    The durable channel failing (here: a directory sits where the alert
+    file belongs) must not mask the audit failure itself -- every caller
+    still raises the original exception (fail-closed), and the in-memory
+    counter/write-health still count every caller.
+    """
+    from src.kernels.audit import (
+        audit_failure_alerts_path,
+        get_audit_failure_count,
+        get_audit_write_health,
+        record_audit_failure,
+    )
+
+    monkeypatch.setenv("JARVIS_AUDIT_GROUP_COMMIT_WINDOW_MS", "500")
+    store = _store(tmp_path, monkeypatch)
+    db_path = str(tmp_path / "audit.db")
+    # A directory at the alert path makes every alert append fail.
+    import os
+    os.mkdir(audit_failure_alerts_path(db_path))
+
+    def boom(*_args, **_kwargs):
+        raise RuntimeError("injected batch failure")
+
+    monkeypatch.setattr(store, "_attempt_log_event_batch", boom)
+    counter_before = get_audit_failure_count()
+    failed_before = get_audit_write_health()["failed"]
+
+    barrier = threading.Barrier(4)
+    errors: list = []
+
+    def call(i):
+        barrier.wait(timeout=10)
+        try:
+            _append(store, i)
+        except RuntimeError as exc:
+            errors.append(str(exc))
+
+    threads = [threading.Thread(target=call, args=(i,)) for i in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=15)
+
+    assert errors == ["injected batch failure"] * 4
+    assert get_audit_failure_count() == counter_before + 4
+    assert get_audit_write_health()["failed"] == failed_before + 4
+
+    # Direct record_audit_failure is likewise non-raising on alert IO
+    # failure, and still counts every caller it was handed.
+    record_audit_failure(
+        db_path, kind="log_event", error=RuntimeError("disk gone"),
+        callers=[{"event_ids": ["e1"], "events": 1},
+                 {"event_ids": ["e2"], "events": 1}], events=2)
+    assert get_audit_failure_count() == counter_before + 6
+
+
+def test_alert_lines_redact_payload_and_identifiers(tmp_path, monkeypatch):
+    """details never enter the alert file; secret-shaped text is masked.
+
+    The per-caller line is traceability metadata only. A secret in the
+    event details, an email-shaped principal, and a secret echoed in the
+    error message must none of them land in the durable alert file,
+    while event/correlation ids keep the lost write traceable.
+    """
+    from src.kernels.audit import (
+        AuditEvent,
+        audit_failure_alerts_path,
+        read_audit_failure_alerts,
+    )
+
+    store = _store(tmp_path, monkeypatch)
+    db_path = str(tmp_path / "audit.db")
+    secret = "sk-FAKEFAKEFAKEFAKEFAKE1234"
+
+    def boom(*_args, **_kwargs):
+        raise RuntimeError(f"upstream echoed {secret}")
+
+    monkeypatch.setattr(store, "_attempt_log_event_batch", boom)
+    event = AuditEvent(
+        event_id="gc-redact-1", event_type=AuditEventType.STATE_CHANGE,
+        principal_id="someone@example.com", scope=AuditScope.L1,
+        timestamp=time.time(), correlation_id="gc-redact",
+        outcome="ok", details={"note": f"key is {secret}"})
+    with pytest.raises(RuntimeError):
+        store.log_event_batch([event])
+
+    with open(audit_failure_alerts_path(db_path), encoding="utf-8") as fh:
+        raw = fh.read()
+    assert secret not in raw
+    assert "someone@example.com" not in raw
+    alerts = read_audit_failure_alerts(db_path)
+    assert len(alerts) == 1
+    assert alerts[0]["event_ids"] == ["gc-redact-1"]
+    assert alerts[0]["correlation_ids"] == ["gc-redact"]
+    assert "details" not in alerts[0]
