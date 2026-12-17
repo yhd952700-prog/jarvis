@@ -30,26 +30,29 @@ def _env(name: str) -> str:
     return (os.environ.get(name) or "").strip()
 
 
-def _center_github_connected(center: Any) -> bool:
+def _center_github_connected(center: Any, space_id: Any = None) -> bool:
     """连接中心 github 是否已连接（OAuth 路）。中心未传/不可用时 False。"""
     if center is None:
         return False
     try:
-        entry = center.get("github")
+        # secret-space-ui：给定 space_id 时跨 Space 连接不可见；
+        # 省略=Owner 单连接旧路径（env PAT 本就 global_legacy）。
+        entry = (center.get("github", space_id=space_id)
+                 if space_id is not None else center.get("github"))
     except Exception:
         return False
     return bool(entry) and entry.get("status") == "connected"
 
 
-def is_github_configured(center: Any = None) -> bool:
+def is_github_configured(center: Any = None, space_id: Any = None) -> bool:
     """PAT 配了，或连接中心 github 已连接（OAuth 路），即算接通。"""
-    return bool(_env(GITHUB_TOKEN_ENV)) or _center_github_connected(center)
+    return bool(_env(GITHUB_TOKEN_ENV)) or _center_github_connected(center, space_id)
 
 
-def github_status(center: Any = None) -> Dict[str, Any]:
+def github_status(center: Any = None, space_id: Any = None) -> Dict[str, Any]:
     """GitHub 接通状态（给设置页与 ``/v1/connections`` 用）。"""
     pat = bool(_env(GITHUB_TOKEN_ENV))
-    via_center = _center_github_connected(center)
+    via_center = _center_github_connected(center, space_id)
     configured = pat or via_center
     return {
         "configured": configured,
@@ -76,7 +79,7 @@ def _default_center() -> Any:
     return ConnectionCenter()
 
 
-def _default_client(center: Any = None) -> Any:
+def _default_client(center: Any = None, space_id: Any = None) -> Any:
     """建真适配器（构造不联网；没配 token 时抛未接通）。
 
     顺序：环境变量 PAT 优先；PAT 未配时落到连接中心 github 连接
@@ -87,7 +90,9 @@ def _default_client(center: Any = None) -> Any:
     if not token:
         center = center if center is not None else _default_center()
         try:
-            token = center.owner_access_token("github")
+            token = (center.owner_access_token("github", space_id=space_id)
+                     if space_id is not None
+                     else center.owner_access_token("github"))
         except Exception as exc:
             raise RuntimeError(
                 "GitHub 还没接通：请先把个人访问令牌填进 JARVIS_GITHUB_TOKEN，"
@@ -116,6 +121,7 @@ def github_digest(
     client: Any = None,
     center: Any = None,
     per_repo_issues: int = 5,
+    space_id: Any = None,
 ) -> Dict[str, Any]:
     """读指定仓库的动态摘要：open issue / PR 数与最近的几条。
 
@@ -126,7 +132,7 @@ def github_digest(
     ``center`` 供调用方传入连接中心（PAT 未配时落到中心 token）；
     不传时按需建默认中心。
     """
-    adapter = client if client is not None else _default_client(center=center)
+    adapter = client if client is not None else _default_client(center=center, space_id=space_id)
     targets = list(repos or [])
     if not targets:
         try:

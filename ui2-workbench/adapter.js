@@ -506,6 +506,30 @@
     /* JARVIS系统入口绑定/权限挂在预建 Bot 的不可变 ID 上 */
     return enc(agentId === "jarvis" ? (jarvisBotId || "jarvis") : agentId);
   }
+  /* Secret Space 归属（secret-space-ui）：只透传 id 标签，永不含明文。
+     space_id 省略=Owner 不限域旧路径；给定（含 ""=无 Space 上下文）
+     跨 Space 不可见不可用；旧无归属后端标 global_legacy/isolated:false，
+     前端明示未隔离、不冒充已隔离。 */
+  function mapOwnership(o) {
+    if (!o || typeof o !== "object") return { scope: "global_legacy",
+      spaceId: "", companyId: "", agentId: "", isolated: false };
+    var spaceId = o.space_id ? String(o.space_id) : "";
+    return { scope: spaceId ? "space" : "global_legacy", spaceId: spaceId,
+      companyId: o.company_id ? String(o.company_id) : "",
+      agentId: o.agent_id ? String(o.agent_id) : "",
+      isolated: !!spaceId && o.isolated !== false };
+  }
+  function spaceQs(spaceId) {
+    return (spaceId === undefined || spaceId === null) ? ""
+      : "?space_id=" + enc(spaceId);
+  }
+  function putOwnership(body, opts) {
+    if (!opts) return body;
+    if (opts.spaceId !== undefined) body.space_id = opts.spaceId;
+    if (opts.companyId !== undefined) body.company_id = opts.companyId;
+    if (opts.agentId !== undefined) body.agent_id = opts.agentId;
+    return body;
+  }
 
   /* 页面旧值 → 后端枚举（adapter_type / protocol 实查 service 常量） */
   var ADAPTER_TYPE_MAP = { gemini: "google_gemini", lmstudio: "lm_studio", custom: "custom_endpoint" };
@@ -536,8 +560,19 @@
       sourceLabel: sourceLabelOf(p.auth_kind, p.display_name || "", !!p.is_mock),
       accounts: (Array.isArray(p.accounts) ? p.accounts : []).map(function (a) {
         return { accountId: String(a.account_id), label: String(a.label || ""),
-                 credentialPresent: !!(a.credential && a.credential.present) };
-      })
+                 credentialPresent: !!(a.credential && a.credential.present),
+                 ownership: mapOwnership(a.ownership) };
+      }),
+      ownership: (function () {
+        var accts = (Array.isArray(p.accounts) ? p.accounts : [])
+          .map(function (a) { return mapOwnership(a.ownership); });
+        if (!accts.length) return mapOwnership(null);
+        var first = accts[0];
+        var mixed = accts.some(function (o) {
+          return o.scope !== first.scope || o.spaceId !== first.spaceId; });
+        return mixed ? { scope: "mixed", spaceId: "", companyId: "",
+          agentId: "", isolated: false } : first;
+      })()
     };
   }
   function mapModel(m, providerById) {
@@ -584,6 +619,7 @@
       authKind: String(r.auth_kind || ""), isMock: !!r.is_mock,
       providerStatus: String(r.provider_status || ""),
       credentialPresent: !!r.credential_present,
+      credentialOwnership: mapOwnership(r.credential_ownership),
       sourceLabel: String(r.source_label || ""),
       display: String(r.source_label || "") + " · " + String(r.upstream_model_id || ""),
       selection: String(r.selection || ""), fallbackPolicy: String(r.fallback_policy || ""),
@@ -618,6 +654,7 @@
     if (opts.displayName) body.display_name = String(opts.displayName);
     if (opts.baseUrl) body.base_url = String(opts.baseUrl);
     if (opts.protocol) body.protocol = String(opts.protocol);
+    putOwnership(body, opts); /* 发起时绑 Space，callback 不得改绑 */
     return request("/api/v2/model-hub/oauth/start", { method: "POST", body: body })
       .then(function (d) { return { authorizationUrl: String(d.authorization_url || ""), state: String(d.state || "") }; });
   }
@@ -632,6 +669,7 @@
     if (opts.displayName) body.display_name = String(opts.displayName);
     if (opts.baseUrl) body.base_url = String(opts.baseUrl);
     if (opts.protocol) body.protocol = String(opts.protocol);
+    putOwnership(body, opts); /* 与发起一致才放行，改绑后端拒绝 */
     /* 官方页拒绝/出错：透传 error 让后端消费 pending（state 不可复用）。 */
     if (opts.error) body.error = String(opts.error);
     if (opts.errorDescription) body.error_description = String(opts.errorDescription).slice(0, 300);
@@ -651,14 +689,14 @@
       });
   }
   /* 显式刷新订阅 token；失败由后端诚实报错，不假装已连接 */
-  function refreshOAuth(providerId) {
-    return request("/api/v2/model-hub/providers/" + enc(providerId) + "/oauth/refresh",
+  function refreshOAuth(providerId, spaceId) {
+    return request("/api/v2/model-hub/providers/" + enc(providerId) + "/oauth/refresh" + spaceQs(spaceId),
       { method: "POST", body: {}, timeoutMs: 60000 })
       .then(function (d) { return { ok: !!d.ok, provider: mapProvider(d && d.provider) }; });
   }
 
-  function listProviders() {
-    return request("/api/v2/model-hub/providers").then(function (d) {
+  function listProviders(spaceId) {
+    return request("/api/v2/model-hub/providers" + spaceQs(spaceId)).then(function (d) {
       return ((d && d.providers) || []).map(mapProvider).filter(Boolean);
     });
   }
@@ -674,12 +712,20 @@
     };
     if (form.apiKey) body.api_key = String(form.apiKey);
     if (form.accountLabel) body.account_label = String(form.accountLabel);
+    putOwnership(body, form);
     return request("/api/v2/model-hub/providers", { method: "POST", body: body })
       .then(mapProvider);
   }
   function updateProviderKey(providerId, apiKey) {
+    /* 只换 Key 不动归属（后端 preserve），不借换 Key 改绑。 */
     return request("/api/v2/model-hub/providers/" + enc(providerId),
       { method: "PATCH", body: { api_key: String(apiKey || "") } }).then(mapProvider);
+  }
+  function setProviderOwnership(providerId, ownership) {
+    /* 改绑/解绑（spaceId ""=解绑回 global_legacy），不触碰 Key 值。 */
+    var body = putOwnership({}, ownership || {});
+    return request("/api/v2/model-hub/providers/" + enc(providerId),
+      { method: "PATCH", body: body }).then(mapProvider);
   }
   function setProviderStatus(providerId, status) {
     return request("/api/v2/model-hub/providers/" + enc(providerId),
@@ -688,8 +734,8 @@
   function deleteProvider(providerId) {
     return request("/api/v2/model-hub/providers/" + enc(providerId), { method: "DELETE" });
   }
-  function testConnection(providerId) {
-    return request("/api/v2/model-hub/providers/" + enc(providerId) + "/test-connection",
+  function testConnection(providerId, spaceId) {
+    return request("/api/v2/model-hub/providers/" + enc(providerId) + "/test-connection" + spaceQs(spaceId),
       { method: "POST", body: {}, timeoutMs: 60000 }).then(function (d) {
       return { ok: !!d.ok, isMock: !!d.is_mock,
                discoverySupported: d.discovery_supported !== false,
@@ -699,8 +745,8 @@
     });
   }
   /* 发现模型：后端真拉上游并持久化；响应 {discovery_supported,models,error,persisted} */
-  function discoverModels(providerId) {
-    return request("/api/v2/model-hub/providers/" + enc(providerId) + "/discover-models",
+  function discoverModels(providerId, spaceId) {
+    return request("/api/v2/model-hub/providers/" + enc(providerId) + "/discover-models" + spaceQs(spaceId),
       { method: "POST", body: {}, timeoutMs: 60000 }).then(function (d) {
       return {
         discoverySupported: !!(d && d.discovery_supported),
@@ -783,8 +829,8 @@
     });
   }
   /* 模型面板一次加载：预设 + 供应商 + 模型 + 全局默认（来源标注齐全） */
-  function loadModelHub() {
-    return Promise.all([listSubscriptionPresets(), listProviders()]).then(function (r) {
+  function loadModelHub(spaceId) {
+    return Promise.all([listSubscriptionPresets(), listProviders(spaceId)]).then(function (r) {
       var presets = r[0], providers = r[1];
       return Promise.all([listModels(providers), getGlobalDefault(providers)])
         .then(function (r2) {
@@ -1819,20 +1865,34 @@
      本轮不硬接，留待下载面。 */
   /* 连接中心（旧 connections：详情/OAuth/撤销/可见员工/token 连接；
      列表 loadConnections、MCP createMcpServer 已有） */
-  function connectionDetail(serviceId) {
-    return request("/v1/connection-center/" + enc(needId(serviceId, "服务 ID")));
+  function connectionDetail(serviceId, spaceId) {
+    return request("/v1/connection-center/" + enc(needId(serviceId, "服务 ID")) + spaceQs(spaceId));
   }
-  function startConnectionOAuth(serviceId, redirectUri, scopes) {
+  function startConnectionOAuth(serviceId, redirectUri, scopes, ownership) {
+    var body = putOwnership({ redirect_uri: needId(redirectUri, "回调地址"),
+      scopes: scopes || null }, ownership);
     return request("/v1/connection-center/" + enc(needId(serviceId, "服务 ID")) + "/oauth/start",
-      { method: "POST", body: { redirect_uri: needId(redirectUri, "回调地址"), scopes: scopes || null } });
+      { method: "POST", body: body });
   }
-  function revokeConnection(serviceId) {
+  function revokeConnection(serviceId, spaceId) {
+    var body = spaceId === undefined ? {} : { space_id: spaceId };
     return request("/v1/connection-center/" + enc(needId(serviceId, "服务 ID")) + "/revoke",
-      { method: "POST", body: {} });
+      { method: "POST", body: body });
   }
-  function setConnectionVisibleBots(serviceId, visibleBots) {
+  function setConnectionVisibleBots(serviceId, visibleBots, spaceId) {
+    var body = { visible_bots: Array.isArray(visibleBots) ? visibleBots : [] };
+    if (spaceId !== undefined) body.space_id = spaceId;
     return request("/v1/connection-center/" + enc(needId(serviceId, "服务 ID")) + "/visible-bots",
-      { method: "PUT", body: { visible_bots: Array.isArray(visibleBots) ? visibleBots : [] } });
+      { method: "PUT", body: body });
+  }
+  function setConnectionOwnership(serviceId, ownership, visibleSpaceId) {
+    /* 改绑/解绑归属（spaceId ""=解绑回 global_legacy），不触凭据值；
+       visibleSpaceId 给定时他 Space 条目中性 404、零副作用。 */
+    var body = putOwnership({}, ownership || {});
+    var qs = (visibleSpaceId === undefined || visibleSpaceId === null) ? ""
+      : "?visible_space_id=" + enc(visibleSpaceId);
+    return request("/v1/connection-center/" + enc(needId(serviceId, "服务 ID")) + "/ownership" + qs,
+      { method: "PUT", body: body });
   }
   function connectWordpress(body) {
     return request("/v1/connection-center/wordpress/connect", { method: "POST", body: body || {} });
@@ -2034,33 +2094,39 @@
     return request("/v1/vault/strength",
       { method: "POST", body: { password: needId(password, "密码") } });
   }
-  function vaultExportMasked() { return request("/v1/vault/export"); }
+  function vaultExportMasked(spaceId) {
+    return request("/v1/vault/export" + spaceQs(spaceId));
+  }
   function listVaultEntries(opts) {
     opts = opts || {};
-    return request("/v1/vault/entries" + qsOf([["type", opts.type], ["q", opts.q]]));
+    var qs = qsOf([["type", opts.type], ["q", opts.q]]);
+    if (opts.spaceId !== undefined && opts.spaceId !== null)
+      qs += (qs ? "&" : "?") + "space_id=" + enc(opts.spaceId);
+    return request("/v1/vault/entries" + qs);
   }
-  function createVaultEntry(type, label, fields) {
-    return request("/v1/vault/entries",
-      { method: "POST", body: { type: needId(type, "条目类型"),
-        label: needId(label, "条目名称"), fields: fields || {} } });
+  function createVaultEntry(type, label, fields, ownership) {
+    var body = putOwnership({ type: needId(type, "条目类型"),
+      label: needId(label, "条目名称"), fields: fields || {} }, ownership);
+    return request("/v1/vault/entries", { method: "POST", body: body });
   }
-  function getVaultEntry(entryId) {
-    return request("/v1/vault/entries/" + enc(needId(entryId, "条目 ID")));
+  function getVaultEntry(entryId, spaceId) {
+    return request("/v1/vault/entries/" + enc(needId(entryId, "条目 ID")) + spaceQs(spaceId));
   }
-  function updateVaultEntry(entryId, patch) {
-    return request("/v1/vault/entries/" + enc(needId(entryId, "条目 ID")),
+  function updateVaultEntry(entryId, patch, spaceId) {
+    return request("/v1/vault/entries/" + enc(needId(entryId, "条目 ID")) + spaceQs(spaceId),
       { method: "PATCH", body: patch || {} });
   }
-  function deleteVaultEntry(entryId) {
-    return request("/v1/vault/entries/" + enc(needId(entryId, "条目 ID")),
+  function deleteVaultEntry(entryId, spaceId) {
+    return request("/v1/vault/entries/" + enc(needId(entryId, "条目 ID")) + spaceQs(spaceId),
       { method: "DELETE" });
   }
   /* 保险库接线：JSON 导入走后端加密存储（明文只在提交瞬间传输，
      后端只回掩码条目与逐条跳过原因）；Bot 使用条目只建 Hughes
      审批请求（保留边界 credential），绝不回明文。 */
-  function importVaultEntries(entries) {
-    return request("/v1/vault/import",
-      { method: "POST", body: { entries: Array.isArray(entries) ? entries : [] } });
+  function importVaultEntries(entries, ownership) {
+    var body = putOwnership(
+      { entries: Array.isArray(entries) ? entries : [] }, ownership);
+    return request("/v1/vault/import", { method: "POST", body: body });
   }
   function requestVaultEntryUse(entryId, agentId, purpose) {
     return request("/v1/vault/entries/" + enc(needId(entryId, "条目 ID")) + "/use-requests",
@@ -2158,7 +2224,7 @@
     deleteEmployee: deleteEmployee,
     restoreEmployee: restoreEmployee,
     loadUsage: loadUsage,
-    loadConnections: function(){return request("/v1/connection-center")},
+    loadConnections: function(spaceId){return request("/v1/connection-center" + spaceQs(spaceId))},
     loadAuditEvents: function(limit){return request("/v1/audit/events?limit="+(limit||30)+"&reverse=true")},
     createMcpServer: function(body){return request("/v1/mcp/servers",{method:"POST",body:body})},
     listMcpServers: function(){return request("/v1/mcp/servers")},
@@ -2174,6 +2240,7 @@
     listProviders: listProviders,
     createProvider: createProvider,
     updateProviderKey: updateProviderKey,
+    setProviderOwnership: setProviderOwnership,
     setProviderStatus: setProviderStatus,
     deleteProvider: deleteProvider,
     testConnection: testConnection,
@@ -2282,6 +2349,7 @@
     identityPrincipals: identityPrincipals, identityPermissions: identityPermissions,
     connectionDetail: connectionDetail, startConnectionOAuth: startConnectionOAuth,
     revokeConnection: revokeConnection,
+    setConnectionOwnership: setConnectionOwnership,
     setConnectionVisibleBots: setConnectionVisibleBots,
     connectWordpress: connectWordpress, connectNotion: connectNotion,
     connectSlack: connectSlack,

@@ -22,25 +22,26 @@ from __future__ import annotations
 from typing import Any, Dict, Optional
 
 
-def _center_slack_connected(center: Any) -> bool:
+def _center_slack_connected(center: Any, space_id: Any = None) -> bool:
     """连接中心 slack 是否已连接。中心未传/不可用时 False。"""
     if center is None:
         return False
     try:
-        entry = center.get("slack")
+        entry = (center.get("slack", space_id=space_id)
+                 if space_id is not None else center.get("slack"))
     except Exception:
         return False
     return bool(entry) and entry.get("status") == "connected"
 
 
-def is_slack_configured(center: Any = None) -> bool:
+def is_slack_configured(center: Any = None, space_id: Any = None) -> bool:
     """连接中心 slack 已连接即算接通（Bot Token + Signing Secret 双凭据）。"""
-    return _center_slack_connected(center)
+    return _center_slack_connected(center, space_id)
 
 
-def slack_status(center: Any = None) -> Dict[str, Any]:
+def slack_status(center: Any = None, space_id: Any = None) -> Dict[str, Any]:
     """Slack 接通状态（给设置页与 ``/v1/connections`` 用）。"""
-    configured = _center_slack_connected(center)
+    configured = _center_slack_connected(center, space_id)
     return {
         "configured": configured,
         "status": "configured" if configured else "not_configured",
@@ -71,7 +72,7 @@ def _default_center() -> Any:
     return ConnectionCenter()
 
 
-def _default_client(center: Any = None) -> Any:
+def _default_client(center: Any = None, space_id: Any = None) -> Any:
     """建真适配器（构造不联网；没接通时抛未接通）。
 
     只认连接中心 ``connctr/slack`` 双凭据：Bot Token 作 Bearer，
@@ -80,7 +81,8 @@ def _default_client(center: Any = None) -> Any:
     """
     center = center if center is not None else _default_center()
     try:
-        creds = center.slack_credentials()
+        creds = (center.slack_credentials(space_id=space_id)
+                 if space_id is not None else center.slack_credentials())
     except Exception as exc:
         raise RuntimeError(
             "Slack 还没接通：请先在连接中心连 Slack（Bot Token + Signing Secret）。"

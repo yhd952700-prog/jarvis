@@ -716,11 +716,14 @@ class ModelHubService:
         account = self.store.get_account(account_id)
         if account is None or not self._account_visible(account, space_id):
             raise NotFoundError(f"账号不存在: {account_id}", code="account_not_found")
-        if space_id is None:
-            return self._secrets.get(account["credential_ref"])
+        # secret-space-ui 收敛：省略 space_id 时按账号自身归属取，
+        # 不再不限域读 secret_store（行归属与 sidecar 不一致即不可用；
+        # legacy 账号 eff="" 仍可用，标注未隔离口径不变）。
+        eff = space_id if space_id is not None else (
+            str(account.get("space_id") or ""))
         try:
-            return self._secrets.get(account["credential_ref"], space_id=space_id)
-        except TypeError:
+            return self._secrets.get(account["credential_ref"], space_id=eff)
+        except TypeError:  # 旧式注入 store 无 space_id kwarg
             return self._secrets.get(account["credential_ref"])
 
     def fetch_bearer_credential(
@@ -743,9 +746,12 @@ class ModelHubService:
         from . import oauth as _oauth
 
         config = _oauth.config_from_stored(provider.get("oauth_config"))
+        eff = space_id if space_id is not None else (
+            str(account.get("space_id") or ""))
         return _oauth.ensure_fresh_access_token(
             custom=config, secret_store=self._secrets,
             secret_name=account["credential_ref"], transport=transport,
+            space_id=eff,
         )
 
     # ------------------------------------------------------------------ #

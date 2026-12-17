@@ -63,8 +63,12 @@ def _provider_from_resolved(
         from .oauth import OAuthError
 
         try:
+            # secret-space-ui 收敛：resolve 已按员工 Space 门控，
+            # 取凭证再按凭证归属复核，不不限域（legacy eff=""）。
+            _own = resolved.get("credential_ownership") or {}
             credential = service.fetch_bearer_credential(
-                str(resolved.get("provider_id") or ""), str(account_id))
+                str(resolved.get("provider_id") or ""), str(account_id),
+                space_id=str(_own.get("space_id") or ""))
         except OAuthError as exc:
             raise BindingInvalidError(exc.message, code=exc.code) from None
     if resolved.get("auth_kind") != "none" and not credential:

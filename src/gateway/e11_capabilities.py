@@ -492,7 +492,13 @@ def provider_side_revoke(
     try:
         from src.integrations.connection_center import vault_id_for
 
-        raw = center.vault.get(vault_id_for(service_id))
+        # secret-space-ui 收敛：按条目归属读 vault，不不限域取凭据
+        own = entry.get("ownership") or {}
+        try:
+            raw = center.vault.get(
+                vault_id_for(service_id), space_id=own.get("space_id") or "")
+        except TypeError:  # 旧式注入 vault 无 space_id kwarg
+            raw = center.vault.get(vault_id_for(service_id))
         token = str(raw or "")
     except Exception:  # noqa: BLE001
         token = ""

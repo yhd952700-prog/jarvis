@@ -501,7 +501,8 @@ def test_frontend_oauth_callback_in_page_contract_static():
     for needle in ("liveOAuthCapture", "history.replaceState",
                    "liveOAuthProcessing", "liveOAuthNotice",
                    "data-oauth-notice", 'phShow("models")', 'show("models")',
-                   "discoverModels(p.providerId)", "errorDescription",
+                   "discoverModels(p.providerId,(pending&&pending.spaceId)||\"\")",
+                       "errorDescription",
                    "缺少 state", "state 与发起记录不一致"):
         assert needle in index, needle
     # adapter 单接缝：error 透传后端消费 pending；回跳形状自动进 live；

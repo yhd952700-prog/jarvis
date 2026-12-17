@@ -59,18 +59,19 @@ def _default_center() -> Any:
         return None
 
 
-def _center_token(service_id: str, center: Any = None) -> Optional[str]:
+def _center_token(service_id: str, center: Any = None, space_id: Any = None) -> Optional[str]:
     """连接中心取该服务有效 access token（过期自动 refresh；无连接/失败返回 None）。"""
     cc = center if center is not None else _default_center()
     if cc is None:
         return None
     try:
-        return cc.owner_access_token(service_id)
+        return (cc.owner_access_token(service_id, space_id=space_id)
+                if space_id is not None else cc.owner_access_token(service_id))
     except Exception:
         return None
 
 
-def is_google_configured(center: Any = None) -> bool:
+def is_google_configured(center: Any = None, space_id: Any = None) -> bool:
     """Google OAuth token 配了没有（只返回布尔值）。
 
     连接中心 gmail 已连接即算配好，环境变量作后备。注意：这里只答
@@ -87,7 +88,8 @@ def is_google_configured(center: Any = None) -> bool:
     if cc is None:
         return False
     try:
-        entry = cc.get("gmail")
+        entry = (cc.get("gmail", space_id=space_id)
+                 if space_id is not None else cc.get("gmail"))
     except Exception:
         return False
     return bool(entry and entry.get("status") == "connected")
@@ -97,9 +99,9 @@ def google_calendar_id() -> str:
     return _env(GOOGLE_CALENDAR_ID_ENV) or "primary"
 
 
-def google_status(center: Any = None) -> Dict[str, Any]:
+def google_status(center: Any = None, space_id: Any = None) -> Dict[str, Any]:
     """Gmail / Calendar 共用的接通状态（给设置页与 ``/v1/connections`` 用）。"""
-    configured = is_google_configured(center)
+    configured = is_google_configured(center, space_id)
     return {
         "configured": configured,
         "status": "configured" if configured else "not_configured",
