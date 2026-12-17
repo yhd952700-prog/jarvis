@@ -1,7 +1,8 @@
 /* JARVIS 2.0 第1步前端适配层（单接缝）：
    页面代码（index.html）零 fetch、零后端路径字符串；全部网络请求、
    路径拼接、后端字段映射只在本文件。页面只调用 window.JarvisAdapter。
-   模式：URL 带 ?live=1 才接真实后端；无参数 = 原型模式，本文件不发任何请求。
+   模式：同源 http(s) 服务（根入口 / 与 /ui2 别名）自动接真实后端，
+   ?live=0 显式关回原型；file:// 单文件保持原型，本文件不发任何请求。
    可选 ?api=http://127.0.0.1:端口 指定后端源（默认同源），供联调；
    只允许回环或同源地址，其余一律拒绝并横幅提示（防令牌发往任意主机）。
    凭证：local-session 令牌只存本文件闭包内存变量，永不写
@@ -14,11 +15,12 @@
      Redirect URI 漏带 live=1 时回跳仍能在页内完成/诚实拒绝并 scrub，
      不把 code 留在原型页地址栏。 */
   var oauthReturn = !!(qs.get("code") || qs.get("error"));
-  /* 同源服务自动 live：页面由网关以 http(s) 挂在 /ui2 下时默认接真实
-     后端，不再要求用户记得带 ?live=1（Hughes 实测：同源打开仍显示
-     未连后端、点击只走本地）。file:// 单文件保持原型；?live=0 显式关。 */
-  var servedByGateway = (location.protocol === "http:" || location.protocol === "https:") &&
-    /(^|\/)ui2(\/|$)/.test(location.pathname || "");
+  /* 同源服务自动 live：页面由网关以 http(s) 同源服务时默认接真实后端
+     ——根入口 /（默认入口已切 ui2）与 /ui2 别名都算，不再要求用户记得
+     带 ?live=1（Hughes 实测：同源打开仍显示未连后端、点击只走本地）。
+     file:// 单文件保持原型；?live=0 显式关。经普通静态服务器打开时
+     会尝试同源后端并诚实报错，?live=0 可关回原型。 */
+  var servedByGateway = location.protocol === "http:" || location.protocol === "https:";
   var live = qs.get("live") === "0" || qs.get("live") === "false"
     ? false
     : qs.get("live") === "1" || qs.get("live") === "true" || oauthReturn || servedByGateway;
