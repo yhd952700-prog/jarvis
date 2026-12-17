@@ -13,10 +13,10 @@
 #   * Inno Setup 6 的 ISCC.exe（可选；缺失时只出 payload 与安装脚本，不伪造 exe）
 #   * Node.js + npm（仅 -BuildFrontendFromSource 时需要，见下）
 #
-# 前端口径（前端两代对齐裁决）：随包控制台默认取仓库根 console\ 的 wb 世代
-# 正典 dist 原样入包，**不从 apps 源码重建**（重建会替换正典并使两套主题
-# 失效）。-BuildFrontendFromSource 是对齐完成前的禁用档：显式打开才会走
-# apps 源码构建，且产物按 source-build 口径验锚——不要在正式发布中使用。
+# 前端口径：随包控制台默认取仓库根 console\ 的 canonical dist 原样入包，
+# 不重建。-BuildFrontendFromSource 显式打开才从现行源码 console-src\
+# 重建（产物 console-next\，按 source-build 口径验锚后入包）；重建产物
+# 会替换本包的 canonical dist，正式发布前须核 sw.js 预缓存清单对齐。
 #
 # 产物（全部在 dist\，已被 .gitignore 忽略，不提交）：
 #   dist\payload\app\              安装内容
@@ -45,8 +45,8 @@ param(
     # 推导结果落系统盘时安装器直接拒绝，不会静默装到 C 盘、也不退回数据目录。
     [string]$UpgradeBackupRoot = "",
     [switch]$SkipFrontend,
-    # 显式从 apps 源码重建前端（os 世代）。前端两代对齐完成前禁用：默认关，
-    # 打开时脚本会大声警告；正式发布不要使用（见文件头前端口径）。
+    # 显式从现行源码 console-src\ 重建前端：默认关，打开时脚本会大声
+    # 警告产物将替换本包 canonical dist（见文件头前端口径）。
     [switch]$BuildFrontendFromSource,
     [switch]$SkipSmoke,
     [switch]$SkipInstaller,
@@ -169,11 +169,11 @@ if ($LASTEXITCODE -ne 0) {
 $ConsoleDistForStage = Join-Path $Root "console"
 if ($BuildFrontendFromSource) {
     Write-Host ""
-    Write-Host "!! 警告：-BuildFrontendFromSource 将从 apps 源码重建前端（os 世代），" -ForegroundColor Red
-    Write-Host "!! 产物会替换 wb 世代正典并使经典/未来两套主题失效。前端两代对齐" -ForegroundColor Red
-    Write-Host "!! 完成前不要用这个产物正式发布。" -ForegroundColor Red
-    Write-Step "构建驾驶舱（npm run build）"
-    $consoleDir = Join-Path $Root "apps\console\console"
+    Write-Host "!! 警告：-BuildFrontendFromSource 将从 console-src\ 重建前端，" -ForegroundColor Red
+    Write-Host "!! 产物 console-next\ 会替换本包 canonical dist（console\）。" -ForegroundColor Red
+    Write-Host "!! 发布前须核 console-src\public\sw.js 预缓存清单与新产物对齐。" -ForegroundColor Red
+    Write-Step "构建驾驶舱（console-src -> console-next）"
+    $consoleDir = Join-Path $Root "console-src"
     # npm/vite 会把体积告警写到 stderr；本脚本 EAP=Stop 时会被当成终止错误。
     # 临时放行 stderr，是否成功仍以 $LASTEXITCODE 为准。
     $previousEap = $ErrorActionPreference
@@ -185,18 +185,17 @@ if ($BuildFrontendFromSource) {
             try { & npm.cmd install } finally { Pop-Location }
             if ($LASTEXITCODE -ne 0) { throw "npm install 失败（exit $LASTEXITCODE）" }
         }
-        Push-Location $consoleDir
-        try { & npm.cmd run build } finally { Pop-Location }
-        if ($LASTEXITCODE -ne 0) { throw "npm run build 失败（exit $LASTEXITCODE）" }
     } finally {
         $ErrorActionPreference = $previousEap
     }
-    Write-Step "写入控制台构建来源记录（源码指纹 + 产物指纹）"
+    # build_console.py 跑 console-src/scripts/stage.mjs（vite 构建到
+    # 仓库根 console-next\ + 主题拷贝）并写构建来源记录（源码/产物指纹）。
+    Write-Step "构建控制台并写入构建来源记录（build_console.py）"
+    $ConsoleDistForStage = Join-Path $Root "console-next"
     & $Python (Join-Path $Root "packaging\build_console.py") `
-        --source $consoleDir --dest (Join-Path $consoleDir "dist") `
-        --version $Version --skip-build
-    if ($LASTEXITCODE -ne 0) { throw "控制台构建来源记录写入失败（exit $LASTEXITCODE）" }
-    $ConsoleDistForStage = Join-Path $consoleDir "dist"
+        --source $consoleDir --dest $ConsoleDistForStage `
+        --version $Version
+    if ($LASTEXITCODE -ne 0) { throw "控制台构建失败（exit $LASTEXITCODE）" }
 } else {
     Write-Step "前端：使用仓库根 console\ 正典 dist（不重建）"
     if ($SkipFrontend) {

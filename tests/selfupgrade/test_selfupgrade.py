@@ -20,6 +20,7 @@ from src.selfupgrade.manifest import (
     sha256_bytes,
     verify_manifest,
 )
+from src.selfupgrade import gates as upgrade_gates
 from src.selfupgrade.policy import PolicyError, load_policy
 from src.selfupgrade.state import StateStore
 
@@ -103,7 +104,39 @@ def test_relaxed_version_test_removes_literal_and_adds_console_assertion():
     out = relaxed_version_test(source)
     assert 'assert APP_VERSION == "0.2.2"' not in out
     assert "test_console_package_version_matches" in out
-    assert 'apps" / "console" / "console" / "package.json' in out
+    assert 'console-src" / "package.json' in out
+
+
+def test_frontend_gate_missing_console_src_fails_explicitly(tmp_path: Path):
+    """console-src 缺失必须明确 FAIL，绝不静默跳过或误报找不到 npm。"""
+    results = upgrade_gates.run_gates(tmp_path, only=["前端 vitest"])
+    assert len(results) == 1
+    assert results[0].status == "fail"
+    assert results[0].exit_code == 1
+    assert "console-src" in results[0].output_tail
+
+
+def test_frontend_gate_specs_point_at_console_src(tmp_path: Path, monkeypatch):
+    frontend = tmp_path / "console-src"
+    frontend.mkdir()
+    (frontend / "package.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(upgrade_gates, "resolve_npm", lambda: "npm")
+    specs = [s for s in upgrade_gates.build_gate_specs(tmp_path) if s.name.startswith("前端")]
+    assert [s.name for s in specs] == ["前端 vitest", "前端构建"]
+    assert all(s.cwd == frontend for s in specs)
+    assert specs[0].argv[:3] == ["npm", "run", "test"]
+    assert specs[1].argv[:3] == ["npm", "run", "build"]
+
+
+def test_frontend_gate_missing_npm_is_not_verified(tmp_path: Path, monkeypatch):
+    frontend = tmp_path / "console-src"
+    frontend.mkdir()
+    (frontend / "package.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(upgrade_gates, "resolve_npm", lambda: None)
+    results = upgrade_gates.run_gates(tmp_path, only=["前端 vitest"])
+    assert len(results) == 1
+    assert results[0].status == "not_verified"
+    assert "npm" in results[0].output_tail
 
 
 def test_verify_manifest_pass(tmp_path: Path):

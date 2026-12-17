@@ -104,7 +104,7 @@ def _iso_mtime(path: Path) -> str | None:
 
 def _build_time(root: Path) -> tuple[str | None, str]:
     """构建时间优先取驾驶舱产物，其次 git 提交时间，最后 pyproject 写回时间。"""
-    dist_index = root / "apps" / "console" / "console" / "dist" / "index.html"
+    dist_index = root / "console" / "index.html"
     if dist_index.is_file():
         value = _iso_mtime(dist_index)
         if value:

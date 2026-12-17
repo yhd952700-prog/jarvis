@@ -81,26 +81,16 @@ NEEDLE_RE = re.compile(
 #: Same-line markers that turn a mention into a documented deletion note.
 ALLOWED_MARKERS = ("已删除", "DELETED", "勿重建", "do-not-rebuild", "已随")
 
-#: Ratchet register (2026-12-17, sup-gates): product/packaging files that
-#: still spell the deleted tree in segment/backslash form. They are
-#: outside the scripts/tests cleanup scope, so they are registered here
-#: with their exact hit counts instead of silently passing: any *new*
-#: file, or a count above the registered number, fails the gate.
-#: Product line to retarget (console/ dist or console-src/ source) and
-#: then delete the entry: desktop CONSOLE_DIST & friends point at a
-#: nonexistent dist; selfupgrade's frontend gate is silently skipped
-#: (``frontend.is_dir()`` is False); the installer ps1 joins a dead dir.
-REGISTERED_SEGMENT_REFS = {
-    "src/desktop/__init__.py": 1,
-    "src/desktop/about.py": 1,
-    "src/desktop/repair.py": 3,
-    "src/desktop/service.py": 2,
-    "src/selfupgrade/gates.py": 1,
-    "src/selfupgrade/manifest.py": 1,
-    "src/selfupgrade/staging.py": 2,
-    "packaging/build_windows_installer.ps1": 1,
-    "tests/selfupgrade/test_selfupgrade.py": 1,
-}
+#: Ratchet register: product/packaging files still spelling the deleted
+#: tree in segment/backslash form, with exact hit counts -- any *new*
+#: file, or a count above the registered number, fails the gate, and a
+#: stale entry (no references left) fails too, so entries must be
+#: deleted as files are retargeted. Cleared 2026-12-17
+#: (next-selfupgrade-gate): desktop/selfupgrade/packaging/tests all
+#: retargeted to console/ (canonical dist) or console-src/ (source);
+#: the register is empty and any segment-form reference now fails
+#: outright. Keep the mechanism for future migrations.
+REGISTERED_SEGMENT_REFS: dict[str, int] = {}
 
 
 def _is_text_file(path: Path) -> bool:
