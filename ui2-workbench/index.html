@@ -2641,7 +2641,12 @@ function confirmCreate(){if(__creating){toast("正在创建中…点「取消创
  if(f.advancedConfig.identity.collaboration_role!=="chief"&&!f.companyId){
   if(state.companies.length){createInlineErr("请先选归属空间（全部空间视图下必选），选好再确认创建。");
    const fc=document.getElementById("fCompany");if(fc){fc.classList.add("field-err");fc.focus();fc.scrollIntoView({block:"center"})}return}
-  if(!confirm("暂无空间，这位员工将未归属任何空间创建。确认继续？取消可先去建空间。"))return}if(LIVE){const ctl=createStartBusy(JarvisAdapter.connected()?"正在创建员工（写入后端）…":"正在连接后端（换取本地会话）…");
+  if(!window.__noSpaceOk){window.__noSpaceOk=false;createInlineErr("暂无空间，这位员工将未归属任何空间创建。");
+   const el=document.getElementById("createErr");
+   if(el){const ok=document.createElement("button");ok.type="button";ok.className="retry-btn";ok.textContent="仍创建（未归属）";ok.onclick=()=>{window.__noSpaceOk=true;createClearErr();confirmCreate()};el.appendChild(ok);
+    const mk=document.createElement("button");mk.type="button";mk.className="retry-btn";mk.textContent="先建空间";mk.onclick=()=>{window.__noSpaceOk=false;openCreateCompany()};el.appendChild(mk)}
+   return}
+  window.__noSpaceOk=false}if(LIVE){const ctl=createStartBusy(JarvisAdapter.connected()?"正在创建员工（写入后端）…":"正在连接后端（换取本地会话）…");
   liveCreate(f,ctl);return}
  const ctl=createStartBusy("创建中…（原型本地）");
  try{const _demoted=demoteOtherLeads(f,null);const e={id:uuid(),sessionId:"sess-"+uuid(),status:"idle",...f,createdAt:new Date().toISOString(),personality:"",paused:false};
