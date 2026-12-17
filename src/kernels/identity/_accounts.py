@@ -519,9 +519,12 @@ def hash_code(code: str, key: str = "") -> str:
 
 
 def code_matches(code: str, stored: str, key: str = "") -> bool:
-    if not code or not stored:
+    if not isinstance(code, str) or not code or not isinstance(stored, str) or not stored:
         return False
-    return hmac.compare_digest(hash_code(code, key), str(stored))
+    if not isinstance(key, str):
+        return False
+    return hmac.compare_digest(
+        hash_code(code, key).encode("utf-8"), stored.encode("utf-8"))
 
 
 def expires_at(seconds: Optional[int] = None) -> str:

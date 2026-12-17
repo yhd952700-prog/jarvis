@@ -441,7 +441,7 @@ def compute_account_tag(record: Dict[str, Any], key: str) -> Optional[str]:
 
 def account_tag_matches(record: Dict[str, Any], key: str, tag: Any) -> bool:
     """账号树行认证。语义与 :func:`tag_matches` 完全一致（fail-closed）。"""
-    if not key or not isinstance(tag, str) or not tag:
+    if not isinstance(key, str) or not key or not isinstance(tag, str) or not tag:
         return False
     alg_name, sep, _declared = tag.partition(_MAC_ALG_SEPARATOR)
     if not sep:
@@ -452,7 +452,7 @@ def account_tag_matches(record: Dict[str, Any], key: str, tag: Any) -> bool:
     expected = f"{alg_name}{_MAC_ALG_SEPARATOR}" + produce(
         key.encode("utf-8"), _canonical_account(record).encode("utf-8")
     )
-    return hmac.compare_digest(tag, expected)
+    return hmac.compare_digest(tag.encode("utf-8"), expected.encode("utf-8"))
 
 
 def _decode_permissions(raw: Any) -> List[str]:
@@ -594,7 +594,7 @@ def tag_matches(entry: Dict[str, Any], key: str, tag: Any) -> bool:
     build cannot *verify* is not a tag this build may *accept*, and silently
     falling back to the default algorithm would make the identifier decorative.
     """
-    if not key:
+    if not isinstance(key, str) or not key:
         # No key configured -> verification CANNOT be performed, so the row
         # cannot be confirmed authentic. Fail-closed: refuse. Admitting an
         # unverifiable (and therefore attacker-writable) row would let it decide
@@ -624,7 +624,7 @@ def tag_matches(entry: Dict[str, Any], key: str, tag: Any) -> bool:
     expected = f"{alg_name}{_MAC_ALG_SEPARATOR}" + produce(
         key.encode("utf-8"), _canonical_row(entry).encode("utf-8")
     )
-    return hmac.compare_digest(tag, expected)
+    return hmac.compare_digest(tag.encode("utf-8"), expected.encode("utf-8"))
 
 
 def _normalize_account_record(record: Dict[str, Any]) -> Dict[str, Any]:

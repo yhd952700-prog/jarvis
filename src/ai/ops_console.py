@@ -201,14 +201,20 @@ class OpsStateStore:
         self._mutate(fn)
 
     def verify_password(self, password: str) -> bool:
+        if not isinstance(password, str) or not password:
+            return False
         rec = self._load().get("lock") or {}
         if not rec.get("hash"):
             return False
+        try:
+            salt = bytes.fromhex(str(rec.get("salt") or ""))
+        except ValueError:
+            return False
         digest = hashlib.pbkdf2_hmac(
-            "sha256", str(password).encode("utf-8"),
-            bytes.fromhex(str(rec.get("salt") or "")), 120_000,
+            "sha256", password.encode("utf-8"), salt, 120_000,
         ).hex()
-        return secrets.compare_digest(digest, str(rec.get("hash")))
+        return secrets.compare_digest(
+            digest.encode("utf-8"), str(rec.get("hash")).encode("utf-8"))
 
     def set_locked(self, locked: bool) -> Dict[str, Any]:
         def fn(data: Dict[str, Any]) -> Dict[str, Any]:

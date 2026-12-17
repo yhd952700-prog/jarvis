@@ -275,8 +275,13 @@ class VaultTransitCrypto:
 
         Uses constant-time comparison to prevent timing attacks.
         """
+        if not isinstance(raw_key, str) or not raw_key or not isinstance(
+            stored_hash, str
+        ) or not stored_hash:
+            return False
         computed = self.hash_api_key(raw_key, key_name)
-        return hmac.compare_digest(computed, stored_hash)
+        return hmac.compare_digest(
+            computed.encode("utf-8"), stored_hash.encode("utf-8"))
 
 
 def get_vault_crypto() -> VaultTransitCrypto:

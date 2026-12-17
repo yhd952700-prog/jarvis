@@ -590,19 +590,37 @@ class HmacUtils:
 
     @staticmethod
     def verify_sha256(key: bytes, message: bytes, expected: Union[str, bytes]) -> bool:
-        """Verify HMAC-SHA256 using constant-time comparison."""
+        """Verify HMAC-SHA256 using constant-time comparison.
+
+        畸形输入（None/类型不符/空期望值）返回 False 不抛异常；
+        非 ASCII str 期望值按字节比（compare_digest(str) 会抛 TypeError）。
+        """
+        if not isinstance(key, (bytes, bytearray)) or not isinstance(
+            message, (bytes, bytearray)
+        ) or not isinstance(expected, (str, bytes, bytearray)) or not expected:
+            return False
         actual = HmacUtils.sha256(key, message, hex_digest=isinstance(expected, str))
         if isinstance(expected, str):
-            return hmac.compare_digest(actual, expected)
-        return hmac.compare_digest(actual, expected)  # type: ignore[arg-type]
+            return hmac.compare_digest(
+                str(actual).encode("utf-8"), expected.encode("utf-8"))
+        return hmac.compare_digest(bytes(actual), bytes(expected))  # type: ignore[arg-type]
 
     @staticmethod
     def verify_sha512(key: bytes, message: bytes, expected: Union[str, bytes]) -> bool:
-        """Verify HMAC-SHA512 using constant-time comparison."""
+        """Verify HMAC-SHA512 using constant-time comparison.
+
+        畸形输入（None/类型不符/空期望值）返回 False 不抛异常；
+        非 ASCII str 期望值按字节比（compare_digest(str) 会抛 TypeError）。
+        """
+        if not isinstance(key, (bytes, bytearray)) or not isinstance(
+            message, (bytes, bytearray)
+        ) or not isinstance(expected, (str, bytes, bytearray)) or not expected:
+            return False
         actual = HmacUtils.sha512(key, message, hex_digest=isinstance(expected, str))
         if isinstance(expected, str):
-            return hmac.compare_digest(actual, expected)
-        return hmac.compare_digest(actual, expected)  # type: ignore[arg-type]
+            return hmac.compare_digest(
+                str(actual).encode("utf-8"), expected.encode("utf-8"))
+        return hmac.compare_digest(bytes(actual), bytes(expected))  # type: ignore[arg-type]
 
 
 # ---------------------------------------------------------------------------
@@ -825,8 +843,16 @@ class SecureRandom:
 
     @staticmethod
     def compare_digest(a: Union[str, bytes], b: Union[str, bytes]) -> bool:
-        """Constant-time string comparison."""
-        return hmac.compare_digest(a, b)
+        """Constant-time string comparison.
+
+        类型不符/None 返回 False 不抛异常；str 按字节比，
+        避免非 ASCII str 让 compare_digest 抛 TypeError。
+        """
+        if isinstance(a, str) and isinstance(b, str):
+            return hmac.compare_digest(a.encode("utf-8"), b.encode("utf-8"))
+        if isinstance(a, (bytes, bytearray)) and isinstance(b, (bytes, bytearray)):
+            return hmac.compare_digest(bytes(a), bytes(b))
+        return False
 
 
 # ---------------------------------------------------------------------------
@@ -1361,9 +1387,17 @@ class EncryptionManager:
         return hmac.new(key, data, hashlib.sha256).hexdigest()
 
     def hmac_verify(self, data: Union[str, bytes], signature: str, key: Optional[bytes] = None) -> bool:
-        """Verify HMAC signature (constant-time)"""
+        """Verify HMAC signature (constant-time).
+
+        畸形签名（None/bytes/非 ASCII/空）返回 False 不抛异常。
+        """
+        if not isinstance(data, (str, bytes, bytearray)) or not isinstance(
+            signature, str
+        ) or not signature or (key is not None and not isinstance(key, (bytes, bytearray))):
+            return False
         expected = self.hmac_sign(data, key)
-        return hmac.compare_digest(expected, signature)
+        return hmac.compare_digest(
+            expected.encode("utf-8"), signature.encode("utf-8"))
 
 
 # Module-level convenience functions (use default manager)
