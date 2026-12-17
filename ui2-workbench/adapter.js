@@ -1729,6 +1729,79 @@
     return request("/v1/a2a/notifications/" + enc(needId(noticeId, "通知 ID")),
       { method: "DELETE" });
   }
+  /* 系统推送（Web Push，手表第 1 档前置①）：后端契约 src/gateway/push.py。
+     总开关默认关——关着时 vapid-key 回 409、订阅登记被拒，先开开关
+     再订阅。页面只拿公钥与计数，VAPID 私钥/他人订阅永不回页面。 */
+  function pushStatus() {
+    return request("/v1/push/status").then(function (d) {
+      d = d || {};
+      return {
+        enabled: d.enabled === true,
+        subscriptionsHere: d.subscriptions_here != null ? Number(d.subscriptions_here) : null,
+        subscriptionsTotal: d.subscriptions_total != null ? Number(d.subscriptions_total) : null,
+        vapidPublicKey: d.vapid_public_key ? String(d.vapid_public_key) : "",
+        note: d.note ? String(d.note) : ""
+      };
+    });
+  }
+  function pushVapidKey() {
+    return request("/v1/push/vapid-key").then(function (d) {
+      var key = d && d.public_key ? String(d.public_key) : "";
+      if (!key) throw err("bad_response", "后端没有返回推送公钥（public_key 缺失）");
+      return { publicKey: key };
+    });
+  }
+  function setPushEnabled(enabled) {
+    return request("/v1/push/enabled",
+      { method: "POST", body: { enabled: !!enabled } }).then(function (d) {
+        d = d || {};
+        return { enabled: d.enabled === true,
+                 subscriptions: d.subscriptions != null ? Number(d.subscriptions) : null };
+      });
+  }
+  /* 登记本机浏览器订阅：只发 endpoint + keys 两字段（PushSubscription
+     的 expirationTime 等不发）；本地先校验，坏订阅不发请求冒充登记。 */
+  function registerPushSubscription(sub) {
+    var endpoint = sub && sub.endpoint ? String(sub.endpoint).trim() : "";
+    var keys = (sub && sub.keys) || {};
+    var p256dh = keys.p256dh ? String(keys.p256dh).trim() : "";
+    var auth = keys.auth ? String(keys.auth).trim() : "";
+    if (endpoint.indexOf("https://") !== 0 || !p256dh || !auth) {
+      return Promise.reject(err("validation_error",
+        "订阅不完整：需要 https endpoint 与 keys.p256dh / keys.auth，未向后端登记"));
+    }
+    return request("/v1/push/subscriptions", {
+      method: "POST",
+      body: { endpoint: endpoint, keys: { p256dh: p256dh, auth: auth } }
+    }).then(function (d) {
+      d = d || {};
+      return { subscriptions: d.subscriptions != null ? Number(d.subscriptions) : null };
+    });
+  }
+  function unregisterPushSubscription(endpoint) {
+    var ep = endpoint ? String(endpoint).trim() : "";
+    if (!ep) {
+      return Promise.reject(err("validation_error",
+        "缺少订阅 endpoint，未向后端注销"));
+    }
+    return request("/v1/push/subscriptions",
+      { method: "DELETE", body: { endpoint: ep } }).then(function (d) {
+        d = d || {};
+        return { removed: d.removed != null ? Number(d.removed) : null };
+      });
+  }
+  function sendPushTest() {
+    return request("/v1/push/test", { method: "POST", body: {} })
+      .then(function (d) {
+        d = d || {};
+        return {
+          sent: d.sent != null ? Number(d.sent) : 0,
+          failed: d.failed != null ? Number(d.failed) : 0,
+          reason: d.reason ? String(d.reason) : "",
+          expiredRemoved: d.expired_removed != null ? Number(d.expired_removed) : 0
+        };
+      });
+  }
   /* 治理面（旧 governance 页：全局暂停/急停/工具名单/认领；后端 owner 门） */
   function governanceStatus() { return request("/v1/governance/control/status"); }
   function governancePause(body) {
@@ -2360,6 +2433,11 @@
     listInbox: listInbox, inboxSummary: inboxSummary, markInboxRead: markInboxRead,
     listNotifications: listNotifications, ackNotification: ackNotification,
     ackAllNotifications: ackAllNotifications, deleteNotification: deleteNotification,
+    pushStatus: pushStatus, pushVapidKey: pushVapidKey,
+    setPushEnabled: setPushEnabled,
+    registerPushSubscription: registerPushSubscription,
+    unregisterPushSubscription: unregisterPushSubscription,
+    sendPushTest: sendPushTest,
     governanceStatus: governanceStatus, governancePause: governancePause,
     governanceResume: governanceResume,
     governanceEmergencyStop: governanceEmergencyStop,

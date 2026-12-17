@@ -1485,6 +1485,237 @@ function pluginStatusCardHTML(){const d=pluginState.data;let body="";
    桌面与手机设置页共用 settingsHTML,故两端同一张卡。非 LIVE 不摆假数据。 */
 let pairState={loaded:false,busy:"",devices:null,code:"",codeExpiresAt:0,error:"",claimCode:"",claimResult:"",claimError:"",bindSel:{},bindMsg:{},bindError:{},allEmps:null,allArchived:[],allEmpsError:"",sync:null,syncAt:0,syncError:"",syncChanged:false,offline:false};
 function pairErr(e){const A=window.JarvisAdapter;return (A&&A.errorText)?A.errorText(e):String(e||"未知错误")}
+/* 系统推送订阅登记（Web Push，手表第 1 档前置①）：设置「通知」卡内
+   登记本机浏览器订阅到后端（adapter 单接缝，页面零后端路径）。
+   状态诚实五态：未接通（总开关关/未订阅/不支持/原型）/已订阅/
+   已被浏览器拒绝；本机有订阅但后端登记失败单独明示，不冒充已订阅。
+   顺序写死：点击手势内先 requestPermission，再开后端总开关、取
+   VAPID 公钥、PushManager.subscribe、登记后端——任一步失败明示。 */
+let pushState={loaded:false,busy:"",enabled:null,subscriptionsHere:null,permission:"",localSub:false,registered:false,supported:null,supportNote:"",error:"",msg:"",deepApproval:""};
+function pushSupport(){
+ if(typeof window==="undefined"||!window.isSecureContext)
+  return {ok:false,note:"当前不是安全上下文（推送需要 HTTPS，或本机 localhost 打开）"};
+ if(!("serviceWorker" in navigator))
+  return {ok:false,note:"此浏览器不支持 Service Worker"};
+ if(!("PushManager" in window))
+  return {ok:false,note:"此浏览器不支持 Web Push（iPhone 需先把工作台添加到主屏幕，再从图标打开）"};
+ if(!("Notification" in window))
+  return {ok:false,note:"此浏览器不支持系统通知（iPhone 需先把工作台添加到主屏幕，再从图标打开）"};
+ return {ok:true,note:""}}
+function pushPermissionNow(){
+ return ("Notification" in window)?String(Notification.permission||"default"):"unsupported"}
+async function pushRegistration(){
+ if(!("serviceWorker" in navigator))return null;
+ let reg=null;
+ try{reg=await navigator.serviceWorker.getRegistration("/ui2/")}catch(e){}
+ if(!reg){try{reg=await navigator.serviceWorker.register("/ui2/sw.js",{scope:"/ui2/"})}catch(e){}}
+ if(!reg){try{reg=await navigator.serviceWorker.ready}catch(e){}}
+ return reg||null}
+function pushKeyBytes(b64){
+ const pad="=".repeat((4-b64.length%4)%4);
+ const raw=atob((b64+pad).replace(/-/g,"+").replace(/_/g,"/"));
+ const out=new Uint8Array(raw.length);
+ for(let i=0;i<raw.length;i++)out[i]=raw.charCodeAt(i);
+ return out}
+function pushKeyMatches(sub,keyBytes){
+ try{
+  const cur=sub&&sub.options&&sub.options.applicationServerKey;
+  if(!cur)return false;
+  const bytes=new Uint8Array(cur);
+  if(bytes.length!==keyBytes.length)return false;
+  for(let i=0;i<bytes.length;i++)if(bytes[i]!==keyBytes[i])return false;
+  return true}catch(e){return false}}
+async function pushLoad(force){
+ const A=window.JarvisAdapter;
+ if(!LIVE||!A||pushState.busy)return;
+ if(pushState.loaded&&!force)return;
+ pushState.busy="load";
+ const sup=pushSupport();
+ pushState.supported=sup.ok;pushState.supportNote=sup.note;
+ pushState.permission=pushPermissionNow();
+ try{
+  const st=await A.pushStatus();
+  pushState.enabled=st.enabled;
+  pushState.subscriptionsHere=st.subscriptionsHere;
+  pushState.error="";
+  pushState.localSub=false;pushState.registered=false;
+  if(sup.ok){
+   const reg=await pushRegistration();
+   const sub=reg&&reg.pushManager?await reg.pushManager.getSubscription():null;
+   if(sub){
+    pushState.localSub=true;
+    /* 本机已有订阅且总开关开：幂等重新登记确认（同 endpoint 覆盖），
+       登记成功才算「已订阅」，失败明示不冒充。 */
+    if(st.enabled&&pushState.permission==="granted"){
+     try{await A.registerPushSubscription(sub.toJSON());
+      pushState.registered=true;
+      const st2=await A.pushStatus();
+      pushState.enabled=st2.enabled;
+      pushState.subscriptionsHere=st2.subscriptionsHere;
+     }catch(e){pushState.error="本机已有订阅，但向后端登记失败："+pairErr(e)}
+    }
+   }
+  }
+ }catch(e){
+  pushState.error="推送状态读取失败："+pairErr(e);
+  pushState.enabled=null;pushState.subscriptionsHere=null;
+ }
+ pushState.loaded=true;pushState.busy="";renderSettings()}
+async function pushSubscribe(){
+ const A=window.JarvisAdapter;
+ if(!LIVE||!A){toast("原型模式未连接后端，连接后才能订阅系统推送");return}
+ if(pushState.busy)return;
+ const sup=pushSupport();
+ pushState.supported=sup.ok;pushState.supportNote=sup.note;
+ if(!sup.ok){pushState.error="未接通："+sup.note;renderSettings();return}
+ pushState.busy="subscribe";pushState.error="";pushState.msg="";renderSettings();
+ try{
+  /* 手势内先要权限（Safari 等要求 transient activation），
+     被拒/未授权都不开后端开关、不假装订阅。 */
+  const perm=await Notification.requestPermission();
+  pushState.permission=String(perm||pushPermissionNow());
+  if(pushState.permission==="denied"){
+   pushState.msg="已被浏览器拒绝：请在浏览器站点设置里允许通知后，再回来点「重新检查」。";
+   pushState.busy="";renderSettings();return}
+  if(pushState.permission!=="granted"){
+   pushState.msg="尚未获得通知权限（弹窗被关闭或未允许），未订阅。";
+   pushState.busy="";renderSettings();return}
+  await A.setPushEnabled(true);
+  pushState.enabled=true;
+  const key=await A.pushVapidKey();
+  const keyBytes=pushKeyBytes(key.publicKey);
+  const reg=await pushRegistration();
+  if(!reg||!reg.pushManager)throw new Error("Service Worker 未就绪，无法订阅");
+  let sub=await reg.pushManager.getSubscription();
+  if(sub&&!pushKeyMatches(sub,keyBytes)){
+   /* 后端 VAPID 公钥已轮换：旧订阅作废重订，先注销后端旧 endpoint。 */
+   try{await A.unregisterPushSubscription(sub.endpoint)}catch(e){}
+   try{await sub.unsubscribe()}catch(e){}
+   sub=null;pushState.localSub=false;pushState.registered=false;
+  }
+  if(!sub)sub=await reg.pushManager.subscribe(
+   {userVisibleOnly:true,applicationServerKey:keyBytes});
+  pushState.localSub=true;
+  await A.registerPushSubscription(sub.toJSON());
+  pushState.registered=true;
+  pushState.msg="已订阅：本机订阅已登记后端，待批/提醒会推到这台设备（手机通知可镜像到手表），点通知回对应审批卡。";
+  pushState.busy="";pushState.loaded=false;
+  await pushLoad(true);
+  if(!pushState.error)pushState.msg="已订阅：本机订阅已登记后端，待批/提醒会推到这台设备（手机通知可镜像到手表），点通知回对应审批卡。";
+  renderSettings();return;
+ }catch(e){
+  pushState.error=(pushState.localSub&&!pushState.registered
+   ?"本机已订阅但后端登记未完成：":"订阅未完成：")+pairErr(e);
+ }
+ pushState.busy="";renderSettings()}
+async function pushUnsubscribe(){
+ const A=window.JarvisAdapter;
+ if(!LIVE||!A||pushState.busy)return;
+ if(!await window.inlineConfirm("退订这台设备的系统推送？退订后待批/提醒不再推到这台设备（其他已订阅设备不受影响）。"))return;
+ pushState.busy="unsubscribe";pushState.error="";pushState.msg="";renderSettings();
+ try{
+  const reg=await pushRegistration();
+  const sub=reg&&reg.pushManager?await reg.pushManager.getSubscription():null;
+  if(!sub){
+   pushState.localSub=false;pushState.registered=false;
+   pushState.msg="这台设备本就没有订阅"+(pushState.subscriptionsHere
+    ?"；后端仍登记着 "+pushState.subscriptionsHere+" 个订阅（其他设备），未动它们。":"。");
+  }else{
+   const r=await A.unregisterPushSubscription(sub.endpoint);
+   const gone=await sub.unsubscribe();
+   pushState.localSub=false;pushState.registered=false;
+   pushState.msg="已退订本机"+(r.removed?"（后端登记已注销）":"（后端本无此登记）")
+    +(gone?"":"；浏览器退订返回未确认，请刷新状态核对")+"。";
+  }
+  pushState.busy="";pushState.loaded=false;
+  const keep=pushState.msg;await pushLoad(true);pushState.msg=keep;
+  renderSettings();return;
+ }catch(e){pushState.error="退订未完成："+pairErr(e)}
+ pushState.busy="";renderSettings()}
+async function pushDisableAll(){
+ const A=window.JarvisAdapter;
+ if(!LIVE||!A||pushState.busy)return;
+ if(!await window.inlineConfirm("关闭推送总开关？关闭后所有已订阅设备都不再收到推送（订阅登记保留，重新开启并登记后恢复）。"))return;
+ pushState.busy="disable";pushState.error="";pushState.msg="";renderSettings();
+ try{
+  await A.setPushEnabled(false);
+  pushState.enabled=false;pushState.registered=false;
+  pushState.msg="推送总开关已关：所有设备都不再收到推送。";
+  pushState.busy="";pushState.loaded=false;
+  const keep=pushState.msg;await pushLoad(true);pushState.msg=keep;
+  renderSettings();return;
+ }catch(e){pushState.error="关闭总开关失败："+pairErr(e)}
+ pushState.busy="";renderSettings()}
+async function pushSendTest(){
+ const A=window.JarvisAdapter;
+ if(!LIVE||!A||pushState.busy)return;
+ pushState.busy="test";pushState.error="";pushState.msg="";renderSettings();
+ try{
+  const r=await A.sendPushTest();
+  if(r.reason==="disabled")pushState.msg="测试未发送：推送总开关关着。";
+  else if(r.reason==="no_subscriptions")pushState.msg="测试未发送：后端没有已登记订阅。";
+  else pushState.msg="测试推送已提交：后端向 "+r.sent+" 个订阅发送成功"
+   +(r.failed?"，"+r.failed+" 个失败":"")
+   +(r.expiredRemoved?"，清除失效订阅 "+r.expiredRemoved+" 个":"")
+   +"（推送服务接收不等于设备已显示，请看这台设备的通知栏）。";
+ }catch(e){pushState.error="测试推送失败："+pairErr(e)}
+ pushState.busy="";renderSettings()}
+function pushStatusLabel(){
+ if(!LIVE)return ["未接通 · 原型模式","原型模式未连接后端，连接后在这里订阅系统推送，不显示假状态。"];
+ if(pushState.busy==="load"&&!pushState.loaded)return ["读取中…","正在向后端读取推送状态…"];
+ if(pushState.supported===false)return ["未接通 · 浏览器不支持",pushState.supportNote+"。"];
+ if(pushState.permission==="denied")return ["已被浏览器拒绝","浏览器已拒绝本站通知权限；在浏览器站点设置里允许通知后点「重新检查」。"];
+ if(pushState.enabled===null)return ["状态未读取",pushState.error||"尚未读取后端推送状态，点「刷新状态」。"];
+ if(!pushState.enabled)return ["未接通 · 总开关关","后端推送总开关默认关；点「开启推送并订阅本机」会先开开关再登记这台设备。"];
+ if(pushState.registered&&pushState.localSub)return ["已订阅","这台设备已订阅并登记后端；待批/提醒推到本机，点通知回对应审批卡。"];
+ if(pushState.localSub)return ["未接通 · 登记未确认","这台设备有浏览器订阅，但后端登记未确认；点「重新登记本机订阅」。"];
+ return ["未接通 · 本机未订阅","后端总开关已开，这台设备还没订阅；点「开启推送并订阅本机」。"]}
+function pushRowHTML(){
+ const pair=pushStatusLabel(),label=pair[0],detail=pair[1];
+ const ok=label==="已订阅";
+ const counts=(LIVE&&pushState.subscriptionsHere!=null)
+  ?"后端已登记订阅 "+pushState.subscriptionsHere+" 个（本账号）。":"";
+ const busy=!!pushState.busy;
+ const btn=(txt,fn,dis)=>`<button class="chip" ${dis||busy?"disabled":""} onclick="${fn}">${busy?"处理中…":txt}</button>`;
+ let acts="";
+ if(!LIVE)acts=btn("开启推送并订阅本机","pushSubscribe()",true);
+ else if(pushState.supported===false)acts=btn("刷新状态","pushLoad(true)");
+ else if(pushState.permission==="denied")acts=btn("重新检查","pushLoad(true)");
+ else if(ok)acts=btn("发送测试推送","pushSendTest()")+btn("退订本机","pushUnsubscribe()")
+  +btn("关闭总开关","pushDisableAll()")+btn("刷新状态","pushLoad(true)");
+ else if(pushState.localSub)acts=btn("重新登记本机订阅","pushSubscribe()")
+  +btn("退订本机","pushUnsubscribe()")+btn("刷新状态","pushLoad(true)");
+ else acts=btn("开启推送并订阅本机","pushSubscribe()")+btn("刷新状态","pushLoad(true)");
+ return `<div class="set-row" style="flex-wrap:wrap"><div class="tx" style="min-width:180px"><b>系统推送（这台设备）</b> <span class="vault-badge ${ok?"ok":""}">${esc(label)}</span><small>${esc(detail)}${counts?" "+esc(counts):""}</small></div><span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${acts}</span></div>`
+  +(pushState.msg?`<p class="sub" style="margin-top:var(--sp-2)">${esc(pushState.msg)}</p>`:"")
+  +(pushState.error?`<p class="sub" style="margin-top:var(--sp-2)">${esc(pushState.error)}</p>`:"")}
+/* 通知深链：后端 url=/?approval=<id> 经 SW 映射到 ui2 带 approval
+   参数；落到 JARVIS 聊天审批卡区并高亮对应卡，处置仍走同一审批账。 */
+function pushApplyDeepLink(approvalId){
+ const id=String(approvalId||"").trim();
+ if(!id)return;
+ pushState.deepApproval=id;
+ window.JARVIS_APPROVAL_LINK=id;
+ sel="jarvis";show("chat");
+ if(document.body.classList.contains("mobile"))phShow(state.employees.length?"detail":"chat");
+ renderAll();
+ if(LIVE&&typeof liveRefreshApprovals==="function")liveRefreshApprovals(false)}
+function pushApplyDeepLinkFromUrl(){
+ try{
+  const id=new URLSearchParams(location.search).get("approval");
+  if(id)pushApplyDeepLink(id);
+ }catch(e){}}
+if("serviceWorker" in navigator){
+ navigator.serviceWorker.addEventListener("message",function(e){
+  const d=e&&e.data;
+  if(!d)return;
+  if(d.type==="jarvis-push-navigate"&&d.url){
+   let aid="";try{aid=new URL(d.url,location.origin).searchParams.get("approval")||""}catch(err){}
+   if(aid)pushApplyDeepLink(aid);else{show("chat");renderAll()}
+  }else if(d.type==="jarvis-push-resubscribed"){
+   pushState.loaded=false;pushLoad(true);
+  }
+ })}
 async function pairLoad(force){const A=window.JarvisAdapter;if(!LIVE||!A||pairState.busy)return;if(pairState.loaded&&!force)return;pairState.busy="load";try{pairState.devices=await A.listPairedDevices();pairState.error=""}catch(e){pairState.error="设备列表读取失败："+pairErr(e)}try{const r=await A.listEmployees();pairState.allEmps=r.employees||[];pairState.allArchived=r.archived||[];pairState.allEmpsError=""}catch(e){pairState.allEmpsError="全部空间员工读取失败："+pairErr(e)+"（下拉暂只含当前空间员工，不代表全部）"}pairState.loaded=true;pairState.busy="";renderSettings()}
 async function pairGen(){const A=window.JarvisAdapter;if(!LIVE||!A){toast("原型模式未连接后端，连接后才能生成配对码");return}if(pairState.busy)return;pairState.busy="gen";renderSettings();try{const d=await A.createPairingCode();pairState.code=String(d.code||"");pairState.codeExpiresAt=Date.now()+Number(d.expires_in||300)*1000;pairState.error="";setTimeout(()=>{if(pairState.codeExpiresAt&&Date.now()>=pairState.codeExpiresAt){pairState.code="";pairState.codeExpiresAt=0;renderSettings()}},Number(d.expires_in||300)*1000+500)}catch(e){pairState.error="配对码生成失败："+pairErr(e)}pairState.busy="";renderSettings()}
 async function pairRevoke(id){const A=window.JarvisAdapter;const dev=(pairState.devices||[]).find(d=>String(d.device_id||"")===id);const name=dev?String(dev.name||"未命名设备"):"这台设备";if(!LIVE||!A||pairState.busy)return;if(dev&&dev.can_revoke===false){toast("只有 Hughes（Owner）能撤销已配对设备");return}if(!await window.inlineConfirm("撤销设备「"+name+"」？撤销后这台设备的登录令牌立即失效，不能再同步数据，手机会被挡回配对页，需要重新配对（新配对码）才能再用。"))return;if(!await window.inlineConfirm("再次确认：真的撤销「"+name+"」吗？旧配对码和旧登录都不能恢复这台设备。"))return;pairState.busy="revoke:"+id;renderSettings();try{const r=await A.revokePairedDevice(id);toast("已撤销设备「"+name+"」"+(r&&r.auditRecorded?"（已记审计）":""));pairState.error="";pairState.loaded=false;pairState.busy="";await pairLoad(true);return}catch(e){pairState.error="撤销失败："+pairErr(e)}pairState.busy="";renderSettings()}
@@ -1740,7 +1971,7 @@ function settingsHTML(mobile){const gd=(typeof liveMH!=="undefined"&&liveMH.glob
  <div class="set-row"><div class="tx"><b>版本</b><small>JARVIS 2.0 开发版 · 更新服务未接通</small></div><button class="chip" onclick="checkUpdate()">检查更新</button></div></div>
  <div class="card"><div class="k">性能</div>
  ${sw("hwAccel","使用硬件加速","关闭后网页版停用动画；桌面版控制 GPU 加速")}</div>
- <div class="card"><div class="k">通知</div>${sw("notifyDone","任务完成通知","员工完成任务时提醒",true)}${sw("notifyBlocked","受阻通知","员工受阻或等待输入时提醒",true)}${sw("notifyApproval","审批通知","有待审批操作时提醒",true)}${sw("notifyBudget","预算提醒","超阈值软提醒，不中断任务",true)}<p class="sub" style="margin-top:var(--sp-2)">偏好保存在本机；员工级通知过滤在高级设置，系统推送通道未接通时以工作台内提醒为准。</p></div>
+ <div class="card"><div class="k">通知</div>${sw("notifyDone","任务完成通知","员工完成任务时提醒",true)}${sw("notifyBlocked","受阻通知","员工受阻或等待输入时提醒",true)}${sw("notifyApproval","审批通知","有待审批操作时提醒",true)}${sw("notifyBudget","预算提醒","超阈值软提醒，不中断任务",true)}${pushRowHTML()}<p class="sub" style="margin-top:var(--sp-2)">上方四项是本机偏好（只保存、不控制后端推送分类）；员工级通知过滤在高级设置。系统推送登记后，待批/提醒经浏览器推送到这台设备（手机通知可镜像到手表），点通知回对应审批卡。</p></div>
  ${p35CardHTML()}
  ${p35bCardHTML()}
  ${p35cCardHTML()}
@@ -1834,7 +2065,7 @@ function renderApps(keepFocus){const h=appsHTML();const _t=document.body.classLi
  if(keepFocus){const inp=document.querySelector(document.body.classList.contains("mobile")?"#phApps .app-search":"#appsWrap .app-search");if(inp){inp.focus();inp.setSelectionRange(inp.value.length,inp.value.length)}}}
 async function liveLoadApps(){if(!LIVE||liveApps.loaded)return;try{const d=await JarvisAdapter.loadConnections(curSpaceId());liveApps.map={};(d.connections||[]).forEach(c=>{const k=String(c.service_id||c.id||"").toLowerCase();if(!liveApps.map[k]||c.source==="connection_center")liveApps.map[k]=c});liveApps.loaded=true}catch(e){liveApps.error=JarvisAdapter.errorText(e);liveApps.loaded=true}renderApps()}
 
-function renderSettings(){const mobile=document.body.classList.contains("mobile");const cur=$(mobile?"#phSettings":"#settingsWrap"),other=$(mobile?"#settingsWrap":"#phSettings");if(other&&other.innerHTML)other.innerHTML="";if(cur)cur.innerHTML=settingsHTML(mobile);if(LIVE&&setTab==="general"){pairLoad();pairSyncStart()}} /* 设置只渲当前端:另一端清空,双份密钥框不同驻;切端经 setMobile 路由同步重渲当前端 */
+function renderSettings(){const mobile=document.body.classList.contains("mobile");const cur=$(mobile?"#phSettings":"#settingsWrap"),other=$(mobile?"#settingsWrap":"#phSettings");if(other&&other.innerHTML)other.innerHTML="";if(cur)cur.innerHTML=settingsHTML(mobile);if(LIVE&&setTab==="general"){pairLoad();pairSyncStart();pushLoad()}} /* 设置只渲当前端:另一端清空,双份密钥框不同驻;切端经 setMobile 路由同步重渲当前端 */
 applyTheme();
 const NAV=[["org","组织架构",'<circle cx="12" cy="5" r="2.6"/><circle cx="5" cy="19" r="2.6"/><circle cx="19" cy="19" r="2.6"/><path d="M12 8v4m0 0-6 4m6-4 6 4"/>'],
 ["usage","用量预算",'<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>'],
@@ -2787,7 +3018,7 @@ async function liveBoot(){liveBanner("","正在连接真实后端…",false);
   if(sel!=="jarvis"&&!emp(sel))sel="jarvis";
   const info=JarvisAdapter.sessionInfo();
   liveBanner("ok",`已连接真实后端 · ${r.count} 位员工${info&&info.needsModelSetup?" · 尚未连接模型，去「连接模型」添加":""}`,false);
-  renderAll();liveLoadHistory(sel,true);liveLoadModelHub();liveStartApprovalPoll();liveStartAvatarSSE();
+  renderAll();liveLoadHistory(sel,true);liveLoadModelHub();liveStartApprovalPoll();liveStartAvatarSSE();pushApplyDeepLinkFromUrl();
   if(sel!=="jarvis")liveLoadAccess(sel);
  }catch(e){liveBanner("bad","未连接真实后端："+JarvisAdapter.errorText(e)+"。员工与聊天未加载，不显示假数据。",true);renderAll()}}
 async function liveLoadHistory(agentId,force){if(liveSending[agentId])return;if(liveHistLoaded[agentId]&&!force)return;
@@ -3178,11 +3409,17 @@ function liveApprovalCardsHTML(){const mine=liveApprovals.list.filter(r=>{
  const decided=mine.filter(r=>r.status!=="pending").slice(0,3);
  const draftCards=sel==="jarvis"?(liveApprovals.draftCards||[]):[];
  let h=`<div class="appr-head"><span>审批卡（后端真数据）· 待批 ${pending.length+draftCards.length} 件</span><button class="chip" onclick="liveRefreshApprovals(true)">刷新</button></div>`;
+ if(typeof pushState!=="undefined"&&pushState.deepApproval&&liveApprovals.loaded){
+  const did=pushState.deepApproval;
+  const found=liveApprovals.list.some(r=>r.requestId===did&&r.status==="pending")
+   ||(liveApprovals.draftCards||[]).some(c=>c.approvalId===did);
+  h+=found?`<div class="kindcard kind-task"><div class="kk">通知深链</div>已定位到待批审批（下方高亮卡），批准/拒绝仍写回同一审批账。</div>`
+   :`<div class="kindcard kind-error"><div class="kk">通知深链</div>深链审批不在当前待批列表，可能已处置；以下为当前待批卡。</div>`}
  if(liveApprovals.error)h+=`<div class="kindcard kind-error"><div class="kk">审批加载失败</div>${esc(liveApprovals.error)}</div>`;
  if(sel==="jarvis"&&liveApprovals.draftError)h+=`<div class="kindcard kind-error"><div class="kk">技能草稿审批加载失败</div>${esc(liveApprovals.draftError)}</div>`;
  h+=draftCards.map(c=>{const d=c.draft;const blocked=!!(d&&d.blocked);const busy=liveApprovals.draftBusyId===c.approvalId;
-  return `<div class="kindcard kind-approval"><div class="kk">技能草稿待审${blocked?" · 不可批":""}</div><b>${esc(d?d.name:c.title)}</b>${d&&d.description?`<div>${esc(d.description)}</div>`:""}<div style="color:var(--ink2);font-size:var(--fs-12)">${esc(d?draftMetaLine(d):"校验未知（草稿队列未读到）")}${c.impact?" · "+esc(c.impact):""}</div>${d?draftPreviewHTML(d):""}<div class="acts"><button class="ok" ${blocked||!c.canDecide||liveApprovals.draftBusyId?"disabled":""} onclick="liveDecideDraftApproval('${esc(c.approvalId)}',true)">${busy?"处理中…":"批准"}</button><button class="no" ${!c.canDecide||liveApprovals.draftBusyId?"disabled":""} onclick="liveDecideDraftApproval('${esc(c.approvalId)}',false)">拒绝</button></div></div>`}).join("");
- h+=pending.map(r=>`<div class="kindcard kind-approval"><div class="kk">审批请求${r.reserved?" · 保留边界（始终须 Hughes 确认）":""}</div><b>${esc(r.title)}</b>${r.detail?`<div>${esc(r.detail)}</div>`:""}<div style="color:var(--ink2);font-size:var(--fs-12)">${esc(r.operationType)}${r.category?" · "+esc(r.category):""}${r.action?"."+esc(r.action):""} · ${esc(r.createdAt)}</div><div class="acts"><button class="ok" onclick="liveDecideApproval('${r.requestId}',true)">批准</button><button class="no" onclick="liveDecideApproval('${r.requestId}',false)">拒绝</button></div></div>`).join("");
+  return `<div class="kindcard kind-approval" data-approval-id="${esc(c.approvalId)}"${typeof pushState!=="undefined"&&pushState.deepApproval===c.approvalId?' style="outline:2px solid var(--amber2);outline-offset:2px"':""}><div class="kk">技能草稿待审${blocked?" · 不可批":""}</div><b>${esc(d?d.name:c.title)}</b>${d&&d.description?`<div>${esc(d.description)}</div>`:""}<div style="color:var(--ink2);font-size:var(--fs-12)">${esc(d?draftMetaLine(d):"校验未知（草稿队列未读到）")}${c.impact?" · "+esc(c.impact):""}</div>${d?draftPreviewHTML(d):""}<div class="acts"><button class="ok" ${blocked||!c.canDecide||liveApprovals.draftBusyId?"disabled":""} onclick="liveDecideDraftApproval('${esc(c.approvalId)}',true)">${busy?"处理中…":"批准"}</button><button class="no" ${!c.canDecide||liveApprovals.draftBusyId?"disabled":""} onclick="liveDecideDraftApproval('${esc(c.approvalId)}',false)">拒绝</button></div></div>`}).join("");
+ h+=pending.map(r=>`<div class="kindcard kind-approval" data-approval-id="${esc(r.requestId)}"${typeof pushState!=="undefined"&&pushState.deepApproval===r.requestId?' style="outline:2px solid var(--amber2);outline-offset:2px"':""}><div class="kk">审批请求${r.reserved?" · 保留边界（始终须 Hughes 确认）":""}</div><b>${esc(r.title)}</b>${r.detail?`<div>${esc(r.detail)}</div>`:""}<div style="color:var(--ink2);font-size:var(--fs-12)">${esc(r.operationType)}${r.category?" · "+esc(r.category):""}${r.action?"."+esc(r.action):""} · ${esc(r.createdAt)}</div><div class="acts"><button class="ok" onclick="liveDecideApproval('${r.requestId}',true)">批准</button><button class="no" onclick="liveDecideApproval('${r.requestId}',false)">拒绝</button></div></div>`).join("");
  h+=decided.map(r=>`<div class="kindcard ${r.status==="approved"?"kind-result":"kind-error"}"><div class="kk">审批${r.status==="approved"?"已批准":r.status==="rejected"?"已拒绝":esc(r.status)}</div>${esc(r.title)}</div>`).join("");
  return h}
 async function liveRefreshApprovals(manual){if(!LIVE)return;
