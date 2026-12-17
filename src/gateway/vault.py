@@ -461,23 +461,148 @@ def preflight_bot_use(entry_id: str, agent_id: str,
         return "vault_entry_other_space"
     resource = _resource_of(entry_id)
     now = datetime.now(timezone.utc).isoformat()
+    svc = _approval_service()
     try:
-        approved = _approval_service().list_approval_requests(
+        # 崩溃遗留 claim 先对账恢复，批准复用不烧不丢。
+        svc.reconcile_expired_claims()
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        approved = svc.list_approval_requests(
             agent_id=agent_id, status="approved")
     except Exception:  # noqa: BLE001 - 查不到即未批准，fail-closed
         return "vault_use_not_approved"
+    claimed = False
     for req in approved:
         if req.get("resource") != resource:
             continue
         if str(req.get("space_id") or "") != effective_space:
             continue
         if req.get("consumed_at"):
+            # 已被在途调用 claim：重复提交复用同单，不建新单。
+            try:
+                if svc.active_claim_for_request(
+                        req["request_id"]) is not None:
+                    claimed = True
+            except Exception:  # noqa: BLE001
+                pass
             continue
         expires = req.get("expires_at")
         if expires and str(expires) <= now:
             continue
         return None
-    return "vault_use_not_approved"
+    return "vault_use_claimed" if claimed else "vault_use_not_approved"
+
+
+def vault_locked() -> bool:
+    """保险库锁定态只读口径（聊天 claim 后执行前复核用）。"""
+    try:
+        return _get_store().get("vault/lock") == "1"
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def active_use_claim(entry_id: str, agent_id: str,
+                     space_id: Optional[str] = None
+                     ) -> Optional[Dict[str, Any]]:
+    """本条目批准的在途 claim（重复提交复用同单号用）。"""
+    effective_space = _agent_space_id(agent_id) if space_id is None \
+        else str(space_id or "")
+    svc = _approval_service()
+    try:
+        svc.reconcile_expired_claims()
+        approved = svc.list_approval_requests(
+            agent_id=agent_id, status="approved")
+    except Exception:  # noqa: BLE001
+        return None
+    resource = _resource_of(entry_id)
+    for req in approved:
+        if req.get("resource") != resource:
+            continue
+        if str(req.get("space_id") or "") != effective_space:
+            continue
+        if not req.get("consumed_at"):
+            continue
+        try:
+            claim = svc.active_claim_for_request(req["request_id"])
+        except Exception:  # noqa: BLE001
+            claim = None
+        if claim is not None:
+            return {"request_id": req["request_id"],
+                    "claim_id": claim["claim_id"],
+                    "state": claim["state"]}
+    return None
+
+
+def claim_entry_use(entry_id: str, agent_id: str,
+                    space_id: Optional[str] = None,
+                    verify_agent_space: bool = False
+                    ) -> Dict[str, Any]:
+    """认领保险库批准并解析明文字段（聊天两单 claim 路径）。
+
+    与 resolve_entry_fields_for_approved_use 同校验口径（锁/
+    条目/Space/绑条目批准），区别是批准只 claim 占位：调用方
+    工具执行前与工具 claim 批量 finalize；任一失败 release
+    恢复批准。claim 后复核锁/条目/Space/员工实际 Space
+    （verify_agent_space 时会话 Space 须等于员工当前 Space，
+    迁 Space 竞态在此拦截并 release，不烧单）。失败抛
+    PermissionError(code)，且不留 claim。明文只回服务端内存。
+    """
+    store = _get_store()
+    if vault_locked():
+        raise _deny_bot_use(entry_id, agent_id, "vault_locked")
+    entry = _load_entry(store, entry_id)
+    if entry is None:
+        raise _deny_bot_use(entry_id, agent_id, "vault_entry_not_found")
+    effective_space = _agent_space_id(agent_id) if space_id is None \
+        else str(space_id or "")
+    if verify_agent_space \
+            and _agent_space_id(agent_id) != effective_space:
+        raise _deny_bot_use(entry_id, agent_id, "vault_space_moved", entry)
+    if _entry_space_denied(entry, effective_space):
+        raise _deny_bot_use(entry_id, agent_id,
+                            "vault_entry_other_space", entry)
+    svc = _approval_service()
+    claimed = svc.claim_approved_request(
+        agent_id, USE_CATEGORY, USE_ACTION, USE_OPERATION,
+        kind="vault", resource=_resource_of(entry_id),
+        space_id=effective_space)
+    if claimed is None:
+        # 在途 claim 与未批准区分：重复提交复用同单不建新单。
+        if active_use_claim(entry_id, agent_id,
+                            space_id=effective_space) is not None:
+            raise _deny_bot_use(entry_id, agent_id,
+                                "vault_use_claimed", entry)
+        raise _deny_bot_use(entry_id, agent_id,
+                            "vault_use_not_approved", entry)
+    claim_id = claimed["claim_id"]
+    # claim 后复核：竞态被锁/条目删/迁 Space 一律 release 恢复。
+    entry_after = _load_entry(store, entry_id)
+    moved = verify_agent_space \
+        and _agent_space_id(agent_id) != effective_space
+    if vault_locked() or entry_after is None or moved \
+            or _entry_space_denied(entry_after, effective_space):
+        try:
+            svc.release_approval_claims(
+                [claim_id], agent_id=agent_id,
+                reason="vault_claim_recheck_failed")
+        except Exception:  # noqa: BLE001 - 对账兜底恢复
+            pass
+        code = ("vault_locked" if vault_locked() else
+                "vault_entry_not_found" if entry_after is None else
+                "vault_space_moved" if moved else
+                "vault_entry_other_space")
+        raise _deny_bot_use(entry_id, agent_id, code, entry_after)
+    _audit("vault.entry.bot_use", principal_id=agent_id,
+           details={"entry_id": entry_id,
+                    "entry_type": entry_after["type"],
+                    "label": entry_after["label"], "result": "ok",
+                    "approval_request_id": claimed.get("request_id"),
+                    "claim_id": claim_id})
+    return {"fields": dict(entry_after["fields"]),
+            "claim_id": claim_id,
+            "approval_request_id": claimed.get("request_id"),
+            "claim_expires_at": claimed.get("claim_expires_at")}
 
 
 def request_entry_use_internal(entry_id: str, agent_id: str,

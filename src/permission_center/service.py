@@ -876,6 +876,82 @@ class PermissionCenterService:
                      "resource": row.get("resource")})
         return self._request_view(row)
 
+    # -- approval claims (vault-chat-atomic 两单可恢复认领) -------------
+    def claim_approved_request(
+        self, agent_id: str, category: Optional[str],
+        action: Optional[str], operation_type: Optional[str],
+        kind: str = "tool", resource: Optional[str] = None,
+        space_id: Optional[str] = None, lease_seconds: int = 120,
+    ) -> Optional[Dict[str, Any]]:
+        """认领已批准批准（占位消费、工具未执行前可 release）。
+
+        聊天 vault 两单收口：工具批准与保险库批准先 claim，
+        注入/复核失败批量 release 恢复，执行前批量 finalize。
+        审计只记单号/claim/kind，绝不记明文。
+        """
+        row = self.store.claim_approved_request(
+            agent_id, category, action,
+            normalize_operation(operation_type or action),
+            claim_id=_uuid(), kind=kind, resource=resource,
+            space_id=space_id, lease_seconds=lease_seconds)
+        if row is None:
+            return None
+        self._audit("runtime", agent_id, "approval_claimed",
+                    {"request_id": row["request_id"],
+                     "claim_id": row["claim_id"], "kind": kind,
+                     "operation_type": row["operation_type"],
+                     "resource": row.get("resource")})
+        view = self._request_view(row)
+        view["claim_id"] = row["claim_id"]
+        view["claim_kind"] = kind
+        view["claim_expires_at"] = row["claim_expires_at"]
+        return view
+
+    def release_approval_claims(self, claim_ids: List[str],
+                                agent_id: Optional[str] = None,
+                                reason: str = "") -> List[str]:
+        """补偿 release：批准恢复未消费、重试复用同单。幂等。"""
+        done = self.store.release_claims(list(claim_ids or []))
+        for claim_id in done:
+            self._audit("runtime", agent_id, "approval_claim_released",
+                        {"claim_id": claim_id, "reason": reason})
+        return done
+
+    def finalize_approval_claims(self, claim_ids: List[str],
+                                 agent_id: Optional[str] = None) -> bool:
+        """执行开始批量 finalize（全有全无）；失败调用方不执行。"""
+        ok = self.store.finalize_claims(list(claim_ids or []))
+        if ok:
+            for claim_id in claim_ids or []:
+                self._audit("runtime", agent_id,
+                            "approval_claim_finalized",
+                            {"claim_id": claim_id})
+        return ok
+
+    def complete_approval_claims(self, claim_ids: List[str],
+                                 agent_id: Optional[str] = None) -> List[str]:
+        done = self.store.complete_claims(list(claim_ids or []))
+        for claim_id in done:
+            self._audit("runtime", agent_id, "approval_claim_completed",
+                        {"claim_id": claim_id})
+        return done
+
+    def reconcile_expired_claims(
+            self, agent_id: Optional[str] = None) -> List[Dict[str, Any]]:
+        """崩溃遗留 claimed 租约过期对账 release（批准复用）。"""
+        released = self.store.reconcile_expired_claims()
+        for claim in released:
+            self._audit("runtime", claim.get("agent_id") or agent_id,
+                        "approval_claim_reconciled",
+                        {"claim_id": claim["claim_id"],
+                         "request_id": claim["request_id"],
+                         "kind": claim.get("kind")})
+        return released
+
+    def active_claim_for_request(
+            self, request_id: str) -> Optional[Dict[str, Any]]:
+        return self.store.active_claim_for_request(request_id)
+
     def list_audit(self, agent_id: Optional[str] = None,
                    limit: int = 100) -> List[Dict[str, Any]]:
         return self.store.list_audit(agent_id, limit)

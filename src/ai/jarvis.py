@@ -1665,6 +1665,7 @@ class JarvisAssistant:
                 # 执行，批准后重试凭一次性凭据放行）；保留边界
                 # 必审批。未配置员工 compat 放行非保留操作，
                 # 不锁死现有功能（见 permission_center.runtime_gate）。
+                from src.permission_center import runtime_gate
                 from src.permission_center.runtime_gate import check_tool
 
                 # 保险库运行时取用（vault-runtime）：args 声明
@@ -1673,10 +1674,12 @@ class JarvisAssistant:
                 # 消费只发生在真执行前。flag 关时原样透传旧行为。
                 from .vault_runtime import (
                     VAULT_REF_KEY,
-                    inject_vault_refs,
+                    current_agent_space,
+                    inject_vault_refs_claimed,
                     parse_vault_refs,
                     preflight_vault_execution,
                     scrub_secrets,
+                    vault_is_locked,
                     vault_runtime_enabled,
                 )
 
@@ -1703,12 +1706,14 @@ class JarvisAssistant:
                     if isinstance(bot_row, dict) else None
                 )
                 if vault_refs:
-                    # 两单顺序定版（vault-write-order）：先 peek 工具
-                    # 闸（deny 直接拒、不建保险库单；批准在位也不
-                    # 消费），再预检保险库（未批建/复用单暂停，工具
-                    # 批准不烧、工具单不提前建），最后才真过闸消费
-                    # 工具批准并注入消费保险库批准。任一单拒绝/过期
-                    # 时重试只重建该单，另一单批准原样保留。
+                    # 两单顺序定版（vault-write-order）+ claim 收口
+                    # （vault-chat-atomic）：peek 工具闸 -> 预检保险
+                    # 库 -> claim 工具批准 -> claim 保险库批准注入
+                    # -> 执行前批量 finalize。任一暂停/竞态失败
+                    # release 恢复已认领批准，任一单拒绝/过期重试
+                    # 只重建该单，另一单批准原样保留；崩溃遗留
+                    # claim 租约过期对账恢复，重复提交复用同单。
+                    runtime_gate.reconcile_claims()
                     peek = check_tool(
                         self._avatar_agent_id(), tool.name,
                         tool_id=tool.tool_id, args=gate_args, peek=True,
@@ -1722,6 +1727,39 @@ class JarvisAssistant:
                                 f"{peek.get('reason') or '权限未授予'}"
                             ),
                             "permission_gate": peek,
+                        }
+                    if peek.get("claim_in_progress"):
+                        # 在途重复提交：复用同一工具单暂停，不建
+                        # 保险库单、不刷新卡。
+                        peek_request = peek.get("approval_request") or {}
+                        return {
+                            "success": False,
+                            "status": "awaiting_approval",
+                            "code": "tool_approval_claimed",
+                            "error": (
+                                f"工具 {tool_name} 已批准并在执行中，"
+                                "重复提交复用同一审批单，不重复建卡；"
+                                "稍后重试同一操作即可。"),
+                            "approval_request_id":
+                                peek_request.get("request_id"),
+                            "approval_order": ["vault", "tool"],
+                            "claim_in_progress": True,
+                        }
+                    if session_space is not None and \
+                            current_agent_space(
+                                self._avatar_agent_id()) != session_space:
+                        # 员工已迁 Space：旧会话 Space 的保险库批准
+                        # 不消费、工具批准不烧、不建新单；刷新会话
+                        # 后按新 Space 预检建单，工具批准仍可复用。
+                        return {
+                            "success": False,
+                            "status": "awaiting_approval",
+                            "code": "vault_space_moved",
+                            "error": (
+                                "员工已迁移 Space，旧 Space 审批不"
+                                "消费；请刷新会话后重试同一操作，"
+                                "将按新 Space 重新审批保险库使用。"),
+                            "approval_order": ["vault", "tool"],
                         }
                     vault_pause = preflight_vault_execution(
                         args, agent_id=self._avatar_agent_id(),
@@ -1739,6 +1777,9 @@ class JarvisAssistant:
                     self._avatar_agent_id(), tool.name,
                     tool_id=tool.tool_id,
                     args=gate_args,
+                    # vault 两单：工具批准只 claim 占位，注入失败
+                    # release 恢复，不再竞态烧单。
+                    claim=bool(vault_refs),
                 )
                 if gate["decision"] == "deny":
                     return {
@@ -1785,19 +1826,92 @@ class JarvisAssistant:
                 exec_args = args
                 secret_values: list = []
                 sensitive_keys = None
+                claim_ids: list = []
+                tool_claim = gate.get("approval_claim") or {}
+                if tool_claim.get("claim_id"):
+                    claim_ids.append(tool_claim["claim_id"])
                 if vault_refs:
-                    injected, secret_values, vault_error = \
-                        inject_vault_refs(
+                    injected, secret_values, vault_error, \
+                        vault_claim_ids = inject_vault_refs_claimed(
                             args, vault_refs,
                             agent_id=self._avatar_agent_id(),
                             space_id=session_space,
                             tool_name=tool.name,
                         )
                     if vault_error is not None:
-                        return vault_error
+                        # 注入竞态失败（被锁/批准被别处消费/过期/
+                        # 迁 Space）：release 工具 claim，批准恢复
+                        # 复用同一单，不烧单不丢单。
+                        released = runtime_gate.release_claims(
+                            claim_ids,
+                            agent_id=self._avatar_agent_id(),
+                            reason="vault_inject_failed")
+                        return {
+                            **vault_error,
+                            "approval_order": ["vault", "tool"],
+                            "tool_approval_request_id":
+                                tool_claim.get("request_id"),
+                            "tool_approval_released": bool(released),
+                        }
+                    claim_ids.extend(vault_claim_ids)
                     exec_args = injected
                     sensitive_keys = [
                         ref["inject_as"] for ref in vault_refs]
+                    # 执行前最后复核：claim 后被锁/权限被撤/迁
+                    # Space 一律 release 两单，不执行不烧单。
+                    recheck = check_tool(
+                        self._avatar_agent_id(), tool.name,
+                        tool_id=tool.tool_id, args=gate_args,
+                        peek=True)
+                    moved = session_space is not None and \
+                        current_agent_space(
+                            self._avatar_agent_id()) != session_space
+                    if vault_is_locked() or moved or \
+                            recheck["decision"] == "deny":
+                        runtime_gate.release_claims(
+                            claim_ids,
+                            agent_id=self._avatar_agent_id(),
+                            reason="pre_execute_recheck_failed")
+                        code = ("vault_locked" if vault_is_locked()
+                                else "vault_space_moved" if moved
+                                else "permission_revoked")
+                        return {
+                            "success": False,
+                            "status": "forbidden",
+                            "code": code,
+                            "error": (
+                                "执行前复核未通过（保险库锁定/员工"
+                                "迁移 Space/权限变更），两单批准已"
+                                "恢复未消费；处理后重试同一操作"
+                                "即可复用。"),
+                            "approval_order": ["vault", "tool"],
+                            "tool_approval_request_id":
+                                tool_claim.get("request_id"),
+                            "tool_approval_released": True,
+                        }
+                    # 批量 finalize（全有全无）：此后工具真正执行，
+                    # 失败/崩溃为 at-most-once 不自动重跑；finalize
+                    # 失败（claim 已被对账恢复）绝不执行，release
+                    # 其余后重试复用批准。
+                    if not runtime_gate.finalize_claims(
+                            claim_ids,
+                            agent_id=self._avatar_agent_id()):
+                        runtime_gate.release_claims(
+                            claim_ids,
+                            agent_id=self._avatar_agent_id(),
+                            reason="claim_finalize_failed")
+                        return {
+                            "success": False,
+                            "status": "awaiting_approval",
+                            "code": "approval_claim_expired",
+                            "error": (
+                                "审批认领已过期并恢复，工具未执行；"
+                                "重试同一操作即可复用原批准。"),
+                            "approval_order": ["vault", "tool"],
+                            "tool_approval_request_id":
+                                tool_claim.get("request_id"),
+                            "tool_approval_released": True,
+                        }
                 notify_tool_started(self._avatar_agent_id(), tool.name)
                 try:
                     # 在途登记：同步工具调用不可取消，急停在此期间
@@ -1810,6 +1924,10 @@ class JarvisAssistant:
                             sensitive_input_keys=sensitive_keys,
                         )
                 except Exception as exc:
+                    if claim_ids:
+                        runtime_gate.complete_claims(
+                            claim_ids,
+                            agent_id=self._avatar_agent_id())
                     notify_tool_finished(
                         self._avatar_agent_id(), tool.name, success=False)
                     if secret_values and any(
@@ -1821,6 +1939,9 @@ class JarvisAssistant:
                     raise
                 finally:
                     _TURN_CONTEXT.reset(token)
+                if claim_ids:
+                    runtime_gate.complete_claims(
+                        claim_ids, agent_id=self._avatar_agent_id())
                 notify_tool_finished(
                     self._avatar_agent_id(), tool.name,
                     success=bool(result.success))

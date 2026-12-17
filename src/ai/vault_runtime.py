@@ -125,6 +125,43 @@ def inject_vault_refs(
     space_id: Optional[str] = None,
     tool_name: str = "",
 ) -> Tuple[Optional[Dict[str, Any]], List[str], Optional[Dict[str, Any]]]:
+    exec_args, secrets, error, _claims = _inject_vault_refs(
+        args, refs, agent_id=agent_id, space_id=space_id,
+        tool_name=tool_name, claim=False)
+    return exec_args, secrets, error
+
+
+def inject_vault_refs_claimed(
+    args: Dict[str, Any],
+    refs: List[Dict[str, str]],
+    *,
+    agent_id: str,
+    space_id: Optional[str] = None,
+    tool_name: str = "",
+) -> Tuple[Optional[Dict[str, Any]], List[str],
+           Optional[Dict[str, Any]], List[str]]:
+    """聊天两单 claim 注入：保险库批准只认领不烧。
+
+    返回 (exec_args, secrets, error, claim_ids)。成功时
+    claim_ids 待调用方执行前与工具 claim 批量 finalize；
+    任一引用失败已认领的全部 release 恢复（多条目不烧前单），
+    claim_ids 为空。明文只进 exec_args 内存。
+    """
+    return _inject_vault_refs(
+        args, refs, agent_id=agent_id, space_id=space_id,
+        tool_name=tool_name, claim=True)
+
+
+def _inject_vault_refs(
+    args: Dict[str, Any],
+    refs: List[Dict[str, str]],
+    *,
+    agent_id: str,
+    space_id: Optional[str] = None,
+    tool_name: str = "",
+    claim: bool = False,
+) -> Tuple[Optional[Dict[str, Any]], List[str],
+           Optional[Dict[str, Any]], List[str]]:
     """解析引用并注入执行参数副本。
 
     返回 (exec_args, secret_values, error_result)：成功时 error 为
@@ -148,45 +185,77 @@ def inject_vault_refs(
             logger.warning(
                 "vault runtime preflight failed entry=%s agent=%s: %s",
                 entry_id, agent_id, type(exc).__name__)
-            return None, [], _forbidden("vault_unavailable", entry_id)
+            return None, [], _forbidden("vault_unavailable", entry_id), []
         if code == "vault_use_not_approved":
             ref = next(r for r in refs if r["entry_id"] == entry_id)
             return None, [], _awaiting_approval(
-                vault_mod, ref, agent_id, tool_name)
+                vault_mod, ref, agent_id, tool_name), []
+        if code == "vault_use_claimed":
+            ref = next(r for r in refs if r["entry_id"] == entry_id)
+            return None, [], _claimed_approval(
+                vault_mod, ref, agent_id, space_id), []
         if code:
-            return None, [], _forbidden(code, entry_id)
+            return None, [], _forbidden(code, entry_id), []
     fields_by_entry: Dict[str, Dict[str, str]] = {}
     secrets: List[str] = []
+    claim_ids: List[str] = []
+
+    def _release_claimed() -> None:
+        if claim_ids:
+            try:
+                from src.permission_center import runtime_gate
+
+                runtime_gate.release_claims(
+                    claim_ids, agent_id=agent_id,
+                    reason="vault_inject_failed")
+            except Exception:  # noqa: BLE001 - 租约对账兜底恢复
+                logger.warning(
+                    "vault claim release failed agent=%s", agent_id,
+                    exc_info=True)
+
     for ref in refs:
         entry_id = ref["entry_id"]
         if entry_id not in fields_by_entry:
             try:
-                fields_by_entry[entry_id] = \
-                    vault_mod.resolve_entry_fields_for_approved_use(
-                        entry_id, agent_id, space_id=space_id)
+                if claim:
+                    claimed = vault_mod.claim_entry_use(
+                        entry_id, agent_id, space_id=space_id,
+                        verify_agent_space=True)
+                    claim_ids.append(claimed["claim_id"])
+                    fields_by_entry[entry_id] = claimed["fields"]
+                else:
+                    fields_by_entry[entry_id] = \
+                        vault_mod.resolve_entry_fields_for_approved_use(
+                            entry_id, agent_id, space_id=space_id)
             except PermissionError as exc:
+                _release_claimed()
                 code = str(exc)
                 if code == "vault_use_not_approved":
                     return None, [], _awaiting_approval(
-                        vault_mod, ref, agent_id, tool_name)
-                return None, [], _forbidden(code, entry_id)
+                        vault_mod, ref, agent_id, tool_name), []
+                if code == "vault_use_claimed":
+                    return None, [], _claimed_approval(
+                        vault_mod, ref, agent_id, space_id), []
+                return None, [], _forbidden(code, entry_id), []
             except Exception as exc:  # noqa: BLE001 - 解析故障 fail-closed
+                _release_claimed()
                 logger.warning(
                     "vault runtime resolve failed entry=%s agent=%s: %s",
                     entry_id, agent_id, type(exc).__name__)
                 return None, [], _forbidden(
-                    "vault_unavailable", entry_id)
+                    "vault_unavailable", entry_id), []
         fields = fields_by_entry[entry_id]
         if ref["field"] not in fields:
-            # 批准已消费但字段不存在：诚实拒绝（不回字段清单细节
-            # 之外信息，明文更不回）；下次须重新审批。
-            return None, [], _forbidden("vault_field_not_found", entry_id)
+            # claim 路径字段竞态消失：release 全部认领不烧单；
+            # plain 路径批准已消费，诚实拒绝须重新审批。
+            _release_claimed()
+            return None, [], _forbidden(
+                "vault_field_not_found", entry_id), []
         value = str(fields[ref["field"]] or "")
         exec_args[ref["inject_as"]] = SecretStr(value)
         if value:
             secrets.append(value)
-    return exec_args, secrets, None
-
+    return exec_args, secrets, None, claim_ids
 
 def prepare_vault_execution(
     args: Any,
@@ -291,6 +360,9 @@ def preflight_vault_execution(
         if code == "vault_use_not_approved":
             ref = next(r for r in refs if r["entry_id"] == entry_id)
             return _awaiting_approval(vault_mod, ref, agent, tool_name)
+        if code == "vault_use_claimed":
+            ref = next(r for r in refs if r["entry_id"] == entry_id)
+            return _claimed_approval(vault_mod, ref, agent, space_id)
         if code:
             return _forbidden(code, entry_id)
     return None
@@ -323,6 +395,41 @@ def _awaiting_approval(vault_mod: Any, ref: Dict[str, str],
     }
 
 
+def _claimed_approval(vault_mod: Any, ref: Dict[str, str],
+                      agent_id: str,
+                      space_id: Optional[str]) -> Dict[str, Any]:
+    """批准已被在途调用 claim：重复提交复用同单暂停，不建新单。"""
+    active = None
+    try:
+        active = vault_mod.active_use_claim(
+            ref["entry_id"], agent_id, space_id=space_id)
+    except Exception:  # noqa: BLE001
+        active = None
+    return {
+        "success": False,
+        "status": "awaiting_approval",
+        "code": "vault_use_claimed",
+        "error": ("保险库条目使用已批准并在执行中，重复提交复用"
+                  "同一审批单，不重复建卡；稍后重试同一操作即可。"),
+        "approval_request_id": (active or {}).get("request_id"),
+        "vault_entry_id": ref["entry_id"],
+        "claim_in_progress": True,
+    }
+
+
+def current_agent_space(agent_id: str) -> str:
+    """员工当前实际 Space（迁 Space 复核用，只读）。"""
+    from src.gateway import vault as vault_mod
+
+    return vault_mod.agent_space_id(agent_id)
+
+
+def vault_is_locked() -> bool:
+    from src.gateway import vault as vault_mod
+
+    return vault_mod.vault_locked()
+
+
 def _forbidden(code: str, entry_id: str) -> Dict[str, Any]:
     messages = {
         "vault_locked": "保险库已锁定，拒绝取用",
@@ -330,6 +437,11 @@ def _forbidden(code: str, entry_id: str) -> Dict[str, Any]:
         "vault_field_not_found": "保险库条目无此字段，拒绝取用",
         "vault_unavailable": "保险库不可用，拒绝取用",
         "vault_approval_unavailable": "审批请求未建立，拒绝取用",
+        "vault_space_moved": "员工已迁移 Space，旧 Space 审批不"
+                             "消费；请刷新会话后重试，将按新 "
+                             "Space 重新审批",
+        "vault_entry_other_space": "保险库条目属于其他 Space，"
+                                   "拒绝取用",
     }
     return {
         "success": False,

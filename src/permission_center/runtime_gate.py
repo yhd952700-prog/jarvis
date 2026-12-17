@@ -185,6 +185,8 @@ def _decision(
     evaluation: Optional[Dict[str, Any]] = None,
     approval_request: Optional[Dict[str, Any]] = None,
     peek: bool = False,
+    approval_claim: Optional[Dict[str, Any]] = None,
+    claim_in_progress: bool = False,
 ) -> Dict[str, Any]:
     return {
         "decision": decision,
@@ -201,6 +203,13 @@ def _decision(
         # peek=True 表示只预检：未建单、未消费批准，allow 不等于
         # 已放行执行，调用方真执行前须再走非 peek check_tool。
         "peek": peek,
+        # vault-chat-atomic：claim 模式认领的工具批准载体
+        # （{claim_id,request_id,expires_at}）；注入失败 release
+        # 恢复、执行前与保险库 claim 批量 finalize。
+        "approval_claim": approval_claim,
+        # 同类批准已被在途调用 claim：重复提交复用同单暂停，
+        # 不刷新审批卡。
+        "claim_in_progress": claim_in_progress,
     }
 
 
@@ -237,6 +246,64 @@ def _find_gate_request(
     return None
 
 
+def _find_claimed_gate_request(
+    svc: PermissionCenterService, agent_id: str, category: str,
+    action: str, operation: str,
+) -> Optional[Dict[str, Any]]:
+    """找同类已被在途调用 claim 的批准（重复提交复用同单）。
+
+    已批准且 consumed_at 在位、且 active claim 在途（claimed
+    未过期或 finalized 执行窗内）才算；finalize 后执行完成/
+    窗口过期的消费是已完成操作，重复提交按新操作建新单。
+    """
+    try:
+        rows = svc.list_approval_requests(
+            agent_id=agent_id, status="approved")
+    except Exception:  # noqa: BLE001
+        return None
+    op = normalize_operation(operation)
+    for req in rows:
+        if req.get("category") != category \
+                or req.get("action") != action \
+                or normalize_operation(req.get("operation_type")) != op:
+            continue
+        if req.get("resource") or not req.get("consumed_at"):
+            continue
+        try:
+            claim = svc.active_claim_for_request(req["request_id"])
+        except Exception:  # noqa: BLE001
+            claim = None
+        if claim is not None:
+            return req
+    return None
+
+
+def reconcile_claims() -> None:
+    """懒对账崩溃遗留 claim（best-effort，不阻断闸判定）。"""
+    try:
+        get_gate_service().reconcile_expired_claims()
+    except Exception:  # noqa: BLE001
+        logger.warning("approval claim reconcile failed", exc_info=True)
+
+
+def release_claims(claim_ids, agent_id=None, reason=""):
+    """补偿 release 一批 claim（批准恢复、重试复用）。"""
+    return get_gate_service().release_approval_claims(
+        list(claim_ids or []), agent_id=agent_id, reason=reason)
+
+
+def finalize_claims(claim_ids, agent_id=None) -> bool:
+    """执行前批量 finalize（全有全无）；False 时绝不执行。"""
+    return get_gate_service().finalize_approval_claims(
+        list(claim_ids or []), agent_id=agent_id)
+
+
+def complete_claims(claim_ids, agent_id=None):
+    """执行返回后解除在途标记。"""
+    return get_gate_service().complete_approval_claims(
+        list(claim_ids or []), agent_id=agent_id)
+
+
 def check_tool(
     agent_id: str,
     tool_name: str,
@@ -246,6 +313,7 @@ def check_tool(
     session_id: Optional[str] = None,
     service: Optional[PermissionCenterService] = None,
     peek: bool = False,
+    claim: bool = False,
 ) -> Dict[str, Any]:
     """工具执行前双轴闸。返回 decision: allow/deny/awaiting_approval。
 
@@ -259,6 +327,11 @@ def check_tool(
     保险库单），再预检保险库（未批暂停、本闸批准不被烧），
     最后非 peek 真过闸消费。peek 的 allow 只是「批准在位」，
     不是执行放行。
+
+    ``claim=True``（聊天 vault 两单）：批准不直接烧掉，而是
+    claim 占位（decision.approval_claim）；调用方注入保险库
+    失败时 release 恢复批准、工具真正执行前与保险库 claim
+    批量 finalize。崩溃遗留 claim 租约过期后对账恢复。
     """
     mode = gate_mode()
     category, action, operation = map_tool(tool_name, tool_id, args)
@@ -295,6 +368,10 @@ def check_tool(
         logger.warning("advanced_config gate lookup failed: %s", agent_id,
                        exc_info=True)
     svc = service or get_gate_service()
+    try:
+        svc.reconcile_expired_claims()
+    except Exception:  # noqa: BLE001 - 对账失败不拖垮闸，claim/消费仍判据
+        logger.warning("approval claim reconcile failed", exc_info=True)
     try:
         evaluation = svc.evaluate(
             agent_id, category, action, operation_type=operation,
@@ -338,6 +415,16 @@ def check_tool(
                     operation=operation, peek=peek, evaluation=evaluation,
                     approval_request=approved,
                     reason="工具批准已在位（预检未消费）")
+            claimed = _find_claimed_gate_request(
+                svc, agent_id, category, action, operation)
+            if claimed is not None:
+                return _decision(
+                    "awaiting_approval", mode=mode, category=category,
+                    action=action, operation=operation, peek=peek,
+                    evaluation=evaluation, approval_request=claimed,
+                    claim_in_progress=True,
+                    reason="同类操作已批准并在执行中，重复提交复用"
+                           "同一审批单，不重复建卡")
             pending = _find_gate_request(
                 svc, agent_id, category, action, operation, "pending")
             return _decision(
@@ -345,15 +432,43 @@ def check_tool(
                 action=action, operation=operation, peek=peek,
                 evaluation=evaluation, approval_request=pending,
                 reason=reason)
-        # 先查已批准未消费凭据：批准后重试放行一次。
-        consumed = svc.consume_approved_request(
-            agent_id, category, action, operation)
-        if consumed is not None:
+        # 先查已批准未消费凭据：批准后重试放行一次。claim 模式
+        # 只占位认领（可 release 恢复），非 claim 直接消费。
+        if claim:
+            claimed_req = svc.claim_approved_request(
+                agent_id, category, action, operation, kind="tool")
+            if claimed_req is not None:
+                return _decision(
+                    "allow", mode=mode, category=category, action=action,
+                    operation=operation, peek=peek, evaluation=evaluation,
+                    approval_request=claimed_req,
+                    approval_claim={
+                        "claim_id": claimed_req["claim_id"],
+                        "request_id": claimed_req["request_id"],
+                        "expires_at": claimed_req["claim_expires_at"]},
+                    reason="已获 Hughes 批准，认领审批凭据待执行"
+                           "（注入失败可恢复）")
+        else:
+            consumed = svc.consume_approved_request(
+                agent_id, category, action, operation)
+            if consumed is not None:
+                return _decision(
+                    "allow", mode=mode, category=category, action=action,
+                    operation=operation, peek=peek, evaluation=evaluation,
+                    approval_request=consumed,
+                    reason="已获 Hughes 批准，凭审批凭据放行一次")
+        # 同类批准已被在途调用 claim：重复提交复用同单暂停，
+        # 不刷新卡（两张单各批一次即可放行两次同类操作）。
+        in_flight = _find_claimed_gate_request(
+            svc, agent_id, category, action, operation)
+        if in_flight is not None:
             return _decision(
-                "allow", mode=mode, category=category, action=action,
-                operation=operation, peek=peek, evaluation=evaluation,
-                approval_request=consumed,
-                reason="已获 Hughes 批准，凭审批凭据放行一次")
+                "awaiting_approval", mode=mode, category=category,
+                action=action, operation=operation, peek=peek,
+                evaluation=evaluation, approval_request=in_flight,
+                claim_in_progress=True,
+                reason="同类操作已批准并在执行中，重复提交复用"
+                       "同一审批单，不重复建卡")
         # 同类待批复用同一单，暂停重试不刷重复审批卡（两张单
         # 各批一次即可放行两次同类操作）。
         request = _find_gate_request(
