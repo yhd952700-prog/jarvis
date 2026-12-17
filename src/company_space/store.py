@@ -101,6 +101,7 @@ class CompanySpaceStore:
         return b
 
     def add_record(self, space_id: str, kind: str, payload: str, bot_id: str = "") -> str:
+        if not self.get_space(space_id): raise LookupError("company_or_space_not_found")
         if bot_id: self.assert_bot_in_space(bot_id, space_id)
         rid = uuid.uuid4().hex
         with self._lock:
@@ -241,6 +242,30 @@ def bot_space_map_if_exists():
         return store.bot_space_map() if store is not None else {}
     except Exception:
         return {}
+
+def assert_ownership_space_exists(meta, owners=None):
+    """归属写入校验（space-write-validate）：meta 为 normalize 后的
+    dict/None。None（global_legacy 解绑/省略）放行；space_id 必须在
+    company_spaces 真实存在，owners 给定时还须属于 owners 之一，
+    否则 LookupError（网关映射中性 404，不泄漏存在性）；company_id
+    给定且与该 Space 所属 company 不一致 -> IsolationError（403
+    space_isolation，与 workbench 配对口径一致）。无 company_space
+    DB 文件时不建库、直接判不存在——无 Space 的部署不能绑假 Space。
+    调用方须在任何 mutation 前调用，拒绝即零落库。"""
+    if not meta:
+        return None
+    space_id = str(meta.get("space_id") or "").strip()
+    if not space_id:
+        return None
+    store = _store_if_exists()
+    space = store.get_space(space_id, owners) if store is not None else None
+    if not space:
+        raise LookupError("company_or_space_not_found")
+    company_id = str(meta.get("company_id") or "").strip()
+    if company_id and company_id != space.get("company_id"):
+        raise IsolationError("space_id does not belong to company_id")
+    return space
+
 
 def _reset_company_space_store():
     global _store

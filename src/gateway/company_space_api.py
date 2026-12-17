@@ -109,6 +109,8 @@ def create_record(space_id: str, body: RecordCreate, ctx: AccountContext = Depen
     if not store.get_space(space_id,_owners(ctx)): raise _404()
     try:
         rid=store.add_record(space_id, body.kind, body.payload, body.bot_id)
+    except LookupError:
+        raise _404()
     except IsolationError as e:
         raise _403(str(e))
     return {"record_id": rid, "space_id": space_id, "kind": body.kind}

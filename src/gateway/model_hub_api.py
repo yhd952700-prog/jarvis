@@ -25,8 +25,8 @@ from ..model_hub.service import (PROTOCOLS, BindingInvalidError,
                                  provider_defaults)
 from .account_context import AccountContext, require_account_principal
 from .space_guard import (own_bot_ids, require_agent_admin,
-                          require_agent_read, require_owner_admin,
-                          space_bot_ids_owned)
+                          require_agent_read, require_existing_space,
+                          require_owner_admin, space_bot_ids_owned)
 
 router = APIRouter(tags=["model-hub"])
 
@@ -46,6 +46,8 @@ def _err(exc: ModelHubError) -> HTTPException:
     status = 404 if exc.__class__.__name__ == "NotFoundError" else 400
     if exc.__class__.__name__ == "ConflictError":
         status = 409
+    if exc.__class__.__name__ == "SpaceIsolationError":
+        status = 403
     return HTTPException(status_code=status, detail=exc.to_envelope())
 
 
@@ -176,16 +178,35 @@ _pending_oauth: Dict[str, Dict[str, Any]] = {}
 _pending_lock = threading.Lock()
 
 
-def _validate_ownership_fields(space_id, company_id, agent_id):
-    """归属三字段 -> normalize dict/None；假绑定抛 HTTP 400。"""
+def _validate_ownership_fields(space_id, company_id, agent_id,
+                               check_exists: bool = True):
+    """归属三字段 -> normalize dict/None；形态错 400 bad_ownership；
+    Space 不存在 404 company_or_space_not_found；company 配对不
+    一致 403 space_isolation。check_exists=False 仅供 OAuth
+    callback claimed 一致性核对（假 claimed 走 state_mismatch，
+    不在此泄漏/改码）；pending 归属在发起时已校验存在。"""
     from src.security.secret_store import normalize_ownership
     try:
-        return normalize_ownership({"space_id": space_id,
+        meta = normalize_ownership({"space_id": space_id,
                                     "company_id": company_id,
                                     "agent_id": agent_id})
     except ValueError as exc:
         raise HTTPException(status_code=400, detail={"error": {
             "code": "bad_ownership", "message": str(exc)}}) from exc
+    if meta and check_exists:
+        from src.company_space import (
+            IsolationError, assert_ownership_space_exists)
+        try:
+            assert_ownership_space_exists(meta)
+        except LookupError:
+            raise HTTPException(status_code=404, detail={"error": {
+                "code": "company_or_space_not_found",
+                "message": "找不到该公司/Space"}}) from None
+        except IsolationError as exc:
+            raise HTTPException(status_code=403, detail={"error": {
+                "code": "space_isolation",
+                "message": str(exc)}}) from exc
+    return meta
 
 
 def _custom_cfg(raw: Optional[Dict[str, Any]]):
@@ -340,7 +361,8 @@ def oauth_callback(body: OAuthCallback, context: AccountContext = Depends(requir
     if (body.space_id is not None or body.company_id is not None
             or body.agent_id is not None):
         claimed_ownership = _validate_ownership_fields(
-            body.space_id, body.company_id, body.agent_id)
+            body.space_id, body.company_id, body.agent_id,
+            check_exists=False)
     mismatched = (
         (body.preset_id and body.preset_id != pending["preset_id"])
         or (body.client_id and body.client_id != pending["client_id"])
@@ -367,6 +389,13 @@ def oauth_callback(body: OAuthCallback, context: AccountContext = Depends(requir
             or (preset.display_name if preset else adapter_type))
     protocol = pending["protocol"] or (preset.protocol if preset else "openai_chat")
     base_url = pending["base_url"] or (preset.default_base_url if preset else None)
+    # pending Space 发起后被删：兑换前拒绝，零落库（不先换 token
+    # 再发现归属假绑定）。
+    _pend_own = pending.get("ownership") or {}
+    if _pend_own:
+        _validate_ownership_fields(
+            _pend_own.get("space_id"), _pend_own.get("company_id"),
+            _pend_own.get("agent_id"))
     # 先兑换、成功才建 provider：兑换失败零孤儿。token 束先落
     # staging 键，建号后搬到账号 credential_ref 并删 staging。
     staging_name = f"model_hub:oauth-staging:{uuid.uuid4().hex}"
@@ -436,6 +465,7 @@ def oauth_oidc_discover(body: OidcDiscover, context: AccountContext = Depends(re
 def oauth_refresh(provider_id: str, space_id: Optional[str] = Query(default=None, max_length=200), context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
     """显式刷新订阅 token；失败诚实报错，invalid_grant 类标记 failed。"""
     require_owner_admin(context)
+    require_existing_space(space_id)
     svc = get_service()
     try:
         # ?space_id= 时他 Space 订阅中性 404，不可刷新不可见
@@ -476,6 +506,7 @@ def oauth_refresh(provider_id: str, space_id: Optional[str] = Query(default=None
 def list_providers(space_id: Optional[str] = Query(default=None, max_length=200),
                    context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
     require_owner_admin(context)
+    require_existing_space(space_id)
     return {"providers": get_service().list_providers(space_id=space_id)}
 
 
@@ -493,6 +524,7 @@ def get_provider(provider_id: str,
                  space_id: Optional[str] = Query(default=None, max_length=200),
                  context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
     require_owner_admin(context)
+    require_existing_space(space_id)
     try:
         return get_service().get_provider(provider_id, space_id=space_id)
     except ModelHubError as exc:
@@ -508,6 +540,13 @@ def patch_provider(provider_id: str, body: ProviderPatch, context: AccountContex
     status = data.pop("status", None)
     ownership_fields = {k: data.pop(k) for k in
                         ("space_id", "company_id", "agent_id") if k in data}
+    if ownership_fields:
+        # 归属校验前置：Space 不存在/配对不一致时 provider 字段与
+        # status 一并零落库，不许先改名再发现假绑定。
+        _validate_ownership_fields(
+            ownership_fields.get("space_id"),
+            ownership_fields.get("company_id"),
+            ownership_fields.get("agent_id"))
     try:
         if data:
             svc.update_provider(provider_id, data)
@@ -574,6 +613,7 @@ def _credential_for(svc: ModelHubService, provider: Dict[str, Any],
 @router.post("/api/v2/model-hub/providers/{provider_id}/test-connection")
 def test_connection(provider_id: str, space_id: Optional[str] = Query(default=None, max_length=200), context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
     require_owner_admin(context)
+    require_existing_space(space_id)
     svc = get_service()
     try:
         provider = svc.get_provider(provider_id, space_id=space_id)
@@ -603,6 +643,7 @@ def test_connection(provider_id: str, space_id: Optional[str] = Query(default=No
 @router.post("/api/v2/model-hub/providers/{provider_id}/discover-models")
 def discover(provider_id: str, persist: bool = True, space_id: Optional[str] = Query(default=None, max_length=200), context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
     require_owner_admin(context)
+    require_existing_space(space_id)
     svc = get_service()
     try:
         provider = svc.get_provider(provider_id, space_id=space_id)

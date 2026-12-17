@@ -153,6 +153,36 @@ def _normalize_ownership_fields(space_id, company_id, agent_id):
             "code": "vault_bad_ownership", "message": str(exc)}) from exc
 
 
+def _validate_ownership_write(space_id, company_id, agent_id):
+    """显式归属赋值校验：形态 422 + Space 真实存在（不存在 404、
+    company 配对不一致 403，与 workbench 口径一致）。须在任何
+    mutation 前调用，拒绝零落库。label-only patch 等保留既有
+    归属的路径不走此校验（删 Space 不锁死编辑，Owner 可解绑）。"""
+    meta = _normalize_ownership_fields(space_id, company_id, agent_id)
+    if meta:
+        from src.company_space import (
+            IsolationError, assert_ownership_space_exists)
+        try:
+            assert_ownership_space_exists(meta)
+        except LookupError:
+            raise HTTPException(status_code=404, detail={
+                "code": "company_or_space_not_found",
+                "message": "找不到该公司/Space"}) from None
+        except IsolationError as exc:
+            raise HTTPException(status_code=403, detail={
+                "code": "space_isolation", "message": str(exc)}) from exc
+    return meta
+
+
+def _check_space_query(space_id) -> None:
+    """查询 Space 上下文必须真实存在，否则 404——假 Space 不得借
+    global_legacy 全局可见读/改/删旧条目。省略=Owner 全部空间
+    管理视图（本面 Owner 专属，逐条标注归属，保留不限域）。"""
+    if space_id:
+        from .space_guard import require_existing_space
+        require_existing_space(space_id)
+
+
 def _store_set_entry(store, entry: Dict[str, Any]) -> None:
     """写条目并同步 secret_store 归属 sidecar（仅 id，无明文）。
     旧式注入 store 不支持 ownership kwarg 时退回普通写，条目内
@@ -797,6 +827,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         """E6 534: masked export only - secrets never leave in export."""
         _require_owner(viewer)
+        _check_space_query(space_id)
         store = _store_or_503(); _require_unlocked(store)
         entries = [e for e in _list_entries(store)
                    if _visible_to_space(e, space_id)]
@@ -813,6 +844,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         viewer: Any = Depends(dependency),
     ) -> Dict[str, Any]:
         _require_owner(viewer)
+        _check_space_query(space_id)
         if type is not None:
             type = canonical_type(type)
         if type is not None and type not in ENTRY_TYPES:
@@ -859,10 +891,10 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         fields = _validate_fields(entry_type, payload.fields, partial=False)
         store = _store_or_503()
         _require_unlocked(store)
+        meta = _validate_ownership_write(
+            payload.space_id, payload.company_id, payload.agent_id)
         entry_id = uuid.uuid4().hex
         now = _now_iso()
-        meta = _normalize_ownership_fields(
-            payload.space_id, payload.company_id, payload.agent_id)
         entry = {
             "id": entry_id,
             "type": entry_type,
@@ -890,6 +922,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         viewer: Any = Depends(dependency),
     ) -> Dict[str, Any]:
         owner = _require_owner(viewer)
+        _check_space_query(space_id)
         response.headers["Cache-Control"] = "no-store"
         store = _store_or_503()
         _require_unlocked(store)
@@ -913,6 +946,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         viewer: Any = Depends(dependency),
     ) -> Dict[str, Any]:
         owner = _require_owner(viewer)
+        _check_space_query(space_id)
         store = _store_or_503()
         _require_unlocked(store)
         entry = _load_entry(store, entry_id)
@@ -937,7 +971,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                      if not (k in secret_names and not v.strip())}
             entry["fields"].update(patch)
         if "space_id" in payload.model_fields_set:
-            meta = _normalize_ownership_fields(
+            meta = _validate_ownership_write(
                 payload.space_id, payload.company_id, payload.agent_id)
             for field in ("space_id", "company_id", "agent_id"):
                 entry.pop(field, None)
@@ -960,6 +994,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         viewer: Any = Depends(dependency),
     ) -> Dict[str, Any]:
         owner = _require_owner(viewer)
+        _check_space_query(space_id)
         store = _store_or_503()
         _require_unlocked(store)
         entry = _load_entry(store, entry_id)
@@ -988,6 +1023,10 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 "message": "一次最多导入 200 条"})
         store = _store_or_503()
         _require_unlocked(store)
+        # 归属整批前置校验：Space 不存在整批拒绝、零条目落库，
+        # 不许导一半才发现归属假绑定。
+        meta = _validate_ownership_write(
+            payload.space_id, payload.company_id, payload.agent_id)
         imported: List[Dict[str, Any]] = []
         skipped: List[Dict[str, Any]] = []
         for idx, item in enumerate(payload.entries):
@@ -1004,8 +1043,6 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             entry = {"id": entry_id, "type": norm["type"],
                      "label": norm["label"], "fields": norm["fields"],
                      "created_at": now, "updated_at": now}
-            meta = _normalize_ownership_fields(
-                payload.space_id, payload.company_id, payload.agent_id)
             if meta:
                 entry.update(meta)
             _store_set_entry(store, entry)

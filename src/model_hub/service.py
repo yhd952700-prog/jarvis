@@ -100,6 +100,12 @@ class ConflictError(ModelHubError):
     code = "conflict"
 
 
+class SpaceIsolationError(ModelHubError):
+    """company/space 配对不一致（网关映射 403 space_isolation）。"""
+
+    code = "space_isolation"
+
+
 class BindingInvalidError(ModelHubError):
     """绑定指向已删除/停用/禁用模型，或无可用模型配置。绝不静默换模型。"""
 
@@ -221,13 +227,29 @@ class ModelHubService:
 
     @staticmethod
     def _validate_ownership(space_id, company_id, agent_id):
+        """显式归属赋值校验：形态错 bad_ownership；Space 不存在
+        中性 not_found（404）；company 配对不一致 space_isolation
+        （403）。调用方均在 mutation 前调用，拒绝零落库。保留/
+        轮换路径不走此校验（删 Space 不锁死轮换）。"""
         from src.security.secret_store import normalize_ownership
         try:
-            return normalize_ownership({
+            meta = normalize_ownership({
                 "space_id": space_id, "company_id": company_id,
                 "agent_id": agent_id})
         except ValueError as exc:
             raise ValidationError(str(exc), code="bad_ownership") from exc
+        if meta:
+            from src.company_space import (
+                IsolationError, assert_ownership_space_exists)
+            try:
+                assert_ownership_space_exists(meta)
+            except LookupError:
+                raise NotFoundError(
+                    "找不到该公司/Space",
+                    code="company_or_space_not_found") from None
+            except IsolationError as exc:
+                raise SpaceIsolationError(str(exc)) from exc
+        return meta
 
     def close(self) -> None:
         self.store.close()

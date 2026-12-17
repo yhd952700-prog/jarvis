@@ -23,6 +23,28 @@ ADAPTER = (ROOT / "ui2-workbench" / "adapter.js").read_text(encoding="utf-8")
 INDEX = (ROOT / "ui2-workbench" / "index.html").read_text(encoding="utf-8")
 CANARY = "canary-ui-secret-9d2"
 
+@pytest.fixture(autouse=True)
+def _seed_real_spaces(tmp_path, monkeypatch):
+    """space-write-validate：归属写入校验 Space 真实存在，种真实
+    co-a/space-a、co-b/space-b（owner alice）供本文件假 id 用例。"""
+    from src.company_space import (
+        CompanySpaceStore, _reset_company_space_store)
+    db = str(tmp_path / "company_space.db")
+    monkeypatch.setenv("JARVIS_COMPANY_SPACE_DB", db)
+    _reset_company_space_store()
+    st = CompanySpaceStore(db)
+    for cid, sid in (("co-a", "space-a"), ("co-b", "space-b")):
+        st._conn.execute("INSERT INTO companies VALUES(?,?,?,?)",
+                         (cid, cid, "alice", 0))
+        st._conn.execute("INSERT INTO company_spaces VALUES(?,?,?,?)",
+                         (sid, cid, cid, 0))
+    st._conn.commit()
+    st.close()
+    _reset_company_space_store()
+    yield
+    _reset_company_space_store()
+
+
 
 def test_index_ownership_ui_wired_single_seam():
     for hook in (

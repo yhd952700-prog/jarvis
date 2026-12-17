@@ -84,6 +84,37 @@ def space_bot_ids_owned(context: AccountContext, space_id: Optional[str]):
     return {b["bot_id"] for b in store.bots_in_space(space_id)}
 
 
+def require_existing_space(space_id: Optional[str],
+                           owners=None) -> None:
+    """给定 Space 上下文必须真实存在（owners 给定时须属于 owners），
+    否则中性 404——假 Space 不得借 legacy 全局可见绕过门控。"""
+    if not space_id:
+        return
+    from ..company_space import assert_ownership_space_exists
+    try:
+        assert_ownership_space_exists(
+            {"space_id": space_id}, owners=owners)
+    except LookupError:
+        raise _404() from None
+
+
+def effective_space_scope(context: AccountContext,
+                          space_id: Optional[str]):
+    """全部空间不限域的最小面（space-write-validate 审计收敛）：
+    - 给定 space_id：必须存在且属于调用者子树，否则 404；
+    - 省略：仅根账号（Owner 全部空间管理视图）不限域 None；
+      成员省略只看 global_legacy（""），不得看全量；
+    - 显式 ""：只看 global_legacy。"""
+    if space_id:
+        subtree = getattr(context, "subtree", None)
+        owners = list(subtree) if subtree else [context.principal]
+        require_existing_space(space_id, owners=owners)
+        return space_id
+    if space_id == "":
+        return ""
+    return None if getattr(context, "is_root", True) else ""
+
+
 def own_bot_ids(context: AccountContext):
     """成员自己员工 id 集合（根返回 None = 不过滤）。"""
     if context.is_root:

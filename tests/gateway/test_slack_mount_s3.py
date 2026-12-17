@@ -188,7 +188,7 @@ def _fake_slack_client(monkeypatch):
     monkeypatch.setattr(SlackAdapter, "_api_call", _fake_api_call)
     monkeypatch.setattr(
         "src.integrations.slack_status._default_client",
-        lambda center=None: adapter,
+        lambda center=None, space_id=None: adapter,
     )
     return adapter, seen
 

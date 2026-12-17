@@ -196,17 +196,32 @@ from src.security.secret_store import (  # noqa: E402
 )
 
 
-def _ownership_from_kwargs(space_id=None, company_id=None, agent_id=None):
+def _assert_ownership_space(meta, owners=None):
+    """Space 真实存在校验：不存在/不属于 owners -> LookupError
+    （网关 404）；company 配对不一致 -> IsolationError（403）。"""
+    if meta:
+        from src.company_space import assert_ownership_space_exists
+        assert_ownership_space_exists(meta, owners=owners)
+    return meta
+
+
+def _ownership_from_kwargs(space_id=None, company_id=None, agent_id=None,
+                           owners=None, check_exists: bool = True):
     """三字段全 None -> PRESERVE；任一给出 -> 校验后 dict/None(解绑)。
 
     space_id="" 且 company/agent 皆空 = 显式解绑；company/agent 无
-    space 由 normalize 拒绝（防假绑定）。
+    space 由 normalize 拒绝（防假绑定）；绑定 Space 必须真实存在
+    （owners 给定时须属于 owners），拒绝零落库。check_exists=False
+    仅供 OAuth callback claimed 一致性核对。
     """
     if space_id is None and company_id is None and agent_id is None:
         return _PRESERVE
-    return _normalize_ownership({"space_id": space_id,
+    meta = _normalize_ownership({"space_id": space_id,
                                  "company_id": company_id,
                                  "agent_id": agent_id})
+    if check_exists:
+        _assert_ownership_space(meta, owners=owners)
+    return meta
 
 
 class InMemoryCredentialVault:
@@ -370,8 +385,12 @@ class ConnectionCenter:
         except (AttributeError, TypeError):
             pass
 
-    def upsert_connected(self, service_id: str, *, scopes: List[str], credential_ref: str, visible_bots: Optional[List[str]] = None, actor: str = "", ownership: Any = _PRESERVE) -> Dict[str, Any]:
+    def upsert_connected(self, service_id: str, *, scopes: List[str], credential_ref: str, visible_bots: Optional[List[str]] = None, actor: str = "", ownership: Any = _PRESERVE, owners=None) -> Dict[str, Any]:
         own = None if ownership is _PRESERVE else _normalize_ownership(ownership)
+        if ownership is not _PRESERVE:
+            # 显式归属写入：Space 不存在拒绝、零落库（PRESERVE 保留
+            # 既有归属不复检，删 Space 不锁死重连）。
+            _assert_ownership_space(own, owners=owners)
         now = time.time()
         with self._lock, self._conn() as c:
             existing = c.execute("SELECT visible_bots,space_id,company_id,agent_id FROM connections WHERE service_id=?", (service_id,)).fetchone()
@@ -386,17 +405,20 @@ class ConnectionCenter:
         self._vault_sync_ownership(credential_ref, own)
         return self.get(service_id)  # type: ignore[return-value]
 
-    def set_ownership(self, service_id: str, *, space_id: Optional[str] = None, company_id: Optional[str] = None, agent_id: Optional[str] = None, actor: str = "", visible_space_id: Optional[str] = None) -> Dict[str, Any]:
+    def set_ownership(self, service_id: str, *, space_id: Optional[str] = None, company_id: Optional[str] = None, agent_id: Optional[str] = None, actor: str = "", visible_space_id: Optional[str] = None, owners=None) -> Dict[str, Any]:
         """改绑/解绑归属（不触碰凭据值，幂等）；space_id 空即解绑。
 
         visible_space_id 给定时，条目属其他 Space 一律中性不可见，
-        不得借改绑把他 Space 条目抢过来。
+        不得借改绑把他 Space 条目抢过来。目标 Space 必须真实存在
+        （owners 给定时须属于 owners），校验在 ensure_entry 之前，
+        拒绝零落库（不凭空建 not_connected 行）。
         """
-        self.ensure_entry(service_id)
-        self._require_visible(service_id, visible_space_id)
         own = _normalize_ownership({"space_id": space_id,
                                     "company_id": company_id,
                                     "agent_id": agent_id})
+        _assert_ownership_space(own, owners=owners)
+        self.ensure_entry(service_id)
+        self._require_visible(service_id, visible_space_id)
         with self._lock, self._conn() as c:
             c.execute("UPDATE connections SET space_id=?,company_id=?,agent_id=?,updated_at=? WHERE service_id=?",
                       ((own or {}).get("space_id"), (own or {}).get("company_id"),
@@ -619,7 +641,7 @@ class ConnectionCenter:
         return token
 
     # ---- OAuth 授权码流（GitHub / Google，不收密码） ----
-    def begin_oauth(self, service_id: str, *, redirect_uri: str, client_id: str = "", scopes: Optional[List[str]] = None, state_ttl: float = 600.0, space_id: Optional[str] = None, company_id: Optional[str] = None, agent_id: Optional[str] = None) -> Dict[str, Any]:
+    def begin_oauth(self, service_id: str, *, redirect_uri: str, client_id: str = "", scopes: Optional[List[str]] = None, state_ttl: float = 600.0, space_id: Optional[str] = None, company_id: Optional[str] = None, agent_id: Optional[str] = None, owners=None) -> Dict[str, Any]:
         meta = PROVIDERS.get(service_id)
         if not meta or meta.get("auth_method") != "oauth_authorization_code":
             raise ValueError(f"{service_id} 不是 OAuth 连接")
@@ -627,7 +649,7 @@ class ConnectionCenter:
         if not cid:
             raise ValueError(f"未配置 {meta['client_id_env']}，无法发起 OAuth（不收密码、无后门）")
         # 归属在发起时绑定进 pending，callback 不得临时改绑
-        ownership = _ownership_from_kwargs(space_id, company_id, agent_id)
+        ownership = _ownership_from_kwargs(space_id, company_id, agent_id, owners=owners)
         state = secrets.token_urlsafe(24)
         use_scopes = scopes or meta["default_scopes"]
         self._states[state] = {"service_id": service_id, "redirect_uri": redirect_uri, "scopes": list(use_scopes), "expires": time.time() + state_ttl, "ownership": ownership}
@@ -645,10 +667,18 @@ class ConnectionCenter:
         if pending is None or pending["service_id"] != service_id or pending["expires"] < time.time():
             raise OAuthStateError("state 校验失败或已过期（fail-closed）")
         # 回调携带归属仅作一致性核对，与发起不一致即拒绝
-        claimed = _ownership_from_kwargs(space_id, company_id, agent_id)
+        claimed = _ownership_from_kwargs(space_id, company_id, agent_id, check_exists=False)
         bound = pending.get("ownership", _PRESERVE)
         if claimed is not _PRESERVE and claimed != bound:
             raise OAuthStateError("回调归属与发起授权时不一致，已拒绝，请重新发起。")
+        if bound is not _PRESERVE:
+            # pending Space 发起后被删：换 token 前拒绝，零落库
+            # （不先写 vault 再在 upsert 发现假绑定）。
+            try:
+                _assert_ownership_space(bound)
+            except LookupError:
+                raise OAuthStateError(
+                    "发起授权时绑定的 Space 已不存在，连接未保存，请重新发起。") from None
         meta = PROVIDERS[service_id]
         payload = {"code": code, "redirect_uri": pending["redirect_uri"], "grant_type": "authorization_code", "client_id": os.environ.get(meta["client_id_env"], ""), "client_secret": os.environ.get(meta["client_secret_env"], "")}
         token = token_exchange(payload) if token_exchange else self._default_token_exchange(meta["token_url"], payload)
@@ -673,8 +703,8 @@ class ConnectionCenter:
             return json.loads(resp.read().decode())
 
     # ---- WordPress：应用密码/站点令牌（复用 wordpress_adapter 口径） ----
-    def connect_wordpress(self, *, site_url: str, username: str, app_password: str, visible_bots: Optional[List[str]] = None, actor: str = "", validator: Optional[Callable[[str, str, str], bool]] = None, space_id: Optional[str] = None, company_id: Optional[str] = None, agent_id: Optional[str] = None) -> Dict[str, Any]:
-        ownership = _ownership_from_kwargs(space_id, company_id, agent_id)
+    def connect_wordpress(self, *, site_url: str, username: str, app_password: str, visible_bots: Optional[List[str]] = None, actor: str = "", validator: Optional[Callable[[str, str, str], bool]] = None, space_id: Optional[str] = None, company_id: Optional[str] = None, agent_id: Optional[str] = None, owners=None) -> Dict[str, Any]:
+        ownership = _ownership_from_kwargs(space_id, company_id, agent_id, owners=owners)
         if validator is not None and not validator(site_url, username, app_password):
             raise ValueError("WordPress 凭据校验失败（/wp-json/wp/v2/users/me 未通过）")
         vault_id = vault_id_for("wordpress")
@@ -682,7 +712,7 @@ class ConnectionCenter:
         return self.upsert_connected("wordpress", scopes=PROVIDERS["wordpress"]["default_scopes"], credential_ref=vault_id, visible_bots=visible_bots, actor=actor, ownership=ownership)
 
     # ---- Notion：内部 Integration secret token（API Key 型，不走 OAuth） ----
-    def connect_notion(self, *, token: str, visible_bots: Optional[List[str]] = None, actor: str = "", validator: Optional[Callable[[str], bool]] = None, space_id: Optional[str] = None, company_id: Optional[str] = None, agent_id: Optional[str] = None) -> Dict[str, Any]:
+    def connect_notion(self, *, token: str, visible_bots: Optional[List[str]] = None, actor: str = "", validator: Optional[Callable[[str], bool]] = None, space_id: Optional[str] = None, company_id: Optional[str] = None, agent_id: Optional[str] = None, owners=None) -> Dict[str, Any]:
         """存 Notion Integration token 并置已连接。
 
         token 存 vault ``connctr/notion``，格式与 GitHub 同款
@@ -692,7 +722,7 @@ class ConnectionCenter:
         validator 默认走适配器 ``connect()``（GET users/me）实测；
         测试可注入假 validator。校验失败抛 ValueError，不存 token。
         """
-        ownership = _ownership_from_kwargs(space_id, company_id, agent_id)
+        ownership = _ownership_from_kwargs(space_id, company_id, agent_id, owners=owners)
         token = (token or "").strip()
         if not token:
             raise ValueError("Notion token 为空：请先在 Notion 里建一个内部 Integration，复制它的 secret token（ntn_…，只显示一次）。")
@@ -703,8 +733,8 @@ class ConnectionCenter:
         self._vault_set(vault_id, json.dumps({"access_token": token, "adapter": "NotionAdapter/Bearer-internal-integration"}), ownership=ownership)
         return self.upsert_connected("notion", scopes=PROVIDERS["notion"]["default_scopes"], credential_ref=vault_id, visible_bots=visible_bots, actor=actor, ownership=ownership)
     # ---- Slack：Bot Token + Signing Secret（不走 OAuth、不走环境变量） ----
-    def connect_slack(self, *, bot_token: str, signing_secret: str, visible_bots: Optional[List[str]] = None, actor: str = "", space_id: Optional[str] = None, company_id: Optional[str] = None, agent_id: Optional[str] = None) -> Dict[str, Any]:
-        ownership = _ownership_from_kwargs(space_id, company_id, agent_id)
+    def connect_slack(self, *, bot_token: str, signing_secret: str, visible_bots: Optional[List[str]] = None, actor: str = "", space_id: Optional[str] = None, company_id: Optional[str] = None, agent_id: Optional[str] = None, owners=None) -> Dict[str, Any]:
+        ownership = _ownership_from_kwargs(space_id, company_id, agent_id, owners=owners)
         if not bot_token or not bot_token.startswith("xoxb-"):
             raise ValueError("Slack Bot Token 须以 xoxb- 开头（Slack App → OAuth & Permissions → Bot User OAuth Token）")
         if not signing_secret:

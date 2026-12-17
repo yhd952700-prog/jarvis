@@ -35,7 +35,9 @@ from src.integrations.connection_center import (
     ConnectionCenter, ConnectionOtherSpaceError, OAuthStateError,
     aggregate_statuses,
 )
+from src.company_space import IsolationError
 from src.security.secret_store import SecretBackendUnavailable
+from .space_guard import effective_space_scope
 
 router = APIRouter(prefix="/v1/connection-center", tags=["connection-center"])
 
@@ -61,17 +63,89 @@ def set_center(center: Optional[ConnectionCenter]) -> None:
     _center_singleton = center
 
 
+
+def _owners(context: AccountContext):
+    subtree = getattr(context, "subtree", None)
+    return list(subtree) if subtree else [context.principal]
+
+
+def _space_not_found() -> HTTPException:
+    return HTTPException(status_code=404, detail={
+        "code": "company_or_space_not_found", "message": "找不到该公司/Space"})
+
+
+def _space_isolation(exc: Exception) -> HTTPException:
+    return HTTPException(status_code=403, detail={
+        "code": "space_isolation", "message": str(exc)})
+
+
+def _owner_required(msg: str) -> HTTPException:
+    return HTTPException(status_code=403, detail={
+        "code": "owner_required", "message": msg})
+
+
+def _guard_member_space_write(context: AccountContext, space_id) -> None:
+    """成员写连接必须绑定自己 Space：global_legacy（全局可见、
+    未隔离）的创建/解绑是 Owner 管理面，成员不得造全局条目。"""
+    if not getattr(context, "is_root", True) and not str(space_id or "").strip():
+        raise _owner_required(
+            "非主人账号连接须绑定自己的 Space，不能创建全局旧条目。")
+
+
+def _guard_legacy_entry_write(context: AccountContext, service_id: str) -> None:
+    """global_legacy 条目的撤销/可见/改绑是 Owner 管理面：成员
+    不得借自报 Space 上下文动全局条目（legacy 对任何 Space 可见）。"""
+    if getattr(context, "is_root", True):
+        return
+    entry = get_center().get(service_id)
+    if entry is not None and (entry.get("ownership") or {}).get("scope") != "space":
+        raise _owner_required("全局旧条目仅限主人账号管理。")
+
+
+def _eff_write_scope(context: AccountContext, raw, service_id: str):
+    """写面 Space 上下文：给定须属子树；根省略不限域；成员省略时
+    按条目自身归属解析（自己 Space 条目可动、他 Space 404、legacy
+    由 _guard_legacy_entry_write 403），不因旧控制台不带 space_id
+    就误伤成员自己的连接。"""
+    if raw is not None:
+        return effective_space_scope(context, raw)
+    if getattr(context, "is_root", True):
+        return None
+    entry = get_center().get(service_id)
+    own = ((entry or {}).get("ownership") or {}).get("space_id")
+    if own:
+        return effective_space_scope(context, own)
+    return ""
+
+
+def _guard_member_connect(context: AccountContext, space_id,
+                          service_id: str) -> None:
+    """成员连接：绑定自己 Space，或省略时重连自己 Space 既有条目
+    （PRESERVE 保留归属）；新建/重连 legacy 条目仍仅 Owner。"""
+    if getattr(context, "is_root", True) or str(space_id or "").strip():
+        return
+    entry = get_center().get(service_id)
+    own = ((entry or {}).get("ownership") or {}).get("space_id")
+    if own:
+        effective_space_scope(context, own)  # 他 Space -> 404
+        return
+    raise _owner_required(
+        "非主人账号连接须绑定自己的 Space，不能创建全局旧条目。")
+
 @router.get("")
 def list_center(space_id: Optional[str] = Query(default=None, max_length=200), context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
-    # ?space_id= 时跨 Space 条目不可见；旧 global_legacy 仍在且标注
+    # ?space_id= 时跨 Space 条目不可见；旧 global_legacy 仍在且标注。
+    # 省略不限域仅根账号全部空间视图；成员省略只看 legacy。
+    eff = effective_space_scope(context, space_id)
     center = get_center()
-    return {"connections": aggregate_statuses(center, space_id=space_id),
-            "center": center.list(space_id=space_id)}
+    return {"connections": aggregate_statuses(center, space_id=eff),
+            "center": center.list(space_id=eff)}
 
 
 @router.get("/{service_id}")
 def get_one(service_id: str, space_id: Optional[str] = Query(default=None, max_length=200), context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
-    entry = get_center().get(service_id, space_id=space_id)
+    entry = get_center().get(
+        service_id, space_id=effective_space_scope(context, space_id))
     if entry is None:
         raise HTTPException(status_code=404, detail=f"没有连接条目：{service_id}")
     return entry
@@ -83,11 +157,12 @@ class RevokeIn(BaseModel):
 
 @router.post("/{service_id}/revoke")
 def revoke(service_id: str, body: Optional[RevokeIn] = None, space_id: Optional[str] = Query(default=None, max_length=200), context: AccountContext = Depends(require_write_account_principal)) -> Dict[str, Any]:
+    raw = space_id if space_id is not None else (body.space_id if body else None)
+    eff = _eff_write_scope(context, raw, service_id)
+    _guard_legacy_entry_write(context, service_id)
     try:
         return get_center().revoke(
-            service_id, actor=context.principal,
-            space_id=space_id if space_id is not None
-            else (body.space_id if body else None))
+            service_id, actor=context.principal, space_id=eff)
     except ConnectionOtherSpaceError:
         raise HTTPException(status_code=404, detail=f"没有连接条目：{service_id}")
 
@@ -101,14 +176,23 @@ class OwnershipIn(BaseModel):
 
 @router.put("/{service_id}/ownership")
 def set_ownership(service_id: str, body: OwnershipIn, visible_space_id: Optional[str] = Query(default=None, max_length=200), context: AccountContext = Depends(require_write_account_principal)) -> Dict[str, Any]:
-    """改绑/解绑归属，不触碰凭据值、响应永不回明文。"""
+    """改绑/解绑归属，不触碰凭据值、响应永不回明文。目标 Space
+    必须真实存在且属于调用者子树（404/403）；解绑回 global_legacy
+    与动 legacy 条目仅限主人。"""
+    _guard_member_space_write(context, body.space_id)
+    _guard_legacy_entry_write(context, service_id)
+    eff = _eff_write_scope(context, visible_space_id, service_id)
     try:
         return get_center().set_ownership(
             service_id, space_id=body.space_id, company_id=body.company_id,
             agent_id=body.agent_id, actor=context.principal,
-            visible_space_id=visible_space_id)
+            visible_space_id=eff, owners=_owners(context))
     except ConnectionOtherSpaceError:
         raise HTTPException(status_code=404, detail=f"没有连接条目：{service_id}")
+    except LookupError:
+        raise _space_not_found() from None
+    except IsolationError as exc:
+        raise _space_isolation(exc) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -120,10 +204,12 @@ class VisibleBotsIn(BaseModel):
 
 @router.put("/{service_id}/visible-bots")
 def set_visible_bots(service_id: str, body: VisibleBotsIn, context: AccountContext = Depends(require_write_account_principal)) -> Dict[str, Any]:
+    eff = _eff_write_scope(context, body.space_id, service_id)
+    _guard_legacy_entry_write(context, service_id)
     try:
         return get_center().set_visible_bots(
             service_id, body.visible_bots, actor=context.principal,
-            space_id=body.space_id)
+            space_id=eff)
     except ConnectionOtherSpaceError:
         raise HTTPException(status_code=404, detail=f"没有连接条目：{service_id}")
 
@@ -138,8 +224,13 @@ class OAuthStartIn(BaseModel):
 
 @router.post("/{service_id}/oauth/start")
 def oauth_start(service_id: str, body: OAuthStartIn, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    _guard_member_connect(context, body.space_id, service_id)
     try:
-        return get_center().begin_oauth(service_id, redirect_uri=body.redirect_uri, scopes=body.scopes, space_id=body.space_id, company_id=body.company_id, agent_id=body.agent_id)
+        return get_center().begin_oauth(service_id, redirect_uri=body.redirect_uri, scopes=body.scopes, space_id=body.space_id, company_id=body.company_id, agent_id=body.agent_id, owners=_owners(context))
+    except LookupError:
+        raise _space_not_found() from None
+    except IsolationError as exc:
+        raise _space_isolation(exc) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -166,8 +257,13 @@ class WordPressConnectIn(BaseModel):
 def wordpress_connect(body: WordPressConnectIn, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
     # R5-15（C-0469）：建连失败不再漏成 500。connect 是存凭据操作（validator
     # 为显式可选参数，默认不做网络校验），此处只映射异常，不新增网络校验。
+    _guard_member_connect(context, body.space_id, "wordpress")
     try:
-        return get_center().connect_wordpress(site_url=body.site_url, username=body.username, app_password=body.app_password, visible_bots=body.visible_bots, actor=context.principal, space_id=body.space_id, company_id=body.company_id, agent_id=body.agent_id)
+        return get_center().connect_wordpress(site_url=body.site_url, username=body.username, app_password=body.app_password, visible_bots=body.visible_bots, actor=context.principal, space_id=body.space_id, company_id=body.company_id, agent_id=body.agent_id, owners=_owners(context))
+    except LookupError:
+        raise _space_not_found() from None
+    except IsolationError as exc:
+        raise _space_isolation(exc) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except SecretBackendUnavailable as exc:
@@ -193,8 +289,13 @@ def notion_connect(body: NotionConnectIn, context: AccountContext = Depends(requ
     token 无效（401/403）→ 400；网络不通 → 502。token 只发给服务器
     保存进 vault，这个页面不会再显示它。
     """
+    _guard_member_connect(context, body.space_id, "notion")
     try:
-        return get_center().connect_notion(token=body.token, visible_bots=body.visible_bots, actor=context.principal, space_id=body.space_id, company_id=body.company_id, agent_id=body.agent_id)
+        return get_center().connect_notion(token=body.token, visible_bots=body.visible_bots, actor=context.principal, space_id=body.space_id, company_id=body.company_id, agent_id=body.agent_id, owners=_owners(context))
+    except LookupError:
+        raise _space_not_found() from None
+    except IsolationError as exc:
+        raise _space_isolation(exc) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except IntegrationError as exc:
@@ -221,8 +322,13 @@ def slack_connect(body: SlackConnectIn, context: AccountContext = Depends(requir
     # Step 1 Slack 小建造（2026-12-02）：Bot Token + Signing Secret 连接，
     # 不走 OAuth、不走环境变量，凭据进 vault connctr/slack；校验失败
     # （空 Token / 非 xoxb- 开头 / 空 Signing Secret）报 400，不再漏成 500。
+    _guard_member_connect(context, body.space_id, "slack")
     try:
-        return get_center().connect_slack(bot_token=body.bot_token, signing_secret=body.signing_secret, visible_bots=body.visible_bots, actor=context.principal, space_id=body.space_id, company_id=body.company_id, agent_id=body.agent_id)
+        return get_center().connect_slack(bot_token=body.bot_token, signing_secret=body.signing_secret, visible_bots=body.visible_bots, actor=context.principal, space_id=body.space_id, company_id=body.company_id, agent_id=body.agent_id, owners=_owners(context))
+    except LookupError:
+        raise _space_not_found() from None
+    except IsolationError as exc:
+        raise _space_isolation(exc) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except SecretBackendUnavailable as exc:
