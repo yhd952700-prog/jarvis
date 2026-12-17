@@ -157,9 +157,40 @@ def _record(phase: str, outcome: str, elapsed_ms: float, trace_id: str) -> None:
 # ----------------------------------------------------------------------------
 # 4. observe 装饰器
 # ----------------------------------------------------------------------------
+_SENSITIVE_KEY_PARTS = (
+    "password", "passwd", "secret", "token", "api_key", "apikey",
+    "credential", "private_key", "authorization",
+)
+
+
+def _redact_for_repr(value: Any, depth: int = 0) -> Any:
+    """日志 repr 前按敏感键名脱敏（保险库注入明文等绝不进日志）。
+
+    SecretStr 等自带掩码 repr 的值原样保留（其 repr 已掩码）；
+    普通字符串在敏感键下整值替换。深度上限防自引用结构。
+    """
+    if depth > 4:
+        return value
+    if isinstance(value, dict):
+        out = {}
+        for k, v in value.items():
+            key = str(k).lower()
+            if isinstance(v, str) and type(v) is str and any(
+                    part in key for part in _SENSITIVE_KEY_PARTS):
+                out[k] = "••••••••"
+            else:
+                out[k] = _redact_for_repr(v, depth + 1)
+        return out
+    if isinstance(value, (list, tuple)):
+        return type(value)(
+            _redact_for_repr(v, depth + 1) for v in value)
+    return value
+
+
 def _safe_repr(args: tuple, kwargs: dict, limit: int = 160) -> str:
     try:
-        s = f"args={args} kwargs={kwargs}"
+        s = (f"args={_redact_for_repr(args)} "
+             f"kwargs={_redact_for_repr(kwargs)}")
     except Exception:
         s = "<unrepr>"
     return s if len(s) <= limit else s[:limit] + "..."

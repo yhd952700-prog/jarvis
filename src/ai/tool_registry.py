@@ -98,11 +98,34 @@ def _param_digest(value: Any) -> Any:
     return {"type": type(value).__name__, "sha256": _sha256_text(str(value))}
 
 
-def _summarize_inputs(inputs: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
+def _scrub_sensitive(text: str, inputs: Optional[Mapping[str, Any]],
+                     sensitive_keys: Optional[Any]) -> str:
+    """把敏感参数明文从错误/审计文本中抹掉（工具异常可能回显入参）。"""
+    out = str(text or "")
+    if not isinstance(inputs, Mapping):
+        return out
+    for key in sensitive_keys or ():
+        value = inputs.get(str(key))
+        if isinstance(value, str) and value:
+            out = out.replace(value, "••••••••")
+    return out
+
+
+def _summarize_inputs(
+    inputs: Optional[Mapping[str, Any]],
+    sensitive_keys: Optional[Any] = None,
+) -> Dict[str, Any]:
     if not isinstance(inputs, Mapping):
         return {}
+    sensitive = {str(k) for k in (sensitive_keys or ())}
     items = sorted(inputs.items(), key=lambda item: str(item[0]))
-    summary = {str(k): _param_digest(v) for k, v in items[:MAX_AUDIT_PARAM_KEYS]}
+    # 敏感参数（保险库注入明文）只记 redacted：连 sha256 摘要都不记，
+    # 弱口令摘要可离线爆破。
+    summary = {
+        str(k): ({"type": "string", "redacted": True}
+                 if str(k) in sensitive else _param_digest(v))
+        for k, v in items[:MAX_AUDIT_PARAM_KEYS]
+    }
     if len(items) > MAX_AUDIT_PARAM_KEYS:
         summary["_truncated_keys"] = len(items) - MAX_AUDIT_PARAM_KEYS
     return summary
@@ -403,6 +426,7 @@ class ToolRegistry:
         inputs: Optional[Mapping[str, Any]] = None,
         permission_checked: bool = False,
         permission_allowed: bool = True,
+        sensitive_input_keys: Optional[Any] = None,
     ) -> None:
         """写一条工具执行审计；审计本身失败绝不影响工具结果。
 
@@ -423,10 +447,11 @@ class ToolRegistry:
             "tool_id": tool_id,
             "capability": tool.capability if tool is not None else None,
             "risk": tool.risk if tool is not None else None,
-            "params": _summarize_inputs(inputs),
+            "params": _summarize_inputs(inputs, sensitive_input_keys),
             "param_keys": sorted(str(k) for k in (inputs or {}))[:MAX_AUDIT_PARAM_KEYS],
             "error_class": error_class,
-            "error_summary": (reason or "")[:200],
+            "error_summary": _scrub_sensitive(
+                reason or "", inputs, sensitive_input_keys)[:200],
             "duration_ms": round(duration_ms, 3),
             "permission": tool.permission if tool is not None else None,
             "permission_checked": permission_checked,
@@ -437,7 +462,8 @@ class ToolRegistry:
                 action,
                 module="src.ai.tool_registry",
                 outcome=outcome,
-                reason=(reason or "")[:500],
+                reason=_scrub_sensitive(
+                    reason or "", inputs, sensitive_input_keys)[:500],
                 correlation_id=correlation_id,
                 actor=principal,
                 **details,
@@ -453,6 +479,7 @@ class ToolRegistry:
         *,
         principal_id: Optional[str] = None,
         correlation_id: Optional[str] = None,
+        sensitive_input_keys: Optional[Any] = None,
     ) -> ActionResult:
         """Execute a tool (only when ACTIVE). Returns an ``ActionResult``.
 
@@ -477,6 +504,7 @@ class ToolRegistry:
                 correlation_id=cid, outcome="failure", reason=error,
                 error_class="UnknownTool", duration_ms=elapsed(),
                 inputs=safe_inputs,
+                sensitive_input_keys=sensitive_input_keys,
             )
             return ActionResult(action_id=tool_id, success=False, error=error)
 
@@ -487,6 +515,7 @@ class ToolRegistry:
                 correlation_id=cid, outcome="failure", reason=error,
                 error_class="ToolNotActive", duration_ms=elapsed(),
                 inputs=safe_inputs,
+                sensitive_input_keys=sensitive_input_keys,
             )
             return ActionResult(action_id=tool_id, success=False, error=error)
 
@@ -509,6 +538,7 @@ class ToolRegistry:
                 correlation_id=cid, outcome="denied", reason=error,
                 error_class="ChatToolDisabled", duration_ms=elapsed(),
                 inputs=safe_inputs,
+                sensitive_input_keys=sensitive_input_keys,
             )
             return ActionResult(
                 action_id=tool_id, success=False, error=error,
@@ -540,6 +570,7 @@ class ToolRegistry:
                     correlation_id=cid, outcome="denied", reason=error,
                     error_class="PermissionDenied", duration_ms=elapsed(),
                     inputs=safe_inputs,
+                    sensitive_input_keys=sensitive_input_keys,
                     permission_checked=True, permission_allowed=False,
                 )
                 return ActionResult(
@@ -556,6 +587,7 @@ class ToolRegistry:
                 correlation_id=cid, outcome="failure", reason=error,
                 error_class="SchemaValidationError", duration_ms=elapsed(),
                 inputs=safe_inputs,
+                sensitive_input_keys=sensitive_input_keys,
                 permission_checked=permission_checked,
                 permission_allowed=permission_allowed,
             )
@@ -569,12 +601,14 @@ class ToolRegistry:
                 tool.fn, safe_inputs, self.timeout_seconds
             )
         except ToolExecutionTimeout as exc:
-            error = f"{tool_id} {exc}"
+            error = _scrub_sensitive(
+                f"{tool_id} {exc}", safe_inputs, sensitive_input_keys)
             self._audit_execution(
                 tool=tool, tool_id=tool_id, principal=principal,
                 correlation_id=cid, outcome="timeout", reason=error,
                 error_class="ToolExecutionTimeout", duration_ms=elapsed(),
                 inputs=safe_inputs,
+                sensitive_input_keys=sensitive_input_keys,
                 permission_checked=permission_checked,
                 permission_allowed=permission_allowed,
             )
@@ -583,12 +617,15 @@ class ToolRegistry:
                 output={"success": False, "status": "timeout", "error": error},
             )
         except Exception as exc:  # noqa: BLE001 - surface as failed action
-            error = str(exc) or type(exc).__name__
+            error = _scrub_sensitive(
+                str(exc) or type(exc).__name__,
+                safe_inputs, sensitive_input_keys)
             self._audit_execution(
                 tool=tool, tool_id=tool_id, principal=principal,
                 correlation_id=cid, outcome="failure", reason=error,
                 error_class=type(exc).__name__, duration_ms=elapsed(),
                 inputs=safe_inputs,
+                sensitive_input_keys=sensitive_input_keys,
                 permission_checked=permission_checked,
                 permission_allowed=permission_allowed,
             )
@@ -604,6 +641,15 @@ class ToolRegistry:
         #
         # Conservative: only an explicit ``False`` counts (not any falsy value),
         # so a tool that merely omits ``success`` is still treated as success.
+        if sensitive_input_keys:
+            from .vault_runtime import scrub_secrets
+
+            _secret_values = [
+                str(safe_inputs[k]) for k in sensitive_input_keys
+                if isinstance(safe_inputs.get(str(k)), str)
+                and safe_inputs.get(str(k))
+            ]
+            output = scrub_secrets(output, _secret_values)
         if isinstance(output, Mapping) and output.get("success", True) is False:
             reason = output.get("error") or output.get("status") or "tool reported failure"
             self._audit_execution(
@@ -611,6 +657,7 @@ class ToolRegistry:
                 correlation_id=cid, outcome="failure", reason=str(reason),
                 error_class="ToolReportedFailure", duration_ms=elapsed(),
                 inputs=safe_inputs,
+                sensitive_input_keys=sensitive_input_keys,
                 permission_checked=permission_checked,
                 permission_allowed=permission_allowed,
             )
@@ -620,6 +667,7 @@ class ToolRegistry:
             tool=tool, tool_id=tool_id, principal=principal,
             correlation_id=cid, outcome="success", reason="执行成功",
             duration_ms=elapsed(), inputs=safe_inputs,
+            sensitive_input_keys=sensitive_input_keys,
             permission_checked=permission_checked,
             permission_allowed=permission_allowed,
         )

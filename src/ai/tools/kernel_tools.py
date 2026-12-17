@@ -2517,6 +2517,20 @@ def build_tool_prompt(tools: List[Tool]) -> str:
     ]
     for t in tools:
         lines.append(f"- {t.name}: {t.description}{_tool_params_hint(t)}")
+    # 保险库运行时取用协议（vault-runtime）：模型只写引用，明文由
+    # 服务端在 Hughes 批准后注入工具执行内存，模型永不见明文。
+    try:
+        from ..vault_runtime import vault_runtime_enabled
+
+        if vault_runtime_enabled():
+            lines.append(
+                "工具需要保险库凭据时，在 args 里加 vault_ref 引用"
+                "（不要、也无法写明文）："
+                '{"vault_ref": {"entry_id": "<条目id>", '
+                '"field": "password", "inject_as": "<目标参数名>"}}；'
+                "未获 Hughes 批准时工具会暂停待审批，批准后重试同一调用。")
+    except Exception:  # noqa: BLE001 - 提示段故障不拖垮工具表
+        pass
     lines.append("如果不需要查询，直接正常回答即可。")
     return "\n".join(lines)
 

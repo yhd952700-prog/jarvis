@@ -151,6 +151,12 @@ class PermissionCenterStore:
             if "consumed_at" not in columns:
                 conn.execute(
                     "ALTER TABLE approval_requests ADD COLUMN consumed_at TEXT")
+            # vault-runtime：审批绑具体资源（如 vault/entry/<id>）与
+            # 申请时 Space，消费须全匹配；老行两列为空（通用审批）。
+            for _col in ("resource", "space_id"):
+                if _col not in columns:
+                    conn.execute(
+                        f"ALTER TABLE approval_requests ADD COLUMN {_col} TEXT")
 
     @contextmanager
     def _tx(self) -> Iterator[sqlite3.Connection]:
@@ -321,12 +327,14 @@ class PermissionCenterStore:
             conn.execute(
                 "INSERT INTO approval_requests(request_id,agent_id,session_id,category,"
                 "action,operation_type,title,detail,reserved,status,approver,created_at,"
-                "expires_at) VALUES(?,?,?,?,?,?,?,?,?,'pending','hughes',?,?)",
+                "expires_at,resource,space_id) "
+                "VALUES(?,?,?,?,?,?,?,?,?,'pending','hughes',?,?,?,?)",
                 (row["request_id"], row["agent_id"], row.get("session_id"),
                  row.get("category"), row.get("action"),
                  row.get("operation_type", "general"), row["title"],
                  row.get("detail", ""), 1 if row.get("reserved") else 0,
-                 row["created_at"], row.get("expires_at")),
+                 row["created_at"], row.get("expires_at"),
+                 row.get("resource"), row.get("space_id")),
             )
         return self.get_request(row["request_id"])
 
@@ -380,21 +388,35 @@ class PermissionCenterStore:
     def consume_approved_request(
         self, agent_id: str, category: Optional[str],
         action: Optional[str], operation_type: str,
+        resource: Optional[str] = None,
+        space_id: Optional[str] = None,
     ) -> Optional[Dict[str, Any]]:
         """原子消费一条已批准、未过期、未消费的同类审批请求。
 
         匹配键 agent+category+action+operation_type；消费即写
         consumed_at，同一批准只能放行一次重试。
+        resource 绑定（vault-runtime）：resource 非空时须与申请时
+        resource 全等，且 space_id 全等（None 归一为空串，跨 Space
+        拒绝）；resource 为空（通用消费，如 runtime_gate）只消费
+        resource 为空的审批，绑资源的批准（如保险库条目）偷不走。
         """
         now = utc_now_iso()
+        if resource:
+            binding_sql = "AND resource=? AND COALESCE(space_id,'')=? "
+            binding_args: List[Any] = [resource, space_id or ""]
+        else:
+            binding_sql = "AND resource IS NULL "
+            binding_args = []
         with self._tx() as conn:
             row = conn.execute(
                 "SELECT request_id FROM approval_requests WHERE agent_id=? "
                 "AND category IS ? AND action IS ? AND operation_type=? "
-                "AND status='approved' AND consumed_at IS NULL "
+                + binding_sql
+                + "AND status='approved' AND consumed_at IS NULL "
                 "AND (expires_at IS NULL OR expires_at > ?) "
                 "ORDER BY decided_at DESC LIMIT 1",
-                (agent_id, category, action, operation_type, now),
+                (agent_id, category, action, operation_type,
+                 *binding_args, now),
             ).fetchone()
             if row is None:
                 return None
