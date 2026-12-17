@@ -13,8 +13,9 @@ Copy rules (MEMORY.md:19/27/64, Hughes 2026-11-17):
   only as the brand signature, never in copy. The script rejects any
   input containing CJK characters in the copy fields so a Chinese
   hook can never slip into an English caption.
-- Unified contact points, always: WhatsApp +852 9871 8421,
-  info@liuhaoglobal.com, liuhaoglobal.com.
+- Unified contact points, always — injected from the environment
+  (JARVIS_TRADE_WHATSAPP / JARVIS_TRADE_EMAIL / JARVIS_TRADE_SITE);
+  real values never live in the repo, placeholders when unset.
 - Small-order policy: orders <$500 choose $50 handling or free weekly
   consolidation; <$100 sample only (fee deductible from first bulk
   order); small buyers pay in full before shipment, no credit.
@@ -40,9 +41,23 @@ SKILL = "trade-social"
 VERSION = "1.0.0"
 
 PLATFORMS = ("LinkedIn", "Instagram", "Facebook", "TikTok", "YouTube")
-WHATSAPP = "+852 9871 8421"
-EMAIL = "info@liuhaoglobal.com"
-SITE = "liuhaoglobal.com"
+# Contact points come from the environment; placeholders when unset
+# so public copy never ships a real number/address from the repo.
+WHATSAPP_ENV = "JARVIS_TRADE_WHATSAPP"
+EMAIL_ENV = "JARVIS_TRADE_EMAIL"
+SITE_ENV = "JARVIS_TRADE_SITE"
+WHATSAPP_PLACEHOLDER = "<your-whatsapp-number>"
+EMAIL_PLACEHOLDER = "you@example.com"
+SITE_PLACEHOLDER = "example.com"
+
+
+def _contact() -> tuple:
+    """(whatsapp, email, site) from env, placeholder when unset."""
+    return (
+        os.environ.get(WHATSAPP_ENV, "").strip() or WHATSAPP_PLACEHOLDER,
+        os.environ.get(EMAIL_ENV, "").strip() or EMAIL_PLACEHOLDER,
+        os.environ.get(SITE_ENV, "").strip() or SITE_PLACEHOLDER,
+    )
 
 _CJK_RE = re.compile(r"[\u2e80-\u9fff\uf900-\ufaff]")
 
@@ -53,7 +68,7 @@ REPLY_POINTS = [
     "Small orders under $500: $50 handling, or free weekly consolidation.",
     "Payment: small buyers pay in full before shipment; no credit.",
     "Negotiation floor: never below ~25% full-cost net margin.",
-    "Contact (unified): WhatsApp +852 9871 8421 / info@liuhaoglobal.com / liuhaoglobal.com.",
+    "Contact (unified): WhatsApp {whatsapp} / {email} / {site}.",
 ]
 
 ESCALATION_TRIGGERS = [
@@ -85,7 +100,8 @@ def _caption(platform: str, name: str, spec: str, price: str,
              hook_line: str, benefit: str) -> str:
     core = f"{hook_line} {benefit}"
     price_line = f"{name} {spec} — ${price}/pc EXW."
-    cta = f"Wholesale inquiries: WhatsApp {WHATSAPP} | {SITE}"
+    whatsapp, _email, site = _contact()
+    cta = f"Wholesale inquiries: WhatsApp {whatsapp} | {site}"
     if platform == "LinkedIn":
         return (f"{core}\n\n{price_line}\n"
                 f"MOQ from 1 pc. Samples available.\n\n{cta}")
@@ -112,11 +128,13 @@ def draft_copy(product: dict, hook_type: str) -> dict:
         platforms[platform] = {
             "caption": caption,
             "hashtags": _hashtags(name),
-            "cta": f"WhatsApp {WHATSAPP} | {EMAIL} | {SITE}",
+            "cta": "WhatsApp {} | {} | {}".format(*_contact()),
             "hook_type": hook_type,
         }
     reply_points = [
-        point.format(price=price, moq=moq) for point in REPLY_POINTS
+        point.format(price=price, moq=moq, whatsapp=_contact()[0],
+                     email=_contact()[1], site=_contact()[2])
+        for point in REPLY_POINTS
     ]
     return {
         "skill": SKILL,

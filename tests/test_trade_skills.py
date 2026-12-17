@@ -295,7 +295,10 @@ def test_website_audit_all_match(tmp_path):
 # 4. Social: five-platform copy + reply points
 # ---------------------------------------------------------------------- #
 
-def test_social_draft_fixture(tmp_path):
+def test_social_draft_fixture(tmp_path, monkeypatch):
+    for var in ("JARVIS_TRADE_WHATSAPP", "JARVIS_TRADE_EMAIL",
+                "JARVIS_TRADE_SITE"):
+        monkeypatch.delenv(var, raising=False)
     import re
 
     cjk = re.compile(r"[\u2e80-\u9fff\uf900-\ufaff]")
@@ -308,8 +311,8 @@ def test_social_draft_fixture(tmp_path):
         assert draft["caption"], platform
         assert not cjk.search(draft["caption"]), platform
         assert not cjk.search(" ".join(draft["hashtags"])), platform
-        assert "+852 9871 8421" in draft["caption"], platform
-        assert "liuhaoglobal.com" in draft["caption"], platform
+        assert "<your-whatsapp-number>" in draft["caption"], platform
+        assert "example.com" in draft["caption"], platform
         assert draft["hook_type"] == "A"
     points = result["inquiry_reply_points"]
     assert len(points) == 7
@@ -359,3 +362,18 @@ def test_skill_md_body_is_a_playbook(package_name, entrypoint_id):
     assert "步骤" in text
     assert "真机所需" in text
     assert "MEMORY.md" in text
+
+
+def test_social_draft_contact_from_env(tmp_path, monkeypatch):
+    """联系方式走环境变量注入：设了 env，文案/CTA/回复要点用注入值。"""
+    monkeypatch.setenv("JARVIS_TRADE_WHATSAPP", "+000 0000 0000")
+    monkeypatch.setenv("JARVIS_TRADE_EMAIL", "sales@example.org")
+    monkeypatch.setenv("JARVIS_TRADE_SITE", "shop.example.org")
+    result = _run_ok("trade-social", "draft",
+                     {"hook_type": "A", "product": SOCIAL_PRODUCT}, tmp_path)
+    for platform, draft in result["platforms"].items():
+        assert "+000 0000 0000" in draft["caption"], platform
+        assert "shop.example.org" in draft["caption"], platform
+        assert "sales@example.org" in draft["cta"], platform
+    assert any("+000 0000 0000" in point
+               for point in result["inquiry_reply_points"])
