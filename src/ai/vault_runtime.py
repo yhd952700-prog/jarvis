@@ -2,8 +2,12 @@
 
 接点：``JarvisAssistant._execute_tool`` 权限闸放行后、工具执行前；
 旁路面 ``ToolRouter.execute`` 与 MCP adapter（外部 call_tool /
-内部 call_internal_tool）经 ``prepare_vault_execution`` 同口径解析，
-不另起审批/存储。
+内部 call_internal_tool）经 ``prepare_vault_execution_claimed``
+同口径 claim 解析，不另起审批/存储。全部执行面一律
+claim/release/finalize（approval_claims，租约 120s），无 plain
+一次性消费路径：执行前任一闸拒绝/竞态失败 release 恢复批准不
+烧单，finalize 后失败/崩溃 at-most-once 不自动重跑，崩溃遗留
+claimed 租约过期懒对账恢复。
 工具 args 声明 ``vault_ref``（单个 dict 或 dict 列表）：
 
     {"vault_ref": {"entry_id": "<条目id>", "field": "password",
@@ -17,8 +21,8 @@
 - 模型只写 entry_id/field/inject_as，永不见明文；原 args（只有
   引用）才是 SSE 前端、LLM 上下文、聊天历史所见。
 - 解析须 Hughes 已批准且未消费、绑本条目+本 Space 的 credential
-  审批（gateway.vault.resolve_entry_fields_for_approved_use 一次性
-  消费）；同一次调用同一条目多字段只消费一次批准。
+  审批（gateway.vault.claim_entry_use 只认领不烧，执行前
+  finalize 才真正消费）；同一次调用同一条目多字段只认领一次。
 - 未批准时自动建（或复用待批）审批并返回 awaiting_approval，
   工具不执行；批准后重试同一调用即放行一次。锁定/条目或字段
   不存在/引用非法一律拒绝，不建审批、不回明文。
@@ -117,20 +121,6 @@ def scrub_secrets(value: Any, secrets: List[str]) -> Any:
     return value
 
 
-def inject_vault_refs(
-    args: Dict[str, Any],
-    refs: List[Dict[str, str]],
-    *,
-    agent_id: str,
-    space_id: Optional[str] = None,
-    tool_name: str = "",
-) -> Tuple[Optional[Dict[str, Any]], List[str], Optional[Dict[str, Any]]]:
-    exec_args, secrets, error, _claims = _inject_vault_refs(
-        args, refs, agent_id=agent_id, space_id=space_id,
-        tool_name=tool_name, claim=False)
-    return exec_args, secrets, error
-
-
 def inject_vault_refs_claimed(
     args: Dict[str, Any],
     refs: List[Dict[str, str]],
@@ -140,16 +130,16 @@ def inject_vault_refs_claimed(
     tool_name: str = "",
 ) -> Tuple[Optional[Dict[str, Any]], List[str],
            Optional[Dict[str, Any]], List[str]]:
-    """聊天两单 claim 注入：保险库批准只认领不烧。
+    """claim 注入（聊天两单与旁路同口径）：批准只认领不烧。
 
     返回 (exec_args, secrets, error, claim_ids)。成功时
-    claim_ids 待调用方执行前与工具 claim 批量 finalize；
+    claim_ids 待调用方执行前批量 finalize；
     任一引用失败已认领的全部 release 恢复（多条目不烧前单），
     claim_ids 为空。明文只进 exec_args 内存。
     """
     return _inject_vault_refs(
         args, refs, agent_id=agent_id, space_id=space_id,
-        tool_name=tool_name, claim=True)
+        tool_name=tool_name)
 
 
 def _inject_vault_refs(
@@ -159,7 +149,6 @@ def _inject_vault_refs(
     agent_id: str,
     space_id: Optional[str] = None,
     tool_name: str = "",
-    claim: bool = False,
 ) -> Tuple[Optional[Dict[str, Any]], List[str],
            Optional[Dict[str, Any]], List[str]]:
     """解析引用并注入执行参数副本。
@@ -203,9 +192,7 @@ def _inject_vault_refs(
     def _release_claimed() -> None:
         if claim_ids:
             try:
-                from src.permission_center import runtime_gate
-
-                runtime_gate.release_claims(
+                vault_mod._approval_service().release_approval_claims(
                     claim_ids, agent_id=agent_id,
                     reason="vault_inject_failed")
             except Exception:  # noqa: BLE001 - 租约对账兜底恢复
@@ -217,16 +204,11 @@ def _inject_vault_refs(
         entry_id = ref["entry_id"]
         if entry_id not in fields_by_entry:
             try:
-                if claim:
-                    claimed = vault_mod.claim_entry_use(
-                        entry_id, agent_id, space_id=space_id,
-                        verify_agent_space=True)
-                    claim_ids.append(claimed["claim_id"])
-                    fields_by_entry[entry_id] = claimed["fields"]
-                else:
-                    fields_by_entry[entry_id] = \
-                        vault_mod.resolve_entry_fields_for_approved_use(
-                            entry_id, agent_id, space_id=space_id)
+                claimed = vault_mod.claim_entry_use(
+                    entry_id, agent_id, space_id=space_id,
+                    verify_agent_space=True)
+                claim_ids.append(claimed["claim_id"])
+                fields_by_entry[entry_id] = claimed["fields"]
             except PermissionError as exc:
                 _release_claimed()
                 code = str(exc)
@@ -246,8 +228,7 @@ def _inject_vault_refs(
                     "vault_unavailable", entry_id), []
         fields = fields_by_entry[entry_id]
         if ref["field"] not in fields:
-            # claim 路径字段竞态消失：release 全部认领不烧单；
-            # plain 路径批准已消费，诚实拒绝须重新审批。
+            # 字段竞态消失：release 全部认领不烧单。
             _release_claimed()
             return None, [], _forbidden(
                 "vault_field_not_found", entry_id), []
@@ -257,26 +238,33 @@ def _inject_vault_refs(
             secrets.append(value)
     return exec_args, secrets, None, claim_ids
 
-def prepare_vault_execution(
+def prepare_vault_execution_claimed(
     args: Any,
     *,
     agent_id: str = "",
     space_id: Optional[str] = None,
     tool_name: str = "",
 ) -> Tuple[Any, List[str], Optional[List[str]],
-           Optional[Dict[str, Any]]]:
-    """各执行面（ToolRouter / MCP adapter 等旁路）共用的解析入口。
+           Optional[Dict[str, Any]], List[str]]:
+    """旁路执行面（ToolRouter / MCP adapter）共用的 claim 解析入口。
 
-    返回 (exec_args, secret_values, sensitive_keys, error_result)：
-    flag 关或 args 无 vault_ref 时原样透传（exec_args 即原 args、
-    不解析不消费，行为与接通前一致）；引用非法或无员工身份时
-    fail-closed 返回 forbidden（不建审批——审批必须绑员工+条目）；
-    未批准返回 awaiting_approval（审批已建/复用，调用方暂停执行）；
-    已批准一次性消费并注入 SecretStr 副本，原 args 不变。
+    返回 (exec_args, secret_values, sensitive_keys, error_result,
+    claim_ids)：flag 关或 args 无 vault_ref 时原样透传（exec_args
+    即原 args、不解析不认领，claim_ids 空）；引用非法或无员工
+    身份 fail-closed 返回 forbidden（不建审批）；未批准返回
+    awaiting_approval（审批已建/复用，调用方暂停执行）；已批准
+    只 claim 认领并注入 SecretStr 副本，原 args 不变。
+
+    调用方义务（与聊天面同口径）：工具真正执行前调
+    ``finalize_vault_claims``（含锁/迁 Space 复核的
+    ``finalize_vault_execution``），False 绝不执行并 release；
+    执行前任一闸拒绝/竞态失败调 ``release_vault_claims`` 恢复
+    批准；执行返回后调 ``complete_vault_claims``。finalize 后
+    失败/崩溃 at-most-once，绝不 release 重跑。
     """
     if not vault_runtime_enabled() or not isinstance(args, dict) \
             or VAULT_REF_KEY not in args:
-        return args, [], None, None
+        return args, [], None, None, []
     try:
         refs = parse_vault_refs(args)
     except ValueError as exc:
@@ -285,9 +273,9 @@ def prepare_vault_execution(
             "status": "forbidden",
             "error": f"保险库引用非法，拒绝执行：{exc}",
             "code": "vault_ref_invalid",
-        }
+        }, []
     if not refs:
-        return args, [], None, None
+        return args, [], None, None, []
     agent = str(agent_id or "").strip()
     if not agent:
         return None, [], None, {
@@ -297,13 +285,120 @@ def prepare_vault_execution(
                      "无身份拒绝执行",
             "code": "vault_agent_required",
             "vault_entry_id": refs[0]["entry_id"],
-        }
-    exec_args, secrets, error = inject_vault_refs(
+        }, []
+    exec_args, secrets, error, claim_ids = inject_vault_refs_claimed(
         args, refs, agent_id=agent, space_id=space_id,
         tool_name=tool_name)
     if error is not None:
-        return None, [], None, error
-    return exec_args, secrets, [r["inject_as"] for r in refs], None
+        return None, [], None, error, []
+    return exec_args, secrets, [r["inject_as"] for r in refs], None, \
+        claim_ids
+
+
+def _claim_service():
+    from src.gateway import vault as vault_mod
+
+    return vault_mod._approval_service()
+
+
+def release_vault_claims(claim_ids: List[str], *,
+                         agent_id: str = "",
+                         reason: str = "") -> List[str]:
+    """补偿 release 一批 vault claim（批准恢复、重试复用同单）。
+
+    best-effort：失败只记类型日志，租约过期懒对账兜底恢复，
+    绝不因此把明文或异常文本带进日志。
+    """
+    ids = [c for c in (claim_ids or []) if c]
+    if not ids:
+        return []
+    try:
+        return list(_claim_service().release_approval_claims(
+            ids, agent_id=agent_id or None,
+            reason=reason or "vault_claim_released") or [])
+    except Exception as exc:  # noqa: BLE001 - 对账兜底
+        logger.warning(
+            "vault claim release failed agent=%s: %s",
+            agent_id, type(exc).__name__)
+        return []
+
+
+def complete_vault_claims(claim_ids: List[str], *,
+                          agent_id: str = "") -> None:
+    """执行返回后解除在途标记（finalize 后 at-most-once 收口）。"""
+    ids = [c for c in (claim_ids or []) if c]
+    if not ids:
+        return
+    try:
+        _claim_service().complete_approval_claims(
+            ids, agent_id=agent_id or None)
+    except Exception as exc:  # noqa: BLE001 - 在途标记过期自清
+        logger.warning(
+            "vault claim complete failed agent=%s: %s",
+            agent_id, type(exc).__name__)
+
+
+def finalize_vault_claims(claim_ids: List[str], *,
+                          agent_id: str = "") -> bool:
+    """执行前批量 finalize（单事务全有全无）；False 绝不执行。"""
+    ids = [c for c in (claim_ids or []) if c]
+    if not ids:
+        return True
+    try:
+        return bool(_claim_service().finalize_approval_claims(
+            ids, agent_id=agent_id or None))
+    except Exception as exc:  # noqa: BLE001 - fail-closed 不执行
+        logger.warning(
+            "vault claim finalize failed agent=%s: %s",
+            agent_id, type(exc).__name__)
+        return False
+
+
+def finalize_vault_execution(
+    claim_ids: List[str], *,
+    agent_id: str = "",
+    space_id: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    """执行前最后复核 + finalize：可执行返回 None，否则错误结果。
+
+    claim 后被锁/员工迁 Space（space_id 给定时与实际 Space
+    不等）/finalize 失败（租约过期已被对账恢复）一律 release
+    全部认领、批准恢复不烧单，调用方绝不执行；重试同一操作
+    复用原批准。错误结果绝不含明文。
+    """
+    ids = [c for c in (claim_ids or []) if c]
+    if not ids:
+        return None
+    locked = False
+    moved = False
+    try:
+        locked = vault_is_locked()
+        moved = space_id is not None and bool(agent_id) and \
+            current_agent_space(agent_id) != str(space_id or "")
+    except Exception as exc:  # noqa: BLE001 - 复核故障 fail-closed
+        logger.warning(
+            "vault pre-execute recheck failed agent=%s: %s",
+            agent_id, type(exc).__name__)
+        release_vault_claims(ids, agent_id=agent_id,
+                             reason="vault_recheck_failed")
+        return _forbidden("vault_unavailable", "")
+    if locked or moved:
+        release_vault_claims(ids, agent_id=agent_id,
+                             reason="vault_recheck_failed")
+        code = "vault_locked" if locked else "vault_space_moved"
+        return _forbidden(code, "")
+    if not finalize_vault_claims(ids, agent_id=agent_id):
+        release_vault_claims(ids, agent_id=agent_id,
+                             reason="vault_claim_finalize_failed")
+        return {
+            "success": False,
+            "status": "awaiting_approval",
+            "code": "approval_claim_expired",
+            "error": ("保险库审批认领已过期并恢复，工具未执行；"
+                      "重试同一操作即可复用原批准。"),
+            "claim_released": True,
+        }
+    return None
 
 
 def preflight_vault_execution(
