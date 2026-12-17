@@ -31,6 +31,17 @@
   status/enabled/approval——blocked 仍不可批、已拒绝不复活、
   未批准不生效。合并写失败 fail-open，不占限频额度。同源同
   证据沿用既有去重/限频口径，不在此合并。
+* 改写同证据 linking（无 goal_id 关联、证据被改写措辞时精确
+  指纹必然不同）：证据另算字符 3-gram shingle 指纹集落盘
+  （review_evidence_shingles，只存哈希不存原文，调用方伪造的
+  shingle 一律丢弃）；新证据与既有草稿 shingle 共享 ≥10 且
+  较小集合包含率 ≥0.55 且 Jaccard ≥0.22 时判同证据合并一份
+  （跨源与同源不同来源 id 均适用）。阈值从严：只共享一条
+  泛化错误、同题不同事（周/季、抽查/逐笔）实测包含率
+  ≤0.44 不误合并；同义词大改的深度改写仍可能漏合并，由
+  限频封顶兜底，不为凑合并放宽阈值。旧草稿无 shingle
+  落盘时不从正文反推（正文含全草稿共享套话会误合并），
+  linking 只对本版后产出的草稿生效。
 * 限频按落盘 metadata ``auto_produced_at`` 计数（重启不丢）：
   每提交者默认 3/小时、全局默认 10/小时，env 可调并钳制。
 * blocked（D 级/风险命中）照进待审队列标 blocked、不建审批卡
@@ -89,6 +100,13 @@ _RATE_WINDOW_SECONDS = 3600
 _MIN_EVIDENCE_CHARS = 12
 _MAX_FINGERPRINTS = 40
 _MAX_MERGED_SOURCES = 10
+#: 改写 linking：字符 3-gram shingle（中英通用，语序调整/标点
+#: 变化只损失边界 shingle）；阈值见模块 docstring 实测口径。
+_SHINGLE_N = 3
+_MAX_SHINGLES = 240
+_SHINGLE_MIN_SHARED = 10
+_SHINGLE_MIN_CONTAINMENT = 0.55
+_SHINGLE_MIN_JACCARD = 0.22
 _NON_WORD_RE = re.compile(r"[^\w]+", re.UNICODE)
 
 _LOCK = threading.Lock()
@@ -128,20 +146,24 @@ def _source_key(event_type: str, source_id: str) -> str:
     ).hexdigest()[:24]
 
 
+def _normalize_evidence(text: Any) -> str:
+    normalized = _NON_WORD_RE.sub("", str(text or "").casefold())
+    return normalized.replace("_", "")
+
+
 def evidence_fingerprints(texts: Any) -> List[str]:
     """原始证据载荷 → 归一化指纹列表（去重保序，短泛化文本不入）。
 
     归一化：casefold + 去全部空白/标点——同一证据在目标复盘
     （评估摘要/子任务 result）与工作流复盘（步骤 summary）里
     标点/空格差异不影响命中；改写过的文本指纹不同，靠关联源
-    id（goal_id）那一路兜底。
+    id（goal_id）或 shingle linking（evidence_shingles）兜底。
     """
     fingerprints: List[str] = []
     if not isinstance(texts, (list, tuple)):
         return fingerprints
     for text in texts:
-        normalized = _NON_WORD_RE.sub("", str(text or "").casefold())
-        normalized = normalized.replace("_", "")
+        normalized = _normalize_evidence(text)
         if len(normalized) < _MIN_EVIDENCE_CHARS:
             continue
         fingerprint = hashlib.sha256(
@@ -151,6 +173,54 @@ def evidence_fingerprints(texts: Any) -> List[str]:
         if len(fingerprints) >= _MAX_FINGERPRINTS:
             break
     return fingerprints
+
+
+def evidence_shingles(texts: Any) -> List[str]:
+    """原始证据载荷 → 字符 3-gram shingle 哈希集（改写 linking）。
+
+    与精确指纹同一归一化、同一短文本门槛；只存哈希不存原文。
+    改写（语序调整/增删虚词/标点变化）保留大部分 shingle，
+    同义词大改则保留率低——阈值从严，宁漏合并靠限频兜底，
+    不误合并不同工作。
+    """
+    shingles: List[str] = []
+    seen = set()
+    if not isinstance(texts, (list, tuple)):
+        return shingles
+    for text in texts:
+        normalized = _normalize_evidence(text)
+        if len(normalized) < _MIN_EVIDENCE_CHARS:
+            continue
+        for index in range(len(normalized) - _SHINGLE_N + 1):
+            gram = normalized[index:index + _SHINGLE_N]
+            hashed = hashlib.sha256(
+                gram.encode("utf-8")).hexdigest()[:16]
+            if hashed not in seen:
+                seen.add(hashed)
+                shingles.append(hashed)
+                if len(shingles) >= _MAX_SHINGLES:
+                    return shingles
+    return shingles
+
+
+def _shingle_similarity(
+    mine: List[str], prior: List[str],
+) -> Any:
+    """(shared, containment, jaccard)；任一为空返回 (0, 0.0, 0.0)。"""
+    mine_set, prior_set = set(mine), set(prior)
+    if not mine_set or not prior_set:
+        return 0, 0.0, 0.0
+    shared = len(mine_set & prior_set)
+    containment = shared / min(len(mine_set), len(prior_set))
+    jaccard = shared / len(mine_set | prior_set)
+    return shared, containment, jaccard
+
+
+def _is_rewrite_match(shared: int, containment: float,
+                      jaccard: float) -> bool:
+    return (shared >= _SHINGLE_MIN_SHARED
+            and containment >= _SHINGLE_MIN_CONTAINMENT
+            and jaccard >= _SHINGLE_MIN_JACCARD)
 
 
 def _evidence_key(fingerprints: List[str]) -> str:
@@ -176,6 +246,16 @@ def _prior_kind(metadata: Dict[str, Any]) -> str:
                 str(metadata.get("auto_event") or ""), ""))
 
 
+def _clean_shingle_list(values: Any) -> List[str]:
+    cleaned: List[str] = []
+    if isinstance(values, (list, tuple)):
+        for value in values:
+            text = str(value or "").strip()
+            if text and text not in cleaned:
+                cleaned.append(text)
+    return cleaned[:_MAX_SHINGLES]
+
+
 def _merge_cross_source(
     store: Any,
     record: Dict[str, Any],
@@ -186,6 +266,9 @@ def _merge_cross_source(
     occurred_at: str,
     fingerprints: List[str],
     linked_ids: List[str],
+    shingles: Optional[List[str]] = None,
+    match: str = "",
+    similarity: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """把第二来源并入既有草稿 metadata；fail-open，绝不改审核态。
 
@@ -203,7 +286,10 @@ def _merge_cross_source(
         "outcome": outcome,
         "occurred_at": occurred_at,
         "evidence_key": _evidence_key(fingerprints),
+        "match": match,
     }
+    if similarity:
+        entry["similarity"] = similarity
     if not any(m.get("kind") == this_kind
                and m.get("source_id") == source_id for m in merged):
         merged.append(entry)
@@ -214,11 +300,16 @@ def _merge_cross_source(
     prior_linked = _clean_id_list(metadata.get("review_linked_source_ids"))
     union_linked = _clean_id_list([*prior_linked, *linked_ids,
                                    *([source_id] if source_id else [])])
+    prior_shingles = _clean_shingle_list(
+        metadata.get("review_evidence_shingles"))
+    union_shingles = _clean_shingle_list(
+        [*prior_shingles, *(shingles or [])])
     updates = {
         "review_merged_sources": merged,
         "review_evidence_fingerprints": union_fps,
         "review_evidence_key": _evidence_key(union_fps),
         "review_linked_source_ids": union_linked,
+        "review_evidence_shingles": union_shingles,
     }
     try:
         updated = store.set_metadata(str(record.get("id") or ""), updates)
@@ -311,8 +402,10 @@ def on_skill_draft_event(
         evidence_texts = extra.pop("review_evidence_texts", None)
         extra.pop("review_evidence_fingerprints", None)
         extra.pop("review_evidence_key", None)
+        extra.pop("review_evidence_shingles", None)
         extra.pop("review_merged_sources", None)
         fingerprints = evidence_fingerprints(evidence_texts)
+        shingles = evidence_shingles(evidence_texts)
         linked_ids = _clean_id_list(extra.get("review_linked_source_ids"))
         if linked_ids:
             extra["review_linked_source_ids"] = linked_ids
@@ -321,6 +414,8 @@ def on_skill_draft_event(
         if fingerprints:
             extra["review_evidence_fingerprints"] = fingerprints
             extra["review_evidence_key"] = _evidence_key(fingerprints)
+        if shingles:
+            extra["review_evidence_shingles"] = shingles
         this_kind = (str(extra.get("review_source_kind") or "")
                      or _SOURCE_KIND_BY_EVENT.get(event, ""))
 
@@ -345,12 +440,16 @@ def on_skill_draft_event(
                             f"{metadata.get('auto_event')}",
                             record,
                         )
-                # 跨源合并：不同来源种类 + （关联源 id 相交 或 证据
-                # 指纹共享过半）= 同一份工作的两份复盘，只留一份，
+                # 同证据合并：关联源 id 相交、证据精确指纹共享过半，
+                # 或改写 shingle 相似达阈值（无 goal_id、措辞改写
+                # 时靠这一路）= 同一份工作的两份复盘，只留一份，
                 # 第二来源并入既有草稿（不改审核态、不占限频）。
-                if (this_kind and prior_kind and prior_kind != this_kind
-                        and metadata.get("status")
-                        in ("draft", "rejected", "approved", "blocked")):
+                # 跨源与同源不同来源 id 均适用；同一来源已在上面
+                # 去重。无证据载荷的事件三路皆空，不会误合并。
+                if (metadata.get("status")
+                        in ("draft", "rejected", "approved", "blocked")
+                        and (linked_ids or source_id
+                             or fingerprints or shingles)):
                     prior_ids = {
                         str(metadata.get("auto_source_id") or ""),
                         str(metadata.get("review_source_id") or ""),
@@ -363,9 +462,12 @@ def on_skill_draft_event(
                                   or [])
                         if isinstance(m, dict)
                     } - {""}
+                    # 关联 id 一路只认已知来源种类（防不同 id 命名
+                    # 空间偶然撞值）；指纹/shingle 一路靠证据本身。
                     linked_hit = bool(
-                        (set(linked_ids) & (prior_ids | prior_linked))
-                        or (({source_id} - {""}) & prior_linked))
+                        this_kind and prior_kind and (
+                            (set(linked_ids) & (prior_ids | prior_linked))
+                            or (({source_id} - {""}) & prior_linked)))
                     prior_fps = set(_clean_id_list(
                         metadata.get("review_evidence_fingerprints")))
                     shared = len(set(fingerprints) & prior_fps)
@@ -377,7 +479,25 @@ def on_skill_draft_event(
                         and (shared >= 2
                              or shared == min(len(fingerprints),
                                               len(prior_fps))))
-                    if linked_hit or fingerprint_hit:
+                    # 改写 linking：精确指纹不同、无关联 id 时，
+                    # shingle 相似达从严阈值判同证据（见 docstring）。
+                    prior_shingles = _clean_shingle_list(
+                        metadata.get("review_evidence_shingles"))
+                    (shingle_shared, containment,
+                     jaccard) = _shingle_similarity(
+                         shingles, prior_shingles)
+                    shingle_hit = _is_rewrite_match(
+                        shingle_shared, containment, jaccard)
+                    if linked_hit or fingerprint_hit or shingle_hit:
+                        match = ("linked_source" if linked_hit else
+                                 "evidence_fingerprint"
+                                 if fingerprint_hit else
+                                 "evidence_rewrite_shingle")
+                        similarity = {
+                            "shared_shingles": shingle_shared,
+                            "containment": round(containment, 3),
+                            "jaccard": round(jaccard, 3),
+                        }
                         merged_record = _merge_cross_source(
                             store, record,
                             this_kind=this_kind,
@@ -388,6 +508,9 @@ def on_skill_draft_event(
                                 extra.get("review_occurred_at") or ""),
                             fingerprints=fingerprints,
                             linked_ids=linked_ids,
+                            shingles=shingles,
+                            match=match,
+                            similarity=similarity,
                         )
                         _audit({
                             "event":
@@ -398,18 +521,21 @@ def on_skill_draft_event(
                             "source_id": source_id,
                             "review_source_kind": this_kind,
                             "merged_into_kind": prior_kind,
-                            "match": ("linked_source" if linked_hit
-                                      else "evidence_fingerprint"),
+                            "match": match,
                             "shared_fingerprints": shared,
+                            **similarity,
                         })
                         result = _outcome(
                             "deduped",
-                            "cross-source same evidence merged into "
-                            f"{prior_kind} draft",
+                            "same evidence merged into "
+                            f"{prior_kind or 'existing'} draft "
+                            f"via {match}",
                             merged_record,
                         )
                         result["merged"] = True
                         result["merged_into_kind"] = prior_kind
+                        result["match"] = match
+                        result["similarity"] = similarity
                         return result
                 same = (
                     str(metadata.get("slug") or "") == draft["slug"]
@@ -510,5 +636,6 @@ __all__ = [
     "MAX_PER_HOUR_ENV",
     "auto_enabled",
     "evidence_fingerprints",
+    "evidence_shingles",
     "on_skill_draft_event",
 ]
