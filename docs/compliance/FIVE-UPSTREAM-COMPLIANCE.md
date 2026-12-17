@@ -130,12 +130,12 @@ reuse Nous Research's registered client credentials.
 - License/NOTICE unchanged; no new dependencies.
 ````
 
-#### `src/integrations/hermes/SBOM-hermes.json` (md5 `ed9e7ae878e84f09553fd6e80c0c241f`, 3183 bytes, verbatim)
+#### `src/integrations/hermes/SBOM-hermes.json` (md5 `14b8e8f8a75e0713fb5fc07b25d06fbc`, 4430 bytes, verbatim)
 
 ````json
 {
   "sbom_entry": "jarvis-f-hermes-first-batch",
-  "note": "Per-module SBOM registration for F-line integration review; merge into the generated CycloneDX SBOM (docs/compliance/sbom-cyclonedx.json) at integration time, do not hand-edit generated inventories.",
+  "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",
   "upstream": {
     "project": "Hermes Agent",
     "repository": "NousResearch/hermes-agent",
@@ -156,7 +156,11 @@ reuse Nous Research's registered client credentials.
       "feature_flag": "JARVIS_HERMES_MEMORY_ENABLED (default off)",
       "dependencies_introduced": [],
       "vendored_or_third_party": [],
-      "modifications": "Scopes keyed by employee_id/project_id; in-memory store, no HERMES_HOME file I/O; approval staging with pinned matched entry; frozen snapshot; over-limit rejection without silent pruning. Content scan wired (feature/f-soak) into account-memory write/patch responses as advisory finding, flag default off; store itself unwired."
+      "modifications": "Scopes keyed by employee_id/project_id; in-memory store, no HERMES_HOME file I/O; approval staging with pinned matched entry; frozen snapshot; over-limit rejection without silent pruning. Content scan wired (feature/f-soak) into account-memory write/patch responses as advisory finding, flag default off; store itself unwired.",
+      "wired_into": [
+        "src/gateway/account_memory.py"
+      ],
+      "wiring_status": "partially-wired: content scan advisory in account-memory write/patch responses (flag default off, fail-open); bounded store itself unwired"
     },
     {
       "jarvis_path": "src/integrations/hermes/skill_draft.py",
@@ -167,7 +171,13 @@ reuse Nous Research's registered client credentials.
       "feature_flag": "JARVIS_HERMES_SKILL_DRAFT_ENABLED (default off; gates create_skill_draft + install-preview advisory scan only). Draft-chain validation runs by default under JARVIS_SKILL_DRAFT_CHAIN_ENABLED (default on; explicit 0/false/no/off is the chain rollback)",
       "dependencies_introduced": [],
       "vendored_or_third_party": [],
-      "modifications": "Draft-only validation and risk scan; no skills-directory writes; no self-enablement; immutable IDs. Risk scan wired (feature/f-wire) into skill install preview as advisory findings, Hermes flag default off. Parse/scan validation also wired into the F-line draft chain (src/gateway/skill_draft_chain.py), default ON via JARVIS_SKILL_DRAFT_CHAIN_ENABLED, called directly without the Hermes flag; chain rollback = JARVIS_SKILL_DRAFT_CHAIN_ENABLED=0."
+      "modifications": "Draft-only validation and risk scan; no skills-directory writes; no self-enablement; immutable IDs. Risk scan wired (feature/f-wire) into skill install preview as advisory findings, Hermes flag default off. Parse/scan validation also wired into the F-line draft chain (src/gateway/skill_draft_chain.py), default ON via JARVIS_SKILL_DRAFT_CHAIN_ENABLED, called directly without the Hermes flag; chain rollback = JARVIS_SKILL_DRAFT_CHAIN_ENABLED=0. Also POST /learn/drafts parse (src/gateway/skills.py); see wiring_status.",
+      "wired_into": [
+        "src/gateway/skill_packages.py",
+        "src/gateway/skill_draft_chain.py",
+        "src/gateway/skills.py"
+      ],
+      "wiring_status": "wired: (1) skill install preview risk scan in skill_packages.py (flag JARVIS_HERMES_SKILL_DRAFT_ENABLED default off, advisory, fail-open); (2) skill-draft chain validation parse+scan in skill_draft_chain.py validate_draft (gated by JARVIS_SKILL_DRAFT_CHAIN_ENABLED default on, not by the Hermes flag; module fault fail-open); (3) POST /learn/drafts frontmatter parse in skills.py (unconditional in endpoint, format errors fall through to chain validation). Draft creation/approval helpers in this module remain unwired."
     },
     {
       "jarvis_path": "src/integrations/hermes/text_sanitize.py",
@@ -182,7 +192,11 @@ reuse Nous Research's registered client credentials.
       "feature_flag": "JARVIS_HERMES_TEXT_SANITIZE_ENABLED (default off)",
       "dependencies_introduced": [],
       "vendored_or_third_party": [],
-      "modifications": "Code-level rewrite (not verbatim, no upstream code executed); flag-gated default off, wired (feature/f-wire) into bot-terminal subprocess output, soak-hardened (feature/f-soak: TAG/bidi stripping composed in, fail-open on port error); Unicode-TAG behaviour credited upstream to block/goose#10746, credit retained."
+      "modifications": "Code-level rewrite (not verbatim, no upstream code executed); flag-gated default off, wired (feature/f-wire) into bot-terminal subprocess output, soak-hardened (feature/f-soak: TAG/bidi stripping composed in, fail-open on port error); Unicode-TAG behaviour credited upstream to block/goose#10746, credit retained.",
+      "wired_into": [
+        "src/ai/desktop_control/terminal.py"
+      ],
+      "wiring_status": "wired: bot-terminal subprocess output (flag default off, fail-open)"
     }
   ]
 }
@@ -332,7 +346,7 @@ SOFTWARE.
   flag still default OFF.
 ````
 
-#### `src/integrations/openclaw/SBOM-openclaw.json` (md5 `9a395724819ac19e5a05e6bcbc726c9a`, 2798 bytes, verbatim)
+#### `src/integrations/openclaw/SBOM-openclaw.json` (md5 `f7558ffb296d0242832f96d375e6ee15`, 3009 bytes, verbatim)
 
 ````json
 {
@@ -346,7 +360,9 @@ SOFTWARE.
       "upstream_paths": [
         "multi-channel inbound/outbound abstraction and session routing, as registered in F-line preparation docs"
       ],
-      "vendored_or_third_party": []
+      "vendored_or_third_party": [],
+      "wired_into": null,
+      "wiring_status": "unwired"
     },
     {
       "dependencies_introduced": [],
@@ -359,7 +375,11 @@ SOFTWARE.
       "upstream_paths": [
         "packages/normalization-core/src/balanced-json.ts"
       ],
-      "vendored_or_third_party": []
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/planner/parser.py"
+      ],
+      "wiring_status": "wired: planner LLM-output parser (flag default off, fail-open to regex path)"
     },
     {
       "dependencies_introduced": [],
@@ -372,10 +392,12 @@ SOFTWARE.
       "upstream_paths": [
         "packages/normalization-core/src/utf16-slice.ts"
       ],
-      "vendored_or_third_party": []
+      "vendored_or_third_party": [],
+      "wired_into": null,
+      "wiring_status": "unwired"
     }
   ],
-  "note": "Per-module SBOM registration for F-line integration review; merge into the generated CycloneDX SBOM (docs/compliance/sbom-cyclonedx.json) at integration time, do not hand-edit generated inventories. First module design port; second module code-level rewrite from plain-text reading (not checked out/executed/imported), license text bundled verbatim.",
+  "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",
   "sbom_entry": "jarvis-f-openclaw-first-module",
   "upstream": {
     "commit": "66c4daa",
@@ -519,7 +541,7 @@ in this package.
   against upstream this batch).
 ````
 
-#### `src/integrations/openmausbot/SBOM-openmausbot.json` (md5 `e41439bde2ca5debc3dc7569bcda47b2`, 4119 bytes, verbatim)
+#### `src/integrations/openmausbot/SBOM-openmausbot.json` (md5 `779017f749c789fc4158206e72146116`, 4057 bytes, verbatim)
 
 ````json
 {
@@ -537,7 +559,10 @@ in this package.
         "DESIGN.md creation flow (New bot + /setup interview), as registered in F-line preparation docs"
       ],
       "vendored_or_third_party": [],
-      "wired_into": "src/gateway/workbench.py POST /v1/workbench/bots/creation-drafts (+confirm/discard)"
+      "wired_into": [
+        "src/gateway/workbench.py"
+      ],
+      "wiring_status": "wired: workbench Bot creation draft/confirm/discard endpoints (flag default on)"
     },
     {
       "dependencies_introduced": [],
@@ -552,7 +577,10 @@ in this package.
         "src/lib/adaptive-poll.ts"
       ],
       "vendored_or_third_party": [],
-      "wired_into": "src/ai/preview_server.py PreviewServerManager idle watchdog"
+      "wired_into": [
+        "src/ai/preview_server.py"
+      ],
+      "wiring_status": "wired: preview-server idle watchdog (flag default on, explicit off restores legacy loop)"
     },
     {
       "dependencies_introduced": [],
@@ -567,10 +595,11 @@ in this package.
         "src/lib/admin-scope.ts"
       ],
       "vendored_or_third_party": [],
-      "wired_into": null
+      "wired_into": null,
+      "wiring_status": "unwired"
     }
   ],
-  "note": "Per-module SBOM registration for F-line integration review; merge into the generated CycloneDX SBOM (docs/compliance/sbom-cyclonedx.json) at integration time, do not hand-edit generated inventories. creation_draft design port wired into workbench Bot creation draft/confirm endpoints and adaptive_poll code-level rewrite wired into preview idle watchdog (both flags default ON, feature/openmaus-wire); admin_scope remains unwired default OFF. License text bundled verbatim; upstream enterprise/ never checked out, read, or copied.",
+  "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",
   "sbom_entry": "jarvis-f-openmausbot-first-module",
   "upstream": {
     "commit": "a6a2b8b",
@@ -1044,7 +1073,7 @@ SOFTWARE.
   unsafe-handle verdict still fails closed. Flag still default OFF.
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `04d04aa8c74461133dfde06472a8a54b`, 2332 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `c0a8be1e1582e2f27dc6ff44318898f3`, 2653 bytes, verbatim)
 
 ````json
 {
@@ -1060,25 +1089,31 @@ SOFTWARE.
         "packages/shared/src/validators/budget.ts",
         "packages/shared/src/constants.ts"
       ],
-      "vendored_or_third_party": []
+      "vendored_or_third_party": [],
+      "wired_into": null,
+      "wiring_status": "unwired"
     },
     {
+      "dependencies_introduced": [],
+      "feature_flag": "JARVIS_PAPERCLIP_ACCOUNT_HANDLE_ENABLED (default off)",
       "jarvis_path": "src/integrations/paperclip/account_handle.py",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "TypeScript-to-Python code-level rewrite (not verbatim, no upstream code executed); flag-gated default off, wired (feature/f-wire) into Model Hub account handling (advisory handle + insert guard); secret-validator module not ported, only its semantic constraint carried.",
       "upstream_paths": [
         "packages/shared/src/account-handle.ts"
       ],
       "upstream_tests": [
         "packages/shared/src/account-handle.test.ts"
       ],
-      "license": "MIT",
-      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
-      "feature_flag": "JARVIS_PAPERCLIP_ACCOUNT_HANDLE_ENABLED (default off)",
-      "dependencies_introduced": [],
       "vendored_or_third_party": [],
-      "modifications": "TypeScript-to-Python code-level rewrite (not verbatim, no upstream code executed); flag-gated default off, wired (feature/f-wire) into Model Hub account handling (advisory handle + insert guard); secret-validator module not ported, only its semantic constraint carried."
+      "wired_into": [
+        "src/model_hub/service.py"
+      ],
+      "wiring_status": "wired: Model Hub account handling, advisory handle + insert guard (flag default off, fail-open)"
     }
   ],
-  "note": "Per-module SBOM registration for F-line integration review; merge into the generated CycloneDX SBOM (docs/compliance/sbom-cyclonedx.json) at integration time, do not hand-edit generated inventories.",
+  "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",
   "sbom_entry": "jarvis-f-paperclip-first-module",
   "upstream": {
     "commit": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
@@ -1221,7 +1256,7 @@ section 4(d) so it travels with any future redistribution.
   LICENSE.txt / NOTICE.txt unchanged verbatim copies.
 ````
 
-#### `src/integrations/rakazo/SBOM-rakazo.json` (md5 `6517696abd573b421663235a883797b5`, 3506 bytes, verbatim)
+#### `src/integrations/rakazo/SBOM-rakazo.json` (md5 `b24336fa466c2b253c309dd5714b6358`, 3803 bytes, verbatim)
 
 ````json
 {
@@ -1239,7 +1274,9 @@ section 4(d) so it travels with any future redistribution.
         "shell/chat/chat-column.tsx",
         "pages/shell/resizable-side-panel.tsx"
       ],
-      "vendored_or_third_party": []
+      "vendored_or_third_party": [],
+      "wired_into": null,
+      "wiring_status": "unwired"
     },
     {
       "dependencies_introduced": [],
@@ -1257,7 +1294,8 @@ section 4(d) so it travels with any future redistribution.
       "wired_into": [
         "src/company_space/email_policy.py",
         "src/gateway/company_space_api.py"
-      ]
+      ],
+      "wiring_status": "wired: POST /v1/companies/{company_id}/member-email/check via email_policy.py (flag default on, advisory, fail-open)"
     },
     {
       "dependencies_introduced": [],
@@ -1275,10 +1313,11 @@ section 4(d) so it travels with any future redistribution.
       "wired_into": [
         "src/company_space/email_policy.py",
         "src/gateway/company_space_api.py"
-      ]
+      ],
+      "wiring_status": "wired: POST /v1/companies/{company_id}/allowed-domains/validate and member-email/check via email_policy.py (flag default on, advisory, fail-open)"
     }
   ],
-  "note": "Per-module SBOM registration for F-line integration review; merge into the generated CycloneDX SBOM (docs/compliance/sbom-cyclonedx.json) at integration time, do not hand-edit generated inventories. First module design port; second module code-level rewrite from plain-text reading (not checked out/executed/imported), license text bundled verbatim.",
+  "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",
   "sbom_entry": "jarvis-f-rakazo-first-module",
   "upstream": {
     "commit": "1cf4ae3",
