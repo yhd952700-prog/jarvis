@@ -180,7 +180,7 @@ def test_vapid_authorization_both_backends_same_key():
         head_b64, claims_b64, sig_b64 = token.split(".")
         claims = json.loads(decode(claims_b64))
         assert claims["aud"] == "https://push.example.com"
-        assert claims["sub"] == webpush.VAPID_SUBJECT
+        assert claims["sub"] == webpush.vapid_subject()
         raw_sig = decode(sig_b64)
         r, s = int.from_bytes(raw_sig[:32], "big"), int.from_bytes(raw_sig[32:], "big")
         public.verify(
@@ -219,3 +219,33 @@ def test_legacy_backend_flag_send_flow(monkeypatch):
 def test_unknown_backend_value_falls_back_to_default(monkeypatch):
     monkeypatch.setenv(webpush.BACKEND_ENV, "bogus-backend")
     assert webpush.push_backend() == webpush.BACKEND_PYWEBPUSH
+
+
+def test_vapid_subject_default_is_generic_placeholder(monkeypatch):
+    """未设 env：sub 是通用占位，仓库不带真实联系邮箱。"""
+    monkeypatch.delenv(webpush.VAPID_SUBJECT_ENV, raising=False)
+    assert webpush.vapid_subject() == webpush.DEFAULT_VAPID_SUBJECT
+    assert webpush.DEFAULT_VAPID_SUBJECT == "mailto:jarvis@example.com"
+
+
+def test_vapid_subject_env_injection(monkeypatch):
+    """env 注入：裸邮箱补 mailto:，完整 URI 原样，不合法回占位。"""
+    monkeypatch.setenv(webpush.VAPID_SUBJECT_ENV, "ops@example.org")
+    assert webpush.vapid_subject() == "mailto:ops@example.org"
+    monkeypatch.setenv(webpush.VAPID_SUBJECT_ENV, "mailto:ops@example.org")
+    assert webpush.vapid_subject() == "mailto:ops@example.org"
+    monkeypatch.setenv(webpush.VAPID_SUBJECT_ENV, "https://example.org/contact")
+    assert webpush.vapid_subject() == "https://example.org/contact"
+    monkeypatch.setenv(webpush.VAPID_SUBJECT_ENV, "not a uri")
+    assert webpush.vapid_subject() == webpush.DEFAULT_VAPID_SUBJECT
+
+
+def test_vapid_jwt_carries_env_subject(monkeypatch):
+    """env 设的联系方式真的进 JWT sub（legacy 路径可解码核对）。"""
+    monkeypatch.setenv(webpush.VAPID_SUBJECT_ENV, "ops@example.org")
+    token = webpush._vapid_jwt_legacy("https://push.example.com")
+    claims_b64 = token.split(".")[1]
+    claims = json.loads(
+        base64.urlsafe_b64decode(claims_b64 + "=" * (-len(claims_b64) % 4))
+    )
+    assert claims["sub"] == "mailto:ops@example.org"

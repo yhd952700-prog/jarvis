@@ -26,8 +26,10 @@ V7 生命周期：`inspect` 预览 → `install` 安装（默认未启用）→
   只接 OEM 询盘；防晒特证未验不可报价；唇油为备用款。
 - 网站结构（MEMORY.md:28）：30 前台展示帖 + 24 定价 SKU +
   长尾页；主图 1920x1280（3:2）。
-- 文案只用英文；统一联系方式 WhatsApp +852 9871 8421 /
-  info@liuhaoglobal.com / liuhaoglobal.com（MEMORY.md:16/18/19/64）。
+- 文案只用英文；统一联系方式（WhatsApp 号 / 邮箱 / 网站）不写死在
+  仓库里，由环境变量 `JARVIS_TRADE_WHATSAPP` / `JARVIS_TRADE_EMAIL` /
+  `JARVIS_TRADE_SITE` 注入（未设时文案用占位符）；网站域名见
+  MEMORY.md:16/18/19/64。
 
 ## 红线（每件都写死在脚本里）
 
