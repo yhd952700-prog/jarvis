@@ -15,10 +15,10 @@
   员工：映射表已备好，但无归属事件一律丢弃并计数，绝不猜员工。
   上游补上 agent_id/bot_id 后同一映射自动生效。
 - a2a PushHub 事件里 bot.status 带 bot_id（src/gateway/a2b.py
-  set_bot_status），是当前唯一可归属到员工的真实状态源，已接入。
-  task.lifecycle 仅部分发出点带 bot_id；approval.changed 发出点
-  （a2b delegate_subtask / emit_approval_event）不带 bot_id，
-  无归属时丢弃计数。
+  set_bot_status），已接入。task.lifecycle 部分发出点带 bot_id；
+  delegate pending approval.changed 带 bot_id=from_bot，
+  workflow 审批决定/过期按 run inputs 归属发解除事件
+  （mascot-producers），无归属时丢弃计数。
 W1+E 集成对齐（2026-12-16）后真实发出点：
 - 聊天 thinking/working/completed/error：JarvisAssistant.chat /
   chat_stream / _generate_with_tools（agent_id = 本轮 bot_row.id，
@@ -31,8 +31,11 @@ W1+E 集成对齐（2026-12-16）后真实发出点：
   Agent.pause/resume、gateway.a3m pause_bot；
 - offline：Agent.stop/recover；
 - awaiting_approval：审批请求创建/批准/驳回。
-仍未接入：内核 EventBus 事件的 agent 归属（发出点 data 仍无
-agent_id，无归属丢弃计数）。
+内核 EventBus 归属（mascot-producers）：goal/task/action 事件带
+agent_id/task_id/run_id（确证 avatar bot.id 或 agent_claimed
+真指派；合成占位不带）。仍未接入：无 pinned 的默认池 goal、
+lcore action_failed、MCP 旁路工具、模型纯文本提问、模型/设备
+断连检测——均无归属丢弃计数或不检测，不冒充。
 """
 
 from __future__ import annotations
@@ -205,8 +208,10 @@ SOURCE_STATUS: List[Dict[str, Any]] = [
         "source": "gateway.a2b task.lifecycle / approval.changed (a2a PushHub)",
         "events": ["task.lifecycle", "approval.changed"],
         "status": "partial",
-        "note": "映射已备；仅带 bot_id/agent_id 的事件可归属，"
-        "现有 approval.changed 发出点不带 bot_id，无归属丢弃计数。",
+        "note": "delegate pending approval.changed 带 bot_id=from_bot、"
+        "waiting_human/waiting_material/taken_over 带 bot_id（调用方"
+        "传了才有）；emit_task_event/emit_approval_event 支持 bot_id/"
+        "task_id/run_id 参数但暂无调用方。无归属丢弃计数，不猜。",
     },
     {
         "source": "kernels.execution / ai.lcore / workflow.engine (EventBus)",
@@ -220,9 +225,18 @@ SOURCE_STATUS: List[Dict[str, Any]] = [
             "workflow.run.cancelled",
         ],
         "status": "partial",
-        "note": "映射已备并已订阅 EventBus；但现有发出点 data 无 "
-        "agent_id/bot_id，无法归属员工，无归属丢弃计数。"
-        "上游补 agent_id 后自动生效。",
+        "note": "mascot-producers 接通：kernel 事件带 agent_id/"
+        "employee_id/task_id/run_id——goal 级用派活方确证的 "
+        "avatar_agent_id（bot.id，ai_management 唯一命中解析/"
+        "a3m 直传）或 pinned_agent，任务/动作级只认 agent_claimed "
+        "真指派，合成占位 id 不带归属丢弃计数。planning="
+        "goal_decomposed、thinking=execution_started/task_started、"
+        "working=plan_created、tool_running=action_started、"
+        "queued=task_queued、completed/error=task/execution 终态、"
+        "idle=execution_cancelled。无 pinned/无确证 bot 的 goal "
+        "仍无归属（默认管家池任务不冒充某员工）。lcore "
+        "action_failed 与 workflow 节点审批（inputs 无 from_bot/"
+        "bot_id 时）仍无归属。",
     },
     {
         "source": "chat runtime (ai.jarvis JarvisAssistant)",
@@ -233,11 +247,13 @@ SOURCE_STATUS: List[Dict[str, Any]] = [
         "agent_id 为本轮 bot_row.id，无 Bot 会话为固定 jarvis。",
     },
     {
-        "source": "tool execution (ai.jarvis _execute_tool)",
-        "events": ["tool.start", "tool.end", "tool.error"],
+        "source": "tool execution (ai.jarvis _execute_tool + kernel action)",
+        "events": ["tool.start", "tool.end", "tool.error",
+                   "action_started", "action_completed", "action_failed"],
         "status": "connected",
-        "note": "W1 接通：聊天工具分发入口开始/结束/失败真实发出，"
-        "带 agent_id；kernel ToolRouter/MCP 等旁路执行面未覆盖。",
+        "note": "聊天工具分发 + kernel 能力真分发（action_started "
+        "在 scope 闸后、执行器调用前）双路，带 agent_id/task_id/"
+        "run_id。MCP 等其它旁路执行面未覆盖，不冒充。",
     },
     {
         "source": "permission_center pause/approval",
@@ -248,6 +264,19 @@ SOURCE_STATUS: List[Dict[str, Any]] = [
         "note": "W1 接通：set_paused 与审批请求创建/决定真实发出。",
     },
     {
+        "source": "workflow approval decided/expired (workflow.engine)",
+        "events": ["workflow.approval.requested",
+                   "workflow.approval.decided",
+                   "workflow.approval.expired"],
+        "status": "partial",
+        "note": "mascot-producers 接通解除路：决定/过期发事件，"
+        "归属只认 run inputs 的 from_bot/bot_id（delegate 子任务、"
+        "human decision 写入），approved->approval.granted、"
+        "rejected/expired->approval.rejected，解除 awaiting_approval "
+        "锁定。普通 workflow 节点审批 inputs 无员工归属时丢弃计数，"
+        "不拿 submitted_by 冒充员工。",
+    },
+    {
         "source": "voice session (voice.session VoiceSession + wake)",
         "events": ["session.open", "idle.timeout"],
         "status": "connected",
@@ -256,12 +285,15 @@ SOURCE_STATUS: List[Dict[str, Any]] = [
         "只归属 jarvis 本体，不冒充某位员工在聆听。",
     },
     {
-        "source": "agent stop/recover (ai.employee Agent)",
-        "events": ["connection.restored", "process.exit"],
-        "status": "partial",
-        "note": "partial：Agent.stop/recover 真状态迁移时发出 offline/恢复；"
-        "connection.lost 无真实生产者（断连检测未接），不冒充。进程重启后"
-        "无事件员工由 API 呈现 offline（no_runtime_event_yet），不冒充待命。",
+        "source": "agent stop/recover + bot lifecycle (workbench)",
+        "events": ["connection.restored", "connection.lost", "process.exit"],
+        "status": "connected",
+        "note": "Agent.stop->process.exit、recover->connection.restored；"
+        "员工创建/恢复归档->connection.restored（idle）、归档->"
+        "connection.lost（offline）、删除->process.exit（offline）。"
+        "锁定态不由生命周期解除（引擎聚合）。模型/设备断连检测仍"
+        "无生产者，不冒充；进程重启后无事件员工 API 呈 offline"
+        "（no_runtime_event_yet），不冒充待命。",
     },
     {
         "source": "agent pause/resume (ai.employee Agent, gateway.a3m)",
@@ -345,12 +377,16 @@ KERNEL_EVENT_MAP: Dict[str, Optional[str]] = {
     "task_completed": "task.done",
     "task_failed": "task.failed",            # -> 异常（锁定）
     "task_retrying": "user.retry",           # -> 思考
+    "action_started": "tool.start",          # 内核能力真分发 -> 工具运行
     "action_completed": "tool.end",          # 动作完成 -> 工作中/待命
     "action_failed": "tool.error",           # -> 异常（锁定）
+    "task_queued": "task.queued",            # 任务层排队（非员工状态）
+    "execution_cancelled": "user.cancel",    # 用户中止 -> 待命
     "action_replayed": None,                 # 幂等回放，不改变状态
     "action_replayed_unknown": None,         # 结果未知，不猜状态
     "workflow.approval.requested": "approval.requested",
     "workflow.approval.expired": "approval.rejected",
+    # workflow.approval.decided 按 data.decision 分流，见 apply_kernel_event。
     "workflow.run.completed": "task.done",
     "workflow.run.failed": "task.failed",
     "workflow.run.cancelled": "user.cancel",
@@ -447,6 +483,15 @@ def extract_agent_id(data: Any) -> Optional[str]:
         value = data.get(key)
         if isinstance(value, str) and value.strip():
             return value.strip()
+    return None
+
+
+def _extract_run_id(data: Any) -> Optional[str]:
+    if isinstance(data, Mapping):
+        for key in ("run_id", "correlation_id"):
+            value = data.get(key)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
     return None
 
 
@@ -680,6 +725,7 @@ def _emit(
     engine_type: str,
     *,
     task_id: Optional[str] = None,
+    run_id: Optional[str] = None,
     payload: Optional[Mapping] = None,
     authoritative: bool = False,
 ) -> bool:
@@ -692,9 +738,10 @@ def _emit(
 
         target_state = EVENT_STATE_MAP.get(engine_type)
         if unlock and current.state is not target_state:
-            engine.emit(agent_id, unlock, task_id=task_id)
+            engine.emit(agent_id, unlock, task_id=task_id, run_id=run_id)
     result = engine.emit(
-        agent_id, engine_type, task_id=task_id, payload=dict(payload or {})
+        agent_id, engine_type, task_id=task_id, run_id=run_id,
+        payload=dict(payload or {}),
     )
     if result.applied:
         _bump("applied")
@@ -940,7 +987,17 @@ def apply_kernel_event(engine: AvatarStateEngine, event: Any) -> bool:
     else:
         event_type = str(getattr(event, "type", "") or "")
         data = getattr(event, "data", None)
-    engine_type = KERNEL_EVENT_MAP.get(event_type)
+    if event_type == "workflow.approval.decided":
+        # 审批决定真生产者：approved -> granted（回工作中），
+        # rejected -> rejected（回待命）；其它值不猜，丢弃计数。
+        decision = str(data.get("decision") or "") if isinstance(
+            data, Mapping) else ""
+        engine_type = {
+            "approved": "approval.granted",
+            "rejected": "approval.rejected",
+        }.get(decision)
+    else:
+        engine_type = KERNEL_EVENT_MAP.get(event_type)
     if engine_type is None:
         _bump("dropped_unmapped")
         return False
@@ -948,17 +1005,36 @@ def apply_kernel_event(engine: AvatarStateEngine, event: Any) -> bool:
     if agent_id is None:
         _bump("dropped_unattributed")
         return False
-    payload: Dict[str, Any] = {"source_event": event_type}
+    payload: Dict[str, Any] = {
+        "source_event": event_type, "employee_id": agent_id}
     if isinstance(data, Mapping):
         if isinstance(data.get("has_active_task"), bool):
             payload["has_active_task"] = data["has_active_task"]
         for key in ("prompt", "question", "reason", "waiting_on",
-                    "waiting_for", "dependency", "step", "collaborators"):
+                    "waiting_for", "dependency", "step", "collaborators",
+                    "tool", "capability_id", "goal_id", "approval_id",
+                    "decision", "name"):
             if key in data:
                 payload[key] = data[key]
+    task_id = _extract_task_id(data)
+    if engine_type == "user.cancel" and not task_id:
+        # goal 级中止：逐任务作用域发 cancel（error/执行态回 idle；
+        # waiting/blocked 锁定引擎拦截、不由此解除），再发员工级。
+        applied = False
+        for scope_task, scope_state in engine.snapshot(agent_id).tasks.items():
+            if scope_state is not AvatarState.IDLE:
+                result = engine.emit(
+                    agent_id, "user.cancel", task_id=scope_task,
+                    run_id=_extract_run_id(data), payload=payload)
+                applied = applied or result.applied
+        return _emit(
+            engine, agent_id, engine_type, run_id=_extract_run_id(data),
+            payload=payload,
+        ) or applied
     return _emit(
         engine, agent_id, engine_type,
-        task_id=_extract_task_id(data), payload=payload,
+        task_id=task_id, run_id=_extract_run_id(data),
+        payload=payload,
     )
 
 
@@ -1017,7 +1093,7 @@ def apply_push_event(engine: AvatarStateEngine, event: Any) -> bool:
             payload["waiting_on"] = str(data.get("waiting_on") or "")
         return _emit(
             engine, agent_id, engine_type,
-            task_id=_extract_task_id(data),
+            task_id=_extract_task_id(data), run_id=_extract_run_id(data),
             payload=payload,
         )
 
@@ -1034,8 +1110,10 @@ def apply_push_event(engine: AvatarStateEngine, event: Any) -> bool:
             return False
         return _emit(
             engine, agent_id, engine_type,
-            task_id=_extract_task_id(data),
-            payload={"source_event": "approval.changed"},
+            task_id=_extract_task_id(data), run_id=_extract_run_id(data),
+            payload={"source_event": "approval.changed",
+                     "employee_id": agent_id,
+                     "approval_id": str(data.get("approval_id") or "")},
         )
 
     _bump("dropped_unmapped")
@@ -1064,6 +1142,7 @@ def attach_kernel_event_bus(
         from src.kernels.event import get_event_bus
 
         bus = get_event_bus()
+    from src.kernels.event import EventScope
 
     def _handler(event: Any) -> None:
         try:
@@ -1072,7 +1151,10 @@ def attach_kernel_event_bus(
         except Exception:  # noqa: BLE001 - 适配失败不拖垮事件发布方
             logger.warning("avatar kernel adapter failed", exc_info=True)
 
-    bus.subscribe("*", _handler)
+    # scope 必须 L7：kernel 事件 scope=goal.scope（L1+），订阅默认
+    # L0 时 Subscription.matches 全部过滤掉——此前适配层实际从未
+    # 收到 kernel 事件（planning 等状态生产者形同未接）。
+    bus.subscribe("*", _handler, scope=EventScope.L7)
     logger.info("avatar_state adapter attached to kernel EventBus")
     return True
 

@@ -69,6 +69,32 @@ def _not_found() -> HTTPException:
     return HTTPException(status_code=404, detail="找不到该内容")
 
 
+def _avatar_lifecycle(bot_id: str, kind: str) -> None:
+    """员工生命周期 -> 吉祥物状态真生产者（mascot-producers）。
+
+    created/restored -> connection.restored（idle 待命，新员工不再
+    呈 no_runtime offline）；archived -> connection.lost（offline）；
+    deleted -> process.exit（offline）。锁定态（waiting/blocked/
+    awaiting/error/paused）不由此解除——引擎聚合管，归档一个在等
+    输入的员工仍显等待，恢复后同理。状态面失败不拖垮生命周期。
+    """
+    try:
+        from ..avatar_state_adapters import (
+            notify_connection_lost,
+            notify_connection_restored,
+            notify_process_exit,
+        )
+
+        if kind in ("created", "restored"):
+            notify_connection_restored(bot_id)
+        elif kind == "archived":
+            notify_connection_lost(bot_id)
+        elif kind == "deleted":
+            notify_process_exit(bot_id)
+    except Exception:  # noqa: BLE001
+        logger.warning("avatar lifecycle emit failed", exc_info=True)
+
+
 #: Grok Bot New Bot 对话框的头像形状（操作台阶段）：创建时只允许这 13 种，
 #: 与前端形状选择器一致；空串表示未选（旧数据/默认走圆形 blob）。
 #: 前端渲染按 shape 取 border-radius 映射；后端只存字符串，不画图。
@@ -546,6 +572,17 @@ def list_bots(
     for bot in bots:
         bot["prebuilt"] = str(bot.get("name") or "") == JARVIS_BOT_NAME
         bot["paused"] = _bot_paused(str(bot["id"]))
+        # 13 状态真快照注入列表首帧（mascot-producers）：前端 mapBot
+        # 读 bot.status，缺失默认 offline 会把已待命员工首帧误显离线，
+        # 等 SSE 到达才纠正。无事件存量员工仍 offline（诚实态）。
+        try:
+            from ..avatar_state_adapters import get_avatar_engine
+
+            snap = get_avatar_engine().snapshot(str(bot["id"]))
+            bot["status"] = (
+                snap.state.value if snap.last_event_id else "offline")
+        except Exception:  # noqa: BLE001 - 状态读失败不拖垮列表
+            bot["status"] = "offline"
     # ① Bot 列表即导航：每行带最后一条消息预览（Grok 左栏的 snippet）。
     # 预览是"调用者本人与该 Bot 的最后一条消息"，会话键与聊天口径一致
     # （jarvis-{principal}-workbench-{bot_id}，含旧键回落）；历史库读
@@ -685,6 +722,7 @@ def create_bot(
             logger.warning(
                 "create bot: brief memory write failed: %s", bot["id"], exc_info=True
             )
+    _avatar_lifecycle(str(bot["id"]), "created")
     return {"bot": bot, "demoted_leads": demoted_leads}
 
 
@@ -815,6 +853,7 @@ def delete_bot(
         raise HTTPException(status_code=400, detail="贾维斯本人不能删除。")
     if not get_workbench_store().delete_bot(_principals(context), bot_id):
         raise _not_found()
+    _avatar_lifecycle(bot_id, "deleted")
     return {"ok": True}
 
 
@@ -860,6 +899,7 @@ def archive_bot(
         raise _not_found()
     bot["prebuilt"] = False
     bot["paused"] = _bot_paused(bot_id)
+    _avatar_lifecycle(bot_id, "archived")
     return {"bot": bot, "data_handling": "retain"}
 
 
@@ -878,6 +918,7 @@ def restore_bot(
         raise _not_found()
     bot["prebuilt"] = str(bot.get("name") or "") == JARVIS_BOT_NAME
     bot["paused"] = _bot_paused(bot_id)
+    _avatar_lifecycle(bot_id, "restored")
     return {"bot": bot}
 
 

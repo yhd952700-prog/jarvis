@@ -65,6 +65,48 @@ def humanize_executor_error(error: Any) -> str:
     return text
 
 
+def _event_agent_id(goal: Any = None, task: Any = None,
+                    action: Any = None) -> Optional[str]:
+    """事件归属员工（吉祥物 13 状态生产者）：能确证才回，绝不猜。
+
+    优先级：goal.metadata 的 avatar_agent_id（派活方确证的 bot.id）
+    > action.avatar_agent_id > 真指派（agent_claimed）的
+    assigned_agent。合成占位 id（agent_claimed=False）不算归属，
+    回 None——适配层无归属丢弃计数，不冒充某位员工在干活。
+    """
+    if goal is not None:
+        metadata = getattr(goal, "metadata", None) or {}
+        for key in ("avatar_agent_id", "agent_id"):
+            value = metadata.get(key)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+    if action is not None:
+        value = getattr(action, "avatar_agent_id", None)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+        if getattr(action, "agent_claimed", False):
+            value = getattr(action, "assigned_agent", None)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+        return None
+    if task is not None and getattr(task, "agent_claimed", False):
+        value = getattr(task, "assigned_agent", None)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return None
+
+
+def _with_agent(data: Dict[str, Any], agent_id: Optional[str],
+                run_id: Optional[str] = None) -> Dict[str, Any]:
+    """给事件 data 补 agent_id/employee_id/run_id（有才补）。"""
+    if agent_id:
+        data["agent_id"] = agent_id
+        data["employee_id"] = agent_id
+    if run_id:
+        data["run_id"] = str(run_id)
+    return data
+
+
 def _json_safe_inputs(value: Any) -> Dict[str, Any]:
     """任务快照会写入 JSON，inputs 必须可序列化；异常值降级为字符串。
 
@@ -687,6 +729,9 @@ class Action:
     #: 记账，让「同一次执行的所有重试」命中同一条记录。默认 None 表示未接入账本
     #: （旧构造点/无 journal 场景保持历史行为）。
     execution_id: Optional[str] = None
+    #: 吉祥物状态归属 bot.id（派活方确证后由 goal.metadata 线程下来；
+    #: 与 assigned_agent 执行身份分开，见 _event_agent_id）。
+    avatar_agent_id: Optional[str] = None
 
 
 @dataclass
@@ -1128,7 +1173,9 @@ class GoalDecomposer:
         publish_event(
             type="goal_decomposed",
             source="execution_kernel",
-            data={"goal_id": goal.id, "task_count": len(tasks)},
+            data=_with_agent(
+                {"goal_id": goal.id, "task_count": len(tasks)},
+                _event_agent_id(goal=goal), goal.correlation_id),
             correlation_id=goal.correlation_id,
             scope=EventScope(goal.scope),
         )
@@ -1193,7 +1240,10 @@ class PlanBuilder:
         publish_event(
             type="plan_created",
             source="execution_kernel",
-            data={"plan_id": plan.id, "goal_id": goal.id, "task_count": len(tasks), "mode": mode},
+            data=_with_agent(
+                {"plan_id": plan.id, "goal_id": goal.id,
+                 "task_count": len(tasks), "mode": mode},
+                _event_agent_id(goal=goal), goal.correlation_id),
             correlation_id=goal.correlation_id,
             scope=EventScope(goal.scope),
         )
@@ -1285,6 +1335,20 @@ class ActionExecutor:
                 error=f"Scope check failed: {scope_check.reason}",
                 duration_ms=int((utc_now() - start_time).total_seconds() * 1000),
             )
+
+        # 真分发点：工具/能力开始执行（吉祥物 tool_running 生产者）。
+        # scope 闸已过；账本拒绝等后续失败由 action_failed 收尾。
+        publish_event(
+            type="action_started",
+            source="execution_kernel",
+            data=_with_agent(
+                {"action_id": action.id, "task_id": action.task_id,
+                 "tool": action.capability_id,
+                 "capability_id": action.capability_id},
+                _event_agent_id(action=action), action.correlation_id),
+            correlation_id=action.correlation_id,
+            scope=EventScope(action.scope),
+        )
 
         # In production, this would invoke the actual capability.
         # If a real capability executor was injected at assembly time, use it;
@@ -1460,7 +1524,12 @@ class ActionExecutor:
                 publish_event(
                     type="action_completed",
                     source="execution_kernel",
-                    data={"action_id": action.id, "task_id": action.task_id, "success": True, "simulated": simulated},
+                    data=_with_agent(
+                        {"action_id": action.id, "task_id": action.task_id,
+                         "success": True, "simulated": simulated,
+                         "tool": action.capability_id},
+                        _event_agent_id(action=action),
+                        action.correlation_id),
                     correlation_id=action.correlation_id,
                     scope=EventScope(action.scope),
                 )
@@ -1468,7 +1537,11 @@ class ActionExecutor:
                 publish_event(
                     type="action_failed",
                     source="execution_kernel",
-                    data={"action_id": action.id, "task_id": action.task_id, "error": error},
+                    data=_with_agent(
+                        {"action_id": action.id, "task_id": action.task_id,
+                         "error": error, "tool": action.capability_id},
+                        _event_agent_id(action=action),
+                        action.correlation_id),
                     correlation_id=action.correlation_id,
                     scope=EventScope(action.scope),
                     priority=EventPriority.HIGH,
@@ -1496,8 +1569,10 @@ class ActionExecutor:
             publish_event(
                 type="action_failed",
                 source="execution_kernel",
-                data={"action_id": action.id, "task_id": action.task_id,
-                      "error": human_error},
+                data=_with_agent(
+                    {"action_id": action.id, "task_id": action.task_id,
+                     "error": human_error, "tool": action.capability_id},
+                    _event_agent_id(action=action), action.correlation_id),
                 correlation_id=action.correlation_id,
                 scope=EventScope(action.scope),
                 priority=EventPriority.HIGH,
@@ -1550,13 +1625,13 @@ class ActionExecutor:
         publish_event(
             type="action_failed",
             source="execution_kernel",
-            data={
+            data=_with_agent({
                 "action_id": action.id,
                 "task_id": action.task_id,
                 "capability_id": action.capability_id,
                 "status": decision.status,
                 "error": error,
-            },
+            }, _event_agent_id(action=action), action.correlation_id),
             correlation_id=action.correlation_id,
             scope=EventScope(action.scope),
             priority=EventPriority.HIGH,
@@ -1593,12 +1668,12 @@ class ActionExecutor:
         publish_event(
             type="action_failed",
             source="execution_kernel",
-            data={
+            data=_with_agent({
                 "action_id": action.id,
                 "task_id": action.task_id,
                 "capability": action.capability_id,
                 "status": "idempotency_ledger_unavailable",
-            },
+            }, _event_agent_id(action=action), action.correlation_id),
             correlation_id=action.correlation_id,
             scope=EventScope(action.scope),
             priority=EventPriority.HIGH,
@@ -2046,6 +2121,7 @@ class ExecutionEngine:
         only_task_name: Optional[str] = None,
         only_task_names: Optional[Sequence[str]] = None,
         pinned_tasks: Optional[Sequence[Dict[str, Any]]] = None,
+        avatar_agent_id: Optional[str] = None,
     ) -> ExecutionContext:
         """Execute a goal through the full pipeline.
 
@@ -2057,6 +2133,12 @@ class ExecutionEngine:
         下游任务（它们的依赖刚被补跑）。范围内的任务会执行，其余排队任务
         一律 SKIPPED —— 绝不顺带重跑已完成任务。
         """
+        # 吉祥物归属：派活方确证的 bot.id 优先；只有 pinned_agent 时
+        # 用它（真指派身份）。都没有则事件无归属、适配层丢弃计数。
+        _avatar_id = str(avatar_agent_id or "").strip() or str(
+            pinned_agent or "").strip()
+        if _avatar_id:
+            goal.metadata["avatar_agent_id"] = _avatar_id
         ctx = ExecutionContext(goal=goal, plan=None, context_kernel=self.context_kernel)
         # Audit traceability: thread the goal's correlation id into every
         # kernel-action audit event so the hash-chain audit can tie each action
@@ -2067,7 +2149,9 @@ class ExecutionEngine:
             publish_event(
                 type="execution_started",
                 source="execution_kernel",
-                data={"goal_id": goal.id, "goal": goal.natural_language},
+                data=_with_agent(
+                    {"goal_id": goal.id, "goal": goal.natural_language},
+                    _event_agent_id(goal=goal), goal.correlation_id),
                 correlation_id=goal.correlation_id,
                 scope=EventScope(goal.scope),
             )
@@ -2140,6 +2224,22 @@ class ExecutionEngine:
             # for the run to finish.
             self._notify_progress(on_task_progress, plan)
 
+            # 任务层 queued 真生产者：计划已建、任务待执行（带归属才发，
+            # 合成占位不发；queued 不是员工状态，不改变头像）。
+            for _t in plan.tasks:
+                _aid = _event_agent_id(goal=goal, task=_t)
+                if _aid:
+                    publish_event(
+                        type="task_queued",
+                        source="execution_kernel",
+                        data=_with_agent(
+                            {"task_id": _t.id, "goal_id": goal.id,
+                             "name": _t.name},
+                            _aid, goal.correlation_id),
+                        correlation_id=goal.correlation_id,
+                        scope=EventScope(goal.scope),
+                    )
+
             # Single-task retry scope must be known BEFORE journal adoption: an
             # explicitly retried task may run even if a previous attempt left
             # only task_started behind (same task id = same idempotency key).
@@ -2175,11 +2275,12 @@ class ExecutionEngine:
                     publish_event(
                         type="execution_resumed",
                         source="execution_kernel",
-                        data={
+                        data=_with_agent({
                             "goal_id": goal.id,
                             "resumed_tasks": resumed_count,
                             "total_tasks": len(plan.tasks),
-                        },
+                        }, _event_agent_id(goal=goal),
+                            goal.correlation_id),
                         correlation_id=goal.correlation_id,
                         scope=EventScope(goal.scope),
                     )
@@ -2235,13 +2336,13 @@ class ExecutionEngine:
             publish_event(
                 type="execution_completed",
                 source="execution_kernel",
-                data={
+                data=_with_agent({
                     "goal_id": goal.id,
                     "plan_id": plan.id,
                     "status": plan.status.value,
                     "completed": len(ctx.completed_tasks),
                     "failed": len(ctx.failed_tasks),
-                },
+                }, _event_agent_id(goal=goal), goal.correlation_id),
                 correlation_id=goal.correlation_id,
                 scope=EventScope(goal.scope),
             )
@@ -2305,6 +2406,18 @@ class ExecutionEngine:
                         task_id=task.id,
                         goal_id=task.goal_id,
                         error=task.error,
+                    )
+                    publish_event(
+                        type="task_failed",
+                        source="execution_kernel",
+                        data=_with_agent(
+                            {"task_id": task.id, "goal_id": task.goal_id,
+                             "error": task.error},
+                            _event_agent_id(goal=ctx.goal, task=task),
+                            ctx.goal.correlation_id),
+                        correlation_id=ctx.goal.correlation_id,
+                        scope=EventScope(task.scope),
+                        priority=EventPriority.CRITICAL,
                     )
                 self._notify_progress(on_task_progress, ctx.plan)
                 break
@@ -2574,7 +2687,22 @@ class ExecutionEngine:
         self.journal.record(execution_id, event_type, task_name=task.name, **payload)
 
     def _record_cancel(self, ctx: ExecutionContext) -> None:
-        """Write a goal-level CANCELLED marker to the journal (no-op if unjournaled)."""
+        """Write a goal-level CANCELLED marker to the journal (no-op if unjournaled).
+
+        同时发 execution_cancelled 事件（吉祥物 idle 生产者：用户中止
+        后员工回待命；waiting/blocked 锁定不由此退出，引擎规则管）。
+        """
+        publish_event(
+            type="execution_cancelled",
+            source="execution_kernel",
+            data=_with_agent(
+                {"goal_id": ctx.goal.id,
+                 "completed": len(ctx.completed_tasks),
+                 "failed": len(ctx.failed_tasks)},
+                _event_agent_id(goal=ctx.goal), ctx.goal.correlation_id),
+            correlation_id=ctx.goal.correlation_id,
+            scope=EventScope(ctx.goal.scope),
+        )
         execution_id = ctx.execution_id or ctx.goal.id
         if self.journal is None or not execution_id:
             return
@@ -2793,7 +2921,11 @@ class ExecutionEngine:
         publish_event(
             type="task_started",
             source="execution_kernel",
-            data={"task_id": task.id, "goal_id": task.goal_id, "name": task.name},
+            data=_with_agent(
+                {"task_id": task.id, "goal_id": task.goal_id,
+                 "name": task.name},
+                _event_agent_id(goal=ctx.goal, task=task),
+                task.correlation_id),
             correlation_id=task.correlation_id,
             scope=EventScope(task.scope),
         )
@@ -2817,6 +2949,7 @@ class ExecutionEngine:
             assigned_agent=task.assigned_agent,
             agent_claimed=task.agent_claimed,
             execution_id=ctx.execution_id,
+            avatar_agent_id=_event_agent_id(goal=ctx.goal, task=task),
         )
 
         # TOOL-04: ``task_started`` 只表示「任务被领取」，不代表副作用已经开始。
@@ -2858,8 +2991,11 @@ class ExecutionEngine:
                 publish_event(
                     type="task_failed",
                     source="execution_kernel",
-                    data={"task_id": task.id, "goal_id": task.goal_id,
-                          "error": task.error},
+                    data=_with_agent(
+                        {"task_id": task.id, "goal_id": task.goal_id,
+                         "error": task.error},
+                        _event_agent_id(goal=ctx.goal, task=task),
+                        task.correlation_id),
                     correlation_id=task.correlation_id,
                     scope=EventScope(task.scope),
                     priority=EventPriority.CRITICAL,
@@ -2961,14 +3097,15 @@ class ExecutionEngine:
                     publish_event(
                         type="task_failed",
                         source="execution_kernel",
-                        data={
+                        data=_with_agent({
                             "task_id": task.id,
                             "goal_id": task.goal_id,
                             "error": task.error,
                             "verification": getattr(
                                 verification.result, "value", str(verification.result)
                             ),
-                        },
+                        }, _event_agent_id(goal=ctx.goal, task=task),
+                            task.correlation_id),
                         correlation_id=task.correlation_id,
                         scope=EventScope(task.scope),
                         priority=EventPriority.CRITICAL,
@@ -3008,12 +3145,13 @@ class ExecutionEngine:
                 publish_event(
                     type="task_completed",
                     source="execution_kernel",
-                    data={
+                    data=_with_agent({
                         "task_id": task.id,
                         "goal_id": task.goal_id,
                         "verification": verification.result.value,
                         "score": verification.score,
-                    },
+                    }, _event_agent_id(goal=ctx.goal, task=task),
+                        task.correlation_id),
                     correlation_id=task.correlation_id,
                     scope=EventScope(task.scope),
                 )
@@ -3031,7 +3169,11 @@ class ExecutionEngine:
                 publish_event(
                     type="task_retrying",
                     source="execution_kernel",
-                    data={"task_id": task.id, "attempt": task.retry_count, "max": task.max_retries},
+                    data=_with_agent(
+                        {"task_id": task.id, "attempt": task.retry_count,
+                         "max": task.max_retries},
+                        _event_agent_id(goal=ctx.goal, task=task),
+                        task.correlation_id),
                     correlation_id=task.correlation_id,
                     scope=EventScope(task.scope),
                     priority=EventPriority.HIGH,
@@ -3066,7 +3208,11 @@ class ExecutionEngine:
         publish_event(
             type="task_failed",
             source="execution_kernel",
-            data={"task_id": task.id, "goal_id": task.goal_id, "error": task.error},
+            data=_with_agent(
+                {"task_id": task.id, "goal_id": task.goal_id,
+                 "error": task.error},
+                _event_agent_id(goal=ctx.goal, task=task),
+                task.correlation_id),
             correlation_id=task.correlation_id,
             scope=EventScope(task.scope),
             priority=EventPriority.CRITICAL,

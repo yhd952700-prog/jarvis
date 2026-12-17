@@ -176,13 +176,16 @@ def test_pause_and_approval_events(wb, tmp_path):
 
 def test_source_status_honest_unconnected():
     by_source = {s["source"]: s["status"] for s in SOURCE_STATUS}
-    assert by_source["tool execution (ai.jarvis _execute_tool)"] == "connected"
+    assert by_source["tool execution (ai.jarvis _execute_tool + kernel action)"] == "connected"
     assert by_source["chat runtime (ai.jarvis JarvisAssistant)"] == "connected"
     assert by_source["permission_center pause/approval"] == "connected"
-    # F4 诚实标注：listening connected；offline 只有 stop/recover，
-    # connection.lost 无真实生产者 -> partial，不冒充全接通。
+    # listening connected；offline 生产者 = stop/recover + 员工
+    # 创建/归档/恢复/删除生命周期（mascot-producers）-> connected；
+    # kernel/workflow 审批仍 partial（无归属 goal 不冒充）。
     assert by_source["voice session (voice.session VoiceSession + wake)"] == "connected"
-    assert by_source["agent stop/recover (ai.employee Agent)"] == "partial"
+    assert by_source["agent stop/recover + bot lifecycle (workbench)"] == "connected"
+    assert by_source["kernels.execution / ai.lcore / workflow.engine (EventBus)"] == "partial"
+    assert by_source["workflow approval decided/expired (workflow.engine)"] == "partial"
     assert by_source["collaboration delegate (ai.collaboration MultiAgentTeam)"] == "connected"
     # D4/D5 Hughes 2026-12-16 永久关闭。
     assert by_source["D4 打包管线 / D5 埋点 sink"] == "permanently_off"

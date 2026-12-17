@@ -2088,6 +2088,29 @@ class AIStateManager:
 
     # ── Goal 操作 ──
 
+    def _avatar_bot_id_for_goal(self, employee: Any, pinned_agent: Any,
+                                owner: str, explicit: str = "") -> str:
+        """吉祥物归属 bot.id 确证解析（mascot-producers）。
+
+        派活方直传的 avatar_bot_id 优先（a3m 已确证）；否则在 owner
+        可见员工里按 pinned_agent/员工名唯一命中才算确证（复用
+        resolve_agent_bot_id 口径：无命中/重名回空不猜）。回空时
+        kernel 事件退回 claimed assigned_agent 身份，不冒充 bot。
+        """
+        clean = str(explicit or "").strip()
+        if clean:
+            return clean
+        try:
+            from ..tasks.routines import resolve_agent_bot_id
+
+            for wanted in (pinned_agent, getattr(employee, "name", "")):
+                bot_id = resolve_agent_bot_id(wanted, owner)
+                if bot_id:
+                    return bot_id
+        except Exception:  # noqa: BLE001 - 解析失败不拖垮派活
+            logger.warning("avatar bot resolve failed", exc_info=True)
+        return ""
+
     def create_and_execute_goal(
         self,
         natural_language: str,
@@ -2099,6 +2122,7 @@ class AIStateManager:
         pinned_agent: Optional[str] = None,
         owner_account_id: str = "",
         probation_approval_id: Optional[str] = None,
+        avatar_bot_id: str = "",
     ) -> Dict[str, Any]:
         """创建并执行一个 Goal，返回执行结果。
 
@@ -2143,6 +2167,8 @@ class AIStateManager:
         # 指名派活时驱动的是**被点名的那位员工**，不是默认管家 —— 否则它的
         # 状态永远显示空闲、KPI 永远为 0（重启后更无迹可查）。
         employee = self._goal_employee(pinned_agent)
+        avatar_id = self._avatar_bot_id_for_goal(
+            employee, pinned_agent, owner, avatar_bot_id)
         # 接管阻断派工（H1）：被接管/ops 暂停的 Bot 不接新活（423）。
         self._employee_takeover_gate(employee, pinned_agent=pinned_agent)
         # 员工预算硬闸：超限在这里就 402，绝不"先跑完再提示"。
@@ -2229,6 +2255,7 @@ class AIStateManager:
                 kwargs={
                     "raise_on_persist": False,
                     "notify_outcome": True,
+                    "avatar_bot_id": avatar_id,
                 },
                 name=f"goal-{goal_id}",
                 # 非 daemon：解释器退出时会等这条线程收尾落盘。daemon 线程在
@@ -2248,6 +2275,7 @@ class AIStateManager:
         entry = self._run_bound_goal(
             goal_id, natural_language, scope, plan_mode, verification_criteria, True,
             project_id, pinned_agent, owner, raise_on_persist=True,
+            avatar_bot_id=avatar_id,
         )
         # Register the link once the goal exists (sync path).
         self._link_goal_to_project(project_id, goal_id)
@@ -2293,6 +2321,7 @@ class AIStateManager:
         on_progress: Optional[Callable[[List[Dict[str, Any]]], None]] = None,
         raise_on_persist: bool = True,
         notify_outcome: bool = False,
+        avatar_bot_id: str = "",
     ) -> Dict[str, Any]:
         """后台/同步执行单个 Goal 并维护 Employee 绑定状态（BUSY/IDLE + 计数）。
 
@@ -2328,6 +2357,7 @@ class AIStateManager:
                                 else (lambda tasks: self._record_task_snapshot(goal_id, tasks))
                             ),
                             pinned_agent=pinned_agent,
+                            avatar_agent_id=avatar_bot_id or None,
                             only_task_name=only_task_name,
                             on_notice=self._goal_notice_recorder(goal_id),
                         )
@@ -3089,6 +3119,9 @@ class AIStateManager:
                     scope=scope,
                     persist=True,
                     pinned_agent=original_agent,
+                    avatar_agent_id=self._avatar_bot_id_for_goal(
+                        self._goal_employee(original_agent),
+                        original_agent, owner) or None,
                     only_task_name=task_name,
                     only_task_names=retry_names,
                     pinned_tasks=pinned_tasks,

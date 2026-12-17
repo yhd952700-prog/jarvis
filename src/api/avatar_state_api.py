@@ -273,7 +273,17 @@ def stream_avatar_state(
 
     def _on_change(snap: Any, event: Any) -> None:
         if snap.agent_id not in visible_ids:
-            return
+            # 连接后新建的员工不在首帧可见集：按当前可见性复核，
+            # 可见才纳入推送（否则新员工状态变化永远推不到已开 UI）。
+            try:
+                bot = get_workbench_store().get_bot(
+                    _principals(context), snap.agent_id)
+            except Exception:  # noqa: BLE001
+                bot = None
+            if bot is None:
+                return
+            visible_ids.add(snap.agent_id)
+            avatar_by_bot[snap.agent_id] = _employee_item(bot)
         base = dict(avatar_by_bot.get(snap.agent_id) or {})
         seq = snap.last_seq if snap.last_seq >= 0 else 0
         base.update(
