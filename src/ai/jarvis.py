@@ -601,6 +601,71 @@ def _clarification_question(value: Any) -> str:
     return ""
 
 
+#: 纯文本提问窄检测标记：末句问句里须有明确向用户索取信息/选择/
+#: 确认的措辞才算在等输入。刻意不收泛疑问词（什么/为什么/吗）——
+#: 反问、讲解式提问、泛泛收尾（还有其他问题吗）不猜成 waiting。
+_PLAIN_TEXT_QUESTION_MARKERS = (
+    "请问", "请告诉", "请提供", "请确认", "请回复", "请选择",
+    "麻烦告诉", "麻烦确认", "告诉我", "确认一下", "回复我",
+    "你想", "你希望", "你选", "你定", "你指的是", "你需要我",
+    "哪一个", "哪个", "哪种", "哪一", "哪份", "哪位", "哪一天",
+    "几点", "什么时候", "什么时间", "什么日期", "多少",
+    "是否需要", "是否确认", "是否执行", "是否继续", "是否可以",
+    "要不要", "能不能", "可不可以",
+    "please tell", "please confirm", "please choose",
+    "please provide", "please reply", "please let me know",
+    "which one", "what time", "when would you", "would you like",
+    "do you want", "should i", "can you confirm", "let me know",
+)
+#: 命中即不检测：反问/泛泛收尾不是在等一条具体输入。
+_PLAIN_TEXT_QUESTION_EXCLUSIONS = (
+    "难道", "不是吗", "何必", "怎么会", "谁不想",
+    "还有其他问题", "还有什么可以帮", "还有什么需要",
+    "anything else", "any other question", "isn't it",
+    "don't you think",
+)
+
+
+def _plain_text_question(reply: Any) -> str:
+    """模型纯文本回复是否明确在等用户输入：是则返回末句问题原文。
+
+    窄口径（waiting-persist-recover，不猜）：仅完成轮回复的**最后一
+    句**是问句（以 ?/？ 收尾，容忍尾随引号/括号/markdown 强调），
+    且句中带明确索取标记（请告诉/你想/哪个/几点/是否/please
+    confirm 等）才命中。边界（诚实不检测）：无问号的祈使索取
+    （「请提供日期。」）、非末句提问、反问、引用块/代码块里的
+    问句、泛泛收尾问候、超长末句——一律返回空串按普通完成处理，
+    绝不把讲解/反问猜成锁定态。结构化 needs_clarification 与本地
+    澄清信号优先于本检测（见 _finish_avatar_turn）。
+    """
+    text = str(reply or "").strip()
+    if not text:
+        return ""
+    # 代码块里的问句不是向用户提问：先剥 fenced code 再看尾句。
+    text = re.sub(r"```.*?```", "", text, flags=re.DOTALL).strip()
+    if not text:
+        return ""
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    if not lines or lines[-1].startswith(">"):
+        return ""  # 引用块收尾：引述他人问题，不猜
+    tail = lines[-1].rstrip("*_`~ ")
+    tail = tail.rstrip("”\"'’）)】]").rstrip("*_`~ ")
+    if not tail.endswith(("?", "？")):
+        return ""
+    # 末句 = 最后一个句读之后的部分（含同行多句只取问句本身）。
+    sentence = re.split(r"[。．.!！；;]", tail)[-1].strip()
+    sentence = re.sub(
+        r"^(?:[-•·]|\d+[.、)）])\s*", "", sentence).strip()
+    if not sentence.endswith(("?", "？")) or len(sentence) > 200:
+        return ""
+    lowered = sentence.lower()
+    if any(mark in lowered for mark in _PLAIN_TEXT_QUESTION_EXCLUSIONS):
+        return ""
+    if not any(mark in lowered for mark in _PLAIN_TEXT_QUESTION_MARKERS):
+        return ""
+    return sentence
+
+
 def _tool_feedback_text(tool_name: str, value: Any) -> str:
     """把工具结果回喂模型时，失败/需澄清必须是"人话指令"，不是 JSON 原文。
 
@@ -869,12 +934,28 @@ class JarvisAssistant:
         self._pending_clarification = ""
         self._pending_clarification_meta = {}
 
-    def _finish_avatar_turn(self, status: str) -> None:
+    def _finish_avatar_turn(
+        self, status: str, reply_text: str = ""
+    ) -> None:
         """轮末状态：完成且有待澄清问题 → waiting_for_input（锁定，
-        显示等待内容）；否则原 task.done/task.failed/idle 口径不变。"""
+        显示等待内容）；否则原 task.done/task.failed/idle 口径不变。
+
+        待澄清来源优先级：结构化信号（工具 needs_clarification /
+        本地提醒澄清，_pending_clarification）> 纯文本窄检测
+        （_plain_text_question，末句明确索取问句才命中，不猜）。
+        两路同走 notify_user_input_required 带 task/run/session，
+        落盘持久化后重启恢复、回复逐作用域解除（mascot-persist）。
+        """
         question = str(getattr(self, "_pending_clarification", "") or "")
         meta = dict(getattr(self, "_pending_clarification_meta", {}) or {})
         self._clear_pending_clarification()
+        if status == "completed" and not question and reply_text:
+            plain = _plain_text_question(reply_text)
+            if plain:
+                self._note_clarification(plain)
+                question = plain
+                meta = dict(self._pending_clarification_meta)
+                self._clear_pending_clarification()
         if status == "completed" and question:
             try:
                 from src.avatar_state_adapters import (
@@ -1308,7 +1389,7 @@ class JarvisAssistant:
         )
         # W1: 本轮真实终态 -> completed / error / idle(truncated)；
         # 有待澄清问题时完成轮进 waiting_for_input 等用户回复。
-        self._finish_avatar_turn(status)
+        self._finish_avatar_turn(status, reply)
 
         return {
             "reply": reply,
@@ -1386,7 +1467,7 @@ class JarvisAssistant:
             )
             # 与 chat() 同口径：本地澄清反问进 waiting_for_input，
             # 否则 task.done（mascot-waiting 修流式绕过）。
-            self._finish_avatar_turn("completed")
+            self._finish_avatar_turn("completed", local_reply)
             self._log.info("EXIT chat_stream status=completed")
             return
 
@@ -1568,7 +1649,7 @@ class JarvisAssistant:
         )
         # W1: 本轮真实终态 -> completed / error / idle(中断·截断)；
         # 有待澄清问题时完成轮进 waiting_for_input 等用户回复。
-        self._finish_avatar_turn(status)
+        self._finish_avatar_turn(status, final_reply)
         self._log.info("EXIT chat_stream status=%s", status)
 
     # ------------------------------------------------------------------ #
