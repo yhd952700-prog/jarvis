@@ -24,7 +24,9 @@ Algorithm and boundary rules carried over item by item; no TypeScript
 source text is copied verbatim. Modified for Jarvis: feature flag
 (default OFF) and Python naming/typing.
 
-Not wired into any channel, parser, or Runtime path.
+Wired into channel outbound truncation in src/ai/channels.py
+(Telegram 4096 / WhatsApp 1600 UTF-16 code units, flag default
+OFF, fail-open to sending the original text).
 """
 
 from __future__ import annotations

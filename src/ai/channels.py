@@ -41,6 +41,7 @@ import json
 import logging
 import os
 import re
+import threading
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -706,6 +707,137 @@ def fetch_telegram_updates(
     return result if isinstance(result, list) else []
 
 
+# ── OpenClaw 融合接线（F 线，flag 默认关、fail-open）──────────────────
+#
+# utf16_slice（JARVIS_OPENCLAW_UTF16_SLICE_ENABLED）：外发文本按渠道
+# 上限做 UTF-16 安全截断。Telegram Bot API sendMessage 上限 4096
+# （以 UTF-16 code unit 计，emoji 占 2），Twilio WhatsApp Body 上限
+# 1600。现状不截断，超限整条被渠道 API 拒收；flag 开时截到上限内并
+# 加省略号，代理对永不劈开。flag 关（默认）原文直发，行为不变；
+# 截断本身出错也回退原文，绝不因可选移植挡住外发。
+#
+# channel_envelope（JARVIS_OPENCLAW_CHANNEL_ENABLED）：入站去重。
+# 现状 deliver_inbound 不去重（只有收件箱落盘按 id 去重），webhook
+# 重投（Telegram/Twilio 都会重试）会把同一条消息重复进聊天、同一
+# 审批回调重复触发决定。flag 开时经 ChannelRouter 按
+# (channel, account, external_message_id) 幂等丢弃重复投递；
+# flag 关行为不变；去重出错 fail-open 按原路投递。
+# 路由目标是真实存在的默认聊天会话（与 _default_chat_sink 同一
+# principal），不造员工、不造渠道；绑定只决定去重归属，授权仍只认
+# authorize_inbound 的白名单，非 Owner 依旧只作参考、点不了审批。
+
+_TELEGRAM_TEXT_LIMIT = 4096
+_WHATSAPP_TEXT_LIMIT = 1600
+
+
+def _truncate_for_channel(text: str, limit: int) -> str:
+    try:
+        from src.integrations.openclaw.utf16_slice import (
+            truncate_with_marker,
+            utf16_slice_enabled,
+        )
+
+        if not utf16_slice_enabled():
+            return text
+        return truncate_with_marker(
+            text, limit, marker="…", reserve=1, trim_end=True
+        )
+    except Exception:  # noqa: BLE001 - 可选移植出错回退原文直发
+        logger.warning("utf16 truncate failed, sending original", exc_info=True)
+        return text
+
+
+_openclaw_router: Any = None
+_openclaw_router_lock = threading.Lock()
+_OPENCLAW_SEEN_CAP = 10000
+
+
+def _channel_envelope_session_id() -> Optional[str]:
+    """默认聊天会话 principal（与 _default_chat_sink 同一取法）。"""
+    try:
+        from src.tasks.routines import _default_session_principal
+
+        principal = str(_default_session_principal() or "").strip()
+        return principal or None
+    except Exception:  # noqa: BLE001 - 取不到就不去重，fail-open
+        logger.warning("channel envelope session lookup failed", exc_info=True)
+        return None
+
+
+def _openclaw_dedupe_check(message: InboundMessage) -> Optional[tuple]:
+    """重复投递返回去重键（调用方据此丢弃）；非重复返回回滚键。
+
+    返回 None 表示本次未走去重（flag 关 / 无外部消息 id / 出错
+    fail-open），按原路投递。非重复时返回 ("seen", key)，投递
+    失败时调用方用 _openclaw_dedupe_rollback 撤销标记，让渠道
+    重试还能真正投递进来；重复时返回 ("duplicate", key)。
+    """
+    external_id = str(message.message_id or "").strip()
+    if not external_id:
+        return None
+    try:
+        from src.integrations.openclaw.channel_envelope import (
+            ChannelRouter,
+            channel_enabled,
+        )
+
+        if not channel_enabled():
+            return None
+        session_id = _channel_envelope_session_id()
+        if not session_id:
+            return None
+        # Telegram message_id 只在单个 chat 内唯一，复合发件人 id
+        # 才是全局唯一的外部消息 id；本部署每渠道只有一个已配置
+        # 账号，channel_account_id 用 "default" 指该账号。
+        composite_id = f"{message.external_sender_id}:{external_id}"
+        if message.approval_action is not None:
+            decision, approval_id = message.approval_action
+            envelope_text = f"approval:{decision}:{approval_id}"
+        else:
+            envelope_text = message.text
+        global _openclaw_router
+        with _openclaw_router_lock:
+            if (
+                _openclaw_router is None
+                or len(getattr(_openclaw_router, "_seen", {}))
+                >= _OPENCLAW_SEEN_CAP
+            ):
+                # 内存去重表封顶：满了整表重置（去重窗口随之重置，
+                # 不无限涨内存；落盘收件箱的 id 去重不受影响）。
+                _openclaw_router = ChannelRouter()
+            router = _openclaw_router
+            router.bind_route(
+                channel_id=message.channel,
+                channel_account_id="default",
+                external_sender_key=str(message.external_sender_id),
+                employee_id="jarvis",
+                session_id=session_id,
+            )
+            normalized = router.normalize_inbound(
+                channel_id=message.channel,
+                channel_account_id="default",
+                external_message_id=composite_id,
+                external_sender_key=str(message.external_sender_id),
+                text=envelope_text,
+            )
+        key = (message.channel, "default", composite_id)
+        return ("duplicate", key) if normalized.duplicate else ("seen", key)
+    except Exception:  # noqa: BLE001 - 可选移植出错按原路投递
+        logger.warning("channel envelope dedupe failed, delivering", exc_info=True)
+        return None
+
+
+def _openclaw_dedupe_rollback(marker: Optional[tuple]) -> None:
+    if not marker or marker[0] != "seen":
+        return
+    try:
+        with _openclaw_router_lock:
+            if _openclaw_router is not None:
+                _openclaw_router._seen.pop(marker[1], None)
+    except Exception:  # noqa: BLE001 - 回滚失败只影响去重窗口
+        logger.warning("channel envelope dedupe rollback failed", exc_info=True)
+
+
 # ── 外发（回消息 / 发审批卡）──────────────────────────────────────────
 
 
@@ -730,6 +862,7 @@ class TelegramBotSender:
         return data
 
     def send_message(self, chat_id: str, text: str) -> Dict[str, Any]:
+        text = _truncate_for_channel(text, _TELEGRAM_TEXT_LIMIT)
         result = self._post("sendMessage", {"chat_id": chat_id, "text": text})
         _audit("channel.outbound", details={"channel": "telegram", "kind": "message"})
         return result
@@ -747,7 +880,7 @@ class TelegramBotSender:
             "sendMessage",
             {
                 "chat_id": chat_id,
-                "text": text,
+                "text": _truncate_for_channel(text, _TELEGRAM_TEXT_LIMIT),
                 "reply_markup": {
                     "inline_keyboard": [
                         [
@@ -786,7 +919,8 @@ class TwilioWhatsAppSender:
 
         url = f"https://api.twilio.com/2010-04-01/Accounts/{self._sid}/Messages.json"
         with httpx.Client(timeout=15.0, auth=(self._sid, self._token)) as client:
-            resp = client.post(url, data={"From": self._from, "To": to, "Body": text})
+            body = _truncate_for_channel(text, _WHATSAPP_TEXT_LIMIT)
+        resp = client.post(url, data={"From": self._from, "To": to, "Body": body})
         resp.raise_for_status()
         _audit("channel.outbound", details={"channel": "whatsapp", "kind": "message"})
         return resp.json()
@@ -959,6 +1093,10 @@ def deliver_inbound(
     sink = chat_sink or _default_chat_sink
     decider = approval_decider or _default_approval_decider
     authorize_inbound(message, whitelist_path)
+    dedupe_marker = _openclaw_dedupe_check(message)
+    if dedupe_marker is not None and dedupe_marker[0] == "duplicate":
+        _audit("channel.inbound_duplicate", details=message.to_audit())
+        return {"handled": True, "kind": "duplicate_dropped"}
     _audit("channel.inbound", details=message.to_audit())
     _persist_inbound_message(message)
     if message.approval_action is not None:
@@ -982,6 +1120,7 @@ def deliver_inbound(
                 details={**message.to_audit(), "error": str(exc)[:200]},
                 correlation_id=approval_id,
             )
+            _openclaw_dedupe_rollback(dedupe_marker)
             return {"handled": True, "kind": "approval_failed", "error": str(exc)[:200]}
         _audit(
             "channel.approval_decided",
@@ -994,7 +1133,11 @@ def deliver_inbound(
             except Exception:  # noqa: BLE001 - 回执发不出去不影响决定本身
                 logger.warning("channel approval receipt failed", exc_info=True)
         return {"handled": True, "kind": "approval_decided", "decision": decision}
-    outcome = sink(message)
+    try:
+        outcome = sink(message)
+    except Exception:
+        _openclaw_dedupe_rollback(dedupe_marker)
+        raise
     if replier is not None and message.is_owner:
         try:
             replier("收到，已记进聊天。")

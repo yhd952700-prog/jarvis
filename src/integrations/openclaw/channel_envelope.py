@@ -26,7 +26,10 @@ upstream code copied verbatim and no upstream code executed):
     delivered, and no receipt means "unknown", never "delivered".
 
 Jarvis adaptation: in-memory routing/dedupe/receipt bookkeeping only.
-No real channel, no network, no Runtime wiring, no second scheduler.
+Wired only as the inbound dedupe registry in src/ai/channels.py
+deliver_inbound (flag default OFF, fail-open to pre-wire delivery;
+whitelist authorization there remains the sole authority). No new
+channel, no network, no second scheduler.
 Behind a feature flag, default OFF.
 """
 
