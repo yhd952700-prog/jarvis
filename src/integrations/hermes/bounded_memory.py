@@ -33,6 +33,13 @@ Jarvis adaptations (modification record):
   * Feature flag JARVIS_HERMES_MEMORY_ENABLED, default OFF. Constructing
     a store while the flag is off raises HermesMemoryDisabled unless the
     caller passes enabled=True explicitly (tests / approved wiring).
+    The content scan (scan_memory_content) is wired (feature/f-soak)
+    into the account-memory write/patch responses
+    (src/gateway/account_memory.py) as advisory hermes_memory_finding,
+    still flag-gated default OFF: flag off responses are byte-identical,
+    rollback = unset the env var, and a port error fails open (field
+    absent). The bounded store itself remains unwired (no second
+    memory truth).
   * Over-limit writes are rejected with usage figures; nothing is
     silently pruned (Jarvis contract: prune only after approval).
 """

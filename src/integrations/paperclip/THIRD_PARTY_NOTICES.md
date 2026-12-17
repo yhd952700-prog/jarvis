@@ -73,3 +73,6 @@ SOFTWARE.
   guard), flag still default OFF, rollback = unset
   JARVIS_PAPERCLIP_ACCOUNT_HANDLE_ENABLED. budget_policy remains
   unwired. License/NOTICE/SBOM unchanged; no new dependencies.
+- Soak (feature/f-soak): Model Hub wiring fails open on any port
+  error (advisory field absent / pre-wire creation); a definite
+  unsafe-handle verdict still fails closed. Flag still default OFF.

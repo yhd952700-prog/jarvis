@@ -78,13 +78,23 @@ def _cap_output(data: bytes) -> Dict[str, Any]:
     # escape bytes into stored text. Flag off (default) the text above is
     # returned byte-identical to before; rollback = unset the env var.
     # ``bytes``/``truncated`` always describe the original subprocess output.
-    from src.integrations.hermes.text_sanitize import (
-        sanitize_display_text,
-        text_sanitize_enabled,
-    )
+    # F-soak hardening: also strip invisible Unicode TAG chars and bidi
+    # controls (strip_tool_metadata_text) -- sanitize_display_text alone let
+    # both through, which is the same display-spoofing channel. And fail
+    # open to the pre-wire text on any port error (including import
+    # failure): a broken optional port must never take the terminal down,
+    # flag on or off.
+    try:
+        from src.integrations.hermes.text_sanitize import (
+            sanitize_display_text,
+            strip_tool_metadata_text,
+            text_sanitize_enabled,
+        )
 
-    if text_sanitize_enabled():
-        text = sanitize_display_text(text)
+        if text_sanitize_enabled():
+            text = strip_tool_metadata_text(sanitize_display_text(text))
+    except Exception:  # noqa: BLE001 - optional port; pre-wire text stands
+        pass
     return {"text": text, "truncated": truncated, "bytes": len(data)}
 
 

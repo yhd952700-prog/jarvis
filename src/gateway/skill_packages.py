@@ -224,15 +224,21 @@ def declaration_summary(
     # block or allow installation by themselves (existing declared-risk
     # and approval gates decide), and flag off (default) the preview is
     # byte-identical to before; rollback = unset the env var.
-    from src.integrations.hermes.skill_draft import (
-        scan_skill_text,
-        skill_draft_enabled,
-    )
-
-    if skill_draft_enabled():
-        summary["hermes_risk_findings"] = list(
-            scan_skill_text(spec.content or "")
+    # F-soak hardening: fail open (findings field absent) on any port
+    # error, including import failure -- the preview must never break
+    # because an advisory scan did.
+    try:
+        from src.integrations.hermes.skill_draft import (
+            scan_skill_text,
+            skill_draft_enabled,
         )
+
+        if skill_draft_enabled():
+            summary["hermes_risk_findings"] = list(
+                scan_skill_text(spec.content or "")
+            )
+    except Exception:  # noqa: BLE001 - advisory port; preview stands
+        summary.pop("hermes_risk_findings", None)
     return summary
 
 

@@ -770,6 +770,33 @@ def get_entry(
     return {"entry": _row_to_entry(row)}
 
 
+def _hermes_memory_advisory(text: str) -> dict[str, Any]:
+    """F-soak wiring (Hermes bounded_memory scan, flag
+    JARVIS_HERMES_MEMORY_ENABLED, default OFF): when explicitly enabled,
+    a memory write/patch response also carries the Hermes
+    injection/exfiltration scan of the entry text as
+    ``hermes_memory_finding`` (reason string, or None when clean), so
+    the writer sees injection-shaped content at write time -- memory
+    entries are later injected into model context. Advisory only: the
+    finding never blocks, edits, or quarantines the write (existing
+    gates decide), flag off (default) responses are byte-identical to
+    before, and rollback = unset the env var. The bounded store itself
+    (second memory truth) remains unwired. Fail open (field absent) on
+    any port error, including import failure.
+    """
+    try:
+        from src.integrations.hermes.bounded_memory import (
+            memory_enabled,
+            scan_memory_content,
+        )
+
+        if memory_enabled():
+            return {"hermes_memory_finding": scan_memory_content(text)}
+    except Exception:  # noqa: BLE001 - advisory port; write stands
+        pass
+    return {}
+
+
 @router.post("/entries", status_code=201)
 def write_entry(
     payload: MemoryWriteRequest,
@@ -805,6 +832,7 @@ def write_entry(
             return {
                 "entry": _row_to_entry(existing),
                 "deduplicated": True,
+                **_hermes_memory_advisory(payload.text),
             }
         entry_id = str(uuid.uuid4())
         created_at = _now_iso()
@@ -829,7 +857,8 @@ def write_entry(
             "source": payload.source,
             "tags": payload.tags,
             "created_at": created_at,
-        }
+        },
+        **_hermes_memory_advisory(payload.text),
     }
 
 
@@ -890,7 +919,10 @@ def patch_entry(
             "FROM account_memory_entries WHERE id = ?",
             (str(entry_id),),
         ).fetchone()
-    return {"entry": _row_to_entry(updated)}
+    return {
+        "entry": _row_to_entry(updated),
+        **_hermes_memory_advisory(new_text),
+    }
 
 
 @router.delete("/entries/{entry_id}")

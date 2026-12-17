@@ -21,7 +21,7 @@
       "feature_flag": "JARVIS_HERMES_MEMORY_ENABLED (default off)",
       "dependencies_introduced": [],
       "vendored_or_third_party": [],
-      "modifications": "Scopes keyed by employee_id/project_id; in-memory store, no HERMES_HOME file I/O; approval staging with pinned matched entry; frozen snapshot; over-limit rejection without silent pruning."
+      "modifications": "Scopes keyed by employee_id/project_id; in-memory store, no HERMES_HOME file I/O; approval staging with pinned matched entry; frozen snapshot; over-limit rejection without silent pruning. Content scan wired (feature/f-soak) into account-memory write/patch responses as advisory finding, flag default off; store itself unwired."
     },
     {
       "jarvis_path": "src/integrations/hermes/skill_draft.py",
@@ -47,7 +47,7 @@
       "feature_flag": "JARVIS_HERMES_TEXT_SANITIZE_ENABLED (default off)",
       "dependencies_introduced": [],
       "vendored_or_third_party": [],
-      "modifications": "Code-level rewrite (not verbatim, no upstream code executed); flag-gated default off, wired (feature/f-wire) into bot-terminal subprocess output; Unicode-TAG behaviour credited upstream to block/goose#10746, credit retained."
+      "modifications": "Code-level rewrite (not verbatim, no upstream code executed); flag-gated default off, wired (feature/f-wire) into bot-terminal subprocess output, soak-hardened (feature/f-soak: TAG/bidi stripping composed in, fail-open on port error); Unicode-TAG behaviour credited upstream to block/goose#10746, credit retained."
     }
   ]
 }

@@ -202,21 +202,38 @@ class PlanParser:
 
         # F-wire (OpenClaw balanced_json, flag
         # JARVIS_OPENCLAW_BALANCED_JSON_ENABLED, default OFF): when
-        # explicitly enabled, take the first *balanced* JSON object
-        # instead of the greedy regex below, so trailing prose containing
-        # "}" (or a second object) cannot swallow the plan into invalid
+        # explicitly enabled, take a *balanced* JSON object instead of
+        # the greedy regex below, so trailing prose containing "}"
+        # (or a second object) cannot swallow the plan into invalid
         # JSON. Flag off (default) extraction is byte-identical to
-        # before; rollback = unset the env var. No balanced fragment
+        # before; rollback = unset the env var. No usable fragment
         # falls through to the existing regex path unchanged.
-        from src.integrations.openclaw.balanced_json import (
-            balanced_json_enabled,
-            extract_balanced_json_prefix,
-        )
+        # F-soak hardening: walk balanced fragments in order and take
+        # the first that actually parses as a JSON object -- prose
+        # braces ("use {curly}", an example {placeholder}) used to win
+        # over the real plan and fail the parse. A first fragment that
+        # is valid JSON still wins, exactly as before. Fail open to
+        # the regex path on any port error (including import failure):
+        # a broken optional port must never take planning down.
+        try:
+            from src.integrations.openclaw.balanced_json import (
+                balanced_json_enabled,
+                extract_balanced_json_fragments,
+            )
 
-        if balanced_json_enabled():
-            fragment = extract_balanced_json_prefix(text, openers=("{",))
-            if fragment is not None:
-                return fragment.json.strip()
+            if balanced_json_enabled():
+                for fragment in extract_balanced_json_fragments(
+                    text, openers=("{",)
+                ):
+                    candidate = fragment.json.strip()
+                    try:
+                        data = json.loads(candidate)
+                    except (ValueError, RecursionError):
+                        continue
+                    if isinstance(data, dict):
+                        return candidate
+        except Exception:  # noqa: BLE001 - optional port; regex stands
+            pass
 
         # Try to find a JSON object
         m = self._JSON_OBJECT.search(text)
