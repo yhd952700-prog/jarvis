@@ -2930,7 +2930,7 @@ window.confirmCreateCompany=function(){
   JarvisAdapter.createCompany(name).then(function(rc){
    var c=upsertCompany(rc);
    members.forEach(function(id){if(c.members.indexOf(id)<0)c.members.push(id)});
-   c.acts.push({t:now(),text:"Hughes 创建公司「"+name+"」"});
+   c.acts.push({t:now(),text:"Hughes 创建空间「"+name+"」"});
    sSave();closeModal();renderSpaceList();openCompany(c.id);
    toast("空间「"+name+"」已创建（真实后端）");
   }).catch(function(e){
@@ -2939,7 +2939,7 @@ window.confirmCreateCompany=function(){
   });
   return;
  }
- var c={id:"co-"+Date.now().toString(36),name:name,members:members,tasks:[],outputs:[],msgs:[],acts:[{t:now(),text:"Hughes 创建公司「"+name+"」，"+members.map(memberName).join("、")+" 入职"}]};
+ var c={id:"co-"+Date.now().toString(36),name:name,members:members,tasks:[],outputs:[],msgs:[],acts:[{t:now(),text:"Hughes 创建空间「"+name+"」，"+members.map(memberName).join("、")+" 入职"}]};
  companies.push(c);sSave();closeModal();renderSpaceList();openCompany(c.id);toast("空间「"+name+"」已创建（本地保存）");
 };
 
@@ -3562,7 +3562,7 @@ window.sendCoMsg=function(){
  sSave();openCompany(c.id);
 };
 window.companyOptions=function(){return companies.map(function(c){return{id:c.id,name:c.name}})};
-window.createCompanyByName=function(name){var ex=companies.find(function(c){return c.name===name});if(ex)return ex.id;var c={id:"co-"+Date.now().toString(36),name:name,members:[],tasks:[],outputs:[],msgs:[],acts:[{t:now(),text:"Hughes 创建公司「"+name+"」"}]};companies.push(c);sSave();renderSpaceList();return c.id};
+window.createCompanyByName=function(name){var ex=companies.find(function(c){return c.name===name});if(ex)return ex.id;var c={id:"co-"+Date.now().toString(36),name:name,members:[],tasks:[],outputs:[],msgs:[],acts:[{t:now(),text:"Hughes 创建空间「"+name+"」"}]};companies.push(c);sSave();renderSpaceList();return c.id};
 window.joinCompany=function(empId,coId){companies.forEach(function(c){c.members=(c.members||[]).filter(function(m){return m!==empId})});var c=companies.find(function(x){return x.id===coId});if(c){c.members.push(empId);c.acts.push({t:now(),text:memberName(empId)+" 入职「"+c.name+"」"})}sSave();renderSpaceList();if(curCo)refreshSpace()};
 function mount(){
  var roster=document.getElementById("roster");
