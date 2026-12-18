@@ -186,8 +186,16 @@ function Wait-Health([string]$Base, [int]$TimeoutSec) {
 }
 
 function Get-LnkInfo([string]$Path) {
+    # WScript.Shell 对含 '·'/中文的 .lnk 路径可能打开失败返回空目标
+    # （2026-12-18 CI 实证：桌面/菜单 lnk 全空）；先复制到 ASCII 临时名再读。
+    $readPath = $Path
+    $tmpCopy = Join-Path $env:TEMP ('jarvis-lnk-read-' + [guid]::NewGuid().ToString('N') + '.lnk')
+    try {
+        Copy-Item -LiteralPath $Path -Destination $tmpCopy -Force
+        $readPath = $tmpCopy
+    } catch { }
     $shell = New-Object -ComObject WScript.Shell
-    $lnk = $shell.CreateShortcut($Path)
+    $lnk = $shell.CreateShortcut($readPath)
     return [ordered]@{ target = $lnk.TargetPath; arguments = $lnk.Arguments
                        workingDir = $lnk.WorkingDirectory; icon = $lnk.IconLocation }
 }
