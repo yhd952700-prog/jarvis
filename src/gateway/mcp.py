@@ -77,6 +77,9 @@ class MCPServerUpsert(BaseModel):
     auth: Optional[str] = Field(default=None, max_length=64)
     enabled: bool = False
     timeout: Optional[float] = None
+    # 授权绑定（优先7）：绑 Space + 可见员工名单；缺省未绑定=机主专用。
+    space_id: str = Field(default="", max_length=200)
+    visible_bots: Any = None
 
 
 class MCPExternalCallRequest(BaseModel):
@@ -310,6 +313,16 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             status_code=422, detail={"code": "bad_mcp_config", "message": str(exc)}
         )
 
+    def _invalidate() -> None:
+        # 撤销即失效：增删/启停/发现后清工具缓存，下一轮重建工具面；
+        # 执行闸另有新鲜复核，缓存失效只是提示面同步。
+        try:
+            from src.ai.jarvis import invalidate_tool_cache
+
+            invalidate_tool_cache()
+        except Exception:  # noqa: BLE001 - 缓存失效失败不阻断管理面
+            pass
+
     @router.get("/servers")
     def mcp_servers_list(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         owner = _require_root(viewer)
@@ -321,7 +334,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         discovered = store.load_discovered()
         out = []
         for s in servers:
-            entry = dict(s)
+            entry = store.redact_server(s)
             entry["discovered_tools"] = [
                 t.get("name") for t in (discovered.get(s["name"]) or {}).get("tools", [])
             ]
@@ -340,7 +353,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         _audit("mcp.server.create", principal_id=owner, outcome="success",
                details={"server": entry["name"], "transport": entry["transport"],
                         "enabled": entry["enabled"]}, correlation_id="")
-        return {"server": entry}
+        _invalidate()
+        return {"server": store.redact_server(entry)}
 
     @router.get("/servers/{name}")
     def mcp_server_get(name: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
@@ -352,7 +366,33 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 "code": "no_such_server",
                 "message": f"没有叫「{name}」的 MCP server。"})
         discovered = store.load_discovered().get(name) or {}
-        return {"server": entry, "discovered": discovered}
+        return {"server": store.redact_server(entry), "discovered": discovered}
+
+    @router.patch("/servers/{name}")
+    def mcp_server_patch(name: str, payload: MCPServerUpsert,
+                         viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        """改绑/改配置：space_id、visible_bots（分配/撤销员工）、
+        env/headers（脱敏占位符回传=保留旧值）等。撤销分配后
+        执行闸新鲜复核，下一次调用即拒。"""
+        owner = _require_root(viewer)
+        store = _store()
+        if store.get_server(name) is None:
+            raise HTTPException(status_code=404, detail={
+                "code": "no_such_server",
+                "message": f"没有叫「{name}」的 MCP server。"})
+        raw = payload.model_dump(exclude_none=True, exclude_unset=True)
+        raw.pop("name", None)
+        try:
+            entry = store.update_server(name, raw)
+        except Exception as exc:  # noqa: BLE001 - 人话报错
+            raise _cfg_error(exc) from exc
+        _invalidate()
+        _audit("mcp.server.patch", principal_id=owner, outcome="success",
+               details={"server": name,
+                        "space_id": entry.get("space_id", ""),
+                        "visible_bots": entry.get("visible_bots", [])},
+               correlation_id="")
+        return {"server": store.redact_server(entry)}
 
     @router.delete("/servers/{name}")
     def mcp_server_delete(name: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
@@ -363,6 +403,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 "code": "no_such_server",
                 "message": f"没有叫「{name}」的 MCP server，删不了。"})
         store.drop_discovered(name)
+        _invalidate()
         _audit("mcp.server.delete", principal_id=owner, outcome="success",
                details={"server": name}, correlation_id="")
         return {"deleted": name}
@@ -378,7 +419,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 "code": "no_such_server", "message": str(exc)}) from exc
         _audit("mcp.server.enable", principal_id=owner, outcome="success",
                details={"server": name}, correlation_id="")
-        return {"server": entry}
+        _invalidate()
+        return {"server": store.redact_server(entry)}
 
     @router.post("/servers/{name}/disable")
     def mcp_server_disable(name: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
@@ -391,7 +433,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 "code": "no_such_server", "message": str(exc)}) from exc
         _audit("mcp.server.disable", principal_id=owner, outcome="success",
                details={"server": name}, correlation_id="")
-        return {"server": entry}
+        _invalidate()
+        return {"server": store.redact_server(entry)}
 
     @router.post("/servers/{name}/discover")
     async def mcp_server_discover(name: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
@@ -418,6 +461,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 "code": "mcp_discover_failed", "message": str(exc)}) from exc
         manifest = build_skill_manifest(name, cfg, tools)
         store.save_discovered(name, tools, manifest)
+        _invalidate()
         _audit("mcp.server.discover", principal_id=owner, outcome="success",
                details={"server": name, "tools": [t["name"] for t in tools]},
                correlation_id="")
@@ -453,6 +497,24 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             raise HTTPException(status_code=409, detail={
                 "code": "server_disabled",
                 "message": f"MCP server「{name}」处于停用状态，不能调用。"})
+        # 授权绑定（优先7）：带员工身份的调用必须在 visible_bots 名单
+        # 且 Space 相符（实际 Space 以员工注册表为准，不信自报）；
+        # 无员工身份 = 机主手动调用（root-only 端点），不受绑定限制。
+        _claimed = str(payload.bot_id or payload.agent_id or "").strip()
+        if _claimed and _claimed != owner and _claimed != "jarvis":
+            from src.gateway.vault import agent_space_id
+
+            _actual_space = agent_space_id(_claimed)
+            if not store.server_visible_to(cfg, _claimed, _actual_space):
+                _audit("mcp.external_call_forbidden", principal_id=owner,
+                       outcome="deny",
+                       details={"server": name, "agent_id": _claimed},
+                       correlation_id="")
+                raise HTTPException(status_code=403, detail={
+                    "code": "mcp_not_allocated",
+                    "message": f"员工 {_claimed} 未被授权使用 MCP server"
+                               f"「{name}」（不在 visible_bots 名单或 "
+                               "Space 不符），拒绝调用。"})
         tool_name = (payload.tool or "").strip()
         discovered = (store.load_discovered().get(name) or {}).get("tools", [])
         known = {t.get("name"): t for t in discovered}
@@ -726,6 +788,18 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 emit_approval_event(
                     payload.approval_id, f"mcp.write:{name}.{tool_name}",
                     "approved", bot_id=exec_bot)
+            # 执行前新鲜复核：批准后 server 被停用/删除/撤销分配，
+            # 下一次回调即拒且不烧 claim（撤销即失效）。
+            _fresh = store.get_server(name)
+            _exec_agent = agent_id if agent_id != owner else ""
+            if _fresh is None or not _fresh.get("enabled") or \
+                    not store.server_visible_to(
+                        _fresh, _exec_agent,
+                        space_id if _exec_agent else None):
+                raise HTTPException(status_code=403, detail={
+                    "code": "mcp_revoked",
+                    "message": f"MCP server「{name}」已停用/删除或该员工"
+                               "分配已撤销，写调用拒绝执行，审批单未消费。"})
             _tool_started(exec_bot, tool_name)
             try:
                 # MCPVaultError 在工具调用前抛出（adapter 连接后、
@@ -768,6 +842,12 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                     "result": outcome["result"]}
         from src.adapters.mcp.mcp_adapter import MCPAdapter, MCPServerConfig
 
+        try:
+            cfg = store.resolve_server_secrets(
+                cfg, space_id=payload.space_id)
+        except Exception as exc:  # noqa: BLE001 - fail-closed 人话
+            raise HTTPException(status_code=403, detail={
+                "code": "mcp_secret_unavailable", "message": str(exc)}) from exc
         adapter = MCPAdapter()
         adapter.servers[name] = MCPServerConfig(
             name=name, command=cfg.get("command", "") or "",

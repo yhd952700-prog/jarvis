@@ -565,6 +565,22 @@ class ConnectionCenter:
             return None
         return str(token.get("access_token") or "") or None
 
+    def valid_access_token_for_bot(self, service_id: str, bot_id: str,
+                                   space_id: Optional[str] = None,
+                                   actor: str = "") -> str:
+        """员工取有效 token 的生产入口（credential_for_bot 接线）。
+
+        先过 visible_bots+Space fail-closed 校验（assert_bot_can_use），
+        再走 valid_access_token 刷新过期 token，返回前再校验一次——
+        撤销连接/移出名单后下一次调用即拒，绝不走 owner 路径绕过
+        员工分配。凭据明文只经 credential_for_bot 同源 vault 读取。
+        """
+        self.assert_bot_can_use(service_id, bot_id, space_id=space_id)
+        token = self.valid_access_token(
+            service_id, actor=actor or bot_id, space_id=space_id)
+        self.assert_bot_can_use(service_id, bot_id, space_id=space_id)
+        return token
+
     # ---- token 有效期与 refresh（Google access token 约 1 小时过期） ----
     def _mark_invalid(self, service_id: str, action: str, actor: str = "", detail: str = "") -> None:
         """只改状态 + 记审计，不动 vault（refresh_token 留待人工重连/排查）。"""
