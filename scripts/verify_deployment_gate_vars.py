@@ -353,7 +353,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
         ),
         "refs": (
             "src/common/data_paths.py:36",
-            "src/gateway/accounts.py:376",  # 2026-12-17 重指（394 已漂移；2026-12-08 曾由 385 重指）
+            "src/gateway/accounts.py:374",  # 2026-12-17 重指（394 已漂移；2026-12-08 曾由 385 重指）
         ),
     },
     {
@@ -366,7 +366,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             "any non-production deployment that sets it gets a non-durable, "
             "non-audited secret store)"
         ),
-        "refs": ("src/security/secret_store.py:957",),  # 2026-12-17 重指（原 906 已漂移）
+        "refs": ("src/security/secret_store.py:956",),  # 2026-12-17 重指（原 906 已漂移）
     },
 )
 
