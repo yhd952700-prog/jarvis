@@ -370,7 +370,7 @@ def _migrate_public(workspace_root: str, store, dry_run: bool,
     if len(spaces) != 1:
         return {"skipped": True,
                 "reason": f"{len(spaces)} spaces; public area ownership "
-                          "ambiguous, not guessed"}
+                "ambiguous, not guessed"}
     sid = str(spaces[0]["space_id"])
     if not valid_space_id(sid):
         return {"skipped": True, "reason": "invalid space_id"}

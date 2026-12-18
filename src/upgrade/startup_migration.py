@@ -56,7 +56,6 @@ import logging
 import os
 import shutil
 import sqlite3
-import time
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -270,7 +269,6 @@ def _static_head_and_chain(versions_dir: Optional[Path] = None):
 
 def _run_alembic(db: Path, fn, *args) -> None:
     """env.py 以 DATABASE_URL 环境变量为最高优先级，调用期临时钉住。"""
-    from alembic import command
 
     old = os.environ.get("DATABASE_URL")
     os.environ["DATABASE_URL"] = "sqlite:///" + str(db)

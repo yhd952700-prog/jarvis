@@ -11,6 +11,8 @@ from __future__ import annotations
 import logging
 import time
 
+import pytest
+
 from src.gateway import skill_draft_auto
 from src.gateway.skill_draft_auto import backfill_evidence_shingles, evidence_fingerprints
 from src.permission_center.claim_sweeper import ClaimSweeper
@@ -22,6 +24,27 @@ SENTINEL = "sentinel-secret-must-not-leak-9f3a"
 def _info_lines(caplog, needle):
     return [r.getMessage() for r in caplog.records
             if r.levelno == logging.INFO and needle in r.getMessage()]
+
+
+def _assert_no_leak_in_info(caplog, *needles):
+    """counts-only 口径只管成功路径 INFO（本文件头）：断言哨兵/路径
+    不出现在任何 logger 的 INFO 记录里。
+
+    不查 caplog.text 全级别：CI shard8 实测前置用例泄漏的后台线程
+    在本用例窗口内构造 identity manager，其 WARNING 带注册表全
+    路径（运维诊断，落盘/控制台经 RedactingFormatter 脱敏为
+    ``<本地路径>/human_identities.json``），与被测 INFO 无关，
+    全级别断言会被这类串入记录误伤成 flake。INFO 仍全 logger 查，
+    被测功能若把哨兵/路径打进 INFO 照样红。
+    """
+    for record in caplog.records:
+        if record.levelno != logging.INFO:
+            continue
+        message = record.getMessage()
+        for needle in needles:
+            assert needle not in message, (
+                f"{needle!r} leaked into INFO log "
+                f"{record.name}: {message}")
 
 
 class _FakeSweeperService:
@@ -61,7 +84,7 @@ def test_sweeper_action_info_counts_only(caplog):
     assert len(lines) == 1
     assert "released=1 purged=1 audit_purged=1 audit_over_cap=2" in lines[0]
     assert "duration_ms=" in lines[0]
-    assert SENTINEL not in caplog.text
+    _assert_no_leak_in_info(caplog, SENTINEL)
 
 
 def test_sweeper_zero_round_silent_and_over_cap_change_only(caplog):
@@ -112,13 +135,43 @@ def test_backup_retention_info_counts_only(tmp_path, caplog, monkeypatch):
     assert "purged=2 kept=1 scanned=3" in lines[0]
     assert "reasons=age:2,count:0" in lines[0]
     assert "duration_ms=" in lines[0]
-    assert SENTINEL not in caplog.text
-    assert str(tmp_path) not in caplog.text
+    _assert_no_leak_in_info(caplog, SENTINEL, str(tmp_path))
     caplog.clear()
     with caplog.at_level(logging.INFO):
         again = run_backfill_backup_retention([str(source)])
     assert again["purged"] == []
     assert _info_lines(caplog, "backfill backup retention") == []
+
+
+def test_backup_retention_info_survives_unrelated_warning(
+        tmp_path, caplog, monkeypatch):
+    """CI shard8 回归：泄漏后台线程的 identity WARNING（带注册表
+    全路径）串入 caplog 窗口，不得误伤 counts-only INFO 断言；
+    同一路径若打进 INFO 则必须被抓（负对照，防断言降格）。"""
+    for env in ("JARVIS_BACKFILL_BACKUP_RETENTION",
+                "JARVIS_BACKFILL_BACKUP_RETENTION_DAYS",
+                "JARVIS_BACKFILL_BACKUP_RETENTION_MAX_COUNT"):
+        monkeypatch.delenv(env, raising=False)
+    source = tmp_path / f"{SENTINEL}.json"
+    source.write_text("{}", encoding="utf-8")
+    now = int(time.time())
+    for epoch in (now, now - 200 * 86400):
+        (tmp_path / f"{SENTINEL}.json.bak-identity-backfill-{epoch}"
+         ).write_text("{}", encoding="utf-8")
+    registry = tmp_path / "data" / "config" / "human_identities.json"
+    with caplog.at_level(logging.INFO):
+        logging.getLogger("jarvis.kernel.identity").warning(
+            "human identity registry %r is NOT authenticated", str(registry))
+        result = run_backfill_backup_retention([str(source)])
+    assert len(result["purged"]) == 1
+    assert len(_info_lines(caplog, "backfill backup retention purged=")) == 1
+    _assert_no_leak_in_info(caplog, SENTINEL, str(tmp_path))
+    # 负对照：路径进 INFO 必须红。
+    with caplog.at_level(logging.INFO):
+        logging.getLogger("src.workbench.identity_startup").info(
+            "leaked %s", str(registry))
+    with pytest.raises(AssertionError):
+        _assert_no_leak_in_info(caplog, str(tmp_path))
 
 
 class _FakeSkillStore:
@@ -158,8 +211,7 @@ def test_shingle_backfill_info_counts_only(tmp_path, caplog, monkeypatch):
     assert len(lines) == 1
     assert "updated=1 partial=0 scanned=1" in lines[0]
     assert "duration_ms=" in lines[0]
-    assert SENTINEL not in caplog.text
-    assert str(tmp_path) not in caplog.text
+    _assert_no_leak_in_info(caplog, SENTINEL, str(tmp_path))
     caplog.clear()
     with caplog.at_level(logging.INFO):
         again = backfill_evidence_shingles(store)  # 幂等零更新

@@ -228,7 +228,6 @@ def _prune_pending(now: float) -> None:
         _pending_oauth.pop(oldest, None)
 
 
-
 def _provider_bound_agents(svc: ModelHubService, provider_id: str) -> list[str]:
     """默认模型在该 provider、且无异 provider 备用模型的员工。
 
@@ -292,6 +291,7 @@ def _apply_provider_connection(agent_ids: list[str], ok: bool) -> None:
 def _notify_provider_connection(svc: ModelHubService, provider_id: str,
                                 ok: bool) -> None:
     _apply_provider_connection(_provider_bound_agents(svc, provider_id), ok)
+
 
 @router.get("/api/v2/model-hub/subscription-presets")
 def subscription_presets(context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
@@ -519,6 +519,7 @@ def list_providers(space_id: Optional[str] = Query(default=None, max_length=200)
 def create_provider(body: ProviderCreate, context: AccountContext = Depends(require_account_principal), idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")) -> Dict[str, Any]:
     """建 Provider（Idempotency-Key 同键同体只建一个；密钥指纹只入 sha256）。"""
     require_owner_admin(context)
+
     def _do():
         try:
             return get_service().create_provider(**body.model_dump())
@@ -596,6 +597,7 @@ def delete_provider(provider_id: str, context: AccountContext = Depends(require_
 def create_account(provider_id: str, body: AccountCreate, context: AccountContext = Depends(require_account_principal), idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")) -> Dict[str, Any]:
     """建 Provider 账号（Idempotency-Key 同键同体只建一个；密钥指纹只入 sha256）。"""
     require_owner_admin(context)
+
     def _do():
         try:
             return get_service().create_account(
@@ -712,6 +714,7 @@ def list_provider_models(provider_id: str, context: AccountContext = Depends(req
 def create_model(provider_id: str, body: ModelCreate, context: AccountContext = Depends(require_account_principal), idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")) -> Dict[str, Any]:
     """建模型（Idempotency-Key 同键同体只建一个，回放原模型）。"""
     require_owner_admin(context)
+
     def _do():
         try:
             return get_service().create_model(provider_id, **body.model_dump())

@@ -152,7 +152,7 @@ def read_proc_snapshot(pid: int) -> dict[str, Any] | None:
         peak_kb = int(status["VmHWM"].split()[0]) if "VmHWM" in status else None
         stat = (proc / "stat").read_text(encoding="utf-8")
         # comm 可能含空格与括号：启动时间是右括号后的第 20 个字段。
-        after_comm = stat[stat.rfind(")") + 1 :].split()
+        after_comm = stat[stat.rfind(")") + 1:].split()
         ppid = int(after_comm[1])
         start_ticks = int(after_comm[19])
         btime = 0

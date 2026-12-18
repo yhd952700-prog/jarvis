@@ -17,6 +17,11 @@ import os
 import threading
 from typing import Any, Dict
 
+from fastapi import APIRouter, Depends
+from pydantic import BaseModel, Field
+
+from .account_context import require_account_principal
+
 logger = logging.getLogger(__name__)
 
 _STATE_ENV = "JARVIS_PET_SETTINGS_FILE"
@@ -108,11 +113,6 @@ def wake_status() -> Dict[str, Any]:
 # ---------------------------------------------------------------------------
 # HTTP 路由（/v1/pet；挂载见 src/gateway/main.py，与 a2a/a2b 一样要人类登录）
 # ---------------------------------------------------------------------------
-
-from fastapi import APIRouter, Depends
-from pydantic import BaseModel, Field
-
-from .account_context import require_account_principal
 
 router = APIRouter(prefix="/v1/pet", tags=["pet"])
 

@@ -111,7 +111,7 @@ def _extract_at(
             stack.pop()
             if not stack:
                 return BalancedJsonFragment(
-                    json=raw[start : index + 1],
+                    json=raw[start: index + 1],
                     start_index=start,
                     end_index=index,
                 )

@@ -65,6 +65,7 @@ def provider_defaults(adapter_type: Optional[str]):
     return ADAPTER_DEFAULTS.get(
         (adapter_type or "").strip().lower(), ("openai_chat", None))
 
+
 # SPEC §2.4 已知能力键；capabilities JSON 全开放（可加任意键），
 # 默认全部 False——只标可确认项，未知不编造。
 KNOWN_CAPABILITIES = (
@@ -488,7 +489,7 @@ class ModelHubService:
             or any(r.get("model_pk") in model_pks for r in b["task_rules"])
         ]
         global_invalidated = bool(model_pks & {self.store.get_global_default_pk(),
-                                              self.store.get_global_fallback_pk()})
+                                               self.store.get_global_fallback_pk()})
         for account in self.store.list_accounts(provider_id):
             self._secrets.delete(account["credential_ref"])
         self.store.delete_provider(provider_id)  # 账号/模型级联删；绑定行保留悬空

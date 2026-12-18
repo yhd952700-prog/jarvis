@@ -74,17 +74,17 @@ _PROVIDER_PRESETS: Dict[str, Dict[str, Optional[str]]] = {
 #: 避免用户把它当成模型显示名去填。
 #:
 #: MiniMax 暂不加入预设：其 OpenAI 兼容入口的路径形态已有公开文档
-#:（国际 ``https://api.minimax.io/v1``、国内 ``https://api.minimaxi.com/v1``，
-#:``POST /v1/chat/completions``，Bearer 鉴权；2026-11-13 无 Key 探针
-#:``GET /v1/models`` 回 401，证明端点存在），但还没拿真 Key 跑通
+# :（国际 ``https://api.minimax.io/v1``、国内 ``https://api.minimaxi.com/v1``，
+# :``POST /v1/chat/completions``，Bearer 鉴权；2026-11-13 无 Key 探针
+# :``GET /v1/models`` 回 401，证明端点存在），但还没拿真 Key 跑通
 #: T1–T7。按 7-4 原则“没实测过的端点不写进预设”，等真 Key 实测通过
 #: 再加；届时同步补 _VENDOR_BY_HOST 已有展示映射之外的三处
-#:（TRUSTED_VENDOR_HOSTS、egress 登记表、DEFAULT_BASE_URLS 按需）。
+# :（TRUSTED_VENDOR_HOSTS、egress 登记表、DEFAULT_BASE_URLS 按需）。
 #:
 #: Grok（xAI）是例外：C-额外任务明确要求把 GPT/Claude/Grok 三家接通
 #: 配置项。2026-11-13 无 Key 探针 ``GET https://api.x.ai/v1/models``
 #: 回 401（端点存在、等 Bearer 鉴权），前后端厂商归属映射已有
-#:（``api.x.ai`` -> ``xai`` / “xAI（Grok）”），所以先以 OpenAI 兼容
+# :（``api.x.ai`` -> ``xai`` / “xAI（Grok）”），所以先以 OpenAI 兼容
 #: 预设进配置面。**这不是 T1–T7 通过**：没拿真 Key 跑过连接/回话/
 #: 计费/泄露/安全网关，正式“已验证”仍需 Hughes 的真 Key 实测。
 #: 另有两处故意没动：``TRUSTED_VENDOR_HOSTS`` 与 egress 登记表——
@@ -112,18 +112,18 @@ _OPENAI_COMPATIBLE_PRESETS: List[Dict[str, Optional[str]]] = [
             "端点以 Meta 官方文档为准，如不通请按文档改 base_url。"
         ),
     },
-#: 杰夫AI（jiefuai）聚合平台：OpenAI 格式，一个 Key 可调多家模型
-#:（按它网站写的 42 个已启用模型，含 DeepSeek/GPT/Claude/Grok/Gemini）。
-#: 只做预设，不填 Key、不调真实接口。base_url 用 https://jiefuai.cc/v1
-#:（jiefuai.vip 在沙箱连不上，不用它）。**没验证可用**：2026-11-14
-#: 沙箱实测 jiefuai.cc 返回 401 Invalid token，jiefuai.vip 连不上
-#:（08:52 重测仍断开，连绕开假解析直连真 IP 38.76.161.209 后 TLS
-#: 握手也被拦）；但两个域名在沙箱都解析到内网段 198.18.x（跟之前
-#: DeepSeek 同样的问题），结论不一定准，需 Hughes 在真 Windows 电脑
-#: 上再测一次，或在杰夫AI网站上查 Key 的状态（余额、是否启用、绑哪个
-#: 分组）；也可能是 Key 抄错、过期或未启用。正式“已验证”仍需他真机实测。
-#: 与 Grok / Muse Wonder 同例：只进预设 + 展示映射，不进
-#: TRUSTED_VENDOR_HOSTS、不进 egress 登记表。
+    #: 杰夫AI（jiefuai）聚合平台：OpenAI 格式，一个 Key 可调多家模型
+    # :（按它网站写的 42 个已启用模型，含 DeepSeek/GPT/Claude/Grok/Gemini）。
+    #: 只做预设，不填 Key、不调真实接口。base_url 用 https://jiefuai.cc/v1
+    # :（jiefuai.vip 在沙箱连不上，不用它）。**没验证可用**：2026-11-14
+    #: 沙箱实测 jiefuai.cc 返回 401 Invalid token，jiefuai.vip 连不上
+    # :（08:52 重测仍断开，连绕开假解析直连真 IP 38.76.161.209 后 TLS
+    #: 握手也被拦）；但两个域名在沙箱都解析到内网段 198.18.x（跟之前
+    #: DeepSeek 同样的问题），结论不一定准，需 Hughes 在真 Windows 电脑
+    #: 上再测一次，或在杰夫AI网站上查 Key 的状态（余额、是否启用、绑哪个
+    #: 分组）；也可能是 Key 抄错、过期或未启用。正式“已验证”仍需他真机实测。
+    #: 与 Grok / Muse Wonder 同例：只进预设 + 展示映射，不进
+    #: TRUSTED_VENDOR_HOSTS、不进 egress 登记表。
     {
         "id": "jiefuai",
         "label": "杰夫AI（聚合平台，未验证）",

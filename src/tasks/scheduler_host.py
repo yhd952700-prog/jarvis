@@ -108,6 +108,8 @@ def _handshake_attempts() -> int:
 #: 15s）都未能让排程器协程进入网关事件循环时抛出。调用方（网关启动器）
 #: 凭它区分"事件循环一时繁忙，值得换新实例重试"与"配置/构建/锁等真
 #: 失败，重试也没用"；``start()`` 把它翻译成 ``handshake_exhausted``。
+
+
 class SchedulerHandshakeExhausted(RuntimeError):
     """本地排程器协程在全部握手预算内未进入网关事件循环。"""
 

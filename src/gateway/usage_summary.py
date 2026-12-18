@@ -254,7 +254,7 @@ def _space_filter(viewer: Any, space_id: Optional[str]):
     store = get_company_space_store()
     if owners is not None and not store.get_space(space_id, owners):
         raise HTTPException(404, detail={"code": "company_or_space_not_found",
-                                          "message": "找不到该 Space"})
+                                         "message": "找不到该 Space"})
     return {b["bot_id"] for b in store.bots_in_space(space_id)}
 
 
@@ -405,7 +405,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             since=since,
         ), bot_ids)
         tasks = _group_tasks(events)
-        page = tasks[offset : offset + limit]
+        page = tasks[offset: offset + limit]
         return {
             "principal": principal,
             "scope": "subtree" if include_callers else "self",
@@ -430,6 +430,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         prev_since = _window_since(days * 2)
         prev_all = _iter_window_events(principal, include_callers=include_callers, owners=owners, since=prev_since)
         prev = [e for e in prev_all if str(e.get("created_at") or "") < str(since or "")]
+
         def agg(rows):
             r = _cost_rollup(rows)
             return {"calls": len(rows),
@@ -452,6 +453,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         for e in events:
             by_model_rows.setdefault(str(e.get("model") or ""), []).append(e)
         total_known = cur["cost_known_part"] or 0.0
+
         def share(rows):
             return round((_cost_rollup(rows)["cost_known_part"] / total_known * 100), 1) if total_known else None
         allocation = {

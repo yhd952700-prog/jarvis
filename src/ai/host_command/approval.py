@@ -313,7 +313,6 @@ class ApprovalInterface:
         return ar.expires_at is not None and float(ar.expires_at) <= self._now()
 
     def _expire_overdue_locked(self) -> None:
-        now = self._now()
         for ar in list(self._pending.values()):
             if ar.status in ("pending", "granted") and self._is_expired(ar):
                 if self._persist_path:

@@ -33,8 +33,7 @@ from src.voice.providers import (
     tts_cloud_budget_status,
     voice_pipeline_status,
 )
-from src.voice.stt import stt_status, transcribe_audio
-from src.voice.tts import ZH_VOICES, DEFAULT_VOICE, synthesize_speech, tts_status
+from src.voice.tts import DEFAULT_VOICE
 
 from .account_context import (
     AccountContext,

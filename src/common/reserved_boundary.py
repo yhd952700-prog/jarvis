@@ -20,7 +20,7 @@
 from __future__ import annotations
 
 import re
-from typing import Any, Iterable, Optional
+from typing import Any, Optional
 
 # 保留边界：始终须 Hughes 审批（SPEC §3.3 / 总纲 §6.2 §16）
 RESERVED_OPERATIONS = frozenset(

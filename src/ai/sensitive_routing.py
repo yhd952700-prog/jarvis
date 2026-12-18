@@ -9,7 +9,12 @@ explicit caller declaration, request/task metadata passthrough, or a Bot
 role-card declaration. Absent = non-sensitive (baseline behaviour).
 """
 from __future__ import annotations
-import logging, os, shutil, urllib.request, urllib.error, json
+import logging
+import os
+import shutil
+import urllib.request
+import urllib.error
+import json
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
@@ -17,30 +22,43 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
 logger = logging.getLogger("jarvis.ai.sensitive_routing")
 SENSITIVE = "sensitive"
 
+
 def _truthy(v: Any) -> bool:
-    if v is True: return True
-    if isinstance(v, str): return v.strip().lower() in {"sensitive","true","1","yes","on"}
+    if v is True:
+        return True
+    if isinstance(v, str):
+        return v.strip().lower() in {"sensitive", "true", "1", "yes", "on"}
     return bool(v) if isinstance(v, bool) else False
 
+
 def _from_mapping(m: Optional[Mapping[str, Any]]) -> bool:
-    if not isinstance(m, Mapping): return False
-    for k in ("sensitivity","sensitive","is_sensitive","data_sensitivity"):
-        if k in m and _truthy(m[k]): return True
+    if not isinstance(m, Mapping):
+        return False
+    for k in ("sensitivity", "sensitive", "is_sensitive", "data_sensitivity"):
+        if k in m and _truthy(m[k]):
+            return True
     # Bot role cards may nest the declaration
-    for k in ("metadata","profile","role_card","bot_card"):
-        if isinstance(m.get(k), Mapping) and _from_mapping(m[k]): return True
+    for k in ("metadata", "profile", "role_card", "bot_card"):
+        if isinstance(m.get(k), Mapping) and _from_mapping(m[k]):
+            return True
     return False
+
 
 def resolve_sensitivity(explicit: Any = None, metadata: Optional[Mapping[str, Any]] = None,
                         bot_card: Optional[Mapping[str, Any]] = None) -> Optional[str]:
     """Return 'sensitive' if any declared source marks it, else None."""
-    if _truthy(explicit): return SENSITIVE
-    if isinstance(explicit, str) and explicit.strip().lower() == SENSITIVE: return SENSITIVE
-    if _from_mapping(metadata) or _from_mapping(bot_card): return SENSITIVE
+    if _truthy(explicit):
+        return SENSITIVE
+    if isinstance(explicit, str) and explicit.strip().lower() == SENSITIVE:
+        return SENSITIVE
+    if _from_mapping(metadata) or _from_mapping(bot_card):
+        return SENSITIVE
     return None
+
 
 def is_sensitive(explicit: Any = None, metadata=None, bot_card=None) -> bool:
     return resolve_sensitivity(explicit, metadata, bot_card) == SENSITIVE
+
 
 class OllamaState(str, Enum):
     NOT_INSTALLED = "not_installed"
@@ -48,36 +66,49 @@ class OllamaState(str, Enum):
     RUNNING_NO_MODEL = "running_no_model"
     AVAILABLE = "available"
 
+
 _MESSAGES = {
-    OllamaState.NOT_INSTALLED: ("本机还没有安装本地模型服务（Ollama），敏感任务已暂停，不会改走云端。","先在本机安装 Ollama，再重新发送这项任务。"),
-    OllamaState.INSTALLED_NOT_RUNNING: ("本地模型服务（Ollama）已经安装，但现在没有运行，敏感任务已暂停，不会改走云端。","先启动 Ollama 服务，再重新发送这项任务。"),
-    OllamaState.RUNNING_NO_MODEL: ("本地模型服务正在运行，但还没有可用的本地模型，敏感任务已暂停，不会改走云端。","先在本机拉取一个本地模型，再重新发送这项任务。"),
-    OllamaState.AVAILABLE: ("本地模型可用，敏感任务只在本机处理，数据不出本机。",""),
+    OllamaState.NOT_INSTALLED: ("本机还没有安装本地模型服务（Ollama），敏感任务已暂停，不会改走云端。", "先在本机安装 Ollama，再重新发送这项任务。"),
+    OllamaState.INSTALLED_NOT_RUNNING: ("本地模型服务（Ollama）已经安装，但现在没有运行，敏感任务已暂停，不会改走云端。", "先启动 Ollama 服务，再重新发送这项任务。"),
+    OllamaState.RUNNING_NO_MODEL: ("本地模型服务正在运行，但还没有可用的本地模型，敏感任务已暂停，不会改走云端。", "先在本机拉取一个本地模型，再重新发送这项任务。"),
+    OllamaState.AVAILABLE: ("本地模型可用，敏感任务只在本机处理，数据不出本机。", ""),
 }
-_LABELS = {OllamaState.NOT_INSTALLED:"未安装", OllamaState.INSTALLED_NOT_RUNNING:"已装未运行",
-           OllamaState.RUNNING_NO_MODEL:"运行中但没有可用模型", OllamaState.AVAILABLE:"可用"}
+_LABELS = {OllamaState.NOT_INSTALLED: "未安装", OllamaState.INSTALLED_NOT_RUNNING: "已装未运行",
+           OllamaState.RUNNING_NO_MODEL: "运行中但没有可用模型", OllamaState.AVAILABLE: "可用"}
+
 
 @dataclass(frozen=True)
 class OllamaStatus:
     state: OllamaState
     models: Sequence[str] = field(default_factory=tuple)
+
     @property
-    def available(self) -> bool: return self.state == OllamaState.AVAILABLE and bool(self.models)
+    def available(self) -> bool:
+        return self.state == OllamaState.AVAILABLE and bool(self.models)
+
     @property
-    def message(self) -> str: return _MESSAGES[self.state][0]
+    def message(self) -> str:
+        return _MESSAGES[self.state][0]
+
     @property
-    def action(self) -> str: return _MESSAGES[self.state][1]
+    def action(self) -> str:
+        return _MESSAGES[self.state][1]
+
     @property
-    def label(self) -> str: return _LABELS[self.state]
+    def label(self) -> str:
+        return _LABELS[self.state]
+
     def payload(self) -> Dict[str, Any]:
         return {"state": self.state.value, "label": self.label, "available": self.available,
                 "message": self.message, "action": self.action, "models": list(self.models)}
+
 
 def _default_fetch(base_url: str) -> List[str]:
     req = urllib.request.Request(base_url.rstrip("/") + "/api/tags")
     with urllib.request.urlopen(req, timeout=2) as resp:
         data = json.loads(resp.read().decode("utf-8") or "{}")
     return [str(m.get("name") or m.get("model")) for m in data.get("models", []) if isinstance(m, dict) and (m.get("name") or m.get("model"))]
+
 
 def probe_ollama(*, installed: Optional[bool] = None, fetch: Optional[Callable[[str], List[str]]] = None,
                  base_url: Optional[str] = None) -> OllamaStatus:
@@ -88,24 +119,40 @@ def probe_ollama(*, installed: Optional[bool] = None, fetch: Optional[Callable[[
         models = (fetch or _default_fetch)(base)
     except Exception:
         return OllamaStatus(OllamaState.INSTALLED_NOT_RUNNING if is_installed else OllamaState.NOT_INSTALLED)
-    if not models: return OllamaStatus(OllamaState.RUNNING_NO_MODEL)
+    if not models:
+        return OllamaStatus(OllamaState.RUNNING_NO_MODEL)
     return OllamaStatus(OllamaState.AVAILABLE, tuple(models))
+
 
 # --- audit (in-memory record + log line; durable store is S3-4 governance) ---
 _AUDIT: List[Dict[str, Any]] = []
+
+
 def record_audit(event: Dict[str, Any]) -> None:
-    _AUDIT.append(dict(event)); logger.info("sensitive routing audit: %s", event)
-def audit_records() -> List[Dict[str, Any]]: return list(_AUDIT)
-def clear_audit() -> None: _AUDIT.clear()
+    _AUDIT.append(dict(event))
+    logger.info("sensitive routing audit: %s", event)
+
+
+def audit_records() -> List[Dict[str, Any]]:
+    return list(_AUDIT)
+
+
+def clear_audit() -> None:
+    _AUDIT.clear()
+
 
 class SensitiveTaskHeldError(RuntimeError):
     """Sensitive task held pending a local model; never a cloud fallback."""
     status = "sensitive_pending_local_model"
+
     def __init__(self, ollama_status: OllamaStatus):
         self.ollama_status = ollama_status
         super().__init__(ollama_status.message)
+
     @property
-    def message(self) -> str: return self.ollama_status.message
+    def message(self) -> str:
+        return self.ollama_status.message
+
     def payload(self) -> Dict[str, Any]:
         return {"status": self.status, "message": self.message, "action": self.ollama_status.action,
                 "ollama": self.ollama_status.payload()}

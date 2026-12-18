@@ -413,7 +413,6 @@ class PetController:
         progress = data.get("progress")
         self.progress = progress if isinstance(progress, int) else None
         if status in ("thinking", "working", "researching"):
-            variant = variant_for_task("", "research" if status == "researching" else "")
             if status == "researching":
                 self._set_pose("scanning", variant="扫描面罩", variant_line="查资料呢，扫描面罩已戴好")
             else:

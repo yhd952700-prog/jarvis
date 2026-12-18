@@ -37,7 +37,6 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import json
 import logging
 import os
@@ -53,6 +52,11 @@ from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, WebSocket
+from pydantic import BaseModel, Field
+
+from .account_context import deny, require_account_principal, require_write_account_principal
 
 logger = logging.getLogger(__name__)
 
@@ -839,6 +843,7 @@ def redeem_invite(token: str) -> Dict[str, Any]:
 #: 用量预警阈值（B 组）：到上限的 80% 就提前说一声。
 WARNING_RATIO = 0.8
 
+
 def try_models_in_order(
     candidates: Sequence[str],
     call_fn: Callable[[str], Any],
@@ -1101,6 +1106,7 @@ def check_monthly_cap(bot_id: str, *, month: Optional[str] = None) -> Dict[str, 
 # ---------------------------------------------------------------------------
 
 CORE_PLUGINS = ("core",)
+
 
 def plugin_lazy_status(plugin_id: str) -> Dict[str, Any]:
     """某插件的加载状态：核心常驻，其余默认未加载、用时再加载。"""
@@ -1675,6 +1681,7 @@ RECOVERY_REMINDER_TEXT = (
     "重置密码的东西，只在建账号成功时显示这一次，丢了就找不回来。"
 )
 
+
 def recovery_entry() -> Dict[str, Any]:
     """恢复入口说明：接线已有恢复码重置机制（登录页“忘记密码 → 恢复码重置”），
     不重写认证核心。远程重置只在服务端显式允许时才放行，见 accounts.py。"""
@@ -1782,11 +1789,6 @@ MAINLINE = {
 # ---------------------------------------------------------------------------
 # HTTP 路由（/v1/a2a；挂载见 src/gateway/main.py）
 # ---------------------------------------------------------------------------
-
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, WebSocket
-from pydantic import BaseModel, Field
-
-from .account_context import deny, require_account_principal, require_write_account_principal
 
 router = APIRouter(prefix="/v1/a2a", tags=["a2a"])
 

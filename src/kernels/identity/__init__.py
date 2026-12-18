@@ -2125,7 +2125,7 @@ class IdentityManager:
     # Key 不共用（Hughes 2026-11-14 亲口定，2026-11-15 彻底移除开关）：
     # 旧的 ``set_key_sharing`` / ``key_borrow_status`` 已删除：没有任何入口
     # 能开启 Key 共享，借用判定只剩 :func:`_accounts.can_borrow_key`
-    #（只认自己）。历史库里残留的 ``allow_superior_key_use=True`` 是惰性
+    # （只认自己）。历史库里残留的 ``allow_superior_key_use=True`` 是惰性
     # 字段，不再被任何判定读取，也不再对外暴露。
 
     # ---- 状态：停用 / 删除 / 级联 ---------------------------------------

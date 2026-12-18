@@ -29,7 +29,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional
 
-from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
 from .idempotency import idempotent_response
@@ -50,6 +50,7 @@ CATEGORY_OF = {"login": "login", "card": "payment", "contact": "contact", "env":
 def canonical_type(raw: str) -> str:
     t = (raw or "").strip()
     return TYPE_ALIASES.get(t, t)
+
 
 # 各类型字段：secret=True 的字段只在单条 GET 出现完整值。
 FIELD_SPECS: Dict[str, List[Dict[str, Any]]] = {
@@ -384,12 +385,17 @@ def password_strength(pw: str) -> Dict[str, Any]:
     classes = sum([any(c.islower() for c in pw), any(c.isupper() for c in pw),
                    any(c.isdigit() for c in pw), any(not c.isalnum() for c in pw)])
     score = 0
-    if len(pw) >= 8: score += 1
-    if len(pw) >= 12: score += 1
-    if classes >= 3: score += 1
-    if len(pw) >= 16 and classes == 4: score += 1
+    if len(pw) >= 8:
+        score += 1
+    if len(pw) >= 12:
+        score += 1
+    if classes >= 3:
+        score += 1
+    if len(pw) >= 16 and classes == 4:
+        score += 1
     label = ["很弱", "弱", "一般", "强", "很强"][score]
     return {"score": score, "label": label, "length": len(pw), "classes": classes}
+
 
 # Bot 使用审批在 permission_center 里的固定坐标（credential=保留边界，
 # 只有 Hughes 能批；runtime_gate 消费同一坐标的一次性批准凭据）。
@@ -433,6 +439,7 @@ def agent_space_id(agent_id: str) -> str:
     不了的审批单反复暂停。
     """
     return _agent_space_id(agent_id)
+
 
 def _entry_space_denied(entry: Dict[str, Any], effective_space: str) -> bool:
     """条目绑了 Space 而取用 Space 不同（含无 Space）即拒绝；
@@ -854,12 +861,13 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
 
     @router.get("/export")
     def export_entries(
-        space_id: Optional[str] = Query(default=None, max_length=200),
-        viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+            space_id: Optional[str] = Query(default=None, max_length=200),
+            viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         """E6 534: masked export only - secrets never leave in export."""
         _require_owner(viewer)
         _check_space_query(space_id)
-        store = _store_or_503(); _require_unlocked(store)
+        store = _store_or_503()
+        _require_unlocked(store)
         corrupt_ids: List[str] = []
         entries = [e for e in _list_entries(store, corrupt_ids)
                    if _visible_to_space(e, space_id)]

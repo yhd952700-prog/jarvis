@@ -539,7 +539,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             if payload.e6 is not None:
                 from src.tasks.routines import validate_e6, e6_of
                 _cur = _store().get_routine(routine_id) or {}
-                _merged = dict(e6_of(_cur)); _merged.update(validate_e6(payload.e6))
+                _merged = dict(e6_of(_cur))
+                _merged.update(validate_e6(payload.e6))
                 _store().update_routine(routine_id, e6_json=json.dumps(_merged, ensure_ascii=False))
             updated = _store().update_routine_details(
                 routine_id,
@@ -600,7 +601,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     def enable_routine(routine_id: str, request: Request,
                        viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         owner = _require_root(viewer)
-        routine = _require_routine(routine_id, viewer)
+        _require_routine(routine_id, viewer)
         try:
             # 重新打开 = Hughes 看过了：失败计数与自动暂停一起清零，运行记录还在。
             updated = _store().update_routine(
@@ -645,7 +646,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                         viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         # first_run_approved：示教例程首跑必审的批准开关（S3-2 TEACH）。
         # 机主在例程页点「批准首跑」时带上；不带时首跑只记待审记录。
-        owner = _require_root(viewer)
+        _require_root(viewer)
         routine = _require_routine(routine_id, viewer)
         if not routine.get("enabled"):
             raise HTTPException(
@@ -688,7 +689,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         owner = _require_root(viewer)
         routine = _require_routine(routine_id, viewer)
         from src.tasks.routines import e6_of
-        merged = dict(e6_of(routine)); merged["skip_next"] = True
+        merged = dict(e6_of(routine))
+        merged["skip_next"] = True
         updated = _store().update_routine(routine_id, e6_json=json.dumps(merged, ensure_ascii=False))
         _audit("routine.skip_next", principal_id=owner, outcome="success",
                details={"routine_id": routine_id}, correlation_id=routine_id)
@@ -699,8 +701,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         """E6 510: export a shareable definition (no secrets/owner)."""
         _require_root(viewer)
         r = _require_routine(routine_id, viewer)
-        keys = ("name","trigger_type","schedule","timezone","action_kind","action_text",
-                "agent_bot","window_start","window_end","auto_run","cost_limit","cost_period","e6")
+        keys = ("name", "trigger_type", "schedule", "timezone", "action_kind", "action_text",
+                "agent_bot", "window_start", "window_end", "auto_run", "cost_limit", "cost_period", "e6")
         return {"share": {"kind": "jarvis.routine.share.v1",
                           **{k: r.get(k) for k in keys}}}
 
@@ -708,7 +710,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     def import_share(payload: RoutineImportShareRequest, request: Request = None,
                      viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         """E6 510: import a shared routine definition as a new routine."""
-        owner = _require_root(viewer)
+        _require_root(viewer)
         share = payload.share if payload.share else dict(payload.model_extra or {})
         if not isinstance(share, dict) or not str(share.get("name") or "").strip():
             raise HTTPException(status_code=422, detail={"code": "bad_share", "message": "分享内容缺名字"})

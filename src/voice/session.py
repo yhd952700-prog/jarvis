@@ -169,7 +169,7 @@ def wav_bytes_to_chunks(data: bytes, chunk_seconds: float = 0.1) -> List[Any]:
             np.linspace(0, len(pcm), target), np.arange(len(pcm)), pcm
         ).astype(np.float32)
     step = max(1, int(16000 * chunk_seconds))
-    return [pcm[i : i + step] for i in range(0, len(pcm), step)]
+    return [pcm[i: i + step] for i in range(0, len(pcm), step)]
 
 
 def _rms(chunk: Any) -> float:

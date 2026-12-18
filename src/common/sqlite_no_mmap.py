@@ -89,7 +89,7 @@ def apply_no_mmap(
             f"could not move SQLite store off WAL: journal_mode={mode!r} "
             "(want 'delete'; WAL mmaps -shm and dies SIGBUS under quota)"
         )
-    conn.execute(f"PRAGMA mmap_size=0")
+    conn.execute("PRAGMA mmap_size=0")
     conn.execute(f"PRAGMA synchronous={synchronous}")
     conn.execute(f"PRAGMA busy_timeout={busy_timeout_ms}")
     return mode

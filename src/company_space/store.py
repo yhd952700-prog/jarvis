@@ -6,19 +6,26 @@ raises IsolationError (anti ID-tampering). Additive only; does not touch V1
 tables or APIs.
 """
 from __future__ import annotations
-import os, sqlite3, threading, time, uuid
+import os
+import sqlite3
+import threading
+import time
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
+
 class IsolationError(PermissionError):
     pass
+
 
 #: Space 成员角色（权威源 space_memberships.role）。同一 principal
 #: 在不同 Space 可持不同角色；角色只在该 Space 内有效，不跨 Space。
 SPACE_ROLES = ("owner", "admin", "member", "viewer")
 #: 可管理成员（增删）的角色。
 SPACE_ADMIN_ROLES = ("owner", "admin")
+
 
 @dataclass(frozen=True)
 class SpaceContext:
@@ -39,16 +46,21 @@ class SpaceContext:
         if roles and self.role not in roles:
             raise IsolationError("insufficient space role")
         return self
+
+
 class DuplicateCompanyName(ValueError):
     """同 owner 规范化同名公司已存在（同名语义见 gateway/idempotency.py）。
     存量重复行不建 DB 唯一索引（迁移会失败），应用层锁内查、最早一行为准。"""
+
     def __init__(self, existing_company_id: str, name: str):
         super().__init__(f"company name already exists: {name}")
         self.existing_company_id = existing_company_id
         self.name = name
 
+
 def _norm_company_name(name: str) -> str:
     return (name or "").strip().casefold()
+
 
 #: Jarvis 本体固定 id（与 workbench JARVIS_ID 同值）：总负责人，
 #: 归属=全部空间，不是 Bot 行、不钉单一 Space。
@@ -102,6 +114,7 @@ CREATE TABLE IF NOT EXISTS file_space_map(
  PRIMARY KEY(owner, space_id, area));
 """
 
+
 class CompanySpaceStore:
     def __init__(self, db_path: str | Path):
         self.db_path = str(db_path)
@@ -121,11 +134,12 @@ class CompanySpaceStore:
                 "ON s.company_id=c.company_id WHERE c.owner<>''")
             self._conn.commit()
 
-    def close(self): self._conn.close()
+    def close(self):
+        self._conn.close()
 
     def _audit(self, space_id, actor, action, detail=""):
         self._conn.execute("INSERT INTO space_audit VALUES(?,?,?,?,?,?)",
-            (uuid.uuid4().hex, space_id, actor, action, detail, time.time()))
+                           (uuid.uuid4().hex, space_id, actor, action, detail, time.time()))
 
     def _duplicate_company(self, owner, name, exclude_id=""):
         norm = _norm_company_name(name)
@@ -144,14 +158,16 @@ class CompanySpaceStore:
         Idempotency-Key 重放由网关层在进入本函数前短路，不受此限。
         """
         name = (name or "").strip()
-        if not name: raise ValueError("company name required")
-        cid, sid, now = "co-"+uuid.uuid4().hex[:16], "sp-"+uuid.uuid4().hex[:16], time.time()
+        if not name:
+            raise ValueError("company name required")
+        cid, sid, now = "co-" + uuid.uuid4().hex[:16], "sp-" + uuid.uuid4().hex[:16], time.time()
         with self._lock:
             dup = self._duplicate_company(owner, name)
-            if dup: raise DuplicateCompanyName(dup, name)
+            if dup:
+                raise DuplicateCompanyName(dup, name)
             try:
-                self._conn.execute("INSERT INTO companies VALUES(?,?,?,?)",(cid,name,owner,now))
-                self._conn.execute("INSERT INTO company_spaces VALUES(?,?,?,?)",(sid,cid,name,now))
+                self._conn.execute("INSERT INTO companies VALUES(?,?,?,?)", (cid, name, owner, now))
+                self._conn.execute("INSERT INTO company_spaces VALUES(?,?,?,?)", (sid, cid, name, now))
                 # 创建者自动 owner membership，与公司/Space 同事务。
                 if str(owner or "").strip():
                     self._conn.execute(
@@ -160,8 +176,9 @@ class CompanySpaceStore:
                 self._audit(sid, owner, "company.created", name)
                 self._conn.commit()
             except Exception:
-                self._conn.rollback(); raise
-        return {"company_id":cid,"space_id":sid,"name":name,"owner":owner,"created_at":now}
+                self._conn.rollback()
+                raise
+        return {"company_id": cid, "space_id": sid, "name": name, "owner": owner, "created_at": now}
 
     def list_companies(self, owner: str) -> List[Dict[str, Any]]:
         # membership 为唯一可见性权威（正式包门2）：companies.owner
@@ -324,7 +341,7 @@ class CompanySpaceStore:
         raise IsolationError("not a member of this space")
 
     def space_of_company(self, company_id: str) -> Optional[str]:
-        r = self._conn.execute("SELECT space_id FROM company_spaces WHERE company_id=?",(company_id,)).fetchone()
+        r = self._conn.execute("SELECT space_id FROM company_spaces WHERE company_id=?", (company_id,)).fetchone()
         return r["space_id"] if r else None
 
     def bind_bot(self, bot_id: str, company_id: str, department: str = "") -> Dict[str, Any]:
@@ -334,20 +351,22 @@ class CompanySpaceStore:
             raise IsolationError(
                 "jarvis belongs to all spaces and cannot be bound to one")
         sid = self.space_of_company(company_id)
-        if not sid: raise IsolationError("company not found")
+        if not sid:
+            raise IsolationError("company not found")
         with self._lock:
             self._conn.execute("INSERT OR REPLACE INTO bot_bindings VALUES(?,?,?,?,?)",
-                (bot_id, company_id, sid, department, time.time()))
-            self._audit(sid, "system", "bot.bound", bot_id); self._conn.commit()
-        return {"bot_id":bot_id,"company_id":company_id,"space_id":sid,"department":department}
+                               (bot_id, company_id, sid, department, time.time()))
+            self._audit(sid, "system", "bot.bound", bot_id)
+            self._conn.commit()
+        return {"bot_id": bot_id, "company_id": company_id, "space_id": sid, "department": department}
 
     def bot_binding(self, bot_id: str) -> Optional[Dict[str, Any]]:
-        r = self._conn.execute("SELECT * FROM bot_bindings WHERE bot_id=?",(bot_id,)).fetchone()
+        r = self._conn.execute("SELECT * FROM bot_bindings WHERE bot_id=?", (bot_id,)).fetchone()
         return dict(r) if r else None
 
     def bots_in_space(self, space_id: str) -> List[Dict[str, Any]]:
         return [dict(r) for r in self._conn.execute(
-            "SELECT * FROM bot_bindings WHERE space_id=? ORDER BY created_at",(space_id,)).fetchall()]
+            "SELECT * FROM bot_bindings WHERE space_id=? ORDER BY created_at", (space_id,)).fetchall()]
 
     def assert_bot_in_space(self, bot_id: str, space_id: str) -> Dict[str, Any]:
         if str(bot_id or "").strip() == JARVIS_AGENT_ID:
@@ -364,20 +383,23 @@ class CompanySpaceStore:
         return b
 
     def add_record(self, space_id: str, kind: str, payload: str, bot_id: str = "") -> str:
-        if not self.get_space(space_id): raise LookupError("company_or_space_not_found")
-        if bot_id: self.assert_bot_in_space(bot_id, space_id)
+        if not self.get_space(space_id):
+            raise LookupError("company_or_space_not_found")
+        if bot_id:
+            self.assert_bot_in_space(bot_id, space_id)
         rid = uuid.uuid4().hex
         with self._lock:
             self._conn.execute("INSERT INTO space_records VALUES(?,?,?,?,?,?)",
-                (rid, space_id, kind, bot_id, payload, time.time()))
-            self._audit(space_id, bot_id or "system", f"record.{kind}", rid); self._conn.commit()
+                               (rid, space_id, kind, bot_id, payload, time.time()))
+            self._audit(space_id, bot_id or "system", f"record.{kind}", rid)
+            self._conn.commit()
         return rid
 
     def records(self, space_id: str, kind: Optional[str] = None) -> List[Dict[str, Any]]:
         if kind:
-            rows = self._conn.execute("SELECT * FROM space_records WHERE space_id=? AND kind=? ORDER BY created_at",(space_id,kind)).fetchall()
+            rows = self._conn.execute("SELECT * FROM space_records WHERE space_id=? AND kind=? ORDER BY created_at", (space_id, kind)).fetchall()
         else:
-            rows = self._conn.execute("SELECT * FROM space_records WHERE space_id=? ORDER BY created_at",(space_id,)).fetchall()
+            rows = self._conn.execute("SELECT * FROM space_records WHERE space_id=? ORDER BY created_at", (space_id,)).fetchall()
         return [dict(r) for r in rows]
 
     def update_record_payload(self, record_id, space_id, payload) -> bool:
@@ -426,7 +448,7 @@ class CompanySpaceStore:
 
     def audit(self, space_id: str) -> List[Dict[str, Any]]:
         return [dict(r) for r in self._conn.execute(
-            "SELECT * FROM space_audit WHERE space_id=? ORDER BY created_at",(space_id,)).fetchall()]
+            "SELECT * FROM space_audit WHERE space_id=? ORDER BY created_at", (space_id,)).fetchall()]
 
     # -- CRUD / ownership validation (realfix-B gateway wiring) --
     def _owners_membership_role(self, space_id, owners):
@@ -434,44 +456,56 @@ class CompanySpaceStore:
         owners 沿用既有口径（调用者+子树）；membership 命中任一
         即该 Space 对调用者可见，角色取最高。"""
         owners = [str(o) for o in (owners or []) if str(o or "")]
-        if not owners: return None
+        if not owners:
+            return None
         q = ",".join("?" * len(owners))
         roles = [r[0] for r in self._conn.execute(
             f"SELECT role FROM space_memberships WHERE space_id=? "
             f"AND principal_id IN ({q})", [space_id, *owners])]
         for role in SPACE_ROLES:
-            if role in roles: return role
+            if role in roles:
+                return role
         return None
+
     def _visible_to_owners(self, owner, space_id, owners):
         # membership 唯一权威：owner 列不单独放行（创建者靠其
         # owner membership 可见，root 子树视图靠子树内 owner 的
         # membership 命中）。owners=None 为内部无上下文调用。
-        if owners is None: return True
+        if owners is None:
+            return True
         return self._owners_membership_role(space_id, owners) is not None
+
     def _admin_to_owners(self, owner, space_id, owners):
         # 改名/删公司等管理写：owners 内有 owner/admin
         # membership 才可；创建者被移出 membership 后同样不可，
         # 普通 member/viewer 不可。
         return self._owners_membership_role(
             space_id, owners) in SPACE_ADMIN_ROLES
+
     def get_company(self, company_id, owners=None):
-        r=self._conn.execute("SELECT c.*,s.space_id,s.name AS space_name FROM companies c JOIN company_spaces s ON s.company_id=c.company_id WHERE c.company_id=?",(company_id,)).fetchone()
-        if not r: return None
-        d=dict(r)
+        r = self._conn.execute("SELECT c.*,s.space_id,s.name AS space_name FROM companies c JOIN company_spaces s ON s.company_id=c.company_id WHERE c.company_id=?", (company_id,)).fetchone()
+        if not r:
+            return None
+        d = dict(r)
         if not self._visible_to_owners(d["owner"], d["space_id"], owners):
             return None
         return d
+
     def get_space(self, space_id, owners=None):
-        r=self._conn.execute("SELECT s.*,c.owner,c.name AS company_name FROM company_spaces s JOIN companies c ON c.company_id=s.company_id WHERE s.space_id=?",(space_id,)).fetchone()
-        if not r: return None
-        d=dict(r)
+        r = self._conn.execute("SELECT s.*,c.owner,c.name AS company_name FROM company_spaces s JOIN companies c ON c.company_id=s.company_id WHERE s.space_id=?", (space_id,)).fetchone()
+        if not r:
+            return None
+        d = dict(r)
         if not self._visible_to_owners(d["owner"], space_id, owners):
             return None
         return d
+
     def list_spaces(self, owners):
-        if isinstance(owners,str): owners=[owners]
-        if not owners: return []
-        q=",".join("?"*len(owners))
+        if isinstance(owners, str):
+            owners = [owners]
+        if not owners:
+            return []
+        q = ",".join("?" * len(owners))
         return [dict(r) for r in self._conn.execute(
             f"SELECT s.*,c.owner,c.name AS company_name FROM company_spaces s "
             f"JOIN companies c ON c.company_id=s.company_id "
@@ -479,65 +513,82 @@ class CompanySpaceStore:
             f"space_memberships m WHERE m.space_id=s.space_id "
             f"AND m.principal_id IN ({q})) ORDER BY s.created_at",
             list(owners))]
+
     def rename_company(self, company_id, name, owners):
-        name=(name or "").strip()
-        if not name: raise ValueError("company name required")
-        comp=self.get_company(company_id, owners)
-        if not comp: return None
+        name = (name or "").strip()
+        if not name:
+            raise ValueError("company name required")
+        comp = self.get_company(company_id, owners)
+        if not comp:
+            return None
         if not self._admin_to_owners(comp["owner"], comp["space_id"], owners):
             return None
         with self._lock:
-            dup=self._duplicate_company(comp["owner"], name, exclude_id=company_id)
-            if dup: raise DuplicateCompanyName(dup, name)
-            self._conn.execute("UPDATE companies SET name=? WHERE company_id=?",(name,company_id))
-            self._conn.execute("UPDATE company_spaces SET name=? WHERE company_id=?",(name,company_id))
-            sid=self.space_of_company(company_id); self._audit(sid,"system","company.renamed",name); self._conn.commit()
+            dup = self._duplicate_company(comp["owner"], name, exclude_id=company_id)
+            if dup:
+                raise DuplicateCompanyName(dup, name)
+            self._conn.execute("UPDATE companies SET name=? WHERE company_id=?", (name, company_id))
+            self._conn.execute("UPDATE company_spaces SET name=? WHERE company_id=?", (name, company_id))
+            sid = self.space_of_company(company_id)
+            self._audit(sid, "system", "company.renamed", name)
+            self._conn.commit()
         return self.get_company(company_id, owners)
+
     def delete_company(self, company_id, owners):
-        comp=self.get_company(company_id, owners)
-        if not comp: return False
+        comp = self.get_company(company_id, owners)
+        if not comp:
+            return False
         if not self._admin_to_owners(comp["owner"], comp["space_id"], owners):
             return False
-        sid=comp["space_id"]
-        n=self._conn.execute("SELECT COUNT(*) FROM bot_bindings WHERE space_id=?",(sid,)).fetchone()[0]
-        if n: raise IsolationError("company still has bound bots; unbind/delete bots first")
+        sid = comp["space_id"]
+        n = self._conn.execute("SELECT COUNT(*) FROM bot_bindings WHERE space_id=?", (sid,)).fetchone()[0]
+        if n:
+            raise IsolationError("company still has bound bots; unbind/delete bots first")
         with self._lock:
             try:
-                self._conn.execute("DELETE FROM space_records WHERE space_id=?",(sid,))
-                self._conn.execute("DELETE FROM legacy_space_map WHERE space_id=?",(sid,))
+                self._conn.execute("DELETE FROM space_records WHERE space_id=?", (sid,))
+                self._conn.execute("DELETE FROM legacy_space_map WHERE space_id=?", (sid,))
                 # 文件映射随 Space 删行; 磁盘 spaces/<sid>/ 文件区不删
                 # (非破坏: 数据保留待人工处置, 不因删公司丢文件)。
-                self._conn.execute("DELETE FROM file_space_map WHERE space_id=?",(sid,))
-                self._conn.execute("DELETE FROM space_memberships WHERE space_id=?",(sid,))
+                self._conn.execute("DELETE FROM file_space_map WHERE space_id=?", (sid,))
+                self._conn.execute("DELETE FROM space_memberships WHERE space_id=?", (sid,))
                 # 审计墓碑保留（正式包门2）：删公司不删 space_audit，
                 # 追加 company.deleted 后历史审计仍可查（指令审计
                 # 不可删底线）；space_id 成为墓碑键，不再解析为活 Space。
                 self._audit(sid, comp["owner"], "company.deleted",
                             comp.get("name") or "")
-                self._conn.execute("DELETE FROM company_spaces WHERE space_id=?",(sid,))
-                self._conn.execute("DELETE FROM companies WHERE company_id=?",(company_id,))
+                self._conn.execute("DELETE FROM company_spaces WHERE space_id=?", (sid,))
+                self._conn.execute("DELETE FROM companies WHERE company_id=?", (company_id,))
                 self._conn.commit()
             except Exception:
-                self._conn.rollback(); raise
+                self._conn.rollback()
+                raise
         return True
+
     def validate_company_space(self, company_id, space_id, owners):
         """Resolve (company_id,space_id) pair; either may be empty.
         Returns dict or None if neither given. Raises IsolationError on
         mismatch/cross-space tampering, LookupError if not found/owned."""
-        company_id=(company_id or "").strip(); space_id=(space_id or "").strip()
-        if not company_id and not space_id: return None
+        company_id = (company_id or "").strip()
+        space_id = (space_id or "").strip()
+        if not company_id and not space_id:
+            return None
         if space_id and not company_id:
-            sp=self.get_space(space_id, owners)
-            if not sp: raise LookupError("space not found")
-            return {"company_id":sp["company_id"],"space_id":space_id}
-        comp=self.get_company(company_id, owners)
-        if not comp: raise LookupError("company not found")
-        if space_id and space_id!=comp["space_id"]:
+            sp = self.get_space(space_id, owners)
+            if not sp:
+                raise LookupError("space not found")
+            return {"company_id": sp["company_id"], "space_id": space_id}
+        comp = self.get_company(company_id, owners)
+        if not comp:
+            raise LookupError("company not found")
+        if space_id and space_id != comp["space_id"]:
             raise IsolationError("space_id does not belong to company_id")
-        return {"company_id":company_id,"space_id":comp["space_id"]}
+        return {"company_id": company_id, "space_id": comp["space_id"]}
+
     def all_bindings(self):
         return [dict(r) for r in self._conn.execute(
             "SELECT * FROM bot_bindings ORDER BY created_at")]
+
     def bot_space_map(self):
         """bot_id -> space_id 全量映射（任务/会话存量回填用）。"""
         return {b["bot_id"]: b["space_id"] for b in self.all_bindings()}
@@ -545,6 +596,7 @@ class CompanySpaceStore:
     # 迁移只复制不移动, 映射表是「已迁移」权威标记: 有映射时文件面
     # 私有根切到 spaces/<sid>/accounts/<owner>, 无映射时旧路径兼容读。
     # manifest 记录历次复制的相对路径, 回滚据此回拷/核对, 不删旧数据。
+
     def get_file_space_map(self, owner, space_id, area="private"):
         r = self._conn.execute(
             "SELECT * FROM file_space_map WHERE owner=? AND space_id=? "
@@ -597,29 +649,41 @@ class CompanySpaceStore:
             "ORDER BY s.created_at")]
 
     def unbind_bot(self, bot_id):
-        b=self.bot_binding(bot_id)
-        if not b: return False
+        b = self.bot_binding(bot_id)
+        if not b:
+            return False
         with self._lock:
-            self._conn.execute("DELETE FROM bot_bindings WHERE bot_id=?",(bot_id,))
-            self._audit(b["space_id"],"system","bot.unbound",bot_id); self._conn.commit()
+            self._conn.execute("DELETE FROM bot_bindings WHERE bot_id=?", (bot_id,))
+            self._audit(b["space_id"], "system", "bot.unbound", bot_id)
+            self._conn.commit()
         return True
 
-_store=None; _store_lock=threading.Lock()
+
+_store = None
+_store_lock = threading.Lock()
+
+
 def _default_db_path():
-    explicit=os.environ.get("JARVIS_COMPANY_SPACE_DB")
-    if explicit: return explicit
+    explicit = os.environ.get("JARVIS_COMPANY_SPACE_DB")
+    if explicit:
+        return explicit
     try:
         from src.common.data_paths import resolve_store_path
-        return resolve_store_path("company_space.db", Path(__file__).resolve().parents[2]/"data"/"company_space.db", env_var="JARVIS_COMPANY_SPACE_DB")
+        return resolve_store_path("company_space.db", Path(__file__).resolve().parents[2] / "data" / "company_space.db", env_var="JARVIS_COMPANY_SPACE_DB")
     except Exception:
-        return str(Path(__file__).resolve().parents[2]/"data"/"company_space.db")
+        return str(Path(__file__).resolve().parents[2] / "data" / "company_space.db")
+
+
 def get_company_space_store():
     global _store
     with _store_lock:
         if _store is None:
-            p=_default_db_path(); Path(p).parent.mkdir(parents=True,exist_ok=True)
-            _store=CompanySpaceStore(p)
+            p = _default_db_path()
+            Path(p).parent.mkdir(parents=True, exist_ok=True)
+            _store = CompanySpaceStore(p)
         return _store
+
+
 def _store_if_exists():
     """已有单例或 DB 文件已存在才打开；绝不为一次解析副作用建库
     （任务台账/会话库在无公司数据的部署里不应凭空多一个库文件）。"""
@@ -633,10 +697,12 @@ def _store_if_exists():
         _store = CompanySpaceStore(p)
         return _store
 
+
 def company_space_store_if_exists():
     """公开版 _store_if_exists: 无公司库返回 None, 绝不为一次
     文件面解析副作用建库（无 Space 部署保持旧账号树口径）。"""
     return _store_if_exists()
+
 
 def resolve_bot_space(bot_id):
     """员工 -> space_id；无绑定/无公司库返回 None（无主，不进任何 Space）。
@@ -654,6 +720,7 @@ def resolve_bot_space(bot_id):
     except Exception:
         return None
 
+
 def resolve_space_context(space_id, principal_id, required_roles=None):
     """模块级 SpaceContext 校验：无公司库/非成员/跨 Space/角色
     不足一律 IsolationError（fail-closed，不为校验副作用建库）。"""
@@ -663,12 +730,14 @@ def resolve_space_context(space_id, principal_id, required_roles=None):
     return store.resolve_space_context(space_id, principal_id,
                                        required_roles)
 
+
 def bot_space_map_if_exists():
     try:
         store = _store_if_exists()
         return store.bot_space_map() if store is not None else {}
     except Exception:
         return {}
+
 
 def _workbench_bot_space(agent_id):
     """员工行只读查询：返回 (exists, space_id)。权威源 workbench
@@ -704,6 +773,7 @@ def _workbench_bot_space(agent_id):
             conn.close()
     except sqlite3.Error:
         return False, ""
+
 
 def assert_ownership_space_exists(meta, owners=None):
     """归属写入校验（space-write-validate + agent-existence）：meta
@@ -758,6 +828,8 @@ def _reset_company_space_store():
     global _store
     with _store_lock:
         if _store is not None:
-            try: _store.close()
-            except Exception: pass
-        _store=None
+            try:
+                _store.close()
+            except Exception:
+                pass
+        _store = None

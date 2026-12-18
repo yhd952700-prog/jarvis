@@ -521,6 +521,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         ledger = _ledger()
         _require_visible_space(ledger, viewer, task_id, space_id)
         real = _as_viewer(viewer)
+
         def _do():
             try:
                 step = ledger.create_subtask(

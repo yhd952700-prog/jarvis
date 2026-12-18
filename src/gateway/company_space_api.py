@@ -24,31 +24,56 @@ from .account_context import AccountContext, require_account_principal, require_
 
 router = APIRouter(prefix="/v1", tags=["company-space"])
 
+
 def _owners(ctx):
     # space-tighten: 非 root 只认本人 membership/owner, 祖先不得借
     # 下属 membership 进 Space; root 保留子树管理视图。
     return space_principals(ctx)
-def _404(): return HTTPException(404, detail={"code":"company_or_space_not_found","message":"找不到该公司/Space"})
-def _403(msg="space_id 不属于该 company_id"): return HTTPException(403, detail={"code":"space_isolation","message":msg})
-def _idem_409(e): return HTTPException(409, detail={"code":e.code,"message":e.message})
-def _dup_409(e): return HTTPException(409, detail={"code":"company_name_exists","message":"同名公司已存在","existing_company_id":e.existing_company_id})
+
+
+def _404():
+    return HTTPException(404, detail={"code": "company_or_space_not_found", "message": "找不到该公司/Space"})
+
+
+def _403(msg="space_id 不属于该 company_id"):
+    return HTTPException(403, detail={"code": "space_isolation", "message": msg})
+
+
+def _idem_409(e):
+    return HTTPException(409, detail={"code": e.code, "message": e.message})
+
+
+def _dup_409(e):
+    return HTTPException(409, detail={"code": "company_name_exists", "message": "同名公司已存在", "existing_company_id": e.existing_company_id})
+
+
 def _replayed(status, body, replayed):
     return JSONResponse(status_code=status, content=body,
-        headers={"Idempotency-Replayed":"true"} if replayed else None)
+                        headers={"Idempotency-Replayed": "true"} if replayed else None)
+
 
 class CompanyCreate(BaseModel):
     name: str = Field(min_length=1, max_length=128)
+
+
 class CompanyPatch(BaseModel):
     name: str = Field(min_length=1, max_length=128)
+
+
 class RecordCreate(BaseModel):
     kind: str = Field(min_length=1, max_length=32)
     payload: str = Field(default="", max_length=8000)
     bot_id: str = Field(default="", max_length=128)
+
+
 class MemberCreate(BaseModel):
     principal_id: str = Field(min_length=1, max_length=128)
     role: str = Field(default="member", max_length=32)
+
+
 class MemberPatch(BaseModel):
     role: str = Field(min_length=1, max_length=32)
+
 
 @router.post("/companies", status_code=201)
 def create_company(body: CompanyCreate, ctx: AccountContext = Depends(require_write_account_principal),
@@ -71,21 +96,27 @@ def create_company(body: CompanyCreate, ctx: AccountContext = Depends(require_wr
         raise HTTPException(422, detail=str(e))
     return _replayed(status, payload, replayed)
 
+
 @router.get("/companies")
 def list_companies(ctx: AccountContext = Depends(require_account_principal)):
     store = get_company_space_store()
-    items=[]
-    for o in _owners(ctx): items += store.list_companies(o)
-    seen={}; 
-    for i in items: seen[i["company_id"]]=i
-    items=sorted(seen.values(), key=lambda x:x["created_at"])
+    items = []
+    for o in _owners(ctx):
+        items += store.list_companies(o)
+    seen = {}
+    for i in items:
+        seen[i["company_id"]] = i
+    items = sorted(seen.values(), key=lambda x: x["created_at"])
     return {"companies": items, "count": len(items)}
+
 
 @router.get("/companies/{company_id}")
 def get_company(company_id: str, ctx: AccountContext = Depends(require_account_principal)):
     c = get_company_space_store().get_company(company_id, _owners(ctx))
-    if not c: raise _404()
+    if not c:
+        raise _404()
     return {"company": c}
+
 
 @router.patch("/companies/{company_id}")
 def patch_company(company_id: str, body: CompanyPatch, ctx: AccountContext = Depends(require_write_account_principal)):
@@ -95,60 +126,75 @@ def patch_company(company_id: str, body: CompanyPatch, ctx: AccountContext = Dep
         raise _dup_409(e)
     except ValueError as e:
         raise HTTPException(422, detail=str(e))
-    if not c: raise _404()
+    if not c:
+        raise _404()
     return {"company": c}
+
 
 @router.delete("/companies/{company_id}")
 def delete_company(company_id: str, ctx: AccountContext = Depends(require_write_account_principal)):
     try:
         ok = get_company_space_store().delete_company(company_id, _owners(ctx))
     except IsolationError as e:
-        raise HTTPException(409, detail={"code":"company_has_bots","message":str(e)})
-    if not ok: raise _404()
+        raise HTTPException(409, detail={"code": "company_has_bots", "message": str(e)})
+    if not ok:
+        raise _404()
     return {"ok": True}
+
 
 @router.get("/companies/{company_id}/space")
 def company_space(company_id: str, ctx: AccountContext = Depends(require_account_principal)):
-    store=get_company_space_store(); c=store.get_company(company_id,_owners(ctx))
-    if not c: raise _404()
+    store = get_company_space_store()
+    c = store.get_company(company_id, _owners(ctx))
+    if not c:
+        raise _404()
     return {"space": store.get_space(c["space_id"], _owners(ctx))}
+
 
 @router.get("/company-spaces")
 def list_spaces(ctx: AccountContext = Depends(require_account_principal)):
-    items=get_company_space_store().list_spaces(_owners(ctx))
+    items = get_company_space_store().list_spaces(_owners(ctx))
     return {"spaces": items, "count": len(items)}
+
 
 @router.get("/company-spaces/{space_id}")
 def get_space(space_id: str, ctx: AccountContext = Depends(require_account_principal)):
-    sp=get_company_space_store().get_space(space_id,_owners(ctx))
-    if not sp: raise _404()
+    sp = get_company_space_store().get_space(space_id, _owners(ctx))
+    if not sp:
+        raise _404()
     return {"space": sp}
+
 
 @router.get("/company-spaces/{space_id}/bots")
 def space_bots(space_id: str, ctx: AccountContext = Depends(require_account_principal)):
-    store=get_company_space_store()
-    if not store.get_space(space_id,_owners(ctx)): raise _404()
-    bots=get_workbench_store().list_bots(list(ctx.subtree) or [ctx.principal], space_id=space_id, include_archived=True)
+    store = get_company_space_store()
+    if not store.get_space(space_id, _owners(ctx)):
+        raise _404()
+    bots = get_workbench_store().list_bots(list(ctx.subtree) or [ctx.principal], space_id=space_id, include_archived=True)
     return {"bots": bots, "count": len(bots), "bindings": store.bots_in_space(space_id)}
 
+
 @router.get("/company-spaces/{space_id}/records")
-def space_records(space_id: str, kind: Optional[str]=Query(default=None,max_length=32),
+def space_records(space_id: str, kind: Optional[str] = Query(default=None, max_length=32),
                   ctx: AccountContext = Depends(require_account_principal)):
-    store=get_company_space_store()
-    if not store.get_space(space_id,_owners(ctx)): raise _404()
-    recs=store.records(space_id, kind)
+    store = get_company_space_store()
+    if not store.get_space(space_id, _owners(ctx)):
+        raise _404()
+    recs = store.records(space_id, kind)
     return {"records": recs, "count": len(recs)}
+
 
 @router.post("/company-spaces/{space_id}/records", status_code=201)
 def create_record(space_id: str, body: RecordCreate, ctx: AccountContext = Depends(require_write_account_principal),
                   idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")):
     """写 record：Idempotency-Key 同键同体回放原 record_id；同文无键合法重复。"""
-    store=get_company_space_store()
+    store = get_company_space_store()
     # space-tighten: viewer 只读, 写 record 须 member+ (root 等效 owner)。
     require_space_context(ctx, space_id, ("owner", "admin", "member"))
+
     def _do():
         try:
-            rid=store.add_record(space_id, body.kind, body.payload, body.bot_id)
+            rid = store.add_record(space_id, body.kind, body.payload, body.bot_id)
         except LookupError:
             raise _404()
         except IsolationError as e:
@@ -174,6 +220,7 @@ def list_members(space_id: str, ctx: AccountContext = Depends(require_account_pr
     return {"members": items, "count": len(items),
             "space_id": space_id, "my_role": sctx.role}
 
+
 @router.post("/company-spaces/{space_id}/members", status_code=201)
 def add_member(space_id: str, body: MemberCreate,
                ctx: AccountContext = Depends(require_write_account_principal),
@@ -182,6 +229,7 @@ def add_member(space_id: str, body: MemberCreate,
     if body.role not in SPACE_ROLES:
         raise HTTPException(422, detail=f"invalid space role: {body.role!r}")
     store = get_company_space_store()
+
     def _do():
         try:
             # 根等效 owner 时本人可能无 membership 行，actor 校验交由
@@ -196,6 +244,7 @@ def add_member(space_id: str, body: MemberCreate,
     return idempotent_response(
         ctx.principal, idempotency_key, "POST",
         f"/v1/company-spaces/{space_id}/members", body.model_dump(), 201, _do)
+
 
 @router.patch("/company-spaces/{space_id}/members/{principal_id}")
 def patch_member(space_id: str, principal_id: str, body: MemberPatch,
@@ -213,6 +262,7 @@ def patch_member(space_id: str, principal_id: str, body: MemberPatch,
                                          "message": str(e)})
     return {"member": m}
 
+
 @router.delete("/company-spaces/{space_id}/members/{principal_id}")
 def remove_member(space_id: str, principal_id: str,
                   ctx: AccountContext = Depends(require_write_account_principal)):
@@ -222,23 +272,30 @@ def remove_member(space_id: str, principal_id: str,
     except IsolationError as e:
         raise HTTPException(409, detail={"code": "last_owner",
                                          "message": str(e)})
-    if not ok: raise _404()
+    if not ok:
+        raise _404()
     return {"ok": True}
+
 
 class AllowedDomainsValidate(BaseModel):
     domains: List[str] = Field(default_factory=list, max_length=100)
+
+
 class MemberEmailCheck(BaseModel):
     email: str = Field(min_length=1, max_length=254)
     allowed_domains: List[str] = Field(default_factory=list, max_length=100)
 
+
 def _visible_company(company_id, ctx):
     c = get_company_space_store().get_company(company_id, _owners(ctx))
-    if not c: raise _404()
+    if not c:
+        raise _404()
     return c
+
 
 @router.post("/companies/{company_id}/allowed-domains/validate")
 def validate_company_allowed_domains(company_id: str, body: AllowedDomainsValidate,
-        ctx: AccountContext = Depends(require_write_account_principal)):
+                                     ctx: AccountContext = Depends(require_write_account_principal)):
     """组织允许域名校验（Rakazo organization_domains 真接线）。
 
     建议性校验：非法域名逐条回报、不 422 阻断；保存与否由调用方决定。
@@ -246,9 +303,10 @@ def validate_company_allowed_domains(company_id: str, body: AllowedDomainsValida
     _visible_company(company_id, ctx)
     return {"company_id": company_id, **validate_allowed_domains(body.domains)}
 
+
 @router.post("/companies/{company_id}/member-email/check")
 def check_company_member_email(company_id: str, body: MemberEmailCheck,
-        ctx: AccountContext = Depends(require_account_principal)):
+                               ctx: AccountContext = Depends(require_account_principal)):
     """成员邮箱检查（Rakazo email_typo + organization_domains 真接线）。
 
     typo 只给 suggestion、域名不匹配只回报 matches=False，均 200

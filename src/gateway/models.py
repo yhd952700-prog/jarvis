@@ -59,6 +59,14 @@ from ..ai.providers import (
     sanitize_upstream_detail,
 )
 
+# 厂商预设表：单一规范源在 ``src/ai/vendor_presets.py``（A3r F1）。
+# 这里只 re-export：HTTP 层与旧测试的导入路径（``_PROVIDER_PRESETS``、
+# ``_OPENAI_COMPATIBLE_PRESETS``）保持不变；改预设只改那一个文件。
+from ..ai.vendor_presets import (  # noqa: F401 - re-export 供 HTTP 层与测试用
+    _OPENAI_COMPATIBLE_PRESETS,
+    _PROVIDER_PRESETS,
+)
+
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/v1", tags=["models"])
@@ -184,15 +192,6 @@ class DiscoverPayload(BaseModel):
 
 def _store():
     return get_model_config_store()
-
-
-# 厂商预设表：单一规范源在 ``src/ai/vendor_presets.py``（A3r F1）。
-# 这里只 re-export：HTTP 层与旧测试的导入路径（``_PROVIDER_PRESETS``、
-# ``_OPENAI_COMPATIBLE_PRESETS``）保持不变；改预设只改那一个文件。
-from ..ai.vendor_presets import (  # noqa: F401 - re-export 供 HTTP 层与测试用
-    _OPENAI_COMPATIBLE_PRESETS,
-    _PROVIDER_PRESETS,
-)
 
 
 def _normalize_url(value: Optional[str]) -> str:
@@ -1291,6 +1290,7 @@ def _assert_url_allowed(
                 ),
             )
     return value
+
 
 def _test_cfg(payload: TestPayload, scope=None) -> Dict[str, Any]:
     stored = None

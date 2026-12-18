@@ -675,6 +675,7 @@ def backfill_subject_agent_ids(*, bots=(), employees=()) -> Dict[str, Any]:
     if not os.path.exists(path):
         return result
     # 先只读规划：无可回填行时零备份零写入（启动迁移每轮调用幂等）。
+
     def _plan(connection):
         rows = connection.execute(
             "SELECT assignment_id, subject_id FROM org_assignments "
@@ -723,6 +724,7 @@ def backfill_subject_agent_ids(*, bots=(), employees=()) -> Dict[str, Any]:
             )
             result["updated"] += cursor.rowcount
     return result
+
 
 def rollback_subject_agent_backfill(backup_path: str) -> None:
     """回滚 org 回填：整库恢复备份（备份保留不删）。"""

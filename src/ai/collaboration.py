@@ -613,7 +613,6 @@ class MultiAgentTeam:
         last_error = ""
         for attempt in (1, 2):
             outcome: Dict[str, Any] = {}
-            error_text = ""
 
             # 默认参绑定本轮 outcome：超时重试会把 outcome 重新绑定为新
             # dict，闭包若按变量捕获，上一轮晚归线程会把结果写进重试轮

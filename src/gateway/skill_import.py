@@ -86,6 +86,7 @@ def resolve_source_tier(declared: str, *, record_source: str) -> str:
         return "own"
     return "third_party"
 
+
 #: 技能包最多声明多少条依赖（V7 包格式）；超出多半是把能力清单误填进依赖。
 MAX_DEPENDENCIES = 20
 
@@ -178,6 +179,7 @@ def normalize_dependencies(raw: Any) -> List[Dict[str, str]]:
             f"依赖声明过多（{len(out)} 条，上限 {MAX_DEPENDENCIES} 条）。"
         )
     return out
+
 
 #: 脚本运行默认上限。执行时以 ``runtime.limits`` 覆盖，但不会超过上限。
 DEFAULT_LIMITS: Dict[str, int] = {

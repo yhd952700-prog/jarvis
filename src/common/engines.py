@@ -8,7 +8,6 @@ caldav）都是**可选依赖**：没装、模型文件没下载时，调用方�
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 from .env_compat import platform_data_dir

@@ -337,7 +337,6 @@ def _filename_to_name(fname: str) -> str:
     return base64.urlsafe_b64decode(fname.encode("ascii")).decode("utf-8")
 
 
-
 # --------------------------------------------------------------------------- #
 # Space ownership metadata (additive; secret-space)
 # --------------------------------------------------------------------------- #

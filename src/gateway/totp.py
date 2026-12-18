@@ -176,7 +176,7 @@ def totp_code_at(secret: str, counter: int, digits: int = TOTP_DIGITS) -> Option
         return None
     digest = hmac.new(key, struct.pack(">Q", counter), hashlib.sha1).digest()
     offset = digest[-1] & 0x0F
-    code = struct.unpack(">I", digest[offset : offset + 4])[0] & 0x7FFFFFFF
+    code = struct.unpack(">I", digest[offset: offset + 4])[0] & 0x7FFFFFFF
     return str(code % (10**digits)).zfill(digits)
 
 
@@ -231,7 +231,7 @@ def generate_backup_codes(count: int = BACKUP_CODE_COUNT) -> List[str]:
     codes = []
     for _ in range(count):
         raw = "".join(secrets.choice(_BACKUP_ALPHABET) for _ in range(16))
-        codes.append("-".join(raw[i : i + 4] for i in range(0, 16, 4)))
+        codes.append("-".join(raw[i: i + 4] for i in range(0, 16, 4)))
     return codes
 
 
@@ -710,7 +710,6 @@ def install_recovery_totp_hook(app: Any) -> None:
     拿到的是恢复接口原样返回的 JSONResponse 字节。
     """
     app.add_middleware(RecoveryTotpHookMiddleware)
-
 
 
 # 管理端点（status/setup/disable/backup-codes）已随 MyAccountSecurity 页退役

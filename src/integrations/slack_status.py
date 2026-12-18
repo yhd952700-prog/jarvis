@@ -19,7 +19,7 @@ API，``https://slack.com/api``），只做**连接中心接线**：状态查询
 
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict
 
 
 def _center_slack_connected(center: Any, space_id: Any = None) -> bool:

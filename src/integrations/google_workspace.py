@@ -356,7 +356,6 @@ class GoogleCalendarClient:
         end = (data.get("end") or {}).get("dateTime") or (data.get("end") or {}).get("date") or ""
         location = str(data.get("location") or "")
         description = str(data.get("description") or "")
-        hangout = str((data.get("conferenceData") or {}).get("entryPoints") or "")
         meet_url = ""
         for point in (data.get("conferenceData") or {}).get("entryPoints") or []:
             if str(point.get("entryPointType") or "") == "video":

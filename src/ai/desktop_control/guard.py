@@ -10,6 +10,7 @@ _LOGIN_WALL_MARKERS = ("sign in to continue", "login required", "please log in t
 # Action kinds that always require approval (mirrors host_command 'big four' spirit for GUI):
 APPROVAL_REQUIRED_KINDS = frozenset({"browser_navigate", "browser_click", "browser_type", "mouse_click"})
 
+
 def check_page_state(state: dict) -> None:
     hay = " ".join(str(state.get(k, "")) for k in ("url", "title", "text")).lower()
     if any(m in hay for m in _CAPTCHA_MARKERS):
@@ -17,7 +18,10 @@ def check_page_state(state: dict) -> None:
     if any(m in hay for m in _LOGIN_WALL_MARKERS):
         raise BlockedError("login_wall", "stop and report to owner")
 
+
 _FORBIDDEN_URL = re.compile(r"(captcha|recaptcha|challenge-platform)", re.I)
+
+
 def check_url(url: str) -> None:
     if _FORBIDDEN_URL.search(url or ""):
         raise BlockedError("captcha_url", url)

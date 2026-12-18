@@ -481,6 +481,7 @@ def _default_first_lead(context, fields) -> None:
             fields["parent_agent_id"] = None
     fields["advanced_config"] = cfg
 
+
 def _assert_group_members(context, member_ids, existing_ids=()) -> None:
     """群聊成员须调用者可见且同 Space（fullaudit-F3：此前不验归属，
     成员可把他人员工拉进群、两公司员工可混群）。无绑定员工只与
@@ -1002,6 +1003,7 @@ def create_bot_creation_draft(
     avatar_raw = (body.avatar_id or "").strip()
     if avatar_raw.startswith("jarvis-family-"):
         avatar_raw = avatar_raw[len("jarvis-family-"):]
+
     def _do():
         try:
             draft = create_creation_draft(
@@ -1230,7 +1232,8 @@ def update_bot(
         _cid = str(patch.get("company_id") or "").strip()
         _sid = str(patch.get("space_id") or "").strip()
         if not _cid and not _sid:
-            patch["company_id"] = ""; patch["space_id"] = ""
+            patch["company_id"] = ""
+            patch["space_id"] = ""
         else:
             _resolved = _resolve_company_space(context, _cid, _sid)
             patch["company_id"] = _resolved["company_id"]
@@ -1363,7 +1366,7 @@ async def upload_bot_avatar(
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
     store = get_workbench_store()
-    bot = _visible_bot_or_404(context, bot_id, space_id)
+    _visible_bot_or_404(context, bot_id, space_id)
     # 只读上限+1 字节：超了就知道超了，又不把几个 G 的文件读进内存。
     content = await file.read(MAX_AVATAR_BYTES + 1)
     try:
@@ -1459,6 +1462,7 @@ def write_bot_memory(
         text = normalize_required_text(body.text, "记忆内容", max_chars=8000)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
     def _do():
         entry = record_entry_for_owner(
             str(bot["owner"]), text, source=BOT_SOURCE, tags=[bot_tag(bot_id)],
@@ -1680,6 +1684,7 @@ def add_group_chat_member(
         raise _not_found()
     _assert_group_members(context, [body.bot_id],
                           existing.get("member_bot_ids") or [])
+
     def _do():
         chat = get_workbench_store().add_group_chat_member(
             _principals(context), chat_id, body.bot_id

@@ -116,6 +116,7 @@ def redact_event(event: Dict[str, Any]) -> Dict[str, Any]:
     new_event["params"] = new_params
     return new_event
 
+
 # mouse_move 合并口径（留痕，见 filter_events 的 stats）：
 # 同一串连续 mouse_move 中，相邻保留点间隔 < MOVE_MIN_INTERVAL_S 且
 # 位移 < MOVE_MIN_DISTANCE_PX 的中间点丢弃；一串的最后一点永远保留。

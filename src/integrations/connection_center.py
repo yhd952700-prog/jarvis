@@ -226,15 +226,18 @@ def _ownership_from_kwargs(space_id=None, company_id=None, agent_id=None,
 
 class InMemoryCredentialVault:
     """测试/stub 用凭据库：接口与 SecretStore 对齐（get/set/delete/list）。"""
+
     def __init__(self) -> None:
         self._d: Dict[str, str] = {}
         self._ownership: Dict[str, Dict[str, str]] = {}
+
     def get(self, name: str, space_id: Any = None) -> Optional[str]:
         # space_id=None 不限域（与中心口径一致）；给定则跨 Space 不可用
         if space_id is not None and not _ownership_visible_to(
                 self._ownership.get(name), space_id):
             return None
         return self._d.get(name)
+
     def set(self, name: str, value: str, ownership: Any = _PRESERVE) -> None:
         meta = (None if ownership is _PRESERVE
                 else _normalize_ownership(ownership))
@@ -244,14 +247,18 @@ class InMemoryCredentialVault:
                 self._ownership.pop(name, None)
             else:
                 self._ownership[name] = dict(meta)
+
     def delete(self, name: str) -> bool:
         self._ownership.pop(name, None)
         return self._d.pop(name, None) is not None
+
     def list(self, space_id: Any = None) -> List[str]:
         return [n for n in self._d if space_id is None
                 or _ownership_visible_to(self._ownership.get(n), space_id)]
+
     def get_ownership(self, name: str) -> Dict[str, Any]:
         return _ownership_view(self._ownership.get(name))
+
     def set_ownership(self, name: str, ownership: Any) -> Dict[str, Any]:
         meta = _normalize_ownership(ownership)
         if meta is None:
@@ -758,6 +765,7 @@ class ConnectionCenter:
         self._vault_set(vault_id, json.dumps({"access_token": token, "adapter": "NotionAdapter/Bearer-internal-integration"}), ownership=ownership)
         return self.upsert_connected("notion", scopes=PROVIDERS["notion"]["default_scopes"], credential_ref=vault_id, visible_bots=visible_bots, actor=actor, ownership=ownership)
     # ---- Slack：Bot Token + Signing Secret（不走 OAuth、不走环境变量） ----
+
     def connect_slack(self, *, bot_token: str, signing_secret: str, visible_bots: Optional[List[str]] = None, actor: str = "", space_id: Optional[str] = None, company_id: Optional[str] = None, agent_id: Optional[str] = None, owners=None) -> Dict[str, Any]:
         ownership = _ownership_from_kwargs(space_id, company_id, agent_id, owners=owners)
         if not bot_token or not bot_token.startswith("xoxb-"):

@@ -81,8 +81,6 @@ import secrets
 import threading
 import uuid
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
-from types import SimpleNamespace
 from typing import Any, Dict, List, Optional, Sequence
 
 from fastapi import APIRouter, Depends, Query
@@ -1182,7 +1180,6 @@ def collect_bot_result(owner: str, target: str, bot_id: str, *, limit: int = 5) 
 # --------------------------------------------------------------------------- #
 
 def _display_name(manager, principal: str) -> str:
-    node = manager.get_account(str(principal))
     return str(principal)
 
 

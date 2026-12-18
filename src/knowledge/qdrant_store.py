@@ -745,7 +745,6 @@ class QdrantVectorStore(VectorStore):
             return chunks
 
     def delete_document(self, document_id: str) -> Dict[str, Any]:
-        prefix = f"{document_id}#"
         with self._lock:
             chunks = self._chunks_of(document_id)
             if not chunks:
@@ -772,7 +771,7 @@ class QdrantVectorStore(VectorStore):
                 new_meta["document_id"] = new_id
                 new_meta["chunk_index"] = index
                 payload.append((f"{prefix_new}{index}", item["vector"], new_meta))
-            removed = self.replace_prefix(prefix_old, payload)
+            self.replace_prefix(prefix_old, payload)
             return {"renamed": True, "reason": None, "chunks": len(payload)}
 
     def replace_prefix(

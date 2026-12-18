@@ -24,7 +24,7 @@ from .account_context import AccountContext
 
 def _404() -> HTTPException:
     return HTTPException(404, detail={"code": "company_or_space_not_found",
-                                       "message": "找不到该员工/Space"})
+                                      "message": "找不到该员工/Space"})
 
 
 def require_space_context(context: AccountContext, space_id: str,

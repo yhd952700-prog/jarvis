@@ -10,7 +10,7 @@
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 DRIVE_BASE = "https://www.googleapis.com/drive/v3"
 READONLY_SCOPE = "https://www.googleapis.com/auth/drive.readonly"

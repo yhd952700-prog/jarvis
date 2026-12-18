@@ -47,7 +47,7 @@ import socket
 import threading
 from datetime import date, datetime
 from pathlib import Path
-from typing import Collection, Dict, Iterable, List, Optional, Set, Tuple
+from typing import Collection, Dict, List, Optional, Set, Tuple
 from urllib.parse import urlparse
 
 _logger = logging.getLogger(__name__)

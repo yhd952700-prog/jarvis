@@ -320,16 +320,12 @@ def register_into_registry(registry: Any, server_cfg: Dict[str, Any],
                            tool_dicts: List[Dict[str, Any]]) -> Dict[str, Any]:
     """登记进 ToolRegistry：读类走完生命周期到 ACTIVE；写类停在 APPROVED 等审批。"""
     summary = {"activated": [], "pending_approval": [], "failed": []}
-    kinds = {str(t.get("name", "")): classify_tool(t) for t in tool_dicts}
     for tool in build_tools(server_cfg, tool_dicts):
         registry.register(tool)
         if not registry.validate(tool.tool_id):
             summary["failed"].append(tool.tool_id)
             continue
         registry.approve(tool.tool_id)
-        original_name = tool.tool_id.rsplit(".", 1)[-1]
-        kind = kinds.get(original_name) or classify_tool(
-            {"name": original_name, "description": tool.description})
         # build_tools 的 capability 后缀是 slug 后的工具名；按 risk 判更稳。
         if tool.risk == "LOW":
             registry.activate(tool.tool_id)

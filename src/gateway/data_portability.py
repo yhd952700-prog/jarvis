@@ -1089,7 +1089,7 @@ def build_export_archive(
             "python -m src.cli backup create --encrypt --password \"你的口令\"；"
             "模型 Key 不随包，换机后重新填写；13 类 store 整类与表级漏项为 V1.0 有记录例外、不随包迁移（见核心数据迁移包 manifest 披露）。这个 ZIP 只用于阅读与回导记忆/知识库。"
         ),
-        "included_categories": ["conversations","memories","goals","employees","decisions","bots","enterprise_knowledge","knowledge","usage"] + (["workspace_files"] if include_files else []),
+        "included_categories": ["conversations", "memories", "goals", "employees", "decisions", "bots", "enterprise_knowledge", "knowledge", "usage"] + (["workspace_files"] if include_files else []),
         "excluded_categories": [e["category"] for e in exclusions],
         "exclusion_reasons": exclusions,
         "data_ownership": {"principal": principal, "ownership_zh": "仅导出人本人拥有的数据；共享知识库仅按原所有者明确授权记录纳入。", "ownership_en": "Only data owned by the exporter; shared knowledge only under the original owner's explicit authorization record."},

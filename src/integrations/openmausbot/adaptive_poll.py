@@ -67,7 +67,8 @@ def _require_enabled() -> None:
 
 
 class TimerHandle(Protocol):
-    def cancel(self) -> None: ...
+    def cancel(self) -> None:
+        ...
 
 
 TimerFactory = Callable[[float, Callable[[], None]], TimerHandle]

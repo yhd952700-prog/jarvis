@@ -223,7 +223,7 @@ class ApiKeyManager:
             if key.key_prefix != key_prefix:
                 continue
             if isinstance(key.key_hash, str) and hmac.compare_digest(
-                key.key_hash.encode("utf-8"), key_hash.encode("utf-8")):
+                    key.key_hash.encode("utf-8"), key_hash.encode("utf-8")):
                 # Check expiration
                 if key.expires_at and time.time() > key.expires_at:
                     return None
@@ -634,7 +634,7 @@ class TotpMfaProvider(MfaProvider):
             binary = struct.unpack(">I", h[offset_byte: offset_byte + 4])[0] & 0x7FFFFFFF
             generated = str(binary % (10**self._digits)).zfill(self._digits)
             if hmac.compare_digest(
-                generated.encode("utf-8"), code.encode("utf-8")):
+                    generated.encode("utf-8"), code.encode("utf-8")):
                 return True
         return False
 
@@ -703,7 +703,7 @@ class MfaManager:
         if user_id in self._backup_codes:
             for i, bc in enumerate(self._backup_codes[user_id]):
                 if isinstance(bc, str) and hmac.compare_digest(
-                    bc.encode("utf-8"), code.upper().encode("utf-8")):
+                        bc.encode("utf-8"), code.upper().encode("utf-8")):
                     # Consume the backup code
                     self._backup_codes[user_id].pop(i)
                     return True

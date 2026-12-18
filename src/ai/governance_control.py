@@ -338,10 +338,10 @@ class GovernanceControl:
             logger.warning("governance state unreadable at %s; treating as stopped", self._path)
             state = json.loads(json.dumps(_EMPTY_STATE))
             state["estop"] = {"active": True, "stop_kind": "human_sovereign",
-                               "reason": "state_file_unreadable_fail_closed",
-                               "triggered_by": "system", "triggered_at": time.time(),
-                               "stop_state": "stop_requested", "pending_ops": [],
-                               "actually_stopped_at": None}
+                              "reason": "state_file_unreadable_fail_closed",
+                              "triggered_by": "system", "triggered_at": time.time(),
+                              "stop_state": "stop_requested", "pending_ops": [],
+                              "actually_stopped_at": None}
             return state
         return json.loads(json.dumps(_EMPTY_STATE))
 
@@ -568,9 +568,9 @@ class GovernanceControl:
             state = self._load()
             previous = state.get("estop") or {}
             state["estop"] = {"active": False, "stop_kind": "human_sovereign",
-                               "reason": "", "triggered_by": "",
-                               "triggered_at": None, "stop_state": "running",
-                               "pending_ops": [], "actually_stopped_at": None}
+                              "reason": "", "triggered_by": "",
+                              "triggered_at": None, "stop_state": "running",
+                              "pending_ops": [], "actually_stopped_at": None}
             self._save(state)
         self._audit("governance.emergency_stop_cleared", details={
             "actor": actor,

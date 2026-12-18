@@ -578,6 +578,7 @@ class TaskLedger:
                 result["updated"] += 1
             conn.commit()
             return result
+
     def rollback_assignee_backfill(self, backup_path: str) -> None:
         """回滚 assignee 回填：关连接、整库恢复备份、重开并验 schema。"""
         from src.workbench.agent_identity import rollback_file

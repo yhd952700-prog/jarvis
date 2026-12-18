@@ -240,8 +240,8 @@ async def execute_daily_summary(scheduler: Any, **payload: Any) -> Dict[str, Any
     next_run_at = next_daily_summary_run(scheduler.now())
     # 自调度入队走工作线程（Wave 4 P1(a)），不用同步 enqueue 堵事件循环。
     await scheduler.enqueue_async(DAILY_SUMMARY_JOB, run_at=next_run_at,
-                      job_key=daily_summary_job_key(next_run_at),
-                      payload={"owner_account_id": owner})
+                                  job_key=daily_summary_job_key(next_run_at),
+                                  payload={"owner_account_id": owner})
     return {**record, "next_run_at": next_run_at.isoformat()}
 
 

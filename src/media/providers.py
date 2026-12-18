@@ -302,8 +302,6 @@ def _procedural_image(prompt: str, width: int, height: int, out_path: Path) -> M
     )
 
 
-
-
 # --- 对外入口 -------------------------------------------------------------- #
 
 def generate_image(

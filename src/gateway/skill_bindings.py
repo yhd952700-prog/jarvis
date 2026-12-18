@@ -318,10 +318,10 @@ class SkillBindingStore:
                     self._write_document(document)
                 return changed
 
-
     # ------------------------------------------------------------------ #
     # 身份回填 / 回滚
     # ------------------------------------------------------------------ #
+
     def backfill_employee_ids(self, *, bots=(), employees=()) -> Dict[str, Any]:
         """存量绑定行补 employee_id：唯一名解析才补，重名/无此人跳过。
 

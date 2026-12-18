@@ -16,9 +16,9 @@ Step-1 既有客户端），逐封以 ``channel="email"`` / ``source="gmail"``
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
+from datetime import timezone
 from email.utils import parsedate_to_datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 logger = logging.getLogger(__name__)
 

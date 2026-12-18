@@ -196,6 +196,7 @@ def record_avatar_telemetry(name: str, fields: Optional[Mapping] = None) -> bool
 # 事件源清单（诚实标注接入状态，API /config 原样暴露）
 # ---------------------------------------------------------------------------
 
+
 SOURCE_STATUS: List[Dict[str, Any]] = [
     {
         "source": "gateway.a2b bot.status (a2a PushHub)",
@@ -558,6 +559,7 @@ def reset_adapter_stats() -> None:
 # ---------------------------------------------------------------------------
 # 引擎单例（API 与适配层共用一个进程内引擎）
 # ---------------------------------------------------------------------------
+
 
 _engine: Optional[AvatarStateEngine] = None
 _engine_lock = threading.Lock()

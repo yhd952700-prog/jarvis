@@ -35,7 +35,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel
@@ -62,7 +62,9 @@ def _account_tz(principal: str):
     except Exception:  # noqa: BLE001 - 时区名非法时退回服务默认
         return None
 
+
 router = APIRouter(prefix="/v1/reminders", tags=["reminders"])
+
 
 def _validated_space_id(space_id: Optional[str], principal: str) -> Optional[str]:
     """显式 Space 归属服务端校验（队列生产者接线）：带 space_id 必须
