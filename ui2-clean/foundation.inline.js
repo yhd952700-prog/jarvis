@@ -331,7 +331,8 @@
     living: { liveCapable: true, label: "Living 状态" },
     tasks: { liveCapable: true, label: "任务" },
     memory: { liveCapable: true, label: "记忆" },
-    files: { liveCapable: true, label: "文件" }
+    files: { liveCapable: true, label: "文件" },
+    computer: { liveCapable: true, label: "电脑执行" }
   };
   var mode = { live: false, reason: "init", standalone: !!window.__JARVIS_STANDALONE__ };
   // 沙箱/预览环境禁用 serviceWorker 时静默降级：本页从不注册 SW，
