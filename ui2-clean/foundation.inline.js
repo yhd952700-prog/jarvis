@@ -325,6 +325,7 @@
     attachments: { liveCapable: true, label: "附件上传" },
     mentions: { liveCapable: true, label: "@提及" },
     sharedThreads: { liveCapable: true, label: "共享话题" },
+    vault: { liveCapable: true, label: "保险库" },
     living: { liveCapable: true, label: "Living 状态" }
   };
   var mode = { live: false, reason: "init", standalone: !!window.__JARVIS_STANDALONE__ };

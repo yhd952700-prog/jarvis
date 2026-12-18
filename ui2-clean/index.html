@@ -358,6 +358,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     <div class="cards"><div class="card"><div class="k">你的 AI 员工</div><div class="big" id="usageCount">0 位</div><p>由你亲自创建</p></div>
     <div class="card"><div class="k">本月已用</div><div class="big">—</div><p>未连接模型，无数据</p></div>
     <div class="card"><div class="k">预算软提醒</div><div class="big" id="budgetSoftBig">$20</div><p>超了只弹窗提醒，继续干活不中断</p><label style="display:block;margin-top:10px;font-size:13px">提醒阈值（每月）<select id="budgetSoftSel" onchange="JarvisBudget.setGlobal(this.value)" style="display:block;width:100%;margin-top:6px;min-height:44px"><option value="0">不提醒</option><option value="5">$5</option><option value="10">$10</option><option value="20" selected>$20</option><option value="50">$50</option><option value="100">$100</option></select></label></div></div></div></main>
+  <main class="view" id="view-vault"><div class="page"><h2>保险库</h2><p class="sub">登录信息、支付、联系信息与环境密钥。明文只在你显式查看时短暂显示，员工使用须经你批准。</p><div id="vaultWrap"></div></div></main>
   <main class="view" id="view-models"><div class="page"><h2>连接模型</h2><p class="sub">Model Hub 原型面板（D 线规格）：可添加任意供应商与 Endpoint。当前为原型模拟——不发真实请求、不保存 API Key，测试结果不代表已连接；正式版由后端加密保存凭证并真实测试。</p>
     <div class="mh" id="models"></div></div></main>
 </div>
@@ -389,6 +390,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
   </section>
   <section class="ph-view" id="ph-org"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>组织架构</h2></div><div class="ph-page"><p class="sub">由你创建的员工与汇报关系自动生成。</p><div id="phOrgWrap"></div></div></section>
   <section class="ph-view" id="ph-usage"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>用量与预算</h2></div><div class="ph-page"><p class="sub">还没有真实用量数据——连接模型后显示真实消耗。</p><div id="phUsage"></div></div></section>
+  <section class="ph-view" id="ph-vault"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>保险库</h2></div><div class="ph-page"><p class="sub">明文只在显式查看时短暂显示，员工使用须经批准。</p><div id="phVaultWrap"></div></div></section>
   <section class="ph-view" id="ph-models"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>连接模型</h2></div><div class="ph-page"><p class="sub">Model Hub 原型模拟：不发真实请求、不保存 API Key。</p><div class="mh" id="phModels"></div></div></section>
   <div class="ph-scrim" id="phScrim" onclick="toggleDrawer(false)"></div>
   <aside class="ph-drawer" id="phDrawer">
@@ -731,6 +733,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     attachments: { liveCapable: true, label: "附件上传" },
     mentions: { liveCapable: true, label: "@提及" },
     sharedThreads: { liveCapable: true, label: "共享话题" },
+    vault: { liveCapable: true, label: "保险库" },
     living: { liveCapable: true, label: "Living 状态" }
   };
   var mode = { live: false, reason: "init", standalone: !!window.__JARVIS_STANDALONE__ };
@@ -1561,6 +1564,44 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
              done: ready, isClosed: function () { return closed; } };
   }
 
+
+  /* ⑫ 保险库:/v1/vault。明文仅单条GET;其余恒掩码。 */
+  function vaultStatus() { return request("/v1/vault/status"); }
+  function vaultLock() { return request("/v1/vault/lock", { method: "POST", body: {} }); }
+  function vaultUnlock() { return request("/v1/vault/unlock", { method: "POST", body: {} }); }
+  function vaultQs(spaceId) { return spaceId ? ("?space_id=" + encodeURIComponent(spaceId)) : ""; }
+  function listVaultEntries(opts) {
+    opts = opts || {};
+    var q = [];
+    if (opts.type && opts.type !== "all") q.push("type=" + encodeURIComponent(opts.type));
+    if (opts.q) q.push("q=" + encodeURIComponent(String(opts.q).slice(0, 100)));
+    if (opts.spaceId) q.push("space_id=" + encodeURIComponent(opts.spaceId));
+    return request("/v1/vault/entries" + (q.length ? "?" + q.join("&") : ""));
+  }
+  function createVaultEntry(body, idemKey) {
+    return request("/v1/vault/entries", { method: "POST", body: body,
+      headers: idemKey ? { "Idempotency-Key": idemKey } : undefined });
+  }
+  function getVaultEntry(id, spaceId) {
+    return request("/v1/vault/entries/" + encodeURIComponent(id) + vaultQs(spaceId));
+  }
+  function updateVaultEntry(id, body, spaceId) {
+    return request("/v1/vault/entries/" + encodeURIComponent(id) + vaultQs(spaceId),
+      { method: "PATCH", body: body });
+  }
+  function deleteVaultEntry(id, spaceId) {
+    return request("/v1/vault/entries/" + encodeURIComponent(id) + vaultQs(spaceId),
+      { method: "DELETE" });
+  }
+  function requestVaultUse(id, agentId, purpose) {
+    return request("/v1/vault/entries/" + encodeURIComponent(id) + "/use-requests",
+      { method: "POST", body: { agent_id: agentId, purpose: String(purpose || "").slice(0, 500) } });
+  }
+  function generateVaultPassword(length) {
+    return request("/v1/vault/generate-password",
+      { method: "POST", body: { length: length || 20 } });
+  }
+
   window.JarvisAdapter = {
     live: live,
     standalone: standalone,
@@ -1606,7 +1647,12 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     listSharedThreads: listSharedThreads, createSharedThread: createSharedThread,
     readSharedThread: readSharedThread, sendSharedThread: sendSharedThread,
     handoffSharedThread: handoffSharedThread, uploadFile: uploadFile,
-    avatarSnapshot: avatarSnapshot, avatarStream: avatarStream
+    avatarSnapshot: avatarSnapshot, avatarStream: avatarStream,
+    vaultStatus: vaultStatus, vaultLock: vaultLock, vaultUnlock: vaultUnlock,
+    listVaultEntries: listVaultEntries, createVaultEntry: createVaultEntry,
+    getVaultEntry: getVaultEntry, updateVaultEntry: updateVaultEntry,
+    deleteVaultEntry: deleteVaultEntry, requestVaultUse: requestVaultUse,
+    generateVaultPassword: generateVaultPassword
   };
 })();
 
@@ -1716,7 +1762,7 @@ function renderAll(){
  saveSoon();
 }
 function phShow(v){phView=v;toggleDrawer(false);document.querySelectorAll(".ph-view").forEach(x=>x.classList.toggle("on",x.id==="ph-"+v||(v==="chat"&&x.id==="ph-chat")));
- navHTML($("#phNav"),true);renderPhone()}
+ navHTML($("#phNav"),true);renderPhone();if(v==="vault"&&window.JarvisVault)JarvisVault.open()}
 function renderPhone(){const n=state.employees.length;
  $("#phUsage").innerHTML=`<div class="empty-state"><img loading="lazy" decoding="async" src="${EGG}" alt="贾维斯"><h3>还没有真实用量数据</h3><p>连接模型并开始工作后，这里显示真实消耗，不放假数字。</p><button class="btn-p" onclick="phShow('models')">去连接模型</button></div><div class="cards" style="grid-template-columns:1fr"><div class="card"><div class="k">你的 AI 员工</div><div class="big">${n} 位</div><p>由你亲自创建</p></div><div class="card"><div class="k">本月已用</div><div class="big">—</div><p>未连接模型，无数据</p></div><div class="card"><div class="k">预算软提醒</div><div class="big">${window.JarvisBudget?JarvisBudget.globalLabel():"$20"}</div><p>超了只弹窗提醒，继续干活不中断</p><label style="display:block;margin-top:10px;font-size:13px">提醒阈值（每月）<select onchange="JarvisBudget.setGlobal(this.value)" style="display:block;width:100%;margin-top:6px;min-height:44px">${window.JarvisBudget?JarvisBudget.optionsHTML():"<option value=\"20\" selected>$20</option>"}</select></label></div></div>`;
  if(typeof phView!=="undefined"&&phView==="models")renderModels();
@@ -1811,7 +1857,8 @@ $("#q").addEventListener("input",()=>{$("#roster").innerHTML=rosterHTML()});
 const NAV=[["chat","聊天",'<path d="M21 12a8 8 0 0 1-8 8H4l2-3a8 8 0 1 1 15-5z"/>'],
 ["org","组织架构",'<circle cx="12" cy="5" r="2.6"/><circle cx="5" cy="19" r="2.6"/><circle cx="19" cy="19" r="2.6"/><path d="M12 8v4m0 0-6 4m6-4 6 4"/>'],
 ["usage","用量预算",'<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>'],
-["models","连接模型",'<path d="M12 3l1.8 4.6L18 9l-4.2 1.4L12 15l-1.8-4.6L6 9l4.2-1.4z"/>']];
+["models","连接模型",'<path d="M12 3l1.8 4.6L18 9l-4.2 1.4L12 15l-1.8-4.6L6 9l4.2-1.4z"/>'],
+["vault","保险库",'<rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>']];
 function navHTML(el,mobile){const cur=mobile?(phView==="detail"?"chat":phView):view;
  el.innerHTML=NAV.map(n=>`<button data-v="${n[0]}" class="${n[0]===cur?"on":""}" onclick="${mobile?`phShow('${n[0]}')`:`show('${n[0]}')`}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">${n[2]}</svg>${n[1]}</button>`).join("")}
 function toggleMenu(force){const m=$("#menuPop");const on=force!==undefined?force:!m.classList.contains("on");m.classList.toggle("on",on)}
@@ -1819,7 +1866,7 @@ function toggleRoster(collapse){document.querySelector(".app").classList.toggle(
 function toggleDrawer(open){$("#phDrawer").classList.toggle("on",!!open);$("#phScrim").classList.toggle("on",!!open)}
 document.addEventListener("click",e=>{const m=$("#menuPop");if(m.classList.contains("on")&&!m.contains(e.target)&&!e.target.closest("#menuBtn")&&!e.target.closest("#floatBar"))toggleMenu(false)});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"){toggleMenu(false);toggleDrawer(false)}});
-function show(v){view=v;toggleMenu(false);document.querySelectorAll(".view").forEach(x=>x.classList.toggle("on",x.id==="view-"+v));navHTML($("#nav"));navHTML($("#phNav"),true);if(v==="org")renderOrg()}
+function show(v){view=v;toggleMenu(false);document.querySelectorAll(".view").forEach(x=>x.classList.toggle("on",x.id==="view-"+v));navHTML($("#nav"));navHTML($("#phNav"),true);if(v==="org")renderOrg();if(v==="vault"&&window.JarvisVault)JarvisVault.open()}
 /* D 线 Model Hub 连接面板并入 UI8（原型模拟档）：
    连接状态机对齐 D 线规格 not_connected→testing→connected/failed（+disabled），
    但原型绝不置 connected：形状校验通过只置 simulated_prototype 并明示未真实连接。
@@ -3432,6 +3479,195 @@ window.JarvisBudget={
  resetFired:function(){var d=load();d.fired={};saveBudget(d)}
 };
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",syncUI);else syncUI();
+})();
+</script>
+
+<script>
+/* 模块7 保险库(清理版基线):命名空间隔离,无重复ID(表单单例弹窗),
+   无同名全局覆盖,无DOM观察器。明文只进弹窗内存,关弹窗/锁定即清;
+   绝不写localStorage/日志。演示模式不保存任何凭据明文。 */
+(function(){
+"use strict";
+var CATS=[["all","全部"],["login","登录信息"],["payment","支付"],["contact","联系信息"],["env","环境密钥"]];
+var FIELDS={login:[["username","账号",1,"text"],["password","密码",1,"password"],["url","网址",0,"text"],["notes","备注",0,"text"]],
+ card:[["cardholder","持卡人",0,"text"],["number","卡号",1,"password"],["expiry","有效期",0,"text"],["notes","备注",0,"text"]],
+ contact:[["name","姓名",1,"text"],["phone","电话",0,"text"],["email","邮箱",0,"text"],["address","地址",0,"text"],["notes","备注",0,"text"]],
+ env:[["name","变量名",1,"text"],["value","值",1,"password"],["notes","备注",0,"text"]]};
+var SECRET={password:1,number:1,value:1};
+var st={locked:null,total:null,entries:[],corrupt:[],cat:"all",q:"",loaded:false,err:"",demo:[]};
+function live(){return !!(window.JarvisAdapter&&JarvisAdapter.live)}
+function esc(x){return String(x==null?"":x).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+function badge(){return '<span class="chip" aria-label="保险库模式">'+(live()?"真接后端":"演示 · 不保存凭据")+"</span>"}
+function entryHTML(e){
+ var own=e.ownership||{};var iso=own.isolated?"仅本空间":"未隔离（所有空间可见）";
+ var sub=[e.fields&&(e.fields.username||e.fields.name||e.fields.cardholder||""),e.fields&&(e.fields.url||e.fields.email||"")].filter(Boolean).join(" · ");
+ return '<div class="card" data-vault-entry="'+esc(e.id)+'"><div style="display:flex;gap:var(--sp-3);align-items:center;flex-wrap:wrap"><b style="flex:1">'+esc(e.label)+'</b><span class="chip">'+esc({login:"登录",card:"支付",contact:"联系",env:"环境密钥"}[e.type]||e.type)+'</span><span class="chip">'+esc(iso)+'</span></div>'
+ +(sub?'<p>'+esc(sub)+'</p>':"")
+ +'<p>'+(e.secret_present?"凭据已保存（掩码显示）":"无凭据字段")+'</p>'
+ +'<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="chip" data-vault-act="reveal" data-vid="'+esc(e.id)+'">查看</button>'
+ +'<button class="chip" data-vault-act="edit" data-vid="'+esc(e.id)+'">编辑</button>'
+ +'<button class="chip" data-vault-act="use" data-vid="'+esc(e.id)+'">让员工使用</button>'
+ +'<button class="chip" data-vault-act="del" data-vid="'+esc(e.id)+'">删除</button></div></div>';
+}
+function html(){
+ var h='<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">'+badge();
+ if(live()){
+  h+=st.locked?'<span class="chip">已锁定</span><button class="btn-p" data-vault-act="unlock">解锁保险库</button>'
+              :'<span class="chip">已解锁'+(st.total==null?"":" · 共 "+st.total+" 条")+'</span><button class="chip" data-vault-act="lock">锁定</button>';
+ }else{h+='<span class="chip">演示条目只存内存，刷新即消失</span>'}
+ h+='<button class="btn-p" data-vault-act="add">＋ 添加条目</button></div>';
+ h+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">'+CATS.map(function(c){
+   return '<button class="chip'+(st.cat===c[0]?" on":"")+'" data-vault-act="cat" data-cat="'+c[0]+'">'+c[1]+"</button>"}).join("")
+   +'<input class="jc-vault-q" type="search" placeholder="搜索名称/账号" value="'+esc(st.q)+'" aria-label="搜索保险库" style="min-height:44px;border:1px solid var(--line);border-radius:12px;padding:0 12px"></div>';
+ if(st.err)h+='<div class="card" role="alert"><b>保险库暂时不可用</b><p>'+esc(st.err)+'</p><button class="chip" data-vault-act="retry">重试</button></div>';
+ if(st.corrupt.length)h+='<div class="card" role="alert"><b>'+st.corrupt.length+' 条记录损坏</b><p>已隔离显示，不影响其他条目；原始数据未删除。</p></div>';
+ if(live()&&st.locked)h+='<div class="empty-state"><h3>保险库已锁定</h3><p>解锁后才能查看条目列表。</p></div>';
+ else if(!st.entries.length)h+='<div class="empty-state"><h3>还没有条目</h3><p>添加第一条登录信息、支付卡、联系信息或环境密钥。</p></div>';
+ else h+='<div class="cards">'+st.entries.map(entryHTML).join("")+"</div>";
+ return h;
+}
+function render(){["vaultWrap","phVaultWrap"].forEach(function(id){var el=document.getElementById(id);if(el)el.innerHTML=html()})}
+function demoList(){
+ var list=st.demo.filter(function(e){return st.cat==="all"||e.category===st.cat});
+ if(st.q)list=list.filter(function(e){return (e.label+" "+(e.fields.username||e.fields.name||"")).indexOf(st.q)>=0});
+ st.entries=list;st.total=list.length;st.locked=false;st.err="";render();
+}
+function load(){
+ if(!live()){demoList();return}
+ JarvisAdapter.vaultStatus().then(function(s){
+  st.locked=!!s.locked;st.total=(s.total==null?null:Number(s.total));
+  if(st.locked){st.entries=[];st.err="";render();return}
+  return JarvisAdapter.listVaultEntries({type:st.cat,q:st.q}).then(function(d){
+   st.entries=Array.isArray(d.entries)?d.entries:[];st.total=Number(d.total||st.entries.length);
+   st.corrupt=Array.isArray(d.corrupt_entry_ids)?d.corrupt_entry_ids:[];st.err="";render();
+  });
+ }).catch(function(e){st.err=JarvisAdapter.errorText(e);render()});
+}
+function modal(htmlStr){var m=document.getElementById("modal"),sc=document.getElementById("scrim");
+ if(!m||!sc)return;m.innerHTML=htmlStr;sc.classList.add("on")}
+function closeVaultModal(){var m=document.getElementById("modal");if(m)m.innerHTML="";
+ var sc=document.getElementById("scrim");if(sc)sc.classList.remove("on")}
+function fieldInputs(type,values,isEdit){
+ return FIELDS[type].map(function(fd){
+  var v=isEdit&&SECRET[fd[0]]?"":((values&&values[fd[0]])||"");
+  var ph=isEdit&&SECRET[fd[0]]?"留空 = 不修改":"";
+  return '<label>'+fd[1]+(fd[2]&&!isEdit?" *":"")+'</label><input id="jcVaultF_'+fd[0]+'" type="'+fd[3]+'" value="'+esc(v)+'" placeholder="'+ph+'" autocomplete="off">';
+ }).join("");
+}
+function openForm(entry){
+ var type=entry?entry.type:"login";
+ var typeOpts=Object.keys(FIELDS).map(function(t){
+  return '<option value="'+t+'"'+(t===type?" selected":"")+'>'+({login:"登录信息",card:"支付",contact:"联系信息",env:"环境密钥"}[t])+"</option>"}).join("");
+ modal('<h3>'+(entry?"编辑条目":"添加条目")+'</h3><p>'+(live()?"凭据只进后端加密存储，列表恒掩码。":"演示模式不保存凭据明文，只留掩码条目在内存。")+'</p>'
+ +'<label>名称 *</label><input id="jcVaultLabel" value="'+esc(entry?entry.label:"")+'" autocomplete="off">'
+ +'<label>类型</label><select id="jcVaultType" '+(entry?"disabled":"")+'>'+typeOpts+"</select>"
+ +'<div id="jcVaultFields">'+fieldInputs(type,entry?entry.fields:null,!!entry)+"</div>"
+ +(type==="login"?'<button class="chip" data-vault-act="gen" type="button">生成强密码</button>':"")
+ +'<div id="jcVaultErr" role="alert"></div>'
+ +'<div class="acts" style="display:flex;gap:8px;margin-top:16px"><button class="chip" data-vault-act="cancel">取消</button>'
+ +'<button class="btn-p" data-vault-act="save" data-vid="'+esc(entry?entry.id:"")+'">保存</button></div>');
+ var sel=document.getElementById("jcVaultType");
+ if(sel)sel.addEventListener("change",function(){
+  document.getElementById("jcVaultFields").innerHTML=fieldInputs(sel.value,null,false)});
+}
+function collect(type){
+ var fields={},missing="";
+ FIELDS[type].forEach(function(fd){var el=document.getElementById("jcVaultF_"+fd[0]);
+  var v=el?el.value.trim():"";fields[fd[0]]=v;if(fd[2]&&!v)missing=fd[1]});
+ return {fields:fields,missing:missing};
+}
+function save(id){
+ var label=(document.getElementById("jcVaultLabel")||{}).value||"";
+ label=label.trim();
+ var type=id?(st.entries.filter(function(e){return e.id===id})[0]||{}).type
+           :(document.getElementById("jcVaultType")||{}).value||"login";
+ var c=collect(type);var errEl=document.getElementById("jcVaultErr");
+ function fail(msg){if(errEl)errEl.textContent=msg}
+ if(!label)return fail("请填名称");
+ if(!id&&c.missing)return fail("请填必填项："+c.missing);
+ if(!live()){
+  var masked={};Object.keys(c.fields).forEach(function(k){masked[k]=SECRET[k]?(c.fields[k]?"••••••••":""):c.fields[k]});
+  if(id){var e=st.demo.filter(function(x){return x.id===id})[0];
+   if(e){e.label=label;Object.keys(masked).forEach(function(k){if(!(SECRET[k]&&!c.fields[k]))e.fields[k]=masked[k]});
+    e.secret_present=Object.keys(SECRET).some(function(k){return !!e.fields[k]})}}
+  else st.demo.unshift({id:"demo-"+Date.now(),type:type,category:type==="card"?"payment":type,
+   label:label,fields:masked,secret_present:Object.keys(SECRET).some(function(k){return !!c.fields[k]}),
+   ownership:{scope:"global_legacy",isolated:false}});
+  closeVaultModal();demoList();if(window.toast)toast("演示条目已添加（未保存凭据）");return;
+ }
+ var done=function(){closeVaultModal();load();if(window.toast)toast("保险库条目已保存")};
+ var bad=function(e){fail(JarvisAdapter.errorText(e))};
+ if(id)JarvisAdapter.updateVaultEntry(id,{label:label,fields:c.fields}).then(done).catch(bad);
+ else JarvisAdapter.createVaultEntry({type:type,label:label,fields:c.fields},
+   (window.crypto&&crypto.randomUUID)?crypto.randomUUID():"vault-"+Date.now()).then(done).catch(bad);
+}
+function reveal(id){
+ if(!live()){modal('<h3>演示模式</h3><p>演示不保存凭据明文，没有可查看的内容。</p><div class="acts"><button class="btn-p" data-vault-act="cancel">知道了</button></div>');return}
+ JarvisAdapter.getVaultEntry(id).then(function(e){
+  var rows=FIELDS[e.type].map(function(fd){
+   return "<p><b>"+fd[1]+"：</b>"+esc((e.fields||{})[fd[0]]||"—")+"</p>"}).join("");
+  modal('<h3>'+esc(e.label)+'</h3><p>明文只在此弹窗短暂显示，关闭即清除。</p>'+rows
+   +'<div class="acts"><button class="btn-p" data-vault-act="cancel">关闭并清除</button></div>');
+ }).catch(function(e){if(window.toast)toast("查看失败："+JarvisAdapter.errorText(e))});
+}
+function useReq(id){
+ var emps=[];try{emps=state.employees||[]}catch(e){}
+ if(!emps.length){modal('<h3>让员工使用</h3><p>先创建一位员工，再申请使用这条凭据。</p><div class="acts"><button class="btn-p" data-vault-act="cancel">知道了</button></div>');return}
+ var opts=emps.map(function(e){return '<option value="'+esc(e.id)+'">'+esc(e.name)+"</option>"}).join("");
+ modal('<h3>让员工使用</h3><p>将生成保留边界审批，你批准后员工下次使用时一次性放行，明文不经浏览器。</p>'
+  +'<label>员工</label><select id="jcVaultAgent">'+opts+'</select>'
+  +'<label>用途</label><input id="jcVaultPurpose" placeholder="例如：登录供应商后台查订单" autocomplete="off">'
+  +'<div id="jcVaultErr2" role="alert"></div>'
+  +'<div class="acts" style="display:flex;gap:8px;margin-top:16px"><button class="chip" data-vault-act="cancel">取消</button>'
+  +'<button class="btn-p" data-vault-act="use-send" data-vid="'+esc(id)+'">提交审批</button></div>');
+}
+document.addEventListener("click",function(ev){
+ var b=ev.target.closest&&ev.target.closest("[data-vault-act]");if(!b)return;
+ var act=b.getAttribute("data-vault-act"),id=b.getAttribute("data-vid")||"";
+ if(act==="cat"){st.cat=b.getAttribute("data-cat");load()}
+ else if(act==="retry")load();
+ else if(act==="unlock")JarvisAdapter.vaultUnlock().then(load).catch(function(e){st.err=JarvisAdapter.errorText(e);render()});
+ else if(act==="lock")JarvisAdapter.vaultLock().then(function(){st.locked=true;st.entries=[];closeVaultModal();render()});
+ else if(act==="add")openForm(null);
+ else if(act==="edit")openForm(st.entries.filter(function(e){return e.id===id})[0]||null);
+ else if(act==="cancel")closeVaultModal();
+ else if(act==="save")save(id);
+ else if(act==="reveal")reveal(id);
+ else if(act==="use")useReq(id);
+ else if(act==="use-send"){
+  var agent=(document.getElementById("jcVaultAgent")||{}).value;
+  var purpose=(document.getElementById("jcVaultPurpose")||{}).value||"";
+  if(!live()){closeVaultModal();if(window.toast)toast("演示模式：未生成真实审批");return}
+  JarvisAdapter.requestVaultUse(id,agent,purpose).then(function(){
+   closeVaultModal();if(window.toast)toast("已提交审批，去审批中心批准后员工可一次性使用");
+  }).catch(function(e){var el=(document.getElementById("jcVaultErr2")||document.getElementById("jcVaultErr"));if(el)el.textContent=JarvisAdapter.errorText(e)});
+ }
+ else if(act==="del"){
+  var entry=st.entries.filter(function(e){return e.id===id})[0];
+  modal('<h3>删除条目</h3><p>确定删除「'+esc(entry?entry.label:"")+'」？删除后不可恢复。</p>'
+   +'<div class="acts" style="display:flex;gap:8px"><button class="chip" data-vault-act="cancel">取消</button>'
+   +'<button class="btn-p" data-vault-act="del-confirm" data-vid="'+esc(id)+'">确认删除</button></div>');
+ }
+ else if(act==="del-confirm"){
+  if(!live()){st.demo=st.demo.filter(function(e){return e.id!==id});closeVaultModal();demoList();return}
+  JarvisAdapter.deleteVaultEntry(id).then(function(){closeVaultModal();load()})
+   .catch(function(e){if(window.toast)toast("删除失败："+JarvisAdapter.errorText(e))});
+ }
+ else if(act==="gen"){
+  var fill=function(pw){var el=document.getElementById("jcVaultF_password");if(el)el.value=pw};
+  if(live())JarvisAdapter.generateVaultPassword(20).then(function(d){fill(d.password||"")})
+   .catch(function(e){if(window.toast)toast("生成失败："+JarvisAdapter.errorText(e))});
+  else{var chars="ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%";
+   var pw="";var buf=new Uint32Array(20);crypto.getRandomValues(buf);
+   for(var i=0;i<20;i++)pw+=chars[buf[i]%chars.length];fill(pw)}
+ }
+});
+document.addEventListener("input",function(ev){
+ if(ev.target&&ev.target.classList&&ev.target.classList.contains("jc-vault-q")){
+  st.q=ev.target.value;clearTimeout(st._qt);st._qt=setTimeout(load,300)}});
+var api={open:function(){render();load()},render:render};
+window.JarvisVault=api;
+if(window.JarvisClean&&JarvisClean.register)JarvisClean.register("vault",api);
 })();
 </script>
 </body></html>
