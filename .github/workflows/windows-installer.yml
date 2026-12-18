@@ -79,10 +79,15 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: jarvis-windows-installer
+          # SHA256SUMS.txt 登记的每一项都必须在 artifact 里，否则下载方
+          # 无法校验（2026-12-18 正式包 artifact 缺 upgrade.zip 与
+          # lgpl MANIFEST，sums 两行无从核对）。
           path: |
             dist/installer/Jarvis-Setup-*.exe
+            dist/installer/jarvis-*-upgrade.zip
             dist/installer/SHA256SUMS.txt
             dist/installer/JARVIS-2.0-workbench-single-file.html
+            dist/release-gate/lgpl-sources/MANIFEST.json
             dist/payload/manifest.json
             dist/smoke-report.json
           if-no-files-found: error

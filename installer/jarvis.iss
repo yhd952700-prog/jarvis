@@ -193,6 +193,10 @@ Type: filesandordirs; Name: "{app}\config\external_anchor"
 ; 这里在复制新文件前整目录清空 {app}\console\assets —— 只清程序目录里的前端
 ; 构建产物；用户数据目录是 {code:GetDataDir}（与 {app} 分离），不在此范围内。
 Type: filesandordirs; Name: "{app}\console\assets"
+; ui2 工作台同理：整树随包分发，覆盖升级前整目录清空，避免新版已删除的
+; rig/图标/sw.js 等旧文件残留被根入口或 Service Worker 命中。程序目录内
+; 无用户数据（数据在 {code:GetDataDir}），清空安全。
+Type: filesandordirs; Name: "{app}\ui2-workbench"
 ; 开始菜单组是**固定名字**：上一次安装（包括用 /DIR= 指向临时目录的验收安装）
 ; 留下的快捷方式会原样指向旧目录，点开始菜单就拉起另一份副本、另一个数据目录。
 ; 安装/升级前整组清掉，随后由 [Icons] 按当前 {app} 重新创建。

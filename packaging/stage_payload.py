@@ -188,7 +188,15 @@ ROOT_METADATA_FILES: Tuple[str, ...] = (
     "pyproject.toml",
     "requirements.txt",
     "oss-registry.yaml",
+    # LGPL 书面要约与第三方归属声明（2026-12-18 新增于仓库根）；不随包则
+    # 安装目录只有 LICENSE、缺 NOTICE，合规材料不完整。缺失时按可选跳过。
+    "NOTICE.md",
 )
+
+#: 随包构建来源记录（程序根 ``build-info.json``）。安装树没有 ``.git``，
+#: 关于页此前只能报 commit=None、拿 console/index.html 的 mtime 冒充构建
+#: 时间，同版本号（2.0.0）的不同构建无法区分（2026-12-18 安装包 P0）。
+BUILD_INFO_NAME = "build-info.json"
 
 #: 开发机路径标记。仓库绝对路径出现在随包文件里属于打包缺陷（硬拦截）；
 #: ``.venv`` 相关的是布局探测常量/用法示例，安装目录永远不会命中，记录备查。
@@ -1544,6 +1552,58 @@ def _write_ico(source: Path, out: Path) -> bool:
     return True
 
 
+def collect_build_info(version: str) -> Dict[str, Any]:
+    """本次构建的来源记录：版本 + commit + 构建时间（UTC）。
+
+    commit 顺序：``JARVIS_BUILD_COMMIT``（发布线显式钉死）→ ``GITHUB_SHA``
+    （CI checkout 的提交）→ 本地 ``git rev-parse HEAD``。三者都拿不到就
+    如实记 ``None``/``unknown``，绝不编造。构建时间认 ``SOURCE_DATE_EPOCH``
+    （可复现构建），否则取当前 UTC。
+    """
+    from datetime import datetime, timezone
+
+    commit: str | None = None
+    commit_source = "unknown"
+    for env_name in ("JARVIS_BUILD_COMMIT", "GITHUB_SHA"):
+        raw = (os.environ.get(env_name) or "").strip()
+        if re.fullmatch(r"[0-9a-fA-F]{7,64}", raw):
+            commit, commit_source = raw.lower(), env_name
+            break
+    if commit is None and (REPO_ROOT / ".git").exists():
+        try:
+            proc = subprocess.run(
+                ["git", "-C", str(REPO_ROOT), "rev-parse", "HEAD"],
+                capture_output=True, text=True, timeout=10,
+            )
+            raw = proc.stdout.strip()
+            if proc.returncode == 0 and re.fullmatch(r"[0-9a-fA-F]{7,64}", raw):
+                commit, commit_source = raw.lower(), "git"
+        except (OSError, subprocess.SubprocessError):
+            pass
+    epoch = (os.environ.get("SOURCE_DATE_EPOCH") or "").strip()
+    if epoch.isdigit():
+        built_at = datetime.fromtimestamp(int(epoch), timezone.utc)
+    else:
+        built_at = datetime.now(timezone.utc)
+    return {
+        "version": version,
+        "commit": commit,
+        "commit_source": commit_source,
+        "build_time_utc": built_at.isoformat(timespec="seconds"),
+        "build_time": built_at.isoformat(timespec="seconds"),
+    }
+
+
+def write_build_info(app_dir: Path, version: str) -> Dict[str, Any]:
+    """把构建来源写进安装树根 ``build-info.json`` 并返回同一 dict。"""
+    info = collect_build_info(version)
+    app_dir.mkdir(parents=True, exist_ok=True)
+    (app_dir / BUILD_INFO_NAME).write_text(
+        json.dumps(info, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    return info
+
+
 def build(out_dir: Path, version: str, prune: bool = True,
           console_dist: Path | None = None) -> int:
     app_dir = out_dir / "app"
@@ -1702,6 +1762,7 @@ def build(out_dir: Path, version: str, prune: bool = True,
     print("[5/5] 写入入口脚本与清单")
     _write_start_bat(app_dir)
     _write_start_here(app_dir, version)
+    # build-info.json 已由上方 build_info_mod.stamp 写入（线2统一实现），此处不覆盖。
     notices_count = _copy_notices(app_dir)
     sbom_bytes = _write_installed_sbom(app_dir)
     license_count = _copy_product_license(app_dir)
@@ -1767,7 +1828,8 @@ def build(out_dir: Path, version: str, prune: bool = True,
     entry_files = {
         rel: (app_dir / rel).is_file()
         for rel in ("Jarvis.bat", "START-HERE.txt", "assets/jarvis.ico",
-                    "ui2-workbench/index.html", "ui2-workbench/adapter.js")
+                    "ui2-workbench/index.html", "ui2-workbench/adapter.js",
+                    BUILD_INFO_NAME)
     }
 
     manifest = {

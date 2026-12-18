@@ -102,8 +102,26 @@ def _iso_mtime(path: Path) -> str | None:
         return None
 
 
+def _build_info(root: Path) -> dict[str, Any]:
+    """随包 ``build-info.json``（packaging/stage_payload.py 写入）。
+
+    安装树没有 ``.git``，这是装后唯一能区分同版本号不同构建的来源；
+    文件缺失/损坏返回空 dict，走原有回落，绝不编造。
+    """
+    import json
+
+    try:
+        data = json.loads((root / "build-info.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
 def _build_time(root: Path) -> tuple[str | None, str]:
-    """构建时间优先取驾驶舱产物，其次 git 提交时间，最后 pyproject 写回时间。"""
+    """构建时间优先取随包 build-info，其次驾驶舱产物、git、pyproject。"""
+    value = _build_info(root).get("build_time_utc")
+    if isinstance(value, str) and value:
+        return value, "build_info"
     dist_index = root / "console" / "index.html"
     if dist_index.is_file():
         value = _iso_mtime(dist_index)
@@ -137,14 +155,15 @@ def collect_about(root: Path | None = None) -> dict[str, Any]:
                 (base / "build-info.json").read_text(encoding="utf-8")
             )
             if isinstance(payload, dict) and (
-                payload.get("commit") or payload.get("build_time")
+                payload.get("commit") or payload.get("build_time") or payload.get("build_time_utc")
             ):
                 stamped = payload
         except (OSError, ValueError):
             stamped = {}
     version = _package_version(base)
-    if stamped.get("commit") or stamped.get("build_time"):
-        build_time, build_source = stamped.get("build_time"), "build_info_file"
+    if stamped.get("commit") or stamped.get("build_time") or stamped.get("build_time_utc"):
+        build_time = stamped.get("build_time") or stamped.get("build_time_utc")
+        build_source = "build_info_file"
         commit = stamped.get("commit")
     else:
         build_time, build_source = _build_time(base)
