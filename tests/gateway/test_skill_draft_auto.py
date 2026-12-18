@@ -234,7 +234,10 @@ def test_team_task_completion_wiring_and_failure_isolation(env, monkeypatch):
     while time.time() < deadline:
         drafts = [r for r in env["skills"].list_records()
                   if (r.get("metadata") or {}).get("auto_trigger")]
-        if drafts:
+        # 草稿落盘可见与 approval_id 写回是两段写：只等可见就断言
+        # approval_id，负载下窗口内 KeyError（2026-12-18 全量回归
+        # flaky，节点级复现 3/20）。等接线完成再断言，断言不变。
+        if drafts and (drafts[0].get("metadata") or {}).get("approval_id"):
             break
         time.sleep(0.05)
     assert len(drafts) == 1

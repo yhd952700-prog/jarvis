@@ -162,8 +162,17 @@ def test_weekly_check_notifies_but_never_installs(tmp_path: Path) -> None:
         UPDATE_CHECK_JOB, payload={"interval_seconds": WEEK}, job_key="weekly-seed"
     )
 
+    # 谓词必须含本 job 已 COMPLETED：只等 notifier+下一条 pending
+    # 就 stop()，handler 未及提交终态会被取消、作业释放回 pending
+    # （at-least-once 设计），下面断言 completed 偶发得 pending
+    # （2026-12-18 全量回归 flaky）。
     assert asyncio.run(
-        _drive(scheduler, lambda: bool(notifier.calls) and bool(_weekly_pending(scheduler)))
+        _drive(
+            scheduler,
+            lambda: bool(notifier.calls)
+            and bool(_weekly_pending(scheduler))
+            and scheduler.get_job(job_id)["status"] == COMPLETED,
+        )
     )
 
     # Notified, with an explicit "user must confirm" message.

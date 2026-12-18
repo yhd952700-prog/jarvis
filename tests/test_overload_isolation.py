@@ -196,7 +196,11 @@ def test_identity_resolution_runs_off_the_event_loop(monkeypatch):
 
     def slow_identity(_request, _trusted=()):
         seen_thread.append(threading.current_thread().name)
-        time.sleep(0.3)
+        # 阻塞窗 1.0s（原 0.3s）：门仍是 15 tick，判别力不变（堵住
+        # 事件循环时增量仍是 0-1），只是给负载下被饿死的 ticker
+        # 足够长的观测窗——0.3s 窗在 3worker/1.5CPU 下 ticker 只
+        # 跑到约 33 tick/s，10<15 误报（2026-12-18 全量回归）。
+        time.sleep(1.0)
         return "ip:127.0.0.1", None
 
     monkeypatch.setattr(limiter, "_identity", slow_identity)
@@ -209,6 +213,8 @@ def test_identity_resolution_runs_off_the_event_loop(monkeypatch):
                 ticks["n"] += 1
 
         task = asyncio.create_task(ticker())
+        await asyncio.sleep(0.02)  # ticker 先跑起来，增量才有意义
+        base = ticks["n"]
         scope = {
             "type": "http",
             "path": "/v1/chat",
@@ -220,12 +226,12 @@ def test_identity_resolution_runs_off_the_event_loop(monkeypatch):
 
         identity = await rl.resolve_identity_off_loop(limiter, Request(scope), ())
         task.cancel()
-        return identity
+        return identity, ticks["n"] - base
 
-    identity = asyncio.run(scenario())
+    identity, tick_delta = asyncio.run(scenario())
     assert identity == ("ip:127.0.0.1", None)
-    # 事件循环在 0.3 秒阻塞期间持续跑：旧实现（同步 _identity）这里只会是 0-1。
-    assert ticks["n"] >= 15, f"事件循环被身份解析占住了：只走了 {ticks['n']} 个 tick"
+    # 事件循环在 1.0 秒阻塞期间持续跑：旧实现（同步 _identity）增量只会是 0-1。
+    assert tick_delta >= 15, f"事件循环被身份解析占住了：只走了 {tick_delta} 个 tick"
     assert seen_thread and seen_thread[0].startswith("jarvis-identity"), (
         f"身份解析没有跑到预热池线程：{seen_thread}"
     )

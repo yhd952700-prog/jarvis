@@ -143,6 +143,56 @@ def test_auto_start_disabled_is_visible(monkeypatch, tmp_path):
     assert status["total"] == 0 and status["pending"] == 0
 
 
+def test_disabled_supersedes_inflight_activation(monkeypatch, tmp_path):
+    """在途后台激活不得挡住/覆盖 disabled（代次取代）。
+
+    2026-12-18 全量回归 flaky：同批前置用例起的真后台激活仍在
+    running，disabled 分支旧守卫（pending/running 不覆盖）让
+    disabled 不可见；旧线程完成后的 done 同样不得覆盖。
+    """
+    started = threading.Event()
+    release = threading.Event()
+    infos = [_Info("a"), _Info("b")]
+
+    class BlockingRegistry:
+        def list_plugins(self):
+            return list(infos)
+
+        def activate_plugin(self, plugin_id):
+            started.set()
+            release.wait(timeout=10)
+            return _Info(plugin_id, plugin_mod.PluginStatus.ACTIVE)
+
+    thread = threading.Thread(
+        target=plugin_mod._activate_disk_plugins,
+        args=(BlockingRegistry(),),
+        daemon=True,
+    )
+    thread.start()
+    assert started.wait(timeout=5)
+    assert plugin_mod.plugin_auto_start_status()["status"] == "running"
+
+    registry = plugin_mod.PluginRegistry(
+        registry_path=str(tmp_path / "plugins"))
+    monkeypatch.setattr(plugin_mod, "get_plugin_registry", lambda: registry)
+    monkeypatch.setattr(
+        plugin_mod, "discover_disk_plugins",
+        lambda reg: {"discovered": 0, "skipped": 0, "failed": {},
+                     "plugin_ids": [], "roots": []},
+    )
+    monkeypatch.setattr(
+        plugin_mod, "_read_plugins_config", lambda: {"auto_start": False})
+
+    plugin_mod.register_builtin_plugins(auto_start_background=True)
+    assert plugin_mod.plugin_auto_start_status()["status"] == "disabled"
+
+    release.set()
+    thread.join(timeout=5)
+    assert not thread.is_alive()
+    # 过期线程完成不得把状态改回 running/done。
+    assert plugin_mod.plugin_auto_start_status()["status"] == "disabled"
+
+
 def test_incompatible_plugin_fails_with_real_reason(tmp_path):
     registry = plugin_mod.PluginRegistry(
         registry_path=str(tmp_path / "plugins"))
