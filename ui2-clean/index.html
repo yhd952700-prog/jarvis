@@ -721,7 +721,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     employees: { liveCapable: true, label: "员工列表/创建/编辑" },
     chat: { liveCapable: true, label: "聊天" },
     history: { liveCapable: true, label: "聊天历史" },
-    models: { liveCapable: false, label: "模型连接" },
+    models: { liveCapable: true, label: "模型连接" },
     companies: { liveCapable: true, label: "空间" },
     budget: { liveCapable: false, label: "用量预算" },
     permissions: { liveCapable: false, label: "权限" },
@@ -922,7 +922,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
       headers: headers,
       body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
       signal: ctl ? ctl.signal : undefined,
-      credentials: "same-origin"
+      credentials: "same-origin", cache: "no-store"
     }).then(function (resp) {
       if (timer) clearTimeout(timer);
       return resp;
@@ -1244,6 +1244,94 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
       { method: "POST", body: {} }).then(function () { return paused; });
   }
 
+
+  /* ⑧ 模型中心:/api/v2/model-hub/*。状态枚举后端 PROVIDER_STATUSES=
+     not_connected/testing/connected/failed/disabled;connected 只能由
+     真实 test-connection/discover 成功置位(后端 verified 门),前端未知
+     状态一律映射 unverified「未验证」,绝不误显已连接;is_mock 恒标
+     simulated_prototype。Key write-only:只随创建/预览请求发后端加密
+     存储,永不写 localStorage/DOM。 */
+  var MH_STATUSES = ["not_connected", "testing", "connected", "failed", "disabled"];
+  function mapProvider(p) {
+    if (!p || !p.provider_id) return null;
+    var st = MH_STATUSES.indexOf(p.status) >= 0 ? p.status : "unverified";
+    if (p.is_mock) st = "simulated_prototype";
+    if (st === "connected" && p.verified !== true) st = "unverified";
+    return {
+      provider_id: String(p.provider_id),
+      provider_type: String(p.adapter_type || "custom"),
+      display_name: String(p.display_name || p.adapter_type || "供应商"),
+      base_url: String(p.base_url || ""), protocol: String(p.protocol || ""),
+      auth_kind: String(p.auth_kind || "api_key"), is_mock: !!p.is_mock,
+      connection_state: st, verified: p.verified === true && !p.is_mock,
+      error: (p.last_error && p.last_error.code)
+        ? { code: String(p.last_error.code), message: String(p.last_error.message || "") } : null,
+      credential: { present: !!(p.credential && p.credential.present),
+                    updated_at: (p.credential && p.credential.updated_at) || null },
+      models: [], model_id: "", model_pk: "", live: true
+    };
+  }
+  function mhIdem() {
+    return "mh-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
+  }
+  function listProviders() {
+    return request("/api/v2/model-hub/providers").then(function (data) {
+      return ((data && data.providers) || []).map(mapProvider).filter(Boolean);
+    });
+  }
+  function createProvider(form) {
+    var body = { display_name: String(form.displayName || ""),
+      adapter_type: String(form.type || "custom"),
+      protocol: form.protocol || null, base_url: form.baseUrl || null,
+      auth_kind: "api_key" };
+    if (form.apiKey) body.api_key = String(form.apiKey);
+    return request("/api/v2/model-hub/providers",
+      { method: "POST", body: body, headers: { "Idempotency-Key": mhIdem() } })
+      .then(function (data) { var p = mapProvider(data);
+        if (!p) throw err("bad_response", "后端创建供应商响应缺少记录"); return p; });
+  }
+  function patchProvider(id, patch) {
+    return request("/api/v2/model-hub/providers/" + encodeURIComponent(id),
+      { method: "PATCH", body: patch }).then(mapProvider);
+  }
+  function deleteProvider(id) {
+    return request("/api/v2/model-hub/providers/" + encodeURIComponent(id),
+      { method: "DELETE" }).then(function () { return true; });
+  }
+  function testProviderConn(id) {
+    return request("/api/v2/model-hub/providers/" + encodeURIComponent(id) +
+      "/test-connection", { method: "POST", body: {}, timeoutMs: 60000 });
+  }
+  function discoverProviderModels(id) {
+    return request("/api/v2/model-hub/providers/" + encodeURIComponent(id) +
+      "/discover-models", { method: "POST", body: {}, timeoutMs: 60000 });
+  }
+  function discoverPreview(form) {
+    var body = { adapter_type: String(form.type || "openai_compatible"),
+      protocol: form.protocol || null, base_url: form.baseUrl || null };
+    if (form.apiKey) body.api_key = String(form.apiKey);
+    return request("/api/v2/model-hub/discover-preview",
+      { method: "POST", body: body, timeoutMs: 60000 });
+  }
+  function listModelsAll() {
+    return request("/api/v2/model-hub/models").then(function (data) {
+      return (data && Array.isArray(data.models)) ? data.models : [];
+    });
+  }
+  function createModel(providerId, upstreamId) {
+    return request("/api/v2/model-hub/providers/" + encodeURIComponent(providerId) +
+      "/models", { method: "POST",
+        body: { upstream_model_id: String(upstreamId), source: "manual" },
+        headers: { "Idempotency-Key": mhIdem() } });
+  }
+  function getGlobalDefault() {
+    return request("/api/v2/model-hub/global-default");
+  }
+  function setGlobalDefault(modelPk) {
+    return request("/api/v2/model-hub/global-default",
+      { method: "PUT", body: { model_pk: modelPk || null } });
+  }
+
   window.JarvisAdapter = {
     live: live,
     standalone: standalone,
@@ -1266,7 +1354,14 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     archiveEmployee: archiveEmployee,
     restoreEmployee: restoreEmployee,
     deleteEmployee: deleteEmployee,
-    setEmployeePaused: setEmployeePaused
+    setEmployeePaused: setEmployeePaused,
+    listProviders: listProviders, createProvider: createProvider,
+    patchProvider: patchProvider, deleteProvider: deleteProvider,
+    testProviderConn: testProviderConn,
+    discoverProviderModels: discoverProviderModels,
+    discoverPreview: discoverPreview, listModelsAll: listModelsAll,
+    createModel: createModel, getGlobalDefault: getGlobalDefault,
+    setGlobalDefault: setGlobalDefault
   };
 })();
 
@@ -1486,7 +1581,7 @@ function show(v){view=v;toggleMenu(false);document.querySelectorAll(".view").for
 const MH_KEY="jarvis-ui8-modelhub-v1";
 const PROVIDER_TYPES=[["openai","OpenAI"],["anthropic","Anthropic"],["gemini","Gemini"],["openrouter","OpenRouter"],["ollama","Ollama（本地）"],["lmstudio","LM Studio（本地）"],["vllm","vLLM"],["openai_compatible","OpenAI 兼容"],["custom","自定义 Endpoint"]];
 const LOCAL_TYPES=new Set(["ollama","lmstudio","vllm"]);
-const CONN_STATES={not_connected:{n:"未连接",c:"var(--conn-neutral)"},testing:{n:"测试中…",c:"var(--conn-testing)"},connected:{n:"已连接",c:"var(--green)"},failed:{n:"连接失败",c:"var(--err-ink)"},disabled:{n:"已停用",c:"var(--conn-neutral)"},simulated_prototype:{n:"原型模拟 · 未真实连接",c:"var(--note-ink)"}};
+const CONN_STATES={not_connected:{n:"未连接",c:"var(--conn-neutral)"},testing:{n:"测试中…",c:"var(--conn-testing)"},connected:{n:"已连接",c:"var(--green)"},failed:{n:"连接失败",c:"var(--err-ink)"},disabled:{n:"已停用",c:"var(--conn-neutral)"},simulated_prototype:{n:"原型模拟 · 未真实连接",c:"var(--note-ink)"},unverified:{n:"未验证",c:"var(--conn-neutral)"}};
 let providers=[];
 try{const raw=localStorage.getItem(MH_KEY);if(raw){const p=JSON.parse(raw);if(Array.isArray(p))providers=p;}}catch(e){}
 providers=providers.filter(p=>p&&p.provider_id).map(p=>{const q={...p};delete q.api_key;delete q.apiKey;delete q.key; /* defense: never keep credential values */
@@ -1495,12 +1590,12 @@ providers=providers.filter(p=>p&&p.provider_id).map(p=>{const q={...p};delete q.
  return q});
 function saveProviders(){try{localStorage.setItem(MH_KEY,JSON.stringify(providers))}catch(e){}}
 function mhPanelHTML(px){
- const list=providers.length?providers.map(p=>{const st=CONN_STATES[p.connection_state]||CONN_STATES.not_connected;
+ const list=providers.length?providers.map(p=>{const st0=CONN_STATES[p.connection_state]||CONN_STATES.unverified;const st=(typeof LIVE!=="undefined"&&LIVE&&p.connection_state==="not_connected")?{n:"未验证",c:st0.c}:(typeof LIVE!=="undefined"&&LIVE&&p.is_mock)?{n:"Mock · 未真实连接",c:st0.c}:st0;
   return `<div class="card" data-provider="${p.provider_id}"><div style="display:flex;align-items:center;gap:var(--sp-3);flex-wrap:wrap"><b style="font-size:var(--fs-17);flex:1">${esc(p.display_name||p.provider_type)}</b><span class="mh-badge" style="color:${st.c};border-color:${st.c}">${st.n}</span></div>
-  <div class="mh-meta">类型 ${esc(p.provider_type)} · 协议 ${esc(p.protocol||"openai-compatible")}<br>Base URL ${esc(p.base_url||"（默认）")} · Model ID ${esc(p.model_id||"（未填）")}<br>能力全部开放（自动识别） · 凭证 ${p.credential.present?"已提供（原型未保存）":"未提供"}</div>
+  <div class="mh-meta">类型 ${esc(p.provider_type)} · 协议 ${esc(p.protocol||"openai-compatible")}<br>Base URL ${esc(p.base_url||"（默认）")} · Model ID ${esc(p.model_id||"（未填）")}<br>能力全部开放（自动识别） · 凭证 ${p.credential.present?((typeof LIVE!=="undefined"&&LIVE)?"已存后端（加密）":"已提供（原型未保存）"):"未提供"}${p.models&&p.models.length?`<br>可用模型 ${p.models.map(m=>esc(m.upstream_model_id||m)).join("、")}`:""}${(typeof LIVE!=="undefined"&&LIVE&&p.model_pk&&p.model_pk===window.__mhGlobalPk)?" · <b>全局默认</b>":""}</div>
   ${p.connection_state==="failed"&&p.error?`<div class="mh-err">失败原因 ${esc(p.error.code)}：${esc(p.error.message)}</div>`:""}
   ${p.connection_state==="simulated_prototype"?`<div class="mh-note">原型模拟：仅通过形状校验，未发真实请求，不代表已连接。正式版由后端真实测试。</div>`:""}
-  <div class="mh-actions"><button class="chip" onclick="testProvider('${p.provider_id}')">测试连接</button><button class="chip" onclick="toggleProvider('${p.provider_id}')">${p.connection_state==="disabled"?"启用":"停用"}</button><button class="chip" onclick="removeProvider('${p.provider_id}')">删除</button></div></div>`}).join("")
+  <div class="mh-actions"><button class="chip" onclick="testProvider('${p.provider_id}')">测试连接</button>${(typeof LIVE!=="undefined"&&LIVE)?`<button class="chip" onclick="mhDiscoverSaved('${p.provider_id}')">发现模型</button>${p.model_pk?`<button class="chip" onclick="mhSetGlobal('${p.provider_id}')">设为全局默认</button>`:""}`:""}<button class="chip" onclick="toggleProvider('${p.provider_id}')">${p.connection_state==="disabled"?"启用":"停用"}</button><button class="chip" onclick="removeProvider('${p.provider_id}')">删除</button></div></div>`}).join("")
   :`<div class="empty-state"><img loading="lazy" decoding="async" src="${EGG}" alt="贾维斯"><h3>还没有连接模型</h3><p>添加供应商后可测试连接（原型模拟，未真实连接）；正式版支持动态发现模型与真实连接测试。</p><button class="btn-p" onclick="document.getElementById('${px}-mhName').focus()">添加第一个供应商</button></div>`;
  const sub=`<div class="card"><b style="font-size:var(--fs-17)">用订阅账号连接（推荐）</b>
   <p style="font-size:var(--fs-13);color:var(--ink2);line-height:var(--lh-relaxed);margin-top:var(--sp-2)">已有 AI 订阅的话，直接用订阅账号连接，不用另外申请 API Key。下面是常用订阅的快捷入口，不是固定名单：任何支持官方 OAuth / OIDC 授权的供应商，都可以用「添加其他订阅」自己添加。正式版逐家走各家官方授权，跳转到官方授权页完成登录，Jarvis 内不输入、也不保存你的账号密码；连接后可用范围以各家官方授权为准。标注「待接入」的还没开放官方授权；对方不开放官方第三方授权的订阅无法直连，只能用其 API Key 或兼容 Endpoint 兜底，Jarvis 不绕过官方限制。</p>
@@ -1516,7 +1611,7 @@ function mhPanelHTML(px){
    <div class="mh-actions"><button class="chip disc-btn" onclick="addCustomSub('${px}')">添加并走官方授权</button></div>
    <div class="safenote">正式版按标准 OAuth / OIDC 授权流程跳转官方授权页，授权凭证只进后端加密存储；原型提交只演示表单，不跳转、不保存任何凭证。</div>
   </div>
-  <div class="safenote">原型模拟：点击只演示入口，未真实连接、未跳转授权、未保存任何凭证。正式版由后端完成官方授权流程并真实测试连接状态。</div></div>
+  <div class="safenote">订阅 OAuth 本模块未接通：点击只演示入口，未真实连接、未跳转授权、未保存任何凭证；先用下面 API Key 真连接。</div></div>
   <div class="sub-or">没有订阅？用 API Key 兜底</div>`;
  const form=`<div class="card"><b style="font-size:var(--fs-17)">兜底方式：用 API Key 添加供应商</b>
   <div class="mh-step">第一步：选供应商类型，填 API Key</div>
@@ -1524,14 +1619,14 @@ function mhPanelHTML(px){
   <div><label>显示名称</label><input id="${px}-mhName" placeholder="例如：我的 OpenAI 账号"></div>
   <div><label>Base URL（可选）</label><input id="${px}-mhBase" placeholder="https://api.example.com/v1"></div>
   <div><label>协议</label><select id="${px}-mhProto"><option>openai-compatible</option><option>anthropic</option><option>gemini</option><option>ollama</option></select></div>
-  <div><label>API Key（原型不保存，正式版只进后端加密存储）</label><input id="${px}-mhKey" type="password" autocomplete="off" placeholder="只判是否提供，立即清空"></div></div>
+  <div><label>API Key（${(typeof LIVE!=="undefined"&&LIVE)?"只进后端加密存储，不存浏览器":"原型不保存"}）</label><input id="${px}-mhKey" type="password" autocomplete="off" placeholder="只判是否提供，立即清空"></div></div>
   <div class="mh-actions"><button class="chip disc-btn" onclick="discoverModels('${px}')">获取可用模型</button></div>
   <div id="${px}-mhDisc"></div>
   <div class="mh-step">第二步：选默认模型（或手动填 Model ID）</div>
   <div><label>Model ID（点选上方发现结果自动回填；供应商不支持发现时手动填写）</label><input id="${px}-mhModel" placeholder="例如：gpt-… / claude-…"></div>
   <div class="mh-note">模型能力全部开放：对话/视觉/工具调用/推理等按模型实际能力自动识别，无需手动勾选。</div>
   <div class="mh-actions"><button class="chip disc-btn" onclick="addProvider('${px}')">添加供应商</button></div>
-  <div class="safenote">原型模拟：不发真实请求，API Key 不写入浏览器存储；正式版填 Key 后由后端用你的 Key 调供应商 /models 接口真实拉取可用模型列表（D 线 discover-models 规格），凭证只进后端加密存储，连接状态以真实测试为准，失败显示真实原因。</div></div>`;return sub+(providers.length?form+list:list+form)}
+  <div class="safenote">${(typeof LIVE!=="undefined"&&LIVE)?"真实后端：Key 只进后端加密存储、不写浏览器；「获取可用模型」由后端用你的 Key 真实查询，添加后状态为未验证，测试连接成功才显示已连接。":"原型模拟：不发真实请求，API Key 不写入浏览器存储；连接状态不代表已连接。"}</div></div>`;return sub+(providers.length?form+list:list+form)}
 function subConnect(name,ready){toast(ready?name+" 订阅连接为原型模拟，未真实连接、未保存任何凭证":name+" 还没开放官方授权（待接入），先用下面 API Key 兜底")}
 /* 自定义订阅（Hughes 02:48 裁定：订阅入口绝不能是固定名单）：
    任何支持官方 OAuth/OIDC 的供应商可自加；不开放官方第三方授权的无法直连，
@@ -1547,6 +1642,15 @@ function addCustomSub(px){const g=id=>document.getElementById(px+"-"+id);
    原型只展示标注清楚的模拟示例列表，Key 仍 write-only 立即清空、不保存、不置 connected。 */
 const mhKeyPresent={};
 function discoverModels(px){const g=id=>document.getElementById(px+"-"+id);const box=g("mhDisc");if(!box)return;
+ if(typeof LIVE!=="undefined"&&LIVE){const keyEl=g("mhKey");const key=keyEl?keyEl.value.trim():"";if(keyEl)keyEl.value="";
+  box.innerHTML=`<div class="mh-note">正在由后端用你的 Key 查询可用模型…</div>`;
+  JarvisAdapter.discoverPreview({type:g("mhType").value,protocol:g("mhProto").value,baseUrl:g("mhBase").value.trim(),apiKey:key}).then(r=>{
+   if(r&&r.error){box.innerHTML=`<div class="mh-err">发现失败 ${esc(r.error.code||"")}：${esc(r.error.message||"未知原因")}</div>`;return}
+   const ms=(r&&r.models)||[];
+   if(r&&r.discovery_supported===false){box.innerHTML=`<div class="mh-note">这个供应商不支持自动发现模型，请在第二步手动填写 Model ID。</div>`;return}
+   if(!ms.length){box.innerHTML=`<div class="mh-note">后端未返回可用模型，请手动填写 Model ID。</div>`;return}
+   box.innerHTML=ms.map(m=>`<button type="button" class="disc-item" onclick="pickModel('${px}','${esc(m.upstream_model_id||m.id||"")}',this)">${esc(m.upstream_model_id||m.id||"")}</button>`).join("");
+  }).catch(e=>{box.innerHTML=`<div class="mh-err">发现失败：${esc(JarvisAdapter.errorText(e))}</div>`});return}
  const keyEl=g("mhKey");const hasKey=!!(keyEl&&keyEl.value.trim());if(keyEl)keyEl.value=""; /* write-only: clear immediately, never persist */
  if(hasKey)mhKeyPresent[px]=true;
  const type=g("mhType").value;
@@ -1558,6 +1662,12 @@ function pickModel(px,id,el){const input=document.getElementById(px+"-mhModel");
  toast("已设为默认模型（原型模拟示例，未真实连接）")}
 function renderModels(){const d=$("#models"),m=$("#phModels");if(d)d.innerHTML=mhPanelHTML("d");if(m)m.innerHTML=mhPanelHTML("ph")}
 function addProvider(px){const g=id=>document.getElementById(px+"-"+id);
+ if(typeof LIVE!=="undefined"&&LIVE){const keyEl=g("mhKey");const key=keyEl?keyEl.value.trim():"";if(keyEl)keyEl.value="";delete mhKeyPresent[px];
+  const type=g("mhType").value,modelId=g("mhModel").value.trim();
+  JarvisAdapter.createProvider({type:type,displayName:g("mhName").value.trim()||PROVIDER_TYPES.find(t=>t[0]===type)[1],baseUrl:g("mhBase").value.trim(),protocol:g("mhProto").value,apiKey:key})
+   .then(p=>modelId?JarvisAdapter.createModel(p.provider_id,modelId).then(()=>p):p)
+   .then(()=>mhSyncLive()).then(()=>toast("供应商已添加（真实后端，未验证；点测试连接验证）"))
+   .catch(e=>toast("添加失败，未落库："+JarvisAdapter.errorText(e)));return}
  const keyEl=g("mhKey");const hasKey=!!(keyEl&&keyEl.value.trim())||!!mhKeyPresent[px];if(keyEl)keyEl.value=""; /* write-only: clear immediately, never persist */
  delete mhKeyPresent[px];
  const type=g("mhType").value;
@@ -1568,6 +1678,12 @@ function addProvider(px){const g=id=>document.getElementById(px+"-"+id);
   connection_state:"not_connected",error:null});
  saveProviders();renderModels();toast("供应商已添加（原型模拟，未真实连接；Key 未保存）")}
 function testProvider(id){const p=providers.find(x=>x.provider_id===id);if(!p)return;
+ if(typeof LIVE!=="undefined"&&LIVE){p.connection_state="testing";renderModels();
+  JarvisAdapter.testProviderConn(id).then(r=>mhSyncLive().then(()=>{
+   if(r&&r.is_mock)toast("Mock 供应商：不代表真实连接");
+   else if(r&&r.ok)toast("连接测试成功，已验证");
+   else toast("连接测试失败："+((r&&r.error&&(r.error.code+"："+r.error.message))||"未知原因"));
+  })).catch(e=>mhSyncLive().then(()=>toast("测试失败："+JarvisAdapter.errorText(e))));return}
  p.connection_state="testing";p.error=null;saveProviders();renderModels();
  setTimeout(()=>{const q=providers.find(x=>x.provider_id===id);if(!q)return;
   if(!q.model_id){q.connection_state="failed";q.error={code:"missing_model_id",message:"未填写 Model ID，无法测试"}}
@@ -1575,8 +1691,15 @@ function testProvider(id){const p=providers.find(x=>x.provider_id===id);if(!p)re
   else{q.connection_state="simulated_prototype";q.error=null} /* never "connected" in prototype */
   saveProviders();renderModels()},600)}
 function toggleProvider(id){const p=providers.find(x=>x.provider_id===id);if(!p)return;
+ if(typeof LIVE!=="undefined"&&LIVE){const dis=p.connection_state!=="disabled";
+  JarvisAdapter.patchProvider(id,{status:dis?"disabled":"not_connected"}).then(()=>mhSyncLive())
+  .then(()=>toast(dis?"已停用（后端已记录）":"已启用，未验证（后端已记录）"))
+  .catch(e=>toast("操作失败："+JarvisAdapter.errorText(e)));return}
  p.connection_state=p.connection_state==="disabled"?"not_connected":"disabled";p.error=null;saveProviders();renderModels()}
-function removeProvider(id){providers=providers.filter(x=>x.provider_id!==id);saveProviders();renderModels();toast("供应商已删除（原型数据）")}
+function removeProvider(id){if(typeof LIVE!=="undefined"&&LIVE){
+  JarvisAdapter.deleteProvider(id).then(()=>mhSyncLive()).then(()=>toast("供应商已删除（后端已记录）"))
+  .catch(e=>toast("删除失败："+JarvisAdapter.errorText(e)));return}
+ providers=providers.filter(x=>x.provider_id!==id);saveProviders();renderModels();toast("供应商已删除（原型数据）")}
 function notifyBot(e,event,text){if(!(e.notifyEvents||["completed","blocked","awaiting_approval"]).includes(event))return;const stack=$("#notifyStack");if(!stack)return;const card=document.createElement("div");card.className="notify-card";card.innerHTML=avatarIMG(e)+`<div><b>${esc(e.name)}</b><p>${esc(text)}</p><button class="nbtn" type="button">查看</button></div><button class="nx" type="button" aria-label="关闭通知">×</button>`;card.querySelector(".nx").onclick=()=>card.remove();card.querySelector(".nbtn").onclick=()=>{sel=e.id;show("chat");if(document.body.classList.contains("mobile"))phShow("detail");renderAll();card.remove()};stack.appendChild(card);setTimeout(()=>{if(card.parentNode)card.remove()},12000)}
 function toast(t){const el=$("#toast");el.textContent=t;el.classList.add("on");clearTimeout(el._t);el._t=setTimeout(()=>el.classList.remove("on"),2600)}
 function setMobile(m){document.body.classList.toggle("mobile",m);$("#mbD").classList.toggle("on",!m);$("#mbM").classList.toggle("on",m);renderAll()}
@@ -1919,12 +2042,12 @@ body.mobile .ph-comp-in,body.mobile .comp-in{margin-bottom:64px}
      root.querySelectorAll("p,.safenote,.mh-note").forEach(function(el){
        var t=el.textContent.trim();
        for(var i=0;i<SHORT.length;i++){if(t.indexOf(SHORT[i][0])===0||t.indexOf(SHORT[i][0])>0&&SHORT[i][0].length>6){el.textContent=SHORT[i][1];return;}}
-       if(/原型|正式版|未真实|不保存|不发真实/.test(t))el.remove();});
+       if(/原型|正式版|未真实|不保存|不发真实/.test(t)&&t.indexOf("未接通")<0)el.remove();});
      root.querySelectorAll("label").forEach(function(el){
        el.textContent=el.textContent.replace(/（原型[^）]*）/g,"").replace(/（点选[^）]*）/g,"");});
      if(!root.querySelector(".mh-oneline")){
        var n=document.createElement("p");n.className="mh-oneline";
-       n.textContent="原型模拟：不发真实请求、不保存凭证。";root.prepend(n);}
+       n.textContent=(window.JarvisAdapter&&JarvisAdapter.live)?"真实后端：Key 只进后端加密存储，测试成功才算已连接；订阅 OAuth 未接通。":"原型模拟：不发真实请求、不保存凭证。";root.prepend(n);}
    });}
  var _rm=window.renderModels;
  if(_rm)window.renderModels=function(){_rm();compressModels();};
@@ -2373,6 +2496,55 @@ window.confirmCreateCompany=function(){
  var c={id:"co-"+Date.now().toString(36),name:name,members:members,tasks:[],outputs:[],msgs:[],acts:[{t:now(),text:"Hughes 创建公司「"+name+"」，"+members.map(memberName).join("、")+" 入职"}]};
  companies.push(c);sSave();closeModal();renderSpaceList();openCompany(c.id);toast("公司空间「"+name+"」已创建（原型本地保存）");
 };
+
+
+/* ===== 模型中心模块接回（模块3）：live 时供应商/模型/全局默认走真后端，
+   演示保持本地原型；订阅 OAuth 未接通明示。状态未验证不误显已连接。 ===== */
+window.__mhGlobalPk="";
+function mhLive(){return !!(window.JarvisAdapter&&JarvisAdapter.live)}
+function mhSyncLive(){
+ if(!mhLive()||!JarvisAdapter.listProviders)return Promise.resolve(false);
+ return Promise.all([JarvisAdapter.listProviders(),JarvisAdapter.listModelsAll(),
+  JarvisAdapter.getGlobalDefault().catch(function(){return{}})]).then(function(r){
+  var list=r[0],models=r[1]||[],gd=r[2]||{};
+  window.__mhGlobalPk=gd.model_pk||gd.default_model_pk||"";
+  list.forEach(function(p){
+   p.models=models.filter(function(m){return m.provider_id===p.provider_id});
+   if(p.models.length){p.model_id=p.models[0].upstream_model_id||"";p.model_pk=p.models[0].model_pk||""}
+  });
+  providers=list;renderModels();return true;
+ }).catch(function(e){
+  if(window.toast)toast("模型中心加载失败："+JarvisAdapter.errorText(e));
+  return false;
+ });
+}
+function mhDiscoverSaved(id){
+ if(!mhLive())return;
+ JarvisAdapter.discoverProviderModels(id).then(function(r){
+  return mhSyncLive().then(function(){
+   if(r&&r.error)toast("发现模型失败："+(r.error.code||"")+"："+(r.error.message||""));
+   else if(r&&r.discovery_supported===false)toast("该供应商不支持自动发现，请手动填 Model ID");
+   else toast("已发现 "+(((r&&r.models)||[]).length)+" 个模型（真实后端）");
+  });
+ }).catch(function(e){toast("发现模型失败："+JarvisAdapter.errorText(e))});
+}
+function mhSetGlobal(id){
+ if(!mhLive())return;
+ var p=providers.find(function(x){return x.provider_id===id});
+ if(!p||!p.model_pk){toast("该供应商还没有可用模型，先发现或手动添加");return}
+ JarvisAdapter.setGlobalDefault(p.model_pk).then(function(){return mhSyncLive()})
+ .then(function(){toast("已设为全局默认模型（真实后端）")})
+ .catch(function(e){toast("设置失败："+JarvisAdapter.errorText(e))});
+}
+if(window.JarvisClean&&JarvisClean.register){
+ JarvisClean.register("models",{
+  sync:mhSyncLive,
+  list:function(){return providers.map(function(p){return{provider_id:p.provider_id,
+   state:p.connection_state,verified:!!p.verified,model_id:p.model_id||""}})}
+ });
+}
+window.mhSyncLive=mhSyncLive;window.mhDiscoverSaved=mhDiscoverSaved;window.mhSetGlobal=mhSetGlobal;
+if(mhLive())setTimeout(mhSyncLive,300);
 
 /* ===== Living Space 舞台：13 状态整图动画，只由真实 status/activity 驱动 ===== */
 var LS_STATES=["idle","listening","thinking","planning","working","tool_running","awaiting_approval","waiting_for_input","blocked","completed","error","paused","offline"];

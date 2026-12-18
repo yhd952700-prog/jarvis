@@ -315,7 +315,7 @@
     employees: { liveCapable: true, label: "员工列表/创建/编辑" },
     chat: { liveCapable: true, label: "聊天" },
     history: { liveCapable: true, label: "聊天历史" },
-    models: { liveCapable: false, label: "模型连接" },
+    models: { liveCapable: true, label: "模型连接" },
     companies: { liveCapable: true, label: "空间" },
     budget: { liveCapable: false, label: "用量预算" },
     permissions: { liveCapable: false, label: "权限" },
