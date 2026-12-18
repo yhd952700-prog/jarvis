@@ -44,10 +44,18 @@ def test_clickable_cards_press_and_focus():
 
 
 def test_app_skill_tool_cards_really_activate():
-    # 应用卡:整卡委托卡内主钮;技能/工具卡:role=button + 真实说明
-    assert 'class="app-card tap-card" title=' in SRC
+    # 契约重锁（fix27 B）：168c6774/69410370 connect-apps 中心后，应用卡整卡
+    # 直接 onclick 开详情 + aria-label（title= 已退役）；技能/工具卡同理开
+    # 真实详情。tap-card 模板 3→4：应用/自写技能/技能/工具各一份。
+    assert 'class="app-card tap-card" title=' not in SRC
+    assert 'class="app-card tap-card" tabindex="0" role="button" data-app-id=' in SRC
+    assert 'aria-label="${esc(a[1])}，${esc(st.label)}，查看详情"' in SRC
+    assert "onclick=\"openAppDetail('" in SRC
+    assert 'data-skill-id="${esc(s.name)}" onclick="openSkillDetail(' in SRC
+    assert 'data-skill-id="${esc(x[0])}" onclick="openSkillDetail(' in SRC
+    assert 'data-tool-id="${esc(x[0])}" onclick="openToolDetail(' in SRC
     assert 'class="chip tap-main"' in SRC
-    assert SRC.count('class="app-card tap-card" tabindex="0" role="button"') == 3
+    assert SRC.count('class="app-card tap-card" tabindex="0" role="button"') == 4
     assert "data-toast=" in SRC
     assert 'card.querySelector(".tap-main")' in SRC
     # 内钮/下拉不被整卡劫持
