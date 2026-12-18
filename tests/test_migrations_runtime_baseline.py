@@ -128,6 +128,36 @@ def test_upgrade_head_creates_the_runtime_schema_and_claims_it(db_path):
         "downgrade cannot tell it apart from a runtime-created table")
 
 
+def test_002_tags_index_is_postgresql_valid(monkeypatch):
+    """002 must not create a btree index on the JSON tags column under
+    PostgreSQL (no btree operator class for json; fresh PG installs died
+    there until the P0 ephemeral-DB gate caught it, 2026-12-18)."""
+    import sys
+    import types
+    fake_op = types.SimpleNamespace()
+    fake_alembic = types.ModuleType("alembic")
+    fake_alembic.op = fake_op
+    monkeypatch.setitem(sys.modules, "alembic", fake_alembic)
+    spec = importlib.util.spec_from_file_location(
+        "mig002", VERSIONS / "002_add_indexes_and_constraints.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    statements = []
+
+    class _Dialect:
+        name = "postgresql"
+
+    class _Bind:
+        dialect = _Dialect()
+
+    fake_op.execute = statements.append
+    fake_op.get_bind = lambda: _Bind()
+    mod.upgrade()
+    tags = [x for x in statements if "ix_storage_entries_tags" in x]
+    assert len(tags) == 1
+    assert "USING gin ((tags::jsonb))" in tags[0]
+
+
 def test_revision_chain_has_exactly_one_head():
     revisions = {}
     for path in sorted(VERSIONS.glob("[0-9][0-9][0-9]_*.py")):
