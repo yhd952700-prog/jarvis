@@ -34,7 +34,10 @@ def upgrade() -> None:
     op.create_table(
         'agent_capabilities',
         sa.Column('id', sa.String(36), primary_key=True),
-        sa.Column('agent_id', sa.String(36), sa.ForeignKey('agent_sessions.agent_id'), nullable=False),
+        # No FK: agent_sessions.agent_id is not unique (one agent, many
+        # sessions), so PostgreSQL rejects it as an FK target; capabilities
+        # belong to the agent, not to one session. Indexed below instead.
+        sa.Column('agent_id', sa.String(36), nullable=False),
         sa.Column('capability_name', sa.String(100), nullable=False),
         sa.Column('capability_level', sa.String(20), nullable=False, default='basic'),
         sa.Column('is_active', sa.Boolean, nullable=False, default=True),
