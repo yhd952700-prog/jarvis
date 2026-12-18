@@ -68,16 +68,16 @@
 | 10 | **trust** | `src/kernels/trust/` | 765 | 765 | §112 | 信任评分、传播、衰减、撤销 |
 | 11 | **evaluation** | `src/kernels/evaluation/` | 752 | 752 | §112 | 结果评估、反馈、重规划触发、升级 |
 | 12 | **security** | `src/kernels/security/` | 815 | 1085 | **§112** | RBAC+ABAC、Vault Transit 加密、审计 |
-| 13 | **audit** | `src/kernels/audit/` | 4302 | 9158 | **§113** | 审计链（hash-chain，设计为防篡改；运行时完整性当前 UNVERIFIED：链存在分叉，待 F1–F6 修复+独立验证）、关联查询 |
+| 13 | **audit** | `src/kernels/audit/` | 4302 | 9187 | **§113** | 审计链（hash-chain，设计为防篡改；运行时完整性当前 UNVERIFIED：链存在分叉，待 F1–F6 修复+独立验证）、关联查询 |
 | 14 | **plugin** | `src/kernels/plugin/` | 1496 | 1496 | **§115** | 插件注册、热加载、版本兼容、作用域激活 |
 | — | *（非注册）* **retention** | `src/kernels/retention/` | *134* | *1194* | — | **HD-06 留存子系统**，非注册内核（见 §0.5） |
 
-**14 个注册内核合计：19,553 行（`__init__.py`）/ 全包 `.py` 30,281 行。**
-连同非注册的 `retention/`：`src/kernels/` 全树 = 19,687 / 31,475 行。
+**14 个注册内核合计：19,553 行（`__init__.py`）/ 全包 `.py` 30,310 行。**
+连同非注册的 `retention/`：`src/kernels/` 全树 = 19,687 / 31,504 行。
 
 > **2026-12-18 复算（HEAD `ded06889`）**：按 §1 的方法逐文件实测，
-> `__init__.py` 合计 **19,553**、全包 `.py` 合计 **30,281**；连同 `retention/`（134 / 1,194，
-> 本次未变）全树 **19,687 / 31,475**。门禁 `scripts/verify_doc_count_claims.py` 在同一 HEAD 上输出
+> `__init__.py` 合计 **19,553**、全包 `.py` 合计 **30,310**；连同 `retention/`（134 / 1,194，
+> 本次未变）全树 **19,687 / 31,504**。门禁 `scripts/verify_doc_count_claims.py` 在同一 HEAD 上输出
 > `RESULT: PASS`。相对上一版记录（2026-11-09，HEAD `e83b22b0`，17,354 / 27,417），本次增量集中在
 > `audit`（3,393→4,302 / 8,217→9,158）、`plugin`（797→1,496）、`identity`（2,779→3,011 /
 > 5,086→5,680）、`execution`（3,020→3,276 / 4,939→5,433）、`memory`（745→848 / 1,488→1,624）；
