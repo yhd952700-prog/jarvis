@@ -1791,6 +1791,30 @@ jobs:
     # CRITICAL-5: run even if an upstream job failed, so a red 'test'/'security'/
     # 'observability' cannot silently SKIP this final gate.
     if: always()
+    # Hughes 2026-12-18 裁定 P0 Gate 改本机临时库: 不租云数据库、不填假
+    # secret。CI 临时起一个真 PostgreSQL service container, job 结束自动
+    # 销毁; STAGING_DATABASE_URL 指向该临时实例, 下面真跑迁移 + 指标
+    # 写入读回。旧门只查 secret 非空(不真连库), 新门比旧门严, 不是弱化。
+    # 密码是 CI 本机临时实例专用字面量, 只在 runner localhost 可达,
+    # 不是任何真实凭据。
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: jarvis_ci
+          POSTGRES_PASSWORD: jarvis-ci-ephemeral
+          POSTGRES_DB: jarvis_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U jarvis_ci -d jarvis_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      STAGING_DATABASE_URL: postgresql+psycopg://jarvis_ci:jarvis-ci-ephemeral@localhost:5432/jarvis_ci
+      DATABASE_URL: postgresql+psycopg://jarvis_ci:jarvis-ci-ephemeral@localhost:5432/jarvis_ci
+      METRICS_PERSIST: "1"
     steps:
       - uses: actions/checkout@v4
       # CRITICAL-5 watchdog: fail loudly if any required upstream did not succeed.
@@ -1819,14 +1843,48 @@ jobs:
           upstream-name: lockfile
           upstream-result: ${{ needs.lockfile.result }}
 
-      - name: Check STAGING_DATABASE_URL
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install uv (pinned)
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.13"
+
+      - name: Install dependencies (locked)
         run: |
-          if [ -z "${{ secrets.STAGING_DATABASE_URL }}" ]; then
-            echo "::error ::STAGING_DATABASE_URL is not configured in GitHub Secrets"
-            echo "P0 gate: FAIL - real staging DB required"
-            exit 1
-          else
-            echo "P0 gate: PASS - STAGING_DATABASE_URL configured"
-          fi
-        env:
-          STAGING_DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          uv sync --frozen --no-dev --extra migrations --extra postgres
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+
+      # 真跑迁移: 临时库从空库 upgrade 到 head, 迁移链在真 PostgreSQL
+      # 上断裂即红。DATABASE_URL 由 job env 指向临时实例。
+      - name: P0 ephemeral DB - alembic upgrade head
+        run: python -m alembic upgrade head
+
+      # 真跑指标持久化: 写入一行再读回, 不是只查 URL 配置存在。
+      - name: P0 ephemeral DB - metrics persist write/read
+        run: python -u scripts/verify_metrics_persist.py
+
+      - name: P0 ephemeral DB - verify migrated schema + persisted row
+        run: |
+          python - <<'PY'
+          import os
+          import psycopg
+          url = os.environ["STAGING_DATABASE_URL"].replace(
+              "postgresql+psycopg://", "postgresql://", 1)
+          with psycopg.connect(url) as conn:
+              version = conn.execute(
+                  "SELECT version_num FROM alembic_version").fetchone()
+              assert version and version[0], "alembic_version empty after upgrade"
+              count = conn.execute(
+                  "SELECT COUNT(*) FROM provider_metric_samples").fetchone()[0]
+              assert count >= 1, "metrics sample was not persisted"
+              tables = conn.execute(
+                  "SELECT COUNT(*) FROM information_schema.tables "
+                  "WHERE table_schema = 'public'").fetchone()[0]
+          print(f"P0 gate: PASS - ephemeral PostgreSQL migrated "
+                f"(alembic {version[0]}, {tables} tables), "
+                f"metrics rows persisted: {count}")
+          PY

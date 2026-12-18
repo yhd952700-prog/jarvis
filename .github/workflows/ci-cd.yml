@@ -310,7 +310,7 @@ jobs:
           echo "This step used to end with 'Staging deployment simulated', so the job"
           echo "reported SUCCESS for a deployment that deployed nothing. It now fails"
           echo "on purpose: a green pipeline has to mean something actually shipped."
-          echo "The real, verified CD path is .github/workflows/verify_metrics_persist.yml."
+          echo "Database persistence is verified against an ephemeral CI PostgreSQL by ci.yml P0 Gate and verify_metrics_persist.yml; that is not a deployment."
           exit 1
 
   deploy-production:
@@ -337,5 +337,5 @@ jobs:
           echo "This step used to end with 'Production deployment simulated', so the job"
           echo "reported SUCCESS for a deployment that deployed nothing. It now fails"
           echo "on purpose: a green pipeline has to mean something actually shipped."
-          echo "The real, verified CD path is .github/workflows/verify_metrics_persist.yml."
+          echo "Database persistence is verified against an ephemeral CI PostgreSQL by ci.yml P0 Gate and verify_metrics_persist.yml; that is not a deployment."
           exit 1

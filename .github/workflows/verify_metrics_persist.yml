@@ -10,24 +10,36 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    # Hughes 2026-12-18 裁定: 不租云数据库、不填假 secret。CI 临时起真
+    # PostgreSQL service container, job 结束自动销毁; DATABASE_URL 指向
+    # 该临时实例真跑写入读回。密码为 CI 本机临时专用字面量, 非真实凭据。
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: jarvis_ci
+          POSTGRES_PASSWORD: jarvis-ci-ephemeral
+          POSTGRES_DB: jarvis_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U jarvis_ci -d jarvis_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
     env:
       METRICS_PERSIST: '1'
+      DATABASE_URL: postgresql+psycopg://jarvis_ci:jarvis-ci-ephemeral@localhost:5432/jarvis_ci
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Validate staging secret
+      - name: Ephemeral PostgreSQL target
         shell: bash
-        env:
-          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
         run: |
-          if [ -z "${DATABASE_URL}" ]; then
-            echo "STAGING_DATABASE_URL is not configured. Staging validation requires a real PostgreSQL URL."
-            exit 1
-          fi
-          # 只报「已配置」，绝不打印 URL 本身（含密码）。
-          echo "STAGING_DATABASE_URL is configured (value redacted)."
+          # 只报目标形态, 绝不打印完整 URL。
+          echo "Ephemeral CI PostgreSQL service container (destroyed after job)."
       - name: Install uv (pinned)
         uses: astral-sh/setup-uv@v6
         with:
@@ -41,14 +53,10 @@ jobs:
           # 不再裸装 psycopg2-binary（A4）；google extra 即原 requirements.txt
           # 的编译面，锁版后安装面不变。
       - name: Run verify script
-        env:
-          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
         run: |
           python -u scripts/verify_metrics_persist.py
       - name: Query persisted metrics
         if: success()
-        env:
-          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
         run: |
           python - <<'PY'
           import os
