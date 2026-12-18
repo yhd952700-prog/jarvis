@@ -916,7 +916,7 @@ function normalizeStatus(s){if(STATES[s])return s;return STATE_ALIASES[s]||"idle
 function statusOf(e){if(!e)return"idle";if(e.paused)return"paused";return normalizeStatus(e.status)}
 function migrateIds(){const nameToId={};for(const e of state.employees)nameToId[e.name]=e.id;
  for(const e of state.employees){const old=e.id;
-  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-/.test(old)){e.id=uuid();if(state.chats[old]){state.chats[e.id]=state.chats[old];delete state.chats[old]}nameToId[e.name]=e.id}
+  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-/.test(old)){e.id=uuid();if(Object.prototype.hasOwnProperty.call(state.chats,old)&&Array.isArray(state.chats[old])){state.chats[e.id]=state.chats[old];delete state.chats[old]}nameToId[e.name]=e.id}
   if(!e.sessionId)e.sessionId="sess-"+uuid();e.status=normalizeStatus(e.status)}
  for(const e of state.employees){if(e.parentAgentId===undefined){e.parentAgentId=(e.reportsTo&&e.reportsTo!=="贾维斯"&&nameToId[e.reportsTo])?nameToId[e.reportsTo]:JARVIS_ID}delete e.reportsTo}}
 try{migrateIds()}catch(e){console.error("[init migrateIds]",e)}
@@ -1324,7 +1324,7 @@ function rosterHTML(){const q=((($("#q")&&$("#q").value)||($("#phQ")&&$("#phQ").
  for(const g of groups.values()){g.list.sort(sortFn);
   const defOpen=q||vis.length<=12||(cur&&g.k===cur.companyId)||g.list.some(e=>e.id===sel);
   const open=g.k in rosterGrpOpen?rosterGrpOpen[g.k]:!!defOpen;
-  if(groups.size>1||vis.length>12)h+=`<button class="grp-h${open?"":" closed"}" onclick="rosterToggleGrp('${esc(g.k)}')" aria-expanded="${open}">${esc(g.name)}<span class="cnt">${g.list.length}</span><span class="chev">▾</span></button>`;
+  if(groups.size>1||vis.length>12)h+=`<button class="grp-h${open?"":" closed"}" onclick="rosterToggleGrp(${jsArg(g.k)})" aria-expanded="${open}">${esc(g.name)}<span class="cnt">${g.list.length}</span><span class="chev">▾</span></button>`;
   if(!open)continue;
   const depts=[...new Set(g.list.map(e=>e.dept||""))];
   let lastDept=null;
@@ -1553,8 +1553,10 @@ function p35dCardHTML(){const A=window.JarvisAdapter;const dl=A&&A.desktopDownlo
    空间（全部空间视图默认不限空间，须显式选空间才绑）。只存/传 id，
    明文永不进 localStorage/日志/回显。 */
 function ownNorm(o){if(!o)return{scope:"global_legacy",spaceId:"",companyId:"",isolated:false};
- if(o.spaceId!==undefined||o.scope)return{scope:o.spaceId?"space":(o.scope||"global_legacy"),spaceId:o.spaceId||"",companyId:o.companyId||"",isolated:!!o.spaceId};
- return{scope:o.space_id?"space":"global_legacy",spaceId:o.space_id||"",companyId:o.company_id||"",isolated:!!o.space_id}}
+ const _sid=typeof o.spaceId==="string"?o.spaceId:(typeof o.space_id==="string"?o.space_id:"");
+ const _cid=typeof o.companyId==="string"?o.companyId:(typeof o.company_id==="string"?o.company_id:"");
+ if(o.spaceId!==undefined||o.scope)return{scope:_sid?"space":(typeof o.scope==="string"&&o.scope?o.scope:"global_legacy"),spaceId:_sid,companyId:_cid,isolated:!!_sid};
+ return{scope:_sid?"space":"global_legacy",spaceId:_sid,companyId:_cid,isolated:!!_sid}}
 function ownSpaceName(spaceId){const c=((typeof state!=="undefined"&&state.companies)||[]).find(x=>x.spaceId===spaceId);return c?c.name:""}
 function ownLabel(o){const n=ownNorm(o);
  if(n.scope==="mixed")return "多个账号归属不一 · 逐账号见后端";
@@ -3414,7 +3416,7 @@ function draftForm(title,sub,btn,fn,isCreate,opts){const d=draft;opts=opts||{};c
 
  </details>
  <details class="adv-group" name="advGroups"><summary>3 Skills 与应用（全部默认可用）</summary>
- <input type="hidden" id="fSkills" value="${esc((()=>{const off=[...new Set([...(cfg.skills_tools.disabled_skills||[]),...skillsDisabled(d.skills)])];return off.length?'全部可用（已关闭：'+off.join('、')+'）':'全部可用'})())}"><div class="skill-chips">${ALL_SKILLS.map(sk=>`<button type="button" aria-pressed="${(cfg.skills_tools.disabled_skills||[]).includes(sk)||skillsDisabled(d.skills).includes(sk)?"false":"true"}" onclick="toggleSkill(this,'${sk}')">${sk}</button>`).join("")}</div>
+ <input type="hidden" id="fSkills" value="${esc((()=>{const off=[...new Set([...(cfg.skills_tools.disabled_skills||[]),...skillsDisabled(d.skills)])];return off.length?'全部可用（已关闭：'+off.join('、')+'）':'全部可用'})())}"><div class="skill-chips">${ALL_SKILLS.map(sk=>`<button type="button" aria-pressed="${(cfg.skills_tools.disabled_skills||[]).includes(sk)||skillsDisabled(d.skills).includes(sk)?"false":"true"}" onclick="toggleSkill(this,${jsArg(sk)})">${sk}</button>`).join("")}</div>
  <div class="field-hint"><label><input type="checkbox" id="fPlugins" ${cfg.skills_tools.plugins_enabled?"checked":""}> Plugins</label>
  <label><input type="checkbox" id="fMcp" ${cfg.skills_tools.mcp_enabled?"checked":""}> MCP</label>
  ${[["browser","浏览器"],["computer","电脑"],["terminal","终端（未接通）"],["files","文件"]].map(o=>`<label${o[0]==="terminal"?' style="opacity:.55" title="终端未接通，后端接入后开放"':""}><input type="checkbox" class="fToolCat" value="${o[0]}" ${cfg.skills_tools.tool_categories[o[0]]?"checked":""}${o[0]==="terminal"?" disabled":""}> ${o[1]}</label>`).join("")}</div>
