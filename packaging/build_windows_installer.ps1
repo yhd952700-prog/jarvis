@@ -167,7 +167,14 @@ if ($LASTEXITCODE -ne 0) {
 # 防旧产物混入：HEAD/工作区干净度/ui2 资产/单文件 md5 任一不过即停。
 # 开发构建确需脏树时显式 JARVIS_BUILD_ALLOW_DIRTY=1（dirty 如实入包）。
 Write-Step "构建一致性闸（packaging/build_info.py preflight）"
-$preflightArgs = @((Join-Path $PSScriptRoot "build_info.py"), "preflight", "--repo", $Root)
+# 期望分支：显式 env 优先；CI（公开仓 main/tag）用 GITHUB_REF_NAME；
+# 本地默认 integration/jarvis-2.0（防过期 worktree 冒充）。同步给
+# stage_payload 的 stamp 闸（读同一 env）。
+$expectBranch = $env:JARVIS_BUILD_EXPECT_BRANCH
+if (-not $expectBranch -and $env:GITHUB_REF_NAME) { $expectBranch = $env:GITHUB_REF_NAME }
+if (-not $expectBranch) { $expectBranch = "integration/jarvis-2.0" }
+$env:JARVIS_BUILD_EXPECT_BRANCH = $expectBranch
+$preflightArgs = @((Join-Path $PSScriptRoot "build_info.py"), "preflight", "--repo", $Root, "--expect-branch", $expectBranch)
 if ($env:JARVIS_BUILD_ALLOW_DIRTY -eq "1") { $preflightArgs += "--allow-dirty" }
 $prevEap = $ErrorActionPreference; $ErrorActionPreference = "Continue"
 $preflightText = (& $Python @preflightArgs 2>&1 | Out-String)
