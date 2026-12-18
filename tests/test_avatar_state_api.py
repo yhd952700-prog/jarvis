@@ -178,7 +178,7 @@ def test_legacy_db_migration_and_rollback(tmp_path):
         "PRAGMA table_info(bots)")]
     assert "avatar_id" in columns
     bot = store.get_bot(["alice"], "bot-old")
-    assert bot["avatar_id"] == "" and bot["job"] == "研究"
+    assert bot["avatar_id"].startswith("jarvis-family-") and bot["job"] == "研究"  # 旧行补头像
 
     bound = store.set_bot_avatar_id(["alice"], "bot-old", "jarvis-family-13")
     assert bound["avatar_id"] == "jarvis-family-13"
@@ -192,7 +192,7 @@ def test_legacy_db_migration_and_rollback(tmp_path):
     assert ensure_avatar_id_column(raw) is False
     raw.close()
     reopened = WorkbenchStore(db_path).get_bot(["alice"], "bot-old")
-    assert reopened["avatar_id"] == "" and reopened["name"] == "旧库 Bot"
+    assert reopened["avatar_id"].startswith("jarvis-family-") and reopened["name"] == "旧库 Bot"
 
 
 # ---------------------------------------------------------------------------
@@ -282,7 +282,7 @@ def test_snapshot_all_and_one_and_avatar_binding(client):
     mine = [e for e in body["employees"] if e["bot_id"] == bot["id"]]
     assert len(mine) == 1
     item = mine[0]
-    assert item["avatar_id"] == ""
+    assert item["avatar_id"].startswith("jarvis-family-")  # 创建即有家族头像
     # 创建即真实生命周期事件（connection.restored，mascot-producers）：
     # 新员工待命 idle；无事件存量员工仍呈 offline/no_runtime_event_yet。
     assert item["state"] == "idle"
@@ -322,7 +322,7 @@ def test_snapshot_all_and_one_and_avatar_binding(client):
         "/v1/avatar-state/bots/%s/avatar-id" % bot["id"],
         json={"avatar_id": ""}, headers=headers)
     assert cleared.status_code == 200
-    assert cleared.json()["employee"]["avatar_id"] == ""
+    assert cleared.json()["employee"]["avatar_id"].startswith("jarvis-family-")  # 清空回落默认款
     missing = client.put(
         "/v1/avatar-state/bots/no-such-bot/avatar-id",
         json={"avatar_id": "jarvis-family-01"}, headers=headers)

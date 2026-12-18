@@ -918,8 +918,7 @@ def copy_ui2_workbench(app_dir: Path) -> int:
     """
     for rel in ("index.html", "adapter.js", "sw.js",
                 "manifest.webmanifest", "icons/icon-192.png",
-                "rig/rig-engine.js", "rig/assets/rig-00/base.png",
-                "rig/assets/rig-14/base.png"):
+                "rig/rig-engine.js", "rig/assets/rig-00/base.png", "rig/assets/rig-01/base.png", "rig/assets/rig-02/base.png", "rig/assets/rig-03/base.png", "rig/assets/rig-04/base.png", "rig/assets/rig-05/base.png", "rig/assets/rig-06/base.png", "rig/assets/rig-07/base.png", "rig/assets/rig-08/base.png", "rig/assets/rig-09/base.png", "rig/assets/rig-10/base.png", "rig/assets/rig-11/base.png", "rig/assets/rig-12/base.png", "rig/assets/rig-13/base.png", "rig/assets/rig-14/base.png"):
         if not (UI2_WORKBENCH_DIR / rel).is_file():
             raise SystemExit(
                 f"JARVIS 2.0 工作台缺失：{UI2_WORKBENCH_DIR / rel} 不存在，拒绝出包。"

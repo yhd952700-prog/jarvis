@@ -316,22 +316,22 @@ def put_avatar_id(
     body: AvatarIdRequest,
     context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
-    """绑定/更换/解绑 avatar_id（空串解绑，custom=自定义上传头像）。
+    """绑定/更换 avatar_id（空串回落家族默认款，custom=自定义上传头像）。
 
     只动 bots.avatar_id 一列，不影响聊天/记忆/任务/模型/权限。
-    非法值（含 jarvis-family-00 本体）422；Bot 不可见 404。
+    jarvis-family-00 只许 chief/JARVIS 本体；非法值 422；Bot 不可见 404。
     """
+    store = get_workbench_store()
     try:
-        clean = validate_avatar_id(body.avatar_id)
+        bot = store.set_bot_avatar_id(
+            _principals(context), bot_id, body.avatar_id)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    store = get_workbench_store()
-    bot = store.set_bot_avatar_id(_principals(context), bot_id, clean)
     if bot is None:
         raise HTTPException(status_code=404, detail="找不到该内容")
     item = _employee_item(bot)
     _publish_avatar_change(item)
-    return {"employee": item, "avatar_id": clean}
+    return {"employee": item, "avatar_id": bot.get("avatar_id") or ""}
 
 
 # ---------------------------------------------------------------------------

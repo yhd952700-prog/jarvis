@@ -329,6 +329,7 @@ def smoke(payload: Path) -> Tuple[Dict[str, Any], int]:
             ("ui2_sw", "/ui2/sw.js"),
             ("ui2_rig_engine", "/ui2/rig/rig-engine.js"),
             ("ui2_rig_asset", "/ui2/rig/assets/rig-00/base.png"),
+            ("ui2_rig_asset_14", "/ui2/rig/assets/rig-14/base.png"),
         ):
             status, body = _http(base + path, timeout=10)
             report["steps"][step] = (
@@ -436,6 +437,7 @@ def smoke(payload: Path) -> Tuple[Dict[str, Any], int]:
         core = [report["steps"].get(k) for k in
                 ("health", "console_index", "ui2_index", "ui2_adapter",
                  "ui2_sw", "ui2_rig_engine", "ui2_rig_asset",
+                 "ui2_rig_asset_14",
                  "local_proof_pipe", "local_proof_dacl",
                  "local_proof_token", "local_proof_single_use",
                  "register_identity",

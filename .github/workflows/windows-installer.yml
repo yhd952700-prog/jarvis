@@ -75,6 +75,19 @@ jobs:
                            "dist\payload\app\ui2-workbench\sw.js",
                            "dist\payload\app\ui2-workbench\rig\rig-engine.js",
                            "dist\payload\app\ui2-workbench\rig\assets\rig-00\base.png",
+                           "dist\payload\app\ui2-workbench\rig\assets\rig-01\base.png",
+                           "dist\payload\app\ui2-workbench\rig\assets\rig-02\base.png",
+                           "dist\payload\app\ui2-workbench\rig\assets\rig-03\base.png",
+                           "dist\payload\app\ui2-workbench\rig\assets\rig-04\base.png",
+                           "dist\payload\app\ui2-workbench\rig\assets\rig-05\base.png",
+                           "dist\payload\app\ui2-workbench\rig\assets\rig-06\base.png",
+                           "dist\payload\app\ui2-workbench\rig\assets\rig-07\base.png",
+                           "dist\payload\app\ui2-workbench\rig\assets\rig-08\base.png",
+                           "dist\payload\app\ui2-workbench\rig\assets\rig-09\base.png",
+                           "dist\payload\app\ui2-workbench\rig\assets\rig-10\base.png",
+                           "dist\payload\app\ui2-workbench\rig\assets\rig-11\base.png",
+                           "dist\payload\app\ui2-workbench\rig\assets\rig-12\base.png",
+                           "dist\payload\app\ui2-workbench\rig\assets\rig-13\base.png",
                            "dist\payload\app\ui2-workbench\rig\assets\rig-14\base.png")) {
             if (-not (Test-Path $p)) { throw "Missing payload file: $p" }
           }

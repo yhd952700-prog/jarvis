@@ -96,6 +96,34 @@ def _sanitized_avatar_id(value: Any) -> str:
     return ""
 
 
+def default_avatar_id(seed: Any, *, chief: bool = False) -> str:
+    """无头像时的家族默认分配（Hughes 定版：不显字母占位）。
+
+    chief/JARVIS 本体恒 jarvis-family-00 不可换；普通 Bot 按 seed
+    （bot id）确定性落 01..14，同一 Bot 每次同款、四处一致。
+    """
+    if chief:
+        return CHIEF_AVATAR_ID
+    digest = 0
+    for ch in str(seed or ""):
+        digest = (digest * 31 + ord(ch)) & 0xFFFFFFFF
+    return f"jarvis-family-{digest % 14 + 1:02d}"
+
+
+def _assigned_avatar_id(bot: Dict[str, Any]) -> str:
+    """旧行/无头像 Bot 应补的头像：chief 或预建「贾维斯」→00，其余默认款。"""
+    chief = _is_chief_config(bot.get("advanced_config")) or str(
+        bot.get("name") or ""
+    ).strip() == "贾维斯"
+    return default_avatar_id(bot.get("id"), chief=chief)
+
+
+def _needs_avatar(bot: Dict[str, Any]) -> bool:
+    return str(bot.get("avatar_id") or "") not in (
+        MASCOT_AVATAR_IDS | {CHIEF_AVATAR_ID, "custom"}
+    )
+
+
 def _registry_text(value: Any) -> str:
     """department / fallback_model_id 等自由字符串字段的归一化。"""
     return str(value or "").strip()
@@ -623,7 +651,17 @@ class WorkbenchStore:
                 % ",".join("?" * len(principals)),
                 list(principals),
             ).fetchall()
-        bots = [_bot_row(row) for row in rows]
+            bots = [_bot_row(row) for row in rows]
+            # 旧 Bot 无头像迁移：只补 avatar_id 一列（不动 updated_at/
+            # 聊天/记忆/绑定，不清数据），补后落库、重启同款。
+            for bot in bots:
+                if _needs_avatar(bot):
+                    bot["avatar_id"] = _assigned_avatar_id(bot)
+                    conn.execute(
+                        "UPDATE bots SET avatar_id = ? WHERE id = ?",
+                        [bot["avatar_id"], bot["id"]],
+                    )
+            conn.commit()
         if space_id:
             bots = [b for b in bots if b.get("space_id") == space_id]
         if company_id:
@@ -649,7 +687,17 @@ class WorkbenchStore:
                 % ",".join("?" * len(principals)),
                 [bot_id, *principals],
             ).fetchone()
-        return _bot_row(row) if row is not None else None
+            if row is None:
+                return None
+            bot = _bot_row(row)
+            if _needs_avatar(bot):
+                bot["avatar_id"] = _assigned_avatar_id(bot)
+                conn.execute(
+                    "UPDATE bots SET avatar_id = ? WHERE id = ?",
+                    [bot["avatar_id"], bot["id"]],
+                )
+                conn.commit()
+            return bot
 
     def get_bot_unscoped(self, bot_id: str) -> Optional[Dict[str, Any]]:
         """运行时闸专用：按 id 读 Bot（含 advanced_config），不做可见性
@@ -723,6 +771,13 @@ class WorkbenchStore:
             fields.get("avatar_id"),
             allow_chief=_is_chief_config(fields.get("advanced_config")),
         )
+        if not avatar_id:
+            # 创建即有家族头像：chief/预建贾维斯→00，普通按 id 默认款。
+            avatar_id = _assigned_avatar_id({
+                "id": bot_id,
+                "name": fields.get("name"),
+                "advanced_config": fields.get("advanced_config"),
+            })
         department = _registry_text(fields.get("department"))
         fallback_model_id = _registry_text(fields.get("fallback_model_id"))
         memory_scope = validate_memory_scope(fields.get("memory_scope"))
@@ -869,12 +924,14 @@ class WorkbenchStore:
         _allow_chief_avatar = _is_chief_config(
             patch.get("advanced_config")
         ) or _is_chief_config(existing.get("advanced_config"))
-        if "avatar_id" in patch and patch["avatar_id"] is not None:
+        if "avatar_id" in patch:
+            _clean_avatar = validate_avatar_id(
+                patch["avatar_id"], allow_chief=_allow_chief_avatar
+            )
             patch = {
                 **patch,
-                "avatar_id": validate_avatar_id(
-                    patch["avatar_id"], allow_chief=_allow_chief_avatar
-                ),
+                # 清空头像≠字母占位：回落家族默认款（chief→00）。
+                "avatar_id": _clean_avatar or _assigned_avatar_id(existing),
             }
         sets: List[str] = []
         values: List[Any] = []
@@ -886,11 +943,7 @@ class WorkbenchStore:
         # 与 tools 的显式 null 语义一致，不同于上面 None=不改的字段）。
         if "avatar_id" in patch:
             sets.append("avatar_id = ?")
-            values.append(
-                validate_avatar_id(
-                    patch["avatar_id"], allow_chief=_allow_chief_avatar
-                )
-            )
+            values.append(str(patch["avatar_id"]))
         if "department" in patch:
             sets.append("department = ?")
             values.append(_registry_text(patch["department"]))
@@ -1168,11 +1221,17 @@ class WorkbenchStore:
         """绑定/更换吉祥物 avatar_id：只动 avatar_id 一列（+updated_at）。
 
         改头像不影响聊天/记忆/任务/模型/权限等其它数据。校验口径：
-        jarvis-family-01..14 / custom / 空（解绑），00 本体不可选，
-        非法抛 ValueError。Bot 不存在或不在可见范围返回 None。
+        jarvis-family-01..14 / custom / 空（回落家族默认款），00 只许
+        chief/JARVIS 本体，非法抛 ValueError。Bot 不存在返回 None。
         """
 
-        clean = validate_avatar_id(avatar_id)
+        existing = self.get_bot(principals, bot_id)
+        if existing is None:
+            return None
+        clean = validate_avatar_id(
+            avatar_id,
+            allow_chief=_assigned_avatar_id(existing) == CHIEF_AVATAR_ID,
+        ) or _assigned_avatar_id(existing)
         with self._lock, self._connect() as conn:
             cursor = conn.execute(
                 "UPDATE bots SET avatar_id = ?, updated_at = ?"

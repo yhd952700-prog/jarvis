@@ -970,7 +970,7 @@ function avatarIMG(e){if(e&&e.id===JARVIS_ID)return `<img loading="lazy" decodin
   const rec=AV_BY_ID[recommendAvatar(e.role,e.desc)]||AVATARS[0];
   return `<img loading="lazy" decoding="async" src="${esc(rec.src)}" alt="${esc(rec.name)}">`}
  return `<img loading="lazy" decoding="async" src="${esc(safe)}" alt="${esc(a.name||"自定义头像")}">`}
-function avatarName(e){if(e&&e.id===JARVIS_ID)return "JARVIS · jarvis-family-00";const a=avatarOf(e);return a?(a.name+(a.id?" · "+a.id:"")):"未设置"}
+function avatarName(e){if(e&&e.id===JARVIS_ID)return "JARVIS · jarvis-family-00";const a=avatarOf(e);const d=a||AV_BY_ID[recommendAvatar(e&&e.role,e&&e.desc)];return d?(d.name+(d.id?" · "+d.id:"")):"JARVIS · jarvis-family-00"}
 function migrateAvatars(){for(const e of[...state.employees,...(state.archived||[])]){/* contract: avatar_id (jarvis-family-XX|null) + custom_avatar; legacy avatar:{id|custom} migrated then dropped */
  if(!e.custom_avatar&&e.avatar&&e.avatar.custom)e.custom_avatar=e.avatar.custom;
  if(!e.avatar_id&&e.avatar&&e.avatar.id)e.avatar_id=e.avatar.id;
@@ -998,7 +998,7 @@ async function switchCompany(companyId){if(companyId==="__new"){renderCompanyBar
  if(LIVE){try{const c=curCompany();const r=await JarvisAdapter.listEmployees(c?c.spaceId:undefined);
    if(c){const all=await JarvisAdapter.listEmployees();const chief=all.employees.find(isChiefEmp);
     if(chief&&!r.employees.find(e=>e.id===chief.id))r.employees.unshift(chief)}
-   state.employees=r.employees;state.archived=r.archived||[];
+   state.employees=r.employees;state.archived=r.archived||[];migrateAvatars();
    for(const e of r.employees)if(e.lastMessage&&!state.chats[e.id])state.chats[e.id]=[{from:e.lastMessage.role==="user"?"me":e.id,text:e.lastMessage.text,time:""}];
    liveSpaceData={loaded:false,tasks:[],sessions:[],error:""};
   }catch(e){toastErr("切换空间失败",e)}}
@@ -3621,7 +3621,7 @@ async function liveBoot(){liveBanner("","正在连接真实后端…",false);
    state.curCompanyId="";
   const _cc=curCompany();
   const r=await JarvisAdapter.listEmployees(_cc?_cc.spaceId:undefined);
-  state.employees=r.employees;state.archived=r.archived||[];
+  state.employees=r.employees;state.archived=r.archived||[];migrateAvatars();
   for(const e of r.employees)if(e.lastMessage&&!state.chats[e.id])state.chats[e.id]=[{from:e.lastMessage.role==="user"?"me":e.id,text:e.lastMessage.text,time:""}];
   if(sel!=="jarvis"&&!emp(sel))sel="jarvis";
   const info=JarvisAdapter.sessionInfo();

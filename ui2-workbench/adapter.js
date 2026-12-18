@@ -568,10 +568,27 @@
   }
 
   /* ---- 字段映射（后端 DTO ⇄ 页面员工形状，只在本文件改名） ---- */
-  var AVATAR_ID_RE = /^jarvis-family-(0[1-9]|1[0-4])$/;
+  var AVATAR_ID_RE = /^jarvis-family-(0[0-9]|1[0-4])$/;
+  function defaultAvatarId(bot) {
+    /* 无头像回落家族默认款（不显字母）：chief/预建贾维斯→00 本体，
+       普通 Bot 按 id 确定性落 01..14，与后端 default_avatar_id 同算法。 */
+    var cfg = (bot && bot.advanced_config) || {};
+    var identity = cfg.identity || {};
+    if (identity.collaboration_role === "chief" || identity.is_chief ||
+        String((bot && bot.name) || "").trim() === "贾维斯") {
+      return "jarvis-family-00";
+    }
+    var seed = String((bot && bot.id) || ""), digest = 0;
+    for (var i = 0; i < seed.length; i++) {
+      digest = ((digest * 31 + seed.charCodeAt(i)) >>> 0);
+    }
+    var n = digest % 14 + 1;
+    return "jarvis-family-" + (n < 10 ? "0" : "") + n;
+  }
   function mapBot(bot) {
     if (!bot || !bot.id) return null;
-    var avatarId = (typeof bot.avatar_id === "string" && AVATAR_ID_RE.test(bot.avatar_id)) ? bot.avatar_id : null;
+    var avatarId = (typeof bot.avatar_id === "string" && AVATAR_ID_RE.test(bot.avatar_id))
+      ? bot.avatar_id : defaultAvatarId(bot);
     var paused = bot.paused === true || bot.paused === 1;
     var status = paused ? "paused"
       : (typeof bot.status === "string" && bot.status ? bot.status : "offline");
@@ -582,7 +599,7 @@
       role: String(bot.job || "专员"),
       desc: String(bot.sentence || bot.idea || bot.direction || bot.job || ""),
       dept: String(bot.department || "未分部门"),
-      avatar_id: avatarId,               /* 缺失/非法 → null，页面显示中性占位，不随机冒充 */
+      avatar_id: avatarId,               /* 00 本体保留；缺失/非法 → 家族默认款，绝不字母占位 */
       custom_avatar: null,               /* 自定义头像文件面需带鉴权读取，本步未接，不假装 */
       parentAgentId: bot.parent_agent_id ? String(bot.parent_agent_id) : "jarvis",
       model: bot.model_id ? String(bot.model_id) : "继承全局默认",
