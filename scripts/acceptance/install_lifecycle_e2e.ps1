@@ -193,21 +193,30 @@ function Get-LnkInfo([string]$Path) {
 }
 
 function Find-Shortcut {
-    $candidates = @()
+    # 枚举桌面+开始菜单组全部 .lnk，优先目标/参数正确的启动器
+    # （桌面可能残留空目标旧 lnk，首命中即空目标会误判，2026-12-18 CI 实证）。
+    $paths = @()
     $desktopDir = [Environment]::GetFolderPath('Desktop')
-    if ($desktopDir) { $candidates += (Join-Path $desktopDir 'Jarvis · 贾维斯.lnk') }
-    if ($env:APPDATA) {
-        $candidates += (Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\$StartMenuGroup\Jarvis · 贾维斯.lnk")
+    if ($desktopDir) {
+        $p = Join-Path $desktopDir 'Jarvis · 贾维斯.lnk'
+        if (Test-Path -LiteralPath $p) { $paths += $p }
     }
-    foreach ($c in $candidates) { if ($c -and (Test-Path -LiteralPath $c)) { return $c } }
-    # 名称随 AppName 可能微调：按组目录兜底找指向 pythonw 的 lnk。
-    $groupDir = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\$StartMenuGroup"
-    if ($env:APPDATA -and (Test-Path -LiteralPath $groupDir)) {
-        foreach ($f in Get-ChildItem -LiteralPath $groupDir -Filter '*.lnk') {
-            $info = Get-LnkInfo $f.FullName
-            if ($info.target -like '*\runtime\pythonw.exe') { return $f.FullName }
+    if ($env:APPDATA) {
+        $groupDir = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\$StartMenuGroup"
+        if (Test-Path -LiteralPath $groupDir) {
+            foreach ($f in Get-ChildItem -LiteralPath $groupDir -Filter '*.lnk' -Recurse -File) {
+                $paths += $f.FullName
+            }
         }
     }
+    foreach ($p in $paths) {
+        try {
+            $info = Get-LnkInfo $p
+            if ($info.target -like '*\runtime\pythonw.exe' -and
+                $info.arguments -match 'jarvis_desktop\.py') { return $p }
+        } catch { }
+    }
+    if ($paths.Count -gt 0) { return $paths[0] }
     return ''
 }
 
@@ -218,6 +227,7 @@ function Start-ViaShortcut([int]$Port) {
     $lnkPath = Find-Shortcut
     if (-not $lnkPath) { throw '找不到快捷方式，无法实启' }
     $info = Get-LnkInfo $lnkPath
+    if (-not $info.target) { throw "快捷方式目标为空：$lnkPath" }
     $savedPort = $env:JARVIS_API_PORT
     $savedData = $env:JARVIS_DATA_DIR
     try {
