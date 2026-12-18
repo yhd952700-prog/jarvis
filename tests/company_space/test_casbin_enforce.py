@@ -317,3 +317,14 @@ def test_decision_performance_spot_check(store):
     p95_ms = times[int(len(times) * 0.95)]
     assert mean_ms < 5.0, f"mean {mean_ms:.3f}ms"
     assert p95_ms < 5.0, f"p95 {p95_ms:.3f}ms"
+
+
+def test_role_prefixed_principal_cannot_bypass_role_gate(store):
+    """全量审计 F1:principal_id 字面 "role:owner" 不得与角色主体碰撞。"""
+    s, a, _b = store
+    s.add_member(a["space_id"], "role:owner", "viewer", actor="boss")
+    with pytest.raises(Exception):
+        s.resolve_space_context(a["space_id"], "role:owner", ("owner",))
+    # 其 viewer 角色本身仍正常放行
+    ctx = s.resolve_space_context(a["space_id"], "role:owner", ("viewer",))
+    assert ctx.role == "viewer"
