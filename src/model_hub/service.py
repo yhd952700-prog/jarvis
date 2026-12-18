@@ -36,6 +36,22 @@ KNOWN_ADAPTER_TYPES = (
 PROTOCOLS = ("openai_chat", "anthropic_messages", "gemini_generate", "ollama", "custom")
 AUTH_KINDS = ("api_key", "subscription_oauth", "none")
 PROVIDER_STATUSES = ("not_connected", "testing", "connected", "failed", "disabled")
+#: 后端状态中文标签（前端只展示，不自创口径）。not_connected 即
+#: 「未验证」：配置已保存但未经真实连接测试，绝不冒充已连接。
+PROVIDER_STATUS_LABELS = {
+    "not_connected": "未验证",
+    "testing": "测试中",
+    "connected": "已连接（已验证）",
+    "failed": "连接失败",
+    "disabled": "已停用",
+}
+#: 改动这些配置字段会使既有 connected 失效（须真实重测）。
+#: display_name 只是展示名，不失效；模型行增删不失效（发现模型
+#: 本身就是真实上游请求，成功后才置 connected）。
+CONNECTION_CONFIG_FIELDS = (
+    "adapter_type", "protocol", "base_url", "auth_kind", "is_mock",
+    "oauth_config",
+)
 MODEL_SOURCES = ("discovered", "manual", "subscription")
 CAPABILITY_SOURCES = ("provider", "manual", "unknown")
 BINDING_MODES = ("inherit_global", "independent")
@@ -328,6 +344,9 @@ class ModelHubService:
             "auth_kind": provider["auth_kind"],
             "is_mock": provider["is_mock"],
             "status": provider["status"],
+            "status_label": PROVIDER_STATUS_LABELS.get(
+                provider["status"], provider["status"]),
+            "verified": provider["status"] == "connected",
             "oauth_config": provider["oauth_config"],
             "last_error": provider["last_error"],
             "credential": {
@@ -461,6 +480,11 @@ class ModelHubService:
             _check_enum(changes["auth_kind"], AUTH_KINDS, "auth_kind")
         if "display_name" in changes:
             _require(changes["display_name"], "display_name")
+        # 配置真变更（与现值不同）使旧 connected 失效：旧验证结论
+        # 只对旧配置成立，换 Key/base_url/协议等必须真实重测。
+        config_changed = any(
+            field in changes and changes[field] != provider.get(field)
+            for field in CONNECTION_CONFIG_FIELDS)
         if changes:
             changes["updated_at"] = utc_now_iso()
             self.store.update_provider(provider_id, changes)
@@ -470,12 +494,42 @@ class ModelHubService:
             account = accounts[0] if accounts else self._insert_account(provider_id, "默认账号")
             self._write_credential(account, api_key)
             credential_submitted = True
+        if config_changed or credential_submitted:
+            self._invalidate_connection(
+                provider_id, actor=actor,
+                reason="credential_changed" if credential_submitted
+                else "config_changed")
         self._audit(actor, "provider_updated", {
             "provider_id": provider_id,
             "changed_fields": sorted(k for k in changes if k != "updated_at"),
             "credential_submitted": credential_submitted,
+            "connection_invalidated": bool(
+                config_changed or credential_submitted),
         })
         return self.get_provider(provider_id)
+
+    def _invalidate_connection(self, provider_id: str, *,
+                               actor: str = "system",
+                               reason: str = "config_changed") -> bool:
+        """配置/凭证变更后旧验证结论失效，回未验证态待真实重测。
+
+        connected/testing/failed -> not_connected；disabled 保持停用
+        （恢复时 PATCH 只能回 not_connected 再测，不直达 connected）。
+        返回是否真的发生了状态回落。
+        """
+        provider = self.store.get_provider(provider_id)
+        if provider is None or provider["status"] not in (
+                "connected", "testing", "failed"):
+            return False
+        self.store.update_provider(provider_id, {
+            "status": "not_connected", "last_error": None,
+            "updated_at": utc_now_iso(),
+        })
+        self._audit(actor, "provider_connection_invalidated", {
+            "provider_id": provider_id, "reason": reason,
+            "previous_status": provider["status"],
+        })
+        return True
 
     def delete_provider(self, provider_id: str, actor: str = "owner") -> Dict[str, Any]:
         provider = self.store.get_provider(provider_id)
@@ -508,9 +562,20 @@ class ModelHubService:
 
     def set_provider_status(self, provider_id: str, status: str,
                             error: Optional[Dict[str, Any]] = None,
-                            actor: str = "system") -> Dict[str, Any]:
-        """供真实 test-connection 回写状态机结果（SPEC §2.3）。"""
+                            actor: str = "system",
+                            verified: bool = False) -> Dict[str, Any]:
+        """供真实 test-connection 回写状态机结果（SPEC §2.3）。
+
+        connected 只能由真实上游请求成功置位：调用方必须显式传
+        ``verified=True``（test-connection / discover-models 成功路
+        径）；手动 PATCH 等无验证证据的路径置 connected 一律拒绝。
+        """
         _check_enum(status, PROVIDER_STATUSES, "status")
+        if status == "connected" and not verified:
+            raise ValidationError(
+                "已连接只能由真实连接测试成功置位，不能手动设置；"
+                "请先运行测试连接。",
+                code="connected_requires_verification")
         if self.store.get_provider(provider_id) is None:
             raise NotFoundError(f"供应商不存在: {provider_id}", code="provider_not_found")
         self.store.update_provider(provider_id, {
@@ -596,6 +661,9 @@ class ModelHubService:
         account = self._insert_account(provider_id, label, ownership=ownership)
         if api_key:
             self._write_credential(account, api_key)
+            # 新账号新凭证未经验证：旧 connected 结论不覆盖它。
+            self._invalidate_connection(
+                provider_id, actor=actor, reason="credential_changed")
             account = self.store.get_account(account["account_id"])  # type: ignore[assignment]
         self._audit(actor, "account_created", {
             "provider_id": provider_id, "account_id": account["account_id"],
@@ -630,6 +698,9 @@ class ModelHubService:
             })
         if api_key:
             self._write_credential(account, api_key)
+            self._invalidate_connection(
+                account["provider_id"], actor=actor,
+                reason="credential_changed")
         self._audit(actor, "account_updated", {
             "account_id": account_id, "provider_id": account["provider_id"],
             "credential_submitted": bool(api_key),
@@ -642,6 +713,9 @@ class ModelHubService:
             raise NotFoundError(f"账号不存在: {account_id}", code="account_not_found")
         self._secrets.delete(account["credential_ref"])
         self.store.delete_account(account_id)  # 模型 account_id 置空（FK SET NULL）
+        self._invalidate_connection(
+            account["provider_id"], actor=actor,
+            reason="credential_removed")
         self._audit(actor, "account_deleted", {
             "account_id": account_id, "provider_id": account["provider_id"],
         })
@@ -665,6 +739,10 @@ class ModelHubService:
                 "updated_at": utc_now_iso()})
             account = self.store.get_account(account_id)  # type: ignore[assignment]
         self._write_credential(account, secret_value)
+        # 换 Key 后旧 connected 不再成立，须真实重测。
+        self._invalidate_connection(
+            account["provider_id"], actor=actor,
+            reason="credential_changed")
         self._audit(actor, "credential_submitted", {
             "account_id": account_id, "provider_id": account["provider_id"],
             "note": "已提交凭证",
@@ -706,6 +784,9 @@ class ModelHubService:
         self.store.update_account(account_id, {
             "credential_present": False, "updated_at": utc_now_iso(),
         })
+        self._invalidate_connection(
+            account["provider_id"], actor=actor,
+            reason="credential_removed")
         self._audit(actor, "credential_cleared", {
             "account_id": account_id, "provider_id": account["provider_id"],
         })
@@ -730,6 +811,10 @@ class ModelHubService:
             raise NotFoundError(f"账号不存在: {account_id}", code="account_not_found")
         self.store.update_account(account_id, {
             "credential_present": True, "updated_at": utc_now_iso()})
+        # 新 OAuth token 拿到 != API 已验证可用（同建号口径）。
+        self._invalidate_connection(
+            account["provider_id"], actor=actor,
+            reason="credential_changed")
         self._audit(actor, "credential_submitted", {
             "account_id": account_id, "provider_id": account["provider_id"],
             "note": "已提交凭证（订阅授权）"})

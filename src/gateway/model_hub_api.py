@@ -549,6 +549,13 @@ def patch_provider(provider_id: str, body: ProviderPatch, context: AccountContex
     data = {k: v for k, v in body.model_dump().items() if v is not None}
     api_key = data.pop("api_key", None)
     status = data.pop("status", None)
+    if status is not None and status not in ("disabled", "not_connected"):
+        # connected/testing/failed 只能由真实连接测试置位，PATCH
+        # 手动设置一律拒绝且零落库（字段一并不动）。
+        raise HTTPException(status_code=400, detail={"error": {
+            "code": "connected_requires_verification",
+            "message": "已连接只能由真实连接测试成功置位，不能手动"
+                       "设置；手动只能停用或回到未验证。"}})
     ownership_fields = {k: data.pop(k) for k in
                         ("space_id", "company_id", "agent_id") if k in data}
     if ownership_fields:
@@ -559,6 +566,7 @@ def patch_provider(provider_id: str, body: ProviderPatch, context: AccountContex
             ownership_fields.get("company_id"),
             ownership_fields.get("agent_id"))
     try:
+        was_connected = svc.get_provider(provider_id)["status"] == "connected"
         if data:
             svc.update_provider(provider_id, data)
         if api_key or ownership_fields:
@@ -571,11 +579,11 @@ def patch_provider(provider_id: str, body: ProviderPatch, context: AccountContex
                                           **ownership_fields)
         if status:
             svc.set_provider_status(provider_id, status)
-            if status == "disabled":
-                # provider 被真停用：绑定员工模型断连 -> offline。
-                # 手动改 connected 不是真实连接证据，不发 restored。
-                _notify_provider_connection(svc, provider_id, False)
-        return svc.get_provider(provider_id)
+        result = svc.get_provider(provider_id)
+        if was_connected and result["status"] != "connected":
+            # 停用/回未验证/换 Key 改配置失效：绑定员工模型断连。
+            _notify_provider_connection(svc, provider_id, False)
+        return result
     except ModelHubError as exc:
         raise _err(exc)
 
@@ -652,7 +660,8 @@ def test_connection(provider_id: str, space_id: Optional[str] = Query(default=No
         api_key=credential,
         provider_type=provider["adapter_type"])
     svc.set_provider_status(provider_id, "connected" if result["ok"] else "failed",
-                            error=result["error"])
+                            error=result["error"],
+                            verified=bool(result["ok"]))
     _notify_provider_connection(svc, provider_id, bool(result["ok"]))
     return result
 
@@ -681,7 +690,8 @@ def discover(provider_id: str, persist: bool = True, space_id: Optional[str] = Q
     # 后仍显示「未连接」，与事实不符）；不支持发现不改状态。
     if not provider["is_mock"] and provider["status"] != "disabled":
         if result["error"] is None:
-            svc.set_provider_status(provider_id, "connected")
+            # 带凭证的真实上游请求成功，即验证证据。
+            svc.set_provider_status(provider_id, "connected", verified=True)
             _notify_provider_connection(svc, provider_id, True)
         elif result.get("discovery_supported"):
             svc.set_provider_status(provider_id, "failed",
