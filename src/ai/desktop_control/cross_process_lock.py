@@ -55,11 +55,14 @@ def is_pid_alive(pid: Any) -> Optional[bool]:
         return None
     if pid == os.getpid():
         return True
+    # nosemgrep: jarvis-swallow-exception-return-success
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
     except PermissionError:
+        # 结辩：PermissionError 证明进程存在（属其他用户），True 是
+        # 「存活」的事实判定，不是谎报成功（与 common/pid_probe 同口径）。
         return True  # exists, owned by someone else
     except OSError:
         return None

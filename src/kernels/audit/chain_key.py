@@ -63,6 +63,16 @@ _LEGACY_RAW_PREFIX = b"LIUHAO-AUDIT-CHAIN-KEY-RAW-1\n"
 _lock = threading.Lock()
 _cached_key: Optional[bytes] = None
 _cache_loaded = False
+# 缓存对应的密钥文件路径。路径变了（AUDIT_DB_PATH / KEY_FILE 被重绑）
+# 必须重读，否则旧路径的「缺密钥」负缓存会毒化新路径：后台线程在
+# create=False 时把 missing 缓存下来，之后 create=True 也直接返
+# None、永不生成（CI shard 2 test_production_defaults_to_keyed_chain
+# 实测 sha256 而非 hmac-sha256）。
+_cached_path: Optional[Path] = None
+# 负缓存是否只是「当时文件不存在」（create=False 探查）。只有这种
+# 负缓存允许之后的 create=True 重试生成；写失败的负缓存不重试，
+# 避免每次追加都重复尝试写盘+刷警告。
+_cached_missing = False
 
 
 # --------------------------------------------------------------------------- #
@@ -220,7 +230,7 @@ def get_key(*, create: bool) -> Optional[bytes]:
     ``create=False`` 用于校验/状态查询：绝不因为“没有密钥”就临时造一把新的，
     那会让旧密钥事件永远无法验证，还会把问题伪装成“已启用”。
     """
-    global _cached_key, _cache_loaded
+    global _cached_key, _cache_loaded, _cached_path, _cached_missing
 
     configured = (os.environ.get(_KEY_ENV) or "").strip()
     if configured:
@@ -232,27 +242,37 @@ def get_key(*, create: bool) -> Optional[bytes]:
         return decoded
 
     with _lock:
-        if _cache_loaded:
-            return _cached_key
         path = key_file_path()
+        if _cache_loaded and _cached_path == path:
+            if _cached_key is not None or not create or path.exists() \
+                    or not _cached_missing:
+                return _cached_key
+            # 负缓存（create=False 时文件不存在）不能挡住之后的生成：
+            # 文件仍不存在且本次允许 create，就落到下面的生成路径。
+            # 文件存在但解不开时上面已 return，绝不造新钥匙覆盖。
         if path.exists():
             key = _read_file(path)
             if key is not None:
-                _cached_key, _cache_loaded = key, True
+                _cached_key, _cache_loaded, _cached_path = key, True, path
+                _cached_missing = False
                 return key
             # 文件存在但解不开：可能是别的机器/用户加密的，明确不可用。
-            _cache_loaded = True
+            _cached_key, _cache_loaded, _cached_path = None, True, path
+            _cached_missing = False
             return None
         if not create:
-            _cache_loaded = True
+            _cached_key, _cache_loaded, _cached_path = None, True, path
+            _cached_missing = True
             return None
         key = os.urandom(KEY_BYTES)
         if not _write_file(path, key):
             # 写不下去就不要用一把“重启后消失”的密钥去签事件：那会让新事件
             # 在下次启动时永远无法验证。本次退回无密钥追加，并在状态里暴露。
-            _cache_loaded = True
+            _cached_key, _cache_loaded, _cached_path = None, True, path
+            _cached_missing = False
             return None
-        _cached_key, _cache_loaded = key, True
+        _cached_key, _cache_loaded, _cached_path = key, True, path
+        _cached_missing = False
         return key
 
 
@@ -280,10 +300,12 @@ def active_hash_alg(*, create: bool = True) -> str:
 
 def reset_cache() -> None:
     """测试用：清空进程内缓存（文件/环境变量变化后重新读取）。"""
-    global _cached_key, _cache_loaded, _pad_cache
+    global _cached_key, _cache_loaded, _cached_path, _cached_missing, _pad_cache
     with _lock:
         _cached_key = None
         _cache_loaded = False
+        _cached_path = None
+        _cached_missing = False
         _pad_cache = None
 
 

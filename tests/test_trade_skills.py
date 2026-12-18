@@ -41,6 +41,16 @@ PACKAGES = {
     "trade-social": "draft",
 }
 
+# 公开快照有意排除 skills/trade-*（外贸业务技能不随开源仓发布），
+# 测试文件本身保留。三包全缺 = 快照形态，整模块诚实 skip 并写明
+# 原因；只缺一部分 = 仓内真损坏，不 skip、照常真跑真红。
+if not any((SKILLS_DIR / name).is_dir() for name in PACKAGES):
+    pytest.skip(
+        "skills/trade-* excluded from this snapshot (trade skills are "
+        "not shipped in the public repository); nothing to test here",
+        allow_module_level=True,
+    )
+
 # ---------------------------------------------------------------------- #
 # Fixtures (values from MEMORY.md:26-28, never invented)
 # ---------------------------------------------------------------------- #

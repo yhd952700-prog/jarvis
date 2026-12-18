@@ -552,6 +552,10 @@ OUTWARD_SURFACE_FILES = (
     # V4); its release claims are read like the runbook's, so it joins the scan
     # surface together with the doc-lint workflow paths.
     "FRONTEND-CANON.md",
+    # NOTICE.md is the root-level third-party license surface (LGPL-2.1
+    # exception lives here for the MIT-licensed public snapshot); it is a
+    # project-face document and joins the scan surface like the others.
+    "NOTICE.md",
 )
 
 # Directory trees that are never walked (third-party / generated / VCS).
