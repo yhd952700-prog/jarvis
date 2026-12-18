@@ -71,10 +71,14 @@ class ReleaseInfo:
     files: Optional[Tuple[FileEntry, ...]] = None
     #: 该版本写入的数据 schema 版本；缺失＝旧清单，按保守规则推断。
     data_schema_version: Optional[int] = None
+    #: 更新通道：stable（稳定）/ testing（测试）。旧清单缺失时由
+    #: sources 按预发布与否推断（见 channels.infer_channel）。
+    channel: str = "stable"
 
     def to_dict(self) -> Dict[str, Any]:
         return {
             "version": self.version,
+            "channel": self.channel,
             "artifact": self.artifact,
             "sha256": self.sha256,
             "size": self.size,
@@ -100,6 +104,8 @@ class CheckResult:
     source: str = ""
     offline: bool = False
     checked_at: str = ""
+    #: 本次查版所用通道（stable / testing）。
+    channel: str = "stable"
 
     @property
     def update_available(self) -> bool:
@@ -109,6 +115,7 @@ class CheckResult:
         return {
             "status": self.status.value,
             "message": self.message,
+            "channel": self.channel,
             "current_version": self.current_version,
             "latest_version": self.latest_version,
             "release": self.release.to_dict() if self.release else None,

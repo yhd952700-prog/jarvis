@@ -66,6 +66,12 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="REL_PATH",
         help="额外需要备份/预检的状态文件（相对 app-root，可重复）",
     )
+    common.add_argument(
+        "--channel",
+        choices=["stable", "testing"],
+        default=None,
+        help="更新通道：stable 稳定（默认）/ testing 测试（含预发布版）",
+    )
     common.add_argument("--json", action="store_true", help="以 JSON 输出")
 
     source = argparse.ArgumentParser(add_help=False)
@@ -187,6 +193,7 @@ def _manager(args: argparse.Namespace) -> UpgradeManager:
         extra_state_files=tuple(args.extra_state or ()),
         source=source,
         public_key=_load_public_key(getattr(args, "public_key", None)),
+        channel=getattr(args, "channel", None) or "stable",
         allow_same_or_downgrade=bool(
             getattr(args, "allow_same_or_downgrade", False)
         ),
@@ -223,7 +230,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     try:
         if args.command == "status":
             manager = _manager(args)
-            _emit(args, manager.status())
+            payload = dict(manager.status())
+            payload["channel"] = manager.config.channel
+            payload["separation"] = manager.separation_status()
+            _emit(args, payload)
             return 0
 
         if args.command == "history":

@@ -106,6 +106,8 @@ from .models import (
     ReleaseInfo,
     RollbackResult,
 )
+from .channels import CHANNEL_TEXT, DEFAULT_CHANNEL, eligible_releases, normalize_channel
+from .separation import audit_program_data_separation
 from .sources import ReleaseSource, select_latest
 from .versioning import is_newer, read_current_version
 
@@ -380,6 +382,8 @@ class UpgradeConfig:
     extra_state_files: Sequence[str] = ()
     source: Optional[ReleaseSource] = None
     public_key: Optional[str | bytes] = None
+    #: 更新通道：stable（默认，只看稳定正式版）/ testing（含测试版）。
+    channel: str = DEFAULT_CHANNEL
     max_artifact_bytes: int = 2 * 1024 * 1024 * 1024
     max_uncompressed_bytes: int = 2 * 1024 * 1024 * 1024
     allow_same_or_downgrade: bool = False
@@ -395,6 +399,7 @@ class UpgradeConfig:
     backup_root_error: str = field(init=False, default="")
 
     def __post_init__(self) -> None:
+        self.channel = normalize_channel(self.channel, context="更新通道配置")
         self.app_root = Path(self.app_root).resolve()
         self.data_dir = resolve_data_dir(self.app_root, self.data_dir)
         if self.backup_root:
@@ -679,6 +684,16 @@ class UpgradeManager:
             return json.loads(self.status_path.read_text(encoding="utf-8"))
         except (OSError, UnicodeDecodeError, json.JSONDecodeError):
             return {"phase": "unknown", "message": "状态文件无法读取", "updated_at": ""}
+
+    def separation_status(self) -> Dict[str, Any]:
+        """程序/数据分离核查（只读）：数据是否落在安装器覆盖目录之外。"""
+        return audit_program_data_separation(
+            app_root=self.config.app_root,
+            data_dir=self.config.data_dir,
+            state_dir=self.config.state_dir,
+            backup_root=self.config.backup_root,
+            protected_paths=self.config.protected_paths,
+        )
 
     def data_schema_status(self) -> Dict[str, Any]:
         """数据 schema 版本与当前代码的兼容性（只读，不修改任何文件）。"""
@@ -1180,8 +1195,26 @@ class UpgradeManager:
             self._finish_check(result)
             return result
 
+        channel = self.config.channel
+        parsed = load.manifest.get("_parsed_releases") or []
+        if parsed and not eligible_releases(parsed, channel):
+            # 清单有效、只是该通道暂无发布（如只有测试版而用户在稳定通道）：
+            # 如实报已是最新并写明通道，不冒充清单无效，也不偷看测试版。
+            result = CheckResult(
+                status=CheckStatus.UP_TO_DATE,
+                message=(
+                    f"{CHANNEL_TEXT[channel]}暂无可用发布，当前版本 {current}；"
+                    "清单中的其他通道发布不会推送到本通道"
+                ),
+                current_version=current,
+                source=source.description,
+                checked_at=datetime.now(timezone.utc).isoformat(),
+                channel=channel,
+            )
+            self._finish_check(result)
+            return result
         try:
-            latest = select_latest(load.manifest)
+            latest = select_latest(load.manifest, channel)
         except ManifestError as exc:
             result = CheckResult(
                 status=CheckStatus.INVALID_MANIFEST,
@@ -1215,7 +1248,10 @@ class UpgradeManager:
         if is_newer(latest.version, current):
             result = CheckResult(
                 status=CheckStatus.UPDATE_AVAILABLE,
-                message=f"发现新版本 {latest.version}（当前 {current}）",
+                message=(
+                    f"{CHANNEL_TEXT[channel]}发现新版本 {latest.version}"
+                    f"（当前 {current}）"
+                ),
                 current_version=current,
                 latest_version=latest.version,
                 release=latest,
@@ -1341,6 +1377,7 @@ class UpgradeManager:
             )
 
     def _finish_check(self, result: CheckResult) -> None:
+        result.channel = self.config.channel
         record = self.ledger.record(
             kind="check",
             status=result.status.value,
@@ -1373,6 +1410,7 @@ class UpgradeManager:
             "current_version": result.current_version,
             "latest_version": result.latest_version,
             "source": result.source,
+            "channel": result.channel,
             "offline": bool(result.offline),
             "notified": False,
             "record_id": record.get("id"),
@@ -1457,6 +1495,20 @@ class UpgradeManager:
                 Path(artifact_path), release, reuse_backup_id=reuse_backup_id
             )
 
+    def _assert_separation(
+        self, release: ReleaseInfo, current_version: str
+    ) -> None:
+        """程序/数据分离门（升级制度）：数据落在安装器覆盖目录内且未被
+        protected 覆盖时，覆盖应用可能冲掉数据——动手前拒绝，不降级。"""
+        separation = self.separation_status()
+        if not separation["ok"]:
+            details = "；".join(separation["issues"])
+            message = f"程序/数据分离核查未通过，拒绝应用升级：{details}"
+            self._fail_before_mutation(
+                release, message, from_version=current_version
+            )
+            raise PreflightError(message)
+
     def prepare_backup(self, release: ReleaseInfo) -> str:
         """应用**之前**先落地一份可回滚的升级前备份。
 
@@ -1469,6 +1521,7 @@ class UpgradeManager:
                 current_version, _ = self.current_version()
             except VersionReadError as exc:
                 raise ApplyError(f"无法确定当前版本：{exc}") from exc
+            self._assert_separation(release, current_version)
             preflight = verify_data_paths(self._data_guard_paths())
             if not preflight.ok:
                 details = "; ".join(
@@ -1552,6 +1605,7 @@ class UpgradeManager:
             self._fail_before_mutation(release, str(exc), from_version=current_version)
             raise PreflightError(str(exc)) from exc
 
+        self._assert_separation(release, current_version)
         preflight = verify_data_paths(self._data_guard_paths())
         if not preflight.ok:
             details = "; ".join(

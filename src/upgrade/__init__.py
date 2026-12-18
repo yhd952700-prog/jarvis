@@ -21,6 +21,13 @@ just happens on first access.
 from typing import Any, Dict, Tuple
 
 _LAZY_IMPORTS: Dict[str, Tuple[str, str]] = {
+    "CHANNELS": (".channels", "CHANNELS"),
+    "normalize_channel": (".channels", "normalize_channel"),
+    "run_auto_update": (".autoupdate", "run_auto_update"),
+    "audit_program_data_separation": (
+        ".separation",
+        "audit_program_data_separation",
+    ),
     "cleanup_download": (".downloader", "cleanup_download"),
     "download_release": (".downloader", "download_release"),
     "ApplyError": (".errors", "ApplyError"),
