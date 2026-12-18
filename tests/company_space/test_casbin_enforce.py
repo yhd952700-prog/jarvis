@@ -92,8 +92,9 @@ def test_full_matrix_negative_and_positive(store):
 
 
 def test_casbin_result_governs_both_directions(store, monkeypatch, caplog):
-    """注入 Casbin 反判：正式判定下结果随 Casbin 翻转（与影子
-    时代相反），差异进日志与可查记录。"""
+    """注入 Casbin 反判：正式判定双判取交集（P1 收紧）——任一路
+    拒绝即拒绝，Casbin 放行不得越过 membership 角色上限；
+    差异进日志与可查记录。"""
     s, a, _b = store
     real_decide = casbin_shadow.casbin_decide
     monkeypatch.setattr(
@@ -103,10 +104,10 @@ def test_casbin_result_governs_both_directions(store, monkeypatch, caplog):
         # Casbin 拒 -> 成员也被拒（旧直判本会放行）。
         with pytest.raises(IsolationError):
             s.resolve_space_context(a["space_id"], "alice")
-        # Casbin 放行 -> 角色不足也被放行，role 仍取 membership 行。
-        ctx = s.resolve_space_context(
-            a["space_id"], "alice", ("owner",))
-        assert ctx.role == "admin"
+        # Casbin 放行但角色不足（旧直判拒）-> 交集仍拒，
+        # 绝不借 Casbin 异常放行越过 membership 角色上限。
+        with pytest.raises(IsolationError):
+            s.resolve_space_context(a["space_id"], "alice", ("owner",))
         # Casbin 放行但无 membership 行 -> fail-closed 仍拒
         # （无 role 可构造上下文，绝不凭空放行）。
         with pytest.raises(IsolationError):

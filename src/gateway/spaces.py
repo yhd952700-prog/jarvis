@@ -20,6 +20,8 @@ from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
 
 from ..common.input_guard import normalize_required_text
+from ..company_space.member_policy import (
+    MemberPolicyError, validate_member_grant, validate_member_removal)
 from ..company_space.store import DuplicateCompanyName, get_company_space_store
 from ..spaces.adapter import (
     ConvergedSpaces, LegacySpaceReadOnly, SpaceHasBots, converge_enabled)
@@ -303,8 +305,15 @@ def add_space_member(
     space = _visible_space(context, space_id)
     _require_owner_or_root(context, space)
     target = str(body.principal or "").strip()
-    if target != context.principal and not context.can_read(target):
-        # 成员拉"自己树外的人"与"不存在的人"同一响应，不泄露账号存在性。
+    # 与 company-spaces 面共用同一校验（P1 两面收敛）：actor 在此
+    # 已验为创建者/根 = owner 等效；存在性按主面更严口径（自己
+    # 子树内），树外/不存在/保留名同一中性 404，不泄露存在性。
+    try:
+        validate_member_grant(
+            "owner", target, body.role,
+            target_exists=(target == context.principal
+                           or context.can_read(target)))
+    except MemberPolicyError:
         raise _neutral_not_found()
 
     def _do():
@@ -335,6 +344,16 @@ def remove_space_member(
     """把人移出空间（空间创建者不能被移出）。"""
     space = _visible_space(context, space_id)
     _require_owner_or_root(context, space)
+    existing_role = next(
+        (str(m.get("role") or "") for m in space.get("members") or []
+         if str(m.get("principal") or "") == principal), None)
+    try:
+        validate_member_removal("owner", principal,
+                                existing_role=existing_role)
+    except MemberPolicyError as exc:
+        raise HTTPException(
+            status_code=exc.status,
+            detail={"code": exc.code, "message": exc.message}) from exc
     try:
         removed = (_adapter().remove_member(space_id, principal)
                    if converge_enabled()
