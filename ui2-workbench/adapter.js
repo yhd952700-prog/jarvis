@@ -156,6 +156,147 @@
     return e;
   }
 
+  /* ===== 前端幂等闭环（Idempotency-Key） =====
+     后端已落库回放：同键同指纹回放首次结果、同键异指纹 409
+     idempotency_key_reuse、并发同键后到者 409 idempotency_in_progress、
+     执行抛错删 claim 可同键重试。此前 adapter 不生成键，双击/重试
+     等于无键重复提交，可能重复创建。定版语义：
+     - 创建类提交（POST 写路径，见 idempotencyEligible 排除只读类）
+       由 adapter 生成 Idempotency-Key 随请求头发送；
+     - 同一次提交的在途双击只发一请求、共享同一结果（后端并发
+       同键只会 409，不合并在途双击用户会看到假失败）；
+     - 失败（网络/超时/5xx/响应丢失）保留同键，同内容重试复用
+       同键：若首次其实已落库，后端回放原结果，不建第二份；
+     - 成功后清键：下一次提交（含同内容）是新提交、换新键；
+     - 不同提交（路径/内容不同）指纹不同、键不同，互不干扰；
+     - 调用方可传 opts.submissionId 显式区分「同内容但确是两次
+       提交」，或 opts.idempotencyKey 指定键，opts.idempotency=false
+       显式退出。指纹只存双哈希+长度，不留正文（含密钥类字段）。 */
+  var idemSeq = 0;
+  var idemSubmissions = {};   /* fingerprint -> {key, promise, born} */
+  var IDEM_MAX_ENTRIES = 200;
+  function newIdempotencyKey() {
+    try {
+      if (typeof crypto !== "undefined" && crypto.randomUUID) {
+        return "ui2-" + crypto.randomUUID();
+      }
+      if (typeof crypto !== "undefined" && crypto.getRandomValues) {
+        var buf = new Uint8Array(16);
+        crypto.getRandomValues(buf);
+        return "ui2-" + Array.prototype.map.call(buf, function (b) {
+          return ("0" + b.toString(16)).slice(-2);
+        }).join("");
+      }
+    } catch (e) { /* 落到计数+随机兜底 */ }
+    idemSeq += 1;
+    return "ui2-" + Date.now().toString(36) + "-" + idemSeq.toString(36) +
+      "-" + Math.floor(Math.random() * 0xffffffff).toString(36);
+  }
+  function canonicalJson(v) {
+    if (v === null || v === undefined) return "null";
+    if (Array.isArray(v)) {
+      return "[" + v.map(canonicalJson).join(",") + "]";
+    }
+    if (typeof v === "object") {
+      var keys = Object.keys(v).filter(function (k) {
+        return v[k] !== undefined;
+      }).sort();
+      return "{" + keys.map(function (k) {
+        return JSON.stringify(k) + ":" + canonicalJson(v[k]);
+      }).join(",") + "}";
+    }
+    return JSON.stringify(v);
+  }
+  function hash53(str, seed) {   /* cyrb53 */
+    var h1 = 0xdeadbeef ^ seed, h2 = 0x41c6ce57 ^ seed;
+    for (var i = 0, ch; i < str.length; i++) {
+      ch = str.charCodeAt(i);
+      h1 = Math.imul(h1 ^ ch, 2654435761);
+      h2 = Math.imul(h2 ^ ch, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^
+      Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^
+      Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return 4294967296 * (2097151 & h2) + (h1 >>> 0);
+  }
+  function submissionFingerprint(method, path, body, formData, submissionId) {
+    var bodyPart;
+    if (formData && body && typeof body.forEach === "function") {
+      var parts = [];
+      body.forEach(function (val, k) {
+        parts.push(k + "=" + (val && typeof val === "object"
+          ? [val.name || "", val.size || "", val.lastModified || "",
+             val.type || ""].join(":")
+          : String(val)));
+      });
+      bodyPart = parts.join("&");
+    } else {
+      bodyPart = canonicalJson(body === undefined ? null : body);
+    }
+    var raw = method + "\n" + path + "\n" +
+      (submissionId ? String(submissionId) : "") + "\n" + bodyPart;
+    return hash53(raw, 0).toString(36) + "." +
+      hash53(raw, 97).toString(36) + "." + raw.length;
+  }
+  function pruneIdemSubmissions() {
+    var keys = Object.keys(idemSubmissions);
+    if (keys.length <= IDEM_MAX_ENTRIES) return;
+    keys.sort(function (a, b) {
+      return idemSubmissions[a].born - idemSubmissions[b].born;
+    });
+    for (var i = 0; i < keys.length &&
+         Object.keys(idemSubmissions).length > IDEM_MAX_ENTRIES; i++) {
+      if (!idemSubmissions[keys[i]].promise) delete idemSubmissions[keys[i]];
+    }
+  }
+  function cloneJsonData(d) {
+    if (!d || typeof d !== "object") return d;
+    try { return JSON.parse(JSON.stringify(d)); } catch (e) { return d; }
+  }
+  /* run(key) 真正发请求。在途同指纹直接共享结果（双击只发一请求）；
+     成功清条目（下次新键）；失败只清 promise、留键供同内容重试。 */
+  function idempotentSubmit(fingerprint, explicitKey, run) {
+    var entry = idemSubmissions[fingerprint];
+    if (entry && entry.promise) {
+      return entry.promise.then(cloneJsonData);
+    }
+    if (!entry) {
+      entry = { key: explicitKey || newIdempotencyKey(), promise: null,
+                born: ++idemSeq };
+      idemSubmissions[fingerprint] = entry;
+      pruneIdemSubmissions();
+    } else if (explicitKey && explicitKey !== entry.key) {
+      entry.key = explicitKey;   /* 调用方显式换键 = 声明新提交 */
+    }
+    var p;
+    try { p = Promise.resolve(run(entry.key)); }
+    catch (e) { p = Promise.reject(e); }
+    entry.promise = p;
+    p.then(function () {
+      if (idemSubmissions[fingerprint] === entry) {
+        delete idemSubmissions[fingerprint];
+      }
+    }, function () {
+      if (entry.promise === p) entry.promise = null;
+    });
+    return p;
+  }
+  /* 创建类提交判定：POST 写路径默认带键；只读类 POST（校验/搜索/
+     发现/测试/预览）、聊天（已有 client_request_id 幂等）、鉴权
+     换令牌不带键。PUT/PATCH 为 upsert/更新语义、DELETE 天然幂等，
+     不在此列。后端未接幂等的端点忽略该请求头，行为不变。 */
+  function idempotencyEligible(method, path, opts) {
+    if (opts && opts.idempotency === false) return false;
+    if (method !== "POST") return false;
+    var p = String(path || "").split("?")[0];
+    if (p.indexOf("/v1/auth/") === 0 || p.indexOf("/v1/chat") === 0) return false;
+    if (/\/(check|search|discover|test|query|preview|validate|verify)$/.test(p)) {
+      return false;
+    }
+    return true;
+  }
+
   /* 超时 + 外部取消信号（opts.signal，页面「取消」按钮）合并为一个
      AbortController：外部取消抛 code=cancelled，与超时 timeout 严格区分。
      计时器不在响应头到达时清除——调用方读完响应体后调
@@ -165,6 +306,7 @@
     var headers = { "Accept": "application/json" };
     if (opts.body !== undefined && !opts.formData) headers["Content-Type"] = "application/json";
     if (token && !opts.noAuth) headers["Authorization"] = "Bearer " + token;
+    if (opts.idempotencyKey) headers["Idempotency-Key"] = String(opts.idempotencyKey);
     var ctl = null, timer = null, timedOut = false;
     var ext = opts.signal || null;
     if (ext && ext.aborted) return Promise.reject(err("cancelled", "已取消"));
@@ -229,26 +371,42 @@
       });
   }
 
-  /* 带鉴权 JSON 请求；令牌过期（401）时重新换本地会话并重试一次。 */
+  /* 带鉴权 JSON 请求；令牌过期（401）时重新换本地会话并重试一次
+     （401 重试复用同一 Idempotency-Key，不产生第二份）。创建类
+     POST 经 idempotentSubmit：双击合并、失败留键、成功换新键。 */
   function request(path, opts) {
     opts = opts || {};
-    function once() {
-      return rawFetch(path, opts, opts.timeoutMs || 15000).then(function (resp) {
-        return readText(resp).then(function (text) {
-          if (!resp.ok) throw parseError(resp.status, text);
-          if (!text) return {};
-          try { return JSON.parse(text); }
-          catch (e) { throw err("bad_response", "后端响应不是合法 JSON（" + path + "）"); }
+    var method = String(opts.method || "GET").toUpperCase();
+    function execute(idempotencyKey) {
+      var o = opts;
+      if (idempotencyKey) {
+        o = Object.assign({}, opts, { idempotencyKey: idempotencyKey });
+      }
+      function once() {
+        return rawFetch(path, o, o.timeoutMs || 15000).then(function (resp) {
+          return readText(resp).then(function (text) {
+            if (!resp.ok) throw parseError(resp.status, text);
+            if (!text) return {};
+            try { return JSON.parse(text); }
+            catch (e) { throw err("bad_response", "后端响应不是合法 JSON（" + path + "）"); }
+          });
         });
+      }
+      if (!token) return connect({ signal: o.signal }).then(once);
+      return once().catch(function (e) {
+        if (e && e.status === 401 && !(o.signal && o.signal.aborted)) {
+          token = null; return connect({ signal: o.signal }).then(once);
+        }
+        throw e;
       });
     }
-    if (!token) return connect({ signal: opts.signal }).then(once);
-    return once().catch(function (e) {
-      if (e && e.status === 401 && !(opts.signal && opts.signal.aborted)) {
-        token = null; return connect({ signal: opts.signal }).then(once);
-      }
-      throw e;
-    });
+    if (!idempotencyEligible(method, path, opts)) return execute(null);
+    if (opts.signal && opts.signal.aborted) {
+      return Promise.reject(err("cancelled", "已取消"));
+    }
+    var fingerprint = submissionFingerprint(
+      method, path, opts.body, opts.formData, opts.submissionId);
+    return idempotentSubmit(fingerprint, opts.idempotencyKey, execute);
   }
 
   /* ---- 字段映射（后端 DTO ⇄ 页面员工形状，只在本文件改名） ---- */
@@ -451,7 +609,8 @@
       advanced_config: form.advancedConfig || null
     };
     return request("/v1/workbench/bots",
-      { method: "POST", body: body, signal: opts.signal, timeoutMs: opts.timeoutMs }).then(function (data) {
+      { method: "POST", body: body, signal: opts.signal, timeoutMs: opts.timeoutMs,
+        submissionId: opts.submissionId, idempotencyKey: opts.idempotencyKey }).then(function (data) {
       var e = mapBot(data && data.bot);
       if (!e) throw err("bad_response", "后端创建响应缺少员工记录");
       e.demotedLeads = (data && data.demoted_leads) || [];
@@ -618,11 +777,19 @@
      （spaces/<sid>/shared|accounts/<自己>），服务端验 membership/viewer
      只读，拒时如实上抛（403 只读成员/404 非成员），不假装成功。 */
   function uploadFile(file, dirPath) {
+    /* 上传同属创建类：双击合并、失败留键重试、成功换新键；指纹按
+       文件元数据+目录，不同文件互不合并。401 重试复用同键。 */
+    var fingerprint = submissionFingerprint("POST", "/v1/files/upload",
+      { name: file && file.name, size: file && file.size,
+        lastModified: file && file.lastModified,
+        type: file && file.type, dirPath: dirPath || "" }, false, null);
+    return idempotentSubmit(fingerprint, null, function (idempotencyKey) {
     function attempt() {
       var fd = new FormData();
       fd.append("file", file, file.name);
       if (dirPath) fd.append("path", String(dirPath));
-      return rawFetch("/v1/files/upload", { method: "POST", body: fd, formData: true }, 60000)
+      return rawFetch("/v1/files/upload", { method: "POST", body: fd, formData: true,
+        idempotencyKey: idempotencyKey }, 60000)
         .then(function (resp) {
           return readText(resp).then(function (text) {
             if (!resp.ok) throw parseError(resp.status, text);
@@ -637,6 +804,7 @@
     return attempt().catch(function (e) {
       if (e && e.status === 401) { token = null; return connect().then(attempt); }
       throw e;
+    });
     });
   }
 
@@ -1331,7 +1499,8 @@
   function createCompany(name, opts) {
     opts = opts || {};
     return request("/v1/companies", { method: "POST", body: { name: String(name || "") },
-      signal: opts.signal, timeoutMs: opts.timeoutMs }).then(function (d) {
+      signal: opts.signal, timeoutMs: opts.timeoutMs,
+      submissionId: opts.submissionId, idempotencyKey: opts.idempotencyKey }).then(function (d) {
       var c = mapCompany(d && d.company);
       if (!c) throw err("bad_response", "后端建公司响应缺少公司记录");
       return c;
