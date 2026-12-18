@@ -35,6 +35,16 @@ Usage (repo root):
 ``--check`` regenerates to a temp file and fails when the committed SBOM
 differs (the CI Windows job's mode). Generation is reproducible
 (``--output-reproducible``), so ``--check`` is a byte comparison.
+
+Cross-platform determinism: the final write goes through
+:func:`_write_sbom`, which emits LF-only UTF-8 bytes on every platform
+(plain ``Path.write_text`` translates ``\\n`` to CRLF on Windows, while
+``.gitattributes`` checks the committed SBOM out as LF — that mismatch
+alone made the Windows ``--check`` fail on every line), normalises CR
+characters that a CRLF checkout of ``requirements.txt`` could leak into
+cyclonedx-py's per-component descriptions, normalises ported-module
+paths to forward slashes, and sorts components/dependencies with
+explicit tie-breakers. The byte comparison itself is unchanged.
 """
 
 from __future__ import annotations
@@ -45,7 +55,7 @@ import re
 import subprocess
 import sys
 import tempfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 REQUIREMENTS = REPO_ROOT / "requirements.txt"
@@ -88,6 +98,57 @@ PORTED_UPSTREAM_FAMILIES = (
 )
 
 
+def _normalize_text(value: str) -> str:
+    """CRLF/CR -> LF, trailing line breaks stripped.
+
+    SBOM string fields are line-oriented (names, versions, one-line
+    descriptions such as cyclonedx-py's ``requirements line N: ...``);
+    a CRLF checkout of an input file must not leak ``\\r`` into them.
+    """
+    return value.replace("\r\n", "\n").replace("\r", "\n").rstrip("\n")
+
+
+def _canonicalize(obj):
+    """Recursively normalise every string in a parsed SBOM document."""
+    if isinstance(obj, str):
+        return _normalize_text(obj)
+    if isinstance(obj, dict):
+        return {key: _canonicalize(value) for key, value in obj.items()}
+    if isinstance(obj, list):
+        return [_canonicalize(value) for value in obj]
+    return obj
+
+
+def _write_sbom(path: Path, data: dict) -> None:
+    """Write *data* as the canonical SBOM bytes, identical on any OS.
+
+    LF-only UTF-8 via ``write_bytes`` (never text mode: Windows would
+    translate to CRLF), CR-normalised strings, and components /
+    dependencies sorted with explicit tie-breakers so input ordering
+    (cyclonedx-py internals, hash seed, platform) cannot leak through.
+    Key order is left as constructed — same pinned toolchain, same
+    insertion order — which keeps this byte-identical to the committed
+    SBOM when the content matches.
+    """
+    data = _canonicalize(data)
+    components = data.get("components") or []
+    components.sort(key=lambda c: (
+        str(c.get("name") or "").lower(),
+        str(c.get("bom-ref") or ""),
+        str(c.get("version") or ""),
+    ))
+    data["components"] = components
+    dependencies = data.get("dependencies")
+    if isinstance(dependencies, list):
+        for dep in dependencies:
+            if isinstance(dep, dict) and isinstance(dep.get("dependsOn"), list):
+                dep["dependsOn"] = sorted(str(ref) for ref in dep["dependsOn"])
+        dependencies.sort(key=lambda d: str(d.get("ref") or "")
+                          if isinstance(d, dict) else "")
+    payload = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+    path.write_bytes(payload.encode("utf-8"))
+
+
 def ported_components() -> list:
     """CycloneDX components for the 14 ported upstream modules.
 
@@ -106,8 +167,11 @@ def ported_components() -> list:
         repository = str(upstream["repository"])
         commit = str(upstream["commit"])
         for module in data["modules"]:
-            jarvis_path = str(module["jarvis_path"])
-            stem = Path(jarvis_path).stem
+            # Registration paths are repo-relative POSIX paths; normalise
+            # separators so a backslash-written registration (or a Windows
+            # Path round-trip) cannot change the SBOM bytes.
+            jarvis_path = str(module["jarvis_path"]).replace("\\", "/")
+            stem = PurePosixPath(jarvis_path).stem
             name = f"{family}/{stem}"
             purl = f"pkg:generic/jarvis-port-{family}-{stem.replace('_', '-')}@{commit}"
             license_id = str(module.get("license") or upstream["license"])
@@ -119,7 +183,9 @@ def ported_components() -> list:
                 {"name": "liuhao:upstream-commit", "value": commit},
                 {"name": "liuhao:jarvis-path", "value": jarvis_path},
                 {"name": "liuhao:upstream-paths",
-                 "value": "; ".join(module.get("upstream_paths") or [])},
+                 "value": "; ".join(
+                     str(p).replace("\\", "/")
+                     for p in module.get("upstream_paths") or [])},
                 {"name": "liuhao:feature-flag",
                  "value": str(module.get("feature_flag") or "")},
                 {"name": "liuhao:wiring-status",
@@ -229,12 +295,8 @@ def append_native_components(path: Path) -> None:
                 {"name": "liuhao:link-mode", "value": "static"},
             ],
         })
-    components.sort(key=lambda c: str(c.get("name") or "").lower())
     data["components"] = components
-    path.write_text(
-        json.dumps(data, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
+    _write_sbom(path, data)
 
 
 def append_ported_components(path: Path) -> None:
@@ -252,12 +314,8 @@ def append_ported_components(path: Path) -> None:
         if str(c.get("name") or "") not in ported_names
     ]
     components.extend(ported)
-    components.sort(key=lambda c: str(c.get("name") or "").lower())
     data["components"] = components
-    path.write_text(
-        json.dumps(data, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
+    _write_sbom(path, data)
 
 
 def generate(output: Path) -> None:
@@ -363,6 +421,28 @@ def verify(sbom_path: Path) -> int:
     return 0
 
 
+def _first_diff(committed: bytes, fresh: bytes) -> str:
+    """One-line diagnostic for a byte mismatch (offset/line/context).
+
+    The comparison stays a strict byte comparison; this only makes a
+    CI failure self-explaining instead of a bare "differs".
+    """
+    limit = min(len(committed), len(fresh))
+    offset = next((i for i in range(limit) if committed[i] != fresh[i]),
+                  limit)
+    line = committed[:offset].count(b"\n") + 1
+    context = 60
+    crlf = b"\r\n"
+    return (
+        f"first difference at byte {offset} (line {line}); "
+        f"committed {len(committed)} bytes / "
+        f"{committed.count(crlf)} CRLF, "
+        f"fresh {len(fresh)} bytes / {fresh.count(crlf)} CRLF; "
+        f"committed context {committed[offset:offset + context]!r}, "
+        f"fresh context {fresh[offset:offset + context]!r}"
+    )
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
@@ -386,7 +466,8 @@ def main(argv=None) -> int:
             if committed != fresh:
                 print(
                     f"FAIL: committed SBOM {args.output} differs from a fresh "
-                    "generation; run scripts/generate_sbom.py to regenerate.",
+                    "generation; run scripts/generate_sbom.py to regenerate. "
+                    + _first_diff(committed, fresh),
                     file=sys.stderr,
                 )
                 return 1

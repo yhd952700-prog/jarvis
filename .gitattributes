@@ -2,5 +2,9 @@
 packaging/licenses/** text eol=lf
 packaging/lgpl-sources/** text eol=lf
 docs/compliance/** text eol=lf
+# SBOM 生成输入同理: Windows CRLF 检出会把 \r 带进 cyclonedx 组件描述,
+# 使 fresh 生成与 committed SBOM 字节不一致 (generate_sbom.py 亦做归一)
+requirements.txt text eol=lf
+src/integrations/*/SBOM-*.json text eol=lf
 *.ps1 text eol=crlf
 *.bat text eol=crlf
