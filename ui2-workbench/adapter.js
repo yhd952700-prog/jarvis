@@ -7,6 +7,8 @@
    只允许回环或同源地址，其余一律拒绝并横幅提示（防令牌发往任意主机）。
    凭证：local-session 令牌只存本文件闭包内存变量，永不写
    localStorage/sessionStorage/DOM/日志；刷新页面重新换取。
+   唯一例外：幂等未确认键跨刷新持久化（只存哈希指纹+键+时间戳，
+   绝不存正文/密钥/令牌，见下方幂等闭环注释）。
    失败一律抛 {code,message,status} 诚实错误，绝不编造回复或假成功。 */
 (function () {
   "use strict";
@@ -171,10 +173,27 @@
      - 不同提交（路径/内容不同）指纹不同、键不同，互不干扰；
      - 调用方可传 opts.submissionId 显式区分「同内容但确是两次
        提交」，或 opts.idempotencyKey 指定键，opts.idempotency=false
-       显式退出。指纹只存双哈希+长度，不留正文（含密钥类字段）。 */
+       显式退出。指纹只存双哈希+长度，不留正文（含密钥类字段）。
+     跨刷新持久化（2026-12-18）：失败留键若只活页面内存，首次已
+     落库但响应丢失、用户刷新/重开再提交会换新键建第二份（员工/
+     records 类无同名兜底）。故未确认提交写前落 localStorage：
+     选 localStorage 而非 sessionStorage——刷新两者都存活，但
+     sessionStorage 随标签关闭/浏览器崩溃/移动端杀标签而丢，正是
+     「响应丢失后重开再提交」场景；localStorage 同源隔离、跨标签
+     存活。风险 bounding：只存哈希指纹+键+时间戳（绝不存正文/
+     密钥/令牌）、TTL 24h、上限 50 条最旧淘汰、成功即清。写前
+     落盘（write-ahead）而非失败回调才写：在途时刷新/崩溃同样
+     留键。原型模式（live=false）零触碰存储，持久化只在 live
+     写路径内懒触发；存储不可用/配额满静默降级纯内存语义，
+     绝不阻断提交。键名 jarvis- 前缀，用户删本机数据一并清除。 */
   var idemSeq = 0;
   var idemSubmissions = {};   /* fingerprint -> {key, promise, born} */
   var IDEM_MAX_ENTRIES = 200;
+  var IDEM_STORE_KEY = "jarvis-idem-pending-v1";
+  var IDEM_TTL_MS = 24 * 60 * 60 * 1000;
+  var IDEM_PERSIST_MAX = 50;
+  var IDEM_FP_RE = /^[0-9a-z]{1,16}\.[0-9a-z]{1,16}\.\d{1,12}$/;
+  var IDEM_KEY_RE = /^ui2-[0-9A-Za-z-]{8,180}$/;
   function newIdempotencyKey() {
     try {
       if (typeof crypto !== "undefined" && crypto.randomUUID) {
@@ -250,25 +269,140 @@
       if (!idemSubmissions[keys[i]].promise) delete idemSubmissions[keys[i]];
     }
   }
+  /* ---- 未确认键跨刷新持久化（localStorage，只存指纹+键+时间戳） ---- */
+  function idemStorage() {
+    if (!live) return null;   /* 原型模式零触碰存储 */
+    try {
+      var s = (typeof localStorage !== "undefined") ? localStorage : null;
+      return (s && typeof s.getItem === "function" &&
+              typeof s.setItem === "function" &&
+              typeof s.removeItem === "function") ? s : null;
+    } catch (e) { return null; }   /* 隐私模式访问即抛：降级纯内存 */
+  }
+  function idemPersistedPrune(map) {
+    var fps = Object.keys(map);
+    if (fps.length <= IDEM_PERSIST_MAX) return false;
+    fps.sort(function (a, b) {
+      return (map[a].t - map[b].t) || (a < b ? -1 : 1);
+    });
+    for (var i = 0; fps.length - i > IDEM_PERSIST_MAX; i++) {
+      delete map[fps[i]];   /* 上限淘汰：最旧未确认条目先走 */
+    }
+    return true;
+  }
+  function idemPersistedSave(map) {
+    var s = idemStorage();
+    if (!s) return;
+    idemPersistedPrune(map);
+    try {
+      if (!Object.keys(map).length) s.removeItem(IDEM_STORE_KEY);
+      else s.setItem(IDEM_STORE_KEY,
+                     JSON.stringify({ v: 1, entries: map }));
+    } catch (e) {
+      /* 配额满：淘汰最旧一半再试一次，仍失败静默降级纯内存 */
+      try {
+        var fps = Object.keys(map).sort(function (a, b) {
+          return map[a].t - map[b].t;
+        });
+        for (var i = 0; i < Math.ceil(fps.length / 2); i++) {
+          delete map[fps[i]];
+        }
+        if (!Object.keys(map).length) s.removeItem(IDEM_STORE_KEY);
+        else s.setItem(IDEM_STORE_KEY,
+                       JSON.stringify({ v: 1, entries: map }));
+      } catch (ignore) { /* 存储不可用不阻断提交 */ }
+    }
+  }
+  /* 读回并自愈：整表损坏（解析失败/形状不对）删键重来；单条非法
+     （指纹/键形状、时间戳未来或超 TTL）丢弃并回写清洗版。每次
+     现读现写（不缓存），另一标签刚落的条目本标签也能读到。 */
+  function idemPersistedLoad() {
+    var s = idemStorage();
+    if (!s) return null;
+    var raw;
+    try { raw = s.getItem(IDEM_STORE_KEY); } catch (e) { return null; }
+    if (raw === null || raw === undefined || raw === "") return {};
+    var parsed;
+    try { parsed = JSON.parse(raw); } catch (e) { parsed = null; }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) ||
+        parsed.v !== 1 || !parsed.entries ||
+        typeof parsed.entries !== "object" ||
+        Array.isArray(parsed.entries)) {
+      try { s.removeItem(IDEM_STORE_KEY); } catch (ignore) {}
+      return {};
+    }
+    var now = Date.now(), out = {}, dirty = false;
+    Object.keys(parsed.entries).forEach(function (fp) {
+      var e = parsed.entries[fp];
+      if (!IDEM_FP_RE.test(fp) || !e || typeof e !== "object" ||
+          typeof e.k !== "string" || !IDEM_KEY_RE.test(e.k) ||
+          typeof e.t !== "number" || !isFinite(e.t) ||
+          e.t > now + 300000 || now - e.t > IDEM_TTL_MS) {
+        dirty = true;   /* 非法/过期条目丢弃（TTL 清理） */
+        return;
+      }
+      out[fp] = { k: e.k, t: e.t };
+    });
+    if (idemPersistedPrune(out)) dirty = true;
+    if (dirty) idemPersistedSave(out);
+    return out;
+  }
+  function idemPersistedLookup(fingerprint) {
+    var map = idemPersistedLoad();
+    var e = map && map[fingerprint];
+    return e ? e.k : null;
+  }
+  /* 写前落盘：发出前先记指纹->键，成功清、失败/刷新/崩溃留。
+     每次尝试刷新时间戳，TTL 自最后一次尝试起算。调用方显式键
+     非 ui2- 形状不落盘（不持久化外来字符串），且清掉同指纹旧
+     条目——显式换键即声明新提交，旧未确认键不得再被自动复用。 */
+  function idemPersist(fingerprint, key) {
+    var map = idemPersistedLoad();
+    if (!map) return;
+    if (!IDEM_KEY_RE.test(String(key || ""))) {
+      if (map[fingerprint]) {
+        delete map[fingerprint];
+        idemPersistedSave(map);
+      }
+      return;
+    }
+    map[fingerprint] = { k: String(key), t: Date.now() };
+    idemPersistedSave(map);
+  }
+  /* 成功清除：仅当存的正是本次键才删，防误删另一标签同指纹的
+     新条目。 */
+  function idemClearPersisted(fingerprint, key) {
+    var map = idemPersistedLoad();
+    if (map && map[fingerprint] && map[fingerprint].k === key) {
+      delete map[fingerprint];
+      idemPersistedSave(map);
+    }
+  }
   function cloneJsonData(d) {
     if (!d || typeof d !== "object") return d;
     try { return JSON.parse(JSON.stringify(d)); } catch (e) { return d; }
   }
   /* run(key) 真正发请求。在途同指纹直接共享结果（双击只发一请求）；
-     成功清条目（下次新键）；失败只清 promise、留键供同内容重试。 */
+     成功清条目+持久化（下次新键）；失败只清 promise、内存与
+     localStorage 双留键供同内容重试（跨刷新复用同键后端回放）。 */
   function idempotentSubmit(fingerprint, explicitKey, run) {
     var entry = idemSubmissions[fingerprint];
     if (entry && entry.promise) {
       return entry.promise.then(cloneJsonData);
     }
     if (!entry) {
-      entry = { key: explicitKey || newIdempotencyKey(), promise: null,
-                born: ++idemSeq };
+      /* 内存无条目（新页面/刷新后）：先查持久化未确认键，同内容
+         重试复用旧键；显式键优先，不读旧条目。 */
+      var restored = explicitKey ? null
+        : idemPersistedLookup(fingerprint);
+      entry = { key: explicitKey || restored || newIdempotencyKey(),
+                promise: null, born: ++idemSeq };
       idemSubmissions[fingerprint] = entry;
       pruneIdemSubmissions();
     } else if (explicitKey && explicitKey !== entry.key) {
       entry.key = explicitKey;   /* 调用方显式换键 = 声明新提交 */
     }
+    idemPersist(fingerprint, entry.key);   /* 写前落盘，再发请求 */
     var p;
     try { p = Promise.resolve(run(entry.key)); }
     catch (e) { p = Promise.reject(e); }
@@ -277,8 +411,10 @@
       if (idemSubmissions[fingerprint] === entry) {
         delete idemSubmissions[fingerprint];
       }
+      idemClearPersisted(fingerprint, entry.key);
     }, function () {
       if (entry.promise === p) entry.promise = null;
+      /* 失败保留持久化条目（时间戳已在写前刷新），刷新后同键重试 */
     });
     return p;
   }
