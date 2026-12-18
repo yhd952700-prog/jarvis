@@ -676,7 +676,7 @@ def claim_entry_use(entry_id: str, agent_id: str,
 
 def request_entry_use_internal(entry_id: str, agent_id: str,
                                purpose: str = "",
-                               actor: str = "runtime") -> Dict[str, Any]:
+                               actor: str = "") -> Dict[str, Any]:
     """服务端内部建 Bot 使用审批（HTTP use-requests 与 runtime 共用）。
 
     只建绑条目+申请时 Space 的 credential 保留边界审批，绝不回
@@ -712,6 +712,8 @@ def request_entry_use_internal(entry_id: str, agent_id: str,
                     "approval_request_id": req.get("request_id"),
                     "reserved_boundary": True, "reused": True}
     purpose = (purpose or "").strip()
+    # 审计真实操作者：调用方透传账号/Bot，未透传时记申请 Bot 本人。
+    actor = str(actor or "").strip() or f"bot:{agent_id}"
     req = svc.create_approval_request(
         agent_id=agent_id,
         title=f"Bot 使用保险库条目「{entry['label']}」待审批",

@@ -14,7 +14,8 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Optional
 
-from .store import PermissionCenterStore, utc_now_iso
+from .store import (PermissionCenterStore, args_fingerprint,
+                    target_summary, utc_now_iso)
 
 # 八大类与逐项动作（SPEC §3.1）
 CATEGORIES: Dict[str, List[str]] = {
@@ -235,9 +236,20 @@ class PermissionCenterService:
         except Exception:  # noqa: BLE001 - 状态表演不拖垮权限业务
             pass
 
-    def _audit(self, actor: str, agent_id: Optional[str], kind: str,
-               detail: Dict[str, Any]) -> None:
-        self.store.append_audit(_uuid(), actor, agent_id, kind, detail)
+    @staticmethod
+    def _resolve_actor(actor: Optional[str]) -> str:
+        """真实操作者优先；确无上下文才 system（审计 detail 标注
+        actor_source，绝不冒充 hughes）。"""
+        value = str(actor or "").strip()
+        return value or "system"
+
+    def _audit(self, actor: Optional[str], agent_id: Optional[str],
+               kind: str, detail: Dict[str, Any]) -> None:
+        resolved = self._resolve_actor(actor)
+        detail = dict(detail or {})
+        if resolved == "system" and not str(actor or "").strip():
+            detail.setdefault("actor_source", "system_default_no_context")
+        self.store.append_audit(_uuid(), resolved, agent_id, kind, detail)
 
     def _grants_with_state(self, grants: Dict[str, Dict[str, str]]
                            ) -> Dict[str, Dict[str, str]]:
@@ -300,7 +312,7 @@ class PermissionCenterService:
     # -- profiles / policies CRUD --------------------------------------------
     def create_profile(self, name: str, grants: Any = None,
                        description: str = "", is_template: bool = True,
-                       actor: str = "hughes") -> Dict[str, Any]:
+                       actor: Optional[str] = None) -> Dict[str, Any]:
         if not str(name or "").strip():
             raise ValidationError("name 必填")
         now = utc_now_iso()
@@ -314,7 +326,7 @@ class PermissionCenterService:
 
     def update_profile(self, profile_id: str, name: Optional[str] = None,
                        grants: Any = None, description: Optional[str] = None,
-                       actor: str = "hughes") -> Dict[str, Any]:
+                       actor: Optional[str] = None) -> Dict[str, Any]:
         row = self.store.get_profile(profile_id)
         if not row:
             raise NotFoundError(f"permission profile 不存在: {profile_id}")
@@ -338,7 +350,7 @@ class PermissionCenterService:
     def list_profiles(self) -> List[Dict[str, Any]]:
         return [self._profile_view(r) for r in self.store.list_profiles()]
 
-    def delete_profile(self, profile_id: str, actor: str = "hughes") -> bool:
+    def delete_profile(self, profile_id: str, actor: Optional[str] = None) -> bool:
         if not self.store.delete_profile(profile_id):
             raise NotFoundError(f"permission profile 不存在: {profile_id}")
         self._audit(actor, None, "profile_deleted", {"profile_id": profile_id})
@@ -346,7 +358,7 @@ class PermissionCenterService:
 
     def create_policy(self, name: str, mode: str = "ask_risky",
                       rules: Any = None, description: str = "",
-                      actor: str = "hughes") -> Dict[str, Any]:
+                      actor: Optional[str] = None) -> Dict[str, Any]:
         if mode not in APPROVAL_MODES:
             raise ValidationError(f"approval mode 只能 {APPROVAL_MODES}")
         if not str(name or "").strip():
@@ -363,7 +375,7 @@ class PermissionCenterService:
     def update_policy(self, policy_id: str, name: Optional[str] = None,
                       mode: Optional[str] = None, rules: Any = None,
                       description: Optional[str] = None,
-                      actor: str = "hughes") -> Dict[str, Any]:
+                      actor: Optional[str] = None) -> Dict[str, Any]:
         row = self.store.get_policy(policy_id)
         if not row:
             raise NotFoundError(f"approval policy 不存在: {policy_id}")
@@ -392,7 +404,7 @@ class PermissionCenterService:
     def list_policies(self) -> List[Dict[str, Any]]:
         return [self._policy_view(r) for r in self.store.list_policies()]
 
-    def delete_policy(self, policy_id: str, actor: str = "hughes") -> bool:
+    def delete_policy(self, policy_id: str, actor: Optional[str] = None) -> bool:
         if not self.store.delete_policy(policy_id):
             raise NotFoundError(f"approval policy 不存在: {policy_id}")
         self._audit(actor, None, "approval_policy_deleted", {"policy_id": policy_id})
@@ -413,7 +425,7 @@ class PermissionCenterService:
     def set_global_default(self, grants: Any = None,
                            approval_mode: Optional[str] = None,
                            approval_rules: Any = None,
-                           actor: str = "hughes") -> Dict[str, Any]:
+                           actor: Optional[str] = None) -> Dict[str, Any]:
         cur = self.store.get_global_default()
         new_grants = (validate_grants(grants) if grants is not None
                       else validate_grants(cur.get("permission_grants") or None))
@@ -489,7 +501,7 @@ class PermissionCenterService:
                              profile_id: Optional[str] = None,
                              grants: Any = None,
                              expires_at: Optional[str] = None,
-                             actor: str = "hughes") -> Dict[str, Any]:
+                             actor: Optional[str] = None) -> Dict[str, Any]:
         if mode not in PERMISSION_MODES:
             raise ValidationError(f"permission mode 只能 {PERMISSION_MODES}")
         if mode == "template":
@@ -501,7 +513,7 @@ class PermissionCenterService:
             "agent_id": agent_id, "mode": mode, "profile_id": profile_id,
             "grants": validate_grants(grants) if grants is not None else {},
             "paused": bool(cur and cur.get("paused")),
-            "granted_by": actor, "granted_at": utc_now_iso(),
+            "granted_by": self._resolve_actor(actor), "granted_at": utc_now_iso(),
             "expires_at": expires_at,
             "scope_summary": self._scope_summary(mode),
             "updated_at": utc_now_iso(),
@@ -524,7 +536,7 @@ class PermissionCenterService:
 
     def grant_all(self, agent_id: str, confirm: bool = False,
                   expires_at: Optional[str] = None,
-                  actor: str = "hughes") -> Dict[str, Any]:
+                  actor: Optional[str] = None) -> Dict[str, Any]:
         """一键全部开放：未确认只返回范围预览，不生效。"""
         agent_id = self._require_agent(agent_id)
         grants = self._all_open_grants()
@@ -546,14 +558,14 @@ class PermissionCenterService:
         result["grant_all"] = preview
         return result
 
-    def revoke_all(self, agent_id: str, actor: str = "hughes") -> Dict[str, Any]:
+    def revoke_all(self, agent_id: str, actor: Optional[str] = None) -> Dict[str, Any]:
         agent_id = self._require_agent(agent_id)
         cur = self.store.get_agent_permission(agent_id)
         row = {
             "agent_id": agent_id, "mode": "custom", "profile_id": None,
             "grants": empty_grants(),
             "paused": bool(cur and cur.get("paused")),
-            "granted_by": actor, "granted_at": utc_now_iso(),
+            "granted_by": self._resolve_actor(actor), "granted_at": utc_now_iso(),
             "expires_at": None, "scope_summary": "已撤销全部权限",
             "updated_at": utc_now_iso(),
         }
@@ -563,7 +575,7 @@ class PermissionCenterService:
         return self.get_agent_permission(agent_id)
 
     def set_paused(self, agent_id: str, paused: bool,
-                   actor: str = "hughes") -> Dict[str, Any]:
+                   actor: Optional[str] = None) -> Dict[str, Any]:
         agent_id = self._require_agent(agent_id)
         cur = self.store.get_agent_permission(agent_id)
         if cur is None:
@@ -618,25 +630,25 @@ class PermissionCenterService:
     def set_agent_approval(self, agent_id: str, mode: Optional[str] = None,
                            policy_id: Optional[str] = None,
                            rules: Any = None,
-                           actor: str = "hughes") -> Dict[str, Any]:
+                           actor: Optional[str] = None) -> Dict[str, Any]:
         if policy_id:
             if not self.store.get_policy(policy_id):
                 raise ValidationError(f"approval policy 不存在: {policy_id}")
             row = {"agent_id": agent_id, "mode": "policy", "policy_id": policy_id,
                    "policy_mode": None, "rules": {},
-                   "granted_by": actor, "granted_at": utc_now_iso(),
+                   "granted_by": self._resolve_actor(actor), "granted_at": utc_now_iso(),
                    "updated_at": utc_now_iso()}
         elif mode == "inherit_global":
             row = {"agent_id": agent_id, "mode": "inherit_global",
                    "policy_id": None, "policy_mode": None, "rules": {},
-                   "granted_by": actor, "granted_at": utc_now_iso(),
+                   "granted_by": self._resolve_actor(actor), "granted_at": utc_now_iso(),
                    "updated_at": utc_now_iso()}
         else:
             if mode not in APPROVAL_MODES:
                 raise ValidationError(f"approval mode 只能 {APPROVAL_MODES}")
             row = {"agent_id": agent_id, "mode": "custom", "policy_id": None,
                    "policy_mode": mode, "rules": validate_rules(rules),
-                   "granted_by": actor, "granted_at": utc_now_iso(),
+                   "granted_by": self._resolve_actor(actor), "granted_at": utc_now_iso(),
                    "updated_at": utc_now_iso()}
         agent_id = self._require_agent(agent_id)
         row["agent_id"] = agent_id
@@ -653,7 +665,7 @@ class PermissionCenterService:
                  create_request: bool = False,
                  session_id: Optional[str] = None,
                  title: Optional[str] = None,
-                 actor: str = "runtime") -> Dict[str, Any]:
+                 actor: Optional[str] = None) -> Dict[str, Any]:
         """执行前双轴评估。Runtime 在工具执行前调用，真实拦截/放行。"""
         if category not in CATEGORIES:
             raise ValidationError(f"未知权限类别: {category}")
@@ -742,7 +754,7 @@ class PermissionCenterService:
             "reason": reason,
             "approval_mode": approval["mode"],
         }
-        self._audit(actor, agent_id, "evaluate",
+        self._audit(actor or f"bot:{agent_id}", agent_id, "evaluate",
                     {"category": category, "action": action, "operation_type": op,
                      "allowed": allowed, "requires_approval": bool(requires_approval),
                      "capability_state": capability_state, "reserved": reserved})
@@ -751,7 +763,8 @@ class PermissionCenterService:
                 agent_id=agent_id, category=category, action=action,
                 operation_type=op, session_id=session_id,
                 title=title or f"{CATEGORY_LABELS[category]}.{action} 待审批",
-                detail=approval_reason or "", actor=actor)
+                detail=approval_reason or "",
+                actor=actor or f"bot:{agent_id}")
             result["approval_request"] = req
         return result
 
@@ -763,9 +776,11 @@ class PermissionCenterService:
                                 session_id: Optional[str] = None,
                                 detail: str = "",
                                 timeout_seconds: int = 86400,
-                                actor: str = "runtime",
+                                actor: Optional[str] = None,
                                 resource: Optional[str] = None,
-                                space_id: Optional[str] = None) -> Dict[str, Any]:
+                                space_id: Optional[str] = None,
+                                args: Optional[Dict[str, Any]] = None,
+                                ) -> Dict[str, Any]:
         agent_id = self._require_agent(agent_id)
         op = normalize_operation(operation_type or action)
         expires = (datetime.now(timezone.utc)
@@ -777,11 +792,21 @@ class PermissionCenterService:
             "reserved": op in RESERVED_OPERATIONS,
             "created_at": utc_now_iso(), "expires_at": expires,
             "resource": resource or None,
-            "space_id": (space_id or "") if resource else None})
-        self._audit(actor, agent_id, "approval_request_created",
+            "space_id": (space_id or "") if resource else None,
+            # P1 参数绑定：args 给定时指纹+脱敏目标摘要入单，
+            # 消费须同参；未给 args 的存量路径（vault 资源绑单
+            # 等）指纹为空，只被未绑参消费匹配。
+            "args_fingerprint": (args_fingerprint(args)
+                                 if args is not None else None),
+            "target_summary": (target_summary(args)
+                               if args is not None else None)})
+        self._audit(actor or f"bot:{agent_id}", agent_id,
+                    "approval_request_created",
                     {"request_id": row["request_id"], "operation_type": op,
                      "reserved": row["reserved"],
-                     "resource": row.get("resource")})
+                     "resource": row.get("resource"),
+                     "args_fingerprint": row.get("args_fingerprint"),
+                     "target_summary": row.get("target_summary")})
         if self._push_notifier is not None:
             try:
                 self._push_notifier(row)
@@ -805,6 +830,8 @@ class PermissionCenterService:
             "title": row["title"],
             "detail": row.get("detail", ""),
             "operation_type": row["operation_type"],
+            "target_summary": row.get("target_summary") or "",
+            "args_fingerprint": row.get("args_fingerprint"),
             "reserved_boundary": bool(row["reserved"]),
             "status": row["status"],
             "approver": "hughes",
@@ -821,7 +848,9 @@ class PermissionCenterService:
 
     def decide_approval_request(self, request_id: str, approve: bool,
                                 decided_by: str = "hughes",
-                                note: str = "") -> Dict[str, Any]:
+                                note: str = "",
+                                approver_authorized: bool = False,
+                                ) -> Dict[str, Any]:
         row = self.store.get_request(request_id)
         if not row:
             raise NotFoundError(f"approval request 不存在: {request_id}")
@@ -831,8 +860,11 @@ class PermissionCenterService:
             self.store.decide_request(request_id, "expired", "system",
                                       "超时未批", utc_now_iso())
             raise ConflictError("审批已过期")
-        # 保留边界审批人只能是 Hughes；普通审批同样只认 Hughes（单管理员口径）
-        if decided_by != "hughes":
+        # 保留边界审批人只能是 Hughes 本人：decided_by 记真实
+        # 操作者（网关透传账号 principal）；非 hughes 名义时须
+        # 网关已做根账号门控并显式 approver_authorized，服务层
+        # 直调冒名一律拒绝。
+        if decided_by != "hughes" and not approver_authorized:
             raise ValidationError("审批人只能是 Hughes")
         decided = self.store.decide_request(
             request_id, "approved" if approve else "rejected",
@@ -856,6 +888,8 @@ class PermissionCenterService:
         action: Optional[str], operation_type: Optional[str],
         resource: Optional[str] = None,
         space_id: Optional[str] = None,
+        args: Optional[Dict[str, Any]] = None,
+        actor: Optional[str] = None,
     ) -> Optional[Dict[str, Any]]:
         """消费一条已批准未消费的同类审批（Runtime 重试放行凭据）。
 
@@ -866,10 +900,13 @@ class PermissionCenterService:
         row = self.store.consume_approved_request(
             agent_id, category, action,
             normalize_operation(operation_type or action),
-            resource=resource, space_id=space_id)
+            resource=resource, space_id=space_id,
+            fingerprint=(args_fingerprint(args)
+                         if args is not None else None))
         if row is None:
             return None
-        self._audit("runtime", agent_id, "approval_consumed",
+        self._audit(actor or f"bot:{agent_id}", agent_id,
+                    "approval_consumed",
                     {"request_id": row["request_id"],
                      "operation_type": row["operation_type"],
                      "resource": row.get("resource")})
@@ -881,6 +918,8 @@ class PermissionCenterService:
         action: Optional[str], operation_type: Optional[str],
         kind: str = "tool", resource: Optional[str] = None,
         space_id: Optional[str] = None, lease_seconds: int = 120,
+        args: Optional[Dict[str, Any]] = None,
+        actor: Optional[str] = None,
     ) -> Optional[Dict[str, Any]]:
         """认领已批准批准（占位消费、工具未执行前可 release）。
 
@@ -892,10 +931,13 @@ class PermissionCenterService:
             agent_id, category, action,
             normalize_operation(operation_type or action),
             claim_id=_uuid(), kind=kind, resource=resource,
-            space_id=space_id, lease_seconds=lease_seconds)
+            space_id=space_id, lease_seconds=lease_seconds,
+            fingerprint=(args_fingerprint(args)
+                         if args is not None else None))
         if row is None:
             return None
-        self._audit("runtime", agent_id, "approval_claimed",
+        self._audit(actor or f"bot:{agent_id}", agent_id,
+                    "approval_claimed",
                     {"request_id": row["request_id"],
                      "claim_id": row["claim_id"], "kind": kind,
                      "operation_type": row["operation_type"],
@@ -912,7 +954,8 @@ class PermissionCenterService:
         """补偿 release：批准恢复未消费、重试复用同单。幂等。"""
         done = self.store.release_claims(list(claim_ids or []))
         for claim_id in done:
-            self._audit("runtime", agent_id, "approval_claim_released",
+            self._audit(f"bot:{agent_id}" if agent_id else None,
+                        agent_id, "approval_claim_released",
                         {"claim_id": claim_id, "reason": reason})
         return done
 
@@ -937,12 +980,12 @@ class PermissionCenterService:
             result = {"ok": False, "outcome": "conflict", "states": {}}
         if result["ok"]:
             for claim_id in ids:
-                self._audit("runtime", agent_id,
-                            "approval_claim_finalized",
+                self._audit(f"bot:{agent_id}" if agent_id else None,
+                            agent_id, "approval_claim_finalized",
                             {"claim_id": claim_id})
         elif ids:
-            self._audit("runtime", agent_id,
-                        "approval_claim_finalize_rejected",
+            self._audit(f"bot:{agent_id}" if agent_id else None,
+                        agent_id, "approval_claim_finalize_rejected",
                         {"claim_ids": ids,
                          "outcome": result["outcome"],
                          "states": result.get("states") or {}})
@@ -952,7 +995,8 @@ class PermissionCenterService:
                                  agent_id: Optional[str] = None) -> List[str]:
         done = self.store.complete_claims(list(claim_ids or []))
         for claim_id in done:
-            self._audit("runtime", agent_id, "approval_claim_completed",
+            self._audit(f"bot:{agent_id}" if agent_id else None,
+                        agent_id, "approval_claim_completed",
                         {"claim_id": claim_id})
         return done
 
@@ -966,7 +1010,9 @@ class PermissionCenterService:
         """
         released = self.store.reconcile_expired_claims(limit=limit)
         for claim in released:
-            self._audit("runtime", claim.get("agent_id") or agent_id,
+            _claim_agent = claim.get("agent_id") or agent_id
+            self._audit(f"bot:{_claim_agent}" if _claim_agent else None,
+                        _claim_agent,
                         "approval_claim_reconciled",
                         {"claim_id": claim["claim_id"],
                          "request_id": claim["request_id"],

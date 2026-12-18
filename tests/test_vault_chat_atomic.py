@@ -353,8 +353,11 @@ def test_multi_entry_partial_failure_releases_all(env, monkeypatch):
 def test_duplicate_inflight_reuses_same_singles(env):
     vault_id, tool_id = _approve_both(env)
     # 模拟在途调用已 claim 两单（工具未执行完）
+    # P1 参数绑定：模拟在途 claim 须带同参 gate_args（闸剥
+    # vault_ref 后参数；批A不可 claim B，保险库单另绑条目）
     tool_claim = env["svc"].claim_approved_request(
-        "bot1", "data_management", "read", "payment", kind="tool")
+        "bot1", "data_management", "read", "payment", kind="tool",
+        args={"operation_type": "payment"})
     vault_claim = vault.claim_entry_use(
         env["entry"], "bot1", space_id="space-a",
         verify_agent_space=True)
@@ -378,8 +381,11 @@ def test_duplicate_inflight_reuses_same_singles(env):
 def test_crash_leftover_claims_reconciled_and_reused(env):
     vault_id, tool_id = _approve_both(env)
     # 模拟进程在 claim 后、执行前崩溃：claim 租约已过期
+    # P1 参数绑定：模拟在途 claim 须带同参 gate_args（闸剥
+    # vault_ref 后参数；批A不可 claim B，保险库单另绑条目）
     tool_claim = env["svc"].claim_approved_request(
-        "bot1", "data_management", "read", "payment", kind="tool")
+        "bot1", "data_management", "read", "payment", kind="tool",
+        args={"operation_type": "payment"})
     vault_claim = vault.claim_entry_use(
         env["entry"], "bot1", space_id="space-a",
         verify_agent_space=True)
