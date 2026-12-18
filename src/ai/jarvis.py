@@ -976,6 +976,19 @@ class JarvisAssistant:
             else "task.failed" if status == "error" else "idle.timeout",
             turn=getattr(self, "turn", 0), status=status)
 
+    def _authorized_mcp_tool_ids(self) -> set:
+        """本轮员工+Space 当前能拿到的 MCP tool_id（新鲜读配置）。"""
+        try:
+            from src.mcp_client.bridge import authorized_mcp_tool_ids
+
+            bot_row = getattr(self, "bot_row", None)
+            space_id = (str(bot_row.get("space_id") or "")
+                        if isinstance(bot_row, dict) else None)
+            return authorized_mcp_tool_ids(
+                self._avatar_agent_id(), space_id)
+        except Exception:  # noqa: BLE001 - 授权面故障 fail-closed
+            return set()
+
     def set_allowed_tools(self, tool_ids: Optional[Sequence[str]]) -> None:
         """按 Bot 限制本会话可用工具（P0-6 工具权限）。
 
@@ -992,9 +1005,15 @@ class JarvisAssistant:
         normalized = (
             None if tool_ids is None else {str(item) for item in tool_ids}
         )
-        if normalized == self.allowed_tools:
+        # MCP 授权按本轮员工+Space 现算（工具表跨员工共享缓存）：
+        # 名单没变但 server 被撤销/移出 visible_bots 时，提示闸
+        # 也必须立刻收回工具，不能只看名单变化。
+        mcp_authorized = self._authorized_mcp_tool_ids()
+        if normalized == self.allowed_tools and \
+                mcp_authorized == getattr(self, "_mcp_authorized", None):
             return
         self.allowed_tools = normalized
+        self._mcp_authorized = mcp_authorized
         old_prompt = getattr(self, "_tool_prompt", "")
         current = self.system_prompt
         base = (
@@ -1005,9 +1024,11 @@ class JarvisAssistant:
         allowed_list = [
             tool
             for tool in self._tool_list
-            if normalized is None
-            or tool.name in normalized
-            or tool.tool_id in normalized
+            if (normalized is None
+                or tool.name in normalized
+                or tool.tool_id in normalized)
+            and (not tool.tool_id.startswith("mcp.")
+                 or tool.tool_id in mcp_authorized)
         ]
         new_prompt = build_tool_prompt(allowed_list)
         self._tool_prompt = new_prompt
@@ -1741,6 +1762,17 @@ class JarvisAssistant:
                         "success": False,
                         "status": "forbidden",
                         "error": f"该 Bot 未被授权调用工具: {tool_name}",
+                    }
+                # MCP 授权执行闸（优先7）：按本轮员工+Space 新鲜复核，
+                # 未分配员工拿不到、撤销后下一次调用即拒，不等缓存淘汰。
+                if tool.tool_id.startswith("mcp.") and \
+                        tool.tool_id not in self._authorized_mcp_tool_ids():
+                    return {
+                        "success": False,
+                        "status": "forbidden",
+                        "error": (
+                            f"该员工未被授权使用 MCP 工具: {tool_name}"
+                            "（server 未分配给该员工/Space 或已撤销）"),
                     }
                 # W1 权限中心双轴闸：执行前 evaluate。denied 拦截；
                 # requires_approval 生成审批请求并暂停该操作（不

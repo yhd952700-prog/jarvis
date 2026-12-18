@@ -205,16 +205,18 @@ def drive_files(query: str = Query(default="", max_length=500), page_size: int =
             "message": "Google Drive 还没接通：需 Hughes 提供 Google OAuth "
                        "Client ID/Secret 并用测试账号完成 drive.readonly 授权。",
             "missing": st["missing"]})
-    if bot_id:
-        try:
-            center.assert_bot_can_use("google-drive", bot_id, space_id=eff)
-        except BotNotVisibleError as exc:
-            raise HTTPException(status_code=403, detail={
-                "code": "bot_not_allocated", "message": str(exc)}) from exc
     try:
-        token = center.valid_access_token(
-            "google-drive", actor=context.principal, space_id=eff)
+        # 带 bot_id 走员工入口（visible_bots+Space 校验，撤销即拒）；
+        # 无 bot_id 才是机主手动路径。绝不先 assert 再走 owner 取 token。
+        token = (center.valid_access_token_for_bot(
+                    "google-drive", bot_id, space_id=eff,
+                    actor=context.principal)
+                 if bot_id else center.valid_access_token(
+                    "google-drive", actor=context.principal, space_id=eff))
         files = DriveClient(token).list_files(query=query, page_size=page_size)
+    except BotNotVisibleError as exc:
+        raise HTTPException(status_code=403, detail={
+            "code": "bot_not_allocated", "message": str(exc)}) from exc
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=f"Google Drive 只读失败：{exc}") from exc
     center.record_audit("google-drive", "drive_list_files",

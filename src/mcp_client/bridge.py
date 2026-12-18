@@ -171,6 +171,9 @@ class _LoopRunner:
                     space_id: Optional[str] = None) -> str:
         from src.adapters.mcp.mcp_adapter import MCPAdapter, MCPServerConfig
 
+        from .store import resolve_server_secrets
+
+        server_cfg = resolve_server_secrets(server_cfg, space_id=space_id)
         name = str(server_cfg["name"])
         # 缓存键含配置指纹：同名 server 改了 command/url/env 后
         # 必须换新会话，绝不把调用（含注入的保险库明文）发给旧配置。
@@ -244,18 +247,21 @@ async def discover_server(server_cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
     from src.adapters.mcp.mcp_adapter import MCPAdapter, MCPServerConfig
 
     name = str(server_cfg["name"])
+    from .store import resolve_server_secrets
+
+    cfg = resolve_server_secrets(server_cfg)
     adapter = MCPAdapter()
     adapter.servers[name] = MCPServerConfig(
         name=name,
-        command=server_cfg.get("command", "") or "",
-        args=list(server_cfg.get("args") or []),
-        env=server_cfg.get("env"),
+        command=cfg.get("command", "") or "",
+        args=list(cfg.get("args") or []),
+        env=cfg.get("env"),
         enabled=True,
-        transport=server_cfg.get("transport", "stdio") or "stdio",
-        url=server_cfg.get("url"),
-        headers=server_cfg.get("headers"),
-        auth=server_cfg.get("auth"),
-        timeout=float(server_cfg.get("timeout", 30.0)),
+        transport=cfg.get("transport", "stdio") or "stdio",
+        url=cfg.get("url"),
+        headers=cfg.get("headers"),
+        auth=cfg.get("auth"),
+        timeout=float(cfg.get("timeout", 30.0)),
     )
     try:
         ok = await adapter.connect_server(name)
@@ -279,8 +285,40 @@ async def discover_server(server_cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 
 # ------------------------------------------------------------ 登记
+def fresh_authorized_cfg(server_name: str, agent_id: str = "",
+                         space_id: Optional[str] = None,
+                         snapshot: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """调用前新鲜复核：server 还在、已启用、且该员工/Space 仍被授权。
+
+    撤销（停用/删除/移出 visible_bots/改绑 Space）后下一次调用即拒，
+    不等工具缓存淘汰。返回已解析 vault 引用的配置副本。
+    ``snapshot`` 仅供未落盘的直构工具（注册表登记/测试）兜底：
+    配置文件里查无此 server 时按快照判启用+绑定；聊天面不传
+    snapshot，删除即拒。
+    """
+    from . import store
+
+    cfg = store.get_server(server_name)
+    if cfg is None:
+        if snapshot is None:
+            raise PermissionError(
+                f"MCP server「{server_name}」已被删除，拒绝调用（撤销即失效）。")
+        cfg = snapshot
+    if not cfg.get("enabled"):
+        raise PermissionError(
+            f"MCP server「{server_name}」已停用，拒绝调用（撤销即失效）。")
+    if not store.server_visible_to(cfg, agent_id, space_id):
+        raise PermissionError(
+            f"员工 {agent_id or 'jarvis'} 未被授权使用 MCP server"
+            f"「{server_name}」（不在 visible_bots 名单或 Space 不符），"
+            "拒绝调用（fail-closed）。")
+    return store.resolve_server_secrets(cfg, space_id=space_id)
+
+
 def build_tools(server_cfg: Dict[str, Any], tool_dicts: List[Dict[str, Any]],
-                *, kinds: Optional[set] = None) -> List[Any]:
+                *, kinds: Optional[set] = None, agent_id: str = "",
+                space_id: Optional[str] = None,
+                persisted: bool = False) -> List[Any]:
     """按 V7 清单把发现的工具造成 ToolRegistry 的 Tool（fn 真调外部 server）。"""
     from src.ai.tool_registry import Tool
 
@@ -294,9 +332,32 @@ def build_tools(server_cfg: Dict[str, Any], tool_dicts: List[Dict[str, Any]],
         if not name:
             continue
 
-        def _make_fn(cfg=server_cfg, tool_name=name):
+        def _make_fn(server_name=server, tool_name=name,
+                     agent=agent_id, space=space_id,
+                     snapshot_cfg=server_cfg):
             def fn(**kwargs: Any) -> str:
-                return call_external_tool_sync(cfg, tool_name, dict(kwargs))
+                # 身份透传 + 新鲜复核：配置快照不作授权依据，
+                # 撤销后下一次调用即拒；vault_ref 按员工+Space claim。
+                # 工具表按画像主体缓存跨员工共享，构建时身份只是兜底；
+                # 本轮员工身份以 turn context 为准（执行面真消费）。
+                eff_agent, eff_space = agent, space
+                try:
+                    from src.ai.jarvis import _TURN_CONTEXT
+
+                    assistant = _TURN_CONTEXT.get()
+                    if assistant is not None:
+                        eff_agent = assistant._avatar_agent_id()
+                        bot_row = getattr(assistant, "bot_row", None)
+                        eff_space = (str(bot_row.get("space_id") or "")
+                                     if isinstance(bot_row, dict) else None)
+                except Exception:  # noqa: BLE001 - 无 turn context 用构建身份
+                    pass
+                cfg = fresh_authorized_cfg(
+                    server_name, eff_agent, eff_space,
+                    snapshot=None if persisted else snapshot_cfg)
+                return call_external_tool_sync(
+                    cfg, tool_name, dict(kwargs),
+                    agent_id=eff_agent, space_id=eff_space)
             return fn
 
         tools.append(Tool(
@@ -335,11 +396,16 @@ def register_into_registry(registry: Any, server_cfg: Dict[str, Any],
     return summary
 
 
-def chat_tools_from_discovered(principal: str = "") -> List[Any]:
+def chat_tools_from_discovered(principal: str = "", *, agent_id: str = "",
+                               space_id: Optional[str] = None) -> List[Any]:
     """聊天工具面：只读已启用 server 的发现缓存，只暴露读类工具。
 
     门槛：适配开关开（JARVIS_MCP_ADAPTER_ENABLED）+ server 在配置里 enabled +
-    有发现缓存。任一不满足返回空——空配置冷启不报错、不拖慢聊天。
+    有发现缓存 + 授权主体可见（``server_visible_to``：员工须在
+    visible_bots 名单且 Space 相符；未绑定 server 只有 Jarvis 本体/
+    机主面可见）。``principal`` 为画像主体（审计归因），授权判定认
+    ``agent_id``/``space_id``——员工身份由调用方每轮注入，不从
+    principal 猜。任一不满足返回空——空配置冷启不报错、不拖慢聊天。
     """
     from src.adapters.mcp.mcp_adapter import is_adapter_enabled
 
@@ -356,8 +422,43 @@ def chat_tools_from_discovered(principal: str = "") -> List[Any]:
     for name, cfg in servers.items():
         if not cfg.get("enabled"):
             continue
+        if not store.server_visible_to(cfg, agent_id, space_id):
+            continue
         entry = discovered.get(name) or {}
         tool_dicts = entry.get("tools") or []
         if tool_dicts:
-            tools.extend(build_tools(cfg, tool_dicts, kinds={"read"}))
+            tools.extend(build_tools(cfg, tool_dicts, kinds={"read"},
+                                     agent_id=agent_id, space_id=space_id,
+                                     persisted=True))
     return tools
+
+
+def authorized_mcp_tool_ids(agent_id: str = "",
+                            space_id: Optional[str] = None) -> set:
+    """当前授权主体能拿到的 MCP 读类 tool_id 集合（新鲜读配置）。
+
+    聊天面提示闸/执行闸共用：工具表按画像主体缓存、跨员工共享，
+    授权必须按本轮员工+Space 现算，撤销后下一次调用即不在集合内。
+    配置坏/适配关 = 空集（fail-closed，MCP 工具一律不给）。
+    """
+    from src.adapters.mcp.mcp_adapter import is_adapter_enabled
+
+    if not is_adapter_enabled():
+        return set()
+    from . import store
+
+    try:
+        servers = store.load_servers()
+        discovered = store.load_discovered()
+    except Exception:  # noqa: BLE001 - 配置坏了 MCP 面全关，不拖垮聊天
+        return set()
+    out = set()
+    for cfg in servers:
+        if not cfg.get("enabled"):
+            continue
+        if not store.server_visible_to(cfg, agent_id, space_id):
+            continue
+        for t in (discovered.get(cfg["name"]) or {}).get("tools") or []:
+            if classify_tool(t) == "read" and t.get("name"):
+                out.add(tool_id_for(cfg["name"], str(t["name"])))
+    return out

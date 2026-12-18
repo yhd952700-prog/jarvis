@@ -157,8 +157,15 @@ def run_test_field(center: Any, *, service_id: str, operation: str,
             run["status"] = "completed"
             run["detail"] = "连接状态只读查看完成，未调用外部写接口。"
         elif service_id == "google-drive":
-            token = center.valid_access_token(
-                service_id, actor=actor, space_id=space_id)
+            token = (center.valid_access_token_for_bot(
+
+                        service_id, bot_id, space_id=space_id,
+
+                        actor=actor)
+
+                     if bot_id else center.valid_access_token(
+
+                        service_id, actor=actor, space_id=space_id))
             if drive_client_factory is not None:
                 client = drive_client_factory(token)
             else:
