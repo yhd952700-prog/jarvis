@@ -1028,6 +1028,9 @@ class GatewayService:
         """
         cmd = [
             python,
+            # -u：stdout 是管道时默认块缓冲，启动期 print/警告会攒在子进程
+            # 缓冲区里，抓取日志与失败归因都看不到（seed 路径一直带 -u）。
+            "-u",
             "-c",
             _GATEWAY_BOOTSTRAP,
             "--host",

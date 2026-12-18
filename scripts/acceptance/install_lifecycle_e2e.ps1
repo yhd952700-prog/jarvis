@@ -180,12 +180,31 @@ function Dump-BootLogs([string]$Tag) {
         if (-not (Test-Path -LiteralPath $logDir)) { continue }
         foreach ($f in Get-ChildItem -LiteralPath $logDir -Filter '*.log' -File -ErrorAction SilentlyContinue) {
             Write-Host "--- [$Tag] $($f.FullName) tail ---"
-            try { Get-Content -LiteralPath $f.FullName -Tail 30 -Encoding UTF8 | ForEach-Object { Write-Host $_ } } catch { }
+            try { Get-Content -LiteralPath $f.FullName -Tail 120 -Encoding UTF8 | ForEach-Object { Write-Host $_ } } catch { }
         }
     }
     $procs = Get-Process python,pythonw -ErrorAction SilentlyContinue
     Write-Host "--- [$Tag] python processes: $(@($procs).Count) ---"
-    foreach ($pr in @($procs)) { Write-Host "  pid=$($pr.Id) path=$($pr.Path)" }
+    foreach ($pr in @($procs)) {
+        $cmd = ''
+        try {
+            $cmd = (Get-CimInstance Win32_Process -Filter "ProcessId=$($pr.Id)").CommandLine
+        } catch { }
+        Write-Host "  pid=$($pr.Id) path=$($pr.Path) cpu=$($pr.CPU) cmd=$cmd"
+    }
+    Write-Host "--- [$Tag] listening ports (python pids) ---"
+    try {
+        $pids = @($procs | ForEach-Object { [string]$_.Id })
+        netstat -ano | Select-String 'LISTENING' | ForEach-Object {
+            $line = $_.Line.Trim()
+            foreach ($pp in $pids) { if ($line -match "\s$pp$") { Write-Host "  $line" } }
+        }
+    } catch { }
+    $inst = Join-Path $DataDir 'run\instance.json'
+    if (Test-Path -LiteralPath $inst) {
+        Write-Host "--- [$Tag] instance.json ---"
+        try { Get-Content -LiteralPath $inst -Raw -Encoding UTF8 | Write-Host } catch { }
+    }
 }
 
 function Wait-Health([string]$Base, [int]$TimeoutSec) {
@@ -258,6 +277,8 @@ function Start-ViaShortcut([int]$Port) {
     $savedData = $env:JARVIS_DATA_DIR
     try {
         $env:JARVIS_API_PORT = [string]$Port
+        # 网关启动挂死时每 30s 转储线程栈到 desktop-gateway.log（Dump-BootLogs 读）。
+        $env:JARVIS_BOOT_TRACEBACK_SEC = '30'
         Remove-Item Env:JARVIS_DATA_DIR -ErrorAction SilentlyContinue
         $proc = Start-Process -FilePath $info.target -ArgumentList $info.arguments `
             -WorkingDirectory $info.workingDir -PassThru
@@ -580,7 +601,7 @@ if ((Normalize-Dir $markerAfter) -ine $DataDir) { $problems += "升级后 data-d
 if ($problems.Count -eq 0) {
     $launcher = Start-ViaShortcut $script:Port
     $health = Wait-Health $script:Base $StartupTimeoutSec
-    if (-not $health) { $problems += '升级后 health 未就绪' }
+    if (-not $health) { $problems += '升级后 health 未就绪'; Dump-BootLogs 'L07' }
     elseif (-not (Test-Login $script:Base)) { $problems += '升级后原账号登录失败' }
     Stop-Jarvis $launcher.Id; $launcher = $null
 }
@@ -784,7 +805,7 @@ if ((Normalize-Dir $markerRe) -ine $DataDir) { $problems += "重装后 data-dir.
 if ($problems.Count -eq 0) {
     $launcher = Start-ViaShortcut $script:Port
     $health = Wait-Health $script:Base $StartupTimeoutSec
-    if (-not $health) { $problems += '重装后 health 未就绪' }
+    if (-not $health) { $problems += '重装后 health 未就绪'; Dump-BootLogs 'L12' }
     elseif (-not (Test-Login $script:Base)) { $problems += '重装后原账号登录失败（数据未沿用）' }
     if (-not (Test-Path -LiteralPath $sentinelPath)) { $problems += '重装后哨兵文件丢失' }
     Stop-Jarvis $launcher.Id; $launcher = $null
