@@ -187,7 +187,8 @@ def test_connection_center_ownership_isolation(center, monkeypatch):
     # legacy 条目
     legacy = center.connect_slack(bot_token="xoxb-" + CANARY,
                                   signing_secret=CANARY,
-                                  visible_bots=["bot-a"])
+                                  visible_bots=["bot-a"],
+                                  validator=lambda token: True)
     assert legacy["ownership"] == LEGACY
     # 跨 Space 不可见不可用；legacy 可见且标注
     assert center.get("github", space_id="space-b") is None

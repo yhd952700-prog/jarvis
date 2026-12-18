@@ -21,8 +21,9 @@ from pydantic import BaseModel, Field
 
 from src.company_space import IsolationError
 from src.integrations.connect_apps import (
-    ACCOUNT_STATUSES, TOOL_POLICIES, AccountNotFoundError,
-    ConnectAppsService, RevokedCredentialError,
+    ACCOUNT_STATUS_LABELS, ACCOUNT_STATUSES, TOOL_POLICIES,
+    AccountNotFoundError, ConnectAppsService, RevokedCredentialError,
+    verify_api_key_upstream,
 )
 from src.integrations.connection_center import OAuthStateError
 from .account_context import (
@@ -110,6 +111,7 @@ def summary(space_id: Optional[str] = Query(default=None, max_length=200),
     counts = svc.status_counts(**filters)
     return {"status_counts": counts,
             "statuses": list(ACCOUNT_STATUSES),
+            "status_labels": dict(ACCOUNT_STATUS_LABELS),
             "tool_policies": list(TOOL_POLICIES),
             "total_accounts": sum(counts.values()),
             "needs_attention": sum(
@@ -343,6 +345,23 @@ def authorize(account_id: str, body: AuthorizeIn,
         raise _err(exc) from None
 
 
+def _upstream_probe(account, raw):
+    """真实上游探活（有验证端点的服务）；无能力/无法确认返
+    None，健康检查按本地口径处理，不升格不降级。"""
+    import json as _json
+    try:
+        material = str(_json.loads(raw or "{}").get("access_token") or "")
+    except (TypeError, ValueError):
+        material = raw or ""
+    if not material:
+        return None
+    verdict = verify_api_key_upstream(account["service_id"], material)
+    if verdict is None:
+        return None
+    return (True, "upstream_probe_ok", "") if verdict else (
+        False, "upstream_rejected", "probe_failed")
+
+
 @router.post("/accounts/{account_id}/health-check")
 def health_check(account_id: str,
                  context: AccountContext = Depends(
@@ -350,7 +369,8 @@ def health_check(account_id: str,
     _own_account(context, account_id)
     try:
         return get_service().health_check(
-            account_id, actor=context.principal)
+            account_id, probe=_upstream_probe,
+            actor=context.principal)
     except Exception as exc:
         raise _err(exc) from None
 
@@ -363,7 +383,7 @@ def health_check_all(space_id: Optional[str] = Query(default=None,
                      ) -> Dict[str, Any]:
     filters = _list_filters(context, space_id)
     results = get_service().health_check_all(
-        actor=context.principal, **filters)
+        probe=_upstream_probe, actor=context.principal, **filters)
     return {"results": results, "count": len(results)}
 
 

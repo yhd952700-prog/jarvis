@@ -30,6 +30,17 @@ LEGACY = {"scope": "global_legacy", "space_id": None, "company_id": None,
           "agent_id": None, "isolated": False}
 
 
+
+@pytest.fixture(autouse=True)
+def _fake_upstream_validators(monkeypatch):
+    """假上游验证通过：本文件不测上游校验口径（回归测试锁定），
+    避免假 token 碰真网。"""
+    import src.integrations.connection_center as _cc
+    monkeypatch.setattr(_cc, "_default_slack_validator",
+                        lambda token: True)
+    monkeypatch.setattr(_cc, "_default_wordpress_validator",
+                        lambda u, n, p: True)
+
 @pytest.fixture(autouse=True)
 def _seed(tmp_path, monkeypatch):
     from src.company_space import (

@@ -57,7 +57,9 @@ def svc(tmp_path):
                               vault=InMemoryCredentialVault())
     return ConnectAppsService(
         center, space_validator=_space_validator,
-        agent_in_space=lambda a, s: AGENT_SPACE.get(a) == s)
+        agent_in_space=lambda a, s: AGENT_SPACE.get(a) == s,
+        # 假上游验证通过（真端点校验由新回归测试锁定口径）
+        upstream_verifier=lambda service_id, key: True)
 
 
 def _connected(svc, label="主账号", key="key-aaa", space="space-a",
@@ -70,7 +72,7 @@ def _connected(svc, label="主账号", key="key-aaa", space="space-a",
 
 
 def test_eight_statuses_lifecycle(svc, monkeypatch):
-    assert len(ACCOUNT_STATUSES) == 8
+    assert len(ACCOUNT_STATUSES) == 9  # +saved_unverified 已保存待验证
     account = svc.create_account("github", label="gh",
                                  owner_principal="hughes",
                                  space_id="space-a", company_id="comp-a")
@@ -91,9 +93,16 @@ def test_eight_statuses_lifecycle(svc, monkeypatch):
         probe=lambda a, raw: (False, "upstream_500", "probe_failed"))
     assert degraded["status"] == "degraded"
     assert degraded["health"]["ok"] is False
-    # 恢复
-    ok = svc.health_check(account["account_id"])
+    # 本地健康检查 ok 不升 connected（不冒充上游探活）
+    local = svc.health_check(account["account_id"])
+    assert local["status"] == "degraded"
+    assert local["health"]["scope"] == "local"
+    assert local["health"]["upstream_checked"] is False
+    # 上游 probe 成功才恢复 connected
+    ok = svc.health_check(account["account_id"],
+                          probe=lambda a, raw: (True, "upstream_ok", ""))
     assert ok["status"] == "connected"
+    assert ok["health"]["scope"] == "upstream"
     # disabled / enable
     assert svc.set_disabled(account["account_id"], True)["status"] == \
         "disabled"
@@ -283,8 +292,9 @@ def test_health_exception_center(svc):
     incident = center["open_incidents"][0]
     acked = svc.ack_incident(incident["id"], actor="hughes")
     assert acked["status"] == "acknowledged"
-    # 恢复自动关单
-    svc.health_check(a["account_id"])
+    # 上游 probe 恢复自动关单（本地检查不关单不升格）
+    svc.health_check(a["account_id"],
+                     probe=lambda acc, raw: (True, "upstream_ok", ""))
     assert svc.exception_center()["open_incident_count"] == 0
     # degraded 只读放行、写拒绝
     svc.health_check(b["account_id"],
@@ -306,7 +316,8 @@ def test_restart_persistence(svc, tmp_path):
     center2 = ConnectionCenter(path=svc.path,
                                vault=InMemoryCredentialVault())
     svc2 = ConnectAppsService(center2, space_validator=_space_validator,
-                              agent_in_space=lambda x, s: True)
+                              agent_in_space=lambda x, s: True,
+                              upstream_verifier=lambda sid, k: True)
     assert svc2.get_account(a["account_id"])["status"] == "revoked"
     b = svc2.create_account("notion", label="重启后",
                             owner_principal="hughes", space_id="space-a")
@@ -354,7 +365,7 @@ def test_gateway_endpoints(svc, monkeypatch):
         assert "gw-secret-key" not in r.text  # 员工不读 Token
         r = client.get("/v1/connect-apps/summary")
         assert r.json()["status_counts"]["connected"] == 1
-        assert len(r.json()["statuses"]) == 8
+        assert len(r.json()["statuses"]) == 9
         r = client.get("/v1/connect-apps/exceptions")
         assert r.json()["needs_attention"] == 0
         # 成员：他人账号 404、建全局条目 403

@@ -21,6 +21,7 @@ space_id=None 为 Owner 不限域旧路径。重连/refresh 默认保留归属�
 """
 from __future__ import annotations
 
+import base64
 import json
 import os
 import secrets
@@ -28,12 +29,24 @@ import shutil
 import sqlite3
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
-STATUSES = ("not_connected", "connected", "invalid")
+STATUSES = ("not_connected", "saved_unverified", "connected", "invalid")
+#: 后端状态中文标签（前端只展示）。connected 只能由真实上游验证
+#: 成功置位；凭据已存但未验证一律 saved_unverified。
+STATUS_LABELS = {
+    "not_connected": "未连接",
+    "saved_unverified": "已保存待验证",
+    "connected": "已连接（已验证）",
+    "invalid": "凭证无效",
+    # 聚合投影专用（env 已配置 / MCP 已启用，未做上游探活）
+    "configured_unverified": "已配置未验证",
+    "enabled_unverified": "已启用未验证",
+}
 GOOGLE_VAULT_ID = "connctr/google"
 
 _SCHEMA = """
@@ -159,6 +172,44 @@ def _default_notion_validator(token: str) -> bool:
         )
     )
     return bool(adapter.connect())
+
+
+def _default_wordpress_validator(site_url: str, username: str,
+                                 app_password: str) -> Optional[bool]:
+    """WordPress 实测：GET {site}/wp-json/wp/v2/users/me（Basic
+    应用密码）。True=上游确认，False=401/403 明确拒绝，
+    None=无法确认（网络/非 WP 站点等），只能标已保存待验证。"""
+    base = str(site_url or "").rstrip("/")
+    if not base.startswith(("http://", "https://")):
+        return None
+    cred = base64.b64encode(
+        f"{username}:{app_password}".encode()).decode()
+    req = urllib.request.Request(
+        base + "/wp-json/wp/v2/users/me",
+        headers={"Authorization": f"Basic {cred}"})
+    try:
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            return True if resp.status == 200 else None
+    except urllib.error.HTTPError as exc:
+        return False if exc.code in (401, 403) else None
+    except Exception:
+        return None
+
+
+def _default_slack_validator(bot_token: str) -> Optional[bool]:
+    """Slack 实测：POST auth.test。True/False/None 口径同上。"""
+    req = urllib.request.Request(
+        "https://slack.com/api/auth.test", data=b"",
+        headers={"Authorization": f"Bearer {bot_token}"}, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            if resp.status != 200:
+                return None
+            return bool(json.loads(resp.read(65536) or b"{}").get("ok"))
+    except urllib.error.HTTPError as exc:
+        return False if exc.code in (401, 403) else None
+    except Exception:
+        return None
 
 
 def _default_db_path() -> str:
@@ -351,6 +402,8 @@ class ConnectionCenter:
     def _out(cls, row: sqlite3.Row) -> Dict[str, Any]:
         return {
             "service_id": row["service_id"], "status": row["status"],
+            "status_label": STATUS_LABELS.get(row["status"], row["status"]),
+            "verified": row["status"] == "connected",
             "scopes": json.loads(row["scopes"]),
             # 后端真实 scopes 枚举（q 批选择器真源）：PROVIDERS
             # default_scopes 原样暴露，前端只做子集勾选不发明；
@@ -404,7 +457,11 @@ class ConnectionCenter:
         except (AttributeError, TypeError):
             pass
 
-    def upsert_connected(self, service_id: str, *, scopes: List[str], credential_ref: str, visible_bots: Optional[List[str]] = None, actor: str = "", ownership: Any = _PRESERVE, owners=None) -> Dict[str, Any]:
+    def upsert_connected(self, service_id: str, *, scopes: List[str], credential_ref: str, visible_bots: Optional[List[str]] = None, actor: str = "", ownership: Any = _PRESERVE, owners=None, status: str = "connected") -> Dict[str, Any]:
+        """写入连接条目。默认 connected 仅供已真实验证的路径
+        （OAuth 兑换/上游校验通过）调用；未验证保存必须显式传
+        status="saved_unverified"。"""
+        assert status in ("connected", "saved_unverified"), status
         own = None if ownership is _PRESERVE else _normalize_ownership(ownership)
         if ownership is not _PRESERVE:
             # 显式归属写入：Space 不存在拒绝、零落库（PRESERVE 保留
@@ -417,9 +474,11 @@ class ConnectionCenter:
             if ownership is _PRESERVE and existing is not None:
                 own = self._row_ownership(existing)
             meta = PROVIDERS.get(service_id, {})
-            c.execute("INSERT INTO connections(service_id,status,scopes,credential_ref,visible_bots,connected_at,last_used,display_name,auth_method,updated_at,space_id,company_id,agent_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(service_id) DO UPDATE SET status='connected',scopes=excluded.scopes,credential_ref=excluded.credential_ref,visible_bots=excluded.visible_bots,connected_at=excluded.connected_at,updated_at=excluded.updated_at,env_fallback_revoked=0,space_id=excluded.space_id,company_id=excluded.company_id,agent_id=excluded.agent_id",
-                      (service_id, "connected", json.dumps(scopes), credential_ref, json.dumps(bots), now, None, meta.get("display_name", service_id), meta.get("auth_method", ""), now, (own or {}).get("space_id"), (own or {}).get("company_id"), (own or {}).get("agent_id")))
-            self._audit(c, service_id, "connected", actor,
+            c.execute("INSERT INTO connections(service_id,status,scopes,credential_ref,visible_bots,connected_at,last_used,display_name,auth_method,updated_at,space_id,company_id,agent_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(service_id) DO UPDATE SET status=excluded.status,scopes=excluded.scopes,credential_ref=excluded.credential_ref,visible_bots=excluded.visible_bots,connected_at=excluded.connected_at,updated_at=excluded.updated_at,env_fallback_revoked=0,space_id=excluded.space_id,company_id=excluded.company_id,agent_id=excluded.agent_id",
+                      (service_id, status, json.dumps(scopes), credential_ref, json.dumps(bots), now if status == "connected" else None, None, meta.get("display_name", service_id), meta.get("auth_method", ""), now, (own or {}).get("space_id"), (own or {}).get("company_id"), (own or {}).get("agent_id")))
+            self._audit(c, service_id,
+                        "connected" if status == "connected"
+                        else "credential_saved_unverified", actor,
                         f"ownership_scope={'space' if own else 'global_legacy'}")
         self._vault_sync_ownership(credential_ref, own)
         return self.get(service_id)  # type: ignore[return-value]
@@ -735,13 +794,15 @@ class ConnectionCenter:
             return json.loads(resp.read().decode())
 
     # ---- WordPress：应用密码/站点令牌（复用 wordpress_adapter 口径） ----
-    def connect_wordpress(self, *, site_url: str, username: str, app_password: str, visible_bots: Optional[List[str]] = None, actor: str = "", validator: Optional[Callable[[str, str, str], bool]] = None, space_id: Optional[str] = None, company_id: Optional[str] = None, agent_id: Optional[str] = None, owners=None) -> Dict[str, Any]:
+    def connect_wordpress(self, *, site_url: str, username: str, app_password: str, visible_bots: Optional[List[str]] = None, actor: str = "", validator: Optional[Callable[[str, str, str], Optional[bool]]] = None, space_id: Optional[str] = None, company_id: Optional[str] = None, agent_id: Optional[str] = None, owners=None) -> Dict[str, Any]:
         ownership = _ownership_from_kwargs(space_id, company_id, agent_id, owners=owners)
-        if validator is not None and not validator(site_url, username, app_password):
+        check = validator if validator is not None else _default_wordpress_validator
+        verdict = check(site_url, username, app_password)
+        if verdict is False:
             raise ValueError("WordPress 凭据校验失败（/wp-json/wp/v2/users/me 未通过）")
         vault_id = vault_id_for("wordpress")
         self._vault_set(vault_id, json.dumps({"site_url": site_url, "username": username, "app_password": app_password, "adapter": "WordPressAdapter/BasicAuth-application-password"}), ownership=ownership)
-        return self.upsert_connected("wordpress", scopes=PROVIDERS["wordpress"]["default_scopes"], credential_ref=vault_id, visible_bots=visible_bots, actor=actor, ownership=ownership)
+        return self.upsert_connected("wordpress", scopes=PROVIDERS["wordpress"]["default_scopes"], credential_ref=vault_id, visible_bots=visible_bots, actor=actor, ownership=ownership, status="connected" if verdict is True else "saved_unverified")
 
     # ---- Notion：内部 Integration secret token（API Key 型，不走 OAuth） ----
     def connect_notion(self, *, token: str, visible_bots: Optional[List[str]] = None, actor: str = "", validator: Optional[Callable[[str], bool]] = None, space_id: Optional[str] = None, company_id: Optional[str] = None, agent_id: Optional[str] = None, owners=None) -> Dict[str, Any]:
@@ -766,15 +827,21 @@ class ConnectionCenter:
         return self.upsert_connected("notion", scopes=PROVIDERS["notion"]["default_scopes"], credential_ref=vault_id, visible_bots=visible_bots, actor=actor, ownership=ownership)
     # ---- Slack：Bot Token + Signing Secret（不走 OAuth、不走环境变量） ----
 
-    def connect_slack(self, *, bot_token: str, signing_secret: str, visible_bots: Optional[List[str]] = None, actor: str = "", space_id: Optional[str] = None, company_id: Optional[str] = None, agent_id: Optional[str] = None, owners=None) -> Dict[str, Any]:
+    def connect_slack(self, *, bot_token: str, signing_secret: str, visible_bots: Optional[List[str]] = None, actor: str = "", validator: Optional[Callable[[str], Optional[bool]]] = None, space_id: Optional[str] = None, company_id: Optional[str] = None, agent_id: Optional[str] = None, owners=None) -> Dict[str, Any]:
         ownership = _ownership_from_kwargs(space_id, company_id, agent_id, owners=owners)
         if not bot_token or not bot_token.startswith("xoxb-"):
             raise ValueError("Slack Bot Token 须以 xoxb- 开头（Slack App → OAuth & Permissions → Bot User OAuth Token）")
         if not signing_secret:
             raise ValueError("Slack Signing Secret 不能为空（Slack App → Basic Information → Signing Secret）")
+        # 格式对（xoxb-）不等于已连接：auth.test 真验通过才
+        # connected；明确拒绝不保存；无法确认标已保存待验证。
+        check = validator if validator is not None else _default_slack_validator
+        verdict = check(bot_token)
+        if verdict is False:
+            raise ValueError("Slack Bot Token 上游校验失败（auth.test 未通过），未保存")
         vault_id = vault_id_for("slack")
         self._vault_set(vault_id, json.dumps({"access_token": bot_token, "signing_secret": signing_secret, "adapter": "SlackAdapter/Bearer-bot-token"}), ownership=ownership)
-        return self.upsert_connected("slack", scopes=PROVIDERS["slack"]["default_scopes"], credential_ref=vault_id, visible_bots=visible_bots, actor=actor, ownership=ownership)
+        return self.upsert_connected("slack", scopes=PROVIDERS["slack"]["default_scopes"], credential_ref=vault_id, visible_bots=visible_bots, actor=actor, ownership=ownership, status="connected" if verdict is True else "saved_unverified")
 
     def slack_credentials(self, space_id: Optional[str] = None) -> Optional[Dict[str, str]]:
         """服务端取 Slack 双凭据（Bot Token + Signing Secret）：供网关发消息与
@@ -822,7 +889,11 @@ def aggregate_statuses(center: Optional[ConnectionCenter] = None, *, mcp_path: O
     for item in legacy or []:
         platform = str(item.get("platform") or "")
         # google 家族与中心 google-drive 互认同一凭据链：中心已连接时标注
-        out.append({"service_id": platform, "status": "connected" if item.get("configured") else "not_connected", "source": "integrations", "shared_google_chain": platform in ("gmail", "calendar") and "google-drive" in center_ids, "raw_status": item.get("status"), "ownership": _ownership_view(None),
+        # env 已配置只证明本地有配置，未做上游探活：报
+        # configured_unverified，绝不冒充 connected。
+        legacy_status = ("configured_unverified" if item.get("configured")
+                         else "not_connected")
+        out.append({"service_id": platform, "status": legacy_status, "status_label": STATUS_LABELS[legacy_status], "verified": False, "configured": bool(item.get("configured")), "source": "integrations", "shared_google_chain": platform in ("gmail", "calendar") and "google-drive" in center_ids, "raw_status": item.get("status"), "ownership": _ownership_view(None),
                     # q 批：首次连接（尚无中心行）也要能选 scopes，
                     # 枚举同源 PROVIDERS default_scopes，不发明。
                     "default_scopes": list(PROVIDERS.get(platform, {}).get("default_scopes") or [])})
@@ -834,7 +905,12 @@ def aggregate_statuses(center: Optional[ConnectionCenter] = None, *, mcp_path: O
             servers = [{"name": k, **(v if isinstance(v, dict) else {})} for k, v in servers.items()]
         for srv in servers or []:
             name = str(srv.get("name") or srv.get("id") or "unknown")
-            out.append({"service_id": f"mcp:{name}", "status": "connected" if srv.get("enabled", True) else "not_connected", "source": "mcp_servers_json", "credential_ref": None, "visible_bots": [], "ownership": _ownership_view(None)})
+            # MCP enabled 只证明配置启用，未探活服务器：报
+            # enabled_unverified，真实探活成功前不报 connected。
+            mcp_enabled = bool(srv.get("enabled", True))
+            mcp_status = ("enabled_unverified" if mcp_enabled
+                          else "not_connected")
+            out.append({"service_id": f"mcp:{name}", "status": mcp_status, "status_label": STATUS_LABELS[mcp_status], "verified": False, "enabled": mcp_enabled, "source": "mcp_servers_json", "credential_ref": None, "visible_bots": [], "ownership": _ownership_view(None)})
     except Exception:
         pass
     return out

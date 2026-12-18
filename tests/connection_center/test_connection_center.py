@@ -127,6 +127,10 @@ def test_gateway_router_endpoints(center, monkeypatch):
     # 否则真实依赖会要求 bearer token 而返回 401。
     app.dependency_overrides[require_write_account_principal] = lambda: Ctx()
     monkeypatch.setenv("JARVIS_GITHUB_OAUTH_CLIENT_ID", "stub-client")
+    # 假上游 users/me 通过（真校验口径由回归测试锁定，不碰真网）
+    import src.integrations.connection_center as _cc_mod
+    monkeypatch.setattr(_cc_mod, "_default_wordpress_validator",
+                        lambda u, n, p: True)
     try:
         with TestClient(app) as client:
             r = client.post("/v1/connection-center/wordpress/connect", json={"site_url": "https://example.com", "username": "admin", "app_password": "pw", "visible_bots": ["bot-a"]})
