@@ -16,6 +16,9 @@ from pydantic import BaseModel, Field
 from ..company_space import (SPACE_ADMIN_ROLES, SPACE_ROLES,
                              DuplicateCompanyName, IsolationError,
                              get_company_space_store)
+from ..company_space.member_policy import (
+    MemberPolicyError, validate_company_delete, validate_member_grant,
+    validate_member_removal)
 from .space_guard import require_space_context, space_principals
 from .idempotency import IdempotencyConflict, idempotent_response, run_idempotent
 from ..company_space.email_policy import check_member_email, validate_allowed_domains
@@ -45,6 +48,30 @@ def _idem_409(e):
 
 def _dup_409(e):
     return HTTPException(409, detail={"code": "company_name_exists", "message": "同名公司已存在", "existing_company_id": e.existing_company_id})
+
+
+def _policy_http(e: MemberPolicyError):
+    return HTTPException(e.status, detail={"code": e.code,
+                                           "message": e.message})
+
+
+def _principal_exists(ctx, principal_id: str) -> bool:
+    """加成员验 principal 真实存在（P1 两面收敛）：本人恒存在；
+    其余须是账号树节点或已注册 human 身份。任意字符串不再可加。"""
+    target = str(principal_id or "").strip()
+    if not target:
+        return False
+    if target == ctx.principal:
+        return True
+    try:
+        from ..kernels.identity import (get_identity_manager,
+                                        is_human_identity)
+        manager = get_identity_manager()
+        return (manager.get_account(target) is not None
+                or is_human_identity(
+                    manager.get_identity_by_principal(target)))
+    except Exception:
+        return False
 
 
 def _replayed(status, body, replayed):
@@ -133,8 +160,19 @@ def patch_company(company_id: str, body: CompanyPatch, ctx: AccountContext = Dep
 
 @router.delete("/companies/{company_id}")
 def delete_company(company_id: str, ctx: AccountContext = Depends(require_write_account_principal)):
+    # 删公司仅 owner（P1 两面收敛，与主面删空间只限创建者/根同口径）：
+    # admin 明确 403，非成员/不存在中性 404，root 等效 owner 照常。
+    store = get_company_space_store()
+    comp = store.get_company(company_id, _owners(ctx))
+    if not comp:
+        raise _404()
+    sctx = require_space_context(ctx, comp["space_id"])
     try:
-        ok = get_company_space_store().delete_company(company_id, _owners(ctx))
+        validate_company_delete(sctx.role)
+    except MemberPolicyError as e:
+        raise _policy_http(e)
+    try:
+        ok = store.delete_company(company_id, _owners(ctx))
     except IsolationError as e:
         raise HTTPException(409, detail={"code": "company_has_bots", "message": str(e)})
     if not ok:
@@ -225,9 +263,17 @@ def list_members(space_id: str, ctx: AccountContext = Depends(require_account_pr
 def add_member(space_id: str, body: MemberCreate,
                ctx: AccountContext = Depends(require_write_account_principal),
                idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")) -> Dict[str, Any]:
-    require_space_context(ctx, space_id, SPACE_ADMIN_ROLES)
+    sctx = require_space_context(ctx, space_id, SPACE_ADMIN_ROLES)
     if body.role not in SPACE_ROLES:
         raise HTTPException(422, detail=f"invalid space role: {body.role!r}")
+    # 两面共用校验：principal 须真实存在、role: 保留名拒、授
+    # owner 仅 owner（admin 授 owner 403）。
+    try:
+        validate_member_grant(
+            sctx.role, body.principal_id, body.role,
+            target_exists=_principal_exists(ctx, body.principal_id))
+    except MemberPolicyError as e:
+        raise _policy_http(e)
     store = get_company_space_store()
 
     def _do():
@@ -249,12 +295,20 @@ def add_member(space_id: str, body: MemberCreate,
 @router.patch("/company-spaces/{space_id}/members/{principal_id}")
 def patch_member(space_id: str, principal_id: str, body: MemberPatch,
                  ctx: AccountContext = Depends(require_write_account_principal)):
-    require_space_context(ctx, space_id, SPACE_ADMIN_ROLES)
+    sctx = require_space_context(ctx, space_id, SPACE_ADMIN_ROLES)
     if body.role not in SPACE_ROLES:
         raise HTTPException(422, detail=f"invalid space role: {body.role!r}")
+    store = get_company_space_store()
+    existing = store.get_membership(space_id, principal_id)
     try:
-        m = get_company_space_store().set_member_role(
-            space_id, principal_id, body.role)
+        validate_member_grant(
+            sctx.role, principal_id, body.role,
+            target_exists=existing is not None,
+            existing_role=(existing or {}).get("role"))
+    except MemberPolicyError as e:
+        raise _policy_http(e)
+    try:
+        m = store.set_member_role(space_id, principal_id, body.role)
     except LookupError:
         raise _404()
     except IsolationError as e:
@@ -266,9 +320,17 @@ def patch_member(space_id: str, principal_id: str, body: MemberPatch,
 @router.delete("/company-spaces/{space_id}/members/{principal_id}")
 def remove_member(space_id: str, principal_id: str,
                   ctx: AccountContext = Depends(require_write_account_principal)):
-    require_space_context(ctx, space_id, SPACE_ADMIN_ROLES)
+    sctx = require_space_context(ctx, space_id, SPACE_ADMIN_ROLES)
+    store = get_company_space_store()
+    existing = store.get_membership(space_id, principal_id)
     try:
-        ok = get_company_space_store().remove_member(space_id, principal_id)
+        validate_member_removal(
+            sctx.role, principal_id,
+            existing_role=(existing or {}).get("role"))
+    except MemberPolicyError as e:
+        raise _policy_http(e)
+    try:
+        ok = store.remove_member(space_id, principal_id)
     except IsolationError as e:
         raise HTTPException(409, detail={"code": "last_owner",
                                          "message": str(e)})

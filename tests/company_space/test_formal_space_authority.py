@@ -31,9 +31,10 @@ def test_owner_column_alone_no_longer_grants_visibility(store):
     a = store.create_company("公司A", "boss")
     store.add_member(a["space_id"], "alice", "admin", actor="boss")
     store.add_member(a["space_id"], "carol", "owner", actor="boss")
-    # 另一 owner 在位时创建者可被移出 membership，owner 列不再放行：
+    # 另一 owner 在位时创建者可被移出 membership（移除 owner 仅
+    # owner 执行，P1 收敛后 admin alice 不可），owner 列不再放行：
     # 列表/单查/改名/删公司对 boss 全部不可见（membership 权威）。
-    assert store.remove_member(a["space_id"], "boss", actor="alice")
+    assert store.remove_member(a["space_id"], "boss", actor="carol")
     assert store.list_companies("boss") == []
     assert store.list_spaces(["boss"]) == []
     assert store.get_space(a["space_id"], ["boss"]) is None

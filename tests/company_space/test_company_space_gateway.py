@@ -155,7 +155,9 @@ def test_space_members_api_and_cross_space_denied(client):
     assert r.status_code == 200, r.text
     assert [(m["principal_id"], m["role"]) for m in r.json()["members"]] == [("boss", "owner")]
     assert r.json()["my_role"] == "owner"
-    # 增/改/删成员
+    # 增/改/删成员（加成员须 principal 真实存在：先建 alice 账号）
+    r = client.post("/v1/accounts", json={"principal": "alice"}, headers=h)
+    assert r.status_code == 200, r.text
     r = client.post(f"/v1/company-spaces/{a['space_id']}/members",
                     json={"principal_id": "alice", "role": "viewer"}, headers=h)
     assert r.status_code == 201, r.text

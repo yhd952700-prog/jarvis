@@ -217,6 +217,10 @@ class CompanySpaceStore:
         if not m or m["role"] not in SPACE_ADMIN_ROLES:
             raise IsolationError("space admin role required")
 
+    def _is_space_owner(self, space_id: str, actor: str) -> bool:
+        m = self.get_membership(space_id, actor)
+        return bool(m and m["role"] == "owner")
+
     def add_member(self, space_id: str, principal_id: str,
                    role: str = "member",
                    actor: Optional[str] = None) -> Dict[str, Any]:
@@ -226,12 +230,21 @@ class CompanySpaceStore:
         role = str(role or "").strip()
         if not principal_id:
             raise ValueError("principal_id required")
+        from ..common.principal_names import is_reserved_role_principal
+        if is_reserved_role_principal(principal_id):
+            # role: 前缀为 Casbin 角色主体保留名，绝不作 principal
+            # 落库（命名空间碰撞 P1；存量行靠 principal: 前缀+交集兜底）。
+            raise ValueError("reserved principal: role: prefix")
         if role not in SPACE_ROLES:
             raise ValueError(f"invalid space role: {role!r}")
         if not self.get_space(space_id):
             raise LookupError("company_or_space_not_found")
         if actor is not None:
             self._require_space_admin(space_id, actor)
+            if role == "owner" and not self._is_space_owner(
+                    space_id, actor):
+                raise IsolationError(
+                    "only space owner can grant owner role")
         now = time.time()
         with self._lock:
             try:
@@ -256,6 +269,10 @@ class CompanySpaceStore:
         target = self.get_membership(space_id, principal_id)
         if not target:
             return False
+        if (target["role"] == "owner" and actor is not None
+                and not self._is_space_owner(space_id, actor)):
+            raise IsolationError(
+                "only space owner can remove owner member")
         if target["role"] == "owner":
             n = self._conn.execute(
                 "SELECT COUNT(*) FROM space_memberships "
@@ -280,9 +297,17 @@ class CompanySpaceStore:
             raise ValueError(f"invalid space role: {role!r}")
         if actor is not None:
             self._require_space_admin(space_id, actor)
+            if (role == "owner" and not self._is_space_owner(
+                    space_id, actor)):
+                raise IsolationError(
+                    "only space owner can grant owner role")
         target = self.get_membership(space_id, principal_id)
         if not target:
             raise LookupError("membership not found")
+        if (target["role"] == "owner" and actor is not None
+                and not self._is_space_owner(space_id, actor)):
+            raise IsolationError(
+                "only space owner can change owner member role")
         if target["role"] == "owner" and role != "owner":
             n = self._conn.execute(
                 "SELECT COUNT(*) FROM space_memberships "
@@ -476,11 +501,14 @@ class CompanySpaceStore:
         return self._owners_membership_role(space_id, owners) is not None
 
     def _admin_to_owners(self, owner, space_id, owners):
-        # 改名/删公司等管理写：owners 内有 owner/admin
-        # membership 才可；创建者被移出 membership 后同样不可，
-        # 普通 member/viewer 不可。
+        # 改名等管理写：owners 内有 owner/admin membership 才可；
+        # 创建者被移出 membership 后同样不可，member/viewer 不可。
+        # 删公司更严：仅 owner（见 delete_company，P1 两面收敛）。
         return self._owners_membership_role(
             space_id, owners) in SPACE_ADMIN_ROLES
+
+    def _owner_to_owners(self, space_id, owners):
+        return self._owners_membership_role(space_id, owners) == "owner"
 
     def get_company(self, company_id, owners=None):
         r = self._conn.execute("SELECT c.*,s.space_id,s.name AS space_name FROM companies c JOIN company_spaces s ON s.company_id=c.company_id WHERE c.company_id=?", (company_id,)).fetchone()
@@ -535,10 +563,12 @@ class CompanySpaceStore:
         return self.get_company(company_id, owners)
 
     def delete_company(self, company_id, owners):
+        # 删公司仅 owner（P1 两面收敛：admin 可改名/管普通成员，
+        # 不可删公司；root 子树 owners 含真 owner 时仍可删）。
         comp = self.get_company(company_id, owners)
         if not comp:
             return False
-        if not self._admin_to_owners(comp["owner"], comp["space_id"], owners):
+        if not self._owner_to_owners(comp["space_id"], owners):
             return False
         sid = comp["space_id"]
         n = self._conn.execute("SELECT COUNT(*) FROM bot_bindings WHERE space_id=?", (sid,)).fetchone()[0]

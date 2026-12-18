@@ -304,6 +304,21 @@ def is_reserved_principal(principal: str) -> bool:
     return not normalize_principal(principal).strip()
 
 
+def _reject_reserved_role_principal(principal: str) -> None:
+    """账号创建拒 ``role:`` 前缀名（P1 Casbin 命名空间碰撞）。
+
+    ``role:admin``/``role:owner`` 是 Casbin 角色主体名；账号同名
+    曾可借 g 自匹配以 viewer 过 admin/owner 门。Casbin 侧已加
+    ``principal:`` 前缀+双判交集兜底存量，创建入口再拒新名。
+    调用方须先 normalize_principal（``human:role:x`` 亦命中）。
+    """
+    from src.common.principal_names import is_reserved_role_principal
+    if is_reserved_role_principal(principal):
+        raise _accounts.AccountError(
+            400, "ACCOUNT_PRINCIPAL_INVALID",
+            "账号名无效：role: 前缀为系统保留")
+
+
 def namespace_disjoint(identity: AgentIdentity) -> bool:
     """True iff ``identity``'s id and namespace cannot collide with another's.
 
@@ -1630,6 +1645,7 @@ class IdentityManager:
         principal = normalize_principal(principal).strip()
         if not principal:
             raise _accounts.AccountError(400, "ACCOUNT_PRINCIPAL_INVALID", "账号名无效")
+        _reject_reserved_role_principal(principal)
         with self._lock:
             existing_root = self.account_root()
             if existing_root is not None:
@@ -1762,6 +1778,7 @@ class IdentityManager:
         principal = normalize_principal(principal).strip()
         if not principal:
             raise _accounts.AccountError(400, "ACCOUNT_PRINCIPAL_INVALID", "账号名无效")
+        _reject_reserved_role_principal(principal)
         with self._lock:
             actor_node = self._accounts.get(actor)
             if actor_node is None:
@@ -1869,6 +1886,7 @@ class IdentityManager:
         principal = normalize_principal(principal).strip()
         if not principal:
             raise _accounts.AccountError(400, "ACCOUNT_PRINCIPAL_INVALID", "账号名无效")
+        _reject_reserved_role_principal(principal)
         with self._lock:
             root = self.account_root()
             if root is None:
