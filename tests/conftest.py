@@ -8,10 +8,22 @@ import os
 import sys
 from pathlib import Path
 
+import pytest
+
 # 网关默认关闭 /docs、/openapi.json（它们会暴露完整路由与参数面）。测试需要
 # 读取 live schema 的用例（console 单端口防遮蔽、gzip 反向用例）显式打开，
 # 等同于本地开发开关；生产判定仍会强制关闭（见 get_app 的 http_docs 计算）。
 os.environ.setdefault("JARVIS_HTTP_DOCS", "1")
+
+# 负载 shedding 的 RSS 信号在测试进程里必须关掉（0 = 关该路信号，见
+# src/gateway/load_shed.py 的 max_rss_bytes > 0 判定；in-flight / 队列
+# 两路信号保留）。产品默认阈值 1000MB 与内存看门狗 FLUSH 1000MB /
+# RESTART 1200MB 同口径，对网关进程是有意的；但 pytest 进程跑过上千
+# 用例后 RSS 必然越过 1GB，且滞后恢复线 800MB 永不回落，于是此后
+# 全部 /v1/chat 类请求被 load_shed:rss 503（CI shard 2 实测 27 红的
+# 主族）。测试进程的 RSS 不是网关的 RSS，这个信号在这里只会误伤。
+# test_load_shed 直构 LoadShedder 传显式阈值，不受此默认影响。
+os.environ.setdefault("JARVIS_SHED_MAX_RSS_MB", "0")
 
 # Add src to Python path for test imports
 SRC_PATH = Path(__file__).parent.parent / "src"
@@ -60,6 +72,31 @@ def pytest_runtest_setup(item):
     if item.get_closest_marker("slow"):
         if not item.config.getoption("--run-slow", default=False):
             pytest.skip("need --run-slow option to run")
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_call(item):
+    # 全部 fixture 跑完后核对审计单例绑定路径。竞态实测（CI shard 2
+    # audit_events 缺表两条）：_isolate_audit_store_per_test 先把
+    # AUDIT_DB_PATH 设到 lh_audit_testN 并复位单例，用例自己的 env
+    # fixture 后把路径改到 tmp_path；两步之间后台线程调
+    # get_audit_store() 会把单例绑到 lh 路径，之后审计写全落那边，
+    # 用例读自己 env 路径的库只得到空文件（no such table）。
+    # 这里在 fixture 全部完成、AUDIT_DB_PATH 已是最终值时复位绑错
+    # 路径的单例；此后后台线程再建也只会绑最终路径。
+    declared = (os.environ.get("AUDIT_DB_PATH") or "").strip()
+    if declared:
+        try:
+            import src.kernels.audit as _audit_module
+
+            _store = _audit_module._audit_store
+            if _store is not None and os.path.abspath(
+                str(_store._db_path)
+            ) != os.path.abspath(declared):
+                _audit_module._audit_store = None
+        except Exception:
+            pass
+    yield
 
 
 def pytest_addoption(parser):
