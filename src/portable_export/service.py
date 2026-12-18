@@ -39,7 +39,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from .sentinel import CredentialSentinelError, assert_clean
+from .sentinel import assert_clean
 
 #: 导出格式标识与版本。格式文档：docs/portable-export-format.md。
 FORMAT_NAME = "jarvis.portable-export"

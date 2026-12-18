@@ -805,7 +805,7 @@ def start_listener(
     audio_source: Optional[Iterable[Any]] = None, source_label: str = "mic"
 ) -> bool:
     """启动监听线程（已在跑时不重复起）。audio_source 只给测试注入用。"""
-    global _LISTENER_THREAD
+    global _LISTENER_THREAD, _LISTENER_ERROR
     with _LISTENER_LOCK:
         if _LISTENER_THREAD is not None and _LISTENER_THREAD.is_alive():
             return False

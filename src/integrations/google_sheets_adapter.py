@@ -31,7 +31,7 @@ from .base_adapter import (
     IntegrationError,
     IntegrationStatus,
 )
-from .google_workspace import NotConfiguredError, _env, GOOGLE_ACCESS_TOKEN_ENV
+from .google_workspace import _env, GOOGLE_ACCESS_TOKEN_ENV
 
 SHEETS_BASE = "https://sheets.googleapis.com/v4"
 
