@@ -1,4 +1,5 @@
-from .casbin_shadow import (recent_divergences as casbin_shadow_divergences,
+from .casbin_shadow import (enforce_enabled as casbin_enforce_enabled,
+                            recent_divergences as casbin_shadow_divergences,
                             shadow_stats as casbin_shadow_stats)
 from .store import (
     SPACE_ADMIN_ROLES, SPACE_ROLES, CompanySpaceStore, DuplicateCompanyName,
@@ -12,4 +13,5 @@ __all__ = ["CompanySpaceStore", "DuplicateCompanyName", "IsolationError",
            "_reset_company_space_store", "resolve_bot_space",
            "resolve_space_context", "bot_space_map_if_exists",
            "assert_ownership_space_exists", "company_space_store_if_exists",
-           "casbin_shadow_stats", "casbin_shadow_divergences"]
+           "casbin_shadow_stats", "casbin_shadow_divergences",
+           "casbin_enforce_enabled"]

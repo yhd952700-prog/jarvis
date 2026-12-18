@@ -286,30 +286,40 @@ class CompanySpaceStore:
         """服务端验 membership 构造 SpaceContext：Space 不存在、
         非成员（跨 Space）、角色不足一律 IsolationError 拒绝。
 
-        PyCasbin 影子双跑（casbin_shadow）：现行结果先定版，影子只
-        复算对比并记录差异，绝不改变这里的放行/拒绝（开关
-        JARVIS_CASBIN_SHADOW，默认开）。"""
+        正式判定（2026-12-17 Casbin 切换）：放行/拒绝由 PyCasbin
+        RBAC-with-domains（domain=space_id，policy 由
+        space_memberships 派生、单一权威不双写）定版，旧直判只作
+        差异对比日志。JARVIS_CASBIN_ENFORCE=0 回滚旧直判（Casbin
+        退回影子双跑）。正式判定缺包/异常 fail-closed 拒绝，绝不
+        fail-open。SpaceContext 的 role/company 仍取 membership
+        行；Casbin 放行但无 membership 行（派生关系下不应发生）
+        同样 fail-closed 拒绝。root 等效 owner 例外在网关
+        space_guard.require_space_context、jarvis 本体例外在
+        bind_bot/assert_bot_in_space，均不在本函数、语义不变。"""
         space_id = str(space_id or "").strip()
         principal_id = str(principal_id or "").strip()
         required_roles = tuple(required_roles) if required_roles else None
         sp = self.get_space(space_id) if space_id else None
         m = (self.get_membership(space_id, principal_id)
              if sp and principal_id else None)
-        ctx = None
+        legacy_allow = bool(sp and m) and (
+            not required_roles or m["role"] in required_roles)
+        from .casbin_shadow import CasbinDecisionError, decide_space_access
+        try:
+            allow = decide_space_access(
+                self, space_id, principal_id, required_roles,
+                SPACE_ROLES, legacy_allow)
+        except CasbinDecisionError:
+            raise IsolationError(
+                "space authorization unavailable") from None
+        if allow and sp and m:
+            return SpaceContext(space_id=space_id,
+                                principal_id=principal_id,
+                                role=m["role"],
+                                company_id=sp["company_id"])
         if sp and m:
-            ctx = SpaceContext(space_id=space_id,
-                               principal_id=principal_id,
-                               role=m["role"], company_id=sp["company_id"])
-            if required_roles and not ctx.has_role(*required_roles):
-                ctx = None
-        from .casbin_shadow import shadow_compare
-        shadow_compare(self, space_id, principal_id, required_roles,
-                       ctx is not None, SPACE_ROLES)
-        if ctx is None:
-            if sp and m:
-                raise IsolationError("insufficient space role")
-            raise IsolationError("not a member of this space")
-        return ctx
+            raise IsolationError("insufficient space role")
+        raise IsolationError("not a member of this space")
 
     def space_of_company(self, company_id: str) -> Optional[str]:
         r = self._conn.execute("SELECT space_id FROM company_spaces WHERE company_id=?",(company_id,)).fetchone()
