@@ -282,7 +282,12 @@ async def recovery_scan_local(
             f"interval_seconds must be >= {MIN_RECOVERY_INTERVAL_SECONDS}"
         )
     now = scheduler.now()
+    # 下一 slot 按 max(当前 slot, 本行 slot)+1 派生：本行被提前执行
+    # （时钟回拨/人工提前触发）时，只按 now 派生会与本行同 key 被去重，
+    # 完成后零 pending、链静默死亡至重启 seed（soak 2026-12-17 实证）。
     next_slot = recovery_slot(now, interval) + 1
+    if slot is not None:
+        next_slot = max(next_slot, int(slot) + 1)
     next_run_at = recovery_slot_start(next_slot, interval)
     await _enqueue_recovery_slot(scheduler, next_slot, interval, next_run_at)
     if taskiq_legacy_enabled():
@@ -298,15 +303,35 @@ async def recovery_scan_local(
 
 async def audit_reconciliation_local(
     scheduler: "LocalScheduler",
+    target_date: Optional[str] = None,
     **_: Any,
 ) -> Dict[str, Any]:
-    """跑一次夜对账；先排下一天 03:30 UTC 再干活，失败不断链。"""
+    """跑一次夜对账；先排下一天 03:30 UTC 再干活，失败不断链。
+
+    下一次按 max(下一个 03:30, 本行 target_date 次日 03:30) 派生：
+    本行被提前执行（时钟回拨/人工提前触发/redrive 提前）时，只按
+    now 派生会与本行同 job_key 被去重，完成后零 pending、链静默
+    死亡至重启 seed（soak 2026-12-17 实证）。旧行 payload 无
+    target_date 时退回 now 派生（原行为）。
+    """
     next_run_at = next_audit_reconciliation_run(scheduler.now())
+    if target_date:
+        try:
+            own = datetime.fromisoformat(str(target_date)).date()
+        except ValueError:
+            own = None
+        if own is not None:
+            own_next = datetime(
+                own.year, own.month, own.day,
+                AUDIT_RECONCILIATION_HOUR_UTC, AUDIT_RECONCILIATION_MINUTE_UTC,
+                tzinfo=timezone.utc,
+            ) + timedelta(days=1)
+            next_run_at = max(next_run_at, own_next)
     await scheduler.enqueue_async(
         AUDIT_RECONCILIATION_JOB,
         run_at=next_run_at,
         job_key=audit_reconciliation_job_key(next_run_at),
-        payload={},
+        payload={"target_date": next_run_at.date().isoformat()},
         reentrant=True,
         space_id=None,
     )
@@ -329,8 +354,11 @@ def register_system_jobs(scheduler: "LocalScheduler") -> List[str]:
             scheduler, interval_seconds=interval_seconds, slot=slot, **payload
         )
 
-    async def _audit(**payload: Any) -> Dict[str, Any]:
-        return await audit_reconciliation_local(scheduler, **payload)
+    async def _audit(target_date: Optional[str] = None,
+                     **payload: Any) -> Dict[str, Any]:
+        return await audit_reconciliation_local(
+            scheduler, target_date=target_date, **payload
+        )
 
     # 同名作业默认串行（concurrency_key=job_name），不会自己跟自己重叠。
     scheduler.register(RECOVERY_SCAN_JOB, _recovery, reentrant=True)
@@ -363,7 +391,7 @@ def seed_system_jobs(scheduler: "LocalScheduler") -> List[int]:
         AUDIT_RECONCILIATION_JOB,
         run_at=audit_run_at,
         job_key=audit_reconciliation_job_key(audit_run_at),
-        payload={},
+        payload={"target_date": audit_run_at.date().isoformat()},
         reentrant=True,
         space_id=None,
     )
