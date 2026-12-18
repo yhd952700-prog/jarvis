@@ -82,8 +82,37 @@ _MAX_DOWNLOAD_BYTES = 200_000_000
 _MAX_CONTENT_SEARCH_BYTES = 1_000_000
 
 #: 列表页不展示的运行期存储文件（数据库与其临时文件）：搜索同样不返回，
-#: 与列表口径一致，不让用户在搜索里翻到数据库文件。
-_STORAGE_ARTIFACT_RE = re.compile(r"(?:\.db|\.sqlite|\.sqlite3)(?:-shm|-wal)?$", re.IGNORECASE)
+#: 与列表口径一致，不让用户在搜索里翻到数据库文件。上传/预览/下载/
+#: 改名/删除对这类文件本就全区拒绝（产品已判定它不是用户文件），
+#: 列表全区过滤只是补齐同一口径，不在 Space 区留点开即 404 的死条目。
+_STORAGE_ARTIFACT_RE = re.compile(
+    r"(?:\.db|\.sqlite|\.sqlite3)(?:-shm|-wal|-journal)?$", re.IGNORECASE)
+
+#: 工作区根一级的内部状态/密钥文件名：运行期 store（``workspace=True``）
+#: 把员工名册/预算/自动挑选/纠正规则/规划状态等写在工作区根，密钥与
+#: 受保护配置名与 ``src/security/protected_paths.py`` 清单同口径。
+#: 只在根一级过滤：同名文件出现在 Space 共享/私有区、旧账号区或公共区
+#: 子目录时是用户/Bot 自放内容（上传/预览本就允许），过滤即误杀；
+#: 旧账号区与 Space 私有区迁移回退合并列举，只滤一处还会同文件两路径
+#: 一隐一显。``jarvis_*`` 含改名前 ``liuhao_*`` 旧名，匹配时剥前导点
+#: （隐藏旧默认 ``.jarvis_employees.json`` 等同名处理）。
+_INTERNAL_ROOT_NAMES = frozenset({
+    # 运行期状态（workspace=True 落工作区根）
+    "jarvis_employees.json", "liuhao_employees.json",
+    "jarvis_employee_budgets.json", "liuhao_employee_budgets.json",
+    "jarvis_auto_pick_settings.json", "liuhao_auto_pick_settings.json",
+    "jarvis_correction_rules.json", "liuhao_correction_rules.json",
+    "planner_state.json",
+    # 密钥/受保护配置（protected_paths / host_command / backup 同口径）
+    "audit_chain.key", "auth_secrets.json", "master.key", "master.kek",
+    "integrity.key", "model_config.key", "authority_mode.json",
+    "host_command_confirm.json", "host_command_allowlist.json",
+    "models.json",
+})
+
+
+def _is_internal_root_name(name: str) -> bool:
+    return name.lstrip(".").lower() in _INTERNAL_ROOT_NAMES
 
 
 def _trash_root() -> str:
@@ -530,6 +559,8 @@ def list_files(
     ``path=spaces`` 只列服务端推导的本人 Space；``spaces/<sid>``
     列 shared/accounts 两区；跨 Space 猜 ID 一律中性 404。
     物理空间尚不存在时得到空列表（还没产出文件），不是 500。
+    运行期存储文件（``*.db`` 等）全区不下发；工作区根一级另不下发
+    内部状态/密钥名与 ``.data``（用户区同名文件不受影响）。
     """
     route = _route(context, account, path)
     owner, mode, rel = route.owner, route.mode, route.inner
@@ -602,9 +633,14 @@ def list_files(
         for name in names:
             if name in seen:
                 continue
-            # 根视角列工作区根不下发运行期 .data；列 accounts 只见子树内
-            # 账号；列 Space accounts 只见本人/子树成员，不枚举他人私有区。
-            if mode == "all" and not rel and name == ".data":
+            # 运行期存储文件全区不下发（与搜索/预览/下载同口径）；
+            # 根视角列工作区根另不下发运行期 .data 与根一级内部状态/
+            # 密钥名；列 accounts 只见子树内账号；列 Space accounts
+            # 只见本人/子树成员，不枚举他人私有区。
+            if _STORAGE_ARTIFACT_RE.search(name):
+                continue
+            if mode == "all" and not rel and (
+                    name == ".data" or _is_internal_root_name(name)):
                 continue
             if mode == "all" and rel == "accounts" \
                     and not context.can_read(name):
@@ -670,6 +706,9 @@ def _search_workspace_files(
             child_rel = d if rel_dir == "." else f"{rel_dir}/{d}"
             if mode == "all" and child_rel == ".data":
                 continue
+            if mode == "all" and rel_dir == "." \
+                    and _is_internal_root_name(d):
+                continue
             if (
                 mode == "all"
                 and context is not None
@@ -696,6 +735,12 @@ def _search_workspace_files(
         names = sorted(dirnames) + sorted(filenames)
         for name in names:
             if _STORAGE_ARTIFACT_RE.search(name):
+                continue
+            # 根全盘搜索不暴露工作区根一级内部状态/密钥名（与根列表
+            # 同口径，含内容片段）；accounts/spaces 子树与公共区子目录
+            # 里的同名用户文件照常可搜。
+            if mode == "all" and rel_dir == "." \
+                    and _is_internal_root_name(name):
                 continue
             abs_child = os.path.join(dirpath, name)
             # 符号链接指向空间外时不读内容、不报条目（realpath 包含校验）。
@@ -843,7 +888,8 @@ def search_files(
 
     范围由服务端推导：本人私有区 + 所属 Space 共享区；跨 Space
     内容不进结果（剪枝在 walk 层，非结果过滤）。内容搜索只读 1MB
-    以下 UTF-8 文本；数据库等运行期存储不返回；上限 200 条。
+    以下 UTF-8 文本；数据库等运行期存储不返回，工作区根一级内部
+    状态/密钥名同样不返回（用户区同名文件照常可搜）；上限 200 条。
     """
     needle = q.strip().lower()
     if not needle:
