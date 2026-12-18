@@ -91,7 +91,7 @@ def test_current_version_passes():
     # 合法当前版本（取真源 APP_VERSION）在各版本字段出现都应通过；
     # 不写死字面量，升版时本测试自动跟随。
     version = brand_guard.app_version()
-    assert version == "2.0.0"
+    assert version == "2.0.1"
     assert brand_guard._check_forbidden(
         "openapi.yaml", f"info:\n  version: {version}\n"
     ) == []

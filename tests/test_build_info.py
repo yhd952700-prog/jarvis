@@ -132,12 +132,13 @@ def test_stamp_manifest_verify_and_tamper(tmp_path):
 
 def test_runtime_build_info_file_env_unknown_and_mismatch(tmp_path, monkeypatch):
     from src import build_info as runtime
+    from src.version import APP_VERSION
 
     info_file = tmp_path / "build-info.json"
     info_file.write_text(
         json.dumps(
             {
-                "version": "2.0.0",
+                "version": APP_VERSION,
                 "commit": "a" * 40,
                 "build_time": "2026-12-18T00:00:00Z",
                 "branch": "integration/jarvis-2.0",
@@ -152,7 +153,7 @@ def test_runtime_build_info_file_env_unknown_and_mismatch(tmp_path, monkeypatch)
 
     info_file.write_text(json.dumps({"version": "0.1.0", "commit": "b" * 40}))
     info = runtime.build_info(refresh=True)
-    assert info["version"] == "2.0.0" and info["version_mismatch"] == "0.1.0"
+    assert info["version"] == APP_VERSION and info["version_mismatch"] == "0.1.0"
 
     monkeypatch.setenv("JARVIS_BUILD_INFO_FILE", str(tmp_path / "missing.json"))
     monkeypatch.delenv("JARVIS_BUILD_COMMIT", raising=False)
