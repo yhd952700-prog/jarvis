@@ -718,7 +718,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
      liveCapable=true 的功能仅在 live 模式为「真」，其余恒为演示/本地；
      后续模块接回真后端时只改此注册表，徽标与 featureState 自动跟随。 */
   var features = {
-    employees: { liveCapable: true, label: "员工列表/创建" },
+    employees: { liveCapable: true, label: "员工列表/创建/编辑" },
     chat: { liveCapable: true, label: "聊天" },
     history: { liveCapable: true, label: "聊天历史" },
     models: { liveCapable: false, label: "模型连接" },
@@ -726,7 +726,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     budget: { liveCapable: false, label: "用量预算" },
     permissions: { liveCapable: false, label: "权限" },
     approvals: { liveCapable: false, label: "审批" },
-    archive: { liveCapable: false, label: "归档/暂停/删除" },
+    archive: { liveCapable: true, label: "归档/暂停/删除" },
     living: { liveCapable: false, label: "Living 状态" }
   };
   var mode = { live: false, reason: "init", standalone: !!window.__JARVIS_STANDALONE__ };
@@ -1007,6 +1007,8 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
       approval: "后端未提供（待权限中心接入）",
       perm: "后端未提供（待权限中心接入）",
       paused: paused,
+      archived: bot.archived === true || bot.archived === 1,
+      updatedAt: bot.updated_at ? String(bot.updated_at) : "",
       status: status,
       sessionId: "workbench-" + String(bot.id),
       prebuilt: bot.prebuilt === true,
@@ -1034,16 +1036,16 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
   /* ② 员工列表：GET /v1/workbench/bots → {bots,count}
      预建贾维斯 Bot（prebuilt）不是员工：单独记 ID 供聊天会话用，不进列表。 */
   function listEmployees() {
-    return request("/v1/workbench/bots").then(function (data) {
+    return request("/v1/workbench/bots?include_archived=true").then(function (data) {
       var bots = (data && Array.isArray(data.bots)) ? data.bots : [];
-      var employees = [];
+      var employees = [], archived = [];
       bots.forEach(function (bot) {
         var e = mapBot(bot);
         if (!e) return;
         if (e.prebuilt) { jarvisBotId = e.id; return; }
-        employees.push(e);
+        (e.archived ? archived : employees).push(e);
       });
-      return { employees: employees, jarvisBotId: jarvisBotId, count: employees.length };
+      return { employees: employees, archived: archived, jarvisBotId: jarvisBotId, count: employees.length };
     });
   }
 
@@ -1204,6 +1206,44 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     });
   }
 
+  /* ⑦ 员工生命周期：PATCH 编辑（expected_updated_at 乐观并发）/
+     POST archive{confirm,data_handling:retain}/restore / DELETE 删除 /
+     POST /api/v2/agents/{id}/pause|resume。失败诚实上抛，不本地假成功。 */
+  function updateEmployee(id, form, expectedUpdatedAt) {
+    var scope = ["private", "department", "global"].indexOf(form.memoryScope) >= 0 ? form.memoryScope : "private";
+    var body = {
+      name: String(form.name || ""), job: String(form.role || ""),
+      idea: String(form.desc || ""), direction: String(form.desc || ""),
+      model_id: extractModelId(form.model), avatar_id: form.avatar_id || null,
+      parent_agent_id: (form.parentAgentId && form.parentAgentId !== "jarvis") ? String(form.parentAgentId) : null,
+      department: String(form.dept || ""), fallback_model_id: extractModelId(form.backupModel),
+      memory_scope: scope, provider_id: String(form.providerId || "").trim() || null,
+      company_id: form.companyId ? String(form.companyId) : "",
+      space_id: form.spaceId ? String(form.spaceId) : ""
+    };
+    if (expectedUpdatedAt) body.expected_updated_at = String(expectedUpdatedAt);
+    return request("/v1/workbench/bots/" + encodeURIComponent(id), { method: "PATCH", body: body })
+      .then(function (data) { var e = mapBot(data && data.bot);
+        if (!e) throw err("bad_response", "后端编辑响应缺少员工记录"); return e; });
+  }
+  function archiveEmployee(id) {
+    return request("/v1/workbench/bots/" + encodeURIComponent(id) + "/archive",
+      { method: "POST", body: { confirm: true, data_handling: "retain" } })
+      .then(function (data) { return mapBot(data && data.bot); });
+  }
+  function restoreEmployee(id) {
+    return request("/v1/workbench/bots/" + encodeURIComponent(id) + "/restore", { method: "POST", body: {} })
+      .then(function (data) { return mapBot(data && data.bot); });
+  }
+  function deleteEmployee(id) {
+    return request("/v1/workbench/bots/" + encodeURIComponent(id), { method: "DELETE" })
+      .then(function () { return true; });
+  }
+  function setEmployeePaused(id, paused) {
+    return request("/api/v2/agents/" + encodeURIComponent(id) + (paused ? "/pause" : "/resume"),
+      { method: "POST", body: {} }).then(function () { return paused; });
+  }
+
   window.JarvisAdapter = {
     live: live,
     standalone: standalone,
@@ -1221,7 +1261,12 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     chatStream: chatStream,
     sessionIdFor: sessionIdFor,
     listCompanies: listCompanies,
-    createCompany: createCompany
+    createCompany: createCompany,
+    updateEmployee: updateEmployee,
+    archiveEmployee: archiveEmployee,
+    restoreEmployee: restoreEmployee,
+    deleteEmployee: deleteEmployee,
+    setEmployeePaused: setEmployeePaused
   };
 })();
 
@@ -1401,7 +1446,7 @@ function renderOrg(){const w=$("#orgWrap");if(!state.employees.length){w.innerHT
  <div class="kids">${roots.map(tree).join("")}</div></div>
  <div class="cards" style="margin:var(--sp-8) auto 0"><div class="card"><div class="k">你的员工</div><div class="big">${state.employees.length} 位</div><p>${[...new Set(state.employees.map(e=>e.dept))].join(" · ")}</p></div>
  <div class="card"><div class="k">已暂停</div><div class="big">${state.employees.filter(e=>e.paused).length} 位</div><p>暂停不删除资料与记录</p></div>
- <div class="card"><div class="k">已归档</div><div class="big">${state.archived.length} 位</div><p>归档员工不在列表与组织图中</p></div></div>`}
+ <div class="card"><div class="k">已归档</div><div class="big">${state.archived.length} 位</div><p>归档员工不在列表与组织图中，记录保留</p>${state.archived.map(e=>`<p>${esc(e.name)} <button class="chip" onclick="restoreEmp('${e.id}')">恢复</button></p>`).join("")}</div></div>`}
 function now(){const d=new Date();return String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0")}
 function sendCore(t){if(LIVE){liveSend(t);return}const agentId=sel;const e0=agentId==="jarvis"?null:emp(agentId);
  const sessionId=e0?e0.sessionId:"sess-jarvis";const requestId="req-"+uuid();
@@ -1670,26 +1715,34 @@ function confirmCreate(){if(__creating)return;const f=readForm();if(!f.name){toa
  closeModal();sel=e.id;show("chat");if(document.body.classList.contains("mobile"))phShow("detail");renderAll();toast(`已创建员工「${e.name}」（原型本地保存，未写入后端），已进入它的独立聊天`);setTimeout(()=>notifyBot(e,"completed","已就绪，等待你的第一个任务。"),600)}catch(err){createInlineErr("创建失败："+(err&&err.message||err)+"。可修改后重试。")}finally{createSetBusy(false)}}
 function openEdit(id){const e=emp(id);if(!e)return;editing=id;draft={...e,avatar_id:e.avatar_id||(e.custom_avatar?null:recommendAvatar(e.role,e.desc)),custom_avatar:e.custom_avatar||null,avRecommended:null};delete draft.avatar;
  draftForm("员工详情 · "+e.name,"名称、职责与头像在上面；部门、模型与权限在高级设置里，保存后列表与组织架构同步更新。","保存修改","saveEdit()",false)}
-function saveEdit(){if(LIVE){toast("live 模式暂未接入编辑保存，未写入后端");closeModal();return}const e=emp(editing);if(!e)return;const f=readForm();if(!f.name||!f.desc){toast("名称和职责不能为空");return}
+function saveEdit(){if(LIVE){const _e=emp(editing);if(!_e)return;const _f=readForm();if(!_f.name||!_f.desc){toast("名称和职责不能为空");return}
+ if(_f.companyNewName){toast("编辑时新建公司请先在空间页建好再选");return}
+ if(_f.companyId&&window.JarvisClean&&JarvisClean.space)_f.spaceId=JarvisClean.space.spaceIdOf(_f.companyId);
+ JarvisAdapter.updateEmployee(_e.id,_f,_e.updatedAt).then(function(ne){const i=state.employees.findIndex(x=>x.id===ne.id);if(i>=0)state.employees[i]={...state.employees[i],...ne};if(window.joinCompany)window.joinCompany(ne.id,ne.companyId||"");closeModal();renderAll();toast("已保存到后端，列表与组织架构已同步")}).catch(function(err){toast("保存失败，未写入后端："+JarvisAdapter.errorText(err))});return}const e=emp(editing);if(!e)return;const f=readForm();if(!f.name||!f.desc){toast("名称和职责不能为空");return}
  const _bd=e.birthday,_ps=e.personality,_pd=e.personalityDesc;Object.assign(e,f);if(_bd)e.birthday=_bd;if(_ps&&_ps.length){e.personality=_ps;e.personalityDesc=_pd}delete e.avatar; /* avatar_id contract; parentAgentId immutable-id based: rename never breaks org relations */
  if(window.joinCompany)window.joinCompany(e.id,e.companyId||"");closeModal();renderAll();toast("已保存，列表与组织架构已同步")}
-function togglePause(id){if(LIVE){toast("live 模式暂未接入暂停/恢复，未写入后端");return}const e=emp(id);if(!e)return;e.paused=!e.paused;e.status=e.paused?"paused":"idle";renderAll();toast(e.paused?`已暂停「${e.name}」，资料与记录保留`:`「${e.name}」已恢复工作`)}
-function archiveEmp(id){if(LIVE){toast("live 模式暂未接入归档，未写入后端");return}const e=emp(id);if(!e)return;
+function togglePause(id){if(LIVE){const _e=emp(id);if(!_e)return;JarvisAdapter.setEmployeePaused(id,!_e.paused).then(function(p){_e.paused=p;_e.status=p?"paused":"idle";renderAll();toast(p?`已暂停「${_e.name}」（后端已记录）`:`「${_e.name}」已恢复工作（后端已记录）`)}).catch(function(err){toast("暂停/恢复失败："+JarvisAdapter.errorText(err))});return}const e=emp(id);if(!e)return;e.paused=!e.paused;e.status=e.paused?"paused":"idle";renderAll();toast(e.paused?`已暂停「${e.name}」，资料与记录保留`:`「${e.name}」已恢复工作`)}
+function archiveEmp(id){const e=emp(id)||state.archived.find(x=>x.id===id);if(!e)return;
  $("#modal").innerHTML=`<img class="egg" src="${EGG}" alt=""><h3>归档员工「${esc(e.name)}」？</h3>
- <p>归档后它会从员工列表和组织架构中移除。它的聊天记录、记忆与任务数据在原型中保留在本机，不会直接清除；正式版删除前会再次向你确认数据处理方式。</p>
+ <p>归档后它会从员工列表和组织架构中移除。聊天记录、记忆与绑定全部保留，可随时恢复，不会清除数据。</p>
  <button class="btn-p" style="background:var(--red)" onclick="doArchive('${e.id}')">确认归档</button>
  <button class="btn-g" onclick="closeModal()">取消</button>`;
  $("#scrim").classList.add("on")}
-function doArchive(id){const i=state.employees.findIndex(e=>e.id===id);if(i<0)return;
+function doArchive(id){if(LIVE){JarvisAdapter.archiveEmployee(id).then(function(ne){const i=state.employees.findIndex(e=>e.id===id);if(i>=0){const[e]=state.employees.splice(i,1);state.archived.push(ne||e)}if(sel===id)sel="jarvis";closeModal();renderAll();toast("已归档（后端已记录），记录保留可恢复")}).catch(function(err){toast("归档失败："+JarvisAdapter.errorText(err))});return}
+ const i=state.employees.findIndex(e=>e.id===id);if(i<0)return;
  const[e]=state.employees.splice(i,1);state.archived.push(e);if(sel===id)sel="jarvis";
  closeModal();renderAll();toast(`已归档「${e.name}」，记录保留未清除`)}
-function deleteEmp(id){if(LIVE){toast("live 模式暂未接入删除，未写入后端");return}const e=emp(id);if(!e)return;
+function restoreEmp(id){const i=state.archived.findIndex(e=>e.id===id);if(i<0)return;
+ if(LIVE){JarvisAdapter.restoreEmployee(id).then(function(ne){const[e]=state.archived.splice(i,1);state.employees.push(ne||e);renderAll();toast("已恢复（后端已记录）")}).catch(function(err){toast("恢复失败："+JarvisAdapter.errorText(err))});return}
+ const[e]=state.archived.splice(i,1);state.employees.push(e);renderAll();toast(`已恢复「${e.name}」（原型本地）`)}
+function deleteEmp(id){const e=emp(id)||state.archived.find(x=>x.id===id);if(!e)return;
  $("#modal").innerHTML=`<img class="egg" src="${EGG}" alt=""><h3>删除员工「${esc(e.name)}」？</h3>
- <p>删除后该员工及其聊天记录将从本机移除，无法恢复。如只想暂时停用，请改用归档。</p>
+ <p>删除后该员工将被永久移除，无法恢复。如只想暂时停用，请改用归档（保留记录可恢复）。</p>
  <button class="btn-p" style="background:var(--red)" onclick="doDelete('${e.id}')">确认删除</button>
  <button class="btn-g" onclick="closeModal()">取消</button>`;
  $("#scrim").classList.add("on")}
-function doDelete(id){const i=state.employees.findIndex(e=>e.id===id);if(i<0)return;
+function doDelete(id){if(LIVE){JarvisAdapter.deleteEmployee(id).then(function(){state.employees=state.employees.filter(e=>e.id!==id);state.archived=state.archived.filter(e=>e.id!==id);delete state.chats[id];if(sel===id)sel="jarvis";closeModal();renderAll();toast("已删除（后端已记录）")}).catch(function(err){toast("删除失败："+JarvisAdapter.errorText(err))});return}
+ const i=state.employees.findIndex(e=>e.id===id);if(i<0)return;
  const[e]=state.employees.splice(i,1);delete state.chats[id];if(sel===id)sel="jarvis";
  closeModal();renderAll();toast(`已删除「${e.name}」`)}
 /* ===== live 适配钩子实现（页面只调 JarvisAdapter，不直接发请求） ===== */
@@ -1698,7 +1751,7 @@ function liveBanner(cls,text,retry){const b=$("#liveBanner");b.className="on "+c
  document.querySelectorAll(".foot-note").forEach(el=>el.textContent=cls==="ok"?"live 模式 · 员工与聊天已接真实后端；连接模型面板仍为原型模拟":"live 模式 · 尚未连接真实后端，不显示假数据")}
 async function liveBoot(){liveBanner("","正在连接真实后端…",false);
  try{await JarvisAdapter.connect();const r=await JarvisAdapter.listEmployees();
-  state.employees=r.employees;state.archived=[];
+  state.employees=r.employees;state.archived=r.archived||[];
   for(const e of r.employees)if(e.lastMessage&&!state.chats[e.id])state.chats[e.id]=[{from:e.lastMessage.role==="user"?"me":e.id,text:e.lastMessage.text,time:""}];
   if(sel!=="jarvis"&&!emp(sel))sel="jarvis";
   const info=JarvisAdapter.sessionInfo();

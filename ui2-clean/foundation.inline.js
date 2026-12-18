@@ -312,7 +312,7 @@
      liveCapable=true 的功能仅在 live 模式为「真」，其余恒为演示/本地；
      后续模块接回真后端时只改此注册表，徽标与 featureState 自动跟随。 */
   var features = {
-    employees: { liveCapable: true, label: "员工列表/创建" },
+    employees: { liveCapable: true, label: "员工列表/创建/编辑" },
     chat: { liveCapable: true, label: "聊天" },
     history: { liveCapable: true, label: "聊天历史" },
     models: { liveCapable: false, label: "模型连接" },
@@ -320,7 +320,7 @@
     budget: { liveCapable: false, label: "用量预算" },
     permissions: { liveCapable: false, label: "权限" },
     approvals: { liveCapable: false, label: "审批" },
-    archive: { liveCapable: false, label: "归档/暂停/删除" },
+    archive: { liveCapable: true, label: "归档/暂停/删除" },
     living: { liveCapable: false, label: "Living 状态" }
   };
   var mode = { live: false, reason: "init", standalone: !!window.__JARVIS_STANDALONE__ };
