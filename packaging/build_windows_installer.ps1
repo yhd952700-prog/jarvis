@@ -163,6 +163,23 @@ if ($LASTEXITCODE -ne 0) {
     throw "构建中止：工具链自检未通过（见上）。按提示补齐/重装后重试。"
 }
 
+# ------------------------------------------------------- 0.2 构建一致性闸
+# 防旧产物混入：HEAD/工作区干净度/ui2 资产/单文件 md5 任一不过即停。
+# 开发构建确需脏树时显式 JARVIS_BUILD_ALLOW_DIRTY=1（dirty 如实入包）。
+Write-Step "构建一致性闸（packaging/build_info.py preflight）"
+$preflightArgs = @((Join-Path $PSScriptRoot "build_info.py"), "preflight", "--repo", $Root)
+if ($env:JARVIS_BUILD_ALLOW_DIRTY -eq "1") { $preflightArgs += "--allow-dirty" }
+$prevEap = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+$preflightText = (& $Python @preflightArgs 2>&1 | Out-String)
+$preflightExit = $LASTEXITCODE; $ErrorActionPreference = $prevEap
+if ($preflightExit -ne 0) {
+    Write-Host $preflightText.TrimEnd()
+    throw "构建中止：一致性闸未通过（见上）。修复后重试，拒绝带病出包。"
+}
+$BuildPreflight = $preflightText | ConvertFrom-Json
+Write-Host ("  Build Version={0} Commit={1} Branch={2} Dirty={3}" -f $BuildPreflight.version, $BuildPreflight.commit, $BuildPreflight.branch, $BuildPreflight.dirty)
+Write-Host ("  单文件现算 md5={0}" -f $BuildPreflight.single_file_md5)
+
 # ---------------------------------------------------------------- 1. 前端
 # 默认口径：正典 dist（仓库根 console\）原样入包，只验在位，不构建。
 # stage_payload 会把正典指纹写进 payload 的来源记录，打包端逐字节验锚。
@@ -213,7 +230,7 @@ Write-Step "组装 payload（源码 + 配置 + 驾驶舱 + 离线运行时）"
 if ($LASTEXITCODE -ne 0) { throw "payload 组装失败（exit $LASTEXITCODE）" }
 
 Write-Step "安装树入口完整性（升级会删掉新版缺失的旧文件）"
-$requiredEntries = @("Jarvis.bat", "START-HERE.txt", "assets\jarvis.ico", "ui2-workbench\index.html", "ui2-workbench\adapter.js")
+$requiredEntries = @("Jarvis.bat", "START-HERE.txt", "assets\jarvis.ico", "ui2-workbench\index.html", "ui2-workbench\adapter.js", "build-info.json", "build-manifest.json", "ui2-workbench\sw.js", "ui2-workbench\manifest.webmanifest", "ui2-workbench\icons\icon-192.png", "ui2-workbench\rig\rig-engine.js", "ui2-workbench\rig\assets\rig-00\base.png", "ui2-workbench\rig\assets\rig-01\base.png", "ui2-workbench\rig\assets\rig-02\base.png", "ui2-workbench\rig\assets\rig-03\base.png", "ui2-workbench\rig\assets\rig-04\base.png", "ui2-workbench\rig\assets\rig-05\base.png", "ui2-workbench\rig\assets\rig-06\base.png", "ui2-workbench\rig\assets\rig-07\base.png", "ui2-workbench\rig\assets\rig-08\base.png", "ui2-workbench\rig\assets\rig-09\base.png", "ui2-workbench\rig\assets\rig-10\base.png", "ui2-workbench\rig\assets\rig-11\base.png", "ui2-workbench\rig\assets\rig-12\base.png", "ui2-workbench\rig\assets\rig-13\base.png", "ui2-workbench\rig\assets\rig-14\base.png")
 $missingEntries = @()
 foreach ($rel in $requiredEntries) {
     if (-not (Test-Path (Join-Path $PayloadApp $rel) -PathType Leaf)) { $missingEntries += $rel }
@@ -241,9 +258,22 @@ $lgplCount = (Get-ChildItem $lgplDst -Recurse -File).Count
 Write-Host "  lgpl-sources -> $lgplDst（$lgplCount 个文件，随发布交付物归档）"
 New-Item -ItemType Directory -Path $InstallerOut -Force | Out-Null
 $singleFile = Join-Path $InstallerOut "JARVIS-2.0-workbench-single-file.html"
-& $Python (Join-Path $Root "ui2-workbench\build-single-file.py") $singleFile
-if ($LASTEXITCODE -ne 0) { throw "单文件工作台生成失败（exit $LASTEXITCODE）" }
-Write-Host "  单文件工作台 -> $singleFile"
+$env:JARVIS_BUILD_VERSION = $BuildPreflight.version
+$env:JARVIS_BUILD_COMMIT = $BuildPreflight.commit
+$env:JARVIS_BUILD_BRANCH = $BuildPreflight.branch
+try {
+    & $Python (Join-Path $Root "ui2-workbench\build-single-file.py") $singleFile
+    if ($LASTEXITCODE -ne 0) { throw "单文件工作台生成失败（exit $LASTEXITCODE）" }
+} finally {
+    Remove-Item Env:JARVIS_BUILD_VERSION -ErrorAction SilentlyContinue
+    Remove-Item Env:JARVIS_BUILD_COMMIT -ErrorAction SilentlyContinue
+    Remove-Item Env:JARVIS_BUILD_BRANCH -ErrorAction SilentlyContinue
+}
+$singleMd5 = (Get-FileHash -Algorithm MD5 -LiteralPath $singleFile).Hash.ToLowerInvariant()
+if ($singleMd5 -ne $BuildPreflight.single_file_md5) {
+    throw "单文件工作台 md5 与一致性闸现算不一致：产物 $singleMd5，期望 $($BuildPreflight.single_file_md5)；疑似旧产物混入，拒绝出包。"
+}
+Write-Host "  单文件工作台 -> $singleFile（md5 $singleMd5 已核）"
 
 Write-Step "凭据泄漏检查"
 # 注意：不能一刀切拦 *.pem —— certifi 等运行依赖会带 CA 证书包。

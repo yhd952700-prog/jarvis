@@ -102,8 +102,26 @@ def _iso_mtime(path: Path) -> str | None:
         return None
 
 
+def _build_info(root: Path) -> dict[str, Any]:
+    """随包 ``build-info.json``（packaging/stage_payload.py 写入）。
+
+    安装树没有 ``.git``，这是装后唯一能区分同版本号不同构建的来源；
+    文件缺失/损坏返回空 dict，走原有回落，绝不编造。
+    """
+    import json
+
+    try:
+        data = json.loads((root / "build-info.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
 def _build_time(root: Path) -> tuple[str | None, str]:
-    """构建时间优先取驾驶舱产物，其次 git 提交时间，最后 pyproject 写回时间。"""
+    """构建时间优先取随包 build-info，其次驾驶舱产物、git、pyproject。"""
+    value = _build_info(root).get("build_time_utc")
+    if isinstance(value, str) and value:
+        return value, "build_info"
     dist_index = root / "console" / "index.html"
     if dist_index.is_file():
         value = _iso_mtime(dist_index)
@@ -119,16 +137,52 @@ def _build_time(root: Path) -> tuple[str | None, str]:
 
 
 def collect_about(root: Path | None = None) -> dict[str, Any]:
-    """返回关于页需要的全部真实字段（无秘密，可直接序列化）。"""
+    """返回关于页需要的全部真实字段（无秘密，可直接序列化）。
+
+    构建身份优先随包 ``build-info.json``（构建时注入，安装树无 .git
+    也能核 commit/build_time）；没有才回退 git 现查与 mtime 推测，
+    并在 ``*_source`` 如实标注。
+    """
     base = Path(root or REPO_ROOT)
+    from ..build_info import build_info as _runtime_build_info
+
+    stamped = _runtime_build_info() if root is None else {}
+    if root is not None:
+        import json as _json
+
+        try:
+            payload = _json.loads(
+                (base / "build-info.json").read_text(encoding="utf-8")
+            )
+            if isinstance(payload, dict) and (
+                payload.get("commit") or payload.get("build_time") or payload.get("build_time_utc")
+            ):
+                stamped = payload
+        except (OSError, ValueError):
+            stamped = {}
     version = _package_version(base)
-    build_time, build_source = _build_time(base)
+    if stamped.get("commit") or stamped.get("build_time") or stamped.get("build_time_utc"):
+        build_time = stamped.get("build_time") or stamped.get("build_time_utc")
+        build_source = "build_info_file"
+        commit = stamped.get("commit")
+    else:
+        build_time, build_source = _build_time(base)
+        commit = _git_fields(base)[0]
     return {
         "app": APP_NAME,
         "version": version,
         "build_time": build_time,
         "build_time_source": build_source,
-        "commit": _git_fields(base)[0],
+        "commit": commit,
+        "branch": stamped.get("branch"),
+        "dirty": stamped.get("dirty"),
+        # 关于页六字段（产品/前端/后端/迁移/Runtime/Commit+构建时间）：
+        # 前端无独立版本号，以构建时登记的 index/adapter 哈希标识；
+        # 取不到明示 None，前端展示「未记录」，不写死假值。
+        "backend_version": stamped.get("backend_version") or version,
+        "frontend": stamped.get("frontend"),
+        "migration_revision": stamped.get("migration_revision"),
+        "runtime": stamped.get("runtime"),
         "data_dir": str(DATA_DIR if root is None else base / "data"),
         "log_dir": str(LOG_DIR if root is None else base / "logs"),
         "diagnostics_dir": str(diagnostics_dir()),

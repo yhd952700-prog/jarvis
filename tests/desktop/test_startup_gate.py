@@ -218,7 +218,11 @@ def test_gate_reports_exited_when_process_dies(monkeypatch: pytest.MonkeyPatch) 
     assert "退出" in result["detail"]
 
 
-def test_gate_falls_back_to_health_on_old_gateway(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_gate_old_gateway_without_version_is_stale_not_ready(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """2026-12-18 P0：无 /v1/startup 的旧版网关根入口是旧 console 登录页，
+    不再退回 /v1/health 放行；明确 stale，桌面壳拒绝复用。"""
     def fake_http(url: str, timeout: float = 2.0) -> dict[str, Any]:
         if url.endswith(startup.STARTUP_PATH):
             return {"ok": False, "status": 404, "body": None, "error": "HTTP 404"}
@@ -231,7 +235,7 @@ def test_gate_falls_back_to_health_on_old_gateway(monkeypatch: pytest.MonkeyPatc
 
     monkeypatch.setattr(startup, "http_json", fake_http)
     probe = startup.probe_startup("http://127.0.0.1:8080")
-    assert probe["state"] == "ready"
+    assert probe["state"] == "stale"
     assert probe["legacy"] is True
 
 

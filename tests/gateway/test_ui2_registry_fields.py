@@ -73,8 +73,8 @@ def test_create_with_four_registry_fields_roundtrip(store):
     listed = {b["id"]: b for b in store.list_bots(ALICE)}
     assert listed[bot["id"]]["avatar_id"] == "jarvis-family-13"
     assert listed[bot["id"]]["parent_agent_id"] == parent["id"]
-    # 未给四字段的 Bot 默认全空串；parent 为空串即顶层。
-    assert listed[parent["id"]]["avatar_id"] == ""
+    # 未给头像的 Bot 创建即分配家族默认款；其余字段默认空串。
+    assert listed[parent["id"]]["avatar_id"].startswith("jarvis-family-")
     assert listed[parent["id"]]["parent_agent_id"] == ""
     assert listed[parent["id"]]["department"] == ""
     assert listed[parent["id"]]["fallback_model_id"] == ""
@@ -104,7 +104,7 @@ def test_patch_registry_fields_and_clear(store):
     )
     assert cleared is not None
     assert cleared["parent_agent_id"] == ""
-    assert cleared["avatar_id"] == ""
+    assert cleared["avatar_id"].startswith("jarvis-family-")  # 清空回落默认款，不显字母
     assert cleared["department"] == "产品部"
     # 直属贾维斯本人合法。
     under_jarvis = store.update_bot(
@@ -137,7 +137,7 @@ def test_invalid_avatar_id_rejected_on_create_and_patch(store, bad_avatar):
     with pytest.raises(RegistryFieldError):
         store.update_bot(ALICE, bot["id"], {"avatar_id": bad_avatar})
     # 拒绝后原值不动，也没有半成品 Bot 落库。
-    assert store.get_bot(ALICE, bot["id"])["avatar_id"] == ""
+    assert store.get_bot(ALICE, bot["id"])["avatar_id"] == bot["avatar_id"]
     assert len(store.list_bots(ALICE)) == 1
 
 
@@ -287,7 +287,7 @@ def test_legacy_db_migrates_adds_columns_only(tmp_path):
     assert bot is not None
     assert bot["name"] == "旧库 Bot"
     assert bot["job"] == "会计"
-    assert bot["avatar_id"] == ""
+    assert bot["avatar_id"].startswith("jarvis-family-")  # 旧行补默认头像，数据保留
     assert bot["parent_agent_id"] == ""
     assert bot["department"] == ""
     assert bot["fallback_model_id"] == ""
@@ -387,7 +387,7 @@ def test_gateway_create_get_list_patch_registry_fields(client):
     )
     assert boss.status_code == 201, boss.text
     boss_id = boss.json()["bot"]["id"]
-    assert boss.json()["bot"]["avatar_id"] == ""
+    assert boss.json()["bot"]["avatar_id"].startswith("jarvis-family-")
     assert boss.json()["bot"]["parent_agent_id"] == ""
 
     created = client.post(
@@ -497,7 +497,7 @@ def test_gateway_invalid_avatar_and_parent_422(client):
         assert rejected.status_code == 422, rejected.text
     # 全部拒绝后原值不动。
     fetched = client.get(f"/v1/workbench/bots/{bot_id}", headers=headers)
-    assert fetched.json()["bot"]["avatar_id"] == ""
+    assert fetched.json()["bot"]["avatar_id"].startswith("jarvis-family-")
     assert fetched.json()["bot"]["parent_agent_id"] == ""
 
 

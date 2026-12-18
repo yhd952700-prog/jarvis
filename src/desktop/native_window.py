@@ -271,7 +271,7 @@ def splash_page() -> str:
   <div class="spinner"></div>
   <h1>正在启动贾维斯…</h1>
   <p>正在准备本地服务，首次启动通常需要几秒。</p>
-  <p class="hint">启动完成后会自动进入登录页，无需手动刷新。</p>
+  <p class="hint">启动完成后会自动进入工作台，无需手动刷新。</p>
 """,
     )
 

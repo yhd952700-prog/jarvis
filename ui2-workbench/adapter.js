@@ -50,7 +50,11 @@
       history.replaceState(null, "", _u.pathname + _u.search + _u.hash);
     } catch (e) { /* file:// 等环境 scrub 失败不阻断原型 */ }
   }
-  var live = qs.get("live") === "0" || qs.get("live") === "false"
+  /* P0 调试残留门控(Hughes 2026-12-18):网关同源(正式安装版)不接受
+     ?live=0 关回原型 Mock——原型只存在于 standalone 单文件预览/file://。
+     正式版后端不可达时诚实报错(liveBanner),绝不降级假数据/演示回复。 */
+  var live = (qs.get("live") === "0" || qs.get("live") === "false") &&
+      !servedByGateway
     ? false
     : qs.get("live") === "1" || qs.get("live") === "true" ||
       (oauthReturn && !standalone) || servedByGateway;
@@ -140,6 +144,7 @@
   function parseError(status, bodyText) {
     var code = "http_" + status, message = "后端返回 HTTP " + status;
     var currentUpdatedAt = "";
+    var existingCompanyId = "";
     try {
       var body = JSON.parse(bodyText);
       var d = body && body.detail;
@@ -161,12 +166,17 @@
       } else if (body && body.message) {
         message = String(body.message);
       }
+      /* 形状⑤ {error:"<code>",detail:"..."}:error 字符串即 code */
+      if (body && typeof body.error === "string" && body.error) code = body.error;
       /* 网关 structured_error_body 把 code/message 摊到顶层 */
       if (body && body.code) code = String(body.code);
+      if (body && body.current_updated_at) currentUpdatedAt = String(body.current_updated_at);
+      if (body && body.existing_company_id) existingCompanyId = String(body.existing_company_id);
       if (body && body.message && typeof d !== "string") message = String(body.message);
     } catch (ignore) { /* 非 JSON 错误体：保留 HTTP 状态文案 */ }
     var e = err(code, message, status);
     if (currentUpdatedAt) e.currentUpdatedAt = currentUpdatedAt;
+    if (existingCompanyId) e.existingCompanyId = existingCompanyId;
     return e;
   }
 
@@ -558,10 +568,27 @@
   }
 
   /* ---- 字段映射（后端 DTO ⇄ 页面员工形状，只在本文件改名） ---- */
-  var AVATAR_ID_RE = /^jarvis-family-(0[1-9]|1[0-4])$/;
+  var AVATAR_ID_RE = /^jarvis-family-(0[0-9]|1[0-4])$/;
+  function defaultAvatarId(bot) {
+    /* 无头像回落家族默认款（不显字母）：chief/预建贾维斯→00 本体，
+       普通 Bot 按 id 确定性落 01..14，与后端 default_avatar_id 同算法。 */
+    var cfg = (bot && bot.advanced_config) || {};
+    var identity = cfg.identity || {};
+    if (identity.collaboration_role === "chief" || identity.is_chief ||
+        String((bot && bot.name) || "").trim() === "贾维斯") {
+      return "jarvis-family-00";
+    }
+    var seed = String((bot && bot.id) || ""), digest = 0;
+    for (var i = 0; i < seed.length; i++) {
+      digest = ((digest * 31 + seed.charCodeAt(i)) >>> 0);
+    }
+    var n = digest % 14 + 1;
+    return "jarvis-family-" + (n < 10 ? "0" : "") + n;
+  }
   function mapBot(bot) {
     if (!bot || !bot.id) return null;
-    var avatarId = (typeof bot.avatar_id === "string" && AVATAR_ID_RE.test(bot.avatar_id)) ? bot.avatar_id : null;
+    var avatarId = (typeof bot.avatar_id === "string" && AVATAR_ID_RE.test(bot.avatar_id))
+      ? bot.avatar_id : defaultAvatarId(bot);
     var paused = bot.paused === true || bot.paused === 1;
     var status = paused ? "paused"
       : (typeof bot.status === "string" && bot.status ? bot.status : "offline");
@@ -572,7 +599,7 @@
       role: String(bot.job || "专员"),
       desc: String(bot.sentence || bot.idea || bot.direction || bot.job || ""),
       dept: String(bot.department || "未分部门"),
-      avatar_id: avatarId,               /* 缺失/非法 → null，页面显示中性占位，不随机冒充 */
+      avatar_id: avatarId,               /* 00 本体保留；缺失/非法 → 家族默认款，绝不字母占位 */
       custom_avatar: null,               /* 自定义头像文件面需带鉴权读取，本步未接，不假装 */
       parentAgentId: bot.parent_agent_id ? String(bot.parent_agent_id) : "jarvis",
       model: bot.model_id ? String(bot.model_id) : "继承全局默认",
@@ -1680,9 +1707,17 @@
     var path = "/v1/chat/sessions" + (spaceId ? "?space_id=" + enc(spaceId) : "");
     return request(path).then(function (d) {
       var items = (d && (d.sessions || d.items)) || [];
+      var titles = (d && d.titles && typeof d.titles === "object") ? d.titles : {};
       return items.map(function (x) {
-        return { sessionId: String(x.session_id || x.id || ""),
-                 title: String(x.title || ""), updatedAt: x.updated_at || null };
+        /* 后端实形:sessions 为裸 id 字符串数组 + titles 字典;
+           兼容对象数组形,两形都不丢 id/标题。 */
+        if (typeof x === "string") {
+          return { sessionId: x, title: String(titles[x] || ""), updatedAt: null };
+        }
+        x = x || {};
+        var sid = String(x.session_id || x.id || "");
+        return { sessionId: sid,
+                 title: String(x.title || titles[sid] || ""), updatedAt: x.updated_at || null };
       });
     });
   }

@@ -29,6 +29,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from ..version import APP_VERSION
 from .probe import http_json
 
 STARTUP_PATH = "/v1/startup"
@@ -58,6 +59,11 @@ def probe_startup(base_url: str, timeout: float = 2.0) -> dict[str, Any]:
     info = http_json(f"{_base(base_url)}{STARTUP_PATH}", timeout=timeout)
     body = info.get("body") if info.get("ok") else None
     if isinstance(body, dict) and body.get("state") in {"starting", "ready", "degraded"}:
+        # 版本/入口校验：端口上若是驻留的旧版网关，它的 ready 不能放行——
+        # 根入口是旧 console 登录页。字段缺失同样按旧版处理（两字段与
+        # 2.0 默认入口同批引入），明确报 stale，不无限等、不假装就绪。
+        if body.get("version") != APP_VERSION or body.get("default_entry") != "ui2":
+            return {"reachable": True, "state": "stale", "body": body, "error": None, "legacy": False}
         return {"reachable": True, "state": str(body["state"]), "body": body, "error": None, "legacy": False}
     if info.get("status") == 404:
         # 旧版网关没有这个端点：退回 /v1/health，但必须核对身份 ——
@@ -68,8 +74,18 @@ def probe_startup(base_url: str, timeout: float = 2.0) -> dict[str, Any]:
             health.get("ok")
             and isinstance(body, dict)
             and body.get("service") == "jarvis-gateway"
+            and body.get("version") == APP_VERSION
+            and body.get("default_entry") == "ui2"
         ):
             return {"reachable": True, "state": "ready", "body": None, "error": None, "legacy": True}
+        if (
+            health.get("ok")
+            and isinstance(body, dict)
+            and body.get("service") == "jarvis-gateway"
+        ):
+            # 活着的旧版网关（无 /v1/startup 或版本/入口不符）：明确 stale，
+            # 不退回健康判定放行进旧登录页。
+            return {"reachable": True, "state": "stale", "body": body, "error": None, "legacy": True}
         return {
             "reachable": False,
             "state": "starting",
@@ -166,6 +182,12 @@ def describe_startup(result: dict[str, Any]) -> str:
             f"核心可用，但后台组件未就绪（{elapsed}s）："
             f"{'；'.join(parts) or '原因未上报'}"
             f"。日志：{hint}；诊断包：{diag}"
+        )
+    if state == "stale":
+        return (
+            "检测到旧版贾维斯还在运行（版本或根入口与当前 2.0 工作台不符），"
+            "已拒绝复用，以免打开旧版登录页。请从托盘菜单退出旧版后重新打开。"
+            f"日志：{hint}；诊断包：{diag}"
         )
     if state == "timeout":
         stage = result.get("last_stage") or "未知"
@@ -306,6 +328,17 @@ def wait_until_ready(
                     "reachable": snapshot["reachable"],
                     "last_stage": _last_stage(snapshot),
                 }
+            )
+        if snapshot["state"] == "stale":
+            return _build_result(
+                snapshot,
+                state="stale",
+                elapsed=elapsed,
+                polls=polls,
+                timeout=timeout,
+                log_dir=log_dir,
+                log_hint=log_hint,
+                diagnose_hint=diagnose_hint,
             )
         if snapshot["state"] in ENTER_STATES:
             # 就绪响应到了不代表进程还活着：网关可能在返回后立刻崩溃。

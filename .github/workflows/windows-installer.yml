@@ -20,7 +20,7 @@ permissions:
 jobs:
   build-installer:
     runs-on: windows-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     env:
       PYTHONUTF8: "1"
       PYTHONIOENCODING: utf-8
@@ -71,18 +71,69 @@ jobs:
           Get-Content dist\installer\SHA256SUMS.txt
           # ui2 随包必备文件核查（与 build 脚本 requiredEntries 同口径）
           foreach ($p in @("dist\payload\app\ui2-workbench\index.html",
-                           "dist\payload\app\ui2-workbench\adapter.js")) {
+                           "dist\payload\app\ui2-workbench\adapter.js",
+                           "dist\payload\app\ui2-workbench\sw.js",
+                           "dist\payload\app\ui2-workbench\rig\rig-engine.js",
+                           "dist\payload\app\ui2-workbench\rig\assets\rig-00\base.png",
+                           "dist\payload\app\ui2-workbench\rig\assets\rig-01\base.png",
+                           "dist\payload\app\ui2-workbench\rig\assets\rig-02\base.png",
+                           "dist\payload\app\ui2-workbench\rig\assets\rig-03\base.png",
+                           "dist\payload\app\ui2-workbench\rig\assets\rig-04\base.png",
+                           "dist\payload\app\ui2-workbench\rig\assets\rig-05\base.png",
+                           "dist\payload\app\ui2-workbench\rig\assets\rig-06\base.png",
+                           "dist\payload\app\ui2-workbench\rig\assets\rig-07\base.png",
+                           "dist\payload\app\ui2-workbench\rig\assets\rig-08\base.png",
+                           "dist\payload\app\ui2-workbench\rig\assets\rig-09\base.png",
+                           "dist\payload\app\ui2-workbench\rig\assets\rig-10\base.png",
+                           "dist\payload\app\ui2-workbench\rig\assets\rig-11\base.png",
+                           "dist\payload\app\ui2-workbench\rig\assets\rig-12\base.png",
+                           "dist\payload\app\ui2-workbench\rig\assets\rig-13\base.png",
+                           "dist\payload\app\ui2-workbench\rig\assets\rig-14\base.png")) {
             if (-not (Test-Path $p)) { throw "Missing payload file: $p" }
           }
+
+      # 安装生命周期实装（P0 线4）：payload 冒烟 13 步测的是未安装的 payload，
+      # 这里把刚编译的 exe 真装到隔离目录，跑全新装/快捷方式实启/版本 Commit/
+      # 缓存旧 HTML/覆盖升级保留数据/端口占用/旧服务残留/DB 迁移回滚/
+      # 卸载残留/卸载重装（scripts/acceptance/install_lifecycle_e2e.ps1 L01~L13）。
+      # ExpectedCommit 传 github.sha：装后无 Commit 来源即 FAIL（安装树无 .git，
+      # 必须靠构建 stamp 证明装的是哪一版）。
+      - name: Install lifecycle E2E (real install/upgrade/uninstall)
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem dist\installer\Jarvis-Setup-*.exe -ErrorAction Stop |
+            Select-Object -First 1
+          $version = (Select-String -Path src\version.py -Pattern '^APP_VERSION\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          powershell -ExecutionPolicy Bypass -File scripts\acceptance\install_lifecycle_e2e.ps1 `
+            -InstallerPath $exe.FullName `
+            -ExpectedVersion $version `
+            -ExpectedCommit "${{ github.sha }}" `
+            -ReportPath "$env:RUNNER_TEMP\jarvis-lifecycle\lifecycle-report.json" `
+            -CleanupData
+          if ($LASTEXITCODE -ne 0) { throw "Install lifecycle E2E failed (exit $LASTEXITCODE)" }
+
+      - name: Upload lifecycle report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jarvis-install-lifecycle-report
+          path: ${{ runner.temp }}/jarvis-lifecycle/lifecycle-report.json
+          if-no-files-found: warn
+          retention-days: 30
 
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4
         with:
           name: jarvis-windows-installer
+          # SHA256SUMS.txt 登记的每一项都必须在 artifact 里，否则下载方
+          # 无法校验（2026-12-18 正式包 artifact 缺 upgrade.zip 与
+          # lgpl MANIFEST，sums 两行无从核对）。
           path: |
             dist/installer/Jarvis-Setup-*.exe
+            dist/installer/jarvis-*-upgrade.zip
             dist/installer/SHA256SUMS.txt
             dist/installer/JARVIS-2.0-workbench-single-file.html
+            dist/release-gate/lgpl-sources/MANIFEST.json
             dist/payload/manifest.json
             dist/smoke-report.json
           if-no-files-found: error

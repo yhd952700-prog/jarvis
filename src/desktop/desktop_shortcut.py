@@ -15,8 +15,10 @@
     就绪且自己的网关子进程还活着之后调用（``Jarvis.bat`` 排障入口也
     走这条路）。
 
-只建一次：桌面上已有同名 ``贾维斯.lnk`` 就跳过；用户删掉后下次启动
-成功会重新建回来。启动失败不建（钩子只在成功分支调用）。
+已有同名 ``贾维斯.lnk`` 时刷新其目标/图标（旧版本留下的机器人图标
+快捷方式升级后必须换成白蛋吉祥物，不能因"已存在"永远顶着旧图标）；
+但目标指向别的程序的同名快捷方式不碰。用户删掉后下次启动成功会
+重新建回来。启动失败不建（钩子只在成功分支调用）。
 
 实现：PowerShell + ``WScript.Shell`` COM（验收脚本
 ``scripts/acceptance/install_smoke_e2e.ps1`` 的 ``Get-ShortcutInfo``
@@ -134,11 +136,17 @@ def build_powershell_script() -> str:
         "param([string]$Target, [string]$Shortcut, [string]$Icon, [string]$WorkingDir)\n"
         "$shell = New-Object -ComObject WScript.Shell\n"
         "$lnk = $shell.CreateShortcut($Shortcut)\n"
+        # 已有同名快捷方式但指向别的程序：不碰，报 foreign 让调用方跳过。\n"
+        "if ($lnk.TargetPath -and $lnk.TargetPath -ne $Target -and "
+        "$lnk.TargetPath -notlike '*start-jarvis.bat' -and "
+        "$lnk.Arguments -notlike '*jarvis_desktop.py*') { "
+        "Write-Output 'foreign'; exit 0 }\n"
         "$lnk.TargetPath = $Target\n"
         "$lnk.WorkingDirectory = $WorkingDir\n"
         "$lnk.Description = '贾维斯'\n"
         "if ($Icon) { $lnk.IconLocation = $Icon }\n"
         "$lnk.Save()\n"
+        "Write-Output 'saved'\n"
     )
 
 
@@ -202,7 +210,8 @@ def ensure_desktop_shortcut(
     返回 ``{"status": ..., "path": ..., "reason": ...}``：
 
     * ``created`` —— 本次新建；
-    * ``already_exists`` —— 桌面上已经有同名快捷方式，没动它；
+    * ``updated`` —— 已有我们的快捷方式，已刷新目标/图标（换白蛋）；
+    * ``already_exists`` —— 同名快捷方式指向别的程序，没动它；
     * ``skipped`` —— 没建（``reason`` 是 ``not_windows`` / ``no_desktop`` /
       ``no_target`` 之一：非 Windows、拿不到桌面目录、一键包入口不存在）；
     * ``failed`` —— PowerShell 建失败（``reason`` 是报错，启动不受影响）。
@@ -213,26 +222,28 @@ def ensure_desktop_shortcut(
     link = shortcut_path(desktop)
     if link is None:
         return {"status": "skipped", "path": None, "reason": "no_desktop"}
-    if link.is_file():
-        return {"status": "already_exists", "path": str(link), "reason": None}
+    existed = link.is_file()
     target = target_bat(root)
     if target is None:
         return {"status": "skipped", "path": str(link), "reason": "no_target"}
     icon = icon_path(root)
     run = runner if runner is not None else _run_powershell
     try:
-        _, error = run(build_powershell_script(), target, link, icon, root)
+        stdout, error = run(build_powershell_script(), target, link, icon, root)
     except Exception as exc:  # noqa: BLE001 - 建快捷方式失败绝不能拦启动
         logger.warning("创建桌面快捷方式失败：%s", exc, exc_info=True)
         return {"status": "failed", "path": str(link), "reason": f"{type(exc).__name__}: {exc}"}
     if error:
         logger.warning("创建桌面快捷方式失败：%s", error)
         return {"status": "failed", "path": str(link), "reason": error}
+    if (stdout or "").strip() == "foreign":
+        return {"status": "already_exists", "path": str(link), "reason": None}
     if not link.is_file():
         logger.warning("PowerShell 退出码正常，但桌面上没出现 %s", link)
         return {"status": "failed", "path": str(link), "reason": "建完没出现快捷方式文件"}
-    logger.info("已在桌面创建快捷方式：%s -> %s", link, target)
-    return {"status": "created", "path": str(link), "reason": None}
+    status = "updated" if existed else "created"
+    logger.info("桌面快捷方式%s：%s -> %s", "已刷新" if existed else "已创建", link, target)
+    return {"status": status, "path": str(link), "reason": None}
 
 
 def ensure_on_first_success(app_root: Path | None = None) -> dict[str, Any]:
@@ -242,7 +253,7 @@ def ensure_on_first_success(app_root: Path | None = None) -> dict[str, Any]:
     except Exception as exc:  # noqa: BLE001 - 最后一道防线
         logger.warning("创建桌面快捷方式失败：%s", exc, exc_info=True)
         return {"status": "failed", "path": None, "reason": f"{type(exc).__name__}: {exc}"}
-    if result["status"] == "created":
+    if result["status"] in ("created", "updated"):
         logger.info("首次启动成功，已在桌面创建「贾维斯」快捷方式")
     elif result["status"] == "failed":
         logger.warning("首次启动成功，但桌面快捷方式没建成：%s", result.get("reason"))

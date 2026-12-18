@@ -28,6 +28,7 @@ from ..observability.boot_report import display_path
 from ..gateway.rate_limiter import get_rate_limiter
 from ..gateway.contract import API_CONTRACT_VERSION
 from ..version import APP_VERSION
+from ..build_info import build_info as _build_info
 from .display import decorate_health_check, provider_label, status_label
 
 logger = logging.getLogger(__name__)
@@ -255,6 +256,11 @@ async def liveness_probe(request: Request) -> JSONResponse:
             "timestamp": time.time(),
             "trace_id": trace_id,
             "version": APP_VERSION,
+            "commit": _build_info().get("commit"),
+            "build_time": _build_info().get("build_time"),
+            # 根入口实际形态（ui2 工作台 / console 旧驾驶舱）：桌面壳据此
+            # 拒绝复用驻留的旧版网关，避免把用户送进旧登录页。
+            "default_entry": getattr(request.app.state, "default_entry", None),
             "api_contract": API_CONTRACT_VERSION,
             "ai_provider": ai_provider,
             "status_label": status_label("ok"),
@@ -1837,6 +1843,8 @@ def _metrics_payload_sync(trace_id: str, loop_watchdog: Any = None) -> Dict[str,
     metrics_data = {
         "service": "jarvis-gateway",
         "version": APP_VERSION,
+        "commit": _build_info().get("commit"),
+        "build_time": _build_info().get("build_time"),
         "timestamp": time.time(),
         "trace_id": trace_id,
         "uptime_seconds": round(time.time() - _PROCESS_START, 1),

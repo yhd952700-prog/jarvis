@@ -362,9 +362,10 @@ def test_tray_shows_idle_and_honest_tooltip_when_logged_out() -> None:
     app._tray_snapshot = {"authenticated": False}
     app._sync_tray_state(running=True)
     assert app._tray.states[-1] == tray.STATE_IDLE
-    assert "未登录，任务状态不可见" in app._tray.tooltips[-1]
-    # 未登录不能替用户暂停员工接活。
-    assert tray.ACTION_TOGGLE_PAUSE_EMPLOYEES in app._tray.disabled
+    # 零账号定版：不出现"未登录"文案，暂停接活不置灰（令牌回环自取）。
+    assert "未登录" not in app._tray.tooltips[-1]
+    assert "任务状态读取中" in app._tray.tooltips[-1]
+    assert tray.ACTION_TOGGLE_PAUSE_EMPLOYEES not in app._tray.disabled
 
 
 def test_tray_shows_waiting_when_authenticated() -> None:

@@ -2,9 +2,12 @@
 
 换图接口（资产线只需把文件放到任一处，无需改代码）
 ----------------------------------------------------
-1. 环境变量 ``JARVIS_TRAY_ICON_DIR`` 指向的目录；
-2. ``<DATA_DIR>/desktop/tray-icons``；
-3. 包内 ``src/desktop/assets/tray``。
+1. 环境变量 ``JARVIS_TRAY_ICON_DIR`` 指向的目录（显式注入，最高优先）；
+2. 包内 ``src/desktop/assets/tray``（白蛋吉祥物五状态，定版图标）；
+3. ``<DATA_DIR>/desktop/tray-icons``（仅包内缺失时兜底）。
+
+包内必须排在数据目录之前：旧版本/旧安装可能在数据目录留过机器人旧
+图标，数据目录优先会让升级后托盘永远顶着旧图标（Hughes 实机反馈）。
 
 文件名约定：``<state>.ico`` 或 ``tray-<state>.ico``，尺寸建议做成多档
 （16/20/24/32/48/64/256）的 ICO，Windows 会按 DPI 自动挑最合适的一档。
@@ -31,8 +34,8 @@ def candidate_dirs(data_dir: Path | str) -> tuple[Path, ...]:
     override = (os.environ.get(ICON_DIR_ENV) or "").strip()
     if override:
         dirs.append(Path(override).expanduser())
-    dirs.append(Path(data_dir) / "desktop" / "tray-icons")
     dirs.append(Path(__file__).resolve().parent / "assets" / "tray")
+    dirs.append(Path(data_dir) / "desktop" / "tray-icons")
     return tuple(dirs)
 
 

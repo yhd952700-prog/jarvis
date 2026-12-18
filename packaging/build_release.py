@@ -358,6 +358,7 @@ def _stage_linux_app_tree(app_dir: Path, *, version: str, released_at: str) -> D
     # [5/5] 入口脚本与清单（与 stage_payload.build 相同）。
     stage._write_start_bat(app_dir)
     stage._write_start_here(app_dir, version)
+    stage.write_build_info(app_dir, version)
     license_count = stage._copy_product_license(app_dir)
     icon_ok = stage._write_ico(stage.APP_ICON_ICO, app_dir / "assets" / "jarvis.ico")
     _log(

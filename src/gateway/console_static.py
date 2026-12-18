@@ -371,7 +371,8 @@ class _Ui2StaticFiles(StaticFiles):
     async def get_response(self, path, scope):
         response = await super().get_response(path, scope)
         name = str(path or "").rsplit("/", 1)[-1]
-        if name in ("sw.js", "manifest.webmanifest", "index.html", ""):
+        if name in ("sw.js", "manifest.webmanifest", "index.html", "",
+                    "adapter.js", "rig-engine.js"):
             response.headers["Cache-Control"] = "no-cache, must-revalidate"
         if name == "sw.js":
             response.headers["Service-Worker-Allowed"] = "/ui2/"
@@ -520,6 +521,8 @@ def mount_console(
             },
         )
 
+    _shell_cache: dict = {}
+
     def _serve_ui2_shell(request: Request):
         """根入口的 ui2 外壳：注入 ``<base href="/">`` 后返回。
 
@@ -531,15 +534,24 @@ def mount_console(
         （``/ui2`` 别名与单文件版不受影响）。外壳一律 ``no-store``：
         升级后必须拿到新外壳，旧外壳会引用旧资产清单。
         """
-        html = (ui2_resolved / "index.html").read_text(encoding="utf-8")
-        if "<base " not in html:
-            html = re.sub(
-                r"(<head[^>]*>)",
-                r'\1<base href="/">',
-                html,
-                count=1,
-                flags=re.IGNORECASE,
-            )
+        # 外壳约 800KB：每次根导航都读盘+正则注入是冷启动首屏的纯浪费。
+        # 按 (mtime_ns, size) 缓存注入后的文本，文件一变自动失效。
+        shell_path = ui2_resolved / "index.html"
+        stat = shell_path.stat()
+        cache_key = (stat.st_mtime_ns, stat.st_size)
+        html = _shell_cache.get(cache_key)
+        if html is None:
+            html = shell_path.read_text(encoding="utf-8")
+            if "<base " not in html:
+                html = re.sub(
+                    r"(<head[^>]*>)",
+                    r'\1<base href="/">',
+                    html,
+                    count=1,
+                    flags=re.IGNORECASE,
+                )
+            _shell_cache.clear()
+            _shell_cache[cache_key] = html
         _mark_first_screen(request)
         return HTMLResponse(
             content=html, headers={"Cache-Control": "no-store"}

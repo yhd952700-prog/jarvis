@@ -8,6 +8,8 @@ page fails to boot. This script inlines both scripts and strips the
 PWA manifest/icon/service-worker references (absolute /ui2/ paths that
 only exist when served), producing one file that opens anywhere.
 """
+import hashlib
+import os
 import re
 import sys
 from pathlib import Path
@@ -25,8 +27,25 @@ def inline(html: str, src: str, path: Path) -> str:
     return html.replace(tag, f"<script>\n{code}\n</script>", 1)
 
 
-def build() -> str:
+def build(version: str = "", commit: str = "", branch: str = "") -> str:
     html = (HERE / "index.html").read_text(encoding="utf-8")
+    # 构建身份注入（确定性：只含 version+commit，不含墙钟时间——同一 HEAD
+    # 现算 md5 恒定，packaging/build_info.py preflight 靠它识别旧产物）。
+    # 未显式传参时读环境变量；都没有则不注入（源码直开场景）。
+    version = version or os.environ.get("JARVIS_BUILD_VERSION", "")
+    commit = commit or os.environ.get("JARVIS_BUILD_COMMIT", "")
+    branch = branch or os.environ.get("JARVIS_BUILD_BRANCH", "")
+    if version or commit:
+        # meta + 注释双写（设计机制 5）：无戳产物视为未验收。
+        meta = (
+            f'<meta name="jarvis-build" content="version={version} '
+            f'commit={commit} branch={branch}">\n'
+            f"<!-- jarvis-build version={version} commit={commit} "
+            f"branch={branch} -->\n"
+        )
+        if "</head>" not in html:
+            raise SystemExit("index.html missing </head>, cannot inject build meta")
+        html = html.replace("</head>", meta + "</head>", 1)
     html = inline(html, "adapter.js", HERE / "adapter.js")
     # Standalone marker: the single file is opened via file:// or a
     # preview/static host where same-origin has NO backend. Without it
@@ -57,5 +76,18 @@ def build() -> str:
 
 if __name__ == "__main__":
     out = Path(sys.argv[1]) if len(sys.argv) > 1 else HERE / "single-file.html"
-    out.write_text(build(), encoding="utf-8")
-    print(f"wrote {out} ({out.stat().st_size} bytes)")
+    # 禁直写交付位（设计机制 9）：latest 只许经发布流程入仓复核后进入，
+    # 构建产物先落 staging。your_files 预览副本同理不由构建脚本直写。
+    parts = out.resolve().parts
+    if "releases" in parts and "latest" in parts:
+        raise SystemExit(
+            f"拒绝直写交付位 {out}：单文件先落 staging，"
+            "经 manifest 复核后由发布流程入 releases/latest"
+        )
+    data = build().encode("utf-8")
+    out.write_bytes(data)
+    print(
+        f"wrote {out} ({len(data)} bytes) "
+        f"sha256={hashlib.sha256(data).hexdigest()} "
+        f"md5={hashlib.md5(data).hexdigest()}"
+    )

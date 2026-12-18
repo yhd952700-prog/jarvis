@@ -103,6 +103,21 @@ from src.common.install_manifest import (  # noqa: E402
     manifest_digest,
     write_install_manifest,
 )
+def _load_packaging_build_info():
+    """加载同目录 build_info.py（构建一致性闸/注入/清单）。
+
+    与 console_provenance 同式按文件路径加载，避免与 src.build_info
+    （运行时只读入口）同名混淆。
+    """
+    import importlib.util
+
+    path = Path(__file__).resolve().parent / "build_info.py"
+    spec = importlib.util.spec_from_file_location("packaging_build_info", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 from src.upgrade.console_contract import (  # noqa: E402
     build_stamp,
     console_files_under,
@@ -173,7 +188,15 @@ ROOT_METADATA_FILES: Tuple[str, ...] = (
     "pyproject.toml",
     "requirements.txt",
     "oss-registry.yaml",
+    # LGPL 书面要约与第三方归属声明（2026-12-18 新增于仓库根）；不随包则
+    # 安装目录只有 LICENSE、缺 NOTICE，合规材料不完整。缺失时按可选跳过。
+    "NOTICE.md",
 )
+
+#: 随包构建来源记录（程序根 ``build-info.json``）。安装树没有 ``.git``，
+#: 关于页此前只能报 commit=None、拿 console/index.html 的 mtime 冒充构建
+#: 时间，同版本号（2.0.0）的不同构建无法区分（2026-12-18 安装包 P0）。
+BUILD_INFO_NAME = "build-info.json"
 
 #: 开发机路径标记。仓库绝对路径出现在随包文件里属于打包缺陷（硬拦截）；
 #: ``.venv`` 相关的是布局探测常量/用法示例，安装目录永远不会命中，记录备查。
@@ -893,7 +916,9 @@ def copy_ui2_workbench(app_dir: Path) -> int:
     本身不随包（交付单文件由构建脚本另行生成，见
     ``build_windows_installer.ps1``）。
     """
-    for rel in ("index.html", "adapter.js"):
+    for rel in ("index.html", "adapter.js", "sw.js",
+                "manifest.webmanifest", "icons/icon-192.png",
+                "rig/rig-engine.js", "rig/assets/rig-00/base.png", "rig/assets/rig-01/base.png", "rig/assets/rig-02/base.png", "rig/assets/rig-03/base.png", "rig/assets/rig-04/base.png", "rig/assets/rig-05/base.png", "rig/assets/rig-06/base.png", "rig/assets/rig-07/base.png", "rig/assets/rig-08/base.png", "rig/assets/rig-09/base.png", "rig/assets/rig-10/base.png", "rig/assets/rig-11/base.png", "rig/assets/rig-12/base.png", "rig/assets/rig-13/base.png", "rig/assets/rig-14/base.png"):
         if not (UI2_WORKBENCH_DIR / rel).is_file():
             raise SystemExit(
                 f"JARVIS 2.0 工作台缺失：{UI2_WORKBENCH_DIR / rel} 不存在，拒绝出包。"
@@ -1529,6 +1554,58 @@ def _write_ico(source: Path, out: Path) -> bool:
     return True
 
 
+def collect_build_info(version: str) -> Dict[str, Any]:
+    """本次构建的来源记录：版本 + commit + 构建时间（UTC）。
+
+    commit 顺序：``JARVIS_BUILD_COMMIT``（发布线显式钉死）→ ``GITHUB_SHA``
+    （CI checkout 的提交）→ 本地 ``git rev-parse HEAD``。三者都拿不到就
+    如实记 ``None``/``unknown``，绝不编造。构建时间认 ``SOURCE_DATE_EPOCH``
+    （可复现构建），否则取当前 UTC。
+    """
+    from datetime import datetime, timezone
+
+    commit: str | None = None
+    commit_source = "unknown"
+    for env_name in ("JARVIS_BUILD_COMMIT", "GITHUB_SHA"):
+        raw = (os.environ.get(env_name) or "").strip()
+        if re.fullmatch(r"[0-9a-fA-F]{7,64}", raw):
+            commit, commit_source = raw.lower(), env_name
+            break
+    if commit is None and (REPO_ROOT / ".git").exists():
+        try:
+            proc = subprocess.run(
+                ["git", "-C", str(REPO_ROOT), "rev-parse", "HEAD"],
+                capture_output=True, text=True, timeout=10,
+            )
+            raw = proc.stdout.strip()
+            if proc.returncode == 0 and re.fullmatch(r"[0-9a-fA-F]{7,64}", raw):
+                commit, commit_source = raw.lower(), "git"
+        except (OSError, subprocess.SubprocessError):
+            pass
+    epoch = (os.environ.get("SOURCE_DATE_EPOCH") or "").strip()
+    if epoch.isdigit():
+        built_at = datetime.fromtimestamp(int(epoch), timezone.utc)
+    else:
+        built_at = datetime.now(timezone.utc)
+    return {
+        "version": version,
+        "commit": commit,
+        "commit_source": commit_source,
+        "build_time_utc": built_at.isoformat(timespec="seconds"),
+        "build_time": built_at.isoformat(timespec="seconds"),
+    }
+
+
+def write_build_info(app_dir: Path, version: str) -> Dict[str, Any]:
+    """把构建来源写进安装树根 ``build-info.json`` 并返回同一 dict。"""
+    info = collect_build_info(version)
+    app_dir.mkdir(parents=True, exist_ok=True)
+    (app_dir / BUILD_INFO_NAME).write_text(
+        json.dumps(info, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    return info
+
+
 def build(out_dir: Path, version: str, prune: bool = True,
           console_dist: Path | None = None) -> int:
     app_dir = out_dir / "app"
@@ -1538,6 +1615,33 @@ def build(out_dir: Path, version: str, prune: bool = True,
         Path(console_dist).expanduser().resolve()
         if console_dist
         else CANONICAL_CONSOLE_DIST
+    )
+    # 构建一致性闸（防旧产物混入）：HEAD/工作区干净度/ui2 资产/单文件
+    # md5 任一不过即停，绝不带病出包。开发构建确需脏树时显式
+    # JARVIS_BUILD_ALLOW_DIRTY=1，dirty 会如实写进 build-info.json。
+    build_info_mod = _load_packaging_build_info()
+    allow_dirty = os.environ.get("JARVIS_BUILD_ALLOW_DIRTY", "").strip() == "1"
+    expect_branch = os.environ.get(
+        "JARVIS_BUILD_EXPECT_BRANCH", "integration/jarvis-2.0"
+    )
+    try:
+        preflight = build_info_mod.preflight(
+            REPO_ROOT,
+            expect_branch=expect_branch,
+            expect_head=os.environ.get("JARVIS_BUILD_EXPECT_HEAD", ""),
+            allow_dirty=allow_dirty,
+        )
+    except build_info_mod.BuildInfoError as exc:
+        raise SystemExit(str(exc)) from exc
+    if preflight["version"] != version:
+        raise SystemExit(
+            f"构建版本不一致：stage 参数 version={version}，"
+            f"src/version.py={preflight['version']}，停止构建"
+        )
+    print(
+        f"构建一致性闸通过：version={preflight['version']} "
+        f"commit={preflight['commit'][:12]} branch={preflight['branch']} "
+        f"dirty={preflight['dirty']} 单文件md5={preflight['single_file_md5']}"
     )
     _reset_out(out_dir)
 
@@ -1625,6 +1729,18 @@ def build(out_dir: Path, version: str, prune: bool = True,
     )
     ui2_count = copy_ui2_workbench(app_dir)
     print(f"      ui2-workbench -> {ui2_count} 个文件（/ui2 同源挂载）")
+    # 构建身份随包注入：安装树无 .git，关于页/健康端点/启动日志靠它核版。
+    build_stamp = build_info_mod.stamp(
+        REPO_ROOT,
+        app_dir,
+        expect_branch=expect_branch,
+        expect_head=os.environ.get("JARVIS_BUILD_EXPECT_HEAD", ""),
+        allow_dirty=allow_dirty,
+    )
+    print(
+        f"      build-info.json -> version={build_stamp['version']} "
+        f"commit={build_stamp['commit'][:12]} build_time={build_stamp['build_time']}"
+    )
     script_count = _copy_scripts(app_dir)
     print(f"      scripts  -> {script_count} 个文件")
 
@@ -1648,6 +1764,7 @@ def build(out_dir: Path, version: str, prune: bool = True,
     print("[5/5] 写入入口脚本与清单")
     _write_start_bat(app_dir)
     _write_start_here(app_dir, version)
+    # build-info.json 已由上方 build_info_mod.stamp 写入（线2统一实现），此处不覆盖。
     notices_count = _copy_notices(app_dir)
     sbom_bytes = _write_installed_sbom(app_dir)
     license_count = _copy_product_license(app_dir)
@@ -1692,6 +1809,18 @@ def build(out_dir: Path, version: str, prune: bool = True,
     else:
         print("      开发路径审计：未发现开发机路径")
 
+    # 全文件 SHA256 构建清单（随包安装，装后可 verify 复算防旧文件覆盖）。
+    build_manifest = build_info_mod.write_manifest(
+        app_dir, app_dir / build_info_mod.BUILD_MANIFEST_NAME, build_stamp
+    )
+    build_info_mod.verify_manifest(
+        app_dir, app_dir / build_info_mod.BUILD_MANIFEST_NAME
+    )
+    print(
+        f"      build-manifest.json -> {build_manifest['file_count']} 个文件，"
+        f"摘要 {build_manifest['digest'][:12]}…（已复算校验）"
+    )
+
     total = sum(1 for entry in app_dir.rglob("*") if entry.is_file())
     size_mb = sum(
         entry.stat().st_size for entry in app_dir.rglob("*") if entry.is_file()
@@ -1701,11 +1830,18 @@ def build(out_dir: Path, version: str, prune: bool = True,
     entry_files = {
         rel: (app_dir / rel).is_file()
         for rel in ("Jarvis.bat", "START-HERE.txt", "assets/jarvis.ico",
-                    "ui2-workbench/index.html", "ui2-workbench/adapter.js")
+                    "ui2-workbench/index.html", "ui2-workbench/adapter.js",
+                    BUILD_INFO_NAME)
     }
 
     manifest = {
         "version": version,
+        "build": build_stamp,
+        "build_manifest": {
+            "name": build_info_mod.BUILD_MANIFEST_NAME,
+            "files": build_manifest["file_count"],
+            "digest": build_manifest["digest"],
+        },
         "python": sys.version.split()[0],
         "base_python": str(Path(sys.base_prefix)),
         "distributions": dict(sorted(dists.items(), key=lambda kv: kv[0].lower())),
