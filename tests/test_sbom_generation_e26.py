@@ -157,6 +157,35 @@ def test_ported_components_normalize_backslash_paths(tmp_path, monkeypatch):
     assert gen.ported_components() == expected
 
 
+def test_canonical_write_strips_root_component_licenses(tmp_path):
+    """开源快照口径回归: 同步脚本把 pyproject license 改成 MIT 后,
+    cyclonedx-py 给 root component 多写 licenses 块 (Proprietary 非
+    SPDX id 时不写), fresh 生成与 committed 差 108 字节 (CI run
+    50270366616)。规范化写入必须剥离 root 自身 licenses 使双口径
+    字节一致, 且第三方组件 licenses 原样保留。"""
+    gen = _load_script()
+    data = json.loads(SBOM.read_text(encoding="utf-8"))
+    root = data["metadata"]["component"]
+    assert "licenses" not in root
+    third_party_licenses = {
+        c["name"]: c.get("licenses") for c in data["components"]}
+    assert any(third_party_licenses.values())
+    # Simulate the MIT-calibre fresh generation.
+    root["licenses"] = [{"license": {"id": "MIT"}}]
+    candidate = tmp_path / "sbom.json"
+    candidate.write_bytes(
+        (json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+        .encode("utf-8"))
+    gen.append_native_components(candidate)
+    gen.append_ported_components(candidate)
+    assert candidate.read_bytes() == SBOM.read_bytes()
+    rewritten = json.loads(candidate.read_text(encoding="utf-8"))
+    assert "licenses" not in rewritten["metadata"]["component"]
+    assert {
+        c["name"]: c.get("licenses")
+        for c in rewritten["components"]} == third_party_licenses
+
+
 def test_first_diff_diagnostic_reports_offset_and_crlf():
     gen = _load_script()
     committed = b"{\n  \"a\": 1\n}\n"
