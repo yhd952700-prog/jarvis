@@ -75,8 +75,10 @@ INTERRUPTED_PHASES = frozenset(
         "stopping",
         "waiting_lock",
         "applying",
+        "migrating",
         "starting",
         "health_checking",
+        "committing",
         "rolling_back",
     }
 )
@@ -116,6 +118,39 @@ def journal_path(data_dir: str | os.PathLike[str]) -> Path:
 
 def request_path(data_dir: str | os.PathLike[str]) -> Path:
     return orchestration_dir(data_dir) / REQUEST_NAME
+
+
+COMMIT_NAME = "upgrade-commit.json"
+
+
+def commit_path(data_dir: str | os.PathLike[str]) -> Path:
+    return orchestration_dir(data_dir) / COMMIT_NAME
+
+
+def write_commit_marker(
+    data_dir: str | os.PathLike[str], payload: Dict[str, Any]
+) -> Path:
+    """提交标记：健康复核通过后、journal completed 之前原子落盘。
+
+    更新器自恢复据此区分「已提交待收尾」（finalize，不回滚）与
+    「应用途中中断」（回滚）。标记与 journal 同在数据目录，不进程序目录。
+    """
+    path = commit_path(data_dir)
+    _atomic_write_json(
+        path,
+        {"schema": "jarvis.upgrade-commit/1", "committed_at": _now(), **payload},
+    )
+    return path
+
+
+def load_commit_marker(
+    data_dir: str | os.PathLike[str],
+) -> Optional[Dict[str, Any]]:
+    try:
+        data = json.loads(commit_path(data_dir).read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    return data if isinstance(data, dict) else None
 
 
 def _atomic_write_json(path: Path, payload: Dict[str, Any]) -> None:
@@ -1198,11 +1233,18 @@ def orchestrate(
             extra_env=extra_env,
         )
 
-    # ---- 启动 + 健康复核 ----
+    # ---- 迁移 + 启动 + 健康复核 ----
+    # 数据迁移在新版网关启动时由 startup_migration 门执行（版本化迁移、
+    # 迁移前备份、失败阻断启动）；supervisor 在此显式记 migrating 阶段，
+    # 健康复核通过即证明迁移已随启动完成，失败走回滚链。
     journal.update(
-        "starting",
-        message=f"已应用 {result.to_version}，正在启动新版本",
+        "migrating",
+        message=(
+            f"已应用 {result.to_version}，正在启动新版本并执行数据迁移"
+        ),
         backup_id=result.backup_id,
+        from_version=result.from_version,
+        target_version=result.to_version,
     )
     started_proc: Optional[subprocess.Popen] = None
     try:
@@ -1246,6 +1288,27 @@ def orchestrate(
             extra_env=extra_env,
         )
 
+    # ---- 提交：健康已过，先落 commit 标记再记 completed ----
+    # 此后 supervisor 即使被杀，recover 也只 finalize（复核健康后收尾），
+    # 不把已健康的升级回滚掉（更新器自恢复）。
+    journal.update(
+        "committing",
+        message=f"{result.to_version} 健康复核通过，正在提交",
+        backup_id=result.backup_id,
+        from_version=result.from_version,
+        target_version=result.to_version,
+        gateway_pid=started_proc.pid,
+        health=health,
+    )
+    commit_marker = write_commit_marker(
+        data_dir,
+        {
+            "from_version": result.from_version,
+            "to_version": result.to_version,
+            "backup_id": result.backup_id,
+            "health": health,
+        },
+    )
     journal.update(
         "completed",
         message=(
@@ -1259,12 +1322,14 @@ def orchestrate(
         backup_id=result.backup_id,
         gateway_pid=started_proc.pid,
         health=health,
+        commit_marker=str(commit_marker),
         pruned_files=list(result.pruned_files),
         kept_stale_files=list(result.kept_stale_files),
     )
     return {
         "ok": True,
         "phase": "completed",
+        "commit_marker": str(commit_marker),
         "from_version": result.from_version,
         "to_version": result.to_version,
         "installed_files": result.installed_files,
@@ -1312,6 +1377,53 @@ def recover(
             backup_id=str(journal.data.get("backup_id") or ""),
             detail={"failed_stage": "recover_read_version"},
         )
+
+    # 更新器自恢复（提交后中断）：健康复核已过、commit 标记已落盘时，
+    # 中断只是收尾未记完——复核健康后 finalize，绝不回滚已健康的升级。
+    if phase == "committing":
+        marker = load_commit_marker(data_dir) or {}
+        target = str(
+            journal.data.get("target_version") or marker.get("to_version") or ""
+        )
+        if target and current == target:
+            try:
+                started = _start_and_check(
+                    app_root=app_root,
+                    data_dir=data_dir,
+                    python=python,
+                    port=port,
+                    journal=journal,
+                    health_timeout=health_timeout,
+                    extra_env=extra_env,
+                )
+            except Exception:
+                started = None
+            if started is not None and started["health"]["ok"]:
+                journal.update(
+                    "completed",
+                    message=(
+                        f"提交阶段中断已自恢复：{target} 健康复核通过，"
+                        "升级已提交，未回滚"
+                    ),
+                    backup_id=str(journal.data.get("backup_id") or ""),
+                    gateway_pid=started["proc"].pid,
+                    health=started["health"],
+                    recovered_from_phase=phase,
+                )
+                return {
+                    "ok": True,
+                    "phase": "completed",
+                    "finalized": True,
+                    "version": current,
+                    "health": started["health"],
+                    "gateway_pid": started["proc"].pid,
+                }
+            if started is not None:
+                _terminate_started(started["proc"])
+            journal.update(
+                "rolling_back",
+                message="提交后健康复核未通过，转入回滚恢复",
+            )
 
     from_version = str(journal.data.get("from_version") or "")
     if from_version and current != from_version:

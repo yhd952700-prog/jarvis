@@ -367,6 +367,8 @@ def _status_payload(manager: UpgradeManager) -> Dict[str, Any]:
         "last_apply": last_apply,
         "last_rollback": last_rollback,
         "backup": backup,
+        "channel": getattr(manager.config, "channel", "stable"),
+        "separation": manager.separation_status(),
         "error": error,
         "orchestration": _orchestration_view(manager),
         "updated_at": state_file.get("updated_at", ""),

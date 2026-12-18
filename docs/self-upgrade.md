@@ -163,7 +163,7 @@ python -m src.selfmod list
 | `sequence` | int | 签名清单必需 | 防重放序号，>= 1，只能递增；由清单签名覆盖，客户端持久化已接受的最大值 |
 | `manifest_signature` | string | 远端源未配置固定清单哈希时 | Ed25519 签名（base64），覆盖除签名字段外的整份清单（见 2.2.7） |
 | `manifest_signature_algorithm` | string | `manifest_signature` 存在时 | 定稿只允许 `ed25519` |
-| `channel` / `generated_at` / 其它自定义字段 | 任意 | 否 | 升级器不读取；但它们**参与清单签名**，改动后必须重新签名 |
+| `generated_at` / 其它自定义字段 | 任意 | 否 | 升级器不读取；但它们**参与清单签名**，改动后必须重新签名。根节点 `channel` 同样不决定通道，通道按每个 release 的 `channel` 判定（见 2.2.3） |
 
 #### 2.2.3 清单里每个 `release` 的字段
 
@@ -175,6 +175,7 @@ python -m src.selfmod list
 | `size` | int | 否（强烈建议） | ZIP 字节数；提供时下载与安装前都会复核 |
 | `signature` | string | 否 | Ed25519 签名，base64（见 2.2.6） |
 | `signature_algorithm` | string | `signature` 存在时 | 定稿只允许 `ed25519`（省略按 `ed25519` 处理，其它值明确拒绝） |
+| `channel` | string | 否 | 更新通道：`stable`（稳定）/ `testing`（测试），其它值拒绝清单。缺失时按版本号推断：预发布版（rc/alpha/beta/dev）归 `testing`，正式版归 `stable`。稳定通道用户只看 stable 正式版（误标 stable 的预发布版也不推送）；测试通道看全部。客户端通道由 `JARVIS_UPGRADE_CHANNEL` / CLI `--channel` 选择，默认 `stable` |
 | `notes` | string | 否 | 展示用说明 |
 | `released_at` | string | 否 | ISO 8601 时间 |
 | `files` / `delta` / `min_version` / `max_version` | — | — | **v1 不读取**（见 2.2.5 / 2.2.7）；写入也不会改变升级行为 |
@@ -659,6 +660,9 @@ python -m src.upgrade last-check --app-root .
 | `JARVIS_UPGRADE_MANIFEST_URL` | HTTP(S) 清单地址 |
 | `JARVIS_UPGRADE_PUBLIC_KEY` | Ed25519 公钥（PEM 路径或 base64） |
 | `JARVIS_DATA_DIR` / `JARVIS_UPGRADE_STATE_DIR` | 数据/状态目录 |
+| `JARVIS_UPGRADE_CHANNEL` | 更新通道 `stable`（默认）/ `testing` |
+| `JARVIS_UPGRADE_AUTO` | 自动更新策略：`notify`（默认，只查版通知）/ `off`（不查版）/ `auto`（查版→下载校验→supervisor 编排备份/停进程/应用/迁移/启动/健康/提交，失败回滚）。`auto` 下未签名包默认在策略门拒绝 |
+| `JARVIS_UPGRADE_ALLOW_UNSIGNED` | `=1` 时运营者显式接受未签名现状，允许 `auto` 安装签名未验证的包（SHA256 仍必验，界面仍明示无签名）；默认不放行 |
 | `JARVIS_UPGRADE_BACKUP_ROOT` | **显式**备份根（跨盘备份必须配它；不配则按“未启用跨盘备份”处理并给中文警告；配了但不可写会拒绝升级，不退回数据目录） |
 | `JARVIS_UPDATE_CHECK_INTERVAL` | 检查间隔秒数（默认 604800） |
 | `JARVIS_REMINDER_OS_NOTIFY=0` | 测试/无桌面环境关掉托盘气泡，保留控制台通道 |

@@ -1,4 +1,10 @@
-"""Weekly update check on the in-process scheduler: notify, never install.
+"""Weekly update check on the in-process scheduler.
+
+Default policy is notify-only (never installs). Only when the operator
+explicitly sets ``JARVIS_UPGRADE_AUTO=auto`` does the job hand off to
+``autoupdate.run_auto_update`` (download+verify, then supervisor
+orchestration with backup/stop/apply/migrate/start/health/commit/rollback;
+unsigned packages are refused at the policy gate by default).
 
 Registered by ``src/tasks/local_handlers.py`` on the single-instance local
 scheduler (the same one that runs heartbeats/reminders). The job:
@@ -36,6 +42,7 @@ from src.common.atomic_write import atomic_write_text
 from src.tasks.local_scheduler import ACTIVE_STATUSES, LocalScheduler
 from src.tasks.reminder_notify import build_default_notifier
 
+from .autoupdate import channel_from_env, policy_from_env, run_auto_update
 from .manager import (
     UpgradeConfig,
     UpgradeManager,
@@ -142,6 +149,7 @@ def build_manager_from_env() -> UpgradeManager:
         state_dir=default_state_dir(app_root),
         source=source,
         public_key=os.environ.get("JARVIS_UPGRADE_PUBLIC_KEY") or None,
+        channel=channel_from_env(),
     )
     return UpgradeManager(config)
 
@@ -211,6 +219,31 @@ def make_update_check_handler(
         manager: Optional[UpgradeManager] = None
         try:
             manager = (manager_factory or build_manager_from_env)()
+            if policy_from_env() == "auto":
+                # 运营者显式开启自动更新：查版→下载校验→supervisor 编排
+                # （备份/停进程/应用/迁移/启动/健康/提交/失败回滚）。
+                # 未签名包默认在策略门拒绝，见 autoupdate.run_auto_update。
+                auto = await asyncio.to_thread(
+                    run_auto_update, manager, trigger="weekly-auto"
+                )
+                manager.annotate_last_check(
+                    notified=False,
+                    notify_results=[],
+                    next_check_at=next_check_at,
+                )
+                return {
+                    "status": (auto.get("check") or {}).get("status", "auto"),
+                    "message": auto.get("message", ""),
+                    "current_version": (auto.get("check") or {}).get(
+                        "current_version"
+                    ),
+                    "latest_version": auto.get("target_version"),
+                    "channel": auto.get("channel"),
+                    "policy": auto.get("policy"),
+                    "action": auto.get("action"),
+                    "notified": False,
+                    "next_check_at": next_check_at,
+                }
             result = await asyncio.to_thread(manager.check, trigger="weekly")
             notified = False
             if result.update_available and result.release is not None:

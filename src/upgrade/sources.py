@@ -23,6 +23,7 @@ from typing import Any, Dict, List, Optional
 
 from packaging.version import InvalidVersion, Version
 
+from .channels import DEFAULT_CHANNEL, eligible_releases, infer_channel
 from .errors import ManifestError, PackageValidationError
 from .filemanifest import normalize_entries
 from .models import ReleaseInfo
@@ -171,6 +172,11 @@ def _validate_release(raw: Any, index: int) -> ReleaseInfo:
     ):
         raise ManifestError(f"发布清单第 {index} 项 data_schema_version 无效")
 
+    try:
+        channel = infer_channel(version.strip(), raw.get("channel"))
+    except ValueError as exc:
+        raise ManifestError(f"发布清单第 {index} 项 {exc}") from exc
+
     return ReleaseInfo(
         version=version.strip(),
         artifact=artifact.strip(),
@@ -186,6 +192,7 @@ def _validate_release(raw: Any, index: int) -> ReleaseInfo:
         released_at=raw.get("released_at"),
         files=parsed_files,
         data_schema_version=data_schema_version,
+        channel=channel,
     )
 
 
@@ -228,11 +235,21 @@ def parse_manifest(payload: bytes | str) -> Dict[str, Any]:
     return data
 
 
-def select_latest(manifest: Dict[str, Any]) -> ReleaseInfo:
+def select_latest(
+    manifest: Dict[str, Any], channel: str = DEFAULT_CHANNEL
+) -> ReleaseInfo:
+    """按通道选最高版本：stable 只看稳定正式版，testing 看全部。
+
+    通道内无可用发布项时抛 ManifestError 并写明通道；调用方（manager.check）
+    会先用 eligible_releases 区分「该通道暂无发布」与「清单无效」。
+    """
     releases = manifest.get("_parsed_releases")
     if not isinstance(releases, list) or not releases:
         raise ManifestError("发布清单没有可用发布项")
-    return max(releases, key=lambda item: Version(item.version))
+    eligible = eligible_releases(releases, channel)
+    if not eligible:
+        raise ManifestError(f"发布清单没有 {channel} 通道可用发布项")
+    return max(eligible, key=lambda item: Version(item.version))
 
 
 class ReleaseSource:
