@@ -373,12 +373,28 @@ body.no-emp .welcome{padding-top:18vh}
 .bar-fill{height:100%;background:var(--amber);border-radius:999px}
 @media(max-width:760px){.set-wrap{grid-template-columns:1fr}.set-nav{flex-direction:row;overflow-x:auto}.set-nav button{white-space:nowrap}}
 body.reduce-motion *{animation:none!important;transition:none!important}
+.side-head .space-sel,.ph-head .space-sel{flex:none;width:88px;height:40px;padding:0 6px;font-size:13px}
+.side-head .search,.ph-head .search{flex:1;min-width:0;height:40px;align-items:center;padding:0 10px}.side-head .search input,.ph-head .search input{min-width:0;font-size:14px}
+@media(max-width:760px){.side-head .space-sel,.ph-head .space-sel{width:92px}}
+#menuPop{bottom:64px;left:10px;width:224px;padding:6px}
+#menuPop .mp-h{display:none}
+#menuPop .nav button{padding:9px 12px;font-size:14px;gap:10px}
+#menuPop .menu-foot{padding:8px 12px 4px;margin-top:4px}
+.ph-drawer .nav button{padding:10px 12px;font-size:15px}
+.work-tabs{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.work-row{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line);font-size:14px}
+.work-row:last-child{border-bottom:0}
+.work-row small{display:block;color:var(--ink3);font-size:12px;margin-top:2px}
+.work-acts{display:flex;gap:6px;flex:none;flex-wrap:wrap;justify-content:flex-end}
+.work-form{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.work-form input,.work-form select{min-height:44px;border:1px solid var(--line);border-radius:12px;padding:0 12px;background:var(--raised);color:var(--ink);font-size:14px}
+.work-form input{flex:1;min-width:160px}
+.roster .empty-create{display:none}
 </style></head><body>
 <div id="liveBanner" role="status"><span class="dot2"></span><span id="liveBannerText"></span><button id="liveRetry" style="display:none" onclick="liveBoot()">重试连接</button></div>
 <div class="app">
   <aside class="side" id="side">
-    <div class="side-head"><label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="q" placeholder="搜索员工"></label><button class="create-plus" onclick="openCreate()" aria-label="创建 Bot" title="创建 Bot">＋</button></div>
-    <div class="space-row"><select class="space-sel" id="spaceSel" aria-label="选择空间" onchange="spaceFilter(this)"></select></div>
+    <div class="side-head"><select class="space-sel" id="spaceSel" aria-label="选择空间" onchange="spaceFilter(this)"></select><label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="q" placeholder="搜索员工"></label><button class="create-plus" onclick="openCreate()" aria-label="创建 Bot" title="创建 Bot">＋</button></div>
     <div class="roster" id="roster"></div>
     <button class="side-brand" id="menuBtn" onclick="toggleMenu()" aria-label="打开工作台菜单" aria-haspopup="true"><img data-egg alt="贾维斯"><span>JARVIS</span><span class="chev">☰</span></button>
   </aside>
@@ -395,6 +411,7 @@ body.reduce-motion *{animation:none!important;transition:none!important}
     <aside class="comp" id="compPanel"></aside>
   </main>
 
+  <main class="view" id="view-work"><div class="page"><h2>工作</h2><p class="sub">任务、记忆与文件。真接后端，未接通的如实标注。</p><div id="workWrap"></div></div></main>
   <main class="view" id="view-org"><div class="page"><h2>组织架构</h2><p class="sub">由你创建的员工与汇报关系自动生成。点任意员工直接进聊天。</p><div id="orgWrap"></div></div></main>
   <main class="view" id="view-settings"><div class="page"><h2>设置</h2><div id="settingsWrap"></div></div></main>
   <main class="view" id="view-usage"><div class="page"><h2>用量与预算</h2><p class="sub">真实消耗来自已连接模型的工作记录，未定价如实标。</p><div id="usageWrap"></div></div></main>
@@ -416,8 +433,7 @@ body.reduce-motion *{animation:none!important;transition:none!important}
 
 <div class="phone" id="phone">
   <section class="ph-view on" id="ph-chat">
-    <div class="ph-head"><label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="phQ" placeholder="搜索员工" oninput="document.getElementById('q').value=this.value;renderAll()"></label><button class="create-plus" onclick="openCreate()" aria-label="创建 Bot" title="创建 Bot">＋</button></div>
-    <div class="ph-space"><select class="space-sel" id="phSpaceSel" aria-label="选择空间" onchange="spaceFilter(this)"></select></div>
+    <div class="ph-head"><select class="space-sel" id="phSpaceSel" aria-label="选择空间" onchange="spaceFilter(this)"></select><label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="phQ" placeholder="搜索员工" oninput="document.getElementById('q').value=this.value;renderAll()"></label><button class="create-plus" onclick="openCreate()" aria-label="创建 Bot" title="创建 Bot">＋</button></div>
     <div class="ph-list" id="phList"></div>
     <button class="side-brand ph-brand" onclick="toggleDrawer(true)" aria-label="打开工作台菜单"><img data-egg alt="贾维斯"><span>JARVIS</span><span class="chev">☰</span></button>
   </section>
@@ -431,6 +447,7 @@ body.reduce-motion *{animation:none!important;transition:none!important}
       <button class="send" onclick="sendMobile()" aria-label="发送"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div>
       </div>
   </section>
+  <section class="ph-view" id="ph-work"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>工作</h2></div><div class="ph-page"><div id="phWorkWrap"></div></div></section>
   <section class="ph-view" id="ph-org"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>组织架构</h2></div><div class="ph-page"><p class="sub">由你创建的员工与汇报关系自动生成。</p><div id="phOrgWrap"></div></div></section>
   <section class="ph-view" id="ph-settings"><div class="ph-h"><button class="iconbtn" onclick="phShow('chat')" aria-label="返回">‹</button><div><h1>设置</h1></div></div><div class="ph-page" id="phSettingsWrap"></div></section>
   <section class="ph-view" id="ph-usage"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>用量与预算</h2></div><div class="ph-page"><div id="phUsageWrap"></div></div></section>
@@ -781,7 +798,10 @@ body.reduce-motion *{animation:none!important;transition:none!important}
     skills: { liveCapable: true, label: "技能与工具" },
     apps: { liveCapable: true, label: "连接应用" },
     vault: { liveCapable: true, label: "保险库" },
-    living: { liveCapable: true, label: "Living 状态" }
+    living: { liveCapable: true, label: "Living 状态" },
+    tasks: { liveCapable: true, label: "任务" },
+    memory: { liveCapable: true, label: "记忆" },
+    files: { liveCapable: true, label: "文件" }
   };
   var mode = { live: false, reason: "init", standalone: !!window.__JARVIS_STANDALONE__ };
   // 沙箱/预览环境禁用 serviceWorker 时静默降级：本页从不注册 SW，
@@ -1805,6 +1825,41 @@ body.reduce-motion *{animation:none!important;transition:none!important}
       { method: "DELETE" });
   }
 
+  /* ⑯ 任务台账:/v1/tasks 列表/详情/重试/批量取消;派活创建走
+     /v1/goals/assign(顶层 POST /v1/tasks 不存在,不编造)。 */
+  function qsOf(pairs){var q=pairs.filter(function(p){return p[1]!==undefined&&p[1]!==""&&p[1]!==null})
+    .map(function(p){return p[0]+"="+encodeURIComponent(p[1])});return q.length?"?"+q.join("&"):""}
+  function listTasks(status,spaceId){return request("/v1/tasks"+qsOf([["limit",50],["status",status],["space_id",spaceId]]))}
+  function getTask(id,spaceId){return request("/v1/tasks/"+encodeURIComponent(id)+qsOf([["space_id",spaceId]]))}
+  function retryTask(id,spaceId){return request("/v1/tasks/"+encodeURIComponent(id)+"/retry"+qsOf([["space_id",spaceId]]),{method:"POST",body:{}})}
+  function cancelTask(id,spaceId){return request("/v1/tasks/batch"+qsOf([["space_id",spaceId]]),
+    {method:"POST",body:{task_ids:[id],action:"set_status",status:"cancelled"}})}
+  function assignTask(agentId,instruction){return request("/v1/goals/assign",
+    {method:"POST",body:{agent_id:agentId,instruction:instruction,background:true},
+     headers:{"Idempotency-Key":mhIdem()}})}
+  /* ⑰ 账号记忆:/v1/memory/entries 列表检索增改删 + /search 跨Bot。 */
+  function listMemory(q,spaceId){return request("/v1/memory/entries"+qsOf([["limit",100],["q",q],["space_id",spaceId]]))}
+  function searchMemory(q,spaceId){return request("/v1/memory/search"+qsOf([["q",q],["limit",20],["space_id",spaceId]]))}
+  function createMemory(text,spaceId){return request("/v1/memory/entries",
+    {method:"POST",body:{text:text,source:"user",tags:[],space_id:spaceId||""}})}
+  function patchMemory(id,text,spaceId){return request("/v1/memory/entries/"+encodeURIComponent(id)+qsOf([["space_id",spaceId]]),
+    {method:"PATCH",body:{text:text}})}
+  function deleteMemory(id,spaceId){return request("/v1/memory/entries/"+encodeURIComponent(id)+qsOf([["space_id",spaceId]]),
+    {method:"DELETE"})}
+  /* ⑱ 文件:/v1/files 列表/搜索/下载/删除申请(两步审批,不当已删)。
+     Space 编码在 path;下载带 Authorization 头取 blob,令牌不进 URL。 */
+  function listFiles(path){return request("/v1/files"+qsOf([["path",path||""]]))}
+  function searchFiles(q,spaceId){return request("/v1/files/search"+qsOf([["q",q],["limit",50],["space_id",spaceId]]))}
+  function downloadFile(path){
+    function once(){return rawFetch("/v1/files/download"+qsOf([["path",path]]),{},60000).then(function(resp){
+      if(!resp.ok)return resp.text().then(function(t){throw parseError(resp.status,t)});
+      return resp.blob()})}
+    if(!token)return connect().then(once);
+    return once().catch(function(e){if(e&&e.status===401){token=null;return connect().then(once)}throw e});
+  }
+  function requestDeleteFile(path){return request("/v1/files"+qsOf([["path",path]]),{method:"DELETE"})}
+  function listTrash(){return request("/v1/files/trash")}
+
   window.JarvisAdapter = {
     live: live,
     standalone: standalone,
@@ -1875,7 +1930,15 @@ body.reduce-motion *{animation:none!important;transition:none!important}
     usageSummary: usageSummary, usageReport: usageReport,
     usageByTask: usageByTask, myUsagePolicy: myUsagePolicy,
     employeeBudget: employeeBudget,
-    deleteEmployeeBudget: deleteEmployeeBudget
+    deleteEmployeeBudget: deleteEmployeeBudget,
+    listTasks: listTasks, getTask: getTask, retryTask: retryTask,
+    cancelTask: cancelTask, assignTask: assignTask,
+    listMemory: listMemory, searchMemory: searchMemory,
+    createMemory: createMemory, patchMemory: patchMemory,
+    deleteMemory: deleteMemory,
+    listFiles: listFiles, searchFiles: searchFiles,
+    downloadFile: downloadFile, requestDeleteFile: requestDeleteFile,
+    listTrash: listTrash
   };
 })();
 
@@ -1954,7 +2017,7 @@ function avHTML(e){if(!e)return `<span class="av"><span class="face"><img loadin
  const st=statusOf(e);return `<span class="av"><span class="face">${avatarIMG(e)}</span><span class="dot" style="background:${STATES[st].c}"></span></span>`}
 function lastPv(id){const c=state.chats[id]||[];return c.length?c[c.length-1].text:"还没有聊过，打个招呼吧"}
 const TEMPLATES=[["市场研究员","负责市场调研与竞品跟踪"],["软件工程师","负责 JARVIS 开发与维护"],["财务分析","负责预算和成本监控"],["销售员工","负责寻找海外买家、准备开发信"],["项目经理","负责监督其他 AI 员工的任务"]];
-function emptyHTML(){return `<p style="padding:var(--sp-4);color:var(--ink3);font-size:var(--fs-13)">还没有员工</p>`}
+function emptyHTML(){return `<div class="empty-create" style="padding:32px 16px;text-align:center"><button class="btn-p" onclick="openCreate()">＋ 创建第一位 AI 员工</button></div>`}
 function rosterHTML(){const q=($("#q")?$("#q").value:"").trim();let h="";
  const list=state.employees.filter(e=>(!window._spaceFilter||e.companyId===window._spaceFilter)&&(!q||(e.name+e.role+e.dept).includes(q)));
  if(list.length){let last="";for(const e of list){if(e.dept!==last){h+=`<div class="sec">${esc(e.dept)}</div>`;last=e.dept}
@@ -1985,7 +2048,7 @@ function renderAll(){
  saveSoon();
 }
 function phShow(v){phView=v;toggleDrawer(false);document.querySelectorAll(".ph-view").forEach(x=>x.classList.toggle("on",x.id==="ph-"+v||(v==="chat"&&x.id==="ph-chat")));
- navHTML($("#phNav"),true);renderPhone();if(v==="vault"&&window.JarvisVault)JarvisVault.open();if(v==="apps"&&window.JarvisApps)JarvisApps.open();if(v==="skills"&&window.JarvisSkills)JarvisSkills.open();if(v==="usage"&&window.JarvisUsage)JarvisUsage.open();if(v==="space"&&window.renderSpacePage)renderSpacePage();if(v==="settings"&&window.renderSettings)renderSettings()}
+ navHTML($("#phNav"),true);renderPhone();if(v==="vault"&&window.JarvisVault)JarvisVault.open();if(v==="apps"&&window.JarvisApps)JarvisApps.open();if(v==="skills"&&window.JarvisSkills)JarvisSkills.open();if(v==="usage"&&window.JarvisUsage)JarvisUsage.open();if(v==="work"&&window.JarvisWork)JarvisWork.open();if(v==="space"&&window.renderSpacePage)renderSpacePage();if(v==="settings"&&window.renderSettings)renderSettings()}
 function renderPhone(){const n=state.employees.length;
  if(typeof phView!=="undefined"&&phView==="models")renderModels();
  $("#phOrgWrap").innerHTML=$("#orgWrap").innerHTML;
@@ -1993,7 +2056,7 @@ function renderPhone(){const n=state.employees.length;
  $("#phChatAv").className="face av-anim-"+(e?statusOf(e):"idle");
  $("#phChatAv").innerHTML=e?avatarIMG(e):`<img loading="lazy" decoding="async" src="${EGG}" alt="">`;
  $("#phChatName").textContent=e?e.name:"AI 员工";
- $("#phChatState").textContent=e?`${e.role} · ${STATES[statusOf(e)].n} · 当前模型 ${modelDisplay(e.model)}`:"还没有员工";
+ $("#phChatState").textContent=e?`${e.role} · ${STATES[statusOf(e)].n} · 当前模型 ${modelDisplay(e.model)}`:"";
  $("#phInput").placeholder="跟"+curName()+"说点什么…";
  $("#phDetailBtn").onclick=()=>{if(e)openEdit(e.id);else toast("先创建第一位员工")};
  $("#phComp").innerHTML=`<b>电脑执行状态：未连接</b><br>连接后这里显示真实画面与任务，授权后可暂停 / 接管 / 恢复。原型不放假画面。${e?`<br>当前员工：${esc(e.name)} · ${STATES[statusOf(e)].n}<br>权限：${esc(e.permProfile||"安全默认")}<br>审批：${esc(e.approval||e.perm||"重要动作先经你批准")}`:""}`;
@@ -2019,19 +2082,19 @@ function renderChat(){let e=emp(sel);if(!e&&state.employees.length){sel=state.em
  $("#chatAv").className="face av-anim-"+(e?statusOf(e):"idle");
  $("#chatAv").innerHTML=e?avatarIMG(e):`<img loading="lazy" decoding="async" src="${EGG}" alt="">`;
  $("#chatName").textContent=e?e.name:"AI 员工";
- $("#chatState").textContent=e?`${e.role} · ${e.dept} · ${STATES[statusOf(e)].n} · 当前模型 ${modelDisplay(e.model)}`:"还没有员工";
+ $("#chatState").textContent=e?`${e.role} · ${e.dept} · ${STATES[statusOf(e)].n} · 当前模型 ${modelDisplay(e.model)}`:"";
  $("#input").placeholder=e?"跟"+curName()+"说点什么…":"先创建第一位员工";$("#input").disabled=!e;
  $("#chatActs").innerHTML=e?`<button class="chip" onclick="openEdit('${e.id}')">员工详情</button><button class="chip" onclick="togglePause('${e.id}')">${e.paused?"恢复工作":"暂停"}</button>`:"";document.querySelector("#chatActs").innerHTML+=e?compToggleHTML()+'<button class="chip" onclick="document.getElementById(\'jcChatTools\').classList.toggle(\'on\')">更多</button>':"";
  let h=state.employees.length?`<div class="day">今天</div>`:"";
  if(!state.employees.length)h+=`<div class="welcome empty-state"><img loading="lazy" decoding="async" src="${EGG}" alt="" style="width:96px;height:96px"><h2>创建第一位 AI 员工</h2>
-  <p style="color:var(--ink3)">点左栏右上角 ＋ 开始</p></div>`;
+  <p style="color:var(--ink3)">起个名字、一句话说清职责、选一款吉祥物头像。</p><button class="btn-p" style="max-width:300px" onclick="openCreate()">＋ 创建第一位 AI 员工</button></div>`;
  h+=(window.permApprovalCardsHTML?window.permApprovalCardsHTML():"")+msgsHTML(e);
  $("#col").innerHTML=h;$(".stream").scrollTop=1e6;
  renderComp(e);
 }
 function renderComp(e){$("#compPanel").innerHTML=`
  <div class="comp-h"><div><h2>${e?esc(e.name)+" 的工作空间":"团队电脑区"}</h2><p>独立工作空间 · 与其他员工隔离</p></div><span class="off-badge">未连接</span></div>
- <div class="screen"><div>${e?`<div class="bigav av-anim-${statusOf(e)}">${avatarIMG(e)}</div>`:`<img loading="lazy" decoding="async" src="${EGG}" alt="">`}<b>${e?"电脑未连接":"还没有员工"}</b><p>连接后显示真实画面</p></div></div>
+ <div class="screen"><div>${e?`<div class="bigav av-anim-${statusOf(e)}">${avatarIMG(e)}</div>`:`<img loading="lazy" decoding="async" src="${EGG}" alt="">`}<b>电脑未连接</b><p>连接后显示真实画面</p></div></div>
  ${e?`<div class="detail"><h4>员工资料</h4>
   <div class="row"><span>专属头像</span><b>吉祥物家族 · ${avatarName(e)}</b></div><div class="row"><span>职位</span><b>${esc(e.role)}</b></div><div class="row"><span>部门</span><b>${esc(e.dept)}</b></div><div class="row"><span>生日</span><b>${esc(birthdayLabel(e))}</b></div><div class="row"><span>性格</span><b>${esc(personalityLabel(e))}</b></div>
   <div class="row"><span>汇报对象</span><b>${esc(bossName(e))}</b></div><div class="row"><span>当前模型（来源）</span><b>${esc(modelDisplay(e.model))}</b></div>
@@ -2046,7 +2109,7 @@ function renderComp(e){$("#compPanel").innerHTML=`
  :`<div class="detail"><h4>团队</h4><div class="row"><span>你创建的员工</span><b>${state.employees.length} 位</b></div>
   <div class="row"><span>已归档</span><b>${state.archived.length} 位</b></div></div>`}`}
 function nodeHTML(e){return `<button class="node" onclick="pick('${e.id}')"><span class="face">${avatarIMG(e)}</span><span><b>${esc(e.name)}${e.paused?"（已暂停）":""}</b><span>${esc(e.role)} · ${esc(e.dept)} · ${STATES[statusOf(e)].n}</span></span></button>`}
-function renderOrg(){const w=$("#orgWrap");if(!state.employees.length){w.innerHTML=`<div class="empty-state"><h3>还没有员工</h3><p>创建员工并设置汇报关系后，这里自动生成组织图。</p><button class="btn-p" onclick="openCreate()">＋ 创建 AI 员工</button></div>`;return}
+function renderOrg(){const w=$("#orgWrap");if(!state.employees.length){w.innerHTML=`<div class="empty-state"><h3>组织架构</h3><p>创建员工并设置汇报关系后，这里自动生成组织图。</p><button class="btn-p" onclick="openCreate()">＋ 创建 AI 员工</button></div>`;return}
  const roots=state.employees.filter(e=>!e.parentAgentId||e.parentAgentId===JARVIS_ID||!emp(e.parentAgentId));
  const kidsOf=id=>state.employees.filter(e=>e.parentAgentId===id);
  function tree(e){const k=kidsOf(e.id);return `<div class="kid">${nodeHTML(e)}${k.length?`<div class="kids">${k.map(tree).join("")}</div>`:""}</div>`}
@@ -2073,7 +2136,7 @@ function sendMobile(){const inp=$("#phInput"),t=inp.value.trim();if(!t)return;in
 $("#input").addEventListener("keydown",e=>{if(e.key==="Enter"&&localStorage.getItem("jarvis-enter-send")!=="0")send()});
 $("#phInput").addEventListener("keydown",e=>{if(e.key==="Enter"&&localStorage.getItem("jarvis-enter-send")!=="0")sendMobile()});
 $("#q").addEventListener("input",()=>{$("#roster").innerHTML=rosterHTML()});
-const NAV=[["chat","对话","💬"],["org","组织架构","🌳"],["usage","用量","📊"],["models","连接模型","🧠"],["settings","设置","⚙️"]];
+const NAV=[["chat","对话","💬"],["work","工作","✓"],["org","组织架构","🌳"],["usage","用量","📊"],["models","连接模型","🧠"],["settings","设置","⚙️"]];
 function navHTML(el,mobile){const cur=mobile?(phView==="detail"?"chat":phView):view;
  el.innerHTML=NAV.map(n=>`<button data-v="${n[0]}" class="${n[0]===cur?"on":""}" onclick="${mobile?`phShow('${n[0]}')`:`show('${n[0]}')`}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">${n[2]}</svg>${n[1]}</button>`).join("")}
 function toggleMenu(force){const m=$("#menuPop");const on=force!==undefined?force:!m.classList.contains("on");m.classList.toggle("on",on)}
@@ -2081,7 +2144,7 @@ function toggleRoster(collapse){document.querySelector(".app").classList.toggle(
 function toggleDrawer(open){$("#phDrawer").classList.toggle("on",!!open);$("#phScrim").classList.toggle("on",!!open)}
 document.addEventListener("click",e=>{const m=$("#menuPop");if(m.classList.contains("on")&&!m.contains(e.target)&&!e.target.closest("#menuBtn")&&!e.target.closest("#floatBar"))toggleMenu(false)});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"){toggleMenu(false);toggleDrawer(false)}});
-function show(v){view=v;toggleMenu(false);document.querySelectorAll(".view").forEach(x=>x.classList.toggle("on",x.id==="view-"+v));navHTML($("#nav"));navHTML($("#phNav"),true);if(v==="org")renderOrg();if(v==="space"&&window.renderSpacePage)renderSpacePage();if(v==="settings"&&window.renderSettings)renderSettings();if(v==="vault"&&window.JarvisVault)JarvisVault.open();if(v==="apps"&&window.JarvisApps)JarvisApps.open();if(v==="skills"&&window.JarvisSkills)JarvisSkills.open();if(v==="usage"&&window.JarvisUsage)JarvisUsage.open();if(v==="space"&&window.renderSpacePage)renderSpacePage()}
+function show(v){view=v;toggleMenu(false);document.querySelectorAll(".view").forEach(x=>x.classList.toggle("on",x.id==="view-"+v));navHTML($("#nav"));navHTML($("#phNav"),true);if(v==="org")renderOrg();if(v==="space"&&window.renderSpacePage)renderSpacePage();if(v==="settings"&&window.renderSettings)renderSettings();if(v==="vault"&&window.JarvisVault)JarvisVault.open();if(v==="apps"&&window.JarvisApps)JarvisApps.open();if(v==="skills"&&window.JarvisSkills)JarvisSkills.open();if(v==="usage"&&window.JarvisUsage)JarvisUsage.open();if(v==="work"&&window.JarvisWork)JarvisWork.open();if(v==="space"&&window.renderSpacePage)renderSpacePage()}
 /* D 线 Model Hub 连接面板并入 UI8（原型模拟档）：
    连接状态机对齐 D 线规格 not_connected→testing→connected/failed（+disabled），
    但原型绝不置 connected：形状校验通过只置 simulated_prototype 并明示未真实连接。
@@ -2381,7 +2444,7 @@ function doDelete(id){if(LIVE){JarvisAdapter.deleteEmployee(id).then(function(){
  closeModal();renderAll();toast(`已删除「${e.name}」`)}
 /* ===== live 适配钩子实现（页面只调 JarvisAdapter，不直接发请求） ===== */
 let liveHistLoaded={},liveSending={};
-function liveBanner(cls,text,retry){const b=$("#liveBanner");b.className="on "+cls;$("#liveBannerText").textContent=text;$("#liveRetry").style.display=retry?"":"none";
+function liveBanner(cls,text,retry){const b=$("#liveBanner");b.className=text?("on "+cls):"";$("#liveBannerText").textContent=text;$("#liveRetry").style.display=retry?"":"none";
 }
 async function liveBoot(){liveBanner("","正在连接真实后端…",false);
  try{await JarvisAdapter.connect();const r=await JarvisAdapter.listEmployees();
@@ -2938,7 +3001,7 @@ function renderSpaceList(){
 }
 window.openCreateCompany=function(){
  var m=document.getElementById("modal");
- var chips=state.employees.map(function(e){return e.id}).map(function(id){return '<button type="button" class="sp-chip" data-mid="'+id+'" onclick="this.classList.toggle(\'on\')">'+esc(memberName(id))+'</button>'}).join("")||'<span style="color:var(--ink3);font-size:13px">还没有员工，可先建空间</span>';
+ var chips=state.employees.map(function(e){return e.id}).map(function(id){return '<button type="button" class="sp-chip" data-mid="'+id+'" onclick="this.classList.toggle(\'on\')">'+esc(memberName(id))+'</button>'}).join("")||'<span style="color:var(--ink3);font-size:13px">可先建空间</span>';
  m.innerHTML='<h2 style="margin:0 0 10px">建空间</h2>'
  +'<label>公司名称</label><input id="coName" placeholder="例如：新公司名称" style="width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:12px;margin:6px 0 14px">'
  +'<label>哪些 Bot 在这家公司</label><div id="coMembers" style="margin-top:8px">'+chips+'</div>'
@@ -4654,6 +4717,231 @@ window.renderSpacePage=function(){
 var _phShow=window.phShow;
 })();
 </script>
+<script>
+/* 模块11 工作面 Task/Memory/文件(清理版基线):命名空间隔离,无重复ID,
+   无同名覆盖,无DOM观察器。台账/v1/tasks为查询权威,派活走goals/assign;
+   记忆/v1/memory/entries;文件/v1/files删除为两步审批不当已删。
+   演示本机内存明示,不冒充真数据。 */
+(function(){
+"use strict";
+var st={tab:"tasks",err:"",loading:false,tasks:[],mem:[],files:[],path:"",
+ demoTasks:[],demoMem:[],demoFiles:[],detail:null,confirm:"",q:""};
+var TST={pending_assignment:"待指派",pending:"待执行",running:"执行中",
+ reviewing:"复核中",completed:"已完成",failed:"失败",cancelled:"已取消"};
+function live(){return !!(window.JarvisAdapter&&JarvisAdapter.live)}
+function esc(x){return String(x==null?"":x).replace(/[&<>"']/g,function(c){
+ return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+function emps(){try{return (typeof state!=="undefined"&&state.employees)||[]}catch(e){return[]}}
+function spaceId(){
+ var f=window._spaceFilter||"";
+ if(!f)return "";
+ var c=(window.JarvisClean&&JarvisClean.space)?JarvisClean.space.list()
+   .filter(function(x){return x.id===f})[0]:null;
+ return c?(c.spaceId||""):"";}
+function badge(){return '<span class="chip">'+(live()?"真接后端":"演示 · 本机数据")+"</span>"}
+function fail(e){st.err="操作失败："+(window.JarvisAdapter?JarvisAdapter.errorText(e):e);render()}
+function note(t){if(typeof toast==="function")toast(t)}
+function tabs(){
+ var t=[["tasks","任务"],["memory","记忆"],["files","文件"]];
+ return '<div class="work-tabs">'+badge()+t.map(function(x){
+  return '<button class="chip" data-wk-act="tab" data-wkid="'+x[0]+
+   '" aria-pressed="'+(st.tab===x[0])+'">'+x[1]+"</button>"}).join("")+
+  '<button class="chip" data-wk-act="refresh">刷新</button></div>'}
+function taskForm(){
+ if(!emps().length)return '<p class="sub">先创建一位 AI 员工，再派任务。</p>';
+ return '<div class="work-form"><select data-wk-emp aria-label="选择员工">'+
+  emps().map(function(e){return '<option value="'+esc(e.id)+'">'+esc(e.name)+"</option>"}).join("")+
+  '</select><input data-wk-task-in placeholder="派一个任务，例如：整理本周客户询盘" aria-label="任务内容">'+
+  '<button class="chip" data-wk-act="assign">派任务</button></div>'}
+function tasksBody(){
+ var h=taskForm();
+ var items=live()?st.tasks:st.demoTasks;
+ if(!items.length)return h+'<div class="empty-state"><h3>暂无任务</h3><p>'+
+  (live()?"派给员工的任务会出现在这里，状态来自后端台账。":"演示任务只存本机，连接后端后显示真实台账。")+"</p></div>";
+ h+='<div class="card">'+items.map(function(t){
+  var id=t.id||t.task_id||"",title=t.title||t.name||t.instruction||"未命名任务";
+  var status=TST[t.status]||t.status||"";
+  var acts="";
+  if(live()){
+   acts='<button class="chip" data-wk-act="detail" data-wkid="'+esc(id)+'">详情</button>';
+   if(t.status==="failed")acts+='<button class="chip" data-wk-act="retry" data-wkid="'+esc(id)+'">重试</button>';
+   if(["pending","pending_assignment","running","reviewing"].indexOf(t.status)>=0)
+    acts+='<button class="chip" data-wk-act="cancel" data-wkid="'+esc(id)+'">'+
+     (st.confirm==="cancel:"+id?"确认取消":"取消")+"</button>";
+  }else{
+   acts='<button class="chip" data-wk-act="demo-done" data-wkid="'+esc(id)+'">'+
+    (t.status==="completed"?"已完成":"标记完成")+"</button>";
+  }
+  return '<div class="work-row"><div><b>'+esc(title)+"</b><small>"+esc(status)+
+   (t.assignee_name?" · "+esc(t.assignee_name):"")+
+   (t.created_at?" · "+esc(String(t.created_at).slice(0,16).replace("T"," ")):"")+
+   '</small></div><div class="work-acts">'+acts+"</div></div>"}).join("")+"</div>";
+ if(st.detail){
+  var d=st.detail.task||st.detail;
+  h+='<div class="card" style="margin-top:12px"><div class="k">任务详情</div>'+
+   '<div class="work-row"><div><b>'+esc(d.title||d.name||"任务")+"</b><small>"+
+   esc(TST[d.status]||d.status||"")+(d.error?" · "+esc(d.error):"")+"</small></div></div>"+
+   ((st.detail.steps||[]).map(function(x){
+     return '<div class="work-row"><div>'+esc(x.name||x.step_key||"步骤")+
+      "<small>"+esc(TST[x.status]||x.status||"")+"</small></div></div>"}).join(""))+
+   ((st.detail.runs||[]).slice(0,5).map(function(x){
+     return '<div class="work-row"><div>执行记录<small>'+
+      esc(x.status||"")+(x.error?" · "+esc(x.error):"")+"</small></div></div>"}).join(""))+
+   "</div>";
+ }
+ return h}
+function memBody(){
+ var h='<div class="work-form"><input data-wk-mem-q placeholder="搜索记忆" value="'+esc(st.q)+
+  '" aria-label="搜索记忆"><button class="chip" data-wk-act="mem-search">搜索</button></div>'+
+  '<div class="work-form"><input data-wk-mem-in placeholder="记一条长期记忆" aria-label="新增记忆">'+
+  '<button class="chip" data-wk-act="mem-add">记住</button></div>';
+ var items=live()?st.mem:st.demoMem;
+ if(!items.length)return h+'<div class="empty-state"><h3>暂无记忆</h3><p>'+
+  (live()?"账号长期记忆会出现在这里，可搜索、修改、删除。":"演示记忆只存本机内存。")+"</p></div>";
+ return h+'<div class="card">'+items.map(function(m){
+  var id=m.id||"";
+  return '<div class="work-row"><div>'+esc(m.text||m.content||"")+"<small>"+
+   esc(m.source||"")+(m.space_id?" · 本空间":(live()?" · 未归属空间":""))+
+   (m.created_at?" · "+esc(String(m.created_at).slice(0,10)):"")+
+   '</small></div><div class="work-acts">'+
+   '<button class="chip" data-wk-act="mem-edit" data-wkid="'+esc(id)+'">修改</button>'+
+   '<button class="chip" data-wk-act="mem-del" data-wkid="'+esc(id)+'">'+
+   (st.confirm==="memdel:"+id?"确认删除":"删除")+"</button></div></div>"}).join("")+"</div>"}
+function filesBody(){
+ var h='<div class="work-form"><input data-wk-file-q placeholder="搜索文件" value="'+esc(st.q)+
+  '" aria-label="搜索文件"><button class="chip" data-wk-act="file-search">搜索</button>'+
+  (st.path?'<button class="chip" data-wk-act="file-up">上一级</button>':"")+"</div>"+
+  (st.path?'<p class="sub">当前目录：'+esc(st.path)+"</p>":"");
+ if(!live()){
+  h+='<div class="work-form"><label class="chip">添加演示文件<input type="file" data-wk-demo-file hidden></label></div>';
+ }
+ var items=live()?st.files:st.demoFiles;
+ if(!items.length)return h+'<div class="empty-state"><h3>暂无文件</h3><p>'+
+  (live()?"后端文件空间为空；聊天附件上传后会出现在这里。":"演示文件只记文件名，不上传。")+"</p></div>";
+ return h+'<div class="card">'+items.map(function(x){
+  var path=x.rel_path||x.path||x.name||"",isDir=x.type==="dir";
+  var acts="";
+  if(isDir)acts='<button class="chip" data-wk-act="file-open" data-wkid="'+esc(path)+'">打开</button>';
+  else if(live())acts='<button class="chip" data-wk-act="file-dl" data-wkid="'+esc(path)+'">下载</button>'+
+   '<button class="chip" data-wk-act="file-del" data-wkid="'+esc(path)+'">'+
+   (st.confirm==="filedel:"+path?"确认申请删除":"申请删除")+"</button>";
+  else acts='<span class="chip">演示 · 未上传</span>';
+  return '<div class="work-row"><div><b>'+esc(x.name||path)+"</b><small>"+
+   (isDir?"文件夹":(x.size!=null?Number(x.size).toLocaleString("zh-CN")+" 字节":"文件"))+
+   '</small></div><div class="work-acts">'+acts+"</div></div>"}).join("")+"</div>"+
+  (live()?'<p class="sub" style="margin-top:10px">删除须经审批，申请后文件不会立即消失。</p>':"")}
+function body(){
+ var h=tabs();
+ if(st.err)h+='<p role="alert" style="color:var(--red);margin-bottom:12px">'+esc(st.err)+"</p>";
+ if(st.loading)h+='<p class="sub">正在读取…</p>';
+ if(st.tab==="tasks")h+=tasksBody();
+ else if(st.tab==="memory")h+=memBody();
+ else h+=filesBody();
+ return h}
+function render(){
+ ["workWrap","phWorkWrap"].forEach(function(id){
+  var el=document.getElementById(id);if(el)el.innerHTML=body()})}
+function load(){
+ st.err="";st.confirm="";
+ if(!live()){render();return}
+ st.loading=true;render();
+ var sp=spaceId(),p;
+ if(st.tab==="tasks")p=JarvisAdapter.listTasks("",sp).then(function(d){
+   st.tasks=(d&&(d.items||d.tasks))||[]});
+ else if(st.tab==="memory")p=JarvisAdapter.listMemory(st.q,sp).then(function(d){
+   st.mem=(d&&d.entries)||[]});
+ else p=JarvisAdapter.listFiles(st.path).then(function(d){
+   st.files=(d&&d.entries)||[]});
+ p.then(function(){st.loading=false;render()})
+  .catch(function(e){st.loading=false;fail(e)})}
+function vis(sel){var els=document.querySelectorAll(sel);
+ for(var i=0;i<els.length;i++){if(els[i].offsetParent!==null)return els[i]}return els[0]}
+document.addEventListener("click",function(ev){
+ var t=ev.target.closest?ev.target.closest("[data-wk-act]"):null;
+ if(!t)return;
+ var act=t.getAttribute("data-wk-act"),id=t.getAttribute("data-wkid")||"";
+ if(act==="tab"){st.tab=id;st.q="";load();return}
+ if(act==="refresh"){load();return}
+ if(act==="assign"){
+  var inp=vis("[data-wk-task-in]"),sel=vis("[data-wk-emp]");
+  var text=inp?inp.value.trim():"";
+  if(!text){st.err="先写任务内容";render();return}
+  if(!sel||!sel.value){st.err="先创建一位 AI 员工，再派任务。";render();return}
+  if(!live()){
+   st.demoTasks.unshift({id:"demo-"+Date.now(),title:text,status:"pending",
+    assignee_name:(emps().filter(function(e){return e.id===sel.value})[0]||{}).name||""});
+   note("演示任务已添加（本机）");render();return}
+  JarvisAdapter.assignTask(sel.value,text).then(function(){
+   note("任务已派发");st.tab="tasks";load()}).catch(fail);return}
+ if(act==="demo-done"){
+  st.demoTasks.forEach(function(x){if(x.id===id)x.status="completed"});render();return}
+ if(act==="detail"){
+  JarvisAdapter.getTask(id,spaceId()).then(function(d){st.detail=d;render()}).catch(fail);return}
+ if(act==="retry"){
+  JarvisAdapter.retryTask(id,spaceId()).then(function(){note("已重试失败步骤");load()}).catch(fail);return}
+ if(act==="cancel"){
+  if(st.confirm!=="cancel:"+id){st.confirm="cancel:"+id;render();return}
+  JarvisAdapter.cancelTask(id,spaceId()).then(function(){note("任务已取消");load()}).catch(fail);return}
+ if(act==="mem-search"){
+  var q=vis("[data-wk-mem-q]");st.q=q?q.value.trim():"";
+  if(!live()){render();return}
+  if(st.q){st.loading=true;render();
+   JarvisAdapter.searchMemory(st.q,spaceId()).then(function(d){
+    st.mem=((d&&d.results)||[]).map(function(r){return r.entry||r});
+    st.loading=false;render()}).catch(function(e){st.loading=false;fail(e)})}
+  else load();
+  return}
+ if(act==="mem-add"){
+  var mi=vis("[data-wk-mem-in]"),mt=mi?mi.value.trim():"";
+  if(!mt){st.err="先写要记住的内容";render();return}
+  if(!live()){st.demoMem.unshift({id:"demo-"+Date.now(),text:mt,source:"演示"});render();return}
+  JarvisAdapter.createMemory(mt,spaceId()).then(function(){note("已记住");load()}).catch(fail);return}
+ if(act==="mem-edit"){
+  var cur=(live()?st.mem:st.demoMem).filter(function(m){return String(m.id)===id})[0];
+  var nt=window.prompt?window.prompt("修改记忆",cur?(cur.text||cur.content||""):""):null;
+  if(nt==null||!String(nt).trim())return;
+  if(!live()){if(cur)cur.text=String(nt).trim();render();return}
+  JarvisAdapter.patchMemory(id,String(nt).trim(),spaceId())
+   .then(function(){note("记忆已修改");load()}).catch(fail);return}
+ if(act==="mem-del"){
+  if(st.confirm!=="memdel:"+id){st.confirm="memdel:"+id;render();return}
+  if(!live()){st.demoMem=st.demoMem.filter(function(m){return String(m.id)!==id});
+   st.confirm="";render();return}
+  JarvisAdapter.deleteMemory(id,spaceId()).then(function(){note("记忆已删除");load()}).catch(fail);return}
+ if(act==="file-search"){
+  var fq=vis("[data-wk-file-q]");st.q=fq?fq.value.trim():"";
+  if(!live()||!st.q){load();return}
+  st.loading=true;render();
+  JarvisAdapter.searchFiles(st.q,spaceId()).then(function(d){
+   st.files=(d&&d.entries)||[];st.loading=false;render()})
+   .catch(function(e){st.loading=false;fail(e)});return}
+ if(act==="file-open"){st.path=id;load();return}
+ if(act==="file-up"){
+  var parts=st.path.split("/").filter(Boolean);parts.pop();
+  st.path=parts.join("/");load();return}
+ if(act==="file-dl"){
+  JarvisAdapter.downloadFile(id).then(function(blob){
+   var a=document.createElement("a");a.href=URL.createObjectURL(blob);
+   a.download=id.split("/").pop()||"file";document.body.appendChild(a);a.click();
+   setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},500);
+   note("下载已开始")}).catch(fail);return}
+ if(act==="file-del"){
+  if(st.confirm!=="filedel:"+id){st.confirm="filedel:"+id;render();return}
+  JarvisAdapter.requestDeleteFile(id).then(function(d){
+   note("删除已申请，等待审批，文件尚未删除");st.confirm="";render()}).catch(fail);return}
+});
+document.addEventListener("change",function(ev){
+ if(ev.target.matches&&ev.target.matches("[data-wk-demo-file]")){
+  var f=ev.target.files&&ev.target.files[0];
+  if(f)st.demoFiles.unshift({name:f.name,size:f.size,type:"file"});
+  render()}
+});
+var api={open:load,render:render};
+if(window.JarvisClean&&JarvisClean.register)JarvisClean.register("work",api);
+window.JarvisWork=api;
+})();
+</script>
+
 <script>
 (function(){
 var GROUPS=[["general","通用"],["bot","Bot"],["perm","权限"],["vault","保险库"],["usage","用量"]];
