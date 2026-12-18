@@ -571,7 +571,11 @@ def _ensure_jarvis_bot(context: AccountContext) -> None:
         return
     import hashlib
 
-    suffix = hashlib.sha1(context.principal.encode("utf-8")).hexdigest()[:12]
+    # 非安全用途：只作确定性 ID 后缀（同 principal 同 Bot id），不作
+    # 认证/完整性校验；usedforsecurity=False 保摘要不变、已预建 id 不漂移。
+    suffix = hashlib.sha1(
+        context.principal.encode("utf-8"), usedforsecurity=False
+    ).hexdigest()[:12]
     try:
         store.create_bot(
             context.principal,

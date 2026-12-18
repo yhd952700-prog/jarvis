@@ -472,6 +472,7 @@ async def run() -> int:
                     # 身份校验：hash 到位 + 主区就绪 + 非骨架/非缺失页 +
                     # data-page 或标题证明真的切到了这一页。切不过去即
                     # 覆盖失效记 FAIL，绝不拿上一页的样本冒充这一页。
+
                     def _arrived(s, key=key, prev=prev_heading):
                         if s["hash"] != f"#/p/{key}" or not s["main"]:
                             return False

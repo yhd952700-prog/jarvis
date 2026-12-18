@@ -26,7 +26,7 @@ from typing import Any, Dict, Optional, Tuple
 from fastapi import Depends, HTTPException
 
 from ..kernels.identity import _accounts
-from ..kernels.identity import get_identity_manager
+from ..kernels.identity import get_identity_manager, normalize_principal
 from .policy import require_bearer_payload, _human_claims
 
 #: 前端 ViewAs 视角请求头（见 console ``lib/auth.ts`` 的 ``tokenHeaders``）。
@@ -154,8 +154,8 @@ def validate_view_as(viewer: str, target: str) -> None:
     * 目标必须在查看者的子树内；
     * 查看者须为根，或能管理该目标（直接下级）。
     """
-    viewer = (viewer or "").strip()
-    target = (target or "").strip()
+    viewer = normalize_principal((viewer or "").strip())
+    target = normalize_principal((target or "").strip())
     if not viewer or not target or viewer == target:
         raise deny(403, "VIEW_AS_DENIED", "无权以该视角查看")
     manager = get_identity_manager()
@@ -189,6 +189,11 @@ def require_account_principal(
     错位成 Request（已踩过一次，见提交说明）。
     """
     subject, _metadata = _human_claims(payload)
+    # 令牌 sub 有两种写法：登录签裸名（jarvis），脚本签身份 id
+    # （human:jarvis）；账号树 key 与身份 principal 都是裸名。不归一
+    # 会把脚本令牌误判成树外主体（根变非根、自己对自己不可见），
+    # 与 auth._normalize_principal 同口径，归一只此一处。
+    subject = normalize_principal(subject)
     manager = get_identity_manager()
     node = manager.get_account(subject)
     missing = node is None
@@ -202,7 +207,7 @@ def require_account_principal(
     subtree = (subject,) if missing else tuple(manager.subtree_principals(subject))
     if not subtree:
         subtree = (subject,)
-    target = (view_as_target_var.get() or "").strip()
+    target = normalize_principal((view_as_target_var.get() or "").strip())
     if target:
         validate_view_as(subject, target)
         target_node = manager.get_account(target)
@@ -331,6 +336,9 @@ def key_scope_for(
     if context is None:
         if not principal:
             raise ValueError("key scope needs a context or principal")
+        # 与 require_account_principal 同口径：human:<name> 归一裸名，
+        # 否则脚本令牌的 Key 视角会落到树外主体分支。
+        principal = normalize_principal(principal)
         manager = get_identity_manager()
         node = manager.get_account(principal)
         if node is None:

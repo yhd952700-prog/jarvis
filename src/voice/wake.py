@@ -45,13 +45,15 @@ import json
 import logging
 import os
 import queue
+import shutil
+import stat
 import tarfile
 import threading
 import urllib.request
 import wave
 import zipfile
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Dict, Iterable, List, Optional
 
 from src.common.engines import EngineUnavailableError, data_dir
@@ -182,6 +184,114 @@ def spot_in_result(result_json: str) -> bool:
     return False
 
 
+# --------------------------------------------------------------------------- #
+# 安全解压：下载包是外部输入，成员路径/类型逐个校验后才落盘。
+# 拒绝绝对路径、盘符、``..`` 穿越、符号/硬链接与设备/FIFO 等特殊成员；
+# 全部成员先校验完再写任何文件，恶意包不会留下半截解压结果。
+# 不用 extractall（Bandit B202）：手工流式拷贝，落点由校验过的目标路径决定。
+# --------------------------------------------------------------------------- #
+
+
+def _safe_member_target(dest_dir: Path, member_name: str) -> Path:
+    """把归档成员名映射到 dest_dir 内的落点；越界/绝对路径直接拒绝。"""
+    if not member_name or "\x00" in member_name:
+        raise ValueError(f"模型包成员名不合法：{member_name!r}，请重试。")
+    # 归档规范用 "/"；把 "\" 也当分隔符校验，防 Windows 上穿越。
+    normalized = member_name.replace("\\", "/")
+    if normalized.startswith("/") or (
+        len(normalized) >= 2 and normalized[1] == ":" and normalized[0].isalpha()
+    ):
+        raise ValueError(f"模型包成员是绝对路径：{member_name!r}，已拒绝解压。")
+    parts = PurePosixPath(normalized).parts
+    if ".." in parts:
+        raise ValueError(f"模型包成员路径穿越：{member_name!r}，已拒绝解压。")
+    dest_resolved = Path(dest_dir).resolve()
+    # 未解析路径上已有符号链接也拒绝（哪怕它指向 dest 内），不借链接落盘。
+    current = dest_resolved
+    for part in parts:
+        if part in ("", "."):
+            continue
+        current = current / part
+        if current.is_symlink():
+            raise ValueError(
+                f"模型包落点含符号链接：{member_name!r}，已拒绝解压。"
+            )
+    target = (dest_resolved / normalized).resolve()
+    if target != dest_resolved and dest_resolved not in target.parents:
+        raise ValueError(f"模型包成员落点越界：{member_name!r}，已拒绝解压。")
+    return target
+
+
+def _reject_symlink_components(dest_dir: Path, target: Path) -> None:
+    """落点路径上（dest 之下）已有符号链接一律拒绝，防借链接写出界外。"""
+    dest_resolved = Path(dest_dir).resolve()
+    current = dest_resolved
+    for part in target.relative_to(dest_resolved).parts:
+        current = current / part
+        if current.is_symlink():
+            raise ValueError(f"模型包落点含符号链接：{current}，已拒绝解压。")
+
+
+def _write_member_file(source: Any, dest_dir: Path, target: Path) -> None:
+    _reject_symlink_components(dest_dir, target)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    # 建目录后复查：父链刚建的都是真目录，已有链接在上面已被拒。
+    _reject_symlink_components(dest_dir, target)
+    with open(target, "wb") as out:
+        shutil.copyfileobj(source, out, length=1024 * 256)
+
+
+def _safe_extract_zip(zf: zipfile.ZipFile, dest_dir: Path) -> None:
+    """校验后解压 zip：只接受普通文件与目录，链接/特殊成员整包拒绝。"""
+    dest_dir = Path(dest_dir)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    planned = []
+    for info in zf.infolist():
+        target = _safe_member_target(dest_dir, info.filename)
+        mode = (info.external_attr >> 16) & 0o170000
+        if mode and not (stat.S_ISREG(mode) or stat.S_ISDIR(mode)):
+            # 符号链接（0o120000）/设备/FIFO/socket 等一律拒绝。
+            raise ValueError(
+                f"模型包成员类型不允许：{info.filename!r}，已拒绝解压。"
+            )
+        planned.append((info, target))
+    for info, target in planned:
+        if info.is_dir():
+            _reject_symlink_components(dest_dir, target)
+            target.mkdir(parents=True, exist_ok=True)
+            continue
+        with zf.open(info, "r") as source:
+            _write_member_file(source, dest_dir, target)
+
+
+def _safe_extract_tar(tf: tarfile.TarFile, dest_dir: Path) -> None:
+    """校验后解压 tar：只接受普通文件与目录，链接/特殊成员整包拒绝。"""
+    dest_dir = Path(dest_dir)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    planned = []
+    for member in tf.getmembers():
+        target = _safe_member_target(dest_dir, member.name)
+        if member.issym() or member.islnk():
+            raise ValueError(
+                f"模型包成员是链接：{member.name!r}，已拒绝解压。"
+            )
+        if not (member.isfile() or member.isdir()):
+            raise ValueError(
+                f"模型包成员类型不允许：{member.name!r}，已拒绝解压。"
+            )
+        planned.append((member, target))
+    for member, target in planned:
+        if member.isdir():
+            _reject_symlink_components(dest_dir, target)
+            target.mkdir(parents=True, exist_ok=True)
+            continue
+        source = tf.extractfile(member)
+        if source is None:
+            raise ValueError(f"模型包成员读不到：{member.name!r}，请重试。")
+        with source:
+            _write_member_file(source, dest_dir, target)
+
+
 class _DownloadState:
     def __init__(self) -> None:
         self.lock = threading.Lock()
@@ -214,7 +324,7 @@ def _download_small_model() -> None:
                 with _DOWNLOAD.lock:
                     _DOWNLOAD.downloaded += len(chunk)
         with zipfile.ZipFile(zip_path) as zf:
-            zf.extractall(target_dir)
+            _safe_extract_zip(zf, target_dir)
         try:
             zip_path.unlink()
         except OSError:
@@ -409,7 +519,7 @@ def extract_kws_tarball(tarball: Path, dest_dir: Path) -> Path:
     dest_dir = Path(dest_dir)
     dest_dir.mkdir(parents=True, exist_ok=True)
     with tarfile.open(tarball, "r:bz2") as tf:
-        tf.extractall(dest_dir)
+        _safe_extract_tar(tf, dest_dir)
     model_dir = dest_dir / KWS_MODEL_NAME
     if not all((model_dir / name).is_file() for name in KWS_MODEL_FILES):
         raise ValueError("唤醒模型包解压后文件不全（缺编码器/解码器/合并器/词表），请重试。")
