@@ -1,6 +1,13 @@
 # 许可证/合规材料按字节数与哈希核对，Windows 检出不得 CRLF 转换
 packaging/licenses/** text eol=lf
 packaging/lgpl-sources/** text eol=lf
+# lgpl-sources 里的压缩包/签名是二进制：标 text 会让 Windows 检出后
+# git status 把 CRLF 字节序列判为已修改，构建 preflight 脏树拦截
+# （CI 50345863877）。二进制一律 binary 原样检出，哈希与 MANIFEST 一致。
+packaging/lgpl-sources/**/*.tar.gz binary
+packaging/lgpl-sources/**/*.zip binary
+packaging/lgpl-sources/**/*.gpg binary
+packaging/lgpl-sources/**/*.sig binary
 docs/compliance/** text eol=lf
 # SBOM 生成输入同理: Windows CRLF 检出会把 \r 带进 cyclonedx 组件描述,
 # 使 fresh 生成与 committed SBOM 字节不一致 (generate_sbom.py 亦做归一)
