@@ -108,7 +108,8 @@ jobs:
             -InstallerPath $exe.FullName `
             -ExpectedVersion $version `
             -ExpectedCommit "${{ github.sha }}" `
-            -ReportPath "$env:RUNNER_TEMP\jarvis-lifecycle\lifecycle-report.json" `
+            -ReportPath "$env:RUNNER_TEMP\lifecycle-report.json" `
+            -StartupTimeoutSec 90 `
             -CleanupData
           if ($LASTEXITCODE -ne 0) { throw "Install lifecycle E2E failed (exit $LASTEXITCODE)" }
 
@@ -117,7 +118,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: jarvis-install-lifecycle-report
-          path: ${{ runner.temp }}/jarvis-lifecycle/lifecycle-report.json
+          path: ${{ runner.temp }}/lifecycle-report.json
           if-no-files-found: warn
           retention-days: 30
 
