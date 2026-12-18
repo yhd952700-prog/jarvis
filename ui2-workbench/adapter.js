@@ -137,7 +137,10 @@
   function errorText(e) {
     if (!e) return "未知错误";
     if (e.code && ZH_ERR_BY_CODE[e.code]) return ZH_ERR_BY_CODE[e.code];
-    return (e.message || String(e)) + (e.code ? "（" + e.code + "）" : "");
+    var msg = e.message || String(e);
+    /* toast 只中文人话:后端中文 message 原样,纯英文细节不直弹 */
+    if (!/[\u4e00-\u9fff]/.test(msg)) msg = "操作未成功，请重试；细节已记入控制台";
+    return msg + (e.code ? "（" + e.code + "）" : "");
   }
 
   /* 后端错误信封：detail 可为 {code,message} / 字符串 / 数组（422 校验） */

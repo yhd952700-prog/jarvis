@@ -2347,7 +2347,7 @@ function testProvider(id){const p=providers.find(x=>x.provider_id===id);if(!p)re
   JarvisAdapter.testProviderConn(id).then(r=>mhSyncLive().then(()=>{
    if(r&&r.is_mock)toast("Mock 供应商：不代表真实连接");
    else if(r&&r.ok)toast("连接测试成功，已验证");
-   else toast("连接测试失败："+((r&&r.error&&(r.error.code+"："+r.error.message))||"未知原因"));
+   else toast("连接测试失败："+((r&&r.error&&JarvisAdapter.errorText(r.error))||"未知原因"));
   })).catch(e=>mhSyncLive().then(()=>toast("测试失败："+JarvisAdapter.errorText(e))));return}
  p.connection_state="testing";p.error=null;saveProviders();renderModels();
  setTimeout(()=>{const q=providers.find(x=>x.provider_id===id);if(!q)return;
@@ -2956,7 +2956,7 @@ body.mobile .ph-comp-in,body.mobile .comp-in{margin-bottom:0}
     var orig=window[name];if(typeof orig!=="function")return;
     window[name]=function(){try{return orig.apply(this,arguments)}
       catch(e){console.error("["+name+"]",e);clearStale();
-        if(window.toast)toast("打开失败："+(e&&e.message||e)+"。页面未锁定，可重试或切换其他员工。");
+        if(window.toast)toast("打开失败："+JarvisAdapter.errorText(e)+"。页面未锁定，可重试或切换其他员工。");
         try{renderAll()}catch(_){}}};});
 })();
 </script>
