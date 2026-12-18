@@ -170,6 +170,24 @@ function Invoke-Http {
     }
 }
 
+function Dump-BootLogs([string]$Tag) {
+    # health 未就绪时把桌面/网关日志尾部打进 CI 日志（pythonw 无控制台，
+    # 不打日志无从定位快捷方式实启失败）。
+    $roots = @($DataDir, (Join-Path $env:LOCALAPPDATA 'Jarvis\data'), $InstallDir)
+    foreach ($root in $roots) {
+        if (-not $root) { continue }
+        $logDir = Join-Path $root 'logs'
+        if (-not (Test-Path -LiteralPath $logDir)) { continue }
+        foreach ($f in Get-ChildItem -LiteralPath $logDir -Filter '*.log' -File -ErrorAction SilentlyContinue) {
+            Write-Host "--- [$Tag] $($f.FullName) tail ---"
+            try { Get-Content -LiteralPath $f.FullName -Tail 30 -Encoding UTF8 | ForEach-Object { Write-Host $_ } } catch { }
+        }
+    }
+    $procs = Get-Process python,pythonw -ErrorAction SilentlyContinue
+    Write-Host "--- [$Tag] python processes: $(@($procs).Count) ---"
+    foreach ($pr in @($procs)) { Write-Host "  pid=$($pr.Id) path=$($pr.Path)" }
+}
+
 function Wait-Health([string]$Base, [int]$TimeoutSec) {
     $deadline = (Get-Date).AddSeconds($TimeoutSec)
     while ((Get-Date) -lt $deadline) {
@@ -425,7 +443,7 @@ $launcher = $null
 try {
     $launcher = Start-ViaShortcut $script:Port
     $health = Wait-Health $script:Base $StartupTimeoutSec
-    if (-not $health) { $problems += "快捷方式实启后 ${StartupTimeoutSec}s 内 health 未就绪" }
+    if (-not $health) { $problems += "快捷方式实启后 ${StartupTimeoutSec}s 内 health 未就绪"; Dump-BootLogs 'L04' }
     else {
         $script:HealthVersion = [string]$health.version
         $token = Test-Login $script:Base
