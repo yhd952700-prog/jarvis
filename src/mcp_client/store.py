@@ -25,6 +25,130 @@ from typing import Any, Dict, List, Optional
 CONFIG_ENV = "JARVIS_MCP_CONFIG_PATH"
 _NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.\-]{0,63}$")
 
+#: 回显脱敏占位符。更新时原样回传该值 = 保留旧值（不把占位符写进配置/vault）。
+REDACTED = "***"
+#: env/headers 值写 ``vault:<ref>`` = 明文在 SecretStore，配置里只留引用。
+VAULT_REF_PREFIX = "vault:"
+# 敏感键名：这类 env/headers 明文不落 servers.json，保存时迁入 vault；
+# 非敏感键（如 PYTHONPATH）保留明文（vault 未配置时也不打断存量 server）。
+_SECRET_KEY_RE = re.compile(
+    r"(token|secret|password|passwd|api[_-]?key|private|credential|auth|cookie)",
+    re.IGNORECASE)
+
+
+def _vault():
+    """生产 vault = fail-closed SecretStore（与连接中心同一后端）。"""
+    from src.security.secret_store import get_secret_store
+
+    return get_secret_store()
+
+
+def _is_secret_key(key: str) -> bool:
+    return bool(_SECRET_KEY_RE.search(str(key)))
+
+
+def _migrate_secrets(name: str, space_id: str, field: str,
+                     mapping: Optional[Dict[str, Any]],
+                     previous: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
+    """敏感键明文 -> vault 引用。vault 不可用即人话拒绝，绝不明文落盘。
+
+    与旧值相同的 legacy 明文不迁移也不报错：改绑/撤销分配是撤销
+    路径，绝不能被保险库不可用卡住（旧明文已在盘上，迁移在下次
+    改值时发生）。
+    """
+    if not mapping:
+        return mapping
+    out: Dict[str, Any] = {}
+    for key, value in mapping.items():
+        text = "" if value is None else str(value)
+        if text.startswith(VAULT_REF_PREFIX) or not _is_secret_key(key) or not text:
+            out[key] = value
+            continue
+        if previous is not None and previous.get(key) == value:
+            out[key] = value
+            continue
+        ref = f"mcp/{name}/{field}/{key}"
+        try:
+            _vault().set(ref, text,
+                         ownership=({"space_id": space_id} if space_id else None))
+        except Exception as exc:  # noqa: BLE001 - fail-closed 人话
+            raise MCPConfigError(
+                f"server「{name}」的 {field}.{key} 是敏感值，必须存保险库，"
+                f"但保险库当前不可用（{exc}）。请先配置保险库主口令，"
+                "或把该值改成 vault:<引用> 后重试；明文不会写进配置文件。"
+            ) from exc
+        out[key] = VAULT_REF_PREFIX + ref
+    return out
+
+
+def resolve_server_secrets(cfg: Dict[str, Any],
+                           space_id: Optional[str] = None) -> Dict[str, Any]:
+    """执行面解析 vault: 引用为明文（副本，配置本身不变）。
+
+    解析范围 = server 绑定 Space（优先）或调用方 Space；引用不存在/
+    跨 Space/保险库不可用一律抛 MCPConfigError（fail-closed，
+    绝不把 ``vault:...`` 字面量当凭据发给外部 server）。
+    """
+    out = dict(cfg)
+    eff = str(cfg.get("space_id") or "") or (space_id or "")
+    for field in ("env", "headers"):
+        mapping = cfg.get(field)
+        if not isinstance(mapping, dict):
+            continue
+        resolved: Dict[str, Any] = {}
+        for key, value in mapping.items():
+            text = "" if value is None else str(value)
+            if not text.startswith(VAULT_REF_PREFIX):
+                resolved[key] = value
+                continue
+            ref = text[len(VAULT_REF_PREFIX):].strip()
+            try:
+                plain = _vault().get(ref, space_id=eff)
+            except Exception as exc:  # noqa: BLE001
+                raise MCPConfigError(
+                    f"server「{cfg.get('name')}」的 {field}.{key} 保险库引用"
+                    f"解析失败（{exc}），已拒绝调用。") from exc
+            if plain is None:
+                raise MCPConfigError(
+                    f"server「{cfg.get('name')}」的 {field}.{key} 保险库引用"
+                    "不存在或不在当前 Space，已拒绝调用（fail-closed）。")
+            resolved[key] = plain
+        out[field] = resolved
+    return out
+
+
+def redact_server(entry: Dict[str, Any]) -> Dict[str, Any]:
+    """回显脱敏：env/headers 只留键名，值一律占位符（引用名也不回显）。"""
+    out = dict(entry)
+    for field in ("env", "headers"):
+        mapping = entry.get(field)
+        if isinstance(mapping, dict):
+            out[field] = {k: REDACTED for k in mapping}
+    return out
+
+
+def server_visible_to(cfg: Dict[str, Any], agent_id: str = "",
+                      space_id: Optional[str] = None) -> bool:
+    """授权主体判定（fail-closed）：谁能拿到这个 server 的工具。
+
+    * Jarvis 本体/机主手动（agent_id 空或 ``jarvis``）：只认未绑定
+      Space 的 server；绑了 Space 的 server 本体也不跨 Space 拿
+      （跨 Space 例外须显式授权，不在此默认放行）。
+    * 员工：必须在 visible_bots 名单内，且 server 绑了 Space 时
+      员工实际 Space 必须一致。未绑定+名单空 = 员工一律拿不到
+      （存量全局配置收敛为机主专用，分配后员工才可用）。
+    """
+    bound_space = str(cfg.get("space_id") or "").strip()
+    agent = str(agent_id or "").strip()
+    if not agent or agent == "jarvis":
+        return not bound_space
+    visible = cfg.get("visible_bots") or []
+    if agent not in [str(v) for v in visible]:
+        return False
+    if bound_space and str(space_id or "").strip() != bound_space:
+        return False
+    return True
+
 
 class MCPConfigError(ValueError):
     """配置不合法。消息面向机主，必须能直接展示。"""
@@ -87,7 +211,8 @@ def save_servers(servers: List[Dict[str, Any]], path: Optional[Path] = None) -> 
     _atomic_write_json(path or config_path(), {"servers": list(servers)})
 
 
-def validate_server(raw: Dict[str, Any], *, existing_names: Optional[set] = None) -> Dict[str, Any]:
+def validate_server(raw: Dict[str, Any], *, existing_names: Optional[set] = None,
+                    previous: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """校验并归一一条 server 配置；不合法抛 MCPConfigError（人话）。"""
     if not isinstance(raw, dict):
         raise MCPConfigError("server 配置必须是对象（含 name / transport 等字段）。")
@@ -121,6 +246,18 @@ def validate_server(raw: Dict[str, Any], *, existing_names: Optional[set] = None
     if timeout <= 0 or timeout > 600:
         raise MCPConfigError(f"server「{name}」的 timeout 必须在 1–600 秒之间。")
     out["timeout"] = timeout
+    # 授权绑定（优先7）：space_id + visible_bots，与连接中心 visible_bots
+    # 同口径。缺省空 = 未绑定（机主专用，员工拿不到，见 server_visible_to）。
+    space_id = str(raw.get("space_id") or "").strip()
+    if len(space_id) > 200:
+        raise MCPConfigError(f"server「{name}」的 space_id 太长。")
+    visible_bots = raw.get("visible_bots") or []
+    if not isinstance(visible_bots, list) or not all(
+            isinstance(v, str) and v.strip() for v in visible_bots):
+        raise MCPConfigError(
+            f"server「{name}」的 visible_bots 必须是员工 id 字符串数组。")
+    out["space_id"] = space_id
+    out["visible_bots"] = list(dict.fromkeys(v.strip() for v in visible_bots))
     if transport == "stdio":
         command = str(raw.get("command") or "").strip()
         if not command:
@@ -142,7 +279,10 @@ def validate_server(raw: Dict[str, Any], *, existing_names: Optional[set] = None
         env = raw.get("env")
         if env is not None and not isinstance(env, dict):
             raise MCPConfigError(f"server「{name}」的 env 必须是对象（键值对）。")
-        out.update({"command": command, "args": list(args), "env": env})
+        out.update({"command": command, "args": list(args),
+                    "env": _migrate_secrets(
+                        name, space_id, "env", env,
+                        previous=(previous or {}).get("env"))})
     else:
         url = str(raw.get("url") or "").strip()
         if not url:
@@ -152,7 +292,11 @@ def validate_server(raw: Dict[str, Any], *, existing_names: Optional[set] = None
         headers = raw.get("headers")
         if headers is not None and not isinstance(headers, dict):
             raise MCPConfigError(f"server「{name}」的 headers 必须是对象（键值对）。")
-        out.update({"url": url, "headers": headers, "auth": raw.get("auth")})
+        out.update({"url": url,
+                    "headers": _migrate_secrets(
+                        name, space_id, "headers", headers,
+                        previous=(previous or {}).get("headers")),
+                    "auth": raw.get("auth")})
     return out
 
 
@@ -169,7 +313,31 @@ def update_server(name: str, patch: Dict[str, Any], path: Optional[Path] = None)
     for i, s in enumerate(servers):
         if s.get("name") == name:
             merged = {**s, **patch, "name": name}
-            entry = validate_server(merged, existing_names=set())
+            # 回显脱敏占位符回传 = 保留旧值，绝不把 *** 写进配置/vault。
+            for field in ("env", "headers"):
+                new_map, old_map = merged.get(field), s.get(field)
+                if isinstance(new_map, dict) and isinstance(old_map, dict):
+                    merged[field] = {
+                        k: (old_map[k] if v == REDACTED and k in old_map else v)
+                        for k, v in new_map.items()}
+            entry = validate_server(merged, existing_names=set(), previous=s)
+            # 改绑 Space 同步 vault 引用归属，否则解析按新 Space
+            # fail-closed 找不到旧归属条目。
+            if str(entry.get("space_id") or "") != str(s.get("space_id") or ""):
+                for field in ("env", "headers"):
+                    for value in (entry.get(field) or {}).values():
+                        text = "" if value is None else str(value)
+                        if text.startswith(VAULT_REF_PREFIX):
+                            ref = text[len(VAULT_REF_PREFIX):].strip()
+                            try:
+                                _vault().set_ownership(
+                                    ref,
+                                    {"space_id": entry["space_id"]}
+                                    if entry.get("space_id") else None)
+                            except Exception as exc:  # noqa: BLE001
+                                raise MCPConfigError(
+                                    f"server「{name}」改绑 Space 时保险库"
+                                    f"归属同步失败（{exc}），未保存。") from exc
             servers[i] = entry
             save_servers(servers, path)
             return entry
@@ -177,7 +345,18 @@ def update_server(name: str, patch: Dict[str, Any], path: Optional[Path] = None)
 
 
 def set_enabled(name: str, enabled: bool, path: Optional[Path] = None) -> Dict[str, Any]:
-    return update_server(name, {"enabled": bool(enabled)}, path)
+    # 启停不走 validate/迁移：停用是撤销路径，保险库不可用也必须能停。
+    servers = load_servers(path)
+    for i, s in enumerate(servers):
+        if s.get("name") == name:
+            entry = {**s, "enabled": bool(enabled)}
+            # 存量配置补齐绑定字段形状（值不变，仍是未绑定=机主专用）。
+            entry.setdefault("space_id", "")
+            entry.setdefault("visible_bots", [])
+            servers[i] = entry
+            save_servers(servers, path)
+            return entry
+    raise MCPConfigError(f"没有叫「{name}」的 MCP server，无法修改。")
 
 
 def remove_server(name: str, path: Optional[Path] = None) -> bool:

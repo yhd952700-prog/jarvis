@@ -223,7 +223,10 @@ CREATE TABLE IF NOT EXISTS workflow_approvals (
     action_text      TEXT NOT NULL DEFAULT '',
     source           TEXT NOT NULL DEFAULT 'user_said',
     ref_id           TEXT NOT NULL DEFAULT '',
-    superseded_by    TEXT NOT NULL DEFAULT ''
+    superseded_by    TEXT NOT NULL DEFAULT '',
+    space_id         TEXT NOT NULL DEFAULT '',
+    agent_id         TEXT NOT NULL DEFAULT '',
+    amount           REAL
 );
 CREATE INDEX IF NOT EXISTS idx_wf_approvals_status ON workflow_approvals(status, created_at);
 CREATE INDEX IF NOT EXISTS idx_wf_approvals_run ON workflow_approvals(run_id);
@@ -338,6 +341,12 @@ class WorkflowStore:
                     ("source", "TEXT NOT NULL DEFAULT 'user_said'"),
                     ("ref_id", "TEXT NOT NULL DEFAULT ''"),
                     ("superseded_by", "TEXT NOT NULL DEFAULT ''"),
+                    # allow-always 作用域绑定（止血线2）：Space/agent/金额
+                    # 进指纹，旧行 space/agent 为空、amount 为空，
+                    # 只与同为无作用域的规则同桶，跨 Space 不命中。
+                    ("space_id", "TEXT NOT NULL DEFAULT ''"),
+                    ("agent_id", "TEXT NOT NULL DEFAULT ''"),
+                    ("amount", "REAL"),
                 ):
                     if column not in existing:
                         conn.execute(
@@ -823,6 +832,9 @@ class WorkflowStore:
         source: str = "user_said",
         ref_id: str = "",
         approval_id: Optional[str] = None,
+        space_id: str = "",
+        agent_id: str = "",
+        amount: Optional[float] = None,
     ) -> Dict[str, Any]:
         approval_id = approval_id or _new_id("ap", 12)
         now = time.time()
@@ -833,8 +845,8 @@ class WorkflowStore:
                 " title, operation, reason, approvers_json, status, submitted_by,"
                 " owner_account_id, created_at, expires_at, updated_at,"
                 " kind, proposer, impact, consequence, targets_json, action_text,"
-                " source, ref_id)"
-                " VALUES(?,?,?,?,?,?,?,?,?,'pending',?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                " source, ref_id, space_id, agent_id, amount)"
+                " VALUES(?,?,?,?,?,?,?,?,?,'pending',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     approval_id,
                     run_id,
@@ -858,6 +870,9 @@ class WorkflowStore:
                     action_text,
                     source,
                     ref_id,
+                    str(space_id or ""),
+                    str(agent_id or ""),
+                    amount,
                 ),
             )
         created = self.get_approval(approval_id) or {}
@@ -889,6 +904,9 @@ class WorkflowStore:
         owner_account_id: str,
         timeout_seconds: int = 1800,
         approval_id: Optional[str] = None,
+        space_id: str = "",
+        agent_id: str = "",
+        amount: Optional[float] = None,
     ) -> Dict[str, Any]:
         """建一张危险动作确认卡：不挂任何工作流运行，30 分钟过期。
 
@@ -917,6 +935,9 @@ class WorkflowStore:
             action_text=action_text,
             source=source,
             approval_id=approval_id,
+            space_id=space_id,
+            agent_id=agent_id,
+            amount=amount,
         )
 
     def get_approval(self, approval_id: str) -> Optional[Dict[str, Any]]:

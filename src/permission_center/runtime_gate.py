@@ -45,6 +45,8 @@ from .service import (
     PermissionCenterService,
     normalize_operation,
 )
+from src.common.reserved_boundary import reserved_operation_in
+
 from .store import args_fingerprint, target_summary
 
 logger = logging.getLogger(__name__)
@@ -179,6 +181,26 @@ def _normalize_op(value: str) -> str:
     return _RISKY_ALIASES.get(op, op)
 
 
+def _scan_op(text: str) -> Optional[str]:
+    """自由文本（工具名/复合自报）保守扫描：保留词元（含
+    checkout/spend/expense/credential 等别名，reserved_boundary
+    唯一真相源）优先，其次高风险词元。复合写法 make_payment /
+    payment.execute / delete_record 不许靠拼写绕过并集判定。"""
+    hit = reserved_operation_in(text)
+    if hit:
+        return hit
+    tokens = [t for t in str(text or "").lower()
+              .replace("-", "_").replace(".", "_").replace("/", "_")
+              .split("_") if t]
+    candidates = list(tokens) + [
+        f"{a}_{b}" for a, b in zip(tokens, tokens[1:])]
+    for candidate in candidates:
+        normalized = _normalize_op(candidate)
+        if normalized in RISKY_OPERATIONS:
+            return normalized
+    return None
+
+
 def map_tool(
     tool_name: str,
     tool_id: Optional[str] = None,
@@ -209,6 +231,12 @@ def map_tool(
             break
         if normalized in RISKY_OPERATIONS and name_op is None:
             name_op = normalized
+    # 保留词元全集扫描（checkout/spend/credential 等别名）：
+    # 工具名自带保留语义时自报 read 不许降级。
+    scanned = _scan_op(name)
+    if scanned and (name_op is None
+                    or _operation_rank(scanned) > _operation_rank(name_op)):
+        name_op = scanned
     if name_op is None:
         for reserved in RESERVED_OPERATIONS:
             if reserved in lowered:
@@ -216,13 +244,19 @@ def map_tool(
                 break
     if name_op and _operation_rank(name_op) > _operation_rank(operation):
         operation = name_op
+    # 自报并集：全部声明键取更严者（operation_type=read +
+    # action_type=payment 不许靠键位藏保留声明），复合写法
+    # （make_payment）经词元扫描升级，声明只许升级不许降级。
     declared = None
     if isinstance(args, dict):
         for key in _OPERATION_ARG_KEYS:
             value = args.get(key)
             if isinstance(value, str) and value.strip():
-                declared = _normalize_op(value.strip())
-                break
+                candidate = _scan_op(value.strip()) or _normalize_op(
+                    value.strip())
+                if declared is None or _operation_rank(candidate) > \
+                        _operation_rank(declared):
+                    declared = candidate
     if declared and _operation_rank(declared) > _operation_rank(operation):
         operation = declared
         # 自报升级到本类已知动作时动作轴同步升级（如 filesystem
@@ -409,11 +443,18 @@ def check_tool(
     # 批A的单消费不了B（args 为空按空参绑，口径恒定）。
     fingerprint = args_fingerprint(args if isinstance(args, dict) else {})
     actor = f"bot:{agent_id}"
-    if mode == "off":
+    if mode == "off" and operation not in RESERVED_OPERATIONS:
         return _decision(
             "allow", mode=mode, category=category, action=action,
             operation=operation, peek=peek,
             reason="权限闸已由 JARVIS_PERMISSION_RUNTIME_GATE=off 关闭")
+    if mode == "off":
+        # 保留边界不随闸门开关降级：off 只关普通权限轴，
+        # 付款/合同/支出/凭证仍建单须 Hughes 批准（审计优先2）。
+        logger.warning(
+            "权限闸 off 但命中保留边界 %s（工具 %s），仍按 compat 建单拦截",
+            operation, tool_name)
+        mode = "compat"
     # G2 Skills/Plugins/MCP 启停（与工具授权分开：Skill 可用 != 工具
     # 获准，两轴都过才执行）。读最新 advanced_config，关闭即时失效；
     # 配置读不到时不额外拦截（权限双轴仍照常判定）。

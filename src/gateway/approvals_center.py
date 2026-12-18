@@ -21,6 +21,12 @@
   （数据目录，``JARVIS_APPROVALS_CENTER_RULES_FILE`` 可覆盖；
   原子写 + 文件锁，与 host allowlist 同一种落盘方式），作用域
   为审批 kind + 动作/目标指纹（SHA-256），可列出、可撤销。
+  指纹含 Space / agent / 金额上限（止血线2）：规则只命中同一
+  Space、同一 agent、金额不超过源审批金额（上限）的同类审批；
+  跨 Space 同动作同目标不命中、不自动批准。保留边界操作
+  （付款/购买/合同/支出/API Key）创建与命中双排除（F5）。
+  无作用域字段的存量旧规则 fail-closed 永不命中，须重新
+  allow-always 建新规则（旧规则作用域未知，静默迁移即放宽）。
 * **三档语义**：allow-once（等同现有 approve，只批这一次）、
   allow-always（先 approve，再持久化一条常驻规则）、deny（等同
   现有 reject）。本批不做“到货自动批准”：规则只做命中标记
@@ -46,6 +52,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
 import time
 import uuid
 from pathlib import Path
@@ -95,20 +102,74 @@ def rules_path(explicit: Optional[str] = None) -> str:
     )
 
 
-def approval_fingerprint(approval: Dict[str, Any]) -> str:
-    """动作/目标指纹：kind + operation + action_text + 排序后 targets。
+# 金额未知哨兵：字段有值但不可解析/非有限/为负 —— 与「无金额」
+# (None) 严格区分，未知金额永不命中常驻规则（fail-closed）。
+_AMOUNT_UNKNOWN = object()
+_USE_APPROVAL_AMOUNT = object()
 
-    同一指纹 = 同一类审批动作落在同一组目标上；allow-always 与
-    apply-rules 只按指纹命中，不按标题/理由等自由文本匹配。
+
+def _amount_value(raw: Any) -> Any:
+    """金额归一化：None=无金额；float=有效金额；哨兵=未知。"""
+    if raw is None or raw == "":
+        return None
+    if isinstance(raw, bool):
+        return _AMOUNT_UNKNOWN
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return _AMOUNT_UNKNOWN
+    if not math.isfinite(value) or value < 0:
+        return _AMOUNT_UNKNOWN
+    return value
+
+
+def approval_space_id(approval: Dict[str, Any]) -> str:
+    return str(approval.get("space_id") or "")
+
+
+def approval_agent_id(approval: Dict[str, Any]) -> str:
+    """agent 绑定：显式 agent_id 优先，存量审批回退 proposer /
+    submitted_by，使旧单也有 agent 作用域而非全员同桶。"""
+    return str(
+        approval.get("agent_id")
+        or approval.get("proposer")
+        or approval.get("submitted_by")
+        or ""
+    )
+
+
+def approval_fingerprint(
+    approval: Dict[str, Any], amount_cap: Any = _USE_APPROVAL_AMOUNT
+) -> str:
+    """动作/目标/作用域指纹：kind + operation + action_text +
+    排序后 targets + space_id + agent_id + amount_cap。
+
+    同一指纹 = 同一 Space、同一 agent 的同类审批动作落在同一组
+    目标上，且金额上限相同；allow-always 与 apply-rules 只按指纹
+    命中，不按标题/理由等自由文本匹配。跨 Space / 跨 agent 指纹
+    必不同，不自动批准。
+
+    ``amount_cap`` 缺省取审批自身金额（建规则时即以源审批金额为
+    上限）；命中校验时传入规则的上限重算，再另行校验候选金额
+    不超过上限——上限内的较小金额可命中，超上限不可。
     """
     targets = approval.get("targets") or []
     if not isinstance(targets, (list, tuple)):
         targets = [targets]
+    if amount_cap is _USE_APPROVAL_AMOUNT:
+        amount_cap = _amount_value(approval.get("amount"))
+    else:
+        amount_cap = _amount_value(amount_cap)
     canonical = {
         "kind": str(approval.get("kind") or ""),
         "operation": str(approval.get("operation") or ""),
         "action_text": str(approval.get("action_text") or ""),
         "targets": sorted(str(item) for item in targets),
+        "space_id": approval_space_id(approval),
+        "agent_id": approval_agent_id(approval),
+        # 未知金额按 None 入指纹：建出的规则上限为 None，只命中
+        # 无金额审批，源审批自身（金额未知）亦不命中——fail-closed。
+        "amount_cap": amount_cap if isinstance(amount_cap, float) else None,
     }
     blob = json.dumps(canonical, ensure_ascii=False, sort_keys=True)
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()
@@ -155,11 +216,33 @@ def _match_rule(rules: Sequence[Dict[str, Any]], approval: Dict[str, Any]) -> Op
     # 存量规则若指向保留操作同样不命中——只能逐件由 Hughes 批准。
     if approval_reserved_operation(approval):
         return None
-    fingerprint = approval_fingerprint(approval)
+    amount = _amount_value(approval.get("amount"))
+    if amount is _AMOUNT_UNKNOWN:
+        # 金额未知：无法证明在任何上限内，永不自动批准。
+        return None
     for rule in rules:
         if rule_reserved_operation(rule):
             continue
-        if str(rule.get("fingerprint") or "") == fingerprint:
+        # 止血线2：无作用域字段的存量旧规则 fail-closed 永不命中
+        # （旧指纹不含 Space/agent/上限，作用域未知）；须重新
+        # allow-always 建带作用域的新规则。
+        if not {"space_id", "agent_id", "amount_cap"} <= set(rule):
+            continue
+        cap = _amount_value(rule.get("amount_cap"))
+        if cap is _AMOUNT_UNKNOWN:
+            continue
+        # 金额上限校验：无上限规则（源审批无金额）只命中无金额
+        # 审批；有上限须候选金额非空且不超过上限。
+        if cap is None:
+            if amount is not None:
+                continue
+        elif amount is None or amount > cap:
+            continue
+        # 按规则上限重算指纹：Space/agent/动作/目标任一不同即
+        # 指纹不同，跨 Space 同动作同目标不命中。
+        if str(rule.get("fingerprint") or "") == approval_fingerprint(
+            approval, amount_cap=cap
+        ):
             return dict(rule)
     return None
 
@@ -443,6 +526,7 @@ def build_router(
                 status_code=409,
                 detail={"code": "rule_limit", "message": f"常驻规则最多 {MAX_RULES} 条，请先撤销不用的规则"},
             )
+        amount = _amount_value(approval.get("amount"))
         rule = {
             "rule_id": f"rule_{uuid.uuid4().hex[:12]}",
             "kind": str(approval.get("kind") or ""),
@@ -451,6 +535,11 @@ def build_router(
             "action_text": str(approval.get("action_text") or ""),
             "targets": sorted(str(item) for item in (approval.get("targets") or [])),
             "title": str(approval.get("title") or ""),
+            # 作用域绑定（止血线2）：Space/agent/金额上限与指纹同源；
+            # 金额未知时上限为 None（只命中无金额审批，fail-closed）。
+            "space_id": approval_space_id(approval),
+            "agent_id": approval_agent_id(approval),
+            "amount_cap": amount if isinstance(amount, float) else None,
             "created_by": _principal(viewer) or "system",
             "created_at": time.time(),
             "source_approval_id": str(approval.get("approval_id") or ""),
@@ -467,6 +556,9 @@ def build_router(
                 "fingerprint": fingerprint,
                 "operation": rule["operation"],
                 "targets": rule["targets"],
+                "space_id": rule["space_id"],
+                "agent_id": rule["agent_id"],
+                "amount_cap": rule["amount_cap"],
                 "source_approval_id": rule["source_approval_id"],
             },
             correlation_id=rule["rule_id"],

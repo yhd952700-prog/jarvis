@@ -362,7 +362,9 @@ def gateway(env, probe_server, monkeypatch):
     from src.workflow.store import reset_workflow_stores
 
     reset_workflow_stores()
-    mcp_store.add_server(probe_server["cfg"])
+    # 优先7 授权绑定：bot1 已分配到该 server（Space 相符）才可调用。
+    mcp_store.add_server({**probe_server["cfg"], "space_id": "space-a",
+                          "visible_bots": ["bot1"]})
     mcp_store.save_discovered("probe-srv", [
         {"name": "probe", "description": "probe",
          "annotations": {"readOnlyHint": True}},
