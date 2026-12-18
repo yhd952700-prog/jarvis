@@ -1612,15 +1612,15 @@ jobs:
 
   # Console readability / contrast audit — WCAG 2.1 AA regression gate.
   # Builds the Vite SPA, then starts the REAL gateway (uvicorn
-  # src.gateway.main:app) on a LOOPBACK-ONLY port (127.0.0.1, never 0.0.0.0)
-  # with an ephemeral demo credential + human identity, so the audit can
-  # actually LOG IN and walk all 9 AUTHENTICATED pages (not just the login
-  # screen). A REAL headless Chromium over CDP (3 client modes x 9 pages) is
-  # driven via scripts/ops/audit_console_readability.py, and the job FAILS
-  # when the script exits non-zero (any contrast violation or runtime error).
-  # Loopback + fail-fast keeps this safe and hermetic. The demo seed uses the
-  # public demo secret the audit script expects; it is written to $RUNNER_TEMP
-  # and never committed.
+  # src.gateway.main:app) on a LOOPBACK-ONLY port (127.0.0.1, never 0.0.0.0).
+  # The audit walks BOTH surfaces in a REAL headless Chromium over CDP:
+  # the ui2 workbench at the root entry (zero-account, what users see)
+  # and all 32 legacy-console pages under /console/ (zero-account direct
+  # entry via loopback local-session; model gate skipped). The ephemeral
+  # demo identity seed below still verifies the auth API + identity
+  # registry fail-closed chain. The job FAILS when the audit script exits
+  # non-zero (contrast violation, runtime error, or coverage failure --
+  # a surface/page that never really renders is a failure, never a pass).
   console-readability:
     name: Console Readability Audit (WCAG-AA)
     runs-on: ubuntu-latest
@@ -1692,11 +1692,11 @@ jobs:
           mkdir -p "$RUNNER_TEMP/jarvis-audit"
 
       - name: Seed ephemeral demo credential + human identity
-        # The audit logs into the REAL gateway and walks all 33 authenticated
-        # pages (console-src/src/pages/registry.ts), so CI must run the backend
-        # with a known principal. These seeds
-        # are written to $RUNNER_TEMP (never committed) using the public demo
-        # secret the audit script expects. The script self-verifies a real login.
+        # Zero-account entry means the audit no longer logs in through a
+        # form; this seed + the login curl below still verify the identity
+        # registry / auth API fail-closed chain against the REAL gateway.
+        # Seeds are written to $RUNNER_TEMP (never committed) using the
+        # public demo secret; the seed script self-verifies a real login.
         env:
           # With the fail-closed registry (HC-11 / U6) an unauthenticated row is
           # refused, so without this key the seeded CEO would be silently

@@ -12,6 +12,11 @@
 背景含渐变/图片时无法精确求解，这类样本单独归类为「近似」，只报告不判违规，
 避免用估算值误伤。
 
+审计双面：根入口 ui2 工作台（默认入口，用户实际界面）+ /console/ 旧
+console 全部 registry 页（零账号直达，local-session 回环会话；连模型向导
+点「先跳过」）。任一表面未真正渲染/页面未真正切换即覆盖失效、退出 1，
+绝不按未登录/错表面继续跑出假覆盖（2026-12-18 CI 教训）。
+
 用法（需要有一个可访问的已发布实例）：
   JARVIS_AUDIT_BASE=http://127.0.0.1:8099/ python scripts/ops/audit_console_readability.py
 退出码 0 = 无违规；1 = 有违规或渲染异常；2 = 环境不可用（找不到浏览器 / 连不上服务）。
@@ -41,6 +46,13 @@ ROOT = Path(__file__).resolve().parents[2]
 REGISTRY_TS = ROOT / "console-src" / "src" / "pages" / "registry.ts"
 
 BASE = os.environ.get("JARVIS_AUDIT_BASE", "http://127.0.0.1:8099/")
+if not BASE.endswith("/"):
+    BASE += "/"
+# 旧 console 自默认入口切 ui2 后住在 /console/（console_static.py 契约）；
+# 审计双面：根入口 ui2 工作台 + /console/ 旧 console 32 页。
+CONSOLE_BASE = os.environ.get("JARVIS_AUDIT_CONSOLE_BASE", BASE + "console/")
+if not CONSOLE_BASE.endswith("/"):
+    CONSOLE_BASE += "/"
 PRINCIPAL = os.environ.get("JARVIS_AUDIT_PRINCIPAL", "ceo")
 SECRET = os.environ.get("JARVIS_AUDIT_SECRET", "Boss-Console-Demo-2026")
 CDP_PORT = int(os.environ.get("JARVIS_AUDIT_CDP_PORT", "9344"))
@@ -265,6 +277,101 @@ def classify(sample: dict) -> str:
         if sample["contrast"] < need else ""
 
 
+STATE = r"""
+(() => {
+  const main = document.querySelector('main#wb-main');
+  const pageEl = document.querySelector('[data-page]');
+  const headingEl = main ? main.querySelector('h1, h2') : document.querySelector('h1, h2');
+  return {
+    login: !!document.querySelector('#login-principal'),
+    wizard: !!document.querySelector('.wb-wizard'),
+    skeleton: !!document.querySelector('.wb-skeleton'),
+    missing: !!document.querySelector('.wb-page-missing'),
+    main: !!main,
+    ui2: !!document.querySelector('.app > aside#side, .app .stream'),
+    workbench: !!document.querySelector('.wb-shell .wb-composer'),
+    hash: location.hash,
+    dataPage: pageEl ? pageEl.getAttribute('data-page') : null,
+    heading: headingEl ? headingEl.textContent.trim().slice(0, 60) : '',
+    title: document.title,
+    textHead: (document.body ? document.body.innerText : '').trim().slice(0, 200),
+  };
+})()
+"""
+
+WIZARD_CLICK = r"""
+(() => {
+  const btns = [...document.querySelectorAll('.wb-wizard button')];
+  const b = btns.find(x => x.textContent.includes('先跳过'))
+    || btns.find(x => x.textContent.includes('完成'));
+  if (b) b.click();
+  return !!b;
+})()
+"""
+
+
+async def page_state(ws) -> dict:
+    return await evaluate(ws, STATE)
+
+
+async def wait_state(ws, predicate, timeout_s: float) -> dict:
+    """轮询页面状态直到 predicate(state) 为真或超时；返回最后状态。"""
+    deadline = time.time() + timeout_s
+    state = await page_state(ws)
+    while not predicate(state) and time.time() < deadline:
+        await asyncio.sleep(0.5)
+        state = await page_state(ws)
+    return state
+
+
+async def boot_ui2(ws) -> str | None:
+    """定位 ui2 工作台（根入口优先，JARVIS_DEFAULT_ENTRY=console 时 /ui2/）。
+
+    找不到 .app 壳即返回 None —— 调用方 fail-closed，绝不把别的表面
+    当 ui2 审（2026-12-18 CI 教训：根入口切 ui2 后旧脚本把同一欢迎页
+    按 32 个 console 页名重复审了 96 次，覆盖是假的）。
+    """
+    for candidate in (BASE, BASE + "ui2/"):
+        await cmd(ws, "Page.navigate", {"url": candidate})
+        state = await wait_state(ws, lambda s: s["ui2"], 15.0)
+        if state["ui2"]:
+            return candidate
+    return None
+
+
+async def boot_console(ws) -> tuple[bool, str]:
+    """打开旧 console（/console/）并等它真正就绪。
+
+    零账号口径（2026-12-15）：无登录屏，打开即静默 local-session；
+    未配模型时有一屏连模型向导（.wb-wizard），点「先跳过」进控制台。
+    若部署仍是旧登录形态，见到 #login-principal 才用种子凭据登录。
+    超时未就绪返回 (False, 状态摘要)，调用方 fail-closed 退出，
+    不再「未登录将按未登录渲染审计」继续跑出假覆盖。
+    """
+    await cmd(ws, "Page.navigate", {"url": CONSOLE_BASE})
+    deadline = time.time() + 60.0
+    login_submitted = False
+    state = await page_state(ws)
+    while time.time() < deadline:
+        if state["main"] and not state["skeleton"] and not state["wizard"]:
+            return True, "ready"
+        if state["login"] and not login_submitted:
+            await evaluate(ws, LOGIN % (json.dumps(PRINCIPAL), json.dumps(SECRET)))
+            login_submitted = True
+        elif state["wizard"]:
+            if not await evaluate(ws, WIZARD_CLICK):
+                # 向导在但无跳过/完成按钮 = 错误屏（如非回环 local-session
+                # 被拒的「还没打开贾维斯」），继续等也不会好，直接报。
+                return False, f"wizard 无可点按钮: {state['textHead']!r}"
+        await asyncio.sleep(1.0)
+        state = await page_state(ws)
+    return False, (
+        f"60s 未就绪 login={state['login']} wizard={state['wizard']} "
+        f"main={state['main']} skeleton={state['skeleton']} "
+        f"title={state['title']!r} text={state['textHead']!r}"
+    )
+
+
 async def run() -> int:
     keys = page_keys()
     browser = find_chromium()
@@ -278,7 +385,7 @@ async def run() -> int:
     shutil.rmtree(PROFILE, ignore_errors=True)
     PROFILE.mkdir(parents=True, exist_ok=True)
 
-    print(f"审计目标 {BASE}")
+    print(f"审计目标 {BASE}（ui2 根入口 + 旧 console {CONSOLE_BASE}）")
     print(f"页面清单（自 registry.ts 解析，{len(keys)} 页）：{' '.join(keys)}")
     print(f"形态：{'、'.join(m[0] for m in MODES)}")
 
@@ -310,55 +417,84 @@ async def run() -> int:
             asyncio.create_task(pump(ws))
             await cmd(ws, "Page.enable")
             await cmd(ws, "Runtime.enable")
-            await cmd(ws, "Page.navigate", {"url": BASE})
-            await asyncio.sleep(2.5)
-            if await evaluate(ws, "!!document.querySelector('#login-principal')"):
-                await evaluate(ws, LOGIN % (json.dumps(PRINCIPAL), json.dumps(SECRET)))
-                # 登录涉及 bcrypt 校验，慢主机上一次可达十余秒（本地实测
-                # 12–14s）：轮询等登录表单消失，最长 30 秒；快机器一次
-                # 通过即继续，不拖慢 CI。原固定 3.0s 在慢主机上必判未登录。
-                for _ in range(30):
-                    await asyncio.sleep(1.0)
-                    if not await evaluate(ws, "!!document.querySelector('#login-principal')"):
-                        break
-            # 首启向导（.wb-wizard）挡在页面之前时先点「完成，进入工作台」。
-            if await evaluate(ws, "!!document.querySelector('.wb-wizard')"):
-                await evaluate(ws, "(()=>{const b=[...document.querySelectorAll('.wb-wizard-card button.wb-primary-btn')].find(x=>x.textContent.includes('完成'));if(b)b.click();return !!b})()")
-                await asyncio.sleep(1.5)
-            logged_in = await evaluate(ws, "!document.querySelector('.os-login') && !!document.querySelector('.wb-page')")
-            print(f"登录状态：{'已登录' if logged_in else '未登录（将按未登录渲染审计）'}")
-            # 清掉手动覆盖，保证审计的是各形态的默认主题
-            await evaluate(ws, "localStorage.removeItem('jarvis.mode'); localStorage.removeItem('jarvis.theme')")
+
+            async def audit_one(mode: str, label: str) -> None:
+                """对当前已就绪页面跑探针并记账（低对比/运行时/覆盖）。"""
+                nonlocal coverage
+                await evaluate(ws, "window.dispatchEvent(new Event('resize'))")
+                await asyncio.sleep(0.5)
+                data = await evaluate(ws, PROBE)
+                problems = drain_problems()
+                for message in problems:
+                    runtime.append((mode, label, message))
+                if not data["samples"]:
+                    # 零样本 = 这一页根本没审到，按覆盖失效记，不许静默 PASS。
+                    runtime.append((mode, label, "覆盖失效：文本样本为 0"))
+                    problems = problems + ["样本为 0"]
+                bad = [s for s in data["samples"] if classify(s)]
+                coverage += len(data["samples"])
+                approx = sum(1 for s in data["samples"] if s["approx"])
+                flag = "OK" if not bad else f"{len(bad)} 处低对比"
+                print(f"  [{'PASS' if not bad and not problems else 'FAIL'}] "
+                      f"{mode}/{label:<11} [{data['theme']:<5}] 样本 {len(data['samples']):>3}"
+                      f"（近似背景 {approx:>2}）  {flag}"
+                      + (f"  运行时问题 {len(problems)}" if problems else ""))
+                for s in bad:
+                    violations.append((f"{mode}/{label}", classify(s), s))
+                if bad or problems:
+                    await shot(ws, OUT / f"{mode}-{label}.png")
 
             for mode, w, h, dpr, mobile in MODES:
                 await cmd(ws, "Emulation.setDeviceMetricsOverride", {
                     "width": w, "height": h, "deviceScaleFactor": dpr, "mobile": mobile})
-                theme_seen: set[str] = set()
                 print(f"\n===== {mode}  {w}x{h} @{dpr}x")
-                for key in keys:
-                    await cmd(ws, "Page.navigate", {"url": f"{BASE}#/p/{key}"})
-                    await asyncio.sleep(1.9)
-                    await evaluate(ws, "window.dispatchEvent(new Event('resize'))")
-                    await asyncio.sleep(0.5)
-                    data = await evaluate(ws, PROBE)
-                    problems = drain_problems()
-                    for message in problems:
-                        runtime.append((mode, key, message))
-                    bad = [s for s in data["samples"] if classify(s)]
-                    coverage += len(data["samples"])
-                    approx = sum(1 for s in data["samples"] if s["approx"])
-                    theme_seen.add(data["theme"])
-                    flag = "OK" if not bad else f"{len(bad)} 处低对比"
-                    print(f"  [{'PASS' if not bad and not problems else 'FAIL'}] "
-                          f"{mode}/{key:<11} [{data['theme']:<5}] 样本 {len(data['samples']):>3}"
-                          f"（近似背景 {approx:>2}）  {flag}"
-                          + (f"  运行时问题 {len(problems)}" if problems else ""))
-                    for s in bad:
-                        violations.append((f"{mode}/{key}", classify(s), s))
-                    if bad or problems:
-                        await shot(ws, OUT / f"{mode}-{key}.png")
 
-            await evaluate(ws, "localStorage.removeItem('jarvis.mode'); localStorage.removeItem('jarvis.theme')")
+                # 表面一：ui2 工作台（默认根入口，用户实际看到的界面）。
+                ui2_url = await boot_ui2(ws)
+                if ui2_url is None:
+                    runtime.append((mode, "ui2", "覆盖失效：根入口与 /ui2/ 均未渲染 ui2 工作台（.app 缺失）"))
+                    print(f"  [FAIL] {mode}/ui2         覆盖失效：ui2 工作台未渲染")
+                else:
+                    await asyncio.sleep(1.5)
+                    await audit_one(mode, "ui2")
+
+                # 表面二：旧 console 32 页（/console/，零账号直达）。
+                ok, detail = await boot_console(ws)
+                if not ok:
+                    runtime.append((mode, "console", f"覆盖失效：旧 console 未就绪（{detail}）"))
+                    print(f"  [FAIL] {mode}/console     覆盖失效：{detail}")
+                    continue
+                # 清掉手动覆盖，保证审计的是各形态的默认主题
+                await evaluate(ws, "localStorage.removeItem('jarvis.mode'); localStorage.removeItem('jarvis.theme')")
+                prev_heading = None
+                for key in keys:
+                    await evaluate(ws, f"location.hash = '#/p/{key}'")
+                    # 身份校验：hash 到位 + 主区就绪 + 非骨架/非缺失页 +
+                    # data-page 或标题证明真的切到了这一页。切不过去即
+                    # 覆盖失效记 FAIL，绝不拿上一页的样本冒充这一页。
+                    def _arrived(s, key=key, prev=prev_heading):
+                        if s["hash"] != f"#/p/{key}" or not s["main"]:
+                            return False
+                        if s["skeleton"] or s["missing"] or s["wizard"]:
+                            return False
+                        if key == "workbench":
+                            # 工作台无 data-page/h1，以聊天壳+输入区为身份。
+                            return s["workbench"]
+                        if s["dataPage"] and s["dataPage"].lower() == key.lower():
+                            return True
+                        return bool(s["heading"]) and s["heading"] != prev
+                    state = await wait_state(ws, _arrived, 20.0)
+                    if not _arrived(state):
+                        msg = (f"覆盖失效：页面未切换到 {key}（hash={state['hash']!r} "
+                               f"dataPage={state['dataPage']!r} heading={state['heading']!r} "
+                               f"skeleton={state['skeleton']} missing={state['missing']}）")
+                        runtime.append((mode, key, msg))
+                        print(f"  [FAIL] {mode}/{key:<11} {msg}")
+                        await shot(ws, OUT / f"{mode}-{key}.png")
+                        continue
+                    prev_heading = state["heading"] or prev_heading
+                    await asyncio.sleep(1.2)
+                    await audit_one(mode, key)
     finally:
         # 若 Chrome 已自行退出（如沙箱受限），不要再 terminate，避免 ProcessLookupError。
         if chrome.poll() is None:
@@ -392,7 +528,6 @@ async def run() -> int:
             print(f"  {mode}/{key}: {message}")
     print("=" * 74)
     return 1 if (violations or runtime) else 0
-
 
 LOGIN = """
 (() => {
