@@ -45,6 +45,17 @@ characters that a CRLF checkout of ``requirements.txt`` could leak into
 cyclonedx-py's per-component descriptions, normalises ported-module
 paths to forward slashes, and sorts components/dependencies with
 explicit tie-breakers. The byte comparison itself is unchanged.
+
+Root-component license: the project's own license is
+distribution-specific (``Proprietary`` in this tree, ``MIT`` in the
+open-source snapshot whose sync rewrites the pyproject license line),
+and cyclonedx-py only emits it when it recognises an SPDX id — so the
+same committed SBOM could never byte-match a fresh generation under
+both pyproject calibres. The canonical write therefore drops
+``licenses`` from the root (``metadata.component``) only: the root
+license is governed by the repo ``LICENSE`` file of each
+distribution, while every third-party component's licenses are kept
+exactly as generated/registered.
 """
 
 from __future__ import annotations
@@ -131,6 +142,13 @@ def _write_sbom(path: Path, data: dict) -> None:
     SBOM when the content matches.
     """
     data = _canonicalize(data)
+    # Root component only: drop the project's own licenses (see module
+    # docstring). Third-party components keep theirs untouched.
+    metadata = data.get("metadata")
+    if isinstance(metadata, dict):
+        root = metadata.get("component")
+        if isinstance(root, dict):
+            root.pop("licenses", None)
     components = data.get("components") or []
     components.sort(key=lambda c: (
         str(c.get("name") or "").lower(),
