@@ -308,8 +308,15 @@ def test_snapshot_all_and_one_and_avatar_binding(client):
     assert row["name"] == "状态 Bot" and row["job"] == "研究"
     assert row["model_id"] == "model-x"
 
-    # 本体 00 与非法值 422；custom 与解绑可用；不可见 Bot 404。
-    for bad in ("jarvis-family-00", "jarvis-family-15", "nope"):
+    # 非法值 422；custom 与解绑可用；不可见 Bot 404。
+    # 本体 00 只许 chief：首位 Bot 经网关默认为 chief（00 合法），
+    # 故 00 拒绝须在第二位普通 Bot 上验。
+    member = _create_bot(client, headers, name="普通 Bot")
+    resp = client.put(
+        "/v1/avatar-state/bots/%s/avatar-id" % member["id"],
+        json={"avatar_id": "jarvis-family-00"}, headers=headers)
+    assert resp.status_code == 422, resp.text
+    for bad in ("jarvis-family-15", "nope"):
         resp = client.put(
             "/v1/avatar-state/bots/%s/avatar-id" % bot["id"],
             json={"avatar_id": bad}, headers=headers)
