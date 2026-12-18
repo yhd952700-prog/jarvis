@@ -18,9 +18,19 @@
   /* 同源服务自动 live：页面由网关以 http(s) 同源服务时默认接真实后端
      ——根入口 /（默认入口已切 ui2）与 /ui2 别名都算，不再要求用户记得
      带 ?live=1（Hughes 实测：同源打开仍显示未连后端、点击只走本地）。
-     file:// 单文件保持原型；?live=0 显式关。经普通静态服务器打开时
-     会尝试同源后端并诚实报错，?live=0 可关回原型。 */
-  var servedByGateway = location.protocol === "http:" || location.protocol === "https:";
+     但任意 http(s) 主机不等于网关：单文件经预览/静态托管打开时同源
+     根本没有后端，误判 live 会让建空间/建 Bot 全部 Failed to fetch
+     （Hughes 2026-12-17 实拍）。故自动 live 只认：回环主机，或网关
+     路径（/ 与 /ui2*）；单文件构建注入 __JARVIS_STANDALONE__ 时永不
+     自动 live（原型本地全流程可用），显式 ?live=1 / ?api=回环仍可
+     手动接真后端。file:// 保持原型；?live=0 显式关。 */
+  var standalone = !!window.__JARVIS_STANDALONE__;
+  var gatewayPath = location.pathname === "/" ||
+    location.pathname === "/ui2" ||
+    location.pathname.indexOf("/ui2/") === 0;
+  var servedByGateway = !standalone &&
+    (location.protocol === "http:" || location.protocol === "https:") &&
+    (isLoopbackHost(location.hostname) || gatewayPath);
   var live = qs.get("live") === "0" || qs.get("live") === "false"
     ? false
     : qs.get("live") === "1" || qs.get("live") === "true" || oauthReturn || servedByGateway;
