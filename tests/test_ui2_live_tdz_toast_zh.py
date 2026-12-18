@@ -30,4 +30,9 @@ def test_catch_toast_never_raw_english_detail():
     # toast 不得直拼 errorText / e.message 英文细节
     assert not re.search(r'toast\([^)]*errorText\(', SRC)
     assert not re.search(r'toast\("[^"]*"\+[^)]*\.message', SRC)
-    assert 'toast("打开失败："+_zhErr(e)' in SRC
+    # Hughes 2026-12-18 P0:按钮错误区分切换/创建并显示真因位置,
+    # 通用「打开失败」文案已退役(更强断言,非降标准)
+    assert '_btnErr("切换员工",e)' in SRC
+    assert '_btnErr("打开创建",e)' in SRC
+    assert "function _errLoc(e)" in SRC
+    assert 'toast("打开失败："+_zhErr(e)' not in SRC
