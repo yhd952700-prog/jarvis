@@ -366,6 +366,73 @@ async def test_legacy_handler_entrypoints_still_work(tmp_path):
     assert result["task_id"]
 
 
+async def test_audit_early_execution_chain_survives(tmp_path, monkeypatch):
+    # soak 2026-12-17 实证 bug：audit 行被提前执行（时钟回拨/人工提前
+    # 触发）时，自续排按 now 派生与本行同 job_key 被去重，完成后零
+    # pending、链静默死亡。修复：按本行 target_date 次日派生。
+    monkeypatch.delenv("JARVIS_TASKIQ_LEGACY", raising=False)
+    calls = []
+
+    async def fake_audit(**kwargs):
+        calls.append(kwargs)
+        return {"counts": {"total": 0}}
+
+    monkeypatch.setattr(system_jobs, "run_audit_reconciliation", fake_audit)
+    clock = FakeClock(datetime(2026, 12, 17, 12, 0, 0))  # UTC 中午
+    sched = _scheduler(tmp_path, clock)
+    register_system_jobs(sched)
+    # 本行 target 是次日 03:30，却在今天中午被提前执行
+    job_id = sched.enqueue(
+        AUDIT_RECONCILIATION_JOB,
+        run_at=clock(),
+        job_key="jarvis.system.audit_reconciliation:2026-12-18",
+        payload={"target_date": "2026-12-18"},
+        reentrant=True,
+        space_id=None,
+    )
+    assert await _drive(
+        sched, lambda: sched.get_job(job_id)["status"] == COMPLETED
+    )
+    pending = _pending(sched, AUDIT_RECONCILIATION_JOB)
+    assert len(pending) == 1  # 链存活，不是零 pending
+    assert pending[0]["job_key"] == "jarvis.system.audit_reconciliation:2026-12-19"
+    assert pending[0]["run_at"] == "2026-12-19T03:30:00"
+    sched.close()
+
+
+async def test_recovery_early_execution_chain_survives(tmp_path, monkeypatch):
+    # 同类：recovery 行 slot 在未来却被提前执行，下一 slot 须按
+    # 本行 slot+1 派生，不能与本行同 key 被去重致链死亡。
+    monkeypatch.delenv("JARVIS_TASKIQ_LEGACY", raising=False)
+    monkeypatch.setenv("JARVIS_RECOVERY_SCAN_INTERVAL", "300")
+    calls = []
+
+    async def fake_scan(**kwargs):
+        calls.append(kwargs)
+        return {"count": 0}
+
+    monkeypatch.setattr(system_jobs, "run_recovery_scan", fake_scan)
+    clock = FakeClock(datetime(2026, 12, 17, 12, 0, 0))
+    sched = _scheduler(tmp_path, clock)
+    register_system_jobs(sched)
+    future_slot = recovery_slot(clock(), 300) + 10
+    job_id = sched.enqueue(
+        RECOVERY_SCAN_JOB,
+        run_at=clock(),
+        job_key=recovery_job_key(future_slot),
+        payload={"interval_seconds": 300, "slot": future_slot},
+        reentrant=True,
+        space_id=None,
+    )
+    assert await _drive(
+        sched, lambda: sched.get_job(job_id)["status"] == COMPLETED
+    )
+    pending = _pending(sched, RECOVERY_SCAN_JOB)
+    assert len(pending) == 1
+    assert pending[0]["job_key"] == recovery_job_key(future_slot + 1)
+    sched.close()
+
+
 # ------------------------------------------------- 子进程：默认不投 taskiq
 
 
