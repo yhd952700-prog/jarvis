@@ -42,6 +42,29 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY requirements.txt .
 RUN pip install --no-cache-dir --user -r requirements.txt
 
+# [migrations] extra（alembic）：运行镜像的 CMD 无条件先跑
+# ``python -m alembic upgrade head`` 才起网关，所以对**这个镜像**而言
+# alembic 是运行期依赖，不是可选件。但 requirements.txt 的编译面是
+# 默认依赖 + [google] extra（见其文件头 uv pip compile 命令），不含
+# [migrations]，alembic 不在其中；镜像里只有 COPY 进来的 alembic/
+# 迁移目录，它在 PYTHONPATH=/app 下成为同名 namespace 包，于是启动即
+# ``No module named alembic.__main__``、容器直接退出（CI Build
+# Verification 实测，run 50256207369）。此前 requirements.txt 曾带
+# alembic 钉版、重编译后掉出，CMD 却没跟着改，这正是断裂点。
+# 这里按 uv.lock 的锁版补装 [migrations] 面：alembic 本体 + 其不在
+# requirements.txt 里的传递依赖 Mako/MarkupSafe（sqlalchemy 与
+# typing-extensions 已由 requirements.txt 钉版提供）。三者全部钉死，
+# 不浮动解析；版本必须与 uv.lock 一致，由
+# tests/test_container_packaging_guard.py 的守卫逐版核对，relock
+# 换版时该测试会先红、提醒同步这里。不把 alembic 塞回
+# requirements.txt：那会同时加重 Windows 安装包与 SBOM 发行面，而
+# 桌面端启动迁移走懒加载、缺包时如实报错（pyproject [migrations]
+# 注释），只有本镜像的 CMD 是无条件调用。
+RUN pip install --no-cache-dir --user \
+    "alembic==1.20.1" \
+    "Mako==1.4.3" \
+    "MarkupSafe==3.0.4"
+
 # 安装包本身（此前只装了 requirements.txt 的第三方依赖，jarvis-ai-os
 # 这个发行版从未被安装：容器里没有 dist-info，`pip show jarvis-ai-os`
 # 查无此包）。
