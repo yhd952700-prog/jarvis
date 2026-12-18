@@ -46,6 +46,7 @@ def _data_dir(tmp_path, monkeypatch):
     monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("JARVIS_WORKFLOW_DB", str(tmp_path / "workflow.db"))
     monkeypatch.setenv("JARVIS_WORKFLOW_SCHEDULER", "0")
+    monkeypatch.setattr(webpush, "_resolve_host_ips", lambda host: ["8.8.8.8"])
     store_module.reset_workflow_stores()
     engine_module.reset_workflow_runtime()
     scheduler_module.reset_workflow_scheduler()
@@ -131,7 +132,8 @@ def test_action_card_also_pushes(captured):
     assert captured[0]["payload"]["url"] == f"/?approval={card['approval_id']}"
 
 
-def test_ai_approval_workflow_pushes(captured):
+def test_ai_approval_without_owner_account_fails_closed(captured):
+    # P1 N3：ApprovalRequest 不带归属账号 → 不广播全部订阅，只记台账。
     workflow = ApprovalWorkflow(audit_store=_RecordingAudit())
     req = workflow.submit(
         subject="执行高危工具 shell",
@@ -140,13 +142,9 @@ def test_ai_approval_workflow_pushes(captured):
         risk_level="HIGH",
     )
     assert req.status.value == "pending"
-    assert len(captured) == 1
-    payload = captured[0]["payload"]
-    assert "执行高危工具 shell" in payload["title"]
-    assert "bot-chloe" in payload["body"]
-    assert payload["url"] == f"/?approval={req.id}"
+    assert captured == []
     entry = approval_push.push_ledger()["entries"][f"ai:{req.id}"]
-    assert entry["status"] == "sent"
+    assert entry["status"] == "skipped_no_account"
     assert entry["kind"] == "ai"
 
 
@@ -191,7 +189,8 @@ def test_push_failure_does_not_block_ai_submit(monkeypatch):
     req = workflow.submit(subject="s", action="a", requester="bot-x")
     assert req.status.value == "pending"
     entry = approval_push.push_ledger()["entries"][f"ai:{req.id}"]
-    assert entry["status"] == "failed"
+    # 无归属账号 fail-closed（P1 N3）：发送函数根本不被调用。
+    assert entry["status"] == "skipped_no_account"
 
 
 # ── 4. 开关/订阅口径：静默跳过 + 如实记状态 ─────────────────────
@@ -301,7 +300,7 @@ def test_send_push_carries_url_and_tag(_data_dir):
     webpush.add_subscription(
         "root",
         {
-            "endpoint": "https://push.example.com/sub/abc",
+            "endpoint": "https://fcm.googleapis.com/fcm/send/abc",
             "keys": {"p256dh": b64(raw), "auth": b64(os.urandom(16))},
         },
     )

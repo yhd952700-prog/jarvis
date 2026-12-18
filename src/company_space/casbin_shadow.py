@@ -1,7 +1,8 @@
 """PyCasbin Space 判定（正式切换，2026-12-17；原 P0 影子双跑）。
 
 正式口径：``CompanySpaceStore.resolve_space_context`` 的放行/拒绝由
-PyCasbin（Apache-2.0，RBAC with domains，domain=space_id）判定。
+PyCasbin（Apache-2.0，RBAC with domains，domain=space_id）与旧
+membership 直判双判取交集（任一路拒绝即拒绝，2026-12-18 P1 收紧）。
 policy 仍只由单一权威 ``space_memberships`` 派生（内存 Enforcer，
 指纹缓存），不另存 policy 表、不双写；membership 增删/改角色后
 指纹变化即重建，判定随之更新。
@@ -24,12 +25,19 @@ logger ``jarvis.casbin_shadow`` 的 WARNING 行；记录里
 ``JARVIS_CASBIN_SHADOW=0`` 只关对比记录，不关正式判定。
 
 policy 派生（不另存权威关系）：
-- grouping ``g, <principal>, role:<role>, <space_id>`` 来自该
-  principal 的全部 ``space_memberships`` 行（跨 Space 角色都在，
-  靠 domain 隔离）；
+- grouping ``g, principal:<principal>, role:<role>, <space_id>``
+  来自该 principal 的全部 ``space_memberships`` 行（跨 Space 角色
+  都在，靠 domain 隔离）；principal 主体一律加不可伪造的
+  ``principal:`` 前缀——账号名即使叫 ``role:admin``，主体也是
+  ``principal:role:admin``，与角色主体 ``role:admin`` 结构性
+  不重叠，g 自匹配无法借名过门（P1 命名空间碰撞修复）；
 - policy ``p, role:<role>, <space_id>, space, access`` 与
   ``p, role:<role>, <space_id>, space, role:<role>`` 为被请求
   Space 的四个合法角色各一条。
+
+双判取交集：正式判定放行 = Casbin 放行 AND 旧 membership 直判
+放行。任一路拒绝即拒绝——Casbin 派生/policy 异常放行不能越过
+membership 角色上限，旧直判也不能越过 Casbin 拒绝。
 """
 from __future__ import annotations
 
@@ -144,13 +152,23 @@ def _build_enforcer(memberships: List[Dict[str, Any]], space_id: str,
             # 主体命名空间隔离:principal 加前缀,防 principal_id 字面
             # "role:owner" 与角色主体碰撞绕过角色门(全量审计 F1)
             enforcer.add_grouping_policy(
-                f"principal:{m['principal_id']}", f"role:{m['role']}",
-                m["space_id"])
+                _principal_subject(m["principal_id"]),
+                f"role:{m['role']}", m["space_id"])
     with _lock:
         if len(_enforcer_cache) >= 512:
             _enforcer_cache.clear()
         _enforcer_cache[fingerprint] = enforcer
     return enforcer
+
+
+def _principal_subject(principal_id: str) -> str:
+    """Casbin 主体名：principal 一律加 ``principal:`` 前缀。
+
+    角色主体是 ``role:<role>``；principal 主体带此前缀后，账号名
+    ``role:admin`` 的主体为 ``principal:role:admin``，永远不等于
+    角色主体，g(r.sub, p.sub) 自匹配借名过门结构性不可能。
+    """
+    return f"principal:{principal_id}"
 
 
 def casbin_decide(memberships: List[Dict[str, Any]], space_id: str,
@@ -159,11 +177,12 @@ def casbin_decide(memberships: List[Dict[str, Any]], space_id: str,
                   roles: Tuple[str, ...]) -> bool:
     """Casbin 判定：该 principal 在该 Space 是否应放行。"""
     enforcer = _build_enforcer(memberships, space_id, roles)
+    subject = _principal_subject(principal_id)
     required = [str(r) for r in (required_roles or []) if str(r or "")]
     if not required:
-        return bool(enforcer.enforce(f"principal:{principal_id}", space_id,
+        return bool(enforcer.enforce(subject, space_id,
                                      "space", "access"))
-    return any(enforcer.enforce(f"principal:{principal_id}", space_id, "space",
+    return any(enforcer.enforce(subject, space_id, "space",
                                 f"role:{r}") for r in required)
 
 
@@ -186,8 +205,9 @@ def _record_comparison(space_id: str, principal_id: str,
         record = {"ts": time.time(), "space_id": space_id,
                   "principal_id": principal_id,
                   "required_roles": required,
-                  "authoritative": casbin_allow if enforced
-                  else legacy_allow,
+                  # 正式判定 = 双判交集；回滚 = 旧直判。
+                  "authoritative": (casbin_allow and legacy_allow)
+                  if enforced else legacy_allow,
                   "shadow": legacy_allow if enforced else casbin_allow,
                   "legacy": legacy_allow, "casbin": casbin_allow,
                   "enforced": enforced}
@@ -238,9 +258,11 @@ def decide_space_access(store, space_id: str, principal_id: str,
                         legacy_allow: bool) -> bool:
     """Space 放行/拒绝定版。
 
-    正式判定（默认）：返回 Casbin 结果，旧直判只作差异对比；
-    缺包/异常抛 CasbinDecisionError（调用方 fail-closed 拒绝，
-    绝不退回旧判定放行）。
+    正式判定（默认）：双判取交集——Casbin 与旧 membership 直判
+    都放行才放行，任一路拒绝即拒绝（P1 命名空间碰撞修复：
+    Casbin 侧异常放行不得越过 membership 角色上限）；缺包/异常
+    抛 CasbinDecisionError（调用方 fail-closed 拒绝，绝不退回
+    旧判定放行）。
     回滚（JARVIS_CASBIN_ENFORCE=0）：返回旧直判结果，Casbin
     影子对比记录，影子故障不影响结果。
     """
@@ -267,4 +289,4 @@ def decide_space_access(store, space_id: str, principal_id: str,
             "casbin decision failed; denying (fail-closed)") from exc
     _record_comparison(space_id, principal_id, required_roles,
                        legacy_allow, casbin_allow, enforced=True)
-    return casbin_allow
+    return casbin_allow and legacy_allow

@@ -385,7 +385,8 @@ def test_delete_model_and_disabled_states(svc):
         svc.resolve("agent-1")
     assert exc.value.code == "provider_failed"
     assert "http_401" in exc.value.message
-    svc.set_provider_status(p1["provider_id"], "connected")
+    # connected 只能由真实验证置位（verified=True 代表真测成功）
+    svc.set_provider_status(p1["provider_id"], "connected", verified=True)
     assert svc.resolve("agent-1")["provider_status"] == "connected"
 
     # 备用失效只标注，主模型仍可用

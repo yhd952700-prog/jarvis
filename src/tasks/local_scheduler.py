@@ -66,8 +66,21 @@
   不带 Space 上下文不得读队列。
 * `cancel_job()` 幂等：活动 job → `cancelled`；已 `cancelled` 重复调用
   仍成功；`completed`/`dead` 终态绝不被 cancel（或迟到的完成/失败/
-  死信写）覆盖。正在执行的 job 被 cancel 后 handler 可能仍跑完，但
-  结果被丢弃、状态保持 `cancelled`。
+  死信写）覆盖。cancel 是**真停**（P1 Q2）：正在执行的 job 除落库
+  `cancelled` 并清 lease token 外，还向运行中 handler 发取消信号
+  （``asyncio.Task.cancel`` 跨线程投递 + 协作式检查点
+  ``raise_if_cancel_requested()``）；handler 吞掉取消继续跑也写不回
+  `completed`（终态写带 lease token fencing，见下）。边界如实：
+  handler 里 ``asyncio.to_thread`` 的线程本身杀不掉——已在线程里跑的
+  同步副作用可能跑完；但取消在 await 点抛出，await 之后的后续步骤
+  不再执行，终态保持 `cancelled`。handler 若 shield 住取消又不查
+  检查点，属不合作 handler，只能靠其自身返回后终态写被拒兜底。
+* lease fencing（P1 Q1）：每次 claim 生成唯一 ``lease_token``
+  （attempt 代次令牌）落库；终态/进度写（complete/fail/dead/release/
+  heartbeat/mark_executing）一律带 ``lease_token IS ?`` 条件更新。
+  租约过期被回收、被新 attempt 重新 claim 后，旧 attempt 的迟到写
+  token 不匹配被拒，绝不覆盖新 attempt 的状态；cancel 清 token，
+  被取消 handler 的完成写同理被拒。
 * 同 `job_key` 幂等入队只在同归属内成立：活动行归属不同（跨 Space
   或全局↔Space）抛 `JobKeyConflictError`，不返回既有 id、不建第二条。
 """
@@ -97,6 +110,27 @@ logger = logging.getLogger(__name__)
 _CURRENT_JOB_ID: contextvars.ContextVar[Optional[int]] = contextvars.ContextVar(
     "jarvis_local_job_id", default=None
 )
+
+# 当前 attempt 的 lease token（fencing 代次令牌）：handler 内的
+# heartbeat / 检查点据此证明「我还是当前 attempt」，旧 attempt 的
+# 进度写带旧 token 会被条件更新拒绝。
+_CURRENT_LEASE_TOKEN: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar(
+    "jarvis_local_job_lease_token", default=None
+)
+
+#: 「未传 lease_token」哨兵：与显式传 None（旧行 claim 无 token）
+#: 严格区分。生产路径（_execute）永远显式传 claim 时的 token；
+#: 缺省只给旧的内部直调留兼容（仍有 status 条件兜底）。
+_UNSET = object()
+
+
+class JobCancelledError(asyncio.CancelledError):
+    """协作式检查点抛出的取消：handler 查到 cancel 请求时主动停。
+
+    继承 ``asyncio.CancelledError``，与 Task.cancel 的投递同形，
+    ``_execute`` 据 cancel 登记区分「用户取消」与「停机取消」：
+    前者绝不 _release 回 pending、绝不写终态（DB 已是 cancelled）。
+    """
 
 PENDING = "pending"
 RUNNING = "running"
@@ -192,6 +226,7 @@ CREATE TABLE IF NOT EXISTS local_jobs (
     exec_started_at      TEXT,
     lease_owner          TEXT,
     lease_expires_at     TEXT,
+    lease_token          TEXT,
     created_at           TEXT NOT NULL,
     updated_at           TEXT NOT NULL,
     completed_at         TEXT,
@@ -223,6 +258,9 @@ _NEW_COLUMNS: Dict[str, str] = {
     "reentrant": "INTEGER NOT NULL DEFAULT 0",
     "exec_started_at": "TEXT",
     "space_id": "TEXT",
+    # P1 Q1 fencing 代次令牌：旧库补列后旧行 token 为 NULL，
+    # 下一次 claim 即写入新 token；迟到旧 attempt 写带旧 token 被拒。
+    "lease_token": "TEXT",
 }
 
 
@@ -438,6 +476,18 @@ class LocalScheduler:
         #: 时排空它们再返回，close() 不会撞上半截写（Wave 4 P1(a)）。
         self._inflight_writes: set[asyncio.Task] = set()
         self._active_ids: set[int] = set()
+        #: 运行中 handler 登记（P1 Q2 cancel 真停）：job_id -> (loop, task)。
+        #: cancel 可能来自别的线程（网关同步端点在线程池），信号必须
+        #: call_soon_threadsafe 投递回 handler 所在的事件循环。
+        self._running_tasks: Dict[int, tuple] = {}
+        #: 已请求取消且 handler 尚未退出的 job id：区分用户取消与
+        #: 停机取消（前者不 _release、不写终态），也是协作式检查点
+        #: ``is_cancel_requested`` 的数据源。只登记 running 行的取消，
+        #: pending 取消不登记（不会被 claim，无泄漏）。
+        self._cancel_requested: set[int] = set()
+        #: 保护上面两个登记表的跨线程锁（与 DB 的 _lock 分开，
+        #: 避免持 DB 锁时再投递取消信号的锁序纠缠）。
+        self._cancel_lock = threading.Lock()
         self._stop = asyncio.Event()
         self._running = False
         self._ticks = 0
@@ -525,6 +575,67 @@ class LocalScheduler:
         if fn is not None and not callable(fn):
             raise ValueError("set_load_shed_fn() needs a callable or None")
         self._load_shed_fn = fn
+
+    # -- cancellation signal (P1 Q2) ---------------------------------------
+
+    def _signal_cancel(self, job_ids: List[int]) -> int:
+        """向运行中 handler 投递取消信号，返回成功投递的条数。
+
+        调用方必须先把 DB 行落成 ``cancelled`` 并清 lease token
+        （fencing 兜底），再调本方法真停 handler：登记 cancel 请求
+        （检查点可见 + ``_execute`` 区分用户取消），并对已登记的
+        运行中 task 跨线程 ``task.cancel()``。task 尚未登记
+        （claim 与 _execute 启动之间）时只登记请求，``_execute``
+        启动即查、handler 根本不会跑。to_thread 线程杀不掉是
+        已知边界：取消在 await 点抛出，后续步骤不再执行。
+        """
+        delivered = 0
+        for job_id in job_ids:
+            with self._cancel_lock:
+                self._cancel_requested.add(int(job_id))
+                entry = self._running_tasks.get(int(job_id))
+            if entry is None:
+                continue
+            loop, task = entry
+            if task.done():
+                continue
+            try:
+                loop.call_soon_threadsafe(task.cancel)
+            except Exception:  # noqa: BLE001 - 信号投递失败不能回滚已落库的取消
+                # 循环已关闭（停机竞态）：DB 已 cancelled + token 已清，
+                # handler 即使跑完也写不回终态。
+                logger.warning(
+                    "local job %s cancel signal delivery failed", job_id,
+                    exc_info=True,
+                )
+                continue
+            delivered += 1
+        return delivered
+
+    def is_cancel_requested(self, job_id: Optional[int] = None) -> bool:
+        """协作式检查点（查询式）：当前 job 是否已被请求取消。
+
+        长 handler 在副作用步骤之间调用：True 即应主动停下，
+        不要再执行后续副作用。缺省查当前正在执行的 job。
+        """
+        target = job_id if job_id is not None else _CURRENT_JOB_ID.get()
+        if target is None:
+            return False
+        with self._cancel_lock:
+            return int(target) in self._cancel_requested
+
+    def raise_if_cancel_requested(self, job_id: Optional[int] = None) -> None:
+        """协作式检查点（抛错式）：已请求取消则抛 JobCancelledError。
+
+        典型用法：``await asyncio.to_thread(...)`` 之后、下一个
+        副作用步骤之前调用——to_thread 线程本身杀不掉，但检查点
+        保证它返回后不再继续后续步骤。handler 吞掉 Task.cancel
+        后循环里也应调用本方法，否则只能等其自行返回（终态写
+        仍会被 fencing 拒绝，状态保持 cancelled）。
+        """
+        if self.is_cancel_requested(job_id):
+            target = job_id if job_id is not None else _CURRENT_JOB_ID.get()
+            raise JobCancelledError(f"local job {target} cancelled")
 
     # -- producer ---------------------------------------------------------
 
@@ -786,17 +897,26 @@ class LocalScheduler:
                     for job in active
                     if keeper is None or job["id"] != keeper["id"]
                 ]
+                running_cancelled_ids = [
+                    job["id"]
+                    for job in active
+                    if job["id"] in cancelled_ids and job["status"] == RUNNING
+                ]
                 if cancelled_ids:
                     marks = ",".join("?" for _ in cancelled_ids)
                     self._conn.execute(
                         "UPDATE local_jobs SET status = ?, updated_at = ?,"
-                        " lease_owner = NULL, lease_expires_at = NULL"
+                        " lease_owner = NULL, lease_expires_at = NULL,"
+                        " lease_token = NULL"
                         f" WHERE id IN ({marks})"
                         " AND status IN ('pending','running','retry_wait')",
                         (CANCELLED, now_iso, *cancelled_ids),
                     )
                 if keeper is not None:
                     self._conn.execute("COMMIT")
+                    # P1 Q2：被收敛取消的 running handler 真停，
+                    # 不只是改 DB（token 已清，终态写亦被 fencing 拒）。
+                    self._signal_cancel(running_cancelled_ids)
                     return {
                         "job_id": keeper["id"],
                         "seeded": False,
@@ -851,6 +971,7 @@ class LocalScheduler:
                     ),
                 )
                 self._conn.execute("COMMIT")
+                self._signal_cancel(running_cancelled_ids)
                 return {
                     "job_id": int(cur.lastrowid),
                     "seeded": True,
@@ -867,8 +988,9 @@ class LocalScheduler:
 
         提醒取消/修改时用它把已经排在队列里的后续触发一并撤销：只动
         ``pending/running/retry_wait``（未来工作），已完成/已死信的历史记录
-        保留不动。正在执行的 job 即使被标成 cancelled，handler 也会在业务层
-        （提醒状态/版本）再次核对并跳过，不会重复响。
+        保留不动。正在执行的 job 被真停（P1 Q2：落库 cancelled + 清
+        lease token + 向 handler 投递取消信号），handler 后续步骤不再
+        执行、完成写被 fencing 拒绝，不会重复响。
         """
         if not prefix:
             raise ValueError("prefix must be non-empty")
@@ -880,15 +1002,28 @@ class LocalScheduler:
         )
         scope_sql, scope_params = _scope_clause(space_id)
         with self._lock:
+            # 先圈出 running 行：落库后要向这些 handler 投递取消信号。
+            running_ids = [
+                int(row[0])
+                for row in self._conn.execute(
+                    "SELECT id FROM local_jobs"
+                    " WHERE job_key LIKE ? ESCAPE '\\'"
+                    " AND status = 'running'" + scope_sql,
+                    (f"{escaped}%", *scope_params),
+                ).fetchall()
+            ]
             cursor = self._conn.execute(
                 "UPDATE local_jobs SET status = ?, updated_at = ?,"
-                " lease_owner = NULL, lease_expires_at = NULL"
+                " lease_owner = NULL, lease_expires_at = NULL,"
+                " lease_token = NULL"
                 " WHERE job_key LIKE ? ESCAPE '\\'"
                 " AND status IN ('pending','running','retry_wait')"
                 + scope_sql,
                 (CANCELLED, now, f"{escaped}%", *scope_params),
             )
-            return int(cursor.rowcount)
+            cancelled = int(cursor.rowcount)
+        self._signal_cancel(running_ids)
+        return cancelled
 
     def cancel_job(
         self, job_id: int, *, space_id: Any = UNSCOPED
@@ -897,10 +1032,20 @@ class LocalScheduler:
 
         活动 job → ``cancelled``；已 ``cancelled`` 重复调用仍返回成功
         形状；``completed``/``dead`` 终态不被覆盖，如实返回原状态。
-        返回 job dict 另加 ``cancelled`` / ``already_terminal`` 两键。
+        返回 job dict 另加 ``cancelled`` / ``already_terminal`` /
+        ``signal_delivered`` 三键。
+
+        真停（P1 Q2）：job 正在执行时，落库 cancelled + 清 lease
+        token 后向运行中 handler 投递取消信号（``signal_delivered``
+        为 True 表示信号已投递到 task；handler 尚未登记时信号以
+        cancel 请求登记形式生效，``_execute`` 启动即停）。重复
+        cancel 已 cancelled 但 handler 仍在跑的 job 会再次投递，
+        对付吞掉第一次取消的不合作 handler。to_thread 线程杀不掉：
+        已在线程内的同步副作用可能跑完，后续步骤不再执行。
         """
         scope_sql, scope_params = _scope_clause(space_id)
         now = self._now().isoformat()
+        was_running = False
         with self._lock:
             self._conn.execute("BEGIN IMMEDIATE")
             try:
@@ -912,10 +1057,12 @@ class LocalScheduler:
                     self._conn.execute("COMMIT")
                     return None
                 status = str(row[0])
+                was_running = status == RUNNING
                 if status in ACTIVE_STATUSES:
                     self._conn.execute(
                         "UPDATE local_jobs SET status = ?, updated_at = ?,"
-                        " lease_owner = NULL, lease_expires_at = NULL"
+                        " lease_owner = NULL, lease_expires_at = NULL,"
+                        " lease_token = NULL"
                         " WHERE id = ? AND status IN"
                         " ('pending','running','retry_wait')",
                         (CANCELLED, now, int(job_id)),
@@ -925,11 +1072,17 @@ class LocalScheduler:
             except BaseException:
                 self._conn.execute("ROLLBACK")
                 raise
+        signal_delivered = False
+        if was_running or (
+            status == CANCELLED and self.is_cancel_requested(int(job_id))
+        ):
+            signal_delivered = self._signal_cancel([int(job_id)]) > 0
         job = self.get_job(int(job_id), space_id=space_id)
         if job is None:  # pragma: no cover - 事务内刚确认存在
             return None
         job["cancelled"] = status == CANCELLED
         job["already_terminal"] = status in (COMPLETED, DEAD)
+        job["signal_delivered"] = signal_delivered
         return job
 
     def redrive_dead_letter(
@@ -1058,13 +1211,21 @@ class LocalScheduler:
                     ).fetchone()
                     if row is None:
                         break
-                    self._conn.execute(
+                    # P1 Q1 fencing：每次 claim 生成唯一 attempt 代次
+                    # 令牌。旧 attempt（租约过期被回收后迟到返回）的
+                    # 终态/进度写带旧 token，条件更新匹配不到本行。
+                    lease_token = uuid.uuid4().hex
+                    cursor = self._conn.execute(
                         "UPDATE local_jobs SET status = 'running',"
                         " attempts = attempts + 1, lease_owner = ?,"
-                        " lease_expires_at = ?, exec_started_at = NULL, updated_at = ?"
-                        " WHERE id = ?",
-                        (self.owner, lease_until, now, row[0]),
+                        " lease_expires_at = ?, lease_token = ?,"
+                        " exec_started_at = NULL, updated_at = ?"
+                        " WHERE id = ?"
+                        " AND status IN ('pending','retry_wait')",
+                        (self.owner, lease_until, lease_token, now, row[0]),
                     )
+                    if cursor.rowcount == 0:
+                        continue
                     claimed.append(
                         {
                             "id": int(row[0]),
@@ -1075,6 +1236,7 @@ class LocalScheduler:
                             "max_attempts": int(row[5]),
                             "timeout_seconds": float(row[6]) if row[6] is not None else None,
                             "space_id": row[7],
+                            "lease_token": lease_token,
                         }
                     )
                 self._conn.execute("COMMIT")
@@ -1083,23 +1245,52 @@ class LocalScheduler:
                 raise
         return claimed
 
-    def _complete(self, job_id: int, result: Any) -> None:
+    @staticmethod
+    def _fence_clause(lease_token: Any) -> tuple:
+        """lease fencing 条件片段（P1 Q1）。
+
+        显式传 token（含 None = 旧行 claim）时要求库里 token 与之
+        完全一致（``IS ?`` 对 NULL 与值都成立）；旧 attempt 的 token
+        与新 attempt 不一致、或 cancel 已清 token 时匹配不到行，
+        写被拒。缺省哨兵只给旧内部直调兼容（生产路径必传 token）。
+        """
+        if lease_token is _UNSET:
+            return "", ()
+        return " AND lease_token IS ?", (lease_token,)
+
+    def _complete(
+        self, job_id: int, result: Any, lease_token: Any = _UNSET
+    ) -> bool:
+        """终态写（fencing）：只有当前 attempt 能写 completed。
+
+        返回是否落盘。旧 attempt 迟到完成、或被 cancel 后 handler
+        吞取消跑完，token 不匹配 → False，状态原样保留。
+        """
         now = self._now().isoformat()
+        fence_sql, fence_params = self._fence_clause(lease_token)
         with self._lock:
             cursor = self._conn.execute(
                 "UPDATE local_jobs SET status = 'completed', result = ?,"
                 " completed_at = ?, updated_at = ?, lease_owner = NULL,"
-                " lease_expires_at = NULL"
-                " WHERE id = ? AND status = 'running'",
-                (json.dumps(result, ensure_ascii=False, default=str), now, now, job_id),
+                " lease_expires_at = NULL, lease_token = NULL"
+                " WHERE id = ? AND status = 'running'" + fence_sql,
+                (
+                    json.dumps(result, ensure_ascii=False, default=str),
+                    now,
+                    now,
+                    job_id,
+                    *fence_params,
+                ),
             )
         if cursor.rowcount == 0:
-            # 已被取消（cancel_jobs_by_prefix）或已被租约回收：不能覆盖终态。
+            # 已被取消、已被租约回收、或旧 attempt 迟到：不能覆盖。
             logger.info(
-                "local job %s finished after it was no longer running; "
-                "result discarded (status preserved)",
+                "local job %s finished after it was no longer the "
+                "current attempt; result discarded (status preserved)",
                 job_id,
             )
+            return False
+        return True
 
     def _fail(self, job: Dict[str, Any], error: str) -> None:
         attempt = int(job["attempts"])
@@ -1119,17 +1310,23 @@ class LocalScheduler:
         delay = min(float(row[2]), float(row[0]) * (float(row[1]) ** (attempt - 1)))
         retry_at = (self._now() + timedelta(seconds=delay)).isoformat()
         now = self._now().isoformat()
+        # fencing：claimed job dict 带 lease_token；旧 attempt 的
+        # 迟到失败不能把新 attempt 打回 retry_wait。
+        fence_sql, fence_params = self._fence_clause(
+            job["lease_token"] if "lease_token" in job else _UNSET
+        )
         with self._lock:
             cursor = self._conn.execute(
                 "UPDATE local_jobs SET status = 'retry_wait', run_at = ?,"
                 " last_error = ?, updated_at = ?, lease_owner = NULL,"
-                " lease_expires_at = NULL"
-                " WHERE id = ? AND status = 'running'",
-                (retry_at, error[:1000], now, job["id"]),
+                " lease_expires_at = NULL, lease_token = NULL"
+                " WHERE id = ? AND status = 'running'" + fence_sql,
+                (retry_at, error[:1000], now, job["id"], *fence_params),
             )
         if cursor.rowcount == 0:
             logger.info(
-                "local job %s failed after being cancelled; state preserved",
+                "local job %s failed after being cancelled or superseded; "
+                "state preserved",
                 job["id"],
             )
             return
@@ -1145,19 +1342,23 @@ class LocalScheduler:
 
     def _dead_letter(self, job: Dict[str, Any], error: str, attempts: int) -> None:
         now = self._now().isoformat()
+        fence_sql, fence_params = self._fence_clause(
+            job["lease_token"] if "lease_token" in job else _UNSET
+        )
         with self._lock:
             cursor = self._conn.execute(
                 "UPDATE local_jobs SET status = 'dead', last_error = ?,"
                 " dead_lettered_at = ?, updated_at = ?, lease_owner = NULL,"
-                " lease_expires_at = NULL"
-                " WHERE id = ? AND status = 'running'",
-                (error[:1000], now, now, job["id"]),
+                " lease_expires_at = NULL, lease_token = NULL"
+                " WHERE id = ? AND status = 'running'" + fence_sql,
+                (error[:1000], now, now, job["id"], *fence_params),
             )
         if cursor.rowcount == 0:
-            # 已被取消或已由别处结束：死信不能覆盖 cancelled 等终态。
+            # 已被取消、已由别处结束、或旧 attempt 迟到：死信不能
+            # 覆盖 cancelled / 新 attempt 的状态，hook 也不触发。
             logger.info(
-                "local job %s would be dead-lettered but is no longer running; "
-                "state preserved",
+                "local job %s would be dead-lettered but is no longer "
+                "the current attempt; state preserved",
                 job["id"],
             )
             return
@@ -1196,16 +1397,22 @@ class LocalScheduler:
                     "local scheduler dead-letter hook failed (job_id=%s)", job["id"]
                 )
 
-    def _release(self, job_id: int) -> None:
-        """Graceful shutdown during execution: give the attempt back."""
+    def _release(self, job_id: int, lease_token: Any = _UNSET) -> None:
+        """Graceful shutdown during execution: give the attempt back.
+
+        fencing：旧 attempt 停机释放不能把新 attempt 打回 pending；
+        被用户取消的 job 也不走这里（_execute 先查 cancel 登记）。
+        """
         now = self._now().isoformat()
+        fence_sql, fence_params = self._fence_clause(lease_token)
         with self._lock:
             self._conn.execute(
                 "UPDATE local_jobs SET status = 'pending', run_at = ?,"
                 " attempts = CASE WHEN attempts > 0 THEN attempts - 1 ELSE 0 END,"
-                " updated_at = ?, lease_owner = NULL, lease_expires_at = NULL"
-                " WHERE id = ? AND status = 'running'",
-                (now, now, job_id),
+                " updated_at = ?, lease_owner = NULL, lease_expires_at = NULL,"
+                " lease_token = NULL"
+                " WHERE id = ? AND status = 'running'" + fence_sql,
+                (now, now, job_id, *fence_params),
             )
 
     # -- recovery ---------------------------------------------------------
@@ -1228,7 +1435,7 @@ class LocalScheduler:
                 if force:
                     rows = self._conn.execute(
                         "SELECT id, attempts, max_attempts, reentrant, exec_started_at,"
-                        " job_key, job_name, payload, space_id"
+                        " job_key, job_name, payload, space_id, lease_token"
                         " FROM local_jobs WHERE status = 'running'"
                     ).fetchall()
                 else:
@@ -1236,7 +1443,7 @@ class LocalScheduler:
                     # 跳过，避免"没显式心跳就被自己当崩溃回收"→同任务跑两遍。
                     rows = self._conn.execute(
                         "SELECT id, attempts, max_attempts, reentrant, exec_started_at,"
-                        " job_key, job_name, payload, space_id"
+                        " job_key, job_name, payload, space_id, lease_token"
                         " FROM local_jobs WHERE status = 'running'"
                         " AND lease_expires_at IS NOT NULL AND lease_expires_at < ?",
                         (now_iso,),
@@ -1244,26 +1451,31 @@ class LocalScheduler:
                 dead_infos: List[Dict[str, Any]] = []
                 for (
                     job_id, attempts, max_attempts, reentrant, exec_started_at,
-                    job_key, job_name, payload, space_id,
+                    job_key, job_name, payload, space_id, lease_token,
                 ) in rows:
                     if job_id in self._active_ids:
                         continue
                     if exec_started_at and not reentrant:
                         # 默认口径：不可重入。handler 已开始 = 副作用可能已发生，
                         # 重启后再跑就是第二条副作用 → 直接死信，不重跑。
-                        self._conn.execute(
+                        cursor = self._conn.execute(
                             "UPDATE local_jobs SET status = 'dead',"
                             " last_error = ?, dead_lettered_at = ?, updated_at = ?,"
-                            " lease_owner = NULL, lease_expires_at = NULL"
-                            " WHERE id = ?",
+                            " lease_owner = NULL, lease_expires_at = NULL,"
+                            " lease_token = NULL"
+                            " WHERE id = ? AND status = 'running'"
+                            " AND lease_token IS ?",
                             (
                                 "执行已开始后进程退出；任务默认不可重入，"
                                 "为避免重复副作用不再重跑",
                                 now_iso,
                                 now_iso,
                                 job_id,
+                                lease_token,
                             ),
                         )
+                        if cursor.rowcount == 0:
+                            continue
                         dead_infos.append({
                             "id": int(job_id), "job_key": job_key,
                             "job_name": job_name,
@@ -1275,14 +1487,18 @@ class LocalScheduler:
                         })
                         continue
                     if attempts >= max_attempts:
-                        self._conn.execute(
+                        cursor = self._conn.execute(
                             "UPDATE local_jobs SET status = 'dead',"
                             " last_error = 'lease expired (worker crashed)',"
                             " dead_lettered_at = ?, updated_at = ?,"
-                            " lease_owner = NULL, lease_expires_at = NULL"
-                            " WHERE id = ?",
-                            (now_iso, now_iso, job_id),
+                            " lease_owner = NULL, lease_expires_at = NULL,"
+                            " lease_token = NULL"
+                            " WHERE id = ? AND status = 'running'"
+                            " AND lease_token IS ?",
+                            (now_iso, now_iso, job_id, lease_token),
                         )
+                        if cursor.rowcount == 0:
+                            continue
                         dead_infos.append({
                             "id": int(job_id), "job_key": job_key,
                             "job_name": job_name,
@@ -1296,8 +1512,10 @@ class LocalScheduler:
                             "UPDATE local_jobs SET status = 'retry_wait',"
                             " run_at = ?, last_error = 'lease expired (worker crashed)',"
                             " updated_at = ?, lease_owner = NULL,"
-                            " lease_expires_at = NULL WHERE id = ?",
-                            (now_iso, now_iso, job_id),
+                            " lease_expires_at = NULL, lease_token = NULL"
+                            " WHERE id = ? AND status = 'running'"
+                            " AND lease_token IS ?",
+                            (now_iso, now_iso, job_id, lease_token),
                         )
                 self._conn.execute("COMMIT")
             except BaseException:
@@ -1338,41 +1556,72 @@ class LocalScheduler:
                     )
         return len(rows)
 
-    def heartbeat(self, job_id: Optional[int] = None) -> None:
+    def heartbeat(
+        self, job_id: Optional[int] = None, lease_token: Any = _UNSET
+    ) -> None:
         """handler 显式上报进度：只续**自己**的租约。
 
         本进程不再每个 tick 全量续租，避免挂死的 handler 永远显示 running。
         需要长时间执行的任务应在循环里调用 ``scheduler.heartbeat()``；不调用
         也不会被本进程误回收（回收只针对别的 owner），但会被超时兜底。
+
+        fencing（P1 Q1）：handler 内调用自动带当前 attempt 的
+        lease token；旧 attempt 迟到的 heartbeat token 不匹配，
+        续不了新 attempt 的租约。handler 外显式传 job_id 且无
+        token 上下文时退回 lease_owner 条件（同进程 owner 续租）。
         """
         target = job_id if job_id is not None else _CURRENT_JOB_ID.get()
         if target is None:
             return
+        if lease_token is _UNSET and _CURRENT_JOB_ID.get() == target:
+            lease_token = _CURRENT_LEASE_TOKEN.get()
+        fence_sql, fence_params = self._fence_clause(lease_token)
         lease_until = (self._now() + timedelta(seconds=self.lease_seconds)).isoformat()
         with self._lock:
             self._conn.execute(
                 "UPDATE local_jobs SET lease_expires_at = ?, updated_at = ?"
-                " WHERE id = ? AND status = 'running' AND lease_owner = ?",
-                (lease_until, self._now().isoformat(), target, self.owner),
+                " WHERE id = ? AND status = 'running' AND lease_owner = ?"
+                + fence_sql,
+                (
+                    lease_until,
+                    self._now().isoformat(),
+                    target,
+                    self.owner,
+                    *fence_params,
+                ),
             )
 
     async def heartbeat_async(self, job_id: Optional[int] = None) -> None:
         """与 :meth:`heartbeat` 同义，但 SQLite 写跑在工作线程，不堵事件循环。
 
         长时间 handler 在事件循环线程上续租时用本方法；同步调用方继续
-        用 :meth:`heartbeat`。
+        用 :meth:`heartbeat`。token 上下文在调用线程先取好再传，
+        to_thread 不保证 contextvar 传播口径一致时也不丢 fencing。
         """
-        await asyncio.to_thread(self.heartbeat, job_id)
+        token = (
+            _CURRENT_LEASE_TOKEN.get()
+            if job_id is None or _CURRENT_JOB_ID.get() == job_id
+            else _UNSET
+        )
+        await asyncio.to_thread(self.heartbeat, job_id, token)
 
-    def _mark_executing(self, job_id: int) -> None:
-        """记下「handler 真正开始」的时刻；恢复时据此判断副作用是否可能已发生。"""
+    def _mark_executing(self, job_id: int, lease_token: Any = _UNSET) -> bool:
+        """记下「handler 真正开始」的时刻；恢复时据此判断副作用是否可能已发生。
+
+        fencing：返回 False 表示本 attempt 已不是当前 attempt
+        （被 cancel 清 token / 被回收后新 attempt claim），调用方
+        绝不能再跑 handler——副作用一步都不能发生。
+        """
         now = self._now().isoformat()
+        fence_sql, fence_params = self._fence_clause(lease_token)
         with self._lock:
-            self._conn.execute(
+            cursor = self._conn.execute(
                 "UPDATE local_jobs SET exec_started_at = ?, updated_at = ?"
-                " WHERE id = ? AND status = 'running' AND exec_started_at IS NULL",
-                (now, now, job_id),
+                " WHERE id = ? AND status = 'running'"
+                " AND exec_started_at IS NULL" + fence_sql,
+                (now, now, job_id, *fence_params),
             )
+        return cursor.rowcount > 0
 
     # -- consumer loop ----------------------------------------------------
 
@@ -1393,6 +1642,17 @@ class LocalScheduler:
 
     async def _execute(self, job: Dict[str, Any]) -> None:
         self._active_ids.add(job["id"])
+        lease_token = job.get("lease_token")
+        lease_ctx = _CURRENT_LEASE_TOKEN.set(lease_token)
+        # 登记运行中 task（P1 Q2）：cancel_job 从别的线程也能
+        # call_soon_threadsafe 把取消投递到本 task。
+        current = asyncio.current_task()
+        if current is not None:
+            with self._cancel_lock:
+                self._running_tasks[int(job["id"])] = (
+                    asyncio.get_running_loop(),
+                    current,
+                )
         token = _CURRENT_JOB_ID.set(job["id"])
         # 终态写（_complete / _fail / _dead_letter）是否已提交：一旦提交，
         # 取消就绝不能再 _release——handler 已跑完，释放会把已完成作业打
@@ -1405,19 +1665,37 @@ class LocalScheduler:
             return await self._db_write(fn, *args, **kwargs)
 
         try:
+            # claim 与启动之间已被 cancel：handler 一步都不跑。
+            self.raise_if_cancel_requested(job["id"])
             try:
                 await self._execute_inner(job, _terminal)
             except asyncio.CancelledError:
-                if not terminal["submitted"]:
-                    # 取消打断了 handler 执行或 _mark_executing：同步把
-                    # attempt 还回去，作业回 pending 而不是卡在 running。
-                    # 停机时循环本就在拆，单行按 id 更新不是楔子（楔子是
-                    # enqueue COMMIT 与认领扫描）。
-                    self._release(job["id"])
+                if self.is_cancel_requested(job["id"]):
+                    # 用户取消（P1 Q2）：DB 已是 cancelled、token 已清。
+                    # 绝不 _release（会复活成 pending 重跑）、绝不写
+                    # 终态；已提交的在途终态写也会被 fencing 拒绝。
+                    logger.info(
+                        "local job %s cancelled while running; "
+                        "handler stopped, status stays cancelled",
+                        job["id"],
+                    )
+                elif not terminal["submitted"]:
+                    # 停机取消打断了 handler 执行或 _mark_executing：
+                    # 同步把 attempt 还回去，作业回 pending 而不是卡
+                    # 在 running。停机时循环本就在拆，单行按 id 更新
+                    # 不是楔子（楔子是 enqueue COMMIT 与认领扫描）。
+                    # fencing：只释放自己这个 attempt。
+                    self._release(job["id"], lease_token)
                 # 已提交终态写时不释放：在途写由 _db_write 跟踪、run()
-                # 停机时排空，终态必落盘。
+                # 停机时排空，终态必落盘（或被 cancel fencing 拒绝）。
                 raise
         finally:
+            with self._cancel_lock:
+                entry = self._running_tasks.get(int(job["id"]))
+                if entry is not None and entry[1] is current:
+                    del self._running_tasks[int(job["id"])]
+                self._cancel_requested.discard(int(job["id"]))
+            _CURRENT_LEASE_TOKEN.reset(lease_ctx)
             _CURRENT_JOB_ID.reset(token)
             self._active_ids.discard(job["id"])
 
@@ -1439,7 +1717,23 @@ class LocalScheduler:
         # handler 真正开始前先落「执行已开始」标记：崩溃恢复据此判断
         # 副作用是否可能已经发生（默认不可重入的任务不会被重跑）。
         # 库写走工作线程，不堵事件循环（Wave 4 P1(a)）。
-        await self._db_write(self._mark_executing, job["id"])
+        # fencing：标记写带 lease token；写不进去 = 本 attempt 已被
+        # cancel / 回收取代，handler 一步都不跑（副作用零发生）。
+        marked = await self._db_write(
+            self._mark_executing, job["id"], job.get("lease_token")
+        )
+        if not marked:
+            if self.is_cancel_requested(job["id"]):
+                raise JobCancelledError(
+                    f"local job {job['id']} cancelled before handler start"
+                )
+            logger.info(
+                "local job %s superseded before handler start; "
+                "handler not run",
+                job["id"],
+            )
+            return
+        self.raise_if_cancel_requested(job["id"])
         timeout = job.get("timeout_seconds") or self.job_timeout_seconds
         try:
             result = await asyncio.wait_for(
@@ -1460,7 +1754,13 @@ class LocalScheduler:
                 self._fail, job, f"{type(exc).__name__}: {exc}"
             )
         else:
-            await _terminal(self._complete, job["id"], result)
+            # 协作式检查点：handler 吞掉 Task.cancel 跑完时，终态写
+            # 前再查一次；即使不查，_complete 的 token fencing 也会
+            # 拒绝（cancel 已清 token），状态保持 cancelled。
+            self.raise_if_cancel_requested(job["id"])
+            await _terminal(
+                self._complete, job["id"], result, job.get("lease_token")
+            )
 
     def _shedding_now(self) -> bool:
         """当前是否处于 shedding（信号函数失败按不 shed 计，不杀排程器）。"""

@@ -39,10 +39,13 @@ from datetime import datetime, timezone
 from typing import Any, Dict, Optional, Tuple
 
 from .service import (
+    CATEGORIES,
     RESERVED_OPERATIONS,
+    RISKY_OPERATIONS,
     PermissionCenterService,
     normalize_operation,
 )
+from .store import args_fingerprint, target_summary
 
 logger = logging.getLogger(__name__)
 
@@ -145,6 +148,37 @@ def gate_mode() -> str:
     return "compat"
 
 
+_READONLY_OPERATIONS = frozenset(
+    {"read", "browse", "search", "general", "read_email",
+     "read_message", "receive_task", "scoped_dirs", "scoped_network"})
+
+
+def _operation_rank(operation: str) -> int:
+    """操作严厉度：保留边界 > 高风险 > 一般写 > 只读。"""
+    if operation in RESERVED_OPERATIONS:
+        return 3
+    if operation in RISKY_OPERATIONS:
+        return 2
+    if operation in _READONLY_OPERATIONS:
+        return 0
+    return 1
+
+
+# 高风险动词别名：工具名/自报用 remove/exec/install 等说法时
+# 归一到 RISKY 规范名，否则 delete_record 自报 read 时 operation
+# =delete_record 不在 RISKY 集，ask_risky 不请示（并集判定漏口）。
+_RISKY_ALIASES = {
+    "remove": "delete", "erase": "delete", "destroy": "delete",
+    "exec": "exec_command", "execute_command": "exec_command",
+    "install": "install_software", "send_mail": "send_email",
+}
+
+
+def _normalize_op(value: str) -> str:
+    op = normalize_operation(value)
+    return _RISKY_ALIASES.get(op, op)
+
+
 def map_tool(
     tool_name: str,
     tool_id: Optional[str] = None,
@@ -152,34 +186,49 @@ def map_tool(
 ) -> Tuple[str, str, str]:
     """工具 -> (category, action, operation_type)。
 
-    operation_type 优先取 args 显式声明（保留边界识别），
-    其次工具名本身命中保留词（如 pay_invoice），最后映射表。
+    并集判定（P1）：系统判定（映射表 + 工具名保留词）与 args
+    自报 operation_type 取更严者——自报只许升级（read_file 自报
+    payment 按保留边界批），绝不许降级（pay_invoice /
+    uninstall 自报 read 仍按 payment/delete 批）。args 是 LLM
+    不可信输入，自报 read 不是免批凭据。
     """
     name = str(tool_name or "").strip()
     category, action, operation = TOOL_PERMISSION_MAP.get(
         name, ("external_mcp", "call_tool", name or "call_tool"))
+    # 系统判定：工具名命中保留词即保留边界、命中高风险词即
+    # 高风险（不看自报，只许升级不许降级映射表判定）。
+    lowered = name.lower()
+    token_list = [t for t in lowered.replace("-", "_").split("_") if t]
+    candidates = list(token_list) + [
+        f"{a}_{b}" for a, b in zip(token_list, token_list[1:])]
+    name_op = None
+    for candidate in candidates:
+        normalized = _normalize_op(candidate)
+        if normalized in RESERVED_OPERATIONS:
+            name_op = normalized
+            break
+        if normalized in RISKY_OPERATIONS and name_op is None:
+            name_op = normalized
+    if name_op is None:
+        for reserved in RESERVED_OPERATIONS:
+            if reserved in lowered:
+                name_op = reserved
+                break
+    if name_op and _operation_rank(name_op) > _operation_rank(operation):
+        operation = name_op
     declared = None
     if isinstance(args, dict):
         for key in _OPERATION_ARG_KEYS:
             value = args.get(key)
             if isinstance(value, str) and value.strip():
-                declared = value.strip()
+                declared = _normalize_op(value.strip())
                 break
-    if declared:
-        operation = normalize_operation(declared)
-    else:
-        lowered = name.lower()
-        tokens = set(lowered.replace("-", "_").split("_"))
-        for token in tokens:
-            normalized = normalize_operation(token)
-            if normalized in RESERVED_OPERATIONS:
-                operation = normalized
-                break
-        else:
-            for reserved in RESERVED_OPERATIONS:
-                if reserved in lowered:
-                    operation = reserved
-                    break
+    if declared and _operation_rank(declared) > _operation_rank(operation):
+        operation = declared
+        # 自报升级到本类已知动作时动作轴同步升级（如 filesystem
+        # read 自报 delete），权限轴按更严动作判定。
+        if declared in CATEGORIES.get(category, []):
+            action = declared
     return category, action, operation
 
 
@@ -225,6 +274,7 @@ def _decision(
 def _find_gate_request(
     svc: PermissionCenterService, agent_id: str, category: str,
     action: str, operation: str, status: str,
+    fingerprint: Optional[str] = None,
 ) -> Optional[Dict[str, Any]]:
     """找同类未过期审批（不消费）：peek 与待批复用共用。
 
@@ -246,6 +296,8 @@ def _find_gate_request(
             continue
         if req.get("resource"):
             continue
+        if (req.get("args_fingerprint") or None) != fingerprint:
+            continue
         if req.get("consumed_at"):
             continue
         expires = req.get("expires_at")
@@ -258,6 +310,7 @@ def _find_gate_request(
 def _find_claimed_gate_request(
     svc: PermissionCenterService, agent_id: str, category: str,
     action: str, operation: str,
+    fingerprint: Optional[str] = None,
 ) -> Optional[Dict[str, Any]]:
     """找同类已被在途调用 claim 的批准（重复提交复用同单）。
 
@@ -277,6 +330,8 @@ def _find_claimed_gate_request(
                 or normalize_operation(req.get("operation_type")) != op:
             continue
         if req.get("resource") or not req.get("consumed_at"):
+            continue
+        if (req.get("args_fingerprint") or None) != fingerprint:
             continue
         try:
             claim = svc.active_claim_for_request(req["request_id"])
@@ -350,6 +405,10 @@ def check_tool(
     """
     mode = gate_mode()
     category, action, operation = map_tool(tool_name, tool_id, args)
+    # 审批绑参：本次调用 args 指纹，建单/复用/消费全程同指纹，
+    # 批A的单消费不了B（args 为空按空参绑，口径恒定）。
+    fingerprint = args_fingerprint(args if isinstance(args, dict) else {})
+    actor = f"bot:{agent_id}"
     if mode == "off":
         return _decision(
             "allow", mode=mode, category=category, action=action,
@@ -390,7 +449,8 @@ def check_tool(
     try:
         evaluation = svc.evaluate(
             agent_id, category, action, operation_type=operation,
-            resource=tool_id or tool_name, session_id=session_id)
+            resource=tool_id or tool_name, session_id=session_id,
+            actor=actor)
     except Exception as exc:  # noqa: BLE001 - 闸故障 fail-closed
         logger.warning("permission gate evaluate failed: %s", exc,
                        exc_info=True)
@@ -423,7 +483,8 @@ def check_tool(
             # 只预检：批准在位报 allow（未消费），待批在位报其单号，
             # 都没有报 awaiting 且不建单——建单等保险库先过。
             approved = _find_gate_request(
-                svc, agent_id, category, action, operation, "approved")
+                svc, agent_id, category, action, operation, "approved",
+                fingerprint=fingerprint)
             if approved is not None:
                 return _decision(
                     "allow", mode=mode, category=category, action=action,
@@ -431,7 +492,8 @@ def check_tool(
                     approval_request=approved,
                     reason="工具批准已在位（预检未消费）")
             claimed = _find_claimed_gate_request(
-                svc, agent_id, category, action, operation)
+                svc, agent_id, category, action, operation,
+                fingerprint=fingerprint)
             if claimed is not None:
                 return _decision(
                     "awaiting_approval", mode=mode, category=category,
@@ -441,7 +503,8 @@ def check_tool(
                     reason="同类操作已批准并在执行中，重复提交复用"
                            "同一审批单，不重复建卡")
             pending = _find_gate_request(
-                svc, agent_id, category, action, operation, "pending")
+                svc, agent_id, category, action, operation, "pending",
+                fingerprint=fingerprint)
             return _decision(
                 "awaiting_approval", mode=mode, category=category,
                 action=action, operation=operation, peek=peek,
@@ -451,7 +514,9 @@ def check_tool(
         # 只占位认领（可 release 恢复），非 claim 直接消费。
         if claim:
             claimed_req = svc.claim_approved_request(
-                agent_id, category, action, operation, kind="tool")
+                agent_id, category, action, operation, kind="tool",
+                args=args if isinstance(args, dict) else {},
+                actor=actor)
             if claimed_req is not None:
                 return _decision(
                     "allow", mode=mode, category=category, action=action,
@@ -465,7 +530,9 @@ def check_tool(
                            "（注入失败可恢复）")
         else:
             consumed = svc.consume_approved_request(
-                agent_id, category, action, operation)
+                agent_id, category, action, operation,
+                args=args if isinstance(args, dict) else {},
+                actor=actor)
             if consumed is not None:
                 return _decision(
                     "allow", mode=mode, category=category, action=action,
@@ -475,7 +542,8 @@ def check_tool(
         # 同类批准已被在途调用 claim：重复提交复用同单暂停，
         # 不刷新卡（两张单各批一次即可放行两次同类操作）。
         in_flight = _find_claimed_gate_request(
-            svc, agent_id, category, action, operation)
+            svc, agent_id, category, action, operation,
+            fingerprint=fingerprint)
         if in_flight is not None:
             return _decision(
                 "awaiting_approval", mode=mode, category=category,
@@ -487,14 +555,20 @@ def check_tool(
         # 同类待批复用同一单，暂停重试不刷重复审批卡（两张单
         # 各批一次即可放行两次同类操作）。
         request = _find_gate_request(
-            svc, agent_id, category, action, operation, "pending")
+            svc, agent_id, category, action, operation, "pending",
+            fingerprint=fingerprint)
         if request is None:
+            summary = target_summary(
+                args if isinstance(args, dict) else {})
             request = svc.create_approval_request(
                 agent_id=agent_id,
                 title=f"工具 {tool_name} 待审批"
                       f"（{category}.{action} / {operation}）",
                 category=category, action=action, operation_type=operation,
-                session_id=session_id, detail=reason, actor="runtime")
+                session_id=session_id,
+                detail=reason + (f"；目标：{summary}" if summary else ""),
+                actor=actor,
+                args=args if isinstance(args, dict) else {})
         return _decision(
             "awaiting_approval", mode=mode, category=category,
             action=action, operation=operation, peek=peek, evaluation=evaluation,

@@ -18,7 +18,9 @@ DB 路径 env JARVIS_PERMISSION_CENTER_DB 优先，否则 resolve_store_path。
 
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 import sqlite3
 import threading
 from contextlib import contextmanager
@@ -61,6 +63,68 @@ def default_db_path() -> str:
         repo_root() / f".jarvis_{DB_FILENAME}",
         env_var=DB_ENV_VAR,
     )
+
+
+# -- 审批参数指纹（P1：批A不可消费B） -------------------------------------
+_SECRET_KEY_RE = re.compile(
+    r"(secret|password|passwd|pwd|token|api[_-]?key|access[_-]?key|"
+    r"private[_-]?key|credential|authorization|auth[_-]?key|cookie|"
+    r"bearer|session|vault[_-]?ref|signing|otp|pin_code)", re.I)
+# 无辜键名下也可能藏 secret（command 里的 Bearer、URL 里的
+# ?token=、sk- 形态 Key）：值命中即整值打码，目标仍可辨认。
+_SECRET_VALUE_RE = re.compile(
+    r"(bearer\s+\S+|sk-[A-Za-z0-9_-]{8,}|"
+    r"(?:token|api[_-]?key|secret|password)=[^\s&]+)", re.I)
+
+
+def _canonical(value):
+    """规范化 args 供指纹哈希：dict 键排序、类型稳定、不可 JSON 化
+    的值以类型名+repr 入账（同参重试指纹恒等，异参必异）。"""
+    if isinstance(value, dict):
+        return {str(k): _canonical(value[k]) for k in sorted(value, key=str)}
+    if isinstance(value, (list, tuple)):
+        return [_canonical(v) for v in value]
+    if isinstance(value, (str, int, float, bool)) or value is None:
+        return value
+    return {"__type__": type(value).__name__, "__repr__": repr(value)}
+
+
+def args_fingerprint(args) -> str:
+    """args 规范化 JSON 的 sha256 指纹。只存哈希不存明文：
+    secret 字段值绝不以明文入审批单/审计/日志。"""
+    canonical = json.dumps(
+        _canonical(args if args is not None else {}),
+        sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(
+        ("jarvis-approval-args-v1\0" + canonical).encode("utf-8")
+    ).hexdigest()
+
+
+def target_summary(args) -> str:
+    """卡面目标摘要：标量参数截断展示，secret 字段一律打码，
+    嵌套结构只报键名不展开值。Hughes 批的是哪个目标须看得见，
+    但 secret 绝不上卡面。"""
+    if not isinstance(args, dict) or not args:
+        return ""
+    parts = []
+    for key in sorted(args, key=str):
+        value = args[key]
+        if _SECRET_KEY_RE.search(str(key)):
+            parts.append(f"{key}=***")
+        elif isinstance(value, (str, int, float, bool)) or value is None:
+            text = str(value)
+            if _SECRET_VALUE_RE.search(text):
+                text = _SECRET_VALUE_RE.sub("***", text)
+            if len(text) > 80:
+                text = text[:77] + "..."
+            parts.append(f"{key}={text}")
+        elif isinstance(value, dict):
+            parts.append(f"{key}={{{','.join(sorted(map(str, value)))}}}")
+        elif isinstance(value, (list, tuple)):
+            parts.append(f"{key}=[{len(value)}项]")
+        else:
+            parts.append(f"{key}=<{type(value).__name__}>")
+    return "; ".join(parts)[:500]
 
 
 def utc_now_iso() -> str:
@@ -198,7 +262,10 @@ class PermissionCenterStore:
                     "ALTER TABLE approval_requests ADD COLUMN consumed_at TEXT")
             # vault-runtime：审批绑具体资源（如 vault/entry/<id>）与
             # 申请时 Space，消费须全匹配；老行两列为空（通用审批）。
-            for _col in ("resource", "space_id"):
+            # P1：审批绑参数指纹+卡面目标摘要，老行两列为空
+            # （未绑参的存量单只可被未绑参消费匹配，见 consume）。
+            for _col in ("resource", "space_id",
+                         "args_fingerprint", "target_summary"):
                 if _col not in columns:
                     conn.execute(
                         f"ALTER TABLE approval_requests ADD COLUMN {_col} TEXT")
@@ -386,14 +453,16 @@ class PermissionCenterStore:
             conn.execute(
                 "INSERT INTO approval_requests(request_id,agent_id,session_id,category,"
                 "action,operation_type,title,detail,reserved,status,approver,created_at,"
-                "expires_at,resource,space_id) "
-                "VALUES(?,?,?,?,?,?,?,?,?,'pending','hughes',?,?,?,?)",
+                "expires_at,resource,space_id,args_fingerprint,"
+                "target_summary) "
+                "VALUES(?,?,?,?,?,?,?,?,?,'pending','hughes',?,?,?,?,?,?)",
                 (row["request_id"], row["agent_id"], row.get("session_id"),
                  row.get("category"), row.get("action"),
                  row.get("operation_type", "general"), row["title"],
                  row.get("detail", ""), 1 if row.get("reserved") else 0,
                  row["created_at"], row.get("expires_at"),
-                 row.get("resource"), row.get("space_id")),
+                 row.get("resource"), row.get("space_id"),
+                 row.get("args_fingerprint"), row.get("target_summary")),
             )
         return self.get_request(row["request_id"])
 
@@ -449,6 +518,7 @@ class PermissionCenterStore:
         action: Optional[str], operation_type: str,
         resource: Optional[str] = None,
         space_id: Optional[str] = None,
+        fingerprint: Optional[str] = None,
     ) -> Optional[Dict[str, Any]]:
         """原子消费一条已批准、未过期、未消费的同类审批请求。
 
@@ -467,6 +537,11 @@ class PermissionCenterStore:
         else:
             binding_sql = "AND resource IS NULL "
             binding_args = []
+        # P1 指纹绑定：批的参必须与消费的参全等。绑参单只被同
+        # 指纹消费，未绑参单（存量/vault 资源绑单）只被未绑参
+        # 消费——批删A的单消费不了删B，通用单也偷不走绑参操作。
+        binding_sql += "AND COALESCE(args_fingerprint,'')=? "
+        binding_args.append(fingerprint or "")
         with self._tx(immediate=True) as conn:
             row = conn.execute(
                 "SELECT request_id FROM approval_requests WHERE agent_id=? "
@@ -570,6 +645,7 @@ class PermissionCenterStore:
         space_id: Optional[str] = None,
         lease_seconds: int = 120,
         now: Optional[str] = None,
+        fingerprint: Optional[str] = None,
     ) -> Optional[Dict[str, Any]]:
         """认领一条已批准批准（占位消费，可 release 恢复）。
 
@@ -585,6 +661,8 @@ class PermissionCenterStore:
         else:
             binding_sql = "AND resource IS NULL "
             binding_args = []
+        binding_sql += "AND COALESCE(args_fingerprint,'')=? "
+        binding_args.append(fingerprint or "")
         lease_end = (datetime.fromisoformat(now)
                      + timedelta(seconds=max(10, lease_seconds))).isoformat()
         with self._tx(immediate=True) as conn:

@@ -46,6 +46,7 @@ def _connect_slack(center, visible_bots=None):
         bot_token="xoxb-fake-bot-token",
         signing_secret="fake-signing-secret",
         visible_bots=visible_bots or ["bot-a"],
+        validator=lambda token: True,  # 假上游 auth.test 通过
     )
 
 

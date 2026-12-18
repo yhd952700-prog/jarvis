@@ -6,8 +6,12 @@
 * 同一 DB 文件加表（账号/授权/健康/撤销指纹），审计复用
   ``connection_audit`` 表；凭据只进既有 vault（SecretStore），
   DB 永不见明文，只存 ``credential_ref`` 与不可逆指纹。
-* 八种连接状态：not_connected / pending_authorization / connected /
-  degraded / expired / invalid / revoked / disabled。
+* 九种连接状态：not_connected / pending_authorization /
+  saved_unverified（已保存待验证）/ connected / degraded / expired /
+  invalid / revoked / disabled。connected 只能由真实上游验证成功
+  置位（OAuth 换 token 成功、API Key 上游校验通过、健康检查
+  upstream probe 成功）；任意非空 Key 只保存为 saved_unverified，
+  本地健康检查不冒充上游探活、不升 connected。
 * 多账号：同一 service 可有多个独立账号（各自 label/凭据/归属/
   授权/撤销），旧单账号条目（connections 表）原样保留不动。
 * 撤销后旧凭证拒绝：撤销时记录凭据指纹（sha256，不可逆）；
@@ -35,22 +39,45 @@ import os
 import secrets
 import sqlite3
 import time
+import urllib.error
 import urllib.parse
+import urllib.request
 import uuid
 from typing import Any, Callable, Dict, List, Optional
 
 from .connection_center import PROVIDERS, ConnectionCenter, OAuthStateError
 
-#: 八种连接状态（任务书口径，顺序即 UI 三区归类参考）
+#: 九种连接状态（顺序即 UI 三区归类参考）
 ACCOUNT_STATUSES = (
     "not_connected",        # 未连接
     "pending_authorization",  # 待授权（OAuth 已发起未完成）
-    "connected",            # 已连接
+    "saved_unverified",     # 已保存待验证（凭据已存，未经上游验证）
+    "connected",            # 已连接（上游验证成功）
     "degraded",             # 异常降级（健康检查失败，凭据仍在）
     "expired",              # 已过期
     "invalid",              # 凭证无效
     "revoked",              # 已撤销
     "disabled",             # 已停用（凭据保留，取用拒绝）
+)
+#: 后端状态中文标签（前端只展示，不自创口径）
+ACCOUNT_STATUS_LABELS = {
+    "not_connected": "未连接",
+    "pending_authorization": "待授权",
+    "saved_unverified": "已保存待验证",
+    "connected": "已连接（已验证）",
+    "degraded": "异常降级",
+    "expired": "已过期",
+    "invalid": "凭证无效",
+    "revoked": "已撤销",
+    "disabled": "已停用",
+}
+#: 有已知上游验证端点的服务（API Key 路径可真验后 connected）。
+#: 其余服务（wordpress 需站点+用户名、whatsapp 需 Twilio
+#: SID+Token 成对、目录内未知服务等）无单 Key 验证能力，
+#: 一律 saved_unverified，如实标注待验证。
+UPSTREAM_VERIFIABLE_SERVICES = (
+    "notion", "slack", "github", "telegram", "x",
+    "google-drive", "gmail",
 )
 ATTENTION_STATUSES = ("degraded", "expired", "invalid",
                       "pending_authorization")
@@ -75,7 +102,7 @@ CREATE TABLE IF NOT EXISTS connection_accounts (
   created_at REAL NOT NULL, updated_at REAL NOT NULL,
   connected_at REAL, last_used_at REAL,
   last_health_at REAL, health_detail TEXT NOT NULL DEFAULT '',
-  revoked_at REAL
+  revoked_at REAL, pre_disabled_status TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_conn_accounts_service
   ON connection_accounts(service_id);
@@ -160,6 +187,54 @@ def _material_from_stored(raw: str) -> str:
     return raw or ""
 
 
+def verify_api_key_upstream(service_id: str,
+                            api_key: str) -> Optional[bool]:
+    """真实上游校验单 Key：True=上游确认有效，False=上游明确拒绝
+    （401/403 类），None=无验证能力或网络/上游异常无法确认
+    （只能标已保存待验证，绝不冒充 connected）。"""
+    bearer = {"Authorization": f"Bearer {api_key}"}
+    if service_id == "notion":
+        req = urllib.request.Request(
+            "https://api.notion.com/v1/users/me",
+            headers={**bearer, "Notion-Version": "2022-06-28"})
+    elif service_id == "slack":
+        req = urllib.request.Request(
+            "https://slack.com/api/auth.test", data=b"",
+            headers=bearer, method="POST")
+    elif service_id == "github":
+        req = urllib.request.Request(
+            "https://api.github.com/user",
+            headers={**bearer, "Accept": "application/vnd.github+json"})
+    elif service_id == "telegram":
+        req = urllib.request.Request(
+            "https://api.telegram.org/bot"
+            + urllib.parse.quote(api_key, safe="") + "/getMe")
+    elif service_id == "x":
+        req = urllib.request.Request(
+            "https://api.twitter.com/2/users/me", headers=bearer)
+    elif service_id in ("google-drive", "gmail"):
+        req = urllib.request.Request(
+            "https://www.googleapis.com/oauth2/v3/userinfo",
+            headers=bearer)
+    else:
+        return None  # 无单 Key 上游验证能力
+    try:
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            body = resp.read(65536)
+            if resp.status != 200:
+                return None
+    except urllib.error.HTTPError as exc:
+        return False if exc.code in (400, 401, 403, 404) else None
+    except Exception:
+        return None  # 网络不通无法确认，不判无效也不冒充已连接
+    if service_id in ("slack", "telegram"):
+        try:
+            return bool(json.loads(body or b"{}").get("ok"))
+        except (TypeError, ValueError):
+            return None
+    return True
+
+
 def _default_space_validator(meta: Dict[str, Any], owners=None) -> None:
     from src.company_space import assert_ownership_space_exists
     assert_ownership_space_exists(meta, owners=owners)
@@ -182,14 +257,23 @@ class ConnectAppsService:
     def __init__(self, center: ConnectionCenter, *,
                  space_validator: Optional[Callable] = None,
                  agent_in_space: Optional[Callable[[str, str], bool]] = None,
-                 permission_service: Any = None) -> None:
+                 permission_service: Any = None,
+                 upstream_verifier: Optional[Callable] = None) -> None:
         self.center = center
         self.path = center.path
         self._space_validator = space_validator or _default_space_validator
         self._agent_in_space = agent_in_space or _default_agent_in_space
         self._permission_service = permission_service
+        # 上游验证注入点（测试假上游）；默认走真实端点校验。
+        self._upstream_verifier = upstream_verifier or verify_api_key_upstream
         with self._conn() as c:
             c.executescript(_SCHEMA)
+            cols = {r[1] for r in c.execute(
+                "PRAGMA table_info(connection_accounts)")}
+            if "pre_disabled_status" not in cols:
+                c.execute(
+                    "ALTER TABLE connection_accounts"
+                    " ADD COLUMN pre_disabled_status TEXT")
 
     # -- 基础 ---------------------------------------------------------
     def _conn(self) -> sqlite3.Connection:
@@ -228,6 +312,11 @@ class ConnectAppsService:
             "label": row["label"],
             "owner_principal": row["owner_principal"],
             "status": row["status"],
+            "status_label": ACCOUNT_STATUS_LABELS.get(
+                row["status"], row["status"]),
+            "verified": row["status"] == "connected",
+            "upstream_verifiable": row["service_id"]
+            in UPSTREAM_VERIFIABLE_SERVICES,
             "auth_method": row["auth_method"],
             "credential_ref": row["credential_ref"],
             "has_credential": bool(row["credential_ref"]),
@@ -378,7 +467,9 @@ class ConnectAppsService:
     # -- 连接：API Key / OAuth ----------------------------------------
     def _store_credential(self, account: Dict[str, Any], stored: str,
                           material: str, scopes: List[str],
-                          actor: str) -> Dict[str, Any]:
+                          actor: str, *, verified: bool) -> Dict[str, Any]:
+        """保存凭据。verified=True（真实上游验证成功）才 connected；
+        否则 saved_unverified（已保存待验证），不冒充已连接。"""
         fingerprint = credential_fingerprint(
             account["service_id"], material)
         if self._is_revoked_fingerprint(fingerprint):
@@ -398,13 +489,19 @@ class ConnectAppsService:
         except TypeError:
             self.vault.set(ref, stored)
         now = time.time()
+        status = "connected" if verified else "saved_unverified"
         with self._conn() as c:
             self._set_status(
-                c, account["account_id"], "connected",
+                c, account["account_id"], status,
                 credential_ref=ref, credential_fingerprint=fingerprint,
-                scopes=json.dumps(list(scopes)), connected_at=now,
-                revoked_at=None, health_detail="")
-            self._audit(c, account["account_id"], "connected", actor,
+                scopes=json.dumps(list(scopes)),
+                connected_at=now if verified else None,
+                revoked_at=None,
+                health_detail="" if verified
+                else "saved_unverified_upstream_not_verified")
+            self._audit(c, account["account_id"],
+                        "connected" if verified
+                        else "credential_saved_unverified", actor,
                         f"service={account['service_id']}")
         return self._require(account["account_id"])
 
@@ -417,18 +514,27 @@ class ConnectAppsService:
         api_key = str(api_key or "").strip()
         if not api_key:
             raise ValueError("API Key 不能为空")
-        if validator is not None and not validator(api_key):
+        # 上游验证：显式 validator 优先，其次真实端点校验。
+        # True=上游确认 -> connected；False=上游明确拒绝 -> invalid
+        # 不保存；None=无验证能力/无法确认 -> 已保存待验证。
+        if validator is not None:
+            verdict: Optional[bool] = bool(validator(api_key))
+        else:
+            verdict = self._upstream_verifier(
+                account["service_id"], api_key)
+        if verdict is False:
             with self._conn() as c:
                 self._set_status(c, account_id, "invalid",
                                  health_detail="api_key_validation_failed")
                 self._audit(c, account_id, "connect_invalid", actor, "")
-            raise ValueError("API Key 校验失败，未保存")
+            raise ValueError("API Key 上游校验失败，未保存")
         use_scopes = scopes or list(PROVIDERS.get(
             account["service_id"], {}).get("default_scopes") or [])
         stored = json.dumps({"access_token": api_key,
                              "auth_method": "api_key"})
         return self._store_credential(
-            account, stored, api_key, use_scopes, actor)
+            account, stored, api_key, use_scopes, actor,
+            verified=verdict is True)
 
     def begin_oauth(self, account_id: str, *, redirect_uri: str,
                     scopes: Optional[List[str]] = None,
@@ -515,8 +621,10 @@ class ConnectAppsService:
         scopes = (str(token.get("scope") or "").replace(",", " ").split()
                   or json.loads(pending["scopes"] or "[]"))
         stored = json.dumps(token)
+        # 与上游 token 端点真实兑换成功，即验证证据。
         return self._store_credential(
-            account, stored, _material_from_stored(stored), scopes, actor)
+            account, stored, _material_from_stored(stored), scopes, actor,
+            verified=True)
 
     # -- 撤销 / 停用 ----------------------------------------------------
     def revoke_account(self, account_id: str, actor: str = ""
@@ -554,16 +662,28 @@ class ConnectAppsService:
                      actor: str = "") -> Dict[str, Any]:
         account = self._require(account_id)
         if disabled:
-            if account["status"] not in ("connected", "degraded"):
+            if account["status"] not in (
+                    "connected", "degraded", "saved_unverified"):
                 raise ValueError(
-                    f"状态 {account['status']} 不可停用（仅已连接可停用）")
+                    f"状态 {account['status']} 不可停用"
+                    "（仅已连接/降级/已保存待验证可停用）")
             target = "disabled"
+            extra = {"pre_disabled_status": account["status"]}
         else:
             if account["status"] != "disabled":
                 raise ValueError("仅已停用账号可恢复")
-            target = "connected"
+            # 恢复回停用前状态：未验证的恢复后仍是未验证，
+            # 绝不借停用/恢复升格 connected。旧行无记录时按
+            # 未验证处理（凭据在但验证结论未知）。
+            row = self._row(account_id)
+            prior = (row["pre_disabled_status"] if row is not None
+                     and "pre_disabled_status" in row.keys() else None)
+            target = prior if prior in (
+                "connected", "degraded", "saved_unverified") \
+                else "saved_unverified"
+            extra = {"pre_disabled_status": None}
         with self._conn() as c:
-            self._set_status(c, account_id, target)
+            self._set_status(c, account_id, target, **extra)
             self._audit(c, account_id,
                         "disabled" if disabled else "enabled", actor, "")
         return self._require(account_id)
@@ -894,15 +1014,24 @@ class ConnectAppsService:
     def health_check(self, account_id: str, *,
                      probe: Optional[Callable] = None,
                      actor: str = "health") -> Dict[str, Any]:
-        """健康检查。默认本地探活（凭据存在/未过期/非撤销指纹），
-        不冒充上游网络探活；注入 probe(account, raw_or_none) 可做
-        真实上游校验，返回 bool 或 (ok, detail) 或
-        (ok, detail, kind)。"""
+        """健康检查，严格区分本地与上游：
+
+        * 本地检查（默认）：凭据存在/未过期/非撤销指纹。只证明
+          本地凭据在位，scope="local"，不冒充上游探活，本地 ok
+          绝不把 saved_unverified/degraded/expired/invalid 升为
+          connected（已 connected 的保持不变）。
+        * 上游检查（注入 probe(account, raw)）：真实上游校验，
+          scope="upstream"；成功才置 connected 并关异常单，
+          失败转 degraded/expired/invalid 并开异常单。
+        本地明确失败（凭据缺失/撤销重放/过期）无论有无 probe
+        都如实降级。
+        """
         account = self._require(account_id)
         if account["status"] in ("not_connected", "revoked", "disabled",
                                  "pending_authorization"):
             return {**account, "health": {
-                "ok": False, "checked": False,
+                "ok": False, "checked": False, "scope": "none",
+                "upstream_checked": False, "local_ok": None,
                 "detail": f"status_{account['status']}_not_checked"}}
         ref = account["credential_ref"]
         eff_space = account["space_id"] or ""
@@ -910,15 +1039,15 @@ class ConnectAppsService:
             raw = self.vault.get(ref, space_id=eff_space) if ref else None
         except TypeError:
             raw = self.vault.get(ref) if ref else None
-        ok, detail, kind = True, "local_credential_ok", ""
+        local_ok, detail, kind = True, "local_credential_ok", ""
         if not raw:
-            ok, detail, kind = False, "credential_missing", "credential_missing"
+            local_ok, detail, kind = False, "credential_missing", "credential_missing"
         else:
             fingerprint = credential_fingerprint(
                 account["service_id"], _material_from_stored(raw))
             if self._is_revoked_fingerprint(fingerprint):
-                ok, detail, kind = (False, "revoked_credential_present",
-                                    "revoked_credential_replay")
+                local_ok, detail, kind = (False, "revoked_credential_present",
+                                          "revoked_credential_replay")
             else:
                 try:
                     doc = json.loads(raw)
@@ -927,12 +1056,19 @@ class ConnectAppsService:
                 if isinstance(doc, dict) and doc.get("expires_at"):
                     try:
                         if float(doc["expires_at"]) <= time.time():
-                            ok, detail, kind = (False, "token_expired",
-                                                "token_expired")
+                            local_ok, detail, kind = (False, "token_expired",
+                                                      "token_expired")
                     except (TypeError, ValueError):
                         pass
-        if ok and probe is not None:
+        ok = local_ok
+        upstream_checked = bool(local_ok and probe is not None)
+        if upstream_checked:
             result = probe(account, raw)
+            if result is None:
+                # probe 无法确认（无验证能力/网络不通）：按本地
+                # 检查口径，不升格也不降级。
+                upstream_checked = False
+                result = True
             if isinstance(result, tuple):
                 ok = bool(result[0])
                 detail = str(result[1]) if len(result) > 1 else detail
@@ -940,15 +1076,23 @@ class ConnectAppsService:
                     "" if ok else "probe_failed")
             else:
                 ok = bool(result)
-                if not ok:
-                    detail, kind = "probe_failed", "probe_failed"
+                detail = "upstream_probe_ok" if ok else "probe_failed"
+                kind = "" if ok else "probe_failed"
         now = time.time()
-        if ok:
+        if ok and upstream_checked:
             with self._conn() as c:
                 self._set_status(c, account_id, "connected",
+                                 connected_at=now,
                                  last_health_at=now, health_detail=detail)
                 self._audit(c, account_id, "health_ok", actor, detail)
             self._resolve_incidents(account_id)
+        elif ok:
+            # 本地 ok：状态原样保留，只记本地检查时间与口径。
+            detail = "local_credential_ok_upstream_not_checked"
+            with self._conn() as c:
+                self._set_status(c, account_id, account["status"],
+                                 last_health_at=now, health_detail=detail)
+                self._audit(c, account_id, "health_local_ok", actor, detail)
         else:
             target = ("expired" if kind == "token_expired"
                       else "invalid" if kind in (
@@ -962,8 +1106,12 @@ class ConnectAppsService:
                             f"{kind}:{detail}"[:400])
             self._open_incident(account_id, kind or "probe_failed", detail)
         out = self._require(account_id)
-        out["health"] = {"ok": ok, "checked": True, "detail": detail,
-                         "kind": kind or None}
+        out["health"] = {
+            "ok": ok, "checked": True,
+            "scope": "upstream" if upstream_checked else "local",
+            "upstream_checked": upstream_checked,
+            "local_ok": local_ok,
+            "detail": detail, "kind": kind or None}
         return out
 
     def health_check_all(self, *, probe: Optional[Callable] = None,
@@ -973,7 +1121,7 @@ class ConnectAppsService:
                                   actor=actor)
                 for a in self.list_accounts(**filters)
                 if a["status"] in ("connected", "degraded", "expired",
-                                   "invalid")]
+                                   "invalid", "saved_unverified")]
 
     def incidents(self, *, status: Optional[str] = "open",
                   account_id: Optional[str] = None) -> List[Dict[str, Any]]:
@@ -1018,7 +1166,7 @@ class ConnectAppsService:
 
     def exception_center(self, **filters) -> Dict[str, Any]:
         """异常中心：待处理账号（降级/过期/无效/待授权）+ 未关异常单
-        + 八状态动态计数。撤销/停用是人为状态，不进异常。"""
+        + 九状态动态计数。撤销/停用是人为状态，不进异常。"""
         accounts = self.list_accounts(**filters)
         attention = [a for a in accounts
                      if a["status"] in ATTENTION_STATUSES]

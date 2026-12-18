@@ -34,11 +34,11 @@ def test_notify_event_sends_once_and_dedupes():
     payload = alert_push.bot_anomaly_payload("bot-a", "一件活没做成")
     first = alert_push.notify_event(
         kind=alert_push.KIND_BOT_ANOMALY, event_id="e1",
-        payload=payload, sender=_ok_sender(captured),
+        payload=payload, account="root", sender=_ok_sender(captured),
     )
     second = alert_push.notify_event(
         kind=alert_push.KIND_BOT_ANOMALY, event_id="e1",
-        payload=payload, sender=_ok_sender(captured),
+        payload=payload, account="root", sender=_ok_sender(captured),
     )
     assert first["status"] == "sent"
     assert second["status"] == "duplicate_skipped"
@@ -51,9 +51,9 @@ def test_notify_event_dedupe_key_includes_kind():
     captured = []
     payload = alert_push.patrol_payload("t", "b")
     alert_push.notify_event(kind="patrol", event_id="x", payload=payload,
-                            sender=_ok_sender(captured))
+                            account="root", sender=_ok_sender(captured))
     alert_push.notify_event(kind="circuit", event_id="x", payload=payload,
-                            sender=_ok_sender(captured))
+                            account="root", sender=_ok_sender(captured))
     assert len(captured) == 2  # (kind, id) 才是去重键
 
 
@@ -63,7 +63,7 @@ def test_sender_failure_is_best_effort_and_recorded():
 
     result = alert_push.notify_event(
         kind="patrol", event_id="e-fail",
-        payload=alert_push.patrol_payload("t", "b"), sender=boom,
+        payload=alert_push.patrol_payload("t", "b"), account="root", sender=boom,
     )
     assert result["status"] == "failed"  # 不抛给调用方
     entry = alert_push.alert_ledger()["entries"]["patrol:e-fail"]
@@ -74,11 +74,11 @@ def test_sender_failure_is_best_effort_and_recorded():
 def test_disabled_and_no_subscription_statuses_are_honest():
     payload = alert_push.patrol_payload("t", "b")
     r1 = alert_push.notify_event(
-        kind="patrol", event_id="e-dis", payload=payload,
+        kind="patrol", event_id="e-dis", payload=payload, account="root",
         sender=lambda p, account=None: {"sent": 0, "failed": 0, "reason": "disabled"},
     )
     r2 = alert_push.notify_event(
-        kind="patrol", event_id="e-nosub", payload=payload,
+        kind="patrol", event_id="e-nosub", payload=payload, account="root",
         sender=lambda p, account=None: {"sent": 0, "failed": 0, "reason": "no_subscriptions"},
     )
     assert r1["status"] == "skipped_disabled"
@@ -151,9 +151,9 @@ def test_wire_circuit_events_end_to_end(monkeypatch):
     monkeypatch.setattr(alert_push, "_WIRED", False)
     captured = []
     try:
-        assert alert_push.wire_circuit_events(sender=_ok_sender(captured)) is True
+        assert alert_push.wire_circuit_events(account="root", sender=_ok_sender(captured)) is True
         # 幂等：再接一次不重复注册
-        assert alert_push.wire_circuit_events(sender=_ok_sender(captured)) is True
+        assert alert_push.wire_circuit_events(account="root", sender=_ok_sender(captured)) is True
         registry = providers.ProviderHealthRegistry(
             failure_threshold=1, base_cooldown_seconds=30.0
         )

@@ -158,7 +158,11 @@ def notify_event(
     account: Optional[str] = None,
     sender: Optional[Sender] = None,
 ) -> Dict[str, Any]:
-    """一个事件的一次推送尝试：去重 → 发送 → 记账。永不抛异常。"""
+    """一个事件的一次推送尝试：去重 → 发送 → 记账。永不抛异常。
+
+    只推 account 归属账号的订阅；account 为空 fail-closed 不广播
+    （P1 N3），台账记 skipped_no_account。
+    """
     if not event_id:
         return {"status": "skipped_no_id", "sent": 0, "failed": 0}
     key = _key(kind, event_id)
@@ -172,21 +176,27 @@ def notify_event(
         _ATTEMPTED.add(key)
     result: Dict[str, Any]
     try:
-        send = sender
-        if send is None:
-            from . import webpush
+        if not str(account or "").strip():
+            logger.warning("事件推送无归属账号，不广播（%s/%s）", kind, event_id)
+            raw = {"sent": 0, "failed": 0, "reason": "no_account"}
+        else:
+            send = sender
+            if send is None:
+                from . import webpush
 
-            send = webpush.send_push
-        raw = send(
-            {"title": payload["title"], "body": payload["body"],
-             "url": payload["url"], "tag": payload["tag"]},
-            account=account,
-        ) or {}
+                send = webpush.send_push
+            raw = send(
+                {"title": payload["title"], "body": payload["body"],
+                 "url": payload["url"], "tag": payload["tag"]},
+                account=str(account).strip(),
+            ) or {}
         sent = int(raw.get("sent") or 0)
         failed = int(raw.get("failed") or 0)
         reason = str(raw.get("reason") or "")
         if reason == "disabled":
             status = "skipped_disabled"
+        elif reason == "no_account":
+            status = "skipped_no_account"
         elif reason == "no_subscriptions":
             status = "skipped_no_subscriptions"
         elif sent > 0:
@@ -225,6 +235,7 @@ def emit_bot_anomaly(
     event_id: str,
     summary: str,
     *,
+    account: Optional[str] = None,
     sender: Optional[Sender] = None,
 ) -> Dict[str, Any]:
     """Bot 异常信源入口（泵 stuck 上报 / 巡检调用）。永不抛异常。"""
@@ -233,6 +244,7 @@ def emit_bot_anomaly(
             kind=KIND_BOT_ANOMALY,
             event_id=event_id,
             payload=bot_anomaly_payload(bot_id, summary),
+            account=account,
             sender=sender,
         )
     except Exception:  # noqa: BLE001 - 钩子层兜底
@@ -245,6 +257,7 @@ def emit_patrol_event(
     title: str,
     body: str,
     *,
+    account: Optional[str] = None,
     sender: Optional[Sender] = None,
 ) -> Dict[str, Any]:
     """巡检动作信源入口（自动拉起 / 拉起上限升级）。永不抛异常。"""
@@ -253,6 +266,7 @@ def emit_patrol_event(
             kind=KIND_PATROL,
             event_id=event_id,
             payload=patrol_payload(title, body),
+            account=account,
             sender=sender,
         )
     except Exception:  # noqa: BLE001
@@ -272,7 +286,7 @@ def _circuit_event_id(subject: str, opens: Any) -> str:
     return f"{subject}:open:{int(opens or 0)}"
 
 
-def wire_circuit_events(*, sender: Optional[Sender] = None) -> bool:
+def wire_circuit_events(*, account: Optional[str] = None, sender: Optional[Sender] = None) -> bool:
     """把熔断事件接成通报信源（幂等；进程内只接一次）。
 
     挂钩点（均为既有熔断器的状态迁移点，不改其语义）：
@@ -305,6 +319,7 @@ def wire_circuit_events(*, sender: Optional[Sender] = None) -> bool:
                         kind=KIND_CIRCUIT,
                         event_id=f"{subject}:recovered:{int(event.get('at_opens') or 0)}",
                         payload=circuit_payload(subject, "", recovered=True),
+                        account=account,
                         sender=sender,
                     )
                 else:
@@ -316,6 +331,7 @@ def wire_circuit_events(*, sender: Optional[Sender] = None) -> bool:
                         kind=KIND_CIRCUIT,
                         event_id=_circuit_event_id(subject, event.get("opens")),
                         payload=circuit_payload(subject, detail),
+                        account=account,
                         sender=sender,
                     )
             except Exception:  # noqa: BLE001 - 监听器绝不反噬熔断器
@@ -335,6 +351,7 @@ def wire_circuit_events(*, sender: Optional[Sender] = None) -> bool:
                     payload=circuit_payload(
                         subject, "该服务的熔断器已打开，调用会先被挡下。"
                     ),
+                    account=account,
                     sender=sender,
                 )
             except Exception:  # noqa: BLE001

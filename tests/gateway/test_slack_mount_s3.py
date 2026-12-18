@@ -48,6 +48,17 @@ def _slack_signature(secret: str, timestamp: str, body: bytes) -> str:
     return f"v0={digest}"
 
 
+
+@pytest.fixture(autouse=True)
+def _fake_upstream_validators(monkeypatch):
+    """假上游验证通过：本文件不测上游校验口径（回归测试锁定），
+    避免假 token 碰真网。"""
+    import src.integrations.connection_center as _cc
+    monkeypatch.setattr(_cc, "_default_slack_validator",
+                        lambda token: True)
+    monkeypatch.setattr(_cc, "_default_wordpress_validator",
+                        lambda u, n, p: True)
+
 @pytest.fixture
 def _env(monkeypatch, tmp_path):
     """每个测试一套独立路径（沿用连接中心回调轮 _env 搭法）。"""
@@ -130,6 +141,7 @@ def _connect_slack(center):
         bot_token=_FAKE_BOT_TOKEN,
         signing_secret=_FAKE_SIGNING_SECRET,
         visible_bots=[],
+        validator=lambda token: True,  # 假上游 auth.test 通过
     )
 
 

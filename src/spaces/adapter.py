@@ -377,6 +377,14 @@ def migrate_legacy_spaces(auth: CompanySpaceStore, legacy_path: str,
         # 对账补齐（重跑幂等：已有成员/任务/介绍跳过）。
         for member in space["members"]:
             principal = str(member["principal"])
+            from ..common.principal_names import (
+                is_reserved_role_principal)
+            if is_reserved_role_principal(principal):
+                # role: 保留名不回填进权威 membership（Casbin
+                # 命名空间碰撞 P1）；计数明示，不静默丢。
+                report["members_skipped_reserved"] = \
+                    report.get("members_skipped_reserved", 0) + 1
+                continue
             if auth.get_membership(auth_id, principal) is None:
                 role = member["role"] if member["role"] in (
                     "owner", "admin", "member") else "member"

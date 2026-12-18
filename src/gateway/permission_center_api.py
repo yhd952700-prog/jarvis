@@ -59,6 +59,12 @@ def get_service() -> PermissionCenterService:
         return _service
 
 
+def _actor(context: AccountContext) -> str:
+    """审计真实操作者：令牌账号 principal（ViewAs 时为查看者本人，
+    写操作已被中间件拦，读评估也记真人而非被查看者）。"""
+    return context.viewed_as_by or context.principal
+
+
 def _err(exc: PermissionCenterError) -> HTTPException:
     status = 400
     if exc.__class__.__name__ == "NotFoundError":
@@ -157,7 +163,7 @@ def put_global_default(body: GlobalDefaultPut, context: AccountContext = Depends
     try:
         return get_service().set_global_default(
             grants=body.permission_grants, approval_mode=body.approval_mode,
-            approval_rules=body.approval_rules)
+            approval_rules=body.approval_rules, actor=_actor(context))
     except PermissionCenterError as exc:
         raise _err(exc)
 
@@ -174,7 +180,7 @@ def create_profile(body: ProfileCreate, context: AccountContext = Depends(requir
     try:
         return get_service().create_profile(
             body.name, grants=body.grants, description=body.description,
-            is_template=body.is_template)
+            is_template=body.is_template, actor=_actor(context))
     except PermissionCenterError as exc:
         raise _err(exc)
 
@@ -185,7 +191,7 @@ def patch_profile(profile_id: str, body: ProfilePatch, context: AccountContext =
     try:
         return get_service().update_profile(
             profile_id, name=body.name, grants=body.grants,
-            description=body.description)
+            description=body.description, actor=_actor(context))
     except PermissionCenterError as exc:
         raise _err(exc)
 
@@ -194,7 +200,7 @@ def patch_profile(profile_id: str, body: ProfilePatch, context: AccountContext =
 def delete_profile(profile_id: str, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
     require_owner_admin(context)
     try:
-        get_service().delete_profile(profile_id)
+        get_service().delete_profile(profile_id, actor=_actor(context))
         return {"deleted": True, "profile_id": profile_id}
     except PermissionCenterError as exc:
         raise _err(exc)
@@ -212,7 +218,7 @@ def create_policy(body: PolicyCreate, context: AccountContext = Depends(require_
     try:
         return get_service().create_policy(
             body.name, mode=body.mode, rules=body.rules,
-            description=body.description)
+            description=body.description, actor=_actor(context))
     except PermissionCenterError as exc:
         raise _err(exc)
 
@@ -223,7 +229,7 @@ def patch_policy(policy_id: str, body: PolicyPatch, context: AccountContext = De
     try:
         return get_service().update_policy(
             policy_id, name=body.name, mode=body.mode, rules=body.rules,
-            description=body.description)
+            description=body.description, actor=_actor(context))
     except PermissionCenterError as exc:
         raise _err(exc)
 
@@ -232,7 +238,7 @@ def patch_policy(policy_id: str, body: PolicyPatch, context: AccountContext = De
 def delete_policy(policy_id: str, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
     require_owner_admin(context)
     try:
-        get_service().delete_policy(policy_id)
+        get_service().delete_policy(policy_id, actor=_actor(context))
         return {"deleted": True, "policy_id": policy_id}
     except PermissionCenterError as exc:
         raise _err(exc)
@@ -254,7 +260,7 @@ def put_agent_permission(agent_id: str, body: AgentPermissionPut,
     try:
         return get_service().set_agent_permission(
             agent_id, body.mode, profile_id=body.profile_id,
-            grants=body.grants, expires_at=body.expires_at)
+            grants=body.grants, expires_at=body.expires_at, actor=_actor(context))
     except PermissionCenterError as exc:
         raise _err(exc)
 
@@ -266,7 +272,7 @@ def grant_all(agent_id: str, body: GrantAllPost,
     require_agent_admin(context, agent_id, space_id)
     try:
         return get_service().grant_all(
-            agent_id, confirm=body.confirm, expires_at=body.expires_at)
+            agent_id, confirm=body.confirm, expires_at=body.expires_at, actor=_actor(context))
     except PermissionCenterError as exc:
         raise _err(exc)
 
@@ -277,7 +283,7 @@ def revoke_all(agent_id: str,
                context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
     require_agent_admin(context, agent_id, space_id)
     try:
-        return get_service().revoke_all(agent_id)
+        return get_service().revoke_all(agent_id, actor=_actor(context))
     except PermissionCenterError as exc:
         raise _err(exc)
 
@@ -288,7 +294,7 @@ def pause_agent(agent_id: str,
                 context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
     require_agent_admin(context, agent_id, space_id)
     try:
-        return get_service().set_paused(agent_id, True)
+        return get_service().set_paused(agent_id, True, actor=_actor(context))
     except PermissionCenterError as exc:
         raise _err(exc)
 
@@ -299,7 +305,7 @@ def resume_agent(agent_id: str,
                  context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
     require_agent_admin(context, agent_id, space_id)
     try:
-        return get_service().set_paused(agent_id, False)
+        return get_service().set_paused(agent_id, False, actor=_actor(context))
     except PermissionCenterError as exc:
         raise _err(exc)
 
@@ -319,7 +325,7 @@ def put_agent_approval(agent_id: str, body: AgentApprovalPut,
     require_agent_admin(context, agent_id, space_id)
     try:
         return get_service().set_agent_approval(
-            agent_id, mode=body.mode, policy_id=body.policy_id, rules=body.rules)
+            agent_id, mode=body.mode, policy_id=body.policy_id, rules=body.rules, actor=_actor(context))
     except PermissionCenterError as exc:
         raise _err(exc)
 
@@ -333,7 +339,7 @@ def evaluate(body: EvaluatePost, context: AccountContext = Depends(require_accou
             body.agent_id, body.category, body.action,
             operation_type=body.operation_type, resource=body.resource,
             create_request=body.create_request, session_id=body.session_id,
-            title=body.title)
+            title=body.title, actor=_actor(context))
     except PermissionCenterError as exc:
         raise _err(exc)
 
@@ -397,7 +403,7 @@ def create_approval_request(body: ApprovalRequestCreate, context: AccountContext
             agent_id=body.agent_id, title=body.title, category=body.category,
             action=body.action, operation_type=body.operation_type,
             session_id=body.session_id, detail=body.detail,
-            timeout_seconds=body.timeout_seconds)
+            timeout_seconds=body.timeout_seconds, actor=_actor(context))
     except PermissionCenterError as exc:
         raise _err(exc)
 
@@ -409,7 +415,7 @@ def approve_request(request_id: str, body: DecidePost,
     _decide_guard(context, request_id, space_id)
     try:
         return get_service().decide_approval_request(
-            request_id, True, note=body.note)
+            request_id, True, note=body.note, decided_by=_actor(context), approver_authorized=True)
     except PermissionCenterError as exc:
         raise _err(exc)
 
@@ -421,7 +427,7 @@ def reject_request(request_id: str, body: DecidePost,
     _decide_guard(context, request_id, space_id)
     try:
         return get_service().decide_approval_request(
-            request_id, False, note=body.note)
+            request_id, False, note=body.note, decided_by=_actor(context), approver_authorized=True)
     except PermissionCenterError as exc:
         raise _err(exc)
 

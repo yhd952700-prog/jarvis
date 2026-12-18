@@ -109,6 +109,17 @@ def test_store_dynamic_status_and_secret_redaction(tmp_path):
 
 # ---- 网关层 ----
 
+
+@pytest.fixture(autouse=True)
+def _fake_upstream_validators(monkeypatch):
+    """假上游验证通过：本文件不测上游校验口径（回归测试锁定），
+    避免假 token 碰真网。"""
+    import src.integrations.connection_center as _cc
+    monkeypatch.setattr(_cc, "_default_slack_validator",
+                        lambda token: True)
+    monkeypatch.setattr(_cc, "_default_wordpress_validator",
+                        lambda u, n, p: True)
+
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     vals = {
@@ -201,9 +212,11 @@ def test_company_member_and_workbench_creations_replay(client):
     comp = client.post("/v1/companies", json={"name": "成员公司"},
                        headers=h).json()["company"]
     sid = comp["space_id"]
-    # 注册第二个账号作被加成员
-    client.post("/v1/accounts/register",
-                json={"principal": "member1", "password": PASSWORD})
+    # 建第二个账号作被加成员（加成员验 principal 存在，P1 收敛；
+    # register 在已有根时 409 不建号，须走成员创建入口）
+    r = client.post("/v1/accounts", json={"principal": "member1"},
+                    headers=h)
+    assert r.status_code == 200, r.text
     r, _ = _replay(client, f"/v1/company-spaces/{sid}/members",
                    {"principal_id": "member1", "role": "member"},
                    h, "mem-1")
