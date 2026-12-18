@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+"""CI test sharding: run one deterministic shard of the FULL pytest suite.
+
+Why this exists (2026-12-18, public CI run 50256207369)
+-------------------------------------------------------
+The `test` job in .github/workflows/ci.yml ran the whole suite serially in
+one job (`pytest tests/ -v`) under `timeout-minutes: 30`. The suite has
+grown to ~14k tests; a local full run (80 batches / 3 workers) took
+~70-80 min wall clock with a summed batch duration of 11133s (~185 min
+serial-equivalent on a 1.5-CPU host). A single serial CI job cannot finish
+inside 30 minutes, so GitHub cancelled it (result=cancelled), and every
+downstream gate wired through `needs: test` + the CRITICAL-5 watchdog
+(security, observability via security, guardrails, guardrails-extended,
+lint, gate-check) then failed loudly by design. The watchdog was doing
+its job; the root cause was a serial job with a timeout far below the
+suite's real duration.
+
+What this script does
+---------------------
+1. Collects the FULL suite (`pytest <target> --collect-only -q`) and
+   parses the nodeids. The parsed count must equal pytest's own
+   "N tests collected" summary, and nodeids must be unique -- otherwise
+   the script exits 2 instead of silently sharding a partial list.
+2. Sorts the nodeids. Sorting makes the partition a pure function of the
+   collected set, identical on every runner regardless of collection
+   order or plugin reordering. Sorted nodeids stay grouped by file, so a
+   shard still runs mostly whole files (the same isolation model as the
+   local 80-batch full regression), just in alphabetical order.
+3. Takes one contiguous, count-balanced slice: shard i of N. The slices
+   are disjoint and their union is exactly the full collected set -- no
+   test is dropped, duplicated, or deselected. Shard counts therefore
+   sum to the full collection count, which is printed on every run so
+   coverage is auditable from the CI log alone.
+4. Runs pytest on exactly those nodeids (`-v --tb=short`, matching the
+   previous serial invocation) and exits with pytest's exit code.
+
+No test is skipped, deselected, or weakened by sharding: every collected
+test runs in exactly one shard, in its own process on its own runner,
+with the same services (redis/etcd) and locked dependencies as before.
+
+Usage:
+    python scripts/ci_pytest_shard.py --shard 3 --shards 12 tests/
+    python scripts/ci_pytest_shard.py --shard 3 --shards 12 --collect-only tests/
+
+Exit codes: pytest's exit code for the run; 2 for shard/collection
+accounting errors (never a silent green).
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+_COLLECTED_RE = re.compile(r"(\d+)(?:/\d+)?\s+tests?\s+collected")
+
+
+def collect_nodeids(target: str) -> list[str]:
+    """Collect the full suite and return its sorted, unique nodeids.
+
+    Fails loudly (SystemExit 2) if collection errors or if the parsed
+    nodeid list does not reconcile with pytest's own collected count.
+    """
+    proc = subprocess.run(
+        [sys.executable, "-m", "pytest", target, "--collect-only", "-q",
+         "-p", "no:cacheprovider"],
+        cwd=str(REPO_ROOT), capture_output=True, text=True,
+    )
+    out = proc.stdout + proc.stderr
+    if proc.returncode != 0:
+        print(out[-8000:])
+        print("::error::ci_pytest_shard: full collection failed "
+              f"(pytest exit {proc.returncode}); refusing to shard a "
+              "partial suite", file=sys.stderr)
+        raise SystemExit(2)
+    nodeids = [
+        line.strip() for line in out.splitlines()
+        if "::" in line and not line.startswith((" ", "\t"))
+        and not line.startswith(("ERROR", "WARNING", "FAILED"))
+    ]
+    match = None
+    for match in _COLLECTED_RE.finditer(out):
+        pass
+    if match is None:
+        print(out[-8000:])
+        print("::error::ci_pytest_shard: no 'N tests collected' summary "
+              "found; cannot reconcile shard accounting", file=sys.stderr)
+        raise SystemExit(2)
+    reported = int(match.group(1))
+    if len(nodeids) != reported:
+        print(f"::error::ci_pytest_shard: parsed {len(nodeids)} nodeids but "
+              f"pytest reported {reported} collected; refusing to shard "
+              "an unreconciled list", file=sys.stderr)
+        raise SystemExit(2)
+    if len(set(nodeids)) != len(nodeids):
+        print("::error::ci_pytest_shard: duplicate nodeids in collection; "
+              "partition would not be disjoint", file=sys.stderr)
+        raise SystemExit(2)
+    return sorted(nodeids)
+
+
+def shard_slice(nodeids: list[str], shard: int, shards: int) -> list[str]:
+    """Contiguous count-balanced slice; slices partition the full list."""
+    if shards < 1:
+        raise ValueError("shards must be >= 1")
+    if not 0 <= shard < shards:
+        raise ValueError(f"shard {shard} out of range for {shards} shards")
+    base, rem = divmod(len(nodeids), shards)
+    start = shard * base + min(shard, rem)
+    size = base + (1 if shard < rem else 0)
+    return nodeids[start:start + size]
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--shard", type=int, required=True,
+                        help="0-based shard index")
+    parser.add_argument("--shards", type=int, required=True,
+                        help="total number of shards")
+    parser.add_argument("--collect-only", action="store_true",
+                        help="print shard accounting + nodeids, do not run")
+    parser.add_argument("target", nargs="?", default="tests/",
+                        help="pytest target to collect (default: tests/)")
+    args = parser.parse_args(argv)
+
+    nodeids = collect_nodeids(args.target)
+    try:
+        mine = shard_slice(nodeids, args.shard, args.shards)
+    except ValueError as exc:
+        print(f"::error::ci_pytest_shard: {exc}", file=sys.stderr)
+        return 2
+    print(f"ci_pytest_shard: shard {args.shard}/{args.shards} "
+          f"runs {len(mine)} of {len(nodeids)} collected tests "
+          f"(slices are disjoint; shard counts sum to {len(nodeids)})",
+          flush=True)
+    if args.collect_only:
+        for nodeid in mine:
+            print(nodeid)
+        return 0
+    if not mine:
+        print("ci_pytest_shard: empty shard, nothing to run")
+        return 0
+    proc = subprocess.run(
+        [sys.executable, "-m", "pytest", *mine, "-v", "--tb=short",
+         "-p", "no:cacheprovider"],
+        cwd=str(REPO_ROOT),
+    )
+    return proc.returncode
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

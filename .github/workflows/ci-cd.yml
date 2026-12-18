@@ -206,10 +206,19 @@ jobs:
     if: always()
     steps:
       - uses: actions/checkout@v4
+      # CRITICAL-5: needs 为 [test, security]，两个上游都要 watchdog；
+      # 原先只有 test 一步且漏传 upstream-result（空值恒判红、本 job
+      # 永不可能绿），security 更无 watchdog（红了只会静默放行）。
       - name: CRITICAL-5 gate watchdog (test)
         uses: ./.github/actions/ci-gate-watchdog
         with:
           upstream-name: test
+          upstream-result: ${{ needs.test.result }}
+      - name: CRITICAL-5 gate watchdog (security)
+        uses: ./.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: security
+          upstream-result: ${{ needs.security.result }}
       - name: Install signing toolchain (pinned by packaging/toolchain.py)
         run: |
           sudo apt-get update -qq
