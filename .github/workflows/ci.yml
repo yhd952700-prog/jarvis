@@ -1657,6 +1657,18 @@ jobs:
           test -n "$BIN" || { echo "::error ::playwright chromium binary not found"; exit 1; }
 
 
+      # 与 guardrails / guardrails-extended 同一做法：种子脚本的真实登录验证
+      # 与网关登录都写审计事件，而 AuditStore 无 AUDIT_DB_PATH（且无
+      # JARVIS_DATA_DIR）时 fail-closed 拒绝回落到冰封的 HC-01 证据库
+      # audit_store.db——不设则登录 audit_written=false、/v1/ready 503
+      # degraded（本地实测）。把审计库钉到 runner temp，后续种子/网关/
+      # 审计脚本每步继承；正式部署由 docker-compose 显式设，此处不改代码
+      # 的 fail-closed 口径。
+      - name: Pin audit DB to runner temp
+        run: |
+          echo "AUDIT_DB_PATH=$RUNNER_TEMP/jarvis-audit/audit.db" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/jarvis-audit"
+
       - name: Seed ephemeral demo credential + human identity
         # The audit logs into the REAL gateway and walks all 33 authenticated
         # pages (console-src/src/pages/registry.ts), so CI must run the backend
