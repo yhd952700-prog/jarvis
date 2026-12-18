@@ -42,3 +42,34 @@ def test_standalone_rig_no_fetch():
 
 def test_prototype_error_wording_no_backend():
     assert 'LIVE)?"请稍后重试；若一直失败，检查后端是否在运行":"本机旧数据' in INDEX
+
+
+def test_p0_apps_tdz_root_cause_fixed():
+    # 根因:旧存档 connected_apps 非空+disabled_apps 缺失,顶层
+    # normalizeWelcome->advCfgOf->APPS.filter 撞 TDZ 杀死主脚本,
+    # 几乎所有按钮同弹打开失败。advCfgOf 必须容忍 APPS 未初始化。
+    assert "try{return APPS.filter" in INDEX
+    assert "catch(_){return[]}" in INDEX
+
+
+def test_p0_top_level_init_never_kills_script():
+    for fn in ("migrateIds", "normalizeWelcome", "applyTheme",
+               "cpickEnhanceAll", "migrateAvatars", "renderAll"):
+        assert f'try{{{fn}()' in INDEX or f'try{{{fn}(' in INDEX, fn
+
+
+def test_p0_migration_backup_idempotent_no_delete():
+    assert "pre-migration-20261218" in INDEX
+    assert "_schemaVersion===2" in INDEX
+    assert "jarvis-preview-clean" not in INDEX  # 清数据方案已撤销
+
+
+def test_p0_kind_whitelist_preserves_legacy():
+    assert "legacyKind" in INDEX
+    assert "hasOwnProperty.call(KIND,o.kind)" in INDEX
+
+
+def test_p0_button_error_distinguishes_cause():
+    assert '_btnErr("切换员工",e)' in INDEX
+    assert '_btnErr("打开创建",e)' in INDEX
+    assert "function _errLoc(e)" in INDEX
