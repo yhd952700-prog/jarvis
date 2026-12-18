@@ -92,7 +92,7 @@ def update_profile(
         written.append("display_name")
 
     # 写穿 Memory Kernel 的结果：任一失败时回执标 kernel_synced=false
-    #（画像本身已落盘，只记 warning；见 personal_context._sync_to_memory）。
+    # （画像本身已落盘，只记 warning；见 personal_context._sync_to_memory）。
     kernel_synced = True
 
     if req.preference:

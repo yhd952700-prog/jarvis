@@ -209,6 +209,7 @@ class TaskStatus(str, Enum):
     FAILED = "failed"
     CANCELLED = "cancelled"
 
+
 EVENT_STATE_MAP: Dict[str, AvatarState] = {
     "session.open": AvatarState.LISTENING,
     "user.activity": AvatarState.LISTENING,

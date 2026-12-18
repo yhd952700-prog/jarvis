@@ -26,13 +26,12 @@ import sqlite3
 import threading
 import time
 import uuid
-from typing import Any, Callable, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence
 
 from src.ai.context_budget import estimate_tokens
 from src.ai.distill import (
     LEVEL_INTERNAL,
     LEVEL_PUBLIC,
-    LEVEL_SENSITIVE,
     ExampleStore,
     sanitize_text,
 )

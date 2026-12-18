@@ -122,7 +122,7 @@ def summary(space_id: Optional[str] = Query(default=None, max_length=200),
 def list_accounts(service_id: Optional[str] = Query(default=None),
                   status: Optional[str] = Query(default=None),
                   space_id: Optional[str] = Query(default=None,
-                                                   max_length=200),
+                                                  max_length=200),
                   context: AccountContext = Depends(
                       require_account_principal)) -> Dict[str, Any]:
     if status and status not in ACCOUNT_STATUSES:
@@ -157,6 +157,7 @@ def create_account(body: AccountCreateIn,
                        "不能创建全局条目。"})
     if body.space_id:
         effective_space_scope(context, body.space_id)
+
     def _do():
         try:
             return get_service().create_account(
@@ -195,6 +196,7 @@ def connect_api_key(account_id: str, body: ApiKeyConnectIn,
     """API Key 连接（Idempotency-Key 同键同体回放，不重复写凭证；
     指纹中密钥只入 sha256）。"""
     _own_account(context, account_id)
+
     def _do():
         try:
             return get_service().connect_api_key(

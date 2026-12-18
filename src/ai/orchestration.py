@@ -25,7 +25,7 @@ import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
-from src.ai.goal_task_graph import GoalStatus, TaskNode, TaskStatus
+from src.ai.goal_task_graph import TaskNode, TaskStatus
 from src.workbench.store import JARVIS_ID
 
 #: task_type → 岗位关键词（成员 Bot 的 job 字段命中任一即算岗位直配）。

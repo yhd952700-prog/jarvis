@@ -22,7 +22,6 @@ import contextlib
 import logging
 import queue
 import threading
-import time
 from pathlib import Path
 from typing import Any, Callable, Optional
 

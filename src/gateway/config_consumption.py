@@ -190,7 +190,7 @@ def check_budget_alert(
     - 通知偏好 budget 关掉时不发通知（事件仍推给工作台状态面，
       前端据此显示软提醒条；通知过滤只管打扰 Hughes 的那条）。
     """
-    from ..workbench.advanced_config import budget_status, notification_allowed
+    from ..workbench.advanced_config import budget_status
     from .a2a import bot_usage_summary, load_state, publish_push, save_state
 
     bot_id = str((bot or {}).get("id") or "")

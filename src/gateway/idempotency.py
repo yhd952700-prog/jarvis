@@ -211,6 +211,7 @@ class IdempotencyStore:
             self._conn.commit()
         return status_code, body, False
 
+
 _store: Optional[IdempotencyStore] = None
 _store_path: Optional[str] = None
 _store_lock = threading.Lock()

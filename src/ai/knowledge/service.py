@@ -1661,7 +1661,7 @@ def delete_document(viewer: Viewer, document_id: str) -> Dict[str, Any]:
         connection.commit()
         # 同步清掉入库时建的向量镜像（enterprise:<document_id>），否则
         # knowledge_vectors 里留孤儿 chunk，语义检索还能搜到已删文档
-        #（2026-11-12 审计核实第 15 条）。镜像失败只记日志、不否决删除，
+        # （2026-11-12 审计核实第 15 条）。镜像失败只记日志、不否决删除，
         # 与入库侧 _mirror_to_vector_index 的策略一致。
         vector_mirror_removed = _remove_vector_mirror(viewer, document)
         return {

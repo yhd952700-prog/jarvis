@@ -339,10 +339,10 @@ def _evaluate(
         "allowed_tools": list(record.get("allowed_tools") or ()),
         "metadata": dict(record.get("metadata") or {}),
         # E6 513/514 rating+comments stored in metadata.e6_reviews
-        "rating_avg": (lambda rs: round(sum(r["stars"] for r in rs)/len(rs),2) if rs else None)(
-            [r for r in ((record.get("metadata") or {}).get("e6_reviews") or []) if isinstance(r,dict) and isinstance(r.get("stars"),(int,float))]),
-        "rating_count": len([r for r in ((record.get("metadata") or {}).get("e6_reviews") or []) if isinstance(r,dict)]),
-        "reviews": [r for r in ((record.get("metadata") or {}).get("e6_reviews") or []) if isinstance(r,dict)][-20:],
+        "rating_avg": (lambda rs: round(sum(r["stars"] for r in rs) / len(rs), 2) if rs else None)(
+            [r for r in ((record.get("metadata") or {}).get("e6_reviews") or []) if isinstance(r, dict) and isinstance(r.get("stars"), (int, float))]),
+        "rating_count": len([r for r in ((record.get("metadata") or {}).get("e6_reviews") or []) if isinstance(r, dict)]),
+        "reviews": [r for r in ((record.get("metadata") or {}).get("e6_reviews") or []) if isinstance(r, dict)][-20:],
         "files": list(record.get("files") or ()),
         "name_source": record.get("name_source") or "",
         "has_scripts": bool(record.get("has_scripts")),
@@ -401,6 +401,7 @@ class SkillEnableRequest(BaseModel):
 class SkillRatingRequest(BaseModel):
     stars: int
     comment: str = ""
+
 
 class SkillBindRequest(BaseModel):
     #: 绑定目标员工（真实员工名，必须存在于员工库）。
@@ -1302,6 +1303,7 @@ def rate_skill(skill_id: str, payload: SkillRatingRequest,
     except Exception as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     return _evaluate_current(updated)
+
 
 @router.post("/{skill_id}/test")
 def test_skill(

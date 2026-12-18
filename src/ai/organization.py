@@ -682,4 +682,3 @@ class Organization:
                 **team.performance_metrics,
             }
         return summary
-

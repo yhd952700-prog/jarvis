@@ -23,7 +23,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from src.tasks.routines import RoutineError, get_routine_store
-from src.tasks.teach import TeachService, TeachStore
+from src.tasks.teach import TeachService
 
 logger = logging.getLogger(__name__)
 

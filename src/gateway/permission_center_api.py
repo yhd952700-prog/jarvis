@@ -353,7 +353,7 @@ def _decide_guard(context, request_id, space_id):
                 if str(r.get("request_id")) == str(request_id)]
         if not rows:
             raise HTTPException(404, detail={"code": "approval_not_found",
-                                              "message": "找不到该审批单"})
+                                             "message": "找不到该审批单"})
         assert_agent_in_space(str(rows[0].get("agent_id") or ""), space_id)
 
 

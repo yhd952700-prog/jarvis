@@ -239,6 +239,7 @@ def _inject_vault_refs(
             secrets.append(value)
     return exec_args, secrets, None, claim_ids
 
+
 def prepare_vault_execution_claimed(
     args: Any,
     *,

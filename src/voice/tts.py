@@ -27,7 +27,6 @@ espeak-ng **不随安装包分发**，用户自行安装；缺失时中文合成
 from __future__ import annotations
 
 import io
-import os
 import wave
 from dataclasses import dataclass
 from pathlib import Path
@@ -72,6 +71,7 @@ def split_sentences(text: str) -> list:
     if tail:
         sentences.append(tail)
     return sentences
+
 
 #: v1.0 模型文件的中文声音（起名字的 8 个；v1.1-zh 是编号式，见下）。
 #: zf=女声，zm=男声。

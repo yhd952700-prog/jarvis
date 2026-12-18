@@ -89,8 +89,8 @@ _UNSET: Any = object()
 
 #: 执行窗口（能力阶段，宪章决定 ④；Grok routines 语义）：例程只在
 #: 本地时区的 [window_start, window_end) 内执行，默认 08:00–22:00
-#:（Grok 默认窗口）。起止相同表示全天；起始晚于结束表示跨夜窗口
-#:（如 22:00–06:00）。窗口外到点记 skipped，不补做。
+# :（Grok 默认窗口）。起止相同表示全天；起始晚于结束表示跨夜窗口
+# :（如 22:00–06:00）。窗口外到点记 skipped，不补做。
 DEFAULT_WINDOW_START = "08:00"
 DEFAULT_WINDOW_END = "22:00"
 
@@ -207,6 +207,7 @@ def record_routine_fire_heartbeat(routine_id: str, status: str,
     ROUTINE_FIRE_HEARTBEAT["fired_count"] = int(
         ROUTINE_FIRE_HEARTBEAT.get("fired_count") or 0
     ) + 1
+
 
 PLAN_ROLES = ("captain", "researcher", "organizer", "reminder", "coder")
 
@@ -1621,6 +1622,7 @@ def ensure_rest_reminder_routines(
 
 E6_CONDITIONS = ("", "weekday", "weekend")
 
+
 def validate_e6(raw):
     """E6 501-510 settings validation; returns clean dict."""
     if raw is None:
@@ -1643,9 +1645,11 @@ def validate_e6(raw):
         out["quiet"] = bool(raw["quiet"])
     return out
 
+
 def e6_of(routine):
     e6 = routine.get("e6") if isinstance(routine, dict) else None
     return e6 if isinstance(e6, dict) else {}
+
 
 def condition_allows(routine, moment):
     cond = str(e6_of(routine).get("condition") or "")
@@ -1708,7 +1712,8 @@ class RoutineRunner:
             return record
         _e6 = e6_of(routine)
         if _e6.get("skip_next"):
-            merged = dict(_e6); merged["skip_next"] = False
+            merged = dict(_e6)
+            merged["skip_next"] = False
             self.store.update_routine(str(routine["routine_id"]), e6_json=_dumps(merged))
             record = self._record_skipped(routine, moment, "已设跳过下一次")
             record_routine_fire_heartbeat(str(routine["routine_id"]), "skipped", moment)
@@ -2174,7 +2179,7 @@ def fire_scheduled_routine(store: "RoutineStore", routine_id: str, occurrence: f
     # 停用也推进：否则下次到点仍是这次，作业链会原地空转。下次到点
     # 必须晚于本次到点——用 occurrence 作下限，防调度器时钟与墙钟有
     # 偏差时 next_after(now) 算回本次到点、续排撞上正在跑的作业行
-    #（作业键含到点时间戳，撞键会被幂等去重吃掉、断链）。
+    # （作业键含到点时间戳，撞键会被幂等去重吃掉、断链）。
     runner._advance_next_run(routine, max(moment, occurrence))
     return {
         "status": str(record.get("status")) if record else "skipped_disabled",

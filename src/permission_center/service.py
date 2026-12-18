@@ -1033,7 +1033,7 @@ class PermissionCenterService:
                 kinds[row["kind"]] = kinds.get(row["kind"], 0) + 1
             self._audit("system", None, "audit_retention_purged",
                         {"audit_event_ids":
-                             [r["audit_event_id"] for r in purged],
+                         [r["audit_event_id"] for r in purged],
                          "kinds": kinds,
                          "oldest_ts": purged[0]["ts"],
                          "newest_ts": purged[-1]["ts"],

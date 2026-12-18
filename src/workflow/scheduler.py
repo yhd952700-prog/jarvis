@@ -40,6 +40,7 @@ def _trigger_avatar_inputs(config: Any) -> dict[str, Any]:
         return {}
     return {"bot_id": resolved} if resolved else {}
 
+
 SCHEDULER_ENV_VAR = "JARVIS_WORKFLOW_SCHEDULER"
 DEFAULT_INTERVAL_SECONDS = 5.0
 

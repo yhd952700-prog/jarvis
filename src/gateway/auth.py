@@ -146,6 +146,7 @@ def login_timeout_seconds() -> float:
             )
     return DEFAULT_LOGIN_TIMEOUT_SECONDS
 
+
 # Brute-force throttle. Counters live in SQLite (``login_throttle.sqlite3``,
 # next to the audit DB but a separate file), so a restart does **not** reset
 # the 5-in-300s window -- an attacker can no longer clear a lockout by
@@ -2057,7 +2058,6 @@ def auth_config(request: Request) -> Dict[str, Any]:
     initialization_incomplete = (
         root_principal is not None and root_principal not in credentials
     )
-    registration_open = (not root_exists) or initialization_incomplete
 
     eligible = [h for h in humans if h.principal in credentials]
     secret_configured = bool(credentials)

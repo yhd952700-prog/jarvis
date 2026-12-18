@@ -369,7 +369,7 @@ class LocalOnnxEmbedder:
         items = [str(text or "") for text in texts]
         vectors: List[List[float]] = []
         for start in range(0, len(items), _BATCH_SIZE):
-            batch = items[start : start + _BATCH_SIZE]
+            batch = items[start: start + _BATCH_SIZE]
             encodings = self._tokenizer.encode_batch(batch)
             feed = {
                 "input_ids": np.array([e.ids for e in encodings], dtype=np.int64),

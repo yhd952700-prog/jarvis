@@ -705,7 +705,7 @@ def _scheduler_readiness(
 
 # 例程定时触发检查（能力阶段）：轮询线程已删除，触发改为 LocalScheduler
 # 的 jarvis.routine.fire 作业；事实来源是 routines.ROUTINE_FIRE_HEARTBEAT
-#（触发作业每次落点更新）。排程器本身的存活仍由 scheduler 检查项
+# （触发作业每次落点更新）。排程器本身的存活仍由 scheduler 检查项
 # 阻断级覆盖（R5-5 F-5 的教训仍在那——本项只做触发可见性，不重复阻断）。
 def _routine_fire_readiness(scheduler_host: Any, wired: bool) -> tuple:
     """把例程触发心跳翻成就绪检查项（非阻断，只做可见性）。

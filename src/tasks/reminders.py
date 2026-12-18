@@ -1345,7 +1345,6 @@ class ReminderService:
         )
         return {"status": "updated", "reminder": self.describe(rearmed, tz)}
 
-
     # -- settings ---------------------------------------------------------
 
     def settings(self) -> Dict[str, Any]:

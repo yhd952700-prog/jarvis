@@ -135,6 +135,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         return HTTPException(
             status_code=202 if status == "awaiting_approval" else 403,
             detail=detail)
+
     def _avatar_bot(bot_id: str) -> str:
         """校验吉祥物归属：声称的 bot_id 必须是已存在员工。"""
         clean = str(bot_id or "").strip()

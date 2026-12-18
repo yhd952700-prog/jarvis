@@ -24,8 +24,6 @@
 from __future__ import annotations
 
 import base64
-import hashlib
-import hmac as hmac_mod
 import json
 import logging
 import os
@@ -62,6 +60,8 @@ def vapid_subject() -> str:
         VAPID_SUBJECT_ENV,
     )
     return DEFAULT_VAPID_SUBJECT
+
+
 #: 推送正文（最小化口径，见模块说明；这两组文案是唯一允许的推送正文）。
 REMINDER_PUSH = {"title": "贾维斯提醒", "body": "你有一条提醒到了，打开贾维斯查看。"}
 BRIEFING_PUSH = {"title": "晨间简报", "body": "今日简报已生成，打开贾维斯查看。"}
@@ -185,7 +185,7 @@ def _vapid_jwt_legacy(audience: str) -> str:
 
     保留一版作 ``legacy`` 回退与影子对拍参照；默认路径走 py-vapid。
     """
-    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.asymmetric import ec as ec_mod
     from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 
@@ -336,9 +336,9 @@ def _decrypt_payload_legacy(body: bytes, ua_private_key: Any, auth_b64: str) -> 
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
-    salt, record_size, id_len = body[:16], struct.unpack(">I", body[16:20])[0], body[20]
-    sender_public = body[21 : 21 + id_len]
-    ciphertext = body[21 + id_len :]
+    salt, _, id_len = body[:16], struct.unpack(">I", body[16:20])[0], body[20]
+    sender_public = body[21: 21 + id_len]
+    ciphertext = body[21 + id_len:]
     sender_key = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), sender_public)
     ecdh_secret = ua_private_key.exchange(ec.ECDH(), sender_key)
     auth_secret = _b64url_decode(auth_b64)

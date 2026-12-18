@@ -25,7 +25,7 @@ import re
 import shutil
 import time
 from dataclasses import dataclass, field
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 JARVIS_ID = "jarvis"
 

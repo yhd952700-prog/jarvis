@@ -2919,7 +2919,7 @@ class AIStateManager:
         )
         # create_and_execute_goal 返回的就是已入库的活字典：这里补的两个新键
         # 必须持锁写，否则与另一线程的 _save_goals deepcopy 撞上
-        #（dictionary changed size during iteration → 507）。
+        # （dictionary changed size during iteration → 507）。
         with self._goal_lock:
             entry["assigned_agent"] = agent.id
             entry["assigned_employee"] = employee.name

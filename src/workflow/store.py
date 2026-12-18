@@ -317,7 +317,7 @@ class WorkflowStore:
         with self._lock:
             conn = self._connection()
             # 旧库迁移必须在建表脚本之前：_SCHEMA 里有引用新列的索引
-            #（idx_wf_approvals_kind），先 ALTER 补列，脚本才能跑通。
+            # （idx_wf_approvals_kind），先 ALTER 补列，脚本才能跑通。
             # 新库上表还不存在，跳过迁移（建表时新列已有）。
             table_exists = conn.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table'"

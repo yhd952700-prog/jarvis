@@ -45,6 +45,11 @@ from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeou
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+
+from .account_context import deny, require_account_principal, require_write_account_principal
+
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
@@ -906,7 +911,7 @@ def universal_search(
                 results.append({"source": "任务",
                                 "title": str(task.get("title") or task.get("task_id") or ""),
                                 "snippet": f"状态：{task.get('status') or ''}；"
-                                           f"{str(task.get('description') or '')[:120]}",
+                                f"{str(task.get('description') or '')[:120]}",
                                 "ref": str(task.get("task_id") or "")})
     except Exception as exc:  # noqa: BLE001
         notes.append(f"任务台账没查成（{exc}），这一路先空着。")
@@ -1292,6 +1297,7 @@ def route_notification(account: str, title: str, body: str = "") -> Dict[str, An
         return {"ring_device": None, "silent_devices": [],
                 "notice_id": notice.get("id"),
                 "message": "没有登记的设备：通知只记进收件箱，哪台都没响。"}
+
     def _sort_key(device: Dict[str, Any]) -> Tuple[int, str]:
         return (1 if device.get("active") else 0,
                 str(device.get("last_active_at") or device.get("last_seen") or ""))
@@ -1308,7 +1314,7 @@ def route_notification(account: str, title: str, body: str = "") -> Dict[str, An
     return {"ring_device": ring, "silent_devices": silent,
             "notice_id": notice.get("id"),
             "message": f"只在 {ring} 上响了；"
-                       + (f"{'、'.join(silent)} 上静默记了一条，没响。" if silent else "没有别的设备在线。")}
+            + (f"{'、'.join(silent)} 上静默记了一条，没响。" if silent else "没有别的设备在线。")}
 
 
 # ---------------------------------------------------------------------------
@@ -1503,11 +1509,6 @@ def emit_reminder_event(kind: str, text: str) -> Optional[Dict[str, Any]]:
 # ---------------------------------------------------------------------------
 # HTTP 路由（/v1/a2b；挂载见 src/gateway/main.py）
 # ---------------------------------------------------------------------------
-
-from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
-
-from .account_context import deny, require_account_principal, require_write_account_principal
 
 router = APIRouter(prefix="/v1/a2b", tags=["a2b"])
 

@@ -52,6 +52,7 @@ GLOBAL_LEGACY_SPACE_ID = ""
 def space_scope_of(space_id: Any) -> str:
     return "space" if str(space_id or "").strip() else "global_legacy"
 
+
 #: 迁移时无法从旧数据判定归属的条目统一落到这里（MEM-016）。
 #: 它不是账号、不出现在任何人的 self/subtree 列表里，只有根账号能通过
 #: ``GET /v1/memory/unassigned`` 查看，避免"猜不出就归给根"的隐私错误。

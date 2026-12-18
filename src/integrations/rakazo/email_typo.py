@@ -106,7 +106,7 @@ def _edit_distance(a: str, b: str) -> int:
 
 def _split_domain(domain: str) -> tuple[str, str]:
     dot = domain.rfind(".")
-    return (domain, "") if dot < 0 else (domain[:dot], domain[dot + 1 :])
+    return (domain, "") if dot < 0 else (domain[:dot], domain[dot + 1:])
 
 
 def _corrected_domain(domain: str) -> str | None:
@@ -148,5 +148,5 @@ def suggest_email_correction(email: str) -> str | None:
     at = trimmed.rfind("@")
     if at < 1:
         return None
-    domain = _corrected_domain(trimmed[at + 1 :].lower())
+    domain = _corrected_domain(trimmed[at + 1:].lower())
     return f"{trimmed[: at + 1]}{domain}" if domain else None

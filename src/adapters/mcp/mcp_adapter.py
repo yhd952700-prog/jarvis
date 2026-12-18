@@ -81,6 +81,7 @@ class MCPVaultError(RuntimeError):
         super().__init__(
             str(payload.get("error") or "保险库取用未放行，工具未执行"))
 
+
 # 显式开关。默认关闭 —— 打开后 initialize_mcp() 才会真正建立连接。
 MCP_ADAPTER_ENABLED_ENV = "JARVIS_MCP_ADAPTER_ENABLED"
 

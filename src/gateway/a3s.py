@@ -42,16 +42,13 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 import os
 import re
 import threading
-import time
 import uuid
 from datetime import datetime, timezone
-from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 from urllib.parse import urlparse
@@ -971,7 +968,7 @@ def set_owner_monthly_cap(cap_usd: Optional[float], *, owner: str,
                 "主账号每月总上限已取消。"
                 if cap_usd is None else
                 f"主账号每月总花费上限已设为 ${cap_usd}：到了就停，并告诉你。"
-            )}
+    )}
 
 
 def owner_monthly_cost(owner: str, *, month: Optional[str] = None) -> Dict[str, Any]:
@@ -1036,7 +1033,7 @@ def _owner_cap_evaluation(owner: str, *, month: Optional[str] = None) -> Dict[st
                     "主账号本月上限设了，但花费算不全（本月有用过没定价的模型："
                     f"{', '.join(cost_info.get('unknown_models') or []) or '未知模型'}），"
                     "上限这次拦不住：不是没超，是不知道超没超。"
-                ), **cost_info}
+        ), **cost_info}
     reached = float(cost) >= float(cap_usd)
     ratio = float(cost) / float(cap_usd) if float(cap_usd) > 0 else None
     warning = bool(ratio is not None and ratio >= 0.8 and not reached)
@@ -1049,7 +1046,7 @@ def _owner_cap_evaluation(owner: str, *, month: Optional[str] = None) -> Dict[st
                 f"快到上限了：本月已花 ${cost}，上限 ${cap_usd}（已用 {round(ratio * 100)}%），提前跟你说一声。"
                 if warning else
                 f"还没到上限：本月已花 ${cost}，上限 ${cap_usd}。"
-            ), **cost_info}
+    ), **cost_info}
 
 
 def check_owner_monthly_cap(owner: str, *, month: Optional[str] = None) -> Dict[str, Any]:
@@ -1096,11 +1093,11 @@ def owner_cap_allows_call(owner: str, *, month: Optional[str] = None) -> Dict[st
 #: 危险语音命令分级：命中任一类就必须进“等你确认”收件箱。
 DANGEROUS_VOICE_RULES = (
     ("delete_file", "删文件", ("删文件", "删除文件", "删掉文件", "清空文件", "删掉这个文件",
-                          # D 组走查（2026-11-14）发现：只列“删掉文件”会漏掉日常说法
-                          # “把旧报告删掉”“把这份文件删除”——删的宾语不一定是“文件”二字。
-                          # 删的动作本身（删掉/删除/删了/清空）就够危险，进待确认；安全
-                          # 侧只认“查/看/找”类动作，不靠宾语兜底。
-                          "删掉", "删除", "删了", "清空")),
+                            # D 组走查（2026-11-14）发现：只列“删掉文件”会漏掉日常说法
+                            # “把旧报告删掉”“把这份文件删除”——删的宾语不一定是“文件”二字。
+                            # 删的动作本身（删掉/删除/删了/清空）就够危险，进待确认；安全
+                            # 侧只认“查/看/找”类动作，不靠宾语兜底。
+                            "删掉", "删除", "删了", "清空")),
     ("modify_code", "改代码", ("改代码", "修改代码", "改一下代码", "重构代码")),
     ("spend", "花钱", ("花钱", "支付", "付款", "买", "下单", "转账", "扣费")),
     ("account", "动账号", ("改密码", "删账号", "注销账号", "改账号", "换绑")),
@@ -1517,7 +1514,7 @@ class OwnerCapBody(BaseModel):
 
 @router.post("/usage/owner-cap")
 def http_set_owner_cap(body: OwnerCapBody,
-                        context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
+                       context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
     """设主账号自己每月的总花费上限（只主账号能设；子账号不设上限）。"""
     try:
         return set_owner_monthly_cap(body.cap_usd, owner=context.principal,

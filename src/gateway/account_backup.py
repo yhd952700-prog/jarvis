@@ -133,15 +133,15 @@ _OTHER_EXCLUDED = (
 )
 
 _WHOLE_STORE_REASON_ZH = ("V1.0 有记录例外：该类 store 整类未入包。逐类归属过滤审计"
-    "（只导自己/共享授权/无归属处置）尚未完成，整表带走有越权导出风险；"
-    "审计 V2.0 前补齐。迁移后请保留源机数据，确认无误再处置源机。")
+                          "（只导自己/共享授权/无归属处置）尚未完成，整表带走有越权导出风险；"
+                          "审计 V2.0 前补齐。迁移后请保留源机数据，确认无误再处置源机。")
 _WHOLE_STORE_REASON_EN = ("Recorded V1.0 exception: this store category is not in the package at all. "
-    "The per-category ownership-filter audit (own data only / shared authorization / unowned handling) "
-    "is not yet done, and carrying whole tables would risk unauthorized export; the audit is scheduled "
-    "before V2.0. Keep the source machine's data until you have verified the migration.")
+                          "The per-category ownership-filter audit (own data only / shared authorization / unowned handling) "
+                          "is not yet done, and carrying whole tables would risk unauthorized export; the audit is scheduled "
+                          "before V2.0. Keep the source machine's data until you have verified the migration.")
 _TABLE_LEVEL_REASON_ZH = ("V1.0 有记录例外：该表未入包清单，与整类 store 同批做归属过滤后补齐（V2.0 前）。")
 _TABLE_LEVEL_REASON_EN = ("Recorded V1.0 exception: this table is not in the package manifest; "
-    "it will be added with the same ownership-filter audit batch (before V2.0).")
+                          "it will be added with the same ownership-filter audit batch (before V2.0).")
 
 
 def _excluded_category_rows():
@@ -1400,6 +1400,7 @@ def _stream_stores_sections(fh, principals, include_public, *, diff=None):
         ),
         _memory_keep,
     )
+
     def _custody_keep(row):
         if str(row.get("owner") or "") not in allowed:
             return False
@@ -2839,8 +2840,8 @@ def _export_bundle_locked(
                 fh.write(b"{")
                 pos0 = fh.tell()
                 stores_manifest = _stream_stores_sections(
-                fh, principals, include_public, diff=diff_filter
-            )
+                    fh, principals, include_public, diff=diff_filter
+                )
                 # 旧版 store_bytes 里 stores 一段的字节数：嵌套对象
                 # '{"memory": ..., ...}' 的长度 = 四段正文 + 两端花括号。
                 stores_json_len = (fh.tell() - pos0) + 2

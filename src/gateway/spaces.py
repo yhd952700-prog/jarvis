@@ -137,6 +137,7 @@ def create_space(
         intro = normalize_required_text(body.intro, "空间介绍", max_chars=200) if body.intro.strip() else ""
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
     def _do():
         if converge_enabled():
             try:
@@ -209,6 +210,7 @@ def add_space_task(
     """往任务墙上加一条（todo 起步）；Idempotency-Key 同键同体只加一条。"""
     space = _visible_space(context, space_id)
     _require_act(context, space)
+
     def _do():
         try:
             if converge_enabled():
@@ -304,6 +306,7 @@ def add_space_member(
     if target != context.principal and not context.can_read(target):
         # 成员拉"自己树外的人"与"不存在的人"同一响应，不泄露账号存在性。
         raise _neutral_not_found()
+
     def _do():
         try:
             if converge_enabled():

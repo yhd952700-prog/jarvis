@@ -161,9 +161,9 @@ def decrypt_backup_bytes(blob: bytes, key: bytes) -> bytes:
     from cryptography.exceptions import InvalidTag
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-    nonce = blob[len(_ENCRYPTED_MAGIC) : len(_ENCRYPTED_MAGIC) + _ENCRYPTED_NONCE_LEN]
+    nonce = blob[len(_ENCRYPTED_MAGIC): len(_ENCRYPTED_MAGIC) + _ENCRYPTED_NONCE_LEN]
     try:
-        return AESGCM(key).decrypt(nonce, blob[len(_ENCRYPTED_MAGIC) + _ENCRYPTED_NONCE_LEN :], None)
+        return AESGCM(key).decrypt(nonce, blob[len(_ENCRYPTED_MAGIC) + _ENCRYPTED_NONCE_LEN:], None)
     except InvalidTag as exc:
         raise ValueError(
             "cannot decrypt backup: wrong key or corrupted archive"

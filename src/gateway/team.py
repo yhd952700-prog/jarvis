@@ -16,7 +16,7 @@ Jarvis 拆成子任务派给内部 worker；``GET /v1/team/tasks/{id}`` 看每
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field

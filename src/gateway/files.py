@@ -204,6 +204,7 @@ def _write_not_in_subtree(context: AccountContext, mode: str) -> None:
             detail="不能改别人的账号空间里的文件（subtree 视角只读）",
         )
 
+
 # 单次上传上限 10MB：工作区文件以文档为主；再大请走企业知识库上传。
 _MAX_UPLOAD_BYTES = 10_000_000
 
@@ -1359,6 +1360,7 @@ def make_directory(
             status_code=409, detail="这个位置已经有一个同名文件，不能再建文件夹"
         )
     logical_path = route.logical
+
     def _do():
         existed = os.path.isdir(abs_dir)
         os.makedirs(abs_dir, exist_ok=True)
@@ -1394,7 +1396,7 @@ def rename_file(
         raise HTTPException(status_code=400, detail="不能把文件改成数据库这类系统文件名")
     route = _route(context, body.account, body.path, for_write=True)
     _assert_route_writable(context, route)
-    physical_root, owner, mode, rel = (
+    _, owner, mode, rel = (
         route.physical_root, route.owner, route.mode, route.inner)
     if not rel or rel == "accounts":
         raise HTTPException(status_code=400, detail="这个位置不能改名")
@@ -1463,7 +1465,7 @@ def request_delete_file(
     """申请删除：只建审批待办，文件现在还在，等批复后才能执行。"""
     route = _route(context, account, path, for_write=True)
     _assert_route_writable(context, route)
-    owner, mode, rel = route.owner, route.mode, route.inner
+    owner, _, rel = route.owner, route.mode, route.inner
     if not rel or rel == "accounts":
         raise HTTPException(status_code=400, detail="这个位置不能删除")
     if _STORAGE_ARTIFACT_RE.search(os.path.basename(rel)):
@@ -1577,7 +1579,7 @@ def execute_delete_file(
     # （审批后被移出 Space 的人猜 approval_id 也执行不了）；
     # 执行时不再拦 subtree —— 审批本身就是授权。
     route = _route(context, account or None, logical_path, for_write=True)
-    owner, mode, rel = route.owner, route.mode, route.inner
+    owner, _, rel = route.owner, route.mode, route.inner
     if route.area == "shared" and route.role == "viewer":
         raise _neutral_not_found()
     if route.area == "public" and not context.is_root:

@@ -342,7 +342,7 @@ class HostCommandBroker:
         # 两层：一般危险命令走可关的确认开关；四件大事走恒确认层——
         # is_big_action_confirmation_enabled() 恒为 True，没有任何开关能关，
         # 四件大事的 DEFER 由 2c 负责，这里不重复 DEFER，只记录 confirm_state
-        #（供 G2 审计：开关关掉时写 disabled_by_setting，开着时写 required）。
+        # （供 G2 审计：开关关掉时写 disabled_by_setting，开着时写 required）。
         if full_mode and report.is_dangerous:
             req.metadata["confirm_state"] = (
                 "required" if is_confirmation_enabled() else "disabled_by_setting"

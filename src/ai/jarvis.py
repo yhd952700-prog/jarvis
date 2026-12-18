@@ -121,6 +121,7 @@ def build_system_prompt() -> str:
 
     return _SYSTEM_PROMPT_TEMPLATE.format(name=resolve_brand()["name_zh"])
 
+
 # 会话构造时读取的历史条数上限（user+assistant 各算一条）。
 # 240 条只是"裁剪源"：真正发给模型多少由 ``context_budget.trim_history``
 # 按模型窗口决定，留出足够早期历史供摘要使用。

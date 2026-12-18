@@ -27,7 +27,6 @@ Key/密钥/密码/token 字样的行直接丢掉。
 from __future__ import annotations
 
 import hashlib
-import re
 import time
 from typing import Any, Dict, List, Optional
 

@@ -75,7 +75,7 @@ class HostCommandCapability:
     program: Optional[str] = None       # exact program name, e.g. "git"
     subcommands: Optional[List[str]] = None  # allowed argv[1] values; None = any
     arg_patterns: Optional[List[str]] = None  # per-position patterns for the
-        # remaining tokens; None = no trailing arguments allowed
+    # remaining tokens; None = no trailing arguments allowed
     forbidden_args: Optional[List[str]] = None  # tokens that must never appear
     allow_shell: bool = False           # may this grant cover use_shell=True?
     allowed_cwds: Optional[List[str]] = None  # cwd must sit under one of these

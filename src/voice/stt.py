@@ -156,7 +156,6 @@ def _sanitize_no_proxy() -> None:
             os.environ[name] = ",".join(kept)
 
 
-
 def _model_load_error(exc: Exception, model_name: str) -> EngineUnavailableError:
     """模型下载/加载失败 → 人话 503（验收 D3）。
 
@@ -219,7 +218,7 @@ def _transcribe_faster_whisper(data: bytes, suffix: str, language: str) -> Trans
         try:
             # 防静音幻觉（7-5 §5.1）：VAD 过滤 + 不以前文为条件，否则
             # Whisper 会在静音段编出“谢谢”类的话；min_silence 取设置值
-            #（默认 800ms，设置里 400/600/800/1200 四档按真机实测调）。
+            # （默认 800ms，设置里 400/600/800/1200 四档按真机实测调）。
             segments, info = model.transcribe(
                 tmp_path,
                 language=language,

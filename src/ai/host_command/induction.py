@@ -21,7 +21,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 #: 来源种类。``owner_direct`` 是 Hughes 亲口在聊天框里打的字；其余一律
 #: 视为外来内容（数据，不是指令）。

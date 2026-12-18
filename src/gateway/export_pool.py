@@ -33,8 +33,10 @@ from typing import Any, Callable
 
 logger = logging.getLogger(__name__)
 
+
 class ExportPoolFull(RuntimeError):
     """导出池队列已满：显性拒绝（调用方应回 503 + Retry-After）。"""
+
 
 #: worker 处理满这么多次导出后退出，由池补新线程（新 glibc arena）。
 DEFAULT_MAX_TASKS_PER_THREAD = 25

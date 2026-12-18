@@ -688,75 +688,75 @@ Example output format:
 
         executor = concurrent.futures.ThreadPoolExecutor(max_workers=max_parallel)
         try:
-                while remaining:
-                    # Get ready tasks
-                    ready = [t for t in tasks if t.id in remaining and self._is_ready(t.id)]
+            while remaining:
+                # Get ready tasks
+                ready = [t for t in tasks if t.id in remaining and self._is_ready(t.id)]
 
-                    if not ready:
-                        # No task is ready but work remains => the remaining tasks can
-                        # never become ready. There are exactly two causes, and BOTH
-                        # are terminal:
-                        #   (a) a dependency reached a non-completed terminal state
-                        #       (failed) -- ``_is_ready`` only accepts deps in
-                        #       ``completed_tasks``, so a failed dep blocks forever;
-                        #   (b) a dependency cycle.
-                        # The previous code only handled (b) and otherwise did
-                        # ``time.sleep(0.1); continue`` -- an UNBOUNDED busy-wait that
-                        # never terminates: proven hang (a goal whose first task fails
-                        # while a second task depends on it spins forever at 10Hz,
-                        # holding the thread pool open and the caller never returns).
-                        #
-                        # Note this is a *provable* deadlock, not a race: every future
-                        # submitted in the previous iteration is fully collected by the
-                        # ``as_completed`` loop below before control returns here, so
-                        # "no ready task" can never be a transient in-flight state.
-                        # There is nothing to wait for -- we must terminate honestly.
-                        self._fail_blocked_tasks(
-                            remaining, tasks, results, cycle=self.has_cycle(
-                                [t for t in tasks if t.id in remaining]
-                            )
+                if not ready:
+                    # No task is ready but work remains => the remaining tasks can
+                    # never become ready. There are exactly two causes, and BOTH
+                    # are terminal:
+                    #   (a) a dependency reached a non-completed terminal state
+                    #       (failed) -- ``_is_ready`` only accepts deps in
+                    #       ``completed_tasks``, so a failed dep blocks forever;
+                    #   (b) a dependency cycle.
+                    # The previous code only handled (b) and otherwise did
+                    # ``time.sleep(0.1); continue`` -- an UNBOUNDED busy-wait that
+                    # never terminates: proven hang (a goal whose first task fails
+                    # while a second task depends on it spins forever at 10Hz,
+                    # holding the thread pool open and the caller never returns).
+                    #
+                    # Note this is a *provable* deadlock, not a race: every future
+                    # submitted in the previous iteration is fully collected by the
+                    # ``as_completed`` loop below before control returns here, so
+                    # "no ready task" can never be a transient in-flight state.
+                    # There is nothing to wait for -- we must terminate honestly.
+                    self._fail_blocked_tasks(
+                        remaining, tasks, results, cycle=self.has_cycle(
+                            [t for t in tasks if t.id in remaining]
                         )
-                        break
+                    )
+                    break
 
-                    # Submit ready tasks
-                    future_to_task = {}
-                    for task in ready[:max_parallel]:
-                        remaining.remove(task.id)
-                        # 线程池不继承 ContextVar；复制当前上下文，让任务内 provider
-                        # 上报的真实 usage 回到本次 Goal 的记账作用域。
-                        ctx = contextvars.copy_context()
-                        future = executor.submit(
-                            ctx.run, self.execute_task, task.id, agent_executor,
-                            pass_task=pass_task,
-                        )
-                        future_to_task[future] = task.id
+                # Submit ready tasks
+                future_to_task = {}
+                for task in ready[:max_parallel]:
+                    remaining.remove(task.id)
+                    # 线程池不继承 ContextVar；复制当前上下文，让任务内 provider
+                    # 上报的真实 usage 回到本次 Goal 的记账作用域。
+                    ctx = contextvars.copy_context()
+                    future = executor.submit(
+                        ctx.run, self.execute_task, task.id, agent_executor,
+                        pass_task=pass_task,
+                    )
+                    future_to_task[future] = task.id
 
-                    # Collect results（V8：启用超时时按波次上限收，超时任务
-                    # 走 _fail_task_timeout 收尾，未完成的 future 尽力 cancel；
-                    # 已在跑的线程杀不掉，其迟到结果由 _execute_task_audited
-                    # 的 _timed_out 守卫丢弃）。
-                    collected: Set[str] = set()
-                    try:
-                        wave_iter = concurrent.futures.as_completed(
-                            future_to_task,
-                            timeout=task_timeout_seconds if task_timeout_seconds else None,
-                        )
-                        for future in wave_iter:
-                            tid = future_to_task[future]
-                            collected.add(tid)
-                            try:
-                                result = future.result()
-                                results[tid] = result
-                            except Exception as e:
-                                results[tid] = {"task_id": tid, "status": "failed", "error": str(e)}
-                    except concurrent.futures.TimeoutError:
-                        for future, tid in future_to_task.items():
-                            if tid in collected:
-                                continue
-                            future.cancel()
-                            task_obj = self.tasks.get(tid)
-                            if task_obj is not None:
-                                self._fail_task_timeout(task_obj, results, task_timeout_seconds)
+                # Collect results（V8：启用超时时按波次上限收，超时任务
+                # 走 _fail_task_timeout 收尾，未完成的 future 尽力 cancel；
+                # 已在跑的线程杀不掉，其迟到结果由 _execute_task_audited
+                # 的 _timed_out 守卫丢弃）。
+                collected: Set[str] = set()
+                try:
+                    wave_iter = concurrent.futures.as_completed(
+                        future_to_task,
+                        timeout=task_timeout_seconds if task_timeout_seconds else None,
+                    )
+                    for future in wave_iter:
+                        tid = future_to_task[future]
+                        collected.add(tid)
+                        try:
+                            result = future.result()
+                            results[tid] = result
+                        except Exception as e:
+                            results[tid] = {"task_id": tid, "status": "failed", "error": str(e)}
+                except concurrent.futures.TimeoutError:
+                    for future, tid in future_to_task.items():
+                        if tid in collected:
+                            continue
+                        future.cancel()
+                        task_obj = self.tasks.get(tid)
+                        if task_obj is not None:
+                            self._fail_task_timeout(task_obj, results, task_timeout_seconds)
 
         finally:
             # wait=False：超时收尾后不许陪等迟到线程（其结果已被丢弃）；

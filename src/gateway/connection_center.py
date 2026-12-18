@@ -68,7 +68,6 @@ def set_center(center: Optional[ConnectionCenter]) -> None:
     _center_singleton = center
 
 
-
 def _owners(context: AccountContext):
     subtree = getattr(context, "subtree", None)
     return list(subtree) if subtree else [context.principal]
@@ -140,6 +139,7 @@ def _guard_member_connect(context: AccountContext, space_id,
         return
     raise _owner_required(
         "非主人账号连接须绑定自己的 Space，不能创建全局旧条目。")
+
 
 @router.get("")
 def list_center(space_id: Optional[str] = Query(default=None, max_length=200), context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
@@ -407,6 +407,8 @@ def _notion_connect_once(body: NotionConnectIn, context: AccountContext):
         raise UserReadableHTTPException(status_code=502, detail="凭据后端不可用，Notion 连接暂无法保存：请先配置加密凭据存储后重试，连接未保存。") from exc
     except (URLError, OSError) as exc:
         raise UserReadableHTTPException(status_code=502, detail="Notion 连接失败：无法连通上游服务，请检查网络后重试，连接未保存。") from exc
+
+
 class SlackConnectIn(BaseModel):
     bot_token: str = Field(..., min_length=1, max_length=500)
     signing_secret: str = Field(..., min_length=1, max_length=500)

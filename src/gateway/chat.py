@@ -891,6 +891,7 @@ def _distill_fewshot_block(
         logger.warning("distill few-shot build failed", exc_info=True)
         return unused
 
+
 def _bot_row_for_session(
     session_id: Optional[str], principal: Optional[str] = None
 ) -> Optional[Dict[str, Any]]:

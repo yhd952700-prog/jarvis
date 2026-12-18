@@ -380,9 +380,9 @@ def apply_approval_decision_to_draft(
     if decision == "rejected" and status == "rejected":
         return record
     if decision == "approved":
-        updated = approve_draft(store, skill_id, decided_by)
+        approve_draft(store, skill_id, decided_by)
     elif decision == "rejected":
-        updated = reject_draft(store, skill_id, decided_by)
+        reject_draft(store, skill_id, decided_by)
     else:
         raise ValueError(f"未知审批结论：{decision}")
     store.set_metadata(skill_id, {

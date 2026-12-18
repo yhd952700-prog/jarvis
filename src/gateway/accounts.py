@@ -108,8 +108,6 @@ class StatusRequest(BaseModel):
     reason: str = Field("", max_length=200)
 
 
-
-
 class RecoveryResetRequest(BaseModel):
     recovery_code: str = Field(..., min_length=4, max_length=64)
     password: str = Field(..., min_length=8, max_length=256)
