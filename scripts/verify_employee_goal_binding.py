@@ -80,11 +80,17 @@ def main() -> int:
           f"goal_id={goal_id} state={entry['state']}")
 
     # ── 1a. While running, the employee's agents must be BUSY ──
+    # list_agents() returns every visible employee's pool (incl. built-in
+    # seed employees with no binding to this goal, correctly idle); assert
+    # only on the bound employee's own agents, per the docstring contract.
+    bound_ids = set(emp.agents)
     busy_seen = False
     deadline = time.time() + 3.0
     while time.time() < deadline:
-        agents = mgr.list_agents()
-        if agents and all(a["status"] == "busy" for a in agents):
+        agents = [a for a in mgr.list_agents() if a["id"] in bound_ids]
+        if agents and len(agents) == len(bound_ids) and all(
+            a["status"] == "busy" for a in agents
+        ):
             busy_seen = True
             break
         time.sleep(0.05)
@@ -117,9 +123,12 @@ def main() -> int:
           f"final state={final['state'] if final else 'timeout'}")
 
     # ── 2a. Agents return to IDLE after cancellation ──
-    agents = mgr.list_agents()
-    check("employee agents IDLE after cancellation", agents and all(a["status"] == "idle" for a in agents),
-          "agents=" + str([(a["id"], a["status"]) for a in agents]))
+    all_agents = mgr.list_agents()
+    agents = [a for a in all_agents if a["id"] in bound_ids]
+    check("employee agents IDLE after cancellation",
+          bool(agents) and len(agents) == len(bound_ids)
+          and all(a["status"] == "idle" for a in agents),
+          "agents=" + str([(a["id"], a["status"]) for a in all_agents]))
 
     # ── 2b. Cancellation is reflected in the employee KPI (counts as failed) ──
     bound_emp = mgr._ensure_employee()
