@@ -1730,7 +1730,7 @@ def build(out_dir: Path, version: str, prune: bool = True,
     ui2_count = copy_ui2_workbench(app_dir)
     print(f"      ui2-workbench -> {ui2_count} 个文件（/ui2 同源挂载）")
     # 构建身份随包注入：安装树无 .git，关于页/健康端点/启动日志靠它核版。
-    build_stamp = build_info_mod.stamp(
+    build_info_stamp = build_info_mod.stamp(
         REPO_ROOT,
         app_dir,
         expect_branch=expect_branch,
@@ -1738,8 +1738,8 @@ def build(out_dir: Path, version: str, prune: bool = True,
         allow_dirty=allow_dirty,
     )
     print(
-        f"      build-info.json -> version={build_stamp['version']} "
-        f"commit={build_stamp['commit'][:12]} build_time={build_stamp['build_time']}"
+        f"      build-info.json -> version={build_info_stamp['version']} "
+        f"commit={build_info_stamp['commit'][:12]} build_time={build_info_stamp['build_time']}"
     )
     script_count = _copy_scripts(app_dir)
     print(f"      scripts  -> {script_count} 个文件")
@@ -1811,7 +1811,7 @@ def build(out_dir: Path, version: str, prune: bool = True,
 
     # 全文件 SHA256 构建清单（随包安装，装后可 verify 复算防旧文件覆盖）。
     build_manifest = build_info_mod.write_manifest(
-        app_dir, app_dir / build_info_mod.BUILD_MANIFEST_NAME, build_stamp
+        app_dir, app_dir / build_info_mod.BUILD_MANIFEST_NAME, build_info_stamp
     )
     build_info_mod.verify_manifest(
         app_dir, app_dir / build_info_mod.BUILD_MANIFEST_NAME
@@ -1836,7 +1836,7 @@ def build(out_dir: Path, version: str, prune: bool = True,
 
     manifest = {
         "version": version,
-        "build": build_stamp,
+        "build": build_info_stamp,
         "build_manifest": {
             "name": build_info_mod.BUILD_MANIFEST_NAME,
             "files": build_manifest["file_count"],
