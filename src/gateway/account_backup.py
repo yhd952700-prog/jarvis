@@ -506,7 +506,12 @@ def _is_storage_full(exc: BaseException) -> bool:
 
 #: 两个库都在工作区之外，必须单独纳入备份；列清单是"能带走什么"的唯一定义。
 _MEMORY_TABLES: Dict[str, Tuple[str, ...]] = {
-    "account_memory_entries": ("id", "owner", "text", "source", "tags", "created_at"),
+    # space_id 是 Space 唯一权威列：备份必须带走，导入原样落回；
+    # 旧库/旧包无此列/字段时补 ''（global_legacy），不猜归属、
+    # 不进任何 Space（fail-closed，见 _restore_memory）。
+    "account_memory_entries": (
+        "id", "owner", "text", "source", "tags", "created_at", "space_id",
+    ),
     "account_memory_custody": ("owner", "enabled", "updated_at", "updated_by"),
 }
 _CONVERSATION_TABLES: Dict[str, Tuple[str, ...]] = {
@@ -684,6 +689,23 @@ def _snapshot_existing_columns(
         for column in columns:
             row.setdefault(column, "")
     return rows
+
+
+def _iter_snapshot_rows_existing(db_path: str, table: str,
+                                 columns: Tuple[str, ...]):
+    """流式版 :func:`_snapshot_existing_columns`：老库缺的新列补空串，
+    不因缺列整表丢弃（space_id 缺失 → '' global_legacy）。"""
+    existing = _existing_columns(db_path, table)
+    if not existing:
+        return
+    wanted = tuple(column for column in columns if column in existing)
+    if not wanted:
+        return
+    for chunk in _iter_snapshot_rows(db_path, table, wanted):
+        for row in chunk:
+            for column in columns:
+                row.setdefault(column, "")
+        yield chunk
 
 
 def _kernel_row_owner(row: Dict[str, Any], allowed: Sequence[str]) -> Optional[str]:
@@ -1124,13 +1146,17 @@ def _collect_stores(
     allowed = set(principals)
     # 迁移失败会让导出显式失败（而不是静默少带一段记忆）；源库保持原样，可重试。
     migration = account_memory.ensure_legacy_memory_migrated()
-    memory_rows = _snapshot_tables(memory_db_path(), _MEMORY_TABLES)
+    # 老库可能还没补 space_id 列：按实际列快照、缺列补 ''，不整表丢弃。
     entries = [
-        row for row in memory_rows.get("account_memory_entries", [])
+        row for row in _snapshot_existing_columns(
+            memory_db_path(), "account_memory_entries",
+            _MEMORY_TABLES["account_memory_entries"])
         if str(row.get("owner") or "") in allowed
     ]
     custody = [
-        row for row in memory_rows.get("account_memory_custody", [])
+        row for row in _snapshot_existing_columns(
+            memory_db_path(), "account_memory_custody",
+            _MEMORY_TABLES["account_memory_custody"])
         if str(row.get("owner") or "") in allowed
     ]
 
@@ -1367,7 +1393,7 @@ def _stream_stores_sections(fh, principals, include_public, *, diff=None):
     fh.write(b'"memory": {"entries": ')
     entries_count = _write_filtered_array(
         fh,
-        _iter_snapshot_rows(
+        _iter_snapshot_rows_existing(
             memory_db_path(),
             "account_memory_entries",
             _MEMORY_TABLES["account_memory_entries"],
@@ -3803,6 +3829,9 @@ def _restore_memory(memory: Any) -> Dict[str, int]:
     * ``account_memory_entries`` 以 ``id`` 为主键 → ``INSERT OR IGNORE``；
     * ``account_memory_custody`` 以 ``owner`` 为主键 → 已存在即保留现场值；
     * 坏行（缺 id/owner/text）计数为 ``skipped``，不猜、不补默认值。
+    * ``space_id``（Space 唯一权威列）新包原样落回；旧包无此字段
+      落 ``''``（global_legacy）——不猜归属、不进任何 Space，
+      fail-closed 不跨 Space 泄漏。
     """
     from . import account_memory
 
@@ -3823,14 +3852,16 @@ def _restore_memory(memory: Any) -> Dict[str, int]:
                 str(row.get("source") or ""),
                 str(row.get("tags") or "[]"),
                 str(row.get("created_at") or ""),
+                # 旧备份无 space_id → ''（global_legacy），绝不猜 Space。
+                str(row.get("space_id") or "").strip(),
             )
             if not values[0] or not values[1] or not values[2]:
                 report["skipped"] += 1
                 continue
             cursor = connection.execute(
                 "INSERT OR IGNORE INTO account_memory_entries "
-                "(id, owner, text, source, tags, created_at) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
+                "(id, owner, text, source, tags, created_at, space_id) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
                 values,
             )
             if cursor.rowcount:

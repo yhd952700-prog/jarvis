@@ -294,7 +294,12 @@ def idempotent_response(principal: str, key: Optional[str], method: str,
                         fn: Callable[[], Any]):
     """HTTP 端点统一入口：冲突 409（code 同首批）、键过长 422、
     回放带 Idempotency-Replayed: true；无键与旧行为一致。
-    载荷自动脱敏密钥字段后再算指纹。"""
+    载荷自动脱敏密钥字段后再算指纹。
+
+    响应形状：无键且实际状态 200 时直返 payload（dict），与端点
+    ``-> Dict[str, Any]`` 注解及幂等包装前的直调契约一致，FastAPI
+    序列化出的 HTTP 状态/正文不变；有键（需回放头）或非 200
+    （状态码由包装定，如 201）仍返 JSONResponse。"""
     from fastapi import HTTPException
     from fastapi.responses import JSONResponse
 
@@ -312,6 +317,8 @@ def idempotent_response(principal: str, key: Optional[str], method: str,
         raise HTTPException(
             status_code=409,
             detail={"code": e.code, "message": e.message}) from e
+    if not (key or "").strip() and status == 200 and not replayed:
+        return payload
     return JSONResponse(
         status_code=status, content=payload,
         headers={"Idempotency-Replayed": "true"} if replayed else None)
