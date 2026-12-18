@@ -727,6 +727,10 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     permissions: { liveCapable: true, label: "权限" },
     approvals: { liveCapable: true, label: "审批" },
     archive: { liveCapable: true, label: "归档/暂停/删除" },
+    sessions: { liveCapable: true, label: "会话列表/搜索/导出" },
+    attachments: { liveCapable: true, label: "附件上传" },
+    mentions: { liveCapable: true, label: "@提及" },
+    sharedThreads: { liveCapable: true, label: "共享话题" },
     living: { liveCapable: false, label: "Living 状态" }
   };
   var mode = { live: false, reason: "init", standalone: !!window.__JARVIS_STANDALONE__ };
@@ -903,8 +907,9 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
       } else if (Array.isArray(d) && d.length) {
         code = "validation_error";
         message = d.map(function (x) { return (x && x.msg) || ""; }).filter(Boolean).join("；") || message;
-      } else if (body && body.message) {
-        message = String(body.message);
+      } else if (body && (body.code || body.message)) {
+        if (body.code) code = String(body.code);
+        if (body.message) message = String(body.message);
       }
     } catch (ignore) { /* 非 JSON 错误体：保留 HTTP 状态文案 */ }
     return err(code, message, status);
@@ -1096,9 +1101,13 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
   /* ⑤ 历史：GET /v1/chat/history?session_id=workbench-{bot_id}&limit=200
      响应 {history:[{turn,role,content,created_at,status}],total,has_more}，
      条目已按时间升序（最新 200 条）。无历史时后端回空数组，不报错。 */
-  function loadHistory(botId) {
+  function chatSpaceQs(spaceId, sep) {
+    return spaceId ? ((sep || "?") + "space_id=" + encodeURIComponent(spaceId)) : "";
+  }
+  function loadHistory(botId, spaceId) {
     var sid = sessionIdFor(botId);
-    var path = "/v1/chat/history?session_id=" + encodeURIComponent(sid) + "&limit=200";
+    var path = "/v1/chat/history?session_id=" + encodeURIComponent(sid) + "&limit=200" +
+      chatSpaceQs(spaceId, "&");
     return request(path).then(function (data) {
       var items = (data && Array.isArray(data.history)) ? data.history : [];
       return {
@@ -1128,10 +1137,11 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     var body = {
       message: String(opts.message || ""),
       session_id: sid,
-      client_request_id: opts.clientRequestId || undefined
+      client_request_id: opts.clientRequestId || undefined,
+      attachments: Array.isArray(opts.attachments) ? opts.attachments.slice(0, 10) : []
     };
     function attempt() {
-      return rawFetch("/v1/chat/stream", { method: "POST", body: body }, 0).then(function (resp) {
+      return rawFetch("/v1/chat/stream" + chatSpaceQs(opts.spaceId), { method: "POST", body: body }, 0).then(function (resp) {
         if (!resp.ok) {
           return resp.text().then(function (text) { throw parseError(resp.status, text); });
         }
@@ -1390,6 +1400,91 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
       { method: "POST", body: body });
   }
 
+
+  /* ⑩ 聊天补全:会话/搜索/导出/共享话题/附件。space_id 只走 query。 */
+  function listChatSessions(spaceId) {
+    return request("/v1/chat/sessions?limit=50" + chatSpaceQs(spaceId, "&"))
+      .then(function (d) {
+        var titles = (d && d.titles) || {}, users = (d && d.users) || {};
+        return { total: Number((d && d.total) || 0),
+          sessions: ((d && d.sessions) || []).map(function (sid) {
+            return { id: String(sid), title: String(titles[sid] || sid),
+                     owner: String(users[sid] || "") }; }) };
+      });
+  }
+  function searchChatSessions(q, spaceId) {
+    return request("/v1/sessions/search?q=" + encodeURIComponent(q) + "&limit=20" +
+      chatSpaceQs(spaceId, "&")).then(function (d) {
+      return { degraded: !!(d && d.degraded), notice: String((d && d.notice) || ""),
+        results: ((d && d.results) || []).map(function (r) {
+          return { sessionId: String(r.session_id || ""), snippet: String(r.snippet || ""),
+                   role: String(r.role || "") }; }) };
+    });
+  }
+  function exportChat(sessionId, format) {
+    return request("/v1/chat/export", { method: "POST",
+      body: { session_id: sessionId || undefined, format: format || "md" } });
+  }
+  function loadHistoryBySession(sid, spaceId) {
+    return request("/v1/chat/history?session_id=" + encodeURIComponent(sid) +
+      "&limit=200" + chatSpaceQs(spaceId, "&")).then(function (d) {
+      return { title: String((d && d.title) || sid),
+        messages: ((d && d.history) || []).map(function (m) {
+          return { role: String(m.role || ""), text: String(m.content || "") }; }) };
+    });
+  }
+  function listSharedThreads() {
+    return request("/v1/threads/shared").then(function (d) {
+      return ((d && d.threads) || []).map(function (t) {
+        return { id: String(t.thread_id), title: String(t.title || "共享话题"),
+          participants: t.participants || [], activeBot: String(t.active_bot || ""),
+          count: Number(t.message_count || 0) }; });
+    });
+  }
+  function createSharedThread(title, botNames) {
+    return request("/v1/threads/shared", { method: "POST",
+      body: { title: String(title || ""), bot_names: botNames || [] } })
+      .then(function (d) { return d && d.thread; });
+  }
+  function readSharedThread(id) {
+    return request("/v1/threads/shared/" + encodeURIComponent(id))
+      .then(function (d) { return d && d.thread; });
+  }
+  function sendSharedThread(id, botName, text) {
+    return request("/v1/threads/" + encodeURIComponent(id) + "/message",
+      { method: "POST", body: { bot_name: String(botName || ""), text: String(text || "") } });
+  }
+  function handoffSharedThread(id, toBot) {
+    return request("/v1/threads/" + encodeURIComponent(id) + "/handoff",
+      { method: "POST", body: { to_bot: String(toBot || "") } })
+      .then(function (d) { return d && d.thread; });
+  }
+  function uploadFile(file, spaceId) {
+    function uploadOnce() {
+      var fd = new FormData();
+      fd.append("file", file);
+      fd.append("path", spaceId ? ("spaces/" + spaceId + "/shared") : "");
+      var headers = { "Accept": "application/json", "Idempotency-Key": mhIdem() };
+      if (token) headers["Authorization"] = "Bearer " + token;
+      return fetch(apiBase + "/v1/files/upload", { method: "POST", headers: headers,
+        body: fd, credentials: "same-origin", cache: "no-store" })
+        .then(function (resp) {
+          return resp.text().then(function (text) {
+            if (!resp.ok) throw parseError(resp.status, text);
+            var d; try { d = JSON.parse(text); } catch (e) {
+              throw err("bad_response", "上传响应不是合法 JSON"); }
+            return { path: String(d.path || ""), name: file.name,
+                     size: Number(d.size || file.size || 0) };
+          });
+        }, function (e) {
+          throw err("network_unreachable", "连不上后端：" + ((e && e.message) || e)); });
+    }
+    if (!token) return connect().then(uploadOnce);
+    return uploadOnce().catch(function (e) {
+      if (e && e.status === 401) { token = null; return connect().then(uploadOnce); }
+      throw e; });
+  }
+
   window.JarvisAdapter = {
     live: live,
     standalone: standalone,
@@ -1429,7 +1524,12 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     putApprovalPolicy: putApprovalPolicy,
     listApprovalRequests: listApprovalRequests,
     decideApprovalRequest: decideApprovalRequest,
-    evaluatePermission: evaluatePermission
+    evaluatePermission: evaluatePermission,
+    listChatSessions: listChatSessions, searchChatSessions: searchChatSessions,
+    exportChat: exportChat, loadHistoryBySession: loadHistoryBySession,
+    listSharedThreads: listSharedThreads, createSharedThread: createSharedThread,
+    readSharedThread: readSharedThread, sendSharedThread: sendSharedThread,
+    handoffSharedThread: handoffSharedThread, uploadFile: uploadFile
   };
 })();
 
@@ -1944,7 +2044,7 @@ function doDelete(id){if(LIVE){JarvisAdapter.deleteEmployee(id).then(function(){
 /* ===== live 适配钩子实现（页面只调 JarvisAdapter，不直接发请求） ===== */
 let liveHistLoaded={},liveSending={};
 function liveBanner(cls,text,retry){const b=$("#liveBanner");b.className="on "+cls;$("#liveBannerText").textContent=text;$("#liveRetry").style.display=retry?"":"none";
- document.querySelectorAll(".foot-note").forEach(el=>el.textContent=cls==="ok"?"live 模式 · 员工与聊天已接真实后端；连接模型面板仍为原型模拟":"live 模式 · 尚未连接真实后端，不显示假数据")}
+ document.querySelectorAll(".foot-note").forEach(el=>el.textContent=cls==="ok"?"live 模式 · 员工、聊天、模型、权限审批已接真实后端；用量预算与 Living 仍为演示":"live 模式 · 尚未连接真实后端，不显示假数据")}
 async function liveBoot(){liveBanner("","正在连接真实后端…",false);
  try{await JarvisAdapter.connect();const r=await JarvisAdapter.listEmployees();
   state.employees=r.employees;state.archived=r.archived||[];
@@ -1955,7 +2055,7 @@ async function liveBoot(){liveBanner("","正在连接真实后端…",false);
   renderAll();liveLoadHistory(sel,true);
  }catch(e){liveBanner("bad","未连接真实后端："+JarvisAdapter.errorText(e)+"。员工与聊天未加载，不显示假数据。",true);renderAll()}}
 async function liveLoadHistory(agentId,force){if(liveSending[agentId])return;if(liveHistLoaded[agentId]&&!force)return;
- try{const h=await JarvisAdapter.loadHistory(agentId);if(liveSending[agentId])return;
+ try{const h=await JarvisAdapter.loadHistory(agentId,(emp(agentId)||{}).spaceId||"");if(liveSending[agentId])return;
   liveHistLoaded[agentId]=true;
   if(h.messages.length)state.chats[agentId]=h.messages.map(m=>({...m,sessionId:h.sessionId}));
   else if(agentId==="jarvis"&&!(state.chats[agentId]||[]).length)state.chats[agentId]=[{kind:"result",text:"已连接真实后端。跟贾维斯说点什么，或点左侧员工进入它的独立聊天。",time:now()}];
@@ -1977,7 +2077,7 @@ async function liveSend(t){const agentId=sel;const e0=agentId==="jarvis"?null:em
  if(e0)e0.status="thinking";renderAll();
  let started=false,lastRender=0;
  const renderSoon=()=>{const n=Date.now();if(n-lastRender>80){lastRender=n;renderAll()}};
- try{const done=await JarvisAdapter.chatStream({botId:agentId,message:t,clientRequestId:requestId,
+ try{const done=await JarvisAdapter.chatStream({botId:agentId,message:t,clientRequestId:requestId,spaceId:(e0&&e0.spaceId)||"",attachments:(window.jcTakeAttachments?window.jcTakeAttachments():[]),
    onToken:c=>{if(!started){started=true;reply.text=""}reply.text+=c;renderSoon()},
    onTool:ev=>{msgs.splice(msgs.indexOf(reply),0,{kind:"tool",text:"工具 "+(ev.name||"")+(ev.output?"："+String(ev.output).slice(0,200):""),time:now(),requestId,sessionId});renderSoon()},
    onError:e=>{msgs.push({kind:"error",text:JarvisAdapter.errorText(e),time:now(),requestId,sessionId})}});
@@ -2771,6 +2871,217 @@ if(window.JarvisClean&&JarvisClean.register){
   pending:function(){return permPendingApprovals.length}});
 }
 if(permLive()){setTimeout(permSyncAll,600);setInterval(permSyncApprovals,20000)}
+
+
+/* ===== 聊天补全模块(模块5):会话/搜索/导出/共享话题/@提及/附件 =====
+   真:live 走后端契约(space_id 只走 query);演示:本地数据+明示。
+   无重复ID(面板单例 jcChatPanel)、无同名覆盖、无 DOM 观察器。 */
+(function(){
+"use strict";
+var pendingAttach=[]; /* {path,name,size} live 已上传引用 */
+var sharedCur=null;
+function chatLive(){return !!(window.JarvisAdapter&&JarvisAdapter.live)}
+function curEmp(){return (typeof sel!=="undefined"&&sel!=="jarvis"&&window.emp)?emp(sel):null}
+function curSpace(){var e=curEmp();return (e&&e.spaceId)||""}
+function curName2(){var e=curEmp();return e?e.name:"贾维斯"}
+window.jcTakeAttachments=function(){var a=pendingAttach.slice(0,10);pendingAttach=[];jcRenderChips();return a};
+function jcRenderChips(){
+ document.querySelectorAll(".attach-chips").forEach(function(box){
+  box.innerHTML=pendingAttach.map(function(a,i){
+   return '<span>📎 '+esc(a.name)+' <button type="button" aria-label="移除附件" '+
+    'onclick="jcDropAttach('+i+')">×</button></span>'}).join("");});
+}
+window.jcDropAttach=function(i){pendingAttach.splice(i,1);jcRenderChips()};
+/* 附件:拦截 walkfix 的 file input change(capture 先于其 onchange) */
+document.addEventListener("change",function(ev){
+ var inp=ev.target;
+ if(!inp||inp.type!=="file"||!inp.closest||!inp.closest(".comp-in"))return;
+ var files=Array.from(inp.files||[]);if(!files.length)return;
+ ev.stopImmediatePropagation();
+ if(!chatLive()){pendingAttach=files.map(function(f){return{path:"",name:f.name,size:f.size}});
+  jcRenderChips();toast("附件已选（演示模式未上传，正式版随消息发给员工）");return}
+ toast("正在上传附件…");
+ Promise.all(files.map(function(f){return JarvisAdapter.uploadFile(f,curSpace())}))
+  .then(function(refs){pendingAttach=refs;jcRenderChips();
+   toast("附件已上传，随下一条消息发送（"+refs.length+" 个）")})
+  .catch(function(e){pendingAttach=[];jcRenderChips();
+   toast("附件上传失败："+JarvisAdapter.errorText(e))});
+},true);
+/* @提及:输入 @ 弹员工候选,点选插入 @名字 */
+function jcMentionBox(){var b=document.getElementById("jcMention");
+ if(!b){b=document.createElement("div");b.id="jcMention";
+  b.style.cssText="position:fixed;z-index:90;background:var(--card,#fff);border:1px solid var(--line,#ddd);"+
+   "border-radius:12px;padding:6px;box-shadow:0 8px 28px rgba(0,0,0,.18);display:none;max-height:240px;overflow:auto";
+  document.body.appendChild(b)}return b}
+function jcHideMention(){var b=document.getElementById("jcMention");if(b)b.style.display="none"}
+document.addEventListener("input",function(ev){
+ var inp=ev.target;if(!inp||(inp.id!=="input"&&inp.id!=="phInput"))return;
+ var m=/(^|\s)@([^\s@]*)$/.exec(inp.value);var box=jcMentionBox();
+ if(!m){jcHideMention();return}
+ var q=m[2];var names=[{name:"贾维斯"}].concat((state.employees||[]).map(function(e){return{name:e.name}}));
+ var hits=names.filter(function(x){return !q||x.name.indexOf(q)>=0}).slice(0,8);
+ if(!hits.length){jcHideMention();return}
+ var r=inp.getBoundingClientRect();
+ box.style.left=r.left+"px";box.style.bottom=(window.innerHeight-r.top+6)+"px";box.style.display="block";
+ box.innerHTML=hits.map(function(x){
+  return '<button type="button" style="display:block;width:100%;text-align:left;padding:8px 10px;'+
+   'border:0;background:none;cursor:pointer" onclick="jcPickMention(\''+
+   esc(x.name).replace(/'/g,"\\'")+'\',\''+inp.id+'\')">@'+esc(x.name)+'</button>'}).join("");
+});
+window.jcPickMention=function(name,inputId){var inp=document.getElementById(inputId);if(!inp)return;
+ inp.value=inp.value.replace(/(^|\s)@[^\s@]*$/,"$1@"+name+" ");jcHideMention();inp.focus()};
+document.addEventListener("click",function(ev){
+ if(ev.target&&ev.target.closest&&!ev.target.closest("#jcMention")&&
+    ev.target.id!=="input"&&ev.target.id!=="phInput")jcHideMention();});
+/* 聊天工具条 + 面板(会话/搜索/导出/共享话题) */
+function jcPanel(){var p=document.getElementById("jcChatPanel");
+ if(!p){p=document.createElement("div");p.id="jcChatPanel";
+  p.style.cssText="position:fixed;inset:0;z-index:95;background:rgba(20,16,8,.45);display:none;"+
+   "align-items:center;justify-content:center;padding:16px";
+  p.innerHTML='<div style="background:var(--card,#fff);color:inherit;border-radius:16px;max-width:560px;'+
+   'width:100%;max-height:86vh;overflow:auto;padding:18px">'+
+   '<div style="display:flex;justify-content:space-between;align-items:center">'+
+   '<b id="jcChatPanelTitle">聊天</b><button type="button" onclick="jcCloseChatPanel()" '+
+   'style="border:0;background:none;font-size:18px;cursor:pointer" aria-label="关闭">×</button></div>'+
+   '<div id="jcChatPanelBody" style="margin-top:12px"></div></div>';
+  document.body.appendChild(p)}return p}
+window.jcCloseChatPanel=function(){jcPanel().style.display="none"};
+function jcOpenPanel(title,html){jcPanel();document.getElementById("jcChatPanelTitle").textContent=title;
+ document.getElementById("jcChatPanelBody").innerHTML=html;jcPanel().style.display="flex"}
+function jcErr(e){return esc(window.JarvisAdapter?JarvisAdapter.errorText(e):String(e))}
+window.jcOpenSessions=function(){
+ if(!chatLive()){
+  var rows=Object.keys(state.chats||{}).map(function(id){
+   var msgs=state.chats[id]||[];var e=id==="jarvis"?null:emp(id);
+   return '<div style="padding:8px 0;border-bottom:1px solid var(--line,#eee)"><b>'+
+    esc(e?e.name:"贾维斯")+'</b> · '+msgs.length+' 条（演示本地会话）</div>'}).join("");
+  jcOpenPanel("会话（演示）",rows+'<p>演示模式：会话只存本机；接真实后端后显示后端会话列表。</p>');return}
+ jcOpenPanel("会话","<p>正在加载后端会话…</p>");
+ JarvisAdapter.listChatSessions(curSpace()).then(function(r){
+  var html=r.sessions.map(function(x){
+   return '<div style="display:flex;justify-content:space-between;gap:8px;padding:8px 0;'+
+    'border-bottom:1px solid var(--line,#eee)"><span><b>'+esc(x.title)+'</b><br><small>'+
+    esc(x.id)+(x.owner?" · "+esc(x.owner):"")+'</small></span>'+
+    '<span><button type="button" onclick="jcViewSession(\''+esc(x.id)+'\')">查看</button> '+
+    '<button type="button" onclick="jcExportChat(\''+esc(x.id)+'\')">导出</button></span></div>'}).join("");
+  jcOpenPanel("会话（真实后端）",(html||"<p>暂无会话。</p>")+
+   '<p><button type="button" onclick="jcExportChat(\'\')">导出全部会话</button></p>');
+ }).catch(function(e){jcOpenPanel("会话","<p>加载失败："+jcErr(e)+"</p>")});
+};
+window.jcViewSession=function(sid){
+ jcOpenPanel("会话记录","<p>正在加载…</p>");
+ JarvisAdapter.loadHistoryBySession(sid,curSpace()).then(function(r){
+  jcOpenPanel(r.title,r.messages.map(function(m){
+   return '<p><b>'+(m.role==="user"?"你":esc(curName2()))+'：</b>'+esc(m.text)+"</p>"}).join("")||"<p>暂无消息。</p>");
+ }).catch(function(e){jcOpenPanel("会话记录","<p>加载失败："+jcErr(e)+"</p>")});
+};
+window.jcExportChat=function(sid){
+ function dl(name,content){var a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([content],{type:"text/markdown;charset=utf-8"}));
+  a.download=name;document.body.appendChild(a);a.click();a.remove();
+  setTimeout(function(){URL.revokeObjectURL(a.href)},2000)}
+ if(!chatLive()){
+  var md=Object.keys(state.chats||{}).map(function(id){
+   return "## "+id+"\n"+(state.chats[id]||[]).map(function(m){
+    return "- "+(m.from==="me"?"你":id)+"："+(m.text||"")}).join("\n")}).join("\n\n");
+  dl("conversations-demo.md",md||"# 暂无会话\n");toast("已导出演示会话（本机数据）");return}
+ JarvisAdapter.exportChat(sid||null,"md").then(function(r){
+  dl(r.filename||"conversations.md",r.content||"");
+  toast("已导出 "+(r.sessions||0)+" 个会话、"+(r.messages||0)+" 条消息");
+ }).catch(function(e){toast("导出失败："+JarvisAdapter.errorText(e))});
+};
+window.jcOpenSearch=function(){
+ jcOpenPanel("搜索消息",
+  '<div style="display:flex;gap:8px"><input id="jcSearchQ" placeholder="输入关键词（中文至少 2 字）" '+
+  'style="flex:1;padding:9px;border:1px solid var(--line,#ddd);border-radius:10px">'+
+  '<button type="button" onclick="jcDoSearch()">搜索</button></div><div id="jcSearchOut"></div>');
+};
+window.jcDoSearch=function(){
+ var q=(document.getElementById("jcSearchQ")||{}).value||"";q=q.trim();
+ var out=document.getElementById("jcSearchOut");if(!q||!out)return;
+ if(!chatLive()){
+  var hits=[];Object.keys(state.chats||{}).forEach(function(id){
+   (state.chats[id]||[]).forEach(function(m){
+    if((m.text||"").indexOf(q)>=0)hits.push({id:id,text:m.text})})});
+  out.innerHTML=(hits.map(function(h){return "<p><b>"+esc(h.id)+"：</b>"+esc(h.text)+"</p>"}).join("")||
+   "<p>本机演示数据里没有命中。</p>");return}
+ out.innerHTML="<p>正在搜索后端…</p>";
+ JarvisAdapter.searchChatSessions(q,curSpace()).then(function(r){
+  out.innerHTML=(r.degraded?"<p>搜索降级中，结果可能较慢/不完整。</p>":"")+
+   (r.results.map(function(x){return '<p><b>'+esc(x.sessionId)+'：</b>'+esc(x.snippet)+"</p>"}).join("")||
+    "<p>没有命中。</p>");
+ }).catch(function(e){out.innerHTML="<p>搜索失败："+jcErr(e)+"</p>"});
+};
+window.jcOpenShared=function(){
+ if(!chatLive()){jcOpenPanel("共享话题（演示）",
+  "<p>演示模式：共享话题需接真实后端后创建，多位员工在同一话题协作。</p>");return}
+ jcOpenPanel("共享话题","<p>正在加载…</p>");
+ JarvisAdapter.listSharedThreads().then(function(list){
+  var html=list.map(function(t){
+   return '<div style="padding:8px 0;border-bottom:1px solid var(--line,#eee)">'+
+    '<button type="button" onclick="jcReadShared(\''+esc(t.id)+'\')"><b>'+esc(t.title)+
+    '</b></button> · '+esc(t.participants.join("、"))+' · 当前 '+esc(t.activeBot)+
+    ' · '+t.count+' 条</div>'}).join("");
+  jcOpenPanel("共享话题（真实后端）",(html||"<p>暂无共享话题。</p>")+
+   '<p><button type="button" onclick="jcCreateShared()">＋ 用当前员工建共享话题</button></p>');
+ }).catch(function(e){jcOpenPanel("共享话题","<p>加载失败："+jcErr(e)+"</p>")});
+};
+window.jcCreateShared=function(){
+ var names=[curName2()];(state.employees||[]).forEach(function(e){
+  if(names.indexOf(e.name)<0&&names.length<3)names.push(e.name)});
+ JarvisAdapter.createSharedThread("与"+curName2()+"的共享话题",names)
+  .then(function(t){toast("共享话题已创建");if(t)jcReadShared(t.thread_id);else jcOpenShared()})
+  .catch(function(e){toast("创建失败："+JarvisAdapter.errorText(e))});
+};
+window.jcReadShared=function(id){
+ jcOpenPanel("共享话题","<p>正在加载…</p>");
+ JarvisAdapter.readSharedThread(id).then(function(t){
+  sharedCur=t;if(!t){jcOpenPanel("共享话题","<p>找不到该话题。</p>");return}
+  var msgs=(t.messages||[]).map(function(m){
+   return "<p><b>"+esc(m.bot_name||"系统")+"：</b>"+esc(m.content||"")+"</p>"}).join("");
+  var others=(t.participants||[]).filter(function(n){return n!==t.active_bot});
+  jcOpenPanel(t.title||"共享话题",
+   "<p>参与："+esc((t.participants||[]).join("、"))+" · 当前："+esc(t.active_bot||"")+"</p>"+msgs+
+   '<div style="display:flex;gap:8px;margin-top:10px"><input id="jcSharedIn" placeholder="以当前员工名义发言" '+
+   'style="flex:1;padding:9px;border:1px solid var(--line,#ddd);border-radius:10px">'+
+   '<button type="button" onclick="jcSendShared()">发言</button></div>'+
+   (others.length?'<p>交接给：'+others.map(function(n){
+     return '<button type="button" onclick="jcHandoffShared(\''+esc(n).replace(/'/g,"\\'")+
+      '\')">'+esc(n)+"</button>"}).join(" ")+"</p>":""));
+ }).catch(function(e){jcOpenPanel("共享话题","<p>加载失败："+jcErr(e)+"</p>")});
+};
+window.jcSendShared=function(){
+ if(!sharedCur)return;var inp=document.getElementById("jcSharedIn");
+ var text=inp?inp.value.trim():"";if(!text)return;
+ JarvisAdapter.sendSharedThread(sharedCur.thread_id,sharedCur.active_bot,text)
+  .then(function(){jcReadShared(sharedCur.thread_id)})
+  .catch(function(e){toast("发言失败："+JarvisAdapter.errorText(e))});
+};
+window.jcHandoffShared=function(toBot){
+ if(!sharedCur)return;
+ JarvisAdapter.handoffSharedThread(sharedCur.thread_id,toBot)
+  .then(function(){toast("已交接给 "+toBot);jcReadShared(sharedCur.thread_id)})
+  .catch(function(e){toast("交接失败："+JarvisAdapter.errorText(e))});
+};
+function jcMountTools(){
+ [["#view-chat","jcChatTools"],["#ph-detail","jcChatToolsM"]].forEach(function(pair){
+  var host=document.querySelector(pair[0]);if(!host||document.getElementById(pair[1]))return;
+  var bar=document.createElement("div");bar.id=pair[1];
+  bar.style.cssText="display:flex;gap:6px;flex-wrap:wrap;padding:6px 12px";
+  bar.innerHTML='<button type="button" onclick="jcOpenSessions()">会话</button>'+
+   '<button type="button" onclick="jcOpenSearch()">搜索消息</button>'+
+   '<button type="button" onclick="jcExportChat(\'\')">导出</button>'+
+   '<button type="button" onclick="jcOpenShared()">共享话题</button>'+
+   '<span style="font-size:12px;opacity:.75">'+(chatLive()?"真实后端":"演示")+'</span>';
+  host.insertBefore(bar,host.firstChild);});
+}
+if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",jcMountTools);
+else jcMountTools();
+if(window.JarvisClean&&JarvisClean.register){
+ JarvisClean.register("chat",{pendingAttachments:function(){return pendingAttach.length},
+  sessions:function(){return chatLive()?"live":"demo"}});
+}
+})();
 
 /* ===== Living Space 舞台：13 状态整图动画，只由真实 status/activity 驱动 ===== */
 var LS_STATES=["idle","listening","thinking","planning","working","tool_running","awaiting_approval","waiting_for_input","blocked","completed","error","paused","offline"];

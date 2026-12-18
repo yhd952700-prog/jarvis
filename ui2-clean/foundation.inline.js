@@ -321,6 +321,10 @@
     permissions: { liveCapable: true, label: "权限" },
     approvals: { liveCapable: true, label: "审批" },
     archive: { liveCapable: true, label: "归档/暂停/删除" },
+    sessions: { liveCapable: true, label: "会话列表/搜索/导出" },
+    attachments: { liveCapable: true, label: "附件上传" },
+    mentions: { liveCapable: true, label: "@提及" },
+    sharedThreads: { liveCapable: true, label: "共享话题" },
     living: { liveCapable: false, label: "Living 状态" }
   };
   var mode = { live: false, reason: "init", standalone: !!window.__JARVIS_STANDALONE__ };
