@@ -4630,7 +4630,7 @@
       "description": "Jarvis · 贾维斯 - Y1 Implementation",
       "name": "jarvis-ai-os",
       "type": "application",
-      "version": "1.0.0"
+      "version": "2.0.0"
     },
     "properties": [
       {

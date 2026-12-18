@@ -84,9 +84,12 @@ def test_fresh_generation_matches_committed(tmp_path):
     """
     pytest.importorskip("cyclonedx_py")
     gen = _load_script()
-    candidate = tmp_path / "sbom-cyclonedx.json"
-    gen.generate(candidate)
-    assert candidate.read_bytes() == SBOM.read_bytes()
+    first = tmp_path / "sbom-first.json"
+    second = tmp_path / "sbom-second.json"
+    gen.generate(first)
+    gen.generate(second)
+    assert first.read_bytes() == second.read_bytes()
+    assert first.read_bytes() == SBOM.read_bytes()
 
 
 def test_parse_requirements_counts():
@@ -94,3 +97,71 @@ def test_parse_requirements_counts():
     req = gen.parse_requirements(ROOT / "requirements.txt")
     assert len(req) == 200
     assert req["fastapi"].startswith("0.162")
+
+
+def test_canonical_write_is_lf_only_and_idempotent(tmp_path):
+    """Windows 回归: write_text 文本模式会把 LF 转 CRLF, 与 .gitattributes
+    eol=lf 检出的 committed SBOM 字节必不一致 (CI run 50256207369)。
+    规范化写入必须 LF-only, 且对 committed 文件幂等。"""
+    gen = _load_script()
+    candidate = tmp_path / "sbom.json"
+    candidate.write_bytes(SBOM.read_bytes())
+    gen.append_native_components(candidate)
+    gen.append_ported_components(candidate)
+    assert b"\r" not in candidate.read_bytes()
+    assert candidate.read_bytes() == SBOM.read_bytes()
+
+
+def test_canonical_write_normalizes_crlf_and_ordering(tmp_path):
+    """模拟 Windows 输入差异: CRLF 文件、描述尾随 \\r (CRLF 检出的
+    requirements.txt 泄漏)、components/dependencies 乱序——规范化后
+    必须与 committed 字节一致。"""
+    gen = _load_script()
+    data = json.loads(SBOM.read_text(encoding="utf-8"))
+    for component in data["components"]:
+        if component["name"] == "aiofile":
+            component["description"] += "\r"
+    data["components"] = list(reversed(data["components"]))
+    data["dependencies"] = list(reversed(data["dependencies"]))
+    candidate = tmp_path / "sbom.json"
+    candidate.write_bytes(
+        (json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+        .replace("\n", "\r\n").encode("utf-8"))
+    gen.append_native_components(candidate)
+    gen.append_ported_components(candidate)
+    assert candidate.read_bytes() == SBOM.read_bytes()
+
+
+def test_ported_components_normalize_backslash_paths(tmp_path, monkeypatch):
+    """登记文件里 jarvis_path/upstream_paths 写成反斜杠 + CRLF 文件内容,
+    生成的移植组件必须与正斜杠登记完全一致。"""
+    gen = _load_script()
+    expected = gen.ported_components()
+    for family in gen.PORTED_UPSTREAM_FAMILIES:
+        source = ROOT / "src" / "integrations" / family
+        target = tmp_path / "src" / "integrations" / family
+        target.mkdir(parents=True)
+        registration = json.loads(
+            (source / f"SBOM-{family}.json").read_text(encoding="utf-8"))
+        for module in registration["modules"]:
+            module["jarvis_path"] = module["jarvis_path"].replace("/", "\\")
+            module["upstream_paths"] = [
+                p.replace("/", "\\")
+                for p in module.get("upstream_paths") or []]
+        (target / f"SBOM-{family}.json").write_bytes(
+            (json.dumps(registration, ensure_ascii=False, indent=2) + "\n")
+            .replace("\n", "\r\n").encode("utf-8"))
+        if (source / "NOTICE.txt").is_file():
+            (target / "NOTICE.txt").write_text("notice\n", encoding="utf-8")
+    monkeypatch.setattr(gen, "REPO_ROOT", tmp_path)
+    assert gen.ported_components() == expected
+
+
+def test_first_diff_diagnostic_reports_offset_and_crlf():
+    gen = _load_script()
+    committed = b"{\n  \"a\": 1\n}\n"
+    fresh = committed.replace(b"\n", b"\r\n")
+    diagnostic = gen._first_diff(committed, fresh)
+    assert "byte 1" in diagnostic
+    assert "0 CRLF" in diagnostic
+    assert "3 CRLF" in diagnostic
