@@ -17,6 +17,37 @@ ADAPTER = (ROOT / "ui2-workbench" / "adapter.js").read_text(encoding="utf-8")
 INDEX = (ROOT / "ui2-workbench" / "index.html").read_text(encoding="utf-8")
 REGISTRY = (ROOT / "console-src" / "src" / "pages" / "registry.ts").read_text(encoding="utf-8")
 
+
+def _decl_line(name):
+    """抽 INDEX 中某状态容器的声明行（状态声明已前移脚本最前，TDZ 修复）。"""
+    for line in INDEX.splitlines():
+        if line.startswith(f"let {name}"):
+            return line
+    raise AssertionError(f"decl not found: {name}")
+
+
+def _segment(start_marker, end_marker):
+    start = INDEX.index(start_marker)
+    return INDEX[start:INDEX.index(end_marker, start)]
+
+
+def _p35_snippet(include_f):
+    # fix27 B：旧锚点 INDEX.index("let p35eState") 在状态前移后会抓入整页
+    # 初始化（EGG/document、KEY/lsLoadJSON、sanitize/migrate），node 桩
+    # 环境必崩。改为状态声明行单独抽 + 逻辑函数段锚定（p35eForm 起），
+    # 附带逻辑真依赖的 curCompany/curSpaceId/ownFromPick 段，不改断言。
+    parts = [_decl_line("p35eState")]
+    if include_f:
+        parts += [_decl_line("p35fSecretShown"), _decl_line("p35fHealthTimer")]
+    parts.append(next(
+        line for line in INDEX.splitlines()
+        if line.startswith("function curCompany")))
+    parts.append(_segment("function curSpaceId", "function p35eForm"))
+    parts.append(_segment("function p35eForm", "function p35eCardHTML"))
+    if include_f:
+        parts.append(_segment("function p35fSecret", "function p35fCardHTML"))
+    return "\n".join(parts)
+
 NEW_EXPORTS = [
     "listRoutines", "routinesSummary", "createRoutine", "updateRoutine",
     "setRoutineEnabled", "runRoutine", "skipNextRoutine", "deleteRoutine",
@@ -622,9 +653,7 @@ def test_index_pages35e_operable_card_wiring():
 
 
 def test_pages35e_actions_behavior_via_node_harness(tmp_path):
-    start = INDEX.index("let p35eState")
-    end = INDEX.index("function p35eCardHTML")
-    snippet = INDEX[start:end]
+    snippet = _p35_snippet(include_f=False)
     harness = tmp_path / "p35e_harness.mjs"
     harness.write_text(
         """
@@ -633,8 +662,13 @@ let confirmQueue = [];
 let calls = [];
 globalThis.window = globalThis;
 globalThis.renderSettings = () => {};
-globalThis.confirm = () => confirmQueue.length ? confirmQueue.shift() : false;
-globalThis.document = { querySelector: () => null };
+// 确认框已全换页内 inlineConfirm（原生 confirm 退役），桩同队列语义
+globalThis.inlineConfirm = async () => confirmQueue.length ? confirmQueue.shift() : false;
+globalThis.state = { companies: [], curCompanyId: "" };
+globalThis.document = { body: { classList: { contains: () => false } },
+  querySelector: (sel) => (sel === ".app" || sel === "#phone")
+    ? { querySelector: () => null } : null,
+  querySelectorAll: () => [] };
 globalThis.uiSet = { timezone: "Asia/Shanghai" };
 globalThis.detectedTZ = () => "UTC";
 globalThis.esc = (s) => String(s || "");
@@ -750,9 +784,7 @@ def test_index_pages35f_operable2_card_wiring():
 
 
 def test_pages35f_actions_behavior_via_node_harness(tmp_path):
-    start = INDEX.index("let p35eState")
-    end = INDEX.index("function p35fCardHTML")
-    snippet = INDEX[start:end]
+    snippet = _p35_snippet(include_f=True)
     harness = tmp_path / "p35f_harness.mjs"
     harness.write_text(
         """
@@ -761,10 +793,25 @@ let confirmQueue = [];
 let calls = [];
 globalThis.window = globalThis;
 globalThis.renderSettings = () => {};
-globalThis.confirm = () => confirmQueue.length ? confirmQueue.shift() : false;
-globalThis.document = { querySelector: () => null,
-  querySelectorAll: (sel) => sel.includes("vaultEntryPw")
-    ? [{ value: "s3cret-value", offsetParent: {} }] : [] };
+// 确认框已全换页内 inlineConfirm（原生 confirm 退役），桩同队列语义
+globalThis.inlineConfirm = async () => confirmQueue.length ? confirmQueue.shift() : false;
+globalThis.state = { companies: [], curCompanyId: "" };
+// p35fSecret 现走 querySelector 单框（设置只渲当前端）；clearSecrets 走
+// querySelectorAll("[data-p35f-secret]")，同一元素对象保证真清空
+const secretEl = { value: "s3cret-value" };
+let mobileSide = false;
+globalThis.document = {
+  body: { classList: { contains: (c) => c === "mobile" && mobileSide } },
+  querySelector: (sel) => sel.includes("vaultEntryPw") ? secretEl
+    : (sel === ".app" || sel === "#phone")
+      ? { querySelector: () => null } : null,
+  querySelectorAll: (sel) => sel.includes("data-p35f-secret")
+    ? [secretEl] : [] };
+// 搜索历史存储助手非本测对象（global-search 未在此实跑），桩之
+globalThis.lsLoadJSON = () => null;
+globalThis.lsSaveJSON = () => true;
+globalThis._isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+globalThis._strArr = (v) => Array.isArray(v) ? v.filter(x => typeof x === "string") : [];
 globalThis.localStorage = { _d: {}, getItem(k){return this._d[k]||null},
   setItem(k,v){this._d[k]=v} };
 globalThis.location = { origin: "http://x", pathname: "/ui2/" };
@@ -827,6 +874,10 @@ p35eState.forms.verRunId = "run-1";
 p35eState.lists.verItems = [{ id: "i1", title: "构建", status: "pending" }];
 confirmQueue = [true]; await p35fAct("verItems-check", 0);
 out.checkCalls = calls.filter(c => c[0] === "checkItem");
+// 两端归属选框：桌面(.app)/手机(#phone)均无选框时同为空归属，不串端
+out.ownDesktop = ownFromPick("p35f-vault-space");
+mobileSide = true;
+out.ownMobile = ownFromPick("p35f-vault-space");
 console.log(JSON.stringify(out));
 """,
         encoding="utf-8",
@@ -852,3 +903,5 @@ console.log(JSON.stringify(out));
                                         {"spaceId": "", "companyId": ""}]
     assert out["formsHasSecret"] is False
     assert out["checkCalls"] == [["checkItem", "run-1", "i1", "工作台人工确认"]]
+    assert out["ownDesktop"] == {"spaceId": "", "companyId": ""}
+    assert out["ownMobile"] == {"spaceId": "", "companyId": ""}

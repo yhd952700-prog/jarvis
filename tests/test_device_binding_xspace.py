@@ -35,9 +35,16 @@ def test_xspace_hooks_and_single_seam():
 
 
 def test_pair_logic_via_node(tmp_path):
-    start = INDEX.index("let pairState=")
-    end = INDEX.index("/* cross-device-final", start)
-    segment = INDEX[start:end]
+    # fix27 B：状态声明前移后旧锚点 "let pairState=" 会抓入整页初始化
+    # （EGG/document 等）且段内混 push 顶层 serviceWorker 块。改为状态
+    # 声明行单独抽 + pairErr/pair* 逻辑段锚定，不改断言。
+    decl = next(line for line in INDEX.splitlines()
+                if line.startswith("let pairState="))
+    pair_err = INDEX[INDEX.index("function pairErr"):
+                     INDEX.index("/* 系统推送订阅登记")]
+    start = INDEX.index("async function pairLoad")
+    segment = decl + "\n" + pair_err + INDEX[
+        start:INDEX.index("/* cross-device-final", start)]
     harness = tmp_path / "harness.mjs"
     harness.write_text(
         """
@@ -57,7 +64,8 @@ globalThis.state = {
 globalThis.esc = (s) => String(s || "");
 globalThis.renderSettings = () => {};
 globalThis.toast = () => {};
-globalThis.confirm = () => true;
+// 确认框已全换页内 inlineConfirm（原生 confirm 退役）
+globalThis.inlineConfirm = async () => true;
 const calls = [];
 let bindMode = "ok";
 globalThis.JarvisAdapter = {
