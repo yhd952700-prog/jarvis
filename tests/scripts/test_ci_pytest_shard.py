@@ -1,0 +1,71 @@
+"""CI 分片脚本的分区契约：互斥、并集恰为全量、计数均衡。
+
+背景（2026-12-18）：ci.yml 的 test job 原串行跑全量约 14041 个用例 +
+timeout 30min，结构性超时被 cancelled，下游门被 CRITICAL-5 watchdog
+级联判红。改 12 片矩阵并行后，分片绝不能丢/重任何用例——本测试锁死
+scripts/ci_pytest_shard.py 的 shard_slice 分区语义；真实全量收集的
+计数对账由脚本运行时自检（解析数 != pytest 报告数即 exit 2）与 CI
+日志每片 "runs X of Y" 承担。
+"""
+
+from __future__ import annotations
+
+import importlib.util
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _load_shard_module():
+    spec = importlib.util.spec_from_file_location(
+        "ci_pytest_shard", REPO_ROOT / "scripts" / "ci_pytest_shard.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+shard_mod = _load_shard_module()
+
+
+@pytest.mark.parametrize("total,shards", [
+    (14041, 12), (14040, 12), (12, 12), (11, 12), (1, 12), (0, 12),
+    (100, 1), (101, 7),
+])
+def test_shards_partition_full_collection(total, shards):
+    nodeids = [f"tests/test_{i:05d}.py::test_case" for i in range(total)]
+    slices = [shard_mod.shard_slice(nodeids, i, shards)
+              for i in range(shards)]
+    # 并集恰为全量、顺序拼接还原原列表（连续切分）
+    assert [n for s in slices for n in s] == nodeids
+    # 互斥：无重复
+    assert sum(len(s) for s in slices) == total
+    assert len({n for s in slices for n in s}) == total
+    # 计数均衡：任意两片相差至多 1
+    sizes = [len(s) for s in slices]
+    assert max(sizes) - min(sizes) <= 1
+
+
+def test_shard_slice_rejects_out_of_range():
+    with pytest.raises(ValueError):
+        shard_mod.shard_slice(["a::b"], 12, 12)
+    with pytest.raises(ValueError):
+        shard_mod.shard_slice(["a::b"], 0, 0)
+    with pytest.raises(ValueError):
+        shard_mod.shard_slice(["a::b"], -1, 12)
+
+
+def test_ci_workflow_shards_match_script_contract():
+    """ci.yml 的矩阵分片数必须与命令里的 --shards 一致，且超时已放宽。
+
+    矩阵腿数与 --shards 不一致会让某些分片无人跑（丢用例）或重复跑；
+    这条把两处数字钉在一起，改一处漏一处即红。
+    """
+    ci = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(
+        encoding="utf-8")
+    assert "shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]" in ci
+    assert "--shards 12" in ci
+    assert "scripts/ci_pytest_shard.py" in ci
+    # 串行全量直跑不得回归（那正是 30min 超时 cancelled 的根因）
+    assert "python -m pytest tests/ -v --tb=short" not in ci
