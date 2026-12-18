@@ -220,6 +220,13 @@ def _fixture_app_tree(root: Path, version: str) -> Path:
     provenance_mod.write_canonical_dist_metadata(
         app / "console", canonical_dir=console_src, version=version
     )
+    # 同步 make_release 的真实关键文件清单（含 ui2-workbench 两文件）：
+    # 缺哪项补哪项桩，已造的真文件不动；门禁本身不降级。
+    for rel in make_release_mod.REQUIRED_RELEASE_FILES:
+        path = app / rel
+        if not path.is_file():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("# fixture\n", encoding="utf-8")
     return app
 
 

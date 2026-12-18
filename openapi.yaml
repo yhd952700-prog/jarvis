@@ -34105,18 +34105,24 @@ paths:
       description: '列出某目录下的条目（名称 / 类型 / 大小 / 修改时间）。
 
 
-        诚实行为：物理空间尚不存在时，成员得到空列表（还没产出文件）；根得到
+        ``path=spaces`` 只列服务端推导的本人 Space；``spaces/<sid>``
 
-        空列表而不是 500。``path`` 是文件或不存在 → 404。'
+        列 shared/accounts 两区；跨 Space 猜 ID 一律中性 404。
+
+        物理空间尚不存在时得到空列表（还没产出文件），不是 500。
+
+        运行期存储文件（``*.db`` 等）全区不下发；工作区根一级另不下发
+
+        内部状态/密钥名与 ``.data``（用户区同名文件不受影响）。'
       operationId: list_files_v1_files_get
       parameters:
-      - description: 账号空间内的相对路径；空字符串=空间根
+      - description: 相对路径；空=空间根；spaces/<space_id>/shared=Space共享区
         in: query
         name: path
         required: false
         schema:
           default: ''
-          description: 账号空间内的相对路径；空字符串=空间根
+          description: 相对路径；空=空间根；spaces/<space_id>/shared=Space共享区
           title: Path
           type: string
       - description: 根账号可指定子树成员；成员只能省略或填自己
@@ -34485,16 +34491,16 @@ paths:
       - files
   /v1/files/search:
     get:
-      description: '在整个账号空间里搜文件：文件名、路径与文件内容都匹配。
+      description: '搜文件：文件名、路径与文件内容都匹配。
 
 
-        内容搜索只读 1MB 以下的 UTF-8 文本文件（二进制/超大文件不读，
+        范围由服务端推导：本人私有区 + 所属 Space 共享区；跨 Space
 
-        命中时 ``match`` 为"内容命中"并带 ``snippet``）；数据库等运行期
+        内容不进结果（剪枝在 walk 层，非结果过滤）。内容搜索只读 1MB
 
-        存储文件不返回。上限 200 条：命中更多时 ``truncated=true``，
+        以下 UTF-8 文本；数据库等运行期存储不返回，工作区根一级内部
 
-        请缩小范围。'
+        状态/密钥名同样不返回（用户区同名文件照常可搜）；上限 200 条。'
       operationId: search_files_v1_files_search_get
       parameters:
       - description: 关键词；匹配文件名、路径与文件内容
@@ -34525,6 +34531,16 @@ paths:
           - type: 'null'
           description: 根账号可指定子树成员；成员只能省略或填自己
           title: Account
+      - description: Space 选择提示（服务端验 membership，非成员 404）
+        in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Space 选择提示（服务端验 membership，非成员 404）
+          title: Space Id
       - in: header
         name: x-jarvis-token
         required: false
@@ -34611,6 +34627,16 @@ paths:
           - type: 'null'
           description: 根账号可指定子树成员；成员只能省略或填自己
           title: Account
+      - description: Space 选择提示（服务端验 membership，非成员 404）
+        in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Space 选择提示（服务端验 membership，非成员 404）
+          title: Space Id
       - in: header
         name: x-jarvis-token
         required: false

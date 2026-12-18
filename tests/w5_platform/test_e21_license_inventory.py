@@ -26,9 +26,12 @@ def test_inventory_matches_lock_and_sbom():
         (ROOT / "compliance" / "LICENSE-INVENTORY.json").read_text(encoding="utf-8")
     )
     assert mod.check_drift(pins, sbom, committed) == []
-    # SBOM = 194 钉 + 7 native 组件（见 license_inventory.NATIVE_COMPONENTS）。
+    # SBOM = 锁定钉 + 7 native 组件（license_inventory.NATIVE_COMPONENTS）
+    # + 五家上游移植模块（各家 SBOM-<family>.json 真相源，14 个）。
     assert committed["count"] == len(pins)
-    assert len(sbom) == len(pins) + len(mod.NATIVE_COMPONENTS)
+    assert len(sbom) == (
+        len(pins) + len(mod.NATIVE_COMPONENTS) + len(mod.ported_components())
+    )
     # 未登记如实标 UNREGISTERED，不编造许可证
     for item in committed["items"]:
         if not item["registered"]:
@@ -40,12 +43,21 @@ def test_inventory_matches_lock_and_sbom():
 def test_drift_detection():
     mod = _module()
     pins = {"fastapi": "0.1", "httpx": "0.2"}
-    assert mod.check_drift(pins, {"fastapi": "0.1"}) != []  # SBOM 缺项
-    assert mod.check_drift(pins, {"fastapi": "0.9", "httpx": "0.2"}) != []  # 版本漂移
+    # 合成集只核 pip/native 口径：显式 ported={}（真实口径默认读各家
+    # SBOM-<family>.json，见 test_inventory_matches_lock_and_sbom）。
+    assert mod.check_drift(pins, {"fastapi": "0.1"}, ported={}) != []  # SBOM 缺项
+    assert mod.check_drift(pins, {"fastapi": "0.9", "httpx": "0.2"}, ported={}) != []  # 版本漂移
     # SBOM 合成集须含 native 组件，否则按设计报缺项。
-    assert mod.check_drift(pins, {**pins, **mod.NATIVE_COMPONENTS}) == []
+    assert mod.check_drift(pins, {**pins, **mod.NATIVE_COMPONENTS}, ported={}) == []
     stale = {"items": [{"name": "fastapi", "version": "0.1"}]}
-    assert mod.check_drift(pins, dict(pins), stale) != []  # 清单过期
+    assert mod.check_drift(pins, dict(pins), stale, ported={}) != []  # 清单过期
+    # 移植模块：SBOM 缺登记项 / 版本（commit）漂移 / 未登记多出都报漂移。
+    ported = {"hermes/bounded-memory": "abc123"}
+    full = {**pins, **mod.NATIVE_COMPONENTS, **ported}
+    assert mod.check_drift(pins, full, ported=ported) == []
+    assert mod.check_drift(pins, {**pins, **mod.NATIVE_COMPONENTS}, ported=ported) != []
+    assert mod.check_drift(pins, {**full, "hermes/bounded-memory": "def456"}, ported=ported) != []
+    assert mod.check_drift(pins, full, ported={}) != []  # 未登记移植组件不放行
 
 
 def test_terms_outline_chapters_only():

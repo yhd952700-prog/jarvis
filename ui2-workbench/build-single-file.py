@@ -28,6 +28,17 @@ def inline(html: str, src: str, path: Path) -> str:
 def build() -> str:
     html = (HERE / "index.html").read_text(encoding="utf-8")
     html = inline(html, "adapter.js", HERE / "adapter.js")
+    # Standalone marker: the single file is opened via file:// or a
+    # preview/static host where same-origin has NO backend. Without it
+    # the adapter mistook any https host for the gateway (live mode)
+    # and create-space/create-Bot all died with Failed to fetch
+    # (Hughes 2026-12-17). Marker must precede the inlined adapter;
+    # explicit ?live=1 / ?api=<loopback> can still reach a real backend.
+    marker = "<script>window.__JARVIS_STANDALONE__=true;</script>\n"
+    anchor = "<script>\n/* JARVIS 2.0"
+    if anchor not in html:
+        raise SystemExit("adapter inline anchor missing, cannot mark standalone")
+    html = html.replace(anchor, marker + anchor, 1)
     html = inline(html, "rig/rig-engine.js", HERE / "rig" / "rig-engine.js")
     # PWA bits only exist when served under /ui2/; standalone they 404.
     html = re.sub(r'<link rel="manifest"[^>]*>', "", html)

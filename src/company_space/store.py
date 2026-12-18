@@ -164,13 +164,15 @@ class CompanySpaceStore:
         return {"company_id":cid,"space_id":sid,"name":name,"owner":owner,"created_at":now}
 
     def list_companies(self, owner: str) -> List[Dict[str, Any]]:
-        # 创建者或该 Space 成员均可见（membership 为权威）。
+        # membership 为唯一可见性权威（正式包门2）：companies.owner
+        # 仅创建者记录，创建者 owner membership 建公司同事务/启动
+        # 回填保证存在；membership 被移除后 owner 列不再单独放行。
         rows = self._conn.execute(
             "SELECT c.*,s.space_id FROM companies c JOIN company_spaces s "
-            "ON s.company_id=c.company_id WHERE c.owner=? OR EXISTS("
+            "ON s.company_id=c.company_id WHERE EXISTS("
             "SELECT 1 FROM space_memberships m WHERE m.space_id=s.space_id "
             "AND m.principal_id=?) ORDER BY c.created_at",
-            (owner, owner)).fetchall()
+            (owner,)).fetchall()
         return [dict(r) for r in rows]
 
     # -- space_memberships: 成员增删查 + SpaceContext 校验 --
@@ -286,30 +288,40 @@ class CompanySpaceStore:
         """服务端验 membership 构造 SpaceContext：Space 不存在、
         非成员（跨 Space）、角色不足一律 IsolationError 拒绝。
 
-        PyCasbin 影子双跑（casbin_shadow）：现行结果先定版，影子只
-        复算对比并记录差异，绝不改变这里的放行/拒绝（开关
-        JARVIS_CASBIN_SHADOW，默认开）。"""
+        正式判定（2026-12-17 Casbin 切换）：放行/拒绝由 PyCasbin
+        RBAC-with-domains（domain=space_id，policy 由
+        space_memberships 派生、单一权威不双写）定版，旧直判只作
+        差异对比日志。JARVIS_CASBIN_ENFORCE=0 回滚旧直判（Casbin
+        退回影子双跑）。正式判定缺包/异常 fail-closed 拒绝，绝不
+        fail-open。SpaceContext 的 role/company 仍取 membership
+        行；Casbin 放行但无 membership 行（派生关系下不应发生）
+        同样 fail-closed 拒绝。root 等效 owner 例外在网关
+        space_guard.require_space_context、jarvis 本体例外在
+        bind_bot/assert_bot_in_space，均不在本函数、语义不变。"""
         space_id = str(space_id or "").strip()
         principal_id = str(principal_id or "").strip()
         required_roles = tuple(required_roles) if required_roles else None
         sp = self.get_space(space_id) if space_id else None
         m = (self.get_membership(space_id, principal_id)
              if sp and principal_id else None)
-        ctx = None
+        legacy_allow = bool(sp and m) and (
+            not required_roles or m["role"] in required_roles)
+        from .casbin_shadow import CasbinDecisionError, decide_space_access
+        try:
+            allow = decide_space_access(
+                self, space_id, principal_id, required_roles,
+                SPACE_ROLES, legacy_allow)
+        except CasbinDecisionError:
+            raise IsolationError(
+                "space authorization unavailable") from None
+        if allow and sp and m:
+            return SpaceContext(space_id=space_id,
+                                principal_id=principal_id,
+                                role=m["role"],
+                                company_id=sp["company_id"])
         if sp and m:
-            ctx = SpaceContext(space_id=space_id,
-                               principal_id=principal_id,
-                               role=m["role"], company_id=sp["company_id"])
-            if required_roles and not ctx.has_role(*required_roles):
-                ctx = None
-        from .casbin_shadow import shadow_compare
-        shadow_compare(self, space_id, principal_id, required_roles,
-                       ctx is not None, SPACE_ROLES)
-        if ctx is None:
-            if sp and m:
-                raise IsolationError("insufficient space role")
-            raise IsolationError("not a member of this space")
-        return ctx
+            raise IsolationError("insufficient space role")
+        raise IsolationError("not a member of this space")
 
     def space_of_company(self, company_id: str) -> Optional[str]:
         r = self._conn.execute("SELECT space_id FROM company_spaces WHERE company_id=?",(company_id,)).fetchone()
@@ -431,13 +443,15 @@ class CompanySpaceStore:
             if role in roles: return role
         return None
     def _visible_to_owners(self, owner, space_id, owners):
+        # membership 唯一权威：owner 列不单独放行（创建者靠其
+        # owner membership 可见，root 子树视图靠子树内 owner 的
+        # membership 命中）。owners=None 为内部无上下文调用。
         if owners is None: return True
-        if owner in owners: return True
         return self._owners_membership_role(space_id, owners) is not None
     def _admin_to_owners(self, owner, space_id, owners):
-        # 改名/删公司等管理写：创建者在 owners 内，或 owners 内
-        # 有 owner/admin membership；普通 member/viewer 不可。
-        if owner in (owners or []): return True
+        # 改名/删公司等管理写：owners 内有 owner/admin
+        # membership 才可；创建者被移出 membership 后同样不可，
+        # 普通 member/viewer 不可。
         return self._owners_membership_role(
             space_id, owners) in SPACE_ADMIN_ROLES
     def get_company(self, company_id, owners=None):
@@ -461,10 +475,10 @@ class CompanySpaceStore:
         return [dict(r) for r in self._conn.execute(
             f"SELECT s.*,c.owner,c.name AS company_name FROM company_spaces s "
             f"JOIN companies c ON c.company_id=s.company_id "
-            f"WHERE c.owner IN ({q}) OR EXISTS(SELECT 1 FROM "
+            f"WHERE EXISTS(SELECT 1 FROM "
             f"space_memberships m WHERE m.space_id=s.space_id "
             f"AND m.principal_id IN ({q})) ORDER BY s.created_at",
-            list(owners) + list(owners))]
+            list(owners))]
     def rename_company(self, company_id, name, owners):
         name=(name or "").strip()
         if not name: raise ValueError("company name required")
@@ -495,7 +509,11 @@ class CompanySpaceStore:
                 # (非破坏: 数据保留待人工处置, 不因删公司丢文件)。
                 self._conn.execute("DELETE FROM file_space_map WHERE space_id=?",(sid,))
                 self._conn.execute("DELETE FROM space_memberships WHERE space_id=?",(sid,))
-                self._conn.execute("DELETE FROM space_audit WHERE space_id=?",(sid,))
+                # 审计墓碑保留（正式包门2）：删公司不删 space_audit，
+                # 追加 company.deleted 后历史审计仍可查（指令审计
+                # 不可删底线）；space_id 成为墓碑键，不再解析为活 Space。
+                self._audit(sid, comp["owner"], "company.deleted",
+                            comp.get("name") or "")
                 self._conn.execute("DELETE FROM company_spaces WHERE space_id=?",(sid,))
                 self._conn.execute("DELETE FROM companies WHERE company_id=?",(company_id,))
                 self._conn.commit()

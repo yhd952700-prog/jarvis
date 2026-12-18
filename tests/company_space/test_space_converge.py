@@ -170,7 +170,8 @@ def test_converge_flag(monkeypatch):
     monkeypatch.delenv("JARVIS_SPACE_CONVERGE", raising=False)
     assert converge_enabled() is True
     monkeypatch.setenv("JARVIS_SPACE_CONVERGE", "0")
-    assert converge_enabled() is False
+    # 正式包门2 定版：flag 不再复活 legacy 写路径，恒收敛。
+    assert converge_enabled() is True
 
 
 # ------------------------------------------------------------ 网关端到端
