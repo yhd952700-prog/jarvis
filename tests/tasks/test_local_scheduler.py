@@ -483,7 +483,22 @@ async def test_heartbeat_job_chains_and_is_dedupe_safe(tmp_path):
             if job["job_name"] == LOCAL_HEARTBEAT_JOB
         ]
 
-    assert await _drive(sched, lambda: heartbeats() == 1, timeout=3.0)
+    def heartbeat_completed() -> int:
+        return sum(
+            1
+            for job in sched.list_jobs(COMPLETED, 50)
+            if job["job_name"] == LOCAL_HEARTBEAT_JOB
+        )
+
+    # 谓词必须含种子行已 COMPLETED：audit 事件在 handler 开头就发，
+    # 只等 heartbeats()==1 就 stop()，handler 未及提交终态会被
+    # 取消、种子行释放回 pending，与已入队的下一 slot 并存成
+    # 2 条 pending（2026-12-18 全量回归 flaky，节点级复现 2/20）。
+    assert await _drive(
+        sched,
+        lambda: heartbeats() == 1 and heartbeat_completed() == 1,
+        timeout=3.0,
+    )
     # 心跳完成后把下一次按「下一次运行时刻」入队 —— 且只有一条 pending
     pending = heartbeat_pending()
     assert len(pending) == 1
@@ -497,8 +512,14 @@ async def test_heartbeat_job_chains_and_is_dedupe_safe(tmp_path):
     assert len(heartbeat_pending()) == 1
 
     before = heartbeats()
+    completed_before = heartbeat_completed()
     clock.advance(300)
-    assert await _drive(sched, lambda: heartbeats() == before + 1, timeout=3.0)
+    assert await _drive(
+        sched,
+        lambda: heartbeats() == before + 1
+        and heartbeat_completed() == completed_before + 1,
+        timeout=3.0,
+    )
     assert len(heartbeat_pending()) == 1  # 第二次心跳又续上了下一条
     sched.close()
 

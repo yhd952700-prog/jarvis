@@ -8,16 +8,31 @@ on:
 
 jobs:
   test:
-    name: Run Tests
+    # 分片并行（2026-12-18 根因修复，公开仓 run 50256207369）：
+    # 原单 job 串行跑全量 `pytest tests/` + timeout 30min，而套件已约
+    # 14041 个用例（本地 80 批/3 worker 墙钟约 70-80min、批 dur 合计
+    # 11133s 串行等价约 185min），30min 内结构性跑不完 -> job 被
+    # cancelled -> 所有 needs: test 的下游门被 CRITICAL-5 watchdog
+    # 按设计判红级联（security/observability/guardrails/lint/P0）。
+    # watchdog 本身没错，错在串行 job 与真实耗时不匹配。
+    # 现按 nodeid 确定性分 12 片并行（scripts/ci_pytest_shard.py：
+    # 全量收集 -> 排序 -> 连续均衡切分；分片互斥、并集恰为全量，
+    # 每片日志打印 "runs X of Y"，计数之和可核对 = 全量 collect）。
+    # 不删测试、不 deselect、不缩小收集范围。下游 needs: test 等全部
+    # 12 腿，任一腿失败/取消 needs.test.result != success，CRITICAL-5
+    # 级联语义不变。timeout 45min = 单片预期（约 1/12 全量 + 装依赖 +
+    # 全量收集）留足余量后的上限，仍是有界门而非放任。
+    name: Run Tests (shard ${{ matrix.shard }} of 12)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       # 3.12 = 唯一支持版本（pyproject: requires-python >=3.12,<3.13；
       # .python-version / Dockerfile 同为 3.12）。3.11 腿已在 B组第二轮
-      # 移除：不再维护双腿矩阵。
+      # 移除：不再维护双腿矩阵。shard 维与 python-version 正交展开。
       fail-fast: false
       matrix:
         python-version: ['3.12']
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
 
     # 真 redis-server：让 TestRealRedisEndToEnd（real redis）在 CI 上**真正执行**，
     # 不再 skip。TestRedisLuaScriptsActuallyExecute 走 fakeredis(+lupa)，两者互补：
@@ -100,7 +115,10 @@ jobs:
       # type-checked and built in the build job; the staged output
       # (console-next/) is exercised by the console-readability job.
 
+      # 收集完整性门只在 shard 0 跑一次（它自带全量 collect）；其余分片
+      # 的收集错误会在 ci_pytest_shard.py 的全量收集阶段同样硬失败。
       - name: Verify test collection is complete
+        if: matrix.shard == 0
         # Runs BEFORE the unit tests on purpose. A collection-time ImportError
         # aborts the whole pytest session, so the tests below would report a
         # failure that reads like "some tests are red" when in fact thousands
@@ -109,10 +127,10 @@ jobs:
         # any subset run still looked green.
         run: python scripts/verify_test_collection.py
 
-      - name: Run Unit Tests
+      - name: Run Unit Tests (shard ${{ matrix.shard }} of 12)
         run: |
           if [ -d tests/ ]; then
-            python -m pytest tests/ -v --tb=short
+            python scripts/ci_pytest_shard.py --shard ${{ matrix.shard }} --shards 12 tests/
           else
             echo "No tests directory found - skipping"
           fi
@@ -122,6 +140,7 @@ jobs:
       # 就意味着某条门禁契约悄悄停止检查。这里单独跑一遍，直接断言 junitxml
       # 里 skipped == 0，不依赖任何 hook。
       - name: Gate contract tests must not skip
+        if: matrix.shard == 0
         run: |
           python -m pytest -m gate_contract -q --junitxml=gate-contract.junit.xml
           python - <<'PY'
@@ -138,16 +157,19 @@ jobs:
           PY
 
       - name: Verify Code Quality
+        if: matrix.shard == 0
         # flake8 不在 uv.lock 声明面：钉版隔离运行，不污染锁版环境（升级须改
         # 这里并重跑；长期应进 dev 依赖组随 lock 一起锁，见 JOURNAL 方案）。
         run: |
           uv tool run --from "flake8==7.5.0" flake8 src/ --max-line-length=100 --select=E,F,W --ignore=E501,W503
 
       - name: Build Application
+        if: matrix.shard == 0
         run: |
           python -c "from src.ai.providers import get_provider; provider = get_provider(); print(f'Provider initialized: {provider.name}')" 
 
       - name: Archive Artifacts
+        if: matrix.shard == 0
         uses: actions/upload-artifact@v4
         with:
           name: ci-artifacts
@@ -1656,6 +1678,18 @@ jobs:
           echo "path=$BIN" >> "$GITHUB_OUTPUT"
           test -n "$BIN" || { echo "::error ::playwright chromium binary not found"; exit 1; }
 
+
+      # 与 guardrails / guardrails-extended 同一做法：种子脚本的真实登录验证
+      # 与网关登录都写审计事件，而 AuditStore 无 AUDIT_DB_PATH（且无
+      # JARVIS_DATA_DIR）时 fail-closed 拒绝回落到冰封的 HC-01 证据库
+      # audit_store.db——不设则登录 audit_written=false、/v1/ready 503
+      # degraded（本地实测）。把审计库钉到 runner temp，后续种子/网关/
+      # 审计脚本每步继承；正式部署由 docker-compose 显式设，此处不改代码
+      # 的 fail-closed 口径。
+      - name: Pin audit DB to runner temp
+        run: |
+          echo "AUDIT_DB_PATH=$RUNNER_TEMP/jarvis-audit/audit.db" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/jarvis-audit"
 
       - name: Seed ephemeral demo credential + human identity
         # The audit logs into the REAL gateway and walks all 33 authenticated
