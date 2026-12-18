@@ -22,7 +22,7 @@
 --comp-screen-a:#3a3423;--comp-screen-b:#241f13;--comp-danger:#f0a49c;
 --comp-overlay:rgba(255,255,255,.08);--comp-overlay-soft:rgba(255,255,255,.05);
 --comp-overlay-strong:rgba(255,255,255,.09);--comp-line:rgba(255,255,255,.06);
---stream-top:#faf6ea;--modebar-ink:#b8b09a;--err-ink:#c0392b;--note-ink:#7a5fd0;
+--stream-top:#faf6ea;--err-ink:#c0392b;--note-ink:#7a5fd0;
 --conn-neutral:#8a8f98;--conn-testing:#d98a1f;
 --panel-glass:rgba(255,253,247,.94);--panel-glass-soft:rgba(255,253,247,.8);
 --scrim:rgba(38,35,28,.45);--scrim-soft:rgba(38,35,28,.42);
@@ -35,8 +35,8 @@
 *{box-sizing:border-box;margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
 body{background:var(--paper);color:var(--ink)}
 button{cursor:pointer;border:0;background:none;color:inherit;font:inherit}
-.app{display:grid;grid-template-columns:272px 1fr;height:100vh;transition:grid-template-columns var(--dur-slow) var(--ease-out)}
-.app.roster-off{grid-template-columns:0 1fr}.app.roster-off .side{visibility:hidden;overflow:hidden;border-right:0}
+.app{display:grid;grid-template-columns:272px minmax(0,1fr);height:100vh;transition:grid-template-columns var(--dur-slow) var(--ease-out)}
+.app.roster-off{grid-template-columns:0 minmax(0,1fr)}.app.roster-off .side{visibility:hidden;overflow:hidden;border-right:0}
 .app.roster-off .chat-top{padding-left:222px}.app.roster-off .page{padding-left:222px}
 .side-top{display:flex;align-items:center;gap:var(--sp-2);padding:var(--sp-4) var(--sp-4) 0}
 .iconbtn{width:38px;height:38px;border-radius:var(--rd-12);display:grid;place-items:center;color:var(--ink2);flex:none}
@@ -89,9 +89,9 @@ button{cursor:pointer;border:0;background:none;color:inherit;font:inherit}
 .tpl{margin-top:var(--sp-4);text-align:left}.tpl .k{font-size:var(--fs-11);letter-spacing:.12em;color:var(--ink3);font-weight:650;margin-bottom:var(--sp-2)}
 .tpl button{display:block;width:100%;text-align:left;background:var(--paper);border:1px dashed var(--border-strong);border-radius:var(--rd-12);padding:var(--sp-3);margin-bottom:var(--sp-2);font-size:var(--fs-13)}
 .tpl button b{display:block;font-size:var(--fs-13)}.tpl button span{color:var(--ink2);font-size:var(--fs-12)}
-.view{display:none;min-height:0}.view.on{display:block}
-#view-chat.on{display:grid;grid-template-columns:1fr 360px}
-.chat{display:flex;flex-direction:column;min-height:0}
+.view{display:none;min-height:0;min-width:0}.view.on{display:block}
+#view-chat.on{display:grid;grid-template-columns:minmax(0,1fr) 360px}
+.chat{display:flex;flex-direction:column;min-height:0;min-width:0}
 .chat-top{padding:var(--sp-4) var(--sp-5);display:flex;align-items:center;gap:var(--sp-3);border-bottom:1px solid var(--line);background:var(--panel-glass-soft)}
 .pill{display:flex;gap:var(--sp-3);align-items:center}.pill .face{width:42px;height:42px;border-radius:var(--rd-12)}
 .pill b{font-size:var(--fs-17)}.pill span{display:block;font-size:var(--fs-12);color:var(--ink2)}
@@ -170,15 +170,11 @@ time{font-size:var(--fs-11);color:var(--ink3);display:block;margin-top:var(--sp-
 .toast{position:fixed;left:50%;bottom:84px;box-shadow:var(--shadow-float);transform:translateX(-50%) translateY(16px);background:var(--ink);color:var(--on-ink);padding:var(--sp-3) var(--sp-4);border-radius:var(--rd-12);font-size:var(--fs-13);opacity:0;pointer-events:none;transition:opacity var(--dur-slow) var(--ease-out),transform var(--dur-slow) var(--ease-out);z-index:60;max-width:90vw;text-align:center}
 .toast.on{opacity:1;transform:translateX(-50%)}
 /* V-6 动效三档 120/180/240ms+ease-out:hover/菜单/抽屉/弹窗全走令牌 */
-.iconbtn,.nav button,.floatbar button,.chip,.dacts button,.kindcard .acts button,.tpl button,.modebar button,.newbot,.send{transition:background-color var(--dur-fast) var(--ease-out),color var(--dur-fast) var(--ease-out)}
+.iconbtn,.nav button,.floatbar button,.chip,.dacts button,.kindcard .acts button,.tpl button,.newbot,.send{transition:background-color var(--dur-fast) var(--ease-out),color var(--dur-fast) var(--ease-out)}
 .scrim.on .modal{animation:pop var(--dur) var(--ease-out)}
-.modebar{position:fixed;right:16px;bottom:16px;background:var(--ink);border-radius:var(--rd-pill);box-shadow:var(--shadow-float);padding:var(--sp-1);display:flex;z-index:55}
-.modebar button{color:var(--modebar-ink);padding:var(--sp-2) var(--sp-4);border-radius:var(--rd-pill);font-size:var(--fs-13)}
-.modebar button.on{background:var(--surface-selected);color:var(--ink);font-weight:650}
 .phone{display:none}
-body.mobile .app{display:none}body.mobile .modebar{bottom:16px;z-index:40}
-/* T5-2:手机档创建钮底部预留 modebar 高度(52+16+8),不被原型切换钮遮挡 */
-body.mobile .ph-create{margin-bottom:calc(var(--sp-10) + var(--sp-8) + var(--sp-1))}
+body.mobile .app{display:none}
+body.mobile .ph-create{margin-bottom:var(--sp-4)}
 body.mobile .phone{display:flex;flex-direction:column;height:100vh;max-width:430px;margin:0 auto;background:var(--paper);border-left:1px solid var(--line);border-right:1px solid var(--line)}
 .ph-h{display:flex;gap:var(--sp-3);align-items:center;padding:var(--sp-4) var(--sp-4) var(--sp-2)}
 .ph-h img{width:44px;height:44px;border-radius:var(--rd-12);object-fit:cover}
@@ -245,13 +241,13 @@ body.mobile .phone{display:flex;flex-direction:column;height:100vh;max-width:430
 .phone .send{width:44px;height:44px}
 .phone .comp-in input{min-height:44px}
 body.mobile .quick button,.phone .kindcard .acts button{min-height:44px}
-body.mobile .modebar button{min-height:44px}
 body.mobile .tpl button,body.mobile .mh-actions button,body.mobile .avshuffle,body.mobile .empty-state .btn-p{min-height:44px}
 body.mobile details.adv summary{min-height:44px;display:flex;align-items:center}
 /* 手机头像按钮触摸宽:7列时37.4px<44,手机档改5列(390宽实测约55.6px,6列仅45px余量太小且360宽跌破44);桌面7列不动 */
 body.mobile .avgrid{grid-template-columns:repeat(7,1fr)}
 .comp-toggle{display:none}
-@media(max-width:1100px){#view-chat.on{grid-template-columns:1fr}
+@media(max-width:900px){.app{grid-template-columns:216px minmax(0,1fr)}.app.roster-off{grid-template-columns:0 minmax(0,1fr)}}
+@media(max-width:1100px){#view-chat.on{grid-template-columns:minmax(0,1fr)}
  .comp{display:none;position:fixed;right:0;top:0;bottom:0;width:min(380px,92vw);z-index:45;box-shadow:var(--shadow-float);overflow-y:auto}
  .comp.open{display:block}.comp-toggle{display:inline-block}}
 
@@ -359,6 +355,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     <div class="card"><div class="k">本月已用</div><div class="big">—</div><p>未连接模型，无数据</p></div>
     <div class="card"><div class="k">预算软提醒</div><div class="big" id="budgetSoftBig">$20</div><p>超了只弹窗提醒，继续干活不中断</p><label style="display:block;margin-top:10px;font-size:13px">提醒阈值（每月）<select id="budgetSoftSel" onchange="JarvisBudget.setGlobal(this.value)" style="display:block;width:100%;margin-top:6px;min-height:44px"><option value="0">不提醒</option><option value="5">$5</option><option value="10">$10</option><option value="20" selected>$20</option><option value="50">$50</option><option value="100">$100</option></select></label></div></div></div></main>
   <main class="view" id="view-vault"><div class="page"><h2>保险库</h2><p class="sub">登录信息、支付、联系信息与环境密钥。明文只在你显式查看时短暂显示，员工使用须经你批准。</p><div id="vaultWrap"></div></div></main>
+  <main class="view" id="view-apps"><div class="page"><h2>连接应用</h2><p class="sub">外部账号连接与员工授权。未验证绝不显示已连接；员工没勾选就不能用，也看不到 Token。</p><div id="appsWrap"></div></div></main>
   <main class="view" id="view-models"><div class="page"><h2>连接模型</h2><p class="sub">Model Hub 原型面板（D 线规格）：可添加任意供应商与 Endpoint。当前为原型模拟——不发真实请求、不保存 API Key，测试结果不代表已连接；正式版由后端加密保存凭证并真实测试。</p>
     <div class="mh" id="models"></div></div></main>
 </div>
@@ -391,6 +388,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
   <section class="ph-view" id="ph-org"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>组织架构</h2></div><div class="ph-page"><p class="sub">由你创建的员工与汇报关系自动生成。</p><div id="phOrgWrap"></div></div></section>
   <section class="ph-view" id="ph-usage"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>用量与预算</h2></div><div class="ph-page"><p class="sub">还没有真实用量数据——连接模型后显示真实消耗。</p><div id="phUsage"></div></div></section>
   <section class="ph-view" id="ph-vault"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>保险库</h2></div><div class="ph-page"><p class="sub">明文只在显式查看时短暂显示，员工使用须经批准。</p><div id="phVaultWrap"></div></div></section>
+  <section class="ph-view" id="ph-apps"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>连接应用</h2></div><div class="ph-page"><p class="sub">未验证绝不显示已连接；员工没勾选不能用。</p><div id="phAppsWrap"></div></div></section>
   <section class="ph-view" id="ph-models"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>连接模型</h2></div><div class="ph-page"><p class="sub">Model Hub 原型模拟：不发真实请求、不保存 API Key。</p><div class="mh" id="phModels"></div></div></section>
   <div class="ph-scrim" id="phScrim" onclick="toggleDrawer(false)"></div>
   <aside class="ph-drawer" id="phDrawer">
@@ -403,7 +401,6 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 
 <div class="scrim" id="scrim"><div class="modal" id="modal"></div></div>
 <div class="toast" id="toast"></div><div class="notify-stack" id="notifyStack" aria-live="polite"></div>
-<div class="modebar"><button id="mbD" class="on" onclick="setMobile(false)">桌面</button><button id="mbM" onclick="setMobile(true)">手机</button></div>
 
 <script>
 /* JarvisClean 地基（清理版基线重做·第一模块，2026-12-18）
@@ -733,30 +730,47 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     attachments: { liveCapable: true, label: "附件上传" },
     mentions: { liveCapable: true, label: "@提及" },
     sharedThreads: { liveCapable: true, label: "共享话题" },
+    apps: { liveCapable: true, label: "连接应用" },
     vault: { liveCapable: true, label: "保险库" },
     living: { liveCapable: true, label: "Living 状态" }
   };
   var mode = { live: false, reason: "init", standalone: !!window.__JARVIS_STANDALONE__ };
+  // 沙箱/预览环境禁用 serviceWorker 时静默降级：本页从不注册 SW，
+  // 仅防宿主或旧代码的 SW SecurityError 变成未处理弹窗；其他错误不吞。
+  try {
+    window.addEventListener("unhandledrejection", function (ev) {
+      var r = ev && ev.reason;
+      var msg = String((r && (r.message || r.name)) || r || "");
+      if (r && r.name === "SecurityError" && /serviceWorker|service worker|sandbox/i.test(msg)) {
+        ev.preventDefault();
+      }
+    });
+    void (navigator && navigator.serviceWorker);
+  } catch (e) { /* 沙箱禁用 SW：降级为无 SW 运行，不弹错 */ }
 
   function renderModeBadge() {
     try {
       if (!document.body) return;
       document.body.dataset.mode = mode.live ? "live" : "prototype";
       document.body.dataset.jcMode = mode.live ? "live" : "demo";
-      var bar = document.querySelector(".modebar");
-      if (!bar) return;
-      var badge = document.getElementById("jcModeBadge");
-      if (!badge) {
-        badge = document.createElement("span");
-        badge.id = "jcModeBadge";
-        badge.setAttribute("role", "status");
-        badge.style.cssText = "display:inline-flex;align-items:center;padding:0 10px;" +
-          "font-size:12px;font-weight:650;color:var(--modebar-ink);white-space:nowrap";
-        bar.insertBefore(badge, bar.firstChild);
-      }
-      badge.textContent = mode.live ? "真实后端" : "演示模式";
-      badge.title = (mode.live ? "已接真实后端" : "演示/本地数据，未接真实后端") +
-        "（" + mode.reason + (mode.standalone ? " · standalone 单文件" : "") + "）";
+      var hosts = [[".side-h", "jcModeBadge"], [".ph-h", "jcModeBadgeM"]];
+      hosts.forEach(function (pair) {
+        var host = document.querySelector(pair[0]);
+        if (!host) return;
+        var badge = document.getElementById(pair[1]);
+        if (!badge) {
+          badge = document.createElement("span");
+          badge.id = pair[1];
+          badge.setAttribute("role", "status");
+          badge.style.cssText = "display:inline-flex;align-items:center;padding:2px 8px;" +
+            "border-radius:99px;background:var(--surface-chip,#f3ead9);font-size:11px;" +
+            "font-weight:650;color:var(--amber,#a65210);white-space:nowrap;flex:none;margin-top:6px";
+          host.appendChild(badge);
+        }
+        badge.textContent = mode.live ? "真实后端" : "演示模式";
+        badge.title = (mode.live ? "已接真实后端" : "演示/本地数据，未接真实后端") +
+          "（" + mode.reason + (mode.standalone ? " · standalone 单文件" : "") + "）";
+      });
     } catch (e) { /* 徽标失败不阻断页面 */ }
   }
   function setMode(live, reason) {
@@ -1602,6 +1616,63 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
       { method: "POST", body: { length: length || 20 } });
   }
 
+
+  /* ⑬ 连接应用:/v1/connect-apps 多账号面。状态只能由后端真验置位,
+     本层无手动设状态;Key 只进请求体,响应永不回明文。 */
+  function appsSummary(spaceId) {
+    return request("/v1/connect-apps/summary" + (spaceId ? "?space_id=" + encodeURIComponent(spaceId) : ""));
+  }
+  function listAppAccounts() { return request("/v1/connect-apps/accounts"); }
+  function createAppAccount(body, idemKey) {
+    return request("/v1/connect-apps/accounts", { method: "POST", body: body,
+      headers: idemKey ? { "Idempotency-Key": idemKey } : undefined });
+  }
+  function getAppAccount(id) {
+    return request("/v1/connect-apps/accounts/" + encodeURIComponent(id));
+  }
+  function connectAppApiKey(id, apiKey, idemKey) {
+    return request("/v1/connect-apps/accounts/" + encodeURIComponent(id) + "/connect-api-key",
+      { method: "POST", body: { api_key: apiKey },
+        headers: idemKey ? { "Idempotency-Key": idemKey } : undefined });
+  }
+  function startAppOAuth(id, redirectUri) {
+    return request("/v1/connect-apps/accounts/" + encodeURIComponent(id) + "/oauth/start",
+      { method: "POST", body: { redirect_uri: redirectUri } });
+  }
+  function revokeAppAccount(id) {
+    return request("/v1/connect-apps/accounts/" + encodeURIComponent(id) + "/revoke",
+      { method: "POST", body: {} });
+  }
+  function disableAppAccount(id, disabled) {
+    return request("/v1/connect-apps/accounts/" + encodeURIComponent(id) + "/disable",
+      { method: "POST", body: { disabled: !!disabled } });
+  }
+  function putAppSpaceGrant(id, body) {
+    return request("/v1/connect-apps/accounts/" + encodeURIComponent(id) + "/space-grants",
+      { method: "PUT", body: body });
+  }
+  function putAppToolGrant(id, body) {
+    return request("/v1/connect-apps/accounts/" + encodeURIComponent(id) + "/tool-grants",
+      { method: "PUT", body: body });
+  }
+  function authorizeApp(id, body) {
+    return request("/v1/connect-apps/accounts/" + encodeURIComponent(id) + "/authorize",
+      { method: "POST", body: body });
+  }
+  function healthCheckApp(id) {
+    return request("/v1/connect-apps/accounts/" + encodeURIComponent(id) + "/health-check",
+      { method: "POST", body: {} });
+  }
+  function listAppExceptions() { return request("/v1/connect-apps/exceptions"); }
+  function ackAppException(id) {
+    return request("/v1/connect-apps/exceptions/" + encodeURIComponent(id) + "/ack",
+      { method: "POST", body: {} });
+  }
+  function resolveAppException(id) {
+    return request("/v1/connect-apps/exceptions/" + encodeURIComponent(id) + "/resolve",
+      { method: "POST", body: {} });
+  }
+
   window.JarvisAdapter = {
     live: live,
     standalone: standalone,
@@ -1652,7 +1723,15 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     listVaultEntries: listVaultEntries, createVaultEntry: createVaultEntry,
     getVaultEntry: getVaultEntry, updateVaultEntry: updateVaultEntry,
     deleteVaultEntry: deleteVaultEntry, requestVaultUse: requestVaultUse,
-    generateVaultPassword: generateVaultPassword
+    generateVaultPassword: generateVaultPassword,
+    appsSummary: appsSummary, listAppAccounts: listAppAccounts,
+    createAppAccount: createAppAccount, getAppAccount: getAppAccount,
+    connectAppApiKey: connectAppApiKey, startAppOAuth: startAppOAuth,
+    revokeAppAccount: revokeAppAccount, disableAppAccount: disableAppAccount,
+    putAppSpaceGrant: putAppSpaceGrant, putAppToolGrant: putAppToolGrant,
+    authorizeApp: authorizeApp, healthCheckApp: healthCheckApp,
+    listAppExceptions: listAppExceptions, ackAppException: ackAppException,
+    resolveAppException: resolveAppException
   };
 })();
 
@@ -1762,7 +1841,7 @@ function renderAll(){
  saveSoon();
 }
 function phShow(v){phView=v;toggleDrawer(false);document.querySelectorAll(".ph-view").forEach(x=>x.classList.toggle("on",x.id==="ph-"+v||(v==="chat"&&x.id==="ph-chat")));
- navHTML($("#phNav"),true);renderPhone();if(v==="vault"&&window.JarvisVault)JarvisVault.open()}
+ navHTML($("#phNav"),true);renderPhone();if(v==="vault"&&window.JarvisVault)JarvisVault.open();if(v==="apps"&&window.JarvisApps)JarvisApps.open()}
 function renderPhone(){const n=state.employees.length;
  $("#phUsage").innerHTML=`<div class="empty-state"><img loading="lazy" decoding="async" src="${EGG}" alt="贾维斯"><h3>还没有真实用量数据</h3><p>连接模型并开始工作后，这里显示真实消耗，不放假数字。</p><button class="btn-p" onclick="phShow('models')">去连接模型</button></div><div class="cards" style="grid-template-columns:1fr"><div class="card"><div class="k">你的 AI 员工</div><div class="big">${n} 位</div><p>由你亲自创建</p></div><div class="card"><div class="k">本月已用</div><div class="big">—</div><p>未连接模型，无数据</p></div><div class="card"><div class="k">预算软提醒</div><div class="big">${window.JarvisBudget?JarvisBudget.globalLabel():"$20"}</div><p>超了只弹窗提醒，继续干活不中断</p><label style="display:block;margin-top:10px;font-size:13px">提醒阈值（每月）<select onchange="JarvisBudget.setGlobal(this.value)" style="display:block;width:100%;margin-top:6px;min-height:44px">${window.JarvisBudget?JarvisBudget.optionsHTML():"<option value=\"20\" selected>$20</option>"}</select></label></div></div>`;
  if(typeof phView!=="undefined"&&phView==="models")renderModels();
@@ -1858,7 +1937,8 @@ const NAV=[["chat","聊天",'<path d="M21 12a8 8 0 0 1-8 8H4l2-3a8 8 0 1 1 15-5z
 ["org","组织架构",'<circle cx="12" cy="5" r="2.6"/><circle cx="5" cy="19" r="2.6"/><circle cx="19" cy="19" r="2.6"/><path d="M12 8v4m0 0-6 4m6-4 6 4"/>'],
 ["usage","用量预算",'<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>'],
 ["models","连接模型",'<path d="M12 3l1.8 4.6L18 9l-4.2 1.4L12 15l-1.8-4.6L6 9l4.2-1.4z"/>'],
-["vault","保险库",'<rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>']];
+["vault","保险库",'<rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>'],
+["apps","连接应用",'<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>']];
 function navHTML(el,mobile){const cur=mobile?(phView==="detail"?"chat":phView):view;
  el.innerHTML=NAV.map(n=>`<button data-v="${n[0]}" class="${n[0]===cur?"on":""}" onclick="${mobile?`phShow('${n[0]}')`:`show('${n[0]}')`}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">${n[2]}</svg>${n[1]}</button>`).join("")}
 function toggleMenu(force){const m=$("#menuPop");const on=force!==undefined?force:!m.classList.contains("on");m.classList.toggle("on",on)}
@@ -1866,7 +1946,7 @@ function toggleRoster(collapse){document.querySelector(".app").classList.toggle(
 function toggleDrawer(open){$("#phDrawer").classList.toggle("on",!!open);$("#phScrim").classList.toggle("on",!!open)}
 document.addEventListener("click",e=>{const m=$("#menuPop");if(m.classList.contains("on")&&!m.contains(e.target)&&!e.target.closest("#menuBtn")&&!e.target.closest("#floatBar"))toggleMenu(false)});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"){toggleMenu(false);toggleDrawer(false)}});
-function show(v){view=v;toggleMenu(false);document.querySelectorAll(".view").forEach(x=>x.classList.toggle("on",x.id==="view-"+v));navHTML($("#nav"));navHTML($("#phNav"),true);if(v==="org")renderOrg();if(v==="vault"&&window.JarvisVault)JarvisVault.open()}
+function show(v){view=v;toggleMenu(false);document.querySelectorAll(".view").forEach(x=>x.classList.toggle("on",x.id==="view-"+v));navHTML($("#nav"));navHTML($("#phNav"),true);if(v==="org")renderOrg();if(v==="vault"&&window.JarvisVault)JarvisVault.open();if(v==="apps"&&window.JarvisApps)JarvisApps.open()}
 /* D 线 Model Hub 连接面板并入 UI8（原型模拟档）：
    连接状态机对齐 D 线规格 not_connected→testing→connected/failed（+disabled），
    但原型绝不置 connected：形状校验通过只置 simulated_prototype 并明示未真实连接。
@@ -1996,7 +2076,7 @@ function removeProvider(id){if(typeof LIVE!=="undefined"&&LIVE){
  providers=providers.filter(x=>x.provider_id!==id);saveProviders();renderModels();toast("供应商已删除（原型数据）")}
 function notifyBot(e,event,text){if(!(e.notifyEvents||["completed","blocked","awaiting_approval"]).includes(event))return;const stack=$("#notifyStack");if(!stack)return;const card=document.createElement("div");card.className="notify-card";card.innerHTML=avatarIMG(e)+`<div><b>${esc(e.name)}</b><p>${esc(text)}</p><button class="nbtn" type="button">查看</button></div><button class="nx" type="button" aria-label="关闭通知">×</button>`;card.querySelector(".nx").onclick=()=>card.remove();card.querySelector(".nbtn").onclick=()=>{sel=e.id;show("chat");if(document.body.classList.contains("mobile"))phShow("detail");renderAll();card.remove()};stack.appendChild(card);setTimeout(()=>{if(card.parentNode)card.remove()},12000)}
 function toast(t){const el=$("#toast");el.textContent=t;el.classList.add("on");clearTimeout(el._t);el._t=setTimeout(()=>el.classList.remove("on"),2600)}
-function setMobile(m){document.body.classList.toggle("mobile",m);$("#mbD").classList.toggle("on",!m);$("#mbM").classList.toggle("on",m);renderAll()}
+function setMobile(m){if(document.body.classList.contains("mobile")===!!m&&window.__jcMobileInit)return;window.__jcMobileInit=true;document.body.classList.toggle("mobile",!!m);renderAll()}
 function closeModal(){$("#scrim").classList.remove("on");draft=null;editing=null}
 $("#scrim").addEventListener("click",e=>{if(e.target.id==="scrim")closeModal()});
 const PERSONALITY_TAGS=["沉稳","活泼","严谨","幽默","温柔","果断","好奇","耐心"];
@@ -2215,12 +2295,12 @@ async function liveSend(t){const agentId=sel;const e0=agentId==="jarvis"?null:em
  liveSending[agentId]=false;liveHistLoaded[agentId]=true;renderAll()}
 migrateAvatars();navHTML($("#nav"));navHTML($("#phNav"),true);renderAll();
 /* T5-1:真手机首载自动进手机档(≤640px),桌面手动切换不变 */
-if(matchMedia("(max-width:640px)").matches)setMobile(true);
+var __jcMq=matchMedia("(max-width:640px)");setMobile(__jcMq.matches);if(__jcMq.addEventListener)__jcMq.addEventListener("change",function(e){setMobile(e.matches)});else if(__jcMq.addListener)__jcMq.addListener(function(e){setMobile(e.matches)});
 if(LIVE)liveBoot();
 </script><style id="walkfix-css">
 /* walkthrough fix 2026-12-16: preview comp card, compact create, onboarding, attach */
-#view-chat.on{grid-template-columns:1fr 300px}
-body.comp-expanded #view-chat.on{grid-template-columns:1fr 380px}
+#view-chat.on{grid-template-columns:minmax(0,1fr) 300px}
+body.comp-expanded #view-chat.on{grid-template-columns:minmax(0,1fr) 380px}
 .comp{padding:var(--sp-4);gap:var(--sp-3)}
 .comp .screen{aspect-ratio:auto;padding:var(--sp-3);cursor:pointer}
 .comp .screen img,.comp .screen .bigav{width:52px;height:52px;margin:0 auto var(--sp-1)}
@@ -2252,7 +2332,7 @@ body.comp-expanded #view-chat.on{grid-template-columns:1fr 380px}
 .modal-foot .btn-p{flex:1 1 auto;min-width:0;width:auto;position:static;box-shadow:none;white-space:nowrap;margin-top:0}
 .modal-foot .btn-g{flex:0 0 auto;width:auto;min-height:48px;padding:0 var(--sp-4);white-space:nowrap}
 body.mobile .modal{max-height:96dvh}
-body.mobile .ph-comp-in,body.mobile .comp-in{margin-bottom:64px}
+body.mobile .ph-comp-in,body.mobile .comp-in{margin-bottom:0}
 .mh-oneline{color:var(--ink2);font-size:var(--fs-13);margin:0 0 var(--sp-3)}
 
 .comp{padding-bottom:84px}
@@ -3188,16 +3268,16 @@ window.jcHandoffShared=function(toBot){
   .catch(function(e){toast("交接失败："+JarvisAdapter.errorText(e))});
 };
 function jcMountTools(){
- [["#view-chat","jcChatTools"],["#ph-detail","jcChatToolsM"]].forEach(function(pair){
-  var host=document.querySelector(pair[0]);if(!host||document.getElementById(pair[1]))return;
-  var bar=document.createElement("div");bar.id=pair[1];
+ [["#view-chat .chat",".chat-top","jcChatTools"],["#ph-detail",".ph-chat-top","jcChatToolsM"]].forEach(function(pair){
+  var host=document.querySelector(pair[0]);if(!host||document.getElementById(pair[2]))return;
+  var bar=document.createElement("div");bar.id=pair[2];
   bar.style.cssText="display:flex;gap:6px;flex-wrap:wrap;padding:6px 12px";
   bar.innerHTML='<button type="button" onclick="jcOpenSessions()">会话</button>'+
    '<button type="button" onclick="jcOpenSearch()">搜索消息</button>'+
    '<button type="button" onclick="jcExportChat(\'\')">导出</button>'+
    '<button type="button" onclick="jcOpenShared()">共享话题</button>'+
    '<span style="font-size:12px;opacity:.75">'+(chatLive()?"真实后端":"演示")+'</span>';
-  host.insertBefore(bar,host.firstChild);});
+  var anchor=host.querySelector(pair[1]);if(anchor&&anchor.nextSibling)host.insertBefore(bar,anchor.nextSibling);else host.appendChild(bar);});
 }
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",jcMountTools);
 else jcMountTools();
@@ -3668,6 +3748,271 @@ document.addEventListener("input",function(ev){
 var api={open:function(){render();load()},render:render};
 window.JarvisVault=api;
 if(window.JarvisClean&&JarvisClean.register)JarvisClean.register("vault",api);
+})();
+</script>
+
+<script>
+/* 模块8 连接应用(清理版基线):命名空间隔离,无重复ID(弹窗单例,列表用class),
+   无同名全局覆盖,无DOM观察器。真源=/v1/connect-apps 多账号面;
+   connected 须 verified=true 才显已连接,其余未验证如实标注;
+   Drive 按 Hughes 裁定先不连,不给连接入口;Key write-only 清输入不落本地。 */
+(function(){
+"use strict";
+var CATALOG=[["github","GitHub","oauth"],["gmail","Gmail","oauth"],
+ ["google-drive","Google Drive","drive"],["notion","Notion","key"],
+ ["slack","Slack","key"],["wordpress","WordPress","key"],
+ ["telegram","Telegram","key"],["whatsapp","WhatsApp","key"],["x","X","oauth"]];
+var STATUS={not_connected:"未连接",pending_authorization:"待授权",
+ saved_unverified:"已保存待验证",connected:"已连接（已验证）",
+ degraded:"异常降级",expired:"已过期",invalid:"凭证无效",
+ revoked:"已撤销",disabled:"已停用",
+ configured_unverified:"已配置未验证",enabled_unverified:"已启用未验证"};
+var st={accounts:[],summary:null,exceptions:[],companies:[],q:"",filter:"all",err:"",loaded:false,demo:[],demoExc:[]};
+function live(){return !!(window.JarvisAdapter&&JarvisAdapter.live)}
+function esc(x){return String(x==null?"":x).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+function emps(){try{return (typeof state!=="undefined"&&state.employees)||[]}catch(e){return[]}}
+function comps(){if(live())return st.companies;
+ try{return JSON.parse(localStorage.getItem("jarvis-companies-v1")||"[]")}catch(e){return[]}}
+function statusOf(a){
+ if(a.status==="connected"&&a.verified!==true)return "saved_unverified";
+ return STATUS[a.status]?a.status:"saved_unverified";
+}
+function statusLabel(a){var k=statusOf(a);return STATUS[k]||"未验证"}
+function isDrive(a){return a.service_id==="google-drive"}
+function badge(){return '<span class="chip" aria-label="连接应用模式">'+(live()?"真接后端":"演示 · 不保存凭据")+"</span>"}
+function acctHTML(a){
+ var k=statusOf(a);
+ var space=a.space_id?"已绑空间":"未绑空间（未隔离）";
+ var h='<div class="card" data-apps-acct="'+esc(a.account_id)+'"><div style="display:flex;gap:var(--sp-3);align-items:center;flex-wrap:wrap"><b style="flex:1">'+esc(a.display_name||a.service_id)+(a.label?" · "+esc(a.label):"")+'</b>'
+ +'<span class="chip" data-apps-status="'+esc(k)+'">'+esc(statusLabel(a))+'</span><span class="chip">'+esc(space)+'</span></div>'
+ +'<p>'+(a.has_credential?"凭据已保存（后端加密，员工看不到 Token）":"尚无凭据")+(a.upstream_verifiable===false?" · 此服务无上游验证，保存后仍是待验证":"")+'</p>';
+ if(isDrive(a))h+='<p>按裁定先不连 Drive；接通前置：OAuth Client ID/Secret 与测试账号授权。</p>';
+ h+='<div style="display:flex;gap:8px;flex-wrap:wrap">'
+ +'<button class="chip" data-apps-act="detail" data-appsid="'+esc(a.account_id)+'">详情与授权</button>';
+ if(!isDrive(a)&&k!=="revoked"){
+  h+='<button class="chip" data-apps-act="key" data-appsid="'+esc(a.account_id)+'">连接 Key</button>'
+  +'<button class="chip" data-apps-act="oauth" data-appsid="'+esc(a.account_id)+'">OAuth 授权</button>';
+ }
+ if(k!=="revoked")h+='<button class="chip" data-apps-act="health" data-appsid="'+esc(a.account_id)+'">健康检查</button>';
+ if(k==="disabled")h+='<button class="chip" data-apps-act="enable" data-appsid="'+esc(a.account_id)+'">恢复</button>';
+ else if(["connected","degraded","saved_unverified"].indexOf(k)>=0)h+='<button class="chip" data-apps-act="disable" data-appsid="'+esc(a.account_id)+'">停用</button>';
+ if(k!=="revoked")h+='<button class="chip" data-apps-act="revoke" data-appsid="'+esc(a.account_id)+'">撤销</button>';
+ return h+"</div></div>";
+}
+function html(){
+ var list=live()?st.accounts:st.demo;
+ var shown=list.filter(function(a){
+  if(st.filter!=="all"&&statusOf(a)!==st.filter)return false;
+  if(st.q&&((a.display_name||"")+(a.service_id||"")+(a.label||"")).toLowerCase().indexOf(st.q.toLowerCase())<0)return false;
+  return true});
+ var conn=list.filter(function(a){return statusOf(a)==="connected"}).length;
+ var attn=live()&&st.summary?(st.summary.needs_attention||0):list.filter(function(a){return["degraded","expired","invalid","pending_authorization"].indexOf(statusOf(a))>=0}).length;
+ var h='<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">'+badge()
+ +'<span class="chip">账号 '+list.length+'</span><span class="chip">已连接（已验证） '+conn+'</span>'
+ +'<span class="chip">需要处理 '+attn+'</span>'
+ +'<button class="btn-p" data-apps-act="add">＋ 添加账号</button></div>';
+ if(st.err)h+='<p role="alert">'+esc(st.err)+'</p>';
+ h+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><input class="jc-apps-q" type="search" placeholder="搜索应用" value="'+esc(st.q)+'" aria-label="搜索应用">'
+ +'<select class="jc-apps-filter" aria-label="按状态筛选"><option value="all">全部状态</option>'
+ +Object.keys(STATUS).map(function(k){return '<option value="'+k+'"'+(st.filter===k?" selected":"")+'>'+STATUS[k]+'</option>'}).join("")
+ +'</select></div>';
+ h+='<div class="card"><b>可连接目录</b><p>'+CATALOG.map(function(c){
+   var has=list.some(function(a){return a.service_id===c[0]});
+   return esc(c[1])+(c[2]==="drive"?"（未连接 · 先不连）":has?"（已有账号）":"（未连接）");
+  }).join(" · ")+'</p><p>目录外服务可添加自定义账号，保存后为待验证，不冒充接通。</p></div>';
+ if(!shown.length)h+='<div class="empty-state"><h3>还没有连接账号</h3><p>添加账号后用 Key 或 OAuth 连接；真验通过才显示已连接。</p></div>';
+ else h+='<div class="cards">'+shown.map(acctHTML).join("")+"</div>";
+ var exc=live()?st.exceptions:st.demoExc;
+ if(exc.length)h+='<h3>异常中心</h3><div class="cards">'+exc.map(function(e){
+   return '<div class="card"><b>'+esc(e.service_id||e.kind||"异常")+'</b><p>'+esc(e.detail||e.message||e.status||"")+'</p>'
+   +'<div style="display:flex;gap:8px"><button class="chip" data-apps-act="exc-ack" data-appsid="'+esc(e.incident_id||e.id)+'">确认</button>'
+   +'<button class="chip" data-apps-act="exc-resolve" data-appsid="'+esc(e.incident_id||e.id)+'">关闭</button></div></div>'}).join("")+"</div>";
+ return h;
+}
+function render(){["appsWrap","phAppsWrap"].forEach(function(id){var el=document.getElementById(id);if(el)el.innerHTML=html()})}
+function load(){
+ if(!live()){render();return}
+ Promise.all([JarvisAdapter.listAppAccounts(),JarvisAdapter.appsSummary(),JarvisAdapter.listAppExceptions(),JarvisAdapter.listCompanies().catch(function(){return[]})])
+ .then(function(r){
+  st.accounts=(r[0]&&r[0].accounts)||[];st.summary=r[1]||null;
+  st.exceptions=(r[2]&&r[2].open_incidents)||[];st.companies=r[3]||[];st.err="";st.loaded=true;render();
+ }).catch(function(e){st.err="加载失败："+JarvisAdapter.errorText(e);render()});
+}
+function modal(htmlStr){var m=document.getElementById("modal"),sc=document.getElementById("scrim");
+ if(m){m.innerHTML=htmlStr;m.classList.add("on")}if(sc)sc.classList.add("on")}
+function closeAppsModal(){var m=document.getElementById("modal"),sc=document.getElementById("scrim");
+ if(m){m.innerHTML="";m.classList.remove("on")}if(sc)sc.classList.remove("on")}
+function errIn(e){var el=document.querySelector('#modal [role="alert"]');if(el)el.textContent=JarvisAdapter.errorText(e)}
+function find(id){return (live()?st.accounts:st.demo).filter(function(a){return a.account_id===id})[0]}
+function idem(){return "apps-"+Date.now()+"-"+Math.random().toString(36).slice(2,10)}
+function addForm(){
+ var opts=CATALOG.filter(function(c){return c[2]!=="drive"}).map(function(c){
+  return '<option value="'+c[0]+'">'+c[1]+'</option>'}).join("");
+ var spaces=comps().filter(function(c){return c.spaceId}).map(function(c){
+  return '<option value="'+esc(c.spaceId)+'">'+esc(c.name)+'</option>'}).join("");
+ modal('<h3>添加连接账号</h3><p>'+(live()?"账号先建为未连接，连接真验通过才显示已连接。":"演示模式只留内存账号，不保存凭据。")+' Google Drive 按裁定先不连，不在此添加。</p>'
+ +'<label>服务</label><select id="jcAppsService">'+opts+'<option value="__custom">自定义服务…</option></select>'
+ +'<label>自定义服务 ID（选自定义时填）</label><input id="jcAppsCustom" type="text" placeholder="例如 my-service">'
+ +'<label>账号备注名</label><input id="jcAppsLabel" type="text" placeholder="例如 公司主账号">'
+ +'<label>绑定空间（可选）</label><select id="jcAppsSpace"><option value="">不绑（未隔离）</option>'+spaces+'</select>'
+ +'<p id="jcAppsErrAdd" role="alert"></p><div class="acts" style="display:flex;gap:8px">'
+ +'<button class="chip" data-apps-act="cancel">取消</button>'
+ +'<button class="btn-p" data-apps-act="add-save">添加</button></div>');
+}
+function addSave(){
+ var svc=document.getElementById("jcAppsService").value;
+ if(svc==="__custom")svc=(document.getElementById("jcAppsCustom").value||"").trim();
+ var label=(document.getElementById("jcAppsLabel").value||"").trim();
+ var space=document.getElementById("jcAppsSpace").value;
+ if(!svc){document.querySelector('#modal [role="alert"]').textContent="请填服务 ID";return}
+ if(svc==="google-drive"){document.querySelector('#modal [role="alert"]').textContent="Drive 按裁定先不连";return}
+ if(!live()){
+  st.demo.push({account_id:"demo-"+idem(),service_id:svc,display_name:svc,label:label,
+   status:"not_connected",verified:false,has_credential:false,space_id:space||null,
+   upstream_verifiable:false,space_grants:[],tool_grants:[]});
+  closeAppsModal();render();if(window.toast)toast("演示账号已添加（未连接）");return;
+ }
+ var body={service_id:svc};if(label)body.label=label;if(space)body.space_id=space;
+ JarvisAdapter.createAppAccount(body,idem()).then(function(){
+  closeAppsModal();load();if(window.toast)toast("账号已添加，尚未连接");
+ }).catch(errIn);
+}
+function keyForm(id){
+ var a=find(id);if(!a)return;
+ modal('<h3>连接 Key · '+esc(a.display_name||a.service_id)+'</h3>'
+ +'<p>Key 只进后端加密存储，输入后立即清空，员工看不到。真验通过才显示已连接，无法确认显示已保存待验证。</p>'
+ +'<label>API Key</label><input id="jcAppsKey" type="password" autocomplete="off">'
+ +'<p id="jcAppsErrKey" role="alert"></p><div class="acts" style="display:flex;gap:8px">'
+ +'<button class="chip" data-apps-act="cancel">取消</button>'
+ +'<button class="btn-p" data-apps-act="key-save" data-appsid="'+esc(id)+'">连接</button></div>');
+}
+function keySave(id){
+ var el=document.getElementById("jcAppsKey");var key=el?el.value:"";
+ if(el)el.value="";
+ if(!key){document.querySelector('#modal [role="alert"]').textContent="请填 Key";return}
+ if(!live()){
+  var a=find(id);if(a){a.status="saved_unverified";a.verified=false;a.has_credential=true}
+  closeAppsModal();render();if(window.toast)toast("演示：已保存待验证，未真实连接");return;
+ }
+ JarvisAdapter.connectAppApiKey(id,key,idem()).then(function(r){
+  closeAppsModal();load();
+  if(window.toast)toast(r&&r.status==="connected"&&r.verified===true?"已连接（真验通过）":"已保存待验证，未显示已连接");
+ }).catch(errIn);
+}
+function detail(id){
+ var show=function(a){
+  var sg=(a.space_grants||[]).map(function(g){return '<p>空间 '+esc(g.space_id)+' · 上限 '+esc(g.max_access)+(g.enabled?"":" · 已停用")+'</p>'}).join("")||"<p>暂无空间授权</p>";
+  var tg=(a.tool_grants||[]).map(function(g){
+   var e=emps().filter(function(x){return x.id===g.agent_id})[0];
+   return '<p>'+esc(e?e.name:g.agent_id)+' · 工具 '+esc(g.tool_id)+' · '+esc(g.access)+' · '+esc(g.policy)+'</p>'}).join("")||"<p>暂无员工授权（没勾选的员工不能用）</p>";
+  var empOpts=emps().map(function(e){return '<option value="'+esc(e.id)+'">'+esc(e.name)+'</option>'}).join("");
+  var spaceOpts=comps().filter(function(c){return c.spaceId}).map(function(c){
+   return '<option value="'+esc(c.spaceId)+'">'+esc(c.name)+'</option>'}).join("");
+  modal('<h3>'+esc(a.display_name||a.service_id)+' · 详情与授权</h3>'
+  +'<p>状态：'+esc(statusLabel(a))+'。三级权限默认拒绝：账号状态、空间上限、员工勾选任一不过都不能用；员工看不到 Token。</p>'
+  +'<h4>空间授权（第二级上限）</h4>'+sg
+  +(spaceOpts?'<label>空间</label><select id="jcAppsGSpace">'+spaceOpts+'</select>'
+    +'<label>上限</label><select id="jcAppsGMax"><option value="read">只读</option><option value="write">可写</option><option value="none">禁止</option></select>'
+    +'<button class="chip" data-apps-act="grant-space" data-appsid="'+esc(id)+'">保存空间授权</button>':"<p>先建空间再授权。</p>")
+  +'<h4>员工授权（第三级勾选）</h4>'+tg
+  +(empOpts?'<label>员工</label><select id="jcAppsGEmp">'+empOpts+'</select>'
+    +'<label>工具 ID（* 为全部）</label><input id="jcAppsGTool" type="text" value="*">'
+    +'<label>读写</label><select id="jcAppsGAccess"><option value="read">只读</option><option value="write">可写</option></select>'
+    +'<label>策略</label><select id="jcAppsGPolicy"><option value="allow">允许</option><option value="ask_each_time">每次询问你</option><option value="read_only">只读</option><option value="deny">禁止</option></select>'
+    +'<button class="chip" data-apps-act="grant-tool" data-appsid="'+esc(id)+'">保存员工授权</button>'
+    +'<h4>试一下能不能用</h4><label>员工</label><select id="jcAppsAEmp">'+empOpts+'</select>'
+    +'<label>操作</label><select id="jcAppsAOp"><option value="read">读</option><option value="write">写</option></select>'
+    +'<button class="chip" data-apps-act="authorize" data-appsid="'+esc(id)+'">裁定</button>'
+    +'<p id="jcAppsAuthResult"></p>':"<p>先创建员工再勾选授权。</p>")
+  +'<p id="jcAppsErrDetail" role="alert"></p><div class="acts"><button class="chip" data-apps-act="cancel">关闭</button></div>');
+ };
+ if(!live()){var a=find(id);if(a)show(a);return}
+ JarvisAdapter.getAppAccount(id).then(show).catch(function(e){
+  if(window.toast)toast("详情加载失败："+JarvisAdapter.errorText(e))});
+}
+document.addEventListener("click",function(ev){
+ var b=ev.target.closest&&ev.target.closest("[data-apps-act]");if(!b)return;
+ var act=b.getAttribute("data-apps-act"),id=b.getAttribute("data-appsid");
+ if(act==="add")addForm();
+ else if(act==="add-save")addSave();
+ else if(act==="cancel")closeAppsModal();
+ else if(act==="key")keyForm(id);
+ else if(act==="key-save")keySave(id);
+ else if(act==="detail")detail(id);
+ else if(act==="oauth"){
+  if(!live()){if(window.toast)toast("演示模式：未发起真实授权");return}
+  JarvisAdapter.startAppOAuth(id,location.origin+location.pathname).then(function(r){
+   if(r&&r.authorize_url){window.open(r.authorize_url,"_blank");if(window.toast)toast("已打开官方授权页，完成后回来刷新")}
+   else if(window.toast)toast("授权未发起：后端未返回授权地址");
+   load();
+  }).catch(function(e){if(window.toast)toast("授权发起失败："+JarvisAdapter.errorText(e))});
+ }
+ else if(act==="health"){
+  if(!live()){if(window.toast)toast("演示模式：本地检查，未真实连接");return}
+  JarvisAdapter.healthCheckApp(id).then(function(r){
+   load();var h=r&&r.health;
+   if(window.toast)toast(h&&h.upstream_checked?"健康检查完成（已查上游）":"健康检查完成（仅本地，未升格已连接）");
+  }).catch(function(e){if(window.toast)toast("健康检查失败："+JarvisAdapter.errorText(e))});
+ }
+ else if(act==="disable"||act==="enable"){
+  var dis=act==="disable";
+  if(!live()){var a=find(id);if(a)a.status=dis?"disabled":"saved_unverified";render();return}
+  JarvisAdapter.disableAppAccount(id,dis).then(load)
+   .catch(function(e){if(window.toast)toast("操作失败："+JarvisAdapter.errorText(e))});
+ }
+ else if(act==="revoke"){
+  var a2=find(id);
+  modal('<h3>撤销连接</h3><p>确定撤销「'+esc(a2?(a2.display_name||a2.service_id):"")+'」？凭据删除，旧 Key 不能重连，员工立即不能用。</p>'
+  +'<p id="jcAppsErrRevoke" role="alert"></p><div class="acts" style="display:flex;gap:8px">'
+  +'<button class="chip" data-apps-act="cancel">取消</button>'
+  +'<button class="btn-p" data-apps-act="revoke-confirm" data-appsid="'+esc(id)+'">确认撤销</button></div>');
+ }
+ else if(act==="revoke-confirm"){
+  if(!live()){var a3=find(id);if(a3){a3.status="revoked";a3.has_credential=false}closeAppsModal();render();return}
+  JarvisAdapter.revokeAppAccount(id).then(function(){closeAppsModal();load()}).catch(errIn);
+ }
+ else if(act==="grant-space"){
+  var body={space_id:document.getElementById("jcAppsGSpace").value,
+   max_access:document.getElementById("jcAppsGMax").value,enabled:true};
+  if(!live()){var a4=find(id);if(a4){a4.space_grants=a4.space_grants||[];a4.space_grants.push(body)}detail(id);return}
+  JarvisAdapter.putAppSpaceGrant(id,body).then(function(){detail(id);load()}).catch(errIn);
+ }
+ else if(act==="grant-tool"){
+  var body2={agent_id:document.getElementById("jcAppsGEmp").value,
+   tool_id:(document.getElementById("jcAppsGTool").value||"*").trim()||"*",
+   access:document.getElementById("jcAppsGAccess").value,
+   policy:document.getElementById("jcAppsGPolicy").value};
+  if(!live()){var a5=find(id);if(a5){a5.tool_grants=a5.tool_grants||[];a5.tool_grants.push(body2)}detail(id);return}
+  JarvisAdapter.putAppToolGrant(id,body2).then(function(){detail(id)}).catch(errIn);
+ }
+ else if(act==="authorize"){
+  var agent=document.getElementById("jcAppsAEmp").value;
+  var op=document.getElementById("jcAppsAOp").value;
+  var out=document.getElementById("jcAppsAuthResult");
+  if(!live()){
+   var a6=find(id);var ok=a6&&statusOf(a6)==="connected"&&(a6.tool_grants||[]).some(function(g){return g.agent_id===agent});
+   if(out)out.textContent=ok?"演示裁定：可用":"演示裁定：不能用（未真验连接或未勾选，默认拒绝）";
+   return;
+  }
+  JarvisAdapter.authorizeApp(id,{agent_id:agent,tool_id:"*",operation:op}).then(function(r){
+   if(out)out.textContent=r&&r.allowed?"裁定：可用":("裁定：不能用"+(r&&r.reason?"（"+r.reason+"）":"")+(r&&r.requires_approval?"，需你批准":""));
+  }).catch(errIn);
+ }
+ else if(act==="exc-ack"||act==="exc-resolve"){
+  if(!live()){st.demoExc=st.demoExc.filter(function(e){return (e.incident_id||e.id)!==id});render();return}
+  (act==="exc-ack"?JarvisAdapter.ackAppException(id):JarvisAdapter.resolveAppException(id))
+   .then(load).catch(function(e){if(window.toast)toast("操作失败："+JarvisAdapter.errorText(e))});
+ }
+});
+document.addEventListener("input",function(ev){
+ if(ev.target&&ev.target.classList&&ev.target.classList.contains("jc-apps-q")){
+  st.q=ev.target.value;clearTimeout(st._qt);st._qt=setTimeout(render,250)}});
+document.addEventListener("change",function(ev){
+ if(ev.target&&ev.target.classList&&ev.target.classList.contains("jc-apps-filter")){
+  st.filter=ev.target.value;render()}});
+var api={open:function(){render();load()},render:render};
+window.JarvisApps=api;
+if(window.JarvisClean&&JarvisClean.register)JarvisClean.register("apps",api);
 })();
 </script>
 </body></html>

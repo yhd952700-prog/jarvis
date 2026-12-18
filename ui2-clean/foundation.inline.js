@@ -325,30 +325,47 @@
     attachments: { liveCapable: true, label: "附件上传" },
     mentions: { liveCapable: true, label: "@提及" },
     sharedThreads: { liveCapable: true, label: "共享话题" },
+    apps: { liveCapable: true, label: "连接应用" },
     vault: { liveCapable: true, label: "保险库" },
     living: { liveCapable: true, label: "Living 状态" }
   };
   var mode = { live: false, reason: "init", standalone: !!window.__JARVIS_STANDALONE__ };
+  // 沙箱/预览环境禁用 serviceWorker 时静默降级：本页从不注册 SW，
+  // 仅防宿主或旧代码的 SW SecurityError 变成未处理弹窗；其他错误不吞。
+  try {
+    window.addEventListener("unhandledrejection", function (ev) {
+      var r = ev && ev.reason;
+      var msg = String((r && (r.message || r.name)) || r || "");
+      if (r && r.name === "SecurityError" && /serviceWorker|service worker|sandbox/i.test(msg)) {
+        ev.preventDefault();
+      }
+    });
+    void (navigator && navigator.serviceWorker);
+  } catch (e) { /* 沙箱禁用 SW：降级为无 SW 运行，不弹错 */ }
 
   function renderModeBadge() {
     try {
       if (!document.body) return;
       document.body.dataset.mode = mode.live ? "live" : "prototype";
       document.body.dataset.jcMode = mode.live ? "live" : "demo";
-      var bar = document.querySelector(".modebar");
-      if (!bar) return;
-      var badge = document.getElementById("jcModeBadge");
-      if (!badge) {
-        badge = document.createElement("span");
-        badge.id = "jcModeBadge";
-        badge.setAttribute("role", "status");
-        badge.style.cssText = "display:inline-flex;align-items:center;padding:0 10px;" +
-          "font-size:12px;font-weight:650;color:var(--modebar-ink);white-space:nowrap";
-        bar.insertBefore(badge, bar.firstChild);
-      }
-      badge.textContent = mode.live ? "真实后端" : "演示模式";
-      badge.title = (mode.live ? "已接真实后端" : "演示/本地数据，未接真实后端") +
-        "（" + mode.reason + (mode.standalone ? " · standalone 单文件" : "") + "）";
+      var hosts = [[".side-h", "jcModeBadge"], [".ph-h", "jcModeBadgeM"]];
+      hosts.forEach(function (pair) {
+        var host = document.querySelector(pair[0]);
+        if (!host) return;
+        var badge = document.getElementById(pair[1]);
+        if (!badge) {
+          badge = document.createElement("span");
+          badge.id = pair[1];
+          badge.setAttribute("role", "status");
+          badge.style.cssText = "display:inline-flex;align-items:center;padding:2px 8px;" +
+            "border-radius:99px;background:var(--surface-chip,#f3ead9);font-size:11px;" +
+            "font-weight:650;color:var(--amber,#a65210);white-space:nowrap;flex:none;margin-top:6px";
+          host.appendChild(badge);
+        }
+        badge.textContent = mode.live ? "真实后端" : "演示模式";
+        badge.title = (mode.live ? "已接真实后端" : "演示/本地数据，未接真实后端") +
+          "（" + mode.reason + (mode.standalone ? " · standalone 单文件" : "") + "）";
+      });
     } catch (e) { /* 徽标失败不阻断页面 */ }
   }
   function setMode(live, reason) {
