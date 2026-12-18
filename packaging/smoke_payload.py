@@ -317,6 +317,11 @@ def smoke(payload: Path) -> Tuple[Dict[str, Any], int]:
         console_ok = status == 200 and b"<" in body and b"root" in body
         report["steps"]["console_index"] = "PASS" if console_ok else f"FAIL(http {status})"
 
+        # ui2 工作台是 2.0 产品面：文件在位不等于路由挂载，须真请求 /ui2/。
+        status, body = _http(base + "/ui2/", timeout=10)
+        ui2_ok = status == 200 and b"<" in body
+        report["steps"]["ui2_index"] = "PASS" if ui2_ok else f"FAIL(http {status})"
+
         _kill_tree(child)
         time.sleep(2.0)
 
@@ -416,7 +421,7 @@ def smoke(payload: Path) -> Tuple[Dict[str, Any], int]:
         time.sleep(1.0)
 
         core = [report["steps"].get(k) for k in
-                ("health", "console_index",
+                ("health", "console_index", "ui2_index",
                  "local_proof_pipe", "local_proof_dacl",
                  "local_proof_token", "local_proof_single_use",
                  "register_identity",
