@@ -388,7 +388,9 @@ class MultiProcessRotatingFileHandler(logging.Handler):
       so two processes cannot interleave a rollover with a write;
     * a record is never dropped: if rotation fails, the record is still
       appended to the current file (the size bound may be exceeded until the
-      next successful rollover -- retaining the record wins).
+      next successful rollover -- retaining the record wins);
+    * the current file always exists once created, even if the process is
+      hard-killed mid-rollover (see :func:`rotate_backups`).
     """
 
     def __init__(
@@ -460,22 +462,119 @@ class MultiProcessRotatingFileHandler(logging.Handler):
         rotate_backups(self.baseFilename, self.backupCount)
 
 
+def _rolltmp_path(base_filename: str, kind: str) -> str:
+    return f"{base_filename}.rolltmp-{os.getpid()}-{time.time_ns()}-{kind}"
+
+
+def _replace_with_empty_file(base_filename: str) -> None:
+    """原子地把当前文件换成空文件：任一瞬间当前文件都存在。
+
+    先删/先改名再等下一次追加重建，中间存在「当前文件不存在」的窗口，
+    进程恰在窗口内被强杀就留下只有备份、没有当前文件的日志目录
+    （2026-12-18 CI shard1：轮转改名后、追加重建前被 kill）。
+    """
+    empty_tmp = _rolltmp_path(base_filename, "new")
+    try:
+        with open(empty_tmp, "w", encoding="utf-8"):
+            pass
+        replace_with_retry(empty_tmp, base_filename)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.remove(empty_tmp)
+        raise
+
+
+def _recover_rolltmp_leftovers(base_filename: str) -> None:
+    """回收上次轮转被强杀时留下的 rolltmp 中间文件。
+
+    ``-new`` 是还没换上的空文件，直接删。``-old`` 是旧一代内容的硬链接：
+    与当前文件同 inode 说明强杀发生在交换前，它只是当前文件的多余链接；
+    不同 inode 说明强杀发生在交换后、落到 ``.1`` 前，它是唯一保存旧一代
+    内容的文件——``.1`` 缺位时把它补回 ``.1``，否则它已被更新的备份取代。
+    调用方持有写锁，不会与另一进程的在途轮转撞车。
+    """
+    directory = os.path.dirname(base_filename) or "."
+    prefix = os.path.basename(base_filename) + ".rolltmp-"
+    try:
+        entries = os.listdir(directory)
+    except OSError:
+        return
+    old_leftovers: list[str] = []
+    for name in entries:
+        if not name.startswith(prefix):
+            continue
+        path = os.path.join(directory, name)
+        if name.endswith("-new"):
+            with contextlib.suppress(OSError):
+                os.remove(path)
+        elif name.endswith("-old"):
+            old_leftovers.append(path)
+    if not old_leftovers:
+        return
+    # 按 mtime 从旧到新；只有最新的一份可能还没落到 .1。
+    old_leftovers.sort(key=lambda p: os.path.getmtime(p) if os.path.exists(p) else 0.0)
+    newest = old_leftovers[-1]
+    for stale in old_leftovers[:-1]:
+        with contextlib.suppress(OSError):
+            os.remove(stale)
+    same_as_current = False
+    with contextlib.suppress(OSError):
+        same_as_current = os.path.samefile(newest, base_filename)
+    if same_as_current or os.path.exists(f"{base_filename}.1"):
+        with contextlib.suppress(OSError):
+            os.remove(newest)
+    else:
+        replace_with_retry(newest, f"{base_filename}.1")
+
+
 def rotate_backups(base_filename: str, backup_count: int) -> None:
     """把 ``base_filename`` 滚成 ``.1``，旧的依次后移并丢弃最老的一份。
 
     调用方必须已经持有同一路径的 OS 写锁（见
     :class:`MultiProcessRotatingFileHandler` / :class:`RotatingTextWriter`）。
+
+    当前文件恒存在：旧一代先硬链接到 rolltmp，再把空文件原子换上当前
+    路径，最后把硬链接落到 ``.1``。任一步被强杀，当前文件要么是旧一代
+    全文、要么是新空文件，绝不缺位；旧一代内容也始终至少有一份在盘上
+    （``.1`` 或 rolltmp，下次轮转由 ``_recover_rolltmp_leftovers`` 回收）。
     """
+    _recover_rolltmp_leftovers(base_filename)
     if backup_count <= 0:
-        with contextlib.suppress(FileNotFoundError):
-            os.remove(base_filename)
+        _replace_with_empty_file(base_filename)
         _prune_extra_backups(base_filename, 0)
+        return
+    if not os.path.exists(base_filename):
+        # 没有当前一代可滚（防御路径：正常调用方只在文件超限时轮转）；
+        # 补回空当前文件恢复恒存在不变量，不动既有备份序号。
+        _replace_with_empty_file(base_filename)
+        _prune_extra_backups(base_filename, backup_count)
         return
     for index in range(backup_count - 1, 0, -1):
         source = f"{base_filename}.{index}"
         if os.path.exists(source):
             replace_with_retry(source, f"{base_filename}.{index + 1}")
-    replace_with_retry(base_filename, f"{base_filename}.1")
+    old_tmp = _rolltmp_path(base_filename, "old")
+    try:
+        os.link(base_filename, old_tmp)
+    except OSError:
+        # 文件系统不支持硬链接（如个别网络盘）：退回改名轮转。语义仍正确，
+        # 只是强杀窗口内当前文件可能短暂缺位、下一次追加重建。
+        replace_with_retry(base_filename, f"{base_filename}.1")
+        _prune_extra_backups(base_filename, backup_count)
+        return
+    swapped = False
+    try:
+        _replace_with_empty_file(base_filename)
+        swapped = True
+        replace_with_retry(old_tmp, f"{base_filename}.1")
+    except BaseException:
+        if not swapped:
+            # 交换未发生：old_tmp 只是当前文件的多余硬链接，删掉不丢数据。
+            with contextlib.suppress(OSError):
+                os.remove(old_tmp)
+        # 交换已发生但 .1 落位失败：old_tmp 是旧一代唯一副本，绝不删，
+        # 留给下次轮转的 _recover_rolltmp_leftovers 补回 .1。
+        raise
     # 旧版本可能留下比当前 backupCount 更大的序号；不清掉它们，"占用有上限"
     # 就只是一句口号（例如从 backupCount=12 调到 5 后 .6~.12 会永久占用）。
     _prune_extra_backups(base_filename, backup_count)

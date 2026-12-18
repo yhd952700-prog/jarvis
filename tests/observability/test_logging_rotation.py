@@ -258,3 +258,68 @@ def test_desktop_shell_log_redacts_local_identity(tmp_path: Path, monkeypatch) -
     assert "ZhangSan" not in text
     assert "JARVIS_" not in text
     assert "gateway log at" in text
+
+
+def test_rotate_backups_current_file_always_exists(tmp_path: Path) -> None:
+    """轮转后当前文件恒存在（哪怕还没追加下一条）。
+
+    旧实现先把当前文件改名成 ``.1``、等下一次追加才重建：进程恰在
+    两步之间被强杀，日志目录只剩备份、当前文件缺位（2026-12-18
+    CI shard1 crash-consistency 用例实测）。新实现硬链接交换，
+    轮转返回时当前文件已是空文件、旧一代完整落在 ``.1``。
+    """
+    from src.logging_config import rotate_backups
+
+    log_path = tmp_path / "jarvis.log"
+    log_path.write_text("old generation\n", encoding="utf-8")
+    (tmp_path / "jarvis.log.1").write_text("older\n", encoding="utf-8")
+
+    rotate_backups(str(log_path), 3)
+
+    assert log_path.is_file(), "轮转后当前日志文件必须存在"
+    assert log_path.read_text(encoding="utf-8") == ""
+    assert (tmp_path / "jarvis.log.1").read_text(encoding="utf-8") == "old generation\n"
+    assert (tmp_path / "jarvis.log.2").read_text(encoding="utf-8") == "older\n"
+    leftovers = [p.name for p in tmp_path.iterdir() if ".rolltmp-" in p.name]
+    assert leftovers == [], f"轮转中间文件残留：{leftovers}"
+
+
+def test_rotate_backups_recovers_killed_rollover_leftover(tmp_path: Path) -> None:
+    """上次轮转在交换后、``.1`` 落位前被强杀：旧一代只剩 rolltmp 硬链接。
+
+    下一次轮转必须先把它补回 ``.1``（再随本轮后移），而不是把它当垃圾
+    删掉或让它永久占用；当前文件全程存在。
+    """
+    from src.logging_config import rotate_backups
+
+    log_path = tmp_path / "jarvis.log"
+    # 强杀后的盘面：当前文件是新一代（已追加过），.1 缺位，
+    # 旧一代只剩 rolltmp-old 一份。
+    log_path.write_text("new generation\n", encoding="utf-8")
+    leftover = tmp_path / "jarvis.log.rolltmp-123-456-old"
+    leftover.write_text("killed generation\n", encoding="utf-8")
+    empty_leftover = tmp_path / "jarvis.log.rolltmp-123-789-new"
+    empty_leftover.write_text("", encoding="utf-8")
+
+    rotate_backups(str(log_path), 3)
+
+    assert log_path.is_file()
+    assert (tmp_path / "jarvis.log.1").read_text(encoding="utf-8") == "new generation\n"
+    assert (tmp_path / "jarvis.log.2").read_text(encoding="utf-8") == "killed generation\n"
+    leftovers = [p.name for p in tmp_path.iterdir() if ".rolltmp-" in p.name]
+    assert leftovers == [], f"轮转中间文件残留：{leftovers}"
+
+
+def test_rotate_backups_zero_backup_count_keeps_current_file(tmp_path: Path) -> None:
+    """backupCount=0 也不能删掉当前文件等下一次追加重建。"""
+    from src.logging_config import rotate_backups
+
+    log_path = tmp_path / "jarvis.log"
+    log_path.write_text("discard me\n", encoding="utf-8")
+    (tmp_path / "jarvis.log.1").write_text("stale backup\n", encoding="utf-8")
+
+    rotate_backups(str(log_path), 0)
+
+    assert log_path.is_file(), "backupCount=0 轮转后当前日志文件必须存在"
+    assert log_path.read_text(encoding="utf-8") == ""
+    assert not (tmp_path / "jarvis.log.1").exists()
