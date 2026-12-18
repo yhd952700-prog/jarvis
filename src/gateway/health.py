@@ -258,6 +258,9 @@ async def liveness_probe(request: Request) -> JSONResponse:
             "version": APP_VERSION,
             "commit": _build_info().get("commit"),
             "build_time": _build_info().get("build_time"),
+            # 根入口实际形态（ui2 工作台 / console 旧驾驶舱）：桌面壳据此
+            # 拒绝复用驻留的旧版网关，避免把用户送进旧登录页。
+            "default_entry": getattr(request.app.state, "default_entry", None),
             "api_contract": API_CONTRACT_VERSION,
             "ai_provider": ai_provider,
             "status_label": status_label("ok"),

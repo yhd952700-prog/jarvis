@@ -68,6 +68,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from ..common.redaction import redact_log_text
+from ..version import APP_VERSION
 from . import startup_profile
 
 router = APIRouter(prefix="/v1", tags=["startup"])
@@ -156,6 +157,8 @@ def get_startup_status(request: Request) -> JSONResponse:
     return JSONResponse(
         content={
             "state": state,
+            "version": APP_VERSION,
+            "default_entry": getattr(request.app.state, "default_entry", None),
             "core_ready": snapshot["state"] == "ready",
             "elapsed_ms": snapshot["elapsed_ms"],
             "started_at_unix": snapshot["started_at_unix"],

@@ -230,11 +230,7 @@ Write-Step "组装 payload（源码 + 配置 + 驾驶舱 + 离线运行时）"
 if ($LASTEXITCODE -ne 0) { throw "payload 组装失败（exit $LASTEXITCODE）" }
 
 Write-Step "安装树入口完整性（升级会删掉新版缺失的旧文件）"
-<<<<<<< HEAD
-$requiredEntries = @("Jarvis.bat", "START-HERE.txt", "assets\jarvis.ico", "ui2-workbench\index.html", "ui2-workbench\adapter.js", "build-info.json", "build-manifest.json")
-=======
-$requiredEntries = @("Jarvis.bat", "START-HERE.txt", "assets\jarvis.ico", "ui2-workbench\index.html", "ui2-workbench\adapter.js", "ui2-workbench\sw.js", "ui2-workbench\manifest.webmanifest", "ui2-workbench\icons\icon-192.png", "ui2-workbench\rig\rig-engine.js", "ui2-workbench\rig\assets\rig-00\base.png", "ui2-workbench\rig\assets\rig-14\base.png")
->>>>>>> d512a7b5 (fix(installer-p0): Living素材必备门+ui2外壳缓存重验+smoke认ui2根入口)
+$requiredEntries = @("Jarvis.bat", "START-HERE.txt", "assets\jarvis.ico", "ui2-workbench\index.html", "ui2-workbench\adapter.js", "build-info.json", "build-manifest.json", "ui2-workbench\sw.js", "ui2-workbench\manifest.webmanifest", "ui2-workbench\icons\icon-192.png", "ui2-workbench\rig\rig-engine.js", "ui2-workbench\rig\assets\rig-00\base.png", "ui2-workbench\rig\assets\rig-14\base.png")
 $missingEntries = @()
 foreach ($rel in $requiredEntries) {
     if (-not (Test-Path (Join-Path $PayloadApp $rel) -PathType Leaf)) { $missingEntries += $rel }

@@ -740,6 +740,23 @@ class GatewayService:
         self.last_failure = None
         self.port_conflict = None
         self.port_switched_from = None
+        # 2.0 工作台缺失时绝不启动：网关会诚实回落旧 console，用户看到的
+        # 就是登录页（2026-12-18 P0）。安装不完整要明说、给重装出路，
+        # 不能拿旧界面冒充。显式 JARVIS_UI2_DIR 指向可用目录时尊重它。
+        ui2_override = (os.environ.get("JARVIS_UI2_DIR") or "").strip()
+        ui2_ok = (
+            (Path(ui2_override).expanduser() / "index.html").is_file()
+            if ui2_override
+            else (self._root / "ui2-workbench" / "index.html").is_file()
+        )
+        if not ui2_ok:
+            self.last_error = (
+                "2.0 工作台文件缺失（ui2-workbench/index.html 不在），"
+                "安装不完整。为避免打开旧版登录页，本次没有启动；"
+                "请用同一个安装包重新安装补齐文件后，再打开贾维斯。"
+            )
+            logger.error("evt=startup.ui2_missing root=%s", self._root)
+            return False
         _load_dotenv(self._root)
         _point_at_console_stores(self._root)
 
@@ -1041,6 +1058,18 @@ class GatewayService:
         # PYTHONSAFEPATH 会让 -m 不把工作目录放进 sys.path；网关子进程
         # 的启动环境由我们全权控制，直接去掉它，免得它在别处再咬一口。
         child_env.pop("PYTHONSAFEPATH", None)
+        # 安装版定版直达 2.0 工作台、无登录墙：数据目录 app.env 里若残留
+        # 旧回滚开关 JARVIS_DEFAULT_ENTRY=console，根路径会被切回旧
+        # console 登录页。桌面壳启动一律不带这个开关（回滚只留给非桌面
+        # 的网关直启）；同理把 ui2 目录钉到程序根，防陈旧环境变量指错。
+        if (child_env.pop("JARVIS_DEFAULT_ENTRY", "") or "").strip().lower() == "console":
+            logger.warning(
+                "evt=startup.default_entry_console_ignored "
+                "桌面启动忽略 JARVIS_DEFAULT_ENTRY=console，根入口保持 2.0 工作台"
+            )
+        ui2_dir = self._root / "ui2-workbench"
+        if (ui2_dir / "index.html").is_file():
+            child_env["JARVIS_UI2_DIR"] = str(ui2_dir)
         return child_env
 
     def _launch_once(
@@ -1173,17 +1202,28 @@ class GatewayService:
                 self.last_error = summary["detail"]
                 logger.error("网关进程提前退出（code=%s）：%s", code, summary["reason"])
                 return False
-            # 2s 而不是 1s：机器繁忙时 /v1/health 自身可能超过 1s，误判成"没起来"。
-            info = http_json(f"{base}/v1/health", timeout=2.0)
+            # 1s 超时 + 0.1s 间隔：连接拒绝是即时的，长超时只会在端口已被
+            # 旧服务接受连接却迟迟不回时把轮询拖成 2.5s 一轮；就绪判定
+            # 本身是纯内存路径，1s 足够，误判风险由总超时兜底。
+            info = http_json(f"{base}/v1/health", timeout=1.0)
             body = info.get("body")
-            # 只看 2xx 会把端口上别人的服务当成就绪；必须核对我们自己的身份。
-            if info["ok"] and isinstance(body, dict) and body.get("service") == "jarvis-gateway":
+            # 只看 2xx 会把端口上别人的服务当成就绪；必须核对我们自己的
+            # 身份与版本：端口竞态下旧版网关先绑上时，它的健康响应不能
+            # 冒充本次子进程就绪（旧版根入口是登录页）。
+            from ..version import APP_VERSION
+
+            if (
+                info["ok"]
+                and isinstance(body, dict)
+                and body.get("service") == "jarvis-gateway"
+                and body.get("version") == APP_VERSION
+            ):
                 # 身份对上后再确认进程没死：进程刚好退出时，不能报"已就绪"。
                 with self._lock:
                     proc = self._proc
                 if proc is not None and proc.poll() is None:
                     return True
-            time.sleep(0.5)
+            time.sleep(0.1)
         # 超时：进程还在但健康检查一直没过。日志里若有错误行，一并带上，
         # 别只留一句"未通过"；没有错误行时 last_error 留空，由 start() 补通用文案。
         with self._lock:

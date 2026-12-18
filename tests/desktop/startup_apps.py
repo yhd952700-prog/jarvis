@@ -14,6 +14,8 @@ from typing import Any
 
 from fastapi import FastAPI
 
+from src.version import APP_VERSION
+
 DELAY_SECONDS = 2.0
 
 _STARTED = time.monotonic()
@@ -22,6 +24,8 @@ _STARTED = time.monotonic()
 def _payload(state: str, errors: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     return {
         "state": state,
+        "version": APP_VERSION,
+        "default_entry": "ui2",
         "elapsed_ms": int((time.monotonic() - _STARTED) * 1000),
         "stages": [{"name": "路由", "ms": 250}, {"name": "核心", "ms": 80}],
         "background": {

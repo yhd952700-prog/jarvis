@@ -3,7 +3,7 @@
 三种窗口形态（互斥，由 ``window_mode`` 决定）
 ------------------------------------------
   * ``native``（默认）：pywebview + Edge WebView2 的原生窗口，标题栏是品牌名，
-    没有地址栏/标签页/书签栏；加载的是网关托管的控制台，首屏即登录页。
+    没有地址栏/标签页/书签栏；加载的是网关托管的 2.0 工作台，零账号直达、无登录墙。
   * ``status``（``--status-window``）：旧 tkinter 状态窗口，仅排障使用。
   * ``browser``（``--web``）：不创建桌面窗口，等网关就绪后由**显式**参数打开
     系统浏览器；只有这种模式才保留托盘菜单「在浏览器中打开」，原生窗口不提供
@@ -527,6 +527,8 @@ class DesktopApp:
         # 看到的是失败，真实结论却是"已经在运行"。
         _, already_running = acquire_single_instance(DATA_DIR)
         if already_running:
+            if self._stale_gateway_running():
+                return 1
             self._handoff_to_running()
             return 0
         # 桌面壳的互斥量只挡"第二个桌面壳"，挡不住"命令行先起了网关、随后双击
@@ -534,6 +536,8 @@ class DesktopApp:
         # 结论是"已经在运行"。这里先探网关的实例锁，和行为与命令行入口一致：
         # 健康就打开控制台，无响应就给出可执行的人话，都不拉起第二份服务。
         if self._foreign_gateway_holds_data():
+            if self._stale_gateway_running():
+                return 1
             self._handoff_to_running()
             return 0
         if self.window_mode == WINDOW_BROWSER:
@@ -587,7 +591,7 @@ class DesktopApp:
         return 0 if (self._boot_result or {}).get("started") else 1
 
     def _run_native_window(self) -> int:
-        """默认形态：原生窗口渲染控制台，首屏即登录页。"""
+        """默认形态：原生窗口渲染 2.0 工作台，零账号直达、无登录墙。"""
         from .native_window import (
             WEBVIEW2_BOOTSTRAPPER_URL,
             NativeWindow,
@@ -783,7 +787,7 @@ class DesktopApp:
         # 桌面语境只说「贾维斯窗口」，地址只属于浏览器模式（不写进状态窗口）。
         if started:
             if "console" in self._labels:
-                self._labels["console"].config(text="贾维斯窗口：已就绪（首屏为登录页）")
+                self._labels["console"].config(text="贾维斯窗口：已就绪（工作台）")
             if self._stop_result is None and "stop" in self._labels:
                 # _begin_boot 写的是"正在重新启动"；启动成功后不能留在窗口里。
                 self._labels["stop"].config(text="最近停止：—（本次尚未停止过）")
@@ -817,26 +821,21 @@ class DesktopApp:
                     target=self._poll_health, name="jarvis-health", daemon=True
                 )
                 self._health_thread.start()
-            session = None
             if self.window_mode == WINDOW_NATIVE and self._native is not None:
-                # 免密登录必须在加载控制台**之前**完成：拿到会话后先写进
-                # localStorage 再刷新，窗口全程隐藏，用户看不到登录页。
-                session = self._bootstrap_auto_login()
-                if "console" in self._labels:
-                    self._labels["console"].config(
-                        text="贾维斯窗口：已就绪（已自动登录）"
-                        if session
-                        else "贾维斯窗口：已就绪（首屏为登录页）"
-                    )
-            self._start_state_poller()
-            self._pet_ensure()
-            if self.window_mode == WINDOW_NATIVE and self._native is not None:
-                # 健康检查 200 之后才加载控制台：不会出现白屏或"无法连接"页。
+                # 健康检查 200 之后才加载工作台：不会出现白屏或"无法连接"页。
+                # 2.0 工作台零账号（local-session 同源换令牌），不读旧 console
+                # 的 jarvis.session：不再注入会话+隐藏+刷新（那是整页双加载，
+                # 冷启动白等一遍）。先把工作台送上屏，免密登录只供托盘状态，
+                # 放到加载之后，桌宠同理不挡首屏。
                 self._native.load_console(
                     self._console_url_with_proof(),
                     show=not self.hidden,
-                    session=session,
                 )
+                self._bootstrap_auto_login()
+            self._start_state_poller()
+            self._pet_ensure()
+            if self.window_mode == WINDOW_NATIVE and self._native is not None:
+                pass
             elif self.open_browser:
                 # 浏览器模式只在显式参数 ``--web`` 下由这里打开；打开前同样做
                 # 健康校验，端口上是别人的服务时绝不开页（P0-1）。
@@ -1456,7 +1455,60 @@ class DesktopApp:
         info = http_json(target, timeout=2.0)
         body = info.get("body")
         # 只认贾维斯自己的网关：端口上可能是别的程序，2xx 不代表"我们的服务活着"。
-        return bool(info.get("ok")) and isinstance(body, dict) and body.get("service") == "jarvis-gateway"
+        # 还必须同版本且根入口是 2.0 工作台：旧版网关驻留托盘时把新快捷方式
+        # handoff 过去，用户看到的是旧 console 登录页（2026-12-18 P0）。
+        # default_entry 缺失 = 旧版网关（该字段与 2.0 默认入口同批引入），不认。
+        from ..version import APP_VERSION
+
+        return (
+            bool(info.get("ok"))
+            and isinstance(body, dict)
+            and body.get("service") == "jarvis-gateway"
+            and body.get("version") == APP_VERSION
+            and body.get("default_entry") == "ui2"
+        )
+
+    def _stale_gateway_running(self) -> bool:
+        """已驻留的网关是不是旧版（版本/入口不符）；是则明说并拒绝复用。
+
+        探不到已发布地址或健康接口无响应时返回 False，交给原 handoff 文案
+        处理"卡死"情形；只有**明确探到**一个活着的旧版网关才拦截，避免把
+        本次新版自己的驻留实例误判成旧版。
+        """
+        url = self._published_console_url()
+        if not url:
+            return False
+        from urllib.parse import urlsplit, urlunsplit
+
+        parts = urlsplit(url)
+        host = parts.hostname or "127.0.0.1"
+        if host in ("0.0.0.0", "::", "::0"):
+            host = "127.0.0.1"
+        netloc = f"{host}:{parts.port}" if parts.port else host
+        target = urlunsplit((parts.scheme or "http", netloc, "/v1/health", "", ""))
+        info = http_json(target, timeout=2.0)
+        body = info.get("body")
+        if not (info.get("ok") and isinstance(body, dict)
+                and body.get("service") == "jarvis-gateway"):
+            return False
+        from ..version import APP_VERSION
+
+        if body.get("version") == APP_VERSION and body.get("default_entry") == "ui2":
+            return False
+        summary = (
+            "检测到旧版贾维斯还在后台运行（托盘驻留），新版没有接管它，"
+            "以免打开旧版登录页。\n\n"
+            "请右键任务栏通知区的贾维斯托盘图标选「退出」，"
+            "然后重新打开贾维斯，即可直达 2.0 工作台。\n"
+            f"（驻留版本：{body.get('version') or '未知'}，"
+            f"根入口：{body.get('default_entry') or '旧版'}；"
+            f"当前版本：{APP_VERSION}）"
+        )
+        logger.warning("evt=startup.stale_gateway_refused %s", summary.replace(chr(10), " "))
+        print(f"[instance] {summary}", flush=True)
+        if not self.hidden:
+            _windows_message("贾维斯：旧版还在运行", summary, warning=True)
+        return True
 
     def _published_holder(self) -> dict[str, Any]:
         """已运行网关公布的元信息（``run/instance.json``），没有就返回空 dict。
@@ -2120,7 +2172,7 @@ class DesktopApp:
     # 本机免密登录 / 令牌 / 托盘状态
     # ------------------------------------------------------------------ #
     def _bootstrap_auto_login(self) -> dict[str, Any] | None:
-        """启动时尝试免密登录；失败返回 ``None``（照常显示登录页）。
+        """启动时尝试免密登录（只供托盘状态）；失败返回 ``None``，工作台照常直达。
 
         只有在"已明确同意 + 凭据存在"时才会真的解密并发登录请求；令牌只放
         内存，供托盘状态与暂停接口使用。
@@ -2137,7 +2189,7 @@ class DesktopApp:
             )
             logger.info("evt=autologin.ready")
         elif auto.has_credential() and auto.consent() == "granted":
-            logger.warning("evt=autologin.fallback 免密登录失败，改为手动登录")
+            logger.warning("evt=autologin.fallback 免密登录失败，托盘状态不可见（工作台不受影响）")
         return session
 
     def _get_token(self) -> str:
