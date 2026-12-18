@@ -54,7 +54,7 @@ body {
   background: transparent; color: var(--os-text); cursor: pointer; font-size: 15px;
 }
 .wb-rail-item:hover { background: var(--os-panel-hover); }
-.wb-rail-item.wb-active { border-color: var(--os-accent); color: var(--os-accent); }
+.wb-rail-item.wb-active { border-color: var(--os-accent); color: var(--os-accent-text, #A8540D); }
 .wb-jarvis-name { display: block; font-size: 18px; font-weight: 700; padding: 4px 12px 12px; }
 .wb-main-wrap { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .wb-main { flex: 1; padding: 20px 24px; }
@@ -145,10 +145,10 @@ input, select {
 .os-field label{display:block;margin:0 0 6px;font-size:14px}
 .os-field input{display:block;width:100%;padding:10px 12px;border-radius:8px}
 .os-recovery{background:var(--os-bg,#FFFFFF);border:1px dashed var(--os-accent,#E8821E);border-radius:10px;padding:12px;margin:12px 0;word-break:break-all}
-.os-link{background:none;border:none;color:var(--os-accent,#E8821E);cursor:pointer;padding:0;font-size:14px;text-decoration:underline}
+.os-link{background:none;border:none;color:var(--os-accent-text,#A8540D);cursor:pointer;padding:0;font-size:14px;text-decoration:underline}
 /* R6 closing fix A (W09): 登录卡内裸链接（下载 Windows 桌面版）改主题
    强调色，不再走浏览器默认蓝（classic 下的第二色）。 */
-.os-login-card a{color:var(--os-accent,#E8821E)}
+.os-login-card a{color:var(--os-accent-text,#A8540D)}
 .os-login-foot{color:var(--os-text-dim,#5C5C5C);font-size:12px;margin-top:16px}
 /* R6 closing fix A (W07): 卡片垂直居中，不再顶置留大面积空黑。 */
 .wb-wizard{display:flex;justify-content:center;align-items:center;min-height:100vh;padding:40px 20px;background:var(--os-bg,#FFFFFF)}
@@ -204,7 +204,7 @@ body.jf-on .a3-page{position:static;width:100%}
 .wb-approval-status{display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:600;margin:0 0 8px}
 /* R6 closing fix A (W04): 待批态改回主题唯一强调色系（原写死铜橙，
    未来态即第二强调色）；已批准/已拒绝/已过期为语义色，保持不动。 */
-.wb-approval-status[data-status="pending"]{background:var(--os-accent-soft,rgba(87,182,255,.16));color:var(--os-accent);border:1px solid var(--os-accent)}
+.wb-approval-status[data-status="pending"]{background:var(--os-accent-soft,rgba(87,182,255,.16));color:var(--os-accent-text,#A8540D);border:1px solid var(--os-accent)}
 .wb-approval-status[data-status="approved"]{background:rgba(74,222,128,.14);color:#1E9E50;border:1px solid #1E9E50}
 .wb-approval-status[data-status="rejected"]{background:rgba(240,147,126,.14);color:#B3261E;border:1px solid #B3261E}
 .wb-approval-status[data-status="expired"]{background:rgba(140,160,190,.14);color:#5C7A8C;border:1px solid #5C7A8C}
@@ -254,7 +254,7 @@ body.jf-on .a3-page{position:static;width:100%}
 .wb-drop-strip{margin:6px 0;padding:8px 10px;border:1px dashed var(--os-border);border-radius:8px;font-size:12px;color:var(--os-text-dim);text-align:center}
 .wb-usage-figure,.wb-health-bar{display:flex;flex-wrap:wrap;gap:2px 10px;align-items:baseline;padding:8px 10px;border-top:1px solid var(--os-border);font-size:12px;color:var(--os-text-dim)}
 .wb-usage-figure .wb-usage-title,.wb-health-bar .wb-health-title{font-weight:700;color:var(--os-text)}
-.wb-usage-figure a{color:var(--os-accent);text-decoration:none}
+.wb-usage-figure a{color:var(--os-accent-text,#A8540D);text-decoration:none}
 .wb-detail-head{display:flex;gap:10px;align-items:center;padding:16px;border-bottom:1px solid var(--os-border)}
 .wb-detail-name{font-weight:700;font-size:16px}
 .wb-detail-head .wb-right-close{margin-left:auto}
@@ -295,9 +295,12 @@ html[data-client='web']:not([data-mode='mobile']) .os-download-link{display:inli
 @media (max-width:720px){
  .wb-mobile-nav{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:50;background:var(--os-panel);border-top:1px solid var(--os-border);padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
  .wb-mobile-nav a{flex:1;text-align:center;padding:8px 2px;color:var(--os-text-dim);text-decoration:none;font-size:12px}
- .wb-mobile-nav a.wb-active{color:var(--os-accent)}
+ .wb-mobile-nav a.wb-active{color:var(--os-accent-text,#A8540D)}
  .wb-mobile-nav [data-key='butler']{font-weight:600}
 }
+/* 页内裸链接显式着色：主题 color-scheme:dark 下 UA 默认链接色 #9e9eff
+   落在白底只有 2.39:1（2026-12-18 可读性审计实测），走强调文字令牌。 */
+.wb-page a{color:var(--os-accent-text,#A8540D)}
 
 /* 离席锁屏（R7-W1 附录 B 第 383 项）：全屏遮罩 + 居中卡片，沿用 os-login 配色。 */
 .os-lock{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;background:rgba(26,26,26,.6);padding:20px}
