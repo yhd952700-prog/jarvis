@@ -141,8 +141,11 @@ def _build_enforcer(memberships: List[Dict[str, Any]], space_id: str,
                             f"role:{role}")
     for m in memberships:
         if m["role"] in roles:
+            # 主体命名空间隔离:principal 加前缀,防 principal_id 字面
+            # "role:owner" 与角色主体碰撞绕过角色门(全量审计 F1)
             enforcer.add_grouping_policy(
-                m["principal_id"], f"role:{m['role']}", m["space_id"])
+                f"principal:{m['principal_id']}", f"role:{m['role']}",
+                m["space_id"])
     with _lock:
         if len(_enforcer_cache) >= 512:
             _enforcer_cache.clear()
@@ -158,9 +161,9 @@ def casbin_decide(memberships: List[Dict[str, Any]], space_id: str,
     enforcer = _build_enforcer(memberships, space_id, roles)
     required = [str(r) for r in (required_roles or []) if str(r or "")]
     if not required:
-        return bool(enforcer.enforce(principal_id, space_id,
+        return bool(enforcer.enforce(f"principal:{principal_id}", space_id,
                                      "space", "access"))
-    return any(enforcer.enforce(principal_id, space_id, "space",
+    return any(enforcer.enforce(f"principal:{principal_id}", space_id, "space",
                                 f"role:{r}") for r in required)
 
 

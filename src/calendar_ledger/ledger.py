@@ -191,6 +191,12 @@ class LedgerStore:
         if year is not None and month is not None:
             where.append("substr(occurred_on, 1, 7) = ?")
             args.append(f"{year:04d}-{month:02d}")
+        elif year is not None:
+            where.append("substr(occurred_on, 1, 4) = ?")
+            args.append(f"{year:04d}")
+        elif month is not None:
+            where.append("substr(occurred_on, 6, 2) = ?")
+            args.append(f"{month:02d}")
         if account_ids is not None:
             ids = list(account_ids)
             if not ids:

@@ -140,6 +140,7 @@
   function parseError(status, bodyText) {
     var code = "http_" + status, message = "后端返回 HTTP " + status;
     var currentUpdatedAt = "";
+    var existingCompanyId = "";
     try {
       var body = JSON.parse(bodyText);
       var d = body && body.detail;
@@ -161,12 +162,17 @@
       } else if (body && body.message) {
         message = String(body.message);
       }
+      /* 形状⑤ {error:"<code>",detail:"..."}:error 字符串即 code */
+      if (body && typeof body.error === "string" && body.error) code = body.error;
       /* 网关 structured_error_body 把 code/message 摊到顶层 */
       if (body && body.code) code = String(body.code);
+      if (body && body.current_updated_at) currentUpdatedAt = String(body.current_updated_at);
+      if (body && body.existing_company_id) existingCompanyId = String(body.existing_company_id);
       if (body && body.message && typeof d !== "string") message = String(body.message);
     } catch (ignore) { /* 非 JSON 错误体：保留 HTTP 状态文案 */ }
     var e = err(code, message, status);
     if (currentUpdatedAt) e.currentUpdatedAt = currentUpdatedAt;
+    if (existingCompanyId) e.existingCompanyId = existingCompanyId;
     return e;
   }
 
@@ -1680,9 +1686,17 @@
     var path = "/v1/chat/sessions" + (spaceId ? "?space_id=" + enc(spaceId) : "");
     return request(path).then(function (d) {
       var items = (d && (d.sessions || d.items)) || [];
+      var titles = (d && d.titles && typeof d.titles === "object") ? d.titles : {};
       return items.map(function (x) {
-        return { sessionId: String(x.session_id || x.id || ""),
-                 title: String(x.title || ""), updatedAt: x.updated_at || null };
+        /* 后端实形:sessions 为裸 id 字符串数组 + titles 字典;
+           兼容对象数组形,两形都不丢 id/标题。 */
+        if (typeof x === "string") {
+          return { sessionId: x, title: String(titles[x] || ""), updatedAt: null };
+        }
+        x = x || {};
+        var sid = String(x.session_id || x.id || "");
+        return { sessionId: sid,
+                 title: String(x.title || titles[sid] || ""), updatedAt: x.updated_at || null };
       });
     });
   }
