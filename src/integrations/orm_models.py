@@ -826,7 +826,9 @@ class WorkflowStepExecution(Base):
 class AgentCapability(Base):
     __tablename__ = "agent_capabilities"
     id = Column(String(36), primary_key=True, default=gen_uuid)
-    agent_id = Column(String(36), ForeignKey("agent_sessions.agent_id"), nullable=False)
+    # No FK to agent_sessions.agent_id: not unique (one agent, many
+    # sessions); PostgreSQL rejects it as an FK target. See migration 004.
+    agent_id = Column(String(36), nullable=False)
     capability_name = Column(String(100), nullable=False)
     capability_level = Column(String(20), nullable=False, default="basic")
     is_active = Column(Boolean, nullable=False, default=True)

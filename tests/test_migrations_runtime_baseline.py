@@ -158,6 +158,68 @@ def test_002_tags_index_is_postgresql_valid(monkeypatch):
     assert "USING gin ((tags::jsonb))" in tags[0]
 
 
+def test_006_ddl_translates_sqlite_idioms_for_postgresql():
+    spec = importlib.util.spec_from_file_location(
+        "mig006", VERSIONS / "006_runtime_state_baseline.py")
+    import sys
+    import types
+    fake_alembic = types.ModuleType("alembic")
+    fake_alembic.op = types.SimpleNamespace()
+    old = sys.modules.get("alembic")
+    sys.modules["alembic"] = fake_alembic
+    try:
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+    finally:
+        if old is None:
+            sys.modules.pop("alembic", None)
+        else:
+            sys.modules["alembic"] = old
+    for _name, ddl in mod._TABLE_DDL:
+        pg = mod._ddl_for_dialect(ddl, "postgresql")
+        assert "AUTOINCREMENT" not in pg
+        assert "strftime" not in pg
+        assert "datetime('now')" not in pg
+        assert mod._ddl_for_dialect(ddl, "sqlite") == ddl
+
+
+def test_no_fk_targets_a_non_unique_column():
+    """Every FK in 001-007 must target a PK/unique column (PostgreSQL
+    rejects the rest; SQLite silently allowed agent_capabilities ->
+    agent_sessions.agent_id until the P0 ephemeral-DB gate, 2026-12-18)."""
+    import ast
+    tables, fks = {}, []
+    for f in sorted(VERSIONS.glob("0*.py")):
+        for node in ast.walk(ast.parse(f.read_text())):
+            if not isinstance(node, ast.Call):
+                continue
+            fn = node.func
+            if getattr(fn, "attr", "") != "create_table":
+                continue
+            if not (node.args and isinstance(node.args[0], ast.Constant)):
+                continue
+            cols = tables.setdefault(node.args[0].value, {})
+            for a in node.args[1:]:
+                if getattr(a.func, "attr", "") != "Column" if isinstance(a, ast.Call) else True:
+                    continue
+                if not (a.args and isinstance(a.args[0], ast.Constant)):
+                    continue
+                flags = {kw.arg for kw in a.keywords
+                         if kw.arg in ("primary_key", "unique")
+                         and isinstance(kw.value, ast.Constant) and kw.value.value}
+                cols[a.args[0].value] = flags
+                for sub_ in a.args[1:]:
+                    if (isinstance(sub_, ast.Call)
+                            and getattr(sub_.func, "attr", "") == "ForeignKey"
+                            and sub_.args and isinstance(sub_.args[0], ast.Constant)):
+                        fks.append((node.args[0].value, a.args[0].value, sub_.args[0].value))
+    assert fks
+    for table, col, ref in fks:
+        rt, _, rc = ref.partition(".")
+        assert rc in tables.get(rt, {}), (table, col, ref)
+        assert tables[rt][rc] & {"primary_key", "unique"}, (table, col, ref)
+
+
 def test_revision_chain_has_exactly_one_head():
     revisions = {}
     for path in sorted(VERSIONS.glob("[0-9][0-9][0-9]_*.py")):
