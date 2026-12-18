@@ -1894,8 +1894,19 @@
   /* 例行程序（旧 routines 页核心操作） */
   function listRoutines() { return request("/v1/routines"); }
   function routinesSummary() { return request("/v1/routines/summary"); }
+  /* Space 归属（frontend-space-id）：body.space_id 给定非空才传，
+     服务端验 membership；全部空间/无 Space（undefined/""/null）
+     一律不传该键，保持全局旧行为，不静默绑任一 Space。 */
+  function withSpaceId(body) {
+    var b = {};
+    var src = body || {};
+    Object.keys(src).forEach(function (k) { b[k] = src[k]; });
+    if (b.space_id) b.space_id = String(b.space_id);
+    else delete b.space_id;
+    return b;
+  }
   function createRoutine(body) {
-    return request("/v1/routines", { method: "POST", body: body || {} });
+    return request("/v1/routines", { method: "POST", body: withSpaceId(body) });
   }
   function updateRoutine(routineId, body) {
     return request("/v1/routines/" + enc(needId(routineId, "例行程序 ID")),
@@ -1930,7 +1941,7 @@
   }
   function pendingReminders() { return request("/v1/reminders/pending"); }
   function createReminder(body) {
-    return request("/v1/reminders", { method: "POST", body: body || {} });
+    return request("/v1/reminders", { method: "POST", body: withSpaceId(body) });
   }
   function updateReminder(reminderId, body) {
     return request("/v1/reminders/" + enc(needId(reminderId, "提醒 ID")),
