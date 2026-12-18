@@ -33,10 +33,16 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Install Dependencies
+      - name: Install uv (pinned)
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.13"
+
+      - name: Install Dependencies (locked)
+        shell: pwsh
         run: |
-          python -m pip install --upgrade pip
-          pip install -e .[tests]
+          uv sync --frozen --no-dev --extra tests
+          "$env:GITHUB_WORKSPACE\.venv\Scripts" >> $env:GITHUB_PATH
 
       - name: Run multiuser acceptance
         # 固定端口 + 独立数据目录；退出码 0 = 全绿或仅已知项，1 = 有未知失败。

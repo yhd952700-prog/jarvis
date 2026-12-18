@@ -168,6 +168,14 @@ def test_any_install_command_may_satisfy_the_test_surface():
     ok, _ = gate.job_installs_test_surface(["pip install -r requirements.txt"])
     assert ok is False, "the lock alone does not provide the test surface"
 
+    # 锁版安装面同理：uv sync --extra tests 提供测试面，只 sync 不带 extra 不提供。
+    ok, _ = gate.job_installs_test_surface(
+        ["uv sync --frozen --no-dev --extra tests --extra migrations"]
+    )
+    assert ok is True
+    ok, _ = gate.job_installs_test_surface(["uv sync --frozen --no-dev"])
+    assert ok is False
+
 
 def test_scope_without_gated_tests_is_not_asserted():
     """``tests/integration`` has no fakeredis/lupa test, so do not demand it."""

@@ -40,7 +40,8 @@ trigger branch is one people push to.
 **C. Every pytest job installs the test surface.** ``[tests]`` exists in
 ``pyproject.toml`` precisely so that "the tests which need fakeredis/lupa
 really execute" is a property of the *environment*, not of luck. A job may
-satisfy this either by asking for the extra (``pip install -e .[tests]``) or
+satisfy this either by asking for the extra (``pip install -e .[tests]`` /
+``uv sync --extra tests``) or
 by installing a requirements file that actually *contains* the extra's
 packages -- and this gate checks the second one against the real file rather
 than trusting the file name, because ``requirements.txt`` is a
@@ -531,7 +532,14 @@ def parse_jobs(path: Path) -> Dict[str, Dict[str, object]]:
         assert isinstance(bucket, dict)
         if "uses: actions/setup-python" in stripped:
             bucket["setup_python"] = True
-        if re.search(r"\bpip\s+install\b", stripped) or "pip install" in stripped:
+        if (
+            re.search(r"\bpip\s+install\b", stripped)
+            or "pip install" in stripped
+            # 锁版安装面：uv sync --frozen（项目+extras）、uv pip install、
+            # uv tool run（钉版工具）都是真实装版命令，必须同样被看见，
+            # 否则换成锁版后本门会误报「runs pytest but installs nothing」。
+            or re.search(r"\buv\s+(sync|pip\s+install|tool\s+run)\b", stripped)
+        ):
             bucket["installs"].append(stripped)  # type: ignore[union-attr]
         if "pytest" in stripped and not stripped.startswith("#"):
             bucket["pytests"].append(stripped)  # type: ignore[union-attr]
@@ -608,7 +616,9 @@ def job_installs_test_surface(installs: List[str]) -> Tuple[bool, str]:
     saw_requirements = False
     requirements_reason = ""
     for cmd in installs:
-        if re.search(r"\[.*\btests\b", cmd):
+        if re.search(r"\[.*\btests\b", cmd) or re.search(
+            r"--extra[= ]tests\b|--all-extras\b", cmd
+        ):
             return True, f"asks for the extra directly: {cmd}"
         if "requirements.txt" in cmd and not saw_requirements:
             saw_requirements = True
@@ -724,7 +734,7 @@ def check_b_c() -> Tuple[List[str], List[str]]:
             # A job whose only pip call is `pip install bandit` has no project
             # dependencies at all, and collection aborts on the first src/
             # import -- a louder and more accurate diagnosis than "tests skip".
-            if not any(re.search(r"requirements\.txt|-e\s+\.|jarvis-ai-os|-e\s+\[\.", c) for c in installs):
+            if not any(re.search(r"requirements\.txt|-e\s+\.|jarvis-ai-os|-e\s+\[\.|\buv\s+sync\b", c) for c in installs):
                 msg = (f"{label} runs pytest but never installs the project (only: "
                        f"{'; '.join(installs)[:70]!r}) -- collection aborts on the first "
                        f"src/ import, so the job cannot pass")
