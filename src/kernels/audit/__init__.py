@@ -30,8 +30,10 @@ from .fencing import (
 )
 from src.reliability.metrics import counter, gauge
 
+import contextlib
 import json
 import logging
+import sys
 import time
 import sqlite3
 import os
@@ -699,7 +701,150 @@ class AuditStore:
         # 生成新钥匙——有带密钥历史时绝不能生成，否则新钥匙签出的事件旧库
         # 永远验不过，且会把“缺密钥”伪装成“可用”。
         self._keyed_history: Optional[bool] = None
+        # Env-following is a property of the process singleton only (set by
+        # get_audit_store). An explicitly constructed AuditStore(db_path=...)
+        # is pinned to its path forever -- callers that chose a database must
+        # never have it swapped because AUDIT_DB_PATH moved.
+        self._follow_env = False
+        self._rebind_lock = threading.Lock()
+        self._rebind_cond = threading.Condition()
+        self._write_inflight = 0
+        self._rebinding = False
         self._init_db()
+
+    # ------------------------------------------------------------------ #
+    # Singleton env rebind (CI shard-2 audit race, second recurrence)
+    # ------------------------------------------------------------------ #
+    def _declared_env_path(self) -> str | None:
+        if not self._follow_env:
+            return None
+        declared = (os.environ.get("AUDIT_DB_PATH") or "").strip()
+        if not declared:
+            return None
+        if os.path.abspath(declared) == os.path.abspath(str(self._db_path)):
+            return None
+        return declared
+
+    def _rebind_to_env_if_changed(self) -> bool:
+        """Rebind the singleton in place when AUDIT_DB_PATH has moved.
+
+        Why in place, and why at operation entry -- not only in
+        get_audit_store: a background thread can bind the singleton while
+        AUDIT_DB_PATH still points at a transient path (tests/conftest sets
+        a per-test lh_audit_testN path, then the case's own env fixture --
+        or the case body itself -- moves it). Components that captured the
+        store object during that window (approval manager, gateway audit
+        helpers) keep writing through the captured reference, so replacing
+        the module singleton cannot reach them; the object they hold must
+        follow the declared path itself. Identity is preserved, so
+        ``get_audit_store() is get_audit_store()`` and every captured
+        reference stay valid across the rebind.
+
+        Concurrency contract: events already queued/in-flight when the
+        path moved commit to the OLD database (they were initiated under
+        the old declaration); the swap happens only after the group-commit
+        queue, in-flight write transactions and any background prune pass
+        have drained, so no event is lost and no chain is split across
+        databases. Callers arriving after the move block on the rebind
+        lock at their entry check and then write to the new database,
+        whose schema is created by constructing the replacement backing
+        store BEFORE the transplant (a failed construction leaves the old
+        binding untouched and raises fail-closed).
+
+        Deferred (returns False) when called re-entrantly from the
+        group-commit leader, the retention pruner, or a thread already
+        holding the append lock: those callers are mid-operation on the
+        old database by construction, and the next top-level entry point
+        performs the rebind. Production never moves AUDIT_DB_PATH, so the
+        steady-state cost is one environ lookup + abspath compare.
+        """
+        if self._declared_env_path() is None:
+            return False
+        if getattr(self._gc_local, "leader", False):
+            return False
+        if threading.current_thread().name.startswith("audit-retention"):
+            return False
+        if self._lock._is_owned():  # noqa: SLF001 - RLock owner check
+            return False
+        with self._rebind_lock:
+            declared = self._declared_env_path()
+            if declared is None:
+                return False
+            # Block new prune scheduling, then wait out a running pass: a
+            # pass plans from a snapshot and deletes through its own worker
+            # connection, and the two must stay on the same database.
+            with self._prune_guard:
+                self._rebinding = True
+                prune_future = self._prune_future if self._prune_scheduled else None
+            try:
+                if prune_future is not None:
+                    # The pass logs its own failure; evidence is retained.
+                    with contextlib.suppress(Exception):
+                        prune_future.result()
+                with self._gc_cond:
+                    while self._gc_queue or self._gc_leader_active:
+                        self._gc_cond.wait()
+                with self._rebind_cond:
+                    while self._write_inflight:
+                        self._rebind_cond.wait()
+                # The declaration may have moved again while draining;
+                # bind to the latest value, or not at all if it moved back.
+                declared = self._declared_env_path()
+                if declared is None:
+                    return False
+                replacement = AuditStore(db_path=declared)
+                replacement.initialize()
+                with self._lock:
+                    old_conn = self._conn
+                    self._db_path = replacement._db_path
+                    self._backup_path = replacement._backup_path
+                    self._last_quarantine_dir = replacement._last_quarantine_dir
+                    self._conn = replacement._conn
+                    self._lease = replacement._lease
+                    self._keyed_history = replacement._keyed_history
+                    self._auto_vacuum_pending = replacement._auto_vacuum_pending
+                    self._auto_vacuum_next_attempt = (
+                        replacement._auto_vacuum_next_attempt)
+                    self._auto_vacuum_warned = replacement._auto_vacuum_warned
+                    self._retention_last_check = 0.0
+                self._follow_fence_connection(old_conn)
+                # old_conn is deliberately not closed here: a fence lease or
+                # a get_audit_connection() caller may still hold it, and
+                # closing it under them turns a stale-but-working handle
+                # into a hard failure. Dropping our reference lets CPython
+                # close it when the last holder lets go.
+                logger.warning(
+                    "audit store rebound to AUDIT_DB_PATH=%s "
+                    "(previous binding was stale)", declared)
+                return True
+            finally:
+                with self._prune_guard:
+                    self._rebinding = False
+
+    def _follow_fence_connection(self, old_conn) -> None:
+        """Point a sqlite-backed default executor fence at the new conn.
+
+        The fence lease must live in the same database as the audit events
+        for the fence-check/append atomicity it exists for. Only touches
+        the fence when its module is already loaded and its lease is
+        holding exactly the connection we just replaced.
+        """
+        fence_module = sys.modules.get("src.kernels.execution.fence")
+        if fence_module is None:
+            return
+        try:
+            fence = fence_module._DEFAULT_FENCE
+            lease = getattr(fence, "lease", None)
+            if lease is None or getattr(lease, "_conn", None) is not old_conn:
+                return
+            fence.lease = fence_module.SqliteExecutorLease(
+                self._conn,
+                heartbeat_timeout=getattr(lease, "_heartbeat_timeout", 60.0),
+            )
+        except Exception:  # noqa: BLE001 - fence follows best-effort
+            logger.warning(
+                "executor fence did not follow audit rebind to %s",
+                self._db_path, exc_info=True)
 
     def _init_db(self) -> None:
         """Initialize the audit store database with hash-chain schema.
@@ -1074,6 +1219,13 @@ class AuditStore:
         ``continuous_lock=True``; that preserves the invariant at the cost of
         blocking other writers during a (rare) backoff.
         """
+        # A write initiated after AUDIT_DB_PATH moved must land in the new
+        # database; one already in flight (including retry backoff, where
+        # the append lock is released) must finish in the old one. The
+        # rebind waits on _write_inflight, so count this whole call.
+        self._rebind_to_env_if_changed()
+        with self._rebind_cond:
+            self._write_inflight += 1
         last: Optional[BaseException] = None
         label = name or getattr(attempt_fn, "__name__", "attempt")
         lock_held = False
@@ -1131,6 +1283,9 @@ class AuditStore:
         finally:
             if lock_held:
                 self._lock.release()
+            with self._rebind_cond:
+                self._write_inflight -= 1
+                self._rebind_cond.notify_all()
         # Exhausted the retry budget. FULL means "the disk is genuinely full":
         # we retried (in case space freed up) and now fail closed with a CLEAR
         # error so evidence is never silently dropped.
@@ -1163,6 +1318,7 @@ class AuditStore:
         # Bracket the request BEFORE taking the append lock: a thread waiting
         # behind a blocked writer is already "an audit write that has not
         # landed", which is exactly the backlog the health metric reports.
+        self._rebind_to_env_if_changed()
         token = _begin_audit_write()
         try:
             # 来源（本机 / 局域网手机）由网关入口的中间件写进 ContextVar，
@@ -1261,6 +1417,7 @@ class AuditStore:
                 if not batch:
                     with self._gc_cond:
                         self._gc_leader_active = False
+                        self._gc_cond.notify_all()
                     return
                 # _gc_leader_active stays True across the commit: arrivals
                 # during it must queue behind THIS batch, never become a
@@ -1289,6 +1446,7 @@ class AuditStore:
                 with self._gc_cond:
                     if not self._gc_queue:
                         self._gc_leader_active = False
+                        self._gc_cond.notify_all()
                         return
                 # Queue non-empty (or this batch failed): stay leader and
                 # drain the next batch; a failed batch's error is NOT
@@ -1598,7 +1756,7 @@ class AuditStore:
         """
         if not events:
             return AuditBatchResult(appended=[], duplicates=[])
-
+        self._rebind_to_env_if_changed()
         token = _begin_audit_write()
         try:
             result = self._log_event_batch_locked(events)
@@ -1892,7 +2050,10 @@ class AuditStore:
         runs, so nothing due is skipped.
         """
         with self._prune_guard:
-            if self._prune_scheduled:
+            if self._prune_scheduled or self._rebinding:
+                # During an env rebind a new pass could plan on one
+                # database and delete through a connection to the other.
+                # Skipping retains evidence; the next interval reschedules.
                 return
             self._prune_scheduled = True
             executor = self._prune_executor
@@ -2499,6 +2660,7 @@ class AuditStore:
         issue several SELECTs, and without a pinned snapshot each SELECT gets
         its own -- which is how a healthy chain gets reported broken.
         """
+        self._rebind_to_env_if_changed()
         try:
             uri = pathlib.Path(os.path.abspath(self._db_path)).as_uri() + "?mode=ro"
             conn = sqlite3.connect(uri, uri=True, timeout=_SQLITE_BUSY_TIMEOUT_SEC)
@@ -2527,6 +2689,7 @@ class AuditStore:
         read-only handle cannot be opened at all (e.g. a WAL that needs
         recovery) -- correct, but it blocks appends, hence last resort.
         """
+        self._rebind_to_env_if_changed()
         conn = self._open_snapshot()
         if conn is None:
             with self._lock:
@@ -3995,29 +4158,40 @@ def get_audit_store() -> AuditStore:
     不会丢失"是哪个库、为什么"。
     """
     global _audit_store
-    if _audit_store is None:
-        with _audit_store_lock:
-            if _audit_store is None:
+    if _audit_store is not None:
+        # The singleton follows AUDIT_DB_PATH: if the declaration moved
+        # since it was bound (a background thread bound it during a
+        # transient-path window), rebind in place before handing it out.
+        # A manually installed explicit store (_follow_env False) is
+        # returned untouched.
+        _audit_store._rebind_to_env_if_changed()
+        return _audit_store
+    with _audit_store_lock:
+        if _audit_store is None:
+            try:
+                store = AuditStore()
+                store._follow_env = True
+                store.initialize()  # 存在即 READY：构造完成即视为就绪
+            except Exception as exc:
                 try:
-                    store = AuditStore()
-                    store.initialize()  # 存在即 READY：构造完成即视为就绪
-                except Exception as exc:
-                    try:
-                        from ...observability import boot_report
+                    from ...observability import boot_report
 
-                        boot_report.record_db_open_failure(
-                            "audit",
-                            os.environ.get("AUDIT_DB_PATH") or "<AUDIT_DB_PATH 未配置>",
-                            exc,
-                            action=(
-                                "degraded: 审计链停止写入检查点；修复数据目录写权限、"
-                                "隔离/重建损坏库或配置 AUDIT_DB_PATH 后重启"
-                            ),
-                        )
-                    except Exception:  # noqa: BLE001 - 日志失败不能掩盖原始异常
-                        pass
-                    raise
-                _audit_store = store
+                    boot_report.record_db_open_failure(
+                        "audit",
+                        os.environ.get("AUDIT_DB_PATH") or "<AUDIT_DB_PATH 未配置>",
+                        exc,
+                        action=(
+                            "degraded: 审计链停止写入检查点；修复数据目录写权限、"
+                            "隔离/重建损坏库或配置 AUDIT_DB_PATH 后重启"
+                        ),
+                    )
+                except Exception:  # noqa: BLE001 - 日志失败不能掩盖原始异常
+                    pass
+                raise
+            _audit_store = store
+    # Covers a declaration that moved while construction was in flight,
+    # and the losing side of a concurrent first creation.
+    _audit_store._rebind_to_env_if_changed()
     return _audit_store
 
 

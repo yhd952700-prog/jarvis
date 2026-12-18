@@ -91,10 +91,16 @@ def test_redirection_survives_a_polluted_singleton():
         poisoned = get_audit_store()
         assert Path(str(poisoned._db_path)).resolve() == other.resolve()
 
-        # 2) 只改 env 不复位 → 拿到同一个陈旧单例（这就是原缺陷）
+        # 2) 只改 env 不复位 → 同一个单例对象原地重绑到新声明路径
+        #    （CI shard-2 竞态复发修复：后台线程在 lh 临时路径窗口内绑定
+        #    单例后，用例 env 改路径必须生效，且已捕获引用的组件跟随）。
         os.environ["AUDIT_DB_PATH"] = str(fixture_db)
         assert get_audit_store() is poisoned, (
-            "precondition: without a reset the stale singleton is reused"
+            "the singleton identity must survive an env rebind"
+        )
+        assert Path(str(poisoned._db_path)).resolve() == fixture_db, (
+            f"without a reset the singleton must follow "
+            f"AUDIT_DB_PATH={fixture_db}, got {poisoned._db_path}"
         )
 
         # 3) 复位（fixture 做的事）→ 必须重建到本用例的库
@@ -165,3 +171,118 @@ def test_audit_writes_land_in_this_tests_own_database():
         "the event this test wrote is not readable from the same store -- "
         "the write and the read are looking at different databases"
     )
+
+
+def test_captured_singleton_reference_follows_env_move(tmp_path, monkeypatch):
+    """已捕获的单例引用在 env 移动后写/读都落新库（shard-2 四红同族）。
+
+    构造顺序复现 CI 竞态：先在 lh 临时路径上绑定单例并被组件捕获，
+    之后 AUDIT_DB_PATH 改到用例自己的路径。不经 get_audit_store 复取、
+    直接用捕获引用写事件，也必须落新库且新库建好表；旧库不得收到事件。
+    """
+    import sqlite3
+
+    from src.kernels.audit import AuditEventType, AuditScope
+
+    lh_db = tmp_path / "lh_audit_test0" / "audit_store.db"
+    final_db = tmp_path / "case" / "audit_store.db"
+    monkeypatch.setenv("AUDIT_DB_PATH", str(lh_db))
+    audit_module._audit_store = None
+    captured = get_audit_store()
+    assert Path(str(captured._db_path)).resolve() == lh_db.resolve()
+
+    monkeypatch.setenv("AUDIT_DB_PATH", str(final_db))
+    captured.log_event(
+        AuditEventType.ACCESS_CHECK, "rebind-probe", AuditScope.L7, "allow",
+        details={"action": "rebind.probe"}, correlation_id="rebind-probe-corr",
+    )
+    assert Path(str(captured._db_path)).resolve() == final_db.resolve()
+    rows = sqlite3.connect(final_db).execute(
+        "SELECT count(*) FROM audit_events WHERE correlation_id = ?",
+        ("rebind-probe-corr",),
+    ).fetchone()[0]
+    assert rows == 1
+    lh_rows = sqlite3.connect(lh_db).execute(
+        "SELECT count(*) FROM audit_events"
+    ).fetchone()[0]
+    assert lh_rows == 0
+    assert captured.query_events(correlation_id="rebind-probe-corr")
+    ok, total = captured.verify_integrity()
+    assert ok
+    assert total == 1
+
+
+def test_explicit_store_stays_pinned_when_env_moves(tmp_path, monkeypatch):
+    """显式 db_path 构造的 store 永不跟随 env（调用方选定的库不被换）。"""
+    from src.kernels.audit import AuditEventType, AuditScope, AuditStore
+
+    pinned_db = tmp_path / "pinned" / "audit.db"
+    store = AuditStore(db_path=str(pinned_db))
+    monkeypatch.setenv("AUDIT_DB_PATH", str(tmp_path / "elsewhere.db"))
+    store.log_event(
+        AuditEventType.ACCESS_CHECK, "pinned-probe", AuditScope.L7, "allow",
+        correlation_id="pinned-probe-corr",
+    )
+    assert Path(str(store._db_path)).resolve() == pinned_db.resolve()
+    assert store.query_events(correlation_id="pinned-probe-corr")
+    assert not (tmp_path / "elsewhere.db").exists()
+
+
+def test_env_move_mid_stream_loses_no_events(tmp_path, monkeypatch):
+    """并发写入中途移动 env：不丢事件、不串链，两库各自完整可验。"""
+    import sqlite3
+    import threading
+
+    from src.kernels.audit import AuditEventType, AuditScope
+
+    first_db = tmp_path / "first" / "audit_store.db"
+    second_db = tmp_path / "second" / "audit_store.db"
+    monkeypatch.setenv("AUDIT_DB_PATH", str(first_db))
+    audit_module._audit_store = None
+    store = get_audit_store()
+
+    per_thread = 25
+    thread_count = 4
+    started = threading.Event()
+    errors = []
+
+    def writer(index):
+        try:
+            for i in range(per_thread):
+                store.log_event(
+                    AuditEventType.ACCESS_CHECK, f"writer-{index}",
+                    AuditScope.L7, "allow",
+                    correlation_id=f"mid-stream-{index}-{i}",
+                )
+                if index == 0 and i == 4:
+                    started.set()
+        except BaseException as exc:  # noqa: BLE001 - asserted below
+            errors.append(exc)
+
+    threads = [
+        threading.Thread(target=writer, args=(i,)) for i in range(thread_count)
+    ]
+    for thread in threads:
+        thread.start()
+    assert started.wait(timeout=30)
+    monkeypatch.setenv("AUDIT_DB_PATH", str(second_db))
+    # Force the rebind from the main thread while writers are mid-stream;
+    # queued/in-flight events drain to the first database, later events
+    # land in the second, none are lost.
+    assert get_audit_store() is store
+    for thread in threads:
+        thread.join(timeout=60)
+    assert not errors, errors
+    assert Path(str(store._db_path)).resolve() == second_db.resolve()
+
+    def count(db):
+        if not db.exists():
+            return 0
+        return sqlite3.connect(db).execute(
+            "SELECT count(*) FROM audit_events"
+        ).fetchone()[0]
+
+    assert count(first_db) + count(second_db) == per_thread * thread_count
+    ok, total = store.verify_integrity()
+    assert ok
+    assert total == count(second_db)
