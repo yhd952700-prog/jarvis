@@ -318,7 +318,13 @@ function Test-Login([string]$Base) {
     if ($body.Length -gt 300) { $body = $body.Substring(0, 300) }
     $script:LastLoginDetail = "HTTP $($r.status) $body"
     if ($r.status -ne 200) { return '' }
-    try { return [string](($r.content | ConvertFrom-Json).token) } catch { return '' }
+    try {
+        $doc = $r.content | ConvertFrom-Json
+        # 登录端点返回 access_token（CI 50347871465 实证 HTTP 200）；
+        # 旧脚本读 .token 恒空，把成功登录误判失败。
+        if ($doc.access_token) { return [string]$doc.access_token }
+        return [string]$doc.token
+    } catch { return '' }
 }
 
 function Get-FileSha([string]$Path) {
