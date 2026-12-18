@@ -481,6 +481,45 @@ def test_missing_key_does_not_block_appends(tmp_path, monkeypatch):
     assert store.query_events(limit=10)[-1]["event_id"] == event.event_id
 
 
+def test_deleted_key_is_not_silently_reminted_by_a_fresh_store(
+    tmp_path, monkeypatch
+):
+    """钥匙在本进程内消失后，任何 create=True 追加都不得静默重造。
+
+    CI shard 2 实测（run 50316183823）：后台线程的单例追加落进
+    test_missing_key_does_not_block_appends 删钥匙的窗口——单例库尚无
+    带密钥历史、走 create=True，在同一 env 钥匙路径上重造了一把新
+    钥匙，缺密钥追加因此签成 hmac-sha256。产品语义上这同样是错的：
+    新钥匙签出的事件与旧钥匙事件同链却永远验不过，且 missing 降级
+    被伪装成 available。本进程见过钥匙的路径，文件消失后只能如实
+    降级；轮换钥匙走删文件后重启（reset_cache 模拟新进程）。
+    """
+    store, key_path = _keyed_store(tmp_path, monkeypatch)
+    _log(store, 2)
+    assert key_path.exists()
+    key_path.unlink()
+    monkeypatch.setattr(chain_key, "_cached_key", None)
+    monkeypatch.setattr(chain_key, "_cache_loaded", False)
+
+    # 后台单例/新库追加：无带密钥历史，必然走 create=True。
+    fresh = AuditStore(str(tmp_path / "fresh.db"))
+    background = fresh.log_event(
+        AuditEventType.STATE_CHANGE, "kernel", AuditScope.L0, "allow")
+    assert background.hash_alg == DEFAULT_HASH_ALG, "丢失的钥匙不得被重造"
+    assert not key_path.exists()
+    assert chain_key.status() == "missing"
+
+    event = store.log_event(
+        AuditEventType.ACCESS_CHECK, "p9", AuditScope.L1, "allow")
+    assert event.hash_alg == DEFAULT_HASH_ALG
+    assert not key_path.exists()
+
+    # 重启进程后删文件轮换仍然成立：新进程照常生成。
+    chain_key.reset_cache()
+    assert chain_key.get_key(create=True) is not None
+    assert key_path.exists()
+
+
 def test_unreadable_key_degrades_and_still_appends(tmp_path, monkeypatch):
     """用户配置损坏 / DPAPI 解不开：状态必须是 unreadable（可读降级），
     不能当成“链被篡改”，也不能让追加失败。"""

@@ -206,3 +206,54 @@ def test_scheduler_start_failure_is_visible_in_startup_errors(monkeypatch):
         assert body["background"]["status"] == "failed"
         assert body["state"] == "degraded"
         assert body["core_ready"] is True
+
+
+def test_stale_background_thread_cannot_finish_new_run():
+    """上一实例关停后仍在跑的后台线程不得写进新一轮的后台状态。
+
+    回归 CI shard10 ``test_background_warmup_completes_and_is_reported``：
+    旧实例预热线程在新 lifespan ``begin_run()`` 重置之后才记录尾步
+    「开机自检与自动回滚」并调 ``background_finished()``，新一轮在自己
+    的预热还没开始时就显示 done、steps 只剩旧线程的尾巴。代际号
+    （run_id）不匹配的 started/step/finished 必须全部丢弃；当前代际
+    的写入照常生效（含 finished 之后排程器晚失败翻 failed 的语义）。
+    """
+    stale_run = startup_profile.begin_run()
+    startup_profile.background_started(run_id=stale_run)
+    startup_profile.background_step(
+        "预热对话链（LLM/provider/会话存储）", True, 1.0, run_id=stale_run
+    )
+
+    current_run = startup_profile.begin_run()
+    assert current_run != stale_run
+
+    # 旧线程的尾步与收尾落在重置之后：不得污染新一轮。
+    startup_profile.background_started(run_id=stale_run)
+    startup_profile.background_step(
+        "开机自检与自动回滚", True, 1.0, run_id=stale_run
+    )
+    startup_profile.background_step(
+        "启动本地排程器（提醒 / 定时任务）",
+        False,
+        1.0,
+        "stale failure",
+        run_id=stale_run,
+    )
+    startup_profile.background_finished(run_id=stale_run)
+
+    state = startup_profile.background_state()
+    assert state["status"] == "pending", state
+    assert state["steps"] == [], state
+    assert state["errors"] == [], state
+
+    # 当前代际照常上报。
+    startup_profile.background_started(run_id=current_run)
+    startup_profile.background_step(
+        "预热对话链（LLM/provider/会话存储）", True, 1.0, run_id=current_run
+    )
+    startup_profile.background_finished(run_id=current_run)
+    state = startup_profile.background_state()
+    assert state["status"] == "done", state
+    assert [step["name"] for step in state["steps"]] == [
+        "预热对话链（LLM/provider/会话存储）"
+    ]
