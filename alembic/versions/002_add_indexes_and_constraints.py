@@ -93,7 +93,20 @@ def upgrade() -> None:
         ("ix_tasks_goal_id", "tasks", ["goal_id"], False),
         ("ix_storage_entries_tags", "storage_entries", ["tags"], False),
     ]
+    dialect = op.get_bind().dialect.name
     for name, table, cols, unique in indexes:
+        if name == "ix_storage_entries_tags" and dialect == "postgresql":
+            # storage_entries.tags is JSON: PostgreSQL has no btree
+            # operator class for json, so the plain index below dies on a
+            # fresh PostgreSQL install (found by the P0 ephemeral-DB gate,
+            # 2026-12-18). A GIN index over the jsonb cast is the valid
+            # equivalent. SQLite keeps the original btree index; databases
+            # already past 002 are untouched either way.
+            op.execute(
+                "CREATE INDEX IF NOT EXISTS ix_storage_entries_tags "
+                "ON storage_entries USING gin ((tags::jsonb))"
+            )
+            continue
         kind = "UNIQUE INDEX" if unique else "INDEX"
         col_list = ", ".join(cols)
         op.execute(f"CREATE {kind} IF NOT EXISTS {name} ON {table} ({col_list})")
