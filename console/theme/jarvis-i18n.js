@@ -770,6 +770,7 @@
     "Bot 备注（仅本机保存）": "Bot notes (saved on this device only)",
     "Bot 接力": "Bot handoff",
     "Bot 状态灯": "Bot status light",
+    "Bot 级权限在工作台权限中心管理。": "Bot-level permissions are managed in the workbench Permission Center.",
     "Bot 级权限未接后端，按成员页权限为准。": "Bot-level permissions aren't connected to the backend yet; the members page permissions apply.",
     "■ 停止": "■ Stop",
     "」的对话摘要，请继续处理：\n": "” summary — please continue: \n",

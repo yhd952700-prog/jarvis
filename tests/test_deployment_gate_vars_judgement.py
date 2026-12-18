@@ -517,13 +517,13 @@ class TestCiOnlyArming:
 #: The sites the entry's `why` claims. Kept next to the assertions so a reworded
 #: `why` that quietly drops one of them is caught.
 _AUDIT_DB_PATH_EVIDENCE = (
-    # 行号随代码漂移，2026-12-11 E24 按现行代码重指（读点见 why 原文）。
-    "src/gateway/main.py:1950",
+    # 行号随代码漂移，2026-12-17 fix27 按现行代码重指（读点见 why 原文）。
+    "src/gateway/main.py:2061",
     "src/gateway/health.py:1198",
     "src/kernels/audit/__init__.py:614",
     "docker-compose.prod.yml:75",
     "infra/staging/docker-compose.yml:59",
-    ".github/workflows/ci.yml:970",
+    ".github/workflows/ci.yml:972",
 )
 
 

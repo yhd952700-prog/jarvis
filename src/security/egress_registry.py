@@ -477,6 +477,12 @@ EGRESS_REGISTRY: Dict[str, EgressEntry] = {
         fields="无", personal_data="否", default_state="仅链接",
         egress=False,
     ),
+    "push.invalid": EgressEntry(
+        feature="Web Push 负载加密占位端点（RFC 2606 保留域名）",
+        trigger="encrypt_payload() 未传真实订阅端点时供 pywebpush 构造订阅对象做本地 aes128gcm 加密，encode 不访问该地址；发送路径传真实端点",
+        fields="无（不发起请求）", personal_data="否", default_state="仅占位",
+        egress=False,
+    ),
     "sqlite.org": EgressEntry(
         feature="SQLite 错误码文档链接", trigger="仅出现在源码注释里",
         fields="无", personal_data="否", default_state="仅链接",

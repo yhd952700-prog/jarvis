@@ -2,12 +2,15 @@
 """依赖许可证清单生成 + 漂移检查（E21，与 E26 SBOM 对齐）。
 
 三方对齐口径（与 scripts/generate_sbom.py 同一主锁源）：
-- 主锁源 requirements.txt（uv pip compile 锁定，194 pin）：清单逐项来自它；
+- 主锁源 requirements.txt（uv pip compile 锁定）：清单逐项来自它；
 - 许可证登记 oss-registry.yaml：按分发名查 license/risk，未登记标
   ``UNREGISTERED``（不编造许可证）；
 - SBOM docs/compliance/sbom-cyclonedx.json：组件集 = 清单 + 7 个 native
   组件（generate_sbom.py NATIVE_COMPONENTS：lxml 静态链入 5 + runtime
-  cpython/bzip2），多/少/版本不符即漂移（--check exit 1）。
+  cpython/bzip2）+ 五家上游移植模块（generate_sbom.py ported-components
+  步从 src/integrations/<family>/SBOM-<family>.json 合入，许可证/NOTICE
+  以各家 LICENSE.txt / THIRD_PARTY_NOTICES.md 为准），多/少/版本不符即
+  漂移（--check exit 1）。
 
 用法（仓库根）：
     python scripts/license_inventory.py           # 生成 compliance/LICENSE-INVENTORY.{md,json}
@@ -45,6 +48,27 @@ NATIVE_COMPONENTS = {
     "cpython": "3.12.14",
     "bzip2": "1.0.8",
 }
+
+
+#: 五家上游移植登记（与 generate_sbom.py PORTED_UPSTREAM_FAMILIES 同表；
+#: 每家 src/integrations/<family>/SBOM-<family>.json 是真相源，根 SBOM
+#: 的 ported 组件由此合入，本检查按同一真相源核对，不另维护名单）。
+PORTED_UPSTREAM_FAMILIES = (
+    "hermes", "paperclip", "openclaw", "rakazo", "openmausbot",
+)
+
+
+def ported_components(root: Path = REPO_ROOT) -> Dict[str, str]:
+    """移植模块名（``<family>/<stem>``，归一同 parse_sbom）-> 上游 commit。"""
+    components: Dict[str, str] = {}
+    for family in PORTED_UPSTREAM_FAMILIES:
+        path = root / "src" / "integrations" / family / f"SBOM-{family}.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        commit = str(data["upstream"]["commit"])
+        for module in data["modules"]:
+            stem = Path(str(module["jarvis_path"])).stem
+            components[_norm(f"{family}/{stem}")] = commit
+    return components
 
 
 def _norm(name: str) -> str:
@@ -140,13 +164,27 @@ def check_drift(
     pins: Dict[str, str],
     sbom: Dict[str, str],
     inventory: Dict[str, Any] | None = None,
+    ported: Dict[str, str] | None = None,
 ) -> list[str]:
-    """返回漂移说明列表；空 = 一致。"""
+    """返回漂移说明列表；空 = 一致。
+
+    ``ported=None`` 时按真相源（各家 SBOM-<family>.json）读移植模块；
+    合成测试可显式传 ``ported={}`` 只核 pip/native 口径。
+    """
+    if ported is None:
+        ported = ported_components()
     drift: list[str] = []
     for name in sorted(set(pins) - set(sbom)):
         drift.append(f"锁定依赖 {name}=={pins[name]} 不在 SBOM")
-    for name in sorted(set(sbom) - set(pins) - set(NATIVE_COMPONENTS)):
-        drift.append(f"SBOM 组件 {name}=={sbom[name]} 不在锁定依赖")
+    for name in sorted(set(sbom) - set(pins) - set(NATIVE_COMPONENTS) - set(ported)):
+        drift.append(f"SBOM 组件 {name}=={sbom[name]} 不在锁定依赖/native/移植登记")
+    for name in sorted(set(ported) - set(sbom)):
+        drift.append(f"移植模块 {name}=={ported[name]} 不在 SBOM")
+    for name in sorted(set(ported) & set(sbom)):
+        if ported[name] != sbom[name]:
+            drift.append(
+                f"移植模块版本漂移 {name}: 登记 {ported[name]} vs SBOM {sbom[name]}"
+            )
     for name in sorted(set(NATIVE_COMPONENTS) - set(sbom)):
         drift.append(f"native 组件 {name}=={NATIVE_COMPONENTS[name]} 不在 SBOM")
     for name in sorted(set(NATIVE_COMPONENTS) & set(sbom)):
@@ -183,7 +221,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(" -", line)
             return 1
         print(
-            f"清单一致：{len(pins)} 项锁定依赖 + {len(NATIVE_COMPONENTS)} native = SBOM 组件，清单文件一致；"
+            f"清单一致：{len(pins)} 项锁定依赖 + {len(NATIVE_COMPONENTS)} native"
+            f" + {len(ported_components())} 移植模块 = SBOM 组件，清单文件一致；"
             f"未登记 {len(inventory['unregistered'])} 项"
         )
         return 0

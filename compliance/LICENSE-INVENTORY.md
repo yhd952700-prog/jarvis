@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 196 项，未登记 13 项（标 UNREGISTERED，不编造许可证）。
+> 共 200 项，未登记 13 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -23,6 +23,7 @@
 | bcrypt | 5.0.0 | Apache Software License | low |
 | beartype | 0.23.1 | MIT License | low |
 | bottle | 0.13.4 | MIT License | low |
+| bracex | 3.3 | MIT | low |
 | cachetools | 8.0.0 | MIT | low |
 | caio | 0.12.10 | Apache-2.0 | low |
 | certifi | 2026.10.23 | Mozilla Public License 2.0 (MPL 2.0) | low |
@@ -132,6 +133,7 @@
 | py-vapid | 1.9.6 | MPL-2.0 | review |
 | pyasn1 | 0.6.5 | BSD-2-Clause | low |
 | pyasn1-modules | 0.4.2 | BSD License | low |
+| pycasbin | 2.8.0 | Apache-2.0 | low |
 | pycparser | 3.12 | BSD-3-Clause | low |
 | pycron | 3.3.0 | MIT | low |
 | pydantic | 2.14.3 | MIT | low |
@@ -178,6 +180,7 @@
 | segno | 1.6.6 | UNREGISTERED | unknown |
 | sherpa-onnx | 2.0.1 | Apache-2.0 | low |
 | sherpa-onnx-core | 2.0.1 | UNREGISTERED | unknown |
+| simpleeval | 1.0.8 | MIT | low |
 | six | 1.17.0 | MIT License | low |
 | sniffio | 1.3.1 | Apache Software License | low |
 | sortedcontainers | 2.4.0 | Apache Software License | low |
@@ -198,6 +201,7 @@
 | uuid-utils | 0.19.0 | BSD-3-Clause | low |
 | uvicorn | 0.54.0 | BSD-3-Clause | low |
 | watchfiles | 1.3.0 | MIT License | low |
+| wcmatch | 13.0.1 | MIT | low |
 | websockets | 17.4 | BSD-3-Clause | low |
 | wrapt | 2.5.2 | BSD-2-Clause | low |
 | xxhash | 4.1.0 | BSD-2-Clause | low |

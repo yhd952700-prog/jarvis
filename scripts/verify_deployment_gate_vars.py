@@ -217,7 +217,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
         "why": (
             "configured path of the persisted audit hash-chain. Absence selects "
             "the permissive branch in two of its three readers: "
-            "src/gateway/main.py:1950 resolves AUDIT_DB_PATH first and "
+            "src/gateway/main.py:2061 resolves AUDIT_DB_PATH first and "
             "keeps serving (the background verifier never starts, so /v1/ready "
             "evidence_status stays 'unverified' forever), and "
             "src/gateway/health.py:1198 calls unset a 'configuration state' "
@@ -227,12 +227,12 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             "RuntimeError rather than defaulting to the frozen project-root "
             "store. Unset therefore does not stop the service -- it silently "
             "leaves the audit chain uncheckpointed. It is also NOT a readiness "
-            "gate by design (src/gateway/main.py:1950: 'unverified' must not "
+            "gate by design (src/gateway/main.py:2061: 'unverified' must not "
             "503 the deployment), which is exactly why the decision has to be "
             "recorded here instead of inferred from a green signal. Armed at "
             "docker-compose.prod.yml:75 and "
             "infra/staging/docker-compose.yml:59. Measured 2026-10-07: "
-            ".github/workflows/ci.yml:970 also pins a temp path, but a CI-only "
+            ".github/workflows/ci.yml:972 also pins a temp path, but a CI-only "
             "setter does NOT count as deployment arming (category "
             "`seed-armed-only-in-ci`), so the two compose setters are what keep "
             "this entry green -- removing both reddens it even while the CI pin "
@@ -254,8 +254,8 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             # test job's os-console build steps (2026-12-08), and to :346/:936
             # when the workflow grew again (2026-12-08), and to :376/:966
             # when it grew again (2026-12-11, E24).
-            ".github/workflows/ci.yml:380",
-            ".github/workflows/ci.yml:970",
+            ".github/workflows/ci.yml:382",  # 2026-12-17 重指（原 380 已漂移）
+            ".github/workflows/ci.yml:972",  # 2026-12-17 重指（原 970 已漂移）
         ),
     },
     {
@@ -335,7 +335,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             "build would otherwise silently turn the single-port deployment into "
             "API-only, with a 200-but-chromeless cockpit)"
         ),
-        "refs": ("src/gateway/console_static.py:94",),
+        "refs": ("src/gateway/console_static.py:104",),  # 2026-12-17 重指（原 94 已漂移）
     },
     {
         "var": "JARVIS_WORKSPACE_ROOT",
@@ -352,7 +352,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
         ),
         "refs": (
             "src/common/data_paths.py:36",
-            "src/gateway/accounts.py:394",  # 2026-12-08 重指（原 385 已漂移）
+            "src/gateway/accounts.py:376",  # 2026-12-17 重指（394 已漂移；2026-12-08 曾由 385 重指）
         ),
     },
     {
@@ -365,7 +365,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             "any non-production deployment that sets it gets a non-durable, "
             "non-audited secret store)"
         ),
-        "refs": ("src/security/secret_store.py:906",),
+        "refs": ("src/security/secret_store.py:957",),  # 2026-12-17 重指（原 906 已漂移）
     },
 )
 
