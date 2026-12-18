@@ -173,10 +173,22 @@ def test_declaration_wording_corrected():
 
 
 def test_license_and_eula_have_lgpl_exception():
-    for rel in ("LICENSE", "docs/legal/EULA-DRAFT-pending-review.md"):
-        text = (ROOT / rel).read_text(encoding="utf-8")
-        assert "LGPL-2.1 组件例外（明示）" in text, rel
-        assert "为调试此类" in text and "反向工程" in text, rel
+    # 例外文本必须在随仓的许可证面明示：专有 LICENSE 直接载明；
+    # MIT 公开快照的 LICENSE 是标准 MIT 全文，第三方例外按惯例落在
+    # NOTICE.md。两者任一载明即满足「明示」，但两个都不载明仍红——
+    # 门不降格，只是认许可证面的两个合法落点。EULA 草案不变，仍须载明。
+    license_surface = ""
+    for rel in ("LICENSE", "NOTICE.md"):
+        path = ROOT / rel
+        if path.is_file():
+            license_surface += path.read_text(encoding="utf-8")
+    assert "LGPL-2.1 组件例外（明示）" in license_surface, (
+        "LICENSE/NOTICE.md 均未明示 LGPL-2.1 组件例外")
+    assert "为调试此类" in license_surface and "反向工程" in license_surface
+    eula = (ROOT / "docs/legal/EULA-DRAFT-pending-review.md").read_text(
+        encoding="utf-8")
+    assert "LGPL-2.1 组件例外（明示）" in eula
+    assert "为调试此类" in eula and "反向工程" in eula
 
 
 def test_manifest_hashes_are_real():
