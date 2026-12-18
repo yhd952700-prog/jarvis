@@ -194,3 +194,19 @@ class TestGatewayPipeline:
         client = self._client(monkeypatch)
         body = client.get("/v1/voice/status").json()
         assert "providers" in body and "wake" in body
+
+
+def test_wake_import_does_not_load_numpy():
+    """wake.py 顶层 import numpy 会在 Windows 桌面壳网关子进程挂死
+    （CI 50340997152：get_app 路由注册期 multiarray 初始化 >90s，
+    health 永不就绪）。本模块不用 np，导入不得加载 numpy。"""
+    import subprocess
+    import sys
+
+    proc = subprocess.run(
+        [sys.executable, "-c",
+         "import sys; import src.voice.wake; "
+         "assert 'numpy' not in sys.modules, 'wake import loaded numpy'"],
+        capture_output=True, text=True, timeout=60,
+    )
+    assert proc.returncode == 0, proc.stderr

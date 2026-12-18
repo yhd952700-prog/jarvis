@@ -58,10 +58,13 @@ from typing import Any, Dict, Iterable, List, Optional
 
 from src.common.engines import EngineUnavailableError, data_dir
 
-try:  # numpy 是 onnxruntime 的依赖，正常都有；没有时调用方如实报错。
-    import numpy as np
-except ImportError:  # pragma: no cover - 缺 numpy 的环境
-    np = None  # type: ignore[assignment]
+# 注意：这里绝不顶层 import numpy。本模块在网关 get_app() 路由注册期被
+# 导入（gateway/voice -> voice.providers -> voice.wake），而 numpy 的
+# multiarray/OpenBLAS 初始化在 Windows 桌面壳子进程（pythonw 拉起、
+# CREATE_NO_WINDOW、管道 stdin）下实测挂死 >90s，health 永不就绪
+# （CI 50340997152 faulthandler 栈：get_app -> voice.py:29 ->
+# providers.py:45 -> wake.py:62 -> numpy multiarray）。本模块实际
+# 并不使用 np；真要用时在函数内惰性导入（与 stt/tts/session 同口径）。
 
 logger = logging.getLogger(__name__)
 
