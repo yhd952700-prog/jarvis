@@ -90,7 +90,16 @@ WORKDIR /app
 
 RUN useradd --create-home --shell /bin/bash app
 
-COPY --from=builder /root/.local /home/app/.local
+# --chown 不能省：builder 阶段以 root 跑 pip --user，/root/.local 整棵树
+# 属主是 root；不带 --chown 拷进 /home/app 后，/home/app/.local 仍是
+# root 拥有（755），USER app 在其下建任何目录都 Permission denied。
+# 实测（CI run 50270366616，Build Verification）：迁移跑完、网关启动时
+# 生成人类身份完整性密钥要 mkdir ~/.local/share/jarvis（数据目录默认
+# 位置），即 "[Errno 13] Permission denied: '/home/app/.local/share/jarvis'"
+# 并 fail-closed 退出，容器 state=exited / health=unhealthy。家目录是
+# 运行用户自己的地盘（pip user site、缓存、默认数据目录都在其下），
+# 属主必须随拷贝一起交给 app，与下面每一行 COPY --chown 同理。
+COPY --from=builder --chown=app:app /root/.local /home/app/.local
 
 COPY --chown=app:app src/ ./src/
 COPY --chown=app:app config/ ./config/
@@ -179,6 +188,18 @@ USER app
 
 ENV PATH=/home/app/.local/bin:$PATH
 ENV PYTHONUNBUFFERED=1
+
+# 数据目录钉到 /app/data（上面已 mkdir + chown app:app，compose 挂卷于此）。
+# 不钉的话它默认落 ~/.local/share/jarvis：那不在任何卷内，容器一重建，
+# 人类身份完整性密钥（<data>/config/integrity.key）、gateway.port、员工
+# 库等数据目录状态全部归零/换新密钥——与 docker-compose.prod.yml 里
+# 「状态必须指到卷内」逐条修过的审计链/密码消失是同一类缺陷，只是这一
+# 条藏在默认值里、compose 逐项 env 也没覆盖到它。钉住后：密钥与身份库
+# 同卷同生命周期；单实例锁随 instance_root 优先级（JARVIS_DATA_DIR >
+# 默认 CWD）落 /app/data/run/（OS 文件锁，进程死即释放，卷内残留文件
+# 无害），上面 /app/run 的 mkdir 退为运维改指数据目录时的回退。
+# 运维仍可用 -e JARVIS_DATA_DIR=... 覆盖，覆盖目录须 app 可写。
+ENV JARVIS_DATA_DIR=/app/data
 
 # 仓库根进 sys.path：`import src.*`、`import main`、`import error_types`
 # 之前只靠"启动时 CWD 恰好是 /app"才能解析，换个工作目录进容器

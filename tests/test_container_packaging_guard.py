@@ -278,3 +278,117 @@ def test_docker_cmd_alembic_is_actually_installed_in_image():
             " 钉版到 uv.lock，或把 alembic 移回运行期依赖并重编译"
             " requirements.txt。"
         )
+
+
+# --------------------------------------------------------------------------- #
+# 运行用户属主守卫（2026-12-18，CI run 50270366616 Build 红）
+# --------------------------------------------------------------------------- #
+def _runtime_stage_instructions() -> list[str]:
+    """Dockerfile 最后一个 FROM 之后的指令行（续行已合并、注释已去掉）。"""
+    text = DOCKERFILE.read_text(encoding="utf-8")
+    joined: list[str] = []
+    buf = ""
+    for raw in text.splitlines():
+        line = raw.rstrip()
+        if buf:
+            line = buf + line.lstrip()
+            buf = ""
+        if line.endswith("\\"):
+            buf = line[:-1] + " "
+            continue
+        joined.append(line)
+    if buf:
+        joined.append(buf)
+    stage: list[str] = []
+    for line in joined:
+        stripped = line.strip()
+        if stripped.upper().startswith("FROM "):
+            stage = []
+            continue
+        if stripped and not stripped.startswith("#"):
+            stage.append(stripped)
+    return stage
+
+
+def _runtime_user(stage: list[str]) -> str:
+    users = [ln.split(None, 1)[1].strip() for ln in stage
+             if ln.upper().startswith("USER ")]
+    assert users, "运行阶段没有 USER 指令——非 root 运行是既有设计，不许悄悄丢掉"
+    user = users[-1].split(":")[0]
+    assert user not in ("root", "0"), (
+        f"运行阶段 USER 是 {user}——非 root 运行是既有安全设计，"
+        "修权限问题不许靠改回 root"
+    )
+    return user
+
+
+def test_runtime_stage_copies_are_chowned_to_runtime_user():
+    """运行阶段每个 COPY 都必须把属主交给运行用户。
+
+    缺陷形态（CI run 50270366616）：``COPY --from=builder /root/.local
+    /home/app/.local`` 没带 --chown，builder 以 root 跑 pip --user 的
+    整棵树属主仍是 root；USER app 启动生成完整性密钥时 mkdir
+    ~/.local/share/jarvis 即 Errno 13，fail-closed 退出。此前 /app/logs、
+    /app/run 是同一类的前两例（root 拥有、app 写不进）。本地 venv 里
+    家目录天然可写，测不出；静态守卫把「运行阶段 COPY 必带
+    --chown=<运行用户>」钉成不变量，下一棵 root 拥有的树进镜像时
+    CI 先红，而不是等 boot 炸。
+    """
+    stage = _runtime_stage_instructions()
+    user = _runtime_user(stage)
+    copies = [ln for ln in stage if ln.upper().startswith("COPY ")]
+    assert copies, "运行阶段解析不到 COPY——解析器与 Dockerfile 脱节，守卫会假绿"
+    offenders = []
+    for ln in copies:
+        flags = [t for t in ln.split()[1:] if t.startswith("--")]
+        chown = [f.split("=", 1)[1] for f in flags
+                 if f.startswith("--chown=") and "=" in f]
+        if not chown or chown[0].split(":")[0] != user:
+            offenders.append(ln)
+    assert not offenders, (
+        "运行阶段以下 COPY 没把属主交给运行用户 "
+        f"{user}（--chown={user}[:组]），拷入的树将 root 拥有、"
+        f"{user} 写不进，boot 期 mkdir/写状态即 Errno 13：\n"
+        + "\n".join(f"  - {ln}" for ln in offenders)
+    )
+
+
+def test_data_dir_env_points_at_app_owned_directory():
+    """JARVIS_DATA_DIR 必须钉在镜像内已建、属主为运行用户的目录上。
+
+    不钉时数据目录默认 ~/.local/share/jarvis：不在 /app/data 卷内，
+    容器重建即完整性密钥换新、数据目录状态归零（与 compose 里逐条
+    修过的「状态指到卷内」同类）；且家目录属主一旦再出问题，boot
+    第一步就 Errno 13。钉住后还要保证目标目录真的在镜像里建好并
+    chown 给运行用户，否则只是把 Errno 13 换个路径重演。
+    """
+    import re
+
+    stage = _runtime_stage_instructions()
+    user = _runtime_user(stage)
+    env_values = []
+    for ln in stage:
+        if ln.upper().startswith("ENV "):
+            m = re.search(r"JARVIS_DATA_DIR=(\S+)", ln)
+            if m:
+                env_values.append(m.group(1).strip('"').strip("'"))
+    assert env_values, (
+        "运行阶段没有 ENV JARVIS_DATA_DIR——数据目录将默认落 "
+        "~/.local/share/jarvis（卷外、重建归零、完整性密钥换新）。"
+        "请钉到 /app/data 这类已建且属主正确的卷内目录。"
+    )
+    data_dir = env_values[-1].rstrip("/")
+    assert data_dir.startswith("/"), f"JARVIS_DATA_DIR 应为绝对路径：{data_dir}"
+    created_and_owned = any(
+        ln.upper().startswith("RUN ")
+        and "mkdir" in ln
+        and data_dir in ln
+        and re.search(r"chown\s+(?:-R\s+)?%s(?::\S+)?\b" % re.escape(user), ln)
+        for ln in stage
+    )
+    assert created_and_owned, (
+        f"JARVIS_DATA_DIR={data_dir}，但运行阶段没有一条 RUN 同时 "
+        f"mkdir 它并 chown 给 {user}——USER {user} 启动写密钥/状态"
+        "仍会 Errno 13。修法：RUN mkdir -p <dir> && chown -R "
+        f"{user}:{user} <dir>。"
+    )
