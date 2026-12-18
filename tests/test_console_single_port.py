@@ -184,7 +184,7 @@ class TestConsoleIsServed:
         assert response.status_code == 200
         assert response.headers["content-type"].startswith("text/html")
         assert "<!doctype html>" in response.text.lower()
-        assert "JARVIS 工作台" in response.text
+        assert "JARVIS 贾维斯工作台" in response.text
         assert '<base href="/">' in response.text
         assert response.headers["cache-control"] == "no-store"
 
@@ -194,17 +194,17 @@ class TestConsoleIsServed:
         response = client.get("/approvals")
         assert response.status_code == 200
         assert response.headers["content-type"].startswith("text/html")
-        assert "JARVIS 工作台" in response.text
+        assert "JARVIS 贾维斯工作台" in response.text
 
     def test_the_legacy_console_keeps_its_prefix(self, client, console_dist):
         # /console/* 保留旧驾驶舱；/ui2/ 是同一工作台的别名。
         legacy = client.get("/console/")
         assert legacy.status_code == 200
         assert legacy.headers["content-type"].startswith("text/html")
-        assert "JARVIS 工作台" not in legacy.text
+        assert "JARVIS 贾维斯工作台" not in legacy.text
         alias = client.get("/ui2/")
         assert alias.status_code == 200
-        assert "JARVIS 工作台" in alias.text
+        assert "JARVIS 贾维斯工作台" in alias.text
 
     def test_built_assets_are_served(self, client, console_dist):
         html = (console_dist / "index.html").read_text(encoding="utf-8")

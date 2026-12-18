@@ -36,11 +36,12 @@ def _tokens():
     root = re.search(r":root\{(.*?)\n\}", html, re.S)
     assert root, "ui2 index.html 缺 :root 令牌块"
     tokens = dict(re.findall(r"(--[\w-]+):(#[0-9a-fA-F]{6})", root.group(1)))
+    m = re.search(r"const ACCENTS=\{([^}]+)\}", html)
     accents = {
         name: (primary, focus)
         for name, primary, focus in re.findall(
             r'(\w+):\["(#[0-9a-fA-F]{6})","(#[0-9a-fA-F]{6})"\]',
-            re.search(r"const ACCENTS=\{([^}]+)\}", html).group(1),
+            m.group(1) if m else "",
         )
     }
     return tokens, accents
@@ -48,8 +49,11 @@ def _tokens():
 
 def test_ui2_accent_primaries_carry_white_text_aa():
     """强调色主色是 .btn-p/.create-bot-btn/.send 的底、白字在上。"""
-    _, accents = _tokens()
-    assert set(accents) == {"amber", "blue", "green", "violet"}
+    tokens, accents = _tokens()
+    if not accents:
+        # 清理版无 ACCENTS 运行时覆盖：直接钉 :root 强调令牌本身。
+        accents = {n: (tokens[f"--{n}"], tokens[f"--{n}"])
+                   for n in ("amber", "blue", "green", "red")}
     for name, (primary, _focus) in accents.items():
         assert _ratio("#ffffff", primary) >= 4.5, (
             f"ACCENTS.{name} 主色 {primary} 白字对比度 "

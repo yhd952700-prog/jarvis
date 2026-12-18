@@ -283,6 +283,11 @@ EGRESS_REGISTRY: Dict[str, EgressEntry] = {
         disclosed_in=_OPS_DISCLOSURE,
     ),
     # ── 第三方集成（只有用户主动连接后才会请求） ─────────────────────────
+    "api.twitter.com": EgressEntry(
+        feature="X 集成（连接验证）", trigger="用户连接 X 并验证凭据",
+        fields="Bearer Token（GET /2/users/me）", personal_data="视配置",
+        default_state="未连接", disclosed_in=_INTEGRATION_DISCLOSURE,
+    ),
     "api.airtable.com": EgressEntry(
         feature="Airtable 集成", trigger="用户连接 Airtable 并执行动作",
         fields="Base/Table/字段内容与 Token", personal_data="视配置",
@@ -644,6 +649,7 @@ EGRESS_GROUPS: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
             "api.stripe.com",
             "api.telegram.org",
             "api.trello.com",
+            "api.twitter.com",
             "api.twilio.com",
             "gmail.googleapis.com",
             "www.googleapis.com",

@@ -15,33 +15,31 @@ INDEX = (ROOT / "ui2-workbench" / "index.html").read_text(encoding="utf-8")
 ADAPTER = (ROOT / "ui2-workbench" / "adapter.js").read_text(encoding="utf-8")
 
 
-def test_modebar_hidden_by_default_and_preview_labelled():
-    assert 'class="modebar" id="modebar" hidden' in INDEX
-    assert ".modebar[hidden]{display:none}" in INDEX
-    assert "仅预览" in INDEX  # 预览保留时明示仅预览
+def test_no_modebar_or_proto_badge_residue():
+    # 清理版基线（2.0.2 安装包入口）整删桌面/手机切换条与原型徽标：
+    # 节点、样式、门控变量一律不在源 index，正式版无手动切换残留；
+    # standalone 标记只由单文件构建注入，源 index 保持网关版。
+    for bad in ("modebar", "protoBadge", "PREVIEW_ONLY", 'id="mbD"',
+                'id="mbM"', "__JARVIS_STANDALONE__=true"):
+        assert bad not in INDEX, bad
 
 
-def test_modebar_removed_unless_standalone_preview():
-    assert "const PREVIEW_ONLY=!!window.__JARVIS_STANDALONE__&&!LIVE;" in INDEX
-    assert "if(PREVIEW_ONLY)mb.hidden=false;else mb.remove()" in INDEX
+def test_mode_badge_honest_live_demo():
+    # 真/演示标识改走地基徽标：常驻 modebar 位、随模式判定 live/demo，
+    # 功能级真假由 features 注册表 featureState 给出，不冒充真实。
+    assert "jcModeBadge" in INDEX
+    assert "renderModeBadge" in INDEX
+    assert 'dataset.jcMode = mode.live ? "live" : "demo"' in INDEX
+    assert "featureState" in INDEX
 
 
-def test_proto_badge_only_in_preview_not_live():
-    assert 'id="protoBadge" hidden' in INDEX
-    assert "预览模式" in INDEX
-    # 徽标放行条件是 PREVIEW_ONLY，不再是裸 !LIVE（正式版后端
-    # 不可达时不得误显原型标识，走 liveBanner 诚实报错）
-    assert 'typeof PREVIEW_ONLY!=="undefined"&&PREVIEW_ONLY' in INDEX
-    assert 'typeof LIVE!=="undefined"&&!LIVE){var pb=' not in INDEX
-
-
-def test_auto_presentation_by_width_and_setmobile_null_safe():
-    # 自动呈现：matchMedia 640 监听驱动 setMobile（正式版唯一路径）
+def test_auto_presentation_by_width():
+    # 自动呈现：matchMedia 640 初值 + change 监听驱动 setMobile，
+    # 正式版唯一路径，无手动切换钮可缺失抛错。
     assert 'matchMedia("(max-width:640px)")' in INDEX
-    assert 'addEventListener("change",e=>setMobile(e.matches))' in INDEX
-    # 正式版切换条节点已移除，setMobile 不得因缺钮抛错
-    assert 'const _mbD=$("#mbD"),_mbM=$("#mbM");if(_mbD)' in INDEX
-    assert '$("#mbD").classList' not in INDEX
+    assert "setMobile(__jcMq.matches)" in INDEX
+    assert 'addEventListener("change",function(e){setMobile(e.matches)})' in INDEX
+    assert '$("#mbD")' not in INDEX
 
 
 def test_no_console_debug_residue():

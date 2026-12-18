@@ -89,7 +89,9 @@ def probe_server(env):
         """), encoding="utf-8")
     cfg = {"name": "probe-srv", "transport": "stdio",
            "command": sys.executable, "args": [str(script)],
-           "env": None, "enabled": True, "timeout": 30.0}
+           "env": None, "enabled": True, "timeout": 30.0,
+           # 授权绑定（优先7）：员工调用须在 visible_bots 名单
+           "visible_bots": ["bot1", "bot2"]}
     return {"cfg": cfg, "marker": marker, "script": script}
 
 

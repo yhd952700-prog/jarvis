@@ -297,9 +297,12 @@ def test_gate_enforce_and_off_modes(wb, tmp_path, monkeypatch):
     monkeypatch.setenv("JARVIS_PERMISSION_RUNTIME_GATE", "enforce")
     assert check_tool(bot["id"], "read_file", service=svc)["decision"] == "deny"
     monkeypatch.setenv("JARVIS_PERMISSION_RUNTIME_GATE", "off")
+    gate = check_tool(bot["id"], "read_file", service=svc)
+    assert gate["decision"] == "allow" and gate["gate_mode"] == "off"
+    # 保留边界不随闸门开关降级：off 时付款仍建单须 Hughes 批准。
     gate = check_tool(bot["id"], "read_file",
                       args={"operation_type": "payment"}, service=svc)
-    assert gate["decision"] == "allow" and gate["gate_mode"] == "off"
+    assert gate["decision"] == "awaiting_approval"
     monkeypatch.delenv("JARVIS_PERMISSION_RUNTIME_GATE")
     # 身份收敛过渡：未入注册表旧 ID compat 非保留兼容放行，
     # 保留边界仍拦截（不存在员工无法建审批请求）。

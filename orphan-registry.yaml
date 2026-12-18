@@ -138,3 +138,20 @@ acknowledged:
   # jarvis.email.poll（src/tasks/local_handlers.py）周期调用，开关
   # JARVIS_EMAIL_RULES_ENABLED 默认关。模块已被 src/tasks 引用，按本
   # 文件顶部契约从 acknowledged 移除；此处仅留历史说明。
+
+  # --- 2026-12-18 upgrade line B: release tooling library, test-consumed ---
+  - module: src.upgrade.compat_matrix
+    classification: library-staged
+    reason: >-
+      Compatibility-matrix renderer for the release eight-piece set
+      (upgrade line B, 2026-12-18). Consumed by
+      tests/test_upgrade_migration_compat_release.py via file load and by
+      release packaging; no runtime import path yet.
+
+  - module: src.upgrade.release_record
+    classification: library-staged
+    reason: >-
+      Release-record/acceptance gate for the release eight-piece set
+      (upgrade line B, 2026-12-18). Consumed by
+      tests/test_upgrade_migration_compat_release.py via file load and by
+      release packaging; no runtime import path yet.

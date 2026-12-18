@@ -119,6 +119,9 @@ def _fake_upstream_validators(monkeypatch):
                         lambda token: True)
     monkeypatch.setattr(_cc, "_default_wordpress_validator",
                         lambda u, n, p: True)
+    import src.integrations.connect_apps as _ca
+    monkeypatch.setattr(_ca, "verify_api_key_upstream",
+                        lambda service_id, api_key: True)
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
@@ -183,7 +186,7 @@ def _replay(client, url, payload, headers, key):
     r2 = client.post(url, json=payload, headers=hk)
     assert r1.status_code == r2.status_code, (r1.text, r2.text)
     assert r1.json() == r2.json(), (r1.text, r2.text)
-    assert r2.headers.get("idempotency-replayed") == "true"
+    assert r2.headers.get("idempotency-replayed") == "true", (url, r1.status_code, r1.text, r2.headers)
     return r1, hk
 
 
@@ -284,7 +287,7 @@ def test_files_upload_mkdir_replay(client, env):
     r2 = client.post("/v1/files/upload", files=files, headers=hk)
     assert r2.status_code == 201, r2.text
     assert r2.json() == r1.json()  # mtime 不变 = 未重写
-    assert r2.headers.get("idempotency-replayed") == "true"
+    assert r2.headers.get("idempotency-replayed") == "true", (url, r1.status_code, r1.text, r2.headers)
     # 同键异内容 409
     files = {"file": ("note.txt", b"different", "text/plain")}
     r3 = client.post("/v1/files/upload", files=files, headers=hk)
