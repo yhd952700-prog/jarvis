@@ -807,7 +807,8 @@ body.reduce-motion *{animation:none!important;transition:none!important}
     files: { liveCapable: true, label: "文件" },
     computer: { liveCapable: true, label: "电脑执行" },
     notifications: { liveCapable: true, label: "通知" },
-    voice: { liveCapable: true, label: "语音" }
+    voice: { liveCapable: true, label: "语音" },
+    ops: { liveCapable: true, label: "设置运维" }
   };
   var mode = { live: false, reason: "init", standalone: !!window.__JARVIS_STANDALONE__ };
   // 沙箱/预览环境禁用 serviceWorker 时静默降级：本页从不注册 SW，
@@ -1904,6 +1905,26 @@ body.reduce-motion *{animation:none!important;transition:none!important}
   function pushSubscribe(sub){return request("/v1/push/subscriptions",{method:"POST",body:sub})}
   function pushUnsubscribe(endpoint){return request("/v1/push/subscriptions",{method:"DELETE",body:{endpoint:String(endpoint)}})}
   function pushTest(){return request("/v1/push/test",{method:"POST",body:{}})}
+  function opsHealth(){return request("/v1/system/health")}
+  function opsAbout(){return request("/v1/about")}
+  function opsUpgradeStatus(){return request("/v1/upgrade/status")}
+  function opsUpgradeCheck(){return request("/v1/upgrade/check",{method:"POST",body:{}})}
+  function opsBackupStatus(){return request("/v1/a2a/backup/status")}
+  function opsBackupList(){return request("/v1/a2a/backup/list")}
+  function opsBackupRun(){return request("/v1/a2a/backup/run-now",{method:"POST",body:{}})}
+  function opsBackupDrill(){return request("/v1/a2a/backup/drill",{method:"POST",body:{}})}
+  function opsBackupRestore(id){return request("/v1/a2a/backup/restore",{method:"POST",body:{backup_id:String(id),collection:"auto"}})}
+  function opsAudit(){return request("/v1/owner/audit?limit=20")}
+  function opsDevices(){return request("/v1/cross-device/devices")}
+  function opsPairCode(){return request("/v1/cross-device/pairing-codes",{method:"POST",body:{}})}
+  function opsDeviceRevoke(id){return request("/v1/cross-device/devices/"+encodeURIComponent(id)+"?confirm=true",{method:"DELETE"})}
+  function opsDiagnostics(){
+    function once(){return rawFetch("/v1/diagnostics/bundle",{},60000).then(function(resp){
+      if(!resp.ok)return resp.text().then(function(t){throw parseError(resp.status,t)});
+      return resp.blob()})}
+    if(!token)return connect().then(once);
+    return once().catch(function(e){if(e&&e.status===401){token=null;return connect().then(once)}throw e});
+  }
   function voiceStatus(){return request("/v1/voice/status")}
   function voiceTranscribe(blob){
     function once(){
@@ -2018,7 +2039,13 @@ body.reduce-motion *{animation:none!important;transition:none!important}
     ackAllNotifications: ackAllNotifications, deleteNotification: deleteNotification,
     pushStatus: pushStatus, pushSetEnabled: pushSetEnabled, pushVapidKey: pushVapidKey,
     pushSubscribe: pushSubscribe, pushUnsubscribe: pushUnsubscribe, pushTest: pushTest,
-    voiceStatus: voiceStatus, voiceTranscribe: voiceTranscribe, voiceSpeak: voiceSpeak
+    voiceStatus: voiceStatus, voiceTranscribe: voiceTranscribe, voiceSpeak: voiceSpeak,
+    opsHealth: opsHealth, opsAbout: opsAbout, opsUpgradeStatus: opsUpgradeStatus,
+    opsUpgradeCheck: opsUpgradeCheck, opsBackupStatus: opsBackupStatus,
+    opsBackupList: opsBackupList, opsBackupRun: opsBackupRun,
+    opsBackupDrill: opsBackupDrill, opsBackupRestore: opsBackupRestore,
+    opsAudit: opsAudit, opsDevices: opsDevices, opsPairCode: opsPairCode,
+    opsDeviceRevoke: opsDeviceRevoke, opsDiagnostics: opsDiagnostics
   };
 })();
 
@@ -5017,9 +5044,8 @@ function body(go){
   +line("日期格式","日期显示",'<select class="set-sel" onchange="localStorage.setItem(\'jarvis-datefmt\',this.value);toast(\'已保存\')">'+["2026-12-18","12/18/2026"].map(function(z){return '<option'+(localStorage.getItem("jarvis-datefmt")===z?" selected":"")+'>'+z+'</option>'}).join("")+'</select>')
   +line("通知","做完了 / 卡住了 / 要你拍板 / 预算提醒",'<button class="set-btn" onclick="jcGlobalSearch()">搜索</button><button class="set-btn" onclick="document.querySelector(\'.jc-bell\')&&document.querySelector(\'.jc-bell\').click()">通知中心</button>')
   +line("快捷键","Ctrl/⌘ K 全局搜索 · Esc 关闭弹窗","")
-  +line("关于","JARVIS 2.0",'<button class="set-btn" onclick="navigator.clipboard&&navigator.clipboard.writeText(\'JARVIS 2.0\');toast(\'版本已复制\')">复制版本</button>')
   +line("输入","回车发送消息",'<button class="set-btn" onclick="setToggle(\'jarvis-enter-send\',this)">'+(localStorage.getItem("jarvis-enter-send")==="0"?"已关闭":"已开启")+'</button>')
-  +line("更新","检查与安装新版本",tag("未接通")+'<button class="set-btn" disabled>检查更新</button>')
+  +(live?'<div class="jc-ops"></div>':line("关于","JARVIS 2.0",tag("未连接"))+line("更新","检查新版本",tag("未连接"))+line("系统","健康 / 备份 / 审计 / 设备",tag("未连接")))
   +line("性能","减少界面动画",'<button class="set-btn" onclick="setMotion(this)">'+(document.body.classList.contains("reduce-motion")?"已开启":"已关闭")+'</button>')
   +'</div>';
  if(cur==="bot")return '<div class="set-card">'
@@ -5051,6 +5077,72 @@ function html(go){
  return '<div class="set-wrap"><nav class="set-nav">'+GROUPS.map(function(g){return '<button class="'+(cur===g[0]?"on":"")+'" onclick="setGroup(\''+g[0]+'\')">'+g[1]+'</button>'}).join("")+'</nav><div>'+body(go)+'</div></div>';
 }
 window.setGroup=function(g){cur=g;window.renderSettings()};
+var opsSt={loaded:false,health:null,about:null,up:null,backup:null,list:null,audit:null,devices:null,err:"",confirm:"",pair:"",busy:""};
+function opsEsc(x){return String(x==null?"":x).replace(/[<>&"]/g,function(c){return{"<":"&lt;",">":"&gt;",'&':"&amp;",'"':"&quot;"}[c]})}
+function opsRender(){
+ var boxes=document.querySelectorAll(".jc-ops");if(!boxes.length)return;
+ var h=opsSt.health,a=opsSt.about,u=opsSt.up,b=opsSt.backup;
+ function row(t,d,ctl){return '<div class="set-line"><div><b>'+t+'</b><span>'+d+'</span></div><div class="set-ctl">'+ctl+'</div></div>'}
+ var html="";
+ html+=row("系统健康",h?("网关 "+opsEsc(h.gateway_status||"未知")+" · CPU "+opsEsc(h.cpu_percent)+"% · 内存 "+opsEsc(h.memory_percent)+"% · 磁盘可用 "+opsEsc(h.disk_free_gb)+" GB"):(opsSt.loaded?"读不到健康状态":"正在读取…"),'<button class="set-btn" data-ops="refresh">刷新</button>');
+ html+=row("关于",a?("JARVIS "+opsEsc(a.version||"2.0")+(a.commit?" · "+opsEsc(String(a.commit).slice(0,8)):"")+(a.build_time?" · "+opsEsc(a.build_time):"")):"JARVIS 2.0",'<button class="set-btn" data-ops="copyver">复制版本</button>');
+ var upTxt=u?("当前 "+opsEsc(u.current_version||u.version||"未知")+(u.latest_version?" · 最新 "+opsEsc(u.latest_version):"")+(u.source_configured===false?" · 未配置更新源":"")):"只检查，不自动安装";
+ html+=row("更新",upTxt,'<button class="set-btn" data-ops="check"'+(opsSt.busy==="check"?" disabled":"")+'>'+(opsSt.busy==="check"?"检查中…":"检查更新")+'</button>');
+ var bk=b?opsEsc(b.message||b.status||("最近备份 "+(b.last_backup_at||b.latest||"暂无"))):"暂无备份信息";
+ html+=row("备份",bk,'<button class="set-btn" data-ops="backup"'+(opsSt.busy==="backup"?" disabled":"")+'>立即备份</button><button class="set-btn" data-ops="drill">恢复演练</button>');
+ var lst=(opsSt.list&&(opsSt.list.backups||opsSt.list.items))||[];
+ if(lst.length)html+=lst.slice(0,5).map(function(x){var id=x.backup_id||x.id||"";var cf=opsSt.confirm==="restore:"+id;
+   return row("备份 "+opsEsc(id),opsEsc(x.timestamp||x.created_at||"")+(x.size_bytes?" · "+Math.round(x.size_bytes/1024)+" KB":""),
+   cf?'<button class="set-btn" data-ops="restore" data-opsid="'+opsEsc(id)+'">确认恢复</button><button class="set-btn" data-ops="cancel">取消</button>'
+     :'<button class="set-btn" data-ops="restore-ask" data-opsid="'+opsEsc(id)+'">恢复</button>')}).join("");
+ var devs=(opsSt.devices&&opsSt.devices.devices)||[];
+ html+=row("设备",devs.length?devs.map(function(d){return opsEsc(d.name||d.device_id)+(d.revoked?"（已撤销）":"")}).join(" · "):"暂无已配对设备",
+   '<button class="set-btn" data-ops="pair">生成配对码</button>'+(opsSt.pair?tag("配对码 "+opsEsc(opsSt.pair)):""));
+ devs.filter(function(d){return d.can_revoke}).forEach(function(d){var cf=opsSt.confirm==="revoke:"+d.device_id;
+   html+=row("撤销 "+opsEsc(d.name||d.device_id),"撤销后该设备立即失效",
+   cf?'<button class="set-btn" data-ops="revoke" data-opsid="'+opsEsc(d.device_id)+'">确认撤销</button><button class="set-btn" data-ops="cancel">取消</button>'
+     :'<button class="set-btn" data-ops="revoke-ask" data-opsid="'+opsEsc(d.device_id)+'">撤销</button>')});
+ var ev=(opsSt.audit&&opsSt.audit.events)||[];
+ html+=row("审计记录",ev.length?ev.slice(0,5).map(function(e){return opsEsc(e.action||e.title||e.event||"事件")}).join(" · "):"暂无审计记录",'<button class="set-btn" data-ops="refresh">刷新</button>');
+ html+=row("诊断包","导出日志与版本信息，自动剔除密钥",'<button class="set-btn" data-ops="diag">导出诊断包</button>');
+ if(opsSt.err)html+=row("提示",opsEsc(opsSt.err),"");
+ boxes.forEach(function(x){x.innerHTML=html});
+}
+function opsLoad(){
+ if(!(window.JarvisAdapter&&JarvisAdapter.live))return;
+ var A=JarvisAdapter;
+ function keep(p,k){return p.then(function(d){opsSt[k]=d}).catch(function(e){if(!opsSt.err)opsSt.err=(e&&e.message)||"读取失败"})}
+ Promise.all([keep(A.opsHealth(),"health"),keep(A.opsAbout(),"about"),keep(A.opsUpgradeStatus(),"up"),
+  keep(A.opsBackupStatus(),"backup"),keep(A.opsBackupList(),"list"),keep(A.opsAudit(),"audit"),keep(A.opsDevices(),"devices")])
+  .then(function(){opsSt.loaded=true;opsRender()});
+}
+document.addEventListener("click",function(ev){
+ var btn=ev.target.closest&&ev.target.closest("[data-ops]");if(!btn)return;
+ var act=btn.getAttribute("data-ops"),id=btn.getAttribute("data-opsid")||"";
+ var A=window.JarvisAdapter;if(!A||!A.live)return;
+ function fail(e){opsSt.err=(e&&e.message)||"操作失败";opsSt.busy="";opsRender()}
+ if(act==="refresh"){opsSt.err="";opsLoad();return}
+ if(act==="cancel"){opsSt.confirm="";opsRender();return}
+ if(act==="copyver"){var v=opsSt.about?("JARVIS "+(opsSt.about.version||"2.0")):"JARVIS 2.0";
+   if(navigator.clipboard)navigator.clipboard.writeText(v);toast("版本已复制");return}
+ if(act==="restore-ask"){opsSt.confirm="restore:"+id;opsRender();return}
+ if(act==="revoke-ask"){opsSt.confirm="revoke:"+id;opsRender();return}
+ if(act==="check"){opsSt.busy="check";opsRender();
+   A.opsUpgradeCheck().then(function(d){opsSt.busy="";opsSt.up=(d&&d.status)||opsSt.up;
+     toast(d&&d.check&&d.check.message?d.check.message:"检查完成");opsRender()}).catch(fail);return}
+ if(act==="backup"){opsSt.busy="backup";opsRender();
+   A.opsBackupRun().then(function(d){opsSt.busy="";toast((d&&d.message)||"备份完成");opsLoad()}).catch(fail);return}
+ if(act==="drill"){A.opsBackupDrill().then(function(){toast("恢复演练完成")}).catch(fail);return}
+ if(act==="restore"){opsSt.confirm="";A.opsBackupRestore(id).then(function(){toast("已恢复备份");opsLoad()}).catch(fail);return}
+ if(act==="pair"){A.opsPairCode().then(function(d){opsSt.pair=(d&&d.code)||"";toast("配对码已生成，只显示这一次");opsRender()}).catch(fail);return}
+ if(act==="revoke"){opsSt.confirm="";A.opsDeviceRevoke(id).then(function(){toast("设备已撤销");opsLoad()}).catch(fail);return}
+ if(act==="diag"){A.opsDiagnostics().then(function(blob){
+   var a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="jarvis-diagnostics.zip";
+   document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},500);
+   toast("诊断包导出已开始")}).catch(fail);return}
+});
+window.opsHook=function(){opsRender();if(cur==="general"&&!opsSt.loaded)opsLoad()};
+if(window.JarvisClean&&JarvisClean.register)JarvisClean.register("ops",{load:opsLoad,render:opsRender});
 window.setGo=function(go,v){if(go==="phShow")phShow(v);else show(v)};
 window.setToggle=function(k,btn){var off=localStorage.getItem(k)==="0";localStorage.setItem(k,off?"1":"0");btn.textContent=off?"已开启":"已关闭"};
 window.setMotion=function(btn){var on=document.body.classList.toggle("reduce-motion");localStorage.setItem("jarvis-reduce-motion",on?"1":"0");btn.textContent=on?"已开启":"已关闭"};
@@ -5070,6 +5162,7 @@ window.renderSettings=function(){
    ["setUsageChart-show","setUsageChart-phShow"].forEach(function(id){var el=document.getElementById(id);if(el)el.innerHTML=h});
   }).catch(function(){["setUsageChart-show","setUsageChart-phShow"].forEach(function(id){var el=document.getElementById(id);if(el)el.textContent="用量读取失败，请重试。"})});
  }
+ if(window.opsHook)opsHook();
 };
 })();
 </script>
@@ -5760,4 +5853,5 @@ if(typeof _send==="function"){
 })();
 </script>
 <style>.jc-profile-av img{width:92px;height:92px;object-fit:cover;border-radius:24px}</style>
+<style>@media(max-width:640px){.set-wrap{grid-template-columns:1fr!important}.set-line{flex-wrap:wrap}.set-ctl{flex-wrap:wrap}}</style>
 </body></html>
