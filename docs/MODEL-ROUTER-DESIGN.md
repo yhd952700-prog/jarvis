@@ -13,7 +13,7 @@
 |------|------|
 | **主链路选择单一**：`get_provider()` 读 env `AI_PROVIDER_TYPE`（默认 mock），构造**唯一**全局 provider 单例 | `src/ai/providers.py:689-741` |
 | 支持的 provider：mock/openai/anthropic/google/ollama/moonshot/deepseek | `providers.py:22-29`, `ProviderFactory:611-622` |
-| **`src/model_gateway` 已完整但离线**：`ModelRegistry` + `ModelRouter` + `ProviderAdapter`(OpenAI/Anthropic/Mock) + `RouteResult/RoutingRule` | `src/model_gateway/__init__.py:13-21` |
+| **`src/model_gateway` 已完整但离线**：`ModelRegistry` + `ModelRouter` + `ProviderAdapter`(Mock；OpenAI/Anthropic 具体适配器已于 2026-12-18 删除——零调用且与现行 SDK 不兼容，真路径为 `src/ai/providers.py` 的 AnthropicProvider 等) + `RouteResult/RoutingRule` | `src/model_gateway/__init__.py:13-21` |
 | `ModelRouter.route(required_capabilities, min_context, max_cost_per_token, max_latency_ms, exclude_models, prefer_recent) -> RouteResult` | `model_router.py:135-200` |
 | ⚠️ **路由器的成本/时延约束是空的**：`max_cost_per_token` 分支只有 `pass`；`max_latency_ms` 完全未用 | `model_router.py:236-240` |
 | `RegisteredModel` **无 cost/latency 字段**（只有 capabilities） | `model_registry.py:43-62` |

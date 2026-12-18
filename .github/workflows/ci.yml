@@ -72,9 +72,15 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
-      - name: Install Dependencies
+      - name: Install uv (pinned)
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.13"
+
+      - name: Install Dependencies (locked)
         run: |
-          python -m pip install --upgrade pip
+          uv sync --frozen --no-dev --extra tests --extra migrations
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
           # 装 [tests] extra 才会带上 fakeredis + lupa，让
           # TestRedisLuaScriptsActuallyExecute 在 CI 上**真正执行**（不再 skip）。
           # 缺 lupa 时该组在测试内优雅 skip（nodes fixture 的 eval 自检），不会把
@@ -83,8 +89,6 @@ jobs:
           # tests/test_migrations_runtime_baseline.py，函数内 import alembic，
           # 只装 [tests] 时该组必 ModuleNotFoundError（声明面见 pyproject
           # [migrations] extra，不要裸 pip install alembic）。
-          pip install -e .[tests,migrations]
-          pip install flake8
 
       # tests/test_console_single_port.py 的 console_dist fixture 在无构建产物时
       # 直接 pytest.skip。CI 此前从不 build dist，5 个单端口/PWA 用例因此永久
@@ -134,8 +138,10 @@ jobs:
           PY
 
       - name: Verify Code Quality
+        # flake8 不在 uv.lock 声明面：钉版隔离运行，不污染锁版环境（升级须改
+        # 这里并重跑；长期应进 dev 依赖组随 lock 一起锁，见 JOURNAL 方案）。
         run: |
-          python -m flake8 src/ --max-line-length=100 --select=E,F,W --ignore=E501,W503
+          uv tool run --from "flake8==7.5.0" flake8 src/ --max-line-length=100 --select=E,F,W --ignore=E501,W503
 
       - name: Build Application
         run: |
@@ -192,10 +198,23 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Install SBOM toolchain + pytest
+      - name: Install uv (pinned)
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.13"
+
+      - name: Install Dependencies (locked)
+        shell: pwsh
         run: |
-          python -m pip install --upgrade pip
-          pip install "cyclonedx-bom==9.0.2" pytest
+          # --extra tests: 本 job 跑 pytest，声明面门禁要求测试面齐全，
+          # 不靠「这个文件恰好不需要」蒙混（此前裸装 pytest 时该门恒红）。
+          uv sync --frozen --no-dev --extra tests
+          "$env:GITHUB_WORKSPACE\.venv\Scripts" >> $env:GITHUB_PATH
+          # cyclonedx-bom 不在 uv.lock（generate_sbom.py 以 sys.executable -m
+          # cyclonedx_py 调用，必须与运行脚本同一环境）：钉版装进 venv，
+          # 共享依赖用 lock 导出作约束，不许顺手升级锁内包。
+          uv export --frozen --no-dev --no-emit-project --no-hashes -o "$env:RUNNER_TEMP\ci-constraints.txt"
+          uv pip install --python .venv\Scripts\python.exe --constraint "$env:RUNNER_TEMP\ci-constraints.txt" "cyclonedx-bom==9.0.2"
 
       - name: Regenerate SBOM and verify against the lock
         run: python scripts/generate_sbom.py --check
@@ -242,8 +261,10 @@ jobs:
       # 唯一例外 B602 在 src/ai/world_interface.py:117 用**单行** nosec 抑制，
       # 原因见该行注释——shell=True 为显式 opt-in、默认关闭、经授权契约保护，非意外
       # 漏洞。要收紧只需删掉那行 nosec，该 HIGH 即重新阻断。lint job 处仅作全量采集。
-      - name: Install Bandit (gate dependency)
-        run: python -m pip install --quiet bandit
+      - name: Install Bandit (gate dependency, pinned)
+        # bandit 不在 uv.lock 声明面：钉版（与 lint/ci-cd 同版），升级须改
+        # 三处并重跑门禁；长期应进 dev 依赖组随 lock 一起锁。
+        run: python -m pip install --quiet "bandit==1.9.4"
 
       - name: Bandit security gate (HIGH only, blocking)
         run: python -m bandit -r src/ --severity-level high -f json -o bandit-results.json
@@ -264,19 +285,23 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Run pip-audit (dependency CVE scan)
+      - name: Install uv (pinned)
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.13"
+
+      - name: Run pip-audit (dependency CVE scan, locked set)
         run: |
-          # 刻意用独立 venv：被审计环境里只有一个「刚升级过的 pip」，避免 runner
-          # 自带的老 pip 贡献十几条与项目无关的告警（安全扫描的告警疲劳）。
-          python -m venv .audit-venv
-          .audit-venv/bin/python -m pip install --quiet --upgrade pip
-          .audit-venv/bin/python -m pip install --quiet -e .
-          .audit-venv/bin/python -m pip install --quiet pip-audit
+          # 审计对象 = uv.lock 锁版集合（即发行版），不再浮动 pip install -e .
+          # 现装一套最新版来审——审的不是发行的那套，结论没有意义。export 出
+          # 全传递闭包的钉版清单，pip-audit --no-deps 只审清单本身、不再解析。
+          # pip 本身不在清单内，runner 自带老 pip 的无关告警自然消失。
+          uv export --frozen --no-dev --no-emit-project --no-hashes -o /tmp/audit-requirements.txt
           # 非阻断式：与 Trivy(--exit-code 0) / Bandit(|| true) 口径一致 —— pip-audit
           # 命中漏洞即 exit 1，故必须兜底。待 CI 连跑两轮稳定为 0 后可去掉 `|| true`。
           # 注：pip-audit 2.10.1 **没有** --exit-code 参数（实测），不要照搬别的工具写法。
-          .audit-venv/bin/python -m pip_audit --skip-editable --progress-spinner off \
-            | tee pip-audit-results.txt || true
+          uv tool run --from "pip-audit==2.10.1" pip-audit -r /tmp/audit-requirements.txt \
+            --no-deps --progress-spinner off | tee pip-audit-results.txt || true
 
       - name: Upload pip-audit Results
         uses: actions/upload-artifact@v4
@@ -312,12 +337,18 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Install Dependencies
-        # 2026-12-17 P0-2: langfuse/arize-phoenix 不再安装——遗留死适配包
-        # src/adapters/observability 已删除，检查对象是权威 src/observability
-        # （自研 OTel + Prometheus），Langfuse 仅为候选登记（oss-registry）。
+      # 2026-12-17 P0-2: langfuse/arize-phoenix 不再安装——遗留死适配包
+      # src/adapters/observability 已删除，检查对象是权威 src/observability
+      # （自研 OTel + Prometheus），Langfuse 仅为候选登记（oss-registry）。
+      - name: Install uv (pinned)
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.13"
+
+      - name: Install Dependencies (locked)
         run: |
-          pip install -e .
+          uv sync --frozen --no-dev
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
 
       - name: Run Observability Checks
         # exit 3 = NOT VERIFIED (OTel wrapper degraded to no-op). Report it
@@ -383,16 +414,17 @@ jobs:
           echo "JARVIS_ALERTS_STORE_PATH=$RUNNER_TEMP/jarvis-alerts.json" >> "$GITHUB_ENV"
           mkdir -p "$RUNNER_TEMP/jarvis-ws" "$RUNNER_TEMP/jarvis-audit"
 
-      - name: Install Dependencies
+      - name: Install uv (pinned)
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.13"
+
+      - name: Install Dependencies (locked)
         run: |
-          python -m pip install --upgrade pip
-          pip install -e .
-          # alembic 走**声明面**而不是裸 pip install：pyproject.toml 现已有
-          # [migrations] extra（alembic>=1.19.2）。此前这里是裸
-          # `pip install alembic sqlalchemy`（不钉版本），而 alembic 在任何声明面
-          # 里都不存在 —— 靠"记得手写这一行"活着的依赖，任何新 job 漏写就静默
-          # 降级。sqlalchemy 不再单独装：它已是运行期依赖。
-          pip install -e .[migrations]
+          uv sync --frozen --no-dev --extra migrations
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+          # alembic 走**声明面** [migrations] extra，不裸装；sqlalchemy 已是
+          # 运行期依赖。锁版安装见 uv.lock。
 
       - name: Verify C-1 whitelist adjudication
         run: python scripts/verify_policy_c1.py
@@ -484,8 +516,8 @@ jobs:
       # Licenses drift silently (Redis v8 -> AGPLv3, Elasticsearch -> SSPL).
       # A version pin never tells you that; this does.
       #
-      # 输入必须显式写清楚：CI 这里只有 `pip install -e .[tests]` 的开发环境，
-      # 含 dev extras，**不等于随包集**，所以用 --env（许可证不一致/受限无
+      # 输入必须显式写清楚：CI 这里只有 `uv sync --frozen` 的锁版开发环境，
+      # **不等于随包集**，所以用 --env（许可证不一致/受限无
       # acknowledged 仍判红；未登记项只告警）。发布门禁必须用
       # `--dist-path dist/payload/app/runtime/Lib/site-packages`：那个模式下
       # 「随包有、登记表无」直接 FAIL，这正是 2026-11-08 补记 68 个随包组件的原因。
@@ -972,12 +1004,16 @@ jobs:
           echo "AUDIT_DB_PATH=$RUNNER_TEMP/jarvis-audit/audit.db" >> "$GITHUB_ENV"
           echo "JARVIS_ALERTS_STORE_PATH=$RUNNER_TEMP/jarvis-alerts.json" >> "$GITHUB_ENV"
 
-      - name: Install Dependencies
+      - name: Install uv (pinned)
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.13"
+
+      - name: Install Dependencies (locked)
         run: |
-          python -m pip install --upgrade pip
-          pip install -e .
+          uv sync --frozen --no-dev --extra migrations
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
           # 同上：alembic 走声明面的 [migrations] extra，不再裸装。
-          pip install -e .[migrations]
 
       - name: Create the isolated workspace / audit roots
         run: |
@@ -1247,13 +1283,19 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Install Dependencies
+      - name: Install uv (pinned)
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.13"
+
+      - name: Install Dependencies (locked)
         run: |
-          python -m pip install --upgrade pip
-          pip install -e . flake8 bandit
+          uv sync --frozen --no-dev
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
 
       - name: Run Flake8
-        run: python -m flake8 src/ --max-line-length=100 --select=E,F,W --ignore=E501,W503
+        # flake8 不在 uv.lock：钉版隔离运行（与 test job 同版）。
+        run: uv tool run --from "flake8==7.5.0" flake8 src/ --max-line-length=100 --select=E,F,W --ignore=E501,W503
 
       # Audit append performance / invariants gate.
       #
@@ -1280,7 +1322,8 @@ jobs:
       # （--severity-level high，命中即失败）。此处保留全量扫描 + artifact，
       # 供人工审查 MEDIUM/LOW，与 security job 的 HIGH 门禁互补。
       - name: Run Bandit
-        run: python -m bandit -r src/ -f json -o bandit-results.json || true
+        # bandit 不在 uv.lock：钉版隔离运行（与 security 门禁同版）。
+        run: uv tool run --from "bandit==1.9.4" bandit -r src/ -f json -o bandit-results.json || true
 
       # ⚠️ artifact 名必须与 security job 的不同：upload-artifact@v4 不允许同一
       # workflow run 内出现两个同名 artifact，两个 job 并发上传同名会 409 冲突，
@@ -1297,7 +1340,7 @@ jobs:
       - name: Lint ops audit scripts
         run: |
           python -m py_compile scripts/ops/audit_console_readability.py scripts/ops/https_proxy.py
-          python -m flake8 scripts/ops/audit_console_readability.py scripts/ops/https_proxy.py \
+          uv tool run --from "flake8==7.5.0" flake8 scripts/ops/audit_console_readability.py scripts/ops/https_proxy.py \
             --max-line-length=100 --select=E,F,W --ignore=E501,W503
 
   # Integration Tests
@@ -1328,10 +1371,15 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Install Dependencies
+      - name: Install uv (pinned)
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.13"
+
+      - name: Install Dependencies (locked)
         run: |
-          python -m pip install --upgrade pip
-          pip install -e .
+          uv sync --frozen --no-dev
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
 
       - name: Run Integration Tests
         run: |
@@ -1368,10 +1416,15 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Install Dependencies
+      - name: Install uv (pinned)
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.13"
+
+      - name: Install Dependencies (locked)
         run: |
-          python -m pip install --upgrade pip
-          pip install -e .
+          uv sync --frozen --no-dev
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
 
       - name: Quick Health Check
         # RBACManager 不在包根导出面（包根只有 authorization.RbacManager；
@@ -1392,10 +1445,15 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Install Dependencies
+      - name: Install uv (pinned)
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.13"
+
+      - name: Install Dependencies (locked)
         run: |
-          python -m pip install --upgrade pip
-          pip install -e .
+          uv sync --frozen --no-dev
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
 
       - name: Quick Import Check
         # RBACManager / CryptoAuditLogger 均不在包根导出面（见
@@ -1498,16 +1556,16 @@ jobs:
 
       - name: Install Semgrep
         run: |
-          python -m pip install --upgrade pip
-          # 必须同时钉 mcp<2：semgrep 运行时要 import mcp.server.fastmcp，而 pip
+          # 必须同时钉 mcp==1.29.0：semgrep 运行时要 import mcp.server.fastmcp，而 pip
           # 默认会拉 mcp 2.x ⇒ ImportError 让作业在**扫描开始前**就崩。
           # 实测（2026-11-06）：只装 semgrep 时作业 install 后立刻退出，日志里
           # 一条 finding 都没有，却被 CRITICAL-5 判成"架构门禁失败"——那是假红。
-          # 钉 mcp<2 后本仓实测 5 rules / 593 files / 0 findings。
+          # 钉 mcp<2 后本仓实测 5 rules / 593 files / 0 findings；现收紧为 ==1.29.0
+          # 精确钉版（同为实测组合），不再浮动装 1.x 最新。
           # semgrep 本身也钉版（1.183.0，pyproject.toml 注释记录的实测版，
-          # 其 mcp==1.29.0 硬钉与 mcp<2 相容）：裸装会让上游发版无预警
+          # 与 mcp==1.29.0 相容）：裸装会让上游发版无预警
           # 改变门禁行为，升级须改这里并重跑 architecture-gate 验证。
-          python -m pip install "semgrep==1.183.0" "mcp<2"
+          python -m pip install "semgrep==1.183.0" "mcp==1.29.0"
 
       # 关键：必须带 --error，否则 semgrep 在命中时仍 exit 0，门禁形同虚设。
       # 实测：默认 exit 0（即便 4 条 blocking findings），加 --error 后命中即 exit 1。
@@ -1574,11 +1632,19 @@ jobs:
         working-directory: console-src
         run: node scripts/stage.mjs
 
-      - name: Install Playwright Chromium (+ system deps)
-        # Ad-hoc fetch of the playwright CLI via npx; --with-deps pulls the
-        # shared libraries Chromium needs on ubuntu-latest.
-        working-directory: console-src
-        run: npx playwright install --with-deps chromium
+      - name: Install uv (pinned)
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.13"
+
+      - name: Install Python deps (gateway + audit, locked)
+        # websockets 走 [ops] extra、playwright 走 [deploy-closure] extra，
+        # 全部锁版；此前 `npx playwright` 现拉最新版 + 裸 pip install
+        # websockets，与发行版三方不一致。--with-deps 拉 Chromium 系统库。
+        run: |
+          uv sync --frozen --no-dev --extra ops --extra deploy-closure
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+          .venv/bin/python -m playwright install --with-deps chromium
 
       - name: Locate Chromium binary
         id: chromium
@@ -1590,13 +1656,6 @@ jobs:
           echo "path=$BIN" >> "$GITHUB_OUTPUT"
           test -n "$BIN" || { echo "::error ::playwright chromium binary not found"; exit 1; }
 
-      - name: Install Python deps (gateway + audit)
-        # The gateway is the package itself; install it editable like the other
-        # Python jobs, plus websockets for the audit driver.
-        run: |
-          python -m pip install --upgrade pip
-          pip install -e .
-          pip install websockets
 
       - name: Seed ephemeral demo credential + human identity
         # The audit logs into the REAL gateway and walks all 33 authenticated

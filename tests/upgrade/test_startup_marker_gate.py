@@ -177,3 +177,86 @@ def test_marker_roundtrip_is_monotonic(tmp_path, version):
     stamped = stamp_data_schema(tmp_path, app_version="0.1.2")
     # 只增不减：即使传入较低版本，也不会把已写入的高水位降下来。
     assert stamped.version >= version
+
+
+# ---------------------------------------------------------------------------
+# 改名（LIUHAO → JARVIS）前落盘的旧名标记/密钥头：只读兼容，不误判损坏
+# ---------------------------------------------------------------------------
+def test_legacy_liuhao_markers_and_key_are_accepted(tmp_path):
+    """2026-12-15 本机 ~/LiuHao/data 实测形态：两个标记 schema 都是旧名
+    ``liuhao.*``、integrity.key 带 ``LIUHAO-RAW-1:`` 头。字段语义与新名
+    完全一致，启动门必须放行，密钥必须按包裹格式解出原文——否则用户被
+    锁在门外，或按旧提示删标记后落入「0 个可用账号」。"""
+    import base64
+
+    from src.common.integrity_key import read_key_file_status
+    from src.upgrade.keyformat import detect_key_format, required_min_build
+
+    _write(
+        tmp_path / KEY_FORMAT_FILENAME,
+        {
+            "schema": "liuhao.data-format/1",
+            "integrity_key": KEY_FORMAT_WRAPPED,
+            "min_version": "0.1.2",
+            "written_by": "0.5.0",
+            "updated_at": "2026-12-15T15:20:04Z",
+        },
+    )
+    _write(
+        tmp_path / DATA_SCHEMA_FILENAME,
+        {
+            "schema": "liuhao.data-schema/1",
+            "version": DATA_SCHEMA_VERSION,
+            "written_by": "0.5.0",
+            "updated_at": "2026-12-15T15:20:04Z",
+        },
+    )
+    key = tmp_path / "config" / "integrity.key"
+    key.parent.mkdir(parents=True, exist_ok=True)
+    secret = "synthetic-integrity-key-0123456789"
+    key.write_text(
+        "LIUHAO-RAW-1:" + base64.b64encode(secret.encode()).decode(),
+        encoding="utf-8",
+    )
+
+    gate = check_startup_data(tmp_path, allow_downgrade=False)
+    assert gate.ok is True
+    assert gate.action == "ok"
+    assert detect_key_format(tmp_path) == KEY_FORMAT_WRAPPED
+    assert required_min_build(tmp_path) == "0.1.2"
+    value, state = read_key_file_status(key)
+    assert (value, state) == (secret, "ok")
+
+    # 自愈：下一次打标即重写为新名，门禁继续放行。
+    assert stamp_key_format(tmp_path, "2.0.0")["schema"] == KEY_FORMAT_SCHEMA
+    assert stamp_data_schema(tmp_path, app_version="2.0.0").schema == (
+        "jarvis.data-schema/1"
+    )
+    assert check_startup_data(tmp_path, allow_downgrade=False).ok is True
+
+
+def test_unknown_marker_schema_still_refuses_with_actual_value(tmp_path):
+    _write(
+        tmp_path / KEY_FORMAT_FILENAME,
+        {"schema": "acme.data-format/9", "integrity_key": KEY_FORMAT_WRAPPED},
+    )
+    gate = check_startup_data(tmp_path, allow_downgrade=False)
+    assert gate.ok is False
+    assert gate.action == "marker_unreadable"
+    assert "acme.data-format/9" in gate.message
+
+
+def test_legacy_wrapped_key_unwrap_and_new_write_prefix():
+    import base64
+
+    from src.security.encryption import (
+        is_machine_bound_payload,
+        unwrap_machine_bound,
+        wrap_machine_bound,
+    )
+
+    legacy = "LIUHAO-RAW-1:" + base64.b64encode(b"hello-key").decode()
+    assert is_machine_bound_payload(legacy) is True
+    assert unwrap_machine_bound(legacy) == (b"hello-key", "raw")
+    # 新写永远是新头。
+    assert wrap_machine_bound(b"hello-key").startswith(b"JARVIS-")

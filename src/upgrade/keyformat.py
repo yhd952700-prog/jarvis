@@ -56,13 +56,23 @@ from src.common.integrity_key import (
     REGISTRY_FILE_REL,
     read_key_file_status,
 )
-from src.security.encryption import DPAPI_PREFIX, RAW_PREFIX
+from src.security.encryption import (
+    DPAPI_PREFIX,
+    LEGACY_DPAPI_PREFIX,
+    LEGACY_RAW_PREFIX,
+    RAW_PREFIX,
+)
 
 from .errors import UpgradeError
 
 #: 数据格式标记文件（与 ``data-schema.json`` 同级，互不替代）。
 KEY_FORMAT_FILENAME = "data-format.json"
 KEY_FORMAT_SCHEMA = "jarvis.data-format/1"
+#: 改名（LIUHAO → JARVIS）前写入的旧 schema 名。只读兼容：字段语义与新名
+#: 完全一致，不认它会把完好的老标记误判为「损坏」并拒绝启动（2026-12-15
+#: 本机 ~/LiuHao/data 实测）。下一次 stamp_key_format 即重写为新名。
+LEGACY_KEY_FORMAT_SCHEMA = "liuhao.data-format/1"
+_ACCEPTED_KEY_FORMAT_SCHEMAS = (KEY_FORMAT_SCHEMA, LEGACY_KEY_FORMAT_SCHEMA)
 
 #: 旧版可读：``integrity.key`` 是明文密钥文本。
 KEY_FORMAT_PLAINTEXT = "plaintext-v0"
@@ -72,7 +82,7 @@ KEY_FORMAT_WRAPPED = "wrapped-v1"
 #: 第一个能读懂包裹格式的发布版本。低于它的版本读到包裹密钥会 0 账号。
 KEY_FORMAT_MIN_BUILD = "0.1.2"
 
-_WRAPPED_PREFIXES = (DPAPI_PREFIX, RAW_PREFIX)
+_WRAPPED_PREFIXES = (DPAPI_PREFIX, RAW_PREFIX, LEGACY_DPAPI_PREFIX, LEGACY_RAW_PREFIX)
 
 
 class KeyFormatError(UpgradeError):
@@ -115,7 +125,7 @@ def read_key_format_marker(data_dir: Union[str, Path]) -> Optional[Dict[str, Any
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError):
         return None
-    if not isinstance(payload, dict) or payload.get("schema") != KEY_FORMAT_SCHEMA:
+    if not isinstance(payload, dict) or payload.get("schema") not in _ACCEPTED_KEY_FORMAT_SCHEMAS:
         return None
     return payload
 
@@ -139,9 +149,11 @@ def read_key_format_marker_strict(
         raise KeyFormatError(
             f"数据格式标记存在但无法读取或解析（{path}）：{exc}"
         ) from exc
-    if not isinstance(payload, dict) or payload.get("schema") != KEY_FORMAT_SCHEMA:
+    if not isinstance(payload, dict) or payload.get("schema") not in _ACCEPTED_KEY_FORMAT_SCHEMAS:
+        actual = payload.get("schema") if isinstance(payload, dict) else type(payload).__name__
         raise KeyFormatError(
             f"数据格式标记格式不正确（{path}）：schema 必须是 {KEY_FORMAT_SCHEMA}"
+            f"（或改名前旧名 {LEGACY_KEY_FORMAT_SCHEMA}），实际为 {actual!r}"
         )
     value = payload.get("integrity_key")
     if value not in (KEY_FORMAT_WRAPPED, KEY_FORMAT_PLAINTEXT):

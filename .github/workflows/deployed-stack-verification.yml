@@ -31,10 +31,15 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Install dependencies
+      - name: Install uv (pinned)
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.13"
+
+      - name: Install dependencies (locked)
         run: |
-          python -m pip install --upgrade pip
-          pip install -e .
+          uv sync --frozen --no-dev
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
 
       # Prometheus scrapes the gateway directly on :8010, so the process under
       # test must already answer before the compose stack comes up. The
@@ -112,10 +117,15 @@ jobs:
 
       # playwright lives in the optional `deploy-closure` extra; it is
       # deliberately NOT a runtime dependency (it would weigh down the image).
-      - name: Install dependencies (deploy-closure extra)
+      - name: Install uv (pinned)
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.13"
+
+      - name: Install dependencies (locked, deploy-closure extra)
         run: |
-          python -m pip install --upgrade pip
-          pip install -e ".[deploy-closure]"
+          uv sync --frozen --no-dev --extra deploy-closure
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
 
       - name: Install headless Chromium
         run: python -m playwright install --with-deps chromium

@@ -9,6 +9,15 @@ Spec items 181-182: Provider Adapter supports:
 - Streaming support
 - Structured output
 - Tool calling
+
+Note: the former OpenAIAdapter/AnthropicAdapter concrete classes were
+removed (2026-12-18) — zero callers, and both were broken against the
+pinned SDKs (AnthropicAdapter used the removed completions API and did
+not implement streaming_completion; OpenAIAdapter awaited a synchronous
+client). The live provider implementations are in src/ai/providers.py
+(e.g. AnthropicProvider via messages.create, registered in
+ProviderFactory); this module keeps the abstract contract, capability
+metadata, and MockAdapter.
 """
 
 from __future__ import annotations
@@ -83,7 +92,9 @@ class ProviderAdapter(abc.ABC):
     ):
         self.provider_type = provider_type
         self.model_name = model_name
-        self.capabilities = capabilities or ProviderCapabilities()
+        # Not ``self.capabilities``: that would shadow the abstract
+        # capabilities() method on every concrete adapter.
+        self._capabilities = capabilities or ProviderCapabilities()
         self._health: bool = True
         self._last_request_time: Optional[float] = None
         self._daily_request_count: int = 0
@@ -146,165 +157,6 @@ class ProviderAdapter(abc.ABC):
         self._last_request_time = time.time()
         self._daily_request_count += 1
         self._monthly_request_count += 1
-
-
-class OpenAIAdapter(ProviderAdapter):
-    """Adapter for OpenAI providers (gpt-4, gpt-3.5, etc.)."""
-
-    def __init__(
-        self,
-        model_name: str,
-        api_key: str,
-        **kwargs: Any,
-    ):
-        super().__init__(ProviderType.OPENAI, model_name, **kwargs)
-        self.api_key = api_key
-
-    async def completion(
-        self,
-        messages: List[Dict[str, Any]],
-        **kwargs: Any,
-    ) -> Dict[str, Any]:
-        import openai
-
-        client = openai.AzureOpenAI(
-            api_key=self.api_key,
-            model=self.model_name,
-        ) if self.model_name.startswith("gpt-4-a") else openai.OpenAI(
-            api_key=self.api_key,
-        )
-
-        response = await client.chat.completions.create(
-            model=self.model_name,
-            messages=messages,
-            **{k: v for k, v in kwargs.items() if k in [
-                "temperature", "max_tokens", "top_p", "frequency_penalty",
-                "presence_penalty", "stream"
-            ]}
-        )
-
-        return {
-            "content": response.choices[0].message.content,
-            "model": response.model,
-            "usage": {
-                "prompt_tokens": response.usage.prompt_tokens,
-                "completion_tokens": response.usage.completion_tokens,
-                "total_tokens": response.usage.total_tokens,
-            },
-            "finished_reason": response.choices[0].finish_reason,
-        }
-
-    async def streaming_completion(
-        self,
-        messages: List[Dict[str, Any]],
-        **kwargs: Any,
-    ) -> AsyncGenerator[Dict[str, Any], None]:
-        import openai
-
-        client = openai.OpenAI(
-            api_key=self.api_key,
-        )
-
-        stream = await client.chat.completions.create(
-            model=self.model_name,
-            messages=messages,
-            stream=True,
-        )
-
-        async for chunk in stream:
-            delta = chunk.choices[0].delta
-            content = delta.content or ""
-
-            yield {
-                "content": content,
-                "model": self.model_name,
-                "done": False,
-            }
-
-        yield {
-            "content": "",
-            "model": self.model_name,
-            "done": True,
-        }
-
-    def capabilities(self) -> ProviderCapabilities:
-        return ProviderCapabilities(
-            supports_streaming=True,
-            supports_structured_output=True,
-            supports_function_calling=True,
-            max_context_tokens=self.capabilities.max_context_tokens,
-            max_output_tokens=self.capabilities.max_output_tokens,
-        )
-
-    def validate_request(self, request: Dict[str, Any]) -> Tuple[bool, str]:
-        if "messages" not in request or not request["messages"]:
-            return False, "messages is required"
-        if "model" not in request:
-            return False, "model is required"
-        return True, ""
-
-
-class AnthropicAdapter(ProviderAdapter):
-    """Adapter for Anthropic providers."""
-
-    def __init__(
-        self,
-        model_name: str,
-        api_key: str,
-        **kwargs: Any,
-    ):
-        super().__init__(ProviderType.ANTHROPIC, model_name, **kwargs)
-        self.api_key = api_key
-
-    async def completion(
-        self,
-        messages: List[Dict[str, Any]],
-        **kwargs: Any,
-    ) -> Dict[str, Any]:
-        import anthropic
-
-        client = anthropic.AsyncAnthropic(
-            api_key=self.api_key,
-        )
-
-        response = await client.completions.create(
-            model=self.model_name,
-            max_tokens_to_sample=kwargs.get("max_tokens", 1024),
-            temperature=kwargs.get("temperature", 0.5),
-            prompt=self._format_anthropic_prompt(messages),
-        )
-
-        return {
-            "content": response.completion,
-            "model": self.model_name,
-            "usage": {
-                "prompt_tokens": response.usage.input_tokens,
-                "completion_tokens": response.usage.output_tokens,
-                "total_tokens": response.usage.input_tokens + response.usage.output_tokens,
-            },
-            "finished_reason": "stop",
-        }
-
-    def _format_anthropic_prompt(self, messages: List[Dict[str, Any]]) -> str:
-        # Simplified Anthropic prompt formatting
-        parts = []
-        for msg in messages:
-            role = msg.get("role", "user")
-            content = msg.get("content", "")
-            parts.append(f"{role}: {content}")
-        return "\n\n".join(parts)
-
-    def capabilities(self) -> ProviderCapabilities:
-        return ProviderCapabilities(
-            supports_streaming=True,
-            supports_structured_output=True,
-            supports_function_calling=True,
-        )
-
-    def validate_request(self, request: Dict[str, Any]) -> Tuple[bool, str]:
-        if "messages" not in request or not request["messages"]:
-            return False, "messages is required"
-        return True, ""
 
 
 class MockAdapter(ProviderAdapter):

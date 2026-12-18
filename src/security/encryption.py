@@ -1445,6 +1445,15 @@ DPAPI_PREFIX = "JARVIS-DPAPI-1:"
 #: 非 Windows（开发/CI）或 DPAPI 不可用时的显式降级头；绝不写裸字节。
 RAW_PREFIX = "JARVIS-RAW-1:"
 
+#: 改名（LIUHAO → JARVIS）前落盘的旧版本头。只读兼容、永不新写：老数据目录
+#: 里的 integrity.key / model_config.key 仍带旧头，不认它就会把整段包裹文本
+#: 当明文密钥，身份校验全灭（0 个可用账号）。与 env_compat 的旧名回退同一
+#: 口径；新写一律用上面的新头，下一次迁移/重写即自然换名。
+LEGACY_DPAPI_PREFIX = "LIUHAO-DPAPI-1:"
+LEGACY_RAW_PREFIX = "LIUHAO-RAW-1:"
+_ALL_DPAPI_PREFIXES = (DPAPI_PREFIX, LEGACY_DPAPI_PREFIX)
+_ALL_RAW_PREFIXES = (RAW_PREFIX, LEGACY_RAW_PREFIX)
+
 _CROSS_MACHINE_STEPS = (
     "可执行步骤：\n"
     "  1. 回到原电脑，在「设置 → 账号与备份」导出带口令的账号备份包；\n"
@@ -1507,6 +1516,12 @@ def _entropy(purpose: Union[str, bytes]) -> bytes:
     return b"jarvis-machine-bound-v1:" + value
 
 
+def _legacy_entropy(purpose: Union[str, bytes]) -> bytes:
+    """改名前 DPAPI 包裹用的熵；只在解封回退时用，永不新写。"""
+    value = purpose.encode("utf-8") if isinstance(purpose, str) else purpose
+    return b"liuhao-machine-bound-v1:" + value
+
+
 def dpapi_protect(data: bytes, *, purpose: Union[str, bytes] = "generic") -> Optional[bytes]:
     """用用户级 DPAPI 包裹字节；不可用时返回 ``None``。"""
     if not dpapi_available():
@@ -1538,17 +1553,22 @@ def dpapi_unprotect(blob: bytes, *, purpose: Union[str, bytes] = "generic") -> O
         return win32crypt.CryptUnprotectData(
             blob, _entropy(purpose), None, None, 0x1
         )[1]
+    except Exception:  # noqa: BLE001 - 可能是改名前用旧熵包裹的密文，再试旧熵
+        pass
+    try:
+        return win32crypt.CryptUnprotectData(
+            blob, _legacy_entropy(purpose), None, None, 0x1
+        )[1]
     except Exception:  # noqa: BLE001 - 解不开就是解不开，不抛底层异常
         return None
 
 
 def is_machine_bound_payload(payload: Union[bytes, str]) -> bool:
     """是否带明确版本头（DPAPI 或显式 RAW 降级）。"""
+    prefixes = _ALL_DPAPI_PREFIXES + _ALL_RAW_PREFIXES
     if isinstance(payload, str):
-        return payload.startswith((DPAPI_PREFIX, RAW_PREFIX))
-    return payload.startswith(
-        (DPAPI_PREFIX.encode("ascii"), RAW_PREFIX.encode("ascii"))
-    )
+        return payload.startswith(prefixes)
+    return payload.startswith(tuple(p.encode("ascii") for p in prefixes))
 
 
 def wrap_machine_bound(data: bytes, *, purpose: Union[str, bytes] = "generic") -> bytes:
@@ -1577,9 +1597,10 @@ def unwrap_machine_bound(
     ``pywintypes.error``，避免把 traceback 直接甩给用户。
     """
     text = payload.decode("utf-8", "ignore") if isinstance(payload, bytes) else payload
-    if text.startswith(DPAPI_PREFIX):
+    dpapi_prefix = next((p for p in _ALL_DPAPI_PREFIXES if text.startswith(p)), None)
+    if dpapi_prefix is not None:
         try:
-            blob = base64.b64decode(text[len(DPAPI_PREFIX):], validate=True)
+            blob = base64.b64decode(text[len(dpapi_prefix):], validate=True)
         except Exception as exc:  # noqa: BLE001 - 文件损坏
             raise MachineBoundKeyError(
                 "corrupt", "密钥文件已损坏（版本头正确但密文无法解析），请用账号备份包恢复。"
@@ -1590,9 +1611,10 @@ def unwrap_machine_bound(
         if plain is None:
             raise MachineBoundKeyError("cross-machine")
         return plain, "dpapi"
-    if text.startswith(RAW_PREFIX):
+    raw_prefix = next((p for p in _ALL_RAW_PREFIXES if text.startswith(p)), None)
+    if raw_prefix is not None:
         try:
-            return base64.b64decode(text[len(RAW_PREFIX):], validate=True), "raw"
+            return base64.b64decode(text[len(raw_prefix):], validate=True), "raw"
         except Exception as exc:  # noqa: BLE001
             raise MachineBoundKeyError(
                 "corrupt", "密钥文件已损坏（版本头正确但内容无法解析），请用账号备份包恢复。"

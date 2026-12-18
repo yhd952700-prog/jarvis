@@ -53,7 +53,7 @@ def test_a4_database_url_redacted():
 def test_a4_workflow_no_psycopg2_no_plaintext_url():
     yml = _read(".github/workflows/verify_metrics_persist.yml")
     assert "pip install sqlalchemy psycopg2" not in yml and "import psycopg2" not in yml
-    assert "pip install -e .[postgres]" in yml
+    assert "uv sync --frozen" in yml and "--extra postgres" in yml
     assert "GITHUB_ENV" not in yml
     assert 'print(f"DATABASE_URL={db}")' not in yml
     script = _read("scripts/verify_metrics_persist.py")
@@ -148,7 +148,8 @@ def test_a6_ci_imports_are_real_exports():
 
 def test_a7_main_test_job_installs_migrations():
     ci = _read(".github/workflows/ci.yml")
-    assert "pip install -e .[tests,migrations]" in ci
+    # 锁版安装面：uv sync --frozen + tests/migrations extras（不再浮动 pip）。
+    assert "uv sync --frozen --no-dev --extra tests --extra migrations" in ci
 
 
 def test_a7_full_suite_workflows_install_migrations():
@@ -159,9 +160,11 @@ def test_a7_full_suite_workflows_install_migrations():
     # 不在此列）；release-readiness.yml --full 真跑全量套件，两 job
     # 同一安装面。
     cicd = _read(".github/workflows/ci-cd.yml")
-    assert "pip install -e .[tests,migrations]" in cicd
+    assert "--extra tests --extra migrations" in cicd
     readiness = _read(".github/workflows/release-readiness.yml")
-    assert readiness.count("pip install -e .[tests,migrations]") == 2
+    assert readiness.count(
+        "uv sync --frozen --no-dev --extra tests --extra migrations"
+    ) == 2
 
 
 # ---- A8 semgrep 钉版 + 规则改名，不降级 ----
@@ -183,3 +186,37 @@ def test_a9_e2e_key_external_secret_env_only_no_fake_green():
     assert '--api-key "$JARVIS_E2E_API_KEY"' not in yml  # 不进 argv
     assert "::warning::NOT VERIFIED" not in yml  # exit 3 不转绿
     assert 'exit "$code"' in yml
+
+
+# ---- A10 CI 锁版安装：不许浮动装最新 ----
+
+def test_a10_workflows_install_locked_not_floating():
+    """项目依赖一律 uv sync --frozen（uv.lock=发行版）；不在 lock 的工具
+    必须钉版。裸 `pip install <name>` / `--upgrade pip` / `npx playwright`
+    浮动装最新，改回去这里就红。"""
+    import re
+
+    wf_dir = ROOT / ".github" / "workflows"
+    problems = []
+    for wf in sorted(wf_dir.glob("*.yml")):
+        for lineno, raw in enumerate(
+            wf.read_text(encoding="utf-8").splitlines(), 1
+        ):
+            line = raw.strip()
+            if line.startswith("#"):
+                continue
+            if "--upgrade pip" in line or "npx playwright" in line:
+                problems.append(f"{wf.name}:{lineno}: {line}")
+            # pip install 后每个包参数必须带 == 钉版（-r/-e/--flag 除外；
+            # -e . 项目安装已由 uv sync 取代，出现即浮动面回归）。
+            m = re.search(r"\bpip install\b(.*)$", line)
+            if m and "uv pip install" not in line:
+                args = m.group(1).split()
+                pkgs = [a.strip('"\'') for a in args if not a.startswith("-")]
+                if any("==" not in pkg for pkg in pkgs) or "-e" in args:
+                    problems.append(f"{wf.name}:{lineno}: {line}")
+            if re.search(r"\buv sync\b", line) and "--frozen" not in line:
+                problems.append(f"{wf.name}:{lineno}: {line}")
+            if "uv tool run" in line and "==" not in line:
+                problems.append(f"{wf.name}:{lineno}: {line}")
+    assert problems == [], "floating installs in CI:\n" + "\n".join(problems)
