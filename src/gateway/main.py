@@ -1584,7 +1584,7 @@ async def lifespan(app: FastAPI):
             type(_exc).__name__)
 
     # Startup
-    _startup_begin_run()
+    _startup_run_id = _startup_begin_run()
     logger.info("Starting Jarvis Gateway...")
     from ..build_info import build_info_line as _build_info_line
     logger.info("Jarvis build: %s", _build_info_line())
@@ -2317,9 +2317,15 @@ async def lifespan(app: FastAPI):
                 False,
                 (time.perf_counter() - started) * 1000,
                 f"{type(_step_exc).__name__}: {_step_exc}",
+                run_id=_startup_run_id,
             )
         else:
-            _bg_step(name, True, (time.perf_counter() - started) * 1000)
+            _bg_step(
+                name,
+                True,
+                (time.perf_counter() - started) * 1000,
+                run_id=_startup_run_id,
+            )
             logger.info("Background startup step done: %s (%.2fs)", name,
                         time.perf_counter() - started)
 
@@ -2378,15 +2384,27 @@ async def lifespan(app: FastAPI):
             logger.warning("开机自检没跑成：%s", result.get("message"))
 
     def _warm_chat_stack() -> None:
-        _bg_started()
-        _run_background_step("初始化追踪（OpenTelemetry SDK）", _warm_observability)
-        _run_background_step("初始化指标（prometheus_client / HTTP 采样）",
-                             _ensure_http_metrics)
-        # 首个 /v1/dashboard/roster 不再承担一次性导入/读盘成本。
-        _run_background_step("预热名册（员工存储 / 注册表 / 服务商）", _warm_roster_employees)
-        _run_background_step("预热对话链（LLM/provider/会话存储）", _warm_chat)
-        _run_background_step("开机自检与自动回滚", _startup_self_check_and_rollback)
-        _bg_finished()
+        _bg_started(run_id=_startup_run_id)
+        _steps = (
+            ("初始化追踪（OpenTelemetry SDK）", _warm_observability),
+            ("初始化指标（prometheus_client / HTTP 采样）", _ensure_http_metrics),
+            # 首个 /v1/dashboard/roster 不再承担一次性导入/读盘成本。
+            ("预热名册（员工存储 / 注册表 / 服务商）", _warm_roster_employees),
+            ("预热对话链（LLM/provider/会话存储）", _warm_chat),
+            ("开机自检与自动回滚", _startup_self_check_and_rollback),
+        )
+        for _step_name, _step_action in _steps:
+            # 步间关停检查：实例已关停就停手。没有这道检查时，旧实例的
+            # 预热线程会继续把尾步（开机自检/回滚）与 finished 写进新
+            # 实例已重置的后台状态（代际号丢弃是第二道防线）。
+            if app.state.background_stop.is_set():
+                logger.info(
+                    "chat stack warmup aborted before %s: gateway shut down",
+                    _step_name,
+                )
+                return
+            _run_background_step(_step_name, _step_action)
+        _bg_finished(run_id=_startup_run_id)
 
     # 首屏优先：对话链预热会同步导入 LLM / provider / 会话存储，占着 GIL 时
     # 浏览器发出的第一个 ``/`` 与 ``/v1/auth/config`` 会被饿住（安装版实测
@@ -2445,16 +2463,19 @@ async def lifespan(app: FastAPI):
             _startup_mark(f"本地排程器：{hosted_scheduler.reason}")
             elapsed_ms = (time.perf_counter() - started) * 1000
             if outcome == "running":
-                _bg_step(step_name, True, elapsed_ms)
+                _bg_step(step_name, True, elapsed_ms, run_id=_startup_run_id)
             elif outcome == "yield":
                 # 按配置不托管 / 另一个进程在跑：正常让位，不是故障。
-                _bg_step(step_name, True, elapsed_ms, hosted_scheduler.reason)
+                _bg_step(step_name, True, elapsed_ms, hosted_scheduler.reason,
+                         run_id=_startup_run_id)
             elif outcome == "stopped":
                 logger.info("本地排程器启动已停止：网关正在关停")
                 app.state.local_scheduler_host = None
-                _bg_step(step_name, True, elapsed_ms, "网关关停，排程器启动已停止")
+                _bg_step(step_name, True, elapsed_ms, "网关关停，排程器启动已停止",
+                         run_id=_startup_run_id)
             else:  # failed：真失败或重试预算耗尽，提醒/定时任务不会触发，必须让用户看得见。
-                _bg_step(step_name, False, elapsed_ms, hosted_scheduler.start_error)
+                _bg_step(step_name, False, elapsed_ms, hosted_scheduler.start_error,
+                         run_id=_startup_run_id)
         except Exception as _sched_exc:  # noqa: BLE001 - 托管失败不能阻断启动
             app.state.local_scheduler_host = None
             detail = (
@@ -2466,7 +2487,8 @@ async def lifespan(app: FastAPI):
                 _sched_exc,
                 exc_info=True,
             )
-            _bg_step(step_name, False, (time.perf_counter() - started) * 1000, detail)
+            _bg_step(step_name, False, (time.perf_counter() - started) * 1000, detail,
+                     run_id=_startup_run_id)
 
     def _scheduler_grace_seconds() -> float:
         """排程器延后多久启动。

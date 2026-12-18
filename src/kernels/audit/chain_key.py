@@ -73,6 +73,17 @@ _cached_path: Optional[Path] = None
 # 负缓存允许之后的 create=True 重试生成；写失败的负缓存不重试，
 # 避免每次追加都重复尝试写盘+刷警告。
 _cached_missing = False
+# 本进程曾经成功读到/生成过密钥的路径。密钥文件在本进程生命周期内
+# 消失（被删/盘掉线）后，绝不静默重造一把新钥匙：新钥匙签出的事件
+# 与旧钥匙的事件同处一链却永远验不过，且 status 会从 missing 翻回
+# available，把「密钥丢失」这个必须暴露的降级状态伪装成已启用。
+# 这正是 create=False「不临时造钥匙」原则对 create=True 的延伸——
+# 区别只在调用方：某个尚无带密钥历史的库（新装/单例后台追加）走
+# create=True 时，它并不知道这把钥匙曾经存在。CI shard 2 实测：
+# 后台线程的单例追加在测试删钥匙的窗口内重造了钥匙，缺密钥追加
+# 因此签成 hmac-sha256 而非如实降级的 sha256。轮换钥匙的正道是
+# 删文件后重启进程（新进程无此记录，照常生成）。
+_known_key_paths: set[Path] = set()
 
 
 # --------------------------------------------------------------------------- #
@@ -255,6 +266,7 @@ def get_key(*, create: bool) -> Optional[bytes]:
             if key is not None:
                 _cached_key, _cache_loaded, _cached_path = key, True, path
                 _cached_missing = False
+                _known_key_paths.add(path)
                 return key
             # 文件存在但解不开：可能是别的机器/用户加密的，明确不可用。
             _cached_key, _cache_loaded, _cached_path = None, True, path
@@ -263,6 +275,16 @@ def get_key(*, create: bool) -> Optional[bytes]:
         if not create:
             _cached_key, _cache_loaded, _cached_path = None, True, path
             _cached_missing = True
+            return None
+        if path in _known_key_paths:
+            # 本进程见过这把钥匙、文件却不见了：这是丢失，不是首次
+            # 启用。绝不重造（见 _known_key_paths 注释）；如实降级
+            # 为无密钥追加，status 保持 missing 直到重启/恢复文件。
+            logger.warning(
+                "审计链密钥文件在本进程运行期间消失：%s"
+                "（不重造新钥匙，本次退回无密钥追加）", path)
+            _cached_key, _cache_loaded, _cached_path = None, True, path
+            _cached_missing = False
             return None
         key = os.urandom(KEY_BYTES)
         if not _write_file(path, key):
@@ -273,6 +295,7 @@ def get_key(*, create: bool) -> Optional[bytes]:
             return None
         _cached_key, _cache_loaded, _cached_path = key, True, path
         _cached_missing = False
+        _known_key_paths.add(path)
         return key
 
 
@@ -284,7 +307,12 @@ def status() -> str:
     path = key_file_path()
     if not path.exists():
         return "missing"
-    return "available" if _read_file(path) is not None else "unreadable"
+    if _read_file(path) is None:
+        return "unreadable"
+    # 状态探查同样证明这把钥匙存在过：之后文件消失不得被重造掩盖。
+    with _lock:
+        _known_key_paths.add(path)
+    return "available"
 
 
 def active_hash_alg(*, create: bool = True) -> str:
@@ -306,6 +334,7 @@ def reset_cache() -> None:
         _cache_loaded = False
         _cached_path = None
         _cached_missing = False
+        _known_key_paths.clear()
         _pad_cache = None
 
 

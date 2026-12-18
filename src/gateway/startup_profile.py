@@ -54,12 +54,20 @@ _RUNS = 0
 _BASELINE: List[Dict[str, Any]] = []
 
 
-def begin_run() -> None:
+def begin_run() -> int:
     """标记一次 lifespan 启动开始（同一进程内可能多次：测试会反复建 app）。
 
     首次启动保留"模块导入阶段"的打点（它们发生在 lifespan 之前）；后续启动
     回到这份基线，避免阶段表与后台错误在不同 app 实例之间串味——否则上一次
     的失败会让下一次的 ``/v1/startup`` 永远显示 ``degraded``。
+
+    返回本次启动的代际号（run_id）：后台线程（预热/排程器）必须把自己所属
+    lifespan 的代际号带回 ``background_started/step/finished``。上一实例
+    关停后仍在跑的后台线程（关停时正跑到一半、排程器有宽限睡眠）
+    若把最后一步与 ``finished`` 写进新一轮已重置的状态，新一轮会在自己
+    的预热还没开始时就显示 ``done`` 且 steps 只剩旧线程的尾巴——CI 上
+    ``test_background_warmup_completes_and_is_reported`` 正是这样挂的
+    （steps 只剩「开机自检与自动回滚」）。过期代际的写入一律丢弃。
     """
     global _READY, _RUNS, _LAST
     with _LOCK:
@@ -77,6 +85,7 @@ def begin_run() -> None:
             errors=[],
             steps=[],
         )
+        return _RUNS
 
 
 def _truthy(value: Optional[str]) -> bool:
@@ -141,14 +150,30 @@ def ready() -> bool:
     return _READY
 
 
-def background_started() -> None:
+def _is_current_run(run_id: Optional[int]) -> bool:
+    """调用方必须已持有 ``_LOCK``。``run_id=None`` 是旧调用方的兼容路径。"""
+    return run_id is None or run_id == _RUNS
+
+
+def background_started(run_id: Optional[int] = None) -> None:
     with _LOCK:
+        if not _is_current_run(run_id):
+            return
         _BACKGROUND["status"] = "running"
         _BACKGROUND["started_at"] = round((time.perf_counter() - T0) * 1000, 1)
 
 
-def background_step(name: str, ok: bool, elapsed_ms: float, error: str = "") -> None:
+def background_step(
+    name: str,
+    ok: bool,
+    elapsed_ms: float,
+    error: str = "",
+    *,
+    run_id: Optional[int] = None,
+) -> None:
     with _LOCK:
+        if not _is_current_run(run_id):
+            return
         _BACKGROUND["steps"].append(
             {
                 "name": name,
@@ -165,8 +190,10 @@ def background_step(name: str, ok: bool, elapsed_ms: float, error: str = "") -> 
             _BACKGROUND["status"] = "failed"
 
 
-def background_finished() -> None:
+def background_finished(run_id: Optional[int] = None) -> None:
     with _LOCK:
+        if not _is_current_run(run_id):
+            return
         _BACKGROUND["finished_at"] = round((time.perf_counter() - T0) * 1000, 1)
         _BACKGROUND["status"] = "failed" if _BACKGROUND["errors"] else "done"
 
