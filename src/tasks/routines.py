@@ -1398,8 +1398,11 @@ def send_missed_routines_digest(
         f"{r.get('routine_id')}@{float(r.get('next_run_at') or 0):.0f}"
         for r in missed
     )
+    # 非安全用途：只作同批错过例程的去重指纹，不作认证/完整性校验；
+    # usedforsecurity=False 保摘要不变、已认领的 occurrence 键不漂移。
     occurrence = (
-        "missed:" + hashlib.sha1(fingerprint.encode("utf-8")).hexdigest()[:16]
+        "missed:"
+        + hashlib.sha1(fingerprint.encode("utf-8"), usedforsecurity=False).hexdigest()[:16]
     )
     if not store.claim_missed_digest(occurrence):
         return {"status": "skipped", "reason": "duplicate digest"}
