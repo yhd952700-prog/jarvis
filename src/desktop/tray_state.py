@@ -9,9 +9,11 @@
 * ``idle``：以上都没有。
 优先级：``stopped > error > waiting > working > idle``。
 
-未登录 / 令牌过期 / 读不到员工列表时，``authenticated=False``：``app`` 只显示
-``idle/stopped/error``，tooltip 明确写"未登录，任务状态不可见"，绝不显示一个
-猜出来的"执行中/等你确认"。
+零账号定版：桌面壳自己经回环 ``POST /v1/auth/local-session`` 取本机会话
+令牌（与前端同一入口），不依赖旧免密凭据或前端回传；access 令牌 15 分钟
+过期后自动重取。实在取不到令牌/读不到接口时 ``authenticated=False``：
+``app`` 只显示 ``idle/stopped/error``，tooltip 写"任务状态读取中/暂时
+不可见"，绝不出现"未登录"文案，也不显示猜出来的"执行中/等你确认"。
 
 "暂停 AI 员工接活"
 ------------------
@@ -94,13 +96,19 @@ def _request_json(
     *,
     method: str = "GET",
     timeout: float = HTTP_TIMEOUT,
+    payload: dict[str, Any] | None = None,
 ) -> tuple[int, dict[str, Any] | None]:
     """发一次带 Bearer 的请求，返回 ``(状态码, JSON)``。
 
     只记录状态码，不记录响应体（可能含账号名）。网络失败返回 ``(0, None)``。
     """
     url = base_url.rstrip("/") + path
-    request = Request(url, method=method)
+    data = None
+    if payload is not None:
+        data = json.dumps(payload).encode("utf-8")
+    request = Request(url, method=method, data=data)
+    if data is not None:
+        request.add_header("Content-Type", "application/json")
     if token:
         request.add_header("Authorization", f"Bearer {token}")
     try:
@@ -217,6 +225,36 @@ def logout_token(base_url: str, token: str, *, timeout: float = HTTP_TIMEOUT) ->
     return status
 
 
+def fetch_local_session_token(
+    base_url: str, *, timeout: float = HTTP_TIMEOUT
+) -> tuple[str, float]:
+    """经回环零账号入口取本机会话令牌，返回 ``(token, expires_at)``。
+
+    与前端 ``POST /v1/auth/local-session`` 同一入口（非回环来源服务端
+    403）；桌面壳与网关同机，天然满足。取不到返回 ``("", 0.0)``，
+    调用方节流重试，绝不把失败写成"未登录"。
+    """
+    status, body = _request_json(
+        base_url,
+        "/v1/auth/local-session",
+        "",
+        method="POST",
+        timeout=timeout,
+        payload={"client": "desktop"},
+    )
+    if status != 200 or not isinstance(body, dict):
+        logger.warning("evt=tray.local_session_failed status=%s", status)
+        return "", 0.0
+    token = str(body.get("access_token") or body.get("token") or "")
+    try:
+        expires = float(body.get("expires_at") or 0.0)
+    except (TypeError, ValueError):
+        expires = 0.0
+    if token:
+        logger.info("evt=tray.local_session_ready")
+    return token, expires
+
+
 # ---------------------------------------------------------------------- #
 # 管理员审批队列（OpenMausBot admin_scope 接线，五家融合 B 线）
 # ---------------------------------------------------------------------- #
@@ -320,7 +358,7 @@ def fetch_snapshot(
     *,
     timeout: float = HTTP_TIMEOUT,
 ) -> dict[str, Any]:
-    """读一次真实状态；未登录或 401 时返回 ``authenticated=False``。"""
+    """读一次真实状态；无令牌或 401 时返回 ``authenticated=False``。"""
     if not token:
         return {
             "authenticated": False,
@@ -519,6 +557,7 @@ __all__ = [
     "POLL_INTERVAL",
     "TrayStatePoller",
     "compute_state",
+    "fetch_local_session_token",
     "fetch_snapshot",
     "logout_token",
     "pause_all",

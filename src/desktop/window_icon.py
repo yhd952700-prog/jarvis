@@ -21,6 +21,14 @@ logger = logging.getLogger(__name__)
 
 #: 仓库/安装根相对路径：蛋形吉祥物 ICO（安装器/快捷方式同款）。
 ICON_RELATIVE = Path("assets") / "jarvis.ico"
+#: 回退链（同为白蛋吉祥物）：安装树缺 ``assets/jarvis.ico``（stage 转换
+#: 失败/旧包）或开发树未 stage 时，退到随包的吉祥物 ICO，绝不让任务栏
+#: 露 pythonw 默认机器人图标。
+ICON_FALLBACKS = (
+    Path("src") / "desktop" / "assets" / "xiaotie.ico",
+    Path("src") / "desktop" / "assets" / "tray" / "idle.ico",
+    Path("packaging") / "assets" / "jarvis-app.ico",
+)
 #: splash 页吉祥物全身像（控制台同款原图，不重画不简化）。
 MASCOT_PNG_CANDIDATES = (
     Path("console") / "jarvis-soft-companion.png",
@@ -34,13 +42,18 @@ def app_root() -> Path:
 
 
 def mascot_icon_path(root: Optional[Path] = None) -> Optional[Path]:
-    """蛋形吉祥物 ICO 路径；找不到返回 None（调用方静默回退）。"""
+    """蛋形吉祥物 ICO 路径；找不到返回 None（调用方静默回退）。
+
+    先找安装根 ``assets/jarvis.ico``，再走包内白蛋回退链——任一命中
+    都是吉祥物，任务栏/Alt+Tab 在任何布局下都不露旧机器人图标。
+    """
     for base in (root, app_root(), Path.cwd()):
         if base is None:
             continue
-        candidate = Path(base) / ICON_RELATIVE
-        if candidate.is_file():
-            return candidate
+        for relative in (ICON_RELATIVE, *ICON_FALLBACKS):
+            candidate = Path(base) / relative
+            if candidate.is_file():
+                return candidate
     return None
 
 

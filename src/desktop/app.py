@@ -140,6 +140,27 @@ PORT_RETRY_LABEL = "关掉占用程序再试"
 PORT_SWITCH_LABEL = "换一个端口继续"
 
 
+#: 任务栏分组身份：不设时 Windows 按 pythonw.exe 分组，任务栏按钮顶着
+#: Python 机器人图标且与快捷方式的白蛋吉祥物对不上。必须在建任何窗口前设。
+APP_USER_MODEL_ID = "Liuhao.Jarvis.Desktop"
+
+
+def _set_app_user_model_id() -> bool:
+    """声明 AppUserModelID（Windows）；失败静默，绝不挡启动。"""
+    if os.name != "nt":
+        return False
+    try:
+        import ctypes
+
+        result = ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
+            APP_USER_MODEL_ID
+        )
+        return result == 0
+    except Exception:  # noqa: BLE001 - 图标分组失败不挡启动
+        logger.warning("设置 AppUserModelID 失败，任务栏分组可能显示 pythonw 图标", exc_info=True)
+        return False
+
+
 def ask_port_choice(parent: tk.Misc, conflict: dict[str, Any]) -> tuple[str, int | None]:
     """端口被占用时给**两个**可点选项（不出现第三个按钮）。
 
@@ -433,6 +454,10 @@ class DesktopApp:
     _tray_snapshot: dict[str, Any] | None = None
     _pause_thread: Any = None
     _auth_lock: Any = None
+    #: 本机会话令牌取失败后的下次重试时刻（monotonic，节流防打爆网关）。
+    _local_token_retry_at: float = 0.0
+    #: 本次运行是否已提示过「关窗=最小化到托盘」（只提示一次不骚扰）。
+    _hide_notified: bool = False
 
     def __init__(
         self,
@@ -500,6 +525,8 @@ class DesktopApp:
         self._tray_snapshot: dict[str, Any] | None = None
         self._pause_thread: threading.Thread | None = None
         self._auth_lock = threading.Lock()
+        self._local_token_retry_at = 0.0
+        self._hide_notified = False
         self._pet: Any = None
         self._pet_window: Any = None
         self._pet_feed: Any = None
@@ -509,6 +536,7 @@ class DesktopApp:
     # ------------------------------------------------------------------ #
     def run(self) -> int:
         _configure_logging()
+        _set_app_user_model_id()
         # 用户从修复面板改过数据目录：必须在起网关之前应用，否则这一次启动
         # 又会写回旧目录（构建好的环境变量优先，不会被覆盖）。
         try:
@@ -630,7 +658,7 @@ class DesktopApp:
                 storage_dir=DATA_DIR / "webview",
                 js_api=_NativeBridge(self),
                 hidden=self.hidden,
-                on_visibility=self._pet_console_visible,
+                on_visibility=self._on_console_visibility,
             )
             self._native.create()
         except Exception:  # noqa: BLE001 - 缺包/初始化失败都不能静默退出
@@ -1178,6 +1206,30 @@ class DesktopApp:
         except Exception:  # noqa: BLE001 - 弹不出来不影响事件本身
             logger.warning("桌宠有事想弹出来，但没弹成", exc_info=True)
 
+    def _on_console_visibility(self, visible: bool) -> None:
+        """原生窗口显隐回调：桌宠联动 + 关窗驻留首次提示。"""
+        self._pet_console_visible(visible)
+        if not visible:
+            self._notify_hidden_to_tray()
+
+    def _notify_hidden_to_tray(self) -> None:
+        """关窗后首次气泡说明驻留语义：服务继续跑、托盘可打开/退出。
+
+        只提示一次（本次运行内），且启动期程序化隐藏（boot 未完）不提示，
+        避免开机自启隐藏时无故弹气泡。
+        """
+        if self._hide_notified or self._closing or self._boot_pending:
+            return
+        if self._tray is None:
+            return
+        self._hide_notified = True
+        with contextlib.suppress(Exception):
+            self._tray.notify(
+                "贾维斯已最小化到托盘",
+                "服务继续在后台运行，任务状态看托盘图标悬停提示；"
+                "双击图标打开窗口，右键图标选「退出」可完全退出。",
+            )
+
     def _pet_console_visible(self, visible: bool) -> None:
         """操作台窗口显示/藏起：两个地方只能有一个小铁。
 
@@ -1245,8 +1297,12 @@ class DesktopApp:
                 return f"{APP_NAME} · 进程在，健康检查不通{suffix}（详见日志/诊断包）"
             snapshot = self._tray_snapshot or {}
             if not snapshot.get("authenticated"):
-                # 宁可说"看不到"，也不猜一个"执行中/等你确认"。
-                text = f"{APP_NAME} · 未登录，任务状态不可见"
+                # 零账号：无"未登录"状态。本机会话令牌/状态接口暂时没
+                # 读到时如实说读取中/暂时不可见，也不猜"执行中/等你确认"。
+                if snapshot.get("error"):
+                    text = f"{APP_NAME} · 运行中，任务状态暂时不可见（网关接口不可达）"
+                else:
+                    text = f"{APP_NAME} · 运行中，任务状态读取中…"
             else:
                 state = snapshot.get("state")
                 if state == STATE_WAITING:
@@ -1574,6 +1630,7 @@ class DesktopApp:
         # 原生窗口的 hide() 已通过 on_visibility 回调通知过；这里是状态窗口
         # 的分支（以及回调重复报时的幂等兜底），桌宠站回桌面上。
         self._pet_console_visible(False)
+        self._notify_hidden_to_tray()
 
     def _show_window(self) -> None:
         if self.window_mode == WINDOW_NATIVE and self._native is not None:
@@ -2209,12 +2266,38 @@ class DesktopApp:
         if had:
             logger.info("evt=auth.token_cleared")
 
+    def _tray_token(self) -> str:
+        """托盘状态/暂停接口用的令牌：没有或将过期就经回环零账号入口重取。
+
+        旧链路只认免密凭据/前端回传 token，ui2 零账号会话不回传、且
+        access 令牌 15 分钟过期——托盘于是永远"未登录，任务状态不可见"。
+        桌面壳与网关同机，直接调 ``/v1/auth/local-session``（与前端同一
+        入口）即可；失败节流 30 秒重试，不打爆网关。只在轮询/暂停线程
+        调用（有网络 IO），不进 GUI 线程。
+        """
+        token = self._get_token()
+        expires = self._token_expires or 0.0
+        if token and (not expires or expires - time.time() > 60):
+            return token
+        base = self.service.base_url or ""
+        if not base or not self.service.is_running() or self._closing:
+            return token
+        if time.monotonic() < (self._local_token_retry_at or 0.0):
+            return token
+        fresh, fresh_expires = tray_state.fetch_local_session_token(base)
+        if fresh:
+            self._set_token(fresh, fresh_expires)
+            self._local_token_retry_at = 0.0
+            return fresh
+        self._local_token_retry_at = time.monotonic() + 30.0
+        return token
+
     def _start_state_poller(self) -> None:
         if self._state_poller is not None or self._closing:
             return
         self._state_poller = TrayStatePoller(
             base_url=lambda: self.service.base_url or "",
-            token=self._get_token,
+            token=self._tray_token,
             on_snapshot=lambda snapshot: self.events.put(("tray_state", snapshot)),
             on_auth_expired=self._on_token_expired,
             paused=lambda: self._paused,
@@ -2230,7 +2313,9 @@ class DesktopApp:
 
     def _on_token_expired(self) -> None:
         self._clear_token()
-        logger.info("evt=auth.expired 令牌已失效，托盘停止显示任务状态")
+        # 零账号：清掉失效令牌后下一轮轮询立即经回环重取，不停在不可见。
+        self._local_token_retry_at = 0.0
+        logger.info("evt=auth.expired 令牌已失效，下一轮经本机会话重取")
 
     def _auto_login_has_credential(self) -> bool:
         auto = self._auto_login
@@ -2288,18 +2373,16 @@ class DesktopApp:
         setter = getattr(tray, "set_disabled_actions", None)
         if setter is None:
             return
-        snapshot = self._tray_snapshot or {}
         running = self.service.is_running()
         disabled: set[str] = set()
         if self._boot_pending or self._stopping:
             disabled.add(ACTION_RESTART_SERVICE)
         if not running and not self._boot_pending:
             disabled.add(ACTION_STOP_SERVICE)
-        # 未登录时既看不到状态，也不能替用户暂停/恢复员工接活。
-        if not running or not snapshot.get("authenticated"):
+        # 零账号：暂停/恢复只看网关是否在跑，令牌经回环本机会话自取，
+        # 不再以"未登录"置灰。
+        if not running:
             disabled.add(ACTION_TOGGLE_PAUSE_EMPLOYEES)
-        if not self._auto_login_has_credential():
-            disabled.add(ACTION_CLEAR_AUTO_LOGIN)
         setter(disabled)
 
     def _toggle_employees_pause(self) -> None:
@@ -2309,14 +2392,7 @@ class DesktopApp:
         if not self.service.is_running():
             self._notify_tray("服务未运行", "网关没有在运行，无法暂停 AI 员工接活。", warning=True)
             return
-        if not self._get_token():
-            self._notify_tray(
-                "未登录，无法暂停 AI 员工接活",
-                "请先在贾维斯窗口登录；未登录时托盘不显示任务状态。",
-                warning=True,
-            )
-            self._show_window()
-            return
+        # 零账号：令牌由暂停工作线程经回环本机会话自取，这里不拦。
         if self._pause_thread is not None and self._pause_thread.is_alive():
             return
         target = not self._paused
@@ -2336,7 +2412,7 @@ class DesktopApp:
 
     def _pause_worker(self, target: bool) -> None:
         base = self.service.base_url or ""
-        token = self._get_token()
+        token = self._tray_token()
         result = tray_state.pause_all(base, token) if target else tray_state.resume_all(
             base, token
         )
@@ -2352,7 +2428,7 @@ class DesktopApp:
             tray_state.write_paused(DATA_DIR, self._paused)
             self._notify_tray(
                 "未能切换 AI 员工接活状态",
-                "接口不可达或登录已失效，状态没有改变。",
+                "网关接口不可达，状态没有改变。",
                 warning=True,
             )
         else:
@@ -2468,7 +2544,7 @@ class DesktopApp:
             self._native.clear_session(show=True)
         elif self.window_mode == WINDOW_STATUS:
             self._show_window()
-        self._notify_tray("已退出登录", "本机免密凭据已清除，下次打开需要输入密码。")
+        self._notify_tray("本机凭据已清除", "旧免密凭据已删除；贾维斯零账号直达，不需要登录。")
         self._sync_tray_menu()
         self._sync_tray_state(
             running=bool(
@@ -2528,8 +2604,8 @@ class DesktopApp:
         if running:
             snapshot = self._tray_snapshot or {}
             if not snapshot.get("authenticated"):
-                # 未登录只允许 idle / stopped / error 三种视觉；健康时用 idle，
-                # tooltip 明确写"未登录，任务状态不可见"。
+                # 状态还没读到只允许 idle / stopped / error 三种视觉；
+                # 健康时用 idle，tooltip 写"任务状态读取中"。
                 state = STATE_IDLE
             else:
                 state = str(snapshot.get("state") or STATE_IDLE)

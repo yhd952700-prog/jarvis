@@ -115,7 +115,9 @@ def pause_label(*, paused: bool, count: int | None) -> str:
 
 
 #: 菜单项顺序即产品要求：打开窗口 / 查看状态 / 暂停接活 / 在浏览器中打开 /
-#: 打开日志目录 / 退出登录 / 清除免密 / 停止服务 / 退出。「停止服务」只停网关
+#: 打开日志目录 / 停止服务 / 退出。零账号定版：无登录墙，菜单不再出现
+#: 「退出登录 / 清除本机免密」（动作常量保留兼容旧调用方，不再上菜单）。
+#: 「停止服务」只停网关
 #: （托盘与窗口仍在）；「退出」才会停止网关并移除托盘 —— 标签里写清楚，避免
 #: 用户把"停止"当成"退出"。「在浏览器中打开」是网页模式的入口；默认启动不会
 #: 自动打开浏览器。
@@ -128,8 +130,6 @@ MENU_ITEMS: tuple[tuple[int, str, str], ...] = (
     (1007, ACTION_RESTART_SERVICE, LABEL_RESTART_SERVICE),
     (1006, ACTION_OPEN_BROWSER, LABEL_OPEN_BROWSER),
     (1005, ACTION_OPEN_LOGS, LABEL_OPEN_LOGS),
-    (1009, ACTION_LOGOUT, LABEL_LOGOUT),
-    (1010, ACTION_CLEAR_AUTO_LOGIN, LABEL_CLEAR_AUTO_LOGIN),
     (1003, ACTION_STOP_SERVICE, LABEL_STOP_SERVICE),
     (1004, ACTION_QUIT, LABEL_QUIT),
 )
