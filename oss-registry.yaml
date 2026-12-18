@@ -410,6 +410,27 @@ components:
       matcher 只用内置模型，不开放用户自定义。传递依赖
       simpleeval（MIT）、wcmatch、bracex 随 requirements 锁定。
     action: 保持；src/company_space/casbin_shadow.py 惰性导入，随包版本 2.8.0（pyproject 钉死）。
+  - name: simpleeval
+    import_name: simpleeval
+    license: MIT
+    category: security
+    used: "no"
+    risk: low
+    action: 保持；pycasbin 传递依赖（requirements 锁定 1.0.8），src/ 零直接 import；许可证实测自已装 dist metadata（License 字段为 MIT）。
+  - name: wcmatch
+    import_name: wcmatch
+    license: MIT
+    category: security
+    used: "no"
+    risk: low
+    action: 保持；pycasbin 传递依赖（requirements 锁定 13.0.1），src/ 零直接 import；许可证实测自已装 dist metadata（License-Expression 为 MIT）。
+  - name: bracex
+    import_name: bracex
+    license: MIT
+    category: security
+    used: "no"
+    risk: low
+    action: 保持；wcmatch 传递依赖（requirements 锁定 3.3），src/ 零直接 import；许可证实测自已装 dist metadata（License-Expression 为 MIT）。
 
   # ---------------- 序列化 / 性能 ----------------
   - name: orjson
