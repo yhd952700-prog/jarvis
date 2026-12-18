@@ -119,16 +119,51 @@ def _build_time(root: Path) -> tuple[str | None, str]:
 
 
 def collect_about(root: Path | None = None) -> dict[str, Any]:
-    """返回关于页需要的全部真实字段（无秘密，可直接序列化）。"""
+    """返回关于页需要的全部真实字段（无秘密，可直接序列化）。
+
+    构建身份优先随包 ``build-info.json``（构建时注入，安装树无 .git
+    也能核 commit/build_time）；没有才回退 git 现查与 mtime 推测，
+    并在 ``*_source`` 如实标注。
+    """
     base = Path(root or REPO_ROOT)
+    from ..build_info import build_info as _runtime_build_info
+
+    stamped = _runtime_build_info() if root is None else {}
+    if root is not None:
+        import json as _json
+
+        try:
+            payload = _json.loads(
+                (base / "build-info.json").read_text(encoding="utf-8")
+            )
+            if isinstance(payload, dict) and (
+                payload.get("commit") or payload.get("build_time")
+            ):
+                stamped = payload
+        except (OSError, ValueError):
+            stamped = {}
     version = _package_version(base)
-    build_time, build_source = _build_time(base)
+    if stamped.get("commit") or stamped.get("build_time"):
+        build_time, build_source = stamped.get("build_time"), "build_info_file"
+        commit = stamped.get("commit")
+    else:
+        build_time, build_source = _build_time(base)
+        commit = _git_fields(base)[0]
     return {
         "app": APP_NAME,
         "version": version,
         "build_time": build_time,
         "build_time_source": build_source,
-        "commit": _git_fields(base)[0],
+        "commit": commit,
+        "branch": stamped.get("branch"),
+        "dirty": stamped.get("dirty"),
+        # 关于页六字段（产品/前端/后端/迁移/Runtime/Commit+构建时间）：
+        # 前端无独立版本号，以构建时登记的 index/adapter 哈希标识；
+        # 取不到明示 None，前端展示「未记录」，不写死假值。
+        "backend_version": stamped.get("backend_version") or version,
+        "frontend": stamped.get("frontend"),
+        "migration_revision": stamped.get("migration_revision"),
+        "runtime": stamped.get("runtime"),
         "data_dir": str(DATA_DIR if root is None else base / "data"),
         "log_dir": str(LOG_DIR if root is None else base / "logs"),
         "diagnostics_dir": str(diagnostics_dir()),

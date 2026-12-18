@@ -1586,6 +1586,8 @@ async def lifespan(app: FastAPI):
     # Startup
     _startup_begin_run()
     logger.info("Starting Jarvis Gateway...")
+    from ..build_info import build_info_line as _build_info_line
+    logger.info("Jarvis build: %s", _build_info_line())
 
     # D-1 护栏：必须在任何请求进入线程池之前装好。它只影响 anyio 的工作线程
     # 启动方式（不再在事件循环里无限等新线程跑起来），失败也不阻断启动。

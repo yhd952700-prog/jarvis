@@ -103,6 +103,21 @@ from src.common.install_manifest import (  # noqa: E402
     manifest_digest,
     write_install_manifest,
 )
+def _load_packaging_build_info():
+    """加载同目录 build_info.py（构建一致性闸/注入/清单）。
+
+    与 console_provenance 同式按文件路径加载，避免与 src.build_info
+    （运行时只读入口）同名混淆。
+    """
+    import importlib.util
+
+    path = Path(__file__).resolve().parent / "build_info.py"
+    spec = importlib.util.spec_from_file_location("packaging_build_info", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 from src.upgrade.console_contract import (  # noqa: E402
     build_stamp,
     console_files_under,
@@ -1539,6 +1554,33 @@ def build(out_dir: Path, version: str, prune: bool = True,
         if console_dist
         else CANONICAL_CONSOLE_DIST
     )
+    # 构建一致性闸（防旧产物混入）：HEAD/工作区干净度/ui2 资产/单文件
+    # md5 任一不过即停，绝不带病出包。开发构建确需脏树时显式
+    # JARVIS_BUILD_ALLOW_DIRTY=1，dirty 会如实写进 build-info.json。
+    build_info_mod = _load_packaging_build_info()
+    allow_dirty = os.environ.get("JARVIS_BUILD_ALLOW_DIRTY", "").strip() == "1"
+    expect_branch = os.environ.get(
+        "JARVIS_BUILD_EXPECT_BRANCH", "integration/jarvis-2.0"
+    )
+    try:
+        preflight = build_info_mod.preflight(
+            REPO_ROOT,
+            expect_branch=expect_branch,
+            expect_head=os.environ.get("JARVIS_BUILD_EXPECT_HEAD", ""),
+            allow_dirty=allow_dirty,
+        )
+    except build_info_mod.BuildInfoError as exc:
+        raise SystemExit(str(exc)) from exc
+    if preflight["version"] != version:
+        raise SystemExit(
+            f"构建版本不一致：stage 参数 version={version}，"
+            f"src/version.py={preflight['version']}，停止构建"
+        )
+    print(
+        f"构建一致性闸通过：version={preflight['version']} "
+        f"commit={preflight['commit'][:12]} branch={preflight['branch']} "
+        f"dirty={preflight['dirty']} 单文件md5={preflight['single_file_md5']}"
+    )
     _reset_out(out_dir)
 
     print("=" * 66)
@@ -1625,6 +1667,18 @@ def build(out_dir: Path, version: str, prune: bool = True,
     )
     ui2_count = copy_ui2_workbench(app_dir)
     print(f"      ui2-workbench -> {ui2_count} 个文件（/ui2 同源挂载）")
+    # 构建身份随包注入：安装树无 .git，关于页/健康端点/启动日志靠它核版。
+    build_stamp = build_info_mod.stamp(
+        REPO_ROOT,
+        app_dir,
+        expect_branch=expect_branch,
+        expect_head=os.environ.get("JARVIS_BUILD_EXPECT_HEAD", ""),
+        allow_dirty=allow_dirty,
+    )
+    print(
+        f"      build-info.json -> version={build_stamp['version']} "
+        f"commit={build_stamp['commit'][:12]} build_time={build_stamp['build_time']}"
+    )
     script_count = _copy_scripts(app_dir)
     print(f"      scripts  -> {script_count} 个文件")
 
@@ -1692,6 +1746,18 @@ def build(out_dir: Path, version: str, prune: bool = True,
     else:
         print("      开发路径审计：未发现开发机路径")
 
+    # 全文件 SHA256 构建清单（随包安装，装后可 verify 复算防旧文件覆盖）。
+    build_manifest = build_info_mod.write_manifest(
+        app_dir, app_dir / build_info_mod.BUILD_MANIFEST_NAME, build_stamp
+    )
+    build_info_mod.verify_manifest(
+        app_dir, app_dir / build_info_mod.BUILD_MANIFEST_NAME
+    )
+    print(
+        f"      build-manifest.json -> {build_manifest['file_count']} 个文件，"
+        f"摘要 {build_manifest['digest'][:12]}…（已复算校验）"
+    )
+
     total = sum(1 for entry in app_dir.rglob("*") if entry.is_file())
     size_mb = sum(
         entry.stat().st_size for entry in app_dir.rglob("*") if entry.is_file()
@@ -1706,6 +1772,12 @@ def build(out_dir: Path, version: str, prune: bool = True,
 
     manifest = {
         "version": version,
+        "build": build_stamp,
+        "build_manifest": {
+            "name": build_info_mod.BUILD_MANIFEST_NAME,
+            "files": build_manifest["file_count"],
+            "digest": build_manifest["digest"],
+        },
         "python": sys.version.split()[0],
         "base_python": str(Path(sys.base_prefix)),
         "distributions": dict(sorted(dists.items(), key=lambda kv: kv[0].lower())),
