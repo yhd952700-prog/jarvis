@@ -42,9 +42,13 @@ class SpaceHasBots(Exception):
 
 
 def converge_enabled() -> bool:
-    """回滚 flag：JARVIS_SPACE_CONVERGE=0 回旧 legacy 读写路径。"""
-    return os.environ.get("JARVIS_SPACE_CONVERGE", "1").strip().lower() \
-        not in ("0", "false", "off", "no")
+    """唯一权威已定版（正式包门2）：恒 True。
+
+    JARVIS_SPACE_CONVERGE 环境变量不再复活 legacy 写路径——旧
+    spaces.db 只读可见、写 409，全部写只落权威表。保留函数名
+    供既有调用方兼容；回滚靠代码版本回退，不靠运行时 flag
+    制造第二写权威。"""
+    return True
 
 
 class ConvergedSpaces:

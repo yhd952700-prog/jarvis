@@ -7,8 +7,8 @@
 
 默认路径走与运行时相同的 resolve_store_path。legacy 库只读不改；
 重跑不重复建公司/成员/任务（legacy_space_map + 对账跳过）。
-回滚: 映射与新公司保留在权威库无损；JARVIS_SPACE_CONVERGE=0
-可临时回旧 /v1/spaces 读写路径，legacy 数据原样还在。
+回滚: 映射与新公司保留在权威库无损，legacy 数据原样还在；
+legacy 恒只读（写 409），不再有 flag 回旧写路径。
 """
 from __future__ import annotations
 

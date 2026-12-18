@@ -4,8 +4,8 @@
 src/spaces/adapter.py 落权威 store（建空间=建公司+唯一 Space），
 旧 spaces.db 协作空间只读可见、写 409（禁止双权威写入），回填后
 legacy id 别名解析到权威 Space。路径与响应形状不变。
-回滚：JARVIS_SPACE_CONVERGE=0 回旧 legacy 读写（应急；收敛期新建
-的权威 Space 在旧模式不可见，数据无损、切回即恢复）。
+正式包门2 定版：JARVIS_SPACE_CONVERGE 不再复活 legacy 写路径，
+全部写只落权威表，legacy 恒只读 409。
 
 可见范围：根账号见子树内所有空间，普通用户只见自己创建的、或
 自己是成员的空间；看不见与不存在一律 404，不泄露存在性。

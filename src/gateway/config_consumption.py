@@ -299,8 +299,12 @@ def assert_delegate_allowed(owner: str, from_bot_id: str, to_bot_id: str) -> Non
     if sender is None or receiver is None:
         raise DelegateNotAllowed(
             "delegate_bot_not_found", "派活双方须是本账号下的员工。")
-    same_space = str(sender.get("space_id") or "") == str(
-        receiver.get("space_id") or "")
+    # 无归属（space_id 空）不是一个 Space：双方都无归属不算
+    # 同 Space，fail-closed 不可协作（正式包门2；无归属员工
+    # 处置口径待裁定前不放宽）。
+    _s_space = str(sender.get("space_id") or "").strip()
+    same_space = bool(_s_space) and _s_space == str(
+        receiver.get("space_id") or "").strip()
     if not same_space:
         raise DelegateNotAllowed(
             "delegate_cross_space",
