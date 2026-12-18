@@ -731,7 +731,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     attachments: { liveCapable: true, label: "附件上传" },
     mentions: { liveCapable: true, label: "@提及" },
     sharedThreads: { liveCapable: true, label: "共享话题" },
-    living: { liveCapable: false, label: "Living 状态" }
+    living: { liveCapable: true, label: "Living 状态" }
   };
   var mode = { live: false, reason: "init", standalone: !!window.__JARVIS_STANDALONE__ };
 
@@ -1485,6 +1485,82 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
       throw e; });
   }
 
+
+  /* ⑪ Living:GET /v1/avatar-state/snapshot + /stream(SSE)。
+     流用 fetch+Authorization 头解析,令牌不进 URL;首帧 snapshot 全量对齐,
+     后 avatar_state.changed/avatar.changed 增量。无真实事件后端呈 offline。 */
+  function mapAvatarItem(it) {
+    if (!it || !(it.bot_id || it.employee_id || it.agent_id)) return null;
+    return { bot_id: String(it.bot_id || it.employee_id || it.agent_id),
+      state: String(it.state || "offline"),
+      avatar_id: typeof it.avatar_id === "string" ? it.avatar_id : "",
+      activity: it.activity || null,
+      collaborators: (it.activity && it.activity.collaborators) || [],
+      detail: (it.detail && typeof it.detail === "object") ? it.detail : {},
+      waiting_tasks: Array.isArray(it.waiting_tasks) ? it.waiting_tasks : [],
+      blocked_tasks: Array.isArray(it.blocked_tasks) ? it.blocked_tasks : [],
+      seq: Number(it.seq || 0), label_zh: String(it.label_zh || "") };
+  }
+  function mapAvatarSnapshot(d) {
+    return { seq: Number((d && d.seq) || 0),
+      employees: ((d && d.employees) || []).map(mapAvatarItem).filter(Boolean),
+      jarvis: mapAvatarItem(d && d.jarvis) };
+  }
+  function avatarSnapshot() {
+    return request("/v1/avatar-state/snapshot").then(mapAvatarSnapshot);
+  }
+  function avatarStream(opts) {
+    opts = opts || {};
+    var ctl = (typeof AbortController !== "undefined") ? new AbortController() : null;
+    var closed = false;
+    function attempt() {
+      var headers = { "Accept": "text/event-stream" };
+      if (token) headers["Authorization"] = "Bearer " + token;
+      return fetch(apiBase + "/v1/avatar-state/stream", {
+        method: "GET", headers: headers, credentials: "same-origin",
+        cache: "no-store", signal: ctl ? ctl.signal : undefined
+      }).then(function (resp) {
+        if (!resp.ok) return resp.text().then(function (t) { throw parseError(resp.status, t); });
+        if (!resp.body || !resp.body.getReader) throw err("bad_response", "浏览器不支持流式读取，Living 状态流无法接收");
+        if (opts.onOpen) opts.onOpen();
+        var reader = resp.body.getReader(), decoder = new TextDecoder("utf-8"), buf = "";
+        function frame(raw) {
+          var ev = "message", data = [];
+          raw.split("\n").forEach(function (line) {
+            if (line.indexOf("event:") === 0) ev = line.slice(6).trim();
+            else if (line.indexOf("data:") === 0) data.push(line.slice(5).trim());
+          });
+          if (!data.length) return;
+          var payload;
+          try { payload = JSON.parse(data.join("\n")); } catch (e) { return; }
+          if (ev === "snapshot" || payload.type === "avatar_state.snapshot") {
+            if (opts.onSnapshot) opts.onSnapshot(mapAvatarSnapshot(payload));
+          } else if (payload.employee) {
+            var item = mapAvatarItem(payload.employee);
+            if (item && opts.onChanged) opts.onChanged(item);
+          }
+        }
+        function pump() {
+          return reader.read().then(function (r) {
+            if (r.done) { if (buf.trim()) frame(buf); return; }
+            buf += decoder.decode(r.value, { stream: true });
+            var idx;
+            while ((idx = buf.indexOf("\n\n")) >= 0) { frame(buf.slice(0, idx)); buf = buf.slice(idx + 2); }
+            return pump();
+          });
+        }
+        return pump();
+      });
+    }
+    var ready = (!token ? connect() : Promise.resolve()).then(attempt)
+      .catch(function (e) {
+        if (!closed && e && e.status === 401) { token = null; return connect().then(attempt); }
+        throw e;
+      });
+    return { close: function () { closed = true; if (ctl) ctl.abort(); },
+             done: ready, isClosed: function () { return closed; } };
+  }
+
   window.JarvisAdapter = {
     live: live,
     standalone: standalone,
@@ -1529,7 +1605,8 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     exportChat: exportChat, loadHistoryBySession: loadHistoryBySession,
     listSharedThreads: listSharedThreads, createSharedThread: createSharedThread,
     readSharedThread: readSharedThread, sendSharedThread: sendSharedThread,
-    handoffSharedThread: handoffSharedThread, uploadFile: uploadFile
+    handoffSharedThread: handoffSharedThread, uploadFile: uploadFile,
+    avatarSnapshot: avatarSnapshot, avatarStream: avatarStream
   };
 })();
 
@@ -2044,7 +2121,7 @@ function doDelete(id){if(LIVE){JarvisAdapter.deleteEmployee(id).then(function(){
 /* ===== live 适配钩子实现（页面只调 JarvisAdapter，不直接发请求） ===== */
 let liveHistLoaded={},liveSending={};
 function liveBanner(cls,text,retry){const b=$("#liveBanner");b.className="on "+cls;$("#liveBannerText").textContent=text;$("#liveRetry").style.display=retry?"":"none";
- document.querySelectorAll(".foot-note").forEach(el=>el.textContent=cls==="ok"?"live 模式 · 员工、聊天、模型、权限审批已接真实后端；用量预算与 Living 仍为演示":"live 模式 · 尚未连接真实后端，不显示假数据")}
+ document.querySelectorAll(".foot-note").forEach(el=>el.textContent=cls==="ok"?"live 模式 · 员工、聊天、模型、权限审批已接真实后端；用量预算仍为演示":"live 模式 · 尚未连接真实后端，不显示假数据")}
 async function liveBoot(){liveBanner("","正在连接真实后端…",false);
  try{await JarvisAdapter.connect();const r=await JarvisAdapter.listEmployees();
   state.employees=r.employees;state.archived=r.archived||[];
@@ -2052,7 +2129,7 @@ async function liveBoot(){liveBanner("","正在连接真实后端…",false);
   if(sel!=="jarvis"&&!emp(sel))sel="jarvis";
   const info=JarvisAdapter.sessionInfo();
   liveBanner("ok",`已连接真实后端 · ${r.count} 位员工${info&&info.needsModelSetup?" · 尚未连接模型，去「连接模型」添加":""}`,false);
-  renderAll();liveLoadHistory(sel,true);
+  renderAll();liveLoadHistory(sel,true);if(window.jcLivingStart)jcLivingStart();
  }catch(e){liveBanner("bad","未连接真实后端："+JarvisAdapter.errorText(e)+"。员工与聊天未加载，不显示假数据。",true);renderAll()}}
 async function liveLoadHistory(agentId,force){if(liveSending[agentId])return;if(liveHistLoaded[agentId]&&!force)return;
  try{const h=await JarvisAdapter.loadHistory(agentId,(emp(agentId)||{}).spaceId||"");if(liveSending[agentId])return;
@@ -3104,7 +3181,7 @@ function lsActivityOf(id){
 }
 function stageHTML(c,groups){
  var mem=membersOf(c);
- var head='<div class="ls-stage" data-company="'+esc(c.id)+'"><div class="ls-stage-h"><b>🏠 公司舞台</b> <small>吉祥物在工位活动，状态来自员工真实状态；点吉祥物进它的独立聊天</small></div>';
+ var head='<div class="ls-stage" data-company="'+esc(c.id)+'"><div class="ls-stage-h"><b>🏠 公司舞台</b> <small>吉祥物在工位活动，状态来自"+(LIVE?"后端真实事件（快照+实时流）":"演示状态（本机）")+"；点吉祥物进它的独立聊天</small></div>';
  if(!mem.length)return head+'<div class="ls-empty">这家公司还没有 Bot 入职。创建员工时选这家公司，吉祥物会自动出现在舞台上。</div></div>';
  var zones=Object.keys(groups).map(function(d){
   var actors=groups[d].map(function(id){
@@ -3113,7 +3190,7 @@ function stageHTML(c,groups){
    var bubble=collab?"🤝 协作中":(LS_BUBBLE[st]||"");
    var anim=collab?LS_ANIM.collaborating:LS_ANIM[st];
    return '<button type="button" class="ls-actor" data-emp="'+esc(id)+'" data-state="'+st+'"'+(collab?' data-activity="collaborating" data-collab-with="'+esc((act.collaborators||[]).join(","))+'"':"")
-    +' onclick="pick(\''+id+'\')" aria-label="'+esc(memberName(id))+'，'+esc(b.n)+'，点开独立聊天" title="'+esc(memberName(id))+' · '+esc(b.n)+'">'
+    +' onclick="pick(\''+id+'\')" aria-label="'+esc(memberName(id))+'，'+esc(b.n)+'，点开独立聊天" title="'+esc(memberName(id))+' · '+esc(b.n)+(((emp(id)||{}).stateDetail||{}).reason?' · '+esc(emp(id).stateDetail.reason):'')+'">'
     +(bubble?'<span class="ls-bubble">'+esc(bubble)+'</span>':"")
     +'<span class="ls-face"><span class="ls-body '+anim+'">'+memberFace(id)+'</span></span>'
     +'<span class="ls-shadow"></span><span class="ls-desk"></span>'
@@ -3157,7 +3234,7 @@ function refreshSpace(){
    或派发 window CustomEvent("jarvis:avatar-state",{detail:{...}})。
    detail 兼容 E 线形状：{bot_id|employee_id|id, state|status, activity, collaborators}。
    无事件不随机冒充：舞台只读员工 status/activity 字段。 */
-function lsApplyState(d){
+function lsApplyState(d,skipRender){
  if(!d)return false;
  var id=d.bot_id||d.employee_id||d.id;
  var st=d.state||d.status;
@@ -3171,11 +3248,14 @@ function lsApplyState(d){
  if(id==="jarvis"){jarvisLiveState=st;if(d.activity!==undefined||d.collaborators)jarvisLiveActivity=act}
  else{
   var e=emp(id);if(!e)return false;
-  e.status=st;e.paused=(st==="paused");
+  e.status=st;if(st==="paused")e.paused=true;else if(["working","thinking","planning","tool_running","listening"].indexOf(st)>=0)e.paused=false;/* idle/offline 快照不覆盖本地暂停 */
   if(d.activity!==undefined||d.collaborators)e.activity=act;
+  if(d.detail&&typeof d.detail==="object")e.stateDetail=d.detail;
+  if(Array.isArray(d.waiting_tasks))e.waitingTasks=d.waiting_tasks;
+  if(Array.isArray(d.blocked_tasks))e.blockedTasks=d.blocked_tasks;
+  if(/^jarvis-family-(0[1-9]|1[0-4])$/.test(d.avatar_id||""))e.avatar_id=d.avatar_id;
  }
- try{renderAll()}catch(_){}
- refreshSpace();
+ if(!skipRender){try{renderAll()}catch(_){}refreshSpace()}
  return true;
 }
 var lsSSE=null;
@@ -3196,6 +3276,45 @@ window.JarvisLivingSpace={
 };
 window.addEventListener("jarvis:avatar-state",function(ev){lsApplyState(ev.detail)});
 if(window.JARVIS_AVATAR_SSE_URL)window.JarvisLivingSpace.connectSSE(window.JARVIS_AVATAR_SSE_URL);
+/* 模块6 Living live 接线:快照对齐+SSE增量,断线5s重连(重连首帧快照再对齐)。
+   只由后端真实事件驱动,不随机不定时造状态;演示模式零请求。 */
+(function(){
+ var handle=null,retryTimer=null,connected=false,lastSeq=0,started=false;
+ function applySnapshot(snap){
+  if(!snap)return;
+  lastSeq=Math.max(lastSeq,snap.seq||0);
+  (snap.employees||[]).forEach(function(it){lsApplyState(it,true)});
+  if(snap.jarvis)lsApplyState(snap.jarvis,true);
+  try{renderAll()}catch(_){}
+  refreshSpace();
+ }
+ function scheduleRetry(){
+  if(retryTimer||!LIVE)return;
+  retryTimer=setTimeout(function(){retryTimer=null;start()},5000);
+ }
+ function start(){
+  if(!LIVE||handle)return;
+  started=true;
+  try{
+   handle=JarvisAdapter.avatarStream({
+    onOpen:function(){connected=true},
+    onSnapshot:applySnapshot,
+    onChanged:function(it){lastSeq=Math.max(lastSeq,it.seq||0);lsApplyState(it)}
+   });
+  }catch(e){handle=null;scheduleRetry();return}
+  handle.done.then(function(){connected=false;handle=null;scheduleRetry()},
+   function(){connected=false;handle=null;scheduleRetry()});
+ }
+ window.jcLivingStart=start;
+ if(window.JarvisClean&&JarvisClean.register){
+  JarvisClean.register("living",{
+   connected:function(){return connected},
+   started:function(){return started},
+   lastSeq:function(){return lastSeq},
+   state:function(){return LIVE?"live":"demo"}});
+ }
+})();
+
 
 function companyHTML(c){
  var mem=membersOf(c),groups={};
@@ -3209,7 +3328,7 @@ function companyHTML(c){
  var outs=c.outputs.length?c.outputs.map(function(o){return '<div class="sp-act">📄 '+esc(o)+'</div>'}).join(""):'<p style="color:var(--ink3);font-size:var(--fs-13)">成果会沉淀在这里。</p>';
  var msgs=c.msgs.map(function(m){return '<div class="sp-msg'+(m.from==="hughes"?" me":"")+'"><b>'+esc(m.from==="hughes"?"Hughes":memberName(m.from))+'</b> <small style="color:var(--ink3)">'+esc(m.t)+'</small><div class="bub">'+esc(m.text)+'</div></div>'}).join("");
  return '<div class="sp-wrap"><button class="chip" onclick="backFromSpace()">‹ 返回</button>'
- +'<h2 style="margin:12px 0 2px">▦ '+esc(c.name)+'</h2><p class="sub">公司空间 · Bot 在这里干活，部门分组、状态可见。'+((window.JarvisAdapter&&JarvisAdapter.live)?'公司与成员归属为真实后端数据；任务/动态/成果/公司聊天仍为本机演示。':'原型演示数据（本机保存）。')+'</p>'
+ +'<h2 style="margin:12px 0 2px">▦ '+esc(c.name)+'</h2><p class="sub">公司空间 · Bot 在这里干活，部门分组、状态可见。'+((window.JarvisAdapter&&JarvisAdapter.live)?'公司与成员归属、Living 状态为真实后端数据；任务/动态/成果/公司聊天仍为本机演示。':'原型演示数据（本机保存）。')+'</p>'
  +stageHTML(c,groups)
  +'<div class="sp-grid"><div class="sp-card"><h3>部门与成员状态</h3>'+memHTML+'</div>'
  +'<div class="sp-card"><h3>任务清单</h3>'+tasks+'<div class="sp-row"><input class="spTaskIn" placeholder="派个活，例如：调研竞品价格"><button class="btn-p" onclick="addCoTask()">派活</button></div></div>'
