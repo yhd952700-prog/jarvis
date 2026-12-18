@@ -95,8 +95,11 @@ async def test_worker_entrypoint_consumes_sqlite_queue_in_separate_process(tmp_p
 
 
 async def test_scheduler_enqueues_periodic_task_into_real_queue(tmp_path):
+    # taskiq 退役第一步：默认投递已迁 LocalScheduler，只有
+    # JARVIS_TASKIQ_LEGACY=1 才恢复旧 taskiq 投递（回退开关）。
     env = _worker_env(tmp_path)
     env["JARVIS_RECOVERY_SCAN_INTERVAL"] = "5"
+    env["JARVIS_TASKIQ_LEGACY"] = "1"
 
     proc = _spawn("src.workers.scheduler", "--poll-interval", "0.2", env=env)
     broker = SqliteTaskBroker(env["JARVIS_TASK_DB"])

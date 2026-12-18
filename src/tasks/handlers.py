@@ -8,18 +8,24 @@
 2. **不许重复副作用**。队列是「至少一次」语义（worker 崩溃后行会被重新投递），
    所以副作用任务必须用 `ExecutionJournal` 的幂等账本占坑。
 3. 本模块只依赖 journal 与审计，不直接碰 gateway/knowledge/automation。
+
+taskiq 退役第一步（2026-12-17）：recovery_scan / audit_reconciliation
+本体已迁 ``src/tasks/system_jobs.py``（不依赖 taskiq Context），默认由
+LocalScheduler 自续排；这里只保留同名薄封装供旧 taskiq 投递
+（``JARVIS_TASKIQ_LEGACY=1``）与存量行排空时调用。worker_probe 仍是
+taskiq 探针，第二步随 taskiq 代码一并删。
 """
 
 from __future__ import annotations
 
-import asyncio
 from typing import Any, Dict, Optional
 
 from taskiq import TaskiqDepends
 from taskiq.context import Context
 
 from src.kernels.audit import AuditEventType, AuditScope, log_event
-from src.tasks.journal import get_execution_journal, get_task_journal
+from src.tasks.journal import get_task_journal
+from src.tasks.system_jobs import run_audit_reconciliation, run_recovery_scan
 
 _PRINCIPAL = "jarvis-worker"
 
@@ -119,112 +125,26 @@ async def worker_probe(
 async def recovery_scan(
     older_than_seconds: float = 0.0,
     journal_path: Optional[str] = None,
-    ctx: Context = TaskiqDepends(),
 ) -> Dict[str, Any]:
-    """Scan the execution journal for crashed, unfinished executions.
+    """旧 taskiq 投递入口（legacy/排空）；本体见 system_jobs.run_recovery_scan。
 
-    Reports the execution ids plus the tasks that were in flight when the
-    process died — those are precisely the side effects that need the
-    idempotency ledger's protection.
+    不再依赖 taskiq Context：correlation id 由本体生成 uuid，审计
+    fail-closed 不变。
     """
-    task_id = ctx.message.task_id
-    journal = get_execution_journal(journal_path)
-    try:
-        scanned = journal.incomplete_executions(
-            older_than_seconds=older_than_seconds or None
-        )
-    except Exception as exc:
-        _audit(
-            "recovery_scan.failed",
-            "failure",
-            {"task_id": task_id, "error": str(exc)},
-            task_id,
-        )
-        raise
-
-    payload = {
-        "task_id": task_id,
-        "journal_path": journal.db_path,
-        "count": len(scanned),
-        "executions": [
-            {
-                "execution_id": item.execution_id,
-                "started_at": item.started_at,
-                "last_event_at": item.last_event_at,
-                "last_event_type": item.last_event_type,
-                "age_seconds": item.age_seconds,
-                "in_flight_tasks": list(item.in_flight_tasks),
-                "completed_tasks": list(item.completed_tasks),
-                "failed_tasks": list(item.failed_tasks),
-            }
-            for item in scanned
-        ],
-    }
-    _audit(
-        "recovery_scan.completed",
-        "success" if not scanned else "attention",
-        {"task_id": task_id, "count": len(scanned)},
-        task_id,
+    return await run_recovery_scan(
+        older_than_seconds=older_than_seconds, journal_path=journal_path
     )
-    return payload
 
 
 async def audit_reconciliation_nightly(
     report_path: Optional[str] = None,
     data_dir: Optional[str] = None,
-    ctx: Context = TaskiqDepends(),
 ) -> Dict[str, Any]:
-    """Nightly reconciliation: approval decisions vs audit rows (Phase 1 item 2).
+    """旧 taskiq 投递入口（legacy/排空）；本体见 system_jobs。
 
-    Read-only over the workflow store + audit chain; REPORTS gaps, never
-    writes audit rows (a missing decided event cannot be backfilled — the
-    hash chain forbids it). The report JSON is written before the handler's
-    own audit events, so a failing audit channel cannot lose the report.
-    Critical gaps do not raise: the report file + ERROR log is the signal,
-    and the next night's run re-reports until an operator dispositions
-    them. Infrastructure failure (stores unreadable, report unwritable)
-    DOES raise — a nightly job that cannot see the data must fail loudly,
-    not report "zero gaps".
+    不再依赖 taskiq Context；默认投递已迁 LocalScheduler 每日
+    03:30 UTC 自续排（``jarvis.system.audit_reconciliation``）。
     """
-    from src.workflow.audit_reconciliation import run_nightly
-
-    task_id = ctx.message.task_id
-    _audit(
-        "audit_reconciliation.started",
-        "started",
-        {"task_id": task_id},
-        task_id,
+    return await run_audit_reconciliation(
+        report_path=report_path, data_dir=data_dir
     )
-    try:
-        outcome = await asyncio.to_thread(
-            run_nightly, report_path=report_path, data_dir=data_dir
-        )
-    except Exception as exc:
-        _audit(
-            "audit_reconciliation.failed",
-            "failure",
-            {"task_id": task_id, "error": str(exc)},
-            task_id,
-        )
-        raise
-    report = outcome["report"]
-    counts = report["counts"]
-    _audit(
-        "audit_reconciliation.completed",
-        "attention" if counts["critical"] else "success",
-        {
-            "task_id": task_id,
-            "checked": report["totals"]["checked"],
-            "gaps": counts["total"],
-            "critical": counts["critical"],
-            "warning": counts["warning"],
-            "report_path": outcome["report_path"],
-        },
-        task_id,
-    )
-    return {
-        "task_id": task_id,
-        "report_path": outcome["report_path"],
-        "counts": counts,
-        "totals": report["totals"],
-    }

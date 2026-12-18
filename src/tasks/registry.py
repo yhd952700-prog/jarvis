@@ -3,44 +3,33 @@
 之所以不是模块级 `@broker.task` 装饰器：任务需要能注册到**不同实例**上
 （测试用 `InMemoryBroker`，生产用 `SqliteTaskBroker`）。taskiq 的任务对象
 绑定 broker，所以注册函数按 broker 实例构造。
+
+taskiq 退役第一步（2026-12-17）：两个系统周期作业默认改由
+LocalScheduler 投递（``src/tasks/system_jobs.py``），这里的 schedule
+label 只在 ``JARVIS_TASKIQ_LEGACY=1`` 时被 scheduler 投递；注册本身
+保留，worker 才能消费存量行排空、legacy 回退才能即时恢复。第二步
+（浸泡后）删本模块与 taskiq 依赖。
 """
 
 from __future__ import annotations
 
-import os
 from typing import Dict, Optional
 
 from taskiq.abc.broker import AsyncBroker
 from taskiq.decor import AsyncTaskiqDecoratedTask
 
 from src.tasks import handlers
+from src.tasks.system_jobs import (  # noqa: F401  (re-export 兼容旧导入)
+    DEFAULT_RECOVERY_INTERVAL_SECONDS,
+    MIN_RECOVERY_INTERVAL_SECONDS,
+    recovery_interval_seconds,
+)
 
 PROBE_TASK = "jarvis.system.worker_probe"
 RECOVERY_SCAN_TASK = "jarvis.system.recovery_scan"
 # Nightly approval/audit reconciliation (Phase 1 item 2 / #27-3): 03:30 daily.
 AUDIT_RECONCILIATION_TASK = "jarvis.system.audit_reconciliation"
 AUDIT_RECONCILIATION_CRON = "30 3 * * *"
-
-DEFAULT_RECOVERY_INTERVAL_SECONDS = 300
-MIN_RECOVERY_INTERVAL_SECONDS = 5
-
-
-def recovery_interval_seconds() -> int:
-    raw = os.environ.get("JARVIS_RECOVERY_SCAN_INTERVAL")
-    if not raw:
-        return DEFAULT_RECOVERY_INTERVAL_SECONDS
-    try:
-        interval = int(raw)
-    except ValueError as exc:
-        raise ValueError(
-            f"JARVIS_RECOVERY_SCAN_INTERVAL must be an integer, got {raw!r}"
-        ) from exc
-    if interval < MIN_RECOVERY_INTERVAL_SECONDS:
-        raise ValueError(
-            f"JARVIS_RECOVERY_SCAN_INTERVAL must be >= "
-            f"{MIN_RECOVERY_INTERVAL_SECONDS}s, got {interval}"
-        )
-    return interval
 
 
 def registered_tasks(broker: AsyncBroker) -> Dict[str, AsyncTaskiqDecoratedTask]:
@@ -66,9 +55,9 @@ def register_tasks(
     tasks: Dict[str, AsyncTaskiqDecoratedTask] = dict(existing)
 
     if AUDIT_RECONCILIATION_TASK not in tasks:
-        # taskiq 自带调度：LabelScheduleSource 读取这个 label，
-        # 由 src/workers/scheduler.py 用 TaskiqScheduler.on_ready 投递。
-        # cron 由 scheduler.py 的 _cron_delay_seconds 解析（D-R4 接线）。
+        # schedule label 仅 legacy 模式（JARVIS_TASKIQ_LEGACY=1）由
+        # src/workers/scheduler.py 投递；默认 LocalScheduler 每日
+        # 03:30 UTC 自续排。cron 由 scheduler.py 解析（D-R4 接线）。
         tasks[AUDIT_RECONCILIATION_TASK] = broker.task(
             task_name=AUDIT_RECONCILIATION_TASK,
             schedule=[{"cron": AUDIT_RECONCILIATION_CRON}],
@@ -83,8 +72,8 @@ def register_tasks(
             raise ValueError(
                 f"recovery scan interval must be >= {MIN_RECOVERY_INTERVAL_SECONDS}s"
             )
-        # taskiq 自带调度：LabelScheduleSource 读取这个 label，
-        # 由 src/workers/scheduler.py 用 TaskiqScheduler.on_ready 投递。
+        # schedule label 仅 legacy 模式（JARVIS_TASKIQ_LEGACY=1）由
+        # src/workers/scheduler.py 投递；默认 LocalScheduler slot 自续排。
         tasks[RECOVERY_SCAN_TASK] = broker.task(
             task_name=RECOVERY_SCAN_TASK,
             schedule=[
