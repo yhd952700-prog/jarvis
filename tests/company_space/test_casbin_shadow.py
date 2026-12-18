@@ -1,4 +1,6 @@
-"""PyCasbin 影子双跑：影子只对比记录，绝不改变现行放行/拒绝。"""
+"""PyCasbin 对比记录（正式判定见 test_casbin_enforce.py）：
+默认正式判定下两路一致性与差异记录；标注回滚的用例验证
+JARVIS_CASBIN_ENFORCE=0 时旧影子语义逐字保留。"""
 import itertools
 import logging
 
@@ -13,6 +15,7 @@ from src.company_space import casbin_shadow
 @pytest.fixture()
 def store(tmp_path, monkeypatch):
     monkeypatch.delenv("JARVIS_CASBIN_SHADOW", raising=False)
+    monkeypatch.delenv("JARVIS_CASBIN_ENFORCE", raising=False)
     casbin_shadow.reset_shadow_state()
     s = CompanySpaceStore(tmp_path / "cs.db")
     a = s.create_company("公司A", "boss")
@@ -94,8 +97,10 @@ def test_full_matrix_agreement_rate(store):
 
 def test_shadow_never_changes_authoritative_result(store, monkeypatch,
                                                    caplog):
-    """注入影子反判：现行结果不变，差异进日志与可查记录。"""
+    """回滚模式注入影子反判：旧直判结果不变，差异进日志与
+    可查记录（正式判定下反判治理见 test_casbin_enforce）。"""
     s, a, _b = store
+    monkeypatch.setenv("JARVIS_CASBIN_ENFORCE", "0")
     real_decide = casbin_shadow.casbin_decide
     monkeypatch.setattr(
         casbin_shadow, "casbin_decide",
@@ -117,7 +122,9 @@ def test_shadow_never_changes_authoritative_result(store, monkeypatch,
 
 
 def test_shadow_error_is_swallowed_and_counted(store, monkeypatch):
+    """回滚模式影子异常只计数不传播（正式判定下 fail-closed）。"""
     s, a, _b = store
+    monkeypatch.setenv("JARVIS_CASBIN_ENFORCE", "0")
 
     def boom(*args, **kwargs):
         raise RuntimeError("shadow exploded")
