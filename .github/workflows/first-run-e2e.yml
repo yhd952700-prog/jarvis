@@ -9,8 +9,9 @@ name: First-Run End-to-End
 # `tests/test_guardrail_scripts.py::SCHEDULED_ONLY_GATES`），
 # 不在每次提交上假装自己守住了什么。
 #
-# 缺 Key 时**不吞掉**：像 `verify_metrics_persist.yml` 缺 `STAGING_DATABASE_URL`
-# 一样直接 exit 1，让「没验证」以红点的形式留在看板上，而不是伪装成通过。
+# 缺 Key 时**不吞掉**：直接 exit 1，让「没验证」以红点的形式留在看板上，
+# 而不是伪装成通过。（数据库门已按 Hughes 2026-12-18 裁定改 CI 临时库，
+# 不再依赖外部 secret；真实厂商 Key 仍是外部凭据，不伪造。）
 
 on:
   workflow_dispatch: {}

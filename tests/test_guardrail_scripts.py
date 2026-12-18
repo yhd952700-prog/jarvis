@@ -87,14 +87,6 @@ DIAGNOSTIC_REPORTERS: dict[str, str] = {}
 #: this cannot rot: a gate that becomes push-protected, disappears, or gains a
 #: reason-less entry breaks this module.
 SCHEDULED_ONLY_GATES: dict[str, str] = {
-    "verify_metrics_persist.py": (
-        "Needs a real PostgreSQL URL to validate persistence end to end "
-        "(STAGING_DATABASE_URL), so it runs on a schedule and by hand rather "
-        "than on every push. Tracked as a real CD gate, not a CI gate: "
-        "ci-cd.yml's deploy-staging/deploy-production deliberately exit 1 and "
-        "name this workflow as the real verified CD path. Registration here "
-        "records that 'we accept this gate does not run per-commit'."
-    ),
     "verify_image_mirrors.py": (
         "Probes real container registries over HTTPS (auth.docker.io and "
         "/v2/<repo>/manifests/<ref>). On a busy day Docker Hub answers 429 to "
@@ -1013,13 +1005,14 @@ def test_reachability_judgment_reads_triggers_and_if_pins() -> None:
     )
 
 
-def test_verify_metrics_persist_is_classified_scheduled_only() -> None:
-    """Pin the concrete case that motivated the category.
-
-    Without this, someone could 'fix' a red by flipping the workflow to
-    ``on: push`` and never learn that a real DB requirement was the reason.
+def test_verify_metrics_persist_is_push_protected() -> None:
+    """Hughes 2026-12-18: the P0 gate runs against an ephemeral CI
+    PostgreSQL service container instead of an external staging secret,
+    so this script now runs on every push inside ci.yml's gate-check
+    (plus its nightly workflow). It must stay push-protected: dropping
+    it back to scheduled-only would silently lose per-commit DB cover.
     """
-    assert _classify_wiring("verify_metrics_persist.py") == SCHEDULED_ONLY
+    assert _classify_wiring("verify_metrics_persist.py") == PUSH_PROTECTED
 
 
 def test_allowlist_entries_are_genuine_reporters() -> None:
