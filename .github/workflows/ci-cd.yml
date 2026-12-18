@@ -30,23 +30,28 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - name: Install dependencies
+      - name: Install uv (pinned)
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.13"
+
+      - name: Install dependencies (locked)
         run: |
-          python -m pip install --upgrade pip
+          uv sync --frozen --no-dev --extra tests --extra migrations --extra google
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
           # requirements.txt 是 `uv pip compile pyproject.toml` 的**默认依赖**产物，
           # **不含** `[tests]` extra（fakeredis / lupa）。只装它，
           # tests/distribution/ 下的协调 / 围栏用例会静默 skip ——
           # 而"跳过的绿"比红更危险。所以这里显式追加 tests extra。
-          # （与 ci.yml 的 `pip install -e .[tests,migrations]` 保持同一安装面，
+          # （与 ci.yml 的 `uv sync --extra tests --extra migrations` 保持同一安装面，
           #   避免两个 workflow 对"测试环境是什么"各说一套。）
           # [migrations] 必须装：本 job 跑全量 tests/，含
           # test_migrations_runtime_baseline.py / test_startup_migration.py
           # 真跑 alembic 的用例；requirements.txt 是默认依赖产物、不含
           # alembic，只装 [tests] 时这些用例只会诚实 skip 而非真跑
           # （q 批实测：装 extra 后 21 passed 0 skipped）。
-          pip install -r requirements.txt
-          pip install -e .[tests,migrations]
-          pip install pytest-cov
+          # 锁版口径：uv.lock 与 requirements.txt 已对齐（google extra 即
+          # requirements 的编译面）；pytest-cov 已在 [tests] extra 内。
       - name: Run unit tests
         run: python -m pytest tests/ -v --tb=short -m "not integration and not e2e"
       - name: Run integration tests
@@ -73,16 +78,21 @@ jobs:
       # 实测：屏蔽这些第三方包后 `pytest tests/ -m security --collect-only`
       # 以 ImportError 退出（exit 1）。也就是说该 job 从来不可能变绿。
       # 由 scripts/verify_dependency_declaration_surface.py 检查 B 守住。
-      - name: Install dependencies
+      - name: Install uv (pinned)
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.13"
+
+      - name: Install dependencies (locked)
         run: |
-          python -m pip install --upgrade pip
-          pip install -e .[tests]
+          uv sync --frozen --no-dev --extra tests
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
       - name: Run security tests
         run: python -m pytest tests/ -v --tb=short -m security
       - name: Run bandit
+        # bandit 不在 uv.lock：钉版隔离运行（与 ci.yml 门禁同版）。
         run: |
-          python -m pip install --quiet bandit
-          python -m bandit -r src/ -f sarif -o bandit-results.sarif || true
+          uv tool run --from "bandit==1.9.4" bandit -r src/ -f sarif -o bandit-results.sarif || true
       - name: Upload security report
         if: hashFiles('bandit-results.sarif') != ''
         uses: github/codeql-action/upload-sarif@v3
@@ -147,10 +157,15 @@ jobs:
             type=ref,event=pr
             type=sha
             type=raw,value=latest,enable={{is_default_branch}}
-      - name: Install dependencies (for release gates)
+      - name: Install uv (pinned)
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.13"
+
+      - name: Install dependencies (locked, for release gates)
         run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          uv sync --frozen --no-dev --extra google
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
       - name: Release gate — HOLD control (C1)
         # C1: JARVIS_HOLD must hard-abort any release. A truthy value exits
         # non-zero (2) and fails THIS job before the push step below runs, so

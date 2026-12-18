@@ -49,6 +49,8 @@ from ..common.sqlite_no_mmap import apply_no_mmap
 from ..common.windows_acl import secure_delete_file, tighten_current_user_only
 from ..security.encryption import (
     DPAPI_PREFIX,
+    LEGACY_DPAPI_PREFIX,
+    LEGACY_RAW_PREFIX,
     RAW_PREFIX,
     MachineBoundKeyError,
     is_machine_bound_payload,
@@ -1420,9 +1422,13 @@ class ModelConfigStore:
                 head = Path(self._key_path).read_bytes()[: len(DPAPI_PREFIX) + 8]
             except OSError:
                 head = b""
-            if head.startswith(DPAPI_PREFIX.encode("ascii")):
+            if head.startswith(
+                (DPAPI_PREFIX.encode("ascii"), LEGACY_DPAPI_PREFIX.encode("ascii"))
+            ):
                 protection = "dpapi-current-user"
-            elif head.startswith(RAW_PREFIX.encode("ascii")):
+            elif head.startswith(
+                (RAW_PREFIX.encode("ascii"), LEGACY_RAW_PREFIX.encode("ascii"))
+            ):
                 protection = "raw-fallback"
             elif head:
                 protection = "legacy-unmigrated"

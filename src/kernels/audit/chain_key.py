@@ -56,6 +56,9 @@ _ENV_MARKERS = ("APP_ENV", "JARVIS_ENV", "ENV")
 
 _DPAPI_PREFIX = b"JARVIS-AUDIT-CHAIN-KEY-DPAPI-1\n"
 _RAW_PREFIX = b"JARVIS-AUDIT-CHAIN-KEY-RAW-1\n"
+# 改名（LIUHAO → JARVIS）前可能落盘的旧头：只读兼容，永不新写。
+_LEGACY_DPAPI_PREFIX = b"LIUHAO-AUDIT-CHAIN-KEY-DPAPI-1\n"
+_LEGACY_RAW_PREFIX = b"LIUHAO-AUDIT-CHAIN-KEY-RAW-1\n"
 
 _lock = threading.Lock()
 _cached_key: Optional[bytes] = None
@@ -148,19 +151,21 @@ def _read_file(path: Path) -> Optional[bytes]:
         payload = path.read_bytes()
     except OSError:
         return None
-    if payload.startswith(_DPAPI_PREFIX):
-        try:
-            blob = base64.b64decode(payload[len(_DPAPI_PREFIX):])
-        except (ValueError, binascii.Error):
-            return None
-        plain = _dpapi_unprotect(blob)
-        return plain if plain and len(plain) == KEY_BYTES else None
-    if payload.startswith(_RAW_PREFIX):
-        try:
-            raw = base64.b64decode(payload[len(_RAW_PREFIX):])
-        except (ValueError, binascii.Error):
-            return None
-        return raw if len(raw) == KEY_BYTES else None
+    for prefix in (_DPAPI_PREFIX, _LEGACY_DPAPI_PREFIX):
+        if payload.startswith(prefix):
+            try:
+                blob = base64.b64decode(payload[len(prefix):])
+            except (ValueError, binascii.Error):
+                return None
+            plain = _dpapi_unprotect(blob)
+            return plain if plain and len(plain) == KEY_BYTES else None
+    for prefix in (_RAW_PREFIX, _LEGACY_RAW_PREFIX):
+        if payload.startswith(prefix):
+            try:
+                raw = base64.b64decode(payload[len(prefix):])
+            except (ValueError, binascii.Error):
+                return None
+            return raw if len(raw) == KEY_BYTES else None
     # 兼容最早的无头原始 32 字节格式。先按精确长度判断，避免随机密钥
     # 末尾恰好是 0x0A/0x0D 时被下面的 rstrip 误删。
     if len(payload) == KEY_BYTES:

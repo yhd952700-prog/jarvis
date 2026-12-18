@@ -80,13 +80,18 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Install Dependencies
+      - name: Install uv (pinned)
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.13"
+
+      - name: Install Dependencies (locked)
         run: |
-          python -m pip install --upgrade pip
+          uv sync --frozen --no-dev --extra tests --extra migrations
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
           # [migrations] 必须装：本 workflow 真跑全量 pytest（--full），含 alembic
           # 迁移/startup_migration 用例；只装 [tests] 时它们只会诚实
           # skip 而非真跑（与 ci.yml 同一安装面，q 批实测 21 passed）。
-          pip install -e .[tests,migrations]
 
       - name: Run release-readiness contract (full — executes the suite for C3/C12)
         # --full makes check_tests / check_no_major_failures actually EXECUTE the
@@ -174,13 +179,18 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Install Dependencies
+      - name: Install uv (pinned)
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.13"
+
+      - name: Install Dependencies (locked)
         run: |
-          python -m pip install --upgrade pip
+          uv sync --frozen --no-dev --extra tests --extra migrations
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
           # [migrations] 必须装：本 workflow 真跑全量 pytest（--full），含 alembic
           # 迁移/startup_migration 用例；只装 [tests] 时它们只会诚实
           # skip 而非真跑（与 ci.yml 同一安装面，q 批实测 21 passed）。
-          pip install -e .[tests,migrations]
 
       - name: Run independent verification harness
         run: python scripts/independent_verification.py --emit verification_record.json

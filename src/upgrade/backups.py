@@ -36,6 +36,12 @@ from .errors import BackupCorrupt, BackupNotFound, RollbackError, SnapshotError
 _DATA_BACKUP_SCHEMA = "jarvis.data-backup/1"
 _CODE_BACKUP_SCHEMA = "jarvis.code-backup/1"
 _SNAPSHOT_EXPORT_SCHEMA = "jarvis.snapshot-export/1"
+# 改名（LIUHAO → JARVIS）前写出的旧 schema 名：只读兼容、永不新写，否则
+# 改名前做的备份在恢复/回滚时会被误判为 schema 不匹配而拒绝。
+_LEGACY_DATA_BACKUP_SCHEMA = "liuhao.data-backup/1"
+_ACCEPTED_DATA_BACKUP_SCHEMAS = (_DATA_BACKUP_SCHEMA, _LEGACY_DATA_BACKUP_SCHEMA)
+_LEGACY_CODE_BACKUP_SCHEMA = "liuhao.code-backup/1"
+_ACCEPTED_CODE_BACKUP_SCHEMAS = (_CODE_BACKUP_SCHEMA, _LEGACY_CODE_BACKUP_SCHEMA)
 _SQLITE_SIDECARS = ("-wal", "-shm", "-journal")
 
 logger = logging.getLogger("jarvis.upgrade.backups")
@@ -278,7 +284,7 @@ def verify_backup(backup_dir: Path) -> None:
         code_manifest = json.loads(code_manifest_path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise BackupCorrupt(f"代码备份清单无法读取：{exc}") from exc
-    if code_manifest.get("schema") != _CODE_BACKUP_SCHEMA:
+    if code_manifest.get("schema") not in _ACCEPTED_CODE_BACKUP_SCHEMAS:
         raise BackupCorrupt("代码备份清单 schema 不匹配")
     expected = str(code_manifest.get("sha256", "")).lower()
     actual = _sha256(code_zip)
@@ -294,7 +300,7 @@ def verify_backup(backup_dir: Path) -> None:
         data_manifest = json.loads(data_manifest_path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise BackupCorrupt(f"数据备份清单无法读取：{exc}") from exc
-    if data_manifest.get("schema") != _DATA_BACKUP_SCHEMA:
+    if data_manifest.get("schema") not in _ACCEPTED_DATA_BACKUP_SCHEMAS:
         raise BackupCorrupt("数据备份清单 schema 不匹配")
     for entry in data_manifest.get("entries", []):
         kind = str(entry.get("kind") or "")
@@ -482,7 +488,7 @@ def export_data_snapshot(
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise SnapshotError(f"数据快照清单无法读取：{exc}") from exc
-    if manifest.get("schema") != _DATA_BACKUP_SCHEMA:
+    if manifest.get("schema") not in _ACCEPTED_DATA_BACKUP_SCHEMAS:
         raise SnapshotError("数据快照清单 schema 不匹配")
     if dest.exists():
         raise SnapshotError(f"目标目录已存在，拒绝覆盖：{dest}")
@@ -646,7 +652,7 @@ def restore_data(app_root: Path, data_dir: Path, backup_dir: Path) -> int:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise RollbackError(f"数据备份清单无法读取：{exc}") from exc
-    if manifest.get("schema") != _DATA_BACKUP_SCHEMA:
+    if manifest.get("schema") not in _ACCEPTED_DATA_BACKUP_SCHEMAS:
         raise RollbackError("数据备份清单 schema 不匹配")
     # 跨机恢复预检：复制任何文件之前先判定，避免「旧密文 + 新密钥」。
     assert_restore_preconditions(data_dir, backup_dir)
@@ -801,7 +807,7 @@ def restore_code(app_root: Path, backup_dir: Path, trash_root: Path) -> int:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise RollbackError(f"代码备份清单无法读取：{exc}") from exc
-    if manifest.get("schema") != _CODE_BACKUP_SCHEMA:
+    if manifest.get("schema") not in _ACCEPTED_CODE_BACKUP_SCHEMAS:
         raise RollbackError("代码备份清单 schema 不匹配")
     if _sha256(zip_path) != str(manifest.get("sha256", "")).lower():
         raise RollbackError("代码备份 ZIP 哈希不符，拒绝回滚")
