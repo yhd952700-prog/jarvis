@@ -1446,6 +1446,23 @@ def make_tools(
             if verb == "status":
                 return _serialize({"status": "ok", **webpush.push_status(_account())})
             if verb in ("enable", "disable"):
+                # 全局开关仅 owner/root（P1 N1，与网关 /v1/push/enabled
+                # 同口径）：账号树为空的单机独立根放行；树已存在时只有
+                # 根账号能开关，普通账号只能管自己订阅。判定异常
+                # fail-closed，不退化成任意账号可开关。
+                account = _account()
+                try:
+                    from ...kernels.identity import get_identity_manager
+
+                    manager = get_identity_manager()
+                    allowed = (not manager.account_nodes()) or is_root_account(account)
+                except Exception:  # noqa: BLE001
+                    allowed = False
+                if not allowed:
+                    return _serialize({
+                        "status": "failed",
+                        "error": "推送总开关只能由主账号开关；你可以登记或注销自己的订阅。",
+                    })
                 result = webpush.set_push_enabled(verb == "enable")
                 return _serialize({
                     "status": "ok",

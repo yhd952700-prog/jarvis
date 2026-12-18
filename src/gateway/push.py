@@ -2,7 +2,8 @@
 
 * ``GET /v1/push/status`` — 开关状态 + 本账号订阅数（不含端点明文列表）。
 * ``GET /v1/push/vapid-key`` — 订阅用的 applicationServerKey（公钥）。
-* ``POST /v1/push/enabled`` — 总开关（默认关；关着时订阅登记被拒）。
+* ``POST /v1/push/enabled`` — 全局总开关（默认关；**仅 owner/root**
+  可开关，P1 N1；普通账号只能登记/注销自己的订阅）。
 * ``POST /v1/push/subscriptions`` — 登记本账号的浏览器订阅。
 * ``DELETE /v1/push/subscriptions`` — 按 endpoint 注销本账号订阅。
 * ``POST /v1/push/test`` — 给本账号全部订阅发一条测试推送。
@@ -57,6 +58,15 @@ def _require_self(context: AccountContext) -> str:
     return context.principal
 
 
+def _require_owner(context: AccountContext) -> str:
+    """全局推送开关仅 owner/root（P1 N1）：普通已认证账号只能管
+    自己订阅（登记/注销/测试），不能开关全体账号共用的总开关。"""
+    account = _require_self(context)
+    if not (getattr(context, "is_owner", False) or getattr(context, "is_root", False)):
+        raise deny(403, "ACCOUNT_SCOPE_DENIED", "无权执行该操作")
+    return account
+
+
 class EnabledRequest(BaseModel):
     enabled: bool
 
@@ -92,7 +102,7 @@ def push_set_enabled(
     body: EnabledRequest,
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
-    _require_self(context)
+    _require_owner(context)
     return webpush.set_push_enabled(body.enabled)
 
 
