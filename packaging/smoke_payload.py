@@ -313,14 +313,27 @@ def smoke(payload: Path) -> Tuple[Dict[str, Any], int]:
             _kill_tree(child)
             return report, 1
 
+        # 根入口定版为 ui2 工作台：只验 200/< 会让旧 console 静默冒充
+        # 2.0 产品面（安装版体验落差形态），须认 ui2 外壳标记。
         status, body = _http(base + "/", timeout=10)
-        console_ok = status == 200 and b"<" in body and b"root" in body
+        console_ok = status == 200 and b"adapter.js" in body
         report["steps"]["console_index"] = "PASS" if console_ok else f"FAIL(http {status})"
 
-        # ui2 工作台是 2.0 产品面：文件在位不等于路由挂载，须真请求 /ui2/。
+        # ui2 工作台是 2.0 产品面：文件在位不等于路由挂载，须真请求 /ui2/
+        # 及外壳/Living 素材，缺任一即装完白屏或吉祥物缺失，核心门拦截。
         status, body = _http(base + "/ui2/", timeout=10)
-        ui2_ok = status == 200 and b"<" in body
+        ui2_ok = status == 200 and b"adapter.js" in body
         report["steps"]["ui2_index"] = "PASS" if ui2_ok else f"FAIL(http {status})"
+        for step, path in (
+            ("ui2_adapter", "/ui2/adapter.js"),
+            ("ui2_sw", "/ui2/sw.js"),
+            ("ui2_rig_engine", "/ui2/rig/rig-engine.js"),
+            ("ui2_rig_asset", "/ui2/rig/assets/rig-00/base.png"),
+        ):
+            status, body = _http(base + path, timeout=10)
+            report["steps"][step] = (
+                "PASS" if status == 200 and body else f"FAIL(http {status})"
+            )
 
         _kill_tree(child)
         time.sleep(2.0)
@@ -421,7 +434,8 @@ def smoke(payload: Path) -> Tuple[Dict[str, Any], int]:
         time.sleep(1.0)
 
         core = [report["steps"].get(k) for k in
-                ("health", "console_index", "ui2_index",
+                ("health", "console_index", "ui2_index", "ui2_adapter",
+                 "ui2_sw", "ui2_rig_engine", "ui2_rig_asset",
                  "local_proof_pipe", "local_proof_dacl",
                  "local_proof_token", "local_proof_single_use",
                  "register_identity",

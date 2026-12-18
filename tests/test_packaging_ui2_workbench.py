@@ -76,6 +76,16 @@ def test_windows_build_script_packaging_guards():
     assert "build-single-file.py" in ps1
     assert "JARVIS-2.0-workbench-single-file.html" in ps1
     assert "ui2-workbench\\index.html" in ps1
+    # Living 素材缺失须显性拒包，不得装完才发现吉祥物/SW 缺失
+    for rel in ("ui2-workbench\\sw.js", "ui2-workbench\\rig\\rig-engine.js",
+                "ui2-workbench\\rig\\assets\\rig-00\\base.png",
+                "ui2-workbench\\rig\\assets\\rig-14\\base.png"):
+        assert rel in ps1
+    stage = _text("packaging/stage_payload.py")
+    assert '"rig/rig-engine.js"' in stage
+    smoke = _text("packaging/smoke_payload.py")
+    assert '"/ui2/rig/assets/rig-00/base.png"' in smoke
+    assert "ui2_rig_asset" in smoke
 
 
 def test_install_texts_are_zero_account():

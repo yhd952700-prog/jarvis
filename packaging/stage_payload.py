@@ -916,7 +916,10 @@ def copy_ui2_workbench(app_dir: Path) -> int:
     本身不随包（交付单文件由构建脚本另行生成，见
     ``build_windows_installer.ps1``）。
     """
-    for rel in ("index.html", "adapter.js"):
+    for rel in ("index.html", "adapter.js", "sw.js",
+                "manifest.webmanifest", "icons/icon-192.png",
+                "rig/rig-engine.js", "rig/assets/rig-00/base.png",
+                "rig/assets/rig-14/base.png"):
         if not (UI2_WORKBENCH_DIR / rel).is_file():
             raise SystemExit(
                 f"JARVIS 2.0 工作台缺失：{UI2_WORKBENCH_DIR / rel} 不存在，拒绝出包。"
