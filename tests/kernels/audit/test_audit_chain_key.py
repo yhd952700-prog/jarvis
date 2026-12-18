@@ -604,3 +604,32 @@ def test_login_event_carries_target_principal():
     assert event["principal_id"] == "alice"
     assert event["target"] == "alice"
     assert event["details"]["target"] == "alice"
+
+
+def test_missing_probe_does_not_poison_later_creation(tmp_path, monkeypatch):
+    """create=False 探查的负缓存不能挡住之后的生成（CI shard 2 实测）。
+
+    后台线程（校验/状态查询）先以 create=False 探查、文件尚不存在时
+    旧实现把 missing 缓存下来，之后生产追加 create=True 直接拿到
+    缓存的 None、永不生成密钥，事件退回无密钥 sha256。路径被重绑
+    （AUDIT_DB_PATH / KEY_FILE 变化）时同理必须重读。
+    """
+    key_path = tmp_path / "k.key"
+    monkeypatch.setenv("JARVIS_AUDIT_CHAIN_KEY_MODE", "on")
+    monkeypatch.setenv("JARVIS_AUDIT_CHAIN_KEY_FILE", str(key_path))
+    monkeypatch.delenv("JARVIS_AUDIT_CHAIN_KEY", raising=False)
+    chain_key.reset_cache()
+
+    assert chain_key.get_key(create=False) is None
+    assert not key_path.exists()
+    key = chain_key.get_key(create=True)
+    assert key is not None and len(key) == chain_key.KEY_BYTES
+    assert key_path.exists()
+    assert chain_key.active_hash_alg() == chain_key.HMAC_ALG
+
+    # 路径重绑到另一个不存在的密钥文件：不得沿用旧路径的缓存结论。
+    other = tmp_path / "other.key"
+    monkeypatch.setenv("JARVIS_AUDIT_CHAIN_KEY_FILE", str(other))
+    assert chain_key.get_key(create=False) is None
+    assert chain_key.get_key(create=True) is not None
+    assert other.exists()
