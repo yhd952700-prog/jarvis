@@ -97,3 +97,24 @@ def test_install_texts_are_zero_account():
         assert "在登录页用" not in text
     assert "CN=LIUHAO GLOBAL" in stage
     assert "CN=贾维斯" not in stage
+
+
+def test_installer_entry_is_clean_baseline_verbatim():
+    """2.0.2 起安装包工作台入口 = 清理版基线逐字副本，防双源漂移。
+
+    ui2-clean/index.html 是唯一前端基线源；ui2-workbench/index.html
+    是 payload/网关挂载位。两处字节不一致即构建入口已漂移，拒。
+    adapter.js/rig/sw/manifest 仍随包（构建门与 PWA 资产），清理版
+    index 自包含、零外部 script，单文件构建注入 standalone 标记。
+    """
+    clean = (ROOT / "ui2-clean" / "index.html").read_bytes()
+    entry = (ROOT / "ui2-workbench" / "index.html").read_bytes()
+    assert entry == clean
+    text = entry.decode("utf-8")
+    assert "window.JarvisClean" in text
+    assert '<script src="adapter.js"></script>' not in text
+    assert "__JARVIS_STANDALONE__=true" not in text
+    for rel in ("ui2-workbench/adapter.js", "ui2-workbench/sw.js",
+                "ui2-workbench/manifest.webmanifest",
+                "ui2-workbench/rig/rig-engine.js"):
+        assert (ROOT / rel).is_file() and (ROOT / rel).stat().st_size > 0, rel

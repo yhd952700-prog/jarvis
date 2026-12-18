@@ -21,7 +21,7 @@ def _read(path: Path) -> str:
 def test_app_version_is_a_release_number():
     # 0.1.2.1 是四段版本；三段（0.1.2）与四段都算合法发布号。
     assert re.fullmatch(r"\d+\.\d+\.\d+(?:\.\d+)?", APP_VERSION), APP_VERSION
-    assert APP_VERSION == "2.0.1"
+    assert APP_VERSION == "2.0.2"
 
 
 def test_four_segment_version_compares_newer_than_three():

@@ -198,7 +198,10 @@ def test_health_and_about_wiring_present():
     )
     assert "build_info.py" in ps1 and "single_file_md5" in ps1
     index = (REPO / "ui2-workbench" / "index.html").read_text(encoding="utf-8")
-    assert "构建时间" in index and "d.build_time" in index
+    # 清理版入口关于行同屏展示版本/commit/build_time（真值来自后端
+    # build-info，不在前端写死），与旧版「构建时间」行等强。
+    assert 'row("关于"' in index and "a.build_time" in index
+    assert "a.version" in index and "a.commit" in index
 
 
 def test_preflight_stops_on_wrong_branch(tmp_path):

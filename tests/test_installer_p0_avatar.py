@@ -68,8 +68,11 @@ def test_frontend_never_letter_placeholder():
     index = (ROOT / "ui2-workbench/index.html").read_text(encoding="utf-8")
     assert 'class="avph"' not in index.split("function avatarIMG")[1][:600]
     assert "recommendAvatar(e&&e.role,e&&e.desc)" in index
-    # live 加载后迁移（含 archived），四处共用 avatarIMG 同一 avatar_id
-    assert index.count("migrateAvatars();") >= 2
+    # 清理版入口：chief 本体 00 映射蛋形本体图、无头像渲染时回落
+    # 推荐家族头像——渲染层永不字母占位，不依赖迁移先跑。
+    assert "id==='jarvis-family-00'" in index
+    assert "AV_BY_ID[recommendAvatar(e&&e.role,e&&e.desc)]" in index
+    assert "migrateAvatars();" in index
 
 
 def test_packaging_requires_all_rig_assets():

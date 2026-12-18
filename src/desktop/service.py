@@ -740,23 +740,6 @@ class GatewayService:
         self.last_failure = None
         self.port_conflict = None
         self.port_switched_from = None
-        # 2.0 工作台缺失时绝不启动：网关会诚实回落旧 console，用户看到的
-        # 就是登录页（2026-12-18 P0）。安装不完整要明说、给重装出路，
-        # 不能拿旧界面冒充。显式 JARVIS_UI2_DIR 指向可用目录时尊重它。
-        ui2_override = (os.environ.get("JARVIS_UI2_DIR") or "").strip()
-        ui2_ok = (
-            (Path(ui2_override).expanduser() / "index.html").is_file()
-            if ui2_override
-            else (self._root / "ui2-workbench" / "index.html").is_file()
-        )
-        if not ui2_ok:
-            self.last_error = (
-                "2.0 工作台文件缺失（ui2-workbench/index.html 不在），"
-                "安装不完整。为避免打开旧版登录页，本次没有启动；"
-                "请用同一个安装包重新安装补齐文件后，再打开贾维斯。"
-            )
-            logger.error("evt=startup.ui2_missing root=%s", self._root)
-            return False
         _load_dotenv(self._root)
         _point_at_console_stores(self._root)
 
@@ -858,6 +841,26 @@ class GatewayService:
             requested = fallback
         requested_original = requested if self.port_switched_from is None else self.port_switched_from
         self.port = requested
+
+        # ui2 缺失检查排在端口校验之后：配置错误（非法/占用端口）先报，
+        # 不被安装不完整掩盖；仍在拉起子进程之前，P0 门不放松。
+        # 2.0 工作台缺失时绝不启动：网关会诚实回落旧 console，用户看到的
+        # 就是登录页（2026-12-18 P0）。安装不完整要明说、给重装出路，
+        # 不能拿旧界面冒充。显式 JARVIS_UI2_DIR 指向可用目录时尊重它。
+        ui2_override = (os.environ.get("JARVIS_UI2_DIR") or "").strip()
+        ui2_ok = (
+            (Path(ui2_override).expanduser() / "index.html").is_file()
+            if ui2_override
+            else (self._root / "ui2-workbench" / "index.html").is_file()
+        )
+        if not ui2_ok:
+            self.last_error = (
+                "2.0 工作台文件缺失（ui2-workbench/index.html 不在），"
+                "安装不完整。为避免打开旧版登录页，本次没有启动；"
+                "请用同一个安装包重新安装补齐文件后，再打开贾维斯。"
+            )
+            logger.error("evt=startup.ui2_missing root=%s", self._root)
+            return False
 
         # 抓取日志落点：程序目录（LOG_DIR）建不出来时（安装目录只读），改写到
         # 数据目录下的 logs，绝不能因为"日志目录建不出来"就起不来；落点变化

@@ -2109,8 +2109,8 @@ function recommendAvatar(role,desc){const t=(role||"")+(desc||"");
  [/顾问|决策|战略/,"jarvis-family-01"],[/维护|交付|工匠/,"jarvis-family-12"]];
  for(const[m,id]of map)if(m.test(t))return id;return "jarvis-family-03"}
 function avatarOf(e){if(!e)return null;const custom=e.custom_avatar||(e.avatar&&e.avatar.custom);if(custom)return{custom,name:"自定义头像",feature:"Hughes 上传",personality:"专属",src:custom};
- const id=e.avatar_id||(e.avatar&&e.avatar.id);return AV_BY_ID[id]||null}
-function avatarIMG(e){const a=avatarOf(e);if(!a)return e?`<span class="avph" title="头像未设置">${esc((e.name||"?").slice(0,1))}</span>`:`<img loading="lazy" decoding="async" src="${EGG}" alt="贾维斯">`;
+ const id=e.avatar_id||(e.avatar&&e.avatar.id);if(id==='jarvis-family-00')return{id,name:'贾维斯本体',src:EGG};return AV_BY_ID[id]||null}
+function avatarIMG(e){const a=avatarOf(e);if(!a){const rec=e?AV_BY_ID[recommendAvatar(e&&e.role,e&&e.desc)]:null;return `<img loading="lazy" decoding="async" src="${rec?rec.src:EGG}" alt="${esc(rec?rec.name:'贾维斯')}">`}
  return `<img loading="lazy" decoding="async" src="${a.src}" alt="${esc(a.name||"自定义头像")}">`}
 function avatarName(e){const a=avatarOf(e);return a?a.name:"未设置"}
 function migrateAvatars(){for(const e of state.employees){/* contract: avatar_id (jarvis-family-XX|null) + custom_avatar; legacy avatar:{id|custom} migrated then dropped */
