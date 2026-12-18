@@ -50,7 +50,11 @@
       history.replaceState(null, "", _u.pathname + _u.search + _u.hash);
     } catch (e) { /* file:// 等环境 scrub 失败不阻断原型 */ }
   }
-  var live = qs.get("live") === "0" || qs.get("live") === "false"
+  /* P0 调试残留门控(Hughes 2026-12-18):网关同源(正式安装版)不接受
+     ?live=0 关回原型 Mock——原型只存在于 standalone 单文件预览/file://。
+     正式版后端不可达时诚实报错(liveBanner),绝不降级假数据/演示回复。 */
+  var live = (qs.get("live") === "0" || qs.get("live") === "false") &&
+      !servedByGateway
     ? false
     : qs.get("live") === "1" || qs.get("live") === "true" ||
       (oauthReturn && !standalone) || servedByGateway;

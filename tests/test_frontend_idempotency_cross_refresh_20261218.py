@@ -73,6 +73,7 @@ def test_cross_refresh_via_mock(tmp_path):
     assert d["cap_new_present"] is True
     # 原型模式零触碰存储（不读不写不删）
     assert d["proto_live"] is False
+    assert d["gateway_live0_stays_live"] is True
     assert d["proto_storage_untouched"] is True
     # 存储抛错降级纯内存：同页失败重试仍同键成功
     assert d["throwing_storage_ok"] is True
@@ -137,9 +138,9 @@ function makeServer() {
   };
   return { fetchFn, calls, created, state, byKey };
 }
-function makePage(storage, server, search) {
+function makePage(storage, server, search, standalone) {
   const sandbox = {
-    window: {}, console, URLSearchParams, setTimeout, clearTimeout,
+    window: standalone ? { __JARVIS_STANDALONE__: true } : {}, console, URLSearchParams, setTimeout, clearTimeout,
     AbortController, crypto: globalThis.crypto,
     location: { search: search || "?live=1", origin: "http://127.0.0.1",
       pathname: "/ui2/", protocol: "http:", hostname: "127.0.0.1" },
@@ -261,12 +262,15 @@ const empKeys = (srv, name) => srv.calls
   out.cap_oldest_gone = !("fp0.x0.10" in after);
   out.cap_new_present = Object.values(after).some((e) => e.k === newKey);
 }
-// 6) 原型模式零触碰存储
+// 6) 原型模式零触碰存储（P0 调试残留门控后原型只存在于 standalone
+// 单文件预览；网关同源 ?live=0 不再关回原型，正式版恒 live）
 {
   const storage = makeStorage(); const srv = makeServer();
   storage.setItem(STORE_KEY, "sentinel-corrupt");
   const writesBefore = storage.writes;
-  const page = makePage(storage, srv, "?live=0");
+  const page = makePage(storage, srv, "?live=0", true);
+  out.gateway_live0_stays_live =
+    makePage(makeStorage(), makeServer(), "?live=0").live;
   out.proto_live = page.live;
   out.proto_storage_untouched =
     storage.getItem(STORE_KEY) === "sentinel-corrupt" &&

@@ -198,6 +198,7 @@ body.mobile .toast{max-width:min(402px,calc(100vw - 24px))}
 .scrim.on .modal{animation:pop var(--dur) var(--ease-out)}
 #protoBadge{position:fixed;left:16px;bottom:76px;z-index:95;background:#fff3d6;color:#7a5410;border:1px solid #e8cf8f;border-radius:var(--rd-pill);padding:4px 10px;font-size:12px;font-weight:650;pointer-events:none;box-shadow:var(--shadow-float)}body.mobile #protoBadge{left:12px;bottom:calc(84px + env(safe-area-inset-bottom,0px))}
 .modebar{position:fixed;right:16px;bottom:16px;background:var(--ink);border-radius:var(--rd-pill);box-shadow:var(--shadow-float);padding:var(--sp-1);display:flex;z-index:90}
+.modebar[hidden]{display:none}/* P0调试残留门控:切换条默认隐藏,仅standalone单文件预览由JS放行;正式版节点直接移除 */
 .modebar button{color:var(--modebar-ink);padding:var(--sp-2) var(--sp-4);border-radius:var(--rd-pill);font-size:var(--fs-13)}
 .modebar button.on{background:var(--surface-selected);color:var(--ink);font-weight:650}
 .phone{display:none;position:relative}
@@ -710,7 +711,8 @@ body.ph-noemp .ph-company #phCompanySel,body.ph-noemp .ph-company .bar-inline-se
 
 <div class="scrim" id="scrim"><div class="modal" id="modal"></div></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
-<div id="protoBadge" hidden>原型模式 · 未连后端，数据只存本机</div>
+<div id="protoBadge" hidden>预览模式 · 未连后端，数据只存本机（仅单文件预览）</div>
+<div class="modebar" id="modebar" hidden aria-label="仅预览调试：桌面与手机切换"><span style="color:var(--modebar-ink);font-size:11px;align-self:center;padding:0 2px 0 8px">仅预览</span><button id="mbD" class="on" onclick="setMobile(false)">桌面</button><button id="mbM" onclick="setMobile(true)">手机</button></div>
 
 <!-- W4 基线切换：adapter 外置完整版（网关 StaticFiles 整目录挂 /ui2，同源可达；单文件原型模式无 adapter 时页面守卫降级为原型标注，不发请求） -->
 <script src="adapter.js"></script>
@@ -891,6 +893,10 @@ function isolateCoreState(){
 if(Array.isArray(state.chats.jarvis))state.chats.jarvis=state.chats.jarvis.filter(m=>!(m&&m.from==="jarvis"&&m.time==="09:41"&&typeof m.text==="string"&&m.text.indexOf("早上好，Hughes。我是 JARVIS")===0));
 /* live 适配钩子：?live=1 接真实后端（见 adapter.js）；无参数保持原型模式不变并沿用页内原型标注 */
 document.body.dataset.mode=LIVE?"live":"prototype";
+/* P0 调试残留门控(Hughes 2026-12-18):桌面/手机切换条是单文件预览调试件。正式安装版(网关同源 live)绝无手动切换——节点直接移除、不可唤出,桌面/手机只按视口宽度自动呈现(matchMedia 640 监听驱动 setMobile)。仅 standalone 单文件预览且未连后端时放行,并明示「仅预览」;单文件不进安装包(stage_payload extra_ignore single-file.html)。 */
+const PREVIEW_ONLY=!!window.__JARVIS_STANDALONE__&&!LIVE;
+document.body.dataset.previewOnly=PREVIEW_ONLY?"1":"0";
+(function(){const mb=document.getElementById("modebar");if(mb){if(PREVIEW_ONLY)mb.hidden=false;else mb.remove()}})();
 if(LIVE)state={employees:[],chats:{},archived:[],companies:[],curCompanyId:""}; /* live 不读原型本地数据：空间/员工/任务/聊天全走后端，未连接时诚实为空 */
 function uuid(){return (crypto.randomUUID?crypto.randomUUID():"xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,c=>{const r=Math.random()*16|0;return(c==="x"?r:(r&3|8)).toString(16)}))}
 /* E 线状态规格（Hughes 2026-12-15 定版 11 状态，C/E 共用命名）：
@@ -3045,7 +3051,7 @@ function toastPlace(){const el=$("#toast");if(!el)return;const vh=window.innerHe
  el.style.maxHeight=Math.max(56,Math.min(vh-clear-72,90))+"px"}
 function toast(t){const el=$("#toast");if(el.classList.contains("on")&&el.textContent===t){toastPlace();return} /* logic12-6: 同文案反复触发不续命,防挂住;但重测避让(切视图后底部控件高度变) */el.textContent=t;toastPlace();el.classList.add("on");clearTimeout(el._t);clearInterval(el._placeT);el._placeT=setInterval(()=>{if(el.classList.contains("on"))toastPlace();else clearInterval(el._placeT)},250);const ms=Math.min(6000,2600+Math.max(0,String(t).length-40)*40);el._t=setTimeout(()=>{el.classList.remove("on");clearInterval(el._placeT)},ms)}
 window.addEventListener("resize",()=>{const el=$("#toast");if(el&&el.classList.contains("on"))toastPlace()});
-function setMobile(m){/* 桌面/手机按设备宽度自动呈现(Hughes 2026-12-18:正式版无手动切换开关) */const was=document.body.classList.contains("mobile");document.body.classList.toggle("mobile",m);
+function setMobile(m){const was=document.body.classList.contains("mobile");document.body.classList.toggle("mobile",m);const _mbD=$("#mbD"),_mbM=$("#mbM");if(_mbD)_mbD.classList.toggle("on",!m);if(_mbM)_mbM.classList.toggle("on",m); /* 正式版切换条节点已移除,自动呈现不得因缺钮抛错 */
  if(was!==m){/* 切端清非当前端设置/org 残留(已填密钥/旧组织图不跨端同驻);当前端若在设置/org 页由下方路由同步重渲 */const _sw=$(m?"#settingsWrap":"#phSettings"),_ow=$(m?"#orgWrap":"#phOrgWrap"),_mw=$(m?"#models":"#phModels");if(_sw)_sw.innerHTML="";if(_ow)_ow.innerHTML="";if(_mw&&_mw.innerHTML){_mw.innerHTML="";delete _mhCache[m?"d":"ph"]}}
  if(was!==m){/* 切端路由同步:桌面 view <-> 手机 phView 同名直映,chat 结合选中员工 */
   if(m){const map={chat:(sel&&sel!=="jarvis"||state.employees.length)?"detail":"chat",org:"org",space:"space",usage:"usage",settings:"settings",skills:"skills",tools:"tools",apps:"apps",models:"models"};
@@ -5400,7 +5406,7 @@ select#phCompanySel{height:44px!important;min-height:44px!important;font-size:13
 document.addEventListener("keydown",function(e){if(e.key!=="Escape")return;var sc=document.getElementById("scrim");if(sc&&sc.classList.contains("on")){if(typeof closeModal==="function")closeModal();return}var ph=document.getElementById("phComp");if(ph&&ph.classList.contains("open")){ph.classList.remove("open");return}var cp=document.getElementById("compPanel");if(cp&&cp.classList.contains("open")){cp.classList.remove("open");return}if(document.body.classList.contains("comp-expanded")){document.body.classList.remove("comp-expanded");var x=document.querySelector(".comp-expand");if(x){x.textContent="展开电脑区（接管时）";x.setAttribute("aria-expanded","false")}return}var dr=document.querySelector(".bc-drawer");if(dr&&dr.classList.contains("on")&&typeof closeDrawer==="function"){closeDrawer();return}var mp=document.getElementById("phMorePop");if(mp&&mp.classList.contains("on")&&typeof togglePhMore==="function")togglePhMore(false)});
 /* bug审计P1: 原型常驻标识 + 手机返回栈(系统返回先关弹窗,再回上一页,不直接退出) */
 (function(){
- try{if(typeof LIVE!=="undefined"&&!LIVE){var pb=document.getElementById("protoBadge");if(pb)pb.hidden=false}}catch(e){}
+ try{if(typeof PREVIEW_ONLY!=="undefined"&&PREVIEW_ONLY){var pb=document.getElementById("protoBadge");if(pb)pb.hidden=false}}catch(e){} /* 原型徽标仅单文件预览;正式版后端不可达走 liveBanner 诚实报错,不显原型标识 */
  var stack=[],suppress=false,modalPushed=false;
  var orig=window.phShow;
  if(typeof orig==="function"){
