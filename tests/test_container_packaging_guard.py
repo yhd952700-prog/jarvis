@@ -218,3 +218,63 @@ def test_relative_imports_are_not_flagged():
     # 相对导入的包内名字不应出现在绝对导入集合里
     assert not ({".", "..", "..."} & imported)
     assert not (imported & root_modules), "相对导入被误判为仓库根级依赖"
+
+
+# --------------------------------------------------------------------------- #
+# alembic boot 守卫（2026-12-18，CI run 50256207369 Build 红）
+# --------------------------------------------------------------------------- #
+def _uv_lock_version(package: str) -> str:
+    """从 uv.lock 取某包的锁版（[[package]] 段的 name/version 对）。"""
+    import re
+
+    lock = REPO_ROOT / "uv.lock"
+    assert lock.exists(), "uv.lock 不存在，无法核对 Dockerfile 钉版"
+    text = lock.read_text(encoding="utf-8")
+    m = re.search(
+        r'\[\[package\]\]\s*\nname = "%s"\s*\nversion = "([^"]+)"' % re.escape(package),
+        text,
+    )
+    assert m, f"uv.lock 里找不到 {package} 的锁版"
+    return m.group(1)
+
+
+def test_docker_cmd_alembic_is_actually_installed_in_image():
+    """CMD 无条件跑 ``python -m alembic`` 时，镜像必须真装了 alembic。
+
+    缺陷形态：requirements.txt 编译面（默认 + [google]）不含
+    [migrations] extra 的 alembic，镜像里只有 COPY 的 alembic/ 迁移
+    目录在 PYTHONPATH 上成为同名 namespace 包，启动即
+    ``No module named alembic.__main__``。本地 venv 装了 [migrations]
+    时完全测不出，只有 docker boot 才炸——故用静态守卫钉住不变量：
+    CMD 含 alembic 调用 ⇒ Dockerfile 必须钉版安装 alembic 及其不在
+    requirements.txt 里的传递依赖（Mako/MarkupSafe），且钉版与
+    uv.lock 一致（relock 换版须同步 Dockerfile，否则此处先红）。
+    若将来把 alembic 移回 requirements.txt 钉版，同样视为已安装。
+    """
+    import re
+
+    text = DOCKERFILE.read_text(encoding="utf-8")
+    if "python -m alembic" not in text:
+        return  # CMD 不再无条件迁移，本守卫不适用
+    requirements = (REPO_ROOT / "requirements.txt").read_text(encoding="utf-8")
+    for dist, lock_name in (
+        ("alembic", "alembic"),
+        ("Mako", "mako"),
+        ("MarkupSafe", "markupsafe"),
+    ):
+        locked = _uv_lock_version(lock_name)
+        in_requirements = re.search(
+            r"(?im)^%s==%s\s*$" % (re.escape(dist), re.escape(locked)),
+            requirements,
+        )
+        in_dockerfile = re.search(
+            r'"%s==%s"' % (re.escape(dist), re.escape(locked)), text
+        )
+        assert in_requirements or in_dockerfile, (
+            f"Dockerfile CMD 跑 python -m alembic，但 {dist}=={locked}"
+            "（uv.lock 锁版）既不在 requirements.txt 也不在 Dockerfile "
+            "钉版安装里——镜像 boot 会 No module named alembic.__main__"
+            " 或浮动解析传递依赖。修法：同步 Dockerfile 的 [migrations]"
+            " 钉版到 uv.lock，或把 alembic 移回运行期依赖并重编译"
+            " requirements.txt。"
+        )
