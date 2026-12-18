@@ -10,7 +10,12 @@
    失败一律抛 {code,message,status} 诚实错误，绝不编造回复或假成功。 */
 (function () {
   "use strict";
-  var qs = new URLSearchParams(location.search);
+  /* location 防护：非浏览器宿主（node mock_fetch harness）可能无
+     location 全局，或只有 search/origin 的部分 stub（无 pathname/
+     protocol/hostname）。缺失一律按「非网关服务」处理，绝不抛
+     TypeError；浏览器内 location 恒完整，判定语义不变。 */
+  var hasLocation = typeof location !== "undefined" && !!location;
+  var qs = new URLSearchParams(hasLocation ? location.search || "" : "");
   /* OAuth 回跳形状（code|error，含缺 state 的坏回跳）也进 live：自定义
      Redirect URI 漏带 live=1 时回跳仍能在页内完成/诚实拒绝并 scrub，
      不把 code 留在原型页地址栏。 */
@@ -25,10 +30,11 @@
      自动 live（原型本地全流程可用），显式 ?live=1 / ?api=回环仍可
      手动接真后端。file:// 保持原型；?live=0 显式关。 */
   var standalone = !!window.__JARVIS_STANDALONE__;
-  var gatewayPath = location.pathname === "/" ||
+  var gatewayPath = hasLocation && (location.pathname === "/" ||
     location.pathname === "/ui2" ||
-    location.pathname.indexOf("/ui2/") === 0;
-  var servedByGateway = !standalone &&
+    (typeof location.pathname === "string" &&
+      location.pathname.indexOf("/ui2/") === 0));
+  var servedByGateway = !standalone && hasLocation &&
     (location.protocol === "http:" || location.protocol === "https:") &&
     (isLoopbackHost(location.hostname) || gatewayPath);
   var live = qs.get("live") === "0" || qs.get("live") === "false"
@@ -58,7 +64,7 @@
     }
     var sameOrigin = false;
     try {
-      sameOrigin = !!location.origin && location.origin !== "null" &&
+      sameOrigin = hasLocation && !!location.origin && location.origin !== "null" &&
         u.origin === location.origin;
     } catch (e) { /* location 不可用时只认回环 */ }
     if (sameOrigin || isLoopbackHost(host)) {
@@ -172,7 +178,7 @@
       done();
       if (ext && ext.aborted && !timedOut) throw err("cancelled", "已取消");
       if (e && e.name === "AbortError") throw err("timeout", "请求后端超时（" + Math.round(timeoutMs / 1000) + " 秒无响应）");
-      throw err("network_unreachable", "连不上后端（" + (apiBase || location.origin) + "）：" + ((e && e.message) || e));
+      throw err("network_unreachable", "连不上后端（" + (apiBase || (hasLocation ? location.origin : "")) + "）：" + ((e && e.message) || e));
     }
     return fetch(apiBase + path, {
       method: opts.method || "GET",

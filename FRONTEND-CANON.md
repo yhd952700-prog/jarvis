@@ -61,6 +61,13 @@
 
 ## 4. dist 变更账（护栏 4 留痕）
 
+### 2026-12-17 · fix13 dist指纹重签 · i18n字典行入账后补签章
+
+- **来源**：fix27 全量复跑 13 确定性失败之一（`test_dist_fingerprint_matches_stamp`）：`a088577c`（fix27-d）给 `console/theme/jarvis-i18n.js` 加 1 行字典条目未重签，签章 `a0bdb4a3…` ≠ 实际 `340e0cc2…`。本线（fix13-adapter-dist，基 `04001161`）按 §1 正典 `stage.mjs` 从 `console-src/` 重建，`console-next/` 与现 `console/` 逐字节一致（主题 overlay 含该 i18n 行、sw.js VERSION/预缓存对齐），证 dist 内容即当前 canonical 生成；rsync promote（排除 console-contract.json，--delete）无内容变更。
+- **变更**：dist 内容零变更，仅签章刷新。
+- **签章**：`scripts/resign_console.py` 重签（68 文件，指纹 `340e0cc2ba760b60e8e1ac1ce7867b323e85a526113ab744a3a5529562055970`，`api_contract=1`、`frontend_version=0.6.0-a3` 沿用），护栏与测试证据见 JOURNAL-fix13.md（programme 目录）。
+- **时态**：本地分支提交待协调员合并，不合并 integration、不发布、不推送、不覆盖安装包。
+
 ### 2026-12-17 · fullaccept 分片1前端修复晋升 · voice令牌/store形状/治理守卫
 
 - **来源**：fullaccept/frontend 分支（基线 1033d36f）真浏览器桌面1440+手机390全路由点击验收。修复：未来主题 /v1/voice/status 轮询带 X-Jarvis-Token（原每3秒401、桌面32页98次）；e4/e5/e6 store 损坏形状回退；治理页空助手编号不发请求。按 §1 正典 stage.mjs 重建并 rsync promote（排除 console-contract.json，--delete）；ui2 未碰。
