@@ -217,22 +217,22 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
         "why": (
             "configured path of the persisted audit hash-chain. Absence selects "
             "the permissive branch in two of its three readers: "
-            "src/gateway/main.py:2061 resolves AUDIT_DB_PATH first and "
+            "src/gateway/main.py:2063 resolves AUDIT_DB_PATH first and "
             "keeps serving (the background verifier never starts, so /v1/ready "
             "evidence_status stays 'unverified' forever), and "
-            "src/gateway/health.py:1198 calls unset a 'configuration state' "
+            "src/gateway/health.py:1204 calls unset a 'configuration state' "
             "(healthy, note only) while it degrades when the var IS set but no "
             "verifier runs. The third reader is deliberately fail-closed, not "
-            "permissive: src/kernels/audit/__init__.py:614 起 raises "
+            "permissive: src/kernels/audit/__init__.py:616 起 raises "
             "RuntimeError rather than defaulting to the frozen project-root "
             "store. Unset therefore does not stop the service -- it silently "
             "leaves the audit chain uncheckpointed. It is also NOT a readiness "
-            "gate by design (src/gateway/main.py:2061: 'unverified' must not "
+            "gate by design (src/gateway/main.py:2063: 'unverified' must not "
             "503 the deployment), which is exactly why the decision has to be "
             "recorded here instead of inferred from a green signal. Armed at "
             "docker-compose.prod.yml:75 and "
             "infra/staging/docker-compose.yml:59. Measured 2026-10-07: "
-            ".github/workflows/ci.yml:972 also pins a temp path, but a CI-only "
+            ".github/workflows/ci.yml:450 also pins a temp path, but a CI-only "
             "setter does NOT count as deployment arming (category "
             "`seed-armed-only-in-ci`), so the two compose setters are what keep "
             "this entry green -- removing both reddens it even while the CI pin "
@@ -240,7 +240,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             "is exactly the false green the tightening removes."
         ),
         "refs": (
-            "src/gateway/health.py:1198",  # 2026-12-11 E24 重指（原 1170 已漂移）
+            "src/gateway/health.py:1204",  # 2026-12-11 E24 重指（原 1170 已漂移）
             "docker-compose.prod.yml:75",
             "infra/staging/docker-compose.yml:59",
             # The CI pin is cited as a *non*-arming setter (see `_is_ci_artifact`),

@@ -1225,13 +1225,13 @@ class WorkbenchStore:
         chief/JARVIS 本体，非法抛 ValueError。Bot 不存在返回 None。
         """
 
+        # PUT 换头像不可选 00（本体头像只在创建时由 chief 身份落库），
+        # 非法值 422 先于 Bot 不存在 404；空串回落 assigned（chief 回 00）。
+        validated = validate_avatar_id(avatar_id)
         existing = self.get_bot(principals, bot_id)
         if existing is None:
             return None
-        clean = validate_avatar_id(
-            avatar_id,
-            allow_chief=_assigned_avatar_id(existing) == CHIEF_AVATAR_ID,
-        ) or _assigned_avatar_id(existing)
+        clean = validated or _assigned_avatar_id(existing)
         with self._lock, self._connect() as conn:
             cursor = conn.execute(
                 "UPDATE bots SET avatar_id = ?, updated_at = ?"

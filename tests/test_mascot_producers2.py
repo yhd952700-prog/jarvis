@@ -111,7 +111,8 @@ def _mcp_client_with_reference(env):
         "name": "jarvis-reference", "transport": "stdio",
         "command": sys.executable,
         "args": ["-m", "src.mcp_client.reference_server"],
-        "env": {"PYTHONPATH": str(REPO_ROOT)}, "enabled": True})
+        "env": {"PYTHONPATH": str(REPO_ROOT)}, "enabled": True,
+        "visible_bots": ["bot-mcp"]})
     assert r.status_code == 200, r.text
     r = client.post("/v1/mcp/servers/jarvis-reference/discover")
     assert r.status_code == 200, r.text
@@ -166,7 +167,8 @@ def test_mcp_write_call_awaiting_then_execute(env):
     r = client.post("/v1/mcp/servers", json={
         "name": "write-test", "transport": "stdio",
         "command": sys.executable, "args": [str(script)],
-        "env": {"PYTHONPATH": str(REPO_ROOT)}, "enabled": True})
+        "env": {"PYTHONPATH": str(REPO_ROOT)}, "enabled": True,
+        "visible_bots": ["bot-mcp"]})
     assert r.status_code == 200, r.text
     r = client.post("/v1/mcp/servers/write-test/discover")
     assert r.status_code == 200, r.text

@@ -497,6 +497,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             raise HTTPException(status_code=409, detail={
                 "code": "server_disabled",
                 "message": f"MCP server「{name}」处于停用状态，不能调用。"})
+        # 未知员工先 422 unknown_bot（既有契约），再查授权绑定 403。
+        _avatar_bot(payload.bot_id)
         # 授权绑定（优先7）：带员工身份的调用必须在 visible_bots 名单
         # 且 Space 相符（实际 Space 以员工注册表为准，不信自报）；
         # 无员工身份 = 机主手动调用（root-only 端点），不受绑定限制。

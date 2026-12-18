@@ -3916,6 +3916,11 @@ components:
           maxLength: 64
           title: Name
           type: string
+        space_id:
+          default: ''
+          maxLength: 200
+          title: Space Id
+          type: string
         timeout:
           anyOf:
           - type: number
@@ -3932,6 +3937,8 @@ components:
             type: string
           - type: 'null'
           title: Url
+        visible_bots:
+          title: Visible Bots
       title: MCPServerUpsert
       type: object
     MaterialSuppliedBody:
@@ -23231,12 +23238,12 @@ paths:
       - automation
   /v1/avatar-state/bots/{bot_id}/avatar-id:
     put:
-      description: '绑定/更换/解绑 avatar_id（空串解绑，custom=自定义上传头像）。
+      description: '绑定/更换 avatar_id（空串回落家族默认款，custom=自定义上传头像）。
 
 
         只动 bots.avatar_id 一列，不影响聊天/记忆/任务/模型/权限。
 
-        非法值（含 jarvis-family-00 本体）422；Bot 不可见 404。'
+        jarvis-family-00 只许 chief/JARVIS 本体；非法值 422；Bot 不可见 404。'
       operationId: put_avatar_id_v1_avatar_state_bots__bot_id__avatar_id_put
       parameters:
       - in: path
@@ -40051,6 +40058,68 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Mcp Server Get
+      tags:
+      - mcp
+    patch:
+      description: '改绑/改配置：space_id、visible_bots（分配/撤销员工）、
+
+        env/headers（脱敏占位符回传=保留旧值）等。撤销分配后
+
+        执行闸新鲜复核，下一次调用即拒。'
+      operationId: mcp_server_patch_v1_mcp_servers__name__patch
+      parameters:
+      - in: path
+        name: name
+        required: true
+        schema:
+          title: Name
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MCPServerUpsert'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Mcp Server Patch V1 Mcp Servers  Name  Patch
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Mcp Server Patch
       tags:
       - mcp
   /v1/mcp/servers/{name}/call:
