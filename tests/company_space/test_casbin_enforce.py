@@ -323,7 +323,15 @@ def test_decision_performance_spot_check(store):
 def test_role_prefixed_principal_cannot_bypass_role_gate(store):
     """全量审计 F1:principal_id 字面 "role:owner" 不得与角色主体碰撞。"""
     s, a, _b = store
-    s.add_member(a["space_id"], "role:owner", "viewer", actor="boss")
+    # P1 收紧：role: 保留名加成员直接拒绝落库
+    with pytest.raises(ValueError):
+        s.add_member(a["space_id"], "role:owner", "viewer", actor="boss")
+    # 存量直插行（修复前已存在）靠 principal: 前缀+交集兜底不越权
+    import sqlite3, time as _time
+    conn = sqlite3.connect(s.db_path)
+    conn.execute("INSERT INTO space_memberships VALUES(?,?,?,?)",
+                 (a["space_id"], "role:owner", "viewer", _time.time()))
+    conn.commit(); conn.close()
     with pytest.raises(Exception):
         s.resolve_space_context(a["space_id"], "role:owner", ("owner",))
     # 其 viewer 角色本身仍正常放行
