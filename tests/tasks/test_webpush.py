@@ -22,6 +22,8 @@ from src.tasks import webpush
 @pytest.fixture(autouse=True)
 def _data_dir(tmp_path, monkeypatch):
     monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path))
+    # P1 N2：endpoint 校验含 DNS 解析——测试打桩为公网 IP，不走真实 DNS。
+    monkeypatch.setattr(webpush, "_resolve_host_ips", lambda host: ["8.8.8.8"])
     return tmp_path
 
 
@@ -32,7 +34,7 @@ def _ua_subscription():
     raw = b"\x04" + numbers.x.to_bytes(32, "big") + numbers.y.to_bytes(32, "big")
     b64 = lambda b: base64.urlsafe_b64encode(b).rstrip(b"=").decode()
     return key, {
-        "endpoint": "https://push.example.com/sub/abc",
+        "endpoint": "https://fcm.googleapis.com/fcm/send/abc",
         "keys": {"p256dh": b64(raw), "auth": b64(os.urandom(16))},
     }
 
@@ -113,7 +115,7 @@ def test_account_isolation():
     webpush.set_push_enabled(True)
     _k1, sub1 = _ua_subscription()
     _k2, sub2 = _ua_subscription()
-    sub2 = {**sub2, "endpoint": "https://push.example.com/sub/xyz"}
+    sub2 = {**sub2, "endpoint": "https://fcm.googleapis.com/fcm/send/xyz"}
     webpush.add_subscription("owner1", sub1)
     webpush.add_subscription("owner2", sub2)
     hits = []
@@ -122,7 +124,7 @@ def test_account_isolation():
         account="owner1",
         poster=lambda u, b, h: hits.append(u) or 200,
     )
-    assert hits == ["https://push.example.com/sub/abc"]
+    assert hits == ["https://fcm.googleapis.com/fcm/send/abc"]
 
 
 # ── 替换审计 16 类：pywebpush 默认后端 + legacy 回退 + 影子对拍 ──────────

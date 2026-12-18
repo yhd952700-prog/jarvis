@@ -17,16 +17,24 @@
   重新订阅。
 * 订阅按账号存（``<数据目录>/push/subscriptions.json``）；推送端点
   返回 404/410 的订阅视为已失效，发送时自动清除，不反复打死端点。
-* 提醒通知器是机器级通道（与 outbox/托盘同口径）：提醒响时给本机
-  全部订阅推一条通用提醒；简报推送只发简报所属账号的订阅。
+* **只发给归属账号**（P1 N3）：发送必须带 account，只发该账号的
+  订阅；account 为空一律 fail-closed 不广播（只记日志，调用方台账
+  记 ``skipped_no_account``），绝不退化成「全部订阅账号」。
+* **endpoint 防 SSRF**（P1 N2）：只收 https + 443 端口 + 已知推送
+  服务域名白名单（FCM / Mozilla / Apple / WNS），订阅登记与每次
+  发送前都校验，含 DNS 解析结果校验（解析到私网/回环/链路本地/
+  metadata 等非公网地址即拒绝，防 DNS rebinding 基本面）；发送
+  请求不跟随重定向。不合规 endpoint 不保存、不发送。
 """
 
 from __future__ import annotations
 
 import base64
+import ipaddress
 import json
 import logging
 import os
+import socket
 import struct
 import threading
 import time
@@ -60,6 +68,113 @@ def vapid_subject() -> str:
         VAPID_SUBJECT_ENV,
     )
     return DEFAULT_VAPID_SUBJECT
+
+
+# --------------------------------------------------------------------------- #
+# Push endpoint 防 SSRF 校验（P1 N2）
+# --------------------------------------------------------------------------- #
+
+#: 已知推送服务域名白名单：精确主机名，或以「.」开头的域名后缀。
+#: 浏览器 PushManager.subscribe 给出的 endpoint 只会来自浏览器厂商的
+#: 推送服务（Chrome/安卓=FCM、Firefox=Mozilla autopush、Safari=Apple、
+#: Edge=WNS）；白名单之外的 https 地址一律不是合法推送端点，拒绝保存
+#: 与发送，杜绝把带 VAPID 签名的 POST 打到任意内网/外部地址。
+PUSH_ENDPOINT_ALLOWED_HOSTS = (
+    "fcm.googleapis.com",  # Chrome / Android FCM
+    "android.googleapis.com",  # 旧 GCM 端点
+    "push.services.mozilla.com",  # Firefox autopush
+    ".push.services.mozilla.com",
+    ".push.apple.com",  # Safari / iOS（web.push.apple.com 等）
+    ".notify.windows.com",  # Edge / Windows WNS
+    ".wns.windows.com",
+)
+
+
+def _ip_is_public(ip_text: str) -> bool:
+    """IP 是否为可路由公网地址（私网/回环/链路本地/metadata/保留/
+    组播/未指定/CGNAT/文档段一律不算）。"""
+    try:
+        ip = ipaddress.ip_address(ip_text)
+    except ValueError:
+        return False
+    # IPv4-mapped IPv6（::ffff:127.0.0.1）按内嵌 IPv4 判定。
+    mapped = getattr(ip, "ipv4_mapped", None)
+    if mapped is not None:
+        ip = mapped
+    return bool(
+        ip.is_global
+        and not ip.is_private
+        and not ip.is_loopback
+        and not ip.is_link_local
+        and not ip.is_multicast
+        and not ip.is_reserved
+        and not ip.is_unspecified
+    )
+
+
+def _resolve_host_ips(host: str) -> List[str]:
+    """解析主机名到 IP 列表（测试可 monkeypatch 本函数注入解析结果）。"""
+    infos = socket.getaddrinfo(host, 443, proto=socket.IPPROTO_TCP)
+    return sorted({str(info[4][0]) for info in infos})
+
+
+def _host_allowed(host: str) -> bool:
+    for allowed in PUSH_ENDPOINT_ALLOWED_HOSTS:
+        if allowed.startswith("."):
+            if host.endswith(allowed):
+                return True
+        elif host == allowed:
+            return True
+    return False
+
+
+def validate_push_endpoint(endpoint: str) -> str:
+    """校验推送 endpoint，合法返回规范化 endpoint，不合法 raise ValueError。
+
+    规则：仅 https；无 userinfo/fragment；端口只能缺省或 443；主机名
+    必须在已知推送服务白名单内（IP 字面量、localhost、.local/.internal
+    等天然不在白名单）；DNS 解析结果必须全部为公网 IP（任一解析到
+    私网/回环/链路本地/metadata 即拒绝，防 rebinding 基本面）。解析
+    失败同样拒绝——推送本就需要公网可达，解析不了的端点发不出去。
+    """
+    raw = str(endpoint or "").strip()
+    parsed = urlparse(raw)
+    if parsed.scheme != "https":
+        raise ValueError("推送 endpoint 只接受 https 地址。")
+    if parsed.username or parsed.password:
+        raise ValueError("推送 endpoint 不接受带账号密码的地址。")
+    if parsed.fragment:
+        raise ValueError("推送 endpoint 不接受带 fragment 的地址。")
+    try:
+        port = parsed.port
+    except ValueError:
+        raise ValueError("推送 endpoint 端口不合法。") from None
+    if port not in (None, 443):
+        raise ValueError("推送 endpoint 只接受 443 端口。")
+    host = (parsed.hostname or "").strip().lower().rstrip(".")
+    if not host:
+        raise ValueError("推送 endpoint 缺少主机名。")
+    try:
+        host_ascii = host.encode("idna").decode("ascii")
+    except (UnicodeError, ValueError):
+        raise ValueError("推送 endpoint 主机名不合法。") from None
+    # IP 字面量先判公网性（内网/metadata 地址在此明确拒绝），且 IP
+    # 字面量不在域名白名单内，最终一律不收。
+    try:
+        ipaddress.ip_address(host_ascii)
+    except ValueError:
+        pass
+    else:
+        raise ValueError("推送 endpoint 只接受已知推送服务域名，不接受 IP 地址。")
+    if not _host_allowed(host_ascii):
+        raise ValueError("推送 endpoint 不是已知推送服务域名，已拒绝。")
+    try:
+        ips = _resolve_host_ips(host_ascii)
+    except OSError:
+        raise ValueError("推送 endpoint 域名无法解析，已拒绝。") from None
+    if not ips or not all(_ip_is_public(ip) for ip in ips):
+        raise ValueError("推送 endpoint 解析到非公网地址，已拒绝。")
+    return raw
 
 
 #: 推送正文（最小化口径，见模块说明；这两组文案是唯一允许的推送正文）。
@@ -411,8 +526,11 @@ def add_subscription(account: str, subscription: Dict[str, Any]) -> Dict[str, An
     keys = subscription.get("keys") or {}
     p256dh = str(keys.get("p256dh") or "").strip()
     auth = str(keys.get("auth") or "").strip()
-    if not endpoint.startswith("https://") or not p256dh or not auth:
+    if not endpoint or not p256dh or not auth:
         raise ValueError("订阅不完整：需要 https endpoint 与 keys.p256dh / keys.auth。")
+    # 防 SSRF（P1 N2）：不合规 endpoint 拒绝保存（白名单域名 + 443 +
+    # DNS 解析公网校验），不进订阅库、更不会被发送路径打到。
+    endpoint = validate_push_endpoint(endpoint)
     with _LOCK:
         store = _load_store()
         if not store.get("enabled"):
@@ -485,7 +603,10 @@ Poster = Callable[[str, bytes, Dict[str, str]], int]
 def _default_poster(url: str, body: bytes, headers: Dict[str, str]) -> int:
     import requests
 
-    response = requests.post(url, data=body, headers=headers, timeout=20)
+    # 不跟随重定向：白名单端点 3xx 跳内网是 SSRF 的经典绕法（P1 N2）。
+    response = requests.post(
+        url, data=body, headers=headers, timeout=20, allow_redirects=False
+    )
     return int(response.status_code)
 
 
@@ -497,11 +618,16 @@ def send_push(
 ) -> Dict[str, Any]:
     """给订阅发一条推送。开关关着/无订阅时如实返回，不假装发过。
 
-    account=None 表示机器级广播（提醒通道口径）；给了 account 只发该账号。
+    只发 account 归属账号的订阅；account 为空 fail-closed 不广播
+    （P1 N3），只记日志并返回 reason=no_account，调用方据此记台账。
     """
+    if not str(account or "").strip():
+        logger.warning("推送未带归属账号，按 fail-closed 不广播（title=%s）",
+                       payload.get("title", ""))
+        return {"sent": 0, "failed": 0, "reason": "no_account"}
     if not push_enabled():
         return {"sent": 0, "failed": 0, "reason": "disabled"}
-    rows = list_subscriptions(account)
+    rows = list_subscriptions(str(account).strip())
     if not rows:
         return {"sent": 0, "failed": 0, "reason": "no_subscriptions"}
     post = poster or _default_poster
@@ -522,6 +648,9 @@ def send_push(
         endpoint = str(row["endpoint"])
         origin = "{0.scheme}://{0.netloc}".format(urlparse(endpoint))
         try:
+            # 发送前复校验（P1 N2）：存量订阅/被篡改的订阅库/DNS
+            # rebinding 都在此拦下，不合规绝不发出带 VAPID 的 POST。
+            endpoint = validate_push_endpoint(endpoint)
             if backend == BACKEND_LEGACY:
                 body = _encrypt_payload_legacy(
                     plaintext, row["keys"]["p256dh"], row["keys"]["auth"]

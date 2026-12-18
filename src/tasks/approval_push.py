@@ -13,6 +13,8 @@
   函数都不抛异常给调用方，失败如实记进推送台账。
 * **开关/订阅口径**：推送总开关关着或机主没有订阅时静默跳过，台账
   记 ``skipped_disabled`` / ``skipped_no_subscriptions``，不假装发过。
+  只推归属账号的订阅；归属账号为空 fail-closed 不广播（P1 N3），
+  台账记 ``skipped_no_account``。
 * **去重口径（留痕）**：以 ``(kind, approval_id)`` 为键，一条待批一生
   只尝试推送一次——无论结果是 sent / failed / skipped，台账落账后
   同键再来一律 ``duplicate_skipped``，不重复轰炸机主。失败重试靠
@@ -189,21 +191,28 @@ def _notify(
         _ATTEMPTED.add(key)
     result: Dict[str, Any]
     try:
-        send = sender
-        if send is None:
-            from . import webpush
+        if not str(account or "").strip():
+            # P1 N3 fail-closed：无归属账号不广播全部订阅，只记台账。
+            logger.warning("待批推送无归属账号，不广播（%s）", approval_id)
+            raw = {"sent": 0, "failed": 0, "reason": "no_account"}
+        else:
+            send = sender
+            if send is None:
+                from . import webpush
 
-            send = webpush.send_push
-        raw = send(
-            {"title": payload["title"], "body": payload["body"],
-             "url": payload["url"], "tag": payload["tag"]},
-            account=account,
-        ) or {}
+                send = webpush.send_push
+            raw = send(
+                {"title": payload["title"], "body": payload["body"],
+                 "url": payload["url"], "tag": payload["tag"]},
+                account=str(account).strip(),
+            ) or {}
         sent = int(raw.get("sent") or 0)
         failed = int(raw.get("failed") or 0)
         reason = str(raw.get("reason") or "")
         if reason == "disabled":
             status = "skipped_disabled"
+        elif reason == "no_account":
+            status = "skipped_no_account"
         elif reason == "no_subscriptions":
             status = "skipped_no_subscriptions"
         elif sent > 0:
@@ -247,8 +256,8 @@ def notify_workflow_approval_pending(
 ) -> Dict[str, Any]:
     """工作流审批（含决策审批/确认卡）进入待批 → 推一条到机主手机。
 
-    只推给审批归属账号（``owner_account_id``）的订阅；归属为空时按
-    机器级广播（与提醒通道同口径）。永不抛异常。
+    只推给审批归属账号（``owner_account_id``）的订阅；归属为空时
+    fail-closed 不广播，只记台账（P1 N3）。永不抛异常。
     """
     try:
         payload = workflow_approval_payload(approval)
@@ -270,18 +279,24 @@ def notify_ai_approval_pending(
     *,
     sender: Optional[Sender] = None,
 ) -> Dict[str, Any]:
-    """``ApprovalWorkflow`` 请求进入待批 → 推一条（机器级广播口径）。
+    """``ApprovalWorkflow`` 请求进入待批 → 推一条到归属账号。
 
-    ApprovalRequest 不带归属账号，沿提醒的机器级通道发给本机全部
-    订阅。永不抛异常。
+    ApprovalRequest 现不带归属账号字段：有 owner_account_id /
+    account_id 属性时按该账号推；没有则 fail-closed 不广播、只记
+    台账（P1 N3），绝不发给全部订阅账号。永不抛异常。
     """
     try:
         payload = ai_approval_payload(request)
+        account = str(
+            getattr(request, "owner_account_id", "")
+            or getattr(request, "account_id", "")
+            or ""
+        ).strip() or None
         return _notify(
             kind=KIND_AI,
             approval_id=payload["approval_id"],
             payload=payload,
-            account=None,
+            account=account,
             sender=sender,
         )
     except Exception:  # noqa: BLE001 - 钩子层兜底：审批提交永远优先
