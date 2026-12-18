@@ -1,19 +1,15 @@
-"""贾维斯任务队列包（taskiq 集成）。
+"""贾维斯任务包：LocalScheduler 单权威（taskiq 退役第一步，2026-12-17）。
 
-职责边界见 `src/tasks/broker.py` 的模块文档：**taskiq 只负责任务队列与
-执行**，事件广播继续由 `src/distribution/msg_bus.py` 负责。两者不互换。
+周期调度与单机时间点执行 / 失败指数退避重试 / 死信统一由
+`src/tasks/local_scheduler.py` 负责（SQLite 状态 + 审计事件）；
+系统周期作业本体在 `src/tasks/system_jobs.py`。taskiq 代码保留作
+`JARVIS_TASKIQ_LEGACY=1` 回退投递与存量行排空，第二步（浸泡后）删。
+事件广播由 `src/distribution/msg_bus.py` 负责，不与队列互换。
 
 入口：
 
-* `src/workers/runner.py` —— 消费队列的 worker（对应 supervisor 的
-  `jarvis-worker`）。
-* `src/workers/scheduler.py` —— 周期投递的调度器（对应
-  `jarvis-scheduler`）。
-
-默认 broker 是 SQLite（单机多进程可用，不要求 Redis/Postgres）。
-
-单机的时间点执行 / 失败指数退避重试 / 死信由 `src/tasks/local_scheduler.py`
-负责（SQLite 状态 + 审计事件），与 taskiq 的跨进程队列分工明确，不重复写调度。
+* `src/workers/runner.py` —— 消费 taskiq 队列的 worker（排空/回退）。
+* `src/workers/scheduler.py` —— LocalScheduler 宿主 + legacy 投递。
 """
 
 __all__ = []
