@@ -74,29 +74,14 @@ def pytest_runtest_setup(item):
             pytest.skip("need --run-slow option to run")
 
 
-@pytest.hookimpl(hookwrapper=True)
-def pytest_runtest_call(item):
-    # 全部 fixture 跑完后核对审计单例绑定路径。竞态实测（CI shard 2
-    # audit_events 缺表两条）：_isolate_audit_store_per_test 先把
-    # AUDIT_DB_PATH 设到 lh_audit_testN 并复位单例，用例自己的 env
-    # fixture 后把路径改到 tmp_path；两步之间后台线程调
-    # get_audit_store() 会把单例绑到 lh 路径，之后审计写全落那边，
-    # 用例读自己 env 路径的库只得到空文件（no such table）。
-    # 这里在 fixture 全部完成、AUDIT_DB_PATH 已是最终值时复位绑错
-    # 路径的单例；此后后台线程再建也只会绑最终路径。
-    declared = (os.environ.get("AUDIT_DB_PATH") or "").strip()
-    if declared:
-        try:
-            import src.kernels.audit as _audit_module
-
-            _store = _audit_module._audit_store
-            if _store is not None and os.path.abspath(
-                str(_store._db_path)
-            ) != os.path.abspath(declared):
-                _audit_module._audit_store = None
-        except Exception:
-            pass
-    yield
+# NOTE: there is deliberately no pytest_runtest_call audit-singleton reset
+# here any more. The previous hookwrapper reset a mis-bound singleton before
+# each call, but it could not reach components that had already captured the
+# old store object, nor a setenv inside the test body (CI shard-2 four-red
+# recurrence). The product layer now owns this: get_audit_store() and the
+# store's write/read entry points validate the binding against the current
+# AUDIT_DB_PATH and rebind the singleton in place (see
+# AuditStore._rebind_to_env_if_changed), so captured references follow.
 
 
 def pytest_addoption(parser):
@@ -123,7 +108,6 @@ def pytest_addoption(parser):
 
 # ==================== Async Fixtures ====================
 
-import pytest
 import pytest_asyncio
 import asyncio
 
