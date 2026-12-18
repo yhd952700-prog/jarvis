@@ -371,8 +371,12 @@ class _Ui2StaticFiles(StaticFiles):
     async def get_response(self, path, scope):
         response = await super().get_response(path, scope)
         name = str(path or "").rsplit("/", 1)[-1]
-        if name in ("sw.js", "manifest.webmanifest", "index.html", "",
-                    "adapter.js", "rig-engine.js"):
+        if name in ("index.html", "", "."):
+            # 入口外壳与根入口同口径 no-store：升级后绝不回放旧资产清单
+            # （cache_control_for 对 index.html 亦为 no-store）。
+            response.headers["Cache-Control"] = "no-store"
+        elif name in ("sw.js", "manifest.webmanifest",
+                      "adapter.js", "rig-engine.js"):
             response.headers["Cache-Control"] = "no-cache, must-revalidate"
         if name == "sw.js":
             response.headers["Service-Worker-Allowed"] = "/ui2/"
