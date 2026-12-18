@@ -193,14 +193,16 @@ function Get-LnkInfo([string]$Path) {
 }
 
 function Find-Shortcut {
-    $candidates = @(
-        (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Jarvis · 贾维斯.lnk'),
-        (Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\$StartMenuGroup\Jarvis · 贾维斯.lnk")
-    )
-    foreach ($c in $candidates) { if (Test-Path -LiteralPath $c) { return $c } }
+    $candidates = @()
+    $desktopDir = [Environment]::GetFolderPath('Desktop')
+    if ($desktopDir) { $candidates += (Join-Path $desktopDir 'Jarvis · 贾维斯.lnk') }
+    if ($env:APPDATA) {
+        $candidates += (Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\$StartMenuGroup\Jarvis · 贾维斯.lnk")
+    }
+    foreach ($c in $candidates) { if ($c -and (Test-Path -LiteralPath $c)) { return $c } }
     # 名称随 AppName 可能微调：按组目录兜底找指向 pythonw 的 lnk。
     $groupDir = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\$StartMenuGroup"
-    if (Test-Path -LiteralPath $groupDir) {
+    if ($env:APPDATA -and (Test-Path -LiteralPath $groupDir)) {
         foreach ($f in Get-ChildItem -LiteralPath $groupDir -Filter '*.lnk') {
             $info = Get-LnkInfo $f.FullName
             if ($info.target -like '*\runtime\pythonw.exe') { return $f.FullName }
@@ -258,7 +260,7 @@ function Test-Login([string]$Base) {
 }
 
 function Get-FileSha([string]$Path) {
-    if (-not (Test-Path -LiteralPath $Path)) { return '' }
+    if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return '' }
     return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
 }
 
@@ -309,14 +311,17 @@ $lnkPath = Find-Shortcut
 $problems = @()
 if (-not $lnkPath) { $problems += '桌面与开始菜单均无 Jarvis 快捷方式' }
 else {
-    $info = Get-LnkInfo $lnkPath
-    $wantTarget = Join-Path $InstallDir 'runtime\pythonw.exe'
-    if ($info.target -ine $wantTarget) { $problems += "TargetPath=$($info.target)，期望 $wantTarget" }
-    if ($info.arguments -notmatch 'jarvis_desktop\.py') { $problems += "Arguments 缺 jarvis_desktop.py：$($info.arguments)" }
-    if ($info.arguments -notmatch '\bapp\b') { $problems += "Arguments 缺 app：$($info.arguments)" }
-    if ((Normalize-Dir $info.workingDir) -ine $InstallDir) { $problems += "WorkingDirectory=$($info.workingDir)" }
-    if ($info.icon -notmatch 'jarvis\.ico') { $problems += "IconLocation=$($info.icon)" }
-    if (-not (Test-Path -LiteralPath $info.target)) { $problems += '目标 pythonw.exe 不存在' }
+    try {
+        $info = Get-LnkInfo $lnkPath
+        $wantTarget = Join-Path $InstallDir 'runtime\pythonw.exe'
+        if (-not $info.target) { $problems += "TargetPath 为空（$lnkPath）" }
+        elseif ($info.target -ine $wantTarget) { $problems += "TargetPath=$($info.target)，期望 $wantTarget" }
+        if ($info.arguments -notmatch 'jarvis_desktop\.py') { $problems += "Arguments 缺 jarvis_desktop.py：$($info.arguments)" }
+        if ($info.arguments -notmatch '\bapp\b') { $problems += "Arguments 缺 app：$($info.arguments)" }
+        if ((Normalize-Dir $info.workingDir) -ine $InstallDir) { $problems += "WorkingDirectory=$($info.workingDir)" }
+        if ($info.icon -notmatch 'jarvis\.ico') { $problems += "IconLocation=$($info.icon)" }
+        if (-not $info.target -or -not (Test-Path -LiteralPath $info.target)) { $problems += '目标 pythonw.exe 不存在' }
+    } catch { $problems += "读快捷方式失败：$($_.Exception.Message)" }
 }
 if ($problems.Count -eq 0) {
     Add-Result 'L02-shortcut-target' 'PASS' "$lnkPath -> runtime\pythonw.exe jarvis_desktop.py app，工作目录/图标正确"
