@@ -325,19 +325,62 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 #liveBanner.bad .dot2{background:var(--red)}
 #liveBanner button{color:var(--amber);font-weight:700;flex:none;min-height:32px}
 .avph{width:100%;height:100%;display:grid;place-items:center;background:var(--surface-chip);color:var(--ink3);font-weight:700}
+</style><style>
+/* 极简(Grok Bot干净度):大头像分组/大气泡/空态只留创建 */
+.bot{min-height:64px}.bot .face{width:52px;height:52px;border-radius:16px}
+.bot .nm b{font-size:16px}.bot .pv{font-size:13px}
+.col{max-width:760px}.bub{font-size:16px;padding:14px 18px;border-radius:24px;line-height:1.6}
+.side-acct{display:flex;align-items:center;gap:10px;padding:14px 16px;border-top:1px solid var(--line);font-size:14px;color:var(--ink2)}
+.spaces-sec{display:none!important}
+#jcChatTools,#jcChatToolsM{display:none}
+#jcChatTools.on,#jcChatToolsM.on{display:flex!important}
+body.no-emp #view-chat.on{grid-template-columns:1fr}
+body.no-emp #compPanel,body.no-emp #view-chat .chat-top,body.no-emp #view-chat .composer{display:none!important}
+body.no-emp .welcome{padding-top:18vh}
+.chat-top{border-bottom:0;background:transparent}
+.stream{background:transparent}
+.side-head{display:flex;gap:8px;align-items:center;padding:14px 14px 8px}
+.side-head .search{flex:1;margin:0;min-width:0}.ph-head .search{min-width:0}
+.create-plus{flex:none;width:40px;height:40px;border:0;border-radius:12px;background:var(--amber);color:#fff;font-size:22px;line-height:1;cursor:pointer}
+.space-row{padding:2px 14px 8px}
+.space-sel{width:100%;height:38px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);padding:0 10px;font-size:14px}
+.side-brand{margin-top:auto;display:flex;align-items:center;gap:10px;width:100%;border:0;border-top:1px solid var(--line);background:transparent;padding:14px 16px;cursor:pointer;font-size:15px;font-weight:700;letter-spacing:.08em;color:var(--ink)}
+.side-brand img{width:30px;height:30px;object-fit:contain}
+.side-brand .chev{margin-left:auto;color:var(--muted);font-weight:400}
+#menuPop{top:auto!important;bottom:72px;left:14px}
+.ph-head{display:flex;gap:8px;align-items:center;padding:14px 14px 8px}
+.ph-head .search{flex:1;margin:0}
+.ph-brand{margin-top:auto}
+.ph-space{padding:2px 14px 8px}
+.set-row{display:flex;justify-content:space-between;align-items:center;width:100%;padding:16px;border:1px solid var(--line);border-radius:16px;background:var(--card);margin:0 0 10px;cursor:pointer;font-size:15px;color:var(--ink)}
+#compPanel .detail{display:none}#phComp{display:none!important}
+.set-wrap{display:grid;grid-template-columns:180px 1fr;gap:18px;align-items:start}
+.set-nav{display:flex;flex-direction:column;gap:4px}
+.set-nav button{text-align:left;border:0;background:transparent;padding:11px 14px;border-radius:12px;font-size:15px;cursor:pointer;color:var(--ink2)}
+.set-nav button.on{background:var(--surface-selected);color:var(--ink);font-weight:700}
+.set-card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:6px 18px}
+.set-line{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:16px 0;border-bottom:1px solid var(--line)}
+.set-line:last-child{border-bottom:0}
+.set-line b{font-size:15px;display:block}.set-line span{font-size:13px;color:var(--ink3)}
+.set-ctl{flex:none;display:flex;gap:8px;align-items:center}
+.set-tag{font-size:12px;color:var(--ink3);border:1px solid var(--line);border-radius:999px;padding:3px 10px}
+.set-btn{border:1px solid var(--line);background:var(--raised);border-radius:10px;padding:8px 14px;cursor:pointer;font-size:14px;color:var(--ink)}
+.set-btn:disabled{opacity:.45;cursor:not-allowed}
+.set-sel{height:36px;border:1px solid var(--line);border-radius:10px;background:var(--raised);padding:0 8px;color:var(--ink)}
+.set-in{height:36px;border:1px solid var(--line);border-radius:10px;padding:0 10px;background:var(--raised);color:var(--ink)}
+.bar-row{display:grid;grid-template-columns:110px 1fr 70px;gap:10px;align-items:center;padding:7px 0;font-size:13px}
+.bar-track{height:10px;background:var(--surface-chip);border-radius:999px;overflow:hidden}
+.bar-fill{height:100%;background:var(--amber);border-radius:999px}
+@media(max-width:760px){.set-wrap{grid-template-columns:1fr}.set-nav{flex-direction:row;overflow-x:auto}.set-nav button{white-space:nowrap}}
+body.reduce-motion *{animation:none!important;transition:none!important}
 </style></head><body>
 <div id="liveBanner" role="status"><span class="dot2"></span><span id="liveBannerText"></span><button id="liveRetry" style="display:none" onclick="liveBoot()">重试连接</button></div>
 <div class="app">
   <aside class="side" id="side">
-    <div class="side-top">
-      <button class="iconbtn" id="menuBtn" onclick="toggleMenu()" aria-label="打开菜单" aria-haspopup="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
-      <div class="brand"><img data-egg alt="贾维斯">JARVIS</div><div class="sp"></div>
-      <button class="iconbtn" onclick="toggleRoster(true)" aria-label="折叠员工列表" title="折叠员工列表"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="m14 6-6 6 6 6"/></svg></button>
-    </div>
-    <div class="side-h"><div class="greet">早上好，Hughes</div><h1>AI 员工</h1><p id="sideSub"></p></div>
-    <label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="q" placeholder="搜索员工"></label>
+    <div class="side-head"><label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="q" placeholder="搜索员工"></label><button class="create-plus" onclick="openCreate()" aria-label="创建 Bot" title="创建 Bot">＋</button></div>
+    <div class="space-row"><select class="space-sel" id="spaceSel" aria-label="选择空间" onchange="spaceFilter(this)"></select></div>
     <div class="roster" id="roster"></div>
-    <button class="newbot" onclick="openCreate()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14M5 12h14"/></svg>＋ 创建 AI 员工</button>
+    <button class="side-brand" id="menuBtn" onclick="toggleMenu()" aria-label="打开工作台菜单" aria-haspopup="true"><img data-egg alt="贾维斯"><span>JARVIS</span><span class="chev">☰</span></button>
   </aside>
 
   <main class="view on" id="view-chat">
@@ -353,11 +396,8 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
   </main>
 
   <main class="view" id="view-org"><div class="page"><h2>组织架构</h2><p class="sub">由你创建的员工与汇报关系自动生成。点任意员工直接进聊天。</p><div id="orgWrap"></div></div></main>
-  <main class="view" id="view-usage"><div class="page"><h2>用量与预算</h2><p class="sub">真实消耗只来自已连接模型的工作记录。</p>
-    <div class="empty-state"><img data-egg alt="贾维斯"><h3>还没有真实用量数据</h3><p>连接模型并开始工作后，这里显示真实消耗，不放假数字。</p><button class="btn-p" onclick="show('models')">去连接模型</button></div>
-    <div class="cards"><div class="card"><div class="k">你的 AI 员工</div><div class="big" id="usageCount">0 位</div><p>由你亲自创建</p></div>
-    <div class="card"><div class="k">本月已用</div><div class="big">—</div><p>未连接模型，无数据</p></div>
-    <div class="card"><div class="k">预算软提醒</div><div class="big" id="budgetSoftBig">$20</div><p>超了只弹窗提醒，继续干活不中断</p><label style="display:block;margin-top:10px;font-size:13px">提醒阈值（每月）<select id="budgetSoftSel" onchange="JarvisBudget.setGlobal(this.value)" style="display:block;width:100%;margin-top:6px;min-height:44px"><option value="0">不提醒</option><option value="5">$5</option><option value="10">$10</option><option value="20" selected>$20</option><option value="50">$50</option><option value="100">$100</option></select></label></div></div></div></main>
+  <main class="view" id="view-settings"><div class="page"><h2>设置</h2><div id="settingsWrap"></div></div></main>
+  <main class="view" id="view-usage"><div class="page"><h2>用量与预算</h2><p class="sub">真实消耗来自已连接模型的工作记录，未定价如实标。</p><div id="usageWrap"></div></div></main>
   <main class="view" id="view-vault"><div class="page"><h2>保险库</h2><p class="sub">登录信息、支付、联系信息与环境密钥。明文只在你显式查看时短暂显示，员工使用须经你批准。</p><div id="vaultWrap"></div></div></main>
   <main class="view" id="view-apps"><div class="page"><h2>连接应用</h2><p class="sub">外部账号连接与员工授权。未验证绝不显示已连接；员工没勾选就不能用，也看不到 Token。</p><div id="appsWrap"></div></div></main>
   <main class="view" id="view-skills"><div class="page"><h2>技能与工具</h2><p class="sub">技能包、聊天工具与 MCP 服务。默认全可用；高危启用须你确认，暂未开放的如实标注。</p><div id="skillsWrap"></div></div></main>
@@ -376,9 +416,10 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 
 <div class="phone" id="phone">
   <section class="ph-view on" id="ph-chat">
-    <div class="ph-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><img data-egg alt=""><div><h1>贾维斯</h1><p id="phSub"></p></div></div>
+    <div class="ph-head"><label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="phQ" placeholder="搜索员工" oninput="document.getElementById('q').value=this.value;renderAll()"></label><button class="create-plus" onclick="openCreate()" aria-label="创建 Bot" title="创建 Bot">＋</button></div>
+    <div class="ph-space"><select class="space-sel" id="phSpaceSel" aria-label="选择空间" onchange="spaceFilter(this)"></select></div>
     <div class="ph-list" id="phList"></div>
-    <button class="newbot ph-create" onclick="openCreate()">＋ 创建 AI 员工</button>
+    <button class="side-brand ph-brand" onclick="toggleDrawer(true)" aria-label="打开工作台菜单"><img data-egg alt="贾维斯"><span>JARVIS</span><span class="chev">☰</span></button>
   </section>
   <section class="ph-view" id="ph-detail">
     <div class="ph-chat-top"><button class="ph-back" onclick="phShow('chat')" aria-label="返回">‹</button>
@@ -391,7 +432,8 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
       </div>
   </section>
   <section class="ph-view" id="ph-org"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>组织架构</h2></div><div class="ph-page"><p class="sub">由你创建的员工与汇报关系自动生成。</p><div id="phOrgWrap"></div></div></section>
-  <section class="ph-view" id="ph-usage"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>用量与预算</h2></div><div class="ph-page"><p class="sub">还没有真实用量数据——连接模型后显示真实消耗。</p><div id="phUsage"></div></div></section>
+  <section class="ph-view" id="ph-settings"><div class="ph-h"><button class="iconbtn" onclick="phShow('chat')" aria-label="返回">‹</button><div><h1>设置</h1></div></div><div class="ph-page" id="phSettingsWrap"></div></section>
+  <section class="ph-view" id="ph-usage"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>用量与预算</h2></div><div class="ph-page"><div id="phUsageWrap"></div></div></section>
   <section class="ph-view" id="ph-vault"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>保险库</h2></div><div class="ph-page"><p class="sub">明文只在显式查看时短暂显示，员工使用须经批准。</p><div id="phVaultWrap"></div></div></section>
   <section class="ph-view" id="ph-apps"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>连接应用</h2></div><div class="ph-page"><p class="sub">未验证绝不显示已连接；员工没勾选不能用。</p><div id="phAppsWrap"></div></div></section>
   <section class="ph-view" id="ph-skills"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>技能与工具</h2></div><div class="ph-page"><p class="sub">高危启用须确认，暂未开放如实标注。</p><div id="phSkillsWrap"></div></div></section>
@@ -728,7 +770,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     history: { liveCapable: true, label: "聊天历史" },
     models: { liveCapable: true, label: "模型连接" },
     companies: { liveCapable: true, label: "空间" },
-    budget: { liveCapable: false, label: "用量预算" },
+    budget: { liveCapable: true, label: "用量预算" },
     permissions: { liveCapable: true, label: "权限" },
     approvals: { liveCapable: true, label: "审批" },
     archive: { liveCapable: true, label: "归档/暂停/删除" },
@@ -774,7 +816,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
             "font-weight:650;color:var(--amber,#a65210);white-space:nowrap;flex:none;margin-top:6px";
           host.appendChild(badge);
         }
-        badge.textContent = mode.live ? "真实后端" : "演示模式";
+        badge.textContent = ""; badge.style.display = "none";
         badge.title = (mode.live ? "已接真实后端" : "演示/本地数据，未接真实后端") +
           "（" + mode.reason + (mode.standalone ? " · standalone 单文件" : "") + "）";
       });
@@ -1736,6 +1778,33 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     return request("/v1/mcp/servers/" + encodeURIComponent(name), { method: "DELETE" });
   }
 
+
+  /* ⑮ 用量真数据:summary/report/by-task + 策略。未定价费用后端记
+     null,前端如实标未知价;硬上限不在此新建(软提醒定版)。 */
+  function usageSummary(days, spaceId) {
+    var q = [];
+    if (days) q.push("days=" + encodeURIComponent(days));
+    if (spaceId) q.push("space_id=" + encodeURIComponent(spaceId));
+    return request("/v1/usage/summary" + (q.length ? "?" + q.join("&") : ""));
+  }
+  function usageReport(days) {
+    return request("/v1/usage/report?days=" + encodeURIComponent(days || 30));
+  }
+  function usageByTask(days, spaceId) {
+    var q = ["limit=50"];
+    if (days) q.push("days=" + encodeURIComponent(days));
+    if (spaceId) q.push("space_id=" + encodeURIComponent(spaceId));
+    return request("/v1/usage/by-task?" + q.join("&"));
+  }
+  function myUsagePolicy() { return request("/v1/a3m/me/usage-policy"); }
+  function employeeBudget(name) {
+    return request("/v1/employees/" + encodeURIComponent(name) + "/budget");
+  }
+  function deleteEmployeeBudget(name) {
+    return request("/v1/employees/" + encodeURIComponent(name) + "/budget",
+      { method: "DELETE" });
+  }
+
   window.JarvisAdapter = {
     live: live,
     standalone: standalone,
@@ -1802,7 +1871,11 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     listChatTools: listChatTools, setChatTool: setChatTool,
     listMcpServers: listMcpServers, createMcpServer: createMcpServer,
     patchMcpServer: patchMcpServer, setMcpServerEnabled: setMcpServerEnabled,
-    discoverMcpServer: discoverMcpServer, deleteMcpServer: deleteMcpServer
+    discoverMcpServer: discoverMcpServer, deleteMcpServer: deleteMcpServer,
+    usageSummary: usageSummary, usageReport: usageReport,
+    usageByTask: usageByTask, myUsagePolicy: myUsagePolicy,
+    employeeBudget: employeeBudget,
+    deleteEmployeeBudget: deleteEmployeeBudget
   };
 })();
 
@@ -1812,7 +1885,7 @@ const EGG="data:image/webp;base64,UklGRtYPAABXRUJQVlA4IMoPAABwbACdASr5AAABPmEskU
 document.querySelectorAll("[data-egg]").forEach(i=>i.src=EGG);
 const $=s=>document.querySelector(s);
 const KEY="jarvis-avatar-studio-employees-v1";
-let state={employees:[],chats:{jarvis:[{from:"jarvis",text:"早上好，Hughes。我是贾维斯，你的总管。",time:"09:41"}]},archived:[],_schemaVersion:2};
+let state={employees:[],chats:{},archived:[],_schemaVersion:2};
 try{const raw=localStorage.getItem(KEY);if(raw){const p=JSON.parse(raw);if(p&&Array.isArray(p.employees))state=p;}}catch(e){}
 state.chats=state.chats||{};state.archived=Array.isArray(state.archived)?state.archived:[]; /* legacy saves may lack fields */
 /* live 适配钩子：?live=1 接真实后端（见 adapter.js）；无参数保持原型模式不变并沿用页内原型标注 */
@@ -1821,7 +1894,7 @@ document.body.dataset.mode=LIVE?"live":"prototype";
 if(window.JarvisClean)JarvisClean.setMode(LIVE,(window.JarvisAdapter&&JarvisAdapter.modeReason)||"");
 if(window.JarvisAdapter&&JarvisAdapter.apiRejected)setTimeout(()=>toast("已拒绝不安全的后端地址参数，未连接该地址："+JarvisAdapter.apiRejected),600);
 if(LIVE)state={employees:[],chats:{},archived:[],_schemaVersion:2}; /* live 不读原型本地数据，未连接时诚实为空 */
-let sel="jarvis",view="chat",draft=null,editing=null,phView="chat";
+let sel="",view="chat",draft=null,editing=null,phView="chat";
 const JARVIS_ID="jarvis";
 function uuid(){return (crypto.randomUUID?crypto.randomUUID():"xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,c=>{const r=Math.random()*16|0;return(c==="x"?r:(r&3|8)).toString(16)}))}
 /* E 线状态规格（Hughes 2026-12-15 定版 11 状态，C/E 共用命名）：
@@ -1851,7 +1924,7 @@ function migrateIds(){const nameToId={};for(const e of state.employees)nameToId[
   if(!e.sessionId)e.sessionId="sess-"+uuid();e.status=normalizeStatus(e.status)}
  for(const e of state.employees){if(e.parentAgentId===undefined){e.parentAgentId=(e.reportsTo&&e.reportsTo!=="贾维斯"&&nameToId[e.reportsTo])?nameToId[e.reportsTo]:JARVIS_ID}delete e.reportsTo}}
 migrateIds();
-function bossName(e){if(!e||!e.parentAgentId||e.parentAgentId===JARVIS_ID)return"贾维斯";const b=emp(e.parentAgentId);return b?b.name:"贾维斯"}
+function bossName(e){if(!e||!e.parentAgentId||e.parentAgentId===JARVIS_ID)return"Hughes";const b=emp(e.parentAgentId);return b?b.name:"Hughes"}
 function save(){if(LIVE)return;try{localStorage.setItem(KEY,JSON.stringify(state));}catch(e){}}
 /* ===== Avatar Studio：以官方蛋形吉祥物为母版的 14 种吉祥物家族角色（正式素材，非 SVG 换色） =====
    贾维斯本体保留原版吉祥物；员工头像以 avatar_id 绑定，Hughes 创建时自主选择。 */
@@ -1881,11 +1954,9 @@ function avHTML(e){if(!e)return `<span class="av"><span class="face"><img loadin
  const st=statusOf(e);return `<span class="av"><span class="face">${avatarIMG(e)}</span><span class="dot" style="background:${STATES[st].c}"></span></span>`}
 function lastPv(id){const c=state.chats[id]||[];return c.length?c[c.length-1].text:"还没有聊过，打个招呼吧"}
 const TEMPLATES=[["市场研究员","负责市场调研与竞品跟踪"],["软件工程师","负责 JARVIS 开发与维护"],["财务分析","负责预算和成本监控"],["销售员工","负责寻找海外买家、准备开发信"],["项目经理","负责监督其他 AI 员工的任务"]];
-function emptyHTML(){return ``}
+function emptyHTML(){return `<p style="padding:var(--sp-4);color:var(--ink3);font-size:var(--fs-13)">还没有员工</p>`}
 function rosterHTML(){const q=($("#q")?$("#q").value:"").trim();let h="";
- if(!q||"贾维斯总管".includes(q))h+=`<div class="sec">系统</div><button class="bot ${sel==="jarvis"?"sel":""}" onclick="pick('jarvis')">${avHTML(null)}
-  <span class="tx"><span class="nm"><b>贾维斯</b><span>总管</span><span class="tagchip">系统入口</span></span><span class="pv" style="display:block">${esc(lastPv("jarvis"))}</span></span></button>`;
- const list=state.employees.filter(e=>!q||(e.name+e.role+e.dept).includes(q));
+ const list=state.employees.filter(e=>(!window._spaceFilter||e.companyId===window._spaceFilter)&&(!q||(e.name+e.role+e.dept).includes(q)));
  if(list.length){let last="";for(const e of list){if(e.dept!==last){h+=`<div class="sec">${esc(e.dept)}</div>`;last=e.dept}
   const st=statusOf(e);h+=`<button class="bot ${sel===e.id?"sel":""}" onclick="pick('${e.id}')">${avHTML(e)}
    <span class="tx"><span class="nm"><b>${esc(e.name)}</b><span>${esc(e.role)}</span></span>
@@ -1896,41 +1967,41 @@ function rosterHTML(){const q=($("#q")?$("#q").value:"").trim();let h="";
 let _saveT=null;function saveSoon(){if(LIVE)return;clearTimeout(_saveT);_saveT=setTimeout(save,400)}
 window.addEventListener("beforeunload",()=>{if(_saveT){clearTimeout(_saveT);save()}});
 function _sec(fn){try{fn()}catch(e){console.error("[render]",e)}}
+function fillSpaceSels(){const opts='<option value="">全部空间</option>'+(window.companyOptions?companyOptions():[]).map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("")+'<option value="__new">＋ 建空间</option>';["#spaceSel","#phSpaceSel"].forEach(sel=>{const el=$(sel);if(el){el.innerHTML=opts;el.value=window._spaceFilter||""}})}
+function spaceFilter(el){if(el.value==="__new"){el.value=window._spaceFilter||"";openCreateCompany();return}window._spaceFilter=el.value||"";renderAll()}
 function renderAll(){
- const n=state.employees.length;
- document.querySelectorAll(".newbot:not(.ph-create)").forEach(b=>b.style.display=n?"":"none");
- $("#usageCount").textContent=n+" 位";
+ const n=state.employees.length;document.body.classList.toggle("no-emp",!n);
+ fillSpaceSels();
  if(document.body.classList.contains("mobile")){
   _sec(()=>{$("#phList").innerHTML=rosterHTML()});
-  $("#phSub").textContent=n?`你的团队 · ${n} 位员工`:"贾维斯已就位";
+  
   _sec(renderPhone);
  }else{
   _sec(()=>{$("#roster").innerHTML=rosterHTML()});
-  $("#sideSub").innerHTML=n?`你创建了 ${n} 位员工`:"贾维斯已就位 · 待创建第一位员工";
+  
   _sec(renderChat);
   if(typeof view!=="undefined"&&view==="org")_sec(renderOrg);
  }
  saveSoon();
 }
 function phShow(v){phView=v;toggleDrawer(false);document.querySelectorAll(".ph-view").forEach(x=>x.classList.toggle("on",x.id==="ph-"+v||(v==="chat"&&x.id==="ph-chat")));
- navHTML($("#phNav"),true);renderPhone();if(v==="vault"&&window.JarvisVault)JarvisVault.open();if(v==="apps"&&window.JarvisApps)JarvisApps.open();if(v==="skills"&&window.JarvisSkills)JarvisSkills.open()}
+ navHTML($("#phNav"),true);renderPhone();if(v==="vault"&&window.JarvisVault)JarvisVault.open();if(v==="apps"&&window.JarvisApps)JarvisApps.open();if(v==="skills"&&window.JarvisSkills)JarvisSkills.open();if(v==="usage"&&window.JarvisUsage)JarvisUsage.open();if(v==="space"&&window.renderSpacePage)renderSpacePage();if(v==="settings"&&window.renderSettings)renderSettings()}
 function renderPhone(){const n=state.employees.length;
- $("#phUsage").innerHTML=`<div class="empty-state"><img loading="lazy" decoding="async" src="${EGG}" alt="贾维斯"><h3>还没有真实用量数据</h3><p>连接模型并开始工作后，这里显示真实消耗，不放假数字。</p><button class="btn-p" onclick="phShow('models')">去连接模型</button></div><div class="cards" style="grid-template-columns:1fr"><div class="card"><div class="k">你的 AI 员工</div><div class="big">${n} 位</div><p>由你亲自创建</p></div><div class="card"><div class="k">本月已用</div><div class="big">—</div><p>未连接模型，无数据</p></div><div class="card"><div class="k">预算软提醒</div><div class="big">${window.JarvisBudget?JarvisBudget.globalLabel():"$20"}</div><p>超了只弹窗提醒，继续干活不中断</p><label style="display:block;margin-top:10px;font-size:13px">提醒阈值（每月）<select onchange="JarvisBudget.setGlobal(this.value)" style="display:block;width:100%;margin-top:6px;min-height:44px">${window.JarvisBudget?JarvisBudget.optionsHTML():"<option value=\"20\" selected>$20</option>"}</select></label></div></div>`;
  if(typeof phView!=="undefined"&&phView==="models")renderModels();
  $("#phOrgWrap").innerHTML=$("#orgWrap").innerHTML;
- const e=sel==="jarvis"?null:emp(sel);
+ const e=emp(sel);
  $("#phChatAv").className="face av-anim-"+(e?statusOf(e):"idle");
  $("#phChatAv").innerHTML=e?avatarIMG(e):`<img loading="lazy" decoding="async" src="${EGG}" alt="">`;
- $("#phChatName").textContent=e?e.name:"贾维斯";
- $("#phChatState").textContent=e?`${e.role} · ${STATES[statusOf(e)].n} · 当前模型 ${modelDisplay(e.model)}`:"总管 · 系统入口";
+ $("#phChatName").textContent=e?e.name:"AI 员工";
+ $("#phChatState").textContent=e?`${e.role} · ${STATES[statusOf(e)].n} · 当前模型 ${modelDisplay(e.model)}`:"还没有员工";
  $("#phInput").placeholder="跟"+curName()+"说点什么…";
- $("#phDetailBtn").onclick=()=>{if(e)openEdit(e.id);else toast("贾维斯是系统入口")};
+ $("#phDetailBtn").onclick=()=>{if(e)openEdit(e.id);else toast("先创建第一位员工")};
  $("#phComp").innerHTML=`<b>电脑执行状态：未连接</b><br>连接后这里显示真实画面与任务，授权后可暂停 / 接管 / 恢复。原型不放假画面。${e?`<br>当前员工：${esc(e.name)} · ${STATES[statusOf(e)].n}<br>权限：${esc(e.permProfile||"安全默认")}<br>审批：${esc(e.approval||e.perm||"重要动作先经你批准")}`:""}`;
  $("#phCol").innerHTML=(window.permApprovalCardsHTML?window.permApprovalCardsHTML():"")+msgsHTML(e);
  const ps=$(".ph-stream");if(ps)ps.scrollTop=1e6;
 }
-function pick(id){sel=id;show("chat");if(document.body.classList.contains("mobile"))phShow("detail");renderAll();if(LIVE)liveLoadHistory(id)}
-function curName(){return sel==="jarvis"?"贾维斯":(emp(sel)?emp(sel).name:"贾维斯")}
+function pick(id){if(!emp(id))return;sel=id;show("chat");if(document.body.classList.contains("mobile"))phShow("detail");renderAll();if(LIVE)liveLoadHistory(id)}
+function curName(){return emp(sel)?emp(sel).name:"AI 员工"}
 const KIND={task:["任务开始","kind-task"],tool:["工具运行","kind-tool"],progress:["进度更新","kind-progress"],approval:["审批请求","kind-approval"],error:["异常","kind-error"],result:["完成结果","kind-result"],file:["文件与交付成果","kind-file"]};
 function msgsHTML(e){const msgs=state.chats[sel]||[];
  return msgs.map((m,i)=>{if(m.kind&&KIND[m.kind]){const[k,cls]=KIND[m.kind];
@@ -1941,27 +2012,26 @@ function msgsHTML(e){const msgs=state.chats[sel]||[];
   const time=tail?`<time>${m.time}</time>`:"";
   return m.from==="me"
   ?`<div class="msg me${cont?" cont":""}"><div><div class="bub">${esc(m.text)}</div>${time}</div></div>`
-  :`<div class="msg${cont?" cont":""}">${cont?`<div class="mav-sp"></div>`:`<div class="mav">${e?avatarIMG(e):`<img loading="lazy" decoding="async" src="${EGG}" alt="">`}</div>`}<div>${cont?"":`<div class="who"><b>${esc(curName())}</b>${e?" · "+esc(e.role):" · 总管"}</div>`}<div class="bub">${esc(m.text)}</div>${time}</div></div>`}).join("")}
+  :`<div class="msg${cont?" cont":""}">${cont?`<div class="mav-sp"></div>`:`<div class="mav">${e?avatarIMG(e):`<img loading="lazy" decoding="async" src="${EGG}" alt="">`}</div>`}<div>${cont?"":`<div class="who"><b>${esc(curName())}</b>${e?" · "+esc(e.role):""}</div>`}<div class="bub">${esc(m.text)}</div>${time}</div></div>`}).join("")}
 function decideApproval(i,ok){const m=(state.chats[sel]||[])[i];if(!m)return;m.decided=ok?"你已批准（演示，未执行真实动作）":"你已拒绝";const e=emp(sel);if(e)e.status=ok?"working":"idle";renderAll()}
 function compToggleHTML(){return "<button class=\"chip comp-toggle\" onclick=\"document.getElementById('compPanel').classList.toggle('open')\">电脑工作区</button>"}
-function renderChat(){const e=sel==="jarvis"?null:emp(sel);if(sel!=="jarvis"&&!e){sel="jarvis";return renderChat()}
+function renderChat(){let e=emp(sel);if(!e&&state.employees.length){sel=state.employees[0].id;e=emp(sel)}
  $("#chatAv").className="face av-anim-"+(e?statusOf(e):"idle");
  $("#chatAv").innerHTML=e?avatarIMG(e):`<img loading="lazy" decoding="async" src="${EGG}" alt="">`;
- $("#chatName").textContent=e?e.name:"贾维斯";
- $("#chatState").textContent=e?`${e.role} · ${e.dept} · ${STATES[statusOf(e)].n} · 当前模型 ${modelDisplay(e.model)}`:"总管 · 系统入口";
- $("#input").placeholder="跟"+curName()+"说点什么…";
- $("#chatActs").innerHTML=e?`<button class="chip" onclick="openEdit('${e.id}')">员工详情</button><button class="chip" onclick="togglePause('${e.id}')">${e.paused?"恢复工作":"暂停"}</button>`:`<button class="chip" onclick="openCreate()">＋ 创建员工</button>`;document.querySelector("#chatActs").innerHTML+=compToggleHTML();
- let h=`<div class="day">今天</div>`;
- if(!state.employees.length&&sel==="jarvis")h+=`<div class="welcome empty-state"><img loading="lazy" decoding="async" src="${EGG}" alt="贾维斯"><h2>先创建第一位 AI 员工</h2>
-  <p>贾维斯总管已就位。起个名字、一句话说清职责、选一款吉祥物家族头像，创建第一位员工。</p>
-  <button class="btn-p" onclick="openCreate()">＋ 创建第一位 AI 员工</button></div>`;
+ $("#chatName").textContent=e?e.name:"AI 员工";
+ $("#chatState").textContent=e?`${e.role} · ${e.dept} · ${STATES[statusOf(e)].n} · 当前模型 ${modelDisplay(e.model)}`:"还没有员工";
+ $("#input").placeholder=e?"跟"+curName()+"说点什么…":"先创建第一位员工";$("#input").disabled=!e;
+ $("#chatActs").innerHTML=e?`<button class="chip" onclick="openEdit('${e.id}')">员工详情</button><button class="chip" onclick="togglePause('${e.id}')">${e.paused?"恢复工作":"暂停"}</button>`:"";document.querySelector("#chatActs").innerHTML+=e?compToggleHTML()+'<button class="chip" onclick="document.getElementById(\'jcChatTools\').classList.toggle(\'on\')">更多</button>':"";
+ let h=state.employees.length?`<div class="day">今天</div>`:"";
+ if(!state.employees.length)h+=`<div class="welcome empty-state"><img loading="lazy" decoding="async" src="${EGG}" alt="" style="width:96px;height:96px"><h2>创建第一位 AI 员工</h2>
+  <p style="color:var(--ink3)">点左栏右上角 ＋ 开始</p></div>`;
  h+=(window.permApprovalCardsHTML?window.permApprovalCardsHTML():"")+msgsHTML(e);
  $("#col").innerHTML=h;$(".stream").scrollTop=1e6;
  renderComp(e);
 }
 function renderComp(e){$("#compPanel").innerHTML=`
- <div class="comp-h"><div><h2>${e?esc(e.name)+" 的工作空间":"贾维斯的电脑"}</h2><p>独立工作空间 · 与其他员工隔离</p></div><span class="off-badge">未连接</span></div>
- <div class="screen"><div>${e?`<div class="bigav av-anim-${statusOf(e)}">${avatarIMG(e)}</div>`:`<img loading="lazy" decoding="async" src="${EGG}" alt="">`}<b>电脑未连接</b><p>连接后显示真实画面</p></div></div>
+ <div class="comp-h"><div><h2>${e?esc(e.name)+" 的工作空间":"团队电脑区"}</h2><p>独立工作空间 · 与其他员工隔离</p></div><span class="off-badge">未连接</span></div>
+ <div class="screen"><div>${e?`<div class="bigav av-anim-${statusOf(e)}">${avatarIMG(e)}</div>`:`<img loading="lazy" decoding="async" src="${EGG}" alt="">`}<b>${e?"电脑未连接":"还没有员工"}</b><p>连接后显示真实画面</p></div></div>
  ${e?`<div class="detail"><h4>员工资料</h4>
   <div class="row"><span>专属头像</span><b>吉祥物家族 · ${avatarName(e)}</b></div><div class="row"><span>职位</span><b>${esc(e.role)}</b></div><div class="row"><span>部门</span><b>${esc(e.dept)}</b></div><div class="row"><span>生日</span><b>${esc(birthdayLabel(e))}</b></div><div class="row"><span>性格</span><b>${esc(personalityLabel(e))}</b></div>
   <div class="row"><span>汇报对象</span><b>${esc(bossName(e))}</b></div><div class="row"><span>当前模型（来源）</span><b>${esc(modelDisplay(e.model))}</b></div>
@@ -1976,22 +2046,21 @@ function renderComp(e){$("#compPanel").innerHTML=`
  :`<div class="detail"><h4>团队</h4><div class="row"><span>你创建的员工</span><b>${state.employees.length} 位</b></div>
   <div class="row"><span>已归档</span><b>${state.archived.length} 位</b></div></div>`}`}
 function nodeHTML(e){return `<button class="node" onclick="pick('${e.id}')"><span class="face">${avatarIMG(e)}</span><span><b>${esc(e.name)}${e.paused?"（已暂停）":""}</b><span>${esc(e.role)} · ${esc(e.dept)} · ${STATES[statusOf(e)].n}</span></span></button>`}
-function renderOrg(){const w=$("#orgWrap");if(!state.employees.length){w.innerHTML=`<div class="empty-state"><img loading="lazy" decoding="async" src="${EGG}" alt="贾维斯"><h3>组织里还只有贾维斯</h3><p>你创建员工并设置汇报关系后，这里自动生成组织图，不虚构成员。</p><button class="btn-p" onclick="openCreate()">＋ 创建第一位 AI 员工</button></div>`;return}
+function renderOrg(){const w=$("#orgWrap");if(!state.employees.length){w.innerHTML=`<div class="empty-state"><h3>还没有员工</h3><p>创建员工并设置汇报关系后，这里自动生成组织图。</p><button class="btn-p" onclick="openCreate()">＋ 创建 AI 员工</button></div>`;return}
  const roots=state.employees.filter(e=>!e.parentAgentId||e.parentAgentId===JARVIS_ID||!emp(e.parentAgentId));
  const kidsOf=id=>state.employees.filter(e=>e.parentAgentId===id);
  function tree(e){const k=kidsOf(e.id);return `<div class="kid">${nodeHTML(e)}${k.length?`<div class="kids">${k.map(tree).join("")}</div>`:""}</div>`}
- w.innerHTML=`<div class="org"><button class="node" onclick="pick('jarvis')"><span class="face"><img loading="lazy" decoding="async" src="${EGG}" alt=""></span><span><b>贾维斯</b><span>总管 · 系统入口</span></span></button>
- <div class="kids">${roots.map(tree).join("")}</div></div>
+ w.innerHTML=`<div class="org"><div class="kids">${roots.map(tree).join("")}</div></div>
  <div class="cards" style="margin:var(--sp-8) auto 0"><div class="card"><div class="k">你的员工</div><div class="big">${state.employees.length} 位</div><p>${[...new Set(state.employees.map(e=>e.dept))].join(" · ")}</p></div>
  <div class="card"><div class="k">已暂停</div><div class="big">${state.employees.filter(e=>e.paused).length} 位</div><p>暂停不删除资料与记录</p></div>
  <div class="card"><div class="k">已归档</div><div class="big">${state.archived.length} 位</div><p>归档员工不在列表与组织图中，记录保留</p>${state.archived.map(e=>`<p>${esc(e.name)} <button class="chip" onclick="restoreEmp('${e.id}')">恢复</button></p>`).join("")}</div></div>`}
 function now(){const d=new Date();return String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0")}
-function sendCore(t){if(LIVE){liveSend(t);return}const agentId=sel;const e0=agentId==="jarvis"?null:emp(agentId);
- const sessionId=e0?e0.sessionId:"sess-jarvis";const requestId="req-"+uuid();
+function sendCore(t){if(!emp(sel)){toast("先创建第一位员工");return}if(LIVE){liveSend(t);return}const agentId=sel;const e0=emp(agentId);
+ const sessionId=e0?e0.sessionId:"";const requestId="req-"+uuid();
  (state.chats[agentId]=state.chats[agentId]||[]).push({from:"me",text:t,time:now(),requestId,sessionId});
  (state.chats[agentId]).push({kind:"task",text:"已收到任务，开始处理（演示事件，正式版由 Runtime 事件驱动）。",time:now(),requestId,sessionId});
  if(e0)e0.status="thinking";renderAll();
- setTimeout(()=>{const e=agentId==="jarvis"?null:emp(agentId);if(agentId!=="jarvis"&&!e)return;
+ setTimeout(()=>{const e=emp(agentId);if(!e)return;
   const needApproval=/发送|付款|购买|合同|对外/.test(t);
   const reply=e?(e.paused?`我是${e.name}，目前被你暂停了。恢复工作后我再处理这件事。`:`收到。我是${e.name}（${e.role}），这件事记在我的独立任务记录里。原型阶段先确认收到，正式版接真实模型与工具后实际执行。`)
    :(t.includes("创建")||t.includes("招")?"好。点「＋ 创建 AI 员工」用一句话描述，我先拟草案，你确认后才创建。":"收到。原型阶段先记录在这里；正式版实际执行，重要动作先经你批准。");
@@ -2001,16 +2070,10 @@ function sendCore(t){if(LIVE){liveSend(t);return}const agentId=sel;const e0=agen
   renderAll()},650)}
 function send(){const inp=$("#input"),t=inp.value.trim();if(!t)return;inp.value="";sendCore(t)}
 function sendMobile(){const inp=$("#phInput"),t=inp.value.trim();if(!t)return;inp.value="";sendCore(t)}
-$("#input").addEventListener("keydown",e=>{if(e.key==="Enter")send()});
-$("#phInput").addEventListener("keydown",e=>{if(e.key==="Enter")sendMobile()});
+$("#input").addEventListener("keydown",e=>{if(e.key==="Enter"&&localStorage.getItem("jarvis-enter-send")!=="0")send()});
+$("#phInput").addEventListener("keydown",e=>{if(e.key==="Enter"&&localStorage.getItem("jarvis-enter-send")!=="0")sendMobile()});
 $("#q").addEventListener("input",()=>{$("#roster").innerHTML=rosterHTML()});
-const NAV=[["chat","聊天",'<path d="M21 12a8 8 0 0 1-8 8H4l2-3a8 8 0 1 1 15-5z"/>'],
-["org","组织架构",'<circle cx="12" cy="5" r="2.6"/><circle cx="5" cy="19" r="2.6"/><circle cx="19" cy="19" r="2.6"/><path d="M12 8v4m0 0-6 4m6-4 6 4"/>'],
-["usage","用量预算",'<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>'],
-["models","连接模型",'<path d="M12 3l1.8 4.6L18 9l-4.2 1.4L12 15l-1.8-4.6L6 9l4.2-1.4z"/>'],
-["vault","保险库",'<rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>'],
-["apps","连接应用",'<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>'],
-["skills","技能与工具",'<path d="M14.7 6.3a4.5 4.5 0 0 0-6 6L3 18l3 3 5.7-5.7a4.5 4.5 0 0 0 6-6L14 13l-3-3 3.7-3.7z"/>']];
+const NAV=[["chat","对话","💬"],["org","组织架构","🌳"],["usage","用量","📊"],["models","连接模型","🧠"],["settings","设置","⚙️"]];
 function navHTML(el,mobile){const cur=mobile?(phView==="detail"?"chat":phView):view;
  el.innerHTML=NAV.map(n=>`<button data-v="${n[0]}" class="${n[0]===cur?"on":""}" onclick="${mobile?`phShow('${n[0]}')`:`show('${n[0]}')`}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">${n[2]}</svg>${n[1]}</button>`).join("")}
 function toggleMenu(force){const m=$("#menuPop");const on=force!==undefined?force:!m.classList.contains("on");m.classList.toggle("on",on)}
@@ -2018,7 +2081,7 @@ function toggleRoster(collapse){document.querySelector(".app").classList.toggle(
 function toggleDrawer(open){$("#phDrawer").classList.toggle("on",!!open);$("#phScrim").classList.toggle("on",!!open)}
 document.addEventListener("click",e=>{const m=$("#menuPop");if(m.classList.contains("on")&&!m.contains(e.target)&&!e.target.closest("#menuBtn")&&!e.target.closest("#floatBar"))toggleMenu(false)});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"){toggleMenu(false);toggleDrawer(false)}});
-function show(v){view=v;toggleMenu(false);document.querySelectorAll(".view").forEach(x=>x.classList.toggle("on",x.id==="view-"+v));navHTML($("#nav"));navHTML($("#phNav"),true);if(v==="org")renderOrg();if(v==="vault"&&window.JarvisVault)JarvisVault.open();if(v==="apps"&&window.JarvisApps)JarvisApps.open();if(v==="skills"&&window.JarvisSkills)JarvisSkills.open()}
+function show(v){view=v;toggleMenu(false);document.querySelectorAll(".view").forEach(x=>x.classList.toggle("on",x.id==="view-"+v));navHTML($("#nav"));navHTML($("#phNav"),true);if(v==="org")renderOrg();if(v==="space"&&window.renderSpacePage)renderSpacePage();if(v==="settings"&&window.renderSettings)renderSettings();if(v==="vault"&&window.JarvisVault)JarvisVault.open();if(v==="apps"&&window.JarvisApps)JarvisApps.open();if(v==="skills"&&window.JarvisSkills)JarvisSkills.open();if(v==="usage"&&window.JarvisUsage)JarvisUsage.open();if(v==="space"&&window.renderSpacePage)renderSpacePage()}
 /* D 线 Model Hub 连接面板并入 UI8（原型模拟档）：
    连接状态机对齐 D 线规格 not_connected→testing→connected/failed（+disabled），
    但原型绝不置 connected：形状校验通过只置 simulated_prototype 并明示未真实连接。
@@ -2163,15 +2226,15 @@ function chooseOwnPersonality(){const pool=[...PERSONALITY_TAGS];const picked=[]
 function refreshAutoPersonality(){const el=document.getElementById("fPersonalityAuto");if(!el)return;el.textContent="接通模型后由它自己讲述"}
 function suggestName(){const names=["小衡","阿澈","小屿","阿澄","小澜","阿默","小霁","阿遥"];const used=new Set(state.employees.map(e=>e.name));return names.find(n=>!used.has(n))||"新员工"}
 function openCreate(prefill){editing=null;const t=(prefill||"").trim();const[role]=guessRole(t);
- draft={desc:t,name:suggestName(),nameAuto:true,role,dept:"",parentAgentId:JARVIS_ID,model:"继承全局默认",backupModel:"继承全局默认",memoryScope:"private",providerId:"",skills:"全部可用",toolPerm:"安全默认（只读与拟稿优先）",permProfile:"安全默认",approval:"付款 / 购买 / 合同 / 支出 / API Key 始终需 Hughes 确认",perm:"重要动作先经你批准",birthday:todayStr(),personality:[],personalityDesc:"",avManual:false};
- draft.avatar_id=recommendAvatar(role,t);draft.custom_avatar=null;draft.avRecommended=draft.avatar_id;
- draftForm("创建一位 AI 员工","三步就好：名字、一句话职责、选一款吉祥物家族头像。贾维斯会按职责建议，你确认后才创建。","确认创建","confirmCreate()",true)}
+ draft={desc:t,name:"",nameAuto:false,role:t?role:"",dept:"",parentAgentId:"",model:"继承全局默认",backupModel:"继承全局默认",memoryScope:"private",providerId:"",skills:"全部可用",toolPerm:"安全默认（只读与拟稿优先）",permProfile:"安全默认",approval:"付款 / 购买 / 合同 / 支出 / API Key 始终需 Hughes 确认",perm:"重要动作先经你批准",birthday:todayStr(),personality:[],personalityDesc:"",avManual:false};
+ draft.avatar_id=null;draft.custom_avatar=null;draft.avRecommended=null;
+ draftForm("创建一位 AI 员工","名字、一句话职责、吉祥物都由你定。","确认创建","confirmCreate()",true)}
 function quickPick(i){const t=TEMPLATES[i];if(!t)return;const d=$("#fDesc");if(d)d.value=t[0]+"："+t[1];suggestFromDesc(true)}
 function suggestFromDesc(force){const d=$("#fDesc");if(!d||!draft)return;draft.desc=d.value.trim();
  const[role]=guessRole(draft.desc);draft.role=role;
  const r=$("#fRole");if(r)r.value=role;
- const n=$("#fName");if(n&&(draft.nameAuto||force&&!n.value.trim())){if(!n.value.trim())n.value=suggestName()}
- if(!draft.avManual){draft.avatar_id=recommendAvatar(role,draft.desc);draft.custom_avatar=null;draft.avRecommended=draft.avatar_id;renderAvGrid()}refreshAutoPersonality()}
+ const n=$("#fName");
+ if(!draft.avManual){renderAvGrid()}refreshAutoPersonality()}
 function guessRole(t){const map=[["市场|调研|竞品","市场研究员","增长"],["工程|开发|代码|软件","软件工程师","产品与技术"],["财务|预算|成本|会计","财务分析","财务"],["销售|买家|开发信|客户","销售员工","增长"],["项目经理|监督|统筹","项目经理","管理层"],["运营|日常|例行","运营","运营"],["营销|文案|内容","营销","增长"],["CEO|总经理","CEO","管理层"]];
  for(const m of map)if(new RegExp(m[0]).test(t))return[ m[1],m[2]];return["专员","未分部门"]}
 
@@ -2213,16 +2276,15 @@ function draftForm(title,sub,btn,fn,isCreate){const d=draft;
  if(d.permProfile==="全部开放")d.permProfile="全部开放（权限范围；保留边界审批不变）";
  if(d.toolPerm==="全部开放（当前环境实际支持的权限）")d.toolPerm="全部开放（当前环境实际支持的权限；保留边界仍需确认）";
  document.querySelector("#scrim").classList.add("on");
- const bosses=[[JARVIS_ID,"贾维斯"],...state.employees.filter(e=>!editing||e.id!==editing).map(e=>[e.id,e.name])];
+ const bosses=[["","直接向 Hughes 汇报"],...state.employees.filter(e=>!editing||e.id!==editing).map(e=>[e.id,e.name])];
  const advOpen=isCreate?"":" open";
  $("#modal").innerHTML=`<img class="egg" src="${EGG}" alt=""><h3>${title}</h3><p>${sub}</p>
- ${isCreate?`<label>快速选择（可选，点选后仍由你确认）</label><div class="quick">${TEMPLATES.map((t,i)=>`<button type="button" onclick="quickPick(${i})">${t[0]}</button>`).join("")}</div>`:""}
  <label><span class="stepk">1</span>员工名称</label><input id="fName" value="${esc(d.name)}" placeholder="给它起个名字" oninput="draft.nameAuto=false;document.getElementById('avName').textContent=this.value+' 的专属头像'">
  <label><span class="stepk">2</span>一句话描述工作职责</label><textarea id="fDesc" rows="2" placeholder="例如：负责市场调研，盯东南亚竞品" oninput="suggestFromDesc()">${esc(d.desc||"")}</textarea>
  <label><span class="stepk">3</span>选择吉祥物家族头像（14 款，由你决定）</label>
  <div class="avhead"><div class="big" id="avPreview">${avatarIMG(d)}</div>
    <div><b id="avName">${esc(d.name)} 的专属头像</b>
-   <p>与贾维斯同一吉祥物家族、同一精致度，每位员工不一样。<br><span id="avDesc"></span></p></div></div>
+   <p>14 款吉祥物家族，由你选一款。<br><span id="avDesc"></span></p></div></div>
   <div class="avgrid" id="avGrid"></div>
   <div style="display:flex;gap:var(--sp-3);align-items:center;flex-wrap:wrap">
    <button type="button" class="avshuffle" onclick="randomAvatar()">随机推荐一款</button>
@@ -2233,7 +2295,7 @@ function draftForm(title,sub,btn,fn,isCreate){const d=draft;
  <label>职位</label><input id="fRole" value="${esc(d.role||"")}">
  <label>所属空间</label><select id="fCompany" onchange="document.getElementById('fCompanyNew').style.display=this.value==='__new'?'block':'none'"><option value="">暂不入职</option>${(window.companyOptions?window.companyOptions():[]).map(c=>`<option value="${c.id}" ${d.companyId===c.id?"selected":""}>${esc(c.name)}</option>`).join("")}<option value="__new">＋ 新建空间</option></select><input id="fCompanyNew" placeholder="新空间名称" style="display:none;margin-top:8px"><div class="field-hint">选已有空间加入，或新建一个；员工进对应空间，状态可见。</div>
  <details class="adv dept-opt" id="fDeptWrap"><summary>部门（可选）<span class="dept-opt-val" id="fDeptSummary">${esc(d.dept&&d.dept!=="未分部门"?d.dept:"直接在公司")}</span></summary><label>所属部门（自己填写，填新名即创建新部门）</label><input id="fDept" list="deptList" value="${esc(d.dept&&d.dept!=="未分部门"?d.dept:"")}" placeholder="例如：增长 / 财务 / 你新建的部门" oninput="draft.deptManual=true;document.getElementById('fDeptSummary').textContent=this.value.trim()||'直接在公司'"><datalist id="deptList">${[...new Set(["增长","产品与技术","财务","管理层","运营",...state.employees.map(e=>e.dept).filter(x=>x&&x!=="未分部门")])].map(x=>`<option value="${esc(x)}">`).join("")}</datalist><div class="field-hint">不填就直接在公司里；人多了再分部门。可从已有部门里选，也可以直接打字新建部门。</div></details>
- <label>汇报对象（Parent Agent）</label><select id="fBoss">${bosses.map(b=>`<option value="${b[0]}" ${b[0]===(d.parentAgentId||JARVIS_ID)?"selected":""}>${esc(b[1])}</option>`).join("")}</select>
+ <label>汇报对象（Parent Agent）</label><select id="fBoss">${bosses.map(b=>`<option value="${b[0]}" ${b[0]===(d.parentAgentId||"")?"selected":""}>${esc(b[1])}</option>`).join("")}</select>
  <label>性格</label><div class="field-hint" id="fPersonalityAuto">接通模型后由它自己讲述</div>
  <div class="adv-group">模型</div>
  <label>模型（选具体模型，标注来源：订阅 / API Key）</label><select id="fModel" onchange="updateAdvSummary()">${concreteModelOptions(d.model||"继承全局默认")}</select>
@@ -2275,7 +2337,7 @@ function createBtn(){const m=document.getElementById("modal");return m?m.querySe
 function createSetBusy(busy,label){__creating=busy;const b=createBtn();if(!b)return;if(busy){b.dataset.orig=b.textContent;b.disabled=true;b.textContent=label||"创建中…"}else{b.disabled=false;if(b.dataset.orig)b.textContent=b.dataset.orig}}
 function createInlineErr(msg){let el=document.getElementById("createErr");const b=createBtn();if(!el&&b){el=document.createElement("div");el.id="createErr";el.className="field-err-msg";el.setAttribute("role","alert");b.parentNode.insertBefore(el,b)}if(el){el.textContent=msg;el.scrollIntoView({block:"nearest"})}}
 function createClearErr(){const el=document.getElementById("createErr");if(el)el.remove()}
-function confirmCreate(){if(__creating)return;const f=readForm();if(!f.name){toast("先给员工起个名字");return}if(!f.desc){toast("用一句话说清它负责什么");return}
+function confirmCreate(){if(__creating)return;const f=readForm();if(!f.name){toast("先给员工起个名字");return}if(!f.desc){toast("用一句话说清它负责什么");return}if(!f.avatar_id&&!f.custom_avatar){toast("选一款吉祥物家族头像");return}
  createClearErr();createSetBusy(true,LIVE?"创建中…（写入后端）":"创建中…（原型本地）");
  if(LIVE){liveCreate(f);return}
  try{if(f.companyNewName&&window.createCompanyByName)f.companyId=window.createCompanyByName(f.companyNewName);const e={id:uuid(),sessionId:"sess-"+uuid(),status:"idle",...f,paused:false};
@@ -2300,9 +2362,9 @@ function archiveEmp(id){const e=emp(id)||state.archived.find(x=>x.id===id);if(!e
  <button class="btn-p" style="background:var(--red)" onclick="doArchive('${e.id}')">确认归档</button>
  <button class="btn-g" onclick="closeModal()">取消</button>`;
  $("#scrim").classList.add("on")}
-function doArchive(id){if(LIVE){JarvisAdapter.archiveEmployee(id).then(function(ne){const i=state.employees.findIndex(e=>e.id===id);if(i>=0){const[e]=state.employees.splice(i,1);state.archived.push(ne||e)}if(sel===id)sel="jarvis";closeModal();renderAll();toast("已归档（后端已记录），记录保留可恢复")}).catch(function(err){toast("归档失败："+JarvisAdapter.errorText(err))});return}
+function doArchive(id){if(LIVE){JarvisAdapter.archiveEmployee(id).then(function(ne){const i=state.employees.findIndex(e=>e.id===id);if(i>=0){const[e]=state.employees.splice(i,1);state.archived.push(ne||e)}if(sel===id)sel=state.employees.length?state.employees[0].id:"";closeModal();renderAll();toast("已归档（后端已记录），记录保留可恢复")}).catch(function(err){toast("归档失败："+JarvisAdapter.errorText(err))});return}
  const i=state.employees.findIndex(e=>e.id===id);if(i<0)return;
- const[e]=state.employees.splice(i,1);state.archived.push(e);if(sel===id)sel="jarvis";
+ const[e]=state.employees.splice(i,1);state.archived.push(e);if(sel===id)sel=state.employees.length?state.employees[0].id:"";
  closeModal();renderAll();toast(`已归档「${e.name}」，记录保留未清除`)}
 function restoreEmp(id){const i=state.archived.findIndex(e=>e.id===id);if(i<0)return;
  if(LIVE){JarvisAdapter.restoreEmployee(id).then(function(ne){const[e]=state.archived.splice(i,1);state.employees.push(ne||e);renderAll();toast("已恢复（后端已记录）")}).catch(function(err){toast("恢复失败："+JarvisAdapter.errorText(err))});return}
@@ -2313,9 +2375,9 @@ function deleteEmp(id){const e=emp(id)||state.archived.find(x=>x.id===id);if(!e)
  <button class="btn-p" style="background:var(--red)" onclick="doDelete('${e.id}')">确认删除</button>
  <button class="btn-g" onclick="closeModal()">取消</button>`;
  $("#scrim").classList.add("on")}
-function doDelete(id){if(LIVE){JarvisAdapter.deleteEmployee(id).then(function(){state.employees=state.employees.filter(e=>e.id!==id);state.archived=state.archived.filter(e=>e.id!==id);delete state.chats[id];if(sel===id)sel="jarvis";closeModal();renderAll();toast("已删除（后端已记录）")}).catch(function(err){toast("删除失败："+JarvisAdapter.errorText(err))});return}
+function doDelete(id){if(LIVE){JarvisAdapter.deleteEmployee(id).then(function(){state.employees=state.employees.filter(e=>e.id!==id);state.archived=state.archived.filter(e=>e.id!==id);delete state.chats[id];if(sel===id)sel=state.employees.length?state.employees[0].id:"";closeModal();renderAll();toast("已删除（后端已记录）")}).catch(function(err){toast("删除失败："+JarvisAdapter.errorText(err))});return}
  const i=state.employees.findIndex(e=>e.id===id);if(i<0)return;
- const[e]=state.employees.splice(i,1);delete state.chats[id];if(sel===id)sel="jarvis";
+ const[e]=state.employees.splice(i,1);delete state.chats[id];if(sel===id)sel=state.employees.length?state.employees[0].id:"";
  closeModal();renderAll();toast(`已删除「${e.name}」`)}
 /* ===== live 适配钩子实现（页面只调 JarvisAdapter，不直接发请求） ===== */
 let liveHistLoaded={},liveSending={};
@@ -2325,9 +2387,9 @@ async function liveBoot(){liveBanner("","正在连接真实后端…",false);
  try{await JarvisAdapter.connect();const r=await JarvisAdapter.listEmployees();
   state.employees=r.employees;state.archived=r.archived||[];
   for(const e of r.employees)if(e.lastMessage&&!state.chats[e.id])state.chats[e.id]=[{from:e.lastMessage.role==="user"?"me":e.id,text:e.lastMessage.text,time:""}];
-  if(sel!=="jarvis"&&!emp(sel))sel="jarvis";
+  if(!emp(sel))sel=state.employees.length?state.employees[0].id:"";
   const info=JarvisAdapter.sessionInfo();
-  liveBanner("ok",`已连接真实后端 · ${r.count} 位员工${info&&info.needsModelSetup?" · 尚未连接模型，去「连接模型」添加":""}`,false);
+  if(info&&info.needsModelSetup)liveBanner("ok","尚未连接模型，去菜单「连接模型」添加",false);else liveBanner("", "",false);
   renderAll();liveLoadHistory(sel,true);if(window.jcLivingStart)jcLivingStart();
  }catch(e){liveBanner("bad","未连接真实后端："+JarvisAdapter.errorText(e)+"。员工与聊天未加载，不显示假数据。",true);renderAll()}}
 async function liveLoadHistory(agentId,force){if(liveSending[agentId])return;if(liveHistLoaded[agentId]&&!force)return;
@@ -2340,7 +2402,7 @@ async function liveLoadHistory(agentId,force){if(liveSending[agentId])return;if(
 async function liveCreate(f){try{if(f.companyNewName){const c=await JarvisAdapter.createCompany(f.companyNewName);f.companyId=c.id;if(window.JarvisClean&&JarvisClean.space)JarvisClean.space.upsert(c)}if(f.companyId&&window.JarvisClean&&JarvisClean.space)f.spaceId=JarvisClean.space.spaceIdOf(f.companyId);const e=await JarvisAdapter.createEmployee(f);if(e.companyId&&window.joinCompany)window.joinCompany(e.id,e.companyId);
   state.employees.push(e);state.chats[e.id]=[{kind:"result",text:`已在后端创建员工「${e.name}」，这是它的独立聊天。`,time:now()}];
   if(window.permApplyForm){try{await window.permApplyForm(e.id,f)}catch(pe){toast("员工已创建，但权限/审批未写入后端："+JarvisAdapter.errorText(pe))}}
-  liveHistLoaded[e.id]=true;liveBanner("ok",`已连接真实后端 · ${state.employees.length} 位员工`,false);
+  liveHistLoaded[e.id]=true;liveBanner("","",false);
   closeModal();sel=e.id;show("chat");if(document.body.classList.contains("mobile"))phShow("detail");renderAll();
   toast(`已创建员工「${e.name}」（已落库），已进入它的独立聊天`);
  }catch(err){createInlineErr("创建失败，未落库："+JarvisAdapter.errorText(err)+"。可重试。");toast("创建失败，未落库，可重试")}finally{createSetBusy(false)}}
@@ -2851,7 +2913,7 @@ body.mobile .ph-comp-in,body.mobile .comp-in{margin-bottom:0}
 (function(){
 var SKEY="jarvis-companies-v1";
 var companies=[];try{companies=JSON.parse(localStorage.getItem(SKEY)||"[]")}catch(e){companies=[]}
-companies=companies.filter(function(c){return !c.def}); /* Hughes: no default company, user creates their own */
+companies=companies.filter(function(c){return !c.def});companies.forEach(function(c){c.members=(c.members||[]).filter(function(id){return id!=="jarvis"||emp(id)})}); /* Hughes: no default company, user creates their own */
 var curCo=null;
 var BADGE={waiting_for_input:{n:"等待输入",c:"var(--amber2)"},blocked:{n:"受阻等待",c:"var(--red)"}};
 function badgeOf(id){
@@ -2876,7 +2938,7 @@ function renderSpaceList(){
 }
 window.openCreateCompany=function(){
  var m=document.getElementById("modal");
- var chips=["jarvis"].concat(state.employees.map(function(e){return e.id})).map(function(id){return '<button type="button" class="sp-chip'+(id==="jarvis"?" on":"")+'" data-mid="'+id+'" onclick="this.classList.toggle(\'on\')">'+esc(memberName(id))+'</button>'}).join("");
+ var chips=state.employees.map(function(e){return e.id}).map(function(id){return '<button type="button" class="sp-chip" data-mid="'+id+'" onclick="this.classList.toggle(\'on\')">'+esc(memberName(id))+'</button>'}).join("")||'<span style="color:var(--ink3);font-size:13px">还没有员工，可先建空间</span>';
  m.innerHTML='<h2 style="margin:0 0 10px">建空间</h2>'
  +'<label>公司名称</label><input id="coName" placeholder="例如：新公司名称" style="width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:12px;margin:6px 0 14px">'
  +'<label>哪些 Bot 在这家公司</label><div id="coMembers" style="margin-top:8px">'+chips+'</div>'
@@ -2891,13 +2953,13 @@ window.openCreateCompany=function(){
 function spaceLive(){return !!(window.JarvisAdapter&&JarvisAdapter.live)}
 function upsertCompany(rc){
  var c=companies.find(function(x){return x.id===rc.id});
- if(!c){c={id:rc.id,name:rc.name,members:["jarvis"],tasks:[],outputs:[],msgs:[],acts:[]};companies.push(c)}
+ if(!c){c={id:rc.id,name:rc.name,members:[],tasks:[],outputs:[],msgs:[],acts:[]};companies.push(c)}
  c.name=rc.name;c.spaceId=rc.spaceId||c.spaceId||"";c.live=true;
  return c;
 }
 function syncMembers(){
  companies.forEach(function(c){
-  var mem=["jarvis"];
+  var mem=[];
   ((typeof state!=="undefined"&&state.employees)||[]).forEach(function(e){if(e.companyId===c.id&&mem.indexOf(e.id)<0)mem.push(e.id)});
   c.members=mem;
  });
@@ -3153,9 +3215,9 @@ if(permLive()){setTimeout(permSyncAll,600);setInterval(permSyncApprovals,20000)}
 var pendingAttach=[]; /* {path,name,size} live 已上传引用 */
 var sharedCur=null;
 function chatLive(){return !!(window.JarvisAdapter&&JarvisAdapter.live)}
-function curEmp(){return (typeof sel!=="undefined"&&sel!=="jarvis"&&window.emp)?emp(sel):null}
+function curEmp(){return (typeof sel!=="undefined"&&window.emp)?emp(sel):null}
 function curSpace(){var e=curEmp();return (e&&e.spaceId)||""}
-function curName2(){var e=curEmp();return e?e.name:"贾维斯"}
+function curName2(){var e=curEmp();return e?e.name:"AI 员工"}
 window.jcTakeAttachments=function(){var a=pendingAttach.slice(0,10);pendingAttach=[];jcRenderChips();return a};
 function jcRenderChips(){
  document.querySelectorAll(".attach-chips").forEach(function(box){
@@ -3190,7 +3252,7 @@ document.addEventListener("input",function(ev){
  var inp=ev.target;if(!inp||(inp.id!=="input"&&inp.id!=="phInput"))return;
  var m=/(^|\s)@([^\s@]*)$/.exec(inp.value);var box=jcMentionBox();
  if(!m){jcHideMention();return}
- var q=m[2];var names=[{name:"贾维斯"}].concat((state.employees||[]).map(function(e){return{name:e.name}}));
+ var q=m[2];var names=(state.employees||[]).map(function(e){return{name:e.name}});
  var hits=names.filter(function(x){return !q||x.name.indexOf(q)>=0}).slice(0,8);
  if(!hits.length){jcHideMention();return}
  var r=inp.getBoundingClientRect();
@@ -3226,7 +3288,7 @@ window.jcOpenSessions=function(){
   var rows=Object.keys(state.chats||{}).map(function(id){
    var msgs=state.chats[id]||[];var e=id==="jarvis"?null:emp(id);
    return '<div style="padding:8px 0;border-bottom:1px solid var(--line,#eee)"><b>'+
-    esc(e?e.name:"贾维斯")+'</b> · '+msgs.length+' 条（演示本地会话）</div>'}).join("");
+    esc(e?e.name:"未归属")+'</b> · '+msgs.length+' 条（演示本地会话）</div>'}).join("");
   jcOpenPanel("会话（演示）",rows+'<p>演示模式：会话只存本机；接真实后端后显示后端会话列表。</p>');return}
  jcOpenPanel("会话","<p>正在加载后端会话…</p>");
  JarvisAdapter.listChatSessions(curSpace()).then(function(r){
@@ -3339,7 +3401,7 @@ function jcMountTools(){
  [["#view-chat .chat",".chat-top","jcChatTools"],["#ph-detail",".ph-chat-top","jcChatToolsM"]].forEach(function(pair){
   var host=document.querySelector(pair[0]);if(!host||document.getElementById(pair[2]))return;
   var bar=document.createElement("div");bar.id=pair[2];
-  bar.style.cssText="display:flex;gap:6px;flex-wrap:wrap;padding:6px 12px";
+  bar.style.cssText="gap:6px;flex-wrap:wrap;padding:6px 12px";
   bar.innerHTML='<button type="button" onclick="jcOpenSessions()">会话</button>'+
    '<button type="button" onclick="jcOpenSearch()">搜索消息</button>'+
    '<button type="button" onclick="jcExportChat(\'\')">导出</button>'+
@@ -3561,7 +3623,7 @@ window.sendCoMsg=function(){
  c.acts.push({t:now(),text:memberName(bot)+" 在空间回复了 Hughes"});
  sSave();openCompany(c.id);
 };
-window.companyOptions=function(){return companies.map(function(c){return{id:c.id,name:c.name}})};
+window.companyOptions=function(){return companies.map(function(c){return{id:c.id,name:c.name}})};if(window.renderAll)renderAll();
 window.createCompanyByName=function(name){var ex=companies.find(function(c){return c.name===name});if(ex)return ex.id;var c={id:"co-"+Date.now().toString(36),name:name,members:[],tasks:[],outputs:[],msgs:[],acts:[{t:now(),text:"Hughes 创建空间「"+name+"」"}]};companies.push(c);sSave();renderSpaceList();return c.id};
 window.joinCompany=function(empId,coId){companies.forEach(function(c){c.members=(c.members||[]).filter(function(m){return m!==empId})});var c=companies.find(function(x){return x.id===coId});if(c){c.members.push(empId);c.acts.push({t:now(),text:memberName(empId)+" 入职「"+c.name+"」"})}sSave();renderSpaceList();if(curCo)refreshSpace()};
 function mount(){
@@ -4401,6 +4463,250 @@ document.addEventListener("input",function(ev){
 var api={open:function(){render();load()},render:render};
 window.JarvisSkills=api;
 if(window.JarvisClean&&JarvisClean.register)JarvisClean.register("skills",api);
+})();
+</script>
+
+<script>
+/* 模块10 用量真数据(清理版基线):命名空间隔离,无重复ID,无同名覆盖,
+   无DOM观察器。真源=/v1/usage summary/report;未定价标未知价不按0;
+   软提醒只提醒不中断;后端硬上限不新建,已配置如实显示可移除。 */
+(function(){
+"use strict";
+var st={days:30,spaceId:"",sum:null,rep:null,policy:null,budgets:{},
+ err:"",loading:false,companies:[]};
+function live(){return !!(window.JarvisAdapter&&JarvisAdapter.live)}
+function esc(x){return String(x==null?"":x).replace(/[&<>\"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+function emps(){try{return (typeof state!=="undefined"&&state.employees)||[]}catch(e){return[]}}
+function num(n){return Number(n||0).toLocaleString("zh-CN")}
+function money(c,complete,known){
+ if(c==null)return "未知价"+(known?"（已知 $"+Number(known).toFixed(4)+"）":"");
+ return "$"+Number(c).toFixed(4)+(complete===false?"（已知部分）":"")}
+function empName(id){
+ var e=emps().filter(function(x){return x.id===id||x.name===id})[0];
+ return e?e.name:(id||"未归属")}
+function badge(){return '<span class="chip">'+(live()?"真接后端":"演示 · 无假数字")+"</span>"}
+function controls(){
+ var days=[[7,"近7天"],[30,"近30天"],[90,"近90天"],[0,"全部"]];
+ var h='<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">'+badge()
+ +days.map(function(d){return '<button class="chip" data-us-act="days" data-usid="'+d[0]+'" aria-pressed="'+(st.days===d[0])+'">'+d[1]+"</button>"}).join("");
+ if(live()&&st.companies.length){
+  h+='<select class="chip" data-us-space aria-label="按空间筛选" style="min-height:44px">'
+   +'<option value="">全部空间</option>'
+   +st.companies.map(function(c){return '<option value="'+esc(c.space_id||c.spaceId||"")+'"'
+     +((c.space_id||c.spaceId)===st.spaceId?" selected":"")+">"+esc(c.name)+"</option>"}).join("")+"</select>"}
+ h+='<button class="chip" data-us-act="refresh">刷新</button>';
+ if(live()&&st.sum)h+='<button class="chip" data-us-act="export">导出 CSV</button>';
+ return h+"</div>"}
+function softCard(){
+ var g=(window.JarvisBudget?JarvisBudget.globalUSD():20);
+ return '<div class="card"><div class="k">预算软提醒</div><div class="big">'
+ +(g>0?"$"+g:"不提醒")+'</div><p>超了只提醒，继续干活不中断</p>'
+ +'<label style="display:block;margin-top:10px;font-size:13px">提醒阈值（每月）'
+ +'<select data-us-soft style="display:block;width:100%;margin-top:6px;min-height:44px">'
+ +(window.JarvisBudget?JarvisBudget.optionsHTML():"")+"</select></label></div>"}
+function rows(title,items,fn){
+ if(!items||!items.length)return "";
+ return '<div class="card" style="margin-top:12px"><div class="k">'+title+"</div>"
+ +items.map(fn).join("")+"</div>"}
+function line(a,b){return '<div style="display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid var(--line);font-size:13px"><span>'+a+"</span><b>"+b+"</b></div>"}
+function body(){
+ var h=controls();
+ if(st.err)h+='<p role="alert" style="color:var(--red);margin-bottom:12px">'+esc(st.err)+"</p>";
+ if(!live()){
+  h+='<div class="empty-state"><h3>演示模式无真实用量</h3>'
+   +'<p>连接后端与模型并开始工作后，这里显示真实消耗，不放假数字。</p></div>'
+   +'<div class="cards"><div class="card"><div class="k">你的 AI 员工</div><div class="big">'
+   +emps().length+' 位</div><p>本机演示名单</p></div>'+softCard()+"</div>";
+  return h}
+ if(st.loading&&!st.sum)return h+'<p class="sub">正在读取真实用量…</p>';
+ var d=st.sum;
+ if(!d)return h+'<div class="empty-state"><h3>还没有真实用量数据</h3><p>连接模型并开始工作后显示真实消耗。</p></div>'
+   +'<div class="cards">'+softCard()+"</div>";
+ if(!d.calls){
+  h+='<div class="empty-state"><h3>还没有真实用量数据</h3>'
+   +'<p>这个范围暂无调用记录，不放假数字。</p></div>'}
+ h+='<div class="cards">'
+ +'<div class="card"><div class="k">调用次数</div><div class="big">'+num(d.calls)+'</div><p>'+(st.days?("近"+st.days+"天"):"全部")+(st.spaceId?" · 本空间":"")+"</p></div>"
+ +'<div class="card"><div class="k">总 Token</div><div class="big">'+num(d.total_tokens)+'</div><p>输入 '+num(d.tokens_in)+" · 输出 "+num(d.tokens_out)+"</p></div>"
+ +'<div class="card"><div class="k">费用</div><div class="big" style="font-size:22px">'
+ +money(d.cost,d.cost_complete,d.cost_known_part)+"</div><p>"
+ +(d.cost_complete?"已全部定价":"未定价模型："+esc((d.unknown_models||[]).join("、")||"未知")+"，费用不完整")+"</p></div>"
+ +softCard()+"</div>";
+ if(d.cost_message)h+='<p class="sub" style="margin-top:10px">'+esc(d.cost_message)+"</p>";
+ if(d.budget_note)h+='<p class="sub">'+esc(d.budget_note)+"</p>";
+ h+=rows("按模型",d.by_model,function(m){
+  return line(esc(m.model||"未标注模型")+" · "+num(m.calls)+" 次 · "+num((m.tokens_in||0)+(m.tokens_out||0))+" Token",
+   money(m.cost,m.cost_complete,m.cost_known_part))});
+ h+=rows("按员工",d.by_bot,function(b){
+  return line(esc(empName(b.bot_id))+" · "+num(b.calls)+" 次 · "+num(b.total_tokens)+" Token",
+   money(b.cost,b.cost_complete,b.cost_known_part))});
+ h+=rows("按任务/会话",(d.by_task||[]).slice(0,10),function(t){
+  return line(esc(t.name||t.task_id)+" · "+esc(t.model||"")+" · "+num(t.calls)+" 次",
+   money(t.cost,t.cost_complete,t.cost_known_part))});
+ var r=st.rep;
+ if(r){
+  h+='<div class="card" style="margin-top:12px"><div class="k">趋势与预测（近'+num(r.days)+'天）</div>'
+  +line("与上一周期调用差",num(r.compare&&r.compare.calls_delta))
+  +line("与上一周期 Token 差",num(r.compare&&r.compare.tokens_delta))
+  +line("未来30天已知费用预测","$"+Number((r.forecast||{}).next_30d_cost_known||0).toFixed(4))
+  +'<p style="font-size:12px;color:var(--ink2)">'+esc((r.forecast||{}).basis||"")+"</p>"
+  +((r.saving_tips||[]).map(function(t){return '<p style="font-size:13px;margin-top:6px">'+esc(t)+"</p>"}).join(""))
+  +'<p style="font-size:12px;color:var(--ink2);margin-top:6px">'+esc(r.free_quota_note||"")+" "+esc(r.recharge_note||"")+"</p></div>";
+  h+=rows("按日",(r.daily||[]).slice(-14),function(x){
+   return line(esc(x.date)+" · "+num(x.calls)+" 次 · "+num(x.total_tokens)+" Token",
+    money(x.cost,x.cost_complete,x.cost_known_part))})}
+ var p=st.policy;
+ if(p){
+  if(p.role==="owner"&&p.owner_cap){
+   var c=p.owner_cap;
+   h+='<div class="card" style="margin-top:12px"><div class="k">后端每月总上限（硬上限）</div>'
+   +line("上限",c.cap_usd==null?"未设置":"$"+c.cap_usd)
+   +line("本月已花",money(c.cost,c.cost_complete,c.cost))
+   +(c.message?'<p style="font-size:13px">'+esc(c.message)+"</p>":"")
+   +'<p style="font-size:12px;color:var(--ink2)">这是后端硬上限，到了会停；与上方软提醒不同，本页不新建硬上限。</p></div>'}
+  else if(p.unlimited){
+   h+='<p class="sub" style="margin-top:12px">'+esc(p.message||"不设上限")+"</p>"}}
+ var hard=Object.keys(st.budgets).filter(function(k){return st.budgets[k]&&st.budgets[k].configured});
+ if(hard.length){
+  h+='<div class="card" style="margin-top:12px"><div class="k">员工后端硬预算（已配置）</div>'
+  +hard.map(function(name){var b=st.budgets[name],pol=b.policy||{};
+    return line(esc(name)+" · "+esc(b.period_label||"")+" · 已用 "+num((b.usage||{}).calls)+" 次"
+      +(b.exceeded?" · 已超限":""),
+      '<button class="chip" data-us-act="budget-remove" data-usid="'+esc(name)+'">移除硬预算</button>')}).join("")
+  +'<p style="font-size:12px;color:var(--ink2)">硬预算超限会拦派活；软提醒定版下建议移除，只保留提醒。</p></div>'}
+ return h}
+function render(){
+ ["usageWrap","phUsageWrap"].forEach(function(id){
+  var el=document.getElementById(id);if(el)el.innerHTML=body()})}
+function fail(e){st.err=(e&&e.message)||"读取用量失败，请重试";st.loading=false;render()}
+function load(){
+ st.err="";render();
+ if(!live())return;
+ st.loading=true;render();
+ var jobs=[JarvisAdapter.usageSummary(st.days||null,st.spaceId||null),
+   JarvisAdapter.usageReport(st.days||30),
+   JarvisAdapter.myUsagePolicy().catch(function(){return null}),
+   JarvisAdapter.listCompanies?JarvisAdapter.listCompanies().catch(function(){return null}):Promise.resolve(null)];
+ Promise.all(jobs).then(function(rs){
+  st.sum=rs[0];st.rep=rs[1];st.policy=rs[2];
+  if(rs[3])st.companies=Array.isArray(rs[3])?rs[3]:(rs[3].companies||[]);
+  st.loading=false;render();
+  /* 本月已知费用超软阈值只提醒一次;未定价不完整不误报 */
+  try{
+   var mb=(st.rep&&st.rep.monthly_billing)||[];
+   var cur=mb[mb.length-1];
+   if(cur&&cur.cost_complete&&window.JarvisBudget)
+    JarvisBudget.report({amountUSD:cur.cost,month:cur.month});
+  }catch(e){}
+  /* 已配置硬预算只读展示(逐员工查,失败不挡用量) */
+  emps().forEach(function(e){
+   JarvisAdapter.employeeBudget(e.name).then(function(b){
+    st.budgets[e.name]=b;render()}).catch(function(){})});
+ }).catch(fail)}
+function exportCsv(){
+ if(!st.sum)return;
+ var lines=["section,name,calls,tokens_in,tokens_out,cost,cost_complete"];
+ function add(sec,name,x){lines.push([sec,'"'+String(name||"").replace(/"/g,'""')+'"',
+  x.calls||0,x.tokens_in||0,x.tokens_out||0,
+  x.cost==null?"":x.cost,x.cost_complete].join(","))}
+ (st.sum.by_model||[]).forEach(function(m){add("model",m.model,m)});
+ (st.sum.by_bot||[]).forEach(function(b){add("bot",empName(b.bot_id),b)});
+ (st.sum.by_task||[]).forEach(function(t){add("task",t.name||t.task_id,t)});
+ var blob=new Blob(["\ufeff"+lines.join("\n")],{type:"text/csv;charset=utf-8"});
+ var a=document.createElement("a");a.href=URL.createObjectURL(blob);
+ a.download="jarvis-usage.csv";document.body.appendChild(a);a.click();
+ setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},400);
+ if(typeof toast==="function")toast("用量 CSV 已导出")}
+document.addEventListener("click",function(ev){
+ var t=ev.target.closest?ev.target.closest("[data-us-act]"):null;
+ if(!t)return;
+ var act=t.getAttribute("data-us-act"),id=t.getAttribute("data-usid");
+ if(act==="days"){st.days=Number(id);load()}
+ else if(act==="refresh")load();
+ else if(act==="export")exportCsv();
+ else if(act==="budget-remove"){
+  if(t.getAttribute("data-us-confirm")!=="1"){t.setAttribute("data-us-confirm","1");t.textContent="确认移除硬预算";return}
+  JarvisAdapter.deleteEmployeeBudget(id).then(function(){
+   delete st.budgets[id];render();
+   if(typeof toast==="function")toast("硬预算已移除，只保留软提醒")}).catch(fail)}});
+document.addEventListener("change",function(ev){
+ if(ev.target.matches&&ev.target.matches("[data-us-space]")){
+  st.spaceId=ev.target.value;load()}
+ if(ev.target.matches&&ev.target.matches("[data-us-soft]")){
+  if(window.JarvisBudget)JarvisBudget.setGlobal(ev.target.value);render()}});
+var api={open:load,render:render};
+if(window.JarvisClean&&JarvisClean.register)JarvisClean.register("usage",api);
+window.JarvisUsage=api;
+})();
+</script>
+
+<script>
+/* 空间收菜单:空间页列表,左栏不再堆空间区 */
+(function(){
+window.renderSpacePage=function(){
+ var list=(window.JarvisClean&&JarvisClean.space)?JarvisClean.space.list():[];
+ var html='<div class="page"><h2>空间</h2><p class="sub">一公司一空间，员工在空间里干活。</p>'
+  +list.map(function(c){return '<div class="card" style="margin-bottom:12px"><b>'+c.name.replace(/[<>&"]/g,"")+'</b> <button class="chip" onclick="openCompany(\''+c.id+'\')">打开</button></div>'}).join("")
+  +(list.length?"":'<p class="sub">还没有空间。</p>')
+  +'<button class="btn-p" style="max-width:300px" onclick="openCreateCompany()">＋ 建空间</button></div>';
+ ["view-space","ph-space"].forEach(function(id){var el=document.getElementById(id);if(el)el.innerHTML=html});
+};
+var _phShow=window.phShow;
+})();
+</script>
+<script>
+(function(){
+var GROUPS=[["general","通用"],["bot","Bot"],["perm","权限"],["vault","保险库"],["usage","用量"]];
+var cur="general";
+function tag(t){return '<span class="set-tag">'+t+'</span>'}
+function line(t,d,ctl){return '<div class="set-line"><div><b>'+t+'</b><span>'+d+'</span></div><div class="set-ctl">'+ctl+'</div></div>'}
+function body(go){
+ var live=!!(window.JarvisAdapter&&JarvisAdapter.live);
+ if(cur==="general")return '<div class="set-card">'
+  +line("外观","当前浅色；深色尚未接通",tag("浅色")+'<button class="set-btn" disabled>深色 · 未接通</button>')
+  +line("输入","回车发送消息",'<button class="set-btn" onclick="setToggle(\'jarvis-enter-send\',this)">'+(localStorage.getItem("jarvis-enter-send")==="0"?"已关闭":"已开启")+'</button>')
+  +line("更新","检查与安装新版本",tag("未接通")+'<button class="set-btn" disabled>检查更新</button>')
+  +line("性能","减少界面动画",'<button class="set-btn" onclick="setMotion(this)">'+(document.body.classList.contains("reduce-motion")?"已开启":"已关闭")+'</button>')
+  +'</div>';
+ if(cur==="bot")return '<div class="set-card">'
+  +line("时区","Bot 排期与提醒使用的时区",'<select class="set-sel" onchange="localStorage.setItem(\'jarvis-tz\',this.value);toast(\'时区已保存\')">'+["America/Tijuana","Asia/Shanghai","Asia/Hong_Kong","UTC"].map(function(z){return '<option'+((localStorage.getItem("jarvis-tz")||"America/Tijuana")===z?" selected":"")+'>'+z+'</option>'}).join("")+'</select>')
+  +line("导入 Bot","从 JSON 文件导入员工",live?tag("未接通")+'<button class="set-btn" disabled>导入</button>':'<label class="set-btn">导入<input type="file" accept=".json" hidden onchange="setImport(this)"></label>')
+  +line("电脑","员工电脑执行画面",tag("未连接")+'<button class="set-btn" onclick="'+go+'(\'chat\')">打开对话</button>')
+  +'</div>';
+ if(cur==="perm")return '<div class="set-card">'
+  +line("审批","重要动作先经你批准；对外发送/发布始终先批准",'<button class="set-btn" onclick="'+go+'(\'chat\')">在员工详情设置</button>')
+  +line("例外","付款、购买、合同、支出、API Key 始终由 Hughes 确认",tag("保留边界"))
+  +line("应用权限","已连接应用的授权范围",'<button class="set-btn" onclick="setGo(\''+go+'\',\'apps\')">打开连接应用</button>')
+  +line("设备","手机与手表等设备授权",tag("未接通")+'<button class="set-btn" disabled>管理设备</button>')
+  +'</div>';
+ if(cur==="vault")return '<div class="set-card">'
+  +line("分类","登录信息 · 支付 · 联系信息 · 环境密钥",'<button class="set-btn" onclick="setGo(\''+go+'\',\'vault\')">打开保险库</button>')
+  +line("搜索","在保险库内按名称搜索",'<input class="set-in" placeholder="搜索后打开保险库" onkeydown="if(event.key===\'Enter\')setGo(\''+go+'\',\'vault\')">')
+  +line("添加","新增一条保险库记录",'<button class="set-btn" onclick="setGo(\''+go+'\',\'vault\')">＋ 添加</button>')
+  +'</div>';
+ return '<div class="set-card"><div id="setUsageChart-'+go+'">'+(live?"正在读取真实用量…":"演示模式无真实用量，不显示假图表。")+'</div>'
+  +line("用量明细","调用、Token、费用与预算",'<button class="set-btn" onclick="'+go+'(\'usage\')">打开用量</button>')+'</div>';
+}
+function html(go){
+ return '<div class="set-wrap"><nav class="set-nav">'+GROUPS.map(function(g){return '<button class="'+(cur===g[0]?"on":"")+'" onclick="setGroup(\''+g[0]+'\')">'+g[1]+'</button>'}).join("")+'</nav><div>'+body(go)+'</div></div>';
+}
+window.setGroup=function(g){cur=g;window.renderSettings()};
+window.setGo=function(go,v){if(go==="phShow")phShow(v);else show(v)};
+window.setToggle=function(k,btn){var off=localStorage.getItem(k)==="0";localStorage.setItem(k,off?"1":"0");btn.textContent=off?"已开启":"已关闭"};
+window.setMotion=function(btn){var on=document.body.classList.toggle("reduce-motion");localStorage.setItem("jarvis-reduce-motion",on?"1":"0");btn.textContent=on?"已开启":"已关闭"};
+window.setImport=function(inp){var f=inp.files&&inp.files[0];if(!f)return;f.text().then(function(t){try{var a=JSON.parse(t);var list=Array.isArray(a)?a:(a.employees||[]);var n=0;list.forEach(function(e){if(e&&e.name){state.employees.push({id:"imp-"+Date.now()+"-"+n,name:String(e.name),role:String(e.role||e.desc||""),desc:String(e.desc||""),avatar_id:e.avatar_id||"jarvis-family-01",dept:e.dept||"未分部门"});n++}});save();renderAll();toast("已导入 "+n+" 位员工")}catch(e){toast("导入失败：文件不是有效的员工 JSON")}}) };
+window.renderSettings=function(){
+ if(localStorage.getItem("jarvis-reduce-motion")==="1")document.body.classList.add("reduce-motion");
+ var a=document.getElementById("settingsWrap"),b=document.getElementById("phSettingsWrap");
+ if(a)a.innerHTML=html("show");if(b)b.innerHTML=html("phShow");
+ if(cur==="usage"&&window.JarvisAdapter&&JarvisAdapter.live&&JarvisAdapter.usageSummary){
+  JarvisAdapter.usageSummary(30,"").then(function(d){
+   var rows=(d.by_model||[]).slice(0,6),mx=Math.max.apply(null,rows.map(function(r){return r.calls||0}).concat([1]));
+   var h=rows.length?rows.map(function(r){return '<div class="bar-row"><span>'+String(r.model||"未知模型").replace(/[<>&"]/g,"")+'</span><div class="bar-track"><div class="bar-fill" style="width:'+Math.round((r.calls||0)/mx*100)+'%"></div></div><span>'+(r.calls||0)+' 次</span></div>'}).join(""):"近 30 天暂无调用记录。";
+   ["setUsageChart-show","setUsageChart-phShow"].forEach(function(id){var el=document.getElementById(id);if(el)el.innerHTML=h});
+  }).catch(function(){["setUsageChart-show","setUsageChart-phShow"].forEach(function(id){var el=document.getElementById(id);if(el)el.textContent="用量读取失败，请到用量页重试。"})});
+ }
+};
 })();
 </script>
 </body></html>

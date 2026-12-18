@@ -317,7 +317,7 @@
     history: { liveCapable: true, label: "聊天历史" },
     models: { liveCapable: true, label: "模型连接" },
     companies: { liveCapable: true, label: "空间" },
-    budget: { liveCapable: false, label: "用量预算" },
+    budget: { liveCapable: true, label: "用量预算" },
     permissions: { liveCapable: true, label: "权限" },
     approvals: { liveCapable: true, label: "审批" },
     archive: { liveCapable: true, label: "归档/暂停/删除" },
@@ -363,7 +363,7 @@
             "font-weight:650;color:var(--amber,#a65210);white-space:nowrap;flex:none;margin-top:6px";
           host.appendChild(badge);
         }
-        badge.textContent = mode.live ? "真实后端" : "演示模式";
+        badge.textContent = ""; badge.style.display = "none";
         badge.title = (mode.live ? "已接真实后端" : "演示/本地数据，未接真实后端") +
           "（" + mode.reason + (mode.standalone ? " · standalone 单文件" : "") + "）";
       });
