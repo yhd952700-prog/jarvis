@@ -444,6 +444,8 @@ CREATE TABLE IF NOT EXISTS routines (
     cost_period          TEXT NOT NULL DEFAULT 'day',
     -- E6 501-510: skip_next/condition/chain_to/notify/quiet JSON
     e6_json              TEXT NOT NULL DEFAULT '{}',
+    -- 队列生产者接线: 显式 Space 归属(NULL=全局; 网关验 membership 后写入)
+    space_id             TEXT,
     last_run_at          REAL,
     next_run_at          REAL,
     created_at           REAL NOT NULL,
@@ -570,6 +572,10 @@ class RoutineStore:
                 self._conn.execute(
                     "ALTER TABLE routines ADD COLUMN e6_json TEXT NOT NULL DEFAULT '{}'"
                 )
+            if "space_id" not in cols:
+                self._conn.execute(
+                    "ALTER TABLE routines ADD COLUMN space_id TEXT"
+                )
             self._conn.commit()
 
     def close(self) -> None:
@@ -596,7 +602,8 @@ class RoutineStore:
                        auto_run: bool = True,
                        # v1.0 301：每例程费用上限（None = 不限）与结算周期。
                        cost_limit: Any = None,
-                       cost_period: str = "day") -> Dict[str, Any]:
+                       cost_period: str = "day",
+                       space_id: Optional[str] = None) -> Dict[str, Any]:
         trigger_config = validate_trigger_config(trigger_type, trigger_config or {})
         window_start = validate_window(window_start)
         window_end = validate_window(window_end)
@@ -624,8 +631,9 @@ class RoutineStore:
                 " plan_steps_json, enabled,"
                 " auto_paused, consecutive_failures, last_run_at, next_run_at,"
                 " created_at, updated_at, first_run_pending, source,"
-                " window_start, window_end, auto_run, cost_limit, cost_period)"
-                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,0,0,NULL,?,?,?,?,?,?,?,?,?,?)",
+                " window_start, window_end, auto_run, cost_limit, cost_period,"
+                " space_id)"
+                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,0,0,NULL,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     routine_id, name, owner_account_id, created_by, trigger_type,
                     schedule, timezone_name, secret_hash, action_kind, action_text,
@@ -634,6 +642,7 @@ class RoutineStore:
                     1 if first_run_pending else 0, source,
                     window_start, window_end, 1 if auto_run else 0,
                     cost_limit, cost_period,
+                    (str(space_id).strip() or None) if space_id else None,
                 ),
             )
             self._conn.commit()
@@ -757,7 +766,7 @@ class RoutineStore:
             "last_run_at", "next_run_at", "first_run_pending", "source",
             "window_start", "window_end", "auto_run",
             # v1.0 301：费用上限与结算周期可改（cost_limit=None = 清上限）。
-            "cost_limit", "cost_period", "e6_json",
+            "cost_limit", "cost_period", "e6_json", "space_id",
         }
         sets: List[str] = ["updated_at=?"]
         params: List[Any] = [time.time()]
@@ -2171,6 +2180,28 @@ def routine_fire_job_key(routine_id: str, occurrence: float) -> str:
     return f"{ROUTINE_FIRE_KEY_PREFIX}:{routine_id}:{float(occurrence):.0f}"
 
 
+def routine_queue_space_id(routine: Dict[str, Any]) -> Optional[str]:
+    """例程触发作业的 Space 归属（队列生产者接线）。
+
+    优先级：agent_bot 当前绑定 Space（resolve_bot_space，bot_bindings
+    权威，jarvis 本体/未绑=None）> 创建时显式写入的 space_id（网关已验
+    membership）> None 全局。owner 恰属一 Space 不推断——不猜归属，
+    歧义/未显式留全局。
+    """
+    agent_bot = str(routine.get("agent_bot") or "").strip()
+    if agent_bot:
+        try:
+            from src.company_space import resolve_bot_space
+
+            bound = resolve_bot_space(agent_bot)
+        except Exception:  # noqa: BLE001 - 解析失败留全局，不阻断排队
+            bound = None
+        if bound:
+            return str(bound)
+    explicit = str(routine.get("space_id") or "").strip()
+    return explicit or None
+
+
 def enqueue_routine_fire(scheduler: Any, routine: Dict[str, Any], *,
                          run_at: Optional[float] = None) -> Optional[int]:
     """为一条定时例程排下一次触发作业，返回 job id；排不上返回 None。
@@ -2186,6 +2217,8 @@ def enqueue_routine_fire(scheduler: Any, routine: Dict[str, Any], *,
         target = next_routine_fire(routine)
     if target is None:
         return None
+    space_id = routine_queue_space_id(routine)
+    kwargs: Dict[str, Any] = {"space_id": space_id} if space_id else {}
     try:
         return int(scheduler.enqueue(
             ROUTINE_FIRE_JOB,
@@ -2195,6 +2228,7 @@ def enqueue_routine_fire(scheduler: Any, routine: Dict[str, Any], *,
                 "routine_id": str(routine["routine_id"]),
                 "occurrence": float(target),
             },
+            **kwargs,
         ))
     except Exception:  # noqa: BLE001 - 排不上不阻断建例程，启动播种会补排
         logger.warning(

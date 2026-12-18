@@ -64,6 +64,25 @@ def _account_tz(principal: str):
 
 router = APIRouter(prefix="/v1/reminders", tags=["reminders"])
 
+def _validated_space_id(space_id: Optional[str], principal: str) -> Optional[str]:
+    """显式 Space 归属服务端校验（队列生产者接线）：带 space_id 必须
+    本人是该 Space 成员（space_memberships 权威），否则中性 404
+    （与不存在同形，不泄漏存在性），绝不静默降为全局。不带=None 全局旧行为。"""
+    cleaned = (space_id or "").strip() or None
+    if cleaned is None:
+        return None
+    from src.company_space import IsolationError, resolve_space_context
+
+    try:
+        resolve_space_context(cleaned, principal)
+    except IsolationError:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "company_or_space_not_found",
+                    "message": "找不到该 Space"},
+        ) from None
+    return cleaned
+
 
 class CreateReminderRequest(BaseModel):
     """两种创建方式二选一：自然语言 text，或表单 title + run_at_local。"""
@@ -73,6 +92,8 @@ class CreateReminderRequest(BaseModel):
     run_at_local: Optional[str] = None
     repeat: str = "once"
     lead_minutes: Optional[int] = None
+    # 队列生产者接线: 显式 Space 归属(服务端验 membership; 不带=全局)
+    space_id: Optional[str] = None
 
 
 class UpdateReminderRequest(BaseModel):
@@ -151,11 +172,13 @@ def create_reminder(
 def _create_reminder_once(request: Request, body: CreateReminderRequest,
                           principal: str) -> Dict[str, Any]:
     service = _service(request)
+    space_id = _validated_space_id(body.space_id, principal)
     text = (body.text or "").strip()
     title = (body.title or "").strip()
     try:
         if text:
-            created = service.create(principal, text, tz=_account_tz(principal))
+            created = service.create(principal, text, tz=_account_tz(principal),
+                                     space_id=space_id)
         elif title and (body.run_at_local or "").strip():
             created = service.create_explicit(
                 principal,
@@ -164,6 +187,7 @@ def _create_reminder_once(request: Request, body: CreateReminderRequest,
                 repeat=body.repeat,
                 lead_minutes=body.lead_minutes or 0,
                 tz=_account_tz(principal),
+                space_id=space_id,
             )
         else:
             raise HTTPException(

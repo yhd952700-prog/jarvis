@@ -1,16 +1,18 @@
 """`jarvis-scheduler` 入口：`python -m src.workers.scheduler`。
 
-调度**用 taskiq 自带的 `TaskiqScheduler` + `LabelScheduleSource`**（任务在注册时
-通过 `schedule=[{"interval": N}]` label 声明周期）。taskiq 0.13 的核心包只提供
-调度数据结构和 `on_ready()` 投递原语，不提供独立常驻循环（循环在 CLI 里），
-所以这里补一个最小 tick 循环，而不是引入第二套调度器（不引 APScheduler）。
+taskiq 退役第一步（2026-12-17）：两个系统周期作业（recovery_scan /
+audit_reconciliation）默认改由同进程的 LocalScheduler 自续排
+（`src/tasks/system_jobs.py`），本进程**不再投递 taskiq**。只有
+`JARVIS_TASKIQ_LEGACY=1` 才恢复旧投递（回退开关）：用 taskiq 自带的
+`TaskiqScheduler` + `LabelScheduleSource` 按注册时 schedule label
+投递，此时本地链不 seed、存量链行只续排不执行——任一时刻只有一个
+投递方，不双投。存量 `task_queue` 行由 worker 继续消费排空
+（`src/workers/runner.py` 不变），排空/回滚步骤见
+`docs/taskiq-retire-step1.md`。taskiq 代码/依赖第二步（浸泡后）删。
 
-调度类型：`interval` 与 `cron` 都支持——cron 自完善第二轮 D-R4 起由
-croniter（MIT）计算到点时刻（此前未装该依赖，遇到 cron 配置直接报错；
-现在接上了）。`time` 一次性时间点调度仍不支持，遇到照样明确报错，
-不静默跳过。
-
-调度器只负责**投递**：把到期任务写进 broker 队列；真正执行在 worker 进程。
+legacy 投递的调度类型：`interval` 与 `cron` 都支持——cron 由
+croniter（MIT）计算到点时刻（UTC）。`time` 一次性时间点调度仍不
+支持，遇到照样明确报错，不静默跳过。
 
 同一个进程里还跑**本地排程器**（`src/tasks/local_scheduler.py`，默认启用，可用
 `JARVIS_LOCAL_SCHEDULER=0` / `--no-local-scheduler` 关闭）：它负责单机的时间点
@@ -36,6 +38,7 @@ from src.tasks.broker import broker_mode, build_broker
 from src.tasks.local_handlers import build_local_scheduler
 from src.tasks.local_scheduler import LocalScheduler, local_scheduler_enabled
 from src.tasks.registry import register_tasks
+from src.tasks.system_jobs import taskiq_legacy_enabled
 from src.workers._support import audit, install_stop_handlers, require_audit_env
 
 logger = logging.getLogger("jarvis.worker")
@@ -61,21 +64,29 @@ def _cron_delay_seconds(
 
 async def _run(poll_interval: float, *, with_local_scheduler: bool = True) -> int:
     require_audit_env()
-    broker = build_broker()
-    register_tasks(broker)
-    source = LabelScheduleSource(broker)
-    scheduler = TaskiqScheduler(broker, [source])
+    # 投递开关：默认 LocalScheduler 单权威，不建 broker、不投 taskiq；
+    # JARVIS_TASKIQ_LEGACY=1 才恢复旧投递（本地链同时停 seed/停执行）。
+    legacy = taskiq_legacy_enabled()
+    broker = None
+    source = None
+    scheduler = None
+    schedules = []
+    if legacy:
+        broker = build_broker()
+        register_tasks(broker)
+        source = LabelScheduleSource(broker)
+        scheduler = TaskiqScheduler(broker, [source])
 
-    await scheduler.startup()
-    await source.startup()
-    schedules = await source.get_schedules()
-    for task in schedules:
-        if task.interval is None and not task.cron:
-            await scheduler.shutdown()
-            raise RuntimeError(
-                f"schedule {task.schedule_id} for {task.task_name} has neither "
-                "interval nor cron; one-shot time schedules are not supported"
-            )
+        await scheduler.startup()
+        await source.startup()
+        schedules = await source.get_schedules()
+        for task in schedules:
+            if task.interval is None and not task.cron:
+                await scheduler.shutdown()
+                raise RuntimeError(
+                    f"schedule {task.schedule_id} for {task.task_name} has neither "
+                    "interval nor cron; one-shot time schedules are not supported"
+                )
 
     local: Optional[LocalScheduler] = None
     local_task: Optional[asyncio.Task] = None
@@ -98,7 +109,8 @@ async def _run(poll_interval: float, *, with_local_scheduler: bool = True) -> in
         "scheduler.start",
         "started",
         {
-            "broker": broker_mode(),
+            "system_jobs_backend": "taskiq_legacy" if legacy else "local",
+            "broker": broker_mode() if legacy else None,
             "schedules": [
                 {
                     "task": t.task_name,
@@ -111,10 +123,17 @@ async def _run(poll_interval: float, *, with_local_scheduler: bool = True) -> in
             "local_scheduler_db": local.db_path if local else None,
         },
     )
+    if not legacy and not with_local_scheduler:
+        # 默认后端是 LocalScheduler 却把它关了：系统周期作业无投递方，
+        # 必须喊出来，不能静默空转（要旧投递设 JARVIS_TASKIQ_LEGACY=1）。
+        logger.warning(
+            "system jobs have no delivery backend: local scheduler disabled "
+            "and JARVIS_TASKIQ_LEGACY not set"
+        )
     logger.info(
-        "scheduler started with %d schedule(s) on %s",
+        "scheduler started with %d taskiq schedule(s) (backend=%s)",
         len(schedules),
-        broker_mode(),
+        "taskiq_legacy" if legacy else "local",
     )
 
     loop = asyncio.get_running_loop()
@@ -123,7 +142,7 @@ async def _run(poll_interval: float, *, with_local_scheduler: bool = True) -> in
     error: Optional[BaseException] = None
     try:
         while not stop.is_set():
-            for task in await source.get_schedules():
+            for task in (await source.get_schedules() if legacy else []):
                 now = loop.time()
                 due = next_run.get(task.schedule_id)
                 if due is None:
@@ -189,10 +208,11 @@ async def _run(poll_interval: float, *, with_local_scheduler: bool = True) -> in
                 scheduler_guard.release()
             except Exception:  # noqa: BLE001
                 logger.exception("local scheduler lock release failed")
-        try:
-            await scheduler.shutdown()
-        except Exception:  # noqa: BLE001
-            logger.exception("scheduler shutdown failed")
+        if scheduler is not None:
+            try:
+                await scheduler.shutdown()
+            except Exception:  # noqa: BLE001
+                logger.exception("scheduler shutdown failed")
 
     audit(
         "scheduler.stop",

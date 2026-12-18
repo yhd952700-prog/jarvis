@@ -1,8 +1,12 @@
 """本地排程器注册的作业（单机、按时间点执行）。
 
 边界：这里的作业只跑在**本进程**内，走 `src/tasks/local_scheduler.py`
-（SQLite + 指数退避 + 死信）。跨进程 / 多 worker 的任务投递仍走
-`src/tasks/handlers.py` + taskiq 队列，两套不重复写调度逻辑。
+（SQLite + 指数退避 + 死信）。taskiq 退役第一步（2026-12-17）后，
+两个系统周期作业（recovery_scan / audit_reconciliation，本体在
+`src/tasks/system_jobs.py`）也归这里自续排，LocalScheduler 是唯一
+周期调度权威；taskiq 只在 `JARVIS_TASKIQ_LEGACY=1` 时恢复旧投递
+（此时本地链不 seed、存量链行只续排不执行，不双投），worker 仍
+消费存量行排空。taskiq 代码/依赖第二步（浸泡后）删。
 
 当前注册三个真实作业：
 
@@ -49,6 +53,7 @@ from src.tasks.reminders import (
     get_reminder_service,
 )
 from src.tasks.routines import ROUTINE_FIRE_JOB
+from src.tasks.system_jobs import register_system_jobs, seed_system_jobs
 from src.upgrade.update_check import register_update_check_job, seed_update_check_job
 
 AuditSink = Callable[[str, str, Dict[str, Any]], None]
@@ -580,6 +585,9 @@ def register_local_jobs(
         _make_bot_patrol_handler(scheduler),
         reentrant=True,
     )
+    # 系统周期作业（taskiq 退役第一步）：recovery_scan slot 自续排 +
+    # audit_reconciliation 每日 03:30 UTC，space_id=NULL 系统作业。
+    register_system_jobs(scheduler)
 
     # 重试耗尽的提醒不能静默消失：排程器死信时回调提醒服务记 missed + 摘要。
     def _on_dead_letter(info: Dict[str, Any]) -> None:
@@ -802,7 +810,10 @@ def seed_local_jobs(scheduler: LocalScheduler) -> List[int]:
     # 能力阶段：例程定时触发作业播种（只排启用的定时例程；失败只记
     # WARNING 不阻断启动，见 seed_routine_fire_jobs）。
     seed_routine_fire_jobs(scheduler)
-    return [job_id, backup_job_id, retention_job_id, email_job_id, triggers_job_id, patrol_job_id]
+    # 系统周期作业播种（taskiq 退役第一步）：slot/日期 job_key 幂等；
+    # JARVIS_TASKIQ_LEGACY=1 时不 seed（taskiq 为唯一投递方），返回 []。
+    system_ids = seed_system_jobs(scheduler)
+    return [job_id, backup_job_id, retention_job_id, email_job_id, triggers_job_id, patrol_job_id, *system_ids]
 
 
 def _make_heartbeat_handler(scheduler: LocalScheduler):

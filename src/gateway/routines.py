@@ -98,6 +98,26 @@ def _cancel_routine_fire(request: Request, routine_id: str) -> None:
         logger.warning("routine fire job cancel failed: %s", routine_id, exc_info=True)
 
 
+def _validated_space_id(space_id: Optional[str], principal: str) -> Optional[str]:
+    """显式 Space 归属服务端校验（队列生产者接线）：带 space_id 必须
+    本人是该 Space 成员（space_memberships 权威），否则中性 404
+    （与不存在同形，不泄漏存在性），绝不静默降为全局。不带=None 全局旧行为。"""
+    cleaned = (space_id or "").strip() or None
+    if cleaned is None:
+        return None
+    from src.company_space import IsolationError, resolve_space_context
+
+    try:
+        resolve_space_context(cleaned, principal)
+    except IsolationError:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "company_or_space_not_found",
+                    "message": "找不到该 Space"},
+        ) from None
+    return cleaned
+
+
 def _http_error(exc: RoutineError) -> HTTPException:
     return HTTPException(
         status_code=exc.status_code,
@@ -150,6 +170,9 @@ class RoutineCreateRequest(BaseModel):
     # 允许建第二条。缺省 false，绝不悄悄建重名。
     confirm_duplicate: bool = False
     e6: Dict[str, Any] = Field(default_factory=dict)
+    # 队列生产者接线: 显式 Space 归属(服务端验 membership; 不带时
+    # 触发作业按 agent_bot 绑定推导, 再无=全局)
+    space_id: Optional[str] = Field(default=None, max_length=200)
 
 
 class PauseAllRequest(BaseModel):
@@ -227,6 +250,18 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     def _create_routine_once(payload: RoutineCreateRequest, request: Request,
                              viewer: Any) -> Dict[str, Any]:
         owner = _require_root(viewer)
+        space_id = _validated_space_id(payload.space_id, owner)
+        if space_id and (payload.agent_bot or "").strip():
+            # 显式归属与执行员工所属 Space 不一致时拒绝，不建跨 Space 例程。
+            from src.company_space import resolve_bot_space
+
+            bound = resolve_bot_space((payload.agent_bot or "").strip())
+            if bound and bound != space_id:
+                raise HTTPException(
+                    status_code=422,
+                    detail={"code": "space_agent_mismatch",
+                            "message": "执行员工不属于该 Space"},
+                )
         trigger_type = (payload.trigger_type or "").strip()
         if trigger_type not in ALLOWED_TRIGGERS:
             if trigger_type in ("new_email", "new_message", "calendar_event"):
@@ -345,6 +380,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 auto_run=bool(payload.auto_run),
                 cost_limit=payload.cost_limit,
                 cost_period=cost_period,
+                space_id=space_id,
             )
             if payload.e6:
                 from src.tasks.routines import validate_e6
