@@ -41,6 +41,11 @@ _MARKERS = (
     "https_proxy.py",
     "-m src.desktop",
     "-m src.gateway",
+    # 桌面壳拉起的网关子进程是 -c 引导 runpy.run_module('src.desktop._runner')，
+    # 命令行里没有 -m src.desktop；漏了这条 stop 只杀桌面壳、网关成孤儿
+    # 继续占 runtime\python.exe 与端口，覆盖升级/卸载删不掉文件
+    # （CI 50344052671 L07/L11/L12/L13 实证）。
+    "src.desktop._runner",
 )
 _EXECUTABLES = ("python.exe", "pythonw.exe")
 _NODE_EXECUTABLES = ("node.exe",)

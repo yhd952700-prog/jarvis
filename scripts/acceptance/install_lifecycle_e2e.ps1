@@ -309,9 +309,14 @@ function Stop-Jarvis([int]$LauncherPid = 0) {
     }
 }
 
+$script:LastLoginDetail = ''
 function Test-Login([string]$Base) {
     $r = Invoke-Http -Url "$Base/v1/auth/login" -Method 'POST' `
         -Body @{ principal = $script:Principal; secret = $script:Secret }
+    # 只记状态与响应体（不含口令）：登录失败无证据等于无法定位。
+    $body = [string]$r.content
+    if ($body.Length -gt 300) { $body = $body.Substring(0, 300) }
+    $script:LastLoginDetail = "HTTP $($r.status) $body"
     if ($r.status -ne 200) { return '' }
     try { return [string](($r.content | ConvertFrom-Json).token) } catch { return '' }
 }
@@ -468,7 +473,7 @@ try {
     else {
         $script:HealthVersion = [string]$health.version
         $token = Test-Login $script:Base
-        if (-not $token) { $problems += '快捷方式实启后登录失败' }
+        if (-not $token) { $problems += "快捷方式实启后登录失败（$script:LastLoginDetail）"; Dump-BootLogs 'L04-login' }
         $ui2 = Invoke-Http -Url "$($script:Base)/ui2/"
         if ($ui2.status -ne 200) { $problems += "/ui2/ HTTP $($ui2.status)" }
     }
@@ -602,7 +607,7 @@ if ($problems.Count -eq 0) {
     $launcher = Start-ViaShortcut $script:Port
     $health = Wait-Health $script:Base $StartupTimeoutSec
     if (-not $health) { $problems += '升级后 health 未就绪'; Dump-BootLogs 'L07' }
-    elseif (-not (Test-Login $script:Base)) { $problems += '升级后原账号登录失败' }
+    elseif (-not (Test-Login $script:Base)) { $problems += "升级后原账号登录失败（$script:LastLoginDetail）" }
     Stop-Jarvis $launcher.Id; $launcher = $null
 }
 if ($problems.Count -eq 0) {
@@ -677,7 +682,7 @@ try {
     $launcher = Start-ViaShortcut $script:Port
     $health = Wait-Health $script:Base $StartupTimeoutSec
     if (-not $health) { $problems += '埋入死 pid instance.json 后 health 未就绪' }
-    elseif (-not (Test-Login $script:Base)) { $problems += '残留恢复后登录失败' }
+    elseif (-not (Test-Login $script:Base)) { $problems += "残留恢复后登录失败（$script:LastLoginDetail）" }
 } catch { $problems += $_.Exception.Message }
 finally { if ($launcher) { Stop-Jarvis $launcher.Id; $launcher = $null } }
 if ($problems.Count -eq 0) {
@@ -806,7 +811,7 @@ if ($problems.Count -eq 0) {
     $launcher = Start-ViaShortcut $script:Port
     $health = Wait-Health $script:Base $StartupTimeoutSec
     if (-not $health) { $problems += '重装后 health 未就绪'; Dump-BootLogs 'L12' }
-    elseif (-not (Test-Login $script:Base)) { $problems += '重装后原账号登录失败（数据未沿用）' }
+    elseif (-not (Test-Login $script:Base)) { $problems += "重装后原账号登录失败（数据未沿用，$script:LastLoginDetail）" }
     if (-not (Test-Path -LiteralPath $sentinelPath)) { $problems += '重装后哨兵文件丢失' }
     Stop-Jarvis $launcher.Id; $launcher = $null
 }
