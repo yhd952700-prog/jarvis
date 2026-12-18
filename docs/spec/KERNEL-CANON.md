@@ -2,12 +2,12 @@
 
 > **本文件是 Kernel 的唯一权威来源。任何文档与本文件冲突时，以本文件为准。**
 > 依据：`src/kernels/` 实际代码
-> **行数证据：对 `HEAD`（`e83b22b0`）实测（2026-11-09 由 `git ls-tree` +
+> **行数证据：对 `HEAD`（`ded06889`）实测（2026-12-18 由 `git ls-tree` +
 > `git show HEAD:<path> | wc -l` 逐文件复算，与 `scripts/verify_doc_count_claims.py`
 > 的自动门禁同源；该门禁在同一 HEAD 上输出 `RESULT: PASS`）**
 > **计数证据：注册内核数取自运行时 `src.kernels._registry.KERNEL_ENTRIES`（`len()` = 14），
 > 而非数目录 —— 见 §0.5。**
-> 版本：v1.1（2026-10-04 修订：原v1.0 的行数列14/14 全部失真、合计数算错、且把"目录数"当作"内核数"）
+> 版本：v1.2（2026-12-18 按 HEAD `ded06889` 复算行数；v1.1 于 2026-10-04 修订：原v1.0 的行数列14/14 全部失真、合计数算错、且把"目录数"当作"内核数"）
 
 ---
 
@@ -56,31 +56,32 @@
 
 | # | Kernel | 路径 | `__init__.py` 行 | 全包 `.py` 行 | Definition Lock 依据 | 职责 |
 |---|--------|------|------|------|---------------------|------|
-| 1 | **identity** | `src/kernels/identity/` | 2779 | 5086 | §112 | Agent 身份、权限、L0-L7 作用域过滤 |
-| 2 | **memory** | `src/kernels/memory/` | 745 | 1488 | §112 | 多层记忆存储、L0-L7 作用域过滤、CRUD、跨层压缩整合 |
+| 1 | **identity** | `src/kernels/identity/` | 3011 | 5680 | §112 | Agent 身份、权限、L0-L7 作用域过滤 |
+| 2 | **memory** | `src/kernels/memory/` | 848 | 1624 | §112 | 多层记忆存储、L0-L7 作用域过滤、CRUD、跨层压缩整合 |
 | 3 | **context** | `src/kernels/context/` | 264 | 264 | §112 | 12 类输入 → 压缩 → 模型就绪上下文 |
 | 4 | **capability** | `src/kernels/capability/` | 602 | 602 | §112 | 能力注册中心、版本、追溯链、作用域检查 |
 | 5 | **policy** | `src/kernels/policy/` | 1467 | 1467 | §112 | ABAC 策略引擎、优先级评估、人类主权覆盖 |
-| 6 | **execution** | `src/kernels/execution/` | 3020 | 4939 | §112 | Goal→Task→Plan→Action→Verify 全链路 |
+| 6 | **execution** | `src/kernels/execution/` | 3276 | 5433 | §112 | Goal→Task→Plan→Action→Verify 全链路 |
 | 7 | **resource** | `src/kernels/resource/` | 650 | 650 | §112 | CPU/Mem/Storage/Token/Time/$ 六种配额 |
 | 8 | **event** | `src/kernels/event/` | 450 | 450 | §112 | 统一事件总线、correlation ID、死信重试 |
 | 9 | **network** | `src/kernels/network/` | 855 | 855 | §112 | 协议适配（A2A/MCP/gRPC/HTTP/WS）、路由 |
 | 10 | **trust** | `src/kernels/trust/` | 765 | 765 | §112 | 信任评分、传播、衰减、撤销 |
 | 11 | **evaluation** | `src/kernels/evaluation/` | 752 | 752 | §112 | 结果评估、反馈、重规划触发、升级 |
 | 12 | **security** | `src/kernels/security/` | 815 | 1085 | **§112** | RBAC+ABAC、Vault Transit 加密、审计 |
-| 13 | **audit** | `src/kernels/audit/` | 3393 | 8217 | **§113** | 审计链（hash-chain，设计为防篡改；运行时完整性当前 UNVERIFIED：链存在分叉，待 F1–F6 修复+独立验证）、关联查询 |
-| 14 | **plugin** | `src/kernels/plugin/` | 797 | 797 | **§115** | 插件注册、热加载、版本兼容、作用域激活 |
+| 13 | **audit** | `src/kernels/audit/` | 4302 | 9158 | **§113** | 审计链（hash-chain，设计为防篡改；运行时完整性当前 UNVERIFIED：链存在分叉，待 F1–F6 修复+独立验证）、关联查询 |
+| 14 | **plugin** | `src/kernels/plugin/` | 1496 | 1496 | **§115** | 插件注册、热加载、版本兼容、作用域激活 |
 | — | *（非注册）* **retention** | `src/kernels/retention/` | *134* | *1194* | — | **HD-06 留存子系统**，非注册内核（见 §0.5） |
 
-**14 个注册内核合计：17,354 行（`__init__.py`）/ 全包 `.py` 27,417 行。**
-连同非注册的 `retention/`：`src/kernels/` 全树 = 17,488 / 28,611 行。
+**14 个注册内核合计：19,553 行（`__init__.py`）/ 全包 `.py` 30,281 行。**
+连同非注册的 `retention/`：`src/kernels/` 全树 = 19,687 / 31,475 行。
 
-> **2026-11-09 复算（HEAD `e83b22b0`，工作树与 HEAD 一致）**：按 §1 的方法逐文件实测，
-> `__init__.py` 合计 **17,354**、全包 `.py` 合计 **27,417**；连同 `retention/`（134 / 1,194）
-> 全树 **17,488 / 28,611**。门禁 `scripts/verify_doc_count_claims.py` 在同一 HEAD 上输出
-> `RESULT: PASS`。相对上一版记录（2026-11-08 合并后 16,044 / 26,068），本次增量集中在
-> `execution`（2,113→3,020 / 4,032→4,939）、`plugin`（599→797）、`audit`（3,385→3,393 /
-> 8,201→8,217）、`identity`（2,704→2,779 / 4,993→5,086）等；这是代码增长，**不是口径变化**。
+> **2026-12-18 复算（HEAD `ded06889`）**：按 §1 的方法逐文件实测，
+> `__init__.py` 合计 **19,553**、全包 `.py` 合计 **30,281**；连同 `retention/`（134 / 1,194，
+> 本次未变）全树 **19,687 / 31,475**。门禁 `scripts/verify_doc_count_claims.py` 在同一 HEAD 上输出
+> `RESULT: PASS`。相对上一版记录（2026-11-09，HEAD `e83b22b0`，17,354 / 27,417），本次增量集中在
+> `audit`（3,393→4,302 / 8,217→9,158）、`plugin`（797→1,496）、`identity`（2,779→3,011 /
+> 5,086→5,680）、`execution`（3,020→3,276 / 4,939→5,433）、`memory`（745→848 / 1,488→1,624）；
+> 其余 9 个注册内核未变。这是代码增长（含 flake8 重排与 audit 重绑），**不是口径变化**。
 >
 > **历史记录（不参与当前口径，仅说明漂移来源）**：2026-11-08 曾按 HEAD `416f7109` 记录
 > `audit` 3,088 / 7,566、合计 15,649；合入 `origin/p36` 后记录 16,044 / 26,068。

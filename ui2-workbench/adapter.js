@@ -39,9 +39,21 @@
   var servedByGateway = !standalone && hasLocation &&
     (location.protocol === "http:" || location.protocol === "https:") &&
     (isLoopbackHost(location.hostname) || gatewayPath);
+  /* standalone 单文件预览永不因 ?code/?error 回跳形状进 live:预览/
+     静态托管同源无后端,误进 live 会让点击请求不存在的后端并弹
+     打开失败(Hughes 2026-12-18 实拍)。真网关(非 standalone)回跳
+     仍进 live 完成兑换;standalone 显式 ?live=1 仍可手动接真后端。 */
+  if (standalone && oauthReturn) {
+    try {
+      var _u = new URL(location.href);
+      ["code", "error", "state"].forEach(function (k) { _u.searchParams.delete(k); });
+      history.replaceState(null, "", _u.pathname + _u.search + _u.hash);
+    } catch (e) { /* file:// 等环境 scrub 失败不阻断原型 */ }
+  }
   var live = qs.get("live") === "0" || qs.get("live") === "false"
     ? false
-    : qs.get("live") === "1" || qs.get("live") === "true" || oauthReturn || servedByGateway;
+    : qs.get("live") === "1" || qs.get("live") === "true" ||
+      (oauthReturn && !standalone) || servedByGateway;
   /* audit-frontend: ?api= 只允许回环/同源，否则拒绝并横幅，绝不把
      local-session 令牌发往任意主机。相对单斜杠路径视为同源。 */
   function isLoopbackHost(host) {

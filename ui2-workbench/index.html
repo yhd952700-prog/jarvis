@@ -783,7 +783,7 @@ const LIVE_APPROVAL_MAP={"全部开放":"auto_all","重要动作":"ask_risky","�
 let liveApprovalTimer=null;
 let liveAvatarSSE=null;
 /* 错误提示只中文人话：后端中文 message 保留并去掉英文代码后缀；纯英文/技术细节只进 console，绝不进 toast。 */
-function _zhErr(e){const _code=e&&e.code;if(_code==="ops_locked")return "操作台已锁定，先到设置里解锁操作台再接管或操作";if(_code==="not_owner")return "只有 Hughes（Owner）能用操作台和接管功能";if(_code==="vault_locked")return "保险库已锁定，先解锁再操作";const m=String((e&&e.message)||e||"").trim();if(/[\u4e00-\u9fff]/.test(m)){const c=m.replace(/[（(][a-z][a-z0-9_]*[)）]/g,"").replace(/\s+/g," ").trim();return c||"请稍后重试"}return "请稍后重试；若一直失败，检查后端是否在运行"}
+function _zhErr(e){const _code=e&&e.code;if(_code==="ops_locked")return "操作台已锁定，先到设置里解锁操作台再接管或操作";if(_code==="not_owner")return "只有 Hughes（Owner）能用操作台和接管功能";if(_code==="vault_locked")return "保险库已锁定，先解锁再操作";const m=String((e&&e.message)||e||"").trim();if(/[\u4e00-\u9fff]/.test(m)){const c=m.replace(/[（(][a-z][a-z0-9_]*[)）]/g,"").replace(/\s+/g," ").trim();return c||"请稍后重试"}return (typeof LIVE!=="undefined"&&LIVE)?"请稍后重试；若一直失败，检查后端是否在运行":"本机旧数据有个别条目对不上，请再点一次"}
 function toastErr(prefix,e){console.error("["+prefix+"]",e);toast(prefix+"："+_zhErr(e)+"。")}
 /* 审批文案常量置脚本最前:初始化中途出错也不致 TDZ 未初始化(Hughes 实拍打开失败) */
 const APPROVAL_OPEN="全部开放（不逐项审批；付款 / 购买 / 合同 / 支出 / API Key 仍需 Hughes 确认）";
@@ -849,6 +849,22 @@ function sanitizeState(){
  state.chats=chats;
 }
 try{sanitizeState()}catch(e){state={employees:[],chats:{jarvis:[]},archived:[],companies:[],curCompanyId:""}}
+/* 深清洗(Hughes 2026-12-18 预览点击弹打开失败):旧版存档嵌套字段
+   (advancedConfig 子对象/聊天 kind/sessionId 等)形状对不上时,点击
+   员工/创建同步抛错。pick/openCreate 抛错先深清洗回写再重试一次,
+   成功不弹 toast;只动本机原型数据,live 数据来自后端不走此路。 */
+function deepHealState(){sanitizeState();
+ for(const e of[...state.employees,...state.archived]){
+  try{e.advancedConfig=advCfgOf(e)}catch(_){delete e.advancedConfig}
+  if(typeof e.sessionId!=="string")delete e.sessionId;
+  if(typeof e.permProfile!=="string")delete e.permProfile;
+  if(_isObj(e.lastMessage))e.lastMessage={text:_str(e.lastMessage.text),time:_str(e.lastMessage.time)}}
+ for(const k of Object.keys(state.chats))for(const m of state.chats[k]){
+  if(typeof m.kind!=="string")delete m.kind;
+  if(typeof m.decided!=="string")delete m.decided}
+ if(typeof providers!=="undefined"&&Array.isArray(providers))
+  providers=providers.filter(_isObj).map(x=>({...x,provider_id:_str(x.provider_id),model_id:_str(x.model_id),name:_str(x.name),base_url:_str(x.base_url)}));
+ save()}
 
 /* logic12-1: 旧存档固定 09:41 种子招呼一律剥掉,不冒充真实记录 */
 if(Array.isArray(state.chats.jarvis))state.chats.jarvis=state.chats.jarvis.filter(m=>!(m&&m.from==="jarvis"&&m.time==="09:41"&&typeof m.text==="string"&&m.text.indexOf("早上好，Hughes。我是 JARVIS")===0));
@@ -1027,8 +1043,8 @@ function saveStageOrder(list){const c=curCompany();const key=c?c.spaceId:"all";
 function rigIdOf(e){if(e&&e.id===JARVIS_ID)return "rig-00";
  const m=/^jarvis-family-(\d\d)$/.exec((e&&e.avatar_id)||"");
  return (e&&!e.custom_avatar&&m&&m[1]!=="00")?"rig-"+m[1]:null}
-function rigEnabled(){return !!window.JarvisRig&&
- !matchMedia("(prefers-reduced-motion: reduce)").matches}
+function rigEnabled(){return !!window.JarvisRig&&!window.__JARVIS_STANDALONE__&&
+ !matchMedia("(prefers-reduced-motion: reduce)").matches} /* standalone 单文件未内联 rig 资产:不发 rig.json 请求(预览 404 噪音),回落整图 */
 function stageEmptyHTML(c){return `<div class="empty-state"><h3>${c?`「${esc(c.name)}」还没有员工`:"还没有员工"}</h3><p>创建员工时选择归属空间，它会出现在本空间舞台上；其他空间的员工不会出现在这里。</p><button class="btn-p" onclick="openCreate()">＋ 创建 AI 员工</button></div>`}
 function stageButtonsHTML(list){const chief=state.employees.find(isChiefEmp)||null;
  return list.map(e=>{const st=statusOf(e);const rig=rigIdOf(e);
@@ -1336,7 +1352,9 @@ function renderPhone(){const n=visibleEmployees().length;_sec(renderSpace);
  $("#phCol").innerHTML=msgsHTML(e); /* 手机:JARVIS聊天纯聊天不嵌创建按钮,创建只右上+(Hughes 2026-12-17) */
  const ps=$(".ph-stream");if(ps)ps.scrollTop=1e6;
 }
-function pick(id){try{/* 无Bot时点JARVIS品牌:直接打开创建,不进空聊天也不无反应(Hughes实拍点击没反应) */if(!state.employees.length){sel="jarvis";show("chat");if(document.body.classList.contains("mobile"))phShow("chat");renderAll();runEnh();openCreate();return}const again=(sel===id&&view==="chat");sel=id;show("chat");if(document.body.classList.contains("mobile"))phShow("detail");renderAll();if(again&&window.toast)toast("已在「"+curName()+"」的聊天里");if(LIVE){liveLoadHistory(id);if(id!=="jarvis")liveLoadAccess(id);liveRefreshApprovals(false)}}catch(e){console.error("[pick]",e);if(window.toast)toast("打开失败："+_zhErr(e)+"。页面未锁定，可重试或切换其他员工。");try{renderAll()}catch(_){}}runEnh()} /* 原 bot-click guard+cleanup wrap 折回 */
+function pick(id){try{/* 无Bot时点JARVIS品牌:直接打开创建,不进空聊天也不无反应(Hughes实拍点击没反应) */if(!state.employees.length){sel="jarvis";show("chat");if(document.body.classList.contains("mobile"))phShow("chat");renderAll();runEnh();openCreate();return}const again=(sel===id&&view==="chat");sel=id;show("chat");if(document.body.classList.contains("mobile"))phShow("detail");renderAll();if(again&&window.toast)toast("已在「"+curName()+"」的聊天里");if(LIVE){liveLoadHistory(id);if(id!=="jarvis")liveLoadAccess(id);liveRefreshApprovals(false)}}catch(e){console.error("[pick]",e);
+  try{if(!LIVE)deepHealState();show("chat");if(document.body.classList.contains("mobile"))phShow("detail");renderAll();runEnh();return}
+  catch(_){if(window.toast)toast("打开失败："+_zhErr(e)+"。页面未锁定，可重试或切换其他员工。");try{renderAll()}catch(__){}}}runEnh()} /* 原 bot-click guard+cleanup wrap 折回 */
 function curName(){return sel==="jarvis"?"JARVIS":(emp(sel)?emp(sel).name:"JARVIS")}
 function emptyChatHTML(e){const chief=!e||advCfgOf(e).identity.collaboration_role==="chief";const nm=curName();
  const txt=chief?`你好，Hughes。我是 ${nm}，总负责人。`:`你好，Hughes。我是${nm}${e.desc?"，负责"+e.desc:""}。`;
@@ -3018,6 +3036,7 @@ function openCreate(prefill){try{editing=null;const t=(prefill||"").trim();const
   draft.advancedConfig.security.approval_policy="auto_all"}
  draft.avatar_id=first?"jarvis-family-00":recommendAvatar(role,t);draft.custom_avatar=null;draft.avRecommended=draft.avatar_id;
  draftForm("创建一位 AI 员工","","确认创建","confirmCreate()",true)}catch(e){console.error("[openCreate]",e);
+  if(!LIVE&&!window.__ocHeal){window.__ocHeal=1;try{deepHealState();openCreate(prefill)}catch(_){if(window.toast)toast("打开失败："+_zhErr(e)+"。页面未锁定，可重试或切换其他员工。")}finally{window.__ocHeal=0}return}
   if(window.toast)toast("打开失败："+_zhErr(e)+"。页面未锁定，可重试或切换其他员工。");
   try{renderAll()}catch(_){}}runEnh()} /* 原 bot-click guard+cleanup wrap 折回 */
 function refreshInferHint(){const h=document.getElementById("inferHint");if(!h)return;const sel=document.getElementById("fCollabRole");
@@ -3240,14 +3259,23 @@ function defaultAdvCfg(){return{version:1,identity:{position:"",collaboration_ro
  collaboration:{mode:"same_space",peer_agent_ids:[],scope:"same_space",notifications:{completed:true,blocked:true,approval:true,budget:true}},
  budget:{soft_limit_usd:null,warn_at_ratio:0.8,monthly_token_limit:null,model_resource_note:"",soft_only:true}}}
 function advCfgOf(e){const c=(e&&e.advancedConfig)||null;const d=defaultAdvCfg();if(!c)return d;
- const m=(a,b)=>({...a,...(b||{})});
- const _ident=m(d.identity,c.identity);_ident.collaboration_role=["chief","lead"].includes(_ident.collaboration_role)?_ident.collaboration_role:(_ident.is_chief?"chief":"member");_ident.is_chief=_ident.collaboration_role==="chief";
+ const m=(a,b)=>({...a,...(_isObj(b)?b:{})});
+ const _ident=m(d.identity,c.identity);_ident.position=_str(_ident.position);_ident.collaboration_role=["chief","lead"].includes(_ident.collaboration_role)?_ident.collaboration_role:(_ident.is_chief?"chief":"member");_ident.is_chief=_ident.collaboration_role==="chief";
+ /* 旧存档嵌套错型归一(Hughes 2026-12-18):disabled_skills 是字符串等
+    曾让 advSummaryHTML 的 .join 抛 TypeError,点击弹打开失败。数组
+    字段一律 _strArr,数字字段非有限回落默认,渲染永不因旧形状抛错。 */
+ const _sec=m(d.security,c.security);_sec.reserved_boundary=_strArr(_sec.reserved_boundary).length?_strArr(_sec.reserved_boundary):d.security.reserved_boundary;
+ _sec.permission_profile=_str(_sec.permission_profile,d.security.permission_profile);_sec.approval_policy=_str(_sec.approval_policy,d.security.approval_policy);
+ const _col=m(d.collaboration,c.collaboration);_col.mode=_str(_col.mode,d.collaboration.mode);_col.scope=_str(_col.scope,d.collaboration.scope);_col.peer_agent_ids=_strArr(_col.peer_agent_ids);
+ const _bud=m(d.budget,c.budget);_bud.soft_limit_usd=Number.isFinite(_bud.soft_limit_usd)?_bud.soft_limit_usd:null;
+ _bud.warn_at_ratio=Number.isFinite(_bud.warn_at_ratio)?_bud.warn_at_ratio:d.budget.warn_at_ratio;
+ _bud.monthly_token_limit=Number.isFinite(_bud.monthly_token_limit)?_bud.monthly_token_limit:null;_bud.model_resource_note=_str(_bud.model_resource_note);
  return{version:1,identity:_ident,
-  model_memory:{provider_id:(c.model_memory||{}).provider_id||"",memory:m(d.model_memory.memory,(c.model_memory||{}).memory)},
-  skills_tools:{...m(d.skills_tools,c.skills_tools),disabled_apps:(()=>{const st=c.skills_tools||{};if(Array.isArray(st.disabled_apps))return st.disabled_apps;if(Array.isArray(st.connected_apps)&&st.connected_apps.length)return APPS.filter(a=>a[5]&&!st.connected_apps.includes(a[0])).map(a=>a[0]);return[]})(),tool_categories:m(d.skills_tools.tool_categories,(c.skills_tools||{}).tool_categories)},
-  security:m(d.security,c.security),
-  collaboration:{...m(d.collaboration,c.collaboration),notifications:m(d.collaboration.notifications,(c.collaboration||{}).notifications)},
-  budget:m(d.budget,c.budget)}}
+  model_memory:{provider_id:_str((c.model_memory||{}).provider_id),memory:m(d.model_memory.memory,(c.model_memory||{}).memory)},
+  skills_tools:{...m(d.skills_tools,c.skills_tools),disabled_skills:_strArr((c.skills_tools||{}).disabled_skills),disabled_apps:(()=>{const st=c.skills_tools||{};if(Array.isArray(st.disabled_apps))return _strArr(st.disabled_apps);if(Array.isArray(st.connected_apps)&&st.connected_apps.length)return APPS.filter(a=>a[5]&&!st.connected_apps.includes(a[0])).map(a=>a[0]);return[]})(),tool_categories:m(d.skills_tools.tool_categories,(c.skills_tools||{}).tool_categories)},
+  security:_sec,
+  collaboration:{..._col,notifications:m(d.collaboration.notifications,(c.collaboration||{}).notifications)},
+  budget:_bud}}
 function collabRoleLabel(v){return v==="chief"?"总负责人":v==="lead"?"空间主管":"成员"}
 function existingChief(selfId){return state.employees.find(e=>e.id!==selfId&&advCfgOf(e).identity.collaboration_role==="chief")||null}
 function existingLead(companyId,selfId){return state.employees.find(e=>e.id!==selfId&&(e.companyId||"")===(companyId||"")&&advCfgOf(e).identity.collaboration_role==="lead")||null}
