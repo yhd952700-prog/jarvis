@@ -51,6 +51,9 @@ def create_decision_approval(
     timeout_seconds: int = DECISION_TIMEOUT_SECONDS,
     extra_inputs: Optional[Dict[str, Any]] = None,
     approvers: Optional[Sequence[str]] = None,
+    space_id: str = "",
+    agent_id: str = "",
+    amount: Optional[float] = None,
 ) -> Dict[str, Any]:
     """建 run + step + 待办，返回 ``{"run_id", "approval_id", "approval"}``。
 
@@ -105,6 +108,11 @@ def create_decision_approval(
         submitted_by=submitted_by,
         owner_account_id=owner_account_id,
         timeout_seconds=timeout_seconds,
+        # 作用域绑定（止血线2）：allow-always 指纹含 Space/agent/金额
+        # 上限，建单时有上下文的调用方须透传，跨 Space 不自动批准。
+        space_id=space_id,
+        agent_id=agent_id,
+        amount=amount,
     )
     return {"run_id": run_id, "approval_id": str(approval["approval_id"]), "approval": approval}
 

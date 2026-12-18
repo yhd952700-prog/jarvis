@@ -222,6 +222,8 @@ def _request_write_call_locked(
             owner_account_id=owner_account_id or submitted_by,
             def_id=MCP_WRITE_DEF_ID,
             extra_inputs=extra_inputs,
+            space_id=space_id or "",
+            agent_id=agent_id,
         )
     else:
         # 注入 store（测试/隔离）：用与 decision_approval 完全相同的
@@ -251,6 +253,8 @@ def _request_write_call_locked(
             submitted_by=submitted_by or owner_account_id,
             owner_account_id=owner_account_id or submitted_by,
             timeout_seconds=DECISION_TIMEOUT_SECONDS,
+            space_id=space_id or "",
+            agent_id=agent_id,
         )
         created = {"run_id": run_id, "approval_id": str(approval["approval_id"])}
     _audit(
