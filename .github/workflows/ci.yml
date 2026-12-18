@@ -1844,16 +1844,22 @@ jobs:
           upstream-result: ${{ needs.lockfile.result }}
 
       - name: Set up Python
+        # 上游红时 watchdog 先失败, 本步仍须真跑留证据(门结论不变)。
+        if: ${{ !cancelled() }}
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
       - name: Install uv (pinned)
+        # 上游红时 watchdog 先失败, 本步仍须真跑留证据(门结论不变)。
+        if: ${{ !cancelled() }}
         uses: astral-sh/setup-uv@v6
         with:
           version: "0.13.13"
 
       - name: Install dependencies (locked)
+        # 上游红时 watchdog 先失败, 本步仍须真跑留证据(门结论不变)。
+        if: ${{ !cancelled() }}
         run: |
           uv sync --frozen --no-dev --extra migrations --extra postgres
           echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
@@ -1861,13 +1867,19 @@ jobs:
       # 真跑迁移: 临时库从空库 upgrade 到 head, 迁移链在真 PostgreSQL
       # 上断裂即红。DATABASE_URL 由 job env 指向临时实例。
       - name: P0 ephemeral DB - alembic upgrade head
+        # 上游红时 watchdog 先失败, 本步仍须真跑留证据(门结论不变)。
+        if: ${{ !cancelled() }}
         run: python -m alembic upgrade head
 
       # 真跑指标持久化: 写入一行再读回, 不是只查 URL 配置存在。
       - name: P0 ephemeral DB - metrics persist write/read
+        # 上游红时 watchdog 先失败, 本步仍须真跑留证据(门结论不变)。
+        if: ${{ !cancelled() }}
         run: python -u scripts/verify_metrics_persist.py
 
       - name: P0 ephemeral DB - verify migrated schema + persisted row
+        # 上游红时 watchdog 先失败, 本步仍须真跑留证据(门结论不变)。
+        if: ${{ !cancelled() }}
         run: |
           python - <<'PY'
           import os
