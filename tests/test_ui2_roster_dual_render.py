@@ -1,37 +1,77 @@
-"""冒烟残留回归:live 手机 roster 显「还没有员工」但组织页数据在位。
+"""双渲收敛回归:桌面/手机只渲当前端,另一端清空,切端重渲。
 
-根因:renderAll 只渲染当前模式的 roster,另一侧停留在 live 加载前的
-空态;模式只在首载判定一次,跨断点 resize 不跟随。修复后双 roster
-同源同渲,matchMedia change 跟随断点。本测试锁静态契约,真网关
-390px 复验见 JOURNAL-fullaudit。
-o 批重锁:副标题按 c017f3a2 现行形态（sideSub 已删、phSub 守卫式
-渲染）,双 roster 同源同渲断言不变。
+历史:1be8a826 曾以「双 roster 同源同渲」修手机空态;后 d054a05f
+有意改单渲——双份同驻致重复 id,手机表单 getElementById 误命中
+桌面隐藏份。本线(2026-12-17)判定单渲方向正确、旧断言过期,但
+单渲实现不清另一端:切端后旧份仍同驻(重复 id 复发),模型页更
+仍双渲两份表单(隐藏份留已填 Key)。现行定版:roster/模型/apps/
+skills/tools 均只渲当前端并清另一端;原手机空态根因由切端同步
+保证——setMobile 路由同步后 renderAll 重渲当前端名单,matchMedia
+change 跟随断点。断言按此重锁,不降强度:旧「双渲」断言换成
+「单渲+清另一端+切端重渲」三件套。
+o 批注记保留:副标题现行形态(sideSub 已删、计数行删除)。
 """
 from pathlib import Path
 
 INDEX = Path(__file__).resolve().parents[1] / "ui2-workbench" / "index.html"
 
 
-def _render_all_body() -> str:
-    src = INDEX.read_text(encoding="utf-8")
-    start = src.index("function renderAll(){")
-    end = src.index("\nfunction phShow(", start)
+def _body(src: str, start_marker: str, end_marker: str) -> str:
+    start = src.index(start_marker)
+    end = src.index(end_marker, start)
     return src[start:end]
 
 
-def test_render_all_renders_both_rosters_from_same_state():
+def _render_all_body() -> str:
+    return _body(INDEX.read_text(encoding="utf-8"),
+                 "function renderAll(){", "\nfunction phShow(")
+
+
+def test_render_all_renders_only_active_roster_and_clears_other():
     body = _render_all_body()
-    # 双名单在模式分支之前同源渲染,不再各归一个分支
-    assert '$("#phList").innerHTML=_rh' in body
-    assert '$("#roster").innerHTML=_rh' in body
-    assert body.index('$("#phList")') < body.index('classList.contains("mobile")')
-    assert body.index('$("#roster")') < body.index('classList.contains("mobile")')
-    # 副标题现行形态（c017f3a2 左栏简化：sideSub 元素与渲染一并
-    # 删除、phSub 元素删除后渲染改守卫式，元素不在不报错）；
-    # 双名单同源同渲口径不变，sideSub 不得回退
-    assert "phSub" not in body  # Hughes 2026-12-17:计数行删除,列表本身可见
+    # 只渲当前端:同一 _rh 写当前端名单,不得双写
+    assert '$(_m?"#phList":"#roster").innerHTML=_rh' in body
+    assert '$("#phList").innerHTML=_rh' not in body
+    assert '$("#roster").innerHTML=_rh' not in body
+    # 另一端清空,切端后不留旧份同驻(重复 id)
+    assert '_o=$(_m?"#roster":"#phList")' in body
+    assert 'if(_o&&_o.innerHTML)_o.innerHTML=""' in body
+    # 名单渲染在模式分支之前,两端共用同一 rosterHTML 同源
+    assert body.count("rosterHTML()") == 1
+    assert body.index("_rh=rosterHTML()") < body.index("_sec(renderPhone)")
+    # 副标题现行形态:计数行删除,列表本身可见;sideSub 不得回退
+    assert "phSub" not in body
     assert "roster-count" not in INDEX.read_text(encoding="utf-8")
     assert "sideSub" not in body
+
+
+def test_switch_side_rerenders_roster_and_clears_models_form():
+    src = INDEX.read_text(encoding="utf-8")
+    body = _body(src, "function setMobile(m){", "\nfunction closeModal(")
+    # 切端路由同步后 renderAll 重渲当前端名单(原手机空态根因防复发)
+    assert "renderAll()" in body
+    # 切端清非当前端模型表单(已填 Key 不跨端同驻)并失效其缓存
+    assert '_mw=$(m?"#models":"#phModels")' in body
+    assert 'delete _mhCache[m?"d":"ph"]' in body
+
+
+def test_models_render_only_active_side():
+    src = INDEX.read_text(encoding="utf-8")
+    body = _body(src, "function renderModels(){", "\nfunction addProvider(")
+    assert 'el=$(mobile?"#phModels":"#models")' in body
+    assert 'other=$(mobile?"#models":"#phModels")' in body
+    assert 'other.innerHTML=""' in body
+    assert 'delete _mhCache[mobile?"d":"ph"]' in body
+    # 不得再双份循环渲染
+    assert '[[d,"d"],[m,"ph"]]' not in body
+
+
+def test_apps_skills_tools_clear_inactive_side():
+    src = INDEX.read_text(encoding="utf-8")
+    for cur, other in [("#phApps", "#appsWrap"), ("#phSkills", "#skillsWrap"),
+                       ("#phTools", "#toolsWrap")]:
+        assert f'_o=$(_m?"{other}":"{cur}")' in src
+        assert f'_t=$(_m?"{cur}":"{other}")' in src
 
 
 def test_mobile_breakpoint_change_follows_resize():
