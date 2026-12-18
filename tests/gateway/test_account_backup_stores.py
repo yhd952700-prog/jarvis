@@ -199,9 +199,13 @@ def test_backup_import_merges_instead_of_overwriting(_env):
     from src.gateway import account_memory
 
     with account_memory._connect() as connection:  # noqa: SLF001
+        # 按列名写（schema 已加 space_id 权威列，无列名位置 INSERT 会错位）。
         connection.execute(
-            "INSERT INTO account_memory_entries VALUES (?, ?, ?, ?, ?, ?)",
-            ("mem-1", "member1", "现场版本", "user", "[]", "2026-11-07T09:00:00+00:00"),
+            "INSERT INTO account_memory_entries "
+            "(id, owner, text, source, tags, created_at, space_id) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            ("mem-1", "member1", "现场版本", "user", "[]",
+             "2026-11-07T09:00:00+00:00", "sp-a"),
         )
         connection.commit()
 
@@ -223,12 +227,23 @@ def test_backup_import_merges_instead_of_overwriting(_env):
                     "source": "user",
                     "tags": "[]",
                     "created_at": "2026-11-07T11:00:00+00:00",
+                    "space_id": "sp-b",
+                },
+                {
+                    # 旧备份无 space_id 字段：落 ''（global_legacy），
+                    # 不猜归属、不进任何 Space。
+                    "id": "mem-3",
+                    "owner": "member1",
+                    "text": "旧包条目",
+                    "source": "user",
+                    "tags": "[]",
+                    "created_at": "2026-11-07T12:00:00+00:00",
                 },
             ]
         }
     )
     assert report == {
-        "imported": 1,
+        "imported": 2,
         "skipped": 1,
         "custody_imported": 0,
         "custody_skipped": 0,
@@ -237,7 +252,14 @@ def test_backup_import_merges_instead_of_overwriting(_env):
         texts = dict(
             connection.execute("SELECT id, text FROM account_memory_entries").fetchall()
         )
-    assert texts == {"mem-1": "现场版本", "mem-2": "新增条目"}
+        spaces = dict(
+            connection.execute(
+                "SELECT id, space_id FROM account_memory_entries"
+            ).fetchall()
+        )
+    assert texts == {"mem-1": "现场版本", "mem-2": "新增条目", "mem-3": "旧包条目"}
+    # 现场行 space 不被备份覆盖；新包 space 原样落回；旧包 fail-closed。
+    assert spaces == {"mem-1": "sp-a", "mem-2": "sp-b", "mem-3": ""}
 
     from src.ai.conversation_store import get_conversation_store
 
