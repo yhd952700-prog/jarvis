@@ -122,6 +122,7 @@ CREATE TABLE IF NOT EXISTS reminders (
     minute      INTEGER,
     run_at      TEXT NOT NULL,
     lead_minutes INTEGER NOT NULL DEFAULT 0,
+    space_id     TEXT,
     version     INTEGER NOT NULL DEFAULT 1,
     status      TEXT NOT NULL DEFAULT 'active',
     last_fired_at TEXT,
@@ -283,6 +284,11 @@ class ReminderStore:
                     "ALTER TABLE reminders ADD COLUMN"
                     " lead_minutes INTEGER NOT NULL DEFAULT 0"
                 )
+            if "space_id" not in reminder_columns:
+                # 队列生产者接线: 显式 Space 归属(NULL=全局旧行)
+                self._conn.execute(
+                    "ALTER TABLE reminders ADD COLUMN space_id TEXT"
+                )
             columns = {
                 row[1]
                 for row in self._conn.execute(
@@ -332,13 +338,14 @@ class ReminderStore:
 
     # -- reminders --------------------------------------------------------
 
-    def create(self, *, reminder_id: str, user_id: str, spec: ReminderSpec, now_iso: str) -> Dict[str, Any]:
+    def create(self, *, reminder_id: str, user_id: str, spec: ReminderSpec, now_iso: str,
+               space_id: Optional[str] = None) -> Dict[str, Any]:
         with self._lock:
             self._conn.execute(
                 "INSERT INTO reminders (id, user_id, title, source_text, time_text,"
-                " repeat_kind, weekday, hour, minute, run_at, lead_minutes, version, status,"
-                " created_at, updated_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'active', ?, ?)",
+                " repeat_kind, weekday, hour, minute, run_at, lead_minutes, space_id,"
+                " version, status, created_at, updated_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'active', ?, ?)",
                 (
                     reminder_id,
                     user_id,
@@ -351,6 +358,7 @@ class ReminderStore:
                     spec.minute,
                     _iso(spec.run_at),
                     int(spec.lead_minutes or 0),
+                    (str(space_id).strip() or None) if space_id else None,
                     now_iso,
                     now_iso,
                 ),
@@ -1016,9 +1024,15 @@ class ReminderService:
 
     # -- CRUD -------------------------------------------------------------
 
+    @staticmethod
+    def _record_space_id(record: Dict[str, Any]) -> Optional[str]:
+        """提醒行显式 Space 归属；无/空=全局。不按 user membership 推断
+        （payload 含标题，自动归属会泄漏给 Space 其他成员）。"""
+        return str(record.get("space_id") or "").strip() or None
+
     def create(
         self, user_id: str, text: str, *, now: Optional[datetime] = None,
-        tz: Optional[tzinfo] = None,
+        tz: Optional[tzinfo] = None, space_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """自然语言创建。``tz`` 没给时用服务默认时区；网关层传账号时区进来
         （走查 F14：账号设置里的时区默认 America/Tijuana，以前服务层根本
@@ -1031,6 +1045,7 @@ class ReminderService:
             user_id=user_id,
             spec=spec,
             now_iso=_iso(now_dt),
+            space_id=space_id,
         )
         self._enqueue(record, _iso(spec.run_at))
         self._audit(
@@ -1055,6 +1070,7 @@ class ReminderService:
         lead_minutes: int = 0,
         now: Optional[datetime] = None,
         tz: Optional[tzinfo] = None,
+        space_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """表单式创建（提醒页用）：标题 + 本地时间 + 重复规则，不走自然语言解析。
 
@@ -1106,6 +1122,7 @@ class ReminderService:
             user_id=user_id,
             spec=spec,
             now_iso=_iso(now_dt),
+            space_id=space_id,
         )
         self._enqueue(record, _iso(spec.run_at))
         self._audit(
@@ -1532,6 +1549,7 @@ class ReminderService:
                 backoff_seconds=self.backoff_seconds,
                 backoff_multiplier=self.backoff_multiplier,
                 max_backoff_seconds=self.max_backoff_seconds,
+                space_id=self._record_space_id(record),
             )
         except QueueFull as exc:
             return {
@@ -1696,7 +1714,8 @@ class ReminderService:
             else:
                 self.store.set_error(reminder_id, error, now_iso)
             try:
-                self._enqueue_digest(user_id)
+                self._enqueue_digest(user_id,
+                                     space_id=self._record_space_id(record))
             except QueueFull:
                 pass
         self._audit(
@@ -2002,9 +2021,11 @@ class ReminderService:
         now_dt = self.scheduler.now()
         now_iso = _iso(now_dt)
 
+        digest_space = str(payload.get("space_id") or "").strip() or None
         quiet_until = self._quiet_defer_until(now_dt)
         if quiet_until is not None:
-            self._enqueue_digest(user_id, run_at=quiet_until)
+            self._enqueue_digest(user_id, run_at=quiet_until,
+                                 space_id=digest_space)
             self._audit(
                 "reminder.digest_deferred",
                 "success",
@@ -2073,6 +2094,7 @@ class ReminderService:
             self._enqueue_digest(
                 user_id,
                 key_suffix=f"followup:{max(item['id'] for item in remaining)}",
+                space_id=digest_space,
             )
         self._audit(
             "reminder.digest_delivered",
@@ -2127,7 +2149,8 @@ class ReminderService:
             return {"status": "skipped", "reason": "duplicate missed"}
         if next_at:
             self._enqueue({**record, "run_at": next_at}, next_at)
-        self._enqueue_digest(record["user_id"])
+        self._enqueue_digest(record["user_id"],
+                             space_id=self._record_space_id(record))
         self._audit(
             "reminder.missed",
             "attention",
@@ -2173,6 +2196,7 @@ class ReminderService:
             job_key=f"{reminder_job_key(record['id'], version, occurrence)}:quiet:{quiet_iso}",
             payload=new_payload,
             concurrency_key=f"reminder:{record['id']}",
+            space_id=self._record_space_id(record),
             max_attempts=self.max_attempts,
             backoff_seconds=self.backoff_seconds,
             backoff_multiplier=self.backoff_multiplier,
@@ -2245,6 +2269,7 @@ class ReminderService:
         *,
         run_at: Optional[datetime] = None,
         key_suffix: str = "",
+        space_id: Optional[str] = None,
     ) -> int:
         """摘要 job 幂等：同一用户同一时刻最多一条待发（重复登记不会多弹）。
 
@@ -2252,7 +2277,11 @@ class ReminderService:
         幂等逻辑会把它当成"已入队"而悄悄吞掉，摘要就永远发不出去。
         """
         kwargs: Dict[str, Any] = {}
+        # Space 摘要与全局摘要分键：同 key 跨归属会被排程器拒绝，
+        # 分开后两者可并存、各自可见范围正确。
         job_key = f"{DIGEST_JOB_KEY}:{user_id}"
+        if space_id:
+            job_key = f"{job_key}:space:{space_id}"
         if run_at is None:
             kwargs["delay_seconds"] = DIGEST_DELAY_SECONDS
         else:
@@ -2260,11 +2289,17 @@ class ReminderService:
             job_key = f"{job_key}:quiet:{run_at.isoformat()}"
         if key_suffix:
             job_key = f"{job_key}:{key_suffix}"
+        payload: Dict[str, Any] = {"user_id": user_id}
+        if space_id:
+            # payload 带归属供 handle_digest 续排时保留（与 enqueue
+            # space_id 一致，排程器校验不冲突）。
+            payload["space_id"] = space_id
         return self.scheduler.enqueue(
             REMINDER_DIGEST_JOB,
             job_key=job_key,
-            payload={"user_id": user_id},
+            payload=payload,
             concurrency_key=f"reminder:digest:{user_id}",
+            space_id=space_id,
             max_attempts=self.max_attempts,
             backoff_seconds=self.backoff_seconds,
             backoff_multiplier=self.backoff_multiplier,
@@ -2316,6 +2351,7 @@ class ReminderService:
                 payload=payload,
                 # 同一提醒串行、不同提醒互不阻塞（原来按 job_name 全局串行）。
                 concurrency_key=f"reminder:{record['id']}",
+                space_id=self._record_space_id(record),
                 max_attempts=self.max_attempts,
                 backoff_seconds=self.backoff_seconds,
                 backoff_multiplier=self.backoff_multiplier,
@@ -2341,7 +2377,8 @@ class ReminderService:
             else:
                 self.store.set_error(record["id"], f"队列已满，本次未排程：{exc}", now_iso)
             try:
-                self._enqueue_digest(record["user_id"])
+                self._enqueue_digest(record["user_id"],
+                                     space_id=self._record_space_id(record))
             except QueueFull:
                 pass
             self._audit(
@@ -2455,6 +2492,7 @@ class ReminderService:
             "run_at": record["run_at"],
             "run_at_local": self._to_local(run_at, zone).isoformat(),
             "lead_minutes": lead,
+            "space_id": self._record_space_id(record),
             "fire_at_local": self._to_local(fire_at, zone).isoformat(),
             "human_time": self._human_time(record, zone),
             "time_text": record.get("time_text") or "",
