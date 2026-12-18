@@ -33,6 +33,11 @@ from .errors import DataSchemaError
 DATA_SCHEMA_VERSION = 2
 DATA_SCHEMA_FILENAME = "data-schema.json"
 _SCHEMA_NAME = "jarvis.data-schema/1"
+#: 改名（LIUHAO → JARVIS）前写入的旧 schema 名。只读兼容、永不新写；字段
+#: 语义与新名一致，不认它会把完好的老标记误判为损坏并拒绝启动。下一次
+#: stamp_data_schema 即重写为新名。
+_LEGACY_SCHEMA_NAME = "liuhao.data-schema/1"
+_ACCEPTED_SCHEMA_NAMES = (_SCHEMA_NAME, _LEGACY_SCHEMA_NAME)
 
 
 @dataclass(frozen=True)
@@ -71,9 +76,11 @@ def read_data_schema(data_dir: str | Path) -> Optional[DataSchemaState]:
             f"数据版本标记无法读取或解析（{path}）：{exc}。"
             "请先恢复数据目录备份，或人工确认该文件后删除。"
         ) from exc
-    if not isinstance(raw, dict) or raw.get("schema") != _SCHEMA_NAME:
+    if not isinstance(raw, dict) or raw.get("schema") not in _ACCEPTED_SCHEMA_NAMES:
+        actual = raw.get("schema") if isinstance(raw, dict) else type(raw).__name__
         raise DataSchemaError(
             f"数据版本标记格式不正确（{path}）：schema 必须是 {_SCHEMA_NAME}"
+            f"（或改名前旧名 {_LEGACY_SCHEMA_NAME}），实际为 {actual!r}"
         )
     version = raw.get("version")
     if not isinstance(version, int) or isinstance(version, bool) or version < 1:
