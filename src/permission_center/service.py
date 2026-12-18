@@ -57,10 +57,25 @@ READONLY_ACTIONS = {"read", "browse", "search", "scoped_dirs", "read_email",
 from src.common.reserved_boundary import (  # noqa: E402
     RESERVED_ALIASES,
     RESERVED_OPERATIONS,
+    reserved_operation_in,
 )
 
 RISKY_OPERATIONS = {"delete", "deploy", "publish", "send_email", "send_message",
                     "exec_command", "install_software", "export", "upload"}
+
+
+def union_operation(operation_type: Optional[str],
+                    action: Optional[str]) -> str:
+    """并集判定：声明 operation 与动作取更严者，只许升级不许降级。
+
+    复合写法（make_payment / payment.execute）经保留词元扫描
+    归一到保留规范名；声明 read 但动作本身带保留语义时同样
+    升级。args/调用方声明是不可信输入，自报 read 不是免批凭据。
+    """
+    hit = reserved_operation_in(operation_type, action)
+    if hit:
+        return hit
+    return normalize_operation(operation_type or action)
 
 APPROVAL_MODES = ("ask_all", "ask_risky", "auto_all")
 PERMISSION_MODES = ("inherit_global", "all_open", "readonly", "custom", "template")
@@ -671,7 +686,7 @@ class PermissionCenterService:
             raise ValidationError(f"未知权限类别: {category}")
         if action not in CATEGORIES[category]:
             raise ValidationError(f"类别 {category} 未知动作: {action}")
-        op = normalize_operation(operation_type or action)
+        op = union_operation(operation_type, action)
         reserved = op in RESERVED_OPERATIONS
         agent_id = str(agent_id or "").strip()
         exists = self.agent_exists(agent_id)
@@ -782,7 +797,7 @@ class PermissionCenterService:
                                 args: Optional[Dict[str, Any]] = None,
                                 ) -> Dict[str, Any]:
         agent_id = self._require_agent(agent_id)
-        op = normalize_operation(operation_type or action)
+        op = union_operation(operation_type, action)
         expires = (datetime.now(timezone.utc)
                    + timedelta(seconds=max(60, timeout_seconds))).isoformat()
         row = self.store.insert_request({
@@ -899,7 +914,7 @@ class PermissionCenterService:
         """
         row = self.store.consume_approved_request(
             agent_id, category, action,
-            normalize_operation(operation_type or action),
+            union_operation(operation_type, action),
             resource=resource, space_id=space_id,
             fingerprint=(args_fingerprint(args)
                          if args is not None else None))
@@ -929,7 +944,7 @@ class PermissionCenterService:
         """
         row = self.store.claim_approved_request(
             agent_id, category, action,
-            normalize_operation(operation_type or action),
+            union_operation(operation_type, action),
             claim_id=_uuid(), kind=kind, resource=resource,
             space_id=space_id, lease_seconds=lease_seconds,
             fingerprint=(args_fingerprint(args)

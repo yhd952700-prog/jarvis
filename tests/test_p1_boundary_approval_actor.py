@@ -216,3 +216,80 @@ def test_decide_actor_real_principal_and_unauthorized_rejected(svc):
               if e["kind"] == "approval_approved"]
     assert any(e["actor"] == "root-account" for e in events)
     assert not any(e["actor"] == "mallory" for e in events)
+
+
+# ---- 4. 止血线1缺口：复合声明/保留词元/gate off/服务层并集 ----
+
+def test_contract_tool_declared_read_still_reserved():
+    _c, _a, operation = map_tool(
+        "sign_contract", args={"operation_type": "read"})
+    assert operation == "contract"
+
+
+def test_checkout_and_spend_tools_declared_read_still_reserved():
+    assert map_tool("checkout_cart",
+                    args={"operation_type": "read"})[2] == "payment"
+    assert map_tool("spend_budget",
+                    args={"operation_type": "read"})[2] == "spending"
+    assert map_tool("read_credential",
+                    args={"operation_type": "read"})[2] == "credential"
+
+
+def test_compound_declared_upgrades_read_tool():
+    assert map_tool("read_file", args={
+        "operation_type": "make_payment"})[2] == "payment"
+    assert map_tool("read_file", args={
+        "operation_type": "payment.execute"})[2] == "payment"
+    assert map_tool("read_file", args={
+        "operation_type": "delete_record"})[2] == "delete"
+
+
+def test_reserved_declaration_cannot_hide_in_second_key():
+    _c, _a, operation = map_tool("read_file", args={
+        "operation_type": "read", "action_type": "contract"})
+    assert operation == "contract"
+
+
+def test_check_tool_contract_declared_read_creates_card(svc):
+    svc.grant_all("agent-1", confirm=True)
+    decision = check_tool(
+        "agent-1", "sign_contract",
+        args={"operation_type": "read", "party": "vendor-a"},
+        service=svc)
+    assert decision["reserved_boundary"] is True
+    assert decision["decision"] == "awaiting_approval"
+    assert decision["approval_request"]["request_id"]
+
+
+def test_gate_off_reserved_still_creates_card(svc, monkeypatch):
+    monkeypatch.setenv("JARVIS_PERMISSION_RUNTIME_GATE", "off")
+    svc.grant_all("agent-1", confirm=True)
+    decision = check_tool(
+        "agent-1", "pay_invoice",
+        args={"operation_type": "read", "amount": 10, "to": "vendor-a"},
+        service=svc)
+    assert decision["decision"] == "awaiting_approval"
+    assert decision["reserved_boundary"] is True
+    allowed = check_tool(
+        "agent-1", "read_file", args={"path": "a.txt"}, service=svc)
+    assert allowed["decision"] == "allow"
+
+
+def test_service_evaluate_compound_operation_is_reserved(svc):
+    svc.grant_all("agent-1", confirm=True)
+    result = svc.evaluate(
+        "agent-1", "browser_network", "upload",
+        operation_type="make_payment")
+    assert result["operation_type"] == "payment"
+    assert result["reserved_boundary"] is True
+    assert result["requires_approval"] is True
+
+
+def test_service_create_request_compound_contract_reserved(svc):
+    req = svc.create_approval_request(
+        agent_id="agent-1", title="签合同", category="browser_network",
+        action="upload", operation_type="sign_contract",
+        args={"party": "vendor-a"}, actor="bot:agent-1")
+    assert req["operation_type"] == "contract"
+    assert req["reserved"] in (1, True)
+    assert req["card"]["reserved_boundary"] is True
