@@ -49,7 +49,27 @@
 耗尽重试的 job 变成 `status='dead'`，保留 `last_error` / `attempts` /
 `dead_lettered_at`，可 `list_dead_letters()` 查询；同时写审计事件
 `local_scheduler.dead_letter`（审计控制台可直接看到）。审计写失败只记 ERROR
-日志、**不会**丢死信行 —— 死信先落盘，再通知。
+日志、**不会**丢死信行 —— 死信先落盘，再通知。死信可
+`redrive_dead_letter()` 重投：建一条新 job（原死信行保留可查），
+不复活原行、不删历史。
+
+## Space 归属与 cancel 语义（正式包门 1）
+
+* 每条 job 带 `space_id` 列：字符串 = 归属该 Space；`NULL` = 系统/全局
+  job（旧行与系统例行作业）。`enqueue(space_id=...)` 由服务端调用方传入
+  已校验的 Space；payload 自带 `space_id` 与参数不一致直接拒绝，不信任
+  payload 自报归属。handler 收到的 payload 不变（不注入新键）。
+* 查询/取消/重投的 `space_id` 参数三态：缺省（哨兵）= 内部无范围
+  （系统代码/root 管理面）；`None` = 只看全局 job；字符串 = 只看该
+  Space，跨 Space 的 job 与不存在同形（返回 None/空，不泄漏存在性）。
+  网关层负责把已认证身份换成服务端校验过的 Space 范围，非 root
+  不带 Space 上下文不得读队列。
+* `cancel_job()` 幂等：活动 job → `cancelled`；已 `cancelled` 重复调用
+  仍成功；`completed`/`dead` 终态绝不被 cancel（或迟到的完成/失败/
+  死信写）覆盖。正在执行的 job 被 cancel 后 handler 可能仍跑完，但
+  结果被丢弃、状态保持 `cancelled`。
+* 同 `job_key` 幂等入队只在同归属内成立：活动行归属不同（跨 Space
+  或全局↔Space）抛 `JobKeyConflictError`，不返回既有 id、不建第二条。
 """
 
 from __future__ import annotations
@@ -111,6 +131,34 @@ CRITICAL_SCHEDULER_JOBS = frozenset(
 )
 
 
+class JobKeyConflictError(PermissionError):
+    """同 job_key 已有活动 job 但归属不同：不泄漏既有 id、不重复建。"""
+
+
+#: 查询/取消/重投的「内部无范围」哨兵：与 ``space_id=None``（只看
+#: 全局 job）严格区分。缺省哨兵只给系统代码与 root 管理面用；
+#: 面向成员的入口必须显式传服务端校验过的 Space 字符串。
+UNSCOPED = object()
+
+
+def _validate_space_id(space_id: Optional[str]) -> Optional[str]:
+    if space_id is None:
+        return None
+    if not isinstance(space_id, str) or not space_id.strip():
+        raise ValueError("space_id must be a non-empty string or None")
+    return space_id.strip()
+
+
+def _scope_clause(space_id: Any, column: str = "space_id") -> tuple[str, tuple]:
+    """把三态 space_id 参数翻成 SQL 片段。哨兵=无过滤。"""
+    if space_id is UNSCOPED:
+        return "", ()
+    validated = _validate_space_id(space_id)
+    if validated is None:
+        return f" AND {column} IS NULL", ()
+    return f" AND {column} = ?", (validated,)
+
+
 class QueueFull(RuntimeError):
     """活动队列已达上限。调用方必须显式降级，不能静默无限堆积。"""
 
@@ -147,7 +195,8 @@ CREATE TABLE IF NOT EXISTS local_jobs (
     created_at           TEXT NOT NULL,
     updated_at           TEXT NOT NULL,
     completed_at         TEXT,
-    dead_lettered_at     TEXT
+    dead_lettered_at     TEXT,
+    space_id             TEXT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_local_jobs_active_key
     ON local_jobs(job_key) WHERE status IN ('pending', 'running', 'retry_wait');
@@ -163,6 +212,8 @@ CREATE INDEX IF NOT EXISTS idx_local_jobs_name
 _SCHEMA_NEW_INDEXES = """
 CREATE INDEX IF NOT EXISTS idx_local_jobs_concurrency
     ON local_jobs(concurrency_key, status);
+CREATE INDEX IF NOT EXISTS idx_local_jobs_space
+    ON local_jobs(space_id, status);
 """
 
 #: 旧库缺失、需要 ``ALTER TABLE`` 补上的列（新库建表时已包含）。
@@ -171,6 +222,7 @@ _NEW_COLUMNS: Dict[str, str] = {
     "timeout_seconds": "REAL",
     "reentrant": "INTEGER NOT NULL DEFAULT 0",
     "exec_started_at": "TEXT",
+    "space_id": "TEXT",
 }
 
 
@@ -491,6 +543,7 @@ class LocalScheduler:
         concurrency_key: Optional[str] = None,
         timeout_seconds: Optional[float] = None,
         reentrant: Optional[bool] = None,
+        space_id: Optional[str] = None,
     ) -> int:
         """Schedule ``job_name`` for an absolute time or a delay.
 
@@ -508,6 +561,16 @@ class LocalScheduler:
         同步端点 / 工作线程 / CLI 上直接调本方法无此问题。
         """
         _warn_sync_enqueue_on_loop()
+        space_id = _validate_space_id(space_id)
+        payload_space = (payload or {}).get("space_id")
+        if payload_space is not None and _validate_space_id(
+            str(payload_space)
+        ) != space_id:
+            # payload 自报归属与服务端参数不一致：拒绝，不静默改归属。
+            raise ValueError(
+                "payload space_id does not match enqueue space_id; "
+                "pass the server-validated space_id explicitly"
+            )
         if max_attempts < 1:
             raise ValueError("max_attempts must be >= 1")
         if backoff_seconds < 0 or max_backoff_seconds < 0:
@@ -544,6 +607,7 @@ class LocalScheduler:
             ckey,
             timeout,
             1 if flag else 0,
+            space_id,
             now_iso,
             now_iso,
         )
@@ -552,12 +616,18 @@ class LocalScheduler:
             try:
                 # 幂等优先：已存在同 key 的活动任务直接返回，不受队列上限影响。
                 existing = self._conn.execute(
-                    "SELECT id FROM local_jobs"
+                    "SELECT id, space_id FROM local_jobs"
                     " WHERE job_key = ? AND status IN ('pending','running','retry_wait')"
                     " ORDER BY id LIMIT 1",
                     (key,),
                 ).fetchone()
                 if existing is not None:
+                    if existing[1] != space_id:
+                        # 跨归属同 key：不返回既有 id（泄漏存在性/劫持），
+                        # 也不建第二条（唯一索引本就不允许）。
+                        raise JobKeyConflictError(
+                            "job_key already active under a different space"
+                        )
                     self._conn.execute("COMMIT")
                     return int(existing[0])
                 active = int(
@@ -573,8 +643,8 @@ class LocalScheduler:
                     " (job_key, job_name, payload, status, run_at, attempts,"
                     "  max_attempts, backoff_seconds, backoff_multiplier,"
                     "  max_backoff_seconds, concurrency_key, timeout_seconds,"
-                    "  reentrant, created_at, updated_at)"
-                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "  reentrant, space_id, created_at, updated_at)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     params,
                 )
                 self._conn.execute("COMMIT")
@@ -598,6 +668,7 @@ class LocalScheduler:
         concurrency_key: Optional[str] = None,
         timeout_seconds: Optional[float] = None,
         reentrant: Optional[bool] = None,
+        space_id: Optional[str] = None,
     ) -> int:
         """与 :meth:`enqueue` 同义，但 SQLite 写跑在工作线程，不堵事件循环。
 
@@ -622,9 +693,12 @@ class LocalScheduler:
             concurrency_key=concurrency_key,
             timeout_seconds=timeout_seconds,
             reentrant=reentrant,
+            space_id=space_id,
         )
 
-    def cancel_jobs_by_prefix(self, prefix: str) -> int:
+    def cancel_jobs_by_prefix(
+        self, prefix: str, *, space_id: Any = UNSCOPED
+    ) -> int:
         """按 ``job_key`` 前缀取消尚未完成的 job，返回取消条数。
 
         提醒取消/修改时用它把已经排在队列里的后续触发一并撤销：只动
@@ -635,14 +709,145 @@ class LocalScheduler:
         if not prefix:
             raise ValueError("prefix must be non-empty")
         now = self._now().isoformat()
+        # LIKE 通配符必须转义：prefix 里的 %/_ 若原样进 LIKE，
+        # 一条提醒的取消能误伤 key 相近的其他 job（跨归属同理）。
+        escaped = (
+            prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        )
+        scope_sql, scope_params = _scope_clause(space_id)
         with self._lock:
             cursor = self._conn.execute(
                 "UPDATE local_jobs SET status = ?, updated_at = ?,"
                 " lease_owner = NULL, lease_expires_at = NULL"
-                " WHERE job_key LIKE ? AND status IN ('pending','running','retry_wait')",
-                (CANCELLED, now, f"{prefix}%"),
+                " WHERE job_key LIKE ? ESCAPE '\\'"
+                " AND status IN ('pending','running','retry_wait')"
+                + scope_sql,
+                (CANCELLED, now, f"{escaped}%", *scope_params),
             )
             return int(cursor.rowcount)
+
+    def cancel_job(
+        self, job_id: int, *, space_id: Any = UNSCOPED
+    ) -> Optional[Dict[str, Any]]:
+        """幂等取消单条 job。跨 Space/不存在返回 None（同形不泄漏）。
+
+        活动 job → ``cancelled``；已 ``cancelled`` 重复调用仍返回成功
+        形状；``completed``/``dead`` 终态不被覆盖，如实返回原状态。
+        返回 job dict 另加 ``cancelled`` / ``already_terminal`` 两键。
+        """
+        scope_sql, scope_params = _scope_clause(space_id)
+        now = self._now().isoformat()
+        with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                row = self._conn.execute(
+                    "SELECT status FROM local_jobs WHERE id = ?" + scope_sql,
+                    (int(job_id), *scope_params),
+                ).fetchone()
+                if row is None:
+                    self._conn.execute("COMMIT")
+                    return None
+                status = str(row[0])
+                if status in ACTIVE_STATUSES:
+                    self._conn.execute(
+                        "UPDATE local_jobs SET status = ?, updated_at = ?,"
+                        " lease_owner = NULL, lease_expires_at = NULL"
+                        " WHERE id = ? AND status IN"
+                        " ('pending','running','retry_wait')",
+                        (CANCELLED, now, int(job_id)),
+                    )
+                    status = CANCELLED
+                self._conn.execute("COMMIT")
+            except BaseException:
+                self._conn.execute("ROLLBACK")
+                raise
+        job = self.get_job(int(job_id), space_id=space_id)
+        if job is None:  # pragma: no cover - 事务内刚确认存在
+            return None
+        job["cancelled"] = status == CANCELLED
+        job["already_terminal"] = status in (COMPLETED, DEAD)
+        return job
+
+    def redrive_dead_letter(
+        self,
+        job_id: int,
+        *,
+        space_id: Any = UNSCOPED,
+        delay_seconds: float = 0.0,
+    ) -> Optional[int]:
+        """重投一条死信：建新 job 并返回新 id，原死信行保留可查。
+
+        跨 Space/不存在返回 None；目标不是 ``dead``（含已 cancelled）
+        抛 ValueError——cancelled 绝不借重投复活。权限（谁能重投）
+        由调用方（网关）校验；本方法只认服务端传入的 Space 范围。
+        新 job 复制原 job 的 name/payload/归属/重试与并发参数，
+        ``job_key`` 加唯一后缀，不与原 key 的幂等语义纠缠。
+        """
+        scope_sql, scope_params = _scope_clause(space_id)
+        now_dt = self._now()
+        now = now_dt.isoformat()
+        run_at = (now_dt + timedelta(seconds=max(0.0, delay_seconds))).isoformat()
+        with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                row = self._conn.execute(
+                    "SELECT job_key, job_name, payload, status, max_attempts,"
+                    " backoff_seconds, backoff_multiplier, max_backoff_seconds,"
+                    " concurrency_key, timeout_seconds, reentrant, space_id"
+                    " FROM local_jobs WHERE id = ?" + scope_sql,
+                    (int(job_id), *scope_params),
+                ).fetchone()
+                if row is None:
+                    self._conn.execute("COMMIT")
+                    return None
+                if str(row[3]) != DEAD:
+                    raise ValueError(
+                        f"job {job_id} is {row[3]}, only dead letters can be redriven"
+                    )
+                active = int(
+                    self._conn.execute(
+                        "SELECT COUNT(*) FROM local_jobs"
+                        " WHERE status IN ('pending','running','retry_wait')"
+                    ).fetchone()[0]
+                )
+                if active >= self.max_queue:
+                    raise QueueFull(active, self.max_queue)
+                cur = self._conn.execute(
+                    "INSERT INTO local_jobs"
+                    " (job_key, job_name, payload, status, run_at, attempts,"
+                    "  max_attempts, backoff_seconds, backoff_multiplier,"
+                    "  max_backoff_seconds, concurrency_key, timeout_seconds,"
+                    "  reentrant, space_id, created_at, updated_at)"
+                    " VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        f"{row[0]}:redrive:{uuid.uuid4().hex[:12]}",
+                        row[1],
+                        row[2],
+                        PENDING,
+                        run_at,
+                        int(row[4]),
+                        float(row[5]),
+                        float(row[6]),
+                        float(row[7]),
+                        row[8],
+                        row[9],
+                        int(row[10]),
+                        row[11],
+                        now,
+                        now,
+                    ),
+                )
+                new_id = int(cur.lastrowid)
+                self._conn.execute("COMMIT")
+            except BaseException:
+                self._conn.execute("ROLLBACK")
+                raise
+        self.audit_event(
+            "local_scheduler.dead_letter_redriven",
+            "success",
+            {"job_id": int(job_id), "new_job_id": new_id, "space_id": row[11]},
+        )
+        return new_id
 
     # -- claim / state transitions ----------------------------------------
 
@@ -673,7 +878,7 @@ class LocalScheduler:
                 for _ in range(max(0, limit)):
                     row = self._conn.execute(
                         "SELECT id, job_key, job_name, payload, attempts, max_attempts,"
-                        " timeout_seconds"
+                        " timeout_seconds, space_id"
                         " FROM local_jobs j"
                         " WHERE j.status IN ('pending','retry_wait')"
                         "   AND j.run_at <= ?"
@@ -705,6 +910,7 @@ class LocalScheduler:
                             "attempts": int(row[4]) + 1,
                             "max_attempts": int(row[5]),
                             "timeout_seconds": float(row[6]) if row[6] is not None else None,
+                            "space_id": row[7],
                         }
                     )
                 self._conn.execute("COMMIT")
@@ -798,18 +1004,17 @@ class LocalScheduler:
             attempts,
             error[:200],
         )
-        self.audit_event(
-            "local_scheduler.dead_letter",
-            "failure",
-            {
-                "job_id": job["id"],
-                "job_key": job.get("job_key"),
-                "job_name": job["job_name"],
-                "attempts": attempts,
-                "max_attempts": job["max_attempts"],
-                "error": error[:500],
-            },
-        )
+        details: Dict[str, Any] = {
+            "job_id": job["id"],
+            "job_key": job.get("job_key"),
+            "job_name": job["job_name"],
+            "attempts": attempts,
+            "max_attempts": job["max_attempts"],
+            "error": error[:500],
+        }
+        if job.get("space_id"):
+            details["space_id"] = job["space_id"]
+        self.audit_event("local_scheduler.dead_letter", "failure", details)
         info = {
             "id": job["id"],
             "job_key": job.get("job_key"),
@@ -817,6 +1022,7 @@ class LocalScheduler:
             "payload": dict(job.get("payload") or {}),
             "attempts": attempts,
             "last_error": error[:1000],
+            "space_id": job.get("space_id"),
         }
         for hook in list(self._dead_letter_hooks):
             try:
@@ -857,19 +1063,25 @@ class LocalScheduler:
             try:
                 if force:
                     rows = self._conn.execute(
-                        "SELECT id, attempts, max_attempts, reentrant, exec_started_at"
+                        "SELECT id, attempts, max_attempts, reentrant, exec_started_at,"
+                        " job_key, job_name, payload, space_id"
                         " FROM local_jobs WHERE status = 'running'"
                     ).fetchall()
                 else:
                     # 回收过期租约；本进程正在执行的 job（在 _active_ids 里）
                     # 跳过，避免"没显式心跳就被自己当崩溃回收"→同任务跑两遍。
                     rows = self._conn.execute(
-                        "SELECT id, attempts, max_attempts, reentrant, exec_started_at"
+                        "SELECT id, attempts, max_attempts, reentrant, exec_started_at,"
+                        " job_key, job_name, payload, space_id"
                         " FROM local_jobs WHERE status = 'running'"
                         " AND lease_expires_at IS NOT NULL AND lease_expires_at < ?",
                         (now_iso,),
                     ).fetchall()
-                for job_id, attempts, max_attempts, reentrant, exec_started_at in rows:
+                dead_infos: List[Dict[str, Any]] = []
+                for (
+                    job_id, attempts, max_attempts, reentrant, exec_started_at,
+                    job_key, job_name, payload, space_id,
+                ) in rows:
                     if job_id in self._active_ids:
                         continue
                     if exec_started_at and not reentrant:
@@ -888,6 +1100,15 @@ class LocalScheduler:
                                 job_id,
                             ),
                         )
+                        dead_infos.append({
+                            "id": int(job_id), "job_key": job_key,
+                            "job_name": job_name,
+                            "payload": json.loads(payload),
+                            "attempts": int(attempts),
+                            "last_error": "执行已开始后进程退出；任务默认不可重入，"
+                            "为避免重复副作用不再重跑",
+                            "space_id": space_id,
+                        })
                         continue
                     if attempts >= max_attempts:
                         self._conn.execute(
@@ -898,6 +1119,14 @@ class LocalScheduler:
                             " WHERE id = ?",
                             (now_iso, now_iso, job_id),
                         )
+                        dead_infos.append({
+                            "id": int(job_id), "job_key": job_key,
+                            "job_name": job_name,
+                            "payload": json.loads(payload),
+                            "attempts": int(attempts),
+                            "last_error": "lease expired (worker crashed)",
+                            "space_id": space_id,
+                        })
                     else:
                         self._conn.execute(
                             "UPDATE local_jobs SET status = 'retry_wait',"
@@ -921,6 +1150,28 @@ class LocalScheduler:
                 "attention",
                 {"count": len(rows), "job_ids": [int(r[0]) for r in rows]},
             )
+        # 恢复路径进的死信与重试耗尽同等可见：审计 + hook（如提醒标
+        # missed），死信行已先落盘，通知失败不回滚。
+        for info in dead_infos:
+            details = {
+                "job_id": info["id"],
+                "job_key": info["job_key"],
+                "job_name": info["job_name"],
+                "attempts": info["attempts"],
+                "error": info["last_error"][:500],
+            }
+            if info.get("space_id"):
+                details["space_id"] = info["space_id"]
+            self.audit_event(
+                "local_scheduler.dead_letter", "failure", details)
+            for hook in list(self._dead_letter_hooks):
+                try:
+                    hook(info)
+                except Exception:  # noqa: BLE001
+                    logger.exception(
+                        "local scheduler dead-letter hook failed (job_id=%s)",
+                        info["id"],
+                    )
         return len(rows)
 
     def heartbeat(self, job_id: Optional[int] = None) -> None:
@@ -1170,14 +1421,18 @@ class LocalScheduler:
         except Exception:  # noqa: BLE001
             logger.exception("local scheduler audit write failed (action=%s)", action)
 
-    def get_job(self, job_id: int) -> Optional[Dict[str, Any]]:
+    def get_job(
+        self, job_id: int, *, space_id: Any = UNSCOPED
+    ) -> Optional[Dict[str, Any]]:
+        scope_sql, scope_params = _scope_clause(space_id)
         with self._lock:
             row = self._conn.execute(
                 "SELECT id, job_key, job_name, payload, status, run_at, attempts,"
                 " max_attempts, last_error, result, created_at, completed_at,"
-                " dead_lettered_at, concurrency_key, timeout_seconds, reentrant"
-                " FROM local_jobs WHERE id = ?",
-                (job_id,),
+                " dead_lettered_at, concurrency_key, timeout_seconds, reentrant,"
+                " space_id"
+                " FROM local_jobs WHERE id = ?" + scope_sql,
+                (job_id, *scope_params),
             ).fetchone()
         if row is None:
             return None
@@ -1198,38 +1453,58 @@ class LocalScheduler:
             "concurrency_key": row[13],
             "timeout_seconds": float(row[14]) if row[14] is not None else None,
             "reentrant": bool(row[15]),
+            "space_id": row[16],
         }
 
-    def list_jobs(self, status: Optional[str] = None, limit: int = 100) -> List[Dict[str, Any]]:
+    def list_jobs(
+        self,
+        status: Optional[str] = None,
+        limit: int = 100,
+        *,
+        space_id: Any = UNSCOPED,
+    ) -> List[Dict[str, Any]]:
         """Inspect jobs by status (``None`` = any), newest first."""
+        scope_sql, scope_params = _scope_clause(space_id)
+        where = " WHERE 1=1" + scope_sql
+        params: List[Any] = list(scope_params)
+        if status is not None:
+            where += " AND status = ?"
+            params.append(status)
         with self._lock:
-            if status is None:
-                rows = self._conn.execute(
-                    "SELECT id FROM local_jobs ORDER BY id DESC LIMIT ?",
-                    (int(limit),),
-                ).fetchall()
-            else:
-                rows = self._conn.execute(
-                    "SELECT id FROM local_jobs WHERE status = ?"
-                    " ORDER BY id DESC LIMIT ?",
-                    (status, int(limit)),
-                ).fetchall()
-        return [job for row in rows if (job := self.get_job(int(row[0])))]  # type: ignore[misc]
+            rows = self._conn.execute(
+                "SELECT id FROM local_jobs" + where
+                + " ORDER BY id DESC LIMIT ?",
+                (*params, int(limit)),
+            ).fetchall()
+        return [
+            job
+            for row in rows
+            if (job := self.get_job(int(row[0]), space_id=space_id))
+        ]
 
-    def list_dead_letters(self, limit: int = 100) -> List[Dict[str, Any]]:
-        return self.list_jobs(DEAD, limit)
+    def list_dead_letters(
+        self, limit: int = 100, *, space_id: Any = UNSCOPED
+    ) -> List[Dict[str, Any]]:
+        return self.list_jobs(DEAD, limit, space_id=space_id)
 
-    def dead_letter_count(self) -> int:
+    def dead_letter_count(self, *, space_id: Any = UNSCOPED) -> int:
+        scope_sql, scope_params = _scope_clause(space_id)
         with self._lock:
             row = self._conn.execute(
                 "SELECT COUNT(*) FROM local_jobs WHERE status = 'dead'"
+                + scope_sql,
+                scope_params,
             ).fetchone()
         return int(row[0])
 
-    def stats(self) -> Dict[str, int]:
+    def stats(self, *, space_id: Any = UNSCOPED) -> Dict[str, int]:
+        scope_sql, scope_params = _scope_clause(space_id)
         with self._lock:
             rows = self._conn.execute(
-                "SELECT status, COUNT(*) FROM local_jobs GROUP BY status"
+                "SELECT status, COUNT(*) FROM local_jobs WHERE 1=1"
+                + scope_sql
+                + " GROUP BY status",
+                scope_params,
             ).fetchall()
         return {str(status): int(count) for status, count in rows}
 
