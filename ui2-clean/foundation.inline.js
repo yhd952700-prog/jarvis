@@ -318,8 +318,8 @@
     models: { liveCapable: true, label: "模型连接" },
     companies: { liveCapable: true, label: "空间" },
     budget: { liveCapable: false, label: "用量预算" },
-    permissions: { liveCapable: false, label: "权限" },
-    approvals: { liveCapable: false, label: "审批" },
+    permissions: { liveCapable: true, label: "权限" },
+    approvals: { liveCapable: true, label: "审批" },
     archive: { liveCapable: true, label: "归档/暂停/删除" },
     living: { liveCapable: false, label: "Living 状态" }
   };

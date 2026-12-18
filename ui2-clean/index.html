@@ -724,8 +724,8 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     models: { liveCapable: true, label: "模型连接" },
     companies: { liveCapable: true, label: "空间" },
     budget: { liveCapable: false, label: "用量预算" },
-    permissions: { liveCapable: false, label: "权限" },
-    approvals: { liveCapable: false, label: "审批" },
+    permissions: { liveCapable: true, label: "权限" },
+    approvals: { liveCapable: true, label: "审批" },
     archive: { liveCapable: true, label: "归档/暂停/删除" },
     living: { liveCapable: false, label: "Living 状态" }
   };
@@ -892,6 +892,10 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
       var body = JSON.parse(bodyText);
       var d = body && body.detail;
       if (d && typeof d === "object" && !Array.isArray(d)) {
+        if (d.error && typeof d.error === "object") {
+          if (d.error.code) code = String(d.error.code);
+          if (d.error.message) message = String(d.error.message);
+        }
         if (d.code) code = String(d.code);
         if (d.message) message = String(d.message);
       } else if (typeof d === "string" && d) {
@@ -1002,10 +1006,10 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
       memoryScope: ["private", "department", "global"].indexOf(bot.memory_scope) >= 0 ? bot.memory_scope : "",
       providerId: bot.provider_id ? String(bot.provider_id) : "",
       skills: Array.isArray(bot.tools) && bot.tools.length ? bot.tools.join("、") : "未设置（后端未提供）",
-      toolPerm: "后端未提供（待权限中心接入）",
-      permProfile: "后端未提供（待权限中心接入）",
-      approval: "后端未提供（待权限中心接入）",
-      perm: "后端未提供（待权限中心接入）",
+      toolPerm: "同步中…",
+      permProfile: "同步中…",
+      approval: "同步中…",
+      perm: "同步中…",
       paused: paused,
       archived: bot.archived === true || bot.archived === 1,
       updatedAt: bot.updated_at ? String(bot.updated_at) : "",
@@ -1332,6 +1336,60 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
       { method: "PUT", body: { model_pk: modelPk || null } });
   }
 
+
+  /* ⑨ 权限审批:/api/v2 权限中心。保留边界(付款/购买/合同/支出/
+     凭证)后端恒 Hughes,grant-all/auto_all 不取消;敏感第六类
+     对外发送/发布后端无统一开关,前端规则恒 ask 并明示。 */
+  function permQs(spaceId) {
+    return spaceId ? ("?space_id=" + encodeURIComponent(spaceId)) : "";
+  }
+  function getPermissionProfile(id, spaceId) {
+    return request("/api/v2/agents/" + encodeURIComponent(id) +
+      "/permission-profile" + permQs(spaceId));
+  }
+  function putPermissionProfile(id, body, spaceId) {
+    return request("/api/v2/agents/" + encodeURIComponent(id) +
+      "/permission-profile" + permQs(spaceId), { method: "PUT", body: body });
+  }
+  function grantAllPermissions(id, confirm, spaceId) {
+    return request("/api/v2/agents/" + encodeURIComponent(id) +
+      "/permission-profile/grant-all" + permQs(spaceId),
+      { method: "POST", body: { confirm: !!confirm } });
+  }
+  function revokeAllPermissions(id, spaceId) {
+    return request("/api/v2/agents/" + encodeURIComponent(id) +
+      "/permission-profile/revoke-all" + permQs(spaceId),
+      { method: "POST", body: {} });
+  }
+  function listPermissionProfiles() {
+    return request("/api/v2/permissions/profiles").then(function (d) {
+      return Array.isArray(d) ? d : [];
+    });
+  }
+  function getApprovalPolicy(id, spaceId) {
+    return request("/api/v2/agents/" + encodeURIComponent(id) +
+      "/approval-policy" + permQs(spaceId));
+  }
+  function putApprovalPolicy(id, body, spaceId) {
+    return request("/api/v2/agents/" + encodeURIComponent(id) +
+      "/approval-policy" + permQs(spaceId), { method: "PUT", body: body });
+  }
+  function listApprovalRequests(status) {
+    var q = status ? ("?status=" + encodeURIComponent(status)) : "";
+    return request("/api/v2/approval-requests" + q).then(function (d) {
+      return Array.isArray(d) ? d : [];
+    });
+  }
+  function decideApprovalRequest(requestId, ok, spaceId) {
+    return request("/api/v2/approval-requests/" +
+      encodeURIComponent(requestId) + (ok ? "/approve" : "/reject") +
+      permQs(spaceId), { method: "POST", body: { note: "" } });
+  }
+  function evaluatePermission(body) {
+    return request("/api/v2/permissions/evaluate",
+      { method: "POST", body: body });
+  }
+
   window.JarvisAdapter = {
     live: live,
     standalone: standalone,
@@ -1361,7 +1419,17 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     discoverProviderModels: discoverProviderModels,
     discoverPreview: discoverPreview, listModelsAll: listModelsAll,
     createModel: createModel, getGlobalDefault: getGlobalDefault,
-    setGlobalDefault: setGlobalDefault
+    setGlobalDefault: setGlobalDefault,
+    getPermissionProfile: getPermissionProfile,
+    putPermissionProfile: putPermissionProfile,
+    grantAllPermissions: grantAllPermissions,
+    revokeAllPermissions: revokeAllPermissions,
+    listPermissionProfiles: listPermissionProfiles,
+    getApprovalPolicy: getApprovalPolicy,
+    putApprovalPolicy: putApprovalPolicy,
+    listApprovalRequests: listApprovalRequests,
+    decideApprovalRequest: decideApprovalRequest,
+    evaluatePermission: evaluatePermission
   };
 })();
 
@@ -1483,8 +1551,8 @@ function renderPhone(){const n=state.employees.length;
  $("#phChatState").textContent=e?`${e.role} · ${STATES[statusOf(e)].n} · 当前模型 ${modelDisplay(e.model)}`:"总管 · 系统入口";
  $("#phInput").placeholder="跟"+curName()+"说点什么…";
  $("#phDetailBtn").onclick=()=>{if(e)openEdit(e.id);else toast("贾维斯是系统入口")};
- $("#phComp").innerHTML=`<b>电脑执行状态：未连接</b><br>连接后这里显示真实画面与任务，授权后可暂停 / 接管 / 恢复。原型不放假画面。${e?`<br>当前员工：${esc(e.name)} · ${STATES[statusOf(e)].n}`:""}`;
- $("#phCol").innerHTML=msgsHTML(e);
+ $("#phComp").innerHTML=`<b>电脑执行状态：未连接</b><br>连接后这里显示真实画面与任务，授权后可暂停 / 接管 / 恢复。原型不放假画面。${e?`<br>当前员工：${esc(e.name)} · ${STATES[statusOf(e)].n}<br>权限：${esc(e.permProfile||"安全默认")}<br>审批：${esc(e.approval||e.perm||"重要动作先经你批准")}`:""}`;
+ $("#phCol").innerHTML=(window.permApprovalCardsHTML?window.permApprovalCardsHTML():"")+msgsHTML(e);
  const ps=$(".ph-stream");if(ps)ps.scrollTop=1e6;
 }
 function pick(id){sel=id;show("chat");if(document.body.classList.contains("mobile"))phShow("detail");renderAll();if(LIVE)liveLoadHistory(id)}
@@ -1514,7 +1582,7 @@ function renderChat(){const e=sel==="jarvis"?null:emp(sel);if(sel!=="jarvis"&&!e
   <p>贾维斯不预置任何员工——起个名字、一句话说清职责、选一款吉祥物家族头像，三步创建第一位。</p>
   <button class="btn-p" onclick="openCreate()">＋ 创建第一位 AI 员工</button>
   <div class="simnote">${LIVE?"live 模式：员工数据来自真实后端；未连接时这里保持为空，不显示假数据。":"原型演示：员工数据保存在本机浏览器（本地持久化模拟），刷新不丢失；正式版使用真实后端存储。"}</div></div>`;
- h+=msgsHTML(e);
+ h+=(window.permApprovalCardsHTML?window.permApprovalCardsHTML():"")+msgsHTML(e);
  $("#col").innerHTML=h;$(".stream").scrollTop=1e6;
  renderComp(e);
 }
@@ -1529,7 +1597,9 @@ function renderComp(e){$("#compPanel").innerHTML=`
   <div class="row"><span>备用模型（来源）</span><b>${esc(modelDisplay(e.backupModel))}</b></div><div class="row"><span>权限</span><b>${esc(e.permProfile||"安全默认")}</b></div><div class="row"><span>审批边界</span><b>${esc((e.approval||e.perm||"重要动作先经你批准")+(((e.approval||e.perm||"").indexOf("全部开放")===0&&(e.approval||e.perm||"").indexOf("仍需 Hughes 确认")<0)?"（付款 / 购买 / 合同 / 支出 / API Key 仍需 Hughes 确认）":""))}</b></div><div class="row"><span>状态</span><b>${STATES[statusOf(e)].n}${LIVE?"（以真实聊天状态为准）":"（演示，待 Runtime 接入）"}</b></div><div class="row"><span>Agent ID</span><b style="font-size:var(--fs-11)">${e.id.slice(0,13)}…</b></div></div>
   <div class="dacts"><button onclick="openEdit('${e.id}')">修改资料</button>
   <button onclick="togglePause('${e.id}')">${e.paused?"恢复工作":"暂停工作"}</button>
-  <button class="danger" onclick="archiveEmp('${e.id}')">归档员工</button></div>`
+  <button class="danger" onclick="archiveEmp('${e.id}')">归档员工</button>
+  ${LIVE?`<button onclick="permGrantAllFlow('${e.id}')">开放全部权限</button>
+  <button onclick="permRevokeAllFlow('${e.id}')">撤销全部权限</button>`:""}</div>`
  :`<div class="detail"><h4>团队</h4><div class="row"><span>你创建的员工</span><b>${state.employees.length} 位</b></div>
   <div class="row"><span>已归档</span><b>${state.archived.length} 位</b></div></div>`}`}
 function nodeHTML(e){return `<button class="node" onclick="pick('${e.id}')"><span class="face">${avatarIMG(e)}</span><span><b>${esc(e.name)}${e.paused?"（已暂停）":""}</b><span>${esc(e.role)} · ${esc(e.dept)} · ${STATES[statusOf(e)].n}</span></span></button>`}
@@ -1841,7 +1911,10 @@ function openEdit(id){const e=emp(id);if(!e)return;editing=id;draft={...e,avatar
 function saveEdit(){if(LIVE){const _e=emp(editing);if(!_e)return;const _f=readForm();if(!_f.name||!_f.desc){toast("名称和职责不能为空");return}
  if(_f.companyNewName){toast("编辑时新建公司请先在空间页建好再选");return}
  if(_f.companyId&&window.JarvisClean&&JarvisClean.space)_f.spaceId=JarvisClean.space.spaceIdOf(_f.companyId);
- JarvisAdapter.updateEmployee(_e.id,_f,_e.updatedAt).then(function(ne){const i=state.employees.findIndex(x=>x.id===ne.id);if(i>=0)state.employees[i]={...state.employees[i],...ne};if(window.joinCompany)window.joinCompany(ne.id,ne.companyId||"");closeModal();renderAll();toast("已保存到后端，列表与组织架构已同步")}).catch(function(err){toast("保存失败，未写入后端："+JarvisAdapter.errorText(err))});return}const e=emp(editing);if(!e)return;const f=readForm();if(!f.name||!f.desc){toast("名称和职责不能为空");return}
+ JarvisAdapter.updateEmployee(_e.id,_f,_e.updatedAt).then(function(ne){const i=state.employees.findIndex(x=>x.id===ne.id);if(i>=0)state.employees[i]={...state.employees[i],...ne};if(window.joinCompany)window.joinCompany(ne.id,ne.companyId||"");
+  var done=function(){closeModal();renderAll();toast("已保存到后端，列表与组织架构已同步")};
+  if(window.permApplyForm)window.permApplyForm(ne.id,_f).then(done).catch(function(pe){done();toast("资料已保存，但权限/审批未写入后端："+JarvisAdapter.errorText(pe))});
+  else done()}).catch(function(err){toast("保存失败，未写入后端："+JarvisAdapter.errorText(err))});return}const e=emp(editing);if(!e)return;const f=readForm();if(!f.name||!f.desc){toast("名称和职责不能为空");return}
  const _bd=e.birthday,_ps=e.personality,_pd=e.personalityDesc;Object.assign(e,f);if(_bd)e.birthday=_bd;if(_ps&&_ps.length){e.personality=_ps;e.personalityDesc=_pd}delete e.avatar; /* avatar_id contract; parentAgentId immutable-id based: rename never breaks org relations */
  if(window.joinCompany)window.joinCompany(e.id,e.companyId||"");closeModal();renderAll();toast("已保存，列表与组织架构已同步")}
 function togglePause(id){if(LIVE){const _e=emp(id);if(!_e)return;JarvisAdapter.setEmployeePaused(id,!_e.paused).then(function(p){_e.paused=p;_e.status=p?"paused":"idle";renderAll();toast(p?`已暂停「${_e.name}」（后端已记录）`:`「${_e.name}」已恢复工作（后端已记录）`)}).catch(function(err){toast("暂停/恢复失败："+JarvisAdapter.errorText(err))});return}const e=emp(id);if(!e)return;e.paused=!e.paused;e.status=e.paused?"paused":"idle";renderAll();toast(e.paused?`已暂停「${e.name}」，资料与记录保留`:`「${e.name}」已恢复工作`)}
@@ -1890,6 +1963,7 @@ async function liveLoadHistory(agentId,force){if(liveSending[agentId])return;if(
  }catch(e){toast("历史加载失败："+JarvisAdapter.errorText(e))}}
 async function liveCreate(f){try{if(f.companyNewName){const c=await JarvisAdapter.createCompany(f.companyNewName);f.companyId=c.id;if(window.JarvisClean&&JarvisClean.space)JarvisClean.space.upsert(c)}if(f.companyId&&window.JarvisClean&&JarvisClean.space)f.spaceId=JarvisClean.space.spaceIdOf(f.companyId);const e=await JarvisAdapter.createEmployee(f);if(e.companyId&&window.joinCompany)window.joinCompany(e.id,e.companyId);
   state.employees.push(e);state.chats[e.id]=[{kind:"result",text:`已在后端创建员工「${e.name}」，这是它的独立聊天。`,time:now()}];
+  if(window.permApplyForm){try{await window.permApplyForm(e.id,f)}catch(pe){toast("员工已创建，但权限/审批未写入后端："+JarvisAdapter.errorText(pe))}}
   liveHistLoaded[e.id]=true;liveBanner("ok",`已连接真实后端 · ${state.employees.length} 位员工`,false);
   closeModal();sel=e.id;show("chat");if(document.body.classList.contains("mobile"))phShow("detail");renderAll();
   toast(`已创建员工「${e.name}」（已落库），已进入它的独立聊天`);
@@ -2136,7 +2210,7 @@ body.mobile .ph-comp-in,body.mobile .comp-in{margin-bottom:64px}
      fAppr.innerHTML=["重要动作先经你批准","全部动作先经你批准","全部开放（不逐项审批）"]
        .map(function(o){return '<option'+(o===pol?' selected':'')+'>'+o+'</option>';}).join("");
      var hint=document.getElementById("approvalHint");
-     if(hint)hint.textContent="保留边界：付款 / 购买 / 合同 / 支出 / API Key 始终需 Hughes 确认，不在「全部开放」范围内。";}
+     if(hint)hint.textContent="保留边界：付款 / 购买 / 合同 / 支出 / API Key 始终需 Hughes 确认，不在「全部开放」范围内。敏感类：对外发送 / 发布始终先经你批准。"+((window.JarvisAdapter&&JarvisAdapter.live)?"权限与审批保存到真实后端。":"演示模式只保存选择，不真实放行。");}
    // remove upload-own-avatar (mascot family only)
    modal.querySelectorAll("label").forEach(function(l){
      if(/上传自己的头像/.test(l.textContent))l.remove();});
@@ -2545,6 +2619,158 @@ if(window.JarvisClean&&JarvisClean.register){
 }
 window.mhSyncLive=mhSyncLive;window.mhDiscoverSaved=mhDiscoverSaved;window.mhSetGlobal=mhSetGlobal;
 if(mhLive())setTimeout(mhSyncLive,300);
+
+
+/* ===== 权限审批模块接回（模块4）：live 走 /api/v2 权限中心真账；
+   演示保持本地。保留边界恒 Hughes；敏感第六类对外发送/发布
+   规则恒 ask（后端无统一开关，前端映射+明示）。 ===== */
+var permPendingApprovals=[];
+function permLive(){return !!(window.JarvisAdapter&&JarvisAdapter.live&&JarvisAdapter.getPermissionProfile)}
+var PERM_MODE_LABEL={inherit_global:"安全默认（继承全局）",all_open:"全部开放（权限范围；保留边界审批不变）",
+ readonly:"只读与拟稿",custom:"自定义",template:"模板"};
+var APPR_MODE_LABEL={ask_all:"全部动作先经你批准",ask_risky:"重要动作先经你批准",
+ auto_all:"全部开放（不逐项审批）"};
+var SENSITIVE_RULES={publish:"ask",send_email:"ask",send_message:"ask",
+ external_send:"ask",payment:"ask",purchase:"ask",contract:"ask",
+ spending:"ask",credential:"ask"};
+function permSpaceOf(e){return (e&&e.spaceId)||""}
+function permSyncEmployee(e){
+ if(!permLive()||!e||e.id==="jarvis")return Promise.resolve(false);
+ return Promise.all([
+  JarvisAdapter.getPermissionProfile(e.id,permSpaceOf(e)),
+  JarvisAdapter.getApprovalPolicy(e.id,permSpaceOf(e))
+ ]).then(function(r){
+  var p=r[0]||{},a=r[1]||{},c=p.counts||{};
+  e.permProfile=(PERM_MODE_LABEL[p.mode]||p.mode||"未配置")+
+   (c.total!=null?"（已授 "+(c.granted||0)+"/"+c.total+"）":"")+
+   (p.configured?"":"（未单独配置）");
+  e.toolPerm=p.scope_summary||e.permProfile;
+  e.approval=(APPR_MODE_LABEL[a.mode]||a.mode||"未配置")+
+   "；对外发送/发布始终先批准；付款/购买/合同/支出/API Key 仍需 Hughes 确认";
+  e.perm=e.approval;
+  return true;
+ }).catch(function(err){
+  e.permProfile="同步失败："+JarvisAdapter.errorText(err);
+  e.approval=e.permProfile;e.perm=e.approval;return false;
+ });
+}
+function permSyncApprovals(){
+ if(!permLive())return Promise.resolve(false);
+ return JarvisAdapter.listApprovalRequests("pending").then(function(list){
+  permPendingApprovals=list.filter(function(r){return r&&r.status==="pending"});
+  return true;
+ }).catch(function(){return false});
+}
+function permSyncAll(){
+ if(!permLive())return Promise.resolve(false);
+ var jobs=(state.employees||[]).map(permSyncEmployee);
+ jobs.push(permSyncApprovals());
+ return Promise.all(jobs).then(function(){renderAll();return true});
+}
+function permApprovalCardsHTML(){
+ if(!permLive()||!permPendingApprovals.length)return "";
+ return permPendingApprovals.map(function(r){
+  var card=r.card||{};
+  var title=card.title||r.title||"审批请求";
+  var detail=card.detail||r.detail||card.target_summary||r.target_summary||"";
+  var reserved=card.reserved_boundary||r.reserved;
+  return '<div class="kindcard kind-approval"><div class="kk">审批请求'+
+   (reserved?" · 保留边界（Hughes 确认）":"")+'</div>'+esc(title)+
+   (detail?'<div>'+esc(detail)+'</div>':"")+
+   '<div class="acts"><button class="ok" onclick="permDecideApproval(\''+
+   esc(r.request_id)+'\',true)">批准</button>'+
+   '<button class="no" onclick="permDecideApproval(\''+esc(r.request_id)+
+   '\',false)">拒绝</button></div></div>';
+ }).join("");
+}
+function permDecideApproval(requestId,ok){
+ if(!permLive())return;
+ var r=permPendingApprovals.find(function(x){return x.request_id===requestId});
+ var e=r?emp(r.agent_id):null;
+ JarvisAdapter.decideApprovalRequest(requestId,ok,e?permSpaceOf(e):"")
+ .then(function(){return permSyncApprovals()})
+ .then(function(){renderAll();toast(ok?"已批准（后端已记录）":"已拒绝（后端已记录）")})
+ .catch(function(err){toast("审批决定失败："+JarvisAdapter.errorText(err))});
+}
+function permApplyForm(id,form){
+ if(!permLive())return Promise.resolve(false);
+ var e=emp(id),spaceId=e?permSpaceOf(e):(form.spaceId||"");
+ var perm=String(form.permProfile||""),appr=String(form.approval||"");
+ var permJob;
+ if(/全部开放/.test(perm)){
+  permJob=JarvisAdapter.grantAllPermissions(id,false,spaceId)
+   .then(function(){return JarvisAdapter.grantAllPermissions(id,true,spaceId)});
+ }else if(/只读/.test(perm)){
+  permJob=JarvisAdapter.putPermissionProfile(id,{mode:"readonly"},spaceId);
+ }else if(/开发工程师|运营执行/.test(perm)){
+  var want=/开发/.test(perm)?"开发工程师":"运营执行";
+  permJob=JarvisAdapter.listPermissionProfiles().then(function(list){
+   var t=list.find(function(p){return p&&p.name===want});
+   if(t)return JarvisAdapter.putPermissionProfile(id,
+     {mode:"template",profile_id:t.profile_id},spaceId);
+   return JarvisAdapter.putPermissionProfile(id,{mode:"inherit_global"},spaceId)
+     .then(function(){toast("后端暂无「"+want+"」模板，已按安全默认（继承全局）保存")});
+  });
+ }else{
+  permJob=JarvisAdapter.putPermissionProfile(id,{mode:"inherit_global"},spaceId);
+ }
+ var mode=/全部开放/.test(appr)?"auto_all":(/全部动作/.test(appr)?"ask_all":"ask_risky");
+ var apprJob=JarvisAdapter.putApprovalPolicy(id,
+   {mode:mode,rules:SENSITIVE_RULES},spaceId);
+ return Promise.all([permJob,apprJob]).then(function(){
+  return e?permSyncEmployee(e):true;
+ });
+}
+function permGrantAllFlow(id){
+ var e=emp(id);if(!e||!permLive())return;
+ JarvisAdapter.grantAllPermissions(id,false,permSpaceOf(e)).then(function(prev){
+  var c=prev.counts||{};
+  $("#modal").innerHTML='<img class="egg" src="'+EGG+'" alt=""><h3>开放「'+
+   esc(e.name)+'」全部权限？</h3><p>'+esc(prev.scope_summary||"")+
+   '（已授 '+(c.granted||0)+'/'+(c.total||0)+'）<br>'+
+   '保留边界不变：付款 / 购买 / 合同 / 支出 / API Key 仍需 Hughes 确认；'+
+   '对外发送 / 发布始终先经你批准。可随时撤销。</p>'+
+   '<button class="btn-p" onclick="permGrantAllConfirm(\''+esc(id)+'\')">确认开放全部权限</button>'+
+   '<button class="btn-g" onclick="closeModal()">取消</button>';
+  $("#scrim").classList.add("on");
+ }).catch(function(err){toast("读取权限范围失败："+JarvisAdapter.errorText(err))});
+}
+function permGrantAllConfirm(id){
+ var e=emp(id);if(!e)return;
+ JarvisAdapter.grantAllPermissions(id,true,permSpaceOf(e))
+ .then(function(){return permSyncEmployee(e)})
+ .then(function(){closeModal();renderAll();toast("已开放全部权限（后端已记录，保留边界不变）")})
+ .catch(function(err){toast("开放失败："+JarvisAdapter.errorText(err))});
+}
+function permRevokeAllFlow(id){
+ var e=emp(id);if(!e||!permLive())return;
+ $("#modal").innerHTML='<img class="egg" src="'+EGG+'" alt=""><h3>撤销「'+
+  esc(e.name)+'」全部权限？</h3><p>撤销后它不能执行任何工具动作，'+
+  '资料与记录保留，可随时重新开放。</p>'+
+  '<button class="btn-p" style="background:var(--red)" onclick="permRevokeAllConfirm(\''+
+  esc(id)+'\')">确认撤销全部权限</button>'+
+  '<button class="btn-g" onclick="closeModal()">取消</button>';
+ $("#scrim").classList.add("on");
+}
+function permRevokeAllConfirm(id){
+ var e=emp(id);if(!e)return;
+ JarvisAdapter.revokeAllPermissions(id,permSpaceOf(e))
+ .then(function(){return permSyncEmployee(e)})
+ .then(function(){closeModal();renderAll();toast("已撤销全部权限（后端已记录）")})
+ .catch(function(err){toast("撤销失败："+JarvisAdapter.errorText(err))});
+}
+window.permApplyForm=permApplyForm;
+window.permApprovalCardsHTML=permApprovalCardsHTML;
+window.permDecideApproval=permDecideApproval;
+window.permGrantAllFlow=permGrantAllFlow;
+window.permGrantAllConfirm=permGrantAllConfirm;
+window.permRevokeAllFlow=permRevokeAllFlow;
+window.permRevokeAllConfirm=permRevokeAllConfirm;
+if(window.JarvisClean&&JarvisClean.register){
+ JarvisClean.register("permissions",{sync:permSyncAll,
+  pending:function(){return permPendingApprovals.length}});
+}
+if(permLive()){setTimeout(permSyncAll,600);setInterval(permSyncApprovals,20000)}
 
 /* ===== Living Space 舞台：13 状态整图动画，只由真实 status/activity 驱动 ===== */
 var LS_STATES=["idle","listening","thinking","planning","working","tool_running","awaiting_approval","waiting_for_input","blocked","completed","error","paused","offline"];
