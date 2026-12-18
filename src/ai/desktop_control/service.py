@@ -48,7 +48,7 @@ from . import guard
 from .controller import DesktopController
 from .cross_process_lock import DesktopCrossProcessLock
 from .fake_backend import FakeBrowserBackend, FakeDesktopBackend
-from .models import BlockedError, LockBusyError
+from .models import BlockedError
 
 #: High-risk tool category label (GOV B3 whitelist category name).
 TOOL_CATEGORY = "电脑操控"

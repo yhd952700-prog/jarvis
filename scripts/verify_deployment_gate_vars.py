@@ -254,9 +254,9 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             # test job's os-console build steps (2026-12-08), and to :346/:936
             # when the workflow grew again (2026-12-08), and to :376/:966
             # when it grew again (2026-12-11, E24).
-            ".github/workflows/ci.yml:435",  # 2026-12-18 重指（原 382 已漂移至 job 名行）
-            ".github/workflows/ci.yml:1026",  # 2026-12-18 重指（原 972 已漂移至注释行）
-            ".github/workflows/ci.yml:1691",  # console-readability pin（2026-12-18 新增）
+            ".github/workflows/ci.yml:450",  # guardrails pin；2026-12-18 本批 ci.yml 合并推移 +15（原 435）
+            ".github/workflows/ci.yml:1041",  # guardrails-extended pin；同上 +15（原 1026）
+            ".github/workflows/ci.yml:1706",  # console-readability pin；同上 +15（原 1691）
         ),
     },
     {

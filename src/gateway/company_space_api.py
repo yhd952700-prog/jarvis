@@ -14,9 +14,9 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from ..company_space import (SPACE_ADMIN_ROLES, SPACE_ROLES,
-                             IsolationError, get_company_space_store)
+                             DuplicateCompanyName, IsolationError,
+                             get_company_space_store)
 from .space_guard import require_space_context, space_principals
-from ..company_space import DuplicateCompanyName, IsolationError, get_company_space_store
 from .idempotency import IdempotencyConflict, idempotent_response, run_idempotent
 from ..company_space.email_policy import check_member_email, validate_allowed_domains
 from ..workbench.store import get_workbench_store
