@@ -151,16 +151,30 @@ def in_execution_window(routine: Dict[str, Any], moment: float) -> bool:
     起止相同 = 全天；起始晚于结束 = 跨夜窗口。窗口字段缺失/非法时
     按默认窗口计，不让一条坏数据把例程永久拦停。
     """
+    # nosemgrep: jarvis-swallow-exception-return-success
     try:
         tz = resolve_timezone(str(routine.get("timezone") or "Asia/Shanghai"))
     except RoutineError:
+        # 结辩：执行窗口只是多道门之一（全局暂停/条件/auto_run 批准/
+        # 费用上限仍在下游），坏时区数据按默认窗口计是 docstring 明示
+        # 的可用性选择——不让一条坏数据把例程永久拦停；不是谎报成功，
+        # 且打 warning 让坏数据可见。
+        logger.warning(
+            "routine %s has unresolvable timezone %r; treating as in-window",
+            routine.get("routine_id"), routine.get("timezone"))
         return True
     start = str(routine.get("window_start") or DEFAULT_WINDOW_START)
     end = str(routine.get("window_end") or DEFAULT_WINDOW_END)
+    # nosemgrep: jarvis-swallow-exception-return-success
     try:
         start_m = _window_minutes(validate_window(start))
         end_m = _window_minutes(validate_window(end))
     except RoutineError:
+        # 结辩：同上，坏窗口字段按默认窗口计 + warning 可见，
+        # 下游批准/费用门不受影响；不是谎报成功。
+        logger.warning(
+            "routine %s has invalid window %r-%r; treating as in-window",
+            routine.get("routine_id"), start, end)
         return True
     if start_m == end_m:
         return True

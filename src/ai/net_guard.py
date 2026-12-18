@@ -334,12 +334,16 @@ def _entry_expired(entry: Dict[str, Optional[str]], *, now: Optional[datetime] =
     raw = entry.get("expires_at")
     if not raw:
         return False
+    # nosemgrep: jarvis-swallow-exception-return-success
     try:
         moment = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
     except ValueError:
+        # nosemgrep: jarvis-swallow-exception-return-success
         try:
             moment = datetime.combine(date.fromisoformat(str(raw)), datetime.min.time())
         except ValueError:
+            # 结辩：True 在此函数是「已过期/失效」，解析不出的过期时间
+            # 按已失效处理是 fail-closed（白名单条目作废），不是谎报成功。
             return True  # 解析不出的过期时间按已失效处理
     if moment.tzinfo is None:
         moment = moment.replace(tzinfo=datetime.now().astimezone().tzinfo)
