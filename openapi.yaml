@@ -2302,6 +2302,11 @@ components:
           - type: string
           - type: 'null'
           title: Run At Local
+        space_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Space Id
         text:
           anyOf:
           - type: string
@@ -5971,6 +5976,12 @@ components:
           maxLength: 200
           title: Schedule Text
           type: string
+        space_id:
+          anyOf:
+          - maxLength: 200
+            type: string
+          - type: 'null'
+          title: Space Id
         timezone:
           default: Asia/Shanghai
           maxLength: 100
@@ -51896,6 +51907,14 @@ paths:
           minimum: 1
           title: Limit
           type: integer
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Space Id
       - in: header
         name: x-jarvis-token
         required: false
@@ -51930,6 +51949,58 @@ paths:
       summary: List Dead Letters
       tags:
       - scheduler
+  /v1/scheduler/dead-letters/{job_id}/redrive:
+    post:
+      operationId: redrive_dead_letter_v1_scheduler_dead_letters__job_id__redrive_post
+      parameters:
+      - in: path
+        name: job_id
+        required: true
+        schema:
+          title: Job Id
+          type: integer
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Space Id
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Redrive Dead Letter V1 Scheduler Dead Letters  Job Id  Redrive Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Redrive Dead Letter
+      tags:
+      - scheduler
   /v1/scheduler/jobs:
     get:
       operationId: list_scheduler_jobs_v1_scheduler_jobs_get
@@ -51951,6 +52022,14 @@ paths:
           minimum: 1
           title: Limit
           type: integer
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Space Id
       - in: header
         name: x-jarvis-token
         required: false
@@ -51995,6 +52074,14 @@ paths:
         schema:
           title: Job Id
           type: integer
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Space Id
       - in: header
         name: x-jarvis-token
         required: false
@@ -52029,10 +52116,70 @@ paths:
       summary: Get Scheduler Job
       tags:
       - scheduler
+  /v1/scheduler/jobs/{job_id}/cancel:
+    post:
+      operationId: cancel_scheduler_job_v1_scheduler_jobs__job_id__cancel_post
+      parameters:
+      - in: path
+        name: job_id
+        required: true
+        schema:
+          title: Job Id
+          type: integer
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Space Id
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Cancel Scheduler Job V1 Scheduler Jobs  Job Id  Cancel Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Cancel Scheduler Job
+      tags:
+      - scheduler
   /v1/scheduler/stats:
     get:
       operationId: scheduler_stats_v1_scheduler_stats_get
       parameters:
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Space Id
       - in: header
         name: x-jarvis-token
         required: false

@@ -11,7 +11,9 @@
 当前注册三个真实作业：
 
 * `jarvis.local.heartbeat` —— 周期性心跳，写审计、并把下一次心跳按
-  「下一次运行时刻」为 `job_key` 重新入队（重试不会产生重复心跳）。
+  时间 slot 派生 `job_key` 重新入队（同 recovery_scan 先例：重启/
+  重试同 slot 去重）；seed 时原子收敛存量重复链为一条，其余标
+  cancelled（旧 `start:<now>` seed key 每重启一条新链的毛病已修）。
 * `jarvis.reminder.fire` —— 定时提醒到点触发（`src/tasks/reminders.py`），
   通知走托盘气泡/控制台，失败由排程器重试并最终进死信。
 * `jarvis.backup.daily` —— 每日自动备份（`src/backup/auto_backup.py`），
@@ -22,6 +24,15 @@
 * `jarvis.email.poll` —— 邮件规则轮询（`src/ai/email_rules.py`），
   周期拉 Gmail 未读按规则建草稿计划；开关默认关、Google 没接通时
   如实跳过，只按间隔重新入队自己。
+* `jarvis.routines.triggers` —— 例程邮件/日历触发轮询
+  （`src/tasks/routines.py`），周期检查触发条件并按间隔续排自己。
+* `jarvis.bot.patrol` —— Bot 巡检（`src/ai/bot_patrol.py`），周期
+  判定停摆并带护栏自动拉起，按间隔续排自己。
+
+  以上三条间隔链与 heartbeat 同口径：slot 派生 `job_key` + seed
+  时原子收敛存量重复链为一条（旧 `now+interval` 时刻派生 key 每
+  重启多一条链的毛病已修）；区别只在 seed 排下一 slot 起点而非
+  立即跑，保留首跑延迟、避免启动突发。
 * `jarvis.morning_brief.daily` —— 晨间简报（S3-2 试点 Bot，
   `src/tasks/morning_brief.py`），每天早上把邮箱/日历/热点/今日待办
   只读汇总成一页简报投递到默认聊天会话并按日存档；跑完自续排下一天。
@@ -110,12 +121,74 @@ def heartbeat_interval_seconds() -> float:
     return value
 
 
+def interval_slot(now: datetime, interval_seconds: float) -> int:
+    """时间 slot 编号：floor(epoch / interval)，重启不产生新链。
+
+    ``now`` naive 按 UTC 理解（排程器的时钟就是 naive UTC）。
+    间隔链（heartbeat / email_poll / routine_triggers / bot_patrol）
+    共用这一套 slot 派生，key 只差前缀。
+    """
+    aware = now if now.tzinfo is not None else now.replace(tzinfo=timezone.utc)
+    return int(aware.timestamp() // interval_seconds)
+
+
+def interval_job_key(key_prefix: str, interval_seconds: float, slot: int) -> str:
+    """slot 派生 job_key；带 interval 段，配置改间隔后旧 key 不撞新链。"""
+    return f"{key_prefix}:{interval_seconds:g}:{slot}"
+
+
+def interval_slot_start(slot: int, interval_seconds: float) -> datetime:
+    """slot 起点（naive UTC，与排程器存库口径一致）。"""
+    return datetime.fromtimestamp(
+        slot * interval_seconds, tz=timezone.utc
+    ).replace(tzinfo=None)
+
+
+def _next_interval_slot(
+    now: datetime, interval_seconds: float
+) -> tuple[int, datetime]:
+    """下一 slot 编号与其起点（严格在未来）。
+
+    非整数间隔（如 33.3）的浮点边界：slot 起点反算可能落回当前
+    slot，下一跳 key 会与本行自身去重而断链；故保证严格在未来。
+    handler 迟跑/重试时仍指向同一下一 slot，入队去重，不断链不
+    双链（旧实现按 ``now + interval`` 派生 key，时刻不同即多链）。
+    """
+    naive_now = (
+        now if now.tzinfo is None
+        else now.astimezone(timezone.utc).replace(tzinfo=None)
+    )
+    slot = interval_slot(now, interval_seconds) + 1
+    run_at = interval_slot_start(slot, interval_seconds)
+    while run_at <= naive_now:
+        slot += 1
+        run_at = interval_slot_start(slot, interval_seconds)
+    return slot, run_at
+
+
+def heartbeat_slot(now: datetime, interval_seconds: float) -> int:
+    return interval_slot(now, interval_seconds)
+
+
+def heartbeat_job_key(interval_seconds: float, slot: int) -> str:
+    return interval_job_key(HEARTBEAT_KEY_PREFIX, interval_seconds, slot)
+
+
+def heartbeat_slot_start(slot: int, interval_seconds: float) -> datetime:
+    return interval_slot_start(slot, interval_seconds)
+
+
 async def local_heartbeat(
     scheduler: LocalScheduler,
     interval_seconds: float | None = None,
     **_: Any,
 ) -> Dict[str, Any]:
-    """Audit a heartbeat and chain the next one deterministically."""
+    """Audit a heartbeat and chain the next slot deterministically.
+
+    下一跳排到下一个 slot 起点、key 按 slot 派生：本跳迟跑/重试时
+    仍指向同一下一 slot，入队去重，不断链不双链（旧实现按
+    ``now + interval`` 派生 key，重试时刻不同即多一条链）。
+    """
     interval = heartbeat_interval_seconds() if interval_seconds is None else float(interval_seconds)
     if interval < MIN_HEARTBEAT_SECONDS:
         raise ValueError(f"interval_seconds must be >= {MIN_HEARTBEAT_SECONDS:g}")
@@ -124,17 +197,154 @@ async def local_heartbeat(
         "success",
         {"interval_seconds": interval, "scheduler_owner": scheduler.owner},
     )
-    next_run_at = scheduler.now() + timedelta(seconds=interval)
+    next_slot, next_run_at = _next_interval_slot(scheduler.now(), interval)
     # 自调度入队走工作线程（Wave 4 P1(a)）：同步 enqueue 的 COMMIT 在
     # 积压库下会堵住网关事件循环。失败时异常照常上抛，由排程器重试/
     # 死信处理（job_key 幂等，重试不会重复排期），不断链。
     await scheduler.enqueue_async(
         LOCAL_HEARTBEAT_JOB,
         run_at=next_run_at,
-        job_key=f"{HEARTBEAT_KEY_PREFIX}:{next_run_at.isoformat()}",
-        payload={"interval_seconds": interval},
+        job_key=heartbeat_job_key(interval, next_slot),
+        payload={"interval_seconds": interval, "slot": next_slot},
     )
-    return {"interval_seconds": interval, "next_run_at": next_run_at.isoformat()}
+    return {
+        "interval_seconds": interval,
+        "next_run_at": next_run_at.isoformat(),
+        "slot": next_slot,
+    }
+
+
+def _interval_chain_eligible(
+    job: Dict[str, Any], *, now: datetime, interval: float
+) -> bool:
+    """存量链是否可保留：payload 间隔与现行配置一致，且下一跳不远于
+    ``now + interval``（远未来行多为旧配置/时钟漂移残留，保留会让
+    链长时间静默，宁可取消重播）。legacy key（``start:<now>`` /
+    时刻派生）只要满足这两条同样可保留，其 handler 下一跳即转
+    slot key，链自然迁移。"""
+    try:
+        payload_interval = float((job.get("payload") or {}).get("interval_seconds"))
+    except (TypeError, ValueError):
+        return False
+    if payload_interval != interval:
+        return False
+    try:
+        run_at = datetime.fromisoformat(str(job.get("run_at")))
+    except ValueError:
+        return False
+    if run_at.tzinfo is not None:
+        run_at = run_at.astimezone(timezone.utc).replace(tzinfo=None)
+    naive_now = now if now.tzinfo is None else now.astimezone(timezone.utc).replace(tzinfo=None)
+    return run_at <= naive_now + timedelta(seconds=interval)
+
+
+def _seed_interval_chain(
+    scheduler: LocalScheduler,
+    *,
+    job_name: str,
+    key_prefix: str,
+    interval: float,
+    audit_action: str,
+    label: str,
+    immediate: bool = False,
+) -> int:
+    """播种一条间隔链并收敛存量重复链，返回保留/播种的那一行 id。
+
+    幂等：已有合格链（见 :func:`_interval_chain_eligible`）时保留
+    一条、其余活动行标 cancelled，不再播新行——重启多少次都只剩
+    一条链。无合格链时取消全部活动行并播种：``immediate`` 播当前
+    slot 立即跑（heartbeat），否则播下一 slot 起点（真实工作链，
+    保留首跑延迟、避免启动突发）。只动全局（space_id=NULL）同名
+    行，用户/Space 数据不触碰；cancelled 行保留可查，不删任何行。
+    收敛+播种在排程器单事务内完成，并发 seed 不产生双链。
+    """
+    now = scheduler.now()
+    if immediate:
+        slot = interval_slot(now, interval)
+        seed_run_at = now
+    else:
+        slot, seed_run_at = _next_interval_slot(now, interval)
+    result = scheduler.converge_singleton_job(
+        job_name,
+        seed_job_key=interval_job_key(key_prefix, interval, slot),
+        seed_run_at=seed_run_at,
+        seed_payload={"interval_seconds": interval, "slot": slot},
+        keep_if=lambda job: _interval_chain_eligible(
+            job, now=now, interval=interval
+        ),
+        space_id=None,
+        reentrant=True,
+    )
+    cancelled = result["cancelled_ids"]
+    if cancelled:
+        logger.warning(
+            "%s 链收敛：保留 job %s（seeded=%s），取消重复链 %s",
+            label,
+            result["job_id"],
+            result["seeded"],
+            cancelled,
+        )
+        scheduler.audit_event(
+            audit_action,
+            "success",
+            {
+                "kept_job_id": result["job_id"],
+                "seeded": result["seeded"],
+                "cancelled_job_ids": cancelled,
+                "interval_seconds": interval,
+                "scheduler_owner": scheduler.owner,
+            },
+        )
+    return int(result["job_id"])
+
+
+def seed_heartbeat(scheduler: LocalScheduler) -> int:
+    """播种心跳链（当前 slot 立即跑）并收敛存量重复链。"""
+    return _seed_interval_chain(
+        scheduler,
+        job_name=LOCAL_HEARTBEAT_JOB,
+        key_prefix=HEARTBEAT_KEY_PREFIX,
+        interval=heartbeat_interval_seconds(),
+        audit_action="local_scheduler.heartbeat_converged",
+        label="heartbeat",
+        immediate=True,
+    )
+
+
+def seed_email_poll(scheduler: LocalScheduler) -> int:
+    """播种邮件轮询链（下一 slot 起点）并收敛存量重复链。"""
+    return _seed_interval_chain(
+        scheduler,
+        job_name=EMAIL_POLL_JOB,
+        key_prefix=EMAIL_POLL_KEY_PREFIX,
+        interval=email_poll_interval_seconds(),
+        audit_action="local_scheduler.email_poll_converged",
+        label="email_poll",
+    )
+
+
+def seed_routine_triggers(scheduler: LocalScheduler) -> int:
+    """播种例程触发轮询链（下一 slot 起点）并收敛存量重复链。"""
+    return _seed_interval_chain(
+        scheduler,
+        job_name=ROUTINE_TRIGGERS_JOB,
+        key_prefix=ROUTINE_TRIGGERS_KEY_PREFIX,
+        interval=routine_triggers_interval_seconds(),
+        audit_action="local_scheduler.routine_triggers_converged",
+        label="routine_triggers",
+    )
+
+
+def seed_bot_patrol(scheduler: LocalScheduler) -> int:
+    """播种 Bot 巡检链（下一 slot 起点）并收敛存量重复链。"""
+    return _seed_interval_chain(
+        scheduler,
+        job_name=BOT_PATROL_JOB,
+        key_prefix=BOT_PATROL_KEY_PREFIX,
+        interval=bot_patrol_interval_seconds(),
+        audit_action="local_scheduler.bot_patrol_converged",
+        label="bot_patrol",
+    )
 
 
 def next_daily_backup_run(now: Optional[datetime] = None) -> datetime:
@@ -316,14 +526,14 @@ async def email_poll(
             "scheduler_owner": scheduler.owner,
         },
     )
-    next_run_at = scheduler.now() + timedelta(seconds=interval)
+    next_slot, next_run_at = _next_interval_slot(scheduler.now(), interval)
     await scheduler.enqueue_async(
         EMAIL_POLL_JOB,
         run_at=next_run_at,
-        job_key=f"{EMAIL_POLL_KEY_PREFIX}:{next_run_at.isoformat()}",
-        payload={"interval_seconds": interval},
+        job_key=interval_job_key(EMAIL_POLL_KEY_PREFIX, interval, next_slot),
+        payload={"interval_seconds": interval, "slot": next_slot},
     )
-    return {**result, "next_run_at": next_run_at.isoformat()}
+    return {**result, "next_run_at": next_run_at.isoformat(), "slot": next_slot}
 
 
 def bot_patrol_interval_seconds() -> float:
@@ -376,14 +586,14 @@ async def bot_patrol(
             "scheduler_owner": scheduler.owner,
         },
     )
-    next_run_at = scheduler.now() + timedelta(seconds=interval)
+    next_slot, next_run_at = _next_interval_slot(scheduler.now(), interval)
     await scheduler.enqueue_async(
         BOT_PATROL_JOB,
         run_at=next_run_at,
-        job_key=f"{BOT_PATROL_KEY_PREFIX}:{next_run_at.isoformat()}",
-        payload={"interval_seconds": interval},
+        job_key=interval_job_key(BOT_PATROL_KEY_PREFIX, interval, next_slot),
+        payload={"interval_seconds": interval, "slot": next_slot},
     )
-    return {**result, "next_run_at": next_run_at.isoformat()}
+    return {**result, "next_run_at": next_run_at.isoformat(), "slot": next_slot}
 
 
 def routine_triggers_interval_seconds() -> float:
@@ -507,17 +717,20 @@ async def routine_triggers_poll(
             "scheduler_owner": scheduler.owner,
         },
     )
-    next_run_at = scheduler.now() + timedelta(seconds=interval)
+    next_slot, next_run_at = _next_interval_slot(scheduler.now(), interval)
     await scheduler.enqueue_async(
         ROUTINE_TRIGGERS_JOB,
         run_at=next_run_at,
-        job_key=f"{ROUTINE_TRIGGERS_KEY_PREFIX}:{next_run_at.isoformat()}",
-        payload={"interval_seconds": interval},
+        job_key=interval_job_key(
+            ROUTINE_TRIGGERS_KEY_PREFIX, interval, next_slot
+        ),
+        payload={"interval_seconds": interval, "slot": next_slot},
     )
     return {
         "email": email_result,
         "calendar": calendar_result,
         "next_run_at": next_run_at.isoformat(),
+        "slot": next_slot,
     }
 
 
@@ -755,14 +968,13 @@ def build_local_scheduler(audit_sink: Optional[AuditSink] = None) -> LocalSchedu
 
 
 def seed_local_jobs(scheduler: LocalScheduler) -> List[int]:
-    """Schedule the first heartbeat immediately (idempotent across restarts)."""
-    job_key = f"{HEARTBEAT_KEY_PREFIX}:start:{scheduler.now().isoformat()}"
-    job_id = scheduler.enqueue(
-        LOCAL_HEARTBEAT_JOB,
-        delay_seconds=0.0,
-        job_key=job_key,
-        payload={"interval_seconds": heartbeat_interval_seconds()},
-    )
+    """Seed every local chain (idempotent across restarts).
+
+    间隔链（心跳/邮件轮询/例程触发/Bot 巡检）走各自 seed 函数：
+    slot key 幂等 + 存量重复链收敛，重启多次每条链只剩一行（旧
+    ``start:<now>`` / ``now+interval`` 时刻 key 每重启多一条）。
+    """
+    job_id = seed_heartbeat(scheduler)
     # 每日自动备份：首启时排到下一个本地时间 03:00。job_key 按目标日期
     # 派生，重启后重复入队会返回已有 job id，不会同一天备两次。
     # 时间按排程器的时钟算（与 handler 的自调度同一口径）。
@@ -782,31 +994,12 @@ def seed_local_jobs(scheduler: LocalScheduler) -> List[int]:
         job_key=_retention_job_key(retention_run_at),
         payload={},
     )
-    # 邮件规则轮询：首启排在第一个间隔之后；job_key 按目标时刻派生，
-    # 重启重复入队返回已有 job id。开关没开时它只空转续排，不拉邮件。
-    email_run_at = scheduler.now() + timedelta(seconds=email_poll_interval_seconds())
-    email_job_id = scheduler.enqueue(
-        EMAIL_POLL_JOB,
-        run_at=email_run_at,
-        job_key=f"{EMAIL_POLL_KEY_PREFIX}:{email_run_at.isoformat()}",
-        payload={"interval_seconds": email_poll_interval_seconds()},
-    )
-    # S3-2 例程触发轮询：首启排在第一个间隔之后，job_key 按时刻派生。
-    triggers_run_at = scheduler.now() + timedelta(seconds=routine_triggers_interval_seconds())
-    triggers_job_id = scheduler.enqueue(
-        ROUTINE_TRIGGERS_JOB,
-        run_at=triggers_run_at,
-        job_key=f"{ROUTINE_TRIGGERS_KEY_PREFIX}:{triggers_run_at.isoformat()}",
-        payload={"interval_seconds": routine_triggers_interval_seconds()},
-    )
-    # S3-4 Bot 巡检：首启排在第一个间隔之后，job_key 按时刻派生。
-    patrol_run_at = scheduler.now() + timedelta(seconds=bot_patrol_interval_seconds())
-    patrol_job_id = scheduler.enqueue(
-        BOT_PATROL_JOB,
-        run_at=patrol_run_at,
-        job_key=f"{BOT_PATROL_KEY_PREFIX}:{patrol_run_at.isoformat()}",
-        payload={"interval_seconds": bot_patrol_interval_seconds()},
-    )
+    # 邮件规则轮询 / 例程触发轮询 / Bot 巡检：slot key + 存量链
+    # 收敛（同心跳口径，seed 排下一 slot 起点）。开关没开时邮件
+    # 轮询只空转续排，不拉邮件。
+    email_job_id = seed_email_poll(scheduler)
+    triggers_job_id = seed_routine_triggers(scheduler)
+    patrol_job_id = seed_bot_patrol(scheduler)
     # 能力阶段：例程定时触发作业播种（只排启用的定时例程；失败只记
     # WARNING 不阻断启动，见 seed_routine_fire_jobs）。
     seed_routine_fire_jobs(scheduler)

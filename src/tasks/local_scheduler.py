@@ -696,6 +696,170 @@ class LocalScheduler:
             space_id=space_id,
         )
 
+    def converge_singleton_job(
+        self,
+        job_name: str,
+        *,
+        seed_job_key: str,
+        seed_run_at: Union[str, datetime],
+        seed_payload: Optional[Dict[str, Any]] = None,
+        keep_if: Optional[Callable[[Dict[str, Any]], bool]] = None,
+        space_id: Optional[str] = None,
+        reentrant: Optional[bool] = None,
+    ) -> Dict[str, Any]:
+        """把某作业的活动行原子收敛为一条链（单例周期作业播种用）。
+
+        同一 ``job_name`` + 同一归属（``space_id``，``None`` = 全局）下
+        活动行（pending/running/retry_wait）多于一条时，只保留一条
+        「合格」链，其余标 ``cancelled``（行保留可查，绝不删数据）；
+        没有合格链时取消全部活动行并播种 ``seed_job_key`` 一行。
+        保留优先级：pending/retry_wait 先于 running（pending 的下一跳
+        才是链的延续；running 多为崩溃残留租约），再按 run_at、id。
+        ``keep_if`` 收到活动行 dict（id/job_key/status/run_at/payload/
+        attempts/space_id）判定是否合格，在事务内调用，必须纯且快。
+        其它归属、其它 job_name 的行绝不触碰；终态行不动。
+
+        返回 ``{job_id, seeded, cancelled_ids}``。整个收敛+播种在
+        单个 ``BEGIN IMMEDIATE`` 事务内完成，并发 seed 不产生双链；
+        播种受队列上限约束，超限抛 :class:`QueueFull` 且回滚
+        （旧链原样保留，不留半收敛状态）。
+        """
+        _warn_sync_enqueue_on_loop()
+        space_id = _validate_space_id(space_id)
+        payload_space = (seed_payload or {}).get("space_id")
+        if payload_space is not None and _validate_space_id(
+            str(payload_space)
+        ) != space_id:
+            raise ValueError(
+                "payload space_id does not match enqueue space_id; "
+                "pass the server-validated space_id explicitly"
+            )
+        seed_run_iso = _as_iso(seed_run_at)
+        scope_sql, scope_params = _scope_clause(space_id)
+        now_iso = self._now().isoformat()
+        flag = (
+            bool(self._reentrant.get(job_name, False))
+            if reentrant is None
+            else bool(reentrant)
+        )
+        with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                rows = self._conn.execute(
+                    "SELECT id, job_key, payload, status, run_at, attempts,"
+                    " space_id FROM local_jobs WHERE job_name = ?"
+                    " AND status IN ('pending','running','retry_wait')"
+                    + scope_sql
+                    + " ORDER BY run_at, id",
+                    (job_name, *scope_params),
+                ).fetchall()
+                active: List[Dict[str, Any]] = []
+                for row in rows:
+                    try:
+                        payload = json.loads(row[2]) if row[2] else {}
+                    except (TypeError, ValueError):
+                        payload = {}
+                    active.append(
+                        {
+                            "id": int(row[0]),
+                            "job_key": row[1],
+                            "payload": payload if isinstance(payload, dict) else {},
+                            "status": row[3],
+                            "run_at": row[4],
+                            "attempts": int(row[5]),
+                            "space_id": row[6],
+                        }
+                    )
+                eligible = [
+                    job for job in active if keep_if is None or keep_if(job)
+                ]
+                eligible.sort(
+                    key=lambda job: (
+                        0 if job["status"] in (PENDING, RETRY_WAIT) else 1,
+                        str(job["run_at"]),
+                        job["id"],
+                    )
+                )
+                keeper = eligible[0] if eligible else None
+                cancelled_ids = [
+                    job["id"]
+                    for job in active
+                    if keeper is None or job["id"] != keeper["id"]
+                ]
+                if cancelled_ids:
+                    marks = ",".join("?" for _ in cancelled_ids)
+                    self._conn.execute(
+                        "UPDATE local_jobs SET status = ?, updated_at = ?,"
+                        " lease_owner = NULL, lease_expires_at = NULL"
+                        f" WHERE id IN ({marks})"
+                        " AND status IN ('pending','running','retry_wait')",
+                        (CANCELLED, now_iso, *cancelled_ids),
+                    )
+                if keeper is not None:
+                    self._conn.execute("COMMIT")
+                    return {
+                        "job_id": keeper["id"],
+                        "seeded": False,
+                        "cancelled_ids": cancelled_ids,
+                    }
+                # seed key 若被其它作业/归属的活动行占用，唯一索引不允许
+                # 第二条；同作业同归属的活动行刚已全部取消，不在此列。
+                clash = self._conn.execute(
+                    "SELECT id FROM local_jobs WHERE job_key = ?"
+                    " AND status IN ('pending','running','retry_wait')"
+                    " ORDER BY id LIMIT 1",
+                    (seed_job_key,),
+                ).fetchone()
+                if clash is not None:
+                    raise JobKeyConflictError(
+                        "job_key already active under a different job or space"
+                    )
+                active_total = int(
+                    self._conn.execute(
+                        "SELECT COUNT(*) FROM local_jobs"
+                        " WHERE status IN ('pending','running','retry_wait')"
+                    ).fetchone()[0]
+                )
+                if active_total >= self.max_queue:
+                    raise QueueFull(active_total, self.max_queue)
+                cur = self._conn.execute(
+                    "INSERT INTO local_jobs"
+                    " (job_key, job_name, payload, status, run_at, attempts,"
+                    "  max_attempts, backoff_seconds, backoff_multiplier,"
+                    "  max_backoff_seconds, concurrency_key, timeout_seconds,"
+                    "  reentrant, space_id, created_at, updated_at)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        seed_job_key,
+                        job_name,
+                        json.dumps(
+                            seed_payload or {}, ensure_ascii=False, default=str
+                        ),
+                        PENDING,
+                        seed_run_iso,
+                        0,
+                        DEFAULT_MAX_ATTEMPTS,
+                        DEFAULT_BACKOFF_SECONDS,
+                        DEFAULT_BACKOFF_MULTIPLIER,
+                        DEFAULT_MAX_BACKOFF_SECONDS,
+                        job_name,
+                        self.job_timeout_seconds,
+                        1 if flag else 0,
+                        space_id,
+                        now_iso,
+                        now_iso,
+                    ),
+                )
+                self._conn.execute("COMMIT")
+                return {
+                    "job_id": int(cur.lastrowid),
+                    "seeded": True,
+                    "cancelled_ids": cancelled_ids,
+                }
+            except BaseException:
+                self._conn.execute("ROLLBACK")
+                raise
+
     def cancel_jobs_by_prefix(
         self, prefix: str, *, space_id: Any = UNSCOPED
     ) -> int:

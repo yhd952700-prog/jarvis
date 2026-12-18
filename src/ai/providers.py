@@ -3487,7 +3487,7 @@ class AnthropicProvider(BaseProvider):
             return client
         import anthropic
 
-        # anthropic 1.x（本仓库 requirements 钉的 1.3.0）内部依赖 ``httpx2``，
+        # anthropic 1.x/2.x（本仓库 requirements 钉的 2.8.0）内部依赖 ``httpx2``，
         # ``__init__`` 会对 ``http_client`` 做类型校验；继续传 ``httpx.Client``
         # 会在建连前就 TypeError，表现为"0 个上游请求 + 3.5 秒后通用失败"。
         # 不能硬编码任一模块：0.x 生态仍用 httpx，1.x 用 httpx2。跟随 SDK 自己
