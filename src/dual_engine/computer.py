@@ -1,0 +1,244 @@
+"""Python calling contract for the dual-engine computer recovery core.
+
+Single-authority split (Hughes dual-engine ruling, 2026-12-19):
+- Decisions (recovery transitions, lease expiry/fence rules, legal state
+  graph, cross-Space refusal) live ONLY in the TypeScript core
+  ``sidecar/src/computer-recovery.ts``, ported from Rakazo
+  (Apache-2.0, commit 1cf4ae3349e602973d8212eb30edb941a26698b3).
+- Python owns persistence and state: it passes snapshots in and stores the
+  returned decision. This module deliberately does NOT reimplement the
+  transition table or lease rules — a second Python copy would be exactly
+  the patch-overlap / dual-truth the ruling forbids.
+- If no transport is available the caller must fail closed; there is no
+  Python fallback decision path here.
+
+Transport is injected: shard A (sidecar host) supplies a persistent IPC
+transport with the same envelope. ``node_oneshot_transport`` is the real,
+runnable transport for before/without that host — it spawns Node 24 on the
+erasable-syntax TS file directly (no build step, no mock) and speaks the
+same JSON envelope: request ``{method, space_id, params}``, response
+``{ok: true, result}`` or ``{ok: false, error: {name, message}}``.
+Dates cross the wire as epoch milliseconds; ``None`` is JSON null.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from collections.abc import Callable, Mapping
+from pathlib import Path
+from typing import Any
+
+METHODS = frozenset(
+    {
+        "damage_recovery",
+        "provision_rollback",
+        "failed_provision",
+        "needs_workspace_restore",
+        "failed_replacement_state",
+        "assert_transition",
+        "lease_check",
+        "lease_renew",
+        "lease_release",
+        "lifecycle_claim",
+    }
+)
+
+Transport = Callable[[dict[str, Any]], dict[str, Any]]
+
+
+class ComputerContractError(Exception):
+    """Base for contract/transport failures. Fail closed on any of these."""
+
+
+class MissingSpaceError(ComputerContractError):
+    """space_id absent or blank — refused before anything is sent."""
+
+
+class CrossSpaceError(ComputerContractError):
+    """Computer/lease belongs to another Space; transfer refused by TS core."""
+
+
+class IllegalTransitionError(ComputerContractError):
+    """State transition outside the legal graph; refused by TS core."""
+
+
+class SidecarUnavailableError(ComputerContractError):
+    """Transport failed; caller must not decide locally instead."""
+
+
+_ERROR_BY_NAME: dict[str, type[ComputerContractError]] = {
+    "MissingSpaceError": MissingSpaceError,
+    "CrossSpaceError": CrossSpaceError,
+    "IllegalTransitionError": IllegalTransitionError,
+}
+
+
+def require_space_id(space_id: object) -> str:
+    if not isinstance(space_id, str) or not space_id.strip():
+        raise MissingSpaceError("space_id is required")
+    return space_id
+
+
+def build_request(
+    method: str, space_id: str, params: Mapping[str, Any] | None = None
+) -> dict[str, Any]:
+    """Structural contract validation only; semantics are the TS core's."""
+    if method not in METHODS:
+        raise ComputerContractError(f"unknown computer recovery method: {method}")
+    return {
+        "method": method,
+        "space_id": require_space_id(space_id),
+        "params": dict(params or {}),
+    }
+
+
+def unwrap_response(response: Mapping[str, Any]) -> Any:
+    if response.get("ok") is True:
+        return response.get("result")
+    error = response.get("error") or {}
+    name = str(error.get("name") or "Error")
+    message = str(error.get("message") or "computer recovery core refused")
+    raise _ERROR_BY_NAME.get(name, ComputerContractError)(message)
+
+
+def node_oneshot_transport(
+    module_path: str | Path, node: str = "node", timeout_s: float = 10.0
+) -> Transport:
+    """Real one-shot transport: one Node process per call, JSON in/out.
+
+    Suitable for tests and pre-host integration. The persistent sidecar
+    host replaces this with pooled IPC; the envelope does not change.
+    """
+    path = str(module_path)
+
+    def transport(request: dict[str, Any]) -> dict[str, Any]:
+        try:
+            proc = subprocess.run(
+                [node, path],
+                input=json.dumps(request),
+                capture_output=True,
+                text=True,
+                timeout=timeout_s,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise SidecarUnavailableError(f"computer sidecar unavailable: {exc}") from exc
+        try:
+            return json.loads(proc.stdout)
+        except json.JSONDecodeError as exc:
+            raise SidecarUnavailableError(
+                f"computer sidecar returned non-JSON (exit {proc.returncode}): "
+                f"{proc.stdout[:200]!r} {proc.stderr[:200]!r}"
+            ) from exc
+
+    return transport
+
+
+class ComputerRecoveryClient:
+    """Typed-ish facade over the contract; every call is one dispatch."""
+
+    def __init__(self, transport: Transport) -> None:
+        self._transport = transport
+
+    def call(
+        self, method: str, space_id: str, params: Mapping[str, Any] | None = None
+    ) -> Any:
+        request = build_request(method, space_id, params)
+        try:
+            response = self._transport(request)
+        except ComputerContractError:
+            raise
+        except Exception as exc:  # transport boundary: fail closed, typed
+            raise SidecarUnavailableError(f"computer sidecar unavailable: {exc}") from exc
+        return unwrap_response(response)
+
+    def damage_recovery(
+        self, space_id: str, computer: Mapping[str, Any], ref: Mapping[str, Any]
+    ) -> str:
+        result = self.call(
+            "damage_recovery", space_id, {"computer": dict(computer), "ref": dict(ref)}
+        )
+        return str(result["decision"])
+
+    def failed_provision(
+        self, space_id: str, existing: Mapping[str, Any], provision_input: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        return self.call(
+            "failed_provision",
+            space_id,
+            {"existing": dict(existing), "input": dict(provision_input)},
+        )
+
+    def assert_transition(
+        self,
+        space_id: str,
+        from_state: str,
+        to_state: str,
+        computer_space_id: str | None = None,
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {"from": from_state, "to": to_state}
+        if computer_space_id is not None:
+            params["computer_space_id"] = computer_space_id
+        return self.call("assert_transition", space_id, params)
+
+    def lease_check(
+        self,
+        space_id: str,
+        leases: list[Mapping[str, Any]],
+        computer_id: str,
+        bot_id: str,
+        now_ms: int,
+        own: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        return self.call(
+            "lease_check",
+            space_id,
+            {
+                "leases": [dict(lease) for lease in leases],
+                "computerId": computer_id,
+                "botId": bot_id,
+                "nowMs": now_ms,
+                "own": dict(own) if own is not None else None,
+            },
+        )
+
+    def lease_renew(
+        self,
+        space_id: str,
+        lease: Mapping[str, Any],
+        now_ms: int,
+        hold_for_takeover: bool = False,
+    ) -> int | None:
+        result = self.call(
+            "lease_renew",
+            space_id,
+            {"lease": dict(lease), "nowMs": now_ms, "holdForTakeover": hold_for_takeover},
+        )
+        expiry = result["expiresAtMs"]
+        return int(expiry) if expiry is not None else None
+
+    def lease_release(
+        self, space_id: str, lease: Mapping[str, Any], now_ms: int
+    ) -> dict[str, Any]:
+        result = self.call(
+            "lease_release", space_id, {"lease": dict(lease), "nowMs": now_ms}
+        )
+        return result["lease"]
+
+    def lifecycle_claim(
+        self,
+        space_id: str,
+        state: str,
+        updated_at_ms: int | None,
+        now_ms: int,
+        computer_space_id: str | None = None,
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {
+            "state": state,
+            "updatedAtMs": updated_at_ms,
+            "nowMs": now_ms,
+        }
+        if computer_space_id is not None:
+            params["computer_space_id"] = computer_space_id
+        return self.call("lifecycle_claim", space_id, params)
