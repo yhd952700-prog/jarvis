@@ -484,8 +484,15 @@ export function mountGlobalSearch(el: HTMLElement,
         (on as HTMLElement).scrollIntoView({ block: "nearest" });
     }, [cur, items]);
     let last = "";
-    return (
-      <div className="jc-gs-box" role="dialog" aria-label="全局搜索">
+    return (<>
+      <div className="jc-gs-scrim" aria-hidden="true"
+        onClick={() => bridge.onClose()} />
+      <div className="jc-gs-box" role="dialog" aria-label="全局搜索"
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            e.preventDefault(); bridge.onClose();
+          }
+        }}>
         <button type="button" className="jc-gs-close" aria-label="关闭搜索"
           onClick={() => bridge.onClose()}>×</button>
         <input id="jcGsInput" type="search" autoFocus value={q}
@@ -503,8 +510,6 @@ export function mountGlobalSearch(el: HTMLElement,
               e.preventDefault(); setCur(Math.max(0, cur - 1));
             } else if (e.key === "Enter") {
               e.preventDefault(); bridge.onPick(cur);
-            } else if (e.key === "Escape") {
-              e.preventDefault(); bridge.onClose();
             }
           }} />
         <div id="jcGsList" ref={listRef}>
@@ -525,9 +530,27 @@ export function mountGlobalSearch(el: HTMLElement,
               })}
         </div>
       </div>
-    );
+    </>);
   }
   const root = createRoot(el);
   flushSync(() => root.render(<View />));
+  return () => root.unmount();
+}
+
+// Global search entry button: same island authority as the dialog,
+// one onOpen intent back to the host (no action dispatch, no
+// second search channel; Ctrl/Cmd+K stays the host shortcut).
+export function mountGlobalSearchButton(el: HTMLElement,
+  bridge: { onOpen(): void }) {
+  const root = createRoot(el);
+  flushSync(() => root.render(
+    <button className="jc-search-btn" type="button"
+      aria-label="全局搜索" title="搜索"
+      onClick={() => bridge.onOpen()}>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+        strokeWidth="2">
+        <circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" />
+      </svg>
+    </button>));
   return () => root.unmount();
 }

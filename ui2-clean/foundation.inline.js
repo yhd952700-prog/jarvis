@@ -24,6 +24,63 @@
   var report = { schema: SCHEMA, keys: {}, isolated: 0, backups: [] };
   var conflicts = [];
 
+  /* 单 dispatch 事件层（第七批片C）：同 target+type+capture+passive
+     只注册一个原生监听，handler 按注册序执行、异常隔离上报、
+     stopImmediatePropagation 停剩余（原生同节点语义）、once/off
+     支持；WeakMap 桶使临时节点（弹窗遮罩等）可回收。onReady 为
+     DOMContentLoaded 单入口（loading 时排队、已就绪立即执行）。 */
+  var eventBuckets = new WeakMap();
+  function dispatchEvent(bucket, ev) {
+    var immediate = false;
+    var origImmediate = ev.stopImmediatePropagation;
+    ev.stopImmediatePropagation = function () {
+      immediate = true;
+      return origImmediate.call(ev);
+    };
+    try {
+      var list = bucket.handlers.slice();
+      for (var i = 0; i < list.length; i++) {
+        if (immediate) break;
+        if (!list[i].active) continue;
+        if (list[i].once) list[i].active = false;
+        try { list[i].fn.call(bucket.target, ev); }
+        catch (e) { console.error("[JarvisClean.on]", bucket.type, e); }
+      }
+    } finally {
+      ev.stopImmediatePropagation = origImmediate;
+    }
+  }
+  function on(target, type, fn, opts) {
+    opts = opts || {};
+    var capture = !!opts.capture, passive = !!opts.passive;
+    var buckets = eventBuckets.get(target);
+    if (!buckets) { buckets = []; eventBuckets.set(target, buckets); }
+    var bucket = null;
+    for (var i = 0; i < buckets.length; i++) {
+      var b = buckets[i];
+      if (b.type === type && b.capture === capture && b.passive === passive) {
+        bucket = b; break;
+      }
+    }
+    if (!bucket) {
+      bucket = { target: target, type: type, capture: capture,
+                 passive: passive, handlers: [] };
+      buckets.push(bucket);
+      var nativeOpts = { capture: capture };
+      if (passive) nativeOpts.passive = true;
+      target.addEventListener(type, function (ev) {
+        dispatchEvent(bucket, ev);
+      }, nativeOpts);
+    }
+    var entry = { fn: fn, active: true, once: !!opts.once };
+    bucket.handlers.push(entry);
+    return function off() { entry.active = false; };
+  }
+  function onReady(fn) {
+    if (document.readyState === "loading") on(document, "DOMContentLoaded", fn);
+    else fn();
+  }
+
   function isObj(v) { return !!v && typeof v === "object" && !Array.isArray(v); }
   function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function lsSet(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } }
@@ -342,7 +399,7 @@
   // 沙箱/预览环境禁用 serviceWorker 时静默降级：本页从不注册 SW，
   // 仅防宿主或旧代码的 SW SecurityError 变成未处理弹窗；其他错误不吞。
   try {
-    window.addEventListener("unhandledrejection", function (ev) {
+    on(window, "unhandledrejection", function (ev) {
       var r = ev && ev.reason;
       var msg = String((r && (r.message || r.name)) || r || "");
       if (r && r.name === "SecurityError" && /serviceWorker|service worker|sandbox/i.test(msg)) {
@@ -511,9 +568,9 @@
       });
     });
   }
-  window.addEventListener("resize", runEnhancers);
+  on(window, "resize", runEnhancers);
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", runEnhancers);
+    onReady(runEnhancers);
   }
 
 
@@ -881,6 +938,8 @@
       set: lsSet
     },
     onClick: onClick,
+    on: on,
+    onReady: onReady,
     ui: ui,
     arg: arg,
     textDirection: textDirection,
@@ -899,9 +958,5 @@
   window.JarvisClean = JC;
 
   migrateAll();
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", renderModeBadge);
-  } else {
-    renderModeBadge();
-  }
+  onReady(renderModeBadge);
 })();

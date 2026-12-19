@@ -25,7 +25,8 @@ def test_workbench_sources_exist():
                  "session-island.tsx", "notify-island.tsx", "mobile-island.tsx",
                  "settings-island.tsx", "org-stage-island.tsx",
                  "cards-island.tsx", "modal-island.tsx", "menus-island.tsx",
-                 "composer-island.tsx", "live-updates.ts", "markdown-stream-blocks.ts",
+                 "composer-island.tsx", "voice-island.tsx",
+                 "live-updates.ts", "markdown-stream-blocks.ts",
                  "transcript-follow.ts", "entry.ts"):
         assert (ROOT / "frontend/src/workbench" / name).is_file(), name
     assert (ROOT / "docs/frontend-five-comparison-20261219.md").is_file()
@@ -47,7 +48,7 @@ def test_no_patch_overlap_in_replaced_modules():
                      "notify-island.tsx", "mobile-island.tsx",
                      "settings-island.tsx", "org-stage-island.tsx",
                      "cards-island.tsx", "modal-island.tsx",
-                     "menus-island.tsx", "composer-island.tsx",
+                     "menus-island.tsx", "composer-island.tsx", "voice-island.tsx",
                      "live-updates.ts", "entry.ts")
     )
     # Structured snapshots only: no HTML-string channel, no local style block.
@@ -94,7 +95,8 @@ def test_no_patch_overlap_in_replaced_modules():
         "workbench/skills-island.tsx",
         "workbench/task-island.tsx",
         "workbench/terminal-island.tsx",
-        "workbench/transcript-follow.ts"], src_files
+        "workbench/transcript-follow.ts",
+        "workbench/voice-island.tsx"], src_files
     pkg = (ROOT / "frontend/package.json").read_text(encoding="utf-8")
     assert "tailwind" not in pkg and "postcss" not in pkg
 
@@ -621,3 +623,130 @@ def test_fe6_walkfix_enhancers_islandized():
     # set-wrap columns, ls-stage reduced-motion pair redundant with
     # the global rule); nine kept with measured diffs / a11y reasons.
     assert author.count("!important") <= 9
+
+
+def test_fe7_create_names_and_voice_island():
+    """Seventh batch A: create mascot buttons carry the full name
+    span (same shape as profile edit, .avopt span CSS already the
+    single style authority, aria kept); module 13 voice rendering
+    is the voice island single authority (voiceBar + mic-button
+    innerHTML deleted), host keeps recording state / real elapsed
+    timing / transcription on the existing single adapter channel.
+    Listening shows only while the host reports a live recording."""
+    create = (ROOT / "frontend/src/workbench/create-island.tsx").read_text(
+        encoding="utf-8")
+    profile = (ROOT / "frontend/src/workbench/profile-island.tsx").read_text(
+        encoding="utf-8")
+    for src in (create, profile):
+        assert "<span>{a.name}</span>" in src
+        assert "aria-label={a.name}" in src
+        assert 'role="radio"' in src and "aria-checked" in src
+        assert "dangerouslySetInnerHTML" not in src and "<style" not in src
+    voice = (ROOT / "frontend/src/workbench/voice-island.tsx").read_text(
+        encoding="utf-8")
+    for term in ("mountVoiceIsland", "MicView", "VoiceBarView",
+                 "jc-mic", "voice-bar", "voice-wave", "voice-time",
+                 "aria-pressed", "聆听中…再点麦克风停止",
+                 "recordingInputId", "elapsedSec"):
+        assert term in voice, term
+    for term in ("dangerouslySetInnerHTML", "<style", "localStorage",
+                 "sessionStorage", "console.", "fetch(",
+                 "new EventSource", "setInterval(", "MediaRecorder",
+                 "getUserMedia", "voiceTranscribe"):
+        assert term not in voice, term
+    author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
+        HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
+    for term in ("voiceBar.innerHTML", "voiceBarShow", "voiceBarHide",
+                 "recBtn", "b.innerHTML='<svg"):
+        assert term not in author, term
+    for term in ("mountVoiceIsland", "voiceBoot", "renderVoice",
+                 "voiceMicDesk", "voiceMicPh", "voiceBarDesk",
+                 "voiceBarPh", "recStartedAt", "elapsedSec",
+                 "MediaRecorder", "getUserMedia", "voiceTranscribe",
+                 "演示模式：语音未连接后端。"):
+        assert term in author, term
+    # Counts only fall against the batch-6 merged baseline
+    # (innerHTML 28 / data-act 30 / listener 36 / !important 9).
+    assert author.count("innerHTML") <= 26
+    assert author.count("data-act") <= 30
+    assert author.count("addEventListener") <= 36
+def test_notify_search_host_seventh_batch():
+    """Batch 7B: notify + global-search hosts converge on the island
+    structured-snapshot/intent bridge as the single channel. The
+    search entry button is island-rendered (no action dispatch),
+    scrim/Esc live in the search island, notify/search containers
+    are static shell (host builds no DOM structure), and the
+    point-chat bar is DOM-API structured with its capture click
+    handler correctly unregistered via off() on close."""
+    modal = (ROOT / "frontend/src/workbench/modal-island.tsx").read_text(
+        encoding="utf-8")
+    notify = (ROOT / "frontend/src/workbench/notify-island.tsx").read_text(
+        encoding="utf-8")
+    entry = (ROOT / "frontend/src/workbench/entry.ts").read_text(
+        encoding="utf-8")
+    for term in ("mountGlobalSearchButton", "jc-search-btn",
+                 "jc-gs-scrim", "全局搜索"):
+        assert term in modal, term
+    assert "mountGlobalSearchButton" in entry
+    for src in (modal, notify):
+        for term in ("dangerouslySetInnerHTML", "<style", "data-act",
+                     "fetch(", "new EventSource"):
+            assert term not in src, term
+    author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
+        HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
+    for term in ('data-act="jcGlobalSearch"',
+                 'bar.innerHTML', 'bar.style.cssText="position:fixed',
+                 'removeEventListener("click",pick,true)',
+                 'p.className="jc-npanel"',
+                 'd.className="jc-gs"',
+                 'ev.key==="Escape"&&open'):
+        assert term not in author, term
+    for term in ('id="jcSearchBtn"', 'id="jcNPanel"', 'id="jcGs"',
+                 "mountGlobalSearchButton", "mountGlobalSearch",
+                 "mountNotifyIsland", "jcNotifyToast",
+                 "off=JarvisClean.onClick(pick,true)",
+                 ".point-bar{", ".jc-gs-scrim{"):
+        assert term in author, term
+    # Counts only fall against the batch-7 baseline (28/30/36/9).
+    assert author.count("innerHTML") <= 27
+    assert author.count("data-act") <= 29
+    assert author.count("addEventListener") <= 35
+    assert author.count("!important") <= 9
+def test_fe7_shell_css_cleanup():
+    """Seventh batch C: static shell data-act -> single structured
+    dispatch (JC_SHELL_ACTIONS via JarvisClean.onClick), listeners ->
+    JarvisClean.on/onReady single dispatch, innerHTML residue -> DOM
+    API (apps loading/error, work tabs/routines/memory/files bodies,
+    botconsole buildConsole, point-chat bar, clearing via
+    replaceChildren), dead .jc-apps-cat/.jc-cat-h CSS deleted after
+    computed-style experiments (matched 0 on every surface).
+    Create/voice/notify/search surfaces untouched: their data-act /
+    innerHTML / listeners are the only ones left."""
+    author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
+        HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
+    for term in ('data-act="toggleMenu"', 'data-act="toggleMobileMenu"',
+                 'data-act="jcDispatch"', 'data-act="send"',
+                 'data-act="sendMobile"', 'data-act="liveBoot"',
+                 'data-act="jcSpaceMenu"', 'data-act="toggleRoster"',
+                 'data-act="phShow"', 'data-act="jcOpenModule"',
+                 ".jc-apps-cat", ".jc-cat-h", "function html(e)",
+                 "tmp.innerHTML", "el.innerHTML=body("):
+        assert term not in author, term
+    for term in ("JC_SHELL_ACTIONS", "jc-ph-menu-btn", "floatMenuBtn",
+                 "sendDeskBtn", "sendPhBtn", "jcDispatchDesk",
+                 "phSettingsBackBtn", "JarvisClean.on(", "onReady",
+                 "buildConsole", "wkBtn", "replaceChildren()"):
+        assert term in author, term
+    # Untouched sibling surfaces keep exactly their residue.
+    assert author.count('data-act="openCreate"') == 1
+    assert author.count('data-act="jcGlobalSearch"') == 0  # fe7 B island button
+    # Counts only fall against the batch-7 baseline (28/30/36/9).
+    assert author.count("innerHTML") <= 3
+    assert author.count("data-act") <= 13
+    assert author.count("addEventListener") <= 8
+    # !important 9 -> 8: dead .jc-apps-cat display deleted (matched 0,
+    # grep shows no rendering surface); eight kept with measured
+    # diffs (select padding 34->12, avgrid 4->7 cols, mobile button
+    # 44px touch, reduced-motion transition/scroll revival,
+    # ls-actor inline-transform toggle edge).
+    assert author.count("!important") <= 8

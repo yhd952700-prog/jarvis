@@ -257,10 +257,10 @@
     if (!el || el.__jcImeEnter) return;
     el.__jcImeEnter = true;
     var composing = false;
-    el.addEventListener("compositionstart", function () { composing = true; });
-    el.addEventListener("compositionend", function () { composing = false; });
-    el.addEventListener("blur", function () { composing = false; });
-    el.addEventListener("keydown", function (e) {
+    JarvisClean.on(el, "compositionstart", function () { composing = true; });
+    JarvisClean.on(el, "compositionend", function () { composing = false; });
+    JarvisClean.on(el, "blur", function () { composing = false; });
+    JarvisClean.on(el, "keydown", function (e) {
       if (composing && !e.isComposing) composing = false;
       if (composing || e.isComposing || e.keyCode === 229) return;
       if (e.key === "Enter" && !e.shiftKey) onEnter(e);
