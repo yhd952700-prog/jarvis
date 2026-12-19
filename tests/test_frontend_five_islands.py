@@ -883,10 +883,86 @@ def test_fe9_buttons_gaps_wired():
     assert "jcLoadOlderHistory" in HTML
     assert "JarvisAdapter.loadOlderHistory" in HTML
     assert "JarvisAdapter.patchMcpServer" in HTML
-    # No fake buttons for backend-less A-class items.
-    assert "排队发送" not in HTML and "压缩会话" not in HTML
+    # fe10/buttons superseded the backend-less registration: queue is
+    # host sequencing and compact/undo got real backend routes (see
+    # test_fe10_buttons_gaps_wired); steer/dark/English stay unwired.
     author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     assert author.count("innerHTML") == 0
     assert author.count("data-act") == 0
+    assert author.count("!important") == 0
+
+
+def test_fe10_trash_wired():
+    """Tenth batch A: file trash (B-class) secondary entry inside the
+    results zone. Backend already exposes GET /v1/files/trash and
+    POST /v1/files/trash/{backup_id}/restore (src/gateway/files.py,
+    _trash_visible account/Space gate); adapter listTrash existed
+    with no UI entry and no restore call. Now files-island renders
+    the trash fold and the host wires list/restore through the
+    single JarvisAdapter channel. No permanent-delete/empty-trash
+    endpoint exists, so no such button is offered."""
+    files = (ROOT / "frontend/src/workbench/files-island.tsx").read_text(
+        encoding="utf-8")
+    assert "TrashView" in files and "onTrashToggle" in files
+    assert "onTrashRestore" in files and "回收站" in files
+    assert "确认恢复到原位置" in files
+    assert "后端暂无彻底删除接口" in files
+    assert "dangerouslySetInnerHTML" not in files
+    # Adapter single channel: list + restore, host calls only those.
+    assert 'request("/v1/files/trash")' in HTML
+    assert '"/v1/files/trash/"+enc(needId(backupId' in HTML
+    assert "restoreTrash: restoreTrash" in HTML
+    assert "JarvisAdapter.listTrash" in HTML
+    assert "A.restoreTrash(entry.backupId)" in HTML
+    # No fake permanent-delete / empty-trash buttons.
+    assert "彻底删除</button>" not in HTML
+    assert "清空回收站" not in HTML
+    assert "清空回收站" not in files
+    author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
+        HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
+def test_fe10_buttons_gaps_wired():
+    """Tenth batch B: remaining seven-object button gaps.
+    Wired for real: chat queue (host sequencing through the single
+    adapter chatStream channel, chip + clear), session compact /
+    undo-last (new backend routes reusing summarize_overflow /
+    delete_last_turn, Space-gated), computer fullscreen (browser
+    requestFullscreen on the screen surface). Still unwired, not
+    faked: steer (no provider mid-turn injection), dark theme /
+    English (form change / full i18n), computer reset (no backend
+    contract; close-desktop/close-browser already cover it)."""
+    composer = (ROOT / "frontend/src/workbench/composer-island.tsx").read_text(
+        encoding="utf-8")
+    assert "jc-queue-btn" in composer and "onQueueClear" in composer
+    assert "renderQueue" in composer
+    session = (ROOT / "frontend/src/workbench/session-island.tsx").read_text(
+        encoding="utf-8")
+    assert "onCompact" in session and "压缩上下文" in session
+    assert "onUndoLast" in session and "撤回上一轮" in session
+    computer = (ROOT / "frontend/src/workbench/computer-island.tsx").read_text(
+        encoding="utf-8")
+    assert "全屏画面" in computer and '"fullscreen"' in computer
+    # Host + adapter single channel.
+    assert "jcEnqueueLiveSend" in HTML and "jcClearLiveQueue" in HTML
+    assert "liveQueue[agentId]" in HTML
+    assert "JarvisAdapter.compactChatSession" in HTML
+    assert "JarvisAdapter.undoLastTurn" in HTML
+    assert '"/compact"' in HTML and '"/undo-last"' in HTML
+    assert "requestFullscreen" in HTML
+    # Backend routes exist with the Space gate.
+    chat_py = (ROOT / "src/gateway/chat.py").read_text(encoding="utf-8")
+    assert '"/chat/sessions/{session_id}/compact"' in chat_py
+    assert '"/chat/sessions/{session_id}/undo-last"' in chat_py
+    assert "_assert_chat_space(context.principal, session_id, space_id)" in chat_py
+    store_py = (ROOT / "src/ai/conversation_store.py").read_text(
+        encoding="utf-8")
+    assert "def delete_last_turn" in store_py
+    # No fake steer / dark / English / reset buttons.
+    assert "steer" not in HTML.split("/*__JARVIS_ISLANDS_START__*/")[0]
+    author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
+        HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
+    assert "深色模式" not in author
+    assert author.count("innerHTML") == 0
+    assert author.count("data-act") == 0
+    assert author.count("addEventListener") == 1
     assert author.count("!important") == 0

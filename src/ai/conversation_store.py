@@ -1489,13 +1489,27 @@ class ConversationStore:
         max_summary_chars = SUMMARY_MAX_CHARS * 3
         with self._lock:
             try:
-                max_row = self._conn.execute(
-                    "SELECT MAX(seq) FROM conversation_turns WHERE principal_id = ?",
+                # fe10/buttons: keep 是「条数」不是 seq 差。seq 是全库
+                # 自增、跨会话交错，旧写法 cutoff=max_seq-keep 在并发
+                # 会话下会把远多于 keep 之外的消息折进摘要（手动压缩
+                # keep=12 时尤其明显）。按本主体条数定 cutoff seq。
+                count_row = self._conn.execute(
+                    "SELECT COUNT(*) FROM conversation_turns "
+                    "WHERE principal_id = ?",
                     (principal_id,),
                 ).fetchone()
-                max_seq = int(max_row[0]) if max_row and max_row[0] is not None else 0
-                if max_seq <= keep:
+                total = int(count_row[0]) if count_row else 0
+                if total <= keep:
                     return 0
+                cutoff_row = self._conn.execute(
+                    "SELECT seq FROM conversation_turns "
+                    "WHERE principal_id = ? ORDER BY seq ASC "
+                    "LIMIT 1 OFFSET ?",
+                    (principal_id, total - keep - 1),
+                ).fetchone()
+                if not cutoff_row:
+                    return 0
+                cutoff = int(cutoff_row[0])
                 state = self._conn.execute(
                     "SELECT summary, last_seq FROM conversation_summaries "
                     "WHERE principal_id = ?",
@@ -1503,7 +1517,6 @@ class ConversationStore:
                 ).fetchone()
                 previous = str(state[0]) if state else ""
                 last_seq = int(state[1]) if state else 0
-                cutoff = max_seq - keep
                 rows = self._conn.execute(
                     "SELECT seq, role, content FROM conversation_turns "
                     "WHERE principal_id = ? AND seq > ? AND seq <= ? "
@@ -1553,6 +1566,96 @@ class ConversationStore:
                 (principal_id,),
             ).fetchone()
         return int(row[0]) if row and row[0] is not None else 0
+
+    def message_count(self, principal_id: str) -> int:
+        """该主体已落盘消息条数（压缩/撤回响应计数用）。"""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT COUNT(*) FROM conversation_turns "
+                "WHERE principal_id = ?",
+                (principal_id,),
+            ).fetchone()
+        return int(row[0]) if row else 0
+
+    def delete_last_turn(
+        self, principal_id: str
+    ) -> Optional[Dict[str, Any]]:
+        """撤回最后一轮（fe10/buttons undo-last 的存储权威）。
+
+        删除该主体 ``MAX(turn)`` 的全部行（user+assistant，含中断
+        partial），FTS 索引同事务清理；若持久化摘要已折入被删行
+        （``last_seq`` 覆盖被删 seq），摘要整行作废后按 240 条窗口
+        重建，避免撤回内容经摘要回流上下文。只动对话历史/上下文：
+        工具副作用、审计、用量不在撤回范围（路由层明示）。
+        无消息返回 None；存储失败抛 ConversationStoreError。
+        """
+        with self._lock:
+            try:
+                row = self._conn.execute(
+                    "SELECT MAX(turn) FROM conversation_turns "
+                    "WHERE principal_id = ?",
+                    (principal_id,),
+                ).fetchone()
+                if not row or row[0] is None:
+                    return None
+                turn = int(row[0])
+                seqs = [
+                    int(r[0])
+                    for r in self._conn.execute(
+                        "SELECT seq FROM conversation_turns "
+                        "WHERE principal_id = ? AND turn = ?",
+                        (principal_id, turn),
+                    ).fetchall()
+                ]
+                if not seqs:
+                    return None
+                if self._fts_available:
+                    self._conn.execute(
+                        "DELETE FROM conversation_fts WHERE rowid IN "
+                        "(SELECT seq FROM conversation_turns "
+                        "WHERE principal_id = ? AND turn = ?)",
+                        (principal_id, turn),
+                    )
+                self._conn.execute(
+                    "DELETE FROM conversation_turns "
+                    "WHERE principal_id = ? AND turn = ?",
+                    (principal_id, turn),
+                )
+                summary_reset = False
+                state = self._conn.execute(
+                    "SELECT last_seq FROM conversation_summaries "
+                    "WHERE principal_id = ?",
+                    (principal_id,),
+                ).fetchone()
+                if state and int(state[0] or 0) >= min(seqs):
+                    self._conn.execute(
+                        "DELETE FROM conversation_summaries "
+                        "WHERE principal_id = ?",
+                        (principal_id,),
+                    )
+                    summary_reset = True
+                self._conn.commit()
+            except (sqlite3.Error, OSError) as exc:
+                try:
+                    self._conn.rollback()
+                except sqlite3.Error:
+                    pass
+                raise ConversationStoreError(
+                    "撤回上一轮失败"
+                    + describe_storage_failure(
+                        exc, self._db_path
+                    ).removeprefix("无法写入")
+                ) from exc
+            if summary_reset:
+                # 摘要已作废：按自动压缩窗口重建（被删行不在库中，
+                # 不会再被折入）。失败只降级为无摘要，不否决撤回。
+                self.summarize_overflow(principal_id, 240)
+            return {
+                "turn": turn,
+                "removed": len(seqs),
+                "remaining": self.message_count(principal_id),
+                "summary_reset": summary_reset,
+            }
 
     def clear(self, principal_id: str) -> None:
         """清空该主体的对话历史（对应 ``reset`` 语义）。"""

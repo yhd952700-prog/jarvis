@@ -218,6 +218,9 @@ export function ComputerIslandView({ snap, bridge }: { snap: ComputerSnapshot; b
                 : <button type="button" className="danger"
                     onClick={() => bridge.onAction("estop")}>急停</button>}
               <button type="button" onClick={() => bridge.onAction("refresh")}>刷新状态</button>
+              <button type="button"
+                title="把电脑画面区全屏显示（浏览器全屏，Esc 退出）"
+                onClick={() => bridge.onAction("fullscreen")}>全屏画面</button>
             </div>
             {snap.terminal && (
               <TerminalView

@@ -89,6 +89,7 @@ import logging
 import os
 import re
 import threading
+import time
 from typing import Optional
 
 from fastapi import FastAPI, Request
@@ -403,7 +404,10 @@ def legacy_console_observation(app: FastAPI) -> dict:
     根回落根本不可能发生」——后者的双归零不证明无人依赖旧入口。
     ``console_dist_configured`` 记录挂载时 ``JARVIS_CONSOLE_DIST``
     是否被显式配置（只记布尔不记路径），删除批清配置面时据此核销
-    部署仍在显式指向旧包的实例。
+    部署仍在显式指向旧包的实例。``observation_started_at`` 是本进程
+    观察窗起点（epoch 秒，首次挂载落定、重挂载不重置）：两计数进程内
+    重置，双归零只有配上观察窗长度才构成删除门证据——刚重启一分钟
+    的归零与观察一整月的归零不可同读。未挂载时为 ``None``。
     """
     state = getattr(app, "state", None)
     return {
@@ -420,6 +424,9 @@ def legacy_console_observation(app: FastAPI) -> dict:
         ),
         "console_dist_configured": bool(
             getattr(state, "console_dist_configured", False)
+        ),
+        "observation_started_at": getattr(
+            state, "legacy_console_observation_started_at", None
         ),
     }
 
@@ -743,6 +750,10 @@ def mount_console(
     app.state.legacy_console_root_hits = int(
         getattr(app.state, "legacy_console_root_hits", 0) or 0
     )
+    # 观察窗起点与两计数同寿命：首次挂载落定，重挂载保留原起点，
+    # 否则重挂载会把已观察时长清零、双归零证据被人为缩短。
+    if getattr(app.state, "legacy_console_observation_started_at", None) is None:
+        app.state.legacy_console_observation_started_at = time.time()
     app.state.configured_default_entry = entry
     app.state.default_entry = (
         root_candidates[0][0] if root_candidates else None

@@ -16,8 +16,12 @@
 // while a reply streams the island also renders the stop button; the
 // host aborts the chatStream fetch, and the backend treats client
 // disconnect as user interrupt (cancel_token in gateway/chat.py).
-// No queue/steer button: the backend has no queue/steer endpoint, so
-// none is faked here.
+// Tenth batch B: queue is real host-side sequencing — while a reply
+// streams, further sends enqueue per employee in the host store and
+// drain one-by-one through the same adapter chatStream channel after
+// the current turn ends (chip shows the queued count, clear drops
+// them). Steer (inject into the running turn) has no provider
+// mid-turn injection API and stays unwired, not faked.
 import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { createPortal } from "react-dom";
@@ -27,6 +31,7 @@ export interface ComposerBridge {
   onFiles(files: File[]): void;
   onDrop(index: number): void;
   onStop(): void;
+  onQueueClear(): void;
 }
 
 interface MentionState {
@@ -35,12 +40,13 @@ interface MentionState {
   bottom: number;
 }
 
-function ComposerView({ bridge, input, chipsEl, attachNames, sending }: {
+function ComposerView({ bridge, input, chipsEl, attachNames, sending, queued }: {
   bridge: ComposerBridge;
   input: HTMLInputElement;
   chipsEl: HTMLElement;
   attachNames: string[];
   sending: boolean;
+  queued: number;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [mention, setMention] = useState<MentionState | null>(null);
@@ -88,6 +94,13 @@ function ComposerView({ bridge, input, chipsEl, attachNames, sending }: {
           aria-label="停止生成" title="停止生成（后端按用户中断收口）"
           onClick={() => bridge.onStop()}>■ 停止</button>
       )}
+      {queued > 0 && (
+        <button type="button" className="chip jc-queue-btn"
+          aria-label="清空排队消息"
+          title="排队中：当前回复结束后按顺序自动发送；点此清空排队"
+          onClick={() => bridge.onQueueClear()}>
+          排队 {queued} 条 ×</button>
+      )}
       <input ref={fileRef} type="file" multiple hidden
         onChange={(e) => {
           const files = Array.from(e.target.files ?? []);
@@ -122,14 +135,18 @@ export function mountComposerIsland(
   const root = createRoot(el);
   let names: string[] = [];
   let sending = false;
+  let queued = 0;
   const render = () => root.render(
     <ComposerView bridge={bridge} input={input} chipsEl={chipsEl}
-      attachNames={names} sending={sending} />);
+      attachNames={names} sending={sending} queued={queued} />);
   render();
   return {
     renderAttach(next: string[]) { names = next; render(); },
     renderSending(next: boolean) {
       if (sending !== next) { sending = next; render(); }
+    },
+    renderQueue(next: number) {
+      if (queued !== next) { queued = next; render(); }
     },
     unmount() { root.unmount(); },
   };
