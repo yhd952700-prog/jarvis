@@ -354,120 +354,52 @@ class TestKnowledgeAPI:
 
 
 class TestTasksAPI:
-    """Tests for tasks API endpoints."""
+    """B-08 定版：legacy 内存 scaffold 写面只读 409，读面保留形状。
+
+    任务唯一权威 = gateway/task_ledger（/v1/tasks）；本面未挂载，
+    写一律 legacy_task_read_only，与 legacy Space 409 口径一致。
+    """
+
+    def _assert_read_only(self, response):
+        assert response.status_code == 409
+        assert response.json()["detail"]["code"] == "legacy_task_read_only"
 
     def test_create_task(self, client):
-        response = client.post("/tasks", json={
-            "title": "Test Task",
-            "description": "Test task description",
-            "priority": "high",
-        })
-        assert response.status_code == 201
-        data = response.json()
-        assert data["title"] == "Test Task"
-        assert data["priority"] == "high"
-        assert data["status"] == "pending"
+        self._assert_read_only(client.post("/tasks", json={
+            "title": "Test Task", "description": "d", "priority": "high"}))
 
     def test_list_tasks(self, client):
-        client.post("/tasks", json={"title": "Task 1", "priority": "normal"})
         response = client.get("/tasks")
         assert response.status_code == 200
         data = response.json()
-        assert "total" in data
-        assert "items" in data
+        assert "total" in data and "items" in data
 
     def test_get_task(self, client):
-        create_resp = client.post("/tasks", json={"title": "Get Task", "priority": "low"})
-        task_id = create_resp.json()["id"]
-        response = client.get(f"/tasks/{task_id}")
-        assert response.status_code == 200
-        assert response.json()["title"] == "Get Task"
+        assert client.get("/tasks/no-such-id").status_code == 404
 
     def test_update_task(self, client):
-        create_resp = client.post("/tasks", json={"title": "Update Task", "priority": "normal"})
-        task_id = create_resp.json()["id"]
-        response = client.put(f"/tasks/{task_id}", json={"status": "running"})
-        assert response.status_code == 200
-        assert response.json()["status"] == "running"
+        self._assert_read_only(
+            client.put("/tasks/any-id", json={"status": "running"}))
 
     def test_delete_task(self, client):
-        create_resp = client.post("/tasks", json={"title": "Delete Task", "priority": "low"})
-        task_id = create_resp.json()["id"]
-        response = client.delete(f"/tasks/{task_id}")
-        assert response.status_code == 204
+        self._assert_read_only(client.delete("/tasks/any-id"))
 
     def test_create_task_with_due_date(self, client):
-        """B组第二轮 M4：任务截止时间字段应创建即透出。"""
-        response = client.post("/tasks", json={
-            "title": "Dated Task",
-            "priority": "high",
-            "due_date": "2026-12-31T23:59:59",
-        })
-        assert response.status_code == 201
-        data = response.json()
-        assert data["due_date"] == "2026-12-31T23:59:59"
-        assert data["priority"] == "high"
-        assert data["progress_pct"] == 0.0
-
-    def test_create_task_without_due_date_is_null(self, client):
-        response = client.post("/tasks", json={"title": "No Due Date"})
-        assert response.status_code == 201
-        assert response.json()["due_date"] is None
-
-    def test_update_task_due_date(self, client):
-        create_resp = client.post("/tasks", json={"title": "Update Due"})
-        task_id = create_resp.json()["id"]
-        response = client.put(f"/tasks/{task_id}", json={"due_date": "2027-01-15T12:00:00"})
-        assert response.status_code == 200
-        assert response.json()["due_date"] == "2027-01-15T12:00:00"
+        self._assert_read_only(client.post("/tasks", json={
+            "title": "Dated Task", "priority": "high",
+            "due_date": "2026-12-31T23:59:59"}))
 
     def test_execute_task(self, client):
-        # No executor is wired to this endpoint: executing must say so
-        # (501) and leave the task untouched instead of pretending to run.
-        create_resp = client.post("/tasks", json={"title": "Exec Task", "priority": "high"})
-        task_id = create_resp.json()["id"]
-        response = client.post(f"/tasks/{task_id}/execute", json={})
-        assert response.status_code == 501
-        assert "not implemented" in response.json()["detail"].lower()
-        assert client.get(f"/tasks/{task_id}").json()["status"] == "pending"
-
-    def test_execute_task_not_found(self, client):
-        response = client.post("/tasks/nonexistent-id/execute", json={})
-        assert response.status_code == 404
+        self._assert_read_only(client.post("/tasks/any-id/execute", json={}))
 
     def test_task_result(self, client):
-        create_resp = client.post("/tasks", json={"title": "Result Task"})
-        task_id = create_resp.json()["id"]
-        response = client.get(f"/tasks/{task_id}/result")
-        assert response.status_code == 200
-        assert "status" in response.json()
+        assert client.get("/tasks/no-such-id/result").status_code == 404
 
     def test_cancel_task(self, client):
-        # A pending task has nothing running to cancel: cancel is a
-        # no-op for it and the status honestly stays "pending".
-        create_resp = client.post("/tasks", json={"title": "Cancel Task"})
-        task_id = create_resp.json()["id"]
-        response = client.post(f"/tasks/{task_id}/cancel")
-        assert response.status_code == 200
-        assert response.json()["status"] == "pending"
-
-    def test_cancel_queued_task(self, client):
-        # Only a queued/running task can actually be cancelled.
-        create_resp = client.post("/tasks", json={"title": "Cancel Queued Task"})
-        task_id = create_resp.json()["id"]
-        assert client.put(f"/tasks/{task_id}", json={"status": "queued"}).status_code == 200
-        response = client.post(f"/tasks/{task_id}/cancel")
-        assert response.status_code == 200
-        assert response.json()["status"] == "cancelled"
+        self._assert_read_only(client.post("/tasks/any-id/cancel"))
 
     def test_task_status(self, client):
-        create_resp = client.post("/tasks", json={"title": "Status Task"})
-        task_id = create_resp.json()["id"]
-        response = client.get(f"/tasks/{task_id}/status")
-        assert response.status_code == 200
-        data = response.json()
-        assert "status" in data
-        assert "progress_pct" in data
+        assert client.get("/tasks/no-such-id/status").status_code == 404
 
 
 # =====================================================================
