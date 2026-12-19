@@ -519,6 +519,137 @@
       .replace(/&/g, "&amp;").replace(/"/g, "&quot;");
   }
 
+
+  /* ===== Rakazo 前端移植（2026-12-19，Hughes 五家前端移植令）=====
+     来源：Rakazo commit 1cf4ae3349e602973d8212eb30edb941a26698b3，
+     Apache License 2.0（上游 LICENSE / NOTICE；归属见仓库 NOTICE.md）。
+     移植三件自包含逻辑，替换 JARVIS 手搓实现，保留 JARVIS 外观/吉祥物：
+     ① textDirection ← packages/chat-ui/src/text-direction.ts
+        （逻辑逐字，仅剥 TS 类型；气泡原无 dir，RTL 多数脚本被 LTR 排版）
+     ② copyText ← packages/ui-web/src/copy-text.ts 的 writeClipboard /
+        copyBySelection（剥 React useCopyText hook 与 Rakazo 桌面桥——
+        JARVIS 无此桥；原两处裸 navigator.clipboard 在 http/file://
+        无 Clipboard API 时静默失败甚至误报已复制）
+     ③ tableCsv ← packages/chat-ui/src/table-utils.ts 的 tableToCsv /
+        neutralizeFormula（原用量 CSV 手拼 join(",") 只转义 name 一列、
+        无公式注入中和；cell 增加 String(value ?? "") 适配数字/布尔列，
+        其余逐字。hast 提取/排序/列宽未移植：JARVIS 无 markdown 表格渲染）
+     React 组件（chat-ui markdown.web / ui-web shadcn / page-kit /
+     apps/mobile RN）不硬塞单文件，见移植报告「只学形态」清单。 */
+
+  /* ① text-direction.ts：Hebrew, Arabic and the other right-to-left
+     scripts, with their presentation forms. */
+  var RTL_LETTER =
+    /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF\u{10800}-\u{10FFF}\u{1E800}-\u{1EFFF}]/u;
+  var FIRST_LETTER = /\p{L}/u;
+  var LETTERS = /\p{L}/gu;
+  var textDirection = {
+    /* True when `text` contains at least one letter from a right-to-left script. */
+    containsRtl: function (text) { return RTL_LETTER.test(text); },
+    /* True when the first letter in `text` belongs to a right-to-left script. */
+    isRtl: function (text) {
+      var m = FIRST_LETTER.exec(text);
+      return RTL_LETTER.test(m ? m[0] : "");
+    },
+    /* Direction for mixed-script text whose paragraph direction should
+       follow its majority script. `dir="auto"` follows the first letter,
+       so an Arabic sentence opening with a Latin label, number or URL is
+       laid out LTR and its segments reorder. Majority RTL pins `rtl`;
+       anything else keeps `auto`. Only letters vote. */
+    majority: function (text) {
+      var letters = String(text == null ? "" : text).match(LETTERS) || [];
+      var rtl = letters.filter(function (letter) {
+        return RTL_LETTER.test(letter);
+      }).length;
+      if (rtl === 0) return "auto";
+      return rtl > letters.length - rtl ? "rtl" : "auto";
+    },
+    /* Reading direction of a table, from the first letter of its header
+       row (falling back to the first body row that contains a letter). */
+    table: function (headers, rows) {
+      var headerText = headers.join(" ");
+      if (FIRST_LETTER.test(headerText)) {
+        return textDirection.isRtl(headerText) ? "rtl" : "ltr";
+      }
+      for (var i = 0; i < rows.length; i++) {
+        var rowText = rows[i].join(" ");
+        if (FIRST_LETTER.test(rowText)) {
+          return textDirection.isRtl(rowText) ? "rtl" : "ltr";
+        }
+      }
+      return "ltr";
+    }
+  };
+
+  /* ② copy-text.ts：Copies by selecting the text in a hidden field,
+     which works in the click that asked for it where the Clipboard API
+     does not exist: a self-hosted server on plain http, for one. */
+  function copyBySelection(text) {
+    var active = document.activeElement instanceof HTMLElement
+      ? document.activeElement : null;
+    var field = document.createElement("textarea");
+    field.value = text;
+    field.readOnly = true;
+    field.setAttribute("aria-hidden", "true");
+    field.style.cssText =
+      "position:fixed;top:0;left:0;width:1px;height:1px;opacity:0";
+    /* Next to the focused control, so a dialog's focus trap lets the
+       selection happen. */
+    (active && active.parentElement ? active.parentElement : document.body)
+      .append(field);
+    field.select();
+    var copied = false;
+    try {
+      copied = document.execCommand("copy");
+    } catch (e) {
+      copied = false;
+    }
+    field.remove();
+    if (active) active.focus({ preventScroll: true });
+    return copied;
+  }
+  /* Clipboard API first; selection fallback when it is missing or the
+     document lost focus. `isCurrent` lets a superseded attempt drop its
+     fallback instead of overwriting the newer copy. Resolves boolean. */
+  function copyText(text, isCurrent) {
+    var current = typeof isCurrent === "function"
+      ? isCurrent : function () { return true; };
+    if (!(navigator.clipboard && navigator.clipboard.writeText)) {
+      return Promise.resolve(current() && copyBySelection(text));
+    }
+    var attempt;
+    try {
+      attempt = navigator.clipboard.writeText(text);
+    } catch (e) {
+      return Promise.resolve(current() && copyBySelection(text));
+    }
+    return attempt.then(function () { return true; }, function () {
+      return current() && copyBySelection(text);
+    });
+  }
+
+  /* ③ table-utils.ts：Leading = + - @ after any whitespace would be
+     evaluated as a formula by spreadsheet apps; prefix a quote so
+     exports stay inert. Plain numbers ("-12.5", "+4", "-3%") and a lone
+     "-" placeholder are not formulas, so they pass through. */
+  var FORMULA_PREFIX = /^\s*[=+\-@]/;
+  var PLAIN_NUMBER = /^[+-]?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)%?$/;
+  function neutralizeFormula(value) {
+    return FORMULA_PREFIX.test(value) && value.trim() !== "-" &&
+      !PLAIN_NUMBER.test(value.trim()) ? "'" + value : value;
+  }
+  function tableCsv(columns, rows) {
+    var cell = function (value) {
+      var safe = neutralizeFormula(String(value == null ? "" : value));
+      return /[",\r\n]/.test(safe)
+        ? '"' + safe.replace(/"/g, '""') + '"' : safe;
+    };
+    var line = function (cells) { return cells.map(cell).join(","); };
+    return [line(columns)].concat(rows.map(function (row) {
+      return line(columns.map(function (_, i) { return row[i]; }));
+    })).join("\n");
+  }
+
   var JC = {
     version: "clean-redo-m1-20261218",
     schemaVersion: SCHEMA,
@@ -538,6 +669,9 @@
     },
     onClick: onClick,
     arg: arg,
+    textDirection: textDirection,
+    copyText: copyText,
+    tableCsv: tableCsv,
     afterRender: afterRender,
     runRenderHooks: runRenderHooks,
     addEnhancer: addEnhancer,

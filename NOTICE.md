@@ -15,3 +15,14 @@ libiconv）。您有权修改 libiconv 并按
 packaging/licenses/LGPL-SOURCE-OFFER.txt 的步骤重新链接、替换使用；
 为调试此类修改而进行的反向工程、反编译或反汇编不受本软件许可限制。
 LGPL-2.1 组件的源码获取方式见同一 SOURCE-OFFER 文件。
+
+Rakazo (Apache License 2.0): `ui2-clean/foundation.inline.js` adapts
+`packages/chat-ui/src/text-direction.ts`,
+`packages/ui-web/src/copy-text.ts` (writeClipboard/copyBySelection), and
+`packages/chat-ui/src/table-utils.ts` (tableToCsv/neutralizeFormula) from
+Rakazo commit 1cf4ae3349e602973d8212eb30edb941a26698b3. Changes: TypeScript
+types stripped, React hook and Rakazo desktop bridge dropped, mounted as
+`JarvisClean.textDirection` / `copyText` / `tableCsv`; tableCsv cells are
+stringified for numeric/boolean columns. Rakazo's own NOTICE (OpenMausBot /
+hermes-official-plugins attributions for its agent-import code) does not
+apply to the adapted files above, which contain none of that code.
