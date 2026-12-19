@@ -38,6 +38,7 @@ import {
   verifyRequestSignature,
 } from "./protocol.ts";
 import type { ErrorCode } from "./protocol.ts";
+import { dispatchComputerRecovery } from "./computer-recovery.ts";
 
 interface BootConfig {
   token: string;
@@ -183,6 +184,7 @@ async function dispatch(
   method: string,
   params: Record<string, unknown>,
   req: IncomingMessage,
+  envelopeSpaceId?: string,
 ): Promise<Record<string, unknown> | null> {
   const uptimeMs = Date.now() - startedAt;
   switch (method) {
@@ -208,6 +210,24 @@ async function dispatch(
       const elapsed = await sleepAbortable(delayMs, req);
       if (!elapsed) return null; // client cancelled; nobody to answer
       return { message: params.message as string, delay_ms: delayMs };
+    }
+    case "computer.recovery": {
+      // Space layer (final): signed envelope space must match params space.
+      if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
+        throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
+      }
+      try {
+        const outcome = dispatchComputerRecovery({
+          space_id: params.space_id as string,
+          method: params.op as string,
+          params: params.payload as Record<string, unknown>,
+        } as never);
+        return { outcome: outcome as Record<string, unknown> };
+      } catch (error) {
+        const name = error instanceof Error ? error.name : "Error";
+        const message = error instanceof Error ? error.message : String(error);
+        throw new RpcError("CONTRACT_INVALID", `${name}: ${message}`, 400);
+      }
     }
     case "shutdown":
       return { status: "shutting_down" };
@@ -365,7 +385,7 @@ async function main(): Promise<void> {
       }
       const params = envelope.params as Record<string, unknown>;
       validate(schema.params, params, "$.params");
-      const result = await dispatch(method, params, req);
+      const result = await dispatch(method, params, req, envelope.space_id as string | undefined);
       if (result === null) return; // client cancelled mid-flight
       validate(schema.result, result, "$.result");
       sendJson(res, token, requestId, 200, {

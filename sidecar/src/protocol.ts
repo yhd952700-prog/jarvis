@@ -156,6 +156,24 @@ export const METHOD_SCHEMAS: Record<
       additionalProperties: false,
     },
   },
+  "computer.recovery": {
+    params: {
+      type: "object",
+      required: ["space_id", "op", "payload"],
+      properties: {
+        space_id: { type: "string", minLength: 1, maxLength: 128 },
+        op: { type: "string", minLength: 1, maxLength: 64 },
+        payload: { type: "object" },
+      },
+      additionalProperties: false,
+    },
+    result: {
+      type: "object",
+      required: ["outcome"],
+      properties: { outcome: { type: "object" } },
+      additionalProperties: false,
+    },
+  },
   shutdown: {
     params: EMPTY_PARAMS,
     result: {
