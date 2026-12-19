@@ -1243,6 +1243,10 @@ def _record_chat_usage(
         or getattr(assistant.provider, "model_config_id", "")
         or ""
     )
+    # 用量归属 Space 随行落盘：工作台会话取 Bot 行 space_id；
+    # 无 Bot/Space 上下文如实 legacy，不事后反查、不编造。
+    bot_row = getattr(assistant, "bot_row", None) or _bot_row_for_session(
+        req.session_id, principal)
     recorded = record_usage(
         actor=principal,
         key_owner=owner,
@@ -1257,6 +1261,7 @@ def _record_chat_usage(
         key_id=key_id,
         tokens_cache_read=tokens_cache_read,
         tokens_cache_write=tokens_cache_write,
+        space_id=str((bot_row or {}).get("space_id") or ""),
     )
     if not recorded:
         logger.error(

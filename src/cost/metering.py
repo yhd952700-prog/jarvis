@@ -40,7 +40,7 @@ def record_mock_usage(
         )
     if tokens_in < 0 or tokens_out < 0:
         raise ValueError("token 数不能为负")
-    from src.gateway.account_usage import record_usage
+    from src.gateway.account_usage import _default_space_resolver, record_usage
 
     mock_model = model if model.startswith(MOCK_MODEL_PREFIX) else MOCK_MODEL_PREFIX + model
     ok = record_usage(
@@ -52,6 +52,7 @@ def record_mock_usage(
         session_id=f"workbench-{bot_id}",
         correlation_id=f"mock-metering:{uuid4()}",
         estimated=True,
+        space_id=_default_space_resolver(str(bot_id)),
     )
     return {
         "mock": True,

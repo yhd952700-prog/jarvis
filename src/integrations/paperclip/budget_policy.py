@@ -49,6 +49,21 @@ Jarvis adaptations (modification record):
   * BudgetMetric.TOKENS is a Jarvis adaptation for the existing
     monthly_token_limit soft reminder (upstream: billed_cents /
     attempted_runs only).
+  * Core-fusion batch2 B (2026-12-19): this engine is now the single
+    budget evaluator for every Jarvis surface -- workbench soft
+    limits, employee day/week/month limits (src/ai/budget.py), the
+    src/cost/* managers/tracker, and a2a monthly caps. The former
+    duplicate threshold comparisons in those modules were deleted;
+    they are adapters that construct a policy and read the verdict.
+    BudgetMetric.BILLED_MICRO_USD is a Jarvis adaptation preserving
+    sub-cent precision (employee/cap limits are float USD rounded to
+    1e-6 in their stores; cents would silently drop sub-cent limits
+    and leak over-limit spend). Jarvis-adaptation metrics (tokens,
+    billed_micro_usd) allow amounts up to 10**18; upstream metrics
+    keep the upstream 2**31-1 validator bound. Evaluation never
+    blocks work by itself: soft surfaces keep blocks_work=False;
+    user-set employee/cap limits keep their caller-owned hard
+    execution, decided from this engine's verdict.
   * No database, no second runtime, no new dependencies: pure
     standard-library dataclasses and functions. Persistence belongs
     to the existing Jarvis stores (a2a state dedup + workflow
@@ -103,6 +118,13 @@ class BudgetMetric(str, Enum):
     BILLED_CENTS = "billed_cents"
     ATTEMPTED_RUNS = "attempted_runs"
     TOKENS = "tokens"  # Jarvis adaptation: monthly_token_limit soft reminder
+    # Jarvis adaptation: float-USD limits at 1e-6 precision (sub-cent).
+    BILLED_MICRO_USD = "billed_micro_usd"
+
+
+#: Jarvis-adaptation metrics are not bound by the upstream cents
+#: validator; token/micro amounts legitimately exceed 2**31-1.
+_JARVIS_METRIC_MAX = 10 ** 18
 
 
 class BudgetWindowKind(str, Enum):
@@ -179,8 +201,13 @@ class BudgetPolicy:
             self, "unpriced_usage_policy", UnpricedUsagePolicy(self.unpriced_usage_policy)
         )
         amount = _require_int("amount", self.amount)
-        if amount < 0 or amount > MAX_AMOUNT:
-            raise ValueError(f"amount must be in [0, {MAX_AMOUNT}]")
+        amount_max = (
+            _JARVIS_METRIC_MAX
+            if self.metric in (BudgetMetric.TOKENS, BudgetMetric.BILLED_MICRO_USD)
+            else MAX_AMOUNT
+        )
+        if amount < 0 or amount > amount_max:
+            raise ValueError(f"amount must be in [0, {amount_max}]")
         warn = _require_int("warn_percent", self.warn_percent)
         if warn < 1 or warn > 99:
             raise ValueError("warn_percent must be in [1, 99]")
@@ -396,6 +423,82 @@ def evaluate_budget(
         window_end=end,
         incident=incident,
     )
+
+
+def usd_to_micro(value: float) -> int:
+    """USD float -> micro-USD int, HALF_UP (banker's rounding misjudges)."""
+    from decimal import ROUND_HALF_UP, Decimal
+
+    return int((Decimal(str(value)) * 1_000_000).quantize(
+        Decimal("1"), rounding=ROUND_HALF_UP))
+
+
+def evaluate_usd_budget(
+    *,
+    limit_usd: float,
+    observed_usd: float,
+    scope_type: BudgetScopeType,
+    scope_id: str,
+    space_id: str = "",
+    warn_percent: int = 80,
+    unpriced_event_count: int = 0,
+    window_kind: BudgetWindowKind = BudgetWindowKind.CALENDAR_MONTH_UTC,
+    hard_stop_enabled: bool = False,
+    is_active: bool = True,
+    now: Optional[datetime] = None,
+) -> BudgetEvaluation:
+    """Evaluate a float-USD limit through the single engine.
+
+    Sub-cent precision is preserved via BILLED_MICRO_USD; unpriced
+    usage surfaces as a soft warning, never silently ok and never
+    counted as 0. The verdict never blocks by itself -- callers own
+    enforcement (soft reminder vs user-set hard limit).
+    """
+    policy = BudgetPolicy(
+        scope_type=scope_type,
+        scope_id=scope_id,
+        space_id=space_id,
+        amount=max(0, usd_to_micro(limit_usd)),
+        metric=BudgetMetric.BILLED_MICRO_USD,
+        window_kind=window_kind,
+        warn_percent=warn_percent,
+        hard_stop_enabled=hard_stop_enabled,
+        is_active=is_active,
+    )
+    return evaluate_budget(
+        policy,
+        max(0, usd_to_micro(observed_usd)),
+        unpriced_event_count=max(0, int(unpriced_event_count or 0)),
+        now=now,
+    )
+
+
+def evaluation_view(result: BudgetEvaluation) -> dict:
+    """JSON-ready view of an evaluation (single shape for all surfaces)."""
+    return {
+        "source": "paperclip_budget_policy",
+        "status": result.status.value,
+        "threshold_type": (
+            result.threshold_type.value if result.threshold_type else None),
+        "scope_type": result.scope_type.value,
+        "scope_id": result.scope_id,
+        "space_id": result.space_id,
+        "metric": result.metric.value,
+        "window_kind": result.window_kind.value,
+        "amount": result.amount,
+        "observed_amount": result.observed_amount,
+        "remaining_amount": result.remaining_amount,
+        "utilization_percent": result.utilization_percent,
+        "warn_percent": result.warn_percent,
+        "hard_stop_enabled": result.hard_stop_enabled,
+        "unpriced_event_count": result.unpriced_event_count,
+        "unpriced_usage_blocked": result.unpriced_usage_blocked,
+        "recommended_action": result.recommended_action,
+        "window_start": (
+            result.window_start.isoformat() if result.window_start else None),
+        "window_end": (
+            result.window_end.isoformat() if result.window_end else None),
+    }
 
 
 def validate_incident_resolution(
