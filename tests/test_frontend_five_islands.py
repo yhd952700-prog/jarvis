@@ -819,3 +819,43 @@ def test_fe8_important_cleanup():
         encoding="utf-8")
     assert "lsLean" in org and 'addEventListener("change"' in org
     assert author.count("!important") == 6
+
+
+def test_fe9_buttons_gaps_wired():
+    """Ninth batch C: seven-object A-class button gaps with real
+    backend interfaces wired through islands + the single adapter
+    channel; gaps without a backend endpoint stay unwired (no fake
+    buttons): queue/steer, session compact/undo, dark theme, English.
+    1) Stop generation: composer island renders the stop button while
+       sending; host aborts the chatStream fetch (backend disconnect =
+       user interrupt, cancel_token in gateway/chat.py).
+    2) Load older history: chat island button driven by the
+       olderCursor from GET /v1/chat/history via the previously
+       UI-unreachable adapter loadOlderHistory.
+    3) MCP edit: skills island edit modal reusing the add form,
+       saving via PATCH /v1/mcp/servers/{name} (patchMcpServer was
+       adapter-only with no UI entry)."""
+    composer = (ROOT / "frontend/src/workbench/composer-island.tsx").read_text(
+        encoding="utf-8")
+    assert "jc-stop-btn" in composer and "onStop" in composer
+    assert "renderSending" in composer
+    islands = (ROOT / "frontend/src/workbench/islands.tsx").read_text(
+        encoding="utf-8")
+    assert "onLoadOlder" in islands and "加载更早消息" in islands
+    skills = (ROOT / "frontend/src/workbench/skills-island.tsx").read_text(
+        encoding="utf-8")
+    assert "mcp-edit" in skills and "onMcpEditSave" in skills
+    assert "onMcpEdit(sv.name)" in skills
+    # Host wiring through the single adapter channel only.
+    assert "jcStopLiveSend" in HTML and "user_aborted" in HTML
+    assert "signal:ctl?ctl.signal:undefined" in HTML
+    assert "jcLoadOlderHistory" in HTML
+    assert "JarvisAdapter.loadOlderHistory" in HTML
+    assert "JarvisAdapter.patchMcpServer" in HTML
+    # No fake buttons for backend-less A-class items.
+    assert "排队发送" not in HTML and "压缩会话" not in HTML
+    author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
+        HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
+    assert author.count("innerHTML") == 0
+    assert author.count("data-act") == 0
+    assert author.count("!important") == 6

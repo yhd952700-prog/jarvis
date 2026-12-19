@@ -36,6 +36,10 @@ export interface ChatSnapshot {
   employee: IslandEmployee | null; messages: IslandMessage[];
   approvals: IslandApproval[]; suggestions: string[]; emptyCreate: boolean;
   kindLabels: Record<string, [string, string]>;
+  // Ninth batch C (A-class session resume): older-history cursor state
+  // from GET /v1/chat/history (page_size/before/olderCursor). Absent =
+  // no older page known (demo mode or history not loaded yet).
+  older?: { hasMore: boolean; loading: boolean };
 }
 interface Bridge {
   onPick(id: string): void;
@@ -45,6 +49,7 @@ interface Bridge {
   onDecideApproval(index: number, ok: boolean): void;
   onDecidePermissionApproval(requestId: string, ok: boolean): void;
   onSuggestion(text: string): void;
+  onLoadOlder(): void;
 }
 declare global { interface Window { JarvisIslands?: unknown } }
 
@@ -140,6 +145,14 @@ function Chat({ snap, bridge }: { snap: ChatSnapshot; bridge: Bridge }) {
     );
   return (
     <>
+      {snap.older?.hasMore && (
+        <div className="jc-older-row">
+          <button type="button" className="chip" disabled={snap.older.loading}
+            onClick={() => bridge.onLoadOlder()}>
+            {snap.older.loading ? "正在加载更早消息…" : "加载更早消息"}
+          </button>
+        </div>
+      )}
       {snap.approvals.map((a) => (
         <div className="kindcard kind-approval" key={a.requestId}>
           <div className="kk">审批请求{a.reserved ? " · 保留边界（Hughes 确认）" : ""}</div>

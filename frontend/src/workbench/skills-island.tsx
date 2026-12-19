@@ -42,6 +42,7 @@ export interface ToolItem {
 export interface McpItem {
   name: string; transport: string; enabled: boolean; bound: boolean;
   discoveredTools: string[]; url: string; command: string;
+  spaceId: string;
 }
 export interface BuiltinItem {
   kind: string; name: string; category: string; description: string;
@@ -76,6 +77,8 @@ export type SkillsModal =
   | { kind: "skill-enable-confirm"; id: string; name: string; riskLabel: string }
   | { kind: "tool-enable-confirm"; id: string; name: string }
   | { kind: "mcp-add"; spaces: { spaceId: string; name: string }[] }
+  | { kind: "mcp-edit"; server: McpItem;
+      spaces: { spaceId: string; name: string }[] }
   | { kind: "mcp-delete"; name: string };
 export interface SkillsBridge {
   onTab(tab: string): void; onSearch(q: string): void;
@@ -88,6 +91,7 @@ export interface SkillsBridge {
   onToolEnable(id: string): void; onToolDisable(id: string): void;
   onMcpAdd(): void; onMcpEnable(name: string, enabled: boolean): void;
   onMcpDiscover(name: string): void; onMcpDelete(name: string): void;
+  onMcpEdit(name: string): void;
   onBuiltinToggle(kind: string, name: string): void;
   onDraftRetry(): void; onDraftDecide(id: string, ok: boolean): void;
   onDraftCardDecide(approvalId: string, ok: boolean): void;
@@ -96,6 +100,8 @@ export interface SkillsBridge {
   onSkillEnableConfirm(id: string): Promise<string>;
   onToolEnableConfirm(id: string): Promise<string>;
   onMcpAddSave(form: { name: string; transport: string; command: string;
+    url: string; spaceId: string }): Promise<string>;
+  onMcpEditSave(name: string, form: { transport: string; command: string;
     url: string; spaceId: string }): Promise<string>;
   onMcpDeleteConfirm(name: string): Promise<string>;
 }
@@ -402,6 +408,8 @@ function SkillsPage({ snap, bridge }:
                 <button className="chip"
                   onClick={() => bridge.onMcpDiscover(sv.name)}>发现工具</button>
                 <button className="chip"
+                  onClick={() => bridge.onMcpEdit(sv.name)}>编辑</button>
+                <button className="chip"
                   onClick={() => bridge.onMcpDelete(sv.name)}>删除</button>
               </div>
             </div>
@@ -429,13 +437,15 @@ function ModalShell({ title, err, children, acts }:
 }
 function SkillsModalView({ modal, live, bridge }:
   { modal: SkillsModal; live: boolean; bridge: SkillsBridge }) {
+  const editing = modal.kind === "mcp-edit" ? modal.server : null;
   const [err, setErr] = useState("");
-  const [name, setName] = useState("");
+  const [name, setName] = useState(editing ? editing.name : "");
   const [desc, setDesc] = useState("");
-  const [transport, setTransport] = useState("stdio");
-  const [command, setCommand] = useState("");
-  const [url, setUrl] = useState("");
-  const [spaceId, setSpaceId] = useState("");
+  const [transport, setTransport] = useState(
+    editing ? editing.transport || "stdio" : "stdio");
+  const [command, setCommand] = useState(editing ? editing.command : "");
+  const [url, setUrl] = useState(editing ? editing.url : "");
+  const [spaceId, setSpaceId] = useState(editing ? editing.spaceId : "");
   const run = async (p: Promise<string>) => setErr(await p);
   const close = (
     <button className="chip" onClick={() => bridge.onModalClose()}>关闭</button>
@@ -563,16 +573,25 @@ function SkillsModalView({ modal, live, bridge }:
       </ModalShell>
     );
   }
+  // mcp-add and mcp-edit share one form (ninth batch C): edit prefills
+  // from the server row and saves via PATCH /v1/mcp/servers/{name}
+  // through the host bridge; the name is the backend key, read-only.
+  const mcpSpaces = modal.kind === "mcp-add" || modal.kind === "mcp-edit"
+    ? modal.spaces : [];
   return (
-    <ModalShell title="添加 MCP 服务" err={err} acts={<>
+    <ModalShell title={editing ? "编辑 MCP 服务" : "添加 MCP 服务"}
+      err={err} acts={<>
       {cancel}
-      <button className="btn-p" onClick={() => void run(
-        bridge.onMcpAddSave({ name, transport, command, url, spaceId }))}>
-        添加</button>
+      <button className="btn-p" onClick={() => void run(editing
+        ? bridge.onMcpEditSave(editing.name,
+            { transport, command, url, spaceId })
+        : bridge.onMcpAddSave({ name, transport, command, url, spaceId }))}>
+        {editing ? "保存" : "添加"}</button>
     </>}>
       <p>密钥不在此填写（走保险库/后端配置）。未绑空间的服务只有你能用。</p>
       <label>名称</label>
-      <input type="text" value={name}
+      <input type="text" value={name} readOnly={!!editing}
+        aria-label={editing ? "名称（不可改）" : "名称"}
         onChange={(e) => setName(e.target.value)} />
       <label>方式</label>
       <select value={transport} onChange={(e) => setTransport(e.target.value)}>
@@ -585,11 +604,11 @@ function SkillsModalView({ modal, live, bridge }:
       <label>地址（网络方式）</label>
       <input type="text" value={url}
         onChange={(e) => setUrl(e.target.value)} />
-      {modal.spaces.length ? (<>
+      {mcpSpaces.length ? (<>
         <label>绑定空间（可选）</label>
         <select value={spaceId} onChange={(e) => setSpaceId(e.target.value)}>
           <option value="">不绑（机主专用）</option>
-          {modal.spaces.map((s) => (
+          {mcpSpaces.map((s) => (
             <option key={s.spaceId} value={s.spaceId}>{s.name}</option>))}
         </select>
       </>) : null}
