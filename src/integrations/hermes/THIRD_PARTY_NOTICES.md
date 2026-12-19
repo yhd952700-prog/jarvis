@@ -163,3 +163,11 @@ reuse Nous Research's registered client credentials.
   self-protection adapted from agent/runtime_self_protection.py
   (hosted-sandbox hook removed), same pinned commit. Always on, no
   feature flag, no new dependencies. Registered in SBOM-hermes.json.
+
+- src/ai/delegation_registry.py (backend-five batch3 shard C,
+  2026-12-19): delegation registration sole surface adapted from
+  upstream agent/subagents/registry.py (active/recent bounded registry,
+  spawn pause, ancestor depth cap 8) at the same pinned commit;
+  JARVIS Space ownership + cross-Space fail-closed + chain cycle/depth
+  layer new. Always on, no feature flag, no new dependencies.
+  Registered in SBOM-hermes.json.

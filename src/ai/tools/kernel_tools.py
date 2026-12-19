@@ -1060,6 +1060,17 @@ def make_tools(
             state_path = str(
                 data_dir() / "orchestration" / f"{graph.goal.id}.json"
             )
+            member_spaces = {
+                str(m.get("space_id") or "").strip() for m in members
+            } - {""}
+            if len(member_spaces) > 1:
+                return _serialize({
+                    "status": "failed",
+                    "error": (
+                        "这个群里混了不同 Space 的成员，跨 Space 派活默认禁止。"
+                        "先把成员调整到同一个 Space，再让我派活。"
+                    ),
+                })
             orch = TeamOrchestrator(
                 graph,
                 members,
@@ -1067,6 +1078,7 @@ def make_tools(
                 cap_status=_cap_status,
                 notify=_notify,
                 state_path=state_path,
+                space_id=next(iter(member_spaces), ""),
             )
             if confirm is not True:
                 plan = orch.plan(graph.goal.id)

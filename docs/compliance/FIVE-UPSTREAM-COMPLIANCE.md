@@ -11,7 +11,7 @@
 ## Hermes Agent (NousResearch/hermes-agent)
 移植包：`src/integrations/hermes/`
 
-#### `src/integrations/hermes/THIRD_PARTY_NOTICES.md` (md5 `ac85ef31b317ffba4b1d492a8be6b87a`, 8768 bytes, verbatim)
+#### `src/integrations/hermes/THIRD_PARTY_NOTICES.md` (md5 `56777f34cb511e3a239706eb698a2cf4`, 9199 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Hermes Agent ports (F line)
@@ -179,9 +179,17 @@ reuse Nous Research's registered client credentials.
   self-protection adapted from agent/runtime_self_protection.py
   (hosted-sandbox hook removed), same pinned commit. Always on, no
   feature flag, no new dependencies. Registered in SBOM-hermes.json.
+
+- src/ai/delegation_registry.py (backend-five batch3 shard C,
+  2026-12-19): delegation registration sole surface adapted from
+  upstream agent/subagents/registry.py (active/recent bounded registry,
+  spawn pause, ancestor depth cap 8) at the same pinned commit;
+  JARVIS Space ownership + cross-Space fail-closed + chain cycle/depth
+  layer new. Always on, no feature flag, no new dependencies.
+  Registered in SBOM-hermes.json.
 ````
 
-#### `src/integrations/hermes/SBOM-hermes.json` (md5 `fa3dad0d52ced8bd69176eba4fad191e`, 11188 bytes, verbatim)
+#### `src/integrations/hermes/SBOM-hermes.json` (md5 `b08b78a3e4257ecdb807ad7e5a4f6df7`, 12950 bytes, verbatim)
 
 ````json
 {
@@ -344,6 +352,28 @@ reuse Nous Research's registered client credentials.
       "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
       "notice_file": null,
       "port_type": "adapted port (near-verbatim; naming + one hook removal)"
+    },
+    {
+      "jarvis_path": "src/ai/delegation_registry.py",
+      "upstream_paths": [
+        "agent/subagents/registry.py",
+        "agent/delegation_registry.py"
+      ],
+      "upstream_tests": [],
+      "license": "MIT",
+      "feature_flag": "none (always on; delegation registration sole surface)",
+      "dependencies_introduced": [],
+      "vendored_or_third_party": [],
+      "modifications": "Backend-five batch3 shard C 2026-12-19 (序6 Orchestrator convergence): live-subagent registry model adapted (active table + bounded FIFO recent cap 200 + spawn-pause + ancestor depth cap MAX_ANCESTOR_HOPS=8); upstream steer/stop control plane and gateway authority capture not ported (Hermes-internal deps). JARVIS layer: every delegation carries space_id + parent/child agent ownership, cross-Space delegation refused fail-closed, delegation chain via contextvar for cycle/depth protection across nested orchestration. TeamOrchestrator (Orchestrator sole authority) registers before every dispatch; duplicate dispatch/planning surfaces committee.py, specialized_agents.py, planner/ deleted (production callers zero, ten-check).",
+      "wired_into": [
+        "src/ai/orchestration.py",
+        "src/ai/tools/kernel_tools.py",
+        "src/tasks/agent_goal.py"
+      ],
+      "wiring_status": "wired default-on: TeamOrchestrator registers each member dispatch (cross-Space/cycle/depth rejected before runner, no substitute); kernel_tools refuses mixed-Space groups; agent_goal propagates bot space_id",
+      "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
+      "notice_file": null,
+      "port_type": "adapted port (registry mechanics adapted; JARVIS Space/chain layer new)"
     }
   ]
 }
@@ -506,7 +536,7 @@ SOFTWARE.
   themselves stay closed until Hughes opens them.
 ````
 
-#### `src/integrations/openclaw/SBOM-openclaw.json` (md5 `b46752008d2006c78abb9bd0b5c8ff82`, 3751 bytes, verbatim)
+#### `src/integrations/openclaw/SBOM-openclaw.json` (md5 `d3f045e7f11fae25d65c50c83a1f77b2`, 3962 bytes, verbatim)
 
 ````json
 {
@@ -535,17 +565,15 @@ SOFTWARE.
       "jarvis_path": "src/integrations/openclaw/balanced_json.py",
       "license": "MIT",
       "license_file": "src/integrations/openclaw/LICENSE.txt (verbatim upstream LICENSE)",
-      "modifications": "Code-level rewrite TypeScript->Python; dataclass result and opener validation; flag gate default on (2026-12-19); wired (feature/f-wire) into planner LLM-output parser.",
+      "modifications": "Code-level rewrite TypeScript->Python; dataclass result and opener validation; flag gate default on (2026-12-19); wired (feature/f-wire) into planner LLM-output parser. Consumer deleted 2026-12-19; see wiring_status.",
       "notice_file": null,
       "port_type": "rewrite (algorithm/index contract item-by-item; no TS text copied verbatim)",
       "upstream_paths": [
         "packages/normalization-core/src/balanced-json.ts"
       ],
       "vendored_or_third_party": [],
-      "wired_into": [
-        "src/ai/planner/parser.py"
-      ],
-      "wiring_status": "wired: planner LLM-output parser (default on, fail-open to regex path)"
+      "wired_into": [],
+      "wiring_status": "retired 2026-12-19 (backend-five3 orch shard): sole consumer src/ai/planner/parser.py deleted as duplicate planning surface (production planning = llm_decomposer+planner_contract, parse_json_payload raw_decode scan); port retained pending owner-line delete-or-rewire decision"
     },
     {
       "dependencies_introduced": [],
