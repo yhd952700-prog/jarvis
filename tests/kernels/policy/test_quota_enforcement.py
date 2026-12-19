@@ -27,7 +27,7 @@ from unittest import mock
 
 import pytest
 
-from src.ai.agent_factory import AgentPolicy, economy_inputs
+from src.ai.agent_bindings import AgentPolicy, economy_inputs
 from src.kernels.policy import PolicyEffect, PolicyScope, get_policy_engine
 from src.kernels.resource import ResourceType
 
@@ -351,7 +351,7 @@ class TestAnImplausibleOutputDeclarationCannotFabricateADenial(_EstimatorHarness
     """
 
     def test_the_ceiling_leaves_real_declarations_untouched(self):
-        from src.ai.agent_factory import MAX_OUTPUT_TOKENS_CEILING
+        from src.ai.agent_bindings import MAX_OUTPUT_TOKENS_CEILING
 
         # providers.py deploys 1024-8192; the ceiling must not touch those.
         assert MAX_OUTPUT_TOKENS_CEILING >= 8192
@@ -364,7 +364,7 @@ class TestAnImplausibleOutputDeclarationCannotFabricateADenial(_EstimatorHarness
         assert _declared_max_output_tokens(provider) == 8192
 
     def test_a_huge_declaration_is_clamped_to_the_ceiling(self):
-        from src.ai.agent_factory import MAX_OUTPUT_TOKENS_CEILING
+        from src.ai.agent_bindings import MAX_OUTPUT_TOKENS_CEILING
         from src.ai.jarvis import _declared_max_output_tokens
 
         provider = mock.Mock()
@@ -373,7 +373,7 @@ class TestAnImplausibleOutputDeclarationCannotFabricateADenial(_EstimatorHarness
 
     @pytest.mark.parametrize("bad", ["abc", None, 0, -1])
     def test_a_malformed_declaration_degrades_to_the_default(self, bad):
-        from src.ai.agent_factory import DEFAULT_MAX_OUTPUT_TOKENS
+        from src.ai.agent_bindings import DEFAULT_MAX_OUTPUT_TOKENS
         from src.ai.jarvis import _declared_max_output_tokens
 
         provider = mock.Mock()

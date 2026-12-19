@@ -7,9 +7,8 @@ ephemeral-drop, heartbeat), server/harness/bus.ts (bounded queue,
 listener isolation, drop stats). JARVIS layer on top: company/space/
 agent/task attribution, space-bound subscriptions fail-closed, and
 approval events only to approval-authority subscribers. The former
-workflow/event_bus and distribution/msg_bus duplicates are deleted;
-ai/collaboration MessageBus is an addressable agent mailbox, a
-different duty, and stays.
+workflow/event_bus, distribution/msg_bus and ai/collaboration
+MessageBus duplicates are deleted; this is the sole event bus.
 
 Unified Event Bus + Correlation IDs
 

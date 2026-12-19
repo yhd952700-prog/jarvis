@@ -22,7 +22,7 @@ from enum import Enum
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "src"))
 
 from ai.specialized_agents import ResearchAgent
-from ai.agent_factory import AgentFactory, AgentRole
+from ai.employee import Agent
 from ai.memory import (
     SemanticMemoryNetwork,
     EntityType,
@@ -531,8 +531,7 @@ def main():
     try:
         provider = get_provider()
         print(f"       Provider: {provider.__class__.__name__}")
-        factory = AgentFactory(provider=provider)
-        base_agent = factory.create_agent(AgentRole.RESEARCHER, name="research-assistant")
+        base_agent = Agent(id="research-assistant", agent_type="researcher", name="research-assistant", provider=provider)
         research_agent = ResearchAgent(agent=base_agent)
     except Exception as e:
         print(f"       警告: 无法获取真实 Provider ({e})")

@@ -27,7 +27,6 @@ from ai.committee import (
     VotingMethod,
     ConflictStrategy,
 )
-from ai.agent_factory import AgentRole
 
 
 # ======================================================================
