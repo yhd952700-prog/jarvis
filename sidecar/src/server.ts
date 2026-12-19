@@ -39,6 +39,7 @@ import {
 } from "./protocol.ts";
 import type { ErrorCode } from "./protocol.ts";
 import { dispatchComputerRecovery } from "./computer-recovery.ts";
+import { dispatchComputerIdle } from "./computer-idle.ts";
 
 interface BootConfig {
   token: string;
@@ -218,6 +219,24 @@ async function dispatch(
       }
       try {
         const outcome = dispatchComputerRecovery({
+          space_id: params.space_id as string,
+          method: params.op as string,
+          params: params.payload as Record<string, unknown>,
+        } as never);
+        return { outcome: outcome as Record<string, unknown> };
+      } catch (error) {
+        const name = error instanceof Error ? error.name : "Error";
+        const message = error instanceof Error ? error.message : String(error);
+        throw new RpcError("CONTRACT_INVALID", `${name}: ${message}`, 400);
+      }
+    }
+    case "computer.idle": {
+      // Space layer (final): signed envelope space must match params space.
+      if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
+        throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
+      }
+      try {
+        const outcome = dispatchComputerIdle({
           space_id: params.space_id as string,
           method: params.op as string,
           params: params.payload as Record<string, unknown>,

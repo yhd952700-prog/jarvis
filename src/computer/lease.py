@@ -15,9 +15,12 @@ and SBOM-rakazo.json:
   suspending/suspended/error/quarantined, claim-stamp fencing)
 * computer-recovery.ts (damage without a later healthy save ->
   quarantine; fresh damaged machine -> destroy, otherwise stop)
-* computer-idle.ts / computer-wake.ts / computer-replacement.ts /
-  bot-computer-switch.ts (idle reclaim, wake, replacement, explicit
-  switch semantics; read as model only)
+* computer-replacement.ts / bot-computer-switch.ts (replacement,
+  explicit switch semantics; read as model only)
+* computer-idle.ts / computer-wake.ts / computer-state.ts: decision
+  logic ported to the Node sidecar (sidecar/src/computer-idle.ts,
+  dual-engine ruling 2026-12-19); idle_sweep/wake here only persist
+  the TS core's decision — no Python copy of the rules remains.
 
 Jarvis invariants layered on top (REPORT-computer-driver-audit
 section 3): every lease row carries company_id + space_id + bot_id;
@@ -49,7 +52,6 @@ from typing import Callable, List, Optional
 EXECUTION_LEASE_SECONDS = 5 * 60.0
 #: A booting/suspending claim older than one lease TTL is abandoned.
 BOOT_CLAIM_STALE_SECONDS = EXECUTION_LEASE_SECONDS
-DEFAULT_IDLE_SECONDS = 15 * 60.0
 
 #: Backend kinds that drive the owner's local desktop.  These are
 #: gated by the per-Space desktop switch (default OFF).  Sandboxed /
@@ -469,41 +471,83 @@ class ComputerLeaseRegistry:
         assert moved is not None
         return moved
 
-    def idle_sweep(self, *, idle_seconds: float = DEFAULT_IDLE_SECONDS
-                   ) -> List[str]:
-        """Running computers idle past the threshold suspend and
-        their lease expires immediately (actions refused until wake).
-        Returns the suspended computer ids."""
+    def idle_sweep(self, *, idle_client, env=None) -> List[str]:
+        """Suspend running computers the TS idle core decides to sleep.
+
+        Decision authority is sidecar/src/computer-idle.ts (Rakazo
+        computer-idle.ts port); this registry only persists the outcome.
+        ``idle_client`` is a ComputerIdleClient (or any object with the
+        same sleep_decision surface). No client / transport failure
+        propagates — fail closed, never decide locally instead.
+        Returns the suspended computer ids.
+        """
         now = self._clock()
-        swept: List[str] = []
-        with self._lock, self._conn:
+        now_ms = int(now * 1000)
+        with self._lock:
             rows = self._conn.execute(
                 "SELECT * FROM computer_leases WHERE state = ?",
                 (ComputerState.RUNNING.value,)).fetchall()
-            for row in rows:
-                lease = self._row_to_lease(row)
-                if now - lease.last_activity_at >= float(idle_seconds):
-                    self._conn.execute(
-                        "UPDATE computer_leases SET state = ?,"
-                        " lease_expires_at = ?, updated_at = ?"
-                        " WHERE computer_id = ?",
-                        (ComputerState.SUSPENDED.value, now, now,
-                         lease.computer_id))
-                    swept.append(lease.computer_id)
+            leases = [self._row_to_lease(row) for row in rows]
+        swept: List[str] = []
+        for lease in leases:
+            decision = idle_client.sleep_decision(
+                lease.space_id,
+                {
+                    "state": lease.state.value,
+                    "providerRef": lease.computer_id,
+                    "kind": lease.backend_kind,
+                    "space_id": lease.space_id,
+                    "updatedAtMs": int(lease.updated_at * 1000),
+                    "runningSinceMs": None,
+                    "runsOnUserMachine":
+                        lease.backend_kind in LOCAL_DESKTOP_BACKEND_KINDS,
+                    "billsWhileRunning": False,
+                    "activeControl": False,
+                    "allowanceUsed": False,
+                    "holdingRunStatus": None,
+                    "takeoverGraceEndsAtMs": None,
+                    "backgroundWork": "idle",
+                    "codingAgentActive": False,
+                    "lastActivityAtMs": int(lease.last_activity_at * 1000),
+                },
+                env=env,
+                now_ms=now_ms,
+            )
+            if decision.get("action") != "sleep":
+                continue
+            with self._lock, self._conn:
+                self._conn.execute(
+                    "UPDATE computer_leases SET state = ?,"
+                    " lease_expires_at = ?, updated_at = ?"
+                    " WHERE computer_id = ? AND state = ?",
+                    (ComputerState.SUSPENDED.value, now, now,
+                     lease.computer_id, ComputerState.RUNNING.value))
+            swept.append(lease.computer_id)
         return swept
 
     def wake(self, computer_id: str, *, space_id: str, bot_id: str,
+             idle_client,
              ttl_seconds: float = EXECUTION_LEASE_SECONDS) -> ComputerLease:
-        """Suspended/stopped/error -> booting -> running with a fresh
-        lease.  Quarantined/replaced machines cannot wake."""
+        """Wake per the TS idle core's wake_decision, then persist.
+
+        Eligibility (quarantined/suspending/booting/unknown refused) is
+        decided only in sidecar/src/computer-idle.ts; transport failure
+        propagates fail-closed. Refusals keep the historical
+        ``cannot_wake`` LeaseError reason at this registry boundary.
+        """
         lease = self._checked(computer_id, space_id, bot_id)
-        if lease.state in (ComputerState.QUARANTINED,
-                           ComputerState.REPLACED):
-            raise LeaseError("cannot_wake",
-                             f"{lease.state.value} computer must be replaced")
         if lease.backend_kind in LOCAL_DESKTOP_BACKEND_KINDS:
             self.require_space_desktop(space_id)
-        if lease.state is not ComputerState.RUNNING:
+        try:
+            decision = idle_client.wake_decision(
+                space_id, lease.state.value, computer_space_id=lease.space_id)
+        except Exception as exc:
+            if type(exc).__name__ == "IllegalTransitionError":
+                raise LeaseError(
+                    "cannot_wake",
+                    f"{lease.state.value} computer cannot wake") from exc
+            raise
+        if decision.get("action") == "boot":
             self.transition(computer_id, ComputerState.BOOTING,
                             space_id=space_id, bot_id=bot_id)
             self.transition(computer_id, ComputerState.RUNNING,
@@ -593,7 +637,7 @@ def reset_default_registry() -> None:
 __all__ = [
     "ACTIONABLE_STATES", "BOOT_CLAIM_STALE_SECONDS",
     "ComputerLease", "ComputerLeaseRegistry", "ComputerState",
-    "DEFAULT_IDLE_SECONDS", "EXECUTION_LEASE_SECONDS",
+    "EXECUTION_LEASE_SECONDS",
     "LOCAL_DESKTOP_BACKEND_KINDS", "LeaseError", "TRANSITIONS",
     "damage_recovery", "get_default_registry", "is_abandoned_claim",
     "reset_default_registry",

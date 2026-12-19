@@ -1,4 +1,4 @@
-"""Python calling contract for the dual-engine computer recovery core.
+"""Python calling contract for the dual-engine computer cores.
 
 Single-authority split (Hughes dual-engine ruling, 2026-12-19):
 - Decisions (recovery transitions, lease expiry/fence rules, legal state
@@ -44,6 +44,19 @@ METHODS = frozenset(
     }
 )
 
+IDLE_METHODS = frozenset(
+    {
+        "idle_config",
+        "sleep_decision",
+        "schedule_sleep",
+        "wake_decision",
+        "stopped_fields",
+        "control_after_pause",
+        "parked_control_where",
+        "sleep_defer_reason",
+    }
+)
+
 Transport = Callable[[dict[str, Any]], dict[str, Any]]
 
 
@@ -81,11 +94,14 @@ def require_space_id(space_id: object) -> str:
 
 
 def build_request(
-    method: str, space_id: str, params: Mapping[str, Any] | None = None
+    method: str,
+    space_id: str,
+    params: Mapping[str, Any] | None = None,
+    methods: frozenset[str] = METHODS,
 ) -> dict[str, Any]:
     """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
-        raise ComputerContractError(f"unknown computer recovery method: {method}")
+    if method not in methods:
+        raise ComputerContractError(f"unknown computer method: {method}")
     return {
         "method": method,
         "space_id": require_space_id(space_id),
@@ -242,3 +258,64 @@ class ComputerRecoveryClient:
         if computer_space_id is not None:
             params["computer_space_id"] = computer_space_id
         return self.call("lifecycle_claim", space_id, params)
+
+
+class ComputerIdleClient:
+    """Facade over sidecar/src/computer-idle.ts (Rakazo idle/wake core).
+
+    Same envelope and fail-closed rule as ComputerRecoveryClient: if the
+    transport is unavailable the caller must not decide locally instead.
+    """
+
+    def __init__(self, transport: Transport) -> None:
+        self._transport = transport
+
+    def call(
+        self, method: str, space_id: str, params: Mapping[str, Any] | None = None
+    ) -> Any:
+        request = build_request(method, space_id, params, methods=IDLE_METHODS)
+        try:
+            response = self._transport(request)
+        except ComputerContractError:
+            raise
+        except Exception as exc:  # transport boundary: fail closed, typed
+            raise SidecarUnavailableError(f"computer sidecar unavailable: {exc}") from exc
+        return unwrap_response(response)
+
+    def idle_config(
+        self, space_id: str, env: Mapping[str, str] | None = None, now_ms: int | None = None
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {"env": dict(env) if env is not None else None}
+        if now_ms is not None:
+            params["nowMs"] = now_ms
+        return self.call("idle_config", space_id, params)
+
+    def sleep_decision(
+        self,
+        space_id: str,
+        computer: Mapping[str, Any],
+        env: Mapping[str, str] | None = None,
+        now_ms: int | None = None,
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {
+            "computer": dict(computer),
+            "env": dict(env) if env is not None else None,
+        }
+        if now_ms is not None:
+            params["nowMs"] = now_ms
+        return self.call("sleep_decision", space_id, params)
+
+    def wake_decision(
+        self,
+        space_id: str,
+        state: str,
+        computer_space_id: str | None = None,
+        start_size: str | None = None,
+        trial: bool = False,
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {"state": state, "trial": trial}
+        if computer_space_id is not None:
+            params["computer_space_id"] = computer_space_id
+        if start_size is not None:
+            params["startSize"] = start_size
+        return self.call("wake_decision", space_id, params)
