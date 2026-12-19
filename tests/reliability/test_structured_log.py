@@ -1,24 +1,11 @@
-"""Tests for src.reliability.structured_log (JSON-line logging)."""
+"""Tests for src.reliability.structured_log (structlog JSON-line logging)."""
 from __future__ import annotations
 
 import json
 import logging
+import sys
 
-from src.reliability.structured_log import (
-    StructuredLogger,
-    _JsonFormatter,
-    get_struct_logger,
-)
-
-
-def _capture(logger: StructuredLogger):
-    """Replace handlers with a single JSON-formatting capturing handler."""
-    logger._logger.handlers.clear()
-    handler = _ListHandler()
-    handler.setFormatter(_JsonFormatter())
-    logger._logger.addHandler(handler)
-    logger._logger.setLevel(logging.DEBUG)
-    return handler
+from src.reliability.structured_log import StructuredLogger, get_struct_logger
 
 
 class _ListHandler(logging.Handler):
@@ -27,7 +14,16 @@ class _ListHandler(logging.Handler):
         self.records = []
 
     def emit(self, record):
-        self.records.append(self.format(record))
+        self.records.append(record.getMessage())
+
+
+def _capture(logger: StructuredLogger):
+    """Replace handlers with a single capturing handler (structlog renders)."""
+    logger._logger.handlers.clear()
+    handler = _ListHandler()
+    logger._logger.addHandler(handler)
+    logger._logger.setLevel(logging.DEBUG)
+    return handler
 
 
 def test_struct_logger_emits_json_line():
@@ -73,17 +69,21 @@ def test_struct_logger_error_and_critical():
     assert "CRITICAL" in levels
 
 
-def test_json_formatter_includes_exc_info():
-    import sys
-
-    fmt = _JsonFormatter()
+def test_struct_logger_includes_exc_info():
+    sl = StructuredLogger("test.rel4")
+    handler = _capture(sl)
     try:
         raise RuntimeError("demo")
     except RuntimeError:
-        record = logging.LogRecord(
-            "x", logging.ERROR, "f", 1, "msg", None, sys.exc_info()
-        )
-    line = fmt.format(record)
-    payload = json.loads(line)
+        sl.error("msg", exc_info=sys.exc_info())
+    payload = json.loads(handler.records[0])
     assert "exc" in payload
     assert "demo" in payload["exc"]
+
+
+def test_struct_logger_non_json_field_stringified():
+    sl = StructuredLogger("test.rel5")
+    handler = _capture(sl)
+    sl.info("msg", obj=object())
+    payload = json.loads(handler.records[0])
+    assert isinstance(payload["obj"], str)

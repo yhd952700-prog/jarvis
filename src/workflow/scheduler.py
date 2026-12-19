@@ -22,6 +22,26 @@ from .store import WorkflowStore, get_workflow_store
 logger = logging.getLogger(__name__)
 
 
+def _trigger_space_id(config: Any) -> str:
+    """触发器 config.bot_id -> 员工 Space（服务端盖章，同 gateway 口径）。
+
+    无确证员工/员工无 Space 返回 ""：run 如实登记 no_space
+    走非 durable，不伪造 Space。
+    """
+    if not isinstance(config, dict):
+        return ""
+    raw = str(config.get("bot_id") or "").strip()
+    if not raw:
+        return ""
+    try:
+        from src.avatar_state_adapters import resolve_bot_space_id, resolve_known_bot_id
+
+        resolved = resolve_known_bot_id(raw)
+        return resolve_bot_space_id(resolved) if resolved else ""
+    except Exception:  # noqa: BLE001 - Space 解析失败不拖垮触发
+        return ""
+
+
 def _trigger_avatar_inputs(config: Any) -> dict[str, Any]:
     """触发器 config.bot_id -> run inputs 归属（吉祥物 awaiting 路）。
 
@@ -117,6 +137,7 @@ class WorkflowScheduler:
                         inputs=_trigger_avatar_inputs(trigger.get("config")),
                         submitted_by="system",
                         owner_account_id=str(record.get("owner_account_id") or ""),
+                        space_id=_trigger_space_id(trigger.get("config")),
                     )
                     fired.append({"def_id": record["def_id"], "run_id": run["run_id"]})
                 except Exception as exc:  # noqa: BLE001 - 单条触发失败不影响其它

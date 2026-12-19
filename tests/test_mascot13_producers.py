@@ -198,7 +198,8 @@ def test_ui2_frontend_13states_wiring():
         assert f"{state}:{{" in html, state
     assert ".av-anim-waiting_for_input" in html
     assert ".av-anim-blocked" in html
-    assert ".mascot-anim-waiting_for_input" in html
+    assert ".mascot-anim-waiting-input" in html
+    assert "mascot-anim-waiting_for_input" not in html
     assert ".mascot-anim-blocked" in html
     # 状态徽标唯一权威 cards-island StateBadge（第四批语义合并）：
     # org-stage island 直接复用组件，名单/舞台/控制台走 roster

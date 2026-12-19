@@ -94,3 +94,84 @@ def test_docker_execute_without_space_is_rejected(bad_space):
         "exec-docker-nospace", ["true"], space_id=bad_space)
     assert result.success is False
     assert result.backend_info["policy_reason"] == "missing_space_id"
+
+
+# --- Fourth batch: non-docker backends, direct execute -----------------
+# Manager/docker were gated in the third batch; direct calls into the
+# remaining backends (subprocess / gvisor / monty / restricted_python)
+# used to run with no Space attribution at all. Every backend now
+# validates through the same single gate before anything runs.
+
+def _direct_backends():
+    from src.plugins.sandbox.backends.gvisor import GVisorBackend
+    from src.plugins.sandbox.backends.monty_backend import MontyBackend
+    from src.plugins.sandbox.backends.restricted_python_backend import (
+        RestrictedPythonBackend)
+    from src.plugins.sandbox.backends.subprocess_backend import (
+        SubprocessBackend)
+
+    return [SubprocessBackend(), GVisorBackend(), MontyBackend(),
+            RestrictedPythonBackend()]
+
+
+@pytest.mark.parametrize("bad_space", [None, "", "   "])
+def test_non_docker_direct_execute_without_space_is_rejected(bad_space):
+    for backend in _direct_backends():
+        result = backend.execute(
+            "exec-direct-nospace", ["true"], space_id=bad_space)
+        assert result.success is False, backend
+        assert result.backend_info["policy_reason"] == "missing_space_id", (
+            backend, result.backend_info)
+
+
+def test_non_docker_direct_execute_real_space_still_validates_binds():
+    # A real space_id is attribution, not a bypass: dangerous binds
+    # are refused by the same TS core on every direct backend.
+    for backend in _direct_backends():
+        result = backend.execute(
+            "exec-direct-bind", ["true"], volumes={"/etc": "/data"},
+            environment={"PATH": "/usr/bin"}, space_id=SPACE)
+        assert result.success is False, backend
+        assert result.backend_info["policy_reason"] == "bind_blocked", (
+            backend, result.backend_info)
+
+
+def test_subprocess_direct_execute_with_real_space_runs():
+    import sys
+
+    from src.plugins.sandbox.backends.subprocess_backend import (
+        SubprocessBackend)
+
+    result = SubprocessBackend().execute(
+        "exec-direct-ok",
+        [sys.executable, "-c", "print('space-ok')"], space_id=SPACE)
+    assert result.success is True
+    assert "space-ok" in result.stdout
+
+
+def test_manager_passes_space_through_to_backend():
+    import sys
+
+    from src.plugins.sandbox.backends.base import SandboxBackendType
+    from src.plugins.sandbox.backends.manager import SandboxBackendManager
+
+    manager = SandboxBackendManager(enable_docker=False)
+    result = manager.execute(
+        "exec-manager-ok",
+        [sys.executable, "-c", "print('manager-space-ok')"],
+        backend_type=SandboxBackendType.SUBPROCESS, required=True,
+        space_id=SPACE)
+    assert result.success is True
+    assert "manager-space-ok" in result.stdout
+
+
+def test_ada_and_tools_local_without_space_fail_closed():
+    from src.ai.ada import ComputeEngine
+    from src.ai.tools_local import python_compute
+
+    result = ComputeEngine().run_python("print(2+2)", timeout=10)
+    assert result.success is False
+    assert result.backend_info["policy_reason"] == "missing_space_id"
+
+    out = python_compute(code="result = 2 + 2")
+    assert out["success"] is False

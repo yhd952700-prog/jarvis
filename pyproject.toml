@@ -19,8 +19,11 @@ dependencies = [
     "httpx>=0.27.0",
     "pydantic>=2.7.0",
     "pydantic-settings>=2.3.0",
+    # structlog：src 唯一结构化日志权威（2026-12-19 全球扩展第三批分片 C
+    # 真替换手写 reliability._JsonFormatter；MIT OR Apache-2.0，随包 26.1.0）。
+    # python-json-logger 第二结构化日志声明零 import 已删（requirements 锁
+    # 与 SBOM 待下次 uv compile 再生时同步移除其 pin）。
     "structlog>=24.1.0",
-    "python-json-logger>=2.0.7",
     # 启动器 scripts/start_jarvis.py 用它把仓库根 .env 载入进程环境
     # （SECRET_KEY / APP_ENV 对网关可见），失败时回退到已导出的环境变量。
     # requirements.txt 早已锁进该包，这里补齐声明，避免"能 import 却未声明"。

@@ -1,6 +1,7 @@
 // Routines schedule core: preset <-> cron, schedule description,
 // one-shot/mixed classification, interval amounts, uneven-interval
-// phase anchoring and dispatch-delay judgement.
+// phase anchoring, dispatch-delay judgement and dispatch judgement
+// (missed-run / execution-window / weekday-condition).
 //
 // Upstream provenance: ported from Rakazo (Apache-2.0, commit
 // 1cf4ae3349e602973d8212eb30edb941a26698b3)
@@ -23,6 +24,16 @@
 // - zoneOffset reads zone fields via Intl.DateTimeFormat instead of
 //   croner's CronDate; the wallTime/instantOfWallTime algorithm is
 //   upstream's unchanged.
+// - Dispatch judgement (missed_run / execution_window /
+//   condition_allows, dual-engine fourth batch): the decision rules
+//   are JARVIS's own (missed <= 1.5 intervals catch up once, else
+//   skip; [start, end) local window, equal = all day, start > end
+//   crosses midnight, bad window/timezone data treated as in-window
+//   with the reason surfaced; weekday/weekend condition, bad zone
+//   falls back to UTC), moved here so schedule/dispatch judgement
+//   has ONE authority in the Rakazo dispatch form above; the Python
+//   copies were deleted. Calendar interval length still comes from
+//   croniter as a snapshot input (see calendar deviation above).
 // - Space guard layer + JSON dispatch are the JARVIS seam (Space
 //   added last per Hughes ruling; envelope/params mismatch refuses).
 
@@ -715,6 +726,114 @@ function presetInput(params: Record<string, unknown>): CronPresetInput {
   };
 }
 
+
+// ---------------------------------------------------------------------------
+// Dispatch judgement (dual-engine fourth batch; see header deviation note)
+// ---------------------------------------------------------------------------
+
+export type MissedRunDecision = "due" | "catch_up_once" | "skip";
+
+/** Missed-run rule: not missed = due; missed within 1.5 intervals =
+ * catch up once; older = skip (never pile up catch-ups). An unknown
+ * interval catches up once rather than dropping the run. */
+export function missedRunDecision(
+  nextRunMs: number | null,
+  nowMs: number,
+  intervalMs: number | null,
+): MissedRunDecision {
+  if (nextRunMs === null || !Number.isFinite(nextRunMs)) return "due";
+  const missed = nowMs - nextRunMs;
+  if (missed <= 0) return "due";
+  if (intervalMs === null || !Number.isFinite(intervalMs) || intervalMs <= 0) {
+    return "catch_up_once";
+  }
+  return missed <= intervalMs * 1.5 ? "catch_up_once" : "skip";
+}
+
+function windowMinutes(value: string): number | null {
+  const parts = value.trim().split(":");
+  if (parts.length !== 2) return null;
+  const hour = Number(parts[0]);
+  const minute = Number(parts[1]);
+  if (!Number.isInteger(hour) || !Number.isInteger(minute)) return null;
+  if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
+  return hour * 60 + minute;
+}
+
+function localParts(
+  momentMs: number,
+  zone: string,
+): { hour: number; minute: number; weekday: string } | null {
+  try {
+    const parts: Record<string, string> = {};
+    const formatter = new Intl.DateTimeFormat("en-US", {
+      timeZone: zone,
+      hourCycle: "h23",
+      hour: "2-digit",
+      minute: "2-digit",
+      weekday: "short",
+    });
+    for (const part of formatter.formatToParts(new Date(momentMs))) {
+      if (part.type !== "literal") parts[part.type] = part.value;
+    }
+    return {
+      hour: Number(parts.hour ?? 0) % 24,
+      minute: Number(parts.minute ?? 0),
+      weekday: parts.weekday ?? "",
+    };
+  } catch {
+    return null;
+  }
+}
+
+export interface ExecutionWindowVerdict {
+  inWindow: boolean;
+  /** "ok" | "all_day" | "invalid_timezone" | "invalid_window" */
+  reason: string;
+}
+
+/** [start, end) in the routine's own zone; equal = all day;
+ * start > end crosses midnight. Bad zone/window data is treated as
+ * in-window (one bad row must not stop a routine forever) with the
+ * reason surfaced so the caller can log it. */
+export function executionWindowVerdict(
+  windowStart: string,
+  windowEnd: string,
+  timezone: string,
+  momentMs: number,
+): ExecutionWindowVerdict {
+  const zone = timezone.trim() || "Asia/Shanghai";
+  const local = localParts(momentMs, zone);
+  if (!local) return { inWindow: true, reason: "invalid_timezone" };
+  const startM = windowMinutes(windowStart.trim() || "08:00");
+  const endM = windowMinutes(windowEnd.trim() || "22:00");
+  if (startM === null || endM === null) {
+    return { inWindow: true, reason: "invalid_window" };
+  }
+  if (startM === endM) return { inWindow: true, reason: "all_day" };
+  const nowM = local.hour * 60 + local.minute;
+  const inWindow =
+    startM < endM
+      ? nowM >= startM && nowM < endM
+      : nowM >= startM || nowM < endM;
+  return { inWindow, reason: "ok" };
+}
+
+/** Weekday/weekend condition in the routine's zone; empty allows,
+ * a bad zone falls back to UTC. */
+export function conditionAllows(
+  condition: string,
+  timezone: string,
+  momentMs: number,
+): boolean {
+  const cond = condition.trim().toLowerCase();
+  if (!cond) return true;
+  const zone = timezone.trim() || "Asia/Shanghai";
+  const local = localParts(momentMs, zone) ?? localParts(momentMs, "UTC");
+  const weekend = local?.weekday === "Sat" || local?.weekday === "Sun";
+  return cond === "weekday" ? !weekend : weekend;
+}
+
 export function dispatchRoutinesSchedule(
   request: RoutinesScheduleRequest,
 ): Record<string, unknown> {
@@ -797,6 +916,35 @@ export function dispatchRoutinesSchedule(
             nextRunAt: typeof nextRun === "number" ? nextRun : null,
           },
           typeof params.now_ms === "number" ? params.now_ms : Date.now(),
+        ),
+      };
+    }
+    case "missed_run": {
+      const nextRun = params.next_run_ms;
+      const interval = params.interval_ms;
+      return {
+        decision: missedRunDecision(
+          typeof nextRun === "number" ? nextRun : null,
+          requireNumber(params, "now_ms"),
+          typeof interval === "number" ? interval : null,
+        ),
+      };
+    }
+    case "execution_window": {
+      const verdict = executionWindowVerdict(
+        typeof params.window_start === "string" ? params.window_start : "",
+        typeof params.window_end === "string" ? params.window_end : "",
+        typeof params.timezone === "string" ? params.timezone : "",
+        requireNumber(params, "moment_ms"),
+      );
+      return { in_window: verdict.inWindow, reason: verdict.reason };
+    }
+    case "condition_allows": {
+      return {
+        allowed: conditionAllows(
+          typeof params.condition === "string" ? params.condition : "",
+          typeof params.timezone === "string" ? params.timezone : "",
+          requireNumber(params, "moment_ms"),
         ),
       };
     }

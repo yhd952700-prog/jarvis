@@ -652,7 +652,7 @@ P35E_WRITE_OPS = [
     "governanceEmergencyStopClear", "setSkillEnabled",
     "searchMemory", "searchKnowledge", "searchFiles",
     "deleteMemoryEntry", "deleteKnowledgeDocument",
-    "createSharedThread", "sendSharedThread",
+    "createSharedThread", "sendSharedThreadMessage",
     "vaultLock", "revokeConnection",
 ]
 

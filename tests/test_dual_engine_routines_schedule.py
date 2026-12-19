@@ -176,3 +176,40 @@ def test_advance_fail_closed_when_core_unavailable(tmp_path, monkeypatch):
     updated = store.get_routine(routine["routine_id"])
     # fail-closed：不推进、不回落 croniter 算错相位
     assert updated["next_run_at"] == anchor
+
+
+def test_dispatch_judgement_via_client():
+    client = default_client()
+    hour = 3_600_000
+    assert client.missed_run(
+        "space-a", next_run_ms=10 * hour, now_ms=11 * hour,
+        interval_ms=hour) == "catch_up_once"
+    assert client.missed_run(
+        "space-a", next_run_ms=10 * hour, now_ms=12 * hour,
+        interval_ms=hour) == "skip"
+    verdict = client.execution_window(
+        "space-a", window_start="22:00", window_end="06:00",
+        timezone_name="UTC",
+        moment_ms=int(datetime(2026, 1, 5, 23, tzinfo=UTC).timestamp() * 1000))
+    assert verdict == {"in_window": True, "reason": "ok"}
+    assert client.condition_allows(
+        "space-a", condition="weekday", timezone_name="UTC",
+        moment_ms=int(datetime(2026, 1, 3, 12, tzinfo=UTC).timestamp() * 1000)
+    ) is False  # Saturday
+
+
+def test_dispatch_judgement_fail_closed_when_core_unavailable(monkeypatch):
+    from src.tasks.routines import (
+        condition_allows, decide_missed_run, in_execution_window)
+
+    monkeypatch.setenv(
+        "JARVIS_DUAL_ENGINE_ROUTINES_TS_CORE", "/nonexistent/core.ts")
+    routine = {"routine_id": "r1", "space_id": "space-a",
+               "schedule": "0 9 * * *", "timezone": "UTC",
+               "next_run_at": 1_700_000_000.0,
+               "window_start": "08:00", "window_end": "22:00",
+               "e6": {"condition": "weekday"}}
+    # No Python fallback decision: missed skips, window/condition refuse.
+    assert decide_missed_run(routine, 1_700_000_100.0) == "skip"
+    assert in_execution_window(routine, 1_700_000_100.0) is False
+    assert condition_allows(routine, 1_700_000_100.0) is False

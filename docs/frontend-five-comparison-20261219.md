@@ -135,8 +135,11 @@ computerSummary/terminalState 拉取、mascot console
 actsHTML/computerHTML/waitingHTML/blockedHTML/consoleHTML/
 paintMascotConsole（等待/受阻改入 computer island 快照）、
 jcOpenShared 等五函数 HTML 字符串版、adapter 重复
-sendSharedThreadMessage/getSharedThread（调用方改走
-sendSharedThread/readSharedThread 单通道）。
+sendSharedThreadMessage/getSharedThread 重复实现（当时调用方改走
+sendSharedThread/readSharedThread 单通道；第六批片C 按 pages35c
+契约把单实现正名为 getSharedThread/sendSharedThreadMessage，
+旧名 readSharedThread/sendSharedThread 全删，仍单通道真接
+GET /v1/threads/shared/{id} 与 POST /v1/threads/{id}/message）。
 保留项：botconsole 任务/活动（ops）/成果段（任务片后续 island 化，
 其电脑段已删、不再与 computer island 重叠）；设置页 p35 共享话题
 小卡（设置片范围，仍走同一 adapter 单通道）。
@@ -604,3 +607,113 @@ Living = org-stage island DOM/CSS 吉祥物 13 状态、少量成员。
 不增（56/51/50/15 基线口径不变）；frontend 依赖零新增，
 package.json 不动，SBOM/NOTICE 无新增义务。双引擎/Space 后加
 口径不变：候选触发时均接既有 adapter/event 单通道，不另建状态。
+## 第六批片A bot 上下文菜单 + jcAppsPop（fe6/menus-20261219，基线 6e64d032）
+
+唯一权威：frontend/src/workbench/menus-island.tsx 结构化渲染
+bot 右键/长按上下文菜单（置顶/取消置顶、移至空间子菜单含
+暂不归属/当前空间勾选/无空间禁用态、标未读/已读、新窗口打开、
+复制对话 ID、从侧边栏隐藏、删除）与底部连接应用/工具/技能
+弹层（jcAppsPop）。宿主只组结构化快照（pinned/unread/
+companyId/spaces）与转发意图：移至空间经 JarvisAdapter.
+updateEmployee 单接缝真接后端、删除经 deleteEmp 既有确认流、
+复制经 JarvisClean.copyText、置顶/未读/隐藏为本机偏好
+jarvis-bot-prefs-v1（口径不变）；状态权威仍 adapter/store，
+live-updates 单事件层不变，showMove/typeahead 仅瞬态视图态。
+键盘 ArrowUp/Down/Home/End/Escape/Tab 与打字跳转在 island
+React onKeyDown 内，typeahead 逻辑仍 JarvisClean.ui 单工具
+（OpenMausBot 移植）经 bridge 传入，不复制实现。删旧：菜单
+HTML 字符串拼装与 innerHTML 注入两处、data-a/data-move/
+data-apps-pop 分发、桌面 apps-grid 的 data-act 触发（改
+appsGridBtn + JarvisClean.onClick 单通道，手机 .apps-grid
+仍 mobile island onApps 同入口）、菜单重复 document keydown
+监听、.jc-menu/.apps-pop 的 display:none+.on 显隐切换（改为
+打开时挂载/关闭时卸载，jcClosePops/Escape 经 jcCloseAppsPop
+统一卸载）。工作台外观保护：jc-menu/apps-pop 既有 CSS 与
+三区/左栏一行/底部连接应用工具技能/手机 Companion/吉祥物
+家族不变；Space 后加（移至空间为既有功能保留，不扩 Space
+工作）；双引擎口径不变（React islands 唯一组件权威、
+Vite/Node 唯一构建权威，sidecar 不另建渲染/状态通道）；
+全球候选无真替换面，零装包。
+
+| 指标 | 基线 6e64d032 | 本片 | 说明 |
+|---|---|---|---|
+| 作者源字节 | 863,741 | 861,723 | -2,018（口径：ui2-clean/index.html 剥 bundle 区） |
+| innerHTML（作者源） | 42 | 40 | 菜单/apps 弹层两处整删 |
+| data-act（作者源） | 34 | 33 | apps-grid 触发改单通道 |
+| addEventListener（作者源） | 41 | 40 | 菜单重复 keydown 监听整删 |
+| !important（作者源） | 15 | 15 | 未增 |
+| islands dangerouslySetInnerHTML | 0 | 0 | menus island 同守 |
+| bundle 区 / 全文（字节） | 341,604 / 1,205,399 | 344,310 / 1,206,087 | +menus island |
+| 双入口 md5 | 169270fc | d5c4f032 | ui2-clean 与 ui2-workbench 相等 |
+| frontend/src/workbench 文件 | 23 | 24 | +menus-island.tsx |
+
+验证：npm ci 后 canonical build:islands + typecheck 干净、
+sync 双入口 md5 相等、契约直跑 test_frontend_five_islands
+20/20（含新增 menus 片断言）；Playwright 桌面1440/手机390
+各 9 张零 pageerror（空态→创建→右键菜单全项→移至子菜单→
+键盘 Escape 关闭→置顶/取消→未读/已读→删除确认取消→apps
+弹层→工具页→外部点击关闭→旧状态重载），截图
+shots-frontend-five6-20261219/verify_menus.py。未动固定名/
+staging/releases/latest，未正式发布，enterprise/ee 未碰。
+剩余作者面：walkfix 增强器、mention/attach 等 innerHTML、
+console 步1/3-6/8 治理串行。
+## 第六批片B walkfix 增强器 island 化/删旧（fe6/walkfix-20261219，基线 6e64d032）
+
+walkfix-js 增强器段整删，逐项处置：① nav/comp 委托与 org-stage/
+computer island 自带 onClick 双触发（show 双调、comp-expanded 双
+toggle 抵消致展开失效）整删；⑤ attach + module5 mention/chips →
+composer-island.tsx（OpenMausBot mention 形 a6a2b8b4 Apache-2.0，
+pendingAttach 状态权威仍宿主、上传走既有单 adapter 通道，删
+document change/input 拦截与 innerHTML/data-act 渲染）；⑥
+next-steps → org/usage island 空态结构化渲染（usage 旧 guide 因
+show('usage') 重定向 return 从未触发，现空态直接渲染）；⑦
+enhanceModal → create/modal/profile island 自渲染 modal-close，
+profile 查看/编辑 modal-foot 并回源，宿主只留 scrim 点击关；
+⑧ compressModels → connect island 源文案改短保诚实（未接通真实
+测试/未接通后端/模型编号 label+hint，旧增强器删诚实标注的做法
+不保留）；⑨ dedupeCreate 死代码整删（chatActs 只剩员工资料、
+onboard/empty-short 无渲染源，CSS 同删）；⑩⑪ enhanceAdvanced →
+profile island（工具权限由权限方案派生删 fToolPerm select、审批
+三选项+hint 含保留边界/敏感类/live-demo、备用≠主模型禁用+重置
+提示；供应商自动带出为死分支——profile 模型 select 无 fModel id
+从未执行——不复活，供应商标识不可变口径不变）。聊天面板壳
+jcPanel HTML 字符串单例 → session-island mountChatPanel（会话/room
+双挂载点单壳）。jcFixInherit/onboarding 守卫/syncCreateEntry 三
+死增强器整删。!important 逐条 computed-style 实验（桌面1440/手机
+390/reduced-motion 三态+定向状态，脚本 shots-frontend-five6-
+20261219/important_experiment*.py）：删 6 条 0-diff（no-emp
+display、phComp 双条联合、set-wrap 列、ls-stage reduced 双条与
+全局规则冗余），留 9 条理由：select padding-right（34→12 diff）、
+全局 reduced-motion 3 条（transition 复活 0→0.12s diff，无障碍
+覆盖）、jc-apps-cat（片A jcAppsPop 面不碰）、avgrid 4 列（7 列
+diff）、ls-actor transform（内联 transform 兜底）、mobile button
+min-height/min-width（各 1 元素 diff，44px 触达）。全球候选默认
+不装（无真替换面，口径不变）。双引擎/Space 后加/工作台外观保护
+不变；片A bot 上下文菜单+jcAppsPop 未碰。
+
+| 指标 | 基线 6e64d032 | 本片 | 说明 |
+|---|---|---|---|
+| 作者源字节 | 863,741 | 850,048 | -13,693 |
+| innerHTML（作者源） | 42 | 30 | -12 mention/attach/panel/guide 等 |
+| data-act（作者源） | 34 | 31 | -3 jcDropAttach/jcPickMention/jcCloseChatPanel |
+| addEventListener（作者源） | 41 | 37 | -4 拦截/增强器监听（composer DOMContentLoaded +1） |
+| !important（作者源） | 15 | 9 | -6 实验 0-diff，留 9 理由如上 |
+| islands dangerouslySetInnerHTML | 0 | 0 | composer/panel 同守 |
+| bundle 段 / 全文（字节） | 341,604 / 1,205,399 | 345,463 / 1,195,565 | +composer island，作者源删旧更多 |
+| 双入口 md5 | 169270fc | f05d511d | ui2-clean 与 ui2-workbench 相等 |
+| frontend/src/workbench 文件 | 23 | 24 | +composer-island.tsx |
+
+验证：canonical npm run build:islands（50 modules）+ typecheck
+干净、sync 双入口 md5 相等、契约直跑 test_frontend_five_islands
+20/20（pytest 经 conftest 因 sparse 缺 scripts/ 报错，定式直跑）、
+作者脚本 25 段 node --check 全过；Playwright 桌面1440/手机390
+各 13 张零 pageerror、34 项断言全过（shots-frontend-five6-
+20261219/verify_fe6_walkfix.py，tools-venv playwright +
+chromium_headless_shell-1255 缓存，原型模式诚实态）。剩余作者面
+innerHTML30/data-act31/listener37/!important9：静态壳 data-act
+（菜单/派任务/发送/手机头）、语音/通知/全局搜索等模块 innerHTML、
+bot 上下文菜单+jcAppsPop（片A）、console 步1/3-6/8 治理串行。
+观察：create island 吉祥物按钮无名字 span（.avopt span CSS 在、
+profile 编辑有名字），与定版「吉祥物带完整名字」有缺口，未在本片
+改（visual 线在途防撞），交协调员裁定。未动固定名/staging/
+releases/latest，未正式发布，enterprise/ee 未碰。

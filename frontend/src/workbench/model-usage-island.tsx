@@ -115,6 +115,7 @@ function EmptyUsage({ snap, bridge, withSoft }: {
         <div className="dim-row">
           <span>按模型</span><span>按员工</span><span>按任务</span><span>按日</span><span>费用</span>
         </div>
+        <div className="next-steps">下一步：<b>1</b> 去连接模型 → <b>2</b> 创建员工派活 → <b>3</b> 回这里看真实消耗与预算。</div>
       </div>
       <div className="cards">
         {!snap.live && (

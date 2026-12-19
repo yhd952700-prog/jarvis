@@ -14,6 +14,15 @@
 // as not started, never faked connected. API Key lives only in modal
 // form state, is sent once to the backend bridge and cleared, never
 // persisted or echoed. No HTML-string channel, no component-local style.
+//
+// Activepieces (global3 shard B): true status from
+// GET /v1/connect-apps/activepieces/status — connected only
+// when the account is connected AND the version-lock probe
+// passes right now; otherwise the backend status label is
+// shown as-is (未连接/异常降级…). Connect goes through
+// POST /v1/connect-apps/activepieces/connect (connect_apps
+// single channel, no fake credential). Local-runtime accounts
+// never offer Key/OAuth entry — that old presentation is gone.
 import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { renderInto } from "./islands";
@@ -33,7 +42,11 @@ export interface AppAccount {
   id: string; title: string; status: string; statusLabel: string;
   spaceLabel: string; credentialLine: string; isDrive: boolean;
   canConnect: boolean; canHealth: boolean; canDisable: boolean;
-  canEnable: boolean; canRevoke: boolean;
+  canEnable: boolean; canRevoke: boolean; canConnectRuntime: boolean;
+}
+export interface ActivepiecesSnap {
+  status: string; statusLabel: string; detail: string;
+  canConnect: boolean;
 }
 export interface AppException {
   id: string; title: string; detail: string;
@@ -44,6 +57,7 @@ export interface AppsSnapshot {
   categories: { name: string; count: number }[];
   sections: AppSection[]; showAllApps: boolean;
   accounts: AppAccount[]; exceptions: AppException[];
+  activepieces: ActivepiecesSnap | null;
 }
 export type AppsModal =
   | { kind: "add"; services: { id: string; name: string }[];
@@ -64,6 +78,7 @@ export interface AppsBridge {
   onAppDetail(serviceId: string): void;
   onOwnership(serviceId: string, spaceId: string): void;
   onAccountDetail(id: string): void;
+  onConnectRuntime(): void;
   onKey(id: string): void;
   onOAuth(id: string): void;
   onHealth(id: string): void;
@@ -181,6 +196,25 @@ function AppsPage({ snap, bridge }:
           查看全部应用</button>
       </div>
     ) : null}
+    {snap.live && snap.activepieces ? (<>
+      <h3 className="jc-sec-h">本地自动化</h3>
+      <div className="cards">
+        <div className="card" data-activepieces-status={snap.activepieces.status}>
+          <div className="jc-card-head">
+            <b className="jc-grow">Activepieces</b>
+            <span className="chip">{snap.activepieces.statusLabel}</span>
+          </div>
+          <p>{snap.activepieces.detail}</p>
+          {snap.activepieces.canConnect ? (
+            <div className="jc-card-acts">
+              <button className="chip"
+                onClick={() => bridge.onConnectRuntime()}>
+                连接本地运行时</button>
+            </div>
+          ) : null}
+        </div>
+      </div>
+    </>) : null}
     {snap.accounts.length ? (<>
       <h3 className="jc-sec-h">我的账号</h3>
       <div className="cards">
@@ -200,7 +234,11 @@ function AppsPage({ snap, bridge }:
               <button className="chip"
                 onClick={() => bridge.onAccountDetail(a.id)}>
                 详情与授权</button>
-              {a.canConnect ? (<>
+              {a.canConnectRuntime ? (
+                <button className="chip"
+                  onClick={() => bridge.onConnectRuntime()}>
+                  连接本地运行时</button>
+              ) : a.canConnect ? (<>
                 <button className="chip"
                   onClick={() => bridge.onKey(a.id)}>连接 Key</button>
                 <button className="chip"

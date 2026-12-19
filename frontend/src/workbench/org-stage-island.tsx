@@ -74,6 +74,7 @@ export function OrgView({ snap, bridge }: { snap: OrgSnapshot; bridge: OrgBridge
       <div className="empty-state">
         <p>创建第一位员工后，组织图自动生成。</p>
         <button type="button" className="btn-p" onClick={() => bridge.onCreate()}>＋ 创建 Bot</button>
+        <div className="next-steps">下一步：<b>1</b> 创建第一位员工 → <b>2</b> 在高级设置里定汇报对象 → <b>3</b> 组织图自动生成。</div>
       </div></>);
   return (<>{root}
     <div className="org-scroll">

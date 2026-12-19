@@ -178,3 +178,28 @@ console theme 引用 0 命中（旧主题 overlay 随删树退役，无 ui2 依�
 Worker——ui2-workbench 自带 sw.js（/ui2 作用域），根作用域旧 SW
 注销策略删除批定；其余查项状态不变（动态路由观察中、外部兼容/
 构建/测试打包未齐、回滚已备）。
+
+## 第六批片C 核查（基线 6e64d032，分支 fe6/adapter-console-20261219）
+
+防撞：治理线在途（gov-b15/fe-cascade/merge2/shardA/C/D worktree
+在位），本批只做不双改的可执行核查 + 引用清零守卫，冲突面登记
+交治理串行；未改 packaging/src/CI 逻辑，未删树。
+
+实测计数（`git grep HEAD`，排除 console/console-src 两树）：
+console/ 跟踪 69、console-src/ 跟踪 106、树外引用文件 191
+（第四批登记 189，+2 为后续新增引用面）、tests 引用 47、
+`JARVIS_CONSOLE_DIST|JARVIS_DEFAULT_ENTRY` 引用 32 文件。
+integration 已前进至 b846ac03，console/ 仍 69 跟踪未删。
+
+| 步 | 状态 | 本批证据 / 交接 |
+|---|---|---|
+| 1 console/ 删除落定 | **未落定** | 基线与 integration b846ac03 均仍跟踪 69 文件；主树（YHD-fwire-merge）console/ 全量删除仍为未提交脏态，他线在途，本批不重复、不代提交 |
+| 3 打包同步 | 门槛未齐，未执行 | packaging 仍含 console 面（stage_payload/build_windows_installer.ps1/build_console/console_provenance/brand_guard/build_release/make_release 等）+ installer/jarvis-setup.nsi + Install-Jarvis.ps1 + Dockerfile + diagnostics 必备清单；四处原子批 + Windows 安装冒烟须治理串行同批，单改任一处即清单不一致，不硬改 |
+| 4 升级契约 | 门槛未齐，未执行 | src/upgrade/console_contract.py + manager/selfcheck + tests/test_upgrade_console_contract.py 仍在位；签章改 ui2 指纹或退役须治理裁定 + 老包升级兼容实测，未裁定不删 |
+| 5 自改/自升门禁 | 引用面复核，未执行 | selfmod/selfupgrade 仍 6 文件指 console-src（selfmod/commands、selfmod/gates、gateway/selfmod、selfupgrade/gates、manifest、staging）；版本真相源迁移与前端自改面去留须治理裁定，串行同批改指 |
+| 6 CI/测试 | 前置未齐，未执行 | .github 仍 3 workflow 引 console（ci.yml、deployed-stack-verification.yml、first-run-e2e.yml，后者仍构建 console-src 并 promote 覆盖 console/）；tests 引用 47 文件。first-run-e2e 改验 ui2 跑绿为前置，交治理串行；本批新增引用清零守卫 1 项（见步8） |
+| 8 删树 | 未执行 | 前置 1/3/4/5/6 未齐，十查证据不齐不硬删。已清零面本批加守卫锁：ui2-clean 作者源 + frontend/src islands 对 console-src/console/theme/console/assets/console/index 零引用、src/plugins + src/integrations 对 console 零引用（test_console_retirement_repoint.py::test_step8_zero_reference_surfaces_stay_zero），回潮即红 |
+
+十查状态不变：动态路由观察中（legacy_console_observation 双计数
+在位）、配置 env 32 文件待删除批同批移除、构建/外部兼容/测试打包
+未齐、CSS 主题与插件面已清零并守卫、回滚已备。
