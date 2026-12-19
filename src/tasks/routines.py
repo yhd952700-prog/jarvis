@@ -707,9 +707,14 @@ class RoutineStore:
         return item
 
     def list_routines(self, *, owners: Optional[Sequence[str]] = None,
-                      limit: int = 100, offset: int = 0) -> List[Dict[str, Any]]:
+                      limit: int = 100, offset: int = 0,
+                      space_id: Optional[str] = None) -> List[Dict[str, Any]]:
         clauses: List[str] = []
         params: List[Any] = []
+        if space_id is not None:
+            # Space 隔离：只列归属该 Space 的例程，全局/他 Space 不串入。
+            clauses.append("space_id=?")
+            params.append(space_id)
         if owners is not None:
             if not owners:
                 return []
@@ -776,7 +781,7 @@ class RoutineStore:
     def update_routine(self, routine_id: str, **fields: Any) -> Dict[str, Any]:
         allowed = {
             "name", "trigger_type", "schedule", "timezone", "action_kind",
-            "action_text", "plan_title", "plan_goal", "plan_steps_json",
+            "action_text", "agent_bot", "plan_title", "plan_goal", "plan_steps_json",
             "enabled", "auto_paused", "consecutive_failures",
             "last_run_at", "next_run_at", "first_run_pending", "source",
             "window_start", "window_end", "auto_run",
@@ -821,7 +826,10 @@ class RoutineStore:
                                # v1.0 301：cost_limit 用哨兵区分「未传」与
                                # 「显式传 None = 清上限」；cost_period=None = 未传。
                                cost_limit: Any = _UNSET,
-                               cost_period: Optional[str] = None) -> Dict[str, Any]:
+                               cost_period: Optional[str] = None,
+                               action_text: Optional[str] = None,
+                               agent_bot: Optional[str] = None,
+                               space_id: Any = _UNSET) -> Dict[str, Any]:
         """改名 / 改执行时间 / 改窗口 / 改手动自动 / 改费用上限（例程改名、改时间两项）。
 
         改名只改名字，别的都不动；改时间只对定时例程有效（webhook 例程
@@ -852,6 +860,19 @@ class RoutineStore:
             fields["cost_limit"] = validate_cost_limit(cost_limit)
         if cost_period is not None:
             fields["cost_period"] = validate_cost_period(cost_period)
+        if action_text is not None:
+            new_text = str(action_text).strip()
+            if not new_text and routine.get("action_kind") in (
+                    ACTION_CHAT_MESSAGE, ACTION_WEB_RESEARCH, ACTION_AGENT_GOAL):
+                raise RoutineError(422, "empty_action", "例程要做的事不能为空")
+            if len(new_text) > 2000:
+                raise RoutineError(422, "action_too_long", "例程内容最多 2000 个字")
+            fields["action_text"] = new_text
+        if agent_bot is not None:
+            fields["agent_bot"] = str(agent_bot).strip()[:200]
+        if space_id is not _UNSET:
+            # 显式归属：字符串=该 Space（网关已验成员），None=移回全局。
+            fields["space_id"] = (str(space_id).strip() or None) if space_id else None
         if schedule is not None or timezone_name is not None:
             if routine.get("trigger_type") != TRIGGER_SCHEDULE:
                 raise RoutineError(

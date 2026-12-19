@@ -420,10 +420,11 @@ body.reduce-motion *{animation:none!important;transition:none!important}
 #menuPop .menu-foot{padding:8px 12px 4px;margin-top:4px}
 .ph-drawer .nav button{padding:10px 12px;font-size:15px}
 .work-tabs{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
-.work-row{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line);font-size:14px}
+.work-row{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line);font-size:14px;flex-wrap:wrap;min-width:0}
+.work-row>div:first-child{min-width:0;flex:1 1 180px;overflow-wrap:anywhere}
 .work-row:last-child{border-bottom:0}
 .work-row small{display:block;color:var(--ink3);font-size:12px;margin-top:2px}
-.work-acts{display:flex;gap:6px;flex:none;flex-wrap:wrap;justify-content:flex-end}
+.work-acts{display:flex;gap:6px;flex:0 1 auto;flex-wrap:wrap;justify-content:flex-end;min-width:0}
 .work-form{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
 .work-form input,.work-form select{min-height:44px;border:1px solid var(--line);border-radius:12px;padding:0 12px;background:var(--raised);color:var(--ink);font-size:14px}
 .work-form input{flex:1;min-width:160px}
@@ -2253,7 +2254,8 @@ h1,h2,h3{text-shadow:none}
     if (!s) throw err("validation_error", label + "不能为空");
     return s;
   }
-  function listRoutines() { return request("/v1/routines"); }
+  function listRoutines(spaceId) { return request("/v1/routines" +
+    (spaceId ? "?space_id=" + enc(spaceId) : "")); }
   function mapSkillDraft(r) {
     if (!r || !r.id) return null;
     var m = r.metadata || {};
@@ -3264,7 +3266,7 @@ function renderAll(){
   _sec(renderChat);
   if(typeof view!=="undefined"&&view==="org")_sec(renderOrg);
  }
- if(((typeof view!=="undefined"&&view==="work")||(typeof phView!=="undefined"&&phView==="work"))&&window.JarvisWork)_sec(()=>JarvisWork.render());
+ if(((typeof view!=="undefined"&&view==="work")||(typeof phView!=="undefined"&&phView==="work"))&&window.JarvisWork)_sec(()=>JarvisWork.open());
  saveSoon();
 }
 function phShow(v){phView=v;toggleDrawer(false);document.querySelectorAll(".ph-view").forEach(x=>x.classList.toggle("on",x.id==="ph-"+v||(v==="chat"&&x.id==="ph-chat")));
@@ -6503,7 +6505,8 @@ var _phShow=window.phShow;
 (function(){
 "use strict";
 var st={tab:"tasks",err:"",loading:false,tasks:[],mem:[],files:[],path:"",
- demoTasks:[],demoMem:[],demoFiles:[],detail:null,confirm:"",q:""};
+ demoTasks:[],demoMem:[],demoFiles:[],detail:null,confirm:"",q:"",
+ routines:[],demoRoutines:[],pausedAll:false,rtEdit:"",rtRuns:null,rtRunsFor:""};
 var TST={pending_assignment:"待指派",pending:"待执行",running:"执行中",
  reviewing:"复核中",completed:"已完成",failed:"失败",cancelled:"已取消"};
 function live(){return !!(window.JarvisAdapter&&JarvisAdapter.live)}
@@ -6520,7 +6523,7 @@ function badge(){return ""}
 function fail(e){st.err="操作失败："+(window.JarvisAdapter?JarvisAdapter.errorText(e):e);render()}
 function note(t){if(typeof toast==="function")toast(t)}
 function tabs(){
- var t=[["tasks","任务"],["memory","记忆"],["files","文件"]];
+ var t=[["tasks","任务"],["routines","定时任务"],["memory","记忆"],["files","文件"]];
  return '<div class="work-tabs">'+badge()+t.map(function(x){
   return '<button class="chip" data-wk-act="tab" data-wkid="'+x[0]+
    '" aria-pressed="'+(st.tab===x[0])+'">'+x[1]+"</button>"}).join("")+
@@ -6608,11 +6611,95 @@ function filesBody(){
    (isDir?"文件夹":(x.size!=null?Number(x.size).toLocaleString("zh-CN")+" 字节":"文件"))+
    '</small></div><div class="work-acts">'+acts+"</div></div>"}).join("")+"</div>"+
   (live()?'<p class="sub" style="margin-top:10px">删除须经审批，申请后文件不会立即消失。</p>':"")}
+/* Routines 独立页：列表/创建/编辑/启停/删除/手动跑/运行记录，
+   下次·最近运行真字段，当前空间过滤隔离；演示本机内存明示。 */
+function rtFmt(ts){
+ if(!ts)return "从未";
+ var d=new Date(Number(ts)*1000);
+ if(isNaN(d))return "从未";
+ function p(n){return (n<10?"0":"")+n}
+ return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+" "+
+  p(d.getHours())+":"+p(d.getMinutes())}
+function rtWhen(r){
+ if(r.trigger_type&&r.trigger_type!=="schedule")
+  return {webhook:"外部触发",email:"邮件触发",calendar:"日历触发"}[r.trigger_type]||r.trigger_type;
+ return (r.schedule||"")+(r.timezone?" · "+r.timezone:"")}
+function rtSpaceLabel(r){
+ var sp=spaceId();
+ if(r.space_id)return sp&&r.space_id===sp?"本空间":"其他空间";
+ return "全部空间 · 全局"}
+function routinesBody(){
+ var editing=(live()?st.routines:st.demoRoutines)
+  .filter(function(r){return String(r.routine_id||r.id)===st.rtEdit})[0];
+ var sp=spaceId();
+ var h='<div class="card" style="margin-bottom:12px"><div class="k">'+
+  (editing?"编辑定时任务":"新建定时任务")+'</div>'+
+  '<div class="work-form"><input data-wk-rt-name placeholder="名字，例如：晨间汇报" aria-label="定时任务名字" value="'+
+  esc(editing?editing.name:"")+'">'+
+  '<input data-wk-rt-when placeholder="时间，例如：每天早上8点" aria-label="执行时间" value="'+
+  esc(editing?(editing.schedule_text||""):"")+'"></div>'+
+  '<div class="work-form"><input data-wk-rt-action placeholder="要做的事，例如：汇总昨天询盘发我" aria-label="要做的事" value="'+
+  esc(editing?(editing.action_text||""):"")+'">'+
+  '<select data-wk-rt-emp aria-label="执行员工"><option value="">不指定员工</option>'+
+  emps().map(function(e){return '<option value="'+esc(e.id)+'"'+
+   (editing&&String(editing.agent_bot||"")===String(e.id)?" selected":"")+'>'+
+   esc(e.name)+"</option>"}).join("")+"</select></div>"+
+  '<div class="work-form"><span class="sub">归属：'+
+  (sp?"当前空间（只看本空间的定时任务）":"全部空间 · 全局")+"</span>"+
+  '<button class="chip" data-wk-act="rt-save">'+
+  (editing?"保存修改":"创建定时任务")+"</button>"+
+  (editing?'<button class="chip" data-wk-act="rt-cancel-edit">取消编辑</button>':"")+
+  (live()?'<button class="chip" data-wk-act="rt-pause-all">'+
+   (st.pausedAll?"恢复全部":"暂停全部")+"</button>":"")+"</div>"+
+  (live()?"":'<p class="sub">演示模式：本机内存，未连接后端，不会真的定时执行。</p>')+
+  "</div>";
+ var items=live()?st.routines:st.demoRoutines;
+ if(!items.length)return h+'<div class="empty-state"><h3>暂无定时任务</h3><p>'+
+  (sp?"本空间还没有，上面创建一个。":"上面创建一个，到点自动执行。")+"</p></div>";
+ h+='<div class="card">'+items.map(function(r){
+  var id=r.routine_id||r.id||"";
+  var state=r.auto_paused?"已自动暂停":(r.enabled?"已启用":"已停用");
+  var emp=emps().filter(function(e){return String(e.id)===String(r.agent_bot||"")})[0];
+  var acts='<button class="chip" data-wk-act="rt-edit" data-wkid="'+esc(id)+'">编辑</button>'+
+   '<button class="chip" data-wk-act="rt-toggle" data-wkid="'+esc(id)+'">'+
+   (r.enabled?"停用":"启用")+"</button>"+
+   (live()?'<button class="chip" data-wk-act="rt-run" data-wkid="'+esc(id)+'">手动跑</button>'+
+    '<button class="chip" data-wk-act="rt-runs" data-wkid="'+esc(id)+'">运行记录</button>':"")+
+   '<button class="chip" data-wk-act="rt-del" data-wkid="'+esc(id)+'">'+
+   (st.confirm==="rtdel:"+id?"确认删除":"删除")+"</button>";
+  return '<div class="work-row"><div><b>'+esc(r.name||"未命名定时任务")+"</b>"+
+   "<small>"+esc(state)+" · "+esc(rtWhen(r))+" · 下次 "+esc(rtFmt(r.next_run_at))+
+   " · 最近 "+esc(rtFmt(r.last_run_at))+" · "+esc(rtSpaceLabel(r))+
+   (emp?" · "+esc(emp.name):"")+"</small>"+
+   (r.action_text?"<small>"+esc(r.action_text)+"</small>":"")+
+   '</div><div class="work-acts">'+acts+"</div></div>"}).join("")+"</div>";
+ if(st.rtRuns){
+  h+='<div class="card" style="margin-top:12px"><div class="k">运行记录</div>'+
+   (st.rtRuns.length?st.rtRuns.slice(0,10).map(function(x){
+     return '<div class="work-row"><div>'+esc(x.status||"")+"<small>"+
+      esc(rtFmt(x.started_at))+(x.error?" · "+esc(x.error):"")+
+      (x.result_text?" · "+esc(String(x.result_text).slice(0,80)):"")+
+      "</small></div></div>"}).join("")
+    :'<p class="sub">还没有运行记录。</p>')+"</div>"}
+ return h}
+function rtFind(id){
+ return (live()?st.routines:st.demoRoutines)
+  .filter(function(r){return String(r.routine_id||r.id)===id})[0]}
+function rtTz(){
+ try{var z=localStorage.getItem("jarvis-tz");
+  if(z&&z!=="auto")return z}catch(e){}
+ try{return Intl.DateTimeFormat().resolvedOptions().timeZone||"Asia/Shanghai"}
+ catch(e){return "Asia/Shanghai"}}
+window.openRoutinesPage=function(){
+ if(document.body.classList.contains("mobile")){if(window.phShow)phShow("work")}
+ else if(window.show)show("work");
+ st.tab="routines";load()};
 function body(){
  var h=tabs();
  if(st.err)h+='<p role="alert" style="color:var(--red);margin-bottom:12px">'+esc(st.err)+"</p>";
  if(st.loading)h+='<p class="sub">正在读取…</p>';
  if(st.tab==="tasks")h+=tasksBody();
+ else if(st.tab==="routines")h+=routinesBody();
  else if(st.tab==="memory")h+=memBody();
  else h+=filesBody();
  return h}
@@ -6626,6 +6713,9 @@ function load(){
  var sp=spaceId(),p;
  if(st.tab==="tasks")p=JarvisAdapter.listTasks("",sp).then(function(d){
    st.tasks=(d&&(d.items||d.tasks))||[]});
+ else if(st.tab==="routines")p=JarvisAdapter.listRoutines(sp||undefined)
+  .then(function(d){st.routines=(d&&d.routines)||[];
+   st.pausedAll=!!(d&&d.paused_all)});
  else if(st.tab==="memory")p=JarvisAdapter.listMemory(st.q,sp).then(function(d){
    st.mem=(d&&d.entries)||[]});
  else p=JarvisAdapter.listFiles(st.path).then(function(d){
@@ -6686,6 +6776,59 @@ document.addEventListener("click",function(ev){
   if(!live()){st.demoMem=st.demoMem.filter(function(m){return String(m.id)!==id});
    st.confirm="";render();return}
   JarvisAdapter.deleteMemory(id,spaceId()).then(function(){note("记忆已删除");load()}).catch(fail);return}
+if(act==="rt-save"){
+  var nm=vis("[data-wk-rt-name]"),wh=vis("[data-wk-rt-when]"),
+   ac=vis("[data-wk-rt-action]"),em=vis("[data-wk-rt-emp]");
+  var name=nm?nm.value.trim():"",when=wh?wh.value.trim():"",
+   action=ac?ac.value.trim():"",agent=em?em.value:"";
+  if(!name||!action){st.err="先填名字和要做的事";render();return}
+  if(!live()){
+   if(st.rtEdit){var cur=rtFind(st.rtEdit);
+    if(cur){cur.name=name;cur.action_text=action;cur.agent_bot=agent;
+     cur.schedule_text=when}}
+   else st.demoRoutines.unshift({id:"demo-rt-"+Date.now(),name:name,
+    action_text:action,agent_bot:agent,schedule_text:when,
+    trigger_type:"schedule",enabled:true,space_id:spaceId()||null});
+   st.rtEdit="";note("演示定时任务已保存（本机）");render();return}
+  var sp2=spaceId();
+  if(st.rtEdit){
+   var body={name:name,action_text:action,agent_bot:agent,
+    space_id:sp2||null};
+   if(when)body.schedule_text=when;
+   JarvisAdapter.updateRoutine(st.rtEdit,body).then(function(){
+    note("定时任务已保存");st.rtEdit="";load()}).catch(fail)}
+  else{
+   var nb={name:name,trigger_type:"schedule",
+    schedule_text:when||"每天早上8点",action_kind:"chat_message",
+    action_text:action,agent_bot:agent,timezone:rtTz()};
+   if(sp2)nb.space_id=sp2;
+   JarvisAdapter.createRoutine(nb).then(function(){
+    note("定时任务已创建");load()}).catch(fail)}
+  return}
+ if(act==="rt-cancel-edit"){st.rtEdit="";render();return}
+ if(act==="rt-edit"){st.rtEdit=id;st.confirm="";render();return}
+ if(act==="rt-toggle"){
+  var r0=rtFind(id);if(!r0)return;
+  if(!live()){r0.enabled=!r0.enabled;render();return}
+  JarvisAdapter.setRoutineEnabled(id,!r0.enabled).then(function(){
+   note(r0.enabled?"定时任务已停用":"定时任务已启用");load()}).catch(fail);
+  return}
+ if(act==="rt-run"){
+  JarvisAdapter.runRoutine(id).then(function(){
+   note("已手动跑一次");load()}).catch(fail);return}
+ if(act==="rt-runs"){
+  JarvisAdapter.routineRuns(id).then(function(d){
+   st.rtRuns=(d&&d.runs)||[];st.rtRunsFor=id;render()}).catch(fail);return}
+ if(act==="rt-del"){
+  if(st.confirm!=="rtdel:"+id){st.confirm="rtdel:"+id;render();return}
+  if(!live()){st.demoRoutines=st.demoRoutines.filter(function(r){
+    return String(r.id)!==id});st.confirm="";render();return}
+  JarvisAdapter.deleteRoutine(id).then(function(){
+   note("定时任务已删除");st.confirm="";load()}).catch(fail);return}
+ if(act==="rt-pause-all"){
+  JarvisAdapter.setRoutinesPauseAll(!st.pausedAll).then(function(){
+   note(st.pausedAll?"全部定时任务已恢复":"全部定时任务已暂停");
+   load()}).catch(fail);return}
  if(act==="file-search"){
   var fq=vis("[data-wk-file-q]");st.q=fq?fq.value.trim():"";
   if(!live()||!st.q){load();return}
@@ -6716,6 +6859,10 @@ document.addEventListener("change",function(ev){
 });
 var api={open:load,render:render};
 if(window.JarvisClean&&JarvisClean.register)JarvisClean.register("work",api);
+api.openRoutines=function(){st.tab="routines";load()};window.openRoutinesPage=function(){
+ if(document.body.classList.contains("mobile")){if(window.phShow)phShow("work")}
+ else if(window.show)show("work");
+ st.tab="routines";load()};
 window.JarvisWork=api;
 })();
 </script>
@@ -6862,7 +7009,7 @@ function body(go){
   +line("导入 Bot","从 JSON 文件导入员工",live?tag("未接通")+'<button class="set-btn" disabled>导入</button>':'<label class="set-btn">导入<input type="file" accept=".json" hidden onchange="setImport(this)"></label>')
   +line("默认模型","新 Bot 使用的模型",'<button class="set-btn" onclick="setGo(\''+go+'\',\'models\')">连接模型</button>')
   +line("记忆范围","每位 Bot 私有记忆，空间内隔离",tag("私有"))
-  +line("定时任务","Routines 与重复任务",'<button class="set-btn" onclick="setGo(\''+go+'\',\'work\')">打开工作</button>')
+  +line("定时任务","Routines 与重复任务",'<button class="set-btn" onclick="openRoutinesPage()">打开定时任务</button>')
   +'</div>'+((typeof reminderRoutineHTML==="function")?reminderRoutineHTML():"")+'<div class="set-card">'
   +line("导出 Bot","导出员工名单，不含密钥",'<button class="set-btn" onclick="setExport()">导出</button>')
   +line("电脑","员工电脑执行画面",'<button class="set-btn" onclick="'+go+'(\'chat\')">打开对话</button>')
