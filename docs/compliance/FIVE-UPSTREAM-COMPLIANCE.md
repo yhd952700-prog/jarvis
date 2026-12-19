@@ -634,7 +634,7 @@ in this package.
 - No new dependencies; enterprise/ still never read or copied.
 ````
 
-#### `src/integrations/openmausbot/SBOM-openmausbot.json` (md5 `4f697df67880e541a6350904640269cb`, 4286 bytes, verbatim)
+#### `src/integrations/openmausbot/SBOM-openmausbot.json` (md5 `4129b1d4d6f109177ab5179f12932032`, 4423 bytes, verbatim)
 
 ````json
 {
@@ -645,7 +645,7 @@ in this package.
       "jarvis_path": "src/integrations/openmausbot/creation_draft.py",
       "license": "Apache-2.0",
       "license_file": "src/integrations/openmausbot/LICENSE.txt (verbatim upstream LICENSE)",
-      "modifications": "Core fusion 2026-12-19: upstream BotCreationDraft template/consent/patch/export/dispose replaces the Jarvis design-port flat draft (deleted). Jarvis boundary: profile whitelist, secrets rejected recursively, autoApprove and memory/skills/routines staging refused (confirm cannot apply), confirmation gate + atomic claim retained. Wired draft/patch/confirm/discard endpoints; flag default ON.",
+      "modifications": "Core fusion 2026-12-19: upstream BotCreationDraft template/consent/patch/export/dispose replaces the Jarvis design-port flat draft (deleted). Jarvis boundary: profile whitelist, secrets rejected recursively, autoApprove refused; memory/skills/routines staging applied at confirm (batch2 shard D: skills via existing approval chain pending, routines via existing routines backend bound to new Bot/Space, failure rolls back), confirmation gate + atomic claim retained. Wired draft/patch/confirm/discard endpoints; flag default ON.",
       "notice_file": "src/integrations/openmausbot/NOTICE.txt (verbatim upstream NOTICE)",
       "port_type": "rewrite (BotCreationDraft staging core TS->Python; no TS text copied verbatim)",
       "upstream_paths": [
