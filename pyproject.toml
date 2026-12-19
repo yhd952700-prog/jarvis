@@ -68,6 +68,13 @@ dependencies = [
     # src 零 import）。锁文件再生归合并协调员（只差直接依赖边），本片只改
     # 声明、不碰锁文件。
     "charset-normalizer>=3.0.0",
+    # idna：唯一 IDN 主机名归一权威（2026-12-19 全球扩展第十一批
+    # 分片 B 真替换两处 stdlib IDNA2003 编解码器 net_guard/webpush，
+    # 单出口 src/common/idna_host.py；BSD-3-Clause，随包锁
+    # requirements.txt idna==3.20、SBOM/清单在册，此前仅传递依赖、
+    # src 零 import）。锁文件再生归合并协调员（只差直接依赖边），
+    # 本片只改声明、不碰锁文件。
+    "idna>=3.0.0",
     # 启动器 scripts/start_jarvis.py 用它把仓库根 .env 载入进程环境
     # （SECRET_KEY / APP_ENV 对网关可见），失败时回退到已导出的环境变量。
     # requirements.txt 早已锁进该包，这里补齐声明，避免"能 import 却未声明"。
@@ -159,12 +166,19 @@ dependencies = [
     "fastmcp-slim[client,server]==4.0.3",
     "hvac>=2.0.0",
     "cryptography>=42.0.0",
-    # Web Push 加密/VAPID（2026-12-17 替换审计 16 类）：手写 RFC 8291/
-    # 8292 协议换成熟实现 pywebpush（MPL-2.0，文件级 copyleft，未修改
-    # 其源码；传递 py-vapid MPL-2.0 / http-ece MIT）。旧手写实现保留
-    # 一版，JARVIS_WEBPUSH_BACKEND=legacy 可回退。pywebpush 2.5 要求
-    # cryptography>=47（requirements 已锁 50.0.2，满足）。
+    # Web Push 加密/VAPID（2026-12-17 替换审计 16 类，2026-12-19
+    # 全球扩展第十一批分片 A 删旧）：手写 RFC 8291/8292 协议换成熟
+    # 实现 pywebpush（MPL-2.0，文件级 copyleft，未修改其源码）为
+    # 唯一权威，旧手写 legacy 回退已删除（保留一版影子对拍已证
+    # 等价）。py-vapid（MPL-2.0，VAPID 签名）与 http-ece（MIT，
+    # 演练解密）是 src/tasks/webpush.py 直接 lazy import，此前只靠
+    # pywebpush 传递带入，现补直接声明（锁 requirements.txt 已有
+    # py-vapid==1.9.6 / http-ece==1.2.3，锁再生只差直接依赖边，
+    # 归合并协调员）。pywebpush 2.5 要求 cryptography>=47
+    # （requirements 已锁 50.0.2，满足）。
     "pywebpush>=2.5.0",
+    "py-vapid>=1.9.0",
+    "http-ece>=1.2.0",
     # TOTP 设置二维码：segno 是纯 Python 库（BSD-3-Clause，合规可进包），
     # 无 Pillow 也能输出 SVG；缺失时惰性导入失败，前端退到手动输入密钥
     # （见 src/gateway/totp.py qr_svg_data_uri），绝不因此拦住设置。

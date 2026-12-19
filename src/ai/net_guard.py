@@ -50,6 +50,8 @@ from pathlib import Path
 from typing import Collection, Dict, List, Optional, Set, Tuple
 from urllib.parse import urlparse
 
+from src.common.idna_host import to_ascii_hostname
+
 _logger = logging.getLogger(__name__)
 
 
@@ -140,8 +142,11 @@ def _normalize_host(host: Optional[str]) -> str:
     if not value:
         return value
     try:
-        return value.encode("idna").decode("ascii")
-    except (UnicodeError, ValueError):
+        # IDN 归一唯一权威 idna（UTS46，src/common/idna_host）：
+        # stdlib IDNA2003 会把 faß.de 映射成另一个域名 fass.de，
+        # 白名单比对对象与实际建连域名不一致，已退役。
+        return to_ascii_hostname(value)
+    except ValueError:
         return value
 
 
