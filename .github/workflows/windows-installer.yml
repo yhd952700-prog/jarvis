@@ -155,7 +155,18 @@ jobs:
           $srcManifestHash = (Get-FileHash packaging\dual-engine-manifest.json -Algorithm SHA256).Hash
           $payManifestHash = (Get-FileHash dist\payload\app\packaging\dual-engine-manifest.json -Algorithm SHA256).Hash
           if ($srcManifestHash -ne $payManifestHash) { throw "payload dual-engine-manifest.json != source manifest" }
-          Write-Host "payload node.exe official SHA256 + manifest identity verified"
+          # SBOM 同源 + runtime-node 精确集（第九批 C）：此前 SBOM
+          # 只验存在、runtime-node 多余二进制不拦，artifact 可带
+          # 漂移登记或未登记运行时文件静默出包。
+          $srcSbomHash = (Get-FileHash compliance\DUAL-ENGINE-SBOM.json -Algorithm SHA256).Hash
+          $paySbomHash = (Get-FileHash dist\payload\app\compliance\DUAL-ENGINE-SBOM.json -Algorithm SHA256).Hash
+          if ($srcSbomHash -ne $paySbomHash) { throw "payload DUAL-ENGINE-SBOM.json != source registration" }
+          $runtimeSet = Get-ChildItem dist\payload\app\runtime-node -Recurse -File |
+            ForEach-Object { $_.Name } | Sort-Object
+          if (Compare-Object @("LICENSE", "node.exe") $runtimeSet) {
+            throw "runtime-node payload set != node.exe + LICENSE"
+          }
+          Write-Host "payload node.exe official SHA256 + manifest/SBOM identity + runtime-node exact set verified"
 
       # 安装生命周期实装（P0 线4）：payload 冒烟 13 步测的是未安装的 payload，
       # 这里把刚编译的 exe 真装到隔离目录，跑全新装/快捷方式实启/版本 Commit/

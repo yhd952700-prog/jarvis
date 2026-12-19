@@ -2607,7 +2607,7 @@
         },
         {
           "name": "liuhao:compatibility",
-          "value": "钉版 24.24.0 满足 Rakazo ^24.24、OpenClaw >=24.16<25、Paperclip >=24.11。本机开发机实测 v24.22.1，未实装钉版，差距登记于 packaging/dual-engine-manifest.json node.local_gap；payload 构建校验暂存运行时 --version 恰为钉版，缺失/不符中止出包。"
+          "value": "钉版 24.24.0 满足 Rakazo ^24.24、OpenClaw >=24.16<25、Paperclip >=24.11。本机系统 Node 实测 v24.22.1，钉版 24.24.0 已另行实装于开发机 tools 目录供测试真跑，系统版差距登记于 packaging/dual-engine-manifest.json node.local_gap；payload 构建以 official_sha256 哈希门校验暂存 node.exe 为官方本体（非 exe 拒绝、LICENSE 官方形态门），组装后 smoke/verify/make_release/windows CI 以 dual_engine_payload 单一校验复核，缺失/不符中止出包。Windows 真机/CI 实跑未验。"
         },
         {
           "name": "liuhao:official-sha256:node-v24.24.0-win-x64.zip",
