@@ -163,6 +163,12 @@ COPY --chown=app:app capability-registry.yaml ./capability-registry.yaml
 # DEFAULT_CONSOLE_DIST（<repo>/console/）一致。
 COPY --from=console --chown=app:app /console-next/ ./console/
 
+# UI/UX 2.0 工作台（唯一前端权威，console 退役步3）：此前镜像只带旧
+# console，容器根入口只能回落旧包、/ui2 不挂载。ui2 是静态树无需
+# Node 阶段；旧 console 阶段保留至删除批（四处必备清单原子批 +
+# 镜像冷启冒烟后同批移除，见 docs/console-retirement-20261219.md）。
+COPY --chown=app:app ui2-workbench/ ./ui2-workbench/
+
 # 运行期状态（身份库、SQLite）落在这里；由 compose 挂卷持久化。
 # /app/logs：config/logging.yaml 的 FileHandler 指向相对路径 logs/jarvis.log，
 # 运行时 CWD 是 /app，即 /app/logs。该目录此前从未创建，且 /app 由 root 拥有、

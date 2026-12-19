@@ -238,3 +238,41 @@ console/ 跟踪 69、console-src/ 跟踪 106、树外引用文件 190
 插件/事件部分（插件面清零守卫）、CSS 主题清零守卫、构建未齐、
 外部兼容未齐、Worker 部分（根 SW 注销策略删除批定）、测试/打包
 未齐（四处同步守卫已锁）、回滚已备。证据不齐，本批不删树。
+
+## 第九批片B 核查（基线 1d28958b，分支 fe9/console-20261219）
+
+防撞实测：治理 `governance/merge-20261219c` 125673ba 在途，其相对
+基线 diff 触 console 主题/签章、`packaging/stage_payload.py`、
+`src/gateway/selfmod.py`、`src/gateway/main.py` 等步1/3/5 面，不触
+本批四文件（`Dockerfile`、`src/gateway/console_static.py`、本登记、
+`tests/test_console_retirement_repoint.py`，逐文件 diff 核实为空）。
+主树 YHD-fwire-merge（integration 1d28958b）console/ 69 文件删除仍为
+未提交脏态（另 console-src tokens.css 一处已暂存修改），步1 未落定，
+不重复、不代提交；注意治理 diff 改 console/theme 与签章，步1 落定
+合并时该面须语义处置。
+
+实测计数（`git grep 1d28958b`，排除 console/console-src 两树）：
+console/ 跟踪 69、console-src/ 跟踪 106、树外引用文件 190
+（第八批同口径 190，不增）、tests 引用 47、src 引用 24、.github
+引用 3、`JARVIS_CONSOLE_DIST|JARVIS_DEFAULT_ENTRY` 引用 33 文件
+（第八批 32，+1）。
+
+| 步 | 状态 | 本批证据 / 交接 |
+|---|---|---|
+| 1 console/ 删除落定 | **未落定** | 主树 69 删除未提交；落定合并后根回落自动只剩 ui2 |
+| 2 观察归零 | 观察中，盲区再修 | observation 新增 `legacy_bundle_present`（区分旧包在位无人访问与旧包缺失致根回落不可能——后者双归零不证明无人依赖）与 `console_dist_configured`（挂载时 `JARVIS_CONSOLE_DIST` 显式配置布尔，删除批清配置面核销用）；删除门仍 = 双归零（旧包在位前提）或 Hughes 裁定 |
+| 3 打包同步 | 门槛未齐，部分执行 | 新盲区：Dockerfile 此前只带旧 console、不带 ui2-workbench，容器根入口只能回落旧包、/ui2 不挂载。本批加 `COPY --chown=app:app ui2-workbench/ ./ui2-workbench/`（静态树无需 Node 阶段，.dockerignore 不拦），tripwire 守卫扩至 Dockerfile 双面；旧 console Node 阶段与四处必备清单原子批 + 镜像/安装冒烟仍交治理串行，单删任一面即红 |
+| 4 升级契约 | 门槛未齐，未执行 | console_contract 签章改 ui2 指纹或退役须治理裁定 + 老包升级兼容实测，未裁定不删 |
+| 5 自改/自升门禁 | 引用面复核，未执行 | 治理 diff 触 src/gateway/selfmod.py，不双改；selfmod/selfupgrade 6 文件仍指 console-src，版本真相源迁移与前端自改面去留须治理裁定 |
+| 6 CI/测试 | 前置未齐，未执行 | .github 3 workflow 仍引 console（first-run-e2e 仍构建 console-src 并 promote 覆盖 console/）；tests 引用 47。first-run-e2e 改验 ui2 跑绿为前置，交治理串行 |
+| 7 资产 | 已执行（第五批） | 吉祥物原图已迁 src/desktop/assets，window_icon 去 console 依赖守卫在位 |
+| 8 删树 | 未执行 | 前置 1/3/4/5/6 未齐，十查证据不齐不硬删。清零守卫扩面：ui2-workbench 全树（sw/manifest/rig）、src/observability、sidecar/src（双引擎侧车）实测清零后锁 |
+
+十查状态：动态路由观察中（双计数 + configured_entry +
+legacy_bundle_present + console_dist_configured 在位，归零证据待
+观察期）、注册/反射部分、配置 env 33 文件待删除批同批移除、插件/
+事件部分（插件面清零守卫）、CSS 主题清零守卫、构建未齐（Dockerfile
+已带 ui2，旧 Node 阶段待删除批）、外部兼容未齐、Worker 部分（根 SW
+注销策略删除批定）、测试/打包未齐（四处同步 + Dockerfile tripwire
+已锁）、回滚已备。证据不齐，本批不删树。未动固定名/staging/
+releases/latest，未正式发布，enterprise/ee 未碰。

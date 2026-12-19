@@ -399,6 +399,11 @@ def legacy_console_observation(app: FastAPI) -> dict:
     ``JARVIS_DEFAULT_ENTRY`` 的配置意图，``default_entry`` 是实际生效
     入口（包缺失回落时两者不同）；步2 的回滚开关使用面清零看前者，
     只看后者会把「配了 console 但包缺失」误读成无人使用回滚开关。
+    ``legacy_bundle_present`` 区分「旧包在位但无人访问」与「旧包缺失、
+    根回落根本不可能发生」——后者的双归零不证明无人依赖旧入口。
+    ``console_dist_configured`` 记录挂载时 ``JARVIS_CONSOLE_DIST``
+    是否被显式配置（只记布尔不记路径），删除批清配置面时据此核销
+    部署仍在显式指向旧包的实例。
     """
     state = getattr(app, "state", None)
     return {
@@ -409,6 +414,12 @@ def legacy_console_observation(app: FastAPI) -> dict:
         "default_entry": getattr(state, "default_entry", None),
         "configured_entry": getattr(
             state, "configured_default_entry", None
+        ),
+        "legacy_bundle_present": bool(
+            getattr(state, "legacy_bundle_present", False)
+        ),
+        "console_dist_configured": bool(
+            getattr(state, "console_dist_configured", False)
         ),
     }
 
@@ -735,6 +746,10 @@ def mount_console(
     app.state.configured_default_entry = entry
     app.state.default_entry = (
         root_candidates[0][0] if root_candidates else None
+    )
+    app.state.legacy_bundle_present = resolved is not None
+    app.state.console_dist_configured = bool(
+        (os.environ.get(CONSOLE_DIST_ENV) or "").strip()
     )
     app.state.console_dist = str(resolved) if resolved is not None else None
     app.state.ui2_dir = (
