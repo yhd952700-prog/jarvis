@@ -34,6 +34,9 @@ export interface SettingsSnapshot {
     loaded: boolean; busy: string; confirm: string; pair: string; err: string;
     health: string; tracing: string; tracingState: string;
     tracingTag: string;
+    logs: string; logsState: string; logsTag: string;
+    logsDays: number; logsCapMiB: number;
+    logsDaysLocked: boolean; logsCapLocked: boolean;
     about: string; version: string; update: string;
     backup: string; backups: { id: string; label: string }[];
     devices: string; revokes: { id: string; name: string }[];
@@ -135,6 +138,8 @@ function SetRow({ label, sub, children }: {
 
 function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBridge }) {
   const o = snap.ops;
+  const daysRef = useRef<HTMLInputElement>(null);
+  const capRef = useRef<HTMLInputElement>(null);
   if (!snap.live || !o)
     return <Line t="关于" d="JARVIS 2.0 · 演示状态：单文件预览未连接后端，健康 / 备份 / 审计 / 设备连接后显示真实状态"><Tag t="演示" /></Line>;
   const btn = (act: string, txt: string, id = "", dis = false) => (
@@ -145,6 +150,23 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
       <Line t="系统健康" d={o.health}>{btn("refresh", "刷新")}</Line>
       <Line t="链路追踪" d={o.tracing} state={o.tracingState}>
         <Tag t={o.tracingTag} />
+      </Line>
+      <Line t="日志" d={o.logs} state={o.logsState}>
+        <Tag t={o.logsTag} />
+        <input className="set-sel" style={{ maxWidth: 76 }} type="number"
+          min="0" max="3650" aria-label="日志保留天数" title="保留天数" ref={daysRef}
+          key={"d" + o.logsDays} defaultValue={o.logsDays}
+          disabled={o.logsDaysLocked} /><Tag t="天" />
+        <input className="set-sel" style={{ maxWidth: 86 }} type="number"
+          min="0" aria-label="日志总量上限 MiB" title="总量上限 MiB" ref={capRef}
+          key={"c" + o.logsCapMiB} defaultValue={o.logsCapMiB}
+          disabled={o.logsCapLocked} /><Tag t="MiB" />
+        <button className="set-btn" onClick={() => bridge.onOps(
+          "logs-save",
+          (daysRef.current?.value ?? "") + ":" +
+          (capRef.current?.value ?? ""))}>保存保留</button>
+        {btn("logs-prune", o.busy === "logs-prune" ? "清理中…" : "立即清理",
+          "", o.busy === "logs-prune")}
       </Line>
       <Line t="关于" d={o.about}>{btn("copyver", "复制版本")}</Line>
       <Line t="更新" d={o.update}>
