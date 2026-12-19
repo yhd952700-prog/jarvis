@@ -45,7 +45,8 @@
       "wired_into": [
         "src/gateway/skill_packages.py",
         "src/gateway/skill_draft_chain.py",
-        "src/gateway/skills.py"
+        "src/gateway/skills.py",
+        "src/gateway/workbench.py"
       ],
       "wiring_status": "wired default-on: (1) skill install preview risk scan in skill_packages.py (advisory, fail-open); (2) skill-draft chain validation parse+scan in skill_draft_chain.py (JARVIS_SKILL_DRAFT_CHAIN_ENABLED default on, module fault fail-open); (3) POST /learn/drafts frontmatter parse in skills.py. Drafts stay pending_approval; risk findings block approval.",
       "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",

@@ -157,7 +157,7 @@ reuse Nous Research's registered client credentials.
   no new dependencies, no upstream code copied verbatim or executed.
 ````
 
-#### `src/integrations/hermes/SBOM-hermes.json` (md5 `b0b41935c950ce802118482e1ceaca5f`, 6629 bytes, verbatim)
+#### `src/integrations/hermes/SBOM-hermes.json` (md5 `b34284c83bd3bdab253994b8b127dc54`, 6734 bytes, verbatim)
 
 ````json
 {
@@ -186,9 +186,10 @@ reuse Nous Research's registered client credentials.
       "modifications": "Core fusion 2026-12-19: in-memory BoundedMemoryStore (second memory truth, no Space) DELETED; module is now the memory kernel's bounded curated layer (scan/bounds/delimiter/frozen snapshot), persistence only via kernel.store/recall under hermes:curated: keys, space_id required fail-closed (B-11), global=within-Space. Content scan advisory in account-memory write/patch responses, default on, fail-open; chat recall injection renders through bound_curated_texts.",
       "wired_into": [
         "src/gateway/account_memory.py",
-        "src/ai/jarvis.py"
+        "src/ai/jarvis.py",
+        "src/gateway/workbench.py"
       ],
-      "wiring_status": "wired default-on: (1) account-memory advisory scan; (2) chat recall injection bounded rendering + kernel curated render for the bot Space; curated add/patch/remove are kernel-layer APIs for authorised runtime callers (no new user tool/UI writer yet)",
+      "wiring_status": "wired default-on: (1) account-memory advisory scan; (2) chat recall injection bounded rendering + kernel curated render for the bot Space; curated add/patch/remove are kernel-layer APIs for authorised runtime callers (no new user tool/UI writer yet) + curated-memory API/UI (batch2)",
       "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
       "notice_file": null,
       "port_type": "behaviour port (re-implemented for Jarvis; no upstream code copied verbatim)"
@@ -206,7 +207,8 @@ reuse Nous Research's registered client credentials.
       "wired_into": [
         "src/gateway/skill_packages.py",
         "src/gateway/skill_draft_chain.py",
-        "src/gateway/skills.py"
+        "src/gateway/skills.py",
+        "src/gateway/workbench.py"
       ],
       "wiring_status": "wired default-on: (1) skill install preview risk scan in skill_packages.py (advisory, fail-open); (2) skill-draft chain validation parse+scan in skill_draft_chain.py (JARVIS_SKILL_DRAFT_CHAIN_ENABLED default on, module fault fail-open); (3) POST /learn/drafts frontmatter parse in skills.py. Drafts stay pending_approval; risk findings block approval.",
       "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
@@ -518,7 +520,7 @@ SOFTWARE.
 ## OpenMausBot (milind-soni/OpenMausBot)
 移植包：`src/integrations/openmausbot/`
 
-#### `src/integrations/openmausbot/THIRD_PARTY_NOTICES.md` (md5 `7d4c80fb3780baff8166c2c798967c15`, 6032 bytes, verbatim)
+#### `src/integrations/openmausbot/THIRD_PARTY_NOTICES.md` (md5 `6b8bcd42659a2479d4f852dcf6df2c82`, 6357 bytes, verbatim)
 
 ````markdown
 # Third-party notices — OpenMausBot ports (F line)
@@ -632,9 +634,16 @@ in this package.
   forever) so an admin grant becomes visible in the tray; route key
   includes gateway base URL + token fingerprint.
 - No new dependencies; enterprise/ still never read or copied.
+
+## Core fusion batch 2 (2026-12-19)
+- activity.py: code-level rewrite of
+  packages/phone-protocol/src/activity.ts + server/activity.ts
+  label derivation @ a6a2b8b (ActivityRow/ActivityOutcome),
+  wired into workbench bots list + activity endpoint + frontend.
+  enterprise/ still never read or copied; no new dependencies.
 ````
 
-#### `src/integrations/openmausbot/SBOM-openmausbot.json` (md5 `4129b1d4d6f109177ab5179f12932032`, 4423 bytes, verbatim)
+#### `src/integrations/openmausbot/SBOM-openmausbot.json` (md5 `30b363f32fd6c89bc255e6fe088d434b`, 5466 bytes, verbatim)
 
 ````json
 {
@@ -692,6 +701,25 @@ in this package.
         "src/desktop/tray_state.py"
       ],
       "wiring_status": "wired: tray approvals polling latch keyed by gateway+token (flag default on)"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (default on; no flag)",
+      "jarvis_path": "src/integrations/openmausbot/activity.py",
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/openmausbot/LICENSE.txt (verbatim upstream LICENSE)",
+      "notice_file": "src/integrations/openmausbot/NOTICE.txt (verbatim upstream NOTICE)",
+      "modifications": "ActivityRow/ActivityOutcome format and tool-label derivation transplanted; rows built only from real avatar-engine events, Space filtering in caller. enterprise/ never read.",
+      "port_type": "code-level rewrite TypeScript->Python (upstream format/semantics; no TS text copied verbatim)",
+      "upstream_paths": [
+        "packages/phone-protocol/src/activity.ts",
+        "server/activity.ts"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/gateway/workbench.py"
+      ],
+      "wiring_status": "wired: GET /v1/workbench/bots activity injection + GET /v1/workbench/bots/{id}/activity (default on)"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",
@@ -1085,7 +1113,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `df014f4ab8d6e56d0b6a1e7f5b3f8f3a`, 4019 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `a57c890c321e2b64f9668ea267f18722`, 4659 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -1168,9 +1196,19 @@ SOFTWARE.
   blocked or paused, and the approval todo authorizes no sensitive
   or reserved action. The former a2a read-only budget view was
   deleted. License/NOTICE unchanged; no new dependencies.
+- Core-fusion batch2 B (2026-12-19): budget_policy is now the single
+  budget evaluator for all surfaces (workbench soft limits with
+  blocks_work=False, employee limits, src/cost/*, a2a monthly caps);
+  duplicate threshold判定 in those modules deleted, adapters only.
+  Jarvis adaptations added: billed_micro_usd metric (sub-cent float
+  USD), evaluate_usd_budget/evaluation_view helpers. Upstream shapes
+  and validator bounds for upstream metrics unchanged. Usage ledger
+  gained space_id/legacy_registered_at with migration/backup/
+  reconcile/rollback and global_legacy claim window. No new
+  dependencies; license/NOTICE unchanged.
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `bfcbf4ce0ae8ebf479565d774ddd1f99`, 3697 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `8c5a7019501f9355d3f4cfb1c2d4ef90`, 4091 bytes, verbatim)
 
 ````json
 {
@@ -1181,7 +1219,7 @@ SOFTWARE.
       "jarvis_path": "src/integrations/paperclip/budget_policy.py",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
-      "modifications": "Behaviour re-implemented in Python (no verbatim copy, no upstream code executed); scopes company/agent/project adapted to Jarvis space/agent/department keyed by immutable IDs, every policy/evaluation/incident carries space_id (upstream companyId); core-fusion B single soft-budget evaluator: advanced_config.budget_status adapter + config_consumption true soft alert and approval todo, hard_stop_enabled always False in Jarvis wiring (Hughes: no hard budget cap, soft reminder only, never blocks/pauses); unpriced usage surfaced as soft warning; BudgetMetric.TOKENS Jarvis adaptation; former a2a read-only view deleted; no DB schema, routes, UI, adapters, or Cloud paths taken.",
+      "modifications": "Behaviour re-implemented in Python (no verbatim copy, no upstream code executed); scopes company/agent/project adapted to Jarvis space/agent/department keyed by immutable IDs, every policy/evaluation/incident carries space_id (upstream companyId); core-fusion B single soft-budget evaluator: advanced_config.budget_status adapter + config_consumption true soft alert and approval todo, hard_stop_enabled always False in Jarvis wiring (Hughes: no hard budget cap, soft reminder only, never blocks/pauses); unpriced usage surfaced as soft warning; BudgetMetric.TOKENS Jarvis adaptation; former a2a read-only view deleted; no DB schema, routes, UI, adapters, or Cloud paths taken. Core-fusion batch2 B: single budget evaluator for all surfaces (employee/cost/a2a-cap adapters, duplicate判定 deleted); billed_micro_usd metric and evaluate_usd_budget/evaluation_view Jarvis adaptations; soft surface blocks_work=False, user-set limits caller-owned hard execution.",
       "notice_file": null,
       "port_type": "behaviour port (re-implemented for Jarvis; no upstream code copied verbatim)",
       "upstream_paths": [
@@ -1192,9 +1230,13 @@ SOFTWARE.
       "vendored_or_third_party": [],
       "wired_into": [
         "src/workbench/advanced_config.py",
-        "src/gateway/config_consumption.py"
+        "src/gateway/config_consumption.py",
+        "src/ai/budget.py",
+        "src/cost/cost_manager.py",
+        "src/cost/cost_tracker.py",
+        "src/gateway/a2a.py"
       ],
-      "wiring_status": "wired default on: single soft-budget evaluation engine, true alert + approval trigger (never hard-stops)"
+      "wiring_status": "wired default on: single budget evaluation engine for soft/employee/cost/cap surfaces"
     },
     {
       "dependencies_introduced": [],
@@ -1261,7 +1303,7 @@ SOFTWARE.
 ## Rakazo
 移植包：`src/integrations/rakazo/`
 
-#### `src/integrations/rakazo/THIRD_PARTY_NOTICES.md` (md5 `a2ed13799460e0251c3410c3edbb9833`, 5975 bytes, verbatim)
+#### `src/integrations/rakazo/THIRD_PARTY_NOTICES.md` (md5 `f3d11b25803f49f4b13b147403d7cfbb`, 6540 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Rakazo design ports (F line)
@@ -1378,9 +1420,21 @@ section 4(d) so it travels with any future redistribution.
   pure arithmetic behind account auth, bounded inputs, no state.
   Frontend does not consume it yet (F-line governance in flight),
   so default ON makes the backend contract live, not a UI change.
+
+## Core fusion batch 2 (2026-12-19)
+- message_pages.py: code-level rewrite of
+  apps/api/src/threads/thread-message-pages.ts @ 1cf4ae3
+  (loadMessagePage cursor/around, ThreadMessagePage format),
+  wired into GET /v1/chat/history + frontend loadHistory.
+- computer_status.py: code-level rewrite of
+  apps/api/src/computers/computer-status.ts @ 1cf4ae3
+  (toComputerStatus), wired into
+  GET /v1/desktop-control/bots/{id}/computer + frontend panel.
+- layout_ratios frontend now consumes GET layout-config.
+- No new dependencies; LICENSE.txt / NOTICE.txt unchanged.
 ````
 
-#### `src/integrations/rakazo/SBOM-rakazo.json` (md5 `f055aeaca39846124338c1dd66febd0c`, 4238 bytes, verbatim)
+#### `src/integrations/rakazo/SBOM-rakazo.json` (md5 `0c868a6a03816d0c60343b19a6db8467`, 6348 bytes, verbatim)
 
 ````json
 {
@@ -1403,7 +1457,7 @@ section 4(d) so it travels with any future redistribution.
       "wired_into": [
         "src/gateway/workbench.py"
       ],
-      "wiring_status": "wired: GET /v1/workbench/layout-config read-only (flag default on; frontend not yet consuming)"
+      "wiring_status": "wired: GET /v1/workbench/layout-config read-only (flag default on; frontend consumes layout in ui2-clean/index.html)"
     },
     {
       "dependencies_introduced": [],
@@ -1443,6 +1497,42 @@ section 4(d) so it travels with any future redistribution.
         "src/gateway/company_space_api.py"
       ],
       "wiring_status": "wired: POST /v1/companies/{company_id}/allowed-domains/validate and member-email/check via email_policy.py (flag default on, advisory, fail-open)"
+    },
+    {
+      "dependencies_introduced": [],
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
+      "notice_file": "src/integrations/rakazo/NOTICE.txt (verbatim upstream NOTICE)",
+      "port_type": "code-level rewrite TypeScript->Python (upstream format/semantics; no TS text copied verbatim)",
+      "vendored_or_third_party": [],
+      "feature_flag": "none (default on; no flag)",
+      "jarvis_path": "src/integrations/rakazo/message_pages.py",
+      "modifications": "loadMessagePage cursor/around semantics transplanted in upstream ThreadMessagePage format; Jarvis Space/owner gate applied by caller, peer-run filtering has no Jarvis equivalent and is not faked.",
+      "upstream_paths": [
+        "apps/api/src/threads/thread-message-pages.ts"
+      ],
+      "wired_into": [
+        "src/ai/conversation_store.py"
+      ],
+      "wiring_status": "wired: GET /v1/chat/history page_size/before/around_seq cursor page (default on), frontend loadHistory consumes olderCursor"
+    },
+    {
+      "dependencies_introduced": [],
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
+      "notice_file": "src/integrations/rakazo/NOTICE.txt (verbatim upstream NOTICE)",
+      "port_type": "code-level rewrite TypeScript->Python (upstream format/semantics; no TS text copied verbatim)",
+      "vendored_or_third_party": [],
+      "feature_flag": "none (default on; no flag)",
+      "jarvis_path": "src/integrations/rakazo/computer_status.py",
+      "modifications": "toComputerStatus state normalisation/takeover-privacy transplanted in upstream ComputerStatus format; computer row derived from real desktop/browser/terminal state, no lease fabricated.",
+      "upstream_paths": [
+        "apps/api/src/computers/computer-status.ts"
+      ],
+      "wired_into": [
+        "src/gateway/desktop_control.py"
+      ],
+      "wiring_status": "wired: GET /v1/desktop-control/bots/{id}/computer status (default on), frontend computer panel consumes it"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",
@@ -1674,13 +1764,3 @@ Nous Research, used under the MIT License:
   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
   SOFTWARE.
 ````
-
-## Core fusion batch 2 shard A (2026-12-19)
-- rakazo/message_pages.py + rakazo/computer_status.py: code-level
-  rewrites of Rakazo thread-message-pages.ts / computer-status.ts
-  @ 1cf4ae3 (Apache-2.0), upstream format, wired default-on.
-- openmausbot/activity.py: code-level rewrite of OpenMausBot
-  activity.ts (phone-protocol + server label derivation) @ a6a2b8b
-  (Apache-2.0), enterprise/ never read, wired default-on.
-- Hermes curated-memory authorised write API + UI; layout_ratios
-  frontend consumption. No new dependencies.

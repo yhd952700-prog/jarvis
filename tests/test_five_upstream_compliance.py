@@ -63,7 +63,7 @@ def test_family_registrations_complete():
 
 
 def test_hermes_skill_draft_live_paths_registered():
-    """审计小项：skill_draft 真活路径三条全登记（不只安装预览）。"""
+    """审计小项：skill_draft 真活路径全登记（不只安装预览）。"""
     data = _family_sbom("hermes")
     module = next(m for m in data["modules"]
                   if m["jarvis_path"].endswith("skill_draft.py"))
@@ -71,6 +71,7 @@ def test_hermes_skill_draft_live_paths_registered():
         "src/gateway/skill_packages.py",
         "src/gateway/skill_draft_chain.py",
         "src/gateway/skills.py",
+        "src/gateway/workbench.py",
     ]
     assert "JARVIS_SKILL_DRAFT_CHAIN_ENABLED" in module["wiring_status"]
 
