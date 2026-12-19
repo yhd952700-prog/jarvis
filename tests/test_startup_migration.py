@@ -77,7 +77,7 @@ def test_product_startup_migrates_old_form_to_head(old_data_dir):
     assert outcome.action == "migrated"
     assert outcome.from_revision == "006"
     db = old_data_dir / "jarvis_ai_os.db"
-    assert sm.revision_of(db) == outcome.to_revision == "007"
+    assert sm.revision_of(db) == outcome.to_revision == "008"
     assert sm.integrity_ok(db)
     con = sqlite3.connect(str(db))
     assert con.execute(

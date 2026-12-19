@@ -13,6 +13,7 @@ admin_scope into tray approvals polling (all default ON; explicit
 off disables, garbage never enables admin_scope).
 """
 
+from .activity import ActivityRow, describe_tool, employee_activity
 from .adaptive_poll import (
     AdaptiveScheduler,
     OpenMausBotAdaptivePollDisabled,
@@ -44,6 +45,9 @@ from .creation_draft import (
 )
 
 __all__ = [
+    "ActivityRow",
+    "describe_tool",
+    "employee_activity",
     "AdaptiveScheduler",
     "OpenMausBotAdaptivePollDisabled",
     "adaptive_poll_enabled",

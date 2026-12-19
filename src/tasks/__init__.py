@@ -4,7 +4,7 @@
 `src/tasks/local_scheduler.py` 负责（SQLite 状态 + 审计事件）；
 系统周期作业本体在 `src/tasks/system_jobs.py`。taskiq 代码保留作
 `JARVIS_TASKIQ_LEGACY=1` 回退投递与存量行排空，第二步（浸泡后）删。
-事件广播由 `src/distribution/msg_bus.py` 负责，不与队列互换。
+事件广播由 `src/kernels/event`（唯一 Event Bus） 负责，不与队列互换。
 
 入口：
 

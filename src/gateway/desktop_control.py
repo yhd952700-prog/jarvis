@@ -244,17 +244,55 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
 
     @router.get("/bots/{bot_key}/computer")
     def bot_computer(bot_key: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
-        """per-bot 电脑汇总：桌面会话 + 真浏览器状态 + 终端诚实态。"""
-        _require_owner(viewer)
+        """per-bot 电脑汇总：Rakazo ComputerStatus + 会话/浏览器/终端真态。
+
+        status 是上游格式（integrations.rakazo.computer_status）：
+        无活跃桌面会话且浏览器未启动时 state=stopped、
+        screenAvailable=False，不编造画面；busyBotName 只在真有
+        活跃会话持有电脑时给出；takeoverRequested 只呈现真等待
+        审批态（pending_approval_id），不代答审批。
+        """
+        owner = _require_owner(viewer)
         sessions = [s for s in _svc().list_sessions()
                     if s.get("bot_key") == bot_key or s.get("actor") == bot_key]
+        browser = _browser_state(bot_key)
+        terminal = _term().state(bot_key)
+        active = [s for s in sessions if s.get("status") != "closed"]
+        waiting = [s for s in active if s.get("pending_approval_id")]
+        from src.integrations.rakazo.computer_status import (
+            to_computer_status)
+        if active:
+            sess = active[0]
+            computer = {
+                "id": sess.get("session_id"), "kind": "local",
+                "state": "suspended" if sess.get("paused") else "running",
+                "scope": "bot",
+                "controlHolder": "user" if sess.get("holder") else "bot",
+                "controlBotId": bot_key, "homeRevision": None,
+                "terminalAvailable": bool(terminal.get("connected")),
+            }
+            work = {"busyBotName": bot_key if not sess.get("paused")
+                    else None,
+                    "takeoverRequested": bool(waiting),
+                    "takeoverUserId": owner if waiting else None}
+        elif browser.get("started"):
+            computer = {"kind": "browser", "state": "running",
+                        "scope": "bot", "controlHolder": "bot",
+                        "controlBotId": bot_key, "homeRevision": None,
+                        "terminalAvailable": bool(terminal.get("connected"))}
+            work = {"busyBotName": bot_key, "takeoverRequested": False}
+        else:
+            computer = None
+            work = {"busyBotName": None, "takeoverRequested": False}
         return {
             "bot_key": bot_key,
+            "status": to_computer_status(bot_key, computer, work=work,
+                                         viewer_id=owner),
             "desktop_sessions": sessions,
-            "browser": _browser_state(bot_key),
+            "browser": browser,
             # per-bot 终端真面：flag 默认关时 connected=False 明示未接通；
             # 启用后 connected=True 且每命令仍须逐条审批（见 terminal.py）。
-            "terminal": _term().state(bot_key),
+            "terminal": terminal,
         }
 
     @router.get("/bots/{bot_key}/browser")

@@ -15,6 +15,9 @@
   `python3 ui2-clean/sync-workbench.py` 同步；**禁手改
   `ui2-workbench/index.html`**。`--check` 只查双入口 md5 漂移
   （漂移非零退出），同步前复用 build-candidate 地基不变量校验。
+- `hermes.inline.js` — Hermes Agent（MIT，见 NOTICE.md）前端成熟逻辑
+  移植模块源（fuzzy 搜索/重连退避/markdown 纯函数/IME 守卫），
+  逐字内联进 index.html（foundation 之后），构建校验防漂移。
 - `foundation.inline.js` — JarvisClean 地基源，逐字内联进 index.html
   首个 script；改地基先改此文件再同步内联（构建校验防漂移）。
 - `build-candidate.py` — 构建单文件候选（注入 standalone 标记，

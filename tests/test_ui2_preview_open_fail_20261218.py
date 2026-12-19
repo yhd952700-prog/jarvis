@@ -102,7 +102,9 @@ def test_p0_migration_backup_idempotent_no_delete():
 
 def test_p0_kind_whitelist_preserves_legacy():
     # 等强重定向:现行 KIND 白名单只认已知 kind 走卡片渲染,未知/
-    # 旧 kind 落回普通气泡且原文 esc(m.text) 保留,不丢消息。
+    # 旧 kind 落回普通气泡不丢消息。Hermes 移植后 Bot 气泡走
+    # mdHTML(转义优先,原始 HTML 不放行),kind 卡与用户气泡仍
+    # esc(m.text) 原文保留。
     assert "const KIND={task:" in INDEX
     assert 'approval:["审批请求","kind-approval"]' in INDEX
     # 聊天渲染已迁 React island：kind 白名单经 kindLabels 传入，未知 kind 落气泡

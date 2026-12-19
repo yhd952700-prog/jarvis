@@ -22,6 +22,7 @@ export interface IslandEmployee {
 }
 export interface IslandMessage {
   from: string; text: string; time?: string; kind?: string; decided?: string;
+  dir?: string;
 }
 export interface IslandApproval {
   requestId: string; title: string; detail: string; reserved: boolean;
@@ -105,10 +106,26 @@ function Roster({ snap, bridge }: { snap: RosterSnapshot; bridge: Bridge }) {
   );
 }
 
+// Safe inline markdown subset (Hermes mdHTML semantics, structured React
+// nodes instead of an HTML-string channel): **bold**, `code`, [text](https://…).
+function inlineMd(text: string, keyBase: string): React.ReactNode[] {
+  const out: React.ReactNode[] = [];
+  const re = /\*\*([^*]+)\*\*|`([^`]+)`|\[([^\]]+)\]\((https?:[^)\s]+)\)/g;
+  let last = 0, m: RegExpExecArray | null, i = 0;
+  while ((m = re.exec(text))) {
+    if (m.index > last) out.push(text.slice(last, m.index));
+    if (m[1] !== undefined) out.push(<b key={keyBase + i++}>{m[1]}</b>);
+    else if (m[2] !== undefined) out.push(<code key={keyBase + i++}>{m[2]}</code>);
+    else out.push(<a key={keyBase + i++} href={m[4]} target="_blank" rel="noreferrer">{m[3]}</a>);
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
 function MessageBody({ text }: { text: string }) {
   const blocks = splitMarkdownBlocks(text);
-  if (!blocks || blocks.length <= 1) return <>{text}</>;
-  return <>{blocks.map((b, i) => <span key={i} className="jc-stream-block">{b}</span>)}</>;
+  if (!blocks || blocks.length <= 1) return <>{inlineMd(text, "m")}</>;
+  return <>{blocks.map((b, i) => <span key={i} className="jc-stream-block">{inlineMd(b, "b" + i)}</span>)}</>;
 }
 
 function Chat({ snap, bridge }: { snap: ChatSnapshot; bridge: Bridge }) {
@@ -157,7 +174,7 @@ function Chat({ snap, bridge }: { snap: ChatSnapshot; bridge: Bridge }) {
         const tail = !(next && !next.kind && next.from === m.from);
         const time = tail ? <time>{m.time ?? ""}</time> : null;
         if (m.from === "me")
-          return <div className={"msg me" + (cont ? " cont" : "")} key={i}><div><div className="bub"><MessageBody text={m.text} /></div>{time}</div></div>;
+          return <div className={"msg me" + (cont ? " cont" : "")} key={i}><div><div className="bub" dir={m.dir}><MessageBody text={m.text} /></div>{time}</div></div>;
         return (
           <div className={"msg" + (cont ? " cont" : "")} key={i}>
             {cont ? <div className="mav-sp" /> : (
@@ -167,7 +184,7 @@ function Chat({ snap, bridge }: { snap: ChatSnapshot; bridge: Bridge }) {
             )}
             <div>
               {!cont && <div className="who"><b>{e?.name ?? "AI 员工"}</b>{e ? " · " + e.role : ""}</div>}
-              <div className="bub"><MessageBody text={m.text} /></div>
+              <div className="bub" dir={m.dir}><MessageBody text={m.text} /></div>
               {time}
             </div>
           </div>

@@ -35,7 +35,8 @@ import threading
 import time
 from typing import Any, Dict, List, Optional, Sequence
 
-from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, UploadFile
+from fastapi import (APIRouter, Depends, File, Header, HTTPException, Query,
+                     Request, UploadFile)
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -180,6 +181,10 @@ class BotCreationDraftRequest(BaseModel):
     advanced: Optional[Dict[str, Any]] = None
     company_id: Optional[str] = Field(default=None, max_length=128)
     space_id: Optional[str] = Field(default=None, max_length=128)
+    # 暂存分仓（确认时才应用）：skills 经技能审批链待审落库，
+    # routines 经 routines 真后端建（绑定新 Bot 与其 Space）。
+    skills: Optional[List[Any]] = None
+    routines: Optional[List[Any]] = None
 
 
 class BotCreationDraftPatchRequest(BaseModel):
@@ -188,8 +193,9 @@ class BotCreationDraftPatchRequest(BaseModel):
     extra=forbid：owner/company_id/space_id 等不在模型里的键一律
     422，草稿归属与 Space 在创建时定死、patch 改不了。consent 两键
     与 profile 分离暂存；memory 按上游 path->text 暂存、确认时
-    写入 Bot 记忆（失败回滚删 Bot）；autoApprove/routines/skills 暂存
-    明确拒绝（确认路径无法真实应用，绝不静默丢失）。
+    写入 Bot 记忆（失败回滚删 Bot）；skills/routines 暂存确认时
+    真应用（skills 待审不生效、routines 绑定新 Bot/Space），
+    autoApprove 与审批/Space 绕过键明确拒绝。
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -254,6 +260,19 @@ class BotArchiveRequest(BaseModel):
 
 class BotMemoryWriteRequest(BaseModel):
     text: str = Field(min_length=1, max_length=8000)
+
+
+class CuratedMemoryWriteRequest(BaseModel):
+    content: str = Field(min_length=1, max_length=4000)
+
+
+class CuratedMemoryPatchRequest(BaseModel):
+    old_text: str = Field(min_length=1, max_length=4000)
+    content: str = Field(min_length=1, max_length=4000)
+
+
+class CuratedMemoryRemoveRequest(BaseModel):
+    old_text: str = Field(min_length=1, max_length=4000)
 
 
 class GroupCreateRequest(BaseModel):
@@ -753,12 +772,18 @@ def list_bots(
         # 等 SSE 到达才纠正。无事件存量员工仍 offline（诚实态）。
         try:
             from ..avatar_state_adapters import get_avatar_engine
+            from ..integrations.openmausbot.activity import (
+                employee_activity)
 
             snap = get_avatar_engine().snapshot(str(bot["id"]))
-            bot["status"] = (
-                snap.state.value if snap.last_event_id else "offline")
+            # OpenMaus activity core: status and activity derive from
+            # the same real-event snapshot (single authority).
+            bot["activity"] = employee_activity(str(bot["id"]), snap)
+            bot["status"] = bot["activity"]["state"]
         except Exception:  # noqa: BLE001 - 状态读失败不拖垮列表
             bot["status"] = "offline"
+            bot["activity"] = {"botId": str(bot["id"]),
+                               "state": "offline", "rows": []}
     # ① Bot 列表即导航：每行带最后一条消息预览（Grok 左栏的 snippet）。
     # 预览是"调用者本人与该 Bot 的最后一条消息"，会话键与聊天口径一致
     # （jarvis-{principal}-workbench-{bot_id}，含旧键回落）；历史库读
@@ -962,11 +987,171 @@ def _creation_draft_view(entry: Dict[str, Any]) -> Dict[str, Any]:
             f"jarvis-family-{draft.avatar_id}" if draft.avatar_id else None
         ),
         "advanced": dict(draft.advanced),
+        "staged_skills": [str(s.get("name") or "")
+                          for s in draft.template.get("skills") or []],
+        "staged_routines": [str(r.get("name") or "")
+                            for r in draft.template.get("routines") or []],
         "company_id": entry.get("company_id") or "",
         "space_id": entry.get("space_id") or "",
         "employee_id": draft.employee_id,
         "expires_at": entry["expires_at"],
     }
+
+
+def _staged_422(message: str) -> HTTPException:
+    return HTTPException(
+        status_code=422,
+        detail={"code": "invalid_creation_draft", "message": message})
+
+
+def _normalize_staged_skills(skills: Any) -> List[Dict[str, Any]]:
+    """Patch/create 时语义校验暂存技能（结构校验在 creation_draft）：
+    SKILL.md 格式经 Hermes 唯一解析器，slug 以 frontmatter 为准。"""
+    from src.integrations.hermes.skill_draft import parse_skill_markdown
+    from src.integrations.openmausbot.creation_draft import (
+        _SKILL_KEYS, _reject_secrets)
+
+    if not isinstance(skills, list):
+        raise _staged_422("skills must be a list")
+    normalized: List[Dict[str, Any]] = []
+    for entry in skills:
+        if not isinstance(entry, dict):
+            raise _staged_422("each staged skill must be an object")
+        # 白名单/密钥先于规范化：绕过键绝不被静默吞掉。
+        if set(entry) - _SKILL_KEYS:
+            raise _staged_422(
+                "staged skill keys not allowed: "
+                f"{sorted(set(entry) - _SKILL_KEYS)!r}")
+        try:
+            _reject_secrets(entry, "skills")
+        except ValueError as exc:
+            raise _staged_422(str(exc)) from exc
+        try:
+            slug, description, _body = parse_skill_markdown(
+                str(entry.get("content") or ""))
+        except ValueError as exc:
+            raise _staged_422(f"staged skill format invalid: {exc}") from exc
+        item = dict(entry)
+        item["slug"] = slug
+        if not str(item.get("description") or "").strip():
+            item["description"] = description
+        normalized.append(item)
+    return normalized
+
+
+def _normalize_staged_routines(routines: Any) -> List[Dict[str, Any]]:
+    """Patch/create 时语义校验暂存例程：复用 routines 真后端的
+    请求模型与校验器（trigger/action/cron/时区/窗口/计划/触发
+    配置/费用周期），与 POST /v1/routines 同一口径，不另写一套。
+    Space/agent/owner/secret 不在此接受（creation_draft 白名单
+    拒绝），确认时强制新 Bot、其 Space 与服务端生成密钥。"""
+    from pydantic import ValidationError
+
+    from src.tasks.natural_schedule import parse_natural_schedule
+    from src.tasks.routines import (
+        ACTION_AGENT_GOAL, ACTION_CHAT_MESSAGE, ACTION_CREATE_PLAN,
+        ACTION_WEB_RESEARCH, ALLOWED_ACTIONS, ALLOWED_TRIGGERS,
+        COST_PERIODS, TRIGGER_CALENDAR, TRIGGER_EMAIL, TRIGGER_SCHEDULE,
+        CronSchedule, RoutineError, resolve_timezone, validate_plan_steps,
+        validate_trigger_config, validate_window,
+    )
+    from src.integrations.openmausbot.creation_draft import (
+        _ROUTINE_KEYS, _reject_secrets)
+
+    from .routines import RoutineCreateRequest
+
+    if not isinstance(routines, list):
+        raise _staged_422("routines must be a list")
+    normalized: List[Dict[str, Any]] = []
+    for entry in routines:
+        if not isinstance(entry, dict):
+            raise _staged_422("each staged routine must be an object")
+        # 白名单/密钥先于请求模型：space/agent/owner/secret 键
+        # 绝不被模型静默吞掉后假装接受。
+        if set(entry) - _ROUTINE_KEYS:
+            raise _staged_422(
+                "staged routine keys not allowed: "
+                f"{sorted(set(entry) - _ROUTINE_KEYS)!r}")
+        try:
+            _reject_secrets(entry, "routines")
+        except ValueError as exc:
+            raise _staged_422(str(exc)) from exc
+        item = dict(entry)
+        enabled = item.pop("enabled", True)
+        confirm_duplicate = item.pop("confirm_duplicate", False)
+        try:
+            payload = RoutineCreateRequest(**item)
+        except ValidationError as exc:
+            raise _staged_422(f"staged routine invalid: {exc.errors()[0]['msg']}") from exc
+        trigger_type = payload.trigger_type.strip()
+        action_kind = payload.action_kind.strip()
+        if trigger_type not in ALLOWED_TRIGGERS:
+            raise _staged_422(f"没有这种触发器：{trigger_type}")
+        if action_kind not in ALLOWED_ACTIONS:
+            raise _staged_422(f"没有这种例程动作：{action_kind}")
+        schedule = (payload.schedule or "").strip()
+        schedule_text = (payload.schedule_text or "").strip()
+        if trigger_type == TRIGGER_SCHEDULE and schedule_text:
+            try:
+                schedule = parse_natural_schedule(schedule_text)["cron"]
+            except ValueError as exc:
+                raise _staged_422(str(exc)) from exc
+        cost_period = (payload.cost_period or "day").strip().lower()
+        if cost_period not in COST_PERIODS:
+            raise _staged_422("结算周期只能是 day / week / month")
+        plan_steps: List[Dict[str, Any]] = []
+        trigger_config: Dict[str, Any] = {}
+        try:
+            if trigger_type == TRIGGER_SCHEDULE:
+                CronSchedule(schedule)
+                resolve_timezone((payload.timezone or "Asia/Shanghai").strip())
+                validate_window(payload.window_start)
+                validate_window(payload.window_end)
+            if trigger_type in (TRIGGER_EMAIL, TRIGGER_CALENDAR):
+                trigger_config = validate_trigger_config(
+                    trigger_type, payload.trigger_config or {})
+            if action_kind in (ACTION_CHAT_MESSAGE, ACTION_WEB_RESEARCH,
+                               ACTION_AGENT_GOAL) and not (
+                    payload.action_text or "").strip():
+                raise RoutineError(422, "empty_action",
+                                   "例程动作内容不能为空")
+            if action_kind == ACTION_CREATE_PLAN:
+                plan_steps = validate_plan_steps(payload.plan_steps)
+                if not (payload.plan_title or "").strip():
+                    raise RoutineError(422, "empty_plan_title",
+                                       "建计划的例程要先写计划标题")
+        except RoutineError as exc:
+            raise _staged_422(exc.message) from exc
+        normalized.append({
+            "name": payload.name.strip(),
+            "trigger_type": trigger_type,
+            "schedule": schedule,
+            "timezone": (payload.timezone or "Asia/Shanghai").strip(),
+            "window_start": payload.window_start,
+            "window_end": payload.window_end,
+            "auto_run": bool(payload.auto_run),
+            "enabled": bool(enabled),
+            "confirm_duplicate": bool(confirm_duplicate),
+            "cost_limit": payload.cost_limit,
+            "cost_period": cost_period,
+            "action_kind": action_kind,
+            "action_text": (payload.action_text or "").strip(),
+            "plan_title": (payload.plan_title or "").strip(),
+            "plan_goal": (payload.plan_goal or "").strip(),
+            "plan_steps": plan_steps,
+            "trigger_config": trigger_config,
+        })
+    return normalized
+
+
+def _staged_patch(skills: Any, routines: Any) -> Dict[str, Any]:
+    """把请求里的暂存分仓规范化成 patch_creation_draft 入参。"""
+    patch: Dict[str, Any] = {}
+    if skills is not None:
+        patch["skills"] = _normalize_staged_skills(skills)
+    if routines is not None:
+        patch["routines"] = _normalize_staged_routines(routines)
+    return patch
 
 
 def _prune_creation_drafts(now: float) -> None:
@@ -1008,6 +1193,7 @@ def create_bot_creation_draft(
     from ..integrations.openmausbot.creation_draft import (
         OpenMausBotCreationDraftDisabled,
         create_creation_draft,
+        patch_creation_draft,
     )
 
     sentence = (body.duty or "").strip()
@@ -1042,6 +1228,9 @@ def create_bot_creation_draft(
                 avatar_id=avatar_raw or None,
                 advanced=advanced or None,
             )
+            staged = _staged_patch(body.skills, body.routines)
+            if staged:
+                patch_creation_draft(draft, staged)
         except OpenMausBotCreationDraftDisabled as exc:
             raise _creation_draft_disabled() from exc
         except ValueError as exc:
@@ -1079,6 +1268,7 @@ def create_bot_creation_draft(
 @router.post("/bots/creation-drafts/{draft_id}/confirm", status_code=201)
 def confirm_bot_creation_draft(
     draft_id: str,
+    request: Request,
     context: AccountContext = Depends(require_write_account_principal),
     idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> Dict[str, Any]:
@@ -1088,10 +1278,54 @@ def confirm_bot_creation_draft(
     return idempotent_response(
         context.principal, idempotency_key, "POST",
         f"/v1/workbench/bots/creation-drafts/{draft_id}/confirm",
-        {}, 201, lambda: _confirm_draft_once(context, draft_id))
+        {}, 201, lambda: _confirm_draft_once(context, draft_id, request))
 
 
-def _confirm_draft_once(context: AccountContext, draft_id: str):
+
+def _rollback_staged(context: AccountContext, bot_id: str,
+                     routine_ids: List[str], skill_ids: List[str],
+                     request: Optional[Request]) -> None:
+    """确认应用失败回滚（上游 cleanup）：删已建 routines（并取消
+    待触发作业）、删新建 skill 记录、删 Bot；去重命中的既有待审
+    技能不在 skill_ids 内、不删。审批卡无删除 API：指向已删技能
+    的卡在决定漏斗 fail-closed（预登记残余风险）。"""
+    if routine_ids:
+        try:
+            from src.tasks.routines import get_routine_store
+
+            from .routines import _cancel_routine_fire
+
+            store = get_routine_store()
+            for routine_id in routine_ids:
+                if request is not None:
+                    _cancel_routine_fire(request, routine_id)
+                try:
+                    store.delete_routine(routine_id)
+                except Exception:  # noqa: BLE001 - 回滚尽力而为
+                    logger.warning("staged routine rollback failed: %s",
+                                   routine_id, exc_info=True)
+        except Exception:  # noqa: BLE001
+            logger.warning("staged routines rollback unavailable",
+                           exc_info=True)
+    if skill_ids:
+        try:
+            from .skill_store import SkillStore
+
+            store = SkillStore()
+            for skill_id in skill_ids:
+                try:
+                    store.delete(skill_id)
+                except Exception:  # noqa: BLE001
+                    logger.warning("staged skill rollback failed: %s",
+                                   skill_id, exc_info=True)
+        except Exception:  # noqa: BLE001
+            logger.warning("staged skills rollback unavailable",
+                           exc_info=True)
+    get_workbench_store().delete_bot(_principals(context), bot_id)
+
+
+def _confirm_draft_once(context: AccountContext, draft_id: str,
+                        request: Optional[Request] = None):
     from ..integrations.openmausbot.creation_draft import (
         DraftStateError,
         OpenMausBotCreationDraftDisabled,
@@ -1102,6 +1336,51 @@ def _confirm_draft_once(context: AccountContext, draft_id: str):
     created: Dict[str, Any] = {}
 
     def _employee_create(payload: Dict[str, Any]) -> Dict[str, Any]:
+        # 确认预检（建 Bot 前）：暂存技能过既有链校验（格式/重名
+        # 硬错误 422 不建 Bot；findings/D 级 blocked 照常进待审、
+        # 不建卡不可批），暂存例程同名未确认 409 不建 Bot。
+        staged_skills = list(payload.get("skills") or [])
+        staged_routines = list(payload.get("routines") or [])
+        skill_drafts: List[Dict[str, Any]] = []
+        if staged_skills:
+            from src.ai.skill_learn import classify_draft
+
+            from .skill_draft_chain import validate_draft
+            from .skill_store import SkillStore
+
+            skill_store = SkillStore()
+            for entry_skill in staged_skills:
+                draft_skill = {
+                    "name": entry_skill["name"],
+                    "description": entry_skill.get("description") or "",
+                    "content": entry_skill["content"],
+                    "slug": entry_skill.get("slug") or "",
+                    "grade": classify_draft(entry_skill["content"]),
+                }
+                verdict = validate_draft(skill_store, draft_skill)
+                if verdict["errors"]:
+                    raise HTTPException(
+                        status_code=422,
+                        detail={"code": "staged_skill_invalid",
+                                "message": "；".join(verdict["errors"])})
+                skill_drafts.append(draft_skill)
+        routine_store = None
+        if staged_routines:
+            from src.tasks.routines import get_routine_store
+
+            routine_store = get_routine_store()
+            for entry_routine in staged_routines:
+                if entry_routine.get("confirm_duplicate"):
+                    continue
+                if routine_store.find_routines_by_name(
+                        entry_routine["name"], context.principal):
+                    raise HTTPException(
+                        status_code=409,
+                        detail={"code": "duplicate_routine_name",
+                                "message": "已有同名例程，暂存时带 "
+                                           "confirm_duplicate=true 才建第二条",
+                                "existing_routine_name":
+                                    entry_routine["name"]})
         advanced_config: Optional[Dict[str, Any]] = None
         security: Dict[str, Any] = {}
         if payload.get("permission_profile_id"):
@@ -1129,23 +1408,151 @@ def _confirm_draft_once(context: AccountContext, draft_id: str):
                 space_id=entry.get("space_id") or None,
             ),
         )
-        # 上游 createConfiguredBot: memory 是独立 store，确认时逐条
-        # 写入；任一失败回滚删 Bot（不留半成品），草稿回未确认可重试。
+        # 上游 createConfiguredBot cleanup 语义：memory/skills/
+        # routines 是独立 store，确认时逐项应用；任一失败回滚删
+        # Bot + 已建 routines + 新建 skill 记录（不留半成品），
+        # 草稿回未确认可重试。应用顺序 memory -> routines ->
+        # skills（技能审批卡无删除 API，放最后缩小孤儿面）。
         bot = result["bot"]
+        bot_id = str(bot["id"])
+        bot_space = str(bot.get("space_id") or "") or None
+        created_routine_ids: List[str] = []
+        created_skill_ids: List[str] = []
+        applied_routines: List[Dict[str, Any]] = []
+        applied_skills: List[Dict[str, Any]] = []
+        apply_stage = "memory"
         try:
             for path, text in sorted((payload.get("memory") or {}).items()):
                 record_entry_for_owner(
                     context.principal, str(text), source=BOT_SOURCE,
-                    tags=[bot_tag(str(bot["id"])), "draft-memory", str(path)],
+                    tags=[bot_tag(bot_id), "draft-memory", str(path)],
                     space_id=str(bot.get("space_id") or ""))
+            apply_stage = "routines"
+            if staged_routines:
+                from src.tasks.routines import (
+                    TRIGGER_SCHEDULE, TRIGGER_WEBHOOK,
+                    generate_webhook_secret,
+                )
+
+                from .routines import (
+                    _cancel_routine_fire, _sync_routine_fire,
+                    _validated_space_id,
+                )
+
+                # Space 层：例程归属强制 = Bot 的 Space（成员校验
+                # 与 POST /v1/routines 同一函数），暂存带不了
+                # space/agent/owner，跨 Space 建例程无入口。
+                routine_space = _validated_space_id(
+                    bot_space, context.principal)
+                for entry_routine in staged_routines:
+                    secret = (generate_webhook_secret()
+                              if entry_routine["trigger_type"]
+                              == TRIGGER_WEBHOOK else "")
+                    routine = routine_store.create_routine(
+                        name=entry_routine["name"],
+                        owner_account_id=context.principal,
+                        created_by=context.principal,
+                        trigger_type=entry_routine["trigger_type"],
+                        schedule=entry_routine.get("schedule") or "",
+                        timezone_name=entry_routine.get("timezone")
+                        or "Asia/Shanghai",
+                        action_kind=entry_routine["action_kind"],
+                        action_text=entry_routine.get("action_text") or "",
+                        plan_title=entry_routine.get("plan_title") or "",
+                        plan_goal=entry_routine.get("plan_goal") or "",
+                        plan_steps=entry_routine.get("plan_steps") or [],
+                        webhook_secret=secret,
+                        source="bot_creation_draft",
+                        agent_bot=bot_id,
+                        trigger_config=entry_routine.get("trigger_config")
+                        or {},
+                        window_start=entry_routine.get("window_start")
+                        or "08:00",
+                        window_end=entry_routine.get("window_end") or "22:00",
+                        auto_run=bool(entry_routine.get("auto_run", True)),
+                        cost_limit=entry_routine.get("cost_limit"),
+                        cost_period=entry_routine.get("cost_period") or "day",
+                        space_id=routine_space,
+                    )
+                    created_routine_ids.append(str(routine["routine_id"]))
+                    if entry_routine.get("enabled", True):
+                        if (request is not None
+                                and entry_routine["trigger_type"]
+                                == TRIGGER_SCHEDULE):
+                            # 与 B-10 调度宿主收敛：经既有同步入口排
+                            # 触发作业（无托管时启动播种补排）。
+                            _sync_routine_fire(request, routine)
+                    else:
+                        routine = routine_store.update_routine(
+                            str(routine["routine_id"]), enabled=0)
+                    view_routine = {
+                        "routine_id": str(routine["routine_id"]),
+                        "name": routine.get("name"),
+                        "enabled": bool(routine.get("enabled")),
+                        "space_id": routine.get("space_id"),
+                        "agent_bot": routine.get("agent_bot"),
+                    }
+                    if secret:
+                        # webhook 密钥只在创建时回一次（同 routines 端点）。
+                        view_routine["webhook_secret"] = secret
+                        view_routine["webhook_url"] = (
+                            f"/v1/routines/{routine['routine_id']}/webhook")
+                    applied_routines.append(view_routine)
+            apply_stage = "skills"
+            if skill_drafts:
+                from .skill_draft_chain import submit_chain_draft
+                from .skill_store import SkillStore
+
+                skill_store = SkillStore()
+                pre_existing = {
+                    str(r.get("id")) for r in skill_store.list_records()}
+                for draft_skill in skill_drafts:
+                    # 审批层：经既有技能链落库（校验->待审
+                    # enabled=False->审批卡；blocked 不建卡）。
+                    # 草稿确认绝不等于技能批准。
+                    record = submit_chain_draft(
+                        skill_store,
+                        {**draft_skill, "employee_id": bot_id},
+                        submitted_by=context.principal,
+                        owner_account_id=context.principal,
+                        extra_metadata={
+                            "bot_creation_draft_id": draft_id,
+                            "space_id": bot_space or "",
+                        },
+                    )
+                    if str(record.get("id")) not in pre_existing:
+                        created_skill_ids.append(str(record.get("id")))
+                    metadata = record.get("metadata") or {}
+                    applied_skills.append({
+                        "skill_id": str(record.get("id") or ""),
+                        "name": record.get("name"),
+                        "enabled": bool(record.get("enabled")),
+                        "validation_status": metadata.get(
+                            "validation_status"),
+                        "approval_status": metadata.get("approval_status"),
+                        "approval_id": metadata.get("approval_id") or "",
+                        "risk_findings": metadata.get("risk_findings") or [],
+                    })
+        except HTTPException:
+            _rollback_staged(context, bot_id, created_routine_ids,
+                             created_skill_ids, request)
+            raise
         except Exception as exc:
-            get_workbench_store().delete_bot(_principals(context), bot["id"])
+            _rollback_staged(context, bot_id, created_routine_ids,
+                             created_skill_ids, request)
+            code = ("draft_memory_apply_failed" if apply_stage == "memory"
+                    else "draft_staging_apply_failed")
             raise HTTPException(
                 status_code=500,
-                detail={"code": "draft_memory_apply_failed",
-                        "message": "草稿记忆写入失败，已回滚创建，可重试确认。"}) from exc
+                detail={"code": code,
+                        "message": f"草稿{apply_stage}应用失败，已回滚"
+                                   "创建，可重试确认。"}) from exc
         created.update(result)
-        return {"employee_id": str(bot["id"])}
+        if staged_routines:
+            created["staged_routines"] = applied_routines
+        if staged_skills:
+            created["staged_skills"] = applied_skills
+        return {"employee_id": bot_id}
 
     try:
         confirm_creation_draft(entry["draft"], _employee_create)
@@ -1195,8 +1602,9 @@ def patch_bot_creation_draft(
     """改未确认草稿的 profile/consent；仍不创建 Bot、不分配 id。
 
     owner 隔离（他人 404）；确认中/已确认/已丢弃 409；非法字段、
-    密钥类键、autoApprove、routines/skills 暂存一律 422
-    且草稿不变（校验先于任何 mutation）。
+    密钥类键、autoApprove、审批/Space 绕过键一律 422
+    且草稿不变（校验先于任何 mutation）。skills/routines 暂存
+    整体替换分仓，空列表清空，确认时才真应用。
     """
     from ..integrations.openmausbot.creation_draft import (
         DraftStateError,
@@ -1225,10 +1633,11 @@ def patch_bot_creation_draft(
     if body.advanced:
         patch.update(body.advanced)
     for key in ("acknowledgeLocalAuto", "acknowledgePeerScope",
-                "autoApprove", "routines", "skills", "memory"):
+                "autoApprove", "memory"):
         value = getattr(body, key)
         if value is not None:
             patch[key] = value
+    patch.update(_staged_patch(body.skills, body.routines))
     try:
         patch_creation_draft(entry["draft"], patch)
     except OpenMausBotCreationDraftDisabled as exc:
@@ -1635,6 +2044,139 @@ def bot_budget_status(
     from .config_consumption import check_budget_alert
 
     return check_budget_alert(str(bot["owner"]), bot)
+
+
+@router.get("/bots/{bot_id}/activity")
+def bot_activity(
+    bot_id: str,
+    space_id: Optional[str] = Query(default=None, max_length=128),
+    context: AccountContext = Depends(require_account_principal),
+) -> Dict[str, Any]:
+    """OpenMaus activity rows for one employee (real events only).
+
+    Space layer: the bot must be visible in the given Space context
+    (404 otherwise); rows come from the transplanted activity core.
+    """
+    bot = _visible_bot_or_404(context, bot_id, space_id)
+    from ..avatar_state_adapters import get_avatar_engine
+    from ..integrations.openmausbot.activity import employee_activity
+
+    snap = get_avatar_engine().snapshot(str(bot["id"]))
+    return employee_activity(str(bot["id"]), snap)
+
+
+def _curated_space_or_422(bot: Dict[str, Any]) -> str:
+    space = str(bot.get("space_id") or "").strip()
+    if not space:
+        raise HTTPException(status_code=422, detail={
+            "code": "curated_memory_space_required",
+            "message": "该员工未归属 Space，精选记忆 fail-closed 不写入"})
+    return space
+
+
+def _curated_view(bot_id: str, space: str, entries) -> Dict[str, Any]:
+    from ..integrations.hermes.bounded_memory import DEFAULT_CHAR_LIMITS
+
+    used = len("\n§\n".join(entries)) if entries else 0
+    return {"bot_id": bot_id, "space_id": space, "scope": "agent",
+            "entries": list(entries), "count": len(entries),
+            "used_chars": used,
+            "char_limit": DEFAULT_CHAR_LIMITS["agent"]}
+
+
+@router.get("/bots/{bot_id}/curated-memory")
+def get_curated_memory(
+    bot_id: str,
+    space_id: Optional[str] = Query(default=None, max_length=128),
+    context: AccountContext = Depends(require_account_principal),
+) -> Dict[str, Any]:
+    """Hermes curated memory (agent scope) for one employee."""
+    bot = _visible_bot_or_404(context, bot_id, space_id)
+    space = _curated_space_or_422(bot)
+    from ..integrations.hermes.bounded_memory import (
+        MemoryScope, curated_entries)
+    from ..kernels.memory import get_memory_kernel
+
+    entries = curated_entries(get_memory_kernel(), space_id=space,
+                              scope=MemoryScope.AGENT,
+                              employee_id=bot_id)
+    return _curated_view(bot_id, space, entries)
+
+
+@router.post("/bots/{bot_id}/curated-memory", status_code=201)
+def add_curated_memory(
+    bot_id: str,
+    body: CuratedMemoryWriteRequest,
+    space_id: Optional[str] = Query(default=None, max_length=128),
+    context: AccountContext = Depends(require_write_account_principal),
+) -> Dict[str, Any]:
+    """Authorised curated write: scan/bound/duplicate all reject."""
+    bot = _visible_bot_or_404(context, bot_id, space_id)
+    space = _curated_space_or_422(bot)
+    from ..integrations.hermes.bounded_memory import (
+        HermesMemoryDisabled, MemoryScope, curated_add)
+    from ..kernels.memory import get_memory_kernel
+
+    try:
+        entries = curated_add(get_memory_kernel(), space_id=space,
+                              scope=MemoryScope.AGENT, employee_id=bot_id,
+                              content=body.content)
+    except HermesMemoryDisabled as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return _curated_view(bot_id, space, entries)
+
+
+@router.patch("/bots/{bot_id}/curated-memory")
+def patch_curated_memory(
+    bot_id: str,
+    body: CuratedMemoryPatchRequest,
+    space_id: Optional[str] = Query(default=None, max_length=128),
+    context: AccountContext = Depends(require_write_account_principal),
+) -> Dict[str, Any]:
+    bot = _visible_bot_or_404(context, bot_id, space_id)
+    space = _curated_space_or_422(bot)
+    from ..integrations.hermes.bounded_memory import (
+        HermesMemoryDisabled, MemoryScope, curated_patch)
+    from ..kernels.memory import get_memory_kernel
+
+    try:
+        entries = curated_patch(get_memory_kernel(), space_id=space,
+                                scope=MemoryScope.AGENT,
+                                employee_id=bot_id,
+                                old_text=body.old_text,
+                                content=body.content)
+    except HermesMemoryDisabled as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return _curated_view(bot_id, space, entries)
+
+
+@router.delete("/bots/{bot_id}/curated-memory")
+def remove_curated_memory(
+    bot_id: str,
+    body: CuratedMemoryRemoveRequest,
+    space_id: Optional[str] = Query(default=None, max_length=128),
+    context: AccountContext = Depends(require_write_account_principal),
+) -> Dict[str, Any]:
+    bot = _visible_bot_or_404(context, bot_id, space_id)
+    space = _curated_space_or_422(bot)
+    from ..integrations.hermes.bounded_memory import (
+        HermesMemoryDisabled, MemoryScope, curated_remove)
+    from ..kernels.memory import get_memory_kernel
+
+    try:
+        entries = curated_remove(get_memory_kernel(), space_id=space,
+                                 scope=MemoryScope.AGENT,
+                                 employee_id=bot_id,
+                                 old_text=body.old_text)
+    except HermesMemoryDisabled as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return _curated_view(bot_id, space, entries)
 
 
 # -- 分组 --------------------------------------------------------------

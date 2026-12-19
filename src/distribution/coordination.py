@@ -119,7 +119,7 @@ __all__ = [
 ]
 
 
-#: 选择协调后端的环境变量（形状对齐 ``bus_backends.get_bus_backend(mode=...)``）。
+#: 选择协调后端的环境变量。
 BACKEND_ENV = "JARVIS_DISTRIBUTED_LEASE_BACKEND"
 SUPPORTED_BACKENDS = ("file", "redis", "etcd")
 DEFAULT_BACKEND = "file"
@@ -1123,7 +1123,7 @@ if r then return 1 else return 0 end
 
     @staticmethod
     def _check_owner(owner: str) -> None:
-        # 编程/配置错误 → ValueError（响亮；且与 bus_backends.get_bus_backend 一致）。
+        # 编程/配置错误 → ValueError（响亮）。
         if not owner:
             raise ValueError("owner must be a non-empty string")
         if "|" in owner:

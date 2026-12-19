@@ -239,7 +239,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         replier = None
         try:
             sender = make_sender("telegram")
-            replier = lambda text: sender.send_message(message.external_sender_id, text)  # noqa: E731
+            replier = lambda text: sender.send_message(message.reply_target, text)  # noqa: E731
         except Exception:  # noqa: BLE001 - 发不出去就不回执，不影响收消息
             logger.warning("telegram replier unavailable", exc_info=True)
         return {"ok": True, **deliver_inbound(message, replier=replier)}
@@ -283,7 +283,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         replier = None
         try:
             sender = make_sender("whatsapp")
-            replier = lambda text: sender.send_message(message.external_sender_id, text)  # noqa: E731
+            replier = lambda text: sender.send_message(message.reply_target, text)  # noqa: E731
         except Exception:  # noqa: BLE001
             logger.warning("whatsapp replier unavailable", exc_info=True)
         return {"ok": True, **deliver_inbound(message, replier=replier)}

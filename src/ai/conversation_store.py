@@ -1721,6 +1721,70 @@ class ConversationStore:
             except (sqlite3.Error, OSError):
                 pass
 
+    def load_message_page(
+        self, principal_id: str, thread_id: str, page_size: int = 50,
+        before: Optional[int] = None, around_seq: Optional[int] = None,
+        bot_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Rakazo message-pages core over this session's rows.
+
+        SQL pre-limits (page_size+1 probe / around half-window plus
+        one older marker row); cursor semantics live in the single
+        transplanted core (integrations.rakazo.message_pages).
+        principal_id equality is the isolation boundary -- a cursor
+        from another session can only page this session's own rows.
+        """
+        from src.integrations.rakazo.message_pages import (
+            MAX_PAGE_SIZE, load_message_page as _core_page)
+        size = max(1, min(int(page_size), MAX_PAGE_SIZE))
+        cols = "seq, turn, role, content, created_at, status, attachments"
+        with self._lock:
+            total = int(self._conn.execute(
+                "SELECT COUNT(*) FROM conversation_turns "
+                "WHERE principal_id = ?", (principal_id,)).fetchone()[0])
+            if around_seq is not None:
+                half = size // 2
+                lo = max(0, int(around_seq) - half)
+                hi = int(around_seq) + half
+                rows = self._conn.execute(
+                    f"SELECT {cols} FROM conversation_turns "
+                    "WHERE principal_id = ? AND seq BETWEEN ? AND ? "
+                    "ORDER BY seq ASC LIMIT ?",
+                    (principal_id, lo, hi, size)).fetchall()
+                older = self._conn.execute(
+                    f"SELECT {cols} FROM conversation_turns "
+                    "WHERE principal_id = ? AND seq < ? "
+                    "ORDER BY seq DESC LIMIT 1",
+                    (principal_id, rows[0][0] if rows else lo)).fetchall()
+                fetched = list(older) + list(rows)
+            elif before is not None:
+                fetched = self._conn.execute(
+                    f"SELECT {cols} FROM conversation_turns "
+                    "WHERE principal_id = ? AND seq < ? "
+                    "ORDER BY seq DESC LIMIT ?",
+                    (principal_id, int(before), size + 1)).fetchall()
+            else:
+                fetched = self._conn.execute(
+                    f"SELECT {cols} FROM conversation_turns "
+                    "WHERE principal_id = ? ORDER BY seq DESC LIMIT ?",
+                    (principal_id, size + 1)).fetchall()
+        dict_rows = [{
+            "seq": int(seq), "turn": int(turn), "role": str(role),
+            "content": str(content), "created_at": float(created or 0),
+            "status": str(status or "completed"),
+            "attachments": _parse_attachments(attachments),
+        } for seq, turn, role, content, created, status, attachments
+            in fetched]
+        page = _core_page(dict_rows, thread_id=thread_id, page_size=size,
+                          before=before, around_seq=around_seq,
+                          bot_id=bot_id)
+        by_seq = {r["seq"]: r for r in dict_rows}
+        page["history"] = [by_seq[m["seq"]] for m in page["messages"]
+                           if m["seq"] in by_seq]
+        page["total"] = total
+        page["has_more"] = page["olderCursor"] is not None
+        return page
+
     def load_page(
         self, principal_id: str, limit: Optional[int] = None, offset: int = 0
     ) -> Dict[str, Any]:

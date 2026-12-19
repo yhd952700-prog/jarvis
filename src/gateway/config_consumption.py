@@ -258,7 +258,11 @@ def check_budget_alert(
     target_month = month or datetime.now(timezone.utc).strftime("%Y-%m")
     fresh = _bot_of(owner, bot_id) if bot_id else None
     if usage is None and fresh is not None:
-        usage = bot_usage_summary(bot_id, month=target_month)
+        # 软预算按员工当前 Space 算用量：迁 Space 前的旧 Space
+        # 用量不计入新 Space 评估（legacy 不进，fail-closed）。
+        usage = bot_usage_summary(
+            bot_id, month=target_month,
+            space_id=str(fresh.get("space_id") or ""))
     usage = usage or {}
     status = budget_status(
         (fresh or {}).get("advanced_config") if fresh else None,

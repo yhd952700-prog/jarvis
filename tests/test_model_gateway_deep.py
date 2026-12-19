@@ -627,8 +627,13 @@ class TestCostOptimizer:
         assert cost == pytest.approx(0.003)
 
     def test_calculate_cost_unknown_model(self):
+        # Unpriced is never costed as 0 (backend-five shard C).
+        from src.model_gateway.provider_normalization import UnpricedModelError
+
         opt = CostOptimizer()
-        assert opt.calculate_cost("unknown", 1000, 1000) == 0.0
+        assert opt.get_model_cost("unknown") is None
+        with pytest.raises(UnpricedModelError):
+            opt.calculate_cost("unknown", 1000, 1000)
 
     def test_track_usage_auto_computes_cost(self):
         opt = CostOptimizer()
