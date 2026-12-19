@@ -226,6 +226,21 @@
       "sbom_component_name": "rakazo/dual-engine-member-policy",
       "type": "upstream_core_port",
       "version": "1cf4ae3349e602973d8212eb30edb941a26698b3"
+    },
+    {
+      "delete_old": "src/integrations/rakazo/message_pages.py Python judgement deleted (before exclusive cursor + page_size+1 probe, around half-window/coveredThroughSeq, olderCursor, role mapping, ThreadMessage skeleton, page-size bound); module is now adapter over src/dual_engine/message_pages.py, row content never crosses IPC (skeleton in, Python fills text blocks by seq), sidecar unavailable fails closed MessagePageError 503, never a fabricated empty page",
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/rakazo/LICENSE.txt",
+      "name": "rakazo-message-pages",
+      "notice_note": "Directory-level licence: apps/api/package.json declares Apache-2.0, covered by repository root LICENSE/NOTICE (bundled src/integrations/rakazo/LICENSE.txt + NOTICE.txt); no enterprise/ee/AGPL/BSL/SSPL paths in apps/api/src/threads. Prisma/peer-run orchestration not ported (no peer runs in JARVIS transcript store, not faked); Python store/principal isolation remains single truth.",
+      "paths": [
+        "apps/api/src/threads/thread-message-pages.ts"
+      ],
+      "ported_into": "sidecar/src/message-pages.ts (IPC message.pages; Python adapter src/dual_engine/message_pages.py + src/integrations/rakazo/message_pages.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "rakazo/dual-engine-message-pages",
+      "type": "upstream_core_port",
+      "version": "1cf4ae3349e602973d8212eb30edb941a26698b3"
     }
   ],
   "date": "2026-12-19",

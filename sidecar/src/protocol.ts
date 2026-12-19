@@ -200,6 +200,7 @@ export const METHOD_SCHEMAS: Record<
   "budget.policy": opMethod(1),
   "account.email": opMethod(1),
   "member.policy": opMethod(1),
+  "message.pages": opMethod(1),
   "computer.lifecycle": opMethod(0),
   "approval.face": opMethod(0),
   "system.idle_sweep": {

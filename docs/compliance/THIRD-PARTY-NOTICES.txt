@@ -537,3 +537,13 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   fail-closed 503 不伪造放行。许可证/NOTICE
   文本：src/integrations/rakazo/LICENSE.txt、
   src/integrations/rakazo/NOTICE.txt。
+- Rakazo dual-engine message pages — Apache License 2.0，commit
+  1cf4ae3349e602973d8212eb30edb941a26698b3，移植于
+  sidecar/src/message-pages.ts（上游
+  apps/api/src/threads/thread-message-pages.ts loadMessagePage，
+  目录级 apps/api/package.json Apache-2.0）；聊天历史分页判定
+  （before 独占游标+探针/around 半窗/olderCursor/role 映射）自
+  Python message_pages.py 移入本核，行内容不进 IPC，Python
+  判定已删、核心不可用 fail-closed 不伪造空页。许可证/NOTICE
+  文本：src/integrations/rakazo/LICENSE.txt、
+  src/integrations/rakazo/NOTICE.txt。

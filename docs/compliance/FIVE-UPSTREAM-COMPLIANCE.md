@@ -1795,7 +1795,7 @@ SOFTWARE.
 ## Rakazo
 移植包：`src/integrations/rakazo/`
 
-#### `src/integrations/rakazo/THIRD_PARTY_NOTICES.md` (md5 `aa38749178d660e8101e402988324723`, 10166 bytes, verbatim)
+#### `src/integrations/rakazo/THIRD_PARTY_NOTICES.md` (md5 `a87727363e3e4ca9846c578c6874a000`, 10960 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Rakazo design ports (F line)
@@ -1991,9 +1991,24 @@ section 4(d) so it travels with any future redistribution.
   src/dual_engine/member_policy.py; core unavailable fails
   closed 503, never a fabricated allow.
 - LICENSE.txt / NOTICE.txt unchanged verbatim copies.
+
+## Dual-engine eighth batch A: message pages core (2026-12-19)
+- sidecar/src/message-pages.ts: port of
+  apps/api/src/threads/thread-message-pages.ts loadMessagePage
+  @ 1cf4ae3349e602973d8212eb30edb941a26698b3 (Apache-2.0;
+  apps/api/package.json declares Apache-2.0, root
+  LICENSE/NOTICE; no enterprise/ee paths in
+  apps/api/src/threads). IPC message.pages with Space envelope
+  guard (unbound principal-isolated history caller travels under
+  global_legacy, payload cross-space claim refused); row content
+  never crosses IPC (skeleton judged, Python fills text blocks).
+- message_pages.py: Python judgement deleted, now adapter over
+  src/dual_engine/message_pages.py; core unavailable fails
+  closed, never a fabricated empty page.
+- LICENSE.txt / NOTICE.txt unchanged verbatim copies.
 ````
 
-#### `src/integrations/rakazo/SBOM-rakazo.json` (md5 `fcba638a7254d28d6bcceaa0ee589af4`, 11533 bytes, verbatim)
+#### `src/integrations/rakazo/SBOM-rakazo.json` (md5 `5ebfd2ed602cd406f329f49b17124ab7`, 11913 bytes, verbatim)
 
 ````json
 {
@@ -2065,9 +2080,9 @@ section 4(d) so it travels with any future redistribution.
       "jarvis_path": "src/integrations/rakazo/message_pages.py",
       "license": "Apache-2.0",
       "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
-      "modifications": "loadMessagePage cursor/around semantics transplanted in upstream ThreadMessagePage format; Jarvis Space/owner gate applied by caller, peer-run filtering has no Jarvis equivalent and is not faked.",
+      "modifications": "Dual-engine eighth batch: Python judgement deleted; adapter over sidecar/src/message-pages.ts (IPC message.pages, Rakazo Apache-2.0 @1cf4ae3 apps/api/src/threads/thread-message-pages.ts loadMessagePage, directory licence apps/api/package.json Apache-2.0) via src/dual_engine/message_pages.py. Row content never crosses IPC (skeleton judged, Python fills text blocks by seq); caller principal isolation/SQL pre-limit retained; core unavailable fails closed, never a fabricated empty page; peer-run filtering has no Jarvis equivalent and is not faked.",
       "notice_file": "src/integrations/rakazo/NOTICE.txt (verbatim upstream NOTICE)",
-      "port_type": "code-level rewrite TypeScript->Python (upstream format/semantics; no TS text copied verbatim)",
+      "port_type": "dual-engine TS core port (upstream TS semantics in sidecar; Python adapter only)",
       "upstream_paths": [
         "apps/api/src/threads/thread-message-pages.ts"
       ],
@@ -2075,7 +2090,7 @@ section 4(d) so it travels with any future redistribution.
       "wired_into": [
         "src/ai/conversation_store.py"
       ],
-      "wiring_status": "wired: GET /v1/chat/history page_size/before/around_seq cursor page (default on), frontend loadHistory consumes olderCursor"
+      "wiring_status": "wired: GET /v1/chat/history page_size/before/around_seq cursor page via TS message-pages core (default on, fail-closed), frontend loadHistory consumes olderCursor"
     },
     {
       "dependencies_introduced": [],
