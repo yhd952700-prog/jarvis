@@ -151,6 +151,6 @@ def test_manager_execute_default_preserves_behaviour(monkeypatch):
     # Default requires_untrusted_code=False -> the isolation check is skipped,
     # behaviour unchanged (runs on host subprocess).
     result = mgr.execute(
-        execution_id="iso-default-1", command=["echo", "legacy_call"]
+        execution_id="iso-default-1", command=["echo", "legacy_call"], space_id="space-test"
     )
     assert result.success is True

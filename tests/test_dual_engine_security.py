@@ -42,7 +42,7 @@ def test_refusal_reason_preserved(tmp_path):
         client.sandbox_validate("sp1", {"binds": ["/:/data"]})
     assert exc.value.reason == "bind_blocked"
     with pytest.raises(SandboxPolicyError) as exc2:
-        validate_sandbox_security({"network_mode": "privileged"})
+        validate_sandbox_security({"network_mode": "privileged"}, space_id="space-test")
     assert exc2.value.reason == "network_mode_blocked"
 
 
