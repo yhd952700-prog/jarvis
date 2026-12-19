@@ -1753,10 +1753,14 @@ components:
     category: agent
     used: "guarded"
     risk: low
-    action: 2026-12-17 分片2试点：可选 extra [pydantic-ai] 钉 ==2.82.0，
-      受保护导入于 src/ai/pydantic_ai_pilot.py（flag 默认关，未装抛
-      PilotUnavailableError）。不用 Logfire/Gateway；晋升运行期依赖须
-      过 docs/langgraph-decision-20261217.md 的 Pydantic AI 门。
+    action: 2026-12-19 全球扩展分片C 试点转正：结构化输出校验权威为
+      src/ai/structured_output.py 的 PlanTaskSpec/TaskPlan（pydantic 本体
+      运行期依赖，llm_decomposer 生产路径消费）；本包保持可选 extra
+      [pydantic-ai] 钉 ==2.82.0，只供 build_plan_agent 以同一 TaskPlan
+      作 output_type，未装抛 StructuredOutputUnavailableError。试点文件
+      pydantic_ai_pilot.py 与 flag 已删。不用 Logfire/Gateway；不晋升
+      运行期依赖的理由见 structured_output 模块文档（避免默认安装背
+      provider SDK/graph 传递依赖，且不造双校验真相）。
 
   - name: pydantic-graph
     import_name: pydantic_graph
