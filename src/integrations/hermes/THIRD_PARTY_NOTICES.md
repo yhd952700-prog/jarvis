@@ -139,3 +139,11 @@ reuse Nous Research's registered client credentials.
   in chat dispatch and idempotently in the tool registry.
 - License/NOTICE unchanged (MIT, Copyright (c) 2025 Nous Research);
   no new dependencies, no upstream code copied verbatim or executed.
+
+- src/model_gateway/provider_normalization.py (backend-five shard C,
+  2026-12-19): scoped-registry mechanics adapted from upstream
+  agent/provider_registry.py at the pinned commit; scope re-bound to
+  JARVIS Space isolation, plus JARVIS canonical provider-id table,
+  credential-ref redaction, and explicit pricing (unpriced never 0).
+  Always on, no feature flag, no new dependencies. Registered in
+  SBOM-hermes.json.

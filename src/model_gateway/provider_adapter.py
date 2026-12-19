@@ -24,6 +24,8 @@ from __future__ import annotations
 
 import abc
 import time
+
+from .provider_normalization import normalize_provider_id
 from typing import (
     Any,
     Optional,
@@ -34,7 +36,7 @@ from typing import (
 
 
 class ProviderType:
-    """Enumeration of supported provider types."""
+    """Canonical provider ids (single authority: provider_normalization)."""
 
     OPENAI = "openai"
     ANTHROPIC = "anthropic"
@@ -43,6 +45,10 @@ class ProviderType:
     MOONSHOT = "moonshot"
     DEEPSEEK = "deepseek"
     MOCK = "mock"
+    SELF_HOST = "self_host"
+    OPENROUTER = "openrouter"
+    OPENAI_COMPATIBLE = "openai_compatible"
+    CUSTOM_ENDPOINT = "custom_endpoint"
 
 
 class ProviderCapabilities:
@@ -90,7 +96,9 @@ class ProviderAdapter(abc.ABC):
         capabilities: Optional[ProviderCapabilities] = None,
         **kwargs: Any,
     ):
-        self.provider_type = provider_type
+        # Canonicalize through the normalization core; unknown ids fail
+        # closed instead of flowing downstream as free-form strings.
+        self.provider_type = normalize_provider_id(provider_type)
         self.model_name = model_name
         # Not ``self.capabilities``: that would shadow the abstract
         # capabilities() method on every concrete adapter.

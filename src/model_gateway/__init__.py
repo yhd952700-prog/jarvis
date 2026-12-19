@@ -11,6 +11,16 @@ Implements:
 """
 
 from .provider_adapter import ProviderAdapter, ProviderType, ProviderCapabilities
+from .provider_normalization import (
+    Pricing,
+    ProviderNotAvailableError,
+    ProviderRegistration,
+    ProviderRegistryCore,
+    UnknownProviderError,
+    UnpricedModelError,
+    estimate_cost,
+    normalize_provider_id,
+)
 from .model_registry import ModelRegistry, RegisteredModel
 from .model_router import ModelRouter, RoutingRule, RouteResult
 
@@ -23,4 +33,12 @@ __all__ = [
     "ModelRouter",
     "RoutingRule",
     "RouteResult",
+    "Pricing",
+    "ProviderNotAvailableError",
+    "ProviderRegistration",
+    "ProviderRegistryCore",
+    "UnknownProviderError",
+    "UnpricedModelError",
+    "estimate_cost",
+    "normalize_provider_id",
 ]
