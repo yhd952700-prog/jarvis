@@ -159,3 +159,20 @@ section 4(d) so it travels with any future redistribution.
   computer-recovery.ts, computer-idle.ts (HMAC loopback IPC,
   src.dual_engine.supervisor); src/computer/sidecar and
   sidecar_client.py deleted with their duplicate copies.
+
+## Dual-engine sixth batch A: account email core (2026-12-19)
+- sidecar/src/account-email.ts: true TS port of
+  packages/core/src/account/email-typo.ts +
+  organization-domains.ts + signup-policy.ts
+  MESSAGING_EMAIL_SUFFIX @ 1cf4ae3349e602973d8212eb30edb941a26698b3
+  (Apache-2.0; packages/core/package.json declares Apache-2.0,
+  root LICENSE/NOTICE; no enterprise/ee paths in
+  packages/core/src/account). IPC account.email with Space
+  envelope guard; member-email/allowed-domain check aggregation
+  moved from Python email_policy.py into this core.
+- email_typo.py + organization_domains.py + email_policy.py:
+  Python judgement deleted, now flag/adapter/honest-unknown shape
+  over src/dual_engine/account_email.py; core unavailable reports
+  checked=False/matches=None, never a fabricated verdict.
+  Advisory only, never blocks company/member flows.
+- LICENSE.txt / NOTICE.txt unchanged verbatim copies.

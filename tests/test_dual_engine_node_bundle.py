@@ -240,6 +240,7 @@ def test_windows_ci_stages_pinned_node_with_official_hash_gate():
                   "sidecar\\src\\server.ts",
                   "sidecar\\src\\routines-schedule.ts",
                   "sidecar\\src\\budget-policy.ts",
+                  "sidecar\\src\\account-email.ts",
                   "compliance\\DUAL-ENGINE-SBOM.json",
                   "packaging\\dual-engine-manifest.json"):
         assert entry in workflow, entry

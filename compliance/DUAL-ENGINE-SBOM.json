@@ -194,6 +194,23 @@
       "sbom_component_name": "paperclip/dual-engine-budget-policy",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/integrations/rakazo/email_typo.py + organization_domains.py + src/company_space/email_policy.py Python judgement deleted (known-domain/com-typo tables, edit distance, domain regex/caps/messaging exclusion, whole-domain match, check aggregation dedupe/invalid/cap/valid/unknown-match); modules are now flag/adapter/unknown-shape over src/dual_engine/account_email.py, sidecar unavailable reports checked=False/matches=None, never a fabricated verdict",
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/rakazo/LICENSE.txt",
+      "name": "rakazo-account-email",
+      "notice_note": "Directory-level licence: packages/core/package.json declares Apache-2.0, covered by repository root LICENSE/NOTICE (bundled src/integrations/rakazo/LICENSE.txt + NOTICE.txt); no enterprise/ee/AGPL/BSL/SSPL paths in packages/core/src/account. Advisory only: typo suggestion and domain mismatch are reported, never enforced; Python company/Space membership remains single truth.",
+      "paths": [
+        "packages/core/src/account/email-typo.ts",
+        "packages/core/src/account/organization-domains.ts",
+        "packages/core/src/account/signup-policy.ts"
+      ],
+      "ported_into": "sidecar/src/account-email.ts (IPC account.email; Python adapter src/dual_engine/account_email.py + rakazo/email_typo.py + organization_domains.py + company_space/email_policy.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "rakazo/dual-engine-account-email",
+      "type": "upstream_core_port",
+      "version": "1cf4ae3349e602973d8212eb30edb941a26698b3"
     }
   ],
   "date": "2026-12-19",

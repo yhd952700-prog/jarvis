@@ -1,64 +1,50 @@
-"""Organization allowed-domain rules, code-level ported for Jarvis.
+"""Organization allowed-domain rules — adapter over the TS authority.
 
-Provenance
-----------
-Upstream project : Rakazo (elie222/rakazo) @ 1cf4ae3
-Upstream path    : packages/core/src/account/organization-domains.ts
-                   (read as plain text via git show; not checked out,
-                   not executed, not imported). Its one imported
-                   constant, MESSAGING_EMAIL_SUFFIX, was read the same
-                   way from packages/core/src/account/signup-policy.ts
-                   line 20 ("@messaging.invalid").
-Copyright header : none in the source file; covered by the repository
-                   root LICENSE/NOTICE. packages/core/package.json
-                   declares "license": "Apache-2.0". The root NOTICE
-                   does not mention this file.
-License          : Apache-2.0; full text bundled verbatim as
-                   LICENSE.txt and upstream NOTICE as NOTICE.txt in
-                   this package (see THIRD_PARTY_NOTICES.md).
+Provenance: Rakazo (elie222/rakazo) @
+1cf4ae3349e602973d8212eb30edb941a26698b3,
+packages/core/src/account/organization-domains.ts (its one imported
+constant, MESSAGING_EMAIL_SUFFIX, from
+packages/core/src/account/signup-policy.ts). Apache-2.0
+(packages/core/package.json declares "license": "Apache-2.0",
+covered by the repository root LICENSE/NOTICE; LICENSE.txt and
+NOTICE.txt bundled in this package).
 
-Port type: code-level rewrite TypeScript -> Python. The domain regex,
-length caps, messaging-domain exclusion, and whole-domain match rule
-are carried over item by item from the source file; no TypeScript
-source text is copied verbatim. Modified for Jarvis: feature flag (default ON since
-feature/rakazo-wire; explicit opt-out) and Python naming/typing.
-
-Wired (feature/rakazo-wire) into the company allowed-domain
-validate + member-email check endpoints via
-src/company_space/email_policy.py: advisory validation, fail-open,
-never blocks the main flow.
+Dual-engine sixth batch (2026-12-19): the judgement (domain regex,
+length caps, messaging-domain exclusion, whole-domain match rule)
+was deleted from Python and now lives only in
+``sidecar/src/account-email.ts``, reached via
+``src/dual_engine/account_email.py`` (IPC ``account.email``). This
+module keeps the former Python API shape and the rollback flag;
+it contains no decision rules. Sidecar unavailable raises — the
+caller reports the domain check as unknown, never a fabricated
+match or mismatch.
 """
 
 from __future__ import annotations
 
 import os
-import re
 from collections.abc import Sequence
+from typing import Any
 
 ENABLED_ENV = "JARVIS_RAKAZO_ORGANIZATION_DOMAINS_ENABLED"
 
-# Email domains one organization may limit its new members to.
+# Contract mirror of the TS core's MAX_ORGANIZATION_ALLOWED_DOMAINS,
+# kept only so the unchecked response shape stays stable while the
+# core is unavailable; the checked verdict's cap always comes from
+# the TS core, and tests pin the two values equal.
 MAX_ORGANIZATION_ALLOWED_DOMAINS = 20
-
-# Short enough that an address on it fits the invitation limit and is
-# audited whole. (Upstream comment, retained.)
-_MAX_DOMAIN_LENGTH = 200
-_DOMAIN = re.compile(
-    r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$"
-)
-_MESSAGING_EMAIL_SUFFIX = "@messaging.invalid"
-_MESSAGING_DOMAIN = _MESSAGING_EMAIL_SUFFIX[1:]
 
 
 class RakazoOrganizationDomainsDisabled(RuntimeError):
-    """Raised when the organization-domains port is used while flag is off."""
+    """Raised when the organization-domains core is used while flag is off."""
 
 
 def organization_domains_enabled() -> bool:
     """Default ON since the F-line wiring batch (feature/rakazo-wire):
-    the port is called from the company member-email / allowed-domain
-    check endpoints, advisory and fail-open, so it is safe enabled.
-    Opt out explicitly with JARVIS_RAKAZO_ORGANIZATION_DOMAINS_ENABLED=0 (or false/no/off)."""
+    the core is called from the company allowed-domain validate +
+    member-email check endpoints, advisory only, so it is safe
+    enabled. Opt out explicitly with
+    JARVIS_RAKAZO_ORGANIZATION_DOMAINS_ENABLED=0 (or false/no/off)."""
     return (os.environ.get(ENABLED_ENV) or "").strip().lower() not in {
         "0",
         "false",
@@ -70,33 +56,57 @@ def organization_domains_enabled() -> bool:
 def _require_enabled() -> None:
     if not organization_domains_enabled():
         raise RakazoOrganizationDomainsDisabled(
-            f"Rakazo organization-domains port is disabled "
+            f"Rakazo organization-domains core is disabled "
             f"(set {ENABLED_ENV}=1 to enable)"
         )
 
 
-def normalize_allowed_domain(raw: str) -> str | None:
-    """A domain as an organization stores it: lowercase, with at most
-    one leading "@" dropped, or None for anything that is not a plain
-    host name with a dot, such as a wildcard, a URL or a path.
-    (Upstream doc comment, retained.)"""
-    _require_enabled()
-    trimmed = raw.strip().lower()
-    domain = trimmed[1:] if trimmed.startswith("@") else trimmed
-    if not domain or len(domain) > _MAX_DOMAIN_LENGTH or domain == _MESSAGING_DOMAIN:
-        return None
-    return domain if _DOMAIN.match(domain) else None
+def _core(client: Any) -> Any:
+    if client is not None:
+        return client
+    from src.dual_engine.account_email import default_client
+
+    return default_client()
 
 
-def email_matches_allowed_domains(email: str, allowed_domains: Sequence[str]) -> bool:
-    """Whether an address may join under an allowlist: any address when
-    the list is empty, else only one whose whole domain is listed, so a
-    subdomain or a look-alike suffix never matches.
-    (Upstream doc comment, retained.)"""
+def normalize_allowed_domain(
+    raw: str, space_id: str = "", *, client: Any = None
+) -> str | None:
+    """A domain as an organization stores it, or None for anything
+    that is not a plain host name with a dot. Judgement is the TS
+    core's; ``space_id`` is the caller's Space (empty = explicitly
+    unbound, global_legacy envelope bucket)."""
     _require_enabled()
-    if len(allowed_domains) == 0:
-        return True
-    parts = email.strip().lower().split("@")
-    if len(parts) != 2 or not parts[0] or not parts[1]:
-        return False
-    return parts[1] in allowed_domains
+    from src.dual_engine.account_email import envelope_space_id
+
+    result = _core(client).call(
+        "normalize_allowed_domain",
+        envelope_space_id(space_id),
+        {"domain": raw, "space_id": str(space_id or "").strip()},
+    )
+    domain = result.get("domain") if isinstance(result, dict) else None
+    return domain if isinstance(domain, str) else None
+
+
+def email_matches_allowed_domains(
+    email: str,
+    allowed_domains: Sequence[str],
+    space_id: str = "",
+    *,
+    client: Any = None,
+) -> bool:
+    """Whether an address may join under an allowlist (whole-domain
+    match only). Judgement is the TS core's."""
+    _require_enabled()
+    from src.dual_engine.account_email import envelope_space_id
+
+    result = _core(client).call(
+        "email_matches_allowed_domains",
+        envelope_space_id(space_id),
+        {
+            "email": email,
+            "allowed_domains": list(allowed_domains),
+            "space_id": str(space_id or "").strip(),
+        },
+    )
+    return bool(result.get("matches")) if isinstance(result, dict) else False
