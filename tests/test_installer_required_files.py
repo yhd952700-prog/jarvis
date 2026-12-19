@@ -6,7 +6,7 @@
   * ``installer/jarvis-setup.nsi`` 解压后核对块（REQUIRED-FILES-CHECK 标记内）
     的 ``IfFileExists "$INSTDIR\\..."`` 路径；
   * ``packaging/stage_payload.py`` 的 ``_INSTALL_REQUIRED_PATHS``（打包时对
-    这 10 项逐项算 SHA256 写进随包的 ``install-manifest.json``）。
+    这 13 项逐项算 SHA256 写进随包的 ``install-manifest.json``）。
 
 另钉住两处防护：
   * NSI ``.onInit`` 的注册表旧路径探测只用三件（src/__init__.py、

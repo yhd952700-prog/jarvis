@@ -165,6 +165,12 @@ def test_manifest_registers_official_sha256():
         shasums_url="https://example.invalid/SHASUMS256.txt"),
     lambda m: m["node"]["official_sha256"].update(
         {"node-v24.22.1-win-x64.zip": "0" * 64}),
+    # Seventh C: payload surface drift must fail validation too.
+    lambda m: m["bundling"].update(payload_paths=["sidecar/"]),
+    lambda m: m["bundling"].update(status="registered"),
+    lambda m: m["node"].update(payload_license="runtime-node/LIC"),
+    lambda m: m["node"].update(engines=">=24.16 <25"),
+    lambda m: m["sidecar"].update(entry="sidecar/src/main.ts"),
 ])
 def test_manifest_sha256_registration_fail_closed(mutate):
     manifest = _manifest()
@@ -241,13 +247,13 @@ def test_windows_ci_stages_pinned_node_with_official_hash_gate():
     assert 'node --test "sidecar/src/**/*.test.ts"' in workflow
     for entry in ("runtime-node\\node.exe", "runtime-node\\LICENSE",
                   "sidecar\\src\\server.ts",
-                  "sidecar\\src\\routines-schedule.ts",
-                  "sidecar\\src\\budget-policy.ts",
-                  "sidecar\\src\\account-email.ts",
-                  "sidecar\\src\\member-policy.ts",
                   "compliance\\DUAL-ENGINE-SBOM.json",
                   "packaging\\dual-engine-manifest.json"):
         assert entry in workflow, entry
+    # Payload sidecar set equality, not a hand-maintained TS spot
+    # list (seventh C: spot lists miss every new core).
+    assert "Compare-Object $srcSet $paySet" in workflow
+    assert "sidecar payload set != source non-test set" in workflow
 
 
 def test_stage_payload_rejects_fake_license(tmp_path, monkeypatch):
@@ -296,3 +302,72 @@ def test_probe_tree_never_copies_non_exe_staging(tmp_path):
     assert info["node_runtime"] == "skipped-non-exe-staging"
     assert not (app / "runtime-node").exists()
     assert (app / "sidecar/src/budget-policy.ts").is_file()
+
+
+def _minimal_sidecar(tmp_path, package_extra=None, stray=None):
+    sidecar = tmp_path / "sidecar"
+    (sidecar / "src").mkdir(parents=True)
+    package = {"name": "@jarvis/dual-engine-sidecar", "version": "1.0.0",
+               "engines": {"node": ">=24.24.0 <25"}}
+    package.update(package_extra or {})
+    (sidecar / "package.json").write_text(
+        json.dumps(package), encoding="utf-8")
+    (sidecar / "src" / "server.ts").write_text(
+        "export {};", encoding="utf-8")
+    if stray:
+        (sidecar / stray).write_text("secret", encoding="utf-8")
+    return sidecar
+
+
+def test_stage_payload_rejects_stray_sidecar_file(tmp_path, monkeypatch):
+    """A stray non-allowlist file in sidecar/ must not ship: the
+    payload==source equality gate alone would carry it verbatim."""
+    stage = _load("pack_stage_payload_nodebundle5",
+                  "packaging/stage_payload.py")
+    monkeypatch.setattr(
+        stage, "SIDECAR_DIR",
+        _minimal_sidecar(tmp_path, stray="token.txt"))
+    app = tmp_path / "app"
+    app.mkdir()
+    with pytest.raises(SystemExit, match="token.txt"):
+        stage.copy_sidecar(app, require_node_runtime=False,
+                           node_runtime_dir=tmp_path / "empty")
+
+
+@pytest.mark.parametrize("extra", [
+    {"devDependencies": {"left-pad": "1.0.0"}},
+    {"engines": {"node": "<24.24"}},
+])
+def test_stage_payload_rejects_dep_or_engines_drift(
+        tmp_path, monkeypatch, extra):
+    stage = _load("pack_stage_payload_nodebundle6",
+                  "packaging/stage_payload.py")
+    monkeypatch.setattr(
+        stage, "SIDECAR_DIR", _minimal_sidecar(tmp_path, extra))
+    app = tmp_path / "app"
+    app.mkdir()
+    with pytest.raises(SystemExit):
+        stage.copy_sidecar(app, require_node_runtime=False,
+                           node_runtime_dir=tmp_path / "empty")
+
+
+def test_probe_tree_clears_stale_runtime_node(tmp_path):
+    """Reused payload tree: a stale runtime-node/node.exe must not
+    survive a probe staging that skips the runtime (impersonation)."""
+    if sys.platform == "win32":
+        pytest.skip("probe-tree staging is the Linux path")
+    stage = _load("pack_stage_payload_nodebundle7",
+                  "packaging/stage_payload.py")
+    app = tmp_path / "app"
+    (app / "runtime-node").mkdir(parents=True)
+    (app / "runtime-node" / "node.exe").write_bytes(b"stale")
+    (app / "runtime-node" / "evil.dll").write_bytes(b"stale")
+    staging = tmp_path / "node-runtime"
+    staging.mkdir()
+    (staging / "LICENSE").write_text(
+        _OFFICIAL_LICENSE_HEAD, encoding="utf-8")
+    _fake_node(staging / "node", PIN)
+    info = stage.copy_sidecar(
+        app, require_node_runtime=False, node_runtime_dir=staging)
+    assert info["node_runtime"] == "skipped-non-exe-staging"
+    assert not (app / "runtime-node").exists()

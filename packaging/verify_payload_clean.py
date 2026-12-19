@@ -94,6 +94,7 @@ REQUIRED_INSTALL_FILES = (
     "runtime-node/node.exe",               # 钉版 Node 24.24.0 运行时
     "runtime-node/LICENSE",                # Node 官方 LICENSE 全文
     "packaging/dual-engine-manifest.json", # 双引擎钉版清单
+    "compliance/DUAL-ENGINE-SBOM.json",    # 双引擎 SBOM 登记（bundled）
 )
 
 #: 剪枝清单与运行期守卫（``stage_payload._prune_payload`` 产出）。

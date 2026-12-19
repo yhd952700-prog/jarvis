@@ -143,7 +143,9 @@ REQUIRED_RELEASE_FILES = (
     "ui2-workbench/index.html",
     "sidecar/src/server.ts",
     "runtime-node/node.exe",
+    "runtime-node/LICENSE",
     "packaging/dual-engine-manifest.json",
+    "compliance/DUAL-ENGINE-SBOM.json",
 )
 
 # 与 src/upgrade/manager.py 的默认 install_roots / protected_paths 保持一致。

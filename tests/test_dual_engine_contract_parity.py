@@ -11,6 +11,7 @@ the workflow must read the hash from it, never hardcode a copy).
 """
 from __future__ import annotations
 
+import ast
 import json
 import re
 from pathlib import Path
@@ -188,3 +189,64 @@ def test_contract_ci_covers_all_dual_engine_tests():
                     "packaging/third-party-notices.template.txt",
                     "scripts/generate_sbom.py"):
         assert surface in workflow, surface
+    # Seventh C: packaging/installer surfaces the staging tests read
+    # must trigger the workflow, and every triggered test file must
+    # actually run (installer/toolchain tests triggered but never
+    # ran -- a silent coverage hole of the same class).
+    for surface in ("packaging/build_windows_installer.ps1",
+                    "packaging/make_release.py",
+                    "packaging/verify_payload_clean.py",
+                    "packaging/third_party_notices.py",
+                    "packaging/TOOLCHAIN.md",
+                    "installer/jarvis-setup.nsi",
+                    "Install-Jarvis.ps1",
+                    "src/desktop/diagnostics.py"):
+        assert workflow.count(f'"{surface}"') == 2, surface
+    run_list = workflow.split("-m pytest", 1)[1]
+    for name in ("test_installer_required_files.py",
+                 "test_toolchain_pins.py",
+                 "test_sidecar_convergence.py"):
+        assert f"tests/{name}" in run_list, name
+
+
+def _tuple_assign(rel: str, name: str) -> set[str]:
+    tree = ast.parse((ROOT / rel).read_text(encoding="utf-8"))
+    for node in ast.walk(tree):
+        targets = []
+        if isinstance(node, ast.Assign):
+            targets = node.targets
+        elif isinstance(node, ast.AnnAssign):
+            targets = [node.target]
+        if any(isinstance(x, ast.Name) and x.id == name for x in targets):
+            return set(ast.literal_eval(node.value))
+    raise AssertionError(f"{name} not found in {rel}")
+
+
+def test_required_surfaces_cover_dual_payload():
+    """Every required-file surface must carry the full dual-engine
+    payload file set from the manifest (seventh C: build script,
+    upgrade release and payload-hygiene gate each missed SBOM /
+    LICENSE, so a tree missing them passed those gates)."""
+    manifest = json.loads(
+        (ROOT / "packaging/dual-engine-manifest.json").read_text(
+            encoding="utf-8"))
+    payload_files = {
+        path for path in manifest["bundling"]["payload_paths"]
+        if not path.endswith("/")}
+    payload_files.add(manifest["sidecar"]["entry"])
+    assert payload_files == {
+        "runtime-node/node.exe", "runtime-node/LICENSE",
+        "packaging/dual-engine-manifest.json",
+        "compliance/DUAL-ENGINE-SBOM.json", "sidecar/src/server.ts"}
+    assert payload_files <= _tuple_assign(
+        "packaging/make_release.py", "REQUIRED_RELEASE_FILES")
+    assert payload_files <= _tuple_assign(
+        "packaging/verify_payload_clean.py", "REQUIRED_INSTALL_FILES")
+    build = (ROOT / "packaging/build_windows_installer.ps1").read_text(
+        encoding="utf-8")
+    windows_ci = (
+        ROOT / ".github/workflows/windows-installer.yml").read_text(
+        encoding="utf-8")
+    for rel in payload_files:
+        assert rel.replace("/", "\\") in build, rel
+        assert rel.replace("/", "\\") in windows_ci, rel

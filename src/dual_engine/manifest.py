@@ -92,13 +92,48 @@ def validate_manifest(manifest: Any) -> list[str]:
         errors.append("node.shasums_url must be the official "
                       "SHASUMS256.txt for the pinned version")
 
+    # 随包面精确钉死（第七批 C）：payload 路径/入口/engines 漂移
+    # 此前校验器不看，stage_payload 只查其中两项——清单改错一处
+    # 即可静默出缺 SBOM/LICENSE 的包。期望值即现行登记，改随包面
+    # 须同步改这里与各 required 面（parity 测试钉四面齐全）。
+    if node.get("engines") != ">=24.24.0 <25":
+        errors.append("node.engines must be '>=24.24.0 <25'")
+    if nv is not None and node.get("source") != (
+            f"https://nodejs.org/dist/v{nv[0]}.{nv[1]}.{nv[2]}/"):
+        errors.append("node.source must be the official dist dir "
+                      "for the pinned version")
+    if node.get("payload_executable") != "runtime-node/node.exe":
+        errors.append("node.payload_executable must be "
+                      "'runtime-node/node.exe'")
+    if node.get("payload_license") != "runtime-node/LICENSE":
+        errors.append("node.payload_license must be "
+                      "'runtime-node/LICENSE'")
+
     sidecar = manifest.get("sidecar") or {}
     if not str(sidecar.get("name") or "").strip():
         errors.append("sidecar.name is required")
     if _pinned_version(sidecar.get("version")) is None:
         errors.append("sidecar.version must be pinned x.y.z")
-    if not str(sidecar.get("entry") or "").strip():
-        errors.append("sidecar.entry is required")
+    if sidecar.get("entry") != "sidecar/src/server.ts":
+        errors.append("sidecar.entry must be 'sidecar/src/server.ts'")
+    if sidecar.get("payload_dir") != "sidecar":
+        errors.append("sidecar.payload_dir must be 'sidecar'")
+    if not str(sidecar.get("npm_dependencies") or "").startswith("none"):
+        errors.append("sidecar.npm_dependencies must register none "
+                      "(zero third-party dependencies)")
+
+    bundling = manifest.get("bundling") or {}
+    if bundling.get("status") != "bundled":
+        errors.append("bundling.status must be 'bundled'")
+    if tuple(bundling.get("payload_paths") or ()) != (
+            "sidecar/", "runtime-node/node.exe", "runtime-node/LICENSE",
+            "packaging/dual-engine-manifest.json",
+            "compliance/DUAL-ENGINE-SBOM.json"):
+        errors.append("bundling.payload_paths must be the registered "
+                      "dual-engine payload set")
+    if not isinstance(bundling.get("formal_package_built"), bool):
+        errors.append("bundling.formal_package_built must be a bool "
+                      "(honest registration, currently false)")
 
     upgrade = manifest.get("upgrade") or {}
     if tuple(upgrade.get("order") or ()) != UPGRADE_ORDER:

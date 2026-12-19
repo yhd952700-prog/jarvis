@@ -29,6 +29,14 @@ on:
       - "docs/compliance/THIRD-PARTY-NOTICES.txt"
       - "packaging/third-party-notices.template.txt"
       - "packaging/PAYLOAD-CONTENT.md"
+      - "packaging/TOOLCHAIN.md"
+      - "packaging/build_windows_installer.ps1"
+      - "packaging/make_release.py"
+      - "packaging/verify_payload_clean.py"
+      - "packaging/third_party_notices.py"
+      - "installer/jarvis-setup.nsi"
+      - "Install-Jarvis.ps1"
+      - "src/desktop/diagnostics.py"
       - "scripts/generate_sbom.py"
   pull_request:
     paths:
@@ -51,6 +59,14 @@ on:
       - "docs/compliance/THIRD-PARTY-NOTICES.txt"
       - "packaging/third-party-notices.template.txt"
       - "packaging/PAYLOAD-CONTENT.md"
+      - "packaging/TOOLCHAIN.md"
+      - "packaging/build_windows_installer.ps1"
+      - "packaging/make_release.py"
+      - "packaging/verify_payload_clean.py"
+      - "packaging/third_party_notices.py"
+      - "installer/jarvis-setup.nsi"
+      - "Install-Jarvis.ps1"
+      - "src/desktop/diagnostics.py"
       - "scripts/generate_sbom.py"
   workflow_dispatch:
 
@@ -117,4 +133,6 @@ jobs:
             tests/test_dual_engine_sidecar.py \
             tests/test_dual_engine_space_final.py \
             tests/test_sidecar_convergence.py \
+            tests/test_installer_required_files.py \
+            tests/test_toolchain_pins.py \
             tests/computer/test_computer_sidecar_dual_engine.py
