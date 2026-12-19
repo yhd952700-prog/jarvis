@@ -38,3 +38,31 @@ contributors，依 Apache License 2.0 授权（许可证全文
 https://www.apache.org/licenses/LICENSE-2.0）。其 enterprise/ 目录为专有
 许可，未读、未用、未包含。OpenMausBot 名称与吉祥物为其权利人商标，
 本项目未使用。
+## Paperclip (MIT)
+
+Portions of `ui2-clean/index.html` (organization-chart layout and edge
+routing, adapted from `ui/src/pages/org-chart/layout.ts`; currency/token
+formatting, adapted from `ui/src/lib/utils.ts`) are derived from Paperclip
+at commit 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77, under the MIT License:
+
+MIT License
+
+Copyright (c) 2025 Paperclip AI
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
