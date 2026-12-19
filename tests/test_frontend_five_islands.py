@@ -18,8 +18,9 @@ def test_create_uses_creation_drafts():
 
 def test_workbench_sources_exist():
     for name in ("islands.tsx", "create-island.tsx", "connect-island.tsx",
-                 "model-usage-island.tsx", "markdown-stream-blocks.ts",
-    for name in ("islands.tsx", "create-island.tsx", "profile-island.tsx", "markdown-stream-blocks.ts",
+                 "model-usage-island.tsx", "profile-island.tsx",
+                 "room-island.tsx", "computer-island.tsx", "task-island.tsx",
+                 "live-updates.ts", "markdown-stream-blocks.ts",
                  "transcript-follow.ts", "entry.ts"):
         assert (ROOT / "frontend/src/workbench" / name).is_file(), name
     assert (ROOT / "docs/frontend-five-comparison-20261219.md").is_file()
@@ -33,8 +34,9 @@ def test_no_patch_overlap_in_replaced_modules():
     workbench = "".join(
         (ROOT / "frontend/src/workbench" / name).read_text(encoding="utf-8")
         for name in ("islands.tsx", "create-island.tsx", "connect-island.tsx",
-                     "model-usage-island.tsx", "entry.ts")
-        for name in ("islands.tsx", "create-island.tsx", "profile-island.tsx", "entry.ts")
+                     "model-usage-island.tsx", "profile-island.tsx",
+                     "room-island.tsx", "computer-island.tsx",
+                     "task-island.tsx", "live-updates.ts", "entry.ts")
     )
     # Structured snapshots only: no HTML-string channel, no local style block.
     assert "dangerouslySetInnerHTML" not in workbench
@@ -56,18 +58,12 @@ def test_no_patch_overlap_in_replaced_modules():
         str(p.relative_to(ROOT / "frontend/src"))
         for p in (ROOT / "frontend/src").rglob("*") if p.is_file())
     assert src_files == [
+        "workbench/computer-island.tsx", "workbench/connect-island.tsx",
         "workbench/create-island.tsx", "workbench/entry.ts",
         "workbench/islands.tsx", "workbench/live-updates.ts",
-        "workbench/markdown-stream-blocks.ts", "workbench/task-island.tsx",
-        "workbench/computer-island.tsx", "workbench/create-island.tsx",
-        "workbench/entry.ts", "workbench/islands.tsx",
-        "workbench/markdown-stream-blocks.ts", "workbench/room-island.tsx",
-        "workbench/connect-island.tsx", "workbench/create-island.tsx",
-        "workbench/entry.ts", "workbench/islands.tsx",
         "workbench/markdown-stream-blocks.ts",
-        "workbench/model-usage-island.tsx",
-        "workbench/islands.tsx", "workbench/markdown-stream-blocks.ts",
-        "workbench/profile-island.tsx",
+        "workbench/model-usage-island.tsx", "workbench/profile-island.tsx",
+        "workbench/room-island.tsx", "workbench/task-island.tsx",
         "workbench/transcript-follow.ts"], src_files
     pkg = (ROOT / "frontend/package.json").read_text(encoding="utf-8")
     assert "tailwind" not in pkg and "postcss" not in pkg
@@ -95,6 +91,8 @@ def test_task_island_replaces_html_rendering():
         assert term not in HTML, term
     for term in ("renderTaskIsland", "taskSnapshot", "listTasks", "getTask",
                  "retryTask", "cancelTask", "assignTask"):
+        assert term in HTML, term
+
 def test_room_computer_islands_second_batch():
     """片B: room + computer islands are the single surfaces; old HTML
     string renderers and duplicate listeners/fetchers are deleted."""
@@ -121,6 +119,7 @@ def test_room_computer_islands_second_batch():
     for term in ("computerSummary", "botActivity", "listSharedThreads",
                  "createSharedThread", "handoffSharedThread"):
         assert term in HTML, term
+
 def test_connect_usage_islands_replace_old_html():
     """Batch C: connect wizard + model/usage/approval islands, no overlap."""
     for term in ("function mhPanelHTML", "function subConnect",
@@ -150,6 +149,7 @@ def test_connect_usage_islands_replace_old_html():
     assert "always ask" in usage
     # Wizard state machine guards double submit.
     assert "transitionConnect" in connect and "oauth-starting" in connect
+
 def test_profile_island_replaces_draft_form():
     """片D: profile/edit single authority is profile-island; draftForm gone."""
     assert "draftForm" not in HTML
