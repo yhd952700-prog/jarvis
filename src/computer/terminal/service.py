@@ -181,6 +181,18 @@ class BotTerminalService:
             raise TerminalBlockedError(
                 f"cross_space: session belongs to {sess['space_id']}, "
                 f"not {explicit}")
+        # Space 后加最终层：每次动作复核服务端 bot 绑定。bot 改绑他
+        # Space 后旧会话不得继续在本 Space 读/关/跑；解绑/解析不到
+        # fail-closed（会话不关、零副作用，绑定恢复后可重试）。
+        resolved = str(self._space_resolver(str(bot_key)) or "").strip()
+        if not resolved:
+            raise TerminalBlockedError(
+                "space_required: bot has no Space binding; "
+                "terminal action refused (fail-closed)")
+        if resolved != sess["space_id"]:
+            raise TerminalBlockedError(
+                f"cross_space: bot {bot_key} now belongs to {resolved}, "
+                f"session belongs to {sess['space_id']}")
         return sess
 
     def session_status(self, bot_key: str, session_id: str,
