@@ -1,6 +1,13 @@
 <!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>JARVIS 贾维斯工作台</title><link rel="manifest" href="manifest.webmanifest">
 <style>
+/* 级联层单权威（fe9 important 根治）：全部组件样式在 workbench 层；
+   跨组件保证（select chevron 留白 / reduced-motion / 手机触控地板）
+   在 guarantees 顶层，层序胜过组件特异度，原 6 条 important 优先级全删。
+   新增跨组件保证只进 guarantees 层（样式表尾），禁止 important 优先级；
+   内联样式不得以弱于保证的值设置保证属性，否则内联越过层序。 */
+@layer workbench,guarantees;
+@layer workbench{
 /* ===== [0] V-1 令牌唯一源 + V-2 阶梯（B 工单 2026-12-15）：组件区禁止字面色/字号/圆角/间距，
    一律 ===== */
 /* V-1 令牌唯一源 + V-2 阶梯（B 工单 2026-12-15）：组件区禁止字面色/字号/圆角/间距，
@@ -119,7 +126,7 @@ time{font-size:var(--fs-11);color:var(--ink3);display:block;margin-top:var(--sp-
 .page .btn-p,.ph-page .btn-p{width:auto;padding:var(--sp-3) var(--sp-5);margin-top:0}
 .page input[type=search],.ph-page input[type=search],.page input[type=text],.ph-page input[type=text]{border:1px solid var(--line);border-radius:var(--rd-12);background:var(--raised);padding:var(--sp-3);font-size:var(--fs-15);min-height:44px;outline:0}
 .stream{padding:var(--sp-4) var(--sp-5)}
-select{appearance:none;-webkit-appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%235c5648' stroke-width='2.4'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center;padding-right:34px!important;border:1px solid var(--line);border-radius:var(--rd-12);background-color:var(--raised);color:var(--ink);min-height:44px}
+select{appearance:none;-webkit-appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%235c5648' stroke-width='2.4'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center;/*padding-right:34px 保证见 guarantees 层*/border:1px solid var(--line);border-radius:var(--rd-12);background-color:var(--raised);color:var(--ink);min-height:44px}
 .simnote{margin-top:var(--sp-4);font-size:var(--fs-12);color:var(--ink3)}
 .composer{padding:var(--sp-4) var(--sp-5)}.comp-in{max-width:680px;margin:0 auto;display:flex;gap:var(--sp-2);align-items:center;background:var(--raised);border-radius:var(--rd-24);padding:var(--sp-2) var(--sp-4);box-shadow:var(--shadow-card)}
 .comp-in input{flex:1;border:0;outline:0;font-size:var(--fs-15);background:none}
@@ -215,7 +222,7 @@ body.mobile .phone{display:flex;flex-direction:column;height:100vh;max-width:430
 .av-anim-completed img{animation:celebrate .9s var(--ease-out) 1}
 .av-anim-error img{animation:shake .5s ease-in-out 3;outline:2.5px solid var(--red);outline-offset:2px}
 .av-anim-paused img,.av-anim-offline img{animation:none;filter:grayscale(.55);opacity:.75}
-@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+/* reduced-motion 保证见 guarantees 层（样式表尾） */
 .kindcard{max-width:680px;margin:0 auto;width:100%;border-radius:var(--rd-16);padding:var(--sp-3) var(--sp-4);font-size:var(--fs-13);line-height:var(--lh-relaxed);background:var(--raised);box-shadow:var(--shadow-card)}
 .kindcard .kk{font-size:var(--fs-11);letter-spacing:.1em;font-weight:700;margin-bottom:var(--sp-1)}
 .kind-task,.kind-tool,.kind-progress,.kind-file{border-left:3px solid var(--kind-info)}
@@ -751,7 +758,7 @@ body.mobile .jc-npanel{width:min(300px,calc(100vw - 28px))}
 
 /* ===== [16] accept2 手机触控目标 ≥44px：全部 body.mobile 作用域，桌面尺寸不动 ===== */
 /* accept2 手机触控目标 ≥44px：全部 body.mobile 作用域，桌面尺寸不动 */
-body.mobile button{min-height:44px!important;min-width:44px!important}
+/* button 44px 地板见 guarantees 层（样式表尾） */
 body.mobile summary{min-height:44px}
 body.mobile input:not([type="checkbox"]),body.mobile select,body.mobile textarea{min-height:44px}
 body.mobile .set-line{min-height:44px}
@@ -802,6 +809,15 @@ body.mobile .chip,body.mobile .suggest-chip{min-height:44px}
 .jc-switch span{position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:#fff;transition:left .15s}.jc-switch.on{background:var(--amber,#a65210)}.jc-switch.on span{left:22px}
 .jc-apps-ico{flex:none;width:38px;height:38px;border-radius:11px;background:var(--surface-chip,#f3ead9);color:var(--amber,#a65210);display:inline-flex;align-items:center;justify-content:center;font-weight:750;font-size:16px}
 .jc-card-head{display:flex;gap:var(--sp-3);align-items:center;flex-wrap:wrap;width:100%}.jc-grow{flex:1}.jc-card-acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.jc-mb{margin-bottom:12px}.jc-mt2{margin-top:var(--sp-2)}.jc-add-row{margin:22px 0}.jc-draft-box{max-width:980px}.jc-draft-preview{margin-top:var(--sp-2)}.jc-draft-pre{white-space:pre-wrap;word-break:break-word;font-size:var(--fs-12);color:var(--ink2);margin:var(--sp-2) 0}.jc-draft-row{align-items:flex-start}.jc-draft-acts{display:flex;gap:8px;flex:none}.jc-draft-meta{color:var(--ink2);font-size:var(--fs-13)}.jc-own-sel{max-width:230px;min-height:44px}
+}
+/* guarantees 顶层：以下 6 条声明必须胜过全部组件规则（层序保证，
+   无 important 优先级）。select 只放 padding-right 一条，其余 select
+   声明仍在 workbench 层受组件规则正常竞争。 */
+@layer guarantees{
+select{padding-right:34px}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none;transition:none;scroll-behavior:auto}}
+body.mobile button{min-height:44px;min-width:44px}
+}
 </style><script>
 /*__JARVIS_ISLANDS_START__*/
 (function(){"use strict";function ud(e){return e&&e.__esModule&&Object.prototype.hasOwnProperty.call(e,"default")?e.default:e}var Co={exports:{}},Nl={},So={exports:{}},O={};/**

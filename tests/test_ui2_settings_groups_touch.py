@@ -60,7 +60,9 @@ def test_general_group_content_and_order_preserved():
 
 def test_mobile_touch_targets_at_least_44px():
     # 全部 body.mobile 作用域：按钮/图标/输入/行高补到 ≥44，桌面不动
-    assert "body.mobile button{min-height:44px!important;min-width:44px!important}" in INDEX
+    # fe9: 44px 地板移入 guarantees 顶层（层序胜特异度，无 important）
+    assert "@layer workbench,guarantees;" in INDEX
+    assert "body.mobile button{min-height:44px;min-width:44px}" in INDEX
     assert "body.mobile summary{min-height:44px}" in INDEX
     assert 'body.mobile input:not([type="checkbox"])' in INDEX
     # 等强重定向（清理版入口）：旧 set-row/set-sw/cpick 不存在，现行

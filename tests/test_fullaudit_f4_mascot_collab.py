@@ -212,7 +212,8 @@ def test_frontend_honesty_contract():
     assert "onclick=\"pick('${e.id}')\"" in index
     # reduced-motion：CSS 全关动画 + rig 关闭整图降级 + 变化监听。
     assert "prefers-reduced-motion:reduce" in index
-    assert "animation:none!important" in index
+    # fe9: reduced-motion 保证在 guarantees 顶层，无 important 优先级
+    assert "animation:none;transition:none;scroll-behavior:auto" in index
     assert 'matchMedia("(prefers-reduced-motion: reduce)")' in index
     # 13 状态前端齐全（含 av-anim 两新态）。
     for state in AvatarState:
