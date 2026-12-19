@@ -96,6 +96,7 @@ export function SessionIslandView({ snap, bridge }: { snap: SessionSnapshot; bri
   const [query, setQuery] = useState("");
   const [renaming, setRenaming] = useState("");
   const [title, setTitle] = useState("");
+  const [copyState, setCopyState] = useState("");
   const searchBox = (
     <div className="row2">
       <input value={query} placeholder="搜索消息（中文至少 2 字）" aria-label="搜索消息"
@@ -114,6 +115,20 @@ export function SessionIslandView({ snap, bridge }: { snap: SessionSnapshot; bri
         <div className="row2">
           <button type="button" onClick={() => bridge.onBack()}>← 全部会话</button>
           <button type="button" disabled={snap.busy} onClick={() => bridge.onExport(d.id)}>导出此会话</button>
+          <button type="button" disabled={d.messages.length === 0}
+            title="把本会话记录复制到剪贴板"
+            onClick={() => {
+              const text = d.messages
+                .map((m) => (m.role === "user" ? "你：" : "员工：") + m.text)
+                .join("\n\n");
+              const done = () => setCopyState("已复制 " + d.messages.length + " 条");
+              if (navigator.clipboard?.writeText) {
+                navigator.clipboard.writeText(text).then(done, () =>
+                  setCopyState("复制失败：浏览器拒绝剪贴板"));
+              } else {
+                setCopyState("复制失败：当前环境不支持剪贴板");
+              }
+            }}>{copyState || "复制记录"}</button>
           {snap.live && (
             <>
               <button type="button" disabled={snap.busy}

@@ -50,12 +50,15 @@ export interface TaskSnapshot {
   live: boolean;
   employees: { id: string; name: string }[];
   tasks: IslandTask[];
+  statusFilter: string;
+  sort: string;
   detail: IslandTaskDetail | null;
   confirmCancelId: string;
   recoveryErr: string;
   recoveryRuns: IslandRecoveryRun[];
 }
 export interface TaskBridge {
+  onFilter(status: string, sort: string): void;
   onAssign(employeeId: string, text: string): Promise<boolean>;
   onDetail(id: string): void;
   onRetry(id: string): void;
@@ -64,6 +67,39 @@ export interface TaskBridge {
 }
 
 const CANCELLABLE = ["pending", "pending_assignment", "running", "reviewing"];
+
+// Twelfth batch A: status filter + sort are real backend query params
+// (GET /v1/tasks?status=&sort_by=&sort_order=, seven ledger statuses);
+// demo mode filters/sorts its local list and stays labelled local.
+const STATUS_FILTERS: [string, string][] = [
+  ["", "全部"], ["pending_assignment", "待指派"], ["pending", "待执行"],
+  ["running", "执行中"], ["reviewing", "复核中"], ["completed", "已完成"],
+  ["failed", "失败"], ["cancelled", "已取消"],
+];
+const SORTS: [string, string][] = [
+  ["newest", "最新创建"], ["oldest", "最早创建"],
+  ["updated", "最近更新"], ["title", "按标题"],
+];
+
+function TaskFilterBar({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) {
+  return (
+    <div className="work-form" role="group" aria-label="任务状态筛选">
+      {STATUS_FILTERS.map(([value, label]) => (
+        <button key={value || "all"} className="chip" type="button"
+          aria-pressed={snap.statusFilter === value}
+          onClick={() => bridge.onFilter(value, snap.sort)}>
+          {label}
+        </button>
+      ))}
+      <select aria-label="任务排序" value={snap.sort}
+        onChange={(e) => bridge.onFilter(snap.statusFilter, e.target.value)}>
+        {SORTS.map(([value, label]) => (
+          <option key={value} value={value}>{label}</option>
+        ))}
+      </select>
+    </div>
+  );
+}
 
 function TaskForm({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) {
   const [employeeId, setEmployeeId] = useState("");
@@ -115,9 +151,10 @@ function TaskList({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) 
   return (
     <>
       <TaskForm snap={snap} bridge={bridge} />
+      <TaskFilterBar snap={snap} bridge={bridge} />
       {!snap.tasks.length ? (
         <div className="empty-state">
-          <h3>暂无任务</h3>
+          <h3>{snap.statusFilter ? "暂无此状态的任务" : "暂无任务"}</h3>
           <p></p>
         </div>
       ) : (

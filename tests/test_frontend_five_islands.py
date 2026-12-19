@@ -1063,3 +1063,69 @@ def test_fe11_buttons_steer_reset_wired():
     assert author.count("data-act") == 0
     assert author.count("addEventListener") == 1
     assert author.count("!important") == 0
+
+
+def test_fe12_buttons_gaps_wired():
+    """Twelfth batch A: remaining seven-object button gaps.
+
+    Wired for real through the single island+adapter channel, no new
+    top-level entry: (1) Bot import in live mode — settings file input
+    enabled in both modes, host creates each row via adapter
+    createEmployee into the current Space (company+space passed,
+    backend _resolve_company_space gate unchanged), duplicate names
+    skipped, success/skip/failure counts reported honestly;
+    (2) manage-devices in the permission group jumps to the existing
+    pairing surface (general group, pair fold open) instead of a
+    disabled fake button; (3) composer paste / drag-drop files go
+    through the same bridge.onFiles upload channel as the attach
+    button; (4) task status filter + sort use the real backend query
+    params (status seven ledger states, sort_by/sort_order) via
+    adapter listTasks, demo filters its local list; (5) session
+    detail copy-transcript via navigator.clipboard with honest
+    failure text. Still registered, not faked: dark theme (form
+    change, Hughes approval), English (full i18n), Teach recording
+    (no backend contract), chat retry-last (no provider retry
+    contract), roster show-more (scale trigger)."""
+    settings = (ROOT / "frontend/src/workbench/settings-island.tsx").read_text(
+        encoding="utf-8")
+    assert "导入员工名单到当前空间" in settings
+    assert 'bridge.onSimple("devices")' in settings
+    assert "管理设备</button>" in settings
+    # The two formerly disabled fake buttons are gone; dark/English stay.
+    assert settings.count("未接通") == 2
+    assert "深色外观未接通" in settings and "English · 未接通" in settings
+    # Host import: live createEmployee into current space, dedupe, counts.
+    assert "await JarvisAdapter.createEmployee({" in HTML
+    assert "companyId:companyId,spaceId:spaceId" in HTML
+    assert "同名跳过" in HTML and "超过单次上限未导入" in HTML
+    assert "演示模式只存本机" in HTML
+    # Devices jump reuses the existing pairing surface, no second page.
+    assert 'act==="devices"' in HTML and "foldOpen.pair=true" in HTML
+    # Composer paste/drop share the attach channel.
+    composer = (ROOT / "frontend/src/workbench/composer-island.tsx").read_text(
+        encoding="utf-8")
+    assert 'input.addEventListener("paste", onPaste)' in composer
+    assert 'input.addEventListener("drop", onDropFiles)' in composer
+    assert "bridge.onFiles(files)" in composer
+    # Task filter/sort: island chips + adapter query params + host state.
+    task = (ROOT / "frontend/src/workbench/task-island.tsx").read_text(
+        encoding="utf-8")
+    assert "TaskFilterBar" in task and "onFilter" in task
+    for status in ("pending_assignment", "pending", "running", "reviewing",
+                   "completed", "failed", "cancelled"):
+        assert status in task, status
+    assert '["sort_by",sm[0]]' in HTML and '["sort_order",sm[1]]' in HTML
+    assert "listTasks(st.taskStatus,sp,st.taskSort)" in HTML
+    tasks_py = (ROOT / "src/gateway/tasks_api.py").read_text(encoding="utf-8")
+    assert "sort_by" in tasks_py and "invalid_status" in tasks_py
+    # Session copy transcript with honest clipboard failure.
+    session = (ROOT / "frontend/src/workbench/session-island.tsx").read_text(
+        encoding="utf-8")
+    assert "复制记录" in session and "navigator.clipboard" in session
+    assert "复制失败" in session
+    author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
+        HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
+    assert author.count("innerHTML") == 0
+    assert author.count("data-act") == 0
+    assert author.count("addEventListener") == 1
+    assert author.count("!important") == 0

@@ -1292,3 +1292,73 @@ desktop-control 产品面+fe10 compact/undo 10/10；双端实拍
 文件名带 buttons；steer 顺序与重置组合顺序 stub adapter
 验证，后端语义 pytest 核实不冒充）。未动固定名/staging/
 releases/latest，未正式发布，enterprise/ee 未碰。待串行合并。
+
+## 第十二批片A 七对象按钮剩余缺口（fe12/buttons-20261219，基线 836e2ff3）
+
+对照 BUTTONS-CATALOG-LEDGER-20261218 七对象去重矩阵逐行复审
+（adapter 导出面查 UI 调用、settings 岛禁用钮逐个核、后端路由逐项
+核），剩余缺口分两档处置，不新增一级入口、工作台最新形态不回退。
+
+已接通（island+adapter 单通道，后端零改动）：
+
+- 导入 Bot（设置 Bot 组）：此前 live 禁用明示未接通、只有演示本机
+  导入。现双模式同一文件入口；live 经 adapter createEmployee 逐个
+  真落库到当前空间（company_id+space_id 双传，后端
+  _resolve_company_space 门照旧，跨空间/不存在空间逐条失败报真因），
+  同名（已有/文件内）跳过、单次上限 100、成功/跳过/失败计数
+  toast 如实报；演示本机导入同口径去重并明示只存本机。导出格式
+  name/role/desc/dept/avatar_id 不含密钥，头像非法/本体头像回落
+  吉祥物家族 01。
+- 管理设备（设置权限组）：此前禁用假钮；设备配对/绑定/撤销面
+  本已在通用组 PairFold 真接。现钮跳既有面（通用组+配对折叠
+  展开+滚动定位），不建第二设备页、不双写。
+- 附件粘贴/拖放（A P0 附件族）：composer 输入框 paste/drop 文件
+  经同一 bridge.onFiles 通道（宿主 adapter uploadFile 单通道、
+  演示明示未上传），与附件钮同一 pendingAttach 权威；纯文本粘贴
+  不拦截。
+- 任务筛选/排序（B P1 任务族）：task island 状态筛选 chips
+  （全部+台账七态）+排序（最新/最早/最近更新/按标题）；live 经
+  adapter listTasks 真传后端 status/sort_by/sort_order 查询参数
+  （Space 门不变、未知状态后端 400），演示本地筛选排序并保持
+  本地明示；筛选空态明示「暂无此状态的任务」。
+- 会话复制记录（A P1 会话族）：会话详情「复制记录」经
+  navigator.clipboard 复制本会话文本，成功/失败（浏览器拒绝/
+  环境不支持）如实上屏，不冒充已复制。
+
+登记不造假（触发条件）：
+
+- 深色：形态/视觉定版变更，Hughes 批准后令牌化立项（fe11 登记
+  不变）；设置岛继续明示未接通禁用。
+- English：全量 i18n 立项（文案抽取+语言包+双端逐面回归）后
+  接入，不做按钮级半翻译；继续禁用明示。
+- Teach 录制（Grok/Rakazo）：后端无录制/回放契约，触发=
+  录制契约落地（事件采集+Routines 转化）后接入。
+- 聊天 retry-last：provider 无重试契约，undo+重发是破坏性复合
+  （重发失败即丢上一轮），不冒充重试；触发=后端 retry 路由
+  （原子撤回+重发）落地。任务重试已有真钮不受影响。
+- 左栏分组/显示更多：部门分组+隐藏显示已在；全量渲染无分页，
+  触发=员工数规模实测卡顿（数百级）后做虚拟列表/显示更多，
+  不预先改左栏形态。
+- 插件/技能市场（C P2）、皮肤/人格切换（C P3）、云电脑/购买
+  （D 不做）：矩阵原分级不变。
+
+| 指标 | 基线 836e2ff3 | 本片 | 说明 |
+|---|---|---|---|
+| 作者源字节 | 881,757 | 885,033 | 导入/设备跳转/任务筛选宿主接线 |
+| innerHTML / data-act（作者源） | 0 / 0 | 0 / 0 | 未增 |
+| addEventListener（作者源） | 1 | 1 | on 本体；粘贴/拖放在 island 内自清理 |
+| !important（作者源） | 0 | 0 | 未增，零新 CSS 复用既有类 |
+| 双入口 md5 | a6abd0b3 | 5b9e3a0a | ui2-clean 与 ui2-workbench 相等 |
+
+验证：typecheck 干净、canonical build:islands 52 modules
+bundle 337,990B（node_modules 借 fe11-buttons 树）、sync 双入口
+md5 相等；契约直跑 test_frontend_five_islands 33/33（含新增
+test_fe12_buttons_gaps_wired）；后端零改动，导入 Space 门走既有
+create_bot/_resolve_company_space 路由（既有负测
+tests/company_space/test_space_filter_realfix2.py 等登记，本机无
+fastapi 未复跑，不冒充）；双端实拍 1440/390 各 8 张 30/30 零
+pageerror（shots-frontend-five12-20261219/verify_fe12_buttons.py，
+文件名带 buttons；真路径创建/粘贴拖放/导入去重/设备跳转/任务
+筛选 + 会话复制 harness + live 导入 stub adapter 核 Space 传参
+与失败计数，不冒充真后端）。未动固定名/staging/releases/latest，
+未正式发布，enterprise/ee 未碰。待串行合并。
