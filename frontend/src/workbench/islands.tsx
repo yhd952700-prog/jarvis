@@ -214,7 +214,7 @@ export function noteUserScroll(container: HTMLElement, state: { follow: Transcri
 }
 
 const roots = new Map<string, Root>();
-function renderInto(id: string, node: React.ReactNode) {
+export function renderInto(id: string, node: React.ReactNode) {
   const el = document.getElementById(id);
   if (!el) return false;
   let root = roots.get(id);
