@@ -1019,3 +1019,65 @@ modal-foot/skill-chips）基线与本片 computed 全等
 （shots-frontend-five9-20261219/verify_fe9_important.py +
 probe_competitors.py + compare.log）。未动固定名/staging/releases/
 latest，未正式发布，enterprise/ee 未碰。!important 清零。
+## 第九批片C 七对象按钮缺口真接（fe9/buttons-20261219，基线 1d28958b）
+
+对照 BUTTONS-CATALOG-LEDGER-20261218 七对象去重矩阵与工作台实盘
+（adapter 导出面逐项查 UI 调用、后端路由逐项核），A 类缺口分三档：
+
+已接通（后端已有真接口、前端此前缺入口/死面，本批 island 化接通，
+adapter 单通道、不新增一级入口、工作台形态不变）：
+
+- 聊天停止/中断（A P0，Hermes 三态/OpenClaw/Paperclip）：此前发送中
+  只能等（toast「等这一条说完」），无停止钮。composer island 在
+  sending 快照下渲染「■ 停止」，宿主 abort chatStream fetch；
+  后端客户端断开即置 cancel_token 按用户中断收口
+  （src/gateway/chat.py chat_stream）。adapter rawFetch 转发调用方
+  signal（onabort 单槽，不新增散落监听），user_aborted 与超时
+  分开报错，已生成部分保留并明示「已停止生成」。
+- 会话加载更早/恢复（A P1，Claude/Hermes/OpenClaw 会话族）：历史
+  首屏 page_size=200 封顶，adapter loadOlderHistory
+  （GET /v1/chat/history?page_size&before=olderCursor）已接但无 UI
+  入口。chat island 顶部「加载更早消息」钮由 older 快照驱动，
+  宿主按 seq 去重前插、游标续传，失败 toast 真因。
+- MCP 编辑（A P0 连接应用/MCP 族）：此前只有添加/启停/发现/删除，
+  改命令/地址/绑空间须删了重加；adapter patchMcpServer
+  （PATCH /v1/mcp/servers/{name}，src/gateway/mcp.py）无 UI 入口。
+  skills island MCP 行加「编辑」，弹窗与添加共用同一表单（预填、
+  名称只读为后端键），保存走 PATCH，space_id 空串=解绑机主专用；
+  演示模式本地编辑明示未保存。
+
+后端无接口、如实登记不造假按钮（A 类未接通项）：
+
+- 聊天排队/steer：后端无 queue/steer 路由（src/gateway 无命中），
+  发送中提示已改明示可停止后再发，不造排队钮。
+- 会话压缩/undo/retry-last：无 compact/undo 路由（presave/retract
+  只撤未认领预存，非 undo）；会话新建/搜索/导出/改名/删除/置顶
+  已在 session island 真接。
+- 设置外观深色/English：settings island 已明示未接通禁用，
+  后端无主题/语言生效面，不造假开关。
+- 电脑全屏/重置（B P1）：无对应后端契约，未做。
+- 文件回收站（B Library 族）：GET /v1/files/trash +
+  POST /v1/files/trash/{id}/restore 存在，adapter listTrash 无 UI
+  入口；属 B 类非本批 A 类范围，登记待后续批。
+- usageByTask/usageReport 等 adapter 已导出未直调项：用量按任务
+  已由 summary.by_task 渲染，非缺口，不重复接。
+
+| 指标 | 基线 1d28958b | 本片 | 说明 |
+|---|---|---|---|
+| 作者源字节 | 854,225 | 859,913 | 三缺口宿主接线+注释（+5,688）；全文 1,212,801，bundle 329,193 |
+| innerHTML / data-act（作者源） | 0 / 0 | 0 / 0 | 未增 |
+| addEventListener（作者源） | 1 | 1 | on 本体；abort 转发用 onabort 单槽 |
+| !important（作者源） | 6 | 6 | 未增（本片不碰，fe9/important 另片根治） |
+| 双入口 md5 | e5adfedd | c8b17bc7 | ui2-clean 与 ui2-workbench 相等 |
+
+验证：typecheck 干净、canonical npm run build:islands（52 modules，
+bundle 329,167B 注入）、sync 双入口 md5 相等、契约直跑
+test_frontend_five_islands 27/27（含新增 test_fe9_buttons_gaps_wired；
+pytest 收集被 conftest fixture 环境阻，直跑函数全过）；Playwright
+（chromium_headless_shell-1255 --no-crashpad，chromium-1255 全量包
+不在缓存）桌面1440/手机390 各 8 张、18/18 断言零 pageerror
+（shots-frontend-five9-20261219/verify_fe9_buttons.py；停止钮以模拟
+liveSending+AbortController 验证点击真 abort，MCP 编辑走演示添加→
+编辑预填→保存，live PATCH/abort 后端语义以契约+后端代码核实，
+不在实拍冒充真后端）。未动固定名/staging/releases/latest，
+未正式发布，enterprise/ee 未碰。

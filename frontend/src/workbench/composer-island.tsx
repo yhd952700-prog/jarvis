@@ -12,6 +12,12 @@
 // The text input stays host-owned (send/IME handlers live there); the
 // island only listens on its own composer's input element and cleans up
 // on unmount. Styling lives in the single ui2 stylesheet.
+// Ninth batch C (seven-object button gap, A-class P0 stop/interrupt):
+// while a reply streams the island also renders the stop button; the
+// host aborts the chatStream fetch, and the backend treats client
+// disconnect as user interrupt (cancel_token in gateway/chat.py).
+// No queue/steer button: the backend has no queue/steer endpoint, so
+// none is faked here.
 import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { createPortal } from "react-dom";
@@ -20,6 +26,7 @@ export interface ComposerBridge {
   names(): string[];
   onFiles(files: File[]): void;
   onDrop(index: number): void;
+  onStop(): void;
 }
 
 interface MentionState {
@@ -28,11 +35,12 @@ interface MentionState {
   bottom: number;
 }
 
-function ComposerView({ bridge, input, chipsEl, attachNames }: {
+function ComposerView({ bridge, input, chipsEl, attachNames, sending }: {
   bridge: ComposerBridge;
   input: HTMLInputElement;
   chipsEl: HTMLElement;
   attachNames: string[];
+  sending: boolean;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [mention, setMention] = useState<MentionState | null>(null);
@@ -75,6 +83,11 @@ function ComposerView({ bridge, input, chipsEl, attachNames }: {
     <>
       <button type="button" className="attach-btn" aria-label="添加附件"
         onClick={() => fileRef.current?.click()}>+</button>
+      {sending && (
+        <button type="button" className="chip jc-stop-btn"
+          aria-label="停止生成" title="停止生成（后端按用户中断收口）"
+          onClick={() => bridge.onStop()}>■ 停止</button>
+      )}
       <input ref={fileRef} type="file" multiple hidden
         onChange={(e) => {
           const files = Array.from(e.target.files ?? []);
@@ -108,12 +121,16 @@ export function mountComposerIsland(
 ) {
   const root = createRoot(el);
   let names: string[] = [];
+  let sending = false;
   const render = () => root.render(
     <ComposerView bridge={bridge} input={input} chipsEl={chipsEl}
-      attachNames={names} />);
+      attachNames={names} sending={sending} />);
   render();
   return {
     renderAttach(next: string[]) { names = next; render(); },
+    renderSending(next: boolean) {
+      if (sending !== next) { sending = next; render(); }
+    },
     unmount() { root.unmount(); },
   };
 }
