@@ -68,6 +68,7 @@ def test_hermes_skill_draft_live_paths_registered():
     module = next(m for m in data["modules"]
                   if m["jarvis_path"].endswith("skill_draft.py"))
     assert module["wired_into"] == [
+        "src/dual_engine/skill_draft.py",
         "src/gateway/skill_packages.py",
         "src/gateway/skill_draft_chain.py",
         "src/gateway/skills.py",

@@ -189,3 +189,18 @@ reuse Nous Research's registered client credentials.
   under all four permission_center approval tiers; credentials only
   via vault short-lived injection, never persisted or logged.
   Registered in SBOM-hermes.json (9 terminal components).
+
+## Dual-engine ninth batch A: skill draft core (2026-12-19)
+- sidecar/src/skill-draft.ts: port of tools/skill_manager_tool.py
+  @ f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785 (MIT; repository
+  root LICENSE is MIT and covers tools/, no enterprise/ee paths,
+  no upstream root NOTICE at the pinned commit). IPC skill.draft
+  with Space envelope guard (unbound principal-scoped callers
+  travel under global_legacy, payload cross-space claim
+  refused); YAML syntax parsing stays Python PyYAML shape
+  extraction, validation/risk-scan/state judgement in TS.
+- skill_draft.py: Python judgement deleted, now adapter over
+  src/dual_engine/skill_draft.py; core unavailable fails closed
+  503, never a fabricated clean scan/valid document/approval;
+  draft-chain fail-open validation deleted.
+- LICENSE.txt unchanged verbatim copy.

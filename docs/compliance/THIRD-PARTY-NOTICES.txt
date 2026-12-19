@@ -547,3 +547,13 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   判定已删、核心不可用 fail-closed 不伪造空页。许可证/NOTICE
   文本：src/integrations/rakazo/LICENSE.txt、
   src/integrations/rakazo/NOTICE.txt。
+- Hermes dual-engine skill draft — MIT License，commit
+  f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785，移植于
+  sidecar/src/skill-draft.ts（上游
+  tools/skill_manager_tool.py，目录级根 LICENSE MIT 覆盖
+  tools/，无 enterprise/ee）；技能草稿校验判定
+  （frontmatter 规则/七类风险扫描/批准拒绝状态）自 Python
+  skill_draft.py 移入本核，YAML 语法解析留 Python PyYAML
+  形状提取，Python 判定已删、核心不可用 fail-closed 503
+  不伪造干净扫描/通过/批准。许可证文本：
+  src/integrations/hermes/LICENSE.txt。

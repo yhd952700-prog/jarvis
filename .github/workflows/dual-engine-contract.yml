@@ -144,6 +144,7 @@ jobs:
             tests/test_dual_engine_node_bundle.py \
             tests/test_dual_engine_pack_sbom.py \
             tests/test_dual_engine_plugins_space.py \
+            tests/test_dual_engine_skill_draft.py \
             tests/test_dual_engine_protocol_jsonschema_equivalence.py \
             tests/test_dual_engine_recovery.py \
             tests/test_dual_engine_routines_schedule.py \
