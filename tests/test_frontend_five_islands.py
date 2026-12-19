@@ -141,14 +141,16 @@ def test_room_computer_islands_second_batch():
     for term in ("compScopeHTML", "teamCompHTML", "data-jc-comp",
                  "function computerHTML", "consoleHTML", "paintMascotConsole",
                  "waitingHTML", "blockedHTML", "sharedCur", "jcSharedIn",
-                 "sendSharedThreadMessage", "getSharedThread",
+                 "readSharedThread", "function sendSharedThread(",
+                 ".sendSharedThread(",
                  'data-bc-zone="computer"'):
         assert term not in HTML, term
     assert "mountRoomIsland" in HTML and "mountComputerIsland" in HTML
     assert "renderComputerIsland" in HTML and "renderRoomIsland" in HTML
     # Real API wiring, no fabricated screen/session.
     for term in ("computerSummary", "botActivity", "listSharedThreads",
-                 "createSharedThread", "handoffSharedThread"):
+                 "createSharedThread", "handoffSharedThread",
+                 "getSharedThread", "sendSharedThreadMessage"):
         assert term in HTML, term
 
 def test_connect_usage_islands_replace_old_html():
