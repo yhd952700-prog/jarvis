@@ -264,21 +264,26 @@ def test_audit_recorded(svc):
     assert "evaluate" in kinds
 
 
-def test_rbac_mirror(tmp_path):
-    from src.security.rbac import (PermissionAction, RBACManager, ResourceType)
-    rbac = RBACManager(store_path=str(tmp_path / "rbac.json"))
+def test_no_rbac_mirror_single_write_surface(tmp_path):
+    """B-05 负断言：镜像符号不存在、旧引擎不可导入、唯一写面仍工作。"""
+    import importlib
+
+    import pytest as _pytest
+
+    assert not hasattr(PermissionCenterService, "_mirror_rbac")
+    for mod in ("src.security.rbac", "src.security.rbac_store",
+                "src.security.abac", "src.security.authorization"):
+        with _pytest.raises(ModuleNotFoundError):
+            importlib.import_module(mod)
     store = PermissionCenterStore(str(tmp_path / "perm.db"))
     svc = PermissionCenterService(
-        store=store, rbac_manager=rbac,
-        agent_exists=_agent_registry(tmp_path).exists)
+        store=store, agent_exists=_agent_registry(tmp_path).exists)
     svc.grant_all("agent-1", confirm=True)
-    assert rbac.user_has_permission(
-        "agent-1", ResourceType.TOOL, PermissionAction.EXECUTE,
-        target="filesystem:read")
+    assert svc.evaluate("agent-1", "filesystem", "read")["allowed"] is True
     svc.revoke_all("agent-1")
-    assert not rbac.user_has_permission(
-        "agent-1", ResourceType.TOOL, PermissionAction.EXECUTE,
-        target="filesystem:read")
+    assert svc.evaluate("agent-1", "filesystem", "read")["allowed"] is False
+    kinds = [e["kind"] for e in svc.list_audit(agent_id="agent-1")]
+    assert "rbac_mirror_failed" not in kinds
 
 
 def test_persistence_across_restart(tmp_path):

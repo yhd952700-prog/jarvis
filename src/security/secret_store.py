@@ -89,7 +89,7 @@ _STORE_DIR_ENV = "JARVIS_SECRET_STORE_DIR"
 def _platform_default_store_dir() -> Path:
     """所有覆盖变量都未配置时的默认密钥库目录。
 
-    与 ``src.security.rbac`` 保持同一口径：Windows 为
+    Windows 为
     ``%LOCALAPPDATA%\\Jarvis\\data\\secrets``，其它平台为
     ``$XDG_DATA_HOME/jarvis/secrets``。不回落到 ``~/.jarvis``。
 

@@ -1464,9 +1464,8 @@ jobs:
           echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
 
       - name: Quick Health Check
-        # RBACManager 不在包根导出面（包根只有 authorization.RbacManager；
-        # legacy RBACManager 已删，真实类在 src.security.rbac 子模块）。
-        run: python -c "from src.security import RbacManager, VaultTransitCrypto; from src.security.rbac import RBACManager; from src.security.abac import ABACEngine; from src.security.rotation import KeyRotationManager, KeyType; from src.integrations.storage import StorageManager, Repository; from src.integrations.vault import VaultClient; from src.plugins.sandbox.backends import SandboxBackendManager; print('All modules load OK')"
+        # B-05：旧 rbac/authorization/abac 引擎已删，包根不再导出 RbacManager。
+        run: python -c "from src.security import VaultTransitCrypto; from src.security.rotation import KeyRotationManager, KeyType; from src.integrations.storage import StorageManager, Repository; from src.integrations.vault import VaultClient; from src.plugins.sandbox.backends import SandboxBackendManager; print('All modules load OK')"
 
   # Build Verification
   build:
@@ -1493,10 +1492,10 @@ jobs:
           echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
 
       - name: Quick Import Check
-        # RBACManager / CryptoAuditLogger 均不在包根导出面（见
+        # CryptoAuditLogger 不在包根导出面（见
         # src/security/__init__.py：audit_logger 自 2026-11-12 起不从包根
         # 再导出），必须走子模块路径。
-        run: python -c "from src.security import RbacManager, VaultTransitCrypto; from src.security.rbac import RBACManager; from src.security.audit_logger import CryptoAuditLogger; from src.security.abac import ABACEngine; from src.security.rotation import KeyRotationManager, KeyType; from src.integrations.storage import StorageManager, Repository; from src.integrations.vault import VaultClient; from src.plugins.sandbox.backends import SandboxBackendManager; print('All major modules import successfully')"
+        run: python -c "from src.security import VaultTransitCrypto; from src.security.audit_logger import CryptoAuditLogger; from src.security.rotation import KeyRotationManager, KeyType; from src.integrations.storage import StorageManager, Repository; from src.integrations.vault import VaultClient; from src.plugins.sandbox.backends import SandboxBackendManager; print('All major modules import successfully')"
 
       # The console (console-src) was never built in CI, so a broken
       # TypeScript change could reach main unnoticed. Round 76 wires the

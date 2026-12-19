@@ -90,9 +90,6 @@ security:
     enabled: true                   # 审计逻辑本身也要被测试
     store: sqlite:///.pytest-tmp/audit.db
     retention_days: 1
-  rbac:
-    enabled: true                   # 权限测试需要 RBAC 可用
-    storage_path: .pytest-tmp/rbac.json
   tls:
     enabled: false
   password_policy:

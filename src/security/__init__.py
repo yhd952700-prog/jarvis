@@ -4,23 +4,22 @@ Security module for Jarvis AI OS.
 Provides comprehensive security capabilities including:
 - Encryption and key management (encryption.py)
 - Authentication and session management (authentication.py)
-- Authorization and RBAC (authorization.py)
 - Input sanitization and validation (input_sanitizer.py)
 - Rate limiting (rate_limit.py)
 - Audit: the only authoritative audit is ``src/kernels/audit``
   (SQLite + hash chain); the legacy ``audit_trail.py`` /
   ``audit_logger.py`` helpers are no longer re-exported from this
-  package root since 2026-11-12 (the files remain for submodule
-  importers such as ``src.security.abac``; they are not evidence-grade).
+  package root since 2026-11-12 (they are not evidence-grade).
 
 Legacy public API (jwt_handler / api_keys / vault_crypto
 and the EncryptionManager compatibility layer in encryption.py) is re-exported
 here as well: the gateway, the health probe and the existing test suite import
 these names from the package root. Where the new modules define a name that
-already exists in the legacy surface (``TokenType``, ``Role``, ``Permission``,
-``ResourceType``, ``RoleStatus``), the LEGACY definition wins the package-level
-name; the new-style definitions remain importable from their submodules
-(e.g. ``src.security.authentication.TokenType``).
+already exists in the legacy surface (``TokenType``), the LEGACY definition
+wins the package-level name; the new-style definition remains importable
+from its submodule (e.g. ``src.security.authentication.TokenType``).
+Permission decisions live in ``src.permission_center`` (sole write surface);
+the legacy rbac/authorization/abac engines were deleted in B-05.
 
 Import order matters to avoid circular imports: dependency-free base modules
 (encryption) are imported before dependents (jwt_handler / vault_crypto).
@@ -74,19 +73,6 @@ from .authentication import (
     Session,
     SessionManager,
     TotpMfaProvider,
-)
-# NOTE: authorization.{Permission, ResourceType, Role, RoleStatus} are
-# intentionally NOT re-exported here.
-from .authorization import (
-    AbacPolicy,
-    Action,
-    PermissionEffect,
-    PermissionRegistry,
-    PolicyEvaluationResult,
-    RbacManager,
-    SimpleAbacPolicy,
-    UserRoleAssignment,
-    create_default_rbac,
 )
 from .input_sanitizer import (
     CommandInjectionGuard,
@@ -178,15 +164,6 @@ __all__ = [
     "SessionManager",
     "TotpMfaProvider",
     # Authorization (new-style)
-    "AbacPolicy",
-    "Action",
-    "PermissionEffect",
-    "PermissionRegistry",
-    "PolicyEvaluationResult",
-    "RbacManager",
-    "SimpleAbacPolicy",
-    "UserRoleAssignment",
-    "create_default_rbac",
     # Input sanitization
     "CommandInjectionGuard",
     "FileUploadCheckResult",
