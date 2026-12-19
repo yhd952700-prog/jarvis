@@ -776,6 +776,20 @@ def _declared_max_output_tokens(provider: Any) -> int:
     return declared
 
 
+def _tool_failure(status: str, error: str, **extra: Any) -> Dict[str, Any]:
+    """工具失败结果单构造（第九批收敛十四处手写 dict）。
+
+    形制与旧各处一致：success/status/error 三键 + 调用方附加键
+    （code/approval_*/permission_gate 等原样透传）。
+    """
+    return {"success": False, "status": status, "error": error, **extra}
+
+
+def _vault_order() -> List[str]:
+    """vault 两单审批顺序单字面；每次新鲜 list 防调用方改写共享态。"""
+    return ["vault", "tool"]
+
+
 class JarvisAssistant:
     """贾维斯主控：一条真实的「输入→授权→生成→记忆→审计」对话闭环。
 
@@ -886,6 +900,32 @@ class JarvisAssistant:
         # 时才知道 base 在哪里结束；allowed_tools=None = 不限制（全局默认）。
         self._tool_prompt = tool_prompt
         self.allowed_tools: Optional[set] = None
+
+    def _provider_field(self, field: str, default: Any = None) -> Any:
+        """provider 字段单权威读取（第九批收敛八处 getattr 手写）。
+
+        默认值口径由调用方原样给出（model 无值 None、stats 显示
+        unknown、name/owner 空串），读取本身只此一处。
+        """
+        return getattr(self.provider, field, default)
+
+    def _set_last_turn(self, status, error, reason, technical) -> None:
+        """last_turn 四元组单点赋值（拒绝与收口共用，不分叉）。"""
+        self.last_turn_status = status
+        self.last_turn_error = error
+        self.last_turn_reason = reason
+        self.last_turn_technical_detail = technical
+
+    def _turn_result(self, reply: str, status: str, **extra: Any):
+        """轮次结果 dict 单构造（拒绝/完成同构，extra 如 reason）。"""
+        return {
+            "reply": reply,
+            "status": status,
+            **extra,
+            "turn": self.turn,
+            "correlation_id": self.last_turn_correlation_id,
+            "agent": self.principal,
+        }
 
     # -- W1: 权威 agent 归属 + 11 状态真实事件 -------------------------- #
     def _bot_row(self) -> Optional[Dict[str, Any]]:
@@ -1012,15 +1052,12 @@ class JarvisAssistant:
     @staticmethod
     def _permission_denied(tool_name: str, gate: Dict[str, Any]) -> Dict[str, Any]:
         """权限中心 deny 结果单构造（vault peek 与正式 gate 共用）。"""
-        return {
-            "success": False,
-            "status": "forbidden",
-            "error": (
-                f"权限中心拦截工具 {tool_name}："
-                f"{gate.get('reason') or '权限未授予'}"
-            ),
-            "permission_gate": gate,
-        }
+        return _tool_failure(
+            "forbidden",
+            f"权限中心拦截工具 {tool_name}："
+            f"{gate.get('reason') or '权限未授予'}",
+            permission_gate=gate,
+        )
 
     def _authorized_mcp_tool_ids(self) -> set:
         """本轮员工+Space 当前能拿到的 MCP tool_id（新鲜读配置）。"""
@@ -1207,7 +1244,7 @@ class JarvisAssistant:
         tokens_out = _declared_max_output_tokens(self.provider)
         inputs = economy_inputs(
             principal=self.audit_principal,
-            model=getattr(self.provider, "model", None),
+            model=self._provider_field("model"),
             tokens_in=tokens_in,
             tokens_out=tokens_out,
         )
@@ -1272,10 +1309,7 @@ class JarvisAssistant:
             else PERMISSION_DENIAL_MESSAGE
         )
         correlation_id = self.last_turn_correlation_id
-        self.last_turn_status = "denied"
-        self.last_turn_error = denial_message
-        self.last_turn_reason = denial_reason
-        self.last_turn_technical_detail = None
+        self._set_last_turn("denied", denial_message, denial_reason, None)
         log_event(
             AuditEventType.ACCESS_DENIED,
             principal_id=self.audit_principal,
@@ -1297,14 +1331,8 @@ class JarvisAssistant:
             "chat turn denied phase=%s reason=%s correlation=%s",
             phase, denial_reason, correlation_id,
         )
-        return {
-            "reply": denial_message,
-            "status": "denied",
-            "reason": denial_reason,
-            "turn": self.turn,
-            "correlation_id": correlation_id,
-            "agent": self.principal,
-        }
+        return self._turn_result(
+            denial_message, "denied", reason=denial_reason)
 
     def preflight_chat(self, message: str) -> Optional[Dict[str, Any]]:
         """建流前的授权闸门（网关在返回 ``StreamingResponse`` 之前调用）。
@@ -1509,6 +1537,14 @@ class JarvisAssistant:
                 duration_ms=(time.perf_counter() - _gen_started) * 1000.0,
             )
 
+        def _chunks_or(fallback: str) -> str:
+            # 已产出 token 优先、否则兜底文案：三处异常收口共用。
+            return "".join(round_chunks) if round_chunks else fallback
+
+        def _failure_text(exc: BaseException) -> str:
+            return user_facing_failure(
+                exc, model=self._provider_field("model"))
+
         try:
             local_reply = self._local_no_model_reply(message)
             if local_reply is not None:
@@ -1533,9 +1569,8 @@ class JarvisAssistant:
                         "static_system_prefix": self.system_prompt,
                     }
                     if stream:
-                        stream_call = getattr(
-                            self.provider, "stream_with_retry", None
-                        )
+                        stream_call = self._provider_field(
+                            "stream_with_retry")
                         if callable(stream_call):
                             if cancel_token is not None:
                                 call_kwargs["cancel_token"] = cancel_token
@@ -1565,7 +1600,7 @@ class JarvisAssistant:
                         if status == "interrupted":
                             break
                     else:
-                        chat_call = getattr(self.provider, "chat_with_retry", None)
+                        chat_call = self._provider_field("chat_with_retry")
                         if callable(chat_call):
                             # 非流式没有 SSE 通道："正在重试"经回调写本轮
                             # 状态，由网关放进响应体 notice 字段。
@@ -1621,7 +1656,7 @@ class JarvisAssistant:
             _log_failure(exc)
             status = "truncated"
             error_text = TRUNCATED_RESPONSE_MESSAGE
-            final_reply = "".join(round_chunks) if round_chunks else exc.partial_text
+            final_reply = _chunks_or(exc.partial_text)
             if not stream and not final_reply:
                 final_reply = TRUNCATED_RESPONSE_MESSAGE
             reason = "truncated"
@@ -1635,10 +1670,8 @@ class JarvisAssistant:
                 # completed：上游没有给出结束标记。
                 status = "incomplete"
                 _log_failure(exc)
-                error_text = user_facing_failure(
-                    exc, model=getattr(self.provider, "model", None)
-                )
-                final_reply = "".join(round_chunks) if round_chunks else error_text
+                error_text = _failure_text(exc)
+                final_reply = _chunks_or(error_text)
                 reason = "stream_incomplete"
         except Exception as exc:  # 真实失败，诚实返回，不伪造
             if _cancelled():
@@ -1649,9 +1682,7 @@ class JarvisAssistant:
                 # 文案按失败类型分开：空回复不是网络问题，断流不是彻底
                 # 失败，超时不该让用户去查 API Key。
                 _log_failure(exc)
-                failure_text = user_facing_failure(
-                    exc, model=getattr(self.provider, "model", None)
-                )
+                failure_text = _failure_text(exc)
                 status = "error"
                 error_text = failure_text
                 final_reply = failure_text
@@ -1660,10 +1691,7 @@ class JarvisAssistant:
                 if stream:
                     yield final_reply
 
-        self.last_turn_status = status
-        self.last_turn_error = error_text
-        self.last_turn_reason = reason
-        self.last_turn_technical_detail = technical_detail
+        self._set_last_turn(status, error_text, reason, technical_detail)
         # 4-5. 记忆 + 会话落盘 + 审计（单管线唯一收口）。
         self._commit_turn(
             message, final_reply, correlation_id, status, attachments=attachments
@@ -1673,13 +1701,7 @@ class JarvisAssistant:
         self._finish_avatar_turn(status, final_reply)
         if stream:
             self._log.info("EXIT chat_stream status=%s", status)
-        return {
-            "reply": final_reply,
-            "status": status,
-            "turn": self.turn,
-            "correlation_id": correlation_id,
-            "agent": self.principal,
-        }
+        return self._turn_result(final_reply, status)
 
     # ------------------------------------------------------------------ #
     # 内部
@@ -1703,15 +1725,12 @@ class JarvisAssistant:
 
         blocked = execution_blocked()
         if blocked is not None:
-            return {
-                "success": False,
-                "status": "blocked",
-                "error": (
-                    "急停/暂停中，工具执行已被治理闸拒绝"
-                    f"（{blocked.get('blocked_by') or 'blocked'}）："
-                    f"{blocked.get('reason') or ''}"
-                ),
-            }
+            return _tool_failure(
+                "blocked",
+                "急停/暂停中，工具执行已被治理闸拒绝"
+                f"（{blocked.get('blocked_by') or 'blocked'}）："
+                f"{blocked.get('reason') or ''}",
+            )
         for tool in self._tool_list:
             if tool.name == tool_name:
                 # 员工归属单次判定：本次执行全程同一 agent_id，
@@ -1723,22 +1742,17 @@ class JarvisAssistant:
                     and tool.name not in allowed
                     and tool.tool_id not in allowed
                 ):
-                    return {
-                        "success": False,
-                        "status": "forbidden",
-                        "error": f"该 Bot 未被授权调用工具: {tool_name}",
-                    }
+                    return _tool_failure(
+                        "forbidden",
+                        f"该 Bot 未被授权调用工具: {tool_name}")
                 # MCP 授权执行闸（优先7）：按本轮员工+Space 新鲜复核，
                 # 未分配员工拿不到、撤销后下一次调用即拒，不等缓存淘汰。
                 if tool.tool_id.startswith("mcp.") and \
                         tool.tool_id not in self._authorized_mcp_tool_ids():
-                    return {
-                        "success": False,
-                        "status": "forbidden",
-                        "error": (
-                            f"该员工未被授权使用 MCP 工具: {tool_name}"
-                            "（server 未分配给该员工/Space 或已撤销）"),
-                    }
+                    return _tool_failure(
+                        "forbidden",
+                        f"该员工未被授权使用 MCP 工具: {tool_name}"
+                        "（server 未分配给该员工/Space 或已撤销）")
                 # Hermes 参数强制转换在权限/审批闸之前：批准所见与
                 # 审批指纹即转换后真正执行的入参（vault_ref 未声明字段
                 # 不转换，注入明文在闸后加入、永不转换）。
@@ -1778,12 +1792,10 @@ class JarvisAssistant:
                     try:
                         vault_refs = parse_vault_refs(args)
                     except ValueError as exc:
-                        return {
-                            "success": False,
-                            "status": "forbidden",
-                            "error": f"保险库引用非法，拒绝执行：{exc}",
-                            "code": "vault_ref_invalid",
-                        }
+                        return _tool_failure(
+                            "forbidden",
+                            f"保险库引用非法，拒绝执行：{exc}",
+                            code="vault_ref_invalid")
                     gate_args = {
                         k: v for k, v in args.items()
                         if k != VAULT_REF_KEY
@@ -1816,33 +1828,27 @@ class JarvisAssistant:
                         # 在途重复提交：复用同一工具单暂停，不建
                         # 保险库单、不刷新卡。
                         peek_request = peek.get("approval_request") or {}
-                        return {
-                            "success": False,
-                            "status": "awaiting_approval",
-                            "code": "tool_approval_claimed",
-                            "error": (
-                                f"工具 {tool_name} 已批准并在执行中，"
-                                "重复提交复用同一审批单，不重复建卡；"
-                                "稍后重试同一操作即可。"),
-                            "approval_request_id":
-                                peek_request.get("request_id"),
-                            "approval_order": ["vault", "tool"],
-                            "claim_in_progress": True,
-                        }
+                        return _tool_failure(
+                            "awaiting_approval",
+                            f"工具 {tool_name} 已批准并在执行中，"
+                            "重复提交复用同一审批单，不重复建卡；"
+                            "稍后重试同一操作即可。",
+                            code="tool_approval_claimed",
+                            approval_request_id=peek_request.get(
+                                "request_id"),
+                            approval_order=_vault_order(),
+                            claim_in_progress=True)
                     if _space_moved():
                         # 员工已迁 Space：旧会话 Space 的保险库批准
                         # 不消费、工具批准不烧、不建新单；刷新会话
                         # 后按新 Space 预检建单，工具批准仍可复用。
-                        return {
-                            "success": False,
-                            "status": "awaiting_approval",
-                            "code": "vault_space_moved",
-                            "error": (
-                                "员工已迁移 Space，旧 Space 审批不"
-                                "消费；请刷新会话后重试同一操作，"
-                                "将按新 Space 重新审批保险库使用。"),
-                            "approval_order": ["vault", "tool"],
-                        }
+                        return _tool_failure(
+                            "awaiting_approval",
+                            "员工已迁移 Space，旧 Space 审批不"
+                            "消费；请刷新会话后重试同一操作，"
+                            "将按新 Space 重新审批保险库使用。",
+                            code="vault_space_moved",
+                            approval_order=_vault_order())
                     vault_pause = preflight_vault_execution(
                         args, agent_id=agent_id,
                         space_id=session_space, tool_name=tool.name)
@@ -1850,7 +1856,7 @@ class JarvisAssistant:
                         peek_request = peek.get("approval_request") or {}
                         return {
                             **vault_pause,
-                            "approval_order": ["vault", "tool"],
+                            "approval_order": _vault_order(),
                             "tool_approval_status": peek["decision"],
                             "tool_approval_request_id":
                                 peek_request.get("request_id"),
@@ -1867,22 +1873,18 @@ class JarvisAssistant:
                     return self._permission_denied(tool_name, gate)
                 if gate["decision"] == "awaiting_approval":
                     request = gate.get("approval_request") or {}
-                    return {
-                        "success": False,
-                        "status": "awaiting_approval",
-                        "error": (
-                            f"工具 {tool_name} 已暂停，等待 Hughes 审批"
-                            f"（{gate.get('reason') or '审批策略要求请示'}）；"
-                            "批准后重试同一操作即可执行。"
-                        ),
-                        "approval_request_id": request.get("request_id"),
-                        "permission_gate": gate,
+                    return _tool_failure(
+                        "awaiting_approval",
+                        f"工具 {tool_name} 已暂停，等待 Hughes 审批"
+                        f"（{gate.get('reason') or '审批策略要求请示'}）；"
+                        "批准后重试同一操作即可执行。",
+                        approval_request_id=request.get("request_id"),
+                        permission_gate=gate,
                         # 带 vault_ref 时走到这里说明保险库批准已在位
                         # 且未消费；工具单批准后重试同一操作即可。
                         **({"vault_status": "approved",
-                            "approval_order": ["vault", "tool"]}
-                           if vault_refs else {}),
-                    }
+                            "approval_order": _vault_order()}
+                           if vault_refs else {}))
                 # tool_running 由 E 线 notify_tool_started 单点发出
                 # （集成去重：W1 _emit_avatar tool.start 已移除）。
                 # 工具表是跨会话共享的：``system_status`` 需要看到"当前这一轮"
@@ -1904,6 +1906,16 @@ class JarvisAssistant:
                 tool_claim = gate.get("approval_claim") or {}
                 if tool_claim.get("claim_id"):
                     claim_ids.append(tool_claim["claim_id"])
+
+                def _release(reason: str):
+                    # claim release 样板单点（三处竞态收口共用）。
+                    return runtime_gate.release_claims(
+                        claim_ids, agent_id=agent_id, reason=reason)
+
+                def _complete() -> None:
+                    if claim_ids:
+                        runtime_gate.complete_claims(
+                            claim_ids, agent_id=agent_id)
                 if vault_refs:
                     injected, secret_values, vault_error, \
                         vault_claim_ids = inject_vault_refs_claimed(
@@ -1916,13 +1928,10 @@ class JarvisAssistant:
                         # 注入竞态失败（被锁/批准被别处消费/过期/
                         # 迁 Space）：release 工具 claim，批准恢复
                         # 复用同一单，不烧单不丢单。
-                        released = runtime_gate.release_claims(
-                            claim_ids,
-                            agent_id=agent_id,
-                            reason="vault_inject_failed")
+                        released = _release("vault_inject_failed")
                         return {
                             **vault_error,
-                            "approval_order": ["vault", "tool"],
+                            "approval_order": _vault_order(),
                             "tool_approval_request_id":
                                 tool_claim.get("request_id"),
                             "tool_approval_released": bool(released),
@@ -1940,27 +1949,21 @@ class JarvisAssistant:
                     moved = _space_moved()
                     locked = vault_is_locked()
                     if locked or moved or recheck["decision"] == "deny":
-                        runtime_gate.release_claims(
-                            claim_ids,
-                            agent_id=agent_id,
-                            reason="pre_execute_recheck_failed")
+                        _release("pre_execute_recheck_failed")
                         code = ("vault_locked" if locked
                                 else "vault_space_moved" if moved
                                 else "permission_revoked")
-                        return {
-                            "success": False,
-                            "status": "forbidden",
-                            "code": code,
-                            "error": (
-                                "执行前复核未通过（保险库锁定/员工"
-                                "迁移 Space/权限变更），两单批准已"
-                                "恢复未消费；处理后重试同一操作"
-                                "即可复用。"),
-                            "approval_order": ["vault", "tool"],
-                            "tool_approval_request_id":
-                                tool_claim.get("request_id"),
-                            "tool_approval_released": True,
-                        }
+                        return _tool_failure(
+                            "forbidden",
+                            "执行前复核未通过（保险库锁定/员工"
+                            "迁移 Space/权限变更），两单批准已"
+                            "恢复未消费；处理后重试同一操作"
+                            "即可复用。",
+                            code=code,
+                            approval_order=_vault_order(),
+                            tool_approval_request_id=tool_claim.get(
+                                "request_id"),
+                            tool_approval_released=True)
                     # 批量 finalize（全有全无）：此后工具真正执行，
                     # 失败/崩溃为 at-most-once 不自动重跑；finalize
                     # 失败（claim 已被对账恢复）绝不执行，release
@@ -1969,42 +1972,32 @@ class JarvisAssistant:
                         claim_ids,
                         agent_id=agent_id)
                     if not _fin["ok"]:
-                        runtime_gate.release_claims(
-                            claim_ids,
-                            agent_id=agent_id,
-                            reason="claim_finalize_failed")
+                        _release("claim_finalize_failed")
                         if _fin["outcome"] in (
                                 "already_finalized",
                                 "already_completed"):
                             # 重复 finalize：执行权只发过一次，
                             # 不重复执行、不冒充批准已恢复。
-                            return {
-                                "success": False,
-                                "status": "forbidden",
-                                "code": ("approval_claim_"
-                                         "already_finalized"),
-                                "error": (
-                                    "审批已 finalize（工具已执行或"
-                                    "执行中），重复提交不重复执行；"
-                                    "如需再执行请重新发起并重新"
-                                    "审批。"),
-                                "approval_order": ["vault", "tool"],
-                                "tool_approval_request_id":
-                                    tool_claim.get("request_id"),
-                                "tool_approval_released": False,
-                            }
-                        return {
-                            "success": False,
-                            "status": "awaiting_approval",
-                            "code": "approval_claim_expired",
-                            "error": (
-                                "审批认领已过期并恢复，工具未执行；"
-                                "重试同一操作即可复用原批准。"),
-                            "approval_order": ["vault", "tool"],
-                            "tool_approval_request_id":
-                                tool_claim.get("request_id"),
-                            "tool_approval_released": True,
-                        }
+                            return _tool_failure(
+                                "forbidden",
+                                "审批已 finalize（工具已执行或"
+                                "执行中），重复提交不重复执行；"
+                                "如需再执行请重新发起并重新"
+                                "审批。",
+                                code="approval_claim_already_finalized",
+                                approval_order=_vault_order(),
+                                tool_approval_request_id=tool_claim.get(
+                                    "request_id"),
+                                tool_approval_released=False)
+                        return _tool_failure(
+                            "awaiting_approval",
+                            "审批认领已过期并恢复，工具未执行；"
+                            "重试同一操作即可复用原批准。",
+                            code="approval_claim_expired",
+                            approval_order=_vault_order(),
+                            tool_approval_request_id=tool_claim.get(
+                                "request_id"),
+                            tool_approval_released=True)
                 notify_tool_started(agent_id, tool.name)
                 try:
                     # 在途登记：同步工具调用不可取消，急停在此期间
@@ -2022,10 +2015,7 @@ class JarvisAssistant:
                             sensitive_input_keys=sensitive_keys,
                         )
                 except Exception as exc:
-                    if claim_ids:
-                        runtime_gate.complete_claims(
-                            claim_ids,
-                            agent_id=agent_id)
+                    _complete()
                     notify_tool_finished(
                         agent_id, tool.name, success=False)
                     if secret_values and any(
@@ -2037,9 +2027,7 @@ class JarvisAssistant:
                     raise
                 finally:
                     _TURN_CONTEXT.reset(token)
-                if claim_ids:
-                    runtime_gate.complete_claims(
-                        claim_ids, agent_id=agent_id)
+                _complete()
                 notify_tool_finished(
                     agent_id, tool.name,
                     success=bool(result.success))
@@ -2048,17 +2036,11 @@ class JarvisAssistant:
                     # 一次，此处为分发层兜底，SSE/LLM/历史永不见）。
                     return scrub_secrets(
                         coerce_tool_output(result.output), secret_values)
-                return {
-                    "success": False,
-                    "status": "failed",
-                    "error": scrub_secrets(
-                        str(result.error), secret_values),
-                }
-        return {
-            "success": False,
-            "status": "unknown_tool",
-            "error": f"未知工具: {tool_name}",
-        }
+                return _tool_failure(
+                    "failed",
+                    scrub_secrets(str(result.error), secret_values))
+        return _tool_failure(
+            "unknown_tool", f"未知工具: {tool_name}")
 
     def adopt_presaved_turn(self, turn_no: int) -> None:
         """认领一条即时保存的轮次（Wave 3 P1(b)）。
@@ -2116,8 +2098,9 @@ class JarvisAssistant:
         self._presaved_turn = None
         # ``truncated`` 是"内容真实但没说完"：照常落盘/记账（token 确实被上游
         # 消耗了，正文也确实产出了），但审计结果单独记为 truncated，不记成功。
-        if status in ("completed", "truncated", "interrupted"):
-            if status in ("completed", "truncated"):
+        settled = status in ("completed", "truncated")
+        if settled or status == "interrupted":
+            if settled:
                 self._account_turn_spend()
             # 失败轮次不进入历史、不写会话存储、不写记忆：否则用户会在下一轮
             # 上下文里反复看到失败文案，而"这次没拿到回复"并不属于对话内容。
@@ -2160,7 +2143,7 @@ class JarvisAssistant:
                     assistant_status=status,
                     attachments=list(attachments or []),
                 )
-            if status in ("completed", "truncated"):
+            if settled:
                 # MEM-005：把滑出 240 条窗口的消息增量折进持久化摘要，避免早期
                 # 约束（预算/期限/禁用词）在长会话里彻底消失。
                 try:
@@ -2203,24 +2186,18 @@ class JarvisAssistant:
         # 导致一次「生成失败」被读成「策略评估失败」，并在驾驶舱 breakdown 里
         # 形成虚假的 `policy_eval:error` 计数。生成失败与策略无关，如实记为
         # 状态变更即可。
-        if status == "completed":
-            event_type = AuditEventType.ACCESS_ALLOWED
-            outcome = "allow"
-        elif status == "truncated":
-            # 不是成功：如实记成"被长度上限截断"，避免驾驶舱把它算成完成。
-            event_type = AuditEventType.STATE_CHANGE
-            outcome = "truncated"
-        elif status == "interrupted":
-            event_type = AuditEventType.STATE_CHANGE
-            outcome = "interrupted"
-        else:
-            event_type = AuditEventType.STATE_CHANGE
-            outcome = "error"
+        # 审计 outcome 单表权威：completed 唯一 allow，truncated 如实
+        # 记截断不算完成，interrupted 记中断，其余生成失败记 error。
+        event_type, outcome = {
+            "completed": (AuditEventType.ACCESS_ALLOWED, "allow"),
+            "truncated": (AuditEventType.STATE_CHANGE, "truncated"),
+            "interrupted": (AuditEventType.STATE_CHANGE, "interrupted"),
+        }.get(status, (AuditEventType.STATE_CHANGE, "error"))
         # 跨模型 failover 后，真正消耗额度的是"实际应答"的那家：优先取
         # provider 记录的 last_served_owner，而不是链路里的主模型归属。
         key_owner = str(
-            getattr(self.provider, "last_served_owner", "")
-            or getattr(self.provider, "owner_principal", "")
+            self._provider_field("last_served_owner", "")
+            or self._provider_field("owner_principal", "")
             or self.audit_principal
         )
         details = {
@@ -2386,8 +2363,8 @@ class JarvisAssistant:
             # ModelConfig 目前没有 context_window 字段（由模型配置线负责），
             # 先把 None 传进去：解析顺序退化为「内置家族表 → 保守 8192」。
             configured=None,
-            provider=str(getattr(self.provider, "name", "") or ""),
-            model=str(getattr(self.provider, "model", "") or ""),
+            provider=str(self._provider_field("name", "") or ""),
+            model=str(self._provider_field("model", "") or ""),
         )
         # MEM-005：超出 240 条窗口的早期历史由持久化分层摘要兜底；摘要读取
         # 失败只降级（不阻断本轮对话），但会记 warn 方便定位。
@@ -2470,7 +2447,7 @@ class JarvisAssistant:
         return {
             "principal": self.principal,
             "provider": self.provider.__class__.__name__,
-            "model": getattr(self.provider, "model", "unknown"),
+            "model": self._provider_field("model", "unknown"),
             "turn": self.turn,
             "history_messages": len(self.history),
         }
