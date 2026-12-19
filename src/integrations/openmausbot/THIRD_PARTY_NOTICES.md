@@ -94,3 +94,18 @@ in this package.
 - LICENSE.txt / NOTICE.txt: verbatim copies of the upstream root
   LICENSE / NOTICE (true copies, license text only; md5 re-verified
   against upstream this batch).
+
+## Core fusion (2026-12-19, supersedes creation_draft/admin_scope above)
+- creation_draft.py: now a code-level rewrite of upstream
+  src/lib/bot-creation-draft.ts @ a6a2b8b (BotCreationDraft:
+  template profile/memory/skills/routines, consent split from
+  profile in patch(), export(), dispose(), created-bot operations
+  refused), replacing and deleting the earlier Jarvis design-port
+  flat draft. Jarvis boundary adaptations are listed in the module
+  docstring. Wired into draft/patch/confirm/discard endpoints,
+  flag default ON.
+- admin_scope.py: flag default ON (explicit off/garbage disables);
+  refusal latch gains a 60s TTL and bounded store (upstream latches
+  forever) so an admin grant becomes visible in the tray; route key
+  includes gateway base URL + token fingerprint.
+- No new dependencies; enterprise/ still never read or copied.

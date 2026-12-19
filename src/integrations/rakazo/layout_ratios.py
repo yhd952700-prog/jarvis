@@ -28,9 +28,11 @@ Jarvis adaptation: pure presentation arithmetic only. It holds no
 employee/session state and emits no business events. Wired into the
 backend read-only layout-config endpoint
 ``GET /v1/workbench/layout-config`` (src/gateway/workbench.py);
-the ui2-workbench frontend is untouched. Behind a feature flag,
-default OFF; flag off the endpoint returns ``enabled=false`` with
-null config/layout, so the current layout behaviour is untouched.
+the ui2-workbench frontend is untouched (not yet consuming it --
+default ON since core fusion 2026-12-19 means the backend contract
+is live, not that the UI layout changed). Flag off (explicit
+0/false/no/off or any unrecognised value; garbage never enables)
+the endpoint returns ``enabled=false`` with null config/layout.
 """
 
 from __future__ import annotations
@@ -56,12 +58,8 @@ class RakazoLayoutDisabled(RuntimeError):
 
 
 def layout_enabled() -> bool:
-    return (os.environ.get(ENABLED_ENV) or "").strip().lower() in {
-        "1",
-        "true",
-        "yes",
-        "on",
-    }
+    value = (os.environ.get(ENABLED_ENV) or "").strip().lower()
+    return value in {"", "1", "true", "yes", "on"}
 
 
 def _require_enabled() -> None:

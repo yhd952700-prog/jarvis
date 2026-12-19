@@ -2,7 +2,7 @@
   "modules": [
     {
       "dependencies_introduced": [],
-      "feature_flag": "JARVIS_RAKAZO_LAYOUT_ENABLED (default off)",
+      "feature_flag": "JARVIS_RAKAZO_LAYOUT_ENABLED (default on; explicit off/garbage disables)",
       "jarvis_path": "src/integrations/rakazo/layout_ratios.py",
       "license": "Apache-2.0",
       "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
@@ -18,7 +18,7 @@
       "wired_into": [
         "src/gateway/workbench.py"
       ],
-      "wiring_status": "wired: GET /v1/workbench/layout-config read-only layout config/resolution in src/gateway/workbench.py (flag JARVIS_RAKAZO_LAYOUT_ENABLED default off; flag off returns enabled=false with null config/layout, current layout untouched; ui2-workbench frontend untouched)"
+      "wiring_status": "wired: GET /v1/workbench/layout-config read-only (flag default on; frontend not yet consuming)"
     },
     {
       "dependencies_introduced": [],

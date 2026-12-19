@@ -6,17 +6,17 @@
       "jarvis_path": "src/integrations/openmausbot/creation_draft.py",
       "license": "Apache-2.0",
       "license_file": "src/integrations/openmausbot/LICENSE.txt (verbatim upstream LICENSE)",
-      "modifications": "Design/contract port only: one-sentence draft plus Jarvis confirmation gate. Wired feature/openmaus-wire into src/gateway/workbench.py draft/confirm/discard endpoints; confirmation calls the real Bot creation path (_create_bot -> WorkbenchStore.create_bot) via injected callback; flag defaults ON.",
+      "modifications": "Core fusion 2026-12-19: upstream BotCreationDraft template/consent/patch/export/dispose replaces the Jarvis design-port flat draft (deleted). Jarvis boundary: profile whitelist, secrets rejected recursively, autoApprove and memory/skills/routines staging refused (confirm cannot apply), confirmation gate + atomic claim retained. Wired draft/patch/confirm/discard endpoints; flag default ON.",
       "notice_file": "src/integrations/openmausbot/NOTICE.txt (verbatim upstream NOTICE)",
-      "port_type": "design/contract port (re-implemented for Jarvis; no upstream code copied)",
+      "port_type": "rewrite (BotCreationDraft staging core TS->Python; no TS text copied verbatim)",
       "upstream_paths": [
-        "DESIGN.md creation flow (New bot + /setup interview), as registered in F-line preparation docs"
+        "src/lib/bot-creation-draft.ts"
       ],
       "vendored_or_third_party": [],
       "wired_into": [
         "src/gateway/workbench.py"
       ],
-      "wiring_status": "wired: workbench Bot creation draft/confirm/discard endpoints (flag default on)"
+      "wiring_status": "wired: workbench Bot creation draft/patch/confirm/discard endpoints (flag default on)"
     },
     {
       "dependencies_introduced": [],
@@ -38,11 +38,11 @@
     },
     {
       "dependencies_introduced": [],
-      "feature_flag": "JARVIS_OPENMAUSBOT_ADMIN_SCOPE_ENABLED (default off)",
+      "feature_flag": "JARVIS_OPENMAUSBOT_ADMIN_SCOPE_ENABLED (default on; explicit off/garbage disables)",
       "jarvis_path": "src/integrations/openmausbot/admin_scope.py",
       "license": "Apache-2.0",
       "license_file": "src/integrations/openmausbot/LICENSE.txt (verbatim upstream LICENSE)",
-      "modifications": "Code-level rewrite TypeScript->Python; flag gate and test reset helper added; enterprise/ never checked out/read/copied; not wired into Runtime.",
+      "modifications": "Code-level rewrite TS->Python; flag gate, test reset, 60s refusal TTL + bounded latch (upstream latches forever; TTL prevents hiding approvals after admin grant); enterprise/ never read/copied.",
       "notice_file": "src/integrations/openmausbot/NOTICE.txt (verbatim upstream NOTICE)",
       "port_type": "rewrite (semantics item-by-item; no TS text copied verbatim)",
       "upstream_paths": [
@@ -52,7 +52,7 @@
       "wired_into": [
         "src/desktop/tray_state.py"
       ],
-      "wiring_status": "wired: tray approvals polling latch (flag default off)"
+      "wiring_status": "wired: tray approvals polling latch keyed by gateway+token (flag default on)"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

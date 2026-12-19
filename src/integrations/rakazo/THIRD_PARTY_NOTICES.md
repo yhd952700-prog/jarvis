@@ -105,3 +105,10 @@ section 4(d) so it travels with any future redistribution.
   frontend is not modified by this wiring.
 - No new upstream code, dependencies, or vendored components;
   LICENSE.txt / NOTICE.txt unchanged verbatim copies.
+
+## Core fusion (2026-12-19)
+- layout_ratios.py: flag JARVIS_RAKAZO_LAYOUT_ENABLED default ON
+  (explicit off/garbage disables) after safety review: read-only
+  pure arithmetic behind account auth, bounded inputs, no state.
+  Frontend does not consume it yet (F-line governance in flight),
+  so default ON makes the backend contract live, not a UI change.
