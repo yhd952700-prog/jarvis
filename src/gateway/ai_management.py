@@ -22,15 +22,9 @@ import shutil
 import threading
 import time
 import uuid
-from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Callable, Dict, Iterator, List, Optional, Set, Tuple
 from _thread import start_new_thread as _start_new_thread
-
-if os.name == "nt":  # pragma: no cover - platform split
-    import msvcrt
-else:  # pragma: no cover - platform split
-    import fcntl
 
 if TYPE_CHECKING:  # pragma: no cover - import-time only, avoids any gateway<->ai cycle
     # 员工模型已搬到 src/ai（曾经在 src/gateway），类型块里的旧路径是
@@ -51,7 +45,7 @@ from .idempotency import IdempotencyConflict, idempotent_response, run_idempoten
 # Used to turn a produced file's absolute path into a workspace-relative,
 # honest artifact reference (never inventing a path that isn't real).
 from src.ai.workspace import workspace_root
-from src.common.atomic_write import describe_storage_failure
+from src.common.atomic_write import describe_storage_failure, exclusive_file_lock
 from src.common.data_paths import resolve_store_path
 # 真实信任决议：雇佣前先查信任内核的撤销注册表。``src.kernels.trust`` 不反向
 # import ``src.gateway``，故此处取顶层 import 无循环风险（已验证）。
@@ -668,61 +662,24 @@ def _audit_employee_action(
 # 为什么需要：``_save_goals`` 是"整份快照写盘"。同进程多线程靠 ``_persist_lock``
 # 串行；多 worker / 多进程同时写同一个 goals 文件时，后写者会把先写者的
 # 新目标整份覆盖掉（经典 lost update）。这里在**读-改-写**期间持有操作系统
-# 级排他锁（Windows ``msvcrt`` / POSIX ``fcntl``），并在写之前把磁盘上已有、
-# 内存里没有的条目合并进来 —— 谁的写入都不会消失。
+# 级排他锁（common.exclusive_file_lock，portalocker 唯一 OS 文件锁原语），
+# 并在写之前把磁盘上已有、内存里没有的条目合并进来 —— 谁的写入都不会消失。
+# 本模块原有一份与 common 几乎逐字重复的手写锁实现，2026-12-19 全球扩展
+# 第六批分片 B 删除，改委托唯一出口。
 
 _GOALS_LOCK_TIMEOUT_SECONDS = 15.0
 
 #: 进程级共享锁：覆盖**所有** ``AIStateManager`` 实例（单例被测试重置、
-#: 或同进程存在多个历史实例时仍只有一个写者）。Windows 的 ``msvcrt``
-#: region lock 是进程级的，同进程内二次加锁会失败，所以进程内必须先串行。
+#: 或同进程存在多个历史实例时仍只有一个写者）。Windows region lock 是
+#: 进程级的，同进程内二次加锁会失败，所以进程内必须先串行。
 _GOALS_PERSIST_LOCK = threading.Lock()
 
 
-@contextmanager
 def _exclusive_file_lock(
     lock_path: str, timeout: float = _GOALS_LOCK_TIMEOUT_SECONDS
-) -> Iterator[None]:
+):
     """对 ``lock_path`` 持有排他锁；超时抛 ``TimeoutError``（不静默续写）。"""
-    directory = os.path.dirname(os.path.abspath(lock_path))
-    if directory:
-        os.makedirs(directory, exist_ok=True)
-    handle = open(lock_path, "a+b")
-    acquired = False
-    try:
-        # msvcrt 的 region lock 需要一个可锁的字节；空文件先写一个占位字节。
-        handle.seek(0)
-        if handle.read(1) == b"":
-            handle.write(b"0")
-            handle.flush()
-        deadline = time.time() + timeout
-        while True:
-            try:
-                handle.seek(0)
-                if os.name == "nt":
-                    msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
-                else:  # pragma: no cover - POSIX path
-                    fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-                acquired = True
-                break
-            except OSError:
-                if time.time() >= deadline:
-                    raise TimeoutError(
-                        f"goals 文件锁等待超时（{timeout:.0f}s）：{lock_path}"
-                    )
-                time.sleep(0.02)
-        yield
-    finally:
-        if acquired:
-            try:
-                handle.seek(0)
-                if os.name == "nt":
-                    msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
-                else:  # pragma: no cover - POSIX path
-                    fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
-            except OSError:
-                pass
-        handle.close()
+    return exclusive_file_lock(lock_path, timeout, description="goals 文件")
 
 
 class EmployeeSummary(BaseModel):

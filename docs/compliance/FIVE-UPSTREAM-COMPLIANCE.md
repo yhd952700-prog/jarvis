@@ -775,7 +775,7 @@ SOFTWARE.
   No new dependencies; LICENSE.txt unchanged verbatim copy.
 ````
 
-#### `src/integrations/openclaw/SBOM-openclaw.json` (md5 `7cb1135c3018f7b98a5f062fe0895fcb`, 5472 bytes, verbatim)
+#### `src/integrations/openclaw/SBOM-openclaw.json` (md5 `ae2137861fcd4ee991a23a5c8af65c3f`, 5733 bytes, verbatim)
 
 ````json
 {
@@ -850,9 +850,10 @@ SOFTWARE.
       "vendored_or_third_party": [],
       "wired_into": [
         "src/plugins/sandbox/backends/manager.py",
-        "src/plugins/sandbox/backends/docker_backend.py"
+        "src/plugins/sandbox/backends/base.py",
+        "src/computer/__init__.py"
       ],
-      "wiring_status": "wired: single validation layer for plugins/sandbox manager + docker backend; Computer sandbox shares the same layer, execution backends separately registered"
+      "wiring_status": "wired: single validation layer imported directly by plugins/sandbox manager and backends/base validate_backend_execute (the one direct-execute gate every backend -- docker, gvisor, monty, restricted_python, subprocess -- calls, so no backend imports this module itself); re-exported by src/computer/__init__.py; Computer sandbox shares the same layer, execution backends separately registered"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",
