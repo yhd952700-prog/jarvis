@@ -43,6 +43,8 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 from urllib.parse import urlparse
 
+from src.common.idna_host import to_ascii_hostname
+
 logger = logging.getLogger("jarvis.webpush")
 
 #: VAPID JWT 的 sub（RFC 8292 联系方式，非密钥）。真实联系邮箱不入仓：
@@ -156,8 +158,10 @@ def validate_push_endpoint(endpoint: str) -> str:
     if not host:
         raise ValueError("推送 endpoint 缺少主机名。")
     try:
-        host_ascii = host.encode("idna").decode("ascii")
-    except (UnicodeError, ValueError):
+        # IDN 归一唯一权威 idna（UTS46，src/common/idna_host），
+        # stdlib IDNA2003 编解码器已退役（映射与建连域名不一致）。
+        host_ascii = to_ascii_hostname(host)
+    except ValueError:
         raise ValueError("推送 endpoint 主机名不合法。") from None
     # IP 字面量先判公网性（内网/metadata 地址在此明确拒绝），且 IP
     # 字面量不在域名白名单内，最终一律不收。

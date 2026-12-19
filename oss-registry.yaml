@@ -835,9 +835,9 @@ components:
     import_name: idna
     license: "BSD-3-Clause"
     category: http
-    used: "no"
+    used: "yes"
     risk: low
-    action: "随包传递依赖（实测 3.19）；src/ 无直接 import。"
+    action: "唯一 IDN 主机名归一权威（2026-12-19 全球扩展第十一批分片 B：src/common/idna_host.py 单出口 UTS46，删 ai/net_guard 与 tasks/webpush 两处 stdlib IDNA2003 编解码器——旧映射 faß.de->fass.de 错域名、ς/σ 身份碰撞、ZWJ 静默剥离；IP 字面量直通、非法 fail-closed，调用方错误契约不变；随包锁 3.20，pyproject 直接声明 idna>=3.0.0，锁再生留合并协调员只差直接依赖边）。"
   - name: jiter
     import_name: jiter
     license: "MIT"

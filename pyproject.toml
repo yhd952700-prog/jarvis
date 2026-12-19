@@ -68,6 +68,13 @@ dependencies = [
     # src 零 import）。锁文件再生归合并协调员（只差直接依赖边），本片只改
     # 声明、不碰锁文件。
     "charset-normalizer>=3.0.0",
+    # idna：唯一 IDN 主机名归一权威（2026-12-19 全球扩展第十一批
+    # 分片 B 真替换两处 stdlib IDNA2003 编解码器 net_guard/webpush，
+    # 单出口 src/common/idna_host.py；BSD-3-Clause，随包锁
+    # requirements.txt idna==3.20、SBOM/清单在册，此前仅传递依赖、
+    # src 零 import）。锁文件再生归合并协调员（只差直接依赖边），
+    # 本片只改声明、不碰锁文件。
+    "idna>=3.0.0",
     # 启动器 scripts/start_jarvis.py 用它把仓库根 .env 载入进程环境
     # （SECRET_KEY / APP_ENV 对网关可见），失败时回退到已导出的环境变量。
     # requirements.txt 早已锁进该包，这里补齐声明，避免"能 import 却未声明"。
