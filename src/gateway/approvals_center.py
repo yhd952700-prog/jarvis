@@ -8,22 +8,26 @@
   ``approvals.pending_approval_count``，不另写一份 SQL/查询。
 * **闸门审批（``apr_*``，``/v1/gate-approvals``）是第二处分散点**：
   未决单已落 ``ai_gate_approvals`` 表（workflow 台账同库，重启
-  不丢，B-06 复核），但无 run_id、无 Space 列，决定须走
+  不丢；B-06 已补 space_id 列+写入解析），但无 run_id，决定须走
   ``ProbationGate.decide`` 唯一计数/放权入口——本面只在注入
   ``gate_factory`` 时把它**只读聚合**进列表/汇总
   （``origin="gate"``，``can_decide=False``），决定仍须走
   ``/v1/gate-approvals``（本面收到 ``apr_*`` 的决定请求一律 409，
-  不复制承载员工定位逻辑、不假装能批）。未注入 gate 时本面只有
+  不复制承载员工定位逻辑、不假装能批）。聚合叠加 Space
+  membership 判定：带 space_id 的单仅该 Space 成员可见，账号
+  子树含默认账号不再全见（B-06 泄漏面收敛）。未注入 gate 时本面只有
   工作流账，如实不拼凑。
 * **五账定版（B-06，工程内定）**：待决唯一权威 =
   ``workflow_approvals``（唯一带 Space/agent/amount 且被前端
   审批中心可决读的账；decision_approval / MCP 写流 / integrations
   闸门已全部汇入此账）；档位与逐项策略权威 = permission_center；
   其余三账不另起待决权威——``ai_gate_approvals``（试用期闸门，
-  决定入口与计数绑定，剩余：无 Space 列、决定面未并入中心）、
-  permission_center ``approval_requests``（聊天卡一次性消费/认领
-  语义与 workflow 节点语义不同，剩余：未聚合进中心，viewer
-  owners 与 agent/Space 口径不一致、聚合有跨账号泄漏风险）、
+  决定入口与计数绑定；B-06 Space 列+判定面已清，剩余：决定面
+  未并入中心）、permission_center ``approval_requests``（聊天卡
+  一次性消费/认领语义与 workflow 节点语义不同，剩余：未聚合进
+  中心——其 space_id 仅 resource 绑单写入、通用单为空，viewer
+  owners 与 agent/Space 口径未统一前聚合即跨账号泄漏，故本面
+  不聚合 PC，待通用单 Space 回填与口径统一后串行收敛）、
   ``_sovereignty`` grants（短 TTL 能力凭据，内存态重启丢 =
   fail-closed 须重批，故意不持久化）与常驻规则文件 /
   ``host_command_approvals``（规则与主机命令凭据，非待决账）。
@@ -323,13 +327,23 @@ def build_router(
             logger.warning("approvals-center gate pending unavailable", exc_info=True)
             return []
         owners = _owners_for(viewer)
-        if owners is not None and not _is_root(viewer):
-            from .ai_management import default_account_id
-
-            if default_account_id() not in owners:
-                return []
         items: List[Dict[str, Any]] = []
         for req in requests or []:
+            # B-06 Space 判定：带 space_id 的单仅成员可见（账号子树
+            # 含默认账号不放行跨 Space）；legacy 单沿旧口径——owners
+            # 含默认账号或 root 才聚合。owners=None 为内部调用全见。
+            req_space = str(getattr(req, "space_id", "") or "")
+            if owners is not None:
+                if req_space:
+                    from src.ai.approval import approval_space_visible
+
+                    if not approval_space_visible(req_space, owners):
+                        continue
+                elif not _is_root(viewer):
+                    from .ai_management import default_account_id
+
+                    if default_account_id() not in owners:
+                        continue
             status = getattr(req, "status", None)
             status_value = status.value if status is not None and hasattr(status, "value") else str(status or "pending")
             created = getattr(req, "created_at", None)
@@ -367,6 +381,7 @@ def build_router(
                 "ref_id": "",
                 "superseded_by": "",
                 "risk_level": str(getattr(req, "risk_level", "") or ""),
+                "space_id": req_space or None,
             }
             items.append(item)
         return items
