@@ -428,11 +428,51 @@ body.reduce-motion *{animation:none!important;transition:none!important}
 .work-form input,.work-form select{min-height:44px;border:1px solid var(--line);border-radius:12px;padding:0 12px;background:var(--raised);color:var(--ink);font-size:14px}
 .work-form input{flex:1;min-width:160px}
 .roster .empty-create{display:none}
+</style><style id="hughes-1218-fix">
+body.no-emp #view-chat.on{grid-template-columns:minmax(0,1fr) 360px}
+body.no-emp #compPanel{display:block!important}
+body.no-emp .welcome{padding:32px;margin:12vh auto 0;max-width:440px;text-align:center;background:var(--raised);border:1px solid var(--line);border-radius:24px}
+body.no-emp .welcome .btn-p{white-space:nowrap;width:auto;min-width:260px;padding:0 28px}
+.side-foot{align-items:center;min-height:64px;padding:0 8px;gap:4px;box-sizing:border-box}
+.side-foot .side-brand{flex:1;min-width:0;height:56px;padding:0 8px;gap:10px;align-items:center}
+.side-brand img{width:40px;height:40px;flex:none;object-fit:cover;border-radius:12px}
+.side-brand .chev,.side-foot .jc-bell,.side-foot .apps-grid{flex:none;width:44px;height:44px;display:grid;place-items:center;border-radius:12px;margin:0;padding:0}
+.side-foot .jc-bell svg,.side-foot .apps-grid svg{width:21px;height:21px}
+.modal>.btn-p{position:static!important;box-shadow:none}.modal .acts{position:static!important}.scrim.on .modal{animation:none!important}.scrim{backdrop-filter:none!important}.scrim .modal{position:relative;z-index:1}.modal{padding-bottom:20px}.set-card .set-line>div{display:flex;justify-content:space-between;align-items:center;width:100%;gap:16px}.set-card .set-line b,.set-card .set-line span{display:inline}
+.modal .mh-note,.modal .safenote{display:none}
+.adv-sub{border-top:1px solid var(--line);padding:4px 0}
+.adv-sub>summary{cursor:pointer;padding:12px 2px;font-weight:650;list-style:none}
+.mh .grid2>div:only-child{grid-column:1/-1}
+.sub-grid{grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}
+.sub-btn{text-align:left}.jc-sub-ico{width:auto!important;padding:0 10px;font-size:14px}.mh details.adv-group{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}
+@media(max-width:900px){body.no-emp #view-chat.on{grid-template-columns:1fr}body.no-emp #compPanel{display:none!important}}
+#compPanel .detail,#compPanel .dacts,[data-bc-zone=computer]{display:none!important}.bc-acts{display:grid!important;grid-template-columns:repeat(3,1fr);gap:8px}.bc-acts button{min-height:44px}button.space-sel{appearance:none;-webkit-appearance:none;background:var(--panel,#fffaf0);border:1px solid var(--line);border-radius:12px;min-height:44px;padding:0 14px;font:inherit;font-weight:650;color:var(--ink);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.jc-space-menu{position:fixed;z-index:400;width:260px;background:#fffaf0;border:1px solid var(--line);border-radius:16px;box-shadow:0 18px 44px rgba(60,45,20,.18);padding:6px;display:flex;flex-direction:column;gap:2px}
+.jc-space-item{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:44px;padding:8px 12px;border:0;border-radius:11px;background:transparent;font:inherit;color:var(--ink);cursor:pointer;text-align:left}
+.jc-space-item small{color:var(--ink3);font-size:12px;white-space:nowrap}
+.jc-space-item:hover,.jc-space-item.on{background:#f3e7cf}
+.jc-space-new{color:var(--amber);font-weight:700;border-top:1px solid var(--line);border-radius:0 0 11px 11px}
+.jc-space-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px}
+.jc-space-card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:18px;display:flex;flex-direction:column;gap:10px}
+.jc-space-card h3{margin:0;font-size:17px}
+.jc-space-meta{display:flex;flex-wrap:wrap;gap:6px}
+.jc-space-meta span{background:#f3e7cf;border-radius:999px;padding:4px 10px;font-size:12.5px;color:var(--ink2)}
+.jc-space-members{display:flex;flex-wrap:wrap;gap:6px;color:var(--ink2);font-size:13px}
+.jc-space-card .btn-p{align-self:flex-start;min-width:120px}
+button:active{filter:brightness(.94)}.jc-space-card{cursor:pointer}.comp-in .chip{white-space:nowrap;flex:none}.comp-in input{min-width:0}.jc-apps-q{flex:1;min-width:220px;min-height:44px;border:1px solid var(--line);border-radius:999px;padding:0 16px;background:var(--raised);color:var(--ink)}
+.jc-apps-cat{display:grid!important;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:18px}body.mobile #phComp{display:none!important}body.mobile.comp-open #phComp{display:block!important;max-height:46dvh;overflow:auto}
+#appsWrap .cards,#phAppsWrap .cards{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+#appsWrap .app-card,#phAppsWrap .app-card{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#skillsWrap .app-card,#phSkillsWrap .app-card{display:flex;flex-direction:column;align-items:flex-start;gap:6px}
+#skillsWrap .app-card p,#phSkillsWrap .app-card p{margin:0;line-height:1.5}
+.jc-sec-h{font-size:17px;margin:20px 0 10px}
+.jc-cat-h{grid-column:1/-1;font-size:15px;margin:14px 0 0;color:var(--ink2)}
+@media(max-width:760px){.jc-apps-cat,#appsWrap .cards,#phAppsWrap .cards{grid-template-columns:1fr}}
 </style></head><body>
 <div id="liveBanner" role="status"><span class="dot2"></span><span id="liveBannerText"></span><button id="liveRetry" style="display:none" onclick="liveBoot()">重试连接</button></div>
 <div class="app">
   <aside class="side" id="side">
-    <div class="side-head"><select class="space-sel" id="spaceSel" aria-label="选择空间" onchange="spaceFilter(this)"></select><button class="jc-search-btn" type="button" aria-label="全局搜索" title="搜索" onclick="jcGlobalSearch()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button><input id="q" type="hidden" value=""><button class="create-plus" onclick="openCreate()" aria-label="创建 Bot" title="创建 Bot">＋</button></div>
+    <div class="side-head"><button type="button" class="space-sel" id="spaceSel" aria-label="选择空间" aria-haspopup="menu" onclick="jcSpaceMenu(this)">全部空间 ▾</button><button class="jc-search-btn" type="button" aria-label="全局搜索" title="搜索" onclick="jcGlobalSearch()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button><input id="q" type="hidden" value=""><button class="create-plus" onclick="openCreate()" aria-label="创建 Bot" title="创建 Bot">＋</button></div>
     <div class="roster" id="roster"></div>
     <div class="side-foot"><button class="side-brand" id="menuBtn" onclick="toggleMenu()" aria-label="打开工作台菜单" aria-haspopup="true"><img data-egg alt="贾维斯"><span>JARVIS</span><span class="chev">☰</span></button><button class="apps-grid" onclick="jcAppsPop(event,false)" aria-label="连接应用、工具与技能" title="连接应用"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/></svg></button></div>
   </aside>
@@ -443,7 +483,7 @@ body.reduce-motion *{animation:none!important;transition:none!important}
       <div class="top-r" id="chatActs"></div></div>
       <div class="stream"><div class="col" id="col"></div></div>
       <div class="composer"><div class="comp-in"><input id="input" placeholder="" autocomplete="off">
-      <button class="send" onclick="send()" aria-label="发送"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div>
+      <button type="button" class="chip" onclick="jcDispatch()">派任务</button><button class="send" onclick="send()" aria-label="发送"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div>
       </div>
     </section>
     <aside class="comp" id="compPanel"></aside>
@@ -470,18 +510,18 @@ body.reduce-motion *{animation:none!important;transition:none!important}
 
 <div class="phone" id="phone">
   <section class="ph-view on" id="ph-chat">
-    <div class="ph-head"><select class="space-sel" id="phSpaceSel" aria-label="选择空间" onchange="spaceFilter(this)"></select><button class="jc-search-btn" type="button" aria-label="全局搜索" title="搜索" onclick="jcGlobalSearch()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button><button class="create-plus" onclick="openCreate()" aria-label="创建 Bot" title="创建 Bot">＋</button></div>
+    <div class="ph-head"><button type="button" class="space-sel" id="phSpaceSel" aria-label="选择空间" aria-haspopup="menu" onclick="jcSpaceMenu(this)">全部空间 ▾</button><button class="jc-search-btn" type="button" aria-label="全局搜索" title="搜索" onclick="jcGlobalSearch()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button><button class="create-plus" onclick="openCreate()" aria-label="创建 Bot" title="创建 Bot">＋</button></div>
     <div class="ph-list" id="phList"></div>
     <div class="side-foot ph-foot"><button class="side-brand ph-brand" onclick="toggleDrawer(true)" aria-label="打开工作台菜单"><img data-egg alt="贾维斯"><span>JARVIS</span><span class="chev">☰</span></button><button class="apps-grid" onclick="jcAppsPop(event,true)" aria-label="连接应用、工具与技能" title="连接应用"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/></svg></button></div>
   </section>
   <section class="ph-view" id="ph-detail">
     <div class="ph-chat-top"><button class="ph-back" onclick="phShow('chat')" aria-label="返回">‹</button>
       <span class="face" id="phChatAv"></span><div style="flex:1"><b id="phChatName"></b><div id="phChatState" style="font-size:var(--fs-12);color:var(--ink2)"></div></div>
-      <button class="chip" id="phDetailBtn">员工资料</button></div>
+      <button class="chip" onclick="document.body.classList.toggle('comp-open')">电脑</button><button class="chip" id="phDetailBtn">员工资料</button></div>
     <div class="ph-comp" id="phComp"></div>
     <div class="ph-stream"><div class="col" id="phCol"></div></div>
     <div class="composer"><div class="comp-in"><input id="phInput" placeholder="" autocomplete="off">
-      <button class="send" onclick="sendMobile()" aria-label="发送"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div>
+      <button type="button" class="chip" onclick="jcDispatch()">派任务</button><button class="send" onclick="sendMobile()" aria-label="发送"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div>
       </div>
   </section>
   <section class="ph-view" id="ph-work"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>工作</h2></div><div class="ph-page"><div id="phWorkWrap"></div></div></section>
@@ -3153,7 +3193,19 @@ function avHTML(e){if(!e)return `<span class="av"><span class="face"><img loadin
  const st=statusOf(e);return `<span class="av"><span class="face av-anim-${st}">${avatarIMG(e)}</span><span class="dot" style="background:${STATES[st].c}"></span></span>`}
 function lastPv(id){const c=state.chats[id]||[];return c.length?c[c.length-1].text:"还没有聊过，打个招呼吧"}
 const TEMPLATES=[["市场研究员","负责市场调研与竞品跟踪"],["软件工程师","负责 JARVIS 开发与维护"],["财务分析","负责预算和成本监控"],["销售员工","负责寻找海外买家、准备开发信"],["项目经理","负责监督其他 AI 员工的任务"]];
-function emptyHTML(){return `<div class="empty-create" style="padding:32px 16px;text-align:center"><button class="btn-p" onclick="openCreate()">＋ 创建第一位 AI 员工</button></div>`}
+function emptyHTML(){return `<div class="empty-create" style="margin:18vh 16px 0;padding:32px 20px;text-align:center;background:var(--raised);border:1px solid var(--line);border-radius:24px"><img loading="lazy" decoding="async" src="${EGG}" alt="" style="width:88px;height:88px;object-fit:cover;border-radius:20px"><h2 style="margin:14px 0 6px">创建第一位 AI 员工</h2><p style="color:var(--ink3);margin:0 0 18px">起个名字、一句话说清职责、选一款吉祥物头像。</p><button class="btn-p" style="white-space:nowrap;width:auto;min-width:240px;padding:0 24px" onclick="openCreate()">＋ 创建第一位 AI 员工</button></div>`}
+function stateDetailText(e){const d=(e&&e.stateDetail)||{};const st=statusOf(e);
+ if(st==="waiting_for_input"&&d.prompt)return "等待输入："+d.prompt;
+ if(st==="blocked"&&(d.reason||d.waiting_on))return "受阻："+(d.reason||"")+(d.waiting_on?"（等 "+d.waiting_on+"）":"");
+ /* 聚合抑制时员工级不是 blocked/waiting，但受阻/等待任务的真实
+    原因仍要显示（snapshot.blocked_tasks/waiting_tasks），不藏。 */
+ const bt=e&&Array.isArray(e.blockedTasks)?e.blockedTasks.find(t=>t&&(t.reason||t.waiting_on)):null;
+ if(bt)return "有任务受阻："+(bt.reason||"")+(bt.waiting_on?"（等 "+bt.waiting_on+"）":"");
+ const wt=e&&Array.isArray(e.waitingTasks)?e.waitingTasks.find(t=>t&&t.prompt):null;
+ if(wt)return "有任务等待输入："+wt.prompt;
+ if(e&&e.activity&&e.activity.type==="collaborating")return "协作中"+(e.activity.step?"："+e.activity.step:"");
+ return ""}
+function stateBadgeHTML(e){const st=statusOf(e);return `<span class="state-badge state-badge-${st}" data-state="${st}" style="color:${STATES[st].c}" title="${esc(STATES[st].n+(stateDetailText(e)?" · "+stateDetailText(e):""))}">${esc(STATES[st].n)}</span>`}
 function rosterHTML(){const q=((($("#q")&&$("#q").value)||($("#phQ")&&$("#phQ").value)||"")).trim();let h="";
  const _pf=window.jcBotPrefs?jcBotPrefs():{};const list=state.employees.filter(e=>(!window._spaceFilter||e.companyId===window._spaceFilter)&&(!q||(e.name+e.role+e.dept).includes(q))&&!(_pf[e.id]&&_pf[e.id].hidden&&!q)).sort((a,b)=>((_pf[b.id]&&_pf[b.id].pinned?1:0)-(_pf[a.id]&&_pf[a.id].pinned?1:0)));const _hid=state.employees.filter(e=>_pf[e.id]&&_pf[e.id].hidden).length;
  if(list.length){let last="";for(const e of list){if(e.dept!==last){h+=`<div class="sec">${esc(e.dept)}</div>`;last=e.dept}
@@ -3167,8 +3219,23 @@ function rosterHTML(){const q=((($("#q")&&$("#q").value)||($("#phQ")&&$("#phQ").
 let _saveT=null;function saveSoon(){if(LIVE)return;clearTimeout(_saveT);_saveT=setTimeout(save,400)}
 window.addEventListener("beforeunload",()=>{if(_saveT){clearTimeout(_saveT);save()}});
 function _sec(fn){try{fn()}catch(e){console.error("[render]",e)}}
-function fillSpaceSels(){const opts='<option value="">全部空间</option>'+(window.companyOptions?companyOptions():[]).map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("")+'<option value="__new">＋ 建空间</option>';["#spaceSel","#phSpaceSel"].forEach(sel=>{const el=$(sel);if(el){el.innerHTML=opts;el.value=window._spaceFilter||""}})}
-function spaceFilter(el){if(el.value==="__new"){el.value=window._spaceFilter||"";openCreateCompany();return}window._spaceFilter=el.value||"";renderAll()}
+function fillSpaceSels(){const cur=(window.companyOptions?companyOptions():[]).find(c=>c.id===window._spaceFilter);const label=(cur?cur.name:"全部空间")+" ▾";["#spaceSel","#phSpaceSel"].forEach(sel=>{const el=$(sel);if(el)el.textContent=label})}
+function spaceFilter(v){const val=typeof v==="string"?v:(v&&v.value)||"";if(val==="__new"){openCreateCompany();return}window._spaceFilter=val;renderAll()}
+function jcSpaceMenu(btn){
+ const old=document.querySelector(".jc-space-menu");if(old){old.remove();return}
+ const spaces=window.companyOptions?companyOptions():[];
+ const emps=(typeof state!=="undefined"&&state.employees)||[];
+ const item=(val,name,sub)=>`<button type="button" class="jc-space-item${(window._spaceFilter||"")===val?" on":""}" data-space-val="${esc(val)}"><span>${esc(name)}</span>${sub?`<small>${esc(sub)}</small>`:""}</button>`;
+ const m=document.createElement("div");m.className="jc-space-menu";m.setAttribute("role","menu");
+ m.innerHTML=item("","全部空间",emps.length+" 位员工")
+  +spaces.map(c=>item(c.id,c.name,emps.filter(e=>e.companyId===c.id).length+" 位成员")).join("")
+  +'<button type="button" class="jc-space-item jc-space-new" data-space-val="__new"><span>＋ 建空间</span></button>';
+ document.body.appendChild(m);
+ const r=btn.getBoundingClientRect();
+ m.style.left=Math.max(8,Math.min(r.left,innerWidth-268))+"px";m.style.top=(r.bottom+6)+"px";
+ m.addEventListener("click",ev=>{const b=ev.target.closest("[data-space-val]");if(!b)return;m.remove();spaceFilter(b.dataset.spaceVal)});
+ setTimeout(()=>document.addEventListener("click",function h(ev){if(!m.contains(ev.target)){m.remove();document.removeEventListener("click",h)}}),0);
+}
 function renderAll(){
  const n=state.employees.length;document.body.classList.toggle("no-emp",!n);
  fillSpaceSels();
@@ -3193,7 +3260,7 @@ function renderPhone(){const n=state.employees.length;
  $("#phChatAv").className="face av-anim-"+(e?statusOf(e):"idle");
  $("#phChatAv").innerHTML=e?avatarIMG(e):`<img loading="lazy" decoding="async" src="${EGG}" alt="">`;
  $("#phChatName").textContent=e?e.name:"AI 员工";
- $("#phChatState").textContent=e?`${e.role} · ${STATES[statusOf(e)].n} · 当前模型 ${modelDisplay(e.model)}`:"";
+ $("#phChatState").textContent=e?`${e.role} · ${STATES[statusOf(e)].n} · ${e.permProfile||"安全默认"} · ${e.approval||e.perm||""}`:"";
  $("#phInput").placeholder="跟"+curName()+"说点什么…";
  $("#phDetailBtn").onclick=()=>{if(e)openEdit(e.id);else toast("先创建第一位员工")};
  $("#phComp").innerHTML=`<button type=\"button\" class=\"bc-comp-close\" onclick=\"window.__compClosed=true;document.getElementById('phComp').style.display='none';document.getElementById('compPanel').classList.remove('open');document.body.classList.remove('comp-expanded')\" aria-label=\"关闭电脑区\">×</button><b>电脑执行状态：未连接</b><br>连接后这里显示真实画面与任务，授权后可暂停 / 接管 / 恢复。原型不放假画面。${e?`<br>当前员工：${esc(e.name)} · ${STATES[statusOf(e)].n}<br>权限：${esc(e.permProfile||"安全默认")}<br>审批：${esc(e.approval||e.perm||"重要动作先经你批准")}`:""}`;
@@ -3221,8 +3288,7 @@ function renderChat(){let e=emp(sel);if(!e&&state.employees.length){sel=state.em
  $("#chatName").textContent=e?e.name:"AI 员工";
  $("#chatState").textContent=e?`${e.role} · ${e.dept} · ${STATES[statusOf(e)].n} · 当前模型 ${modelDisplay(e.model)}`:"";
  $("#input").placeholder=e?"跟"+curName()+"说点什么…":"先创建第一位员工";$("#input").disabled=!e;
- $("#chatActs").innerHTML=e?`<button class="chip" onclick="openEdit('${e.id}')">员工详情</button><button class="chip" onclick="togglePause('${e.id}')">${e.paused?"恢复工作":"暂停"}</button>`:"";document.querySelector("#chatActs").innerHTML+=e?compToggleHTML()+'<button class="chip" onclick="document.getElementById(\'jcChatTools\').classList.toggle(\'on\')">更多</button>':"";
- if(e){const b=document.createElement("button");b.className="chip";b.textContent="员工资料";b.onclick=()=>openDrawer(e);document.querySelector("#chatActs").appendChild(b)}
+ $("#chatActs").innerHTML=e?`<button class="chip" onclick="openEdit('${e.id}')">员工详情</button>`:"";
  let h=state.employees.length?`<div class="day">今天</div>`:"";
  if(!state.employees.length)h+=`<div class="welcome empty-state"><img loading="lazy" decoding="async" src="${EGG}" alt="" style="width:96px;height:96px"><h2>创建第一位 AI 员工</h2>
   <p style="color:var(--ink3)">起个名字、一句话说清职责、选一款吉祥物头像。</p><button class="btn-p" style="max-width:300px" onclick="openCreate()">＋ 创建第一位 AI 员工</button></div>`;
@@ -3234,13 +3300,13 @@ function renderComp(e){$("#compPanel").innerHTML=`
  <div class="comp-h"><div><h2>${e?esc(e.name)+" 的工作空间":"团队电脑区"}</h2><p>独立工作空间 · 与其他员工隔离</p></div><span class="off-badge">未连接</span><button type="button" class="bc-comp-close" onclick="window.__compClosed=true;document.getElementById('phComp').style.display='none';document.getElementById('compPanel').classList.remove('open');document.body.classList.remove('comp-expanded')" aria-label="关闭电脑区">×</button></div>
  <div class="screen" tabindex="0" role="button" aria-label="展开或收起电脑区" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();document.body.classList.toggle('comp-expanded')}"><div>${e?`<div class="bigav av-anim-${statusOf(e)}">${avatarIMG(e)}</div>`:`<img loading="lazy" decoding="async" src="${EGG}" alt="">`}<b>电脑未连接</b><p>连接后显示真实画面</p></div></div>
  ${e?`<div class="detail"><h4>员工资料</h4>
-  <div class="row"><span>状态</span><b>${stateBadgeHTML(e)}${stateDetailText(e)?" "+esc(stateDetailText(e)):""}</b></div><div class="row"><span>专属头像</span><b>吉祥物家族 · ${avatarName(e)}</b></div><div class="row"><span>职位</span><b>${esc(e.role)}</b></div><div class="row"><span>部门</span><b>${esc(e.dept)}</b></div><div class="row"><span>生日</span><b>${esc(birthdayLabel(e))}</b></div><div class="row"><span>性格</span><b>${esc(personalityLabel(e))}</b></div>
+  <div class="row"><span>状态</span><b>${stateBadgeHTML(e)}${stateDetailText(e)?" "+esc(stateDetailText(e)):""}</b></div><div class="row"><span>头像</span><b>吉祥物家族 · ${avatarName(e)}</b></div><div class="row"><span>职位</span><b>${esc(e.role)}</b></div><div class="row"><span>部门</span><b>${esc(e.dept)}</b></div><div class="row"><span>生日</span><b>${esc(birthdayLabel(e))}</b></div><div class="row"><span>性格</span><b>${esc(personalityLabel(e))}</b></div>
   <div class="row"><span>汇报对象</span><b>${esc(bossName(e))}</b></div><div class="row"><span>当前模型（来源）</span><b>${esc(modelDisplay(e.model))}</b></div>
   <div class="row"><span>技能 / 工具</span><b>${esc(e.skills)}</b></div><div class="row"><span>记忆范围</span><b>${esc(memScopeLabel(e.memoryScope))}</b></div>
   <div class="row"><span>Provider ID</span><b>${esc(providerIdLabel(e))}</b></div>
   <div class="row"><span>备用模型（来源）</span><b>${esc(modelDisplay(e.backupModel))}</b></div><div class="row"><span>权限</span><b>${esc(e.permProfile||"安全默认")}</b></div><div class="row"><span>审批边界</span><b>${esc((e.approval||e.perm||"重要动作先经你批准")+(((e.approval||e.perm||"").indexOf("全部开放")===0&&(e.approval||e.perm||"").indexOf("仍需 Hughes 确认")<0)?"（付款 / 购买 / 合同 / 支出 / API Key 仍需 Hughes 确认）":""))}</b></div><div class="row"><span>状态</span><b>${STATES[statusOf(e)].n}${LIVE?"（以真实聊天状态为准）":"（演示，待 运行环境 接入）"}</b></div><div class="row"><span>员工编号</span><b style="font-size:var(--fs-11)">${e.id.slice(0,13)}…</b></div></div>
   <div class="dacts"><button onclick="openEdit('${e.id}')">修改资料</button>
-  <button onclick="togglePause('${e.id}')">${e.paused?"恢复工作":"暂停工作"}</button>
+  <button onclick="togglePause('${e.id}')">${e.paused?"恢复":"暂停"}</button>
   <button class="danger" onclick="archiveEmp('${e.id}')">归档员工</button>
   ${LIVE?`<button onclick="permGrantAllFlow('${e.id}')">开放全部权限</button>
   <button onclick="permRevokeAllFlow('${e.id}')">撤销全部权限</button>`:""}</div>`
@@ -3304,12 +3370,13 @@ function mhPanelHTML(px){
   <div class="mh-actions"><button class="chip" onclick="testProvider('${p.provider_id}')">测试连接</button>${(typeof LIVE!=="undefined"&&LIVE)?`<button class="chip" onclick="mhDiscoverSaved('${p.provider_id}')">发现模型</button>${p.auth_kind==="subscription_oauth"?`<button class="chip" onclick="liveRefreshOAuth('${p.provider_id}')">刷新订阅授权</button>`:""}${p.model_pk?`<button class="chip" onclick="mhSetGlobal('${p.provider_id}')">设为全局默认</button>`:""}`:""}<button class="chip" onclick="toggleProvider('${p.provider_id}')">${p.connection_state==="disabled"?"启用":"停用"}</button><button class="chip" onclick="removeProvider('${p.provider_id}')">删除</button></div></div>`}).join("")
   :"";
  const sub=`<div class="card"><b style="font-size:var(--fs-17)">订阅连接</b>
-  <div class="sub-grid">${[["ChatGPT","OpenAI 订阅 · 官方授权",1],["Claude","Anthropic 订阅 · 官方授权",1],["Gemini","Google 订阅 · 官方授权",1],["Grok","xAI 订阅 · 待官方授权接入",0],["Copilot","Microsoft 订阅 · 待官方授权接入",0],["通义千问 Qwen","阿里云订阅 · 待官方授权接入",0],["Kimi","月之暗面订阅 · 待官方授权接入",0],["智谱 GLM","智谱订阅 · 待官方授权接入",0]].map(s=>`<button class="sub-btn" onclick="subConnect('${s[0]}',${s[2]})"><span class="jc-sub-ico">${s[0].charAt(0)}</span>${s[0]}<small>${s[2]?"官方授权":"待接入"}</small></button>`).join("")}</div>
+  <div class="sub-grid">${[["ChatGPT",1],["Claude",1],["Gemini",1]].map(s=>`<button class="sub-btn" onclick="subConnect('${s[0]}',${s[1]})"><span class="jc-sub-ico">${s[0]}</span><small>官方授权</small></button>`).join("")}</div>
+  <p class="sub" style="margin:10px 0 0">订阅 OAuth 本模块未接通，未接通前先用 API Key。</p>
   <details class="adv-group"><summary>高级设置</summary><div class="grid2">
   <div><label>订阅归属空间</label>${(typeof ownPickHTML==="function")?ownPickHTML(px+"-oauthSpace",undefined,"订阅归属空间"):""}<div class="safenote">发起授权时选定，之后不能改；不选则所有空间都能用</div></div>
   <div><label>应用 ID（Client ID）</label><input id="${px}-oauthClient" autocomplete="off" placeholder="供应商官方发放的应用 ID"></div>
   <div><label>授权后返回地址（Redirect URI）</label><input id="${px}-oauthRedirect" placeholder="默认回本页"></div></div></details>
-  <div class="mh-actions"><button class="chip disc-btn" onclick="toggleCustomSub('${px}')">添加其他订阅（自定义 OAuth / OIDC）</button></div>
+  <div class="mh-actions"><button class="chip disc-btn" onclick="toggleCustomSub('${px}')">其他订阅（高级）</button></div>
   <div id="${px}-customSub" style="display:none">
    <div class="grid2"><div><label>订阅名称</label><input id="${px}-csName" placeholder="例如：某供应商订阅"></div>
    <div><label>授权地址（Authorization URL）</label><input id="${px}-csAuth" placeholder="https://…/oauth/authorize"></div>
@@ -3327,8 +3394,7 @@ function mhPanelHTML(px){
   `;
  const form=`<div class="card"><b style="font-size:var(--fs-17)">API Key 连接</b>
   <div class="grid2"><div><label>供应商类型</label><select id="${px}-mhType">${PROVIDER_TYPES.map(t=>`<option value="${t[0]}">${t[1]}</option>`).join("")}</select></div>
-  </div><details class="jc-adv"><summary>高级设置</summary><div class="grid2">
-  <div><label>显示名称</label><input id="${px}-mhName" placeholder="例如：我的 OpenAI 账号"></div>
+  <div><label>显示名称</label><input id="${px}-mhName" placeholder="例如：我的 OpenAI 账号"></div></div><details class="jc-adv"><summary>高级设置</summary><div class="grid2">
   <div><label>Base URL（可选）</label><input id="${px}-mhBase" placeholder="https://api.example.com/v1"></div>
   <div><label>协议</label><select id="${px}-mhProto"><option>openai-compatible</option><option>anthropic</option><option>gemini</option><option>ollama</option></select></div></div></details><div class="grid2">
   <div><label>API Key</label><input id="${px}-mhKey" type="password" autocomplete="off" placeholder="只判是否提供，立即清空"></div></div>
@@ -3490,41 +3556,36 @@ function draftForm(title,sub,btn,fn,isCreate){const d=draft;delete $("#modal").d
  const bosses=[["","直接向 Hughes 汇报"],...state.employees.filter(e=>!editing||e.id!==editing).map(e=>[e.id,e.name])];
  const advOpen="";
  $("#modal").innerHTML=`<img class="egg" src="${EGG}" alt=""><h3>${title}</h3><p>${sub}</p>
- ${isCreate&&!state.employees.length?`<button type="button" class="chip" style="margin-bottom:10px" onclick="jcChiefPreset()">设为 JARVIS 总负责人（管理所有空间，可改）</button>`:""}<label><span class="stepk">1</span>员工名称</label><input id="fName" value="${esc(d.name)}" placeholder="给它起个名字" oninput="draft.nameAuto=false;document.getElementById('avName').textContent=this.value+' 的专属头像'">
- <label><span class="stepk">2</span>一句话描述工作职责</label><textarea id="fDesc" rows="2" placeholder="例如：负责市场调研，盯东南亚竞品" oninput="suggestFromDesc()">${esc(d.desc||"")}</textarea>
- <label><span class="stepk">3</span>选择吉祥物家族头像（14 款，由你决定）</label>
- <div class="avhead"><div class="big" id="avPreview">${avatarIMG(d)}</div>
-   <div><b id="avName">${esc(d.name)} 的专属头像</b>
-   <p>14 款吉祥物家族，由你选一款。<br><span id="avDesc"></span></p></div></div>
+ ${isCreate&&!state.employees.length?`<button type="button" class="chip" style="margin-bottom:10px" onclick="jcChiefPreset()">设为 JARVIS 总负责人（管理所有空间，可改）</button>`:""}<label>名字</label><input id="fName" value="${esc(d.name)}" placeholder="给它起个名字" oninput="draft.nameAuto=false">
+ <label>一句话职责</label><textarea id="fDesc" rows="2" placeholder="例如：负责市场调研，盯东南亚竞品" oninput="suggestFromDesc()">${esc(d.desc||"")}</textarea>
+ <label>吉祥物头像</label>
   <div class="avgrid" id="avGrid"></div>
   <div style="display:flex;gap:var(--sp-3);align-items:center;flex-wrap:wrap">
-   <button type="button" class="avshuffle" onclick="randomAvatar()">随机推荐一款</button>
-   <label class="avshuffle" style="cursor:pointer;margin:0">上传自己的头像<input type="file" accept="image/*" style="display:none" onchange="uploadAvatar(event)"></label>
-   <span style="font-size:var(--fs-12);color:var(--ink3)">AI 生成专属角色：后续开放</span></div>
+   <button type="button" class="avshuffle" onclick="randomAvatar()">随机一款</button></div>
  <details class="adv"${advOpen}><summary>高级设置（可选，创建后也能在员工详情里改）<span class="adv-summary" id="advSummary">${esc(advSummaryText(d.model||"继承全局默认",d.permProfile||"安全默认",d.approval))}</span></summary>
- <div class="adv-group">身份</div>
+ <div class="adv-group">身份组织</div>
  <label>职位</label><input id="fRole" value="${esc(d.role||"")}">
  <label>所属空间</label><select id="fCompany" onchange="document.getElementById('fCompanyNew').style.display=this.value==='__new'?'block':'none'"><option value="">暂不入职</option>${(window.companyOptions?window.companyOptions():[]).map(c=>`<option value="${c.id}" ${d.companyId===c.id?"selected":""}>${esc(c.name)}</option>`).join("")}<option value="__new">＋ 新建空间</option></select><input id="fCompanyNew" placeholder="新空间名称" style="display:none;margin-top:8px">
  <details class="adv dept-opt" id="fDeptWrap"><summary>部门（可选）<span class="dept-opt-val" id="fDeptSummary">${esc(d.dept&&d.dept!=="未分部门"?d.dept:"直接在公司")}</span></summary><label>所属部门（自己填写，填新名即创建新部门）</label><input id="fDept" list="deptList" value="${esc(d.dept&&d.dept!=="未分部门"?d.dept:"")}" placeholder="例如：增长 / 财务 / 你新建的部门" oninput="draft.deptManual=true;document.getElementById('fDeptSummary').textContent=this.value.trim()||'直接在公司'"><datalist id="deptList">${[...new Set(["增长","产品与技术","财务","管理层","运营",...state.employees.map(e=>e.dept).filter(x=>x&&x!=="未分部门")])].map(x=>`<option value="${esc(x)}">`).join("")}</datalist></details>
  <label>汇报对象</label><select id="fBoss">${bosses.map(b=>`<option value="${b[0]}" ${b[0]===(d.parentAgentId||"")?"selected":""}>${esc(b[1])}</option>`).join("")}</select>
  <label>性格</label><div class="field-hint" id="fPersonalityAuto">接通模型后由它自己讲述</div>
- <div class="adv-group">模型</div>
- <label>模型</label><select id="fModel" onchange="updateAdvSummary()">${concreteModelOptions(d.model||"继承全局默认")}</select>
+ <div class="adv-group">模型与记忆</div>
+ <label>主模型</label><select id="fModel" onchange="updateAdvSummary()">${concreteModelOptions(d.model||"继承全局默认")}</select>
  <label>备用模型</label><select id="fBackup">${concreteModelOptions(d.backupModel||"继承全局默认")}</select>
  <div class="mh-note" id="modelSourceNote">${hasApiModels()?"主模型和备用模型同源，每个都标注来源（订阅 / API Key·供应商）。订阅授权后自动拉取该账号真实可用模型。":'还没有已连接的模型，现在只能继承全局默认。<button type="button" class="chip" onclick="closeModal();show(\'models\')">去连接模型</button> 连接后这里会出现真实模型名。'}</div>
  <label>记忆范围</label><select id="fMemoryScope">${[["private","私有：只属于它自己"],["department","部门：与同部门共享"],["global","全局：全团队共享"]].map(o=>`<option value="${o[0]}" ${o[0]===(d.memoryScope||"private")?"selected":""}>${o[1]}</option>`).join("")}</select>
  <label>供应商标识（可选）</label><input id="fProviderId" value="${esc(d.providerId||"")}" placeholder="可空，创建后不可改" ${isCreate?"":"readonly"}>
  <div class="mh-note">Provider ID 与员工名称、模型无关，是独立的不可变标识；留空表示不指定（继承全局默认供应商）。${isCreate?"":"员工详情里只读显示，创建后不可在此修改。"}</div>
- <div class="adv-group">权限与审批</div>
+ <div class="adv-group">Skills 与应用</div>
  <label>技能</label><div class="field-hint" style="font-size:14px;color:var(--ink)">全部技能默认可用。</div><input type="hidden" id="fSkills" value="${esc(skillsValue(d.skills))}"><details class="adv" style="margin-top:6px"><summary>关闭个别技能（可选）</summary><div class="skill-chips">${ALL_SKILLS.map(sk=>`<button type="button" aria-pressed="${skillsDisabled(d.skills).includes(sk)?"false":"true"}" onclick="toggleSkill(this,'${sk}')">${sk}</button>`).join("")}</div></details>
- <label>工具权限</label><select id="fToolPerm">${["安全默认（只读与拟稿优先）","可执行本地工具，重要动作先批准","全部开放（当前环境实际支持的权限；保留边界仍需确认）"].map(p=>`<option ${p===(d.toolPerm||"安全默认（只读与拟稿优先）")?"selected":""}>${p}</option>`).join("")}</select>
+ <div class="adv-group">安全与审批</div><label>工具权限</label><select id="fToolPerm">${["安全默认（只读与拟稿优先）","可执行本地工具，重要动作先批准","全部开放（当前环境实际支持的权限；保留边界仍需确认）"].map(p=>`<option ${p===(d.toolPerm||"安全默认（只读与拟稿优先）")?"selected":""}>${p}</option>`).join("")}</select>
  <label>权限 Permission Profile（它能做什么）</label><select id="fPermProfile" onchange="updateAdvSummary()">${["安全默认","只读与拟稿","开发工程师","运营执行","全部开放（权限范围；保留边界审批不变）"].map(p=>`<option ${p===(d.permProfile||"安全默认")?"selected":""}>${p}</option>`).join("")}</select>
  <label>审批 Approval Policy（做之前要不要等你批准）</label><select id="fApproval" onchange="onApprovalChange(this.value);updateAdvSummary()">${["付款 / 购买 / 合同 / 支出 / API Key 始终需 Hughes 确认","重要动作先经你批准","全部动作先经你批准",APPROVAL_OPEN].map(p=>`<option ${p===(d.approval||"付款 / 购买 / 合同 / 支出 / API Key 始终需 Hughes 确认")?"selected":""}>${p}</option>`).join("")}</select>
  <div class="mh-note" id="approvalHint">${approvalHintText(d.approval||"付款 / 购买 / 合同 / 支出 / API Key 始终需 Hughes 确认")}</div>
  <div class="adv-group">协作与通知</div>
  <label>协作名单</label><div class="skill-chips" id="fCollab">${state.employees.filter(x=>x.id!==(d.id||"")).map(x=>`<button type="button" data-collab="${x.id}" aria-pressed="${(d.collaborators||[]).includes(x.id)?"true":"false"}" onclick="this.setAttribute('aria-pressed',this.getAttribute('aria-pressed')==='true'?'false':'true')">${esc(x.name)}</button>`).join("")||'<span class="field-hint">还没有其他员工，创建同事后可在这里勾选。</span>'}</div>
  <label>协作范围（只同空间，禁跨空间）</label><select id="fCollabScope">${[["same_space","同空间员工可协作"],["selected","只与指定员工协作"],["none","不协作"]].map(o=>`<option value="${o[0]}" ${o[0]===(((d.advancedConfig||{}).collaboration||{}).mode||"same_space")?"selected":""}>${o[1]}</option>`).join("")}</select>
- <label>月 Token 软上限（只提醒不中断，留空不设）</label><input id="fMonthlyToken" type="number" min="0" value="${esc(((d.advancedConfig||{}).budget||{}).monthly_token_limit==null?"":((d.advancedConfig||{}).budget||{}).monthly_token_limit)}" placeholder="例如 1000000">
+ <div class="adv-group">预算与限制</div><label>月 Token 软上限（只提醒不中断，留空不设）</label><input id="fMonthlyToken" type="number" min="0" value="${esc(((d.advancedConfig||{}).budget||{}).monthly_token_limit==null?"":((d.advancedConfig||{}).budget||{}).monthly_token_limit)}" placeholder="例如 1000000">
  <div class="mh-note">配置生效：保存即落库，新消息/新任务起生效；运行中任务不热更新，按启动时配置跑完。</div>
  <label>通知方式</label><div class="skill-chips" id="fNotify">${[["completed","任务完成"],["blocked","受阻等待"],["awaiting_approval","等待审批"],["budget_alert","预算提醒"]].map(o=>`<button type="button" data-notify="${o[0]}" aria-pressed="${(d.notifyEvents||["completed","blocked","awaiting_approval","budget_alert"]).includes(o[0])?"true":"false"}" onclick="this.setAttribute('aria-pressed',this.getAttribute('aria-pressed')==='true'?'false':'true')">${o[1]}</button>`).join("")}</div>
   <label>预算提醒（每月，只提醒不暂停）</label><select id="fBudgetAlert">${[["","跟随用量区全局阈值"],["0","不提醒"],["5","$5"],["10","$10"],["20","$20"],["50","$50"],["100","$100"]].map(o=>`<option value="${o[0]}" ${String(d.budgetAlertUSD==null?"":d.budgetAlertUSD)===o[0]?"selected":""}>${o[1]}</option>`).join("")}</select>
@@ -3532,11 +3593,17 @@ function draftForm(title,sub,btn,fn,isCreate){const d=draft;delete $("#modal").d
  <div class="safenote">付款 / 购买 / 合同 / API Key 始终需你确认。</div>
  ${isCreate?"":`<div class="danger-zone"><div class="dz-title">危险操作</div><div class="dz-note">归档保留记录、可恢复查看；删除会移除该员工及其聊天记录，操作前会再次确认。</div><div class="dz-btns"><button type="button" onclick="archiveEmp('${editing}')">归档员工</button><button type="button" onclick="deleteEmp('${editing}')">删除员工</button></div></div>`}
  <button class="btn-p" onclick="${fn}">${btn}</button>
- <button class="btn-g" onclick="closeModal()">取消</button>`;renderAvGrid()}
+ <button class="btn-g" onclick="closeModal()">取消</button>`;renderAvGrid();
+ const _adv=$("#modal details.adv");if(_adv&&!_adv.dataset.grouped){_adv.dataset.grouped="1";
+  const _kids=[..._adv.children].filter(el=>el.tagName!=="SUMMARY");let _cur=null;
+  _kids.forEach(el=>{if(el.classList.contains("adv-group")){_cur=document.createElement("details");_cur.className="adv-sub";
+    const _sm=document.createElement("summary");_sm.textContent=el.textContent;_cur.appendChild(_sm);el.replaceWith(_cur)}
+   else if(_cur)_cur.appendChild(el)});
+  _adv.querySelectorAll(".adv-sub").forEach(d=>d.addEventListener("toggle",()=>{if(d.open)_adv.querySelectorAll(".adv-sub").forEach(o=>{if(o!==d)o.open=false})}))}}
 function renderAvGrid(){const g=$("#avGrid");if(!g)return;
  g.innerHTML=AVATARS.map(a=>`<button type="button" class="avopt ${draft.avatar_id===a.id?"sel":""}" onclick="pickAvatar('${a.id}')" aria-label="${a.name}"><img loading="lazy" decoding="async" src="${a.src}" alt="${a.name}"><span>${a.name}${draft.avRecommended===a.id?" · 推荐":""}</span></button>`).join("");
- const a=avatarOf(draft);$("#avPreview").innerHTML=avatarIMG(draft);
- $("#avDesc").textContent=a?(a.name+" · "+a.feature+" · "+a.personality):""}
+ const a=avatarOf(draft);const _pv=$("#avPreview");if(_pv)_pv.innerHTML=avatarIMG(draft);
+ const _ad=$("#avDesc");if(_ad)_ad.textContent=a?(a.name+" · "+a.feature+" · "+a.personality):""}
 function pickAvatar(id){draft.avatar_id=id;draft.custom_avatar=null;draft.avManual=true;renderAvGrid();refreshAutoPersonality()}
 function randomAvatar(){pickAvatar(AVATARS[Math.floor(Math.random()*AVATARS.length)].id)}
 function uploadAvatar(ev){const f=ev.target.files[0];if(!f)return;const r=new FileReader();
@@ -3589,10 +3656,10 @@ function confirmCreate(){if(__creating)return;const f=readForm();if(!f.name){toa
  if(LIVE){liveCreate(f);return}
  try{if(f.companyNewName&&window.createCompanyByName)f.companyId=window.createCompanyByName(f.companyNewName);const e={id:uuid(),sessionId:"sess-"+uuid(),status:"idle",...f,paused:false};
  state.employees.push(e);if(e.companyId&&window.joinCompany)window.joinCompany(e.id,e.companyId);
- state.chats[e.id]=[{from:e.id,text:`你好，Hughes。我是${e.name}，${e.role}，向${bossName(e)}汇报。我的职责：${e.desc}。这是我自己的聊天和记忆空间——你可以在这里继续补充我的工作职责、来源和工作规则。`,time:now()}];
+ state.chats[e.id]=[{from:e.id,text:`你好，我是${e.name}，${e.desc}。`,time:now()}];
  closeModal();sel=e.id;show("chat");if(document.body.classList.contains("mobile"))phShow("detail");renderAll();toast(`已创建员工「${e.name}」（原型本地保存，未写入后端），已进入它的独立聊天`);setTimeout(()=>notifyBot(e,"completed","已就绪，等待你的第一个任务。"),600)}catch(err){createInlineErr("创建失败："+(err&&err.message||err)+"。可修改后重试。")}finally{createSetBusy(false)}}
 function openEditForm(id){const e=emp(id);if(!e)return;editing=id;draft={...e,avatar_id:e.avatar_id||(e.custom_avatar?null:recommendAvatar(e.role,e.desc)),custom_avatar:e.custom_avatar||null,avRecommended:null};delete draft.avatar;
- draftForm("员工详情 · "+e.name,"名称、职责与头像在上面；部门、模型与权限在高级设置里，保存后列表与组织架构同步更新。","保存修改","saveEdit()",false)}
+ draftForm("编辑员工 · "+e.name,"","保存修改","saveEdit()",false)}
 function saveEdit(){if(LIVE){const _e=emp(editing);if(!_e)return;const _f=readForm();if(!_f.name||!_f.desc){toast("名称和职责不能为空");return}
  if(_f.companyNewName){toast("编辑时新建空间请先建好再选");return}
  if(_f.companyId&&window.JarvisClean&&JarvisClean.space)_f.spaceId=JarvisClean.space.spaceIdOf(_f.companyId);
@@ -3602,7 +3669,7 @@ function saveEdit(){if(LIVE){const _e=emp(editing);if(!_e)return;const _f=readFo
   else done()}).catch(function(err){const _conflict=err&&(err.code==="version_conflict"||err.status===409);toast(_conflict?"保存冲突：这名员工刚被另一台设备修改过（version_conflict），本次未写入、不会自动覆盖。请刷新员工资料，看清最新内容后再改。":"保存失败，未写入后端："+JarvisAdapter.errorText(err))});return}const e=emp(editing);if(!e)return;const f=readForm();if(!f.name||!f.desc){toast("名称和职责不能为空");return}
  const _bd=e.birthday,_ps=e.personality,_pd=e.personalityDesc;Object.assign(e,f);if(_bd)e.birthday=_bd;if(_ps&&_ps.length){e.personality=_ps;e.personalityDesc=_pd}delete e.avatar; /* avatar_id contract; parentAgentId immutable-id based: rename never breaks org relations */
  if(window.joinCompany)window.joinCompany(e.id,e.companyId||"");closeModal();renderAll();toast("已保存，列表与组织架构已同步")}
-function togglePause(id){if(LIVE){const _e=emp(id);if(!_e)return;JarvisAdapter.setEmployeePaused(id,!_e.paused).then(function(p){_e.paused=p;_e.status=p?"paused":"idle";renderAll();toast(p?`已暂停「${_e.name}」（后端已记录）`:`「${_e.name}」已恢复工作（后端已记录）`)}).catch(function(err){toast("暂停/恢复失败："+JarvisAdapter.errorText(err))});return}const e=emp(id);if(!e)return;e.paused=!e.paused;e.status=e.paused?"paused":"idle";renderAll();toast(e.paused?`已暂停「${e.name}」，资料与记录保留`:`「${e.name}」已恢复工作`)}
+function togglePause(id){if(LIVE){const _e=emp(id);if(!_e)return;JarvisAdapter.setEmployeePaused(id,!_e.paused).then(function(p){_e.paused=p;_e.status=p?"paused":"idle";renderAll();toast(p?`已暂停「${_e.name}」（后端已记录）`:`「${_e.name}」已恢复（后端已记录）`)}).catch(function(err){toast("暂停/恢复失败："+JarvisAdapter.errorText(err))});return}const e=emp(id);if(!e)return;e.paused=!e.paused;e.status=e.paused?"paused":"idle";renderAll();toast(e.paused?`已暂停「${e.name}」，资料与记录保留`:`「${e.name}」已恢复`)}
 function archiveEmp(id){const e=emp(id)||state.archived.find(x=>x.id===id);if(!e)return;
  $("#modal").innerHTML=`<img class="egg" src="${EGG}" alt=""><h3>归档员工「${esc(e.name)}」？</h3>
  <p>归档后它会从员工列表和组织架构中移除。聊天记录、记忆与绑定全部保留，可随时恢复，不会清除数据。</p>
@@ -3756,7 +3823,7 @@ function ownNorm(o){if(!o)return{scope:"global_legacy",spaceId:"",companyId:"",i
 function ownSpaceName(spaceId){const cs=((typeof state!=="undefined"&&state.companies)||[]).concat((typeof _b2Companies==="function")?_b2Companies():[]).concat((typeof window!=="undefined"&&window.JarvisClean&&JarvisClean.space)?JarvisClean.space.list():[]);const c=cs.find(x=>x.spaceId===spaceId);return c?c.name:""}
 function ownLabel(o){const n=ownNorm(o);
  if(n.scope==="mixed")return "多个账号归属不一 · 逐账号见后端";
- if(!n.spaceId)return "所有空间都能用";
+ if(!n.spaceId)return "所有空间都能用（未隔离）";
  const nm=ownSpaceName(n.spaceId);
  return "空间「"+(nm||n.spaceId.slice(0,20))+"」· 仅本空间"}
 function ownBadgeHTML(o){const n=ownNorm(o);
@@ -4328,7 +4395,7 @@ body.mobile .ph-comp-in,body.mobile .comp-in{margin-bottom:0}
   function syncState(){
     var f=fields(),btn=confirmBtn();if(!btn||!f.name)return;
     var miss=[];
-    if(!f.name.value.trim())miss.push("员工名称");
+    if(!f.name.value.trim())miss.push("名字");
     if(f.desc&&!f.desc.value.trim())miss.push("一句话职责");
     if(miss.length){btn.classList.add("need-fill");btn.dataset.need="1";
       if(!btn.dataset.orig)btn.dataset.orig=btn.textContent;
@@ -4524,10 +4591,10 @@ function sSave(){try{localStorage.setItem(SKEY,JSON.stringify(companies))}catch(
 function membersOf(c){return c.members||[]}
 function memberName(id){if(id==="jarvis")return"贾维斯";var e=emp(id);return e?e.name:"已移除员工"}
 function memberFace(id){if(id==="jarvis")return avatarIMG(null);var e=emp(id);return e?avatarIMG(e):""}
-function deptOf(id){if(id==="jarvis")return"总管办公室";var e=emp(id);return(e&&e.dept)||"未分部门"}
+function deptOf(id){if(id==="jarvis")return"管理层";var e=emp(id);return(e&&e.dept)||"未分部门"}
 function visInput(cls){var els=document.querySelectorAll("."+cls);for(var i=0;i<els.length;i++){if(els[i].offsetParent!==null)return els[i]}return els[0]}
 function renderSpaceList(){
- var html='<div class="spaces-h"><span>空间</span><button onclick="openCreateCompany()">＋ 建空间</button></div>';
+ var html='<div class="spaces-h"><span>空间</span></div>';
  html+=companies.map(function(c){return '<button class="space-item" onclick="openCompany(\''+c.id+'\')"><span class="sic">▦</span><span>'+esc(c.name)+'<small>'+membersOf(c).length+' 位成员 · '+c.tasks.filter(function(t){return !t.done}).length+' 个待办</small></span></button>'}).join("");
  ["spacesSec","phSpacesSec"].forEach(function(id){var d=document.getElementById(id);if(d)d.innerHTML=html});
 }
@@ -4535,8 +4602,8 @@ window.openCreateCompany=function(){
  var m=document.getElementById("modal");
  var chips=state.employees.map(function(e){return e.id}).map(function(id){return '<button type="button" class="sp-chip" data-mid="'+id+'" onclick="this.classList.toggle(\'on\')">'+esc(memberName(id))+'</button>'}).join("")||'<span style="color:var(--ink3);font-size:13px">可先建空间</span>';
  m.innerHTML='<h2 style="margin:0 0 10px">建空间</h2>'
- +'<label>公司名称</label><input id="coName" placeholder="例如：新公司名称" style="width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:12px;margin:6px 0 14px">'
- +'<label>哪些 Bot 在这家公司</label><div id="coMembers" style="margin-top:8px">'+chips+'</div>'
+ +'<label>空间名称</label><input id="coName" placeholder="例如：市场部" style="width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:12px;margin:6px 0 14px">'
+ +'<label>哪些 Bot 在这个空间</label><div id="coMembers" style="margin-top:8px">'+chips+'</div>'
  +'<div id="coErr" style="color:var(--red);font-size:var(--fs-13);min-height:18px"></div>'
  +'<div class="modal-foot"><button class="btn-g" onclick="closeModal()">取消</button><button class="btn-p" onclick="confirmCreateCompany()">创建空间</button></div>';
  document.getElementById("scrim").classList.add("on");
@@ -4580,8 +4647,8 @@ if(window.JarvisClean&&JarvisClean.register){
 }
 window.confirmCreateCompany=function(){
  var name=document.getElementById("coName").value.trim();
- if(!name){document.getElementById("coErr").textContent="先填公司名称";return}
- if(companies.some(function(c){return c.name===name})){document.getElementById("coErr").textContent="这家公司已经有空间了";return}
+ if(!name){document.getElementById("coErr").textContent="先填空间名称";return}
+ if(companies.some(function(c){return c.name===name})){document.getElementById("coErr").textContent="已经有空间了";return}
  var members=[].slice.call(document.querySelectorAll("#coMembers .sp-chip.on")).map(function(c){return c.dataset.mid});
  if(spaceLive()){
   JarvisAdapter.createCompany(name).then(function(rc){
@@ -5037,8 +5104,8 @@ function lsActivityOf(id){
 }
 function stageHTML(c,groups){
  var mem=membersOf(c);
- var head='<div class="ls-stage" data-company="'+esc(c.id)+'"><div class="ls-stage-h"><b>🏠 公司舞台</b> <small>吉祥物在工位活动，状态来自"+(LIVE?"后端真实事件（快照+实时流）":"演示状态（本机）")+"；点吉祥物进它的独立聊天</small></div>';
- if(!mem.length)return head+'<div class="ls-empty">这家公司还没有 Bot 入职。创建员工时选这家公司，吉祥物会自动出现在舞台上。</div></div>';
+ var head='<div class="ls-stage" data-company="'+esc(c.id)+'"><div class="ls-stage-h"><b>🏠 '+esc(c.name)+'</b> <small>Bot 在工位活动，状态来自'+(LIVE?'后端真实事件':'演示状态（本机）')+'；点 Bot 进它的独立聊天</small></div>';
+ if(!mem.length)return head+'<div class="ls-empty">这个空间还没有 Bot。创建员工时选这个空间，吉祥物会自动出现在舞台上。</div></div>';
  var zones=Object.keys(groups).map(function(d){
   var actors=groups[d].map(function(id){
    var st=lsStateOf(id),act=lsActivityOf(id),b=badgeOf(id);
@@ -5082,8 +5149,9 @@ function layoutCollab(){
 }
 function refreshSpace(){
  var c=cur();if(!c)return;
- var v=document.getElementById("view-space");if(v)v.innerHTML=companyHTML(c);
- var pv=document.getElementById("ph-space");if(pv)pv.innerHTML='<div class="ph-page">'+companyHTML(c)+'</div>';
+ var _m=document.body.classList.contains("mobile");
+ var v=document.getElementById("view-space");if(v)v.innerHTML=_m?"":companyHTML(c);
+ var pv=document.getElementById("ph-space");if(pv)pv.innerHTML=_m?'<div class="ph-page">'+companyHTML(c)+'</div>':"";
  requestAnimationFrame(layoutCollab);
 }
 /* 真实事件适配钩子：后端 运行环境/SSE 接线时调 applyState 或 connectSSE，
@@ -5185,21 +5253,22 @@ function companyHTML(c){
  var outs=c.outputs.length?c.outputs.map(function(o){return '<div class="sp-act">📄 '+esc(o)+'</div>'}).join(""):'<p style="color:var(--ink3);font-size:var(--fs-13)">成果会沉淀在这里。</p>';
  var msgs=c.msgs.map(function(m){return '<div class="sp-msg'+(m.from==="hughes"?" me":"")+'"><b>'+esc(m.from==="hughes"?"Hughes":memberName(m.from))+'</b> <small style="color:var(--ink3)">'+esc(m.t)+'</small><div class="bub">'+esc(m.text)+'</div></div>'}).join("");
  return '<div class="sp-wrap"><button class="chip" onclick="backFromSpace()">‹ 返回</button>'
- +'<h2 style="margin:12px 0 2px">▦ '+esc(c.name)+'</h2><p class="sub">空间 · Bot 在这里干活，部门分组、状态可见。'+((window.JarvisAdapter&&JarvisAdapter.live)?'公司与成员归属、Living 状态为真实后端数据；任务/动态/成果/公司聊天仍为本机演示。':'原型演示数据（本机保存）。')+'</p>'
+ +'<h2 style="margin:12px 0 2px">▦ '+esc(c.name)+'</h2><p class="sub">空间 · Bot 在这里干活，部门分组、状态可见。'+((window.JarvisAdapter&&JarvisAdapter.live)?'成员归属与状态为真实后端数据；任务/动态/成果/空间聊天仍为本机数据。':'本机数据。')+'</p>'
  +stageHTML(c,groups)
  +'<div class="sp-grid"><div class="sp-card"><h3>部门与成员状态</h3>'+memHTML+'</div>'
  +'<div class="sp-card"><h3>任务清单</h3>'+tasks+'<div class="sp-row"><input class="spTaskIn" placeholder="派个活，例如：调研竞品价格"><button class="btn-p" onclick="addCoTask()">派活</button></div></div>'
  +'<div class="sp-card"><h3>协作动态</h3>'+acts+'</div>'
  +'<div class="sp-card"><h3>成果区</h3>'+outs+'</div></div>'
- +'<div class="sp-card" style="margin-top:var(--sp-3)"><h3>公司聊天</h3>'+(msgs||'<p style="color:var(--ink3);font-size:var(--fs-13)">在空间里说话，成员 Bot 都看得见。</p>')
- +'<div class="sp-row"><input class="spMsgIn" placeholder="在公司里说点什么…" onkeydown="if(event.key===\'Enter\')sendCoMsg()"><button class="btn-p" onclick="sendCoMsg()">发送</button></div></div></div>';
+ +'<div class="sp-card" style="margin-top:var(--sp-3)"><h3>空间聊天</h3>'+(msgs||'<p style="color:var(--ink3);font-size:var(--fs-13)">在空间里说话，成员 Bot 都看得见。</p>')
+ +'<div class="sp-row"><input class="spMsgIn" placeholder="在空间里说点什么…" onkeydown="if(event.key===\'Enter\')sendCoMsg()"><button class="btn-p" onclick="sendCoMsg()">发送</button></div></div></div>';
 }
 function cur(){return companies.find(function(c){return c.id===curCo})}
 window.openCompany=function(id){
  curCo=id;var c=cur();if(!c)return;
- var v=document.getElementById("view-space");if(v)v.innerHTML=companyHTML(c);
- var pv=document.getElementById("ph-space");if(pv)pv.innerHTML='<div class="ph-page">'+companyHTML(c)+'</div>';
  if(document.body.classList.contains("mobile"))phShow("space");else show("space");
+ var _m=document.body.classList.contains("mobile");
+ var v=document.getElementById("view-space");if(v)v.innerHTML=_m?"":companyHTML(c);
+ var pv=document.getElementById("ph-space");if(pv)pv.innerHTML=_m?'<div class="ph-page">'+companyHTML(c)+'</div>':"";
  if(window.ownSpaceSwitched)ownSpaceSwitched();
  requestAnimationFrame(layoutCollab);
 };
@@ -5309,7 +5378,7 @@ var SECRET={password:1,number:1,value:1};
 var st={locked:null,total:null,entries:[],corrupt:[],cat:"all",q:"",loaded:false,err:"",demo:[]};
 function live(){return !!(window.JarvisAdapter&&JarvisAdapter.live)}
 function esc(x){return String(x==null?"":x).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
-function badge(){return ""}
+function badge(){return live()?'<span class="chip">真接后端</span>':'<span class="chip">演示 · 不保存凭据</span>'}
 function entryHTML(e){
  var own=e.ownership||{};var iso=own.isolated?"仅本空间":"未隔离（所有空间可见）";
  var badge=(typeof ownBadgeHTML==="function")?ownBadgeHTML(own):'<span class="chip">'+esc(iso)+'</span>';
@@ -5587,11 +5656,11 @@ function html(){
  if(st.err)h+='<p role="alert">'+esc(st.err)+'</p>';
  h+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><input class="jc-apps-q" type="search" placeholder="搜索应用" value="'+esc(st.q)+'" aria-label="搜索应用">'
  +'<button class="chip" data-apps-tab="all">发现</button><button class="chip" data-apps-tab="connected">已连接 '+conn+'</button><button class="chip" data-apps-tab="attention">需要处理 '+attn+'</button></div>';
- h+='<div class="jc-apps-cat">'+CATALOG.map(function(c){
+ h+='<h3 class="jc-sec-h">为你推荐</h3><div class="jc-apps-cat">'+CATALOG.map(function(c){
    var a=c;
    var has=list.some(function(x){return x.service_id===a[0]});
    var st={label:a[2]==="drive"?"先不连":has?"已有账号":"未连接"};
-   return `<div class="app-card tap-card" tabindex="0" role="button" data-app-id="${esc(a[0])}" aria-label="${esc(a[1])}，${esc(st.label)}，查看详情" onclick="openAppDetail('${a[0]}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openAppDetail('${a[0]}')}"><span class="jc-apps-ico" aria-hidden="true">${esc(a[1].charAt(0))}</span><b>${esc(a[1])}</b><span class="chip">${esc(st.label)}</span><button class="chip tap-main" data-apps-act="app-detail" data-appsid="${esc(a[0])}">查看详情</button></div>`;
+   return `<div class="app-card tap-card jc-apps-row" tabindex="0" role="button" data-app-id="${esc(a[0])}" aria-label="${esc(a[1])}，${esc(st.label)}，查看详情" onclick="if(event.target.closest('button,select,input,a'))return;openAppDetail('${a[0]}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openAppDetail('${a[0]}')}"><span class="jc-apps-ico" aria-hidden="true">${esc(a[1].charAt(0))}</span><b>${esc(a[1])}</b><span class="chip">${esc(st.label)}</span><button class="chip tap-main" data-apps-act="app-detail" data-appsid="${esc(a[0])}">查看详情</button></div>`;
   }).join("")+'</div>';
  h+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">'
   +'<button class="chip'+(st.cat==="全部"?" on":"")+'" data-apps-cat="全部">全部'+(typeof APPS!=="undefined"?APPS.length:"")+'</button>'
@@ -5603,7 +5672,7 @@ function html(){
    if(st.cat!=="全部"&&a[2]!==st.cat)return false;
    if(st.q&&(a[1]+a[2]+a[3]).toLowerCase().indexOf(st.q.toLowerCase())<0)return false;
    return true});
-  h+='<div class="cards">'+catShown.map(function(a){
+  h+='<div class="cards">'+catShown.map(function(a,_i){var _gh=(st.cat==='全部'&&(_i===0||catShown[_i-1][2]!==a[2]))?'<h4 class="jc-cat-h">'+esc(a[2])+'</h4>':'';
    var svc=(typeof APP_ALIAS!=="undefined"&&(APP_ALIAS[a[0]]||a[0]))||a[0];
    var c=st.conn&&(st.conn[svc]||st.conn[a[0]]);
    var label=(typeof appCatalogStatus==="function")?appCatalogStatus(a,st.conn,st.connErr):"未接入";
@@ -5611,7 +5680,7 @@ function html(){
     ?'<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><span>归属空间</span>'
      +ownPickHTML("app-own-"+a[0],ownNorm(c.ownership).spaceId,"连接归属空间")
      +'<button class="chip" data-apps-own="'+esc(svc)+'">改归属</button></div>':"";
-   return '<div class="card app-card" data-app-id="'+esc(a[0])+'"><div style="display:flex;gap:var(--sp-3);align-items:center;flex-wrap:wrap">'
+   return _gh+'<div class="card app-card jc-apps-row" data-app-id="'+esc(a[0])+'"><div style="display:flex;gap:var(--sp-3);align-items:center;flex-wrap:wrap">'
     +'<span class="jc-apps-ico" style="background:'+esc(a[4])+'22;color:'+esc(a[4])+'" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+(APP_ICONS[a[0]]||"")+'</svg></span>'
     +'<b style="flex:1">'+esc(a[1])+'</b><span class="chip">'+esc(a[2])+'</span><span class="chip">'+esc(label)+'</span>'
     +((c&&typeof ownBadgeHTML==="function")?ownBadgeHTML(c.ownership):"")+'</div>'
@@ -5624,6 +5693,7 @@ function html(){
    return '<div class="card"><b>'+esc(e.service_id||e.kind||"异常")+'</b><p>'+esc(e.detail||e.message||e.status||"")+'</p>'
    +'<div style="display:flex;gap:8px"><button class="chip" data-apps-act="exc-ack" data-appsid="'+esc(e.incident_id||e.id)+'">确认</button>'
    +'<button class="chip" data-apps-act="exc-resolve" data-appsid="'+esc(e.incident_id||e.id)+'">关闭</button></div></div>'}).join("")+"</div>";
+ h+='<div style="margin:22px 0"><button class="btn-p" data-apps-act="add">＋ 添加自定义连接器</button></div>';
  return h;
 }
 function render(){var _m=document.body.classList.contains("mobile");var _o=$(_m?"#appsWrap":"#phAppsWrap");if(_o)_o.innerHTML="";var _t=$(_m?"#phAppsWrap":"#appsWrap");if(_t)_t.innerHTML=html()}
@@ -5850,7 +5920,7 @@ var st={tab:"skills",skills:[],tools:[],servers:[],library:[],q:"",err:"",
 function live(){return !!(window.JarvisAdapter&&JarvisAdapter.live)}
 function esc(x){return String(x==null?"":x).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
 function emps(){try{return (typeof state!=="undefined"&&state.employees)||[]}catch(e){return[]}}
-function badge(){return ""}
+function badge(){return live()?"":'<span class="chip">演示 · 未连接后端</span>'}
 function tabs(){
  return '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">'+badge()
  +[["skills","技能包"],["tools","聊天工具"],["mcp","MCP 服务"]].map(function(t){
@@ -5862,7 +5932,7 @@ function skillHTML(k){
  var rt=k.runtime||{};
  var tr=st.testResult[k.id];
  var x=[k.name,k.description||"",k];
- var h=`<div class="app-card tap-card" tabindex="0" role="button" aria-label="${esc(x[0])}，${esc(RISK[k.risk]||k.risk||"")}，查看详情" data-skill-id="${esc(x[0])}" onclick="openSkillDetail(${jsArg(x[0])})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openSkillDetail(${jsArg(x[0])})}" data-toast="${esc(x[0])}：${esc(x[1])}" data-sk-skill="${esc(k.id)}"><div style="display:flex;gap:var(--sp-3);align-items:center;flex-wrap:wrap;width:100%"><b style="flex:1">${esc(k.name)}</b>`
+ var h=`<div class="app-card tap-card" tabindex="0" role="button" aria-label="${esc(x[0])}，${esc(RISK[k.risk]||k.risk||"")}，查看详情" data-skill-id="${esc(x[0])}" onclick="if(event.target.closest('button,select,input,a'))return;openSkillDetail(${jsArg(x[0])})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openSkillDetail(${jsArg(x[0])})}" data-toast="${esc(x[0])}：${esc(x[1])}" data-sk-skill="${esc(k.id)}"><div style="display:flex;gap:var(--sp-3);align-items:center;flex-wrap:wrap;width:100%"><b style="flex:1">${esc(k.name)}</b>`
  +'<span class="chip" data-sk-risk="'+esc(k.risk)+'">'+esc(RISK[k.risk]||k.risk)+'</span>'
  +'<span class="chip">'+(k.enabled?"已启用":"已停用")+'</span>'
  +'<span class="chip">'+(k.execution_allowed?"可运行（已授权）":"不可直接运行")+'</span></div>'
@@ -5890,11 +5960,11 @@ function skillsHTML(){
  var h='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">'
  +'<input class="jc-sk-q" type="search" placeholder="搜索技能" value="'+esc(st.q)+'" aria-label="搜索技能">'
  +'<button class="btn-p" data-sk-act="skill-add">＋ 新建技能</button></div>';
- if(!shown.length)h+='<div class="empty-state"><h3>还没有技能包</h3><p>'+(live()?"新建登记，或从本地技能库安装；装后未启用，首跑须你批准。":"演示模式可新建本地技能，不保存到后端。")+'</p></div>';
+ if(!shown.length)h+='<div class="empty-state"><h3>还没有技能包</h3><p>'+(live()?"新建登记，或从本地技能库安装；装后未启用，首跑须你批准。":"未连接后端，可新建本地技能。")+'</p></div>';
  else h+='<div class="cards">'+shown.map(skillHTML).join("")+"</div>";
  if(live()&&st.library.length){
   h+='<h3>本地技能库</h3><div class="cards">'+st.library.map(function(s){
-   return `<div class="app-card tap-card" tabindex="0" role="button" aria-label="${esc(s.name)}，本地技能库，查看详情" data-skill-id="${esc(s.name)}" onclick="openSkillDetail(${jsArg(s.name)})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openSkillDetail(${jsArg(s.name)})}" data-toast="${esc(s.name)}：${esc(s.description||"")}"><b>${esc(s.name)}</b><p>${esc(s.description||"")}${s.version?" · 版本 "+esc(s.version):""}${s.installed?" · 已安装":" · 未安装"}${s.update_status==="update_available"?" · 有更新":""}</p><button class="chip tap-main" data-sk-act="skill-detail" data-skid="${esc(s.name)}">查看详情</button>${(!s.installed||s.update_status==="update_available")?'<button class="chip" data-sk-act="lib-install" data-skid="'+esc(s.name)+'">'+(s.installed?"更新":"安装")+'</button>':""}</div>`}).join("")+"</div>";
+   return `<div class="app-card tap-card" tabindex="0" role="button" aria-label="${esc(s.name)}，本地技能库，查看详情" data-skill-id="${esc(s.name)}" onclick="if(event.target.closest('button,select,input,a'))return;openSkillDetail(${jsArg(s.name)})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openSkillDetail(${jsArg(s.name)})}" data-toast="${esc(s.name)}：${esc(s.description||"")}"><b>${esc(s.name)}</b><p>${esc(s.description||"")}${s.version?" · 版本 "+esc(s.version):""}${s.installed?" · 已安装":" · 未安装"}${s.update_status==="update_available"?" · 有更新":""}</p><button class="chip tap-main" data-sk-act="skill-detail" data-skid="${esc(s.name)}">查看详情</button>${(!s.installed||s.update_status==="update_available")?'<button class="chip" data-sk-act="lib-install" data-skid="'+esc(s.name)+'">'+(s.installed?"更新":"安装")+'</button>':""}</div>`}).join("")+"</div>";
  }
  h+='<p>技能脚本不在此直接运行：首跑走审批，批准后才执行。员工自写的学习草稿在上方待审区审核。</p>';
  if(typeof builtinSkillsHTML==="function")h+=builtinSkillsHTML();
@@ -5902,7 +5972,7 @@ function skillsHTML(){
 }
 function toolHTML(t){
  var x=[t.name,t.description||"",t];
- var h=`<div class="app-card tap-card" tabindex="0" role="button" aria-label="${esc(x[0])}，查看详情" data-tool-id="${esc(x[0])}" onclick="openToolDetail(${jsArg(x[0])})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openToolDetail(${jsArg(x[0])})}" data-toast="${esc(x[0])}：${esc(x[1])}" data-sk-tool="${esc(t.tool_id)}"><div style="display:flex;gap:var(--sp-3);align-items:center;flex-wrap:wrap;width:100%"><b style="flex:1">${esc(t.name)}</b>`
+ var h=`<div class="app-card tap-card" tabindex="0" role="button" aria-label="${esc(x[0])}，查看详情" data-tool-id="${esc(x[0])}" onclick="if(event.target.closest('button,select,input,a'))return;openToolDetail(${jsArg(x[0])})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openToolDetail(${jsArg(x[0])})}" data-toast="${esc(x[0])}：${esc(x[1])}" data-sk-tool="${esc(t.tool_id)}"><div style="display:flex;gap:var(--sp-3);align-items:center;flex-wrap:wrap;width:100%"><b style="flex:1">${esc(t.name)}</b>`
  +'<span class="chip">'+esc(t.grade||"")+' 档 · '+esc(RISK[t.risk]||t.risk||"")+'</span>'
  +(t.available===false?'<span class="chip">暂未开放</span>'
    :'<span class="chip">'+(t.enabled?"已启用":"已停用")+'</span>')+"</div>"
@@ -6383,11 +6453,27 @@ window.JarvisUsage=api;
 /* 空间收菜单:空间页列表,左栏不再堆空间区 */
 (function(){
 window.renderSpacePage=function(){
- var list=(window.JarvisClean&&JarvisClean.space)?JarvisClean.space.list():[];
- var html='<div class="page"><h2>空间</h2><p class="sub">一公司一空间，员工在空间里干活。</p>'
-  +list.map(function(c){return '<div class="card" style="margin-bottom:12px"><b>'+c.name.replace(/[<>&"]/g,"")+'</b> <button class="chip" onclick="openCompany(\''+c.id+'\')">打开</button></div>'}).join("")
-  +(list.length?"":'<p class="sub">还没有空间。</p>')
-  +'<button class="btn-p" style="max-width:300px" onclick="openCreateCompany()">＋ 建空间</button></div>';
+ var list=(window.__jcCompanies?window.__jcCompanies():[]);
+ var emps=(typeof state!=="undefined"&&state.employees)||[];
+ function esc2(x){return String(x==null?"":x).replace(/[<>&"]/g,"")}
+ var cards=list.map(function(c){
+  var mem=emps.filter(function(e){return e.companyId===c.id});
+  if(!mem.length&&c.members)mem=c.members.map(function(id){return emps.find(function(e){return e.id===id})}).filter(Boolean);
+  var chief=mem.find(function(e){return /主管|负责人/.test(e.role||"")});
+  var todo=(c.tasks||[]).filter(function(t){return !t.done}).length;
+  var working=mem.filter(function(e){return typeof statusOf==="function"&&["working","thinking","planning","tool_running"].indexOf(statusOf(e))>=0}).length;
+  var paused=mem.filter(function(e){return e.paused}).length;
+  var meta='<span>'+mem.length+' 位成员</span><span>主管：'+(chief?esc2(chief.name):"未设")+'</span><span>待办 '+todo+'</span>'
+   +'<span>'+(working?working+" 位工作中":paused?paused+" 位已暂停":"待命")+'</span>';
+  var names=mem.length?mem.slice(0,8).map(function(e){return esc2(e.name)}).join("、")+(mem.length>8?" 等":""):"还没有成员，创建员工时选这个空间。";
+  return '<div class="jc-space-card" role="button" tabindex="0" onclick="openCompany(\''+c.id+'\')"><h3>'+esc2(c.name)+'</h3><div class="jc-space-meta">'+meta+'</div>'
+   +'<div class="jc-space-members">'+names+'</div>'
+   +'<button class="btn-p" onclick="openCompany(\''+c.id+'\')">打开空间</button></div>';
+ }).join("");
+ var html='<div class="page"><h2>空间</h2><p class="sub">员工在空间里干活，成员、主管与任务状态一目了然。</p>'
+  +(list.length?'<div class="jc-space-grid">'+cards+'</div>'
+    :'<div class="empty-state"><h3>还没有空间</h3><p>点左上角空间菜单里的「＋ 建空间」创建第一个。</p></div>')
+  +'</div>';
  ["view-space","ph-space"].forEach(function(id){var el=document.getElementById(id);if(el)el.innerHTML=html});
 };
 var _phShow=window.phShow;
@@ -7002,7 +7088,7 @@ function live(){return !!(window.JarvisAdapter&&JarvisAdapter.live)}
 function html(e){
  var c=cache[e.id]||{};
  var h='<div class="jc-comp" data-jc-comp="'+esc2(e.id)+'"><h3>电脑</h3>';
- if(!live()){h+='<div class="st">演示模式：电脑未连接。正式版连接后显示真实画面。</div></div>';return h}
+ if(!live()){h+='<div class="st">电脑未连接，连接后显示真实画面。</div></div>';return h}
  if(c.loading)h+='<div class="st">正在读取电脑状态…</div>';
  else if(c.err)h+='<div class="err">'+esc2(c.err)+'</div>';
  else if(c.sum){
@@ -7866,7 +7952,7 @@ function computerHTML(e,c){
  var sid=(c.session&&c.session.session_id)||(act&&(act.session_id||act.sessionId));
  var h='<section class="bc-sec" data-bc-zone="computer"><h4>电脑</h4>';
  if(!live()){
-  return h+'<div class="bc-note">演示模式：电脑未连接。正式版连接后显示真实画面，不放假画面。</div></section>';
+  return h+'<div class="bc-note">电脑未连接，连接后显示真实画面。</div></section>';
  }
  h+='<div class="bc-row"><span>浏览器</span><b>'
   +(br.started?("已打开 "+esc2(br.title||br.url||"")):"未打开")+'</b></div>';
@@ -7914,7 +8000,7 @@ function computerHTML(e,c){
 function tasksHTML(e,c){
  var tasks=c.tasks||[],cur=currentTask(tasks);
  var h='<section class="bc-sec" data-bc-zone="tasks"><h4>任务</h4>';
- if(!live())return h+'<div class="bc-note">演示模式未连接后端，任务台账未读取。</div></section>';
+ if(!live())return h+'<div class="bc-note">未连接后端，任务台账未读取。</div></section>';
  if(c.loading&&!tasks.length)return h+'<div class="bc-note">正在读取任务…</div></section>';
  if(!tasks.length)return h+'<div class="bc-note">暂无任务记录。</div></section>';
  h+=tasks.slice(0,8).map(function(t){
@@ -7925,7 +8011,7 @@ function tasksHTML(e,c){
    +'<small>状态：'+esc2(st||"未知")
    +(t.error?" · "+esc2(t.error):"")+'</small>'
    +(open?'<div class="bc-acts"><button data-bc="stop" data-task="'
-     +esc2(taskId(t))+'">停止当前任务</button></div>':"")
+     +esc2(taskId(t))+'">停止</button></div>':"")
    +'</div>'}).join("");
  if(cur)h+='<div class="bc-note">当前任务：'+esc2(taskTitle(cur))+'</div>';
  return h+'</section>';
@@ -7934,20 +8020,20 @@ function activityHTML(e,c){
  var obs=c.observe||{};
  var rows=obs.recent_activity||obs.recentActivity||[];
  var h='<section class="bc-sec" data-bc-zone="activity"><h4>活动</h4>';
- if(!live())return h+'<div class="bc-note">演示模式未连接后端，活动未读取。</div></section>';
+ if(!live())return h+'<div class="bc-note">未连接后端，活动未读取。</div></section>';
  if(!rows.length)h+='<div class="bc-note">暂无活动记录。</div>';
  else h+=rows.slice(0,8).map(function(a){
   return '<div class="bc-item"><b>'+esc2(a.event_type||a.eventType||"事件")+'</b>'
    +'<small>'+esc2(a.outcome||"")
    +(a.timestamp?" · "+esc2(String(a.timestamp).replace("T"," ").slice(0,19)):"")
    +'</small></div>'}).join("");
- h+='<div class="bc-acts"><button data-bc="log">执行日志</button></div>';
+ h+='<div class="bc-acts"><button data-bc="log">日志</button></div>';
  return h+'</section>';
 }
 function resultsHTML(e,c){
  var arts=artifactsOf(c);
  var h='<section class="bc-sec" data-bc-zone="results"><h4>成果</h4>';
- if(!live())return h+'<div class="bc-note">演示模式未连接后端，成果未读取。</div></section>';
+ if(!live())return h+'<div class="bc-note">未连接后端，成果未读取。</div></section>';
  if(!arts.length)
   return h+'<div class="bc-note">暂无成果文件记录（任务台账 artifacts 为空）。</div></section>';
  h+=arts.map(function(a){
@@ -7968,21 +8054,23 @@ function html(e){
  var st=(typeof statusOf==="function")?statusOf(e):(e.status||"idle");
  var h='<div class="bc-console" data-bc-console="'+esc2(e.id)+'">'
   +'<h3>'+esc2(e.name)+' · 操作台</h3>'
-  +'<div class="bc-row"><span>状态</span><b>'+esc2(st)
+  +'<div class="bc-row"><span>状态</span><b>'+esc2((typeof STATES!=="undefined"&&STATES[st]?STATES[st].n:st))
   +(e.paused?"（已暂停）":"")+'</b></div>'
   +'<div class="bc-row"><span>接管</span><b>'
-  +(taken?"Hughes 接管中":"未接管")+'</b></div>';
+  +(taken?"接管中":"未接管")+'</b></div>'
+  +'<div class="bc-row"><span>权限</span><b>'+esc2(e.permProfile||"安全默认")+'</b></div>'
+  +'<div class="bc-row"><span>审批</span><b>'+esc2(e.approval||e.perm||"重要动作先经你批准")+'</b></div>';
  if(taken)
-  h+='<div class="bc-note">已由 Hughes 接管：派工已真阻断（聊天/Goal/delegate 派活返回 423，常驻泵 defer 不执行），释放接管后恢复派工。</div>';
+  h+='<div class="bc-note">已由 接管：派工已真阻断（聊天/Goal/delegate 派活返回 423，常驻泵 defer 不执行），交还后恢复派工。</div>';
  if(c.err)h+='<div class="bc-err">'+esc2(c.err)+'</div>';
  h+='<div class="bc-acts">'
-  +'<button data-bc="pause">'+(e.paused?"恢复工作":"暂停工作")+'</button>'
-  +'<button data-bc="stop">停止当前任务</button>'
+  +'<button data-bc="pause">'+(e.paused?"恢复":"暂停")+'</button>'
+  +'<button data-bc="stop">停止</button>'
   +(taken
-    ?'<button class="primary" data-bc="release">释放接管</button>'
-    :'<button data-bc="takeover">Hughes 接管</button>')
-  +'<button data-bc="results">打开成果</button>'
-  +'<button data-bc="log">执行日志</button>'
+    ?'<button class="primary" data-bc="release">交还</button>'
+    :'<button data-bc="takeover">接管</button>')
+  +'<button data-bc="results">成果</button>'
+  +'<button data-bc="log">日志</button>'
   +'<button data-bc="refresh">刷新</button>'
   +'</div>';
  h+=computerHTML(e,c)+tasksHTML(e,c)+activityHTML(e,c)+resultsHTML(e,c);
@@ -8031,7 +8119,7 @@ function act(kind,btn){
   if(z)z.scrollIntoView({behavior:"smooth",block:"start"});
   load(e,true);return;
  }
- if(!live()){if(window.toast)toast("演示模式未连接后端，未执行。");return}
+ if(!live()){if(window.toast)toast("未连接后端，未执行。");return}
  if(kind==="stop"){
   var tid=btn.getAttribute("data-task");
   if(!tid){var cur=currentTask(c.tasks||[]);tid=cur?taskId(cur):""}
@@ -8041,13 +8129,13 @@ function act(kind,btn){
  else if(kind==="takeover")
   A.opsTakeover(e.id).then(function(){done("已接管，派工已真阻断")}).catch(fail);
  else if(kind==="release")
-  A.opsRelease(e.id).then(function(){done("已释放接管，派工恢复")}).catch(fail);
+  A.opsRelease(e.id).then(function(){done("已交还，派工恢复")}).catch(fail);
  else if(kind==="log"){
   var cur2=currentTask(c.tasks||[]);
   if(!cur2){if(window.toast)toast("暂无任务可回放日志。");return}
   A.replayTask(taskId(cur2)).then(function(d){
    var steps=(d&&(d.steps||d.events))||[];
-   showModal('<h3>执行日志 · '+esc2(taskTitle(cur2))+'</h3>'
+   showModal('<h3>日志 · '+esc2(taskTitle(cur2))+'</h3>'
     +(steps.length?steps.map(function(st){
        return '<div class="bc-item"><b>'+esc2(st.event_type||st.eventType||st.name||"步骤")
         +'</b><small>'+esc2(st.outcome||st.status||"")
@@ -8165,7 +8253,7 @@ mount();
 </script>
 <script>
 /* 96应用目录/内置技能工具数据（旧入口逐字移植；接线层级与后端真值审计） */
-const APPS=[["onepassword", "1Password", "密码管理器", "登录信息保险库", "#1a8cff", 0], ["bitwarden", "Bitwarden", "密码管理器", "开源密码保险库", "#175ddc", 0], ["lastpass", "LastPass", "密码管理器", "密码与安全笔记", "#d32d27", 0], ["dashlane", "Dashlane", "密码管理器", "密码与通行密钥", "#0e353d", 0], ["nordpass", "NordPass", "密码管理器", "密码管理器", "#43d6b5", 0], ["keeper", "Keeper", "密码管理器", "企业密码保险库", "#ffc700", 0], ["gmail", "Gmail", "效率", "搜索、阅读和发送邮件", "#ea4335", 1], ["drive", "Google Drive", "效率", "搜索、读取、创建和分享文件", "#34a853", 1], ["calendar", "Google Calendar", "效率", "搜索日程和安排会议", "#4285f4", 1], ["notion", "Notion", "效率", "搜索页面和数据库", "#111111", 1], ["docs", "Google Docs", "效率", "读取、创建和编辑文档", "#4285f4", 0], ["todoist", "Todoist", "效率", "任务与待办清单", "#e44332", 0], ["asana", "Asana", "效率", "项目与任务协作", "#f06a6a", 0], ["trello", "Trello", "效率", "看板与卡片协作", "#0079bf", 0], ["airtable", "Airtable", "效率", "表格数据库与自动化", "#18bfff", 0], ["dropbox", "Dropbox", "效率", "文件存储与分享", "#0061ff", 0], ["whatsapp", "WhatsApp", "通信", "收发消息与客户沟通", "#25d366", 1], ["slack", "Slack", "通信", "频道消息与协作", "#611f69", 1], ["telegram", "Telegram", "通信", "Bot 消息通道", "#229ed9", 0], ["outlook", "Outlook", "通信", "微软邮箱收发管理", "#0072c6", 0], ["x", "X", "通信", "帖子搜索与发布", "#000000", 0], ["teams", "Microsoft Teams", "通信", "团队聊天与会议", "#6264a7", 0], ["discord", "Discord", "通信", "社区频道消息", "#5865f2", 0], ["zoom", "Zoom", "通信", "会议与录制", "#2d8cff", 0], ["figma", "Figma", "设计与媒体", "设计文件与评论", "#a259ff", 0], ["youtube", "YouTube", "设计与媒体", "视频搜索与发布", "#ff0000", 0], ["canva", "Canva", "设计与媒体", "设计创建与编辑", "#00c4cc", 0], ["higgsfield", "Higgsfield", "设计与媒体", "图片与视频生成", "#c6ff00", 0], ["elevenlabs", "ElevenLabs", "设计与媒体", "语音合成与配音", "#000000", 0], ["mobbin", "Mobbin", "设计与媒体", "界面设计参考库", "#111111", 0], ["superdesign", "Superdesign", "设计与媒体", "界面与演示设计", "#7c3aed", 0], ["capcut", "CapCut", "设计与媒体", "视频剪辑", "#000000", 0], ["github", "GitHub", "开发者工具", "仓库、Issue 与 PR", "#24292e", 1], ["gitlab", "GitLab", "开发者工具", "仓库与 CI", "#fc6d26", 0], ["vercel", "Vercel", "开发者工具", "构建与部署应用", "#000000", 0], ["cloudflare", "Cloudflare", "开发者工具", "边缘网络与部署", "#f38020", 0], ["supabase", "Supabase", "开发者工具", "数据库与后端服务", "#3ecf8e", 0], ["datadog", "Datadog", "开发者工具", "日志、指标与追踪", "#632ca6", 0], ["sentry", "Sentry", "开发者工具", "错误监控", "#362d59", 0], ["docker", "Docker", "开发者工具", "容器镜像与运行", "#2496ed", 0], ["sheets", "Google Sheets", "数据与分析", "表格读写与分析", "#0f9d58", 0], ["analytics", "Google Analytics", "数据与分析", "网站流量与转化", "#e8710a", 0], ["posthog", "PostHog", "数据与分析", "产品分析与实验", "#f54e00", 0], ["amplitude", "Amplitude", "数据与分析", "用户行为分析", "#1e61f0", 0], ["databricks", "Databricks", "数据与分析", "数据湖与 AI 分析", "#ff3621", 0], ["hex", "Hex", "数据与分析", "数据笔记本协作", "#6c5ce7", 0], ["clickhouse", "ClickHouse", "数据与分析", "实时分析数据库", "#faff69", 0], ["tableau", "Tableau", "数据与分析", "数据可视化报表", "#e8762c", 0], ["shopify", "Shopify", "销售", "店铺、商品与订单", "#96bf48", 0], ["wordpress", "WordPress", "销售", "网站内容与发布", "#21759b", 0], ["hubspot", "HubSpot", "销售", "客户与销售管道", "#ff7a59", 0], ["apollo", "Apollo.io", "销售", "客户线索与触达", "#fbbf24", 0], ["highlevel", "HighLevel", "销售", "客户管理与自动化", "#188bf6", 0], ["monday", "Monday.com", "销售", "工作流与客户管理", "#ff3d57", 0], ["clay", "Clay", "销售", "线索丰富与外联", "#111111", 0], ["salesforce", "Salesforce", "销售", "客户关系管理", "#00a1e0", 0], ["searchconsole", "Google Search Console", "营销", "搜索表现与收录", "#4285f4", 0], ["buffer", "Buffer", "营销", "社交媒体排程发布", "#231f20", 0], ["postiz", "Postiz", "营销", "社交媒体自动化", "#7c3aed", 0], ["googleads", "Google Ads", "营销", "广告投放与数据", "#4285f4", 0], ["metaads", "Meta Ads", "营销", "Facebook 与 Instagram 广告", "#0082fb", 0], ["mailchimp", "Mailchimp", "营销", "邮件营销", "#ffe01b", 0], ["ahrefs", "Ahrefs", "营销", "SEO 与外链分析", "#ff6b35", 0], ["semrush", "Semrush", "营销", "SEO 与竞品分析", "#ff642d", 0], ["stripe", "Stripe", "财务", "客户、付款与发票", "#635bff", 0], ["quickbooks", "Intuit QuickBooks", "财务", "记账与财务报表", "#2ca01c", 0], ["paypal", "PayPal", "财务", "收款与付款", "#003087", 0], ["wise", "Wise", "财务", "跨境汇款与账户", "#9fe870", 0], ["xero", "Xero", "财务", "云端会计", "#13b5ea", 0], ["freshbooks", "FreshBooks", "财务", "发票与记账", "#0075dd", 0], ["plaid", "Plaid", "财务", "银行账户连接", "#000000", 0], ["robinhood", "Robinhood", "财务", "投资组合与交易", "#00c805", 0], ["firecrawl", "Firecrawl", "研究", "网页抓取与结构化", "#ff5c00", 0], ["parallel", "Parallel", "研究", "网络搜索与深度研究", "#111111", 0], ["apify", "Apify", "研究", "网页数据采集", "#ff9013", 0], ["browseruse", "Browser Use", "研究", "浏览器自动化", "#111111", 0], ["tubealfred", "TubeAlfred", "研究", "YouTube 字幕与分析", "#ff0000", 0], ["contextdev", "Context.dev", "研究", "上下文数据接口", "#6c5ce7", 0], ["perplexity", "Perplexity", "研究", "AI 搜索问答", "#20808d", 0], ["exa", "Exa", "研究", "语义网络搜索", "#1f40ed", 0], ["upwork", "Upwork", "业务与运营", "人才搜索与合同", "#14a800", 0], ["intercom", "Intercom", "业务与运营", "客户支持与消息", "#286efa", 0], ["plain", "Plain", "业务与运营", "客户支持工单", "#111111", 0], ["gusto", "Gusto", "业务与运营", "薪资与人事", "#f45d48", 0], ["ashby", "Ashby", "业务与运营", "招聘与候选人", "#111111", 0], ["juicebox", "Juicebox", "业务与运营", "招聘数据分析", "#ff7a00", 0], ["zendesk", "Zendesk", "业务与运营", "客服工单系统", "#03363d", 0], ["bamboohr", "BambooHR", "业务与运营", "人事管理", "#73c41d", 0], ["shop", "Shop", "旅行与生活", "跨店购物与比价", "#5a31f4", 0], ["sonos", "Sonos", "旅行与生活", "音响播放控制", "#000000", 0], ["blackbird", "Blackbird", "旅行与生活", "餐厅预订", "#111111", 0], ["eightsleep", "Eight Sleep", "旅行与生活", "智能床与睡眠", "#111111", 0], ["memoryfit", "Memory.fit", "旅行与生活", "健康与健身数据", "#00b894", 0], ["gopuff", "Gopuff", "旅行与生活", "即时零售配送", "#00a6fb", 0], ["airbnb", "Airbnb", "旅行与生活", "住宿搜索预订", "#ff5a5f", 0], ["booking", "Booking.com", "旅行与生活", "酒店与旅行预订", "#003580", 0]];
+const APPS=[["onepassword", "1Password", "密码管理器", "登录信息保险库", "#1a8cff", 0], ["bitwarden", "Bitwarden", "密码管理器", "开源密码保险库", "#175ddc", 0], ["lastpass", "LastPass", "密码管理器", "密码与安全笔记", "#d32d27", 0], ["dashlane", "Dashlane", "密码管理器", "密码与通行密钥", "#0e353d", 0], ["nordpass", "NordPass", "密码管理器", "密码管理器", "#43d6b5", 0], ["keeper", "Keeper", "密码管理器", "企业密码保险库", "#ffc700", 0], ["gmail", "Gmail", "效率", "搜索、阅读和发送邮件", "#ea4335", 1], ["drive", "Google Drive", "效率", "搜索、读取、创建和分享文件", "#34a853", 1], ["calendar", "Google Calendar", "效率", "搜索日程和安排会议", "#4285f4", 1], ["notion", "Notion", "效率", "搜索页面和数据库", "#111111", 1], ["docs", "Google Docs", "效率", "读取、创建和编辑文档", "#4285f4", 0], ["todoist", "Todoist", "效率", "任务与待办清单", "#e44332", 0], ["asana", "Asana", "效率", "项目与任务协作", "#f06a6a", 0], ["trello", "Trello", "效率", "看板与卡片协作", "#0079bf", 0], ["airtable", "Airtable", "效率", "表格数据库与自动化", "#18bfff", 0], ["dropbox", "Dropbox", "效率", "文件存储与分享", "#0061ff", 0], ["whatsapp", "WhatsApp", "通信", "收发消息与客户沟通", "#25d366", 1], ["slack", "Slack", "通信", "频道消息与协作", "#611f69", 1], ["telegram", "Telegram", "通信", "Bot 消息通道", "#229ed9", 0], ["outlook", "Outlook", "通信", "微软邮箱收发管理", "#0072c6", 0], ["x", "X", "通信", "帖子搜索与发布", "#000000", 0], ["teams", "Microsoft Teams", "通信", "团队聊天与会议", "#6264a7", 0], ["discord", "Discord", "通信", "社区频道消息", "#5865f2", 0], ["zoom", "Zoom", "通信", "会议与录制", "#2d8cff", 0], ["figma", "Figma", "设计与媒体", "设计文件与评论", "#a259ff", 0], ["youtube", "YouTube", "设计与媒体", "视频搜索与发布", "#ff0000", 0], ["canva", "Canva", "设计与媒体", "设计创建与编辑", "#00c4cc", 0], ["higgsfield", "Higgsfield", "设计与媒体", "图片与视频生成", "#c6ff00", 0], ["elevenlabs", "ElevenLabs", "设计与媒体", "语音合成与配音", "#000000", 0], ["mobbin", "Mobbin", "设计与媒体", "界面设计参考库", "#111111", 0], ["superdesign", "Superdesign", "设计与媒体", "界面设计", "#7c3aed", 0], ["capcut", "CapCut", "设计与媒体", "视频剪辑", "#000000", 0], ["github", "GitHub", "开发者工具", "仓库、Issue 与 PR", "#24292e", 1], ["gitlab", "GitLab", "开发者工具", "仓库与 CI", "#fc6d26", 0], ["vercel", "Vercel", "开发者工具", "构建与部署应用", "#000000", 0], ["cloudflare", "Cloudflare", "开发者工具", "边缘网络与部署", "#f38020", 0], ["supabase", "Supabase", "开发者工具", "数据库与后端服务", "#3ecf8e", 0], ["datadog", "Datadog", "开发者工具", "日志、指标与追踪", "#632ca6", 0], ["sentry", "Sentry", "开发者工具", "错误监控", "#362d59", 0], ["docker", "Docker", "开发者工具", "容器镜像与运行", "#2496ed", 0], ["sheets", "Google Sheets", "数据与分析", "表格读写与分析", "#0f9d58", 0], ["analytics", "Google Analytics", "数据与分析", "网站流量与转化", "#e8710a", 0], ["posthog", "PostHog", "数据与分析", "产品分析与实验", "#f54e00", 0], ["amplitude", "Amplitude", "数据与分析", "用户行为分析", "#1e61f0", 0], ["databricks", "Databricks", "数据与分析", "数据湖与 AI 分析", "#ff3621", 0], ["hex", "Hex", "数据与分析", "数据笔记本协作", "#6c5ce7", 0], ["clickhouse", "ClickHouse", "数据与分析", "实时分析数据库", "#faff69", 0], ["tableau", "Tableau", "数据与分析", "数据可视化报表", "#e8762c", 0], ["shopify", "Shopify", "销售", "店铺、商品与订单", "#96bf48", 0], ["wordpress", "WordPress", "销售", "网站内容与发布", "#21759b", 0], ["hubspot", "HubSpot", "销售", "客户与销售管道", "#ff7a59", 0], ["apollo", "Apollo.io", "销售", "客户线索与触达", "#fbbf24", 0], ["highlevel", "HighLevel", "销售", "客户管理与自动化", "#188bf6", 0], ["monday", "Monday.com", "销售", "工作流与客户管理", "#ff3d57", 0], ["clay", "Clay", "销售", "线索丰富与外联", "#111111", 0], ["salesforce", "Salesforce", "销售", "客户关系管理", "#00a1e0", 0], ["searchconsole", "Google Search Console", "营销", "搜索表现与收录", "#4285f4", 0], ["buffer", "Buffer", "营销", "社交媒体排程发布", "#231f20", 0], ["postiz", "Postiz", "营销", "社交媒体自动化", "#7c3aed", 0], ["googleads", "Google Ads", "营销", "广告投放与数据", "#4285f4", 0], ["metaads", "Meta Ads", "营销", "Facebook 与 Instagram 广告", "#0082fb", 0], ["mailchimp", "Mailchimp", "营销", "邮件营销", "#ffe01b", 0], ["ahrefs", "Ahrefs", "营销", "SEO 与外链分析", "#ff6b35", 0], ["semrush", "Semrush", "营销", "SEO 与竞品分析", "#ff642d", 0], ["stripe", "Stripe", "财务", "客户、付款与发票", "#635bff", 0], ["quickbooks", "Intuit QuickBooks", "财务", "记账与财务报表", "#2ca01c", 0], ["paypal", "PayPal", "财务", "收款与付款", "#003087", 0], ["wise", "Wise", "财务", "跨境汇款与账户", "#9fe870", 0], ["xero", "Xero", "财务", "云端会计", "#13b5ea", 0], ["freshbooks", "FreshBooks", "财务", "发票与记账", "#0075dd", 0], ["plaid", "Plaid", "财务", "银行账户连接", "#000000", 0], ["robinhood", "Robinhood", "财务", "投资组合与交易", "#00c805", 0], ["firecrawl", "Firecrawl", "研究", "网页抓取与结构化", "#ff5c00", 0], ["parallel", "Parallel", "研究", "网络搜索与深度研究", "#111111", 0], ["apify", "Apify", "研究", "网页数据采集", "#ff9013", 0], ["browseruse", "Browser Use", "研究", "浏览器自动化", "#111111", 0], ["tubealfred", "TubeAlfred", "研究", "YouTube 字幕与分析", "#ff0000", 0], ["contextdev", "Context.dev", "研究", "上下文数据接口", "#6c5ce7", 0], ["perplexity", "Perplexity", "研究", "AI 搜索问答", "#20808d", 0], ["exa", "Exa", "研究", "语义网络搜索", "#1f40ed", 0], ["upwork", "Upwork", "业务与运营", "人才搜索与合同", "#14a800", 0], ["intercom", "Intercom", "业务与运营", "客户支持与消息", "#286efa", 0], ["plain", "Plain", "业务与运营", "客户支持工单", "#111111", 0], ["gusto", "Gusto", "业务与运营", "薪资与人事", "#f45d48", 0], ["ashby", "Ashby", "业务与运营", "招聘与候选人", "#111111", 0], ["juicebox", "Juicebox", "业务与运营", "招聘数据分析", "#ff7a00", 0], ["zendesk", "Zendesk", "业务与运营", "客服工单系统", "#03363d", 0], ["bamboohr", "BambooHR", "业务与运营", "人事管理", "#73c41d", 0], ["shop", "Shop", "旅行与生活", "跨店购物与比价", "#5a31f4", 0], ["sonos", "Sonos", "旅行与生活", "音响播放控制", "#000000", 0], ["blackbird", "Blackbird", "旅行与生活", "餐厅预订", "#111111", 0], ["eightsleep", "Eight Sleep", "旅行与生活", "智能床与睡眠", "#111111", 0], ["memoryfit", "Memory.fit", "旅行与生活", "健康与健身数据", "#00b894", 0], ["gopuff", "Gopuff", "旅行与生活", "即时零售配送", "#00a6fb", 0], ["airbnb", "Airbnb", "旅行与生活", "住宿搜索预订", "#ff5a5f", 0], ["booking", "Booking.com", "旅行与生活", "酒店与旅行预订", "#003580", 0]];
 const APP_WIRING={"gmail":"center","drive":"center","notion":"center","slack":"center","github":"center","wordpress":"center","calendar":"status","whatsapp":"status","telegram":"status","x":"status","asana":"adapter","trello":"adapter","airtable":"adapter","dropbox":"adapter","discord":"adapter","figma":"adapter","gitlab":"adapter","sheets":"adapter","shopify":"adapter","hubspot":"adapter","monday":"adapter","salesforce":"adapter","metaads":"adapter","stripe":"adapter","zendesk":"adapter"};
 const APP_ICONS={"onepassword": "<circle cx='12' cy='12' r='7'/><circle cx='12' cy='12' r='2.6' fill='currentColor' stroke='none'/><path d='M12 5v3M12 16v3M5 12h3M16 12h3'/>", "bitwarden": "<path d='M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z'/><path d='M9 12l2 2 4-4'/>", "lastpass": "<rect x='5' y='10' width='14' height='9' rx='2'/><path d='M8 10V7a4 4 0 0 1 8 0v3'/><circle cx='12' cy='14.5' r='1.6' fill='currentColor' stroke='none'/>", "dashlane": "<path d='M4 18L14 4l6 6L10 20H4z'/><path d='M14 4l6 6'/>", "nordpass": "<path d='M12 3l8 9-8 9-8-9z'/><circle cx='12' cy='12' r='2.4'/>", "keeper": "<circle cx='8' cy='14' r='4'/><path d='M11 11l8-8M16 6l3 3M13.5 8.5l2.5 2.5'/>", "gmail": "<rect x='3' y='6' width='18' height='13' rx='2'/><path d='M3 8l9 6 9-6'/>", "drive": "<path d='M8 4h8l5 9H13z'/><path d='M8 4L3 13l3 7h15l-3-7H8l-2.5 7'/>", "calendar": "<rect x='4' y='5' width='16' height='15' rx='2'/><path d='M4 10h16M8 3v4M16 3v4'/><circle cx='12' cy='15' r='1.8' fill='currentColor' stroke='none'/>", "notion": "<rect x='5' y='4' width='14' height='16' rx='2'/><path d='M9 16V8l6 8V8'/>", "docs": "<path d='M7 3h7l4 4v14H7z'/><path d='M14 3v4h4M10 12h5M10 16h5'/>", "todoist": "<circle cx='12' cy='12' r='8'/><path d='M8.5 12.5l2.5 2.5 4.5-5'/>", "asana": "<circle cx='12' cy='7' r='3'/><circle cx='6' cy='16' r='3'/><circle cx='18' cy='16' r='3'/>", "trello": "<rect x='4' y='4' width='16' height='16' rx='2'/><path d='M8 8v7M16 8v4'/>", "airtable": "<rect x='4' y='5' width='16' height='14' rx='2'/><path d='M4 10h16M10 10v9M16 10v9'/>", "dropbox": "<path d='M12 3l9 5-9 5-9-5z'/><path d='M3 13l9 5 9-5M3 18l9 3 9-3'/>", "whatsapp": "<path d='M12 4a8 8 0 0 0-7 12L4 20l4-1a8 8 0 1 0 4-15z'/><path d='M9 9c0 4 2 6 6 6l1-2-3-1-1 1c-1-1-1.5-1.5-2-3l1-1-1-3z'/>", "slack": "<path d='M9 4v16M15 4v16M4 9h16M4 15h16'/>", "telegram": "<path d='M21 4L3 11l6 2 2 6 3-4 5 4z'/><path d='M9 13l9-6'/>", "outlook": "<rect x='3' y='6' width='18' height='13' rx='2'/><circle cx='12' cy='12.5' r='3.5'/>", "x": "<path d='M5 4l14 16M19 4L5 20'/>", "teams": "<circle cx='9' cy='9' r='3'/><path d='M3 20c0-3 3-5 6-5s6 2 6 5'/><circle cx='17' cy='10' r='2.4'/><path d='M17 15c2.5.3 4 2 4 5'/>", "discord": "<path d='M6 6c4-2 8-2 12 0l1 11c-2 1.5-4 2-6 2l-1-2h-2l-1 2c-2 0-4-.5-6-2z'/><circle cx='9' cy='13' r='1.2' fill='currentColor' stroke='none'/><circle cx='15' cy='13' r='1.2' fill='currentColor' stroke='none'/>", "zoom": "<rect x='3' y='7' width='12' height='10' rx='2'/><path d='M15 11l6-3v8l-6-3'/>", "figma": "<path d='M12 3h3a3 3 0 0 1 0 6h-3z'/><path d='M9 3h3v6H9a3 3 0 0 1 0-6z'/><circle cx='15' cy='12' r='3'/><path d='M9 9h3v6H9a3 3 0 0 1 0-6z'/><path d='M12 15v3a3 3 0 0 1-6 0v-3h6z'/>", "youtube": "<rect x='3' y='6' width='18' height='12' rx='3'/><path d='M10.5 9.5l5 2.5-5 2.5z' fill='currentColor' stroke='none'/>", "canva": "<circle cx='12' cy='12' r='8'/><path d='M15 9a4.5 4.5 0 1 0 0 6'/>", "higgsfield": "<path d='M12 3l2 6 6 1-5 4 1.5 6L12 17l-4.5 3L9 14 4 10l6-1z'/>", "elevenlabs": "<path d='M5 10v4M9 6v12M13 9v6M17 5v14M21 10v4'/>", "mobbin": "<rect x='7' y='3' width='10' height='18' rx='2'/><path d='M11 18h2'/>", "superdesign": "<path d='M12 3l8 5-8 13L4 8z'/><path d='M4 8h16M12 21L9 8l3-5 3 5z'/>", "capcut": "<circle cx='7' cy='7' r='3'/><circle cx='7' cy='17' r='3'/><path d='M9.5 9.5L20 20M9.5 14.5L20 4'/>", "github": "<path d='M7 5L5 3v4a8 8 0 1 0 14 0V3l-2 2'/><circle cx='9' cy='12' r='1' fill='currentColor' stroke='none'/><circle cx='15' cy='12' r='1' fill='currentColor' stroke='none'/><path d='M9 17c1 1 5 1 6 0'/>", "gitlab": "<path d='M12 20L4 9l3-5 2 4h6l2-4 3 5z'/>", "vercel": "<path d='M12 5l9 14H3z'/>", "cloudflare": "<path d='M7 18a4 4 0 1 1 .6-7.96A5.5 5.5 0 0 1 18 12a3.5 3.5 0 0 1-1 6z'/>", "supabase": "<path d='M13 2L4 14h6l-1 8 9-12h-6z'/>", "datadog": "<circle cx='8' cy='10' r='1.2' fill='currentColor' stroke='none'/><circle cx='16' cy='10' r='1.2' fill='currentColor' stroke='none'/><path d='M5 5c-2 3-2 7 1 9M19 5c2 3 2 7-1 9M8 17c1.5 1.5 6.5 1.5 8 0M12 13v2'/>", "sentry": "<path d='M4 18L20 6M4 12l10-6M4 6h6'/>", "docker": "<path d='M3 15c3 3 7 4 11 3 3-.8 5-3 6-6l-3 1c-1-2-3-3-5-3l-1-3-3 2-2-2-1 4H5c0 2-1 3-2 4z'/><path d='M7 10h3M11 10h3M7 6h3M11 6h3'/>", "sheets": "<rect x='5' y='3' width='14' height='18' rx='2'/><path d='M5 9h14M5 15h14M12 9v12'/>", "analytics": "<path d='M4 20V12M10 20V6M16 20v-9M21 20H3'/><path d='M4 8l6-4 5 3 5-4'/>", "posthog": "<circle cx='12' cy='13' r='6'/><path d='M8 8L6 4M16 8l2-4'/><circle cx='10' cy='13' r='1' fill='currentColor' stroke='none'/><circle cx='14' cy='13' r='1' fill='currentColor' stroke='none'/>", "amplitude": "<path d='M3 16c3-8 6-8 9 0s6 8 9 0'/>", "databricks": "<path d='M12 3l9 5-9 5-9-5z'/><path d='M3 13l9 5 9-5M3 18l9 3 9-3'/>", "hex": "<path d='M12 3l8 4.5v9L12 21l-8-4.5v-9z'/><circle cx='12' cy='12' r='3'/>", "clickhouse": "<path d='M6 4v16M11 4v16M16 4v10M21 4v16'/>", "tableau": "<path d='M12 3v18M5 8h14M8 15h8M5 8l-2 6h4zM19 8l-2 6h4z'/>", "shopify": "<path d='M6 8h12l-1 12H7z'/><path d='M9 8a3 3 0 0 1 6 0'/>", "wordpress": "<circle cx='12' cy='12' r='9'/><path d='M5 8l3 8 3-8 3 8 3-8'/>", "hubspot": "<circle cx='12' cy='12' r='3'/><circle cx='12' cy='4' r='2'/><circle cx='19' cy='16' r='2'/><circle cx='5' cy='16' r='2'/><path d='M12 6v3M14.5 13.5l3 1.5M9.5 13.5l-3 1.5'/>", "apollo": "<circle cx='12' cy='12' r='4'/><path d='M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2'/>", "highlevel": "<path d='M4 20L20 4M20 12V4h-8'/>", "monday": "<circle cx='7' cy='15' r='3'/><circle cx='14' cy='9' r='3'/><path d='M19 5l2 8'/>", "clay": "<path d='M5 19c6 0 14-8 14-14-6 0-14 8-14 14z'/><path d='M5 19c3-5 7-9 11-11'/>", "salesforce": "<path d='M7 18a4 4 0 1 1 .5-7.97A6 6 0 0 1 19 12a3.5 3.5 0 0 1-2 6z'/>", "searchconsole": "<circle cx='10' cy='10' r='6'/><path d='M15 15l6 6M7 12l2-2 2 2 3-4'/>", "buffer": "<path d='M12 3l9 5-9 5-9-5z'/><path d='M3 13l9 5 9-5M3 18l9 3 9-3'/>", "postiz": "<path d='M4 5h16v11H9l-5 4z'/><path d='M8 9h8M8 12h5'/>", "googleads": "<circle cx='8' cy='16' r='4'/><path d='M11 13L19 5M15 5h4v4'/>", "metaads": "<path d='M4 16c3-7 6-9 8-4 1.5 3.5 4 3 8-4'/><path d='M4 16c2 2 5 2 8 0'/>", "mailchimp": "<circle cx='12' cy='10' r='5'/><path d='M7 10H4a2 2 0 0 0 2 2M17 10h3a2 2 0 0 1-2 2M9 20c1-2 5-2 6 0'/>", "ahrefs": "<path d='M4 19c5-1 12-8 13-13l3-2-1 4C18 14 12 20 6 20z'/><circle cx='15' cy='9' r='1.4'/>", "semrush": "<path d='M5 20V10M11 20V4M17 20v-7'/><path d='M3 20h18'/>", "stripe": "<path d='M6 5h10a4 4 0 0 1 0 8H8a4 4 0 0 0 0 8h10'/>", "quickbooks": "<circle cx='12' cy='12' r='8'/><path d='M15 15l4 4M9 12h6'/>", "paypal": "<path d='M7 20l2-16h6a5 5 0 0 1 0 10H9'/><path d='M11 20l1.5-10h4'/>", "wise": "<path d='M3 7l5 10 4-7 4 7 5-10'/>", "xero": "<circle cx='12' cy='12' r='9'/><path d='M8 8l8 8M16 8l-8 8'/>", "freshbooks": "<path d='M6 3h13v18H6z'/><path d='M6 3v18M10 8h5M10 12h5'/>", "plaid": "<rect x='4' y='4' width='7' height='7'/><rect x='13' y='4' width='7' height='7'/><rect x='4' y='13' width='7' height='7'/><rect x='13' y='13' width='7' height='7'/>", "robinhood": "<path d='M4 18L10 8l4 5 6-8'/><path d='M15 5h5v5'/>", "firecrawl": "<path d='M12 3c1 4-3 5-3 8a3 3 0 0 0 6 0c0-1-.5-2-1-3 3 1 5 4 5 7a7 7 0 0 1-14 0c0-5 5-7 7-12z'/>", "parallel": "<path d='M7 3v18M17 3v18M3 8h18M3 16h18'/>", "apify": "<path d='M12 3l8 4v10l-8 4-8-4V7z'/><path d='M12 12l8-5M12 12v9M12 12L4 7'/>", "browseruse": "<rect x='3' y='5' width='18' height='14' rx='2'/><path d='M3 9h18'/><circle cx='6.5' cy='7' r='.8' fill='currentColor' stroke='none'/><path d='M10 17l3-5 2 3 3-1-4 4z'/>", "tubealfred": "<rect x='3' y='6' width='18' height='12' rx='3'/><path d='M8 10h8M8 14h5'/>", "contextdev": "<path d='M8 6l-5 6 5 6M16 6l5 6-5 6'/>", "perplexity": "<path d='M12 3v18M5 7l14 10M19 7L5 17'/><rect x='8' y='8' width='8' height='8'/>", "exa": "<circle cx='11' cy='11' r='7'/><path d='M16 16l5 5M8 11h6M11 8v6'/>", "upwork": "<path d='M5 5v6a5 5 0 0 0 10 0V5M15 12l4 7'/>", "intercom": "<rect x='5' y='5' width='14' height='14' rx='4'/><path d='M9 10v4M12 9v6M15 10v4'/>", "plain": "<path d='M4 6h16M4 12h10M4 18h13'/>", "gusto": "<circle cx='12' cy='12' r='8'/><path d='M15 9a4 4 0 1 0 0 6h-3'/>", "ashby": "<path d='M12 3l7 18M12 3L5 21M8 14h8'/>", "juicebox": "<rect x='7' y='8' width='10' height='12' rx='2'/><path d='M12 8V4l4-1'/>", "zendesk": "<path d='M5 5h14L7 15h12'/>", "bamboohr": "<path d='M8 21V8M8 12c-3 0-4-2-4-5 3 0 4 2 4 5zM16 21V5M16 10c3 0 4-2 4-5-3 0-4 2-4 5z'/>", "shop": "<path d='M4 8l1-4h14l1 4a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-4 0z'/><path d='M6 12v8h12v-8'/>", "sonos": "<circle cx='12' cy='12' r='3'/><path d='M7 7a7 7 0 0 0 0 10M17 7a7 7 0 0 1 0 10M4.5 4.5a11 11 0 0 0 0 15M19.5 4.5a11 11 0 0 1 0 15'/>", "blackbird": "<path d='M4 15c5 1 9-2 11-7l5-3-2 5c1 5-3 10-9 10l-5 2 2-4c-1-1-2-2-2-3z'/><circle cx='15' cy='9' r='1' fill='currentColor' stroke='none'/>", "eightsleep": "<circle cx='12' cy='8' r='3.5'/><circle cx='12' cy='16' r='4.5'/>", "memoryfit": "<path d='M12 20s-7-4.5-7-10a4 4 0 0 1 7-2 4 4 0 0 1 7 2c0 5.5-7 10-7 10z'/><path d='M5 12h4l2-3 2 5 2-2h4'/>", "gopuff": "<path d='M3 8h11v9H3zM14 11h4l3 3v3h-7z'/><circle cx='7' cy='19' r='1.8'/><circle cx='17' cy='19' r='1.8'/>", "airbnb": "<path d='M12 4c2 3 6 8 6 11a6 6 0 0 1-12 0c0-3 4-8 6-11z'/><circle cx='12' cy='15' r='2.5'/>", "booking": "<rect x='4' y='6' width='16' height='12' rx='2'/><path d='M4 10h16M8 15h4'/>"};
 const BUILTIN_SKILLS=[["市场调研","调研","竞品、市场与产品调研"],["文案写作","写作","文案、脚本与发布内容"],["数据分析","数据","表格、指标与报表分析"],["开发编程","开发","写代码、修 bug 与测试"],["客户沟通","沟通","客户消息与跟进"],["财务核算","财务","成本、报价与账目核算"],["项目统筹","统筹","拆任务、排期与推进"],["日常运营","运营","日常事务与运营执行"]];
@@ -8766,18 +8854,6 @@ function pairSyncRowHTML(){const v=pairState.sync;let tx;
   if(pairState.syncChanged)tx+=" · 刚检测到另一台设备的数据变化，已刷新设备列表";}
  return `<div class="set-row"><div class="tx"><b>跨设备同步核对</b><small>${esc(tx)}</small></div><button class="chip" onclick="pairSyncCheck(true)">核对同步</button></div>`}
 function pairCardHTML(){const head=`<div class="card"><div class="k">手机与设备配对</div>`;if(!LIVE)return head+`<p class="sub">原型模式未连接后端，连接后在这里生成配对码、输入配对码配对、管理已配对设备，不显示假数据。</p><div class="set-row"><div class="tx"><b>输入配对码</b><small>原型模式未连接，输入与配对按钮已禁用；连接后端后在手机或桌面输入电脑上生成的配对码。</small></div><span style="display:flex;gap:8px;align-items:center"><input class="set-sel" style="max-width:150px" aria-label="配对码（原型模式未连接）" placeholder="8 位配对码" disabled><button class="chip" disabled>配对</button></span></div><div class="set-row" style="flex-wrap:wrap"><div class="tx" style="min-width:150px"><b>绑定员工到设备</b><small>原型模式未连接，绑定选择与按钮已禁用；连接后端后在这里把已配对设备绑定到员工，设备断连/恢复只通知绑定员工。</small></div><span style="display:flex;gap:8px;align-items:center"><select class="set-sel" style="max-width:170px" aria-label="选择要绑定的员工（原型模式未连接）" disabled><option>选择员工</option></select><button class="chip" disabled>绑定</button></span></div></div>`;const mins=pairState.code?Math.max(0,Math.ceil((pairState.codeExpiresAt-Date.now())/60000)):0;const codeRow=pairState.code?`<div class="set-row"><div class="tx"><b style="font-size:26px;letter-spacing:6px;font-variant-numeric:tabular-nums">${esc(pairState.code)}</b><small>一次性配对码，约 ${mins} 分钟内有效；在手机设置「手机与设备配对」里输入。生成新码会作废旧码。</small></div><button class="chip" ${pairState.busy?"disabled":""} onclick="pairGen()">重新生成</button></div>`:`<div class="set-row"><div class="tx"><b>生成配对码</b><small>8 位一次性码，5 分钟有效；手机经同一 Wi-Fi 的中继配对，网关不对外开放。</small></div><button class="chip" ${pairState.busy?"disabled":""} onclick="pairGen()">${pairState.busy==="gen"?"生成中…":"生成配对码"}</button></div>`;let list="";if(pairState.devices===null)list=`<p class="sub" style="margin-top:var(--sp-2)">${pairState.busy==="load"?"正在读取已配对设备…":"已配对设备尚未读取。"}</p>`;else if(!pairState.devices.length)list=`<p class="sub" style="margin-top:var(--sp-2)">暂无已配对设备。手机配对后会出现在这里，可随时撤销。</p>`;else list=pairState.devices.map(d=>{const id=String(d.device_id||"").replace(/[^A-Za-z0-9-]/g,"");const src=d.source==="relay"?"手机中继配对":d.source==="pairing-code+relay"?"配对码+手机中继（同一设备）":"配对码配对";const seen=d.last_seen_at?new Date(d.last_seen_at*1000).toLocaleString("zh-CN",{hour12:false}):"—";const nm=String(d.name||"未命名设备");return `<div class="set-row"><div class="tx"><b>${esc(nm)}</b>${d.revoked?' <span class="vault-badge">已撤销</span>':""}<small>${src} · 最近连接 ${esc(seen)} · ${esc(pairConnText(d))}</small></div>${d.revoked?"":d.can_revoke?`<button class="chip" style="background:#d33;color:#fff;border-color:#d33" ${pairState.busy?"disabled":""} onclick="pairRevoke('${id}')">${pairState.busy==="revoke:"+id?"撤销中…":"撤销"}</button>`:`<span class="sub">仅 Hughes 可撤销</span>`}</div>`+pairBindHTML(d,id)}).join("");const claimRow=`<div class="set-row"><div class="tx"><b>输入配对码</b><small>输入另一台设备（电脑）上生成的 8 位一次性配对码完成配对；经手机中继到达时自动与中继设备绑定为同一台，绑定结果会明示。</small></div><span style="display:flex;gap:8px;align-items:center"><input class="set-sel" style="max-width:150px;letter-spacing:3px" aria-label="配对码" placeholder="8 位配对码" maxlength="32" inputmode="numeric" autocomplete="one-time-code" value="${esc(pairState.claimCode)}" oninput="pairClaimInput(this.value)" onkeydown="if(event.key==='Enter')pairClaim()"><button class="chip" ${pairState.busy?"disabled":""} onclick="pairClaim()">${pairState.busy==="claim"?"配对中…":"配对"}</button></span></div>`+(pairState.claimResult?`<p class="sub" style="margin-top:var(--sp-2)">${esc(pairState.claimResult)}</p>`:"")+(pairState.claimError?`<p class="sub" style="margin-top:var(--sp-2)">${esc(pairState.claimError)}</p>`:"");return head+codeRow+claimRow+list+(pairState.error?`<p class="sub" style="margin-top:var(--sp-2)">${esc(pairState.error)}</p>`:"")+pairSyncRowHTML()+`<div class="set-row"><div class="tx"><b>刷新设备列表</b><small>撤销后该设备令牌立即失效，手机会被挡回配对页。</small></div><button class="chip" ${pairState.busy?"disabled":""} onclick="pairLoad(true)">刷新</button></div></div>`}
-function stateDetailText(e){const d=(e&&e.stateDetail)||{};const st=statusOf(e);
- if(st==="waiting_for_input"&&d.prompt)return "等待输入："+d.prompt;
- if(st==="blocked"&&(d.reason||d.waiting_on))return "受阻："+(d.reason||"")+(d.waiting_on?"（等 "+d.waiting_on+"）":"");
- /* 聚合抑制时员工级不是 blocked/waiting，但受阻/等待任务的真实
-    原因仍要显示（snapshot.blocked_tasks/waiting_tasks），不藏。 */
- const bt=e&&Array.isArray(e.blockedTasks)?e.blockedTasks.find(t=>t&&(t.reason||t.waiting_on)):null;
- if(bt)return "有任务受阻："+(bt.reason||"")+(bt.waiting_on?"（等 "+bt.waiting_on+"）":"");
- const wt=e&&Array.isArray(e.waitingTasks)?e.waitingTasks.find(t=>t&&t.prompt):null;
- if(wt)return "有任务等待输入："+wt.prompt;
- if(e&&e.activity&&e.activity.type==="collaborating")return "协作中"+(e.activity.step?"："+e.activity.step:"");
- return ""}
-function stateBadgeHTML(e){const st=statusOf(e);return `<span class="state-badge state-badge-${st}" data-state="${st}" style="color:${STATES[st].c}" title="${esc(STATES[st].n+(stateDetailText(e)?" · "+stateDetailText(e):""))}">${esc(STATES[st].n)}</span>`}
 
 function applyAvatarItem(item){if(!item)return;const e=emp(item.botId)||state.archived.find(x=>x.id===item.botId);if(!e)return;e.status=normalizeStatus(item.state);e.avatarSeq=item.seq;e.activity=item.activity||null;e.stateDetail=item.detail||{};e.blockedTasks=item.blockedTasks||[];e.waitingTasks=item.waitingTasks||[]}
 let liveAvatarSSE=null;
@@ -8834,4 +8910,9 @@ document.addEventListener("click",function(ev){var b=ev.target.closest&&ev.targe
 (function(){var _rc=window.renderComp;if(typeof _rc==="function")window.renderComp=function(e){_rc(e);paintMascotConsole(e)};var _rp=window.renderPhone;if(typeof _rp==="function")window.renderPhone=function(){var r=_rp.apply(this,arguments);paintMascotConsole(emp(sel));return r};var _rs=window.renderSettings;if(typeof _rs==="function")window.renderSettings=function(){var r=_rs.apply(this,arguments);if(LIVE){pairLoad(false);pairSyncStart()}return r}})();
 if(LIVE)liveStartAvatarSSE();
 </script>
-</body></html>
+<script>window.jcDispatch=function(){var e=typeof emp==="function"?emp(sel):null;if(!e){toast("先创建第一位员工");return}
+ var m=document.getElementById("modal"),sc=document.getElementById("scrim");if(!m||!sc)return;
+ m.innerHTML='<h3>派任务给 '+e.name+'</h3><label>任务内容</label><textarea id="jcTaskText" rows="3" placeholder="说清要做什么、做到什么算完成"></textarea><button class="btn-p" onclick="jcDispatchGo()">派出</button><button class="btn-g" onclick="closeModal()">取消</button>';sc.classList.add("on")};
+window.jcDispatchGo=function(){var t=(document.getElementById("jcTaskText")||{}).value||"";t=t.trim();if(!t){toast("先写任务内容");return}
+ if(window.JarvisAdapter&&JarvisAdapter.live){JarvisAdapter.assignTask(sel,t).then(function(){closeModal();toast("任务已派出")}).catch(function(err){toast("派任务失败："+JarvisAdapter.errorText(err))})}
+ else{closeModal();toast("未连接后端，任务已记录未执行")}};</script></body></html>
