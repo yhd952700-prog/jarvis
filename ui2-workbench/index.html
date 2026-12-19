@@ -8957,6 +8957,11 @@ function body(go){
   +'<details class="adv-fold"><summary>系统</summary><div class="card">'
   +(live?'<div class="jc-ops"></div>':line("关于","JARVIS 2.0 · 演示状态：单文件预览未连接后端，健康 / 备份 / 审计 / 设备连接后显示真实状态",tag("演示")))
   +line("版本更新","检查新版本，只检查不自动安装",live?'<button class="set-btn" data-ops="check">检查更新</button>':tag("未连接"))
+  +'</div></details>'
+  +((typeof legacyClaimHTML==="function")?legacyClaimHTML():"")
+  +'<details class="adv-fold"><summary>数据与隐私</summary><div class="card">'
+  +line("导出 Bot","导出员工名单，不含密钥",'<button class="set-btn" data-act="setExport">导出</button>')
+  +line("清除本机演示数据","清掉本机员工名单与偏好，后端数据不受影响",'<button class="set-btn" data-act="setClearLocal">清除</button>')
   +'</div></details>';
  if(cur==="bot")return '<div class="set-card">'
   +line("导入 Bot","从文件导入员工名单",live?tag("未接通")+'<button class="set-btn" disabled>导入</button>':'<label class="set-btn">导入<input type="file" accept=".json" hidden onchange="setImport(this)"></label>')
