@@ -223,3 +223,22 @@ def test_stage_payload_accepts_registered_hash(tmp_path, monkeypatch):
     assert (app / "runtime-node/LICENSE").is_file()
     assert "runtime-node/node.exe" in stage._INSTALL_REQUIRED_PATHS
     assert "sidecar/src/server.ts" in stage._INSTALL_REQUIRED_PATHS
+
+
+def test_windows_ci_stages_pinned_node_with_official_hash_gate():
+    """CI staging contract: setup-node pin, manifest hash gate at
+    staging time, sidecar tests on the pinned runtime, and the
+    payload checklist carries the sidecar cores + SBOM. Staging
+    only -- the workflow still publishes no Release by itself."""
+    workflow = (REPO_ROOT / ".github" / "workflows"
+                / "windows-installer.yml").read_text(encoding="utf-8")
+    assert 'node-version: "24.24.0"' in workflow
+    assert "official_sha256" in workflow
+    assert "Get-FileHash" in workflow
+    assert 'node --test "sidecar/src/**/*.test.ts"' in workflow
+    for entry in ("runtime-node\\node.exe", "runtime-node\\LICENSE",
+                  "sidecar\\src\\server.ts",
+                  "sidecar\\src\\routines-schedule.ts",
+                  "compliance\\DUAL-ENGINE-SBOM.json",
+                  "packaging\\dual-engine-manifest.json"):
+        assert entry in workflow, entry
