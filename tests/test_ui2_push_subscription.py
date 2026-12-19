@@ -53,7 +53,7 @@ def test_adapter_exports_push_methods():
 
 
 def test_index_push_ui_wired_single_seam():
-    for hook in ("pushSnapshot", "pushSubscribe", "pushUnsubscribe",
+    for hook in ('"data-jc-card":"push"', "pushSubscribe", "pushUnsubscribe",
                  "pushDisableAll", "pushSendTest", "pushLoad",
                  "Notification.requestPermission",
                  "reg.pushManager.subscribe",

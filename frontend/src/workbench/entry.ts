@@ -15,12 +15,13 @@ import { mountNotifyIsland } from "./notify-island";
 import { mountMobileIsland } from "./mobile-island";
 import { mountSettingsIsland } from "./settings-island";
 import { mountOrgStageIsland } from "./org-stage-island";
+import { renderCardIsland } from "./cards-island";
 (window as any).JarvisIslandsBoot = {
   mountIslands, mountCreateIsland, renderTaskIsland,
   createLiveUpdates, mountLiveUpdates, mountRoomIsland, mountComputerIsland,
   mountConnectIsland, mountUsageIsland, mountApprovalTierIsland, mountProfileIsland,
   renderFilesIsland,
   mountSkillsIsland, mountSkillsModal, mountAppsIsland, mountAppsError, mountAppsModal,
-  mountSessionIsland, mountNotifyIsland, mountMobileIsland, mountSettingsIsland,
-  mountSessionIsland, mountNotifyIsland, mountMobileIsland, mountOrgStageIsland,
+  mountSessionIsland, mountNotifyIsland, mountMobileIsland,
+  mountSettingsIsland, mountOrgStageIsland, renderCardIsland,
 };

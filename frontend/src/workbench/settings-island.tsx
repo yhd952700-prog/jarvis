@@ -1,6 +1,7 @@
 // Settings island: five groups (通用/Bot/权限/保险库/用量) plus the
 // pages35 read-only cards (a-d), global_legacy claim, device pairing,
-// ops/plugin/push/reminder rows that live inside those groups.
+// ops rows plus card slots (plugin/push/reminder/file/ownQuick render
+// only in cards-island; this island keeps the settings skeleton).
 //
 // Section/row form adapted from Rakazo bot-settings-sections
 // (1cf4ae33, Apache-2.0), OpenMausBot SettingsPage (a6a2b8b4,
@@ -35,16 +36,6 @@ export interface SettingsSnapshot {
     devices: string; revokes: { id: string; name: string }[];
     audit: string;
   } | null;
-  plugin: {
-    open: boolean; state: string; err: string;
-    status: string; total: string; activated: string; pending: string;
-    failed: string; note: string; failures: string[];
-  };
-  push: {
-    label: string; detail: string; counts: string; busy: boolean;
-    actions: { txt: string; act: string; disabled: boolean }[];
-    msg: string; error: string;
-  } | null;
   legacy: {
     live: boolean; loaded: boolean; loading: boolean; total: number;
     claimWindowDays: number; msg: string; error: string; busyId: string;
@@ -70,11 +61,6 @@ export interface SettingsSnapshot {
       candNote: string;
     }[];
   } | null;
-  reminder: {
-    live: boolean; loading: boolean; error: string;
-    reminders: { id: string; name: string; sub: string }[];
-    routines: { id: string; name: string; sub: string }[];
-  } | null;
 }
 export interface SettingsBridge {
   onGroup(g: string): void;
@@ -85,12 +71,9 @@ export interface SettingsBridge {
   onSimple(act: string): void;
   onImport(file: File): void;
   onOps(act: string, id: string): void;
-  onPlugin(act: string, open: boolean): void;
-  onPush(act: string): void;
   onLegacy(act: string, kind: string, id: string, spaceId: string): void;
   onP35(group: string, kind: string, value: string): void;
   onPair(act: string, a: string, b: string): void;
-  onReminder(act: string, values: Record<string, string>): void;
 }
 
 const GROUPS: [string, string][] = [
@@ -162,54 +145,6 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
       <Line t="审计记录" d={o.audit}>{btn("refresh", "刷新")}</Line>
       <Line t="诊断包" d="导出日志与版本信息，自动剔除密钥">{btn("diag", "导出诊断包")}</Line>
       {o.err && <Line t="提示" d={o.err} />}
-    </>
-  );
-}
-
-function PluginFold({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBridge }) {
-  const p = snap.plugin;
-  return (
-    <details className="adv-group" open={snap.foldOpen.plugin ?? p.open}
-      onToggle={(e) => bridge.onPlugin("toggle", (e.target as HTMLDetailsElement).open)}>
-      <summary>插件启动状态</summary>
-      <div className="plugin-rows">
-        {p.state === "live" ? (
-          <>
-            状态：{p.status}
-            <br />插件总数 {p.total} · 已激活 {p.activated} · 待激活 {p.pending} · 激活失败 {p.failed}
-            {p.note && <p className="sub">{p.note}</p>}
-            {p.failures.map((f, i) => <React.Fragment key={i}><br />{f}</React.Fragment>)}
-          </>
-        ) : (
-          <>
-            <p className="sub" role={p.state === "err" ? "alert" : undefined}>{p.note}</p>
-            {p.state === "err" && (
-              <button className="set-btn" onClick={() => bridge.onPlugin("retry", true)}>重试</button>
-            )}
-          </>
-        )}
-      </div>
-    </details>
-  );
-}
-
-function PushRow({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBridge }) {
-  const p = snap.push;
-  if (!p) return null;
-  return (
-    <>
-      <div className="set-line" style={{ flexWrap: "wrap" }}>
-        <div><b>系统推送（这台设备）</b> <span className="chip">{p.label}</span>
-          <span>{p.detail}{p.counts ? " " + p.counts : ""}</span></div>
-        <div className="set-ctl">
-          {p.actions.map((a) => (
-            <button key={a.act + a.txt} className="chip" disabled={a.disabled || p.busy}
-              onClick={() => bridge.onPush(a.act)}>{p.busy ? "处理中…" : a.txt}</button>
-          ))}
-        </div>
-      </div>
-      {p.msg && <p className="sub" style={{ marginTop: "var(--sp-2)" }}>{p.msg}</p>}
-      {p.error && <p className="sub" style={{ marginTop: "var(--sp-2)" }}>{p.error}</p>}
     </>
   );
 }
@@ -506,49 +441,6 @@ function PairFold({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBr
   );
 }
 
-function ReminderRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBridge }) {
-  const r = snap.reminder;
-  const [vals, setVals] = useState<Record<string, string>>({});
-  if (!r) return null;
-  const inp = (k: string, ph: string) => (
-    <input className="set-in" placeholder={ph} style={{ minHeight: 44 }}
-      value={vals[k] ?? ""} onChange={(e) => setVals({ ...vals, [k]: e.target.value })} />
-  );
-  const list = (rows: { id: string; name: string; sub: string }[], kind: string) =>
-    rows.length ? rows.map((x) => (
-      <Line key={kind + x.id} t={x.name} d={x.sub}>
-        <button className="chip"
-          onClick={() => bridge.onReminder("delete", { kind, id: x.id })}>删除</button>
-      </Line>
-    )) : (
-      <p className="sub">{r.live
-        ? (r.loading ? "正在从后端读取…" : "暂无")
-        : "原型模式未连接后端，连接后在这里新建，不显示假数据。"}</p>
-    );
-  return (
-    <>
-      <Line t="提醒与例程" d="在当前空间创建就归当前空间；全部空间创建为全局" />
-      {r.error && <p className="sub" role="alert">{r.error}</p>}
-      <div className="set-line" style={{ flexWrap: "wrap" }}>
-        <div><b>新建提醒</b><span>例如「明天下午3点提醒我开会」</span></div>
-        <div className="set-ctl">{inp("reminderText", "提醒内容")}
-          <button className="set-btn"
-            onClick={() => bridge.onReminder("create-reminder", vals)}>新建提醒</button></div>
-      </div>
-      {list(r.reminders, "reminder")}
-      <div className="set-line" style={{ flexWrap: "wrap" }}>
-        <div><b>新建例程</b><span>名字、时间、要做的事</span></div>
-        <div className="set-ctl">
-          {inp("routineName", "例程名字")}{inp("routineWhen", "每天早上8点")}
-          {inp("routineAction", "要做的事")}
-          <button className="set-btn"
-            onClick={() => bridge.onReminder("create-routine", vals)}>新建例程</button></div>
-      </div>
-      {list(r.routines, "routine")}
-    </>
-  );
-}
-
 function General({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBridge }) {
   const p = snap.prefs;
   const toggle = (key: string, on: boolean) => (
@@ -588,7 +480,7 @@ function General({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
           <button className="set-btn" onClick={() => bridge.onSimple("search")}>搜索</button>
           <button className="set-btn" onClick={() => bridge.onSimple("notify")}>通知中心</button>
         </Line>
-        <PushRow snap={snap} bridge={bridge} />
+        <div data-jc-card="push" />
         <Line t="回车发送" d="输入框按回车发送消息">
           {toggle("jarvis-enter-send", p.enterSend)}</Line>
         <Line t="快捷键" d="Ctrl/⌘ K 全局搜索 · Esc 关闭弹窗" />
@@ -620,7 +512,8 @@ function General({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
               ? <button className="set-btn" onClick={() => bridge.onOps("check", "")}>检查更新</button>
               : <Tag t="未连接" />}
           </Line>
-          <PluginFold snap={snap} bridge={bridge} />
+          <div data-jc-card="plugin" />
+          <div data-jc-card="file" />
         </div>
       </Fold>
       <P35Card group="a" snap={snap} bridge={bridge} />
@@ -677,7 +570,7 @@ function SettingsPage({ snap, bridge }: { snap: SettingsSnapshot; bridge: Settin
               <button className="set-btn" onClick={() => bridge.onSimple("routines")}>
                 打开定时任务</button>
             </Line>
-            <ReminderRows snap={snap} bridge={bridge} />
+            <div data-jc-card="reminder" />
             <Line t="导出 Bot" d="导出员工名单，不含密钥">
               <button className="set-btn" onClick={() => bridge.onSimple("export")}>导出</button>
             </Line>
@@ -704,6 +597,7 @@ function SettingsPage({ snap, bridge }: { snap: SettingsSnapshot; bridge: Settin
             <Line t="保险库" d="登录信息 · 支付 · 联系信息 · 环境密钥。员工使用须经你批准，明文不回传，密钥只写不回显。">
               <button className="set-btn" onClick={() => bridge.onGo("vault")}>打开保险库</button>
             </Line>
+            <div data-jc-card="ownQuick" />
           </div>
         )}
         {snap.cur === "usage" && (

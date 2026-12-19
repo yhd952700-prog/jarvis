@@ -13,6 +13,9 @@
 // opens no second event/transport channel (live-updates single layer).
 import React, { useEffect, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
+// Ownership/state badges + ownership picker: cards-island is the
+// single rendering authority (batch4 semantic merge).
+import { OwnBadge, OwnPick, StateBadge } from "./cards-island";
 
 /* ---------- navigation (menu four items) ---------- */
 export interface NavSnapshot { current: string }
@@ -93,9 +96,8 @@ export function OrgView({ snap, bridge }: { snap: OrgSnapshot; bridge: OrgBridge
                 <span>
                   <b>{n.name}{n.paused ? "（已暂停）" : ""}</b>
                   <span>{n.role} · {n.dept}</span>
-                  <span className={"state-badge state-badge-" + n.status}
-                    data-state={n.status} style={{ color: n.statusColor }}
-                    title={n.statusTitle}>{n.statusLabel}</span>
+                  <StateBadge snap={{ state: n.status, label: n.statusLabel,
+                    color: n.statusColor, title: n.statusTitle }} />
                 </span>
               </button>
             </div>
@@ -352,7 +354,7 @@ export function CompanyView({ snap, bridge }:
 export interface VaultEntry {
   id: string; label: string; typeLabel: string; sub: string;
   secretPresent: boolean;
-  ownScope: string; ownLabel: string; ownTitle: string; ownOk: boolean;
+  ownScope: string; ownSpaceId: string; ownLabel: string;
 }
 export interface VaultSnapshot {
   live: boolean; locked: boolean; total: number | null;
@@ -392,14 +394,11 @@ export function VaultView({ snap, bridge }:
     </div>
     <div style={rowFlex}>
       <span>导入归属空间</span>
-      <select className="vault-import-space set-sel" aria-label="导入归属空间"
-        style={{ maxWidth: 230, minHeight: 44 }} defaultValue={snap.importSel}>
-        <option value="">所有空间都能用</option>
-        {snap.importSpaces.map((c) => (
-          <option key={c.spaceId} value={c.spaceId}>
-            空间「{c.name}」{c.current ? "（当前）" : ""}</option>
-        ))}
-      </select>
+      <OwnPick snap={{ cls: "vault-import-space", label: "导入归属空间",
+        selected: snap.importSel,
+        options: [{ value: "", label: "所有空间都能用" }].concat(
+          snap.importSpaces.map((c) => ({ value: c.spaceId,
+            label: "空间「" + c.name + "」" + (c.current ? "（当前）" : "") }))) }} />
       <label className="chip" style={{ cursor: "pointer" }}>导入 JSON
         <input type="file" accept=".json" style={{ display: "none" }}
           onChange={(e) => {
@@ -445,8 +444,8 @@ export function VaultView({ snap, bridge }:
               alignItems: "center", flexWrap: "wrap" }}>
               <b style={{ flex: 1 }}>{e.label}</b>
               <span className="chip">{e.typeLabel}</span>
-              <span className={"chip vault-badge" + (e.ownOk ? " ok" : "")}
-                data-ownership-scope={e.ownScope} title={e.ownTitle}>{e.ownLabel}</span>
+              <OwnBadge snap={{ scope: e.ownScope, spaceId: e.ownSpaceId,
+                label: e.ownLabel }} />
             </div>
             {e.sub ? <p>{e.sub}</p> : null}
             <p>{e.secretPresent ? "凭据已保存（掩码显示）" : "无凭据字段"}</p>

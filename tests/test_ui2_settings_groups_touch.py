@@ -23,30 +23,38 @@ def test_general_settings_folded_into_six_groups():
     # 外观/通知/输入/性能等原卡行保留且顺序不变。
     assert 'var GROUPS=[["general","通用"],["bot","Bot"],["perm","权限"],["vault","保险库"],["usage","用量"]];' in INDEX
     assert 'var cur="general";' in INDEX
-    assert "window.setGroup=function(g){cur=g;window.renderSettings()};" in INDEX
-    assert 'var _o=_m?a:b;if(_o)_o.innerHTML="";var _t=_m?b:a;if(_t)_t.innerHTML=html(_m?"phShow":"show");' in INDEX
-    markers = ['line("外观","浅色"', 'line("通知",', 'line("输入",', 'line("性能",']
-    positions = [INDEX.index(m) for m in markers]
+    assert "window.setGroup=function(g){cur=g;if(window.jcClosePops)jcClosePops();" in INDEX
+    assert 'var _o=_m?a:b;if(_o)_o.textContent="";' in INDEX
+    assert "mountSettingsIsland" in INDEX
+    settings = (ROOT / "frontend/src/workbench/settings-island.tsx").read_text(
+        encoding="utf-8")
+    markers = ['<div className="k">外观</div>', '<div className="k">通知与输入</div>',
+               'summary="指点聊天"', 'summary="系统"']
+    positions = [settings.index(m) for m in markers]
     assert positions == sorted(positions)
 
 
 def test_general_group_content_and_order_preserved():
     # 原卡全部保留且顺序不变（只加折叠外壳，不丢内容）
+    # 第四批语义合并真值：settings-island 骨架顺序，plugin/file 为
+    # cards-island 槽位，p35/legacy/pair 为 settings 折叠组。
+    settings = (ROOT / "frontend/src/workbench/settings-island.tsx").read_text(
+        encoding="utf-8")
     markers = [
-        '<div class="k">外观</div>',
-        '<div class="k">输入</div>',
-        '<div class="k">指点聊天</div>',
-        '<div class="k">系统</div>',
-        '<div class="k">更新</div>',
-        '<div class="k">性能</div>',
-        '<div class="k">通知</div>',
-        "${p35CardHTML()}",
-        "${p35fCardHTML()}",
-        "${pluginStatusCardHTML()}",
-        "${pairCardHTML()}",
-        '<div class="k">数据与隐私</div>',
+        '<div className="k">外观</div>',
+        '<div className="k">通知与输入</div>',
+        '<div data-jc-card="push" />',
+        'summary="指点聊天"',
+        'summary="系统"',
+        '<div data-jc-card="plugin" />',
+        '<div data-jc-card="file" />',
+        '<P35Card group="a"',
+        '<P35Card group="d"',
+        '<LegacyFold',
+        '<PairFold',
+        'summary="数据与隐私"',
     ]
-    positions = [INDEX.index(m) for m in markers]
+    positions = [settings.index(m) for m in markers]
     assert positions == sorted(positions)
 
 

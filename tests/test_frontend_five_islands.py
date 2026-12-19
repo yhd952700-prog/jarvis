@@ -23,7 +23,9 @@ def test_workbench_sources_exist():
                  "terminal-island.tsx", "files-island.tsx",
                  "skills-island.tsx", "apps-island.tsx",
                  "session-island.tsx", "notify-island.tsx", "mobile-island.tsx",
-                 "settings-island.tsx", "live-updates.ts", "markdown-stream-blocks.ts",
+                 "settings-island.tsx", "org-stage-island.tsx",
+                 "cards-island.tsx",
+                 "live-updates.ts", "markdown-stream-blocks.ts",
                  "transcript-follow.ts", "entry.ts"):
         assert (ROOT / "frontend/src/workbench" / name).is_file(), name
     assert (ROOT / "docs/frontend-five-comparison-20261219.md").is_file()
@@ -43,7 +45,8 @@ def test_no_patch_overlap_in_replaced_modules():
                      "files-island.tsx", "skills-island.tsx",
                      "apps-island.tsx", "session-island.tsx",
                      "notify-island.tsx", "mobile-island.tsx",
-                     "org-stage-island.tsx", "live-updates.ts", "entry.ts")
+                     "settings-island.tsx", "org-stage-island.tsx",
+                     "cards-island.tsx", "live-updates.ts", "entry.ts")
     )
     # Structured snapshots only: no HTML-string channel, no local style block.
     assert "dangerouslySetInnerHTML" not in workbench
@@ -66,6 +69,7 @@ def test_no_patch_overlap_in_replaced_modules():
         for p in (ROOT / "frontend/src").rglob("*") if p.is_file())
     assert src_files == [
         "workbench/apps-island.tsx",
+        "workbench/cards-island.tsx",
         "workbench/computer-island.tsx",
         "workbench/connect-island.tsx",
         "workbench/create-island.tsx",
@@ -339,11 +343,18 @@ def test_settings_pages_island_fourth_batch():
                  "legacyAction", "claimGlobalLegacy", "listGlobalLegacy",
                  "pairSnapshot", "pairAction", "listPairedDevices",
                  "createPairingCode", "crossDeviceVersion",
-                 "pushSnapshot", "reminderSnapshot", "opsSnapshot"):
+                 "opsSnapshot"):
         assert term in author, term
     # Honest states: prototype/unconnected never fabricates data.
     assert "原型模式未连接后端" in src
     assert "绝不自动删除" in src
+    # Semantic merge: plugin/push/reminder/file/ownQuick render only
+    # in cards-island; settings keeps skeleton slots, no second rows.
+    for term in ("PluginFold", "function PushRow", "ReminderRows",
+                 "onPlugin", "onPush", "onReminder"):
+        assert term not in src, term
+    for kind in ("plugin", "push", "reminder", "file", "ownQuick"):
+        assert 'data-jc-card="' + kind + '"' in src, kind
 def test_org_stage_island_fourth_batch():
     """片B: org/Living stage/nav/space-list/vault-entry island."""
     src = (ROOT / "frontend/src/workbench/org-stage-island.tsx").read_text(encoding="utf-8")
@@ -379,3 +390,40 @@ def test_org_stage_island_fourth_batch():
                  "ls-actor", "ls-stage", "org-canvas", "sp-member",
                  "vault-import-space"):
         assert term in src, term
+def test_cards_island_fourth_batch():
+    """片C: misc cards island; old HTML-string builders deleted."""
+    cards = (ROOT / "frontend/src/workbench/cards-island.tsx").read_text(
+        encoding="utf-8")
+    assert "Paperclip" in cards and "MIT" in cards and "76e93e69" in cards
+    assert "Rakazo" in cards and "Apache-2.0" in cards
+    for term in ("dangerouslySetInnerHTML", "<style", "localStorage",
+                 "console."):
+        assert term not in cards, term
+    assert 'type="password"' in cards and 'autoComplete="off"' in cards
+    author = HTML.split("__JARVIS_ISLANDS_END__", 1)[1]
+    import re as _re
+    for name in ("advCardsHTML", "fileCardHTML", "pluginStatusCardHTML",
+                 "pushRowHTML", "reminderRoutineHTML", "tasksHTML",
+                 "ownBadgeHTML", "ownPickHTML", "ownQuickHTML", "avHTML",
+                 "stateBadgeHTML"):
+        assert not _re.search(r"\b" + name + r"\b", author), name
+    for term in ("renderCardIsland", "jcMountCards", "__jcCards",
+                 'data-jc-card="bcTasks"',
+                 "startupPlugins", "listReminders", "listRoutines",
+                 "createReminder", "createRoutine", "searchFiles",
+                 "createVaultEntry", "connectNotion"):
+        assert term in author, term
+    # plugin/push/reminder/file/ownQuick slots are in the settings
+    # skeleton (settings-island), mounted once via jcMountCards.
+    settings = (ROOT / "frontend/src/workbench/settings-island.tsx").read_text(
+        encoding="utf-8")
+    for kind in ("plugin", "push", "reminder", "file", "ownQuick"):
+        assert 'data-jc-card="' + kind + '"' in settings, kind
+    # Badge authority is cards-island; org island reuses it, no inline copy.
+    org = (ROOT / "frontend/src/workbench/org-stage-island.tsx").read_text(
+        encoding="utf-8")
+    assert "export function OwnBadge" in cards
+    assert "export function StateBadge" in cards
+    assert "export function OwnPick" in cards
+    assert "<OwnBadge" in org and "<StateBadge" in org and "<OwnPick" in org
+    assert "state-badge-" not in org and "vault-badge" not in org
