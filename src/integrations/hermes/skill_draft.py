@@ -43,8 +43,10 @@ Jarvis adaptations (modification record):
     declaration_summary) as advisory hermes_risk_findings: findings
     never block or allow installation by themselves (existing
     declared-risk and approval gates decide).
-  * Pure standard library; frontmatter parsing is deliberately minimal
-    (name/description only) rather than a YAML dependency.
+  * Frontmatter parsing is PyYAML (yaml.safe_load semantics), the same
+    YAML authority as gateway/skill_import.split_frontmatter — the
+    hand-written per-line parser was deleted 2026-12-19 (global
+    expansion batch 9 shard A). Only name/description are read.
 """
 
 from __future__ import annotations
@@ -55,6 +57,8 @@ import re
 import uuid
 from dataclasses import dataclass
 from typing import Optional
+
+import yaml
 
 ENABLED_ENV = "JARVIS_HERMES_SKILL_DRAFT_ENABLED"
 
@@ -101,6 +105,72 @@ class SkillDraft:
     version: int = 1
 
 
+class _FrontmatterLoader(yaml.SafeLoader):
+    """SafeLoader without YAML 1.1 bool resolution.
+
+    Frontmatter name/description are strings: ``name: yes`` is the slug
+    "yes", not boolean True (the hand-written parser read it literally,
+    and slug names yes/no/on/off/true/false must survive).
+    """
+
+
+_FrontmatterLoader.yaml_implicit_resolvers = {
+    key: [
+        (tag, regexp)
+        for tag, regexp in resolvers
+        if tag != "tag:yaml.org,2002:bool"
+    ]
+    for key, resolvers in yaml.SafeLoader.yaml_implicit_resolvers.items()
+}
+
+
+def _reject_aliases(node, seen: set) -> None:
+    """Fail closed on anchor aliases (alias-expansion surface).
+
+    PyYAML compose returns the anchored node object itself at each alias
+    site, so a repeated node identity is an alias (merge keys included).
+    """
+    if id(node) in seen:
+        raise ValueError("frontmatter aliases are not allowed")
+    seen.add(id(node))
+    value = getattr(node, "value", None)
+    if isinstance(value, list):
+        for item in value:
+            if isinstance(item, tuple):
+                for sub in item:
+                    _reject_aliases(sub, seen)
+            else:
+                _reject_aliases(item, seen)
+
+
+def _parse_frontmatter(raw: str) -> dict:
+    loader = _FrontmatterLoader(raw)
+    try:
+        node = loader.get_single_node()
+        if node is None:
+            return {}
+        _reject_aliases(node, set())
+        data = loader.construct_document(node)
+    except ValueError:
+        raise
+    except yaml.YAMLError:
+        # Never echo the offending frontmatter back into errors/logs.
+        raise ValueError("frontmatter is not valid YAML") from None
+    finally:
+        loader.dispose()
+    if data is None:
+        return {}
+    if not isinstance(data, dict):
+        raise ValueError("frontmatter must be a YAML mapping")
+    return {str(key).strip().lower(): value for key, value in data.items()}
+
+
+def _as_text(value) -> str:
+    if value is None or isinstance(value, (bool, list, dict)):
+        return ""
+    return str(value).strip()
+
+
 def parse_skill_markdown(text: str) -> tuple:
     """Return (name, description, body) or raise ValueError with the reason."""
     if not isinstance(text, str) or not text.strip():
@@ -110,19 +180,16 @@ def parse_skill_markdown(text: str) -> tuple:
     lines = text.splitlines()
     if not lines or lines[0].strip() != "---":
         raise ValueError("skill document must start with --- frontmatter")
-    meta = {}
     end = None
     for i in range(1, len(lines)):
         if lines[i].strip() == "---":
             end = i
             break
-        if ":" in lines[i]:
-            key, _, value = lines[i].partition(":")
-            meta[key.strip().lower()] = value.strip().strip("\"'")
     if end is None:
         raise ValueError("frontmatter is not closed with ---")
-    name = meta.get("name", "")
-    description = meta.get("description", "")
+    meta = _parse_frontmatter("\n".join(lines[1:end]))
+    name = _as_text(meta.get("name"))
+    description = _as_text(meta.get("description"))
     if not _NAME_RE.match(name):
         raise ValueError("frontmatter name must be a lowercase slug (a-z, 0-9, -)")
     if not description:
