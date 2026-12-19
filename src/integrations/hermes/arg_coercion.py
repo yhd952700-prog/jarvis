@@ -1,0 +1,186 @@
+"""Tool-argument type coercion, adapted for Jarvis from Hermes Agent.
+
+Provenance
+----------
+Upstream project : NousResearch/hermes-agent
+Upstream commit  : f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785
+Upstream path    : tools/arg_coercion.py
+License          : MIT, Copyright (c) 2025 Nous Research
+                   (full text in THIRD_PARTY_NOTICES.md beside this package)
+Upstream NOTICE  : none present at repository root at the pinned commit.
+
+What was ported (behaviour, re-implemented for Jarvis; no upstream code
+copied verbatim and no upstream code executed): schema-guided repair of
+string-typed values a model emitted against a tool's JSON Schema --
+"42" for integer, "true" for boolean, JSON-encoded strings for
+arrays/objects, a bare scalar where an array is expected (wrapped),
+"null" for a nullable field. Conservative: the original is kept
+whenever a repair is not unambiguous, so schema validation still
+rejects genuinely wrong arguments.
+
+Jarvis adaptations (modification record, core fusion 2026-12-19):
+  * Pure function over (schema, args); no registry lookup, no logging of
+    argument values (credential guard), standard library only.
+  * Approval boundary: the chat dispatch path
+    (src/ai/jarvis.py ``_execute_tool``) coerces BEFORE the permission /
+    approval gate, so the approver and the approval fingerprint see
+    exactly the arguments that will execute; the registry
+    (src/ai/tool_registry.py) re-applies the same idempotent coercion
+    before permission/schema validation for non-chat callers. Coercion
+    never adds or drops fields, never touches undeclared fields
+    (``vault_ref`` included -- injected secrets are added after the
+    gate and are never coerced), and enum / additionalProperties /
+    required checks still run afterwards unchanged.
+  * The input dict is never mutated (chat串话 / async guard); a new
+    dict is returned. JSON-string parsing is length-capped so a huge
+    model string cannot turn coercion into a memory sink.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import re
+from typing import Any, Mapping, Optional
+
+MAX_JSON_STRING_CHARS = 100_000
+
+_INT_RE = re.compile(r"^[+-]?\d+$")
+_TRUE_WORDS = {"true", "yes", "on", "1"}
+_FALSE_WORDS = {"false", "no", "off", "0"}
+
+
+def _schema_types(spec: Mapping[str, Any]) -> list:
+    declared = spec.get("type")
+    if isinstance(declared, str):
+        return [declared]
+    if isinstance(declared, (list, tuple)):
+        return [str(t) for t in declared]
+    types: list = []
+    for key in ("anyOf", "oneOf"):
+        branches = spec.get(key)
+        if isinstance(branches, (list, tuple)):
+            for branch in branches:
+                if isinstance(branch, Mapping):
+                    types.extend(_schema_types(branch))
+    if spec.get("nullable") is True and "null" not in types:
+        types.append("null")
+    return types
+
+
+def _coerce_scalar(value: str, expected: str) -> Any:
+    """Coerced value, or the original string when not unambiguous."""
+    text = value.strip()
+    if expected == "integer":
+        if _INT_RE.match(text):
+            try:
+                return int(text)
+            except ValueError:
+                return value
+        return value
+    if expected == "number":
+        try:
+            number = float(text)
+        except ValueError:
+            return value
+        return number if math.isfinite(number) else value
+    if expected == "boolean":
+        lowered = text.lower()
+        if lowered in _TRUE_WORDS:
+            return True
+        if lowered in _FALSE_WORDS:
+            return False
+        return value
+    if expected == "null":
+        return None if text.lower() == "null" else value
+    return value
+
+
+def _coerce_json_string(value: str, expected: str) -> Any:
+    if len(value) > MAX_JSON_STRING_CHARS:
+        return value
+    text = value.strip()
+    if not text.startswith(("[", "{")):
+        return value
+    try:
+        parsed = json.loads(text)
+    except (ValueError, RecursionError):
+        return value
+    if expected == "array" and isinstance(parsed, list):
+        return parsed
+    if expected == "object" and isinstance(parsed, dict):
+        return parsed
+    return value
+
+
+def _coerce_value(value: Any, spec: Mapping[str, Any]) -> Any:
+    types = _schema_types(spec)
+    if not types or "string" in types:
+        return value  # already valid as a string; never reinterpret
+    if value is None:
+        return value
+    if isinstance(value, str):
+        for expected in types:
+            if expected in ("array", "object"):
+                coerced = _coerce_json_string(value, expected)
+                if coerced is not value:
+                    return _coerce_container(coerced, spec, expected)
+            else:
+                coerced = _coerce_scalar(value, expected)
+                if coerced is not value:
+                    return coerced
+        if "array" in types:
+            # Bare scalar where an array is expected: wrap (upstream rule).
+            return [_coerce_items(value, spec)]
+        return value
+    if isinstance(value, (list, tuple)) and "array" in types:
+        return _coerce_container(list(value), spec, "array")
+    if isinstance(value, Mapping) and "object" in types:
+        return _coerce_container(dict(value), spec, "object")
+    return value
+
+
+def _coerce_items(value: Any, spec: Mapping[str, Any]) -> Any:
+    items = spec.get("items")
+    if isinstance(items, Mapping):
+        return _coerce_value(value, items)
+    return value
+
+
+def _coerce_container(value: Any, spec: Mapping[str, Any], expected: str) -> Any:
+    if expected == "array" and isinstance(value, list):
+        return [_coerce_items(item, spec) for item in value]
+    if expected == "object" and isinstance(value, dict):
+        properties = spec.get("properties")
+        if isinstance(properties, Mapping):
+            return {
+                key: (
+                    _coerce_value(item, properties[key])
+                    if isinstance(properties.get(key), Mapping)
+                    else item
+                )
+                for key, item in value.items()
+            }
+    return value
+
+
+def coerce_tool_args(
+    schema: Optional[Mapping[str, Any]], args: Mapping[str, Any]
+) -> dict:
+    """Return a new args dict with schema-guided string repairs applied.
+
+    Undeclared fields pass through untouched; the input is not mutated.
+    """
+    if not isinstance(args, Mapping):
+        return {}
+    result = dict(args)
+    if not isinstance(schema, Mapping):
+        return result
+    properties = schema.get("properties")
+    if not isinstance(properties, Mapping):
+        return result
+    for key, value in list(result.items()):
+        spec = properties.get(key)
+        if isinstance(spec, Mapping):
+            result[key] = _coerce_value(value, spec)
+    return result

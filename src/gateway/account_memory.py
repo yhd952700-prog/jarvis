@@ -1220,18 +1220,18 @@ def get_entry(
 
 
 def _hermes_memory_advisory(text: str) -> dict[str, Any]:
-    """F-soak wiring (Hermes bounded_memory scan, flag
-    JARVIS_HERMES_MEMORY_ENABLED, default OFF): when explicitly enabled,
+    """Hermes bounded_memory scan (flag JARVIS_HERMES_MEMORY_ENABLED,
+    default ON since core fusion 2026-12-19): by default,
     a memory write/patch response also carries the Hermes
     injection/exfiltration scan of the entry text as
     ``hermes_memory_finding`` (reason string, or None when clean), so
     the writer sees injection-shaped content at write time -- memory
     entries are later injected into model context. Advisory only: the
     finding never blocks, edits, or quarantines the write (existing
-    gates decide), flag off (default) responses are byte-identical to
-    before, and rollback = unset the env var. The bounded store itself
-    (second memory truth) remains unwired. Fail open (field absent) on
-    any port error, including import failure.
+    gates decide); rollback = explicit 0/false/no/off (field absent).
+    The curated layer itself persists only in the memory kernel
+    (B-11 unique authority); this account boundary is never double-
+    written. Fail open (field absent) on any port error.
     """
     try:
         from src.integrations.hermes.bounded_memory import (

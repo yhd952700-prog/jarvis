@@ -39,6 +39,10 @@ from pathlib import Path
 from typing import Any
 
 from ..common.redaction import redact_log_text
+from ..integrations.hermes.text_sanitize import (
+    sanitize_display_text,
+    strip_tool_metadata_text,
+)
 
 #: 归因时读的日志尾部行数（证据再从中挑）。
 MAX_TAIL_LINES = 80
@@ -48,8 +52,6 @@ MAX_EVIDENCE_LINES = 6
 MAX_EVIDENCE_CHARS = 200
 #: 拼进 last_error 的全文上限（报错页是给人看的，不是日志转储）。
 MAX_DETAIL_CHARS = 1500
-
-_ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
 #: 证据候选行的信号词（大小写不敏感的子串匹配）。
 _ERROR_TOKENS = (
@@ -93,8 +95,14 @@ def read_gateway_log_tail(path: Path | str | None, max_lines: int = MAX_TAIL_LIN
 
 
 def _clean_line(line: str) -> str:
-    """去 ANSI 颜色、去首尾空白、脱敏、截断；空行返回空串。"""
-    text = _ANSI_RE.sub("", line).strip()
+    """去 ANSI/OSC/TAG/bidi、去首尾空白、脱敏、截断；空行返回空串。
+
+    净化唯一实现是 Hermes text_sanitize（默认开）；此处不再自带弱正则，
+    OSC 超链接、Unicode TAG 与 bidi 覆盖同样进不了报错页。"""
+    try:
+        text = strip_tool_metadata_text(sanitize_display_text(line)).strip()
+    except Exception:  # noqa: BLE001 - 显式关 flag/端口故障不拖垮报错页
+        text = line.strip()
     if not text:
         return ""
     return redact_log_text(text)[:MAX_EVIDENCE_CHARS]

@@ -215,15 +215,14 @@ def declaration_summary(
         ),
         "import_report": list(spec.import_report),
     }
-    # F-wire (Hermes skill_draft scan, flag
-    # JARVIS_HERMES_SKILL_DRAFT_ENABLED, default OFF): when explicitly
-    # enabled, the install preview also carries the Hermes risk scan of
+    # Hermes skill_draft scan (flag JARVIS_HERMES_SKILL_DRAFT_ENABLED,
+    # default ON since core fusion 2026-12-19): the install preview
+    # also carries the Hermes risk scan of
     # the skill document (pipe-to-shell / destructive-rm / secret-read /
     # privilege-escalation / dynamic-exec / instruction-injection) so the
     # approver sees it before installing. Advisory only: findings never
     # block or allow installation by themselves (existing declared-risk
-    # and approval gates decide), and flag off (default) the preview is
-    # byte-identical to before; rollback = unset the env var.
+    # and approval gates decide); rollback = explicit 0/false/no/off.
     # F-soak hardening: fail open (findings field absent) on any port
     # error, including import failure -- the preview must never break
     # because an advisory scan did.

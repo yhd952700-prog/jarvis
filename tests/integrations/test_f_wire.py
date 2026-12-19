@@ -21,8 +21,13 @@ ALL_FLAGS = (
 
 @pytest.fixture(autouse=True)
 def _flags_off(monkeypatch):
+    # Hermes flags default ON since core fusion 2026-12-19: the "off"
+    # baseline is the explicit rollback value, not an unset env var.
     for name in ALL_FLAGS:
-        monkeypatch.delenv(name, raising=False)
+        if name.startswith("JARVIS_HERMES_"):
+            monkeypatch.setenv(name, "0")
+        else:
+            monkeypatch.delenv(name, raising=False)
 
 
 # --------------------------------------------------------------------------- #

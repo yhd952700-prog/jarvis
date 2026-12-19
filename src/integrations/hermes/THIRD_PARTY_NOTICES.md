@@ -117,3 +117,25 @@ reuse Nous Research's registered client credentials.
   through to the draft-chain validation above. This path is not
   gated by JARVIS_HERMES_SKILL_DRAFT_ENABLED either.
 - License/NOTICE unchanged; no new dependencies.
+
+## Core fusion (2026-12-19; supersedes flag/wiring wording above)
+
+- All three Hermes flags default ON; explicit `0/false/no/off` is the
+  per-module rollback. Historical sections above record earlier states.
+- bounded_memory.py: the in-memory `BoundedMemoryStore` (a second
+  memory truth without Space isolation) was deleted. The module is now
+  the memory kernel's bounded curated layer: persistence only through
+  the kernel (`hermes:curated:` keys), `space_id` required
+  fail-closed, advisory scan in account-memory responses, bounded
+  rendering in chat recall injection.
+- text_sanitize.py: default on in the bot terminal and in desktop
+  gateway-failure evidence lines (the weaker local ANSI regex there
+  was deleted; one implementation).
+- skill_draft.py: install-preview risk scan default on (advisory);
+  drafts remain `pending_approval`, findings block approval.
+- arg_coercion.py (new): behaviour adapted from upstream
+  `tools/arg_coercion.py` at the same pinned commit; schema-guided
+  tool-argument repair, applied before the permission/approval gate
+  in chat dispatch and idempotently in the tool registry.
+- License/NOTICE unchanged (MIT, Copyright (c) 2025 Nous Research);
+  no new dependencies, no upstream code copied verbatim or executed.

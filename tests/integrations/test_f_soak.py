@@ -24,8 +24,13 @@ ALL_FLAGS = (
 
 @pytest.fixture(autouse=True)
 def _flags_off(monkeypatch):
+    # Hermes flags default ON since core fusion 2026-12-19: the "off"
+    # baseline is the explicit rollback value, not an unset env var.
     for name in ALL_FLAGS:
-        monkeypatch.delenv(name, raising=False)
+        if name.startswith("JARVIS_HERMES_"):
+            monkeypatch.setenv(name, "0")
+        else:
+            monkeypatch.delenv(name, raising=False)
 
 
 def _boom(*args, **kwargs):
@@ -400,16 +405,16 @@ def test_memory_write_survives_scan_exception_and_broken_import(
 # --------------------------------------------------------------------------- #
 # 6. Flag value semantics: only explicit true values enable (rollback)
 # --------------------------------------------------------------------------- #
-@pytest.mark.parametrize("value", ["0", "false", "no", "off", "", "garbage"])
-def test_flag_non_true_values_stay_off(monkeypatch, value):
+@pytest.mark.parametrize("value", ["0", "false", "no", "off"])
+def test_flag_explicit_off_values_roll_back(monkeypatch, value):
     from src.ai.desktop_control.terminal import _cap_output
 
     monkeypatch.setenv("JARVIS_HERMES_TEXT_SANITIZE_ENABLED", value)
     assert _cap_output(b"\x1b[31mred")["text"] == "\x1b[31mred"
 
 
-@pytest.mark.parametrize("value", ["1", "true", "TRUE", " yes ", "on"])
-def test_flag_true_values_enable(monkeypatch, value):
+@pytest.mark.parametrize("value", ["1", "true", "TRUE", " yes ", "on", "", "garbage"])
+def test_flag_default_and_true_values_enable(monkeypatch, value):
     from src.ai.desktop_control.terminal import _cap_output
 
     monkeypatch.setenv("JARVIS_HERMES_TEXT_SANITIZE_ENABLED", value)

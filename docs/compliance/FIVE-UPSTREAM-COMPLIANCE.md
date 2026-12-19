@@ -11,7 +11,7 @@
 ## Hermes Agent (NousResearch/hermes-agent)
 移植包：`src/integrations/hermes/`
 
-#### `src/integrations/hermes/THIRD_PARTY_NOTICES.md` (md5 `895e421d233b0218da4859dc5a7943ea`, 6109 bytes, verbatim)
+#### `src/integrations/hermes/THIRD_PARTY_NOTICES.md` (md5 `06ae85fec907af93e9e84c2bebdac693`, 7374 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Hermes Agent ports (F line)
@@ -133,9 +133,31 @@ reuse Nous Research's registered client credentials.
   through to the draft-chain validation above. This path is not
   gated by JARVIS_HERMES_SKILL_DRAFT_ENABLED either.
 - License/NOTICE unchanged; no new dependencies.
+
+## Core fusion (2026-12-19; supersedes flag/wiring wording above)
+
+- All three Hermes flags default ON; explicit `0/false/no/off` is the
+  per-module rollback. Historical sections above record earlier states.
+- bounded_memory.py: the in-memory `BoundedMemoryStore` (a second
+  memory truth without Space isolation) was deleted. The module is now
+  the memory kernel's bounded curated layer: persistence only through
+  the kernel (`hermes:curated:` keys), `space_id` required
+  fail-closed, advisory scan in account-memory responses, bounded
+  rendering in chat recall injection.
+- text_sanitize.py: default on in the bot terminal and in desktop
+  gateway-failure evidence lines (the weaker local ANSI regex there
+  was deleted; one implementation).
+- skill_draft.py: install-preview risk scan default on (advisory);
+  drafts remain `pending_approval`, findings block approval.
+- arg_coercion.py (new): behaviour adapted from upstream
+  `tools/arg_coercion.py` at the same pinned commit; schema-guided
+  tool-argument repair, applied before the permission/approval gate
+  in chat dispatch and idempotently in the tool registry.
+- License/NOTICE unchanged (MIT, Copyright (c) 2025 Nous Research);
+  no new dependencies, no upstream code copied verbatim or executed.
 ````
 
-#### `src/integrations/hermes/SBOM-hermes.json` (md5 `f7655df5324b4f749cd18936f1624ac0`, 5040 bytes, verbatim)
+#### `src/integrations/hermes/SBOM-hermes.json` (md5 `b0b41935c950ce802118482e1ceaca5f`, 6629 bytes, verbatim)
 
 ````json
 {
@@ -158,14 +180,15 @@ reuse Nous Research's registered client credentials.
         "tools/memory_tool_store.py"
       ],
       "license": "MIT",
-      "feature_flag": "JARVIS_HERMES_MEMORY_ENABLED (default off)",
+      "feature_flag": "JARVIS_HERMES_MEMORY_ENABLED (default on; explicit 0/false/no/off rolls back)",
       "dependencies_introduced": [],
       "vendored_or_third_party": [],
-      "modifications": "Scopes keyed by employee_id/project_id; in-memory store, no HERMES_HOME file I/O; approval staging with pinned matched entry; frozen snapshot; over-limit rejection without silent pruning. Content scan wired (feature/f-soak) into account-memory write/patch responses as advisory finding, flag default off; store itself unwired.",
+      "modifications": "Core fusion 2026-12-19: in-memory BoundedMemoryStore (second memory truth, no Space) DELETED; module is now the memory kernel's bounded curated layer (scan/bounds/delimiter/frozen snapshot), persistence only via kernel.store/recall under hermes:curated: keys, space_id required fail-closed (B-11), global=within-Space. Content scan advisory in account-memory write/patch responses, default on, fail-open; chat recall injection renders through bound_curated_texts.",
       "wired_into": [
-        "src/gateway/account_memory.py"
+        "src/gateway/account_memory.py",
+        "src/ai/jarvis.py"
       ],
-      "wiring_status": "partially-wired: content scan advisory in account-memory write/patch responses (flag default off, fail-open); bounded store itself unwired",
+      "wiring_status": "wired default-on: (1) account-memory advisory scan; (2) chat recall injection bounded rendering + kernel curated render for the bot Space; curated add/patch/remove are kernel-layer APIs for authorised runtime callers (no new user tool/UI writer yet)",
       "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
       "notice_file": null,
       "port_type": "behaviour port (re-implemented for Jarvis; no upstream code copied verbatim)"
@@ -176,7 +199,7 @@ reuse Nous Research's registered client credentials.
         "tools/skill_manager_tool.py"
       ],
       "license": "MIT",
-      "feature_flag": "JARVIS_HERMES_SKILL_DRAFT_ENABLED (default off; gates create_skill_draft + install-preview advisory scan only). Draft-chain validation runs by default under JARVIS_SKILL_DRAFT_CHAIN_ENABLED (default on; explicit 0/false/no/off is the chain rollback)",
+      "feature_flag": "JARVIS_HERMES_SKILL_DRAFT_ENABLED (default on; explicit 0/false/no/off rolls back; gates create_skill_draft + install-preview advisory scan). Draft-chain validation runs by default under JARVIS_SKILL_DRAFT_CHAIN_ENABLED (default on)",
       "dependencies_introduced": [],
       "vendored_or_third_party": [],
       "modifications": "Draft-only validation and risk scan; no skills-directory writes; no self-enablement; immutable IDs. Risk scan wired (feature/f-wire) into skill install preview as advisory findings, Hermes flag default off. Parse/scan validation also wired into the F-line draft chain (src/gateway/skill_draft_chain.py), default ON via JARVIS_SKILL_DRAFT_CHAIN_ENABLED, called directly without the Hermes flag; chain rollback = JARVIS_SKILL_DRAFT_CHAIN_ENABLED=0. Also POST /learn/drafts parse (src/gateway/skills.py); see wiring_status.",
@@ -185,7 +208,7 @@ reuse Nous Research's registered client credentials.
         "src/gateway/skill_draft_chain.py",
         "src/gateway/skills.py"
       ],
-      "wiring_status": "wired: (1) skill install preview risk scan in skill_packages.py (flag JARVIS_HERMES_SKILL_DRAFT_ENABLED default off, advisory, fail-open); (2) skill-draft chain validation parse+scan in skill_draft_chain.py validate_draft (gated by JARVIS_SKILL_DRAFT_CHAIN_ENABLED default on, not by the Hermes flag; module fault fail-open); (3) POST /learn/drafts frontmatter parse in skills.py (unconditional in endpoint, format errors fall through to chain validation). Draft creation/approval helpers in this module remain unwired.",
+      "wiring_status": "wired default-on: (1) skill install preview risk scan in skill_packages.py (advisory, fail-open); (2) skill-draft chain validation parse+scan in skill_draft_chain.py (JARVIS_SKILL_DRAFT_CHAIN_ENABLED default on, module fault fail-open); (3) POST /learn/drafts frontmatter parse in skills.py. Drafts stay pending_approval; risk findings block approval.",
       "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
       "notice_file": null,
       "port_type": "behaviour port (re-implemented for Jarvis; no upstream code copied verbatim)"
@@ -200,16 +223,36 @@ reuse Nous Research's registered client credentials.
       ],
       "license": "MIT",
       "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
-      "feature_flag": "JARVIS_HERMES_TEXT_SANITIZE_ENABLED (default off)",
+      "feature_flag": "JARVIS_HERMES_TEXT_SANITIZE_ENABLED (default on; explicit 0/false/no/off rolls back)",
       "dependencies_introduced": [],
       "vendored_or_third_party": [],
-      "modifications": "Code-level rewrite (not verbatim, no upstream code executed); flag-gated default off, wired (feature/f-wire) into bot-terminal subprocess output, soak-hardened (feature/f-soak: TAG/bidi stripping composed in, fail-open on port error); Unicode-TAG behaviour credited upstream to block/goose#10746, credit retained.",
+      "modifications": "Code-level rewrite (not verbatim, no upstream code executed); default on, wired into bot-terminal subprocess output and desktop gateway-failure evidence lines (replacing the weaker local ANSI regex in src/desktop/gateway_failure.py -- one implementation); TAG/bidi stripping composed in, fail-open on port error; Unicode-TAG behaviour credited upstream to block/goose#10746, credit retained.",
       "wired_into": [
-        "src/ai/desktop_control/terminal.py"
+        "src/ai/desktop_control/terminal.py",
+        "src/desktop/gateway_failure.py"
       ],
-      "wiring_status": "wired: bot-terminal subprocess output (flag default off, fail-open)",
+      "wiring_status": "wired default-on: bot-terminal subprocess output + desktop gateway-failure evidence lines (fail-open)",
       "notice_file": null,
       "port_type": "rewrite (code-level; no upstream text copied verbatim)"
+    },
+    {
+      "jarvis_path": "src/integrations/hermes/arg_coercion.py",
+      "upstream_paths": [
+        "tools/arg_coercion.py"
+      ],
+      "license": "MIT",
+      "feature_flag": "none (always on; schema-guided, conservative, idempotent)",
+      "dependencies_introduced": [],
+      "vendored_or_third_party": [],
+      "modifications": "Core fusion 2026-12-19: behaviour re-implemented as a pure (schema,args) function; no registry lookup, no argument-value logging, input dict never mutated, JSON-string length cap. Chat dispatch coerces BEFORE the permission/approval gate (approver sees executed args); registry re-applies idempotently before permission/schema validation. Undeclared fields (vault_ref) untouched; enum/additionalProperties/required still enforced after.",
+      "wired_into": [
+        "src/ai/jarvis.py",
+        "src/ai/tool_registry.py"
+      ],
+      "wiring_status": "wired default-on: tool execution argument repair on chat dispatch (pre-gate) and registry execute (pre-validation)",
+      "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
+      "notice_file": null,
+      "port_type": "behaviour port (re-implemented for Jarvis; no upstream code copied verbatim)"
     }
   ]
 }
