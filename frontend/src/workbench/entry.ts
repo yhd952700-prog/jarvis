@@ -6,8 +6,9 @@ import { mountRoomIsland } from "./room-island";
 import { mountComputerIsland } from "./computer-island";
 import { mountConnectIsland } from "./connect-island";
 import { mountUsageIsland, mountApprovalTierIsland } from "./model-usage-island";
+import { mountProfileIsland } from "./profile-island";
 (window as any).JarvisIslandsBoot = {
   mountIslands, mountCreateIsland, renderTaskIsland,
   createLiveUpdates, mountLiveUpdates, mountRoomIsland, mountComputerIsland,
-  mountConnectIsland, mountUsageIsland, mountApprovalTierIsland,
+  mountConnectIsland, mountUsageIsland, mountApprovalTierIsland, mountProfileIsland,
 };
