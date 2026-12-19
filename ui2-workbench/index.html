@@ -464,8 +464,8 @@ button:active{filter:brightness(.94)}.jc-space-card{cursor:pointer}.comp-in .chi
 .jc-apps-cat{display:grid!important;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:18px}body.mobile #phComp{display:none!important}body.mobile.comp-open #phComp{display:block!important;max-height:46dvh;overflow:auto}
 #appsWrap .cards,#phAppsWrap .cards{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 #appsWrap .app-card,#phAppsWrap .app-card{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-#skillsWrap .app-card,#phSkillsWrap .app-card{display:flex;flex-direction:column;align-items:flex-start;gap:6px}
-#skillsWrap .app-card p,#phSkillsWrap .app-card p{margin:0;line-height:1.5}
+#skillsWrap .app-card,#phSkillsWrap .app-card,#toolsWrap .app-card,#phToolsWrap .app-card{display:flex;flex-direction:column;align-items:flex-start;gap:6px}
+#skillsWrap .card p,#phSkillsWrap .card p,#toolsWrap .card p,#phToolsWrap .card p{margin:6px 0;line-height:1.5}
 .jc-sec-h{font-size:17px;margin:20px 0 10px}
 .jc-cat-h{grid-column:1/-1;font-size:15px;margin:14px 0 0;color:var(--ink2)}
 @media(max-width:760px){.jc-apps-cat,#appsWrap .cards,#phAppsWrap .cards{grid-template-columns:1fr}}
@@ -477,18 +477,18 @@ button:active{filter:brightness(.94)}.jc-space-card{cursor:pointer}.comp-in .chi
 h1,h2,h3{text-shadow:none}
 .set-line{flex-wrap:wrap}.set-line>div{min-width:0;flex:1 1 220px}.set-line b,.set-line span{display:block;overflow-wrap:anywhere}
 .set-line .chip{display:inline-block}
-#skillsWrap .card .chip,#phSkillsWrap .card .chip{position:static;display:inline-block;margin:4px 4px 4px 0}
+#skillsWrap .card .chip,#phSkillsWrap .card .chip,#toolsWrap .card .chip,#phToolsWrap .card .chip{position:static;display:inline-block;margin:4px 4px 4px 0}
 .jc-gs-box{position:relative}.jc-gs-close{position:absolute;right:10px;top:10px;width:44px;height:44px;border:0;border-radius:12px;background:var(--panel);color:var(--ink);font-size:20px;cursor:pointer}
 .jc-gs-box input{padding-right:56px}
 .bot .nm b,.ph-chat-top b{overflow-wrap:anywhere}
-@media(max-width:700px){#ph-skills .cards,#skillsWrap .cards,#phSkillsWrap .cards{grid-template-columns:1fr 1fr!important}.avgrid{grid-template-columns:repeat(4,1fr)!important}#phInput{min-width:0;flex:1}.notify-stack{left:12px;right:12px;top:64px;pointer-events:none}.notify-stack button{pointer-events:auto}.modal{max-height:calc(100dvh - 24px)}}
+@media(max-width:700px){#ph-skills .cards,#ph-tools .cards,#skillsWrap .cards,#phSkillsWrap .cards,#toolsWrap .cards,#phToolsWrap .cards{grid-template-columns:1fr!important}.avgrid{grid-template-columns:repeat(4,1fr)!important}#phInput{min-width:0;flex:1}.notify-stack{left:12px;right:12px;top:64px;pointer-events:none}.notify-stack button{pointer-events:auto}.modal{max-height:calc(100dvh - 24px)}}
 </style></head><body>
 <div id="liveBanner" role="status"><span class="dot2"></span><span id="liveBannerText"></span><button id="liveRetry" style="display:none" onclick="liveBoot()">重试连接</button></div>
 <div class="app">
   <aside class="side" id="side">
     <div class="side-head"><button type="button" class="space-sel" id="spaceSel" aria-label="选择空间" aria-haspopup="menu" onclick="jcSpaceMenu(this)">全部空间 ▾</button><button class="jc-search-btn" type="button" aria-label="全局搜索" title="搜索" onclick="jcGlobalSearch()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button><input id="q" type="hidden" value=""><button class="create-plus" onclick="openCreate()" aria-label="创建 Bot" title="创建 Bot">＋</button></div>
     <div class="roster" id="roster"></div>
-    <div class="side-foot"><button class="side-brand" id="menuBtn" onclick="toggleMenu()" aria-label="打开工作台菜单" aria-haspopup="true"><img data-egg alt="贾维斯"><span>JARVIS</span></button><button class="apps-grid" onclick="jcAppsPop(event,false)" aria-label="连接应用、工具与技能" title="连接应用"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/></svg></button></div>
+    <div class="side-foot"><button class="side-brand" id="menuBtn" onclick="toggleMenu()" aria-label="打开工作台菜单" aria-haspopup="true"><img data-egg alt="贾维斯"><span>JARVIS</span></button><span class="jc-mode-badge" hidden>演示</span><button class="apps-grid" onclick="jcAppsPop(event,false)" aria-label="连接应用、工具与技能" title="连接应用"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/></svg></button></div>
   </aside>
 
   <main class="view on" id="view-chat">
@@ -509,7 +509,8 @@ h1,h2,h3{text-shadow:none}
   <main class="view" id="view-usage"><div class="page"><h2>用量与预算</h2><p class="sub">真实消耗来自已连接模型的工作记录，未定价如实标。</p><div id="usageWrap"></div></div></main>
   <main class="view" id="view-vault"><div class="page"><h2>保险库</h2><p class="sub">登录信息、支付、联系信息与环境密钥。明文只在你显式查看时短暂显示，员工使用须经你批准。</p><div id="vaultWrap"></div></div></main>
   <main class="view" id="view-apps"><div class="page"><h2>连接应用</h2><div id="appsWrap"></div></div></main>
-  <main class="view" id="view-skills"><div class="page"><h2>技能与工具</h2><div id="skillsWrap"></div></div></main>
+  <main class="view" id="view-skills"><div class="page"><h2>技能</h2><div id="skillsWrap"></div></div></main>
+  <main class="view" id="view-tools"><div class="page"><h2>工具</h2><div id="toolsWrap"></div></div></main>
   <main class="view" id="view-models"><div class="page"><h2>连接模型</h2>
     <div class="mh" id="models"></div></div></main>
 </div>
@@ -526,7 +527,7 @@ h1,h2,h3{text-shadow:none}
   <section class="ph-view on" id="ph-chat">
     <div class="ph-head"><button type="button" class="space-sel" id="phSpaceSel" aria-label="选择空间" aria-haspopup="menu" onclick="jcSpaceMenu(this)">全部空间 ▾</button><button class="jc-search-btn" type="button" aria-label="全局搜索" title="搜索" onclick="jcGlobalSearch()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button><button class="create-plus" onclick="openCreate()" aria-label="创建 Bot" title="创建 Bot">＋</button></div>
     <div class="ph-list" id="phList"></div>
-    <div class="side-foot ph-foot"><button class="side-brand ph-brand" onclick="toggleDrawer(true)" aria-label="打开工作台菜单"><img data-egg alt="贾维斯"><span>JARVIS</span></button><button class="apps-grid" onclick="jcAppsPop(event,true)" aria-label="连接应用、工具与技能" title="连接应用"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/></svg></button></div>
+    <div class="side-foot ph-foot"><button class="side-brand ph-brand" onclick="toggleDrawer(true)" aria-label="打开工作台菜单"><img data-egg alt="贾维斯"><span>JARVIS</span></button><span class="jc-mode-badge" hidden>演示</span><button class="apps-grid" onclick="jcAppsPop(event,true)" aria-label="连接应用、工具与技能" title="连接应用"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/></svg></button></div>
   </section>
   <section class="ph-view" id="ph-detail">
     <div class="ph-chat-top"><button class="ph-back" onclick="phShow('chat')" aria-label="返回">‹</button>
@@ -544,7 +545,8 @@ h1,h2,h3{text-shadow:none}
   <section class="ph-view" id="ph-usage"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>用量与预算</h2></div><div class="ph-page"><div id="phUsageWrap"></div></div></section>
   <section class="ph-view" id="ph-vault"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>保险库</h2></div><div class="ph-page"><p class="sub">明文只在显式查看时短暂显示，员工使用须经批准。</p><div id="phVaultWrap"></div></div></section>
   <section class="ph-view" id="ph-apps"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>连接应用</h2></div><div class="ph-page"><div id="phAppsWrap"></div></div></section>
-  <section class="ph-view" id="ph-skills"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>技能与工具</h2></div><div class="ph-page"><div id="phSkillsWrap"></div></div></section>
+  <section class="ph-view" id="ph-skills"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>技能</h2></div><div class="ph-page"><div id="phSkillsWrap"></div></div></section>
+  <section class="ph-view" id="ph-tools"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>工具</h2></div><div class="ph-page"><div id="phToolsWrap"></div></div></section>
   <section class="ph-view" id="ph-models"><div class="ph-page-h"><button class="iconbtn" onclick="toggleDrawer(true)" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>连接模型</h2></div><div class="ph-page"><div class="mh" id="phModels"></div></div></section>
   <div class="ph-scrim" id="phScrim" onclick="toggleDrawer(false)"></div>
   <aside class="ph-drawer" id="phDrawer">
@@ -885,7 +887,8 @@ h1,h2,h3{text-shadow:none}
     attachments: { liveCapable: true, label: "附件上传" },
     mentions: { liveCapable: true, label: "@提及" },
     sharedThreads: { liveCapable: true, label: "共享话题" },
-    skills: { liveCapable: true, label: "技能与工具" },
+    skills: { liveCapable: true, label: "技能" },
+    tools: { liveCapable: true, label: "工具" },
     apps: { liveCapable: true, label: "连接应用" },
     vault: { liveCapable: true, label: "保险库" },
     living: { liveCapable: true, label: "Living 状态" },
@@ -3278,7 +3281,7 @@ function renderAll(){
  saveSoon();
 }
 function phShow(v){phView=v;toggleDrawer(false);document.querySelectorAll(".ph-view").forEach(x=>x.classList.toggle("on",x.id==="ph-"+v||(v==="chat"&&x.id==="ph-chat")));
- navHTML($("#phNav"),true);if(v==="org")renderOrg();renderPhone();if(v==="vault"&&window.JarvisVault)JarvisVault.open();if(v==="apps"&&window.JarvisApps)JarvisApps.open();if(v==="skills"&&window.JarvisSkills)JarvisSkills.open();if(v==="usage"&&window.JarvisUsage)JarvisUsage.open();if(v==="work"&&window.JarvisWork)JarvisWork.open();if(v==="space"&&window.renderSpacePage)renderSpacePage();if(v==="settings"&&window.renderSettings)renderSettings();if(v==="models"){renderModels();if(window.mhSyncLive)mhSyncLive()}}
+ navHTML($("#phNav"),true);if(v==="org")renderOrg();renderPhone();if(v==="vault"&&window.JarvisVault)JarvisVault.open();if(v==="apps")jcOpenModule("JarvisApps","apps",true);if(v==="skills"&&window.JarvisSkills)JarvisSkills.openTab("skills");if(v==="tools"&&window.JarvisSkills)JarvisSkills.openTab("tools");if(v==="usage"&&window.JarvisUsage)JarvisUsage.open();if(v==="work"&&window.JarvisWork)JarvisWork.open();if(v==="space"&&window.renderSpacePage)renderSpacePage();if(v==="settings"&&window.renderSettings)renderSettings();if(v==="models"){renderModels();if(window.mhSyncLive)mhSyncLive()}}
 function renderPhone(){const n=state.employees.length;
  if(typeof phView!=="undefined"&&phView==="models")renderModels();
  $("#phOrgWrap").innerHTML=$("#orgWrap").innerHTML;
@@ -3370,15 +3373,28 @@ $("#q").addEventListener("input",()=>{$("#roster").innerHTML=rosterHTML()});
 const NAV=[["chat","聊天",'<path d="M4 5h16v11H8l-4 4z"/>'],["work","工作",'<path d="M4 6h16M4 12h16M4 18h10"/>'],["org","组织架构",'<circle cx="12" cy="5" r="2.4"/><circle cx="5" cy="19" r="2.4"/><circle cx="19" cy="19" r="2.4"/><path d="M12 7.4V12m0 0H5v4.6M12 12h7v4.6"/>'],["models","连接模型",'<rect x="7" y="7" width="10" height="10" rx="2"/><path d="M10 2v3M14 2v3M10 19v3M14 19v3M2 10h3M2 14h3M19 10h3M19 14h3"/>'],["settings","设置",'<circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/>']];
 function navHTML(el,mobile){const cur=mobile?(phView==="detail"?"chat":phView):view;
  el.innerHTML=NAV.map(n=>`<button data-v="${n[0]}" class="${n[0]===cur?"on":""}" onclick="${mobile?`phShow('${n[0]}')`:`show('${n[0]}')`}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">${n[2]}</svg>${n[1]}</button>`).join("")}
-function toggleMenu(force){const m=$("#menuPop");const on=force!==undefined?force:!m.classList.contains("on");m.classList.toggle("on",on)}
+/* 底部弹窗互斥:主菜单/应用弹窗/通知只开一个 */
+document.addEventListener("DOMContentLoaded",function(){var live=!!(window.JarvisAdapter&&JarvisAdapter.live);document.querySelectorAll(".jc-mode-badge").forEach(function(b){b.hidden=live})});
+function jcClosePops(except){if(except!=="menu"){const m=$("#menuPop");if(m)m.classList.remove("on")}
+ if(except!=="apps"){const a=document.getElementById("jcAppsPop");if(a)a.classList.remove("on")}
+ if(except!=="notify"){if(window.JarvisClean&&JarvisClean.notify&&JarvisClean.notify.open)JarvisClean.notify.open(false);
+  else{const n=document.getElementById("jcNPanel");if(n)n.classList.remove("on")}}}
+function toggleMenu(force){const m=$("#menuPop");const on=force!==undefined?force:!m.classList.contains("on");if(on)jcClosePops("menu");m.classList.toggle("on",on)}
 function toggleRoster(collapse){document.querySelector(".app").classList.toggle("roster-off",!!collapse);toggleMenu(false)}
-function toggleDrawer(open){$("#phDrawer").classList.toggle("on",!!open);$("#phScrim").classList.toggle("on",!!open)}
+function toggleDrawer(open){if(open)jcClosePops("menu");$("#phDrawer").classList.toggle("on",!!open);$("#phScrim").classList.toggle("on",!!open)}
 function closeDrawer(){toggleDrawer(false)}
 document.addEventListener("click",e=>{const m=$("#menuPop");if(m.classList.contains("on")&&!m.contains(e.target)&&!e.target.closest("#menuBtn")&&!e.target.closest("#floatBar"))toggleMenu(false)});
 /* bug审计P2: Esc 关弹窗/抽屉/电脑区（菜单+手机抽屉+comp+modal 一并收） */
 document.addEventListener("keydown",e=>{if(e.key!=="Escape")return;toggleMenu(false);closeDrawer();var _ap=document.getElementById("jcAppsPop");if(_ap)_ap.classList.remove("on");var _sm=document.querySelector(".jc-space-menu");if(_sm)_sm.remove();var _np=document.querySelector(".jc-npanel.on");if(_np)_np.classList.remove("on");window.__compClosed=true;const ph=document.getElementById("phComp");if(ph)ph.style.display="none";const cp=document.getElementById("compPanel");if(cp)cp.classList.remove("open");document.body.classList.remove("comp-expanded");if($("#scrim").classList.contains("on"))closeModal()});
 /* bug审计P1: modal 增强段 Esc 守卫（walkfix ⑦）与上幂等共存 */
-function show(v){view=v;toggleMenu(false);document.querySelectorAll(".view").forEach(x=>x.classList.toggle("on",x.id==="view-"+v));navHTML($("#nav"));navHTML($("#phNav"),true);if(v==="org")renderOrg();if(v==="models"){renderModels();if(window.mhSyncLive)mhSyncLive()}if(v==="space"&&window.renderSpacePage)renderSpacePage();if(v==="settings"&&window.renderSettings)renderSettings();if(v==="vault"&&window.JarvisVault)JarvisVault.open();if(v==="apps"&&window.JarvisApps)JarvisApps.open();if(v==="skills"&&window.JarvisSkills)JarvisSkills.open();if(v==="usage"&&window.JarvisUsage)JarvisUsage.open();if(v==="work"&&window.JarvisWork)JarvisWork.open();if(v==="space"&&window.renderSpacePage)renderSpacePage()}
+/* 模块未注册时导航不得静默跳过留空白页:占位+轮询重试,仍在该页才打开 */
+function jcOpenModule(mod,v,mob){var m=window[mod];if(m&&m.open){m.open();return}
+ var wrap=document.getElementById(mob?"phAppsWrap":"appsWrap");
+ if(wrap&&!wrap.innerHTML)wrap.innerHTML='<div class="empty-state"><h3>正在打开连接应用…</h3><p>马上就好。</p></div>';
+ var n=0;var t=setInterval(function(){n++;var mm=window[mod];
+  if(mm&&mm.open){clearInterval(t);if((mob?phView:view)===v)mm.open();return}
+  if(n>50){clearInterval(t);if(wrap&&(mob?phView:view)===v)wrap.innerHTML='<div class="empty-state"><h3>连接应用没打开</h3><p>请点下面重试。</p><button class="btn-p" onclick="jcOpenModule(\''+mod+'\',\''+v+'\','+(mob?"true":"false")+')">重试</button></div>'}},200)}
+function show(v){view=v;toggleMenu(false);document.querySelectorAll(".view").forEach(x=>x.classList.toggle("on",x.id==="view-"+v));navHTML($("#nav"));navHTML($("#phNav"),true);if(v==="org")renderOrg();if(v==="models"){renderModels();if(window.mhSyncLive)mhSyncLive()}if(v==="space"&&window.renderSpacePage)renderSpacePage();if(v==="settings"&&window.renderSettings)renderSettings();if(v==="vault"&&window.JarvisVault)JarvisVault.open();if(v==="apps")jcOpenModule("JarvisApps","apps",false);if(v==="skills"&&window.JarvisSkills)JarvisSkills.openTab("skills");if(v==="tools"&&window.JarvisSkills)JarvisSkills.openTab("tools");if(v==="usage"&&window.JarvisUsage)JarvisUsage.open();if(v==="work"&&window.JarvisWork)JarvisWork.open();if(v==="space"&&window.renderSpacePage)renderSpacePage()}
 /* D 线 Model Hub 连接面板并入 UI8（原型模拟档）：
    连接状态机对齐 D 线规格 not_connected→testing→connected/failed（+disabled），
    但原型绝不置 connected：形状校验通过只置 simulated_prototype 并明示未真实连接。
@@ -5719,7 +5735,7 @@ function html(){
      +ownPickHTML("app-own-"+a[0],ownNorm(c.ownership).spaceId,"连接归属空间")
      +'<button class="chip" data-apps-own="'+esc(svc)+'">改归属</button></div>':"";
    return _gh+'<div class="card app-card jc-apps-row" data-app-id="'+esc(a[0])+'"><div style="display:flex;gap:var(--sp-3);align-items:center;flex-wrap:wrap">'
-    +'<span class="jc-apps-ico" style="background:'+esc(a[4])+'22;color:'+esc(a[4])+'" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+(APP_ICONS[a[0]]||"")+'</svg></span>'
+    +'<span class="jc-apps-ico" style="background:'+esc(a[4])+'22;color:'+esc(a[4])+'" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+((typeof APP_ICONS!=="undefined"&&APP_ICONS[a[0]])||"")+'</svg></span>'
     +'<b style="flex:1">'+esc(a[1])+'</b><span class="chip">'+esc(a[2])+'</span><span class="chip">'+esc(label)+'</span>'
     +((c&&typeof ownBadgeHTML==="function")?ownBadgeHTML(c.ownership):"")+'</div>'
     +'<p>'+esc(a[3])+'</p>'+ownCtl+'</div>'}).join("")+'</div>';
@@ -5734,7 +5750,8 @@ function html(){
  h+='<div style="margin:22px 0"><button class="btn-p" data-apps-act="add">＋ 添加自定义连接器</button></div>';
  return h;
 }
-function render(){var _m=document.body.classList.contains("mobile");var _o=$(_m?"#appsWrap":"#phAppsWrap");if(_o)_o.innerHTML="";var _t=$(_m?"#phAppsWrap":"#appsWrap");if(_t)_t.innerHTML=html()}
+function render(){var _m=document.body.classList.contains("mobile");var _o=$(_m?"#appsWrap":"#phAppsWrap");if(_o)_o.innerHTML="";var _t=$(_m?"#phAppsWrap":"#appsWrap");if(!_t)return;
+ try{_t.innerHTML=html()}catch(e){_t.innerHTML='<div class="empty-state"><h3>连接应用没打开</h3><p>请点下面重试。</p><button class="btn-p" data-apps-act="retry">重试</button></div>'}}
 function load(){
  if(!live()){render();return}
  Promise.all([JarvisAdapter.listAppAccounts(),JarvisAdapter.appsSummary(),JarvisAdapter.listAppExceptions(),JarvisAdapter.listCompanies().catch(function(){return[]}),
@@ -5862,7 +5879,8 @@ document.addEventListener("click",function(ev){var cb=ev.target.closest&&ev.targ
  var tb=ev.target.closest&&ev.target.closest("[data-apps-tab]");if(tb){st.filter=tb.getAttribute("data-apps-tab");render();return}
  var b=ev.target.closest&&ev.target.closest("[data-apps-act]");if(!b)return;
  var act=b.getAttribute("data-apps-act"),id=b.getAttribute("data-appsid");
- if(act==="add")addForm();
+ if(act==="retry"){render();load()}
+ else if(act==="add")addForm();
  else if(act==="add-save")addSave();
  else if(act==="cancel")closeAppsModal();
  else if(act==="key")keyForm(id);
@@ -5958,10 +5976,11 @@ var st={tab:"skills",skills:[],tools:[],servers:[],library:[],q:"",err:"",
 function live(){return !!(window.JarvisAdapter&&JarvisAdapter.live)}
 function esc(x){return String(x==null?"":x).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
 function emps(){try{return (typeof state!=="undefined"&&state.employees)||[]}catch(e){return[]}}
-function badge(){return live()?"":'<span class="chip">演示 · 未连接后端</span>'}
+function badge(){return ""}
 function tabs(){
- return '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">'+badge()
- +[["skills","技能包"],["tools","聊天工具"],["mcp","MCP 服务"]].map(function(t){
+ if(st.tab==="skills")return "";
+ return '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">'
+ +[["tools","聊天工具"],["mcp","外部工具接口"]].map(function(t){
    return '<button class="chip" data-sk-act="tab" data-skid="'+t[0]+'" aria-pressed="'+(st.tab===t[0])+'">'+t[1]+"</button>"}).join("")
  +"</div>";
 }
@@ -5998,13 +6017,12 @@ function skillsHTML(){
  var h='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">'
  +'<input class="jc-sk-q" type="search" placeholder="搜索技能" value="'+esc(st.q)+'" aria-label="搜索技能">'
  +'<button class="btn-p" data-sk-act="skill-add">＋ 新建技能</button></div>';
- if(!shown.length)h+='<div class="empty-state"><h3>还没有技能包</h3><p>'+(live()?"新建登记，或从本地技能库安装；装后未启用，首跑须你批准。":"未连接后端，可新建本地技能。")+'</p></div>';
- else h+='<div class="cards">'+shown.map(skillHTML).join("")+"</div>";
+ if(shown.length)h+='<div class="cards">'+shown.map(skillHTML).join("")+"</div>";
+ else if(st.q)h+='<div class="empty-state"><h3>没找到这个技能</h3></div>';
  if(live()&&st.library.length){
   h+='<h3>本地技能库</h3><div class="cards">'+st.library.map(function(s){
    return `<div class="app-card tap-card" tabindex="0" role="button" aria-label="${esc(s.name)}，本地技能库，查看详情" data-skill-id="${esc(s.name)}" onclick="if(event.target.closest('button,select,input,a'))return;openSkillDetail(${jsArg(s.name)})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openSkillDetail(${jsArg(s.name)})}" data-toast="${esc(s.name)}：${esc(s.description||"")}"><b>${esc(s.name)}</b><p>${esc(s.description||"")}${s.version?" · 版本 "+esc(s.version):""}${s.installed?" · 已安装":" · 未安装"}${s.update_status==="update_available"?" · 有更新":""}</p><button class="chip tap-main" data-sk-act="skill-detail" data-skid="${esc(s.name)}">查看详情</button>${(!s.installed||s.update_status==="update_available")?'<button class="chip" data-sk-act="lib-install" data-skid="'+esc(s.name)+'">'+(s.installed?"更新":"安装")+'</button>':""}</div>`}).join("")+"</div>";
  }
- h+='<p>技能脚本不在此直接运行：首跑走审批，批准后才执行。员工自写的学习草稿在上方待审区审核。</p>';
  if(typeof builtinSkillsHTML==="function")h+=builtinSkillsHTML();
  return h;
 }
@@ -6029,8 +6047,7 @@ function toolHTML(t){
 }
 function toolsHTML(){
  var list=live()?st.tools:st.demoTools;
- var h=list.length?'<div class="cards">'+list.map(toolHTML).join("")+"</div>"
-  :'<div class="empty-state"><h3>'+(live()?"后端暂无聊天工具":"演示模式无工具清单")+'</h3><p>聊天工具清单来自后端注册表，开关下一句话生效；暂未开放的会如实列出原因。</p></div>';
+ var h=list.length?'<div class="cards">'+list.map(toolHTML).join("")+"</div>":"";
  if(typeof builtinToolsHTML==="function")h+=builtinToolsHTML();
  return h;
 }
@@ -6054,8 +6071,8 @@ function serverHTML(sv){
 }
 function mcpHTML(){
  var list=live()?st.servers:st.demoServers;
- var h='<div style="margin-bottom:12px"><button class="btn-p" data-sk-act="mcp-add">＋ 添加 MCP 服务</button></div>';
- if(!list.length)h+='<div class="empty-state"><h3>还没有 MCP 服务</h3><p>未绑定的服务只有你能用，员工看不到；密钥走保险库，不在此填写。</p></div>';
+ var h='<div style="margin-bottom:12px"><button class="btn-p" data-sk-act="mcp-add">＋ 添加外部工具接口</button></div>';
+ if(!list.length)h+='<div class="empty-state"><h3>还没有外部工具接口</h3><p>未绑定的服务只有你能用，员工看不到；密钥走保险库，不在此填写。</p></div>';
  else h+='<div class="cards">'+list.map(serverHTML).join("")+"</div>";
  return h;
 }
@@ -6066,7 +6083,7 @@ function html(){
  h+=st.tab==="tools"?toolsHTML():st.tab==="mcp"?mcpHTML():skillsHTML();
  return h;
 }
-function render(){var _m=document.body.classList.contains("mobile");var _o=$(_m?"#skillsWrap":"#phSkillsWrap");if(_o)_o.innerHTML="";var _t=$(_m?"#phSkillsWrap":"#skillsWrap");if(_t)_t.innerHTML=html()}
+function render(){var _m=document.body.classList.contains("mobile");var _tools=st.tab!=="skills";var _ids=_tools?["#toolsWrap","#phToolsWrap"]:["#skillsWrap","#phSkillsWrap"];var _o=$(_m?_ids[0]:_ids[1]);if(_o)_o.innerHTML="";var _t=$(_m?_ids[1]:_ids[0]);if(_t)_t.innerHTML=html()}
 function load(){
  if(!live()){render();return}
  Promise.all([
@@ -6307,7 +6324,7 @@ document.addEventListener("click",function(ev){
 document.addEventListener("input",function(ev){
  if(ev.target&&ev.target.classList&&ev.target.classList.contains("jc-sk-q")){
   st.q=ev.target.value;clearTimeout(st._qt);st._qt=setTimeout(render,250)}});
-var api={open:function(){render();load()},render:render};
+var api={open:function(){render();load()},openTab:function(t){st.tab=t;render();load()},render:render};
 window.JarvisSkills=api;
 if(window.JarvisClean&&JarvisClean.register)JarvisClean.register("skills",api);
 })();
@@ -6361,9 +6378,9 @@ function body(){
  if(st.err)h+='<p role="alert" style="color:var(--red);margin-bottom:12px">'+esc(st.err)+"</p>";
  if(!live()){
   h+='<div class="empty-state usage-empty"><h3>暂无真实用量</h3>'
-   +'<p>演示模式无真实用量。连接后端与模型并开始工作后，这里按下面维度显示真实消耗，不放假数字。上方筛选可切换时间与空间。</p><div class="dim-row"><span>按模型</span><span>按员工</span><span>按任务</span><span>按日</span><span>费用</span></div></div>'
+   +'<p>连接后端与模型并开始工作后，这里按下面维度显示真实消耗。</p><div class="dim-row"><span>按模型</span><span>按员工</span><span>按任务</span><span>按日</span><span>费用</span></div></div>'
    +'<div class="cards"><div class="card"><div class="k">你的 AI 员工</div><div class="big">'
-   +emps().length+' 位</div><p>本机演示名单</p></div>'+softCard()+"</div>";
+   +emps().length+' 位</div><p>本机名单</p></div>'+softCard()+"</div>";
   return h}
  if(st.loading&&!st.sum)return h+'<p class="sub">正在读取真实用量…</p>';
  var d=st.sum;
@@ -7100,7 +7117,7 @@ function body(go){
   +line("使用记录","员工使用须经你批准，明文不回传",'<button class="set-btn" onclick="setGo(\''+go+'\',\'vault\')">查看</button>')
   +line("恢复","密钥只写不回显，只进后端加密存储，不明文导出",tag("只写不回显"))
   +'</div>'+((typeof ownQuickHTML==="function")?ownQuickHTML():"");
- return '<div class="set-card"><div id="setUsageChart-'+go+'">'+(live?"正在读取用量…":'<div class="usage-empty"><h3>暂无真实用量</h3><p>连接模型并开始工作后，这里显示真实消耗，不放假数字。</p><div class="dim-row"><span>按模型</span><span>按员工</span><span>按任务</span><span>按日</span><span>费用</span></div><p style="margin-top:16px"><button class="set-btn" onclick="setGo(\''+go+'\',\'usage\')">打开用量页</button></p></div>')+'</div></div>';
+ return '<div class="set-card"><div id="setUsageChart-'+go+'">'+(live?"正在读取用量…":'<div class="usage-empty"><h3>暂无真实用量</h3><p>连接模型并开始工作后，这里显示真实消耗，不放假数字。</p><div class="dim-row"><span>按模型</span><span>按员工</span><span>按任务</span><span>按日</span><span>费用</span></div></div>')+'</div></div>';
 }
 function html(go){
  return '<div class="set-wrap"><nav class="set-nav">'+GROUPS.map(function(g){return '<button type="button" class="'+(cur===g[0]?"on":"")+'" onclick="setGroup(\''+g[0]+'\')">'+g[1]+'</button>'}).join("")+'</nav><div>'+body(go)+'</div></div>';
@@ -7444,6 +7461,7 @@ function jcAppsPop(ev,mob){
  var pop=document.getElementById("jcAppsPop");
  if(!pop){pop=document.createElement("div");pop.id="jcAppsPop";pop.className="apps-pop";document.body.appendChild(pop)}
  if(pop.classList.contains("on")){pop.classList.remove("on");return}
+ if(window.jcClosePops)jcClosePops("apps");
  pop.innerHTML=[["apps","连接应用"],["tools","工具"],["skills","技能"]].map(function(x){
   return '<button data-apps-pop="'+x[0]+'">'+x[1]+'</button>'}).join("");
  var r=ev.currentTarget.getBoundingClientRect();
@@ -7454,12 +7472,7 @@ function jcAppsPop(ev,mob){
   b.onclick=function(){
    pop.classList.remove("on");
    var k=b.getAttribute("data-apps-pop");
-   if(k==="apps"){if(mob)phShow("apps");else show("apps");return}
-   if(mob)phShow("skills");else show("skills");
-   setTimeout(function(){
-    var t=document.querySelector('[data-sk-act="tab"][data-skid="'+k+'"]');
-    if(t)t.click();
-   },350);
+   if(mob)phShow(k);else show(k);
   }});
 }
 document.addEventListener("click",function(ev){
@@ -7539,7 +7552,7 @@ function loadMeta(){
  JarvisAdapter.voiceStatus().then(function(r){voice=r;render()}).catch(function(){voice={err:true};render()});
 }
 function foot(){
- if(!live())return '<div class="jc-nfoot">演示模式：通知与语音未连接后端。</div>';
+ if(!live())return '';
  var h='<div class="jc-nfoot">';
  if(push&&!push.err){
   h+='浏览器推送：'+(push.enabled?"已开启":"未开启")+'，本机订阅 '+(push.subscriptions_here||0)+' 个。';
@@ -7559,7 +7572,7 @@ function render(){
  var h='<div class="hd"><h3>通知</h3><span class="sp"></span>'
   +(unread()?'<button data-nact="ackall">全部已读</button>':"")
   +'<button data-nact="close" aria-label="关闭通知中心">×</button></div>';
- if(!live())h+='<div class="jc-nempty">演示模式，未连接后端。</div>';
+ if(!live())h+='<div class="jc-nempty">暂无通知</div>';
  else if(!items.length)h+='<div class="jc-nempty">暂无通知</div>';
  else h+=items.map(function(n){
   return '<div class="jc-nitem'+(n.acked?"":" unread")+'" data-nid="'+esc2(n.id)+'">'
@@ -7574,6 +7587,7 @@ function render(){
 function openPanel(force){
  var p=document.getElementById("jcNPanel");if(!p)return;
  panelOpen=force!==undefined?!!force:!panelOpen;
+ if(panelOpen&&window.jcClosePops)jcClosePops("notify");
  p.classList.toggle("on",panelOpen);
  if(panelOpen){render();load(false);loadMeta()}
 }
@@ -7712,6 +7726,8 @@ if(window.JarvisClean&&JarvisClean.register)JarvisClean.register("notify",{load:
 .jc-apps-cat{display:flex;flex-direction:column;gap:8px;margin-bottom:14px}
 .jc-apps-row{display:flex;align-items:center;gap:12px;background:var(--panel,#fff);border:1px solid var(--line);border-radius:14px;padding:10px 14px;min-height:56px}
 .jc-apps-row b{flex:1;font-size:15px}
+.jc-mode-badge{flex:none;font-size:11px;color:var(--ink2);border:1px solid var(--line);border-radius:99px;padding:2px 7px}
+.jc-switch{flex:none;width:46px;height:26px;min-height:26px!important;border-radius:99px;border:1px solid var(--line);background:var(--surface-chip,#e8e0d0);position:relative;cursor:pointer;padding:0}.jc-switch span{position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:#fff;transition:left .15s}.jc-switch.on{background:var(--amber,#a65210)}.jc-switch.on span{left:22px}
 .jc-apps-ico{flex:none;width:38px;height:38px;border-radius:11px;background:var(--surface-chip,#f3ead9);color:var(--amber,#a65210);display:inline-flex;align-items:center;justify-content:center;font-weight:750;font-size:16px}
 </style>
 
@@ -7773,7 +7789,7 @@ function collect(q){
      if(typeof setGroup==="function")setGroup(p[1]);
    }});
  });
- [["工作","work"],["组织架构","org"],["连接模型","models"],["连接应用","apps"],["技能与工具","skills"],["保险库","vault"]].forEach(function(p){
+ [["工作","work"],["组织架构","org"],["连接模型","models"],["连接应用","apps"],["技能","skills"],["工具","tools"],["保险库","vault"]].forEach(function(p){
   if(!q||p[0].indexOf(q)>=0)
    items.push({g:"页面",t:p[0],s:"",fn:function(){
      if(mobile()){if(typeof phShow==="function")phShow(p[1])}else if(typeof show==="function")show(p[1]);
@@ -8500,7 +8516,7 @@ const TOOLS=[
  ["浏览器","上网","打开网页、查资料、填表单","#e3ecf7","#2f5d8a",'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.7 3.8 9S14.5 18.4 12 21c-2.5-2.6-3.8-5.7-3.8-9S9.5 5.6 12 3z"/>',1],
  ["电脑","桌面","看屏幕、操作桌面应用","#e6f0e4","#3d6b35",'<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/>',1],
  ["文件","本机","读写工作目录里的文件","#f7ecd9","#8a5a1e",'<path d="M4 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/>',1],
- ["Plugins","扩展","插件能力，装好后员工可用","#efe6f7","#5f4390",'<path d="M9 3v4M15 3v4M7 7h10v4a5 5 0 0 1-10 0zM12 16v5"/>',1],
+ ["插件","扩展","插件能力，装好后员工可用","#efe6f7","#5f4390",'<path d="M9 3v4M15 3v4M7 7h10v4a5 5 0 0 1-10 0zM12 16v5"/>',1],
  ["MCP","扩展","外部工具协议，自定义连接器走这里","#e2f2f0","#1f6b62",'<path d="M8 7H6a4 4 0 0 0 0 8h2M16 7h2a4 4 0 0 1 0 8h-2M8 11h8"/>',1],
  ["终端","本机","命令行执行，审批后才跑","#ececec","#555049",'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M12 15h5"/>',0]];
 </script>
@@ -8634,7 +8650,7 @@ function draftMetaLine(d){const parts=[draftValidationLabel(d)];if(d.grade)parts
 function draftPreviewHTML(d){if(!d||!d.contentPreview)return"";return `<details class="adv-group" style="margin-top:var(--sp-2)"><summary>草稿内容</summary><pre style="white-space:pre-wrap;word-break:break-word;font-size:var(--fs-12);color:var(--ink2);margin:var(--sp-2) 0">${esc(d.contentPreview)}${d.contentTruncated?"\n…（预览截断，全文在后端）":""}</pre></details>`}
 function _draftRender(){if(window.JarvisSkills)JarvisSkills.render()}
 function draftSectionHTML(){
- if(!_b2Live())return `<details class="adv-group" style="max-width:980px"><summary>待审草稿</summary><p class="sub" style="margin-top:var(--sp-2)">原型模式未连接后端，连接后在这里审核员工自写的技能草稿，不显示假草稿。</p></details>`;
+ if(!_b2Live())return "";
  if(!liveDrafts.loaded&&!liveDrafts.loading)setTimeout(()=>liveLoadDrafts(false),0);
  const pending=liveDrafts.list.filter(d=>d.status==="draft");
  const head=liveDrafts.loading?"待审草稿 · 读取中…":"待审草稿 "+pending.length+" 件";
@@ -8667,10 +8683,20 @@ async function liveDecideDraftApproval(approvalId,ok){if(liveDrafts.cardBusyId)r
   toast(ok?"草稿已批准，技能已注册，员工默认可用":"草稿已拒绝，留痕不启用");
   liveDrafts.cardBusyId="";await liveLoadDrafts(true);
  }catch(e){liveDrafts.cardBusyId="";toast("草稿处置失败："+_b2Err(e));_draftRender()}}
-function builtinSkillsHTML(){
- return `<h3>内置技能（默认可用）</h3><div class="cards">${BUILTIN_SKILLS.map(s=>`<div class="card"><b>${esc(s[0])}</b><p>${esc(s[2])}</p><span class="chip">默认可用</span></div>`).join("")}</div>`}
-function builtinToolsHTML(){
- return `<h3>内置工具</h3><div class="cards">${TOOLS.map(t=>`<div class="card"><b>${esc(t[0])}</b><span class="chip">${esc(t[1])}</span><p>${esc(t[2])}</p><span class="chip">${t[6]?"默认可用":"审批后可用"}</span></div>`).join("")}</div>`}
+function jcBuiltinOff(){try{return JSON.parse(localStorage.getItem("jarvis-builtin-off-v1")||"[]")}catch(e){return[]}}
+function jcBuiltinToggle(kind,name,btn){var off=jcBuiltinOff();var k=kind+":"+name;var i=off.indexOf(k);
+ if(i>=0)off.splice(i,1);else off.push(k);
+ try{localStorage.setItem("jarvis-builtin-off-v1",JSON.stringify(off))}catch(e){}
+ var on=i<0?false:true;btn.setAttribute("aria-checked",String(on));btn.classList.toggle("on",on);
+ var card=btn.closest(".card");var st=card&&card.querySelector("[data-builtin-status]");
+ if(st)st.textContent=on?(btn.getAttribute("data-on-label")||"已启用"):"已停用"}
+function jcSwitch(kind,name,on,onLabel){return `<button type="button" class="jc-switch${on?" on":""}" role="switch" aria-checked="${on}" aria-label="${esc(name)}开关" data-on-label="${esc(onLabel)}" onclick="jcBuiltinToggle('${kind}','${esc(name)}',this)"><span></span></button>`}
+function builtinSkillsHTML(){var off=jcBuiltinOff();
+ return `<h3>内置技能</h3><div class="cards">${BUILTIN_SKILLS.map(s=>{var on=off.indexOf("skill:"+s[0])<0;
+  return `<div class="card"><div style="display:flex;gap:var(--sp-3);align-items:center"><span class="jc-apps-ico" aria-hidden="true">${esc(s[0].charAt(0))}</span><b style="flex:1">${esc(s[0])}</b>${jcSwitch("skill",s[0],on,"已启用")}</div><p>${esc(s[2])}</p><span class="chip" data-builtin-status>${on?"已启用":"已停用"}</span></div>`}).join("")}</div>`}
+function builtinToolsHTML(){var off=jcBuiltinOff();
+ return `<h3>内置工具</h3><div class="cards">${TOOLS.map(t=>{var on=off.indexOf("tool:"+t[0])<0;var lab=t[6]?"已启用":"审批后可用";
+  return `<div class="card"><div style="display:flex;gap:var(--sp-3);align-items:center"><span class="jc-apps-ico" style="background:${esc(t[3])};color:${esc(t[4])}" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${t[5]}</svg></span><b style="flex:1">${esc(t[0])}</b>${jcSwitch("tool",t[0],on,lab)}</div><p>${esc(t[2])}</p><span class="chip">${esc(t[1])}</span> <span class="chip" data-builtin-status>${on?lab:"已停用"}</span></div>`}).join("")}</div>`}
 /* ---- 系统推送（旧 pushState 同契约；SW 注册走现行单文件路径） ---- */
 let pushState={loaded:false,busy:"",enabled:null,subscriptionsHere:null,permission:"",localSub:false,registered:false,supported:null,supportNote:"",error:"",msg:"",deepApproval:""};
 function pushSupport(){
