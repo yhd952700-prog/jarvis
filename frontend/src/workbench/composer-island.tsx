@@ -19,12 +19,20 @@
 // Tenth batch B: queue is real host-side sequencing — while a reply
 // streams, further sends enqueue per employee in the host store and
 // drain one-by-one through the same adapter chatStream channel after
-// the current turn ends (chip shows the queued count, clear drops
-// them). Steer (inject into the running turn) has no provider
-// mid-turn injection API and stays unwired, not faked.
+// the current turn ends. Eleventh batch B: queued messages can be
+// steered for real — the chip opens the queue list; 先发 promotes an
+// item to the head, 改向发送 promotes it and stops the current turn
+// so the existing drain sends it next, 删除 drops one item, 清空
+// drops all. This is queue steering, honestly labelled: provider
+// mid-turn injection still does not exist and is not faked.
 import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { createPortal } from "react-dom";
+
+export interface QueuedItem {
+  text: string;
+  attachments: number;
+}
 
 export interface ComposerBridge {
   names(): string[];
@@ -32,6 +40,9 @@ export interface ComposerBridge {
   onDrop(index: number): void;
   onStop(): void;
   onQueueClear(): void;
+  onQueuePromote(index: number): void;
+  onQueueSteer(index: number): void;
+  onQueueRemove(index: number): void;
 }
 
 interface MentionState {
@@ -46,10 +57,44 @@ function ComposerView({ bridge, input, chipsEl, attachNames, sending, queued }: 
   chipsEl: HTMLElement;
   attachNames: string[];
   sending: boolean;
-  queued: number;
+  queued: QueuedItem[];
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [mention, setMention] = useState<MentionState | null>(null);
+  const [queueOpen, setQueueOpen] = useState(false);
+  const [queuePos, setQueuePos] = useState({ left: 0, bottom: 0 });
+
+  useEffect(() => {
+    if (!queued.length) setQueueOpen(false);
+  }, [queued.length]);
+
+  useEffect(() => {
+    if (!queueOpen) return;
+    const onDocDown = (ev: MouseEvent) => {
+      const t = ev.target as HTMLElement | null;
+      if (t && !t.closest(".jc-queue-panel") && !t.closest(".jc-queue-btn")) {
+        setQueueOpen(false);
+      }
+    };
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") setQueueOpen(false);
+    };
+    document.addEventListener("mousedown", onDocDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDocDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [queueOpen]);
+
+  const toggleQueue = () => {
+    const r = input.getBoundingClientRect();
+    setQueuePos({
+      left: Math.max(8, Math.min(r.left, window.innerWidth - 368)),
+      bottom: window.innerHeight - r.top + 6,
+    });
+    setQueueOpen((v) => !v);
+  };
 
   useEffect(() => {
     const onInput = () => {
@@ -94,13 +139,44 @@ function ComposerView({ bridge, input, chipsEl, attachNames, sending, queued }: 
           aria-label="停止生成" title="停止生成（后端按用户中断收口）"
           onClick={() => bridge.onStop()}>■ 停止</button>
       )}
-      {queued > 0 && (
+      {queued.length > 0 && (
         <button type="button" className="chip jc-queue-btn"
-          aria-label="清空排队消息"
-          title="排队中：当前回复结束后按顺序自动发送；点此清空排队"
-          onClick={() => bridge.onQueueClear()}>
-          排队 {queued} 条 ×</button>
+          aria-label="查看排队消息" aria-expanded={queueOpen}
+          title="排队中：当前回复结束后按顺序自动发送；点开可先发、改向或删除"
+          onClick={toggleQueue}>
+          排队 {queued.length} 条</button>
       )}
+      {queueOpen && queued.length > 0 && createPortal(
+        <div className="jc-queue-panel" role="dialog" aria-label="排队消息"
+          style={{ left: queuePos.left, bottom: queuePos.bottom }}>
+          <div className="jc-queue-head">
+            <b>排队消息</b>
+            <span>当前回复结束后按顺序发送</span>
+          </div>
+          {queued.map((item, i) => (
+            <div className="jc-queue-row" key={i}>
+              <span className="jc-queue-text" title={item.text}>
+                {i + 1}. {item.text}
+                {item.attachments > 0 ? `（附件 ${item.attachments}）` : ""}
+              </span>
+              <span className="jc-queue-acts">
+                <button type="button" disabled={i === 0}
+                  title={i === 0 ? "已是下一条" : "移到队首，当前回复结束后先发这条"}
+                  onClick={() => bridge.onQueuePromote(i)}>先发</button>
+                <button type="button"
+                  title="停下当前回复，紧接着发送这条（改向）"
+                  onClick={() => bridge.onQueueSteer(i)}>改向发送</button>
+                <button type="button" aria-label="删除这条排队消息"
+                  onClick={() => bridge.onQueueRemove(i)}>删除</button>
+              </span>
+            </div>
+          ))}
+          <div className="jc-queue-foot">
+            <span>队列只存在本页，刷新即失</span>
+            <button type="button"
+              onClick={() => bridge.onQueueClear()}>清空排队</button>
+          </div>
+        </div>, document.body)}
       <input ref={fileRef} type="file" multiple hidden
         onChange={(e) => {
           const files = Array.from(e.target.files ?? []);
@@ -135,7 +211,7 @@ export function mountComposerIsland(
   const root = createRoot(el);
   let names: string[] = [];
   let sending = false;
-  let queued = 0;
+  let queued: QueuedItem[] = [];
   const render = () => root.render(
     <ComposerView bridge={bridge} input={input} chipsEl={chipsEl}
       attachNames={names} sending={sending} queued={queued} />);
@@ -145,8 +221,11 @@ export function mountComposerIsland(
     renderSending(next: boolean) {
       if (sending !== next) { sending = next; render(); }
     },
-    renderQueue(next: number) {
-      if (queued !== next) { queued = next; render(); }
+    renderQueue(next: QueuedItem[]) {
+      const same = queued.length === next.length && queued.every(
+        (q, i) => q.text === next[i].text
+          && q.attachments === next[i].attachments);
+      if (!same) { queued = next; render(); }
     },
     unmount() { root.unmount(); },
   };

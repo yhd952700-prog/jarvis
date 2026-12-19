@@ -17,7 +17,7 @@
 //     (flag off by default; every command needs its own approval_id)
 // Team/personal scope switching is preserved; team list is already
 // Space-filtered by the bridge.
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { TerminalView, type TerminalSnapshot } from "./terminal-island";
 import { createRoot, type Root } from "react-dom/client";
 
@@ -79,6 +79,17 @@ const OUTCOME_LABEL: Record<string, string> = {
 
 export function ComputerIslandView({ snap, bridge }: { snap: ComputerSnapshot; bridge: ComputerBridge }) {
   const [url, setUrl] = useState("");
+  const [confirmReset, setConfirmReset] = useState(false);
+  // Eleventh batch B: computer reset is a real composition of the
+  // existing close/restart contracts (host: close terminal, browser
+  // and desktop session, then reopen a fresh desktop session in the
+  // same Space). Offered only when something is actually running;
+  // inline two-step confirm because unsaved page state is dropped.
+  const canReset = !!(snap.desktop?.active || snap.browser?.started
+    || snap.terminal?.sessionActive);
+  useEffect(() => {
+    if (!canReset) setConfirmReset(false);
+  }, [canReset]);
   const e = snap.employee;
   const scopeTabs = (
     <div className="comp-scope" role="tablist" aria-label="电脑区范围">
@@ -221,7 +232,24 @@ export function ComputerIslandView({ snap, bridge }: { snap: ComputerSnapshot; b
               <button type="button"
                 title="把电脑画面区全屏显示（浏览器全屏，Esc 退出）"
                 onClick={() => bridge.onAction("fullscreen")}>全屏画面</button>
+              {canReset && !confirmReset && (
+                <button type="button"
+                  title="关闭终端、浏览器与桌面会话，再重新开启桌面"
+                  onClick={() => setConfirmReset(true)}>重置电脑</button>
+              )}
             </div>
+            {canReset && confirmReset && (
+              <div className="row2" role="alert">
+                <span className="st">重置会关闭终端、浏览器与桌面会话并重新开启桌面，未保存的页面状态会丢。</span>
+                <button type="button" className="danger"
+                  onClick={() => {
+                    setConfirmReset(false);
+                    bridge.onAction("reset");
+                  }}>确认重置</button>
+                <button type="button"
+                  onClick={() => setConfirmReset(false)}>取消</button>
+              </div>
+            )}
             {snap.terminal && (
               <TerminalView
                 snap={snap.terminal}

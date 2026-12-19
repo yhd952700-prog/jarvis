@@ -1177,3 +1177,68 @@ test_fe10_chat_compact_undo 6/6（压缩条数语义/撤回/摘要污染/
 （含新增 test_fe10_buttons_gaps_wired，fe9 旧断言按本批真接
 更新）；双端实拍见 shots-frontend-five10-20261219/。未动
 固定名/staging/releases/latest，未正式发布，enterprise/ee 未碰。
+
+## 第十一批片B steer/深色/English/电脑重置（fe11/buttons-20261219，基线 6d9b1e97）
+
+实查四项后端契约后分两档处置，能真接的真接、不能的登记触发
+条件，不造假钮、不新增一级入口、工作台最新形态不回退。
+
+已接通（island+adapter 单通道）：
+
+- steer（队列中消息改向/插队）：排队 chip 改为打开排队面板
+  （composer island，列出每条文本/附件数）；先发=移到队首
+  （当前轮结束后先发）、改向发送=移到队首并停当前轮、既有
+  drain 紧接着真发该条、删除=删单条、清空排队保留。宿主
+  jcQueueItems/jcPromoteQueued/jcSteerQueued/jcRemoveQueued
+  操作同一 liveQueue 权威，发送仍经同一 adapter chatStream。
+  如实标注：这是队列改向，不是 provider 中途注入（该 API
+  仍不存在，不冒充）；队列仍只存本页内存，面板明示刷新即失。
+- 电脑重置：computer island「重置电脑」钮（仅桌面/浏览器/
+  终端任一在跑时出现，页内二次确认明示未保存页面状态会丢）；
+  宿主 compAction("reset") 组合既有契约顺序执行：关终端
+  （POST .../terminal/sessions/{sid}/close）→关浏览器
+  （POST .../browser/close）→关桌面会话
+  （POST /v1/desktop-control/sessions/{sid}/close）→同 Space
+  重开新桌面会话（白名单+Space 桌面门照旧）。任一步失败即停
+  并报明哪一步，重开失败如实报旧会话已关闭可重试，不冒充
+  重置成功。顺带根治 adapter desktopOpen 未传 space_id：
+  Space 桌面门 fail-closed（空 Space 读 OFF），旧形状开启/
+  重开恒被拒；现 desktopOpen(id, spaceId) 传员工 spaceId，
+  开启桌面与重置重开共用。Space 负测：重开到开关未开的
+  Space 或无 Space 均 403，同 Space 重开得新 session_id
+  （tests/test_fe11_computer_reset.py 2/2）。
+
+登记不造假（触发条件）：
+
+- 深色：实测作者源 CSS 86,888B、var(-- 引用 1,007 处、
+  :root 变量 88 个，但硬编码色 109 处 hex+28 处 rgb/rgba、
+  无 prefers-color-scheme、无 data-theme 切换面。做深色=
+  整套深色令牌+硬编码色逐处归令牌+双端视觉回归，属形态/
+  视觉定版变更，Hughes 批准后才动；设置岛继续明示
+  「深色外观未接通」禁用，不擅自改外观。触发：Hughes 批准
+  深色形态变更后立项（令牌化先行，再加切换）。
+- English：实测作者源+岛 CJK 约 39,465 字、岛中文字符串
+  约 1,028 条、无 i18n 层/语言包。部分翻译即造假；设置岛
+  English 选项继续禁用明示未接通。触发：全量 i18n 立项
+  （文案抽取+语言包+双端逐面回归）后接入，不做按钮级
+  半翻译。
+
+| 指标 | 基线 6d9b1e97 | 本片 | 说明 |
+|---|---|---|---|
+| 作者源字节 | 872,476 | 876,745 | 队列面板 CSS+steer/重置宿主接线 |
+| innerHTML / data-act（作者源） | 0 / 0 | 0 / 0 | 未增 |
+| addEventListener（作者源） | 1 | 1 | on 本体，未增 |
+| !important（作者源） | 0 | 0 | 未增 |
+| 双入口 md5 | 57b0d327 | 038a644f | ui2-clean 与 ui2-workbench 相等 |
+
+验证：typecheck 干净、canonical build:islands（52 modules，
+335,330B 注入）、sync 双入口 md5 相等；契约
+test_frontend_five_islands 31/31（含新增
+test_fe11_buttons_steer_reset_wired，fe10 旧断言按本批真接
+更新）、后端新测 test_fe11_computer_reset 2/2、回归
+desktop-control 产品面+fe10 compact/undo 10/10；双端实拍
+1440/390 各 7 张、22/22 零 pageerror
+（shots-frontend-five11-20261219/verify_fe11_buttons.py，
+文件名带 buttons；steer 顺序与重置组合顺序 stub adapter
+验证，后端语义 pytest 核实不冒充）。未动固定名/staging/
+releases/latest，未正式发布，enterprise/ee 未碰。待串行合并。
