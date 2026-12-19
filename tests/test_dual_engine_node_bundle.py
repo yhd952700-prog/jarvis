@@ -1,0 +1,225 @@
+"""Windows Node ^24.24 bundle: resolution order + fail-closed gates.
+
+Real files and real subprocesses only (fake Node = a real executable
+script printing a version, same form as the pack-sbom staging tests);
+no mocks of the resolution/validation logic itself.
+
+Contract under test (single surfaces):
+* Node resolution: explicit > bundled runtime-node/ > system PATH,
+  exactly one implementation (SidecarConfig.node_resolution).
+* A bundled runtime must be exactly the pinned 24.24.0; wrong or
+  broken bundled Node refuses startup and never falls back to system.
+* The manifest registers the official Node SHA256 set
+  (SHASUMS256.txt) and the validator rejects missing/malformed/
+  version-mismatched registrations.
+* stage_payload.copy_sidecar verifies a staged node.exe against the
+  registered official hash before it can enter a payload.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT))
+
+from src.dual_engine.manifest import validate_manifest  # noqa: E402
+from src.dual_engine.protocol import ErrorCode, SidecarError  # noqa: E402
+from src.dual_engine.supervisor import (  # noqa: E402
+    SidecarConfig,
+    SidecarSupervisor,
+)
+
+PIN = "24.24.0"
+OFFICIAL_NODE_EXE_SHA256 = (
+    "48d1892809ac34d21aed7b21b3fbf6d6a4273b34a6637215e02f2d8fcefcb38e"
+)
+
+
+def _manifest() -> dict:
+    return json.loads(
+        (REPO_ROOT / "packaging/dual-engine-manifest.json").read_text(
+            encoding="utf-8"))
+
+
+def _fake_node(path: Path, version: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"#!/bin/sh\necho v{version}\n", encoding="utf-8")
+    path.chmod(0o755)
+    return path
+
+
+def _load(name: str, rel: str):
+    spec = importlib.util.spec_from_file_location(name, REPO_ROOT / rel)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+# -- resolution order ---------------------------------------------------
+
+def test_resolution_bundled_beats_system(tmp_path):
+    bundled = _fake_node(tmp_path / "runtime-node" / "node", PIN)
+    config = SidecarConfig(program_root=tmp_path)
+    assert config.node_resolution() == (str(bundled), "bundled")
+
+
+def test_resolution_system_when_no_bundle(tmp_path):
+    config = SidecarConfig(program_root=tmp_path)
+    assert config.node_resolution() == ("node", "system")
+
+
+def test_resolution_explicit_beats_bundled(tmp_path):
+    _fake_node(tmp_path / "runtime-node" / "node", PIN)
+    config = SidecarConfig(
+        node_executable="/opt/node/bin/node", program_root=tmp_path)
+    assert config.node_resolution() == ("/opt/node/bin/node", "explicit")
+
+
+def test_resolution_prefers_node_exe_name(tmp_path):
+    exe = _fake_node(tmp_path / "runtime-node" / "node.exe", PIN)
+    _fake_node(tmp_path / "runtime-node" / "node", PIN)
+    config = SidecarConfig(program_root=tmp_path)
+    assert config.node_resolution() == (str(exe), "bundled")
+
+
+# -- bundled version gate: exact pin, fail-closed, no fallback ----------
+
+def test_bundled_exact_pin_passes_verify(tmp_path):
+    _fake_node(tmp_path / "runtime-node" / "node", PIN)
+    sup = SidecarSupervisor(SidecarConfig(program_root=tmp_path))
+    sup._verify_node()
+    assert sup._node_version == f"v{PIN}"
+
+
+@pytest.mark.parametrize("version", ["24.22.1", "24.23.9", "24.24.1",
+                                     "25.0.0"])
+def test_bundled_wrong_version_refused_no_fallback(tmp_path, version):
+    _fake_node(tmp_path / "runtime-node" / "node", version)
+    sup = SidecarSupervisor(SidecarConfig(program_root=tmp_path))
+    with pytest.raises(SidecarError) as excinfo:
+        sup._verify_node()
+    assert excinfo.value.code == ErrorCode.NODE_VERSION_UNSUPPORTED
+    assert "bundled" in str(excinfo.value)
+
+
+def test_bundled_broken_executable_refused(tmp_path):
+    broken = tmp_path / "runtime-node" / "node"
+    broken.parent.mkdir(parents=True)
+    broken.write_text("not an executable\n", encoding="utf-8")
+    broken.chmod(0o644)
+    sup = SidecarSupervisor(SidecarConfig(program_root=tmp_path))
+    with pytest.raises(SidecarError):
+        sup._verify_node()
+
+
+def test_explicit_below_floor_refused(tmp_path):
+    old = _fake_node(tmp_path / "node", "24.15.0")
+    sup = SidecarSupervisor(SidecarConfig(node_executable=str(old)))
+    with pytest.raises(SidecarError) as excinfo:
+        sup._verify_node()
+    assert excinfo.value.code == ErrorCode.NODE_VERSION_UNSUPPORTED
+
+
+def test_explicit_dev_version_above_floor_allowed(tmp_path):
+    # Dev checkout tolerance floor >=24.16<25 (local gap registered in
+    # the manifest); only the bundled supply chain is exact-pin.
+    dev = _fake_node(tmp_path / "node", "24.22.1")
+    sup = SidecarSupervisor(SidecarConfig(node_executable=str(dev)))
+    sup._verify_node()
+    assert sup._node_version == "v24.22.1"
+
+
+# -- manifest official SHA256 registration ------------------------------
+
+def test_manifest_registers_official_sha256():
+    manifest = _manifest()
+    assert validate_manifest(manifest) == []
+    sha = manifest["node"]["official_sha256"]
+    assert sha["win-x64/node.exe"] == OFFICIAL_NODE_EXE_SHA256
+    assert manifest["node"]["shasums_url"] == (
+        f"https://nodejs.org/dist/v{PIN}/SHASUMS256.txt")
+    assert manifest["bundling"]["status"] == "bundled"
+    assert manifest["bundling"]["formal_package_built"] is False
+
+
+@pytest.mark.parametrize("mutate", [
+    lambda m: m["node"].pop("official_sha256"),
+    lambda m: m["node"].update(official_sha256={}),
+    lambda m: m["node"]["official_sha256"].pop("win-x64/node.exe"),
+    lambda m: m["node"]["official_sha256"].update(
+        {"win-x64/node.exe": "not-a-hash"}),
+    lambda m: m["node"]["official_sha256"].update(
+        {"win-x64/node.exe": "A" * 64}),
+    lambda m: m["node"].update(
+        shasums_url="https://example.invalid/SHASUMS256.txt"),
+    lambda m: m["node"]["official_sha256"].update(
+        {"node-v24.22.1-win-x64.zip": "0" * 64}),
+])
+def test_manifest_sha256_registration_fail_closed(mutate):
+    manifest = _manifest()
+    mutate(manifest)
+    errors = validate_manifest(manifest)
+    assert errors, "tampered SHA256 registration must be rejected"
+
+
+def test_sbom_registration_matches_manifest_hashes():
+    registration = json.loads(
+        (REPO_ROOT / "compliance/DUAL-ENGINE-SBOM.json").read_text(
+            encoding="utf-8"))
+    assert registration["status"] == "bundled"
+    assert registration["formal_package_built"] is False
+    node = next(c for c in registration["components"]
+                if c["name"] == "node")
+    assert node["version"] == PIN
+    assert node["official_sha256"] == _manifest()["node"]["official_sha256"]
+
+
+# -- stage_payload node.exe hash gate ------------------------------------
+
+def test_stage_payload_rejects_unofficial_node_exe(tmp_path):
+    stage = _load("pack_stage_payload_nodebundle",
+                  "packaging/stage_payload.py")
+    app = tmp_path / "app"
+    app.mkdir()
+    staging = tmp_path / "node-runtime"
+    staging.mkdir()
+    (staging / "LICENSE").write_text("MIT\n" * 200, encoding="utf-8")
+    (staging / "node.exe").write_bytes(b"not the official node.exe")
+    with pytest.raises(SystemExit, match="SHA256"):
+        stage.copy_sidecar(
+            app, require_node_runtime=True, node_runtime_dir=staging)
+    assert not (app / "runtime-node/node.exe").exists()
+
+
+def test_stage_payload_accepts_registered_hash(tmp_path, monkeypatch):
+    stage = _load("pack_stage_payload_nodebundle2",
+                  "packaging/stage_payload.py")
+    app = tmp_path / "app"
+    app.mkdir()
+    staging = tmp_path / "node-runtime"
+    staging.mkdir()
+    (staging / "LICENSE").write_text("MIT\n" * 200, encoding="utf-8")
+    payload = b"stand-in bytes whose hash we register for this test"
+    (staging / "node.exe").write_bytes(payload)
+    manifest = _manifest()
+    manifest["node"]["official_sha256"]["win-x64/node.exe"] = (
+        hashlib.sha256(payload).hexdigest())
+    manifest_path = tmp_path / "dual-engine-manifest.json"
+    manifest_path.write_text(
+        json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+    monkeypatch.setattr(stage, "DUAL_ENGINE_MANIFEST", manifest_path)
+    info = stage.copy_sidecar(
+        app, require_node_runtime=True, node_runtime_dir=staging)
+    assert info["node_runtime_sha256"] == "official-verified"
+    assert (app / "runtime-node/node.exe").read_bytes() == payload
+    assert (app / "runtime-node/LICENSE").is_file()
+    assert "runtime-node/node.exe" in stage._INSTALL_REQUIRED_PATHS
+    assert "sidecar/src/server.ts" in stage._INSTALL_REQUIRED_PATHS

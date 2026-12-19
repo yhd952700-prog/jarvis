@@ -78,7 +78,9 @@ $RequiredFiles = @(
   "scripts/jarvis_desktop.py",
   "console/index.html",
   "ui2-workbench/index.html",
-  "START-HERE.txt"
+  "START-HERE.txt",
+  "sidecar/src/server.ts",
+  "runtime-node/node.exe"
 )
 # REQUIRED-FILES-LIST-END
 

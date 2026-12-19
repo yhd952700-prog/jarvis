@@ -42,6 +42,25 @@ jobs:
           python -m pip install uv==0.13.13
           uv --version
 
+      # 双引擎随包 Node 钉版 24.24.0（Rakazo ^24.24，与
+      # packaging/dual-engine-manifest.json / .nvmrc 同一钉版面）：
+      # setup-node 装钉版，再把 node.exe + 官方 LICENSE 暂存到
+      # packaging/node-runtime/ 供 stage_payload.copy_sidecar 校验入包。
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.24.0"
+
+      - name: Stage pinned Node runtime for dual-engine sidecar
+        shell: pwsh
+        run: |
+          node --version
+          $nodeExe = (Get-Command node).Source
+          $nodeDir = Split-Path $nodeExe
+          New-Item -ItemType Directory -Force packaging\node-runtime | Out-Null
+          Copy-Item $nodeExe packaging\node-runtime\node.exe
+          Copy-Item (Join-Path $nodeDir "LICENSE") packaging\node-runtime\LICENSE
+          Get-ChildItem packaging\node-runtime
+
       - name: Install Inno Setup 6
         shell: pwsh
         run: |
@@ -87,7 +106,11 @@ jobs:
                            "dist\payload\app\ui2-workbench\rig\assets\rig-11\base.png",
                            "dist\payload\app\ui2-workbench\rig\assets\rig-12\base.png",
                            "dist\payload\app\ui2-workbench\rig\assets\rig-13\base.png",
-                           "dist\payload\app\ui2-workbench\rig\assets\rig-14\base.png")) {
+                           "dist\payload\app\ui2-workbench\rig\assets\rig-14\base.png",
+                           "dist\payload\app\sidecar\src\server.ts",
+                           "dist\payload\app\runtime-node\node.exe",
+                           "dist\payload\app\runtime-node\LICENSE",
+                           "dist\payload\app\packaging\dual-engine-manifest.json")) {
             if (-not (Test-Path $p)) { throw "Missing payload file: $p" }
           }
 

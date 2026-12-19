@@ -177,11 +177,16 @@ def test_upstream_sources_registered():
 def test_committed_manifest_valid():
     m = assert_valid_manifest(MANIFEST)
     assert upgrade_plan(m) == ["stop_sidecar", "upgrade_python", "upgrade_sidecar", "health_gate"]
-    assert any("Rakazo" in w for w in compatibility_warnings(m))
+    # 钉版 24.24.0 已满足 Rakazo ^24.24，兼容警告清零。
+    assert m["node"]["version"] == "24.24.0"
+    assert compatibility_warnings(m) == []
+    assert m["bundling"]["status"] == "bundled"
+    assert m["bundling"]["formal_package_built"] is False
 
 @pytest.mark.parametrize("fn", [
     lambda m: m["node"].update(version="^24.22.1"), lambda m: m["node"].update(version="latest"),
     lambda m: m["node"].update(version="23.9.0"), lambda m: m["node"].update(version="25.0.0"),
+    lambda m: m["node"].update(version="24.22.1"),  # 低于 Rakazo ^24.24 钉版下限
     lambda m: m["node"].update(license=""), lambda m: m["python"].update(version="3.13.0"),
     lambda m: m["python"].update(version=">=3.12"), lambda m: m["sidecar"].update(version="*"),
     lambda m: m["sidecar"].update(entry=""),
@@ -207,4 +212,5 @@ def test_sbom_covers_node_rakazo_and_upstream_ports():
     assert by["rakazo"]["license"] == "Apache-2.0" and by["rakazo"]["notice_file"].endswith("NOTICE.txt")
     assert by["openmausbot"]["license"] == "Apache-2.0"
     assert by["openclaw"]["license"] == by["hermes-agent"]["license"] == by["paperclip"]["license"] == "MIT"
-    assert data["status"] == "registered_not_yet_bundled"
+    assert data["status"] == "bundled"
+    assert data["formal_package_built"] is False

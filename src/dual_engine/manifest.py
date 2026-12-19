@@ -3,9 +3,11 @@
 清单本体在 ``packaging/dual-engine-manifest.json``（安装清单，只加清单
 不改安装器逻辑）；本模块是其唯一校验器。规则：
 - 三引擎版本必须精确钉死（x.y.z），范围/浮动（^ ~ >= * latest）拒绝。
-- Python 须落在 pyproject ``>=3.12,<3.13``；Node 须 >=24.16,<25
-  （四家 TS 核心下限取严：OpenClaw >=24.16<25、Paperclip >=24.11；
-  Rakazo ^24.24 单列兼容警告，见 compatibility_warnings）。
+- Python 须落在 pyproject ``>=3.12,<3.13``；随包 Node 钉版须
+  >=24.24.0,<25（四家 TS 核心下限取严：Rakazo ^24.24、
+  OpenClaw >=24.16<25、Paperclip >=24.11）。开发机现版可低于钉版
+  （本机 v24.22.1 差距登记在 manifest node.local_gap），但清单
+  钉版目标不许低于 24.24.0，payload 构建校验实装恰为钉版。
 - 升级顺序固定：停 sidecar → 升 Python → 升 sidecar → 健康门；
   健康门失败必须回滚到上一清单版本，顺序/回滚/健康门缺一拒绝。
 - 权威声明必须与 gate.AUTHORITY_DECLARATION 一致（Python 账本唯一
@@ -27,6 +29,9 @@ except ImportError:  # pragma: no cover
 SCHEMA_VERSION = 1
 UPGRADE_ORDER = ("stop_sidecar", "upgrade_python", "upgrade_sidecar", "health_gate")
 _PINNED_RE = re.compile(r"^\d+\.\d+\.\d+$")
+_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+#: 随包 Node 官方哈希登记的必备键（Windows payload 校验面）。
+REQUIRED_NODE_SHA256_KEYS = ("win-x64/node.exe",)
 
 
 def _version_tuple(v: Any) -> tuple[int, int, int] | None:
@@ -55,10 +60,35 @@ def validate_manifest(manifest: Any) -> list[str]:
     nv = _version_tuple(node.get("version"))
     if nv is None:
         errors.append("node.version must be pinned x.y.z")
-    elif not ((24, 16, 0) <= nv < (25, 0, 0)):
-        errors.append("node.version must satisfy >=24.16,<25")
+    elif not ((24, 24, 0) <= nv < (25, 0, 0)):
+        errors.append("node.version must satisfy >=24.24.0,<25 "
+                      "(Rakazo ^24.24 floor)")
     if not str(node.get("license") or "").strip():
         errors.append("node.license is required (SBOM registration)")
+    # 官方 SHA256 登记 fail-closed：随包 node.exe 本体不入库，构建
+    # 暂存与装后自检凭此哈希认版；缺失/畸形/键名与钉版不一致即拒。
+    sha256 = node.get("official_sha256")
+    if not isinstance(sha256, Mapping) or not sha256:
+        errors.append("node.official_sha256 registration is required")
+    else:
+        for key in REQUIRED_NODE_SHA256_KEYS:
+            if key not in sha256:
+                errors.append(f"node.official_sha256 missing {key!r}")
+        for key, value in sha256.items():
+            if not isinstance(value, str) or not _SHA256_RE.match(value):
+                errors.append(
+                    f"node.official_sha256[{key!r}] must be 64-hex sha256")
+            if nv is not None and "node-v" in str(key) and \
+                    f"node-v{nv[0]}.{nv[1]}.{nv[2]}-" not in str(key):
+                errors.append(
+                    f"node.official_sha256 key {key!r} does not match "
+                    f"pinned node version")
+    shasums_url = str(node.get("shasums_url") or "")
+    if nv is not None and shasums_url != (
+            f"https://nodejs.org/dist/v{nv[0]}.{nv[1]}.{nv[2]}/"
+            "SHASUMS256.txt"):
+        errors.append("node.shasums_url must be the official "
+                      "SHASUMS256.txt for the pinned version")
 
     sidecar = manifest.get("sidecar") or {}
     if not str(sidecar.get("name") or "").strip():
@@ -102,7 +132,10 @@ def validate_manifest(manifest: Any) -> list[str]:
 
 
 def compatibility_warnings(manifest: Mapping[str, Any]) -> list[str]:
-    """不阻断清单、但启用对应上游核心前必须处理的兼容警告。"""
+    """兼容警告：钉版已满足 Rakazo ^24.24 时为空。
+
+    validate_manifest 已把 <24.24 的钉版判为错误；本函数保留给
+    旧清单/开发机现版的诊断口径，不再是放行通道。"""
     warnings: list[str] = []
     nv = _version_tuple((manifest.get("node") or {}).get("version"))
     if nv is not None and nv < (24, 24, 0):

@@ -137,6 +137,12 @@ INSTALL_ROOTS = (
     "scripts",
     "console",
     "ui2-workbench",
+    # 双引擎随包根：sidecar 源码 + 钉版 Node 运行时 + 钉版清单/SBOM 登记，
+    # 升级包必须整根携带，否则升级后双引擎新旧混跑或被白名单整包拒绝。
+    "sidecar",
+    "runtime-node",
+    "packaging",
+    "compliance",
     "assets",
     "docs",
     "capability-registry.yaml",

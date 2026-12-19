@@ -33,6 +33,7 @@ from typing import Any
 from .client import SidecarClient
 from .protocol import (
     METHOD_SCHEMAS,
+    PINNED_NODE_VERSION,
     PROTOCOL_VERSION,
     SIDECAR_VERSION,
     ErrorCode,
@@ -77,7 +78,14 @@ def compute_backoff(attempt: int, base_s: float, max_s: float) -> float:
 
 @dataclass(frozen=True)
 class SidecarConfig:
-    node_executable: str = "node"
+    #: None = auto: bundled ``runtime-node/node(.exe)`` beside the
+    #: program root when present (installed payload, pinned 24.24.0),
+    #: else ``node`` from PATH (dev checkout). Explicit value wins.
+    node_executable: str | None = None
+    #: Program root the bundled ``runtime-node/`` is resolved against;
+    #: None = this package's repo/install root. Installed payloads and
+    #: tests point it at their own tree; resolution order is unchanged.
+    program_root: Path | None = None
     server_entry: Path | None = None  # default: <repo>/sidecar/src/server.ts
     startup_timeout_s: float = 10.0
     shutdown_grace_s: float = 5.0
@@ -103,11 +111,39 @@ class SidecarConfig:
         if self.backoff_max_s < self.backoff_base_s:
             raise ValueError("backoff_max_s must be >= backoff_base_s")
 
+    def resolved_program_root(self) -> Path:
+        if self.program_root is not None:
+            return Path(self.program_root)
+        return Path(__file__).resolve().parents[2]
+
+    def node_resolution(self) -> tuple[str, str]:
+        """The single Node resolution surface: (executable, source).
+
+        Order: explicit ``node_executable`` (operator override) >
+        bundled ``runtime-node/node(.exe)`` under the program root
+        (installed payload) > ``node`` from PATH (dev checkout).
+        Source is ``explicit`` / ``bundled`` / ``system`` and drives
+        the version gate in ``_verify_node``: a bundled runtime must
+        be exactly the pinned version and never silently falls back
+        to a system Node when it is wrong or broken.
+        """
+        if self.node_executable:
+            return self.node_executable, "explicit"
+        root = self.resolved_program_root()
+        for name in ("node.exe", "node"):
+            candidate = root / "runtime-node" / name
+            if candidate.is_file():
+                return str(candidate), "bundled"
+        return "node", "system"
+
+    def resolved_node_executable(self) -> str:
+        return self.node_resolution()[0]
+
     def resolved_entry(self) -> Path:
         if self.server_entry is not None:
             return Path(self.server_entry)
-        repo_root = Path(__file__).resolve().parents[2]
-        return repo_root / "sidecar" / "src" / "server.ts"
+        return (self.resolved_program_root()
+                / "sidecar" / "src" / "server.ts")
 
 
 @dataclass
@@ -273,9 +309,10 @@ class SidecarSupervisor:
     # -- internals --------------------------------------------------------------
 
     def _verify_node(self) -> None:
+        executable, source = self._config.node_resolution()
         try:
             completed = subprocess.run(
-                [self._config.node_executable, "--version"],
+                [executable, "--version"],
                 capture_output=True,
                 text=True,
                 timeout=5,
@@ -284,8 +321,8 @@ class SidecarSupervisor:
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise SidecarError(
                 ErrorCode.SIDECAR_STARTUP_FAILED,
-                f"cannot execute Node runtime "
-                f"{self._config.node_executable!r}: {exc}",
+                f"cannot execute Node runtime ({source}) "
+                f"{executable!r}: {exc}",
             ) from None
         if completed.returncode != 0:
             raise SidecarError(
@@ -293,7 +330,18 @@ class SidecarSupervisor:
                 "Node runtime --version failed",
             )
         version_text = completed.stdout.strip()
-        require_supported_node(version_text)
+        version = require_supported_node(version_text)
+        if source == "bundled" and version != PINNED_NODE_VERSION:
+            # Fail-closed: the bundled runtime is the pinned supply
+            # chain; a wrong bundled Node means a corrupt/wrong
+            # payload, never a reason to silently use system Node.
+            pin = ".".join(str(part) for part in PINNED_NODE_VERSION)
+            raise SidecarError(
+                ErrorCode.NODE_VERSION_UNSUPPORTED,
+                f"bundled Node must be exactly v{pin} (pinned), "
+                f"found {version_text} at {executable!r}; "
+                "refusing to fall back to system Node",
+            )
         self._node_version = version_text
 
     def _spawn_and_handshake(self) -> _Child:
@@ -312,7 +360,7 @@ class SidecarSupervisor:
             kwargs["start_new_session"] = True
         try:
             proc = subprocess.Popen(
-                [self._config.node_executable, str(entry)],
+                [self._config.resolved_node_executable(), str(entry)],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,

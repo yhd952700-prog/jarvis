@@ -52,7 +52,8 @@ def test_committed_sbom_is_real_cyclonedx():
     gen = _load_script()
     expected = (len(gen.parse_requirements(gen.REQUIREMENTS))
                 + len(gen.NATIVE_COMPONENTS)
-                + len(gen.ported_components()))
+                + len(gen.ported_components())
+                + len(gen.dual_engine_components()))
     assert len(data.get("components", [])) == expected
     by_name = {c["name"]: c for c in data["components"]}
     assert by_name["libiconv"]["version"] == "1.17.1"
