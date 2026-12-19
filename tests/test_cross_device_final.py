@@ -11,6 +11,7 @@
 无真机/真账号，不在此假测。
 """
 import json
+import re
 import pathlib
 import subprocess
 
@@ -185,7 +186,16 @@ def test_index_sync_offline_conflict_wired_single_seam():
                  "expectedUpdatedAt", "addEventListener(\"online\"",
                  "addEventListener(\"offline\""):
         assert hook in INDEX, hook
-    assert "/v1/" not in INDEX
+    # 单接缝零后端路径（清理版等强口径，同第一批 revoke 先例）：
+    # adapter 内嵌同一文件，先剥内嵌 adapter 段与注释再查页面代码；
+    # 唯一残留是推送 SW 脚本 URL，逐字枚举钉死，新增任何 /v1/ 即红。
+    _start = INDEX.index("/* adapter.js 内嵌")
+    _end = INDEX.index("</script>",
+                       INDEX.index("window.JarvisAdapter = {", _start))
+    _code = re.sub(r"/\*.*?\*/", "", INDEX[:_start] + INDEX[_end:],
+                   flags=re.S)
+    assert _code.count("/v1/") == 1
+    assert 'navigator.serviceWorker.register("/v1/push/sw.js"' in _code
     # adapter 冲突/版本接缝
     assert "expected_updated_at" in ADAPTER
     assert "currentUpdatedAt" in ADAPTER

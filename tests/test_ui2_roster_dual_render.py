@@ -67,11 +67,17 @@ def test_models_render_only_active_side():
 
 
 def test_apps_skills_tools_clear_inactive_side():
+    # 等强重定向（清理版入口）：技能与工具合并为一个 skillsWrap
+    # （tabs 切技能/工具/MCP），清 skillsWrap 即清工具份；apps 与
+    # skills 两对容器均只渲当前端并清另一端，旧双写 forEach 不得回退。
     src = INDEX.read_text(encoding="utf-8")
-    for cur, other in [("#phApps", "#appsWrap"), ("#phSkills", "#skillsWrap"),
-                       ("#phTools", "#toolsWrap")]:
+    for cur, other in [("#phAppsWrap", "#appsWrap"),
+                       ("#phSkillsWrap", "#skillsWrap")]:
         assert f'_o=$(_m?"{other}":"{cur}")' in src
         assert f'_t=$(_m?"{cur}":"{other}")' in src
+    assert 'st.tab==="tools"?toolsHTML()' in src
+    assert '["appsWrap","phAppsWrap"].forEach' not in src
+    assert '["skillsWrap","phSkillsWrap"].forEach' not in src
 
 
 def test_mobile_breakpoint_change_follows_resize():
