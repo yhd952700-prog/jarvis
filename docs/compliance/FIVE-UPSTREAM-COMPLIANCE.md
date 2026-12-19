@@ -1795,7 +1795,7 @@ SOFTWARE.
 ## Rakazo
 移植包：`src/integrations/rakazo/`
 
-#### `src/integrations/rakazo/THIRD_PARTY_NOTICES.md` (md5 `23b19320f45c3c4c08b445b24fb5e5f6`, 8509 bytes, verbatim)
+#### `src/integrations/rakazo/THIRD_PARTY_NOTICES.md` (md5 `aa38749178d660e8101e402988324723`, 10166 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Rakazo design ports (F line)
@@ -1959,9 +1959,41 @@ section 4(d) so it travels with any future redistribution.
   computer-recovery.ts, computer-idle.ts (HMAC loopback IPC,
   src.dual_engine.supervisor); src/computer/sidecar and
   sidecar_client.py deleted with their duplicate copies.
+
+## Dual-engine sixth batch A: account email core (2026-12-19)
+- sidecar/src/account-email.ts: true TS port of
+  packages/core/src/account/email-typo.ts +
+  organization-domains.ts + signup-policy.ts
+  MESSAGING_EMAIL_SUFFIX @ 1cf4ae3349e602973d8212eb30edb941a26698b3
+  (Apache-2.0; packages/core/package.json declares Apache-2.0,
+  root LICENSE/NOTICE; no enterprise/ee paths in
+  packages/core/src/account). IPC account.email with Space
+  envelope guard; member-email/allowed-domain check aggregation
+  moved from Python email_policy.py into this core.
+- email_typo.py + organization_domains.py + email_policy.py:
+  Python judgement deleted, now flag/adapter/honest-unknown shape
+  over src/dual_engine/account_email.py; core unavailable reports
+  checked=False/matches=None, never a fabricated verdict.
+  Advisory only, never blocks company/member flows.
+- LICENSE.txt / NOTICE.txt unchanged verbatim copies.
+
+## Dual-engine seventh batch A: member policy core (2026-12-19)
+- sidecar/src/member-policy.ts: form port of
+  packages/core/src/account/organizations.ts
+  canManageOrganizationMembers/canDeleteOrganization
+  @ 1cf4ae3349e602973d8212eb30edb941a26698b3 (Apache-2.0;
+  packages/core/package.json declares Apache-2.0, root
+  LICENSE/NOTICE; no enterprise/ee paths in
+  packages/core/src/account). IPC member.policy with Space
+  envelope guard; JARVIS P1 member-management rules moved from
+  Python member_policy.py into this core.
+- member_policy.py: Python judgement deleted, now adapter over
+  src/dual_engine/member_policy.py; core unavailable fails
+  closed 503, never a fabricated allow.
+- LICENSE.txt / NOTICE.txt unchanged verbatim copies.
 ````
 
-#### `src/integrations/rakazo/SBOM-rakazo.json` (md5 `6a46cc3f35ce3dfd63e8122485f1dbaa`, 10967 bytes, verbatim)
+#### `src/integrations/rakazo/SBOM-rakazo.json` (md5 `fcba638a7254d28d6bcceaa0ee589af4`, 11533 bytes, verbatim)
 
 ````json
 {
@@ -1992,16 +2024,17 @@ section 4(d) so it travels with any future redistribution.
       "jarvis_path": "src/integrations/rakazo/email_typo.py",
       "license": "Apache-2.0",
       "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
-      "modifications": "Code-level rewrite TypeScript->Python; flag gate added; wired default-ON into POST /v1/companies/{company_id}/member-email/check via src/company_space/email_policy.py (advisory suggestion, fail-open).",
+      "modifications": "Dual-engine sixth batch: Python judgement deleted; adapter over sidecar/src/account-email.ts (IPC account.email, Rakazo Apache-2.0 @1cf4ae3 packages/core/src/account/email-typo.ts) via src/dual_engine/account_email.py. Flag gate retained; wired default-ON into POST /v1/companies/{company_id}/member-email/check via src/company_space/email_policy.py (advisory suggestion; core unavailable reports honest unknown, never fabricated).",
       "notice_file": "src/integrations/rakazo/NOTICE.txt (verbatim upstream NOTICE)",
-      "port_type": "rewrite (algorithm/constants item-by-item; no TS text copied verbatim)",
+      "port_type": "true TS port in sidecar (upstream judgement verbatim); Python adapter only, no Python decision rules",
       "upstream_paths": [
         "packages/core/src/account/email-typo.ts"
       ],
       "vendored_or_third_party": [],
       "wired_into": [
         "src/company_space/email_policy.py",
-        "src/gateway/company_space_api.py"
+        "src/gateway/company_space_api.py",
+        "sidecar/src/account-email.ts"
       ],
       "wiring_status": "wired: POST /v1/companies/{company_id}/member-email/check via email_policy.py (flag default on, advisory, fail-open)"
     },
@@ -2011,9 +2044,9 @@ section 4(d) so it travels with any future redistribution.
       "jarvis_path": "src/integrations/rakazo/organization_domains.py",
       "license": "Apache-2.0",
       "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
-      "modifications": "Code-level rewrite TypeScript->Python; MESSAGING_EMAIL_SUFFIX constant read from signup-policy.ts line 20; flag gate added; wired default-ON into POST /v1/companies/{company_id}/allowed-domains/validate and member-email/check via src/company_space/email_policy.py (advisory, fail-open).",
+      "modifications": "Dual-engine sixth batch: Python judgement deleted; adapter over sidecar/src/account-email.ts (IPC account.email, Rakazo Apache-2.0 @1cf4ae3 packages/core/src/account/organization-domains.ts + signup-policy.ts MESSAGING_EMAIL_SUFFIX) via src/dual_engine/account_email.py. Flag gate retained; MAX cap is a contract mirror pinned to the TS core by test. Wired default-ON into allowed-domains validate + member-email check (advisory; core unavailable reports honest unknown).",
       "notice_file": "src/integrations/rakazo/NOTICE.txt (verbatim upstream NOTICE)",
-      "port_type": "rewrite (semantics item-by-item; no TS text copied verbatim)",
+      "port_type": "true TS port in sidecar (upstream judgement verbatim); Python adapter only, no Python decision rules",
       "upstream_paths": [
         "packages/core/src/account/organization-domains.ts",
         "packages/core/src/account/signup-policy.ts"
@@ -2021,7 +2054,8 @@ section 4(d) so it travels with any future redistribution.
       "vendored_or_third_party": [],
       "wired_into": [
         "src/company_space/email_policy.py",
-        "src/gateway/company_space_api.py"
+        "src/gateway/company_space_api.py",
+        "sidecar/src/account-email.ts"
       ],
       "wiring_status": "wired: POST /v1/companies/{company_id}/allowed-domains/validate and member-email/check via email_policy.py (flag default on, advisory, fail-open)"
     },

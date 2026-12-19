@@ -164,6 +164,12 @@ class SidecarSupervisor:
         self._config = config or SidecarConfig()
         self._on_state_change = on_state_change
         self._lock = threading.RLock()
+        # Serializes start/stop/restart/emergency_stop: concurrent
+        # first-use callers (budget+lease in parallel) or double
+        # manual-restart clicks must never spawn two children and
+        # orphan one outside supervision. RLock: restart/emergency
+        # nest stop/start on the same thread.
+        self._lifecycle_lock = threading.RLock()
         self._state = SupervisorState.STOPPED
         self._child: _Child | None = None
         self._monitor: threading.Thread | None = None
@@ -209,6 +215,14 @@ class SidecarSupervisor:
         with self._lock:
             return self._emergency_stopped
 
+    @property
+    def ever_started(self) -> bool:
+        """True once a child has actually come up (sole truth for
+        lazy-first-start vs stopped-after-start; callers must not
+        keep a second started flag beside this)."""
+        with self._lock:
+            return self._ever_started
+
     def status(self) -> dict[str, Any]:
         """Honest state snapshot for health surfaces (never spawns).
 
@@ -217,8 +231,12 @@ class SidecarSupervisor:
         the supervisor state verbatim; a stopped/failed/emergency
         sidecar is reported as such, never dressed up as ok.
         ``needs_manual_restart`` is True exactly when automatic
-        recovery will not happen (emergency latch or restart budget
-        exhausted) and only an explicit restart() recovers."""
+        recovery will not happen (emergency latch, FAILED — restart
+        budget exhausted or first start failed — or stopped after
+        having run) and only an explicit restart() recovers. A
+        never-started supervisor reports ``not_started`` (lazy by
+        design, degraded not ok); a failed first start reports
+        ``failed`` with ``last_error``, never ``not_started``."""
         with self._lock:
             now = time.monotonic()
             in_window = sum(
@@ -232,8 +250,14 @@ class SidecarSupervisor:
                 # Monitor has not flipped state yet; a dead child is
                 # recovering, never reported as running/ok.
                 state = SupervisorState.RESTARTING
+            state_value = state.value
+            if (state is SupervisorState.STOPPED
+                    and not self._ever_started
+                    and not self._emergency_stopped
+                    and self._last_error is None):
+                state_value = "not_started"
             return {
-                "state": state.value,
+                "state": state_value,
                 "emergency_stopped": self._emergency_stopped,
                 "needs_manual_restart": bool(
                     self._emergency_stopped
@@ -339,6 +363,10 @@ class SidecarSupervisor:
     # -- lifecycle ----------------------------------------------------------
 
     def start(self) -> None:
+        with self._lifecycle_lock:
+            self._start_locked()
+
+    def _start_locked(self) -> None:
         with self._lock:
             if self._emergency_stopped:
                 raise SidecarError(
@@ -377,6 +405,10 @@ class SidecarSupervisor:
         self._monitor.start()
 
     def stop(self) -> None:
+        with self._lifecycle_lock:
+            self._stop_locked()
+
+    def _stop_locked(self) -> None:
         with self._lock:
             if self._state is SupervisorState.STOPPED:
                 return
@@ -448,22 +480,29 @@ class SidecarSupervisor:
         """Kill the child and latch stopped: every later call fails
         closed until :meth:`restart`. Desktop actions must not
         outlive the global emergency stop."""
+        # Latch first, before waiting on the lifecycle lock: callers
+        # fail closed immediately even while a concurrent restart is
+        # still spawning; the stop below then kills whatever came up.
         with self._lock:
             self._emergency_stopped = True
             self._last_error = "emergency stop latched"
-        self.stop()
+        with self._lifecycle_lock:
+            self._stop_locked()
 
     def restart(self) -> dict[str, Any]:
         """Explicit manual recovery: clear the emergency-stop latch
         and the restart budget, respawn, return health. This is the
         only path out of FAILED/emergency; ensure_running never does
-        it silently."""
-        with self._lock:
-            self._emergency_stopped = False
-            self._restart_times.clear()
-        self.stop()
-        self.start()
-        return self.health()
+        it silently. Serialized on the lifecycle lock: a double
+        click / concurrent restart waits and then restarts the
+        recovered child once more, never two children at once."""
+        with self._lifecycle_lock:
+            with self._lock:
+                self._emergency_stopped = False
+                self._restart_times.clear()
+            self._stop_locked()
+            self._start_locked()
+            return self.health()
 
     def kill_child_for_test(self) -> None:
         """Hard-kill the child without latching stop (crash drill);

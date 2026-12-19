@@ -126,15 +126,25 @@ jobs:
                            "dist\payload\app\ui2-workbench\rig\assets\rig-13\base.png",
                            "dist\payload\app\ui2-workbench\rig\assets\rig-14\base.png",
                            "dist\payload\app\sidecar\src\server.ts",
-                           "dist\payload\app\sidecar\src\routines-schedule.ts",
-                           "dist\payload\app\sidecar\src\budget-policy.ts",
-                           "dist\payload\app\sidecar\src\account-email.ts",
                            "dist\payload\app\compliance\DUAL-ENGINE-SBOM.json",
                            "dist\payload\app\runtime-node\node.exe",
                            "dist\payload\app\runtime-node\LICENSE",
                            "dist\payload\app\packaging\dual-engine-manifest.json")) {
             if (-not (Test-Path $p)) { throw "Missing payload file: $p" }
           }
+          # sidecar payload 集 == 源非测试集（第七批 C）：逐个点名
+          # TS 核心必漏新文件，整集比对与 stage_payload 同门。
+          $srcRoot = (Resolve-Path sidecar).Path
+          $payRoot = (Resolve-Path dist\payload\app\sidecar).Path
+          $srcSet = Get-ChildItem sidecar -Recurse -File |
+            Where-Object { $_.Name -notlike "*.test.ts" -and $_.FullName -notmatch "node_modules" } |
+            ForEach-Object { $_.FullName.Substring($srcRoot.Length + 1) } | Sort-Object
+          $paySet = Get-ChildItem dist\payload\app\sidecar -Recurse -File |
+            ForEach-Object { $_.FullName.Substring($payRoot.Length + 1) } | Sort-Object
+          if (Compare-Object $srcSet $paySet) {
+            throw "sidecar payload set != source non-test set"
+          }
+          Write-Host "sidecar payload set verified: $($paySet.Count) files"
 
       # 安装生命周期实装（P0 线4）：payload 冒烟 13 步测的是未安装的 payload，
       # 这里把刚编译的 exe 真装到隔离目录，跑全新装/快捷方式实启/版本 Commit/

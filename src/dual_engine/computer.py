@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import subprocess
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -231,20 +232,22 @@ def default_ts_core_path() -> Path:
 
 _default_supervisor: Any = None
 _default_client: "ComputerRecoveryClient | None" = None
+# Guards creation/reset of the process-wide defaults: parallel first
+# callers must share the ONE supervisor, never race-create two and
+# orphan the loser outside supervision/health.
+_default_lock = threading.RLock()
 
 
 def default_supervisor() -> Any:
     """Process-wide single sidecar supervisor (lazy: not started until
     first call, so importing/constructing registries spawns nothing)."""
     global _default_supervisor
-    if _default_supervisor is None:
-        from src.dual_engine.supervisor import SidecarSupervisor
+    with _default_lock:
+        if _default_supervisor is None:
+            from src.dual_engine.supervisor import SidecarSupervisor
 
-        _default_supervisor = SidecarSupervisor()
-    return _default_supervisor
-
-
-_default_started = False
+            _default_supervisor = SidecarSupervisor()
+        return _default_supervisor
 
 
 def ensure_default_supervisor() -> Any:
@@ -254,14 +257,16 @@ def ensure_default_supervisor() -> Any:
     restart-budget exhaustion callers fail closed with the honest
     reason instead of silently respawning; restart_default_sidecar()
     is the explicit manual recovery."""
-    global _default_started
     supervisor = default_supervisor()
     try:
-        supervisor.ensure_running(allow_start=not _default_started)
+        # ever_started is the supervisor's own truth (no second flag
+        # beside it): a failed first start is FAILED and refuses
+        # here with the honest reason, it is not retried silently
+        # and not hidden as not_started.
+        supervisor.ensure_running(allow_start=not supervisor.ever_started)
     except Exception as exc:
         raise SidecarUnavailableError(
             str(getattr(exc, "message", exc))) from exc
-    _default_started = True
     return supervisor
 
 
@@ -274,9 +279,13 @@ def default_sidecar_status() -> dict[str, Any]:
     """Honest sidecar status for health surfaces; never spawns.
 
     Before first use the sidecar is lazy by design: reported as
-    ``not_started`` (not dressed up as running/ok)."""
+    ``not_started`` (not dressed up as running/ok). Once a start
+    has been attempted the supervisor snapshot is reported verbatim
+    — in particular a failed first start is ``failed`` +
+    ``needs_manual_restart`` (settings shows the restart button),
+    never masked as ``not_started``."""
     supervisor = _default_supervisor
-    if supervisor is None or not _default_started:
+    if supervisor is None:
         return {
             "state": "not_started",
             "emergency_stopped": False,
@@ -309,7 +318,7 @@ def sidecar_health_check() -> dict[str, Any]:
         "stopping": "双引擎正在停止，相关判定暂时会明确报错。",
         "not_started": "双引擎尚未启动，首次使用预算/租约/例行判定时自动启动；启动失败会明确报错。",
         "stopped": "双引擎已停止，预算/租约/例行判定已暂停（不会自动重启）；到设置 → 系统健康点「重启双引擎」恢复。",
-        "failed": "双引擎多次崩溃已停止自动恢复，预算/租约/例行判定已暂停；到设置 → 系统健康点「重启双引擎」恢复。",
+        "failed": "双引擎启动失败或多次崩溃已停止自动恢复，预算/租约/例行判定已暂停；到设置 → 系统健康点「重启双引擎」恢复。",
     }
     if status["emergency_stopped"]:
         message = ("双引擎已被急停锁定，预算/租约/例行判定已暂停"
@@ -342,8 +351,12 @@ def emergency_stop_default_sidecar() -> dict[str, Any]:
     stop is cleared. A latched sidecar never silently respawns;
     restart_default_sidecar() recovers explicitly."""
     supervisor = _default_supervisor
-    if supervisor is None or not _default_started:
-        return {"latched": False, "state": "not_started"}
+    if supervisor is None or not supervisor.ever_started:
+        # Honest state: not_started before any attempt, failed after
+        # a failed first start (manual restart already required).
+        state = (supervisor.status()["state"]
+                 if supervisor is not None else "not_started")
+        return {"latched": False, "state": state}
     supervisor.emergency_stop()
     return {"latched": True, "state": supervisor.state.value}
 
@@ -353,14 +366,12 @@ def restart_default_sidecar() -> dict[str, Any]:
 
     Clears the emergency latch / restart budget and respawns; raises
     SidecarUnavailableError with the honest reason on failure."""
-    global _default_started
     supervisor = default_supervisor()
     try:
         supervisor.restart()
     except Exception as exc:
         raise SidecarUnavailableError(
             str(getattr(exc, "message", exc))) from exc
-    _default_started = True
     return supervisor.status()
 
 
@@ -376,24 +387,23 @@ def default_client() -> "ComputerRecoveryClient":
     supervisor and no one-shot default. Node missing / sidecar down
     raises and guarded operations fail closed."""
     global _default_client
-    if _default_client is None:
-        _default_client = ComputerRecoveryClient(
-            _supervisor_transport, supervisor=default_supervisor())
-    return _default_client
+    with _default_lock:
+        if _default_client is None:
+            _default_client = ComputerRecoveryClient(
+                _supervisor_transport, supervisor=default_supervisor())
+        return _default_client
 
 
 def reset_default_client() -> None:
     """Stop the default supervisor and forget the default clients."""
-    global _default_supervisor, _default_client, _default_started
+    global _default_supervisor, _default_client
     global _default_sidecar_client
-    _default_started = False
-    _default_sidecar_client = None
-    if _default_supervisor is not None:
-        try:
-            _default_supervisor.stop()
-        finally:
-            _default_supervisor = None
-    _default_client = None
+    with _default_lock:
+        _default_sidecar_client = None
+        supervisor, _default_supervisor = _default_supervisor, None
+        _default_client = None
+    if supervisor is not None:
+        supervisor.stop()
 
 
 def default_idle_ts_core_path() -> Path:
@@ -723,11 +733,14 @@ class ComputerSidecarClient:
 
     def _ensure_started(self) -> None:
         # One recovery判定 in the supervisor: waits out crash
-        # recovery, lazy-starts on first use, and fail-closed on the
-        # emergency latch / exhausted restart budget (never a silent
-        # budget reset; restart() is the explicit manual recovery).
+        # recovery, lazy-starts only on first use (ever_started is
+        # the supervisor truth), and fail-closed on the emergency
+        # latch / FAILED / stopped-after-start (never a silent
+        # respawn or budget reset after close()/stop();
+        # restart() is the explicit manual recovery).
         try:
-            self._supervisor.ensure_running(allow_start=True)
+            self._supervisor.ensure_running(
+                allow_start=not self._supervisor.ever_started)
         except Exception as exc:
             raise self._map_unavailable(exc) from exc
 
@@ -831,10 +844,11 @@ def get_default_sidecar_client() -> ComputerSidecarClient:
     """Default facade over the ONE default supervisor (no second
     supervisor/process/truth beside default_supervisor())."""
     global _default_sidecar_client
-    if _default_sidecar_client is None:
-        _default_sidecar_client = ComputerSidecarClient(
-            supervisor=default_supervisor())
-    return _default_sidecar_client
+    with _default_lock:
+        if _default_sidecar_client is None:
+            _default_sidecar_client = ComputerSidecarClient(
+                supervisor=default_supervisor())
+        return _default_sidecar_client
 
 
 def reset_default_sidecar_client() -> None:

@@ -167,10 +167,11 @@ def build_router(
             # 决定面更严：principal 本人须 Space owner/admin
             # （子树可见不等于可决）；standalone 单机机主沿既有口径。
             from ..ai.approval import approval_space_visible
+            from ..company_space.roles import SPACE_ADMIN_ROLES
 
             if not real.standalone and not approval_space_visible(
                 str(req.space_id), [real.principal],
-                roles=("owner", "admin"),
+                roles=SPACE_ADMIN_ROLES,
             ):
                 return False
         if carrier_emp is not None:

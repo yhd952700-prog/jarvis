@@ -286,10 +286,16 @@ def add_space_member(
     # 子树内），树外/不存在/保留名同一中性 404，不泄露存在性。
     try:
         validate_member_grant(
-            "owner", target, body.role,
+            "owner", target, body.role, space_id=space_id,
             target_exists=(target == context.principal
                            or context.can_read(target)))
-    except MemberPolicyError:
+    except MemberPolicyError as exc:
+        # 判定核不可用（503）如实报不可用，不伪装成不存在；其余
+        # 拒绝保持中性 404 不泄露存在性。
+        if exc.status == 503:
+            raise HTTPException(
+                status_code=503,
+                detail={"code": exc.code, "message": exc.message}) from exc
         raise _neutral_not_found()
 
     def _do():
@@ -320,7 +326,7 @@ def remove_space_member(
         (str(m.get("role") or "") for m in space.get("members") or []
          if str(m.get("principal") or "") == principal), None)
     try:
-        validate_member_removal("owner", principal,
+        validate_member_removal("owner", principal, space_id=space_id,
                                 existing_role=existing_role)
     except MemberPolicyError as exc:
         raise HTTPException(
