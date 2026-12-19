@@ -49,6 +49,9 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
+from jsonschema import Draft202012Validator, validators
+from jsonschema.exceptions import UnknownType
+
 PROTOCOL_VERSION = 1
 SIDECAR_VERSION = "1.0.0"
 MIN_NODE_MAJOR = 24
@@ -312,78 +315,62 @@ _ERROR_SCHEMA: dict[str, Any] = {
 }
 
 
-def _type_matches(expected: str, value: Any) -> bool:
-    if expected == "object":
-        return isinstance(value, dict)
-    if expected == "array":
-        return isinstance(value, list)
-    if expected == "string":
-        return isinstance(value, str)
-    if expected == "boolean":
-        return isinstance(value, bool)
-    if expected == "integer":
-        return isinstance(value, int) and not isinstance(value, bool)
-    if expected == "number":
-        return isinstance(value, (int, float)) and not isinstance(value, bool)
-    if expected == "null":
-        return value is None
-    return False
+# jsonschema is the sole validator for this IPC contract (2026-12-19
+# global expansion batch 7 shard B, replacing the hand-written JSON
+# Schema subset recursion that lived here; MIT, already in the lock as
+# jsonschema==4.26.0).  One strictness pin is kept from the hand-written
+# contract: a float is never an integer (JSON Schema proper accepts
+# 1.0), so timestamp_ms/pid/uptime_ms cannot be smuggled as floats.
+# bool is already excluded from integer/number by jsonschema itself.
+_CONTRACT_VALIDATOR = validators.extend(
+    Draft202012Validator,
+    type_checker=Draft202012Validator.TYPE_CHECKER.redefine(
+        "integer",
+        lambda _checker, value: isinstance(value, int)
+        and not isinstance(value, bool),
+    ),
+)
 
 
 def validate(schema: dict[str, Any], value: Any, path: str = "$") -> None:
-    """Validate ``value`` against the supported JSON-schema subset.
+    """Validate ``value`` against a JSON schema (jsonschema authority).
 
     Raises :class:`SidecarError` with ``CONTRACT_INVALID`` on the first
-    violation.  Unknown object fields are rejected whenever the schema
-    sets ``additionalProperties: false``.
+    violation, located as ``$.field[index].field``.  Unknown object
+    fields are rejected whenever the schema sets
+    ``additionalProperties: false``.  Error reasons never echo the
+    offending value (only schema-side expectations and field names),
+    so a rejected envelope cannot leak its payload into logs.
     """
-
-    def fail(reason: str) -> None:
+    try:
+        errors = list(_CONTRACT_VALIDATOR(schema).iter_errors(value))
+    except UnknownType:
+        # A schema naming a bogus type fails closed, never leaks the
+        # library exception to the caller.
         raise SidecarError(
-            ErrorCode.CONTRACT_INVALID, f"{path}: {reason}"
-        )
-
-    if "const" in schema and value != schema["const"]:
-        fail(f"must equal {schema['const']!r}")
-    if "enum" in schema and value not in schema["enum"]:
-        fail(f"must be one of {schema['enum']!r}")
-    expected = schema.get("type")
-    if expected is not None:
-        types = expected if isinstance(expected, list) else [expected]
-        if not any(_type_matches(t, value) for t in types):
-            fail(f"must be of type {expected!r}")
-    if isinstance(value, dict):
-        for key in schema.get("required", []):
-            if key not in value:
-                fail(f"missing required field {key!r}")
-        properties = schema.get("properties", {})
-        if schema.get("additionalProperties") is False:
-            for key in value:
-                if key not in properties:
-                    fail(f"unknown field {key!r}")
-        for key, subschema in properties.items():
-            if key in value:
-                validate(subschema, value[key], f"{path}.{key}")
-    if isinstance(value, list):
-        if "minItems" in schema and len(value) < schema["minItems"]:
-            fail("too few items")
-        if "maxItems" in schema and len(value) > schema["maxItems"]:
-            fail("too many items")
-        if "items" in schema:
-            for index, item in enumerate(value):
-                validate(schema["items"], item, f"{path}[{index}]")
-    if isinstance(value, str):
-        if "minLength" in schema and len(value) < schema["minLength"]:
-            fail("string too short")
-        if "maxLength" in schema and len(value) > schema["maxLength"]:
-            fail("string too long")
-        if "pattern" in schema and not re.search(schema["pattern"], value):
-            fail("string does not match required pattern")
-    if isinstance(value, (int, float)) and not isinstance(value, bool):
-        if "minimum" in schema and value < schema["minimum"]:
-            fail("number below minimum")
-        if "maximum" in schema and value > schema["maximum"]:
-            fail("number above maximum")
+            ErrorCode.CONTRACT_INVALID, f"{path}: unknown schema type"
+        ) from None
+    if not errors:
+        return
+    error = min(
+        errors,
+        key=lambda e: (len(e.absolute_path), str(list(e.absolute_path))),
+    )
+    location = path
+    for part in error.absolute_path:
+        location += f"[{part}]" if isinstance(part, int) else f".{part}"
+    if error.validator in ("required", "additionalProperties"):
+        # These messages name fields only, never values.
+        reason = error.message
+    elif error.validator == "type":
+        reason = f"must be of type {error.validator_value!r}"
+    elif error.validator == "const":
+        reason = f"must equal {error.validator_value!r}"
+    elif error.validator == "enum":
+        reason = f"must be one of {error.validator_value!r}"
+    else:
+        reason = f"violates {error.validator!r} constraint"
+    raise SidecarError(ErrorCode.CONTRACT_INVALID, f"{location}: {reason}")
 
 
 def method_schema(method: str) -> dict[str, Any]:
