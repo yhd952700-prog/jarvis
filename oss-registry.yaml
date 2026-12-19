@@ -378,9 +378,10 @@ components:
     acknowledged: >-
       MPL-2.0 文件级 copyleft。仅以未修改的 PyPI 轮子使用（WebPusher
       加密），不修改其源码，不触发 MPL 源码公开义务。2026-12-17 替换
-      审计 16 类引入，替代手写 RFC 8291 加密；单维护者风险以
-      JARVIS_WEBPUSH_BACKEND=legacy 回退旧实现一版对冲。
-    action: 保持；src/tasks/webpush.py 函数级导入，随包版本 2.5.0。
+      审计 16 类引入，替代手写 RFC 8291 加密；旧手写 legacy 回退
+      保留一版影子对拍（双向交叉解密已证等价）后，已于 2026-12-19
+      全球扩展第十一批分片 A 删除，pywebpush 为推送加密唯一权威。
+    action: 保持；src/tasks/webpush.py 函数级导入，随包版本 2.5.0，pyproject 直接声明。
   - name: py-vapid
     import_name: py_vapid
     license: MPL-2.0
@@ -390,15 +391,16 @@ components:
     acknowledged: >-
       MPL-2.0 文件级 copyleft。仅以未修改的 PyPI 轮子使用（Vapid02
       RFC 8292 签名），不修改其源码。pywebpush 的依赖，同时被
-      src/tasks/webpush.py 直接导入。
-    action: 保持；随包版本 1.9.6。
+      src/tasks/webpush.py 直接导入，为 VAPID 签名唯一权威（旧手写
+      JWT 已于 2026-12-19 全球扩展第十一批分片 A 删除）。
+    action: 保持；随包版本 1.9.6，pyproject 直接声明（此前仅传递带入）。
   - name: http-ece
     import_name: http_ece
     license: MIT
     category: security
     used: "yes"
     risk: low
-    action: 保持；pywebpush 的加密底座，src/tasks/webpush.py 解密面直接导入，随包版本 1.2.3。
+    action: 保持；pywebpush 的加密底座，src/tasks/webpush.py 解密面直接导入（唯一解密权威，旧手写解密已删），随包版本 1.2.3，pyproject 直接声明（此前仅传递带入）。
   - name: pycasbin
     import_name: casbin
     license: Apache-2.0
