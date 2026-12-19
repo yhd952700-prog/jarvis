@@ -10,7 +10,7 @@
 | 员工列表 | 完整替换（本批） | OpenMausBot bot-panel rows/Sidebar 逻辑 a6a2b8b4 Apache-2.0 | React island 替 rosterHTML 字符串拼接；GET /v1/workbench/bots、置顶/隐藏/未读偏好保留 |
 | 员工创建 | 完整替换（本批） | Rakazo create-bot-dialog 1cf4ae33 / OpenMausBot NewBotDialog a6a2b8b4 Apache-2.0 | 三项表单 island；live 接 creation-drafts 草稿→确认→落库（此前页面零调用），取消/失败 discard |
 | 多员工协作 | 引入（下批） | OpenMausBot room-feed + Paperclip coordinator 76e93e69 MIT | room=Space 协作面；交接/NeedsYou 补主管层 |
-| 任务 | 提取逻辑（下批） | Paperclip issues/responsibilities/org-chart MIT | 五家唯一完整任务系统；等 Task 契约对齐 |
+| 任务 | 完整替换（第二批片A） | Paperclip task surfaces/LiveUpdates 76e93e69 MIT | task-island 替任务 HTML 字符串渲染；GET /v1/tasks、GET /v1/tasks/{id}、retry、batch cancel、goals/assign 真接，空间过滤与服务端权限不变 |
 | 审批权限 | 引入（下批） | Paperclip Approvals/access MIT + OpenClaw standing-grant 形态 66c4daa2 MIT | 服务端裁定不变，前端只呈现；演示审批卡与真卡合并 |
 | 电脑面板 | 引入（下批） | OpenMausBot BrowserPanel Apache-2.0 | 右区画面流+Agent 光标；禁假画面，等电脑契约同批 |
 | 终端 | 提取逻辑（下批） | Hermes terminal f475d8c5 MIT + xterm 直接依赖 | 持久/恢复/pty 流；不搬 Electron IPC |
@@ -19,7 +19,7 @@
 | 连接应用 | 提取逻辑（下批） | Paperclip features/connections MIT | 连接向导状态机带架构测试 |
 | 模型 | 引入（下批） | Rakazo model-settings Apache-2.0 | 按角色选模+兼容端点贴 Model Hub |
 | 用量 | 引入（下批） | Paperclip Costs/budgets MIT | 用量只在设置；软预算贴裁定 |
-| 事件通知 | 提取逻辑（下批） | Paperclip LiveUpdatesProvider MIT + OpenMausBot inbox | 单 socket 失效批处理为地基 |
+| 事件通知 | 完整替换（第二批片A） | Paperclip LiveUpdatesProvider/live-invalidation-batcher/live-query-recovery 76e93e69 MIT | live-updates.ts 单事件消费层接 JarvisAdapter.eventStream：订阅扇出、失效合并、退避重连、断线单轮询兜底、重连 resync、隐藏暂停；删旧第二 SSE 通道与审批/通知各自轮询 |
 | 会话 | 提取逻辑（下批） | Hermes session hooks MIT + Rakazo thread 查找/置顶 | UI 保 JARVIS 形态 |
 | 桌面三区壳 | 保留+学形态 | Rakazo shell/app-rail Apache-2.0 | 三区锁定不搬整壳 |
 | 手机 Companion | 保留+学形态 | Rakazo mobile 信息架构 Apache-2.0 | RN 不移植，同组件响应式 |
@@ -71,3 +71,24 @@ ui2-workbench 为 sync 生成副本（md5 相等、--check 守卫），非第二
   打包同步），退役前不新增功能。
 - React bundle +152,746B：组件层地基成本；后续模块逐块删旧后作者源
   继续下降，bundle 增量须逐批报告。
+
+## 第二批片A计数（LiveUpdates + 任务 island，基线 73d41f07）
+
+口径同上（作者源剔除注入 bundle）。
+
+| 指标 | 基线 | 本批 | 说明 |
+|---|---|---|---|
+| 作者源字节 | 1,008,311 | 1,006,536 | -1,775；全文 1,166,328（bundle 159,736） |
+| EventSource / lsSSE / connectSSE | 3 / 42 / 4 | 0 / 0 / 0 | 旧第二 SSE 通道整删，avatarStream 单权威 |
+| jarvis:event 广播 | 1 | 0 | 改 live-updates 订阅扇出 |
+| setInterval（作者源） | 7 | 5 | 删审批 20s + 通知 30s 轮询；断线兜底轮询只在 live-updates 内单例 |
+| addEventListener（作者源） | 61 | 59 | 删 avatar-state 监听 + lsSSE 监听 |
+| data-wk-act | 29 | 24 | 任务 assign/detail/retry/cancel/demo-done 改 island bridge |
+| innerHTML（作者源） | 103 | 103 | 任务面改 island 挂载点，未新增；余为未替换模块 |
+| frontend/src/workbench 文件 | 5 | 7 | +live-updates.ts +task-island.tsx |
+
+唯一权威：事件消费 = live-updates（单 eventStream 消费者，审批/任务/
+空间/通知订阅刷新）；任务列表/详情 = task-island；业务状态仍
+adapter/store。保留项：avatarStream 与 eventStream 为两条不同后端契约
+（状态快照 vs 事件总线），非重复；health/pairSync/recTimer 三个
+setInterval 与事件无关（健康探针/跨设备核对/录音计时），不在本批。

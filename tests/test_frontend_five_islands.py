@@ -53,7 +53,33 @@ def test_no_patch_overlap_in_replaced_modules():
         for p in (ROOT / "frontend/src").rglob("*") if p.is_file())
     assert src_files == [
         "workbench/create-island.tsx", "workbench/entry.ts",
-        "workbench/islands.tsx", "workbench/markdown-stream-blocks.ts",
+        "workbench/islands.tsx", "workbench/live-updates.ts",
+        "workbench/markdown-stream-blocks.ts", "workbench/task-island.tsx",
         "workbench/transcript-follow.ts"], src_files
     pkg = (ROOT / "frontend/package.json").read_text(encoding="utf-8")
     assert "tailwind" not in pkg and "postcss" not in pkg
+
+
+def test_live_updates_single_event_authority():
+    """Batch2A: Paperclip LiveUpdates logic is the only event consumer."""
+    src = (ROOT / "frontend/src/workbench/live-updates.ts").read_text(encoding="utf-8")
+    assert "Paperclip" in src and "MIT" in src and "76e93e69" in src
+    assert "eventStream" in src
+    # No second transport in the consumption layer.
+    for term in ("new EventSource", "new WebSocket", "fetch("):
+        assert term not in src, term
+    # Old duplicate channels/polling deleted from the author source.
+    for term in ("lsSSE", "connectSSE", "jarvis:event", "jarvis:avatar-state",
+                 "setInterval(permSyncApprovals", "setInterval(function(){load(true)}"):
+        assert term not in HTML, term
+    assert HTML.count("subscribeRefresh") >= 4
+
+def test_task_island_replaces_html_rendering():
+    src = (ROOT / "frontend/src/workbench/task-island.tsx").read_text(encoding="utf-8")
+    assert "Paperclip" in src and "MIT" in src
+    assert "dangerouslySetInnerHTML" not in src and "<style" not in src
+    for term in ("function tasksBody", "function taskForm"):
+        assert term not in HTML, term
+    for term in ("renderTaskIsland", "taskSnapshot", "listTasks", "getTask",
+                 "retryTask", "cancelTask", "assignTask"):
+        assert term in HTML, term
