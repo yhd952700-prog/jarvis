@@ -41,12 +41,13 @@ from typing import Any, Dict, Optional
 from urllib.parse import urlparse
 
 from src.company_space import IsolationError, SpaceContext
+from src.company_space.roles import SPACE_WRITE_ROLES
 
 ENABLED_ENV = "JARVIS_ACTIVEPIECES_PIECE_HTTP_ENABLED"
 SERVICE_ID = "activepieces-piece-http"
 PIECE_NAME = "@activepieces/piece-http"
 PIECE_VERSION = "0.13.8"
-ALLOWED_ROLES = ("owner", "admin", "member")  # viewer denied
+ALLOWED_ROLES = SPACE_WRITE_ROLES  # viewer denied（唯一真相 roles.py）
 _METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"}
 _CREDENTIAL_HEADERS = {
     "authorization", "cookie", "proxy-authorization", "x-api-key",

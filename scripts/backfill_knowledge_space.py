@@ -13,8 +13,9 @@
 
 幂等：已填行不动，重复运行 filled=0。``--apply`` 前对每个将写的
 SQLite 文件做带时间戳的整文件备份（同目录 ``*.bak-knowledge-space-*``）。
-Qdrant 后端不在本脚本内同步（payload 需重镜像）：检测到
-``JARVIS_VECTOR_BACKEND=qdrant`` 时明确告警，不假装已同步。
+Qdrant 向量后端已退役（B-12）：检测到
+``JARVIS_VECTOR_BACKEND=qdrant`` 时明确告警存量 Qdrant 数据未同步、
+需重镜像进本地库，不假装已同步。
 """
 
 from __future__ import annotations
@@ -185,7 +186,7 @@ def backfill_all(
         report["vector_mirror"] = {
             "scanned": 0,
             "updated": 0,
-            "warning": "Qdrant 后端未同步：需重镜像企业文档后 payload.space_id 才更新",
+            "warning": "Qdrant 后端已退役（B-12）：存量 Qdrant 数据未同步，需重镜像企业文档进本地向量库",
         }
     else:
         report["vector_mirror"] = _sync_vector_mirror(

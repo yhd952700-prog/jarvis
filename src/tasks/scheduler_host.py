@@ -45,7 +45,8 @@ from src.common.instance_lock import (
 )
 
 from .local_handlers import build_local_scheduler
-from .local_scheduler import LocalScheduler, local_scheduler_enabled
+from .local_scheduler import (LocalScheduler, SchedulerHostLeaseBusy,
+                              local_scheduler_enabled)
 
 logger = logging.getLogger(__name__)
 
@@ -167,6 +168,34 @@ def claim_local_scheduler_owner(
     return guard
 
 
+def host_lease_busy_reason(scheduler: LocalScheduler) -> Optional[str]:
+    """DB 宿主租约已被其它宿主持有（未过期）时返回让位原因，否则 None。
+
+    B-10：文件锁按实例根互斥，DB 租约按库互斥。启动前预检让
+    「另一宿主在跑」走正常让位（不报故障、不进重试）；预检与
+    run() 抢租约之间的竞态由 run() 的 fail-closed 兜底。
+    预检本身读库失败返回 None——交给 run() 抢租约时 fail-closed
+    报错，不在此处静默让位掩盖库故障。
+    """
+    try:
+        status = scheduler.host_lease_status()
+    except Exception:  # noqa: BLE001 - 见 docstring，run() 兜底
+        return None
+    if not status or status.get("held_by_self"):
+        return None
+    try:
+        from datetime import datetime
+
+        expires = datetime.fromisoformat(str(status["expires_at"]))
+    except (KeyError, ValueError):
+        return None
+    if expires > utc_now():
+        return (f"另一个宿主已在运行本地排程器"
+                f"（owner={status.get('owner')}，DB 租约至 "
+                f"{status.get('expires_at')}）")
+    return None
+
+
 class HostedLocalScheduler:
     """网关生命周期内持有并运行本地排程器（拿不到锁时静默让位）。"""
 
@@ -278,6 +307,16 @@ class HostedLocalScheduler:
             self._record_start_failure(exc)
             return False
 
+        busy_reason = host_lease_busy_reason(scheduler)
+        if busy_reason:
+            # DB 租约让位：正常让位不写 start_error（与文件锁让位
+            # 同口径）；释放文件锁，别占着锁挡真正的宿主重启接管。
+            guard.release()
+            self.reason = busy_reason
+            logger.info("本地排程器未启动：%s（提醒由那个宿主触发）",
+                        busy_reason)
+            return False
+
         # FULLMARKS Phase 2：把网关 shedder 的 shedding 态接进排程器——
         # 高负载时非关键例行作业延期（留队重试，不丢），提醒类照常触发。
         # 懒导入：tasks 层不静态依赖 gateway；取不到 shedder 时不接线，
@@ -300,6 +339,11 @@ class HostedLocalScheduler:
 
         try:
             task = self._schedule_run(scheduler, target_loop)
+        except SchedulerHostLeaseBusy as exc:
+            guard.release()
+            self.reason = str(exc)
+            logger.info("本地排程器未启动：%s", exc)
+            return False
         except SchedulerHandshakeExhausted as exc:
             # R6 Fix-S：握手耗尽是"循环一时繁忙"不是"排程器坏了" -- 置位，
             # 让网关启动器换新实例重试；start_error 照常写，供 ready 明细。
@@ -373,6 +417,10 @@ class HostedLocalScheduler:
                 if handle.done():
                     try:
                         handle.result()
+                    except SchedulerHostLeaseBusy:
+                        # 另一宿主持有 DB 租约：重提只会再撞租约，
+                        # 直接上抛走让位，不进握手重试。
+                        raise
                     except BaseException as exc:  # noqa: BLE001 - 启动阶段任何异常都重提
                         last_exc = exc
                     else:
@@ -481,6 +529,16 @@ class HostedLocalScheduler:
         if task.cancelled():
             return
         exc = task.exception()
+        if isinstance(exc, SchedulerHostLeaseBusy):
+            # 同循环启动路径的租约让位（预检后竞态）：不是故障。
+            self.reason = str(exc)
+            self.start_error = ""
+            if self._guard is not None:
+                self._guard.clear_metadata()
+                self._guard.release()
+                self._guard = None
+            logger.info("本地排程器让位：%s", exc)
+            return
         if exc is not None:
             self.reason = f"异常退出：{type(exc).__name__}: {exc}"
             self.start_error = f"本地排程器运行中异常退出：{type(exc).__name__}: {exc}"
@@ -494,5 +552,6 @@ __all__ = [
     "START_HANDSHAKE_SECONDS",
     "SchedulerHandshakeExhausted",
     "claim_local_scheduler_owner",
+    "host_lease_busy_reason",
     "hosting_enabled",
 ]

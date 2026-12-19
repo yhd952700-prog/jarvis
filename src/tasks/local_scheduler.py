@@ -17,8 +17,14 @@
 
 * 所有状态落 SQLite（WAL + `BEGIN IMMEDIATE` 原子领取），不用内存字典。
 * 进程重启：启动时 `recover_expired_leases(force=True)` 立刻把上一个进程留下的
-  `running` 行放回 `retry_wait`（本模块假设「单机单进程独占这个库」），到期后
-  继续执行 —— 不会因为重启丢任务；运行期间另按租约过期周期性回收。
+  `running` 行放回 `retry_wait`，到期后继续执行 —— 不会因为重启丢任务；
+  运行期间另按租约过期周期性回收。
+* 宿主租约（治理 B-10）：`run()` 先在库内单行表
+  `local_scheduler_host_lease` 抢租约（token fencing，tick 续期，
+  退出释放）才允许 force 回收与领任务；另一宿主持有未过期租约、
+  续期发现租约已失、或租约库操作失败，一律 fail-closed 不跑——
+  文件锁（scheduler_host）按实例根互斥，DB 租约按库互斥，
+  不同实例根指向同一库也防双跑。
 * **默认不可重入**（TOOL-04）：handler 真正开始前写 `exec_started_at`；崩溃恢复
   时如果该标记已存在且任务没显式声明 `reentrant=True`，直接进死信而**不再重跑**，
   避免同一副作用执行两次。只有明确幂等的 handler 才允许恢复重试。
@@ -148,6 +154,9 @@ DEFAULT_BACKOFF_SECONDS = 2.0
 DEFAULT_BACKOFF_MULTIPLIER = 2.0
 DEFAULT_MAX_BACKOFF_SECONDS = 300.0
 DEFAULT_LEASE_SECONDS = 60.0
+#: 宿主租约时长：tick 续期（节流至约 1/3 时长一写），进程被杀后
+#: 最多等这么久另一宿主可接管（文件锁先释放时通常更快）。
+DEFAULT_HOST_LEASE_SECONDS = 30.0
 DEFAULT_TICK_SECONDS = 0.5
 
 Handler = Callable[..., Awaitable[Any]]
@@ -163,6 +172,14 @@ DeadLetterHook = Callable[[Dict[str, Any]], None]
 CRITICAL_SCHEDULER_JOBS = frozenset(
     {"jarvis.reminder.fire", "jarvis.reminder.digest"}
 )
+
+
+class SchedulerHostLeaseBusy(RuntimeError):
+    """另一宿主持有未过期的 DB 宿主租约：本进程 fail-closed 不跑。"""
+
+
+class SchedulerHostLeaseLost(RuntimeError):
+    """运行中续期发现宿主租约已失（被接管/被清）：立即停领新任务。"""
 
 
 class JobKeyConflictError(PermissionError):
@@ -239,6 +256,13 @@ CREATE INDEX IF NOT EXISTS idx_local_jobs_due
     ON local_jobs(status, run_at);
 CREATE INDEX IF NOT EXISTS idx_local_jobs_name
     ON local_jobs(job_name, status);
+CREATE TABLE IF NOT EXISTS local_scheduler_host_lease (
+    id           INTEGER PRIMARY KEY CHECK (id = 1),
+    owner        TEXT NOT NULL,
+    token        TEXT NOT NULL,
+    heartbeat_at TEXT NOT NULL,
+    expires_at   TEXT NOT NULL
+);
 """
 
 #: 建表之后才能建（引用新增列）。**不能**并进 ``_SCHEMA``：旧库上
@@ -432,6 +456,7 @@ class LocalScheduler:
         max_queue: Optional[int] = None,
         job_timeout_seconds: Optional[float] = None,
         lease_seconds: float = DEFAULT_LEASE_SECONDS,
+        host_lease_seconds: float = DEFAULT_HOST_LEASE_SECONDS,
         tick_seconds: float = DEFAULT_TICK_SECONDS,
         owner: Optional[str] = None,
         now_fn: Callable[[], datetime] = utc_now,
@@ -455,6 +480,12 @@ class LocalScheduler:
         if self.job_timeout_seconds <= 0:
             raise ValueError("job_timeout_seconds must be > 0")
         self.lease_seconds = lease_seconds
+        if host_lease_seconds <= 0:
+            raise ValueError("host_lease_seconds must be > 0")
+        self.host_lease_seconds = float(host_lease_seconds)
+        #: 本实例当前持有的宿主租约 token（None = 未持有）。
+        self._host_lease_token: Optional[str] = None
+        self._host_lease_renewed_at: Optional[datetime] = None
         self.tick_seconds = tick_seconds
         self.owner = owner or f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:8]}"
         self._now = now_fn
@@ -544,6 +575,116 @@ class LocalScheduler:
                 f"（{detail}）。提醒与定时任务不会触发；请停止进程并备份该库，"
                 "解除只读/清理磁盘空间后重试，或手动执行 ALTER TABLE 补列。"
             )
+
+    # -- host lease (B-10) -------------------------------------------------
+    # 单行表 + token fencing：抢租约与 force 回收/领任务的先后是
+    # 硬约束——没拿到租约绝不回收别人的 running 行。全部方法同步
+    # 跑在工作线程（run/_tick 经 _db_write 调用），与其它库写同锁。
+
+    def _acquire_host_lease(self) -> str:
+        """抢 DB 宿主租约；被占/库错一律抛错（fail-closed）。"""
+        now = self._now()
+        expires = now + timedelta(seconds=self.host_lease_seconds)
+        token = uuid.uuid4().hex
+        with self._lock:
+            try:
+                self._conn.execute("BEGIN IMMEDIATE")
+                row = self._conn.execute(
+                    "SELECT owner, token, expires_at"
+                    " FROM local_scheduler_host_lease WHERE id = 1"
+                ).fetchone()
+                if row is not None and row[1] != self._host_lease_token:
+                    try:
+                        held_until = datetime.fromisoformat(str(row[2]))
+                    except ValueError:
+                        held_until = None  # 损坏行按已过期处理，可接管
+                    if held_until is not None and held_until > now:
+                        self._conn.execute("ROLLBACK")
+                        raise SchedulerHostLeaseBusy(
+                            "本地排程器已有宿主在运行"
+                            f"（owner={row[0]}，租约至 {row[2]}）；"
+                            "本进程不重复运行，提醒由该宿主触发")
+                self._conn.execute(
+                    "INSERT INTO local_scheduler_host_lease"
+                    " (id, owner, token, heartbeat_at, expires_at)"
+                    " VALUES (1, ?, ?, ?, ?)"
+                    " ON CONFLICT(id) DO UPDATE SET owner=excluded.owner,"
+                    " token=excluded.token,"
+                    " heartbeat_at=excluded.heartbeat_at,"
+                    " expires_at=excluded.expires_at",
+                    (self.owner, token, now.isoformat(),
+                     expires.isoformat()))
+                self._conn.execute("COMMIT")
+            except SchedulerHostLeaseBusy:
+                raise
+            except sqlite3.Error as exc:
+                with contextlib.suppress(sqlite3.Error):
+                    self._conn.execute("ROLLBACK")
+                raise RuntimeError(
+                    "本地排程器未启动：无法获取宿主租约"
+                    f"（{exc}），为防双跑 fail-closed 不运行") from exc
+        self._host_lease_token = token
+        self._host_lease_renewed_at = now
+        return token
+
+    def _renew_host_lease_if_due(self) -> None:
+        """tick 续期（节流）；租约已失/库错抛错停领新任务。"""
+        token = self._host_lease_token
+        if token is None:
+            raise SchedulerHostLeaseLost(
+                "本地排程器未持有宿主租约，停领新任务（fail-closed）")
+        now = self._now()
+        renewed = self._host_lease_renewed_at
+        if renewed is not None and (now - renewed).total_seconds() \
+                < self.host_lease_seconds / 3.0:
+            return
+        expires = now + timedelta(seconds=self.host_lease_seconds)
+        with self._lock:
+            try:
+                cur = self._conn.execute(
+                    "UPDATE local_scheduler_host_lease"
+                    " SET heartbeat_at = ?, expires_at = ?"
+                    " WHERE id = 1 AND token = ?",
+                    (now.isoformat(), expires.isoformat(), token))
+            except sqlite3.Error as exc:
+                raise SchedulerHostLeaseLost(
+                    f"宿主租约续期失败（{exc}），停领新任务"
+                    "（fail-closed）") from exc
+            if cur.rowcount != 1:
+                raise SchedulerHostLeaseLost(
+                    "宿主租约已被其它宿主接管，停领新任务"
+                    "（fail-closed）")
+        self._host_lease_renewed_at = now
+
+    def _release_host_lease(self) -> None:
+        """释放本实例租约（token 条件删；失败只记日志，靠过期兜底）。"""
+        token = self._host_lease_token
+        self._host_lease_token = None
+        self._host_lease_renewed_at = None
+        if token is None:
+            return
+        with self._lock:
+            try:
+                self._conn.execute(
+                    "DELETE FROM local_scheduler_host_lease"
+                    " WHERE id = 1 AND token = ?", (token,))
+            except sqlite3.Error:
+                logger.exception(
+                    "local scheduler host lease release failed; "
+                    "lease will expire on its own")
+
+    def host_lease_status(self) -> Optional[Dict[str, Any]]:
+        """当前宿主租约行（无租约返回 None）；只读观测面。"""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT owner, heartbeat_at, expires_at"
+                " FROM local_scheduler_host_lease WHERE id = 1"
+            ).fetchone()
+        if row is None:
+            return None
+        return {"owner": row[0], "heartbeat_at": row[1],
+                "expires_at": row[2],
+                "held_by_self": self._host_lease_token is not None}
 
     # -- registration -----------------------------------------------------
 
@@ -1789,6 +1930,9 @@ class LocalScheduler:
         return int(row[0]) if row else 0
 
     async def _tick(self) -> None:
+        # 宿主租约续期先行：已失即抛错停领（run() 收尾释放/排空），
+        # 绝不在无租约状态下继续 claim。
+        await self._db_write(self._renew_host_lease_if_due)
         self._ticks += 1
         # 不再每 tick 全量续租：租约只由 handler 显式 heartbeat() 续。
         # 每 30 个 tick 扫一次**别人**的过期租约（本进程的行不会被回收）。
@@ -1832,27 +1976,46 @@ class LocalScheduler:
             task.add_done_callback(self._active.discard)
 
     async def run(self) -> None:
-        """Run until :meth:`stop` is called. Call after registering handlers."""
+        """Run until :meth:`stop` is called. Call after registering handlers.
+
+        B-10：先抢 DB 宿主租约才回收/领任务；抢不到（另一宿主在跑）
+        抛 :class:`SchedulerHostLeaseBusy`、库错抛 RuntimeError，
+        一律 fail-closed 不跑。运行中租约丢失抛
+        :class:`SchedulerHostLeaseLost` 停领新任务。退出（正常/异常/
+        取消）排空在途写后释放租约。
+        """
+        if self._running:
+            raise SchedulerHostLeaseBusy(
+                "本地排程器已在本实例运行，不重复 run()")
+        await self._db_write(self._acquire_host_lease)
         self._running = True
         self._stop.clear()
-        # 启动即回收上一个进程崩溃时留下的 running 行（force：不等租约）。
-        # 库操作走工作线程：run() 跑在网关事件循环上，同步回收会堵首屏。
-        await self._db_write(self.recover_expired_leases, force=True)
-        while self._running:
-            await self._tick()
-            with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(self._stop.wait(), timeout=self.tick_seconds)
-        if self._active:
-            for task in list(self._active):
-                task.cancel()
-            await asyncio.gather(*list(self._active), return_exceptions=True)
-        # 排空在途库写再返回：被取消的 _execute 可能留下一个已提交、仍
-        # 在工作线程里落盘的终态写（_complete / _fail / _dead_letter）；
-        # 不等它落盘就 close() 会撞上半截写，作业还可能被误读为未完成。
-        if self._inflight_writes:
-            await asyncio.gather(
-                *list(self._inflight_writes), return_exceptions=True
-            )
+        try:
+            # 启动即回收上一个进程崩溃时留下的 running 行（force：不等
+            # 租约）——已持宿主租约，回收的必是死宿主的行。
+            # 库操作走工作线程：run() 跑在网关事件循环上，同步回收堵首屏。
+            await self._db_write(self.recover_expired_leases, force=True)
+            while self._running:
+                await self._tick()
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(
+                        self._stop.wait(), timeout=self.tick_seconds)
+        finally:
+            self._running = False
+            if self._active:
+                for task in list(self._active):
+                    task.cancel()
+                await asyncio.gather(
+                    *list(self._active), return_exceptions=True)
+            # 排空在途库写再返回：被取消的 _execute 可能留下一个已
+            # 提交、仍在工作线程里落盘的终态写；不等它落盘就
+            # close() 会撞上半截写，作业还可能被误读为未完成。
+            if self._inflight_writes:
+                await asyncio.gather(
+                    *list(self._inflight_writes), return_exceptions=True
+                )
+            with contextlib.suppress(Exception):
+                await self._db_write(self._release_host_lease)
 
     @property
     def running(self) -> bool:

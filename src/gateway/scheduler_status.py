@@ -25,6 +25,7 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
+from ..company_space.roles import SPACE_ADMIN_ROLES
 from .approvals import _no_viewer
 
 logger = logging.getLogger(__name__)
@@ -78,7 +79,7 @@ def build_router(viewer_dependency: Optional[Any] = None) -> APIRouter:
             )
         from .space_guard import require_space_context
 
-        roles = ("owner", "admin") if write else None
+        roles = SPACE_ADMIN_ROLES if write else None
         require_space_context(real, cleaned, roles)  # type: ignore[arg-type]
         return cleaned
 

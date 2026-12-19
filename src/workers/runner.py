@@ -100,14 +100,26 @@ async def _run(
     if with_local_scheduler:
         # supervisor 下 worker 是 numprocs=2；两个进程同时 run() 同一个库会在
         # 启动时互相强制回收租约，导致同一提醒重复触发。抢不到锁就只做 worker。
-        from src.tasks.scheduler_host import claim_local_scheduler_owner
+        from src.tasks.scheduler_host import (
+            claim_local_scheduler_owner, host_lease_busy_reason)
 
         scheduler_guard = claim_local_scheduler_owner()
         if scheduler_guard is not None:
             local = build_local_scheduler(
                 audit_sink=lambda action, outcome, details: audit(action, outcome, details)
             )
-            local_task = asyncio.create_task(local.run())
+            busy_reason = host_lease_busy_reason(local)
+            if busy_reason:
+                # B-10 DB 租约让位：另一宿主在跑同一库，本进程只做
+                # 本职，不崩、不双跑（run() 抢租约仍 fail-closed 兜底）。
+                logger.info("local scheduler yields: %s", busy_reason)
+                local.close()
+                local = None
+                scheduler_guard.release()
+                scheduler_guard = None
+                with_local_scheduler = False
+            else:
+                local_task = asyncio.create_task(local.run())
         else:
             with_local_scheduler = False
 

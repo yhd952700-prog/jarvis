@@ -5,7 +5,6 @@ Phase 2.2+ knowledge pipeline components:
 - embedding: provider adapter service
 - vector_store: in-memory prototype vector store
 - pii: rule-based PII detection and knowledge security policy
-- rag_pipeline: retrieval-augmented generation pipeline
 
 Phase 2.4 Knowledge Security Policy:
 - KnowledgeSecurityPolicy: access control, PII handling, redaction rules
@@ -30,8 +29,6 @@ from .pii import (
     redact_text,
     detect_pii,
 )
-from .rag_pipeline import RAGPipeline
-from .retriever import Retriever
 from .models import (
     MessageDirection,
     MessageStatus,
@@ -61,8 +58,6 @@ __all__ = [
     "set_knowledge_security_policy",
     "redact_text",
     "detect_pii",
-    "RAGPipeline",
-    "Retriever",
     "MessageDirection",
     "MessageStatus",
     "PlatformAccount",

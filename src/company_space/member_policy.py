@@ -22,10 +22,11 @@ from __future__ import annotations
 from typing import Optional
 
 from ..common.principal_names import is_reserved_role_principal
+from .roles import SPACE_ADMIN_ROLES
 
-#: 可管理成员的 actor 角色（与 store.SPACE_ADMIN_ROLES 同值；
-#: 此处独立定义避免 member_policy -> store 循环依赖，测试锁定一致）。
-MEMBER_MANAGER_ROLES = ("owner", "admin")
+#: 可管理成员的 actor 角色 = SPACE_ADMIN_ROLES（唯一真相 .roles，
+#: B-04；零依赖模块，无循环依赖，不再独立定义第二份）。
+MEMBER_MANAGER_ROLES = SPACE_ADMIN_ROLES
 
 
 class MemberPolicyError(PermissionError):

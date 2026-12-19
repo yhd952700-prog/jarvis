@@ -1430,105 +1430,53 @@ class PersistentVectorStore(VectorStore):
 _STORE: Optional[VectorStore] = None
 _STORE_LOCK = threading.Lock()
 
-#: Which vector backend to use (``JARVIS_VECTOR_BACKEND``):
-#: ``auto`` (default) / ``local`` / ``sqlite`` / ``qdrant``.
+#: 向量后端定版（治理 B-12，2026-12-19）：唯一后端 = 本地 SQLite
+#: （``PersistentVectorStore``）。理由：默认耐久、无外部服务依赖、
+#: FTS5 BM25 混合检索与账号备份/恢复已整合；Qdrant 后端从未在
+#: 真实 Qdrant 服务上验证（仅 fake REST 测试）、需另行部署服务，
+#: 且 auto-adopt 会让语料落点随环境漂移。Qdrant 写面已删；
+#: 存量 Qdrant collection 数据不删——显式
+#: ``JARVIS_VECTOR_BACKEND=qdrant`` 时 fail-closed 明示退役，
+#: 绝不静默改用空的本地库冒充语料还在。
 VECTOR_BACKEND_ENV = "JARVIS_VECTOR_BACKEND"
-
-#: Cached Qdrant probe result (``{"at": float, "reachable": bool}``) so the
-#: status endpoint does not open a TCP connection on every call. The cache is
-#: keyed by address: pointing the probe at a different host/port re-probes.
-_PROBE_CACHE: Dict[str, Any] = {"at": 0.0, "reachable": False, "address": None}
-_PROBE_CACHE_TTL_SECONDS = 60.0
-
-
-def probe_qdrant_cached() -> bool:
-    """Cached ``qdrant_store.probe_qdrant`` (60 s TTL; never raises)."""
-    import time
-
-    from .qdrant_store import qdrant_base_url
-
-    address = qdrant_base_url()
-    now = time.monotonic()
-    if (
-        now - float(_PROBE_CACHE.get("at") or 0.0) < _PROBE_CACHE_TTL_SECONDS
-        and _PROBE_CACHE.get("address") == address
-    ):
-        return bool(_PROBE_CACHE.get("reachable"))
-    try:
-        from .qdrant_store import probe_qdrant
-
-        reachable = probe_qdrant()
-    except Exception:  # noqa: BLE001 - probe failure is a "no" answer
-        reachable = False
-    _PROBE_CACHE["at"] = now
-    _PROBE_CACHE["reachable"] = reachable
-    _PROBE_CACHE["address"] = address
-    return reachable
 
 
 def select_vector_backend() -> str:
-    """``"qdrant"`` / ``"local_sqlite"`` / ``"auto"`` from env + reachability.
+    """恒 ``"local_sqlite"``（B-12 定版）；显式 qdrant fail-closed。
 
-    * ``JARVIS_VECTOR_BACKEND=qdrant`` -- Qdrant is mandatory: unreachable
-      raises instead of silently falling back to SQLite.
-    * ``local`` / ``sqlite`` -- always the SQLite store.
-    * ``auto`` (default) -- decided by :func:`get_vector_store`: Qdrant only
-      when it is reachable **and** the local SQLite corpus is empty. An
-      existing local corpus is never stranded silently: once documents live in
-      SQLite, ``auto`` stays on SQLite until the operator explicitly selects
-      ``qdrant`` (and migrates).
+    ``local`` / ``sqlite`` / ``auto`` / 未设置 → 本地 SQLite；
+    未知值告警后按本地处理（旧 auto 语义的落点本就是本地优先）；
+    ``qdrant`` → RuntimeError 明示后端已退役与数据保留口径。
     """
     choice = (os.environ.get(VECTOR_BACKEND_ENV) or "auto").strip().lower()
-    if choice in {"local", "sqlite"}:
-        return "local_sqlite"
     if choice == "qdrant":
-        if not probe_qdrant_cached():
-            from .qdrant_store import qdrant_base_url
-
-            raise RuntimeError(
-                "JARVIS_VECTOR_BACKEND=qdrant，但 Qdrant 服务不可达 "
-                f"({qdrant_base_url()})：请启动 Qdrant，或改回 "
-                "JARVIS_VECTOR_BACKEND=local"
-            )
-        return "qdrant"
-    if choice != "auto":
+        raise RuntimeError(
+            "JARVIS_VECTOR_BACKEND=qdrant：Qdrant 向量后端已退役"
+            "（治理 B-12 定版唯一后端为本地 SQLite）。存量 Qdrant "
+            "collection 数据未删除；请先把企业文档重镜像进本地库"
+            "（enterprise_kb 为权威、向量为派生副本），再改回 "
+            "JARVIS_VECTOR_BACKEND=local 或取消该变量重启。")
+    if choice not in {"auto", "local", "sqlite"}:
         logger.warning(
-            "unknown %s=%r; treating as auto", VECTOR_BACKEND_ENV, choice
+            "unknown %s=%r; using local_sqlite", VECTOR_BACKEND_ENV, choice
         )
-    return "auto"
+    return "local_sqlite"
 
 
 def get_vector_store(db_path: Optional[str] = None) -> VectorStore:
     """Process-level singleton; raises (fail-closed) if the store cannot open.
 
-    Backend selection (see :func:`select_vector_backend`): Qdrant when it is
-    explicitly selected and reachable; the SQLite-backed
-    :class:`PersistentVectorStore` otherwise -- except on a fresh start
-    (``auto`` + empty local corpus + reachable Qdrant), where the empty local
-    store is set aside and Qdrant is adopted. The local store is the durable
-    default: it survives restarts without any external service.
+    唯一后端本地 SQLite（B-12 定版，见 select_vector_backend）：
+    重启不丢语料、不依赖外部服务。
     """
     global _STORE
     if _STORE is not None:
         return _STORE
     with _STORE_LOCK:
         if _STORE is None:
-            backend = select_vector_backend()
-            if backend == "qdrant":
-                from .qdrant_store import QdrantVectorStore
-
-                try:
-                    _STORE = QdrantVectorStore()
-                except Exception as exc:
-                    logger.error("knowledge vector store (Qdrant) unavailable: %s", exc)
-                    raise
-                logger.info(
-                    "knowledge vector store: Qdrant (%s)",
-                    _STORE.base_url,  # type: ignore[attr-defined]
-                )
-                return _STORE
+            select_vector_backend()  # qdrant 显式配置在此 fail-closed
             try:
-                local = PersistentVectorStore(db_path)
+                _STORE = PersistentVectorStore(db_path)
             except (sqlite3.Error, OSError) as exc:
                 logger.error(
                     "knowledge vector store unavailable at %s: %s",
@@ -1536,26 +1484,6 @@ def get_vector_store(db_path: Optional[str] = None) -> VectorStore:
                     exc,
                 )
                 raise
-            if backend == "auto" and local.count() == 0 and probe_qdrant_cached():
-                # Fresh start with a live Qdrant: adopt it instead of leaving
-                # the (still empty) SQLite file as the corpus home.
-                try:
-                    local.close()
-                except Exception:  # noqa: BLE001 - close failure is not fatal
-                    pass
-                from .qdrant_store import QdrantVectorStore
-
-                try:
-                    _STORE = QdrantVectorStore()
-                except Exception as exc:
-                    logger.error("knowledge vector store (Qdrant) unavailable: %s", exc)
-                    raise
-                logger.info(
-                    "knowledge vector store: Qdrant (%s, auto-adopted on empty local corpus)",
-                    _STORE.base_url,  # type: ignore[attr-defined]
-                )
-                return _STORE
-            _STORE = local
             logger.info(
                 "knowledge vector store: local SQLite (%s)", _STORE.db_path
             )

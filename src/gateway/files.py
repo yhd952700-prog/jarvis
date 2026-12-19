@@ -61,6 +61,7 @@ from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+from ..company_space.roles import SPACE_ADMIN_ROLES
 from ..kernels.identity import _accounts
 from . import file_space
 from .account_context import AccountContext, deny, require_account_principal
@@ -1484,7 +1485,7 @@ def request_delete_file(
         # Space owner 批（审批人不跨 Space 借账号树根）。
         space_owner = file_space.space_owner(route.space_id) \
             or context.principal
-        if route.role in ("owner", "admin"):
+        if route.role in SPACE_ADMIN_ROLES:
             approval_owner = context.principal
             approvers = None
             approver_note = "你是 Space 管理员，删共享区文件，自己批就行。"

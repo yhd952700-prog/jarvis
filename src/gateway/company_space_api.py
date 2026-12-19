@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from ..company_space import (SPACE_ADMIN_ROLES, SPACE_ROLES,
+                             SPACE_WRITE_ROLES,
                              DuplicateCompanyName, IsolationError,
                              get_company_space_store)
 from ..company_space.member_policy import (
@@ -228,7 +229,7 @@ def create_record(space_id: str, body: RecordCreate, ctx: AccountContext = Depen
     """写 record：Idempotency-Key 同键同体回放原 record_id；同文无键合法重复。"""
     store = get_company_space_store()
     # space-tighten: viewer 只读, 写 record 须 member+ (root 等效 owner)。
-    require_space_context(ctx, space_id, ("owner", "admin", "member"))
+    require_space_context(ctx, space_id, SPACE_WRITE_ROLES)
 
     def _do():
         try:

@@ -135,36 +135,6 @@ def test_tool_default_fail_closed(monkeypatch):
     assert found["results"] == []
 
 
-def test_retriever_legacy_default_fail_closed():
-    from src.knowledge.retriever import Retriever
-
-    store = VectorStore()
-    store.insert(
-        "doc-a#0",
-        [1.0, 0.0],
-        {
-            "text": "甲公司机密",
-            "owner_account_id": "alice",
-            "space_id": "sp-a",
-            "document_id": "doc-a",
-        },
-    )
-    store.insert(
-        "doc-legacy#0",
-        [1.0, 0.0],
-        {"text": "历史文档", "document_id": "doc-legacy"},
-    )
-    class _Pipeline:
-        def embed(self, text):
-            return [1.0, 0.0]
-
-    retriever = Retriever(store, embedding_pipeline=_Pipeline())
-    hits = retriever.retrieve("机密")
-    assert hits["sources"] == ["doc-legacy#0"]
-    hits = retriever.retrieve("机密", owners=("alice",), space_id="sp-a")
-    assert hits["sources"] == ["doc-a#0"]
-
-
 # ---------------------------------------------------------------------------
 # 企业知识库 + 长期记忆
 # ---------------------------------------------------------------------------

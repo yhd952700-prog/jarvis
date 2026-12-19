@@ -18,6 +18,8 @@ import uuid
 from pathlib import Path
 from typing import Any, Collection, Dict, List, Optional
 
+from ..company_space.roles import LEGACY_SPACE_ASSIGNABLE_ROLES
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS spaces (
     space_id TEXT PRIMARY KEY,
@@ -190,7 +192,7 @@ class SpaceStore:
         principal = str(principal or "").strip()
         if not principal:
             raise ValueError("成员不能为空")
-        if role not in ("member", "admin"):
+        if role not in LEGACY_SPACE_ASSIGNABLE_ROLES:
             raise ValueError("role 只能是 member 或 admin")
         with self._lock, self._connect() as conn:
             if (

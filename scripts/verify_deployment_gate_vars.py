@@ -659,17 +659,6 @@ ALLOWLIST: Dict[str, str] = {
         "record_mock_usage raises PermissionError; only '1' allows "
         "writing mock:-prefixed usage rows. The unset branch refuses."
     ),
-    "JARVIS_QDRANT_COLLECTION": (
-        "Qdrant collection name override "
-        "(src/knowledge/qdrant_store.py:181). Unset uses the default "
-        "collection. Naming a collection is not a safety control; the "
-        "store is only used when Qdrant is selected."
-    ),
-    "JARVIS_QDRANT_TIMEOUT": (
-        "Qdrant request timeout seconds "
-        "(src/knowledge/qdrant_store.py:189). Unset defaults to 10s. A "
-        "timeout knob, never a safety switch."
-    ),
     "JARVIS_STT_MODEL": (
         "speech-to-text model name override (src/voice/stt.py:61). Unset "
         "uses the default model. Selecting a local transcription model "
@@ -693,19 +682,20 @@ ALLOWLIST: Dict[str, str] = {
         "source, not a permissive branch."
     ),
     "QDRANT_API_KEY": (
-        "API key for the optional Qdrant server "
-        "(src/knowledge/qdrant_store.py:105). Unset sends no key; the "
-        "store is only used when Qdrant is selected, and absence grants "
-        "nothing."
+        "API key for the optional Qdrant server used by the mem0 "
+        "memory adapter (src/knowledge/memory.py). Unset sends no "
+        "key; absence grants nothing."
     ),
     "QDRANT_HOST": (
-        "Qdrant server host (src/knowledge/qdrant_store.py:100). Unset "
-        "defaults to localhost. Connection target for an optional "
-        "backend, not a safety control."
+        "Qdrant server host for the mem0 memory adapter "
+        "(src/knowledge/memory.py). Unset defaults to localhost. "
+        "Connection target for an optional backend, not a safety "
+        "control."
     ),
     "QDRANT_PORT": (
-        "Qdrant server port (src/knowledge/qdrant_store.py:102). Unset "
-        "defaults to the Qdrant default port. Connection target only."
+        "Qdrant server port for the mem0 memory adapter "
+        "(src/knowledge/memory.py). Unset defaults to the Qdrant "
+        "default port. Connection target only."
     ),
     "SystemRoot": (
         "Windows system-root hint used to locate powershell.exe for "

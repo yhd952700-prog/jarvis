@@ -25,6 +25,8 @@ import time
 import uuid
 from typing import Any, Collection, Dict, List, Optional
 
+from ..company_space.roles import (LEGACY_SPACE_ASSIGNABLE_ROLES,
+                                   SPACE_WRITE_ROLES)
 from ..company_space.store import (
     CompanySpaceStore, DuplicateCompanyName, IsolationError)
 from .store import SPACE_TASK_STATUSES, SpaceStore
@@ -212,7 +214,7 @@ class ConvergedSpaces:
 
     def add_member(self, space_id: str, principal: str,
                    role: str = "member") -> Optional[Dict[str, Any]]:
-        if role not in ("member", "admin"):
+        if role not in LEGACY_SPACE_ASSIGNABLE_ROLES:
             raise ValueError("role 只能是 member 或 admin")
         auth_id = self._require_auth(space_id)
         existing = self.auth.get_membership(auth_id, principal)
@@ -386,8 +388,8 @@ def migrate_legacy_spaces(auth: CompanySpaceStore, legacy_path: str,
                     report.get("members_skipped_reserved", 0) + 1
                 continue
             if auth.get_membership(auth_id, principal) is None:
-                role = member["role"] if member["role"] in (
-                    "owner", "admin", "member") else "member"
+                role = member["role"] if member["role"] in \
+                    SPACE_WRITE_ROLES else "member"
                 auth.add_member(auth_id, principal, role)
                 report["members_copied"] += 1
         existing_tasks = {t.get("item_id") for t in

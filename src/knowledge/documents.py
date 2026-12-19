@@ -1,8 +1,8 @@
 """Live knowledge base (ingest + retrieval over the persisted vector store).
 
 The vector store is the process-level singleton, so a restart keeps the
-corpus: SQLite locally by default (``PersistentVectorStore``), Qdrant when
-one is reachable and selected (see ``vector_store.select_vector_backend``).
+corpus: local SQLite (``PersistentVectorStore``) is the only vector
+backend (B-12 定版，see ``vector_store.select_vector_backend``).
 The embedding provider is the configured one when available; with no
 external embedding service the chain tries the in-process local ONNX
 semantic engine next (``embedding.build_embedding_provider_with_local_fallback``;
@@ -33,7 +33,6 @@ from .embedding import (
     build_embedding_provider_with_local_fallback,
 )
 from .vector_store import get_vector_store
-from . import vector_store as vector_store_module
 
 logger = logging.getLogger("jarvis.knowledge.documents")
 
@@ -469,10 +468,10 @@ class KnowledgeDocumentService:
 
         Honest-backend fields (the console's knowledge page reads this):
 
-        * ``vector_backend`` -- ``"local_sqlite"`` or ``"qdrant"``: where the
-          vectors actually live;
-        * ``qdrant_reachable`` -- whether a Qdrant server answers at the
-          configured address right now (cached 60 s);
+        * ``vector_backend`` -- always ``"local_sqlite"`` (B-12 定版
+          唯一后端）;
+        * ``qdrant_reachable`` -- 兼容字段恒 False（Qdrant 后端已
+          退役，不再探测；保留键名防控制台旧版读不到字段）;
         * ``embedding_mode`` -- ``"configured"`` for a real embedding
           provider, ``"local_model"`` for the in-process local ONNX
           semantic engine, ``"local_hashing_fallback"`` when no external
@@ -511,7 +510,7 @@ class KnowledgeDocumentService:
             logger.error("knowledge status: vector store unavailable (%s)", exc)
             reason = reason or f"向量库不可用：{type(exc).__name__}"
 
-        qdrant_reachable = vector_store_module.probe_qdrant_cached()
+        qdrant_reachable = False  # B-12: Qdrant 后端退役，兼容字段
         if local_fallback:
             embedding_mode = "local_hashing_fallback"
         elif local_model:
@@ -549,20 +548,16 @@ class KnowledgeDocumentService:
             )
 
         if reason is None:
-            if local_fallback and vector_backend == "local_sqlite":
+            if local_fallback:
                 message = (
                     "知识库已启用（本地向量：哈希向量，非语义模型；"
-                    "向量库为本机 SQLite，未使用 Qdrant）"
+                    "向量库为本机 SQLite）"
                 )
-            elif local_fallback:
-                message = "知识库已启用（本地向量：哈希向量，非语义模型）"
             elif local_model:
                 message = (
                     f"知识库已启用（本地语义模型 {model}："
                     "向量在本机生成，不出本机）"
                 )
-            elif vector_backend == "qdrant":
-                message = "知识库已启用（向量库：Qdrant）"
             else:
                 message = "知识库已启用"
         elif reason.startswith("知识库未启用") or reason.startswith("向量库不可用"):
