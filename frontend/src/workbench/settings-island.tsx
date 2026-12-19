@@ -38,6 +38,7 @@ export interface SettingsSnapshot {
     tracing: string; tracingState: string;
     tracingTag: string;
     logs: string; logsState: string; logsTag: string;
+    egress: string; egressState: string; egressTag: string;
     logsDays: number; logsCapMiB: number;
     logsDaysLocked: boolean; logsCapLocked: boolean;
     about: string; version: string; update: string;
@@ -179,6 +180,9 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
           (capRef.current?.value ?? ""))}>保存保留</button>
         {btn("logs-prune", o.busy === "logs-prune" ? "清理中…" : "立即清理",
           "", o.busy === "logs-prune")}
+      </Line>
+      <Line t="出网登记" d={o.egress} state={o.egressState}>
+        <Tag t={o.egressTag} />
       </Line>
       <Line t="关于" d={o.about}>{btn("copyver", "复制版本")}</Line>
       <Line t="更新" d={o.update}>
