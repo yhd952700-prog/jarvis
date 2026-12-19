@@ -42,6 +42,8 @@
 // Upstream constants/predicates (computer-execution-lease.ts).
 // ---------------------------------------------------------------------------
 
+import { DEFAULT_SANDBOX_IDLE_MS } from "./computer-idle.ts";
+
 export const EXECUTION_LEASE_MS = 5 * 60_000;
 /**
  * Dedicated / lease-less boots never write an execution-lease row, so this
@@ -50,8 +52,8 @@ export const EXECUTION_LEASE_MS = 5 * 60_000;
  * their run worker lease still heartbeats.
  */
 export const BOOT_CLAIM_STALE_MS = EXECUTION_LEASE_MS;
-/** JARVIS idle reclaim default (was Python DEFAULT_IDLE_SECONDS). */
-export const DEFAULT_IDLE_MS = 15 * 60_000;
+/** Idle reclaim default: single source is the Rakazo idle core
+ * (computer-idle.ts DEFAULT_SANDBOX_IDLE_MS, upstream 10 minutes). */
 
 /**
  * Booting and suspending claims newer than an execution-lease TTL are live.
@@ -530,7 +532,7 @@ export function decideIdleSweep(input: {
   const idle =
     typeof input.idle_ms === "number" && Number.isFinite(input.idle_ms)
       ? input.idle_ms
-      : DEFAULT_IDLE_MS;
+      : DEFAULT_SANDBOX_IDLE_MS;
   const sweepIds = input.leases
     .filter(
       (lease) =>

@@ -116,33 +116,21 @@ def test_foreign_holder_busy_until_explicit_switch(registry):
     assert taken.bot_id == "bot2" and taken.fence == lease.fence + 1
 
 
-def _idle_client():
-    # Real Node -> TS idle core; no mock decision path.
-    from src.dual_engine.computer import ComputerIdleClient, node_oneshot_transport
-
-    ts_core = (Path(__file__).resolve().parents[2]
-               / "sidecar" / "src" / "computer-idle.ts")
-    if shutil.which("node") is None or not ts_core.exists():
-        pytest.skip("dual-engine Node runtime / TS idle core not present")
-    return ComputerIdleClient(node_oneshot_transport(ts_core))
-
-
 def test_idle_sweep_wake_and_quarantine_replacement(registry):
-    idle_client = _idle_client()
     lease = _acquire(registry, ttl_seconds=3600)
     registry.clock.now += 901
-    assert registry.idle_sweep(idle_client=idle_client, env={}) == [lease.computer_id]
+    assert registry.idle_sweep() == [lease.computer_id]
     with pytest.raises(LeaseError):
         registry.assert_action_allowed(
             lease.computer_id, space_id="space-a", bot_id="bot1")
     woken = registry.wake(lease.computer_id, space_id="space-a",
-                          bot_id="bot1", idle_client=idle_client)
+                          bot_id="bot1")
     assert woken.state is ComputerState.RUNNING
     registry.transition(lease.computer_id, ComputerState.QUARANTINED,
                         space_id="space-a", bot_id="bot1")
     with pytest.raises(LeaseError) as e:
         registry.wake(lease.computer_id, space_id="space-a", bot_id="bot1",
-                      idle_client=idle_client)
+                      )
     assert e.value.reason == "cannot_wake"
     fresh = registry.replace(lease.computer_id, space_id="space-a",
                              bot_id="bot1")

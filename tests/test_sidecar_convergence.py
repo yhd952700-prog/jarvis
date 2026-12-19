@@ -38,34 +38,36 @@ def test_contract_has_computer_and_idle_sweep_system_ops():
 
     for op in (
         "computer.lease",
+        "computer.recovery",
         "computer.idle",
-        "computer.transition",
-        "computer.wake",
-        "computer.replace",
         "approval.validate",
+        "security.sandbox_validate",
+        "security.tool_policy",
         "system.idle_sweep",
     ):
         assert op in METHOD_SCHEMAS, op
     ts = (ROOT / "sidecar/src/protocol.ts").read_text()
-    for op in ("computer.transition", "computer.wake", "system.idle_sweep"):
+    for op in ("computer.lease", "approval.validate", "system.idle_sweep"):
         assert f'"{op}"' in ts, op
 
 
 def test_default_registry_auto_wires_supervisor():
     from src.computer.lease import ComputerLeaseRegistry
 
-    registry = ComputerLeaseRegistry()
+    registry = ComputerLeaseRegistry(":memory:")
     try:
         # Default construction must attach the dual-engine client
         # (supervisor-backed) without caller wiring; decisions fail
         # closed through it rather than a Python rule copy.
         assert registry._client is not None
+        assert registry._client.supervisor is not None
     finally:
         registry.close()
 
 
 def test_lease_py_carries_no_decision_rules():
     text = (ROOT / "src/computer/lease.py").read_text()
-    for banned in ("TRANSITIONS", "def damage_recovery", "sidecar_client",
-                   "ComputerSidecarClient"):
+    for banned in ("TRANSITIONS", "sidecar_client", "ComputerSidecarClient"):
         assert banned not in text, banned
+    # damage_recovery/is_abandoned_claim are delegating wrappers only.
+    assert 'lease_damage_recovery' in text and '_decide(' in text

@@ -108,18 +108,25 @@ def test_sidecar_unavailable_fails_closed(tmp_path: Path) -> None:
     with pytest.raises(SidecarUnavailableError):
         dead.wake_decision(SPACE, "suspended", computer_space_id=SPACE)
 
-    # Registry sweep with a dead sidecar must not suspend anything.
-    registry = ComputerLeaseRegistry(str(tmp_path / "leases.db"), clock=lambda: 1_000_000.0)
+    # Registry with a dead sidecar client fails closed on every
+    # guarded op and must not suspend/move anything (converged API:
+    # decision client injected at construction, no per-call client).
+    from src.computer.lease import LeaseError
+    from src.dual_engine.computer import ComputerRecoveryClient
+
+    dead_client = ComputerRecoveryClient(
+        node_oneshot_transport(REPO_ROOT / "sidecar" / "src" / "no-such-core.ts"))
+    registry = ComputerLeaseRegistry(
+        str(tmp_path / "leases.db"), clock=lambda: 1_000_000.0,
+        client=dead_client)
     try:
-        lease = registry.acquire(
-            company_id="co1", space_id=SPACE, bot_id="bot1", backend_kind="sandbox"
-        )
-        with pytest.raises(SidecarUnavailableError):
-            registry.idle_sweep(idle_client=dead, env={})
-        assert registry.get(lease.computer_id).state is ComputerState.RUNNING
-        with pytest.raises(SidecarUnavailableError):
-            registry.wake(
-                lease.computer_id, space_id=SPACE, bot_id="bot1", idle_client=dead
-            )
+        with pytest.raises(LeaseError) as exc:
+            registry.acquire(
+                company_id="co1", space_id=SPACE, bot_id="bot1",
+                backend_kind="sandbox")
+        assert exc.value.reason == "sidecar_unavailable"
+        with pytest.raises(LeaseError) as exc:
+            registry.idle_sweep()
+        assert exc.value.reason == "sidecar_unavailable"
     finally:
         registry.close()

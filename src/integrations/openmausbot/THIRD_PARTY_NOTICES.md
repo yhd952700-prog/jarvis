@@ -142,3 +142,9 @@ the enterprise/ carve-out above likewise stays excluded.
   of the Node sidecar (Apache-2.0; modified files marked in their
   headers, section 4(b)). enterprise/ and license-* not read, not
   ported. LICENSE.txt / NOTICE.txt unchanged verbatim copies.
+
+## Backend five-fusion batch 4: sidecar convergence (2026-12-19)
+- The shard-E approval face above now lives in the single dual-engine
+  sidecar at sidecar/src/approval/ (approval.validate IPC op);
+  permission-command single copy at sidecar/src/security/.
+  src/computer/sidecar deleted. enterprise/ still excluded.

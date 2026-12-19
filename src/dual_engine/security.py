@@ -100,8 +100,9 @@ def unwrap_response(response: Mapping[str, Any]) -> Any:
 class SecurityClient:
     """Typed-ish facade over the contract; every call is one dispatch."""
 
-    def __init__(self, transport: Transport):
+    def __init__(self, transport: Transport, *, supervisor: Any = None):
         self._transport = transport
+        self.supervisor = supervisor
 
     def call(
         self, method: str, space_id: str, params: Mapping[str, Any] | None = None
@@ -128,6 +129,58 @@ class SecurityClient:
             "tool_policy_decide", space_id, {"tool": tool, **policy})
 
 
+_SANDBOX_OPS = frozenset(
+    {"sandbox_validate", "mount_plan", "blocked_bind_reason",
+     "split_bind_spec", "sanitize_env"})
+
+
+def sidecar_transport(sidecar: Any) -> Transport:
+    """Adapt the single sidecar supervisor/client to the envelope."""
+    import re
+
+    def transport(request: dict[str, Any]) -> dict[str, Any]:
+        method = str(request["method"])
+        space_id = str(request.get("space_id") or "")
+        ipc = ("security.sandbox_validate" if method in _SANDBOX_OPS
+               else "security.tool_policy")
+        try:
+            outcome = sidecar.call(
+                ipc,
+                {"space_id": space_id, "op": method,
+                 "payload": dict(request.get("params") or {})},
+                space_id=space_id,
+            )
+        except Exception as exc:  # map typed refusal back to envelope
+            message = str(getattr(exc, "message", exc))
+            match = re.match(r"^(\w+)(?:\[([^\]]+)\])?: (.*)$", message, re.S)
+            if match and match.group(1) == "SandboxSecurityError":
+                return {"ok": False, "error": {
+                    "name": "SandboxSecurityError",
+                    "reason": match.group(2),
+                    "message": match.group(3)}}
+            raise SidecarUnavailableError(
+                f"security sidecar unavailable: {message}") from exc
+        return {"ok": True, "result": outcome["outcome"]}
+
+    return transport
+
+
+def _supervisor_transport(request: dict[str, Any]) -> dict[str, Any]:
+    from src.dual_engine.computer import ensure_default_supervisor
+
+    return sidecar_transport(ensure_default_supervisor())(request)
+
+
+_default_client: SecurityClient | None = None
+
+
 def default_client() -> SecurityClient:
-    """Real oneshot client against the in-repo TS security core."""
-    return SecurityClient(node_oneshot_transport(SECURITY_CORE_PATH))
+    """Default client on the one supervised sidecar (shared with the
+    computer lease core; no second supervisor, no one-shot default)."""
+    global _default_client
+    if _default_client is None:
+        from src.dual_engine.computer import default_supervisor
+
+        _default_client = SecurityClient(
+            _supervisor_transport, supervisor=default_supervisor())
+    return _default_client

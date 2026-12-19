@@ -12,12 +12,13 @@ Single-authority split (Hughes dual-engine ruling, 2026-12-19):
 - If no transport is available the caller must fail closed; there is no
   Python fallback decision path here.
 
-Transport is injected: shard A (sidecar host) supplies a persistent IPC
-transport with the same envelope. ``node_oneshot_transport`` is the real,
-runnable transport for before/without that host — it spawns Node 24 on the
-erasable-syntax TS file directly (no build step, no mock) and speaks the
-same JSON envelope: request ``{method, space_id, params}``, response
-``{ok: true, result}`` or ``{ok: false, error: {name, message}}``.
+Transport: the default client is backed by the single persistent
+sidecar supervisor (src.dual_engine.supervisor, HMAC loopback IPC).
+``node_oneshot_transport`` remains an explicit test transport only —
+it spawns Node 24 on the erasable-syntax TS file directly (no build
+step, no mock) and speaks the same JSON envelope: request
+``{method, space_id, params}``, response ``{ok: true, result}`` or
+``{ok: false, error: {name, message}}``.
 Dates cross the wire as epoch milliseconds; ``None`` is JSON null.
 """
 
@@ -177,34 +178,45 @@ def node_oneshot_transport(
 
 
 def sidecar_transport(sidecar: Any) -> Transport:
-    """Adapt a running sidecar (SidecarSupervisor/SidecarClient) to the
-    envelope: IPC method ``computer.recovery`` with op = lease/recovery
-    method. Denied lease verdicts return as results; transport failure
-    raises and the caller fails closed — never a local decision."""
+    """Adapt the single sidecar supervisor/client to the envelope.
+
+    Routing (one IPC contract, sidecar/src/protocol.ts): lease_* ops go
+    to ``computer.lease``, recovery ops to ``computer.recovery``, the
+    spaceless idle sweep to the ``system.idle_sweep`` system op, and
+    the spaceless pure lease helpers to ``system.lease_pure``. Denied
+    lease verdicts return as results; transport failure raises and the
+    caller fails closed — never a local decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
+        method = str(request["method"])
+        payload = dict(request.get("params") or {})
         space_id = str(request.get("space_id") or "")
-        if not space_id:
-            raise SidecarUnavailableError(
-                "spaceless lease op has no IPC envelope; use the TS core "
-                "directly or a Space-scoped op"
+        if method == "lease_idle_sweep":
+            outcome = sidecar.call(
+                "system.idle_sweep", {"payload": payload})
+        elif method in ("lease_damage_recovery", "lease_abandoned_claim"):
+            outcome = sidecar.call(
+                "system.lease_pure", {"op": method, "payload": payload})
+        else:
+            if not space_id:
+                raise MissingSpaceError("space_id is required")
+            ipc = "computer.lease" if method in LEASE_METHODS \
+                else "computer.recovery"
+            outcome = sidecar.call(
+                ipc,
+                {"space_id": space_id, "op": method, "payload": payload},
+                space_id=space_id,
             )
-        outcome = sidecar.call(
-            "computer.recovery",
-            {
-                "space_id": space_id,
-                "op": request["method"],
-                "payload": dict(request.get("params") or {}),
-            },
-            space_id=space_id,
-        )
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport
 
 
 def default_ts_core_path() -> Path:
-    """Locate sidecar/src/computer-recovery.ts (env override for packaging)."""
+    """Locate sidecar/src/computer-recovery.ts (env override for packaging).
+
+    Only the explicit one-shot test transport uses this; the default
+    client is supervisor-backed (see default_client)."""
     override = (os.environ.get("JARVIS_DUAL_ENGINE_TS_CORE") or "").strip()
     if override:
         return Path(override)
@@ -216,15 +228,80 @@ def default_ts_core_path() -> Path:
     )
 
 
+_default_supervisor: Any = None
+_default_client: "ComputerRecoveryClient | None" = None
+
+
+def default_supervisor() -> Any:
+    """Process-wide single sidecar supervisor (lazy: not started until
+    first call, so importing/constructing registries spawns nothing)."""
+    global _default_supervisor
+    if _default_supervisor is None:
+        from src.dual_engine.supervisor import SidecarSupervisor
+
+        _default_supervisor = SidecarSupervisor()
+    return _default_supervisor
+
+
+_default_started = False
+
+
+def ensure_default_supervisor() -> Any:
+    """Running default supervisor, lazy first start only: after an
+    explicit stop (emergency stop) callers fail closed instead of
+    silently respawning; reset_default_client() recovers explicitly."""
+    global _default_started
+    supervisor = default_supervisor()
+    from src.dual_engine.supervisor import SupervisorState
+
+    if supervisor.state is not SupervisorState.RUNNING:
+        if _default_started:
+            raise SidecarUnavailableError(
+                "sidecar is stopped (emergency stop latch); "
+                "reset_default_client() to recover")
+        supervisor.start()  # raises typed SidecarError; caller fails closed
+        _default_started = True
+    return supervisor
+
+
+def _supervisor_transport(request: dict[str, Any]) -> dict[str, Any]:
+    return sidecar_transport(ensure_default_supervisor())(request)
+
+
 def default_client() -> "ComputerRecoveryClient":
-    return ComputerRecoveryClient(node_oneshot_transport(default_ts_core_path()))
+    """Default decision client: the one supervised sidecar.
+
+    Convergence (backend five-fusion batch 4): the default registry
+    auto-wires this supervisor-backed client; there is no second
+    supervisor and no one-shot default. Node missing / sidecar down
+    raises and guarded operations fail closed."""
+    global _default_client
+    if _default_client is None:
+        _default_client = ComputerRecoveryClient(
+            _supervisor_transport, supervisor=default_supervisor())
+    return _default_client
+
+
+def reset_default_client() -> None:
+    """Stop the default supervisor and forget the default client."""
+    global _default_supervisor, _default_client, _default_started
+    _default_started = False
+    if _default_supervisor is not None:
+        try:
+            _default_supervisor.stop()
+        finally:
+            _default_supervisor = None
+    _default_client = None
 
 
 class ComputerRecoveryClient:
     """Typed-ish facade over the contract; every call is one dispatch."""
 
-    def __init__(self, transport: Transport) -> None:
+    def __init__(self, transport: Transport, *, supervisor: Any = None) -> None:
         self._transport = transport
+        #: The backing SidecarSupervisor when supervisor-backed (default
+        #: client / registry auto-wiring); None for explicit transports.
+        self.supervisor = supervisor
 
     def call(
         self, method: str, space_id: str, params: Mapping[str, Any] | None = None
@@ -349,8 +426,11 @@ class ComputerIdleClient:
     transport is unavailable the caller must not decide locally instead.
     """
 
-    def __init__(self, transport: Transport) -> None:
+    def __init__(self, transport: Transport, *, supervisor: Any = None) -> None:
         self._transport = transport
+        #: The backing SidecarSupervisor when supervisor-backed (default
+        #: client / registry auto-wiring); None for explicit transports.
+        self.supervisor = supervisor
 
     def call(
         self, method: str, space_id: str, params: Mapping[str, Any] | None = None

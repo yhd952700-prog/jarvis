@@ -3083,7 +3083,7 @@
       "bom-ref": "pkg:generic/jarvis-port-openmausbot-computer-sidecar-openmausbot@a6a2b8b",
       "name": "openmausbot/computer-sidecar-openmausbot",
       "version": "a6a2b8b",
-      "description": "Ported from OpenMausBot (milind-soni/OpenMausBot) as src/computer/sidecar_client.py; see src/integrations/openmausbot/THIRD_PARTY_NOTICES.md",
+      "description": "Ported from OpenMausBot (milind-soni/OpenMausBot) as src/dual_engine/supervisor.py; see src/integrations/openmausbot/THIRD_PARTY_NOTICES.md",
       "licenses": [
         {
           "license": {
@@ -3113,11 +3113,11 @@
         },
         {
           "name": "liuhao:jarvis-path",
-          "value": "src/computer/sidecar_client.py"
+          "value": "src/dual_engine/supervisor.py"
         },
         {
           "name": "liuhao:jarvis-paths",
-          "value": "src/computer/sidecar_client.py; src/computer/sidecar/src/openmausbot/computer-asks.ts; src/computer/sidecar/src/openmausbot/computer-ask.ts; src/computer/sidecar/src/openmausbot/permission-command.ts; src/computer/sidecar/src/openmausbot/safety-floor.ts; src/computer/sidecar/src/openmausbot/safety-floor-gate.ts"
+          "value": "sidecar/src/approval/dispatch.ts; sidecar/src/approval/computer-asks.ts; sidecar/src/approval/computer-ask.ts; sidecar/src/security/permission-command.ts; sidecar/src/approval/safety-floor.ts; sidecar/src/approval/safety-floor-gate.ts"
         },
         {
           "name": "liuhao:upstream-paths",
@@ -4400,7 +4400,7 @@
       "bom-ref": "pkg:generic/jarvis-port-rakazo-computer-sidecar-rakazo@1cf4ae3",
       "name": "rakazo/computer-sidecar-rakazo",
       "version": "1cf4ae3",
-      "description": "Ported from Rakazo (elie222/rakazo) as src/computer/sidecar_client.py; see src/integrations/rakazo/THIRD_PARTY_NOTICES.md",
+      "description": "Ported from Rakazo (elie222/rakazo) as src/dual_engine/supervisor.py; see src/integrations/rakazo/THIRD_PARTY_NOTICES.md",
       "licenses": [
         {
           "license": {
@@ -4430,11 +4430,11 @@
         },
         {
           "name": "liuhao:jarvis-path",
-          "value": "src/computer/sidecar_client.py"
+          "value": "src/dual_engine/supervisor.py"
         },
         {
           "name": "liuhao:jarvis-paths",
-          "value": "src/computer/sidecar_client.py; src/computer/sidecar/package.json; src/computer/sidecar/src/server.ts; src/computer/sidecar/src/approval.ts; src/computer/sidecar/src/rakazo/types.ts; src/computer/sidecar/src/rakazo/computer-lifecycle.ts; src/computer/sidecar/src/rakazo/computer-recovery.ts; src/computer/sidecar/src/rakazo/computer-execution-lease.ts; src/computer/sidecar/src/rakazo/computer-idle.ts; src/computer/sidecar/src/rakazo/computer-wake.ts; src/computer/sidecar/src/rakazo/computer-replacement.ts; src/computer/sidecar/src/rakazo/computer-state.ts; src/computer/sidecar/src/rakazo/screen-lease.ts"
+          "value": "src/dual_engine/supervisor.py; src/dual_engine/client.py; src/dual_engine/protocol.py; sidecar/src/protocol.ts; sidecar/src/server.ts; sidecar/src/computer-lease.ts; sidecar/src/computer-recovery.ts; sidecar/src/computer-idle.ts; sidecar/src/approval/approval.ts"
         },
         {
           "name": "liuhao:upstream-paths",
@@ -4446,7 +4446,7 @@
         },
         {
           "name": "liuhao:wiring-status",
-          "value": "wired: ComputerLeaseRegistry transition/wake/idle_sweep/replace and damage_recovery/is_abandoned_claim call the sidecar; killed/emergency-stopped sidecar fails closed (integration tests tests/computer/test_computer_sidecar_dual_engine.py, Node tests src/computer/sidecar/test/)"
+          "value": "wired: ComputerLeaseRegistry transition/wake/idle_sweep/replace and damage_recovery/is_abandoned_claim call the single supervised sidecar (default registry auto-wires supervisor; system.idle_sweep system op); stopped/emergency-stopped sidecar fails closed (integration tests tests/computer/test_computer_sidecar_dual_engine.py, Node tests sidecar/src/*.test.ts + sidecar/src/approval/approval.test.ts)"
         },
         {
           "name": "liuhao:license-file",

@@ -174,7 +174,60 @@ export const METHOD_SCHEMAS: Record<
       additionalProperties: false,
     },
   },
+  "computer.lease": {
+    params: {
+      type: "object",
+      required: ["space_id", "op", "payload"],
+      properties: {
+        space_id: { type: "string", minLength: 1, maxLength: 128 },
+        op: { type: "string", minLength: 1, maxLength: 64 },
+        payload: { type: "object" },
+      },
+      additionalProperties: false,
+    },
+    result: {
+      type: "object",
+      required: ["outcome"],
+      properties: { outcome: { type: "object" } },
+      additionalProperties: false,
+    },
+  },
   "computer.idle": {
+    params: {
+      type: "object",
+      required: ["space_id", "op", "payload"],
+      properties: {
+        space_id: { type: "string", minLength: 1, maxLength: 128 },
+        op: { type: "string", minLength: 1, maxLength: 64 },
+        payload: { type: "object" },
+      },
+      additionalProperties: false,
+    },
+    result: {
+      type: "object",
+      required: ["outcome"],
+      properties: { outcome: { type: "object" } },
+      additionalProperties: false,
+    },
+  },
+  "approval.validate": {
+    params: {
+      type: "object",
+      required: ["space_id", "op", "payload"],
+      properties: {
+        space_id: { type: "string", minLength: 1, maxLength: 128 },
+        op: { type: "string", minLength: 1, maxLength: 64 },
+        payload: { type: "object" },
+      },
+      additionalProperties: false,
+    },
+    result: {
+      type: "object",
+      required: ["outcome"],
+      properties: { outcome: { type: "object" } },
+      additionalProperties: false,
+    },
+  },
   "security.sandbox_validate": {
     params: {
       type: "object",
@@ -187,8 +240,11 @@ export const METHOD_SCHEMAS: Record<
       additionalProperties: false,
     },
     result: {
+      type: "object",
       required: ["outcome"],
       properties: { outcome: { type: "object" } },
+      additionalProperties: false,
+    },
   },
   "security.tool_policy": {
     params: {
@@ -196,6 +252,44 @@ export const METHOD_SCHEMAS: Record<
       required: ["space_id", "op", "payload"],
       properties: {
         space_id: { type: "string", minLength: 1, maxLength: 128 },
+        op: { type: "string", minLength: 1, maxLength: 64 },
+        payload: { type: "object" },
+      },
+      additionalProperties: false,
+    },
+    result: {
+      type: "object",
+      required: ["outcome"],
+      properties: { outcome: { type: "object" } },
+      additionalProperties: false,
+    },
+  },
+  "system.idle_sweep": {
+    // System op: no Space of its own (sweeps every Space's idle leases;
+    // decision in computer-lease.ts lease_idle_sweep). Signed envelope
+    // carries no space_id; params must not claim one either.
+    params: {
+      type: "object",
+      required: ["payload"],
+      properties: {
+        payload: { type: "object" },
+      },
+      additionalProperties: false,
+    },
+    result: {
+      type: "object",
+      required: ["outcome"],
+      properties: { outcome: { type: "object" } },
+      additionalProperties: false,
+    },
+  },
+  "system.lease_pure": {
+    // Pure lease helpers (damage/abandoned) with no Space; op whitelist
+    // enforced in server dispatch.
+    params: {
+      type: "object",
+      required: ["op", "payload"],
+      properties: {
         op: { type: "string", minLength: 1, maxLength: 64 },
         payload: { type: "object" },
       },

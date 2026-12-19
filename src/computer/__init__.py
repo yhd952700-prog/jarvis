@@ -40,13 +40,11 @@ from .lease import (
     is_abandoned_claim,
     reset_default_registry,
 )
-from .sidecar_client import (
-    ComputerSidecarClient,
-    SidecarRefused,
-    SidecarUnavailable,
-    get_default_client,
+from src.dual_engine.computer import (
+    default_client as get_default_client,
     reset_default_client,
 )
+from src.dual_engine.supervisor import SidecarSupervisor
 from .sandbox_policy import (
     BindMount,
     SandboxPolicyError,
@@ -60,7 +58,7 @@ from .sandbox_policy import (
 __all__ = [
     "ALWAYS_ASK_KINDS", "APPROVAL_REQUIRED_KINDS", "ActionRule",
     "BindMount", "ComputerLease", "ComputerLeaseRegistry",
-    "ComputerSidecarClient", "SidecarRefused", "SidecarUnavailable",
+    "SidecarSupervisor",
     "get_default_client", "reset_default_client",
     "ComputerState", "Guard", "LeaseError", "ParamConstraint",
     "SandboxPolicyError", "blocked_bind_reason", "check_page_state",

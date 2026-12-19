@@ -208,7 +208,60 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
             "additionalProperties": False,
         },
     },
+    "computer.lease": {
+        "params": {
+            "type": "object",
+            "required": ["space_id", "op", "payload"],
+            "properties": {
+                "space_id": {"type": "string", "minLength": 1, "maxLength": 128},
+                "op": {"type": "string", "minLength": 1, "maxLength": 64},
+                "payload": {"type": "object"},
+            },
+            "additionalProperties": False,
+        },
+        "result": {
+            "type": "object",
+            "required": ["outcome"],
+            "properties": {"outcome": {"type": "object"}},
+            "additionalProperties": False,
+        },
+    },
     "computer.idle": {
+        "params": {
+            "type": "object",
+            "required": ["space_id", "op", "payload"],
+            "properties": {
+                "space_id": {"type": "string", "minLength": 1, "maxLength": 128},
+                "op": {"type": "string", "minLength": 1, "maxLength": 64},
+                "payload": {"type": "object"},
+            },
+            "additionalProperties": False,
+        },
+        "result": {
+            "type": "object",
+            "required": ["outcome"],
+            "properties": {"outcome": {"type": "object"}},
+            "additionalProperties": False,
+        },
+    },
+    "approval.validate": {
+        "params": {
+            "type": "object",
+            "required": ["space_id", "op", "payload"],
+            "properties": {
+                "space_id": {"type": "string", "minLength": 1, "maxLength": 128},
+                "op": {"type": "string", "minLength": 1, "maxLength": 64},
+                "payload": {"type": "object"},
+            },
+            "additionalProperties": False,
+        },
+        "result": {
+            "type": "object",
+            "required": ["outcome"],
+            "properties": {"outcome": {"type": "object"}},
+            "additionalProperties": False,
+        },
+    },
     "security.sandbox_validate": {
         "params": {
             "type": "object",
@@ -221,8 +274,11 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
             "additionalProperties": False,
         },
         "result": {
+            "type": "object",
             "required": ["outcome"],
             "properties": {"outcome": {"type": "object"}},
+            "additionalProperties": False,
+        },
     },
     "security.tool_policy": {
         "params": {
@@ -230,6 +286,38 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
             "required": ["space_id", "op", "payload"],
             "properties": {
                 "space_id": {"type": "string", "minLength": 1, "maxLength": 128},
+                "op": {"type": "string", "minLength": 1, "maxLength": 64},
+                "payload": {"type": "object"},
+            },
+            "additionalProperties": False,
+        },
+        "result": {
+            "type": "object",
+            "required": ["outcome"],
+            "properties": {"outcome": {"type": "object"}},
+            "additionalProperties": False,
+        },
+    },
+    "system.idle_sweep": {
+        # System op: no Space of its own; see sidecar/src/protocol.ts.
+        "params": {
+            "type": "object",
+            "required": ["payload"],
+            "properties": {"payload": {"type": "object"}},
+            "additionalProperties": False,
+        },
+        "result": {
+            "type": "object",
+            "required": ["outcome"],
+            "properties": {"outcome": {"type": "object"}},
+            "additionalProperties": False,
+        },
+    },
+    "system.lease_pure": {
+        "params": {
+            "type": "object",
+            "required": ["op", "payload"],
+            "properties": {
                 "op": {"type": "string", "minLength": 1, "maxLength": 64},
                 "payload": {"type": "object"},
             },
@@ -263,9 +351,8 @@ REQUEST_ENVELOPE_SCHEMA: dict[str, Any] = {
         "params": {"type": "object"},
         "timestamp_ms": {"type": "integer", "minimum": 0},
         "nonce": {"type": "string", "minLength": 16, "maxLength": 128},
-        # Space layer: signed; computer.recovery/idle require envelope==params space.
-        # Space layer: signed; computer.recovery and security.* require
-        # envelope==params space.
+        # Space layer: signed; Space-scoped ops require envelope==params
+        # space. system.idle_sweep carries none.
         "space_id": {"type": "string", "minLength": 1, "maxLength": 128},
     },
     "additionalProperties": False,

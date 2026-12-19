@@ -182,8 +182,9 @@ class ComputerLeaseRegistry:
 
     ``client``/``sidecar`` inject the TS decision core: a
     ComputerRecoveryClient, or a running sidecar supervisor/client for
-    IPC.  Default is the real Node one-shot transport to
-    sidecar/src/computer-recovery.ts.  Unreachable core = fail closed.
+    IPC.  Default auto-wires the single process-wide sidecar supervisor
+    (src.dual_engine.computer.default_client, lazy start).
+    Unreachable core = fail closed.
     """
 
     def __init__(self, db_path: str, *,

@@ -39,7 +39,9 @@ import {
 } from "./protocol.ts";
 import type { ErrorCode } from "./protocol.ts";
 import { dispatchComputerRecovery } from "./computer-recovery.ts";
+import { dispatchComputerLease } from "./computer-lease.ts";
 import { dispatchComputerIdle } from "./computer-idle.ts";
+import { dispatchApproval } from "./approval/dispatch.ts";
 import { dispatchSecurity } from "./security/security-dispatch.ts";
 
 interface BootConfig {
@@ -213,17 +215,52 @@ async function dispatch(
       if (!elapsed) return null; // client cancelled; nobody to answer
       return { message: params.message as string, delay_ms: delayMs };
     }
-    case "computer.recovery": {
+    case "computer.recovery":
+    case "computer.lease":
+    case "computer.idle":
+    case "approval.validate":
+    case "security.sandbox_validate":
+    case "security.tool_policy": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
       }
+      const request = {
+        space_id: params.space_id as string,
+        method: params.op as string,
+        params: params.payload as Record<string, unknown>,
+      };
       try {
-        const outcome = dispatchComputerRecovery({
-          space_id: params.space_id as string,
-          method: params.op as string,
+        const outcome =
+          method === "computer.recovery" ? dispatchComputerRecovery(request as never)
+          : method === "computer.lease" ? dispatchComputerLease(request)
+          : method === "computer.idle" ? dispatchComputerIdle(request as never)
+          : method === "approval.validate" ? dispatchApproval(request)
+          : dispatchSecurity(request);
+        return { outcome: outcome as Record<string, unknown> };
+      } catch (error) {
+        const name = error instanceof Error ? error.name : "Error";
+        const message = error instanceof Error ? error.message : String(error);
+        const reason = (error as { reason?: string }).reason;
+        throw new RpcError(
+          "CONTRACT_INVALID",
+          reason ? `${name}[${reason}]: ${message}` : `${name}: ${message}`,
+          400,
+        );
+      }
+    }
+    case "system.idle_sweep": {
+      // System op: sweeps idle leases across Spaces, so it must not
+      // claim a Space; the signed envelope is the supervisor's own.
+      if (envelopeSpaceId) {
+        throw new RpcError(
+          "CONTRACT_INVALID", "system.idle_sweep carries no space", 403);
+      }
+      try {
+        const outcome = dispatchComputerLease({
+          method: "lease_idle_sweep",
           params: params.payload as Record<string, unknown>,
-        } as never);
+        });
         return { outcome: outcome as Record<string, unknown> };
       } catch (error) {
         const name = error instanceof Error ? error.name : "Error";
@@ -231,32 +268,26 @@ async function dispatch(
         throw new RpcError("CONTRACT_INVALID", `${name}: ${message}`, 400);
       }
     }
-    case "computer.idle": {
-    case "security.sandbox_validate":
-    case "security.tool_policy": {
-      // Space layer (final): signed envelope space must match params space.
-      if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
-        throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
+    case "system.lease_pure": {
+      if (envelopeSpaceId) {
+        throw new RpcError(
+          "CONTRACT_INVALID", "system.lease_pure carries no space", 403);
+      }
+      const op = params.op as string;
+      if (op !== "lease_damage_recovery" && op !== "lease_abandoned_claim") {
+        throw new RpcError(
+          "CONTRACT_INVALID", `system.lease_pure op not allowed: ${op}`, 403);
       }
       try {
-        const outcome = dispatchComputerIdle({
-          space_id: params.space_id as string,
-          method: params.op as string,
+        const outcome = dispatchComputerLease({
+          method: op,
           params: params.payload as Record<string, unknown>,
-        } as never);
-        const outcome = dispatchSecurity({
         });
         return { outcome: outcome as Record<string, unknown> };
       } catch (error) {
         const name = error instanceof Error ? error.name : "Error";
         const message = error instanceof Error ? error.message : String(error);
         throw new RpcError("CONTRACT_INVALID", `${name}: ${message}`, 400);
-        const reason = (error as { reason?: string }).reason;
-        throw new RpcError(
-          "CONTRACT_INVALID",
-          reason ? `${name}[${reason}]: ${message}` : `${name}: ${message}`,
-          400,
-        );
       }
     }
     case "shutdown":

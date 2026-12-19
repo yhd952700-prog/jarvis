@@ -27,7 +27,8 @@
       ],
       "ported_into": [
         "sidecar/src/computer-lease.ts",
-        "sidecar/src/computer-recovery.ts"
+        "sidecar/src/computer-recovery.ts",
+        "sidecar/src/computer-idle.ts"
       ],
       "delete_old": "src/computer/lease.py Python 判定规则已删（fence/过期/claim/续租/heldBy/状态图/桌面门），只留登记/持久化/调用面，sidecar 不可用 fail-closed 不回落"
     },
@@ -55,7 +56,11 @@
         "server/safety-floor.ts",
         "server/agent-tool-policy.ts"
       ],
-      "ported_into": "src/dual_engine/gate.py",
+      "ported_into": [
+        "src/dual_engine/gate.py",
+        "sidecar/src/approval/ (computer-asks/computer-ask/safety-floor/safety-floor-gate, approval.validate op)",
+        "sidecar/src/security/permission-command.ts"
+      ],
       "notice_note": "enterprise/ 禁读禁碰未读；license-* 商业授权代码不移植",
       "delete_old": "none"
     },
