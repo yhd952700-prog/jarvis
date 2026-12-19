@@ -5,17 +5,18 @@ unified desktop/automation guard, and the Terminal authority
 
 Dual engine (Hughes 2026-12-19): Python owns the persistent truth
 (lease.py SQLite registry) and persistence/fence/TTL; the Node
-sidecar (sidecar/, supervised by sidecar_client.py) owns lifecycle
-transition decisions (Rakazo core) and the approval face
+sidecar (sidecar/, supervised by src.dual_engine.supervisor) owns
+lifecycle/lease decisions (Rakazo core) and the approval face
 (OpenMausBot computer-asks/permission-command/safety-floor).
 Space/approval are guarded by both engines; sidecar down fails
 closed with no Python duplicate transition logic.
 
 Execution backends remain where they live (ai/desktop_control,
 automation, plugins/sandbox); this package owns the registry and
-the policy they must all check against.  See lease.py,
-sandbox_policy.py (OpenClaw pure algorithms), guard.py (merged
-former dual guards).
+the policy they must all check against.  Lease decisions live in the
+TS core (sidecar/src/computer-lease.ts, Rakazo port); lease.py is
+persistence only.  See lease.py, sandbox_policy.py (OpenClaw TS core
+via src.dual_engine), guard.py (merged former dual guards).
 """
 from .guard import (
     ALWAYS_ASK_KINDS,

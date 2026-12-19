@@ -18,8 +18,18 @@
       "name": "rakazo",
       "notice_file": "src/integrations/rakazo/NOTICE.txt",
       "notice_note": "上游 NOTICE 明示 Grok Bot 导入适配 OpenMausBot shared/grok-import.ts（Apache-2.0）；移植相关件须连带保留该 NOTICE 链。OpenMausBot enterprise/ 禁读禁碰，不在本登记范围。",
-      "type": "upstream_core_candidate",
-      "version": "1cf4ae3349e602973d8212eb30edb941a26698b3"
+      "type": "upstream_core_port",
+      "version": "1cf4ae3349e602973d8212eb30edb941a26698b3",
+      "paths": [
+        "packages/adapters/src/computers/computer-execution-lease.ts",
+        "packages/adapters/src/computers/computer-recovery.ts",
+        "packages/core/src/computers/computer-state.ts"
+      ],
+      "ported_into": [
+        "sidecar/src/computer-lease.ts",
+        "sidecar/src/computer-recovery.ts"
+      ],
+      "delete_old": "src/computer/lease.py Python 判定规则已删（fence/过期/claim/续租/heldBy/状态图/桌面门），只留登记/持久化/调用面，sidecar 不可用 fail-closed 不回落"
     },
     {
       "license": "PSF-2.0",

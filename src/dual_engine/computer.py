@@ -24,10 +24,33 @@ Dates cross the wire as epoch milliseconds; ``None`` is JSON null.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
+
+LEASE_METHODS = frozenset(
+    {
+        "lease_acquire",
+        "lease_action",
+        "lease_renew_decision",
+        "lease_release_decision",
+        "lease_transition",
+        "lease_wake",
+        "lease_replace",
+        "lease_idle_sweep",
+        "lease_live",
+        "lease_desktop_gate",
+        "lease_damage_recovery",
+        "lease_abandoned_claim",
+    }
+)
+
+#: Pure/system lease ops with no Space of their own (TS enforces the same).
+SPACELESS_METHODS = frozenset(
+    {"lease_idle_sweep", "lease_damage_recovery", "lease_abandoned_claim"}
+)
 
 METHODS = frozenset(
     {
@@ -42,7 +65,7 @@ METHODS = frozenset(
         "lease_release",
         "lifecycle_claim",
     }
-)
+) | LEASE_METHODS
 
 Transport = Callable[[dict[str, Any]], dict[str, Any]]
 
@@ -86,6 +109,8 @@ def build_request(
     """Structural contract validation only; semantics are the TS core's."""
     if method not in METHODS:
         raise ComputerContractError(f"unknown computer recovery method: {method}")
+    if method in SPACELESS_METHODS:
+        return {"method": method, "space_id": "", "params": dict(params or {})}
     return {
         "method": method,
         "space_id": require_space_id(space_id),
@@ -135,6 +160,50 @@ def node_oneshot_transport(
     return transport
 
 
+def sidecar_transport(sidecar: Any) -> Transport:
+    """Adapt a running sidecar (SidecarSupervisor/SidecarClient) to the
+    envelope: IPC method ``computer.recovery`` with op = lease/recovery
+    method. Denied lease verdicts return as results; transport failure
+    raises and the caller fails closed — never a local decision."""
+
+    def transport(request: dict[str, Any]) -> dict[str, Any]:
+        space_id = str(request.get("space_id") or "")
+        if not space_id:
+            raise SidecarUnavailableError(
+                "spaceless lease op has no IPC envelope; use the TS core "
+                "directly or a Space-scoped op"
+            )
+        outcome = sidecar.call(
+            "computer.recovery",
+            {
+                "space_id": space_id,
+                "op": request["method"],
+                "payload": dict(request.get("params") or {}),
+            },
+            space_id=space_id,
+        )
+        return {"ok": True, "result": outcome["outcome"]}
+
+    return transport
+
+
+def default_ts_core_path() -> Path:
+    """Locate sidecar/src/computer-recovery.ts (env override for packaging)."""
+    override = (os.environ.get("JARVIS_DUAL_ENGINE_TS_CORE") or "").strip()
+    if override:
+        return Path(override)
+    return (
+        Path(__file__).resolve().parents[2]
+        / "sidecar"
+        / "src"
+        / "computer-recovery.ts"
+    )
+
+
+def default_client() -> "ComputerRecoveryClient":
+    return ComputerRecoveryClient(node_oneshot_transport(default_ts_core_path()))
+
+
 class ComputerRecoveryClient:
     """Typed-ish facade over the contract; every call is one dispatch."""
 
@@ -152,6 +221,19 @@ class ComputerRecoveryClient:
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(f"computer sidecar unavailable: {exc}") from exc
         return unwrap_response(response)
+
+    def lease_decide(
+        self, method: str, space_id: str, params: Mapping[str, Any] | None = None
+    ) -> dict[str, Any]:
+        """One lease verdict from the TS core (allowed/reason dict)."""
+        if method not in LEASE_METHODS:
+            raise ComputerContractError(f"unknown computer lease method: {method}")
+        result = self.call(method, space_id, params)
+        if not isinstance(result, dict) or "allowed" not in result:
+            raise SidecarUnavailableError(
+                f"computer lease core returned malformed verdict: {result!r}"
+            )
+        return result
 
     def damage_recovery(
         self, space_id: str, computer: Mapping[str, Any], ref: Mapping[str, Any]
