@@ -5720,30 +5720,31 @@ function html(){
   return true});
  var conn=list.filter(function(a){return statusOf(a)==="connected"}).length;
  var attn=live()&&st.summary?(st.summary.needs_attention||0):list.filter(function(a){return["degraded","expired","invalid","pending_authorization"].indexOf(statusOf(a))>=0}).length;
- var h='<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">'+badge()
- +'<span class="chip">账号 '+list.length+'</span><span class="chip">已连接（已验证） '+conn+'</span>'
- +'<span class="chip">需要处理 '+attn+'</span>'
- +'<button class="btn-p" data-apps-act="add">＋ 添加账号</button></div>';
+ var h='';
  if(st.err)h+='<p role="alert">'+esc(st.err)+'</p>';
  h+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><input class="jc-apps-q" type="search" placeholder="搜索应用" value="'+esc(st.q)+'" aria-label="搜索应用">'
- +'<button class="chip'+(st.filter==="all"?" on":"")+'" data-apps-tab="all" aria-pressed="'+(st.filter==="all")+'">发现</button><button class="chip'+(st.filter==="connected"?" on":"")+'" data-apps-tab="connected" aria-pressed="'+(st.filter==="connected")+'">已连接</button><button class="chip'+(st.filter==="attention"?" on":"")+'" data-apps-tab="attention" aria-pressed="'+(st.filter==="attention")+'">需要处理</button></div>';
- h+='<h3 class="jc-sec-h">为你推荐</h3><div class="jc-apps-cat">'+CATALOG.map(function(c){
-   var a=c;
-   var has=list.some(function(x){return x.service_id===a[0]});
-   var st={label:a[2]==="drive"?"先不连":has?"已有账号":"未连接"};
-   return `<div class="app-card tap-card jc-apps-row" tabindex="0" role="button" data-app-id="${esc(a[0])}" aria-label="${esc(a[1])}，${esc(st.label)}，查看详情" onclick="if(event.target.closest('button,select,input,a'))return;openAppDetail('${a[0]}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openAppDetail('${a[0]}')}"><span class="jc-apps-ico" aria-hidden="true">${esc(a[1].charAt(0))}</span><b>${esc(a[1])}</b><span class="chip">${esc(st.label)}</span><button class="chip tap-main" data-apps-act="app-detail" data-appsid="${esc(a[0])}">查看详情</button></div>`;
-  }).join("")+'</div>';
- h+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">'
+ +'<button class="chip'+(st.filter==="all"?" on":"")+'" data-apps-tab="all" aria-pressed="'+(st.filter==="all")+'">发现</button><button class="chip'+(st.filter==="connected"?" on":"")+'" data-apps-tab="connected" aria-pressed="'+(st.filter==="connected")+'">已连接 '+conn+'</button><button class="chip'+(st.filter==="attention"?" on":"")+'" data-apps-tab="attention" aria-pressed="'+(st.filter==="attention")+'">需要处理</button></div>';
+ h+='<div class="jc-apps-pills">'
   +'<button class="chip'+(st.cat==="全部"?" on":"")+'" data-apps-cat="全部">全部 '+(typeof APPS!=="undefined"?APPS.length:"")+'</button>'
   +((typeof appCats==="function")?appCats().map(function(c){
      return '<button class="chip'+(st.cat===c?" on":"")+'" data-apps-cat="'+esc(c)+'">'+esc(c)+' '+appCatCounts().get(c)+'</button>'}).join(""):"")
   +'</div>';
+ var showRec=(st.cat==="全部"&&!st.q&&st.filter==="all");
+ if(showRec)h+='<h3 class="jc-sec-h">为你推荐</h3><div class="jc-apps-grid">'+CATALOG.map(function(c){
+   var a=c;
+   var has=list.some(function(x){return x.service_id===a[0]});
+   var st={label:a[2]==="drive"?"先不连":has?"已有账号":"未连接"};
+   return `<div class="app-card tap-card jc-apps-row" tabindex="0" role="button" data-app-id="${esc(a[0])}" aria-label="${esc(a[1])}，${esc(st.label)}" onclick="openAppDetail('${a[0]}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openAppDetail('${a[0]}')}"><span class="jc-apps-ico" aria-hidden="true">${esc(a[1].charAt(0))}</span><b>${esc(a[1])}</b><span class="jc-apps-st">${esc(st.label)}</span></div>`;
+  }).join("")+'</div>';
  if(typeof APPS!=="undefined"){
+  var recIds=showRec?CATALOG.map(function(c){return c[0]}):[];
   var catShown=APPS.filter(function(a){
+   var svc0=(typeof APP_ALIAS!=="undefined"&&(APP_ALIAS[a[0]]||a[0]))||a[0];
+   if(recIds.indexOf(svc0)>=0||recIds.indexOf(a[0])>=0)return false;
    if(st.cat!=="全部"&&a[2]!==st.cat)return false;
    if(st.q&&(a[1]+a[2]+a[3]).toLowerCase().indexOf(st.q.toLowerCase())<0)return false;
    return true});
-  h+='<div class="cards">'+catShown.map(function(a,_i){var _gh=(st.cat==='全部'&&(_i===0||catShown[_i-1][2]!==a[2]))?'<h4 class="jc-cat-h">'+esc(a[2])+'</h4>':'';
+  h+='<div class="jc-apps-grid">'+catShown.map(function(a,_i){var _gh=(st.cat==='全部'&&(_i===0||catShown[_i-1][2]!==a[2]))?'<h4 class="jc-cat-h">'+esc(a[2])+'</h4>':'';
    var svc=(typeof APP_ALIAS!=="undefined"&&(APP_ALIAS[a[0]]||a[0]))||a[0];
    var c=st.conn&&(st.conn[svc]||st.conn[a[0]]);
    var label=(typeof appCatalogStatus==="function")?appCatalogStatus(a,st.conn,st.connErr):"未接入";
@@ -5751,14 +5752,13 @@ function html(){
     ?'<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><span>归属空间</span>'
      +ownPickHTML("app-own-"+a[0],ownNorm(c.ownership).spaceId,"连接归属空间")
      +'<button class="chip" data-apps-own="'+esc(svc)+'">改归属</button></div>':"";
-   return _gh+'<div class="card app-card jc-apps-row" data-app-id="'+esc(a[0])+'"><div style="display:flex;gap:var(--sp-3);align-items:center;flex-wrap:wrap">'
+   var stTxt=(label==="未接入"||label==="未连接")?"未连接":label;
+   return _gh+'<div class="app-card jc-apps-row" data-app-id="'+esc(a[0])+'">'
     +'<span class="jc-apps-ico" style="background:'+esc(a[4])+'22;color:'+esc(a[4])+'" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+((typeof APP_ICONS!=="undefined"&&APP_ICONS[a[0]])||"")+'</svg></span>'
-    +'<b style="flex:1">'+esc(a[1])+'</b><span class="chip">'+esc(a[2])+'</span><span class="chip">'+esc(label)+'</span>'
-    +((c&&typeof ownBadgeHTML==="function")?ownBadgeHTML(c.ownership):"")+'</div>'
-    +'<p>'+esc(a[3])+'</p>'+ownCtl+'</div>'}).join("")+'</div>';
+    +'<b>'+esc(a[1])+'</b><span class="jc-apps-st">'+esc(stTxt)+'</span>'
+    +((c&&typeof ownBadgeHTML==="function")?ownBadgeHTML(c.ownership):"")+ownCtl+'</div>'}).join("")+'</div>';
  }
- if(!shown.length)h+='<div class="empty-state"><h3>还没有连接账号</h3><p>添加账号后用 Key 或 OAuth 连接；真验通过才显示已连接。</p></div>';
- else h+='<div class="cards">'+shown.map(acctHTML).join("")+"</div>";
+ if(shown.length)h+='<h3 class="jc-sec-h">我的账号</h3><div class="cards">'+shown.map(acctHTML).join("")+"</div>";
  var exc=live()?st.exceptions:st.demoExc;
  if(exc.length)h+='<h3>异常中心</h3><div class="cards">'+exc.map(function(e){
    return '<div class="card"><b>'+esc(e.service_id||e.kind||"异常")+'</b><p>'+esc(e.detail||e.message||e.status||"")+'</p>'
@@ -7747,6 +7747,12 @@ if(window.JarvisClean&&JarvisClean.register)JarvisClean.register("notify",{load:
 
 <style>
 .jc-apps-cat{display:flex;flex-direction:column;gap:8px;margin-bottom:14px}
+.jc-apps-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:8px}
+.jc-apps-grid .jc-cat-h{grid-column:1/-1;margin:16px 0 2px;font-size:14px;color:var(--ink2)}
+.jc-apps-grid .jc-apps-row{min-height:60px;cursor:pointer}
+.jc-apps-st{flex:none;font-size:12.5px;color:var(--ink3);white-space:nowrap}
+.jc-apps-pills{display:flex;gap:8px;flex-wrap:nowrap;overflow-x:auto;margin:0 0 6px;padding-bottom:4px;scrollbar-width:none}.jc-apps-pills .chip{flex:none;white-space:nowrap}
+@media(max-width:760px){.jc-apps-grid{grid-template-columns:1fr}}
 .jc-apps-row{display:flex;align-items:center;gap:12px;background:var(--panel,#fff);border:1px solid var(--line);border-radius:14px;padding:10px 14px;min-height:56px}
 .jc-apps-row b{flex:1;font-size:15px}
 .jc-mode-badge{flex:none;font-size:11px;color:var(--ink2);border:1px solid var(--line);border-radius:99px;padding:2px 7px}
