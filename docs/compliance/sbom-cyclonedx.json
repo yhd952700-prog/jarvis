@@ -4766,6 +4766,35 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:generic/jarvis-dual-engine-rakazo-dual-engine-routines-schedule@1cf4ae3349e602973d8212eb30edb941a26698b3",
+      "name": "rakazo/dual-engine-routines-schedule",
+      "version": "1cf4ae3349e602973d8212eb30edb941a26698b3",
+      "description": "Dual-engine component registered in compliance/DUAL-ENGINE-SBOM.json (upstream_core_port); bundled via packaging/dual-engine-manifest.json",
+      "purl": "pkg:generic/jarvis-dual-engine-rakazo-dual-engine-routines-schedule@1cf4ae3349e602973d8212eb30edb941a26698b3",
+      "properties": [
+        {
+          "name": "liuhao:registration",
+          "value": "compliance/DUAL-ENGINE-SBOM.json"
+        },
+        {
+          "name": "liuhao:dual-engine-type",
+          "value": "upstream_core_port"
+        },
+        {
+          "name": "liuhao:ported-into",
+          "value": "sidecar/src/routines-schedule.ts (IPC routines.schedule; Python adapter src/dual_engine/routines.py)"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:generic/jarvis-port-rakazo-email-typo@1cf4ae3",
       "name": "rakazo/email_typo",
       "version": "1cf4ae3",

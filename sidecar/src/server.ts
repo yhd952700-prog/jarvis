@@ -42,6 +42,7 @@ import { dispatchComputerIdle } from "./computer-idle.ts";
 import { dispatchSecurity } from "./security/security-dispatch.ts";
 import { dispatchComputerLifecycle } from "./computer-lifecycle.ts";
 import { dispatchApproval } from "./approval/approval-dispatch.ts";
+import { dispatchRoutinesSchedule } from "./routines-schedule.ts";
 
 interface BootConfig {
   token: string;
@@ -264,7 +265,8 @@ async function dispatch(
     }
     case "computer.idle":
     case "security.sandbox_validate":
-    case "security.tool_policy": {
+    case "security.tool_policy":
+    case "routines.schedule": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -276,7 +278,13 @@ async function dispatch(
               method: params.op as string,
               params: params.payload as Record<string, unknown>,
             } as never)
-          : dispatchSecurity({
+          : method === "routines.schedule"
+            ? dispatchRoutinesSchedule({
+                space_id: params.space_id as string,
+                method: params.op as string,
+                params: params.payload as Record<string, unknown>,
+              })
+            : dispatchSecurity({
               space_id: params.space_id as string,
               method: params.op as string,
               params: params.payload as Record<string, unknown>,

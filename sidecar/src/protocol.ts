@@ -194,6 +194,7 @@ export const METHOD_SCHEMAS: Record<
   "computer.idle": opMethod(1),
   "security.sandbox_validate": opMethod(1),
   "security.tool_policy": opMethod(1),
+  "routines.schedule": opMethod(1),
   "computer.lifecycle": opMethod(0),
   "approval.face": opMethod(0),
   shutdown: {
