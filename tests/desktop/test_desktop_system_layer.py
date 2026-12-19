@@ -50,7 +50,7 @@ def test_about_reports_real_paths(tmp_path: Path) -> None:
     assert about["app"] == BRAND_LOCKUP
     assert about["data_dir"] == str(tmp_path / "data")
     assert about["log_dir"] == str(tmp_path / "logs")
-    assert about["build_time_source"] in {"console_dist", "git_commit", "pyproject_mtime", "unknown"}
+    assert about["build_time_source"] in {"ui2_workbench", "console_dist", "git_commit", "pyproject_mtime", "unknown"}
     assert isinstance(about["python_version"], str)
     assert about["python_version"]
     assert about["diagnostics_dir"]

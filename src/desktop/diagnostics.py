@@ -172,6 +172,10 @@ _CORE_REQUIRED_ENTRIES = (
 _INSTALLED_REQUIRED_ENTRIES = (
     ("Jarvis.bat", "file"),
     ("runtime/python.exe", "file"),
+    # ui2 是唯一前端权威、默认入口；旧 console 为回滚面，退役删除批
+    # 同批从本清单与 _INSTALL_REQUIRED_ENTRIES 四处同步移除其条目
+    # （docs/console-retirement-20261219.md 串行顺序）。
+    ("ui2-workbench/index.html", "file"),
     ("console/index.html", "file"),
 )
 
@@ -844,6 +848,7 @@ def _collect_installation(
         "key_files": {
             "launcher_bat": (base / "Jarvis.bat").is_file(),
             "data_dir_marker": (base / "data-dir.txt").is_file(),
+            "ui2_index": (base / "ui2-workbench" / "index.html").is_file(),
             "console_index": (base / "console" / "index.html").is_file(),
         },
         "integrity": _collect_integrity(base),

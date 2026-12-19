@@ -1,0 +1,153 @@
+# console / console-src 退役登记（2026-12-19，第四批片D）
+
+基线 integration `8ddaf0ed`，分支 `fe4/console-retire`（sparse worktree）。
+正典口径见 `FRONTEND-CANON.md` §0：**ui2 为唯一前端权威**
+（`ui2-clean/` 作者源 → `ui2-workbench/` 同步副本 + `frontend/`
+islands 组件/构建层，双引擎 Node 构建链唯一构建权威、adapter/store
+业务状态唯一）；`console/` + `console-src/` 为旧驾驶舱回滚面。
+禁补丁双写：本批只做登记 + 可安全执行的改指，不新增第二通道。
+
+## 计数（基线实测）
+
+| 对象 | 跟踪文件 | 说明 |
+|---|---|---|
+| `console-src/` | 106 | 旧源码（React+TS+Vite，含 theme 唯一源、public PWA 资产） |
+| `console/` | 69 | 旧 dist（含 console-contract.json 签章、theme 生成副本） |
+| 树外引用文件 | 189 | `git grep -E 'console-src\|console_static\|console_contract\|console-contract\|"/console\|console/index\|console/theme\|console/assets'`（排除两树本身） |
+
+引用面分布：tests 46、docs 32、w4-tools 28（历史一次性工具）、
+scripts 27、src 26、release-lock 8、packaging 8、design 2、
+.github 2、根文件 7（Dockerfile、Install-Jarvis.ps1、pyproject.toml、
+.gitignore、.dockerignore、README.md、FRONTEND-CANON.md）、
+installer 1、oss-ecosystem 1、openapi.yaml 1。
+
+防撞：主树（integration worktree）他线已在途删除 `console/` 全部
+69 文件（未提交）；本批不碰、不重复。`console-src/` 删除与引用面
+清理按下方串行顺序交治理线。
+
+## /console 旧前缀处置（定版）
+
+- 现行：根路径与未知非 API 路径 ui2 优先、旧 console 资产其次；
+  `/console/*` 恒旧包；`/ui2` 别名不变；`JARVIS_DEFAULT_ENTRY=console`
+  为回滚开关（`src/gateway/console_static.py`）。
+- 本批加观察：`/console/*` 命中计数 `app.state.legacy_console_hits`
+  + 进程内一次警告日志。删除批前置门 = 观察归零（或 Hughes 裁定
+  不等归零）。
+- 删除批：`/console/*` 改诚实 404 或 308 到根路径（删除批裁定二选一，
+  不留第二前端）；根路径旧资产回落、回滚开关、`JARVIS_CONSOLE_DIST`
+  同批移除；API 前缀保留集不变。
+
+## 全引用面逐项处置
+
+处置类：**已改指**（本批执行）/ **删**（删除批，十查证据齐才删）/
+**保留**（写明理由，删除批复核）。
+
+### 网关与运行时（src 26）
+
+| 引用 | 处置 | 理由/顺序 |
+|---|---|---|
+| `gateway/console_static.py` 旧包服务、`/console` 前缀、回滚开关、根资产回落 | 保留→删 | 回滚面本体；观察计数本批已加；删除批移除旧候选，只留 ui2 |
+| `gateway/main.py` mount_console、console_fallback 重派、boot 诊断字段 | 保留→改指 | 删除批改 mount 语义为 ui2-only，诊断字段改 ui2_dir 为主 |
+| `gateway/__main__.py`、`gateway/contract.py`、`gateway/idle_lock.py`、`gateway/owner_entries.py`、`gateway/view_as.py`、`api/knowledge_api.py`、`avatar_state/presentation.py` | 保留（注释/契约说明） | 多为历史说明；删除批逐处改 ui2 口径或删句，不影响运行 |
+| `desktop/app.py` 打开根路径（已 ui2）、pet 可见性联动 | 保留 | 已改指完成（`_console_url` 返回根路径）；命名 console_* 为内部名，删除批可改名非必须 |
+| `desktop/diagnostics.py` 必备清单、key_files、console_assets_missing 检查、`_console_dist_dir` | **已改指**（ui2 入 installed 必备 + key_files.ui2_index）→删旧项 | 安装必备四处同步清单删除批原子移除 console 项（见打包节） |
+| `desktop/about.py` 构建时间回落 | **已改指** ui2 优先、console 回落 | 删除批删回落 |
+| `desktop/native_window.py`、`desktop/auto_login.py` 会话键与 console-src auth.ts 对齐注释 | 保留→删 | 键名是跨端契约：删除批前须核 ui2 会话键同名同形，证据齐才删注释口径 |
+| `desktop/window_icon.py` splash 吉祥物 PNG 候选 console/console-src | 保留→改指（串行） | ui2 图标与原图字节不同（icon-512 142K vs companion 82K），换图属视觉变更；串行项：吉祥物原图迁入 `src/desktop/assets/` 或 ui2 资产后改指，目检确认 |
+| `desktop/pet.py` / `pet_window.py` console_should_pop、打开操作台回调 | 保留 | 行为已指根路径 ui2；底图资产在 `src/desktop/assets/pet/` 不依赖 console 树（仅注释提及来源） |
+| `desktop/repair.py` console_dir_default、资产重展开 | 保留→改指 | 删除批改指 ui2-workbench 资产校验/重展开 |
+| `desktop/__init__.py` CONSOLE_DIST 常量 | 保留→删 | 删除批与 diagnostics/repair 同批 |
+| `twa/status.py` PWA 就绪度读 console | **已改指** ui2 优先、console 回落、标注 source | ui2 manifest 实测满足 512 any+maskable；删除批删回落 |
+| `selfmod/commands.py`、`selfmod/gates.py`（FRONTEND_PREFIX、G6 stage 构建门）、`gateway/selfmod.py`（PHASE1_ROOT 等路径白名单） | 保留→改指/删（串行） | 自改前端门禁指向旧树：删树前移除会放行无门禁自改；串行顺序在删树同批改指 frontend/ui2 或关闭前端自改面，须治理线裁定 |
+| `selfupgrade/gates.py` 前端门禁读 console-src、`manifest.py` 版本断言读 console-src/package.json、`staging.py` node_modules 暂存 | 保留→改指/删（串行） | 同上：版本真相源须先迁（pyproject/frontend package.json）再删 |
+| `upgrade/console_contract.py` + `manager.py` + `selfcheck.py` 签章校验、console 严格清理 | 保留→删/改指（串行） | 升级契约锚定 console 指纹：删除批须先定 ui2 指纹/契约替代或明确退役该门，旧包升级兼容（外部兼容查）未证前不删 |
+| `security/egress_registry.py` console-src 页面出站登记 | 保留→删 | 删树同批移除登记行；先删登记会漏出站审计 |
+| `observability/*` console/ 提及（2 文件） | 保留 | 指标/日志命名，删除批复核是否改名 |
+
+### 打包与安装（packaging 8 + installer 1 + 根文件）
+
+| 引用 | 处置 | 理由/顺序 |
+|---|---|---|
+| `packaging/stage_payload.py` 复制 console 入包、签章、CANONICAL_CONSOLE_DIST、必备清单含 console+ui2 | 保留→删（串行） | ui2 已随包（copy_ui2_workbench + 必备项）；删 console 入包须与 NSI/PS1/diagnostics 四处必备清单原子同步 + 安装版冒烟 |
+| `packaging/build_windows_installer.ps1` 默认 console 原样入包、-BuildFrontendFromSource 重建 console-src、requiredEntries（ui2 为主、无 console 项） | 保留→删 | requiredEntries 已 ui2 化；删除批删 console 段与重建开关 |
+| `packaging/build_console.py`、`console_provenance.py`、`brand_guard.py`、`build_release.py`、`make_release.py`、`TOOLCHAIN.md` | 保留→删 | 旧构建/来源/品牌守卫；删除批随 stage_payload 同批 |
+| `installer/jarvis-setup.nsi` 装后核 console+ui2、旧目录识别、卸载守卫标志含 console/index.html | 保留→改指（串行） | 卸载守卫/旧目录识别是外部兼容面：老安装目录只有 console 标志时仍须识别；删除批改标志集时保留旧标志识别或裁定放弃 |
+| `Install-Jarvis.ps1` 必备清单（与 diagnostics 逐项一致） | 保留→删旧项 | 四处同步原子批 |
+| `Dockerfile` Node 阶段构建 console-src → console | 保留→改指（串行） | 容器镜像当前靠旧包服务根回落；删除批改 COPY ui2-workbench（无需 Node 阶段）并实测镜像冷启 |
+| `.gitignore` / `.dockerignore` console-next、console-src/node_modules | 保留→删 | 删树同批 |
+| `pyproject.toml` console_static 注释 | 保留 | 注释，删除批顺改 |
+
+### CI（.github 2）
+
+| 引用 | 处置 | 理由 |
+|---|---|---|
+| `ci.yml` 注释：网关服务跟踪 console dist、console-readability job 构建 console-next | 保留→删/改指 | 删除批改单端口测试 fixture 为 ui2-only，readability job 退役或改 ui2 |
+| `first-run-e2e.yml` 构建 console-src 并 promote 覆盖 console/ | 保留→改指（串行） | 首启 e2e 当前验旧包；删除批前须先把 e2e 改验 ui2 默认入口并跑绿，否则删树即失首启覆盖 |
+
+### 测试（46）与脚本（27）
+
+- 旧包专属测试（dist 契约、theme 源、invariants、request drift、
+  oldconsole picker 两件、upgrade console contract 等）：**保留→删**，
+  删除批同批删或改 ui2 断言；删前逐个确认其守的契约已由 ui2 测试
+  覆盖（如 test_frontend_five_islands、ui2 单源守卫）。
+- 混合测试（single_port、installer 必备/生命周期、release 复现、
+  freeze payload、selfmod/selfupgrade、egress、brand 等）：
+  **保留→改指**，删除批逐处去 console 断言、保 ui2 断言。
+- `scripts/check_frontend_guardrails.py`、`resign_console.py`、
+  `verify_no_os_console.py`、acceptance console 两件、
+  `ops/audit_console_readability.py`、release freeze/preflight、
+  self_improve collectors：**保留→删/改指**，随护栏退役同批；
+  `verify_no_os_console.py` 守的是 os 世代禁重现，与本退役无关，
+  **保留**并在删除批复核其扫描面不误伤 ui2。
+- docs 32 + w4-tools 28 + design 2 + release-lock 8 + oss-ecosystem 1：
+  历史/冻结记录，**保留**（不改写历史）；release-lock 为冻结快照，
+  不随退役改动。openapi.yaml 1 处为描述文本，删除批顺改。
+
+## 删除十查证据状态（删树前置门）
+
+| 查项 | 状态 | 证据/缺口 |
+|---|---|---|
+| 动态路由 | 未齐 | `/console` 观察计数本批刚落地，归零证据待观察期 |
+| 注册/反射 | 部分 | src 引用面已全清单；动态 import console_static 两处（main、twa）已定位 |
+| 配置 | 未齐 | `JARVIS_CONSOLE_DIST`/`JARVIS_DEFAULT_ENTRY` env 仍有效，删除批同批移除并查部署配置 |
+| 插件/事件 | 部分 | selfmod 路径白名单、egress 登记已定位；插件面未专项扫 |
+| CSS 类/主题 | 未齐 | theme 唯一源在 console-src/theme，ui2 不依赖（ui2 单 style）；旧主题 overlay 随删树退役，须确认无 ui2 引用 theme 文件 |
+| 构建 | 未齐 | Dockerfile/PS1/first-run-e2e 仍构建旧树，改指未执行 |
+| 外部兼容 | 未齐 | NSI 旧目录/卸载守卫、升级签章契约、老安装包升级路径未裁定 |
+| Worker/定时 | 部分 | sw.js 随旧包；ui2 自带 sw.js（/ui2 作用域）；根作用域旧 SW 注销策略删除批定 |
+| 测试/打包 | 未齐 | 46 测试 + 四处必备清单未同步删改 |
+| 回滚 | 已备 | git 历史 + `JARVIS_DEFAULT_ENTRY=console` 开关存续至删除批；删树提交可 revert |
+
+结论：**证据不齐，本批不删树**（且 console/ 删除已由主树他线在途
+执行，不重复）。删除交治理线按串行顺序执行。
+
+## 串行顺序（交治理线）
+
+1. 主树他线 `console/` 69 文件删除落定并合并（本批不重复）；合并后
+   网关根回落自动只剩 ui2，`/console` 诚实 404，观察计数继续。
+2. 观察期：`legacy_console_hits` 归零或 Hughes 裁定不等归零；
+   `JARVIS_DEFAULT_ENTRY=console` 使用面清零确认。
+3. 打包同步批：stage_payload/PS1/NSI/Install-Jarvis/diagnostics
+   四处必备清单原子去 console 项 + Dockerfile 改 ui2 + 安装版冒烟
+   （冷启根路径 ui2、/ui2、卸载守卫旧标志识别）。
+4. 升级契约批：console_contract 签章门改 ui2 指纹或退役裁定 +
+   老包升级兼容实测。
+5. 自改/自升批：selfmod/selfupgrade 前端门禁与版本真相源改指
+   frontend/ui2 或关闭前端自改面（治理裁定）。
+6. CI/测试批：first-run-e2e 改验 ui2 并跑绿；46 测试逐个删/改指；
+   guardrails/resign/readability 退役。
+7. 资产批：window_icon 吉祥物原图迁 `src/desktop/assets/` 并目检；
+   native_window/auto_login 会话键与 ui2 对齐证据。
+8. 删树批：`console-src/` 106 文件整删 + 残余引用清零
+   （git grep 复扫 0 命中，历史 docs/release-lock 除外）+
+   FRONTEND-CANON §1–§3 旧护栏退役 + 全量相关测试。
+
+## 本批已执行（可安全项）
+
+- `FRONTEND-CANON.md` §0 正典登记（ui2 唯一权威、/console 处置）。
+- `gateway/console_static.py`：`/console` 观察计数 + 一次警告。
+- `desktop/about.py`：构建时间 ui2 优先。
+- `desktop/diagnostics.py`：installed 必备加 ui2、key_files 加 ui2_index。
+- `twa/status.py`：PWA 就绪度 ui2 优先并标注 source。
+- 本登记文件。未动固定名/staging/releases/latest，未正式发布，
+  enterprise/ 未碰，未删任何文件。

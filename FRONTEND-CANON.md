@@ -3,9 +3,32 @@
 > 依据：《JARVIS-前端两代对齐审计》（2026-11-18）裁决与第二季 V4 落地。
 > 任何前端任务派单必须写明目标树；写错树 = 返工。
 
-## 1. 正典
+## 0. 唯一权威与 console 退役登记（2026-12-19，覆盖 §1 旧正典口径）
 
-- **发布前端 = `console/`**：自第三季 A3 批（2026-11-22）起，dist 由
+- **唯一前端权威 = ui2**：作者源 `ui2-clean/index.html`（React islands
+  组件层源在 `frontend/src/workbench`，构建注入，禁手改 bundle），
+  `ui2-workbench/` 是其同步生成副本（`ui2-clean/sync-workbench.py`
+  复制 + md5 断言）。网关默认入口根路径与 `/ui2` 别名同源服务 ui2；
+  桌面端打开根路径。任何新功能、新页面、新资产只进 ui2，不进旧树。
+- **`console/`（69 跟踪文件）与 `console-src/`（106 跟踪文件）= 旧
+  驾驶舱回滚面，退役登记在案**：全引用面清单、逐项处置、删除十查
+  证据状态与串行顺序见 `docs/console-retirement-20261219.md`。删除
+  前只许修回滚可用性，不许加功能；§1–§3 的 dist 护栏在回滚面存续
+  期间继续有效，删除批同批退役护栏与签章。
+- **`/console` 旧前缀处置**：退役观察期保留——`/console/*` 恒服务
+  旧包（缺失诚实 404，不拿 ui2 外壳冒充），命中计数
+  `app.state.legacy_console_hits` + 进程内一次警告；根路径旧资产
+  回落与 `JARVIS_DEFAULT_ENTRY=console` 回滚开关同批观察。删除批
+  前置门：观察归零（或 Hughes 裁定不等归零）+ 打包/安装/升级契约
+  同步完成；删除批把 `/console/*` 改为诚实 404（或 308 到根路径，
+  删除批裁定），不留第二前端。
+- 主树他线已在途删除 `console/` 全部 69 文件（未提交工作区改动）：
+  该删除归他线，本登记不重复执行；`console-src/` 与引用面清理按
+  登记文件串行顺序交治理线串行合并。
+
+## 1. 正典（旧驾驶舱回滚面，退役前有效）
+
+- **旧发布前端 = `console/`**：自第三季 A3 批（2026-11-22）起，dist 由
   **`console-src/`（可维护源码正典，Vite + React + TS）**按 wb 的 71 选择器
   DOM 契约（`docs/frontend-dom-contract.md`）重建产出，经
   `console-src/scripts/stage.mjs` 构建并组装（主题与 PWA 文件逐字复制）。
