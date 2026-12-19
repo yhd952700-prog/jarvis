@@ -2902,3 +2902,113 @@ def chat_rename_session(
         "title": session_title(session_id, context.principal),
         "renamed": True,
     }
+
+
+# ─── fe10/buttons：会话压缩 / 撤回上一轮（七对象 A 类最小后端补齐）───
+# 此前无 compact/undo 路由（第九批登记）。压缩复用既有摘要权威
+# summarize_overflow（非破坏：历史行保留供查看/导出/搜索，只把
+# 最近 keep_messages 条之外的消息折进持久化摘要，下轮上下文经
+# get_summary 注入）；撤回删最后一轮行 + FTS + 摘要污染重建，
+# 并驱逐内存 assistant 实例使下轮按新历史重建。两者都只动
+# **自己的**会话：账号归属第一道门（复合键命中才算存在），
+# 带 space_id 时 _assert_chat_space 第二道门；别人的/不存在的/
+# 跨 Space 的一律中性 404 同形，不可探测。
+
+
+class CompactSessionRequest(BaseModel):
+    keep_messages: int = Field(
+        12, ge=2, le=240,
+        description="保留最近多少条不折叠（默认 12 条≈最近 6 轮，与上下文保留轮数对齐）",
+    )
+
+
+def _own_history_principal(principal: str, session_id: str) -> str:
+    """自己的会话才返回历史主体；无落盘行一律中性 404。"""
+    store = get_conversation_store()
+    for candidate in _history_principal_candidates(principal, session_id):
+        if store.has_rows(candidate):
+            return candidate
+    raise _neutral_not_found()
+
+
+def _evict_session_instance(session_id: str, principal: str) -> None:
+    """驱逐内存 assistant（撤回后下轮按新历史重建）；不动落盘历史。"""
+    key = _session_key(principal, session_id)
+    with _sessions_lock:
+        assistant = _sessions.pop(key, None)
+        _session_users.pop(key, None)
+        _session_last_used.pop(key, None)
+    if assistant is not None:
+        closer = getattr(assistant, "close", None)
+        if callable(closer):
+            try:
+                closer()
+            except Exception:  # noqa: BLE001 - 关闭失败不否决撤回
+                pass
+
+
+@router.post("/chat/sessions/{session_id}/compact")
+def chat_compact_session(
+    session_id: str,
+    body: Optional[CompactSessionRequest] = None,
+    space_id: Optional[str] = Query(default=None, max_length=128),
+    context: AccountContext = Depends(require_account_principal),
+) -> Dict[str, object]:
+    """压缩**自己的**会话上下文：更早消息折进持久化摘要。
+
+    历史行不删（查看/导出/搜索不变）；folded=0 表示已在保留窗口内、
+    无需压缩（如实返回，不冒充已压缩）。
+    """
+    _assert_chat_space(context.principal, session_id, space_id)
+    history_principal = _own_history_principal(context.principal, session_id)
+    keep = body.keep_messages if body is not None else 12
+    store = get_conversation_store()
+    try:
+        folded = store.summarize_overflow(history_principal, keep)
+    except Exception as exc:  # noqa: BLE001
+        mapped = _storage_http_error(exc)
+        if mapped is not None:
+            raise mapped from exc
+        raise
+    return {
+        "session_id": session_id,
+        "compacted": folded > 0,
+        "folded": folded,
+        "keep_messages": keep,
+        "total_messages": store.message_count(history_principal),
+        "summary_chars": len(store.get_summary(history_principal)),
+    }
+
+
+@router.post("/chat/sessions/{session_id}/undo-last")
+def chat_undo_last_turn(
+    session_id: str,
+    space_id: Optional[str] = Query(default=None, max_length=128),
+    context: AccountContext = Depends(require_account_principal),
+) -> Dict[str, object]:
+    """撤回**自己的**会话最后一轮问答（历史+上下文）。
+
+    工具副作用、审计与用量不在撤回范围；响应明示 scope。
+    """
+    _assert_chat_space(context.principal, session_id, space_id)
+    history_principal = _own_history_principal(context.principal, session_id)
+    store = get_conversation_store()
+    try:
+        result = store.delete_last_turn(history_principal)
+    except Exception as exc:  # noqa: BLE001
+        mapped = _storage_http_error(exc)
+        if mapped is not None:
+            raise mapped from exc
+        raise
+    if result is None:
+        raise _neutral_not_found()
+    _evict_session_instance(session_id, context.principal)
+    return {
+        "session_id": session_id,
+        "undone": True,
+        "turn": result["turn"],
+        "removed": result["removed"],
+        "remaining": result["remaining"],
+        "summary_reset": result["summary_reset"],
+        "scope": "conversation_history_only",
+    }

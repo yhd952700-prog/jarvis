@@ -14,6 +14,8 @@
 //   POST /v1/chat/export              exportChat
 //   PATCH /v1/chat/sessions/{id}      renameChatSession
 //   DELETE /v1/chat/sessions/{id}     deleteChatSession
+//   POST /v1/chat/sessions/{id}/compact    compactChatSession (fe10)
+//   POST /v1/chat/sessions/{id}/undo-last  undoLastTurn (fe10)
 // The chat panel shell (title bar + session/room mount points) also
 // lives here (sixth batch B): it replaces the host's jcPanel HTML-string
 // singleton; session and room islands keep their own mount divs inside
@@ -51,6 +53,8 @@ export interface SessionBridge {
   onExport(id: string): void;
   onRename(id: string, title: string): void;
   onDelete(id: string): void;
+  onCompact(id: string): void;
+  onUndoLast(id: string): void;
   onSearch(query: string): void;
   onRefresh(): void;
 }
@@ -110,7 +114,18 @@ export function SessionIslandView({ snap, bridge }: { snap: SessionSnapshot; bri
         <div className="row2">
           <button type="button" onClick={() => bridge.onBack()}>← 全部会话</button>
           <button type="button" disabled={snap.busy} onClick={() => bridge.onExport(d.id)}>导出此会话</button>
+          {snap.live && (
+            <>
+              <button type="button" disabled={snap.busy}
+                title="把更早消息折进持久化摘要（历史不删，下轮上下文更省）"
+                onClick={() => bridge.onCompact(d.id)}>压缩上下文</button>
+              <button type="button" disabled={snap.busy || d.messages.length === 0}
+                title="删除最后一轮问答（历史与上下文；工具副作用/审计/用量不撤回）"
+                onClick={() => bridge.onUndoLast(d.id)}>撤回上一轮</button>
+            </>
+          )}
         </div>
+        {snap.notice && <p className="st" role="status">{snap.notice}</p>}
         {snap.error && <div className="err" role="alert">{snap.error}</div>}
         {snap.loading && <p className="st">正在加载会话记录…</p>}
         {!snap.loading && d.messages.length === 0 && <p className="st">暂无消息。</p>}
