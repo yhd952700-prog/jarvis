@@ -45,6 +45,9 @@ allow_licenses:
   # copyleft 传染。RestrictedPython 用它。以 PyPI 官方包形式按原样使用、不修改
   # 且不重新分发其源文件，风险等同 BSD。
   - ZPL-2.1
+  # MIT-CMU（HPND 式宽松许可，无 copyleft）：Pillow 13.0.0 dist-info
+  # License-Expression 实测。原样使用、不修改其源码，风险等同 MIT。
+  - MIT-CMU
 
 # ------------------------------------------------------- 受限许可证（必须 acknowledged）
 restricted_licenses:
@@ -1707,6 +1710,14 @@ components:
     used: "no"
     risk: low
     action: 保持；0.4.6 随包版本 0.6.0，传递依赖。
+
+  - name: pillow
+    import_name: PIL
+    license: MIT-CMU
+    category: media
+    used: "yes"
+    risk: low
+    action: "图片渲染/验盘与托盘占位 ICO 编码唯一权威（src/media 顶层 import；2026-12-19 全球扩展第十批分片 A 真替换 src/desktop/tray 手写 ICO 编码器；pyproject 直接声明 Pillow>=13.0.0、锁 13.0.0，此前登记册漏登记、LICENSE-INVENTORY 标 UNREGISTERED，本批补登记；清单再生留合并协调员）。"
 
   - name: pluggy
     import_name: pluggy
