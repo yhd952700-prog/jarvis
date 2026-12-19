@@ -119,6 +119,9 @@ def python_compute(**inputs: Any) -> Dict[str, Any]:
         "local-python-compute",
         [sys.executable, "-c", code],
         timeout=timeout,
+        # Real Space binding from the caller; absent = REJECTED
+        # (missing_space_id), never a fabricated local label.
+        space_id=inputs.get("space_id"),
     )
 
     if not res.success:
@@ -888,7 +891,7 @@ def register_default_local_tools(
                 "timeout. Provides capability isolation only — not resource isolation."
             ),
             capability="python_compute",
-            schema={"code": "str", "expression": "str", "goal": "str", "timeout": "int"},
+            schema={"code": "str", "expression": "str", "goal": "str", "timeout": "int", "space_id": "str"},
             fn=python_compute,
             risk="LOW",
             sandbox_policy="restricted_python",

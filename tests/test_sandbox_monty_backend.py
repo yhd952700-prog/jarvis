@@ -100,7 +100,7 @@ class TestMontyBackend:
 
     def test_unavailable_is_honest_not_success(self):
         backend = MontyBackend()
-        result = backend.execute("exec-1", command=["python", "-c", "print(1)"])
+        result = backend.execute("exec-1", command=["python", "-c", "print(1)"], space_id="space-test")
         if backend.is_available():
             pytest.skip("monty 在本环境可用 —— 走真实执行分支，不在此断言范围")
         assert result.success is False
@@ -118,7 +118,7 @@ class TestMontyBackend:
         backend = MontyBackend()
         if not backend.is_available():
             pytest.skip("monty 不可用时先看 BACKEND_UNAVAILABLE，形状校验无从触发")
-        result = backend.execute("exec-2", command=["ls", "-la"])
+        result = backend.execute("exec-2", command=["ls", "-la"], space_id="space-test")
         assert result.success is False
         assert result.status is ExecutionStatus.UNSUPPORTED
 
