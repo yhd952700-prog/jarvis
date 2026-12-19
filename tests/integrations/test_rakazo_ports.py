@@ -17,8 +17,11 @@ def enabled(monkeypatch):
     monkeypatch.setenv(ENV, "1")
 
 
-def test_flag_defaults_off(monkeypatch):
+def test_flag_defaults_on(monkeypatch):
     monkeypatch.delenv(ENV, raising=False)
+    assert layout_enabled() is True
+    assert resolve_layout(1440)
+    monkeypatch.setenv(ENV, "0")
     assert layout_enabled() is False
     with pytest.raises(RakazoLayoutDisabled):
         resolve_layout(1440)

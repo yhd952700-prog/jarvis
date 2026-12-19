@@ -36,8 +36,10 @@ E = {"enabled": True}
 
 # -- feature flags ----------------------------------------------------------
 
-def test_hermes_text_sanitize_flag_default_off(monkeypatch):
+def test_hermes_text_sanitize_flag_default_on(monkeypatch):
     monkeypatch.delenv("JARVIS_HERMES_TEXT_SANITIZE_ENABLED", raising=False)
+    assert strip_ansi("\x1b[31mred\x1b[0m") == "red"
+    monkeypatch.setenv("JARVIS_HERMES_TEXT_SANITIZE_ENABLED", "0")
     with pytest.raises(HermesTextSanitizeDisabled):
         strip_ansi("\x1b[0m")
 
