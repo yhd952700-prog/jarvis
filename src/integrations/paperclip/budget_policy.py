@@ -1,4 +1,4 @@
-"""Budget policy evaluation, adapted for Jarvis from Paperclip.
+"""Budget policy shapes + adapter over the TS budget core.
 
 Provenance
 ----------
@@ -6,75 +6,48 @@ Upstream project : Paperclip (paperclipai/paperclip)
 Upstream commit  : 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77
 Upstream paths   : packages/shared/src/types/budget.ts,
                    packages/shared/src/validators/budget.ts,
-                   packages/shared/src/constants.ts (budget enums)
+                   packages/shared/src/constants.ts (budget enums),
+                   server/src/services/budgets.ts (pure judgement:
+                   currentUtcMonthWindow/resolveWindow,
+                   budgetStatusFromObserved, hardStopReached,
+                   unpricedUsageBlocks)
 License          : MIT, Copyright (c) 2025 Paperclip AI
                    (full text in THIRD_PARTY_NOTICES.md beside this package)
 Upstream NOTICE  : none present at repository root at the pinned commit.
 
-What was ported (behaviour, re-implemented for Jarvis; no upstream code
-copied verbatim and no upstream code executed):
-  * a budget policy shape: scope, metric, window kind, amount,
-    warnPercent, hardStopEnabled, unpricedUsagePolicy (block|allow),
-    notifyEnabled, isActive;
-  * validator bounds: amount is an integer in [0, 2**31 - 1],
-    warnPercent is an integer in [1, 99], defaults metric=billed_cents
-    and windowKind=calendar_month_utc;
-  * a policy summary evaluation: observed amount, remaining amount,
-    utilization percent, status ok|warning|hard_stop, soft|hard
-    threshold, unpriced-usage blocked flag, window bounds;
-  * an incident record shape (open|resolved|dismissed, soft|hard
-    threshold, keep_paused|raise_budget_and_resume resolutions, the
-    latter requiring a new amount);
-  * window kinds calendar_month_utc / lifetime / rolling_24h /
-    rolling_72h / rolling_7d.
+Dual-engine fifth batch (2026-12-19): budget judgement lives ONLY
+in the TypeScript core ``sidecar/src/budget-policy.ts`` (IPC
+``budget.policy``, adapter ``src/dual_engine/budget.py``). The
+former Python engine in this module — policy validator bounds,
+window bounds, status/threshold/unpriced evaluation, incident
+suggestion, recommended action, incident-resolution validation,
+USD->micro conversion — was deleted; keeping a second Python copy
+would be exactly the patch-overlap / dual-truth the dual-engine
+ruling forbids. What remains here is shape only: enums, frozen
+dataclasses, the JSON view, the true-action env switch, and
+structural wire encoding (enum coercion, int type shape, decimal
+string amounts). Every verdict comes from the TS core; if the
+sidecar is unavailable the call raises and fails closed — no
+fallback judgement, never a fabricated "ok".
 
-Jarvis adaptations (modification record):
-  * Upstream scopes company/agent/project become Jarvis scopes
-    space/agent/department, keyed by immutable IDs only; display
-    names are never relationship keys. Every policy/evaluation/
-    incident also carries space_id (upstream companyId): a space
-    policy's scope_id must equal its space_id, and agent/department
-    policies carry the owning Space so alerts/approvals can never
-    leak across Spaces. Empty space_id means explicitly unbound.
-  * Core-fusion B (2026-12-19): this engine is the single soft-budget
-    evaluator for Jarvis (workbench advanced_config.budget_status is
-    an adapter over evaluate_budget; the former a2a read-only view
-    was deleted). Hughes boundary: no hard budget cap, over-limit is
-    a soft reminder plus a real approval todo, never a pause/block.
-    Jarvis wiring therefore always constructs hard_stop_enabled=False;
-    the hard_stop status remains only as upstream shape fidelity for
-    explicitly constructed policies in tests.
-  * Unpriced usage is surfaced as a soft warning (never silently ok,
-    never counted as 0, never blocked in Jarvis soft mode).
-  * BudgetMetric.TOKENS is a Jarvis adaptation for the existing
-    monthly_token_limit soft reminder (upstream: billed_cents /
-    attempted_runs only).
-  * Core-fusion batch2 B (2026-12-19): this engine is now the single
-    budget evaluator for every Jarvis surface -- workbench soft
-    limits, employee day/week/month limits (src/ai/budget.py), the
-    src/cost/* managers/tracker, and a2a monthly caps. The former
-    duplicate threshold comparisons in those modules were deleted;
-    they are adapters that construct a policy and read the verdict.
-    BudgetMetric.BILLED_MICRO_USD is a Jarvis adaptation preserving
-    sub-cent precision (employee/cap limits are float USD rounded to
-    1e-6 in their stores; cents would silently drop sub-cent limits
-    and leak over-limit spend). Jarvis-adaptation metrics (tokens,
-    billed_micro_usd) allow amounts up to 10**18; upstream metrics
-    keep the upstream 2**31-1 validator bound. Evaluation never
-    blocks work by itself: soft surfaces keep blocks_work=False;
-    user-set employee/cap limits keep their caller-owned hard
-    execution, decided from this engine's verdict.
-  * No database, no second runtime, no new dependencies: pure
-    standard-library dataclasses and functions. Persistence belongs
-    to the existing Jarvis stores (a2a state dedup + workflow
-    approvals).
-  * JARVIS_PAPERCLIP_BUDGET_ENABLED defaults ON; explicit
-    0/false/off/no is the rollback switch and disables only the
-    true action (approval creation in config_consumption). The pure
-    evaluation engine itself always runs -- it is the single
-    evaluator, so disabling it would resurrect a duplicate engine.
-    Passing enabled=False explicitly still raises
-    PaperclipBudgetDisabled for callers that want the old gate.
+Jarvis adaptations (registered in the TS core header): scopes
+space/agent/department keyed by immutable IDs with space_id on
+every policy/evaluation/incident (empty = explicitly unbound,
+global_legacy envelope); Hughes soft boundary (Jarvis wiring
+hard_stop_enabled=False, over-limit is a soft reminder plus a
+real approval todo, never a pause/block by the engine; user-set
+employee/cap limits keep caller-owned hard execution decided
+from the engine verdict); unpriced usage surfaced as soft
+warning, never silently ok; tokens/billed_micro_usd metrics with
+10**18 bound; rolling windows and lifetime-null bounds.
+
+JARVIS_PAPERCLIP_BUDGET_ENABLED defaults ON; explicit
+0/false/off/no is the rollback switch and disables only the true
+action (approval creation in config_consumption). Evaluation
+itself always runs through the TS core — disabling it would
+resurrect a duplicate engine. Passing enabled=False explicitly
+still raises PaperclipBudgetDisabled for callers that want the
+old gate.
 """
 
 from __future__ import annotations
@@ -84,13 +57,13 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from enum import Enum
-from typing import Optional
+from typing import Any, Optional
 
 ENABLED_ENV = "JARVIS_PAPERCLIP_BUDGET_ENABLED"
 
-# Upstream validator bound: amount int, nonnegative, max 2_147_483_647.
+# Upstream validator bound, mirrored for shape documentation only;
+# the TS core is the authority that enforces it.
 MAX_AMOUNT = 2_147_483_647
-
 
 
 class PaperclipBudgetDisabled(RuntimeError):
@@ -101,7 +74,7 @@ def budget_enabled() -> bool:
     """True-action switch (approval creation); default ON.
 
     Explicit 0/false/off/no disables it (rollback to soft-notice
-    only). Pure evaluation is not gated by this switch.
+    only). Evaluation is not gated by this switch.
     """
     return os.environ.get(ENABLED_ENV, "").strip().lower() not in {
         "0", "false", "off", "no",
@@ -120,11 +93,6 @@ class BudgetMetric(str, Enum):
     TOKENS = "tokens"  # Jarvis adaptation: monthly_token_limit soft reminder
     # Jarvis adaptation: float-USD limits at 1e-6 precision (sub-cent).
     BILLED_MICRO_USD = "billed_micro_usd"
-
-
-#: Jarvis-adaptation metrics are not bound by the upstream cents
-#: validator; token/micro amounts legitimately exceed 2**31-1.
-_JARVIS_METRIC_MAX = 10 ** 18
 
 
 class BudgetWindowKind(str, Enum):
@@ -162,22 +130,61 @@ class BudgetIncidentResolutionAction(str, Enum):
     RAISE_BUDGET_AND_RESUME = "raise_budget_and_resume"
 
 
-_ROLLING_DELTAS = {
-    BudgetWindowKind.ROLLING_24H: timedelta(hours=24),
-    BudgetWindowKind.ROLLING_72H: timedelta(hours=72),
-    BudgetWindowKind.ROLLING_7D: timedelta(days=7),
-}
-
-
 def _require_int(name: str, value: object) -> int:
+    """Structural wire shape only; bounds are the TS core's verdict."""
     if isinstance(value, bool) or not isinstance(value, int):
         raise ValueError(f"{name} must be an integer")
     return value
 
 
+def _client() -> Any:
+    from src.dual_engine.budget import default_client
+
+    return default_client()
+
+
+def _call(method: str, space_id: str, params: dict[str, Any]) -> Any:
+    """One TS dispatch; refusal maps to ValueError (the historical
+    API contract), transport failure propagates fail-closed."""
+    from src.dual_engine.budget import BudgetRefusalError, envelope_space_id
+
+    try:
+        return _client().call(method, envelope_space_id(space_id), params)
+    except BudgetRefusalError as exc:
+        raise ValueError(str(exc)) from exc
+
+
+def _policy_payload(policy: "BudgetPolicy") -> dict[str, Any]:
+    return {
+        "policy_id": policy.policy_id,
+        "scope_type": policy.scope_type.value,
+        "scope_id": policy.scope_id,
+        "space_id": policy.space_id,
+        "metric": policy.metric.value,
+        "window_kind": policy.window_kind.value,
+        "amount": str(_require_int("amount", policy.amount)),
+        "warn_percent": _require_int("warn_percent", policy.warn_percent),
+        "hard_stop_enabled": bool(policy.hard_stop_enabled),
+        "unpriced_usage_policy": policy.unpriced_usage_policy.value,
+        "notify_enabled": bool(policy.notify_enabled),
+        "is_active": bool(policy.is_active),
+        "reservation_cents": (
+            None
+            if policy.reservation_cents is None
+            else str(_require_int("reservation_cents", policy.reservation_cents))
+        ),
+    }
+
+
 @dataclass(frozen=True)
 class BudgetPolicy:
-    """One budget policy (upstream BudgetPolicy, Jarvis scope adaptation)."""
+    """One budget policy (upstream BudgetPolicy, Jarvis scope adaptation).
+
+    Construction validates through the TS core (validator bounds +
+    scope/Space rules) and writes back the normalized ids; an
+    invalid policy raises ValueError, an unavailable core raises
+    fail-closed. No bound is judged in Python.
+    """
 
     scope_type: BudgetScopeType
     amount: int
@@ -200,67 +207,61 @@ class BudgetPolicy:
         object.__setattr__(
             self, "unpriced_usage_policy", UnpricedUsagePolicy(self.unpriced_usage_policy)
         )
-        amount = _require_int("amount", self.amount)
-        amount_max = (
-            _JARVIS_METRIC_MAX
-            if self.metric in (BudgetMetric.TOKENS, BudgetMetric.BILLED_MICRO_USD)
-            else MAX_AMOUNT
-        )
-        if amount < 0 or amount > amount_max:
-            raise ValueError(f"amount must be in [0, {amount_max}]")
-        warn = _require_int("warn_percent", self.warn_percent)
-        if warn < 1 or warn > 99:
-            raise ValueError("warn_percent must be in [1, 99]")
+        _require_int("amount", self.amount)
+        _require_int("warn_percent", self.warn_percent)
         if self.reservation_cents is not None:
-            reservation = _require_int("reservation_cents", self.reservation_cents)
-            if reservation < 0:
-                raise ValueError("reservation_cents must be nonnegative")
-        scope_id = (self.scope_id or "").strip()
-        space_id = (self.space_id or "").strip()
-        if not scope_id or scope_id == "global":
-            # "global" was the pre-fusion scope that dropped the
-            # Space dimension; never accept it as an id again.
-            raise ValueError(
-                f"scope_id (immutable {self.scope_type.value} id) is required "
-                f"for scope_type={self.scope_type.value}"
-            )
-        if self.scope_type is BudgetScopeType.SPACE:
-            if space_id and space_id != scope_id:
-                raise ValueError("space policy scope_id must equal space_id")
-            space_id = scope_id
-        object.__setattr__(self, "scope_id", scope_id)
-        object.__setattr__(self, "space_id", space_id)
+            _require_int("reservation_cents", self.reservation_cents)
         if not self.policy_id:
             object.__setattr__(self, "policy_id", uuid.uuid4().hex)
+        result = _call(
+            "validate_policy", self.space_id,
+            {"policy": _policy_payload(self)})
+        normalized = result["policy"]
+        object.__setattr__(self, "scope_id", normalized["scope_id"])
+        object.__setattr__(self, "space_id", normalized["space_id"])
+        object.__setattr__(self, "amount", int(normalized["amount"]))
+        object.__setattr__(self, "warn_percent", int(normalized["warn_percent"]))
+        object.__setattr__(
+            self, "reservation_cents",
+            None if normalized["reservation_cents"] is None
+            else int(normalized["reservation_cents"]))
+
+
+def _moment_ms(now: Optional[datetime]) -> int:
+    moment = now or datetime.now(timezone.utc)
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
+    return (moment.astimezone(timezone.utc) - epoch) // timedelta(milliseconds=1)
+
+
+def _from_ms(value: Any) -> Optional[datetime]:
+    if value is None:
+        return None
+    return datetime.fromtimestamp(int(value) / 1000, tz=timezone.utc)
 
 
 def window_bounds(
     window_kind: BudgetWindowKind, now: Optional[datetime] = None
 ) -> tuple[Optional[datetime], Optional[datetime]]:
-    """Return (window_start, window_end) in UTC; lifetime is unbounded."""
+    """Return (window_start, window_end) in UTC; lifetime is unbounded.
+
+    Judged by the TS core; this adapter only converts timestamps.
+    """
     kind = BudgetWindowKind(window_kind)
-    moment = now or datetime.now(timezone.utc)
-    if moment.tzinfo is None:
-        moment = moment.replace(tzinfo=timezone.utc)
-    moment = moment.astimezone(timezone.utc)
-    if kind is BudgetWindowKind.LIFETIME:
-        return None, None
-    if kind is BudgetWindowKind.CALENDAR_MONTH_UTC:
-        start = moment.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-        if start.month == 12:
-            end = start.replace(year=start.year + 1, month=1)
-        else:
-            end = start.replace(month=start.month + 1)
-        return start, end
-    delta = _ROLLING_DELTAS[kind]
-    return moment - delta, moment
+    result = _call("window_bounds", "", {
+        "window_kind": kind.value,
+        "now_ms": _moment_ms(now),
+    })
+    return _from_ms(result["window_start_ms"]), _from_ms(result["window_end_ms"])
 
 
 @dataclass(frozen=True)
 class BudgetIncident:
     """Incident suggestion record (upstream BudgetIncident shape).
 
-    Produced by evaluation only; nothing is persisted or enforced here.
+    Produced by TS evaluation only; nothing is persisted or
+    enforced here.
     """
 
     policy_id: str
@@ -284,7 +285,11 @@ class BudgetIncident:
 
 @dataclass(frozen=True)
 class BudgetEvaluation:
-    """Policy summary (upstream BudgetPolicySummary, read-only)."""
+    """Policy summary (upstream BudgetPolicySummary, read-only).
+
+    Every field is the TS core's verdict, including
+    ``recommended_action``; Python computes none of it.
+    """
 
     policy_id: str
     scope_type: BudgetScopeType
@@ -307,23 +312,53 @@ class BudgetEvaluation:
     window_end: Optional[datetime]
     incident: Optional[BudgetIncident] = None
     space_id: str = ""
+    recommended_action: str = "none"
 
-    @property
-    def recommended_action(self) -> str:
-        """Approval-facing recommendation; never an enforcement action."""
-        if not self.is_active:
-            return "none_inactive"
-        if self.status is BudgetStatus.HARD_STOP:
-            return "request_approval_to_pause_or_raise_budget"
-        if self.status is BudgetStatus.WARNING:
-            over_limit = self.observed_amount >= self.amount and (
-                self.amount > 0 or self.observed_amount > 0)
-            if over_limit:
-                return "request_approval_soft_limit"
-            if self.unpriced_event_count > 0:
-                return "request_approval_unpriced_usage"
-            return "notify"
-        return "none"
+
+def _evaluation_from(raw: dict[str, Any]) -> BudgetEvaluation:
+    incident_raw = raw.get("incident")
+    incident = None
+    if incident_raw is not None:
+        incident = BudgetIncident(
+            policy_id=incident_raw["policy_id"],
+            scope_type=BudgetScopeType(incident_raw["scope_type"]),
+            scope_id=incident_raw["scope_id"],
+            metric=BudgetMetric(incident_raw["metric"]),
+            window_kind=BudgetWindowKind(incident_raw["window_kind"]),
+            threshold_type=BudgetThresholdType(incident_raw["threshold_type"]),
+            amount_limit=int(incident_raw["amount_limit"]),
+            amount_observed=int(incident_raw["amount_observed"]),
+            space_id=incident_raw["space_id"],
+            window_start=_from_ms(incident_raw["window_start_ms"]),
+            window_end=_from_ms(incident_raw["window_end_ms"]),
+            status=BudgetIncidentStatus(incident_raw["status"]),
+        )
+    return BudgetEvaluation(
+        policy_id=raw["policy_id"],
+        scope_type=BudgetScopeType(raw["scope_type"]),
+        scope_id=raw["scope_id"],
+        metric=BudgetMetric(raw["metric"]),
+        window_kind=BudgetWindowKind(raw["window_kind"]),
+        amount=int(raw["amount"]),
+        space_id=raw["space_id"],
+        observed_amount=int(raw["observed_amount"]),
+        remaining_amount=int(raw["remaining_amount"]),
+        utilization_percent=raw["utilization_percent"],
+        warn_percent=int(raw["warn_percent"]),
+        hard_stop_enabled=bool(raw["hard_stop_enabled"]),
+        unpriced_usage_policy=UnpricedUsagePolicy(raw["unpriced_usage_policy"]),
+        unpriced_event_count=int(raw["unpriced_event_count"]),
+        unpriced_usage_blocked=bool(raw["unpriced_usage_blocked"]),
+        is_active=bool(raw["is_active"]),
+        status=BudgetStatus(raw["status"]),
+        threshold_type=(
+            None if raw["threshold_type"] is None
+            else BudgetThresholdType(raw["threshold_type"])),
+        window_start=_from_ms(raw["window_start_ms"]),
+        window_end=_from_ms(raw["window_end_ms"]),
+        incident=incident,
+        recommended_action=str(raw["recommended_action"]),
+    )
 
 
 def evaluate_budget(
@@ -334,103 +369,38 @@ def evaluate_budget(
     now: Optional[datetime] = None,
     enabled: Optional[bool] = None,
 ) -> BudgetEvaluation:
-    """Evaluate observed usage against a policy. Read-only, no side effects.
+    """Evaluate observed usage against a policy via the TS core.
 
-    The engine always runs by default (single evaluator); only an
-    explicit enabled=False raises, preserving the old gate for
-    callers that ask for it. budget_enabled() gates the true action
-    (approval creation), not evaluation.
+    Read-only, no side effects. The engine always runs by default
+    (single evaluator); only an explicit enabled=False raises,
+    preserving the old gate for callers that ask for it.
+    budget_enabled() gates the true action (approval creation),
+    not evaluation. Core unavailable raises fail-closed.
     """
     if enabled is False:
         raise PaperclipBudgetDisabled(
             f"{ENABLED_ENV} gate explicitly closed by caller (enabled=False)"
         )
     observed = _require_int("observed_amount", observed_amount)
-    if observed < 0:
-        raise ValueError("observed_amount must be nonnegative")
     unpriced = _require_int("unpriced_event_count", unpriced_event_count)
-    if unpriced < 0:
-        raise ValueError("unpriced_event_count must be nonnegative")
-
-    start, end = window_bounds(policy.window_kind, now)
-    remaining = policy.amount - observed
-    if policy.amount > 0:
-        utilization: Optional[float] = round(observed * 100.0 / policy.amount, 4)
-    else:
-        utilization = None
-
-    unpriced_blocked = bool(
-        policy.is_active
-        and policy.unpriced_usage_policy is UnpricedUsagePolicy.BLOCK
-        and unpriced > 0
-    )
-
-    status = BudgetStatus.OK
-    threshold: Optional[BudgetThresholdType] = None
-    if policy.is_active:
-        over_limit = observed >= policy.amount and (policy.amount > 0 or observed > 0)
-        if over_limit and policy.hard_stop_enabled:
-            status = BudgetStatus.HARD_STOP
-            threshold = BudgetThresholdType.HARD
-        elif over_limit or (
-            utilization is not None and utilization >= policy.warn_percent
-        ):
-            status = BudgetStatus.WARNING
-            threshold = BudgetThresholdType.SOFT
-        elif unpriced > 0:
-            # Jarvis soft mode: unpriced usage is surfaced, never
-            # silently ok and never blocked (unpriced_usage_blocked
-            # still reports the upstream BLOCK policy verdict).
-            status = BudgetStatus.WARNING
-            threshold = BudgetThresholdType.SOFT
-
-    incident = None
-    if threshold is not None:
-        incident = BudgetIncident(
-            policy_id=policy.policy_id,
-            scope_type=policy.scope_type,
-            scope_id=policy.scope_id,
-            metric=policy.metric,
-            window_kind=policy.window_kind,
-            threshold_type=threshold,
-            amount_limit=policy.amount,
-            amount_observed=observed,
-            space_id=policy.space_id,
-            window_start=start,
-            window_end=end,
-        )
-
-    return BudgetEvaluation(
-        policy_id=policy.policy_id,
-        scope_type=policy.scope_type,
-        scope_id=policy.scope_id,
-        metric=policy.metric,
-        window_kind=policy.window_kind,
-        amount=policy.amount,
-        space_id=policy.space_id,
-        observed_amount=observed,
-        remaining_amount=remaining,
-        utilization_percent=utilization,
-        warn_percent=policy.warn_percent,
-        hard_stop_enabled=policy.hard_stop_enabled,
-        unpriced_usage_policy=policy.unpriced_usage_policy,
-        unpriced_event_count=unpriced,
-        unpriced_usage_blocked=unpriced_blocked,
-        is_active=policy.is_active,
-        status=status,
-        threshold_type=threshold,
-        window_start=start,
-        window_end=end,
-        incident=incident,
-    )
+    result = _call("evaluate", policy.space_id, {
+        "policy": _policy_payload(policy),
+        "observed_amount": str(observed),
+        "unpriced_event_count": str(unpriced),
+        "now_ms": _moment_ms(now),
+    })
+    return _evaluation_from(result["evaluation"])
 
 
 def usd_to_micro(value: float) -> int:
-    """USD float -> micro-USD int, HALF_UP (banker's rounding misjudges)."""
-    from decimal import ROUND_HALF_UP, Decimal
+    """USD float -> micro-USD int, HALF_UP (TS core judgement).
 
-    return int((Decimal(str(value)) * 1_000_000).quantize(
-        Decimal("1"), rounding=ROUND_HALF_UP))
+    The Python float repr is sent as decimal text so the TS core
+    rounds exactly the decimal the former Python Decimal(str())
+    contract rounded.
+    """
+    result = _call("usd_to_micro", "", {"usd": str(value)})
+    return int(result["micro"])
 
 
 def evaluate_usd_budget(
@@ -447,30 +417,28 @@ def evaluate_usd_budget(
     is_active: bool = True,
     now: Optional[datetime] = None,
 ) -> BudgetEvaluation:
-    """Evaluate a float-USD limit through the single engine.
+    """Evaluate a float-USD limit through the single TS engine.
 
     Sub-cent precision is preserved via BILLED_MICRO_USD; unpriced
     usage surfaces as a soft warning, never silently ok and never
     counted as 0. The verdict never blocks by itself -- callers own
     enforcement (soft reminder vs user-set hard limit).
     """
-    policy = BudgetPolicy(
-        scope_type=scope_type,
-        scope_id=scope_id,
-        space_id=space_id,
-        amount=max(0, usd_to_micro(limit_usd)),
-        metric=BudgetMetric.BILLED_MICRO_USD,
-        window_kind=window_kind,
-        warn_percent=warn_percent,
-        hard_stop_enabled=hard_stop_enabled,
-        is_active=is_active,
-    )
-    return evaluate_budget(
-        policy,
-        max(0, usd_to_micro(observed_usd)),
-        unpriced_event_count=max(0, int(unpriced_event_count or 0)),
-        now=now,
-    )
+    result = _call("evaluate_usd", space_id, {
+        "limit_usd": str(limit_usd),
+        "observed_usd": str(observed_usd),
+        "scope_type": BudgetScopeType(scope_type).value,
+        "scope_id": scope_id,
+        "space_id": space_id,
+        "warn_percent": _require_int("warn_percent", warn_percent),
+        "unpriced_event_count": int(unpriced_event_count or 0),
+        "window_kind": BudgetWindowKind(window_kind).value,
+        "hard_stop_enabled": bool(hard_stop_enabled),
+        "is_active": bool(is_active),
+        "policy_id": uuid.uuid4().hex,
+        "now_ms": _moment_ms(now),
+    })
+    return _evaluation_from(result["evaluation"])
 
 
 def evaluation_view(result: BudgetEvaluation) -> dict:
@@ -504,12 +472,11 @@ def evaluation_view(result: BudgetEvaluation) -> dict:
 def validate_incident_resolution(
     action: BudgetIncidentResolutionAction, amount: Optional[int] = None
 ) -> BudgetIncidentResolutionAction:
-    """Upstream rule: raise_budget_and_resume requires the new amount."""
+    """Upstream rule, judged by the TS core: raise_budget_and_resume
+    requires the new amount within the validator bound."""
     resolved = BudgetIncidentResolutionAction(action)
-    if resolved is BudgetIncidentResolutionAction.RAISE_BUDGET_AND_RESUME:
-        if amount is None:
-            raise ValueError("amount is required when raising a budget")
-        value = _require_int("amount", amount)
-        if value < 0 or value > MAX_AMOUNT:
-            raise ValueError(f"amount must be in [0, {MAX_AMOUNT}]")
-    return resolved
+    result = _call("validate_incident_resolution", "", {
+        "action": resolved.value,
+        "amount": None if amount is None else str(_require_int("amount", amount)),
+    })
+    return BudgetIncidentResolutionAction(result["action"])

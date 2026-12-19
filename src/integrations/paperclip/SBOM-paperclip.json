@@ -6,13 +6,14 @@
       "jarvis_path": "src/integrations/paperclip/budget_policy.py",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
-      "modifications": "Behaviour re-implemented in Python (no verbatim copy, no upstream code executed); scopes company/agent/project adapted to Jarvis space/agent/department keyed by immutable IDs, every policy/evaluation/incident carries space_id (upstream companyId); core-fusion B single soft-budget evaluator: advanced_config.budget_status adapter + config_consumption true soft alert and approval todo, hard_stop_enabled always False in Jarvis wiring (Hughes: no hard budget cap, soft reminder only, never blocks/pauses); unpriced usage surfaced as soft warning; BudgetMetric.TOKENS Jarvis adaptation; former a2a read-only view deleted; no DB schema, routes, UI, adapters, or Cloud paths taken. Core-fusion batch2 B: single budget evaluator for all surfaces (employee/cost/a2a-cap adapters, duplicate判定 deleted); billed_micro_usd metric and evaluate_usd_budget/evaluation_view Jarvis adaptations; soft surface blocks_work=False, user-set limits caller-owned hard execution.",
+      "modifications": "Behaviour re-implemented in Python (no verbatim copy, no upstream code executed); scopes company/agent/project adapted to Jarvis space/agent/department keyed by immutable IDs, every policy/evaluation/incident carries space_id (upstream companyId); core-fusion B single soft-budget evaluator: advanced_config.budget_status adapter + config_consumption true soft alert and approval todo, hard_stop_enabled always False in Jarvis wiring (Hughes: no hard budget cap, soft reminder only, never blocks/pauses); unpriced usage surfaced as soft warning; BudgetMetric.TOKENS Jarvis adaptation; former a2a read-only view deleted; no DB schema, routes, UI, adapters, or Cloud paths taken. Core-fusion batch2 B: single budget evaluator for all surfaces (employee/cost/a2a-cap adapters, duplicate判定 deleted); billed_micro_usd metric and evaluate_usd_budget/evaluation_view Jarvis adaptations; soft surface blocks_work=False, user-set limits caller-owned hard execution. Dual-engine fifth batch (2026-12-19): budget judgement true-ported to TypeScript sole authority sidecar/src/budget-policy.ts (IPC budget.policy, Space envelope guard, fail-closed no fallback); Python budget_policy.py judgement deleted, shapes/adapter only over src/dual_engine/budget.py.",
       "notice_file": null,
-      "port_type": "behaviour port (re-implemented for Jarvis; no upstream code copied verbatim)",
+      "port_type": "TypeScript core port (sidecar/src/budget-policy.ts) + Python shape adapter; no verbatim copy",
       "upstream_paths": [
         "packages/shared/src/types/budget.ts",
         "packages/shared/src/validators/budget.ts",
-        "packages/shared/src/constants.ts"
+        "packages/shared/src/constants.ts",
+        "server/src/services/budgets.ts"
       ],
       "vendored_or_third_party": [],
       "wired_into": [

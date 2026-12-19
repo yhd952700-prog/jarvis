@@ -1039,6 +1039,15 @@ def copy_sidecar(
                 f"{staging} 下须有 node.exe + LICENSE（官方 win-x64 发行目录，"
                 "或设 JARVIS_NODE_RUNTIME_DIR 指向它），拒绝出无 Node 的包。")
         return info
+    if require_node_runtime and executable.name != "node.exe":
+        # Windows payload 的唯一认版门是官方 SHA256（下）：非 exe 的
+        # `node` 只能靠 --version 字符串自证，任何脚本都能冒充钉版，
+        # 不许入正式包。Linux 探测树（require=False）仍可复制源码+
+        # 本机 node 作探测，如实登记，不冒充 Windows 运行时。
+        raise SystemExit(
+            f"暂存运行时是 {executable.name} 而非官方 win-x64 node.exe："
+            "正式包只认 manifest official_sha256 哈希门，"
+            "拒绝以 --version 字符串冒充钉版出包。")
     # 官方 SHA256 先行（fail-closed）：暂存 node.exe 必须与清单
     # node.official_sha256 登记的官方 win-x64/node.exe 哈希一致，
     # 跨平台暂存（Linux 上备 win exe）同样可验，不再有"未校验"档。

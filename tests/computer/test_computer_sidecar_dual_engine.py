@@ -290,3 +290,38 @@ def test_facade_missing_node_fails_closed(tmp_path):
         assert reg.list_for_space("s1") == []
     finally:
         reg.close()
+
+
+def test_face_lifecycle_payload_space_claim_must_match_envelope(supervisor):
+    # approval.face validate: payload spaceId is the operative
+    # context; claiming space-b under a space-a envelope/params (or
+    # with no envelope Space at all) is refused by the IPC guard,
+    # same semantics as the strict approval.validate route.
+    ctx = {"companyId": "co1", "spaceId": "space-b", "botId": "b1",
+           "backendKind": "sandbox"}
+    with pytest.raises(SidecarError):
+        supervisor.call(
+            "approval.face",
+            {"space_id": "space-a", "op": "validate", "payload": ctx},
+            space_id="space-a")
+    with pytest.raises(SidecarError):
+        supervisor.call(
+            "approval.face",
+            {"space_id": "space-b", "op": "validate", "payload": ctx})
+    # Matching claim + envelope still serves the verdict.
+    verdict = supervisor.call(
+        "approval.face",
+        {"space_id": "space-b", "op": "validate", "payload": ctx},
+        space_id="space-b")["outcome"]
+    assert verdict == {"allowed": True}
+    # Spaceless pure ops stay spaceless (no claimed Space).
+    info = supervisor.call(
+        "approval.face",
+        {"space_id": "", "op": "info", "payload": {}})["outcome"]
+    assert info["safetyFloorOn"] is True
+    # Reserved envelope Space on spaceless methods: accepted, never
+    # trusted (pinned contract); system.* refuse it (checked in
+    # test_cross_space_refused_by_both_engines).
+    echo = supervisor.call("probe.echo", {"message": "x"},
+                           space_id="space-a")
+    assert echo["message"] == "x"
