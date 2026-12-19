@@ -338,7 +338,8 @@ class SandboxBackendManager:
                 enforce=enforce_isolation,
             )  # raises SandboxIsolationUnavailable (fail-closed) when armed
 
-        # Single sandbox validation layer (src.computer.sandbox_policy,
+        # Single sandbox validation authority (TS security core via
+        # src.computer.sandbox_policy adapter,
         # OpenClaw pure algorithms): dangerous binds are refused and
         # secret-shaped env vars are stripped before ANY backend --
         # plugin sandbox and Computer sandbox share this layer, the

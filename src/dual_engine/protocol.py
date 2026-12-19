@@ -209,6 +209,22 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
         },
     },
     "computer.idle": {
+    "security.sandbox_validate": {
+        "params": {
+            "type": "object",
+            "required": ["space_id", "op", "payload"],
+            "properties": {
+                "space_id": {"type": "string", "minLength": 1, "maxLength": 128},
+                "op": {"type": "string", "minLength": 1, "maxLength": 64},
+                "payload": {"type": "object"},
+            },
+            "additionalProperties": False,
+        },
+        "result": {
+            "required": ["outcome"],
+            "properties": {"outcome": {"type": "object"}},
+    },
+    "security.tool_policy": {
         "params": {
             "type": "object",
             "required": ["space_id", "op", "payload"],
@@ -248,6 +264,8 @@ REQUEST_ENVELOPE_SCHEMA: dict[str, Any] = {
         "timestamp_ms": {"type": "integer", "minimum": 0},
         "nonce": {"type": "string", "minLength": 16, "maxLength": 128},
         # Space layer: signed; computer.recovery/idle require envelope==params space.
+        # Space layer: signed; computer.recovery and security.* require
+        # envelope==params space.
         "space_id": {"type": "string", "minLength": 1, "maxLength": 128},
     },
     "additionalProperties": False,
