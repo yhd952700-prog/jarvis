@@ -393,8 +393,12 @@ def legacy_console_observation(app: FastAPI) -> dict:
     """console 退役观察核销读数（步2 删除门唯一读法）。
 
     ``prefix_hits`` = ``/console/*`` 旧前缀命中；``root_fallback_hits``
-    = 根路径实际由旧 console 资产供数的次数。删除门 = 两者双归零
-    （观察期全程）或 Hughes 裁定不等归零；只看前缀会漏根回落。
+    = 根路径实际由旧 console 资产供数的次数（含回滚模式深链外壳）。
+    删除门 = 两者双归零（观察期全程）或 Hughes 裁定不等归零；只看
+    前缀会漏根回落。``configured_entry`` 是挂载时
+    ``JARVIS_DEFAULT_ENTRY`` 的配置意图，``default_entry`` 是实际生效
+    入口（包缺失回落时两者不同）；步2 的回滚开关使用面清零看前者，
+    只看后者会把「配了 console 但包缺失」误读成无人使用回滚开关。
     """
     state = getattr(app, "state", None)
     return {
@@ -403,6 +407,9 @@ def legacy_console_observation(app: FastAPI) -> dict:
             getattr(state, "legacy_console_root_hits", 0) or 0
         ),
         "default_entry": getattr(state, "default_entry", None),
+        "configured_entry": getattr(
+            state, "configured_default_entry", None
+        ),
     }
 
 
@@ -588,6 +595,22 @@ def mount_console(
         _mark_first_screen(request)
         return _apply_cache_control(response, cache_path)
 
+    def _count_root_console_hit() -> None:
+        """根路径旧 console 供数计数（退役步2 观察，唯一计数点）。
+
+        与 ``/console/*`` 前缀分开计数，否则删除门「观察归零」会漏掉
+        根回落这条仍在供数的旧路径；进程内只警告一次。
+        """
+        root_hits = (
+            int(getattr(app.state, "legacy_console_root_hits", 0) or 0) + 1
+        )
+        app.state.legacy_console_root_hits = root_hits
+        if root_hits == 1:
+            logger.warning(
+                "根路径回落旧 console 资产（退役观察计数开始）；"
+                "ui2 是唯一前端权威"
+            )
+
     async def console_fallback(request: Request, exc: StarletteHTTPException):
         """仅接管"浏览器导航的 404"；其余返回 ``None`` 交给下一个处理器。
 
@@ -657,24 +680,7 @@ def mount_console(
             served = await _try_serve(static, rel, request, path)
             if served is not None:
                 if _name == "console":
-                    # 根路径旧资产回落同样是旧包真实使用：与 /console/*
-                    # 前缀分开计数，否则删除门「观察归零」会漏掉根回落
-                    # 这条仍在供数的旧路径（退役步2 核销）。
-                    root_hits = (
-                        int(
-                            getattr(
-                                app.state, "legacy_console_root_hits", 0
-                            )
-                            or 0
-                        )
-                        + 1
-                    )
-                    app.state.legacy_console_root_hits = root_hits
-                    if root_hits == 1:
-                        logger.warning(
-                            "根路径回落旧 console 资产（退役观察计数开始）；"
-                            "ui2 是唯一前端权威"
-                        )
+                    _count_root_console_hit()
                 return served
         # A missing static asset is NOT a client-side route. Returning the
         # shell here is what turned "build output incomplete" into a白屏
@@ -686,9 +692,14 @@ def mount_console(
         # 保证升级后拿到的是新的资产引用清单。
         if root_candidates[0][0] == "ui2":
             return _serve_ui2_shell(request)
-        return await _try_serve(
+        # 回滚模式（或 ui2 缺失回落）深链外壳同样是旧包在根路径供数：
+        # 此前这条路径不计数，观察双归零会漏掉深链流量（退役步2）。
+        served = await _try_serve(
             root_candidates[0][1], "index.html", request, "index.html"
         )
+        if served is not None:
+            _count_root_console_hit()
+        return served
 
     # 链住原有处理器：真实网关这里是 main.py 的结构化／脱敏处理器，裸 FastAPI
     # 这里是框架默认处理器。只“问一句”而不替换，脱敏与 JSON 形状因此完全不变。
@@ -710,24 +721,30 @@ def mount_console(
 
     app.add_exception_handler(StarletteHTTPException, console_http_error_handler)
 
+    # 退役观察计数核销面（步2）：两计数进程内单调递增，删除门以
+    # legacy_console_observation() 双归零为准。双包都缺失时也必须
+    # 初始化——否则「未挂载观察」与「观察归零」读数无从区分，
+    # /console/* 命中诚实 404 的计数也无处落。configured_entry 记录
+    # 配置意图，default_entry 记录实际生效入口（无候选时为 None）。
+    app.state.legacy_console_hits = int(
+        getattr(app.state, "legacy_console_hits", 0) or 0
+    )
+    app.state.legacy_console_root_hits = int(
+        getattr(app.state, "legacy_console_root_hits", 0) or 0
+    )
+    app.state.configured_default_entry = entry
+    app.state.default_entry = (
+        root_candidates[0][0] if root_candidates else None
+    )
+    app.state.console_dist = str(resolved) if resolved is not None else None
+    app.state.ui2_dir = (
+        str(ui2_resolved) if ui2_resolved is not None else None
+    )
     if root_candidates:
         app.state.console_fallback = console_fallback
         app.state.console_static_warm_thread = _warm_static_in_thread()
         # 诊断面：实际生效的默认入口与两套目录（回落时与配置意图不同，
         # 排障时以这里为准，不靠猜环境变量）。
-        # 退役观察计数核销面（步2）：两计数进程内单调递增，删除门
-        # 以 legacy_console_observation() 双归零为准。
-        app.state.legacy_console_hits = int(
-            getattr(app.state, "legacy_console_hits", 0) or 0
-        )
-        app.state.legacy_console_root_hits = int(
-            getattr(app.state, "legacy_console_root_hits", 0) or 0
-        )
-        app.state.default_entry = root_candidates[0][0]
-        app.state.console_dist = str(resolved) if resolved is not None else None
-        app.state.ui2_dir = (
-            str(ui2_resolved) if ui2_resolved is not None else None
-        )
         logger.info(
             "default entry %s installed (root from %s, legacy console at "
             "/console/ from %s)",
