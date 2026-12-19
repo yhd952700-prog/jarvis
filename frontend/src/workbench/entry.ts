@@ -18,6 +18,7 @@ import { mountOrgStageIsland } from "./org-stage-island";
 import { renderCardIsland } from "./cards-island";
 import { mountModalIsland, mountSpaceMenu, mountInlineConfirm,
   mountGlobalSearch } from "./modal-island";
+import { mountBotMenu, mountAppsPop } from "./menus-island";
 (window as any).JarvisIslandsBoot = {
   mountIslands, mountCreateIsland, renderTaskIsland,
   createLiveUpdates, mountLiveUpdates, mountRoomIsland, mountComputerIsland,
@@ -27,4 +28,5 @@ import { mountModalIsland, mountSpaceMenu, mountInlineConfirm,
   mountSessionIsland, mountNotifyIsland, mountMobileIsland,
   mountSettingsIsland, mountOrgStageIsland, renderCardIsland,
   mountModalIsland, mountSpaceMenu, mountInlineConfirm, mountGlobalSearch,
+  mountBotMenu, mountAppsPop,
 };

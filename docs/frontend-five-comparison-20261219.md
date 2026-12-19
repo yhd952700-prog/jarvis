@@ -604,3 +604,53 @@ Living = org-stage island DOM/CSS 吉祥物 13 状态、少量成员。
 不增（56/51/50/15 基线口径不变）；frontend 依赖零新增，
 package.json 不动，SBOM/NOTICE 无新增义务。双引擎/Space 后加
 口径不变：候选触发时均接既有 adapter/event 单通道，不另建状态。
+## 第六批片A bot 上下文菜单 + jcAppsPop（fe6/menus-20261219，基线 6e64d032）
+
+唯一权威：frontend/src/workbench/menus-island.tsx 结构化渲染
+bot 右键/长按上下文菜单（置顶/取消置顶、移至空间子菜单含
+暂不归属/当前空间勾选/无空间禁用态、标未读/已读、新窗口打开、
+复制对话 ID、从侧边栏隐藏、删除）与底部连接应用/工具/技能
+弹层（jcAppsPop）。宿主只组结构化快照（pinned/unread/
+companyId/spaces）与转发意图：移至空间经 JarvisAdapter.
+updateEmployee 单接缝真接后端、删除经 deleteEmp 既有确认流、
+复制经 JarvisClean.copyText、置顶/未读/隐藏为本机偏好
+jarvis-bot-prefs-v1（口径不变）；状态权威仍 adapter/store，
+live-updates 单事件层不变，showMove/typeahead 仅瞬态视图态。
+键盘 ArrowUp/Down/Home/End/Escape/Tab 与打字跳转在 island
+React onKeyDown 内，typeahead 逻辑仍 JarvisClean.ui 单工具
+（OpenMausBot 移植）经 bridge 传入，不复制实现。删旧：菜单
+HTML 字符串拼装与 innerHTML 注入两处、data-a/data-move/
+data-apps-pop 分发、桌面 apps-grid 的 data-act 触发（改
+appsGridBtn + JarvisClean.onClick 单通道，手机 .apps-grid
+仍 mobile island onApps 同入口）、菜单重复 document keydown
+监听、.jc-menu/.apps-pop 的 display:none+.on 显隐切换（改为
+打开时挂载/关闭时卸载，jcClosePops/Escape 经 jcCloseAppsPop
+统一卸载）。工作台外观保护：jc-menu/apps-pop 既有 CSS 与
+三区/左栏一行/底部连接应用工具技能/手机 Companion/吉祥物
+家族不变；Space 后加（移至空间为既有功能保留，不扩 Space
+工作）；双引擎口径不变（React islands 唯一组件权威、
+Vite/Node 唯一构建权威，sidecar 不另建渲染/状态通道）；
+全球候选无真替换面，零装包。
+
+| 指标 | 基线 6e64d032 | 本片 | 说明 |
+|---|---|---|---|
+| 作者源字节 | 863,741 | 861,723 | -2,018（口径：ui2-clean/index.html 剥 bundle 区） |
+| innerHTML（作者源） | 42 | 40 | 菜单/apps 弹层两处整删 |
+| data-act（作者源） | 34 | 33 | apps-grid 触发改单通道 |
+| addEventListener（作者源） | 41 | 40 | 菜单重复 keydown 监听整删 |
+| !important（作者源） | 15 | 15 | 未增 |
+| islands dangerouslySetInnerHTML | 0 | 0 | menus island 同守 |
+| bundle 区 / 全文（字节） | 341,604 / 1,205,399 | 344,310 / 1,206,087 | +menus island |
+| 双入口 md5 | 169270fc | d5c4f032 | ui2-clean 与 ui2-workbench 相等 |
+| frontend/src/workbench 文件 | 23 | 24 | +menus-island.tsx |
+
+验证：npm ci 后 canonical build:islands + typecheck 干净、
+sync 双入口 md5 相等、契约直跑 test_frontend_five_islands
+20/20（含新增 menus 片断言）；Playwright 桌面1440/手机390
+各 9 张零 pageerror（空态→创建→右键菜单全项→移至子菜单→
+键盘 Escape 关闭→置顶/取消→未读/已读→删除确认取消→apps
+弹层→工具页→外部点击关闭→旧状态重载），截图
+shots-frontend-five6-20261219/verify_menus.py。未动固定名/
+staging/releases/latest，未正式发布，enterprise/ee 未碰。
+剩余作者面：walkfix 增强器、mention/attach 等 innerHTML、
+console 步1/3-6/8 治理串行。

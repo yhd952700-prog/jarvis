@@ -24,7 +24,7 @@ def test_workbench_sources_exist():
                  "skills-island.tsx", "apps-island.tsx",
                  "session-island.tsx", "notify-island.tsx", "mobile-island.tsx",
                  "settings-island.tsx", "org-stage-island.tsx",
-                 "cards-island.tsx", "modal-island.tsx",
+                 "cards-island.tsx", "modal-island.tsx", "menus-island.tsx",
                  "live-updates.ts", "markdown-stream-blocks.ts",
                  "transcript-follow.ts", "entry.ts"):
         assert (ROOT / "frontend/src/workbench" / name).is_file(), name
@@ -46,7 +46,8 @@ def test_no_patch_overlap_in_replaced_modules():
                      "apps-island.tsx", "session-island.tsx",
                      "notify-island.tsx", "mobile-island.tsx",
                      "settings-island.tsx", "org-stage-island.tsx",
-                     "cards-island.tsx", "modal-island.tsx", "live-updates.ts", "entry.ts")
+                     "cards-island.tsx", "modal-island.tsx",
+                     "menus-island.tsx", "live-updates.ts", "entry.ts")
     )
     # Structured snapshots only: no HTML-string channel, no local style block.
     assert "dangerouslySetInnerHTML" not in workbench
@@ -78,6 +79,7 @@ def test_no_patch_overlap_in_replaced_modules():
         "workbench/islands.tsx",
         "workbench/live-updates.ts",
         "workbench/markdown-stream-blocks.ts",
+        "workbench/menus-island.tsx",
         "workbench/mobile-island.tsx",
         "workbench/modal-island.tsx",
         "workbench/model-usage-island.tsx",
@@ -518,4 +520,45 @@ def test_modal_island_fifth_batch():
     assert author.count("innerHTML") <= 42
     assert author.count("data-act") <= 36
     assert author.count("addEventListener") <= 41
+    assert author.count("!important") <= 15
+
+
+def test_menus_island_sixth_batch():
+    """Batch 6A: bot context menu + jcAppsPop are one structured
+    menus island; old HTML-string menu rendering, data-a/data-move/
+    data-apps-pop dispatch, the jcAppsPop data-act trigger and the
+    duplicate menu keydown listener are deleted. State stays
+    adapter/store, actions return through the existing single
+    adapter channel, typeahead stays the single JarvisClean.ui
+    utility passed through the bridge."""
+    src = (ROOT / "frontend/src/workbench/menus-island.tsx").read_text(
+        encoding="utf-8")
+    for term in ("mountBotMenu", "mountAppsPop", "取消置顶", "移至",
+                 "暂不归属空间", "还没有空间，先建空间", "标为未读",
+                 "新窗口打开", "复制对话 ID", "从侧边栏隐藏",
+                 "连接应用", "工具", "技能"):
+        assert term in src, term
+    for term in ("dangerouslySetInnerHTML", "<style", "localStorage",
+                 "sessionStorage", "console.", "fetch(",
+                 "new EventSource", "data-act"):
+        assert term not in src, term
+    author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
+        HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
+    for term in ("data-a=\"", "data-move", "data-apps-pop",
+                 'data-act="jcAppsPop"',
+                 'menu.classList.contains("on")',
+                 'pop.classList.contains("on")'):
+        assert term not in author, term
+    for term in ("mountBotMenu", "mountAppsPop", "jcCloseAppsPop",
+                 "appsGridBtn", "jcBotPrefs", "jcClearUnread",
+                 "jcUnhideAll", "updateEmployee", "deleteEmp",
+                 "JarvisClean.ui.typeaheadText",
+                 "JarvisClean.ui.typeaheadMatch",
+                 "JarvisClean.ui.isTypeaheadKey",
+                 'register("botmenu"'):
+        assert term in author, term
+    # Counts only fall against the batch-5 merged baseline.
+    assert author.count("innerHTML") <= 40
+    assert author.count("data-act") <= 33
+    assert author.count("addEventListener") <= 40
     assert author.count("!important") <= 15
