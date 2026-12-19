@@ -43,7 +43,7 @@ def test_no_patch_overlap_in_replaced_modules():
                      "files-island.tsx", "skills-island.tsx",
                      "apps-island.tsx", "session-island.tsx",
                      "notify-island.tsx", "mobile-island.tsx",
-                     "live-updates.ts", "entry.ts")
+                     "org-stage-island.tsx", "live-updates.ts", "entry.ts")
     )
     # Structured snapshots only: no HTML-string channel, no local style block.
     assert "dangerouslySetInnerHTML" not in workbench
@@ -77,6 +77,7 @@ def test_no_patch_overlap_in_replaced_modules():
         "workbench/mobile-island.tsx",
         "workbench/model-usage-island.tsx",
         "workbench/notify-island.tsx",
+        "workbench/org-stage-island.tsx",
         "workbench/profile-island.tsx",
         "workbench/room-island.tsx",
         "workbench/session-island.tsx",
@@ -292,3 +293,40 @@ def test_sessions_notify_mobile_islands_third_batch():
                  "连接模型", "设置"):
         assert term in mobile, term
     assert "phHead" in HTML and "phFoot" in HTML and "phMenu" in HTML
+
+
+def test_org_stage_island_fourth_batch():
+    """片B: org/Living stage/nav/space-list/vault-entry island."""
+    src = (ROOT / "frontend/src/workbench/org-stage-island.tsx").read_text(encoding="utf-8")
+    # Upstream attribution + licences (Paperclip MIT algorithm reuse,
+    # OpenMausBot Apache-2.0 room shape, enterprise/ not read).
+    assert "Paperclip" in src and "MIT" in src and "76e93e69" in src
+    assert "OpenMausBot" in src and "Apache-2.0" in src
+    assert "dangerouslySetInnerHTML" not in src and "<style" not in src
+    assert "localStorage" not in src and "fetch(" not in src
+    assert "new EventSource" not in src and "setInterval(" not in src
+    # Old HTML-string renderers / dead toggle deleted, no revival.
+    author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
+        HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
+    for term in ("function companyHTML", "function stageHTML",
+                 "function nodeHTML", "function navHTML",
+                 "function entryHTML", "function compToggleHTML",
+                 "function avHTML", "function stateBadgeHTML",
+                 "function avatarIMG", "function memberFace",
+                 "function layoutCollab", "jcToggleCompPanel",
+                 "comp-toggle", 'data-act="backFromSpace"',
+                 'data-act="addCoTask"', 'data-act="sendCoMsg"',
+                 'data-act="openCompany"', "onchange=\"toggleCoTask",
+                 'sendCoMsg()'):
+        assert term not in author, term
+    # Island wired through the single bridge; Paperclip layout reused.
+    for term in ("mountOrgStageIsland", "orgStageBoot", "renderNav",
+                 "renderOrg", "PaperclipOrgLayout.layoutOrganization",
+                 "companySnapshot", "vaultSnapshot", "__jcVaultAct",
+                 "listVaultEntries", "vaultStatus"):
+        assert term in HTML, term
+    # Menu four items + Living stage morphology kept in island.
+    for term in ("工作", "组织架构", "连接模型", "设置",
+                 "ls-actor", "ls-stage", "org-canvas", "sp-member",
+                 "vault-import-space"):
+        assert term in src, term

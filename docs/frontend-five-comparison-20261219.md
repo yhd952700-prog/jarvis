@@ -309,3 +309,58 @@ sidecar 是运行时引擎，不另建前端状态/第二通知通道/第二渲�
 exportChat/loadHistoryBySession/renameChatSession/deleteChatSession、
 listNotifications/ack/ack-all/delete）。sidecar 若承载会话/通知运行时，
 须在 adapter 之后供数，前端契约不变。
+
+## 第四批片B（组织架构/Living 舞台/导航/空间/保险库条目，基线 8ddaf0ed）
+
+处置更新：组织图「Paperclip 算法已移植、渲染字符串」→org-stage
+island 完整替换渲染（Paperclip org-chart layout.ts 已移植算法
+76e93e69 MIT 复用，宿主只算布局快照）；Living 舞台/空间页
+→island（OpenMausBot room/GroupView a6a2b8b4 Apache-2.0 形态，
+enterprise/ 未读，协作靠拢数学移入 island useEffect）；导航菜单
+四项/空间列表/空间卡页→island；保险库条目列表（entryHTML/html）
+→island（adapter vault 单通道不变，弹窗表单保留 data-vault-act
+单分发、列表意图走 bridge）。外观保三区/左栏一行/菜单四项/
+吉祥物家族；Space 后加口径：不扩 Space 工作，既有 Space 门
+（成员归属/own 徽标/导入归属选择）原样保留不回退。
+
+| 指标 | 基线 | 本批 | 说明 |
+|---|---|---|---|
+| 作者源字节 | 925,552 | 916,448 | -9,104；全文 1,195,719（bundle 266,606 注入） |
+| innerHTML（作者源） | 72 | 59 | -13（org/nav/company/space/vault/phOrg 复制全删） |
+| data-act（作者源） | 114 | 99 | -15（pick/show/openCompany/back/add/send/compToggle） |
+| addEventListener（作者源） | 53 | 51 | -2（保险库 document change/input 删，island onChange） |
+| style 块 / !important | 1 / 44 | 1 / 44 | 未新增（!important 归 cards-css 片）；island 组件内 style 块 0、dangerouslySetInnerHTML 0 |
+| frontend/src/workbench 文件 | 19 | 20 | +org-stage-island.tsx |
+
+删旧清单：companyHTML/stageHTML/nodeHTML/navHTML/entryHTML/
+compToggleHTML/avHTML/stateBadgeHTML/avatarIMG/memberFace/
+layoutCollab/visInput/jcToggleCompPanel + .comp-toggle 死 CSS、
+renderPhone phOrgWrap innerHTML 复制、空间任务 onchange/空间聊天
+onkeydown 内联、保险库 document change/input 监听与列表
+data-vault-act 分支（弹窗 cancel/save/gen/use-send/del-confirm
+保留单分发）。唯一权威：org/nav/space/company-stage/vault-entry
+渲染 = org-stage island；业务状态仍 adapter/store（companies
+本地协作数据如实标注、vault st/adapter 单通道）；事件仍
+live-updates 单层（Living avatarStream + subscribeRefresh 不变）。
+保留项：PaperclipOrgLayout/JarvisFormat 宿主算法（已移植真源）；
+ownPickHTML/ownBadgeHTML 供弹窗/设置未替换面（列表面改结构化
+快照）；建空间/保险库弹窗表单字符串（弹窗面另批）；jcSpaceMenu
+空间选择菜单（左栏一行入口，另批）。
+验证：npm ci + build:islands canonical（vite 266,606B 注入）、
+typecheck 干净、sync 双入口 md5 35044abd 相等；pytest islands+
+paperclip+preview+vault 契约 29 过（sup esc/comp-close 两项基线
+即败，非本批）；Playwright 桌面1440/手机390 空态→创建→菜单
+四项→组织图→建空间→Living 舞台→派活→空间聊天→空间卡页→
+保险库添加条目→旧状态重载，零 pageerror，截图
+shots-fe4-org-stage/（verify_org_stage.py）。
+双引擎口径（Hughes 2026-12-19「要带双引擎」）：Node sidecar 为
+运行时引擎，前端不另建状态/第二渲染/第二通知通道、不双写。
+本片 sidecar 契约点登记（不新增通道）：① 渲染唯一权威 React
+org-stage island（结构化快照+bridge 意图）；② 业务状态唯一
+adapter/store；③ 事件唯一 live-updates/avatarStream 既有订阅；
+④ 数据唯一既有 adapter 通道（listCompanies/createCompany、
+vaultStatus/listVaultEntries/createVaultEntry/updateVaultEntry/
+deleteVaultEntry/vaultUnlock/vaultLock/vaultExportMasked/
+importVaultEntries/requestVaultUse/generateVaultPassword）。
+sidecar 若承载 org/space/vault 运行时，须在 adapter 之后供数，
+前端契约不变。Space 隔离后加，既有门不回退。
