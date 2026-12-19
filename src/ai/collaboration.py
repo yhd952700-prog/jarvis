@@ -13,12 +13,10 @@ Layering (existing -> new):
       L-- AgentPool    (fan-out across emp)  src/ai/employee.py
       L-- MultiAgentTeam (NEW: roles + message bus + hierarchy + pipeline)
 
-Where the existing ``Employee``/``AgentPool`` model a single manager pushing
-tasks down to homogeneous workers (fan-out/fan-in), this module models
-*peer* collaboration: role-specialized agents that route addressed messages to
-one another, delegate down a hierarchy, report results back, and hand data
-down a sequential pipeline (MASTER-SPEC scenario §228: Manager -> Researchers
--> Analyst -> QA).
+派活登记唯一面 = src.ai.delegation_registry（序6 定版）：delegate_async /
+approve_and_run 执行前先登记，跨 Space/环/超深 fail-closed 拒绝且不执行；
+未用派活面（sync delegate/pipeline/research/discuss/broadcast）已于
+2026-12-19 五家融合第五批删除，编排唯一权威为 TeamOrchestrator。
 """
 
 from typing import Dict, List, Any, Optional
@@ -35,7 +33,7 @@ from .providers import (
     BaseProvider,
     get_provider,
 )
-from .observability import observe, get_logger
+from .observability import get_logger
 from .audit import audited
 
 # 异步派活默认超时（7-3 §4.1：与网关生成超时同一口径，默认 120 秒）。
@@ -321,42 +319,21 @@ class MultiAgentTeam:
                 return agent_id
         return None
 
-    @observe("MultiAgentTeam.delegate")
-    def delegate(self, manager_id: str, role: Role, task: str, **kwargs) -> Dict[str, Any]:
-        """Manager delegates a task to the first available ``role`` agent.
+    def _register_delegation(self, manager_id: str, target: str, task: str,
+                             correlation_id: str, space_id: str = "",
+                             child_space_id: Optional[str] = None):
+        """执行前登记委派唯一面；拒绝抛 DelegationRejected（不执行）。"""
+        from .delegation_registry import REGISTRY, current_chain
 
-        Routes a DELEGATE message through the bus; the worker receives it from
-        its mailbox, executes (a real provider call), and sends a REPORT back
-        to the manager. The report remains in the manager's mailbox.
-        """
-        manager = self.members.get(manager_id)
-        if manager is None:
-            return {"status": "failed", "error": f"unknown manager {manager_id}"}
-
-        target = self._first_available(role)
-        if target is None:
-            return {"status": "failed", "error": f"no available {role.value} agent"}
-
-        msg_id = manager.send(target, MessageKind.DELEGATE, {"task": task})
-
-        worker = self.members[target]
-        received = worker.receive()
-        if not received:
-            return {"status": "failed", "error": f"delegate message lost for {target}"}
-
-        # The task actually travels in the DELEGATE message payload.
-        _avatar_collaboration(True, manager_id, target, step=task[:120])
-        try:
-            result = worker.agent.execute(
-                received[0].payload.get("task", task), **kwargs)
-        finally:
-            _avatar_collaboration(False, manager_id, target)
-        result["delegated_by"] = manager_id
-        result["role"] = role.value
-
-        worker.send(manager_id, MessageKind.REPORT,
-                    {"task": task, "result": result}, in_reply_to=msg_id)
-        return result
+        return REGISTRY.register(
+            parent_agent_id=manager_id,
+            child_agent_id=target,
+            space_id=space_id or "",
+            child_space_id=child_space_id,
+            goal=task,
+            task_id=correlation_id,
+            chain=current_chain(),
+        )
 
     def delegate_async(self, manager_id: str, role: Role, task: str,
                        plan_id: str = "",
@@ -364,6 +341,8 @@ class MultiAgentTeam:
                        timeout: float = DEFAULT_DELEGATE_TIMEOUT_SECONDS,
                        approval_required: bool = False,
                        danger_kind: str = "",
+                       space_id: str = "",
+                       child_space_id: Optional[str] = None,
                        **kwargs) -> Dict[str, Any]:
         """异步派活（7-3 Step 2）：派发即返回任务 id，不当场等结果。
 
@@ -408,6 +387,8 @@ class MultiAgentTeam:
                     "timeout": timeout,
                     "step_total": max(1, step_total),
                     "danger_kind": danger_kind,
+                    "space_id": space_id or "",
+                    "child_space_id": child_space_id or "",
                 },
             )
             task_id = record["task_id"]
@@ -429,6 +410,17 @@ class MultiAgentTeam:
                 "agent_id": target,
                 "danger_kind": danger_kind,
             }
+
+        # 登记唯一面（跨 Space/环/超深拒绝即不执行、不标忙、不建任务）。
+        from .delegation_registry import DelegationRejected
+
+        try:
+            delegation = self._register_delegation(
+                manager_id, target, task, correlation_id,
+                space_id=space_id, child_space_id=child_space_id)
+        except DelegationRejected as exc:
+            return {"status": "failed", "error": str(exc),
+                    "role": role.value, "agent_id": target}
 
         # 派发瞬间即标忙：异步线程还没跑到 execute() 之前，第二通派活
         # 不能再挑到同一个人（409 语义，不并行抢占）。
@@ -465,6 +457,8 @@ class MultiAgentTeam:
                 "correlation_id": correlation_id,
                 "timeout": timeout,
                 "kwargs": kwargs,
+                "delegation_id": delegation.delegation_id,
+                "chain": delegation.chain,
             },
         )
         thread.start()
@@ -474,6 +468,7 @@ class MultiAgentTeam:
             "correlation_id": correlation_id,
             "role": role.value,
             "agent_id": target,
+            "delegation_id": delegation.delegation_id,
         }
 
     def approve_and_run(self, task_id: str) -> Dict[str, Any]:
@@ -506,6 +501,18 @@ class MultiAgentTeam:
         target = self._first_available(role)
         if target is None:
             return {"status": "failed", "error": f"no available {role.value} agent"}
+        # 登记唯一面：拒绝则任务留在待批、不执行（fail-closed）。
+        from .delegation_registry import DelegationRejected
+
+        try:
+            delegation = self._register_delegation(
+                manager_id, target, str(record["title"]),
+                str(record.get("correlation_id") or task_id),
+                space_id=str(meta.get("space_id") or ""),
+                child_space_id=str(meta.get("child_space_id") or "") or None)
+        except DelegationRejected as exc:
+            return {"status": "failed", "error": str(exc),
+                    "role": role.value, "agent_id": target}
         self.members[target].agent.status = AgentStatus.RUNNING
         _avatar_event(target, "approval.granted",
                       source="collaboration.approve_and_run")
@@ -534,6 +541,8 @@ class MultiAgentTeam:
                 "correlation_id": correlation_id,
                 "timeout": timeout,
                 "kwargs": {},
+                "delegation_id": delegation.delegation_id,
+                "chain": delegation.chain,
             },
         )
         thread.start()
@@ -543,20 +552,39 @@ class MultiAgentTeam:
             "correlation_id": correlation_id,
             "role": role.value,
             "agent_id": target,
+            "delegation_id": delegation.delegation_id,
         }
 
     def _run_delegated(self, *, task_id: str, manager_id: str, target: str,
                        role: Role, task: str, msg_id: str, correlation_id: str,
-                       timeout: float, kwargs: Dict[str, Any]) -> None:
+                       timeout: float, kwargs: Dict[str, Any],
+                       delegation_id: str = "", chain: Any = ()) -> None:
+        from .delegation_registry import REGISTRY, run_with_chain
+
         _avatar_collaboration(True, manager_id, target,
                               task_id=task_id, step=task[:120])
+        status = "completed"
         try:
-            self._run_delegated_inner(
-                task_id=task_id, manager_id=manager_id, target=target,
-                role=role, task=task, msg_id=msg_id,
-                correlation_id=correlation_id, timeout=timeout,
-                kwargs=kwargs)
+            run_with_chain(
+                tuple(chain or ()),
+                lambda: self._run_delegated_inner(
+                    task_id=task_id, manager_id=manager_id, target=target,
+                    role=role, task=task, msg_id=msg_id,
+                    correlation_id=correlation_id, timeout=timeout,
+                    kwargs=kwargs))
+            if self.team_store is not None and task_id:
+                try:
+                    record = self.team_store.get_task(task_id)
+                    if str(record.get("status")) in ("failed", "cancelled", "rejected"):
+                        status = "cancelled" if record.get("status") == "cancelled" else "failed"
+                except Exception:  # noqa: BLE001 - 登记终态不拖垮业务
+                    pass
+        except BaseException:
+            status = "failed"
+            raise
         finally:
+            if delegation_id:
+                REGISTRY.finish(delegation_id, status=status)
             _avatar_collaboration(False, manager_id, target,
                                   task_id=task_id)
 
@@ -803,77 +831,3 @@ class MultiAgentTeam:
             return store.get_task(task_id)
         except KeyError:
             return None
-
-    @observe("MultiAgentTeam.pipeline")
-    def pipeline(self, stages: List[Role], seed: str, **kwargs) -> Dict[str, Any]:
-        """Run a sequential pipeline: each stage's output feeds the next.
-
-        Each stage picks the first available agent of that role and hands its
-        output to the following stage. Returns per-stage results and the final
-        output.
-        """
-        current = seed
-        stage_results: List[Dict[str, Any]] = []
-
-        for role in stages:
-            target = self._first_available(role)
-            if target is None:
-                return {
-                    "status": "failed",
-                    "error": f"no available {role.value} agent",
-                    "stages": stage_results,
-                }
-            worker = self.members[target]
-            result = worker.agent.execute(current, **kwargs)
-            stage_results.append({
-                "role": role.value,
-                "agent_id": target,
-                "status": result.get("status"),
-                "result": result.get("result"),
-            })
-            if result.get("status") != "completed":
-                return {
-                    "status": "failed",
-                    "error": f"stage {role.value} failed",
-                    "stages": stage_results,
-                }
-            current = result.get("result", "")
-
-        return {"status": "completed", "stages": stage_results, "final": current}
-
-    def research(self, query: str, **kwargs) -> Dict[str, Any]:
-        """查资料员执行链路（A3r §3）：检索 → 核实检查点 → 结构化回答。
-
-        直接走 :func:`src.ai.web_research.answer_with_verification`：
-        有来源才说，没来源标“没来源”，查不到老实说查不到。返回里带
-        ``researcher``（队里有 researcher 成员时记它的 id，否则为空），
-        供调用方归因；回答本身不经过模型补写。
-        """
-        from .web_research import answer_with_verification
-
-        answer = answer_with_verification(query, **kwargs)
-        researchers = self.member_ids(Role.RESEARCHER)
-        answer["researcher"] = researchers[0] if researchers else ""
-        return answer
-
-    def discuss(self, statements: List[Dict[str, Any]]) -> Dict[str, Any]:
-        """群聊讨论汇总（A3r §6）：Bot 们互相反驳，最后贾维斯汇总。
-
-        ``statements`` 是各 Bot 的说法（``{bot, claim, subject?, value?,
-        sources?}``）；汇总只认真实冲突（见
-        :func:`src.ai.reasoned_reply.summarize_group_discussion`），
-        没有真实冲突就不反驳、不演假辩论。
-        """
-        from .reasoned_reply import summarize_group_discussion
-
-        summary = summarize_group_discussion(statements)
-        summary["team"] = self.name
-        return summary
-
-    @observe("MultiAgentTeam.broadcast")
-    def broadcast(self, sender_id: str, kind: MessageKind, payload: Dict[str, Any]) -> str:
-        """Broadcast a message to every member from ``sender_id``."""
-        sender = self.members.get(sender_id)
-        if sender is None:
-            return ""
-        return sender.send("*", kind, payload)
