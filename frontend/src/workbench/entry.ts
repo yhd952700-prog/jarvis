@@ -7,8 +7,12 @@ import { mountComputerIsland } from "./computer-island";
 import { mountConnectIsland } from "./connect-island";
 import { mountUsageIsland, mountApprovalTierIsland } from "./model-usage-island";
 import { mountProfileIsland } from "./profile-island";
+import { mountSessionIsland } from "./session-island";
+import { mountNotifyIsland } from "./notify-island";
+import { mountMobileIsland } from "./mobile-island";
 (window as any).JarvisIslandsBoot = {
   mountIslands, mountCreateIsland, renderTaskIsland,
   createLiveUpdates, mountLiveUpdates, mountRoomIsland, mountComputerIsland,
   mountConnectIsland, mountUsageIsland, mountApprovalTierIsland, mountProfileIsland,
+  mountSessionIsland, mountNotifyIsland, mountMobileIsland,
 };
