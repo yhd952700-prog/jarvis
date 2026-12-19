@@ -250,3 +250,81 @@ git grep -I -n resolve_bot_space HEAD -- src/permission_center
 - 保留串行项：治理合并后 taskiq/Casbin 复数 + oss 登记清 + 生成物重生成；
   approval-peer 合并后 PC 通用单回填（§6 清单）；Space 后加最终负测
   （第五批分片 D）覆盖回填后跨 Space 面。
+
+## 7. 第六批分片 A 复核（2026-12-19，backend-five6/verify-20261219 @723eae85）
+
+口径不变：满分成熟度、不要补丁重叠、双引擎、Space 后加；未合只登记不双改。
+
+### 7.1 祖先核（实盘）
+
+| 项 | 实测 |
+|---|---|
+| 本分支基线 | `723eae85`（backend-five5 语义合并入 integration） |
+| 现 integration | `f432f7c1`（723 之上 +2：`9f9f0f7b` OTel 唯一权威、`f432f7c1` Pydantic AI 转正；全局线） |
+| approval-peer `5096a395` | 对 723 与 f432 均非祖先（NO/NO），未合 |
+| corefusion3/merge `682ebac8` | 对 723 与 f432 均非祖先（NO/NO），未合 |
+| governance/merge-20261219b `d28557f5` | 对 723 与 f432 均非祖先（NO/NO），未合 |
+| merge-base | governance/corefusion3 与 f432 均为 `e64fdb4b`；approval-peer 为 `351a257e`（与 §0 一致，基线年龄警告继续有效） |
+
+结论：三线仍未合，PC 回填 / taskiq 删除 / Casbin shadow 退役继续只登记、
+不双改；本片零代码改动。
+
+### 7.2 现 integration 计数（口径 A，与 §0 同口径 git grep 对象库）
+
+| 词 | 723eae85 | f432f7c1（现 integration） | governance d28557f5 | approval-peer 5096a395 |
+|---|---|---|---|---|
+| taskiq | 28 文件 / 200 行 | 28 / 200 | 16 / 27（功能面 0） | 28 / 200 |
+| casbin（全词） | 16 / 189 | 16 / 189 | — | — |
+| casbin_shadow | 9 / 72 | 9 / 72 | 2 / 3（功能面 0） | 9 / 72 |
+| JARVIS_CASBIN | 7 / 24 | 7 / 24 | 2 / 3 | 7 / 24 |
+| pc_pending | 3 / 9 | 3 / 9 | 0 / 0（基线早于聚合） | 0 / 0（同左） |
+
+与 §1 对照：taskiq 28/200、casbin_shadow 9/72、JARVIS_CASBIN 7/24 自
+08433574 至 f432 未变（五批合并未动此面）；pc_pending 2/8→3/9（聚合面
+新增 1 处引用，非回退）。723→f432 两提交未动 taskiq/Casbin/PC 面。
+
+### 7.3 oss-registry / SBOM 重生成条件核（本片不重生成，登记条件）
+
+现有脚本（723 实盘）：
+
+- `scripts/generate_sbom.py`：`--verify-only` 本片实跑 exit 0——SBOM
+  `docs/compliance/sbom-cyclonedx.json` 251 组件 = requirements pinned 200
+  + native 7 + ported upstream 36 + dual-engine 8，名称/版本精确匹配、
+  无重复；uv.lock 277 包、77 包仅在 lock（既存漂移，脚本明示不修，
+  lock resync 为单独裁定）。`--check`（字节级重生成比对）需
+  `cyclonedx_py` 模块，本机系统 python 与两 venv 均无此模块，exit 1
+  为环境缺件、非内容漂移——本片不在无工具链时手改生成物冒充重生成。
+- `scripts/build_five_upstream_compliance.py --check` exit 0
+  （FIVE-UPSTREAM-COMPLIANCE.md 与五家源包同步）。
+- `scripts/verify_oss_licenses.py`：需 dist payload 或 --env 分发集，
+  本 sparse worktree 无 payload，未跑（发布门禁面，不冒充已验）。
+
+现状登记：oss-registry.yaml（723）仍含 taskiq 主登记（:204）、
+pycasbin shadow 旧述（:398，JARVIS_CASBIN_SHADOW）、taskiq-dependencies
+登记（:1028）；723→f432 仅改 opentelemetry/pydantic-ai action 文案与
+pyproject 注释、无依赖 pin 变化，SBOM 不因此过期，无需为 f432 重生成。
+
+重生成触发条件（满足才做，单点串行）：① governance 合并入 integration
+（requirements/pyproject taskiq 与 casbin 面变化落地）；② 在合并树上
+cyclonedx_py 可用（CI Windows job 同款工具链）；③ 顺序：清 oss-registry
+残留登记（taskiq-dependencies、pycasbin 旧述）→ `generate_sbom.py`
+生成 → `--verify-only` + `--check` 双过 → build_five `--check` →
+LICENSE-INVENTORY/NOTICES 同步重生成 → 按 §7.2 口径复数 taskiq/
+casbin_shadow 功能面归零。合并前在本分支重生成只会与治理面双改冲突，
+故只登记。
+
+### 7.4 合并后串行步骤（阻塞解除序）
+
+1. governance/merge 线合入 integration（主线串行合并，本片不代合）→
+   按 §7.2 口径复数，taskiq/casbin_shadow 功能面应归零（注释/负测保留
+   明示）；不归零即查合并冲突面，不另起删除分支双改。
+2. 同一合并树单点清 oss-registry 残留 + 按 §7.3 条件重生成四件生成物
+   并 verify 双过，计数前后入登记表。
+3. approval-peer/corefusion3 合入后，按 §6 清单 P1-P2+B1-B6+N1-N6 串行
+   做 PC 通用单 Space 回填；聚合判定不改；回填后跑跨 Space 负测
+   （§5/§6），pc_pending 复数不得回退为 0。
+4. Space 后加最终负测在 1–3 后全量跑（分片 D 面），不提前以 Space
+   适配裁剪上游核心。
+
+阻塞项（本片）：三线未合（7.1）+ cyclonedx_py 工具链缺件（7.3）；
+两者均非本片可单方解除，已登记待主线串行合并。
