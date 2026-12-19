@@ -1,86 +1,86 @@
 #!/usr/bin/env python3
-"""从 design/tokens.json 生成 tokens.css 与官网骨架的 token 块（E18）。
+"""Design Tokens 唯一权威同步（2026-12-19 视觉基线分片 B）。
 
-单一来源：design/tokens.json。生成物：
-- console-src/src/styles/tokens.css（控制台设计 token，main.tsx 已 import）
-- design/site/index.html 中 /* TOKENS:START */ … /* TOKENS:END */ 之间
+唯一权威：ui2-clean/index.html 的 :root 块（工作台现行暖纸面变量，
+docs/visual-baseline-20261219.md §4 实测 84 个）。本脚本只做一件事：
+把 :root 逐字提取生成 design/tokens.json 机器可读镜像，禁手改镜像。
+
+旧 console 世代 tokens（--jarvis-* 白底/浅灰卡/橙）不再是设计权威，
+也不再由本脚本生成：console-src/src/styles/tokens.css 与
+design/site/index.html 的旧值冻结不变（外观零变化），随旧控制台
+退役登记（docs/console-retirement-20261219.md）串行处置。
 
 用法（仓库根）：
-    python scripts/generate_design_tokens.py           # 写入生成物
+    python scripts/generate_design_tokens.py           # 重新生成镜像
     python scripts/generate_design_tokens.py --check   # 只核对，漂移 exit 1
 """
-
 from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+UI2_INDEX = REPO_ROOT / "ui2-clean" / "index.html"
 TOKENS_JSON = REPO_ROOT / "design" / "tokens.json"
-TOKENS_CSS = REPO_ROOT / "console-src" / "src" / "styles" / "tokens.css"
-SITE_HTML = REPO_ROOT / "design" / "site" / "index.html"
-START = "/* TOKENS:START */"
-END = "/* TOKENS:END */"
 
-CSS_HEADER = """/* JARVIS 设计系统 token —— 由 scripts/generate_design_tokens.py 从
-   design/tokens.json 生成（E18 单一来源），禁止手改本文件。
-   单浅色主题（2026-12-09 Wave 3 定版，唯一配色）：白底、浅灰卡、一个主色
-   （橙色强调，标志本身保持珍珠白 + 冰川蓝）、字体、间距 16px、圆角 12px。
-   经典/未来双主题覆盖层的 !important 颜色规则已合并为本套浅色；
-   两主题现为同一浅色下的两种布局，不再是深/浅切换。 */
-"""
+_VAR_RE = re.compile(r"(--[a-zA-Z0-9-]+)\s*:\s*([^;}]+);?")
 
 
-def load_tokens(path: Path = TOKENS_JSON) -> dict:
-    return json.loads(path.read_text(encoding="utf-8"))
+def extract_ui2_tokens(html: str) -> dict:
+    """提取 ui2 :root 变量（保序）；重复定义或缺失 :root 即报错。"""
+    match = re.search(r":root\{", html)
+    if not match:
+        raise ValueError("ui2-clean/index.html 缺 :root 块")
+    depth = 1
+    i = match.end()
+    while depth:
+        if html[i] == "{":
+            depth += 1
+        elif html[i] == "}":
+            depth -= 1
+        i += 1
+    tokens: dict = {}
+    for name, value in _VAR_RE.findall(html[match.end():i - 1]):
+        if name in tokens:
+            raise ValueError(f"ui2 :root 变量重复定义：{name}")
+        tokens[name] = value.strip()
+    if not tokens:
+        raise ValueError("ui2 :root 无变量")
+    return tokens
 
 
-def render_root_block(tokens: dict) -> str:
-    lines = [":root{"]
-    for name, value in tokens["color"].items():
-        lines.append(f"  --jarvis-{name}:{value};")
-    lines.append(f"  --jarvis-space:{tokens['space']};")
-    lines.append(f"  --jarvis-radius:{tokens['radius']};")
-    lines.append(f"  --jarvis-font:{tokens['font']};")
-    lines.append("}")
-    return "\n".join(lines) + "\n"
-
-
-def render_css(tokens: dict) -> str:
-    return CSS_HEADER + render_root_block(tokens)
-
-
-def render_site(html: str, tokens: dict) -> str:
-    if START not in html or END not in html:
-        raise ValueError(f"{SITE_HTML} 缺 token 标记 {START} / {END}")
-    head, rest = html.split(START, 1)
-    _, tail = rest.split(END, 1)
-    return head + START + "\n" + render_root_block(tokens) + END + tail
+def render_tokens_json(tokens: dict) -> str:
+    payload = {
+        "$comment": (
+            "生成镜像，禁手改。唯一权威是 ui2-clean/index.html 的 :root；"
+            "改变量只改 ui2，再跑 python scripts/generate_design_tokens.py "
+            "重新生成本文件（--check 守漂移）。"
+        ),
+        "$source": "ui2-clean/index.html :root",
+        "tokens": tokens,
+    }
+    return json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check", action="store_true", help="只核对生成物是否与 tokens.json 一致")
+    parser.add_argument("--check", action="store_true",
+                        help="只核对 design/tokens.json 是否与 ui2 :root 一致")
     args = parser.parse_args(argv)
-    tokens = load_tokens()
-    css = render_css(tokens)
-    site = render_site(SITE_HTML.read_text(encoding="utf-8"), tokens)
+    tokens = extract_ui2_tokens(UI2_INDEX.read_text(encoding="utf-8"))
+    rendered = render_tokens_json(tokens)
     if args.check:
-        drift = []
-        if TOKENS_CSS.read_text(encoding="utf-8") != css:
-            drift.append(str(TOKENS_CSS.relative_to(REPO_ROOT)))
-        if SITE_HTML.read_text(encoding="utf-8") != site:
-            drift.append(str(SITE_HTML.relative_to(REPO_ROOT)))
-        if drift:
-            print("token 生成物漂移（跑 generate_design_tokens.py 重新生成）:", ", ".join(drift))
+        if not TOKENS_JSON.is_file() or TOKENS_JSON.read_text(encoding="utf-8") != rendered:
+            print("token 镜像漂移（跑 generate_design_tokens.py 重新生成）: "
+                  "design/tokens.json")
             return 1
-        print("tokens 一致：tokens.css 与官网骨架均由 design/tokens.json 生成")
+        print(f"tokens 一致：design/tokens.json 镜像 ui2 :root 共 {len(tokens)} 个变量")
         return 0
-    TOKENS_CSS.write_text(css, encoding="utf-8")
-    SITE_HTML.write_text(site, encoding="utf-8")
-    print(f"已生成 {TOKENS_CSS.relative_to(REPO_ROOT)} 与 {SITE_HTML.relative_to(REPO_ROOT)} token 块")
+    TOKENS_JSON.write_text(rendered, encoding="utf-8")
+    print(f"已生成 design/tokens.json（ui2 :root {len(tokens)} 个变量镜像）")
     return 0
 
 

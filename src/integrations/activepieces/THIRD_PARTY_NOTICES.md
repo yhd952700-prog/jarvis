@@ -1,4 +1,4 @@
-# Third-party notices — Activepieces piece-http POC (P0 shard 4)
+# Third-party notices — Activepieces piece-http connector (B-20 收编 2026-12-19)
 
 This package executes, unmodified and as a subprocess, the official
 npm package below. No upstream source is copied into this repository;
@@ -22,7 +22,9 @@ from the locked `runtime/package.json` / `runtime/package-lock.json`.
   installed), Activepieces cloud, telemetry (bundle string scan found
   no telemetry/posthog/cloud-oauth2 code; subprocess env also sets
   DO_NOT_TRACK=1), and the full Activepieces server/worker sidecar
-  (needs Postgres/Redis/Docker — not present on this host).
+  (needs Postgres/Redis/Docker — not adopted; piece execution
+  goes through the JARVIS connect_apps single channel, and
+  Activepieces is not a Workflow/Tenant authority here).
 - Trademark: MIT grants no trademark rights. The Activepieces name
   is used only for source attribution, not as a Jarvis brand; no
   logo or mascot is used.

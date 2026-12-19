@@ -1,6 +1,6 @@
 """SQLite 连接面收敛（round 15）回归测试。
 
-修复前 ProviderMetricsRepository / CheckpointManager 每次调用都
+修复前 ProviderMetricsRepository 每次调用都
 ``sqlite3.connect(...)`` 即建即关。两个真实问题：
 1. ``:memory:`` 场景下每次调用拿到的是**全新空库**，``_initialize`` 建的表在
    后续调用中消失 → 功能完全失效（本文件 test_*_memory_* 复现并锁定修复）。
@@ -14,7 +14,6 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 
 from src.api.providers_metrics import ProviderMetric, ProviderMetricsRepository
-from src.workflow.checkpoint import CheckpointManager
 
 
 def _sample(provider: str = "ollama") -> ProviderMetric:
@@ -53,52 +52,7 @@ def test_metrics_repo_close_idempotent():
     repo.close()  # 必须不抛异常
 
 
-def test_checkpoint_manager_memory_roundtrip():
-    """CheckpointManager 也用单连接：:memory: 下建表/读写应在同一连接上生效。"""
-    cm = CheckpointManager(db_path=":memory:")
-    cid = cm.create_checkpoint(
-        workflow_id="wf-1",
-        workflow_state={"step": 1},
-        input_data={"x": 1},
-        output_data={"y": 2},
-    )
-    assert cm.get_checkpoint_count() == 1
-    ckpt = cm.get_checkpoint(cid)
-    assert ckpt is not None
-    assert ckpt.workflow_state == {"step": 1}
-    assert ckpt.done is False
 
-
-def test_checkpoint_manager_uses_single_connection():
-    cm = CheckpointManager(db_path=":memory:")
-    conn_id = id(cm._conn)
-    cm.create_checkpoint(
-        workflow_id="wf-1",
-        workflow_state={},
-        input_data={},
-        output_data={},
-    )
-    cm.get_checkpoint_count()
-    cm.list_checkpoints()
-    assert id(cm._conn) == conn_id
-
-
-def test_checkpoint_manager_file_roundtrip(tmp_path):
-    cm = CheckpointManager(db_path=str(tmp_path / "ckpt.db"))
-    cid = cm.create_checkpoint(
-        workflow_id="wf-x",
-        workflow_state={"a": 1},
-        input_data={"b": 2},
-        output_data={"c": 3},
-        node_id="n1",
-        description="smoke",
-    )
-    assert cm.get_checkpoint_count() == 1
-    listing = cm.list_checkpoints(workflow_id="wf-x")
-    assert len(listing) == 1
-    assert listing[0]["checkpoint_id"] == cid
-    stats = cm.get_stats()
-    assert stats["total_checkpoints"] == 1
 
 
 def test_metrics_repo_concurrent_record_single_connection(tmp_path):

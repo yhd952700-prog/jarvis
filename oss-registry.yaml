@@ -1762,6 +1762,24 @@ components:
       运行期依赖的理由见 structured_output 模块文档（避免默认安装背
       provider SDK/graph 传递依赖，且不造双校验真相）。
 
+  - name: dbos
+    import_name: dbos
+    license: MIT
+    category: workflow
+    used: "guarded"
+    risk: low
+    action: 2026-12-19 全球扩展第二批分片B 试点转正：workflow 唯一
+      durable checkpoint 面 src/workflow/durable.py（engine/store 仍
+      Workflow 唯一权威、task_ledger 仍任务台账唯一权威，DBOS 只补
+      杀进程重启续跑，不双写）；可选 extra [dbos] 钉 ==3.9.0 实测版，
+      JARVIS_DBOS_DURABLE 默认关，未装抛 DurableUnavailableError。
+      试点壳 dbos_pilot.py 与手写 workflow/checkpoint.py 已删。
+      Conductor 专有件（多节点接管/托管控制台）不在 MIT 面、永不
+      配置；SQLite system database 为上游明示 development/testing
+      形态，单机接受、多机立项再评估 Postgres。硬传递依赖
+      psycopg/psycopg-binary 为 LGPL-3.0-only（动态链接；extra 不进
+      默认随包，进随包前须履行 LGPL 义务并保留源码获取途径）。
+
   - name: pydantic-graph
     import_name: pydantic_graph
     license: MIT

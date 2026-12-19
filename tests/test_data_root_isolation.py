@@ -134,7 +134,6 @@ def test_stores_follow_the_data_root(monkeypatch, tmp_path):
     from src.gateway.auth import resolve_secret_store
     from src.kernels.audit.dual_signature import DualSignatureStore
     from src.security.secret_store import resolve_secret_store_dir
-    from src.workflow.checkpoint import CheckpointManager
     from src.integrations.orm_models import default_database_url
     from src.intel.store import IntelStore
     from src.kernels.audit import AuditStore
@@ -174,7 +173,7 @@ def test_stores_follow_the_data_root(monkeypatch, tmp_path):
     ):
         assert _under(path, data), path
 
-    # 第四批：自动化票据 / 指标库 / 工作流检查点 / 双签证据 / 密钥库
+    # 第四批：自动化票据 / 指标库 / 双签证据 / 密钥库
     assert _under(_ticket_db_path(), data), _ticket_db_path()
     assert _under(
         ProviderMetricsRepository._resolve_sqlite_path(default_metrics_database_url()),
@@ -185,7 +184,6 @@ def test_stores_follow_the_data_root(monkeypatch, tmp_path):
         ProviderMetricsRepository._resolve_sqlite_path(MetricsApplication().database_url),
         data,
     )
-    assert _under(CheckpointManager._default_db_path(), data)
     assert _under(DualSignatureStore()._db_path, data)
     assert _under(resolve_secret_store_dir(), data)
 

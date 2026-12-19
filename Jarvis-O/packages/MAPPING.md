@@ -6,7 +6,7 @@
 
 | 包 | 状态 | 复用模块 | 十源 |
 |---|---|---|---|
-| agent | IMPLEMENTED（facade） | src.ai.agent_factory, src.ai.employee | — |
+| agent | IMPLEMENTED（facade） | src.ai.agent_bindings, src.ai.employee | — |
 | analysis | IMPLEMENTED（facade） | src.ai.ada | — |
 | approval | IMPLEMENTED（facade） | src.ai.approval | — |
 | capability | IMPLEMENTED（facade） | src.kernels.capability | — |
@@ -27,10 +27,10 @@
 | perception | IMPLEMENTED（facade） | src.ai.perception | — |
 | planning | IMPLEMENTED（facade） | src.kernels.execution, src.ai.goal_task_graph | — |
 | policy | IMPLEMENTED（facade） | src.kernels.policy | — |
-| realtime | IMPLEMENTED（facade） | src.ai.collaboration | — |
+| realtime | IMPLEMENTED（facade） | src.kernels.event | — |
 | reasoning | IMPLEMENTED（facade） | src.ai.reasoning | — |
 | resource | IMPLEMENTED（facade） | src.kernels.resource | — |
-| runtime | IMPLEMENTED（facade） | src.ai.agent_factory, src.ai.agent_runtime, src.ai.runtime_scope | — |
+| runtime | IMPLEMENTED（facade） | src.ai.agent_runtime, src.ai.runtime_scope | — |
 | sandbox | IMPLEMENTED（facade） | src.ai.ada | — |
 | security | IMPLEMENTED（facade） | src.kernels.security | — |
 | task | IMPLEMENTED（facade） | src.ai.employee, src.ai.goal_task_graph | — |

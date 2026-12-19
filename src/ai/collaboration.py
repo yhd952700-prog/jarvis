@@ -6,17 +6,24 @@ delegation, and sequential pipeline execution on top of the existing
 `Agent` primitive (``src/ai/employee.py``). Reuses ``Agent.execute()`` which
 is provider-backed and real — no fake agents (CODEX-CONTRACT NO FAKE AI).
 
-Layering (existing -> new):
-
-    Agent         (lifecycle + execute)      src/ai/employee.py
-      L-- Employee     (fan-out task dist)   src/ai/employee.py
-      L-- AgentPool    (fan-out across emp)  src/ai/employee.py
-      L-- MultiAgentTeam (NEW: roles + message bus + hierarchy + pipeline)
+Layering: Agent (src/ai/employee.py) -> MultiAgentTeam (roles + hierarchy).
+事件唯一权威 = src.kernels.event EventBus；本模块不再有第二总线
+（MessageBus/AgentMessage/MessageKind/Collaborator 已于 2026-12-19
+后端融合第六批 B 删除，队员邮箱为 MultiAgentTeam 私有队列，
+消息记录仍落 team_store.record_message）。
 
 派活登记唯一面 = src.ai.delegation_registry（序6 定版）：delegate_async /
 approve_and_run 执行前先登记，跨 Space/环/超深 fail-closed 拒绝且不执行；
 未用派活面（sync delegate/pipeline/research/discuss/broadcast）已于
 2026-12-19 五家融合第五批删除，编排唯一权威为 TeamOrchestrator。
+
+保留登记（2026-12-19 第六批 B 实测）：本模块执行体仍承重——
+team_service 唯一调用面 delegate_async/approve_and_run/cancel_team_task
+（异步线程/超时重试/审批挂起/产物落盘/team_store 终态守卫），
+TeamOrchestrator 为图编排 runner 注入面、无此单任务审批挂起语义，
+强迁即改语义。清除条件：team_service 执行迁 TeamOrchestrator runner
+（单任务图 + 审批挂起等价面落地并负测）后删 MultiAgentTeam，
+ROLE 表/allowlist 迁 team_service。未达条件前不冒充全清。
 """
 
 from typing import Dict, List, Any, Optional
@@ -24,7 +31,6 @@ from dataclasses import dataclass, field
 from enum import Enum
 import threading
 import uuid
-import time
 
 from .employee import Agent, AgentStatus
 from .providers import (
@@ -34,7 +40,6 @@ from .providers import (
     get_provider,
 )
 from .observability import get_logger
-from .audit import audited
 
 # 异步派活默认超时（7-3 §4.1：与网关生成超时同一口径，默认 120 秒）。
 DEFAULT_DELEGATE_TIMEOUT_SECONDS = 120.0
@@ -151,114 +156,25 @@ _RETRYABLE_ERROR_MARKERS = (
 )
 
 
-class MessageKind(Enum):
-    """Inter-agent message kinds (collaboration primitives)."""
-    ASK = "ask"            # request info/action; expect a reply
-    TELL = "tell"          # inform without expecting action
-    DELEGATE = "delegate"  # assign a subtask down the hierarchy
-    REPORT = "report"      # deliver a result back to a delegator
-    REVIEW = "review"      # emit/receive a review verdict
-    RESULT = "result"      # raw pipeline hand-off payload
-
-
 @dataclass
-class AgentMessage:
-    """A message addressed between two agents on a shared bus."""
-    id: str
-    sender: str
-    receiver: str  # agent id, or "*" for broadcast
-    kind: MessageKind
-    payload: Dict[str, Any]
-    timestamp: float = field(default_factory=time.time)
-    in_reply_to: Optional[str] = None
-
-
-class MessageBus:
-    """Addressable in-memory message bus.
-
-    Real routing: a message is delivered to its named receiver's mailbox (or to
-    every mailbox on broadcast) and nowhere else. ``poll`` drains a mailbox.
-    """
-
-    def __init__(self) -> None:
-        self._mailboxes: Dict[str, List[AgentMessage]] = {}
-
-    def register(self, agent_id: str) -> None:
-        """Create a (possibly empty) mailbox so broadcast reaches this agent."""
-        self._mailboxes.setdefault(agent_id, [])
-
-    @audited("p10.bus.send", module="src.ai.collaboration")
-    def send(self, message: AgentMessage) -> None:
-        if message.receiver == "*":
-            for box in self._mailboxes.values():
-                box.append(message)
-        else:
-            self._mailboxes.setdefault(message.receiver, []).append(message)
-
-    def poll(self, agent_id: str) -> List[AgentMessage]:
-        """Return and drain the mailbox for ``agent_id``."""
-        box = self._mailboxes.get(agent_id, [])
-        if box:
-            self._mailboxes[agent_id] = []
-        return box
-
-    def poll_one(self, agent_id: str) -> Optional[AgentMessage]:
-        """Pop and return a single message (FIFO), leaving the rest queued.
-
-        Unlike ``poll`` (which drains the whole mailbox), this lets a
-        consuming loop process one message per step without dropping any
-        backlog — the behaviour a consuming runtime loop relies on.
-        """
-        box = self._mailboxes.get(agent_id)
-        if not box:
-            return None
-        return box.pop(0)
-
-    def pending(self, agent_id: str) -> int:
-        return len(self._mailboxes.get(agent_id, []))
-
-
-@dataclass
-class Collaborator:
-    """An ``Agent`` wrapped with a role and a mailbox on the shared bus."""
+class _Member:
+    """队员：Agent + 角色 + 私有邮箱队列（非总线，不对外导出）。"""
 
     agent: Agent
     role: Role
-    bus: MessageBus
-
-    def __post_init__(self) -> None:
-        # Register the mailbox up front so broadcast reaches this member.
-        self.bus.register(self.agent.id)
+    mailbox: List[Dict[str, Any]] = field(default_factory=list)
 
     @property
     def id(self) -> str:
         return self.agent.id
 
-    def send(self, receiver: str, kind: MessageKind, payload: Dict[str, Any],
-             in_reply_to: Optional[str] = None) -> str:
-        message = AgentMessage(
-            id=f"msg_{uuid.uuid4().hex[:12]}",
-            sender=self.id,
-            receiver=receiver,
-            kind=kind,
-            payload=payload,
-            in_reply_to=in_reply_to,
-        )
-        self.bus.send(message)
-        return message.id
-
-    def receive(self) -> List[AgentMessage]:
-        return self.bus.poll(self.id)
-
-    def pending(self) -> int:
-        return self.bus.pending(self.id)
-
 
 class MultiAgentTeam:
-    """A role-specialized team with message passing, hierarchy, and pipelines.
+    """A role-specialized team with hierarchy and async delegation.
 
-    Members are real ``Agent`` instances (provider-backed). Roles are used for
-    routing; messages flow through a shared ``MessageBus``.
+    Members are real ``Agent`` instances (provider-backed). Roles are used
+    for routing; dispatch payloads pass through each member's private
+    mailbox queue and are recorded in team_store when attached.
     """
 
     # A member is "available" when it has not run yet (IDLE) or has finished
@@ -270,8 +186,7 @@ class MultiAgentTeam:
                  team_store: Any = None) -> None:
         self.name = name
         self.provider = provider or get_provider()
-        self.bus = MessageBus()
-        self.members: Dict[str, Collaborator] = {}
+        self.members: Dict[str, _Member] = {}
         self._by_role: Dict[Role, List[str]] = {}
         self._log = get_logger("collaboration")
         # 持久化（7-3 Step 2）：不传即不落盘，纯内存行为与原来一样。
@@ -306,12 +221,20 @@ class MultiAgentTeam:
             provider=provider or self.provider,
             system_prompt=system_prompt or "",
         )
-        self.members[agent_id] = Collaborator(agent=agent, role=role, bus=self.bus)
+        self.members[agent_id] = _Member(agent=agent, role=role)
         self._by_role.setdefault(role, []).append(agent_id)
         return agent_id
 
     def member_ids(self, role: Role) -> List[str]:
         return list(self._by_role.get(role, []))
+
+    def _deliver(self, sender: str, receiver: str,
+                 payload: Dict[str, Any]) -> str:
+        """把派活载荷放进队员私有邮箱，返回消息 id（记录落 team_store）。"""
+        msg_id = f"msg_{uuid.uuid4().hex[:12]}"
+        self.members[receiver].mailbox.append(
+            {"id": msg_id, "sender": sender, "payload": payload})
+        return msg_id
 
     def _first_available(self, role: Role) -> Optional[str]:
         for agent_id in self._by_role.get(role, []):
@@ -393,10 +316,10 @@ class MultiAgentTeam:
             )
             task_id = record["task_id"]
             store.ensure_member(role.value, agent_id=target)
-            msg_id = manager.send(target, MessageKind.DELEGATE, {"task": task})
+            msg_id = self._deliver(manager_id, target, {"task": task})
             store.record_message(
                 message_id=msg_id, sender=manager_id, receiver=target,
-                kind=MessageKind.DELEGATE.value, summary=task[:200],
+                kind="delegate", summary=task[:200],
                 correlation_id=correlation_id,
             )
             _avatar_event(target, "approval.requested",
@@ -435,11 +358,11 @@ class MultiAgentTeam:
             task_id = record["task_id"]
             store.ensure_member(role.value, agent_id=target)
 
-        msg_id = manager.send(target, MessageKind.DELEGATE, {"task": task})
+        msg_id = self._deliver(manager_id, target, {"task": task})
         if store is not None:
             store.record_message(
                 message_id=msg_id, sender=manager_id, receiver=target,
-                kind=MessageKind.DELEGATE.value, summary=task[:200],
+                kind="delegate", summary=task[:200],
                 correlation_id=correlation_id,
             )
 
@@ -521,10 +444,10 @@ class MultiAgentTeam:
         timeout = float(meta.get("timeout") or DEFAULT_DELEGATE_TIMEOUT_SECONDS)
         task_text = str(record["title"])
         correlation_id = str(record.get("correlation_id") or task_id)
-        msg_id = manager.send(target, MessageKind.DELEGATE, {"task": task_text})
+        msg_id = self._deliver(manager_id, target, {"task": task_text})
         store.record_message(
             message_id=msg_id, sender=manager_id, receiver=target,
-            kind=MessageKind.DELEGATE.value, summary=task_text[:200],
+            kind="delegate", summary=task_text[:200],
             correlation_id=correlation_id,
         )
         thread = threading.Thread(
@@ -628,7 +551,8 @@ class MultiAgentTeam:
                 pass
 
         worker = self.members[target]
-        received = worker.receive()
+        received = worker.mailbox[:]
+        worker.mailbox.clear()
         if not received:
             # 派发时标的忙要还回去，否则队员永远卡在 RUNNING。
             worker.agent.status = AgentStatus.IDLE
@@ -648,7 +572,7 @@ class MultiAgentTeam:
             def _execute(_outcome: Dict[str, Any] = outcome) -> None:
                 try:
                     _outcome.update(
-                        worker.agent.execute(received[0].payload.get("task", task), **kwargs)
+                        worker.agent.execute(received[0]["payload"].get("task", task), **kwargs)
                     )
                 except Exception as exc:  # noqa: BLE001 - 执行异常进任务记录
                     _outcome["status"] = "failed"
@@ -671,7 +595,7 @@ class MultiAgentTeam:
                             store.record_message,
                             message_id=f"msg_{uuid.uuid4().hex[:12]}",
                             sender=manager_id, receiver=target,
-                            kind=MessageKind.TELL.value,
+                            kind="tell",
                             summary=f"第 1 次执行超时，重试 1 次（{last_error}）",
                             correlation_id=correlation_id,
                         )
@@ -697,7 +621,7 @@ class MultiAgentTeam:
                         store.record_message,
                         message_id=f"msg_{uuid.uuid4().hex[:12]}",
                         sender=manager_id, receiver=target,
-                        kind=MessageKind.TELL.value,
+                        kind="tell",
                         summary=f"第 1 次执行失败（{last_error[:100]}），重试 1 次",
                         correlation_id=correlation_id,
                     )
@@ -709,17 +633,15 @@ class MultiAgentTeam:
         else:  # pragma: no cover - 循环正常 break 时不走这里
             return
 
-        report = worker.send(
-            manager_id, MessageKind.REPORT,
-            {"task": task, "result": outcome}, in_reply_to=msg_id,
-        )
+        report = self._deliver(
+            target, manager_id, {"task": task, "result": outcome})
         if store is not None:
             if not self._mark_final(task_id):
                 return
             _safe(
                 store.record_message,
                 message_id=report, sender=target, receiver=manager_id,
-                kind=MessageKind.REPORT.value,
+                kind="report",
                 summary=str(outcome.get("result", ""))[:200],
                 correlation_id=correlation_id,
             )

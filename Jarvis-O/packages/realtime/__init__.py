@@ -1,24 +1,24 @@
 """realtime — 十源 packages 层 facade.
 
-实时消息总线（多 agent 协作）
-
-复用 src/ 的真实实现（不重写，NO-FAKE）。
+实时事件总线唯一权威 src.kernels.event（OpenMausBot 移植）。旧
+collaboration.MessageBus 第二总线已于 2026-12-19 后端融合第六批 B
+删除，本 facade 改指唯一权威，不再双写。
 """
 
-from src.ai.collaboration import (
-    MessageBus,
-    AgentMessage,
-    MessageKind,
-    Role,
-    MultiAgentTeam,
-    Collaborator,
+from src.kernels.event import (
+    Event,
+    EventBus,
+    EventScope,
+    get_event_bus,
+    publish_event,
+    subscribe_event,
 )
 
 __all__ = [
-    "MessageBus",
-    "AgentMessage",
-    "MessageKind",
-    "Role",
-    "MultiAgentTeam",
-    "Collaborator",
+    "Event",
+    "EventBus",
+    "EventScope",
+    "get_event_bus",
+    "publish_event",
+    "subscribe_event",
 ]

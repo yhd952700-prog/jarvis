@@ -16,6 +16,7 @@ from .base import (
     SandboxBackendStatus,
     ResourceLimits,
     ExecutionResult,
+    validate_backend_execute,
 )
 from .gvisor import GVisorBackend
 from .subprocess_backend import SubprocessBackend
@@ -66,6 +67,13 @@ class _BrokenMontyBackend(SandboxBackendBase):
         }
 
     def execute(self, execution_id: str, *args: Any, **kwargs: Any) -> ExecutionResult:
+        # Placeholder or not, direct execute without a real Space is
+        # REJECTED first (same gate as every real backend).
+        rejection, _, _ = validate_backend_execute(
+            execution_id, "monty", kwargs.get("environment"),
+            kwargs.get("volumes"), kwargs.get("space_id"))
+        if rejection is not None:
+            return rejection
         return ExecutionResult(
             execution_id=execution_id,
             success=False,
@@ -387,6 +395,7 @@ class SandboxBackendManager:
             timeout=timeout,
             input_data=input_data,
             volumes=volumes,
+            space_id=space_id,
         )
 
         # Cache result

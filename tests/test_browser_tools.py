@@ -195,6 +195,44 @@ def test_fill_sets_value(server, session, store):
     assert _Handler.posts == ["q=hello"]
 
 
+def test_read_elements_index_click_and_fill(server, session):
+    """页面理解原语：read 返回编号元素，click/fill 按 index 动作，
+    提交控件在快照里标 submit 且 index 点击仍被审批闸拒绝。"""
+    browser_navigate(server + "/", session=session)
+    result = browser_read(session=session)
+    elements = result["elements"]
+    by_text = {e["text"]: e for e in elements}
+    assert by_text["去第二页"]["tag"] == "a"
+    assert by_text["点我"]["submit"] is False
+    assert by_text["提交"]["submit"] is True
+    q = next(e for e in elements if e["selector"] == "#q")
+    filled = browser_fill(value="by-index", index=q["index"],
+                          session=session)
+    assert filled["success"] is True and filled["filled"] is True
+    refused = browser_click(index=by_text["提交"]["index"],
+                            session=session)
+    assert refused["success"] is False
+    assert refused["status"] == "approval_required"
+    assert _Handler.posts == []
+    clicked = browser_click(index=by_text["点我"]["index"],
+                            session=session)
+    assert clicked["success"] is True
+    assert browser_read("#msg", session=session)["text"].strip() == "点了"
+
+
+def test_element_index_stale_after_navigation(server, session):
+    browser_navigate(server + "/", session=session)
+    elements = browser_read(session=session)["elements"]
+    link = next(e for e in elements if e["text"] == "去第二页")
+    clicked = browser_click(index=link["index"], session=session)
+    assert clicked["success"] is True
+    assert clicked["url"] == server + "/page2"
+    # 旧快照 index 在新页面必须拒绝，绝不误点
+    stale = browser_click(index=link["index"], session=session)
+    assert stale["success"] is False
+    assert "过期" in stale["error"] or "重新编号" in stale["error"]
+
+
 def test_navigate_rejects_non_http_scheme(session):
     for bad in ("ftp://example.com/x", "file:///etc/passwd", "javascript:alert(1)", ""):
         result = browser_navigate(bad, session=session)

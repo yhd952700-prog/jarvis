@@ -15,7 +15,7 @@ from .base import (
     SandboxBackendStatus,
     ResourceLimits,
     ExecutionResult,
-    ExecutionStatus,
+    validate_backend_execute,
 )
 
 
@@ -97,31 +97,12 @@ class DockerBackend(SandboxBackendBase):
         start_time = time.time()
         limits = resource_limits or ResourceLimits()
         # Same single validation layer as the manager (direct callers
-        # must not bypass it): refuse dangerous binds, strip
-        # secret-shaped env vars.
-        from src.computer.sandbox_policy import (
-            SandboxPolicyError, validate_sandbox_security)
-
-        try:
-            # Real Space binding, same as the manager: missing/
-            # blank space_id -> missing_space_id -> REJECTED.
-            plan = validate_sandbox_security({
-                "binds": [f"{host}:{guest}"
-                          for host, guest in (volumes or {}).items()],
-                "env": dict(environment or {}),
-            }, space_id=space_id)
-        except SandboxPolicyError as exc:
-            return ExecutionResult(
-                execution_id=execution_id, success=False,
-                error=f"sandbox policy rejected: {exc.reason}: {exc}",
-                status=ExecutionStatus.REJECTED,
-                backend_info={"backend": "docker",
-                              "policy_reason": exc.reason},
-            )
-        environment = plan["env"] or None
-        if volumes:
-            volumes = {m.host_path: m.container_path
-                       for m in plan["mounts"]}
+        # must not bypass it): real Space binding fail-closed,
+        # dangerous binds refused, secret-shaped env stripped.
+        rejection, environment, volumes = validate_backend_execute(
+            execution_id, "docker", environment, volumes, space_id)
+        if rejection is not None:
+            return rejection
         timeout = timeout or limits.execution_time_limit or 60
 
         container_name = f"jarvis_sandbox_{execution_id[:12]}"
