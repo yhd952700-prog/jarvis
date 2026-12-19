@@ -446,3 +446,51 @@ CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 36 个移植模块
   （JARVIS_OPENMAUSBOT_ADMIN_SCOPE_ENABLED，默认关）。
 - 完整登记：src/integrations/openmausbot/THIRD_PARTY_NOTICES.md、
   src/integrations/openmausbot/SBOM-openmausbot.json。
+
+## 8. 双引擎（Node sidecar）随包组件
+
+JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Python
+为唯一账本/审批权威）。登记真相源：compliance/DUAL-ENGINE-SBOM.json
+（status: bundled）+ packaging/dual-engine-manifest.json（钉版清单）；
+总 SBOM 组件由 scripts/generate_sbom.py dual_engine_components 同源
+生成（docs/compliance/sbom-cyclonedx.json），union 不重复登记
+（CPython 已由 native 组件登记）。
+
+- Node.js 24.24.0（钉版，满足 Rakazo ^24.24 / OpenClaw >=24.16<25 /
+  Paperclip >=24.11）— MIT License。随包路径 runtime-node/node.exe，
+  官方 LICENSE 全文随包于 runtime-node/LICENSE（含其捆绑依赖
+  OpenSSL/V8/ICU 等各自许可，以该 LICENSE 全文为准）。来源：
+  https://nodejs.org/dist/v24.24.0/ 。构建时 stage_payload 校验暂存
+  运行时 --version 恰为 24.24.0，缺失/不符中止出包。本机开发机
+  实测 v24.22.1 未实装钉版，差距登记于 manifest node.local_gap。
+- jarvis-node-sidecar 1.0.0 — JARVIS 自有组件，零 npm 第三方依赖；
+  随包路径 sidecar/（入口 sidecar/src/server.ts），归属声明见
+  sidecar/NOTICE.md。
+- Rakazo dual-engine computer recovery — Apache License 2.0，commit
+  1cf4ae3349e602973d8212eb30edb941a26698b3，适配于
+  sidecar/src/computer-recovery.ts（上游
+  packages/adapters/src/computers/）；许可证/NOTICE 文本：
+  src/integrations/rakazo/LICENSE.txt、
+  src/integrations/rakazo/NOTICE.txt（Grok Bot 导入适配的 NOTICE
+  链连带保留）。
+- OpenMausBot dual-engine permission command — Apache License 2.0，
+  commit a6a2b8b4fdf373ea6032f90d59f5c62b00feaa11，适配于
+  sidecar/src/security/permission-command.ts 与
+  src/dual_engine/gate.py；enterprise/ 与 license-* 商业授权代码
+  未读、未用、未包含。许可证文本：
+  src/integrations/openmausbot/LICENSE.txt。
+- OpenClaw dual-engine bind spec / tool policy — MIT License，commit
+  66c4daa2e1182e05f4b58a4629e603a9e7b3ce5b，适配于
+  sidecar/src/security/bind-spec.ts、
+  sidecar/src/security/sanitize-env-vars.ts 与
+  src/dual_engine/gate.py。许可证文本：
+  src/integrations/openclaw/LICENSE.txt。
+- Hermes Agent dual-engine command hardline / detection — MIT
+  License，commit f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785，适配于
+  sidecar/src/security/command-hardline.ts 与
+  src/dual_engine/gate.py。许可证文本：
+  src/integrations/hermes/LICENSE.txt。
+- Paperclip dual-engine governance form — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，审计事件形态适配于
+  src/dual_engine/gate.py（DB store 未移植，避免第二真相）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。

@@ -1,25 +1,27 @@
 {
   "components": [
     {
-      "compatibility": "满足 OpenClaw >=24.16<25 与 Paperclip >=24.11；Rakazo ^24.24 未满足，启用 Rakazo computer core 前须先升 Node（manifest compatibility_warnings 已登记）。",
+      "compatibility": "钉版 24.24.0 满足 Rakazo ^24.24、OpenClaw >=24.16<25、Paperclip >=24.11。本机开发机实测 v24.22.1，未实装钉版，差距登记于 packaging/dual-engine-manifest.json node.local_gap；payload 构建校验暂存运行时 --version 恰为钉版，缺失/不符中止出包。",
       "license": "MIT",
       "license_note": "Node.js 本体 MIT；其捆绑依赖（OpenSSL/V8/ICU 等）各有许可，入包时须随 Node 官方 LICENSE 全文一并分发并逐件登记，不得只写 MIT 一行了事。",
       "name": "node",
+      "payload_path": "runtime-node/node.exe (+ runtime-node/LICENSE)",
       "pinned_in": "packaging/dual-engine-manifest.json",
-      "source": "https://nodejs.org/dist/v24.22.1/",
+      "sbom_action": "append",
+      "sbom_component_name": "node",
+      "source": "https://nodejs.org/dist/v24.24.0/",
       "type": "runtime",
-      "version": "24.22.1"
+      "version": "24.24.0"
     },
     {
       "candidate_scope": "computer lifecycle/recovery/lease（packages/adapters/src/computers/）",
+      "delete_old": "src/computer/lease.py Python 判定规则已删（fence/过期/claim/续租/heldBy/状态图/桌面门），只留登记/持久化/调用面，sidecar 不可用 fail-closed 不回落",
       "existing_sbom": "src/integrations/rakazo/SBOM-rakazo.json",
       "license": "Apache-2.0",
       "license_file": "src/integrations/rakazo/LICENSE.txt",
       "name": "rakazo",
       "notice_file": "src/integrations/rakazo/NOTICE.txt",
       "notice_note": "上游 NOTICE 明示 Grok Bot 导入适配 OpenMausBot shared/grok-import.ts（Apache-2.0）；移植相关件须连带保留该 NOTICE 链。OpenMausBot enterprise/ 禁读禁碰，不在本登记范围。",
-      "type": "upstream_core_port",
-      "version": "1cf4ae3349e602973d8212eb30edb941a26698b3",
       "paths": [
         "packages/adapters/src/computers/computer-execution-lease.ts",
         "packages/adapters/src/computers/computer-recovery.ts",
@@ -30,27 +32,35 @@
         "sidecar/src/computer-recovery.ts",
         "sidecar/src/computer-idle.ts"
       ],
-      "delete_old": "src/computer/lease.py Python 判定规则已删（fence/过期/claim/续租/heldBy/状态图/桌面门），只留登记/持久化/调用面，sidecar 不可用 fail-closed 不回落"
+      "sbom_action": "append",
+      "sbom_component_name": "rakazo/dual-engine-computer-recovery",
+      "type": "upstream_core_port",
+      "version": "1cf4ae3349e602973d8212eb30edb941a26698b3"
     },
     {
       "license": "PSF-2.0",
       "name": "cpython",
+      "note": "总 SBOM native 组件 cpython 3.12.14 已登记（scripts/generate_sbom.py NATIVE_COMPONENTS），union 不重复追加。",
       "pinned_in": "packaging/dual-engine-manifest.json",
+      "sbom_action": "already_registered_native",
+      "sbom_component_name": "cpython",
       "type": "runtime",
-      "version": "3.12.3"
+      "version": "3.12.14"
     },
     {
       "license": "Proprietary",
       "name": "jarvis-node-sidecar",
-      "note": "JARVIS 自有 sidecar；其 npm 依赖入包前须逐件生成 SBOM 并登记，禁止未登记依赖随包分发。",
+      "note": "JARVIS 自有 sidecar，零 npm 第三方依赖（sidecar/package.json 无 dependencies）；随包路径 sidecar/，入口 sidecar/src/server.ts。",
+      "sbom_action": "append",
+      "sbom_component_name": "jarvis-node-sidecar",
       "type": "first_party",
-      "version": "0.1.0"
+      "version": "1.0.0"
     },
     {
-      "name": "openmausbot",
-      "version": "a6a2b8b4fdf373ea6032f90d59f5c62b00feaa11",
-      "type": "upstream_security_port",
+      "delete_old": "none",
       "license": "Apache-2.0",
+      "name": "openmausbot",
+      "notice_note": "enterprise/ 禁读禁碰未读；license-* 商业授权代码不移植",
       "paths": [
         "server/drivers/permission-command.ts",
         "server/safety-floor.ts",
@@ -61,14 +71,16 @@
         "sidecar/src/approval/ (computer-asks/computer-ask/safety-floor/safety-floor-gate, approval.validate op)",
         "sidecar/src/security/permission-command.ts"
       ],
-      "notice_note": "enterprise/ 禁读禁碰未读；license-* 商业授权代码不移植",
-      "delete_old": "none"
+      "sbom_action": "append",
+      "sbom_component_name": "openmausbot/dual-engine-permission-command",
+      "type": "upstream_security_port",
+      "version": "a6a2b8b4fdf373ea6032f90d59f5c62b00feaa11"
     },
     {
-      "name": "openclaw",
-      "version": "66c4daa2e1182e05f4b58a4629e603a9e7b3ce5b",
-      "type": "upstream_security_port",
+      "delete_old": "src/computer/sandbox_policy.py Python decision logic and src/dual_engine/gate.py tool-policy/sandbox scatter deleted; Python keeps contract adapters only",
       "license": "MIT",
+      "name": "openclaw",
+      "not_ported": "mount-plan container-engine reconciliation (inspect/exec mountinfo), OpenClaw config/session plumbing, dangerouslyAllow* escape hatches",
       "paths": [
         "src/agents/sandbox/validate-sandbox-security.ts",
         "src/agents/sandbox/network-mode.ts",
@@ -83,55 +95,66 @@
         "src/agents/tool-policy-shared.ts"
       ],
       "ported_into": "sidecar/src/security/ (single TS authority; IPC security.sandbox_validate/security.tool_policy)",
-      "delete_old": "src/computer/sandbox_policy.py Python decision logic and src/dual_engine/gate.py tool-policy/sandbox scatter deleted; Python keeps contract adapters only",
-      "not_ported": "mount-plan container-engine reconciliation (inspect/exec mountinfo), OpenClaw config/session plumbing, dangerouslyAllow* escape hatches"
+      "sbom_action": "append",
+      "sbom_component_name": "openclaw/dual-engine-bind-spec",
+      "type": "upstream_security_port",
+      "version": "66c4daa2e1182e05f4b58a4629e603a9e7b3ce5b"
     },
     {
-      "name": "hermes-agent",
-      "version": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
-      "type": "upstream_security_port",
+      "delete_old": "none",
       "license": "MIT",
+      "name": "hermes-agent",
       "paths": [
         "approval/detection/patterns.py",
         "approval/detection/fetch_exec.py",
         "approval/floors.py"
       ],
       "ported_into": "src/dual_engine/gate.py",
-      "delete_old": "none"
+      "sbom_action": "append",
+      "sbom_component_name": "hermes/dual-engine-command-hardline",
+      "type": "upstream_security_port",
+      "version": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
     },
     {
-      "name": "paperclip",
-      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
-      "type": "upstream_governance_model",
+      "delete_old": "none; B-06 approval ledger convergence separate shard",
       "license": "MIT",
+      "name": "paperclip",
       "paths": [
         "server/src/services/tool-access-policy.ts",
         "server/src/services/approvals.ts"
       ],
       "ported_into": "src/dual_engine/gate.py (audit-event shape only; DB store not ported - second truth)",
-      "delete_old": "none; B-06 approval ledger convergence separate shard"
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-governance-form",
+      "type": "upstream_governance_model",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
-      "name": "rakazo-computer-idle-wake",
-      "version": "1cf4ae3349e602973d8212eb30edb941a26698b3",
-      "type": "upstream_core_port",
+      "delete_old": "src/computer/lease.py idle_sweep/wake decision rules + DEFAULT_IDLE_SECONDS deleted; registry persists TS decision only",
       "license": "Apache-2.0",
       "license_file": "src/integrations/rakazo/LICENSE.txt",
+      "name": "rakazo-computer-idle-wake",
       "notice_file": "src/integrations/rakazo/NOTICE.txt",
+      "notice_note": "上游 NOTICE 的 OpenMausBot grok-import 适配声明不适用于本件（未移植该代码）；enterprise/ 不涉及。",
       "paths": [
         "packages/adapters/src/computers/computer-idle.ts",
         "packages/adapters/src/computers/computer-wake.ts",
         "packages/core/src/computers/computer-state.ts"
       ],
       "ported_into": "sidecar/src/computer-idle.ts",
-      "notice_note": "上游 NOTICE 的 OpenMausBot grok-import 适配声明不适用于本件（未移植该代码）；enterprise/ 不涉及。",
-      "delete_old": "src/computer/lease.py idle_sweep/wake decision rules + DEFAULT_IDLE_SECONDS deleted; registry persists TS decision only"
+      "sbom_action": "append",
+      "sbom_component_name": "rakazo/dual-engine-computer-idle-wake",
+      "type": "upstream_core_port",
+      "version": "1cf4ae3349e602973d8212eb30edb941a26698b3"
     }
   ],
   "date": "2026-12-19",
-  "note": "Node sidecar 尚未进安装包；本登记在打包前先行，sidecar 入包时须把本文件组件并入 docs/compliance/sbom-cyclonedx.json 并生成 THIRD-PARTY-NOTICES，未并入前不得分发带 sidecar 的包。现有 compliance/LICENSE-INVENTORY 条目未改动。",
+  "formal_package_built": false,
+  "note": "双引擎组件已并入总 SBOM（scripts/generate_sbom.py dual_engine_components 从本文件派生，union 去重：cpython 已由 native 登记不重复，五家 dual-engine 移植件与 src/integrations 逐模块登记为不同组件名不重复）与 NOTICES 第 8 节；sidecar + 钉版 Node 运行时已入安装包清单（stage_payload copy_sidecar、install 必备清单 sidecar/src/server.ts + runtime-node/node.exe）。bundled 指清单/组装机制入包登记，本片未打正式安装包、未发布。",
+  "notices": "packaging/third-party-notices.template.txt section 8 (generated THIRD-PARTY-NOTICES.txt); sidecar/NOTICE.md",
   "registration": "dual-engine",
-  "status": "registered_not_yet_bundled",
+  "root_sbom": "docs/compliance/sbom-cyclonedx.json",
+  "status": "bundled",
   "vulnerability_handling": {
     "gate": "src/dual_engine/gate.py（Space/审批/凭证门）+ src/dual_engine/manifest.py（版本锁定校验）",
     "policy": "双引擎统一补丁：Node/Python 任一出安全更新，走 manifest 升级顺序（停 sidecar→升 Python→升 sidecar→健康门），健康门失败回滚上一清单；禁止只升单引擎造成版本漂移。"

@@ -21,6 +21,13 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 export const PROTOCOL_VERSION = 1;
 export const SIDECAR_VERSION = "1.0.0";
 export const MIN_NODE_MAJOR = 24;
+// Mirror of src/dual_engine/protocol.py: runtime tolerance floor is
+// >=24.16.0 <25; the bundled Node pin is 24.24.0 (Rakazo ^24.24),
+// see packaging/dual-engine-manifest.json. A dev machine below the
+// pin (local v24.22.1) still runs, the gap is registered, not hidden.
+export const MIN_NODE_VERSION: readonly [number, number, number] = [24, 16, 0];
+export const MAX_NODE_VERSION_EXCLUSIVE: readonly [number, number, number] = [25, 0, 0];
+export const PINNED_NODE_VERSION: readonly [number, number, number] = [24, 24, 0];
 export const RPC_PATH = "/rpc";
 export const MAX_BODY_BYTES = 1024 * 1024;
 export const TIMESTAMP_WINDOW_MS = 30_000;
@@ -461,4 +468,24 @@ export function isLoopbackAddress(address: string | undefined): boolean {
 export function nodeMajor(version: string): number {
   const match = /^v(\d+)\.\d+\.\d+$/.exec(version.trim());
   return match ? Number(match[1]) : 0;
+}
+
+export function parseNodeVersion(
+  version: string,
+): [number, number, number] | null {
+  const match = /^v(\d+)\.(\d+)\.(\d+)$/.exec(version.trim());
+  return match
+    ? [Number(match[1]), Number(match[2]), Number(match[3])]
+    : null;
+}
+
+export function isSupportedNodeVersion(version: string): boolean {
+  const parsed = parseNodeVersion(version);
+  if (!parsed) return false;
+  const cmp = (a: readonly number[], b: readonly number[]): number =>
+    a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+  return (
+    cmp(parsed, MIN_NODE_VERSION) >= 0 &&
+    cmp(parsed, MAX_NODE_VERSION_EXCLUSIVE) < 0
+  );
 }

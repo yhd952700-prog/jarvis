@@ -68,7 +68,8 @@ PACKAGE_ROOTS = ("src", "pyproject.toml", "requirements.txt", "oss-registry.yaml
 #: ``packaging/stage_payload.py`` 组装出的 ``payload/app`` 一致：
 #: 根级模块（``error_types.py``）、``config/``、启动脚本都在里面，
 #: 否则干净机器 apply 后自检会以 ModuleNotFoundError 失败。
-APP_TREE_DIRS = ("src", "config", "scripts", "console", "ui2-workbench", "assets")
+APP_TREE_DIRS = ("src", "config", "scripts", "console", "ui2-workbench",
+                 "sidecar", "runtime-node", "packaging", "compliance", "assets")
 APP_TREE_ROOT_FILES = (
     "capability-registry.yaml",
     "pyproject.toml",
@@ -140,6 +141,9 @@ REQUIRED_RELEASE_FILES = (
     "src/upgrade/manager.py",
     "assets/jarvis.ico",
     "ui2-workbench/index.html",
+    "sidecar/src/server.ts",
+    "runtime-node/node.exe",
+    "packaging/dual-engine-manifest.json",
 )
 
 # 与 src/upgrade/manager.py 的默认 install_roots / protected_paths 保持一致。

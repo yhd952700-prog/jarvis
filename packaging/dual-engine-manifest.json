@@ -1,16 +1,65 @@
 {
   "schema_version": 1,
-  "python": {"version": "3.12.3", "license": "PSF-2.0"},
-  "node": {"version": "24.22.1", "license": "MIT"},
-  "sidecar": {"name": "jarvis-node-sidecar", "version": "0.1.0", "entry": "sidecar/dist/main.js"},
+  "python": {
+    "version": "3.12.14",
+    "license": "PSF-2.0",
+    "note": "与总 SBOM native cpython 3.12.14（runtime/ 实装核实）同口径；旧登记 3.12.3 为构建机 patch 实测，已订正。"
+  },
+  "node": {
+    "version": "24.24.0",
+    "license": "MIT",
+    "engines": ">=24.24.0 <25",
+    "source": "https://nodejs.org/dist/v24.24.0/",
+    "payload_executable": "runtime-node/node.exe",
+    "payload_license": "runtime-node/LICENSE",
+    "pin_surfaces": [
+      "packaging/dual-engine-manifest.json",
+      "sidecar/package.json engines",
+      ".nvmrc",
+      "sidecar/.nvmrc",
+      "packaging/toolchain.py PINNED.node"
+    ],
+    "local_gap": "钉版目标 24.24.0（满足 Rakazo ^24.24 / OpenClaw >=24.16<25 / Paperclip >=24.11）；本机开发机实测 v24.22.1，未实装新版，差距如实登记，测试在现版跑。正式 payload 构建时 stage_payload 校验暂存 Node 运行时 --version 必须恰为钉版，缺失/不符即中止出包。"
+  },
+  "sidecar": {
+    "name": "jarvis-node-sidecar",
+    "version": "1.0.0",
+    "entry": "sidecar/src/server.ts",
+    "payload_dir": "sidecar",
+    "npm_dependencies": "none (zero third-party dependencies)"
+  },
+  "bundling": {
+    "status": "bundled",
+    "payload_paths": [
+      "sidecar/",
+      "runtime-node/node.exe",
+      "runtime-node/LICENSE",
+      "packaging/dual-engine-manifest.json",
+      "compliance/DUAL-ENGINE-SBOM.json"
+    ],
+    "staged_by": "packaging/stage_payload.py copy_sidecar (Windows payload require_node_runtime=True; Linux probe tree copies sidecar sources, node runtime recorded as Windows-only skip)",
+    "node_runtime_source": "构建时由 JARVIS_NODE_RUNTIME_DIR 或 packaging/node-runtime/ 提供官方 Node 24.24.0 win-x64 发行目录（node.exe + LICENSE），不入库；CI windows-installer 用 actions/setup-node 钉版暂存。",
+    "formal_package_built": false,
+    "note": "bundled = 已入安装包清单与 payload 组装机制并登记总 SBOM/NOTICES；本片未打正式安装包、未发布，formal_package_built 如实为 false。"
+  },
   "upgrade": {
-    "order": ["stop_sidecar", "upgrade_python", "upgrade_sidecar", "health_gate"],
+    "order": [
+      "stop_sidecar",
+      "upgrade_python",
+      "upgrade_sidecar",
+      "health_gate"
+    ],
     "rollback": {
       "on_health_gate_failure": "restore_previous_manifest",
       "previous_manifest": "packaging/dual-engine-manifest.prev.json"
     },
     "health_gate": {
-      "checks": ["python_imports", "sidecar_handshake", "gate_selftest", "space_isolation_probe"],
+      "checks": [
+        "python_imports",
+        "sidecar_handshake",
+        "gate_selftest",
+        "space_isolation_probe"
+      ],
       "timeout_seconds": 60
     }
   },
@@ -23,5 +72,9 @@
     "second_truth_forbidden": true,
     "credentials": "vault_ref_only"
   },
-  "sbom": {"registration": "compliance/DUAL-ENGINE-SBOM.json"}
+  "sbom": {
+    "registration": "compliance/DUAL-ENGINE-SBOM.json",
+    "root_sbom": "docs/compliance/sbom-cyclonedx.json",
+    "notices": "packaging/third-party-notices.template.txt section 8"
+  }
 }

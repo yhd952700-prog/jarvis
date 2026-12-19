@@ -220,3 +220,5 @@ console-src/node_modules/
 infra/observability/.metrics_token
 
 frontend/dist-islands/
+# 双引擎钉版 Node 运行时构建暂存（官方发行目录，不入库）
+packaging/node-runtime/

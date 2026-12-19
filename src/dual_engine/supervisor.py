@@ -77,7 +77,10 @@ def compute_backoff(attempt: int, base_s: float, max_s: float) -> float:
 
 @dataclass(frozen=True)
 class SidecarConfig:
-    node_executable: str = "node"
+    #: None = auto: bundled ``runtime-node/node(.exe)`` beside the
+    #: program root when present (installed payload, pinned 24.24.0),
+    #: else ``node`` from PATH (dev checkout). Explicit value wins.
+    node_executable: str | None = None
     server_entry: Path | None = None  # default: <repo>/sidecar/src/server.ts
     startup_timeout_s: float = 10.0
     shutdown_grace_s: float = 5.0
@@ -102,6 +105,16 @@ class SidecarConfig:
             raise ValueError("max_restarts must be >= 0")
         if self.backoff_max_s < self.backoff_base_s:
             raise ValueError("backoff_max_s must be >= backoff_base_s")
+
+    def resolved_node_executable(self) -> str:
+        if self.node_executable:
+            return self.node_executable
+        repo_root = Path(__file__).resolve().parents[2]
+        for name in ("node.exe", "node"):
+            candidate = repo_root / "runtime-node" / name
+            if candidate.is_file():
+                return str(candidate)
+        return "node"
 
     def resolved_entry(self) -> Path:
         if self.server_entry is not None:
@@ -275,7 +288,7 @@ class SidecarSupervisor:
     def _verify_node(self) -> None:
         try:
             completed = subprocess.run(
-                [self._config.node_executable, "--version"],
+                [self._config.resolved_node_executable(), "--version"],
                 capture_output=True,
                 text=True,
                 timeout=5,
@@ -285,7 +298,7 @@ class SidecarSupervisor:
             raise SidecarError(
                 ErrorCode.SIDECAR_STARTUP_FAILED,
                 f"cannot execute Node runtime "
-                f"{self._config.node_executable!r}: {exc}",
+                f"{self._config.resolved_node_executable()!r}: {exc}",
             ) from None
         if completed.returncode != 0:
             raise SidecarError(
@@ -312,7 +325,7 @@ class SidecarSupervisor:
             kwargs["start_new_session"] = True
         try:
             proc = subprocess.Popen(
-                [self._config.node_executable, str(entry)],
+                [self._config.resolved_node_executable(), str(entry)],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
