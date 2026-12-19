@@ -30,15 +30,13 @@ def _render_all_body() -> str:
 def test_render_all_renders_only_active_roster_and_clears_other():
     body = _render_all_body()
     # 只渲当前端:同一 _rh 写当前端名单,不得双写
-    assert '$(_m?"#phList":"#roster").innerHTML=_rh' in body
-    assert '$("#phList").innerHTML=_rh' not in body
-    assert '$("#roster").innerHTML=_rh' not in body
+    assert 'renderRosterIsland(_m?"phList":"roster")' in body
     # 另一端清空,切端后不留旧份同驻(重复 id)
     assert '_o=$(_m?"#roster":"#phList")' in body
     assert 'if(_o&&_o.innerHTML)_o.innerHTML=""' in body
     # 名单渲染在模式分支之前,两端共用同一 rosterHTML 同源
-    assert body.count("rosterHTML()") == 1
-    assert body.index("_rh=rosterHTML()") < body.index("_sec(renderPhone)")
+    assert "rosterHTML" not in body
+    assert body.index("renderRosterIsland") < body.index("_sec(renderPhone)")
     # 副标题现行形态:计数行删除,列表本身可见;sideSub 不得回退
     assert "phSub" not in body
     assert "roster-count" not in INDEX.read_text(encoding="utf-8")
@@ -71,11 +69,14 @@ def test_apps_skills_tools_clear_inactive_side():
     # （tabs 切技能/工具/MCP），清 skillsWrap 即清工具份；apps 与
     # skills 两对容器均只渲当前端并清另一端，旧双写 forEach 不得回退。
     src = INDEX.read_text(encoding="utf-8")
-    for cur, other in [("#phAppsWrap", "#appsWrap"),
-                       ("#phSkillsWrap", "#skillsWrap")]:
-        assert f'_o=$(_m?"{other}":"{cur}")' in src
-        assert f'_t=$(_m?"{cur}":"{other}")' in src
-    assert 'st.tab==="tools"?toolsHTML()' in src
+    # 第三批片B island 化等强重定向：apps/skills 宿主 render 仍只渲
+    # 当前端并清另一端（innerHTML=""），island 挂当前端容器。
+    assert 'var _o=document.querySelector(_m?"#appsWrap":"#phAppsWrap");if(_o)_o.innerHTML=""' in src
+    assert 'var _t=_m?"phAppsWrap":"appsWrap"' in src
+    assert "mountAppsIsland(_t,snapshot(),bridge)" in src
+    assert 'var _ids=_tools?["toolsWrap","phToolsWrap"]:["skillsWrap","phSkillsWrap"]' in src
+    assert 'var _o=document.getElementById(_m?_ids[0]:_ids[1]);if(_o)_o.innerHTML=""' in src
+    assert "mountSkillsIsland(_m?_ids[1]:_ids[0],snapshot(),bridge)" in src
     assert '["appsWrap","phAppsWrap"].forEach' not in src
     assert '["skillsWrap","phSkillsWrap"].forEach' not in src
 

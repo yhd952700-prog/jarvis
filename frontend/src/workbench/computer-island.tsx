@@ -1,0 +1,296 @@
+// Computer panel island: the single right-zone computer surface.
+// Panel/state derivation adapted from OpenMausBot ComputerPanel /
+// ComputerPanelHeading @ a6a2b8b4 (Apache-2.0, enterprise/ not read):
+// one phase derived from real status, screen shown only when a real
+// frame exists, takeover/estop as explicit controls. Status shape is
+// the Rakazo ComputerStatus contract @ 1cf4ae33 (Apache-2.0) already
+// served by the backend; activity rows are the OpenMausBot ActivityRow
+// format. No session => state "stopped", screenAvailable false, and
+// the panel says so — no fabricated screen, cursor or lease.
+// Backend contract (all owner-gated server-side):
+//   GET  /v1/desktop-control/bots/{id}/computer  (Rakazo status + browser/terminal/sessions)
+//   GET  /v1/workbench/bots/{id}/activity?space_id=  (Space-visible only, 404 otherwise)
+//   POST /v1/desktop-control/bots/{id}/browser/navigate|close, GET .../browser/screen
+//   POST /v1/desktop-control/sessions, .../sessions/{sid}/pause|resume|close, GET .../screen
+//   POST /v1/ops/bots/{id}/takeover|release, /v1/governance/control/emergency-stop[/clear]
+//   terminal: POST .../bots/{id}/terminal/sessions[/{sid}/commands|close]
+//     (flag off by default; every command needs its own approval_id)
+// Team/personal scope switching is preserved; team list is already
+// Space-filtered by the bridge.
+import React, { useState } from "react";
+import { TerminalView, type TerminalSnapshot } from "./terminal-island";
+import { createRoot, type Root } from "react-dom/client";
+
+export interface ComputerStatus {
+  botId: string; mode: string; kind: string; state: string;
+  controlHolder: string; controlBotId: string | null;
+  takeoverRequested: boolean; screenAvailable: boolean;
+  busyBotName: string | null; terminalAvailable: boolean;
+}
+export interface ActivityRow {
+  at: string; label: string; outcome: string; summary: string;
+}
+export interface TeamMember {
+  id: string; name: string; role: string; dept: string;
+  statusLabel: string; avatarSrc: string; avatarAlt: string;
+}
+export interface ComputerSnapshot {
+  scope: "personal" | "team";
+  live: boolean;
+  spaceLabel: string;
+  employee: { id: string; name: string; status: string; statusLabel: string;
+    avatarSrc: string; avatarAlt: string; permProfile: string; approval: string } | null;
+  team: TeamMember[];
+  loading: boolean;
+  error: string;
+  status: ComputerStatus | null;
+  browser: { started: boolean; title: string; url: string } | null;
+  desktop: { active: boolean; paused: boolean; backendReal: boolean } | null;
+  terminal: TerminalSnapshot | null;
+  takenOver: boolean;
+  estopActive: boolean;
+  govLabel: string;
+  activityState: string;
+  activityRows: ActivityRow[];
+  frameUrl: string;
+  frameError: string;
+  waiting: { prompt: string; taskId: string }[];
+  blocked: { reason: string; waitingOn: string; taskId: string; canSupply: boolean }[];
+  materialMsg: string;
+  materialError: boolean;
+}
+export interface ComputerBridge {
+  onScope(scope: "personal" | "team"): void;
+  onPickPersonal(id: string): void;
+  onClose(): void;
+  onExpand(): void;
+  onAction(kind: string, arg?: string): void;
+  onSupplyMaterial(taskId: string): void;
+}
+
+const STATE_LABEL: Record<string, string> = {
+  stopped: "已停止（无会话）", booting: "启动中", running: "运行中",
+  suspended: "已暂停", error: "异常",
+};
+const OUTCOME_LABEL: Record<string, string> = {
+  ran: "已完成", failed: "失败", running: "进行中",
+  allowed: "已批准", denied: "已拒绝", waiting: "等待中",
+};
+
+export function ComputerIslandView({ snap, bridge }: { snap: ComputerSnapshot; bridge: ComputerBridge }) {
+  const [url, setUrl] = useState("");
+  const e = snap.employee;
+  const scopeTabs = (
+    <div className="comp-scope" role="tablist" aria-label="电脑区范围">
+      <button type="button" role="tab" aria-selected={snap.scope === "personal"}
+        className={snap.scope === "personal" ? "on" : ""}
+        onClick={() => bridge.onScope("personal")}>
+        {e ? e.name + " 的电脑" : "个人电脑"}
+      </button>
+      <button type="button" role="tab" aria-selected={snap.scope === "team"}
+        className={snap.scope === "team" ? "on" : ""}
+        onClick={() => bridge.onScope("team")}>团队电脑</button>
+    </div>
+  );
+  if (snap.scope === "team") {
+    return (
+      <>
+        <div className="comp-h">
+          <div><h2>团队电脑区</h2>
+            <p>{snap.spaceLabel || "全部空间全员"} · 点成员看个人电脑</p></div>
+          <button type="button" className="bc-comp-close" aria-label="关闭电脑区"
+            onClick={() => bridge.onClose()}>×</button>
+        </div>
+        {scopeTabs}
+        {snap.team.length === 0 ? (
+          <div className="empty-state">
+            <h3>这个空间还没有成员</h3>
+            <p>创建员工后，这里显示全员的电脑状态。</p>
+          </div>
+        ) : (
+          <>
+            {snap.team.map((x) => (
+              <button type="button" className="team-row" key={x.id}
+                onClick={() => bridge.onPickPersonal(x.id)}>
+                <span className="face"><img loading="lazy" decoding="async"
+                  src={x.avatarSrc} alt={x.avatarAlt} /></span>
+                <span><b>{x.name}</b><small>{x.role} · {x.dept}</small></span>
+                <span className="st">{x.statusLabel}{snap.live ? "" : " · 电脑未连接"}</span>
+              </button>
+            ))}
+            <p className="st">点一位成员，进入他的个人电脑区。
+              {snap.live ? "" : "连接后端后显示各自真实画面。"}</p>
+          </>
+        )}
+      </>
+    );
+  }
+  const cs = snap.status;
+  const stopped = !snap.live || !cs || cs.state === "stopped";
+  return (
+    <>
+      <div className="comp-h">
+        <div><h2>{e ? e.name + " 的工作空间" : "团队电脑区"}</h2>
+          <p>独立工作空间 · 与其他员工隔离</p></div>
+        <button type="button" className="bc-comp-close" aria-label="关闭电脑区"
+          onClick={() => bridge.onClose()}>×</button>
+      </div>
+      {scopeTabs}
+      <div className="screen" tabIndex={0} role="button" aria-label="展开或收起电脑区"
+        onClick={() => bridge.onExpand()}
+        onKeyDown={(ev) => {
+          if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); bridge.onExpand(); }
+        }}>
+        {snap.frameUrl ? (
+          <img className="frame" alt="电脑真实画面" src={snap.frameUrl} />
+        ) : (
+          <div>
+            {e && (
+              <div className={"bigav av-anim-" + e.status}>
+                <img loading="lazy" decoding="async" src={e.avatarSrc} alt={e.avatarAlt} />
+              </div>
+            )}
+            <b>{stopped ? "电脑未连接" : "画面未取到"}</b>
+            <p>{stopped
+              ? "无活跃会话（stopped），连接后显示真实画面"
+              : "点下方按钮取真实画面，不显示假画面"}</p>
+          </div>
+        )}
+      </div>
+      <div className="jc-comp">
+        <h3>电脑</h3>
+        {!snap.live ? (
+          <div className="st">
+            演示模式：电脑未连接。正式版连接后显示真实画面与任务，授权后可暂停 / 接管 / 恢复。
+            {e && <><br />当前员工：{e.name} · {e.statusLabel}
+              <br />权限：{e.permProfile}<br />审批：{e.approval}</>}
+          </div>
+        ) : snap.loading && !cs ? (
+          <div className="st">正在读取电脑状态…</div>
+        ) : (
+          <>
+            {snap.error && <div className="err" role="alert">{snap.error}</div>}
+            <div className="st">
+              电脑状态：{cs ? (STATE_LABEL[cs.state] || cs.state) : "stopped"}
+              {cs?.busyBotName ? "（忙碌）" : ""}
+              {cs?.screenAvailable ? " · 画面可用" : " · 画面不可用"}
+              {cs?.takeoverRequested ? " · 等待接管确认" : ""}<br />
+              浏览器：{snap.browser?.started
+                ? "已打开 " + (snap.browser.title || snap.browser.url) : "未打开"}<br />
+              桌面会话：{snap.desktop?.active
+                ? (snap.desktop.paused ? "已暂停" : "进行中") +
+                  (snap.desktop.backendReal ? "" : "（当前系统无真画面）")
+                : "未开启"}<br />
+              终端：{snap.terminal?.sessionActive ? "会话进行中（每命令须逐条审批）"
+                : snap.terminal?.enabled ? "已启用，未建会话" : "未接通"}<br />
+              接管：{snap.takenOver ? "我接管中，派工已阻断" : "未接管"}<br />
+              急停：{snap.govLabel || "运行中"}
+            </div>
+            {snap.frameError && <div className="err" role="alert">{snap.frameError}</div>}
+            <div className="row2">
+              <input value={url} placeholder="输入网址打开" aria-label="网址"
+                onChange={(ev) => setUrl(ev.target.value)} />
+              <button type="button" className="primary"
+                onClick={() => bridge.onAction("nav", url)}>打开网页</button>
+            </div>
+            <div className="row2">
+              <button type="button" onClick={() => bridge.onAction("bscreen")}>看浏览器画面</button>
+              <button type="button" onClick={() => bridge.onAction("bclose")}>关闭浏览器</button>
+              {snap.desktop?.active ? (
+                <>
+                  <button type="button" onClick={() => bridge.onAction("dscreen")}>看桌面画面</button>
+                  <button type="button" onClick={() => bridge.onAction("stream")}>画面流真帧</button>
+                  {snap.desktop.paused
+                    ? <button type="button" onClick={() => bridge.onAction("resume")}>继续桌面</button>
+                    : <button type="button" onClick={() => bridge.onAction("pause")}>暂停桌面</button>}
+                  <button type="button" onClick={() => bridge.onAction("close")}>关闭桌面</button>
+                </>
+              ) : (
+                <button type="button" onClick={() => bridge.onAction("open")}>开启桌面</button>
+              )}
+            </div>
+            <div className="row2">
+              {snap.takenOver
+                ? <button type="button" onClick={() => bridge.onAction("release")}>交还派工</button>
+                : <button type="button" onClick={() => bridge.onAction("takeover")}>接管</button>}
+              {snap.estopActive
+                ? <button type="button" onClick={() => bridge.onAction("estopclear")}>解除急停</button>
+                : <button type="button" className="danger"
+                    onClick={() => bridge.onAction("estop")}>急停</button>}
+              <button type="button" onClick={() => bridge.onAction("refresh")}>刷新状态</button>
+            </div>
+            {snap.terminal && (
+              <TerminalView
+                snap={snap.terminal}
+                bridge={{
+                  onStart: () => bridge.onAction("term-start"),
+                  onClose: () => bridge.onAction("term-close"),
+                  onSubmit: (cmd) => bridge.onAction("term-cmd", cmd),
+                  onExecute: (cmd, appr) =>
+                    bridge.onAction("term-exec", cmd + "\n" + appr),
+                }}
+              />
+            )}
+            <h4>活动{snap.activityState ? " · " + snap.activityState : ""}</h4>
+            {snap.activityRows.length === 0 ? (
+              <div className="st">暂无真实活动事件。</div>
+            ) : snap.activityRows.slice(0, 8).map((r, i) => (
+              <div className="bc-item" key={i}>
+                <b>{r.label}</b>
+                <small>{OUTCOME_LABEL[r.outcome] || r.outcome}
+                  {r.summary ? " · " + r.summary : ""}
+                  {r.at ? " · " + r.at.replace("T", " ").slice(0, 19) : ""}</small>
+              </div>
+            ))}
+          </>
+        )}
+        {snap.waiting.map((t, i) => (
+          <section className="bc-sec" key={"w" + i}>
+            <h4>等待输入<span className="bc-tag">{snap.live ? "真实状态事件" : "未接通"}</span></h4>
+            <div className="bc-item"><b>等待输入</b>{t.prompt ? "：" + t.prompt : ""}
+              {t.taskId && <small>任务 {t.taskId}</small>}
+              <small>在该员工聊天里回复/补信息后自动退出等待</small></div>
+          </section>
+        ))}
+        {(snap.blocked.length > 0 || snap.materialMsg) && (
+          <section className="bc-sec">
+            <h4>受阻任务<span className="bc-tag">{snap.live ? "真实状态事件" : "未接通"}</span></h4>
+            {snap.blocked.map((t, i) => (
+              <div className="bc-item" key={i}><b>受阻</b>
+                {t.reason ? "：" + t.reason : ""}
+                {t.waitingOn && <small>等 {t.waitingOn}</small>}
+                {t.canSupply
+                  ? <small><button type="button" className="bc-btn"
+                      onClick={() => bridge.onSupplyMaterial(t.taskId)}>材料已补齐，继续</button></small>
+                  : snap.live && t.waitingOn && t.waitingOn !== "Hughes"
+                    ? <small>不是等补材料，补齐入口不适用</small> : null}
+              </div>
+            ))}
+            {snap.materialMsg && (
+              <div className={snap.materialError ? "bc-err" : "bc-note"}>{snap.materialMsg}</div>
+            )}
+          </section>
+        )}
+      </div>
+    </>
+  );
+}
+
+const roots = new Map<string, Root>();
+export function mountComputerIsland(bridge: ComputerBridge) {
+  return {
+    renderComputer(id: string, snap: ComputerSnapshot) {
+      const el = document.getElementById(id);
+      if (!el) return false;
+      let root = roots.get(id);
+      if (root && !el.firstChild) { try { root.unmount(); } catch { /* gone */ } roots.delete(id); root = undefined; }
+      if (!root || (root as any)._jcEl !== el) {
+        root = createRoot(el);
+        (root as any)._jcEl = el;
+        roots.set(id, root);
+      }
+      root.render(<ComputerIslandView snap={snap} bridge={bridge} />);
+      return true;
+    },
+  };
+}

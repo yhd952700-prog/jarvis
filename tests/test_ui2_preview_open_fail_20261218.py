@@ -107,11 +107,11 @@ def test_p0_kind_whitelist_preserves_legacy():
     # esc(m.text) 原文保留。
     assert "const KIND={task:" in INDEX
     assert 'approval:["审批请求","kind-approval"]' in INDEX
-    body = INDEX.split("function msgsHTML(e){", 1)[1].split(
-        "function decideApproval", 1)[0]
-    assert "if(m.kind&&KIND[m.kind])" in body
-    assert body.count("esc(m.text)") >= 2
-    assert "JarvisClean.hermes.mdHTML(m.text)" in body
+    # 聊天渲染已迁 React island：kind 白名单经 kindLabels 传入，未知 kind 落气泡
+    assert "function msgsHTML" not in INDEX
+    assert "kindLabels:KIND" in INDEX
+    isl = (ROOT / "frontend/src/workbench/islands.tsx").read_text(encoding="utf-8")
+    assert "snap.kindLabels[m.kind]" in isl
 
 
 def test_p0_button_error_distinguishes_cause():

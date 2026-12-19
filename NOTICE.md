@@ -96,3 +96,29 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+Employee profile island (2026-12-19): `frontend/src/workbench/profile-island.tsx`
+adapts the sectioned bot profile/settings structure of OpenMausBot
+`src/components/bot-panel/DetailsTab.tsx` / `SettingsPage.tsx` (commit
+a6a2b8b4fdf373ea6032f90d59f5c62b00feaa11, Apache License 2.0, Copyright 2026
+Milind Soni and OpenMausBot contributors; enterprise/ not read or used) and
+Rakazo `apps/web/src/pages/shell/bots/bot-settings-sections.tsx` /
+`apps/web/src/lib/bots/bot-profile-patch.ts` (commit
+1cf4ae3349e602973d8212eb30edb941a26698b3, Apache License 2.0), and the budget
+summary shape of Paperclip `ui/src/pages/AgentBudgetsPanel.tsx` (commit
+76e93e69032b5e95ea6023fbfba7c8f02b5ffb77, MIT License, Copyright (c) 2025
+Paperclip AI). Hermes Agent profiles and OpenClaw agents memory panel were
+audited for form only; no code copied from either.
+
+Terminal + files islands (2026-12-19, fe3): `frontend/src/workbench/terminal-island.tsx`
+extracts the persistent-session / scrollback / follow-scroll / history-recall
+logic of the Hermes terminal surface (commit f475d8c5, MIT License, Copyright
+(c) 2025 Nous Research; Electron IPC not carried over). xterm is not included:
+the backend contract is argv request/response with per-command approval, not a
+pty stream, so no new third-party dependency or SBOM entry arises.
+`frontend/src/workbench/files-island.tsx` adapts the artifact-card presentation
+of Paperclip artifacts (commit 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77, MIT
+License, Copyright (c) 2025 Paperclip AI) and the preview-pane shape of
+OpenMausBot file-viewers (commit a6a2b8b4fdf373ea6032f90d59f5c62b00feaa11,
+Apache License 2.0, Copyright 2026 Milind Soni and OpenMausBot contributors;
+enterprise/ not read or used).
