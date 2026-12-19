@@ -43,14 +43,17 @@ def test_committed_sbom_is_real_cyclonedx():
     assert "cyclonedx-py" in tool_names
     root = data.get("metadata", {}).get("component", {})
     assert root.get("name") == "jarvis-ai-os"
-    # 200 个 requirements 钉（2026-12-17 打包盘点实测；此前 196 计数
-    # 未随 requirements 增长同步，SBOM 本体已为 221=200+7+14）+ 7 个 native 组件：5 个 lxml 静态链入
-    # （libiconv/libxml2/libxslt/libexslt/zlib，2026-12-12 LGPL 核实后
-    # 补入）+ cpython/bzip2（runtime 整树随包，2026-12-13 核查后补入，
-    # 见 scripts/generate_sbom.py NATIVE_COMPONENTS）+ 14 个五家上游
-    # 移植模块组件（Hermes/Paperclip/OpenClaw/Rakazo/OpenMausBot，
-    # 2026-12-17 并入根清单，源登记 src/integrations/<家>/SBOM-<家>.json）。
-    assert len(data.get("components", [])) == 221
+    # 组件总数派生核对（不写死，防登记增长后计数过期：本断言曾停在
+    # 221 而实盘已 225）：requirements 钉 + native 组件（5 个 lxml
+    # 静态链入 libiconv/libxml2/libxslt/libexslt/zlib + cpython/bzip2，
+    # 见 scripts/generate_sbom.py NATIVE_COMPONENTS）+ 五家上游移植
+    # 模块组件（源登记 src/integrations/<家>/SBOM-<家>.json，2026-12-19
+    # 二批 C 并根后 20 件）。
+    gen = _load_script()
+    expected = (len(gen.parse_requirements(gen.REQUIREMENTS))
+                + len(gen.NATIVE_COMPONENTS)
+                + len(gen.ported_components()))
+    assert len(data.get("components", [])) == expected
     by_name = {c["name"]: c for c in data["components"]}
     assert by_name["libiconv"]["version"] == "1.17.1"
     assert by_name["libxml2"]["version"] == "2.11.9"

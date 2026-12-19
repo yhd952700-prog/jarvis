@@ -20,7 +20,7 @@ and verifies the result component-by-component:
   Paperclip, OpenClaw, Rakazo, OpenMausBot) register each ported
   module in ``src/integrations/<family>/SBOM-<family>.json``; those
   files are the source of truth and this script appends one CycloneDX
-  component per module (14 total) deterministically, so regeneration
+  component per registered module deterministically, so regeneration
   never drops them. ``verify`` fails when any is missing or its
   upstream-commit version drifts.
 * cross-check — ``uv.lock``: reported, not fatal. The lockfile and the
@@ -168,13 +168,24 @@ def _write_sbom(path: Path, data: dict) -> None:
 
 
 def ported_components() -> list:
-    """CycloneDX components for the 15 ported upstream modules.
+    """CycloneDX components for the registered ported upstream modules.
 
     Read from ``src/integrations/<family>/SBOM-<family>.json`` so the
     root SBOM can never silently drift from the per-family
     registration (upstream repo/commit, license, feature flag,
     wiring status). Deterministic order: family order above, then
     module order as registered.
+
+    Registration contract (backend-five batch2 shard C, 2026-12-19;
+    applies to every new port, wherever the ported code lands):
+    ``jarvis_path`` is exactly one real repo-relative ``.py`` file --
+    never a compound "a.py + b.py" string (that produced a garbage
+    component stem and broke the is-file guard); multi-file ports list
+    every file in ``jarvis_paths`` with ``jarvis_path`` as the primary;
+    a port whose primary file is ``__init__.py`` (or otherwise not
+    uniquely named) registers an explicit ``component_name`` used for
+    the CycloneDX component name/purl. ``enterprise/`` and commercial
+    ``license-*`` upstream code are never registered as usable ports.
     """
     components = []
     for family in PORTED_UPSTREAM_FAMILIES:
@@ -189,7 +200,22 @@ def ported_components() -> list:
             # separators so a backslash-written registration (or a Windows
             # Path round-trip) cannot change the SBOM bytes.
             jarvis_path = str(module["jarvis_path"]).replace("\\", "/")
-            stem = PurePosixPath(jarvis_path).stem
+            if " " in jarvis_path or not jarvis_path.endswith(".py"):
+                raise ValueError(
+                    f"{family}: jarvis_path must be one real .py file, "
+                    f"got {jarvis_path!r}; list extra files in "
+                    "jarvis_paths instead")
+            for upstream_path in module.get("upstream_paths") or []:
+                upstream_posix = str(upstream_path).replace("\\", "/")
+                if (upstream_posix.startswith("enterprise/")
+                        or "/enterprise/" in upstream_posix
+                        or PurePosixPath(upstream_posix).name.startswith(
+                            "license-")):
+                    raise ValueError(
+                        f"{family}: forbidden upstream path registered "
+                        f"as usable port: {upstream_posix!r}")
+            stem = str(module.get("component_name")
+                       or PurePosixPath(jarvis_path).stem)
             name = f"{family}/{stem}"
             purl = f"pkg:generic/jarvis-port-{family}-{stem.replace('_', '-')}@{commit}"
             license_id = str(module.get("license") or upstream["license"])
@@ -200,6 +226,10 @@ def ported_components() -> list:
                 {"name": "liuhao:ported-from", "value": repository},
                 {"name": "liuhao:upstream-commit", "value": commit},
                 {"name": "liuhao:jarvis-path", "value": jarvis_path},
+                {"name": "liuhao:jarvis-paths",
+                 "value": "; ".join(
+                     str(p).replace("\\", "/")
+                     for p in module.get("jarvis_paths") or [jarvis_path])},
                 {"name": "liuhao:upstream-paths",
                  "value": "; ".join(
                      str(p).replace("\\", "/")
