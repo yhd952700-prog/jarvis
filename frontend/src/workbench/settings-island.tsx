@@ -33,6 +33,7 @@ export interface SettingsSnapshot {
   ops: {
     loaded: boolean; busy: string; confirm: string; pair: string; err: string;
     health: string; sidecarRestart?: boolean;
+    subsystems: string; subsystemsState: string; subsystemsTag: string;
     tracing: string; tracingState: string;
     tracingTag: string;
     logs: string; logsState: string; logsTag: string;
@@ -152,6 +153,9 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
         {o.sidecarRestart && btn("sidecar-restart",
           o.busy === "sidecar-restart" ? "重启中…" : "重启双引擎",
           "", o.busy === "sidecar-restart")}</Line>
+      <Line t="子系统" d={o.subsystems} state={o.subsystemsState}>
+        <Tag t={o.subsystemsTag} />
+      </Line>
       <Line t="链路追踪" d={o.tracing} state={o.tracingState}>
         <Tag t={o.tracingTag} />
       </Line>
