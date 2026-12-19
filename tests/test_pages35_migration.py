@@ -18,6 +18,21 @@ INDEX = (ROOT / "ui2-workbench" / "index.html").read_text(encoding="utf-8")
 REGISTRY = (ROOT / "console-src" / "src" / "pages" / "registry.ts").read_text(encoding="utf-8")
 
 
+def _page_code():
+    # 等强重定向（清理版入口）：adapter 内嵌在同一文件（零外置脚本，
+    # 第一批已锁），单接缝纪律查页面代码——剥内嵌 adapter 段与注释
+    # 后零后端路径，唯一残留是推送 SW 脚本 URL（register 必须给
+    # 脚本地址、无法走 adapter fetch），逐字枚举钉死。
+    start = INDEX.index("/* adapter.js 内嵌")
+    end = INDEX.index("</script>",
+                      INDEX.index("window.JarvisAdapter = {", start))
+    page = INDEX[:start] + INDEX[end:]
+    return re.sub(r"/\*.*?\*/", "", page, flags=re.S)
+
+
+PAGE = _page_code()
+
+
 def _decl_line(name):
     """抽 INDEX 中某状态容器的声明行（状态声明已前移脚本最前，TDZ 修复）。"""
     for line in INDEX.splitlines():
@@ -81,9 +96,9 @@ def test_index_small_card_uses_adapter_only_no_backend_paths():
     for label in ("例行程序", "提醒", "收件箱与通知", "治理状态", "验证交付清单"):
         assert label in INDEX, label
     # 单接缝纪律：页面不写后端路径
-    assert "/v1/routines" not in INDEX
-    assert "/v1/governance" not in INDEX
-    assert "/v1/verification" not in INDEX
+    assert "/v1/routines" not in PAGE
+    assert "/v1/governance" not in PAGE
+    assert "/v1/verification" not in PAGE
 
 
 def test_adapter_calls_real_backend_paths_via_mock_fetch(tmp_path):
@@ -188,7 +203,7 @@ def test_index_pages35b_card_uses_adapter_only_no_backend_paths():
         assert label in INDEX, label
     for path in ("/v1/skills", "/v1/memory", "/v1/knowledge", "/v1/files",
                  "/v1/about", "/v1/system", "/v1/identity", "/v1/plugins"):
-        assert path not in INDEX, path
+        assert path not in PAGE, path
 
 
 def test_adapter_pages35b_calls_real_backend_paths_via_mock_fetch(tmp_path):
@@ -331,7 +346,7 @@ def test_index_pages35c_card_uses_adapter_only_no_backend_paths():
                   "总览", "自改审查"):
         assert label in INDEX, label
     # 单接缝纪律：页面零后端路径
-    assert "/v1/" not in INDEX
+    assert PAGE.count("/v1/") == 1 and 'navigator.serviceWorker.register("/v1/push/sw.js"' in PAGE
 
 
 def test_adapter_pages35c_calls_real_backend_paths_via_mock_fetch(tmp_path):
@@ -505,8 +520,11 @@ def test_index_pages35d_card_uses_adapter_only_no_backend_paths():
                   "主机健康", "桌面版下载", "设置聚合"):
         assert label in INDEX, label
     # 单接缝纪律：页面零后端路径；完整凭据不在小卡取回
-    assert "/v1/" not in INDEX
-    assert "getVaultEntry" not in INDEX
+    assert PAGE.count("/v1/") == 1 and 'navigator.serviceWorker.register("/v1/push/sw.js"' in PAGE
+    # 完整凭据不在 p35 小卡取回：页面唯一 getVaultEntry 调用是保险库
+    # 揭示弹窗（关闭即清除），p35 段零调用，新增任何调用即红。
+    assert PAGE.count("getVaultEntry") == 1
+    assert "JarvisAdapter.getVaultEntry(id)" in PAGE
     # pages35f 起解锁在「可操作二」卡确认后真触发;完整凭据仍不在页面取回
     assert "vaultUnlock" in INDEX
 
@@ -645,7 +663,7 @@ def test_index_pages35e_operable_card_wiring():
                   "锁定保险库", "撤销连接", "原型模式未连接后端"):
         assert label in INDEX, label
     # 单接缝：index 零后端路径
-    assert "/v1/" not in INDEX
+    assert PAGE.count("/v1/") == 1 and 'navigator.serviceWorker.register("/v1/push/sw.js"' in PAGE
     # 危险动作二次确认文案在位（删除/撤销/恢复/急停）
     for msg in ("删除例行", "删除提醒", "撤销连接", "再次确认：真的恢复最近备份",
                 "再次确认：真的紧急停止", "风险档位"):
@@ -772,7 +790,7 @@ def test_index_pages35f_operable2_card_wiring():
                   "删除我的数据", "解锁保险库", "生成强密码", "连Notion",
                   "全局搜索", "常驻轮询", "自动同步到后端"):
         assert label in INDEX, label
-    assert "/v1/" not in INDEX  # 单接缝
+    assert PAGE.count("/v1/") == 1 and 'navigator.serviceWorker.register("/v1/push/sw.js"' in PAGE  # 单接缝
     # 危险动作确认文案 + 凭据不留存口径
     for msg in ("再次确认：真的合入", "再次确认：真的回滚",
                 "打字「删除我的数据」", "只发后端", "不显示假成功"):

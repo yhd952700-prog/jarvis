@@ -18,12 +18,13 @@ INDEX = (ROOT / "ui2-workbench" / "index.html").read_text(encoding="utf-8")
 def test_general_settings_folded_into_six_groups():
     # 等强重定向（清理版入口）：设置现行分组 = 五组导航（通用/
     # Bot/权限/保险库/用量），默认停在通用组，组态 cur 跨
-    # renderSettings 重渲染保留，桌面/手机双端同渲；通用组内
+    # renderSettings 重渲染保留，设置只渲当前端并清另一端
+    # （双渲致重复 id/密钥框双份，2026-12-18 第二批 D 组）；通用组内
     # 外观/通知/输入/性能等原卡行保留且顺序不变。
     assert 'var GROUPS=[["general","通用"],["bot","Bot"],["perm","权限"],["vault","保险库"],["usage","用量"]];' in INDEX
     assert 'var cur="general";' in INDEX
     assert "window.setGroup=function(g){cur=g;window.renderSettings()};" in INDEX
-    assert 'if(a)a.innerHTML=html("show");if(b)b.innerHTML=html("phShow");' in INDEX
+    assert 'var _o=_m?a:b;if(_o)_o.innerHTML="";var _t=_m?b:a;if(_t)_t.innerHTML=html(_m?"phShow":"show");' in INDEX
     markers = ['line("外观","浅色"', 'line("通知",', 'line("输入",', 'line("性能",']
     positions = [INDEX.index(m) for m in markers]
     assert positions == sorted(positions)
