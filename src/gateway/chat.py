@@ -1016,7 +1016,12 @@ def _bot_prompt(
         try:
             from .account_memory import list_bot_entries
 
-            entries = list_bot_entries(owner, bot_id)
+            # B-11：Bot 会话只注入该 Bot 当前 Space 的记忆，
+            # 迁 Space 后旧 Space 条目不进新会话上下文。
+            entries = list_bot_entries(
+                owner, bot_id,
+                space_id=str(bot.get("space_id") or "") or None,
+            )
             for entry in entries[-5:]:
                 text = str(entry.get("text") or "").strip()
                 if text:

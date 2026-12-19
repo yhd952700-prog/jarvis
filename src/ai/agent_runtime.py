@@ -266,8 +266,12 @@ class AgentRuntime:
         artifact_index: Any = None,
         enable_model_planning: bool = False,
         model_generator: Optional[Callable[[str], str]] = None,
+        space_id: str = "",
     ) -> None:
         self.scope = scope
+        #: B-11：运行记忆所属 Space；空 = global_legacy 桶（不进
+        #: 任何 Space，学习指令也不跨 Space 生效）。
+        self.space_id = str(space_id or "").strip()
         self.engine = ExecutionEngine(
             scope=scope,
             capability_executor=capability_executor,
@@ -874,7 +878,9 @@ class AgentRuntime:
 
         # Collect all semantic/learning memories at this scope and higher.
         try:
-            all_entries = self.memory.scope_filter(mem_scope)
+            all_entries = self.memory.scope_filter(
+                mem_scope, space_id=self.space_id or None
+            )
         except Exception:
             return None  # memory unavailable => don't block (availability)
 
@@ -959,6 +965,7 @@ class AgentRuntime:
             self.memory.store(
                 key, episodic, tier=MemoryTier.MID_TERM, scope=scope,
                 tags={"episodic", "agent_run"},
+                space_id=self.space_id or None,
             )
             written.append(key)
         except Exception as exc:
@@ -975,6 +982,7 @@ class AgentRuntime:
                 self.memory.store(
                     k2, learn, tier=MemoryTier.MID_TERM, scope=scope,
                     tags={"semantic", "learning"},
+                    space_id=self.space_id or None,
                 )
                 written.append(k2)
             except Exception as exc:

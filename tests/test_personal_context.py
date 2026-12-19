@@ -17,15 +17,15 @@ class _FakeMemoryKernel:
         self.deleted_keys = []
         self.deleted_prefixes = []
 
-    def store(self, key, value, tier=None, scope=None, tags=None):
+    def store(self, key, value, tier=None, scope=None, tags=None, space_id=None):
         self.stored.append((key, value, set(tags or ())))
         return None
 
-    def delete_by_key(self, key):
+    def delete_by_key(self, key, space_id=None):
         self.deleted_keys.append(key)
         return 1
 
-    def delete_by_key_prefix(self, prefix):
+    def delete_by_key_prefix(self, prefix, space_id=None):
         self.deleted_prefixes.append(prefix)
         return 2
 

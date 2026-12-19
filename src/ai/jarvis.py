@@ -2051,7 +2051,12 @@ class JarvisAssistant:
                 try:
                     # 在途登记：同步工具调用不可取消，急停在此期间
                     # 触发时状态面显示「停止请求中」直到本调用返回。
-                    with track_inflight("tool_dispatch", cancellable=False):
+                    from src.kernels.memory import memory_space_context
+
+                    with track_inflight("tool_dispatch", cancellable=False), \
+                            memory_space_context(session_space):
+                        # B-11：工具执行期绑定会话 Space，kernel 记忆
+                        # 读写只在该 Space 内（search_memory 等）。
                         result = self.tools.execute(
                             tool.tool_id, exec_args,
                             principal_id=self.audit_principal,
@@ -2211,10 +2216,18 @@ class JarvisAssistant:
                         exc,
                     )
                 try:
+                    _bot_row = getattr(self, "bot_row", None)
+                    _turn_space = (
+                        str(_bot_row.get("space_id") or "")
+                        if isinstance(_bot_row, dict) else ""
+                    )
                     self.memory.store(
                         f"turn:{self.principal}:{self.turn}",
                         {"user": message, "assistant": reply},
                         tags={"conversation", "assistant:jarvis"},
+                        # B-11：Bot 会话的轮次记忆落该 Bot 的 Space；
+                        # 无 Bot 的账号级会话落 global_legacy 桶。
+                        space_id=_turn_space,
                     )
                 except Exception as exc:  # noqa: BLE001
                     # 会话正文已经提交成功：memory 只是附属索引，失败不能把整轮
@@ -2358,8 +2371,18 @@ class JarvisAssistant:
             owner = str(self.audit_principal or "")
             if owner.startswith("user-"):
                 owner = owner[len("user-"):]
+            _bot_row = getattr(self, "bot_row", None)
+            _recall_space = (
+                str(_bot_row.get("space_id") or "")
+                if isinstance(_bot_row, dict) else None
+            )
             recalled = (
-                recall_entries_for_owners([owner], message, limit=5)
+                recall_entries_for_owners(
+                    [owner], message, limit=5,
+                    # B-11：Bot 会话只召回该 Space 记忆；账号级
+                    # 会话保持 owner 旧口径。
+                    space_id=_recall_space or None,
+                )
                 if owner
                 else []
             )

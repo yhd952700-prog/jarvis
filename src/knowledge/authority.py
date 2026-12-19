@@ -50,7 +50,7 @@ KNOWLEDGE_STORES: Tuple[Dict[str, Any], ...] = (
         "write_owner": "src.ai.knowledge.memory（HTTP /v1/knowledge/enterprise/memory）",
         "owner_field": "lt_memories.owner",
         "space_field": "lt_memories.space_id",
-        "retrieval": "列表/视图按 Viewer 账号+scope+Space 交集",
+        "retrieval": "列表/视图按 Viewer 账号+scope+Space 交集；global_legacy 登记满 30 天未认领旧口径默认不可见",
     },
     {
         "id": "account_memory",
@@ -61,7 +61,7 @@ KNOWLEDGE_STORES: Tuple[Dict[str, Any], ...] = (
         "write_owner": "gateway account_memory",
         "owner_field": "owner / bot tag",
         "space_field": "space_id",
-        "retrieval": "Space 列精确过滤，global_legacy 不进 Space",
+        "retrieval": "Space 列精确过滤，global_legacy 不进 Space；登记满 30 天未认领旧口径默认不可见，认领清单可查可认",
     },
     {
         "id": "mem0_adapter",
@@ -86,15 +86,20 @@ KNOWLEDGE_STORES: Tuple[Dict[str, Any], ...] = (
         "retrieval": "Legacy Adapter：只读兼容，归属不明按 global_legacy 对待",
     },
     {
+        # B-11 定版（2026-12-19，工程内定）：kernel 是 agent 运行
+        # 记忆（episodic/learning/turn/experience）的唯一权威，
+        # 不是用户长期记忆权威（那是 account_memory）也不是企业
+        # 长期记忆权威（enterprise_lt_memory）；三者实体不同、
+        # 无双写同步。画像条目是 personal_context 的派生副本。
         "id": "kernel_memory",
         "entity": "Memory Kernel tiers（agent 运行记忆）",
-        "role": "legacy_readonly",
-        "storage": "memory_store.db: memory_entries（tier:key，无 owner/Space）",
-        "code": "src/kernels/memory/{store,backends}.py",
+        "role": "authoritative",
+        "storage": "memory_store.db: memory_entries（space_id 列，B-11 已隔离）",
+        "code": "src/kernels/memory/{__init__,store,backends}.py",
         "write_owner": "MemoryKernel（agent runtime 内部，非知识库权威）",
-        "owner_field": None,
-        "space_field": None,
-        "retrieval": "内部 key 检索；不得作为跨 Space 知识来源，收敛待排期",
+        "owner_field": "key/tag 内 principal 标记（profile:/turn:/agent:）",
+        "space_field": "space_id（''=global_legacy，30 天认领窗口）",
+        "retrieval": "Space 精确相等 fail-closed；无 Space 上下文只看 global_legacy 桶，跨 Space 读不到",
     },
     {
         "id": "ai_memory_structures",

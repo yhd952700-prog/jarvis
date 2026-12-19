@@ -15,7 +15,11 @@ import re
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from ...kernels.audit import audit_query
-from ...kernels.memory import MemoryScope, filter_memory
+from ...kernels.memory import (
+    MemoryScope,
+    current_memory_space_id,
+    filter_memory,
+)
 from ..observability import observe
 from ..personal_context import get_personal_context
 from ..tool_registry import Tool
@@ -138,6 +142,8 @@ def make_tools(
             if is_root_account(account):
                 accounts = set(subtree) or accounts
             # 成员传 subtree 一律按 self 处理：越权不能由模型一句话打开。
+        # B-11：只搜当前 Space 上下文内的 kernel 记忆；无上下文
+        # 只看 global_legacy 桶，跨 Space 条目一律不进结果。
         entries = filter_memory(MemoryScope.L1)
         q_text = str(q)
         q = q_text.lower()
@@ -160,7 +166,8 @@ def make_tools(
             from src.gateway.account_memory import recall_entries_for_owners
 
             for entry in recall_entries_for_owners(
-                sorted(accounts), q_text, limit=5, min_score=2
+                sorted(accounts), q_text, limit=5, min_score=2,
+                space_id=current_memory_space_id(),
             ):
                 items.append(
                     {

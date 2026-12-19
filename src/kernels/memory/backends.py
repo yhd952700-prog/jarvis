@@ -128,6 +128,9 @@ class SqliteBackend:
     def load_all(self) -> List[Dict[str, Any]]:
         return self._store.load_all()
 
+    def load(self, key_hash: str) -> Optional[Dict[str, Any]]:
+        return self._store.load(key_hash)
+
     def count(self) -> int:
         return self._store.count()
 
@@ -160,6 +163,9 @@ MEMORY_COLUMNS: Tuple[Tuple[str, str, bool], ...] = (
     ("access_count", "INTEGER", False),
     ("last_accessed", "TEXT", True),
     ("provenance", "TEXT", True),
+    # B-11 Space 隔离：'' = global_legacy；登记时刻起 30 天认领窗口。
+    ("space_id", "TEXT", False),
+    ("legacy_registered_at", "TEXT", True),
 )
 
 MEMORY_COLUMN_NAMES: Tuple[str, ...] = tuple(name for name, _t, _n in MEMORY_COLUMNS)
@@ -282,6 +288,7 @@ class SqlAlchemyBackend:
             with self._engine.begin() as conn:
                 if self._create_schema:
                     self._metadata_obj.create_all(conn)
+                    self._migrate_space_columns(conn)
         except Exception as exc:
             engine, self._engine = self._engine, None
             try:
@@ -291,6 +298,40 @@ class SqlAlchemyBackend:
             raise BackendUnavailableError(
                 f"无法连接/建表（{_redact(self._url)}）：{type(exc).__name__}: {exc}"
             ) from exc
+
+    def _migrate_space_columns(self, conn) -> None:
+        """B-11 迁移（幂等）：存量表补 space_id/legacy_registered_at 并登记。
+
+        只加列不改数据：存量行 space_id=''（global_legacy），登记
+        时刻为本次迁移时刻，30 天认领窗口从登记起算。回滚：旧代码
+        忽略新列；整库回滚用迁移前备份。SQLite/PostgreSQL 的
+        ADD COLUMN 语法一致。
+        """
+        from datetime import datetime, timezone
+
+        from sqlalchemy import inspect, text
+
+        existing = {
+            col["name"]
+            for col in inspect(conn).get_columns(TABLE_NAME)
+        }
+        if "space_id" not in existing:
+            conn.execute(text(
+                f"ALTER TABLE {TABLE_NAME} ADD COLUMN space_id"
+                " TEXT NOT NULL DEFAULT ''"
+            ))
+        if "legacy_registered_at" not in existing:
+            conn.execute(text(
+                f"ALTER TABLE {TABLE_NAME} ADD COLUMN legacy_registered_at TEXT"
+            ))
+        conn.execute(
+            text(
+                f"UPDATE {TABLE_NAME} SET legacy_registered_at = :stamp"
+                " WHERE space_id = ''"
+                " AND (legacy_registered_at IS NULL OR legacy_registered_at = '')"
+            ),
+            {"stamp": datetime.now(timezone.utc).isoformat()},
+        )
 
     def _ensure_ready(self) -> Any:
         if self._engine is None:
@@ -310,12 +351,15 @@ class SqlAlchemyBackend:
                     columns.append(Column(name, Text, primary_key=True))
                 elif kind == "INTEGER":
                     columns.append(Column(name, Integer, nullable=nullable, server_default="0"))
+                elif name == "space_id":
+                    columns.append(Column(name, Text, nullable=nullable, server_default=""))
                 else:
                     columns.append(Column(name, Text, nullable=nullable))
             table = Table(TABLE_NAME, metadata, *columns)
             Index("idx_memory_tier", table.c.tier)
             Index("idx_memory_scope", table.c.scope)
             Index("idx_memory_key", table.c.key)
+            Index("idx_memory_space", table.c.space_id)
             self._metadata, self._table = metadata, table
         return self._metadata
 
@@ -348,6 +392,8 @@ class SqlAlchemyBackend:
         row = {name: entry.get(name) for name in MEMORY_COLUMN_NAMES}
         if row["access_count"] is None:
             row["access_count"] = 0
+        if row["space_id"] is None:
+            row["space_id"] = ""
         with self._lock, engine.begin() as conn:
             self._upsert(conn, row)
 
@@ -375,6 +421,17 @@ class SqlAlchemyBackend:
             mapping = row._mapping
             out.append({name: mapping[name] for name in MEMORY_COLUMN_NAMES})
         return out
+
+    def load(self, key_hash: str) -> Optional[Dict[str, Any]]:
+        engine = self._ensure_ready()
+        table = self.table
+        stmt = table.select().where(table.c.key_hash == key_hash)
+        with self._lock, engine.connect() as conn:
+            row = conn.execute(stmt).fetchone()
+        if row is None:
+            return None
+        mapping = row._mapping
+        return {name: mapping[name] for name in MEMORY_COLUMN_NAMES}
 
     def count(self) -> int:
         from sqlalchemy import func, select

@@ -511,6 +511,8 @@ _MEMORY_TABLES: Dict[str, Tuple[str, ...]] = {
     # 不进任何 Space（fail-closed，见 _restore_memory）。
     "account_memory_entries": (
         "id", "owner", "text", "source", "tags", "created_at", "space_id",
+        # B-11：认领登记时刻随备份带走，恢复后 30 天窗口不重置/不丢失。
+        "legacy_registered_at",
     ),
     "account_memory_custody": ("owner", "enabled", "updated_at", "updated_by"),
 }
@@ -523,6 +525,8 @@ _KERNEL_MEMORY_TABLES: Dict[str, Tuple[str, ...]] = {
         "key_hash", "entry_id", "key", "value", "tier", "scope", "created_at",
         "expires_at", "tags", "correlation_id", "access_count",
         "last_accessed", "provenance",
+        # B-11：Space 归属 + 认领登记时刻随备份带走。
+        "space_id", "legacy_registered_at",
     ),
 }
 _PERSONAL_CONTEXT_TABLES: Dict[str, Tuple[str, ...]] = {
@@ -3855,14 +3859,17 @@ def _restore_memory(memory: Any) -> Dict[str, int]:
                 str(row.get("created_at") or ""),
                 # 旧备份无 space_id → ''（global_legacy），绝不猜 Space。
                 str(row.get("space_id") or "").strip(),
+                # 登记时刻原样落回；旧包无此字段留空，下次连接登记。
+                row.get("legacy_registered_at") or None,
             )
             if not values[0] or not values[1] or not values[2]:
                 report["skipped"] += 1
                 continue
             cursor = connection.execute(
                 "INSERT OR IGNORE INTO account_memory_entries "
-                "(id, owner, text, source, tags, created_at, space_id) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "(id, owner, text, source, tags, created_at, space_id,"
+                " legacy_registered_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 values,
             )
             if cursor.rowcount:
@@ -3976,10 +3983,25 @@ def _restore_kernel_memory(kernel_memory: Any) -> Dict[str, int]:
                 created_at TEXT NOT NULL, expires_at TEXT,
                 tags TEXT, correlation_id TEXT NOT NULL,
                 access_count INTEGER NOT NULL DEFAULT 0,
-                last_accessed TEXT, provenance TEXT
+                last_accessed TEXT, provenance TEXT,
+                space_id TEXT NOT NULL DEFAULT '',
+                legacy_registered_at TEXT
             );
             """
         )
+        # 存量本机库补列（幂等，只加列不改数据）。
+        _cols = {
+            r[1] for r in connection.execute("PRAGMA table_info(memory_entries)")
+        }
+        if "space_id" not in _cols:
+            connection.execute(
+                "ALTER TABLE memory_entries ADD COLUMN space_id"
+                " TEXT NOT NULL DEFAULT ''"
+            )
+        if "legacy_registered_at" not in _cols:
+            connection.execute(
+                "ALTER TABLE memory_entries ADD COLUMN legacy_registered_at TEXT"
+            )
         for row in rows:
             if not isinstance(row, dict):
                 report["skipped"] += 1
@@ -3995,7 +4017,8 @@ def _restore_kernel_memory(kernel_memory: Any) -> Dict[str, int]:
                 "INSERT OR IGNORE INTO memory_entries "
                 "(key_hash, entry_id, key, value, tier, scope, created_at, "
                 " expires_at, tags, correlation_id, access_count, last_accessed,"
-                " provenance) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " provenance, space_id, legacy_registered_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     key_hash, entry_id, key, value,
                     str(row.get("tier") or "PERSISTENT"),
@@ -4007,6 +4030,8 @@ def _restore_kernel_memory(kernel_memory: Any) -> Dict[str, int]:
                     int(row.get("access_count") or 0),
                     row.get("last_accessed"),
                     row.get("provenance"),
+                    str(row.get("space_id") or "").strip(),
+                    row.get("legacy_registered_at") or None,
                 ),
             )
             if cursor.rowcount:

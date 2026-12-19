@@ -27,6 +27,11 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field, field_validator
 
+from ..common.global_legacy import (
+    legacy_deadline,
+    legacy_sql_visible_clause,
+    legacy_visible,
+)
 from ..common.input_guard import normalize_required_text, reject_unsafe_text
 from ..common.data_paths import resolve_store_path
 from ..kernels.identity import _accounts, get_identity_manager
@@ -68,7 +73,8 @@ CREATE TABLE IF NOT EXISTS account_memory_entries (
     source     TEXT NOT NULL DEFAULT '',
     tags       TEXT NOT NULL DEFAULT '[]',
     created_at TEXT NOT NULL,
-    space_id   TEXT NOT NULL DEFAULT ''
+    space_id   TEXT NOT NULL DEFAULT '',
+    legacy_registered_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_memory_owner ON account_memory_entries(owner);
 CREATE TABLE IF NOT EXISTS account_memory_custody (
@@ -102,7 +108,8 @@ CREATE TABLE IF NOT EXISTS account_memory_decisions (
     hits       INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
-    space_id   TEXT NOT NULL DEFAULT ''
+    space_id   TEXT NOT NULL DEFAULT '',
+    legacy_registered_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_decisions_owner ON account_memory_decisions(owner);
 CREATE INDEX IF NOT EXISTS idx_decisions_owner_bot ON account_memory_decisions(owner, bot_id);
@@ -167,6 +174,18 @@ class MemoryAdoptRequest(BaseModel):
     子账号侧数据与可见性完全不变（子账号看不到根的动作）。
     """
     account_id: str = Field("", max_length=128, description="来源账号；空=整棵子树")
+
+
+class GlobalLegacyClaimRequest(BaseModel):
+    """认领一条 global_legacy 到指定 Space（认领后恢复可见）。
+
+    ``kind``: entry（长期记忆）/ decision（决定）/ lt_memory
+    （企业长期记忆）/ kernel_entry（运行记忆，仅主账号）。
+    """
+
+    kind: str = Field(..., max_length=32)
+    id: str = Field(..., min_length=1, max_length=256)
+    space_id: str = Field(..., min_length=1, max_length=128)
 
 
 class UnassignedMemoryEntry(BaseModel):
@@ -304,6 +323,21 @@ def _ensure_space_columns(connection: sqlite3.Connection) -> None:
             connection.execute(
                 f"ALTER TABLE {table} ADD COLUMN space_id TEXT NOT NULL DEFAULT ''"
             )
+        if cols and "legacy_registered_at" not in cols:
+            connection.execute(
+                f"ALTER TABLE {table} ADD COLUMN legacy_registered_at TEXT"
+            )
+        if cols:
+            # B-11 登记：存量 global_legacy 以本次迁移时刻为清单登记
+            # 时刻，30 天认领窗口从登记起算（不按创建时间追溯逾期，
+            # 绝不自动删除）。幂等：已登记行不动。
+            connection.execute(
+                f"UPDATE {table} SET legacy_registered_at = ?"
+                " WHERE space_id = ''"
+                " AND (legacy_registered_at IS NULL"
+                "      OR legacy_registered_at = '')",
+                (_now_iso(),),
+            )
     connection.execute(
         "CREATE INDEX IF NOT EXISTS idx_memory_owner_space "
         "ON account_memory_entries(owner, space_id)"
@@ -326,6 +360,11 @@ def _row_to_entry(row: sqlite3.Row) -> Dict[str, Any]:
     except Exception:  # noqa: BLE001
         tags = []
     space_id = str(row["space_id"] or "") if "space_id" in row.keys() else ""
+    registered = (
+        row["legacy_registered_at"]
+        if "legacy_registered_at" in row.keys() else None
+    )
+    deadline = legacy_deadline(registered) if not space_id else None
     return {
         "id": row["id"],
         "account_id": row["owner"],
@@ -335,6 +374,11 @@ def _row_to_entry(row: sqlite3.Row) -> Dict[str, Any]:
         "created_at": row["created_at"],
         "space_id": space_id,
         "space_scope": space_scope_of(space_id),
+        "legacy_registered_at": registered if not space_id else None,
+        "claim_deadline": deadline.isoformat() if deadline else None,
+        "overdue": bool(
+            not space_id and not legacy_visible("", registered)
+        ),
     }
 
 
@@ -369,13 +413,18 @@ def _query_entries(
     limit: Optional[int] = None,
     offset: int = 0,
     space_id: Optional[str] = None,
+    include_overdue_legacy: bool = False,
 ) -> List[Dict[str, Any]]:
+    """条目查询。无 Space 上下文的旧口径下，登记满 30 天未认领的
+    global_legacy 默认不可见（数据保留，认领清单
+    ``include_overdue_legacy=True`` 仍可查、认领后恢复）。"""
     owner_list = [str(item) for item in owners if item]
     if not owner_list:
         return []
     placeholders = ",".join(["?"] * len(owner_list))
     sql = (
-        "SELECT id, owner, text, source, tags, created_at, space_id "
+        "SELECT id, owner, text, source, tags, created_at, space_id,"
+        " legacy_registered_at "
         f"FROM account_memory_entries WHERE owner IN ({placeholders})"
     )
     params: List[Any] = list(owner_list)
@@ -383,6 +432,12 @@ def _query_entries(
         # 权威列过滤：global_legacy('') 不进任何 Space，跨 Space 不可见。
         sql += " AND space_id = ?"
         params.append(str(space_id))
+    if not str(space_id or "") and not include_overdue_legacy:
+        clause, clause_params = legacy_sql_visible_clause(
+            "space_id", "legacy_registered_at"
+        )
+        sql += f" AND {clause}"
+        params.extend(clause_params)
     needle = str(query or "").strip()
     if needle:
         sql += (
@@ -668,11 +723,13 @@ def record_entry_for_owner(
         str(space_id).strip() if space_id is not None
         else _derive_space_id(tag_list)
     )
+    registered_at = created_at if not resolved_space else None
     with _connect() as connection:
         connection.execute(
             "INSERT INTO account_memory_entries "
-            "(id, owner, text, source, tags, created_at, space_id) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "(id, owner, text, source, tags, created_at, space_id,"
+            " legacy_registered_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 entry_id,
                 str(owner),
@@ -681,9 +738,11 @@ def record_entry_for_owner(
                 json.dumps(tag_list, ensure_ascii=False),
                 created_at,
                 resolved_space,
+                registered_at,
             ),
         )
         connection.commit()
+    deadline = legacy_deadline(registered_at)
     return {
         "id": entry_id,
         "account_id": str(owner),
@@ -693,6 +752,9 @@ def record_entry_for_owner(
         "created_at": created_at,
         "space_id": resolved_space,
         "space_scope": space_scope_of(resolved_space),
+        "legacy_registered_at": registered_at,
+        "claim_deadline": deadline.isoformat() if deadline else None,
+        "overdue": False,
     }
 
 
@@ -1018,7 +1080,10 @@ def list_unassigned_entries(
         raise deny(
             404, _accounts.CODE_MEMORY_FOREIGN_DENIED, _accounts.NEUTRAL_NOT_FOUND_MESSAGE
         )
-    page = _query_entries((_UNASSIGNED_OWNER,), "", limit=limit + 1, offset=offset)
+    page = _query_entries(
+        (_UNASSIGNED_OWNER,), "", limit=limit + 1, offset=offset,
+        include_overdue_legacy=True,
+    )
     has_more = len(page) > limit
     entries = page[:limit]
     quarantined = _query_quarantine(quarantine_limit, quarantine_offset)
@@ -1134,11 +1199,19 @@ def get_entry(
     """单条读取：不是自己的条目与"不存在"完全相同（404）。"""
     with _connect() as connection:
         row = connection.execute(
-            "SELECT id, owner, text, source, tags, created_at, space_id "
+            "SELECT id, owner, text, source, tags, created_at, space_id,"
+            " legacy_registered_at "
             "FROM account_memory_entries WHERE id = ?",
             (str(entry_id),),
         ).fetchone()
     if row is None or not context.can_read(str(row["owner"])):
+        raise deny(
+            404, _accounts.CODE_MEMORY_FOREIGN_DENIED, _accounts.NEUTRAL_NOT_FOUND_MESSAGE
+        )
+    if not space_id and not legacy_visible(
+        row["space_id"], row["legacy_registered_at"]
+    ):
+        # 逾期未认领默认不可见（旧口径同）；认领清单仍可查可认。
         raise deny(
             404, _accounts.CODE_MEMORY_FOREIGN_DENIED, _accounts.NEUTRAL_NOT_FOUND_MESSAGE
         )
@@ -1195,7 +1268,8 @@ def write_entry(
     tags_json = json.dumps(payload.tags, ensure_ascii=False)
     with _connect() as connection:
         existing = connection.execute(
-            "SELECT id, owner, text, source, tags, created_at, space_id "
+            "SELECT id, owner, text, source, tags, created_at, space_id,"
+            " legacy_registered_at "
             "FROM account_memory_entries "
             "WHERE owner = ? AND text = ? AND source = ? AND tags = ? "
             "AND space_id = ? "
@@ -1219,8 +1293,9 @@ def write_entry(
         created_at = _now_iso()
         connection.execute(
             "INSERT INTO account_memory_entries "
-            "(id, owner, text, source, tags, created_at, space_id) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "(id, owner, text, source, tags, created_at, space_id,"
+            " legacy_registered_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 entry_id,
                 context.principal,
@@ -1229,6 +1304,7 @@ def write_entry(
                 tags_json,
                 created_at,
                 entry_space,
+                created_at if not entry_space else None,
             ),
         )
         connection.commit()
@@ -1261,7 +1337,8 @@ def patch_entry(
     """
     with _connect() as connection:
         row = connection.execute(
-            "SELECT id, owner, text, source, tags, created_at, space_id "
+            "SELECT id, owner, text, source, tags, created_at, space_id,"
+            " legacy_registered_at "
             "FROM account_memory_entries WHERE id = ?",
             (str(entry_id),),
         ).fetchone()
@@ -1300,7 +1377,8 @@ def patch_entry(
     )
     with _connect() as connection:
         updated = connection.execute(
-            "SELECT id, owner, text, source, tags, created_at, space_id "
+            "SELECT id, owner, text, source, tags, created_at, space_id,"
+            " legacy_registered_at "
             "FROM account_memory_entries WHERE id = ?",
             (str(entry_id),),
         ).fetchone()
@@ -1433,8 +1511,9 @@ def adopt_entries(
             ]
             connection.execute(
                 "INSERT INTO account_memory_entries "
-                "(id, owner, text, source, tags, created_at, space_id) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "(id, owner, text, source, tags, created_at, space_id,"
+                " legacy_registered_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     str(uuid.uuid4()),
                     context.principal,
@@ -1443,6 +1522,8 @@ def adopt_entries(
                     json.dumps(tags, ensure_ascii=False),
                     adopted_at,
                     str(entry.get("space_id") or ""),
+                    entry.get("legacy_registered_at")
+                    if not str(entry.get("space_id") or "") else None,
                 ),
             )
             imported += 1
@@ -1556,6 +1637,11 @@ def _match_score(query: str, candidate: str) -> int:
 
 def _decision_row(row: sqlite3.Row) -> Dict[str, Any]:
     space_id = str(row["space_id"] or "") if "space_id" in row.keys() else ""
+    registered = (
+        row["legacy_registered_at"]
+        if "legacy_registered_at" in row.keys() else None
+    )
+    deadline = legacy_deadline(registered) if not space_id else None
     return {
         "id": row["id"],
         "owner": row["owner"],
@@ -1570,6 +1656,11 @@ def _decision_row(row: sqlite3.Row) -> Dict[str, Any]:
         "hits": int(row["hits"] or 0),
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
+        "legacy_registered_at": registered if not space_id else None,
+        "claim_deadline": deadline.isoformat() if deadline else None,
+        "overdue": bool(
+            not space_id and not legacy_visible("", registered)
+        ),
     }
 
 
@@ -1594,10 +1685,11 @@ def record_decision(
     with _connect() as connection:
         connection.execute(
             "INSERT INTO account_memory_decisions "
-            "(id, owner, bot_id, trigger, action, hits, created_at, updated_at, space_id) "
-            "VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)",
+            "(id, owner, bot_id, trigger, action, hits, created_at, updated_at,"
+            " space_id, legacy_registered_at) "
+            "VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?)",
             (decision_id, owner, str(bot_id or ""), trigger, action, now, now,
-             resolved_space),
+             resolved_space, now if not resolved_space else None),
         )
         connection.commit()
     get_identity_manager().record_event(
@@ -1619,14 +1711,22 @@ def record_decision(
         "hits": 0,
         "created_at": now,
         "updated_at": now,
+        "legacy_registered_at": now if not resolved_space else None,
+        "claim_deadline": (
+            legacy_deadline(now).isoformat() if not resolved_space else None
+        ),
+        "overdue": False,
     }
 
 
 def list_decisions(owner: str, *, bot_id: Optional[str] = None,
-                   space_id: Optional[str] = None) -> List[Dict[str, Any]]:
+                   space_id: Optional[str] = None,
+                   include_overdue_legacy: bool = False) -> List[Dict[str, Any]]:
     """列出某账号的决定：不传 bot_id 返回全部；传了则返回全局 + 该 Bot 的。
 
-    带 ``space_id`` 时按权威列过滤（global_legacy 与跨 Space 不进）。
+    带 ``space_id`` 时按权威列过滤（global_legacy 与跨 Space 不进）；
+    无 Space 旧口径下登记满 30 天未认领的 legacy 决定默认不可见
+    （认领清单传 ``include_overdue_legacy=True`` 仍可查）。
     """
     sql = "SELECT * FROM account_memory_decisions WHERE owner = ?"
     params: List[Any] = [owner]
@@ -1636,6 +1736,12 @@ def list_decisions(owner: str, *, bot_id: Optional[str] = None,
     if space_id is not None:
         sql += " AND space_id = ?"
         params.append(str(space_id))
+    if not str(space_id or "") and not include_overdue_legacy:
+        clause, clause_params = legacy_sql_visible_clause(
+            "space_id", "legacy_registered_at"
+        )
+        sql += f" AND {clause}"
+        params.extend(clause_params)
     sql += " ORDER BY created_at DESC, id DESC"
     with _connect() as connection:
         rows = connection.execute(sql, params).fetchall()
@@ -1749,9 +1855,16 @@ def search_memories_cross_bot(
     if space_id is not None:
         space_clause = " AND space_id = ?"
         params.append(str(space_id))
+    if not str(space_id or ""):
+        clause, clause_params = legacy_sql_visible_clause(
+            "space_id", "legacy_registered_at"
+        )
+        space_clause += f" AND {clause}"
+        params.extend(clause_params)
     with _connect() as connection:
         rows = connection.execute(
-            "SELECT id, owner, text, source, tags, created_at, space_id "
+            "SELECT id, owner, text, source, tags, created_at, space_id,"
+            " legacy_registered_at "
             "FROM account_memory_entries WHERE owner = ? "
             f"AND ({clauses}){space_clause} ORDER BY created_at DESC LIMIT 200",
             (owner, *params),
@@ -1944,6 +2057,201 @@ def memory_layers_endpoint(
 ) -> Dict[str, Any]:
     """记忆分层总览：会话 / 长期 / playbook / 决定规则四层计数。"""
     return memory_layers_summary(context.principal)
+
+
+# --------------------------------------------------------------------------- #
+# B-11 global_legacy 认领清单与认领（Hughes 2026-12-18 裁定）
+#
+# 清单给出/登记后 30 天未认领默认不可见（各记忆域旧口径也不再
+# 显示，见 _query_entries / list_decisions / lt_memory / kernel）；
+# 数据保留、清单仍可查、认领到 Space 后恢复可见、绝不自动删除。
+# 覆盖记忆域三处：account_memory 条目+决定（本模块）、企业长期
+# 记忆 lt_memory、Memory Kernel 运行记忆（无 owner，仅主账号）。
+# --------------------------------------------------------------------------- #
+
+
+def list_global_legacy_entries(
+    owners: Iterable[str], *, limit: int = 200
+) -> List[Dict[str, Any]]:
+    """认领清单（条目域）：含逾期默认不可见的 global_legacy。"""
+    entries = _query_entries(
+        owners, "", space_id="", include_overdue_legacy=True
+    )
+    return [{"kind": "entry", **entry} for entry in entries[:limit]]
+
+
+def list_global_legacy_decisions(
+    owners: Iterable[str], *, limit: int = 200
+) -> List[Dict[str, Any]]:
+    """认领清单（决定域）：含逾期默认不可见的 global_legacy。"""
+    items: List[Dict[str, Any]] = []
+    for owner in owners:
+        for decision in list_decisions(
+            str(owner), space_id="", include_overdue_legacy=True
+        ):
+            items.append({"kind": "decision", **decision})
+    return items[:limit]
+
+
+def claim_global_legacy_entry(
+    owners: Iterable[str], entry_id: str, space_id: str
+) -> Optional[Dict[str, Any]]:
+    """认领一条 global_legacy 记忆到 Space；只改归属不改内容。"""
+    owner_list = [str(item) for item in owners if item]
+    if not owner_list or not str(space_id or "").strip():
+        return None
+    placeholders = ",".join(["?"] * len(owner_list))
+    with _connect() as connection:
+        cursor = connection.execute(
+            "UPDATE account_memory_entries SET space_id = ?"
+            f" WHERE id = ? AND space_id = '' AND owner IN ({placeholders})",
+            (str(space_id).strip(), str(entry_id), *owner_list),
+        )
+        if cursor.rowcount == 0:
+            connection.rollback()
+            return None
+        connection.commit()
+        row = connection.execute(
+            "SELECT id, owner, text, source, tags, created_at, space_id,"
+            " legacy_registered_at FROM account_memory_entries WHERE id = ?",
+            (str(entry_id),),
+        ).fetchone()
+    return {"kind": "entry", **_row_to_entry(row)} if row else None
+
+
+def claim_global_legacy_decision(
+    owners: Iterable[str], decision_id: str, space_id: str
+) -> Optional[Dict[str, Any]]:
+    """认领一条 global_legacy 决定到 Space（global=该 Space 内共享）。"""
+    owner_list = [str(item) for item in owners if item]
+    if not owner_list or not str(space_id or "").strip():
+        return None
+    placeholders = ",".join(["?"] * len(owner_list))
+    with _connect() as connection:
+        cursor = connection.execute(
+            "UPDATE account_memory_decisions SET space_id = ?, updated_at = ?"
+            f" WHERE id = ? AND space_id = '' AND owner IN ({placeholders})",
+            (str(space_id).strip(), _now_iso(), str(decision_id), *owner_list),
+        )
+        if cursor.rowcount == 0:
+            connection.rollback()
+            return None
+        connection.commit()
+        row = connection.execute(
+            "SELECT * FROM account_memory_decisions WHERE id = ?",
+            (str(decision_id),),
+        ).fetchone()
+    return {"kind": "decision", **_decision_row(row)} if row else None
+
+
+@router.get("/global-legacy")
+def list_global_legacy_endpoint(
+    scope: str = Query("self", description="self 或 subtree（仅主账号）"),
+    limit: int = Query(200, ge=1, le=500),
+    context: AccountContext = Depends(require_account_principal),
+) -> Dict[str, Any]:
+    """global_legacy 认领清单：记忆域全部未认领条目（含逾期）。
+
+    逾期（登记满 30 天）条目在各域旧口径已默认不可见，但在此
+    清单仍可查、可认领恢复；绝不自动删除。kernel 运行记忆无
+    owner，仅主账号可见。
+    """
+    owners = _visible_owners(context, scope)
+    items: List[Dict[str, Any]] = []
+    items.extend(list_global_legacy_entries(owners, limit=limit))
+    items.extend(list_global_legacy_decisions(owners, limit=limit))
+    try:
+        from src.ai.knowledge.memory import list_global_legacy as _lt_list
+        from src.ai.knowledge.service import Viewer
+
+        viewer = Viewer(
+            principal=context.principal,
+            subtree=tuple(owners),
+            is_root=context.is_root,
+            space_id=None,
+        )
+        items.extend(_lt_list(viewer, limit=limit))
+    except Exception:  # noqa: BLE001 - lt 域不可用不拖垮清单其余部分
+        logger.error("lt global_legacy list failed", exc_info=True)
+    if context.is_root:
+        try:
+            from src.kernels.memory import get_memory_kernel
+
+            items.extend(get_memory_kernel().list_global_legacy(limit=limit))
+        except Exception:  # noqa: BLE001
+            logger.error("kernel global_legacy list failed", exc_info=True)
+    return {
+        "items": items[:limit],
+        "count": len(items[:limit]),
+        "total": len(items),
+        "claim_window_days": 30,
+        "note": "登记满 30 天未认领默认不可见；数据保留，认领后恢复，绝不自动删除。",
+    }
+
+
+@router.post("/global-legacy/claim")
+def claim_global_legacy_endpoint(
+    payload: GlobalLegacyClaimRequest,
+    scope: str = Query("self", description="self 或 subtree（仅主账号）"),
+    context: AccountContext = Depends(require_write_account_principal),
+) -> Dict[str, Any]:
+    """认领一条 global_legacy 到指定 Space，认领后按该 Space 恢复可见。
+
+    目标 Space 须对调用者可见（membership-aware，中性 404）；
+    条目 owner 须在调用者可见范围内；kernel 条目仅主账号可认。
+    """
+    space_id = str(payload.space_id or "").strip()
+    _assert_space_visible(space_id, context)
+    owners = _visible_owners(context, scope)
+    kind = str(payload.kind or "").strip()
+    claimed: Optional[Dict[str, Any]] = None
+    if kind == "entry":
+        claimed = claim_global_legacy_entry(owners, payload.id, space_id)
+    elif kind == "decision":
+        claimed = claim_global_legacy_decision(owners, payload.id, space_id)
+    elif kind == "lt_memory":
+        from src.ai.knowledge.memory import claim_global_legacy as _lt_claim
+        from src.ai.knowledge.service import Viewer
+
+        viewer = Viewer(
+            principal=context.principal,
+            subtree=tuple(owners),
+            is_root=context.is_root,
+            space_id=None,
+        )
+        claimed = _lt_claim(viewer, payload.id, space_id)
+    elif kind == "kernel_entry":
+        if not context.is_root:
+            raise deny(
+                404, _accounts.CODE_MEMORY_FOREIGN_DENIED,
+                _accounts.NEUTRAL_NOT_FOUND_MESSAGE,
+            )
+        from src.kernels.memory import get_memory_kernel
+
+        entry = get_memory_kernel().claim_global_legacy(payload.id, space_id)
+        if entry is not None:
+            claimed = {
+                "kind": "kernel_entry",
+                "id": entry.id,
+                "key": entry.key,
+                "space_id": entry.space_id,
+                "space_scope": "space",
+            }
+    else:
+        raise deny(400, "GLOBAL_LEGACY_KIND_INVALID", "认领类型无效")
+    if claimed is None:
+        raise deny(
+            404, _accounts.CODE_MEMORY_FOREIGN_DENIED,
+            _accounts.NEUTRAL_NOT_FOUND_MESSAGE,
+        )
+    get_identity_manager().record_event(
+        action="memory.global_legacy.claim",
+        actor=context.principal,
+        target=context.principal,
+        outcome="allowed",
+        details={"kind": kind, "id": payload.id, "space_id": space_id},
+    )
+    return {"claimed": claimed, "ok": True}
 
 
 # --------------------------------------------------------------------------- #
@@ -2255,8 +2563,19 @@ def _copy_kernel_entries(
     * 同 id 已存在 -> 记为 ``merged``，并给出目标条目 id 与最终正文。
     """
     known = known if known is not None else []
+    # B-11：源库带 Space 列时原样带走归属，绝不把 Space 条目降成
+    # global_legacy；旧源库无列按 ''（global_legacy）处理。
+    source_cols = {
+        r[1] for r in source.execute("PRAGMA table_info(memory_entries)")
+    }
+    space_expr = "space_id" if "space_id" in source_cols else "''"
+    registered_expr = (
+        "legacy_registered_at"
+        if "legacy_registered_at" in source_cols else "NULL"
+    )
     rows = source.execute(
-        "SELECT rowid, entry_id, key, value, tier, scope, created_at, expires_at, tags "
+        "SELECT rowid, entry_id, key, value, tier, scope, created_at,"
+        f" expires_at, tags, {space_expr}, {registered_expr} "
         "FROM memory_entries"
     ).fetchall()
     result = _CopyResult(source_rows=len(rows))
@@ -2337,8 +2656,12 @@ def _copy_kernel_entries(
         created_at = str(row[6] or "") or now_iso
         cursor = target.execute(
             "INSERT OR IGNORE INTO account_memory_entries "
-            "(id, owner, text, source, tags, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-            (entry_id, entry_owner, text, "legacy:memory_store", tags, created_at),
+            "(id, owner, text, source, tags, created_at, space_id,"
+            " legacy_registered_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                entry_id, entry_owner, text, "legacy:memory_store", tags,
+                created_at, str(row[9] or ""), row[10],
+            ),
         )
         if cursor.rowcount:
             result.imported_rows += 1
@@ -2687,6 +3010,7 @@ def recall_entries_for_owners(
     *,
     limit: int = 5,
     min_score: int = 3,
+    space_id: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
     """按相关性召回指定 owner 的记忆条目（对话工具/注入共用）。
 
@@ -2698,7 +3022,7 @@ def recall_entries_for_owners(
     needle = str(query or "").strip()
     if not owner_list or not needle:
         return []
-    entries = _query_entries(owner_list, "")
+    entries = _query_entries(owner_list, "", space_id=space_id)
     scored: List[Tuple[int, int, str, Dict[str, Any]]] = []
     for entry in entries:
         if _entry_is_superseded(entry):
