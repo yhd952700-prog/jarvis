@@ -151,3 +151,30 @@ installer 1、oss-ecosystem 1、openapi.yaml 1。
 - `twa/status.py`：PWA 就绪度 ui2 优先并标注 source。
 - 本登记文件。未动固定名/staging/releases/latest，未正式发布，
   enterprise/ 未碰，未删任何文件。
+
+## 第五批片C 推进（基线 590cb665，分支 fe5/console-global-20261219）
+
+防撞复核：主树他线 `console/` 69 文件删除仍未落定（主树脏态
+2055 处，本线不碰不重复）；在途治理分支（b15/fe-cascade/merge2/
+shardA/C/D）均非 console 删除线，无双改。删除十查证据仍不齐，
+**本批不删树**，只推进可独立执行的步与证据。
+
+| 步 | 状态 | 本批推进 / 交接 |
+|---|---|---|
+| 1 console/ 删除落定 | 未落定（他线在途） | 不重复；落定合并后根回落自动只剩 ui2 |
+| 2 观察归零 | 观察中，核销面补齐 | 根路径旧资产回落此前不计数（删除门盲区）：新增 `legacy_console_root_hits` 分开计数 + `legacy_console_observation(app)` 双计数唯一读法，mount 时初始化；删除门 = 双归零或 Hughes 裁定 |
+| 3 打包同步 | 门槛登记，未执行 | 四处必备清单原子批 + Dockerfile 改 ui2 + Windows 安装冒烟须串行同批，证据（安装版冷启/卸载守卫）未齐不硬删，交治理串行 |
+| 4 升级契约 | 门槛登记，未执行 | console_contract 签章改 ui2 指纹或退役须治理裁定 + 老包升级兼容实测，未裁定不删 |
+| 5 自改/自升门禁 | 引用面复核 | selfmod/selfupgrade 6 文件仍指 console-src（commands/gates/gateway-selfmod/selfupgrade gates/manifest/staging）；版本真相源迁移与前端自改面去留须治理裁定，串行同批改指 |
+| 6 CI/测试 | 门槛登记，未执行 | first-run-e2e 改验 ui2 跑绿为前置，46 测试逐个删/改指随删除批；本批新增守卫 2 项（根回落计数、吉祥物去 console 依赖） |
+| 7 资产 | **已执行** | 吉祥物原图字节一致迁 `src/desktop/assets/jarvis-soft-companion.png`（82,958B，md5 4e6cf1c0 与 console/console-src 两处原图一致，src 整树随包）；window_icon 候选只指新址，console 引用清零。会话键证据：ui2 作者源不读 `jarvis.session`（零账号 local-session，desktop/app.py 已注释），native_window/auto_login 注释改历史契约口径，注入路径保留供回滚、删除批随旧包移除 |
+| 8 删树 | 未执行 | 前置 1–7 未齐，证据不齐不硬删 |
+
+十查证据更新（本批实测）：CSS/主题——ui2-clean + frontend/src 对
+console theme 引用 0 命中（旧主题 overlay 随删树退役，无 ui2 依赖）；
+插件——src/plugins、src/integrations 对 console 引用 0；配置——
+`JARVIS_CONSOLE_DIST`/`JARVIS_DEFAULT_ENTRY` 引用面 17 文件
+（src 5、scripts 11、packaging 1）删除批同批移除并查部署配置；
+Worker——ui2-workbench 自带 sw.js（/ui2 作用域），根作用域旧 SW
+注销策略删除批定；其余查项状态不变（动态路由观察中、外部兼容/
+构建/测试打包未齐、回滚已备）。

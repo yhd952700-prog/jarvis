@@ -14,7 +14,8 @@ from fastapi.testclient import TestClient
 
 from src.desktop import diagnostics
 from src.desktop.about import _build_time
-from src.gateway.console_static import mount_console
+from src.desktop.window_icon import MASCOT_PNG_CANDIDATES, mascot_png_path
+from src.gateway.console_static import legacy_console_observation, mount_console
 from src.twa.status import inspect_pwa
 
 
@@ -78,3 +79,38 @@ def test_legacy_console_prefix_hits_are_counted(tmp_path: Path) -> None:
         # 根路径是 ui2，不计入旧前缀观察。
         assert client.get("/").status_code == 200
     assert app.state.legacy_console_hits == 2
+    assert legacy_console_observation(app) == {
+        "prefix_hits": 2,
+        "root_fallback_hits": 0,
+        "default_entry": "ui2",
+    }
+
+
+def test_root_legacy_asset_fallback_is_counted_separately(
+    tmp_path: Path,
+) -> None:
+    console_dir = tmp_path / "console"
+    _write_index(console_dir, "index.html")
+    (console_dir / "legacy-only.js").write_text("x", encoding="utf-8")
+    ui2_dir = tmp_path / "ui2-workbench"
+    _write_index(ui2_dir, "index.html")
+    app = FastAPI()
+    mount_console(app, dist=console_dir, ui2_dir=ui2_dir)
+    with TestClient(app) as client:
+        assert client.get("/legacy-only.js").status_code == 200
+        assert client.get("/").status_code == 200
+    observation = legacy_console_observation(app)
+    assert observation["prefix_hits"] == 0
+    assert observation["root_fallback_hits"] == 1
+
+
+def test_mascot_png_no_longer_depends_on_legacy_console_tree() -> None:
+    assert all(
+        "console" not in candidate.parts
+        and "console-src" not in candidate.parts
+        for candidate in MASCOT_PNG_CANDIDATES
+    )
+    path = mascot_png_path()
+    assert path is not None
+    assert path.name == "jarvis-soft-companion.png"
+    assert path.stat().st_size == 82958

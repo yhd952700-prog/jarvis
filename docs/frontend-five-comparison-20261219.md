@@ -582,3 +582,25 @@ jcAppsPop 弹窗、walkfix enhanceAdvanced/enhanceModal 增强器、
 mention/attach/next-steps 等 innerHTML、p35e/f（片A）、
 console 删除 8 步（片C）。未动固定名/staging/releases/latest，
 未正式发布，enterprise/ 未碰。
+## 第五批片C 全球前端候选逐面审（2026-12-19，基线 590cb665）
+
+口径：只在真替换删旧时引入（删旧实现 + SBOM/NOTICE + 双端实拍）；
+不为凑数装包。五候选 SPDX 均为 MIT，许可证无障碍，裁定全为
+**暂不采用**（无真替换面），触发条件登记如下。现有面：org 图 =
+Paperclip 布局算法（MIT 已移植）+ org-stage island 只读渲染；
+编辑 = 文件只读预览（截 8000 字）+ 表单 textarea，无代码编辑面；
+终端 = terminal island argv 请求/响应（非 pty，后端无字节流契约）；
+Living = org-stage island DOM/CSS 吉祥物 13 状态、少量成员。
+
+| 候选 | SPDX / 体积 | 对照现有面 | 裁定与触发条件 |
+|---|---|---|---|
+| React Flow @xyflow/react | MIT；259KiB min / 87KiB gzip（13.1.0）+ 归属链接要求（移除须订阅） | org 图只读树布局，无拖拽/连线/节点编辑需求；引入删不掉 Paperclip 布局算法（仍需算树），只叠渲染层 = 重叠 | 暂不采用。触发：可编辑工作流/组织拖拽改派需求成立时，整替 org 渲染并删旧渲染、登记 SBOM/NOTICE、双端实拍 |
+| Monaco Editor | MIT；≥1.5MB min 起、完整数 MB + 语言 web workers；官方不支持移动浏览器 | 无代码编辑面可替（文件只读预览）；单文件注入架构装不下 worker 分片，手机 Companion 直接冲突 | 暂不采用。触发：真实文件编辑面立项 + 懒加载分片架构（非单文件注入）先行；届时与 CodeMirror 6 一并比选 |
+| xterm.js @xterm/xterm | MIT；约 265KB bundle、零运行时依赖 | 后端 argv 请求/响应、无 pty 字节流，xterm 需 pty 原始字节（onData/write）；现 island 头注释已登记此契约缺口，装上只能假终端 | 暂不采用。触发：pty 流契约落地（双引擎 sidecar node-pty 或等价）时整替 terminal island 渲染、删旧回滚渲染 |
+| PixiJS | MIT；913KB raw / 255KB gzip（8.23.0 全量） | Living 为 DOM/CSS 少量吉祥物 + 13 状态真事件，无粒子/数百精灵性能证据；canvas 化丢 DOM 可达性与点击语义 | 暂不采用。触发：Living 规模/帧率实测证明 DOM 不够（数百同屏动体）时整替舞台渲染层 |
+| OpenBone @openbone/player | MIT（UXCentury/open-bone，v0.4.x、约 78 stars，年轻项目）；体积未核（未引入不装包实测） | 吉祥物为静态 PNG 家族 + 13 状态，无骨骼 rig 资产（分层骨骼 POC 未完成）；引入无资产可播、删不掉现状态图 | 暂不采用。触发：分层骨骼资产管线产出真 rig 后，先 POC 对照现 13 状态，再议整替 Living 动画层 |
+
+计数：本批不改作者源，innerHTML/data-act/listener/!important
+不增（56/51/50/15 基线口径不变）；frontend 依赖零新增，
+package.json 不动，SBOM/NOTICE 无新增义务。双引擎/Space 后加
+口径不变：候选触发时均接既有 adapter/event 单通道，不另建状态。
