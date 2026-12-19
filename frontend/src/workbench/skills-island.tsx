@@ -1,0 +1,605 @@
+// JARVIS skills/tools/MCP island: capability catalog, detail, MCP form.
+// Presentation adapted from Hermes capabilities surfaces (MIT, upstream
+// f475d8c5: catalog + detail + enable/test/bind) and Rakazo plugins
+// (Apache-2.0, upstream 1cf4ae33: plugin rows with switches, MCP add
+// form), in JARVIS form with existing classes — no upstream navigation
+// or theme. State authority stays with the page store + JarvisAdapter
+// single channels (/v1/skills, /v1/skills/chat-tools,
+// /v1/skills/library, /v1/mcp/servers, skill drafts); structured
+// snapshot in, intents out. Honest states: test passed=null shows
+// 无法验证, unavailable tools have no switch, unbound MCP servers are
+// owner-only, demo mode labelled local. No HTML-string channel, no
+// component-local style.
+import React, { useState } from "react";
+import { createRoot } from "react-dom/client";
+import { renderInto } from "./islands";
+
+export interface IconNode { tag: string; attrs: Record<string, string> }
+export function IconSvg({ nodes }: { nodes: IconNode[] }) {
+  return (
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none"
+      stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"
+      strokeLinejoin="round" aria-hidden="true">
+      {nodes.map((n, i) => React.createElement(n.tag, { key: i, ...n.attrs }))}
+    </svg>
+  );
+}
+export interface SkillItem {
+  id: string; name: string; description: string; risk: string;
+  riskLabel: string; enabled: boolean; executionAllowed: boolean;
+  usedBy: string[] | null; permissions: string[]; riskNote: string;
+  runtimeDetail: string; testResult: string;
+}
+export interface LibraryItem {
+  name: string; description: string; version: string;
+  installed: boolean; updateAvailable: boolean;
+}
+export interface ToolItem {
+  id: string; name: string; description: string; grade: string;
+  riskLabel: string; available: boolean; unavailableReason: string;
+  permission: string; enabled: boolean;
+}
+export interface McpItem {
+  name: string; transport: string; enabled: boolean; bound: boolean;
+  discoveredTools: string[]; url: string; command: string;
+}
+export interface BuiltinItem {
+  kind: string; name: string; category: string; description: string;
+  on: boolean; onLabel: string; bg: string; fg: string; icon: IconNode[];
+}
+export interface DraftItem {
+  id: string; name: string; description: string; meta: string;
+  blocked: boolean; preview: string; previewTruncated: boolean; busy: boolean;
+}
+export interface DraftCard {
+  approvalId: string; title: string; description: string; reason: string;
+  meta: string; blocked: boolean; preview: string;
+  previewTruncated: boolean; busy: boolean;
+}
+export interface DraftSection {
+  live: boolean; loaded: boolean; loading: boolean; error: string;
+  head: string; open: boolean; pending: DraftItem[]; cards: DraftCard[];
+  approved: { name: string; description: string }[];
+}
+export interface SkillsSnapshot {
+  live: boolean; tab: string; q: string; err: string;
+  skills: SkillItem[]; library: LibraryItem[]; tools: ToolItem[];
+  servers: McpItem[]; employees: { id: string; name: string }[];
+  builtinSkills: BuiltinItem[]; builtinTools: BuiltinItem[];
+  drafts: DraftSection | null;
+}
+export type SkillsModal =
+  | { kind: "skill-detail"; skill: SkillItem }
+  | { kind: "library-detail"; item: LibraryItem }
+  | { kind: "tool-detail"; tool: ToolItem }
+  | { kind: "skill-add" }
+  | { kind: "skill-enable-confirm"; id: string; name: string; riskLabel: string }
+  | { kind: "tool-enable-confirm"; id: string; name: string }
+  | { kind: "mcp-add"; spaces: { spaceId: string; name: string }[] }
+  | { kind: "mcp-delete"; name: string };
+export interface SkillsBridge {
+  onTab(tab: string): void; onSearch(q: string): void;
+  onSkillDetail(name: string): void; onToolDetail(name: string): void;
+  onSkillAdd(): void; onSkillEnable(id: string): void;
+  onSkillDisable(id: string): void; onSkillTest(id: string): void;
+  onSkillBind(id: string, employeeId: string): void;
+  onSkillUnbind(id: string, employeeName: string): void;
+  onLibraryInstall(name: string): void;
+  onToolEnable(id: string): void; onToolDisable(id: string): void;
+  onMcpAdd(): void; onMcpEnable(name: string, enabled: boolean): void;
+  onMcpDiscover(name: string): void; onMcpDelete(name: string): void;
+  onBuiltinToggle(kind: string, name: string): void;
+  onDraftRetry(): void; onDraftDecide(id: string, ok: boolean): void;
+  onDraftCardDecide(approvalId: string, ok: boolean): void;
+  onModalClose(): void;
+  onSkillAddSave(name: string, description: string): Promise<string>;
+  onSkillEnableConfirm(id: string): Promise<string>;
+  onToolEnableConfirm(id: string): Promise<string>;
+  onMcpAddSave(form: { name: string; transport: string; command: string;
+    url: string; spaceId: string }): Promise<string>;
+  onMcpDeleteConfirm(name: string): Promise<string>;
+}
+
+function BuiltinCards({ title, items, bridge }:
+  { title: string; items: BuiltinItem[]; bridge: SkillsBridge }) {
+  if (!items.length) return null;
+  return (<>
+    <h3>{title}</h3>
+    <div className="cards">
+      {items.map((it) => (
+        <div className="card" key={it.kind + ":" + it.name}>
+          <div className="jc-card-head">
+            <span className="jc-apps-ico" aria-hidden="true">
+              {it.icon.length ? <IconSvg nodes={it.icon} /> : it.name.charAt(0)}
+            </span>
+            <b className="jc-grow">{it.name}</b>
+            <button type="button" className={"jc-switch" + (it.on ? " on" : "")}
+              role="switch" aria-checked={it.on} aria-label={it.name + "开关"}
+              onClick={() => bridge.onBuiltinToggle(it.kind, it.name)}>
+              <span></span>
+            </button>
+          </div>
+          <p>{it.description}</p>
+          {it.category ? <span className="chip">{it.category}</span> : null}{" "}
+          <span className="chip">{it.on ? it.onLabel : "已停用"}</span>
+        </div>
+      ))}
+    </div>
+  </>);
+}
+
+function SkillCard({ k, snap, bridge }:
+  { k: SkillItem; snap: SkillsSnapshot; bridge: SkillsBridge }) {
+  const [empId, setEmpId] = useState("");
+  const used = k.usedBy == null ? "绑定表读取失败"
+    : k.usedBy.length ? "已绑：" + k.usedBy.join("、") : "未绑定员工";
+  const selected = snap.employees.some((e) => e.id === empId)
+    ? empId : (snap.employees[0] ? snap.employees[0].id : "");
+  const open = (e: React.SyntheticEvent) => {
+    if ((e.target as HTMLElement).closest("button,select,input,a")) return;
+    bridge.onSkillDetail(k.name);
+  };
+  return (
+    <div className="app-card tap-card" tabIndex={0} role="button"
+      aria-label={k.name + "，" + k.riskLabel + "，查看详情"}
+      data-skill-id={k.name} data-sk-skill={k.id} onClick={open}
+      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault(); bridge.onSkillDetail(k.name); } }}>
+      <div className="jc-card-head">
+        <b className="jc-grow">{k.name}</b>
+        <span className="chip" data-sk-risk={k.risk}>{k.riskLabel}</span>
+        <span className="chip">{k.enabled ? "已启用" : "已停用"}</span>
+        <span className="chip">
+          {k.executionAllowed ? "可运行（已授权）" : "不可直接运行"}</span>
+      </div>
+      <p>{k.description}</p>
+      <p>{used}
+        {k.permissions.length ? " · 权限：" + k.permissions.join("、") : ""}
+        {k.riskNote ? " · " + k.riskNote : ""}
+        {k.runtimeDetail ? " · " + k.runtimeDetail : ""}</p>
+      {k.testResult ? <p data-sk-test={k.id}>测试：{k.testResult}</p> : null}
+      <div className="jc-card-acts">
+        <button className="chip tap-main"
+          onClick={() => bridge.onSkillDetail(k.name)}>查看详情</button>
+        {k.enabled
+          ? <button className="chip"
+              onClick={() => bridge.onSkillDisable(k.id)}>停用</button>
+          : <button className="chip"
+              onClick={() => bridge.onSkillEnable(k.id)}>启用</button>}
+        <button className="chip"
+          onClick={() => bridge.onSkillTest(k.id)}>测试</button>
+        {snap.employees.length ? (<>
+          <select aria-label="绑定员工" value={selected}
+            onChange={(e) => setEmpId(e.target.value)}>
+            {snap.employees.map((e) => (
+              <option key={e.id} value={e.id}>{e.name}</option>))}
+          </select>
+          <button className="chip"
+            onClick={() => bridge.onSkillBind(k.id, selected)}>绑定员工</button>
+        </>) : null}
+        {(k.usedBy || []).map((n) => (
+          <button className="chip" key={n}
+            onClick={() => bridge.onSkillUnbind(k.id, n)}>解绑 {n}</button>))}
+      </div>
+    </div>
+  );
+}
+
+function DraftPreview({ preview, truncated }:
+  { preview: string; truncated: boolean }) {
+  if (!preview) return null;
+  return (
+    <details className="adv-group jc-draft-preview">
+      <summary>草稿内容</summary>
+      <pre className="jc-draft-pre">
+        {preview}{truncated ? "\n…（预览截断，全文在后端）" : ""}</pre>
+    </details>
+  );
+}
+function Drafts({ d, bridge }: { d: DraftSection; bridge: SkillsBridge }) {
+  return (<>
+    <details className="adv-group jc-draft-box" open={d.open}>
+      <summary>{d.live ? d.head : "待审草稿"}</summary>
+      {!d.live ? (
+        <p className="sub jc-mt2">
+          原型模式未连接后端，连接后在这里审核员工自写的技能草稿。</p>
+      ) : d.error ? (
+        <p className="sub jc-mt2">草稿队列读取失败：{d.error}{" "}
+          <button className="chip" onClick={() => bridge.onDraftRetry()}>
+            重试</button></p>
+      ) : !d.loaded ? (
+        <p className="sub jc-mt2">正在从后端读取…</p>
+      ) : !d.pending.length && !d.cards.length ? (
+        <p className="sub jc-mt2">
+          暂无待审草稿。员工自写的技能草稿经校验后会出现在这里，批准后员工默认可用。</p>
+      ) : (<>
+        {d.pending.map((it) => (
+          <div className="set-row jc-draft-row" key={it.id}>
+            <div className="tx">
+              <b>{it.name}</b>
+              {it.blocked ? <span className="chip">不可批</span> : null}
+              <small>{it.description}</small>
+              <small>{it.meta}</small>
+              <DraftPreview preview={it.preview}
+                truncated={it.previewTruncated} />
+            </div>
+            <span className="jc-draft-acts">
+              <button className="chip primary" disabled={it.blocked || it.busy}
+                onClick={() => bridge.onDraftDecide(it.id, true)}>
+                {it.busy ? "处理中…" : "批准"}</button>
+              <button className="chip" disabled={it.busy}
+                onClick={() => bridge.onDraftDecide(it.id, false)}>拒绝</button>
+            </span>
+          </div>
+        ))}
+        {d.cards.map((c) => (
+          <div className="card" key={c.approvalId} data-approval-id={c.approvalId}>
+            <div className="k">技能草稿待审{c.blocked ? " · 不可批" : ""}</div>
+            <b>{c.title}</b>
+            {c.description ? <div>{c.description}</div> : null}
+            <div className="jc-draft-meta">
+              {c.reason}{c.meta ? " · " + c.meta : ""}</div>
+            <DraftPreview preview={c.preview}
+              truncated={c.previewTruncated} />
+            <div className="mh-actions">
+              <button className="chip primary" disabled={c.blocked || c.busy}
+                onClick={() => bridge.onDraftCardDecide(c.approvalId, true)}>
+                {c.busy ? "处理中…" : "批准"}</button>
+              <button className="chip" disabled={c.busy}
+                onClick={() => bridge.onDraftCardDecide(c.approvalId, false)}>
+                拒绝</button>
+            </div>
+          </div>
+        ))}
+      </>)}
+    </details>
+    {d.approved.length ? (<>
+      <h3>自写技能（已批准，默认可用）</h3>
+      <div className="cards">
+        {d.approved.map((s) => (
+          <div className="card" key={s.name}>
+            <b>{s.name}</b>
+            <p>自写技能 · {s.description || "已批准注册"}</p>
+            <span className="chip">默认可用</span>
+          </div>
+        ))}
+      </div>
+    </>) : null}
+  </>);
+}
+
+function SkillsPage({ snap, bridge }:
+  { snap: SkillsSnapshot; bridge: SkillsBridge }) {
+  const [q, setQ] = useState(snap.q);
+  return (<>
+    {snap.tab !== "skills" ? (
+      <div className="jc-card-acts jc-mb">
+        {[["tools", "聊天工具"], ["mcp", "外部工具接口"]].map((t) => (
+          <button key={t[0]} className="chip" aria-pressed={snap.tab === t[0]}
+            onClick={() => bridge.onTab(t[0])}>{t[1]}</button>
+        ))}
+      </div>
+    ) : null}
+    {snap.err ? <p role="alert">{snap.err}</p> : null}
+    {snap.tab === "skills" && snap.drafts
+      ? <Drafts d={snap.drafts} bridge={bridge} /> : null}
+    {snap.tab === "skills" ? (<>
+      <div className="jc-card-acts jc-mb">
+        <input className="jc-sk-q" type="search" placeholder="搜索技能"
+          aria-label="搜索技能" value={q}
+          onChange={(e) => { setQ(e.target.value);
+            bridge.onSearch(e.target.value); }} />
+        <button className="btn-p" onClick={() => bridge.onSkillAdd()}>
+          ＋ 新建技能</button>
+      </div>
+      {snap.skills.length ? (
+        <div className="cards">
+          {snap.skills.map((k) => (
+            <SkillCard key={k.id} k={k} snap={snap} bridge={bridge} />))}
+        </div>
+      ) : q ? (
+        <div className="empty-state"><h3>没找到这个技能</h3></div>
+      ) : null}
+      {snap.live && snap.library.length ? (<>
+        <h3>本地技能库</h3>
+        <div className="cards">
+          {snap.library.map((s) => (
+            <div className="app-card tap-card" key={s.name} tabIndex={0}
+              role="button" data-skill-id={s.name}
+              aria-label={s.name + "，本地技能库，查看详情"}
+              onClick={(e) => {
+                if ((e.target as HTMLElement)
+                  .closest("button,select,input,a")) return;
+                bridge.onSkillDetail(s.name); }}
+              onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault(); bridge.onSkillDetail(s.name); } }}>
+              <b>{s.name}</b>
+              <p>{s.description}</p>
+              <span className="chip">{s.installed ? "已安装" : "未安装"}</span>
+              {s.updateAvailable
+                ? <span className="chip">有更新</span> : null}
+            </div>
+          ))}
+        </div>
+      </>) : null}
+      <BuiltinCards title="内置技能" items={snap.builtinSkills}
+        bridge={bridge} />
+    </>) : snap.tab === "tools" ? (<>
+      {snap.tools.length ? (
+        <div className="cards">
+          {snap.tools.map((t) => (
+            <div className="app-card tap-card" key={t.id} tabIndex={0}
+              role="button" data-tool-id={t.name} data-sk-tool={t.id}
+              aria-label={t.name + "，查看详情"}
+              onClick={(e) => {
+                if ((e.target as HTMLElement)
+                  .closest("button,select,input,a")) return;
+                bridge.onToolDetail(t.name); }}
+              onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault(); bridge.onToolDetail(t.name); } }}>
+              <div className="jc-card-head">
+                <b className="jc-grow">{t.name}</b>
+                <span className="chip">{t.grade} 档 · {t.riskLabel}</span>
+                {!t.available
+                  ? <span className="chip">暂未开放</span>
+                  : <span className="chip">
+                      {t.enabled ? "已启用" : "已停用"}</span>}
+              </div>
+              <p>{t.description}</p>
+              {!t.available && t.unavailableReason
+                ? <p>{t.unavailableReason}</p> : null}
+              {t.permission ? <p>{t.permission}</p> : null}
+              <div className="jc-card-acts">
+                <button className="chip tap-main"
+                  onClick={() => bridge.onToolDetail(t.name)}>查看详情</button>
+                {t.available ? (t.enabled
+                  ? <button className="chip"
+                      onClick={() => bridge.onToolDisable(t.id)}>停用</button>
+                  : <button className="chip"
+                      onClick={() => bridge.onToolEnable(t.id)}>启用</button>)
+                  : null}
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : null}
+      <BuiltinCards title="内置工具" items={snap.builtinTools}
+        bridge={bridge} />
+    </>) : (<>
+      <div className="jc-mb">
+        <button className="btn-p" onClick={() => bridge.onMcpAdd()}>
+          ＋ 添加外部工具接口</button>
+      </div>
+      {!snap.servers.length ? (
+        <div className="empty-state">
+          <h3>还没有外部工具接口</h3>
+          <p>未绑定的服务只有你能用，员工看不到；密钥走保险库，不在此填写。</p>
+        </div>
+      ) : (
+        <div className="cards">
+          {snap.servers.map((sv) => (
+            <div className="card" key={sv.name} data-sk-server={sv.name}>
+              <div className="jc-card-head">
+                <b className="jc-grow">{sv.name}</b>
+                <span className="chip">{sv.transport || "stdio"}</span>
+                <span className="chip">{sv.enabled ? "已启用" : "已停用"}</span>
+                <span className="chip">
+                  {sv.bound ? "已绑空间/员工" : "机主专用（未绑定）"}</span>
+              </div>
+              <p>{sv.discoveredTools.length
+                ? "已发现工具：" + sv.discoveredTools.join("、")
+                : "尚未发现工具"}
+                {sv.url ? " · " + sv.url : ""}
+                {sv.command ? " · " + sv.command : ""}</p>
+              <div className="jc-card-acts">
+                {sv.enabled
+                  ? <button className="chip"
+                      onClick={() => bridge.onMcpEnable(sv.name, false)}>
+                      停用</button>
+                  : <button className="chip"
+                      onClick={() => bridge.onMcpEnable(sv.name, true)}>
+                      启用</button>}
+                <button className="chip"
+                  onClick={() => bridge.onMcpDiscover(sv.name)}>发现工具</button>
+                <button className="chip"
+                  onClick={() => bridge.onMcpDelete(sv.name)}>删除</button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </>)}
+  </>);
+}
+
+export function mountSkillsIsland(id: string, snap: SkillsSnapshot,
+  bridge: SkillsBridge): boolean {
+  return renderInto(id, <SkillsPage snap={snap} bridge={bridge} />);
+}
+
+function ModalShell({ title, err, children, acts }:
+  { title: string; err: string; children: React.ReactNode;
+    acts: React.ReactNode }) {
+  return (<>
+    <h3>{title}</h3>
+    {children}
+    <p role="alert">{err}</p>
+    <div className="acts jc-card-acts">{acts}</div>
+  </>);
+}
+function SkillsModalView({ modal, live, bridge }:
+  { modal: SkillsModal; live: boolean; bridge: SkillsBridge }) {
+  const [err, setErr] = useState("");
+  const [name, setName] = useState("");
+  const [desc, setDesc] = useState("");
+  const [transport, setTransport] = useState("stdio");
+  const [command, setCommand] = useState("");
+  const [url, setUrl] = useState("");
+  const [spaceId, setSpaceId] = useState("");
+  const run = async (p: Promise<string>) => setErr(await p);
+  const close = (
+    <button className="chip" onClick={() => bridge.onModalClose()}>关闭</button>
+  );
+  const cancel = (
+    <button className="chip" onClick={() => bridge.onModalClose()}>取消</button>
+  );
+  if (modal.kind === "skill-detail") {
+    const k = modal.skill;
+    const used = k.usedBy == null ? "绑定表读取失败"
+      : k.usedBy.length ? "已绑：" + k.usedBy.join("、") : "未绑定员工";
+    return (
+      <ModalShell title={k.name + " · 技能详情"} err={err} acts={<>
+        {close}
+        {k.enabled
+          ? <button className="chip"
+              onClick={() => bridge.onSkillDisable(k.id)}>停用</button>
+          : <button className="btn-p"
+              onClick={() => bridge.onSkillEnable(k.id)}>启用</button>}
+        <button className="chip"
+          onClick={() => bridge.onSkillTest(k.id)}>测试</button>
+      </>}>
+        <p>{k.description}</p>
+        <p>风险：{k.riskLabel || "未知"} · {k.enabled ? "已启用" : "已停用"}
+          {" · "}{k.executionAllowed ? "可运行（已授权）" : "不可直接运行"}</p>
+        <p>{used}
+          {k.permissions.length ? " · 权限：" + k.permissions.join("、") : ""}
+          {k.riskNote ? " · " + k.riskNote : ""}</p>
+        <p>技能脚本不在此直接运行：首跑走审批，批准后才执行。</p>
+      </ModalShell>
+    );
+  }
+  if (modal.kind === "library-detail") {
+    const s = modal.item;
+    return (
+      <ModalShell title={s.name + " · 技能详情"} err={err} acts={<>
+        {close}
+        {!s.installed || s.updateAvailable ? (
+          <button className="btn-p"
+            onClick={() => bridge.onLibraryInstall(s.name)}>
+            {s.installed ? "更新" : "安装"}</button>
+        ) : null}
+      </>}>
+        <p>{s.description}</p>
+        <p>{s.version ? "版本 " + s.version + " · " : ""}
+          {s.installed ? "已安装" : "未安装"}
+          {s.updateAvailable ? " · 有更新" : ""}</p>
+        <p>安装后未启用，首跑须你批准。</p>
+      </ModalShell>
+    );
+  }
+  if (modal.kind === "tool-detail") {
+    const t = modal.tool;
+    return (
+      <ModalShell title={t.name + " · 工具详情"} err={err} acts={<>
+        {close}
+        {!t.available ? null : t.enabled
+          ? <button className="chip"
+              onClick={() => bridge.onToolDisable(t.id)}>停用</button>
+          : <button className="btn-p"
+              onClick={() => bridge.onToolEnable(t.id)}>启用</button>}
+      </>}>
+        <p>{t.description}</p>
+        <p>{t.grade} 档 · {t.riskLabel} · {!t.available
+          ? "暂未开放" : t.enabled ? "已启用" : "已停用"}</p>
+        {!t.available && t.unavailableReason
+          ? <p>{t.unavailableReason}</p> : null}
+        {t.permission ? <p>{t.permission}</p> : null}
+      </ModalShell>
+    );
+  }
+  if (modal.kind === "skill-add") {
+    return (
+      <ModalShell title="新建技能" err={err} acts={<>
+        {cancel}
+        <button className="btn-p"
+          onClick={() => void run(bridge.onSkillAddSave(name, desc))}>
+          新建</button>
+      </>}>
+        <p>{live ? "先登记名称与说明，启用与首跑另行审批。"
+          : "演示模式只留本地内存。"}</p>
+        <label>名称</label>
+        <input type="text" value={name}
+          onChange={(e) => setName(e.target.value)} />
+        <label>说明</label>
+        <input type="text" value={desc}
+          onChange={(e) => setDesc(e.target.value)} />
+      </ModalShell>
+    );
+  }
+  if (modal.kind === "skill-enable-confirm") {
+    return (
+      <ModalShell title={"确认启用" + modal.riskLabel + "技能"} err={err}
+        acts={<>
+          {cancel}
+          <button className="btn-p"
+            onClick={() => void run(bridge.onSkillEnableConfirm(modal.id))}>
+            我确认，启用</button>
+        </>}>
+        <p>「{modal.name}」风险为{modal.riskLabel}。确认后启用；脚本首跑仍须你批准。</p>
+      </ModalShell>
+    );
+  }
+  if (modal.kind === "tool-enable-confirm") {
+    return (
+      <ModalShell title="确认启用 C 档工具" err={err} acts={<>
+        {cancel}
+        <button className="btn-p"
+          onClick={() => void run(bridge.onToolEnableConfirm(modal.id))}>
+          我确认，启用</button>
+      </>}>
+        <p>「{modal.name}」可操控电脑或看屏幕。确认后下一句话生效。</p>
+      </ModalShell>
+    );
+  }
+  if (modal.kind === "mcp-delete") {
+    return (
+      <ModalShell title="删除 MCP 服务" err={err} acts={<>
+        {cancel}
+        <button className="btn-p"
+          onClick={() => void run(bridge.onMcpDeleteConfirm(modal.name))}>
+          确认删除</button>
+      </>}>
+        <p>确定删除「{modal.name}」？员工将立即不能再用它的工具。</p>
+      </ModalShell>
+    );
+  }
+  return (
+    <ModalShell title="添加 MCP 服务" err={err} acts={<>
+      {cancel}
+      <button className="btn-p" onClick={() => void run(
+        bridge.onMcpAddSave({ name, transport, command, url, spaceId }))}>
+        添加</button>
+    </>}>
+      <p>密钥不在此填写（走保险库/后端配置）。未绑空间的服务只有你能用。</p>
+      <label>名称</label>
+      <input type="text" value={name}
+        onChange={(e) => setName(e.target.value)} />
+      <label>方式</label>
+      <select value={transport} onChange={(e) => setTransport(e.target.value)}>
+        <option value="stdio">本机命令</option>
+        <option value="http">网络地址</option>
+      </select>
+      <label>命令（本机方式）</label>
+      <input type="text" value={command}
+        onChange={(e) => setCommand(e.target.value)} />
+      <label>地址（网络方式）</label>
+      <input type="text" value={url}
+        onChange={(e) => setUrl(e.target.value)} />
+      {modal.spaces.length ? (<>
+        <label>绑定空间（可选）</label>
+        <select value={spaceId} onChange={(e) => setSpaceId(e.target.value)}>
+          <option value="">不绑（机主专用）</option>
+          {modal.spaces.map((s) => (
+            <option key={s.spaceId} value={s.spaceId}>{s.name}</option>))}
+        </select>
+      </>) : null}
+    </ModalShell>
+  );
+}
+
+export function mountSkillsModal(el: HTMLElement, modal: SkillsModal,
+  live: boolean, bridge: SkillsBridge) {
+  const root = createRoot(el);
+  root.render(<SkillsModalView modal={modal} live={live} bridge={bridge} />);
+  return () => root.unmount();
+}
