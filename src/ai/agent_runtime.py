@@ -53,6 +53,7 @@ from src.kernels.memory import (
     MemoryTier,
     get_memory_kernel,
 )
+from .runtime_scope import bind_space_scope
 from src.kernels.event import (
     Event,
     EventScope,
@@ -349,7 +350,20 @@ class AgentRuntime:
     # ------------------------------------------------------------------ #
     # Public entry point
     # ------------------------------------------------------------------ #
-    def run_goal(
+    def run_goal(self, goal_text: str, *args: Any, **kwargs: Any) -> AgentRunResult:
+        """Run one goal under the bound runtime Space scope (Hermes core).
+
+        The scope is bound for the whole run so every downstream reader
+        (memory, events, tools) sees the same Space/agent; a run attempted
+        inside a different Space's scope is refused fail-closed
+        (``ScopeSwitchRefused``) before any planning or execution.
+        """
+        agent_id = kwargs.get("pinned_agent") or kwargs.get("avatar_agent_id") or "jarvis"
+        with bind_space_scope(self.space_id, agent_id=str(agent_id),
+                              system_reason="agent goal run"):
+            return self._run_goal_bound(goal_text, *args, **kwargs)
+
+    def _run_goal_bound(
         self,
         goal_text: str,
         *,

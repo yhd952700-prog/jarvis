@@ -1,6 +1,6 @@
 """runtime — 十源 packages 层 facade.
 
-Agent Runtime 生命周期 + 持续运行循环
+Agent Runtime 生命周期 + Space 作用域核心（Hermes 移植）
 
 复用 src/ 的真实实现（不重写，NO-FAKE）。
 """
@@ -9,11 +9,18 @@ from src.ai.agent_factory import (
     AgentRuntimeService,
 )
 
-from src.ai.runtime_loop import (
-    RuntimeLoop,
+from src.ai.agent_runtime import (
+    AgentRuntime,
+)
+
+from src.ai.runtime_scope import (
+    bind_space_scope,
+    current_scope,
 )
 
 __all__ = [
     "AgentRuntimeService",
-    "RuntimeLoop",
+    "AgentRuntime",
+    "bind_space_scope",
+    "current_scope",
 ]

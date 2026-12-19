@@ -293,7 +293,7 @@ def backfill_cases(tmp_path_factory):
     from src.ai.organization import Organization
     from src.ai.perception import TextPerceiver
     from src.ai.providers import MockProvider
-    from src.ai.runtime_loop import RuntimeLoop
+    from src.ai.runtime_scope import bind_space_scope, current_scope
     from src.ai.tool_registry import Tool, ToolRegistry
     from src.ai.verification import VerificationEngine
     from src.ai.world_interface import FilesystemAdapter, WorldInterface, WorldRequest
@@ -330,16 +330,16 @@ def backfill_cases(tmp_path_factory):
             return True
         return reg.revoke(tid)
 
+    def _bind_scope_case():
+        with bind_space_scope("dod-space", agent_id="dod-a"):
+            assert current_scope().space == "dod-space"
+        return True
+
     return [
         ("P3 agent_runtime.start", "p3.agent_runtime.start",
          lambda: AgentRuntimeService(agent=_agent()).start()),
-        ("P3 runtime_loop.step", "p3.runtime_loop.step",
-         lambda: RuntimeLoop(
-             runtime=AgentRuntimeService(agent=_agent()),
-             bus=MessageBus(),
-             policy=AgentPolicy(principal="dod-a"),
-             memory=AgentMemory(principal="dod-a"),
-         ).step()),
+        ("P3 runtime_scope.bind", "p3.runtime_scope.bind",
+         lambda: _bind_scope_case()),
         ("P5 conversation.append", "p5.conversation.append",
          lambda: conv.append("dod-p", 1, "user", "hi")),
         ("P9 tool.register", "p9.tool.register", lambda: _tool_case("register", 1)),
