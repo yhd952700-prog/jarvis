@@ -1081,3 +1081,42 @@ liveSending+AbortController 验证点击真 abort，MCP 编辑走演示添加→
 编辑预填→保存，live PATCH/abort 后端语义以契约+后端代码核实，
 不在实拍冒充真后端）。未动固定名/staging/releases/latest，
 未正式发布，enterprise/ee 未碰。
+
+## 第十批片A 文件回收站入口（fe10/trash-20261219，基线 c4ce2b00）
+
+第九批登记的 B 类缺口真接。后端实查接口已存在（src/gateway/files.py）：
+GET /v1/files/trash 列表（_trash_visible 账号/Space 门：Space 私有区
+仅本人/根子树、共享区成员可见、非成员不可见）+ POST
+/v1/files/trash/{backup_id}/restore 恢复（viewer 恢复共享区 403、
+原位置同名 409 restore_target_exists、备份缺失 500 诚实报错）。
+删除链为审批→执行移进回收站，此前 adapter 只有 listTrash 无 UI、
+无 restore 调用。
+
+本片：adapter 补 restoreTrash 单通道；成果区 files-island 内加
+回收站二级折叠入口（不新增一级入口、不改工作台形态，桌面右栏/
+手机电脑面板同一 island）；展开才读列表（10 秒内复用），条目显示
+文件名/原路径/删除人/删除时间，恢复二次确认（确认恢复到原位置），
+恢复成功条目移除并 toast 原路径，失败真因上屏+重试；未连接/空/
+读取中均为诚实态。后端无彻底删除/清空回收站接口，不造假钮，
+界面明示「后端暂无彻底删除接口，回收站条目只能恢复」。
+
+| 指标 | 基线 c4ce2b00 | 本片 | 说明 |
+|---|---|---|---|
+| 作者源字节 | 863,686 | 865,722 | adapter+宿主接线（+2,036）；全文 1,221,976，bundle 332,032 |
+| innerHTML / data-act（作者源） | 0 / 0 | 0 / 0 | 未增 |
+| addEventListener（作者源） | 1 | 1 | on 本体未增 |
+| !important（作者源） | 0 | 0 | 未增；复用 bc-* 既有类，零新 CSS |
+| 双入口 md5 | 1940ec91 | 1077c023 | ui2-clean 与 ui2-workbench 相等 |
+
+验证：typecheck 干净、canonical npm run build:islands（52 modules，
+bundle 332,032B 注入，node_modules 借主树）、sync 双入口 md5 相等、
+契约直跑 test_frontend_five_islands 29/29（含新增
+test_fe10_trash_wired）；后端 trash 测试本机无 fastapi 环境未复跑
+（后端零改动，Space 门以代码核实+既有
+tests/gateway/test_files_space_migrate.py 登记为准）；Playwright
+（chromium_headless_shell-1255 --no-crashpad）桌面1440/手机390
+各 6 张、22/22 断言零 pageerror
+（shots-frontend-five10-20261219/verify_fe10_trash.py；原型真路径
+创建→成果区回收站展开诚实态，live 条目/二次确认/恢复意图以
+island 快照 harness 验证，不冒充真后端）。未动固定名/staging/
+releases/latest，未正式发布，enterprise/ee 未碰。待串行合并。

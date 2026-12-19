@@ -13,10 +13,16 @@
 // JarvisAdapter single channels: artifacts come from the bot's real
 // tasks/detail (listBotTasks/getTaskDetail), text preview from
 // artifactText (GET /v1/files/content), download/image bytes from
-// downloadFile (GET /v1/files/download). No files / not connected
-// is an honest empty state; nothing is fabricated. The island
-// renders a structured snapshot and emits intents.
-// No HTML-string channel, no component-local style.
+// downloadFile (GET /v1/files/download). The trash section is a
+// secondary entry inside this results zone (no new top-level nav):
+// entries come from listTrash (GET /v1/files/trash, account/Space
+// visibility decided server-side) and restore goes through
+// restoreTrash (POST /v1/files/trash/{backup_id}/restore). The
+// backend has no permanent-delete/empty-trash endpoint, so none is
+// offered. No files / not connected is an honest empty state;
+// nothing is fabricated. The island renders a structured snapshot
+// and emits intents. No HTML-string channel, no component-local
+// style.
 import React from "react";
 import { createRoot, type Root } from "react-dom/client";
 
@@ -47,6 +53,25 @@ export interface ArtifactSource {
   items: unknown[];
 }
 
+export interface TrashEntry {
+  backupId: string;
+  path: string;
+  kind: string;
+  deletedBy: string;
+  /** Epoch seconds from the backend record; null when absent. */
+  deletedAt: number | null;
+  area: string;
+}
+
+export interface TrashSnapshot {
+  open: boolean;
+  loading: boolean;
+  loaded: boolean;
+  error: string;
+  entries: TrashEntry[];
+  restoringId: string;
+}
+
 export interface FilesSnapshot {
   live: boolean;
   loading: boolean;
@@ -55,6 +80,7 @@ export interface FilesSnapshot {
    * normalization/dedup/kind derivation lives in this island. */
   sources: ArtifactSource[];
   preview: ArtifactPreview | null;
+  trash: TrashSnapshot;
 }
 
 /** Paperclip-artifacts-style normalization: string or object items,
@@ -109,6 +135,9 @@ export interface FilesBridge {
   onDownload(artifact: IslandArtifact): void;
   onOpen(artifact: IslandArtifact): void;
   onClosePreview(): void;
+  onTrashToggle(): void;
+  onTrashRefresh(): void;
+  onTrashRestore(entry: TrashEntry): void;
 }
 
 const KIND_LABEL: Record<ArtifactKind, string> = {
@@ -174,6 +203,129 @@ function PreviewView({
   );
 }
 
+function trashTimeLabel(deletedAt: number | null): string {
+  if (deletedAt == null || !(deletedAt > 0)) return "";
+  const ms = deletedAt > 1e12 ? deletedAt : deletedAt * 1000;
+  const d = new Date(ms);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleString();
+}
+
+function TrashView({
+  live,
+  trash,
+  bridge,
+}: {
+  live: boolean;
+  trash: TrashSnapshot;
+  bridge: FilesBridge;
+}) {
+  const [confirmId, setConfirmId] = React.useState("");
+  const count =
+    trash.loaded && trash.entries.length > 0
+      ? "（" + trash.entries.length + "）"
+      : "";
+  return (
+    <div className="bc-item" data-bc-zone="trash">
+      <div className="bc-acts">
+        <button
+          type="button"
+          aria-expanded={trash.open}
+          onClick={() => bridge.onTrashToggle()}
+        >
+          {trash.open ? "收起回收站" : "回收站" + count}
+        </button>
+        {trash.open && live && (
+          <button
+            type="button"
+            disabled={trash.loading}
+            onClick={() => bridge.onTrashRefresh()}
+          >
+            {trash.loading ? "读取中…" : "刷新回收站"}
+          </button>
+        )}
+      </div>
+      {trash.open &&
+        (!live ? (
+          <div className="bc-note">
+            未连接后端，回收站连接后显示。删除经审批执行后，文件会先移进回收站，可在这里恢复。
+          </div>
+        ) : trash.loading && !trash.loaded ? (
+          <div className="bc-note">正在读取回收站…</div>
+        ) : trash.error ? (
+          <>
+            <div className="bc-err" role="alert">
+              回收站读取失败：{trash.error}
+            </div>
+            <div className="bc-acts">
+              <button type="button" onClick={() => bridge.onTrashRefresh()}>
+                重试
+              </button>
+            </div>
+          </>
+        ) : trash.entries.length === 0 ? (
+          <div className="bc-note">
+            回收站是空的。删除经审批执行后，文件会先移进回收站，可在这里恢复到原位置。
+          </div>
+        ) : (
+          <>
+            {trash.entries.map((entry) => {
+              const name =
+                entry.path.split("/").filter(Boolean).pop() || entry.path;
+              const when = trashTimeLabel(entry.deletedAt);
+              const restoring = trash.restoringId === entry.backupId;
+              const confirming = confirmId === entry.backupId;
+              return (
+                <div className="bc-item" key={entry.backupId}>
+                  <b>{name}</b>
+                  <small>
+                    {entry.kind || "文件"}
+                    {entry.path ? " · " + entry.path : ""}
+                    {entry.deletedBy ? " · 删除人：" + entry.deletedBy : ""}
+                    {when ? " · " + when : ""}
+                  </small>
+                  <div className="bc-acts">
+                    {confirming ? (
+                      <>
+                        <button
+                          type="button"
+                          disabled={restoring}
+                          onClick={() => {
+                            setConfirmId("");
+                            bridge.onTrashRestore(entry);
+                          }}
+                        >
+                          {restoring ? "恢复中…" : "确认恢复到原位置"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={restoring}
+                          onClick={() => setConfirmId("")}
+                        >
+                          取消
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={!!trash.restoringId}
+                        onClick={() => setConfirmId(entry.backupId)}
+                      >
+                        {restoring ? "恢复中…" : "恢复"}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+            <div className="bc-note">
+              恢复会把文件移回原位置；原位置已有同名文件时后端会拒绝，先改名或移走它再恢复。后端暂无彻底删除接口，回收站条目只能恢复。
+            </div>
+          </>
+        ))}
+    </div>
+  );
+}
+
 export function FilesIslandView({
   snap,
   bridge,
@@ -229,6 +381,7 @@ export function FilesIslandView({
         </div>
       )}
       {snap.preview && <PreviewView preview={snap.preview} bridge={bridge} />}
+      <TrashView live={snap.live} trash={snap.trash} bridge={bridge} />
     </section>
   );
 }
