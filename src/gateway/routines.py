@@ -205,6 +205,11 @@ class RoutineUpdateRequest(BaseModel):
     cost_limit: Optional[float] = None
     cost_period: Optional[str] = None
     e6: Optional[Dict[str, Any]] = None
+    # Routines 独立页编辑：要做的事 / 执行员工 / Space 归属
+    # （space_id 显式 null = 移回全局，不传 = 不动）。
+    action_text: Optional[str] = Field(default=None, max_length=2000)
+    agent_bot: Optional[str] = Field(default=None, max_length=200)
+    space_id: Optional[str] = Field(default=None, max_length=200)
 
 
 def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIRouter:
@@ -413,8 +418,13 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         return body
 
     @router.get("")
-    def list_routines(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
-        routines = _store().list_routines(owners=_owners_for(viewer), limit=200)
+    def list_routines(space_id: Optional[str] = None,
+                      viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        # Space 隔离：带 space_id 只列该 Space 的例程（先验成员，
+        # 非成员中性 404）；不带 = 全部空间（含全局）旧口径。
+        validated = _validated_space_id(space_id, _principal(viewer))
+        routines = _store().list_routines(
+            owners=_owners_for(viewer), limit=200, space_id=validated)
         for _r in routines:  # E6 507 spend view per routine
             try:
                 _r["spend"] = routine_spend(_store(), _r)
@@ -499,7 +509,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         开关、失败计数、运行记录、错过规则都不动。改时间/窗口/手动自动
         后同步重排触发作业。"""
         owner = _require_root(viewer)
-        _require_routine(routine_id, viewer)
+        current = _require_routine(routine_id, viewer)
         if (
             payload.name is None
             and payload.schedule is None
@@ -511,6 +521,9 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             and "cost_limit" not in payload.model_fields_set
             and payload.cost_period is None
             and payload.e6 is None
+            and payload.action_text is None
+            and payload.agent_bot is None
+            and "space_id" not in payload.model_fields_set
         ):
             raise HTTPException(
                 status_code=422,
@@ -542,6 +555,24 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 _merged = dict(e6_of(_cur))
                 _merged.update(validate_e6(payload.e6))
                 _store().update_routine(routine_id, e6_json=json.dumps(_merged, ensure_ascii=False))
+            # Space 归属编辑：传了才动；非空先验成员，执行员工与
+            # 归属不一致拒绝（与创建同口径，不建跨 Space 例程）。
+            space_kwargs: Dict[str, Any] = {}
+            if "space_id" in payload.model_fields_set:
+                new_space = _validated_space_id(payload.space_id, owner)
+                agent = (payload.agent_bot if payload.agent_bot is not None
+                         else str(current.get("agent_bot") or "")).strip()
+                if new_space and agent:
+                    from src.company_space import resolve_bot_space
+
+                    bound = resolve_bot_space(agent)
+                    if bound and bound != new_space:
+                        raise HTTPException(
+                            status_code=422,
+                            detail={"code": "space_agent_mismatch",
+                                    "message": "执行员工不属于该 Space"},
+                        )
+                space_kwargs["space_id"] = new_space
             updated = _store().update_routine_details(
                 routine_id,
                 name=payload.name,
@@ -550,6 +581,9 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 window_start=payload.window_start,
                 window_end=payload.window_end,
                 auto_run=payload.auto_run,
+                action_text=payload.action_text,
+                agent_bot=payload.agent_bot,
+                **space_kwargs,
                 **cap_kwargs,
             )
         except RoutineError as exc:
