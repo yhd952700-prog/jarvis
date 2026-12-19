@@ -9,10 +9,10 @@
 | 聊天流式渲染 | 完整替换（本批） | OpenMausBot markdown-stream-blocks/transcript-follow a6a2b8b4 Apache-2.0；Rakazo chat-ui 形态 1cf4ae33 Apache-2.0 | 流式块切分+跟随滚动替全量 innerHTML 强滚底；POST /v1/chat/stream SSE 不变 |
 | 员工列表 | 完整替换（本批） | OpenMausBot bot-panel rows/Sidebar 逻辑 a6a2b8b4 Apache-2.0 | React island 替 rosterHTML 字符串拼接；GET /v1/workbench/bots、置顶/隐藏/未读偏好保留 |
 | 员工创建 | 完整替换（本批） | Rakazo create-bot-dialog 1cf4ae33 / OpenMausBot NewBotDialog a6a2b8b4 Apache-2.0 | 三项表单 island；live 接 creation-drafts 草稿→确认→落库（此前页面零调用），取消/失败 discard |
-| 多员工协作 | 引入（下批） | OpenMausBot room-feed + Paperclip coordinator 76e93e69 MIT | room=Space 协作面；交接/NeedsYou 补主管层 |
+| 多员工协作 room | 完整替换（第二批片B） | OpenMausBot room-speaker/room-members/GroupView a6a2b8b4 Apache-2.0；Paperclip coordinator 交接形态 76e93e69 MIT | room-island 替共享话题 HTML 字符串面板；真接 /v1/threads/shared*（列表/建/读/发言/交接），参与者只 offer 同空间员工，可见性服务端 E11 裁定；发言人头只在换人时显示，交接事件为系统行 |
 | 任务 | 提取逻辑（下批） | Paperclip issues/responsibilities/org-chart MIT | 五家唯一完整任务系统；等 Task 契约对齐 |
 | 审批权限 | 引入（下批） | Paperclip Approvals/access MIT + OpenClaw standing-grant 形态 66c4daa2 MIT | 服务端裁定不变，前端只呈现；演示审批卡与真卡合并 |
-| 电脑面板 | 引入（下批） | OpenMausBot BrowserPanel Apache-2.0 | 右区画面流+Agent 光标；禁假画面，等电脑契约同批 |
+| 电脑面板 | 完整替换（第二批片B） | OpenMausBot ComputerPanel/Heading a6a2b8b4 Apache-2.0；Rakazo ComputerStatus 1cf4ae33 Apache-2.0 | computer-island 为唯一右区电脑面（团队/个人切换保留）；真接 GET /v1/desktop-control/bots/{id}/computer（Rakazo 格式）+ /v1/workbench/bots/{id}/activity?space_id=（Space 门）+ 浏览器/桌面/终端/接管/急停既有 API；无会话 stopped、screenAvailable=false，不编造画面/租约 |
 | 终端 | 提取逻辑（下批） | Hermes terminal f475d8c5 MIT + xterm 直接依赖 | 持久/恢复/pty 流；不搬 Electron IPC |
 | 文件成果 | 引入（下批） | Paperclip artifacts MIT + OpenMausBot file-viewers Apache-2.0 | 成果卡/预览互补 |
 | Skills/MCP | 引入（下批） | Hermes capabilities MIT + Rakazo plugins Apache-2.0 | 目录/详情+MCP 表单 |
@@ -71,3 +71,33 @@ ui2-workbench 为 sync 生成副本（md5 相等、--check 守卫），非第二
   打包同步），退役前不新增功能。
 - React bundle +152,746B：组件层地基成本；后续模块逐块删旧后作者源
   继续下降，bundle 增量须逐批报告。
+
+## 第二批片B（room + 电脑面板）计数
+
+基线 73d41f07 → 本批。作者源口径同上（剔除注入 bundle 标记区）。
+
+| 指标 | 基线 | 本批 | 说明 |
+|---|---|---|---|
+| 作者源字节 | 1,008,322 | 994,981 | -13,341；bundle 170,509B（React 地基上 +room/computer 两 island） |
+| script 块 | 29 | 28 | 模块12 电脑脚本整删 |
+| innerHTML（作者源） | 103 | 100 | room/电脑字符串渲染删 |
+| data-act | 188 | 174 | -14，island 意图走 bridge |
+| JarvisClean.onClick | 22 | 20 | 模块12 + 补材料重复监听删 |
+| afterRender 钩子 | 14 | 10 | 电脑三钩子 + mascot paint 两钩子删（botconsole 任务/成果保留 2） |
+| onclick 属性 | 21 | 20 | 手机电脑区内联 onclick 删 |
+| addEventListener | 61 | 61 | islands 新增 0 |
+| !important | 49 | 48 | 隐藏重复电脑段的 display:none 规则整删 |
+| style 块 | 1 | 1 | room 样式并入唯一 style，组件内 style 0 |
+
+删旧清单：compScopeHTML/teamCompHTML/renderComp 字符串版（含隐藏
+detail/dacts）、模块12 jc-comp 全脚本、botconsole computerHTML 段
+（CSS 隐藏的重复电脑面）及其浏览器/桌面/终端动作分支与重复
+computerSummary/terminalState 拉取、mascot console
+actsHTML/computerHTML/waitingHTML/blockedHTML/consoleHTML/
+paintMascotConsole（等待/受阻改入 computer island 快照）、
+jcOpenShared 等五函数 HTML 字符串版、adapter 重复
+sendSharedThreadMessage/getSharedThread（调用方改走
+sendSharedThread/readSharedThread 单通道）。
+保留项：botconsole 任务/活动（ops）/成果段（任务片后续 island 化，
+其电脑段已删、不再与 computer island 重叠）；设置页 p35 共享话题
+小卡（设置片范围，仍走同一 adapter 单通道）。

@@ -52,8 +52,37 @@ def test_no_patch_overlap_in_replaced_modules():
         str(p.relative_to(ROOT / "frontend/src"))
         for p in (ROOT / "frontend/src").rglob("*") if p.is_file())
     assert src_files == [
-        "workbench/create-island.tsx", "workbench/entry.ts",
-        "workbench/islands.tsx", "workbench/markdown-stream-blocks.ts",
+        "workbench/computer-island.tsx", "workbench/create-island.tsx",
+        "workbench/entry.ts", "workbench/islands.tsx",
+        "workbench/markdown-stream-blocks.ts", "workbench/room-island.tsx",
         "workbench/transcript-follow.ts"], src_files
     pkg = (ROOT / "frontend/package.json").read_text(encoding="utf-8")
     assert "tailwind" not in pkg and "postcss" not in pkg
+
+
+def test_room_computer_islands_second_batch():
+    """片B: room + computer islands are the single surfaces; old HTML
+    string renderers and duplicate listeners/fetchers are deleted."""
+    for name in ("room-island.tsx", "computer-island.tsx"):
+        src = (ROOT / "frontend/src/workbench" / name).read_text(encoding="utf-8")
+        assert "Apache-2.0" in src and "dangerouslySetInnerHTML" not in src
+        assert "<style" not in src
+    room = (ROOT / "frontend/src/workbench/room-island.tsx").read_text(encoding="utf-8")
+    assert "OpenMausBot" in room and "/v1/threads/shared" in room
+    comp = (ROOT / "frontend/src/workbench/computer-island.tsx").read_text(encoding="utf-8")
+    assert "ComputerStatus" in comp and "stopped" in comp
+    assert "/v1/desktop-control/bots/{id}/computer" in comp
+    assert "/activity" in comp
+    # Old room/computer HTML-string renderers and duplicate channels gone.
+    for term in ("compScopeHTML", "teamCompHTML", "data-jc-comp",
+                 "function computerHTML", "consoleHTML", "paintMascotConsole",
+                 "waitingHTML", "blockedHTML", "sharedCur", "jcSharedIn",
+                 "sendSharedThreadMessage", "getSharedThread",
+                 'data-bc-zone="computer"'):
+        assert term not in HTML, term
+    assert "mountRoomIsland" in HTML and "mountComputerIsland" in HTML
+    assert "renderComputerIsland" in HTML and "renderRoomIsland" in HTML
+    # Real API wiring, no fabricated screen/session.
+    for term in ("computerSummary", "botActivity", "listSharedThreads",
+                 "createSharedThread", "handoffSharedThread"):
+        assert term in HTML, term
