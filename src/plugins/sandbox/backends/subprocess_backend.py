@@ -17,6 +17,7 @@ from .base import (
     SandboxBackendStatus,
     ResourceLimits,
     ExecutionResult,
+    validate_backend_execute,
 )
 
 logger = logging.getLogger(__name__)
@@ -77,9 +78,14 @@ class SubprocessBackend(SandboxBackendBase):
         timeout: Optional[int] = None,
         input_data: Optional[str] = None,
         volumes: Optional[Dict[str, str]] = None,
+        space_id: Optional[str] = None,
     ) -> ExecutionResult:
         """Execute a command via subprocess with resource limits."""
         start_time = time.time()
+        rejection, environment, volumes = validate_backend_execute(
+            execution_id, "subprocess", environment, volumes, space_id)
+        if rejection is not None:
+            return rejection
         limits = resource_limits or ResourceLimits()
         timeout = timeout or limits.execution_time_limit or 60
 

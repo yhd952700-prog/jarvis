@@ -148,6 +148,42 @@ class ExecutionResult:
         return cls(**{k: v for k, v in data.items() if k in cls.__init__.__code__.co_varnames})
 
 
+def validate_backend_execute(execution_id, backend_name, environment,
+                             volumes, space_id):
+    """Single direct-execute Space gate for every sandbox backend.
+
+    Direct callers must not bypass the manager: the same
+    ``validate_sandbox_security`` authority (TS security core via
+    src.computer.sandbox_policy) decides, with the caller's real
+    space_id -- missing/blank fails closed as REJECTED
+    (``missing_space_id``) before anything runs, dangerous binds are
+    refused and secret-shaped env vars stripped. Returns
+    ``(rejection_or_None, environment, volumes)``.
+    """
+    from src.computer.sandbox_policy import (
+        SandboxPolicyError, validate_sandbox_security)
+
+    try:
+        plan = validate_sandbox_security({
+            "binds": [f"{host}:{guest}"
+                      for host, guest in (volumes or {}).items()],
+            "env": dict(environment or {}),
+        }, space_id=space_id)
+    except SandboxPolicyError as exc:
+        return ExecutionResult(
+            execution_id=execution_id, success=False,
+            error=f"sandbox policy rejected: {exc.reason}: {exc}",
+            status=ExecutionStatus.REJECTED,
+            backend_info={"backend": backend_name,
+                          "policy_reason": exc.reason},
+        ), environment, volumes
+    environment = plan["env"] or None
+    if volumes:
+        volumes = {m.host_path: m.container_path
+                   for m in plan["mounts"]}
+    return None, environment, volumes
+
+
 class SandboxBackendBase(ABC):
     """
     Abstract base class for all sandbox backends.
@@ -195,9 +231,15 @@ class SandboxBackendBase(ABC):
         timeout: Optional[int] = None,
         input_data: Optional[str] = None,
         volumes: Optional[Dict[str, str]] = None,
+        space_id: Optional[str] = None,
     ) -> ExecutionResult:
         """
         Execute a command inside the sandbox.
+
+        ``space_id`` is the caller's real Space: every backend
+        validates it fail-closed via ``validate_backend_execute``
+        before running; missing/blank is REJECTED, never executed
+        unattributed.
 
         Args:
             execution_id: Unique identifier for this execution

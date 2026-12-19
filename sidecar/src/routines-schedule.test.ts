@@ -260,3 +260,59 @@ describe("dispatch Space fence", () => {
     assert.equal(uneven.next_ms, Date.parse("2026-01-01T00:45:00Z"));
   });
 });
+
+describe("dispatch judgement (fourth batch)", () => {
+  const H = 3_600_000;
+  it("missed_run: due / catch_up_once within 1.5 intervals / skip beyond", () => {
+    const call = (params: Record<string, unknown>) =>
+      dispatchRoutinesSchedule({ space_id: "space-a", method: "missed_run", params });
+    assert.deepEqual(call({ next_run_ms: null, now_ms: 10 * H, interval_ms: H }), { decision: "due" });
+    assert.deepEqual(call({ next_run_ms: 10 * H, now_ms: 10 * H, interval_ms: H }), { decision: "due" });
+    assert.deepEqual(call({ next_run_ms: 10 * H, now_ms: 11 * H, interval_ms: H }), { decision: "catch_up_once" });
+    assert.deepEqual(call({ next_run_ms: 10 * H, now_ms: 11.5 * H, interval_ms: H }), { decision: "catch_up_once" });
+    assert.deepEqual(call({ next_run_ms: 10 * H, now_ms: 12 * H, interval_ms: H }), { decision: "skip" });
+    assert.deepEqual(call({ next_run_ms: 10 * H, now_ms: 99 * H, interval_ms: null }), { decision: "catch_up_once" });
+  });
+
+  it("execution_window: day, cross-night, all-day, bad data in-window with reason", () => {
+    const call = (params: Record<string, unknown>) =>
+      dispatchRoutinesSchedule({ space_id: "space-a", method: "execution_window", params });
+    const at = (hh: number) => Date.parse(`2026-01-05T${String(hh).padStart(2, "0")}:00:00Z`);
+    assert.deepEqual(call({ window_start: "08:00", window_end: "22:00", timezone: "UTC", moment_ms: at(9) }), { in_window: true, reason: "ok" });
+    assert.deepEqual(call({ window_start: "08:00", window_end: "22:00", timezone: "UTC", moment_ms: at(23) }), { in_window: false, reason: "ok" });
+    assert.equal(call({ window_start: "22:00", window_end: "06:00", timezone: "UTC", moment_ms: at(23) }).in_window, true);
+    assert.equal(call({ window_start: "22:00", window_end: "06:00", timezone: "UTC", moment_ms: at(5) }).in_window, true);
+    assert.equal(call({ window_start: "22:00", window_end: "06:00", timezone: "UTC", moment_ms: at(12) }).in_window, false);
+    assert.deepEqual(call({ window_start: "08:00", window_end: "08:00", timezone: "UTC", moment_ms: at(3) }), { in_window: true, reason: "all_day" });
+    assert.deepEqual(call({ window_start: "bad", window_end: "22:00", timezone: "UTC", moment_ms: at(3) }), { in_window: true, reason: "invalid_window" });
+    assert.deepEqual(call({ window_start: "08:00", window_end: "22:00", timezone: "No/Such_Zone", moment_ms: at(3) }), { in_window: true, reason: "invalid_timezone" });
+    // Zone matters: 01:00Z is 09:00 in Asia/Shanghai.
+    assert.equal(call({ window_start: "08:00", window_end: "22:00", timezone: "Asia/Shanghai", moment_ms: at(1) }).in_window, true);
+  });
+
+  it("condition_allows: weekday/weekend/empty, bad zone falls back to UTC", () => {
+    const call = (params: Record<string, unknown>) =>
+      dispatchRoutinesSchedule({ space_id: "space-a", method: "condition_allows", params });
+    const mon = Date.parse("2026-01-05T12:00:00Z"); // Monday
+    const sat = Date.parse("2026-01-03T12:00:00Z"); // Saturday
+    assert.deepEqual(call({ condition: "weekday", timezone: "UTC", moment_ms: mon }), { allowed: true });
+    assert.deepEqual(call({ condition: "weekday", timezone: "UTC", moment_ms: sat }), { allowed: false });
+    assert.deepEqual(call({ condition: "weekend", timezone: "UTC", moment_ms: sat }), { allowed: true });
+    assert.deepEqual(call({ condition: "", timezone: "UTC", moment_ms: sat }), { allowed: true });
+    assert.deepEqual(call({ condition: "weekday", timezone: "No/Such_Zone", moment_ms: mon }), { allowed: true });
+  });
+
+  it("cross-space dispatch judgement is refused", () => {
+    assert.throws(
+      () => dispatchRoutinesSchedule({
+        space_id: "space-a", method: "missed_run",
+        params: { next_run_ms: 0, now_ms: 1, interval_ms: 1, routine_space_id: "space-b" },
+      }),
+      /another Space/,
+    );
+    assert.throws(
+      () => dispatchRoutinesSchedule({ space_id: "", method: "missed_run", params: { now_ms: 1 } }),
+      /space_id is required/,
+    );
+  });
+});
