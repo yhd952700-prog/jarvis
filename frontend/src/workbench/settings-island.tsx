@@ -40,6 +40,7 @@ export interface SettingsSnapshot {
     logs: string; logsState: string; logsTag: string;
     egress: string; egressState: string; egressTag: string;
     identity: string; identityState: string; identityTag: string;
+    plugins: string; pluginsState: string; pluginsTag: string;
     logsDays: number; logsCapMiB: number;
     logsDaysLocked: boolean; logsCapLocked: boolean;
     about: string; version: string; update: string;
@@ -187,6 +188,9 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
       </Line>
       <Line t="身份账本" d={o.identity} state={o.identityState}>
         <Tag t={o.identityTag} />
+      </Line>
+      <Line t="插件登记" d={o.plugins} state={o.pluginsState}>
+        <Tag t={o.pluginsTag} />
       </Line>
       <Line t="关于" d={o.about}>{btn("copyver", "复制版本")}</Line>
       <Line t="更新" d={o.update}>
