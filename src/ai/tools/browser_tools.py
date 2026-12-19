@@ -39,6 +39,7 @@ NAVIGATE_TIMEOUT_MS = 30_000
 ACTION_TIMEOUT_MS = 5_000
 MAX_TEXT_CHARS = 8_000
 MAX_LINKS = 50
+MAX_ELEMENTS = 100
 
 #: 提交控件判定（在元素上跑的 JS，见模块 docstring）。
 _IS_SUBMIT_JS = """(e) => {
@@ -53,6 +54,69 @@ _IS_SUBMIT_JS = """(e) => {
 _SUBMIT_SELECTOR = (
     "input[type=submit], input[type=image], button[type=submit]"
 )
+
+#: 页面理解原语（借 Browser Use indexed-elements 模型，本体不引入：
+#: 其 DOM serializer 与自有 CDP BrowserSession 耦合，引入即第二浏览器
+#: 驱动+第二 Agent 循环+telemetry 依赖，见全球扩展登记）。在现
+#: Playwright 会话内把可见可交互元素编号，index 只在同一 URL 的
+#: 最近一次快照内有效，动作前按 selector+描述复核，过期即拒绝。
+_ELEMENTS_JS = """(limit) => {
+  const sel = 'a[href], button, input, select, textarea, ' +
+    '[role=button], [role=link], [contenteditable=true]';
+  const visible = (e) => {
+    const r = e.getBoundingClientRect();
+    const s = getComputedStyle(e);
+    return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' &&
+      s.display !== 'none';
+  };
+  const cssPath = (e) => {
+    if (e.id) return '#' + CSS.escape(e.id);
+    const parts = [];
+    let n = e;
+    while (n && n.nodeType === 1 && n.tagName !== 'BODY') {
+      let part = n.tagName.toLowerCase();
+      const parent = n.parentElement;
+      if (parent) {
+        const sibs = [...parent.children].filter(
+          (c) => c.tagName === n.tagName);
+        if (sibs.length > 1) part += ':nth-of-type(' +
+          (sibs.indexOf(n) + 1) + ')';
+      }
+      parts.unshift(part);
+      n = parent;
+    }
+    return 'body > ' + parts.join(' > ');
+  };
+  const isSubmit = (e) => {
+    const type = (e.getAttribute('type') || '').toLowerCase();
+    if (e.tagName === 'INPUT' && (type === 'submit' || type === 'image'))
+      return true;
+    if (e.tagName === 'BUTTON' && type !== 'button' && type !== 'reset')
+      return true;
+    return false;
+  };
+  const out = [];
+  for (const e of document.querySelectorAll(sel)) {
+    if (out.length >= limit) break;
+    if (!visible(e)) continue;
+    const type = (e.getAttribute('type') || '').toLowerCase();
+    if (e.tagName === 'INPUT' && type === 'hidden') continue;
+    const text = (e.innerText || e.value || '').trim().slice(0, 120);
+    out.push({
+      index: out.length,
+      tag: e.tagName.toLowerCase(),
+      type: type,
+      text: text,
+      label: (e.getAttribute('aria-label') || e.placeholder ||
+        e.getAttribute('name') || '').slice(0, 120),
+      href: e.href || '',
+      selector: cssPath(e),
+      submit: isSubmit(e),
+      disabled: !!e.disabled,
+    });
+  }
+  return out;
+}"""
 
 
 class BrowserError(ValueError):
@@ -160,6 +224,7 @@ class BrowserSession:
         self._playwright = None
         self._browser = None
         self._page = None
+        self._snapshot: Dict[str, Any] = {}
 
     # ------------------------------------------------------------------
     # 生命周期
@@ -216,6 +281,7 @@ class BrowserSession:
         except Exception:
             pass
         self._page = None
+        self._snapshot = {}
         self._browser = None
         self._playwright = None
 
@@ -297,23 +363,66 @@ class BrowserSession:
                     "href: a.href}))"
                 )
             truncated = len(text) > MAX_TEXT_CHARS
+            elements = [] if selector else self._elements_locked(page)
             return {
                 "url": page.url,
                 "title": page.title(),
                 "text": text[:MAX_TEXT_CHARS],
                 "text_truncated": truncated,
                 "links": links[:MAX_LINKS],
+                "elements": elements,
             }
+
+    def _elements_locked(self, page) -> List[Dict[str, Any]]:
+        elements = page.evaluate(_ELEMENTS_JS, MAX_ELEMENTS)
+        self._snapshot = {"url": page.url, "elements": elements}
+        return elements
+
+    def elements(self) -> Dict[str, Any]:
+        """可见可交互元素编号快照（页面理解原语）。index 供
+        click/fill 按编号动作，只在同一 URL 最近快照内有效。"""
+        with self._lock:
+            page = self._ensure()
+            if not page.url or page.url == "about:blank":
+                raise BrowserError(
+                    "还没有打开页面：先用 browser_navigate 打开一个链接")
+            return {"url": page.url, "title": page.title(),
+                    "elements": self._elements_locked(page)}
+
+    def _resolve_index_locked(self, page, index: int) -> str:
+        snap = self._snapshot
+        if not snap or snap.get("url") != page.url:
+            raise BrowserError(
+                "元素编号已过期（页面已变化）：先 browser_read 重新编号")
+        elements = snap.get("elements") or []
+        if not isinstance(index, int) or not 0 <= index < len(elements):
+            raise BrowserError(f"元素编号不存在：{index!r}（先 browser_read）")
+        item = elements[index]
+        locator = page.locator(item["selector"]).first
+        if locator.count() == 0:
+            raise BrowserError("编号元素已不在页面上：先 browser_read 重新编号")
+        # 复核身份：同 selector 处元素描述变了即快照过期，绝不误点。
+        current = locator.evaluate(
+            "(e) => ({tag: e.tagName.toLowerCase(),"
+            " text: (e.innerText || e.value || '').trim().slice(0, 120)})")
+        if current.get("tag") != item["tag"] \
+                or current.get("text") != item["text"]:
+            raise BrowserError("页面已变化、编号失效：先 browser_read 重新编号")
+        return item["selector"]
 
     # ------------------------------------------------------------------
     # 写动作（会话内状态，不对外提交；提交控件除外）
     # ------------------------------------------------------------------
-    def click(self, selector: str) -> Dict[str, Any]:
-        """点一个元素。撞上提交控件只报 approval_required，绝不点下去。"""
-        if not selector:
-            raise BrowserError("click 需要 selector")
+    def click(self, selector: str = "",
+              index: Optional[int] = None) -> Dict[str, Any]:
+        """点一个元素（selector 或 browser_read 的 index 二选一）。
+        撞上提交控件只报 approval_required，绝不点下去。"""
+        if not selector and index is None:
+            raise BrowserError("click 需要 selector 或 index")
         with self._lock:
             page = self._ensure()
+            if index is not None:
+                selector = self._resolve_index_locked(page, index)
             locator = page.locator(selector).first
             if locator.count() == 0:
                 raise BrowserError(f"找不到元素：{selector!r}")
@@ -332,12 +441,16 @@ class BrowserSession:
                 pass  # 单页内点击不导航是正常的，不当失败
             return {"url": page.url, "title": page.title()}
 
-    def fill(self, selector: str, value: str) -> Dict[str, Any]:
-        """给输入框填值（只改会话内状态，不提交）。"""
-        if not selector:
-            raise BrowserError("fill 需要 selector")
+    def fill(self, selector: str = "", value: str = "",
+             index: Optional[int] = None) -> Dict[str, Any]:
+        """给输入框填值（selector 或 index 二选一；只改会话内
+        状态，不提交）。"""
+        if not selector and index is None:
+            raise BrowserError("fill 需要 selector 或 index")
         with self._lock:
             page = self._ensure()
+            if index is not None:
+                selector = self._resolve_index_locked(page, index)
             locator = page.locator(selector).first
             if locator.count() == 0:
                 raise BrowserError(f"找不到元素：{selector!r}")
@@ -634,11 +747,15 @@ def browser_read(
 
 
 def browser_click(
-    selector: str = "", session: Any = None, **kwargs: Any
+    selector: str = "", index: int = -1, session: Any = None,
+    **kwargs: Any
 ) -> Dict[str, Any]:
-    """点一个元素。撞上提交控件只回 approval_required，绝不点下去。"""
+    """点一个元素（selector 或 browser_read 返回的 elements
+    index）。撞上提交控件只回 approval_required，绝不点下去。"""
     try:
-        result = _session(session).click(selector)
+        result = _session(session).click(
+            selector, index=index if index is not None and index >= 0
+            else None)
     except _ApprovalRequired as exc:
         return _fail("approval_required", str(exc))
     except Exception as exc:  # noqa: BLE001 - 诚实失败，不编结果
@@ -647,11 +764,15 @@ def browser_click(
 
 
 def browser_fill(
-    selector: str = "", value: str = "", session: Any = None, **kwargs: Any
+    selector: str = "", value: str = "", index: int = -1,
+    session: Any = None, **kwargs: Any
 ) -> Dict[str, Any]:
-    """给输入框填值（只改会话内状态，不提交）。"""
+    """给输入框填值（selector 或 elements index；只改会话内
+    状态，不提交）。"""
     try:
-        result = _session(session).fill(selector, value)
+        result = _session(session).fill(
+            selector, value,
+            index=index if index is not None and index >= 0 else None)
     except Exception as exc:  # noqa: BLE001 - 诚实失败，不编结果
         return _fail("failed", str(exc)[:300])
     return _ok(result)

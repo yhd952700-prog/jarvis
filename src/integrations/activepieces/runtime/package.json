@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "POC runtime: official @activepieces/piece-http locked, invoked by JARVIS connector adapter subprocess. Not a connector authority.",
+  "description": "Official @activepieces/piece-http locked, invoked by JARVIS connect_apps channel subprocess. Not a connector authority.",
   "dependencies": {
     "@activepieces/piece-http": "0.13.8"
   }
