@@ -110,3 +110,25 @@ my-plugin/
 * 通用 HTTP 执行口子：不设“传能力名就替你跑”的通用端点（设计决策
   §10.8.3-1）；执行只走已注册 + 已批准的声明工具。
 * 进程内加载外部代码：外部插件永不 `import` 进网关进程。
+
+## 8. 保险库凭证（vault_ref，批准后注入子进程 env）
+
+manifest 可声明 `vault_ref`（单个对象或列表，1–8 个）引用保险库条目，
+**绝不**在 manifest / params 里写 raw 凭证（出现即拒绝安装/执行）：
+
+```json
+{"vault_ref": {"entry_id": "<条目id>", "field": "password", "inject_as": "api_token"}}
+```
+
+* 执行请求须带 `agent_id`（批准绑定的员工，其实际 Space 须与插件
+  Space 一致）；缺失或跨 Space 一律 fail-closed，不建审批、不执行。
+* 未批准：execute 回 403 `vault_use_not_approved` 并建/复用绑
+  条目+Space+员工的 credential 审批（保留边界，Hughes 批准）；
+  批准后重试同一 execute 放行**一次**，重放须重新审批。
+* 锁定 / 条目属其他 Space / 批准已被在途调用认领（409
+  `vault_use_claimed`）：拒绝执行且不烧既有批准。
+* 明文只进子进程环境变量 `JARVIS_VAULT_<INJECT_AS 大写>`
+  （上例 `JARVIS_VAULT_API_TOKEN`），入口脚本用 `os.environ` 读取；
+  不进 params、`input.json`、注册表、审批单、审计、日志与 HTTP
+  响应，插件输出回显明文会被脱敏。`inject_as` 大小写不敏感重复
+  在安装时拒绝（env 名碰撞）。
