@@ -249,7 +249,8 @@ function ReminderList({ rows, kind, snap, bridge }:
 function ReminderCard({ snap, bridge }: { snap: ReminderSnapshot; bridge: CardBridge }) {
   const [vals, setVals] = useState<Record<string, string>>({});
   const inp = (k: string, ph: string) => (
-    <input className="set-in" placeholder={ph} style={{ minHeight: 44 }}
+    <input className="set-in" id={"rr" + k[0].toUpperCase() + k.slice(1)}
+      aria-label={ph} placeholder={ph} style={{ minHeight: 44 }}
       value={vals[k] ?? ""}
       onChange={(e) => setVals({ ...vals, [k]: e.target.value })} />
   );

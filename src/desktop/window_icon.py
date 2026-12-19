@@ -29,10 +29,11 @@ ICON_FALLBACKS = (
     Path("src") / "desktop" / "assets" / "tray" / "idle.ico",
     Path("packaging") / "assets" / "jarvis-app.ico",
 )
-#: splash 页吉祥物全身像（控制台同款原图，不重画不简化）。
+#: splash 页吉祥物全身像（原图字节一致迁入 desktop assets，不重画
+#: 不简化；console 退役步7，docs/console-retirement-20261219.md。
+#: src 整树随包，安装树同路径可达，不再依赖旧 console 树）。
 MASCOT_PNG_CANDIDATES = (
-    Path("console") / "jarvis-soft-companion.png",
-    Path("console-src") / "public" / "jarvis-soft-companion.png",
+    Path("src") / "desktop" / "assets" / "jarvis-soft-companion.png",
 )
 
 

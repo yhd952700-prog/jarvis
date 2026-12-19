@@ -399,11 +399,12 @@ ALLOWLIST: Dict[str, str] = {
         "artifact sets today; unset yields a localhost default. Becomes a real "
         "gate the moment redis is selected as the backend -- reclassify then."
     ),
-    "JARVIS_DBOS_PILOT": (
-        "explicit opt-in for the DBOS crash-recovery pilot. Unset means the "
-        "pilot is disabled and run_pilot() raises instead of running "
-        "(fail-closed); only '1'/'true'/'yes'/'on' enables it, and nothing "
-        "shipped selects it today."
+    "JARVIS_DBOS_DURABLE": (
+        "explicit opt-in for the DBOS durable-resume enhancement "
+        "(src/workflow/durable.py). Unset means disabled and "
+        "run_durable_steps() raises instead of running (fail-closed); "
+        "only '1'/'true'/'yes'/'on' enables it, and nothing shipped "
+        "selects it today."
     ),
     "JARVIS_INTEL_ALLOW_NETWORK": (
         "opt-in for outbound GitHub calls in the intel scanner. Unset means "

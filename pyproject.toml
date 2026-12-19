@@ -363,13 +363,19 @@ postgres = [
 taskiq-redis = [
     "taskiq-redis>=1.1.0",
 ]
-# DBOS pilot（**可选，默认关闭**）：只做「杀进程重启续跑」验证
-# （src/resilience/dbos_pilot.py，见其模块文档）。dbos 3.4.0 的
-# psycopg[binary] 是硬 pip 依赖，但 SQLite system database 模式不需要
-# Postgres 服务，App 有 aiosqlite，本地可跑通。不放进运行期依赖：
-# 不为一个试点拖慢生产安装。
+# DBOS 持久续跑（**可选增强，默认关闭**，2026-12-19 全球扩展第二批
+# 分片 B 试点转正）：workflow 唯一 durable checkpoint 面
+# src/workflow/durable.py（engine/store 仍是 Workflow 唯一权威，
+# DBOS 只补杀进程重启续跑；试点壳与手写 checkpoint.py 已删）。
+# MIT（wheel LICENSE 实读，Copyright DBOS, Inc.）；钉死 ==3.9.0 为
+# 杀进程重启续跑+Space 负测实测版，升级须重跑
+# tests/workflow/test_durable_dbos.py。硬传递依赖 psycopg[binary]
+# 为 LGPL-3.0-only（登记 oss-registry.yaml）；SQLite system
+# database 模式不需要 Postgres 服务（上游明示 SQLite 为
+# development/testing 形态，单机接受此边界）；Conductor 专有件
+# 永不接入。不进运行期依赖：默认安装不背传递依赖。
 dbos = [
-    "dbos>=3.4.0,<4.0",
+    "dbos==3.9.0",
 ]
 # Pydantic AI 结构化输出（**可选增强**，2026-12-19 分片C 试点转正）：
 # 校验唯一真相是 src/ai/structured_output.py 的 PlanTaskSpec/TaskPlan

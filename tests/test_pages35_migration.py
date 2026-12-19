@@ -60,9 +60,9 @@ def _p35_snippet(include_f):
         line for line in INDEX.splitlines()
         if line.startswith("function curCompany")))
     parts.append(_segment("function curSpaceId", "function p35eForm"))
-    parts.append(_segment("function p35eForm", "function p35eCardHTML"))
+    parts.append(_segment("function p35eForm", "function p35fSecret"))
     if include_f:
-        parts.append(_segment("function p35fSecret", "function p35fCardHTML"))
+        parts.append(_segment("function p35fSecret", "\n</script>"))
     return "\n".join(parts)
 
 NEW_EXPORTS = [
@@ -652,13 +652,14 @@ P35E_WRITE_OPS = [
     "governanceEmergencyStopClear", "setSkillEnabled",
     "searchMemory", "searchKnowledge", "searchFiles",
     "deleteMemoryEntry", "deleteKnowledgeDocument",
-    "createSharedThread", "sendSharedThreadMessage",
+    "createSharedThread", "sendSharedThread",
     "vaultLock", "revokeConnection",
 ]
 
 
 def test_index_pages35e_operable_card_wiring():
-    assert "p35eCardHTML" in INDEX and "${p35eCardHTML()}" in INDEX
+    assert "p35eCardHTML" not in INDEX and "p35OpsSnapshot" in INDEX
+    assert "p35OpsAction" in INDEX and "可操作 · 提醒" in INDEX
     for name in P35E_WRITE_OPS:
         assert name in INDEX, name  # 页面真触发，不再只接 adapter
     for label in ("可操作", "新建提醒", "手动跑", "全部确认", "提交反馈",
@@ -785,7 +786,7 @@ P35F_OPS = [
 
 
 def test_index_pages35f_operable2_card_wiring():
-    assert "p35fCardHTML" in INDEX and "${p35fCardHTML()}" in INDEX
+    assert "p35fCardHTML" not in INDEX and "可操作二 · 例行新建" in INDEX
     for name in P35F_OPS:
         assert name in INDEX, name  # 页面真触发
     for label in ("可操作二", "新建例行", "逐条打勾", "交接", "导入技能",
@@ -817,17 +818,14 @@ globalThis.renderSettings = () => {};
 // 确认框已全换页内 inlineConfirm（原生 confirm 退役），桩同队列语义
 globalThis.inlineConfirm = async () => confirmQueue.length ? confirmQueue.shift() : false;
 globalThis.state = { companies: [], curCompanyId: "" };
-// p35fSecret 现走 querySelector 单框（设置只渲当前端）；clearSecrets 走
-// querySelectorAll("[data-p35f-secret]")，同一元素对象保证真清空
-const secretEl = { value: "s3cret-value" };
+// 密钥现走 island bridge payload 瞬态传入 p35OpsAction，动作后即清
+let mobileSideUnused = false;
 let mobileSide = false;
 globalThis.document = {
   body: { classList: { contains: (c) => c === "mobile" && mobileSide } },
-  querySelector: (sel) => sel.includes("vaultEntryPw") ? secretEl
-    : (sel === ".app" || sel === "#phone")
+  querySelector: (sel) => (sel === ".app" || sel === "#phone")
       ? { querySelector: () => null } : null,
-  querySelectorAll: (sel) => sel.includes("data-p35f-secret")
-    ? [secretEl] : [] };
+  querySelectorAll: () => [] };
 // 搜索历史存储助手非本测对象（global-search 未在此实跑），桩之
 globalThis.lsLoadJSON = () => null;
 globalThis.lsSaveJSON = () => true;
@@ -886,8 +884,10 @@ confirmQueue = [true]; await p35fAct("selfmod-test", 0);
 out.selfmodCalls = calls.filter(c => ["confirmTest", "runOnCopy"].includes(c[0]));
 out.selfmodTextHasToken = p35eState.text.includes("tok-test");
 // 保险库新增:密码只进 adapter 调用,不进 forms
-p35eState.forms.vaultLabel = "邮箱"; p35eState.forms.vaultUser = "u1";
-await p35fDo("vault-entry-add");
+await window.p35OpsAction({ act: "fdo", kind: "vault-entry-add",
+  forms: { vaultLabel: "邮箱", vaultUser: "u1" },
+  secrets: { vaultEntryPw: "s3cret-value" }, file: null });
+out.transientCleared = Object.keys(p35fTransient.secrets).length === 0;
 out.vaultCalls = calls.filter(c => c[0] === "createVaultEntry");
 out.formsHasSecret = JSON.stringify(p35eState.forms).includes("s3cret-value");
 // 验证打勾:确认后真调用
@@ -923,6 +923,7 @@ console.log(JSON.stringify(out));
                                         {"username": "u1", "password": "s3cret-value"},
                                         {"spaceId": "", "companyId": ""}]
     assert out["formsHasSecret"] is False
+    assert out["transientCleared"] is True
     assert out["checkCalls"] == [["checkItem", "run-1", "i1", "工作台人工确认"]]
     assert out["ownDesktop"] == {"spaceId": "", "companyId": ""}
     assert out["ownMobile"] == {"spaceId": "", "companyId": ""}

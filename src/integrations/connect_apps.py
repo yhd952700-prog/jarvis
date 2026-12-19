@@ -81,6 +81,9 @@ UPSTREAM_VERIFIABLE_SERVICES = (
 )
 ATTENTION_STATUSES = ("degraded", "expired", "invalid",
                       "pending_authorization")
+#: 无凭据本地运行时连接（Activepieces piece 等本机子进程面）：
+#: connected 只由运行时探活（版本锁/可执行）置位，不存假凭据。
+LOCAL_RUNTIME_AUTH = "local_runtime"
 ACCESS_LEVELS = ("read", "write")
 SPACE_MAX_ACCESS = ("none", "read", "write")
 #: 工具级四种策略
@@ -535,6 +538,40 @@ class ConnectAppsService:
         return self._store_credential(
             account, stored, api_key, use_scopes, actor,
             verified=verdict is True)
+
+    def connect_local_runtime(self, account_id: str, *,
+                              probe: Callable[[], bool],
+                              actor: str = "") -> Dict[str, Any]:
+        """无凭据本地运行时连接：probe 真验运行时（装包/版本锁）
+        成功才 connected；失败如实 degraded 并开异常单。绝不为了
+        凑 connected 存假 API Key 进 vault。撤销/停用账号不可借
+        此路复活（须新建账号）。"""
+        account = self._require(account_id)
+        if account["status"] in ("revoked", "disabled",
+                                 "pending_authorization"):
+            raise ValueError(
+                f"状态 {account['status']} 不可连接本地运行时")
+        if account["credential_ref"]:
+            raise ValueError("已有凭据的账号不走本地运行时连接")
+        ok = bool(probe())
+        now = time.time()
+        with self._conn() as c:
+            self._set_status(
+                c, account_id, "connected" if ok else "degraded",
+                auth_method=LOCAL_RUNTIME_AUTH,
+                connected_at=now if ok else None,
+                last_health_at=now,
+                health_detail="" if ok else "local_runtime_probe_failed")
+            self._audit(c, account_id,
+                        "connected" if ok else "health_failed", actor,
+                        f"service={account['service_id']} "
+                        f"auth={LOCAL_RUNTIME_AUTH}")
+        if ok:
+            self._resolve_incidents(account_id)
+        else:
+            self._open_incident(account_id, "local_runtime_probe_failed",
+                                account["service_id"])
+        return self._require(account_id)
 
     def begin_oauth(self, account_id: str, *, redirect_uri: str,
                     scopes: Optional[List[str]] = None,
@@ -1040,7 +1077,11 @@ class ConnectAppsService:
         except TypeError:
             raw = self.vault.get(ref) if ref else None
         local_ok, detail, kind = True, "local_credential_ok", ""
-        if not raw:
+        if not raw and account["auth_method"] == LOCAL_RUNTIME_AUTH:
+            # 无凭据本地运行时：本地面无凭据可查，健康只看注入的
+            # 运行时 probe（无 probe 时如实标未探活、不降级）。
+            detail = "local_runtime_no_credential"
+        elif not raw:
             local_ok, detail, kind = False, "credential_missing", "credential_missing"
         else:
             fingerprint = credential_fingerprint(
@@ -1088,7 +1129,9 @@ class ConnectAppsService:
             self._resolve_incidents(account_id)
         elif ok:
             # 本地 ok：状态原样保留，只记本地检查时间与口径。
-            detail = "local_credential_ok_upstream_not_checked"
+            detail = ("local_runtime_probe_not_run"
+                      if account["auth_method"] == LOCAL_RUNTIME_AUTH
+                      else "local_credential_ok_upstream_not_checked")
             with self._conn() as c:
                 self._set_status(c, account_id, account["status"],
                                  last_health_at=now, health_detail=detail)

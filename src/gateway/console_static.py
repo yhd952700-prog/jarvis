@@ -389,6 +389,23 @@ def _register_manifest_mime() -> None:
     mimetypes.add_type("application/manifest+json", ".webmanifest")
 
 
+def legacy_console_observation(app: FastAPI) -> dict:
+    """console 退役观察核销读数（步2 删除门唯一读法）。
+
+    ``prefix_hits`` = ``/console/*`` 旧前缀命中；``root_fallback_hits``
+    = 根路径实际由旧 console 资产供数的次数。删除门 = 两者双归零
+    （观察期全程）或 Hughes 裁定不等归零；只看前缀会漏根回落。
+    """
+    state = getattr(app, "state", None)
+    return {
+        "prefix_hits": int(getattr(state, "legacy_console_hits", 0) or 0),
+        "root_fallback_hits": int(
+            getattr(state, "legacy_console_root_hits", 0) or 0
+        ),
+        "default_entry": getattr(state, "default_entry", None),
+    }
+
+
 def mount_console(
     app: FastAPI,
     dist: Optional[Path] = None,
@@ -639,6 +656,25 @@ def mount_console(
         for _name, static, _dir in root_candidates:
             served = await _try_serve(static, rel, request, path)
             if served is not None:
+                if _name == "console":
+                    # 根路径旧资产回落同样是旧包真实使用：与 /console/*
+                    # 前缀分开计数，否则删除门「观察归零」会漏掉根回落
+                    # 这条仍在供数的旧路径（退役步2 核销）。
+                    root_hits = (
+                        int(
+                            getattr(
+                                app.state, "legacy_console_root_hits", 0
+                            )
+                            or 0
+                        )
+                        + 1
+                    )
+                    app.state.legacy_console_root_hits = root_hits
+                    if root_hits == 1:
+                        logger.warning(
+                            "根路径回落旧 console 资产（退役观察计数开始）；"
+                            "ui2 是唯一前端权威"
+                        )
                 return served
         # A missing static asset is NOT a client-side route. Returning the
         # shell here is what turned "build output incomplete" into a白屏
@@ -679,6 +715,14 @@ def mount_console(
         app.state.console_static_warm_thread = _warm_static_in_thread()
         # 诊断面：实际生效的默认入口与两套目录（回落时与配置意图不同，
         # 排障时以这里为准，不靠猜环境变量）。
+        # 退役观察计数核销面（步2）：两计数进程内单调递增，删除门
+        # 以 legacy_console_observation() 双归零为准。
+        app.state.legacy_console_hits = int(
+            getattr(app.state, "legacy_console_hits", 0) or 0
+        )
+        app.state.legacy_console_root_hits = int(
+            getattr(app.state, "legacy_console_root_hits", 0) or 0
+        )
         app.state.default_entry = root_candidates[0][0]
         app.state.console_dist = str(resolved) if resolved is not None else None
         app.state.ui2_dir = (

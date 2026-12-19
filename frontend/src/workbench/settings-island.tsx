@@ -17,7 +17,8 @@
 // adapter/store + host snapshots, events = live-updates single
 // subscription; a Node sidecar must serve data behind the adapter,
 // never a second frontend channel.
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import { OwnPick, type OwnPickSnapshot } from "./cards-island";
 import { renderInto } from "./islands";
 
 export interface P35CardSnap { busy: string; kind: string; text: string }
@@ -48,6 +49,7 @@ export interface SettingsSnapshot {
     a: P35CardSnap; b: P35CardSnap; c: P35CardSnap; d: P35CardSnap;
     desktop: { url: string; label: string } | null;
   } | null;
+  ops35: P35OpsSnapshot | null;
   pair: {
     live: boolean; busy: string; code: string; codeMins: number;
     claimCode: string; claimResult: string; claimError: string;
@@ -62,6 +64,24 @@ export interface SettingsSnapshot {
     }[];
   } | null;
 }
+export interface P35OpsRow {
+  label: string; enabled: boolean; acked: boolean;
+  status: string; connected: boolean;
+}
+export interface P35OpsSnapshot {
+  live: boolean; busy: string; text: string;
+  forms: Record<string, string>;
+  routinesPausedAll: boolean; tzLabel: string;
+  secretShown: string; healthText: string;
+  searchHistory: string[]; searchFavs: string[];
+  vaultPick: OwnPickSnapshot; connPick: OwnPickSnapshot;
+  lists: Record<string, P35OpsRow[] | null>;
+}
+export interface P35OpsPayload {
+  act: string; kind: string; idx?: number;
+  forms: Record<string, string>;
+  secrets: Record<string, string>; file: File | null;
+}
 export interface SettingsBridge {
   onGroup(g: string): void;
   onFold(id: string, open: boolean): void;
@@ -73,6 +93,7 @@ export interface SettingsBridge {
   onOps(act: string, id: string): void;
   onLegacy(act: string, kind: string, id: string, spaceId: string): void;
   onP35(group: string, kind: string, value: string): void;
+  onP35Ops(p: P35OpsPayload): Promise<void> | void;
   onPair(act: string, a: string, b: string): void;
 }
 
@@ -318,6 +339,330 @@ function P35Card({ group, snap, bridge }: {
   );
 }
 
+/* pages35e/f operable cards (fifth batch A): structured snapshot +
+   intent bridge only; host p35e/p35f action logic stays the single
+   JarvisAdapter channel, old HTML-string card renderers deleted.
+   Form values ride the bridge payload into host state; secrets and
+   the skill-import file are transient payload fields, cleared in
+   this component right after each action and never persisted. */
+function P35OpsFold({ group, snap, bridge }: {
+  group: "e" | "f"; snap: SettingsSnapshot; bridge: SettingsBridge;
+}) {
+  const o = snap.ops35;
+  const [forms, setForms] = useState<Record<string, string>>(o?.forms ?? {});
+  const [secrets, setSecrets] = useState<Record<string, string>>({});
+  const [file, setFile] = useState<File | null>(null);
+  const prevForms = useRef<Record<string, string>>(o?.forms ?? {});
+  useEffect(() => {
+    if (!o) return;
+    const prev = prevForms.current;
+    prevForms.current = o.forms;
+    setForms((cur) => {
+      let next = cur;
+      for (const k of Object.keys(o.forms))
+        if (prev[k] !== o.forms[k] && cur[k] !== o.forms[k])
+          next = { ...next, [k]: o.forms[k] };
+      return next;
+    });
+  }, [o]);
+  if (!o) return null;
+  const busy = !!o.busy;
+  const act = (a: string, kind: string, idx?: number) => {
+    const r = bridge.onP35Ops({ act: a, kind, idx, forms, secrets, file });
+    const clear = () => { setSecrets({}); setFile(null); };
+    if (r && typeof (r as Promise<void>).finally === "function")
+      (r as Promise<void>).finally(clear);
+    else clear();
+  };
+  const btn = (label: string, a: string, kind: string, idx?: number) => (
+    <button className="chip" disabled={busy}
+      onClick={() => act(a, kind, idx)}>{label}</button>
+  );
+  const inp = (k: string, ph: string, maxWidth = 220) => (
+    <input data-p35e={k} aria-label={ph} placeholder={ph}
+      value={forms[k] ?? ""} style={{ maxWidth }}
+      onChange={(e) => setForms({ ...forms, [k]: e.target.value })} />
+  );
+  const sec = (k: string, ph: string) => (
+    <input type="password" data-p35f-secret={k} aria-label={ph}
+      placeholder={ph} autoComplete="off" style={{ maxWidth: 200 }}
+      value={secrets[k] ?? ""}
+      onChange={(e) => setSecrets({ ...secrets, [k]: e.target.value })} />
+  );
+  const ctl = (children: React.ReactNode) => (
+    <span style={{ display: "flex", gap: 6, flexWrap: "wrap",
+      justifyContent: "flex-end" }}>{children}</span>
+  );
+  const head = (label: string, sub: string, loadKind: string, f = false) => (
+    <SetRow label={label} sub={sub}>
+      {btn("刷新列表", f ? "fload" : "load", loadKind)}</SetRow>
+  );
+  const row = (label: string, sub: string, children: React.ReactNode) => (
+    <SetRow label={label} sub={sub}>{ctl(children)}</SetRow>
+  );
+  const rows = (kind: string,
+    actions: (r: P35OpsRow, i: number) => React.ReactNode) => {
+    const items = o.lists[kind];
+    if (!items) return null;
+    if (!items.length)
+      return <p className="sub" style={{ marginTop: "var(--sp-2)" }}>（暂无）</p>;
+    return items.map((r, i) => (
+      <div className="set-row" key={kind + i}>
+        <div className="tx"><b>{r.label}</b></div>{ctl(actions(r, i))}
+      </div>
+    ));
+  };
+  const note = o.text
+    ? <p className="sub" style={{ marginTop: "var(--sp-2)" }} role="status">{o.text}</p>
+    : null;
+  const proto = !o.live ? (
+    <p className="sub">原型模式未连接后端：下面的操作按钮点了只会明示未连接，
+      不会假装成功；连接后端后全部走真接口，危险动作二次/双确认，
+      凭据输入不留存。</p>
+  ) : null;
+  if (group === "e") {
+    return (
+      <Fold id="p35e" snap={snap} bridge={bridge}
+        summary="可操作 · 提醒/例行/通知/反馈/备份/治理/技能/搜索/共享话题/保险库/连接">
+        <div className="card">{proto}
+          {head("提醒", "一句话新建（按后端时区解析），列表可删除", "reminders")}
+          {row("新建提醒", "例如：明天下午3点提醒我开会", <>
+            {inp("reminderText", "明天下午3点提醒我开会")}
+            {btn("新建提醒", "do", "reminder-create")}</>)}
+          {rows("reminders", (_r, i) => btn("删除", "act", "reminders-delete", i))}
+          {head("例行程序", "启停/手动跑/跳过下次/删除；新建/改名/运行记录在下一卡", "routines")}
+          {row("全部例行", o.routinesPausedAll ? "当前全部暂停中" : "暂停后例行不自动执行",
+            btn(o.routinesPausedAll ? "恢复全部" : "暂停全部", "do", "routines-pause-all"))}
+          {rows("routines", (r, i) => <>
+            {btn(r.enabled ? "停用" : "启用", "act", "routines-toggle", i)}
+            {btn("手动跑", "act", "routines-run", i)}
+            {btn("跳过下次", "act", "routines-skip", i)}
+            {btn("删除", "act", "routines-delete", i)}</>)}
+          {head("通知", "确认/全部确认/删除", "notices")}
+          {row("全部通知", "一键确认全部未确认通知",
+            btn("全部确认", "do", "notices-ack-all"))}
+          {rows("notices", (r, i) => <>
+            {!r.acked && btn("确认", "act", "notices-ack", i)}
+            {btn("删除", "act", "notices-delete", i)}</>)}
+          {head("收件箱", "消息列表标已读", "inbox")}
+          {rows("inbox", (_r, i) => btn("标已读", "act", "inbox-read", i))}
+          {head("反馈与支持", "提交反馈生成后端工单，工单可关闭", "tickets")}
+          {row("提交反馈", "主题必填，内容可空", <>
+            {inp("fbSubject", "反馈主题", 160)}{inp("fbBody", "反馈内容", 200)}
+            {btn("提交反馈", "do", "feedback")}</>)}
+          {rows("tickets", (r, i) => r.status === "closed" ? null
+            : btn("关闭", "act", "tickets-close", i))}
+          {row("备份与恢复", "立即备份；恢复最近备份双确认（回退后端数据）", <>
+            {btn("查看状态", "load", "backup")}
+            {btn("立即备份", "do", "backup-run")}
+            {btn("恢复最近备份", "do", "backup-restore")}</>)}
+          {row("时区同步到后端",
+            "把本机时区选择（" + o.tzLabel + "）写入后端，提醒/例行按它走",
+            btn("同步时区", "do", "timezone-sync"))}
+          {row("治理", "全局暂停/恢复；紧急停止双确认，解除需确认", <>
+            {btn("查看状态", "load", "governance")}
+            {btn("全局暂停", "do", "gov-pause")}
+            {btn("恢复执行", "do", "gov-resume")}
+            {btn("紧急停止", "do", "gov-estop")}
+            {btn("解除急停", "do", "gov-estop-clear")}</>)}
+          {head("能力中心（技能）", "启停真开关；高危/风险未知启用须确认并复述风险档位", "skills")}
+          {rows("skills", (r, i) =>
+            btn(r.enabled ? "停用" : "启用", "act", "skills-toggle", i))}
+          {row("记忆 / 知识 / 文件搜索", "三源真搜索，单源失败明示；记忆与知识结果可删除", <>
+            {inp("searchQ", "搜索词", 160)}
+            {btn("三源搜索", "do", "search")}</>)}
+          {rows("memory", (_r, i) => btn("遗忘", "act", "memory-delete", i))}
+          {rows("knowledge", (_r, i) => btn("删除", "act", "knowledge-delete", i))}
+          {rows("files", () => null)}
+          {head("共享话题", "新建（参与员工逗号分隔）/以参与者身份发言", "shared")}
+          {row("新建话题", "标题可空，参与员工必填", <>
+            {inp("sharedTitle", "话题标题", 140)}
+            {inp("sharedBots", "参与员工，逗号分隔", 180)}
+            {btn("新建话题", "do", "shared-create")}</>)}
+          {row("发言", "填发言员工（须为参与者）与内容，再点话题行的发言", <>
+            {inp("sharedBot", "发言员工", 120)}
+            {inp("sharedText", "发言内容", 200)}</>)}
+          {rows("shared", (_r, i) => btn("发言", "act", "shared-send", i))}
+          {row("后端保险库", "锁定需确认；解锁/条目增删/生成密码在下一卡，完整凭据不在此显示", <>
+            {btn("查看状态", "load", "vault")}
+            {btn("锁定保险库", "do", "vault-lock")}</>)}
+          {head("连接中心", "已连接服务可撤销授权（二次确认）；OAuth/token 连接表单在下一卡", "connections")}
+          {rows("connections", (r, i) => r.connected
+            ? btn("撤销连接", "act", "connections-revoke", i) : null)}
+          <p className="sub" style={{ marginTop: "var(--sp-2)" }}>
+            剩余项已在下一卡「可操作二」逐项真接（例行新建/白名单/自改批准/
+            我的数据删除与下载/保险库条目/连接表单）；E6 本机偏好无后端契约，
+            仅本机。</p>
+          {note}
+        </div>
+      </Fold>
+    );
+  }
+  const hist = [...new Set([...o.searchFavs, ...o.searchHistory])];
+  return (
+    <Fold id="p35f" snap={snap} bridge={bridge}
+      summary="可操作二 · 例行新建/验证打勾/交接/技能绑定导入/白名单/ops锁预算/自改批准/我的数据/保险库条目/连接表单/全局搜索">
+      <div className="card">{proto}
+        {row("新建例行", "名字+时间（自然语言）+要做的事；列表行可改名/看运行记录（先在上一卡刷新例行列表）", <>
+          {inp("routineName", "例行名字", 140)}
+          {inp("routineWhen", "每天早上8点", 140)}
+          {inp("routineAction", "要做的事", 200)}
+          {btn("新建例行", "fdo", "routine-create")}</>)}
+        {row("例行改名/记录", "填新名字后点例行行的改名（例行行在上一卡，此处按刷新顺序操作前 8 条）",
+          inp("routineNewName", "新名字", 140))}
+        {rows("routines", (_r, i) => <>
+          {btn("改名", "fact", "routines-rename", i)}
+          {btn("运行记录", "fact", "routines-runs", i)}</>)}
+        {row("验证清单逐条打勾", "填任务编号读取清单，待确认条目可打勾（写审计，失败证据不可覆盖）", <>
+          {inp("verRunId", "任务编号", 180)}
+          {btn("读取清单", "fdo", "verification-load")}</>)}
+        {rows("verItems", (r, i) => r.status === "pending"
+          ? btn("打勾", "fact", "verItems-check", i) : null)}
+        {row("共享话题交接", "填交接给谁，再点话题行交接（先在上一卡刷新话题列表）",
+          inp("sharedHandoffTo", "交接给员工", 140))}
+        {rows("shared", (_r, i) => btn("交接", "fact", "shared-handoff", i))}
+        {row("技能绑定/解绑/导入", "填员工名后点技能行绑定/解绑（先在上一卡刷新技能）；导入 .zip/.md/.json 默认未启用", <>
+          {inp("skillEmp", "员工名", 130)}
+          {btn("查绑定", "fload", "bindings")}
+          <input type="file" data-p35f-file accept=".zip,.md,.json"
+            aria-label="技能文件" style={{ maxWidth: 180 }}
+            onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+          {btn("导入技能", "fdo", "skill-import")}</>)}
+        {rows("skills", (_r, i) => <>
+          {btn("绑定", "fact", "skills-bind", i)}
+          {btn("解绑", "fact", "skills-unbind", i)}</>)}
+        {rows("bindings", () => null)}
+        {row("主机命令白名单", "新增/删除/回滚均确认+审计（owner 门）；子命令逗号分隔可空", <>
+          {btn("刷新列表", "fload", "allowlist")}
+          {inp("allowId", "条目id如git-status", 150)}
+          {inp("allowProgram", "程序如git", 110)}
+          {inp("allowSubs", "子命令如status,pull", 150)}
+          {inp("allowDesc", "说明", 120)}
+          {btn("新增条目", "fdo", "allowlist-add")}
+          {inp("allowVersion", "旧版本名", 150)}
+          {btn("回滚", "fdo", "allowlist-rollback")}</>)}
+        {rows("allowlist", (_r, i) => btn("删除", "fact", "allowlist-delete", i))}
+        {row("操作台锁/预算/控制", "锁状态与成本真读；解锁密码只发后端；预算超限派活被挡", <>
+          {btn("刷新ops", "fload", "ops")}
+          {btn("锁定操作台", "fdo", "ops-lock")}
+          {sec("opsUnlockPw", "操作台锁密码")}
+          {btn("解锁", "fdo", "ops-unlock")}
+          {inp("budgetEmp", "员工名/ID", 130)}
+          {inp("budgetCost", "费用上限", 110)}
+          {btn("设置预算", "fdo", "ops-budget")}
+          {inp("opsControlAction", "pause/resume", 120)}
+          {btn("执行控制", "fdo", "ops-control")}</>)}
+        {row("治理认领/工具名单", "认领真读；工具授予/撤销确认后真触发", <>
+          {btn("查认领", "fload", "claims")}
+          {inp("govBot", "员工标识", 130)}
+          {inp("govTool", "工具名", 130)}
+          {btn("授予工具", "fdo", "gov-tool-grant")}
+          {btn("撤销工具", "fdo", "gov-tool-revoke")}</>)}
+        {rows("claims", () => null)}
+        {row("自改批准链", "详情/副本测试/合入（双确认）/回滚（双确认）；一次性令牌只在内存链式使用不显示",
+          btn("刷新提案", "fload", "selfmod"))}
+        {rows("selfmod", (_r, i) => <>
+          {btn("详情", "fact", "selfmod-detail", i)}
+          {btn("确认副本测试", "fact", "selfmod-test", i)}
+          {btn("确认合入", "fact", "selfmod-promote", i)}
+          {btn("回滚", "fact", "selfmod-rollback", i)}</>)}
+        {row("我的数据导出/下载", "ZIP/JSON/会话/账本CSV/记忆均为后端真数据下载", <>
+          {btn("下载ZIP", "fdo", "mydata-export-zip")}
+          {btn("下载JSON", "fdo", "mydata-export-json")}
+          {btn("导出会话", "fdo", "chat-export")}
+          {btn("账本CSV", "fdo", "ledger-export")}
+          {btn("导出记忆", "fdo", "memory-export")}
+          {btn("记忆分层", "fload", "memoryInfo")}</>)}
+        {row("删除我的数据（两段）", "先预览（不删除），再打字+双确认才真删；建议先导出备份", <>
+          {btn("删除预览", "fdo", "mydata-delete-preview")}
+          {inp("mydataDeleteType", "打字：删除我的数据", 170)}
+          {btn("删除我的数据", "fdo", "mydata-delete")}</>)}
+        {row("备份迁移包", "口令只发后端不留存，导出文件下载到本机", <>
+          {sec("bundlePass", "迁移包口令")}
+          {btn("导出迁移包", "fdo", "backup-bundle")}</>)}
+        {row("后端保险库条目", "解锁确认；新增登录条目密码只发后端、归属空间右侧选择（不选=所有空间都能用）；生成密码一次显示可清除；强度只评分不保存", <>
+          <OwnPick snap={o.vaultPick} />
+          {btn("解锁保险库", "fdo", "vault-unlock")}
+          {btn("刷新条目", "fload", "vaultEntries")}
+          {inp("vaultLabel", "条目名称", 130)}
+          {inp("vaultUser", "用户名", 130)}
+          {sec("vaultEntryPw", "条目密码")}
+          {btn("新增条目", "fdo", "vault-entry-add")}
+          {btn("生成强密码", "fdo", "vault-generate")}
+          {sec("vaultStrengthPw", "测强度的密码")}
+          {btn("测强度", "fdo", "vault-strength")}
+          {btn("掩码导出", "fdo", "vault-export-masked")}</>)}
+        {o.secretShown ? row("刚生成的密码（一次显示）",
+          "用完立即清除；不存本机、不进日志", <>
+            <code>{o.secretShown}</code>
+            {btn("清除显示", "secret-clear", "")}</>) : null}
+        {rows("vaultEntries", (_r, i) =>
+          btn("删除", "fact", "vaultEntries-delete", i))}
+        {row("连接表单", "可见员工逗号分隔（点连接行设置）；OAuth 新窗口授权；token/应用密码只发后端保存",
+          inp("connVisibleBots", "可见员工，逗号分隔", 180))}
+        {rows("connections", (_r, i) => <>
+          {btn("详情", "fact", "connections-detail", i)}
+          {btn("设可见员工", "fact", "connections-visible", i)}
+          {btn("OAuth连接", "fact", "connections-oauth", i)}</>)}
+        {row("连接 Notion", "凭据只写不回显，只发后端校验保存进保险库；归属空间在此选择（不选=所有空间都能用），Slack / WordPress 同此归属", <>
+          <OwnPick snap={o.connPick} />
+          {sec("notionToken", "Notion 令牌（只写不回显）")}
+          {btn("连Notion", "fdo", "conn-notion")}</>)}
+        {row("连接 Slack", "令牌与签名密钥只写不回显", <>
+          {sec("slackToken", "Slack 机器人令牌")}
+          {sec("slackSecret", "Slack 签名密钥")}
+          {btn("连 Slack", "fdo", "conn-slack")}</>)}
+        {row("连接 WordPress", "应用密码只写不回显", <>
+          {inp("wpSite", "WordPress 站点地址")}
+          {inp("wpUser", "WordPress 用户名")}
+          {sec("wpAppPw", "WordPress 应用密码")}
+          {btn("连 WordPress", "fdo", "conn-wordpress")}</>)}
+        {row("工单状态", "填状态（open/in_progress/closed）后点工单行设置（先在上一卡刷新工单）",
+          inp("ticketStatus", "in_progress", 130))}
+        {rows("tickets", (_r, i) => btn("设状态", "fact", "tickets-status", i))}
+        {row("运行概况真读", "活动/告警规则/待批策略/生产预检/系统指标，单项失败明示",
+          btn("读取概况", "fload", "overview"))}
+        {row("全局搜索（历史/收藏本机）", "员工/会话/文件/记忆四源真搜索；历史与收藏只存本浏览器", <>
+          {inp("globalQ", "全局搜索词", 160)}
+          <button className="chip" disabled={busy} onClick={() => {
+            const q = (forms.globalQ ?? "").trim();
+            if (q) setForms({ ...forms, globalQ: q });
+            act("fdo", "global-search");
+          }}>全局搜索</button></>)}
+        {hist.length ? (
+          <div className="set-row">
+            <div className="tx"><b>搜索历史/收藏（本机）</b>
+              <small>{hist.map((q) =>
+                q + (o.searchFavs.includes(q) ? " ★" : "")).join("、")}</small></div>
+            {ctl(hist.slice(0, 6).map((q) => (
+              <React.Fragment key={q}>
+                <button className="chip" disabled={busy} onClick={() => {
+                  setForms({ ...forms, globalQ: q });
+                  bridge.onP35Ops({ act: "fdo", kind: "global-search",
+                    forms: { ...forms, globalQ: q }, secrets: {}, file: null });
+                }}>搜「{q.slice(0, 12)}」</button>
+                {btn(o.searchFavs.includes(q) ? "取消收藏" : "收藏", "fav", q)}
+              </React.Fragment>
+            )))}
+          </div>
+        ) : null}
+        <div className="set-row">
+          <div className="tx"><b>主机健康（常驻轮询）</b>
+            <small className="p35f-health">{o.healthText}</small></div>
+          {btn("立即刷新", "health", "")}
+        </div>
+        <p className="sub" style={{ marginTop: "var(--sp-2)" }}>
+          仍未在此做（明示不造假）：操作台设锁密码（防锁死，待专门流程）、
+          保险库卡/联系人条目表单与条目编辑、例行分享/导入与月历、连接
+          OAuth 回跳页内完成（授权在对方站点新窗口）、E6 本机偏好与桌面
+          下载外链（无后端契约，仅本机/外链）、时区改选已自动同步后端
+          （失败会明示）。</p>
+        {note}
+      </div>
+    </Fold>
+  );
+}
+
 function PairFold({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBridge }) {
   const p = snap.pair;
   if (!p) return null;
@@ -520,6 +865,8 @@ function General({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
       <P35Card group="b" snap={snap} bridge={bridge} />
       <P35Card group="c" snap={snap} bridge={bridge} />
       <P35Card group="d" snap={snap} bridge={bridge} />
+      <P35OpsFold group="e" snap={snap} bridge={bridge} />
+      <P35OpsFold group="f" snap={snap} bridge={bridge} />
       <LegacyFold snap={snap} bridge={bridge} />
       <PairFold snap={snap} bridge={bridge} />
       <Fold id="data" summary="数据与隐私" snap={snap} bridge={bridge}>

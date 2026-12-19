@@ -498,3 +498,109 @@ renderSettings 的 pushEnsureLoad/rrEnsureLoad 单触发。
 验证：typecheck 干净、canonical build:islands 注入、sync 双入口
 md5 相等；契约测试直跑见合并提交说明。console 片与 integration
 合并由协调员后续做，本合并未动固定名/staging/releases/latest。
+
+## 第五批片A（fe5/fixes-20261219，基线 590cb665）
+
+观察 4 项根因修 + p35e/f 可操作卡 island 化：p35e/f 此前 HTML
+渲染函数已无挂载入口（第四批片A 设置 island 化后孤儿化、动作不可达），
+本片删两 HTML 函数、settings-island 新增 e/f 两折叠结构化渲染
+（P35OpsFold，复用 cards-island OwnPick），宿主 p35OpsSnapshot/
+p35OpsAction 快照+意图桥，动作逻辑仍 p35e/p35f Load/Act/Do 经
+JarvisAdapter 单接缝真接（原型明示未连接、不 Mock）；表单值经
+payload 同步 forms，密钥/技能文件瞬态 payload 传入后即清，
+不进 forms/localStorage/日志。双引擎：Node/Vite 组件层唯一渲染，
+sidecar 只接同一 adapter 契约；Space 归属仍 ownPick 既有单通道、
+隔离权威在后端（Space 后加，不扩）。
+观察修：①手机创建后经 pick() 单通道进聊天详情（原只 show 桌面
+chat、手机停列表）；②空态会话工具条 jcChatTools 并入既有
+body.no-emp 隐藏规则（与 chat-top/composer 同规则，不新增
+!important）；③折行根因：保险库卡标题 flex-basis 160px（徽标整组
+折行、标题不被挤）、手机聊天头 who/state 单行省略（title 全文）、
+手机 composer 密度收紧（padding/gap/chip 内距，触摸高 44 不变）
+placeholder 完整显示、保险库 cards 网格手机单列；④提醒输入稳定 id rrReminderText+aria-label
+（cards-island 受控输入，脚本/测试断言同口径）。
+
+| 指标 | 基线 590cb665 | 本片 | 说明 |
+|---|---|---|---|
+| 作者源字节 | 890,095 | 874,940 | 全文 1,204,353，bundle 306,929 |
+| innerHTML（作者源） | 56 | 56 | 未增 |
+| data-act（作者源） | 51 | 49 | p35e/f 两 HTML 函数整删 |
+| addEventListener（作者源） | 50 | 50 | 未增 |
+| !important（作者源） | 15 | 15 | 未增 |
+
+验证：canonical build:islands（48 modules）+ typecheck 干净 +
+sync 双入口 md5 相等；契约直跑 frontend-five-islands +
+pages35（基线即败 c 组 getSharedThread 两项除外）；Playwright
+桌面1440/手机390 实拍零 pageerror，截图
+shots-frontend-five5-20261219/。未动固定名/staging/releases/
+latest，未正式发布，enterprise/ 未碰。
+## 第五批片B 弹窗表单 + jcSpaceMenu（fe5/modals-20261219，基线 590cb665）
+
+唯一权威：frontend/src/workbench/modal-island.tsx（Rakazo
+create-bot-dialog 1cf4ae33 / OpenMausBot NewBotDialog a6a2b8b4
+Apache-2.0 表单流，Paperclip 76e93e69 MIT 确认框形）结构化渲染
+全部剩余弹窗表单：派任务、归档/删除员工确认、建空间、开放/撤销
+全部权限确认、保险库添加/编辑/明文查看/让员工使用/删除确认、
+负责人创建员工草稿确认、任务日志、全局搜索对话框、
+inlineConfirm、jcSpaceMenu 空间菜单。宿主单入口 jcOpenModal
+（closeModal 统一卸载 island，明文/密钥 DOM 关闭即清）；提交经
+bridge 回既有单 adapter 通道（assignTask/archiveEmployee/
+deleteEmployee/createCompany/grantAllPermissions/
+revokeAllPermissions/createVaultEntry/updateVaultEntry/
+getVaultEntry/requestVaultUse/deleteVaultEntry/
+generateVaultPassword/createEmployee/replayTask），状态权威仍
+adapter/store，live-updates 单事件层不变，OwnPick 复用
+cards-island 不复制。删旧：vault modal(htmlStr) 字符串通道、
+fieldInputs/collect、showModal(inner)、jcDispatchGo/
+jcDraftConfirm DOM 读值、data-vault-act 分发、弹窗内
+data-act 按钮（closeModal/doArchive/doDelete/jcToggleOn/
+confirmCreateCompany/perm*Confirm）、创建表单校验增强器
+（与 create/profile island 内建校验重复，need-fill CSS 同删）、
+重复 Esc/scrim 监听各一。密钥只存组件 state、提交后清空，
+演示模式不保存凭据明文口径不变；Space 后加（既有空间门保留，
+不扩 Space 工作）；双引擎口径不变（React islands 唯一组件
+权威、Vite/Node 唯一构建权威，sidecar 不另建渲染/状态通道）。
+
+| 指标 | 基线 590cb665 | 本片 | 说明 |
+|---|---|---|---|
+| 作者源字节 | 890,095 | 878,896 | -11,199 |
+| innerHTML（作者源） | 56 | 42 | -14 |
+| data-act（作者源） | 51 | 36 | -15 |
+| addEventListener（作者源） | 50 | 41 | -9 |
+| !important（作者源） | 15 | 15 | 未增 |
+| islands dangerouslySetInnerHTML | 0 | 0 | modal island 同守 |
+| bundle / 全文 | 295,809 / 1,204,493 | 307,279 / 1,205,539 | +modal island |
+| 双入口 md5 | ea2c23ae | 307b909b | ui2-clean 与 ui2-workbench 相等 |
+| frontend/src/workbench 文件 | 22 | 23 | +modal-island.tsx |
+
+验证：npm ci 后 canonical build:islands（49 modules）+
+typecheck 干净、sync 双入口 md5 相等、契约直跑 18/18
+（test_frontend_five_islands 含新增 modal 片断言）、作者脚本
+27 段 node --check 全过；Playwright 双端实拍见
+shots-frontend-five5-20261219/。剩余作者面：bot 上下文菜单/
+jcAppsPop 弹窗、walkfix enhanceAdvanced/enhanceModal 增强器、
+mention/attach/next-steps 等 innerHTML、p35e/f（片A）、
+console 删除 8 步（片C）。未动固定名/staging/releases/latest，
+未正式发布，enterprise/ 未碰。
+## 第五批片C 全球前端候选逐面审（2026-12-19，基线 590cb665）
+
+口径：只在真替换删旧时引入（删旧实现 + SBOM/NOTICE + 双端实拍）；
+不为凑数装包。五候选 SPDX 均为 MIT，许可证无障碍，裁定全为
+**暂不采用**（无真替换面），触发条件登记如下。现有面：org 图 =
+Paperclip 布局算法（MIT 已移植）+ org-stage island 只读渲染；
+编辑 = 文件只读预览（截 8000 字）+ 表单 textarea，无代码编辑面；
+终端 = terminal island argv 请求/响应（非 pty，后端无字节流契约）；
+Living = org-stage island DOM/CSS 吉祥物 13 状态、少量成员。
+
+| 候选 | SPDX / 体积 | 对照现有面 | 裁定与触发条件 |
+|---|---|---|---|
+| React Flow @xyflow/react | MIT；259KiB min / 87KiB gzip（13.1.0）+ 归属链接要求（移除须订阅） | org 图只读树布局，无拖拽/连线/节点编辑需求；引入删不掉 Paperclip 布局算法（仍需算树），只叠渲染层 = 重叠 | 暂不采用。触发：可编辑工作流/组织拖拽改派需求成立时，整替 org 渲染并删旧渲染、登记 SBOM/NOTICE、双端实拍 |
+| Monaco Editor | MIT；≥1.5MB min 起、完整数 MB + 语言 web workers；官方不支持移动浏览器 | 无代码编辑面可替（文件只读预览）；单文件注入架构装不下 worker 分片，手机 Companion 直接冲突 | 暂不采用。触发：真实文件编辑面立项 + 懒加载分片架构（非单文件注入）先行；届时与 CodeMirror 6 一并比选 |
+| xterm.js @xterm/xterm | MIT；约 265KB bundle、零运行时依赖 | 后端 argv 请求/响应、无 pty 字节流，xterm 需 pty 原始字节（onData/write）；现 island 头注释已登记此契约缺口，装上只能假终端 | 暂不采用。触发：pty 流契约落地（双引擎 sidecar node-pty 或等价）时整替 terminal island 渲染、删旧回滚渲染 |
+| PixiJS | MIT；913KB raw / 255KB gzip（8.23.0 全量） | Living 为 DOM/CSS 少量吉祥物 + 13 状态真事件，无粒子/数百精灵性能证据；canvas 化丢 DOM 可达性与点击语义 | 暂不采用。触发：Living 规模/帧率实测证明 DOM 不够（数百同屏动体）时整替舞台渲染层 |
+| OpenBone @openbone/player | MIT（UXCentury/open-bone，v0.4.x、约 78 stars，年轻项目）；体积未核（未引入不装包实测） | 吉祥物为静态 PNG 家族 + 13 状态，无骨骼 rig 资产（分层骨骼 POC 未完成）；引入无资产可播、删不掉现状态图 | 暂不采用。触发：分层骨骼资产管线产出真 rig 后，先 POC 对照现 13 状态，再议整替 Living 动画层 |
+
+计数：本批不改作者源，innerHTML/data-act/listener/!important
+不增（56/51/50/15 基线口径不变）；frontend 依赖零新增，
+package.json 不动，SBOM/NOTICE 无新增义务。双引擎/Space 后加
+口径不变：候选触发时均接既有 adapter/event 单通道，不另建状态。

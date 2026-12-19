@@ -693,7 +693,7 @@ def build_plugin_tools() -> List[Tool]:
         ),
         (
             "jarvis.browser.read", "browser_read", "1.0.0",
-            "读当前页正文与链接（可按 selector 只读一个元素）；未打开页面时诚实报错",
+            "读当前页正文、链接与编号可交互元素 elements（可按 selector 只读一个元素）；未打开页面时诚实报错",
             "browser.read",
             {"type": "object", "properties": {
                 "selector": {"type": "string", "default": ""},
@@ -702,21 +702,23 @@ def build_plugin_tools() -> List[Tool]:
         ),
         (
             "jarvis.browser.click", "browser_click", "1.0.0",
-            "点一个元素（链接/按钮）；撞上提交控件只回 approval_required，绝不点下去",
+            "点一个元素（selector 或 browser_read 的 elements index 二选一）；撞上提交控件只回 approval_required，绝不点下去",
             "browser.click",
             {"type": "object", "properties": {
-                "selector": {"type": "string"},
-            }, "required": ["selector"]},
+                "selector": {"type": "string", "default": ""},
+                "index": {"type": "integer", "default": -1},
+            }},
             browser_click,
         ),
         (
             "jarvis.browser.fill", "browser_fill", "1.0.0",
-            "给输入框填值（只改会话内状态，不提交）",
+            "给输入框填值（selector 或 elements index 二选一；只改会话内状态，不提交）",
             "browser.fill",
             {"type": "object", "properties": {
-                "selector": {"type": "string"},
+                "selector": {"type": "string", "default": ""},
                 "value": {"type": "string"},
-            }, "required": ["selector", "value"]},
+                "index": {"type": "integer", "default": -1},
+            }, "required": ["value"]},
             browser_fill,
         ),
         (
