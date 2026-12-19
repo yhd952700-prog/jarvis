@@ -258,7 +258,6 @@ body.mobile .bc-comp-close{display:inline-flex}
 
 
 /* UI8 simplify: left roster + create flow */
-.empty-short{padding:var(--sp-3) var(--sp-5) var(--sp-1);color:var(--ink3);font-size:var(--fs-13);line-height:var(--lh-relaxed)}
 .quick{display:flex;flex-wrap:wrap;gap:var(--sp-2);margin:var(--sp-1) 0 var(--sp-1)}
 .quick button{border:1px solid var(--line);background:var(--paper);border-radius:var(--rd-pill);padding:var(--sp-2) var(--sp-3);font-size:var(--fs-13);color:var(--ink2);transition:border-color var(--dur-fast) var(--ease-out),color var(--dur-fast) var(--ease-out)}
 .quick button:hover{border-color:var(--amber2);color:var(--amber)}
@@ -358,7 +357,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 #jcChatTools,#jcChatToolsM{display:none}
 #jcChatTools.on,#jcChatToolsM.on{display:flex}
 
-body.no-emp #compPanel,body.no-emp #view-chat .chat-top,body.no-emp #view-chat .composer,body.no-emp #jcChatTools{display:none!important}
+body.no-emp #compPanel,body.no-emp #view-chat .chat-top,body.no-emp #view-chat .composer,body.no-emp #jcChatTools{display:none}
 body.no-emp .welcome{padding-top:18vh}
 .chat-top{border-bottom:0;background:transparent}
 .stream{background:transparent}
@@ -451,7 +450,7 @@ body.no-emp .empty-create .btn-p{white-space:nowrap;width:auto;min-width:240px;m
 .jc-space-members{display:flex;flex-wrap:wrap;gap:6px;color:var(--ink2);font-size:13px}
 .jc-space-card .btn-p{align-self:flex-start;min-width:120px}
 button:active{filter:brightness(.94)}.jc-space-card{cursor:pointer}.comp-in .chip{white-space:nowrap;flex:none}.comp-in input{min-width:0}.jc-apps-q{flex:1;min-width:220px;min-height:44px;border:1px solid var(--line);border-radius:999px;padding:0 16px;background:var(--raised);color:var(--ink)}
-.jc-apps-cat{display:grid!important;grid-template-columns:1fr 1fr;}body.mobile #phComp{display:none!important}body.mobile.comp-open #phComp{display:block!important;max-height:46dvh;overflow:auto}
+.jc-apps-cat{display:grid!important;grid-template-columns:1fr 1fr;}body.mobile #phComp{display:none}body.mobile.comp-open #phComp{display:block;max-height:46dvh;overflow:auto}
 #appsWrap .cards,#phAppsWrap .cards{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 #appsWrap .app-card,#phAppsWrap .app-card{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 #skillsWrap .app-card,#phSkillsWrap .app-card,#toolsWrap .app-card,#phToolsWrap .app-card{display:flex;flex-direction:column;align-items:flex-start;gap:6px}
@@ -485,8 +484,7 @@ body.mobile .card .set-row input,body.mobile .card .chip{min-height:44px}
 .ic-acts{display:flex;gap:10px;justify-content:flex-end;margin-top:16px}
 .ic-danger{background:#d33;color:#fff}
 
-/* ===== [4] id="walkfix-css" walkthrough fix 2026-12-16: preview comp card, compac ===== */
-/* walkthrough fix 2026-12-16: preview comp card, compact create, onboarding, attach */
+/* ===== [4] 电脑区/弹窗/附件样式（原 walkfix-css，第六批片B 增强器删后样式并回唯一 style） ===== */
 #view-chat.on{grid-template-columns:minmax(0,1fr) 300px}
 body.comp-expanded #view-chat.on{grid-template-columns:minmax(0,1fr) 380px}
 .comp{padding:var(--sp-4);gap:var(--sp-3)}
@@ -494,20 +492,23 @@ body.comp-expanded #view-chat.on{grid-template-columns:minmax(0,1fr) 380px}
 .comp .screen img,.comp .screen .bigav{width:52px;height:52px;margin:0 auto var(--sp-1)}
 .comp .screen b{font-size:var(--fs-13)} .comp .screen p{font-size:var(--fs-12);margin:2px 0 0}
 .comp .detail .row{font-size:var(--fs-12);padding:5px 0}
-.comp-expand{width:100%;min-height:40px;font-size:var(--fs-13);color:var(--ink2);border:1px solid var(--line);border-radius:var(--rd-12);background:transparent;color:inherit;cursor:pointer;font:inherit}
 .modal{padding:var(--sp-4);}
 .modal img.egg{width:40px;height:40px;border-radius:var(--rd-12);margin-bottom:var(--sp-1)}
 .modal>p{margin-bottom:var(--sp-2)}
 .modal .avgrid button img{width:100%;height:auto;aspect-ratio:1;object-fit:cover;display:block}
 .modal .acts{background:var(--raised);padding:var(--sp-3) 0 var(--sp-1);margin-top:var(--sp-3)}
-.onboard{background:var(--raised);border:1px solid var(--line);border-radius:var(--rd-16);padding:var(--sp-4);margin-bottom:var(--sp-4);box-shadow:var(--shadow-card)}
-.onboard h3{margin:0 0 var(--sp-1);font-size:var(--fs-16)} .onboard p{margin:0 0 var(--sp-3);color:var(--ink2);font-size:var(--fs-13)}
-.onboard .steps{display:flex;gap:var(--sp-2);flex-wrap:wrap}
-.onboard .steps button{min-height:44px;border:1px solid var(--line);background:var(--bg);border-radius:var(--rd-12);padding:0 var(--sp-3);cursor:pointer;font:inherit}
-.onboard .steps button b{color:var(--accent)}
 .attach-btn{flex:0 0 auto;width:44px;height:44px;border:0;border-radius:50%;background:var(--bg);color:var(--ink2);font-size:22px;cursor:pointer;line-height:1}
 .attach-chips{display:flex;gap:var(--sp-1);flex-wrap:wrap;max-width:720px;margin:0 auto var(--sp-1)}
 .attach-chips span{background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:4px 10px;font-size:var(--fs-12)}
+.attach-chips span button{border:0;background:none;cursor:pointer;color:inherit;padding:0 2px}
+.jc-composer-mount{display:contents}
+.jc-mention{position:fixed;z-index:90;background:var(--card,#fff);border:1px solid var(--line,#ddd);border-radius:12px;padding:6px;box-shadow:0 8px 28px rgba(0,0,0,.18);max-height:240px;overflow:auto}
+.jc-mention button{display:block;width:100%;text-align:left;padding:8px 10px;border:0;background:none;cursor:pointer;font:inherit;color:inherit}
+.jc-chat-panel{position:fixed;inset:0;z-index:95;background:rgba(20,16,8,.45);align-items:center;justify-content:center;padding:16px}
+.jc-chat-panel-card{background:var(--card,#fff);color:inherit;border-radius:16px;max-width:560px;width:100%;max-height:86vh;overflow:auto;padding:18px}
+.jc-chat-panel-head{display:flex;justify-content:space-between;align-items:center}
+.jc-chat-panel-head button{border:0;background:none;font-size:18px;cursor:pointer;color:inherit}
+.jc-chat-panel-body{margin-top:12px}
 .modal .acts{bottom:0;z-index:2;border-top:1px solid var(--line)}
 .modal .avpreview{padding:var(--sp-2)} .modal .avpreview img{width:56px;height:56px}
 .modal textarea{min-height:44px} .modal label{margin:var(--sp-2) 0 var(--sp-1)}
@@ -630,7 +631,7 @@ body.mobile .ph-comp-in,body.mobile .comp-in{margin-bottom:0}
 .ls-stage .mascot-anim-collaborating{animation:ls-collab 1.1s ease-in-out infinite}
 .ls-actor[data-state="awaiting_approval"] .ls-bubble,.ls-actor[data-state="waiting_for_input"] .ls-bubble{animation:ls-bubble-pop 1.2s ease-in-out infinite}
 @media(max-width:760px){.ls-actor{width:82px;padding-top:24px}.ls-body{width:54px;height:54px}.ls-desk{width:62px}}
-@media(prefers-reduced-motion:reduce){.ls-stage *, .ls-stage *::before,.ls-stage *::after{animation:none!important;transition:none!important}.ls-actor{transform:none!important}}
+@media(prefers-reduced-motion:reduce){.ls-actor{transform:none!important}}
 
 /* ===== [8]  ===== */
 .jc-menu{position:fixed;z-index:120;min-width:210px;background:var(--raised,#fff);border:1px solid var(--line);border-radius:14px;box-shadow:0 18px 50px rgba(80,60,20,.18);padding:6px}
@@ -749,7 +750,7 @@ body.mobile .jc-npanel{width:min(300px,calc(100vw - 28px))}
 .jc-profile-av img{width:92px;height:92px;object-fit:cover;border-radius:24px}
 
 /* ===== [15]  ===== */
-@media(max-width:640px){.set-wrap{grid-template-columns:1fr!important}.set-line{flex-wrap:wrap}.set-ctl{flex-wrap:wrap}}
+@media(max-width:640px){.set-wrap{grid-template-columns:1fr}.set-line{flex-wrap:wrap}.set-ctl{flex-wrap:wrap}}
 
 /* ===== [16] accept2 手机触控目标 ≥44px：全部 body.mobile 作用域，桌面尺寸不动 ===== */
 /* accept2 手机触控目标 ≥44px：全部 body.mobile 作用域，桌面尺寸不动 */
@@ -867,7 +868,7 @@ Error generating stack: `+i.message+`
       <div class="chat-top"><div class="pill"><span class="face" id="chatAv"></span><div><b id="chatName"></b><span id="chatState"></span></div></div>
       <div class="top-r" id="chatActs"></div></div>
       <div class="stream"><div class="col" id="col"></div></div>
-      <div class="composer"><div class="comp-in"><input id="input" placeholder="" autocomplete="off">
+      <div class="composer"><div class="attach-chips" id="attachChipsDesk"></div><div class="comp-in"><span class="jc-composer-mount" id="composerDesk"></span><input id="input" placeholder="" autocomplete="off">
       <button type="button" class="chip" data-act="jcDispatch">派任务</button><button class="send" data-act="send" aria-label="发送"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div>
       </div>
     </section>
@@ -903,7 +904,7 @@ Error generating stack: `+i.message+`
     <div class="ph-chat-top" id="phDetailHead"></div>
     <div class="ph-comp" id="phComp"></div>
     <div class="ph-stream"><div class="col" id="phCol"></div></div>
-    <div class="composer"><div class="comp-in"><input id="phInput" placeholder="" autocomplete="off">
+    <div class="composer"><div class="attach-chips" id="attachChipsPh"></div><div class="comp-in"><span class="jc-composer-mount" id="composerPh"></span><input id="phInput" placeholder="" autocomplete="off">
       <button type="button" class="chip" data-act="jcDispatch">派任务</button><button class="send" data-act="sendMobile" aria-label="发送"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div>
       </div>
   </section>
@@ -918,6 +919,7 @@ Error generating stack: `+i.message+`
   <div id="phMenu"></div>
 </div>
 
+<div id="jcChatPanelMount"></div>
 <div class="scrim" id="scrim"><div class="modal" id="modal"></div></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div><div class="notify-stack" id="notifyStack" aria-live="polite"></div>
 
@@ -5882,7 +5884,7 @@ function mhBridge(){
     return {models:[],error:"先在第一步填 API Key，再获取可用模型（正式版后端用你的 Key 向供应商查询）。"};
    if(form.type==="custom")
     return {models:[],note:"这个供应商不支持自动发现模型（discovery_supported: false），请在第二步手动填写 模型编号。"};
-   return {models:[],note:"正式版由后端用你的 Key 向供应商 /models 接口拉取真实可用模型；原型不列假模型，请在第二步手动填写真实 模型编号。"}},
+   return {models:[],note:"未接通发现：原型不列假模型，请在第二步手动填写真实模型编号。"}},
   async onAddProvider(form){
    const key=(form.apiKey||"").trim(),modelId=form.modelId.trim();
    if(!key&&!modelId){toast("先填 API Key（或手动填模型编号），再添加供应商");throw new Error("empty")}
@@ -5964,42 +5966,15 @@ function jcPickPersonal(id){window.__compScope='personal';pick(id)}
 function jcCloseShowModels(){closeModal();show('models')}
 function jcToggleOn(el){el.classList.toggle('on')}
 function jcOpenNotify(){if(window.JarvisClean&&JarvisClean.notify&&JarvisClean.notify.open)JarvisClean.notify.open()}
-/* detail raw 'inherit' -> 中文（渲染源已映射，此为存量数据兜底） */
-function jcFixInherit(){["compPanel","phComp","chatHead"].forEach(function(id){var r=document.getElementById(id);if(!r)return;
- r.querySelectorAll("*").forEach(function(el){
- if(el.children.length===0&&el.textContent.trim()==="inherit")el.textContent="继承全局默认";});});}
-JarvisClean.addEnhancer(jcFixInherit,40);
-jcFixInherit();
-/* onboarding 第 3 步守卫：无员工先引导创建 */
-JarvisClean.onClick(function(ev){
- var b=ev.target.closest&&ev.target.closest("button");
- if(b&&/派第一个活/.test(b.textContent)){
-   var has=state.employees.some(function(e){return !e.archived;});
-   if(!has){ev.preventDefault();ev.stopPropagation();
-     toast("先创建第一位员工，再派第一个活");}}},true);
-/* 单一创建入口：桌面/手机各一份 DOM，按模式只留一份在文档中
-   （双份同驻时 querySelector 首命中为隐藏份） */
-(function(){
- var desk=document.querySelector('.newbot:not(.ph-create)');
- var phone=document.querySelector('.newbot.ph-create');
- if(!desk||!phone)return;
- var dMark=document.createComment('newbot-desktop'),pMark=document.createComment('newbot-phone');
- desk.parentNode.insertBefore(dMark,desk);phone.parentNode.insertBefore(pMark,phone);
- function syncCreateEntry(){
-   var mobile=document.body.classList.contains('mobile');
-   if(mobile){if(desk.parentNode)desk.remove();if(!phone.parentNode)pMark.parentNode.insertBefore(phone,pMark.nextSibling);}
-   else{if(phone.parentNode)phone.remove();if(!desk.parentNode)dMark.parentNode.insertBefore(desk,dMark.nextSibling);}
- }
- JarvisClean.addEnhancer(syncCreateEntry,50);
- syncCreateEntry();
-})();
-/* 弹窗退出保证：点遮罩/取消/X 必关 */
+/* 第六批片B：jcFixInherit / onboarding 守卫 / syncCreateEntry 三增强器整删
+   （inherit 已在快照源 modelDisplay 映射；.newbot/.onboard 无渲染源，
+   守卫与入口同步为死代码）。 */
+/* 弹窗退出保证：点遮罩必关（X/取消由各 modal island 自渲染自处理，
+   第六批片B 删 walkfix enhanceModal 注入与此处 .modal-close/.btn-g 拦截） */
 JarvisClean.onClick(function(e){
  var scrim=document.getElementById("scrim");
  if(!scrim||!scrim.classList.contains("on"))return;
- if(e.target===scrim){closeModal();return;}
- var b=e.target.closest&&e.target.closest(".modal-close,.modal-foot .btn-g");
- if(b&&document.getElementById("modal").contains(b)){e.preventDefault();closeModal();}
+ if(e.target===scrim)closeModal();
 },true);
 
 function birthdayLabel(e){return e.birthday?jcFmtDateTime(e.birthday):"未设置"}
@@ -6155,8 +6130,7 @@ function openProfile(id,mode){
   modelGroups:modelOptionGroups([snap.model,snap.backupModel]),
   hasApiModels:hasApiModels(),
   allSkills:ALL_SKILLS,
-  approvalOptions:["付款 / 购买 / 合同 / 支出 / API Key 始终需 Hughes 确认",
-   "重要动作先经你批准","全部动作先经你批准",APPROVAL_OPEN],
+  approvalOptions:["重要动作先经你批准","全部动作先经你批准",APPROVAL_OPEN],
   live:!!LIVE,
   loadSections:()=>loadProfileSections(emp(id)||e),
   addCurated:async text=>{
@@ -6532,167 +6506,15 @@ window.p35OpsAction=async function(p){
 </script>
 
 
-<script id="walkfix-js">
-(function(){
- // ① nav: delegate by data-v so landing always matches the tapped entry
- JarvisClean.onClick(function(e){
-   var b=e.target.closest("#nav button[data-v]"); if(b){show(b.dataset.v);}
-   if(e.target.closest(".comp .screen")){
-     document.body.classList.toggle("comp-expanded");
-   }
- },true);
- // ③ comp preview expand button (re-added after each renderComp via observer)
- /* 展开电脑区按钮已删:电脑区定版360浅色常驻,不再加突兀按钮 */
- // ⑤ composer attach +
- document.querySelectorAll(".comp-in").forEach(function(box){
-   if(box.querySelector(".attach-btn"))return;
-   var btn=document.createElement("button");btn.className="attach-btn";btn.type="button";
-   btn.setAttribute("aria-label","添加附件");btn.textContent="+";
-   var file=document.createElement("input");file.type="file";file.multiple=true;file.hidden=true;
-   var chips=document.createElement("div");chips.className="attach-chips";
-   box.parentElement.insertBefore(chips,box);
-   btn.onclick=function(){file.click()};
-   file.onchange=function(){chips.innerHTML="";Array.from(file.files).forEach(function(f){
-     var s=document.createElement("span");s.textContent="📎 "+f.name;chips.appendChild(s);});
-     if(file.files.length&&window.toast)toast("附件已选（原型：正式版随消息发给员工）");};
-   box.prepend(btn);box.appendChild(file);
- });
- // ⑥ usage/org empty -> next steps
- function guide(id,html){var v=document.getElementById(id);if(!v)return;var e=v.querySelector(".empty-state");
-   if(e&&!e.querySelector(".next-steps")){var d=document.createElement("div");d.className="next-steps";d.innerHTML=html;e.appendChild(d);}}
- JarvisClean.afterRender("show",function(v){
-   if(v==="usage")guide("view-settings","下一步：<b>1</b> 去连接模型 → <b>2</b> 创建员工派活 → <b>3</b> 回这里看真实消耗与预算。");
-   if(v==="org")guide("view-org","下一步：<b>1</b> 创建第一位员工 → <b>2</b> 在高级设置里定汇报对象 → <b>3</b> 组织图自动生成。");});
-
- // ⑦ modal: Escape close, visible close/cancel, advanced jump
- var scrim=document.getElementById("scrim"),modal=document.getElementById("modal");
- function setInert(on){}
- function enhanceModal(){
-   if(!scrim.classList.contains("on")||!modal.children.length){setInert(false);return;}
-   setInert(true);
-   if(!modal.querySelector(".modal-close")){
-     var x=document.createElement("button");x.className="modal-close";x.type="button";
-     x.setAttribute("aria-label","关闭");x.textContent="×";x.onclick=function(){closeModal()};
-     modal.prepend(x);}
-   var ok=modal.querySelector(":scope > .btn-p"),cancel=modal.querySelector(":scope > .btn-g");
-   if(ok&&cancel&&!modal.querySelector(".modal-foot")){
-     var foot=document.createElement("div");foot.className="modal-foot";
-     modal.appendChild(foot);foot.appendChild(cancel);foot.appendChild(ok);}
- }
- JarvisClean.addEnhancer(enhanceModal,10);
- // ⑧ models page: compress text wall, one-line prototype notice
- var SHORT=[];
- function compressModels(){
-   ["models","phModels"].forEach(function(id){var root=document.getElementById(id);if(!root)return;
-     root.querySelectorAll("p,.safenote,.mh-note").forEach(function(el){
-       var t=el.textContent.trim();
-       for(var i=0;i<SHORT.length;i++){if(t.indexOf(SHORT[i][0])===0||t.indexOf(SHORT[i][0])>0&&SHORT[i][0].length>6){el.textContent=SHORT[i][1];return;}}
-       if(/原型|正式版|未真实|不保存|不发真实/.test(t)&&t.indexOf("未接通")<0)el.remove();});
-     root.querySelectorAll("label").forEach(function(el){
-       el.textContent=el.textContent.replace(/（原型[^）]*）/g,"").replace(/（点选[^）]*）/g,"");});
-   });}
- JarvisClean.afterRender("renderModels",compressModels);
- compressModels();
- document.querySelectorAll("#view-models .sub,#ph-models .sub").forEach(function(el){
-   el.textContent="订阅或 API Key，选一种连接。";});
- // ⑨ one create entry: keep left-bottom main; drop topbar/welcome/org duplicates
- function dedupeCreate(){
-   document.querySelectorAll("#chatActs button").forEach(function(b){
-     if(/创建员工/.test(b.textContent))b.remove();});
-   document.querySelectorAll(".welcome button,.empty-state button").forEach(function(b){
-     });
-   document.querySelectorAll(".empty-short").forEach(function(el){el.remove();});
-   var ob=document.querySelector(".onboard");
-   if(ob){var p=ob.querySelector("p");
-     if(p&&p.textContent.indexOf("按顺序点")!==0)p.textContent="按顺序点：1 连接模型 → 2 创建第一位 → 3 派第一个活。";
-     ob.querySelectorAll(".steps button").forEach(function(b){
-       if(/创建员工/.test(b.textContent)&&!/创建第一位/.test(b.textContent))b.innerHTML="<b>2</b> 创建第一位";});}
- }
- /* dedupeCreate: scoped+throttled (was body-subtree full scan per mutation) */
- JarvisClean.addEnhancer(dedupeCreate,20);
- dedupeCreate();
-
- // ⑩ model options: value=immutable model ID, label=source; backup!=main; provider auto
- function modelOpts(current){
-   var groups=[],seen={};
-   var mine=(typeof providers!=="undefined"?providers:[]).filter(function(x){return x.model_id})
-     .map(function(x){return{v:x.model_id,p:x.provider_id,l:"API Key·"+(x.display_name||x.provider_type)+" · "+x.model_id}});
-   if(mine.length)groups.push(["已连接 API 供应商的模型",mine]);
-   /* subscription not authorized: no fake models listed */
-   var html='<option value="inherit"'+((!current||current==="继承全局默认"||current==="inherit")?' selected':'')+'>继承全局默认</option>';
-   var found=!current||current==="继承全局默认"||current==="inherit";
-   groups.forEach(function(g){html+='<optgroup label="'+g[0]+'">'+g[1].map(function(m){
-     if(m.v===current)found=true;
-     return '<option value="'+m.v+'" data-provider="'+m.p+'"'+(m.v===current?' selected':'')+'>'+m.l+'</option>';}).join("")+'</optgroup>';});
-   if(!found&&!/example-/.test(current||''))html+='<option value="'+current+'" selected>'+current+'（旧值）</option>';
-   return html;}
- function syncModelFields(){
-   var main=document.getElementById("fModel"),back=document.getElementById("fBackup"),
-       prov=document.getElementById("fProviderId"),note=document.getElementById("modelSourceNote");
-   if(!main||!back)return;
-   Array.from(back.options).forEach(function(o){
-     o.disabled=(o.value!=="inherit"&&o.value===main.value);});
-   if(back.value!=="inherit"&&back.value===main.value){back.value="inherit";
-     if(window.toast)toast("备用模型不能与主模型相同，已改回继承全局默认");}
-   if(prov){var pl=prov.previousElementSibling;
-     if(pl&&pl.tagName==="LABEL")pl.textContent="供应商（由所选模型自动带出）";
-     var pn=prov.nextElementSibling;
-     if(pn&&pn.classList.contains("mh-note"))pn.remove();
-     var sel=main.selectedOptions[0];
-     prov.value=(sel&&sel.dataset.provider)||"";prov.readOnly=true;
-     prov.placeholder="由所选模型自动带出";}
-   if(note&&!(typeof providers!=="undefined"&&providers.some(function(x){return x.model_id}))){
-     note.innerHTML='还没有已连接的模型，现在只能继承全局默认。<button type="button" class="chip" data-act="jcCloseShowModels">去连接模型</button> 连接后这里会出现真实模型名。';}
- }
- // ⑪ advanced fields deep fix
- var DEPTS=[["dept-growth","增长"],["dept-product","产品与技术"],["dept-finance","财务"],
-   ["dept-management","管理层"],["dept-ops","运营"],["dept-unassigned","未分部门"]];
- var SKILLS=["市场调研","文案写作","数据分析","开发编程","客户沟通","财务核算","项目统筹","日常运营"];
- function enhanceAdvanced(){
-   var modal=document.getElementById("modal");
-   if(!modal||modal.dataset.advDone)return;
-   var fDept=document.getElementById("fDept"); if(!fDept)return;
-   modal.dataset.advDone="1";
-   // department: free input + suggestions (Hughes 2026-12-16), no fixed select
-   // role hint
-   var fRole=document.getElementById("fRole");
-   if(fRole&&!modal.querySelector(".role-hint")){
-     var h=document.createElement("div");h.className="field-hint role-hint";
-     h.textContent="";h.style.display="none";fRole.after(h);}
-   // skills: all available by default in base form; expand to disable individual
-   // merge tool permission into Permission Profile (one permission choice)
-   var fTool=document.getElementById("fToolPerm"),fPerm=document.getElementById("fPermProfile");
-   if(fTool&&fPerm){var lab=fTool.previousElementSibling;
-     if(lab&&lab.tagName==="LABEL")lab.style.display="none";
-     fTool.style.display="none";
-     var syncPerm=function(){fTool.value=/全部开放/.test(fPerm.value)
-       ?"全部开放（当前环境实际支持的权限；保留边界仍需确认）"
-       :(/只读/.test(fPerm.value)?"安全默认（只读与拟稿优先）":"可执行本地工具，重要动作先批准");};
-     fPerm.addEventListener("change",syncPerm);syncPerm();}
-   // approval: clear policy options + fixed boundary hint
-   var fAppr=document.getElementById("fApproval");
-   if(fAppr){var curA=fAppr.value;
-     var pol=/全部开放/.test(curA)?"全部开放（不逐项审批）":(/全部动作/.test(curA)?"全部动作先经你批准":"重要动作先经你批准");
-     fAppr.innerHTML=["重要动作先经你批准","全部动作先经你批准","全部开放（不逐项审批）"]
-       .map(function(o){return '<option'+(o===pol?' selected':'')+'>'+o+'</option>';}).join("");
-     var hint=document.getElementById("approvalHint");
-     if(hint)hint.textContent="保留边界：付款 / 购买 / 合同 / 支出 / API Key 始终需 Hughes 确认，不在「全部开放」范围内。敏感类：对外发送 / 发布始终先经你批准。"+((window.JarvisAdapter&&JarvisAdapter.live)?"权限与审批保存到真实后端。":"演示模式只保存选择，不真实放行。");}
-   // remove upload-own-avatar (mascot family only)
-   modal.querySelectorAll("label").forEach(function(l){
-     if(/上传自己的头像/.test(l.textContent))l.remove();});
-   // model selects rebuild
-   var main=document.getElementById("fModel"),back=document.getElementById("fBackup");
-   if(main&&back){var mv=main.value,bv=back.value;
-     main.innerHTML=modelOpts(mv==="继承全局默认"?"inherit":mv);
-     back.innerHTML=modelOpts(bv==="继承全局默认"?"inherit":bv);
-     main.addEventListener("change",syncModelFields);
-     back.addEventListener("change",syncModelFields);
-     syncModelFields();}
- }
- JarvisClean.addEnhancer(enhanceAdvanced,30);
- enhanceAdvanced();
-})();
-</script>
+<!-- 第六批片B：walkfix-js 增强器段整删。逐项处置：① nav/comp 双触发
+  （org-stage/computer island 已自带 onClick，旧委托致 show 双调、
+  comp-expanded 双 toggle 抵消）整删；⑤ attach + mention/chips →
+  composer-island；⑥ next-steps → org/usage island 空态；
+  ⑦ enhanceModal → create/modal/profile island 自渲染 modal-close +
+  modal-foot；⑧ compressModels → connect island 源文案改短保诚实；
+  ⑨ dedupeCreate 死代码整删（chatActs 只剩员工资料、onboard 无源）；
+  ⑩⑪ enhanceAdvanced → profile island（工具权限派生、审批三选项+
+  hint、备用≠主模型；供应商自动带出为死分支不复活，标识不可变）。 -->
 
 
 
@@ -6994,19 +6816,17 @@ function curEmp(){return (typeof sel!=="undefined"&&window.emp)?emp(sel):null}
 function curSpace(){var e=curEmp();return (e&&e.spaceId)||""}
 function curName2(){var e=curEmp();return e?e.name:"AI 员工"}
 window.jcTakeAttachments=function(){var a=pendingAttach.slice(0,10);pendingAttach=[];jcRenderChips();return a};
+/* 附件/@提及 island（composer-island.tsx，第六批片B）：attach 按钮、
+   chips、mention 候选由 island 结构化渲染；pendingAttach 状态权威仍
+   在宿主，上传走既有单 adapter 通道。旧 walkfix attach 增强器 +
+   document change/input 拦截 + innerHTML/data-act 渲染整删。 */
+var __composerIslands=[];
 function jcRenderChips(){
- document.querySelectorAll(".attach-chips").forEach(function(box){
-  box.innerHTML=pendingAttach.map(function(a,i){
-   return '<span>📎 '+esc(a.name)+' <button type="button" aria-label="移除附件" '+
-    'data-act="jcDropAttach" data-args="[&quot;+i+&quot;]">×</button></span>'}).join("");});
+ var names=pendingAttach.map(function(a){return a.name});
+ __composerIslands.forEach(function(c){c.renderAttach(names)});
 }
-window.jcDropAttach=function(i){pendingAttach.splice(i,1);jcRenderChips()};
-/* 附件:拦截 walkfix 的 file input change(capture 先于其 onchange) */
-document.addEventListener("change",function(ev){
- var inp=ev.target;
- if(!inp||inp.type!=="file"||!inp.closest||!inp.closest(".comp-in"))return;
- var files=Array.from(inp.files||[]);if(!files.length)return;
- ev.stopImmediatePropagation();
+function jcComposerFiles(files){
+ if(!files.length)return;
  if(!chatLive()){pendingAttach=files.map(function(f){return{path:"",name:f.name,size:f.size}});
   jcRenderChips();toast("附件已选（演示模式未上传，正式版随消息发给员工）");return}
  toast("正在上传附件…");
@@ -7015,47 +6835,36 @@ document.addEventListener("change",function(ev){
    toast("附件已上传，随下一条消息发送（"+refs.length+" 个）")})
   .catch(function(e){pendingAttach=[];jcRenderChips();
    toast("附件上传失败："+JarvisAdapter.errorText(e))});
-},true);
-/* @提及:输入 @ 弹员工候选,点选插入 @名字 */
-function jcMentionBox(){var b=document.getElementById("jcMention");
- if(!b){b=document.createElement("div");b.id="jcMention";
-  b.style.cssText="position:fixed;z-index:90;background:var(--card,#fff);border:1px solid var(--line,#ddd);"+
-   "border-radius:12px;padding:6px;box-shadow:0 8px 28px rgba(0,0,0,.18);display:none;max-height:240px;overflow:auto";
-  document.body.appendChild(b)}return b}
-function jcHideMention(){var b=document.getElementById("jcMention");if(b)b.style.display="none"}
-document.addEventListener("input",function(ev){
- var inp=ev.target;if(!inp||(inp.id!=="input"&&inp.id!=="phInput"))return;
- var m=/(^|\s)@([^\s@]*)$/.exec(inp.value);var box=jcMentionBox();
- if(!m){jcHideMention();return}
- var q=m[2];var names=(state.employees||[]).map(function(e){return{name:e.name}});
- var hits=names.filter(function(x){return !q||x.name.indexOf(q)>=0}).slice(0,8);
- if(!hits.length){jcHideMention();return}
- var r=inp.getBoundingClientRect();
- box.style.left=r.left+"px";box.style.bottom=(window.innerHeight-r.top+6)+"px";box.style.display="block";
- box.innerHTML=hits.map(function(x){
-  return '<button type="button" style="display:block;width:100%;text-align:left;padding:8px 10px;'+
-   'border:0;background:none;cursor:pointer" data-act="jcPickMention" data-args="['+JarvisClean.arg(x.name)+','+JarvisClean.arg(inp.id)+']">@'+esc(x.name)+'</button>'}).join("");
-});
-window.jcPickMention=function(name,inputId){var inp=document.getElementById(inputId);if(!inp)return;
- inp.value=inp.value.replace(/(^|\s)@[^\s@]*$/,"$1@"+name+" ");jcHideMention();inp.focus()};
-JarvisClean.onClick(function(ev){
- if(ev.target&&ev.target.closest&&!ev.target.closest("#jcMention")&&
-    ev.target.id!=="input"&&ev.target.id!=="phInput")jcHideMention();});
-/* 聊天工具条 + 面板(会话/搜索/导出/共享话题) */
-function jcPanel(){var p=document.getElementById("jcChatPanel");
- if(!p){p=document.createElement("div");p.id="jcChatPanel";
-  p.style.cssText="position:fixed;inset:0;z-index:95;background:rgba(20,16,8,.45);display:none;"+
-   "align-items:center;justify-content:center;padding:16px";
-  p.innerHTML='<div style="background:var(--card,#fff);color:inherit;border-radius:16px;max-width:560px;'+
-   'width:100%;max-height:86vh;overflow:auto;padding:18px">'+
-   '<div style="display:flex;justify-content:space-between;align-items:center">'+
-   '<b id="jcChatPanelTitle">聊天</b><button type="button" data-act="jcCloseChatPanel" '+
-   'style="border:0;background:none;font-size:18px;cursor:pointer" aria-label="关闭">×</button></div>'+
-   '<div id="jcChatPanelBody" style="margin-top:12px"></div></div>';
-  document.body.appendChild(p)}return p}
-window.jcCloseChatPanel=function(){jcPanel().style.display="none"};
-function jcOpenPanel(title,html){jcPanel();document.getElementById("jcChatPanelTitle").textContent=title;
- document.getElementById("jcChatPanelBody").innerHTML=html;jcPanel().style.display="flex"}
+}
+function jcMountComposers(){
+ var boot=window.JarvisIslandsBoot;
+ if(!boot||!boot.mountComposerIsland||__composerIslands.length)return;
+ var bridge={
+  names:function(){return (state.employees||[]).map(function(e){return e.name})},
+  onFiles:jcComposerFiles,
+  onDrop:function(i){pendingAttach.splice(i,1);jcRenderChips()}};
+ [["composerDesk","input","attachChipsDesk"],
+  ["composerPh","phInput","attachChipsPh"]].forEach(function(t){
+  var el=document.getElementById(t[0]),inp=document.getElementById(t[1]),
+      chips=document.getElementById(t[2]);
+  if(el&&inp&&chips)
+   __composerIslands.push(boot.mountComposerIsland(el,inp,chips,bridge));
+ });
+ jcRenderChips();
+}
+if(document.readyState==="loading")
+ document.addEventListener("DOMContentLoaded",jcMountComposers);
+else jcMountComposers();
+/* 聊天面板壳 island（session-island.tsx mountChatPanel，第六批片B）：
+   标题栏 + 会话/room 双挂载点单壳，旧 jcPanel HTML 字符串单例整删。 */
+var __chatPanel=null;
+function jcPanelBoot(){
+ if(__chatPanel)return __chatPanel;
+ var boot=window.JarvisIslandsBoot,el=document.getElementById("jcChatPanelMount");
+ if(!boot||!boot.mountChatPanel||!el)return null;
+ __chatPanel=boot.mountChatPanel(el,function(){__chatPanel.close()});
+ return __chatPanel;
+}
 function jcErr(e){return esc(window.JarvisAdapter?JarvisAdapter.errorText(e):String(e))}
 /* 会话历史 island（session-island.tsx，Hermes session hooks MIT +
    Rakazo thread 查找/置顶 Apache-2.0）：列表/搜索/查看/导出/改名/删除
@@ -7093,13 +6902,12 @@ function sessionSnapshot(){return {live:chatLive(),mode:sessionState.mode,
  sessions:sessionState.sessions,total:sessionState.total,loading:sessionState.loading,
  busy:sessionState.busy,error:sessionState.error,notice:sessionState.notice,
  detail:sessionState.detail,search:sessionState.search}}
-function jcOpenSessionPanel(title){jcPanel();
- document.getElementById("jcChatPanelTitle").textContent=title||
+function jcOpenSessionPanel(title){
+ const panel=jcPanelBoot();if(!panel)return;
+ panel.open(title||
   (sessionState.mode==="detail"&&sessionState.detail?sessionState.detail.title:
-   sessionState.mode==="search"?"搜索消息":chatLive()?"会话（真实后端）":"会话（演示）");
- const body=document.getElementById("jcChatPanelBody");
- if(!document.getElementById("jcSessionIsland"))body.innerHTML='<div id="jcSessionIsland"></div>';
- jcPanel().style.display="flex";
+   sessionState.mode==="search"?"搜索消息":chatLive()?"会话（真实后端）":"会话（演示）"),
+  "session");
  const isl=sessionBoot();if(isl)isl.renderSessions("jcSessionIsland",sessionSnapshot())}
 window.jcOpenSessions=function(){
  sessionState.mode="list";sessionState.error="";sessionState.notice="";
@@ -7197,12 +7005,8 @@ function renderRoomIsland(){
  return isl.renderRoom("jcRoomIsland",roomSnapshot());
 }
 function jcOpenRoomPanel(title){
- jcPanel();
- document.getElementById("jcChatPanelTitle").textContent=title;
- const body=document.getElementById("jcChatPanelBody");
- if(!document.getElementById("jcRoomIsland")){
-  body.innerHTML='<div id="jcRoomIsland"></div>'}
- jcPanel().style.display="flex";
+ const panel=jcPanelBoot();if(!panel)return;
+ panel.open(title,"room");
  renderRoomIsland();
 }
 window.jcOpenShared=function(){
