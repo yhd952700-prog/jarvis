@@ -270,8 +270,9 @@ components:
     category: agent
     used: "no"
     risk: low
-    action: langchain 元包在 src/ 中无直接导入（只用到 langchain_core / langchain_openai，
-      且仅限 langgraph_workflow.py）。去留随 langgraph 一并评估。
+    action: 已移除（2026-12-19 全球扩展第四批分片 A 审计：全仓零 import，
+      只用 langchain_core/langchain_openai；删直接声明并再生 requirements/uv.lock/SBOM）。
+      保留登记作历史记录，不随包分发。
   - name: langfuse
     import_name: langfuse
     license: MIT
@@ -1353,7 +1354,7 @@ components:
     category: runtime-transitive
     used: "no"
     risk: low
-    action: 保持；0.4.6 随包版本 0.4.3，传递依赖。
+    action: 已移除（2026-12-19 全球扩展第四批分片 A：langchain/langchain-community 直接声明删除后传递链断开，requirements/uv.lock/SBOM 再生同步）。保留登记作历史记录，不随包分发。
 
   - name: iniconfig
     import_name: iniconfig
@@ -1489,7 +1490,7 @@ components:
     category: runtime-transitive
     used: "no"
     risk: low
-    action: 保持；0.4.6 随包版本 1.0.8，传递依赖。
+    action: 已移除（2026-12-19 全球扩展第四批分片 A：langchain/langchain-community 直接声明删除后传递链断开，requirements/uv.lock/SBOM 再生同步）。保留登记作历史记录，不随包分发。
 
   - name: langchain-community
     import_name: langchain_community
@@ -1497,7 +1498,7 @@ components:
     category: runtime-transitive
     used: "no"
     risk: low
-    action: 保持；0.4.6 随包版本 0.4.2，传递依赖。
+    action: 已移除（2026-12-19 全球扩展第四批分片 A：langchain/langchain-community 直接声明删除后传递链断开，requirements/uv.lock/SBOM 再生同步）。保留登记作历史记录，不随包分发。
 
   - name: langchain-core
     import_name: langchain_core
@@ -1529,7 +1530,7 @@ components:
     category: runtime-transitive
     used: "no"
     risk: low
-    action: 保持；0.4.6 随包版本 1.1.2，传递依赖。
+    action: 已移除（2026-12-19 全球扩展第四批分片 A：langchain/langchain-community 直接声明删除后传递链断开，requirements/uv.lock/SBOM 再生同步）。保留登记作历史记录，不随包分发。
 
   - name: langgraph-checkpoint
     import_name: langgraph_checkpoint
@@ -1850,7 +1851,7 @@ components:
     category: runtime-transitive
     used: "no"
     risk: low
-    action: 直接声明已删（2026-12-19 全球扩展第三批分片 C：零 import、与 structlog 双结构化日志权威）；requirements 锁 pin 4.2.0 待下次 uv compile 再生移除，SBOM 随之同步。
+    action: 已移除（2026-12-19 全球扩展第三批分片 C 删直接声明，第四批分片 A uv compile/uv lock 再生移除 requirements/uv.lock pin，SBOM/许可证清单同步；structlog 唯一结构化日志权威）。保留登记作历史记录，不随包分发。
 
   - name: pytz
     import_name: pytz

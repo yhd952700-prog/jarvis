@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 200 项，未登记 13 项（标 UNREGISTERED，不编造许可证）。
+> 共 194 项，未登记 13 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -57,7 +57,6 @@
 | httpcore | 1.0.9 | BSD-3-Clause | low |
 | httpcore2 | 2.16.0 | BSD-3-Clause | low |
 | httpx | 0.28.1 | BSD-3-Clause | low |
-| httpx-sse | 0.4.3 | MIT | low |
 | httpx2 | 2.16.0 | BSD-3-Clause | low |
 | httpx2-jsfetch | 1.0 | UNREGISTERED | unknown |
 | hvac | 2.4.0 | Apache-2.0 | low |
@@ -78,13 +77,9 @@
 | jsonschema-path | 0.5.0 | Apache Software License | low |
 | jsonschema-specifications | 2025.9.1 | MIT | low |
 | keyring | 25.7.0 | MIT | low |
-| langchain | 1.5.0 | MIT | low |
-| langchain-classic | 1.0.8 | MIT License | low |
-| langchain-community | 0.4.2 | MIT | low |
 | langchain-core | 1.8.0 | MIT License | low |
 | langchain-openai | 1.7.4 | MIT License | low |
 | langchain-protocol | 0.0.21 | MIT License | low |
-| langchain-text-splitters | 1.1.3 | MIT License | low |
 | langgraph | 1.2.21 | MIT | low |
 | langgraph-checkpoint | 4.3.1 | MIT | low |
 | langgraph-prebuilt | 1.1.1 | MIT | low |
@@ -155,7 +150,6 @@
 | python-dateutil | 2.9.0.post0 | BSD-3-Clause | low |
 | python-docx | 1.2.0 | MIT | low |
 | python-dotenv | 1.2.4 | BSD-3-Clause | low |
-| python-json-logger | 4.2.0 | BSD-2-Clause | low |
 | python-multipart | 0.0.33 | Apache-2.0 | low |
 | pythonnet | 3.2.1 | MIT | low |
 | pytz | 2026.6 | MIT License | low |

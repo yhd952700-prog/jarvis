@@ -1,5 +1,5 @@
 {
-  "count": 200,
+  "count": 194,
   "items": [
     {
       "license": "Apache-2.0",
@@ -352,13 +352,6 @@
       "version": "0.28.1"
     },
     {
-      "license": "MIT",
-      "name": "httpx-sse",
-      "registered": true,
-      "risk": "low",
-      "version": "0.4.3"
-    },
-    {
       "license": "BSD-3-Clause",
       "name": "httpx2",
       "registered": true,
@@ -499,27 +492,6 @@
       "version": "25.7.0"
     },
     {
-      "license": "MIT",
-      "name": "langchain",
-      "registered": true,
-      "risk": "low",
-      "version": "1.5.0"
-    },
-    {
-      "license": "MIT License",
-      "name": "langchain-classic",
-      "registered": true,
-      "risk": "low",
-      "version": "1.0.8"
-    },
-    {
-      "license": "MIT",
-      "name": "langchain-community",
-      "registered": true,
-      "risk": "low",
-      "version": "0.4.2"
-    },
-    {
       "license": "MIT License",
       "name": "langchain-core",
       "registered": true,
@@ -539,13 +511,6 @@
       "registered": true,
       "risk": "low",
       "version": "0.0.21"
-    },
-    {
-      "license": "MIT License",
-      "name": "langchain-text-splitters",
-      "registered": true,
-      "risk": "low",
-      "version": "1.1.3"
     },
     {
       "license": "MIT",
@@ -1036,13 +1001,6 @@
       "registered": true,
       "risk": "low",
       "version": "1.2.4"
-    },
-    {
-      "license": "BSD-2-Clause",
-      "name": "python-json-logger",
-      "registered": true,
-      "risk": "low",
-      "version": "4.2.0"
     },
     {
       "license": "Apache-2.0",

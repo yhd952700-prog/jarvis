@@ -21,8 +21,8 @@ dependencies = [
     "pydantic-settings>=2.3.0",
     # structlog：src 唯一结构化日志权威（2026-12-19 全球扩展第三批分片 C
     # 真替换手写 reliability._JsonFormatter；MIT OR Apache-2.0，随包 26.1.0）。
-    # python-json-logger 第二结构化日志声明零 import 已删（requirements 锁
-    # 与 SBOM 待下次 uv compile 再生时同步移除其 pin）。
+    # python-json-logger 第二结构化日志声明零 import 已删，requirements/
+    # uv.lock 锁 pin 与 SBOM 已于 2026-12-19 全球扩展第四批分片 A 再生移除。
     "structlog>=24.1.0",
     # 启动器 scripts/start_jarvis.py 用它把仓库根 .env 载入进程环境
     # （SECRET_KEY / APP_ENV 对网关可见），失败时回退到已导出的环境变量。
@@ -75,9 +75,11 @@ dependencies = [
     "pycasbin==2.8.0",
     "mem0ai>=2.0.20",
     "langgraph>=0.2.0",
-    "langchain>=0.3.0",
+    # langchain / langchain-community 元包零 import 已删（2026-12-19 全球
+    # 扩展第四批分片 A 审计：全仓只 import langchain_core/langchain_openai，
+    # 二者仅经 jarvis 直接声明入锁，oss-registry used: no）；其传递
+    # langchain-classic/langchain-text-splitters/httpx-sse 随锁再生移除。
     "langchain-openai>=0.2.0",
-    "langchain-community>=0.3.0",
     # langfuse 已于 2026-12-17（P0-2）从依赖中移除：唯一引用方是未接线的
     # 遗留包 src/adapters/observability/（自标 LEGACY/NOT WIRED，且用的是
     # 已移除的旧 SDK API），该包已整包删除，src/ 内 langfuse 零 import。
@@ -175,8 +177,8 @@ dependencies = [
     #   是这 4 个里最不该靠运气的一个。
     "pyjwt>=2.15.0",
     # langchain-core：src/ai/langgraph_workflow.py（messages / runnables）。
-    #   已声明了 langchain / langchain-openai / langchain-community，但
-    #   langchain-core 是本仓**直接 import** 的那个包。
+    #   langchain-core 是本仓**直接 import** 的那个包（langchain 元包与
+    #   langchain-community 零 import 已删，见上）。
     "langchain-core>=0.3.0",
     # psutil：src/observability/metrics.py（主机指标采集）。
     "psutil>=5.9.0",
