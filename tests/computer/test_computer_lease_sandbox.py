@@ -1,6 +1,9 @@
 """Backend-five batch 3 shard B negative tests: ComputerLease
 (Rakazo model), sandbox policy (OpenClaw pure algorithms), per-Space
 desktop switch default-off, unified guard always-ask registry."""
+import shutil
+from pathlib import Path
+
 import pytest
 
 from src.computer.guard import (
@@ -116,7 +119,7 @@ def test_foreign_holder_busy_until_explicit_switch(registry):
 def test_idle_sweep_wake_and_quarantine_replacement(registry):
     lease = _acquire(registry, ttl_seconds=3600)
     registry.clock.now += 901
-    assert registry.idle_sweep(idle_seconds=900) == [lease.computer_id]
+    assert registry.idle_sweep() == [lease.computer_id]
     with pytest.raises(LeaseError):
         registry.assert_action_allowed(
             lease.computer_id, space_id="space-a", bot_id="bot1")
@@ -126,7 +129,8 @@ def test_idle_sweep_wake_and_quarantine_replacement(registry):
     registry.transition(lease.computer_id, ComputerState.QUARANTINED,
                         space_id="space-a", bot_id="bot1")
     with pytest.raises(LeaseError) as e:
-        registry.wake(lease.computer_id, space_id="space-a", bot_id="bot1")
+        registry.wake(lease.computer_id, space_id="space-a", bot_id="bot1",
+                      )
     assert e.value.reason == "cannot_wake"
     fresh = registry.replace(lease.computer_id, space_id="space-a",
                              bot_id="bot1")
@@ -267,7 +271,7 @@ def test_automation_gate_space_default_off_and_per_space_on(registry):
     from src.automation.gate import AutomationGate
 
     env = {"JARVIS_AUTOMATION_ENABLED": "1",
-           "JARVIS_AUTOMATION_BACKEND": "fake"}
+           "JARVIS_AUTOMATION_BACKEND": "native"}
     gate = AutomationGate(
         env=env,
         space_desktop_checker=registry.is_space_desktop_enabled)
@@ -286,9 +290,15 @@ def test_desktop_service_default_off_then_space_on(tmp_path):
     from src.ai.desktop_control.service import (
         DesktopSessionService, SpaceDesktopDisabledError)
 
+    from src.computer.backends.fake import FakeComputerBackend
+
     reg = ComputerLeaseRegistry(str(tmp_path / "svc.db"))
+    # fake 仅测试注入：显式 backend_factory，生产默认非 win32 fail-closed。
     svc = DesktopSessionService(
-        whitelist_check=lambda bot, tool: True, computer_registry=reg)
+        whitelist_check=lambda bot, tool: True, computer_registry=reg,
+        backend_factory=lambda: (FakeComputerBackend(),
+                                 FakeComputerBackend()),
+        lock_root=tmp_path)
     with pytest.raises(SpaceDesktopDisabledError) as e:
         svc.start_session(bot_key="bot1", actor="owner")
     assert e.value.reason == "space_missing"

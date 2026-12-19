@@ -24,7 +24,9 @@ PNG_1PX = bytes.fromhex(
 
 
 class RealImageDesktopBackend:
-    """真图后端替身：screenshot 回真 PNG 字节（非 Fake* 命名）。"""
+    """真图后端替身：screenshot 回真 PNG 字节，显式 is_real_backend。"""
+
+    is_real_backend = True
 
     def screenshot(self):
         return PNG_1PX
@@ -71,10 +73,9 @@ def _client(tmp_path, backend_factory):
 
 
 def test_desktop_screen_fake_backend_honest_409(tmp_path):
-    from src.ai.desktop_control.fake_backend import (
-        FakeBrowserBackend, FakeDesktopBackend)
+    from src.computer.backends.fake import FakeComputerBackend
 
-    c, _ = _client(tmp_path, lambda: (FakeDesktopBackend(), FakeBrowserBackend()))
+    c, _ = _client(tmp_path, lambda: (FakeComputerBackend(), FakeComputerBackend()))
     sid = c.post("/v1/desktop-control/sessions",
                  json={"bot_key": "bot-1", "space_id": "space-test",
                        "company_id": "co-test"}).json()["session"]["session_id"]
@@ -84,15 +85,15 @@ def test_desktop_screen_fake_backend_honest_409(tmp_path):
     assert "不显示假画面" in r.json()["detail"]["message"]
     # session_status 带 backend 真假标记
     sess = c.get(f"/v1/desktop-control/sessions/{sid}").json()["session"]
-    assert sess["desktop_backend"] == "FakeDesktopBackend"
+    assert sess["desktop_backend"] == "FakeComputerBackend"
     assert sess["desktop_backend_real"] is False
     assert sess["browser_backend_real"] is False
 
 
 def test_desktop_screen_real_image_bytes(tmp_path):
-    from src.ai.desktop_control.fake_backend import FakeBrowserBackend
+    from src.computer.backends.fake import FakeComputerBackend
 
-    c, _ = _client(tmp_path, lambda: (RealImageDesktopBackend(), FakeBrowserBackend()))
+    c, _ = _client(tmp_path, lambda: (RealImageDesktopBackend(), FakeComputerBackend()))
     sid = c.post("/v1/desktop-control/sessions",
                  json={"bot_key": "bot-1", "space_id": "space-test",
                        "company_id": "co-test"}).json()["session"]["session_id"]
@@ -104,12 +105,11 @@ def test_desktop_screen_real_image_bytes(tmp_path):
 
 
 def test_bot_computer_summary_terminal_honest(tmp_path):
-    from src.ai.desktop_control.fake_backend import (
-        FakeBrowserBackend, FakeDesktopBackend)
+    from src.computer.backends.fake import FakeComputerBackend
     from src.ai.tools.browser_tools import close_all_bot_sessions
 
     close_all_bot_sessions()
-    c, _ = _client(tmp_path, lambda: (FakeDesktopBackend(), FakeBrowserBackend()))
+    c, _ = _client(tmp_path, lambda: (FakeComputerBackend(), FakeComputerBackend()))
     c.post("/v1/desktop-control/sessions", json={"bot_key": "bot-9", "space_id": "space-test", "company_id": "co-test"})
     body = c.get("/v1/desktop-control/bots/bot-9/computer").json()
     assert body["bot_key"] == "bot-9"

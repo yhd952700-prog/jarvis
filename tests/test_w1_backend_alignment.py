@@ -33,7 +33,6 @@ from src.permission_center.runtime_gate import (
 from src.permission_center.service import (
     NotFoundError as PCNotFound,
     PermissionCenterService,
-    empty_grants,
 )
 from src.permission_center.store import PermissionCenterStore
 from src.security.secret_store import InMemorySecretStore
@@ -184,7 +183,7 @@ def test_source_status_honest_unconnected():
     # kernel/workflow 审批仍 partial（无归属 goal 不冒充）。
     assert by_source["voice session (voice.session VoiceSession + wake)"] == "connected"
     assert by_source["agent stop/recover + bot lifecycle (workbench)"] == "connected"
-    assert by_source["kernels.execution / ai.lcore / workflow.engine (EventBus)"] == "partial"
+    assert by_source["kernels.execution / workflow.engine (EventBus)"] == "partial"
     assert by_source["workflow approval decided/expired (workflow.engine)"] == "partial"
     assert by_source["collaboration delegate (ai.collaboration MultiAgentTeam)"] == "connected"
     # D4/D5 Hughes 2026-12-16 永久关闭。

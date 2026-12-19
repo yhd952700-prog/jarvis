@@ -105,18 +105,18 @@
       "component_name": "computer-sidecar-openmausbot",
       "dependencies_introduced": [],
       "feature_flag": "none (approval face always on in sidecar; safety floor bound enabled there; Python approval remains outer gate)",
-      "jarvis_path": "src/computer/sidecar_client.py",
+      "jarvis_path": "src/dual_engine/supervisor.py",
       "jarvis_paths": [
-        "src/computer/sidecar_client.py",
-        "src/computer/sidecar/src/openmausbot/computer-asks.ts",
-        "src/computer/sidecar/src/openmausbot/computer-ask.ts",
-        "src/computer/sidecar/src/openmausbot/permission-command.ts",
-        "src/computer/sidecar/src/openmausbot/safety-floor.ts",
-        "src/computer/sidecar/src/openmausbot/safety-floor-gate.ts"
+        "sidecar/src/approval/dispatch.ts",
+        "sidecar/src/approval/computer-asks.ts",
+        "sidecar/src/approval/computer-ask.ts",
+        "sidecar/src/security/permission-command.ts",
+        "sidecar/src/approval/safety-floor.ts",
+        "sidecar/src/approval/safety-floor-gate.ts"
       ],
       "license": "Apache-2.0",
       "license_file": "src/integrations/openmausbot/LICENSE.txt (verbatim upstream LICENSE)",
-      "modifications": "True TS port in the Node sidecar approval face: safety-floor and phone-protocol computer-ask verbatim; permission-command verbatim except import path; safety-floor-gate logic verbatim with decision log injected (no second ledger); ComputerAsks class body verbatim with store/notify/card deps injected and the zod presence schema hand-validated at the same bounds (zero third-party dependencies). enterprise/ and license-* not read, not ported.",
+      "modifications": "True TS port in the single Node sidecar approval face (sidecar/src/approval/, converged batch 4; approval.validate IPC op): safety-floor and phone-protocol computer-ask verbatim; permission-command single copy in sidecar/src/security/ (duplicate deleted); safety-floor-gate logic verbatim with decision log injected; ComputerAsks class body verbatim with store/notify/card deps injected, zod presence schema hand-validated. enterprise/ and license-* not read, not ported.",
       "notice_file": "src/integrations/openmausbot/NOTICE.txt (verbatim upstream NOTICE)",
       "port_type": "source port (TS, runs in Node sidecar)",
       "upstream_paths": [

@@ -17,9 +17,8 @@
 ================  ============================  ===============================
 
 诚实边界（不假装）：
-- 本机只装了 ``chromium_headless_shell``：headless 能用，headed（有界面）
-  打不开——要 headed 须另装完整 chromium，本轮不做；``headless=False`` 会
-  诚实报错，不静默回退。
+- headed（有界面）真启动；本机只有无头壳时 ``headless=False`` 诚实报错，
+  不静默回退 headless。
 - 只认 http/https；file://、javascript:、data: 等一律拒绝。
 - 会话是进程内单例（一个 browser + 一个 page）；多线程调用串行化。
 - 提交控件判定：``input[type=submit|image]``、``button``（type 不是
@@ -146,8 +145,17 @@ class BrowserSession:
     ``BrowserSession()`` 各建一个，互不干扰。
     """
 
-    def __init__(self, *, headless: bool = True) -> None:
+    def __init__(self, *, headless: bool = True,
+                 cdp_endpoint: Optional[str] = None,
+                 executable_path: Optional[str] = None,
+                 page_factory: Any = None) -> None:
+        # 唯一浏览器引擎（第四批分片C）：desktop 面 BrowserComputerBackend
+        # 与 bot 工具共用本会话实现；cdp_endpoint 接管已运行 Chrome/Edge，
+        # page_factory 仅测试注入。headed 真启动，缺完整 chromium 如实报错。
         self._headless = headless
+        self._cdp_endpoint = cdp_endpoint
+        self._executable_path = executable_path
+        self._page_factory = page_factory
         self._lock = threading.Lock()
         self._playwright = None
         self._browser = None
@@ -160,21 +168,30 @@ class BrowserSession:
         """启动浏览器（只启动一次）；未装 Playwright / 无头壳缺失时诚实报错。"""
         if self._page is not None:
             return self._page
+        if self._page_factory is not None:
+            self._page = self._page_factory()
+            return self._page
         try:
             from playwright.sync_api import sync_playwright
         except ImportError as exc:  # pragma: no cover - 环境缺依赖
             raise BrowserError(
                 "未安装 playwright，浏览器工具不可用"
             ) from exc
-        if not self._headless:
-            raise BrowserError(
-                "本机只装了 chromium 无头壳，headed 模式打不开；"
-                "要 headed 须另装完整 chromium"
-            )
         try:
             self._playwright = sync_playwright().start()
-            self._browser = self._playwright.chromium.launch(headless=True)
-            self._page = self._browser.new_page()
+            if self._cdp_endpoint:
+                self._browser = self._playwright.chromium.connect_over_cdp(
+                    self._cdp_endpoint)
+                contexts = self._browser.contexts
+                context = contexts[0] if contexts else self._browser.new_context()
+                pages = context.pages
+                self._page = pages[0] if pages else context.new_page()
+            else:
+                launch: Dict[str, Any] = {"headless": self._headless}
+                if self._executable_path:
+                    launch["executable_path"] = self._executable_path
+                self._browser = self._playwright.chromium.launch(**launch)
+                self._page = self._browser.new_page()
             self._page.route("**/*", _route_guard)
         except Exception as exc:
             self.close()
@@ -326,10 +343,14 @@ class BrowserSession:
                 raise BrowserError(f"找不到元素：{selector!r}")
             locator.wait_for(state="visible", timeout=ACTION_TIMEOUT_MS)
             locator.fill(value, timeout=ACTION_TIMEOUT_MS)
+            try:
+                actual = locator.input_value(timeout=ACTION_TIMEOUT_MS)
+            except Exception:  # noqa: BLE001 - 非 input 元素 fill 成功即算
+                actual = value
             return {
                 "url": page.url,
                 "selector": selector,
-                "value": value,
+                "value": actual,
                 "filled": True,
             }
 

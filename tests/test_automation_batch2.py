@@ -17,7 +17,7 @@ import pytest
 
 from src.automation import hotkey_windows
 from src.automation.audit import AutomationAudit
-from src.automation.backends.fake import FakeAutomationBackend
+from src.computer.backends.fake import FakeComputerBackend
 from src.automation.confirm import SqliteConfirmationBroker
 from src.automation.contracts import (
     ActionCapability,
@@ -205,7 +205,7 @@ def _open_session(tmp_path, guard: Guard, backend=None, audit=None, estop=None):
         AutomationSessionRegistry().open(
             principal="jarvis",
             principal_kind="human",
-            backend=backend or FakeAutomationBackend(),
+            backend=backend or FakeComputerBackend(),
             guard=guard,
             broker=SqliteConfirmationBroker(str(tmp_path / "tickets.db")),
             audit=audit or AutomationAudit(store=store),
@@ -258,7 +258,7 @@ def test_session_denies_action_not_in_rules(tmp_path):
 
 
 # ---------------------------------------------------------------- B 回滚
-class _IrreversibleClickBackend(FakeAutomationBackend):
+class _IrreversibleClickBackend(FakeComputerBackend):
     """模拟"策略声明某动作不可逆"的后端。"""
 
     def capability(self, request: ActionRequest) -> ActionCapability:
@@ -269,7 +269,7 @@ class _IrreversibleClickBackend(FakeAutomationBackend):
         )
 
 
-class _FailingRollbackBackend(FakeAutomationBackend):
+class _FailingRollbackBackend(FakeComputerBackend):
     def rollback(self, *, request: ActionRequest, result: ActionResult) -> ActionResult:
         return ActionResult(
             status="failed",
@@ -279,13 +279,13 @@ class _FailingRollbackBackend(FakeAutomationBackend):
         )
 
 
-class _ExplodingRollbackBackend(FakeAutomationBackend):
+class _ExplodingRollbackBackend(FakeComputerBackend):
     def rollback(self, *, request: ActionRequest, result: ActionResult) -> ActionResult:
         raise RuntimeError("rollback crashed")
 
 
 def test_capability_marks_known_actions_reversible_and_unknown_irreversible():
-    backend = FakeAutomationBackend()
+    backend = FakeComputerBackend()
     click = backend.capability(_request("click"))
     assert click.reversible is True
     assert click.to_dict()["reversibility"] == "reversible"
@@ -338,7 +338,7 @@ def test_rollback_restores_snapshot_and_is_audited(tmp_path):
     session, store = _open_session(
         tmp_path,
         Guard(allowlist=("notepad", "calculator")),
-        backend=FakeAutomationBackend(initial_focus="notepad"),
+        backend=FakeComputerBackend(initial_focus="notepad"),
     )
     plan = session.plan("focus", target_ref="calculator", params={"app": "calculator"})
     ticket = session.request_confirmation(plan)
@@ -467,7 +467,7 @@ def _run_two_step_session(tmp_path, *, backend=None):
     session, store = _open_session(
         tmp_path,
         Guard(allowlist=("notepad", "calculator")),
-        backend=backend or FakeAutomationBackend(initial_focus="notepad"),
+        backend=backend or FakeComputerBackend(initial_focus="notepad"),
     )
     first = session.plan(
         "focus",

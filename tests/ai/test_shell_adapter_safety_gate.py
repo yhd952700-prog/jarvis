@@ -1,4 +1,4 @@
-"""Shell safety gate tests — fail-closed policy for the ShellAdapter.
+"""Shell safety gate tests — fail-closed policy for shell routing.
 
 These tests are SAFE: they never execute destructive commands (no `rm`/`rm -rf`)
 and never perform network egress. Where a real command is run it is a benign
@@ -7,7 +7,9 @@ and never perform network egress. Where a real command is run it is a benign
 
 import pytest
 
-from src.ai.world_interface import ShellAdapter, WorldRequest
+from src.ai.host_command.local_executor import local_environment_executor
+from src.ai.host_command.models import HostCommandRequest
+from src.ai.world_interface import WorldRequest
 from src.ai.world_interface_shell_gate import (
     build_shell_world_request,
     make_world_interface_with_shell,
@@ -113,22 +115,16 @@ def test_shell_true_with_token_and_armed_authorize_is_logged_and_escalated(
 # (c) default shlex path treats injection as literal; empty raises; no exec
 # --------------------------------------------------------------------------- #
 def test_shlex_path_raises_on_empty_command():
-    adapter = ShellAdapter()
     with pytest.raises(ValueError):
-        adapter.execute(
-            WorldRequest(adapter="shell", action="run", params={"command": ""})
-        )
+        local_environment_executor(HostCommandRequest(
+            command="", actor="human", space_id="space-test"))
 
 
-def test_shlex_path_treats_semicolon_as_literal_not_executed():
-    # Real shell would chain and run `echo B`; shlex must NOT. Safe `echo` probe.
-    adapter = ShellAdapter()
-    out = adapter.execute(
-        WorldRequest(
-            adapter="shell", action="run",
-            params={"command": "echo A; echo B", "shell": False},
-        )
-    )
+def test_shlex_path_treats_semicolon_as_literal_not_executed(tmp_path):
+    # Real shell would chain and run `echo B`; argv must NOT. Safe `echo` probe.
+    out = local_environment_executor(HostCommandRequest(
+        command="echo A; echo B", actor="human", use_shell=False,
+        space_id="space-test", cwd=str(tmp_path)))
     # Single command executed; the `; echo B` is a literal argument, not a chain.
     assert out["returncode"] == 0
     assert "A; echo B" in out["stdout"]

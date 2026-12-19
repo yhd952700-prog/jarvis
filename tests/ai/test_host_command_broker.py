@@ -124,7 +124,7 @@ def test_simulation_mode_does_not_execute():
     assert len(exec_fn.calls) == 0
 
 
-def test_no_executor_errors():
+def test_default_executor_missing_space_fails_closed():
     import os
 
     os.environ[ENV_VAR] = "true"
@@ -132,9 +132,11 @@ def test_no_executor_errors():
     broker = build_test_broker(
         enabled=True, capabilities=(_git_cap(),), executor=None, event_sink=_NOOP_SINK
     )
+    # 默认 executor 是 LocalEnvironment 唯一面；缺 space_id fail-closed，
+    # 不再是旧的 no-executor 空转。
     dec = broker.submit(HostCommandRequest(command="git status"))
     assert dec.outcome is DecisionOutcome.ERROR
-    assert "no executor" in dec.reason
+    assert "space_required" in dec.reason
 
 
 def test_sandbox_propagated_to_decision():

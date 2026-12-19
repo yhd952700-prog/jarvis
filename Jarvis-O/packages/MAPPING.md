@@ -22,7 +22,7 @@
 | memory | IMPLEMENTED（facade） | src.kernels.memory | — |
 | network | IMPLEMENTED（facade） | src.kernels.network, src.ai.network_gateway | — |
 | observability | IMPLEMENTED（facade） | src.observability, src.observability.metrics, src.observability.tracing | — |
-| orchestration | IMPLEMENTED（facade） | src.ai.lcore | — |
+| orchestration | IMPLEMENTED（facade） | src.ai.orchestration | — |
 | organization | IMPLEMENTED（facade） | src.ai.organization, src.ai.employee | — |
 | perception | IMPLEMENTED（facade） | src.ai.perception | — |
 | planning | IMPLEMENTED（facade） | src.kernels.execution, src.ai.goal_task_graph | — |

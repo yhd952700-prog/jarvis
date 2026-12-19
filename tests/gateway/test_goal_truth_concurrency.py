@@ -17,7 +17,6 @@ import types
 import pytest
 from fastapi.testclient import TestClient
 
-from src.gateway import ai_management
 from src.gateway.ai_management import AIStateManager, GoalPersistError
 from src.gateway.main import get_app
 
@@ -273,11 +272,8 @@ def test_p1_11_runtime_lazy_init_is_single(manager, monkeypatch):
 
     monkeypatch.setattr("src.ai.agent_runtime.AgentRuntime", SlowRuntime)
     monkeypatch.setattr(
-        "src.ai.lcore.LCore",
-        lambda *a, **k: types.SimpleNamespace(
-            capability_executor=lambda: None,
-            executable_capabilities=lambda: [],
-        ),
+        "src.ai.tools_local.build_local_tool_registry",
+        lambda *a, **k: types.SimpleNamespace(_tools={}, _status={}),
     )
     monkeypatch.setattr(
         manager,

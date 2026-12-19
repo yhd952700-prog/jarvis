@@ -24,7 +24,6 @@ from src.ai.world_interface import (
     WorldInterface,
     WorldRequest,
     FilesystemAdapter,
-    ShellAdapter,
 )
 from src.ai.host_command.enablement import reload as _hc_reload
 
@@ -144,7 +143,7 @@ def test_autonomous_shell_without_gate_is_denied(tmp_path, monkeypatch):
     _disarm_gate(monkeypatch)
     # A permissive policy is injected, but the global gate is OFF => must deny.
     wi = WorldInterface(
-        actor="autonomous", adapters=[ShellAdapter()],
+        actor="autonomous", adapters=[],
         authorize=lambda r: True,
     )
     res = wi.execute(WorldRequest(
@@ -161,12 +160,13 @@ def test_autonomous_shell_without_gate_is_denied(tmp_path, monkeypatch):
 def test_shell_with_gate_armed_and_policy_allows(tmp_path, monkeypatch):
     _arm_gate(monkeypatch)
     wi = WorldInterface(
-        actor="autonomous", adapters=[ShellAdapter()],
+        actor="autonomous", adapters=[],
         authorize=lambda r: True,
     )
     res = wi.execute(WorldRequest(
         adapter="shell", action="run",
-        params={"command": f'"{_python()}" -c "print(\'ALLOWED\')"'},
+        params={"command": f'"{_python()}" -c "print(\'ALLOWED\')"',
+                "space_id": "space-test", "cwd": str(tmp_path)},
     ))
     assert res.success is True
     assert "ALLOWED" in (res.output or {}).get("stdout", "")
@@ -194,7 +194,7 @@ def test_denial_comes_from_policy_gate_not_fence(tmp_path, monkeypatch):
     # shell with gate off is denied by the broker enablement gate, again with the
     # fence disarmed.
     wi_sh = WorldInterface(
-        actor="autonomous", adapters=[ShellAdapter()], authorize=lambda r: True,
+        actor="autonomous", adapters=[], authorize=lambda r: True,
     )
     res_sh = wi_sh.execute(WorldRequest(
         adapter="shell", action="run",

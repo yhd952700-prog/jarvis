@@ -1,0 +1,112 @@
+"""Vault secret_provider 真接线（Computer Terminal 唯一权威的凭证面）。
+
+形态借 Hermes terminal 的 secret 注入面（MIT，Nous Research，登记见
+src/integrations/hermes/SBOM-hermes.json 的 terminal 组件）：命令只
+声明变量名（secret_names），值在执行瞬间从 vault 取、只进子进程
+env、输出擦除，绝不落审批单/历史/日志/sidecar。
+
+引用语义：secret_name 引用 vault 的 env 型条目（fields.name ==
+secret_name，注入 fields.value）。解析走既有 credential 审批链
+（src/ai/vault_runtime claim/finalize/complete，绑条目+Space+员工），
+审批门不变：未批建/复用审批并拒绝执行（不烧 terminal 批准，调用方
+在批准后凭同一 terminal approval_id 重试）；跨 Space 条目、锁定、
+条目不存在、重名歧义一律 fail-closed。明文只存在于 lease.env 内存，
+lease.close() 在执行返回后 complete claim（finalize 后 at-most-once）。
+"""
+from __future__ import annotations
+
+import logging
+from typing import Dict, List
+
+logger = logging.getLogger(__name__)
+
+
+class VaultSecretBlockedError(PermissionError):
+    """Vault 闸拒绝：code 在消息首段，绝不含明文。"""
+
+
+class VaultSecretLease:
+    """已 finalize 的 vault 注入租约：env 只进子进程，close 收口 claim。"""
+
+    def __init__(self, env: Dict[str, str], claim_ids: List[str],
+                 agent_id: str) -> None:
+        self.env = dict(env)
+        self._claim_ids = list(claim_ids)
+        self._agent_id = agent_id
+        self._closed = False
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        self.env = {}
+        if self._claim_ids:
+            from src.ai.vault_runtime import complete_vault_claims
+
+            complete_vault_claims(self._claim_ids, agent_id=self._agent_id)
+            self._claim_ids = []
+
+    def __enter__(self) -> "VaultSecretLease":
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()
+
+
+def vault_secret_provider(space_id: str, names: List[str], *,
+                          bot_key: str = "") -> VaultSecretLease:
+    """secret_provider(space_id, names, bot_key=...) -> VaultSecretLease。
+
+    bot_key 即 vault 审批绑定的员工身份（agent_id）；缺身份拒绝。
+    """
+    agent_id = str(bot_key or "").strip()
+    space_id = str(space_id or "").strip()
+    wanted = [str(n).strip() for n in (names or ()) if str(n).strip()]
+    if not wanted:
+        return VaultSecretLease({}, [], agent_id)
+    if not agent_id:
+        raise VaultSecretBlockedError(
+            "vault_agent_required: secret injection needs bot identity "
+            "bound to the credential approval; command not executed")
+    if not space_id:
+        raise VaultSecretBlockedError(
+            "space_required: secret injection needs space_id; "
+            "command not executed")
+
+    from src.ai.vault_runtime import (
+        finalize_vault_execution, inject_vault_refs_claimed,
+        release_vault_claims)
+    from src.gateway import vault as vault_mod
+
+    try:
+        entry_ids = vault_mod.find_env_entry_ids(wanted, space_id=space_id)
+    except PermissionError as exc:
+        raise VaultSecretBlockedError(str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001 - 解析故障 fail-closed，不回明文
+        logger.warning("vault env lookup failed agent=%s: %s",
+                       agent_id, type(exc).__name__)
+        raise VaultSecretBlockedError(
+            "vault_unavailable: env secret lookup failed; "
+            "command not executed") from exc
+
+    refs = [{"entry_id": entry_ids[name], "field": "value",
+             "inject_as": name} for name in wanted]
+    exec_args, _secrets, error, claim_ids = inject_vault_refs_claimed(
+        {}, refs, agent_id=agent_id, space_id=space_id,
+        tool_name="bot_terminal")
+    if error is not None:
+        code = str(error.get("code") or (
+            "vault_use_not_approved"
+            if error.get("status") == "awaiting_approval"
+            else "vault_unavailable"))
+        raise VaultSecretBlockedError(
+            f"{code}: vault secret injection not approved/available; "
+            "command not executed")
+    finalize_error = finalize_vault_execution(
+        claim_ids, agent_id=agent_id, space_id=space_id)
+    if finalize_error is not None:
+        code = str(finalize_error.get("code") or "vault_unavailable")
+        raise VaultSecretBlockedError(
+            f"{code}: vault approval finalize failed; command not executed")
+    env = {name: str(exec_args[name]) for name in wanted}
+    return VaultSecretLease(env, claim_ids, agent_id)

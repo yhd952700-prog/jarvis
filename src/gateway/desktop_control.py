@@ -64,6 +64,8 @@ class TerminalCommandRequest(BaseModel):
     approval_id: str = Field(default="", max_length=100)
     # 服务层钳制到 [1,30]s；这里只挡荒谬值，钳制结果回显给调用方
     timeout_seconds: Optional[float] = Field(default=None, ge=0.1, le=86400)
+    # 只记变量名（vault env 条目引用）；值执行瞬间注入，绝不经 HTTP 回显
+    secret_names: list = Field(default_factory=list, max_length=8)
 
 
 def _http(status: int, code: str, message: str) -> HTTPException:
@@ -448,7 +450,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
             return _term().run_command(
                 bot_key=bot_key, session_id=session_id, command=payload.command,
                 approval_id=payload.approval_id,
-                timeout_seconds=payload.timeout_seconds)
+                timeout_seconds=payload.timeout_seconds,
+                secret_names=[str(n)[:64] for n in payload.secret_names])
         except Exception as exc:  # noqa: BLE001
             raise _map_terminal_error(exc)
 

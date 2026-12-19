@@ -152,3 +152,10 @@ section 4(d) so it travels with any future redistribution.
   Prisma/provider orchestration injected or persisted by the Python
   ComputerLeaseRegistry (single state truth, sidecar stateless).
   LICENSE.txt / NOTICE.txt unchanged verbatim copies.
+
+## Backend five-fusion batch 4: sidecar convergence (2026-12-19)
+- The shard-E stdio sidecar above was converged into the single
+  dual-engine sidecar: Rakazo cores now at sidecar/src/computer-lease.ts,
+  computer-recovery.ts, computer-idle.ts (HMAC loopback IPC,
+  src.dual_engine.supervisor); src/computer/sidecar and
+  sidecar_client.py deleted with their duplicate copies.

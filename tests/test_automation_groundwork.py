@@ -12,7 +12,7 @@ from typing import List
 import pytest
 
 from src.automation.audit import AutomationAudit, AutomationAuditError
-from src.automation.backends.fake import FakeAutomationBackend
+from src.computer.backends.fake import FakeComputerBackend
 from src.automation.confirm import SqliteConfirmationBroker
 from src.automation.contracts import (
     ActionRequest,
@@ -53,7 +53,7 @@ def _open_session(
     return (registry or AutomationSessionRegistry()).open(
         principal=principal,
         principal_kind=principal_kind,
-        backend=FakeAutomationBackend(),
+        backend=FakeComputerBackend(),
         guard=guard or Guard(allowlist=allowlist),
         broker=broker,
         audit=audit,
@@ -91,7 +91,7 @@ def test_each_gate_closed_keeps_tools_empty(env):
 
 def test_native_backend_is_supported_since_046():
     """0.4.6 起 native（Windows 真后端）已接入，不再是关闭的闸：
-    ENABLED=1 + BACKEND=native 应给出工具（与 fake 同口径）。"""
+    ENABLED=1 + BACKEND=native 应给出工具（fake 仅测试注入，env 不放行）。"""
     gate = AutomationGate(
         env={"JARVIS_AUTOMATION_ENABLED": "1", "JARVIS_AUTOMATION_BACKEND": "native"},
         space_desktop_checker=lambda space: space == "space-test",
@@ -103,7 +103,7 @@ def test_native_backend_is_supported_since_046():
 
 def test_service_identity_keeps_tools_empty():
     gate = AutomationGate(
-        env={"JARVIS_AUTOMATION_ENABLED": "1", "JARVIS_AUTOMATION_BACKEND": "fake"}
+        env={"JARVIS_AUTOMATION_ENABLED": "1", "JARVIS_AUTOMATION_BACKEND": "native"}
     )
     tools = build_automation_tools("svc", metadata={"kind": "service"}, gate=gate)
     assert tools == []
@@ -111,7 +111,7 @@ def test_service_identity_keeps_tools_empty():
 
 def test_all_gates_open_registers_only_control_tools(tmp_path):
     gate = AutomationGate(
-        env={"JARVIS_AUTOMATION_ENABLED": "1", "JARVIS_AUTOMATION_BACKEND": "fake"},
+        env={"JARVIS_AUTOMATION_ENABLED": "1", "JARVIS_AUTOMATION_BACKEND": "native"},
         space_desktop_checker=lambda space: space == "space-test",
     )
     tools = build_automation_tools(

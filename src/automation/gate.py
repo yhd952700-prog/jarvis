@@ -19,8 +19,9 @@ ASSEMBLY_ENV = "JARVIS_AUTOMATION_ENABLED"
 BACKEND_ENV = "JARVIS_AUTOMATION_BACKEND"
 BACKEND_KIND_ENV = "JARVIS_AUTOMATION_BACKEND_KIND"
 
-#: 本轮允许 fake 与 native（Windows 真后端，0.4.6 接入；browser / android 下一轮）。
-SUPPORTED_BACKENDS: Tuple[str, ...] = (BackendKind.FAKE.value, BackendKind.NATIVE.value,)
+#: 生产只允许 native 真后端；fake 仅测试注入（env 写 fake 闸门关闭，
+#: 不冒充真机）。browser / android 未实现不放行。
+SUPPORTED_BACKENDS: Tuple[str, ...] = (BackendKind.NATIVE.value,)
 
 _TRUTHY = frozenset({"1", "true", "yes", "on"})
 
@@ -62,7 +63,7 @@ class AutomationGate:
 
     Args:
         env: 可注入的环境映射（测试用）；None 时读真实进程环境。
-        backend_kinds: 允许的后端名；默认只有 ``fake``。
+        backend_kinds: 允许的后端名；默认只有 ``native``。
         principal_kind_resolver: 主体类型解析器；默认查身份内核，查不到即
             ``unknown``（因此主体闸关闭）。
         space_desktop_checker: ``(space_id) -> bool`` 逐 Space 本机桌面

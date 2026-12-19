@@ -3,12 +3,12 @@
 Browser-backend shadow tests live in test_playwright_browser_backend.py
 (replace-audit B #11: hand-rolled CDP client deleted, Playwright only).
 """
-import sys, threading, pytest
+import sys, pytest
 from src.ai.desktop_control.controller import DesktopController
-from src.ai.desktop_control.fake_backend import FakeBrowserBackend, FakeDesktopBackend
+from src.computer.backends.fake import FakeComputerBackend
 from src.ai.desktop_control.models import (BlockedError, DesktopPausedError, LockBusyError,
                                        VerificationFailedError, RECORD_KINDS)
-from src.ai.desktop_control import windows_backend
+from src.computer.backends.windows import WindowsComputerBackend
 
 PAGES = {"https://example.test/": {"title": "Home", "text": "welcome",
          "elements": {"#go": {}, "#q": {}}},
@@ -16,7 +16,7 @@ PAGES = {"https://example.test/": {"title": "Home", "text": "welcome",
 
 def make(**kw):
     kw.setdefault("approver", lambda k, p: True)
-    return DesktopController(FakeDesktopBackend(), FakeBrowserBackend(PAGES), **kw)
+    return DesktopController(FakeComputerBackend(), FakeComputerBackend(pages=PAGES), **kw)
 
 def test_serial_lock_refuses_second_task():
     c = make()
@@ -34,8 +34,8 @@ def test_pause_blocks_and_never_auto_resumes():
     c.resume(); assert c.mouse_move(5, 5).verified
 
 def test_verify_step_cursor_mismatch_stops_and_pauses():
-    d = FakeDesktopBackend(); d.fail_move = True
-    c = DesktopController(d, FakeBrowserBackend(PAGES), approver=lambda k, p: True)
+    d = FakeComputerBackend(); d.fail_move = True
+    c = DesktopController(d, FakeComputerBackend(pages=PAGES), approver=lambda k, p: True)
     with pytest.raises(VerificationFailedError): c.mouse_move(10, 10)
     assert c.paused  # fail-closed stop
 
@@ -51,10 +51,10 @@ def test_audit_records_actions_and_verification():
     assert len(c.audit) == 3 and all(a.ok and a.verified for a in c.audit)
 
 def test_approval_denied_blocks_and_audits():
-    c = DesktopController(FakeDesktopBackend(), FakeBrowserBackend(PAGES), approver=lambda k, p: False)
+    c = DesktopController(FakeComputerBackend(), FakeComputerBackend(pages=PAGES), approver=lambda k, p: False)
     with pytest.raises(BlockedError): c.browser_navigate("https://example.test/")
     assert c.audit and c.audit[-1].error == "approval_denied"
-    c2 = DesktopController(FakeDesktopBackend(), FakeBrowserBackend(PAGES))  # no approver -> deny by default
+    c2 = DesktopController(FakeComputerBackend(), FakeComputerBackend(pages=PAGES))  # no approver -> deny by default
     with pytest.raises(BlockedError): c2.mouse_click(1, 1)
 
 def test_captcha_stops_no_bypass():
@@ -73,7 +73,7 @@ def test_screenshot_hash():
     assert a.detail["sha256"] != b.detail["sha256"] and a.detail["bytes"] > 0
 
 def test_windows_backend_importable_and_guarded_on_linux():
-    wb = windows_backend.WindowsDesktopBackend()
+    wb = WindowsComputerBackend()
     if sys.platform != "win32":
         with pytest.raises(RuntimeError): wb.mouse_move(1, 1)
         with pytest.raises(RuntimeError): wb.screenshot()

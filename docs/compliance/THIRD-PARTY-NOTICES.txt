@@ -394,11 +394,11 @@ CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 36 个移植模块
   packages/core/src/account/organization-domains.ts）、
   message_pages.py（聊天历史分页）、computer_status.py（Bot 电脑
   状态）、src/computer/lease.py（ComputerLease 唯一登记 SQLite
-  状态真相，本机桌面逐 Space 默认关）、src/computer/sidecar/
-  （双引擎 Node sidecar：Rakazo lifecycle/recovery/idle/wake/
-  replacement/execution-lease TS 真移植运行，转移唯一权威；
-  Python 转移表已删，sidecar 不可用 fail-closed；监督器
-  src/computer/sidecar_client.py）。
+  状态真相，本机桌面逐 Space 默认关）、sidecar/（唯一双引擎
+  Node sidecar：Rakazo lease/recovery/idle-wake TS 真移植运行，
+  转移唯一权威；Python 转移表已删，sidecar 不可用 fail-closed；
+  唯一监督器 src/dual_engine/supervisor.py，HMAC loopback IPC；
+  第二 stdio sidecar 已删并收敛）。
 - 接线状态：message_pages 已接 GET /v1/chat/history 分页，
   computer_status 已接 GET /v1/desktop-control/bots/{id}/computer
   状态（默认生效）；email_typo 与 organization_domains 已接公司成员邮箱/
@@ -433,9 +433,9 @@ CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 36 个移植模块
   src/gateway/events.py，上游 server/host/event-stream-cursor.ts、
   server/sse-fanout.ts、server/harness/bus.ts、
   server/routes/event-feed.ts；后端五家分片 B，默认生效）、
-  src/computer/sidecar/src/openmausbot/（双引擎 Node sidecar 审批面：
-  computer-asks/permission-command/safety-floor TS 真移植运行；
-  enterprise/ 与 license-* 未读未移植）。
+  sidecar/src/approval/（唯一双引擎 Node sidecar 审批面：
+  computer-asks/safety-floor TS 真移植运行，permission-command
+  唯一副本 sidecar/src/security/；enterprise/ 与 license-* 未读未移植）。
 - 接线状态：activity 已接工作台 Bot 活动注入，Event Bus 流核心
   已接 /v1/events/stream SSE 与前端 eventStream 消费（默认生效，
   Space 绑定 fail-closed）；creation_draft 已接工作台 Bot 创建草稿/确认/丢弃

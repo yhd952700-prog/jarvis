@@ -257,11 +257,13 @@
       "feature_flag": "none (always on; terminal execution itself flag-gated default off)",
       "dependencies_introduced": [],
       "vendored_or_third_party": [],
-      "modifications": "Local-environment face adapted (upstream local.py/environment.py couple to hermes_cli/gateway/psutil/pty; not copied wholesale): argv-only execution, per-Space cwd confinement, secret-stripped child env, vault-injected values scrubbed from output, timeout kills process group, output cap + text_sanitize. Cloud/docker/ssh backends not ported/enabled.",
+      "modifications": "Local-environment face adapted (upstream local.py/environment.py couple to hermes_cli/gateway/psutil/pty; not copied wholesale): argv-only execution, per-Space cwd confinement, secret-stripped child env, vault-injected values scrubbed from output, timeout kills process group, output cap + text_sanitize. Cloud/docker/ssh backends not ported/enabled. Batch4 shard B: broker/owner-shell cut over to this face (use_shell via shell binary argv, missing space fail-closed); config timeout/output caps now honoured.",
       "wired_into": [
-        "src/computer/terminal/service.py"
+        "src/computer/terminal/service.py",
+        "src/ai/host_command/local_executor.py",
+        "src/gateway/automation.py"
       ],
-      "wiring_status": "wired: bot terminal execution backend (flag default off, per-command approval)",
+      "wiring_status": "wired: sole host/shell execution face (bot terminal + host_command broker default executor + owner shell; old dual faces deleted backend-five batch4 shard B); per-command approval gates unchanged",
       "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
       "notice_file": null,
       "port_type": "adapted port (see modifications)"
@@ -278,7 +280,7 @@
       "feature_flag": "none (always on; terminal execution itself flag-gated default off)",
       "dependencies_introduced": [],
       "vendored_or_third_party": [],
-      "modifications": "Per-bot terminal session service succeeding deleted src/ai/desktop_control/terminal.py: Space-bound sessions (missing/cross Space fail-closed), per-command workflow approval with command+space+secret-names hash binding, hardline never creates approval, vault secret names only in approval, values injected at execution instant.",
+      "modifications": "Per-bot terminal session service succeeding deleted src/ai/desktop_control/terminal.py: Space-bound sessions (missing/cross Space fail-closed), per-command workflow approval with command+space+secret-names hash binding, hardline never creates approval, vault secret names only in approval, values injected at execution instant. Batch4 shard B: vault secret_provider wired in production default (vault_provider.py, env-entry name references + credential approval claim/finalize/complete; unapproved builds request, terminal approval not burned).",
       "wired_into": [
         "src/gateway/desktop_control.py"
       ],
@@ -300,7 +302,7 @@
       "feature_flag": "none (always on; terminal execution itself flag-gated default off)",
       "dependencies_introduced": [],
       "vendored_or_third_party": [],
-      "modifications": "Child-env secret scrub + passthrough registry adapted (secret-looking names can never passthrough); vault short-lived injection + output value scrubbing. No secret values persisted or logged.",
+      "modifications": "Child-env secret scrub + passthrough registry adapted (secret-looking names can never passthrough); vault short-lived injection + output value scrubbing. No secret values persisted or logged. Batch4 shard B: vault_provider lease injects at execution instant, values scrubbed from output, never logged/persisted/sidecar.",
       "wired_into": [
         "src/computer/terminal/local.py"
       ],
