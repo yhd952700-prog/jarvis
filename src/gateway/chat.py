@@ -2654,6 +2654,9 @@ def read_history(
     principal: Optional[str] = None,
     limit: Optional[int] = None,
     offset: int = 0,
+    page_size: Optional[int] = None,
+    before: Optional[int] = None,
+    around_seq: Optional[int] = None,
 ) -> Dict[str, object]:
     """从持久化 store 读取某会话的历史（按主体+会话复合隔离）。
 
@@ -2671,6 +2674,32 @@ def read_history(
     # 历史路径登记 ChatSession 实体（老会话首次读历史即补实体；
     # 已归档会话登记不取消归档，见 store 口径）。
     _register_chat_session(session_id, principal)
+    if page_size is not None or before is not None or around_seq is not None:
+        # Rakazo message-pages core (upstream ThreadMessagePage);
+        # legacy history/total/has_more derive from the same page.
+        bot_id = (session_id[len("workbench-"):]
+                  if session_id.startswith("workbench-") else None)
+        page = get_conversation_store().load_message_page(
+            history_principal, session_id,
+            page_size=page_size or 50, before=before,
+            around_seq=around_seq, bot_id=bot_id)
+        return {
+            "session_id": session_id,
+            "title": session_title(session_id, principal),
+            "threadId": page["threadId"],
+            "messages": page["messages"],
+            "olderCursor": page["olderCursor"],
+            **({"coveredThroughSeq": page["coveredThroughSeq"]}
+               if "coveredThroughSeq" in page else {}),
+            "history": page["history"],
+            "count": len(page["history"]),
+            "total": page["total"],
+            "has_more": page["has_more"],
+            "limit": page_size,
+            "offset": offset,
+            "user_id": principal,
+            "profile_principal": profile_principal,
+        }
     page = get_conversation_store().load_page(
         history_principal, limit=limit, offset=offset
     )
@@ -2696,6 +2725,13 @@ def chat_history(
         description="本页消息数（从最近一条往前）；省略=全量（旧客户端兼容）",
     ),
     offset: int = Query(0, ge=0, description="从最近一条往前跳过多少条消息"),
+    page_size: Optional[int] = Query(
+        None, ge=1, le=200,
+        description="Rakazo message-pages 页大小；给了走上游游标分页"),
+    before: Optional[int] = Query(
+        None, ge=0, description="上游 olderCursor：只取 seq 更早的消息"),
+    around_seq: Optional[int] = Query(
+        None, ge=0, description="上游 around：以该 seq 为中心半窗"),
     space_id: Optional[str] = Query(default=None, max_length=128, description="realfix2-B：会话须属该 Space，否则中性 404"),
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, object]:
@@ -2717,12 +2753,14 @@ def chat_history(
         if row is None or row.get("space_id") != space_id:
             raise _neutral_not_found()
     if owner is None:
-        if context.standalone or limit is not None:
+        if context.standalone or limit is not None or page_size is not None:
             return _empty_history_payload(
                 session_id, context.principal, limit, offset
             )
         raise _neutral_not_found()
-    return read_history(session_id, owner, limit=limit, offset=offset)
+    return read_history(session_id, owner, limit=limit, offset=offset,
+                        page_size=page_size, before=before,
+                        around_seq=around_seq)
 
 
 def _search_in_scope(

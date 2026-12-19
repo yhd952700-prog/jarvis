@@ -1674,3 +1674,13 @@ Nous Research, used under the MIT License:
   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
   SOFTWARE.
 ````
+
+## Core fusion batch 2 shard A (2026-12-19)
+- rakazo/message_pages.py + rakazo/computer_status.py: code-level
+  rewrites of Rakazo thread-message-pages.ts / computer-status.ts
+  @ 1cf4ae3 (Apache-2.0), upstream format, wired default-on.
+- openmausbot/activity.py: code-level rewrite of OpenMausBot
+  activity.ts (phone-protocol + server label derivation) @ a6a2b8b
+  (Apache-2.0), enterprise/ never read, wired default-on.
+- Hermes curated-memory authorised write API + UI; layout_ratios
+  frontend consumption. No new dependencies.

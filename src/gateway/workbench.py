@@ -256,6 +256,19 @@ class BotMemoryWriteRequest(BaseModel):
     text: str = Field(min_length=1, max_length=8000)
 
 
+class CuratedMemoryWriteRequest(BaseModel):
+    content: str = Field(min_length=1, max_length=4000)
+
+
+class CuratedMemoryPatchRequest(BaseModel):
+    old_text: str = Field(min_length=1, max_length=4000)
+    content: str = Field(min_length=1, max_length=4000)
+
+
+class CuratedMemoryRemoveRequest(BaseModel):
+    old_text: str = Field(min_length=1, max_length=4000)
+
+
 class GroupCreateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=64)
 
@@ -753,12 +766,18 @@ def list_bots(
         # 等 SSE 到达才纠正。无事件存量员工仍 offline（诚实态）。
         try:
             from ..avatar_state_adapters import get_avatar_engine
+            from ..integrations.openmausbot.activity import (
+                employee_activity)
 
             snap = get_avatar_engine().snapshot(str(bot["id"]))
-            bot["status"] = (
-                snap.state.value if snap.last_event_id else "offline")
+            # OpenMaus activity core: status and activity derive from
+            # the same real-event snapshot (single authority).
+            bot["activity"] = employee_activity(str(bot["id"]), snap)
+            bot["status"] = bot["activity"]["state"]
         except Exception:  # noqa: BLE001 - 状态读失败不拖垮列表
             bot["status"] = "offline"
+            bot["activity"] = {"botId": str(bot["id"]),
+                               "state": "offline", "rows": []}
     # ① Bot 列表即导航：每行带最后一条消息预览（Grok 左栏的 snippet）。
     # 预览是"调用者本人与该 Bot 的最后一条消息"，会话键与聊天口径一致
     # （jarvis-{principal}-workbench-{bot_id}，含旧键回落）；历史库读
@@ -1635,6 +1654,139 @@ def bot_budget_status(
     from .config_consumption import check_budget_alert
 
     return check_budget_alert(str(bot["owner"]), bot)
+
+
+@router.get("/bots/{bot_id}/activity")
+def bot_activity(
+    bot_id: str,
+    space_id: Optional[str] = Query(default=None, max_length=128),
+    context: AccountContext = Depends(require_account_principal),
+) -> Dict[str, Any]:
+    """OpenMaus activity rows for one employee (real events only).
+
+    Space layer: the bot must be visible in the given Space context
+    (404 otherwise); rows come from the transplanted activity core.
+    """
+    bot = _visible_bot_or_404(context, bot_id, space_id)
+    from ..avatar_state_adapters import get_avatar_engine
+    from ..integrations.openmausbot.activity import employee_activity
+
+    snap = get_avatar_engine().snapshot(str(bot["id"]))
+    return employee_activity(str(bot["id"]), snap)
+
+
+def _curated_space_or_422(bot: Dict[str, Any]) -> str:
+    space = str(bot.get("space_id") or "").strip()
+    if not space:
+        raise HTTPException(status_code=422, detail={
+            "code": "curated_memory_space_required",
+            "message": "该员工未归属 Space，精选记忆 fail-closed 不写入"})
+    return space
+
+
+def _curated_view(bot_id: str, space: str, entries) -> Dict[str, Any]:
+    from ..integrations.hermes.bounded_memory import DEFAULT_CHAR_LIMITS
+
+    used = len("\n§\n".join(entries)) if entries else 0
+    return {"bot_id": bot_id, "space_id": space, "scope": "agent",
+            "entries": list(entries), "count": len(entries),
+            "used_chars": used,
+            "char_limit": DEFAULT_CHAR_LIMITS["agent"]}
+
+
+@router.get("/bots/{bot_id}/curated-memory")
+def get_curated_memory(
+    bot_id: str,
+    space_id: Optional[str] = Query(default=None, max_length=128),
+    context: AccountContext = Depends(require_account_principal),
+) -> Dict[str, Any]:
+    """Hermes curated memory (agent scope) for one employee."""
+    bot = _visible_bot_or_404(context, bot_id, space_id)
+    space = _curated_space_or_422(bot)
+    from ..integrations.hermes.bounded_memory import (
+        MemoryScope, curated_entries)
+    from ..kernels.memory import get_memory_kernel
+
+    entries = curated_entries(get_memory_kernel(), space_id=space,
+                              scope=MemoryScope.AGENT,
+                              employee_id=bot_id)
+    return _curated_view(bot_id, space, entries)
+
+
+@router.post("/bots/{bot_id}/curated-memory", status_code=201)
+def add_curated_memory(
+    bot_id: str,
+    body: CuratedMemoryWriteRequest,
+    space_id: Optional[str] = Query(default=None, max_length=128),
+    context: AccountContext = Depends(require_write_account_principal),
+) -> Dict[str, Any]:
+    """Authorised curated write: scan/bound/duplicate all reject."""
+    bot = _visible_bot_or_404(context, bot_id, space_id)
+    space = _curated_space_or_422(bot)
+    from ..integrations.hermes.bounded_memory import (
+        HermesMemoryDisabled, MemoryScope, curated_add)
+    from ..kernels.memory import get_memory_kernel
+
+    try:
+        entries = curated_add(get_memory_kernel(), space_id=space,
+                              scope=MemoryScope.AGENT, employee_id=bot_id,
+                              content=body.content)
+    except HermesMemoryDisabled as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return _curated_view(bot_id, space, entries)
+
+
+@router.patch("/bots/{bot_id}/curated-memory")
+def patch_curated_memory(
+    bot_id: str,
+    body: CuratedMemoryPatchRequest,
+    space_id: Optional[str] = Query(default=None, max_length=128),
+    context: AccountContext = Depends(require_write_account_principal),
+) -> Dict[str, Any]:
+    bot = _visible_bot_or_404(context, bot_id, space_id)
+    space = _curated_space_or_422(bot)
+    from ..integrations.hermes.bounded_memory import (
+        HermesMemoryDisabled, MemoryScope, curated_patch)
+    from ..kernels.memory import get_memory_kernel
+
+    try:
+        entries = curated_patch(get_memory_kernel(), space_id=space,
+                                scope=MemoryScope.AGENT,
+                                employee_id=bot_id,
+                                old_text=body.old_text,
+                                content=body.content)
+    except HermesMemoryDisabled as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return _curated_view(bot_id, space, entries)
+
+
+@router.delete("/bots/{bot_id}/curated-memory")
+def remove_curated_memory(
+    bot_id: str,
+    body: CuratedMemoryRemoveRequest,
+    space_id: Optional[str] = Query(default=None, max_length=128),
+    context: AccountContext = Depends(require_write_account_principal),
+) -> Dict[str, Any]:
+    bot = _visible_bot_or_404(context, bot_id, space_id)
+    space = _curated_space_or_422(bot)
+    from ..integrations.hermes.bounded_memory import (
+        HermesMemoryDisabled, MemoryScope, curated_remove)
+    from ..kernels.memory import get_memory_kernel
+
+    try:
+        entries = curated_remove(get_memory_kernel(), space_id=space,
+                                 scope=MemoryScope.AGENT,
+                                 employee_id=bot_id,
+                                 old_text=body.old_text)
+    except HermesMemoryDisabled as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return _curated_view(bot_id, space, entries)
 
 
 # -- 分组 --------------------------------------------------------------
