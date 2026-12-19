@@ -15,12 +15,13 @@ S3-2 手机批文通道推送到机主手机，深链是 ``/?approval=<apr_id>``
   计数、放权、审计、history 全在里面），或无 Bot 记录承载时走
   ``ApprovalWorkflow.approve/reject`` 既有决策函数。本模块不写任何
   第二套决策/计数逻辑。
-* **持久化边界（如实标注）**：``ApprovalWorkflow`` 是进程内内存态
-  （既有边界，S3-4 统一台账收口）；本面与提交方同进程才查得到待批，
-  进程重启后未决 ``apr_*`` 随 workflow 一起消失——但员工试用期记录里
-  的 pending 条目仍在，重启后凭单重试会被闸门按「未知审批」诚实拒绝，
-  不会假装已批。员工记录的计数变更经 ``AIStateManager._save_employee``
-  落盘，与派活闸门的落盘口径一致。
+* **持久化（S3-4 + P0 F1 已落盘，B-06 复核）**：``ApprovalWorkflow``
+  未决单落 ``ai_gate_approvals`` 表（与 workflow 台账同库），
+  submit 先落盘后入内存、decide CAS 落盘失败回滚为 pending 并 503，
+  进程重启后未决 ``apr_*`` 仍在且可批（重建 gate 即恢复，见
+  ``tests/test_s3_4_gate.py`` / ``tests/test_p0_approval_ledger.py``
+  重启恢复测试）。员工记录的计数变更经
+  ``AIStateManager._save_employee`` 落盘，与闸门落盘同成同败（F3）。
 * **账号口径**：与既有审批面一致——不可见（含他人账号）一律 404
   不暴露存在与否；可见但无处置权（非归属账号）403；重复处置 409。
   员工归属/可见/可写判定复用 ``AIStateManager`` 的既有助手
@@ -199,9 +200,9 @@ def build_router(
         carrier_emp, record, entry = _find_carrier(manager, approval_id)
         req = _request_of(gate, approval_id)
         if req is None:
-            # 不在 pending() 里：按 workflow 状态区分三种诚实结果——
-            # 从未存在 → 404；已决 → 409；员工记录里有 pending 条目但
-            # workflow 已无此单（进程重启、内存态边界）→ 404 不假装可批。
+            # 不在 pending() 里：按 workflow 状态区分诚实结果——
+            # 从未存在 → 404；已决 → 409。未决单已落盘，重启后仍在
+            # pending() 里，不存在「重启丢单」分支。
             status = gate.workflow.status(approval_id)
             if status is None:
                 raise _http(404, "approval_not_found", f"审批不存在：{approval_id}")
