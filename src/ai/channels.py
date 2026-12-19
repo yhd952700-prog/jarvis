@@ -42,6 +42,7 @@ import logging
 import os
 import re
 import threading
+import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -109,6 +110,15 @@ class ChannelNotConfiguredError(ChannelNotReadyError):
     """框架已就绪，但 Hughes 还没填这一渠道的凭证/绑定自己的身份。"""
 
 
+class ChannelPersistenceUnavailable(RuntimeError):
+    """落盘去重不可用且消息有权执行：fail-closed，待渠道重试。
+
+    Owner 消息/审批在持久 claim 落不了盘时绝不执行——执行了又
+    记不住，重启+重投必重复。抛错让 webhook 返回 5xx，渠道
+    (Telegram/Twilio) 会重试，落盘恢复后正常投递。
+    """
+
+
 class ChannelNoWhitelistError(ChannelNotConfiguredError):
     """渠道白名单为空：无白名单不开渠道（第三季定版第六节强制配套）。"""
 
@@ -144,7 +154,7 @@ def setup_steps(name: str) -> List[str]:
             "在 Telegram 里找 @BotFather，/newbot 建一个 Bot，拿到 Bot Token（只显示一次）。",
             "把 Token 填进部署环境的 JARVIS_TELEGRAM_BOT_TOKEN（不要发给任何人、不要写进代码）。",
             "（建议）在 @BotFather 里给 webhook 设一个 Secret Token，填进 JARVIS_TELEGRAM_WEBHOOK_SECRET；Jarvis 只认带这个 Secret 的推送。",
-            "在 Telegram 里给 Bot 发一句话，从收到的更新里找到自己的 chat id，填进 JARVIS_TELEGRAM_OWNER_CHAT_ID——只有这个 id 能点审批、能让 Jarvis 干活。",
+            "在 Telegram 里给 Bot 发一句话，找到自己的 Telegram user id（私聊里 chat id 与 user id 相同），填进 JARVIS_TELEGRAM_OWNER_CHAT_ID——只有这个用户本人能点审批、能让 Jarvis 干活；群聊 chat id 不是身份，填群 id 谁都点不了。",
             "把 Jarvis 的公网地址告诉 Telegram：POST https://api.telegram.org/bot<Token>/setWebhook，url 填 https://<你的 Jarvis 地址>/v1/channels/webhook/telegram。",
             "最后用渠道管理 API 打开 Telegram：POST /v1/channels/telegram/enable（Owner 登录后调用，步骤见 docs/channels-setup.md）。",
         ]
@@ -534,11 +544,29 @@ class InboundMessage:
     #: 这个会话，不在投递中途重读 principal，防 principal 变化串话。
     #: 空 = 未走 envelope（无外部 id / fail-open），按旧路取 principal。
     session_id: str = ""
+    #: 身份唯一口径（2026-12-19 fusion2）：external_sender_id 是
+    #: 实际发消息的用户（Telegram from.id / WhatsApp From），
+    #: conversation_id 是会话（Telegram chat.id，群聊为群 id）。
+    #: 白名单/审批只认 sender；回复发回 conversation；群 id 永不
+    #: 授权。旧构造不传 conversation 时回退 sender（私聊等价）。
+    conversation_id: str = ""
+    #: 路由绑定的 Space/员工（空 Space = Owner 全局入口，明示）。
+    space_id: str = ""
+    employee_id: str = "jarvis"
+    #: 到达/平台时间（epoch 秒，0=投递时取当下）；无 id 指纹窗用。
+    received_at: float = 0.0
+    #: 落盘收件箱条目 id（投递失败撤销 claim 用，内部字段）。
+    persisted_id: str = ""
+
+    @property
+    def reply_target(self) -> str:
+        return self.conversation_id or self.external_sender_id
 
     def to_audit(self) -> Dict[str, Any]:
         return {
             "channel": self.channel,
             "sender": self.sender_label,
+            "conversation": self.conversation_id,
             "is_owner": self.is_owner,
             "has_text": bool(self.text),
             "approval_action": (
@@ -590,31 +618,40 @@ def normalize_telegram_update(update: Dict[str, Any]) -> Optional[InboundMessage
         if action is None:
             return None
         chat = callback.get("message") or {}
-        chat_id = (chat.get("chat") or {}).get("id", "")
+        chat_id = str((chat.get("chat") or {}).get("id", "") or "")
         sender = callback.get("from") or {}
+        sender_id = str(sender.get("id") or "")
         return InboundMessage(
             channel="telegram",
-            external_sender_id=str(chat_id),
-            sender_label=str(sender.get("username") or sender.get("first_name") or chat_id),
+            external_sender_id=sender_id,
+            conversation_id=chat_id,
+            sender_label=str(sender.get("username") or sender.get("first_name") or sender_id),
             text="",
             message_id=str(callback.get("id") or ""),
-            is_owner=_is_telegram_owner(chat_id),
+            is_owner=_is_telegram_owner(sender_id),
             approval_action=action,
         )
     message = update.get("message") or {}
     if not isinstance(message, dict) or not message.get("text"):
         return None
-    chat_id = (message.get("chat") or {}).get("id", "")
+    chat_id = str((message.get("chat") or {}).get("id", "") or "")
     sender = message.get("from") or {}
+    sender_id = str(sender.get("id") or "")
     text = str(message.get("text") or "").strip()
+    try:
+        received_at = float(message.get("date") or 0)
+    except (TypeError, ValueError):
+        received_at = 0.0
     return InboundMessage(
         channel="telegram",
-        external_sender_id=str(chat_id),
-        sender_label=str(sender.get("username") or sender.get("first_name") or chat_id),
+        external_sender_id=sender_id,
+        conversation_id=chat_id,
+        sender_label=str(sender.get("username") or sender.get("first_name") or sender_id),
         text=text,
         message_id=str(message.get("message_id") or ""),
-        is_owner=_is_telegram_owner(chat_id),
+        is_owner=_is_telegram_owner(sender_id),
         approval_action=_parse_approval_keyword(text),
+        received_at=received_at,
     )
 
 
@@ -629,6 +666,7 @@ def normalize_twilio_whatsapp(form: Dict[str, Any]) -> Optional[InboundMessage]:
     return InboundMessage(
         channel="whatsapp",
         external_sender_id=from_number,
+        conversation_id=str(form.get("GroupId") or from_number),
         sender_label=from_number,
         text=body,
         message_id=str(form.get("MessageSid") or ""),
@@ -787,17 +825,84 @@ def _channel_dedupe_enabled() -> bool:
         return False
 
 
-def _openclaw_dedupe_check(message: InboundMessage) -> Optional[tuple]:
-    """重复投递返回去重键（调用方据此丢弃）；非重复返回回滚键。
+#: 无 message_id 指纹窗（秒）：窗内同指纹=渠道重投丢弃，窗外=
+#: 合法重复放行。上游 feishu text-retry 键含 createTime 的本地
+#: 等价——平台不给 id/时间时以到达时间窗界定重投。审批动作
+#: 无 id 时窗更长（决定不可重复，状态机另兜底）。
+NO_ID_DEDUPE_WINDOW_SECONDS = 120.0
+NO_ID_APPROVAL_WINDOW_SECONDS = 600.0
+#: 有 id 去重 TTL（上游 telegram dispatch dedupe 7 天）。
+ID_DEDUPE_TTL_SECONDS = 7 * 24 * 3600.0
 
-    返回 None 表示本次未走去重（flag 关 / 无外部消息 id / 出错
-    fail-open），按原路投递。非重复时返回 ("seen", key)，投递
-    失败时调用方用 _openclaw_dedupe_rollback 撤销标记，让渠道
-    重试还能真正投递进来；重复时返回 ("duplicate", key)。
+
+def _message_now(message: InboundMessage) -> float:
+    return float(message.received_at or 0) or time.time()
+
+
+def _dedupe_identity(message: InboundMessage) -> tuple:
+    """去重身份唯一口径：(composite_id, ttl, store_key, legacy_ids)。
+
+    有 id：上游键 account+chat+message_id 的本地形
+    channel:conversation:message_id（message_id 只在会话内唯一，
+    发件人不进键——同群同 id 必是同一条）。legacy_ids 是升级前
+    两代落盘键，claim 时核对防旧消息重启重放。
+    无 id：指纹键 channel:fp-<sha256(channel|conversation|sender|
+    内容)>，只存哈希不存正文，TTL=指纹窗。
     """
+    conversation = message.reply_target
     external_id = str(message.message_id or "").strip()
-    if not external_id:
-        return None
+    if external_id:
+        composite = f"{conversation}:{external_id}"
+        return (
+            composite,
+            ID_DEDUPE_TTL_SECONDS,
+            f"{message.channel}:{composite}",
+            [
+                f"{message.channel}:{external_id}",
+                f"{message.channel}:{message.external_sender_id}:{external_id}",
+            ],
+        )
+    if message.approval_action is not None:
+        decision, approval_id = message.approval_action
+        material = f"approval:{decision}:{approval_id}"
+        ttl = NO_ID_APPROVAL_WINDOW_SECONDS
+    else:
+        material = message.text
+        ttl = NO_ID_DEDUPE_WINDOW_SECONDS
+    digest = hashlib.sha256(
+        "|".join([
+            message.channel, conversation,
+            str(message.external_sender_id), material,
+        ]).encode("utf-8")
+    ).hexdigest()[:32]
+    composite = f"fp-{digest}"
+    return composite, ttl, f"{message.channel}:{composite}", []
+
+
+def _warmup_router(router: Any, session_id: str) -> None:
+    """重启恢复：落盘 committed 去重键种回内存表（上游 warmup）。"""
+    try:
+        from src.gateway import inbox_store
+
+        for key, seen_at, ttl in inbox_store.dedupe_warmup():
+            channel, _, composite = key.partition(":")
+            if not composite:
+                continue
+            router.seed_completed(
+                channel, "default", composite,
+                employee_id="jarvis", session_id=session_id,
+                completed_at=seen_at, ttl_seconds=ttl)
+    except Exception:  # noqa: BLE001 - warmup 失败落盘核对仍兜底
+        logger.warning("channel dedupe warmup failed", exc_info=True)
+
+
+def _openclaw_dedupe_check(message: InboundMessage) -> Optional[tuple]:
+    """重复投递返回 ("duplicate", key)；非重复返回 ("seen", key)。
+
+    返回 None 表示本次未走内存去重（flag 关 / 会话取不到 / 出错
+    fail-open），落盘 claim 仍是第二线。身份改绑冲突（同 route
+    换 employee/Space）不 fail-open，直接抛 ValueError 拒绝。
+    """
     try:
         from src.integrations.openclaw.channel_envelope import (
             ChannelRouter,
@@ -809,10 +914,7 @@ def _openclaw_dedupe_check(message: InboundMessage) -> Optional[tuple]:
         session_id = _channel_envelope_session_id()
         if not session_id:
             return None
-        # Telegram message_id 只在单个 chat 内唯一，复合发件人 id
-        # 才是全局唯一的外部消息 id；本部署每渠道只有一个已配置
-        # 账号，channel_account_id 用 "default" 指该账号。
-        composite_id = f"{message.external_sender_id}:{external_id}"
+        composite_id, ttl, _store_key, _legacy = _dedupe_identity(message)
         if message.approval_action is not None:
             decision, approval_id = message.approval_action
             envelope_text = f"approval:{decision}:{approval_id}"
@@ -821,28 +923,33 @@ def _openclaw_dedupe_check(message: InboundMessage) -> Optional[tuple]:
         global _openclaw_router
         with _openclaw_router_lock:
             if _openclaw_router is None:
-                # 有界 LRU claim 表在 router 内（只淘汰已完成最旧项）；
-                # 旧整表重置会把近期 id 全忘、重投重复执行，已删。
                 _openclaw_router = ChannelRouter()
+                _warmup_router(_openclaw_router, session_id)
             router = _openclaw_router
             router.bind_route(
                 channel_id=message.channel,
                 channel_account_id="default",
                 external_sender_key=str(message.external_sender_id),
-                employee_id="jarvis",
+                conversation_id=message.reply_target,
+                employee_id=message.employee_id or "jarvis",
                 session_id=session_id,
+                space_id=message.space_id,
             )
             normalized = router.normalize_inbound(
                 channel_id=message.channel,
                 channel_account_id="default",
                 external_message_id=composite_id,
                 external_sender_key=str(message.external_sender_id),
+                conversation_id=message.reply_target,
                 text=envelope_text,
+                ttl_seconds=ttl,
+                now=_message_now(message),
             )
-        # 会话锁：投递落到 claim 时的会话，中途 principal 变化不串话。
         message.session_id = normalized.session_id
         key = (message.channel, "default", composite_id)
         return ("duplicate", key) if normalized.duplicate else ("seen", key)
+    except ValueError:
+        raise  # 身份改绑冲突 fail-closed，不按原路投递
     except Exception:  # noqa: BLE001 - 可选移植出错按原路投递
         logger.warning("channel envelope dedupe failed, delivering", exc_info=True)
         return None
@@ -1114,25 +1221,21 @@ def authorize_inbound(
 
 
 def _inbound_store_id(message: InboundMessage) -> str:
-    """落盘去重键：channel:sender:message_id 复合键。
+    """落盘去重键 channel:conversation:message_id（上游 chat+id 键）。
 
-    Telegram message_id 只在单个 chat 内唯一，旧键 channel:message_id
-    会误吞另一 chat 的同 id 消息（2026-12-19 预检）；与 envelope
-    去重键同口径。旧条目仍可读，只是键格式不同。
+    无 id 时为指纹键 channel:fp-<hash>。旧两代键在 claim 时以
+    legacy_ids 核对（见 _dedupe_identity），旧条目仍可读。
     """
-    external_id = str(message.message_id or "").strip()
-    if not external_id:
-        return ""
-    return f"{message.channel}:{message.external_sender_id}:{external_id}"
+    return _dedupe_identity(message)[2]
 
 
 def _persist_inbound_message(message: InboundMessage) -> Optional[bool]:
-    """把一条入站消息持久化进统一收件箱外部存储（B14）。
+    """持久 claim + 收件箱落盘（一次原子写）。
 
-    三态返回：True=已落盘（本次 claim 成立）；False=落盘已知重复
-    （重启后内存去重表为空时靠它挡重投）；None=存储不可用/出错
-    （fail-open 按原路投递，只剩内存去重）。惰性导入
-    ``src.gateway.inbox_store`` 防 ai/gateway 导入环。
+    三态：True=claim 成立已落盘；False=已知重复（落盘 dedupe 表
+    或旧格式条目，重启/淘汰后重投靠它挡）；None=存储不可用。
+    None 的处置在 deliver_inbound：Owner fail-closed、非 Owner
+    显式 degraded，绝不静默。flag 显式关时回旧展示落盘行为。
     """
     try:
         from src.gateway import inbox_store
@@ -1147,36 +1250,74 @@ def _persist_inbound_message(message: InboundMessage) -> Optional[bool]:
         else:
             title = message.sender_label or message.channel
             kind = "message"
-        return inbox_store.persist_external_message(
-            {
-                "id": _inbound_store_id(message),
-                "channel": message.channel,
-                "source": "inbound",
-                "kind": kind,
-                "title": title,
-                "sender": message.sender_label,
-                "text": message.text,
-                "created_at": datetime.now(timezone.utc).isoformat(),
-                "read": False,
-                "source_account": message.external_sender_id,
-            }
-        )
+        _composite, ttl, store_key, legacy_ids = _dedupe_identity(message)
+        now = _message_now(message)
+        if str(message.message_id or "").strip():
+            entry_id = store_key
+        else:
+            # 合法重复（窗外）也要各占一条收件箱展示，id 带时间。
+            entry_id = f"{store_key}:{int(now)}"
+        record = {
+            "id": entry_id,
+            "channel": message.channel,
+            "source": "inbound",
+            "kind": kind,
+            "title": title,
+            "sender": message.sender_label,
+            "text": message.text,
+            "created_at": datetime.fromtimestamp(
+                now, timezone.utc).isoformat(),
+            "read": False,
+            "source_account": message.external_sender_id,
+            "conversation": message.reply_target,
+        }
+        if not _channel_dedupe_enabled():
+            result = inbox_store.persist_external_message(record)
+        else:
+            result = inbox_store.claim_and_persist(
+                record, dedupe_key=store_key, ttl_seconds=ttl,
+                now=now, legacy_ids=legacy_ids)
+        if result:
+            message.persisted_id = str(record.get("id") or entry_id)
+        return result
     except Exception:  # noqa: BLE001
         logger.warning("persist inbound failed", exc_info=True)
         return None
 
 
 def _remove_persisted_inbound(message: InboundMessage) -> bool:
-    """投递失败撤销落盘 claim，让渠道重试能真正投进来。"""
-    store_id = _inbound_store_id(message)
-    if not store_id:
-        return False
+    """投递失败撤销落盘 claim + 展示条目，渠道重试能真正投进来。"""
     try:
         from src.gateway import inbox_store
 
-        return bool(inbox_store.remove_external_message(store_id))
+        removed = False
+        if message.persisted_id:
+            removed = bool(
+                inbox_store.remove_external_message(message.persisted_id))
+            message.persisted_id = ""
+        released = bool(
+            inbox_store.release_dedupe(_inbound_store_id(message)))
+        return removed or released
     except Exception:  # noqa: BLE001 - 撤销失败只影响重试窗口
         logger.warning("remove persisted inbound failed", exc_info=True)
+        return False
+
+
+def _commit_persisted_inbound(message: InboundMessage) -> bool:
+    """执行完成把落盘 claim 转 committed（TTL 内防重放）。
+
+    无 persisted_id（落盘被打桩/flag 关）视为无事可做返回 True；
+    真失败返回 False，调用方显式 degraded+审计，不静默。
+    """
+    if not message.persisted_id or not _channel_dedupe_enabled():
+        return True
+    try:
+        from src.gateway import inbox_store
+
+        return bool(inbox_store.commit_dedupe(
+            _inbound_store_id(message), now=_message_now(message)))
+    except Exception:  # noqa: BLE001
+        logger.warning("commit persisted inbound failed", exc_info=True)
         return False
 
 
@@ -1204,11 +1345,22 @@ def deliver_inbound(
         _audit("channel.inbound_duplicate", details=message.to_audit())
         return {"handled": True, "kind": "duplicate_dropped"}
     persisted = _persist_inbound_message(message)
-    if (
-        persisted is False
-        and str(message.message_id or "").strip()
-        and _channel_dedupe_enabled()
-    ):
+    degraded = None
+    if persisted is None and _channel_dedupe_enabled():
+        # 落盘不可用绝不静默：Owner（有权执行）fail-closed 抛错
+        # 待渠道重试；非 Owner 只作参考，显式 degraded+审计投递。
+        _audit(
+            "channel.persistence_degraded",
+            details={**message.to_audit(),
+                     "fail_closed": bool(message.is_owner)})
+        if message.is_owner:
+            _openclaw_dedupe_rollback(dedupe_marker)
+            raise ChannelPersistenceUnavailable(
+                "channel dedupe persistence unavailable; "
+                "refusing to execute owner message without a "
+                "durable claim (channel retry expected)")
+        degraded = "persistence_unavailable"
+    if persisted is False and _channel_dedupe_enabled():
         # 落盘已知重复：进程重启/内存表淘汰后重投到这里挡下，
         # 不重复进聊天、不重复决定审批。内存 claim 一并完成标记，
         # 后续重投走内存 duplicate 分支。
@@ -1225,6 +1377,7 @@ def deliver_inbound(
                 correlation_id=approval_id,
             )
             _openclaw_dedupe_complete(dedupe_marker)
+            _commit_persisted_inbound(message)
             return {
                 "handled": True,
                 "kind": "approval_refused",
@@ -1242,6 +1395,10 @@ def deliver_inbound(
             _remove_persisted_inbound(message)
             return {"handled": True, "kind": "approval_failed", "error": str(exc)[:200]}
         _openclaw_dedupe_complete(dedupe_marker)
+        if not _commit_persisted_inbound(message):
+            degraded = "dedupe_commit_failed"
+            _audit("channel.persistence_degraded",
+                   details={**message.to_audit(), "stage": "commit"})
         _audit(
             "channel.approval_decided",
             details={**message.to_audit(), "decision": decision},
@@ -1252,7 +1409,11 @@ def deliver_inbound(
                 replier(f"已记录：审批 {approval_id} 已{'通过' if decision == 'approve' else '拒绝'}。")
             except Exception:  # noqa: BLE001 - 回执发不出去不影响决定本身
                 logger.warning("channel approval receipt failed", exc_info=True)
-        return {"handled": True, "kind": "approval_decided", "decision": decision}
+        result = {"handled": True, "kind": "approval_decided",
+                  "decision": decision}
+        if degraded:
+            result["degraded"] = degraded
+        return result
     try:
         outcome = sink(message)
     except Exception:
@@ -1260,9 +1421,16 @@ def deliver_inbound(
         _remove_persisted_inbound(message)
         raise
     _openclaw_dedupe_complete(dedupe_marker)
+    if not _commit_persisted_inbound(message):
+        degraded = "dedupe_commit_failed"
+        _audit("channel.persistence_degraded",
+               details={**message.to_audit(), "stage": "commit"})
     if replier is not None and message.is_owner:
         try:
             replier("收到，已记进聊天。")
         except Exception:  # noqa: BLE001
             logger.warning("channel receipt failed", exc_info=True)
-    return {"handled": True, "kind": outcome}
+    result = {"handled": True, "kind": outcome}
+    if degraded:
+        result["degraded"] = degraded
+    return result
