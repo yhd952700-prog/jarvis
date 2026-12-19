@@ -857,7 +857,7 @@ Error generating stack: `+i.message+`
 <div id="liveBanner" role="status"><span class="dot2"></span><span id="liveBannerText"></span><button id="liveRetry" style="display:none">重试连接</button></div>
 <div class="app">
   <aside class="side" id="side">
-    <div class="side-head"><button type="button" class="space-sel" id="spaceSel" aria-label="选择空间" aria-haspopup="menu">全部空间 ▾</button><span id="jcSearchBtn"></span><input id="q" type="hidden" value=""><button class="create-plus" data-act="openCreate" aria-label="创建 Bot" title="创建 Bot">＋</button></div>    <div class="roster" id="roster"></div>
+    <div class="side-head"><button type="button" class="space-sel" id="spaceSel" aria-label="选择空间" aria-haspopup="menu">全部空间 ▾</button><span id="jcSearchBtn"></span><input id="q" type="hidden" value=""><button class="create-plus" id="createPlusBtn" aria-label="创建 Bot" title="创建 Bot">＋</button></div>    <div class="roster" id="roster"></div>
     <div class="side-foot"><button class="side-brand" id="menuBtn" aria-label="打开工作台菜单" aria-haspopup="true"><img data-egg alt="贾维斯"></button><span id="notifyBellDesk"></span><button class="apps-grid" id="appsGridBtn" aria-label="连接应用、工具与技能" title="连接应用"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/></svg></button></div>
   </aside>
 
@@ -1379,12 +1379,13 @@ Error generating stack: `+i.message+`
 
 
   /* ===== F-05/F-06 治理注册表（2026-12-19）：点击分发 / 渲染钩子 /
-     enhancer / data-act 动作。替代散落的 document click 监听、render*
-     包装链、window.__enh 裸数组与 inline onclick。语义对齐原生：
-     capture/bubble 分相、注册序执行、stopPropagation 停后续 handler
-     （data-act 模拟 inline 于目标元素，停传播即不再到 document 监听）、
+     enhancer。替代散落的 document click 监听、render* 包装链、
+     window.__enh 裸数组与 inline onclick。语义对齐原生：
+     capture/bubble 分相、注册序执行、stopPropagation 停后续 handler、
      stopImmediatePropagation 同样停剩余、单 handler
-     异常隔离并 console.error（不吞）。 ===== */
+     异常隔离并 console.error（不吞）。属性动作分发已于第八批
+     residual 整删（最后一个壳按钮并入 JC_SHELL_ACTIONS 单 dispatch，
+     无渲染面再产出属性动作，机制与参数编码助手一并退役）。 ===== */
   var clickHandlers = { capture: [], bubble: [] };
   function dispatchClick(phase, ev) {
     var list = clickHandlers[phase].slice();
@@ -1416,48 +1417,11 @@ Error generating stack: `+i.message+`
     clickHandlers[capture ? "capture" : "bubble"].push(entry);
     return function off() { entry.active = false; };
   }
-  document.addEventListener("click", function (ev) { dispatchClick("capture", ev); }, true);
-  document.addEventListener("click", function (ev) { dispatchClick("bubble", ev); }, false);
-
-  /* data-act 动作分发：替代 inline onclick。data-args 为 JSON 数组，
-     "@this"/"@event"/"@dataset:<key>" 为占位符；嵌套 data-act 由内
-     向外依次执行（对齐 inline onclick 冒泡），handler 返回 false
-     等同 inline 的 preventDefault。注册为首个 bubble handler，
-     对齐 inline handler 先于 document bubble 监听的原生次序。 */
-  function resolveAction(name) {
-    var parts = String(name).split("."), obj = window;
-    for (var i = 0; i < parts.length; i++) {
-      if (obj == null) return null;
-      obj = obj[parts[i]];
-    }
-    return typeof obj === "function" ? obj : null;
-  }
-  function dispatchAction(ev) {
-    var t = ev.target;
-    if (!t || !t.closest) return;
-    var chain = [], el = t.closest("[data-act]");
-    while (el) { chain.push(el); el = el.parentElement ? el.parentElement.closest("[data-act]") : null; }
-    for (var i = 0; i < chain.length; i++) {
-      var node = chain[i];
-      var fn = resolveAction(node.getAttribute("data-act"));
-      if (!fn) { console.error("[JarvisClean action] unknown:", node.getAttribute("data-act")); continue; }
-      var args = [], raw = node.getAttribute("data-args");
-      if (raw) {
-        try { args = JSON.parse(raw); }
-        catch (e) { console.error("[JarvisClean action] bad data-args:", raw, e); continue; }
-      }
-      args = args.map(function (a) {
-        if (a === "@this") return node;
-        if (a === "@event") return ev;
-        if (typeof a === "string" && a.indexOf("@dataset:") === 0) return node.dataset[a.slice(9)];
-        return a;
-      });
-      var r = fn.apply(node, args);
-      if (r === false) ev.preventDefault();
-      if (ev.cancelBubble) break;
-    }
-  }
-  onClick(dispatchAction, false);
+  /* click 双相注册同样走 on 单 dispatch（第八批 residual）：全作者源
+     原生监听字面只剩 on 本体一处。无 on(document,"click") 直消费者，
+     桶序与旧原生注册序一致。 */
+  on(document, "click", function (ev) { dispatchClick("capture", ev); }, { capture: true });
+  on(document, "click", function (ev) { dispatchClick("bubble", ev); });
 
   /* render* 后置钩子：替代 window.renderPhone/renderComp/... 包装链。
      核心渲染函数在尾部调用 runRenderHooks(name, arg)，模块以
@@ -1493,15 +1457,6 @@ Error generating stack: `+i.message+`
   on(window, "resize", runEnhancers);
   if (document.readyState === "loading") {
     onReady(runEnhancers);
-  }
-
-
-  /* data-args 字符串参数编码：JSON + 属性实体转义，任意字符串安全
-     进 data-args 属性（模板/拼接生成 HTML 时用）。 */
-  function arg(v) {
-    if (typeof v === "number" || typeof v === "boolean") return String(v);
-    return JSON.stringify(v == null ? "" : String(v))
-      .replace(/&/g, "&amp;").replace(/"/g, "&quot;");
   }
 
 
@@ -1863,7 +1818,6 @@ Error generating stack: `+i.message+`
     on: on,
     onReady: onReady,
     ui: ui,
-    arg: arg,
     textDirection: textDirection,
     copyText: copyText,
     tableCsv: tableCsv,
@@ -5812,7 +5766,7 @@ window.jcDispatch=function(){var e=typeof emp==="function"?emp(sel):null;if(!e){
 
 JarvisClean.hermes.imeEnter($("#input"),()=>{if(localStorage.getItem("jarvis-enter-send")!=="0")send()});
 JarvisClean.hermes.imeEnter($("#phInput"),()=>{if(localStorage.getItem("jarvis-enter-send")!=="0")sendMobile()});
-$("#q").addEventListener("input",()=>{renderRosterIsland("roster")});
+JarvisClean.on($("#q"),"input",()=>{renderRosterIsland("roster")});
 window.jcDateFmt=function(){var v=localStorage.getItem("jarvis-datefmt");return v==="cn"||v==="us"||v==="iso"?v:(v==="12/18/2026"?"us":"iso")};window.jcFmtDate=function(y,m,d){var f=jcDateFmt();m=String(m).padStart(2,"0");d=String(d).padStart(2,"0");return f==="cn"?y+"年"+Number(m)+"月"+Number(d)+"日":f==="us"?m+"/"+d+"/"+y:y+"-"+m+"-"+d};window.jcFmtDateTime=function(v){var m=String(v||"").match(/(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}:\d{2}))?/);return m?jcFmtDate(m[1],m[2],m[3])+(m[4]?" "+m[4]:""):String(v||"")};
 function renderNav(){const isl=orgStageBoot();if(!isl)return false;
  const cur=(((document.querySelector(".view.on")||{}).id||"").replace("view-","")||view);
@@ -5856,10 +5810,12 @@ function jcClosePops(except){if(except!=="menu"){const m=$("#menuPop");if(m)m.cl
 function toggleMenu(force){const m=$("#menuPop");const on=force!==undefined?force:!m.classList.contains("on");if(on){jcClosePops("menu");renderNav()}m.classList.toggle("on",on)}
 function toggleRoster(collapse){document.querySelector(".app").classList.toggle("roster-off",!!collapse);toggleMenu(false)}
 JarvisClean.onClick(e=>{const m=$("#menuPop");if(m.classList.contains("on")&&!m.contains(e.target)&&!e.target.closest("#menuBtn")&&!e.target.closest("#floatBar"))toggleMenu(false)});
-/* 静态壳单 dispatch 结构化绑定（第七批片C）：菜单/派任务/发送/手机头/
-   liveRetry/spaceSel 等壳按钮不再带 data-act 属性，id/class 映射表
-   经 JarvisClean.onClick 单通道分发；创建/搜索按钮不在本片范围。 */
+/* 静态壳单 dispatch 结构化绑定（第七批片C + 第八批 residual）：
+   菜单/派任务/发送/手机头/liveRetry/spaceSel/createPlusBtn 等壳按钮
+   不带属性动作，id/class 映射表经 JarvisClean.onClick 单通道分发；
+   搜索按钮为 island 自渲染（bridge 意图）。 */
 const JC_SHELL_ACTIONS={liveRetry:()=>liveBoot(),spaceSel:el=>jcSpaceMenu(el),
+ createPlusBtn:()=>openCreate(),
  menuBtn:()=>toggleMenu(),floatMenuBtn:()=>toggleMenu(),
  floatRosterBtn:()=>toggleRoster(false),
  jcDispatchDesk:()=>jcDispatch(),jcDispatchPh:()=>jcDispatch(),
@@ -5869,7 +5825,7 @@ JarvisClean.onClick(e=>{const t=e.target.closest?e.target.closest("button"):null
  if(t.classList.contains("jc-ph-menu-btn")){toggleMobileMenu();return}
  const fn=JC_SHELL_ACTIONS[t.id];if(fn)fn(t)});
 /* bug审计P2: Esc 关弹窗/抽屉/电脑区（菜单+手机抽屉+comp+modal 一并收） */
-document.addEventListener("keydown",e=>{if(e.key!=="Escape")return;toggleMenu(false);toggleMobileMenu(false);if(window.jcCloseAppsPop)jcCloseAppsPop();jcCloseSpaceMenu();if(window.JarvisClean&&JarvisClean.notify&&JarvisClean.notify.open)JarvisClean.notify.open(false);window.__compClosed=true;const ph=document.getElementById("phComp");if(ph)ph.style.display="none";const cp=document.getElementById("compPanel");if(cp)cp.classList.remove("open");document.body.classList.remove("comp-expanded");if($("#scrim").classList.contains("on"))closeModal()});
+JarvisClean.on(document,"keydown",e=>{if(e.key!=="Escape")return;toggleMenu(false);toggleMobileMenu(false);if(window.jcCloseAppsPop)jcCloseAppsPop();jcCloseSpaceMenu();if(window.JarvisClean&&JarvisClean.notify&&JarvisClean.notify.open)JarvisClean.notify.open(false);window.__compClosed=true;const ph=document.getElementById("phComp");if(ph)ph.style.display="none";const cp=document.getElementById("compPanel");if(cp)cp.classList.remove("open");document.body.classList.remove("comp-expanded");if($("#scrim").classList.contains("on"))closeModal()});
 /* bug审计P1: modal 增强段 Esc 守卫（walkfix ⑦）与上幂等共存 */
 /* 模块未注册时导航不得静默跳过留空白页:占位+轮询重试,仍在该页才打开 */
 function jcOpenModule(mod,v,mob){var m=window[mod];if(m&&m.open){m.open();return}
@@ -6077,7 +6033,7 @@ function openCreate(prefill){try{
  /* 五家前端融合：创建表单由 React island 渲染（Rakazo/OpenMausBot 形态），
     live 走后端 creation-drafts 草稿→确认契约，原型本地落 state。 */
  const modal=$("#modal"),scrim=$("#scrim");if(!modal||!window.JarvisIslandsBoot)throw new Error("创建组件未就绪");
- scrim.classList.add("on");modal.innerHTML="";
+ scrim.classList.add("on");modal.replaceChildren();
  const unmount=window.JarvisIslandsBoot.mountCreateIsland(modal,{
   avatars:AVATARS.map(a=>({id:a.id,name:a.name,src:a.src})),
   suggestName:()=>suggestName(),
@@ -6309,7 +6265,7 @@ try{migrateAvatars()}catch(e){console.error("[init] migrateAvatars",e)}
 try{renderNav();renderMobileChrome()}catch(e){console.error("[init] renderNav",e)}
 try{renderAll()}catch(e){console.error("[init] renderAll",e)}
 /* T5-1:真手机首载自动进手机档(≤640px),桌面手动切换不变 */
-var __jcMq=matchMedia("(max-width:640px)");try{setMobile(__jcMq.matches)}catch(e){console.error("[init] setMobile",e)}if(__jcMq.addEventListener)JarvisClean.on(__jcMq,"change",function(e){setMobile(e.matches)});else if(__jcMq.addListener)__jcMq.addListener(function(e){setMobile(e.matches)});
+var __jcMq=matchMedia("(max-width:640px)");try{setMobile(__jcMq.matches)}catch(e){console.error("[init] setMobile",e)}try{JarvisClean.on(__jcMq,"change",function(e){setMobile(e.matches)})}catch(e){if(__jcMq.addListener)__jcMq.addListener(function(e){setMobile(e.matches)})}
 if(LIVE)try{liveBoot()}catch(e){console.error("[init] liveBoot",e)}
 </script>
 <script>
@@ -6912,7 +6868,7 @@ window.jcTakeAttachments=function(){var a=pendingAttach.slice(0,10);pendingAttac
 /* 附件/@提及 island（composer-island.tsx，第六批片B）：attach 按钮、
    chips、mention 候选由 island 结构化渲染；pendingAttach 状态权威仍
    在宿主，上传走既有单 adapter 通道。旧 walkfix attach 增强器 +
-   document change/input 拦截 + HTML 字符串/data-act 渲染整删。 */
+   document change/input 拦截 + HTML 字符串/属性动作渲染整删。 */
 var __composerIslands=[];
 function jcRenderChips(){
  var names=pendingAttach.map(function(a){return a.name});
@@ -9030,7 +8986,7 @@ function apprTierMount(){
   {onChange:function(code){window.apprTierSet(code)},
    onRetry:function(){window.apprTierRetry()}})}
 /* 设置五组结构化快照 + 意图桥：settings-island 唯一渲染面（旧
-   body/html/tag/line HTML 字符串函数与 data-act 分发已删）。业务
+   body/html/tag/line HTML 字符串函数与属性动作分发已删）。业务
    状态仍 adapter/store 与各模块状态，island 不存业务数据。 */
 function settingsSnapshot(){
  var live=!!(window.JarvisAdapter&&JarvisAdapter.live);
@@ -9529,7 +9485,7 @@ window.jcGlobalSearch=function(){
    return items.map(function(it){return{g:it.g,t:it.t,s:it.s}})},
   onPick:pick,onClose:closeGs});
 };
-document.addEventListener("keydown",function(ev){
+JarvisClean.on(document,"keydown",function(ev){
  if((ev.metaKey||ev.ctrlKey)&&String(ev.key).toLowerCase()==="k"){ev.preventDefault();window.jcGlobalSearch()}
 });
 /* 搜索入口钮 island 渲染（bridge onOpen 单意图） */

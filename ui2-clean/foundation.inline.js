@@ -457,12 +457,13 @@
 
 
   /* ===== F-05/F-06 治理注册表（2026-12-19）：点击分发 / 渲染钩子 /
-     enhancer / data-act 动作。替代散落的 document click 监听、render*
-     包装链、window.__enh 裸数组与 inline onclick。语义对齐原生：
-     capture/bubble 分相、注册序执行、stopPropagation 停后续 handler
-     （data-act 模拟 inline 于目标元素，停传播即不再到 document 监听）、
+     enhancer。替代散落的 document click 监听、render* 包装链、
+     window.__enh 裸数组与 inline onclick。语义对齐原生：
+     capture/bubble 分相、注册序执行、stopPropagation 停后续 handler、
      stopImmediatePropagation 同样停剩余、单 handler
-     异常隔离并 console.error（不吞）。 ===== */
+     异常隔离并 console.error（不吞）。属性动作分发已于第八批
+     residual 整删（最后一个壳按钮并入 JC_SHELL_ACTIONS 单 dispatch，
+     无渲染面再产出属性动作，机制与参数编码助手一并退役）。 ===== */
   var clickHandlers = { capture: [], bubble: [] };
   function dispatchClick(phase, ev) {
     var list = clickHandlers[phase].slice();
@@ -494,48 +495,11 @@
     clickHandlers[capture ? "capture" : "bubble"].push(entry);
     return function off() { entry.active = false; };
   }
-  document.addEventListener("click", function (ev) { dispatchClick("capture", ev); }, true);
-  document.addEventListener("click", function (ev) { dispatchClick("bubble", ev); }, false);
-
-  /* data-act 动作分发：替代 inline onclick。data-args 为 JSON 数组，
-     "@this"/"@event"/"@dataset:<key>" 为占位符；嵌套 data-act 由内
-     向外依次执行（对齐 inline onclick 冒泡），handler 返回 false
-     等同 inline 的 preventDefault。注册为首个 bubble handler，
-     对齐 inline handler 先于 document bubble 监听的原生次序。 */
-  function resolveAction(name) {
-    var parts = String(name).split("."), obj = window;
-    for (var i = 0; i < parts.length; i++) {
-      if (obj == null) return null;
-      obj = obj[parts[i]];
-    }
-    return typeof obj === "function" ? obj : null;
-  }
-  function dispatchAction(ev) {
-    var t = ev.target;
-    if (!t || !t.closest) return;
-    var chain = [], el = t.closest("[data-act]");
-    while (el) { chain.push(el); el = el.parentElement ? el.parentElement.closest("[data-act]") : null; }
-    for (var i = 0; i < chain.length; i++) {
-      var node = chain[i];
-      var fn = resolveAction(node.getAttribute("data-act"));
-      if (!fn) { console.error("[JarvisClean action] unknown:", node.getAttribute("data-act")); continue; }
-      var args = [], raw = node.getAttribute("data-args");
-      if (raw) {
-        try { args = JSON.parse(raw); }
-        catch (e) { console.error("[JarvisClean action] bad data-args:", raw, e); continue; }
-      }
-      args = args.map(function (a) {
-        if (a === "@this") return node;
-        if (a === "@event") return ev;
-        if (typeof a === "string" && a.indexOf("@dataset:") === 0) return node.dataset[a.slice(9)];
-        return a;
-      });
-      var r = fn.apply(node, args);
-      if (r === false) ev.preventDefault();
-      if (ev.cancelBubble) break;
-    }
-  }
-  onClick(dispatchAction, false);
+  /* click 双相注册同样走 on 单 dispatch（第八批 residual）：全作者源
+     原生监听字面只剩 on 本体一处。无 on(document,"click") 直消费者，
+     桶序与旧原生注册序一致。 */
+  on(document, "click", function (ev) { dispatchClick("capture", ev); }, { capture: true });
+  on(document, "click", function (ev) { dispatchClick("bubble", ev); });
 
   /* render* 后置钩子：替代 window.renderPhone/renderComp/... 包装链。
      核心渲染函数在尾部调用 runRenderHooks(name, arg)，模块以
@@ -571,15 +535,6 @@
   on(window, "resize", runEnhancers);
   if (document.readyState === "loading") {
     onReady(runEnhancers);
-  }
-
-
-  /* data-args 字符串参数编码：JSON + 属性实体转义，任意字符串安全
-     进 data-args 属性（模板/拼接生成 HTML 时用）。 */
-  function arg(v) {
-    if (typeof v === "number" || typeof v === "boolean") return String(v);
-    return JSON.stringify(v == null ? "" : String(v))
-      .replace(/&/g, "&amp;").replace(/"/g, "&quot;");
   }
 
 
@@ -941,7 +896,6 @@
     on: on,
     onReady: onReady,
     ui: ui,
-    arg: arg,
     textDirection: textDirection,
     copyText: copyText,
     tableCsv: tableCsv,

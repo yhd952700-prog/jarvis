@@ -737,8 +737,9 @@ def test_fe7_shell_css_cleanup():
                  "phSettingsBackBtn", "JarvisClean.on(", "onReady",
                  "buildConsole", "wkBtn", "replaceChildren()"):
         assert term in author, term
-    # Untouched sibling surfaces keep exactly their residue.
-    assert author.count('data-act="openCreate"') == 1
+    # Sibling residue at batch 7; batch 8 residual retired the last
+    # attribute action (create button -> JC_SHELL_ACTIONS).
+    assert author.count('data-act="openCreate"') == 0
     assert author.count('data-act="jcGlobalSearch"') == 0  # fe7 B island button
     # Counts only fall against the batch-7 baseline (28/30/36/9).
     assert author.count("innerHTML") <= 3
@@ -750,3 +751,51 @@ def test_fe7_shell_css_cleanup():
     # 44px touch, reduced-motion transition/scroll revival,
     # ls-actor inline-transform toggle edge).
     assert author.count("!important") <= 8
+
+
+def test_fe8_residual_cleanup():
+    """Eighth batch A residual: last innerHTML / attribute-action /
+    scattered native listeners cleared against baseline c3e8675e
+    (author counts innerHTML 1 / data-act 12 / addEventListener 7).
+
+    - Create modal clear: modal innerHTML assignment replaced by
+      replaceChildren().
+    - Last attribute action (create-plus openCreate) folded into
+      JC_SHELL_ACTIONS id dispatch; the whole attribute-action
+      mechanism (dispatchAction/resolveAction/data-args parsing and
+      the dead JarvisClean.arg encoder, zero callers repo-wide)
+      deleted from foundation + inline copy. No island or host
+      surface emits attribute actions (islands use bridge intents).
+    - Scattered native listeners (#q input, Escape keydown,
+      Ctrl/Cmd+K keydown, click capture/bubble registration,
+      matchMedia capability guard) folded into JarvisClean.on
+      single dispatch; registration order preserved (no direct
+      on(document, "click") consumers, keydown bucket order matches
+      prior native order). The sole remaining addEventListener
+      literal is the on() dispatch body itself in foundation --
+      retained by design: it is the single native registration
+      point every handler flows through, proven by exact count 1
+      in both author source and foundation.inline.js.
+    """
+    author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
+        HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
+    foundation = (ROOT / "ui2-clean/foundation.inline.js").read_text(
+        encoding="utf-8")
+    assert foundation in HTML  # inline copy verbatim (sync invariant)
+    assert author.count("innerHTML") == 0
+    assert author.count("data-act") == 0
+    assert author.count("data-args") == 0
+    assert author.count("addEventListener") == 1
+    assert foundation.count("addEventListener") == 1
+    assert "target.addEventListener(type" in foundation
+    for term in ("dispatchAction", "resolveAction", "arg: arg",
+                 "function arg(v)"):
+        assert term not in author, term
+    for term in ('id="createPlusBtn"', "createPlusBtn:()=>openCreate()",
+                 "modal.replaceChildren()",
+                 'JarvisClean.on($("#q"),"input"',
+                 'JarvisClean.on(document,"keydown"',
+                 'on(document, "click"'):
+        assert term in author, term
+    # !important untouched here (fe8/important shard owns the 8).
+    assert author.count("!important") == 8

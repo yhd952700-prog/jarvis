@@ -862,3 +862,58 @@ shots-frontend-five7-20261219/verify_fe7_shell.py；
 enterprise/ee 未碰，create/voice/notify/search 面未碰。
 剩余作者面 innerHTML3/data-act13/listener8/!important8
 全在他片面或 dispatch 本体，console 步1/3-6/8 治理串行。
+
+
+## 第八批片A residual 清仓（fe8/residual-20261219，基线 c3e8675e）
+
+作者源（ui2-clean/index.html 剥 bundle 区）残留逐处定位与处置：
+innerHTML 1 处为 create 弹窗清空（modal.innerHTML=""）改
+replaceChildren()，清零。data-act 12 处逐处：真属性 1（静态壳
+create-plus 的 openCreate）、dispatch 本体 4（选择器/getAttribute）、
+注释 7。处置不是保留登记而是机制整删：create-plus 改
+id="createPlusBtn" 并入 JC_SHELL_ACTIONS 单 dispatch（与第七批片C
+其余壳按钮同一权威），foundation 的属性动作分发
+（dispatchAction/resolveAction/data-args 解析）与死代码参数编码
+助手 JarvisClean.arg（全仓零调用方，git grep src/tests/docs/
+frontend 核实；仅存一处基线即败的旧断言
+test_ui2_suggest_voice 引用已删的 sendSuggestion 属性动作）整删，
+foundation.inline.js 与 index.html 内联段同步同改（validate
+逐字一致）；描述旧机制的注释改述为属性动作退役登记，历史注释
+两处改词。无 island/宿主面再产出属性动作（island 意图走 bridge
+回调），DOM 实测 [data-act] 计数 0。data-act 清零。
+addEventListener 7 处逐处：on 本体 1、click 双相注册 2、#q input
+1、Escape keydown 1、Ctrl/Cmd+K keydown 1、matchMedia 能力守卫
+1。后六处全收 JarvisClean.on 单 dispatch（click 双相改
+on(document,"click",{capture})，无 on(document,"click") 直消费者
+桶序不变；keydown 桶序与旧原生注册序一致；matchMedia 守卫改
+try/catch 回退 addListener 保旧 Safari）。剩余 1 处为 on() 本体
+原生注册点——单 dispatch 结构必需、非散落残留，保留理由登记：
+它是全部 handler 的唯一原生注册通道，作者源与
+foundation.inline.js 精确计数各 1，契约
+test_fe8_residual_cleanup 锁死。!important 8 未碰（fe8/important
+片所有）。工作台外观保护：三区/左栏一行/菜单四项/底部连接应用
+工具技能/吉祥物家族 14 款名字/手机 Companion/用量只在设置不变，
+零装包、零 island 源改动（bundle 重建逐字同尺寸）。
+
+| 指标 | 基线 c3e8675e | 本片 | 说明 |
+|---|---|---|---|
+| 作者源字节 | 854,433 | 852,655 | -1,778（删 dispatch 机制+arg） |
+| innerHTML（作者源） | 1 | 0 | create 清空改 replaceChildren |
+| data-act（作者源） | 12 | 0 | 机制整删，create 入壳 dispatch |
+| addEventListener（作者源） | 7 | 1 | 余 on 本体单注册点（登记保留） |
+| !important（作者源） | 8 | 8 | 未碰，important 片所有 |
+| bundle 段 / 全文（字节） | 327,914 / 1,205,926 | 327,914 / 1,204,148 | bundle 逐字不变 |
+| 双入口 md5 | 4f5c0004 | c598f3a5 | ui2-clean 与 ui2-workbench 相等 |
+
+验证：canonical npm run build:islands（52 modules）+ typecheck
+干净、sync 双入口 md5 c598f3a5 相等、作者脚本 24 段 node --check
+全过；契约直跑 test_frontend_five_islands 25/25（含新增 fe8
+精确计数，fe7 旧 openCreate 属性断言更新为 0）；Playwright
+桌面1440/手机390 16/16 断言零 pageerror（createPlusBtn 开创建/
+吉祥物 14 名/Escape 关弹窗与菜单/真创建进聊天/#q input/Ctrl+K
+搜索/resize 跨 640/手机创建进聊天，DOM 无 data-act、
+JarvisClean.arg 已退役），截图
+shots-frontend-five8-20261219/verify_fe8_residual.py。
+未动固定名/staging/releases/latest，未正式发布，
+enterprise/ee 未碰。剩余作者面 innerHTML0/data-act0/listener1
+（on 本体）/!important8，console 步1/3-6/8 治理串行。
