@@ -11,14 +11,14 @@
 | 员工创建 | 完整替换（本批） | Rakazo create-bot-dialog 1cf4ae33 / OpenMausBot NewBotDialog a6a2b8b4 Apache-2.0 | 三项表单 island；live 接 creation-drafts 草稿→确认→落库（此前页面零调用），取消/失败 discard |
 | 多员工协作 | 引入（下批） | OpenMausBot room-feed + Paperclip coordinator 76e93e69 MIT | room=Space 协作面；交接/NeedsYou 补主管层 |
 | 任务 | 提取逻辑（下批） | Paperclip issues/responsibilities/org-chart MIT | 五家唯一完整任务系统；等 Task 契约对齐 |
-| 审批权限 | 引入（下批） | Paperclip Approvals/access MIT + OpenClaw standing-grant 形态 66c4daa2 MIT | 服务端裁定不变，前端只呈现；演示审批卡与真卡合并 |
+| 审批权限 | 四档 island（第二批片C） | Paperclip Approvals/access 76e93e69 MIT + OpenClaw standing-grant 形态 66c4daa2 MIT | 设置权限组四档 select 改 model-usage-island，敏感/保留恒问，服务端裁定不变；审批卡已在聊天 island |
 | 电脑面板 | 引入（下批） | OpenMausBot BrowserPanel Apache-2.0 | 右区画面流+Agent 光标；禁假画面，等电脑契约同批 |
 | 终端 | 提取逻辑（下批） | Hermes terminal f475d8c5 MIT + xterm 直接依赖 | 持久/恢复/pty 流；不搬 Electron IPC |
 | 文件成果 | 引入（下批） | Paperclip artifacts MIT + OpenMausBot file-viewers Apache-2.0 | 成果卡/预览互补 |
 | Skills/MCP | 引入（下批） | Hermes capabilities MIT + Rakazo plugins Apache-2.0 | 目录/详情+MCP 表单 |
-| 连接应用 | 提取逻辑（下批） | Paperclip features/connections MIT | 连接向导状态机带架构测试 |
-| 模型 | 引入（下批） | Rakazo model-settings Apache-2.0 | 按角色选模+兼容端点贴 Model Hub |
-| 用量 | 引入（下批） | Paperclip Costs/budgets MIT | 用量只在设置；软预算贴裁定 |
+| 连接模型向导 | 完整替换（第二批片C） | Paperclip ConnectionSetupFlow 76e93e69 MIT 状态机 + Rakazo use-model-connection-form 1cf4ae33 Apache-2.0 双路表单 | connect-island：订阅 OAuth/API Key 双路、发现竞态守卫、Key 内存态一次交后端加密即清；连接应用向导另批 |
+| 模型 | 完整替换（第二批片C） | Rakazo model-settings 1cf4ae33 Apache-2.0 | 供应商列表/测试/发现/全局默认/归属进 connect-island，真接 model hub API |
+| 用量 | 完整替换（第二批片C） | Paperclip Costs/budgets 76e93e69 MIT + OpenClaw usage 66c4daa2 MIT | model-usage-island 只在设置用量组；独立用量页删、预算弹窗改跳设置；未定价未知不按 0，软提醒不中断，硬上限只读可移除 |
 | 事件通知 | 提取逻辑（下批） | Paperclip LiveUpdatesProvider MIT + OpenMausBot inbox | 单 socket 失效批处理为地基 |
 | 会话 | 提取逻辑（下批） | Hermes session hooks MIT + Rakazo thread 查找/置顶 | UI 保 JARVIS 形态 |
 | 桌面三区壳 | 保留+学形态 | Rakazo shell/app-rail Apache-2.0 | 三区锁定不搬整壳 |
@@ -71,3 +71,27 @@ ui2-workbench 为 sync 生成副本（md5 相等、--check 守卫），非第二
   打包同步），退役前不新增功能。
 - React bundle +152,746B：组件层地基成本；后续模块逐块删旧后作者源
   继续下降，bundle 增量须逐批报告。
+
+## 第二批片C计数（连接向导 + 模型/用量/审批，基线 73d41f07）
+
+口径同上（作者源剔除注入 bundle）。
+
+| 指标 | 基线 | 本批 | 说明 |
+|---|---|---|---|
+| 作者源字节 | 1,008,337 | 993,286 | -15,051；全文 1,170,184（bundle 176,868） |
+| innerHTML（作者源） | 103 | 92 | -11 |
+| data-act（作者源） | 188 | 170 | -18 |
+| addEventListener（作者源） | 61 | 60 | -1（data-us change 监听删，click 走 JarvisClean 分发器同删） |
+| style 块 / !important | 1 / 49 | 1 / 49 | 未新增 |
+| islands dangerouslySetInnerHTML / 组件内 style | 0 / 0 | 0 / 0 | 新 island 同守 |
+| frontend/src 文件 | 5 | 7 | +connect-island/model-usage-island |
+| 独立用量页 view-usage/ph-usage | 2 | 0 | 用量只在设置，预算弹窗改跳设置用量组 |
+
+删除旧实现：mhPanelHTML/subConnect/toggleCustomSub/addCustomSub/pickModel/
+mhKeyPresent/_mhCache/apprTierSelectHTML/setUsageChart 图表/data-us-* 监听/
+liveOAuthNoticeHTML/liveOidcFill/JarvisBudget.optionsHTML/用量 money() 与
+controls/softCard/rows/line/body HTML 构建器。唯一权威：连接向导表单与
+状态机 = connect-island（业务状态仍 providers/adapter）；用量渲染与金额 =
+model-usage-island（数据仍 usage 模块 st + JarvisFormat 格式化）；审批四档
+呈现 = model-usage-island（档位状态仍 apprTierSt/后端）。Key 只在 island
+内存态，一次性交后端加密存储后即清，不入前端存储/日志/回显。
