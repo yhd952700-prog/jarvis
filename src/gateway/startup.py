@@ -116,6 +116,14 @@ def _sanitize(value):
     return value
 
 
+def _legacy_console_observation(request: Request):
+    """读挂载时注册的退役观察 provider；未挂载如实返回 None。"""
+    provider = getattr(
+        request.app.state, "legacy_console_observation_provider", None
+    )
+    return provider() if callable(provider) else None
+
+
 @router.get("/startup", include_in_schema=False)
 def get_startup_status(request: Request) -> JSONResponse:
     """返回真实的启动阶段快照（见模块文档中的契约）。
@@ -137,7 +145,6 @@ def get_startup_status(request: Request) -> JSONResponse:
         raise HTTPException(status_code=404, detail="Not Found")
 
     from ..observability import boot_report
-    from .console_static import legacy_console_observation
 
     snapshot = startup_profile.snapshot()
     state = snapshot["state"]
@@ -162,10 +169,12 @@ def get_startup_status(request: Request) -> JSONResponse:
             "default_entry": getattr(request.app.state, "default_entry", None),
             # console 退役步2 观察核销面（docs/console-retirement-20261219.md）：
             # 计数此前只有进程内读法、无任何生产读者，双归零删除门在实机
-            # 无从核销。本接口仅回环可读，是唯一暴露面；读数走
-            # legacy_console_observation 唯一读法，不另造第二真相。
-            "legacy_console_observation": legacy_console_observation(
-                request.app
+            # 无从核销。本接口仅回环可读，是唯一暴露面；读数走挂载时
+            # 注册到 app.state 的 provider（唯一读法，不另造第二真相，
+            # 本模块不 import 旧包服务模块、不增退役引用面）。未挂载
+            # （provider 缺失）如实为 None，与「已观察且双归零」可分。
+            "legacy_console_observation": _legacy_console_observation(
+                request
             ),
             "core_ready": snapshot["state"] == "ready",
             "elapsed_ms": snapshot["elapsed_ms"],
