@@ -75,6 +75,10 @@ def test_apps_skills_tools_clear_inactive_side():
 
 
 def test_mobile_breakpoint_change_follows_resize():
+    # 等强重定向（清理版入口）：断点监听现行形态——初值即
+    # setMobile(matches)，change 跟随 resize，旧浏览器 addListener
+    # 兜底，三件套齐全。
     src = INDEX.read_text(encoding="utf-8")
-    assert 'matchMedia("(max-width:640px)")' in src
-    assert 'addEventListener("change",e=>setMobile(e.matches))' in src
+    assert 'var __jcMq=matchMedia("(max-width:640px)");try{setMobile(__jcMq.matches)}' in src
+    assert '__jcMq.addEventListener("change",function(e){setMobile(e.matches)})' in src
+    assert "__jcMq.addListener(function(e){setMobile(e.matches)})" in src

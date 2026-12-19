@@ -211,16 +211,30 @@ process.exit(bad?1:0);
 
 
 def test_frontend_provider_secret_strip_and_corrupt_redaction():
+    # 清理版现行锚点（等强退役）：地基 normProviders 剥离 + UI 加载
+    # 再剥离，替代旧 _stripProviderSecrets/lsSaveJSON 标识。
     html = (ROOT / "ui2-workbench" / "index.html").read_text(encoding="utf-8")
-    # 加载剥离后回写清洗版 + 保存前再剥离（防旧明文长期躺 localStorage）
-    assert "_stripProviderSecrets" in html
-    assert "if(_hadSecret)lsSaveJSON(MH_KEY,providers" in html
-    assert "providers=providers.map(_stripProviderSecrets)" in html
-    # 损坏备份脱敏 + 同键旧备份清理
-    assert 'key+".corrupt-"' in html
-    assert '"***"' in html
-    # adapter 令牌不写任何 Web Storage
-    adapter = (ROOT / "ui2-workbench" / "adapter.js").read_text(
-        encoding="utf-8")
+    # 地基：MH 键登记 normProviders，凭证字段全集逐个删除并标 changed，
+    # changed 后回写清洗版（防旧明文长期躺 localStorage）。
+    assert ('var CRED_KEYS = ["api_key", "apiKey", "key", "token", '
+            '"access_token", "password", "secret"];') in html
+    assert '"jarvis-ui8-modelhub-v1": { norm: normProviders' in html
+    assert "if (k in p) { delete p[k]; changed = true; }" in html
+    assert "lsSet(key, JSON.stringify(out.value));" in html
+    # 坏条目隔离与备份均先脱敏；已有备份不覆盖（首份原文最可信）。
+    assert 'isolate(bucket, "providers[" + i + "]", redactCreds(p, 0))' in html
+    assert "text = JSON.stringify(redactCreds(JSON.parse(raw), 0))" in html
+    assert 'out[k] = CRED_KEYS.indexOf(k) >= 0 ? "[redacted]"' in html
+    assert "var bk = key + BACKUP_SUFFIX;" in html
+    assert "if (lsGet(bk) != null) return;" in html
+    # UI 加载再剥离：只留 credential.present，保存的即剥离后 providers。
+    assert "delete q.api_key;delete q.apiKey;delete q.key;" in html
+    assert "q.credential={present:!!(p.credential&&p.credential.present)" in html
+    assert ("function saveProviders(){try{localStorage.setItem(MH_KEY,"
+            "JSON.stringify(providers))}catch(e){}}") in html
+    # 内嵌 adapter 段令牌不写任何 Web Storage（现行单文件入口）。
+    start = html.index("/* adapter.js 内嵌")
+    adapter = html[html.rindex("<script>", 0, start):
+                   html.index("</script>", start)]
     assert "localStorage.setItem" not in adapter
     assert "sessionStorage.setItem" not in adapter

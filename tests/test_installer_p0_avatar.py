@@ -72,7 +72,7 @@ def test_frontend_never_letter_placeholder():
     # 推荐家族头像——渲染层永不字母占位，不依赖迁移先跑。
     assert "id==='jarvis-family-00'" in index
     assert "AV_BY_ID[recommendAvatar(e&&e.role,e&&e.desc)]" in index
-    assert "migrateAvatars();" in index
+    assert "try{migrateAvatars()}" in index  # 顶层 init try 包裹（preview P0）
 
 
 def test_packaging_requires_all_rig_assets():

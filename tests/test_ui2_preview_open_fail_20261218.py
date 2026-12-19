@@ -24,49 +24,90 @@ def test_standalone_oauth_return_never_live():
 
 
 def test_advcfg_normalizes_nested_wrong_types():
-    assert "disabled_skills:_strArr((c.skills_tools||{}).disabled_skills)" in INDEX
-    assert "_col.peer_agent_ids=_strArr(_col.peer_agent_ids)" in INDEX
-    assert "_sec.reserved_boundary=_strArr(_sec.reserved_boundary)" in INDEX
-    assert "Number.isFinite(_bud.soft_limit_usd)" in INDEX
+    # 等强重定向（清理版入口）：旧 advCfgOf/_strArr 已退役，现行地基
+    # normEmployee/normArr 在主脚本前归一嵌套错型——坏型隔离原件、
+    # 数组字段补 []、预算数 finite 才保留，断言面不小于旧版。
+    assert 'changed = normArr(st, "connected_apps", path + ".advancedConfig.skills_tools", bucket, changed);' in INDEX
+    assert 'changed = normArr(st, "disabled_apps", path + ".advancedConfig.skills_tools", bucket, changed);' in INDEX
+    assert 'isolate(bucket, path + ".advancedConfig", e.advancedConfig);' in INDEX
+    assert 'isolate(bucket, path + ".advancedConfig.skills_tools", st);' in INDEX
+    assert 'if (obj[field] != null) isolate(bucket, path + "." + field, obj[field]);' in INDEX
+    assert 'isolate(bucket, path + ".notifyEvents", e.notifyEvents);' in INDEX
+    assert "if (isFinite(n)) v.global = n;" in INDEX
 
 
 def test_pick_open_create_self_heal_retry():
-    assert "function deepHealState()" in INDEX
-    assert "if(!LIVE)deepHealState()" in INDEX
-    assert "window.__ocHeal" in INDEX
+    # 等强重定向：旧 deepHealState/__ocHeal 已退役，现行 bot-click
+    # guard 包裹 pick/openCreate——抛错不锁页、明示可重试、renderAll
+    # 自愈重渲，任一坏 Bot/渲染不得锁死页面。
+    assert '["pick","openCreate"].forEach(function(name){' in INDEX
+    assert "window[name]=function(){try{return orig.apply(this,arguments)}" in INDEX
+    assert "页面未锁定，可重试或切换其他员工" in INDEX
+    assert "try{renderAll()}catch(_){}" in INDEX
 
 
 def test_standalone_rig_no_fetch():
-    assert "!window.__JARVIS_STANDALONE__" in INDEX.split("function rigEnabled")[1][:200]
+    # 等强重定向：清理版入口零 rig 资产引用、零外置脚本（adapter
+    # 已内嵌），standalone 预览不可能再 fetch rig.json 404。
+    assert "rig.json" not in INDEX
+    assert "rig-engine" not in INDEX
+    assert '<script src="' not in INDEX
 
 
 def test_prototype_error_wording_no_backend():
-    assert 'LIVE)?"请稍后重试；若一直失败，检查后端是否在运行":"本机旧数据' in INDEX
+    # 等强重定向：原型/演示文案只说未连接与未执行，绝不叫用户
+    # 「检查后端」；模式徽标明示演示/本地数据。
+    assert "检查后端" not in INDEX
+    assert "未连接模型，消息已记录，未执行。连接模型后它才能回复和干活。" in INDEX
+    assert "演示/本地数据，未接真实后端" in INDEX
+    assert 'document.body.dataset.mode = mode.live ? "live" : "prototype";' in INDEX
 
 
 def test_p0_apps_tdz_root_cause_fixed():
     # 根因:旧存档 connected_apps 非空+disabled_apps 缺失,顶层
     # normalizeWelcome->advCfgOf->APPS.filter 撞 TDZ 杀死主脚本,
-    # 几乎所有按钮同弹打开失败。advCfgOf 必须容忍 APPS 未初始化。
-    assert "try{return APPS.filter" in INDEX
-    assert "catch(_){return[]}" in INDEX
+    # 几乎所有按钮同弹打开失败。等强重定向:清理版地基在主脚本
+    # 之前 migrateAll 归一该种子形状(disabled_apps 补 []),且
+    # 逐键 try/catch、归一抛错降级登记,绝不杀主脚本。
+    assert "disabled_apps 补 []" in INDEX
+    assert INDEX.index("migrateAll();") < INDEX.index(
+        'const KEY="jarvis-avatar-studio-employees-v1"')
+    assert "try { migrateKey(k); } catch (e)" in INDEX
+    assert "normalize-error: " in INDEX
 
 
 def test_p0_top_level_init_never_kills_script():
-    for fn in ("migrateIds", "normalizeWelcome", "applyTheme",
-               "cpickEnhanceAll", "migrateAvatars", "renderAll"):
+    # 等强重定向（清理版入口）：旧 normalizeWelcome/applyTheme/
+    # cpickEnhanceAll 不存在；现行主脚本顶层 init 逐个 try 包裹，
+    # 任一抛错只记 console 不杀后续 init 与按钮绑定。
+    for fn in ("migrateIds", "migrateAvatars", "navHTML",
+               "renderAll", "setMobile", "liveBoot"):
         assert f'try{{{fn}()' in INDEX or f'try{{{fn}(' in INDEX, fn
+    # 每个 init 失败都留痕，不静默吞
+    for fn in ("migrateIds", "migrateAvatars", "renderAll", "setMobile"):
+        assert f'[init] {fn}' in INDEX, fn
 
 
 def test_p0_migration_backup_idempotent_no_delete():
-    assert "pre-migration-20261218" in INDEX
-    assert "_schemaVersion===2" in INDEX
+    # 等强重定向:现行地基备份后缀/schema 常量同口径,另锁备份
+    # 绝不覆盖(首份原文最可信)与标记幂等比对。
+    assert 'var BACKUP_SUFFIX = ".pre-migration-20261218";' in INDEX
+    assert "var SCHEMA = 2;" in INDEX
+    assert "if (lsGet(bk) != null) return;" in INDEX
+    assert "if (v._schemaVersion !== SCHEMA) { v._schemaVersion = SCHEMA; changed = true; }" in INDEX
+    assert "prev.version !== SCHEMA" in INDEX
     assert "jarvis-preview-clean" not in INDEX  # 清数据方案已撤销
 
 
 def test_p0_kind_whitelist_preserves_legacy():
-    assert "legacyKind" in INDEX
-    assert "hasOwnProperty.call(KIND,o.kind)" in INDEX
+    # 等强重定向:现行 KIND 白名单只认已知 kind 走卡片渲染,未知/
+    # 旧 kind 落回普通气泡且原文 esc(m.text) 保留,不丢消息。
+    assert "const KIND={task:" in INDEX
+    assert 'approval:["审批请求","kind-approval"]' in INDEX
+    body = INDEX.split("function msgsHTML(e){", 1)[1].split(
+        "function decideApproval", 1)[0]
+    assert "if(m.kind&&KIND[m.kind])" in body
+    assert body.count("esc(m.text)") >= 3
 
 
 def test_p0_button_error_distinguishes_cause():

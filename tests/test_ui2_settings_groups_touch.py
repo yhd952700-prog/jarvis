@@ -16,21 +16,17 @@ INDEX = (ROOT / "ui2-workbench" / "index.html").read_text(encoding="utf-8")
 
 
 def test_general_settings_folded_into_six_groups():
-    for key, title in (
-        ("appearance", "外观"),
-        ("input", "输入与语音"),
-        ("system", "系统、更新与性能"),
-        ("notify", "通知"),
-        ("advanced", "高级状态与工具"),
-        ("device", "设备与数据"),
-    ):
-        assert f'grp("{key}","{title}"' in INDEX
-    assert 'class="set-group" data-set-group="${k}"' in INDEX
-    # 默认只展开外观
-    assert "let setGroupOpen={appearance:true}" in INDEX
-    # 展开态跨重渲染保留（点「查看」触发 renderSettings 不折回）
-    assert 'ontoggle="setGroupToggle(\'${k}\',this.open)"' in INDEX
-    assert "function setGroupToggle(k,open){setGroupOpen[k]=!!open}" in INDEX
+    # 等强重定向（清理版入口）：设置现行分组 = 五组导航（通用/
+    # Bot/权限/保险库/用量），默认停在通用组，组态 cur 跨
+    # renderSettings 重渲染保留，桌面/手机双端同渲；通用组内
+    # 外观/通知/输入/性能等原卡行保留且顺序不变。
+    assert 'var GROUPS=[["general","通用"],["bot","Bot"],["perm","权限"],["vault","保险库"],["usage","用量"]];' in INDEX
+    assert 'var cur="general";' in INDEX
+    assert "window.setGroup=function(g){cur=g;window.renderSettings()};" in INDEX
+    assert 'if(a)a.innerHTML=html("show");if(b)b.innerHTML=html("phShow");' in INDEX
+    markers = ['line("外观","浅色"', 'line("通知",', 'line("输入",', 'line("性能",']
+    positions = [INDEX.index(m) for m in markers]
+    assert positions == sorted(positions)
 
 
 def test_general_group_content_and_order_preserved():
@@ -58,12 +54,13 @@ def test_mobile_touch_targets_at_least_44px():
     assert "body.mobile button{min-height:44px!important;min-width:44px!important}" in INDEX
     assert "body.mobile summary{min-height:44px}" in INDEX
     assert 'body.mobile input:not([type="checkbox"])' in INDEX
-    assert "body.mobile .set-row{min-height:44px}" in INDEX
-    assert "body.mobile .set-sw{min-width:44px;min-height:44px" in INDEX
-    # cpick 隐藏原生 select 不被撑高，可见目标 cpick-btn 本身 44
-    assert "body.mobile .cpick>select{min-height:0}" in INDEX
-    # 开关 checkbox 包 label 作 44px 目标，视觉尺寸不变
-    assert '<label class="set-sw"><input type="checkbox"' in INDEX
+    # 等强重定向（清理版入口）：旧 set-row/set-sw/cpick 不存在，现行
+    # 设置行=set-line、下拉/输入=set-sel/set-in、开关=按钮（已被
+    # body.mobile button 44 覆盖），逐项同口径锁 44。
+    assert "body.mobile .set-line{min-height:44px}" in INDEX
+    assert "body.mobile .set-sel,body.mobile .set-in{min-height:44px}" in INDEX
+    assert "body.mobile .chip,body.mobile .suggest-chip{min-height:44px}" in INDEX
+    assert 'body.mobile select,body.mobile textarea{min-height:44px}' in INDEX
     # 触控块内不得出现无 body.mobile 前缀的全局按钮/输入尺寸规则
     block = INDEX.split("accept2 手机触控目标", 1)[1].split("</style>", 1)[0]
     for line in block.splitlines():

@@ -294,16 +294,29 @@ def test_restart_persistence_locked_kept_transient_expires(
 
 
 def test_frontend_wiring_static():
-    adapter = (ROOT / "ui2-workbench" / "adapter.js").read_text(
-        encoding="utf-8")
+    # 清理版现行锚点（等强退役）：内嵌 adapter 快照带 jarvis 项、
+    # SSE changed 同路下发；页面 lsApplyState 本体专路 +
+    # lsStateOf/lsActivityOf/badgeOf 同源渲染舞台与成员徽标。
     index = (ROOT / "ui2-workbench" / "index.html").read_text(
         encoding="utf-8")
-    # adapter：快照与 SSE 首帧都把本体项并入同路下发。
-    assert adapter.count("items.push(d.jarvis)") == 1
-    assert adapter.count("items.push(evt.jarvis)") == 1
-    # index：本体项路由 JARVIS_STAGE，列表 rig 与聊天头同源。
-    assert "item.botId===JARVIS_ID?JARVIS_STAGE" in index
-    assert "syncListRigState" in index
-    assert index.count("statusOf(JARVIS_STAGE)") >= 3
-    assert '+(e?statusOf(e):"idle")' not in index
-    assert "badge.outerHTML=stateBadgeHTML(e)" in index
+    start = index.index("/* adapter.js 内嵌")
+    adapter = index[index.rindex("<script>", 0, start):
+                    index.index("</script>", start)]
+    # adapter：快照（含 SSE 首帧）本体项与员工同批映射；
+    # changed 帧 employee（含本体）同路 onChanged。
+    assert adapter.count("jarvis: mapAvatarItem(d && d.jarvis)") == 1
+    assert "opts.onSnapshot(mapAvatarSnapshot(payload))" in adapter
+    assert "var item = mapAvatarItem(payload.employee);" in adapter
+    assert "if (item && opts.onChanged) opts.onChanged(item);" in adapter
+    # 页面：快照与增量都进 lsApplyState，本体 id 专路写 jarvisLive*。
+    assert "if(snap.jarvis)lsApplyState(snap.jarvis,true);" in index
+    assert ("onChanged:function(it){lastSeq=Math.max(lastSeq,it.seq||0);"
+            "lsApplyState(it)}") in index
+    assert 'if(id==="jarvis"){jarvisLiveState=st;' in index
+    # 本体状态/活动只读 jarvisLive*，舞台与徽标同源（不借员工 status）。
+    assert ('if(id==="jarvis")return LS_STATES.indexOf(jarvisLiveState)'
+            '>=0?jarvisLiveState:"idle";') in index
+    assert 'var a=id==="jarvis"?jarvisLiveActivity:(emp(id)||{}).activity;' in index
+    assert "var st=lsStateOf(id),act=lsActivityOf(id),b=badgeOf(id);" in index
+    assert ('if(id==="jarvis"){var js=typeof lsStateOf==="function"'
+            '?lsStateOf(id):"idle";') in index

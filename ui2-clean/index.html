@@ -34,7 +34,11 @@
 --dur-fast:120ms;--dur:180ms;--dur-slow:240ms;--dur-drawer:200ms;--dur-scrim:150ms;--ease-out:cubic-bezier(.22,1,.36,1)}
 *{box-sizing:border-box;margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
 body{background:var(--paper);color:var(--ink)}
-button{cursor:pointer;border:0;background:none;color:inherit;font:inherit}
+button{border:0;background:none;color:inherit;font:inherit}
+button:not(:disabled),summary,.comp .screen{cursor:pointer}
+button:disabled{cursor:not-allowed}
+.bot:not(:disabled):active,.node:not(:disabled):active,.chip:not(:disabled):active,.space-item:not(:disabled):active,.comp .screen:active{background:var(--surface-selected)}
+.comp .screen:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
 .app{display:grid;grid-template-columns:272px minmax(0,1fr);height:100vh;transition:grid-template-columns var(--dur-slow) var(--ease-out)}
 .app.roster-off{grid-template-columns:0 minmax(0,1fr)}.app.roster-off .side{visibility:hidden;overflow:hidden;border-right:0}
 .app.roster-off .chat-top{padding-left:222px}.app.roster-off .page{padding-left:222px}
@@ -97,6 +101,8 @@ button{cursor:pointer;border:0;background:none;color:inherit;font:inherit}
 .pill b{font-size:var(--fs-17)}.pill span{display:block;font-size:var(--fs-12);color:var(--ink2)}
 .top-r{margin-left:auto;display:flex;gap:var(--sp-2)}
 .chip{border:1px solid var(--line);background:var(--panel);border-radius:var(--rd-pill);padding:var(--sp-2) var(--sp-3);font-size:var(--fs-12)}
+.suggest-row{display:flex;flex-wrap:wrap;gap:var(--sp-2);margin-top:var(--sp-2)}
+.suggest-chip{min-height:36px;font-size:var(--fs-13)}
 .stream{flex:1;overflow-y:auto;padding:var(--sp-5)}
 .col{max-width:720px;margin:0 auto;display:flex;flex-direction:column;gap:var(--sp-4)}
 .day{text-align:center;font-size:var(--fs-12);color:var(--ink3)}
@@ -171,7 +177,8 @@ select{appearance:none;-webkit-appearance:none;background-image:url("data:image/
 .screen .bigav{width:64px;height:64px;border-radius:var(--rd-20);overflow:hidden;margin:0 auto var(--sp-2);box-shadow:var(--shadow-card)}
 .screen .bigav svg,.screen .bigav img{width:100%;height:100%;display:block;object-fit:cover}
 .notify-stack{position:fixed;top:16px;right:16px;z-index:200;display:flex;flex-direction:column;gap:10px;max-width:min(340px,90vw)}.notify-card{display:flex;gap:10px;align-items:flex-start;background:var(--panel,#fff);color:var(--ink);border:1px solid var(--border,#e5e0d8);border-radius:14px;box-shadow:0 12px 32px rgba(0,0,0,.18);padding:12px;animation:notifyIn .35s ease-out}.notify-card img{width:40px;height:40px;border-radius:50%;object-fit:cover}.notify-card b{font-size:14px}.notify-card p{margin:2px 0 8px;font-size:13px;color:var(--ink2,#555)}.notify-card .nbtn{border:0;border-radius:8px;padding:5px 12px;background:var(--accent,#c96a1e);color:#fff;cursor:pointer}.notify-card .nx{margin-left:auto;border:0;background:none;cursor:pointer;font-size:16px;color:var(--ink3,#888)}@keyframes notifyIn{from{transform:translateX(110%);opacity:0}to{transform:none;opacity:1}}@media (prefers-reduced-motion:reduce){.notify-card{animation:none}}
-.toast{position:fixed;left:50%;bottom:84px;box-shadow:var(--shadow-float);transform:translateX(-50%) translateY(16px);background:var(--ink);color:var(--on-ink);padding:var(--sp-3) var(--sp-4);border-radius:var(--rd-12);font-size:var(--fs-13);opacity:0;pointer-events:none;transition:opacity var(--dur-slow) var(--ease-out),transform var(--dur-slow) var(--ease-out);z-index:60;max-width:90vw;text-align:center}
+.toast{position:fixed;left:50%;top:18px;bottom:auto;box-shadow:var(--shadow-float);transform:translateX(-50%) translateY(-8px);background:var(--ink);color:var(--on-ink);padding:var(--sp-3) var(--sp-4);border-radius:var(--rd-12);font-size:var(--fs-13);opacity:0;pointer-events:none!important;transition:opacity var(--dur-slow) var(--ease-out),transform var(--dur-slow) var(--ease-out);z-index:200;max-width:min(560px,calc(100vw - 32px));text-align:center;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+body.mobile .toast{max-width:min(402px,calc(100vw - 32px))}
 .toast.on{opacity:1;transform:translateX(-50%)}
 /* V-6 动效三档 120/180/240ms+ease-out:hover/菜单/抽屉/弹窗全走令牌 */
 .iconbtn,.nav button,.floatbar button,.chip,.dacts button,.kindcard .acts button,.tpl button,.newbot,.send{transition:background-color var(--dur-fast) var(--ease-out),color var(--dur-fast) var(--ease-out)}
@@ -250,6 +257,9 @@ body.mobile details.adv summary{min-height:44px;display:flex;align-items:center}
 /* 手机头像按钮触摸宽:7列时37.4px<44,手机档改5列(390宽实测约55.6px,6列仅45px余量太小且360宽跌破44);桌面7列不动 */
 body.mobile .avgrid{grid-template-columns:repeat(7,1fr)}
 .comp-toggle{display:none}
+.bc-comp-close{display:none;align-items:center;justify-content:center;width:44px;height:44px;border-radius:var(--rd-12);color:var(--ink2);font-size:20px;flex:none}
+body.mobile .bc-comp-close{display:inline-flex}
+@media(max-width:1100px){.bc-comp-close{display:inline-flex}}
 @media(max-width:900px){.app{grid-template-columns:216px minmax(0,1fr)}.app.roster-off{grid-template-columns:0 minmax(0,1fr)}}
 @media(max-width:1100px){#view-chat.on{grid-template-columns:minmax(0,1fr)}
  .comp{display:none;position:fixed;right:0;top:0;bottom:0;width:min(380px,92vw);z-index:45;box-shadow:var(--shadow-float);overflow-y:auto}
@@ -267,6 +277,9 @@ details.adv summary::-webkit-details-marker{display:none}
 details.adv summary::after{content:" ▸";color:var(--ink3)}
 details.adv[open] summary::after{content:" ▾"}
 .adv-group{margin:18px 0 2px;font-size:13px;font-weight:700;color:var(--ink2);border-top:1px solid var(--line);padding-top:12px}
+details.adv-group summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-size:14px}
+.plugin-rows{font-weight:400;font-size:13px;color:var(--ink2);line-height:1.9;padding:4px 0 10px}
+.plugin-rows .sub{color:var(--ink3)}
 .adv-summary{display:block;flex-basis:100%;order:3;margin-top:4px;font-size:12px;font-weight:400;color:var(--ink3);line-height:1.5}
 details.dept-opt{margin-top:var(--sp-2);border-top:none;padding-top:0}
 details.dept-opt summary{display:flex;align-items:center;gap:8px;min-height:36px}
@@ -468,7 +481,7 @@ body.reduce-motion *{animation:none!important;transition:none!important}
 </div>
 
 <div class="scrim" id="scrim"><div class="modal" id="modal"></div></div>
-<div class="toast" id="toast"></div><div class="notify-stack" id="notifyStack" aria-live="polite"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div><div class="notify-stack" id="notifyStack" aria-live="polite"></div>
 
 <script>
 /* JarvisClean 地基（清理版基线重做·第一模块，2026-12-18）
@@ -977,9 +990,18 @@ body.reduce-motion *{animation:none!important;transition:none!important}
     e.code = code; e.status = status || 0;
     return e;
   }
+  /* ops 423/403 英文原始错误改中文友好提示：按 code 映射，不把英文原样抛给 Hughes */
+  var ZH_ERR_BY_CODE = {
+    ops_locked: "操作台已锁定，先到设置里解锁操作台再接管或操作",
+    not_owner: "只有 Hughes（Owner）能用操作台和接管功能",
+    vault_locked: "保险库已锁定，先解锁再操作"
+  };
   function errorText(e) {
     if (!e) return "未知错误";
-    return (e.message || String(e)) + (e.code ? "（" + e.code + "）" : "");
+    if (e.code && ZH_ERR_BY_CODE[e.code]) return ZH_ERR_BY_CODE[e.code];
+    var msg = e.message || String(e);
+    if (!/[\u4e00-\u9fff]/.test(msg)) msg = "操作未成功，请重试；细节已记入控制台";
+    return msg + (e.code ? "（" + e.code + "）" : "");
   }
 
   /* 后端错误信封：detail 可为 {code,message} / 字符串 / 数组（422 校验） */
@@ -1949,6 +1971,33 @@ body.reduce-motion *{animation:none!important;transition:none!important}
     return once().catch(function(e){if(e&&e.status===401){token=null;return connect().then(once)}throw e});
   }
 
+  /* 插件启动状态真值（/v1/startup plugins）：字段缺失如实 unknown+missing，
+     不编造计数；失败明细只透传后端脱敏字段。 */
+  function startupPlugins() {
+    return request("/v1/startup").then(function (d) {
+      var p = d && typeof d === "object" ? d.plugins : null;
+      if (!p || typeof p !== "object") {
+        return { status: "unknown", total: null, activated: null,
+          failed: null, pending: null, failures: [],
+          startedAt: null, finishedAt: null, missing: true };
+      }
+      function num(v) {
+        return (typeof v === "number" && isFinite(v) && v >= 0) ? v : null;
+      }
+      var failures = Array.isArray(p.failures) ? p.failures.map(function (f) {
+        f = f && typeof f === "object" ? f : {};
+        return { pluginId: f.plugin_id == null ? null : String(f.plugin_id),
+          error: f.error == null ? "" : String(f.error) };
+      }) : [];
+      return { status: typeof p.status === "string" && p.status ? p.status : "unknown",
+        total: num(p.total), activated: num(p.activated),
+        failed: num(p.failed), pending: num(p.pending),
+        failures: failures,
+        startedAt: p.started_at || null, finishedAt: p.finished_at || null,
+        missing: false };
+    });
+  }
+
   window.JarvisAdapter = {
     live: live,
     standalone: standalone,
@@ -2045,7 +2094,8 @@ body.reduce-motion *{animation:none!important;transition:none!important}
     opsBackupList: opsBackupList, opsBackupRun: opsBackupRun,
     opsBackupDrill: opsBackupDrill, opsBackupRestore: opsBackupRestore,
     opsAudit: opsAudit, opsDevices: opsDevices, opsPairCode: opsPairCode,
-    opsDeviceRevoke: opsDeviceRevoke, opsDiagnostics: opsDiagnostics
+    opsDeviceRevoke: opsDeviceRevoke, opsDiagnostics: opsDiagnostics,
+    startupPlugins: startupPlugins
   };
 })();
 
@@ -2093,7 +2143,7 @@ function migrateIds(){const nameToId={};for(const e of state.employees)nameToId[
   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-/.test(old)){e.id=uuid();if(state.chats[old]){state.chats[e.id]=state.chats[old];delete state.chats[old]}nameToId[e.name]=e.id}
   if(!e.sessionId)e.sessionId="sess-"+uuid();e.status=normalizeStatus(e.status)}
  for(const e of state.employees){if(e.parentAgentId===undefined){e.parentAgentId=(e.reportsTo&&e.reportsTo!=="贾维斯"&&nameToId[e.reportsTo])?nameToId[e.reportsTo]:JARVIS_ID}delete e.reportsTo}}
-migrateIds();
+try{migrateIds()}catch(e){console.error("[init] migrateIds",e)}
 function bossName(e){if(!e||!e.parentAgentId||e.parentAgentId===JARVIS_ID)return"Hughes";const b=emp(e.parentAgentId);return b?b.name:"Hughes"}
 function save(){if(LIVE)return;try{localStorage.setItem(KEY,JSON.stringify(state));}catch(e){}}
 /* ===== Avatar Studio：以官方蛋形吉祥物为母版的 14 种吉祥物家族角色（正式素材，非 SVG 换色） =====
@@ -2167,11 +2217,11 @@ function renderPhone(){const n=state.employees.length;
  $("#phChatState").textContent=e?`${e.role} · ${STATES[statusOf(e)].n} · 当前模型 ${modelDisplay(e.model)}`:"";
  $("#phInput").placeholder="跟"+curName()+"说点什么…";
  $("#phDetailBtn").onclick=()=>{if(e)openEdit(e.id);else toast("先创建第一位员工")};
- $("#phComp").innerHTML=`<b>电脑执行状态：未连接</b><br>连接后这里显示真实画面与任务，授权后可暂停 / 接管 / 恢复。原型不放假画面。${e?`<br>当前员工：${esc(e.name)} · ${STATES[statusOf(e)].n}<br>权限：${esc(e.permProfile||"安全默认")}<br>审批：${esc(e.approval||e.perm||"重要动作先经你批准")}`:""}`;
- $("#phCol").innerHTML=(window.permApprovalCardsHTML?window.permApprovalCardsHTML():"")+msgsHTML(e);
+ $("#phComp").innerHTML=`<button type=\"button\" class=\"bc-comp-close\" onclick=\"window.__compClosed=true;document.getElementById('phComp').style.display='none';document.getElementById('compPanel').classList.remove('open');document.body.classList.remove('comp-expanded')\" aria-label=\"关闭电脑区\">×</button><b>电脑执行状态：未连接</b><br>连接后这里显示真实画面与任务，授权后可暂停 / 接管 / 恢复。原型不放假画面。${e?`<br>当前员工：${esc(e.name)} · ${STATES[statusOf(e)].n}<br>权限：${esc(e.permProfile||"安全默认")}<br>审批：${esc(e.approval||e.perm||"重要动作先经你批准")}`:""}`;
+ $("#phCol").innerHTML=(window.permApprovalCardsHTML?window.permApprovalCardsHTML():"")+msgsHTML(e)+suggestHTML(e);
  const ps=$(".ph-stream");if(ps)ps.scrollTop=1e6;
 }
-function pick(id){if(!emp(id))return;if(window.jcClearUnread)jcClearUnread(id);sel=id;show("chat");if(document.body.classList.contains("mobile"))phShow("detail");renderAll();if(LIVE)liveLoadHistory(id)}
+function pick(id){if(!emp(id))return;window.__compClosed=false;var _phc=document.getElementById("phComp");if(_phc)_phc.style.display="";if(window.jcClearUnread)jcClearUnread(id);sel=id;show("chat");if(document.body.classList.contains("mobile"))phShow("detail");renderAll();if(LIVE)liveLoadHistory(id)}
 function curName(){return emp(sel)?emp(sel).name:"AI 员工"}
 const KIND={task:["任务开始","kind-task"],tool:["工具运行","kind-tool"],progress:["进度更新","kind-progress"],approval:["审批请求","kind-approval"],error:["异常","kind-error"],result:["完成结果","kind-result"],file:["文件与交付成果","kind-file"]};
 function msgsHTML(e){const msgs=state.chats[sel]||[];
@@ -2185,7 +2235,7 @@ function msgsHTML(e){const msgs=state.chats[sel]||[];
   ?`<div class="msg me${cont?" cont":""}"><div><div class="bub">${esc(m.text)}</div>${time}</div></div>`
   :`<div class="msg${cont?" cont":""}">${cont?`<div class="mav-sp"></div>`:`<div class="mav">${e?avatarIMG(e):`<img loading="lazy" decoding="async" src="${EGG}" alt="">`}</div>`}<div>${cont?"":`<div class="who"><b>${esc(curName())}</b>${e?" · "+esc(e.role):""}</div>`}<div class="bub">${esc(m.text)}</div>${time}</div></div>`}).join("")}
 function decideApproval(i,ok){const m=(state.chats[sel]||[])[i];if(!m)return;m.decided=ok?"你已批准（演示，未执行真实动作）":"你已拒绝";const e=emp(sel);if(e)e.status=ok?"working":"idle";renderAll()}
-function compToggleHTML(){return "<button class=\"chip comp-toggle\" onclick=\"document.getElementById('compPanel').classList.toggle('open')\">电脑工作区</button>"}
+function compToggleHTML(){return "<button class=\"chip comp-toggle\" onclick=\"window.__compClosed=false;var ph=document.getElementById('phComp');if(ph)ph.style.display='';document.getElementById('compPanel').classList.toggle('open')\">电脑工作区</button>"}
 function renderChat(){let e=emp(sel);if(!e&&state.employees.length){sel=state.employees[0].id;e=emp(sel)}
  $("#chatAv").className="face av-anim-"+(e?statusOf(e):"idle");
  $("#chatAv").innerHTML=e?avatarIMG(e):`<img loading="lazy" decoding="async" src="${EGG}" alt="">`;
@@ -2196,13 +2246,13 @@ function renderChat(){let e=emp(sel);if(!e&&state.employees.length){sel=state.em
  let h=state.employees.length?`<div class="day">今天</div>`:"";
  if(!state.employees.length)h+=`<div class="welcome empty-state"><img loading="lazy" decoding="async" src="${EGG}" alt="" style="width:96px;height:96px"><h2>创建第一位 AI 员工</h2>
   <p style="color:var(--ink3)">起个名字、一句话说清职责、选一款吉祥物头像。</p><button class="btn-p" style="max-width:300px" onclick="openCreate()">＋ 创建第一位 AI 员工</button></div>`;
- h+=(window.permApprovalCardsHTML?window.permApprovalCardsHTML():"")+msgsHTML(e);
+ h+=(window.permApprovalCardsHTML?window.permApprovalCardsHTML():"")+msgsHTML(e)+suggestHTML(e);
  $("#col").innerHTML=h;$(".stream").scrollTop=1e6;
  renderComp(e);
 }
 function renderComp(e){$("#compPanel").innerHTML=`
- <div class="comp-h"><div><h2>${e?esc(e.name)+" 的工作空间":"团队电脑区"}</h2><p>独立工作空间 · 与其他员工隔离</p></div><span class="off-badge">未连接</span></div>
- <div class="screen"><div>${e?`<div class="bigav av-anim-${statusOf(e)}">${avatarIMG(e)}</div>`:`<img loading="lazy" decoding="async" src="${EGG}" alt="">`}<b>电脑未连接</b><p>连接后显示真实画面</p></div></div>
+ <div class="comp-h"><div><h2>${e?esc(e.name)+" 的工作空间":"团队电脑区"}</h2><p>独立工作空间 · 与其他员工隔离</p></div><span class="off-badge">未连接</span><button type="button" class="bc-comp-close" onclick="window.__compClosed=true;document.getElementById('phComp').style.display='none';document.getElementById('compPanel').classList.remove('open');document.body.classList.remove('comp-expanded')" aria-label="关闭电脑区">×</button></div>
+ <div class="screen" tabindex="0" role="button" aria-label="展开或收起电脑区" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();document.body.classList.toggle('comp-expanded')}"><div>${e?`<div class="bigav av-anim-${statusOf(e)}">${avatarIMG(e)}</div>`:`<img loading="lazy" decoding="async" src="${EGG}" alt="">`}<b>电脑未连接</b><p>连接后显示真实画面</p></div></div>
  ${e?`<div class="detail"><h4>员工资料</h4>
   <div class="row"><span>专属头像</span><b>吉祥物家族 · ${avatarName(e)}</b></div><div class="row"><span>职位</span><b>${esc(e.role)}</b></div><div class="row"><span>部门</span><b>${esc(e.dept)}</b></div><div class="row"><span>生日</span><b>${esc(birthdayLabel(e))}</b></div><div class="row"><span>性格</span><b>${esc(personalityLabel(e))}</b></div>
   <div class="row"><span>汇报对象</span><b>${esc(bossName(e))}</b></div><div class="row"><span>当前模型（来源）</span><b>${esc(modelDisplay(e.model))}</b></div>
@@ -2228,6 +2278,8 @@ function sendCore(t){if(LIVE&&typeof liveSending!=="undefined"&&liveSending[sel]
  (state.chats[agentId]=state.chats[agentId]||[]).push({from:"me",text:t,time:now(),requestId,sessionId});
  state.chats[agentId].push({kind:"error",text:"未连接模型，消息已记录，未执行。连接模型后它才能回复和干活。",time:now(),requestId,sessionId});
  renderAll()}
+function sendSuggestion(t){sendCore(t)}
+function suggestHTML(e){if(!e||(state.chats[sel]||[]).length>1)return "";return `<div class="suggest-row">${["汇报现在的情况","列今天的工作计划","看待批准的事"].map(t=>`<button class="chip suggest-chip" onclick="sendSuggestion('${t}')">${t}</button>`).join("")}</div>`}
 function send(){const inp=$("#input"),t=inp.value.trim();if(!t)return;inp.value="";sendCore(t)}
 function sendMobile(){const inp=$("#phInput"),t=inp.value.trim();if(!t)return;inp.value="";sendCore(t)}
 $("#input").addEventListener("keydown",e=>{if(e.key==="Enter"&&localStorage.getItem("jarvis-enter-send")!=="0")send()});
@@ -2239,8 +2291,11 @@ function navHTML(el,mobile){const cur=mobile?(phView==="detail"?"chat":phView):v
 function toggleMenu(force){const m=$("#menuPop");const on=force!==undefined?force:!m.classList.contains("on");m.classList.toggle("on",on)}
 function toggleRoster(collapse){document.querySelector(".app").classList.toggle("roster-off",!!collapse);toggleMenu(false)}
 function toggleDrawer(open){$("#phDrawer").classList.toggle("on",!!open);$("#phScrim").classList.toggle("on",!!open)}
+function closeDrawer(){toggleDrawer(false)}
 document.addEventListener("click",e=>{const m=$("#menuPop");if(m.classList.contains("on")&&!m.contains(e.target)&&!e.target.closest("#menuBtn")&&!e.target.closest("#floatBar"))toggleMenu(false)});
-document.addEventListener("keydown",e=>{if(e.key==="Escape"){toggleMenu(false);toggleDrawer(false)}});
+/* bug审计P2: Esc 关弹窗/抽屉/电脑区（菜单+手机抽屉+comp+modal 一并收） */
+document.addEventListener("keydown",e=>{if(e.key!=="Escape")return;toggleMenu(false);closeDrawer();window.__compClosed=true;const ph=document.getElementById("phComp");if(ph)ph.style.display="none";const cp=document.getElementById("compPanel");if(cp)cp.classList.remove("open");document.body.classList.remove("comp-expanded");if($("#scrim").classList.contains("on"))closeModal()});
+/* bug审计P1: modal 增强段 Esc 守卫（walkfix ⑦）与上幂等共存 */
 function show(v){view=v;toggleMenu(false);document.querySelectorAll(".view").forEach(x=>x.classList.toggle("on",x.id==="view-"+v));navHTML($("#nav"));navHTML($("#phNav"),true);if(v==="org")renderOrg();if(v==="models"){renderModels();if(window.mhSyncLive)mhSyncLive()}if(v==="space"&&window.renderSpacePage)renderSpacePage();if(v==="settings"&&window.renderSettings)renderSettings();if(v==="vault"&&window.JarvisVault)JarvisVault.open();if(v==="apps"&&window.JarvisApps)JarvisApps.open();if(v==="skills"&&window.JarvisSkills)JarvisSkills.open();if(v==="usage"&&window.JarvisUsage)JarvisUsage.open();if(v==="work"&&window.JarvisWork)JarvisWork.open();if(v==="space"&&window.renderSpacePage)renderSpacePage()}
 /* D 线 Model Hub 连接面板并入 UI8（原型模拟档）：
    连接状态机对齐 D 线规格 not_connected→testing→connected/failed（+disabled），
@@ -2498,7 +2553,7 @@ function confirmCreate(){if(__creating)return;const f=readForm();if(!f.name){toa
  if(LIVE){liveCreate(f);return}
  try{if(f.companyNewName&&window.createCompanyByName)f.companyId=window.createCompanyByName(f.companyNewName);const e={id:uuid(),sessionId:"sess-"+uuid(),status:"idle",...f,paused:false};
  state.employees.push(e);if(e.companyId&&window.joinCompany)window.joinCompany(e.id,e.companyId);
- state.chats[e.id]=[{from:e.id,text:`你好，Hughes。我是${e.name}，${e.role}，向${bossName(e)}汇报。我的职责：${e.desc}。这是我自己的聊天和记忆空间——你可以在这里继续补充我的工作职责、来源和工作规则，想让我先做什么？`,time:now()}];
+ state.chats[e.id]=[{from:e.id,text:`你好，Hughes。我是${e.name}，${e.role}，向${bossName(e)}汇报。我的职责：${e.desc}。这是我自己的聊天和记忆空间——你可以在这里继续补充我的工作职责、来源和工作规则。`,time:now()}];
  closeModal();sel=e.id;show("chat");if(document.body.classList.contains("mobile"))phShow("detail");renderAll();toast(`已创建员工「${e.name}」（原型本地保存，未写入后端），已进入它的独立聊天`);setTimeout(()=>notifyBot(e,"completed","已就绪，等待你的第一个任务。"),600)}catch(err){createInlineErr("创建失败："+(err&&err.message||err)+"。可修改后重试。")}finally{createSetBusy(false)}}
 function openEditForm(id){const e=emp(id);if(!e)return;editing=id;draft={...e,avatar_id:e.avatar_id||(e.custom_avatar?null:recommendAvatar(e.role,e.desc)),custom_avatar:e.custom_avatar||null,avRecommended:null};delete draft.avatar;
  draftForm("员工详情 · "+e.name,"名称、职责与头像在上面；部门、模型与权限在高级设置里，保存后列表与组织架构同步更新。","保存修改","saveEdit()",false)}
@@ -2583,10 +2638,12 @@ async function liveSend(t){const agentId=sel;const e0=agentId==="jarvis"?null:em
  }catch(e){if(e0)e0.status="error";if(!started)msgs.splice(msgs.indexOf(reply),1);
   msgs.push({kind:"error",text:"发送失败，没有收到回复："+JarvisAdapter.errorText(e),time:now(),requestId,sessionId})}
  liveSending[agentId]=false;liveHistLoaded[agentId]=true;renderAll()}
-migrateAvatars();navHTML($("#nav"));navHTML($("#phNav"),true);renderAll();
+try{migrateAvatars()}catch(e){console.error("[init] migrateAvatars",e)}
+try{navHTML($("#nav"));navHTML($("#phNav"),true)}catch(e){console.error("[init] navHTML",e)}
+try{renderAll()}catch(e){console.error("[init] renderAll",e)}
 /* T5-1:真手机首载自动进手机档(≤640px),桌面手动切换不变 */
-var __jcMq=matchMedia("(max-width:640px)");setMobile(__jcMq.matches);if(__jcMq.addEventListener)__jcMq.addEventListener("change",function(e){setMobile(e.matches)});else if(__jcMq.addListener)__jcMq.addListener(function(e){setMobile(e.matches)});
-if(LIVE)liveBoot();
+var __jcMq=matchMedia("(max-width:640px)");try{setMobile(__jcMq.matches)}catch(e){console.error("[init] setMobile",e)}if(__jcMq.addEventListener)__jcMq.addEventListener("change",function(e){setMobile(e.matches)});else if(__jcMq.addListener)__jcMq.addListener(function(e){setMobile(e.matches)});
+if(LIVE)try{liveBoot()}catch(e){console.error("[init] liveBoot",e)}
 </script><style id="walkfix-css">
 /* walkthrough fix 2026-12-16: preview comp card, compact create, onboarding, attach */
 #view-chat.on{grid-template-columns:minmax(0,1fr) 300px}
@@ -2870,7 +2927,6 @@ body.mobile .ph-comp-in,body.mobile .comp-in{margin-bottom:0}
 
 <style>
 /* audit-fix3: create modal validation feedback (Hughes freeze-feel fix) */
-.toast{z-index:200 !important;bottom:auto;top:18px}
 .field-err{border:2px solid #c0392b !important;outline:2px solid rgba(192,57,43,.25)}
 .field-err-msg{color:#c0392b;font-size:13px;margin:4px 0 8px;font-weight:600}
 .btn-p.need-fill{opacity:.55}
@@ -2951,12 +3007,26 @@ body.mobile .ph-comp-in,body.mobile .comp-in{margin-bottom:0}
 /* bot-click guard 2026-12-16: one bad Bot/render must never lock the page */
 (function(){
   function clearStale(){}
+  function _errLoc(e){
+    var st=e&&e.stack?String(e.stack).split("\n")[1]||"":"";
+    var m=st.match(/\(?([^()\s]+:\d+:\d+)\)?\s*$/);
+    return m?m[1]:"";
+  }
+  function _btnErr(action,e){
+    var cause;
+    if(e&&e.code&&window.JarvisAdapter)cause=JarvisAdapter.errorText(e);
+    else cause=((e&&e.name)||"Error")+": "+((e&&e.message)||String(e))
+      +(_errLoc(e)?"（"+_errLoc(e)+"）":"");
+    console.error("["+action+"]",e);
+    if(window.toast)toast(action+"失败："+cause+"。页面未锁定，可重试或切换其他员工。");
+  }
+  window._btnErr=_btnErr;window._errLoc=_errLoc;
   document.addEventListener("pointerdown",clearStale,true);
   ["pick","openCreate"].forEach(function(name){
     var orig=window[name];if(typeof orig!=="function")return;
     window[name]=function(){try{return orig.apply(this,arguments)}
-      catch(e){console.error("["+name+"]",e);clearStale();
-        if(window.toast)toast("打开失败："+JarvisAdapter.errorText(e)+"。页面未锁定，可重试或切换其他员工。");
+      catch(e){clearStale();
+        if(name==="pick")_btnErr("切换员工",e);else _btnErr("打开创建",e);
         try{renderAll()}catch(_){}}};});
 })();
 </script>
@@ -3165,7 +3235,11 @@ function mhSyncLive(){
  return Promise.all([JarvisAdapter.listProviders(),JarvisAdapter.listModelsAll(),
   JarvisAdapter.getGlobalDefault().catch(function(){return{}})]).then(function(r){
   var list=r[0],models=r[1]||[],gd=r[2]||{};
-  window.__mhGlobalPk=gd.model_pk||gd.default_model_pk||"";
+  var globalDefault={model:gd.model_pk||gd.default_model_pk||gd.model||""};
+  window.__mhGlobalPk=globalDefault.model;
+  /* 保存/设默认后横幅不得陈旧：已有全局默认模型即去掉未连接后缀 */
+  if(globalDefault.model){var bt=document.getElementById("liveBannerText");
+   if(bt&&bt.textContent.indexOf("尚未连接模型")>=0&&window.liveBanner)liveBanner("","",false);}
   list.forEach(function(p){
    p.models=models.filter(function(m){return m.provider_id===p.provider_id});
    if(p.models.length){p.model_id=p.models[0].upstream_model_id||"";p.model_pk=p.models[0].model_pk||""}
@@ -5036,6 +5110,45 @@ var GROUPS=[["general","通用"],["bot","Bot"],["perm","权限"],["vault","保�
 var cur="general";
 function tag(t){return '<span class="set-tag">'+t+'</span>'}
 function line(t,d,ctl){return '<div class="set-line"><div><b>'+t+'</b><span>'+d+'</span></div><div class="set-ctl">'+ctl+'</div></div>'}
+var pluginSt={open:false,loading:false,data:null,err:"",tries:0,timer:null};
+var PLUGIN_STATUS={idle:"待命",disabled:"已停用",pending:"待激活",running:"激活中",done:"已完成",failed:"失败",unknown:"未知"};
+function pluginNum(v){return v==null?"未知":v}
+function pluginStatusCardHTML(){
+ var live=!!(window.JarvisAdapter&&JarvisAdapter.live),inner;
+ if(!live)inner='<div class="plugin-rows"><p class="sub">原型模式未连接后端，连接后展开这里查看插件启动状态真值。</p></div>';
+ else if(pluginSt.loading&&!pluginSt.data)inner='<div class="plugin-rows"><p class="sub">正在读取插件启动状态…</p></div>';
+ else if(pluginSt.err)inner='<div class="plugin-rows"><p class="sub" role="alert">插件启动状态读取失败：'+esc(pluginSt.err)+'</p><button class="set-btn" onclick="pluginRetry()">重试</button></div>';
+ else if(!pluginSt.data)inner='<div class="plugin-rows"><p class="sub">展开后读取插件启动状态。</p></div>';
+ else if(pluginSt.data.missing)inner='<div class="plugin-rows"><p class="sub">后端这次没有提供插件启动状态。</p></div>';
+ else{var d=pluginSt.data;
+  inner='<div class="plugin-rows">状态：'+esc(PLUGIN_STATUS[d.status]||PLUGIN_STATUS.unknown)
+   +'<br>插件总数 '+pluginNum(d.total)+' · 已激活 '+pluginNum(d.activated)
+   +' · 待激活 '+pluginNum(d.pending)+' · 激活失败 '+pluginNum(d.failed);
+  if(d.status==="running"||d.status==="pending")inner+='<p class="sub">核心功能已可用，插件还在逐个激活，状态会自动刷新。</p>';
+  if(d.failures&&d.failures.length)inner+='<br>失败明细：'+d.failures.map(function(f){
+    return '<br>'+esc(f.pluginId||"未知插件")+'：'+esc(f.error||"未提供原因")}).join("");
+  inner+='</div>';}
+ return '<details class="adv-group"'+(pluginSt.open?" open":"")+' ontoggle="pluginToggle(this.open)"><summary>插件启动状态</summary>'+inner+'</details>';
+}
+function pluginLoad(){
+ if(pluginSt.loading||!(window.JarvisAdapter&&JarvisAdapter.live&&JarvisAdapter.startupPlugins))return;
+ pluginSt.loading=true;
+ JarvisAdapter.startupPlugins().then(function(d){
+  pluginSt.loading=false;pluginSt.data=d;pluginSt.err="";
+  if(window.renderSettings)renderSettings();
+  if(pluginSt.open&&(d.status==="running"||d.status==="pending")&&pluginSt.tries<30){
+   pluginSt.tries++;clearTimeout(pluginSt.timer);
+   pluginSt.timer=setTimeout(pluginLoad,2000);}
+ }).catch(function(e){
+  pluginSt.loading=false;pluginSt.err=_zhErr(e);
+  if(window.renderSettings)renderSettings();});
+}
+window.pluginToggle=function(open){
+ pluginSt.open=!!open;
+ if(!open){clearTimeout(pluginSt.timer);return}
+ if(!pluginSt.data&&!pluginSt.err)pluginLoad();
+};
+window.pluginRetry=function(){pluginSt.err="";pluginSt.tries=0;pluginLoad()};
 function body(go){
  var live=!!(window.JarvisAdapter&&JarvisAdapter.live);
  if(cur==="general")return '<div class="set-card">'
@@ -5047,7 +5160,7 @@ function body(go){
   +line("输入","回车发送消息",'<button class="set-btn" onclick="setToggle(\'jarvis-enter-send\',this)">'+(localStorage.getItem("jarvis-enter-send")==="0"?"已关闭":"已开启")+'</button>')
   +(live?'<div class="jc-ops"></div>':line("关于","JARVIS 2.0",tag("未连接"))+line("更新","检查新版本",tag("未连接"))+line("系统","健康 / 备份 / 审计 / 设备",tag("未连接")))
   +line("性能","减少界面动画",'<button class="set-btn" onclick="setMotion(this)">'+(document.body.classList.contains("reduce-motion")?"已开启":"已关闭")+'</button>')
-  +'</div>';
+  +'</div>'+`${pluginStatusCardHTML()}`;
  if(cur==="bot")return '<div class="set-card">'
   +line("时区","Bot 排期与提醒使用的时区",'<select class="set-sel" onchange="localStorage.setItem(\'jarvis-tz\',this.value);toast(\'时区已保存\')">'+["America/Tijuana","Asia/Shanghai","Asia/Hong_Kong","UTC"].map(function(z){return '<option'+((localStorage.getItem("jarvis-tz")||"America/Tijuana")===z?" selected":"")+'>'+z+'</option>'}).join("")+'</select>')
   +line("导入 Bot","从 JSON 文件导入员工",live?tag("未接通")+'<button class="set-btn" disabled>导入</button>':'<label class="set-btn">导入<input type="file" accept=".json" hidden onchange="setImport(this)"></label>')
@@ -5078,6 +5191,7 @@ function html(go){
 }
 window.setGroup=function(g){cur=g;window.renderSettings()};
 var opsSt={loaded:false,health:null,about:null,up:null,backup:null,list:null,audit:null,devices:null,err:"",confirm:"",pair:"",busy:""};
+function _zhErr(e){var _code=e&&e.code;if(_code==="ops_locked")return "操作台已锁定，先到设置里解锁操作台再接管或操作";if(_code==="not_owner")return "只有 Hughes（Owner）能用操作台和接管功能";return window.JarvisAdapter?JarvisAdapter.errorText(e):((e&&e.message)||"操作失败")}
 function opsEsc(x){return String(x==null?"":x).replace(/[<>&"]/g,function(c){return{"<":"&lt;",">":"&gt;",'&':"&amp;",'"':"&quot;"}[c]})}
 function opsRender(){
  var boxes=document.querySelectorAll(".jc-ops");if(!boxes.length)return;
@@ -5111,7 +5225,7 @@ function opsRender(){
 function opsLoad(){
  if(!(window.JarvisAdapter&&JarvisAdapter.live))return;
  var A=JarvisAdapter;
- function keep(p,k){return p.then(function(d){opsSt[k]=d}).catch(function(e){if(!opsSt.err)opsSt.err=(e&&e.message)||"读取失败"})}
+ function keep(p,k){return p.then(function(d){opsSt[k]=d}).catch(function(e){if(!opsSt.err)opsSt.err=_zhErr(e)})}
  Promise.all([keep(A.opsHealth(),"health"),keep(A.opsAbout(),"about"),keep(A.opsUpgradeStatus(),"up"),
   keep(A.opsBackupStatus(),"backup"),keep(A.opsBackupList(),"list"),keep(A.opsAudit(),"audit"),keep(A.opsDevices(),"devices")])
   .then(function(){opsSt.loaded=true;opsRender()});
@@ -5120,7 +5234,7 @@ document.addEventListener("click",function(ev){
  var btn=ev.target.closest&&ev.target.closest("[data-ops]");if(!btn)return;
  var act=btn.getAttribute("data-ops"),id=btn.getAttribute("data-opsid")||"";
  var A=window.JarvisAdapter;if(!A||!A.live)return;
- function fail(e){opsSt.err=(e&&e.message)||"操作失败";opsSt.busy="";opsRender()}
+ function fail(e){opsSt.err=_zhErr(e);opsSt.busy="";opsRender()}
  if(act==="refresh"){opsSt.err="";opsLoad();return}
  if(act==="cancel"){opsSt.confirm="";opsRender();return}
  if(act==="copyver"){var v=opsSt.about?("JARVIS "+(opsSt.about.version||"2.0")):"JARVIS 2.0";
@@ -5332,7 +5446,7 @@ function mount(){
  if(old)old.replaceWith(node);
  else{var scr=panel.querySelector(".screen");if(scr)scr.after(node);else panel.appendChild(node)}
  var ph=document.getElementById("phComp");
- if(ph&&document.body.classList.contains("mobile")){
+ if(ph&&document.body.classList.contains("mobile")&&!window.__compClosed){
    ph.style.display="";ph.innerHTML=html(e);
  }
 }
@@ -5854,4 +5968,13 @@ if(typeof _send==="function"){
 </script>
 <style>.jc-profile-av img{width:92px;height:92px;object-fit:cover;border-radius:24px}</style>
 <style>@media(max-width:640px){.set-wrap{grid-template-columns:1fr!important}.set-line{flex-wrap:wrap}.set-ctl{flex-wrap:wrap}}</style>
+<style>
+/* accept2 手机触控目标 ≥44px：全部 body.mobile 作用域，桌面尺寸不动 */
+body.mobile button{min-height:44px!important;min-width:44px!important}
+body.mobile summary{min-height:44px}
+body.mobile input:not([type="checkbox"]),body.mobile select,body.mobile textarea{min-height:44px}
+body.mobile .set-line{min-height:44px}
+body.mobile .set-sel,body.mobile .set-in{min-height:44px}
+body.mobile .chip,body.mobile .suggest-chip{min-height:44px}
+</style>
 </body></html>
