@@ -124,7 +124,7 @@ def build_agent_executor_resolver(
     ``set_agent_resolver`` 的契约是：输入 agent id，返回 ``(capability_id,
     inputs) -> output`` 的**可调用执行器**。返回员工名字字符串会直接触发
     ``'str' object is not callable`` —— 这正是验收项三要消灭的失败形态。
-    这里每个已知 agent id 都绑定到同一个真实执行器（``LCore`` 的
+    这里每个已知 agent id 都绑定到同一个真实执行器（本地工具注册表的
     ``capability_executor``），未知 id 返回 ``None``（引擎会回退到默认路径）。
     """
     agent_to_employee: Dict[str, str] = {}

@@ -130,6 +130,21 @@ PORTED_UPSTREAM_MARKERS: Tuple[str, ...] = (
 )
 
 
+#: 第 8 节双引擎随包组件标记（模板手工章节）：任一缺失即构建失败。
+#: 登记真相源 compliance/DUAL-ENGINE-SBOM.json（bundled）+
+#: packaging/dual-engine-manifest.json（Node 钉版 24.24.0）。
+DUAL_ENGINE_MARKERS: Tuple[str, ...] = (
+    "## 8. 双引擎（Node sidecar）随包组件",
+    "Node.js 24.24.0",
+    "runtime-node/node.exe",
+    "runtime-node/LICENSE",
+    "jarvis-node-sidecar 1.0.0",
+    "sidecar/src/server.ts",
+    "compliance/DUAL-ENGINE-SBOM.json",
+    "packaging/dual-engine-manifest.json",
+)
+
+
 class Distribution:
     __slots__ = ("name", "version", "license", "license_files", "home", "dist_info")
 
@@ -385,6 +400,9 @@ def _validate(text: str, app_dir: Path, items: List[Distribution]) -> None:
     for marker in PORTED_UPSTREAM_MARKERS:
         if marker not in text:
             problems.append(f"声明中缺少五家上游移植标记：{marker}")
+    for marker in DUAL_ENGINE_MARKERS:
+        if marker not in text:
+            problems.append(f"声明中缺少双引擎随包标记：{marker}")
     if problems:
         raise SystemExit("第三方许可声明校验失败：\n  - " + "\n  - ".join(problems))
 

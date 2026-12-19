@@ -15,7 +15,7 @@ from ..ai.tool_registry import Tool
 from ..tasks._queue_paths import resolve_sqlite_store
 from .audit import AutomationAudit
 from .confirm import SqliteConfirmationBroker
-from .contracts import AutomationError, BackendKind
+from .contracts import BackendKind
 from .estop import EmergencyStop, get_emergency_stop
 from .gate import AutomationGate, GateDecision
 from ..computer.guard import Guard
@@ -97,16 +97,19 @@ def build_automation_tools(
         return json.dumps(payload, ensure_ascii=False, default=str)
 
     def open_session(backend: str = "", **kwargs: Any) -> str:
-        """打开自动化会话（fake 或 native 后端）。"""
+        """打开自动化会话（native 真后端；fake 仅测试注入不经此面）。"""
         requested = str(backend or kwargs.get("backend") or decision.backend_kind.value)
         if requested != decision.backend_kind.value:
             return _json({"status": "error", "error": "backend_not_allowed"})
-        from .backends import create_backend
+        from ..computer.backends import (
+            ComputerBackendUnavailable,
+            create_computer_backend,
+        )
 
         try:
-            backend_impl = create_backend(BackendKind(requested))
-        except AutomationError as exc:
-            return _json({"status": "error", "error": exc.reason})
+            backend_impl = create_computer_backend(BackendKind(requested))
+        except ComputerBackendUnavailable as exc:
+            return _json({"status": "error", "error": str(exc)})
         # 允许清单由运维配置，绝不接受模型自带参数；默认空 → 不能执行任何目标。
         session = registry.open(
             principal=principal,
@@ -157,11 +160,11 @@ def build_automation_tools(
             tool_id="jarvis.automation.session.open",
             name="automation.session.open",
             version="1.0.0",
-            description="打开自动化会话（fake / native 后端，默认无允许目标）",
+            description="打开自动化会话（native 真后端，默认无允许目标）",
             capability="automation.session.open",
             schema={
                 "type": "object",
-                "properties": {"backend": {"type": "string", "default": "fake"}},
+                "properties": {"backend": {"type": "string", "default": "native"}},
             },
             fn=open_session,
             risk="MEDIUM",

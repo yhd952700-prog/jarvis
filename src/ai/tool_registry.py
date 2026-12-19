@@ -1,5 +1,5 @@
 """
-Tool Registry & Router — MASTER-SPEC Phase 9 (L-Core) / §40-41.
+Tool Registry & Router — MASTER-SPEC Phase 9 / §40-41.
 
 Bridges the Execution Kernel's ``capability_id``-based planning to *real* tool
 execution. The Execution Kernel's ``ActionExecutor`` simulates capability calls
@@ -906,3 +906,23 @@ class ToolRouter:
             return envelope
 
         return run
+
+
+def executable_capabilities(registry: ToolRegistry) -> Callable[[], set]:
+    """Zero-arg provider of capabilities with an ACTIVE tool in ``registry``.
+
+    Sole definition (moved from the deleted LCore bridge, backend-five
+    batch 4): planner contract checks the same capability namespace the
+    router routes by. Broken introspection returns empty rather than
+    rejecting every goal; execution itself still fails closed.
+    """
+    def _provide() -> set:
+        try:
+            return {
+                t.capability
+                for t in registry._tools.values()
+                if registry._status.get(t.tool_id) == ToolStatus.ACTIVE
+            }
+        except Exception:  # noqa: BLE001
+            return set()
+    return _provide

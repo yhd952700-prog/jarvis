@@ -605,7 +605,7 @@ def run_reliable_operation(
 ) -> Dict[str, Any]:
     """带重试/超时/人话失败提示的操作执行器。
 
-    落点：本机命令（``automation._run_shell_command`` 的 ShellAdapter 执行）
+    落点：本机命令（``automation._run_shell_command`` 的 LocalEnvironment 执行）
     与电脑操作（``automation_action`` 的 backend.execute，含打开浏览器）。
     只在“没跑成”时重试：抛异常或超时才重试；命令本身跑完了、返回了
     非零退出码，那是“跑完了但没成”，不重试（重试会把副作用跑两遍）。

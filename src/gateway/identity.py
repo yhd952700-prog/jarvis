@@ -36,7 +36,7 @@
 * ``scope`` 是身份的**作用域上限**（L0-L7），不是单条授权的 scope —— 身份内核
   把权限存成扁平 ``Set[str]``，**不保留**每条 grant 的 scope，所以这里不编造它；
 * ``resource`` / ``action`` 是**派生**字段：由权限字符串按 ``:`` 拆分得到
-  （仓库里真实形态见 ``src/ai/domain_templates.py:220`` 的 ``read:security``）。
+  （如 ``read:security``）。
   ``permission`` 原串永远在场，派生字段永远带着 ``derived: true`` 标签。
 
 注册表状态也是真实答案的一部分：缺 ``JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY``
@@ -203,7 +203,7 @@ def _registry_report(manager) -> Tuple[Dict[str, Any], List[str]]:
 def _split_permission(permission: str) -> Tuple[Optional[str], Optional[str]]:
     """``"read:security"`` -> ``("read", "security")``；无分隔符 -> ``(None, None)``.
 
-    仓库里真实的权限串是 ``<动作>:<域>``（``src/ai/domain_templates.py:220`` 的
+    仓库里真实的权限串是 ``<动作>:<域>``（如
     ``read:security`` / ``audit:security``），但身份内核并没有把这层结构落成列，
     所以这是**展示层派生**，不是内核事实 —— 响应里同时给出 ``derived: true``
     与原始 ``permission``。

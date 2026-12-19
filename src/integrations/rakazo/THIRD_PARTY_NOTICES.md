@@ -139,9 +139,9 @@ section 4(d) so it travels with any future redistribution.
   LICENSE.txt / NOTICE.txt unchanged verbatim copies.
 
 ## Backend-five batch 3 shard E: dual-engine Node sidecar (2026-12-19)
-- src/computer/sidecar/src/rakazo/{computer-lifecycle,computer-recovery,
-  computer-execution-lease,computer-idle,computer-wake,
-  computer-replacement,computer-state,screen-lease,types}.ts: source
+- sidecar/src/{computer-lifecycle,computer-recovery,computer-lease,
+  computer-idle,screen-lease}.ts (converged into the single top-level
+  sidecar, shard E 2026-12-19; formerly src/computer/sidecar/src/rakazo/): source
   port of packages/adapters/src/computers/{computer-lifecycle,
   computer-recovery,computer-execution-lease,computer-idle,
   computer-wake,computer-replacement}.ts,
@@ -152,3 +152,10 @@ section 4(d) so it travels with any future redistribution.
   Prisma/provider orchestration injected or persisted by the Python
   ComputerLeaseRegistry (single state truth, sidecar stateless).
   LICENSE.txt / NOTICE.txt unchanged verbatim copies.
+
+## Backend five-fusion batch 4: sidecar convergence (2026-12-19)
+- The shard-E stdio sidecar above was converged into the single
+  dual-engine sidecar: Rakazo cores now at sidecar/src/computer-lease.ts,
+  computer-recovery.ts, computer-idle.ts (HMAC loopback IPC,
+  src.dual_engine.supervisor); src/computer/sidecar and
+  sidecar_client.py deleted with their duplicate copies.

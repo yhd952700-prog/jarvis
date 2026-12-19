@@ -1,6 +1,6 @@
 """确定性推理引擎（十源 packages 层 reasoning 包的真实实现）。
 
-把「推理」从 L-Core（``lcore.py``）与 execution kernel（GoalDecomposer/PlanBuilder）
+把「推理」从工具注册表与 execution kernel（GoalDecomposer/PlanBuilder）
 中抽成一个显式的推理原语维度：
 
 - ``ReasoningStep``：前提 → 结论 + 置信度 + 依据。

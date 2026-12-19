@@ -10,7 +10,8 @@
 - Hermes detection 风险扫描：hardline 不建单直接拒绝；sensitive
   （sudo/凭证/对外发送）恒问并在审批单标注，四档不放行。
 - 凭证只经 vault 短时注入：secret_names 只记名字进审批绑定哈希，
-  值在执行瞬间由 secret_provider(space_id, names) 取、只进子进程
+  值在执行瞬间由 secret_provider(space_id, names, bot_key=...) 取
+  （生产接线 vault_provider：env 条目引用+credential 审批 claim），只进子进程
   env、输出擦除明文，绝不落审批单/历史/日志。
 - 执行走 LocalEnvironment（argv-only、超时杀进程组、输出 capped）。
 """
@@ -180,6 +181,18 @@ class BotTerminalService:
             raise TerminalBlockedError(
                 f"cross_space: session belongs to {sess['space_id']}, "
                 f"not {explicit}")
+        # Space 后加最终层：每次动作复核服务端 bot 绑定。bot 改绑他
+        # Space 后旧会话不得继续在本 Space 读/关/跑；解绑/解析不到
+        # fail-closed（会话不关、零副作用，绑定恢复后可重试）。
+        resolved = str(self._space_resolver(str(bot_key)) or "").strip()
+        if not resolved:
+            raise TerminalBlockedError(
+                "space_required: bot has no Space binding; "
+                "terminal action refused (fail-closed)")
+        if resolved != sess["space_id"]:
+            raise TerminalBlockedError(
+                f"cross_space: bot {bot_key} now belongs to {resolved}, "
+                f"session belongs to {sess['space_id']}")
         return sess
 
     def session_status(self, bot_key: str, session_id: str,
@@ -235,24 +248,48 @@ class BotTerminalService:
             return self._request_approval(sess, command, timeout, digest,
                                           assessment, names)
         self._verify_approved(sess, str(approval_id), digest)
-        with self._guard:
-            self._consumed_approvals.add(str(approval_id))
-            sess["pending"].pop(str(approval_id), None)
+        # Vault 解析在消费 terminal 批准之前：vault 未批/锁定/跨 Space
+        # 时命令不执行且 terminal 批准不烧，vault 批准后凭同一
+        # approval_id 重试。provider 返回 lease（env+close 收口 claim）
+        # 或 plain dict（测试替身）；明文只进子进程 env。
+        lease = None
         injected = {}
         if names:
             if self._secret_provider is None:
                 raise TerminalBlockedError(
                     "vault_unavailable: secret injection requested but no "
                     "vault provider is wired; command not executed")
-            injected = dict(self._secret_provider(sess["space_id"], names) or {})
+            try:
+                provided = self._secret_provider(
+                    sess["space_id"], names, bot_key=sess["bot_key"])
+            except PermissionError as exc:
+                raise TerminalBlockedError(str(exc)) from exc
+            if hasattr(provided, "env"):
+                lease = provided
+                injected = dict(provided.env or {})
+            else:
+                injected = dict(provided or {})
             injected = {k: v for k, v in injected.items() if k in names}
-        if self._runner is not None:
-            result = self._runner(argv, timeout)
-        else:
-            env = LocalEnvironment(
-                workspace=sess["workspace"], space_id=sess["space_id"],
-                bot_key=sess["bot_key"], session_id=sess["session_id"])
-            result = env.execute(argv, timeout, injected_env=injected)
+            if set(injected) != set(names):
+                if lease is not None:
+                    lease.close()
+                raise TerminalBlockedError(
+                    "vault_unavailable: secret provider returned incomplete "
+                    "injection; command not executed")
+        with self._guard:
+            self._consumed_approvals.add(str(approval_id))
+            sess["pending"].pop(str(approval_id), None)
+        try:
+            if self._runner is not None:
+                result = self._runner(argv, timeout, injected_env=injected)
+            else:
+                env = LocalEnvironment(
+                    workspace=sess["workspace"], space_id=sess["space_id"],
+                    bot_key=sess["bot_key"], session_id=sess["session_id"])
+                result = env.execute(argv, timeout, injected_env=injected)
+        finally:
+            if lease is not None:
+                lease.close()
         entry = {"command": command, "argv": argv,
                  "approval_id": str(approval_id),
                  "space_id": sess["space_id"], "risk": assessment.risk,
@@ -329,7 +366,13 @@ def get_default_terminal_service() -> BotTerminalService:
     if _default_service is None:
         with _default_lock:
             if _default_service is None:
-                _default_service = BotTerminalService()
+                # 生产接线：vault secret_provider 真接（env 条目引用 +
+                # credential 审批 claim 链），不再是 None 空转。
+                from src.computer.terminal.vault_provider import (
+                    vault_secret_provider)
+
+                _default_service = BotTerminalService(
+                    secret_provider=vault_secret_provider)
     return _default_service
 
 

@@ -914,6 +914,35 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:generic/jarvis-dual-engine-hermes-dual-engine-command-hardline@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "name": "hermes/dual-engine-command-hardline",
+      "version": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "description": "Dual-engine component registered in compliance/DUAL-ENGINE-SBOM.json (upstream_security_port); bundled via packaging/dual-engine-manifest.json",
+      "purl": "pkg:generic/jarvis-dual-engine-hermes-dual-engine-command-hardline@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "properties": [
+        {
+          "name": "liuhao:registration",
+          "value": "compliance/DUAL-ENGINE-SBOM.json"
+        },
+        {
+          "name": "liuhao:dual-engine-type",
+          "value": "upstream_security_port"
+        },
+        {
+          "name": "liuhao:ported-into",
+          "value": "src/dual_engine/gate.py"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:generic/jarvis-port-hermes-provider-normalization@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
       "name": "hermes/provider_normalization",
       "version": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
@@ -1404,7 +1433,7 @@
         },
         {
           "name": "liuhao:wiring-status",
-          "value": "wired: bot terminal execution backend (flag default off, per-command approval)"
+          "value": "wired: sole host/shell execution face (bot terminal + host_command broker default executor + owner shell; old dual faces deleted backend-five batch4 shard B); per-command approval gates unchanged"
         },
         {
           "name": "liuhao:license-file",
@@ -2035,6 +2064,24 @@
       "version": "4.6.0"
     },
     {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-dual-engine-jarvis-node-sidecar@1.0.0",
+      "name": "jarvis-node-sidecar",
+      "version": "1.0.0",
+      "description": "Dual-engine component registered in compliance/DUAL-ENGINE-SBOM.json (first_party); bundled via packaging/dual-engine-manifest.json",
+      "purl": "pkg:generic/jarvis-dual-engine-jarvis-node-sidecar@1.0.0",
+      "properties": [
+        {
+          "name": "liuhao:registration",
+          "value": "compliance/DUAL-ENGINE-SBOM.json"
+        },
+        {
+          "name": "liuhao:dual-engine-type",
+          "value": "first_party"
+        }
+      ]
+    },
+    {
       "bom-ref": "requirements-L306",
       "description": "requirements line 306: jeepney==0.9.0 ; sys_platform == 'linux'",
       "externalReferences": [
@@ -2581,6 +2628,75 @@
       "version": "7.2.1"
     },
     {
+      "type": "framework",
+      "bom-ref": "pkg:generic/jarvis-dual-engine-node@24.24.0",
+      "name": "node",
+      "version": "24.24.0",
+      "description": "Dual-engine component registered in compliance/DUAL-ENGINE-SBOM.json (runtime); bundled via packaging/dual-engine-manifest.json",
+      "purl": "pkg:generic/jarvis-dual-engine-node@24.24.0",
+      "properties": [
+        {
+          "name": "liuhao:registration",
+          "value": "compliance/DUAL-ENGINE-SBOM.json"
+        },
+        {
+          "name": "liuhao:dual-engine-type",
+          "value": "runtime"
+        },
+        {
+          "name": "liuhao:payload-path",
+          "value": "runtime-node/node.exe (+ runtime-node/LICENSE)"
+        },
+        {
+          "name": "liuhao:pinned-in",
+          "value": "packaging/dual-engine-manifest.json"
+        },
+        {
+          "name": "liuhao:compatibility",
+          "value": "钉版 24.24.0 满足 Rakazo ^24.24、OpenClaw >=24.16<25、Paperclip >=24.11。本机开发机实测 v24.22.1，未实装钉版，差距登记于 packaging/dual-engine-manifest.json node.local_gap；payload 构建校验暂存运行时 --version 恰为钉版，缺失/不符中止出包。"
+        },
+        {
+          "name": "liuhao:official-sha256:node-v24.24.0-win-x64.zip",
+          "value": "97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc"
+        },
+        {
+          "name": "liuhao:official-sha256:win-arm64/node.exe",
+          "value": "d195496fd982b3eb399836039a4e94a110c887aa500d33ac3e4c0a4f347de096"
+        },
+        {
+          "name": "liuhao:official-sha256:win-x64/node.exe",
+          "value": "48d1892809ac34d21aed7b21b3fbf6d6a4273b34a6637215e02f2d8fcefcb38e"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://nodejs.org/dist/v24.24.0/"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc"
+        },
+        {
+          "alg": "SHA-256",
+          "content": "d195496fd982b3eb399836039a4e94a110c887aa500d33ac3e4c0a4f347de096"
+        },
+        {
+          "alg": "SHA-256",
+          "content": "48d1892809ac34d21aed7b21b3fbf6d6a4273b34a6637215e02f2d8fcefcb38e"
+        }
+      ]
+    },
+    {
       "bom-ref": "requirements-L447",
       "description": "requirements line 447: numpy==2.5.4",
       "externalReferences": [
@@ -2748,6 +2864,35 @@
         {
           "name": "liuhao:notices-file",
           "value": "src/integrations/openclaw/THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-dual-engine-openclaw-dual-engine-bind-spec@66c4daa2e1182e05f4b58a4629e603a9e7b3ce5b",
+      "name": "openclaw/dual-engine-bind-spec",
+      "version": "66c4daa2e1182e05f4b58a4629e603a9e7b3ce5b",
+      "description": "Dual-engine component registered in compliance/DUAL-ENGINE-SBOM.json (upstream_security_port); bundled via packaging/dual-engine-manifest.json",
+      "purl": "pkg:generic/jarvis-dual-engine-openclaw-dual-engine-bind-spec@66c4daa2e1182e05f4b58a4629e603a9e7b3ce5b",
+      "properties": [
+        {
+          "name": "liuhao:registration",
+          "value": "compliance/DUAL-ENGINE-SBOM.json"
+        },
+        {
+          "name": "liuhao:dual-engine-type",
+          "value": "upstream_security_port"
+        },
+        {
+          "name": "liuhao:ported-into",
+          "value": "sidecar/src/security/ (single TS authority; IPC security.sandbox_validate/security.tool_policy)"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
         }
       ]
     },
@@ -3083,7 +3228,7 @@
       "bom-ref": "pkg:generic/jarvis-port-openmausbot-computer-sidecar-openmausbot@a6a2b8b",
       "name": "openmausbot/computer-sidecar-openmausbot",
       "version": "a6a2b8b",
-      "description": "Ported from OpenMausBot (milind-soni/OpenMausBot) as src/computer/sidecar_client.py; see src/integrations/openmausbot/THIRD_PARTY_NOTICES.md",
+      "description": "Ported from OpenMausBot (milind-soni/OpenMausBot) as src/dual_engine/supervisor.py; see src/integrations/openmausbot/THIRD_PARTY_NOTICES.md",
       "licenses": [
         {
           "license": {
@@ -3113,11 +3258,11 @@
         },
         {
           "name": "liuhao:jarvis-path",
-          "value": "src/computer/sidecar_client.py"
+          "value": "src/dual_engine/supervisor.py"
         },
         {
           "name": "liuhao:jarvis-paths",
-          "value": "src/computer/sidecar_client.py; src/computer/sidecar/src/openmausbot/computer-asks.ts; src/computer/sidecar/src/openmausbot/computer-ask.ts; src/computer/sidecar/src/openmausbot/permission-command.ts; src/computer/sidecar/src/openmausbot/safety-floor.ts; src/computer/sidecar/src/openmausbot/safety-floor-gate.ts"
+          "value": "sidecar/src/approval/dispatch.ts; sidecar/src/approval/computer-asks.ts; sidecar/src/approval/computer-ask.ts; sidecar/src/security/permission-command.ts; sidecar/src/approval/safety-floor.ts; sidecar/src/approval/safety-floor-gate.ts; src/dual_engine/computer.py; sidecar/src/approval/approval.ts; sidecar/src/approval/approval-dispatch.ts"
         },
         {
           "name": "liuhao:upstream-paths",
@@ -3129,7 +3274,7 @@
         },
         {
           "name": "liuhao:wiring-status",
-          "value": "wired: sidecar JSON-RPC approval.* / asks.* methods; answersAlone/safety-floor and always-ask/Space re-validation guard every transition request (dual engine)"
+          "value": "wired: sidecar JSON-RPC approval.* / asks.* methods; answersAlone/safety-floor and always-ask/Space re-validation guard every transition request (dual engine) + converged shard E surface computer.lifecycle/approval.face on same sidecar (semantic union 2026-12-19)"
         },
         {
           "name": "liuhao:license-file",
@@ -3209,6 +3354,35 @@
         {
           "name": "liuhao:notice-file",
           "value": "src/integrations/openmausbot/NOTICE.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-dual-engine-openmausbot-dual-engine-permission-command@a6a2b8b4fdf373ea6032f90d59f5c62b00feaa11",
+      "name": "openmausbot/dual-engine-permission-command",
+      "version": "a6a2b8b4fdf373ea6032f90d59f5c62b00feaa11",
+      "description": "Dual-engine component registered in compliance/DUAL-ENGINE-SBOM.json (upstream_security_port); bundled via packaging/dual-engine-manifest.json",
+      "purl": "pkg:generic/jarvis-dual-engine-openmausbot-dual-engine-permission-command@a6a2b8b4fdf373ea6032f90d59f5c62b00feaa11",
+      "properties": [
+        {
+          "name": "liuhao:registration",
+          "value": "compliance/DUAL-ENGINE-SBOM.json"
+        },
+        {
+          "name": "liuhao:dual-engine-type",
+          "value": "upstream_security_port"
+        },
+        {
+          "name": "liuhao:ported-into",
+          "value": "['src/dual_engine/gate.py', 'sidecar/src/approval/ (computer-asks/computer-ask/safety-floor/safety-floor-gate, approval.validate op)', 'sidecar/src/security/permission-command.ts']"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
         }
       ]
     },
@@ -3657,6 +3831,35 @@
         {
           "name": "liuhao:notices-file",
           "value": "src/integrations/paperclip/THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-governance-form@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "name": "paperclip/dual-engine-governance-form",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "description": "Dual-engine component registered in compliance/DUAL-ENGINE-SBOM.json (upstream_governance_model); bundled via packaging/dual-engine-manifest.json",
+      "purl": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-governance-form@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "properties": [
+        {
+          "name": "liuhao:registration",
+          "value": "compliance/DUAL-ENGINE-SBOM.json"
+        },
+        {
+          "name": "liuhao:dual-engine-type",
+          "value": "upstream_governance_model"
+        },
+        {
+          "name": "liuhao:ported-into",
+          "value": "src/dual_engine/gate.py (audit-event shape only; DB store not ported - second truth)"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
         }
       ]
     },
@@ -4400,7 +4603,7 @@
       "bom-ref": "pkg:generic/jarvis-port-rakazo-computer-sidecar-rakazo@1cf4ae3",
       "name": "rakazo/computer-sidecar-rakazo",
       "version": "1cf4ae3",
-      "description": "Ported from Rakazo (elie222/rakazo) as src/computer/sidecar_client.py; see src/integrations/rakazo/THIRD_PARTY_NOTICES.md",
+      "description": "Ported from Rakazo (elie222/rakazo) as src/dual_engine/supervisor.py; see src/integrations/rakazo/THIRD_PARTY_NOTICES.md",
       "licenses": [
         {
           "license": {
@@ -4430,11 +4633,11 @@
         },
         {
           "name": "liuhao:jarvis-path",
-          "value": "src/computer/sidecar_client.py"
+          "value": "src/dual_engine/supervisor.py"
         },
         {
           "name": "liuhao:jarvis-paths",
-          "value": "src/computer/sidecar_client.py; src/computer/sidecar/package.json; src/computer/sidecar/src/server.ts; src/computer/sidecar/src/approval.ts; src/computer/sidecar/src/rakazo/types.ts; src/computer/sidecar/src/rakazo/computer-lifecycle.ts; src/computer/sidecar/src/rakazo/computer-recovery.ts; src/computer/sidecar/src/rakazo/computer-execution-lease.ts; src/computer/sidecar/src/rakazo/computer-idle.ts; src/computer/sidecar/src/rakazo/computer-wake.ts; src/computer/sidecar/src/rakazo/computer-replacement.ts; src/computer/sidecar/src/rakazo/computer-state.ts; src/computer/sidecar/src/rakazo/screen-lease.ts"
+          "value": "src/dual_engine/supervisor.py; src/dual_engine/client.py; src/dual_engine/protocol.py; sidecar/src/protocol.ts; sidecar/src/server.ts; sidecar/src/computer-lease.ts; sidecar/src/computer-recovery.ts; sidecar/src/computer-idle.ts; sidecar/src/approval/approval.ts; src/dual_engine/computer.py; sidecar/package.json; sidecar/src/computer-lifecycle.ts; sidecar/src/screen-lease.ts"
         },
         {
           "name": "liuhao:upstream-paths",
@@ -4446,7 +4649,7 @@
         },
         {
           "name": "liuhao:wiring-status",
-          "value": "wired: ComputerLeaseRegistry transition/wake/idle_sweep/replace and damage_recovery/is_abandoned_claim call the sidecar; killed/emergency-stopped sidecar fails closed (integration tests tests/computer/test_computer_sidecar_dual_engine.py, Node tests src/computer/sidecar/test/)"
+          "value": "wired: ComputerLeaseRegistry transition/wake/idle_sweep/replace and damage_recovery/is_abandoned_claim call the single supervised sidecar (default registry auto-wires supervisor; system.idle_sweep system op); stopped/emergency-stopped sidecar fails closed (integration tests tests/computer/test_computer_sidecar_dual_engine.py, Node tests sidecar/src/*.test.ts + sidecar/src/approval/approval.test.ts) + converged shard E surface computer.lifecycle/approval.face on same sidecar (semantic union 2026-12-19)"
         },
         {
           "name": "liuhao:license-file",
@@ -4526,6 +4729,93 @@
         {
           "name": "liuhao:notice-file",
           "value": "src/integrations/rakazo/NOTICE.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-dual-engine-rakazo-dual-engine-computer-idle-wake@1cf4ae3349e602973d8212eb30edb941a26698b3",
+      "name": "rakazo/dual-engine-computer-idle-wake",
+      "version": "1cf4ae3349e602973d8212eb30edb941a26698b3",
+      "description": "Dual-engine component registered in compliance/DUAL-ENGINE-SBOM.json (upstream_core_port); bundled via packaging/dual-engine-manifest.json",
+      "purl": "pkg:generic/jarvis-dual-engine-rakazo-dual-engine-computer-idle-wake@1cf4ae3349e602973d8212eb30edb941a26698b3",
+      "properties": [
+        {
+          "name": "liuhao:registration",
+          "value": "compliance/DUAL-ENGINE-SBOM.json"
+        },
+        {
+          "name": "liuhao:dual-engine-type",
+          "value": "upstream_core_port"
+        },
+        {
+          "name": "liuhao:ported-into",
+          "value": "sidecar/src/computer-idle.ts"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-dual-engine-rakazo-dual-engine-computer-recovery@1cf4ae3349e602973d8212eb30edb941a26698b3",
+      "name": "rakazo/dual-engine-computer-recovery",
+      "version": "1cf4ae3349e602973d8212eb30edb941a26698b3",
+      "description": "Dual-engine component registered in compliance/DUAL-ENGINE-SBOM.json (upstream_core_port); bundled via packaging/dual-engine-manifest.json",
+      "purl": "pkg:generic/jarvis-dual-engine-rakazo-dual-engine-computer-recovery@1cf4ae3349e602973d8212eb30edb941a26698b3",
+      "properties": [
+        {
+          "name": "liuhao:registration",
+          "value": "compliance/DUAL-ENGINE-SBOM.json"
+        },
+        {
+          "name": "liuhao:dual-engine-type",
+          "value": "upstream_core_port"
+        },
+        {
+          "name": "liuhao:ported-into",
+          "value": "['sidecar/src/computer-lease.ts', 'sidecar/src/computer-recovery.ts', 'sidecar/src/computer-idle.ts']"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-dual-engine-rakazo-dual-engine-routines-schedule@1cf4ae3349e602973d8212eb30edb941a26698b3",
+      "name": "rakazo/dual-engine-routines-schedule",
+      "version": "1cf4ae3349e602973d8212eb30edb941a26698b3",
+      "description": "Dual-engine component registered in compliance/DUAL-ENGINE-SBOM.json (upstream_core_port); bundled via packaging/dual-engine-manifest.json",
+      "purl": "pkg:generic/jarvis-dual-engine-rakazo-dual-engine-routines-schedule@1cf4ae3349e602973d8212eb30edb941a26698b3",
+      "properties": [
+        {
+          "name": "liuhao:registration",
+          "value": "compliance/DUAL-ENGINE-SBOM.json"
+        },
+        {
+          "name": "liuhao:dual-engine-type",
+          "value": "upstream_core_port"
+        },
+        {
+          "name": "liuhao:ported-into",
+          "value": "sidecar/src/routines-schedule.ts (IPC routines.schedule; Python adapter src/dual_engine/routines.py)"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
         }
       ]
     },

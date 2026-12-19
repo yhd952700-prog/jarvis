@@ -199,14 +199,14 @@ def test_execution_engine_forwards_injected_executor_end_to_end(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# (g) Cross-subsystem bridge: LCore's registry drives the Execution Kernel
+# (g) Cross-subsystem bridge: tool registry drives the Execution Kernel
 # ---------------------------------------------------------------------------
-def test_lcore_registry_drives_execution_engine_end_to_end(tmp_path):
-    from src.ai.lcore import LCore
+def test_tool_registry_drives_execution_engine_end_to_end(tmp_path):
+    from src.ai.tool_registry import ToolRegistry, ToolRouter
     from src.kernels.execution import ExecutionEngine, Goal
 
-    lcore = LCore()
-    lcore.register_tool(Tool(
+    registry = ToolRegistry()
+    _tid = registry.register(Tool(
         tool_id="t_pipe",
         name="pipeline",
         version="1.0",
@@ -215,9 +215,10 @@ def test_lcore_registry_drives_execution_engine_end_to_end(tmp_path):
         schema={"goal": "str"},
         fn=lambda **kwargs: {"handled_by": "real_tool", "goal": kwargs.get("goal")},
     ))
+    registry.validate(_tid); registry.approve(_tid); registry.activate(_tid)
 
     engine = ExecutionEngine(
-        capability_executor=lcore.capability_executor(),
+        capability_executor=ToolRouter(registry).as_capability_executor(),
         journal=ExecutionJournal(str(tmp_path / "j.db")),
     )
     # "plan the schedule" decomposes to exactly one execution_pipeline task

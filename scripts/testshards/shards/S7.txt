@@ -63,6 +63,4 @@ tests/test_network_gateway.py
 tests/test_observability.py
 tests/test_ocr_status_round2.py
 tests/test_org_cost_backup.py
-tests/test_organization.py
-tests/test_organization_comprehensive.py
 tests/test_orm_storage.py

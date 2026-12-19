@@ -134,11 +134,18 @@ the enterprise/ carve-out above likewise stays excluded.
   No new dependencies; enterprise/ never read or copied.
 
 ## Backend-five batch 3 shard E: dual-engine Node sidecar (2026-12-19)
-- src/computer/sidecar/src/openmausbot/{computer-asks,computer-ask,
-  permission-command,safety-floor,safety-floor-gate}.ts: source port
+- sidecar/src/approval/{computer-asks,computer-ask,
+  safety-floor,safety-floor-gate}.ts + sidecar/src/security/permission-command.ts
+  (converged into the single top-level sidecar, shard E 2026-12-19): source port
   of server/computer-asks.ts, packages/phone-protocol/src/computer-ask.ts,
   server/drivers/permission-command.ts, server/safety-floor.ts and
   server/safety-floor-gate.ts @ a6a2b8b, running as the approval face
   of the Node sidecar (Apache-2.0; modified files marked in their
   headers, section 4(b)). enterprise/ and license-* not read, not
   ported. LICENSE.txt / NOTICE.txt unchanged verbatim copies.
+
+## Backend five-fusion batch 4: sidecar convergence (2026-12-19)
+- The shard-E approval face above now lives in the single dual-engine
+  sidecar at sidecar/src/approval/ (approval.validate IPC op);
+  permission-command single copy at sidecar/src/security/.
+  src/computer/sidecar deleted. enterprise/ still excluded.

@@ -107,10 +107,11 @@ def test_real_python_compute_rejection_is_not_silent_success():
     wrapping that rejection; now it must surface as a failure with the tool's
     own message.
     """
-    from src.ai.lcore import LCore
+    from src.ai.tool_registry import ToolRouter
+    from src.ai.tools_local import build_local_tool_registry
 
-    lcore = LCore(scope="L1", register_local_tools=True)
-    res = lcore.router.execute(
+    registry = build_local_tool_registry()
+    res = ToolRouter(registry).execute(
         "python_compute", {"goal": "create a file named notes containing 'second run'"}
     )
     assert res.success is False, (
@@ -168,8 +169,9 @@ def test_real_python_compute_success_path_unaffected():
     so the caller must supply the executable ``expression``/``code``. The
     success path must stay ActionResult.success=True after the fix.
     """
-    from src.ai.lcore import LCore
+    from src.ai.tool_registry import ToolRouter
+    from src.ai.tools_local import build_local_tool_registry
 
-    lcore = LCore(scope="L1", register_local_tools=True)
-    res = lcore.router.execute("python_compute", {"expression": "2+3"})
+    registry = build_local_tool_registry()
+    res = ToolRouter(registry).execute("python_compute", {"expression": "2+3"})
     assert res.success is True, res

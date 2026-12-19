@@ -28,8 +28,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from ..automation.audit import AutomationAudit
-from ..automation.backends import create_backend
-from ..automation.backends.native_windows import ALLOWED_APPS
+from ..computer.backends import ALLOWED_APPS, create_computer_backend
 from ..automation.contracts import ActionRequest, AutomationError, BackendKind, TargetScope
 from ..automation.estop import get_emergency_stop
 from ..automation.gate import AutomationGate
@@ -128,7 +127,7 @@ def automation_observe(
         )
     scope = TargetScope.SCREEN if req.scope == "screen" else TargetScope.WINDOW
     try:
-        backend = create_backend(BackendKind.NATIVE)
+        backend = create_computer_backend(BackendKind.NATIVE)
         observation = backend.observe(scope)
     except AutomationError as exc:
         raise HTTPException(
@@ -183,7 +182,7 @@ def automation_action(
                 "message": "请先在确认框里确认这次电脑操作（关窗口不可逆，尤其要看清标题）。",
             },
         )
-    backend = create_backend(BackendKind.NATIVE)
+    backend = create_computer_backend(BackendKind.NATIVE)
     action_request = ActionRequest(
         session_id=f"gateway-{principal}",
         step_no=int(time.time()) % 1_000_000,
@@ -299,19 +298,22 @@ def _run_shell_command(command: str, *, use_shell: bool, dangerous: bool,
     跑完返回非零退出码也不重试。安全检查（闸门/审批/allowlist）都在
     调用方先过，这里不绕过任何检查。
     """
-    from ..ai.world_interface import ShellAdapter, WorldRequest
+    from ..ai.host_command.local_executor import local_environment_executor
+    from ..ai.host_command.models import HostCommandRequest
     from .a2b import OP_SHELL_TIMEOUT_SECONDS, run_reliable_operation
 
     started = time.time()
     outcome = run_reliable_operation(
         "shell",
         f"shell: {command[:80]}",
-        lambda: ShellAdapter().execute(
-            WorldRequest(
-                adapter="shell",
-                action="run",
-                params={"command": command, "shell": bool(use_shell or dangerous)},
-                metadata={"actor": "owner-shell"},
+        # 唯一执行面 LocalEnvironment（旧裸执行双面已删）；
+        # 闸门/审批在调用方已过，space_id 缺失执行面 fail-closed。
+        lambda: local_environment_executor(
+            HostCommandRequest(
+                command=command, actor="human",
+                use_shell=bool(use_shell or dangerous),
+                space_id=space_id, bot_key="owner-shell",
+                timeout_seconds=OP_SHELL_TIMEOUT_SECONDS,
             )
         ),
         timeout_seconds=OP_SHELL_TIMEOUT_SECONDS,

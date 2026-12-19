@@ -14,8 +14,8 @@
 | osslsigncode | `==2.8`（Debian 包实测 `2.8-2`，OpenSSL 3.0.13） | `sudo apt-get install -y osslsigncode` | `osslsigncode --version` | **apt 装，主机重启即丢**；签名依赖外网 TSA，签名后 exe 不可字节重现 |
 | openssl | `==3.0.13` | 系统包 `openssl` | `openssl version` | `sign-setup.sh` 用它验证书；osslsigncode 链接同一版本 |
 | git | `>=2.40`（实测 2.43.0） | 系统包 git | `git --version` | 一键构建用它核干净树 + 取 HEAD 提交时间作默认 `released_at` |
-| node | `==24.22.1`（仅 `-BuildFrontendFromSource` 时） | Node.js 官方安装包 / nvm | `node --version` | 默认口径不用 node（仓库根 `console/` 正典 dist 原样入包，不重建） |
-| npm | `==10.9.4`（仅 `-BuildFrontendFromSource` 时） | 随 node 安装 | `npm --version` | 同 node |
+| node | `==24.24.0`（双引擎随包运行时钉版） | Node.js 官方安装包 / nvm（`.nvmrc` 已钉） | `node --version` | 满足 Rakazo `^24.24`；与 `packaging/dual-engine-manifest.json`、`sidecar/package.json` engines、`.nvmrc`、`sidecar/.nvmrc` 同一钉版面。本机实测 v24.22.1 未实装钉版，差距登记于 manifest `node.local_gap`；payload 构建校验暂存运行时恰为钉版 |
+| npm | `==10.9.4`（仅 `-BuildFrontendFromSource` 时） | 随 node 安装 | `npm --version` | 10.9.4 为随 Node 24.22.1 实测值，钉版实装后重测 |
 | PowerShell | 5.1 或 7（Windows-only） | Windows 自带 / https://aka.ms/powershell | `$PSVersionTable.PSVersion` | `build_windows_installer.ps1` / `sign_installer.ps1` 的宿主 |
 | Inno Setup（ISCC） | `==6`（Windows-only） | https://jrsoftware.org/isdl.php | `build_windows_installer.ps1` 按 ProgramFiles 路径探测 | 缺失时明确退出码 2、不伪造 exe |
 

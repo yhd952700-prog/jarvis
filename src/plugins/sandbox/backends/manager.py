@@ -292,6 +292,7 @@ class SandboxBackendManager:
         requires_untrusted_code: bool = False,
         risk_tier: str = "LOW",
         enforce_isolation: Optional[bool] = None,
+        space_id: Optional[str] = None,
     ) -> ExecutionResult:
         """
         Execute a command in the sandbox.
@@ -338,7 +339,8 @@ class SandboxBackendManager:
                 enforce=enforce_isolation,
             )  # raises SandboxIsolationUnavailable (fail-closed) when armed
 
-        # Single sandbox validation layer (src.computer.sandbox_policy,
+        # Single sandbox validation authority (TS security core via
+        # src.computer.sandbox_policy adapter,
         # OpenClaw pure algorithms): dangerous binds are refused and
         # secret-shaped env vars are stripped before ANY backend --
         # plugin sandbox and Computer sandbox share this layer, the
@@ -347,6 +349,10 @@ class SandboxBackendManager:
             SandboxPolicyError, validate_sandbox_security)
 
         try:
+            # Real Space binding: no fabricated local label. A
+            # missing/blank space_id is refused by the adapter
+            # (missing_space_id) and lands here as REJECTED --
+            # nothing executes unattributed to a Space.
             plan = validate_sandbox_security({
                 "binds": [f"{host}:{guest}"
                           for host, guest in (volumes or {}).items()],
@@ -354,7 +360,7 @@ class SandboxBackendManager:
                 "network_mode": ("" if (resource_limits
                                         and resource_limits.network_access)
                                  else "none"),
-            })
+            }, space_id=space_id)
         except SandboxPolicyError as exc:
             return ExecutionResult(
                 execution_id=execution_id, success=False,

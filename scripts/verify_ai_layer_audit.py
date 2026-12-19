@@ -206,16 +206,6 @@ def main() -> int:
         from src.ai.ada import ComputeEngine
         ComputeEngine().run_python("1+1")
 
-    def p12():
-        from src.ai.organization import Organization
-        org = Organization(name="org1")
-        org.create_goal("g1")
-        org.create_department("d1")
-
-    def p13():
-        from src.ai.enoch import create_mission
-        create_mission("demo mission")
-
     def p14():
         from src.ai.network_gateway import AgentNetworkGateway
         AgentNetworkGateway()
@@ -276,8 +266,6 @@ def main() -> int:
     probe("P10", "collaboration.MessageBus.send()", p10)
     probe("P11", "perception.TextPerceiver.perceive()", p11a)
     probe("P11", "ada.ComputeEngine.run_python()", p11b)
-    probe("P12", "organization.Organization.create_goal/department()", p12)
-    probe("P13", "enoch.create_mission()", p13)
     probe("P14", "network_gateway.AgentNetworkGateway()", p14)
     probe("P15", "world_interface.execute(filesystem.read)", p15)
     probe("P16", "governance.SecurityChain.evaluate()", p16)

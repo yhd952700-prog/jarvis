@@ -1,0 +1,13 @@
+{
+  "description": "JARVIS dual-engine Node sidecar: stateless execution runtime supervised by Python over signed loopback IPC. Zero third-party dependencies; bundled Node is pinned 24.24.0 (see packaging/dual-engine-manifest.json), TypeScript sources run directly (erasable types only).",
+  "engines": {
+    "node": ">=24.24.0 <25"
+  },
+  "name": "@jarvis/dual-engine-sidecar",
+  "private": true,
+  "scripts": {
+    "start": "node src/server.ts"
+  },
+  "type": "module",
+  "version": "1.0.0"
+}

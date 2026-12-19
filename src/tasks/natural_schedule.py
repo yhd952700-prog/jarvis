@@ -4,6 +4,15 @@
 绝不猜一个 cron 出来。输出统一是 5 段 cron（分 时 日 月 周），
 由 ``src.tasks.routines.CronSchedule`` 再校验一次。
 
+cron 构造的唯一权威是双引擎 TS 核心
+``sidecar/src/routines-schedule.ts``（Rakazo schedule preset，
+Apache-2.0）：本模块只做自然语言语法解析，把认出的型别交给
+``cron_from_preset`` 构造 cron，不再自带 preset 构造判定；
+TS 核心不可用时 fail-closed 抛 RuntimeError，绝不回落本地构造。
+preset 表示不了的型别（周末、每月非 1 号、周几列表、每小时
+X 分）仍按解析出的字段拼 cron——那是语言字段翻译，不是
+preset/格式/相位判定。
+
 中文：
 - 每分钟 / 每 N 分钟
 - 每小时 / 每小时 X 分
@@ -145,9 +154,29 @@ def _en_weekday_list(text: str) -> Optional[List[int]]:
     return sorted(set(days)) if days else None
 
 
-def _cron(minute: int, hour: int, dom: str = "*", month: str = "*",
-          dow: str = "*") -> str:
-    return f"{minute} {hour} {dom} {month} {dow}"
+def _preset_cron(preset: Dict[str, object]) -> str:
+    """preset -> cron：唯一权威 TS 核心，fail-closed 无回落。"""
+    from src.dual_engine.computer import SidecarUnavailableError
+    from src.dual_engine.routines import GLOBAL_SPACE, default_client
+
+    try:
+        return default_client().cron_from_preset(GLOBAL_SPACE, preset)
+    except SidecarUnavailableError as exc:
+        raise RuntimeError(
+            f"例程时间核心不可用，无法构造 cron（fail-closed）：{exc}"
+        ) from exc
+
+
+def _clock_text(hour: int, minute: int) -> str:
+    """(时, 分) -> preset 的 12 小时制时钟文本（语法翻译）。"""
+    period = "PM" if hour >= 12 else "AM"
+    hour12 = hour % 12 or 12
+    return f"{hour12}:{minute:02d} {period}"
+
+
+def _fields_cron(minute: int, hour: object, dom: str = "*", dow: str = "*") -> str:
+    """preset 表示不了的型别：按解析字段拼 cron（语言字段翻译）。"""
+    return f"{minute} {hour} {dom} * {dow}"
 
 
 def parse_natural_schedule(text: str) -> Dict[str, str]:
@@ -165,22 +194,28 @@ def parse_natural_schedule(text: str) -> Dict[str, str]:
 
     # 每分钟 / every minute
     if raw in ("每分钟", "每分", "每一分钟") or low in ("every minute", "each minute"):
-        return {"cron": "* * * * *", "description": "每分钟执行一次"}
+        return {"cron": _preset_cron(
+            {"freq": "Interval", "n": 1, "unit": "minutes"}),
+            "description": "每分钟执行一次"}
     match = re.fullmatch(r"每\s*(\d{1,2})\s*分钟", raw) or re.fullmatch(
         r"every\s+(\d{1,2})\s+minutes?", low
     )
     if match:
         step = int(match.group(1))
         if 1 <= step <= 59:
-            return {"cron": f"*/{step} * * * *", "description": f"每 {step} 分钟执行一次"}
+            return {"cron": _preset_cron(
+                {"freq": "Interval", "n": step, "unit": "minutes"}),
+                "description": f"每 {step} 分钟执行一次"}
         raise ValueError(_HINT)
     # 每小时 / every hour
     if raw in ("每小时", "每小時") or low in ("every hour", "hourly"):
-        return {"cron": "0 * * * *", "description": "每小时执行一次"}
+        return {"cron": _preset_cron({"freq": "Every hour"}),
+                "description": "每小时执行一次"}
     match = re.fullmatch(r"每小时\s*(\d{1,2})\s*分", raw)
     if match and int(match.group(1)) <= 59:
         minute = int(match.group(1))
-        return {"cron": f"{minute} * * * *", "description": f"每小时第 {minute} 分执行"}
+        return {"cron": _fields_cron(minute, "*"),
+                "description": f"每小时第 {minute} 分执行"}
 
     head, at = _split_time_tail(raw)
     head, period = _strip_period(head)
@@ -198,13 +233,15 @@ def parse_natural_schedule(text: str) -> Dict[str, str]:
     ):
         if at is None:
             raise ValueError("工作日几点？例如：工作日 8:30")
-        return {"cron": _cron(at[1], at[0], dow="1-5"), "description": f"每个工作日 {at[0]:02d}:{at[1]:02d} 执行"}
+        return {"cron": _preset_cron(
+            {"freq": "Weekdays", "time": _clock_text(at[0], at[1])}),
+            "description": f"每个工作日 {at[0]:02d}:{at[1]:02d} 执行"}
     if head in ("周末", "每个周末", "每周末") or head_low in (
         "weekend", "weekends", "every weekend",
     ):
         if at is None:
             raise ValueError("周末几点？例如：周末 10 点")
-        return {"cron": _cron(at[1], at[0], dow="0,6"), "description": f"每个周末 {at[0]:02d}:{at[1]:02d} 执行"}
+        return {"cron": _fields_cron(at[1], at[0], dow="0,6"), "description": f"每个周末 {at[0]:02d}:{at[1]:02d} 执行"}
 
     # 每月 X 号
     match = re.fullmatch(r"每月\s*(\d{1,2})\s*号", head) or re.fullmatch(
@@ -216,7 +253,11 @@ def parse_natural_schedule(text: str) -> Dict[str, str]:
             raise ValueError(_HINT)
         if at is None:
             raise ValueError("每月几号几点？例如：每月 1 号 9 点")
-        return {"cron": _cron(at[1], at[0], dom=str(day)), "description": f"每月 {day} 号 {at[0]:02d}:{at[1]:02d} 执行"}
+        if day == 1:
+            return {"cron": _preset_cron(
+                {"freq": "Every month", "time": _clock_text(at[0], at[1])}),
+                "description": f"每月 {day} 号 {at[0]:02d}:{at[1]:02d} 执行"}
+        return {"cron": _fields_cron(at[1], at[0], dom=str(day)), "description": f"每月 {day} 号 {at[0]:02d}:{at[1]:02d} 执行"}
 
     # 每周 X（中文 / 英文）
     days = None
@@ -231,7 +272,11 @@ def parse_natural_schedule(text: str) -> Dict[str, str]:
             raise ValueError("周几几点？例如：每周一三五 9:30")
         dow = ",".join(str(d) for d in days)
         names = "、".join("日一二三四五六"[d] for d in days)
-        return {"cron": _cron(at[1], at[0], dow=dow), "description": f"每周{names} {at[0]:02d}:{at[1]:02d} 执行"}
+        if days == [1]:
+            return {"cron": _preset_cron(
+                {"freq": "Every week", "time": _clock_text(at[0], at[1])}),
+                "description": f"每周{names} {at[0]:02d}:{at[1]:02d} 执行"}
+        return {"cron": _fields_cron(at[1], at[0], dow=dow), "description": f"每周{names} {at[0]:02d}:{at[1]:02d} 执行"}
 
     # 每天 / every day / daily
     if head in ("每天", "每日", "天天") or head_low in (
@@ -239,15 +284,21 @@ def parse_natural_schedule(text: str) -> Dict[str, str]:
     ):
         if at is None:
             raise ValueError("每天几点？例如：每天早上 8 点")
-        return {"cron": _cron(at[1], at[0]), "description": f"每天 {at[0]:02d}:{at[1]:02d} 执行"}
+        return {"cron": _preset_cron(
+            {"freq": "Every day", "time": _clock_text(at[0], at[1])}),
+            "description": f"每天 {at[0]:02d}:{at[1]:02d} 执行"}
 
     # 裸时段 + 时间（“早上 8 点”“下午 3 点半”）或裸时间（“8 点”“9:30”）→ 每天该时间。
     if head == "" and at is not None:
         period_text = f"{period} " if period else ""
-        return {"cron": _cron(at[1], at[0]), "description": f"每天{period_text}{at[0]:02d}:{at[1]:02d} 执行"}
+        return {"cron": _preset_cron(
+            {"freq": "Every day", "time": _clock_text(at[0], at[1])}),
+            "description": f"每天{period_text}{at[0]:02d}:{at[1]:02d} 执行"}
     parsed = _parse_hhmm(raw)
     if parsed is not None:
-        return {"cron": _cron(parsed[1], parsed[0]), "description": f"每天 {parsed[0]:02d}:{parsed[1]:02d} 执行"}
+        return {"cron": _preset_cron(
+            {"freq": "Every day", "time": _clock_text(parsed[0], parsed[1])}),
+            "description": f"每天 {parsed[0]:02d}:{parsed[1]:02d} 执行"}
 
     raise ValueError(_HINT)
 

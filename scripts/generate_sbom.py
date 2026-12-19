@@ -23,6 +23,14 @@ and verifies the result component-by-component:
   component per registered module deterministically, so regeneration
   never drops them. ``verify`` fails when any is missing or its
   upstream-commit version drifts.
+* dual-engine components — ``compliance/DUAL-ENGINE-SBOM.json`` is the
+  registration truth for the bundled Node runtime, the first-party
+  sidecar, and the five upstreams' dual-engine ports (sidecar TS +
+  ``src/dual_engine/gate.py``), which are distinct from the
+  ``src/integrations`` per-module ports above. This script appends
+  them deterministically (union, no duplicates: CPython is already a
+  native component and is not appended twice). ``verify`` fails when
+  any is missing, drifts, or a component name is duplicated.
 * cross-check — ``uv.lock``: reported, not fatal. The lockfile and the
   compiled requirements currently disagree (packages only in the lock,
   version diffs); that is a pre-existing repo inconsistency, recorded
@@ -274,6 +282,111 @@ def ported_components() -> list:
     return components
 
 
+DUAL_ENGINE_SBOM = REPO_ROOT / "compliance" / "DUAL-ENGINE-SBOM.json"
+DUAL_ENGINE_MANIFEST = REPO_ROOT / "packaging" / "dual-engine-manifest.json"
+
+
+def dual_engine_components() -> list:
+    """CycloneDX components from the dual-engine registration.
+
+    Source of truth: ``compliance/DUAL-ENGINE-SBOM.json`` (status must
+    be ``bundled``) cross-checked against the pinned versions in
+    ``packaging/dual-engine-manifest.json`` -- the registration, the
+    manifest pin, and the root SBOM can never silently drift apart.
+    Components whose ``sbom_action`` is ``already_registered_native``
+    (CPython) are skipped here because ``NATIVE_COMPONENTS`` already
+    registers them; appending them again would duplicate the union.
+    """
+    registration = json.loads(DUAL_ENGINE_SBOM.read_text(encoding="utf-8"))
+    if registration.get("status") != "bundled":
+        raise ValueError(
+            "compliance/DUAL-ENGINE-SBOM.json status must be 'bundled', "
+            f"got {registration.get('status')!r}")
+    manifest = json.loads(DUAL_ENGINE_MANIFEST.read_text(encoding="utf-8"))
+    pins = {
+        "node": str((manifest.get("node") or {}).get("version") or ""),
+        "jarvis-node-sidecar": str(
+            (manifest.get("sidecar") or {}).get("version") or ""),
+        "cpython": str((manifest.get("python") or {}).get("version") or ""),
+    }
+    components = []
+    seen: set = set()
+    for entry in registration.get("components") or []:
+        name = str(entry.get("sbom_component_name") or "")
+        action = str(entry.get("sbom_action") or "")
+        version = str(entry.get("version") or "")
+        if not name or not version:
+            raise ValueError(f"dual-engine component lacks name/version: {entry!r}")
+        if name in seen:
+            raise ValueError(f"duplicate dual-engine component: {name}")
+        seen.add(name)
+        pin = pins.get(str(entry.get("name") or ""))
+        if pin is not None and pin != version:
+            raise ValueError(
+                f"dual-engine {entry.get('name')} version {version} != "
+                f"manifest pin {pin}")
+        if action == "already_registered_native":
+            continue
+        if action != "append":
+            raise ValueError(f"dual-engine {name}: unknown sbom_action {action!r}")
+        for upstream_path in entry.get("paths") or []:
+            posix = str(upstream_path).replace("\\", "/")
+            if (posix.startswith("enterprise/") or "/enterprise/" in posix
+                    or PurePosixPath(posix).name.startswith("license-")):
+                raise ValueError(
+                    f"dual-engine {name}: forbidden upstream path {posix!r}")
+        license_id = str(entry.get("license") or "").split(" ", 1)[0]
+        purl = f"pkg:generic/jarvis-dual-engine-{name.replace('/', '-')}@{version}"
+        properties = [
+            {"name": "liuhao:registration",
+             "value": "compliance/DUAL-ENGINE-SBOM.json"},
+            {"name": "liuhao:dual-engine-type",
+             "value": str(entry.get("type") or "")},
+        ]
+        for key, prop in (("ported_into", "liuhao:ported-into"),
+                          ("payload_path", "liuhao:payload-path"),
+                          ("pinned_in", "liuhao:pinned-in"),
+                          ("compatibility", "liuhao:compatibility")):
+            if entry.get(key):
+                properties.append({"name": prop, "value": str(entry[key])})
+        component = {
+            "type": "framework" if name == "node" else "library",
+            "bom-ref": purl,
+            "name": name,
+            "version": version,
+            "description": (
+                f"Dual-engine component registered in "
+                f"compliance/DUAL-ENGINE-SBOM.json ({entry.get('type')}); "
+                f"bundled via packaging/dual-engine-manifest.json"
+            ),
+            "purl": purl,
+            "properties": properties,
+        }
+        # First-party sidecar carries the product license (repo LICENSE),
+        # not a third-party SPDX id -- same calibre as the root component.
+        if license_id and license_id != "Proprietary":
+            component["licenses"] = [{"license": {"id": license_id}}]
+        if entry.get("source"):
+            component["externalReferences"] = [
+                {"type": "distribution", "url": str(entry["source"])}]
+        # Official runtime hashes (Node): registered in the dual-engine
+        # SBOM from the upstream SHASUMS256.txt, emitted as CycloneDX
+        # hashes so the root SBOM carries the supply-chain pin.
+        official = entry.get("official_sha256") or {}
+        if official:
+            component["hashes"] = [
+                {"alg": "SHA-256", "content": str(official[key])}
+                for key in sorted(official)
+            ]
+            for key in sorted(official):
+                properties.append({
+                    "name": f"liuhao:official-sha256:{key}",
+                    "value": str(official[key]),
+                })
+        components.append(component)
+    return components
+
+
 def _norm(name: str) -> str:
     return name.strip().lower().replace("_", "-")
 
@@ -366,6 +479,25 @@ def append_ported_components(path: Path) -> None:
     _write_sbom(path, data)
 
 
+def append_dual_engine_components(path: Path) -> None:
+    """Append the dual-engine components cyclonedx-py cannot see.
+
+    Deterministic and idempotent, same contract as
+    :func:`append_native_components`: existing dual-engine entries are
+    replaced from the registration, never duplicated.
+    """
+    data = json.loads(path.read_text(encoding="utf-8"))
+    dual = dual_engine_components()
+    dual_names = {c["name"] for c in dual}
+    components = [
+        c for c in data.get("components") or []
+        if str(c.get("name") or "") not in dual_names
+    ]
+    components.extend(dual)
+    data["components"] = components
+    _write_sbom(path, data)
+
+
 def generate(output: Path) -> None:
     """Run cyclonedx-py (requirements input, never an env snapshot)."""
     cmd = [
@@ -387,18 +519,45 @@ def generate(output: Path) -> None:
         print(completed.stderr.strip(), file=sys.stderr)
     append_native_components(output)
     append_ported_components(output)
+    append_dual_engine_components(output)
 
 
 def verify(sbom_path: Path) -> int:
     """Verify SBOM vs requirements.txt (fatal) and vs uv.lock (reported)."""
     sbom = sbom_components(sbom_path)
+    raw = json.loads(sbom_path.read_text(encoding="utf-8"))
+    raw_names = [str(c.get("name") or "")
+                 for c in raw.get("components") or []]
+    duplicate_names = sorted(
+        {name for name in raw_names if raw_names.count(name) > 1})
     req = parse_requirements(REQUIREMENTS)
     native = {name: version for name, version, *_ in NATIVE_COMPONENTS}
     # sbom_components() keys are _norm()-ed (``_`` -> ``-``); match that.
     ported = {_norm(c["name"]): c["version"] for c in ported_components()}
+    dual = {_norm(c["name"]): c["version"]
+            for c in dual_engine_components()}
     errors: list = []
+    if duplicate_names:
+        errors.append(f"duplicate SBOM component names: {duplicate_names}")
+    dual_missing = sorted(set(dual) - set(sbom))
+    dual_diff = sorted(
+        (name, dual[name], sbom[name])
+        for name in set(dual) & set(sbom)
+        if dual[name] != sbom[name]
+    )
+    if dual_missing:
+        errors.append(
+            f"dual-engine components missing from SBOM: {dual_missing}")
+    if dual_diff:
+        errors.append(
+            f"dual-engine component version mismatch: {dual_diff}")
+    overlap = sorted(set(dual) & (set(req) | set(native) | set(ported)))
+    if overlap:
+        errors.append(
+            f"dual-engine components duplicate other registrations: {overlap}")
     missing = sorted(set(req) - set(sbom))
-    extra = sorted(set(sbom) - set(req) - set(native) - set(ported))
+    extra = sorted(set(sbom) - set(req) - set(native) - set(ported)
+                   - set(dual))
     ported_missing = sorted(set(ported) - set(sbom))
     ported_diff = sorted(
         (name, ported[name], sbom[name])
@@ -434,17 +593,18 @@ def verify(sbom_path: Path) -> int:
         errors.append(f"version mismatch vs requirements.txt: {version_diff}")
     print(f"SBOM components: {len(sbom)}; requirements.txt pinned: {len(req)}; "
           f"native components: {len(native)}; "
-          f"ported upstream components: {len(ported)}")
+          f"ported upstream components: {len(ported)}; "
+          f"dual-engine components: {len(dual)}")
     if errors:
         for error in errors:
             print(f"FAIL: {error}", file=sys.stderr)
         return 1
-    print("SBOM matches requirements.txt + native + ported upstream "
-          "components exactly (names + versions).")
+    print("SBOM matches requirements.txt + native + ported upstream + "
+          "dual-engine components exactly (names + versions, no duplicates).")
     # Cross-check vs uv.lock: pre-existing drift, reported not fatal.
     if UV_LOCK.exists():
         lock = parse_uv_lock(UV_LOCK)
-        lock_missing = sorted(set(lock) - set(sbom) - set(native))
+        lock_missing = sorted(set(lock) - set(sbom) - set(native) - set(dual))
         lock_diff = sorted(
             (name, lock[name], sbom[name])
             for name in set(lock) & set(sbom)

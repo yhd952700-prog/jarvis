@@ -11,7 +11,7 @@ the real gateway router:
 * granted bot: create (201) -> list -> screenshot action -> audit -> close;
 * a second, ungranted bot stays denied after the first is granted.
 
-Honest scope (Wave 3 note stands): on Linux the FakeDesktopBackend
+Honest scope (Wave 3 note stands): on Linux the FakeComputerBackend
 returns a sha256 + byte count for screenshots, no real-time image.
 The screenshot action result carries ``kind == "screenshot"`` and
 ``detail.sha256`` / ``detail.bytes``, and the session audit records the

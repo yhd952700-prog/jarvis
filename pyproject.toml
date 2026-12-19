@@ -371,12 +371,15 @@ taskiq-redis = [
 dbos = [
     "dbos>=3.4.0,<4.0",
 ]
-# Pydantic AI pilot（**可选，默认关闭**）：类型化单 Agent 适配层试点
-# （src/ai/pydantic_ai_pilot.py，flag JARVIS_PYDANTIC_AI_PILOT_ENABLED
-# 默认关）。MIT（仓 LICENSE 实读，2026-12-17）；钉死 ==2.82.0 为实装
-# 实测版本（TestModel/FunctionModel 结构化输出+延迟审批闭环），上游
-# v2 小版本节奏快，升级须重跑 tests/test_pydantic_ai_pilot.py。
-# 不进运行期依赖：不为试点加重生产安装；不用 Logfire/Gateway。
+# Pydantic AI 结构化输出（**可选增强**，2026-12-19 分片C 试点转正）：
+# 校验唯一真相是 src/ai/structured_output.py 的 PlanTaskSpec/TaskPlan
+# （pydantic 本体已是运行期依赖，默认计划校验路径不依赖本 extra）；
+# 本 extra 只供 build_plan_agent 把同一 TaskPlan 交给 Pydantic AI
+# output_type 在模型调用内校验。MIT（仓 LICENSE 实读，2026-12-17）；
+# 钉死 ==2.82.0 为实装实测版本，上游 v2 小版本节奏快，升级须重跑
+# tests/test_structured_output.py。不进运行期依赖：slim 带 provider
+# SDK/graph 传递依赖，默认安装不为校验背整套 Agent 框架；不用
+# Logfire/Gateway。
 pydantic-ai = [
     "pydantic-ai-slim==2.82.0",
 ]

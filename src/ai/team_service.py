@@ -181,8 +181,10 @@ class TeamService:
         timeout: float = DEFAULT_DELEGATE_TIMEOUT_SECONDS,
         approval_required: bool = False,
         danger_kind: str = "",
+        space_id: str = "",
+        child_space_id: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """队长派活：校验 → delegate_async → 审计。"""
+        """队长派活：校验 → delegate_async（登记唯一面）→ 审计。"""
         role_key = (role or "").strip().lower()
         if role_key not in ROLE_BY_NAME or role_key == "manager":
             raise ValueError(
@@ -210,6 +212,8 @@ class TeamService:
             timeout=float(timeout),
             approval_required=approval_required,
             danger_kind=danger_kind,
+            space_id=space_id,
+            child_space_id=child_space_id,
         )
         _audit(
             "team.dispatch_held" if result.get("status") == "awaiting_approval"

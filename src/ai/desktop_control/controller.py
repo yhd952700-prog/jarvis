@@ -136,13 +136,13 @@ class DesktopController:
 
     @property
     def desktop_backend_real(self) -> bool:
-        name = self.desktop_backend_name
-        return bool(name) and not name.startswith("Fake")
+        # Explicit attribute, never class-name guessing: unknown/fake
+        # backends are not real (fail-closed for screen rendering).
+        return bool(getattr(self._desktop, "is_real_backend", False))
 
     @property
     def browser_backend_real(self) -> bool:
-        name = self.browser_backend_name
-        return bool(name) and not name.startswith("Fake")
+        return bool(getattr(self._browser, "is_real_backend", False))
 
     def capture_frame(self) -> bytes:
         """Raw screenshot bytes for the owner screen view (H1).

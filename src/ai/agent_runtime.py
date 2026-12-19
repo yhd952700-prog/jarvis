@@ -309,6 +309,7 @@ class AgentRuntime:
                 self.engine.decomposer,
                 generator=self._model_generator,
                 capability_provider=provider,
+                space_id=self.space_id,
             )
             self.engine.decomposer = self._llm_decomposer
 

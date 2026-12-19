@@ -184,25 +184,17 @@ def test_worker_writes_and_gateway_reads_the_same_journal(journal_env, monkeypat
 
     captured: dict = {}
 
-    class _StubLCore:
-        def __init__(self, **_kwargs):
-            pass
-
-        def capability_executor(self):
-            return object()
-
-        def executable_capabilities(self):
-            return set()
 
     class _StubRuntime:
         def __init__(self, **kwargs):
             captured.update(kwargs)
 
     import src.ai.agent_runtime as runtime_module
-    import src.ai.lcore as lcore_module
+    import src.ai.tools_local as tools_local_module
     import src.artifacts.index as artifacts_index
 
-    monkeypatch.setattr(lcore_module, "LCore", _StubLCore)
+    monkeypatch.setattr(tools_local_module, "build_local_tool_registry",
+                        lambda *a, **k: __import__("src.ai.tool_registry", fromlist=["ToolRegistry"]).ToolRegistry())
     monkeypatch.setattr(runtime_module, "AgentRuntime", _StubRuntime)
     monkeypatch.setattr(artifacts_index, "ArtifactIndex", lambda _path: None)
     monkeypatch.setattr(ai_management, "_butler_model_planning_enabled", lambda: False)

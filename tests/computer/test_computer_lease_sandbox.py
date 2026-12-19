@@ -1,6 +1,9 @@
 """Backend-five batch 3 shard B negative tests: ComputerLease
 (Rakazo model), sandbox policy (OpenClaw pure algorithms), per-Space
 desktop switch default-off, unified guard always-ask registry."""
+import shutil
+from pathlib import Path
+
 import pytest
 
 from src.computer.guard import (
@@ -116,7 +119,7 @@ def test_foreign_holder_busy_until_explicit_switch(registry):
 def test_idle_sweep_wake_and_quarantine_replacement(registry):
     lease = _acquire(registry, ttl_seconds=3600)
     registry.clock.now += 901
-    assert registry.idle_sweep(idle_seconds=900) == [lease.computer_id]
+    assert registry.idle_sweep() == [lease.computer_id]
     with pytest.raises(LeaseError):
         registry.assert_action_allowed(
             lease.computer_id, space_id="space-a", bot_id="bot1")
@@ -126,7 +129,8 @@ def test_idle_sweep_wake_and_quarantine_replacement(registry):
     registry.transition(lease.computer_id, ComputerState.QUARANTINED,
                         space_id="space-a", bot_id="bot1")
     with pytest.raises(LeaseError) as e:
-        registry.wake(lease.computer_id, space_id="space-a", bot_id="bot1")
+        registry.wake(lease.computer_id, space_id="space-a", bot_id="bot1",
+                      )
     assert e.value.reason == "cannot_wake"
     fresh = registry.replace(lease.computer_id, space_id="space-a",
                              bot_id="bot1")
@@ -156,10 +160,11 @@ def test_illegal_transition_and_pure_recovery_rules(registry):
 # ------------------------------------------------------- sandbox policy
 def test_bind_spec_windows_drive_letter():
     assert split_bind_spec(r"C:\work\space:/data:ro",
+                           space_id="space-test",
                            allow_windows_container_path=True) == (
         r"C:\work\space", "/data", "ro")
-    assert split_bind_spec("/host/path:/data") == ("/host/path", "/data", "")
-    assert split_bind_spec("no-separator") is None
+    assert split_bind_spec("/host/path:/data", space_id="space-test") == ("/host/path", "/data", "")
+    assert split_bind_spec("no-separator", space_id="space-test") is None
 
 
 @pytest.mark.parametrize("bind", [
@@ -171,26 +176,26 @@ def test_bind_spec_windows_drive_letter():
 ])
 def test_dangerous_binds_rejected(bind):
     with pytest.raises(SandboxPolicyError):
-        plan_mounts([bind], home_dir="/home/u")
+        plan_mounts([bind], home_dir="/home/u", space_id="space-test")
 
 
 def test_bind_outside_space_root_and_reserved_target_rejected(tmp_path):
     inside = tmp_path / "space-a"
     inside.mkdir()
     plan = plan_mounts([f"{inside}:/data:ro"],
-                       allowed_roots=[str(inside)])
+                       allowed_roots=[str(inside)], space_id="space-test")
     assert plan[0].read_only is True
     with pytest.raises(SandboxPolicyError) as e:
         plan_mounts(["/tmp/other-space:/data"],
-                    allowed_roots=[str(inside)])
+                    allowed_roots=[str(inside)], space_id="space-test")
     assert e.value.reason in ("bind_outside_allowed_roots", "bind_blocked")
     with pytest.raises(SandboxPolicyError) as e2:
         plan_mounts([f"{inside}:/workspace"],
-                    allowed_roots=[str(inside)])
+                    allowed_roots=[str(inside)], space_id="space-test")
     assert e2.value.reason == "reserved_container_target"
     with pytest.raises(SandboxPolicyError):
         plan_mounts([f"{inside}:/data", f"{inside}:/data"],
-                    allowed_roots=[str(inside)])
+                    allowed_roots=[str(inside)], space_id="space-test")
 
 
 def test_env_sanitization_strips_secrets():
@@ -199,13 +204,13 @@ def test_env_sanitization_strips_secrets():
         "OPENAI_API_KEY": "sk-x", "AWS_SECRET_ACCESS_KEY": "x",
         "MY_TOKEN": "x", "DB_PASSWORD": "x", "PLAIN": "ok",
         "BLOB": "A" * 100, "NUL": "a\x00b",
-    })
+    }, space_id="space-test")
     assert result.allowed == {"PATH": "/usr/bin",
                               "LANG": "en_US.UTF-8", "PLAIN": "ok"}
     assert {"OPENAI_API_KEY", "AWS_SECRET_ACCESS_KEY", "MY_TOKEN",
             "DB_PASSWORD", "BLOB", "NUL"} <= set(result.blocked)
     strict = sanitize_env_vars({"PATH": "/usr/bin", "PLAIN": "ok"},
-                               strict=True)
+                               strict=True, space_id="space-test")
     assert strict.allowed == {"PATH": "/usr/bin"}
 
 
@@ -220,13 +225,13 @@ def test_validate_sandbox_security_hard_rejections(tmp_path):
         ({"binds": ["/etc:/data"]}, "bind_blocked"),
     ]:
         with pytest.raises(SandboxPolicyError) as e:
-            validate_sandbox_security(cfg)
+            validate_sandbox_security(cfg, space_id="space-test")
         assert e.value.reason == reason, cfg
     ok = validate_sandbox_security(
         {"binds": [f"{tmp_path}:/data:ro"],
          "env": {"PATH": "/usr/bin", "SECRET_KEY": "x"},
          "network_mode": "none"},
-        allowed_roots=[str(tmp_path)])
+        allowed_roots=[str(tmp_path)], space_id="space-test")
     assert ok["env"] == {"PATH": "/usr/bin"}
     assert ok["blocked_env"] == ["SECRET_KEY"]
 
@@ -237,7 +242,7 @@ def test_plugin_sandbox_manager_rejects_dangerous_bind_and_env():
     manager = SandboxBackendManager(enable_docker=False)
     result = manager.execute(
         "exec-test-1", ["true"], volumes={"/etc": "/data"},
-        environment={"PATH": "/usr/bin"})
+        environment={"PATH": "/usr/bin"}, space_id="space-test")
     assert result.success is False
     assert result.backend_info["policy_reason"] == "bind_blocked"
 
@@ -267,7 +272,7 @@ def test_automation_gate_space_default_off_and_per_space_on(registry):
     from src.automation.gate import AutomationGate
 
     env = {"JARVIS_AUTOMATION_ENABLED": "1",
-           "JARVIS_AUTOMATION_BACKEND": "fake"}
+           "JARVIS_AUTOMATION_BACKEND": "native"}
     gate = AutomationGate(
         env=env,
         space_desktop_checker=registry.is_space_desktop_enabled)
@@ -286,9 +291,15 @@ def test_desktop_service_default_off_then_space_on(tmp_path):
     from src.ai.desktop_control.service import (
         DesktopSessionService, SpaceDesktopDisabledError)
 
+    from src.computer.backends.fake import FakeComputerBackend
+
     reg = ComputerLeaseRegistry(str(tmp_path / "svc.db"))
+    # fake 仅测试注入：显式 backend_factory，生产默认非 win32 fail-closed。
     svc = DesktopSessionService(
-        whitelist_check=lambda bot, tool: True, computer_registry=reg)
+        whitelist_check=lambda bot, tool: True, computer_registry=reg,
+        backend_factory=lambda: (FakeComputerBackend(),
+                                 FakeComputerBackend()),
+        lock_root=tmp_path)
     with pytest.raises(SpaceDesktopDisabledError) as e:
         svc.start_session(bot_key="bot1", actor="owner")
     assert e.value.reason == "space_missing"

@@ -1022,3 +1022,14 @@ def register_default_local_tools(
         registry.validate("local_llm_synthesis")
         registry.approve("local_llm_synthesis")
         registry.activate("local_llm_synthesis")
+
+
+def build_local_tool_registry(root: Optional[str] = None) -> ToolRegistry:
+    """Fresh registry with the real local tools ACTIVE (ex-LCore assembly).
+
+    Gateway capability catalogs and AgentRuntime wiring build through
+    here; there is no second LCore assembly face.
+    """
+    registry = ToolRegistry()
+    register_default_local_tools(registry, root=root)
+    return registry

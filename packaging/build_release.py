@@ -304,6 +304,11 @@ def _stage_linux_app_tree(app_dir: Path, *, version: str, released_at: str) -> D
     console_count = stage._copy_tree(console_src, app_dir / "console")
     ui2_count = stage.copy_ui2_workbench(app_dir)
     _log(f"      ui2-workbench -> {ui2_count} 个文件（/ui2 同源挂载）")
+    # 双引擎 sidecar 源码随探测树；钉版 Node win 运行时是 Windows-only，
+    # Linux 探测如实记跳过（copy_sidecar require_node_runtime=False）。
+    sidecar_info = stage.copy_sidecar(app_dir, require_node_runtime=False)
+    _log(f"      sidecar -> {sidecar_info['sidecar_files']} 个文件"
+         f"（Node {sidecar_info['node_pinned']} 运行时 {sidecar_info['node_runtime']}）")
     _log(f"      console  -> {console_count} 个文件（来源 {console_src}，正典 dist）")
     meta = console_provenance.write_canonical_dist_metadata(
         app_dir / "console",

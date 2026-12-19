@@ -92,6 +92,7 @@ class DockerBackend(SandboxBackendBase):
         timeout: Optional[int] = None,
         input_data: Optional[str] = None,
         volumes: Optional[Dict[str, str]] = None,
+        space_id: Optional[str] = None,
     ) -> ExecutionResult:
         start_time = time.time()
         limits = resource_limits or ResourceLimits()
@@ -102,11 +103,13 @@ class DockerBackend(SandboxBackendBase):
             SandboxPolicyError, validate_sandbox_security)
 
         try:
+            # Real Space binding, same as the manager: missing/
+            # blank space_id -> missing_space_id -> REJECTED.
             plan = validate_sandbox_security({
                 "binds": [f"{host}:{guest}"
                           for host, guest in (volumes or {}).items()],
                 "env": dict(environment or {}),
-            })
+            }, space_id=space_id)
         except SandboxPolicyError as exc:
             return ExecutionResult(
                 execution_id=execution_id, success=False,
@@ -226,3 +229,23 @@ class DockerBackend(SandboxBackendBase):
             return True
         except Exception:
             return False
+
+    def cleanup_all(self) -> None:
+        # Was missing: the abstract method made DockerBackend
+        # uninstantiable, so the manager silently registered no
+        # docker backend at all. Remove only our own containers.
+        try:
+            listed = subprocess.run(
+                [self._docker_cli, "ps", "-aq",
+                 "--filter", "name=jarvis_sandbox_"],
+                capture_output=True, timeout=10, text=True,
+            )
+            ids = [line.strip() for line in listed.stdout.splitlines()
+                   if line.strip()]
+            if ids:
+                subprocess.run(
+                    [self._docker_cli, "rm", "-f", *ids],
+                    capture_output=True, timeout=10,
+                )
+        except Exception:
+            pass
