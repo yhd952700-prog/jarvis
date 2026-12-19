@@ -1,15 +1,15 @@
-"""LEGACY (not mounted by the gateway): Task management API endpoints for Jarvis AI OS.
+"""LEGACY (not mounted by the gateway): in-memory task scaffold, read-only.
 
-RESTful API endpoints for task management:
-- Task CRUD operations
-- Task execution
-- Task results
-- Task status streaming (SSE endpoint)
+B-08 Task 五账定版（2026-12-19）：任务实体/状态/查询唯一权威 =
+``src/gateway/task_ledger.py``（``/v1/tasks``）。本 scaffold 的写面
+（create/update/delete/execute/cancel）已降只读，一律 409
+``legacy_task_read_only``，与 legacy Space 的 409 口径一致；读面仅
+保留 scaffold 形状，正式查询走 ``/v1/tasks``。不要把本 router 挂到
+网关：它没有账号/Space 可见范围，挂载即泄漏。
 """
 
 from __future__ import annotations
 
-import uuid
 from datetime import datetime
 from enum import Enum
 from typing import Any, Dict, List, Optional
@@ -127,6 +127,14 @@ class TaskResultResponse(BaseModel):
 _tasks: Dict[str, Dict[str, Any]] = {}
 
 
+def _legacy_read_only() -> HTTPException:
+    return HTTPException(
+        status_code=409,
+        detail={"code": "legacy_task_read_only",
+                "message": "旧任务 scaffold 已只读（Task 台账唯一权威收敛）；"
+                           "请走 /v1/tasks 查询、/v1/goals/assign 派活。"})
+
+
 def _get_task_or_404(task_id: str) -> Dict[str, Any]:
     """Get task by ID or raise 404."""
     task = _tasks.get(task_id)
@@ -198,33 +206,8 @@ async def list_tasks(
 
 @router.post("", response_model=TaskResponse, status_code=201)
 async def create_task(body: TaskCreate) -> Dict[str, Any]:
-    """Create a new task.
-
-    Args:
-        body: Task creation request.
-
-    Returns:
-        Created task details.
-    """
-    task_id = str(uuid.uuid4())
-    now = datetime.utcnow().isoformat()
-    task = {
-        "id": task_id,
-        "title": body.title,
-        "description": body.description,
-        "status": TaskStatus.PENDING.value,
-        "priority": body.priority.value,
-        "assigned_agent": body.assigned_agent,
-        "parameters": body.parameters or {},
-        "created_at": now,
-        "updated_at": now,
-        "started_at": None,
-        "completed_at": None,
-        "progress_pct": 0.0,
-        "due_date": body.due_date,
-    }
-    _tasks[task_id] = task
-    return task
+    """LEGACY 只读：建任务走 /v1/goals/assign，台账 /v1/tasks 查询。"""
+    raise _legacy_read_only()
 
 
 @router.get("/{task_id}", response_model=TaskResponse)
@@ -245,43 +228,14 @@ async def get_task(task_id: str) -> Dict[str, Any]:
 
 @router.put("/{task_id}", response_model=TaskResponse)
 async def update_task(task_id: str, body: TaskUpdate) -> Dict[str, Any]:
-    """Update a task.
-
-    Args:
-        task_id: Task identifier.
-        body: Update request.
-
-    Returns:
-        Updated task details.
-
-    Raises:
-        HTTPException: 404 if not found.
-    """
-    task = _get_task_or_404(task_id)
-    update_data = body.model_dump(exclude_unset=True)
-    for key, value in update_data.items():
-        if value is not None:
-            if isinstance(value, Enum):
-                task[key] = value.value
-            else:
-                task[key] = value
-    task["updated_at"] = datetime.utcnow().isoformat()
-    return task
+    """LEGACY 只读：改任务走台账 /v1/tasks 批量/子任务面。"""
+    raise _legacy_read_only()
 
 
 @router.delete("/{task_id}", status_code=204)
 async def delete_task(task_id: str) -> None:
-    """Delete a task.
-
-    Args:
-        task_id: Task identifier.
-
-    Raises:
-        HTTPException: 404 if not found.
-    """
-    if task_id not in _tasks:
-        raise HTTPException(status_code=404, detail=f"Task not found: {task_id}")
-    del _tasks[task_id]
+    """LEGACY 只读：删任务走台账 /v1/tasks/batch delete。"""
+    raise _legacy_read_only()
 
 
 # =====================================================================
@@ -291,31 +245,8 @@ async def delete_task(task_id: str) -> None:
 
 @router.post("/{task_id}/execute", response_model=TaskExecuteResponse, status_code=202)
 async def execute_task(task_id: str, body: TaskExecuteRequest) -> Dict[str, Any]:
-    """Execute a task.
-
-    NOT IMPLEMENTED: no task executor is wired to this endpoint, so
-    executing would only pretend to run. Returns HTTP 501 and leaves
-    the task untouched (still PENDING) instead of marking it RUNNING
-    with a fabricated progress value.
-
-    Args:
-        task_id: Task identifier.
-        body: Execution request.
-
-    Returns:
-        Never returns normally while no executor is wired.
-
-    Raises:
-        HTTPException: 404 if not found, 501 if no executor is wired.
-    """
-    _get_task_or_404(task_id)
-    raise HTTPException(
-        status_code=501,
-        detail=(
-            "Task execution is not implemented: no executor is wired "
-            "to this endpoint, so the task was not started."
-        ),
-    )
+    """LEGACY 只读：执行走 goals/team 执行域，状态查台账 /v1/tasks。"""
+    raise _legacy_read_only()
 
 
 @router.get("/{task_id}/result", response_model=TaskResultResponse)
@@ -364,26 +295,8 @@ async def get_task_result(task_id: str) -> Dict[str, Any]:
 
 @router.post("/{task_id}/cancel")
 async def cancel_task(task_id: str) -> Dict[str, Any]:
-    """Cancel a running task.
-
-    Args:
-        task_id: Task identifier.
-
-    Returns:
-        Cancellation status.
-
-    Raises:
-        HTTPException: 404 if not found.
-    """
-    task = _get_task_or_404(task_id)
-    if task["status"] in (TaskStatus.RUNNING.value, TaskStatus.QUEUED.value):
-        task["status"] = TaskStatus.CANCELLED.value
-        task["updated_at"] = datetime.utcnow().isoformat()
-    return {
-        "task_id": task_id,
-        "status": task["status"],
-        "cancelled_at": datetime.utcnow().isoformat(),
-    }
+    """LEGACY 只读：取消走台账 /v1/tasks/batch set_status=cancelled。"""
+    raise _legacy_read_only()
 
 
 # =====================================================================

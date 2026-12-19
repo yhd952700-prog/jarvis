@@ -42,6 +42,31 @@
     已取消 ← cancelled / stopped / skipped
 
 子步骤用执行内核的 ``TaskStatus`` 走同一张映射表。
+
+Task 五账定版（B-08，2026-12-19，工程内定）
+============================================
+任务实体 / 状态 / 查询的**唯一权威账 = 本台账**
+（``jarvis_tasks.db`` 的 ``tasks`` / ``task_steps`` / ``task_runs``）。
+理由：五账中只有它同时有 owner、space_id、assignee、子步骤、执行
+记录与统一七态，且 ``/v1/tasks`` 已是工作台查询权威，跨设备 / 总览 /
+例程等待任务等读面已迁到它。其余四账是执行域，不是第二套任务账：
+
+1. ``jarvis_goals.json`` —— goal 执行真源，经既有 ``sync_goal``
+   投影进台账（不新增双写）；
+2. ``src/ai/team_store.py``（``jarvis_team.db`` ``team_tasks``）——
+   固定角色队员派活的执行记录；
+3. ``src/team/store.py``（``team_tasks.db`` ``team_tasks`` /
+   ``team_subtasks`` / ``team_events``）——小队拆解执行记录；
+4. 任务墙 ``space_records(kind='space_task')``（company_space.db）——
+   Space 待办条目；legacy ``spaces.db`` ``space_tasks`` 只读、写 409。
+
+附加面：``src/api/tasks_api.py`` LEGACY 内存 scaffold 写面已降只读
+409（``legacy_task_read_only``）；``task_drafts`` 是任务前置草稿；
+``task_queue`` / ``local_jobs`` / ``routines`` 是调度队列（B-09/B-10），
+不是任务账。**禁止新 task 表**：新任务实体一律进本台账，登记表
+:data:`TASK_LEDGER_AUTHORITY` 为机器可查的唯一登记，守卫测试扫描
+``src`` 的 task 类建表语句与登记对账。队员派活 / 小队任务迁入台账
+须等价替代 + 数据迁移另批，禁止靠新增双写硬塞。
 """
 
 from __future__ import annotations
@@ -68,6 +93,67 @@ logger = logging.getLogger(__name__)
 LEDGER_FILENAME = "jarvis_tasks.db"
 LEDGER_ENV_VAR = "JARVIS_TASK_LEDGER_DB"
 SCHEMA_VERSION = 2
+
+#: B-08 Task 五账唯一权威登记（机器可查；改账必须先改这里并过守卫测试）。
+#: role: authority=唯一权威账；execution=执行域（非任务账）；
+#: wall=Space 待办墙；legacy_readonly=旧写面已降只读；
+#: pre_task=任务前置；scheduling=调度队列（非任务账）。
+TASK_LEDGER_AUTHORITY: Dict[str, Dict[str, str]] = {
+    "task_ledger": {
+        "role": "authority",
+        "store": "jarvis_tasks.db: tasks/task_steps/task_runs",
+        "write": "sync_goal 投影 + /v1/tasks 子任务/批量/接管",
+        "read": "/v1/tasks（工作台查询权威）",
+    },
+    "goals_json": {
+        "role": "execution",
+        "store": "jarvis_goals.json + 归档 JSONL",
+        "write": "AIStateManager（goal 执行真源）",
+        "read": "/v1/goals*、owner 执行视图；经 sync_goal 投影进台账",
+    },
+    "ai_team_store": {
+        "role": "execution",
+        "store": "jarvis_team.db: team_tasks",
+        "write": "team_service 队员派活",
+        "read": "/v1/team/members/tasks",
+    },
+    "team_store": {
+        "role": "execution",
+        "store": "team_tasks.db: team_tasks/team_subtasks/team_events",
+        "write": "小队 dispatcher（/v1/team/tasks、草稿确认、会议跟进）",
+        "read": "/v1/team/tasks",
+    },
+    "space_task_wall": {
+        "role": "wall",
+        "store": "company_space.db: space_records(kind=space_task)",
+        "write": "spaces adapter（/v1/spaces/{id}/tasks）",
+        "read": "Space 详情任务墙",
+    },
+    "legacy_space_tasks": {
+        "role": "legacy_readonly",
+        "store": "spaces.db: space_tasks",
+        "write": "禁止（409 legacy_space_read_only）",
+        "read": "legacy Space 只读可见",
+    },
+    "legacy_api_tasks": {
+        "role": "legacy_readonly",
+        "store": "src/api/tasks_api.py 进程内 dict（未挂载）",
+        "write": "禁止（409 legacy_task_read_only）",
+        "read": "仅 scaffold 读面；正式查询走 /v1/tasks",
+    },
+    "task_drafts": {
+        "role": "pre_task",
+        "store": "task_drafts.db: task_drafts",
+        "write": "外部渠道草稿落库",
+        "read": "确认后转小队任务",
+    },
+    "task_queue": {
+        "role": "scheduling",
+        "store": "task_queue/local_jobs/routines",
+        "write": "调度器（B-09/B-10）",
+        "read": "调度面",
+    },
+}
 
 
 class LedgerStatus(str, Enum):
