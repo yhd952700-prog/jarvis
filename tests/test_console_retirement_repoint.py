@@ -82,7 +82,9 @@ def test_legacy_console_prefix_hits_are_counted(
         # 根路径是 ui2，不计入旧前缀观察。
         assert client.get("/").status_code == 200
     assert app.state.legacy_console_hits == 2
-    assert legacy_console_observation(app) == {
+    observation = legacy_console_observation(app)
+    assert isinstance(observation.pop("observation_started_at"), float)
+    assert observation == {
         "prefix_hits": 2,
         "root_fallback_hits": 0,
         "default_entry": "ui2",
@@ -167,7 +169,9 @@ def test_observation_initialized_without_any_bundle(
     mount_console(
         app, dist=tmp_path / "missing", ui2_dir=tmp_path / "also-missing"
     )
-    assert legacy_console_observation(app) == {
+    observation = legacy_console_observation(app)
+    assert isinstance(observation.pop("observation_started_at"), float)
+    assert observation == {
         "prefix_hits": 0,
         "root_fallback_hits": 0,
         "default_entry": None,
@@ -290,3 +294,83 @@ def test_step8_zero_reference_surfaces_stay_zero() -> None:
     for base in ("src/plugins", "src/integrations"):
         for path in sorted((root / base).rglob("*.py")):
             assert "console" not in path.read_text(encoding="utf-8"), path
+
+
+def test_observation_window_start_survives_remount(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """第十批片C 步2 盲区：双归零此前无观察窗起点可读。
+
+    两计数进程内重置，刚重启一分钟的归零与观察一整月的归零读数
+    相同；observation_started_at 首次挂载落定、重挂载保留原起点
+    （与计数同寿命），删除门据此算观察窗长度。
+    """
+    monkeypatch.delenv("JARVIS_DEFAULT_ENTRY", raising=False)
+    console_dir = tmp_path / "console"
+    _write_index(console_dir, "index.html")
+    ui2_dir = tmp_path / "ui2-workbench"
+    _write_index(ui2_dir, "index.html")
+    app = FastAPI()
+    mount_console(app, dist=console_dir, ui2_dir=ui2_dir)
+    started = legacy_console_observation(app)["observation_started_at"]
+    assert isinstance(started, float) and started > 0
+    with TestClient(app) as client:
+        assert client.get("/console/").status_code == 200
+    mount_console(app, dist=console_dir, ui2_dir=ui2_dir)
+    observation = legacy_console_observation(app)
+    assert observation["observation_started_at"] == started
+    assert observation["prefix_hits"] == 1
+
+
+def test_step3_deployment_config_console_pointing_is_locked() -> None:
+    """步3/配置十查 tripwire：部署配置显式指旧包面锁定。
+
+    实测（第十批片C）：根 docker-compose*.yml / Dockerfile /
+    Install-Jarvis.ps1 中无人设 JARVIS_DEFAULT_ENTRY=console 回滚；
+    显式 JARVIS_CONSOLE_DIST 只剩 docker-compose.prod.yml 一处
+    （=/app/console，删除批同批移除）。新增显式指旧包或回滚配置
+    即红，防删除批后部署仍指已删树。.dockerignore 不得拦
+    ui2-workbench，否则第九批 Dockerfile COPY ui2 面构建即断。
+    """
+    root = Path(__file__).resolve().parents[1]
+    deploy_files = sorted(root.glob("docker-compose*.yml")) + [
+        root / "Dockerfile",
+        root / "Install-Jarvis.ps1",
+    ]
+    assert deploy_files, "部署配置面为空——sparse 检出缺面时不得假绿"
+    dist_pointing = []
+    for path in deploy_files:
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        assert "JARVIS_DEFAULT_ENTRY=console" not in text, path
+        assert "JARVIS_DEFAULT_ENTRY: console" not in text, path
+        if "JARVIS_CONSOLE_DIST" in text:
+            dist_pointing.append(path.name)
+    assert dist_pointing == ["docker-compose.prod.yml"]
+    dockerignore = (root / ".dockerignore").read_text(
+        encoding="utf-8", errors="ignore"
+    )
+    ignored = {
+        line.strip().rstrip("/")
+        for line in dockerignore.splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    }
+    assert "ui2-workbench" not in ignored
+
+
+def test_step6_ci_console_reference_surface_does_not_grow() -> None:
+    """步6 CI 引用回潮守卫：workflow 指旧树面只许缩不许涨。
+
+    实测（第十批片C）：.github/workflows 中引 console-src 的恰
+    ci.yml + first-run-e2e.yml 两件（后者仍构建旧树 promote，
+    改验 ui2 跑绿为删除前置，交治理串行）。新 workflow 回指旧树
+    即红；删除批改指后同批更新本守卫的期望集。
+    """
+    root = Path(__file__).resolve().parents[1]
+    workflows = sorted((root / ".github" / "workflows").glob("*.yml"))
+    assert workflows, "workflow 面为空——sparse 检出缺面时不得假绿"
+    referencing = {
+        path.name
+        for path in workflows
+        if "console-src" in path.read_text(encoding="utf-8", errors="ignore")
+    }
+    assert referencing == {"ci.yml", "first-run-e2e.yml"}
