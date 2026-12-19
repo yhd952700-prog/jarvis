@@ -80,9 +80,11 @@ def is_google_configured(center: Any = None, space_id: Any = None) -> bool:
     E11（2026-12-10）：显式撤销 gmail 连接后环境变量后备即失效，
     本函数同步返回 False（状态面与调用面一致，撤销后不再显示“已接通”）。
     """
-    if _env(GOOGLE_ACCESS_TOKEN_ENV) and not _env_fallback_revoked(
-        center, "gmail"
-    ):
+    # env 后备是 owner 全局凭证：仅不限域（space_id=None，root/内部
+    # 路径）算接通；给定 Space 作用域（含 "" 成员省略）只认中心条目
+    # 的 Space 归属，成员不得借 env 以 owner 身份调用。
+    if space_id is None and _env(GOOGLE_ACCESS_TOKEN_ENV) \
+            and not _env_fallback_revoked(center, "gmail"):
         return True
     cc = center if center is not None else _default_center()
     if cc is None:
@@ -141,7 +143,7 @@ def _env_fallback_revoked(center: Any = None, service_id: Optional[str] = None) 
         return False
 
 
-def _require_token(token: Optional[str], center: Any = None, service_id: Optional[str] = None) -> str:
+def _require_token(token: Optional[str], center: Any = None, service_id: Optional[str] = None, space_id: Any = None) -> str:
     """取 token 的顺序：显式传入 > 连接中心（service_id 指定时）> 环境变量。
 
     连接中心取不到有效 token（无连接、refresh 失败）时静默落到下一路：
@@ -163,9 +165,16 @@ def _require_token(token: Optional[str], center: Any = None, service_id: Optiona
             "（或填 JARVIS_GOOGLE_ACCESS_TOKEN），再读邮件/日历。"
         )
     if service_id:
-        center_token = _center_token(service_id, center)
+        center_token = _center_token(service_id, center, space_id=space_id)
         if center_token:
             return center_token
+    if space_id is not None:
+        # Space 作用域内中心条目不可见即未接通：env owner 后备不进
+        # Space（与 is_google_configured 同口径，fail-closed）。
+        raise NotConfiguredError(
+            "Google 账号还没接通：请先在设置 → 连接里完成 Google 授权"
+            "（或填 JARVIS_GOOGLE_ACCESS_TOKEN），再读邮件/日历。"
+        )
     value = _env(GOOGLE_ACCESS_TOKEN_ENV)
     if not value:
         raise NotConfiguredError(
@@ -200,8 +209,8 @@ class GmailClient:
     不传时用默认连接中心。
     """
 
-    def __init__(self, token: Optional[str] = None, transport: Any = None, center: Any = None) -> None:
-        self._token = _require_token(token, center=center, service_id="gmail")
+    def __init__(self, token: Optional[str] = None, transport: Any = None, center: Any = None, space_id: Any = None) -> None:
+        self._token = _require_token(token, center=center, service_id="gmail", space_id=space_id)
         self._transport = transport
 
     def _headers(self) -> Dict[str, str]:
@@ -335,10 +344,11 @@ class GoogleCalendarClient:
         calendar_id: Optional[str] = None,
         transport: Any = None,
         center: Any = None,
+        space_id: Any = None,
     ) -> None:
         # E11：center 供测试注入撤销标志；不传时 _require_token 用默认
         # 连接中心查撤销标志（日历与 Gmail 共用同一 Google token）。
-        self._token = _require_token(token, center=center)
+        self._token = _require_token(token, center=center, space_id=space_id)
         self._calendar_id = (calendar_id or google_calendar_id()).strip() or "primary"
         self._transport = transport
 
