@@ -63,6 +63,23 @@ from src.common.reserved_boundary import (  # noqa: E402
 RISKY_OPERATIONS = {"delete", "deploy", "publish", "send_email", "send_message",
                     "exec_command", "install_software", "export", "upload"}
 
+# 敏感第六类「对外发送/发布」（Hughes 2026-12-18 裁定）：恒须审批，
+# 任何审批档位/rules auto 都不得放行（deny 更严、仍生效）。
+SENSITIVE_OPERATIONS = {"publish", "send_email", "send_message",
+                        "external_send", "send", "post"}
+
+# 设置·权限审批四档（定版文案，不改名）：档位本身后端持久化，
+# 执行语义映射到既有 approval_mode；敏感类与保留边界恒先问，
+# 故后三档对普通/高风险操作同为 auto_all，区别在档位记录与
+# 购买始终问的明示语义（保留边界本就恒 Hughes）。
+APPROVAL_TIERS = ("ask_first", "run_all", "never_ask", "purchase_always")
+APPROVAL_TIER_LABELS = {"ask_first": "先询问", "run_all": "全部运行",
+                        "never_ask": "从不询问",
+                        "purchase_always": "购买始终问"}
+APPROVAL_TIER_MODES = {"ask_first": "ask_risky", "run_all": "auto_all",
+                       "never_ask": "auto_all",
+                       "purchase_always": "auto_all"}
+
 
 def union_operation(operation_type: Optional[str],
                     action: Optional[str]) -> str:
@@ -156,6 +173,9 @@ def validate_rules(rules: Any) -> Dict[str, str]:
         if nop in RESERVED_OPERATIONS and decision == "auto":
             raise ValidationError(
                 f"保留边界 {nop} 不可设为免批（付款/购买/合同/支出/API Key 始终须 Hughes 审批）")
+        if nop in SENSITIVE_OPERATIONS and decision == "auto":
+            raise ValidationError(
+                f"敏感类 {nop} 不可设为免批（对外发送/发布始终须先批准）")
         out[nop] = decision
     return out
 
@@ -230,6 +250,7 @@ class PermissionCenterService:
             self.store.get_agent_approval(agent_id) is not None
             or bool(g.get("approval_rules"))
             or g.get("approval_mode", "ask_risky") != "ask_risky"
+            or g.get("approval_tier") is not None
         )
         return {
             "permission_configured": bool(permission_configured),
@@ -429,29 +450,56 @@ class PermissionCenterService:
     def get_global_default(self) -> Dict[str, Any]:
         g = self.store.get_global_default()
         grants = validate_grants(g.get("permission_grants") or None)
+        tier = g.get("approval_tier")
+        if tier not in APPROVAL_TIERS:
+            tier = None
         return {
             "permission_grants": self._grants_with_state(grants),
             "approval_mode": g.get("approval_mode", "ask_risky"),
+            # 未设档时回默认档 ask_first（与既有默认 ask_risky 同义），
+            # approval_tier_set=False 供前端迁移旧本地偏好判据。
+            "approval_tier": tier or "ask_first",
+            "approval_tier_label": APPROVAL_TIER_LABELS[tier or "ask_first"],
+            "approval_tier_set": tier is not None,
             "approval_rules": g.get("approval_rules", {}),
             "counts": self._count_granted(grants),
             "reserved_operations": sorted(RESERVED_OPERATIONS),
+            "sensitive_operations": sorted(SENSITIVE_OPERATIONS),
         }
 
     def set_global_default(self, grants: Any = None,
                            approval_mode: Optional[str] = None,
                            approval_rules: Any = None,
+                           approval_tier: Optional[str] = None,
                            actor: Optional[str] = None) -> Dict[str, Any]:
         cur = self.store.get_global_default()
         new_grants = (validate_grants(grants) if grants is not None
                       else validate_grants(cur.get("permission_grants") or None))
-        mode = approval_mode or cur.get("approval_mode", "ask_risky")
+        tier = approval_tier if approval_tier is not None \
+            else cur.get("approval_tier")
+        if tier is not None and tier not in APPROVAL_TIERS:
+            raise ValidationError(f"approval tier 只能 {APPROVAL_TIERS}")
+        if approval_tier is not None:
+            # 设档即定执行模式；同时显式给 mode 时须与档位一致，
+            # 不许双源互相矛盾。
+            mode = APPROVAL_TIER_MODES[approval_tier]
+            if approval_mode is not None and approval_mode != mode:
+                raise ValidationError(
+                    "approval_mode 与 approval_tier 不一致，以档位为准请勿双写")
+        else:
+            mode = approval_mode or cur.get("approval_mode", "ask_risky")
+            if approval_mode is not None and tier is not None \
+                    and APPROVAL_TIER_MODES.get(tier) != mode:
+                # 直接改 mode 使档位失效：清档，避免档位与执行脱节。
+                tier = None
         if mode not in APPROVAL_MODES:
             raise ValidationError(f"approval mode 只能 {APPROVAL_MODES}")
         rules = (validate_rules(approval_rules) if approval_rules is not None
                  else cur.get("approval_rules", {}))
-        self.store.set_global_default(new_grants, mode, rules)
+        self.store.set_global_default(new_grants, mode, rules,
+                                      approval_tier=tier)
         self._audit(actor, None, "global_default_updated",
-                    {"approval_mode": mode,
+                    {"approval_mode": mode, "approval_tier": tier,
                      "counts": self._count_granted(new_grants)})
         return self.get_global_default()
 
@@ -616,6 +664,7 @@ class PermissionCenterService:
             g = self.store.get_global_default()
             return {"mode": g.get("approval_mode", "ask_risky"),
                     "rules": g.get("approval_rules", {}),
+                    "tier": g.get("approval_tier"),
                     "source": "global_default", "policy_id": None}
         if binding["mode"] == "policy" and binding.get("policy_id"):
             policy = self.store.get_policy(binding["policy_id"])
@@ -635,9 +684,11 @@ class PermissionCenterService:
             "binding_mode": binding["mode"] if binding else "inherit_global",
             "policy_id": resolved["policy_id"],
             "mode": resolved["mode"],
+            "approval_tier": resolved.get("tier"),
             "rules": resolved["rules"],
             "source": resolved["source"],
             "reserved_operations": sorted(RESERVED_OPERATIONS),
+            "sensitive_operations": sorted(SENSITIVE_OPERATIONS),
             "reserved_note": "付款/购买/合同/支出/API Key 始终须 Hughes 审批，"
                              "全部开放（auto_all）不取消保留边界",
         }
@@ -734,6 +785,11 @@ class PermissionCenterService:
             requires_approval = False
             approval_reason = f"审批策略禁止操作 {op}"
             reason = approval_reason
+        elif op in SENSITIVE_OPERATIONS or action in SENSITIVE_OPERATIONS:
+            # 敏感第六类恒先问：档位 auto_all 与存量 rules auto
+            # 都不得放行（写入侧已拒 auto，此处防存量绕过）。
+            requires_approval = True
+            approval_reason = "敏感类（对外发送/发布），始终须先批准"
         elif rule == "ask":
             requires_approval = True
             approval_reason = f"审批策略要求请示操作 {op}"
@@ -764,10 +820,14 @@ class PermissionCenterService:
             "approval_reason": approval_reason,
             "capability_state": capability_state,
             "reserved_boundary": reserved,
+            "sensitive_boundary": bool(
+                op in SENSITIVE_OPERATIONS
+                or action in SENSITIVE_OPERATIONS),
             "approval_denied": approval_denied,
             "approver": "hughes" if requires_approval else None,
             "reason": reason,
             "approval_mode": approval["mode"],
+            "approval_tier": approval.get("tier"),
         }
         self._audit(actor or f"bot:{agent_id}", agent_id, "evaluate",
                     {"category": category, "action": action, "operation_type": op,

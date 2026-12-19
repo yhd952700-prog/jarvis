@@ -197,6 +197,65 @@ def test_global_default_inherited(svc):
     assert svc.get_agent_approval("agent-new")["mode"] == "auto_all"
 
 
+def test_approval_tier_four_levels_persist_and_gate(svc, tmp_path):
+    svc.grant_all("agent-1", confirm=True)
+    view = svc.get_global_default()
+    assert view["approval_tier"] == "ask_first"
+    assert view["approval_tier_set"] is False
+    # 先询问:高风险问、安全不问
+    svc.set_global_default(approval_tier="ask_first")
+    assert svc.evaluate("agent-1", "filesystem", "read")[
+        "requires_approval"] is False
+    assert svc.evaluate("agent-1", "filesystem", "delete")[
+        "requires_approval"] is True
+    for tier in ("run_all", "never_ask", "purchase_always"):
+        out = svc.set_global_default(approval_tier=tier)
+        assert out["approval_tier"] == tier
+        assert out["approval_tier_set"] is True
+        assert out["approval_mode"] == "auto_all"
+        # 普通/高风险自动;敏感第六类与保留边界恒问
+        assert svc.evaluate("agent-1", "filesystem", "delete")[
+            "requires_approval"] is False
+        r = svc.evaluate("agent-1", "communication", "send_email")
+        assert r["requires_approval"] is True
+        assert r["sensitive_boundary"] is True
+        r = svc.evaluate("agent-1", "development", "publish")
+        assert r["requires_approval"] is True
+        r = svc.evaluate("agent-1", "data_management", "modify",
+                         operation_type="purchase")
+        assert r["requires_approval"] is True
+        assert r["reserved_boundary"] is True
+    # 重启保留档位
+    svc2 = PermissionCenterService(
+        store=PermissionCenterStore(str(tmp_path / "perm.db")),
+        agent_exists=_agent_registry(tmp_path).exists)
+    assert svc2.get_global_default()["approval_tier"] == "purchase_always"
+    assert svc2.get_agent_approval("agent-new")["approval_tier"] == \
+        "purchase_always"
+
+
+def test_approval_tier_invalid_and_sensitive_auto_rejected(svc):
+    with pytest.raises(ValidationError):
+        svc.set_global_default(approval_tier="yolo")
+    with pytest.raises(ValidationError):
+        svc.set_global_default(approval_tier="never_ask",
+                               approval_mode="ask_all")
+    with pytest.raises(ValidationError):
+        svc.set_agent_approval("agent-1", mode="auto_all",
+                               rules={"send_email": "auto"})
+    with pytest.raises(ValidationError):
+        svc.create_policy("坏策略", mode="auto_all",
+                          rules={"publish": "auto"})
+
+
+def test_sensitive_still_asks_under_agent_auto_all(svc):
+    svc.grant_all("agent-1", confirm=True)
+    svc.set_agent_approval("agent-1", mode="auto_all")
+    r = svc.evaluate("agent-1", "communication", "send_message")
+    assert r["allowed"] is True and r["requires_approval"] is True
+    assert r["sensitive_boundary"] is True
+
+
 def test_audit_recorded(svc):
     svc.grant_all("agent-1", confirm=True)
     svc.evaluate("agent-1", "filesystem", "read")

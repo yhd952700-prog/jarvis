@@ -77,6 +77,7 @@ def _err(exc: PermissionCenterError) -> HTTPException:
 class GlobalDefaultPut(BaseModel):
     permission_grants: Optional[Dict[str, Any]] = None
     approval_mode: Optional[str] = None
+    approval_tier: Optional[str] = None
     approval_rules: Optional[Dict[str, Any]] = None
 
 
@@ -163,6 +164,7 @@ def put_global_default(body: GlobalDefaultPut, context: AccountContext = Depends
     try:
         return get_service().set_global_default(
             grants=body.permission_grants, approval_mode=body.approval_mode,
+            approval_tier=body.approval_tier,
             approval_rules=body.approval_rules, actor=_actor(context))
     except PermissionCenterError as exc:
         raise _err(exc)

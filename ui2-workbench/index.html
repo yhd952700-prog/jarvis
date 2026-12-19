@@ -1621,6 +1621,13 @@ h1,h2,h3{text-shadow:none}
     return request("/api/v2/permissions/evaluate",
       { method: "POST", body: body });
   }
+  function getApprovalTier() {
+    return request("/api/v2/permissions/global-default");
+  }
+  function putApprovalTier(tier) {
+    return request("/api/v2/permissions/global-default",
+      { method: "PUT", body: { approval_tier: String(tier || "") } });
+  }
 
 
   /* ⑩ 聊天补全:会话/搜索/导出/共享话题/附件。space_id 只走 query。 */
@@ -3040,6 +3047,7 @@ h1,h2,h3{text-shadow:none}
     listApprovalRequests: listApprovalRequests,
     decideApprovalRequest: decideApprovalRequest,
     evaluatePermission: evaluatePermission,
+    getApprovalTier: getApprovalTier, putApprovalTier: putApprovalTier,
     listChatSessions: listChatSessions, searchChatSessions: searchChatSessions,
     exportChat: exportChat, loadHistoryBySession: loadHistoryBySession,
     listSharedThreads: listSharedThreads, createSharedThread: createSharedThread,
@@ -6958,6 +6966,66 @@ window.setClearLocal=function(){
  toast("本机演示数据已清除，正在刷新");
  setTimeout(function(){location.reload()},600);
 };
+var APPR_TIERS=[["ask_first","先询问"],["run_all","全部运行"],["never_ask","从不询问"],["purchase_always","购买始终问"]];
+var apprTierSt={loaded:false,loading:false,tier:"",err:"",busy:false};
+function apprTierCode(v){for(var i=0;i<APPR_TIERS.length;i++){if(APPR_TIERS[i][0]===v||APPR_TIERS[i][1]===v)return APPR_TIERS[i][0]}return ""}
+function apprTierLive(){return !!(window.JarvisAdapter&&JarvisAdapter.live&&JarvisAdapter.getApprovalTier)}
+window.apprTierLoad=function(){
+ if(!apprTierLive()||apprTierSt.loaded||apprTierSt.loading)return;
+ apprTierSt.loading=true;apprTierSt.err="";
+ JarvisAdapter.getApprovalTier().then(function(d){
+  var local="";try{local=localStorage.getItem("jarvis-approval-mode")||""}catch(e){}
+  var code=apprTierCode(local);
+  var finish=function(tier){
+   apprTierSt.tier=tier||"ask_first";apprTierSt.loaded=true;apprTierSt.loading=false;
+   try{localStorage.removeItem("jarvis-approval-mode")}catch(e){}
+   if(cur==="perm")window.renderSettings();
+  };
+  if(code&&!(d&&d.approval_tier_set)){
+   /* 旧本地偏好一次性迁移到后端,迁完删本地,不双源 */
+   return JarvisAdapter.putApprovalTier(code).then(function(r){
+    finish((r&&r.approval_tier)||code);
+    toast("审批档位已迁移到后端保存");
+   });
+  }
+  finish(d&&d.approval_tier);
+ }).catch(function(e){
+  apprTierSt.loading=false;apprTierSt.err=_zhErr(e);
+  if(cur==="perm")window.renderSettings();
+ });
+};
+window.apprTierRetry=function(){apprTierSt.loaded=false;apprTierSt.err="";window.apprTierLoad();window.renderSettings()};
+window.apprTierSet=function(sel){
+ var code=apprTierCode(sel.value);if(!code)return;
+ if(!apprTierLive()){
+  var label=APPR_TIERS.filter(function(t){return t[0]===code})[0][1];
+  try{localStorage.setItem("jarvis-approval-mode",label)}catch(e){}
+  toast("演示模式：审批档位只保存在本机，保留边界始终先问");return;
+ }
+ if(apprTierSt.busy)return;
+ var prev=apprTierSt.tier;apprTierSt.busy=true;sel.disabled=true;
+ JarvisAdapter.putApprovalTier(code).then(function(r){
+  apprTierSt.tier=(r&&r.approval_tier)||code;apprTierSt.loaded=true;
+  apprTierSt.busy=false;apprTierSt.err="";
+  try{localStorage.removeItem("jarvis-approval-mode")}catch(e){}
+  toast("审批档位已保存到后端，对外发送/发布与保留边界始终先问");
+  window.renderSettings();
+ }).catch(function(e){
+  apprTierSt.busy=false;apprTierSt.err=_zhErr(e);
+  sel.value=prev;sel.disabled=false;
+  toast("审批档位保存失败："+_zhErr(e));
+  window.renderSettings();
+ });
+};
+function apprTierSelectHTML(live){
+ var curCode=live?apprTierSt.tier:apprTierCode(localStorage.getItem("jarvis-approval-mode")||"")||"ask_first";
+ var dis=(live&&(!apprTierSt.loaded||apprTierSt.busy))?" disabled":"";
+ var h='<select class="set-sel" aria-label="审批档位" onchange="apprTierSet(this)"'+dis+'>'
+  +APPR_TIERS.map(function(t){return '<option value="'+t[0]+'"'+(curCode===t[0]?" selected":"")+'>'+t[1]+'</option>'}).join("")
+  +'</select>';
+ if(live&&apprTierSt.err)h+='<button class="set-btn" onclick="apprTierRetry()">重试读取</button>';
+ return h;
+}
 function body(go){
  var live=!!(window.JarvisAdapter&&JarvisAdapter.live);
  if(cur==="general")return '<div class="card"><div class="k">外观</div>'
@@ -7015,7 +7083,7 @@ function body(go){
   +line("电脑","员工电脑执行画面",'<button class="set-btn" onclick="'+go+'(\'chat\')">打开对话</button>')
   +'</div>';
  if(cur==="perm")return '<div class="set-card">'
-  +line("审批","全部运行 / 先询问 / 从不询问 / 购买始终问",'<select class="set-sel" onchange="localStorage.setItem(\'jarvis-approval-mode\',this.value);toast(\'审批偏好已保存，保留边界始终先问\')">'+["先询问","全部运行","从不询问","购买始终问"].map(function(z){return '<option'+(localStorage.getItem("jarvis-approval-mode")===z?" selected":"")+'>'+z+'</option>'}).join("")+'</select>')
+  +line("审批","全部运行 / 先询问 / 从不询问 / 购买始终问"+(live?(apprTierSt.loaded?"（后端保存，重启保留）":(apprTierSt.err?"（读取失败："+apprTierSt.err+"）":"（正在读取后端档位…）")):"（演示模式，本机保存）"),apprTierSelectHTML(live))
   +line("例外名单","对外发送 / 发布始终先批准",tag("恒先问"))
   +line("例外","付款、购买、合同、支出、API Key 始终由 Hughes 确认",tag("保留边界"))
   +line("应用权限","已连接应用的授权范围",'<button class="set-btn" onclick="setGo(\''+go+'\',\'apps\')">打开连接应用</button>')
@@ -7121,6 +7189,7 @@ window.renderSettings=function(){
   }).catch(function(){["setUsageChart-show","setUsageChart-phShow"].forEach(function(id){var el=document.getElementById(id);if(el)el.textContent="用量读取失败，请重试。"})});
  }
  if(window.opsHook)opsHook();
+ if(cur==="perm"&&window.apprTierLoad)apprTierLoad();
 };
 })();
 </script>
