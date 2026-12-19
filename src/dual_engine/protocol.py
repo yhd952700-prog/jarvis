@@ -52,6 +52,13 @@ from typing import Any
 PROTOCOL_VERSION = 1
 SIDECAR_VERSION = "1.0.0"
 MIN_NODE_MAJOR = 24
+#: 开发/现装运行时容忍下限（OpenClaw >=24.16<25 取严于 Paperclip）；
+#: 随包 Node 钉版更高（24.24.0，Rakazo ^24.24），见
+#: packaging/dual-engine-manifest.json。本机 v24.22.1 低于钉版但
+#: 高于此下限，sidecar 可跑、差距如实登记，不假称已升钉版。
+MIN_NODE_VERSION = (24, 16, 0)
+MAX_NODE_VERSION_EXCLUSIVE = (25, 0, 0)
+PINNED_NODE_VERSION = (24, 24, 0)
 RPC_PATH = "/rpc"
 MAX_BODY_BYTES = 1024 * 1024
 TIMESTAMP_WINDOW_MS = 30_000
@@ -571,10 +578,10 @@ def parse_node_version(text: str) -> tuple[int, int, int]:
 
 def require_supported_node(text: str) -> tuple[int, int, int]:
     version = parse_node_version(text)
-    if version[0] < MIN_NODE_MAJOR:
+    if not (MIN_NODE_VERSION <= version < MAX_NODE_VERSION_EXCLUSIVE):
         raise SidecarError(
             ErrorCode.NODE_VERSION_UNSUPPORTED,
-            f"Node >={MIN_NODE_MAJOR} required, found v"
+            "Node >=24.16.0,<25 required (bundled pin 24.24.0), found v"
             f"{version[0]}.{version[1]}.{version[2]}",
         )
     return version

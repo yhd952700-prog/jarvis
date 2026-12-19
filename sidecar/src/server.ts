@@ -23,7 +23,7 @@ import { createInterface } from "node:readline";
 import {
   MAX_BODY_BYTES,
   METHOD_SCHEMAS,
-  MIN_NODE_MAJOR,
+  isSupportedNodeVersion,
   PROTOCOL_VERSION,
   REQUEST_ENVELOPE_SCHEMA,
   RPC_PATH,
@@ -32,7 +32,6 @@ import {
   TIMESTAMP_WINDOW_MS,
   RpcError,
   isLoopbackAddress,
-  nodeMajor,
   signResponse,
   validate,
   verifyRequestSignature,
@@ -270,10 +269,10 @@ async function dispatch(
 }
 
 async function main(): Promise<void> {
-  if (nodeMajor(process.version) < MIN_NODE_MAJOR) {
+  if (!isSupportedNodeVersion(process.version)) {
     fatal(
       "NODE_VERSION_UNSUPPORTED",
-      `Node >=${MIN_NODE_MAJOR} required, found ${process.version}`,
+      `Node >=24.16.0,<25 required (bundled pin 24.24.0), found ${process.version}`,
     );
   }
 

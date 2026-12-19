@@ -90,6 +90,10 @@ REQUIRED_INSTALL_FILES = (
     "scripts/purge_upgrade_residue.py",  # 合并清理入口
     "scripts/collect_diagnostics.bat",     # 离线诊断入口
     "THIRD-PARTY-NOTICES.txt",             # 第三方许可证索引
+    "sidecar/src/server.ts",               # 双引擎 sidecar 入口
+    "runtime-node/node.exe",               # 钉版 Node 24.24.0 运行时
+    "runtime-node/LICENSE",                # Node 官方 LICENSE 全文
+    "packaging/dual-engine-manifest.json", # 双引擎钉版清单
 )
 
 #: 剪枝清单与运行期守卫（``stage_payload._prune_payload`` 产出）。

@@ -12,6 +12,10 @@
 D:\Jarvis\                    程序目录（升级时整体替换，不含用户数据）
 │                             D 盘不可用 → %LOCALAPPDATA%\Programs\Jarvis
 ├─ runtime\                  离线 CPython 3.12 运行时 + 第三方发行包（含 tcl/tk 数据）
+├─ sidecar\                  双引擎 Node sidecar（零 npm 依赖，入口 src\server.ts）
+├─ runtime-node\             钉版 Node 24.24.0 运行时（node.exe + 官方 LICENSE）
+├─ packaging\dual-engine-manifest.json  双引擎钉版/升级/回滚清单
+├─ compliance\DUAL-ENGINE-SBOM.json     双引擎 SBOM 登记（bundled）
 ├─ src\                      网关 / 内核源码（含 src\desktop 托盘模块）
 ├─ config\                   配置模板（已剔除凭据与私钥）
 ├─ console\                  驾驶舱构建产物（Vite build 输出）
@@ -46,6 +50,7 @@ D:\JarvisData\                用户数据（卸载默认保留）
 | 内容 | 说明 |
 | --- | --- |
 | Python 3.12 运行时 | 构建机的完整 CPython 安装（标准库 + DLL），收件人无需装 Python |
+| 双引擎 Node sidecar | `sidecar/`（零 npm 第三方依赖）+ `runtime-node/` 钉版 Node 24.24.0（Rakazo ^24.24；构建时由 `JARVIS_NODE_RUNTIME_DIR`/`packaging/node-runtime/` 暂存官方发行目录，`stage_payload.copy_sidecar` 校验 `--version` 恰为钉版，缺失/不符中止出包）；`sidecar/src/server.ts` 与 `runtime-node/node.exe` 已入 13 项必备文件清单（四处同步）。总 SBOM/NOTICES 已并入双引擎组件（NOTICES 第 8 节）。bundled 为入包登记，本轮未打正式安装包 |
 | 第三方依赖 | 按网关/桌面壳真实 import 图命中的发行包（数量以构建日志为准；清单见安装目录 `THIRD-PARTY-NOTICES.txt`，由 `packaging/third_party_notices.py` 按实装现场生成；含 cryptography、pydantic、uvicorn、**pywin32** 等） |
 | 桌面壳与托盘 | `src\desktop\**`、`scripts\jarvis_desktop.py`，以及 tkinter + `tcl/tk8.6` 数据目录（托盘与状态窗口依赖） |
 | 驾驶舱静态产物 | `npm run build` 输出，单端口由网关直接服务 |
@@ -89,4 +94,4 @@ D:\JarvisData\                用户数据（卸载默认保留）
 不影响安装与升级，详见 `dist\release\dev-path-report.txt`。
 
 ## JARVIS 2.0 工作台（2026-12-17 打包盘点补齐）
-`ui2-workbench/`（index.html（adapter 内嵌，F-02 外置旧 fork 已删）+ rig/icons/sw.js，约 100 文件 / 4.7MB）随 payload、升级包一并分发，网关同源挂载 `/ui2`；`ui2-workbench/index.html` 已入 11 项必备文件清单（diagnostics/Install-Jarvis.ps1/NSI/stage_payload 四处同步）。index 唯一源为 `ui2-clean/index.html`，改源后跑 `ui2-clean/sync-workbench.py` 同步副本（F-01，禁手改副本）。此前 payload 只带旧 `console/`，安装版 `/ui2` 静默不挂载。单文件工作台由构建脚本同源生成到 `dist/installer/JARVIS-2.0-workbench-single-file.html` 并登记 SHA256SUMS；LGPL 材料复制到 `dist/release-gate/lgpl-sources/` 随交付归档。默认入口已切 ui2：桌面快捷方式开 `/` 直达 2.0 工作台（同源自动接真实后端；P0 调试残留门控后网关同源 `?live=0` 不再关回原型、桌面/手机切换条与原型徽标仅 standalone 单文件预览可见，正式版按视口宽度自动呈现）；旧 console 保留在 `/console/`，`/ui2/` 为同一工作台别名。回滚开关 `JARVIS_DEFAULT_ENTRY=console` 把根入口恢复为旧 console；ui2 目录缺失时诚实回落旧 console 并记日志，不删任何 API。
+`ui2-workbench/`（index.html（adapter 内嵌，F-02 外置旧 fork 已删）+ rig/icons/sw.js，约 100 文件 / 4.7MB）随 payload、升级包一并分发，网关同源挂载 `/ui2`；`ui2-workbench/index.html` 已入 13 项必备文件清单（diagnostics/Install-Jarvis.ps1/NSI/stage_payload 四处同步）。index 唯一源为 `ui2-clean/index.html`，改源后跑 `ui2-clean/sync-workbench.py` 同步副本（F-01，禁手改副本）。此前 payload 只带旧 `console/`，安装版 `/ui2` 静默不挂载。单文件工作台由构建脚本同源生成到 `dist/installer/JARVIS-2.0-workbench-single-file.html` 并登记 SHA256SUMS；LGPL 材料复制到 `dist/release-gate/lgpl-sources/` 随交付归档。默认入口已切 ui2：桌面快捷方式开 `/` 直达 2.0 工作台（同源自动接真实后端；P0 调试残留门控后网关同源 `?live=0` 不再关回原型、桌面/手机切换条与原型徽标仅 standalone 单文件预览可见，正式版按视口宽度自动呈现）；旧 console 保留在 `/console/`，`/ui2/` 为同一工作台别名。回滚开关 `JARVIS_DEFAULT_ENTRY=console` 把根入口恢复为旧 console；ui2 目录缺失时诚实回落旧 console 并记日志，不删任何 API。

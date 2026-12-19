@@ -12,7 +12,10 @@ from .client import (
     SidecarUnavailable,
 )
 from .protocol import (
+    MAX_NODE_VERSION_EXCLUSIVE,
     MIN_NODE_MAJOR,
+    MIN_NODE_VERSION,
+    PINNED_NODE_VERSION,
     PROTOCOL_VERSION,
     SIDECAR_VERSION,
     ErrorCode,
@@ -21,7 +24,10 @@ from .protocol import (
 from .supervisor import SidecarConfig, SidecarSupervisor, SupervisorState
 
 __all__ = [
+    "MAX_NODE_VERSION_EXCLUSIVE",
     "MIN_NODE_MAJOR",
+    "MIN_NODE_VERSION",
+    "PINNED_NODE_VERSION",
     "PROTOCOL_VERSION",
     "SIDECAR_VERSION",
     "ErrorCode",
