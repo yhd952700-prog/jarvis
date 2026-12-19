@@ -13,9 +13,13 @@ from collections import Counter
 ROOT = pathlib.Path(__file__).resolve().parent
 
 
-def validate_source(src: str, foundation: str) -> None:
+def validate_source(src: str, foundation: str,
+                    hermes: str | None = None) -> None:
     """地基不变量：源 index.html 必须满足的全部静态纪律。"""
     assert foundation in src, "inline foundation drifted from foundation.inline.js"
+    if hermes is None:
+        hermes = (ROOT / "hermes.inline.js").read_text(encoding="utf-8")
+    assert hermes in src, "inline hermes drifted from hermes.inline.js"
     assert "MutationObserver" not in src, "DOM mutation observer forbidden"
     assert "window.JarvisClean" in src, "JarvisClean namespace missing"
     ids = re.findall(r'(?<![-\w])id="([^"]+)"', src)  # data-*-id 不是静态 id

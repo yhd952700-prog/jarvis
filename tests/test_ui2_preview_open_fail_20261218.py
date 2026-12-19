@@ -102,13 +102,16 @@ def test_p0_migration_backup_idempotent_no_delete():
 
 def test_p0_kind_whitelist_preserves_legacy():
     # 等强重定向:现行 KIND 白名单只认已知 kind 走卡片渲染,未知/
-    # 旧 kind 落回普通气泡且原文 esc(m.text) 保留,不丢消息。
+    # 旧 kind 落回普通气泡不丢消息。Hermes 移植后 Bot 气泡走
+    # mdHTML(转义优先,原始 HTML 不放行),kind 卡与用户气泡仍
+    # esc(m.text) 原文保留。
     assert "const KIND={task:" in INDEX
     assert 'approval:["审批请求","kind-approval"]' in INDEX
     body = INDEX.split("function msgsHTML(e){", 1)[1].split(
         "function decideApproval", 1)[0]
     assert "if(m.kind&&KIND[m.kind])" in body
-    assert body.count("esc(m.text)") >= 3
+    assert body.count("esc(m.text)") >= 2
+    assert "JarvisClean.hermes.mdHTML(m.text)" in body
 
 
 def test_p0_button_error_distinguishes_cause():
