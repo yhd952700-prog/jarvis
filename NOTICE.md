@@ -15,3 +15,84 @@ libiconv）。您有权修改 libiconv 并按
 packaging/licenses/LGPL-SOURCE-OFFER.txt 的步骤重新链接、替换使用；
 为调试此类修改而进行的反向工程、反编译或反汇编不受本软件许可限制。
 LGPL-2.1 组件的源码获取方式见同一 SOURCE-OFFER 文件。
+
+Rakazo (Apache License 2.0): `ui2-clean/foundation.inline.js` adapts
+`packages/chat-ui/src/text-direction.ts`,
+`packages/ui-web/src/copy-text.ts` (writeClipboard/copyBySelection), and
+`packages/chat-ui/src/table-utils.ts` (tableToCsv/neutralizeFormula) from
+Rakazo commit 1cf4ae3349e602973d8212eb30edb941a26698b3. Changes: TypeScript
+types stripped, React hook and Rakazo desktop bridge dropped, mounted as
+`JarvisClean.textDirection` / `copyText` / `tableCsv`; tableCsv cells are
+stringified for numeric/boolean columns. Rakazo's own NOTICE (OpenMausBot /
+hermes-official-plugins attributions for its agent-import code) does not
+apply to the adapted files above, which contain none of that code.
+OpenMausBot（前端组件逻辑移植，2026-12-19）：`ui2-clean/foundation.inline.js`
+中 JarvisClean.ui 的 picker-placement / menu-keys / bottom-follow /
+bot-unread 四个模块适配自 OpenMausBot
+（https://github.com/milind-soni/OpenMausBot）commit
+a6a2b8b4fdf373ea6032f90d59f5c62b00feaa11 的
+src/lib/picker-placement.ts、src/lib/menu-keys.ts、src/lib/bottom-follow.ts、
+src/lib/bot-unread.ts，及 src/components/SidebarBotMenu.tsx 的菜单实测钳位/
+焦点管理行为。OpenMausBot Copyright 2026 Milind Soni and OpenMausBot
+contributors，依 Apache License 2.0 授权（许可证全文
+https://www.apache.org/licenses/LICENSE-2.0）。其 enterprise/ 目录为专有
+许可，未读、未用、未包含。OpenMausBot 名称与吉祥物为其权利人商标，
+本项目未使用。
+## Paperclip (MIT)
+
+Portions of `ui2-clean/index.html` (organization-chart layout and edge
+routing, adapted from `ui/src/pages/org-chart/layout.ts`; currency/token
+formatting, adapted from `ui/src/lib/utils.ts`) are derived from Paperclip
+at commit 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77, under the MIT License:
+
+MIT License
+
+Copyright (c) 2025 Paperclip AI
+## Hermes Agent (Nous Research)
+
+Portions of `ui2-clean/hermes.inline.js` (inlined into
+`ui2-clean/index.html` / `ui2-workbench/index.html`) are adapted from
+Hermes Agent, https://github.com/NousResearch/hermes-agent, commit
+f475d8c (`apps/shared/src/fuzzy.ts`,
+`apps/shared/src/reconnect-backoff.ts`,
+`apps/desktop/src/lib/markdown-section.ts`,
+`apps/desktop/src/lib/markdown-code.ts`, and the composer IME
+Enter-guard pattern from `apps/desktop`). TypeScript types were
+stripped for the single-file frontend; the logic is otherwise
+unchanged. Licensed under the MIT License:
+
+MIT License
+
+Copyright (c) 2025 Nous Research
+## OpenClaw (MIT)
+
+Portions of the ui2 workbench gateway-connection resilience code
+(retry/backoff supervisor, reconnect jitter band, inbound-silence
+watchdog, non-recoverable-error reconnect pause, connect
+single-flight shape) are adapted from OpenClaw
+(commit 66c4daa: packages/retry/src/index.ts,
+packages/gateway-client/src/protocol-client.ts,
+packages/gateway-client/src/reconnect-policy.ts,
+ui/src/api/gateway.ts, ui/src/api/gateway-heartbeat-policy.ts).
+
+MIT License
+
+Copyright (c) 2026 OpenClaw Foundation
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
