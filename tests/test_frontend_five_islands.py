@@ -427,3 +427,37 @@ def test_cards_island_fourth_batch():
     assert "export function OwnPick" in cards
     assert "<OwnBadge" in org and "<StateBadge" in org and "<OwnPick" in org
     assert "state-badge-" not in org and "vault-badge" not in org
+
+
+def test_fe5_fixes_p35ef_island_and_observations():
+    """Fifth batch A: p35e/f operable cards island-ized (old HTML
+    renderers deleted, structured snapshot + intent bridge, secrets
+    transient payload only) + merged-report observations fixed at
+    root (mobile create enters chat via pick, empty-state session
+    tools hidden with chat-top, wrap fixes, reminder input id)."""
+    settings = (ROOT / "frontend/src/workbench/settings-island.tsx").read_text(
+        encoding="utf-8")
+    cards = (ROOT / "frontend/src/workbench/cards-island.tsx").read_text(
+        encoding="utf-8")
+    org = (ROOT / "frontend/src/workbench/org-stage-island.tsx").read_text(
+        encoding="utf-8")
+    author = HTML.split("__JARVIS_ISLANDS_START__", 1)[0] + \
+        HTML.split("__JARVIS_ISLANDS_END__", 1)[1]
+    for term in ("function p35eCardHTML", "function p35fCardHTML",
+                 'data-act="p35e', 'data-act="p35f', "data-p35e=\"",
+                 "oninput=\"p35eForm"):
+        assert term not in author, term
+    for term in ("p35OpsSnapshot", "p35OpsAction", "p35fTransient",
+                 "onP35Ops", "pick(e.id)",
+                 "body.no-emp #jcChatTools",
+                 ".ph-chat-state{font-size:var(--fs-12);color:var(--ink2);"
+                 "white-space:nowrap"):
+        assert term in author, term
+    for term in ("P35OpsFold", "onP35Ops", "可操作二", "原型模式未连接后端"):
+        assert term in settings, term
+    assert "dangerouslySetInnerHTML" not in settings
+    # Reminder input stable id rrReminderText + aria-label.
+    assert '"rr" + k[0].toUpperCase()' in cards
+    assert "aria-label={ph}" in cards
+    # Vault title flex-basis (badges wrap whole, title not squeezed).
+    assert 'flex: "1 1 160px"' in org

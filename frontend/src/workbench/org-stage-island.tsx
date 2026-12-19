@@ -442,7 +442,7 @@ export function VaultView({ snap, bridge }:
           <div className="card" key={e.id} data-vault-entry={e.id}>
             <div style={{ display: "flex", gap: "var(--sp-3)",
               alignItems: "center", flexWrap: "wrap" }}>
-              <b style={{ flex: 1 }}>{e.label}</b>
+              <b style={{ flex: "1 1 160px", minWidth: 0 }}>{e.label}</b>
               <span className="chip">{e.typeLabel}</span>
               <OwnBadge snap={{ scope: e.ownScope, spaceId: e.ownSpaceId,
                 label: e.ownLabel }} />

@@ -141,7 +141,7 @@ export function MobileDetailHeadView({ snap, bridge }: { snap: MobileSnapshot; b
       </span>
       <div className="ph-chat-who">
         <b>{e ? e.name : "AI 员工"}</b>
-        <div className="ph-chat-state">{e ? e.stateLabel : ""}</div>
+        <div className="ph-chat-state" title={e ? e.stateLabel : ""}>{e ? e.stateLabel : ""}</div>
       </div>
       <button type="button" className="chip" onClick={() => bridge.onComputer()}>电脑</button>
       <button type="button" className="chip" onClick={() => bridge.onProfile()}>员工资料</button>

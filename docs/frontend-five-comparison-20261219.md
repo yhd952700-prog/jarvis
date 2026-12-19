@@ -498,3 +498,39 @@ renderSettings 的 pushEnsureLoad/rrEnsureLoad 单触发。
 验证：typecheck 干净、canonical build:islands 注入、sync 双入口
 md5 相等；契约测试直跑见合并提交说明。console 片与 integration
 合并由协调员后续做，本合并未动固定名/staging/releases/latest。
+
+## 第五批片A（fe5/fixes-20261219，基线 590cb665）
+
+观察 4 项根因修 + p35e/f 可操作卡 island 化：p35e/f 此前 HTML
+渲染函数已无挂载入口（第四批片A 设置 island 化后孤儿化、动作不可达），
+本片删两 HTML 函数、settings-island 新增 e/f 两折叠结构化渲染
+（P35OpsFold，复用 cards-island OwnPick），宿主 p35OpsSnapshot/
+p35OpsAction 快照+意图桥，动作逻辑仍 p35e/p35f Load/Act/Do 经
+JarvisAdapter 单接缝真接（原型明示未连接、不 Mock）；表单值经
+payload 同步 forms，密钥/技能文件瞬态 payload 传入后即清，
+不进 forms/localStorage/日志。双引擎：Node/Vite 组件层唯一渲染，
+sidecar 只接同一 adapter 契约；Space 归属仍 ownPick 既有单通道、
+隔离权威在后端（Space 后加，不扩）。
+观察修：①手机创建后经 pick() 单通道进聊天详情（原只 show 桌面
+chat、手机停列表）；②空态会话工具条 jcChatTools 并入既有
+body.no-emp 隐藏规则（与 chat-top/composer 同规则，不新增
+!important）；③折行根因：保险库卡标题 flex-basis 160px（徽标整组
+折行、标题不被挤）、手机聊天头 who/state 单行省略（title 全文）、
+手机 composer 密度收紧（padding/gap/chip 内距，触摸高 44 不变）
+placeholder 完整显示、保险库 cards 网格手机单列；④提醒输入稳定 id rrReminderText+aria-label
+（cards-island 受控输入，脚本/测试断言同口径）。
+
+| 指标 | 基线 590cb665 | 本片 | 说明 |
+|---|---|---|---|
+| 作者源字节 | 890,095 | 874,940 | 全文 1,204,353，bundle 306,929 |
+| innerHTML（作者源） | 56 | 56 | 未增 |
+| data-act（作者源） | 51 | 49 | p35e/f 两 HTML 函数整删 |
+| addEventListener（作者源） | 50 | 50 | 未增 |
+| !important（作者源） | 15 | 15 | 未增 |
+
+验证：canonical build:islands（48 modules）+ typecheck 干净 +
+sync 双入口 md5 相等；契约直跑 frontend-five-islands +
+pages35（基线即败 c 组 getSharedThread 两项除外）；Playwright
+桌面1440/手机390 实拍零 pageerror，截图
+shots-frontend-five5-20261219/。未动固定名/staging/releases/
+latest，未正式发布，enterprise/ 未碰。
