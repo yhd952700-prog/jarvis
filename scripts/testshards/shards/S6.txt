@@ -69,7 +69,6 @@ tests/test_domain_templates.py
 tests/test_e2e_integration.py
 tests/test_economy.py
 tests/test_employee_entities.py
-tests/test_enoch.py
 tests/test_error_codes_comprehensive.py
 tests/test_evaluation_deep.py
 tests/test_evolution.py

@@ -40,7 +40,7 @@ EXPECTED = {
     "network": ("src.kernels.network", "NetworkBus"),
     "observability": ("src.observability", "ObservabilityStore"),
     "orchestration": ("src.ai.orchestration", "TeamOrchestrator"),
-    "organization": ("src.ai.organization", "Organization"),
+    "organization": ("src.ai.orchestration", "TeamOrchestrator"),
     "perception": ("src.ai.perception", "WorldModel"),
     "planning": ("src.kernels.execution", "PlanBuilder"),
     "policy": ("src.kernels.policy", "PolicyEngine"),

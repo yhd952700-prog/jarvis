@@ -273,7 +273,7 @@ def test_capability_audit_fail_loud_not_fatal(monkeypatch):
 
 @pytest.fixture(scope="module")
 def backfill_cases(tmp_path_factory):
-    """Round 60 的 22 个注入点的 (label, expected_action, callable)。
+    """Round 60 的注入点（org/enoch 已删）的 (label, expected_action, callable)。
 
     每个 case **自带前置条件**（不依赖执行顺序）：
     工具生命周期用例用独立的 ToolRegistry 走完必要的前置步骤。
@@ -285,10 +285,8 @@ def backfill_cases(tmp_path_factory):
     from src.ai.collaboration import AgentMessage, MessageBus, MessageKind
     from src.ai.conversation_store import ConversationStore
     from src.ai.employee import Agent
-    from src.ai.enoch import create_mission
     from src.ai.evolution import EvolutionEngine
     from src.ai.l10k import L10KRegistry
-    from src.ai.organization import Organization
     from src.ai.perception import TextPerceiver
     from src.ai.providers import MockProvider
     from src.ai.runtime_scope import bind_space_scope, current_scope
@@ -300,7 +298,6 @@ def backfill_cases(tmp_path_factory):
     conv_db = str(tmp / "dod_conv.db")
     conv = ConversationStore(db_path=conv_db)
     bus = MessageBus()
-    org = Organization("dod-org")
     world = WorldInterface(
         adapters=[FilesystemAdapter()],
         authorize=lambda _r: True,
@@ -351,12 +348,6 @@ def backfill_cases(tmp_path_factory):
          lambda: TextPerceiver().perceive("dod probe")),
         ("P11 ada.run_python", "p11.ada.run_python",
          lambda: ComputeEngine().run_python("1 + 1")),
-        ("P12 organization.create_goal", "p12.organization.create_goal",
-         lambda: org.create_goal("dod goal")),
-        ("P12 organization.create_department", "p12.organization.create_department",
-         lambda: org.create_department("dod dept")),
-        ("P13 enoch.create_mission", "p13.enoch.create_mission",
-         lambda: create_mission("dod mission")),
         ("P15 world.execute", "p15.world.execute",
          lambda: world.execute(WorldRequest(adapter="filesystem", action="read",
                                             params={"path": conv_db}))),

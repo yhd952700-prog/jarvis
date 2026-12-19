@@ -15,6 +15,11 @@
 * ``research`` / ``code``：没有可执行的真实 handler，直接建审批待办
   问 Hughes（范围 / 要不要做），状态 ``needs_decision``。
 
+派活登记唯一面 = src.ai.delegation_registry：advance_task 每子任务执行前
+先登记（parent=principal，child=team:<kind>），跨 Space/环/超深
+fail-closed 拒绝且不跑 handler。编排唯一权威为 TeamOrchestrator；
+本模块保留 files/reminder 真 handler 与关键词拆分（gateway/team 路由面）。
+
 同步（``sync_decisions``）：读审批中心里那条待办的状态 —— 通过了，
 子任务记 ``approved_waiting``（已批准，等对应能力接线：research 等 6-4
 联网搜索，code 等自改代码二期）；拒绝了，子任务记 ``failed``，整单
@@ -24,7 +29,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from .store import TeamStore
 
@@ -174,7 +179,9 @@ def _ask_decision(
     )
 
 
-def advance_task(store: TeamStore, task_id: str, principal: str) -> Dict[str, Any]:
+def advance_task(store: TeamStore, task_id: str, principal: str,
+                 space_id: str = "",
+                 child_space_id: Optional[str] = None) -> Dict[str, Any]:
     """推进一单：只跑 ``queued`` 的子任务；research/code 直接进审批问人。
 
     子任务按 ``kind`` 对应一个小队成员（``team_members`` 表；派活时按需为
@@ -214,6 +221,32 @@ def advance_task(store: TeamStore, task_id: str, principal: str) -> Dict[str, An
                 ),
             )
             continue
+        delegation = None
+        if kind in ("files", "reminder", "research", "code"):
+            # 登记唯一面：拒绝即不跑 handler（fail-closed，不静默改派）。
+            from src.ai.delegation_registry import (
+                REGISTRY,
+                DelegationRejected,
+                current_chain,
+            )
+
+            try:
+                delegation = REGISTRY.register(
+                    parent_agent_id=principal,
+                    child_agent_id=f"team:{kind}",
+                    space_id=space_id or "",
+                    child_space_id=child_space_id,
+                    goal=title,
+                    task_id=task_id,
+                    chain=current_chain(),
+                )
+            except DelegationRejected as exc:
+                store.update_subtask(
+                    str(subtask["subtask_id"]), status="failed", detail=str(exc))
+                store.add_event(
+                    task_id, "delegation_rejected",
+                    f"子任务「{subtask['title'][:30]}」委派登记被拒绝：{exc}")
+                continue
         if kind == "files":
             _run_files_subtask(store, task_id, subtask, title)
         elif kind == "reminder":
@@ -236,6 +269,17 @@ def advance_task(store: TeamStore, task_id: str, principal: str) -> Dict[str, An
                 status="failed",
                 detail=f"未知的子任务类型：{kind}",
             )
+        if delegation is not None:
+            from src.ai.delegation_registry import REGISTRY
+
+            current = store.get_task(task_id) or {}
+            final = next(
+                (s for s in current.get("subtasks") or []
+                 if str(s.get("subtask_id")) == str(subtask["subtask_id"])),
+                {})
+            REGISTRY.finish(
+                delegation.delegation_id,
+                status="failed" if final.get("status") == "failed" else "completed")
     task = store.get_task(task_id) or task
     statuses = [str(item.get("status")) for item in task.get("subtasks") or []]
     if statuses and all(status == "done" for status in statuses):

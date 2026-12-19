@@ -148,8 +148,13 @@ def test_collaboration_delegate_emits_real_activity(monkeypatch):
     manager_id = team.hire(Role.MANAGER, agent_id="mgr-1")
     worker_id = team.hire(Role.RESEARCHER, agent_id="wrk-1")
     seen = []
-    result = team.delegate(manager_id, Role.RESEARCHER, "调研")
-    assert result["status"] == "completed"
+    result = team.delegate_async(manager_id, Role.RESEARCHER, "调研")
+    assert result["status"] == "accepted"
+    import time as _time
+    for _ in range(100):
+        if seen and not get_avatar_engine().snapshot("wrk-1").activity:
+            break
+        _time.sleep(0.05)
     assert seen and seen[0]["type"] == "collaborating"
     assert seen[0]["collaborators"] == ["mgr-1"]
     # 结束后活动清除。
