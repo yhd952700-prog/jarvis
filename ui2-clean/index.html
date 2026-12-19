@@ -338,6 +338,26 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 #liveBanner.bad .dot2{background:var(--red)}
 #liveBanner button{color:var(--amber);font-weight:700;flex:none;min-height:32px}
 .avph{width:100%;height:100%;display:grid;place-items:center;background:var(--surface-chip);color:var(--ink3);font-weight:700}
+.state-badge{display:inline-flex;align-items:center;gap:4px;font-size:var(--fs-11);line-height:1;padding:3px 8px;border-radius:999px;border:1px solid currentColor;white-space:nowrap}
+.state-badge::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.state-badge-waiting_for_input,.state-badge-awaiting_approval{animation:bob 1.4s ease-in-out infinite}
+.state-badge-blocked,.state-badge-error{font-weight:700}
+.mascot-anim-waiting_for_input{animation:ls-waitin 1.2s ease-in-out infinite}
+.bc-sec{margin-top:var(--sp-3);padding:var(--sp-3);border:1px solid var(--line);border-radius:var(--rd-12);background:var(--panel)}
+.bc-sec h4{font-size:var(--fs-13);margin-bottom:var(--sp-2)}
+.bc-tag{font-size:var(--fs-11);color:var(--ink3);margin-left:var(--sp-2)}
+.bc-item{font-size:var(--fs-13);padding:var(--sp-2) 0;border-top:1px solid var(--line)}
+.bc-item small{display:block;color:var(--ink3);margin-top:2px}
+.bc-btn{min-height:44px;padding:0 var(--sp-3);border:1px solid var(--border-strong);border-radius:var(--rd-pill);background:var(--raised);cursor:pointer}
+.bc-err{color:var(--red);font-size:var(--fs-13);margin-top:var(--sp-2)}
+.bc-note{color:var(--green);font-size:var(--fs-13);margin-top:var(--sp-2)}
+.vault-badge{font-size:var(--fs-11);padding:2px 8px;border-radius:999px;border:1px solid var(--border-strong);color:var(--ink2)}
+.p35-note{margin-top:var(--sp-2)}
+.ic-scrim{display:grid;place-items:center}
+.ic-modal{max-width:420px;margin:var(--sp-4);padding:var(--sp-5);background:var(--raised);border-radius:var(--rd-16);box-shadow:var(--shadow-float)}
+.ic-msg{font-size:var(--fs-15);line-height:var(--lh-normal)}
+.ic-acts{display:flex;gap:var(--sp-2);justify-content:flex-end;margin-top:var(--sp-4)}
+.ic-danger{background:var(--red)!important}
 </style><style>
 /* 极简(Grok Bot干净度):大头像分组/大气泡/空态只留创建 */
 .bot{min-height:64px}.bot .face{width:52px;height:52px;border-radius:16px}
@@ -1027,7 +1047,14 @@ body.reduce-motion *{animation:none!important;transition:none!important}
         if (body.message) message = String(body.message);
       }
     } catch (ignore) { /* 非 JSON 错误体：保留 HTTP 状态文案 */ }
-    return err(code, message, status);
+    var e = err(code, message, status);
+    try {
+      var b2 = JSON.parse(bodyText), d2 = b2 && b2.detail;
+      var cur = (d2 && typeof d2 === "object" && d2.current_updated_at) ||
+        (b2 && b2.current_updated_at);
+      if (cur) e.currentUpdatedAt = String(cur);
+    } catch (ignore2) {}
+    return e;
   }
 
   function rawFetch(path, opts, timeoutMs) {
@@ -1350,7 +1377,8 @@ body.reduce-motion *{animation:none!important;transition:none!important}
       company_id: form.companyId ? String(form.companyId) : "",
       space_id: form.spaceId ? String(form.spaceId) : ""
     };
-    if (expectedUpdatedAt) body.expected_updated_at = String(expectedUpdatedAt);
+    var _expected = expectedUpdatedAt || form.expectedUpdatedAt || form.updatedAt;
+    if (_expected) body.expected_updated_at = String(_expected);
     return request("/v1/workbench/bots/" + encodeURIComponent(id), { method: "PATCH", body: body })
       .then(function (data) { var e = mapBot(data && data.bot);
         if (!e) throw err("bad_response", "后端编辑响应缺少员工记录"); return e; });
@@ -1574,11 +1602,11 @@ body.reduce-motion *{animation:none!important;transition:none!important}
       { method: "POST", body: { to_bot: String(toBot || "") } })
       .then(function (d) { return d && d.thread; });
   }
-  function uploadFile(file, spaceId) {
+  function uploadFile(file, dirPath) {
     function uploadOnce() {
       var fd = new FormData();
       fd.append("file", file);
-      fd.append("path", spaceId ? ("spaces/" + spaceId + "/shared") : "");
+      if (dirPath) fd.append("path", String(dirPath));
       var headers = { "Accept": "application/json", "Idempotency-Key": mhIdem() };
       if (token) headers["Authorization"] = "Bearer " + token;
       return fetch(apiBase + "/v1/files/upload", { method: "POST", headers: headers,
@@ -1878,7 +1906,20 @@ body.reduce-motion *{animation:none!important;transition:none!important}
   /* ⑱ 文件:/v1/files 列表/搜索/下载/删除申请(两步审批,不当已删)。
      Space 编码在 path;下载带 Authorization 头取 blob,令牌不进 URL。 */
   function listFiles(path){return request("/v1/files"+qsOf([["path",path||""]]))}
-  function searchFiles(q,spaceId){return request("/v1/files/search"+qsOf([["q",q],["limit",50],["space_id",spaceId]]))}
+  function searchFiles(query, limit, spaceId) {
+    var qs = "/v1/files/search?q=" + enc(needId(query, "搜索词")) + "&limit=" + (Number(limit) || 60);
+    if (spaceId) qs += "&space_id=" + enc(spaceId);
+    return request(qs);
+  }
+  function searchAllFiles(query, limit, spaceId) {
+    var qs = "/v1/files/search-all?q=" + enc(needId(query, "搜索词")) + "&limit=" + (Number(limit) || 60);
+    if (spaceId) qs += "&space_id=" + enc(spaceId);
+    return request(qs);
+  }
+  function readFileContent(path) {
+    return request("/v1/files/content?path=" + enc(needId(path, "文件路径")));
+  }
+  function spaceSharedPath(spaceId) { return spaceId ? ("spaces/" + spaceId + "/shared") : ""; }
   function downloadFile(path){
     function once(){return rawFetch("/v1/files/download"+qsOf([["path",path]]),{},60000).then(function(resp){
       if(!resp.ok)return resp.text().then(function(t){throw parseError(resp.status,t)});
@@ -1998,6 +2039,160 @@ body.reduce-motion *{animation:none!important;transition:none!important}
     });
   }
 
+  function enc(v) { return encodeURIComponent(String(v)); }
+  function needId(v, label) {
+    var s = String(v == null ? "" : v).trim();
+    if (!s) throw err("validation_error", "缺少" + (label || "ID"));
+    return s;
+  }
+  function crossDeviceVersion() {
+    return request("/v1/cross-device/version").then(function (d) {
+      d = d || {};
+      var collections = {};
+      Object.keys(d.collections || {}).forEach(function (name) {
+        var c = d.collections[name] || {};
+        collections[name] = {
+          count: Number(c.count || 0),
+          version: String(c.version || ""),
+          available: c.available !== false,
+          total: (c.total === undefined || c.total === null)
+            ? null : Number(c.total),
+          truncated: c.truncated === true
+        };
+      });
+      return {
+        principal: String(d.principal || ""),
+        generatedAt: Number(d.generated_at || 0),
+        snapshotVersion: String(d.snapshot_version || ""),
+        degraded: Array.isArray(d.degraded) ? d.degraded.map(String) : [],
+        collections: collections
+      };
+    });
+  }
+  function createPairingCode() {
+    return request("/v1/cross-device/pairing-codes", { method: "POST", body: {} });
+  }
+  function listPairedDevices() {
+    return request("/v1/cross-device/devices").then(function (d) {
+      return (d && d.devices) || [];
+    });
+  }
+  function revokePairedDevice(deviceId) {
+    var id = String(deviceId || "").trim();
+    if (!id) {
+      return Promise.reject(err("validation_error", "缺少设备 ID，不能撤销"));
+    }
+    return request("/v1/cross-device/devices/" + enc(id) + "?confirm=true",
+      { method: "DELETE" }).then(function (d) {
+      d = d || {};
+      return {
+        device: d.device || null,
+        alreadyRevoked: d.already_revoked === true,
+        revokedTokenJtis: Number(d.revoked_token_jtis || 0),
+        revokedRelayTokens: Number(d.revoked_relay_tokens || 0),
+        relayCookieDropped: d.relay_cookie_dropped === true,
+        auditRecorded: d.audit_recorded === true
+      };
+    });
+  }
+  function claimPairingCode(code, deviceName) {
+    var c = String(code || "").trim();
+    if (c.length < 4 || c.length > 32) {
+      return Promise.reject(err("validation_error", "配对码长度不对，请核对电脑上显示的配对码"));
+    }
+    var name = String(deviceName || "").trim().slice(0, 64);
+    return request("/v1/cross-device/pair", {
+      method: "POST",
+      body: { code: c, device_name: name || "手机" }
+    }).then(function (d) {
+      d = d || {};
+      return {
+        deviceId: String(d.device_id || ""),
+        name: String(d.name || ""),
+        principal: String(d.principal || ""),
+        source: String(d.source || ""),
+        relayDeviceId: d.relay_device_id ? String(d.relay_device_id) : null,
+        boundToRelay: d.bound_to_relay === true
+      };
+    });
+  }
+
+  function bindDeviceEmployee(deviceId, agentId, spaceId) {
+    var dev = String(deviceId || "").trim();
+    var agent = String(agentId || "").trim();
+    if (!dev || !agent) {
+      return Promise.reject(err("validation_error",
+        "缺少设备 ID 或员工 ID，不能绑定"));
+    }
+    var body = {};
+    if (spaceId !== undefined && spaceId !== null) {
+      body.space_id = String(spaceId);
+    }
+    return request("/v1/cross-device/devices/" + enc(dev) +
+      "/employee-bindings/" + enc(agent),
+      { method: "PUT", body: body }).then(function (d) {
+      d = d || {};
+      var b = d.binding || {};
+      return {
+        device: d.device || null,
+        binding: {
+          agentId: String(b.agent_id || agent),
+          spaceId: String(b.space_id || "")
+        },
+        alreadyBound: d.already_bound === true,
+        auditRecorded: d.audit_recorded === true
+      };
+    });
+  }
+  function unbindDeviceEmployee(deviceId, agentId) {
+    var dev = String(deviceId || "").trim();
+    var agent = String(agentId || "").trim();
+    if (!dev || !agent) {
+      return Promise.reject(err("validation_error",
+        "缺少设备 ID 或员工 ID，不能解绑"));
+    }
+    return request("/v1/cross-device/devices/" + enc(dev) +
+      "/employee-bindings/" + enc(agent),
+      { method: "DELETE" }).then(function (d) {
+      d = d || {};
+      return {
+        device: d.device || null,
+        removed: d.removed === true,
+        auditRecorded: d.audit_recorded === true
+      };
+    });
+  }
+
+  function supplyMaterial(taskId, botId) {
+    return request("/v1/a2b/tasks/" + enc(needId(taskId, "任务 ID")) +
+      "/material-supplied",
+      { method: "POST", body: { bot_id: String(botId || "") } });
+  }
+  /* connectAvatarSSE：单接缝 SSE（snapshot 对齐 + changed 增量），
+     复用 avatarStream 的鉴权 fetch 流；断线由页面 living 模块重连。 */
+  function connectAvatarSSE(onEvent, onError) {
+    function conv(it) {
+      if (!it) return null;
+      return { botId: String(it.bot_id || ""), state: String(it.state || "offline"),
+        seq: Number(it.seq || 0), activity: it.activity || null,
+        detail: it.detail || {},
+        blockedTasks: Array.isArray(it.blocked_tasks) ? it.blocked_tasks : [],
+        waitingTasks: Array.isArray(it.waiting_tasks) ? it.waiting_tasks : [] };
+    }
+    var handle = avatarStream({
+      onSnapshot: function (snap) {
+        var items = (snap.employees || []).map(conv).filter(Boolean);
+        if (snap.jarvis) items.push(conv(snap.jarvis));
+        onEvent({ type: "snapshot", seq: snap.seq || 0, employees: items });
+      },
+      onChanged: function (it) {
+        var item = conv(it);
+        if (item) onEvent({ type: "changed", seq: item.seq, employee: item });
+      }
+    });
+    handle.done.catch(function (e) { if (onError) onError(e); });
+    return handle;
+  }
   window.JarvisAdapter = {
     live: live,
     standalone: standalone,
@@ -2095,7 +2290,20 @@ body.reduce-motion *{animation:none!important;transition:none!important}
     opsBackupDrill: opsBackupDrill, opsBackupRestore: opsBackupRestore,
     opsAudit: opsAudit, opsDevices: opsDevices, opsPairCode: opsPairCode,
     opsDeviceRevoke: opsDeviceRevoke, opsDiagnostics: opsDiagnostics,
-    startupPlugins: startupPlugins
+    startupPlugins: startupPlugins,
+    enc: enc, needId: needId,
+    crossDeviceVersion: crossDeviceVersion,
+    createPairingCode: createPairingCode,
+    listPairedDevices: listPairedDevices,
+    revokePairedDevice: revokePairedDevice,
+    claimPairingCode: claimPairingCode,
+    bindDeviceEmployee: bindDeviceEmployee,
+    unbindDeviceEmployee: unbindDeviceEmployee,
+    supplyMaterial: supplyMaterial,
+    connectAvatarSSE: connectAvatarSSE,
+    readFileContent: readFileContent,
+    searchAllFiles: searchAllFiles,
+    spaceSharedPath: spaceSharedPath
   };
 })();
 
@@ -2171,16 +2379,16 @@ function migrateAvatars(){for(const e of state.employees){/* contract: avatar_id
 function esc(s){return String(s||"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
 function emp(id){return state.employees.find(e=>e.id===id)}
 function avHTML(e){if(!e)return `<span class="av"><span class="face"><img loading="lazy" decoding="async" src="${EGG}" alt=""></span><span class="dot sys"></span></span>`;
- const st=statusOf(e);return `<span class="av"><span class="face">${avatarIMG(e)}</span><span class="dot" style="background:${STATES[st].c}"></span></span>`}
+ const st=statusOf(e);return `<span class="av"><span class="face av-anim-${st}">${avatarIMG(e)}</span><span class="dot" style="background:${STATES[st].c}"></span></span>`}
 function lastPv(id){const c=state.chats[id]||[];return c.length?c[c.length-1].text:"还没有聊过，打个招呼吧"}
 const TEMPLATES=[["市场研究员","负责市场调研与竞品跟踪"],["软件工程师","负责 JARVIS 开发与维护"],["财务分析","负责预算和成本监控"],["销售员工","负责寻找海外买家、准备开发信"],["项目经理","负责监督其他 AI 员工的任务"]];
 function emptyHTML(){return `<div class="empty-create" style="padding:32px 16px;text-align:center"><button class="btn-p" onclick="openCreate()">＋ 创建第一位 AI 员工</button></div>`}
-function rosterHTML(){const q=($("#q")?$("#q").value:"").trim();let h="";
+function rosterHTML(){const q=((($("#q")&&$("#q").value)||($("#phQ")&&$("#phQ").value)||"")).trim();let h="";
  const _pf=window.jcBotPrefs?jcBotPrefs():{};const list=state.employees.filter(e=>(!window._spaceFilter||e.companyId===window._spaceFilter)&&(!q||(e.name+e.role+e.dept).includes(q))&&!(_pf[e.id]&&_pf[e.id].hidden&&!q)).sort((a,b)=>((_pf[b.id]&&_pf[b.id].pinned?1:0)-(_pf[a.id]&&_pf[a.id].pinned?1:0)));const _hid=state.employees.filter(e=>_pf[e.id]&&_pf[e.id].hidden).length;
  if(list.length){let last="";for(const e of list){if(e.dept!==last){h+=`<div class="sec">${esc(e.dept)}</div>`;last=e.dept}
   const st=statusOf(e);h+=`<button class="bot ${sel===e.id?"sel":""}" data-bot-id="${e.id}" onclick="pick('${e.id}')">${avHTML(e)}
-   <span class="tx"><span class="nm"><b>${esc(e.name)}</b><span>${esc(e.role)}</span></span>
-   ${(_pf[e.id]&&_pf[e.id].unread)?`<span class="pv" style="display:block;color:var(--amber);font-weight:700">● 未读</span>`:st==="idle"?`<span class="pv" style="display:block">${esc(lastPv(e.id))}</span>`:`<span class="pv pv-st" style="display:block;color:${STATES[st].c}">${STATES[st].n}</span>`}</span></button>`}}
+   <span class="tx"><span class="nm"><b>${esc(e.name)}</b>${stateBadgeHTML(e)}<span>${esc(e.role)}</span></span>
+   ${(_pf[e.id]&&_pf[e.id].unread)?`<span class="pv" style="display:block;color:var(--amber);font-weight:700">● 未读</span>`:st==="idle"&&!stateDetailText(e)?`<span class="pv" style="display:block">${esc(lastPv(e.id))}</span>`:`<span class="pv pv-st" style="display:block;color:${STATES[st].c}">${STATES[st].n}${stateDetailText(e)?" · "+esc(stateDetailText(e)):""}</span>`}</span></button>`}}
  else if(!state.employees.length&&!q)h+=emptyHTML();
  else if(q)h+=`<p style="padding:var(--sp-4);color:var(--ink3);font-size:var(--fs-13)">没有找到这位员工</p>`;
  if(_hid&&!q)h+=`<button class="bot" onclick="jcUnhideAll()"><span class="tx"><span class="pv">已隐藏 ${_hid} 位 · 点此显示</span></span></button>`;
@@ -2193,13 +2401,11 @@ function spaceFilter(el){if(el.value==="__new"){el.value=window._spaceFilter||""
 function renderAll(){
  const n=state.employees.length;document.body.classList.toggle("no-emp",!n);
  fillSpaceSels();
- if(document.body.classList.contains("mobile")){
-  _sec(()=>{$("#phList").innerHTML=rosterHTML()});
-  
+ const _m=document.body.classList.contains("mobile");
+ _sec(()=>{const _rh=rosterHTML();$(_m?"#phList":"#roster").innerHTML=_rh;$(_m?"#roster":"#phList").innerHTML=""});
+ if(_m){
   _sec(renderPhone);
  }else{
-  _sec(()=>{$("#roster").innerHTML=rosterHTML()});
-  
   _sec(renderChat);
   if(typeof view!=="undefined"&&view==="org")_sec(renderOrg);
  }
@@ -2254,7 +2460,7 @@ function renderComp(e){$("#compPanel").innerHTML=`
  <div class="comp-h"><div><h2>${e?esc(e.name)+" 的工作空间":"团队电脑区"}</h2><p>独立工作空间 · 与其他员工隔离</p></div><span class="off-badge">未连接</span><button type="button" class="bc-comp-close" onclick="window.__compClosed=true;document.getElementById('phComp').style.display='none';document.getElementById('compPanel').classList.remove('open');document.body.classList.remove('comp-expanded')" aria-label="关闭电脑区">×</button></div>
  <div class="screen" tabindex="0" role="button" aria-label="展开或收起电脑区" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();document.body.classList.toggle('comp-expanded')}"><div>${e?`<div class="bigav av-anim-${statusOf(e)}">${avatarIMG(e)}</div>`:`<img loading="lazy" decoding="async" src="${EGG}" alt="">`}<b>电脑未连接</b><p>连接后显示真实画面</p></div></div>
  ${e?`<div class="detail"><h4>员工资料</h4>
-  <div class="row"><span>专属头像</span><b>吉祥物家族 · ${avatarName(e)}</b></div><div class="row"><span>职位</span><b>${esc(e.role)}</b></div><div class="row"><span>部门</span><b>${esc(e.dept)}</b></div><div class="row"><span>生日</span><b>${esc(birthdayLabel(e))}</b></div><div class="row"><span>性格</span><b>${esc(personalityLabel(e))}</b></div>
+  <div class="row"><span>状态</span><b>${stateBadgeHTML(e)}${stateDetailText(e)?" "+esc(stateDetailText(e)):""}</b></div><div class="row"><span>专属头像</span><b>吉祥物家族 · ${avatarName(e)}</b></div><div class="row"><span>职位</span><b>${esc(e.role)}</b></div><div class="row"><span>部门</span><b>${esc(e.dept)}</b></div><div class="row"><span>生日</span><b>${esc(birthdayLabel(e))}</b></div><div class="row"><span>性格</span><b>${esc(personalityLabel(e))}</b></div>
   <div class="row"><span>汇报对象</span><b>${esc(bossName(e))}</b></div><div class="row"><span>当前模型（来源）</span><b>${esc(modelDisplay(e.model))}</b></div>
   <div class="row"><span>技能 / 工具</span><b>${esc(e.skills)}</b></div><div class="row"><span>记忆范围</span><b>${esc(memScopeLabel(e.memoryScope))}</b></div>
   <div class="row"><span>Provider ID</span><b>${esc(providerIdLabel(e))}</b></div>
@@ -2266,7 +2472,7 @@ function renderComp(e){$("#compPanel").innerHTML=`
   <button onclick="permRevokeAllFlow('${e.id}')">撤销全部权限</button>`:""}</div>`
  :`<div class="detail"><h4>团队</h4><div class="row"><span>你创建的员工</span><b>${state.employees.length} 位</b></div>
   <div class="row"><span>已归档</span><b>${state.archived.length} 位</b></div></div>`}`}
-function nodeHTML(e){return `<button class="node" onclick="pick('${e.id}')"><span class="face">${avatarIMG(e)}</span><span><b>${esc(e.name)}${e.paused?"（已暂停）":""}</b><span>${esc(e.role)} · ${esc(e.dept)} · ${STATES[statusOf(e)].n}</span></span></button>`}
+function nodeHTML(e){return `<button class="node" onclick="pick('${e.id}')"><span class="face">${avatarIMG(e)}</span><span><b>${esc(e.name)}${e.paused?"（已暂停）":""}</b><span>${esc(e.role)} · ${esc(e.dept)} · ${STATES[statusOf(e)].n}</span>${stateBadgeHTML(e)}</span></button>`}
 function renderOrg(){const w=$("#orgWrap");if(!state.employees.length){w.innerHTML=`<div class="empty-state"><button class="btn-p" onclick="openCreate()">＋ 创建 Bot</button></div>`;return}
  const roots=state.employees.filter(e=>!e.parentAgentId||e.parentAgentId===JARVIS_ID||!emp(e.parentAgentId));
  const kidsOf=id=>state.employees.filter(e=>e.parentAgentId===id);
@@ -2560,10 +2766,10 @@ function openEditForm(id){const e=emp(id);if(!e)return;editing=id;draft={...e,av
 function saveEdit(){if(LIVE){const _e=emp(editing);if(!_e)return;const _f=readForm();if(!_f.name||!_f.desc){toast("名称和职责不能为空");return}
  if(_f.companyNewName){toast("编辑时新建空间请先建好再选");return}
  if(_f.companyId&&window.JarvisClean&&JarvisClean.space)_f.spaceId=JarvisClean.space.spaceIdOf(_f.companyId);
- JarvisAdapter.updateEmployee(_e.id,_f,_e.updatedAt).then(function(ne){const i=state.employees.findIndex(x=>x.id===ne.id);if(i>=0)state.employees[i]={...state.employees[i],...ne};if(window.joinCompany)window.joinCompany(ne.id,ne.companyId||"");
+ _f.expectedUpdatedAt=_e.updatedAt||"";JarvisAdapter.updateEmployee(_e.id,_f,_e.updatedAt).then(function(ne){const i=state.employees.findIndex(x=>x.id===ne.id);if(i>=0)state.employees[i]={...state.employees[i],...ne};if(window.joinCompany)window.joinCompany(ne.id,ne.companyId||"");
   var done=function(){closeModal();renderAll();toast("已保存到后端，列表与组织架构已同步")};
   if(window.permApplyForm)window.permApplyForm(ne.id,_f).then(done).catch(function(pe){done();toast("资料已保存，但权限/审批未写入后端："+JarvisAdapter.errorText(pe))});
-  else done()}).catch(function(err){toast("保存失败，未写入后端："+JarvisAdapter.errorText(err))});return}const e=emp(editing);if(!e)return;const f=readForm();if(!f.name||!f.desc){toast("名称和职责不能为空");return}
+  else done()}).catch(function(err){const _conflict=err&&(err.code==="version_conflict"||err.status===409);toast(_conflict?"保存冲突：这名员工刚被另一台设备修改过（version_conflict），本次未写入、不会自动覆盖。请刷新员工资料，看清最新内容后再改。":"保存失败，未写入后端："+JarvisAdapter.errorText(err))});return}const e=emp(editing);if(!e)return;const f=readForm();if(!f.name||!f.desc){toast("名称和职责不能为空");return}
  const _bd=e.birthday,_ps=e.personality,_pd=e.personalityDesc;Object.assign(e,f);if(_bd)e.birthday=_bd;if(_ps&&_ps.length){e.personality=_ps;e.personalityDesc=_pd}delete e.avatar; /* avatar_id contract; parentAgentId immutable-id based: rename never breaks org relations */
  if(window.joinCompany)window.joinCompany(e.id,e.companyId||"");closeModal();renderAll();toast("已保存，列表与组织架构已同步")}
 function togglePause(id){if(LIVE){const _e=emp(id);if(!_e)return;JarvisAdapter.setEmployeePaused(id,!_e.paused).then(function(p){_e.paused=p;_e.status=p?"paused":"idle";renderAll();toast(p?`已暂停「${_e.name}」（后端已记录）`:`「${_e.name}」已恢复工作（后端已记录）`)}).catch(function(err){toast("暂停/恢复失败："+JarvisAdapter.errorText(err))});return}const e=emp(id);if(!e)return;e.paused=!e.paused;e.status=e.paused?"paused":"idle";renderAll();toast(e.paused?`已暂停「${e.name}」，资料与记录保留`:`「${e.name}」已恢复工作`)}
@@ -3459,7 +3665,7 @@ document.addEventListener("change",function(ev){
  if(!chatLive()){pendingAttach=files.map(function(f){return{path:"",name:f.name,size:f.size}});
   jcRenderChips();toast("附件已选（演示模式未上传，正式版随消息发给员工）");return}
  toast("正在上传附件…");
- Promise.all(files.map(function(f){return JarvisAdapter.uploadFile(f,curSpace())}))
+ Promise.all(files.map(function(f){return JarvisAdapter.uploadFile(f,curSpace()?JarvisAdapter.spaceSharedPath(curSpace()):undefined)}))
   .then(function(refs){pendingAttach=refs;jcRenderChips();
    toast("附件已上传，随下一条消息发送（"+refs.length+" 个）")})
   .catch(function(e){pendingAttach=[];jcRenderChips();
@@ -3643,7 +3849,7 @@ if(window.JarvisClean&&JarvisClean.register){
 
 /* ===== Living Space 舞台：13 状态整图动画，只由真实 status/activity 驱动 ===== */
 var LS_STATES=["idle","listening","thinking","planning","working","tool_running","awaiting_approval","waiting_for_input","blocked","completed","error","paused","offline"];
-var LS_ANIM={idle:"mascot-anim-idle",listening:"mascot-anim-listening",thinking:"mascot-anim-thinking",planning:"mascot-anim-planning",working:"mascot-anim-working",tool_running:"mascot-anim-tool",awaiting_approval:"mascot-anim-awaiting",waiting_for_input:"mascot-anim-waiting-input",blocked:"mascot-anim-blocked",completed:"mascot-anim-completed",error:"mascot-anim-error",paused:"mascot-anim-paused",offline:"mascot-anim-offline",collaborating:"mascot-anim-collaborating"};
+var LS_ANIM={idle:"mascot-anim-idle",listening:"mascot-anim-listening",thinking:"mascot-anim-thinking",planning:"mascot-anim-planning",working:"mascot-anim-working",tool_running:"mascot-anim-tool",awaiting_approval:"mascot-anim-awaiting",waiting_for_input:"mascot-anim-waiting_for_input",blocked:"mascot-anim-blocked",completed:"mascot-anim-completed",error:"mascot-anim-error",paused:"mascot-anim-paused",offline:"mascot-anim-offline",collaborating:"mascot-anim-collaborating"};
 var LS_BUBBLE={listening:"👂 聆听中",thinking:"💭 思考中…",planning:"📋 规划中",working:"💻 工作中",tool_running:"🔧 工具运行",awaiting_approval:"✋ 等你批准",waiting_for_input:"🙋 等你输入",blocked:"⛔ 受阻等待",completed:"✓ 已完成",error:"⚠ 异常",paused:"⏸ 已暂停",offline:"○ 离线"};
 var jarvisLiveState="idle",jarvisLiveActivity=null;
 function lsStateOf(id){
@@ -3731,9 +3937,10 @@ function lsApplyState(d,skipRender){
   var e=emp(id);if(!e)return false;
   e.status=st;if(st==="paused")e.paused=true;else if(["working","thinking","planning","tool_running","listening"].indexOf(st)>=0)e.paused=false;/* idle/offline 快照不覆盖本地暂停 */
   if(d.activity!==undefined||d.collaborators)e.activity=act;
-  if(d.detail&&typeof d.detail==="object")e.stateDetail=d.detail;
-  if(Array.isArray(d.waiting_tasks))e.waitingTasks=d.waiting_tasks;
-  if(Array.isArray(d.blocked_tasks))e.blockedTasks=d.blocked_tasks;
+  if(typeof applyAvatarItem==="function")applyAvatarItem({botId:id,state:st,seq:d.seq||0,activity:act,detail:(d.detail&&typeof d.detail==="object")?d.detail:{},waitingTasks:Array.isArray(d.waiting_tasks)?d.waiting_tasks:[],blockedTasks:Array.isArray(d.blocked_tasks)?d.blocked_tasks:[]});
+   else{if(d.detail&&typeof d.detail==="object")e.stateDetail=d.detail;
+   if(Array.isArray(d.waiting_tasks))e.waitingTasks=d.waiting_tasks;
+   if(Array.isArray(d.blocked_tasks))e.blockedTasks=d.blocked_tasks;}
   if(/^jarvis-family-(0[1-9]|1[0-4])$/.test(d.avatar_id||""))e.avatar_id=d.avatar_id;
  }
  if(!skipRender){try{renderAll()}catch(_){}refreshSpace()}
@@ -5074,7 +5281,7 @@ document.addEventListener("click",function(ev){
   var fq=vis("[data-wk-file-q]");st.q=fq?fq.value.trim():"";
   if(!live()||!st.q){load();return}
   st.loading=true;render();
-  JarvisAdapter.searchFiles(st.q,spaceId()).then(function(d){
+  JarvisAdapter.searchFiles(st.q,50,spaceId()).then(function(d){
    st.files=(d&&d.entries)||[];st.loading=false;render()})
    .catch(function(e){st.loading=false;fail(e)});return}
  if(act==="file-open"){st.path=id;load();return}
@@ -5160,7 +5367,7 @@ function body(go){
   +line("输入","回车发送消息",'<button class="set-btn" onclick="setToggle(\'jarvis-enter-send\',this)">'+(localStorage.getItem("jarvis-enter-send")==="0"?"已关闭":"已开启")+'</button>')
   +(live?'<div class="jc-ops"></div>':line("关于","JARVIS 2.0",tag("未连接"))+line("更新","检查新版本",tag("未连接"))+line("系统","健康 / 备份 / 审计 / 设备",tag("未连接")))
   +line("性能","减少界面动画",'<button class="set-btn" onclick="setMotion(this)">'+(document.body.classList.contains("reduce-motion")?"已开启":"已关闭")+'</button>')
-  +'</div>'+`${pluginStatusCardHTML()}`;
+  +'</div>'+`${pluginStatusCardHTML()}`+(window.pairCardHTML?pairCardHTML():"")+(window.advCardsHTML?advCardsHTML():"");
  if(cur==="bot")return '<div class="set-card">'
   +line("时区","Bot 排期与提醒使用的时区",'<select class="set-sel" onchange="localStorage.setItem(\'jarvis-tz\',this.value);toast(\'时区已保存\')">'+["America/Tijuana","Asia/Shanghai","Asia/Hong_Kong","UTC"].map(function(z){return '<option'+((localStorage.getItem("jarvis-tz")||"America/Tijuana")===z?" selected":"")+'>'+z+'</option>'}).join("")+'</select>')
   +line("导入 Bot","从 JSON 文件导入员工",live?tag("未接通")+'<button class="set-btn" disabled>导入</button>':'<label class="set-btn">导入<input type="file" accept=".json" hidden onchange="setImport(this)"></label>')
@@ -5977,4 +6184,178 @@ body.mobile .set-line{min-height:44px}
 body.mobile .set-sel,body.mobile .set-in{min-height:44px}
 body.mobile .chip,body.mobile .suggest-chip{min-height:44px}
 </style>
+
+<script>
+/* ===== xfail 第二批 C 组移植（旧 ui2-workbench 实现接回清理版）：
+   跨设备配对 claim/绑定/同步核对、文件区 scope.spaces、吉祥物
+   13 状态徽标与等待/受阻区。页面只调 JarvisAdapter 单接缝，
+   原型模式明示未连接不摆假数据；桌面/手机共用同一渲染。 */
+window.inlineConfirm=function(msg){
+ return new Promise(function(resolve){
+  var danger=/删除|撤销|不可撤销|紧急|重置|恢复最近|遗忘|回滚|合入|锁定|停止|暂停全部|解除/.test(String(msg||""));
+  var scrim=document.createElement("div");scrim.className="scrim on ic-scrim";scrim.setAttribute("role","alertdialog");scrim.setAttribute("aria-modal","true");
+  var modal=document.createElement("div");modal.className="modal ic-modal";
+  var p=document.createElement("p");p.className="ic-msg";p.textContent=String(msg||"确认继续？");
+  var acts=document.createElement("div");acts.className="ic-acts";
+  var cancel=document.createElement("button");cancel.type="button";cancel.className="btn-g";cancel.textContent="取消";
+  var ok=document.createElement("button");ok.type="button";ok.className="btn-p"+(danger?" ic-danger":"");ok.textContent="确认";
+  acts.appendChild(cancel);acts.appendChild(ok);modal.appendChild(p);modal.appendChild(acts);scrim.appendChild(modal);
+  var prevFocus=document.activeElement;
+  function done(v){document.removeEventListener("keydown",onKey,true);scrim.remove();if(prevFocus&&prevFocus.focus)try{prevFocus.focus()}catch(e){}resolve(v)}
+  function onKey(e){if(e.key==="Escape"){e.preventDefault();e.stopPropagation();done(false)}else if(e.key==="Enter"&&document.activeElement!==cancel&&document.activeElement!==ok){e.preventDefault();done(true)}}
+  cancel.onclick=function(){done(false)};
+  ok.onclick=function(){done(true)};
+  scrim.addEventListener("mousedown",function(e){if(e.target===scrim)done(false)});
+  document.addEventListener("keydown",onKey,true);
+  document.body.appendChild(scrim);
+  (danger?cancel:ok).focus();
+ });
+};
+let pairState={loaded:false,busy:"",devices:null,code:"",codeExpiresAt:0,error:"",claimCode:"",claimResult:"",claimError:"",bindSel:{},bindMsg:{},bindError:{},allEmps:null,allArchived:[],allEmpsError:"",sync:null,syncAt:0,syncError:"",syncChanged:false,offline:false};
+let pairSyncTimer=null;
+function curSpaceId(){const f=window._spaceFilter||"";if(f&&window.JarvisClean&&JarvisClean.space)return JarvisClean.space.spaceIdOf(f)||undefined;const e=(typeof sel!=="undefined"&&sel)?emp(sel):null;return e&&e.spaceId?e.spaceId:undefined}
+function ownSpaceName(spaceId){const list=(window.JarvisClean&&JarvisClean.space)?JarvisClean.space.list():[];const c=list.find(x=>x.spaceId===spaceId);return c?c.name:""}
+function jcSaveBlob(blob,name){const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=name||"jarvis-download";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),500)}
+function pairErr(e){const A=window.JarvisAdapter;return (A&&A.errorText)?A.errorText(e):String(e||"未知错误")}
+/* 系统推送订阅登记在模块13（通知中心+推送）既有实现，本段不重复登记。 */
+let fileState={busy:"",loaded:false,spaces:[],path:null,entries:[],scope:null,msg:"",preview:null};
+const FILE_ROLE_ZH={owner:"所有者",admin:"管理员",member:"成员",viewer:"只读成员"};
+function fileErrZh(e){const A=window.JarvisAdapter;if(e&&e.status===404)return "找不到这个位置：可能已被移动或删除，或你不是这个空间的成员（后端不区分这两种情况，未显示任何文件）。";if(e&&e.status===403)return "后端拒绝："+(A&&A.errorText?A.errorText(e):String(e));return A&&A.errorText?A.errorText(e):String(e||"未知错误")}
+function fileParent(p){if(!p)return null;const roots=fileState.spaces.flatMap(s=>[s.shared_path,s.private_path]);if(roots.includes(p))return "";const i=p.lastIndexOf("/");const up=i<0?"":p.slice(0,i);if(/^spaces\/[^/]+(\/accounts)?$/.test(up))return "";return up}
+function fileAreaLabel(){const sc=fileState.scope||{};if(sc.area==="shared")return "空间共享区"+(sc.space_role==="viewer"?"（只读成员，只能看和下载，不能上传）":"");if(sc.area==="private")return "我的私有区（只有我能看）";if(fileState.spaces.length)return "旧账号区";return "旧账号区（后端未下发空间文件区）"}
+async function fileNav(path){const A=window.JarvisAdapter;if(!LIVE||!A){fileState.msg="原型模式未连接后端，文件区未读取，不显示假数据。";renderSettings();return}if(fileState.busy)return;fileState.busy="list";fileState.msg="正在从后端读取…";renderSettings();try{const d=await A.listFiles(path||"");fileState.loaded=true;fileState.path=d.path!=null?d.path:(path||"");fileState.entries=d.entries||[];fileState.scope=d.scope||null;if(d.scope&&Array.isArray(d.scope.spaces))fileState.spaces=d.scope.spaces;fileState.preview=null;fileState.msg=fileState.spaces.length?"已按后端下发的空间入口显示：当前空间的共享区与私有区在上方，点入口进入；旧账号区文件仍在下方列表。":"后端未下发空间文件区（无所属空间或旧数据），保持旧账号区。"}catch(e){fileState.msg="打开失败："+fileErrZh(e)}fileState.busy="";renderSettings()}
+async function filePreview(path){const A=window.JarvisAdapter;if(!LIVE||!A||fileState.busy)return;fileState.busy="read";renderSettings();try{const d=await A.readFileContent(path);fileState.preview={path:d.path||path,content:String(d.content||""),size:d.size};fileState.msg=""}catch(e){fileState.preview=null;fileState.msg="预览失败："+fileErrZh(e)}fileState.busy="";renderSettings()}
+async function fileDownload(path,name){const A=window.JarvisAdapter;if(!LIVE||!A||fileState.busy)return;fileState.busy="download";renderSettings();try{const b=await A.downloadFile(path);jcSaveBlob(b,b.__filename||name||"jarvis-file");fileState.msg="已下载「"+(name||path)+"」（后端真文件）。"}catch(e){fileState.msg="下载失败："+fileErrZh(e)}fileState.busy="";renderSettings()}
+async function fileUpload(inp){const A=window.JarvisAdapter;const f=inp.files&&inp.files[0];inp.value="";if(!f)return;if(!LIVE||!A){fileState.msg="原型模式未连接后端，上传未执行，不显示假成功。";renderSettings();return}if(fileState.busy)return;fileState.busy="upload";fileState.msg="正在上传「"+f.name+"」到当前目录…";renderSettings();try{const d=await A.uploadFile(f,fileState.path||undefined);fileState.busy="";await fileNav(fileState.path||"");fileState.msg="已上传「"+f.name+"」到 "+(d.path||"当前目录")+"（后端已确认）。";renderSettings()}catch(e){fileState.busy="";fileState.msg="上传失败："+fileErrZh(e);renderSettings()}}
+function fileCardHTML(){const st=fileState;const cur=typeof curSpaceId==="function"?curSpaceId():undefined;const spaces=[...st.spaces].sort((a,b)=>(b.space_id===cur)-(a.space_id===cur));const entryBtn=(path,label,sub)=>`<div class="set-row"><div class="tx"><b>${esc(label)}</b><small>${esc(sub)}</small></div><button class="chip" data-file-entry="${esc(path)}" ${st.busy?"disabled":""} onclick="fileNav(this.dataset.fileEntry)">进入</button></div>`;let h=`<div class="card" data-file-area="1"><div class="k">文件区 · 空间共享 / 私有</div><div class="set-row"><div class="tx"><b>文件区</b><small>${st.loaded?esc(fileAreaLabel())+" · 当前位置："+esc(st.path||"根目录"):"打开后按后端下发的空间入口显示共享区与私有区；无空间时显示旧账号区"}</small></div><button class="chip" ${st.busy?"disabled":""} onclick="fileNav(fileState.path||'')">${st.busy==="list"?"读取中…":st.loaded?"刷新":"打开文件区"}</button></div>`;if(st.loaded&&spaces.length){for(const s of spaces){const nm=s.name||ownSpaceName(s.space_id)||s.space_id;const role=FILE_ROLE_ZH[s.role]||s.role||"成员";const curMark=s.space_id===cur?"（当前空间）":"";h+=entryBtn(s.shared_path,"空间「"+nm+"」共享区"+curMark,"本空间成员共用 · 你是"+role+(s.role==="viewer"?"，只能看和下载":"，可上传"));h+=entryBtn(s.private_path,"空间「"+nm+"」我的私有区"+curMark,"只有我能看 · 与共享区分开")}}if(st.loaded){const parent=fileParent(st.path);const viewerShared=st.scope&&st.scope.area==="shared"&&st.scope.space_role==="viewer";h+=`<div class="set-row" style="flex-wrap:wrap"><div class="tx"><b>${esc(st.path||"根目录")}</b><small>共 ${st.entries.length} 项</small></div>${parent!==null?`<button class="chip" data-file-parent="${esc(parent)}" ${st.busy?"disabled":""} onclick="fileNav(this.dataset.fileParent)">上级</button>`:""}${viewerShared?`<span class="vault-badge">只读成员，不能上传</span>`:`<label class="chip" style="cursor:pointer">上传到当前目录<input type="file" data-file-upload="1" style="display:none" onchange="fileUpload(this)"></label>`}</div>`;for(const e of st.entries){const rp=e.rel_path||e.name;if(e.type==="dir"){h+=`<div class="set-row"><div class="tx"><b>${esc(e.name)}</b><small>文件夹</small></div><button class="chip" data-file-dir="${esc(rp)}" ${st.busy?"disabled":""} onclick="fileNav(this.dataset.fileDir)">打开</button></div>`}else{h+=`<div class="set-row" style="flex-wrap:wrap"><div class="tx"><b>${esc(e.name)}</b><small>${e.size!=null?esc(String(e.size))+" 字节":"文件"}</small></div><button class="chip" data-file-preview="${esc(rp)}" ${st.busy?"disabled":""} onclick="filePreview(this.dataset.filePreview)">预览</button><button class="chip" data-file-download="${esc(rp)}" data-file-name="${esc(e.name)}" ${st.busy?"disabled":""} onclick="fileDownload(this.dataset.fileDownload,this.dataset.fileName)">下载</button></div>`}}if(!st.entries.length)h+=`<p class="sub p35-note">这个目录暂无文件（后端真列表为空）。</p>`;if(st.preview){const c=st.preview.content;h+=`<div class="set-row"><div class="tx"><b>预览：${esc(st.preview.path)}</b><small>${st.preview.size!=null?esc(String(st.preview.size))+" 字节":""}${c.length>8000?" · 只显示前 8000 字，完整内容请下载":""}</small></div><button class="chip" onclick="fileState.preview=null;renderSettings()">关闭预览</button></div><pre class="sub" style="white-space:pre-wrap;word-break:break-word;max-height:320px;overflow:auto">${esc(c.slice(0,8000))}</pre>`}}if(st.loaded&&!spaces.length)h+=`<p class="sub p35-note">无空间文件区，旧账号区口径</p>`;h+=`<div class="set-row" style="flex-wrap:wrap"><div class="tx"><b>搜索文件</b><small>按文件名搜索，带当前空间提示由后端验成员</small></div><span style="display:flex;gap:8px;align-items:center"><input class="set-sel" style="max-width:170px" aria-label="搜索文件" placeholder="文件名关键词" value="${esc(st.searchQ||"")}" oninput="fileState.searchQ=this.value" onkeydown="if(event.key==='Enter')fileSearch()"><button class="chip" ${st.busy?"disabled":""} onclick="fileSearch()">搜索</button></span></div>`;if(st.searchResults){for(const e of st.searchResults){const rp=e.rel_path||e.path||e.name;h+=`<div class="set-row" style="flex-wrap:wrap"><div class="tx"><b>${esc(e.name||rp)}</b><small>${esc(rp)}</small></div><button class="chip" data-file-preview="${esc(rp)}" onclick="filePreview(this.dataset.filePreview)">预览</button><button class="chip" data-file-download="${esc(rp)}" data-file-name="${esc(e.name||rp)}" onclick="fileDownload(this.dataset.fileDownload,this.dataset.fileName)">下载</button></div>`}if(!st.searchResults.length)h+=`<p class="sub p35-note">没有搜到匹配文件（后端真搜索为空）。</p>`}if(st.msg)h+=`<p class="sub p35-note" role="status">${esc(st.msg)}</p>`;return h+"</div>"}
+
+async function fileSearch(){const A=window.JarvisAdapter;const q=String(fileState.searchQ||"").trim();if(!LIVE||!A){fileState.msg="原型模式未连接后端，文件区未读取，不显示假数据。";renderSettings();return}if(!q){fileState.msg="搜索失败：先填搜索词。";renderSettings();return}if(fileState.busy)return;fileState.busy="search";renderSettings();try{const d=await A.searchFiles(q,10,curSpaceId());fileState.searchResults=(d&&(d.results||d.entries||d.files))||[];fileState.msg=""}catch(e){fileState.searchResults=null;fileState.msg="搜索失败："+fileErrZh(e)}fileState.busy="";renderSettings()}
+/* 高级组卡序（旧 settingsHTML 同序）：p35b 摘要卡 -> 文件区卡 -> p35c 卡。
+   p35 卡由 pages35 线移植，未到时空回退不摆假卡；真卡定义无论在本段
+   前后都会覆盖回退（function 声明后到者胜 / typeof 守卫保先到真卡）。 */
+if(typeof p35bCardHTML!=="function")window.p35bCardHTML=function(){return ""};
+if(typeof p35cCardHTML!=="function")window.p35cCardHTML=function(){return ""};
+function advCardsHTML(){return `${p35bCardHTML()}${fileCardHTML()}${p35cCardHTML()}`}
+async function pairLoad(force){const A=window.JarvisAdapter;if(!LIVE||!A||pairState.busy)return;if(pairState.loaded&&!force)return;pairState.busy="load";try{pairState.devices=await A.listPairedDevices();pairState.error=""}catch(e){pairState.error="设备列表读取失败："+pairErr(e)}try{const r=await A.listEmployees();pairState.allEmps=r.employees||[];pairState.allArchived=r.archived||[];pairState.allEmpsError=""}catch(e){pairState.allEmpsError="全部空间员工读取失败："+pairErr(e)+"（下拉暂只含当前空间员工，不代表全部）"}pairState.loaded=true;pairState.busy="";renderSettings()}
+async function pairGen(){const A=window.JarvisAdapter;if(!LIVE||!A){toast("原型模式未连接后端，连接后才能生成配对码");return}if(pairState.busy)return;pairState.busy="gen";renderSettings();try{const d=await A.createPairingCode();pairState.code=String(d.code||"");pairState.codeExpiresAt=Date.now()+Number(d.expires_in||300)*1000;pairState.error="";setTimeout(()=>{if(pairState.codeExpiresAt&&Date.now()>=pairState.codeExpiresAt){pairState.code="";pairState.codeExpiresAt=0;renderSettings()}},Number(d.expires_in||300)*1000+500)}catch(e){pairState.error="配对码生成失败："+pairErr(e)}pairState.busy="";renderSettings()}
+async function pairRevoke(id){const A=window.JarvisAdapter;const dev=(pairState.devices||[]).find(d=>String(d.device_id||"")===id);const name=dev?String(dev.name||"未命名设备"):"这台设备";if(!LIVE||!A||pairState.busy)return;if(dev&&dev.can_revoke===false){toast("只有 Hughes（Owner）能撤销已配对设备");return}if(!await window.inlineConfirm("撤销设备「"+name+"」？撤销后这台设备的登录令牌立即失效，不能再同步数据，手机会被挡回配对页，需要重新配对（新配对码）才能再用。"))return;if(!await window.inlineConfirm("再次确认：真的撤销「"+name+"」吗？旧配对码和旧登录都不能恢复这台设备。"))return;pairState.busy="revoke:"+id;renderSettings();try{const r=await A.revokePairedDevice(id);toast("已撤销设备「"+name+"」"+(r&&r.auditRecorded?"（已记审计）":""));pairState.error="";pairState.loaded=false;pairState.busy="";await pairLoad(true);return}catch(e){pairState.error="撤销失败："+pairErr(e)}pairState.busy="";renderSettings()}
+function pairClaimInput(v){pairState.claimCode=String(v||"")}
+async function pairClaim(){const A=window.JarvisAdapter;if(!LIVE||!A){toast("原型模式未连接后端，连接后才能输入配对码配对");return}if(pairState.busy)return;const code=String(pairState.claimCode||"").trim();if(code.length<4){pairState.claimError="配对失败：请先输入电脑上显示的配对码（validation_error）";pairState.claimResult="";renderSettings();return}pairState.busy="claim";pairState.claimError="";pairState.claimResult="";renderSettings();try{const d=await A.claimPairingCode(code);pairState.claimCode="";pairState.claimResult=d.boundToRelay?"配对成功：这台设备已与手机中继绑定为同一台设备（bound_to_relay=true），撤销时一并失效。":"配对成功：已建立配对码设备身份，未经手机中继绑定（bound_to_relay=false）。";pairState.busy="";pairState.loaded=false;await pairLoad(true);return}catch(e){pairState.claimError="配对失败："+pairErr(e);pairState.claimResult=""}pairState.busy="";renderSettings()}
+
+/* device-binding-ui + device-binding-xspace 设备-员工绑定入口:
+   桌面/手机共用配对卡同一区。下拉员工源=全部空间(pairLoad 拉
+   listEmployees() 无 space 过滤),选项标所属空间名、重名追加
+   ID 短码;下拉 value 与解绑一律不可变 Agent ID,已绑定员工按
+   ID 在全部空间(含归档)解析名字显示,查不到只显 ID 未按名
+   猜测、重名不猜。发送预期 space_id=员工记录所属 Space,服务
+   端以员工实际 Space 校验,不符(员工已迁空间等)回 422
+   device_binding_space_mismatch 明示跨空间拒绝不冒充成功并
+   刷新全部空间源。连接状态只认后端 connection_state 三态,
+   unknown 明示未确证不代表在线;绑定本身不是在线信号。 */
+function pairConnText(d){if(d.revoked)return "已撤销（令牌已失效）";const st=String(d.connection_state||"unknown");if(st==="connected")return "已连接（后端已确证）";if(st==="disconnected")return "已断连"+(d.disconnect_reason==="heartbeat_timeout"?"（心跳超时）":d.disconnect_reason?"（"+String(d.disconnect_reason)+"）":"");return "连接状态未确证（尚无真实连接信号，不代表在线）"}
+function pairAllEmps(){const m=new Map();for(const e of(state.employees||[]))if(e&&e.id)m.set(e.id,e);for(const e of(pairState.allEmps||[]))if(e&&e.id)m.set(e.id,e);return[...m.values()]}
+function pairEmpById(agentId){return pairAllEmps().find(x=>x.id===agentId)||(pairState.allArchived||[]).find(x=>x.id===agentId)||(state.archived||[]).find(x=>x.id===agentId)||null}
+function pairEmpLabel(agentId){if(agentId===JARVIS_ID)return "JARVIS（总负责人）";const e=pairEmpById(agentId);return e?String(e.name||agentId):("员工 "+String(agentId).slice(0,20)+"（全部空间均查不到，未按名猜测）")}
+function pairSpaceLabel(spaceId){if(!spaceId)return "无所属空间";const list=(state.companies&&state.companies.length)?state.companies:((typeof window!=="undefined"&&window.JarvisClean&&JarvisClean.space)?JarvisClean.space.list():[]);const c=list.find(x=>x.spaceId===spaceId);return c?(String(c.name||"")+" 空间"):("空间 "+String(spaceId).slice(0,20))}
+function pairBindSel(id,v){pairState.bindSel[id]=String(v||"")}
+async function pairBind(id){const A=window.JarvisAdapter;if(!LIVE||!A){toast("原型模式未连接后端，连接后才能绑定员工");return}if(pairState.busy)return;const dev=(pairState.devices||[]).find(d=>String(d.device_id||"")===id);const devName=dev?String(dev.name||"未命名设备"):"这台设备";const agentId=String(pairState.bindSel[id]||"");pairState.bindMsg[id]="";if(!agentId){pairState.bindError[id]="绑定失败：先选择一位员工（按不可变 ID 绑定，不按名字猜）。";renderSettings();return}const emp=agentId===JARVIS_ID?{id:JARVIS_ID,name:"JARVIS",spaceId:""}:pairEmpById(agentId);if(!emp){pairState.bindError[id]="绑定失败：所选员工在全部空间均查不到（ID "+agentId.slice(0,20)+"），未按名猜测；刷新后再绑。";renderSettings();return}pairState.bindError[id]="";pairState.busy="bind:"+id;renderSettings();try{const r=await A.bindDeviceEmployee(id,agentId,emp.spaceId||"");pairState.bindMsg[id]="已把设备「"+devName+"」绑定到员工「"+pairEmpLabel(agentId)+"」（后端已确认"+(r.alreadyBound?"，此前已绑定":"")+(r.auditRecorded?"，已记审计":"")+"）；绑定本身不是在线信号，连接状态以刷新后的列表为准。";pairState.bindSel[id]="";pairState.busy="";pairState.loaded=false;await pairLoad(true);return}catch(e){if(e&&e.code==="device_binding_space_mismatch"){pairState.bindError[id]="跨空间拒绝：员工实际所属空间与所选不一致（可能已迁空间），后端未绑定（device_binding_space_mismatch）。已刷新全部空间员工与设备列表，请按选项标注的所属空间再绑。";pairState.busy="";pairState.loaded=false;await pairLoad(true);return}pairState.bindError[id]="绑定失败："+pairErr(e)+"（未冒充成功，状态以刷新列表为准）"}pairState.busy="";renderSettings()}
+async function pairUnbind(id,agentId){const A=window.JarvisAdapter;if(!LIVE||!A||pairState.busy)return;const dev=(pairState.devices||[]).find(d=>String(d.device_id||"")===id);const devName=dev?String(dev.name||"未命名设备"):"这台设备";if(!await window.inlineConfirm("解除设备「"+devName+"」与员工「"+pairEmpLabel(agentId)+"」的绑定？此后这台设备断连不再通知该员工。"))return;pairState.bindMsg[id]="";pairState.bindError[id]="";pairState.busy="unbind:"+id+":"+agentId;renderSettings();try{const r=await A.unbindDeviceEmployee(id,agentId);pairState.bindMsg[id]=r.removed?("已解除设备「"+devName+"」与员工「"+pairEmpLabel(agentId)+"」的绑定（后端已确认"+(r.auditRecorded?"，已记审计":"")+"）；此后这台设备断连不再通知该员工。"):("后端确认这台设备与员工「"+pairEmpLabel(agentId)+"」本无绑定（removed=false），列表已刷新。");pairState.busy="";pairState.loaded=false;await pairLoad(true);return}catch(e){pairState.bindError[id]="解绑失败："+pairErr(e)+"（未冒充成功，状态以刷新列表为准）"}pairState.busy="";renderSettings()}
+function pairBindHTML(d,id){const binds=Array.isArray(d.employee_bindings)?d.employee_bindings:[];let h=binds.map(b=>{const aid=String(b.agent_id||"");return `<div class="set-row"><div class="tx"><b>已绑定员工：${esc(pairEmpLabel(aid))}</b><small>${esc(pairSpaceLabel(String((pairEmpById(aid)||{}).spaceId||b.space_id||"")))} · 设备真实断连/恢复只通知绑定员工</small></div><button class="chip" data-dev="${esc(id)}" data-agent="${esc(aid)}" ${pairState.busy?"disabled":""} onclick="pairUnbind(this.dataset.dev,this.dataset.agent)">${pairState.busy==="unbind:"+id+":"+aid?"解绑中…":"解绑"}</button></div>`}).join("");if(!d.revoked){const boundIds=new Set(binds.map(b=>String(b.agent_id||"")));const cands=[{id:JARVIS_ID,name:"JARVIS（总负责人）",spaceId:""},...pairAllEmps()].filter(e=>e.id&&!boundIds.has(e.id));const nameCnt={};for(const e of cands)nameCnt[e.name]=(nameCnt[e.name]||0)+1;const sel=String(pairState.bindSel[id]||"");h+=`<div class="set-row" style="flex-wrap:wrap"><div class="tx" style="min-width:150px"><b>绑定员工到这台设备</b><small>${pairState.allEmpsError?esc(pairState.allEmpsError):cands.length?"全部空间员工可选，选项标所属空间；按不可变 ID 绑定；绑定本身不是在线信号":"全部空间员工都已绑定这台设备，或暂无员工可选"}</small></div><span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><select class="set-sel" style="max-width:210px" aria-label="选择要绑定的员工" data-dev="${esc(id)}" ${pairState.busy||!cands.length?"disabled":""} onchange="pairBindSel(this.dataset.dev,this.value)"><option value="">选择员工</option>${cands.map(e=>`<option value="${esc(e.id)}" ${sel===e.id?"selected":""}>${esc(e.name)} · ${esc(pairSpaceLabel(e.spaceId||""))}${nameCnt[e.name]>1?" · ID …"+esc(String(e.id).slice(-6)):""}</option>`).join("")}</select><button class="chip" data-dev="${esc(id)}" ${pairState.busy||!cands.length?"disabled":""} onclick="pairBind(this.dataset.dev)">${pairState.busy==="bind:"+id?"绑定中…":"绑定"}</button></span></div>`}if(pairState.bindMsg[id])h+=`<p class="sub" style="margin-top:var(--sp-2)">${esc(pairState.bindMsg[id])}</p>`;if(pairState.bindError[id])h+=`<p class="sub" style="margin-top:var(--sp-2)">${esc(pairState.bindError[id])}</p>`;return h}
+
+/* cross-device-final 同步核对+离线重连:真调 adapter 版本探针(后端
+   snapshot_version/degraded),不凭本地状态冒充已同步;offline 明示
+   离线,online 自动重核+刷新设备列表;可见时 30s 轮询感知另一端
+   变化(版本变了明示并刷新设备列表,不静默假装无事)。 */
+async function pairSyncCheck(manual){const A=window.JarvisAdapter;if(!LIVE||!A||!A.crossDeviceVersion)return;
+ if(typeof navigator!=="undefined"&&navigator.onLine===false){pairState.offline=true;pairState.syncError="当前离线，未能核对同步状态（不代表已同步）";renderSettings();return}
+ try{const v=await A.crossDeviceVersion();const prev=pairState.sync&&pairState.sync.snapshotVersion;
+  pairState.syncChanged=!!(prev&&v.snapshotVersion&&prev!==v.snapshotVersion);
+  pairState.sync=v;pairState.syncAt=Date.now();pairState.syncError="";pairState.offline=false;
+  if(pairState.syncChanged){pairState.loaded=false;await pairLoad(true);if(manual)toast("检测到另一台设备的数据变化，已刷新设备列表")}
+  else if(manual)toast(v.degraded&&v.degraded.length?"同步核对完成，但有集合读不到（degraded），数据可能不完整":"同步核对完成：与后端数据版本一致");
+ }catch(e){pairState.syncError="同步核对失败："+pairErr(e)+"（未核对，不代表已同步）";if(manual)toast(pairState.syncError)}
+ renderSettings()}
+function pairSyncStart(){if(pairSyncTimer||!LIVE)return;pairSyncCheck(false);
+ pairSyncTimer=setInterval(()=>{if(!document.hidden)pairSyncCheck(false)},30000)}
+if(typeof window!=="undefined"&&window.addEventListener){
+ window.addEventListener("offline",()=>{pairState.offline=true;pairState.syncError="当前离线，未能核对同步状态（不代表已同步）";renderSettings()});
+ window.addEventListener("online",()=>{pairState.offline=false;pairState.loaded=false;pairLoad(true);pairSyncCheck(true)});}
+function pairSyncRowHTML(){const v=pairState.sync;let tx;
+ if(pairState.offline)tx="当前离线：未能核对与后端的数据版本，不代表已同步；恢复网络后自动重新核对。";
+ else if(pairState.syncError)tx=pairState.syncError;
+ else if(!v)tx="尚未核对与后端的数据版本。";
+ else{const c=v.collections||{};const cnt=k=>c[k]?c[k].count:0;
+  tx="数据版本 "+String(v.snapshotVersion||"").slice(0,12)+" · 员工 "+cnt("employees")+" / 空间 "+cnt("spaces")+" / 会话 "+cnt("chat_sessions")+" / 任务 "+cnt("tasks")+" · 核对于 "+new Date(pairState.syncAt).toLocaleTimeString("zh-CN",{hour12:false});
+  if(v.degraded&&v.degraded.length)tx+=" · 警告："+v.degraded.join("、")+" 读不到（degraded），数据可能不完整，不能宣称已同步一致";
+  if(pairState.syncChanged)tx+=" · 刚检测到另一台设备的数据变化，已刷新设备列表";}
+ return `<div class="set-row"><div class="tx"><b>跨设备同步核对</b><small>${esc(tx)}</small></div><button class="chip" onclick="pairSyncCheck(true)">核对同步</button></div>`}
+function pairCardHTML(){const head=`<div class="card"><div class="k">手机与设备配对</div>`;if(!LIVE)return head+`<p class="sub">原型模式未连接后端，连接后在这里生成配对码、输入配对码配对、管理已配对设备，不显示假数据。</p><div class="set-row"><div class="tx"><b>输入配对码</b><small>原型模式未连接，输入与配对按钮已禁用；连接后端后在手机或桌面输入电脑上生成的配对码。</small></div><span style="display:flex;gap:8px;align-items:center"><input class="set-sel" style="max-width:150px" aria-label="配对码（原型模式未连接）" placeholder="8 位配对码" disabled><button class="chip" disabled>配对</button></span></div><div class="set-row" style="flex-wrap:wrap"><div class="tx" style="min-width:150px"><b>绑定员工到设备</b><small>原型模式未连接，绑定选择与按钮已禁用；连接后端后在这里把已配对设备绑定到员工，设备断连/恢复只通知绑定员工。</small></div><span style="display:flex;gap:8px;align-items:center"><select class="set-sel" style="max-width:170px" aria-label="选择要绑定的员工（原型模式未连接）" disabled><option>选择员工</option></select><button class="chip" disabled>绑定</button></span></div></div>`;const mins=pairState.code?Math.max(0,Math.ceil((pairState.codeExpiresAt-Date.now())/60000)):0;const codeRow=pairState.code?`<div class="set-row"><div class="tx"><b style="font-size:26px;letter-spacing:6px;font-variant-numeric:tabular-nums">${esc(pairState.code)}</b><small>一次性配对码，约 ${mins} 分钟内有效；在手机设置「手机与设备配对」里输入。生成新码会作废旧码。</small></div><button class="chip" ${pairState.busy?"disabled":""} onclick="pairGen()">重新生成</button></div>`:`<div class="set-row"><div class="tx"><b>生成配对码</b><small>8 位一次性码，5 分钟有效；手机经同一 Wi-Fi 的中继配对，网关不对外开放。</small></div><button class="chip" ${pairState.busy?"disabled":""} onclick="pairGen()">${pairState.busy==="gen"?"生成中…":"生成配对码"}</button></div>`;let list="";if(pairState.devices===null)list=`<p class="sub" style="margin-top:var(--sp-2)">${pairState.busy==="load"?"正在读取已配对设备…":"已配对设备尚未读取。"}</p>`;else if(!pairState.devices.length)list=`<p class="sub" style="margin-top:var(--sp-2)">暂无已配对设备。手机配对后会出现在这里，可随时撤销。</p>`;else list=pairState.devices.map(d=>{const id=String(d.device_id||"").replace(/[^A-Za-z0-9-]/g,"");const src=d.source==="relay"?"手机中继配对":d.source==="pairing-code+relay"?"配对码+手机中继（同一设备）":"配对码配对";const seen=d.last_seen_at?new Date(d.last_seen_at*1000).toLocaleString("zh-CN",{hour12:false}):"—";const nm=String(d.name||"未命名设备");return `<div class="set-row"><div class="tx"><b>${esc(nm)}</b>${d.revoked?' <span class="vault-badge">已撤销</span>':""}<small>${src} · 最近连接 ${esc(seen)} · ${esc(pairConnText(d))}</small></div>${d.revoked?"":d.can_revoke?`<button class="chip" style="background:#d33;color:#fff;border-color:#d33" ${pairState.busy?"disabled":""} onclick="pairRevoke('${id}')">${pairState.busy==="revoke:"+id?"撤销中…":"撤销"}</button>`:`<span class="sub">仅 Hughes 可撤销</span>`}</div>`+pairBindHTML(d,id)}).join("");const claimRow=`<div class="set-row"><div class="tx"><b>输入配对码</b><small>输入另一台设备（电脑）上生成的 8 位一次性配对码完成配对；经手机中继到达时自动与中继设备绑定为同一台，绑定结果会明示。</small></div><span style="display:flex;gap:8px;align-items:center"><input class="set-sel" style="max-width:150px;letter-spacing:3px" aria-label="配对码" placeholder="8 位配对码" maxlength="32" inputmode="numeric" autocomplete="one-time-code" value="${esc(pairState.claimCode)}" oninput="pairClaimInput(this.value)" onkeydown="if(event.key==='Enter')pairClaim()"><button class="chip" ${pairState.busy?"disabled":""} onclick="pairClaim()">${pairState.busy==="claim"?"配对中…":"配对"}</button></span></div>`+(pairState.claimResult?`<p class="sub" style="margin-top:var(--sp-2)">${esc(pairState.claimResult)}</p>`:"")+(pairState.claimError?`<p class="sub" style="margin-top:var(--sp-2)">${esc(pairState.claimError)}</p>`:"");return head+codeRow+claimRow+list+(pairState.error?`<p class="sub" style="margin-top:var(--sp-2)">${esc(pairState.error)}</p>`:"")+pairSyncRowHTML()+`<div class="set-row"><div class="tx"><b>刷新设备列表</b><small>撤销后该设备令牌立即失效，手机会被挡回配对页。</small></div><button class="chip" ${pairState.busy?"disabled":""} onclick="pairLoad(true)">刷新</button></div></div>`}
+function stateDetailText(e){const d=(e&&e.stateDetail)||{};const st=statusOf(e);
+ if(st==="waiting_for_input"&&d.prompt)return "等待输入："+d.prompt;
+ if(st==="blocked"&&(d.reason||d.waiting_on))return "受阻："+(d.reason||"")+(d.waiting_on?"（等 "+d.waiting_on+"）":"");
+ /* 聚合抑制时员工级不是 blocked/waiting，但受阻/等待任务的真实
+    原因仍要显示（snapshot.blocked_tasks/waiting_tasks），不藏。 */
+ const bt=e&&Array.isArray(e.blockedTasks)?e.blockedTasks.find(t=>t&&(t.reason||t.waiting_on)):null;
+ if(bt)return "有任务受阻："+(bt.reason||"")+(bt.waiting_on?"（等 "+bt.waiting_on+"）":"");
+ const wt=e&&Array.isArray(e.waitingTasks)?e.waitingTasks.find(t=>t&&t.prompt):null;
+ if(wt)return "有任务等待输入："+wt.prompt;
+ if(e&&e.activity&&e.activity.type==="collaborating")return "协作中"+(e.activity.step?"："+e.activity.step:"");
+ return ""}
+function stateBadgeHTML(e){const st=statusOf(e);return `<span class="state-badge state-badge-${st}" data-state="${st}" style="color:${STATES[st].c}" title="${esc(STATES[st].n+(stateDetailText(e)?" · "+stateDetailText(e):""))}">${esc(STATES[st].n)}</span>`}
+
+function applyAvatarItem(item){if(!item)return;const e=emp(item.botId)||state.archived.find(x=>x.id===item.botId);if(!e)return;e.status=normalizeStatus(item.state);e.avatarSeq=item.seq;e.activity=item.activity||null;e.stateDetail=item.detail||{};e.blockedTasks=item.blockedTasks||[];e.waitingTasks=item.waitingTasks||[]}
+let liveAvatarSSE=null;
+function liveStartAvatarSSE(){if(!LIVE||liveAvatarSSE||document.hidden)return;if(window.jcLivingStart){jcLivingStart();liveAvatarSSE=true}}
+var bcCache={};
+function actsHTML(e,c,desk){return '<section class="bc-sec"><h4>状态'+(desk&&!LIVE?"":'<span class="bc-tag">'+(LIVE?"真实状态事件":"未接通")+'</span>')+'</h4><div class="bc-item">'+stateBadgeHTML(e)+(stateDetailText(e)?" "+esc(stateDetailText(e)):"")+'</div></section>'}
+function computerHTML(e,c,desk){return '<section class="bc-sec"><h4>电脑</h4><div class="bc-item">'+(LIVE?"电脑画面与会话在上方电脑区（真实后端状态为准）":"未连接真实电脑，连接后显示真实画面，原型不放假画面")+'</div></section>'}
+/* mascot-waiting：等待输入区（桌面右侧控制台 + 手机电脑区同源
+   consoleHTML）。数据来自 avatar_state snapshot/SSE 的 waiting_tasks
+   （employee_id/task_id/run_id/seq/prompt 真事件，聚合被其他执行任务
+   抑制时仍显示）。等输入≠等依赖：这里不做假按钮，明示在该员工聊天
+   回复/补信息后由后端 USER_INPUT_RECEIVED 自动退出等待。 */
+function waitingHTML(e,desk){
+ var tasks=(Array.isArray(e.waitingTasks)?e.waitingTasks:[]).filter(function(t){return t&&(t.prompt||t.waiting_for||t.task_id)});
+ if(!tasks.length)return"";
+ var h='<section class="bc-sec" id="bcWaiting"><h4>等待输入'+(desk&&!LIVE?"":'<span class="bc-tag">'
+  +(LIVE?"真实状态事件":"未接通")+'</span>')+'</h4>';
+ h+=tasks.map(function(t){
+  return '<div class="bc-item"><b>等待输入</b>'
+   +((t.prompt||t.waiting_for)?"："+esc(t.prompt||t.waiting_for):"")
+   +(t.task_id?'<small>任务 '+esc(t.task_id)+'</small>':"")
+   +(t.run_id?'<small>运行 '+esc(t.run_id)+'</small>':"")
+   +'<small>在该员工聊天里回复/补信息后自动退出等待</small>'
+   +'</div>'}).join("");
+ return h+'</section>'}
+/* mascot13b：受阻任务区（桌面右侧控制台 + 手机电脑区同源 consoleHTML）。
+   数据来自 avatar_state snapshot 的 blocked_tasks（task_id/reason/
+   waiting_on 真事件）。只有 waiting_on==="Hughes"（a2b 缺材料语义）
+   才出「材料已补齐」按钮（经 adapter supplyMaterial）；
+   依赖/模型/计划回话类受阻只显原因，不出补材料按钮冒充能解。
+   原型模式不出按钮（未接后端不假装）。 */
+function blockedHTML(e,c,desk){
+ var tasks=(Array.isArray(e.blockedTasks)?e.blockedTasks:[]).filter(function(t){return t&&(t.task_id||t.reason||t.waiting_on)});
+ if(!tasks.length&&!(c&&c.materialMsg))return"";
+ var h='<section class="bc-sec" id="bcBlocked"><h4>受阻任务'+(desk&&!LIVE?"":'<span class="bc-tag">'
+  +(LIVE?"真实状态事件":"未接通")+'</span>')+'</h4>';
+ h+=tasks.map(function(t){
+  var canSupply=LIVE&&t.waiting_on==="Hughes"&&t.task_id;
+  return '<div class="bc-item"><b>受阻</b>'
+   +(t.reason?"："+esc(t.reason):"")
+   +(t.waiting_on?'<small>等 '+esc(t.waiting_on)+'</small>':"")
+   +(canSupply?'<small><button class="bc-btn" data-bc="material" data-task-id="'
+     +esc(t.task_id)+'">材料已补齐，继续</button></small>'
+     :(LIVE&&t.waiting_on&&t.waiting_on!=="Hughes"
+       ?'<small>不是等补材料，补齐入口不适用</small>':""))
+   +'</div>'}).join("");
+ if(c&&c.materialMsg)h+='<div class="'+(c.materialError?"bc-err":"bc-note")+'">'
+  +esc(c.materialMsg)+'</div>';
+ return h+'</section>'}
+
+function consoleHTML(e,desk){if(!e)return "";var c=bcCache[e.id]||null;return actsHTML(e,c,desk)+waitingHTML(e,desk)+blockedHTML(e,c,desk)+computerHTML(e,c,desk)}
+function paintMascotConsole(e){const mobile=document.body.classList.contains("mobile");const target=document.getElementById(mobile?"phComp":"compPanel");const other=document.getElementById(mobile?"compPanel":"phComp");if(other)other.querySelectorAll("#bcWaiting,#bcBlocked").forEach(function(x){x.remove()});if(!target||!e)return;target.querySelectorAll("#bcWaiting,#bcBlocked").forEach(function(x){x.remove()});const html=waitingHTML(e,!mobile)+blockedHTML(e,bcCache[e.id]||null,!mobile);if(html)target.insertAdjacentHTML("beforeend",html)}
+document.addEventListener("click",function(ev){var b=ev.target.closest&&ev.target.closest('[data-bc="material"]');if(!b)return;var e4=emp(sel);if(!e4||!LIVE){toast("原型模式未接真实 Runtime，补材料入口未接通");return}b.disabled=true;JarvisAdapter.supplyMaterial(b.dataset.taskId,e4.id).then(function(r){var c=bcCache[e4.id]=bcCache[e4.id]||{};if(r&&r.status==="material_supplied"){c.materialError=false;c.materialMsg=r.message||"材料补齐了，任务可以继续。";toast(c.materialMsg)}else{c.materialError=true;c.materialMsg="补材料未生效："+((r&&r.message)||("后端回执 "+((r&&r.status)||"未知")))+"受阻状态以真实状态事件为准。";toast(c.materialMsg)}renderAll()},function(err){var c=bcCache[e4.id]=bcCache[e4.id]||{};c.materialError=true;c.materialMsg="补材料失败："+JarvisAdapter.errorText(err)+"（受阻未解除，可重试）";toast(c.materialMsg);renderAll()})});
+(function(){var _rc=window.renderComp;if(typeof _rc==="function")window.renderComp=function(e){_rc(e);paintMascotConsole(e)};var _rp=window.renderPhone;if(typeof _rp==="function")window.renderPhone=function(){var r=_rp.apply(this,arguments);paintMascotConsole(emp(sel));return r};var _rs=window.renderSettings;if(typeof _rs==="function")window.renderSettings=function(){var r=_rs.apply(this,arguments);if(LIVE){pairLoad(false);pairSyncStart()}return r}})();
+if(LIVE)liveStartAvatarSSE();
+</script>
 </body></html>

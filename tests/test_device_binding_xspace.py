@@ -13,6 +13,7 @@ pair* 段实跑逻辑（mock adapter），不连真实后端；真网关 live
 from __future__ import annotations
 
 import json
+import re
 import pathlib
 import subprocess
 
@@ -28,7 +29,16 @@ def test_xspace_hooks_and_single_seam():
                  "跨空间拒绝", "device_binding_space_mismatch",
                  "绑定本身不是在线信号"):
         assert hook in INDEX, hook
-    assert "/v1/" not in INDEX
+    # 单接缝零后端路径（清理版等强口径，同第一批 revoke 先例）：
+    # adapter 内嵌同一文件，先剥内嵌 adapter 段与注释再查页面代码；
+    # 唯一残留是推送 SW 脚本 URL，逐字枚举钉死，新增任何 /v1/ 即红。
+    _start = INDEX.index("/* adapter.js 内嵌")
+    _end = INDEX.index("</script>",
+                       INDEX.index("window.JarvisAdapter = {", _start))
+    _code = re.sub(r"/\*.*?\*/", "", INDEX[:_start] + INDEX[_end:],
+                   flags=re.S)
+    assert _code.count("/v1/") == 1
+    assert 'navigator.serviceWorker.register("/v1/push/sw.js"' in _code
     # 旧的当前空间先行拒绝已去掉（不再要求切空间再绑）
     assert "切到该员工所属空间再绑" not in INDEX
     assert "不在当前员工列表" not in INDEX
