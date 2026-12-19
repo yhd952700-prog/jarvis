@@ -621,3 +621,47 @@ def test_fe6_walkfix_enhancers_islandized():
     # set-wrap columns, ls-stage reduced-motion pair redundant with
     # the global rule); nine kept with measured diffs / a11y reasons.
     assert author.count("!important") <= 9
+
+
+def test_notify_search_host_seventh_batch():
+    """Batch 7B: notify + global-search hosts converge on the island
+    structured-snapshot/intent bridge as the single channel. The
+    search entry button is island-rendered (no action dispatch),
+    scrim/Esc live in the search island, notify/search containers
+    are static shell (host builds no DOM structure), and the
+    point-chat bar is DOM-API structured with its capture click
+    handler correctly unregistered via off() on close."""
+    modal = (ROOT / "frontend/src/workbench/modal-island.tsx").read_text(
+        encoding="utf-8")
+    notify = (ROOT / "frontend/src/workbench/notify-island.tsx").read_text(
+        encoding="utf-8")
+    entry = (ROOT / "frontend/src/workbench/entry.ts").read_text(
+        encoding="utf-8")
+    for term in ("mountGlobalSearchButton", "jc-search-btn",
+                 "jc-gs-scrim", "全局搜索"):
+        assert term in modal, term
+    assert "mountGlobalSearchButton" in entry
+    for src in (modal, notify):
+        for term in ("dangerouslySetInnerHTML", "<style", "data-act",
+                     "fetch(", "new EventSource"):
+            assert term not in src, term
+    author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
+        HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
+    for term in ('data-act="jcGlobalSearch"',
+                 'bar.innerHTML', 'bar.style.cssText="position:fixed',
+                 'removeEventListener("click",pick,true)',
+                 'p.className="jc-npanel"',
+                 'd.className="jc-gs"',
+                 'ev.key==="Escape"&&open'):
+        assert term not in author, term
+    for term in ('id="jcSearchBtn"', 'id="jcNPanel"', 'id="jcGs"',
+                 "mountGlobalSearchButton", "mountGlobalSearch",
+                 "mountNotifyIsland", "jcNotifyToast",
+                 "off=JarvisClean.onClick(pick,true)",
+                 ".point-bar{", ".jc-gs-scrim{"):
+        assert term in author, term
+    # Counts only fall against the batch-7 baseline (28/30/36/9).
+    assert author.count("innerHTML") <= 27
+    assert author.count("data-act") <= 29
+    assert author.count("addEventListener") <= 35
+    assert author.count("!important") <= 9
