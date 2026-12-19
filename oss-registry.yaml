@@ -111,7 +111,7 @@ components:
     category: observability
     used: "yes"
     risk: low
-    action: 结构化日志，保持
+    action: 结构化日志唯一权威，保持；2026-12-19 全球扩展第三批分片 C 真接 src/reliability/structured_log.py（删手写 _JsonFormatter），随包版本 26.1.0，SPDX MIT OR Apache-2.0
   - name: prometheus-client
     import_name: prometheus_client
     license: Apache-2.0
@@ -1850,7 +1850,7 @@ components:
     category: runtime-transitive
     used: "no"
     risk: low
-    action: 保持；0.4.6 随包版本 4.2.0，传递依赖。
+    action: 直接声明已删（2026-12-19 全球扩展第三批分片 C：零 import、与 structlog 双结构化日志权威）；requirements 锁 pin 4.2.0 待下次 uv compile 再生移除，SBOM 随之同步。
 
   - name: pytz
     import_name: pytz
