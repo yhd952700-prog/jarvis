@@ -25,7 +25,7 @@ def test_workbench_sources_exist():
                  "session-island.tsx", "notify-island.tsx", "mobile-island.tsx",
                  "settings-island.tsx", "org-stage-island.tsx",
                  "cards-island.tsx", "modal-island.tsx", "menus-island.tsx",
-                 "live-updates.ts", "markdown-stream-blocks.ts",
+                 "composer-island.tsx", "live-updates.ts", "markdown-stream-blocks.ts",
                  "transcript-follow.ts", "entry.ts"):
         assert (ROOT / "frontend/src/workbench" / name).is_file(), name
     assert (ROOT / "docs/frontend-five-comparison-20261219.md").is_file()
@@ -47,8 +47,7 @@ def test_no_patch_overlap_in_replaced_modules():
                      "notify-island.tsx", "mobile-island.tsx",
                      "settings-island.tsx", "org-stage-island.tsx",
                      "cards-island.tsx", "modal-island.tsx",
-                     "menus-island.tsx", "live-updates.ts", "entry.ts")
-                     "cards-island.tsx", "modal-island.tsx", "composer-island.tsx",
+                     "menus-island.tsx", "composer-island.tsx",
                      "live-updates.ts", "entry.ts")
     )
     # Structured snapshots only: no HTML-string channel, no local style block.
