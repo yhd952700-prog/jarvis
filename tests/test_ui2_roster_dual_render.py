@@ -30,15 +30,13 @@ def _render_all_body() -> str:
 def test_render_all_renders_only_active_roster_and_clears_other():
     body = _render_all_body()
     # 只渲当前端:同一 _rh 写当前端名单,不得双写
-    assert '$(_m?"#phList":"#roster").innerHTML=_rh' in body
-    assert '$("#phList").innerHTML=_rh' not in body
-    assert '$("#roster").innerHTML=_rh' not in body
+    assert 'renderRosterIsland(_m?"phList":"roster")' in body
     # 另一端清空,切端后不留旧份同驻(重复 id)
     assert '_o=$(_m?"#roster":"#phList")' in body
     assert 'if(_o&&_o.innerHTML)_o.innerHTML=""' in body
     # 名单渲染在模式分支之前,两端共用同一 rosterHTML 同源
-    assert body.count("rosterHTML()") == 1
-    assert body.index("_rh=rosterHTML()") < body.index("_sec(renderPhone)")
+    assert "rosterHTML" not in body
+    assert body.index("renderRosterIsland") < body.index("_sec(renderPhone)")
     # 副标题现行形态:计数行删除,列表本身可见;sideSub 不得回退
     assert "phSub" not in body
     assert "roster-count" not in INDEX.read_text(encoding="utf-8")

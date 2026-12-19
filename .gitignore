@@ -218,3 +218,5 @@ console-src/node_modules/
 # Prometheus scrape token files (contents = JARVIS_METRICS_TOKEN)
 .metrics_token
 infra/observability/.metrics_token
+
+frontend/dist-islands/
