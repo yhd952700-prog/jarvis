@@ -9,13 +9,15 @@
         config/                ← 配置模板（已剔除任何凭据与密钥）
         console/               ← 驾驶舱构建产物（前端 build 输出）
         ui2-workbench/         ← JARVIS 2.0 工作台（网关同源挂 /ui2）
+        sidecar/               ← 双引擎 Node sidecar（零 npm 依赖，入口 src/server.ts）
+        runtime-node/          ← 钉版 Node 24.24.0 运行时（node.exe + 官方 LICENSE）
         scripts/               ← 启动器 / 首次运行向导 / 身份注册
         runtime/               ← 离线 Python 运行时（含全部第三方依赖）
         capability-registry.yaml
         Jarvis.bat             ← 快捷方式目标
         START-HERE.txt         ← 首次使用说明（中文）
         assets/jarvis.ico      ← 安装器/快捷方式图标（由前端图标自动转换）
-        install-manifest.json  ← 11 项必备文件 SHA256（随包安装，装后自检凭它比对）
+        install-manifest.json  ← 13 项必备文件 SHA256（随包安装，装后自检凭它比对）
       manifest.json            ← 本次构建的内容清单（不随安装复制）
 
 设计约束
@@ -57,6 +59,15 @@ CANONICAL_CONSOLE_DIST = REPO_ROOT / "console"
 UI2_WORKBENCH_DIR = REPO_ROOT / "ui2-workbench"
 APP_ICON_ICO = REPO_ROOT / "packaging" / "assets" / "jarvis-app.ico"
 LICENSES_DIR = REPO_ROOT / "packaging" / "licenses"
+#: 双引擎 sidecar 源目录 + 钉版清单 + SBOM 登记（随包复制，见 copy_sidecar）。
+SIDECAR_DIR = REPO_ROOT / "sidecar"
+DUAL_ENGINE_MANIFEST = REPO_ROOT / "packaging" / "dual-engine-manifest.json"
+DUAL_ENGINE_SBOM_REGISTRATION = (
+    REPO_ROOT / "compliance" / "DUAL-ENGINE-SBOM.json"
+)
+#: 构建时暂存的官方 Node 发行目录（node.exe + LICENSE，不入库）；
+#: 可用环境变量 JARVIS_NODE_RUNTIME_DIR 覆盖。CI 用 setup-node 钉版暂存。
+NODE_RUNTIME_STAGING_DIR = REPO_ROOT / "packaging" / "node-runtime"
 
 #: 上游 wheel **未随包**许可证文本的发行包：构建时把上游 LICENSE 原文补进
 #: ``*.dist-info/licenses/``。key 为 METADATA ``Name`` 的小写形式，
@@ -129,7 +140,7 @@ SOURCE_DIRS: Tuple[str, ...] = ("src",)
 
 #: 安装器装后自检的必备文件（与 src/desktop/diagnostics.py 的
 #: _INSTALL_REQUIRED_ENTRIES 逐项一致；改动须同步四处，见
-#: tests/test_installer_required_files.py）。打包时对这 11 项逐项算 SHA256
+#: tests/test_installer_required_files.py）。打包时对这 13 项逐项算 SHA256
 #: 写进随包的 install-manifest.json（app 根，随安装复制）。
 _INSTALL_REQUIRED_PATHS: tuple[str, ...] = (
     "src/__init__.py",
@@ -143,6 +154,9 @@ _INSTALL_REQUIRED_PATHS: tuple[str, ...] = (
     "console/index.html",
     "ui2-workbench/index.html",
     "START-HERE.txt",
+    # 双引擎随包必备：sidecar 入口 + 钉版 Node 运行时（四处同步）。
+    "sidecar/src/server.ts",
+    "runtime-node/node.exe",
 )
 
 #: ``config/`` 里绝不进包的东西：凭据、身份登记表、私钥、容器环境变量。
@@ -926,6 +940,126 @@ def copy_ui2_workbench(app_dir: Path) -> int:
         UI2_WORKBENCH_DIR, app_dir / "ui2-workbench",
         extra_ignore=("build-single-file.py", "single-file.html"),
     )
+
+def copy_sidecar(
+    app_dir: Path,
+    *,
+    require_node_runtime: bool = True,
+    node_runtime_dir: Path | None = None,
+) -> Dict[str, Any]:
+    """把双引擎 sidecar + 钉版 Node 运行时复制进安装树（入包登记）。
+
+    真相源是 ``packaging/dual-engine-manifest.json``（钉版清单）+
+    ``compliance/DUAL-ENGINE-SBOM.json``（bundled 登记）：构建时先用
+    ``src.dual_engine.manifest`` 校验清单，再与 ``sidecar/package.json``
+    的 version/engines/零依赖逐项对账，任一漂移即中止出包——绝不静默
+    出一个 sidecar 缺失、Node 版本不对或带未登记 npm 依赖的包。
+
+    Node 运行时本体不入库：构建时由 ``JARVIS_NODE_RUNTIME_DIR`` 或
+    ``packaging/node-runtime/`` 提供官方发行目录（node.exe + LICENSE）。
+    Windows payload（``require_node_runtime=True``）缺失即中止；且暂存
+    可执行文件能在本机运行时，``--version`` 必须恰为钉版。Linux 探测树
+    传 ``require_node_runtime=False``：只复制 sidecar 源码，Node 运行时
+    如实记为 Windows-only 跳过，不伪造。
+    """
+    from src.dual_engine.manifest import (  # noqa: PLC0415
+        assert_valid_manifest,
+        compatibility_warnings,
+    )
+
+    manifest = assert_valid_manifest(DUAL_ENGINE_MANIFEST)
+    warnings = compatibility_warnings(manifest)
+    if warnings:
+        raise SystemExit(
+            "双引擎清单兼容警告未清零，拒绝出包：" + "; ".join(warnings))
+    if manifest.get("bundling", {}).get("status") != "bundled":
+        raise SystemExit("双引擎清单 bundling.status 不是 bundled，拒绝出包。")
+    registration = json.loads(
+        DUAL_ENGINE_SBOM_REGISTRATION.read_text(encoding="utf-8"))
+    if registration.get("status") != "bundled":
+        raise SystemExit(
+            "compliance/DUAL-ENGINE-SBOM.json status 不是 bundled，拒绝出包。")
+
+    package = json.loads(
+        (SIDECAR_DIR / "package.json").read_text(encoding="utf-8"))
+    if package.get("version") != manifest["sidecar"]["version"]:
+        raise SystemExit(
+            f"sidecar 版本漂移：package.json {package.get('version')} != "
+            f"manifest {manifest['sidecar']['version']}，拒绝出包。")
+    if package.get("dependencies"):
+        raise SystemExit(
+            "sidecar 出现 npm dependencies，未逐件登记 SBOM 前拒绝出包："
+            f"{sorted(package['dependencies'])}")
+    engines = str((package.get("engines") or {}).get("node") or "")
+    if manifest["node"]["version"].rsplit(".", 1)[0] not in engines:
+        raise SystemExit(
+            f"sidecar engines.node {engines!r} 未覆盖钉版 "
+            f"{manifest['node']['version']}，拒绝出包。")
+    entry = SIDECAR_DIR / "src" / "server.ts"
+    if not entry.is_file() or manifest["sidecar"]["entry"] != "sidecar/src/server.ts":
+        raise SystemExit(f"sidecar 入口缺失或清单入口漂移：{entry}，拒绝出包。")
+
+    sidecar_count = _copy_tree(
+        SIDECAR_DIR, app_dir / "sidecar",
+        extra_ignore=("*.test.ts", "node_modules"),
+    )
+    for source, rel in (
+        (DUAL_ENGINE_MANIFEST, "packaging/dual-engine-manifest.json"),
+        (DUAL_ENGINE_SBOM_REGISTRATION, "compliance/DUAL-ENGINE-SBOM.json"),
+    ):
+        target = app_dir / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, target)
+
+    info: Dict[str, Any] = {
+        "status": "bundled",
+        "sidecar_files": sidecar_count,
+        "sidecar_version": manifest["sidecar"]["version"],
+        "node_pinned": manifest["node"]["version"],
+        "node_runtime": "skipped-windows-only",
+        "formal_package_built": False,
+    }
+    staging = (
+        Path(node_runtime_dir).expanduser()
+        if node_runtime_dir is not None
+        else Path(os.environ.get("JARVIS_NODE_RUNTIME_DIR")
+                  or NODE_RUNTIME_STAGING_DIR)
+    )
+    executable = next(
+        (staging / name for name in ("node.exe", "node")
+         if (staging / name).is_file()),
+        None,
+    )
+    license_file = staging / "LICENSE"
+    if executable is None or not license_file.is_file():
+        if require_node_runtime:
+            raise SystemExit(
+                f"钉版 Node {manifest['node']['version']} 运行时未暂存："
+                f"{staging} 下须有 node.exe + LICENSE（官方 win-x64 发行目录，"
+                "或设 JARVIS_NODE_RUNTIME_DIR 指向它），拒绝出无 Node 的包。")
+        return info
+    # 能在本机跑就必须恰为钉版；跨平台暂存（如 Linux 上备 win exe）
+    # 无法执行校验时如实记录，不冒充已校验。
+    runnable = (executable.suffix == ".exe") == (sys.platform == "win32")
+    if runnable:
+        proc = subprocess.run(
+            [str(executable), "--version"],
+            capture_output=True, text=True, timeout=30)
+        found = (proc.stdout or "").strip()
+        if found != f"v{manifest['node']['version']}":
+            raise SystemExit(
+                f"暂存 Node 版本 {found!r} != 钉版 "
+                f"v{manifest['node']['version']}，拒绝出包。")
+        info["node_runtime"] = "bundled-version-verified"
+    else:
+        info["node_runtime"] = "bundled-cross-platform-unverified"
+    runtime_dir = app_dir / "runtime-node"
+    runtime_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(executable, runtime_dir / executable.name)
+    shutil.copy2(license_file, runtime_dir / "LICENSE")
+    info["node_runtime_files"] = 2
+    return info
+
 
 def _reset_out(out_dir: Path) -> None:
     resolved = out_dir.resolve()
@@ -1728,6 +1862,10 @@ def build(out_dir: Path, version: str, prune: bool = True,
     )
     ui2_count = copy_ui2_workbench(app_dir)
     print(f"      ui2-workbench -> {ui2_count} 个文件（/ui2 同源挂载）")
+    sidecar_info = copy_sidecar(app_dir)
+    print(f"      sidecar  -> {sidecar_info['sidecar_files']} 个文件"
+          f"（v{sidecar_info['sidecar_version']}）+ runtime-node "
+          f"Node {sidecar_info['node_pinned']}（{sidecar_info['node_runtime']}）")
     # 构建身份随包注入：安装树无 .git，关于页/健康端点/启动日志靠它核版。
     build_info_stamp = build_info_mod.stamp(
         REPO_ROOT,
@@ -1768,7 +1906,7 @@ def build(out_dir: Path, version: str, prune: bool = True,
     sbom_bytes = _write_installed_sbom(app_dir)
     license_count = _copy_product_license(app_dir)
     icon_ok = _write_ico(APP_ICON_ICO, app_dir / "assets" / "jarvis.ico")
-    # 随包哈希清单：对 11 项必备文件逐项算 SHA256 写进安装树根（随包安装，
+    # 随包哈希清单：对 13 项必备文件逐项算 SHA256 写进安装树根（随包安装，
     # 装后自检与运行期诊断凭它比对；任一缺失即打包失败，不出坏包）。
     try:
         install_manifest = write_install_manifest(
@@ -1830,6 +1968,7 @@ def build(out_dir: Path, version: str, prune: bool = True,
         rel: (app_dir / rel).is_file()
         for rel in ("Jarvis.bat", "START-HERE.txt", "assets/jarvis.ico",
                     "ui2-workbench/index.html",
+                    "sidecar/src/server.ts", "runtime-node/node.exe",
                     BUILD_INFO_NAME)
     }
 
@@ -1857,6 +1996,7 @@ def build(out_dir: Path, version: str, prune: bool = True,
         "contains_secrets": False,
         "desktop_entry": "scripts/jarvis_desktop.py",
         "ui2_workbench_files": ui2_count,
+        "dual_engine": sidecar_info,
         "desktop_runtime": "runtime/pythonw.exe",
         "dev_path_hits": dev_hits,
         "prune": {

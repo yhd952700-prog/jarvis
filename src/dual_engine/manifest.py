@@ -3,9 +3,11 @@
 清单本体在 ``packaging/dual-engine-manifest.json``（安装清单，只加清单
 不改安装器逻辑）；本模块是其唯一校验器。规则：
 - 三引擎版本必须精确钉死（x.y.z），范围/浮动（^ ~ >= * latest）拒绝。
-- Python 须落在 pyproject ``>=3.12,<3.13``；Node 须 >=24.16,<25
-  （四家 TS 核心下限取严：OpenClaw >=24.16<25、Paperclip >=24.11；
-  Rakazo ^24.24 单列兼容警告，见 compatibility_warnings）。
+- Python 须落在 pyproject ``>=3.12,<3.13``；随包 Node 钉版须
+  >=24.24.0,<25（四家 TS 核心下限取严：Rakazo ^24.24、
+  OpenClaw >=24.16<25、Paperclip >=24.11）。开发机现版可低于钉版
+  （本机 v24.22.1 差距登记在 manifest node.local_gap），但清单
+  钉版目标不许低于 24.24.0，payload 构建校验实装恰为钉版。
 - 升级顺序固定：停 sidecar → 升 Python → 升 sidecar → 健康门；
   健康门失败必须回滚到上一清单版本，顺序/回滚/健康门缺一拒绝。
 - 权威声明必须与 gate.AUTHORITY_DECLARATION 一致（Python 账本唯一
@@ -55,8 +57,9 @@ def validate_manifest(manifest: Any) -> list[str]:
     nv = _version_tuple(node.get("version"))
     if nv is None:
         errors.append("node.version must be pinned x.y.z")
-    elif not ((24, 16, 0) <= nv < (25, 0, 0)):
-        errors.append("node.version must satisfy >=24.16,<25")
+    elif not ((24, 24, 0) <= nv < (25, 0, 0)):
+        errors.append("node.version must satisfy >=24.24.0,<25 "
+                      "(Rakazo ^24.24 floor)")
     if not str(node.get("license") or "").strip():
         errors.append("node.license is required (SBOM registration)")
 
@@ -102,7 +105,10 @@ def validate_manifest(manifest: Any) -> list[str]:
 
 
 def compatibility_warnings(manifest: Mapping[str, Any]) -> list[str]:
-    """不阻断清单、但启用对应上游核心前必须处理的兼容警告。"""
+    """兼容警告：钉版已满足 Rakazo ^24.24 时为空。
+
+    validate_manifest 已把 <24.24 的钉版判为错误；本函数保留给
+    旧清单/开发机现版的诊断口径，不再是放行通道。"""
     warnings: list[str] = []
     nv = _version_tuple((manifest.get("node") or {}).get("version"))
     if nv is not None and nv < (24, 24, 0):
