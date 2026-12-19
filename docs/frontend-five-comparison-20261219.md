@@ -309,3 +309,53 @@ sidecar 是运行时引擎，不另建前端状态/第二通知通道/第二渲�
 exportChat/loadHistoryBySession/renameChatSession/deleteChatSession、
 listNotifications/ack/ack-all/delete）。sidecar 若承载会话/通知运行时，
 须在 adapter 之后供数，前端契约不变。
+
+## 第四批片A（设置五组 + pages35 四组 + legacy 认领 + 设备配对 island，基线 8ddaf0ed）
+
+| 模块 | 处置 | 来源（commit/许可证） | 理由/后端契约 |
+|---|---|---|---|
+| 设置五组内页（通用/Bot/权限/保险库/用量） | 完整替换（第四批片A） | Rakazo bot-settings-sections 1cf4ae33 Apache-2.0；OpenMausBot SettingsPage a6a2b8b4 Apache-2.0（enterprise/ 未碰）；Paperclip settings/access 76e93e69 MIT；Hermes profiles/settings f475d8c5 MIT；OpenClaw config 66c4daa2 MIT（形态） | settings-island 唯一渲染面：五组导航/外观/通知输入/指点/系统 ops/插件/推送/Bot 提醒例程/权限/保险库行全结构化快照+bridge 意图；用量与审批档位仍各自 island 挂槽（setUsageIsland/apprTierIsland），用量只在设置；旧 body/html/tag/line、opsRender innerHTML、data-ops 分发、document toggle 监听整删；renderInto 改 flushSync 同步提交防嵌套 island 挂载竞态 |
+| pages35 只读卡 a–d（例行治理/能力记忆/连接操作台/保险库时区） | 完整替换（第四批片A） | Paperclip settings surfaces 76e93e69 MIT；Hermes capabilities/settings f475d8c5 MIT | p35Snapshot/p35Action 结构化，p35CardHTML/p35b/c/dCardHTML 四函数整删，验证任务号/全局搜索词走 bridge 值不再 DOM 查询；adapter 单接缝不变，原型明示未连接。注：四卡此前在清理版未挂载（定义在、设置页无入口），本批以折叠组接通通用组 |
+| global_legacy 未归属记忆认领 | 完整替换（第四批片A） | Paperclip access/claim 形态 76e93e69 MIT；OpenClaw memory 66c4daa2 MIT（形态） | legacyClaimSnapshot/legacyAction，旧 HTML 函数整删，真接 listGlobalLegacy/claimGlobalLegacy；30 天逾期默认不可见、数据保留绝不删、认领恢复可见。注：此前函数未导出、设置页 typeof 守卫恒假而永不渲染，本批显式导出接通 |
+| 手机与设备配对（配对码/绑定/同步核对） | 完整替换（第四批片A） | Rakazo device/pairing 形态 1cf4ae33 Apache-2.0；OpenMausBot bot-panel a6a2b8b4 Apache-2.0 | pairSnapshot/pairAction，pairCardHTML/pairBindHTML/pairSyncRowHTML 整删；真接 listPairedDevices/createPairingCode/绑定解绑/crossDeviceVersion 既有契约，绑定按不可变 Agent ID、unknown 不冒充在线；此前卡未挂载，本批折叠组接通 |
+| 推送行 / 提醒例程行 / 插件状态 / ops 行 | 完整替换（第四批片A，随设置内页） | Paperclip notifications/access 76e93e69 MIT；Hermes routines f475d8c5 MIT | pushSnapshot/reminderSnapshot/pluginSnapshot/opsSnapshot 结构化，旧 HTML 函数整删；表单值走 bridge 不再 getElementById 读取 |
+
+口径同上（作者源剔除注入 bundle，基线 8ddaf0ed）。
+
+| 指标 | 基线 | 本批 | 说明 |
+|---|---|---|---|
+| 作者源字节 | 925,552 | 904,376 | -21,176；bundle 252,773→290,561（+settings-island），全文 1,194,937，双入口 md5 c3551e21 相等 |
+| innerHTML（作者源） | 72 | 69 | -3（opsRender/设置双端清空/point-bar 保留等余项为未替换面） |
+| data-act（作者源） | 114 | 80 | -34（设置/p35/pair/rr/push/plugin 全改 bridge 意图） |
+| addEventListener（作者源） | 53 | 52 | -1（document toggle 监听删，折叠走 island onToggle 意图） |
+| onclick 属性 | 18 | 15 | -3（legacy/pair 内联处理删） |
+| data-ops / jc-ops | ≥1 / ≥1 | 0 / 0 | ops 改结构化快照+onOps 意图 |
+| p35*CardHTML（a–d）/ legacy / pair*HTML | 4 / 1 / 3 | 0 / 0 / 0 | HTML 字符串函数整删 |
+| style 块 / !important | 1 / 44 | 1 / 44 | 未新增；44 条治理实测承重保留，不盲删 |
+| islands dangerouslySetInnerHTML / 组件内 style | 0 / 0 | 0 / 0 | settings-island 同守结构化快照 |
+| frontend/src/workbench 文件 | 19 | 20 | +settings-island.tsx |
+
+唯一权威：设置五组/pages35 a–d/legacy 认领/配对/ops/插件/推送/提醒
+例程渲染 = settings-island；业务状态 = adapter/store + 各宿主模块
+状态（p35State/legacyState/pairState/opsSt/pluginSt/pushState/rrState
+只出结构化快照）；事件 = live-updates 单订阅（本批未新增通道）；
+用量/审批档位 island 不变、只挂槽。外观保最新形态：菜单工作/组织
+架构/连接模型/设置、用量只在设置、左栏一行、吉祥物家族、无系统
+Bot；五组导航与组内顺序不变，p35/legacy/pair 以折叠组接通（此前
+未挂载，属接通既有面非新增导航）。
+
+双引擎契约点（sidecar 接入只对接既有单通道，不新增前端通道）：
+① 渲染唯一权威 React islands（settings-island 结构化快照+bridge
+意图）；② 业务状态唯一 adapter/store + 宿主快照；③ 事件唯一
+live-updates 订阅；④ 数据唯一 adapter REST（listGlobalLegacy/
+claimGlobalLegacy、listPairedDevices/createPairingCode/绑定、
+crossDeviceVersion、ops*/startupPlugins、push 订阅、routines/
+reminders、pages35 各只读端点）。sidecar 若承载设置/配对/认领
+运行时，须在 adapter 之后供数，前端契约不变。Space 后加：既有
+Space 门（认领目标空间、绑定空间校验、提醒例程 space_id）保留
+不回退，未扩 Space 工作。
+
+保留项：p35e/p35f 可操作卡（写动作面，另批 island 化，本批未动）；
+fileCardHTML/advCardsHTML 文件区卡（另批）；ownQuickHTML 保险库
+快捷面（保险库页范围）；innerHTML 69/data-act 80/监听 52 为其余
+未替换面，按剩余顺序逐批下降。

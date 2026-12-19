@@ -23,7 +23,7 @@ def test_workbench_sources_exist():
                  "terminal-island.tsx", "files-island.tsx",
                  "skills-island.tsx", "apps-island.tsx",
                  "session-island.tsx", "notify-island.tsx", "mobile-island.tsx",
-                 "live-updates.ts", "markdown-stream-blocks.ts",
+                 "settings-island.tsx", "live-updates.ts", "markdown-stream-blocks.ts",
                  "transcript-follow.ts", "entry.ts"):
         assert (ROOT / "frontend/src/workbench" / name).is_file(), name
     assert (ROOT / "docs/frontend-five-comparison-20261219.md").is_file()
@@ -80,6 +80,7 @@ def test_no_patch_overlap_in_replaced_modules():
         "workbench/profile-island.tsx",
         "workbench/room-island.tsx",
         "workbench/session-island.tsx",
+        "workbench/settings-island.tsx",
         "workbench/skills-island.tsx",
         "workbench/task-island.tsx",
         "workbench/terminal-island.tsx",
@@ -292,3 +293,53 @@ def test_sessions_notify_mobile_islands_third_batch():
                  "连接模型", "设置"):
         assert term in mobile, term
     assert "phHead" in HTML and "phFoot" in HTML and "phMenu" in HTML
+
+
+def test_settings_pages_island_fourth_batch():
+    """片A: settings five groups + pages35 a-d + legacy claim + pairing
+    are one structured island; old HTML-string renderers, data-act /
+    data-ops dispatch and the document toggle listener are deleted.
+    State stays adapter/store + host module snapshots, events stay on
+    the single live-updates subscription, no new sidecar channel."""
+    src = (ROOT / "frontend/src/workbench/settings-island.tsx").read_text(encoding="utf-8")
+    # Five-upstream attribution + licences, enterprise/ never used.
+    for term in ("Rakazo", "1cf4ae33", "OpenMausBot", "a6a2b8b4",
+                 "Paperclip", "76e93e69", "Hermes", "f475d8c5",
+                 "OpenClaw", "66c4daa2", "Apache-2.0", "MIT"):
+        assert term in src, term
+    assert "dangerouslySetInnerHTML" not in src and "<style" not in src
+    assert "localStorage" not in src and "console." not in src
+    assert "new EventSource" not in src and "fetch(" not in src
+    # Morphology: five groups, usage only in settings, approval slot.
+    for term in ("通用", "Bot", "权限", "保险库", "用量",
+                 "setUsageIsland", "apprTierIsland"):
+        assert term in src, term
+    # Old HTML-string surfaces / dispatch gone from author source.
+    author = HTML.split("__JARVIS_ISLANDS_START__", 1)[0] + \
+        HTML.split("__JARVIS_ISLANDS_END__", 1)[1]
+    for term in ("function p35CardHTML", "function p35bCardHTML",
+                 "function p35cCardHTML", "function p35dCardHTML",
+                 "function legacyClaimHTML", "function pairCardHTML",
+                 "function pairBindHTML", "function pairSyncRowHTML",
+                 "function pushRowHTML", "function reminderRoutineHTML",
+                 "function pluginStatusCardHTML", "function body(go)",
+                 "data-ops", "jc-ops",
+                 'data-act="setGroup"', 'data-act="p35Load"',
+                 'data-act="p35bLoad"', 'data-act="p35cLoad"',
+                 'data-act="p35dLoad"', 'data-act="pairGen"',
+                 'data-act="pairClaim"', 'data-act="pairRevoke"',
+                 'data-act="pairBind"', 'data-act="pairUnbind"',
+                 'data-act="pairSyncCheck"', 'data-act="rrDelete"',
+                 'data-act="pluginRetry"'):
+        assert term not in author, term
+    # Structured snapshot/bridge wiring through existing single channels.
+    for term in ("mountSettingsIsland", "settingsSnapshot", "settingsBridge",
+                 "p35Snapshot", "p35Action", "legacyClaimSnapshot",
+                 "legacyAction", "claimGlobalLegacy", "listGlobalLegacy",
+                 "pairSnapshot", "pairAction", "listPairedDevices",
+                 "createPairingCode", "crossDeviceVersion",
+                 "pushSnapshot", "reminderSnapshot", "opsSnapshot"):
+        assert term in author, term
+    # Honest states: prototype/unconnected never fabricates data.
+    assert "原型模式未连接后端" in src
+    assert "绝不自动删除" in src

@@ -380,17 +380,17 @@ def test_pairing_management_ui_wired(desktop):
     # 一次）、可撤销设备逐台撤销行。仍经 /ui2/ 真服务页断言。
     r = desktop.get("/ui2/")
     assert r.status_code == 200
-    for hook in ('row("设备",', "暂无已配对设备",
-                 'data-ops="pair">生成配对码</button>',
+    for hook in ('"设备"', "暂无已配对设备",
+                 '"生成配对码"', "opsSnapshot",
                  "A.opsPairCode()", "配对码已生成，只显示这一次",
                  'keep(A.opsDevices(),"devices")',
                  "devs.filter(function(d){return d.can_revoke})"):
         assert hook in r.text, hook
     # 设备名不进 onclick 字符串（名字含反斜杠/引号时防破串注入）：
-    # 现行走 data-ops 委托、只传经 opsEsc 转义的 device_id，
+    # 第四批片A：设备名/ID 进结构化快照，React 文本渲染
     # 设备名只作转义后的文本渲染
-    assert 'data-opsid="\'+opsEsc(d.device_id)+\'"' in r.text
-    assert "opsEsc(d.name||d.device_id)" in r.text
+    assert "revokes:devs.filter" in r.text  # 第四批片A结构化快照
+    assert "d.name||d.device_id" in r.text
     assert "pairRevoke('${id}')" not in r.text
 
 

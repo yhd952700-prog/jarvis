@@ -44,12 +44,12 @@ def test_index_zero_direct_api_paths():
 
 
 def test_plugin_card_folded_in_settings_general():
-    # 设置·通用 body 内挂卡（桌面/手机共用 settingsHTML）
-    assert "${pluginStatusCardHTML()}" in INDEX
-    assert "function pluginStatusCardHTML()" in INDEX
+    # 第四批片A：settings-island 折叠卡 + pluginSnapshot 结构化快照
+    assert "function pluginSnapshot()" in INDEX
+    assert "mountSettingsIsland" in INDEX
     # 默认折叠的二级面，不新增常驻 clutter
-    assert '<details class="adv-group"' in INDEX
-    assert 'ontoggle="pluginToggle(this.open)"' in INDEX
+    assert "adv-group" in INDEX
+    assert "onPlugin" in INDEX
     assert "插件启动状态" in INDEX
 
 
@@ -61,9 +61,9 @@ def test_plugin_card_shows_counts_and_failures():
     for status in ("idle", "disabled", "pending", "running", "done",
                    "failed", "unknown"):
         assert status + ":" in INDEX
-    # 失败插件名与原因经 esc 输出，不裸插 HTML
-    assert "esc(f.pluginId" in INDEX
-    assert "esc(f.error" in INDEX
+    # 失败插件名与原因进结构化快照，React 文本渲染不裸插 HTML
+    assert "f.pluginId" in INDEX
+    assert "f.error" in INDEX
 
 
 def test_plugin_card_honest_when_not_connected_or_failed():
