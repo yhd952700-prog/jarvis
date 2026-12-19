@@ -238,6 +238,7 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "budget.policy": _op_method(1),
     "account.email": _op_method(1),
     "member.policy": _op_method(1),
+    "message.pages": _op_method(1),
     "computer.lifecycle": _op_method(0),
     "approval.face": _op_method(0),
     "system.idle_sweep": {

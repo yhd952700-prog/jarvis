@@ -94,6 +94,13 @@ class SidecarConfig:
     restart_window_s: float = 60.0
     backoff_base_s: float = 0.5
     backoff_max_s: float = 30.0
+    #: Watchdog health probe (monitor thread): a wedged-but-alive
+    #: child (event loop hung, SIGSTOP) never trips the exit path,
+    #: so liveness is probed for real; consecutive failures kill
+    #: the child into the one bounded crash-recovery path.
+    health_probe_interval_s: float = 5.0
+    health_probe_timeout_s: float = 2.0
+    health_probe_max_failures: int = 3
 
     def __post_init__(self) -> None:
         for name in (
@@ -103,11 +110,15 @@ class SidecarConfig:
             "restart_window_s",
             "backoff_base_s",
             "backoff_max_s",
+            "health_probe_interval_s",
+            "health_probe_timeout_s",
         ):
             if getattr(self, name) <= 0:
                 raise ValueError(f"{name} must be positive")
         if self.max_restarts < 0:
             raise ValueError("max_restarts must be >= 0")
+        if self.health_probe_max_failures < 1:
+            raise ValueError("health_probe_max_failures must be >= 1")
         if self.backoff_max_s < self.backoff_base_s:
             raise ValueError("backoff_max_s must be >= backoff_base_s")
 
@@ -183,6 +194,13 @@ class SidecarSupervisor:
         self._last_error: str | None = None
         self._ever_started = False
         self.cold_start_ms: float | None = None
+        # Lifecycle generation fence: every start/stop invalidates
+        # the previous monitor. A slow crash-respawn that outlives a
+        # manual restart must never install its child over the
+        # restart's child (orphaning it) — stop_event alone cannot
+        # fence this, the next start clears it.
+        self._generation = 0
+        self._health_probe_failures = 0
 
     # -- introspection ----------------------------------------------------
 
@@ -264,7 +282,13 @@ class SidecarSupervisor:
                     or self._state is SupervisorState.FAILED
                     or (self._ever_started
                         and self._state is SupervisorState.STOPPED)),
-                "pid": self._child.proc.pid if self._child else None,
+                # Only a live child's pid: a dead child's pid in
+                # FAILED/RESTARTING would dress a corpse up as the
+                # running sidecar.
+                "pid": (self._child.proc.pid
+                        if self._child is not None
+                        and self._child.proc.poll() is None else None),
+                "health_probe_failures": self._health_probe_failures,
                 "node_version": self._node_version,
                 "restarts_in_window": in_window,
                 "max_restarts": self._config.max_restarts,
@@ -323,11 +347,13 @@ class SidecarSupervisor:
                 time.sleep(0.05)
                 continue
             if state is SupervisorState.FAILED:
+                with self._lock:
+                    reason = self._last_error
                 raise SidecarError(
                     ErrorCode.SIDECAR_UNAVAILABLE,
-                    "sidecar_failed: restart budget exhausted "
-                    f"({self._config.max_restarts} restarts per "
-                    f"{self._config.restart_window_s:g}s); "
+                    # The true cause (first-start failure vs budget
+                    # exhaustion), never a canned budget claim.
+                    f"sidecar_failed: {reason or 'unknown failure'}; "
                     "manual restart required",
                     retryable=True,
                 )
@@ -378,6 +404,22 @@ class SidecarSupervisor:
                                SupervisorState.STARTING,
                                SupervisorState.RESTARTING):
                 return
+            if self._state is SupervisorState.FAILED:
+                # FAILED recovers only via explicit restart()
+                # (which stops first): a plain start — e.g. a
+                # parallel ensure caller that checked STOPPED
+                # before the first start failed — must not silently
+                # retry and clear the restart budget.
+                raise SidecarError(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    f"sidecar_failed: "
+                    f"{self._last_error or 'unknown failure'}; "
+                    "manual restart required",
+                    retryable=True,
+                )
+            self._generation += 1
+            generation = self._generation
+            self._health_probe_failures = 0
             self._stop_event.clear()
             self._restart_times.clear()
         self._set_state(SupervisorState.STARTING)
@@ -399,6 +441,7 @@ class SidecarSupervisor:
         self._set_state(SupervisorState.RUNNING)
         self._monitor = threading.Thread(
             target=self._monitor_loop,
+            args=(generation,),
             name="dual-engine-sidecar-monitor",
             daemon=True,
         )
@@ -412,6 +455,10 @@ class SidecarSupervisor:
         with self._lock:
             if self._state is SupervisorState.STOPPED:
                 return
+            # Fence the current monitor/respawn before anything
+            # else: whatever it spawns from here is stale.
+            self._generation += 1
+            self._health_probe_failures = 0
             child = self._child
         self._set_state(SupervisorState.STOPPING)
         self._stop_event.set()
@@ -751,30 +798,95 @@ class SidecarSupervisor:
             except subprocess.TimeoutExpired:
                 logger.error("sidecar pid=%s did not die after kill", proc.pid)
 
-    def _monitor_loop(self) -> None:
-        while not self._stop_event.is_set():
-            with self._lock:
-                child = self._child
-            if child is None:
-                return
-            if child.proc.poll() is None:
-                self._stop_event.wait(0.05)
-                continue
-            if self._stop_event.is_set():
-                return
-            logger.warning(
-                "dual-engine sidecar exited unexpectedly pid=%s code=%s",
-                child.proc.pid,
-                child.proc.returncode,
-            )
-            if not self._restart(child):
-                return
+    def _generation_current(self, generation: int) -> bool:
+        with self._lock:
+            return generation == self._generation
 
-    def _restart(self, dead: _Child) -> bool:
+    def _monitor_loop(self, generation: int) -> None:
+        next_probe = time.monotonic() + self._config.health_probe_interval_s
+        try:
+            while self._generation_current(generation):
+                with self._lock:
+                    child = self._child
+                    state = self._state
+                if child is None:
+                    return
+                if child.proc.poll() is None:
+                    if (state is SupervisorState.RUNNING
+                            and time.monotonic() >= next_probe):
+                        next_probe = (time.monotonic()
+                                      + self._config.health_probe_interval_s)
+                        if self._probe_health(child, generation):
+                            continue  # wedged child killed: recover below
+                    self._stop_event.wait(0.05)
+                    continue
+                if not self._generation_current(generation):
+                    return
+                logger.warning(
+                    "dual-engine sidecar exited unexpectedly pid=%s code=%s",
+                    child.proc.pid,
+                    child.proc.returncode,
+                )
+                if not self._restart(child, generation):
+                    return
+                next_probe = (time.monotonic()
+                              + self._config.health_probe_interval_s)
+        except Exception as exc:  # monitor must never die silently
+            logger.exception("dual-engine sidecar monitor failed")
+            with self._lock:
+                if generation != self._generation:
+                    return
+                self._last_error = f"sidecar monitor failed: {exc}"[:300]
+            # Honest FAILED (needs manual restart), never stuck
+            # RESTARTING with a dead monitor and no recovery surface.
+            self._set_state(SupervisorState.FAILED)
+
+    def _probe_health(self, child: _Child, generation: int) -> bool:
+        """Watchdog probe; True when the wedged child was killed.
+
+        A live-but-unresponsive child (hung event loop) never trips
+        the exit path and would report running/healthy forever while
+        every call times out. Consecutive probe failures kill it
+        into the one bounded crash-recovery path (same restart
+        budget); a success resets the count."""
+        assert child.client is not None
+        try:
+            child.client.health(
+                timeout_s=self._config.health_probe_timeout_s)
+        except Exception as exc:
+            with self._lock:
+                if generation != self._generation or self._child is not child:
+                    return False
+                self._health_probe_failures += 1
+                failures = self._health_probe_failures
+                self._last_error = (
+                    f"health probe failed "
+                    f"({failures}/{self._config.health_probe_max_failures}): "
+                    f"{getattr(exc, 'message', exc)}")[:300]
+            logger.warning(
+                "dual-engine sidecar health probe failed %s/%s pid=%s",
+                failures, self._config.health_probe_max_failures,
+                child.proc.pid)
+            if failures < self._config.health_probe_max_failures:
+                return False
+            logger.error(
+                "dual-engine sidecar wedged (health probe x%s), "
+                "killing pid=%s for bounded restart",
+                failures, child.proc.pid)
+            self._kill_child(child)
+            return True
+        with self._lock:
+            if generation == self._generation and self._child is child:
+                if self._health_probe_failures:
+                    self._health_probe_failures = 0
+                    self._last_error = None
+        return False
+
+    def _restart(self, dead: _Child, generation: int) -> bool:
         """Restart after a crash; False when budget exhausted or stopping."""
         self._set_state(SupervisorState.RESTARTING)
         attempt = 0
-        while not self._stop_event.is_set():
+        while self._generation_current(generation):
             now = time.monotonic()
             with self._lock:
                 while self._restart_times and (
@@ -794,26 +906,41 @@ class SidecarSupervisor:
             delay += random.uniform(0, delay * 0.25)  # jitter, still bounded
             if self._stop_event.wait(delay):
                 return False
+            if not self._generation_current(generation):
+                return False
             try:
                 child = self._spawn_and_handshake()
-            except SidecarError as exc:
+            except Exception as exc:
+                # Any spawn/handshake failure (not only SidecarError:
+                # malformed ready/handshake fields raise KeyError /
+                # ValueError) counts against the budget; the monitor
+                # must not die leaving RESTARTING forever.
+                message = str(getattr(exc, "message", exc))
                 with self._lock:
-                    self._last_error = exc.message[:300]
+                    self._last_error = message[:300]
                 logger.warning(
                     "dual-engine sidecar restart attempt %s failed: %s",
                     attempt,
-                    exc.message,
+                    message,
                 )
                 continue
             with self._lock:
-                if self._stop_event.is_set():
-                    self._kill_child(child)
-                    return False
-                self._child = child
-                self._last_error = None
+                stale = (generation != self._generation
+                         or self._child is not dead
+                         or self._emergency_stopped)
+                if not stale:
+                    self._child = child
+                    self._last_error = None
+                    self._health_probe_failures = 0
+            if stale:
+                # A manual restart/stop superseded this respawn
+                # while it spawned: kill the stale child, never
+                # overwrite the current one and orphan it.
+                self._kill_child(child)
+                return False
             self._set_state(SupervisorState.RUNNING)
             return True
-        if not self._stop_event.is_set():
+        if self._generation_current(generation):
             logger.error(
                 "dual-engine sidecar restart budget exhausted "
                 "(%s restarts per %ss)",

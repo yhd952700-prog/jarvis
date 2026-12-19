@@ -191,3 +191,18 @@ section 4(d) so it travels with any future redistribution.
   src/dual_engine/member_policy.py; core unavailable fails
   closed 503, never a fabricated allow.
 - LICENSE.txt / NOTICE.txt unchanged verbatim copies.
+
+## Dual-engine eighth batch A: message pages core (2026-12-19)
+- sidecar/src/message-pages.ts: port of
+  apps/api/src/threads/thread-message-pages.ts loadMessagePage
+  @ 1cf4ae3349e602973d8212eb30edb941a26698b3 (Apache-2.0;
+  apps/api/package.json declares Apache-2.0, root
+  LICENSE/NOTICE; no enterprise/ee paths in
+  apps/api/src/threads). IPC message.pages with Space envelope
+  guard (unbound principal-isolated history caller travels under
+  global_legacy, payload cross-space claim refused); row content
+  never crosses IPC (skeleton judged, Python fills text blocks).
+- message_pages.py: Python judgement deleted, now adapter over
+  src/dual_engine/message_pages.py; core unavailable fails
+  closed, never a fabricated empty page.
+- LICENSE.txt / NOTICE.txt unchanged verbatim copies.

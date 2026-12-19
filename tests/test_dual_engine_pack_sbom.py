@@ -5,7 +5,7 @@
   sidecar package.json engines / .nvmrc / sidecar/.nvmrc /
   toolchain PINNED；本机 v24.22.1 差距如实登记，不假称已升。
 * sidecar 入 payload 组装机制（stage_payload.copy_sidecar）与
-  13 项必备文件清单（diagnostics/PS1/NSI/stage 四处同步由
+  16 项必备文件清单（diagnostics/PS1/NSI/stage 四处同步由
   test_installer_required_files 钉住，这里钉内容在位）。
 * compliance/DUAL-ENGINE-SBOM.json（bundled）并入总 SBOM：
   generate_sbom 派生 7 件、union 无重复（cpython 不重复追加），
@@ -70,7 +70,7 @@ def test_node_pin_surfaces_unified():
 def test_root_sbom_contains_dual_engine_union_no_duplicates():
     gen = _load("pack_generate_sbom", "scripts/generate_sbom.py")
     dual = gen.dual_engine_components()
-    assert len(dual) == 12  # node + sidecar + 五家移植件 + rakazo idle/wake + rakazo routines schedule + paperclip budget policy + rakazo account email + rakazo member policy
+    assert len(dual) == 13  # node + sidecar + 五家移植件 + rakazo idle/wake + rakazo routines schedule + paperclip budget policy + rakazo account email + rakazo member policy + rakazo message pages
     data = json.loads(
         (ROOT / "docs/compliance/sbom-cyclonedx.json").read_text(
             encoding="utf-8"))
@@ -152,7 +152,13 @@ def test_copy_sidecar_stages_sources_and_registration(tmp_path):
     assert registration["status"] == "bundled"
     assert "sidecar/src/server.ts" in stage._INSTALL_REQUIRED_PATHS
     assert "runtime-node/node.exe" in stage._INSTALL_REQUIRED_PATHS
-    assert len(stage._INSTALL_REQUIRED_PATHS) == 13
+    # Eighth C: LICENSE/manifest/SBOM join the installed required
+    # list (13 -> 16, four surfaces in sync).
+    for rel in ("runtime-node/LICENSE",
+                "packaging/dual-engine-manifest.json",
+                "compliance/DUAL-ENGINE-SBOM.json"):
+        assert rel in stage._INSTALL_REQUIRED_PATHS, rel
+    assert len(stage._INSTALL_REQUIRED_PATHS) == 16
 
 
 def test_copy_sidecar_windows_runtime_fail_closed(tmp_path):

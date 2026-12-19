@@ -17,7 +17,7 @@
         Jarvis.bat             ← 快捷方式目标
         START-HERE.txt         ← 首次使用说明（中文）
         assets/jarvis.ico      ← 安装器/快捷方式图标（由前端图标自动转换）
-        install-manifest.json  ← 13 项必备文件 SHA256（随包安装，装后自检凭它比对）
+        install-manifest.json  ← 16 项必备文件 SHA256（随包安装，装后自检凭它比对）
       manifest.json            ← 本次构建的内容清单（不随安装复制）
 
 设计约束
@@ -141,7 +141,7 @@ SOURCE_DIRS: Tuple[str, ...] = ("src",)
 
 #: 安装器装后自检的必备文件（与 src/desktop/diagnostics.py 的
 #: _INSTALL_REQUIRED_ENTRIES 逐项一致；改动须同步四处，见
-#: tests/test_installer_required_files.py）。打包时对这 13 项逐项算 SHA256
+#: tests/test_installer_required_files.py）。打包时对这 16 项逐项算 SHA256
 #: 写进随包的 install-manifest.json（app 根，随安装复制）。
 _INSTALL_REQUIRED_PATHS: tuple[str, ...] = (
     "src/__init__.py",
@@ -155,9 +155,14 @@ _INSTALL_REQUIRED_PATHS: tuple[str, ...] = (
     "console/index.html",
     "ui2-workbench/index.html",
     "START-HERE.txt",
-    # 双引擎随包必备：sidecar 入口 + 钉版 Node 运行时（四处同步）。
+    # 双引擎随包必备：sidecar 入口 + 钉版 Node 运行时 + LICENSE/
+    # 钉版清单/SBOM 登记（第八批 C，装后四处同步，manifest
+    # payload 五项齐全）。
     "sidecar/src/server.ts",
     "runtime-node/node.exe",
+    "runtime-node/LICENSE",
+    "packaging/dual-engine-manifest.json",
+    "compliance/DUAL-ENGINE-SBOM.json",
 )
 
 #: ``config/`` 里绝不进包的东西：凭据、身份登记表、私钥、容器环境变量。
@@ -988,6 +993,21 @@ def copy_sidecar(
 
     package = json.loads(
         (SIDECAR_DIR / "package.json").read_text(encoding="utf-8"))
+    # 包身份单名（第八批 C）：package.json name 此前与 manifest/
+    # SBOM/NOTICES 的 jarvis-node-sidecar 双名并存且无人核对；
+    # private/type/scripts.start 是 supervisor 启动形态，漂移即
+    # 随包 sidecar 起不来或被误发布，逐项钉死。
+    if package.get("name") != manifest["sidecar"]["name"]:
+        raise SystemExit(
+            f"sidecar 包名漂移：package.json {package.get('name')!r} != "
+            f"manifest {manifest['sidecar']['name']!r}，拒绝出包。")
+    if package.get("private") is not True:
+        raise SystemExit("sidecar package.json private 必须为 true，拒绝出包。")
+    if package.get("type") != "module":
+        raise SystemExit("sidecar package.json type 必须为 module，拒绝出包。")
+    if (package.get("scripts") or {}).get("start") != "node src/server.ts":
+        raise SystemExit(
+            "sidecar scripts.start 必须为 'node src/server.ts'，拒绝出包。")
     if package.get("version") != manifest["sidecar"]["version"]:
         raise SystemExit(
             f"sidecar 版本漂移：package.json {package.get('version')} != "
@@ -1034,6 +1054,12 @@ def copy_sidecar(
     stale_runtime = app_dir / "runtime-node"
     if stale_runtime.exists():
         shutil.rmtree(stale_runtime)
+    # 清旧 sidecar（第八批 C，与 runtime-node 对称）：复用 payload
+    # 树时旧 TS 核心残留此前靠完整性等集门中止（fail-closed 但
+    # 暂存不可重入）；本次暂存从空目录重建，等集门仍复核结果。
+    stale_sidecar = app_dir / "sidecar"
+    if stale_sidecar.exists():
+        shutil.rmtree(stale_sidecar)
     sidecar_count = _copy_tree(
         SIDECAR_DIR, app_dir / "sidecar",
         extra_ignore=("*.test.ts", "node_modules"),
@@ -1072,6 +1098,9 @@ def copy_sidecar(
         target = app_dir / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, target)
+        if target.read_bytes() != source.read_bytes():
+            raise SystemExit(
+                f"随包 {rel} 与源文件字节不一致，拒绝出包。")
 
     info: Dict[str, Any] = {
         "status": "bundled",
@@ -1094,6 +1123,17 @@ def copy_sidecar(
     )
     license_file = staging / "LICENSE"
     if executable is None or not license_file.is_file():
+        # 部分暂存（第八批 C）：暂存目录里已有 node.exe/node/LICENSE
+        # 任一件却不齐，是操作错误而非「未暂存」——探测树此前静默
+        # skipped-windows-only 掩盖它。完全未暂存（目录不存在/三件
+        # 皆无）才允许探测树跳过；部分暂存两模式都中止。
+        present = [name for name in ("node.exe", "node", "LICENSE")
+                   if (staging / name).is_file()]
+        if present:
+            raise SystemExit(
+                f"钉版 Node 暂存不完整：{staging} 下只有 {present}，"
+                "须 node.exe + LICENSE 齐全（官方 win-x64 发行目录），"
+                "拒绝以部分暂存出包/探测。")
         if require_node_runtime:
             raise SystemExit(
                 f"钉版 Node {manifest['node']['version']} 运行时未暂存："
@@ -1162,6 +1202,17 @@ def copy_sidecar(
     runtime_dir.mkdir(parents=True, exist_ok=True)
     shutil.copy2(executable, runtime_dir / executable.name)
     shutil.copy2(license_file, runtime_dir / "LICENSE")
+    # 复制后复核（第八批 C）：payload 本体哈希须仍为官方登记值，
+    # 复制损坏/顶替不在此放行（windows CI payload 核查同门）。
+    copied_hash = hashlib.sha256()
+    with (runtime_dir / executable.name).open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            copied_hash.update(chunk)
+    copied_digest = copied_hash.hexdigest()
+    if copied_digest != expected:
+        raise SystemExit(
+            f"payload node.exe SHA256 {copied_digest} != 官方登记 "
+            f"{expected}，拒绝出包。")
     info["node_runtime_files"] = 2
     return info
 
@@ -2011,7 +2062,7 @@ def build(out_dir: Path, version: str, prune: bool = True,
     sbom_bytes = _write_installed_sbom(app_dir)
     license_count = _copy_product_license(app_dir)
     icon_ok = _write_ico(APP_ICON_ICO, app_dir / "assets" / "jarvis.ico")
-    # 随包哈希清单：对 13 项必备文件逐项算 SHA256 写进安装树根（随包安装，
+    # 随包哈希清单：对 16 项必备文件逐项算 SHA256 写进安装树根（随包安装，
     # 装后自检与运行期诊断凭它比对；任一缺失即打包失败，不出坏包）。
     try:
         install_manifest = write_install_manifest(

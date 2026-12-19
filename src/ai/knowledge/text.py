@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 from xml.etree import ElementTree
 
+from src.common.text_decode import TextDecodeError, decode_text_bytes
 from src.knowledge.chunker import chunk_document_structured
 from src.knowledge.extractors import ExtractionError, extract_document
 
@@ -420,16 +421,12 @@ def _extract_xlsx(path: Path) -> Tuple[str, int, int]:
 
 def _extract_csv(path: Path) -> str:
     raw = path.read_bytes()
-    for encoding in ("utf-8-sig", "utf-8", "gb18030"):
-        try:
-            text = raw.decode(encoding)
-            break
-        except UnicodeDecodeError:
-            continue
-    else:
+    try:
+        text = decode_text_bytes(raw)
+    except TextDecodeError:
         raise TextExtractionError(
             "CSV 编码无法识别；请另存为 UTF-8 后重新上传", code="empty_document"
-        )
+        ) from None
     if not text.strip():
         raise TextExtractionError("文件未包含任何正文文本", code="empty_document")
     return text

@@ -80,7 +80,10 @@ $RequiredFiles = @(
   "ui2-workbench/index.html",
   "START-HERE.txt",
   "sidecar/src/server.ts",
-  "runtime-node/node.exe"
+  "runtime-node/node.exe",
+  "runtime-node/LICENSE",
+  "packaging/dual-engine-manifest.json",
+  "compliance/DUAL-ENGINE-SBOM.json"
 )
 # REQUIRED-FILES-LIST-END
 

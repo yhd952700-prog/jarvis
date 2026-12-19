@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 194 项，未登记 13 项（标 UNREGISTERED，不编造许可证）。
+> 共 194 项，未登记 12 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -39,7 +39,7 @@
 | distro | 1.9.0 | Apache Software License | low |
 | dnspython | 2.9.2 | ISC | low |
 | docstring-parser | 0.18.0 | MIT License | low |
-| email-validator | 2.3.0 | The Unlicense (Unlicense) | low |
+| email-validator | 2.3.0 | Unlicense | low |
 | exceptiongroup | 1.3.1 | MIT License | low |
 | fastapi | 0.162.5 | MIT | low |
 | fastmcp-slim | 4.0.3 | Apache-2.0 | low |
@@ -114,7 +114,7 @@
 | ormsgpack | 1.13.1 | Apache-2.0 OR MIT | low |
 | packaging | 26.3 | Apache-2.0 OR BSD-2-Clause | low |
 | pathable | 0.6.0 | Apache Software License | low |
-| pillow | 13.0.0 | UNREGISTERED | unknown |
+| pillow | 13.0.0 | MIT-CMU | low |
 | platformdirs | 4.14.5 | MIT | low |
 | pluggy | 1.7.0 | MIT License | low |
 | portalocker | 4.4.2 | BSD-3-Clause | low |

@@ -67,9 +67,9 @@
       "jarvis_path": "src/integrations/rakazo/message_pages.py",
       "license": "Apache-2.0",
       "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
-      "modifications": "loadMessagePage cursor/around semantics transplanted in upstream ThreadMessagePage format; Jarvis Space/owner gate applied by caller, peer-run filtering has no Jarvis equivalent and is not faked.",
+      "modifications": "Dual-engine eighth batch: Python judgement deleted; adapter over sidecar/src/message-pages.ts (IPC message.pages, Rakazo Apache-2.0 @1cf4ae3 apps/api/src/threads/thread-message-pages.ts loadMessagePage, directory licence apps/api/package.json Apache-2.0) via src/dual_engine/message_pages.py. Row content never crosses IPC (skeleton judged, Python fills text blocks by seq); caller principal isolation/SQL pre-limit retained; core unavailable fails closed, never a fabricated empty page; peer-run filtering has no Jarvis equivalent and is not faked.",
       "notice_file": "src/integrations/rakazo/NOTICE.txt (verbatim upstream NOTICE)",
-      "port_type": "code-level rewrite TypeScript->Python (upstream format/semantics; no TS text copied verbatim)",
+      "port_type": "dual-engine TS core port (upstream TS semantics in sidecar; Python adapter only)",
       "upstream_paths": [
         "apps/api/src/threads/thread-message-pages.ts"
       ],
@@ -77,7 +77,7 @@
       "wired_into": [
         "src/ai/conversation_store.py"
       ],
-      "wiring_status": "wired: GET /v1/chat/history page_size/before/around_seq cursor page (default on), frontend loadHistory consumes olderCursor"
+      "wiring_status": "wired: GET /v1/chat/history page_size/before/around_seq cursor page via TS message-pages core (default on, fail-closed), frontend loadHistory consumes olderCursor"
     },
     {
       "dependencies_introduced": [],

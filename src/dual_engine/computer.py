@@ -291,6 +291,7 @@ def default_sidecar_status() -> dict[str, Any]:
             "emergency_stopped": False,
             "needs_manual_restart": False,
             "pid": None,
+            "health_probe_failures": 0,
             "node_version": None,
             "restarts_in_window": 0,
             "max_restarts": None,
@@ -320,16 +321,24 @@ def sidecar_health_check() -> dict[str, Any]:
         "stopped": "双引擎已停止，预算/租约/例行判定已暂停（不会自动重启）；到设置 → 系统健康点「重启双引擎」恢复。",
         "failed": "双引擎启动失败或多次崩溃已停止自动恢复，预算/租约/例行判定已暂停；到设置 → 系统健康点「重启双引擎」恢复。",
     }
+    probe_failures = int(status.get("health_probe_failures") or 0)
     if status["emergency_stopped"]:
         message = ("双引擎已被急停锁定，预算/租约/例行判定已暂停"
                    "（解除急停不会自动重启）；到设置 → 系统健康点"
                    "「重启双引擎」恢复。")
+    elif state == "running" and probe_failures:
+        # Alive but not answering health probes: degraded, never
+        # healthy; the watchdog kills/restarts it if it stays wedged.
+        message = ("双引擎进程存活但健康探针连续失败，相关判定暂时会"
+                   "明确报错；看门狗确认挂死后会自动重启恢复。")
     else:
         message = messages.get(state, f"双引擎状态未知（{state}），相关判定会明确报错。")
     return {
-        "status": "healthy" if state == "running" else "degraded",
+        "status": ("healthy" if state == "running" and not probe_failures
+                   else "degraded"),
         "blocks_readiness": False,
-        "display_status": {
+        "display_status": ("双引擎探针失败" if state == "running"
+                           and probe_failures else {
             "running": "双引擎运行中",
             "starting": "双引擎启动中",
             "restarting": "双引擎自动恢复中",
@@ -337,7 +346,7 @@ def sidecar_health_check() -> dict[str, Any]:
             "not_started": "双引擎待首次启动",
             "stopped": "双引擎已停止",
             "failed": "双引擎已失败",
-        }.get(state, "双引擎状态未知"),
+        }.get(state, "双引擎状态未知")),
         "user_message": message,
         **status,
     }

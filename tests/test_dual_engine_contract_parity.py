@@ -41,7 +41,7 @@ def test_method_set_single_source():
     assert _ts_methods() == py_methods
     dispatch_cases = set(re.findall(r'case "([a-z][a-z0-9_.]*)":', TS_SERVER))
     assert dispatch_cases == py_methods
-    assert len(py_methods) == 18  # +member.policy (seventh A)
+    assert len(py_methods) == 19  # +message.pages (eighth A)
 
 
 def test_client_call_literals_subset_of_contract():
@@ -193,6 +193,15 @@ def test_contract_ci_covers_all_dual_engine_tests():
     # must trigger the workflow, and every triggered test file must
     # actually run (installer/toolchain tests triggered but never
     # ran -- a silent coverage hole of the same class).
+    # Eighth C: the real Windows build consumes jarvis.iss (not
+    # the NSI), smoke/venv-prep/upgrade-manager and the locked
+    # dependency surfaces; changes there must trigger this gate.
+    for surface in ("installer/jarvis.iss",
+                    "packaging/smoke_payload.py",
+                    "packaging/prepare_release_venv.ps1",
+                    "src/upgrade/manager.py",
+                    "pyproject.toml", "uv.lock"):
+        assert workflow.count(f'"{surface}"') == 2, surface
     for surface in ("packaging/build_windows_installer.ps1",
                     "packaging/make_release.py",
                     "packaging/verify_payload_clean.py",
@@ -205,6 +214,8 @@ def test_contract_ci_covers_all_dual_engine_tests():
     run_list = workflow.split("-m pytest", 1)[1]
     for name in ("test_installer_required_files.py",
                  "test_toolchain_pins.py",
+                 "test_installer_hash_check.py",
+                 "test_packaging_ui2_workbench.py",
                  "test_sidecar_convergence.py"):
         assert f"tests/{name}" in run_list, name
 
@@ -250,3 +261,24 @@ def test_required_surfaces_cover_dual_payload():
     for rel in payload_files:
         assert rel.replace("/", "\\") in build, rel
         assert rel.replace("/", "\\") in windows_ci, rel
+    # Eighth C: post-install required surfaces (diagnostics /
+    # Install-Jarvis.ps1 / NSI / stage_payload 16-item list) must
+    # carry the same payload set -- a tree missing LICENSE/manifest/
+    # SBOM previously passed the installed self-check as complete.
+    diagnostics = (ROOT / "src/desktop/diagnostics.py").read_text(
+        encoding="utf-8")
+    ps1 = (ROOT / "Install-Jarvis.ps1").read_text(encoding="utf-8-sig")
+    nsi = (ROOT / "installer/jarvis-setup.nsi").read_text(
+        encoding="utf-8")
+    stage = (ROOT / "packaging/stage_payload.py").read_text(
+        encoding="utf-8")
+    for rel in payload_files:
+        assert f'"{rel}"' in diagnostics, rel
+        assert f'"{rel}"' in ps1, rel
+        assert rel.replace("/", "\\") in nsi, rel
+        assert f'"{rel}"' in stage, rel
+    # Windows CI payload verification hashes the payload node.exe
+    # against the manifest and the payload manifest against source
+    # (existence alone let a corrupted/swapped payload ship).
+    assert "payload node.exe SHA256" in windows_ci
+    assert "payload dual-engine-manifest.json != source" in windows_ci

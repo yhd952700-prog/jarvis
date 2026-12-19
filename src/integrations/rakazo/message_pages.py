@@ -1,126 +1,156 @@
-"""Rakazo thread message pages, transplanted for Jarvis.
+"""Rakazo thread message pages -- adapter over the TS core.
 
 Provenance
 ----------
 Upstream project : Rakazo (elie222/rakazo)
-Upstream commit  : 1cf4ae3
+Upstream commit  : 1cf4ae3349e602973d8212eb30edb941a26698b3
 Upstream path    : apps/api/src/threads/thread-message-pages.ts
                    (loadMessagePage; ThreadMessagePage/ThreadMessage
                    contracts in @rakazo/contracts)
-License          : Apache-2.0 (LICENSE.txt / NOTICE.txt beside this
-                   package; attribution in THIRD_PARTY_NOTICES.md)
+License          : Apache-2.0 (apps/api/package.json declares
+                   Apache-2.0, root LICENSE/NOTICE; LICENSE.txt /
+                   NOTICE.txt beside this package; attribution in
+                   THIRD_PARTY_NOTICES.md). No enterprise/ee paths.
 
-Transplant order (Hughes 2026-12-19): the upstream core lands first in
-upstream format, then the Space/approval layer wraps it. This module
-is that core, re-implemented in Python with upstream semantics:
+Dual-engine eighth batch A (2026-12-19): the page judgement
+(exclusive ``before`` cursor + page_size+1 probe, around
+half-window + coveredThroughSeq, olderCursor, role mapping,
+ThreadMessage skeleton) lives ONLY in
+``sidecar/src/message-pages.ts``; the Python judgement that lived
+here was deleted. This module is the adapter: it sends a row
+skeleton (seq/id/role/created_at -- message content never crosses
+IPC) to the core via ``src/dual_engine/message_pages.py`` and
+fills each returned message's text block by seq from the caller's
+own rows, a mechanical join. Core unavailable fails closed with
+:class:`MessagePageError` -- never a fabricated empty page, no
+Python fallback.
 
-* ``ThreadMessagePage{threadId, messages, olderCursor,
-  coveredThroughSeq?}`` -- camelCase upstream keys, verbatim.
-* ``before`` is an exclusive ``seq`` cursor: the page is the newest
-  ``page_size`` messages with ``seq < before`` (or overall newest
-  when omitted), returned oldest-first. ``page_size + 1`` rows are
-  probed so ``olderCursor`` is the first returned seq exactly when an
-  older page exists, else ``None``.
-* ``around_seq`` centres a half-window ``[target-half, target+half]``
-  (half = page_size // 2), ``coveredThroughSeq`` reports the seq the
-  window provably covers, ``olderCursor`` is set when a message older
-  than the window exists.
-* ``ThreadMessage{id, threadId, seq, role, blocks, botId?,
-  createdAt}`` with text blocks ``{kind: "text", text}`` and ISO-8601
-  ``createdAt``.
-
-Jarvis adaptation (after the transplant, not a reshape of it): rows
-come from ``conversation_turns`` whose autoincrement ``seq`` is the
-upstream seq; ``assistant`` maps to upstream role ``bot``; the caller
-(gateway chat history) has already applied owner + Space gates, so
-this core never sees another Space's rows. Peer-run/receipt filtering
-has no Jarvis equivalent (no peer runs in the transcript store) and
-is not faked.
+Caller contract unchanged: rows come from ``conversation_turns``
+whose autoincrement ``seq`` is the upstream seq; the caller
+(gateway chat history via conversation_store) has already applied
+owner/principal isolation and SQL pre-limiting, so this core never
+sees another principal's rows. ``space_id`` is optional: a caller
+with a real Space passes it (envelope + payload claim must agree);
+the principal-isolated history caller is unbound and travels under
+the ``global_legacy`` envelope bucket, which grants nothing.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
 from typing import Any, Iterable, Mapping, Optional
 
+#: Contract mirror of MAX_PAGE_SIZE in sidecar/src/message-pages.ts
+#: (conversation_store clamps with it before IPC); pinned equal by
+#: tests/test_dual_engine_message_pages.py. The bound itself is
+#: judged in the TS core.
 MAX_PAGE_SIZE = 200
 
-_ROLE_MAP = {"assistant": "bot", "user": "user", "bot": "bot",
-             "system": "system"}
+
+class MessagePageError(RuntimeError):
+    """Message-pages core unavailable/refused; fail closed.
+
+    ``status`` mirrors the member-policy adapter shape so gateway
+    surfaces can report 503 honestly instead of an empty page.
+    """
+
+    status = 503
+    code = "message_pages_unavailable"
+
+    def __init__(self, message: str):
+        super().__init__(message)
+        self.message = message
 
 
-def _iso(epoch: Any) -> str:
+def _core_client():
+    from src.dual_engine.message_pages import default_client
+
+    return default_client()
+
+
+def _skeleton(row: Mapping[str, Any]) -> dict:
+    return {
+        "seq": int(row["seq"]),
+        "id": row.get("id"),
+        "role": row.get("role"),
+        "created_at": row.get("created_at"),
+    }
+
+
+def _call(method: str, space_id: Optional[str], params: dict) -> Any:
+    from src.dual_engine.message_pages import (
+        MessagePagesRefusalError,
+        envelope_space_id,
+    )
+
+    envelope = envelope_space_id(space_id)
+    payload = dict(params)
+    if space_id:
+        payload["space_id"] = envelope
     try:
-        ts = float(epoch or 0)
-    except (TypeError, ValueError):
-        ts = 0.0
-    return datetime.fromtimestamp(ts, tz=timezone.utc).isoformat()
+        return _core_client().call(method, envelope, payload)
+    except MessagePagesRefusalError as exc:
+        if exc.reason == "invalid_page_size":
+            # Preserve the pre-port ValueError contract.
+            raise ValueError(str(exc)) from exc
+        raise MessagePageError(
+            f"message pages core refused ({exc.reason}): {exc}"
+        ) from exc
+    except Exception as exc:  # transport boundary: fail closed
+        raise MessagePageError(
+            f"message pages core unavailable: {exc}") from exc
+
+
+def _fill_blocks(message: dict, row: Optional[Mapping[str, Any]]) -> dict:
+    filled = dict(message)
+    # Insert blocks in the upstream key position (after role).
+    ordered: dict[str, Any] = {}
+    for key, value in filled.items():
+        ordered[key] = value
+        if key == "role":
+            ordered["blocks"] = [{
+                "kind": "text",
+                "text": str((row or {}).get("content") or ""),
+            }]
+    if "blocks" not in ordered:
+        ordered["blocks"] = [{"kind": "text", "text": ""}]
+    return ordered
 
 
 def to_thread_message(row: Mapping[str, Any], thread_id: str,
-                      bot_id: Optional[str] = None) -> dict:
-    """One stored row -> upstream ThreadMessage shape."""
-    seq = int(row["seq"])
-    role = _ROLE_MAP.get(str(row.get("role") or ""), "system")
-    msg: dict[str, Any] = {
-        "id": str(row.get("id") or f"seq-{seq}"),
-        "threadId": thread_id,
-        "seq": seq,
-        "role": role,
-        "blocks": [{"kind": "text", "text": str(row.get("content") or "")}],
-        "createdAt": _iso(row.get("created_at")),
-    }
-    if role == "bot" and bot_id:
-        msg["botId"] = bot_id
-    return msg
-
-
-def _check_page_size(page_size: int) -> int:
-    size = int(page_size)
-    if size < 1 or size > MAX_PAGE_SIZE:
-        raise ValueError(f"page_size must be 1..{MAX_PAGE_SIZE}")
-    return size
+                      bot_id: Optional[str] = None,
+                      space_id: Optional[str] = None) -> dict:
+    """One stored row -> upstream ThreadMessage shape (TS-judged)."""
+    skeleton = _call("to_thread_message", space_id, {
+        "row": _skeleton(row),
+        "thread_id": thread_id,
+        "bot_id": bot_id,
+    })
+    return _fill_blocks(skeleton, row)
 
 
 def load_message_page(rows: Iterable[Mapping[str, Any]], *,
                       thread_id: str, page_size: int = 50,
                       before: Optional[int] = None,
                       around_seq: Optional[int] = None,
-                      bot_id: Optional[str] = None) -> dict:
+                      bot_id: Optional[str] = None,
+                      space_id: Optional[str] = None) -> dict:
     """Upstream loadMessagePage over seq-ordered rows (any order in).
 
-    Pure core: the store layer may pre-filter by principal/Space and
-    pre-limit in SQL; semantics here are the single authority.
+    Pure judgement in the TS core; the store layer may pre-filter
+    by principal/Space and pre-limit in SQL.
     """
-    size = _check_page_size(page_size)
-    ordered = sorted(rows, key=lambda r: int(r["seq"]))
-    if around_seq is not None:
-        target = int(around_seq)
-        half = size // 2
-        min_seq = max(0, target - half)
-        max_seq = target + half
-        window = [r for r in ordered
-                  if min_seq <= int(r["seq"]) <= max_seq][:size]
-        truncated = len(window) >= size
-        covered = int(window[-1]["seq"]) if truncated and window else max_seq
-        first = window[0] if window else None
-        has_older = bool(first) and any(
-            int(r["seq"]) < int(first["seq"]) for r in ordered)
-        return {
-            "threadId": thread_id,
-            "messages": [to_thread_message(r, thread_id, bot_id)
-                         for r in window],
-            "olderCursor": int(first["seq"]) if has_older else None,
-            "coveredThroughSeq": covered,
-        }
-    eligible = [r for r in ordered
-                if before is None or int(r["seq"]) < int(before)]
-    probe = eligible[-(size + 1):]  # page_size+1 probe (upstream)
-    has_older = len(probe) > size
-    page_rows = probe[-size:] if has_older else probe
-    return {
-        "threadId": thread_id,
-        "messages": [to_thread_message(r, thread_id, bot_id)
-                     for r in page_rows],
-        "olderCursor": int(page_rows[0]["seq"])
-        if has_older and page_rows else None,
-    }
+    materialised = list(rows)
+    page = _call("load_message_page", space_id, {
+        "rows": [_skeleton(r) for r in materialised],
+        "thread_id": thread_id,
+        "page_size": page_size,
+        "before": before,
+        "around_seq": around_seq,
+        "bot_id": bot_id,
+    })
+    by_seq = {int(r["seq"]): r for r in materialised}
+    page = dict(page)
+    page["messages"] = [
+        _fill_blocks(m, by_seq.get(int(m["seq"])))
+        for m in page.get("messages") or []
+    ]
+    return page

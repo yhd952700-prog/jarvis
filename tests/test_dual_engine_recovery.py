@@ -317,3 +317,156 @@ def test_facade_close_no_silent_respawn_restart_recovers():
         assert facade.restart()["ok"] is True
     finally:
         facade.close()
+
+
+def test_wedged_child_watchdog_kills_and_recovers():
+    """Alive-but-unresponsive (SIGSTOP) used to report running/
+    healthy forever: poll() saw a live process, no probe existed.
+    The monitor watchdog must kill it into bounded crash recovery."""
+    if not hasattr(signal, "SIGSTOP"):
+        pytest.skip("SIGSTOP unavailable on this platform")
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=2.0,
+        request_timeout_s=2.0, max_restarts=5, restart_window_s=60.0,
+        backoff_base_s=0.05, backoff_max_s=0.2,
+        health_probe_interval_s=0.2, health_probe_timeout_s=0.5,
+        health_probe_max_failures=2,
+    )
+    sup = SidecarSupervisor(config)
+    sup.start()
+    try:
+        wedged_pid = sup.pid
+        os.kill(wedged_pid, signal.SIGSTOP)
+        assert wait_until(
+            lambda: sup.state is SupervisorState.RUNNING
+            and sup.pid not in (None, wedged_pid), timeout_s=30.0), \
+            sup.status()
+        with pytest.raises(OSError):
+            os.kill(wedged_pid, 0)
+        assert sup.health()["status"] == "ok"
+        status = sup.status()
+        assert status["health_probe_failures"] == 0
+        assert status["needs_manual_restart"] is False
+    finally:
+        if sup.pid:
+            try:
+                os.kill(sup.pid, signal.SIGCONT)
+            except OSError:
+                pass
+        sup.stop()
+
+
+def test_monitor_spawn_unexpected_error_counts_budget_failed_honest():
+    """A non-SidecarError in respawn (malformed handshake fields)
+    used to kill the monitor thread, leaving RESTARTING forever
+    with needs_manual_restart=False and no recovery surface."""
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=2.0,
+        request_timeout_s=2.0, max_restarts=2, restart_window_s=60.0,
+        backoff_base_s=0.05, backoff_max_s=0.2,
+    )
+    sup = SidecarSupervisor(config)
+    sup.start()
+    real_spawn = sup._spawn_and_handshake
+    try:
+        def boom():
+            raise RuntimeError("handshake field missing")
+        sup._spawn_and_handshake = boom
+        os.kill(sup.pid, signal.SIGKILL)
+        assert wait_until(
+            lambda: sup.state is SupervisorState.FAILED,
+            timeout_s=20.0), sup.status()
+        status = sup.status()
+        assert status["needs_manual_restart"] is True
+        assert status["pid"] is None  # no corpse pid dressed as live
+        assert "budget exhausted" in (status["last_error"] or "")
+        sup._spawn_and_handshake = real_spawn
+        assert sup.restart()["status"] == "ok"
+    finally:
+        sup._spawn_and_handshake = real_spawn
+        sup.stop()
+
+
+def test_restart_during_slow_respawn_no_orphan():
+    """Manual restart while a crash-respawn is still spawning: the
+    stale respawn must not overwrite the restart's child (orphaning
+    it outside supervision) once it finally comes up."""
+    import threading
+
+    config = SidecarConfig(
+        startup_timeout_s=15.0, shutdown_grace_s=1.0,
+        request_timeout_s=2.0, max_restarts=5, restart_window_s=60.0,
+        backoff_base_s=0.05, backoff_max_s=0.2,
+    )
+    sup = SidecarSupervisor(config)
+    sup.start()
+    real_spawn = sup._spawn_and_handshake
+    entered = threading.Event()
+    spawned: list[int] = []
+
+    def slow_spawn():
+        entered.set()
+        time.sleep(4.0)
+        child = real_spawn()
+        spawned.append(child.proc.pid)
+        return child
+
+    try:
+        sup._spawn_and_handshake = slow_spawn
+        os.kill(sup.pid, signal.SIGKILL)
+        assert entered.wait(timeout=15.0)
+        sup._spawn_and_handshake = real_spawn
+        assert sup.restart()["status"] == "ok"
+        restart_pid = sup.pid
+        assert restart_pid
+        # Stale respawn completes and is killed, never installed.
+        assert wait_until(lambda: bool(spawned), timeout_s=20.0)
+        stale_pid = spawned[0]
+        assert stale_pid != restart_pid
+        assert wait_until(
+            lambda: not _pid_alive(stale_pid), timeout_s=10.0)
+        assert sup.pid == restart_pid
+        assert _pid_alive(restart_pid)
+        assert sup.health()["status"] == "ok"
+    finally:
+        sup._spawn_and_handshake = real_spawn
+        sup.stop()
+
+
+def _pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
+
+
+def test_start_refuses_failed_no_silent_retry_true_cause():
+    """FAILED recovers only via explicit restart(): plain start()
+    (e.g. a parallel ensure caller) must not silently retry/clear
+    the budget, and the reason is the true cause, not a canned
+    budget-exhaustion claim for a failed first start."""
+    sup = SidecarSupervisor(SidecarConfig(
+        node_executable="/nonexistent/node",
+        startup_timeout_s=5.0, shutdown_grace_s=1.0))
+    attempts = []
+    real_verify = sup._verify_node
+
+    def counting_verify():
+        attempts.append(1)
+        return real_verify()
+
+    sup._verify_node = counting_verify
+    with pytest.raises(SidecarError) as first:
+        sup.start()
+    assert sup.state is SupervisorState.FAILED
+    with pytest.raises(SidecarError) as second:
+        sup.start()
+    assert len(attempts) == 1  # no silent retry
+    for exc in (first, second):
+        assert "cannot execute Node runtime" in exc.value.message
+        assert "budget exhausted" not in exc.value.message
+    with pytest.raises(SidecarError) as ensured:
+        sup.ensure_running(allow_start=True)
+    assert "cannot execute Node runtime" in ensured.value.message
+    assert len(attempts) == 1
