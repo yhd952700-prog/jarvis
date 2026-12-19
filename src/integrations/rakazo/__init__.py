@@ -5,7 +5,7 @@ from elie222/rakazo (Apache-2.0). No upstream code was checked out,
 copied, or executed; see THIRD_PARTY_NOTICES.md and SBOM-rakazo.json
 in this package. layout_ratios is default ON (explicit off disables) and
 is wired into the backend read-only ``GET /v1/workbench/layout-config``
-endpoint (flag off returns enabled=false; frontend not yet consuming); email_typo and
+endpoint (flag off returns enabled=false; frontend consumes it); email_typo and
 organization_domains default ON (explicit opt-out) and are wired
 into the company member-email / allowed-domain check endpoints
 via src/company_space/email_policy.py (advisory, fail-open).
@@ -23,6 +23,8 @@ from .organization_domains import (
     normalize_allowed_domain,
     organization_domains_enabled,
 )
+from .computer_status import to_computer_status
+from .message_pages import load_message_page, to_thread_message
 from .layout_ratios import (
     CHAT_MIN_WIDTH,
     MOBILE_BREAKPOINT,
@@ -39,6 +41,9 @@ from .layout_ratios import (
 )
 
 __all__ = [
+    "load_message_page",
+    "to_thread_message",
+    "to_computer_status",
     "CHAT_MIN_WIDTH",
     "RakazoEmailTypoDisabled",
     "email_typo_enabled",

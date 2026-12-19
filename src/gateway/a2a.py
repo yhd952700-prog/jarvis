@@ -918,11 +918,15 @@ def _usage_db_path() -> str:
     return db_path()
 
 
-def bot_usage_summary(bot_id: str, *, month: Optional[str] = None) -> Dict[str, Any]:
+def bot_usage_summary(bot_id: str, *, month: Optional[str] = None,
+                      space_id: Optional[str] = None) -> Dict[str, Any]:
     """某 Bot 的真实用量：按实际 token 与厂商价目算；没调用就是 0。
 
     未定价的模型 ``cost`` 为 null 且明确列出，绝不按 0 元充数。
-    ``month`` 为 ``YYYY-MM``，默认本月（UTC）。
+    ``month`` 为 ``YYYY-MM``，默认本月（UTC）。``space_id`` 给定时
+    只算该 Space 的行（软预算评估用，员工迁 Space 后旧 Space
+    用量不计入新 Space，legacy 不进）；不给保持旧口径（硬 cap
+    核算不漏算）。
     """
     from .account_usage import _billing_report, _price_table
 
@@ -937,10 +941,24 @@ def bot_usage_summary(bot_id: str, *, month: Optional[str] = None) -> Dict[str, 
             # （``chat.py`` 记账时 actor 是聊天的那个人、session_id 才是
             # ``workbench-<bot_id>``；只按 actor 算，Bot 聊天的用量永远是 0，
             # 上限也就永远拦不住 —— 本轮 item 6 的归属修复）。
+            # 老库可能还没补 space 列（本函数直连 sqlite 不走
+            # account_usage._connect）：缺列时 Space 过滤无行可算，
+            # 不报错、不把无归属行算进 Space。
+            columns = {str(r[1]) for r in conn.execute(
+                "PRAGMA table_info(account_usage_events)")}
+            space_clause = ""
+            params = [bot, f"workbench-{bot}", target_month]
+            if space_id is not None:
+                if "space_id" in columns:
+                    space_clause = " AND space_id = ?"
+                    params.append(str(space_id or ""))
+                else:
+                    space_clause = " AND 0"
             cur = conn.execute(
                 "SELECT model, tokens_in, tokens_out FROM account_usage_events "
-                "WHERE (actor = ? OR session_id = ?) AND substr(created_at, 1, 7) = ?",
-                (bot, f"workbench-{bot}", target_month),
+                "WHERE (actor = ? OR session_id = ?) "
+                f"AND substr(created_at, 1, 7) = ?{space_clause}",
+                tuple(params),
             )
             rows = [(str(r[0] or "unknown"), int(r[1] or 0), int(r[2] or 0)) for r in cur.fetchall()]
             calls = len(rows)
@@ -950,6 +968,7 @@ def bot_usage_summary(bot_id: str, *, month: Optional[str] = None) -> Dict[str, 
     return {
         "bot_id": bot,
         "month": target_month,
+        "space_id": (str(space_id or "") if space_id is not None else None),
         "calls": calls,
         "tokens_in": sum(t[1] for t in rows),
         "tokens_out": sum(t[2] for t in rows),
@@ -992,17 +1011,33 @@ def bot_cap_status(bot_id: str, *, month: Optional[str] = None) -> Dict[str, Any
     if cap is None:
         return {"bot_id": str(bot_id), "capped": False, "cap_usd": None,
                 "warning": False, "usage_ratio": None, "warning_ratio": WARNING_RATIO, **summary}
+    # 判定唯一引擎 Paperclip budget_policy（batch2 B，旧自研
+    # reached/ratio 比较已删）：用户自设月上限 hard_stop 语义，
+    # 未定价以 unpriced_event_count 进引擎产软警告、绝不因缺价
+    # 硬拦；capped 只由已知费用达限决定。软预算通知/审批仍走
+    # config_consumption.check_budget_alert（blocks_work 恒 False）。
+    from ..integrations.paperclip.budget_policy import (
+        BudgetScopeType, evaluation_view, evaluate_usd_budget)
+    from .account_usage import _default_space_resolver
+
     cost = summary.get("cost")
-    reached = cost is not None and float(cost) >= float(cap["cap_usd"])
-    ratio = None
-    if cost is not None and float(cap["cap_usd"]) > 0:
-        ratio = float(cost) / float(cap["cap_usd"])
-    warning = bool(ratio is not None and ratio >= WARNING_RATIO and not reached)
-    # 软预算评估唯一入口是 config_consumption.check_budget_alert
-    # （Paperclip budget_policy 引擎 + 真通知/审批）；此处只报用户
-    # 自设月上限的 capped/warning，不再附只读重复视图。
+    result = evaluate_usd_budget(
+        limit_usd=float(cap["cap_usd"]),
+        observed_usd=float(cost) if cost is not None else 0.0,
+        scope_type=BudgetScopeType.AGENT, scope_id=str(bot_id),
+        space_id=_default_space_resolver(str(bot_id)),
+        warn_percent=max(1, min(99, round(WARNING_RATIO * 100))),
+        hard_stop_enabled=True,
+        unpriced_event_count=len(summary.get("unknown_models") or []))
+    # cap 0 at zero spend is reached (legacy), upstream zero idle stays ok
+    reached = cost is not None and result.remaining_amount <= 0
+    ratio = (result.utilization_percent / 100.0
+             if cost is not None and result.utilization_percent is not None
+             else None)
+    warning = bool(result.status.value == "warning" and not reached)
     return {"bot_id": str(bot_id), "capped": bool(reached), "cap_usd": cap["cap_usd"],
-            "warning": warning, "usage_ratio": ratio, "warning_ratio": WARNING_RATIO, **summary}
+            "warning": warning, "usage_ratio": ratio, "warning_ratio": WARNING_RATIO,
+            "evaluation": evaluation_view(result), **summary}
 
 
 def check_monthly_cap(bot_id: str, *, month: Optional[str] = None) -> Dict[str, Any]:

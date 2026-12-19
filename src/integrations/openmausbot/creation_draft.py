@@ -27,8 +27,13 @@ approvalMode mapping (no draft-level auto-approve; a draft never
 weakens approval); memory staging uses the upstream path->text
 format and is applied at confirm with bot rollback on failure
 (upstream createConfiguredBot cleanup); skills/routines staging
-refused (no equivalent safe JARVIS store in this shard's scope --
-routines are governance B-10), compartments stay empty. Confirmation gate unchanged: unconfirmed draft
+(batch2 shard D) holds bounded, whitelist-only entries in the
+upstream compartments and hands them to the confirm callback:
+skills must go through the existing skill approval chain (never
+enabled by staging; grade/enabled/status keys refused here) and
+routines through the existing routines backend bound to the new
+Bot and its Space (space/agent/owner keys refused here, forced at
+confirm). Confirmation gate unchanged: unconfirmed draft
 allocates no employee_id/roster row/model/permissions; confirm calls
 the injected single Registry employee_create, atomically claimed so
 parallel confirms create at most one Bot; callback failure rolls
@@ -54,6 +59,21 @@ ADVANCED_KEYS = frozenset({
 })
 _PROFILE_KEYS = frozenset({"name", "duty", "avatar_id"}) | ADVANCED_KEYS
 _CONSENT_KEYS = frozenset({"acknowledgeLocalAuto", "acknowledgePeerScope"})
+MAX_STAGED_SKILLS = 10
+MAX_STAGED_ROUTINES = 10
+_SKILL_KEYS = frozenset({"name", "description", "content", "slug"})
+_ROUTINE_KEYS = frozenset({
+    "name", "trigger_type", "schedule", "schedule_text", "timezone",
+    "window_start", "window_end", "auto_run", "enabled",
+    "confirm_duplicate", "cost_limit", "cost_period", "action_kind",
+    "action_text", "plan_title", "plan_goal", "plan_steps",
+    "trigger_config",
+})
+_ROUTINE_STR_KEYS = frozenset({
+    "name", "trigger_type", "schedule", "schedule_text", "timezone",
+    "window_start", "window_end", "cost_period", "action_kind",
+    "action_text", "plan_title", "plan_goal",
+})
 _SECRET_MARKERS = ("secret", "api_key", "apikey", "token", "password", "credential")
 STATUS_DRAFT = "draft_unconfirmed"
 STATUS_CONFIRMING = "confirming"
@@ -148,6 +168,106 @@ def _validate_profile(profile: Mapping[str, Any]) -> dict[str, Any]:
     return cleaned
 
 
+def _validate_staged_skills(value: Any) -> list[dict[str, Any]]:
+    """Structural staging validation only; SKILL.md semantics and the
+    approval chain run in the gateway at patch/confirm time. Keys
+    that could pre-approve or enable a skill are refused outright."""
+    if not isinstance(value, list) or len(value) > MAX_STAGED_SKILLS:
+        raise ValueError(
+            f"skills must be a list of at most {MAX_STAGED_SKILLS} entries")
+    cleaned: list[dict[str, Any]] = []
+    names: set[str] = set()
+    for entry in value:
+        if not isinstance(entry, Mapping):
+            raise ValueError("each staged skill must be an object")
+        unknown = set(entry) - _SKILL_KEYS
+        if unknown:
+            raise ValueError(
+                "staged skill keys not allowed (approval/enabled state "
+                f"is never staged): {sorted(unknown)!r}")
+        _reject_secrets(entry, "skills")
+        name = entry.get("name")
+        content = entry.get("content")
+        if not isinstance(name, str) or not name.strip() or len(name) > 100:
+            raise ValueError("staged skill name must be 1-100 characters")
+        if (not isinstance(content, str) or not content.strip()
+                or len(content) > 20000):
+            raise ValueError(
+                "staged skill content must be 1-20000 characters")
+        description = entry.get("description") or ""
+        if not isinstance(description, str) or len(description) > 500:
+            raise ValueError("staged skill description must be <=500 chars")
+        slug = entry.get("slug") or ""
+        if not isinstance(slug, str) or len(slug) > 64:
+            raise ValueError("staged skill slug must be <=64 chars")
+        if name.strip().casefold() in names:
+            raise ValueError(f"duplicate staged skill name: {name!r}")
+        names.add(name.strip().casefold())
+        item = {"name": name.strip(), "description": description.strip(),
+                "content": content}
+        if slug.strip():
+            item["slug"] = slug.strip()
+        cleaned.append(item)
+    return cleaned
+
+
+def _validate_staged_routines(value: Any) -> list[dict[str, Any]]:
+    """Structural staging validation only; trigger/action/cron/Space
+    semantics run through the existing routines validators in the
+    gateway. Space/agent/owner/secret keys are refused: confirm
+    forces the new Bot, its Space and a server-generated secret."""
+    if not isinstance(value, list) or len(value) > MAX_STAGED_ROUTINES:
+        raise ValueError(
+            f"routines must be a list of at most {MAX_STAGED_ROUTINES} entries")
+    cleaned: list[dict[str, Any]] = []
+    names: set[str] = set()
+    for entry in value:
+        if not isinstance(entry, Mapping):
+            raise ValueError("each staged routine must be an object")
+        unknown = set(entry) - _ROUTINE_KEYS
+        if unknown:
+            raise ValueError(
+                "staged routine keys not allowed (Space/agent/owner/"
+                f"secret are forced at confirm): {sorted(unknown)!r}")
+        _reject_secrets(entry, "routines")
+        item: dict[str, Any] = {}
+        for key, item_value in entry.items():
+            if key in _ROUTINE_STR_KEYS:
+                if not isinstance(item_value, str) or len(item_value) > 2000:
+                    raise ValueError(f"staged routine {key} must be a string")
+                item[key] = item_value
+            elif key in ("auto_run", "enabled", "confirm_duplicate"):
+                if not isinstance(item_value, bool):
+                    raise ValueError(f"staged routine {key} must be a boolean")
+                item[key] = item_value
+            elif key == "cost_limit":
+                if item_value is not None and (
+                        isinstance(item_value, bool)
+                        or not isinstance(item_value, (int, float))
+                        or item_value < 0):
+                    raise ValueError("staged routine cost_limit must be >= 0")
+                item[key] = item_value
+            elif key == "plan_steps":
+                if (not isinstance(item_value, list)
+                        or not all(isinstance(s, Mapping) for s in item_value)):
+                    raise ValueError("staged routine plan_steps must be objects")
+                item[key] = copy.deepcopy(list(item_value))
+            elif key == "trigger_config":
+                if not isinstance(item_value, Mapping):
+                    raise ValueError("staged routine trigger_config must be an object")
+                item[key] = copy.deepcopy(dict(item_value))
+        for required in ("name", "trigger_type", "action_kind"):
+            if not str(item.get(required) or "").strip():
+                raise ValueError(f"staged routine {required} is required")
+        item["name"] = item["name"].strip()
+        if (item["name"].casefold() in names
+                and not item.get("confirm_duplicate")):
+            raise ValueError(f"duplicate staged routine name: {item['name']!r}")
+        names.add(item["name"].casefold())
+        cleaned.append(item)
+    return cleaned
+
+
 @dataclass
 class CreationDraft:
     """Upstream BotCreationDraft shape: template + consent + status."""
@@ -211,9 +331,11 @@ def patch_creation_draft(draft: CreationDraft,
                          value: Mapping[str, Any]) -> CreationDraft:
     """Upstream patch(): consent split out, rest merges profile.
 
-    Refused with draft unchanged: autoApprove, memory/skills/routines
-    staging, unknown keys, secret-looking keys at any depth, patching
-    a non-draft. Validation completes before any mutation.
+    Refused with draft unchanged: autoApprove, unknown keys,
+    secret-looking keys at any depth, approval/Space bypass keys in
+    staged skills/routines, patching a non-draft. Staged
+    skills/routines replace their compartment wholesale (empty list
+    clears). Validation completes before any mutation.
     """
     _require_enabled()
     if not isinstance(value, Mapping):
@@ -223,12 +345,11 @@ def patch_creation_draft(draft: CreationDraft,
         raise ValueError(
             "autoApprove is not a draft setting: approval policy is "
             "chosen via approval_policy_id, never weakened by a draft")
-    for compartment in ("skills", "routines"):
-        if value.get(compartment):
-            raise ValueError(
-                f"staging {compartment} requires a created bot; "
-                "it is not applied from a creation draft")
-        value.pop(compartment, None)
+    staged: dict[str, list[dict[str, Any]]] = {}
+    if "skills" in value:
+        staged["skills"] = _validate_staged_skills(value.pop("skills"))
+    if "routines" in value:
+        staged["routines"] = _validate_staged_routines(value.pop("routines"))
     memory_patch: dict[str, str | None] = {}
     if value.get("memory") is not None:
         raw_memory = value.pop("memory")
@@ -259,6 +380,8 @@ def patch_creation_draft(draft: CreationDraft,
                 draft.template["memory"].pop(path, None)
             else:
                 draft.template["memory"][path] = text
+        for compartment, entries in staged.items():
+            draft.template[compartment] = entries
         draft.template["profile"].update(profile_patch)
         for key in ("name", "avatar_id"):
             if draft.template["profile"].get(key) is None:
@@ -281,7 +404,9 @@ def confirm_creation_draft(
             raise DraftStateError("a discarded draft cannot be confirmed")
         draft.status = STATUS_CONFIRMING
     exported = draft.export()
-    payload = {**exported["profile"], "memory": exported["memory"]}
+    payload = {**exported["profile"], "memory": exported["memory"],
+               "skills": exported["skills"],
+               "routines": exported["routines"]}
     try:
         result = employee_create(payload)
         employee_id = (result.get("employee_id")

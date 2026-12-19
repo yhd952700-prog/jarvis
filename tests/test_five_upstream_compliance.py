@@ -4,7 +4,7 @@
 ``THIRD_PARTY_NOTICES.md`` / ``LICENSE.txt``（rakazo/openmausbot 另有
 ``NOTICE.txt``）。根清单两处必须命中五家，且重生不丢：
 
-* ``docs/compliance/sbom-cyclonedx.json`` 含 15 个移植模块组件，
+* ``docs/compliance/sbom-cyclonedx.json`` 含 18 个移植模块组件，
   由 ``scripts/generate_sbom.py`` 读取五家登记确定性追加；
   ``verify`` 对缺失/漂移 fatal。
 * ``packaging/third-party-notices.template.txt``（生成源）与
@@ -20,7 +20,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 FAMILIES = ("hermes", "paperclip", "openclaw", "rakazo", "openmausbot")
-EXPECTED_MODULES = 15  # +Hermes arg_coercion (core fusion 2026-12-19)
+EXPECTED_MODULES = 18  # +rakazo message_pages/computer_status, openmausbot activity (core fusion batch2 2026-12-19)
 
 
 def _family_sbom(family: str) -> dict:
@@ -63,7 +63,7 @@ def test_family_registrations_complete():
 
 
 def test_hermes_skill_draft_live_paths_registered():
-    """审计小项：skill_draft 真活路径三条全登记（不只安装预览）。"""
+    """审计小项：skill_draft 真活路径全登记（不只安装预览）。"""
     data = _family_sbom("hermes")
     module = next(m for m in data["modules"]
                   if m["jarvis_path"].endswith("skill_draft.py"))
@@ -71,6 +71,7 @@ def test_hermes_skill_draft_live_paths_registered():
         "src/gateway/skill_packages.py",
         "src/gateway/skill_draft_chain.py",
         "src/gateway/skills.py",
+        "src/gateway/workbench.py",
     ]
     assert "JARVIS_SKILL_DRAFT_CHAIN_ENABLED" in module["wiring_status"]
 
@@ -157,7 +158,7 @@ def test_notices_template_and_snapshot_cover_five():
 
 
 def test_module_registration_fields_complete():
-    """审计：15 模块 license/notice/port_type 登记齐全且与实盘一致。
+    """审计：18 模块 license/notice/port_type 登记齐全且与实盘一致。
 
     license_file 必填且指向本家 LICENSE.txt；notice_file 显式登记：
     本家有 NOTICE.txt（Apache 两家）则指向它，无（MIT 三家）则为

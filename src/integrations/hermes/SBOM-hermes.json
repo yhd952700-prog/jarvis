@@ -24,9 +24,10 @@
       "modifications": "Core fusion 2026-12-19: in-memory BoundedMemoryStore (second memory truth, no Space) DELETED; module is now the memory kernel's bounded curated layer (scan/bounds/delimiter/frozen snapshot), persistence only via kernel.store/recall under hermes:curated: keys, space_id required fail-closed (B-11), global=within-Space. Content scan advisory in account-memory write/patch responses, default on, fail-open; chat recall injection renders through bound_curated_texts.",
       "wired_into": [
         "src/gateway/account_memory.py",
-        "src/ai/jarvis.py"
+        "src/ai/jarvis.py",
+        "src/gateway/workbench.py"
       ],
-      "wiring_status": "wired default-on: (1) account-memory advisory scan; (2) chat recall injection bounded rendering + kernel curated render for the bot Space; curated add/patch/remove are kernel-layer APIs for authorised runtime callers (no new user tool/UI writer yet)",
+      "wiring_status": "wired default-on: (1) account-memory advisory scan; (2) chat recall injection bounded rendering + kernel curated render for the bot Space; curated add/patch/remove are kernel-layer APIs for authorised runtime callers (no new user tool/UI writer yet) + curated-memory API/UI (batch2)",
       "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
       "notice_file": null,
       "port_type": "behaviour port (re-implemented for Jarvis; no upstream code copied verbatim)"
@@ -44,7 +45,8 @@
       "wired_into": [
         "src/gateway/skill_packages.py",
         "src/gateway/skill_draft_chain.py",
-        "src/gateway/skills.py"
+        "src/gateway/skills.py",
+        "src/gateway/workbench.py"
       ],
       "wiring_status": "wired default-on: (1) skill install preview risk scan in skill_packages.py (advisory, fail-open); (2) skill-draft chain validation parse+scan in skill_draft_chain.py (JARVIS_SKILL_DRAFT_CHAIN_ENABLED default on, module fault fail-open); (3) POST /learn/drafts frontmatter parse in skills.py. Drafts stay pending_approval; risk findings block approval.",
       "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",

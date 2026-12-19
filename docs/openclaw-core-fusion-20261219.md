@@ -53,3 +53,27 @@ channels/whitelist/inbox 文件启动投递通过。
 窗口；check_reply_lock 无异步生产调用点（replier 同步闭包锁定
 发件人），未做同值自检；预算 N/A（三模块不触预算）；桌面/手机
 无前端改动，channel_statuses 形状不变已测。
+
+## 第二批四风险根治（2026-12-19，顺序：先上游移植、再 Space/审批层）
+上游移植段：persistent-dedupe 语义完整落 JARVIS——claim/commit/
+release/forget、key+seen_at+state+ttl、warmup、legacy import 核对
+（plugin-sdk/persistent-dedupe.types.ts、channel-replay-guard.ts）；
+telegram dispatch dedupe 键 account+chat+message_id、TTL 7d
+（extensions/telegram/message-dispatch-dedupe.ts）；无 id 指纹键
+sender+conversation+内容哈希+时间窗（feishu dedupe-key.ts
+text-retry 键含 createTime 的本地等价）。落盘 inbox_external.json
+同文件 dedupe 表与收件箱条目一次原子写，cap 10000、claimed 租约
+300s 可重领、committed TTL 内防重放；旧两代 id 键 claim 时核对。
+Space/审批段：身份唯一口径 sender=实际用户（from.id/From）、
+conversation=会话（chat.id/GroupId），白名单/审批只认 sender，
+群 chat_id 入白名单不再授权任何人（旧绑定须改填本人 user id，
+私聊 chat_id=user id 不受影响）；route 键含 conversation+sender，
+employee/space 绑定锁定、改绑冲突 fail-closed；回复发回
+conversation。落盘不可用：Owner fail-closed 抛
+ChannelPersistenceUnavailable 待渠道重试（不执行、不静默丢），
+非 Owner 参考消息显式 degraded 标记+审计告警；commit 失败同
+标记。渠道本身仍默认关；flag 显式 0 回滚旧行为。
+剩余：无 id 指纹窗内合法同文重复会被丢弃（120s/审批 600s，
+指纹含 sender+conversation+内容，不同人/不同群不误杀）；
+claimed 租约内崩溃且渠道不重投则消息等租约后重投才达；
+旧代码回滚会丢 dedupe 表（messages 保留）。

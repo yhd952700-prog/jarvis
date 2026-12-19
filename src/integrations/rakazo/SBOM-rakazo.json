@@ -18,7 +18,7 @@
       "wired_into": [
         "src/gateway/workbench.py"
       ],
-      "wiring_status": "wired: GET /v1/workbench/layout-config read-only (flag default on; frontend not yet consuming)"
+      "wiring_status": "wired: GET /v1/workbench/layout-config read-only (flag default on; frontend consumes layout in ui2-clean/index.html)"
     },
     {
       "dependencies_introduced": [],
@@ -58,6 +58,42 @@
         "src/gateway/company_space_api.py"
       ],
       "wiring_status": "wired: POST /v1/companies/{company_id}/allowed-domains/validate and member-email/check via email_policy.py (flag default on, advisory, fail-open)"
+    },
+    {
+      "dependencies_introduced": [],
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
+      "notice_file": "src/integrations/rakazo/NOTICE.txt (verbatim upstream NOTICE)",
+      "port_type": "code-level rewrite TypeScript->Python (upstream format/semantics; no TS text copied verbatim)",
+      "vendored_or_third_party": [],
+      "feature_flag": "none (default on; no flag)",
+      "jarvis_path": "src/integrations/rakazo/message_pages.py",
+      "modifications": "loadMessagePage cursor/around semantics transplanted in upstream ThreadMessagePage format; Jarvis Space/owner gate applied by caller, peer-run filtering has no Jarvis equivalent and is not faked.",
+      "upstream_paths": [
+        "apps/api/src/threads/thread-message-pages.ts"
+      ],
+      "wired_into": [
+        "src/ai/conversation_store.py"
+      ],
+      "wiring_status": "wired: GET /v1/chat/history page_size/before/around_seq cursor page (default on), frontend loadHistory consumes olderCursor"
+    },
+    {
+      "dependencies_introduced": [],
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
+      "notice_file": "src/integrations/rakazo/NOTICE.txt (verbatim upstream NOTICE)",
+      "port_type": "code-level rewrite TypeScript->Python (upstream format/semantics; no TS text copied verbatim)",
+      "vendored_or_third_party": [],
+      "feature_flag": "none (default on; no flag)",
+      "jarvis_path": "src/integrations/rakazo/computer_status.py",
+      "modifications": "toComputerStatus state normalisation/takeover-privacy transplanted in upstream ComputerStatus format; computer row derived from real desktop/browser/terminal state, no lease fabricated.",
+      "upstream_paths": [
+        "apps/api/src/computers/computer-status.ts"
+      ],
+      "wired_into": [
+        "src/gateway/desktop_control.py"
+      ],
+      "wiring_status": "wired: GET /v1/desktop-control/bots/{id}/computer status (default on), frontend computer panel consumes it"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

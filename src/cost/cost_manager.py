@@ -1,4 +1,10 @@
-"""Cost management module for Phase 6 SRE."""
+"""Cost management module for Phase 6 SRE.
+
+Budget verdicts delegate to the single Paperclip budget_policy
+engine (core-fusion batch2 B); the former duplicate threshold
+comparisons were deleted. This module keeps provider usage
+records and pricing aggregation only.
+"""
 
 import time
 from dataclasses import dataclass, field
@@ -27,16 +33,28 @@ class UsageRecord:
 
 @dataclass
 class BudgetPolicy:
-    """A budget policy for cost control."""
+    """A budget policy for cost control (adapter over Paperclip engine)."""
     name: str
     max_cost: float = 100.0
     max_tokens: int = 100000
     provider: Provider = Provider.OPENAI
     period: str = "monthly"  # daily, weekly, monthly
+    space_id: str = ""
+
+    def evaluate(self, cost: float):
+        from src.integrations.paperclip.budget_policy import (
+            BudgetScopeType, evaluate_usd_budget)
+
+        space = str(self.space_id or "").strip()
+        return evaluate_usd_budget(
+            limit_usd=float(self.max_cost), observed_usd=float(cost),
+            scope_type=(BudgetScopeType.SPACE if space
+                        else BudgetScopeType.AGENT),
+            scope_id=space or self.name, space_id=space)
 
     def check_budget(self, cost: float) -> bool:
-        """Check if cost is within budget."""
-        return cost <= self.max_cost
+        """Check if cost is within budget (at limit = within)."""
+        return self.evaluate(cost).remaining_amount >= 0
 
 
 @dataclass
@@ -94,30 +112,33 @@ class CostManager:
         return per_model
 
     def apply_budget_policy(self, policy_name: str) -> bool:
-        """Apply a budget policy and return if within budget."""
+        """Apply a budget policy and return if within budget.
+
+        Verdict from the Paperclip engine over total tracked cost
+        (the former total+recent double count was deleted with the
+        duplicate判定).
+        """
         policy = self.budget_policies.get(policy_name)
         if policy is None:
             return True
-
-        # Find recent cost for this policy's provider
-        recent_cost = sum(
-            (u.input_tokens + u.output_tokens) * 0.002 / 1000
-            for u in self.usage_history
-            if u.provider == policy.provider
-        )
-
-        return policy.check_budget(self.total_cost + recent_cost)
+        return policy.check_budget(self.total_cost)
 
     def budget_status(self, policy_name: str) -> Dict[str, Any]:
-        """Get budget status for a policy."""
+        """Get budget status for a policy (Paperclip engine verdict)."""
         policy = self.budget_policies.get(policy_name)
         if policy is None:
             return {"status": "no_policy", "max_cost": 0, "current_cost": self.total_cost}
+        from src.integrations.paperclip.budget_policy import evaluation_view
 
+        result = policy.evaluate(self.total_cost)
         return {
-            "status": "within_budget" if self.total_cost <= policy.max_cost else "over_budget",
+            "status": ("within_budget" if result.remaining_amount >= 0
+                       else "over_budget"),
             "max_cost": policy.max_cost,
             "current_cost": self.total_cost,
             "provider": policy.provider.value,
             "period": policy.period,
+            "space_id": str(policy.space_id or ""),
+            "source": "paperclip_budget_policy",
+            "evaluation": evaluation_view(result),
         }

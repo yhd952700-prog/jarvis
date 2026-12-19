@@ -39,6 +39,7 @@ scheduler; channels themselves stay closed until Hughes opens them.
 from __future__ import annotations
 
 import os
+import time
 import uuid
 from collections import OrderedDict
 from dataclasses import dataclass, field
@@ -101,6 +102,11 @@ class NormalizedInbound:
     text: str
     attachment_refs: tuple[str, ...] = ()
     duplicate: bool = False
+    # Identity口径 (2026-12-19 fusion2): sender is the actual user,
+    # conversation is the chat/group; employee/space come from the
+    # route binding and never from the conversation id.
+    conversation_id: str = ""
+    space_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -131,7 +137,7 @@ class ChannelRouter:
 
     max_seen: int = 10000
     _routes: OrderedDict = field(default_factory=OrderedDict)
-    # dedupe key -> [NormalizedInbound, completed: bool]
+    # dedupe key -> [NormalizedInbound, completed, completed_at, ttl]
     _seen: OrderedDict = field(default_factory=OrderedDict)
     _delivery: dict[str, str] = field(default_factory=dict)
 
@@ -160,6 +166,7 @@ class ChannelRouter:
         if entry is None:
             return False
         entry[1] = True
+        entry[2] = time.time()
         self._evict_completed()
         return True
 
@@ -188,16 +195,35 @@ class ChannelRouter:
         external_sender_key: str,
         employee_id: str,
         session_id: str,
+        conversation_id: str = "",
+        space_id: str = "",
     ) -> None:
         _require_enabled()
+        # Route key includes conversation + sender: members of one
+        # group never share a route, and one sender in two groups
+        # never inherits the other group's identity.
         key = (
             _require_text(channel_id, "channel_id"),
             _require_text(channel_account_id, "channel_account_id"),
+            str(conversation_id or "").strip(),
             _require_text(external_sender_key, "external_sender_key"),
         )
+        employee_id = _require_text(employee_id, "employee_id")
+        space_id = str(space_id or "").strip()
+        existing = self._routes.get(key)
+        if existing is not None and (
+            existing[0] != employee_id or existing[3] != space_id
+        ):
+            # Rebinding a live route to another employee/Space would
+            # silently cross identities; refuse (fail-closed).
+            raise ValueError(
+                "route identity mismatch: already bound to "
+                f"employee={existing[0]!r} space={existing[3]!r}")
         self._routes[key] = (
-            _require_text(employee_id, "employee_id"),
+            employee_id,
             _require_text(session_id, "session_id"),
+            key[2],
+            space_id,
         )
         self._routes.move_to_end(key)
         if self.max_seen > 0:
@@ -214,6 +240,9 @@ class ChannelRouter:
         text: str,
         attachment_refs: tuple[str, ...] = (),
         metadata: Mapping[str, Any] | None = None,
+        conversation_id: str = "",
+        ttl_seconds: float | None = None,
+        now: float | None = None,
     ) -> NormalizedInbound:
         _require_enabled()
         if metadata:
@@ -233,8 +262,19 @@ class ChannelRouter:
         )
         if not isinstance(text, str) or (not text.strip() and not attachment_refs):
             raise ValueError("inbound message needs text or an attachment")
+        conversation_id = str(conversation_id or "").strip()
         dedupe_key = (channel_id, channel_account_id, external_message_id)
         seen_entry = self._seen.get(dedupe_key)
+        if (
+            seen_entry is not None and seen_entry[1]
+            and seen_entry[3] is not None
+            and (now if now is not None else time.time()) - seen_entry[2]
+            > seen_entry[3]
+        ):
+            # Windowed (no-id fingerprint) entry expired: a legit
+            # repeat after the window is a new message, not a dup.
+            del self._seen[dedupe_key]
+            seen_entry = None
         if seen_entry is not None:
             # A redelivery refreshes recency: ids the channel keeps
             # retrying stay in the dedupe window longest.
@@ -249,8 +289,12 @@ class ChannelRouter:
                 text=original.text,
                 attachment_refs=original.attachment_refs,
                 duplicate=True,
+                conversation_id=original.conversation_id,
+                space_id=original.space_id,
             )
-        route_key = (channel_id, channel_account_id, external_sender_key)
+        route_key = (
+            channel_id, channel_account_id, conversation_id,
+            external_sender_key)
         route = self._routes.get(route_key)
         if route is not None:
             self._routes.move_to_end(route_key)
@@ -259,7 +303,7 @@ class ChannelRouter:
                 "external sender is not bound to an employee session; "
                 "register for audit only, do not execute"
             )
-        employee_id, session_id = route
+        employee_id, session_id = route[0], route[1]
         normalized = NormalizedInbound(
             employee_id=employee_id,
             session_id=session_id,
@@ -268,10 +312,37 @@ class ChannelRouter:
             external_message_id=external_message_id,
             text=text.strip(),
             attachment_refs=tuple(attachment_refs),
+            conversation_id=conversation_id,
+            space_id=route[3],
         )
-        self._seen[dedupe_key] = [normalized, False]
+        self._seen[dedupe_key] = [normalized, False, 0.0, ttl_seconds]
         self._evict_completed()
         return normalized
+
+    def seed_completed(
+        self, channel_id: str, channel_account_id: str,
+        external_message_id: str, *, employee_id: str, session_id: str,
+        conversation_id: str = "", space_id: str = "",
+        completed_at: float = 0.0, ttl_seconds: float | None = None,
+    ) -> None:
+        """Warmup: restore a persisted dedupe key as completed.
+
+        Upstream persistent-dedupe warmup semantics: after restart
+        the memory table starts from the durable window instead of
+        empty, so redelivery short-circuits before execution.
+        """
+        _require_enabled()
+        key = (channel_id, channel_account_id, external_message_id)
+        if key in self._seen:
+            return
+        self._seen[key] = [
+            NormalizedInbound(
+                employee_id=employee_id, session_id=session_id,
+                request_id="req-warmup", channel_id=channel_id,
+                external_message_id=external_message_id, text="",
+                conversation_id=conversation_id, space_id=space_id),
+            True, completed_at or time.time(), ttl_seconds]
+        self._evict_completed()
 
     def build_outbound(
         self,

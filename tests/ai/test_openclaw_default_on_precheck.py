@@ -31,7 +31,9 @@ ENVS = (
 
 
 @pytest.fixture(autouse=True)
-def _clean(monkeypatch):
+def _clean(monkeypatch, tmp_path):
+    monkeypatch.setenv(
+        "JARVIS_INBOX_EXTERNAL_FILE", str(tmp_path / "inbox.json"))
     for env in ENVS:
         monkeypatch.delenv(env, raising=False)
     monkeypatch.setattr(channels, "_openclaw_router", None)
