@@ -494,7 +494,14 @@ components:
     category: config
     used: "yes"
     risk: low
-    action: 保持；注意始终使用 yaml.safe_load
+    action: >-
+      保持；注意始终使用 yaml.safe_load。YAML/frontmatter 解析唯一权威
+      （gateway/skill_import.split_frontmatter 与
+      integrations/hermes/skill_draft.parse_skill_markdown 均委托
+      PyYAML，后者手写逐行解析已于 2026-12-19 全球扩展第九批分片 A
+      删除，含 bool 词 slug 保字面与锚点别名拒绝；同批分片 B
+      src/config_manager configs/*.yml 手写 regex 解析已删，改
+      safe_load，与 logging_config/skill_import/gateway 同面）
   - name: packaging
     import_name: packaging
     license: Apache-2.0 OR BSD-2-Clause

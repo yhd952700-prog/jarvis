@@ -13,6 +13,12 @@ import json
 from pathlib import Path
 from typing import Any, Dict
 
+# PyYAML：configs/*.yml 唯一 YAML 解析权威（2026-12-19 全球扩展第九批
+# 分片 B 真替换本文件手写双 regex 扁平解析；MIT，pyproject 已声明
+# pyyaml>=6.0.1、锁 6.0.3、oss-registry used:yes，logging_config/
+# skill_import/gateway 等处同为此权威）。只用 safe_load，绝不 load。
+import yaml
+
 from .common.env_compat import resolve_config_key
 
 # 项目根由本文件位置推导（src/config_manager.py -> 上级即根），不再写死某一台
@@ -132,16 +138,17 @@ class ConfigManager:
                 if config_file.suffix == '.json':
                     file_config = json.loads(content)
                 elif config_file.suffix == '.yml':
-                    # 简单的YAML解析（仅支持基本键值对）
-                    import re
-                    file_config = {}
-                    for match in re.finditer(r'(\w+):\s*"([^"]*)"', content):
-                        file_config[match.group(1)] = match.group(2)
-                    # 也尝试不带引号的值
-                    for match in re.finditer(r'(\w+):\s*(\S+)', content):
-                        key, value = match.group(1), match.group(2)
-                        if key not in file_config:
-                            file_config[key] = value
+                    # PyYAML safe_load 唯一解析权威：嵌套/列表/类型
+                    # 按 YAML 语义，不再 regex 拍平。空文件为空 dict；
+                    # 非 dict 文档 fail-closed 抛错跳过该文件，不猜。
+                    file_config = yaml.safe_load(content)
+                    if file_config is None:
+                        file_config = {}
+                    if not isinstance(file_config, dict):
+                        raise ValueError(
+                            f"YAML 配置顶层必须是映射，实际为 "
+                            f"{type(file_config).__name__}"
+                        )
 
                 # 文件名作为键前缀
                 file_key = config_file.stem
