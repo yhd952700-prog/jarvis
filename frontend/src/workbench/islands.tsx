@@ -1,8 +1,10 @@
 // JARVIS workbench islands: roster + chat message list.
 // Rendering logic adapted from OpenMausBot bot-panel rows / ChatRows and
 // Rakazo chat column (Apache-2.0); state authority stays with the JARVIS
-// adapter/store bridge — islands only render snapshots and emit intents.
-import React, { useEffect, useRef, useState } from "react";
+// adapter/store bridge — islands only render structured snapshots and emit
+// intents. No HTML-string channel: avatars, empty states, approvals and
+// suggestions all arrive as data and render as React nodes.
+import React from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { splitMarkdownBlocks } from "./markdown-stream-blocks";
 import {
@@ -15,10 +17,14 @@ import {
 export interface IslandEmployee {
   id: string; name: string; role: string; dept: string;
   status: string; statusLabel: string; statusColor: string;
-  avatarHtml: string; preview: string; unread: boolean; pinned: boolean;
+  avatarSrc: string; avatarAlt: string;
+  preview: string; unread: boolean; pinned: boolean;
 }
 export interface IslandMessage {
   from: string; text: string; time?: string; kind?: string; decided?: string;
+}
+export interface IslandApproval {
+  requestId: string; title: string; detail: string; reserved: boolean;
 }
 export interface RosterSnapshot {
   employees: IslandEmployee[]; sel: string; query: string;
@@ -26,27 +32,45 @@ export interface RosterSnapshot {
 }
 export interface ChatSnapshot {
   employee: IslandEmployee | null; messages: IslandMessage[];
-  approvalHtml: string; suggestHtml: string; emptyHtml: string;
+  approvals: IslandApproval[]; suggestions: string[]; emptyCreate: boolean;
   kindLabels: Record<string, [string, string]>;
 }
 interface Bridge {
   onPick(id: string): void;
+  onCreate(): void;
   onUnhideAll(): void;
   onClearSpace(): void;
   onDecideApproval(index: number, ok: boolean): void;
+  onDecidePermissionApproval(requestId: string, ok: boolean): void;
+  onSuggestion(text: string): void;
 }
 declare global { interface Window { JarvisIslands?: unknown } }
+
+function Avatar({ employee }: { employee: IslandEmployee }) {
+  return (
+    <span className="av">
+      <span className={"face av-anim-" + employee.status}>
+        <img loading="lazy" decoding="async" src={employee.avatarSrc} alt={employee.avatarAlt} />
+      </span>
+      <span className="dot" style={{ background: employee.statusColor }} />
+    </span>
+  );
+}
 
 function Roster({ snap, bridge }: { snap: RosterSnapshot; bridge: Bridge }) {
   if (!snap.employees.length) {
     if (!snap.total && !snap.query)
-      return <div dangerouslySetInnerHTML={{ __html: (window as any).__jcEmptyHTML?.() ?? "" }} />;
-    if (snap.query) return <p style={{ padding: "var(--sp-4)", color: "var(--ink3)", fontSize: "var(--fs-13)" }}>没有找到这位员工</p>;
+      return (
+        <div className="empty-create">
+          <button className="btn-p" onClick={() => bridge.onCreate()}>＋ 创建第一位员工</button>
+        </div>
+      );
+    if (snap.query) return <p className="roster-empty-note">没有找到这位员工</p>;
     if (snap.spaceFilter)
       return (
-        <div className="empty-state" style={{ padding: "24px 16px", textAlign: "center" }}>
+        <div className="empty-state roster-space-empty">
           <h3>这个空间还没有成员</h3>
-          <p style={{ color: "var(--ink3)" }}>员工都在其他空间，或还没入职这个空间。</p>
+          <p>员工都在其他空间，或还没入职这个空间。</p>
           <button className="btn-p" onClick={() => bridge.onClearSpace()}>显示全部空间</button>
         </div>
       );
@@ -61,12 +85,12 @@ function Roster({ snap, bridge }: { snap: RosterSnapshot; bridge: Bridge }) {
             {head}
             <button className={"bot" + (snap.sel === e.id ? " sel" : "")} data-bot-id={e.id}
               onClick={() => bridge.onPick(e.id)}>
-              <span dangerouslySetInnerHTML={{ __html: e.avatarHtml }} />
+              <Avatar employee={e} />
               <span className="tx">
                 <span className="nm"><b>{e.name}</b><span>{e.role}</span></span>
                 {e.unread
-                  ? <span className="pv" style={{ display: "block", color: "var(--amber)", fontWeight: 700 }}>● 未读</span>
-                  : <span className="pv pv-st" style={{ display: "block", color: e.statusColor }}>{e.preview}</span>}
+                  ? <span className="pv pv-unread">● 未读</span>
+                  : <span className="pv pv-st" style={{ color: e.statusColor }}>{e.preview}</span>}
               </span>
             </button>
           </React.Fragment>
@@ -90,9 +114,25 @@ function MessageBody({ text }: { text: string }) {
 function Chat({ snap, bridge }: { snap: ChatSnapshot; bridge: Bridge }) {
   const e = snap.employee;
   const msgs = snap.messages.filter((m) => m && typeof m.text === "string" && m.text !== "undefined");
+  if (snap.emptyCreate)
+    return (
+      <div className="empty-create">
+        <button className="btn-p" onClick={() => bridge.onCreate()}>＋ 创建第一位员工</button>
+      </div>
+    );
   return (
     <>
-      {snap.approvalHtml && <div dangerouslySetInnerHTML={{ __html: snap.approvalHtml }} />}
+      {snap.approvals.map((a) => (
+        <div className="kindcard kind-approval" key={a.requestId}>
+          <div className="kk">审批请求{a.reserved ? " · 保留边界（Hughes 确认）" : ""}</div>
+          {a.title}
+          {a.detail && <div>{a.detail}</div>}
+          <div className="acts">
+            <button className="ok" onClick={() => bridge.onDecidePermissionApproval(a.requestId, true)}>批准</button>
+            <button className="no" onClick={() => bridge.onDecidePermissionApproval(a.requestId, false)}>拒绝</button>
+          </div>
+        </div>
+      ))}
       {msgs.map((m, i) => {
         if (m.kind && snap.kindLabels[m.kind]) {
           const [label, cls] = snap.kindLabels[m.kind];
@@ -106,7 +146,7 @@ function Chat({ snap, bridge }: { snap: ChatSnapshot; bridge: Bridge }) {
                   <button className="no" onClick={() => bridge.onDecideApproval(i, false)}>拒绝</button>
                 </div>
               ) : m.decided ? (
-                <div style={{ marginTop: "var(--sp-1)", color: "var(--ink2)" }}>{m.decided}</div>
+                <div className="kind-decided">{m.decided}</div>
               ) : null}
               <time>{m.time ?? ""}</time>
             </div>
@@ -120,7 +160,11 @@ function Chat({ snap, bridge }: { snap: ChatSnapshot; bridge: Bridge }) {
           return <div className={"msg me" + (cont ? " cont" : "")} key={i}><div><div className="bub"><MessageBody text={m.text} /></div>{time}</div></div>;
         return (
           <div className={"msg" + (cont ? " cont" : "")} key={i}>
-            {cont ? <div className="mav-sp" /> : <div className="mav" dangerouslySetInnerHTML={{ __html: e?.avatarHtml ?? "" }} />}
+            {cont ? <div className="mav-sp" /> : (
+              <div className="mav">
+                {e && <img loading="lazy" decoding="async" src={e.avatarSrc} alt={e.avatarAlt} />}
+              </div>
+            )}
             <div>
               {!cont && <div className="who"><b>{e?.name ?? "AI 员工"}</b>{e ? " · " + e.role : ""}</div>}
               <div className="bub"><MessageBody text={m.text} /></div>
@@ -129,7 +173,13 @@ function Chat({ snap, bridge }: { snap: ChatSnapshot; bridge: Bridge }) {
           </div>
         );
       })}
-      {snap.suggestHtml && <div dangerouslySetInnerHTML={{ __html: snap.suggestHtml }} />}
+      {snap.suggestions.length > 0 && (
+        <div className="suggest-row">
+          {snap.suggestions.map((t) => (
+            <button className="chip suggest-chip" key={t} onClick={() => bridge.onSuggestion(t)}>{t}</button>
+          ))}
+        </div>
+      )}
     </>
   );
 }

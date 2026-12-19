@@ -24,7 +24,50 @@
 | 桌面三区壳 | 保留+学形态 | Rakazo shell/app-rail Apache-2.0 | 三区锁定不搬整壳 |
 | 手机 Companion | 保留+学形态 | Rakazo mobile 信息架构 Apache-2.0 | RN 不移植，同组件响应式 |
 | 设计系统 | 保留 | JARVIS 令牌唯一源 | 不引入 Tailwind 第二色板；上游类名映射令牌 |
-| frontend/ 旧组件库 | 清理（分批） | 自研未接后端 | AgentList/AgentCard/useWebSocket 模型错位无消费者，islands 覆盖后删；ChatWindow/ChatMessage 不采用一并删 |
+| frontend/ 旧组件库 | 清理（本批整删） | 自研未接后端 | 20 组件+hooks+types+utils+Tailwind 第二样式权威全删（无消费者实测）；frontend/src 只剩 workbench islands 五文件 |
 | console-src 旧控制台 | 合并/退役（另批） | 自研 | 回滚面，退役须正典登记+打包同步 |
 
 许可证：Rakazo/OpenMausBot Apache-2.0（LICENSE+NOTICE 保留，enterprise/ 禁）；Paperclip/Hermes/OpenClaw MIT 版权行保留；OpenClaw THIRD_PARTY_NOTICES 随件。第三方剔除遥测/品牌资产；mermaid/katex/pdfjs 懒加载登记 SBOM。
+
+## 无补丁无重叠计数（Hughes 2026-12-19 重申后复核）
+
+口径：ui2 作者源 = 全文剔除注入 bundle 标记区；bundle 为生成物，源在
+frontend/src/workbench，禁手改。基线 integration 53e8c4c9 → 本批。
+
+| 指标 | 基线 | 本批 | 说明 |
+|---|---|---|---|
+| 作者源字节 | 949,609 | 949,281 | -328；全文 1,102,083（+React bundle 152,746） |
+| rosterHTML/msgsHTML 引用 | 3/3 | 0/0 | 旧渲染函数整删 |
+| emptyHTML/suggestHTML/permApprovalCardsHTML | 3/3/7 | 0/0/0 | 改结构化快照，删 HTML 字符串通道 |
+| islands dangerouslySetInnerHTML | 6 | 0 | 头像/空态/审批/建议/创建头像全结构化 |
+| islands 组件内 <style> | 1 | 0 | 样式并回 ui2 唯一 style，复用 avgrid/avopt/modal-foot |
+| style 块 / !important | 1 / 49 | 1 / 49 | 未新增；49 条为治理线实测承重保留（见下） |
+| addEventListener（作者源） | 55 | 55 | islands 新增 0（React onClick 14）；未替换模块旧监听未动 |
+| document click 监听 | 2 | 2 | 治理线双分发器，未新增 |
+| innerHTML（作者源） | 106 | 103 | -3；余为未替换模块 |
+| data-act（作者源） | 188 | 179 | -9；island 意图走 bridge 回调 |
+| MutationObserver / 重复静态 id | 0 / 0 | 0 / 0 | 181 静态 id 零重复 |
+| frontend/src 文件 | 52 | 5 | 旧库整删，只剩 workbench islands |
+| 全仓 diff（对基线） | — | +1,243 / -8,686 行 | 净删 7,443 行 |
+
+唯一权威：员工列表/聊天消息/创建表单 = React islands；业务状态 =
+adapter/store（islands useState 仅创建表单本地字段 5 + 跟随状态机，
+不存业务数据）；头像资产 = avatarAsset() 单源（islands 取 src/alt，
+旧面 avatarIMG 由它派生）；样式 = ui2 唯一 style + JARVIS 令牌；
+ui2-workbench 为 sync 生成副本（md5 相等、--check 守卫），非第二权威。
+
+保留项（实测理由 + 清除计划）：
+- draftForm 编辑表单（1 定义+1 调用）：高级资料字段创建 island 尚未覆盖，
+  创建路径已唯一走 island；下批员工资料 island 统一创建/编辑后整删
+  draftForm/renderAvGrid。
+- avHTML/stateBadgeHTML 等 HTML 构建器：供组织图/电脑区/抽屉等未替换面；
+  各面 island 化时逐个删，头像资产已单源。
+- 作者源 innerHTML 103 / 监听 55 / data-act 179 / onclick 属性 21：
+  未替换模块（任务/审批/电脑/连接/模型/用量/设置等）旧实现；按剩余顺序
+  逐模块替换，每批计数必须下降、不得新增。
+- !important 49：治理 F-03 实验实测承重（删则 336 元素状态样式漂移）；
+  逐条清除须带 computed-style 快照比对，不盲删。
+- console-src 旧控制台：回滚面，与 ui2 双实现并存；退役另批（正典登记+
+  打包同步），退役前不新增功能。
+- React bundle +152,746B：组件层地基成本；后续模块逐块删旧后作者源
+  继续下降，bundle 增量须逐批报告。

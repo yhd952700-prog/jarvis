@@ -205,9 +205,12 @@ def test_ui2_frontend_13states_wiring():
     assert html.count("stateBadgeHTML(e)") >= 4
     assert ".state-badge-waiting_for_input" in html
     assert ".state-badge-blocked" in html
-    # 左栏/手机名单：动画类 + 原因行（rosterHTML 双渲同源）
-    assert 'class="face av-anim-${st}"' in html
-    assert 'stateDetailText(e)?" · "+esc(stateDetailText(e))' in html
+    # 左栏/手机名单：动画类 + 原因行（React island 结构化快照同源；
+    # 原因文本经 React 文本节点渲染自动转义，不再拼 HTML 字符串）
+    islands = (ROOT / "frontend/src/workbench/islands.tsx").read_text(encoding="utf-8")
+    assert '"face av-anim-" + employee.status' in islands
+    assert 'stateDetailText(e)?" · "+stateDetailText(e)' in html
+    assert "{e.preview}" in islands
     # 只渲当前端（双 DOM 清理后）：同一 _rh 按端写入 phList/roster。
     assert "renderRosterIsland" in html
     assert 'renderRosterIsland(_m?"phList":"roster")' in html
