@@ -606,7 +606,17 @@ def mount_console(
         rel = path.lstrip("/")
         # /console/* 永远是旧驾驶舱（默认入口切 ui2 后它的保留前缀）。
         # 显式点名旧包而旧包缺失时诚实 404 提示，不拿 ui2 外壳冒充。
+        # 退役观察（docs/console-retirement-20261219.md）：旧前缀命中计数
+        # 落 app.state.legacy_console_hits，进程内只警告一次——删除批以
+        # 观察归零为门，不靠猜测无人再用旧入口。
         if rel == "console" or rel.startswith("console/"):
+            hits = int(getattr(app.state, "legacy_console_hits", 0) or 0) + 1
+            app.state.legacy_console_hits = hits
+            if hits == 1:
+                logger.warning(
+                    "旧 console 前缀 /console/* 被访问（退役观察计数开始）；"
+                    "ui2 是唯一前端权威，默认入口在根路径"
+                )
             if console_static is None:
                 return _not_built()
             sub = rel[len("console"):].lstrip("/") or "index.html"
