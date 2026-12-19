@@ -15,8 +15,7 @@
    :func:`structure_reply` 与 ``docs/a3r-reasoning-rebuttal.md``。
 3. **查资料先核实**（§3）：核实检查点在 ``src/ai/web_research.py`` 的
    :func:`answer_with_verification` 里（无来源→不说/标明），本模块只
-   做结构化包装；``src/ai/collaboration.py`` 的 researcher 执行链路
-   （``MultiAgentTeam.research``）走的就是它。
+   做结构化包装；researcher 角色提示词（team_service）要求走的就是它。
 4. **反驳机制**（§4–§6）：触发条件可测（事实冲突 / 明显损失风险），
    触发时直说、给替代方案、等 Hughes 定（走现有审批/确认机制）；
    反驳记审计（``a3r.rebuttal``），群聊互驳只认真实冲突、不演假辩论。
@@ -660,7 +659,7 @@ def audit_capability_gaps(*, plugins_dir: Optional[str] = None) -> Dict[str, Any
     from ..gateway.chat_tool_settings import CHAT_TOOL_GRADES
     from .tools.plugin_tools import PLUGIN_TOOL_CATALOG, build_plugin_tools
     from .vendor_presets import validate_vendor_presets
-    from .collaboration import ROLE_TOOL_ALLOWLIST
+    from .team_service import ROLE_TOOL_ALLOWLIST
 
     catalog_ids = [str(entry.get("id") or "") for entry in PLUGIN_TOOL_CATALOG]
     available = [entry for entry in PLUGIN_TOOL_CATALOG if entry.get("available")]

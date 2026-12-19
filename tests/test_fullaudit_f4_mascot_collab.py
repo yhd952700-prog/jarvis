@@ -3,7 +3,7 @@
 覆盖：
 - 基线集成 E 线 13 状态引擎（单引擎，不建第二套）；
 - Collaborating 只由真实 collaboration 事件产生，working 不推导；
-- ai.collaboration delegate 真执行发协作开始/结束（双向）；
+- team_service delegate 真执行发协作开始/结束（双向）；
 - a2b 缺材料带 bot_id -> blocked（原因+等待对象），不带丢弃；
 - 等人拍板带 bot_id -> awaiting_approval；派子任务审批 -> 派活者等待审批；
 - 用户聊天回复解除 waiting_for_input；工具失败后同轮完成解除 error；
@@ -134,8 +134,9 @@ def test_a2b_producers_carry_bot_id(tmp_path, monkeypatch):
     assert data["bot_id"] == "bot-a" and data["event"] == "waiting_material"
 
 
-def test_collaboration_delegate_emits_real_activity(monkeypatch):
-    from src.ai.collaboration import MultiAgentTeam, Role
+def test_collaboration_delegate_emits_real_activity(monkeypatch, tmp_path):
+    from src.ai.team_service import TeamService
+    from src.ai.team_store import TeamStore
 
     class FakeProvider:
         def generate_with_retry(self, prompt, **kwargs):
@@ -144,22 +145,24 @@ def test_collaboration_delegate_emits_real_activity(monkeypatch):
             seen.append(snap.activity)
             return "done"
 
-    team = MultiAgentTeam("t", provider=FakeProvider())
-    manager_id = team.hire(Role.MANAGER, agent_id="mgr-1")
-    worker_id = team.hire(Role.RESEARCHER, agent_id="wrk-1")
+    service = TeamService(
+        provider=FakeProvider(),
+        store=TeamStore(str(tmp_path / "team.db")))
+    manager_id = service.manager_id
+    worker_id = service._members["researcher"].id
     seen = []
-    result = team.delegate_async(manager_id, Role.RESEARCHER, "调研")
+    result = service.dispatch("principal-1", "researcher", "调研")
     assert result["status"] == "accepted"
     import time as _time
     for _ in range(100):
-        if seen and not get_avatar_engine().snapshot("wrk-1").activity:
+        if seen and not get_avatar_engine().snapshot(worker_id).activity:
             break
         _time.sleep(0.05)
     assert seen and seen[0]["type"] == "collaborating"
-    assert seen[0]["collaborators"] == ["mgr-1"]
+    assert seen[0]["collaborators"] == [manager_id]
     # 结束后活动清除。
-    assert not get_avatar_engine().snapshot("wrk-1").activity
-    assert not get_avatar_engine().snapshot("mgr-1").activity
+    assert not get_avatar_engine().snapshot(worker_id).activity
+    assert not get_avatar_engine().snapshot(manager_id).activity
 
 
 def test_no_event_employee_presented_offline_not_idle():

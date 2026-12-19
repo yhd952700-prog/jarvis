@@ -246,8 +246,8 @@ class TeamStore:
     def ensure_member(self, role: str, agent_id: Optional[str] = None) -> Dict[str, Any]:
         """按需建一条队员记录（已有就直接返回，不覆盖）。
 
-        队员只在这里出现：派活（create_task / create_held_task）、雇佣
-        （MultiAgentTeam 里 hire 出来的，绑到角色上）。全新库里没有
+        队员只在这里出现：派活（create_task / create_held_task）时按需建
+        （执行者绑到角色上）。全新库里没有
         队员是正常的——空白开局，不预摆。
         """
         if role not in TEAM_ROLES:
@@ -647,7 +647,7 @@ class TeamStore:
 
     def cancel_task(self, task_id: str, reason: str = "") -> Dict[str, Any]:
         """叫停：记录标已取消；队员回空闲。正在跑的那一次调用结束后
-        结果不再采用（见 collaboration.delegate_async 的终态守卫）。"""
+        结果不再采用（见 team_service 派活的终态守卫）。"""
         now = time.time()
         with self._lock:
             task = self.get_task(task_id)

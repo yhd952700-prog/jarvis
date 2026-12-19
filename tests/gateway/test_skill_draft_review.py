@@ -246,7 +246,7 @@ def test_team_task_failure_review_unit(env):
 
 def test_team_task_failure_real_funnel(env):
     """真实漏斗：队员执行失败落终态后产出失败复盘草稿。"""
-    from src.ai.collaboration import MultiAgentTeam, Role
+    from src.ai.team_service import TeamService
     from src.ai.team_store import TeamStore
 
     class _FailingProvider:
@@ -254,17 +254,14 @@ def test_team_task_failure_real_funnel(env):
             raise ValueError("客户名单字段缺失，无法继续整理")
 
     def run_one(title):
-        team = MultiAgentTeam(
-            name="t", provider=_FailingProvider(),
-            team_store=TeamStore(str(env["tmp"] / f"{title}.db")))
-        manager = team.hire(Role.MANAGER)
-        team.hire(Role.RESEARCHER)
-        accepted = team.delegate_async(manager, Role.RESEARCHER, title)
+        store = TeamStore(str(env["tmp"] / f"{title}.db"))
+        service = TeamService(provider=_FailingProvider(), store=store)
+        accepted = service.dispatch("principal-1", "researcher", title)
         assert accepted["status"] == "accepted"
         deadline = time.time() + 30
         record = None
         while time.time() < deadline:
-            record = team.get_team_task(accepted["task_id"])
+            record = store.get_task(accepted["task_id"])
             if record and record["status"] in ("done", "failed"):
                 break
             time.sleep(0.05)
@@ -285,7 +282,9 @@ def test_team_task_failure_real_funnel(env):
         drafts = [r for r in env["skills"].list_records()
                   if (r.get("metadata") or {}).get("review_source_kind")
                   == "team_task"]
-        if drafts:
+        # 草稿落盘可见与 approval_id 写回是两段写：等接线完成再断言
+        # （与 test_skill_draft_auto 同口径，断言不变）。
+        if drafts and (drafts[0].get("metadata") or {}).get("approval_id"):
             break
         time.sleep(0.05)
     assert len(drafts) == 1

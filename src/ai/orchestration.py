@@ -31,7 +31,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from src.ai.delegation_registry import REGISTRY as _DELEGATION_REGISTRY
 from src.ai.delegation_registry import DelegationRejected, current_chain, run_with_chain
-from src.ai.goal_task_graph import TaskNode, TaskStatus
+from src.ai.goal_task_graph import GoalDefinition, GoalTaskGraph, TaskNode, TaskStatus
 from src.workbench.store import JARVIS_ID
 
 #: task_type → 岗位关键词（成员 Bot 的 job 字段命中任一即算岗位直配）。
@@ -97,21 +97,32 @@ def select_assignments(
             continue
         chosen: Optional[str] = None
         reason = ""
+        preassigned = str(task.metadata.get("bot_id") or "")
+        if preassigned and any(str(m["id"]) == preassigned for m in pool):
+            # 调用方已确定执行者（单任务派活 / 小队子任务）：编排不改派，
+            # 只登记执行。预绑定不在成员池时不静默换人，走下方无可用成员。
+            chosen = preassigned
+            reason = "预绑定"
         direct = [m for m in pool if job_matches(task.task_type, str(m.get("job") or ""))]
-        if len(direct) == 1:
-            chosen = str(direct[0]["id"])
-            reason = "岗位直配"
-        else:
-            candidates = direct if direct else list(pool)
-            if chooser is not None and candidates:
-                picked = chooser(task, candidates)
-                if picked:
-                    chosen = str(picked)
-                    reason = "Lead 选人"
-            if chosen is None and candidates:
-                ordered = _member_load_order(candidates)
-                chosen = str(min(ordered, key=lambda m: load[str(m["id"])])["id"])
-                reason = "负载兜底" if not direct else "岗位多命中·负载兜底"
+        if preassigned and chosen is None:
+            reason = "预绑定执行者不在成员池"
+            task.metadata["bot_id"] = None
+            task.assigned_agent = None
+        elif chosen is None:
+            if len(direct) == 1:
+                chosen = str(direct[0]["id"])
+                reason = "岗位直配"
+            else:
+                candidates = direct if direct else list(pool)
+                if chooser is not None and candidates:
+                    picked = chooser(task, candidates)
+                    if picked:
+                        chosen = str(picked)
+                        reason = "Lead 选人"
+                if chosen is None and candidates:
+                    ordered = _member_load_order(candidates)
+                    chosen = str(min(ordered, key=lambda m: load[str(m["id"])])["id"])
+                    reason = "负载兜底" if not direct else "岗位多命中·负载兜底"
         if chosen is not None:
             load[chosen] += 1
             task.metadata["bot_id"] = chosen
@@ -238,6 +249,39 @@ def aggregate(
     }
 
 
+
+def build_preassigned_graph(
+    goal_id: str,
+    description: str,
+    specs: Sequence[Dict[str, Any]],
+) -> GoalTaskGraph:
+    """已确定执行者的任务图（单任务派活 / 小队子任务迁入编排的入口）。
+
+    specs 每项：id / description / task_type / bot_id（预绑定执行者）/
+    metadata（可选）。不做模型分解、不启 observability 记忆面——分解与
+    执行者选择已由调用方完成，编排只负责登记、执行、聚合唯一权威。
+    """
+    graph = GoalTaskGraph(
+        provider=object(),
+        goal=GoalDefinition(id=goal_id, description=description),
+        enable_observability=False,
+    )
+    nodes = []
+    for spec in specs:
+        metadata = dict(spec.get("metadata") or {})
+        metadata["bot_id"] = str(spec.get("bot_id") or "")
+        nodes.append(TaskNode(
+            id=str(spec["id"]),
+            description=str(spec.get("description") or ""),
+            task_type=str(spec.get("task_type") or "general"),
+            depends_on=list(spec.get("depends_on") or []),
+            assigned_agent=metadata["bot_id"] or None,
+            metadata=metadata,
+        ))
+    graph._store_tasks(goal_id, nodes)
+    return graph
+
+
 class TeamOrchestrator:
     """一次团队编排的运行时。runner/cap_status/notify 全部注入，便于演练与单测。"""
 
@@ -255,6 +299,8 @@ class TeamOrchestrator:
         state_path: Optional[str] = None,
         space_id: str = "",
         delegation_registry: Any = None,
+        allow_substitute: bool = True,
+        synthesize: bool = True,
     ) -> None:
         self.graph = graph
         self.members = [dict(m) for m in members]
@@ -269,6 +315,10 @@ class TeamOrchestrator:
         #: 每次派活经委派登记唯一面登记，跨 Space/环/超深 fail-closed。
         self.space_id = str(space_id or "").strip()
         self.delegation_registry = delegation_registry or _DELEGATION_REGISTRY
+        #: 预绑定执行者场景（单任务派活/小队子任务）不换人、不汇总：
+        #: 失败如实回调用方处置，汇总由调用方自己的账面完成。
+        self.allow_substitute = allow_substitute
+        self.synthesize = synthesize
         self._cancelled = threading.Event()
         self._bot_locks: Dict[str, threading.Lock] = {}
         self._locks_guard = threading.Lock()
@@ -313,14 +363,13 @@ class TeamOrchestrator:
     def _member_brief_for(self, task: TaskNode, handover: Optional[Dict[str, str]] = None) -> str:
         return build_brief(self.graph.tasks, task, handover=handover)
 
-    def _run_one(self, task: TaskNode, bot_id: str, brief: str, attempt: int) -> str:
-        if self.cap_status is not None and bot_id != self.lead_id:
-            status = self.cap_status(bot_id)
-            if status.get("capped"):
-                raise MemberCapReached(
-                    f"成员「{task.metadata.get('bot_name') or bot_id}」本月用量已达上限"
-                    f"（${status.get('cap_usd')}），这件活先停。要继续，去设置里调高它的上限。"
-                )
+    def register_dispatch(self, task: TaskNode, bot_id: str) -> Any:
+        """同步预登记一次派活（异步派活的受理门）。
+
+        跨 Space/环/超深在此 fail-closed 抛 DelegationRejected，调用方
+        据此同步拒绝、不建任务、不标忙；登记成功后 _run_one 消费同一
+        记录执行，不重复登记。成员 space 归属与 _run_one 同口径。
+        """
         member = next((m for m in self.members if str(m.get("id")) == bot_id), {})
         member_space = str(member.get("space_id") or "").strip()
         record = self.delegation_registry.register(
@@ -329,10 +378,29 @@ class TeamOrchestrator:
             space_id=self.space_id or member_space,
             child_space_id=member_space or None,
             goal=self.graph.goal.description if self.graph.goal else "",
-            task_id=task.id,
+            task_id=str(task.metadata.get("delegation_task_id") or task.id),
             chain=current_chain(),
         )
+        task.metadata["_delegation_record"] = record
         task.metadata["delegation_id"] = record.delegation_id
+        return record
+
+    def _run_one(self, task: TaskNode, bot_id: str, brief: str, attempt: int) -> str:
+        if self.cap_status is not None and bot_id != self.lead_id:
+            status = self.cap_status(bot_id)
+            if status.get("capped"):
+                raise MemberCapReached(
+                    f"成员「{task.metadata.get('bot_name') or bot_id}」本月用量已达上限"
+                    f"（${status.get('cap_usd')}），这件活先停。要继续，去设置里调高它的上限。"
+                )
+        record = task.metadata.pop("_delegation_record", None)
+        if record is None or record.child_agent_id != bot_id:
+            if record is not None:
+                self.delegation_registry.finish(
+                    record.delegation_id, status="failed",
+                    error="预登记执行者与实际执行者不一致，作废重登记")
+            record = self.register_dispatch(task, bot_id)
+            task.metadata.pop("_delegation_record", None)
         try:
             with self._bot_lock(bot_id):
                 result = run_with_chain(
@@ -389,7 +457,7 @@ class TeamOrchestrator:
                 attempts.append({"bot_id": current, "bot_name": bot.get("name"),
                                  "error": str(exc)})
                 tried.append(current)
-                if attempt_no >= 2:
+                if not self.allow_substitute or attempt_no >= 2:
                     raise
                 substitute = self._find_substitute(task, tried)
                 if substitute is None:
@@ -430,15 +498,16 @@ class TeamOrchestrator:
             # 如实交代；汇总本身失败则 synthesis=None 并在聚合里注明。
             synthesis: Optional[str] = None
             synthesis_error: Optional[str] = None
-            brief = build_synthesis_brief(
-                self.graph.goal.description if self.graph.goal else "", tasks)
-            try:
-                synthesis = self.runner(
-                    self.lead_id, brief,
-                    idempotency_key=f"{goal_id}:synthesis",
-                )
-            except Exception as exc:  # noqa: BLE001 - 汇总失败如实标注，不假装
-                synthesis_error = str(exc)
+            if self.synthesize:
+                brief = build_synthesis_brief(
+                    self.graph.goal.description if self.graph.goal else "", tasks)
+                try:
+                    synthesis = self.runner(
+                        self.lead_id, brief,
+                        idempotency_key=f"{goal_id}:synthesis",
+                    )
+                except Exception as exc:  # noqa: BLE001 - 汇总失败如实标注，不假装
+                    synthesis_error = str(exc)
             usage = snapshot(meter)
         result = aggregate(
             goal_id,

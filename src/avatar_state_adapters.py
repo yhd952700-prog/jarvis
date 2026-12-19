@@ -327,10 +327,10 @@ SOURCE_STATUS: List[Dict[str, Any]] = [
         "实例；仅提供 map_employee_status 纯映射，未接线。",
     },
     {
-        "source": "collaboration delegate (ai.collaboration MultiAgentTeam)",
+        "source": "team delegate (ai.team_service via TeamOrchestrator)",
         "events": ["collaboration.started", "collaboration.ended"],
         "status": "connected",
-        "note": "F4 接通：delegate 同步执行与 _run_delegated 异步执行"
+        "note": "F4 接通：team_service 派活经 TeamOrchestrator 异步执行"
         "真实开始/结束时对执行者与派活者发 Collaborating 活动"
         "（Working 活动类型，非第 14 状态）；审批待批的 delegate_subtask"
         "不发协作（还没真正派下去，不冒充）。",

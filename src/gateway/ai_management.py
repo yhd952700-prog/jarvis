@@ -5402,7 +5402,7 @@ def list_employee_capabilities() -> Dict[str, Any]:
 #
 # 队员是贾维斯的“手下”（5 个角色，按需出现，没派过活时列表为空），
 # Hughes 只跟贾维斯一个人说话；这里没有任何“给某队员派活”的入口，
-# 派活只走聊天主循环里的队长拆解（C 组接线时调 MultiAgentTeam.delegate_async）。
+# 派活只走聊天主循环里的队长拆解（调 team_service.dispatch，编排唯一权威 TeamOrchestrator）。
 # 队员任务与进度数字的唯一来源是 src/ai/team_store.py，前端只展示。
 
 
@@ -5483,7 +5483,7 @@ def cancel_team_task(
     viewer: Optional[GoalViewer] = Depends(_goal_viewer),
 ) -> Dict[str, Any]:
     """叫停一条在跑的队员任务：记录标已取消；后台晚归的结果不再采用
-    （team_store 的终态守卫 + collaboration 的终态守卫双重拦住）。"""
+    （team_store 的终态守卫 + team_service 的终态守卫双重拦住）。"""
     viewer = _as_viewer(viewer)
     _team_viewer_or_404(viewer)
     from src.ai.team_service import get_team_service

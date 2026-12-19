@@ -185,7 +185,7 @@ def test_source_status_honest_unconnected():
     assert by_source["agent stop/recover + bot lifecycle (workbench)"] == "connected"
     assert by_source["kernels.execution / workflow.engine (EventBus)"] == "partial"
     assert by_source["workflow approval decided/expired (workflow.engine)"] == "partial"
-    assert by_source["collaboration delegate (ai.collaboration MultiAgentTeam)"] == "connected"
+    assert by_source["team delegate (ai.team_service via TeamOrchestrator)"] == "connected"
     # D4/D5 Hughes 2026-12-16 永久关闭。
     assert by_source["D4 打包管线 / D5 埋点 sink"] == "permanently_off"
 

@@ -3,8 +3,9 @@
 - src.ai.agent_factory 整模块退役：承重绑定迁 src.ai.agent_bindings，
   AgentFactory/角色目录/AgentSpec/AgentRuntimeService 删除（生产引用 0）；
 - collaboration 第二总线 MessageBus/AgentMessage/MessageKind/Collaborator
-  删除，事件唯一权威 kernels/event EventBus；MultiAgentTeam 邮箱内化，
-  delegate_async 登记唯一面与跨 Space fail-closed 不回退；
+  删除，事件唯一权威 kernels/event EventBus；第七批 collaboration
+  执行体整模块删除，派活经 team_service → TeamOrchestrator 登记唯一面，
+  跨 Space fail-closed 不回退；
 - facade agent/realtime 改指唯一权威（identity，非副本）。
 """
 
@@ -41,22 +42,19 @@ def test_agent_factory_module_retired_bindings_moved():
 
 
 def test_collaboration_second_bus_retired():
-    collab = importlib.import_module("src.ai.collaboration")
-    for name in ("MessageBus", "AgentMessage", "MessageKind", "Collaborator"):
-        assert not hasattr(collab, name), name
-    team = collab.MultiAgentTeam(name="six6", provider=_EchoProvider())
-    assert not hasattr(team, "bus")
+    with pytest.raises(ModuleNotFoundError):
+        importlib.import_module("src.ai.collaboration")
 
 
-def test_collaboration_delegate_still_executes_and_registers():
-    from src.ai.collaboration import MultiAgentTeam, Role
+def test_collaboration_delegate_still_executes_and_registers(tmp_path):
     from src.ai.delegation_registry import REGISTRY
+    from src.ai.team_service import TeamService
+    from src.ai.team_store import TeamStore
 
     provider = _EchoProvider()
-    team = MultiAgentTeam(name="six6", provider=provider)
-    manager = team.hire(Role.MANAGER)
-    team.hire(Role.RESEARCHER)
-    result = team.delegate_async(manager, Role.RESEARCHER, "查资料")
+    service = TeamService(
+        provider=provider, store=TeamStore(str(tmp_path / "team.db")))
+    result = service.dispatch("principal-1", "researcher", "查资料")
     assert result["status"] == "accepted"
     assert result.get("delegation_id")
     import time
@@ -70,15 +68,15 @@ def test_collaboration_delegate_still_executes_and_registers():
     assert provider.prompts
 
 
-def test_collaboration_cross_space_still_rejected_not_executed():
-    from src.ai.collaboration import MultiAgentTeam, Role
+def test_collaboration_cross_space_still_rejected_not_executed(tmp_path):
+    from src.ai.team_service import TeamService
+    from src.ai.team_store import TeamStore
 
     provider = _EchoProvider()
-    team = MultiAgentTeam(name="six6", provider=provider)
-    manager = team.hire(Role.MANAGER)
-    team.hire(Role.RESEARCHER)
-    result = team.delegate_async(
-        manager, Role.RESEARCHER, "查资料",
+    service = TeamService(
+        provider=provider, store=TeamStore(str(tmp_path / "team.db")))
+    result = service.dispatch(
+        "principal-1", "researcher", "查资料",
         space_id="space-a", child_space_id="space-b",
     )
     assert result["status"] == "failed"
