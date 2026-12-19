@@ -430,10 +430,10 @@ body.reduce-motion *{animation:none!important;transition:none!important}
 .work-form input{flex:1;min-width:160px}
 .roster .empty-create{display:none}
 </style><style id="hughes-1218-fix">
-body.no-emp #view-chat.on{grid-template-columns:minmax(0,1fr) 360px}
-body.no-emp #compPanel{display:block!important}
-body.no-emp .stream{display:flex;align-items:center;justify-content:center}body.no-emp .col{width:100%}body.no-emp .welcome{padding:36px 32px;margin:auto;max-width:440px;text-align:center;background:var(--raised);border:1px solid var(--line);border-radius:24px}body.no-emp .ph-list{display:flex;align-items:center;justify-content:center}body.no-emp .empty-create{margin:auto 16px!important;width:calc(100% - 32px);box-sizing:border-box}
-body.no-emp .welcome .btn-p,.empty-create .btn-p{white-space:nowrap;width:auto;min-width:260px;min-height:52px;padding:14px 28px;line-height:1.4;font-size:16px}.empty-state .btn-p{min-height:48px;line-height:1.4;padding:12px 24px}
+body.no-emp #view-chat.on{grid-template-columns:minmax(0,1fr)}
+body.no-emp #compPanel{display:none!important}
+body.no-emp .stream{display:flex;align-items:center;justify-content:center}body.no-emp .col{width:100%;max-width:none;display:flex;align-items:center;justify-content:center}body.no-emp .ph-list{display:flex;align-items:center;justify-content:center}body.no-emp .empty-create{margin:auto;text-align:center;background:none;border:0;box-shadow:none;padding:0}
+body.no-emp .empty-create .btn-p{white-space:nowrap;width:auto;min-width:240px;max-width:calc(100vw - 48px);min-height:52px;padding:14px 28px;line-height:1.4;font-size:16px;border-radius:14px}.empty-state .btn-p{min-height:48px;line-height:1.4;padding:12px 24px}
 .side-foot{align-items:center;min-height:64px;padding:0 8px;gap:4px;box-sizing:border-box}
 .side-foot{justify-content:space-between}.side-foot .side-brand{flex:none;width:44px;height:44px;padding:0;gap:0;align-items:center;justify-content:center}
 .side-brand img{width:40px;height:40px;flex:none;object-fit:cover;border-radius:12px}
@@ -3219,7 +3219,7 @@ function avHTML(e){if(!e)return `<span class="av"><span class="face"><img loadin
  const st=statusOf(e);return `<span class="av"><span class="face av-anim-${st}">${avatarIMG(e)}</span><span class="dot" style="background:${STATES[st].c}"></span></span>`}
 function lastPv(id){const c=(state.chats[id]||[]).filter(m=>m&&typeof m.text==="string"&&m.text!=="undefined");return c.length?c[c.length-1].text:"还没有聊过，打个招呼吧"}
 const TEMPLATES=[["市场研究员","负责市场调研与竞品跟踪"],["软件工程师","负责 JARVIS 开发与维护"],["财务分析","负责预算和成本监控"],["销售员工","负责寻找海外买家、准备开发信"],["项目经理","负责监督其他 AI 员工的任务"]];
-function emptyHTML(){return `<div class="empty-create" style="margin:auto 16px;padding:36px 20px;text-align:center;background:var(--raised);border:1px solid var(--line);border-radius:24px"><img loading="lazy" decoding="async" src="${EGG}" alt="" style="width:88px;height:88px;object-fit:cover;border-radius:20px"><h2 style="margin:14px 0 6px">还没有 AI 员工</h2><p style="color:var(--ink3);margin:0 0 18px">起个名字、一句话说清职责、选一款吉祥物头像。</p><button class="btn-p" style="white-space:nowrap;width:auto;min-width:240px;min-height:52px;padding:14px 24px;line-height:1.4" onclick="openCreate()">＋ 创建员工</button></div>`}
+function emptyHTML(){return `<div class="empty-create"><button class="btn-p" onclick="openCreate()">＋ 创建第一位员工</button></div>`}
 function stateDetailText(e){const d=(e&&e.stateDetail)||{};const st=statusOf(e);
  if(st==="waiting_for_input"&&d.prompt)return "等待输入："+d.prompt;
  if(st==="blocked"&&(d.reason||d.waiting_on))return "受阻："+(d.reason||"")+(d.waiting_on?"（等 "+d.waiting_on+"）":"");
@@ -3292,7 +3292,7 @@ function renderPhone(){const n=state.employees.length;
  $("#phChatState").textContent=e?`${e.role} · ${STATES[statusOf(e)].n} · ${e.permProfile||"安全默认"} · ${e.approval||e.perm||""}`:"";
  $("#phInput").placeholder="跟"+curName()+"说点什么…";
  $("#phDetailBtn").onclick=()=>{if(e)openEdit(e.id);else toast("先创建第一位员工")};
- $("#phComp").innerHTML=(typeof compScopeHTML==="function"?compScopeHTML(e):"")+(typeof compScope==="function"&&compScope()==="team"?teamCompHTML():`<button type=\"button\" class=\"bc-comp-close\" onclick=\"window.__compClosed=true;document.getElementById('phComp').style.display='none';document.getElementById('compPanel').classList.remove('open');document.body.classList.remove('comp-expanded')\" aria-label=\"关闭电脑区\">×</button><b>电脑执行状态：未连接</b><br>连接后这里显示真实画面与任务，授权后可暂停 / 接管 / 恢复。原型不放假画面。${e?`<br>当前员工：${esc(e.name)} · ${STATES[statusOf(e)].n}<br>权限：${esc(e.permProfile||"安全默认")}<br>审批：${esc(e.approval||e.perm||"重要动作先经你批准")}`:""}`);
+ $("#phComp").innerHTML=!n?"":(typeof compScopeHTML==="function"?compScopeHTML(e):"")+(typeof compScope==="function"&&compScope()==="team"?teamCompHTML():`<button type=\"button\" class=\"bc-comp-close\" onclick=\"window.__compClosed=true;document.getElementById('phComp').style.display='none';document.getElementById('compPanel').classList.remove('open');document.body.classList.remove('comp-expanded')\" aria-label=\"关闭电脑区\">×</button><b>电脑执行状态：未连接</b><br>连接后这里显示真实画面与任务，授权后可暂停 / 接管 / 恢复。原型不放假画面。${e?`<br>当前员工：${esc(e.name)} · ${STATES[statusOf(e)].n}<br>权限：${esc(e.permProfile||"安全默认")}<br>审批：${esc(e.approval||e.perm||"重要动作先经你批准")}`:""}`);
  $("#phCol").innerHTML=(window.permApprovalCardsHTML?window.permApprovalCardsHTML():"")+msgsHTML(e)+suggestHTML(e);
  const ps=$(".ph-stream");if(ps)ps.scrollTop=1e6;
 }
@@ -3319,8 +3319,7 @@ function renderChat(){let e=emp(sel);if(!e&&state.employees.length){sel=state.em
  $("#input").placeholder=e?"跟"+curName()+"说点什么…":"先创建第一位员工";$("#input").disabled=!e;
  $("#chatActs").innerHTML=e?`<button class="chip" onclick="openEdit('${e.id}')">员工详情</button>`:"";
  let h=state.employees.length?`<div class="day">今天</div>`:"";
- if(!state.employees.length)h+=`<div class="welcome empty-state"><img loading="lazy" decoding="async" src="${EGG}" alt="" style="width:96px;height:96px"><h2>还没有 AI 员工</h2>
-  <p style="color:var(--ink3)">起个名字、一句话说清职责、选一款吉祥物头像。</p><button class="btn-p" style="max-width:300px" onclick="openCreate()">＋ 创建员工</button></div>`;
+ if(!state.employees.length)h+=emptyHTML();
  h+=(window.permApprovalCardsHTML?window.permApprovalCardsHTML():"")+msgsHTML(e)+suggestHTML(e);
  $("#col").innerHTML=h;$(".stream").scrollTop=1e6;
  renderComp(e);
@@ -3331,7 +3330,7 @@ function compScopeHTML(e){if(!state.employees.length)return "";const sc=compScop
 function teamCompHTML(){const list=state.employees.filter(x=>!window._spaceFilter||x.companyId===window._spaceFilter);
  if(!list.length)return `<div class="empty-state" style="padding:28px 16px"><h3>这个空间还没有成员</h3><p>创建员工后，这里显示全员的电脑状态。</p></div>`;
  return list.map(x=>`<button type="button" class="team-row" onclick="window.__compScope='personal';pick('${x.id}')"><span class="face">${avatarIMG(x)}</span><span><b>${esc(x.name)}</b><small>${esc(x.role)} · ${esc(x.dept)}</small></span><span class="st">${STATES[statusOf(x)].n}${LIVE?"":" · 电脑未连接"}</span></button>`).join("")+`<p style="color:var(--ink3);font-size:12px;margin:4px 2px">点一位成员，进入他的个人电脑区。${LIVE?"":"连接后端后显示各自真实画面。"}</p>`}
-function renderComp(e){if(compScope()==="team"){$("#compPanel").innerHTML=`
+function renderComp(e){if(!state.employees.length){$("#compPanel").innerHTML="";return}if(compScope()==="team"){$("#compPanel").innerHTML=`
  <div class="comp-h"><div><h2>团队电脑区</h2><p>${window._spaceFilter?"当前空间全员":"全部空间全员"} · 点成员看个人电脑</p></div><button type="button" class="bc-comp-close" onclick="window.__compClosed=true;document.getElementById('phComp').style.display='none';document.getElementById('compPanel').classList.remove('open');document.body.classList.remove('comp-expanded')" aria-label="关闭电脑区">×</button></div>
  ${compScopeHTML(e)}${teamCompHTML()}`;return}
  $("#compPanel").innerHTML=`
