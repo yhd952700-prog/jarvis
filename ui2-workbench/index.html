@@ -142,13 +142,10 @@ select{appearance:none;-webkit-appearance:none;background-image:url("data:image/
 .dacts button.danger{color:var(--comp-danger)}
 .page{padding:var(--sp-8);overflow-y:auto;height:100vh}
 .page h2{font-size:var(--fs-28);letter-spacing:-.02em}.sub{color:var(--ink2);margin:var(--sp-2) 0 var(--sp-6);font-size:var(--fs-15)}
-.org{display:flex;flex-direction:column;align-items:center;gap:0}
+.org-scroll{overflow-x:auto;padding-bottom:8px}.org-sizer{position:relative;margin:0 auto}.org-canvas{position:absolute;left:0;top:0;transform-origin:0 0}.org-edges{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}.org-edges path{fill:none;stroke:var(--border-strong);stroke-width:2}.org-node{position:absolute}.org-node .node{width:100%;height:100%;min-width:0;overflow:hidden}
 .node{background:var(--raised);border-radius:var(--rd-16);padding:var(--sp-3) var(--sp-4);display:flex;gap:var(--sp-3);align-items:center;min-width:250px;box-shadow:var(--shadow-card);text-align:left}
 .node .face{width:44px;height:44px}.node b{font-size:var(--fs-15);display:block}.node span{font-size:var(--fs-12);color:var(--ink2)}
 .vline{width:2px;height:30px;background:var(--border-strong)}
-.kids{display:flex;gap:var(--sp-4);flex-wrap:wrap;justify-content:center;position:relative;padding-top:var(--sp-8)}
-.kids.noroot{padding-top:0}.kids.noroot::before{display:none}.kids::before{content:"";position:absolute;top:0;left:50%;width:2px;height:30px;background:var(--border-strong)}
-.kid{display:flex;flex-direction:column;align-items:center}
 .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--sp-4);max-width:980px}
 .card{background:var(--raised);border-radius:var(--r);padding:var(--sp-5);box-shadow:var(--shadow-card)}
 .card .k{font-size:var(--fs-12);color:var(--ink3);letter-spacing:.08em}.card .big{font-size:var(--fs-28);font-weight:700;margin:var(--sp-2) 0 var(--sp-1)}
@@ -4428,11 +4425,128 @@ function renderComp(e){if(!state.employees.length){$("#compPanel").innerHTML="";
  :`<div class="detail"><h4>团队</h4><div class="row"><span>你创建的员工</span><b>${state.employees.length} 位</b></div>
   <div class="row"><span>已归档</span><b>${state.archived.length} 位</b></div></div>`}`;JarvisClean.runRenderHooks("renderComp",e)}
 function nodeHTML(e){return `<button class="node" data-act="pick" data-args="[${JarvisClean.arg(e.id)}]"><span class="face">${avatarIMG(e)}</span><span><b>${esc(e.name)}${e.paused?"（已暂停）":""}</b><span>${esc(e.role)} · ${esc(e.dept)}</span>${stateBadgeHTML(e)}</span></button>`}
+/* ===== Paperclip 前端移植（MIT，Copyright (c) 2025 Paperclip AI）=====
+   来源 paperclip@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77：
+   ui/src/pages/org-chart/layout.ts（layoutOrganization/routeReportingEdges，
+   纯算法去 TS 类型移植，逻辑逐行对应）；ui/src/lib/utils.ts
+   （formatCents/formatTokens）。许可证全文见仓库根 NOTICE.md。
+   适配：Paperclip 服务端给树、卡片三档尺寸；JARVIS 是扁平员工表、
+   卡片同尺寸保原形态，故加 buildOrgTree（孤儿/环安全：每人恰出现一次，
+   旧递归 flex 树遇 parent 环会无限递归/整组消失）且三档同宽高。
+   金额：Paperclip 整数分，JARVIS 浮点美元且有亚分成本，money() 适配层
+   在用量模块，亚分保留 4 位小数不报 $0.00。 */
+const PaperclipOrgLayout=(()=>{
+function shift(node,x,y){node.offsetX=(node.offsetX??0)+x;node.offsetY=(node.offsetY??0)+y}
+function resolvePositions(node,x=0,y=0){x+=node.offsetX??0;y+=node.offsetY??0;node.x+=x;node.y+=y;
+ node.children.forEach(child=>resolvePositions(child,x,y));delete node.offsetX;delete node.offsetY}
+function pack(blocks,columns,gap){const rows=[];
+ for(let i=0;i<blocks.length;i+=columns)rows.push(blocks.slice(i,i+columns));
+ const width=Math.max(0,...rows.map(row=>row.reduce((sum,b)=>sum+b.width,0)+(row.length-1)*gap));
+ let y=0;const roots=[];
+ for(const row of rows){let x=0;
+  for(const block of row){block.roots.forEach(node=>{shift(node,x,y);roots.push(node)});x+=block.width+gap}
+  y+=Math.max(...row.map(b=>b.height))+gap}
+ return{roots,width,height:Math.max(0,y-gap)}}
+/* Pack three fixed card tiers; keep source traversal and packing passes bounded. */
+function layoutOrganization(roots,viewport,g){let count=0;
+ const snapshot=node=>{count++;const{reports,...fields}=node;return{...fields,reports:reports.map(snapshot)}};
+ const source=roots.map(snapshot);
+ const density=Math.min(1,Math.max(0,(count-4)/8));
+ const padding=g.sparsePadding+(g.padding-g.sparsePadding)*density;
+ const maxFitZoom=g.sparseFitZoomMax+(g.fitZoomMax-g.sparseFitZoomMax)*density;
+ if(!source.length)return{roots:[],width:0,height:0,maxFitZoom};
+ const availableWidth=Math.max(1,viewport.width-g.padding);
+ const availableHeight=Math.max(1,viewport.height-g.padding);
+ const fitScale=block=>Math.min(availableWidth/block.width,availableHeight/block.height,maxFitZoom);
+ const arrange=columns=>{
+  const build=(node,depth)=>{const reports=node.reports;const leader=reports.length>0;
+   const tier=!leader?3:depth===0?1:2;
+   const width=tier===1?g.leaderWidth:tier===2?g.managerWidth:g.memberWidth;
+   const height=tier===1?g.leaderHeight:tier===2?g.managerHeight:g.memberHeight;
+   const childBlocks=reports.map(child=>build(child,depth+1));
+   const teams=childBlocks.filter(block=>block.roots[0].leader);
+   const members=childBlocks.filter(block=>!block.roots[0].leader);
+   const branches=teams.length&&members.length?[...teams,pack(members,1,g.gap)]:childBlocks;
+   const children=pack(branches,columns,g.gap);
+   const blockWidth=Math.max(width,children.width);
+   children.roots.forEach(child=>shift(child,(blockWidth-children.width)/2,height+g.levelGap));
+   return{roots:[{id:node.id,name:node.name,role:node.role,status:node.status,emp:node.emp,
+     x:(blockWidth-width)/2,y:0,width,height,depth,tier,leader,children:children.roots}],
+    width:blockWidth,height:height+(children.roots.length?g.levelGap+children.height:0)}};
+  const candidate=pack(source.map(root=>build(root,0)),columns,g.levelGap);
+  return{...candidate,width:candidate.width+padding*2,height:candidate.height+padding*2}};
+ let best=arrange(1);let bestScore=-Infinity;
+ for(let columns=1;columns<=6;columns++){const candidate=columns===1?best:arrange(columns);
+  const scale=fitScale(candidate);
+  const coverage=candidate.width*candidate.height*scale*scale/Math.max(1,viewport.width*viewport.height);
+  const score=scale*(0.8+coverage*0.2);
+  if(score>bestScore){best=candidate;bestScore=score}}
+ best.roots.forEach(root=>{shift(root,padding,padding);resolvePositions(root)});
+ return{...best,maxFitZoom}}
+/* Give every relationship a separate port, horizontal track, and column lane. */
+function routeReportingEdges(roots,gap){const routes=[];
+ const visit=parent=>{if(!parent.children.length)return;
+  const columns=new Map();
+  for(const child of parent.children){const column=columns.get(child.x)??[];column.push(child);columns.set(child.x,column)}
+  const lanes=[];
+  for(const column of columns.values()){column.sort((a,b)=>a.y-b.y);
+   column.forEach((child,row)=>lanes.push({child,x:child.x-gap*(row+1)/(column.length+1),port:0}))}
+  lanes.sort((a,b)=>a.x-b.x);
+  lanes.forEach((lane,index)=>{lane.port=parent.x+gap/2+(parent.width-gap)*(index+1)/(lanes.length+1)});
+  const left=lanes.filter(lane=>lane.x<lane.port);
+  const right=lanes.filter(lane=>lane.x>=lane.port).reverse();
+  const tracks=[...left,...right];
+  const bottom=parent.y+parent.height;
+  const firstRow=Math.min(...parent.children.map(child=>child.y));
+  tracks.forEach((lane,index)=>{
+   const trackY=bottom+(firstRow-bottom)*(index+1)/(tracks.length+1);
+   const endY=lane.child.y+lane.child.height/2;
+   const points=[{x:lane.port,y:bottom},{x:lane.port,y:trackY},{x:lane.x,y:trackY},
+    {x:lane.x,y:endY},{x:lane.child.x,y:endY}];
+   routes.push({parent,child:lane.child,points,
+    path:points.map((point,i)=>`${i?"L":"M"} ${point.x} ${point.y}`).join(" ")})});
+  parent.children.forEach(visit)};
+ roots.forEach(visit);return routes}
+/* JARVIS 适配层：扁平表→树。父缺失/JARVIS/自指为根；环成员在根遍历后
+   按原序提升为根并断回边，每位员工恰出现一次（旧递归树无此保证）。 */
+function buildOrgTree(employees,jarvisId){
+ const byId=new Map(employees.map(e=>[e.id,{id:e.id,name:e.name,role:e.role,
+  status:e.status||"",emp:e,reports:[]}]));
+ const roots=[];
+ for(const e of employees){const node=byId.get(e.id);const parent=byId.get(e.parentAgentId);
+  if(parent&&e.parentAgentId!==jarvisId&&e.parentAgentId!==e.id)parent.reports.push(node);
+  else roots.push(node)}
+ const seen=new Set();
+ const materialize=node=>{if(seen.has(node.id))return null;seen.add(node.id);
+  return{...node,reports:node.reports.map(materialize).filter(Boolean)}};
+ const tree=roots.map(materialize).filter(Boolean);
+ for(const e of employees)if(!seen.has(e.id)){const n=materialize(byId.get(e.id));if(n)tree.push(n)}
+ return tree}
+return{layoutOrganization,routeReportingEdges,buildOrgTree}})();
+/* Paperclip ui/src/lib/utils.ts 移植（MIT，见上）：金额/Token 唯一格式化权威，
+   用量模块 money() 与预算模块 fmt() 共用，删两处手搓 toFixed。 */
+window.JarvisFormat={
+ formatCents(cents,currency="USD"){
+  if(!/^[a-z]{3}$/i.test(currency))
+   return `${currency} ${(cents/100).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2})}`;
+  return (cents/100).toLocaleString("en-US",{style:"currency",currency,minimumFractionDigits:2,maximumFractionDigits:2})},
+ formatTokens(n){n=Number(n||0);
+  if(n>=1_000_000_000)return `${(n/1_000_000_000).toFixed(1)}B`;
+  if(n>=1_000_000)return `${(n/1_000_000).toFixed(1)}M`;
+  if(n>=1_000)return `${(n/1_000).toFixed(1)}k`;
+  return String(n)}};
 function renderOrg(){const w=$("#orgWrap");const root=`<div class="org-root" style="text-align:center;margin:8px 0 16px"><b>JARVIS 总负责人</b><div style="color:var(--ink3);font-size:13px">管理所有空间与员工</div></div>`;if(!state.employees.length){w.innerHTML=root+`<div class="empty-state"><p>创建第一位员工后，组织图自动生成。</p><button class="btn-p" data-act="openCreate">＋ 创建 Bot</button></div>`;return}
- const roots=state.employees.filter(e=>!e.parentAgentId||e.parentAgentId===JARVIS_ID||!emp(e.parentAgentId));
- const kidsOf=id=>state.employees.filter(e=>e.parentAgentId===id);
- function tree(e){const k=kidsOf(e.id);return `<div class="kid">${nodeHTML(e)}${k.length?`<div class="kids">${k.map(tree).join("")}</div>`:""}</div>`}
- const _nr=state.employees.some(e=>/总负责人/.test(e.role||""));w.innerHTML=(_nr?"":root)+`<div class="org"><div class="kids${_nr?" noroot":""}">${roots.map(tree).join("")}</div></div>`}
+ const avail=w.clientWidth>0?w.clientWidth:Math.max(320,window.innerWidth-32);
+ const geo={leaderWidth:250,leaderHeight:88,managerWidth:250,managerHeight:88,
+  memberWidth:250,memberHeight:88,gap:32,levelGap:44,padding:40,taskHeight:0,
+  sparsePadding:48,fitZoomMax:1,sparseFitZoomMax:1};
+ const tree=PaperclipOrgLayout.buildOrgTree(state.employees,JARVIS_ID);
+ const layout=PaperclipOrgLayout.layoutOrganization(tree,{width:avail,height:720},geo);
+ const routes=PaperclipOrgLayout.routeReportingEdges(layout.roots,geo.gap);
+ const flat=[];(function walk(ns){for(const n of ns){flat.push(n);walk(n.children)}})(layout.roots);
+ const scale=Math.max(0.45,Math.min(1,avail/layout.width));
+ const _nr=state.employees.some(e=>/总负责人/.test(e.role||""));
+ w.innerHTML=(_nr?"":root)+`<div class="org-scroll"><div class="org-sizer" style="width:${Math.round(layout.width*scale)}px;height:${Math.round(layout.height*scale)}px"><div class="org-canvas" style="width:${layout.width}px;height:${layout.height}px;transform:scale(${scale})"><svg class="org-edges" width="${layout.width}" height="${layout.height}" aria-hidden="true">${routes.map(r=>`<path d="${r.path}"/>`).join("")}</svg>${flat.map(n=>`<div class="org-node" style="left:${n.x}px;top:${n.y}px;width:${n.width}px;height:${n.height}px">${nodeHTML(n.emp)}</div>`).join("")}</div></div></div>`}
 function now(){const d=new Date();return String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0")}
 function sendCore(t){if(LIVE&&typeof liveSending!=="undefined"&&liveSending[sel]){toast("它正在回复，等这一条说完");return}if(!emp(sel)){toast("先创建第一位员工");return}if(LIVE){liveSend(t);return}const agentId=sel;const e0=emp(agentId);
  const sessionId=e0?e0.sessionId:"";const requestId="req-"+uuid();
@@ -6222,7 +6336,7 @@ var BKEY="jarvis-budget-soft-v1";
 function load(){try{return JSON.parse(localStorage.getItem(BKEY)||"{}")||{}}catch(e){return{}}}
 function saveBudget(v){try{localStorage.setItem(BKEY,JSON.stringify(v))}catch(e){}}
 function globalUSD(){var v=load().global;return v==null?20:Number(v)}
-function fmt(n){return "$"+Number(n).toFixed(2).replace(/\.00$/,"")}
+function fmt(n){return window.JarvisFormat.formatCents(Math.round(Number(n)*100)).replace(/\.00$/,"")}
 function syncUI(){var g=globalUSD(),b=document.getElementById("budgetSoftBig"),sel=document.getElementById("budgetSoftSel");
  if(b)b.textContent=g>0?fmt(g):"不提醒"; if(sel)sel.value=String(g);}
 function empOf(id){try{return (typeof state!=="undefined"?state.employees:[]).find(function(e){return e.id===id})}catch(e){return null}}
@@ -7212,9 +7326,13 @@ function live(){return !!(window.JarvisAdapter&&JarvisAdapter.live)}
 function esc(x){return String(x==null?"":x).replace(/[&<>\"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
 function emps(){try{return (typeof state!=="undefined"&&state.employees)||[]}catch(e){return[]}}
 function num(n){return Number(n||0).toLocaleString("zh-CN")}
+/* 金额适配层：格式化真源=JarvisFormat.formatCents（Paperclip 移植，见主模块）。
+   JARVIS 成本为浮点美元，亚分（<1 美分且非零）保留 4 位小数，不报 $0.00。 */
 function money(c,complete,known){
- if(c==null)return "未知价"+(known?"（已知 $"+Number(known).toFixed(4)+"）":"");
- return "$"+Number(c).toFixed(4)+(complete===false?"（已知部分）":"")}
+ var fmt=function(v){v=Number(v);return (v!==0&&Math.abs(v)<0.01)?"$"+v.toFixed(4)
+  :window.JarvisFormat.formatCents(Math.round(v*100))};
+ if(c==null)return "未知价"+(known?"（已知 "+fmt(known)+"）":"");
+ return fmt(c)+(complete===false?"（已知部分）":"")}
 function empName(id){
  var e=emps().filter(function(x){return x.id===id||x.name===id})[0];
  return e?e.name:(id||"未归属")}
@@ -7234,7 +7352,7 @@ function controls(){
 function softCard(){
  var g=(window.JarvisBudget?JarvisBudget.globalUSD():20);
  return '<div class="card"><div class="k">预算软提醒</div><div class="big">'
- +(g>0?"$"+g:"不提醒")+'</div><p>超了只提醒，继续干活不中断</p>'
+ +(g>0?window.JarvisFormat.formatCents(Math.round(g*100)).replace(/\.00$/,""):"不提醒")+'</div><p>超了只提醒，继续干活不中断</p>'
  +'<label style="display:block;margin-top:10px;font-size:13px">提醒阈值（每月）'
  +'<select data-us-soft style="display:block;width:100%;margin-top:6px;min-height:44px">'
  +(window.JarvisBudget?JarvisBudget.optionsHTML():"")+"</select></label></div>"}
@@ -7267,10 +7385,10 @@ function body(){
  if(d.cost_message)h+='<p class="sub" style="margin-top:10px">'+esc(d.cost_message)+"</p>";
  if(d.budget_note)h+='<p class="sub">'+esc(d.budget_note)+"</p>";
  h+=rows("按模型",d.by_model,function(m){
-  return line(esc(m.model||"未标注模型")+" · "+num(m.calls)+" 次 · "+num((m.tokens_in||0)+(m.tokens_out||0))+" Token",
+  return line(esc(m.model||"未标注模型")+" · "+num(m.calls)+" 次 · "+window.JarvisFormat.formatTokens((m.tokens_in||0)+(m.tokens_out||0))+" Token",
    money(m.cost,m.cost_complete,m.cost_known_part))});
  h+=rows("按员工",d.by_bot,function(b){
-  return line(esc(empName(b.bot_id))+" · "+num(b.calls)+" 次 · "+num(b.total_tokens)+" Token",
+  return line(esc(empName(b.bot_id))+" · "+num(b.calls)+" 次 · "+window.JarvisFormat.formatTokens(b.total_tokens)+" Token",
    money(b.cost,b.cost_complete,b.cost_known_part))});
  h+=rows("按任务/会话",(d.by_task||[]).slice(0,10),function(t){
   return line(esc(t.name||t.task_id)+" · "+esc(t.model||"")+" · "+num(t.calls)+" 次",
@@ -7285,7 +7403,7 @@ function body(){
   +((r.saving_tips||[]).map(function(t){return '<p style="font-size:13px;margin-top:6px">'+esc(t)+"</p>"}).join(""))
   +'<p style="font-size:12px;color:var(--ink2);margin-top:6px">'+esc(r.free_quota_note||"")+" "+esc(r.recharge_note||"")+"</p></div>";
   h+=rows("按日",(r.daily||[]).slice(-14),function(x){
-   return line(esc(x.date)+" · "+num(x.calls)+" 次 · "+num(x.total_tokens)+" Token",
+   return line(esc(x.date)+" · "+num(x.calls)+" 次 · "+window.JarvisFormat.formatTokens(x.total_tokens)+" Token",
     money(x.cost,x.cost_complete,x.cost_known_part))})}
  var p=st.policy;
  if(p){

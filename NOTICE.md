@@ -15,3 +15,32 @@ libiconv）。您有权修改 libiconv 并按
 packaging/licenses/LGPL-SOURCE-OFFER.txt 的步骤重新链接、替换使用；
 为调试此类修改而进行的反向工程、反编译或反汇编不受本软件许可限制。
 LGPL-2.1 组件的源码获取方式见同一 SOURCE-OFFER 文件。
+
+## Paperclip (MIT)
+
+Portions of `ui2-clean/index.html` (organization-chart layout and edge
+routing, adapted from `ui/src/pages/org-chart/layout.ts`; currency/token
+formatting, adapted from `ui/src/lib/utils.ts`) are derived from Paperclip
+at commit 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77, under the MIT License:
+
+MIT License
+
+Copyright (c) 2025 Paperclip AI
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
