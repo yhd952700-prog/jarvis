@@ -35,7 +35,7 @@ import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from src.common.atomic_write import atomic_write_bytes, exclusive_file_lock
+from src.common.atomic_write import atomic_write_bytes, exclusive_file_lock, fsync_directory
 from src.common.data_paths import resolve_store_path
 from src.common.env_compat import (
     get_env,
@@ -226,23 +226,9 @@ def _copy_store_dir_and_verify(source: Path, target: Path) -> None:
         if _tree_digest(source) != expected:
             raise OSError(f"旧密钥库在迁移期间被修改，放弃本次迁移：{source}")
         os.replace(staging, target)
-        _fsync_store_directory(target.parent)
+        fsync_directory(target.parent)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
-
-
-def _fsync_store_directory(directory: Path) -> None:
-    """让目录 rename 本身尽量落盘（POSIX 有效；Windows 打不开目录，忽略）。"""
-    try:
-        fd = os.open(str(directory), os.O_RDONLY)
-    except OSError:
-        return
-    try:
-        os.fsync(fd)
-    except OSError:
-        pass
-    finally:
-        os.close(fd)
 
 
 # --------------------------------------------------------------------------- #

@@ -108,13 +108,10 @@ def last_wiped_bytes() -> int:
 # --------------------------------------------------------------------------- #
 
 def dpapi_available() -> bool:
-    if os.name != "nt":
-        return False
-    try:
-        import win32crypt  # noqa: F401
-    except Exception:  # noqa: BLE001 - 缺依赖即视为不可用
-        return False
-    return True
+    """委托唯一权威 ``src.security.encryption.dpapi_available``。"""
+    from ..security.encryption import dpapi_available as _impl
+
+    return _impl()
 
 
 def _dpapi_protect(data: bytes) -> bytes:

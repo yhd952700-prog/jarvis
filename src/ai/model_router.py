@@ -633,13 +633,10 @@ def _chat_provider_chain(
 
 
 def _registry_price(model_name: Optional[str]) -> Optional[float]:
-    """模型注册表里的每 1K token 估算价（与用量账本同一个价格源）。
+    """委托唯一权威 ``src.models.registry.registry_price_per_1k``。"""
+    from src.models.registry import registry_price_per_1k
 
-    未定价/注册表不可用返回 None——调用方必须按「价格未知」处理，
-    绝不拿 0 元当便宜（与 account_usage 的 BUDGET_GUARD 口径一致）。
-    """
-    if not model_name:
-        return None
+    return registry_price_per_1k(model_name)
     try:
         from src.models.registry import get_model_registry
 

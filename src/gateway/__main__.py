@@ -108,17 +108,7 @@ def resolve_log_dir(config: dict | None = None) -> Path:
     return LOG_DIR
 
 
-def is_loopback_host(host: str) -> bool:
-    """True when ``host`` only exposes the machine-local loopback interface."""
-    value = (host or "").strip()
-    if value in ("127.0.0.1", "localhost", "::1", "[::1]"):
-        return True
-    try:
-        import ipaddress
-
-        return ipaddress.ip_address(value).is_loopback
-    except ValueError:
-        return False
+from ..common.loopback import is_loopback_host  # noqa: E402,F401  (唯一权威 common.loopback)
 
 
 def warn_if_exposed(host: str, port: int, remote_mode: str = "off") -> None:

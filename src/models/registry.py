@@ -605,6 +605,24 @@ def get_model_registry() -> ModelRegistry:
     return _default_registry
 
 
+def registry_price_per_1k(model_name: Optional[str]) -> Optional[float]:
+    """模型注册表里的每 1K token 估算价（唯一权威，backend-five10 D）。
+
+    此前 ai.auto_pick 与 ai.model_router 各写一份 _registry_price。
+    未定价/注册表不可用返回 None——调用方必须按「价格未知」处理，
+    绝不拿 0 元当便宜。
+    """
+    if not model_name:
+        return None
+    try:
+        metadata = get_model_registry().get_model(str(model_name))
+        if metadata is None:
+            return None
+        return float(metadata.estimated_cost_per_1k)
+    except Exception:  # noqa: BLE001 - 注册表故障按未定价处理
+        return None
+
+
 def register_model(name: str, model_type: str, **kwargs) -> ModelMetadata:
     """Convenience function to register a model."""
     return get_model_registry().register_model(name, model_type, **kwargs)

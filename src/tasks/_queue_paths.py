@@ -62,7 +62,7 @@ from typing import Dict, Optional
 
 from src.common.env_compat import get_env
 
-from src.common.atomic_write import _fsync_directory, _replace_with_retry, exclusive_file_lock
+from src.common.atomic_write import _replace_with_retry, exclusive_file_lock, fsync_directory
 from src.common.data_paths import PathLike, data_root, resolve_store_path
 # 进程存活探测与启动清扫共用同一判定（见 ``src/common/pid_probe.py``）：
 # 两边各写一份容易漂移，宽松的一边会误删正在运行实例的临时文件。
@@ -360,8 +360,8 @@ def _copy_and_verify(source: Path, target: Path, *, kind: str) -> None:
         _fsync_file(staging)
         _replace_with_retry(staging, target)
         # 目录 fsync 让 rename 本身也落盘；POSIX 生效，Windows 不支持这种
-        # 打开方式，atomic_write._fsync_directory 里是 best-effort（静默跳过）。
-        _fsync_directory(target.parent)
+        # 打开方式，atomic_write.fsync_directory 里是 best-effort（静默跳过）。
+        fsync_directory(target.parent)
     finally:
         _clear_staging(staging)
 

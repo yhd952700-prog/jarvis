@@ -28,7 +28,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import threading
 import time
@@ -133,22 +132,15 @@ def ai_approval_payload(request: Any) -> Dict[str, str]:
 
 
 def _load_ledger() -> Dict[str, Any]:
-    try:
-        loaded = json.loads(_ledger_path().read_text(encoding="utf-8"))
-        if isinstance(loaded, dict):
-            loaded.setdefault("entries", {})
-            return loaded
-    except Exception:  # noqa: BLE001 - 台账不存在/损坏按空账处理，不炸推送
-        pass
-    return {"entries": {}}
+    from .push_ledger import load_push_ledger
+
+    return load_push_ledger(_ledger_path())
 
 
 def _save_ledger(ledger: Dict[str, Any]) -> None:
-    path = _ledger_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(ledger, ensure_ascii=False, indent=1), encoding="utf-8")
-    tmp.replace(path)
+    from .push_ledger import save_push_ledger
+
+    save_push_ledger(_ledger_path(), ledger)
 
 
 def push_ledger() -> Dict[str, Any]:
