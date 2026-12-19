@@ -1,0 +1,417 @@
+// JARVIS dual-engine Node sidecar.
+//
+// Stateless execution runtime: writes no files, keeps no business
+// ledger, holds only ephemeral security state (replay nonces) and
+// in-flight counters. Python is the single authority for truth.
+//
+// Boot contract: the supervisor writes one JSON line to stdin,
+//   {"token": "<per-process random>", "host": "127.0.0.1", "port": 0}
+// then keeps the pipe open. The token never appears in argv, the
+// environment, logs, or on disk. Stdin EOF (parent death) triggers a
+// graceful self-shutdown, so the sidecar can never outlive its
+// supervisor as an orphan. On listen it prints one ready line to
+// stdout; all other stdout/stderr lines are JSON diagnostics without
+// secrets.
+//
+// Zero third-party dependencies (node:http / node:crypto only) and
+// erasable types only, so Node >= 24 runs this file directly.
+
+import { createServer } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { createInterface } from "node:readline";
+
+import {
+  MAX_BODY_BYTES,
+  METHOD_SCHEMAS,
+  MIN_NODE_MAJOR,
+  PROTOCOL_VERSION,
+  REQUEST_ENVELOPE_SCHEMA,
+  RPC_PATH,
+  SIDECAR_VERSION,
+  SIGNATURE_HEADER,
+  TIMESTAMP_WINDOW_MS,
+  RpcError,
+  isLoopbackAddress,
+  nodeMajor,
+  signResponse,
+  validate,
+  verifyRequestSignature,
+} from "./protocol.ts";
+import type { ErrorCode } from "./protocol.ts";
+
+interface BootConfig {
+  token: string;
+  host: string;
+  port: number;
+}
+
+const startedAt = Date.now();
+let inFlight = 0;
+let shuttingDown = false;
+const replayCache = new Map<string, number>();
+const REPLAY_CACHE_MAX = 10_000;
+
+function logDiagnostic(event: string, fields: Record<string, unknown> = {}): void {
+  process.stderr.write(
+    JSON.stringify({ event, pid: process.pid, ...fields }) + "\n",
+  );
+}
+
+function fatal(code: ErrorCode, message: string): never {
+  logDiagnostic("fatal", { code, message });
+  process.exit(2);
+}
+
+function parseBootConfig(line: string): BootConfig {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(line);
+  } catch {
+    fatal("CONTRACT_INVALID", "boot config is not valid JSON");
+  }
+  const config = parsed as Record<string, unknown>;
+  const keys = Object.keys(config).sort();
+  if (JSON.stringify(keys) !== JSON.stringify(["host", "port", "token"])) {
+    fatal("CONTRACT_INVALID", "boot config must have exactly token/host/port");
+  }
+  if (typeof config.token !== "string" || config.token.length < 32) {
+    fatal("AUTH_TOKEN_MISSING", "boot token missing or too short");
+  }
+  if (typeof config.host !== "string" || !isLoopbackAddress(config.host)) {
+    fatal(
+      "NETWORK_NON_LOOPBACK",
+      "sidecar host must be a literal loopback address",
+    );
+  }
+  if (
+    typeof config.port !== "number" ||
+    !Number.isInteger(config.port) ||
+    config.port < 0 ||
+    config.port > 65535
+  ) {
+    fatal("CONTRACT_INVALID", "boot port must be an integer in 0..65535");
+  }
+  return {
+    token: config.token as string,
+    host: config.host as string,
+    port: config.port as number,
+  };
+}
+
+function pruneReplayCache(now: number): void {
+  for (const [nonce, expiry] of replayCache) {
+    if (expiry <= now) replayCache.delete(nonce);
+  }
+}
+
+function sendJson(
+  res: ServerResponse,
+  token: string,
+  requestId: string,
+  status: number,
+  payload: Record<string, unknown>,
+): void {
+  const body = Buffer.from(JSON.stringify(payload), "utf8");
+  res.writeHead(status, {
+    "Content-Type": "application/json",
+    "Content-Length": String(body.length),
+    [SIGNATURE_HEADER]: signResponse(token, requestId, body),
+  });
+  res.end(body);
+}
+
+function sendError(
+  res: ServerResponse,
+  token: string,
+  requestId: string,
+  error: RpcError,
+): void {
+  sendJson(res, token, requestId, error.status, {
+    protocol: PROTOCOL_VERSION,
+    id: requestId,
+    ok: false,
+    error: {
+      code: error.code,
+      message: error.message.slice(0, 512),
+      retryable: error.retryable,
+    },
+  });
+}
+
+function readBody(req: IncomingMessage): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let total = 0;
+    req.on("data", (chunk: Buffer) => {
+      total += chunk.length;
+      if (total > MAX_BODY_BYTES) {
+        reject(
+          new RpcError("REQUEST_TOO_LARGE", "request body exceeds limit", 413),
+        );
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => resolve(Buffer.concat(chunks)));
+    req.on("error", () =>
+      reject(new RpcError("CONTRACT_INVALID", "request stream failed", 400)),
+    );
+  });
+}
+
+function sleepAbortable(ms: number, req: IncomingMessage): Promise<boolean> {
+  // Resolves true when the delay elapsed, false when the client went away.
+  return new Promise((resolve) => {
+    if (ms <= 0) {
+      resolve(true);
+      return;
+    }
+    const timer = setTimeout(() => {
+      req.off("close", onClose);
+      resolve(true);
+    }, ms);
+    const onClose = (): void => {
+      clearTimeout(timer);
+      resolve(false);
+    };
+    req.on("close", onClose);
+  });
+}
+
+async function dispatch(
+  method: string,
+  params: Record<string, unknown>,
+  req: IncomingMessage,
+): Promise<Record<string, unknown> | null> {
+  const uptimeMs = Date.now() - startedAt;
+  switch (method) {
+    case "handshake":
+      return {
+        protocol: PROTOCOL_VERSION,
+        sidecar_version: SIDECAR_VERSION,
+        node_version: process.version,
+        pid: process.pid,
+        methods: Object.keys(METHOD_SCHEMAS),
+        stateless: true,
+        uptime_ms: uptimeMs,
+      };
+    case "health":
+      return {
+        status: "ok",
+        uptime_ms: uptimeMs,
+        in_flight: inFlight,
+        rss_bytes: process.memoryUsage().rss,
+      };
+    case "probe.echo": {
+      const delayMs = (params.delay_ms as number | undefined) ?? 0;
+      const elapsed = await sleepAbortable(delayMs, req);
+      if (!elapsed) return null; // client cancelled; nobody to answer
+      return { message: params.message as string, delay_ms: delayMs };
+    }
+    case "shutdown":
+      return { status: "shutting_down" };
+    default:
+      throw new RpcError("METHOD_UNKNOWN", `unknown method '${method}'`, 404);
+  }
+}
+
+async function main(): Promise<void> {
+  if (nodeMajor(process.version) < MIN_NODE_MAJOR) {
+    fatal(
+      "NODE_VERSION_UNSUPPORTED",
+      `Node >=${MIN_NODE_MAJOR} required, found ${process.version}`,
+    );
+  }
+
+  const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
+  const firstLine = await new Promise<string>((resolve) => {
+    lines.once("line", resolve);
+    lines.once("close", () => resolve(""));
+  });
+  if (!firstLine) {
+    fatal("AUTH_TOKEN_MISSING", "boot config line never arrived on stdin");
+  }
+  const config = parseBootConfig(firstLine);
+  const token = config.token;
+
+  const server = createServer((req, res) => {
+    void handleRequest(req, res).catch((error: unknown) => {
+      logDiagnostic("unhandled_request_error", {
+        name: error instanceof Error ? error.name : "unknown",
+      });
+      if (!res.headersSent) {
+        sendError(
+          res,
+          token,
+          "unknown",
+          new RpcError("INTERNAL", "internal sidecar error", 500, true),
+        );
+      } else {
+        res.destroy();
+      }
+    });
+  });
+  server.headersTimeout = 5_000;
+  server.requestTimeout = 15_000;
+  server.keepAliveTimeout = 5_000;
+  server.maxConnections = 64;
+
+  let shutdownTimer: NodeJS.Timeout | undefined;
+  const gracefulShutdown = (reason: string): void => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    logDiagnostic("shutdown", { reason });
+    server.close(() => process.exit(0));
+    server.closeIdleConnections();
+    // Drain in-flight work briefly, then force-close what remains.
+    shutdownTimer = setTimeout(() => {
+      server.closeAllConnections();
+      process.exit(0);
+    }, 3_000);
+    shutdownTimer.unref();
+  };
+
+  lines.on("close", () => gracefulShutdown("stdin_eof"));
+  process.on("SIGTERM", () => gracefulShutdown("sigterm"));
+  process.on("SIGINT", () => gracefulShutdown("sigint"));
+  process.on("uncaughtException", (error: Error) => {
+    logDiagnostic("uncaught_exception", { name: error.name });
+    process.exit(1);
+  });
+  process.on("unhandledRejection", () => {
+    logDiagnostic("unhandled_rejection");
+    process.exit(1);
+  });
+
+  async function handleRequest(
+    req: IncomingMessage,
+    res: ServerResponse,
+  ): Promise<void> {
+    inFlight += 1;
+    let requestId = "unknown";
+    try {
+      if (!isLoopbackAddress(req.socket.remoteAddress)) {
+        throw new RpcError(
+          "NETWORK_NON_LOOPBACK",
+          "only loopback clients are accepted",
+          403,
+        );
+      }
+      if (req.method !== "POST" || req.url !== RPC_PATH) {
+        throw new RpcError("METHOD_UNKNOWN", "only POST /rpc is served", 404);
+      }
+      const contentType = req.headers["content-type"] ?? "";
+      if (!contentType.toLowerCase().startsWith("application/json")) {
+        throw new RpcError(
+          "CONTRACT_INVALID",
+          "Content-Type must be application/json",
+          415,
+        );
+      }
+      const body = await readBody(req);
+      let envelope: Record<string, unknown>;
+      try {
+        envelope = JSON.parse(body.toString("utf8")) as Record<string, unknown>;
+      } catch {
+        throw new RpcError("CONTRACT_INVALID", "request is not valid JSON", 400);
+      }
+      if (typeof envelope.id === "string") requestId = envelope.id;
+      validate(REQUEST_ENVELOPE_SCHEMA, envelope);
+      const timestampMs = envelope.timestamp_ms as number;
+      const nonce = envelope.nonce as string;
+      const now = Date.now();
+      if (Math.abs(now - timestampMs) > TIMESTAMP_WINDOW_MS) {
+        throw new RpcError(
+          "AUTH_TIMESTAMP_SKEW",
+          "request timestamp outside acceptance window",
+          401,
+        );
+      }
+      const signature = req.headers[SIGNATURE_HEADER];
+      if (
+        !verifyRequestSignature(
+          token,
+          body,
+          timestampMs,
+          nonce,
+          typeof signature === "string" ? signature : undefined,
+        )
+      ) {
+        throw new RpcError(
+          "AUTH_SIGNATURE_INVALID",
+          "request signature verification failed",
+          401,
+        );
+      }
+      pruneReplayCache(now);
+      if (replayCache.has(nonce)) {
+        throw new RpcError("AUTH_REPLAY", "request nonce already used", 409);
+      }
+      if (replayCache.size >= REPLAY_CACHE_MAX) {
+        throw new RpcError(
+          "AUTH_REPLAY",
+          "replay cache saturated; retry shortly",
+          503,
+          true,
+        );
+      }
+      replayCache.set(nonce, now + TIMESTAMP_WINDOW_MS * 2);
+
+      const method = envelope.method as string;
+      const schema = METHOD_SCHEMAS[method];
+      if (!schema) {
+        throw new RpcError("METHOD_UNKNOWN", `unknown method '${method}'`, 404);
+      }
+      const params = envelope.params as Record<string, unknown>;
+      validate(schema.params, params, "$.params");
+      const result = await dispatch(method, params, req);
+      if (result === null) return; // client cancelled mid-flight
+      validate(schema.result, result, "$.result");
+      sendJson(res, token, requestId, 200, {
+        protocol: PROTOCOL_VERSION,
+        id: requestId,
+        ok: true,
+        result,
+      });
+      if (method === "shutdown") {
+        setImmediate(() => gracefulShutdown("rpc_shutdown"));
+      }
+    } catch (error) {
+      if (error instanceof RpcError) {
+        if (!res.headersSent && !res.destroyed) {
+          sendError(res, token, requestId, error);
+        }
+      } else {
+        throw error;
+      }
+    } finally {
+      inFlight -= 1;
+    }
+  }
+
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(config.port, config.host, () => resolve());
+  }).catch((error: Error) => {
+    fatal("SIDECAR_STARTUP_FAILED", `listen failed: ${error.message}`);
+  });
+
+  const address = server.address();
+  if (address === null || typeof address === "string") {
+    fatal("SIDECAR_STARTUP_FAILED", "server has no bound address");
+  }
+  process.stdout.write(
+    JSON.stringify({
+      event: "ready",
+      host: config.host,
+      port: (address as { port: number }).port,
+      pid: process.pid,
+      protocol: PROTOCOL_VERSION,
+      sidecar_version: SIDECAR_VERSION,
+      node_version: process.version,
+    }) + "\n",
+  );
+}
+
+void main();
