@@ -257,3 +257,55 @@ pageerror，截图 shots-frontend-five3-20261219/（desktop1440-*/
 mobile390-* + verify_skills_apps.py）。已知既败（非本批）：
 test_ui2_roster_dual_render 模型页 2 项（_mhCache 第二批已删）、
 test_accept2_toast_cards toast/电脑区 3 项，基线即败。
+## 第三批片C（会话历史 + 通知面板 + 移动 Companion，基线 982f8fef）
+
+处置更新：会话「提取逻辑（下批）」→完整替换（session-island，Hermes
+session hooks f475d8c5 MIT reconcile + Rakazo thread 查找/置顶 1cf4ae33
+Apache-2.0）；事件通知呈现→完整替换（notify-island，OpenMausBot inbox
+a6a2b8b4 Apache-2.0 / Paperclip 76e93e69 MIT 形态，刷新仍只订阅第二批
+live-updates 单事件层，禁第二轮询/SSE）；手机 Companion「保留+学形态」
+→mobile-island（Rakazo mobile 信息架构 1cf4ae33 Apache-2.0 学形态，
+RN 不移植；员工列表/聊天/电脑与桌面同一 island 响应式）。
+
+真接：会话列表/搜索/查看/导出走既有 adapter 单通道
+（listChatSessions/searchChatSessions/loadHistoryBySession/exportChat），
+改名/删除新接既有后端 PATCH/DELETE /v1/chat/sessions/{id}（adapter
+renameChatSession/deleteChatSession，非新传输）；置顶后端无端点，为本机
+偏好 jarvis-session-pins-v1 并在 UI 明示（与员工置顶同口径）。通知
+listNotifications/ack/ack-all/delete + push/voice 状态足真接；员工事件/
+预算/后端通知 toast 收敛 jcNotifyToast 单通道。手机顶左设置、顶右单橙＋、
+底左连接应用/工具/技能、菜单四项弹窗、无抽屉；桌面三区/左栏一行/菜单
+四项/用量只在设置/吉祥物家族/无系统 Bot 不变。会话工具条此前被极简 CSS
+隐藏致入口不可达，本片 island 工具条可见。
+
+| 指标 | 基线 | 本批 | 说明 |
+|---|---|---|---|
+| 作者源字节 | 948,521 | 947,720 | -801；全文 1,178,065（bundle 221,831 注入） |
+| innerHTML（作者源） | 86 | 76 | -10 |
+| data-act（作者源） | 141 | 124 | -17 |
+| addEventListener（作者源） | 57 | 56 | -1（通知 Esc 监听并入主 Esc） |
+| setInterval（作者源） | 5 | 5 | 通知/会话/手机无轮询；余健康探针/跨设备核对/录音计时/模块重试/等待，与事件无关 |
+| onclick 属性 | 26 | 17 | -9 |
+| data-nact / toggleDrawer / ph-drawer / phNav | 10/3/≥1/5 | 0/0/0/0 | 旧通知分发与手机抽屉整删 |
+| islands dangerouslySetInnerHTML / 组件内 style | 0/0 | 0/0 | 新三 island 同守，结构化快照 |
+| frontend/src/workbench 文件 | 12 | 15 | +session/notify/mobile-island |
+
+删旧清单：jcOpenSessions/jcViewSession/jcOpenSearch/jcDoSearch HTML 字符串
+版、jcMountTools innerHTML 工具条、通知 foot()/render()/card() HTML 版与
+act() data-nact 分发、esc2、铃按钮 DOM 拼接、notifyBot/预算 popup 各自
+innerHTML toast、手机 ph-head/ph-foot/ph-detail-top 静态 HTML、ph-drawer/
+ph-scrim DOM 与 CSS、toggleDrawer/closeDrawer、navHTML 手机分支、
+renderPhone 头像 innerHTML/onclick。保留项：jcPanel 面板壳（room/会话共用
+唯一壳）；语音 mic/voiceBar（语音片范围，非通知面）；phOrgWrap 复制
+orgWrap（组织图片范围）；setInterval 五处见上表理由。
+
+双引擎口径（Hughes 2026-12-19 改裁「要带双引擎」，Node sidecar 引入）：
+sidecar 是运行时引擎，不另建前端状态/第二通知通道/第二渲染权威、不双写。
+本片契约点（sidecar 接入时只对接这些既有单通道，不新增前端通道）：
+① 渲染唯一权威 React islands（session/notify/mobile 结构化快照+bridge
+意图）；② 业务状态唯一 adapter/store；③ 事件唯一 live-updates 订阅
+（adapter.eventStream 单消费者，通知刷新走 subscribeRefresh）；④ 会话/
+通知数据唯一 adapter REST 通道（listChatSessions/searchChatSessions/
+exportChat/loadHistoryBySession/renameChatSession/deleteChatSession、
+listNotifications/ack/ack-all/delete）。sidecar 若承载会话/通知运行时，
+须在 adapter 之后供数，前端契约不变。

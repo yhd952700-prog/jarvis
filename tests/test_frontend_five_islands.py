@@ -22,6 +22,7 @@ def test_workbench_sources_exist():
                  "room-island.tsx", "computer-island.tsx", "task-island.tsx",
                  "terminal-island.tsx", "files-island.tsx",
                  "skills-island.tsx", "apps-island.tsx",
+                 "session-island.tsx", "notify-island.tsx", "mobile-island.tsx",
                  "live-updates.ts", "markdown-stream-blocks.ts",
                  "transcript-follow.ts", "entry.ts"):
         assert (ROOT / "frontend/src/workbench" / name).is_file(), name
@@ -42,6 +43,9 @@ def test_no_patch_overlap_in_replaced_modules():
                      "files-island.tsx", "live-updates.ts", "entry.ts")
                      "task-island.tsx", "skills-island.tsx",
                      "apps-island.tsx", "live-updates.ts", "entry.ts")
+                     "task-island.tsx", "session-island.tsx",
+                     "notify-island.tsx", "mobile-island.tsx",
+                     "live-updates.ts", "entry.ts")
     )
     # Structured snapshots only: no HTML-string channel, no local style block.
     assert "dangerouslySetInnerHTML" not in workbench
@@ -73,6 +77,10 @@ def test_no_patch_overlap_in_replaced_modules():
         "workbench/room-island.tsx", "workbench/task-island.tsx",
         "workbench/terminal-island.tsx",
         "workbench/room-island.tsx", "workbench/skills-island.tsx",
+        "workbench/mobile-island.tsx",
+        "workbench/model-usage-island.tsx", "workbench/notify-island.tsx",
+        "workbench/profile-island.tsx",
+        "workbench/room-island.tsx", "workbench/session-island.tsx",
         "workbench/task-island.tsx",
         "workbench/transcript-follow.ts"], src_files
     pkg = (ROOT / "frontend/package.json").read_text(encoding="utf-8")
@@ -250,3 +258,36 @@ def test_skills_apps_islands_third_batch():
                  "skillLibrary", "listAppAccounts", "appsSummary",
                  "connectAppApiKey", "startAppOAuth"):
         assert term in HTML, term
+def test_sessions_notify_mobile_islands_third_batch():
+    """片C: session history + notifications + mobile Companion islands."""
+    sess = (ROOT / "frontend/src/workbench/session-island.tsx").read_text(encoding="utf-8")
+    notify = (ROOT / "frontend/src/workbench/notify-island.tsx").read_text(encoding="utf-8")
+    mobile = (ROOT / "frontend/src/workbench/mobile-island.tsx").read_text(encoding="utf-8")
+    # Upstream attribution + licences.
+    assert "Hermes" in sess and "MIT" in sess and "Rakazo" in sess and "Apache-2.0" in sess
+    assert "reconcileSessions" in sess
+    for src in (sess, notify, mobile):
+        assert "dangerouslySetInnerHTML" not in src and "<style" not in src
+    # Notify island owns no transport: single live-updates subscription.
+    for term in ("new EventSource", "new WebSocket", "setInterval(", "fetch("):
+        assert term not in notify, term
+    assert 'subscribeRefresh(["approval.","task.","workflow.","notification."]' in HTML
+    # Old HTML-string renderers / drawer / duplicate listeners deleted.
+    for term in ("data-nact", "toggleDrawer", "ph-drawer", "phNav", "phDrawer",
+                 "jcSearchQ", "jcSearchOut", 'data-act="jcViewSession"',
+                 'data-act="jcDoSearch"', "function foot()", "data-nid"):
+        assert term not in HTML, term
+    # Real backend wiring through the single adapter channel.
+    for term in ("mountSessionIsland", "mountNotifyIsland", "mountMobileIsland",
+                 "listChatSessions", "searchChatSessions", "exportChat",
+                 "loadHistoryBySession", "renameChatSession", "deleteChatSession",
+                 "/v1/chat/sessions/", "listNotifications", "ackNotification",
+                 "ackAllNotifications", "deleteNotification", "jcNotifyToast",
+                 "renderMobileChrome", "toggleMobileMenu"):
+        assert term in HTML, term
+    # Mobile morphology: settings top-left, single orange +, apps bottom-left,
+    # four-item menu, no drawer; roster/chat/computer stay shared islands.
+    for term in ("onSettings", "create-plus", "onApps", "工作", "组织架构",
+                 "连接模型", "设置"):
+        assert term in mobile, term
+    assert "phHead" in HTML and "phFoot" in HTML and "phMenu" in HTML

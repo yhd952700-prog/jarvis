@@ -1,0 +1,178 @@
+// Notification island: panel + bell + transient toast cards.
+// Rendering adapted from OpenMausBot inbox / Paperclip notifications
+// shape (Apache-2.0 a6a2b8b4 / MIT 76e93e69): unread first-class,
+// ack/delete per item, empty state is honest. Refresh is NOT owned
+// here: the host subscribes once to the single live-updates layer
+// (Paperclip LiveUpdates, batch 2A) and re-renders this snapshot; this
+// island opens no SSE, WebSocket or poll loop of its own.
+// Backend contract (existing adapter channel): GET /v1/a2a/notifications,
+// POST .../{id}/ack, POST .../ack-all, DELETE .../{id}; push/voice
+// status foot via pushStatus/voiceStatus and their existing actions.
+import React from "react";
+import { createRoot, type Root } from "react-dom/client";
+
+export interface NotifyItem {
+  id: string; kindLabel: string; title: string; body: string;
+  timeLabel: string; acked: boolean;
+}
+export interface NotifyFoot {
+  live: boolean;
+  push: { err: boolean; enabled: boolean; subscriptionsHere: number } | null;
+  voice: {
+    err: boolean;
+    sttAvailable: boolean; sttHint: string;
+    ttsAvailable: boolean; ttsHint: string;
+  } | null;
+}
+export interface NotifySnapshot {
+  live: boolean;
+  items: NotifyItem[];
+  unread: number;
+  foot: NotifyFoot;
+}
+export interface NotifyToast {
+  id: string; title: string; body: string;
+  avatarSrc: string; avatarAlt: string;
+  actionLabel: string; secondaryLabel: string; alert: boolean;
+}
+export interface NotifyBridge {
+  onClose(): void;
+  onAck(id: string): void;
+  onAckAll(): void;
+  onDelete(id: string): void;
+  onPushToggle(): void;
+  onPushSubscribe(): void;
+  onPushTest(): void;
+  onSpeak(): void;
+  onBell(): void;
+  onToastAction(id: string): void;
+  onToastSecondary(id: string): void;
+  onToastClose(id: string): void;
+}
+
+export function NotifyBellView({ unread, bridge }: { unread: number; bridge: NotifyBridge }) {
+  return (
+    <button className="jc-bell" type="button" aria-label="通知" title="通知"
+      onClick={(e) => { e.stopPropagation(); bridge.onBell(); }}>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round">
+        <path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8" />
+        <path d="M13.7 20a2 2 0 0 1-3.4 0" />
+      </svg>
+      <span className={"bdg" + (unread > 0 ? " on" : "")}>{unread > 99 ? "99+" : String(unread)}</span>
+    </button>
+  );
+}
+
+function Foot({ foot, bridge }: { foot: NotifyFoot; bridge: NotifyBridge }) {
+  if (!foot.live) return null;
+  return (
+    <div className="jc-nfoot">
+      {foot.push && !foot.push.err ? (
+        <>
+          浏览器推送：{foot.push.enabled ? "已开启" : "未开启"}，本机订阅 {foot.push.subscriptionsHere} 个。
+          <div className="row2">
+            <button type="button" onClick={() => bridge.onPushToggle()}>
+              {foot.push.enabled ? "关闭推送" : "开启推送"}</button>
+            <button type="button" onClick={() => bridge.onPushSubscribe()}>订阅这台设备</button>
+            <button type="button" onClick={() => bridge.onPushTest()}>发测试推送</button>
+          </div>
+        </>
+      ) : "浏览器推送状态读取中…"}
+      {foot.voice && !foot.voice.err ? (
+        <>
+          <div className="jc-nvoice">
+            语音输入：{foot.voice.sttAvailable ? "可用" : "未接通" + (foot.voice.sttHint ? "（" + foot.voice.sttHint + "）" : "")}
+            <br />
+            语音朗读：{foot.voice.ttsAvailable ? "可用" : "未接通" + (foot.voice.ttsHint ? "（" + foot.voice.ttsHint + "）" : "")}
+          </div>
+          <div className="row2">
+            <button type="button" onClick={() => bridge.onSpeak()}>试听语音</button>
+          </div>
+        </>
+      ) : <div className="jc-nvoice">语音状态读取中…</div>}
+    </div>
+  );
+}
+
+export function NotifyPanelView({ snap, bridge }: { snap: NotifySnapshot; bridge: NotifyBridge }) {
+  return (
+    <>
+      <div className="hd">
+        <h3>通知</h3><span className="sp" />
+        {snap.unread > 0 && (
+          <button type="button" onClick={() => bridge.onAckAll()}>全部已读</button>
+        )}
+        <button type="button" aria-label="关闭通知中心" onClick={() => bridge.onClose()}>×</button>
+      </div>
+      {snap.items.length === 0
+        ? <div className="jc-nempty">暂无通知</div>
+        : snap.items.map((n) => (
+          <div className={"jc-nitem" + (n.acked ? "" : " unread")} key={n.id}>
+            <span className="kind">{n.kindLabel}</span><b>{n.title}</b>
+            {n.body && <p>{n.body}</p>}
+            <div className="tm">{n.timeLabel}</div>
+            <div className="acts">
+              {!n.acked && <button type="button" onClick={() => bridge.onAck(n.id)}>已读</button>}
+              <button type="button" onClick={() => bridge.onDelete(n.id)}>删除</button>
+            </div>
+          </div>
+        ))}
+      <Foot foot={snap.foot} bridge={bridge} />
+    </>
+  );
+}
+
+export function NotifyToastsView({ toasts, bridge }: { toasts: NotifyToast[]; bridge: NotifyBridge }) {
+  return (
+    <>
+      {toasts.map((t) => (
+        <div className="notify-card" key={t.id} role={t.alert ? "alert" : undefined}>
+          {t.avatarSrc && <img src={t.avatarSrc} alt={t.avatarAlt} />}
+          <div>
+            <b>{t.title}</b>
+            {t.body && <p>{t.body}</p>}
+            {t.actionLabel && (
+              <button className="nbtn" type="button" onClick={() => bridge.onToastAction(t.id)}>
+                {t.actionLabel}</button>
+            )}
+            {t.secondaryLabel && (
+              <button className="nbtn nbtn-ghost" type="button"
+                onClick={() => bridge.onToastSecondary(t.id)}>{t.secondaryLabel}</button>
+            )}
+          </div>
+          <button className="nx" type="button" aria-label="关闭通知"
+            onClick={() => bridge.onToastClose(t.id)}>×</button>
+        </div>
+      ))}
+    </>
+  );
+}
+
+const roots = new Map<string, Root>();
+function renderInto(id: string, node: React.ReactNode) {
+  const el = document.getElementById(id);
+  if (!el) return false;
+  let root = roots.get(id);
+  if (root && !el.firstChild) { try { root.unmount(); } catch { /* gone */ } roots.delete(id); root = undefined; }
+  if (!root || (root as any)._jcEl !== el) {
+    root = createRoot(el);
+    (root as any)._jcEl = el;
+    roots.set(id, root);
+  }
+  root.render(node);
+  return true;
+}
+
+export function mountNotifyIsland(bridge: NotifyBridge) {
+  return {
+    renderPanel(id: string, snap: NotifySnapshot) {
+      return renderInto(id, <NotifyPanelView snap={snap} bridge={bridge} />);
+    },
+    renderBell(id: string, unread: number) {
+      return renderInto(id, <NotifyBellView unread={unread} bridge={bridge} />);
+    },
+    renderToasts(id: string, toasts: NotifyToast[]) {
+      return renderInto(id, <NotifyToastsView toasts={toasts} bridge={bridge} />);
+    },
+  };
+}
