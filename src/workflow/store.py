@@ -53,8 +53,12 @@ STEP_STATUSES = (
     "cancelled",
 )
 
-APPROVAL_STATUSES = ("pending", "approved", "rejected", "expired", "superseded")
-TERMINAL_APPROVAL_STATUSES = frozenset({"approved", "rejected", "expired", "superseded"})
+APPROVAL_STATUSES = (
+    "pending", "approved", "rejected", "expired", "superseded", "invalidated",
+)
+TERMINAL_APPROVAL_STATUSES = frozenset(
+    {"approved", "rejected", "expired", "superseded", "invalidated"}
+)
 
 
 class StoreError(Exception):
@@ -1183,6 +1187,124 @@ class WorkflowStore:
                 " comment=?, updated_at=? WHERE approval_id=?",
                 (superseded_by, comment, now, approval_id),
             )
+        return self.get_approval(approval_id) or {}
+
+    def _disposable_approval_row(
+        self,
+        conn: sqlite3.Connection,
+        approval_id: str,
+        *,
+        actor: str,
+        owners: Optional[Sequence[str]],
+        space_id: Optional[str],
+    ) -> sqlite3.Row:
+        """删除/失效的共同门（fail-closed，事务内复核）：
+
+        * actor 必填（403）：无身份处置不执行；
+        * owners 给定时卡 owner 不在其中 → 404（与不存在同形，不泄漏
+          他人卡的存在）；owners=None 只供已在上层完成 owner 门的
+          内部调用方；
+        * space_id 给定时与卡的 space_id 不符 → 404（跨 Space 同形）；
+        * 非 pending（已决定/已失效/已执行）→ 409，已决定卡不可删改；
+        * run 绑定卡 → 409（删了运行永远停在 waiting_approval，取消
+          运行走 cancel_pending_approvals）；plan 卡 → 409（删了计划
+          永远停在 pending_approval）。
+        """
+        if not str(actor or "").strip():
+            raise StoreError(403, "approval_actor_required",
+                             "删除/失效审批必须有明确操作者")
+        row = conn.execute(
+            "SELECT * FROM workflow_approvals WHERE approval_id=?",
+            (approval_id,),
+        ).fetchone()
+        if row is None or (
+            owners is not None
+            and str(row["owner_account_id"] or "") not in {
+                str(owner) for owner in owners}
+        ) or (
+            space_id is not None
+            and str(row["space_id"] or "") != str(space_id or "")
+        ):
+            raise StoreError(404, "approval_not_found",
+                             f"审批不存在：{approval_id}")
+        if row["status"] != "pending":
+            raise StoreError(
+                409, "approval_already_decided",
+                f"该审批已是 {row['status']}，不能删除或失效")
+        if str(row["run_id"] or ""):
+            raise StoreError(
+                409, "approval_bound_to_run",
+                "该审批绑定工作流运行，不能单独删除或失效；请取消运行")
+        if str(row["kind"] or "") == "plan":
+            raise StoreError(
+                409, "approval_bound_to_plan",
+                "该审批绑定计划，不能单独删除或失效；请处理计划本身")
+        return row
+
+    def delete_approval(
+        self,
+        approval_id: str,
+        *,
+        actor: str,
+        owners: Optional[Sequence[str]] = None,
+        space_id: Optional[str] = None,
+        reason: str = "",
+    ) -> Dict[str, Any]:
+        """真删除一张 pending 审批卡，返回删除前快照（供审计留痕）。
+
+        门见 :meth:`_disposable_approval_row`。删除后决定漏斗
+        ``apply_approval_decision`` 对该 id 404，绝不执行。审计由
+        调用方在删除前写（write-ahead fail-closed，同 card_created
+        口径）；本方法只做状态事务，不写审计链。
+        """
+        with self._tx() as conn:
+            row = self._disposable_approval_row(
+                conn, approval_id, actor=actor, owners=owners,
+                space_id=space_id)
+            snapshot = dict(row)
+            snapshot["approvers"] = _loads(snapshot.pop("approvers_json"), [])
+            snapshot["targets"] = _loads(snapshot.pop("targets_json"), [])
+            cursor = conn.execute(
+                "DELETE FROM workflow_approvals"
+                " WHERE approval_id=? AND status='pending'",
+                (approval_id,),
+            )
+            if int(cursor.rowcount or 0) != 1:
+                raise StoreError(409, "approval_already_decided",
+                                 "该审批状态已变化，不能删除")
+        snapshot["deleted_by"] = str(actor)
+        snapshot["delete_reason"] = str(reason or "")
+        return snapshot
+
+    def invalidate_approval(
+        self,
+        approval_id: str,
+        *,
+        actor: str,
+        owners: Optional[Sequence[str]] = None,
+        space_id: Optional[str] = None,
+        reason: str = "",
+    ) -> Dict[str, Any]:
+        """把 pending 卡置终态 ``invalidated``（保留记录可查）。
+
+        门与删除相同；失效后决定漏斗 409。decided_by/decided_at 记
+        失效操作者与时刻（不是批准/拒绝结论，status 明示区别），
+        comment 记失效原因。审计由调用方先行（同 delete 口径）。
+        """
+        now = time.time()
+        with self._tx() as conn:
+            self._disposable_approval_row(
+                conn, approval_id, actor=actor, owners=owners,
+                space_id=space_id)
+            cursor = conn.execute(
+                "UPDATE workflow_approvals SET status='invalidated',"
+                " decided_by=?, comment=?, decided_at=?, updated_at=?"
+                " WHERE approval_id=? AND status='pending'",
+                (str(actor), str(reason or ""), now, now, approval_id),
+            )
+            if int(cursor.rowcount or 0) != 1:
+                raise StoreError(409, "approval_already_decided",
+                                 "该审批状态已变化，不能失效")
         return self.get_approval(approval_id) or {}
 
     def cancel_pending_approvals(self, run_id: str, *, comment: str = "") -> int:

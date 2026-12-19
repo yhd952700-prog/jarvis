@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 from src.workflow.engine import get_workflow_runtime
 from .idempotency import idempotent_response
 from src.workflow.store import (
+    APPROVAL_STATUSES,
     TERMINAL_APPROVAL_STATUSES,
     get_workflow_store,
     new_approval_id,
@@ -155,6 +156,13 @@ def classify_reversibility(approval: Dict[str, Any]) -> Dict[str, str]:
 
 class DecisionRequest(BaseModel):
     comment: str = Field(default="", max_length=1000)
+
+
+class DisposeRequest(BaseModel):
+    """删除/失效请求：reason 进审计；space_id 给定时作 Space 断言门。"""
+
+    reason: str = Field(default="", max_length=1000)
+    space_id: Optional[str] = Field(default=None, max_length=200)
 
 
 class CardRequest(BaseModel):
@@ -341,7 +349,16 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 overdue += 1
             elif remaining <= 300:
                 soon += 1
-        return {"pending": pending_count, "overdue": overdue, "due_within_5m": soon}
+        # by_status 与 pending 同过 Space 门：跨 Space 卡计数也不泄漏。
+        by_status = {
+            status: len(filter_approvals_space_gate(
+                _store().list_approvals(
+                    status=status, owners=owners, limit=1000),
+                viewer, owners))
+            for status in APPROVAL_STATUSES
+        }
+        return {"pending": pending_count, "overdue": overdue,
+                "due_within_5m": soon, "by_status": by_status}
 
     @router.get("")
     def list_approvals(
@@ -638,5 +655,139 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             "approval": item,
             "audit_receipt": (result.get("audit") or {}).get("receipt"),
         }
+
+    # ── 删除 / 失效（第三批分片 C）────────────────────────────
+    # 唯一实现处：approvals_center 是决定聚合面，不复制处置逻辑。
+    # 处置权 = 卡 owner 本人或 root；approver 只能决定、不能销毁
+    # 待办（403）；他人/跨 Space 与不存在同形 404。审计先行
+    # fail-closed（同 card_created）：审计写不进去就不动状态。
+    # 已决定卡、run/plan 绑定卡由 store 门 409（见
+    # WorkflowStore._disposable_approval_row）。
+
+    def _dispose(
+        approval_id: str,
+        *,
+        action: str,
+        payload: Optional[DisposeRequest],
+        space_id: Optional[str],
+        viewer: Any,
+    ) -> Dict[str, Any]:
+        principal = _principal(viewer)
+        if not principal:
+            raise HTTPException(
+                status_code=403,
+                detail={"code": "approval_actor_required",
+                        "message": "删除/失效审批必须有明确操作者"},
+            )
+        approval = _require_approval(approval_id, viewer)
+        asserted_space = space_id
+        if asserted_space is None and payload is not None:
+            asserted_space = payload.space_id
+        if asserted_space is not None and str(
+                approval.get("space_id") or "") != str(asserted_space or ""):
+            raise HTTPException(
+                status_code=404,
+                detail={"code": "approval_not_found",
+                        "message": f"审批不存在：{approval_id}"},
+            )
+        if not _is_root(viewer) and principal != str(
+                approval.get("owner_account_id") or ""):
+            raise HTTPException(
+                status_code=403,
+                detail={"code": "not_approval_owner",
+                        "message": "只有审批归属人能删除或失效这张卡"},
+            )
+        # 预检门（与 store 事务内复核同口径）：已决定/run/plan 绑定
+        # 在写审计前就 409，不留孤儿审计事件；竞态窗口由 store
+        # pending 谓词原子裁决。
+        if approval["status"] != "pending":
+            raise HTTPException(
+                status_code=409,
+                detail={"code": "approval_already_decided",
+                        "message": f"该审批已是 {approval['status']}，"
+                                   "不能删除或失效"},
+            )
+        if str(approval.get("run_id") or ""):
+            raise HTTPException(
+                status_code=409,
+                detail={"code": "approval_bound_to_run",
+                        "message": "该审批绑定工作流运行，不能单独删除"
+                                   "或失效；请取消运行"},
+            )
+        if str(approval.get("kind") or "") == "plan":
+            raise HTTPException(
+                status_code=409,
+                detail={"code": "approval_bound_to_plan",
+                        "message": "该审批绑定计划，不能单独删除或失效；"
+                                   "请处理计划本身"},
+            )
+        reason = ((payload.reason if payload else "") or "").strip()
+        audit = _audit_event(
+            f"workflow.approval.card_{action}",
+            principal_id=principal,
+            outcome="success",
+            details={
+                "approval_id": approval_id,
+                "kind": approval.get("kind", ""),
+                "ref_id": approval.get("ref_id", ""),
+                "space_id": approval.get("space_id", ""),
+                "owner_account_id": approval.get("owner_account_id", ""),
+                "reason": reason,
+            },
+            correlation_id=approval_id,
+        )
+        if not audit["ok"]:
+            raise HTTPException(
+                status_code=503,
+                detail={"code": "audit_unavailable",
+                        "message": "审批未处置：审计事件写失败"
+                                   f"（{audit['error']}），请稍后重试。"},
+            )
+        owners = _owners_for(viewer)
+        try:
+            if action == "deleted":
+                snapshot = _store().delete_approval(
+                    approval_id, actor=principal, owners=owners,
+                    space_id=asserted_space, reason=reason)
+                return {"deleted": True, "approval_id": approval_id,
+                        "kind": snapshot.get("kind", ""),
+                        "ref_id": snapshot.get("ref_id", ""),
+                        "audit_receipt": audit.get("receipt")}
+            updated = _store().invalidate_approval(
+                approval_id, actor=principal, owners=owners,
+                space_id=asserted_space, reason=reason)
+        except Exception as exc:  # noqa: BLE001 - store 门原样上抛
+            raise HTTPException(
+                status_code=int(getattr(exc, "status_code", 500) or 500),
+                detail={
+                    "code": str(getattr(exc, "code", "approval_failed")
+                                or "approval_failed"),
+                    "message": str(getattr(exc, "message", "") or exc),
+                },
+            )
+        return {"approval": _enrich(updated),
+                "audit_receipt": audit.get("receipt")}
+
+    @router.delete("/{approval_id}")
+    def delete_approval(
+        approval_id: str,
+        payload: Optional[DisposeRequest] = Body(default=None),
+        space_id: Optional[str] = Query(default=None),
+        viewer: Any = Depends(dependency),
+    ) -> Dict[str, Any]:
+        """真删除 pending 卡（审计先行；已决定/run/plan 绑定 409）。"""
+        return _dispose(approval_id, action="deleted", payload=payload,
+                        space_id=space_id, viewer=viewer)
+
+    @router.post("/{approval_id}/invalidate")
+    def invalidate_approval(
+        approval_id: str,
+        payload: Optional[DisposeRequest] = Body(default=None),
+        space_id: Optional[str] = Query(default=None),
+        viewer: Any = Depends(dependency),
+    ) -> Dict[str, Any]:
+        """失效 pending 卡 → 终态 invalidated（记录保留、决定 409）。"""
+        return _dispose(approval_id, action="invalidated", payload=payload,
+                        space_id=space_id, viewer=viewer)
 
     return router

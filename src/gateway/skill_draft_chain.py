@@ -169,8 +169,13 @@ def _create_approval_card(
     submitted_by: str,
     owner_account_id: str,
     approval_store: Any = None,
+    space_id: str = "",
 ) -> Dict[str, Any]:
-    """在已有审批链建一张 skill_draft 待办（审计先行，失败不建卡）。"""
+    """在已有审批链建一张 skill_draft 待办（审计先行，失败不建卡）。
+
+    ``space_id`` 绑定卡的 Space（草稿暂存确认传 Bot 的 Space），
+    删除/失效的 Space 断言门据此核对；无 Space 上下文如实为空。
+    """
     skill_id = str(record.get("id") or "")
     metadata = record.get("metadata") or {}
     # 审计先行（与 approvals.py 建卡同口径）：审计写不进去就不建卡，
@@ -225,7 +230,66 @@ def _create_approval_card(
         source="skill_draft",
         ref_id=skill_id,
         approval_id=approval_id,
+        space_id=str(space_id or ""),
     )
+
+
+def delete_skill_approval_card(
+    approval_id: str,
+    *,
+    actor: str,
+    owners: Any = None,
+    space_id: Any = None,
+    reason: str = "skill draft rollback",
+    approval_store: Any = None,
+) -> Dict[str, Any]:
+    """真删除一张 skill_draft 审批卡（审计先行 fail-closed）。
+
+    回滚路径专用：先写 ``workflow.approval.card_deleted`` 审计，
+    写不进去抛错且卡不动（调用方据此保留 skill 记录，卡绝不
+    指向已删技能）；再经 store 门删除（pending-only、owner/Space
+    门、已决定 409）。返回审计 receipt。
+    """
+    if approval_store is None:
+        from src.workflow.store import get_workflow_store
+
+        approval_store = get_workflow_store()
+    card = approval_store.get_approval(approval_id)
+    if card is None or (
+        owners is not None
+        and str(card.get("owner_account_id") or "") not in {
+            str(owner) for owner in owners}
+    ) or (
+        space_id is not None
+        and str(card.get("space_id") or "") != str(space_id or "")
+    ):
+        raise ValueError(f"审批不存在：{approval_id}")
+    if card.get("status") != "pending" or card.get("run_id") or (
+            card.get("kind") == "plan"):
+        raise ValueError(
+            f"审批 {approval_id} 状态 {card.get('status')} 不可删除")
+    from src.workflow.engine import _audit as _workflow_audit
+
+    audit = _workflow_audit(
+        "workflow.approval.card_deleted",
+        principal_id=actor,
+        outcome="success",
+        details={
+            "approval_id": approval_id,
+            "kind": card.get("kind", ""),
+            "ref_id": card.get("ref_id", ""),
+            "space_id": card.get("space_id", ""),
+            "owner_account_id": card.get("owner_account_id", ""),
+            "reason": reason,
+        },
+        correlation_id=approval_id,
+    )
+    if not audit.get("ok"):
+        raise RuntimeError(f"审计事件写失败：{audit.get('error')}")
+    approval_store.delete_approval(
+        approval_id, actor=actor, owners=owners, space_id=space_id,
+        reason=reason)
+    return audit.get("receipt") or {}
 
 
 def submit_chain_draft(
@@ -236,6 +300,7 @@ def submit_chain_draft(
     owner_account_id: str = "",
     approval_store: Any = None,
     extra_metadata: Optional[Dict[str, Any]] = None,
+    space_id: str = "",
 ) -> Dict[str, Any]:
     """校验 → 待审队列 → 审批卡。返回落盘记录（metadata 带链状态）。
 
@@ -323,6 +388,7 @@ def submit_chain_draft(
             submitted_by=submitted_by,
             owner_account_id=owner,
             approval_store=approval_store,
+            space_id=space_id,
         )
     except Exception as exc:  # noqa: BLE001 - 建卡失败 fail-open
         logger.warning("skill_draft_chain card creation failed for %s: %s",
@@ -467,6 +533,7 @@ __all__ = [
     "SkillDraftValidationError",
     "apply_approval_decision_to_draft",
     "chain_enabled",
+    "delete_skill_approval_card",
     "maybe_produce_skill_draft",
     "submit_chain_draft",
     "validate_draft",
