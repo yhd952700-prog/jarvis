@@ -31,7 +31,10 @@ from src.version import APP_VERSION
 
 logger = logging.getLogger(__name__)
 
-#: 前端会话在 localStorage 里的键名（必须与 console-src 的 auth.ts 一致）。
+#: 旧 console 会话在 localStorage 里的键名（历史契约，console 退役
+#: 步7 证据：ui2 零账号 local-session 同源换令牌，作者源不读此键，
+#: 见 desktop/app.py 加载注释；保留注入路径供回滚面，删除批随旧
+#: 包一并移除，不再以 console-src auth.ts 为对齐源）。
 SESSION_STORAGE_KEY = "jarvis.session"
 LAST_PRINCIPAL_KEY = "jarvis.last_principal"
 
