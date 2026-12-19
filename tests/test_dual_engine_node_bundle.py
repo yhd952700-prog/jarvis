@@ -171,6 +171,22 @@ def test_manifest_registers_official_sha256():
     lambda m: m["node"].update(payload_license="runtime-node/LIC"),
     lambda m: m["node"].update(engines=">=24.16 <25"),
     lambda m: m["sidecar"].update(entry="sidecar/src/main.ts"),
+    # Eighth C: registered hash set is exactly three keys; license/
+    # name/pin-surface/sbom/health-check drift must fail too.
+    lambda m: m["node"]["official_sha256"].pop(
+        "node-v24.24.0-win-x64.zip"),
+    lambda m: m["node"]["official_sha256"].pop("win-arm64/node.exe"),
+    lambda m: m["node"]["official_sha256"].update(
+        {"win-x64/node.lib": "0" * 64}),
+    lambda m: m["node"].update(license="Apache-2.0"),
+    lambda m: m["python"].update(license="MIT"),
+    lambda m: m["sidecar"].update(name="@jarvis/dual-engine-sidecar"),
+    lambda m: m["node"].update(pin_surfaces=[".nvmrc"]),
+    lambda m: m["sbom"].update(registration="compliance/other.json"),
+    lambda m: m["upgrade"]["health_gate"].update(
+        checks=["python_imports"]),
+    lambda m: m["upgrade"]["rollback"].update(
+        previous_manifest="packaging/prev.json"),
 ])
 def test_manifest_sha256_registration_fail_closed(mutate):
     manifest = _manifest()
@@ -307,7 +323,9 @@ def test_probe_tree_never_copies_non_exe_staging(tmp_path):
 def _minimal_sidecar(tmp_path, package_extra=None, stray=None):
     sidecar = tmp_path / "sidecar"
     (sidecar / "src").mkdir(parents=True)
-    package = {"name": "@jarvis/dual-engine-sidecar", "version": "1.0.0",
+    package = {"name": "jarvis-node-sidecar", "version": "1.0.0",
+               "private": True, "type": "module",
+               "scripts": {"start": "node src/server.ts"},
                "engines": {"node": ">=24.24.0 <25"}}
     package.update(package_extra or {})
     (sidecar / "package.json").write_text(
@@ -371,3 +389,61 @@ def test_probe_tree_clears_stale_runtime_node(tmp_path):
         app, require_node_runtime=False, node_runtime_dir=staging)
     assert info["node_runtime"] == "skipped-non-exe-staging"
     assert not (app / "runtime-node").exists()
+
+
+@pytest.mark.parametrize("extra", [
+    {"name": "@jarvis/dual-engine-sidecar"},
+    {"private": False},
+    {"type": "commonjs"},
+    {"scripts": {"start": "node dist/server.js"}},
+])
+def test_stage_payload_rejects_package_identity_drift(
+        tmp_path, monkeypatch, extra):
+    """Eighth C: package.json identity (single name/private/module/
+    start) is the supervisor launch form; drift must not ship."""
+    stage = _load("pack_stage_payload_nodebundle8",
+                  "packaging/stage_payload.py")
+    monkeypatch.setattr(
+        stage, "SIDECAR_DIR", _minimal_sidecar(tmp_path, extra))
+    app = tmp_path / "app"
+    app.mkdir()
+    with pytest.raises(SystemExit):
+        stage.copy_sidecar(app, require_node_runtime=False,
+                           node_runtime_dir=tmp_path / "empty")
+
+
+def test_probe_tree_partial_staging_aborts(tmp_path):
+    """Eighth C: partial staging (LICENSE only) is an operator
+    error, not 'not staged' -- the probe tree must not silently
+    skip it as skipped-windows-only."""
+    stage = _load("pack_stage_payload_nodebundle9",
+                  "packaging/stage_payload.py")
+    app = tmp_path / "app"
+    app.mkdir()
+    staging = tmp_path / "node-runtime"
+    staging.mkdir()
+    (staging / "LICENSE").write_text(
+        _OFFICIAL_LICENSE_HEAD, encoding="utf-8")
+    with pytest.raises(SystemExit, match="暂存不完整"):
+        stage.copy_sidecar(app, require_node_runtime=False,
+                           node_runtime_dir=staging)
+
+
+def test_probe_tree_clears_stale_sidecar(tmp_path):
+    """Eighth C: reused payload tree stale sidecar files are
+    cleared like runtime-node (staging is re-entrant), and the
+    payload set still equals the source non-test set."""
+    if sys.platform == "win32":
+        pytest.skip("probe-tree staging is the Linux path")
+    stage = _load("pack_stage_payload_nodebundle10",
+                  "packaging/stage_payload.py")
+    app = tmp_path / "app"
+    (app / "sidecar" / "src").mkdir(parents=True)
+    (app / "sidecar" / "src" / "stale-core.ts").write_text(
+        "export {};", encoding="utf-8")
+    info = stage.copy_sidecar(
+        app, require_node_runtime=False,
+        node_runtime_dir=tmp_path / "empty")
+    assert info["node_runtime"] == "skipped-windows-only"
+    assert not (app / "sidecar" / "src" / "stale-core.ts").exists()
+    assert (app / "sidecar" / "src" / "server.ts").is_file()

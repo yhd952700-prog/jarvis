@@ -33,7 +33,13 @@ UPGRADE_ORDER = ("stop_sidecar", "upgrade_python", "upgrade_sidecar", "health_ga
 _PINNED_RE = re.compile(r"^\d+\.\d+\.\d+$")
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 #: 随包 Node 官方哈希登记的必备键（Windows payload 校验面）。
-REQUIRED_NODE_SHA256_KEYS = ("win-x64/node.exe",)
+#: 第八批 C：登记集恰为三项（win-x64 exe / win-x64 zip / win-arm64
+#: exe）——此前只要求 exe 一键，zip/arm64 登记可静默删除、未知键
+#: 可任意加入，SHASUMS 对版面随之漂移。zip 键含钉版版本号，
+#: 校验时按 node.version 模板展开。
+REQUIRED_NODE_SHA256_KEYS = (
+    "win-x64/node.exe", "node-v{version}-win-x64.zip",
+    "win-arm64/node.exe")
 
 
 def _pinned_version(v: Any) -> Version | None:
@@ -57,6 +63,8 @@ def validate_manifest(manifest: Any) -> list[str]:
         errors.append("python.version must be pinned x.y.z")
     elif not (Version("3.12.0") <= pv < Version("3.13.0")):
         errors.append("python.version must satisfy >=3.12,<3.13")
+    if python.get("license") != "PSF-2.0":
+        errors.append("python.license must be 'PSF-2.0'")
 
     node = manifest.get("node") or {}
     nv = _pinned_version(node.get("version"))
@@ -65,17 +73,27 @@ def validate_manifest(manifest: Any) -> list[str]:
     elif not (Version("24.24.0") <= nv < Version("25.0.0")):
         errors.append("node.version must satisfy >=24.24.0,<25 "
                       "(Rakazo ^24.24 floor)")
-    if not str(node.get("license") or "").strip():
-        errors.append("node.license is required (SBOM registration)")
+    if node.get("license") != "MIT":
+        errors.append("node.license must be 'MIT' (SBOM registration)")
     # 官方 SHA256 登记 fail-closed：随包 node.exe 本体不入库，构建
     # 暂存与装后自检凭此哈希认版；缺失/畸形/键名与钉版不一致即拒。
     sha256 = node.get("official_sha256")
     if not isinstance(sha256, Mapping) or not sha256:
         errors.append("node.official_sha256 registration is required")
     else:
-        for key in REQUIRED_NODE_SHA256_KEYS:
+        version_text = (
+            f"{nv.release[0]}.{nv.release[1]}.{nv.release[2]}"
+            if nv is not None else "")
+        required_keys = {
+            key.format(version=version_text)
+            for key in REQUIRED_NODE_SHA256_KEYS}
+        for key in sorted(required_keys):
             if key not in sha256:
                 errors.append(f"node.official_sha256 missing {key!r}")
+        for key in sorted(set(sha256) - required_keys):
+            errors.append(
+                f"node.official_sha256 unknown key {key!r} "
+                "(registered set is exactly the three official keys)")
         for key, value in sha256.items():
             if not isinstance(value, str) or not _SHA256_RE.match(value):
                 errors.append(
@@ -109,9 +127,17 @@ def validate_manifest(manifest: Any) -> list[str]:
         errors.append("node.payload_license must be "
                       "'runtime-node/LICENSE'")
 
+    if tuple(node.get("pin_surfaces") or ()) != (
+            "packaging/dual-engine-manifest.json",
+            "sidecar/package.json engines", ".nvmrc", "sidecar/.nvmrc",
+            "packaging/toolchain.py PINNED.node"):
+        errors.append("node.pin_surfaces must be the registered "
+                      "five pin surfaces")
+
     sidecar = manifest.get("sidecar") or {}
-    if not str(sidecar.get("name") or "").strip():
-        errors.append("sidecar.name is required")
+    if sidecar.get("name") != "jarvis-node-sidecar":
+        errors.append("sidecar.name must be 'jarvis-node-sidecar' "
+                      "(manifest/SBOM/NOTICES/package.json single name)")
     if _pinned_version(sidecar.get("version")) is None:
         errors.append("sidecar.version must be pinned x.y.z")
     if sidecar.get("entry") != "sidecar/src/server.ts":
@@ -142,13 +168,16 @@ def validate_manifest(manifest: Any) -> list[str]:
     if rollback.get("on_health_gate_failure") != "restore_previous_manifest":
         errors.append("upgrade.rollback.on_health_gate_failure must be "
                       "restore_previous_manifest")
-    if not str(rollback.get("previous_manifest") or "").strip():
-        errors.append("upgrade.rollback.previous_manifest is required")
+    if rollback.get("previous_manifest") != (
+            "packaging/dual-engine-manifest.prev.json"):
+        errors.append("upgrade.rollback.previous_manifest must be "
+                      "'packaging/dual-engine-manifest.prev.json'")
     health = upgrade.get("health_gate") or {}
-    checks = health.get("checks")
-    if not isinstance(checks, list) or not checks or not all(
-            isinstance(c, str) and c.strip() for c in checks):
-        errors.append("upgrade.health_gate.checks must be a non-empty list")
+    if tuple(health.get("checks") or ()) != (
+            "python_imports", "sidecar_handshake", "gate_selftest",
+            "space_isolation_probe"):
+        errors.append("upgrade.health_gate.checks must be the "
+                      "registered four checks (Space probe included)")
     timeout = health.get("timeout_seconds")
     if not isinstance(timeout, (int, float)) or isinstance(timeout, bool) \
             or timeout <= 0:
@@ -163,8 +192,16 @@ def validate_manifest(manifest: Any) -> list[str]:
                           f"{AUTHORITY_DECLARATION[key]!r}")
 
     sbom = manifest.get("sbom") or {}
-    if not str(sbom.get("registration") or "").strip():
-        errors.append("sbom.registration path is required")
+    if sbom.get("registration") != "compliance/DUAL-ENGINE-SBOM.json":
+        errors.append("sbom.registration must be "
+                      "'compliance/DUAL-ENGINE-SBOM.json'")
+    if sbom.get("root_sbom") != "docs/compliance/sbom-cyclonedx.json":
+        errors.append("sbom.root_sbom must be "
+                      "'docs/compliance/sbom-cyclonedx.json'")
+    if sbom.get("notices") != (
+            "packaging/third-party-notices.template.txt section 8"):
+        errors.append("sbom.notices must register the template "
+                      "section 8 surface")
     return errors
 
 

@@ -145,6 +145,17 @@ jobs:
             throw "sidecar payload set != source non-test set"
           }
           Write-Host "sidecar payload set verified: $($paySet.Count) files"
+          # Payload 本体哈希核查（第八批 C）：此前只验存在，payload
+          # node.exe 损坏/顶替与 manifest 漂移可静默进 artifact。
+          # 期望值只读 manifest 单一权威，不硬编码副本。
+          $payloadManifest = Get-Content dist\payload\app\packaging\dual-engine-manifest.json -Raw | ConvertFrom-Json
+          $expectedExe = $payloadManifest.node.official_sha256.'win-x64/node.exe'
+          $actualExe = (Get-FileHash dist\payload\app\runtime-node\node.exe -Algorithm SHA256).Hash.ToLower()
+          if ($actualExe -ne $expectedExe) { throw "payload node.exe SHA256 $actualExe != official $expectedExe" }
+          $srcManifestHash = (Get-FileHash packaging\dual-engine-manifest.json -Algorithm SHA256).Hash
+          $payManifestHash = (Get-FileHash dist\payload\app\packaging\dual-engine-manifest.json -Algorithm SHA256).Hash
+          if ($srcManifestHash -ne $payManifestHash) { throw "payload dual-engine-manifest.json != source manifest" }
+          Write-Host "payload node.exe official SHA256 + manifest identity verified"
 
       # 安装生命周期实装（P0 线4）：payload 冒烟 13 步测的是未安装的 payload，
       # 这里把刚编译的 exe 真装到隔离目录，跑全新装/快捷方式实启/版本 Commit/
