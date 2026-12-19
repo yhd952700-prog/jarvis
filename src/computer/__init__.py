@@ -7,6 +7,11 @@ Execution backends remain where they live (ai/desktop_control,
 automation, plugins/sandbox); this package owns the registry and
 the policy they must all check against.  Lease decisions live in the TS core
 (sidecar/src/computer-lease.ts, Rakazo port); lease.py is persistence only.
+Dual engine (Hughes 2026-12-19, converged shard E): ONE Node sidecar
+(top-level sidecar/, supervised by src.dual_engine) owns lifecycle
+transition decisions and the OpenMausBot approval face; Python owns
+the persistent truth. Space/approval are guarded by both engines;
+sidecar down fails closed with no Python duplicate transition logic.
 See lease.py, sandbox_policy.py (contract adapter to the TS security core), guard.py
 (merged former dual guards).
 """
@@ -32,6 +37,13 @@ from .lease import (
     is_abandoned_claim,
     reset_default_registry,
 )
+from src.dual_engine.computer import (
+    ComputerSidecarClient,
+    SidecarRefused,
+    SidecarUnavailable,
+    get_default_sidecar_client as get_default_client,
+    reset_default_sidecar_client as reset_default_client,
+)
 from .sandbox_policy import (
     BindMount,
     SandboxPolicyError,
@@ -45,6 +57,8 @@ from .sandbox_policy import (
 __all__ = [
     "ALWAYS_ASK_KINDS", "APPROVAL_REQUIRED_KINDS", "ActionRule",
     "BindMount", "ComputerLease", "ComputerLeaseRegistry",
+    "ComputerSidecarClient", "SidecarRefused", "SidecarUnavailable",
+    "get_default_client", "reset_default_client",
     "ComputerState", "Guard", "LeaseError", "ParamConstraint",
     "SandboxPolicyError", "blocked_bind_reason", "check_page_state",
     "check_url", "damage_recovery", "get_default_registry",

@@ -3199,6 +3199,73 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-openmausbot-computer-sidecar-openmausbot@a6a2b8b",
+      "name": "openmausbot/computer-sidecar-openmausbot",
+      "version": "a6a2b8b",
+      "description": "Ported from OpenMausBot (milind-soni/OpenMausBot) as src/dual_engine/computer.py; see src/integrations/openmausbot/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/milind-soni/OpenMausBot"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/milind-soni/OpenMausBot/commit/a6a2b8b"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-openmausbot-computer-sidecar-openmausbot@a6a2b8b",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "milind-soni/OpenMausBot"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "a6a2b8b"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/dual_engine/computer.py"
+        },
+        {
+          "name": "liuhao:jarvis-paths",
+          "value": "src/dual_engine/computer.py; sidecar/src/approval/computer-asks.ts; sidecar/src/approval/computer-ask.ts; sidecar/src/security/permission-command.ts; sidecar/src/approval/safety-floor.ts; sidecar/src/approval/safety-floor-gate.ts; sidecar/src/approval/approval.ts; sidecar/src/approval/approval-dispatch.ts"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "server/computer-asks.ts; packages/phone-protocol/src/computer-ask.ts; server/drivers/permission-command.ts; server/safety-floor.ts; server/safety-floor-gate.ts; server/lent-computers.ts; server/waiting-on-person.ts"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "none (approval face always on in sidecar; safety floor bound enabled there; Python approval remains outer gate)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "wired: single top-level sidecar approval.face / computer.lifecycle ops (converged shard E 2026-12-19; former src/computer/sidecar deleted); answersAlone/safety-floor and always-ask/Space re-validation guard every transition request (dual engine)"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/openmausbot/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/openmausbot/THIRD_PARTY_NOTICES.md"
+        },
+        {
+          "name": "liuhao:notice-file",
+          "value": "src/integrations/openmausbot/NOTICE.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:generic/jarvis-port-openmausbot-creation-draft@a6a2b8b",
       "name": "openmausbot/creation_draft",
       "version": "a6a2b8b",
@@ -3282,7 +3349,7 @@
         },
         {
           "name": "liuhao:ported-into",
-          "value": "src/dual_engine/gate.py"
+          "value": "src/dual_engine/gate.py + sidecar/src/approval/ (computer-asks/safety-floor, converged shard E)"
         }
       ],
       "licenses": [
@@ -4507,6 +4574,73 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-rakazo-computer-sidecar-rakazo@1cf4ae3",
+      "name": "rakazo/computer-sidecar-rakazo",
+      "version": "1cf4ae3",
+      "description": "Ported from Rakazo (elie222/rakazo) as src/dual_engine/computer.py; see src/integrations/rakazo/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/elie222/rakazo"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/elie222/rakazo/commit/1cf4ae3"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-rakazo-computer-sidecar-rakazo@1cf4ae3",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "elie222/rakazo"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "1cf4ae3"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/dual_engine/computer.py"
+        },
+        {
+          "name": "liuhao:jarvis-paths",
+          "value": "src/dual_engine/computer.py; sidecar/package.json; sidecar/src/server.ts; sidecar/src/computer-lifecycle.ts; sidecar/src/computer-lease.ts; sidecar/src/computer-recovery.ts; sidecar/src/computer-idle.ts; sidecar/src/screen-lease.ts; sidecar/src/approval/approval.ts"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "packages/adapters/src/computers/computer-lifecycle.ts; packages/adapters/src/computers/computer-execution-lease.ts; packages/adapters/src/computers/computer-recovery.ts; packages/adapters/src/computers/computer-idle.ts; packages/adapters/src/computers/computer-wake.ts; packages/adapters/src/computers/computer-replacement.ts; packages/core/src/computers/computer-state.ts; packages/core/src/node/screen-lease.ts"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "none (sidecar always supervised; unavailable = fail closed; local desktop still default OFF per Space)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "wired: ComputerLeaseRegistry transition/wake/idle_sweep/replace and damage_recovery/is_abandoned_claim call the single top-level sidecar (converged shard E 2026-12-19; former src/computer/sidecar + sidecar_client.py deleted); killed/emergency-stopped sidecar fails closed (tests/computer/test_computer_sidecar_dual_engine.py, Node tests sidecar/src/converged-engine.test.ts)"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/rakazo/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/rakazo/THIRD_PARTY_NOTICES.md"
+        },
+        {
+          "name": "liuhao:notice-file",
+          "value": "src/integrations/rakazo/NOTICE.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:generic/jarvis-port-rakazo-computer-status@1cf4ae3",
       "name": "rakazo/computer_status",
       "version": "1cf4ae3",
@@ -4815,7 +4949,7 @@
         },
         {
           "name": "liuhao:wiring-status",
-          "value": "wired: desktop session start/execute assert lease + per-Space switch (default off); automation gate Space check reads the same registry"
+          "value": "wired: desktop session start/execute assert lease + per-Space switch (default off); automation gate checks the same registry; transition/wake/idle/replace verdicts come from the Node sidecar and are persisted here"
         },
         {
           "name": "liuhao:license-file",

@@ -101,9 +101,9 @@
       "jarvis_path": "src/computer/lease.py",
       "license": "Apache-2.0",
       "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
-      "modifications": "Model borrowed, Python rewrite (no TS copied): execution-lease TTL/fence/foreign-holder-busy/abandoned-claim fail-closed, lifecycle state set, damage recovery, idle/wake/replacement/explicit switch; Jarvis Space/company/Bot isolation and per-Space desktop switch layered on top, SQLite instead of Postgres. No Node sidecar, no cloud/cua backend enabled.",
+      "modifications": "Dual-engine (Hughes 2026-12-19): Python registry is the single persistent truth (SQLite leases + per-Space desktop switch, fence/TTL, Space/company/Bot isolation); lifecycle transition decisions moved to the Node sidecar Rakazo core (computer-sidecar-rakazo module) -- the Python transition table and pure recovery/claim functions were deleted, not duplicated. Sidecar unavailable fails closed. No cloud/cua backend enabled.",
       "notice_file": "src/integrations/rakazo/NOTICE.txt (verbatim upstream NOTICE)",
-      "port_type": "model port (re-implemented for Jarvis; no upstream code copied)",
+      "port_type": "dual-engine: Python persistence + TS transition engine",
       "upstream_paths": [
         "packages/adapters/src/computers/computer-execution-lease.ts",
         "packages/adapters/src/computers/computer-lifecycle.ts",
@@ -118,7 +118,45 @@
         "src/ai/desktop_control/service.py",
         "src/automation/gate.py"
       ],
-      "wiring_status": "wired: desktop session start/execute assert lease + per-Space switch (default off); automation gate Space check reads the same registry"
+      "wiring_status": "wired: desktop session start/execute assert lease + per-Space switch (default off); automation gate checks the same registry; transition/wake/idle/replace verdicts come from the Node sidecar and are persisted here"
+    },
+    {
+      "component_name": "computer-sidecar-rakazo",
+      "dependencies_introduced": [],
+      "feature_flag": "none (sidecar always supervised; unavailable = fail closed; local desktop still default OFF per Space)",
+      "jarvis_path": "src/dual_engine/computer.py",
+      "jarvis_paths": [
+        "src/dual_engine/computer.py",
+        "sidecar/package.json",
+        "sidecar/src/server.ts",
+        "sidecar/src/computer-lifecycle.ts",
+        "sidecar/src/computer-lease.ts",
+        "sidecar/src/computer-recovery.ts",
+        "sidecar/src/computer-idle.ts",
+        "sidecar/src/screen-lease.ts",
+        "sidecar/src/approval/approval.ts"
+      ],
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
+      "modifications": "True TS port running in a zero-dependency Node >=24 sidecar (native type-stripping, stdio JSON-RPC): computer-recovery, computer-state and screen-lease verbatim; execution-lease/idle pure decision cores verbatim; lifecycle transition engine (Rakazo state set, transition table moved from Python lease shard, Python copy deleted); wake/replacement with monorepo deps injected. Prisma/provider orchestration not ported: Python registry persists verdicts (single state truth, sidecar stateless). Space/always-ask re-validation layer (approval.ts) guards requests without trimming upstream logic.",
+      "notice_file": "src/integrations/rakazo/NOTICE.txt (verbatim upstream NOTICE)",
+      "port_type": "source port (TS, runs in Node sidecar)",
+      "upstream_paths": [
+        "packages/adapters/src/computers/computer-lifecycle.ts",
+        "packages/adapters/src/computers/computer-execution-lease.ts",
+        "packages/adapters/src/computers/computer-recovery.ts",
+        "packages/adapters/src/computers/computer-idle.ts",
+        "packages/adapters/src/computers/computer-wake.ts",
+        "packages/adapters/src/computers/computer-replacement.ts",
+        "packages/core/src/computers/computer-state.ts",
+        "packages/core/src/node/screen-lease.ts"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/computer/lease.py",
+        "src/dual_engine/computer.py"
+      ],
+      "wiring_status": "wired: ComputerLeaseRegistry transition/wake/idle_sweep/replace and damage_recovery/is_abandoned_claim call the single top-level sidecar (converged shard E 2026-12-19; former src/computer/sidecar + sidecar_client.py deleted); killed/emergency-stopped sidecar fails closed (tests/computer/test_computer_sidecar_dual_engine.py, Node tests sidecar/src/converged-engine.test.ts)"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

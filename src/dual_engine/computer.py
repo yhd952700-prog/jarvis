@@ -75,6 +75,7 @@ IDLE_METHODS = frozenset(
         "control_after_pause",
         "parked_control_where",
         "sleep_defer_reason",
+        "idle_sweep",
     }
 )
 
@@ -216,6 +217,47 @@ def default_ts_core_path() -> Path:
 
 def default_client() -> "ComputerRecoveryClient":
     return ComputerRecoveryClient(node_oneshot_transport(default_ts_core_path()))
+
+
+def default_idle_ts_core_path() -> Path:
+    """Locate sidecar/src/computer-idle.ts (env override for packaging)."""
+    override = (os.environ.get("JARVIS_DUAL_ENGINE_IDLE_TS_CORE") or "").strip()
+    if override:
+        return Path(override)
+    return (
+        Path(__file__).resolve().parents[2]
+        / "sidecar"
+        / "src"
+        / "computer-idle.ts"
+    )
+
+
+def sidecar_idle_transport(sidecar: Any) -> Transport:
+    """Adapt a running sidecar to the idle envelope (IPC computer.idle)."""
+
+    def transport(request: dict[str, Any]) -> dict[str, Any]:
+        space_id = str(request.get("space_id") or "")
+        if not space_id:
+            raise SidecarUnavailableError(
+                "idle op has no IPC envelope without a Space"
+            )
+        outcome = sidecar.call(
+            "computer.idle",
+            {
+                "space_id": space_id,
+                "op": request["method"],
+                "payload": dict(request.get("params") or {}),
+            },
+            space_id=space_id,
+        )
+        return {"ok": True, "result": outcome["outcome"]}
+
+    return transport
+
+
+def default_idle_client() -> "ComputerIdleClient":
+    return ComputerIdleClient(
+        node_oneshot_transport(default_idle_ts_core_path()))
 
 
 class ComputerRecoveryClient:
@@ -399,3 +441,229 @@ class ComputerIdleClient:
         if start_size is not None:
             params["startSize"] = start_size
         return self.call("wake_decision", space_id, params)
+
+
+# ---------------------------------------------------------------------------
+# Converged backend-five3 calling surface (2026-12-19).
+#
+# There is ONE sidecar process, ONE supervisor (supervisor.py) and ONE
+# IPC (signed loopback). ComputerSidecarClient is only a calling
+# facade over that supervisor: it translates the backend-five3 dotted
+# method names (computer.transition, approval.validate, ...) onto the
+# computer.lifecycle / approval.face op methods and maps refusals to
+# SidecarRefused with the stable reason strings. It spawns nothing and
+# decides nothing.
+# ---------------------------------------------------------------------------
+
+_LIFECYCLE_METHODS = {
+    "computer.transition": "transition",
+    "computer.wake": "wake",
+    "computer.idleSweep": "idleSweep",
+    "computer.damageRecovery": "damageRecovery",
+    "computer.provisionRollback": "provisionRollback",
+    "computer.failedProvision": "failedProvision",
+    "computer.needsWorkspaceRestore": "needsWorkspaceRestore",
+    "computer.failedReplacementState": "failedReplacementState",
+    "computer.isAbandonedClaim": "isAbandonedClaim",
+    "computer.isLiveSuspending": "isLiveSuspending",
+    "computer.hasForeignLease": "hasForeignLease",
+    "computer.screenLeaseId": "screenLeaseId",
+    "computer.idlePolicy": "idlePolicy",
+    "computer.mayNeedSleep": "mayNeedSleep",
+}
+
+_APPROVAL_METHODS = {
+    "approval.validate": "validate",
+    "approval.permissionCommand": "permissionCommand",
+    "approval.shellRequest": "shellRequest",
+    "approval.answersAlone": "answersAlone",
+    "approval.acpPermissionCommand": "acpPermissionCommand",
+    "approval.acpCarriesCommand": "acpCarriesCommand",
+    "approval.acpAnswersAlone": "acpAnswersAlone",
+    "approval.acpShellRequest": "acpShellRequest",
+    "approval.acpSessionOperationKey": "acpSessionOperationKey",
+    "approval.safetyFloor": "safetyFloor",
+    "approval.heldAtSafetyFloor": "heldAtSafetyFloor",
+    "approval.floorBlockForToolCall": "floorBlockForToolCall",
+    "asks.parseDesktopPresence": "parseDesktopPresence",
+}
+
+
+class SidecarRefused(RuntimeError):
+    """Sidecar answered and refused (Space/approval/transition verdict)."""
+
+    def __init__(self, reason: str):
+        self.reason = reason
+        super().__init__(reason)
+
+
+class SidecarUnavailable(RuntimeError):
+    """Sidecar cannot answer; caller must fail closed (refuse)."""
+
+    def __init__(self, reason: str = "sidecar_unavailable", message: str = ""):
+        self.reason = reason
+        super().__init__(message or reason)
+
+
+class ComputerSidecarClient:
+    """Facade over the single SidecarSupervisor (see module note)."""
+
+    def __init__(
+        self,
+        supervisor: Any = None,
+        *,
+        node_binary: str | None = None,
+        timeout_seconds: float = 10.0,
+    ) -> None:
+        if supervisor is None:
+            from .supervisor import SidecarConfig, SidecarSupervisor
+
+            supervisor = SidecarSupervisor(
+                SidecarConfig(
+                    node_executable=node_binary,
+                    request_timeout_s=timeout_seconds,
+                )
+            )
+        self._supervisor = supervisor
+
+    @property
+    def supervisor(self) -> Any:
+        return self._supervisor
+
+    @property
+    def cold_start_ms(self) -> float | None:
+        return getattr(self._supervisor, "cold_start_ms", None)
+
+    @property
+    def pid(self) -> int | None:
+        return self._supervisor.pid
+
+    def _ensure_started(self) -> None:
+        import time
+
+        from .supervisor import SupervisorState
+
+        # Crash recovery: the supervisor monitor respawns with backoff;
+        # wait for that instead of refusing during RESTARTING.
+        deadline = time.monotonic() + 15.0
+        while self._supervisor.state in (
+            SupervisorState.STARTING, SupervisorState.RESTARTING,
+        ):
+            if time.monotonic() > deadline:
+                raise SidecarUnavailable(
+                    "sidecar_unavailable", "sidecar restart timed out")
+            time.sleep(0.05)
+        if self._supervisor.state is not SupervisorState.RUNNING:
+            try:
+                self._supervisor.start()
+            except Exception as exc:
+                raise self._map_unavailable(exc) from exc
+
+    @staticmethod
+    def _map_unavailable(exc: Exception) -> SidecarUnavailable:
+        message = str(getattr(exc, "message", exc))
+        if "sidecar_emergency_stopped" in message:
+            return SidecarUnavailable("sidecar_emergency_stopped", message)
+        return SidecarUnavailable("sidecar_unavailable", message)
+
+    def call(
+        self,
+        method: str,
+        params: Mapping[str, Any] | None = None,
+        *,
+        space_id: str | None = None,
+        timeout_s: float | None = None,
+    ) -> dict[str, Any]:
+        """Call the sidecar, spawning it on first use.
+
+        Dotted backend-five3 names route to lifecycle/approval ops;
+        raw IPC method names (computer.recovery, health, ...) pass
+        through to the supervisor unchanged. Raises SidecarUnavailable
+        (fail closed) or SidecarRefused (stable reason)."""
+        params = dict(params or {})
+        self._ensure_started()
+        try:
+            if method == "sidecar.health":
+                return self.health()
+            if method in _LIFECYCLE_METHODS or method in _APPROVAL_METHODS:
+                ipc = (
+                    "computer.lifecycle"
+                    if method in _LIFECYCLE_METHODS
+                    else "approval.face"
+                )
+                op = (_LIFECYCLE_METHODS | _APPROVAL_METHODS)[method]
+                space = str(params.get("spaceId") or space_id or "")
+                result = self._supervisor.call(
+                    ipc,
+                    {"space_id": space, "op": op, "payload": params},
+                    space_id=space or None,
+                    timeout_s=timeout_s,
+                )
+                return dict(result["outcome"])
+            return self._supervisor.call(
+                method, params, space_id=space_id, timeout_s=timeout_s
+            )
+        except SidecarUnavailable:
+            raise
+        except Exception as exc:
+            message = str(getattr(exc, "message", exc))
+            # Server dispatch encodes refusals as Name[reason]: message.
+            import re
+
+            match = re.search(r"\[([a-z_]+)\]:", message)
+            if match:
+                raise SidecarRefused(match.group(1)) from exc
+            raise self._map_unavailable(exc) from exc
+
+    def health(self) -> dict[str, Any]:
+        self._ensure_started()
+        try:
+            handshake = self._supervisor.handshake()
+            info = self.call("approval.face", {
+                "space_id": "", "op": "info", "payload": {}})
+            policy = self.call("computer.lifecycle", {
+                "space_id": "", "op": "idlePolicy", "payload": {}})
+        except SidecarUnavailable:
+            raise
+        except Exception as exc:
+            raise self._map_unavailable(exc) from exc
+        return {
+            "ok": True,
+            "engine": "node",
+            "node": handshake["node_version"],
+            "executionLeaseMs": policy["outcome"]["executionLeaseMs"],
+            "safetyFloorOn": info["outcome"]["safetyFloorOn"],
+        }
+
+    def emergency_stop(self) -> None:
+        self._supervisor.emergency_stop()
+
+    def restart(self) -> dict[str, Any]:
+        try:
+            self._supervisor.restart()
+        except Exception as exc:
+            raise self._map_unavailable(exc) from exc
+        return self.health()
+
+    def kill_child_for_test(self) -> None:
+        self._supervisor.kill_child_for_test()
+
+    def close(self) -> None:
+        self._supervisor.stop()
+
+
+_default_sidecar_client: ComputerSidecarClient | None = None
+
+
+def get_default_sidecar_client() -> ComputerSidecarClient:
+    global _default_sidecar_client
+    if _default_sidecar_client is None:
+        _default_sidecar_client = ComputerSidecarClient()
+    return _default_sidecar_client
+
+
+def reset_default_sidecar_client() -> None:
+    global _default_sidecar_client
+    if _default_sidecar_client is not None:
+        _default_sidecar_client.close()
+    _default_sidecar_client = None

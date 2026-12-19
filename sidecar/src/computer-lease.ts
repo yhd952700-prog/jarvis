@@ -42,6 +42,26 @@
 // Upstream constants/predicates (computer-execution-lease.ts).
 // ---------------------------------------------------------------------------
 
+/** Upstream error shapes (@rakazo/core ClientError stand-in, converged
+ * from the backend-five3 sidecar 2026-12-19; single copy here). */
+export class ClientError extends Error {
+  readonly code: string;
+  readonly errorCode: string;
+  constructor(code: string, message: string, errorCode: string) {
+    super(message);
+    this.code = code;
+    this.errorCode = errorCode;
+    this.name = "ClientError";
+  }
+}
+export const COMPUTER_BUSY_ERROR = "computer_busy";
+export class ComputerBusyError extends ClientError {
+  constructor(message = "Computer is busy") {
+    super("CONFLICT", message, COMPUTER_BUSY_ERROR);
+    this.name = "ComputerBusyError";
+  }
+}
+
 export const EXECUTION_LEASE_MS = 5 * 60_000;
 /**
  * Dedicated / lease-less boots never write an execution-lease row, so this

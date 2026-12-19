@@ -39,6 +39,7 @@ import process from "node:process";
 import { pathToFileURL } from "node:url";
 import {
   BOOT_CLAIM_STALE_MS,
+  ComputerBusyError,
   CrossSpaceError,
   EXECUTION_LEASE_MS,
   LEASE_METHODS,
@@ -78,13 +79,23 @@ export type ComputerState =
   | "suspended"
   | "suspending"
   | "quarantined"
-  | "error";
+  | "error"
+  // Terminal state written by replacement (converged from backend-five3).
+  | "replaced";
+
+export const COMPUTER_STATES: readonly ComputerState[] = [
+  "stopped", "booting", "running", "suspending", "suspended",
+  "error", "quarantined", "replaced",
+];
 
 export interface ComputerRef {
-  providerRef: string;
+  id?: string;
+  providerRef: string | null;
   kind: string;
   fresh?: boolean;
   ownConnection?: boolean;
+  startSize?: string;
+  trial?: boolean;
   /** JARVIS: Space that owns this machine, when the caller knows it. */
   space_id?: string;
 }
@@ -247,6 +258,7 @@ export const COMPUTER_TRANSITIONS: Record<ComputerState, readonly ComputerState[
   stopped: ["stopped", "booting", "quarantined", "error"],
   quarantined: ["quarantined", "booting", "stopped", "error"],
   error: ["error", "booting", "stopped", "quarantined"],
+  replaced: [],
 };
 
 export function isComputerState(value: unknown): value is ComputerState {
@@ -291,6 +303,50 @@ export function guardedFailedProvision(
     to: result.data.state,
   });
   return result;
+}
+
+
+// ---------------------------------------------------------------------------
+// Replacement / recovery-required shapes (computer-replacement.ts +
+// computer-lifecycle.ts error, converged from backend-five3 2026-12-19).
+// ---------------------------------------------------------------------------
+
+/** The computer's Space is being deleted, so it takes no maintenance until that ends. */
+export class ComputerSpaceDeletingError extends ComputerBusyError {}
+
+export interface RollbackDeps {
+  retryWhileDatabaseUnavailable: (
+    fn: () => Promise<unknown>,
+    opts: { source: string },
+  ) => Promise<unknown>;
+  logError: (event: string, error: unknown, fields: Record<string, unknown>) => void;
+}
+
+/** Only retry a fenced write. A failed rollback must not hide the original failure. */
+export async function rollbackSuspension(
+  computerId: string,
+  release: () => Promise<unknown>,
+  deps: RollbackDeps,
+) {
+  try {
+    await deps.retryWhileDatabaseUnavailable(release, { source: "computer.suspension_rollback" });
+  } catch (rollbackError) {
+    deps.logError("computer.suspension_rollback_failed", rollbackError, {
+      "computer.id": computerId,
+    });
+  }
+}
+
+export type ComputerReplaceMode = "recover" | "reset" | "update";
+
+export const COMPUTER_RECOVERY_REQUIRED_ERROR = "computer_recovery_required";
+/** A stop was not confirmed, or the system stayed damaged after its
+ * automatic recovery, so this computer remains isolated until recovery. */
+export class ComputerRecoveryRequiredError extends Error {
+  constructor() {
+    super(COMPUTER_RECOVERY_REQUIRED_ERROR);
+    this.name = "ComputerRecoveryRequiredError";
+  }
 }
 
 // ---------------------------------------------------------------------------

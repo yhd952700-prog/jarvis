@@ -54,7 +54,7 @@ import {
   isComputerState,
   requireSpaceId,
 } from "./computer-recovery.ts";
-import type { ComputerState } from "./computer-recovery.ts";
+import type { ComputerRef, ComputerState } from "./computer-recovery.ts";
 
 // ---------------------------------------------------------------------------
 // Upstream pure logic (computer-idle.ts), logic verbatim over snapshots.
@@ -454,6 +454,88 @@ export function wakeDecision(input: {
   };
 }
 
+
+// Provider error classes (upstream sandbox-errors / home-object-store /
+// computer-screens stand-ins, converged from the backend-five3 sidecar
+// 2026-12-19). sleepDeferReason above classifies by kind string across
+// the wire; these classes are the in-process shapes it mirrors.
+export class SandboxRateLimitError extends Error {
+  readonly retryAfterMs?: number;
+  constructor(message = "rate limited", retryAfterMs?: number) {
+    super(message); this.name = "SandboxRateLimitError"; this.retryAfterMs = retryAfterMs;
+  }
+}
+export class SandboxUnresponsiveError extends Error {
+  constructor(message = "unresponsive") { super(message); this.name = "SandboxUnresponsiveError"; }
+}
+export class SandboxUnavailableError extends Error {
+  constructor(message = "unavailable") { super(message); this.name = "SandboxUnavailableError"; }
+}
+export class WorkspaceTooLargeError extends Error {
+  readonly limit: "bytes" | "files";
+  constructor(limit: "bytes" | "files" = "bytes") {
+    super("workspace too large"); this.name = "WorkspaceTooLargeError"; this.limit = limit;
+  }
+}
+export class WorkspaceSaveFailedError extends Error {
+  readonly reason: string;
+  constructor(reason = "save_failed") {
+    super(reason); this.name = "WorkspaceSaveFailedError"; this.reason = reason;
+  }
+}
+export class HomeSaveConflictError extends Error {
+  constructor(message = "saved elsewhere") { super(message); this.name = "HomeSaveConflictError"; }
+}
+export class BrowserStillRunningError extends Error {
+  constructor(message = "browser running") { super(message); this.name = "BrowserStillRunningError"; }
+}
+
+export interface IdleSandboxShape {
+  billsWhileRunning?: (ref: ComputerRef) => boolean;
+  keepsHome?: (computer: ComputerRef) => Promise<boolean>;
+  describe: () => { capabilities: { persistentHome: boolean } };
+}
+
+/** Whether the provider running `computer` keeps its disk when it stops. */
+export function providerKeepsHome(
+  sandbox: IdleSandboxShape,
+  computer: ComputerRef,
+): Promise<boolean> {
+  return (
+    sandbox.keepsHome?.(computer) ?? Promise.resolve(sandbox.describe().capabilities.persistentHome)
+  );
+}
+
+export interface WakeDeps {
+  planComputerStart: (computerId: string) => Promise<{ size: string; trial?: boolean }>;
+  toComputerRef: (computer: {
+    id: string; homeKey: string; kind: string; providerRef: string | null;
+  }) => ComputerRef;
+}
+
+/** A reference to a running computer that, if a call through it has to
+ * wake the machine, starts it at its planned size (computer-wake.ts). */
+export async function wakeableComputerRef(
+  deps: WakeDeps,
+  computer: { id: string; homeKey: string; kind: string; providerRef: string | null },
+): Promise<ComputerRef> {
+  const { size, trial } = await deps.planComputerStart(computer.id);
+  return { ...deps.toComputerRef(computer), startSize: size, ...(trial ? { trial: true } : {}) };
+}
+
+/** Idle reclaim sweep set (backend-five3 decideIdleSweep, converged
+ * here so idle判定 has one home): running computers idle past the
+ * threshold suspend. Pure; Python persists. */
+export function decideIdleSweep(
+  computers: Array<{ computerId: string; state: string; lastActivityAtMs: number }>,
+  idleMs: number,
+  nowMs: number,
+): string[] {
+  return computers
+    .filter((c) => c.state === "running" && nowMs - c.lastActivityAtMs >= idleMs)
+    .map((c) => c.computerId);
+}
+
 // ---------------------------------------------------------------------------
 // IPC dispatch contract. Request: { method, space_id, params }.
 // Dates are epoch ms on the wire; undefined becomes null in results.
@@ -560,6 +642,16 @@ export function dispatchComputerIdle(request: ComputerIdleRequest): unknown {
         ),
         rateLimitEndsMs: rateLimitEndsMs(
           typeof params.retryAfterMs === "number" ? params.retryAfterMs : null,
+          nowMs,
+        ),
+      };
+    }
+    case "idle_sweep": {
+      const computers = Array.isArray(params.computers) ? params.computers : [];
+      return {
+        computerIds: decideIdleSweep(
+          computers as Array<{ computerId: string; state: string; lastActivityAtMs: number }>,
+          typeof params.idleMs === "number" ? params.idleMs : sandboxIdleMs(env),
           nowMs,
         ),
       };

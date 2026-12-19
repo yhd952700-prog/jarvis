@@ -31,7 +31,7 @@ VersionInfo 后填写，不随包清单自动变化；第 7 节五家上游移�
   LGPL 组件（adodbapi / iconv）与前端 React 的全文在本目录 licenses/ 下。
 - 不在允许清单但属宽松许可：email-validator 为 Unlicense（非 copyleft）。
 - 上游移植模块：五家（Hermes / Paperclip / OpenClaw / Rakazo /
-  OpenMausBot）共 20 个模块，MIT / Apache-2.0，零新增依赖，
+  OpenMausBot）共 36 个模块，MIT / Apache-2.0，零新增依赖，
   见第 7 节；许可证与 NOTICE 全文在 src/integrations/<家>/ 下。
 
 ## 2. Python 第三方包清单
@@ -218,7 +218,7 @@ console/ 内的图标与 CSS 为自有资源，未检出第三方字体或 @font
 零新增依赖）。本节为模板手工章节（与第 3 节运行时组件同口径，不随包清单自动
 变化），随构建生成一并输出；每家的完整登记（上游路径、修改记录、商标
 说明）在对应包的 THIRD_PARTY_NOTICES.md 与 SBOM-<家>.json，根级
-CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 34 个移植模块
+CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 36 个移植模块
 组件（由 scripts/generate_sbom.py 读取五家 SBOM 登记生成）。五家名称
 仅用于来源署名，不作本产品品牌，与各上游无隶属或背书关系。
 
@@ -319,9 +319,12 @@ CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 34 个移植模块
   organization_domains.py（上游
   packages/core/src/account/organization-domains.ts）、
   message_pages.py（聊天历史分页）、computer_status.py（Bot 电脑
-  状态）、src/computer/lease.py（上游 computers lifecycle/
-  execution-lease/recovery/idle/wake/replacement 模型 Python 重写，
-  ComputerLease 唯一登记，本机桌面逐 Space 默认关）。
+  状态）、src/computer/lease.py（ComputerLease 唯一登记 SQLite
+  状态真相，本机桌面逐 Space 默认关）、sidecar/src/（唯一双引擎 Node sidecar，收敛分片E：Rakazo
+  lifecycle/recovery/idle/wake/replacement/execution-lease TS 真移植
+  运行，转移唯一权威；Python 转移表已删，sidecar 不可用
+  fail-closed；监督器 src/dual_engine/supervisor.py，调用面
+  src/dual_engine/computer.py）。
 - 接线状态：message_pages 已接 GET /v1/chat/history 分页，
   computer_status 已接 GET /v1/desktop-control/bots/{id}/computer
   状态（默认生效）；email_typo 与 organization_domains 已接公司成员邮箱/
@@ -355,7 +358,11 @@ CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 34 个移植模块
   活动注入）、Event Bus 流核心（src/kernels/event/__init__.py +
   src/gateway/events.py，上游 server/host/event-stream-cursor.ts、
   server/sse-fanout.ts、server/harness/bus.ts、
-  server/routes/event-feed.ts；后端五家分片 B，默认生效）。
+  server/routes/event-feed.ts；后端五家分片 B，默认生效）、
+  sidecar/src/approval/ + sidecar/src/security/permission-command.ts
+  （唯一双引擎 Node sidecar 审批面，收敛分片E：
+  computer-asks/permission-command/safety-floor TS 真移植运行；
+  enterprise/ 与 license-* 未读未移植）。
 - 接线状态：activity 已接工作台 Bot 活动注入，Event Bus 流核心
   已接 /v1/events/stream SSE 与前端 eventStream 消费（默认生效，
   Space 绑定 fail-closed）；creation_draft 已接工作台 Bot 创建草稿/确认/丢弃

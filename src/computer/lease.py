@@ -46,8 +46,14 @@ computer/session registry.  desktop_control sessions and automation
 sessions are execution handles; this table is the only lease
 authority they must check against.
 
-No Node sidecar, no cloud/cua backend is enabled here: backend_kind
-is a recorded label, execution backends stay where they are.
+Converged 2026-12-19 (shard E): the backend-five3 sidecar
+(src/computer/sidecar/ + sidecar_client.py) merged into the single
+top-level sidecar/ + src/dual_engine/ supervisor; its lifecycle /
+approval / asks / safety-floor surface now routes through
+computer.lifecycle / approval.face on the same process. No second
+sidecar, supervisor or IPC remains. No cloud/cua backend is enabled
+here: backend_kind is a recorded label, execution backends stay
+where they are.
 """
 from __future__ import annotations
 
@@ -62,10 +68,13 @@ from typing import Callable, List, Optional
 
 from src.dual_engine.computer import (
     ComputerContractError,
+    ComputerIdleClient,
     ComputerRecoveryClient,
     MissingSpaceError,
     SidecarUnavailableError,
     default_client,
+    default_idle_client,
+    sidecar_idle_transport,
     sidecar_transport,
 )
 
@@ -189,7 +198,10 @@ def _decide(client: ComputerRecoveryClient, method: str, space_id: str,
         raise LeaseError("space_missing",
                          "a Space is required (fail closed)") from None
     except (SidecarUnavailableError, ComputerContractError) as exc:
-        raise LeaseError("sidecar_unavailable",
+        reason = ("sidecar_emergency_stopped"
+                  if "sidecar_emergency_stopped" in str(exc)
+                  else "sidecar_unavailable")
+        raise LeaseError(reason,
                          f"lease decision core unavailable: {exc}") from None
     if not verdict.get("allowed"):
         raise LeaseError(str(verdict.get("reason") or "lease_denied"),
@@ -199,8 +211,24 @@ def _decide(client: ComputerRecoveryClient, method: str, space_id: str,
 
 def damage_recovery(*, healthy_save_after_recovery: bool,
                     already_auto_recovered: bool, fresh: bool,
-                    client: Optional[ComputerRecoveryClient] = None) -> str:
-    """TS-core verdict (Rakazo damageRecovery); no Python copy remains."""
+                    client=None) -> str:
+    """TS-core verdict (Rakazo damageRecovery); no Python copy remains.
+
+    ``client`` may be a ComputerRecoveryClient or the converged
+    ComputerSidecarClient facade (backend-five3 calling surface)."""
+    if client is not None and not hasattr(client, "lease_decide"):
+        auto_ms = 1_000_000.0 if already_auto_recovered else None
+        home_ms = (2_000_000.0 if healthy_save_after_recovery
+                   else (500_000.0 if already_auto_recovered else None))
+        try:
+            result = client.call("computer.damageRecovery", {
+                "homeRevisionAtMs": home_ms,
+                "autoRecoveredAtMs": auto_ms, "fresh": fresh})
+        except Exception as exc:
+            raise LeaseError(
+                getattr(exc, "reason", "sidecar_unavailable"),
+                str(exc)) from exc
+        return str(result["action"])
     verdict = _decide(client or default_client(), "lease_damage_recovery", "", {
         "healthy_save_after_recovery": healthy_save_after_recovery,
         "already_auto_recovered": already_auto_recovered,
@@ -210,8 +238,19 @@ def damage_recovery(*, healthy_save_after_recovery: bool,
 
 
 def is_abandoned_claim(updated_at: Optional[float], now: float,
-                       client: Optional[ComputerRecoveryClient] = None) -> bool:
+                       client=None) -> bool:
     """TS-core verdict (Rakazo isAbandonedLifecycleClaim, fail-closed)."""
+    if client is not None and not hasattr(client, "lease_decide"):
+        try:
+            result = client.call("computer.isAbandonedClaim", {
+                "updatedAtMs": None if updated_at is None
+                else updated_at * 1000.0,
+                "nowMs": now * 1000.0})
+        except Exception as exc:
+            raise LeaseError(
+                getattr(exc, "reason", "sidecar_unavailable"),
+                str(exc)) from exc
+        return bool(result["abandoned"])
     verdict = _decide(client or default_client(), "lease_abandoned_claim", "", {
         "updated_at_ms": None if updated_at is None
         else int(round(updated_at * 1000)),
@@ -225,16 +264,21 @@ class ComputerLeaseRegistry:
 
     ``client``/``sidecar`` inject the TS decision core: a
     ComputerRecoveryClient, or a running sidecar supervisor/client for
-    IPC.  Default is the real Node one-shot transport to
+    IPC (``sidecar_client`` is the converged backend-five3 alias for
+    ``sidecar``).  Default is the real Node one-shot transport to
     sidecar/src/computer-recovery.ts.  Unreachable core = fail closed.
     """
 
     def __init__(self, db_path: str, *,
                  clock: Callable[[], float] = time.time,
                  client: Optional[ComputerRecoveryClient] = None,
-                 sidecar=None) -> None:
+                 sidecar=None,
+                 sidecar_client=None) -> None:
         self._db_path = db_path
         self._clock = clock
+        if sidecar is None:
+            sidecar = sidecar_client
+        self._sidecar = sidecar
         self._client = client or (
             ComputerRecoveryClient(sidecar_transport(sidecar))
             if sidecar is not None else default_client())
@@ -250,6 +294,15 @@ class ComputerLeaseRegistry:
     def close(self) -> None:
         with self._lock:
             self._conn.close()
+
+    def _idle_client(self, idle_client=None) -> ComputerIdleClient:
+        """Idle/wake decision client: injected, else derived from the
+        injected sidecar, else the real Node one-shot idle core."""
+        if idle_client is not None:
+            return idle_client
+        if self._sidecar is not None:
+            return ComputerIdleClient(sidecar_idle_transport(self._sidecar))
+        return default_idle_client()
 
     def _now_ms(self) -> int:
         return int(round(self._clock() * 1000))
@@ -480,16 +533,23 @@ class ComputerLeaseRegistry:
         assert moved is not None
         return moved
 
-    def idle_sweep(self, *, idle_client, env=None) -> List[str]:
+    def idle_sweep(self, *, idle_client=None, env=None,
+                   idle_seconds: Optional[float] = None) -> List[str]:
         """Suspend running computers the TS idle core decides to sleep.
 
         Decision authority is sidecar/src/computer-idle.ts (Rakazo
         computer-idle.ts port); this registry only persists the outcome.
         ``idle_client`` is a ComputerIdleClient (or any object with the
-        same sleep_decision surface). No client / transport failure
-        propagates — fail closed, never decide locally instead.
-        Returns the suspended computer ids.
+        same sleep_decision surface); omitted, it derives from the
+        injected sidecar or the one-shot idle core. ``idle_seconds``
+        (backend-five3 threshold alias) maps onto SANDBOX_IDLE_MS for
+        the same TS decision. Transport failure propagates — fail
+        closed, never decide locally instead. Returns suspended ids.
         """
+        idle_client = self._idle_client(idle_client)
+        if idle_seconds is not None:
+            env = {**(env or {}),
+                   "SANDBOX_IDLE_MS": str(int(float(idle_seconds) * 1000))}
         now = self._clock()
         now_ms = int(now * 1000)
         with self._lock:
@@ -535,7 +595,7 @@ class ComputerLeaseRegistry:
         return swept
 
     def wake(self, computer_id: str, *, space_id: str, bot_id: str,
-             idle_client,
+             idle_client=None,
              ttl_seconds: float = EXECUTION_LEASE_SECONDS) -> ComputerLease:
         """Wake per the TS idle core's wake_decision, then persist.
 
@@ -552,7 +612,7 @@ class ComputerLeaseRegistry:
         if lease.backend_kind in LOCAL_DESKTOP_BACKEND_KINDS:
             self.require_space_desktop(space_id)
         try:
-            decision = idle_client.wake_decision(
+            decision = self._idle_client(idle_client).wake_decision(
                 space_id, lease.state.value, computer_space_id=lease.space_id)
         except Exception as exc:
             if type(exc).__name__ == "IllegalTransitionError":
@@ -652,8 +712,13 @@ def reset_default_registry() -> None:
         _default_registry = None
 
 
+#: Idle reclaim default mirror (decision value lives in TS
+#: computer-lease.ts DEFAULT_IDLE_MS; kept for backend-five3 callers).
+DEFAULT_IDLE_SECONDS = 15 * 60.0
+
 __all__ = [
     "ComputerLease", "ComputerLeaseRegistry", "ComputerState",
+    "DEFAULT_IDLE_SECONDS",
     "EXECUTION_LEASE_SECONDS", "LOCAL_DESKTOP_BACKEND_KINDS",
     "LeaseError", "damage_recovery", "get_default_registry",
     "is_abandoned_claim", "reset_default_registry",

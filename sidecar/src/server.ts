@@ -40,6 +40,8 @@ import type { ErrorCode } from "./protocol.ts";
 import { dispatchComputerRecovery } from "./computer-recovery.ts";
 import { dispatchComputerIdle } from "./computer-idle.ts";
 import { dispatchSecurity } from "./security/security-dispatch.ts";
+import { dispatchComputerLifecycle } from "./computer-lifecycle.ts";
+import { dispatchApproval } from "./approval/approval-dispatch.ts";
 
 interface BootConfig {
   token: string;
@@ -228,6 +230,36 @@ async function dispatch(
         const name = error instanceof Error ? error.name : "Error";
         const message = error instanceof Error ? error.message : String(error);
         throw new RpcError("CONTRACT_INVALID", `${name}: ${message}`, 400);
+      }
+    }
+    case "computer.lifecycle":
+    case "approval.face": {
+      // Converged backend-five3 surface. Envelope space, when present,
+      // must match params space; an empty params space reaches the
+      // approval guard, which refuses space_missing (fail closed).
+      if (envelopeSpaceId && envelopeSpaceId !== params.space_id) {
+        throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
+      }
+      try {
+        const outcome = method === "computer.lifecycle"
+          ? dispatchComputerLifecycle(
+              params.op as string,
+              params.payload as Record<string, unknown>,
+            )
+          : dispatchApproval(
+              params.op as string,
+              params.payload as Record<string, unknown>,
+            );
+        return { outcome: outcome as Record<string, unknown> };
+      } catch (error) {
+        const name = error instanceof Error ? error.name : "Error";
+        const message = error instanceof Error ? error.message : String(error);
+        const reason = (error as { reason?: string }).reason;
+        throw new RpcError(
+          "CONTRACT_INVALID",
+          reason ? `${name}[${reason}]: ${message}` : `${name}: ${message}`,
+          400,
+        );
       }
     }
     case "computer.idle":

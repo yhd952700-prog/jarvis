@@ -119,6 +119,34 @@ _EMPTY_PARAMS: dict[str, Any] = {
     "additionalProperties": False,
 }
 
+
+def _op_method(space_min_length: int) -> dict[str, Any]:
+    """Op-dispatch methods share one params/result shape (mirror of
+    sidecar/src/protocol.ts opMethod)."""
+    return {
+        "params": {
+            "type": "object",
+            "required": ["space_id", "op", "payload"],
+            "properties": {
+                "space_id": {
+                    "type": "string",
+                    "minLength": space_min_length,
+                    "maxLength": 128,
+                },
+                "op": {"type": "string", "minLength": 1, "maxLength": 64},
+                "payload": {"type": "object"},
+            },
+            "additionalProperties": False,
+        },
+        "result": {
+            "type": "object",
+            "required": ["outcome"],
+            "properties": {"outcome": {"type": "object"}},
+            "additionalProperties": False,
+        },
+    }
+
+
 METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "handshake": {
         "params": _EMPTY_PARAMS,
@@ -197,78 +225,12 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
             "additionalProperties": False,
         },
     },
-    "computer.recovery": {
-        "params": {
-            "type": "object",
-            "required": ["space_id", "op", "payload"],
-            "properties": {
-                "space_id": {"type": "string", "minLength": 1, "maxLength": 128},
-                "op": {"type": "string", "minLength": 1, "maxLength": 64},
-                "payload": {"type": "object"},
-            },
-            "additionalProperties": False,
-        },
-        "result": {
-            "type": "object",
-            "required": ["outcome"],
-            "properties": {"outcome": {"type": "object"}},
-            "additionalProperties": False,
-        },
-    },
-    "computer.idle": {
-        "params": {
-            "type": "object",
-            "required": ["space_id", "op", "payload"],
-            "properties": {
-                "space_id": {"type": "string", "minLength": 1, "maxLength": 128},
-                "op": {"type": "string", "minLength": 1, "maxLength": 64},
-                "payload": {"type": "object"},
-            },
-            "additionalProperties": False,
-        },
-        "result": {
-            "type": "object",
-            "required": ["outcome"],
-            "properties": {"outcome": {"type": "object"}},
-            "additionalProperties": False,
-        },
-    },
-    "security.sandbox_validate": {
-        "params": {
-            "type": "object",
-            "required": ["space_id", "op", "payload"],
-            "properties": {
-                "space_id": {"type": "string", "minLength": 1, "maxLength": 128},
-                "op": {"type": "string", "minLength": 1, "maxLength": 64},
-                "payload": {"type": "object"},
-            },
-            "additionalProperties": False,
-        },
-        "result": {
-            "type": "object",
-            "required": ["outcome"],
-            "properties": {"outcome": {"type": "object"}},
-            "additionalProperties": False,
-        },
-    },
-    "security.tool_policy": {
-        "params": {
-            "type": "object",
-            "required": ["space_id", "op", "payload"],
-            "properties": {
-                "space_id": {"type": "string", "minLength": 1, "maxLength": 128},
-                "op": {"type": "string", "minLength": 1, "maxLength": 64},
-                "payload": {"type": "object"},
-            },
-            "additionalProperties": False,
-        },
-        "result": {
-            "type": "object",
-            "required": ["outcome"],
-            "properties": {"outcome": {"type": "object"}},
-            "additionalProperties": False,
-        },
-    },
+    "computer.recovery": _op_method(1),
+    "computer.idle": _op_method(1),
+    "security.sandbox_validate": _op_method(1),
+    "security.tool_policy": _op_method(1),
+    "computer.lifecycle": _op_method(0),
+    "approval.face": _op_method(0),
     "shutdown": {
         "params": _EMPTY_PARAMS,
         "result": {

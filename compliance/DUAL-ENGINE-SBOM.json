@@ -25,7 +25,10 @@
       "paths": [
         "packages/adapters/src/computers/computer-execution-lease.ts",
         "packages/adapters/src/computers/computer-recovery.ts",
-        "packages/core/src/computers/computer-state.ts"
+        "packages/core/src/computers/computer-state.ts",
+        "packages/adapters/src/computers/computer-lifecycle.ts",
+        "packages/adapters/src/computers/computer-replacement.ts",
+        "packages/core/src/node/screen-lease.ts"
       ],
       "ported_into": [
         "sidecar/src/computer-lease.ts",
@@ -63,9 +66,12 @@
       "paths": [
         "server/drivers/permission-command.ts",
         "server/safety-floor.ts",
-        "server/agent-tool-policy.ts"
+        "server/agent-tool-policy.ts",
+        "server/computer-asks.ts",
+        "packages/phone-protocol/src/computer-ask.ts",
+        "server/safety-floor-gate.ts"
       ],
-      "ported_into": "src/dual_engine/gate.py",
+      "ported_into": "src/dual_engine/gate.py + sidecar/src/approval/ (computer-asks/safety-floor, converged shard E)",
       "sbom_action": "append",
       "sbom_component_name": "openmausbot/dual-engine-permission-command",
       "type": "upstream_security_port",
@@ -144,7 +150,7 @@
   ],
   "date": "2026-12-19",
   "formal_package_built": false,
-  "note": "双引擎组件已并入总 SBOM（scripts/generate_sbom.py dual_engine_components 从本文件派生，union 去重：cpython 已由 native 登记不重复，五家 dual-engine 移植件与 src/integrations 逐模块登记为不同组件名不重复）与 NOTICES 第 8 节；sidecar + 钉版 Node 运行时已入安装包清单（stage_payload copy_sidecar、install 必备清单 sidecar/src/server.ts + runtime-node/node.exe）。bundled 指清单/组装机制入包登记，本片未打正式安装包、未发布。",
+  "note": "双引擎组件已并入总 SBOM（scripts/generate_sbom.py dual_engine_components 从本文件派生，union 去重：cpython 已由 native 登记不重复，五家 dual-engine 移植件与 src/integrations 逐模块登记为不同组件名不重复）与 NOTICES 第 8 节；sidecar + 钉版 Node 运行时已入安装包清单（stage_payload copy_sidecar、install 必备清单 sidecar/src/server.ts + runtime-node/node.exe）。bundled 指清单/组装机制入包登记，本片未打正式安装包、未发布。 收敛（分片E 2026-12-19）：backend-five3 sidecar（src/computer/sidecar/ + sidecar_client.py）已并入唯一顶层 sidecar/ + src/dual_engine/ supervisor，旧目录/进程/IPC 已删；SBOM/NOTICE union 去重，Node 钉版 24.24.0 不回退。",
   "notices": "packaging/third-party-notices.template.txt section 8 (generated THIRD-PARTY-NOTICES.txt); sidecar/NOTICE.md",
   "registration": "dual-engine",
   "root_sbom": "docs/compliance/sbom-cyclonedx.json",
