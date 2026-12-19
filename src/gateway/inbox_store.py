@@ -28,13 +28,24 @@ import json
 import logging
 import os
 import threading
-from typing import Any, Dict, List
+import time
+from datetime import datetime
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
 STORE_ENV = "JARVIS_INBOX_EXTERNAL_FILE"
 _DEFAULT_FILENAME = "inbox_external.json"
 _MAX_MESSAGES = 2000
+# Persistent channel dedupe (2026-12-19 OpenClaw fusion2, upstream
+# persistent-dedupe semantics): key + seen_at + state + ttl in the
+# same file as messages, so claim+message land in one atomic write.
+# TTL 7d mirrors upstream telegram dispatch dedupe; claimed entries
+# carry a lease so a crash mid-delivery cannot swallow a message
+# forever, committed entries block replay for the whole TTL.
+_MAX_DEDUPE = 10000
+DEDUPE_CLAIM_LEASE_SECONDS = 300.0
+DEDUPE_DEFAULT_TTL_SECONDS = 7 * 24 * 3600.0
 
 _lock = threading.Lock()
 
@@ -50,40 +61,57 @@ def store_path() -> str:
 
 
 def _default_store() -> Dict[str, Any]:
-    return {"messages": []}
+    return {"messages": [], "dedupe": []}
 
 
-def load_external_messages() -> List[Dict[str, Any]]:
-    """读全部已持久化的外部入站消息；文件不存在/损坏时返回空列表，不编数据。"""
+def _load_payload() -> Dict[str, Any]:
+    """Whole store payload; legacy files without dedupe read as empty."""
     from src.common.atomic_write import read_text_with_retry
 
     try:
         raw = json.loads(read_text_with_retry(store_path()))
     except (OSError, ValueError):
-        return []
+        return _default_store()
     if not isinstance(raw, dict):
-        return []
+        return _default_store()
     messages = raw.get("messages") or []
-    if not isinstance(messages, list):
-        return []
-    return [item for item in messages if isinstance(item, dict)]
+    dedupe = raw.get("dedupe") or []
+    return {
+        "messages": [m for m in messages if isinstance(m, dict)]
+        if isinstance(messages, list) else [],
+        "dedupe": [d for d in dedupe if isinstance(d, dict)]
+        if isinstance(dedupe, list) else [],
+    }
+
+
+def load_external_messages() -> List[Dict[str, Any]]:
+    """读全部已持久化的外部入站消息；文件不存在/损坏时返回空列表，不编数据。"""
+    return _load_payload()["messages"]
+
+
+def _write_payload(payload: Dict[str, Any]) -> None:
+    """Atomic write; caller must hold _lock + file lock (RMW unit)."""
+    from src.common.atomic_write import atomic_write_text
+
+    atomic_write_text(
+        store_path(),
+        json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True),
+    )
+
+
+def _locked():
+    from src.common.atomic_write import exclusive_file_lock
+
+    return exclusive_file_lock(
+        f"{store_path()}.lock", description="收件箱外部消息")
 
 
 def _save(messages: List[Dict[str, Any]]) -> None:
-    from src.common.atomic_write import atomic_write_text, exclusive_file_lock
-
-    path = store_path()
     with _lock:
-        with exclusive_file_lock(f"{path}.lock", description="收件箱外部消息"):
-            atomic_write_text(
-                path,
-                json.dumps(
-                    {"messages": messages},
-                    ensure_ascii=False,
-                    indent=2,
-                    sort_keys=True,
-                ),
-            )
+        with _locked():
+            payload = _load_payload()
+            payload["messages"] = messages
+            _write_payload(payload)
 
 
 def synthesize_id(channel: str, sender: str, text: str, created_at: Any) -> str:
@@ -130,16 +158,19 @@ def persist_external_message(record: Dict[str, Any]) -> bool:
         "read": bool(record.get("read")),
     }
     # 透传可选字段（目标 Bot / 来源账号），只存调用方给的实值。
-    for key in ("bot", "source_account"):
+    for key in ("bot", "source_account", "conversation"):
         if record.get(key):
             entry[key] = str(record.get(key))
-    messages = load_external_messages()
-    if any(str(item.get("id") or "") == message_id for item in messages):
-        return False
-    messages.append(entry)
-    if len(messages) > _MAX_MESSAGES:
-        messages = messages[-_MAX_MESSAGES:]
-    _save(messages)
+    with _lock:
+        with _locked():
+            payload = _load_payload()
+            messages = payload["messages"]
+            if any(str(item.get("id") or "") == message_id
+                   for item in messages):
+                return False
+            messages.append(entry)
+            payload["messages"] = messages[-_MAX_MESSAGES:]
+            _write_payload(payload)
     return True
 
 
@@ -153,22 +184,200 @@ def remove_external_message(message_id: str) -> bool:
     target = str(message_id or "").strip()
     if not target:
         return False
-    messages = load_external_messages()
-    kept = [item for item in messages
-            if str(item.get("id") or "") != target]
-    if len(kept) == len(messages):
-        return False
-    _save(kept)
+    with _lock:
+        with _locked():
+            payload = _load_payload()
+            kept = [item for item in payload["messages"]
+                    if str(item.get("id") or "") != target]
+            if len(kept) == len(payload["messages"]):
+                return False
+            payload["messages"] = kept
+            _write_payload(payload)
     return True
 
 
 def mark_external_read(message_id: str) -> bool:
     """把一条外部消息标已读；找不到返回 False。"""
-    messages = load_external_messages()
+    with _lock:
+        with _locked():
+            payload = _load_payload()
+            for item in payload["messages"]:
+                if str(item.get("id") or "") == str(message_id):
+                    if not item.get("read"):
+                        item["read"] = True
+                        _write_payload(payload)
+                    return True
+    return False
+
+
+# ── Persistent dedupe (claim / commit / release / warmup) ─────────────
+
+def _entry_live(entry: Dict[str, Any], now: float) -> bool:
+    seen_at = float(entry.get("seen_at") or 0)
+    ttl = float(entry.get("ttl") or DEDUPE_DEFAULT_TTL_SECONDS)
+    if entry.get("state") == "committed":
+        return now - seen_at <= ttl
+    return now - seen_at <= min(ttl, DEDUPE_CLAIM_LEASE_SECONDS)
+
+
+def _prune_dedupe(entries: List[Dict[str, Any]],
+                  now: float) -> List[Dict[str, Any]]:
+    kept = [e for e in entries if _entry_live(e, now)]
+    if len(kept) > _MAX_DEDUPE:
+        committed = sorted(
+            (e for e in kept if e.get("state") == "committed"),
+            key=lambda e: float(e.get("seen_at") or 0))
+        claimed = [e for e in kept if e.get("state") != "committed"]
+        room = max(0, _MAX_DEDUPE - len(claimed))
+        kept = claimed + (committed[-room:] if room else [])
+    return kept
+
+
+def _legacy_hit(messages: List[Dict[str, Any]],
+                legacy_ids: Iterable[str], now: float) -> bool:
+    """Pre-upgrade inbox ids still block replay inside the TTL window."""
+    targets = {str(i) for i in legacy_ids if str(i)}
+    if not targets:
+        return False
     for item in messages:
-        if str(item.get("id") or "") == str(message_id):
-            if not item.get("read"):
-                item["read"] = True
-                _save(messages)
+        if str(item.get("id") or "") not in targets:
+            continue
+        try:
+            ts = datetime.fromisoformat(
+                str(item.get("created_at")).replace("Z", "+00:00")
+            ).timestamp()
+        except (TypeError, ValueError):
+            return True
+        if now - ts <= DEDUPE_DEFAULT_TTL_SECONDS:
             return True
     return False
+
+
+def _claim_in_payload(payload: Dict[str, Any], key: str,
+                      ttl_seconds: float, now: float,
+                      legacy_ids: Iterable[str]) -> str:
+    entries = _prune_dedupe(payload["dedupe"], now)
+    payload["dedupe"] = entries
+    if any(str(e.get("key") or "") == key for e in entries):
+        return "duplicate"
+    if _legacy_hit(payload["messages"], legacy_ids, now):
+        return "duplicate"
+    entries.append({"key": key, "seen_at": now, "state": "claimed",
+                    "ttl": float(ttl_seconds)})
+    return "claimed"
+
+
+def claim_dedupe(key: str, *,
+                 ttl_seconds: float = DEDUPE_DEFAULT_TTL_SECONDS,
+                 now: Optional[float] = None,
+                 legacy_ids: Iterable[str] = ()) -> str:
+    """Claim a dedupe key durably: "claimed" or "duplicate".
+
+    Raises OSError when unwritable -- callers choose fail-closed vs
+    degraded; never silently pretend a claim landed.
+    """
+    key = str(key or "").strip()
+    if not key:
+        raise ValueError("dedupe key is required")
+    at = time.time() if now is None else float(now)
+    with _lock:
+        with _locked():
+            payload = _load_payload()
+            result = _claim_in_payload(
+                payload, key, ttl_seconds, at, legacy_ids)
+            _write_payload(payload)
+            return result
+
+
+def commit_dedupe(key: str, *, now: Optional[float] = None) -> bool:
+    """Mark claimed key handled; committed blocks replay to TTL."""
+    at = time.time() if now is None else float(now)
+    with _lock:
+        with _locked():
+            payload = _load_payload()
+            for entry in payload["dedupe"]:
+                if str(entry.get("key") or "") == str(key):
+                    entry["state"] = "committed"
+                    entry["seen_at"] = at
+                    _write_payload(payload)
+                    return True
+    return False
+
+
+def release_dedupe(key: str) -> bool:
+    """Forget a claimed (never committed) key so retry can deliver."""
+    with _lock:
+        with _locked():
+            payload = _load_payload()
+            kept = [e for e in payload["dedupe"]
+                    if not (str(e.get("key") or "") == str(key)
+                            and e.get("state") != "committed")]
+            if len(kept) == len(payload["dedupe"]):
+                return False
+            payload["dedupe"] = kept
+            _write_payload(payload)
+    return True
+
+
+def dedupe_warmup(
+        now: Optional[float] = None) -> List[Tuple[str, float, float]]:
+    """Live committed (key, seen_at, ttl) rows for memory warmup."""
+    at = time.time() if now is None else float(now)
+    return [
+        (str(e.get("key")), float(e.get("seen_at") or 0),
+         float(e.get("ttl") or DEDUPE_DEFAULT_TTL_SECONDS))
+        for e in _load_payload()["dedupe"]
+        if e.get("state") == "committed" and _entry_live(e, at)
+    ]
+
+
+def claim_and_persist(record: Dict[str, Any], *, dedupe_key: str,
+                      ttl_seconds: float = DEDUPE_DEFAULT_TTL_SECONDS,
+                      now: Optional[float] = None,
+                      legacy_ids: Iterable[str] = ()) -> Optional[bool]:
+    """Atomically claim dedupe + persist inbox message (one write).
+
+    True = claimed+persisted; False = known duplicate (dedupe table
+    or legacy inbox id); raises OSError on unwritable store.
+    """
+    at = time.time() if now is None else float(now)
+    channel = str(record.get("channel") or "").strip()
+    if not channel:
+        raise ValueError("外部入站消息必须带 channel")
+    message_id = str(record.get("id") or "").strip()
+    if not message_id:
+        message_id = synthesize_id(
+            channel, str(record.get("sender") or ""),
+            str(record.get("text") or ""), record.get("created_at"))
+    entry = {
+        "id": message_id, "channel": channel,
+        "source": str(record.get("source") or "inbound"),
+        "kind": str(record.get("kind") or "message"),
+        "title": str(record.get("title") or ""),
+        "sender": str(record.get("sender") or ""),
+        "text": str(record.get("text") or ""),
+        "created_at": record.get("created_at"),
+        "read": bool(record.get("read")),
+    }
+    for opt in ("bot", "source_account", "conversation"):
+        if record.get(opt):
+            entry[opt] = str(record[opt])
+    with _lock:
+        with _locked():
+            payload = _load_payload()
+            if _claim_in_payload(payload, dedupe_key, ttl_seconds, at,
+                                 legacy_ids) == "duplicate":
+                _write_payload(payload)
+                return False
+            if any(str(m.get("id") or "") == message_id
+                   for m in payload["messages"]):
+                payload["dedupe"] = [
+                    e for e in payload["dedupe"]
+                    if str(e.get("key") or "") != dedupe_key]
+                _write_payload(payload)
+                return False
+            payload["messages"] = (
+                payload["messages"] + [entry])[-_MAX_MESSAGES:]
+            _write_payload(payload)
+    record["id"] = message_id
+    return True
