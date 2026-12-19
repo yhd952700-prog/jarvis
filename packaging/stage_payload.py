@@ -33,6 +33,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -1038,8 +1039,24 @@ def copy_sidecar(
                 f"{staging} 下须有 node.exe + LICENSE（官方 win-x64 发行目录，"
                 "或设 JARVIS_NODE_RUNTIME_DIR 指向它），拒绝出无 Node 的包。")
         return info
+    # 官方 SHA256 先行（fail-closed）：暂存 node.exe 必须与清单
+    # node.official_sha256 登记的官方 win-x64/node.exe 哈希一致，
+    # 跨平台暂存（Linux 上备 win exe）同样可验，不再有"未校验"档。
+    if executable.name == "node.exe":
+        expected = (manifest["node"].get("official_sha256") or {}).get(
+            "win-x64/node.exe")
+        digest = hashlib.sha256()
+        with executable.open("rb") as fh:
+            for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                digest.update(chunk)
+        if not expected or digest.hexdigest() != expected:
+            raise SystemExit(
+                f"暂存 node.exe SHA256 {digest.hexdigest()} != 官方登记 "
+                f"{expected}（{manifest['node'].get('shasums_url')}），"
+                "拒绝出包：运行时来源不可信或版本不对。")
+        info["node_runtime_sha256"] = "official-verified"
     # 能在本机跑就必须恰为钉版；跨平台暂存（如 Linux 上备 win exe）
-    # 无法执行校验时如实记录，不冒充已校验。
+    # 已由上面的官方哈希校验认版，执行校验如实记录为未跑。
     runnable = (executable.suffix == ".exe") == (sys.platform == "win32")
     if runnable:
         proc = subprocess.run(
@@ -1052,7 +1069,7 @@ def copy_sidecar(
                 f"v{manifest['node']['version']}，拒绝出包。")
         info["node_runtime"] = "bundled-version-verified"
     else:
-        info["node_runtime"] = "bundled-cross-platform-unverified"
+        info["node_runtime"] = "bundled-sha256-verified"
     runtime_dir = app_dir / "runtime-node"
     runtime_dir.mkdir(parents=True, exist_ok=True)
     shutil.copy2(executable, runtime_dir / executable.name)

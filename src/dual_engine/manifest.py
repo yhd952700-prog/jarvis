@@ -29,6 +29,9 @@ except ImportError:  # pragma: no cover
 SCHEMA_VERSION = 1
 UPGRADE_ORDER = ("stop_sidecar", "upgrade_python", "upgrade_sidecar", "health_gate")
 _PINNED_RE = re.compile(r"^\d+\.\d+\.\d+$")
+_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+#: 随包 Node 官方哈希登记的必备键（Windows payload 校验面）。
+REQUIRED_NODE_SHA256_KEYS = ("win-x64/node.exe",)
 
 
 def _version_tuple(v: Any) -> tuple[int, int, int] | None:
@@ -62,6 +65,30 @@ def validate_manifest(manifest: Any) -> list[str]:
                       "(Rakazo ^24.24 floor)")
     if not str(node.get("license") or "").strip():
         errors.append("node.license is required (SBOM registration)")
+    # 官方 SHA256 登记 fail-closed：随包 node.exe 本体不入库，构建
+    # 暂存与装后自检凭此哈希认版；缺失/畸形/键名与钉版不一致即拒。
+    sha256 = node.get("official_sha256")
+    if not isinstance(sha256, Mapping) or not sha256:
+        errors.append("node.official_sha256 registration is required")
+    else:
+        for key in REQUIRED_NODE_SHA256_KEYS:
+            if key not in sha256:
+                errors.append(f"node.official_sha256 missing {key!r}")
+        for key, value in sha256.items():
+            if not isinstance(value, str) or not _SHA256_RE.match(value):
+                errors.append(
+                    f"node.official_sha256[{key!r}] must be 64-hex sha256")
+            if nv is not None and "node-v" in str(key) and \
+                    f"node-v{nv[0]}.{nv[1]}.{nv[2]}-" not in str(key):
+                errors.append(
+                    f"node.official_sha256 key {key!r} does not match "
+                    f"pinned node version")
+    shasums_url = str(node.get("shasums_url") or "")
+    if nv is not None and shasums_url != (
+            f"https://nodejs.org/dist/v{nv[0]}.{nv[1]}.{nv[2]}/"
+            "SHASUMS256.txt"):
+        errors.append("node.shasums_url must be the official "
+                      "SHASUMS256.txt for the pinned version")
 
     sidecar = manifest.get("sidecar") or {}
     if not str(sidecar.get("name") or "").strip():

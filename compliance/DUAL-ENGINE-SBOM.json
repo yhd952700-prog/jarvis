@@ -5,10 +5,16 @@
       "license": "MIT",
       "license_note": "Node.js 本体 MIT；其捆绑依赖（OpenSSL/V8/ICU 等）各有许可，入包时须随 Node 官方 LICENSE 全文一并分发并逐件登记，不得只写 MIT 一行了事。",
       "name": "node",
+      "official_sha256": {
+        "node-v24.24.0-win-x64.zip": "97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc",
+        "win-arm64/node.exe": "d195496fd982b3eb399836039a4e94a110c887aa500d33ac3e4c0a4f347de096",
+        "win-x64/node.exe": "48d1892809ac34d21aed7b21b3fbf6d6a4273b34a6637215e02f2d8fcefcb38e"
+      },
       "payload_path": "runtime-node/node.exe (+ runtime-node/LICENSE)",
       "pinned_in": "packaging/dual-engine-manifest.json",
       "sbom_action": "append",
       "sbom_component_name": "node",
+      "shasums_url": "https://nodejs.org/dist/v24.24.0/SHASUMS256.txt",
       "source": "https://nodejs.org/dist/v24.24.0/",
       "type": "runtime",
       "version": "24.24.0"

@@ -2654,6 +2654,18 @@
         {
           "name": "liuhao:compatibility",
           "value": "钉版 24.24.0 满足 Rakazo ^24.24、OpenClaw >=24.16<25、Paperclip >=24.11。本机开发机实测 v24.22.1，未实装钉版，差距登记于 packaging/dual-engine-manifest.json node.local_gap；payload 构建校验暂存运行时 --version 恰为钉版，缺失/不符中止出包。"
+        },
+        {
+          "name": "liuhao:official-sha256:node-v24.24.0-win-x64.zip",
+          "value": "97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc"
+        },
+        {
+          "name": "liuhao:official-sha256:win-arm64/node.exe",
+          "value": "d195496fd982b3eb399836039a4e94a110c887aa500d33ac3e4c0a4f347de096"
+        },
+        {
+          "name": "liuhao:official-sha256:win-x64/node.exe",
+          "value": "48d1892809ac34d21aed7b21b3fbf6d6a4273b34a6637215e02f2d8fcefcb38e"
         }
       ],
       "licenses": [
@@ -2667,6 +2679,20 @@
         {
           "type": "distribution",
           "url": "https://nodejs.org/dist/v24.24.0/"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc"
+        },
+        {
+          "alg": "SHA-256",
+          "content": "d195496fd982b3eb399836039a4e94a110c887aa500d33ac3e4c0a4f347de096"
+        },
+        {
+          "alg": "SHA-256",
+          "content": "48d1892809ac34d21aed7b21b3fbf6d6a4273b34a6637215e02f2d8fcefcb38e"
         }
       ]
     },
@@ -2859,7 +2885,7 @@
         },
         {
           "name": "liuhao:ported-into",
-          "value": "src/dual_engine/gate.py"
+          "value": "sidecar/src/security/ (single TS authority; IPC security.sandbox_validate/security.tool_policy)"
         }
       ],
       "licenses": [
@@ -3349,7 +3375,7 @@
         },
         {
           "name": "liuhao:ported-into",
-          "value": "src/dual_engine/gate.py"
+          "value": "['src/dual_engine/gate.py', 'sidecar/src/approval/ (computer-asks/computer-ask/safety-floor/safety-floor-gate, approval.validate op)', 'sidecar/src/security/permission-command.ts']"
         }
       ],
       "licenses": [
@@ -4708,10 +4734,39 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:generic/jarvis-dual-engine-rakazo-dual-engine-computer-idle-wake@1cf4ae3349e602973d8212eb30edb941a26698b3",
+      "name": "rakazo/dual-engine-computer-idle-wake",
+      "version": "1cf4ae3349e602973d8212eb30edb941a26698b3",
+      "description": "Dual-engine component registered in compliance/DUAL-ENGINE-SBOM.json (upstream_core_port); bundled via packaging/dual-engine-manifest.json",
+      "purl": "pkg:generic/jarvis-dual-engine-rakazo-dual-engine-computer-idle-wake@1cf4ae3349e602973d8212eb30edb941a26698b3",
+      "properties": [
+        {
+          "name": "liuhao:registration",
+          "value": "compliance/DUAL-ENGINE-SBOM.json"
+        },
+        {
+          "name": "liuhao:dual-engine-type",
+          "value": "upstream_core_port"
+        },
+        {
+          "name": "liuhao:ported-into",
+          "value": "sidecar/src/computer-idle.ts"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:generic/jarvis-dual-engine-rakazo-dual-engine-computer-recovery@1cf4ae3349e602973d8212eb30edb941a26698b3",
       "name": "rakazo/dual-engine-computer-recovery",
       "version": "1cf4ae3349e602973d8212eb30edb941a26698b3",
-      "description": "Dual-engine component registered in compliance/DUAL-ENGINE-SBOM.json (upstream_core_candidate); bundled via packaging/dual-engine-manifest.json",
+      "description": "Dual-engine component registered in compliance/DUAL-ENGINE-SBOM.json (upstream_core_port); bundled via packaging/dual-engine-manifest.json",
       "purl": "pkg:generic/jarvis-dual-engine-rakazo-dual-engine-computer-recovery@1cf4ae3349e602973d8212eb30edb941a26698b3",
       "properties": [
         {
@@ -4720,11 +4775,11 @@
         },
         {
           "name": "liuhao:dual-engine-type",
-          "value": "upstream_core_candidate"
+          "value": "upstream_core_port"
         },
         {
           "name": "liuhao:ported-into",
-          "value": "sidecar/src/computer-recovery.ts"
+          "value": "['sidecar/src/computer-lease.ts', 'sidecar/src/computer-recovery.ts', 'sidecar/src/computer-idle.ts']"
         }
       ],
       "licenses": [

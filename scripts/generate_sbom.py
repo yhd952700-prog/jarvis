@@ -369,6 +369,20 @@ def dual_engine_components() -> list:
         if entry.get("source"):
             component["externalReferences"] = [
                 {"type": "distribution", "url": str(entry["source"])}]
+        # Official runtime hashes (Node): registered in the dual-engine
+        # SBOM from the upstream SHASUMS256.txt, emitted as CycloneDX
+        # hashes so the root SBOM carries the supply-chain pin.
+        official = entry.get("official_sha256") or {}
+        if official:
+            component["hashes"] = [
+                {"alg": "SHA-256", "content": str(official[key])}
+                for key in sorted(official)
+            ]
+            for key in sorted(official):
+                properties.append({
+                    "name": f"liuhao:official-sha256:{key}",
+                    "value": str(official[key]),
+                })
         components.append(component)
     return components
 
