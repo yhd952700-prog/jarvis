@@ -237,7 +237,7 @@ class TestSandboxBackendManager:
     def test_execute_simple(self):
         result = self.manager.execute(
             execution_id="mgr-test-001",
-            command=["echo", "manager_test"],
+            command=["echo", "manager_test"], space_id="space-test",
         )
         assert result.success is True
         assert "manager_test" in result.stdout
@@ -246,7 +246,7 @@ class TestSandboxBackendManager:
         execution_id = "mgr-test-002"
         self.manager.execute(
             execution_id=execution_id,
-            command=["echo", "history_test"],
+            command=["echo", "history_test"], space_id="space-test",
         )
         cached = self.manager.get_execution_result(execution_id)
         assert cached is not None
@@ -255,7 +255,7 @@ class TestSandboxBackendManager:
     def test_get_stats(self):
         self.manager.execute(
             execution_id="mgr-stats-001",
-            command=["echo", "stats"],
+            command=["echo", "stats"], space_id="space-test",
         )
         stats = self.manager.get_stats()
         assert "total_executions" in stats

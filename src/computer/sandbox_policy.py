@@ -18,18 +18,24 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
-from src.dual_engine.computer import SidecarUnavailableError
+from src.dual_engine.computer import (
+    MissingSpaceError,
+    SidecarUnavailableError,
+    require_space_id,
+)
 from src.dual_engine.security import (
     SecurityClient,
     SecurityRefusalError,
     default_client,
 )
 
-# Local (pre-Space-wiring) validation context label for callers that
-# do not yet carry a Space id (plugins/sandbox). It is a routing
-# label, not a Space claim: confinement still comes from
-# allowed_roots, and Space-scoped callers pass their real space_id.
-LOCAL_VALIDATION_SPACE = "sandbox-local"
+# Space binding (dual-engine third batch, 2026-12-19): every entry
+# point requires the caller's real space_id. The former fabricated
+# "sandbox-local" routing label is deleted -- a validation verdict
+# must be attributable to a real Space, and a missing/blank space_id
+# fails closed (``missing_space_id``) before anything is sent to the
+# TS core. ``require_space_id`` in src.dual_engine.computer is the
+# single space_id shape authority; this adapter does not re-decide it.
 
 
 class SandboxPolicyError(ValueError):
@@ -62,30 +68,37 @@ def _call(method: str, params: Mapping[str, object],
           *, space_id: Optional[str] = None,
           client: Optional[SecurityClient] = None):
     try:
+        bound_space = require_space_id(space_id)
+    except MissingSpaceError as exc:
+        raise SandboxPolicyError("missing_space_id", str(exc)) from exc
+    try:
         return (client or default_client()).call(
-            method, space_id or LOCAL_VALIDATION_SPACE, dict(params))
+            method, bound_space, dict(params))
     except SecurityRefusalError as exc:
         raise SandboxPolicyError(exc.reason, str(exc)) from exc
     except SidecarUnavailableError as exc:
         raise SandboxPolicyError("sidecar_unavailable", str(exc)) from exc
 
 
-def split_bind_spec(spec: str, *, allow_windows_container_path: bool = False
+def split_bind_spec(spec: str, *, space_id: str,
+                    allow_windows_container_path: bool = False
                     ) -> Optional[Tuple[str, str, str]]:
     """OpenClaw splitSandboxBindSpec, decided by the TS core."""
     result = _call("split_bind_spec", {
         "spec": str(spec or ""),
         "allow_windows_container_path": allow_windows_container_path,
-    })
+    }, space_id=space_id)
     parsed = result.get("parsed")
     return tuple(parsed) if parsed else None
 
 
-def blocked_bind_reason(bind: str, *, home_dir: Optional[str] = None
+def blocked_bind_reason(bind: str, *, space_id: str,
+                        home_dir: Optional[str] = None
                         ) -> Optional[str]:
     """None when the bind source is safe, else ``kind:path``."""
     result = _call("blocked_bind_reason",
-                   {"bind": str(bind or ""), "home_dir": home_dir})
+                   {"bind": str(bind or ""), "home_dir": home_dir},
+                   space_id=space_id)
     return result.get("reason")
 
 
@@ -101,7 +114,7 @@ def _mounts(rows: Sequence[Mapping[str, object]]) -> List[BindMount]:
 def plan_mounts(binds: Sequence[str], *,
                 allowed_roots: Sequence[str] = (),
                 home_dir: Optional[str] = None,
-                space_id: Optional[str] = None) -> List[BindMount]:
+                space_id: str) -> List[BindMount]:
     """Prepare + validate a mount plan in the TS core."""
     result = _call("mount_plan", {
         "binds": [str(b) for b in binds or ()],
@@ -112,13 +125,14 @@ def plan_mounts(binds: Sequence[str], *,
 
 
 def sanitize_env_vars(env: Mapping[str, Optional[str]], *,
+                      space_id: str,
                       strict: bool = False) -> EnvSanitization:
     """Secret-shaped env names never enter a sandbox (TS core)."""
     result = _call("sanitize_env", {
         "env": {str(k): (None if v is None else str(v))
                 for k, v in dict(env or {}).items()},
         "strict": strict,
-    })
+    }, space_id=space_id)
     return EnvSanitization(
         allowed=dict(result.get("allowed") or {}),
         blocked=list(result.get("blocked") or []),
@@ -129,7 +143,7 @@ def sanitize_env_vars(env: Mapping[str, Optional[str]], *,
 def validate_sandbox_security(config: Mapping[str, object], *,
                               allowed_roots: Sequence[str] = (),
                               home_dir: Optional[str] = None,
-                              space_id: Optional[str] = None
+                              space_id: str
                               ) -> Dict[str, object]:
     """Validate a sandbox config dict before any backend runs it.
 
@@ -153,7 +167,7 @@ def validate_sandbox_security(config: Mapping[str, object], *,
 
 
 __all__ = [
-    "BindMount", "EnvSanitization", "LOCAL_VALIDATION_SPACE",
+    "BindMount", "EnvSanitization",
     "SandboxPolicyError", "blocked_bind_reason", "plan_mounts",
     "sanitize_env_vars", "split_bind_spec", "validate_sandbox_security",
 ]

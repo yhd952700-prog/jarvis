@@ -75,7 +75,7 @@ class TestNoSilentDowngrade:
                 execution_id="uptime-1",
                 command=["python", "-c", "print(1)"],
                 backend_type=SandboxBackendType.MONTY,
-                required=True,
+                required=True, space_id="space-test",
             )
         assert "Refusing to silently fall back" in str(exc.value)
 
