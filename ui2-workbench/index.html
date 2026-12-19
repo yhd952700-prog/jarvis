@@ -144,7 +144,7 @@ select{appearance:none;-webkit-appearance:none;background-image:url("data:image/
 .node .face{width:44px;height:44px}.node b{font-size:var(--fs-15);display:block}.node span{font-size:var(--fs-12);color:var(--ink2)}
 .vline{width:2px;height:30px;background:var(--border-strong)}
 .kids{display:flex;gap:var(--sp-4);flex-wrap:wrap;justify-content:center;position:relative;padding-top:var(--sp-8)}
-.kids::before{content:"";position:absolute;top:0;left:50%;width:2px;height:30px;background:var(--border-strong)}
+.kids.noroot{padding-top:0}.kids.noroot::before{display:none}.kids::before{content:"";position:absolute;top:0;left:50%;width:2px;height:30px;background:var(--border-strong)}
 .kid{display:flex;flex-direction:column;align-items:center}
 .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--sp-4);max-width:980px}
 .card{background:var(--raised);border-radius:var(--r);padding:var(--sp-5);box-shadow:var(--shadow-card)}
@@ -435,7 +435,7 @@ body.no-emp #compPanel{display:block!important}
 body.no-emp .stream{display:flex;align-items:center;justify-content:center}body.no-emp .col{width:100%}body.no-emp .welcome{padding:36px 32px;margin:auto;max-width:440px;text-align:center;background:var(--raised);border:1px solid var(--line);border-radius:24px}body.no-emp .ph-list{display:flex;align-items:center;justify-content:center}body.no-emp .empty-create{margin:auto 16px!important;width:calc(100% - 32px);box-sizing:border-box}
 body.no-emp .welcome .btn-p,.empty-create .btn-p{white-space:nowrap;width:auto;min-width:260px;min-height:52px;padding:14px 28px;line-height:1.4;font-size:16px}.empty-state .btn-p{min-height:48px;line-height:1.4;padding:12px 24px}
 .side-foot{align-items:center;min-height:64px;padding:0 8px;gap:4px;box-sizing:border-box}
-.side-foot .side-brand{flex:1;min-width:0;height:56px;padding:0 8px;gap:10px;align-items:center}
+.side-foot{justify-content:space-between}.side-foot .side-brand{flex:none;width:44px;height:44px;padding:0;gap:0;align-items:center;justify-content:center}
 .side-brand img{width:40px;height:40px;flex:none;object-fit:cover;border-radius:12px}
 .side-brand .chev,.side-foot .jc-bell,.side-foot .apps-grid{flex:none;width:44px;height:44px;display:grid;place-items:center;border-radius:12px;margin:0;padding:0}
 .side-foot .jc-bell svg,.side-foot .apps-grid svg{width:21px;height:21px}
@@ -488,7 +488,7 @@ h1,h2,h3{text-shadow:none}
   <aside class="side" id="side">
     <div class="side-head"><button type="button" class="space-sel" id="spaceSel" aria-label="选择空间" aria-haspopup="menu" onclick="jcSpaceMenu(this)">全部空间 ▾</button><button class="jc-search-btn" type="button" aria-label="全局搜索" title="搜索" onclick="jcGlobalSearch()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button><input id="q" type="hidden" value=""><button class="create-plus" onclick="openCreate()" aria-label="创建 Bot" title="创建 Bot">＋</button></div>
     <div class="roster" id="roster"></div>
-    <div class="side-foot"><button class="side-brand" id="menuBtn" onclick="toggleMenu()" aria-label="打开工作台菜单" aria-haspopup="true"><img data-egg alt="贾维斯"><span>JARVIS</span></button><span class="jc-mode-badge" hidden>演示</span><button class="apps-grid" onclick="jcAppsPop(event,false)" aria-label="连接应用、工具与技能" title="连接应用"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/></svg></button></div>
+    <div class="side-foot"><button class="side-brand" id="menuBtn" onclick="toggleMenu()" aria-label="打开工作台菜单" aria-haspopup="true"><img data-egg alt="贾维斯"></button><button class="apps-grid" onclick="jcAppsPop(event,false)" aria-label="连接应用、工具与技能" title="连接应用"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/></svg></button></div>
   </aside>
 
   <main class="view on" id="view-chat">
@@ -527,7 +527,7 @@ h1,h2,h3{text-shadow:none}
   <section class="ph-view on" id="ph-chat">
     <div class="ph-head"><button type="button" class="space-sel" id="phSpaceSel" aria-label="选择空间" aria-haspopup="menu" onclick="jcSpaceMenu(this)">全部空间 ▾</button><button class="jc-search-btn" type="button" aria-label="全局搜索" title="搜索" onclick="jcGlobalSearch()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button><button class="create-plus" onclick="openCreate()" aria-label="创建 Bot" title="创建 Bot">＋</button></div>
     <div class="ph-list" id="phList"></div>
-    <div class="side-foot ph-foot"><button class="side-brand ph-brand" onclick="toggleDrawer(true)" aria-label="打开工作台菜单"><img data-egg alt="贾维斯"><span>JARVIS</span></button><span class="jc-mode-badge" hidden>演示</span><button class="apps-grid" onclick="jcAppsPop(event,true)" aria-label="连接应用、工具与技能" title="连接应用"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/></svg></button></div>
+    <div class="side-foot ph-foot"><button class="side-brand ph-brand" onclick="toggleDrawer(true)" aria-label="打开工作台菜单"><img data-egg alt="贾维斯"></button><button class="apps-grid" onclick="jcAppsPop(event,true)" aria-label="连接应用、工具与技能" title="连接应用"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/></svg></button></div>
   </section>
   <section class="ph-view" id="ph-detail">
     <div class="ph-chat-top"><button class="ph-back" onclick="phShow('chat')" aria-label="返回">‹</button>
@@ -3219,7 +3219,7 @@ function avHTML(e){if(!e)return `<span class="av"><span class="face"><img loadin
  const st=statusOf(e);return `<span class="av"><span class="face av-anim-${st}">${avatarIMG(e)}</span><span class="dot" style="background:${STATES[st].c}"></span></span>`}
 function lastPv(id){const c=(state.chats[id]||[]).filter(m=>m&&typeof m.text==="string"&&m.text!=="undefined");return c.length?c[c.length-1].text:"还没有聊过，打个招呼吧"}
 const TEMPLATES=[["市场研究员","负责市场调研与竞品跟踪"],["软件工程师","负责 JARVIS 开发与维护"],["财务分析","负责预算和成本监控"],["销售员工","负责寻找海外买家、准备开发信"],["项目经理","负责监督其他 AI 员工的任务"]];
-function emptyHTML(){return `<div class="empty-create" style="margin:auto 16px;padding:36px 20px;text-align:center;background:var(--raised);border:1px solid var(--line);border-radius:24px"><img loading="lazy" decoding="async" src="${EGG}" alt="" style="width:88px;height:88px;object-fit:cover;border-radius:20px"><h2 style="margin:14px 0 6px">创建第一位 AI 员工</h2><p style="color:var(--ink3);margin:0 0 18px">起个名字、一句话说清职责、选一款吉祥物头像。</p><button class="btn-p" style="white-space:nowrap;width:auto;min-width:240px;min-height:52px;padding:14px 24px;line-height:1.4" onclick="openCreate()">＋ 创建第一位 AI 员工</button></div>`}
+function emptyHTML(){return `<div class="empty-create" style="margin:auto 16px;padding:36px 20px;text-align:center;background:var(--raised);border:1px solid var(--line);border-radius:24px"><img loading="lazy" decoding="async" src="${EGG}" alt="" style="width:88px;height:88px;object-fit:cover;border-radius:20px"><h2 style="margin:14px 0 6px">还没有 AI 员工</h2><p style="color:var(--ink3);margin:0 0 18px">起个名字、一句话说清职责、选一款吉祥物头像。</p><button class="btn-p" style="white-space:nowrap;width:auto;min-width:240px;min-height:52px;padding:14px 24px;line-height:1.4" onclick="openCreate()">＋ 创建员工</button></div>`}
 function stateDetailText(e){const d=(e&&e.stateDetail)||{};const st=statusOf(e);
  if(st==="waiting_for_input"&&d.prompt)return "等待输入："+d.prompt;
  if(st==="blocked"&&(d.reason||d.waiting_on))return "受阻："+(d.reason||"")+(d.waiting_on?"（等 "+d.waiting_on+"）":"");
@@ -3280,7 +3280,7 @@ function renderAll(){
  if(((typeof view!=="undefined"&&view==="work")||(typeof phView!=="undefined"&&phView==="work"))&&window.JarvisWork)_sec(()=>JarvisWork.open());
  saveSoon();
 }
-function phShow(v){phView=v;toggleDrawer(false);document.querySelectorAll(".ph-view").forEach(x=>x.classList.toggle("on",x.id==="ph-"+v||(v==="chat"&&x.id==="ph-chat")));
+function phShow(v){phView=v;if(window.jcClosePops)jcClosePops();toggleDrawer(false);document.querySelectorAll(".ph-view").forEach(x=>x.classList.toggle("on",x.id==="ph-"+v||(v==="chat"&&x.id==="ph-chat")));
  navHTML($("#phNav"),true);if(v==="org")renderOrg();renderPhone();if(v==="vault"&&window.JarvisVault)JarvisVault.open();if(v==="apps")jcOpenModule("JarvisApps","apps",true);if(v==="skills"&&window.JarvisSkills)JarvisSkills.openTab("skills");if(v==="tools"&&window.JarvisSkills)JarvisSkills.openTab("tools");if(v==="usage"&&window.JarvisUsage)JarvisUsage.open();if(v==="work"&&window.JarvisWork)JarvisWork.open();if(v==="space"&&window.renderSpacePage)renderSpacePage();if(v==="settings"&&window.renderSettings)renderSettings();if(v==="models"){renderModels();if(window.mhSyncLive)mhSyncLive()}}
 function renderPhone(){const n=state.employees.length;
  if(typeof phView!=="undefined"&&phView==="models")renderModels();
@@ -3319,15 +3319,15 @@ function renderChat(){let e=emp(sel);if(!e&&state.employees.length){sel=state.em
  $("#input").placeholder=e?"跟"+curName()+"说点什么…":"先创建第一位员工";$("#input").disabled=!e;
  $("#chatActs").innerHTML=e?`<button class="chip" onclick="openEdit('${e.id}')">员工详情</button>`:"";
  let h=state.employees.length?`<div class="day">今天</div>`:"";
- if(!state.employees.length)h+=`<div class="welcome empty-state"><img loading="lazy" decoding="async" src="${EGG}" alt="" style="width:96px;height:96px"><h2>创建第一位 AI 员工</h2>
-  <p style="color:var(--ink3)">起个名字、一句话说清职责、选一款吉祥物头像。</p><button class="btn-p" style="max-width:300px" onclick="openCreate()">＋ 创建第一位 AI 员工</button></div>`;
+ if(!state.employees.length)h+=`<div class="welcome empty-state"><img loading="lazy" decoding="async" src="${EGG}" alt="" style="width:96px;height:96px"><h2>还没有 AI 员工</h2>
+  <p style="color:var(--ink3)">起个名字、一句话说清职责、选一款吉祥物头像。</p><button class="btn-p" style="max-width:300px" onclick="openCreate()">＋ 创建员工</button></div>`;
  h+=(window.permApprovalCardsHTML?window.permApprovalCardsHTML():"")+msgsHTML(e)+suggestHTML(e);
  $("#col").innerHTML=h;$(".stream").scrollTop=1e6;
  renderComp(e);
 }
-function compScope(){return window.__compScope==="team"?"team":"personal"}
+function compScope(){return state.employees.length&&window.__compScope==="team"?"team":"personal"}
 function setCompScope(v){window.__compScope=v;renderChat();renderPhone()}
-function compScopeHTML(e){const sc=compScope();return `<div class="comp-scope" role="tablist" aria-label="电脑区范围"><button type="button" role="tab" aria-selected="${sc==="personal"}" class="${sc==="personal"?"on":""}" onclick="setCompScope('personal')">${e?esc(e.name)+" 的电脑":"个人电脑"}</button><button type="button" role="tab" aria-selected="${sc==="team"}" class="${sc==="team"?"on":""}" onclick="setCompScope('team')">团队电脑</button></div>`}
+function compScopeHTML(e){if(!state.employees.length)return "";const sc=compScope();return `<div class="comp-scope" role="tablist" aria-label="电脑区范围"><button type="button" role="tab" aria-selected="${sc==="personal"}" class="${sc==="personal"?"on":""}" onclick="setCompScope('personal')">${e?esc(e.name)+" 的电脑":"个人电脑"}</button><button type="button" role="tab" aria-selected="${sc==="team"}" class="${sc==="team"?"on":""}" onclick="setCompScope('team')">团队电脑</button></div>`}
 function teamCompHTML(){const list=state.employees.filter(x=>!window._spaceFilter||x.companyId===window._spaceFilter);
  if(!list.length)return `<div class="empty-state" style="padding:28px 16px"><h3>这个空间还没有成员</h3><p>创建员工后，这里显示全员的电脑状态。</p></div>`;
  return list.map(x=>`<button type="button" class="team-row" onclick="window.__compScope='personal';pick('${x.id}')"><span class="face">${avatarIMG(x)}</span><span><b>${esc(x.name)}</b><small>${esc(x.role)} · ${esc(x.dept)}</small></span><span class="st">${STATES[statusOf(x)].n}${LIVE?"":" · 电脑未连接"}</span></button>`).join("")+`<p style="color:var(--ink3);font-size:12px;margin:4px 2px">点一位成员，进入他的个人电脑区。${LIVE?"":"连接后端后显示各自真实画面。"}</p>`}
@@ -3356,7 +3356,7 @@ function renderOrg(){const w=$("#orgWrap");const root=`<div class="org-root" sty
  const roots=state.employees.filter(e=>!e.parentAgentId||e.parentAgentId===JARVIS_ID||!emp(e.parentAgentId));
  const kidsOf=id=>state.employees.filter(e=>e.parentAgentId===id);
  function tree(e){const k=kidsOf(e.id);return `<div class="kid">${nodeHTML(e)}${k.length?`<div class="kids">${k.map(tree).join("")}</div>`:""}</div>`}
- w.innerHTML=root+`<div class="org"><div class="kids">${roots.map(tree).join("")}</div></div>`}
+ const _nr=state.employees.some(e=>/总负责人/.test(e.role||""));w.innerHTML=(_nr?"":root)+`<div class="org"><div class="kids${_nr?" noroot":""}">${roots.map(tree).join("")}</div></div>`}
 function now(){const d=new Date();return String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0")}
 function sendCore(t){if(LIVE&&typeof liveSending!=="undefined"&&liveSending[sel]){toast("它正在回复，等这一条说完");return}if(!emp(sel)){toast("先创建第一位员工");return}if(LIVE){liveSend(t);return}const agentId=sel;const e0=emp(agentId);
  const sessionId=e0?e0.sessionId:"";const requestId="req-"+uuid();
@@ -3370,18 +3370,18 @@ function sendMobile(){const inp=$("#phInput"),t=inp.value.trim();if(!t)return;in
 $("#input").addEventListener("keydown",e=>{if(e.key==="Enter"&&localStorage.getItem("jarvis-enter-send")!=="0")send()});
 $("#phInput").addEventListener("keydown",e=>{if(e.key==="Enter"&&localStorage.getItem("jarvis-enter-send")!=="0")sendMobile()});
 $("#q").addEventListener("input",()=>{$("#roster").innerHTML=rosterHTML()});
-const NAV=[["chat","聊天",'<path d="M4 5h16v11H8l-4 4z"/>'],["work","工作",'<path d="M4 6h16M4 12h16M4 18h10"/>'],["org","组织架构",'<circle cx="12" cy="5" r="2.4"/><circle cx="5" cy="19" r="2.4"/><circle cx="19" cy="19" r="2.4"/><path d="M12 7.4V12m0 0H5v4.6M12 12h7v4.6"/>'],["models","连接模型",'<rect x="7" y="7" width="10" height="10" rx="2"/><path d="M10 2v3M14 2v3M10 19v3M14 19v3M2 10h3M2 14h3M19 10h3M19 14h3"/>'],["settings","设置",'<circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/>']];
-function navHTML(el,mobile){const cur=mobile?(phView==="detail"?"chat":phView):view;
+window.jcDateFmt=function(){var v=localStorage.getItem("jarvis-datefmt");return v==="cn"||v==="us"||v==="iso"?v:(v==="12/18/2026"?"us":"iso")};window.jcFmtDate=function(y,m,d){var f=jcDateFmt();m=String(m).padStart(2,"0");d=String(d).padStart(2,"0");return f==="cn"?y+"年"+Number(m)+"月"+Number(d)+"日":f==="us"?m+"/"+d+"/"+y:y+"-"+m+"-"+d};window.jcFmtDateTime=function(v){var m=String(v||"").match(/(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}:\d{2}))?/);return m?jcFmtDate(m[1],m[2],m[3])+(m[4]?" "+m[4]:""):String(v||"")};
+const NAV=[["work","工作",'<path d="M4 6h16M4 12h16M4 18h10"/>'],["org","组织架构",'<circle cx="12" cy="5" r="2.4"/><circle cx="5" cy="19" r="2.4"/><circle cx="19" cy="19" r="2.4"/><path d="M12 7.4V12m0 0H5v4.6M12 12h7v4.6"/>'],["models","连接模型",'<rect x="7" y="7" width="10" height="10" rx="2"/><path d="M10 2v3M14 2v3M10 19v3M14 19v3M2 10h3M2 14h3M19 10h3M19 14h3"/>'],["settings","设置",'<circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/>']];
+function navHTML(el,mobile){if(!el)return;const cur=mobile?phView:(((document.querySelector(".view.on")||{}).id||"").replace("view-","")||view);
  el.innerHTML=NAV.map(n=>`<button data-v="${n[0]}" class="${n[0]===cur?"on":""}" onclick="${mobile?`phShow('${n[0]}')`:`show('${n[0]}')`}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">${n[2]}</svg>${n[1]}</button>`).join("")}
 /* 底部弹窗互斥:主菜单/应用弹窗/通知只开一个 */
-document.addEventListener("DOMContentLoaded",function(){var live=!!(window.JarvisAdapter&&JarvisAdapter.live);document.querySelectorAll(".jc-mode-badge").forEach(function(b){b.hidden=live})});
 function jcClosePops(except){if(except!=="menu"){const m=$("#menuPop");if(m)m.classList.remove("on")}
  if(except!=="apps"){const a=document.getElementById("jcAppsPop");if(a)a.classList.remove("on")}
  if(except!=="notify"){if(window.JarvisClean&&JarvisClean.notify&&JarvisClean.notify.open)JarvisClean.notify.open(false);
   else{const n=document.getElementById("jcNPanel");if(n)n.classList.remove("on")}}}
-function toggleMenu(force){const m=$("#menuPop");const on=force!==undefined?force:!m.classList.contains("on");if(on)jcClosePops("menu");m.classList.toggle("on",on)}
+function toggleMenu(force){const m=$("#menuPop");const on=force!==undefined?force:!m.classList.contains("on");if(on){jcClosePops("menu");navHTML($("#nav"))}m.classList.toggle("on",on)}
 function toggleRoster(collapse){document.querySelector(".app").classList.toggle("roster-off",!!collapse);toggleMenu(false)}
-function toggleDrawer(open){if(open)jcClosePops("menu");$("#phDrawer").classList.toggle("on",!!open);$("#phScrim").classList.toggle("on",!!open)}
+function toggleDrawer(open){if(open){jcClosePops("menu");navHTML($("#phNav"),true)}$("#phDrawer").classList.toggle("on",!!open);$("#phScrim").classList.toggle("on",!!open)}
 function closeDrawer(){toggleDrawer(false)}
 document.addEventListener("click",e=>{const m=$("#menuPop");if(m.classList.contains("on")&&!m.contains(e.target)&&!e.target.closest("#menuBtn")&&!e.target.closest("#floatBar"))toggleMenu(false)});
 /* bug审计P2: Esc 关弹窗/抽屉/电脑区（菜单+手机抽屉+comp+modal 一并收） */
@@ -3394,7 +3394,7 @@ function jcOpenModule(mod,v,mob){var m=window[mod];if(m&&m.open){m.open();return
  var n=0;var t=setInterval(function(){n++;var mm=window[mod];
   if(mm&&mm.open){clearInterval(t);if((mob?phView:view)===v)mm.open();return}
   if(n>50){clearInterval(t);if(wrap&&(mob?phView:view)===v)wrap.innerHTML='<div class="empty-state"><h3>连接应用没打开</h3><p>请点下面重试。</p><button class="btn-p" onclick="jcOpenModule(\''+mod+'\',\''+v+'\','+(mob?"true":"false")+')">重试</button></div>'}},200)}
-function show(v){view=v;toggleMenu(false);document.querySelectorAll(".view").forEach(x=>x.classList.toggle("on",x.id==="view-"+v));navHTML($("#nav"));navHTML($("#phNav"),true);if(v==="org")renderOrg();if(v==="models"){renderModels();if(window.mhSyncLive)mhSyncLive()}if(v==="space"&&window.renderSpacePage)renderSpacePage();if(v==="settings"&&window.renderSettings)renderSettings();if(v==="vault"&&window.JarvisVault)JarvisVault.open();if(v==="apps")jcOpenModule("JarvisApps","apps",false);if(v==="skills"&&window.JarvisSkills)JarvisSkills.openTab("skills");if(v==="tools"&&window.JarvisSkills)JarvisSkills.openTab("tools");if(v==="usage"&&window.JarvisUsage)JarvisUsage.open();if(v==="work"&&window.JarvisWork)JarvisWork.open();if(v==="space"&&window.renderSpacePage)renderSpacePage()}
+function show(v){view=v;jcClosePops();toggleMenu(false);document.querySelectorAll(".view").forEach(x=>x.classList.toggle("on",x.id==="view-"+v));navHTML($("#nav"));navHTML($("#phNav"),true);if(v==="org")renderOrg();if(v==="models"){renderModels();if(window.mhSyncLive)mhSyncLive()}if(v==="space"&&window.renderSpacePage)renderSpacePage();if(v==="settings"&&window.renderSettings)renderSettings();if(v==="vault"&&window.JarvisVault)JarvisVault.open();if(v==="apps")jcOpenModule("JarvisApps","apps",false);if(v==="skills"&&window.JarvisSkills)JarvisSkills.openTab("skills");if(v==="tools"&&window.JarvisSkills)JarvisSkills.openTab("tools");if(v==="usage"&&window.JarvisUsage)JarvisUsage.open();if(v==="work"&&window.JarvisWork)JarvisWork.open();if(v==="space"&&window.renderSpacePage)renderSpacePage()}
 /* D 线 Model Hub 连接面板并入 UI8（原型模拟档）：
    连接状态机对齐 D 线规格 not_connected→testing→connected/failed（+disabled），
    但原型绝不置 connected：形状校验通过只置 simulated_prototype 并明示未真实连接。
@@ -3424,11 +3424,11 @@ function mhPanelHTML(px){
  const sub=`<div class="card"><b style="font-size:var(--fs-17)">订阅连接</b>
   <div class="sub-grid">${[["ChatGPT",1],["Claude",1],["Gemini",1]].map(s=>`<button class="sub-btn" onclick="subConnect('${s[0]}',${s[1]})"><span class="jc-sub-ico">${s[0]}</span><small>官方授权 · 未接通先用 API Key</small></button>`).join("")}</div>
   <p class="sub" style="margin:10px 0 0">订阅 OAuth 本模块未接通，未接通前先用 API Key。</p>
-  <details class="adv-group"><summary>高级设置</summary><div class="grid2">
+  <details class="adv-group"><summary>订阅高级设置</summary><div class="grid2">
   <div><label>订阅归属空间</label>${(typeof ownPickHTML==="function")?ownPickHTML(px+"-oauthSpace",undefined,"订阅归属空间"):""}<div class="safenote">发起授权时选定，之后不能改；不选则所有空间都能用</div></div>
   <div><label>应用 ID（应用编号）</label><input id="${px}-oauthClient" autocomplete="off" placeholder="供应商官方发放的应用 ID"></div>
   <div><label>授权后返回地址（Redirect URI）</label><input id="${px}-oauthRedirect" placeholder="默认回本页"></div></div></details>
-  <div class="mh-actions"><button class="chip disc-btn" onclick="toggleCustomSub('${px}')">其他订阅（高级）</button></div>
+  <div class="mh-actions"><button class="chip disc-btn" onclick="toggleCustomSub('${px}')">其他订阅</button></div>
   <div id="${px}-customSub" style="display:none">
    <div class="grid2"><div><label>订阅名称</label><input id="${px}-csName" placeholder="例如：某供应商订阅"></div>
    <div><label>授权地址（Authorization URL）</label><input id="${px}-csAuth" placeholder="https://…/oauth/authorize"></div>
@@ -3446,10 +3446,10 @@ function mhPanelHTML(px){
   `;
  const form=`<div class="card"><b style="font-size:var(--fs-17)">API Key 连接</b>
   <div class="grid2"><div><label>供应商类型</label><select id="${px}-mhType">${PROVIDER_TYPES.map(t=>`<option value="${t[0]}">${t[1]}</option>`).join("")}</select></div>
-  <div><label>显示名称</label><input id="${px}-mhName" placeholder="例如：我的 OpenAI 账号"></div></div><details class="jc-adv"><summary>高级设置</summary><div class="grid2">
+  <div><label>显示名称</label><input id="${px}-mhName" placeholder="例如：我的 OpenAI 账号"></div></div><details class="jc-adv"><summary>接口高级设置</summary><div class="grid2">
   <div><label>接口地址（可选）</label><input id="${px}-mhBase" placeholder="https://api.example.com/v1"></div>
   <div><label>协议</label><select id="${px}-mhProto"><option>openai-compatible</option><option>anthropic</option><option>gemini</option><option>ollama</option></select></div></div></details><div class="grid2">
-  <div><label>API Key</label><input id="${px}-mhKey" type="password" autocomplete="off" placeholder="只判是否提供，立即清空"></div></div>
+  <div><label>API Key</label><input id="${px}-mhKey" type="password" autocomplete="off" placeholder="粘贴 API Key，保存后不回显"></div></div>
   <div class="mh-actions"><button class="chip disc-btn" onclick="discoverModels('${px}')">获取可用模型</button></div>
   <div id="${px}-mhDisc"></div>
   <div><label>模型编号（点选上方发现结果自动回填；供应商不支持发现时手动填写）</label><input id="${px}-mhModel" placeholder="例如：gpt-… / claude-…"></div>
@@ -3545,7 +3545,7 @@ function closeModal(){$("#scrim").classList.remove("on");draft=null;editing=null
 $("#scrim").addEventListener("click",e=>{if(e.target.id==="scrim")closeModal()});
 const PERSONALITY_TAGS=["沉稳","活泼","严谨","幽默","温柔","果断","好奇","耐心"];
 function todayStr(){const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")}
-function birthdayLabel(e){return e.birthday||"未设置"}
+function birthdayLabel(e){return e.birthday?jcFmtDateTime(e.birthday):"未设置"}
 function personalityLabel(e){return "接通模型后由它自己讲述"} /* 性格自述先隐藏：接真模型自述再开，不显示随机性格 */
 function chooseOwnPersonality(){const pool=[...PERSONALITY_TAGS];const picked=[];
  while(picked.length<3){const t=pool.splice(Math.floor(Math.random()*pool.length),1)[0];picked.push(t)}
@@ -5450,7 +5450,7 @@ function html(){
  if(live()){
   h+=st.locked?'<span class="chip">已锁定</span><button class="btn-p" data-vault-act="unlock">解锁保险库</button>'
               :'<span class="chip">已解锁'+(st.total==null?"":" · 共 "+st.total+" 条")+'</span><button class="chip" data-vault-act="lock">锁定</button>';
- }else{h+='<span class="chip">演示条目只存内存，刷新即消失</span>'}
+ }else{h+=''}
  h+='<button class="btn-p" data-vault-act="add">＋ 添加条目</button></div>';
  h+='<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px"><span>导入归属空间</span>'
   +((typeof ownPickHTML==="function")?ownPickHTML("vault-import-space",undefined,"导入归属空间"):"")
@@ -6516,8 +6516,8 @@ window.renderSpacePage=function(){
   var todo=(c.tasks||[]).filter(function(t){return !t.done}).length;
   var working=mem.filter(function(e){return typeof statusOf==="function"&&["working","thinking","planning","tool_running"].indexOf(statusOf(e))>=0}).length;
   var paused=mem.filter(function(e){return e.paused}).length;
-  var meta='<span>'+mem.length+' 位成员</span><span>主管：'+(chief?esc2(chief.name):"未设")+'</span><span>待办 '+todo+'</span>'
-   +'<span>'+(working?working+" 位工作中":paused?paused+" 位已暂停":"待命")+'</span>';
+  var meta='<span>'+mem.length+' 位成员</span><span>主管：'+(chief?esc2(chief.name):"未设")+'</span>'+(todo?'<span>待办 '+todo+'</span>':"")
+   +(working||paused?'<span>'+(working?working+" 位工作中":paused+" 位已暂停")+'</span>':"");
   var names=mem.length?mem.slice(0,8).map(function(e){return esc2(e.name)}).join("、")+(mem.length>8?" 等":""):"还没有成员，创建员工时选这个空间。";
   return '<div class="jc-space-card" role="button" tabindex="0" onclick="openCompany(\''+c.id+'\')"><h3>'+esc2(c.name)+'</h3><div class="jc-space-meta">'+meta+'</div>'
    +'<div class="jc-space-members">'+names+'</div>'
@@ -7056,9 +7056,9 @@ function apprTierSelectHTML(live){
 function body(go){
  var live=!!(window.JarvisAdapter&&JarvisAdapter.live);
  if(cur==="general")return '<div class="card"><div class="k">外观</div>'
-  +line("主题","当前为浅色",tag("浅色"))
+  +line("主题","浅色 · 深色外观未接通，暂不可切换",tag("浅色"))
   +line("语言","界面语言",'<select class="set-sel" onchange="localStorage.setItem(\'jarvis-lang\',this.value);toast(\'语言已保存\')"><option>简体中文</option><option disabled>English · 未接通</option></select>')
-  +line("日期格式","日期显示",'<select class="set-sel" onchange="localStorage.setItem(\'jarvis-datefmt\',this.value);toast(\'已保存\')">'+["2026-12-18","12/18/2026"].map(function(z){return '<option'+(localStorage.getItem("jarvis-datefmt")===z?" selected":"")+'>'+z+'</option>'}).join("")+'</select>')
+  +line("日期格式","通知、生日等日期按此显示",'<select class="set-sel" aria-label="日期格式" onchange="localStorage.setItem(\'jarvis-datefmt\',this.value);toast(\'日期格式已保存\');renderSettings()">'+[["iso","2026-12-19（年-月-日）"],["cn","2026年12月19日"],["us","12/19/2026（月/日/年）"]].map(function(z){return '<option value="'+z[0]+'"'+((window.jcDateFmt?jcDateFmt():"iso")===z[0]?" selected":"")+'>'+z[1]+'</option>'}).join("")+'</select>')
   +line("界面动画","减少界面动画",'<button class="set-btn" onclick="setMotion(this)">'+(document.body.classList.contains("reduce-motion")?"已开启":"已关闭")+'</button>')
   +'</div>'
   +'<div class="card"><div class="k">通知与输入</div>'
@@ -7073,10 +7073,10 @@ function body(go){
   +line("打开指点聊天时发起语音聊天","唤起并点选内容后自动开始语音输入",'<button class="set-btn" onclick="setPointPref(\'jarvis-point-voice\',this)">'+(localStorage.getItem("jarvis-point-voice")==="1"?"已开启":"已关闭")+'</button>')
   +line("试一试","立即打开指点聊天",'<button class="set-btn" onclick="pointChatOpen()">打开</button>')
   +'</div></details>'
-  +'<div class="card"><div class="k">系统</div>'
-  +(live?'<div class="jc-ops"></div>':line("关于","JARVIS 2.0 · 健康 / 备份 / 审计 / 设备连接后显示",tag("未连接")))
+  +'<details class="adv-fold"><summary>系统</summary><div class="card">'
+  +(live?'<div class="jc-ops"></div>':line("关于","JARVIS 2.0 · 演示状态：单文件预览未连接后端，健康 / 备份 / 审计 / 设备连接后显示真实状态",tag("演示")))
   +line("版本更新","检查新版本，只检查不自动安装",live?'<button class="set-btn" data-ops="check">检查更新</button>':tag("未连接"))
-  +'</div>'
+  +'</div></details>'
 
 
   +'<details class="adv-fold"><summary>高级</summary>'+`${p35CardHTML()}`
@@ -7088,17 +7088,17 @@ function body(go){
   +`${p35fCardHTML()}`
   +`${pluginStatusCardHTML()}`
   +`${pairCardHTML()}`+'</details>'
-  +'<div class="card"><div class="k">数据与隐私</div>'
+  +'<details class="adv-fold"><summary>数据与隐私</summary><div class="card">'
   +line("导出 Bot","导出员工名单，不含密钥",'<button class="set-btn" onclick="setExport()">导出</button>')
   +line("保险库","登录信息与密钥只进后端加密存储，不明文导出",'<button class="set-btn" onclick="setGo(\''+go+'\',\'vault\')">打开保险库</button>')
   +line("清除本机演示数据","清掉本机员工名单与偏好，后端数据不受影响",'<button class="set-btn" onclick="setClearLocal()">清除</button>')
-  +'</div>';
+  +'</div></details>';
  if(cur==="bot")return '<div class="set-card">'
   +line("时区","Bot 排期与提醒使用的时区",'<select class="set-sel" onchange="setTzSync(this.value)">'+["America/Tijuana","Asia/Shanghai","Asia/Hong_Kong","UTC"].map(function(z){return '<option'+((localStorage.getItem("jarvis-tz")||"America/Tijuana")===z?" selected":"")+'>'+z+'</option>'}).join("")+'</select>')
   +line("导入 Bot","从 JSON 文件导入员工",live?tag("未接通")+'<button class="set-btn" disabled>导入</button>':'<label class="set-btn">导入<input type="file" accept=".json" hidden onchange="setImport(this)"></label>')
   +line("默认模型","新 Bot 使用的模型",'<button class="set-btn" onclick="setGo(\''+go+'\',\'models\')">连接模型</button>')
   +line("记忆范围","每位 Bot 私有记忆，空间内隔离",tag("私有"))
-  +line("定时任务","Routines 与重复任务",'<button class="set-btn" onclick="openRoutinesPage()">打开定时任务</button>')
+  +line("定时任务","定时与重复任务",'<button class="set-btn" onclick="openRoutinesPage()">打开定时任务</button>')
   +'</div>'+((typeof reminderRoutineHTML==="function")?(function(){try{return reminderRoutineHTML()}catch(e){return '<div class="set-card"><p class="sub">提醒与例程暂时读不到，其他 Bot 设置可正常使用。</p></div>'}})():"")+'<div class="set-card">'
   +line("导出 Bot","导出员工名单，不含密钥",'<button class="set-btn" onclick="setExport()">导出</button>')
   +line("电脑","员工电脑执行画面",'<button class="set-btn" onclick="'+go+'(\'chat\')">打开对话</button>')
@@ -7122,7 +7122,7 @@ function body(go){
 function html(go){
  return '<div class="set-wrap"><nav class="set-nav">'+GROUPS.map(function(g){return '<button type="button" class="'+(cur===g[0]?"on":"")+'" onclick="setGroup(\''+g[0]+'\')">'+g[1]+'</button>'}).join("")+'</nav><div>'+body(go)+'</div></div>';
 }
-window.setGroup=function(g){cur=g;try{window.renderSettings()}catch(e){var w=document.getElementById(document.body.classList.contains('mobile')?'phSettingsWrap':'settingsWrap');if(w)w.innerHTML=html(document.body.classList.contains('mobile')?'phShow':'show');if(window.toast)toast('这一组打开时出错，已保留导航，可切换其他组')}};
+window.setGroup=function(g){cur=g;if(window.jcClosePops)jcClosePops();try{window.renderSettings()}catch(e){var w=document.getElementById(document.body.classList.contains('mobile')?'phSettingsWrap':'settingsWrap');if(w)w.innerHTML=html(document.body.classList.contains('mobile')?'phShow':'show');if(window.toast)toast('这一组打开时出错，已保留导航，可切换其他组')}};
 var opsSt={loaded:false,health:null,about:null,up:null,backup:null,list:null,audit:null,devices:null,err:"",confirm:"",pair:"",busy:""};
 function _zhErr(e){var _code=e&&e.code;if(_code==="ops_locked")return "操作台已锁定，先到设置里解锁操作台再接管或操作";if(_code==="not_owner")return "只有 Hughes（Owner）能用操作台和接管功能";return window.JarvisAdapter?JarvisAdapter.errorText(e):((e&&e.message)||"操作失败")}
 function opsEsc(x){return String(x==null?"":x).replace(/[<>&"]/g,function(c){return{"<":"&lt;",">":"&gt;",'&':"&amp;",'"':"&quot;"}[c]})}
@@ -7188,7 +7188,7 @@ document.addEventListener("click",function(ev){
    document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},500);
    toast("诊断包导出已开始")}).catch(fail);return}
 });
-window.opsHook=function(){opsRender();if(cur==="general"&&!opsSt.loaded)opsLoad()};
+window.opsHook=function(){opsRender();if(cur==="general"&&!opsSt.loaded)opsLoad()};document.addEventListener("toggle",function(e){if(e.target&&e.target.open&&e.target.querySelector&&e.target.querySelector(".jc-ops")){opsRender();if(!opsSt.loaded)opsLoad()}},true);
 if(window.JarvisClean&&JarvisClean.register)JarvisClean.register("ops",{load:opsLoad,render:opsRender});
 window.setGo=function(go,v){if(go==="phShow")phShow(v);else show(v)};
 window.setToggle=function(k,btn){var off=localStorage.getItem(k)==="0";localStorage.setItem(k,off?"1":"0");btn.textContent=off?"已开启":"已关闭"};
@@ -7198,7 +7198,9 @@ window.setImport=function(inp){var f=inp.files&&inp.files[0];if(!f)return;f.text
 window.renderSettings=function(){
  if(localStorage.getItem("jarvis-reduce-motion")==="1")document.body.classList.add("reduce-motion");
  var a=document.getElementById("settingsWrap"),b=document.getElementById("phSettingsWrap");
+ var _openFolds=[...document.querySelectorAll("#settingsWrap details[open]>summary,#phSettingsWrap details[open]>summary")].map(function(x){return x.textContent.trim()});
  var _m=document.body.classList.contains("mobile");var _o=_m?a:b;if(_o)_o.innerHTML="";var _t=_m?b:a;if(_t)_t.innerHTML=html(_m?"phShow":"show");
+ if(_t&&_openFolds.length)_t.querySelectorAll("details").forEach(function(d){var sm=d.querySelector(":scope>summary");if(sm&&_openFolds.includes(sm.textContent.trim()))d.open=true});
  if(cur==="usage"&&window.JarvisAdapter&&JarvisAdapter.live&&JarvisAdapter.usageSummary){
   JarvisAdapter.usageSummary(30,"").then(function(d){
    var rows=(d.by_model||[]).slice(0,6),mx=Math.max.apply(null,rows.map(function(r){return r.calls||0}).concat([1]));
@@ -7578,7 +7580,7 @@ function render(){
   return '<div class="jc-nitem'+(n.acked?"":" unread")+'" data-nid="'+esc2(n.id)+'">'
    +'<span class="kind">'+esc2(KIND[n.kind]||n.kind||"通知")+'</span><b>'+esc2(n.title||"")+'</b>'
    +(n.body?'<p>'+esc2(n.body)+'</p>':"")
-   +'<div class="tm">'+esc2(String(n.created_at||"").replace("T"," ").slice(0,16))+'</div>'
+   +'<div class="tm">'+esc2(window.jcFmtDateTime?jcFmtDateTime(n.created_at):String(n.created_at||""))+'</div>'
    +'<div class="acts">'+(n.acked?"":'<button data-nact="ack">已读</button>')
    +'<button data-nact="del">删除</button></div></div>'}).join("");
  h+=foot();
@@ -7994,7 +7996,7 @@ window.openEdit=function(id){
  modal.innerHTML='<div style="text-align:center;padding:6px 0 2px"><div class="jc-profile-av" style="width:92px;height:92px;margin:0 auto">'+avatarIMG(e)+'</div>'
   +'<h3 style="margin:10px 0 2px">'+esc2(e.name)+'</h3><p style="color:var(--ink2);margin:0">'+esc2(e.desc||e.role||"")+'</p></div>'
   +'<div class="set-card" style="margin-top:14px">'
-  +row("生日",e.birthday||"—")+row("性格",pers)+row("职责",e.desc||e.role||"—")+row("状态",status)
+  +row("生日",e.birthday?(window.jcFmtDateTime?jcFmtDateTime(e.birthday):e.birthday):"—")+row("性格",pers)+row("职责",e.desc||e.role||"—")+row("状态",status)
   +row("空间",space)+row("部门",e.dept||"未分部门")+row("汇报对象",typeof bossName==="function"?bossName(e):"Hughes")
   +row("模型",model)+row("用量","见设置 · 用量")
   +'</div>'
