@@ -41,7 +41,13 @@ WebRTC, Simple Icons, Lobe Icons, models.dev, OpenCode, Puppeteer,
 Hermes Agent, MiniMock, Lucide, noVNC, Vexa, Open Bot Avatar).
 None of those components, and no upstream code, is included in this
 package; the upstream NOTICE is reproduced in full as NOTICE.txt
-in this package.
+in this package. The NOTICE also records the Google Antigravity ACP
+integration adaptation statement (release/installation/profile
+adaptation); no Antigravity/ACP driver code is included here, and
+any future ACP-driver port must retain that statement. The upstream
+commercial license-validation code (server/license-*.ts) is not
+ported, not borrowed from, and never registered as a usable port;
+the enterprise/ carve-out above likewise stays excluded.
 
 ## Modification record
 

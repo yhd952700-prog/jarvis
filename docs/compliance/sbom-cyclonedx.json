@@ -761,6 +761,10 @@
           "value": "src/integrations/hermes/arg_coercion.py"
         },
         {
+          "name": "liuhao:jarvis-paths",
+          "value": "src/integrations/hermes/arg_coercion.py"
+        },
+        {
           "name": "liuhao:upstream-paths",
           "value": "tools/arg_coercion.py"
         },
@@ -820,6 +824,10 @@
           "value": "src/integrations/hermes/bounded_memory.py"
         },
         {
+          "name": "liuhao:jarvis-paths",
+          "value": "src/integrations/hermes/bounded_memory.py"
+        },
+        {
           "name": "liuhao:upstream-paths",
           "value": "tools/memory_tool.py; tools/memory_tool_store.py"
         },
@@ -830,6 +838,195 @@
         {
           "name": "liuhao:wiring-status",
           "value": "wired default-on: (1) account-memory advisory scan; (2) chat recall injection bounded rendering + kernel curated render for the bot Space; curated add/patch/remove are kernel-layer APIs for authorised runtime callers (no new user tool/UI writer yet) + curated-memory API/UI (batch2)"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/hermes/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/hermes/THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-hermes-provider-normalization@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "name": "hermes/provider_normalization",
+      "version": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "description": "Ported from Hermes Agent (NousResearch/hermes-agent) as src/model_gateway/provider_normalization.py; see src/integrations/hermes/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/NousResearch/hermes-agent/commit/f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-hermes-provider-normalization@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "NousResearch/hermes-agent"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/model_gateway/provider_normalization.py"
+        },
+        {
+          "name": "liuhao:jarvis-paths",
+          "value": "src/model_gateway/provider_normalization.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "agent/provider_registry.py"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "none (always on; provider-id normalization/resolution core)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "wired default-on for provider-id normalization/resolution in model_gateway + providers; Model Hub adapter-type normalization remains B-13 surface and is to consume this core at B-13 merge (not touched here to avoid collision)"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/hermes/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/hermes/THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-hermes-runtime-scope@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "name": "hermes/runtime_scope",
+      "version": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "description": "Ported from Hermes Agent (NousResearch/hermes-agent) as src/ai/runtime_scope.py; see src/integrations/hermes/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/NousResearch/hermes-agent/commit/f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-hermes-runtime-scope@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "NousResearch/hermes-agent"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/ai/runtime_scope.py"
+        },
+        {
+          "name": "liuhao:jarvis-paths",
+          "value": "src/ai/runtime_scope.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "hermes_scope.py"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "none (always on; runtime Space scope binding core)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "wired default-on: AgentRuntime.run_goal binds scope for the whole run (cross-Space run refused before execution); ResidentPump binds scope around item execution and refuses cross-Space items; Jarvis-O runtime facade re-exports AgentRuntime+runtime_scope"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/hermes/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/hermes/THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-hermes-runtime-self-protection@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "name": "hermes/runtime_self_protection",
+      "version": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "description": "Ported from Hermes Agent (NousResearch/hermes-agent) as src/ai/runtime_self_protection.py; see src/integrations/hermes/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/NousResearch/hermes-agent/commit/f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-hermes-runtime-self-protection@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "NousResearch/hermes-agent"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/ai/runtime_self_protection.py"
+        },
+        {
+          "name": "liuhao:jarvis-paths",
+          "value": "src/ai/runtime_self_protection.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "agent/runtime_self_protection.py"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "none (always on; approval floor)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "wired default-on as approval floor in resident pump item execution"
         },
         {
           "name": "liuhao:license-file",
@@ -876,6 +1073,10 @@
         },
         {
           "name": "liuhao:jarvis-path",
+          "value": "src/integrations/hermes/skill_draft.py"
+        },
+        {
+          "name": "liuhao:jarvis-paths",
           "value": "src/integrations/hermes/skill_draft.py"
         },
         {
@@ -935,6 +1136,10 @@
         },
         {
           "name": "liuhao:jarvis-path",
+          "value": "src/integrations/hermes/text_sanitize.py"
+        },
+        {
+          "name": "liuhao:jarvis-paths",
           "value": "src/integrations/hermes/text_sanitize.py"
         },
         {
@@ -1828,6 +2033,10 @@
           "value": "src/integrations/openclaw/balanced_json.py"
         },
         {
+          "name": "liuhao:jarvis-paths",
+          "value": "src/integrations/openclaw/balanced_json.py"
+        },
+        {
           "name": "liuhao:upstream-paths",
           "value": "packages/normalization-core/src/balanced-json.ts"
         },
@@ -1884,6 +2093,10 @@
         },
         {
           "name": "liuhao:jarvis-path",
+          "value": "src/integrations/openclaw/channel_envelope.py"
+        },
+        {
+          "name": "liuhao:jarvis-paths",
           "value": "src/integrations/openclaw/channel_envelope.py"
         },
         {
@@ -1946,6 +2159,10 @@
           "value": "src/integrations/openclaw/utf16_slice.py"
         },
         {
+          "name": "liuhao:jarvis-paths",
+          "value": "src/integrations/openclaw/utf16_slice.py"
+        },
+        {
           "name": "liuhao:upstream-paths",
           "value": "packages/normalization-core/src/utf16-slice.ts"
         },
@@ -2002,6 +2219,10 @@
         },
         {
           "name": "liuhao:jarvis-path",
+          "value": "src/integrations/openmausbot/activity.py"
+        },
+        {
+          "name": "liuhao:jarvis-paths",
           "value": "src/integrations/openmausbot/activity.py"
         },
         {
@@ -2068,6 +2289,10 @@
           "value": "src/integrations/openmausbot/adaptive_poll.py"
         },
         {
+          "name": "liuhao:jarvis-paths",
+          "value": "src/integrations/openmausbot/adaptive_poll.py"
+        },
+        {
           "name": "liuhao:upstream-paths",
           "value": "src/lib/adaptive-poll.ts"
         },
@@ -2128,6 +2353,10 @@
         },
         {
           "name": "liuhao:jarvis-path",
+          "value": "src/integrations/openmausbot/admin_scope.py"
+        },
+        {
+          "name": "liuhao:jarvis-paths",
           "value": "src/integrations/openmausbot/admin_scope.py"
         },
         {
@@ -2194,6 +2423,10 @@
           "value": "src/integrations/openmausbot/creation_draft.py"
         },
         {
+          "name": "liuhao:jarvis-paths",
+          "value": "src/integrations/openmausbot/creation_draft.py"
+        },
+        {
           "name": "liuhao:upstream-paths",
           "value": "src/lib/bot-creation-draft.ts"
         },
@@ -2204,6 +2437,73 @@
         {
           "name": "liuhao:wiring-status",
           "value": "wired: workbench Bot creation draft/patch/confirm/discard endpoints (flag default on)"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/openmausbot/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/openmausbot/THIRD_PARTY_NOTICES.md"
+        },
+        {
+          "name": "liuhao:notice-file",
+          "value": "src/integrations/openmausbot/NOTICE.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-openmausbot-event-stream@a6a2b8b",
+      "name": "openmausbot/event_stream",
+      "version": "a6a2b8b",
+      "description": "Ported from OpenMausBot (milind-soni/OpenMausBot) as src/kernels/event/__init__.py; see src/integrations/openmausbot/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/milind-soni/OpenMausBot"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/milind-soni/OpenMausBot/commit/a6a2b8b"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-openmausbot-event-stream@a6a2b8b",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "milind-soni/OpenMausBot"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "a6a2b8b"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/kernels/event/__init__.py"
+        },
+        {
+          "name": "liuhao:jarvis-paths",
+          "value": "src/kernels/event/__init__.py; src/gateway/events.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "server/host/event-stream-cursor.ts; server/sse-fanout.ts; server/harness/bus.ts; server/routes/event-feed.ts"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "none (default on, single Event Bus authority)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "wired: /v1/events/stream SSE + frontend eventStream consumer (default on)"
         },
         {
           "name": "liuhao:license-file",
@@ -2512,6 +2812,10 @@
           "value": "src/integrations/paperclip/account_handle.py"
         },
         {
+          "name": "liuhao:jarvis-paths",
+          "value": "src/integrations/paperclip/account_handle.py"
+        },
+        {
           "name": "liuhao:upstream-paths",
           "value": "packages/shared/src/account-handle.ts"
         },
@@ -2568,6 +2872,10 @@
         },
         {
           "name": "liuhao:jarvis-path",
+          "value": "src/integrations/paperclip/budget_policy.py"
+        },
+        {
+          "name": "liuhao:jarvis-paths",
           "value": "src/integrations/paperclip/budget_policy.py"
         },
         {
@@ -3365,6 +3673,10 @@
           "value": "src/integrations/rakazo/computer_status.py"
         },
         {
+          "name": "liuhao:jarvis-paths",
+          "value": "src/integrations/rakazo/computer_status.py"
+        },
+        {
           "name": "liuhao:upstream-paths",
           "value": "apps/api/src/computers/computer-status.ts"
         },
@@ -3425,6 +3737,10 @@
         },
         {
           "name": "liuhao:jarvis-path",
+          "value": "src/integrations/rakazo/email_typo.py"
+        },
+        {
+          "name": "liuhao:jarvis-paths",
           "value": "src/integrations/rakazo/email_typo.py"
         },
         {
@@ -3491,6 +3807,10 @@
           "value": "src/integrations/rakazo/layout_ratios.py"
         },
         {
+          "name": "liuhao:jarvis-paths",
+          "value": "src/integrations/rakazo/layout_ratios.py"
+        },
+        {
           "name": "liuhao:upstream-paths",
           "value": "apps/web/src/pages/Shell.tsx; shell/chat/chat-column.tsx; pages/shell/resizable-side-panel.tsx"
         },
@@ -3554,6 +3874,10 @@
           "value": "src/integrations/rakazo/message_pages.py"
         },
         {
+          "name": "liuhao:jarvis-paths",
+          "value": "src/integrations/rakazo/message_pages.py"
+        },
+        {
           "name": "liuhao:upstream-paths",
           "value": "apps/api/src/threads/thread-message-pages.ts"
         },
@@ -3614,6 +3938,10 @@
         },
         {
           "name": "liuhao:jarvis-path",
+          "value": "src/integrations/rakazo/organization_domains.py"
+        },
+        {
+          "name": "liuhao:jarvis-paths",
           "value": "src/integrations/rakazo/organization_domains.py"
         },
         {

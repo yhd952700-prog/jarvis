@@ -76,7 +76,12 @@
     {
       "dependencies_introduced": [],
       "feature_flag": "none (default on, single Event Bus authority)",
-      "jarvis_path": "src/kernels/event/__init__.py + src/gateway/events.py (/v1/events/stream)",
+      "jarvis_path": "src/kernels/event/__init__.py",
+      "jarvis_paths": [
+        "src/kernels/event/__init__.py",
+        "src/gateway/events.py"
+      ],
+      "component_name": "event_stream",
       "license": "Apache-2.0",
       "license_file": "src/integrations/openmausbot/LICENSE.txt (verbatim upstream LICENSE)",
       "modifications": "Backend-five shard B 2026-12-19: stream cursor/heartbeat/backpressure/replay semantics ported TS->Python into the single JARVIS Event Bus; JARVIS layer adds company/space/agent/task attribution, space-bound fail-closed subscriptions, approval-authority delivery. Deleted duplicate workflow/event_bus.py and orphan distribution/msg_bus.py+bus_backends.py. enterprise/ never read/copied.",

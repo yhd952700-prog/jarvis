@@ -15,7 +15,6 @@ from dataclasses import dataclass, field
 from enum import Enum
 from abc import ABC, abstractmethod
 
-from .memory_system import MemoryService, Memory, MemoryType  # noqa: F401  (re-export)
 
 #: mem0（及其传递依赖 openai / qdrant_client）**按需**导入，绝不在模块导入期拉起。
 #: 实测：冷进程 ``import src.knowledge.memory`` 曾因这条链花 8.4 秒，而所有
@@ -73,10 +72,9 @@ except ImportError:
         return _decorator
 
 
-# --- Memory System refactor (DB-backed MemoryService) ---
-# Completed 2026-09-15. Kept separate from the Mem0-compatible MemoryManager
-# API above so existing callers (src/ai/*) and tests/test_knowledge_memory.py
-# keep working. Re-exported at the top of this module for convenience.
+# 旧 DB-backed MemoryService（memory_system/db/contracts）已于
+# 2026-12-19 退役删除：无生产写入方、仅 re-export 与测试引用；
+# agent 运行记忆唯一权威为 kernels/memory（B-11）。
 
 
 class MemoryTier(Enum):

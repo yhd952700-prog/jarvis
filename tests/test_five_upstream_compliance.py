@@ -4,7 +4,7 @@
 ``THIRD_PARTY_NOTICES.md`` / ``LICENSE.txt``（rakazo/openmausbot 另有
 ``NOTICE.txt``）。根清单两处必须命中五家，且重生不丢：
 
-* ``docs/compliance/sbom-cyclonedx.json`` 含 18 个移植模块组件，
+* ``docs/compliance/sbom-cyclonedx.json`` 含 20 个移植模块组件，
   由 ``scripts/generate_sbom.py`` 读取五家登记确定性追加；
   ``verify`` 对缺失/漂移 fatal。
 * ``packaging/third-party-notices.template.txt``（生成源）与
@@ -20,7 +20,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 FAMILIES = ("hermes", "paperclip", "openclaw", "rakazo", "openmausbot")
-EXPECTED_MODULES = 18  # +rakazo message_pages/computer_status, openmausbot activity (core fusion batch2 2026-12-19)
+EXPECTED_MODULES = 22  # 20 + hermes runtime_scope + runtime_self_protection (backend-five2 shard A, merged in batch2 merge)
 
 
 def _family_sbom(family: str) -> dict:
@@ -87,7 +87,8 @@ def test_root_sbom_contains_five_upstream_components():
         registration = _family_sbom(family)
         commit = registration["upstream"]["commit"]
         for module in registration["modules"]:
-            stem = Path(module["jarvis_path"]).stem
+            stem = module.get("component_name") or Path(
+                module["jarvis_path"]).stem
             component = by_name[f"{family}/{stem}"]
             seen += 1
             assert component["version"] == commit
@@ -158,7 +159,7 @@ def test_notices_template_and_snapshot_cover_five():
 
 
 def test_module_registration_fields_complete():
-    """审计：18 模块 license/notice/port_type 登记齐全且与实盘一致。
+    """审计：20 模块 license/notice/port_type 登记齐全且与实盘一致。
 
     license_file 必填且指向本家 LICENSE.txt；notice_file 显式登记：
     本家有 NOTICE.txt（Apache 两家）则指向它，无（MIT 三家）则为
@@ -194,6 +195,22 @@ def test_wired_into_matches_actual_importers():
     indirect_ok = {"src/gateway/company_space_api.py"}
     for family in FAMILIES:
         for module in _family_sbom(family)["modules"]:
+            if not module["jarvis_path"].startswith(
+                    f"src/integrations/{family}/"):
+                # Port living outside the family package (backend-five
+                # batch1): wired_into targets must really reference the
+                # ported module (dotted path or stem), not merely exist.
+                dotted = module["jarvis_path"][len("src/"):-len(".py")] \
+                    .replace("/", ".").removesuffix(".__init__")
+                stem = Path(module["jarvis_path"]).stem
+                assert module["wired_into"], module
+                for target in module["wired_into"]:
+                    if target.endswith(".html"):
+                        continue
+                    text = src_texts[target]
+                    assert dotted in text or stem in text, (
+                        module["jarvis_path"], target)
+                continue
             stem = Path(module["jarvis_path"]).stem
             needle = f"integrations.{family}.{stem}"
             importers = {
@@ -219,3 +236,90 @@ def test_openclaw_package_docstring_current():
     assert "balanced_json is wired" in text
     assert "utf16_slice is wired into channel outbound truncation" in text
     assert "channel_envelope into inbound dedupe" in text
+
+
+def test_registration_contract_and_forbidden_paths():
+    """登记口径（二批 C 定版）：jarvis_path 单一真实 .py 文件，多文件
+    件 jarvis_paths 全集在盘，__init__ 件必有 component_name，组件名
+    全局唯一；enterprise/ 与 license-* 永不登记为可用移植。"""
+    names = set()
+    for family in FAMILIES:
+        for module in _family_sbom(family)["modules"]:
+            jarvis_path = module["jarvis_path"]
+            assert " " not in jarvis_path and jarvis_path.endswith(".py"), module
+            assert (ROOT / jarvis_path).is_file(), module
+            for extra in module.get("jarvis_paths") or []:
+                assert (ROOT / extra).is_file(), (module, extra)
+            if Path(jarvis_path).stem == "__init__":
+                assert module.get("component_name"), module
+            name = f"{family}/" + (
+                module.get("component_name") or Path(jarvis_path).stem)
+            assert name not in names, name
+            names.add(name)
+            for upstream_path in module.get("upstream_paths") or []:
+                posix = upstream_path.replace("\\", "/")
+                assert not posix.startswith("enterprise/"), module
+                assert "/enterprise/" not in posix, module
+                assert not Path(posix).name.startswith("license-"), module
+    assert len(names) == EXPECTED_MODULES
+
+
+def test_license_chains_retained():
+    """逐件许可证链：Rakazo NOTICE 的 OpenMausBot/hermes-official-
+    plugins 适配链、OpenMausBot Antigravity 声明与 MIT->Apache 改授、
+    Paperclip/Hermes 子许可不假定全仓。"""
+    rakazo_notice = (ROOT / "src/integrations/rakazo/NOTICE.txt").read_text(
+        encoding="utf-8")
+    rakazo_notices = (
+        ROOT / "src/integrations/rakazo/THIRD_PARTY_NOTICES.md").read_text(
+        encoding="utf-8")
+    for text in (rakazo_notice, rakazo_notices):
+        assert "OpenMausBot" in text and "grok-import" in text
+        assert "hermes-official-plugins" in text
+    maus_notice = (
+        ROOT / "src/integrations/openmausbot/NOTICE.txt").read_text(
+        encoding="utf-8")
+    maus_notices = (
+        ROOT / "src/integrations/openmausbot/THIRD_PARTY_NOTICES.md"
+    ).read_text(encoding="utf-8")
+    assert "Antigravity" in maus_notice
+    assert "relicensed from the MIT" in maus_notice
+    assert "Antigravity" in maus_notices
+    assert "license-*.ts" in maus_notices
+    assert "enterprise/" in maus_notices
+    for family in ("paperclip", "hermes"):
+        notices = (ROOT / "src" / "integrations" / family
+                   / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+        assert "not assumed repo-wide" in notices, family
+
+
+def test_five_upstream_master_list_in_sync():
+    """根级总清单 FIVE-UPSTREAM-COMPLIANCE.md 与五家源包逐字同步，
+    源包一改未重生成即红（防 12-17 遗留式漂移再发）。"""
+    spec = importlib.util.spec_from_file_location(
+        "build_five_upstream_compliance",
+        ROOT / "scripts" / "build_five_upstream_compliance.py")
+    builder = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(builder)
+    committed = (ROOT / "docs" / "compliance"
+                 / "FIVE-UPSTREAM-COMPLIANCE.md").read_text(encoding="utf-8")
+    assert builder.build() == committed
+
+
+def test_notices_section7_identical_and_covers_every_module():
+    """notices 模板（生成源）与随仓快照第 7 节逐字一致，且 20 件
+    逐件在节内有条目（新移植只进一处即红）。"""
+    template = (ROOT / "packaging" / "third-party-notices.template.txt") \
+        .read_text(encoding="utf-8")
+    snapshot = (ROOT / "docs" / "compliance" / "THIRD-PARTY-NOTICES.txt") \
+        .read_text(encoding="utf-8")
+    tpl7 = template[template.index("## 7. 上游移植模块"):]
+    snap7 = snapshot[snapshot.index("## 7. 上游移植模块"):]
+    assert tpl7 == snap7
+    assert f"含 {EXPECTED_MODULES} 个移植模块" in tpl7
+    for family in FAMILIES:
+        for module in _family_sbom(family)["modules"]:
+            marker = module["jarvis_path"]
+            if Path(marker).stem == "__init__":
+                marker = str(Path(marker).parent)
+            assert Path(marker).name in tpl7, (family, module)

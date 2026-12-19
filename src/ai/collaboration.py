@@ -209,7 +209,7 @@ class MessageBus:
 
         Unlike ``poll`` (which drains the whole mailbox), this lets a
         consuming loop process one message per step without dropping any
-        backlog — the behaviour ``RuntimeLoop`` relies on.
+        backlog — the behaviour a consuming runtime loop relies on.
         """
         box = self._mailboxes.get(agent_id)
         if not box:

@@ -26,6 +26,11 @@ import re
 from typing import Any, Callable, Dict, List, Optional
 from urllib.parse import urlparse
 
+from src.model_gateway.provider_normalization import (
+    UnknownProviderError,
+    normalize_provider_id,
+)
+
 from .oauth import HttpResponse, Transport, TransportError, TransportTimeout, default_transport
 
 __all__ = [
@@ -302,7 +307,13 @@ def discover_models(
             "error": _error("invalid_config", "缺少 Base URL。"),
         }
 
-    is_local = (provider_type or proto).strip().lower() in LOCAL_PROVIDER_TYPES
+    # 本地类型判定经唯一归一核心（LM-Studio -> lm_studio）；未知
+    # provider/protocol 一律非本地，私网 SSRF 门 fail-closed。
+    try:
+        is_local = normalize_provider_id(
+            provider_type or proto) in LOCAL_PROVIDER_TYPES
+    except UnknownProviderError:
+        is_local = False
     is_loopback = _is_loopback_literal_host(base_url)
     # 私网字面量（非 loopback）：非本地类型发请求前即拒（确定性，
     # 不依赖 DNS）。loopback 字面量为显式本机端点，放行。

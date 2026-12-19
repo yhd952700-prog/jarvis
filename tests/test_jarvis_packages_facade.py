@@ -46,7 +46,7 @@ EXPECTED = {
     "policy": ("src.kernels.policy", "PolicyEngine"),
     "realtime": ("src.ai.collaboration", "MessageBus"),
     "resource": ("src.kernels.resource", "ResourceQuotaManager"),
-    "runtime": ("src.ai.runtime_loop", "RuntimeLoop"),
+    "runtime": ("src.ai.agent_runtime", "AgentRuntime"),
     "sandbox": ("src.ai.ada", "ComputeEngine"),
     "security": ("src.kernels.security", "SecurityEngine"),
     "task": ("src.ai.employee", "Task"),

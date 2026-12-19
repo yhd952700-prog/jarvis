@@ -12,6 +12,14 @@ upstream code copied verbatim, no upstream code executed) from:
 - Trademark: the Hermes name is used only for source attribution, not
   as a Jarvis brand. No Nous Research OAuth client credentials are used
   (see the fork notice in the upstream LICENSE).
+- Sub-licenses (not assumed repo-wide): the root MIT license above
+  covers only the paths registered in SBOM-hermes.json. Upstream
+  carries separate licenses elsewhere (desktop fonts under OFL --
+  JetBrainsMono/MonaSans/NotoSansThai/Oswald OFL.txt,
+  apps/desktop/src/plugins/hermes-bots/LICENSE, and per-item LICENSE
+  files across optional-skills/); none of that content is included
+  here, and skill/font content must be license-checked per item
+  before any future port -- root MIT does not make it usable.
 
 ## MIT License
 
@@ -147,3 +155,11 @@ reuse Nous Research's registered client credentials.
   credential-ref redaction, and explicit pricing (unpriced never 0).
   Always on, no feature flag, no new dependencies. Registered in
   SBOM-hermes.json.
+
+- src/ai/runtime_scope.py + src/ai/runtime_self_protection.py
+  (backend-five batch2 shard A, 2026-12-19): runtime scope core
+  adapted from upstream hermes_scope.py (tenant -> JARVIS Space,
+  profile-home/secret/terminal state dropped) and approval-floor
+  self-protection adapted from agent/runtime_self_protection.py
+  (hosted-sandbox hook removed), same pinned commit. Always on, no
+  feature flag, no new dependencies. Registered in SBOM-hermes.json.

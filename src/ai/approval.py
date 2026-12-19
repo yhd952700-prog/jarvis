@@ -62,6 +62,9 @@ class ApprovalRequest:
     decided_at: Optional[datetime] = None
     decided_by: Optional[str] = None
     reason: Optional[str] = None
+    # B-06 Space 归属：写入时服务端解析（显式或 requester 的 bot
+    # 绑定）；None=global_legacy/未绑定，Space 作用域读默认不可见。
+    space_id: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -75,6 +78,7 @@ class ApprovalRequest:
             "decided_at": self.decided_at.isoformat() if self.decided_at else None,
             "decided_by": self.decided_by,
             "reason": self.reason,
+            "space_id": self.space_id,
         }
 
 
@@ -102,9 +106,45 @@ CREATE TABLE IF NOT EXISTS ai_gate_approvals (
     created_at  TEXT NOT NULL DEFAULT '',
     decided_at  TEXT,
     decided_by  TEXT,
-    reason      TEXT
+    reason      TEXT,
+    space_id    TEXT
 );
 """
+
+
+def approval_space_visible(
+    space_id: Optional[str], principals: Any,
+    roles: Optional[Any] = None,
+) -> bool:
+    """Space 判定面唯一实现（B-06）：带 space_id 的单，principals
+    任一须在该 Space 有 membership（memberships 唯一可见性权威，
+    roles 给定时角色须命中，如决定面 owner/admin）；无公司库/
+    非成员/异常一律 False（fail-closed）。space_id 为空
+    （global_legacy/未绑定）返回 True——其可见性由调用方既有账号
+    口径决定，本函数不放宽也不收窄 legacy。"""
+    space_id = str(space_id or "").strip()
+    if not space_id:
+        return True
+    principals = [str(x) for x in (principals or []) if str(x or "")]
+    if not principals:
+        return False
+    try:
+        from src.company_space import company_space_store_if_exists
+
+        store = company_space_store_if_exists()
+        if store is None:
+            return False
+        for principal in principals:
+            membership = store.get_membership(space_id, principal)
+            if membership is None:
+                continue
+            if not roles or membership.get("role") in roles:
+                return True
+        return False
+    except Exception:  # noqa: BLE001 - 判定不可用 fail-closed
+        logger.warning("approval space visibility check failed", exc_info=True)
+        return False
+
 
 
 def _default_persist_path() -> str:
@@ -146,6 +186,16 @@ class ApprovalWorkflow:
         path.parent.mkdir(parents=True, exist_ok=True)
         conn = sqlite3.connect(str(path), timeout=10.0)
         conn.execute(_PERSIST_SCHEMA)
+        # B-06 迁移只加列：老库补 space_id，旧行 NULL=global_legacy
+        # （默认不可见于 Space 作用域、不删行、不回填猜测归属）。
+        columns = [r[1] for r in conn.execute(
+            "PRAGMA table_info(ai_gate_approvals)")]
+        if "space_id" not in columns:
+            conn.execute(
+                "ALTER TABLE ai_gate_approvals ADD COLUMN space_id TEXT")
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_ai_gate_space"
+            " ON ai_gate_approvals(space_id, status)")
         return conn
 
     def _load_persisted(self) -> None:
@@ -153,8 +203,8 @@ class ApprovalWorkflow:
             with self._persist_lock, self._persist_conn() as conn:
                 rows = conn.execute(
                     "SELECT approval_id, subject, action, requester, risk_level,"
-                    " status, created_at, decided_at, decided_by, reason"
-                    " FROM ai_gate_approvals"
+                    " status, created_at, decided_at, decided_by, reason,"
+                    " space_id FROM ai_gate_approvals"
                 ).fetchall()
         except Exception:  # noqa: BLE001 - 台账读不出按空集启动，不假装有单
             logger.warning("approval ledger load failed", exc_info=True)
@@ -170,6 +220,7 @@ class ApprovalWorkflow:
                 created_at=datetime.fromisoformat(row[6]) if row[6] else datetime.now(timezone.utc),
                 decided_at=datetime.fromisoformat(row[7]) if row[7] else None,
                 decided_by=row[8], reason=row[9],
+                space_id=row[10] or None,
             )
             self._requests[req.id] = req
 
@@ -178,11 +229,14 @@ class ApprovalWorkflow:
             return
         with self._persist_lock, self._persist_conn() as conn:
             conn.execute(
-                "INSERT INTO ai_gate_approvals VALUES (?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO ai_gate_approvals"
+                " (approval_id, subject, action, requester, risk_level,"
+                " status, created_at, decided_at, decided_by, reason,"
+                " space_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                 (req.id, req.subject, req.action, req.requester, req.risk_level,
                  req.status.value, req.created_at.isoformat(),
                  req.decided_at.isoformat() if req.decided_at else None,
-                 req.decided_by, req.reason),
+                 req.decided_by, req.reason, req.space_id),
             )
             conn.commit()
 
@@ -206,9 +260,18 @@ class ApprovalWorkflow:
                 )
             conn.commit()
 
-    def get_request(self, request_id: str) -> Optional[ApprovalRequest]:
-        """按 id 取一条审批（含已决）；不存在返回 None（诚实口径）。"""
-        return self._requests.get(request_id)
+    @staticmethod
+    def _in_scope(req: ApprovalRequest, space_id: Optional[str]) -> bool:
+        # space_id=None 为内部无作用域读；给定作用域时须全等，
+        # global_legacy（None）永不匹配任何 Space（默认不可见）。
+        return space_id is None or req.space_id == space_id
+
+    def get_request(
+        self, request_id: str, space_id: Optional[str] = None
+    ) -> Optional[ApprovalRequest]:
+        """按 id 取一条审批（含已决）；不存在/跨 Space 返回 None。"""
+        req = self._requests.get(request_id)
+        return req if req is not None and self._in_scope(req, space_id) else None
 
     @observe("approval.submit")
     def submit(
@@ -217,14 +280,29 @@ class ApprovalWorkflow:
         action: str,
         requester: str,
         risk_level: str = "LOW",
+        space_id: Optional[str] = None,
     ) -> ApprovalRequest:
-        """提交一条审批请求，进入 PENDING。"""
+        """提交一条审批请求，进入 PENDING。
+
+        Space 归属写入时定版：显式 space_id 优先，否则服务端按
+        requester 的 bot 绑定解析（resolve_bot_space，绑定为唯一
+        权威）；解析不到为 None（global_legacy 口径），不猜测。
+        """
+        resolved_space = str(space_id or "").strip() or None
+        if resolved_space is None:
+            try:
+                from src.company_space import resolve_bot_space
+
+                resolved_space = resolve_bot_space(requester)
+            except Exception:  # noqa: BLE001 - 解析失败按未绑定，不假装
+                resolved_space = None
         req = ApprovalRequest(
             id=f"apr_{uuid.uuid4().hex[:12]}",
             subject=subject,
             action=action,
             requester=requester,
             risk_level=risk_level,
+            space_id=resolved_space,
         )
         # F1 fail-closed：先落盘、后入内存。落盘失败抛 503 语义错误，
         # 单不成立（不入内存、不推送），重启与账面一致，不留无痕单。
@@ -251,12 +329,18 @@ class ApprovalWorkflow:
         return req
 
     @observe("approval.approve")
-    def approve(self, request_id: str, approver: str, reason: str = "") -> Optional[ApprovalRequest]:
-        return self._decide(request_id, approver, ApprovalStatus.APPROVED, reason, "allow")
+    def approve(
+        self, request_id: str, approver: str, reason: str = "",
+        space_id: Optional[str] = None,
+    ) -> Optional[ApprovalRequest]:
+        return self._decide(request_id, approver, ApprovalStatus.APPROVED, reason, "allow", space_id)
 
     @observe("approval.reject")
-    def reject(self, request_id: str, approver: str, reason: str = "") -> Optional[ApprovalRequest]:
-        return self._decide(request_id, approver, ApprovalStatus.REJECTED, reason, "deny")
+    def reject(
+        self, request_id: str, approver: str, reason: str = "",
+        space_id: Optional[str] = None,
+    ) -> Optional[ApprovalRequest]:
+        return self._decide(request_id, approver, ApprovalStatus.REJECTED, reason, "deny", space_id)
 
     def _decide(
         self,
@@ -265,11 +349,13 @@ class ApprovalWorkflow:
         status: ApprovalStatus,
         reason: str,
         outcome: str,
+        space_id: Optional[str] = None,
     ) -> Optional[ApprovalRequest]:
         # 全程串行：查 pending→审计→落盘→推进内存不可交错，
         # 并发双 decide 恰一成功、审计不双写。
         with self._state_lock:
-            return self._decide_locked(request_id, approver, status, reason, outcome)
+            return self._decide_locked(
+                request_id, approver, status, reason, outcome, space_id)
 
     def _decide_locked(
         self,
@@ -278,10 +364,11 @@ class ApprovalWorkflow:
         status: ApprovalStatus,
         reason: str,
         outcome: str,
+        space_id: Optional[str] = None,
     ) -> Optional[ApprovalRequest]:
         req = self._requests.get(request_id)
-        if req is None:
-            return None  # 未知请求：诚实返回 None
+        if req is None or not self._in_scope(req, space_id):
+            return None  # 未知/跨 Space：诚实返回 None，决定零生效
         if req.status != ApprovalStatus.PENDING:
             return None  # 已决策：拒绝重复审批
 
@@ -303,6 +390,7 @@ class ApprovalWorkflow:
                 outcome=outcome,
                 details={
                     "approval_id": request_id,
+                    "space_id": req.space_id,
                     "subject": req.subject,
                     "action": req.action,
                     "reason": reason,
@@ -379,9 +467,16 @@ class ApprovalWorkflow:
             req.reason = None
             return True
 
-    def status(self, request_id: str) -> Optional[str]:
-        req = self._requests.get(request_id)
+    def status(
+        self, request_id: str, space_id: Optional[str] = None
+    ) -> Optional[str]:
+        req = self.get_request(request_id, space_id=space_id)
         return req.status.value if req else None
 
-    def pending(self) -> List[ApprovalRequest]:
-        return [r for r in self._requests.values() if r.status == ApprovalStatus.PENDING]
+    def pending(
+        self, space_id: Optional[str] = None
+    ) -> List[ApprovalRequest]:
+        return [
+            r for r in self._requests.values()
+            if r.status == ApprovalStatus.PENDING and self._in_scope(r, space_id)
+        ]

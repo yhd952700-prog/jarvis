@@ -75,17 +75,6 @@ KNOWLEDGE_STORES: Tuple[Dict[str, Any], ...] = (
         "retrieval": "user_id + space_id 后过滤",
     },
     {
-        "id": "memory_system_legacy",
-        "entity": "旧 Memory System（memories 表）",
-        "role": "legacy_readonly",
-        "storage": "SQLAlchemy memories 表（user_id only，无 Space）",
-        "code": "src/knowledge/{memory_system,db,contracts}.py",
-        "write_owner": "无生产写入方（仅 memory.py re-export 与测试）；新写入禁止",
-        "owner_field": "user_id",
-        "space_field": None,
-        "retrieval": "Legacy Adapter：只读兼容，归属不明按 global_legacy 对待",
-    },
-    {
         # B-11 定版（2026-12-19，工程内定）：kernel 是 agent 运行
         # 记忆（episodic/learning/turn/experience）的唯一权威，
         # 不是用户长期记忆权威（那是 account_memory）也不是企业

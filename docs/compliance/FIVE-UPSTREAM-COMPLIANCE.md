@@ -11,7 +11,7 @@
 ## Hermes Agent (NousResearch/hermes-agent)
 移植包：`src/integrations/hermes/`
 
-#### `src/integrations/hermes/THIRD_PARTY_NOTICES.md` (md5 `06ae85fec907af93e9e84c2bebdac693`, 7374 bytes, verbatim)
+#### `src/integrations/hermes/THIRD_PARTY_NOTICES.md` (md5 `ac85ef31b317ffba4b1d492a8be6b87a`, 8768 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Hermes Agent ports (F line)
@@ -28,6 +28,14 @@ upstream code copied verbatim, no upstream code executed) from:
 - Trademark: the Hermes name is used only for source attribution, not
   as a Jarvis brand. No Nous Research OAuth client credentials are used
   (see the fork notice in the upstream LICENSE).
+- Sub-licenses (not assumed repo-wide): the root MIT license above
+  covers only the paths registered in SBOM-hermes.json. Upstream
+  carries separate licenses elsewhere (desktop fonts under OFL --
+  JetBrainsMono/MonaSans/NotoSansThai/Oswald OFL.txt,
+  apps/desktop/src/plugins/hermes-bots/LICENSE, and per-item LICENSE
+  files across optional-skills/); none of that content is included
+  here, and skill/font content must be license-checked per item
+  before any future port -- root MIT does not make it usable.
 
 ## MIT License
 
@@ -155,9 +163,25 @@ reuse Nous Research's registered client credentials.
   in chat dispatch and idempotently in the tool registry.
 - License/NOTICE unchanged (MIT, Copyright (c) 2025 Nous Research);
   no new dependencies, no upstream code copied verbatim or executed.
+
+- src/model_gateway/provider_normalization.py (backend-five shard C,
+  2026-12-19): scoped-registry mechanics adapted from upstream
+  agent/provider_registry.py at the pinned commit; scope re-bound to
+  JARVIS Space isolation, plus JARVIS canonical provider-id table,
+  credential-ref redaction, and explicit pricing (unpriced never 0).
+  Always on, no feature flag, no new dependencies. Registered in
+  SBOM-hermes.json.
+
+- src/ai/runtime_scope.py + src/ai/runtime_self_protection.py
+  (backend-five batch2 shard A, 2026-12-19): runtime scope core
+  adapted from upstream hermes_scope.py (tenant -> JARVIS Space,
+  profile-home/secret/terminal state dropped) and approval-floor
+  self-protection adapted from agent/runtime_self_protection.py
+  (hosted-sandbox hook removed), same pinned commit. Always on, no
+  feature flag, no new dependencies. Registered in SBOM-hermes.json.
 ````
 
-#### `src/integrations/hermes/SBOM-hermes.json` (md5 `b34284c83bd3bdab253994b8b127dc54`, 6734 bytes, verbatim)
+#### `src/integrations/hermes/SBOM-hermes.json` (md5 `fa3dad0d52ced8bd69176eba4fad191e`, 11188 bytes, verbatim)
 
 ````json
 {
@@ -255,6 +279,71 @@ reuse Nous Research's registered client credentials.
       "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
       "notice_file": null,
       "port_type": "behaviour port (re-implemented for Jarvis; no upstream code copied verbatim)"
+    },
+    {
+      "jarvis_path": "src/model_gateway/provider_normalization.py",
+      "upstream_paths": [
+        "agent/provider_registry.py"
+      ],
+      "license": "MIT",
+      "feature_flag": "none (always on; provider-id normalization/resolution core)",
+      "dependencies_introduced": [],
+      "vendored_or_third_party": [],
+      "modifications": "Backend-five shard C 2026-12-19: Hermes scoped-registry engine (global+per-scope maps, lock, snapshot/restore, generation) adapted with scope bound to JARVIS Space semantics (cross-Space invisible/unusable fail-closed, global only when explicitly registered); JARVIS layer adds canonical provider-id alias table (unknown ids raise, never mock), credential_ref redaction, explicit Pricing (unpriced raises, never 0). Replaces duplicate alias tables + mock fallback in src/providers/registry.py and zero-price fallback in src/model_gateway/cost_optimizer.py. No credential values stored or logged; no approval semantics changed.",
+      "wired_into": [
+        "src/providers/registry.py",
+        "src/model_gateway/provider_adapter.py",
+        "src/model_gateway/cost_optimizer.py",
+        "src/model_gateway/__init__.py"
+      ],
+      "wiring_status": "wired default-on for provider-id normalization/resolution in model_gateway + providers; Model Hub adapter-type normalization remains B-13 surface and is to consume this core at B-13 merge (not touched here to avoid collision)",
+      "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
+      "notice_file": null,
+      "port_type": "adapted port (registry mechanics adapted; JARVIS Space/pricing/credential layer new)"
+    },
+    {
+      "jarvis_path": "src/ai/runtime_scope.py",
+      "upstream_paths": [
+        "hermes_scope.py"
+      ],
+      "upstream_tests": [
+        "tests/agent/test_runtime_scope.py"
+      ],
+      "license": "MIT",
+      "feature_flag": "none (always on; runtime Space scope binding core)",
+      "dependencies_introduced": [],
+      "vendored_or_third_party": [],
+      "modifications": "Backend-five batch2 shard A 2026-12-19: upstream scope value types + context-local state slot + push/pop/replay + carry ported; tenant renamed to JARVIS space (GLOBAL_SPACE=global_legacy bucket), is_local->is_global, profile-home/secret/terminal state fields dropped (secrets stay in vault); JARVIS layer adds bind_space_scope (cross-Space rebind refused fail-closed, can_administer default False) and approval_floor_block. TurnScope/Fence kept as session interface only; session store/persistence not touched (Session shard).",
+      "wired_into": [
+        "src/ai/agent_runtime.py",
+        "src/ai/resident_pump.py"
+      ],
+      "wiring_status": "wired default-on: AgentRuntime.run_goal binds scope for the whole run (cross-Space run refused before execution); ResidentPump binds scope around item execution and refuses cross-Space items; Jarvis-O runtime facade re-exports AgentRuntime+runtime_scope",
+      "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
+      "notice_file": null,
+      "port_type": "adapted port (core mechanics ported; JARVIS Space/approval layer new)"
+    },
+    {
+      "jarvis_path": "src/ai/runtime_self_protection.py",
+      "upstream_paths": [
+        "agent/runtime_self_protection.py"
+      ],
+      "upstream_tests": [
+        "tests/agent/test_runtime_self_protection.py"
+      ],
+      "license": "MIT",
+      "feature_flag": "none (always on; approval floor)",
+      "dependencies_introduced": [],
+      "vendored_or_third_party": [],
+      "modifications": "Backend-five batch2 shard A 2026-12-19: ported with Hermes->JARVIS naming; hosted-sandbox lexical-path hook (terminal_backends.hosted_scope) removed, no such layer in JARVIS; approval-floor wiring point is src.ai.runtime_scope.approval_floor_block, enforced in ResidentPump._run_item (deleting own interpreter/venv blocked outright, never approvable).",
+      "wired_into": [
+        "src/ai/runtime_scope.py",
+        "src/ai/resident_pump.py"
+      ],
+      "wiring_status": "wired default-on as approval floor in resident pump item execution",
+      "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
+      "notice_file": null,
+      "port_type": "adapted port (near-verbatim; naming + one hook removal)"
     }
   ]
 }
@@ -520,7 +609,7 @@ SOFTWARE.
 ## OpenMausBot (milind-soni/OpenMausBot)
 移植包：`src/integrations/openmausbot/`
 
-#### `src/integrations/openmausbot/THIRD_PARTY_NOTICES.md` (md5 `6b8bcd42659a2479d4f852dcf6df2c82`, 6357 bytes, verbatim)
+#### `src/integrations/openmausbot/THIRD_PARTY_NOTICES.md` (md5 `8d69ab87b75baca2bee5b77686216b72`, 7351 bytes, verbatim)
 
 ````markdown
 # Third-party notices — OpenMausBot ports (F line)
@@ -566,7 +655,13 @@ WebRTC, Simple Icons, Lobe Icons, models.dev, OpenCode, Puppeteer,
 Hermes Agent, MiniMock, Lucide, noVNC, Vexa, Open Bot Avatar).
 None of those components, and no upstream code, is included in this
 package; the upstream NOTICE is reproduced in full as NOTICE.txt
-in this package.
+in this package. The NOTICE also records the Google Antigravity ACP
+integration adaptation statement (release/installation/profile
+adaptation); no Antigravity/ACP driver code is included here, and
+any future ACP-driver port must retain that statement. The upstream
+commercial license-validation code (server/license-*.ts) is not
+ported, not borrowed from, and never registered as a usable port;
+the enterprise/ carve-out above likewise stays excluded.
 
 ## Modification record
 
@@ -641,9 +736,19 @@ in this package.
   label derivation @ a6a2b8b (ActivityRow/ActivityOutcome),
   wired into workbench bots list + activity endpoint + frontend.
   enterprise/ still never read or copied; no new dependencies.
+
+## Backend-five Event Bus (2026-12-19)
+- src/kernels/event/__init__.py + src/gateway/events.py: stream
+  cursor/heartbeat (server/host/event-stream-cursor.ts), SSE fanout
+  backpressure/ephemeral-drop (server/sse-fanout.ts), bounded queue/
+  listener isolation/drop stats (server/harness/bus.ts), event feed
+  frame shape (server/routes/event-feed.ts) @ a6a2b8b, rewritten
+  TS->Python. JARVIS Space/approval layer on top; duplicate
+  workflow/event_bus and distribution/msg_bus+bus_backends deleted.
+  No new dependencies; enterprise/ never read or copied.
 ````
 
-#### `src/integrations/openmausbot/SBOM-openmausbot.json` (md5 `30b363f32fd6c89bc255e6fe088d434b`, 5466 bytes, verbatim)
+#### `src/integrations/openmausbot/SBOM-openmausbot.json` (md5 `4f05da3ef74d32cfab703d07d81a00c3`, 6949 bytes, verbatim)
 
 ````json
 {
@@ -720,6 +825,34 @@ in this package.
         "src/gateway/workbench.py"
       ],
       "wiring_status": "wired: GET /v1/workbench/bots activity injection + GET /v1/workbench/bots/{id}/activity (default on)"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (default on, single Event Bus authority)",
+      "jarvis_path": "src/kernels/event/__init__.py",
+      "jarvis_paths": [
+        "src/kernels/event/__init__.py",
+        "src/gateway/events.py"
+      ],
+      "component_name": "event_stream",
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/openmausbot/LICENSE.txt (verbatim upstream LICENSE)",
+      "modifications": "Backend-five shard B 2026-12-19: stream cursor/heartbeat/backpressure/replay semantics ported TS->Python into the single JARVIS Event Bus; JARVIS layer adds company/space/agent/task attribution, space-bound fail-closed subscriptions, approval-authority delivery. Deleted duplicate workflow/event_bus.py and orphan distribution/msg_bus.py+bus_backends.py. enterprise/ never read/copied.",
+      "notice_file": "src/integrations/openmausbot/NOTICE.txt (verbatim upstream NOTICE)",
+      "port_type": "rewrite (semantics item-by-item; no TS text copied verbatim)",
+      "upstream_paths": [
+        "server/host/event-stream-cursor.ts",
+        "server/sse-fanout.ts",
+        "server/harness/bus.ts",
+        "server/routes/event-feed.ts"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/gateway/events.py",
+        "ui2-clean/index.html",
+        "ui2-workbench/index.html"
+      ],
+      "wiring_status": "wired: /v1/events/stream SSE + frontend eventStream consumer (default on)"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",
@@ -1113,7 +1246,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `a57c890c321e2b64f9668ea267f18722`, 4659 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `d18770fa4425b7ebfed0bd4b41dc3119`, 5198 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -1131,6 +1264,14 @@ upstream code copied verbatim, no upstream code executed) from:
 - Trademark: the Paperclip name is used only for source attribution,
   not as a Jarvis brand. No Paperclip Cloud hosting, paid services, or
   proprietary paths are taken.
+- Sub-licenses (not assumed repo-wide): the root MIT license above
+  covers only the paths registered in SBOM-paperclip.json. Upstream
+  carries separate license/notice files elsewhere (e.g.
+  packages/adapters/hermes/LICENSE, packages/shared/src/cliplab/LICENSE,
+  teams-catalog and skills LICENSE files, font NOTICE.md files); none
+  of that content is included here, and any future port from those
+  paths must be license-checked per module before registration --
+  root MIT must not be assumed to cover fonts or catalog/skill content.
 
 ## MIT License
 

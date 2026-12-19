@@ -13,6 +13,14 @@ upstream code copied verbatim, no upstream code executed) from:
 - Trademark: the Paperclip name is used only for source attribution,
   not as a Jarvis brand. No Paperclip Cloud hosting, paid services, or
   proprietary paths are taken.
+- Sub-licenses (not assumed repo-wide): the root MIT license above
+  covers only the paths registered in SBOM-paperclip.json. Upstream
+  carries separate license/notice files elsewhere (e.g.
+  packages/adapters/hermes/LICENSE, packages/shared/src/cliplab/LICENSE,
+  teams-catalog and skills LICENSE files, font NOTICE.md files); none
+  of that content is included here, and any future port from those
+  paths must be license-checked per module before registration --
+  root MIT must not be assumed to cover fonts or catalog/skill content.
 
 ## MIT License
 

@@ -1740,7 +1740,7 @@ MAINLINE = {
         "mainline": "src/gateway/account_memory.py（按账号隔离的 sqlite 记忆，主线）",
         "deprecated": [
             "src/api/memory_api.py：LEGACY 内存脚手架，未挂进网关，只留给旧测试；不要再往里面加功能。",
-            "src/knowledge/memory.py / memory_system.py：知识库内部的记忆组件，"
+            "src/knowledge/memory.py：知识库内部的记忆组件（旧 memory_system 已退役删除），"
             "只作为 RAG 内部使用，不再作为面向用户的第二套记忆入口；新记忆一律走主线。",
         ],
     },
