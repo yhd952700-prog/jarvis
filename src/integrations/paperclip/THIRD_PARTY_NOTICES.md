@@ -96,3 +96,10 @@ SOFTWARE.
   gained space_id/legacy_registered_at with migration/backup/
   reconcile/rollback and global_legacy claim window. No new
   dependencies; license/NOTICE unchanged.
+- Dual-engine fifth batch (2026-12-19): budget judgement moved to the
+  TypeScript sole authority sidecar/src/budget-policy.ts (upstream
+  packages/shared budget types/validators/constants +
+  server/src/services/budgets.ts pure judgement, same pin, MIT);
+  Python budget_policy.py judgement deleted (shapes/adapter only,
+  fail-closed no fallback). License/NOTICE unchanged; no new
+  dependencies.

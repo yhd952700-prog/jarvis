@@ -23,21 +23,12 @@ worker（查资料 / 整理文件 / 管提醒 / 写代码），子任务进度�
 
 from __future__ import annotations
 
-from .dispatcher import (
-    SUBTASK_KINDS,
-    advance_task,
-    create_team_task,
-    decompose,
-    sync_decisions,
-)
+# 拆分/推进/审批同步已于 2026-12-19 后端融合第七批迁入真路由
+# src/gateway/team.py 并经 TeamOrchestrator 唯一权威执行；
+# src/team/dispatcher.py 已删除，本包只剩任务账 store。
 from .store import TeamStore, get_team_store
 
 __all__ = [
-    "SUBTASK_KINDS",
     "TeamStore",
-    "advance_task",
-    "create_team_task",
-    "decompose",
     "get_team_store",
-    "sync_decisions",
 ]

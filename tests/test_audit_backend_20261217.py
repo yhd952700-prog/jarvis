@@ -168,7 +168,7 @@ def test_terminal_goal_states_not_shadowed(monkeypatch):
 
 
 # --------------------------------------------------------------------------- #
-# 5. collaboration 闭包默认参绑定
+# 5. team_service 派活闭包默认参绑定（原 collaboration，第七批迁入）
 # --------------------------------------------------------------------------- #
 class _EchoProvider:
     def generate_with_retry(self, prompt, **kwargs):
@@ -190,6 +190,9 @@ class _FakeTeamStore:
     def record_message(self, **kwargs):
         pass
 
+    def list_tasks(self, **kwargs):
+        return []
+
     def fail_task(self, task_id, error):
         self.failed.append((task_id, error))
 
@@ -201,13 +204,12 @@ class _FakeTeamStore:
 
 
 def test_collaboration_late_thread_does_not_pollute_retry_outcome():
-    from src.ai.collaboration import MultiAgentTeam, Role
+    from src.ai.team_service import TeamService
 
     store = _FakeTeamStore()
-    team = MultiAgentTeam(
-        name="t", provider=_EchoProvider(), team_store=store)
-    manager_id = team.hire(Role.MANAGER)
-    worker_id = team.hire(Role.RESEARCHER)
+    service = TeamService(provider=_EchoProvider(), store=store)
+    _ = service.manager_id
+    worker = service._members["researcher"]
 
     calls = {"n": 0}
     lock = threading.Lock()
@@ -225,9 +227,9 @@ def test_collaboration_late_thread_does_not_pollute_retry_outcome():
         time.sleep(0.35)
         return {}
 
-    team.members[worker_id].agent.execute = fake_execute
-    result = team.delegate_async(manager_id, Role.RESEARCHER, "job",
-                                 timeout=0.05)
+    worker.execute = fake_execute
+    result = service.dispatch("principal-1", "researcher", "job",
+                              timeout=0.05)
     assert result["status"] == "accepted"
     deadline = time.time() + 5
     while time.time() < deadline and not (store.failed or store.completed):

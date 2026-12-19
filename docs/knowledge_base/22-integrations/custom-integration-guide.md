@@ -275,21 +275,11 @@ permissions:                    # 插件权限声明（安装时管理员审批�
 
 ### 安装与生命周期
 
-```bash
-# 会直接改动数据，执行前先备份
-# 安装（plugin install 只认插件标识 + --version，不支持本地目录 / --dev）
-python -m src.cli plugin install wecom-integration
-
-# 生产安装指定版本
-python -m src.cli plugin install wecom-integration --version 1.0.0
-
-# 配置：本仓库没有 plugin config 子命令；secret 不落盘由控制台「系统设置」里的 Key 管理承担
-# （插件自身的 corp_id 等写在插件配置文件中）
-
-# 启停与状态
-python -m src.cli plugin enable wecom-integration
-python -m src.cli plugin info wecom-integration
-```
+外部插件的注册/批准/执行/卸载走网关 `/v1/external-plugins`（按 Space
+隔离，manifest 自报 space 与 raw 凭证会被拒）；随包插件在控制台「应用」页
+激活（`POST /v1/plugins/{plugin_id}/activate`）。没有 CLI plugin 子命令
+（旧 in-memory demo 已于 2026-12-19 删除）。secret 不落盘由控制台
+「系统设置」里的 Key 管理承担（插件自身的 corp_id 等写在插件配置文件中）。
 
 ---
 
@@ -358,7 +348,7 @@ integration_framework:
 
 ### Q3: 如何调试"事件没进来"？
 
-排查顺序：① `python -m src.cli plugin info <plugin-name>` 看安装/启用状态；② 集成内核审计流查 `raw` 是否落库（验证签名没过的话这里没有）；③ 去重存储里事件 ID 是否已存在（重复事件会被静默跳过——查 `integration_events_total{result="duplicate"}`）。
+排查顺序：① 控制台「应用」页或 `GET /v1/plugins` 看安装/启用状态；② 集成内核审计流查 `raw` 是否落库（验证签名没过的话这里没有）；③ 去重存储里事件 ID 是否已存在（重复事件会被静默跳过——查 `integration_events_total{result="duplicate"}`）。
 
 ### Q4: 出站动作执行了一半外部系统超时，到底成没成？
 

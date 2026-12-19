@@ -1,12 +1,11 @@
 """Tests for extended CLI command modules.
 
-Covers all 10 CLI command extensions:
+Covers all 9 CLI command extensions:
 - agent_commands
 - memory_commands
 - health_commands
 - cost_commands
 - backup_commands
-- plugin_commands
 - org_commands
 - solution_commands
 - benchmark_commands
@@ -34,7 +33,6 @@ from src.cli.health_commands import HealthChecker, HealthStatus
 from src.cli.cost_commands import CostManager
 from src.cli.backup_commands import BackupManager, BackupType
 from src.backup.backup_manager import BackupSource
-from src.cli.plugin_commands import PluginManager, PluginStatus
 from src.cli.org_commands import OrgManager, OrgRole
 from src.cli.solution_commands import SolutionManager, SolutionStatus
 from src.cli.benchmark_commands import BenchmarkManager, BenchmarkType
@@ -635,117 +633,6 @@ class TestBackupCommands:
         assert "jarvis.log" not in raw
         assert "diagnostics/diag.zip" not in raw
         assert "uploads/manual.pdf" in raw
-
-
-# =====================================================================
-# Plugin CLI Tests
-# =====================================================================
-
-
-class TestPluginCommands:
-    """Tests for plugin CLI commands.
-
-    Honest default: no demo seed is loaded, so no plugins are
-    installed and the registry is empty. Positive-path tests opt in
-    explicitly via ``manager._seed_sample_data()``.
-    """
-
-    @pytest.fixture
-    def manager(self):
-        return PluginManager()
-
-    def test_list_plugins(self, manager):
-        result = manager.list_plugins()
-        assert result["total"] == 0
-        assert result["items"] == []
-
-    def test_list_plugins_with_demo_seed(self, manager):
-        manager._seed_sample_data()
-        result = manager.list_plugins()
-        assert result["total"] == 4
-
-    def test_get_plugin_info(self, manager):
-        with pytest.raises(ValueError, match="Plugin not found"):
-            manager.get_plugin_info("plugin-slack")
-
-    def test_get_plugin_info_with_demo_seed(self, manager):
-        manager._seed_sample_data()
-        result = manager.get_plugin_info("plugin-slack")
-        assert result["name"] == "Slack Integration"
-        # Slack has no plugin implementation, so the honest demo seed marks
-        # it disabled (2026-12-03 Slack merge correction, same rule as
-        # Notion) -- the old "enabled" expectation predates that correction.
-        assert result["status"] == "disabled"
-
-    def test_plugin_not_found(self, manager):
-        with pytest.raises(ValueError, match="Plugin not found"):
-            manager.get_plugin_info("nonexistent")
-
-    def test_install_plugin(self, manager):
-        # Nothing is in the registry without the demo seed.
-        with pytest.raises(ValueError, match="not found in registry"):
-            manager.install_plugin("plugin-trello")
-
-    def test_install_plugin_with_demo_seed(self, manager):
-        manager._seed_sample_data()
-        result = manager.install_plugin("plugin-trello")
-        assert result["status"] == "installed"
-        assert result["id"] == "plugin-trello"
-
-    def test_install_already_installed(self, manager):
-        manager._seed_sample_data()
-        with pytest.raises(ValueError, match="already installed"):
-            manager.install_plugin("plugin-slack")
-
-    def test_enable_plugin(self, manager):
-        with pytest.raises(ValueError, match="Plugin not found"):
-            manager.enable_plugin("plugin-jira")
-
-    def test_enable_plugin_with_demo_seed(self, manager):
-        manager._seed_sample_data()
-        result = manager.enable_plugin("plugin-jira")
-        assert result["status"] == "enabled"
-
-    def test_disable_plugin(self, manager):
-        with pytest.raises(ValueError, match="Plugin not found"):
-            manager.disable_plugin("plugin-slack")
-
-    def test_disable_plugin_with_demo_seed(self, manager):
-        manager._seed_sample_data()
-        result = manager.disable_plugin("plugin-slack")
-        assert result["status"] == "disabled"
-
-    def test_uninstall_plugin(self, manager):
-        with pytest.raises(ValueError, match="Plugin not found"):
-            manager.uninstall_plugin("plugin-notion")
-
-    def test_uninstall_plugin_with_demo_seed(self, manager):
-        manager._seed_sample_data()
-        result = manager.uninstall_plugin("plugin-notion")
-        assert result["status"] == "uninstalled"
-        with pytest.raises(ValueError, match="Plugin not found"):
-            manager.get_plugin_info("plugin-notion")
-
-    def test_upgrade_plugin(self, manager):
-        with pytest.raises(ValueError, match="Plugin not found"):
-            manager.upgrade_plugin("plugin-github")
-
-    def test_upgrade_plugin_with_demo_seed(self, manager):
-        manager._seed_sample_data()
-        result = manager.upgrade_plugin("plugin-github")
-        assert result["status"] == "upgraded"
-        assert result["old_version"] == "2.0.1"
-        assert result["new_version"] == "3.0.0"
-
-    def test_search_plugins(self, manager):
-        result = manager.search_plugins("integration")
-        assert result["total"] == 0
-        assert result["items"] == []
-
-    def test_search_plugins_with_demo_seed(self, manager):
-        manager._seed_sample_data()
-        result = manager.search_plugins("integration")
-        assert result["total"] == 4
 
 
 # =====================================================================

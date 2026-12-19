@@ -45,26 +45,15 @@
 
 ## 安装插件
 
-> **注意（2026-12-02 标注）：** `jarvis-slack-plugin` 不是可安装的包——Slack 没有插件安装路径，适配器随主树发布、在适配器注册表里，连接走设置 → 连接中心（Bot Token + Signing Secret 存 vault `connctr/slack`），见 `docs/connections-routes.md` 的 Slack 一节。下例的 `plugin install jarvis-slack-plugin` 是通用命令示例，不是可用的 Slack 接通步骤。
+> **注意（2026-12-02 标注）：** `jarvis-slack-plugin` 不是可安装的包——Slack 没有插件安装路径，适配器随主树发布、在适配器注册表里，连接走设置 → 连接中心（Bot Token + Signing Secret 存 vault `connctr/slack`），见 `docs/connections-routes.md` 的 Slack 一节。插件管理没有 CLI 子命令（旧 in-memory demo `plugin` 子命令已于 2026-12-19 删除，它报告的安装/启用状态从不落真注册表）；真插件面是控制台「应用」页与网关 `GET /v1/plugins`（内核 builtin）、`/v1/external-plugins`（外部插件，per-Space）。
 
 ### 方式一：使用随包提供的插件
 
 本版本不提供第三方插件市场，界面也没有商店入口。可用的插件是随安装包一起
 提供的官方插件，在控制台「应用」页查看并激活；社区插件的安装入口尚未开放。
 
-```bash
-# 会直接改动数据，执行前先备份
-# 搜索插件
-python -m src.cli plugin search "slack"
-
-# 安装插件
-python -m src.cli plugin install jarvis-slack-plugin
-
-# 安装指定版本（用 --version，不支持 pip 风格的 ==）
-python -m src.cli plugin install jarvis-slack-plugin --version 1.2.0
-
-# 从本地文件安装：本仓库的 plugin install 只认插件标识，不认本地 zip
-```
+在控制台「应用」页查看并激活随包插件；外部插件的注册/批准/执行走
+`/v1/external-plugins`（按 Space 隔离）。没有插件市场搜索/安装命令。
 
 ### 方式二：通过 Python pip 安装
 
@@ -87,23 +76,9 @@ pip install jarvis-plugin-slack
 
 ### 查看已安装插件
 
-```bash
-# 列出已安装的插件
-python -m src.cli plugin list
-
-# 查看插件详情
-python -m src.cli plugin info jarvis-slack-plugin
-```
-
-输出示例：
-
-```
-已安装插件 (4):
-  - jarvis-slack-plugin v1.2.0 [integration] Slack 消息平台集成
-  - jarvis-github-plugin v2.0.1 [integration] GitHub 代码托管集成
-  - jarvis-weather-plugin v0.5.0 [tool] 天气查询工具
-  - my-custom-plugin v0.1.0 [tool] 我的自定义插件
-```
+控制台「应用」页列出随包插件及激活状态；程序面 `GET /v1/plugins`
+返回内核 builtin 真注册表（id/name/version/status/active），
+`GET /v1/external-plugins` 返回当前 Space 的外部插件记录。
 
 > 注意：Notion 没有插件（`jarvis-notion-plugin` 不存在）。Notion 只通过适配器 + 连接中心 + 网关只读入口接通（搜索/取页），不要在插件列表里找它。
 
@@ -167,17 +142,8 @@ JARVIS_PLUGIN_GITHUB_ORG=your-org
 
 ### 启用/禁用插件
 
-```bash
-# 会直接改动数据，执行前先备份
-# 启用插件
-python -m src.cli plugin enable slack
-
-# 禁用插件
-python -m src.cli plugin disable slack
-
-# 卸载插件（会直接改动数据，执行前先备份）
-python -m src.cli plugin uninstall jarvis-slack-plugin
-```
+在控制台「应用」页激活随包插件（程序面 `POST /v1/plugins/{plugin_id}/activate`）；
+外部插件的批准/卸载走 `/v1/external-plugins`。没有 CLI enable/disable/uninstall 子命令。
 
 ---
 
@@ -414,10 +380,9 @@ config_schema:
 **排查步骤**：
 
 ```bash
-# 查看插件详细状态（本仓库没有 plugin status 子命令，info 即详情）
-python -m src.cli plugin info <plugin-name>
+# 查看插件详细状态：控制台「应用」页，或 GET /v1/plugins 看 status/active
 
-# 加载日志：<数据目录>\logs\jarvis.log 里搜插件名（本仓库没有 plugin logs 子命令）
+# 加载日志：<数据目录>\logs\jarvis.log 里搜插件名
 
 # 检查依赖
 pip check
@@ -451,17 +416,8 @@ pip check
 
 **解决方案**：
 
-```bash
-# 会直接改动数据，执行前先备份
-# 查看插件依赖
-python -m src.cli plugin info <plugin-name>
-
-# 更新插件（子命令是 upgrade，不是 update）
-python -m src.cli plugin upgrade <plugin-name>
-
-# 回退版本（会直接改动数据，执行前先备份）
-python -m src.cli plugin install <plugin-name> --version <old-version>
-```
+随包插件随安装包版本走，没有单独的 upgrade/回退命令；版本以
+`GET /v1/plugins` 返回的 version 为准。
 
 ### 问题：插件安全警告
 

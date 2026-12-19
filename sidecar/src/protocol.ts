@@ -197,6 +197,7 @@ export const METHOD_SCHEMAS: Record<
   "computer.lease": opMethod(1),
   "approval.validate": opMethod(1),
   "routines.schedule": opMethod(1),
+  "budget.policy": opMethod(1),
   "computer.lifecycle": opMethod(0),
   "approval.face": opMethod(0),
   "system.idle_sweep": {

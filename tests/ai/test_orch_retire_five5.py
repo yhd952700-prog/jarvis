@@ -1,15 +1,17 @@
-"""后端五家融合第五批 C：保留项删旧负测。
+"""后端五家融合第五批 C + 第七批 B：保留项删旧负测。
 
 - organization/enoch 旧派活面已删（生产导入 0，facade 改指唯一权威）；
-- collaboration 未用派活面（sync delegate/pipeline/research/discuss/
-  broadcast）已删，delegate_async 先登记 delegation_registry 唯一面；
-- team/dispatcher advance 先登记唯一面；
+- collaboration 执行体已删（第七批）：派活经 team_service.dispatch →
+  TeamOrchestrator 预登记 delegation_registry 唯一面；
+- team/dispatcher 已删（第七批）：advance 在真路由 gateway/team，
+  经 TeamOrchestrator 登记执行；
 - 跨 Space / 环 / 深度 fail-closed：拒绝即不执行，不回退旧面。
 """
 
 from __future__ import annotations
 
 import importlib
+import tempfile
 
 import pytest
 
@@ -25,14 +27,16 @@ class _EchoProvider:
         return f"OUT({prompt})"
 
 
-def _make_team():
-    from src.ai.collaboration import MultiAgentTeam, Role
+def _make_service():
+    from src.ai.team_service import TeamService
+    from src.ai.team_store import TeamStore
 
     provider = _EchoProvider()
-    team = MultiAgentTeam(name="five5", provider=provider)
-    manager = team.hire(Role.MANAGER)
-    researcher = team.hire(Role.RESEARCHER)
-    return team, provider, manager, researcher
+    store = TeamStore(tempfile.mktemp(suffix=".db"))
+    service = TeamService(provider=provider, store=store)
+    manager = service.manager_id
+    researcher = service._members["researcher"].id
+    return service, provider, manager, researcher
 
 
 def test_organization_and_enoch_modules_retired():
@@ -41,19 +45,16 @@ def test_organization_and_enoch_modules_retired():
             importlib.import_module(name)
 
 
-def test_collaboration_unused_dispatch_surfaces_retired():
-    from src.ai.collaboration import MultiAgentTeam
-
-    for method in ("delegate", "pipeline", "research", "discuss", "broadcast"):
-        assert not hasattr(MultiAgentTeam, method), method
+def test_collaboration_and_dispatcher_modules_retired():
+    for name in ("src.ai.collaboration", "src.team.dispatcher"):
+        with pytest.raises(ModuleNotFoundError):
+            importlib.import_module(name)
 
 
 def test_collaboration_cross_space_dispatch_rejected_not_executed():
-    from src.ai.collaboration import Role
-
-    team, provider, manager, _researcher = _make_team()
-    result = team.delegate_async(
-        manager, Role.RESEARCHER, "查资料",
+    service, provider, _manager, _researcher = _make_service()
+    result = service.dispatch(
+        "principal-1", "researcher", "查资料",
         space_id="space-a", child_space_id="space-b",
     )
     assert result["status"] == "failed"
@@ -62,12 +63,10 @@ def test_collaboration_cross_space_dispatch_rejected_not_executed():
 
 
 def test_collaboration_cycle_dispatch_rejected_not_executed():
-    from src.ai.collaboration import Role
-
-    team, provider, manager, researcher = _make_team()
+    service, provider, _manager, researcher = _make_service()
     result = run_with_chain(
         (researcher,),
-        lambda: team.delegate_async(manager, Role.RESEARCHER, "查资料"),
+        lambda: service.dispatch("principal-1", "researcher", "查资料"),
     )
     assert result["status"] == "failed"
     assert "环" in result["error"]
@@ -75,13 +74,11 @@ def test_collaboration_cycle_dispatch_rejected_not_executed():
 
 
 def test_collaboration_depth_dispatch_rejected_not_executed():
-    from src.ai.collaboration import Role
-
-    team, provider, manager, _researcher = _make_team()
+    service, provider, _manager, _researcher = _make_service()
     chain = tuple(f"bot-{i}" for i in range(9))
     result = run_with_chain(
         chain,
-        lambda: team.delegate_async(manager, Role.RESEARCHER, "查资料"),
+        lambda: service.dispatch("principal-1", "researcher", "查资料"),
     )
     assert result["status"] == "failed"
     assert "深度" in result["error"]
@@ -89,11 +86,9 @@ def test_collaboration_depth_dispatch_rejected_not_executed():
 
 
 def test_collaboration_dispatch_registers_delegation():
-    from src.ai.collaboration import Role
-
-    team, _provider, manager, researcher = _make_team()
+    service, _provider, manager, researcher = _make_service()
     before = {r.delegation_id for r in REGISTRY.list_recent()}
-    result = team.delegate_async(manager, Role.RESEARCHER, "查资料")
+    result = service.dispatch("principal-1", "researcher", "查资料")
     assert result["status"] == "accepted"
     assert result.get("delegation_id")
     # 等后台线程收尾登记（finish 进 recent）。
@@ -112,7 +107,7 @@ def test_collaboration_dispatch_registers_delegation():
 
 
 def test_dispatcher_cross_space_subtask_rejected_not_executed(tmp_path):
-    from src.team.dispatcher import advance_task, create_team_task
+    from src.gateway.team import advance_task, create_team_task
     from src.team.store import TeamStore
 
     store = TeamStore(str(tmp_path / "team.db"))
@@ -127,7 +122,7 @@ def test_dispatcher_cross_space_subtask_rejected_not_executed(tmp_path):
 
 
 def test_dispatcher_cycle_subtask_rejected_not_executed(tmp_path):
-    from src.team.dispatcher import advance_task, create_team_task
+    from src.gateway.team import advance_task, create_team_task
     from src.team.store import TeamStore
 
     store = TeamStore(str(tmp_path / "team.db"))
@@ -141,8 +136,24 @@ def test_dispatcher_cycle_subtask_rejected_not_executed(tmp_path):
     assert "环" in str(subtask.get("detail") or "")
 
 
+def test_dispatcher_depth_subtask_rejected_not_executed(tmp_path):
+    from src.gateway.team import advance_task, create_team_task
+    from src.team.store import TeamStore
+
+    store = TeamStore(str(tmp_path / "team.db"))
+    task = create_team_task(store, "整理文件", "principal-1")
+    chain = tuple(f"bot-{i}" for i in range(9))
+    result = run_with_chain(
+        chain,
+        lambda: advance_task(store, task["task_id"], "principal-1"),
+    )
+    subtask = result["subtasks"][0]
+    assert subtask["status"] == "failed"
+    assert "深度" in str(subtask.get("detail") or "")
+
+
 def test_dispatcher_advance_registers_delegation(tmp_path):
-    from src.team.dispatcher import advance_task, create_team_task
+    from src.gateway.team import advance_task, create_team_task
     from src.team.store import TeamStore
 
     store = TeamStore(str(tmp_path / "team.db"))

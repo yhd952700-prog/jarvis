@@ -2505,11 +2505,11 @@ def tools_for_role(
 ) -> List[Tool]:
     """某队员角色能调的聊天工具子集（7-3 Step 3）。
 
-    队员的工具是贾维斯工具集的子集（``collaboration.ROLE_TOOL_ALLOWLIST``），
+    队员的工具是贾维斯工具集的子集（``team_service.ROLE_TOOL_ALLOWLIST``），
     角色表里没有的 capability 调不到；``make_tools()`` 里没有的工具不会
     凭空出现（不编能力）。未知角色返回空列表。注册闸同样生效。
     """
-    from ..collaboration import ROLE_TOOL_ALLOWLIST
+    from ..team_service import ROLE_TOOL_ALLOWLIST
 
     allowed = ROLE_TOOL_ALLOWLIST.get((role or "").strip().lower())
     if allowed is None:

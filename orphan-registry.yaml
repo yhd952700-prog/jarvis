@@ -81,11 +81,10 @@ acknowledged:
 
 
 
-  - module: src.plugins.plugin_manager
-    classification: library-staged
-    reason: >-
-      Plugin manager with container-sandbox integration notes. No consumer; the
-      live plugin authority is src/kernels/plugin.
+  # 注：src.plugins.plugin_manager 已于 2026-12-19 删除（后端融合七批分片D）：
+  # 无消费方的占位沙箱链（models.py gVisor/Kata 占位后端）随之删除。活插件面：
+  # src/kernels/plugin（权限域）、gateway/plugins /v1/plugins（内核 builtin）、
+  # gateway/external_plugins /v1/external-plugins（per-Space）、sandbox/backends/ 真后端。
 
   # --- tooling and non-runtime artifacts ------------------------------------
 

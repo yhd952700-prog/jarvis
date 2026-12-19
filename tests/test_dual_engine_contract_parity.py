@@ -1,0 +1,163 @@
+"""Single-source IPC contract parity (dual-engine fifth batch B).
+
+The contract lives twice by necessity -- sidecar/src/protocol.ts and
+src/dual_engine/protocol.py -- plus a dispatch switch in
+sidecar/src/server.ts and call sites in src/dual_engine/*.py. These
+tests fail if any of those surfaces drift: method set, error codes,
+constants, envelope shape, spaceless-op list, statelessness (no
+write methods / no fs writes in the sidecar), and the Node pin
+surfaces + Windows staging hash gate (manifest is the one authority;
+the workflow must read the hash from it, never hardcode a copy).
+"""
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+from src.dual_engine import protocol as py
+
+ROOT = Path(__file__).resolve().parents[1]
+TS_PROTOCOL = (ROOT / "sidecar/src/protocol.ts").read_text(encoding="utf-8")
+TS_SERVER = (ROOT / "sidecar/src/server.ts").read_text(encoding="utf-8")
+
+
+def _ts_method_schemas_block() -> str:
+    start = TS_PROTOCOL.index("export const METHOD_SCHEMAS")
+    end = TS_PROTOCOL.index("export const REQUEST_ENVELOPE_SCHEMA")
+    return TS_PROTOCOL[start:end]
+
+
+def _ts_methods() -> set[str]:
+    block = _ts_method_schemas_block()
+    # Top-level keys sit at two-space indent: `  handshake: {` /
+    # `  "computer.lease": opMethod(1),`
+    return set(re.findall(r'^  "?([a-z][a-z0-9_.]*)"?:', block, re.M))
+
+
+def test_method_set_single_source():
+    py_methods = set(py.METHOD_SCHEMAS)
+    assert _ts_methods() == py_methods
+    dispatch_cases = set(re.findall(r'case "([a-z][a-z0-9_.]*)":', TS_SERVER))
+    assert dispatch_cases == py_methods
+    assert len(py_methods) == 16  # +budget.policy (fifth A)
+
+
+def test_client_call_literals_subset_of_contract():
+    called: set[str] = set()
+    for path in (ROOT / "src/dual_engine").glob("*.py"):
+        text = path.read_text(encoding="utf-8")
+        called |= set(re.findall(r'\.call\(\s*"([a-z]+\.[a-z_]+)"', text))
+    assert called, "expected IPC call literals in src/dual_engine"
+    assert called <= set(py.METHOD_SCHEMAS), called - set(py.METHOD_SCHEMAS)
+
+
+def test_error_codes_mirror():
+    ts_block = TS_PROTOCOL[
+        TS_PROTOCOL.index("export type ErrorCode"):
+        TS_PROTOCOL.index("export class RpcError")]
+    ts_codes = set(re.findall(r'"([A-Z][A-Z_]+)"', ts_block))
+    assert ts_codes == {code.value for code in py.ErrorCode}
+
+
+def test_constants_mirror():
+    def ts_int(name: str) -> int:
+        match = re.search(rf"export const {name} = ([\d_ *]+);", TS_PROTOCOL)
+        assert match, name
+        return int(eval(match.group(1).replace("_", "")))  # noqa: S307
+
+    assert ts_int("PROTOCOL_VERSION") == py.PROTOCOL_VERSION
+    assert ts_int("MAX_BODY_BYTES") == py.MAX_BODY_BYTES
+    assert ts_int("TIMESTAMP_WINDOW_MS") == py.TIMESTAMP_WINDOW_MS
+    assert f'export const SIDECAR_VERSION = "{py.SIDECAR_VERSION}"' in TS_PROTOCOL
+    assert f'export const RPC_PATH = "{py.RPC_PATH}"' in TS_PROTOCOL
+    assert f'export const SIGNATURE_HEADER = "{py.SIGNATURE_HEADER}"' in TS_PROTOCOL
+    for name, value in (
+        ("MIN_NODE_VERSION", py.MIN_NODE_VERSION),
+        ("MAX_NODE_VERSION_EXCLUSIVE", py.MAX_NODE_VERSION_EXCLUSIVE),
+        ("PINNED_NODE_VERSION", py.PINNED_NODE_VERSION),
+    ):
+        rendered = ", ".join(str(part) for part in value)
+        assert f"export const {name}" in TS_PROTOCOL
+        assert f"[{rendered}]" in TS_PROTOCOL, name
+
+
+def test_envelope_shape_mirror():
+    ts_block = TS_PROTOCOL[
+        TS_PROTOCOL.index("export const REQUEST_ENVELOPE_SCHEMA"):
+        TS_PROTOCOL.index("function typeMatches")]
+    ts_required = set(re.findall(
+        r'required: \[([^\]]+)\]', ts_block)[0].replace('"', "").split(", "))
+    assert ts_required == set(py.REQUEST_ENVELOPE_SCHEMA["required"])
+    ts_props = set(re.findall(r"^    ([a-z_]+): \{", ts_block, re.M))
+    assert ts_props == set(py.REQUEST_ENVELOPE_SCHEMA["properties"])
+
+
+def test_spaceless_op_methods_mirror():
+    # opMethod(0) == _op_method(0): only lifecycle/approval.face may
+    # carry an empty params space (guard then refuses space_missing
+    # or serves the spaceless info ops).
+    ts_zero = set(re.findall(r'"([a-z.]+)": opMethod\(0\)',
+                             _ts_method_schemas_block()))
+    py_zero = {
+        name for name, schema in py.METHOD_SCHEMAS.items()
+        if schema["params"].get("properties", {}).get(
+            "space_id", {}).get("minLength") == 0
+    }
+    assert ts_zero == py_zero == {"computer.lifecycle", "approval.face"}
+
+
+def test_sidecar_stateless_no_write_surface():
+    write_apis = (
+        "writeFile", "appendFile", "createWriteStream", "mkdir",
+        "rmSync", "unlink", "renameSync", "truncate",
+    )
+    offenders = []
+    for path in (ROOT / "sidecar/src").rglob("*.ts"):
+        if path.name.endswith(".test.ts"):
+            continue
+        text = path.read_text(encoding="utf-8")
+        for api in write_apis:
+            if api in text:
+                offenders.append(f"{path.relative_to(ROOT)}:{api}")
+    assert offenders == []
+
+
+def test_node_pin_surfaces_single_value():
+    manifest = json.loads(
+        (ROOT / "packaging/dual-engine-manifest.json").read_text(
+            encoding="utf-8"))
+    pin = manifest["node"]["version"]
+    assert pin == ".".join(str(p) for p in py.PINNED_NODE_VERSION)
+    assert (ROOT / ".nvmrc").read_text().strip() == pin
+    assert (ROOT / "sidecar/.nvmrc").read_text().strip() == pin
+    package = json.loads(
+        (ROOT / "sidecar/package.json").read_text(encoding="utf-8"))
+    assert pin in package["engines"]["node"]
+    toolchain = (ROOT / "packaging/toolchain.py").read_text(encoding="utf-8")
+    assert f'"node": "{pin}"' in toolchain
+    # Every declared pin surface exists on disk.
+    for surface in manifest["node"]["pin_surfaces"]:
+        assert (ROOT / surface.split()[0]).is_file(), surface
+
+
+def test_windows_ci_hash_gate_reads_manifest_not_copy():
+    workflow = (ROOT / ".github/workflows/windows-installer.yml").read_text(
+        encoding="utf-8")
+    manifest = json.loads(
+        (ROOT / "packaging/dual-engine-manifest.json").read_text(
+            encoding="utf-8"))
+    pin = manifest["node"]["version"]
+    assert f'node-version: "{pin}"' in workflow
+    # Staging gate reads the official hash from the manifest (single
+    # authority) and fails closed; no hardcoded hash copy to drift.
+    assert "official_sha256" in workflow
+    assert "Get-FileHash" in workflow
+    official = manifest["node"]["official_sha256"]["win-x64/node.exe"]
+    assert official not in workflow
+    assert re.fullmatch(r"[0-9a-f]{64}", official)
+    # Sidecar cores run on the pinned runtime before bundling, and
+    # the workflow publishes no Release by itself.
+    assert 'node --test "sidecar/src/**/*.test.ts"' in workflow
+    assert "action-gh-release" not in workflow
+    assert "gh release" not in workflow

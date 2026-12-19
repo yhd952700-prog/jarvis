@@ -728,8 +728,7 @@ def answer_with_verification(
     这是 researcher 角色的执行链路检查点，不是提示词文案：它跑一次
     :func:`search`，只把**真实返回的来源**写进回答——每条结论都带
     来源 URL；检索不到任何来源时结论就是“查不到”，依据写“没找到依据”，
-    绝不编造来源和数字。调用方（``MultiAgentTeam.research``）直接用
-    这份回答，不再让模型凭空补结论。
+    绝不编造来源和数字。调用方直接用这份回答，不再让模型凭空补结论。
     """
     report = search(query, limit=limit, timeout=timeout, providers=providers)
     sources = [

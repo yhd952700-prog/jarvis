@@ -185,7 +185,7 @@ def test_source_status_honest_unconnected():
     assert by_source["agent stop/recover + bot lifecycle (workbench)"] == "connected"
     assert by_source["kernels.execution / workflow.engine (EventBus)"] == "partial"
     assert by_source["workflow approval decided/expired (workflow.engine)"] == "partial"
-    assert by_source["collaboration delegate (ai.collaboration MultiAgentTeam)"] == "connected"
+    assert by_source["team delegate (ai.team_service via TeamOrchestrator)"] == "connected"
     # D4/D5 Hughes 2026-12-16 永久关闭。
     assert by_source["D4 打包管线 / D5 埋点 sink"] == "permanently_off"
 
@@ -213,15 +213,30 @@ def test_chat_thinking_working_chain(wb):
     assistant._build_messages = lambda message: []
     states = []
 
-    def fake_generate(messages):
-        # 生成中：msg.sent(thinking) 已发，plan.done 由真实
-        # _generate_with_tools 发出——这里模拟其入口状态观测。
-        states.append(get_avatar_engine().snapshot(bot["id"]).state)
-        assistant._emit_avatar("plan.done")
-        states.append(get_avatar_engine().snapshot(bot["id"]).state)
-        return "回复"
+    class _FakeProvider:
+        model = "mock-model"
 
-    assistant._generate_with_tools = fake_generate
+        def chat(self, messages, **kwargs):
+            # 生成中：msg.sent(thinking) 与单管线 _run_turn 的
+            # plan.done(working) 均已发出——观测两态。
+            states.append(get_avatar_engine().snapshot(bot["id"]).state)
+            return "回复"
+
+    # 单管线收敛：thinking 由 _run_turn 发 msg.sent，working 由其工具
+    # loop 每轮发 plan.done；provider 面注入观测点。msg.sent 后、
+    # plan.done 前的 THINKING 态在 _emit_avatar 处观测。
+    real_emit = assistant._emit_avatar
+
+    def _emit_spy(event_type, **payload):
+        real_emit(event_type, **payload)
+        if event_type == "msg.sent":
+            states.append(get_avatar_engine().snapshot(bot["id"]).state)
+
+    assistant._emit_avatar = _emit_spy
+    assistant.provider = _FakeProvider()
+    assistant.route_grade = ""
+    assistant.system_prompt = ""
+    assistant._presaved_turn = None
     assistant._commit_turn = lambda *a, **k: None
     result = assistant.chat("你好")
     assert result["status"] == "completed"

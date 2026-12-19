@@ -45,6 +45,7 @@ import { dispatchApproval } from "./approval/approval-dispatch.ts";
 import { dispatchComputerLease } from "./computer-lease.ts";
 import { dispatchApproval as dispatchApprovalValidate } from "./approval/dispatch.ts";
 import { dispatchRoutinesSchedule } from "./routines-schedule.ts";
+import { dispatchBudgetPolicy } from "./budget-policy.ts";
 
 interface BootConfig {
   token: string;
@@ -240,7 +241,21 @@ async function dispatch(
       // Converged backend-five3 surface. Envelope space, when present,
       // must match params space; an empty params space reaches the
       // approval guard, which refuses space_missing (fail closed).
+      // The payload's own spaceId is the operative context for these
+      // ops (validateSpaceContext / wake), so a payload claiming a
+      // Space must claim exactly the params Space AND carry it in the
+      // signed envelope -- the same guard approval.validate applies.
+      // Spaceless pure ops (info / idlePolicy / permissionCommand
+      // with no claimed Space) stay spaceless.
       if (envelopeSpaceId && envelopeSpaceId !== params.space_id) {
+        throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
+      }
+      const payloadSpace = (params.payload as Record<string, unknown>)
+        ?.spaceId;
+      const claimed = typeof payloadSpace === "string"
+        ? payloadSpace.trim()
+        : "";
+      if (claimed && (claimed !== params.space_id || !envelopeSpaceId)) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
       }
       try {
@@ -268,7 +283,8 @@ async function dispatch(
     case "computer.idle":
     case "security.sandbox_validate":
     case "security.tool_policy":
-    case "routines.schedule": {
+    case "routines.schedule":
+    case "budget.policy": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -286,11 +302,17 @@ async function dispatch(
                 method: params.op as string,
                 params: params.payload as Record<string, unknown>,
               })
-            : dispatchSecurity({
-              space_id: params.space_id as string,
-              method: params.op as string,
-              params: params.payload as Record<string, unknown>,
-            });
+            : method === "budget.policy"
+              ? dispatchBudgetPolicy({
+                  space_id: params.space_id as string,
+                  method: params.op as string,
+                  params: params.payload as Record<string, unknown>,
+                })
+              : dispatchSecurity({
+                  space_id: params.space_id as string,
+                  method: params.op as string,
+                  params: params.payload as Record<string, unknown>,
+                });
         return { outcome: outcome as Record<string, unknown> };
       } catch (error) {
         const name = error instanceof Error ? error.name : "Error";

@@ -340,14 +340,8 @@ agent = client.agents.create(
 
 你可以通过插件为 AI 员工添加更多工具：
 
-```bash
-# 会直接改动数据，执行前先备份
-# 安装天气插件
-python -m src.cli plugin install jarvis-weather-plugin
-
-# 安装网页搜索插件
-python -m src.cli plugin install jarvis-web-search-plugin
-```
+在控制台「应用」页激活随包插件（没有 CLI plugin 安装命令；旧 in-memory
+demo 子命令已于 2026-12-19 删除），或走网关 `POST /v1/plugins/{plugin_id}/activate`。
 
 然后在 AI 员工配置中启用：
 

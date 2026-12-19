@@ -1,0 +1,95 @@
+name: Dual-Engine Contract (pinned Node)
+
+# 双引擎契约门（2026-12-19 第五批 B）：此前 sidecar node:test 只在
+# 手动/tag 触发的 windows-installer 里跑，PR CI 的 pytest 分片无
+# Node 时 sidecar 集成测整组 skip——契约漂移可以静默合入。本工作流
+# 在相关路径变更时用钉版 Node 24.24.0（packaging/dual-engine-
+# manifest.json 单一权威，.nvmrc 同值）真跑 TS 核心 + Python 契约/
+# 暂存哈希门测试。只验证，不出包、不发布。
+
+on:
+  push:
+    paths:
+      - "sidecar/**"
+      - "src/dual_engine/**"
+      - "src/computer/lease.py"
+      - "packaging/dual-engine-manifest.json"
+      - "packaging/stage_payload.py"
+      - "packaging/toolchain.py"
+      - "compliance/DUAL-ENGINE-SBOM.json"
+      - ".nvmrc"
+      - ".github/workflows/dual-engine-contract.yml"
+      - ".github/workflows/windows-installer.yml"
+      - "tests/test_dual_engine_*.py"
+      - "tests/test_sidecar_convergence.py"
+      - "tests/computer/test_computer_sidecar_dual_engine.py"
+  pull_request:
+    paths:
+      - "sidecar/**"
+      - "src/dual_engine/**"
+      - "src/computer/lease.py"
+      - "packaging/dual-engine-manifest.json"
+      - "packaging/stage_payload.py"
+      - "packaging/toolchain.py"
+      - "compliance/DUAL-ENGINE-SBOM.json"
+      - ".nvmrc"
+      - ".github/workflows/dual-engine-contract.yml"
+      - ".github/workflows/windows-installer.yml"
+      - "tests/test_dual_engine_*.py"
+      - "tests/test_sidecar_convergence.py"
+      - "tests/computer/test_computer_sidecar_dual_engine.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+
+      # 钉版与 manifest/.nvmrc 同一值；parity 测试核五处钉版面一致，
+      # 这里再实测运行时恰为钉版（setup-node 装错版即红）。
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.24.0"
+
+      - name: Verify pinned Node runtime
+        run: |
+          pin="$(python3 -c "import json; print(json.load(open('packaging/dual-engine-manifest.json'))['node']['version'])")"
+          test "$(node --version)" = "v$pin"
+          test "$(cat .nvmrc)" = "$pin"
+          node --version
+
+      - name: Sidecar cores on pinned Node (zero-dependency node:test)
+        run: node --test "sidecar/src/**/*.test.ts"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install uv (pinned, same as ci.yml)
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.13"
+
+      - name: Install Dependencies (locked)
+        run: |
+          uv sync --frozen --no-dev --extra tests
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+
+      # Node 在 PATH 上：sidecar 集成测真起进程执行，不 skip。
+      - name: Contract parity + sidecar + staging hash gate tests
+        run: |
+          python -m pytest -q -p no:cacheprovider \
+            tests/test_dual_engine_contract_parity.py \
+            tests/test_dual_engine_sidecar.py \
+            tests/test_sidecar_convergence.py \
+            tests/test_dual_engine_node_bundle.py \
+            tests/test_dual_engine_pack_sbom.py \
+            tests/computer/test_computer_sidecar_dual_engine.py

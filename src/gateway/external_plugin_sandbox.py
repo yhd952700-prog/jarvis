@@ -20,17 +20,24 @@ reads its call from the ``JARVIS_SKILL_PARAMS`` environment variable
 (JSON ``{"tool": ..., "params": {...}}``) and prints exactly one JSON
 object to stdout. Anything else is a plugin failure, never a gateway
 success.
+
+Vault secrets (backend-five7): approved ``vault_ref`` values arrive
+only via ``secret_env`` and are placed solely in the child process
+environment (``JARVIS_VAULT_<INJECT_AS>``). They are never written to
+``input.json`` (the on-disk sidecar), never returned in the result
+dict, and never logged here; the caller scrubs plugin output.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import time
 import uuid
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from .skill_runtime import _PY_RUNNER, _parse_result, _sha256_file, data_root
 
@@ -46,6 +53,9 @@ def _runs_root() -> str:
     return os.path.join(data_root(), "external-plugin-runs")
 
 
+_SECRET_ENV_KEY_RE = re.compile(r"^JARVIS_VAULT_[A-Z][A-Z0-9_]{0,63}$")
+
+
 def run_external_entrypoint(
     *,
     plugin_id: str,
@@ -55,8 +65,21 @@ def run_external_entrypoint(
     allow_network: bool = False,
     timeout_seconds: int = 30,
     requester: str = "",
+    secret_env: Optional[Dict[str, str]] = None,
 ) -> Dict[str, Any]:
-    """Run one plugin entrypoint in the audit-hook sandbox."""
+    """Run one plugin entrypoint in the audit-hook sandbox.
+
+    ``secret_env`` values go only into the child environment; keys are
+    restricted to the ``JARVIS_VAULT_*`` namespace (fail-closed) so a
+    caller cannot smuggle arbitrary environment overrides.
+    """
+    clean_secret_env: Dict[str, str] = {}
+    for key, value in (secret_env or {}).items():
+        if not _SECRET_ENV_KEY_RE.match(str(key)):
+            raise ValueError(
+                "secret_env 键只允许 JARVIS_VAULT_<INJECT_AS> 形态，"
+                "拒绝运行。")
+        clean_secret_env[str(key)] = str(value)
     package_dir = os.path.abspath(package_dir)
     script_path = os.path.abspath(os.path.join(package_dir, script_rel))
     prefix = package_dir.rstrip("\\/") + os.sep
@@ -82,6 +105,7 @@ def run_external_entrypoint(
         "JARVIS_PLUGIN_ID": plugin_id,
         "JARVIS_RUN_DIR": run_dir,
         "JARVIS_ALLOW_NETWORK": "1" if allow_network else "0",
+        **clean_secret_env,
     }
     argv = [
         sys.executable, "-I", "-X", "utf8", "-c", _PY_RUNNER,

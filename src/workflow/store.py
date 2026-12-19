@@ -162,6 +162,10 @@ CREATE TABLE IF NOT EXISTS workflow_runs (
     variables_json     TEXT NOT NULL DEFAULT '{}',
     owner_account_id   TEXT NOT NULL DEFAULT '',
     submitted_by       TEXT NOT NULL DEFAULT '',
+    space_id           TEXT NOT NULL DEFAULT '',
+    durable_state      TEXT NOT NULL DEFAULT '',
+    durable_segment    INTEGER NOT NULL DEFAULT 0,
+    durable_segment_start TEXT NOT NULL DEFAULT '',
     current_node_id    TEXT,
     outcome            TEXT NOT NULL DEFAULT '',
     error              TEXT,
@@ -184,6 +188,7 @@ CREATE TABLE IF NOT EXISTS workflow_steps (
     seq          INTEGER NOT NULL DEFAULT 0,
     status       TEXT NOT NULL,
     attempt      INTEGER NOT NULL DEFAULT 1,
+    retryable    INTEGER,
     inputs_json  TEXT NOT NULL DEFAULT '{}',
     outputs_json TEXT NOT NULL DEFAULT '{}',
     error        TEXT,
@@ -322,6 +327,35 @@ class WorkflowStore:
             # 旧库迁移必须在建表脚本之前：_SCHEMA 里有引用新列的索引
             # （idx_wf_approvals_kind），先 ALTER 补列，脚本才能跑通。
             # 新库上表还不存在，跳过迁移（建表时新列已有）。
+            # durable 接线列（2026-12-19 全球扩展第三批分片 A）：run 的
+            # Space 身份与 durable 登记是业务真相，落 store；DBOS 只记
+            # 步骤凭据。旧行 space 为空 = 无 Space 身份，如实不用
+            # durable，绝不回填伪造。steps.retryable 供 checkpoint
+            # 提交窗崩溃后按原语义决定重试与否。
+            for table, columns in (
+                (
+                    "workflow_runs",
+                    (
+                        ("space_id", "TEXT NOT NULL DEFAULT ''"),
+                        ("durable_state", "TEXT NOT NULL DEFAULT ''"),
+                        ("durable_segment", "INTEGER NOT NULL DEFAULT 0"),
+                        ("durable_segment_start", "TEXT NOT NULL DEFAULT ''"),
+                    ),
+                ),
+                ("workflow_steps", (("retryable", "INTEGER"),)),
+            ):
+                exists = conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+                    (table,),
+                ).fetchone()
+                if not exists:
+                    continue
+                have = {
+                    str(row[1]) for row in conn.execute(f"PRAGMA table_info({table})")
+                }
+                for column, ddl in columns:
+                    if column not in have:
+                        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
             table_exists = conn.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table'"
                 " AND name='workflow_approvals'"
@@ -522,6 +556,8 @@ class WorkflowStore:
         inputs: Dict[str, Any],
         owner_account_id: str,
         submitted_by: str,
+        space_id: str = "",
+        durable_state: str = "",
     ) -> Dict[str, Any]:
         run_id = _new_id("run", 12)
         now = time.time()
@@ -530,9 +566,9 @@ class WorkflowStore:
             conn.execute(
                 "INSERT INTO workflow_runs(run_id, def_id, def_version, definition_json, name,"
                 " status, trigger_type, trigger_payload_json, inputs_json, variables_json,"
-                " owner_account_id, submitted_by, current_node_id, outcome, error, error_code,"
-                " created_at, started_at, finished_at, updated_at)"
-                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                " owner_account_id, submitted_by, space_id, durable_state, current_node_id,"
+                " outcome, error, error_code, created_at, started_at, finished_at, updated_at)"
+                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     run_id,
                     def_id,
@@ -546,6 +582,8 @@ class WorkflowStore:
                     _dumps(variables),
                     owner_account_id,
                     submitted_by,
+                    str(space_id or ""),
+                    str(durable_state or ""),
                     None,
                     "",
                     None,
@@ -557,6 +595,30 @@ class WorkflowStore:
                 ),
             )
         return self.get_run(run_id) or {}
+
+    def set_run_durable_segment(
+        self, run_id: str, *, segment: int, segment_start: str
+    ) -> None:
+        """登记当前 durable 分段与段首节点（审批通过推进分段时写）。
+
+        分段号与段首是业务真相：进程重启后据此重驱未在 DBOS 启动
+        的分段；已启动分段的段首以 DBOS workflow 参数为准，两者
+        由同一写入点保持一致。
+        """
+        with self._tx() as conn:
+            conn.execute(
+                "UPDATE workflow_runs SET durable_segment=?,"
+                " durable_segment_start=?, updated_at=? WHERE run_id=?",
+                (int(segment), str(segment_start or ""), time.time(), run_id),
+            )
+
+    def set_run_durable_state(self, run_id: str, durable_state: str) -> None:
+        with self._tx() as conn:
+            conn.execute(
+                "UPDATE workflow_runs SET durable_state=?, updated_at=?"
+                " WHERE run_id=?",
+                (str(durable_state or ""), time.time(), run_id),
+            )
 
     def get_run(self, run_id: str) -> Optional[Dict[str, Any]]:
         with self._lock:
@@ -685,9 +747,9 @@ class WorkflowStore:
                 step_id = str(existing["step_id"])
                 conn.execute(
                     "UPDATE workflow_steps SET status='running', attempt=?, inputs_json=?,"
-                    " outputs_json='{}', error=NULL, error_code=NULL, started_at=?,"
-                    " finished_at=NULL, duration_ms=NULL, updated_at=?, name=?, node_type=?"
-                    " WHERE step_id=?",
+                    " outputs_json='{}', error=NULL, error_code=NULL, retryable=NULL,"
+                    " started_at=?, finished_at=NULL, duration_ms=NULL, updated_at=?,"
+                    " name=?, node_type=? WHERE step_id=?",
                     (
                         attempt,
                         _dumps(inputs),
@@ -728,6 +790,7 @@ class WorkflowStore:
         outputs: Optional[Dict[str, Any]] = None,
         error: Optional[str] = None,
         error_code: Optional[str] = None,
+        retryable: Optional[bool] = None,
     ) -> Dict[str, Any]:
         if status not in STEP_STATUSES:
             raise StoreError(400, "invalid_status", f"未知步骤状态：{status}")
@@ -746,12 +809,13 @@ class WorkflowStore:
             )
             conn.execute(
                 "UPDATE workflow_steps SET status=?, outputs_json=?, error=?, error_code=?,"
-                " finished_at=?, duration_ms=?, updated_at=? WHERE step_id=?",
+                " retryable=?, finished_at=?, duration_ms=?, updated_at=? WHERE step_id=?",
                 (
                     status,
                     _dumps(outputs or {}),
                     error,
                     error_code,
+                    None if retryable is None else (1 if retryable else 0),
                     now,
                     duration_ms,
                     now,

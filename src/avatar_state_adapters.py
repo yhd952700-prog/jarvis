@@ -20,8 +20,8 @@
   workflow 审批决定/过期按 run inputs 归属发解除事件
   （mascot-producers），无归属时丢弃计数。
 W1+E 集成对齐（2026-12-16）后真实发出点：
-- 聊天 thinking/working/completed/error：JarvisAssistant.chat /
-  chat_stream / _generate_with_tools（agent_id = 本轮 bot_row.id，
+- 聊天 thinking/working/completed/error：JarvisAssistant 单管线
+  _run_turn（chat / chat_stream 双传输外壳，agent_id = 本轮 bot_row.id，
   无 Bot 会话为固定 jarvis）；
 - tool_running：ai.jarvis._execute_tool 真分发点 notify_tool_*
   单点发出（集成去重，归属 _avatar_agent_id()）；被治理闸/权限
@@ -327,10 +327,10 @@ SOURCE_STATUS: List[Dict[str, Any]] = [
         "实例；仅提供 map_employee_status 纯映射，未接线。",
     },
     {
-        "source": "collaboration delegate (ai.collaboration MultiAgentTeam)",
+        "source": "team delegate (ai.team_service via TeamOrchestrator)",
         "events": ["collaboration.started", "collaboration.ended"],
         "status": "connected",
-        "note": "F4 接通：delegate 同步执行与 _run_delegated 异步执行"
+        "note": "F4 接通：team_service 派活经 TeamOrchestrator 异步执行"
         "真实开始/结束时对执行者与派活者发 Collaborating 活动"
         "（Working 活动类型，非第 14 状态）；审批待批的 delegate_subtask"
         "不发协作（还没真正派下去，不冒充）。",
@@ -913,6 +913,28 @@ def resolve_known_bot_id(bot_id: Any) -> str:
     if bot is None or bot.get("archived"):
         return ""
     return clean
+
+
+def resolve_bot_space_id(bot_id: Any) -> str:
+    """员工所属 Space（服务端盖章来源）：只认员工记录的 space_id。
+
+    workflow durable 身份由此盖章，客户端声称的 space 不作数；
+    员工不存在/已归档/未归属 Space/员工库不可用一律返回 ""
+    （无 Space 身份，如实不用 durable，不猜不伪造）。
+    """
+    clean = bot_id.strip() if isinstance(bot_id, str) else ""
+    if not clean or clean == "jarvis":
+        return ""
+    try:
+        from src.workbench.store import get_workbench_store
+
+        bot = get_workbench_store().get_bot_unscoped(clean)
+    except Exception:  # noqa: BLE001 - 员工库不可用不猜 Space
+        logger.warning("resolve_bot_space_id lookup failed", exc_info=True)
+        return ""
+    if bot is None or bot.get("archived"):
+        return ""
+    return str(bot.get("space_id") or "").strip()
 
 
 def notify_user_input_required(

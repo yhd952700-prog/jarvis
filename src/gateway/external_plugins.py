@@ -35,12 +35,28 @@ membership; root with no membership binds ``""`` global_legacy;
 anything else fails closed ``space_required``). A manifest may not
 self-report ``space_id``/``company_id`` and may not carry raw
 credentials -- only a ``vault_ref`` declaration (shape-validated by
-``src.ai.vault_runtime.parse_vault_refs``, never resolved here, no
-secret material is stored). Storage is namespaced per Space, the same
+``src.ai.vault_runtime.parse_vault_refs``; no secret material is
+stored). Storage is namespaced per Space, the same
 plugin id may coexist in different Spaces, tool-name conflicts are
 judged within one Space only, and every verb re-verifies the record's
 Space (cross-Space is a neutral 404 with zero side effects; legacy
 mutations are root-only).
+
+Vault execution (backend-five7): a declared ``vault_ref`` is resolved
+at execute time through the existing credential approval chain
+(``src.ai.vault_runtime`` claim/finalize/complete, bound to entry +
+Space + employee) -- no second approval store. The execute caller
+names the employee via ``agent_id``; that employee's actual Space
+must equal the plugin's Space. Missing/mismatched identity, locked
+vault, cross-Space entry, or an in-flight claim all fail closed with
+zero execution and no approval burned; unapproved creates/reuses the
+bound credential approval and pauses (``awaiting_approval``). Plugin
+gates (registered/approved/tool/hash) run before any vault claim, so
+a plugin-side refusal never burns a vault approval. Plaintext goes
+only into the sandbox child environment as
+``JARVIS_VAULT_<INJECT_AS>`` -- never into params/``input.json``,
+the registry, approval detail, audit, logs, or the HTTP response
+(plugin output is scrubbed before return).
 
 Marketplace behaviour (listing / review / revenue share, roadmap
 #675) is explicitly out of scope here — it follows commercialisation
@@ -228,7 +244,8 @@ def _find_guarded(data: Dict[str, Any], plugin_id: str,
 
 
 def _reject_raw_credentials(value: Any, where: str) -> None:
-    """递归拒 raw 凭证键（凭证只许 vault_ref，且本面不解析 vault_ref）。"""
+    """递归拒 raw 凭证键（params 只许普通参数；vault_ref 只许
+    manifest 声明、execute 时经批准链解析，params 内出现即拒）。"""
     if isinstance(value, dict):
         for key, item in value.items():
             lowered = str(key).lower()
@@ -238,8 +255,9 @@ def _reject_raw_credentials(value: Any, where: str) -> None:
                            "凭证只许 vault_ref 引用。")
             if lowered == "vault_ref":
                 raise _err(400, "credential_must_use_vault_ref",
-                           f"{where} 的 vault_ref 须经保险库批准通道"
-                           "解析，插件执行面不解析、不透传。")
+                           f"{where} 的 vault_ref 不得随调用传入："
+                           "只许 manifest 声明，execute 时经保险库"
+                           "批准通道解析注入子进程 env。")
             _reject_raw_credentials(item, where)
     elif isinstance(value, list):
         for item in value:
@@ -267,6 +285,12 @@ def _validate_manifest(raw: Any) -> Dict[str, Any]:
         from src.ai.vault_runtime import parse_vault_refs
 
         refs = parse_vault_refs({"vault_ref": raw["vault_ref"]})
+        # inject_as 落子进程 env 名 JARVIS_VAULT_<大写>：大小写不敏感
+        # 重复会在 env 面碰撞（Windows env 更不分大小写），安装即拒。
+        lowered = [r["inject_as"].lower() for r in refs]
+        if len(set(lowered)) != len(lowered):
+            raise ValueError(
+                "vault_ref.inject_as 大小写不敏感重复：env 注入名会碰撞。")
         vault_ref = refs[0] if isinstance(raw["vault_ref"], dict) else refs
     plugin_id = str(raw.get("id") or "")
     if not _ID_RE.match(plugin_id):
@@ -356,10 +380,16 @@ class ApproveRequest(BaseModel):
 
 
 class ExecuteRequest(BaseModel):
-    """Run one declared tool of a registered + approved plugin."""
+    """Run one declared tool of a registered + approved plugin.
+
+    ``agent_id`` names the employee the vault credential approval is
+    bound to; required iff the plugin declares ``vault_ref`` (the
+    employee's actual Space must equal the plugin's Space).
+    """
 
     tool: str = Field(..., min_length=1)
     params: Dict[str, Any] = Field(default_factory=dict)
+    agent_id: Optional[str] = Field(default=None, max_length=128)
 
 
 @router.get("")
@@ -531,6 +561,96 @@ def approve_external_plugin(
     return {"plugin": _public(record)}
 
 
+def _vault_error(error: Dict[str, Any]) -> HTTPException:
+    """vault_runtime 错误结果 -> HTTP（绝不含明文，口径同聊天/MCP 面）。
+
+    awaiting_approval（含未批建单）403 带 approval_request_id，
+    批准后重试同一 execute 即放行一次；在途 claim 重复提交 409
+    复用同单；其余拒绝（锁定/跨 Space/不存在）403 fail-closed。
+    """
+    code = str(error.get("code") or "")
+    status = str(error.get("status") or "")
+    if code == "vault_use_claimed" or error.get("claim_in_progress"):
+        http_status, out_code = 409, "vault_use_claimed"
+    elif status == "awaiting_approval":
+        http_status, out_code = 403, code or "vault_use_not_approved"
+    else:
+        http_status, out_code = 403, code or "vault_unavailable"
+    detail: Dict[str, Any] = {
+        "code": out_code,
+        "message": str(error.get("error") or "保险库取用被拒绝，插件未执行。"),
+        "status": status or "forbidden",
+    }
+    if error.get("approval_request_id"):
+        detail["approval_request_id"] = error["approval_request_id"]
+    if error.get("vault_entry_id"):
+        detail["vault_entry_id"] = error["vault_entry_id"]
+    return HTTPException(status_code=http_status, detail=detail)
+
+
+def _claim_plugin_vault(snapshot: Dict[str, Any], body: ExecuteRequest,
+                        plugin_id: str):
+    """插件门全过后才 claim vault 批准（未批不执行不烧批准）。
+
+    返回 (secret_env, secret_values, inject_names, claim_ids,
+    agent_id)；无 vault_ref 声明返回空集。任一拒绝抛 HTTPException
+    且零执行：缺员工身份/员工实际 Space 与插件 Space 不等在 claim
+    前 fail-closed（不建永远消费不了的审批单）；未批建/复用绑
+    条目+Space+员工的 credential 审批暂停；锁定/跨 Space 条目/
+    在途 claim 由既有链拒绝，claim 失败已 release 不烧单。
+    """
+    raw_ref = snapshot.get("vault_ref")
+    if not raw_ref:
+        return {}, [], [], [], ""
+    from src.ai.vault_runtime import (
+        inject_vault_refs_claimed, parse_vault_refs,
+        vault_runtime_enabled)
+    from src.gateway import vault as vault_mod
+
+    if not vault_runtime_enabled():
+        raise _err(403, "vault_runtime_disabled",
+                   "保险库运行时取用已关闭，声明 vault_ref 的插件"
+                   "拒绝执行（不透传引用、不降级无凭证运行）。")
+    try:
+        refs = parse_vault_refs({"vault_ref": raw_ref})
+    except ValueError as exc:
+        raise _err(403, "vault_ref_invalid",
+                   f"插件 vault_ref 声明非法，拒绝执行：{exc}") from exc
+    lowered = [r["inject_as"].lower() for r in refs]
+    if len(set(lowered)) != len(lowered):
+        raise _err(403, "vault_ref_invalid",
+                   "vault_ref.inject_as 大小写不敏感重复，env 注入名"
+                   "会碰撞，拒绝执行。")
+    agent_id = str(body.agent_id or "").strip()
+    if not agent_id:
+        raise _err(403, "vault_agent_required",
+                   "插件声明了 vault_ref：execute 须带 agent_id 指明"
+                   "批准绑定的员工，无身份拒绝执行、不建审批。")
+    plugin_space = _record_space(snapshot)
+    try:
+        actual_space = vault_mod.agent_space_id(agent_id)
+    except Exception as exc:  # noqa: BLE001 - 身份复核故障 fail-closed
+        raise _err(403, "vault_unavailable",
+                   "员工 Space 复核失败，拒绝执行。") from exc
+    if actual_space != plugin_space:
+        raise _err(403, "vault_space_moved",
+                   "员工实际 Space 与插件 Space 不一致，拒绝执行、"
+                   "不建审批、不消费既有批准。")
+    exec_args, secrets, error, claim_ids = inject_vault_refs_claimed(
+        {}, refs, agent_id=agent_id, space_id=plugin_space,
+        tool_name=f"external_plugin:{plugin_id}/{body.tool}")
+    if error is not None:
+        raise _vault_error(error)
+    secret_env = {
+        f"JARVIS_VAULT_{ref['inject_as'].upper()}":
+            str(exec_args[ref["inject_as"]])
+        for ref in refs
+    }
+    return (secret_env, list(secrets),
+            [ref["inject_as"] for ref in refs], list(claim_ids),
+            agent_id)
+
+
 @router.post("/{plugin_id}/execute")
 def execute_external_plugin(
     plugin_id: str,
@@ -568,17 +688,42 @@ def execute_external_plugin(
     allow_network = bool(snapshot.get("network")) and bool(
         snapshot.get("approved_network")
     )
+    # vault claim 在全部插件门之后：插件侧拒绝绝不烧 vault 批准；
+    # finalize（锁/迁 Space 复核 + at-most-once 消费）在 spawn 前，
+    # 失败 release 恢复批准、零执行；明文只进子进程 env。
+    (secret_env, secret_values, inject_names,
+     claim_ids, vault_agent) = _claim_plugin_vault(
+        snapshot, body, plugin_id)
+    if claim_ids:
+        from src.ai.vault_runtime import (
+            complete_vault_claims, finalize_vault_execution)
+
+        finalize_error = finalize_vault_execution(
+            claim_ids, agent_id=vault_agent,
+            space_id=_record_space(snapshot))
+        if finalize_error is not None:
+            raise _vault_error(finalize_error)
     try:
-        result = run_external_entrypoint(
-            plugin_id=plugin_id,
-            package_dir=snapshot["install_dir"],
-            script_rel=snapshot["entrypoint"],
-            params={"tool": body.tool, "params": body.params},
-            allow_network=allow_network,
-            requester=principal,
-        )
-    except ValueError as exc:
-        raise _err(409, "run_refused", str(exc)) from exc
+        try:
+            result = run_external_entrypoint(
+                plugin_id=plugin_id,
+                package_dir=snapshot["install_dir"],
+                script_rel=snapshot["entrypoint"],
+                params={"tool": body.tool, "params": body.params},
+                allow_network=allow_network,
+                requester=principal,
+                secret_env=secret_env,
+            )
+        except ValueError as exc:
+            raise _err(409, "run_refused", str(exc)) from exc
+    finally:
+        if claim_ids:
+            complete_vault_claims(claim_ids, agent_id=vault_agent)
+        secret_env.clear()
+    if secret_values:
+        from src.ai.vault_runtime import scrub_secrets
+
+        result = scrub_secrets(result, secret_values)
     _audit_emit(
         "v10.external_plugin.executed", module="src.gateway.external_plugins",
         actor=principal, plugin_id=plugin_id, tool=body.tool,
@@ -586,6 +731,8 @@ def execute_external_plugin(
         status=result["status"], outcome=(
             "success" if result["status"] == "ok" else "deny"
         ),
+        vault_agent_id=vault_agent or None,
+        vault_inject_as=inject_names or None,
     )
     if result["status"] == "sandbox_denied":
         raise _err(403, "sandbox_denied",
@@ -604,6 +751,7 @@ def execute_external_plugin(
         "duration_ms": result["duration_ms"],
         "run_id": result["run_id"],
         "network_allowed": result["network_allowed"],
+        "vault_injected": inject_names,
     }
 
 

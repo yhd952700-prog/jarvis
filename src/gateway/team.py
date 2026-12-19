@@ -21,7 +21,7 @@ from typing import Any, Dict, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from ..team import advance_task, create_team_task, get_team_store, sync_decisions
+from ..team import get_team_store
 from .policy import require_human_principal, require_write_principal
 
 router = APIRouter(prefix="/v1/team", tags=["team"])
@@ -194,6 +194,312 @@ def advance(
     result = advance_task(store, task_id, principal)
     _push_refresh(principal)
     return {"task": result}
+
+
+
+# ── 小队任务拆分与推进（原 src/team/dispatcher，第七批迁入真路由）──
+# 拆分规则是关键词启发式（不调模型、不编造「已理解」）；执行编排唯一
+# 权威 = TeamOrchestrator（子任务预绑定 team:<kind> 执行者，派活登记
+# 唯一面 delegation_registry，跨 Space/环/超深 fail-closed 拒绝且不跑
+# handler）。files/reminder 是真 handler；research/code 没有可执行的
+# 真实 handler，直接建审批待办问 Hughes，批了也只记 approved_waiting，
+# 绝不假装已做完。src/team/dispatcher.py 已删除，不再有第二派活面。
+
+SUBTASK_KINDS = ("research", "files", "reminder", "code")
+
+_KIND_KEYWORDS = (
+    ("research", ("查", "搜索", "资料", "联网", "找找", "了解")),
+    ("files", ("文件", "整理", "归档", "找文件", "文件夹")),
+    ("reminder", ("提醒", "到点", "定时", "记得", "别忘")),
+    ("code", ("代码", "改代码", "修", "写程序", "加功能", "bug", "BUG")),
+)
+
+_KIND_LABELS = {
+    "research": "查资料",
+    "files": "整理文件",
+    "reminder": "管提醒",
+    "code": "写代码",
+}
+
+#: 批了之后等的能力接线说明（写进子任务 detail，界面直接展示）。
+_WAITING_NOTES = {
+    "research": "已批准，等联网搜索接线（6-4）后执行；现在不会假装已查完。",
+    "code": "已批准，等自改代码二期（自动提议）后执行；现在不会假装已改完。",
+}
+
+
+def decompose(title: str):
+    """把一句话任务拆成 ``[(kind, 子任务标题)]``（至少一个，不编造）。"""
+    text = str(title or "").strip()
+    found = []
+    for kind, keywords in _KIND_KEYWORDS:
+        if any(word in text for word in keywords):
+            found.append((kind, f"{_KIND_LABELS[kind]}：{text[:60]}"))
+    if not found:
+        found.append(("research", f"先弄清任务范围：{text[:60]}"))
+    return found
+
+
+def create_team_task(store, title: str, created_by: str) -> Dict[str, Any]:
+    """建单 + 拆子任务 + 记事件；不执行任何子任务（执行走 advance_task）。"""
+    title = str(title or "").strip()
+    if not title:
+        raise ValueError("任务标题不能为空")
+    task = store.create_task(title, created_by)
+    task_id = str(task["task_id"])
+    parts = decompose(title)
+    for kind, subtask_title in parts:
+        store.add_subtask(task_id, kind, subtask_title)
+    store.add_event(task_id, "created", f"Jarvis 把任务拆成 {len(parts)} 个子任务")
+    return store.get_task(task_id) or task
+
+
+def _workspace_root():
+    from pathlib import Path
+
+    from src.common.data_paths import data_root
+
+    root = data_root()
+    if root is not None:
+        return root / "workspace"
+    return Path(__file__).resolve().parents[2] / "data" / "workspace"
+
+
+def _run_files_subtask(store, task_id: str, subtask: Dict[str, Any], title: str) -> None:
+    """整理文件 worker：只读列工作区文件，返回真实匹配结果。"""
+    store.update_subtask(str(subtask["subtask_id"]), status="running", progress=30)
+    root = _workspace_root()
+    keywords = [word for word in ("文件", "整理", "归档") if word in title]
+    matched = []
+    total = 0
+    if root.is_dir():
+        for path in sorted(root.rglob("*")):
+            if not path.is_file():
+                continue
+            total += 1
+            if total > 500:
+                break
+            if not keywords or any(word in path.name for word in keywords):
+                matched.append(path.name)
+                if len(matched) >= 20:
+                    break
+    store.update_subtask(
+        str(subtask["subtask_id"]),
+        status="done",
+        progress=100,
+        detail=f"工作区共 {total} 个文件，匹配 {len(matched)} 个：{', '.join(matched[:10]) or '无'}",
+    )
+    store.add_event(task_id, "subtask_done", f"整理文件完成：匹配 {len(matched)} 个文件")
+
+
+def _run_reminder_subtask(store, task_id: str, subtask: Dict[str, Any],
+                          title: str, principal: str) -> None:
+    """管提醒 worker：调提醒服务真建提醒；建不出来转拍板。"""
+    store.update_subtask(str(subtask["subtask_id"]), status="running", progress=30)
+    try:
+        from src.tasks.reminders import get_reminder_service
+
+        record = get_reminder_service().create(principal, title)
+        store.update_subtask(
+            str(subtask["subtask_id"]),
+            status="done",
+            progress=100,
+            detail=f"提醒已建：{record.get('title') or title}（{record.get('run_at') or ''}）",
+        )
+        store.add_event(task_id, "subtask_done", "提醒已创建")
+    except Exception as exc:  # noqa: BLE001 - 建提醒失败不算任务失败，转拍板问人
+        _ask_decision(
+            store, task_id, subtask, principal,
+            question=f"提醒没建起来（{type(exc).__name__}）：要不要换个说法再建？原文：{title[:80]}",
+        )
+
+
+def _ask_decision(store, task_id: str, subtask: Dict[str, Any],
+                  principal: str, *, question: str) -> None:
+    """需要拍板：建审批中心待办，子任务记 needs_decision（等 Hughes 点）。"""
+    from .decision_approval import TEAM_DEF_ID, create_decision_approval
+
+    created = create_decision_approval(
+        title=f"小队子任务待拍板：{subtask['title'][:60]}",
+        operation="team.decision",
+        reason=question,
+        submitted_by=principal,
+        owner_account_id=principal,
+        def_id=TEAM_DEF_ID,
+    )
+    store.update_subtask(
+        str(subtask["subtask_id"]),
+        status="needs_decision",
+        progress=50,
+        detail=question,
+        approval_id=created["approval_id"],
+        run_id=created["run_id"],
+    )
+    store.add_event(
+        task_id, "needs_decision",
+        f"子任务「{subtask['title'][:30]}」已送进审批中心等拍板",
+    )
+
+
+def advance_task(store, task_id: str, principal: str,
+                 space_id: str = "",
+                 child_space_id: Optional[str] = None) -> Dict[str, Any]:
+    """推进一单：只跑 queued 的子任务，经 TeamOrchestrator 唯一权威执行。
+
+    子任务按 kind 预绑定执行者 team:<kind>（成员停用转拍板、不登记；
+    未知 kind 直接记失败、不登记）；其余子任务建预绑定图串行执行，
+    每件先经 delegation_registry 登记，跨 Space/环/超深拒绝即该子任务
+    记 failed 且 handler 不跑，其余子任务照常推进。
+    """
+    from src.ai.orchestration import TeamOrchestrator, build_preassigned_graph
+
+    task = store.get_task(task_id)
+    if task is None:
+        raise ValueError(f"任务不存在：{task_id}")
+    title = str(task.get("title") or "")
+    specs = []
+    subtask_by_id: Dict[str, Dict[str, Any]] = {}
+    for subtask in task.get("subtasks") or []:
+        if str(subtask.get("status")) != "queued":
+            continue
+        kind = str(subtask.get("kind"))
+        if kind not in _KIND_LABELS:
+            store.update_subtask(
+                str(subtask["subtask_id"]), status="failed",
+                detail=f"未知的子任务类型：{kind}")
+            continue
+        member = None
+        try:
+            member = store.get_member_by_kind(principal, kind)
+        except AttributeError:  # pragma: no cover - 旧替身 store 没有成员表
+            member = None
+        if member is None:
+            # 空白开局：派活时按需为该 kind 建一条成员记录（只建这一种）。
+            try:
+                member = store.ensure_member_for_kind(principal, kind)
+            except AttributeError:  # pragma: no cover - 旧替身 store 没有成员表
+                member = None
+        if member is not None and not member.get("active"):
+            _ask_decision(
+                store, task_id, subtask, principal,
+                question=(
+                    f"子任务「{_KIND_LABELS[kind]}」对应的成员"
+                    f"「{member.get('name') or kind}」已被停用：先在小队里启用它"
+                    "（或换个成员），再决定要不要做这一步。"
+                ),
+            )
+            continue
+        subtask_id = str(subtask["subtask_id"])
+        subtask_by_id[subtask_id] = subtask
+        specs.append({
+            "id": subtask_id,
+            "description": str(subtask.get("title") or title),
+            "task_type": "general",
+            "bot_id": f"team:{kind}",
+            "metadata": {"delegation_task_id": task_id, "kind": kind},
+        })
+
+    if specs:
+        def _runner(bot_id: str, brief: str, *, idempotency_key: str) -> str:
+            # idempotency_key = f"{goal_id}:{node_id}:{attempt}"，
+            # goal_id 即本单 task_id，node_id 即 subtask_id。
+            subtask_id = idempotency_key.rsplit(":", 1)[0][len(task_id) + 1:]
+            subtask = subtask_by_id[subtask_id]
+            kind = str(subtask.get("kind"))
+            if kind == "files":
+                _run_files_subtask(store, task_id, subtask, title)
+            elif kind == "reminder":
+                _run_reminder_subtask(store, task_id, subtask, title, principal)
+            else:  # research / code：无真实 handler，进审批问人
+                _ask_decision(
+                    store, task_id, subtask, principal,
+                    question=(
+                        f"子任务「{_KIND_LABELS[kind]}」需要你拍板："
+                        f"范围是「{title[:80]}」，确认无误我就动手；"
+                        "现在还没有自动执行这一步的能力，批了我也不会假装已做完。"
+                    ),
+                )
+            return kind
+
+        graph = build_preassigned_graph(task_id, title, specs)
+        members = [
+            {"id": f"team:{kind}", "name": _KIND_LABELS[kind],
+             "space_id": child_space_id or ""}
+            for kind in sorted({str(s["metadata"]["kind"]) for s in specs})
+        ]
+        orch = TeamOrchestrator(
+            graph, members, _runner,
+            lead_id=principal, space_id=space_id or "",
+            allow_substitute=False, synthesize=False,
+        )
+        result = orch.run(task_id, task_timeout_seconds=300.0, max_parallel=1)
+        for item in result.get("items") or []:
+            if item.get("status") == "failed":
+                subtask = subtask_by_id.get(str(item.get("task_id")))
+                if subtask is None:
+                    continue
+                error = str(item.get("error") or "子任务执行失败")
+                store.update_subtask(
+                    str(subtask["subtask_id"]), status="failed", detail=error)
+                store.add_event(
+                    task_id, "delegation_rejected",
+                    f"子任务「{subtask['title'][:30]}」委派登记被拒绝：{error}")
+
+    task = store.get_task(task_id) or task
+    statuses = [str(item.get("status")) for item in task.get("subtasks") or []]
+    if statuses and all(status == "done" for status in statuses):
+        store.update_task_status(task_id, "done")
+    elif any(status == "needs_decision" for status in statuses):
+        store.update_task_status(task_id, "waiting_decision")
+    elif any(status == "failed" for status in statuses):
+        store.update_task_status(task_id, "partial")
+    return store.get_task(task_id) or task
+
+
+def sync_decisions(store, task_id: str) -> Dict[str, Any]:
+    """把审批中心的结论同步回子任务：通过→approved_waiting，拒绝→failed。"""
+    from .decision_approval import decision_status
+
+    task = store.get_task(task_id)
+    if task is None:
+        raise ValueError(f"任务不存在：{task_id}")
+    changed = False
+    for subtask in task.get("subtasks") or []:
+        if str(subtask.get("status")) != "needs_decision":
+            continue
+        approval_id = str(subtask.get("approval_id") or "")
+        if not approval_id:
+            continue
+        approval = decision_status(approval_id)
+        if approval is None:
+            continue
+        status = str(approval.get("status"))
+        if status == "approved":
+            kind = str(subtask.get("kind"))
+            store.update_subtask(
+                str(subtask["subtask_id"]),
+                status="approved_waiting",
+                progress=60,
+                detail=_WAITING_NOTES.get(kind, "已批准，等对应能力接线后执行。"),
+            )
+            store.add_event(task_id, "decision_approved", f"子任务「{subtask['title'][:30]}」已批准")
+            changed = True
+        elif status == "rejected":
+            store.update_subtask(
+                str(subtask["subtask_id"]),
+                status="failed",
+                detail="Hughes 在审批中心拒绝了这个子任务。",
+            )
+            store.add_event(task_id, "decision_rejected", f"子任务「{subtask['title'][:30]}」被拒绝")
+            changed = True
+    if changed:
+        task = store.get_task(task_id) or task
+        statuses = [str(item.get("status")) for item in task.get("subtasks") or []]
+        if any(status == "failed" for status in statuses):
+            store.update_task_status(task_id, "partial")
+        elif all(status in ("done", "approved_waiting") for status in statuses) and statuses:
+            store.update_task_status(task_id, "waiting_capability")
+    return store.get_task(task_id) or task
 
 
 __all__ = ["router"]

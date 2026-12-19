@@ -122,3 +122,17 @@ def test_cli_bench_sizing(capsys):
 def test_cli_no_subcommand_errors():
     with pytest.raises(SystemExit):
         main([])
+
+
+def test_cli_plugin_demo_subcommand_removed():
+    """The in-memory demo `plugin` subcommand was deleted (2026-12-19,
+    backend-five7 deadcode): it reported fake install/enable state that
+    never reached the real plugin registry. Live plugin surfaces are
+    GET /v1/plugins and /v1/external-plugins; the CLI must not grow a
+    demo plugin surface back."""
+    with pytest.raises(SystemExit):
+        main(["plugin", "list"])
+    with pytest.raises(ModuleNotFoundError):
+        __import__("src.cli.plugin_commands")
+    with pytest.raises(ModuleNotFoundError):
+        __import__("src.plugins.plugin_manager")

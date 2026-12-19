@@ -13,6 +13,14 @@
 // surfaces through the page error path, never a local fake success.
 // Demo mode is labelled local data and offers only the local
 // mark-done intent. No HTML-string channel, no component-local style.
+//
+// Workflow run recovery (global3 shard B): the work page also
+// consumes GET /v1/workflow/runs + /runs/{id}/recovery-status
+// (durable contract {space_id, run_id, workflow_id,
+// durable_enabled, state}). Labels come from the page store
+// mapping of the backend state verbatim — disabled /
+// unavailable / not_started are shown as-is, never dressed up
+// as persisted/recovered. Live mode only; demo shows no card.
 import React, { useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
@@ -31,12 +39,21 @@ export interface IslandTaskDetail {
   steps: { name: string; statusLabel: string }[];
   runs: { status: string; error: string }[];
 }
+export interface IslandRecoveryRun {
+  id: string;
+  name: string;
+  statusLabel: string;
+  recoveryState: string;
+  recoveryLabel: string;
+}
 export interface TaskSnapshot {
   live: boolean;
   employees: { id: string; name: string }[];
   tasks: IslandTask[];
   detail: IslandTaskDetail | null;
   confirmCancelId: string;
+  recoveryErr: string;
+  recoveryRuns: IslandRecoveryRun[];
 }
 export interface TaskBridge {
   onAssign(employeeId: string, text: string): Promise<boolean>;
@@ -175,6 +192,34 @@ function TaskList({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) 
           ))}
         </div>
       )}
+      {snap.live && (snap.recoveryRuns.length || snap.recoveryErr) ? (
+        <div className="card" style={{ marginTop: 12 }}>
+          <div className="k">流程运行恢复</div>
+          {snap.recoveryErr ? (
+            <div className="work-row">
+              <div>
+                恢复状态读取失败
+                <small>{snap.recoveryErr}</small>
+              </div>
+            </div>
+          ) : (
+            snap.recoveryRuns.map((r) => (
+              <div className="work-row" key={r.id}>
+                <div>
+                  <b>{r.name}</b>
+                  <small>
+                    {r.statusLabel}
+                    {" · "}
+                    <span data-recovery-state={r.recoveryState}>
+                      {r.recoveryLabel}
+                    </span>
+                  </small>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      ) : null}
     </>
   );
 }

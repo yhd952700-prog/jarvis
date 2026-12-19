@@ -232,6 +232,7 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "computer.lease": _op_method(1),
     "approval.validate": _op_method(1),
     "routines.schedule": _op_method(1),
+    "budget.policy": _op_method(1),
     "computer.lifecycle": _op_method(0),
     "approval.face": _op_method(0),
     "system.idle_sweep": {
@@ -287,9 +288,12 @@ REQUEST_ENVELOPE_SCHEMA: dict[str, Any] = {
         "params": {"type": "object"},
         "timestamp_ms": {"type": "integer", "minimum": 0},
         "nonce": {"type": "string", "minLength": 16, "maxLength": 128},
-        # Space layer: signed; computer.recovery/idle, security.* and
-        # routines.schedule require
-        # envelope==params space.
+        # Space layer: signed. Space-scoped op methods (incl.
+        # budget.policy) require envelope == params.space_id; a payload
+        # claiming a Space (approval.face/computer.lifecycle spaceId)
+        # must claim that same Space and carry it in the envelope;
+        # system.* refuse an envelope Space; spaceless methods accept
+        # it as the reserved field, never trusted for authorization.
         "space_id": {"type": "string", "minLength": 1, "maxLength": 128},
     },
     "additionalProperties": False,

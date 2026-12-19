@@ -67,7 +67,7 @@ def test_node_pin_surfaces_unified():
 def test_root_sbom_contains_dual_engine_union_no_duplicates():
     gen = _load("pack_generate_sbom", "scripts/generate_sbom.py")
     dual = gen.dual_engine_components()
-    assert len(dual) == 9  # node + sidecar + 五家移植件 + rakazo idle/wake + rakazo routines schedule
+    assert len(dual) == 10  # node + sidecar + 五家移植件 + rakazo idle/wake + rakazo routines schedule + paperclip budget policy
     data = json.loads(
         (ROOT / "docs/compliance/sbom-cyclonedx.json").read_text(
             encoding="utf-8"))
@@ -149,23 +149,17 @@ def test_copy_sidecar_windows_runtime_fail_closed(tmp_path):
         stage.copy_sidecar(
             app, require_node_runtime=True,
             node_runtime_dir=tmp_path / "empty")
-    # 暂存了可执行文件但版本不符（本机 node v24.22.1 冒充钉版）也拒绝；
-    # 跨平台 exe 无法执行校验时如实记 unverified，不冒充已校验。
+    # 非 exe 的 `node` 只能靠 --version 字符串自证（脚本可冒充钉版
+    # v24.24.0）：正式包唯一认版门是官方 node.exe SHA256，一律拒绝。
     staging = tmp_path / "node-runtime"
     staging.mkdir()
     (staging / "LICENSE").write_text("MIT\n" * 200, encoding="utf-8")
     if sys.platform == "win32":
         pytest.skip("Windows 上需真 node.exe 暂存，另行真机验证")
     (staging / "node").write_text(
-        "#!/bin/sh\necho v24.22.1\n", encoding="utf-8")
+        "#!/bin/sh\necho v24.24.0\n", encoding="utf-8")
     (staging / "node").chmod(0o755)
-    with pytest.raises(SystemExit, match="24.24.0"):
+    with pytest.raises(SystemExit, match="node.exe"):
         stage.copy_sidecar(
             app, require_node_runtime=True, node_runtime_dir=staging)
-    (staging / "node").write_text(
-        "#!/bin/sh\necho v24.24.0\n", encoding="utf-8")
-    info = stage.copy_sidecar(
-        app, require_node_runtime=True, node_runtime_dir=staging)
-    assert info["node_runtime"] == "bundled-version-verified"
-    assert (app / "runtime-node/node").is_file()
-    assert (app / "runtime-node/LICENSE").is_file()
+    assert not (app / "runtime-node/node").exists()

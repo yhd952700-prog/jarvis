@@ -176,6 +176,24 @@
       "sbom_component_name": "rakazo/dual-engine-routines-schedule",
       "type": "upstream_core_port",
       "version": "1cf4ae3349e602973d8212eb30edb941a26698b3"
+    },
+    {
+      "delete_old": "src/integrations/paperclip/budget_policy.py Python judgement deleted (policy validator bounds, window bounds, status/threshold/unpriced evaluation, incident suggestion, recommended action, incident-resolution validation, USD->micro conversion); module is now shapes/adapter over src/dual_engine/budget.py, sidecar unavailable fail-closed no fallback, never a fabricated ok",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-budget-policy",
+      "notice_note": "Upstream NOTICE none at repository root at the pinned commit; no enterprise/ee paths in the ported directories (whole tree MIT at pin). DB/admission/reservation orchestration not ported; Python persistence/approval remains single truth.",
+      "paths": [
+        "packages/shared/src/types/budget.ts",
+        "packages/shared/src/validators/budget.ts",
+        "packages/shared/src/constants.ts",
+        "server/src/services/budgets.ts"
+      ],
+      "ported_into": "sidecar/src/budget-policy.ts (IPC budget.policy; Python adapter src/dual_engine/budget.py + src/integrations/paperclip/budget_policy.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-budget-policy",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",
