@@ -1833,7 +1833,7 @@
         },
         {
           "name": "liuhao:feature-flag",
-          "value": "JARVIS_OPENCLAW_BALANCED_JSON_ENABLED (default off)"
+          "value": "JARVIS_OPENCLAW_BALANCED_JSON_ENABLED (default on; explicit 0/false/no/off rolls back)"
         },
         {
           "name": "liuhao:wiring-status",
@@ -1892,7 +1892,7 @@
         },
         {
           "name": "liuhao:feature-flag",
-          "value": "JARVIS_OPENCLAW_CHANNEL_ENABLED (default off)"
+          "value": "JARVIS_OPENCLAW_CHANNEL_ENABLED (default on; explicit 0/false/no/off rolls back)"
         },
         {
           "name": "liuhao:wiring-status",
@@ -1951,7 +1951,7 @@
         },
         {
           "name": "liuhao:feature-flag",
-          "value": "JARVIS_OPENCLAW_UTF16_SLICE_ENABLED (default off)"
+          "value": "JARVIS_OPENCLAW_UTF16_SLICE_ENABLED (default on; explicit 0/false/no/off rolls back)"
         },
         {
           "name": "liuhao:wiring-status",
