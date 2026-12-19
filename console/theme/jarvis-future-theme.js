@@ -63,10 +63,10 @@
     if (m && m.getAttribute("content") !== EXPECTED_TC) m.setAttribute("content", EXPECTED_TC);
   }
   fixThemeColor();
-  if (document.head && window.MutationObserver) {
-    new MutationObserver(fixThemeColor).observe(document.head, {
+  if (document.head && window.__jarvisObserve) {
+    window.__jarvisObserve(document.head, {
       attributes: true, attributeFilter: ["content"], subtree: true,
-    });
+    }, fixThemeColor);
   }
 
   function toast(msg) {
@@ -754,7 +754,7 @@
     list.dataset.jfWatch = "1";
     lastBotCount = list.querySelectorAll(".wb-msg-bot").length;
     var pending = false;
-    var obs = new MutationObserver(function () {
+    function onChatMutations() {
       if (pending) return; pending = true;
       setTimeout(function () {
         pending = false;
@@ -785,8 +785,10 @@
         if (vc && vc.getClientRects().length) setListening(true);
         syncApproval();
       }, 150);
-    });
-    obs.observe(list, { childList: true, subtree: true });
+    }
+    /* F-04: SPA 换列表时退订旧观察，旧版 observer 永不 disconnect（泄漏）。 */
+    if (watchChat._off) watchChat._off();
+    watchChat._off = window.__jarvisObserve(list, { childList: true, subtree: true }, onChatMutations);
   }
 
   /* ================= idle dimming ================= */
@@ -854,13 +856,13 @@
   function ensureAll() {
     ensureSwitch(); ensureStatus(); buildStage(); buildTabs(); ensureSpaceFallback(); watchChat(); syncApproval(); scrollPendingAnchor(); ensureRailStrip();
   }
-  var obs = new MutationObserver(function () {
+  function onBodyMutations() {
     if (tickPending) return; tickPending = true;
     setTimeout(function () { tickPending = false; ensureAll(); }, 200);
-  });
+  }
   function boot() {
     ensureAll(); armDim();
-    if (document.body) obs.observe(document.body, { childList: true, subtree: true });
+    if (document.body) window.__jarvisObserve(document.body, { childList: true, subtree: true }, onBodyMutations);
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
   else boot();
