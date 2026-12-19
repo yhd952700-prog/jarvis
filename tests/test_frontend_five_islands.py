@@ -797,8 +797,8 @@ def test_fe8_residual_cleanup():
                  'JarvisClean.on(document,"keydown"',
                  'on(document, "click"'):
         assert term in author, term
-    # !important: fe8/important shard merged 8 -> 6.
-    assert author.count("!important") == 6
+    # !important: fe8 8 -> 6, fe9 cascade-layer root cure 6 -> 0.
+    assert author.count("!important") == 0
 def test_fe8_important_cleanup():
     """Eighth batch B: author !important 8 -> 6 by per-item
     computed-style experiments (desktop/mobile x normal/reduced).
@@ -818,4 +818,34 @@ def test_fe8_important_cleanup():
     org = (ROOT / "frontend/src/workbench/org-stage-island.tsx").read_text(
         encoding="utf-8")
     assert "lsLean" in org and 'addEventListener("change"' in org
-    assert author.count("!important") == 6
+    # fe9 superseded the six kept priorities with cascade layers.
+    assert author.count("!important") == 0
+
+def test_fe9_important_layer_cleanup():
+    """Ninth batch A: last 6 !important root-cured by cascade layers.
+    All component CSS lives in @layer workbench; the six cross-
+    component guarantees (select chevron padding-right, reduced-
+    motion animation/transition/scroll-behavior, mobile button
+    44px min-height/min-width) live in the top @layer guarantees,
+    whose layer order beats component specificity (incl. ID rules
+    like #liveBanner button) without !important or selector hacks.
+    Verified computed-style + pixel identical to baseline 1d28958b
+    on desktop1440/mobile390 x normal/reduced, 7 surfaces."""
+    author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
+        HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
+    assert author.count("!important") == 0
+    assert "@layer workbench,guarantees;" in author
+    assert author.count("@layer workbench{") == 1
+    assert author.count("@layer guarantees{") == 1
+    guarantees = author.split("@layer guarantees{", 1)[1].split("</style>", 1)[0]
+    for rule in ("select{padding-right:34px}",
+                 "@media(prefers-reduced-motion:reduce){*,*::before,*::after"
+                 "{animation:none;transition:none;scroll-behavior:auto}}",
+                 "body.mobile button{min-height:44px;min-width:44px}"):
+        assert rule in guarantees, rule
+    # Inline styles must not weaken guarantee properties (they would
+    # bypass layer order): islands set no paddingRight/scrollBehavior.
+    for src in (ROOT / "frontend/src/workbench").glob("*.tsx"):
+        text = src.read_text(encoding="utf-8")
+        assert "paddingRight" not in text, src.name
+        assert "scrollBehavior" not in text, src.name

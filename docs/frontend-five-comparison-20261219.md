@@ -970,3 +970,52 @@ avgrid/ls-actor 已无条目；Playwright 基线同流程像素 diff
 已用等待排除并目检确认）；ls-actor 实时切换断言全过。
 未动固定名/staging/releases/latest，未正式发布，
 enterprise/ee 未碰。剩余 !important 6 条均为实测承重保留。
+
+## 第九批片A !important 6 根治（fe9/important-20261219，基线 1d28958b）
+
+剩余 6 条逐条查竞争根因后以级联层单权威根治，6→0，无保留登记：
+全部组件 CSS 入 `@layer workbench`，6 条跨组件保证入顶层
+`@layer guarantees`（层序 `@layer workbench,guarantees;` 胜过组件
+特异度，含 ID 规则），禁止 !important 与特异度 hack 选择器。
+防撞：治理 merge-20261219c 在途含旧基线 cascade 8→0，本片以
+integration 现树 1d28958b 为准、未碰治理分支；串行合并时
+guarantees 层为唯一权威，不双真相。
+
+- select padding-right:34px：竞争源 .modal/.mh/.work-form select 与
+  .set-sel/.chip 的 padding 简写特异度更高。只把 padding-right 一条
+  移入 guarantees 层，其余 select 声明（border/min-height 等）仍在
+  workbench 层受组件规则正常竞争，避免整规则升层改 computed。
+- reduced-motion animation/transition/scroll-behavior 三条：通用
+  选择器特异度为零，任何组件声明都胜出，JS matchMedia 加类仍是
+  特异度战；级联层是规范解法。整表入层后 @keyframes（23 个）在
+  workbench 层内仍正常解析（探针 bob 运行中/reduced 时 none）。
+- body.mobile button min-height/min-width:44px：竞争源含
+  #liveBanner button（ID 特异度）、.set-ctl .set-btn、空态 CTA
+  min-width:240 等，逐源改作用域未来组件仍可破地板；guarantees
+  层单条保证。内联样式面已核：islands/作者 JS 无以弱于保证的值
+  设置保证属性（select 内联仅 minHeight:44 等值），契约测试锁
+  islands 无 paddingRight/scrollBehavior 内联。
+
+| 指标 | 基线 1d28958b | 本片 | 说明 |
+|---|---|---|---|
+| 作者源字节 | 854,199 | 855,084 | +885（层声明+注释）；全文 1,206,164→1,207,049，bundle 未动 |
+| innerHTML / data-act / listener（作者源） | 0 / 0 / 1 | 0 / 0 / 1 | 未增 |
+| !important（作者源） | 6 | 0 | CSSOM 长手展开 20→0 |
+| 双入口 md5 | e5adfedd | 0e5baab7 | ui2-clean 与 ui2-workbench 相等 |
+
+验证：无 TS 改动故 build:islands 无需重跑（bundle 区 diff 为空），
+typecheck 干净（借主树 node_modules 软链，跑后已删）、sync 双入口
+md5 相等；契约直跑 test_frontend_five_islands 27/27（含新增
+test_fe9_important_layer_cleanup）、test_ui2_settings_groups_touch
+3/3（pytest 本体因 conftest 缺 structlog 环境阻，直跑函数口径同
+前批；test_fullaudit_f4 honesty 断言与 accept2 toast 断言基线即败，
+非本片）；Playwright（chromium_headless_shell-1255，--no-crashpad）
+桌面1440/手机390 × 普通/reduced 四态 × 空态/创建/聊天/设置/组织/
+连接应用/工作 7 表面：全元素 computed-style 快照（animation/
+transition/scroll + select padding-right + button min 尺寸/rect）
+与基线逐项全等、截图像素 diff 28 张全 0.000%、零 pageerror；
+竞争探针（#liveBanner/.set-sel/.work-form/.mh/.chip select/
+modal-foot/skill-chips）基线与本片 computed 全等
+（shots-frontend-five9-20261219/verify_fe9_important.py +
+probe_competitors.py + compare.log）。未动固定名/staging/releases/
+latest，未正式发布，enterprise/ee 未碰。!important 清零。
