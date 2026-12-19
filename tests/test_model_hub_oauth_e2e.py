@@ -45,6 +45,23 @@ class FakeProviderState:
         self.grants = []
 
 
+
+def _page_code(index):
+    """清理版 adapter 内嵌同一文件：剥内嵌 adapter 段与注释后查页面代码。
+
+    单接缝口径不变（页面零后端路径）；唯一例外是 Service Worker
+    注册脚本地址（必须给 URL、无法走 adapter fetch），逐字枚举。
+    """
+    import re
+    start = index.index("/* adapter.js 内嵌")
+    seg_start = index.rindex("<script>", 0, start)
+    seg_end = index.index("</script>", start) + len("</script>")
+    adapter_seg = index[seg_start:seg_end]
+    assert "/v1/" in adapter_seg  # 剥的确实是 adapter 段，非整页
+    rest = index[:seg_start] + index[seg_end:]
+    return re.sub(r"/\*.*?\*/", "", rest, flags=re.S)
+
+
 def _handler(state: FakeProviderState, base_holder):
     class Handler(BaseHTTPRequestHandler):
         def _json(self, status, payload):
@@ -509,4 +526,6 @@ def test_frontend_oauth_callback_in_page_contract_static():
     # index 内零后端路径。
     assert "error_description" in adapter
     assert "oauthReturn" in adapter
-    assert "/v1/" not in index
+    _code = _page_code(index)
+    assert _code.count("/v1/") == _code.count(
+        'serviceWorker.register("/v1/push/sw.js"') >= 1
