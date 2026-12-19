@@ -99,7 +99,7 @@ def validate_manifest(manifest: Any) -> list[str]:
     if node.get("engines") != ">=24.24.0 <25":
         errors.append("node.engines must be '>=24.24.0 <25'")
     if nv is not None and node.get("source") != (
-            f"https://nodejs.org/dist/v{nv[0]}.{nv[1]}.{nv[2]}/"):
+            f"https://nodejs.org/dist/v{nv.release[0]}.{nv.release[1]}.{nv.release[2]}/"):
         errors.append("node.source must be the official dist dir "
                       "for the pinned version")
     if node.get("payload_executable") != "runtime-node/node.exe":
