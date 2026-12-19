@@ -189,11 +189,29 @@ export interface CompanyBridge {
 
 // Collaborating actors lean toward each other (former host layoutCollab,
 // same math; reduced-motion respected, transform only, no state).
+// Reduced-motion is enforced here, not by a CSS priority override: the
+// inline lean is stashed and cleared while reduced (including a live OS
+// toggle mid-session) and restored verbatim when motion is allowed again.
 function useCollabLayout(ref: React.RefObject<HTMLDivElement | null>, key: string) {
   useEffect(() => {
     const stage = ref.current;
     if (!stage) return;
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const mq = matchMedia("(prefers-reduced-motion: reduce)");
+    const applyReduced = () => {
+      stage.querySelectorAll<HTMLElement>(".ls-actor").forEach((el) => {
+        if (mq.matches) {
+          if (el.style.transform) {
+            el.dataset.lsLean = el.style.transform;
+            el.style.transform = "";
+          }
+        } else if (el.dataset.lsLean) {
+          el.style.transform = el.dataset.lsLean;
+          delete el.dataset.lsLean;
+        }
+      });
+    };
+    mq.addEventListener("change", applyReduced);
+    if (mq.matches) return () => mq.removeEventListener("change", applyReduced);
     const actors = new Map<string, HTMLElement>();
     stage.querySelectorAll<HTMLElement>(".ls-actor").forEach((el) => {
       if (el.dataset.emp) actors.set(el.dataset.emp, el);
@@ -222,6 +240,7 @@ function useCollabLayout(ref: React.RefObject<HTMLDivElement | null>, key: strin
         const face = el.querySelector<HTMLElement>(".ls-face");
         if (face) face.style.transform = dx < -4 ? "scaleX(-1)" : "";
       });
+    return () => mq.removeEventListener("change", applyReduced);
   }, [ref, key]);
 }
 

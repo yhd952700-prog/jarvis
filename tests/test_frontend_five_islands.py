@@ -750,3 +750,23 @@ def test_fe7_shell_css_cleanup():
     # 44px touch, reduced-motion transition/scroll revival,
     # ls-actor inline-transform toggle edge).
     assert author.count("!important") <= 8
+def test_fe8_important_cleanup():
+    """Eighth batch B: author !important 8 -> 6 by per-item
+    computed-style experiments (desktop/mobile x normal/reduced).
+    avgrid: redundant body.mobile 7-col rule deleted (base is already
+    7-col; <=700px 4-col wins by equal specificity + later order).
+    ls-actor: CSS priority override deleted; org-stage island stashes
+    and clears the inline lean under reduced-motion (live toggle too).
+    Six kept with measured non-zero diffs: select chevron padding
+    (34->12px, 9 selects), reduced-motion animation/transition/scroll
+    revival (bob/pop/ls-work, 152 transition, 4 scroll), mobile
+    button 44px touch floor (10 min-height / 5 min-width diffs)."""
+    author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
+        HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
+    assert "body.mobile .avgrid" not in author
+    assert ".avgrid{grid-template-columns:repeat(4,1fr)}" in author
+    assert ".ls-actor{transform:none!important}" not in author
+    org = (ROOT / "frontend/src/workbench/org-stage-island.tsx").read_text(
+        encoding="utf-8")
+    assert "lsLean" in org and 'addEventListener("change"' in org
+    assert author.count("!important") == 6
