@@ -863,6 +863,28 @@ class PermissionCenterService:
         op = union_operation(operation_type, action)
         expires = (datetime.now(timezone.utc)
                    + timedelta(seconds=max(60, timeout_seconds))).isoformat()
+        # Space 写回填（backend-five6 分片 D）：调用方未指定 space_id
+        # （None）时按服务端 bot 绑定解析（resolve_bot_space 唯一
+        # 绑定真相），通用单不再恒 NULL-space 对成员不可见；显式
+        # "" 是 global_legacy 意图不改写；无绑定解析为 None 时保持
+        # 旧标记（resource 绑单 ""、通用单 None），不伪造归属。
+        # resource 绑单消费按 space 全等匹配：vault 等调用方显式
+        # 传 space 不受影响，未指定者回填为 bot 本 Space 与消费面
+        # effective_space 同源。
+        resolved_space = space_id
+        if resolved_space is None:
+            try:
+                from src.company_space import resolve_bot_space
+
+                resolved_space = resolve_bot_space(agent_id)
+            except Exception:  # noqa: BLE001 - 解析不可用不伪造归属
+                resolved_space = None
+        if resolved_space:
+            stored_space: Optional[str] = str(resolved_space)
+        elif resource:
+            stored_space = ""
+        else:
+            stored_space = None
         row = self.store.insert_request({
             "request_id": _uuid(), "agent_id": agent_id, "session_id": session_id,
             "category": category, "action": action, "operation_type": op,
@@ -870,7 +892,7 @@ class PermissionCenterService:
             "reserved": op in RESERVED_OPERATIONS,
             "created_at": utc_now_iso(), "expires_at": expires,
             "resource": resource or None,
-            "space_id": (space_id or "") if resource else None,
+            "space_id": stored_space,
             # P1 参数绑定：args 给定时指纹+脱敏目标摘要入单，
             # 消费须同参；未给 args 的存量路径（vault 资源绑单
             # 等）指纹为空，只被未绑参消费匹配。
@@ -883,6 +905,7 @@ class PermissionCenterService:
                     {"request_id": row["request_id"], "operation_type": op,
                      "reserved": row["reserved"],
                      "resource": row.get("resource"),
+                     "space_id": row.get("space_id"),
                      "args_fingerprint": row.get("args_fingerprint"),
                      "target_summary": row.get("target_summary")})
         if self._push_notifier is not None:

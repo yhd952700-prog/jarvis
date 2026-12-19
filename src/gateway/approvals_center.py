@@ -3,7 +3,9 @@
 聚合，不另起第二套审批账：
 
 * **工作流审批（``workflow_approvals``）是唯一可决账**：列表/汇总/
-  决定全部读 ``src.workflow.store``，决定只走既有
+  决定全部读 ``src.workflow.store`` 并叠 Space membership 门
+  （``approval_space_gate_visible`` 唯一判定，owner/approver 命中
+  不放行跨 Space，root 全见），决定只走既有
   ``WorkflowRuntime.apply_approval_decision``；计数口径只准调用
   ``approvals.pending_approval_count``，不另写一份 SQL/查询。
 * **闸门审批（``apr_*``，``/v1/gate-approvals``）是第二处分散点**：
@@ -30,8 +32,8 @@
   双写。可见性 fail-closed：root（PC 唯一决定权威）全见，非
   root 仅 space 绑单且 membership 命中可见，NULL-space 通用单
   对非 root 默认不可见——owners 含默认账号不放行跨账号泄漏。
-  剩余串行项：通用单写入 Space 回填（写面，待 approval-peer
-  合并后执行），回填后成员聚合自动扩至通用单，本面判定不变）、
+  通用单写入 Space 回填已落地（backend-five6 分片 D：写面按 bot
+  绑定解析，成员聚合扩至已回填通用单；无绑定 legacy 仍默认不可见）、
   ``_sovereignty`` grants（短 TTL 能力凭据，内存态重启丢 =
   fail-closed 须重批，故意不持久化）与常驻规则文件 /
   ``host_command_approvals``（规则与主机命令凭据，非待决账）。
@@ -98,7 +100,9 @@ from .approvals import (
     _is_root,
     _owners_for,
     _principal,
+    approval_space_gate_visible,
     classify_reversibility,
+    filter_approvals_space_gate,
     pending_approval_count,
 )
 
@@ -299,6 +303,8 @@ def build_router(
     def _can_decide(approval: Dict[str, Any], viewer: Any) -> bool:
         if _is_root(viewer):
             return True
+        if not approval_space_gate_visible(approval, viewer):
+            return False
         principal = _principal(viewer)
         if not principal:
             return False
@@ -312,7 +318,7 @@ def build_router(
         owners = _owners_for(viewer)
         if approval is None or (
             owners is not None and approval.get("owner_account_id") not in owners
-        ):
+        ) or not approval_space_gate_visible(approval, viewer, owners):
             raise HTTPException(
                 status_code=404,
                 detail={"code": "approval_not_found", "message": f"审批不存在：{approval_id}"},
@@ -399,7 +405,7 @@ def build_router(
         PC 唯一决定权威，聚合即为其处置视图）；非 root 仅
         space_id 非空且 membership 命中（复用 B-06
         approval_space_visible 唯一判定），NULL-space 通用单默认
-        不可见——通用单 Space 回填串行落地前不聚合给非 root，
+        不可见——无绑定 legacy 单不聚合给非 root（回填单按成员聚合），
         owners 含默认账号不放行。过期 pending 不聚合（决定面
         懒过期语义不变，存量行不删）。
         """
@@ -720,8 +726,10 @@ def build_router(
     @router.get("/summary")
     def center_summary(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         owners = _owners_for(viewer)
-        pending_count = pending_approval_count(owners)
-        pending = _store().list_approvals(status="pending", owners=owners, limit=200)
+        pending_count = pending_approval_count(owners, viewer)
+        pending = filter_approvals_space_gate(
+            _store().list_approvals(status="pending", owners=owners, limit=200),
+            viewer, owners)
         now = time.time()
         overdue = 0
         soon = 0
@@ -738,7 +746,9 @@ def build_router(
         by_kind: Dict[str, int] = {}
         by_reversibility: Dict[str, int] = {}
         for status in APPROVAL_STATUSES:
-            rows = _store().list_approvals(status=status, owners=owners, limit=200)
+            rows = filter_approvals_space_gate(
+                _store().list_approvals(status=status, owners=owners, limit=200),
+                viewer, owners)
             by_status[status] = len(rows)
             for row in rows:
                 kind = str(row.get("kind") or "workflow")
@@ -817,13 +827,12 @@ def build_router(
                 _runtime().expire_overdue()
             except Exception:  # noqa: BLE001 - 过期扫描失败不阻断查看
                 logger.exception("approvals-center expire before list failed")
-        approvals = _store().list_approvals(
-            status=status,
-            owners=_owners_for(viewer),
-            run_id=run_id,
-            limit=limit,
-            offset=offset,
-        )
+        owners = _owners_for(viewer)
+        approvals = filter_approvals_space_gate(
+            _store().list_approvals(
+                status=status, owners=owners, run_id=run_id,
+                limit=limit + offset, offset=0),
+            viewer, owners)[offset:offset + limit]
         if kind:
             approvals = [item for item in approvals if str(item.get("kind") or "") == kind]
         rules = _rules()
@@ -855,7 +864,7 @@ def build_router(
         return {
             "groups": groups,
             "total": len(enriched),
-            "pending": pending_approval_count(_owners_for(viewer)),
+            "pending": pending_approval_count(_owners_for(viewer), viewer),
             "status": status,
         }
 
@@ -869,9 +878,11 @@ def build_router(
         rules = _rules()
         if not rules:
             return {"approved": [], "approved_ids": [], "skipped": [], "matched": 0}
-        pending = _store().list_approvals(
-            status="pending", owners=_owners_for(viewer), limit=200
-        )
+        owners = _owners_for(viewer)
+        pending = filter_approvals_space_gate(
+            _store().list_approvals(
+                status="pending", owners=owners, limit=200),
+            viewer, owners)
         approved: List[Dict[str, Any]] = []
         approved_ids: List[str] = []
         skipped: List[Dict[str, Any]] = []

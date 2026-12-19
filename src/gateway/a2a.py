@@ -2196,7 +2196,7 @@ def todo_counts(context: Any, request: Optional[Request] = None) -> Dict[str, in
         is_root=bool(context.is_root and not context.standalone),
         standalone=bool(context.standalone),
     )
-    approvals_pending = pending_approval_count(_owners_for(viewer))
+    approvals_pending = pending_approval_count(_owners_for(viewer), viewer)
 
     notifications_unacked = len(list_notices(context.principal, only_unacked=True))
     return {
