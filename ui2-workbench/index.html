@@ -7702,7 +7702,7 @@ function snapshot(){
    statusLabel:st.activepieces.status_label||STATUS[st.activepieces.status]||st.activepieces.status,
    detail:(st.activepieces.piece||"@activepieces/piece-http")+"@"+(st.activepieces.piece_version||"")+
     (st.activepieces.runtime_available?" · 本地运行时版本锁探活通过":" · 本地运行时未探活通过（未装或版本不符）")+
-    " · 无凭据，员工经授权使用",
+    " · 无凭据，"+((st.activepieces.authorization||{}).label||"员工须获工具授权；写操作（对外发送）始终须先批准，无授权不执行"),
    canConnect:!!st.activepieces.can_connect}
    :{status:"unavailable",statusLabel:"状态读取失败",
      detail:st.activepiecesErr||"后端未返回 Activepieces 状态，未显示已连接。",

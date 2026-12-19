@@ -179,6 +179,13 @@ def test_activepieces_status_not_connected_honest(ap_env, monkeypatch):
     assert body["piece"] == "@activepieces/piece-http"
     assert body["piece_version"] == "0.13.8"
     assert body["accounts"] == []
+    # 执行授权面如实：员工工具授权 + 写操作敏感恒问 + 无直执行
+    auth = body["authorization"]
+    assert auth["tool_id"] == "activepieces.piece_http.send_request"
+    assert auth["sensitive_write_always_asks"] is True
+    assert auth["requires_employee_tool_grant"] is True
+    assert auth["direct_execution"] is False
+    assert "始终须先批准" in auth["label"]
 
 
 def test_activepieces_connect_probe_gate(ap_env, monkeypatch):
@@ -245,6 +252,9 @@ def test_frontend_consumes_both_surfaces():
     # 旧呈现已删：local_runtime 账号不再给 Key/OAuth 入口
     assert 'a.auth_method!=="local_runtime"' in page
     assert "无凭据本地运行时（版本锁探活通过才算已连接）" in page
+    # 授权面标签消费后端 authorization.label（不改工作台形态）
+    assert "st.activepieces.authorization" in page
+    assert "写操作（对外发送）始终须先批准" in page
     # 不新增一级入口：菜单形态未动
     for item in ("工作", "组织架构", "连接模型", "设置"):
         assert item in page

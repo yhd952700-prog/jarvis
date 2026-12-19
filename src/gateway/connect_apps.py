@@ -145,7 +145,8 @@ def _activepieces_status(context: AccountContext,
     无可见账号报 not_connected。可见范围复用账号列表口径，
     他人/他 Space 账号不可见。"""
     from src.integrations.activepieces.adapter import (
-        PIECE_NAME, PIECE_VERSION, SERVICE_ID, runtime_available,
+        PIECE_NAME, PIECE_VERSION, SERVICE_ID, TOOL_ID,
+        runtime_available,
     )
 
     filters = _list_filters(context, space_id)
@@ -168,6 +169,20 @@ def _activepieces_status(context: AccountContext,
         "status_label": ACCOUNT_STATUS_LABELS.get(status, status),
         "verified": status == "connected",
         "can_connect": status != "connected",
+        # 执行授权面如实呈现：员工工具授权 + permission_center
+        # 权限轴/审批档位，写操作对外发送敏感恒问，无直执行入口。
+        "authorization": {
+            "tool_id": TOOL_ID,
+            "permission_category": "external_mcp",
+            "read_action": "use_authorized_account",
+            "write_action": "call_tool",
+            "write_operation_type": "external_send",
+            "sensitive_write_always_asks": True,
+            "requires_employee_tool_grant": True,
+            "direct_execution": False,
+            "label": "员工须获工具授权；写操作（对外发送）"
+                     "始终须先批准，无授权不执行",
+        },
         "accounts": [{
             "account_id": a["account_id"], "label": a["label"],
             "status": a["status"], "space_id": a["space_id"],
@@ -417,17 +432,27 @@ class AuthorizeIn(BaseModel):
 def authorize(account_id: str, body: AuthorizeIn,
               context: AccountContext = Depends(
                   require_account_principal)) -> Dict[str, Any]:
-    """三级权限裁定（只回裁定，永不回凭证）。"""
-    _own_account(context, account_id)
+    """三级权限裁定（只回裁定，永不回凭证）。Activepieces
+    piece 账号同口径：写操作对外发送敏感恒问、必经员工工具
+    授权面，预检裁定不冒充可直执行。"""
+    account = _own_account(context, account_id)
     if body.space_id:
         effective_space_scope(context, body.space_id)
+    from src.integrations.activepieces.adapter import (
+        SERVICE_ID as _AP_SERVICE_ID,
+    )
+    is_piece = account.get("service_id") == _AP_SERVICE_ID
     try:
         return get_service().authorize(
             account_id, agent_id=body.agent_id, tool_id=body.tool_id,
             operation=body.operation, space_id=body.space_id,
             principal=context.principal, is_root=context.is_root,
             create_approval=body.create_approval,
-            actor=context.principal)
+            actor=context.principal,
+            operation_type=("external_send"
+                            if is_piece and body.operation == "write"
+                            else None),
+            require_permission_center=is_piece)
     except Exception as exc:
         raise _err(exc) from None
 
