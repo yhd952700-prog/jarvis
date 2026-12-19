@@ -87,17 +87,87 @@ def _read_confirmation_ids(state: Dict[str, Any]) -> set:
     return {str(item) for item in raw if str(item or "").strip()}
 
 
-def _collect_messages() -> List[Dict[str, Any]]:
-    """聚合全部持久化入站来源，归一化后按 created_at 倒序。"""
+def _real_viewer(viewer: Any):
+    """真实请求视角（GoalViewer）；内部/无鉴权调用为 None 不收敛，
+    与 tasks/goals 旧口径一致。HTTP 生产面永远注入真实 viewer。"""
+    try:
+        from .ai_management import _as_viewer
+        return _as_viewer(viewer)
+    except Exception:  # noqa: BLE001 - 取不到视角按内部调用
+        return None
+
+
+def _member_space_ids(real: Any) -> set:
+    if real is None or getattr(real, "is_root", False):
+        return set()
+    try:
+        from ..company_space import get_company_space_store
+        return {str(m.get("space_id") or "")
+                for m in get_company_space_store().list_memberships(
+                    real.principal)}
+    except Exception:  # noqa: BLE001 - 判定故障 fail-closed
+        return set()
+
+
+def _visible(real: Any, member_spaces: set, *, owner: str = "",
+             space_id: str = "") -> bool:
+    """收件箱条目可见性（backend-five10）：显式 owner 按 viewer 子树
+    口径（sees），条目 Space 非空时非 root 须本人 membership——
+    owner 命中不绕 Space 门（审批五六同口径）。无 owner/无 Space
+    的老条目按 global_legacy 全局可见，不伪造归属。"""
+    if real is None:
+        return True
+    if owner and not real.sees({"owner_account_id": owner}):
+        return False
+    if space_id and not getattr(real, "is_root", False) \
+            and space_id not in member_spaces:
+        return False
+    return True
+
+
+def _bot_space(bot_id: str) -> str:
+    if not bot_id:
+        return ""
+    try:
+        from ..company_space import get_company_space_store
+        binding = get_company_space_store().bot_binding(bot_id)
+        return str((binding or {}).get("space_id") or "")
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _collect_messages(viewer: Any = None,
+                      space_filter: Optional[str] = None
+                      ) -> List[Dict[str, Any]]:
+    """聚合持久化入站来源，归一化后按 created_at 倒序。
+
+    viewer 给定时按归属/Space 收敛（见 _visible）；space_filter
+    非 None 时只留该 Space 与 global 条目（"" 只留 global）。
+    """
     state = _load_state()
     read_confirmations = _read_confirmation_ids(state)
+    real = _real_viewer(viewer)
+    member_spaces = _member_space_ids(real)
     items: List[Dict[str, Any]] = []
+
+    def _keep(owner: str = "", space_id: str = "") -> bool:
+        if not _visible(real, member_spaces, owner=owner,
+                        space_id=space_id):
+            return False
+        if space_filter is None:
+            return True
+        if space_filter == "":
+            return not space_id
+        return not space_id or space_id == space_filter
 
     for notice in state.get("notifications", []) or []:
         if not isinstance(notice, dict):
             continue
         notice_id = str(notice.get("id") or "")
         if not notice_id:
+            continue
+        if not _keep(owner=str(notice.get("owner") or ""),
+                     space_id=_bot_space(str(notice.get("bot_id") or ""))):
             continue
         body = str(notice.get("body") or "")
         title = str(notice.get("title") or "")
@@ -118,6 +188,8 @@ def _collect_messages() -> List[Dict[str, Any]]:
             continue
         entry_id = str(entry.get("id") or "")
         if not entry_id:
+            continue
+        if not _keep(owner=str(entry.get("source_account_id") or "")):
             continue
         detail = str(entry.get("detail") or "")
         title = str(entry.get("title") or "")
@@ -147,6 +219,9 @@ def _collect_messages() -> List[Dict[str, Any]]:
             continue
         channel = str(entry.get("channel") or "")
         if not channel:
+            continue
+        if not _keep(owner=str(entry.get("owner_account_id") or ""),
+                     space_id=str(entry.get("space_id") or "")):
             continue
         text = str(entry.get("text") or "")
         title = str(entry.get("title") or "")
@@ -191,6 +266,15 @@ def _not_found(message_id: str) -> HTTPException:
     )
 
 
+def _validate_space_filter(viewer: Any, space_id: Optional[str]) -> None:
+    """自报 Space 上下文服务端验 membership；非成员中性 404。"""
+    real = _real_viewer(viewer)
+    if real is None or not space_id:
+        return
+    from .space_guard import effective_space_scope
+    effective_space_scope(real, space_id)
+
+
 def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIRouter:
     from .approvals import _no_viewer
 
@@ -202,6 +286,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         viewer: Any = Depends(dependency),
         channel: Optional[str] = Query(default=None),
         source: Optional[str] = Query(default=None),
+        space_id: Optional[str] = Query(default=None, max_length=200),
         limit: int = Query(default=_DEFAULT_LIMIT, ge=1, le=_MAX_LIMIT),
         offset: int = Query(default=0, ge=0),
     ) -> Dict[str, Any]:
@@ -209,7 +294,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
 
         无消息时返回空列表，不编造。total 是过滤后、分页前的总数。
         """
-        items = _collect_messages()
+        _validate_space_filter(viewer, space_id)
+        items = _collect_messages(viewer, space_filter=space_id)
         if channel is not None:
             items = [item for item in items if item["channel"] == channel]
         if source is not None:
@@ -225,6 +311,12 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         """标已读：通知走 a2a.ack_notice（acked 写回）；待确认只记 inbox_read，
         绝不改其 status；外部消息只翻 inbox_store 的 read 位。找不到的
         消息一律 404。"""
+        visible = next(
+            (item for item in _collect_messages(viewer)
+             if item["id"] == message_id), None)
+        if visible is None:
+            # 不可见与不存在同形 404，绝不先改已读再拒绝。
+            raise _not_found(message_id)
         found = _find_raw(message_id)
         if found is None:
             raise _not_found(message_id)
@@ -249,7 +341,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                     state[_INBOX_READ_KEY] = [message_id]
                 _save_state(state)
         message = next(
-            (item for item in _collect_messages() if item["id"] == message_id),
+            (item for item in _collect_messages(viewer)
+             if item["id"] == message_id),
             None,
         )
         if message is None:  # pragma: no cover - 写回成功后不应找不到
@@ -257,7 +350,10 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         return {"message": message}
 
     @router.post("/sync/gmail")
-    def sync_gmail(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+    def sync_gmail(
+        viewer: Any = Depends(dependency),
+        space_id: Optional[str] = Query(default=None, max_length=200),
+    ) -> Dict[str, Any]:
         """手动触发一次 Gmail 同步（B14）。
 
         未接通 Gmail 时返回 ``{"status": "not_connected", "synced": 0}``
@@ -266,12 +362,25 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         """
         from .gmail_inbox_sync import sync_gmail_inbox
 
-        return sync_gmail_inbox()
+        real = _real_viewer(viewer)
+        if real is None:
+            return sync_gmail_inbox()
+        # Space 门与 connections gmail 同口径：带 space_id 验
+        # membership（非成员中性 404 零调用），成员省略只见
+        # global 条目，绑 Space 条目不得经收件箱同步旁路借用。
+        from .space_guard import effective_space_scope
+        eff = effective_space_scope(real, space_id)
+        return sync_gmail_inbox(space_id=eff,
+                                owner_account_id=real.principal)
 
     @router.get("/summary")
-    def inbox_summary(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
-        """按渠道计数 + 未读总数。"""
-        items = _collect_messages()
+    def inbox_summary(
+        viewer: Any = Depends(dependency),
+        space_id: Optional[str] = Query(default=None, max_length=200),
+    ) -> Dict[str, Any]:
+        """按渠道计数 + 未读总数（只计调用者可见条目）。"""
+        _validate_space_filter(viewer, space_id)
+        items = _collect_messages(viewer, space_filter=space_id)
         by_channel: Dict[str, Dict[str, int]] = {}
         by_source: Dict[str, Dict[str, int]] = {}
         for item in items:

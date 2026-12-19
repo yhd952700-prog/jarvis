@@ -158,7 +158,8 @@ def persist_external_message(record: Dict[str, Any]) -> bool:
         "read": bool(record.get("read")),
     }
     # 透传可选字段（目标 Bot / 来源账号），只存调用方给的实值。
-    for key in ("bot", "source_account", "conversation"):
+    for key in ("bot", "source_account", "conversation",
+                "space_id", "owner_account_id"):
         if record.get(key):
             entry[key] = str(record.get(key))
     with _lock:
@@ -359,7 +360,8 @@ def claim_and_persist(record: Dict[str, Any], *, dedupe_key: str,
         "created_at": record.get("created_at"),
         "read": bool(record.get("read")),
     }
-    for opt in ("bot", "source_account", "conversation"):
+    for opt in ("bot", "source_account", "conversation",
+                "space_id", "owner_account_id"):
         if record.get(opt):
             entry[opt] = str(record[opt])
     with _lock:

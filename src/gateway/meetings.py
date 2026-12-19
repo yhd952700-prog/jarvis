@@ -274,13 +274,21 @@ def upcoming_meetings(
 def google_meetings(
     time_min: str = "",
     time_max: str = "",
+    space_id: Optional[str] = Query(default=None, max_length=200),
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
-    """Google 日历上的会议（含 Meet 链接）。没配 Google 账号时 409，不编会议。"""
-    from src.integrations.google_workspace import GoogleCalendarClient, NotConfiguredError
+    """Google 日历上的会议（含 Meet 链接）。没配 Google 账号时 409，不编会议。
 
+    Space 门与 connections 日历面同一口径（backend-five10）：带
+    space_id 服务端验 membership（非成员中性 404），成员省略只见
+    global 条目，绑 Space 的中心条目不得经本面旁路借用。
+    """
+    from src.integrations.google_workspace import GoogleCalendarClient, NotConfiguredError
+    from .space_guard import effective_space_scope
+
+    eff_space = effective_space_scope(context, space_id)
     try:
-        client = GoogleCalendarClient()
+        client = GoogleCalendarClient(space_id=eff_space)
     except NotConfiguredError as exc:
         raise HTTPException(
             status_code=409,

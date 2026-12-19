@@ -124,6 +124,27 @@ def _emit_task_lifecycle(task_id: str, status: str, *, title: str = "",
         logger.warning("task lifecycle emit failed", exc_info=True)
 
 
+def _task_space_member_ok(viewer: Any, task: Dict[str, Any]) -> bool:
+    """任务 Space 成员门（backend-five10）：任务 space_id 非空时，
+    非 root 调用者须本人是该 Space 成员——owner 命中/自报省略
+    都不绕门（审批五六同口径）；root/内部调用不限域。判定故障
+    fail-closed。"""
+    space_id = str(task.get("space_id") or "").strip()
+    if not space_id:
+        return True
+    from .ai_management import _as_viewer
+
+    real = _as_viewer(viewer)
+    if real is None or real.is_root:
+        return True
+    try:
+        from ..company_space import get_company_space_store
+        return get_company_space_store().get_membership(
+            space_id, real.principal) is not None
+    except Exception:  # noqa: BLE001 - fail-closed
+        return False
+
+
 def _visible_task_or_none(ledger, viewer: Any, task_id: str) -> Optional[Dict[str, Any]]:
     """可见性收敛的单条取任务：不可见与不存在都返回 None（不抛 404，批量汇总用）。"""
     task = ledger.get_task(task_id)
@@ -133,6 +154,8 @@ def _visible_task_or_none(ledger, viewer: Any, task_id: str) -> Optional[Dict[st
 
     real = _as_viewer(viewer)
     if real is not None and not real.sees(task):
+        return None
+    if not _task_space_member_ok(viewer, task):
         return None
     return task
 
@@ -200,6 +223,11 @@ def _require_visible(ledger, viewer: Any, task_id: str) -> Dict[str, Any]:
 def _require_visible_space(ledger, viewer: Any, task_id: str, space_id) -> Dict[str, Any]:
     """fullaudit-F3：可见性 + Space 上下文双门；跨 Space 与不存在同形 404。"""
     task = _require_visible(ledger, viewer, task_id)
+    if not _task_space_member_ok(viewer, task):
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "task_not_found", "message": f"任务不存在：{task_id}"},
+        )
     if space_id and task.get("space_id") != space_id:
         raise HTTPException(
             status_code=404,
@@ -321,6 +349,18 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             if owners is not None and not store.get_space(space_id, owners):
                 raise HTTPException(404, detail={"code": "company_or_space_not_found", "message": "找不到该 Space"})
             _ledger().backfill_space_ids()
+        from .ai_management import _as_viewer as _av2
+        _real2 = _av2(viewer)
+        _visible_spaces = None
+        if _real2 is not None and not _real2.is_root:
+            try:
+                from ..company_space import get_company_space_store
+                _visible_spaces = [
+                    str(m.get("space_id") or "")
+                    for m in get_company_space_store().list_memberships(
+                        _real2.principal)]
+            except Exception:  # noqa: BLE001 - fail-closed 只见无 Space 行
+                _visible_spaces = []
         try:
             result = _ledger().list_tasks(
                 status=status,
@@ -333,6 +373,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 limit=limit,
                 offset=offset,
                 space_id=space_id,
+                visible_space_ids=_visible_spaces,
                 sort_by=sort_by,
                 sort_order=sort_order,
             )
@@ -351,7 +392,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         viewer: Any = Depends(dependency),
     ) -> Dict[str, Any]:
         ledger = _ledger()
-        _task = _require_visible(ledger, viewer, task_id)
+        _task = _require_visible_space(ledger, viewer, task_id, space_id)
         if space_id and _task.get("space_id") != space_id:
             # 跨 Space 单查与不存在同形 404（既有口径，不泄露存在性）。
             raise HTTPException(
