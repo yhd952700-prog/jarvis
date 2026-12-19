@@ -399,7 +399,11 @@ CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 14 个移植模块
   修改文件已在模块 docstring 标明修改（Apache-2.0 第 4(b) 条）。
 - 移植模块：creation_draft.py（一句话创建草稿设计移植）、
   adaptive_poll.py（上游 src/lib/adaptive-poll.ts）、
-  admin_scope.py（上游 src/lib/admin-scope.ts）。
+  admin_scope.py（上游 src/lib/admin-scope.ts）、
+  Event Bus 流核心（src/kernels/event/__init__.py +
+  src/gateway/events.py，上游 server/host/event-stream-cursor.ts、
+  server/sse-fanout.ts、server/harness/bus.ts、
+  server/routes/event-feed.ts；后端五家分片 B，默认生效）。
 - 接线状态：creation_draft 已接工作台 Bot 创建草稿/确认/丢弃
   端点（JARVIS_OPENMAUSBOT_CREATION_DRAFT_ENABLED，默认开）；
   adaptive_poll 已接预览服务空闲 watchdog

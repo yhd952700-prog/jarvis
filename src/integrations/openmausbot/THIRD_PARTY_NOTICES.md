@@ -116,3 +116,13 @@ in this package.
   label derivation @ a6a2b8b (ActivityRow/ActivityOutcome),
   wired into workbench bots list + activity endpoint + frontend.
   enterprise/ still never read or copied; no new dependencies.
+
+## Backend-five Event Bus (2026-12-19)
+- src/kernels/event/__init__.py + src/gateway/events.py: stream
+  cursor/heartbeat (server/host/event-stream-cursor.ts), SSE fanout
+  backpressure/ephemeral-drop (server/sse-fanout.ts), bounded queue/
+  listener isolation/drop stats (server/harness/bus.ts), event feed
+  frame shape (server/routes/event-feed.ts) @ a6a2b8b, rewritten
+  TS->Python. JARVIS Space/approval layer on top; duplicate
+  workflow/event_bus and distribution/msg_bus+bus_backends deleted.
+  No new dependencies; enterprise/ never read or copied.

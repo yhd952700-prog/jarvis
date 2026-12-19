@@ -181,8 +181,7 @@ SUPPORTED_DIALECTS = ("postgresql", "sqlite")
 def _redact(url: str) -> str:
     """隐去 DSN 口令后再放进错误信息 / 健康输出。
 
-    刻意不去 import ``src.distribution.bus_backends`` 的同名工具：
-    ``kernels`` 反向依赖 ``distribution`` 会造成架构倒置。
+    本地实现，不反向依赖 ``distribution``（架构倒置）。
     """
     try:
         from urllib.parse import urlsplit, urlunsplit
