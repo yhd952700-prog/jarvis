@@ -717,3 +717,40 @@ bot 上下文菜单+jcAppsPop（片A）、console 步1/3-6/8 治理串行。
 profile 编辑有名字），与定版「吉祥物带完整名字」有缺口，未在本片
 改（visual 线在途防撞），交协调员裁定。未动固定名/staging/
 releases/latest，未正式发布，enterprise/ee 未碰。
+
+## 第七批片A create 吉祥物名字 + 语音 island（fe7/create-voice-20261219，基线 01941d81）
+
+① create-island 吉祥物按钮补完整名字 span（与 profile 编辑同形，
+.avopt span 既有 CSS 单权威，aria-label/title/role=radio/
+aria-checked 保留）：桌面 7 列/手机 4 列 14 款名字完整不截断
+（Playwright 逐项量测 span scroll 尺寸），手机弹窗可滚动露出末行。
+② 模块13 语音 island 化：新建 voice-island.tsx 单权威渲染麦克风
+按钮 + 聆听条，删宿主 voiceBar innerHTML 与 mic 按钮 innerHTML
+svg；静态挂载点 voiceMicDesk/Ph、voiceBarDesk/Ph（display:contents，
+形态不变）。宿主只持有录音状态、真计时（recStartedAt 派生
+elapsedSec 快照 250ms 推送）、转写走既有单 adapter 通道
+JarvisAdapter.voiceTranscribe；island 无传输/无计时器/无业务状态，
+聆听只在真录音时显示，演示模式点击如实 toast 不假聆听。
+双引擎/Space 后加/工作台外观保护不变；通知/全局搜索（片B）、
+静态壳清仓（片C）未碰。
+
+| 指标 | 基线 01941d81 | 本片 | 说明 |
+|---|---|---|---|
+| 作者源字节 | 848,101 | 847,660 | -441 |
+| innerHTML（作者源） | 28 | 26 | -2 voiceBar/mic 按钮 |
+| data-act（作者源） | 30 | 30 | 未增 |
+| addEventListener（作者源） | 36 | 36 | 未增 |
+| !important（作者源） | 9 | 9 | 未增 |
+| islands dangerouslySetInnerHTML | 0 | 0 | create/voice 同守 |
+| bundle 段 / 全文（字节） | 348,222 / 1,196,323 | 349,580 / 1,197,240 | +voice island，作者源删旧 |
+| 双入口 md5 | 6111dea9 | ab2c2389 | ui2-clean 与 ui2-workbench 相等 |
+| frontend/src/workbench 文件 | 25 | 26 | +voice-island.tsx |
+
+验证：canonical npm run build:islands（52 modules，借主树
+node_modules）+ typecheck 干净、sync 双入口 md5 相等、契约直跑
+test_frontend_five_islands 22/22、作者脚本 23 段 node --check
+全过；Playwright 桌面1440/手机390 各 4 张零 pageerror
+（shots-frontend-five7-20261219/verify_fe7_create_voice.py，
+create 名字逐项量测 + 语音演示诚实态，目检三区/左栏一行/
+吉祥物家族 14/麦克风在 composer）。未动固定名/staging/
+releases/latest，未正式发布，enterprise/ee 未碰。待串行合并。

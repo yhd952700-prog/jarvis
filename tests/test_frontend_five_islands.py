@@ -25,7 +25,8 @@ def test_workbench_sources_exist():
                  "session-island.tsx", "notify-island.tsx", "mobile-island.tsx",
                  "settings-island.tsx", "org-stage-island.tsx",
                  "cards-island.tsx", "modal-island.tsx", "menus-island.tsx",
-                 "composer-island.tsx", "live-updates.ts", "markdown-stream-blocks.ts",
+                 "composer-island.tsx", "voice-island.tsx",
+                 "live-updates.ts", "markdown-stream-blocks.ts",
                  "transcript-follow.ts", "entry.ts"):
         assert (ROOT / "frontend/src/workbench" / name).is_file(), name
     assert (ROOT / "docs/frontend-five-comparison-20261219.md").is_file()
@@ -47,7 +48,7 @@ def test_no_patch_overlap_in_replaced_modules():
                      "notify-island.tsx", "mobile-island.tsx",
                      "settings-island.tsx", "org-stage-island.tsx",
                      "cards-island.tsx", "modal-island.tsx",
-                     "menus-island.tsx", "composer-island.tsx",
+                     "menus-island.tsx", "composer-island.tsx", "voice-island.tsx",
                      "live-updates.ts", "entry.ts")
     )
     # Structured snapshots only: no HTML-string channel, no local style block.
@@ -94,7 +95,8 @@ def test_no_patch_overlap_in_replaced_modules():
         "workbench/skills-island.tsx",
         "workbench/task-island.tsx",
         "workbench/terminal-island.tsx",
-        "workbench/transcript-follow.ts"], src_files
+        "workbench/transcript-follow.ts",
+        "workbench/voice-island.tsx"], src_files
     pkg = (ROOT / "frontend/package.json").read_text(encoding="utf-8")
     assert "tailwind" not in pkg and "postcss" not in pkg
 
@@ -620,4 +622,52 @@ def test_fe6_walkfix_enhancers_islandized():
     # computed-style experiments (no-emp display, phComp pair,
     # set-wrap columns, ls-stage reduced-motion pair redundant with
     # the global rule); nine kept with measured diffs / a11y reasons.
+    assert author.count("!important") <= 9
+
+
+def test_fe7_create_names_and_voice_island():
+    """Seventh batch A: create mascot buttons carry the full name
+    span (same shape as profile edit, .avopt span CSS already the
+    single style authority, aria kept); module 13 voice rendering
+    is the voice island single authority (voiceBar + mic-button
+    innerHTML deleted), host keeps recording state / real elapsed
+    timing / transcription on the existing single adapter channel.
+    Listening shows only while the host reports a live recording."""
+    create = (ROOT / "frontend/src/workbench/create-island.tsx").read_text(
+        encoding="utf-8")
+    profile = (ROOT / "frontend/src/workbench/profile-island.tsx").read_text(
+        encoding="utf-8")
+    for src in (create, profile):
+        assert "<span>{a.name}</span>" in src
+        assert "aria-label={a.name}" in src
+        assert 'role="radio"' in src and "aria-checked" in src
+        assert "dangerouslySetInnerHTML" not in src and "<style" not in src
+    voice = (ROOT / "frontend/src/workbench/voice-island.tsx").read_text(
+        encoding="utf-8")
+    for term in ("mountVoiceIsland", "MicView", "VoiceBarView",
+                 "jc-mic", "voice-bar", "voice-wave", "voice-time",
+                 "aria-pressed", "聆听中…再点麦克风停止",
+                 "recordingInputId", "elapsedSec"):
+        assert term in voice, term
+    for term in ("dangerouslySetInnerHTML", "<style", "localStorage",
+                 "sessionStorage", "console.", "fetch(",
+                 "new EventSource", "setInterval(", "MediaRecorder",
+                 "getUserMedia", "voiceTranscribe"):
+        assert term not in voice, term
+    author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
+        HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
+    for term in ("voiceBar.innerHTML", "voiceBarShow", "voiceBarHide",
+                 "recBtn", "b.innerHTML='<svg"):
+        assert term not in author, term
+    for term in ("mountVoiceIsland", "voiceBoot", "renderVoice",
+                 "voiceMicDesk", "voiceMicPh", "voiceBarDesk",
+                 "voiceBarPh", "recStartedAt", "elapsedSec",
+                 "MediaRecorder", "getUserMedia", "voiceTranscribe",
+                 "演示模式：语音未连接后端。"):
+        assert term in author, term
+    # Counts only fall against the batch-6 merged baseline
+    # (innerHTML 28 / data-act 30 / listener 36 / !important 9).
+    assert author.count("innerHTML") <= 26
+    assert author.count("data-act") <= 30
+    assert author.count("addEventListener") <= 36
     assert author.count("!important") <= 9

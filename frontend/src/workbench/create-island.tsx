@@ -51,8 +51,10 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
         {bridge.avatars.map((a) => (
           <button key={a.id} type="button" role="radio" aria-checked={avatarId === a.id}
             className={"avopt" + (avatarId === a.id ? " sel" : "")} title={a.name}
+            aria-label={a.name}
             onClick={() => setAvatarId(a.id)}>
             <img loading="lazy" decoding="async" src={a.src} alt={a.name} />
+            <span>{a.name}</span>
           </button>
         ))}
       </div>
