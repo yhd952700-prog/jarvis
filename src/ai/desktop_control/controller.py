@@ -17,7 +17,7 @@ import threading
 import time
 from contextlib import contextmanager
 from typing import Any, Callable, Dict, Optional
-from . import guard
+from src.computer import guard
 from .backend import BrowserBackend, DesktopBackend
 from .models import (ActionResult, AuditEntry, BlockedError, DesktopPausedError,
                      LockBusyError, VerificationFailedError, make_record_event)

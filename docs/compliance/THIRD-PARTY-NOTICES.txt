@@ -292,7 +292,7 @@ console/ 内的图标与 CSS 为自有资源，未检出第三方字体或 @font
 依赖）。本节为模板手工章节（与第 3 节运行时组件同口径，不随包清单自动
 变化），随构建生成一并输出；每家的完整登记（上游路径、修改记录、商标
 说明）在对应包的 THIRD_PARTY_NOTICES.md 与 SBOM-<家>.json，根级
-CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 22 个移植模块
+CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 24 个移植模块
 组件（由 scripts/generate_sbom.py 读取五家 SBOM 登记生成）。五家名称
 仅用于来源署名，不作本产品品牌，与各上游无隶属或背书关系。
 
@@ -358,7 +358,10 @@ CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 22 个移植模块
 - 移植模块：channel_envelope.py（多渠道收发抽象/会话路由设计
   移植）、balanced_json.py（上游
   packages/normalization-core/src/balanced-json.ts）、
-  utf16_slice.py（上游 packages/normalization-core/src/utf16-slice.ts）。
+  utf16_slice.py（上游 packages/normalization-core/src/utf16-slice.ts）、
+  src/computer/sandbox_policy.py（上游 src/agents/sandbox/
+  bind-spec/mount-plan/validate-sandbox-security/sanitize-env-vars
+  纯算法 Python 重写，沙箱唯一校验层，默认生效）。
 - 接线状态：balanced_json 已接 planner LLM 输出解析
   （JARVIS_OPENCLAW_BALANCED_JSON_ENABLED，默认关，fail-open 回
   正则路径）；channel_envelope（JARVIS_OPENCLAW_CHANNEL_ENABLED，
@@ -382,7 +385,9 @@ CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 22 个移植模块
   organization_domains.py（上游
   packages/core/src/account/organization-domains.ts）、
   message_pages.py（聊天历史分页）、computer_status.py（Bot 电脑
-  状态）。
+  状态）、src/computer/lease.py（上游 computers lifecycle/
+  execution-lease/recovery/idle/wake/replacement 模型 Python 重写，
+  ComputerLease 唯一登记，本机桌面逐 Space 默认关）。
 - 接线状态：message_pages 已接 GET /v1/chat/history 分页，
   computer_status 已接 GET /v1/desktop-control/bots/{id}/computer
   状态（默认生效）；email_typo 与 organization_domains 已接公司成员邮箱/

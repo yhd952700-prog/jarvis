@@ -2123,6 +2123,69 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-openclaw-sandbox-policy@66c4daa",
+      "name": "openclaw/sandbox_policy",
+      "version": "66c4daa",
+      "description": "Ported from OpenClaw (openclaw/openclaw) as src/computer/sandbox_policy.py; see src/integrations/openclaw/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/openclaw/openclaw"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/openclaw/openclaw/commit/66c4daa"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-openclaw-sandbox-policy@66c4daa",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "openclaw/openclaw"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "66c4daa"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/computer/sandbox_policy.py"
+        },
+        {
+          "name": "liuhao:jarvis-paths",
+          "value": "src/computer/sandbox_policy.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "src/agents/sandbox/bind-spec.ts; src/agents/sandbox/mount-plan.ts; src/agents/sandbox/validate-sandbox-security.ts; src/agents/sandbox/sanitize-env-vars.ts"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "none (validation always on; dangerous binds refused, secret env stripped)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "wired: single validation layer for plugins/sandbox manager + docker backend; Computer sandbox shares the same layer, execution backends separately registered"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/openclaw/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/openclaw/THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:generic/jarvis-port-openclaw-utf16-slice@66c4daa",
       "name": "openclaw/utf16_slice",
       "version": "66c4daa",
@@ -3821,6 +3884,73 @@
         {
           "name": "liuhao:wiring-status",
           "value": "wired: GET /v1/workbench/layout-config read-only (flag default on; frontend consumes layout in ui2-clean/index.html)"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/rakazo/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/rakazo/THIRD_PARTY_NOTICES.md"
+        },
+        {
+          "name": "liuhao:notice-file",
+          "value": "src/integrations/rakazo/NOTICE.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-rakazo-lease@1cf4ae3",
+      "name": "rakazo/lease",
+      "version": "1cf4ae3",
+      "description": "Ported from Rakazo (elie222/rakazo) as src/computer/lease.py; see src/integrations/rakazo/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/elie222/rakazo"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/elie222/rakazo/commit/1cf4ae3"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-rakazo-lease@1cf4ae3",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "elie222/rakazo"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "1cf4ae3"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/computer/lease.py"
+        },
+        {
+          "name": "liuhao:jarvis-paths",
+          "value": "src/computer/lease.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "packages/adapters/src/computers/computer-execution-lease.ts; packages/adapters/src/computers/computer-lifecycle.ts; packages/adapters/src/computers/computer-recovery.ts; packages/adapters/src/computers/computer-idle.ts; packages/adapters/src/computers/computer-wake.ts; packages/adapters/src/computers/computer-replacement.ts; packages/adapters/src/computers/bot-computer-switch.ts"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "none (local desktop default OFF per Space; explicit per-Space opt-in in the registry)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "wired: desktop session start/execute assert lease + per-Space switch (default off); automation gate Space check reads the same registry"
         },
         {
           "name": "liuhao:license-file",

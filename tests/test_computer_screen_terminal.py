@@ -60,10 +60,15 @@ def _client(tmp_path, *, terminal_enabled=True, real_frame=False):
         desktop.__class__.__name__ = "WindowsDesktopBackend"
     else:
         desktop = FakeDesktopBackend()
+    from src.computer.lease import ComputerLeaseRegistry
+
+    registry = ComputerLeaseRegistry(str(tmp_path / "leases.db"))
+    registry.set_space_desktop_enabled("space-test", True,
+                                       company_id="co-test")
     svc = DesktopSessionService(
         whitelist_check=lambda bot, tool: True,
         backend_factory=lambda: (desktop, FakeBrowserBackend()),
-        lock_root=tmp_path)
+        lock_root=tmp_path, computer_registry=registry)
     store = MemoryApprovalStore()
     term = BotTerminalService(workflow_store=store,
                               enabled=lambda: terminal_enabled)
@@ -182,7 +187,8 @@ def test_terminal_timeout_and_output_cap(tmp_path):
 def test_screen_stream_honest_409_and_real_frames(tmp_path):
     c, _ = _client(tmp_path)
     sid = c.post("/v1/desktop-control/sessions",
-                 json={"bot_key": "bot-1"}).json()["session"]["session_id"]
+                 json={"bot_key": "bot-1", "space_id": "space-test",
+                       "company_id": "co-test"}).json()["session"]["session_id"]
     r = c.get(f"/v1/desktop-control/sessions/{sid}/screen/stream",
               params={"max_frames": 2, "interval_ms": 200})
     assert r.status_code == 409  # Linux/fake 不造假画面流
@@ -193,7 +199,8 @@ def test_screen_stream_honest_409_and_real_frames(tmp_path):
 
     c2, _ = _client(tmp_path / "b", real_frame=True)
     sid2 = c2.post("/v1/desktop-control/sessions",
-                   json={"bot_key": "bot-1"}).json()["session"]["session_id"]
+                   json={"bot_key": "bot-1", "space_id": "space-test",
+                       "company_id": "co-test"}).json()["session"]["session_id"]
     r = c2.get(f"/v1/desktop-control/sessions/{sid2}/screen/stream",
                params={"max_frames": 2, "interval_ms": 200})
     assert r.status_code == 200, r.text

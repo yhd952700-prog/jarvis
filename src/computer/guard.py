@@ -1,6 +1,18 @@
-"""执行守卫：允许清单、禁区清单、焦点校验、频率上限、连续失败熔断。
+"""Unified Computer guard -- the ONE guard for desktop_control and
+automation (backend-five batch 3, shard B).
 
-默认允许清单为**空**：未显式配置时任何目标都不被允许（fail-closed）。
+This module is the merge of the two former guards, which are deleted:
+* src/automation/guard.py (allowlist / forbidden targets / action
+  rules / focus / rate limit / failure circuit breaker) -- the body
+  below, unchanged in semantics.
+* src/ai/desktop_control/guard.py (captcha / login-wall detection,
+  approval-required action kinds) -- appended at the end, unchanged
+  in semantics, plus the always-ask registry (purchase, login fill,
+  sudo, host-device access: registered as always-ask, never
+  automated, per REPORT-computer-driver-audit section 3).
+
+Default allowlist is EMPTY: nothing is allowed until configured
+(fail-closed).
 """
 
 from __future__ import annotations
@@ -10,16 +22,46 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import Any, Callable, Deque, Iterable, Mapping, Optional, Sequence, Set, Tuple
 
-from .contracts import (
-    CONSECUTIVE_FAILURE_LIMIT,
-    FORBIDDEN_TARGET_MARKERS,
-    RATE_LIMIT_MAX_ACTIONS,
-    RATE_LIMIT_WINDOW_SECONDS,
-    ActionRequest,
-    GuardDecision,
-    Observation,
-    TargetScope,
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # duck-typed at runtime; avoids an import cycle
+    from ..automation.contracts import ActionRequest, Observation
+
+#: Guard thresholds/limits -- single definition lives here (the guard
+#: owns them); src.automation.contracts re-exports for compatibility.
+RATE_LIMIT_MAX_ACTIONS = 30
+RATE_LIMIT_WINDOW_SECONDS = 60.0
+CONSECUTIVE_FAILURE_LIMIT = 3
+
+FORBIDDEN_TARGET_MARKERS: Tuple[str, ...] = (
+    # 凭据 / 密码
+    "password", "passwd", "密码", "credential", "凭据",
+    # 安全界面
+    "windows security", "security center", "安全中心", "安全设置",
+    "defender", "firewall", "防火墙", "杀毒",
+    # 终端 / shell
+    "terminal", "powershell", "cmd.exe", "command prompt", "命令提示符",
+    "终端", "shell", "bash",
+    # 系统设置 / 注册表
+    "system settings", "control panel", "设置", "控制面板", "regedit", "注册表",
+    # 任务管理器
+    "task manager", "任务管理器", "taskmgr",
+    # 卸载确认
+    "uninstall", "卸载", "add or remove programs", "程序和功能",
+    # 锁屏 / 安全注意序列
+    "lock screen", "锁屏", "win+l", "ctrl+alt+del", "ctrl+alt+delete",
 )
+
+
+@dataclass(frozen=True)
+class GuardDecision:
+    """守卫判决。``allowed`` 为 False 时 ``reason`` 与 ``message`` 必须可解释。"""
+
+    allowed: bool
+    reason: str = ""
+    message: str = ""
+    detail: Mapping[str, Any] = field(default_factory=dict)
+
 
 #: 需要参与禁区匹配的目标标识字段（只匹配"去哪里"，不扫描用户输入内容，
 #: 否则在文本编辑器里输入 "password" 会被误判为密码框）。
@@ -283,10 +325,8 @@ class Guard:
         observation: Optional[Observation],
     ) -> Optional[str]:
         expected = request.expected_focus
-        requires_focus = request.target in (
-            TargetScope.WINDOW,
-            TargetScope.APPLICATION,
-        )
+        requires_focus = getattr(request.target, "value",
+                                 request.target) in ("window", "application")
         if expected is None and not requires_focus:
             return None
         if observation is None:
@@ -372,3 +412,69 @@ def empty_allowlist() -> Set[str]:
     """返回默认允许清单（空集合），便于调用方显式表达"未配置"。"""
 
     return set()
+
+
+# -------------------------------------------------- desktop page guard
+# Formerly src/ai/desktop_control/guard.py (deleted in this merge).
+# Hard rules: NO captcha bypass, NO platform-restriction evasion, NO
+# approval bypass.  This section only detects and stops.
+import re as _re
+
+_CAPTCHA_MARKERS = ("captcha", "recaptcha", "hcaptcha",
+                    "verify you are human", "are you a robot",
+                    "challenge-platform", "/cdn-cgi/challenge")
+_LOGIN_WALL_MARKERS = ("sign in to continue", "login required",
+                       "please log in to continue")
+#: Action kinds that always require approval (GUI big four).
+APPROVAL_REQUIRED_KINDS = frozenset(
+    {"browser_navigate", "browser_click", "browser_type", "mouse_click"})
+
+#: Sensitive kinds that are ALWAYS asked, at every permission tier,
+#: and are never automated (purchase / login fill / sudo / host
+#: device access / cross-Space).  Registration only: the decision
+#: itself happens in the existing approval centre, never here.
+ALWAYS_ASK_KINDS = frozenset({
+    "purchase", "checkout", "payment", "login_fill", "credential_fill",
+    "sudo", "host_access", "host_device_access", "cross_space_access",
+})
+
+_ALWAYS_ASK_PARAM_MARKERS = (
+    "checkout", "place order", "buy now", "payment", "sudo ",
+    "password", "credential",
+)
+
+
+def check_page_state(state: dict) -> None:
+    from ..ai.desktop_control.models import BlockedError
+
+    hay = " ".join(str(state.get(k, "")) for k in ("url", "title", "text")).lower()
+    if any(m in hay for m in _CAPTCHA_MARKERS):
+        raise BlockedError("captcha_detected",
+                           "stop and report to owner; bypass is forbidden")
+    if any(m in hay for m in _LOGIN_WALL_MARKERS):
+        raise BlockedError("login_wall", "stop and report to owner")
+
+
+_FORBIDDEN_URL = _re.compile(r"(captcha|recaptcha|challenge-platform)", _re.I)
+
+
+def check_url(url: str) -> None:
+    from ..ai.desktop_control.models import BlockedError
+
+    if _FORBIDDEN_URL.search(url or ""):
+        raise BlockedError("captcha_url", url)
+
+
+def requires_approval(kind: str, params: Optional[Mapping[str, object]] = None) -> bool:
+    """True when the action must go through the approval centre:
+    approval-required kinds, always-ask kinds, or params that name a
+    purchase / credential / sudo surface."""
+    normalized = str(kind or "").strip().lower()
+    if normalized in APPROVAL_REQUIRED_KINDS or normalized in ALWAYS_ASK_KINDS:
+        return True
+    hay = " ".join(str(v) for v in dict(params or {}).values()).lower()
+    return any(marker in hay for marker in _ALWAYS_ASK_PARAM_MARKERS)
+
+
+def is_always_ask(kind: str) -> bool:
+    return str(kind or "").strip().lower() in ALWAYS_ASK_KINDS

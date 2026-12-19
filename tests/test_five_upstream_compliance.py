@@ -20,7 +20,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 FAMILIES = ("hermes", "paperclip", "openclaw", "rakazo", "openmausbot")
-EXPECTED_MODULES = 22  # 20 + hermes runtime_scope + runtime_self_protection (backend-five2 shard A, merged in batch2 merge)
+EXPECTED_MODULES = 24  # 22 + rakazo computer lease + openclaw sandbox policy (backend-five3 shard B)
 
 
 def _family_sbom(family: str) -> dict:

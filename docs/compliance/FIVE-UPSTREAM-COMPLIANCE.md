@@ -389,7 +389,7 @@ registered client credentials.
 ## OpenClaw
 移植包：`src/integrations/openclaw/`
 
-#### `src/integrations/openclaw/THIRD_PARTY_NOTICES.md` (md5 `a85fbec2fd038944d30fdd7ccfd6cfe0`, 5759 bytes, verbatim)
+#### `src/integrations/openclaw/THIRD_PARTY_NOTICES.md` (md5 `addedc78c26ad5280ee508744709c9a2`, 6123 bytes, verbatim)
 
 ````markdown
 # Third-party notices — OpenClaw design ports (F line)
@@ -504,9 +504,16 @@ SOFTWARE.
   utf16 approval-card assembly preserves the approval-id tail.
   No new dependencies, no upstream code copied, channels
   themselves stay closed until Hughes opens them.
+
+## Backend-five batch 3 (2026-12-19)
+- src/computer/sandbox_policy.py: pure algorithms rewritten from
+  src/agents/sandbox/{bind-spec,mount-plan,validate-sandbox-security,
+  sanitize-env-vars}.ts @ 66c4daa (no TS copied), wired as the single
+  sandbox validation layer for plugins/sandbox and Computer.
+  No new dependencies; LICENSE.txt unchanged verbatim copy.
 ````
 
-#### `src/integrations/openclaw/SBOM-openclaw.json` (md5 `b46752008d2006c78abb9bd0b5c8ff82`, 3751 bytes, verbatim)
+#### `src/integrations/openclaw/SBOM-openclaw.json` (md5 `7908bef22bac1824a8a58216c712094e`, 5261 bytes, verbatim)
 
 ````json
 {
@@ -564,6 +571,28 @@ SOFTWARE.
         "src/ai/channels.py"
       ],
       "wiring_status": "wired: channels outbound truncation (default on, fail-open)"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (validation always on; dangerous binds refused, secret env stripped)",
+      "jarvis_path": "src/computer/sandbox_policy.py",
+      "license": "MIT",
+      "license_file": "src/integrations/openclaw/LICENSE.txt (verbatim upstream LICENSE)",
+      "modifications": "Pure algorithms rewritten TS->Python (no TS copied): bind-spec split incl. Windows drive-letter rule, blocked host/home paths and docker.sock, reserved container targets, mount-plan collision/overlap and allowed-roots (Space) confinement, env sanitization (secret names, strict allowlist, NUL/32KiB/base64-credential values), privileged/dangerous-capability/device/unconfined-profile/host-network rejection. No dangerouslyAllow escape hatch carried over.",
+      "notice_file": null,
+      "port_type": "rewrite (algorithm/constants item-by-item; no TS text copied verbatim)",
+      "upstream_paths": [
+        "src/agents/sandbox/bind-spec.ts",
+        "src/agents/sandbox/mount-plan.ts",
+        "src/agents/sandbox/validate-sandbox-security.ts",
+        "src/agents/sandbox/sanitize-env-vars.ts"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/plugins/sandbox/backends/manager.py",
+        "src/plugins/sandbox/backends/docker_backend.py"
+      ],
+      "wiring_status": "wired: single validation layer for plugins/sandbox manager + docker backend; Computer sandbox shares the same layer, execution backends separately registered"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",
@@ -1444,7 +1473,7 @@ SOFTWARE.
 ## Rakazo
 移植包：`src/integrations/rakazo/`
 
-#### `src/integrations/rakazo/THIRD_PARTY_NOTICES.md` (md5 `f3d11b25803f49f4b13b147403d7cfbb`, 6540 bytes, verbatim)
+#### `src/integrations/rakazo/THIRD_PARTY_NOTICES.md` (md5 `d1079ccc83377cb455fd5bfb1b095721`, 7131 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Rakazo design ports (F line)
@@ -1573,9 +1602,20 @@ section 4(d) so it travels with any future redistribution.
   GET /v1/desktop-control/bots/{id}/computer + frontend panel.
 - layout_ratios frontend now consumes GET layout-config.
 - No new dependencies; LICENSE.txt / NOTICE.txt unchanged.
+
+## Backend-five batch 3 (2026-12-19)
+- src/computer/lease.py: model borrowed from
+  packages/adapters/src/computers/{computer-execution-lease,
+  computer-lifecycle,computer-recovery,computer-idle,computer-wake,
+  computer-replacement,bot-computer-switch}.ts @ 1cf4ae3,
+  re-implemented in Python (no upstream code copied); modified files
+  are marked in the module docstring (Apache-2.0 section 4(b)).
+  Jarvis Space isolation + per-Space desktop default-off layered on
+  top; SQLite registry; no Node sidecar, no cloud/cua enablement.
+  LICENSE.txt / NOTICE.txt unchanged verbatim copies.
 ````
 
-#### `src/integrations/rakazo/SBOM-rakazo.json` (md5 `0c868a6a03816d0c60343b19a6db8467`, 6348 bytes, verbatim)
+#### `src/integrations/rakazo/SBOM-rakazo.json` (md5 `423a1536e99cba0f0acbaf8ad4fe7595`, 8021 bytes, verbatim)
 
 ````json
 {
@@ -1641,17 +1681,17 @@ section 4(d) so it travels with any future redistribution.
     },
     {
       "dependencies_introduced": [],
-      "license": "Apache-2.0",
-      "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
-      "notice_file": "src/integrations/rakazo/NOTICE.txt (verbatim upstream NOTICE)",
-      "port_type": "code-level rewrite TypeScript->Python (upstream format/semantics; no TS text copied verbatim)",
-      "vendored_or_third_party": [],
       "feature_flag": "none (default on; no flag)",
       "jarvis_path": "src/integrations/rakazo/message_pages.py",
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
       "modifications": "loadMessagePage cursor/around semantics transplanted in upstream ThreadMessagePage format; Jarvis Space/owner gate applied by caller, peer-run filtering has no Jarvis equivalent and is not faked.",
+      "notice_file": "src/integrations/rakazo/NOTICE.txt (verbatim upstream NOTICE)",
+      "port_type": "code-level rewrite TypeScript->Python (upstream format/semantics; no TS text copied verbatim)",
       "upstream_paths": [
         "apps/api/src/threads/thread-message-pages.ts"
       ],
+      "vendored_or_third_party": [],
       "wired_into": [
         "src/ai/conversation_store.py"
       ],
@@ -1659,21 +1699,46 @@ section 4(d) so it travels with any future redistribution.
     },
     {
       "dependencies_introduced": [],
-      "license": "Apache-2.0",
-      "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
-      "notice_file": "src/integrations/rakazo/NOTICE.txt (verbatim upstream NOTICE)",
-      "port_type": "code-level rewrite TypeScript->Python (upstream format/semantics; no TS text copied verbatim)",
-      "vendored_or_third_party": [],
       "feature_flag": "none (default on; no flag)",
       "jarvis_path": "src/integrations/rakazo/computer_status.py",
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
       "modifications": "toComputerStatus state normalisation/takeover-privacy transplanted in upstream ComputerStatus format; computer row derived from real desktop/browser/terminal state, no lease fabricated.",
+      "notice_file": "src/integrations/rakazo/NOTICE.txt (verbatim upstream NOTICE)",
+      "port_type": "code-level rewrite TypeScript->Python (upstream format/semantics; no TS text copied verbatim)",
       "upstream_paths": [
         "apps/api/src/computers/computer-status.ts"
       ],
+      "vendored_or_third_party": [],
       "wired_into": [
         "src/gateway/desktop_control.py"
       ],
       "wiring_status": "wired: GET /v1/desktop-control/bots/{id}/computer status (default on), frontend computer panel consumes it"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (local desktop default OFF per Space; explicit per-Space opt-in in the registry)",
+      "jarvis_path": "src/computer/lease.py",
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
+      "modifications": "Model borrowed, Python rewrite (no TS copied): execution-lease TTL/fence/foreign-holder-busy/abandoned-claim fail-closed, lifecycle state set, damage recovery, idle/wake/replacement/explicit switch; Jarvis Space/company/Bot isolation and per-Space desktop switch layered on top, SQLite instead of Postgres. No Node sidecar, no cloud/cua backend enabled.",
+      "notice_file": "src/integrations/rakazo/NOTICE.txt (verbatim upstream NOTICE)",
+      "port_type": "model port (re-implemented for Jarvis; no upstream code copied)",
+      "upstream_paths": [
+        "packages/adapters/src/computers/computer-execution-lease.ts",
+        "packages/adapters/src/computers/computer-lifecycle.ts",
+        "packages/adapters/src/computers/computer-recovery.ts",
+        "packages/adapters/src/computers/computer-idle.ts",
+        "packages/adapters/src/computers/computer-wake.ts",
+        "packages/adapters/src/computers/computer-replacement.ts",
+        "packages/adapters/src/computers/bot-computer-switch.ts"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/desktop_control/service.py",
+        "src/automation/gate.py"
+      ],
+      "wiring_status": "wired: desktop session start/execute assert lease + per-Space switch (default off); automation gate Space check reads the same registry"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

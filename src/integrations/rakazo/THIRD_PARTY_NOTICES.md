@@ -124,3 +124,14 @@ section 4(d) so it travels with any future redistribution.
   GET /v1/desktop-control/bots/{id}/computer + frontend panel.
 - layout_ratios frontend now consumes GET layout-config.
 - No new dependencies; LICENSE.txt / NOTICE.txt unchanged.
+
+## Backend-five batch 3 (2026-12-19)
+- src/computer/lease.py: model borrowed from
+  packages/adapters/src/computers/{computer-execution-lease,
+  computer-lifecycle,computer-recovery,computer-idle,computer-wake,
+  computer-replacement,bot-computer-switch}.ts @ 1cf4ae3,
+  re-implemented in Python (no upstream code copied); modified files
+  are marked in the module docstring (Apache-2.0 section 4(b)).
+  Jarvis Space isolation + per-Space desktop default-off layered on
+  top; SQLite registry; no Node sidecar, no cloud/cua enablement.
+  LICENSE.txt / NOTICE.txt unchanged verbatim copies.

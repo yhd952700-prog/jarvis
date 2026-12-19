@@ -50,8 +50,10 @@ def _is_owner(principal: str) -> bool:
         return False
 
 
-def _gate_decision(principal: str) -> Dict[str, Any]:
-    return AutomationGate().evaluate(principal).as_dict()
+def _gate_decision(principal: str, space_id: str = "") -> Dict[str, Any]:
+    # Per-Space desktop switch (default off) is part of the gate:
+    # no space_id, or a Space that never opted in, stays closed.
+    return AutomationGate().evaluate(principal, space_id=space_id).as_dict()
 
 
 def _backend_status() -> Dict[str, Any]:
@@ -77,11 +79,13 @@ def _backend_status() -> Dict[str, Any]:
 
 
 @router.get("/status", response_model=Dict[str, Any])
-def automation_status(principal: str = Depends(require_human_principal)) -> Dict[str, Any]:
-    """三重闸门 + 后端 + 急停 + shell 通道的真实状态（前端确认框与急停按钮读它）。"""
+def automation_status(space_id: str = "",
+                      principal: str = Depends(require_human_principal)) -> Dict[str, Any]:
+    """四重闸门（含逐 Space 本机桌面开关，默认关）+ 后端 + 急停 +
+    shell 通道的真实状态（前端确认框与急停按钮读它）。"""
     estop = get_emergency_stop()
     return {
-        "gate": _gate_decision(principal),
+        "gate": _gate_decision(principal, space_id),
         "backend": _backend_status(),
         "allowed_apps": sorted(ALLOWED_APPS),
         "allowed_actions": ["open", "focus", "close", "foreground", "list_windows"],
@@ -102,6 +106,7 @@ def automation_status(principal: str = Depends(require_human_principal)) -> Dict
 
 
 class ObserveRequest(BaseModel):
+    space_id: str = Field("", description="逐 Space 本机桌面开关所属 Space（默认关）")
     scope: str = Field("window", description="window | screen")
     include_elements: bool = Field(True, description="是否读前台窗口控件结构（只读，不读文本）")
 
@@ -111,6 +116,16 @@ def automation_observe(
     req: ObserveRequest, principal: str = Depends(require_human_principal)
 ) -> Dict[str, Any]:
     """只读观察：前台窗口（window）或窗口列表（screen）。无副作用。"""
+    gate = AutomationGate().evaluate(principal, space_id=req.space_id)
+    if not gate.allowed:
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "automation_gate_closed",
+                "message": f"电脑操控未开启（{gate.reason}）；本机桌面控制默认关闭，须逐 Space 开启。",
+                "gate": gate.as_dict(),
+            },
+        )
     scope = TargetScope.SCREEN if req.scope == "screen" else TargetScope.WINDOW
     try:
         backend = create_backend(BackendKind.NATIVE)
@@ -127,6 +142,7 @@ def automation_observe(
 
 
 class ActionRequestBody(BaseModel):
+    space_id: str = Field("", description="逐 Space 本机桌面开关所属 Space（默认关）")
     action: str = Field(..., description="open | focus | close | foreground | list_windows")
     app: str = Field("", description="open 时的程序名：notepad | explorer | browser")
     window_title: str = Field("", description="focus / close 时的窗口标题（子串匹配）")
@@ -138,7 +154,7 @@ def automation_action(
     req: ActionRequestBody, principal: str = Depends(require_human_principal)
 ) -> Dict[str, Any]:
     """执行一个电脑操作。闸门、急停、确认三道检查都在执行前。"""
-    gate = AutomationGate().evaluate(principal)
+    gate = AutomationGate().evaluate(principal, space_id=req.space_id)
     if not gate.allowed:
         raise HTTPException(
             status_code=403,

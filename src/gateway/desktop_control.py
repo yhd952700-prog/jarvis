@@ -39,6 +39,10 @@ from sse_starlette.sse import EventSourceResponse
 class SessionStartRequest(BaseModel):
     bot_key: str = Field(default="", max_length=200)
     actor: str = Field(default="", max_length=200)
+    # Local desktop control is default-off per Space: the caller must
+    # name the Space (and company) whose switch was explicitly opened.
+    space_id: str = Field(default="", max_length=200)
+    company_id: str = Field(default="", max_length=200)
 
 
 class ActionRequest(BaseModel):
@@ -121,12 +125,15 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
         from src.ai.desktop_control.models import (
             BlockedError, DesktopPausedError, LockBusyError)
         from src.ai.desktop_control.service import (
-            SessionClosedError, SessionNotFoundError, WhitelistDeniedError)
+            SessionClosedError, SessionNotFoundError,
+            SpaceDesktopDisabledError, WhitelistDeniedError)
 
         if isinstance(exc, SessionNotFoundError):
             return _http(404, "session_not_found", str(exc))
         if isinstance(exc, WhitelistDeniedError):
             return _http(403, "whitelist_denied", str(exc))
+        if isinstance(exc, SpaceDesktopDisabledError):
+            return _http(403, exc.reason, str(exc))
         if isinstance(exc, LockBusyError):
             return _http(409, "desktop_lock_busy", str(exc))
         if isinstance(exc, (DesktopPausedError, SessionClosedError)):
@@ -153,7 +160,9 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
         try:
             sess = _svc().start_session(bot_key=payload.bot_key,
                                         actor=payload.actor or owner,
-                                        owner_account_id=owner)
+                                        owner_account_id=owner,
+                                        space_id=payload.space_id,
+                                        company_id=payload.company_id)
         except Exception as exc:  # noqa: BLE001
             raise _map_error(exc)
         return {"session": sess}

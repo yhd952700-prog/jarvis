@@ -338,6 +338,35 @@ class SandboxBackendManager:
                 enforce=enforce_isolation,
             )  # raises SandboxIsolationUnavailable (fail-closed) when armed
 
+        # Single sandbox validation layer (src.computer.sandbox_policy,
+        # OpenClaw pure algorithms): dangerous binds are refused and
+        # secret-shaped env vars are stripped before ANY backend --
+        # plugin sandbox and Computer sandbox share this layer, the
+        # execution backends stay separately registered.
+        from src.computer.sandbox_policy import (
+            SandboxPolicyError, validate_sandbox_security)
+
+        try:
+            plan = validate_sandbox_security({
+                "binds": [f"{host}:{guest}"
+                          for host, guest in (volumes or {}).items()],
+                "env": dict(environment or {}),
+                "network_mode": ("" if (resource_limits
+                                        and resource_limits.network_access)
+                                 else "none"),
+            })
+        except SandboxPolicyError as exc:
+            return ExecutionResult(
+                execution_id=execution_id, success=False,
+                error=f"sandbox policy rejected: {exc.reason}: {exc}",
+                status=ExecutionStatus.REJECTED,
+                backend_info={"policy_reason": exc.reason},
+            )
+        environment = plan["env"] or None
+        if volumes:
+            volumes = {m.host_path: m.container_path
+                       for m in plan["mounts"]}
+
         self._total_executions += 1
         self._start_times[execution_id] = time.time()
 

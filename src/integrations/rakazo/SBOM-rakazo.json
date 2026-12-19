@@ -61,17 +61,17 @@
     },
     {
       "dependencies_introduced": [],
-      "license": "Apache-2.0",
-      "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
-      "notice_file": "src/integrations/rakazo/NOTICE.txt (verbatim upstream NOTICE)",
-      "port_type": "code-level rewrite TypeScript->Python (upstream format/semantics; no TS text copied verbatim)",
-      "vendored_or_third_party": [],
       "feature_flag": "none (default on; no flag)",
       "jarvis_path": "src/integrations/rakazo/message_pages.py",
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
       "modifications": "loadMessagePage cursor/around semantics transplanted in upstream ThreadMessagePage format; Jarvis Space/owner gate applied by caller, peer-run filtering has no Jarvis equivalent and is not faked.",
+      "notice_file": "src/integrations/rakazo/NOTICE.txt (verbatim upstream NOTICE)",
+      "port_type": "code-level rewrite TypeScript->Python (upstream format/semantics; no TS text copied verbatim)",
       "upstream_paths": [
         "apps/api/src/threads/thread-message-pages.ts"
       ],
+      "vendored_or_third_party": [],
       "wired_into": [
         "src/ai/conversation_store.py"
       ],
@@ -79,21 +79,46 @@
     },
     {
       "dependencies_introduced": [],
-      "license": "Apache-2.0",
-      "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
-      "notice_file": "src/integrations/rakazo/NOTICE.txt (verbatim upstream NOTICE)",
-      "port_type": "code-level rewrite TypeScript->Python (upstream format/semantics; no TS text copied verbatim)",
-      "vendored_or_third_party": [],
       "feature_flag": "none (default on; no flag)",
       "jarvis_path": "src/integrations/rakazo/computer_status.py",
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
       "modifications": "toComputerStatus state normalisation/takeover-privacy transplanted in upstream ComputerStatus format; computer row derived from real desktop/browser/terminal state, no lease fabricated.",
+      "notice_file": "src/integrations/rakazo/NOTICE.txt (verbatim upstream NOTICE)",
+      "port_type": "code-level rewrite TypeScript->Python (upstream format/semantics; no TS text copied verbatim)",
       "upstream_paths": [
         "apps/api/src/computers/computer-status.ts"
       ],
+      "vendored_or_third_party": [],
       "wired_into": [
         "src/gateway/desktop_control.py"
       ],
       "wiring_status": "wired: GET /v1/desktop-control/bots/{id}/computer status (default on), frontend computer panel consumes it"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (local desktop default OFF per Space; explicit per-Space opt-in in the registry)",
+      "jarvis_path": "src/computer/lease.py",
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
+      "modifications": "Model borrowed, Python rewrite (no TS copied): execution-lease TTL/fence/foreign-holder-busy/abandoned-claim fail-closed, lifecycle state set, damage recovery, idle/wake/replacement/explicit switch; Jarvis Space/company/Bot isolation and per-Space desktop switch layered on top, SQLite instead of Postgres. No Node sidecar, no cloud/cua backend enabled.",
+      "notice_file": "src/integrations/rakazo/NOTICE.txt (verbatim upstream NOTICE)",
+      "port_type": "model port (re-implemented for Jarvis; no upstream code copied)",
+      "upstream_paths": [
+        "packages/adapters/src/computers/computer-execution-lease.ts",
+        "packages/adapters/src/computers/computer-lifecycle.ts",
+        "packages/adapters/src/computers/computer-recovery.ts",
+        "packages/adapters/src/computers/computer-idle.ts",
+        "packages/adapters/src/computers/computer-wake.ts",
+        "packages/adapters/src/computers/computer-replacement.ts",
+        "packages/adapters/src/computers/bot-computer-switch.ts"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/desktop_control/service.py",
+        "src/automation/gate.py"
+      ],
+      "wiring_status": "wired: desktop session start/execute assert lease + per-Space switch (default off); automation gate Space check reads the same registry"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",
