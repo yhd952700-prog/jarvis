@@ -176,9 +176,9 @@ TOOLCHAIN: Tuple[ToolSpec, ...] = (
         check="`node --version`",
         note="双引擎 sidecar 随包 Node 钉版（Rakazo ^24.24），与 "
              "packaging/dual-engine-manifest.json / sidecar/package.json "
-             "engines / .nvmrc 同一钉版面；本机开发机实测 v24.22.1 未实装，"
-             "差距登记于 manifest node.local_gap，payload 构建校验暂存"
-             "运行时恰为钉版。前端默认仍用 console/ 正典 dist 不重建。",
+             "engines / .nvmrc 同一钉版面；本机系统 Node 实测 v24.22.1、钉版 24.24.0 已另行实装于开发机 tools 目录供测试真跑，"
+             "差距登记于 manifest node.local_gap，payload 构建以 official_sha256 哈希门校验暂存"
+             "node.exe 为官方本体。前端默认仍用 console/ 正典 dist 不重建。",
     ),
     ToolSpec(
         name="npm",
@@ -187,7 +187,7 @@ TOOLCHAIN: Tuple[ToolSpec, ...] = (
         acquire="随 node 安装",
         check="`npm --version`",
         note="只在显式从 apps 源码重建前端时需要；10.9.4 为随 Node "
-             "24.22.1 的实测值，Node 升钉版 24.24.0 实装后须重测随附 npm 版。",
+             "24.22.1 的实测值；钉版 24.24.0 随附 npm 实测 11.21.3（2026-12-19），前端构建钉值更新须经构建验证后另行。",
     ),
     ToolSpec(
         name="powershell",
