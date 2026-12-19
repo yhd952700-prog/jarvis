@@ -40,7 +40,7 @@
 | `ui2-clean/build-candidate.py` | 2417 | `ad6f0c7c0766311fb0953d70d59b283b` |
 | `ui2-clean/foundation.inline.js` | 40653 | `b65798936fb6d35d797528a2e22f288b` |
 | `ui2-clean/hermes.inline.js` | 11925 | `3880c6badfaf09b4f720d7e978f82e38` |
-| `ui2-clean/index.html` | 1204493 | `ea2c23aee6d891fc6d3db5e60251c9f3` |
+| `ui2-clean/index.html` | 1204411 | `44e3abe333d0d34b7de4eef4ebd12724` |
 | `ui2-clean/manifest.webmanifest` | 629 | `d80173d96ac0750c67705413fae08971` |
 | `ui2-clean/sync-workbench.py` | 3626 | `9b1fa6819210eefc94dc1aae6cdbaea1` |
 | `ui2-clean/icons/icon-192.png` | 33247 | `f2576493007ce24ce5c9909970fcd151` |
@@ -84,7 +84,7 @@
 | 文件 | 字节 | md5 |
 |---|---:|---|
 | `ui2-workbench/build-single-file.py` | 4681 | `b342c52d620f81dd3e8056cc8ca0304f` |
-| `ui2-workbench/index.html` | 1204493 | `ea2c23aee6d891fc6d3db5e60251c9f3` |
+| `ui2-workbench/index.html` | 1204411 | `44e3abe333d0d34b7de4eef4ebd12724` |
 | `ui2-workbench/manifest.webmanifest` | 629 | `d80173d96ac0750c67705413fae08971` |
 | `ui2-workbench/sw.js` | 5566 | `548bdaf247214654a03df7e4618592fe` |
 | `ui2-workbench/icons/icon-192.png` | 33247 | `f2576493007ce24ce5c9909970fcd151` |
@@ -183,13 +183,13 @@
 | `ui2-workbench/rig/assets/rig-14/mouth.png` | 5981 | `3f0bff27768bdc71d1581392bb81755c` |
 | `ui2-workbench/rig/assets/rig-14/rig.json` | 1105 | `227eed9341408efd3d2ce9fddd12edc5` |
 
-### design/（3 文件）— 设计文件（注意 tokens.json 为旧 console 世代，见 §4 末注）
+### design/（3 文件）— 设计文件（tokens.json 为 ui2 :root 生成镜像，见 §4 末注）
 
 | 文件 | 字节 | md5 |
 |---|---:|---|
-| `design/VISUAL-SPEC.md` | 2743 | `4b52b4b155e8abc66d3e73778693264e` |
-| `design/tokens.json` | 707 | `dbd69cd6ecb9c17cbccbc8e452495511` |
-| `design/site/index.html` | 2682 | `e3696651fa5149ea096d554e3ef9f143` |
+| `design/VISUAL-SPEC.md` | 2399 | `071ca0e372cbc77cd652199dbbcc1684` |
+| `design/tokens.json` | 2791 | `ad37c9d291ee8c43fa601f6590972ef4` |
+| `design/site/index.html` | 2748 | `370afddf0cef62448cea3b39e57bcbfc` |
 
 ### assets/（1 文件）— 应用图标
 
@@ -340,7 +340,7 @@
 
 - 字体：全局 `*{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}`（ui2-clean/index.html 第 38 行实测）；无网络字体、无等宽字体栈声明。
 - 图标：内联 SVG（index.html 内 `<svg` 16 处）+ PWA 图标 `ui2-clean/icons/icon-192.png` / `icon-512.png`（manifest any+maskable，theme/background `#f4efe4` 与 --paper 一致）+ `assets/jarvis.ico`；吉祥物图为内嵌 data:image（AVATARS src）+ rig 分层 PNG。
-- 注（实测分歧，不擅改）：`design/tokens.json` 与 `design/VISUAL-SPEC.md` 是旧 console 世代 tokens（白底/浅灰卡/橙 #E8821E），与 ui2 现行暖纸面变量不一致；ui2 形态以本节 :root 实测为准，tokens.json 的去留归治理线裁定，本基线只登记。
+- 注（2026-12-19 分片 B 已处置）：本节 :root 84 变量为 Design Tokens 唯一权威；`design/tokens.json` 已改为其生成镜像（`scripts/generate_design_tokens.py --check` 守漂移，禁手改）。旧 console 世代 `--jarvis-*` 值（白底/浅灰卡/橙 #E8821E）在 `console-src/src/styles/tokens.css` 与 `design/site/index.html` 冻结不变（外观零变化），非设计权威，随旧控制台退役登记串行删除。
 
 ## 5. 吉祥物家族 ID 定版（14 + 本体）
 
@@ -364,7 +364,7 @@
 | `jarvis-family-13` | 星际领航 | 透明宇航头盔 · 金星徽 · 火箭臂章 | `rig/assets/rig-13/` |
 | `jarvis-family-14` | 晨光厨师 | 厨师帽 · 珊瑚领巾 · 金打蛋器 | `rig/assets/rig-14/` |
 
-每款 rig 5 层（base/accessory/eyeL/eyeR/mouth）+ rig.json，13 状态动画类 `mascot-anim-*`（idle/listening/thinking/planning/working/tool/awaiting/waiting-input/blocked/completed/error/paused/offline/collaborating，waiting_for_input 与 waiting-input 两类名并存为实测现状）。
+每款 rig 5 层（base/accessory/eyeL/eyeR/mouth）+ rig.json，13 状态动画类 `mascot-anim-*`（idle/listening/thinking/planning/working/tool/awaiting/waiting-input/blocked/completed/error/paused/offline/collaborating，动画类唯一式 `mascot-anim-waiting-input`（2026-12-19 分片 B 收敛，旧下划线式已删；状态值仍为 `waiting_for_input`））。
 
 ## 6. 截图基线登记（复用 fe4 合并版双端复拍，不重复拍）
 
