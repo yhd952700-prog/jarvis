@@ -207,7 +207,7 @@ reuse Nous Research's registered client credentials.
   Registered in SBOM-hermes.json (9 terminal components).
 ````
 
-#### `src/integrations/hermes/SBOM-hermes.json` (md5 `b335cbfef242f82350830f28674bf75d`, 25844 bytes, verbatim)
+#### `src/integrations/hermes/SBOM-hermes.json` (md5 `6285986ca9a9d5f0cfaf5caec4c02842`, 24311 bytes, verbatim)
 
 ````json
 {
@@ -280,8 +280,9 @@ reuse Nous Research's registered client credentials.
       "vendored_or_third_party": [],
       "modifications": "Code-level rewrite (not verbatim, no upstream code executed); default on, wired into bot-terminal subprocess output and desktop gateway-failure evidence lines (replacing the weaker local ANSI regex in src/desktop/gateway_failure.py -- one implementation); TAG/bidi stripping composed in, fail-open on port error; Unicode-TAG behaviour credited upstream to block/goose#10746, credit retained.",
       "wired_into": [
-        "src/ai/desktop_control/terminal.py",
-        "src/desktop/gateway_failure.py"
+        "src/desktop/gateway_failure.py",
+        "src/computer/terminal/local.py",
+        "src/computer/terminal/detection/patterns.py"
       ],
       "wiring_status": "wired default-on: bot-terminal subprocess output + desktop gateway-failure evidence lines (fail-open)",
       "notice_file": null,
@@ -384,37 +385,12 @@ reuse Nous Research's registered client credentials.
       "vendored_or_third_party": [],
       "modifications": "Backend-five batch3 shard C 2026-12-19 (序6 Orchestrator convergence): live-subagent registry model adapted (active table + bounded FIFO recent cap 200 + spawn-pause + ancestor depth cap MAX_ANCESTOR_HOPS=8); upstream steer/stop control plane and gateway authority capture not ported (Hermes-internal deps). JARVIS layer: every delegation carries space_id + parent/child agent ownership, cross-Space delegation refused fail-closed, delegation chain via contextvar for cycle/depth protection across nested orchestration. TeamOrchestrator (Orchestrator sole authority) registers before every dispatch; duplicate dispatch/planning surfaces committee.py, specialized_agents.py, planner/ deleted (production callers zero, ten-check).",
       "wired_into": [
-        "src/ai/orchestration.py",
-        "src/ai/tools/kernel_tools.py",
-        "src/tasks/agent_goal.py"
+        "src/ai/orchestration.py"
       ],
       "wiring_status": "wired default-on: TeamOrchestrator registers each member dispatch (cross-Space/cycle/depth rejected before runner, no substitute); kernel_tools refuses mixed-Space groups; agent_goal propagates bot space_id",
       "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
       "notice_file": null,
       "port_type": "adapted port (registry mechanics adapted; JARVIS Space/chain layer new)"
-    },
-    {
-      "jarvis_path": "src/integrations/hermes/text_sanitize.py",
-      "upstream_paths": [
-        "utils/text.py"
-      ],
-      "upstream_tests": [
-        "tests/utils/test_ansi_strip.py"
-      ],
-      "license": "MIT",
-      "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
-      "feature_flag": "JARVIS_HERMES_TEXT_SANITIZE_ENABLED (default on; explicit 0/false/no/off rolls back)",
-      "dependencies_introduced": [],
-      "vendored_or_third_party": [],
-      "modifications": "Code-level rewrite (not verbatim, no upstream code executed); default on, wired into bot-terminal subprocess output (src/computer/terminal/local.py since backend-five batch3 shard A; old src/ai/desktop_control/terminal.py deleted) and detection normalization and desktop gateway-failure evidence lines (replacing the weaker local ANSI regex in src/desktop/gateway_failure.py -- one implementation); TAG/bidi stripping composed in, fail-open on port error; Unicode-TAG behaviour credited upstream to block/goose#10746, credit retained.",
-      "wired_into": [
-        "src/computer/terminal/local.py",
-        "src/desktop/gateway_failure.py",
-        "src/computer/terminal/detection/patterns.py"
-      ],
-      "wiring_status": "wired default-on: bot-terminal subprocess output + desktop gateway-failure evidence lines (fail-open)",
-      "notice_file": null,
-      "port_type": "rewrite (code-level; no upstream text copied verbatim)"
     },
     {
       "component_name": "terminal_detection",
