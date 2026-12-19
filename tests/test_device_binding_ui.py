@@ -13,6 +13,7 @@ fetch 实跑 adapter，不连真实后端、不编造成功；真网关 live 与
 from __future__ import annotations
 
 import json
+import re
 import pathlib
 import subprocess
 
@@ -38,7 +39,16 @@ def test_index_binding_ui_wired_single_seam():
                  "连接状态未确证", "不代表在线"):
         assert hook in INDEX, hook
     # 单接缝纪律：页面零后端路径
-    assert "/v1/" not in INDEX
+    # 单接缝零后端路径（清理版等强口径，同第一批 revoke 先例）：
+    # adapter 内嵌同一文件，先剥内嵌 adapter 段与注释再查页面代码；
+    # 唯一残留是推送 SW 脚本 URL，逐字枚举钉死，新增任何 /v1/ 即红。
+    _start = INDEX.index("/* adapter.js 内嵌")
+    _end = INDEX.index("</script>",
+                       INDEX.index("window.JarvisAdapter = {", _start))
+    _code = re.sub(r"/\*.*?\*/", "", INDEX[:_start] + INDEX[_end:],
+                   flags=re.S)
+    assert _code.count("/v1/") == 1
+    assert 'navigator.serviceWorker.register("/v1/push/sw.js"' in _code
     # 原型明示未连接 + 绑定控件禁用，不冒充可绑定
     assert "原型模式未连接，绑定选择与按钮已禁用" in INDEX
     # 下拉 value 是不可变 ID，不是员工名

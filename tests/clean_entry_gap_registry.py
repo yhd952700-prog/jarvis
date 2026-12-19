@@ -8,16 +8,5 @@ ui2-workbench 入口的内部标识/单接缝纪律，或对应功能面（插�
 JOURNAL-installer-p0-20261218 全量回归节。
 """
 
-CLEAN_ENTRY_GAP_NODEIDS = frozenset({
-    'tests/test_cross_device_claim_ui.py::test_index_claim_ui_wired_single_seam',
-    'tests/test_cross_device_final.py::test_index_sync_offline_conflict_wired_single_seam',
-    'tests/test_device_binding_ui.py::test_index_binding_ui_wired_single_seam',
-    'tests/test_device_binding_xspace.py::test_pair_logic_via_node',
-    'tests/test_device_binding_xspace.py::test_xspace_hooks_and_single_seam',
-    'tests/test_mascot13_producers.py::test_ui2_frontend_13states_wiring',
-    'tests/test_mascot13b.py::test_frontend_material_supplied_wiring',
-    'tests/test_mascot_waiting.py::test_frontend_waiting_section_same_source_desktop_mobile',
-    'tests/test_ui2_file_scope_spaces.py::test_file_card_consumes_scope_spaces_entries',
-    'tests/test_ui2_file_scope_spaces.py::test_file_card_legacy_fallback_and_honest_errors',
-    'tests/test_ui2_file_scope_spaces.py::test_file_card_navigation_preview_download_upload',
-})
+# 第二批四组（A/B/C/D）合并后 41 项全部真实现，登记清空。
+CLEAN_ENTRY_GAP_NODEIDS = frozenset()

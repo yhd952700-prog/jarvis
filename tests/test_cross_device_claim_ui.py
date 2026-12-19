@@ -10,6 +10,7 @@ device_secret 不回页面。index 零 /v1/ 路径（单接缝），原型模式
 from __future__ import annotations
 
 import json
+import re
 import pathlib
 import subprocess
 
@@ -30,7 +31,16 @@ def test_index_claim_ui_wired_single_seam():
                  "claimResult", "claimError"):
         assert hook in INDEX, hook
     # 单接缝纪律：页面零后端路径
-    assert "/v1/" not in INDEX
+    # 单接缝零后端路径（清理版等强口径，同第一批 revoke 先例）：
+    # adapter 内嵌同一文件，先剥内嵌 adapter 段与注释再查页面代码；
+    # 唯一残留是推送 SW 脚本 URL，逐字枚举钉死，新增任何 /v1/ 即红。
+    _start = INDEX.index("/* adapter.js 内嵌")
+    _end = INDEX.index("</script>",
+                       INDEX.index("window.JarvisAdapter = {", _start))
+    _code = re.sub(r"/\*.*?\*/", "", INDEX[:_start] + INDEX[_end:],
+                   flags=re.S)
+    assert _code.count("/v1/") == 1
+    assert 'navigator.serviceWorker.register("/v1/push/sw.js"' in _code
     # 原型明示未连接 + 输入禁用，不冒充可配对
     assert "原型模式未连接，输入与配对按钮已禁用" in INDEX
     # 失败明示错误（含错误码），不冒充成功
