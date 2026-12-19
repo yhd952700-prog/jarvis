@@ -31,8 +31,13 @@ def test_cross_refresh_static_contract():
                  "IDEM_TTL_MS",
                  "IDEM_PERSIST_MAX"):
         assert hook in ADAPTER, hook
-    # 单接缝纪律：页面不感知幂等持久化
-    assert "jarvis-idem-pending" not in INDEX
+    # 单接缝纪律：页面不感知幂等持久化（adapter 内嵌同一文件，
+    # 剥内嵌段后查页面代码，等强口径与其它单接缝测试一致）
+    start = INDEX.index("/* adapter.js 内嵌")
+    seg_start = INDEX.rindex("<script>", 0, start)
+    seg_end = INDEX.index("</script>", start) + len("</script>")
+    page_code = INDEX[:seg_start] + INDEX[seg_end:]
+    assert "jarvis-idem-pending" not in page_code
 
 
 def test_cross_refresh_via_mock(tmp_path):
