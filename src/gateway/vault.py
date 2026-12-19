@@ -296,6 +296,38 @@ def _list_entries(store, corrupt_ids: Optional[List[str]] = None) -> List[Dict[s
     return entries
 
 
+def find_env_entry_ids(names: List[str],
+                       space_id: Optional[str] = None) -> Dict[str, str]:
+    """secret_name -> env 型条目 id 的引用解析（不回明文、不消费审批）。
+
+    终端 secret_provider 的引用面：变量名引用 fields.name 相同的 env
+    条目。跨 Space 条目明确 vault_entry_other_space（不冒充不存在）；
+    同 Space 重名 vault_env_name_ambiguous；无条目
+    vault_entry_not_found；锁定 vault_locked。一律 PermissionError(code)。
+    批准校验仍由 claim 链（preflight/claim_entry_use）负责，本函数
+    只做名字到条目的定位。
+    """
+    store = _get_store()
+    if vault_locked():
+        raise PermissionError("vault_locked")
+    entries = [e for e in _list_entries(store) if e.get("type") == "env"]
+    resolved: Dict[str, str] = {}
+    for name in names or []:
+        wanted = str(name or "").strip()
+        matches = [e for e in entries
+                   if str((e.get("fields") or {}).get("name") or "") == wanted]
+        visible = [e for e in matches if _visible_to_space(e, space_id)]
+        if len(visible) > 1:
+            raise PermissionError("vault_env_name_ambiguous")
+        if visible:
+            resolved[wanted] = str(visible[0]["id"])
+        elif matches:
+            raise PermissionError("vault_entry_other_space")
+        else:
+            raise PermissionError("vault_entry_not_found")
+    return resolved
+
+
 def _validate_fields(entry_type: str, fields: Dict[str, Any], *, partial: bool) -> Dict[str, str]:
     """只收本类型已知字段；新建时必填字段缺失 → 422。"""
     specs = {spec["name"]: spec for spec in FIELD_SPECS[entry_type]}

@@ -27,8 +27,8 @@ The broker is the single dispatch point for agent host commands. Its pipeline:
 Design guarantees:
   * Production default is DENY at every layer (gate OFF, empty catalog, no grants).
   * Flipping the gate ON is a config change; it grants nothing by itself.
-  * The executor is injected, so the broker stays testable and decoupled from any
-    concrete world adapter (e.g. ``WorldInterface``).
+  * Execution defaults to the sole LocalEnvironment face
+    (``local_executor``); an injected executor is a test double only.
 
 Observability is fail-soft: audit/event emission never breaks the decision path.
 """
@@ -186,6 +186,12 @@ class HostCommandBroker:
         # F2：生产默认落盘统一审批账（重启恢复待批/未消费 grant）；
         # 测试经 harness 显式注入内存实例保持隔离。
         self.approvals = approvals or ApprovalInterface.persistent()
+        # 唯一生产执行面：未注入 executor 时默认 LocalEnvironment
+        # （旧 ShellAdapter/_shell_run 双面已删）；注入仅供测试替身。
+        if executor is None:
+            from .local_executor import local_environment_executor
+
+            executor = local_environment_executor
         self.executor = executor
         self.simulate = simulate
         self._sink = event_sink or _default_sink
@@ -483,13 +489,6 @@ class HostCommandBroker:
                 {**decision.as_dict(), "note": "simulation mode: not executed"},
             )
             return decision
-        if self.executor is None:
-            err = HostCommandDecision(
-                DecisionOutcome.ERROR, "no executor configured", req,
-                sandbox=decision.sandbox, approval_id=decision.approval_id,
-            )
-            self._emit("host_command_decision", err.as_dict())
-            return err
         # 4b) Accountability: record the authorization BEFORE executing. An
         # executed host command with no audit record breaks sovereignty, so a
         # failed audit write is fatal by default (fail-closed).

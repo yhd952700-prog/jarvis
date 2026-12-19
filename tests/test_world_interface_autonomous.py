@@ -18,7 +18,6 @@ import os
 from src.ai.world_interface import (
     WorldInterface,
     WorldRequest,
-    ShellAdapter,
     FilesystemAdapter,
 )
 
@@ -26,12 +25,12 @@ from src.ai.world_interface import (
 def _shell_request(cmd: str) -> WorldRequest:
     return WorldRequest(
         adapter="shell", action="run",
-        params={"command": cmd, "shell": True},
+        params={"command": cmd, "shell": True, "space_id": "space-test"},
     )
 
 
 def test_autonomous_shell_default_denied():
-    wi = WorldInterface(actor="autonomous", adapters=[ShellAdapter()])
+    wi = WorldInterface(actor="autonomous", adapters=[])
     res = wi.execute(_shell_request("echo should-not-run"))
     assert res.success is False
 
@@ -48,7 +47,7 @@ def test_autonomous_shell_armed_still_needs_human_approval_for_use_shell(monkeyp
     monkeypatch.setenv("JARVIS_HOST_COMMAND_ENABLED", "1")
     _hc_reload()
     wi = WorldInterface(
-        actor="autonomous", adapters=[ShellAdapter()],
+        actor="autonomous", adapters=[],
         authorize=lambda r: True,  # explicit human arming
     )
     res = wi.execute(_shell_request("echo armed_ok"))
@@ -63,7 +62,7 @@ def test_human_shell_default_allowed(monkeypatch):
 
     monkeypatch.setenv("JARVIS_HOST_COMMAND_ENABLED", "1")
     _hc_reload()
-    wi = WorldInterface(adapters=[ShellAdapter()])  # default actor="human"
+    wi = WorldInterface(adapters=[])  # default actor="human"
     res = wi.execute(_shell_request("echo human_ok"))
     assert res.success is True
     assert "human_ok" in res.output["stdout"]
@@ -90,4 +89,4 @@ def test_human_non_shell_default_allowed():
 def test_invalid_actor_rejected():
     import pytest
     with pytest.raises(ValueError):
-        WorldInterface(actor="robot", adapters=[ShellAdapter()])
+        WorldInterface(actor="robot", adapters=[])

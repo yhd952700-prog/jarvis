@@ -299,19 +299,22 @@ def _run_shell_command(command: str, *, use_shell: bool, dangerous: bool,
     跑完返回非零退出码也不重试。安全检查（闸门/审批/allowlist）都在
     调用方先过，这里不绕过任何检查。
     """
-    from ..ai.world_interface import ShellAdapter, WorldRequest
+    from ..ai.host_command.local_executor import local_environment_executor
+    from ..ai.host_command.models import HostCommandRequest
     from .a2b import OP_SHELL_TIMEOUT_SECONDS, run_reliable_operation
 
     started = time.time()
     outcome = run_reliable_operation(
         "shell",
         f"shell: {command[:80]}",
-        lambda: ShellAdapter().execute(
-            WorldRequest(
-                adapter="shell",
-                action="run",
-                params={"command": command, "shell": bool(use_shell or dangerous)},
-                metadata={"actor": "owner-shell"},
+        # 唯一执行面 LocalEnvironment（旧裸执行双面已删）；
+        # 闸门/审批在调用方已过，space_id 缺失执行面 fail-closed。
+        lambda: local_environment_executor(
+            HostCommandRequest(
+                command=command, actor="human",
+                use_shell=bool(use_shell or dangerous),
+                space_id=space_id, bot_key="owner-shell",
+                timeout_seconds=OP_SHELL_TIMEOUT_SECONDS,
             )
         ),
         timeout_seconds=OP_SHELL_TIMEOUT_SECONDS,
