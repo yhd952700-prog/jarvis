@@ -107,6 +107,7 @@ jobs:
             tests/test_dual_engine_computer_idle.py \
             tests/test_dual_engine_contract_parity.py \
             tests/test_dual_engine_gate.py \
+            tests/test_dual_engine_member_policy.py \
             tests/test_dual_engine_node_bundle.py \
             tests/test_dual_engine_pack_sbom.py \
             tests/test_dual_engine_plugins_space.py \

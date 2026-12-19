@@ -176,3 +176,18 @@ section 4(d) so it travels with any future redistribution.
   checked=False/matches=None, never a fabricated verdict.
   Advisory only, never blocks company/member flows.
 - LICENSE.txt / NOTICE.txt unchanged verbatim copies.
+
+## Dual-engine seventh batch A: member policy core (2026-12-19)
+- sidecar/src/member-policy.ts: form port of
+  packages/core/src/account/organizations.ts
+  canManageOrganizationMembers/canDeleteOrganization
+  @ 1cf4ae3349e602973d8212eb30edb941a26698b3 (Apache-2.0;
+  packages/core/package.json declares Apache-2.0, root
+  LICENSE/NOTICE; no enterprise/ee paths in
+  packages/core/src/account). IPC member.policy with Space
+  envelope guard; JARVIS P1 member-management rules moved from
+  Python member_policy.py into this core.
+- member_policy.py: Python judgement deleted, now adapter over
+  src/dual_engine/member_policy.py; core unavailable fails
+  closed 503, never a fabricated allow.
+- LICENSE.txt / NOTICE.txt unchanged verbatim copies.

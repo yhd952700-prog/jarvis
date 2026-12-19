@@ -129,6 +129,7 @@ jobs:
                            "dist\payload\app\sidecar\src\routines-schedule.ts",
                            "dist\payload\app\sidecar\src\budget-policy.ts",
                            "dist\payload\app\sidecar\src\account-email.ts",
+                           "dist\payload\app\sidecar\src\member-policy.ts",
                            "dist\payload\app\compliance\DUAL-ENGINE-SBOM.json",
                            "dist\payload\app\runtime-node\node.exe",
                            "dist\payload\app\runtime-node\LICENSE",
