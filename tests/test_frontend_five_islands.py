@@ -48,6 +48,8 @@ def test_no_patch_overlap_in_replaced_modules():
                      "settings-island.tsx", "org-stage-island.tsx",
                      "cards-island.tsx", "modal-island.tsx",
                      "menus-island.tsx", "live-updates.ts", "entry.ts")
+                     "cards-island.tsx", "modal-island.tsx", "composer-island.tsx",
+                     "live-updates.ts", "entry.ts")
     )
     # Structured snapshots only: no HTML-string channel, no local style block.
     assert "dangerouslySetInnerHTML" not in workbench
@@ -71,6 +73,7 @@ def test_no_patch_overlap_in_replaced_modules():
     assert src_files == [
         "workbench/apps-island.tsx",
         "workbench/cards-island.tsx",
+        "workbench/composer-island.tsx",
         "workbench/computer-island.tsx",
         "workbench/connect-island.tsx",
         "workbench/create-island.tsx",
@@ -562,3 +565,58 @@ def test_menus_island_sixth_batch():
     assert author.count("data-act") <= 33
     assert author.count("addEventListener") <= 40
     assert author.count("!important") <= 15
+def test_fe6_walkfix_enhancers_islandized():
+    """Sixth batch B: walkfix-js enhancer segment dissolved item by
+    item (nav/comp double-trigger deleted, attach/mention/chips ->
+    composer island, next-steps -> org/usage empty states,
+    enhanceModal -> islands render own modal-close/modal-foot,
+    compressModels -> connect island source texts, dedupeCreate dead,
+    enhanceAdvanced -> profile island derived tool permission /
+    three approval options / backup != main model). Chat panel shell
+    island-ized; jcFixInherit/onboarding/syncCreateEntry dead
+    enhancers deleted. No new interceptor/observer/CSS override."""
+    composer = (ROOT / "frontend/src/workbench/composer-island.tsx").read_text(
+        encoding="utf-8")
+    profile = (ROOT / "frontend/src/workbench/profile-island.tsx").read_text(
+        encoding="utf-8")
+    session = (ROOT / "frontend/src/workbench/session-island.tsx").read_text(
+        encoding="utf-8")
+    connect = (ROOT / "frontend/src/workbench/connect-island.tsx").read_text(
+        encoding="utf-8")
+    for src in (composer, profile, session, connect):
+        assert "dangerouslySetInnerHTML" not in src
+        assert "<style" not in src
+    for term in ("mountComposerIsland", "attach-btn", "jc-mention",
+                 "onFiles", "onDrop"):
+        assert term in composer, term
+    for term in ("toolPermOf", "approvalHint(f.approval, bridge.live)",
+                 'modelSelect("fBackup"', "modal-close", "modal-foot"):
+        assert term in profile, term
+    assert 'id="fToolPerm"' not in profile
+    assert "mountChatPanel" in session and "jc-chat-panel" in session
+    assert "未接通真实测试" in connect
+    assert "模型编号（点选" not in connect
+    author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
+        HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
+    for term in ('id="walkfix-js"', "function enhanceModal",
+                 "function enhanceAdvanced", "function compressModels",
+                 "function dedupeCreate", "function jcFixInherit",
+                 "function syncCreateEntry", "jcMentionBox",
+                 "jcPickMention", "jcDropAttach", "jcCloseChatPanel",
+                 "function jcPanel(", "function jcOpenPanel",
+                 'data-act="jcDropAttach"', 'data-act="jcPickMention"',
+                 'data-act="jcCloseChatPanel"'):
+        assert term not in author, term
+    for term in ("mountComposerIsland", "mountChatPanel",
+                 "composerDesk", "attachChipsDesk", "jcChatPanelMount",
+                 "jcComposerFiles", "uploadFile"):
+        assert term in author, term
+    # Counts only fall against the batch-6 baseline (42/34/41/15).
+    assert author.count("innerHTML") <= 30
+    assert author.count("data-act") <= 31
+    assert author.count("addEventListener") <= 37
+    # !important 15 -> 9: six 0-diff priorities deleted after
+    # computed-style experiments (no-emp display, phComp pair,
+    # set-wrap columns, ls-stage reduced-motion pair redundant with
+    # the global rule); nine kept with measured diffs / a11y reasons.
+    assert author.count("!important") <= 9

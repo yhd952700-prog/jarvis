@@ -654,3 +654,63 @@ shots-frontend-five6-20261219/verify_menus.py。未动固定名/
 staging/releases/latest，未正式发布，enterprise/ee 未碰。
 剩余作者面：walkfix 增强器、mention/attach 等 innerHTML、
 console 步1/3-6/8 治理串行。
+## 第六批片B walkfix 增强器 island 化/删旧（fe6/walkfix-20261219，基线 6e64d032）
+
+walkfix-js 增强器段整删，逐项处置：① nav/comp 委托与 org-stage/
+computer island 自带 onClick 双触发（show 双调、comp-expanded 双
+toggle 抵消致展开失效）整删；⑤ attach + module5 mention/chips →
+composer-island.tsx（OpenMausBot mention 形 a6a2b8b4 Apache-2.0，
+pendingAttach 状态权威仍宿主、上传走既有单 adapter 通道，删
+document change/input 拦截与 innerHTML/data-act 渲染）；⑥
+next-steps → org/usage island 空态结构化渲染（usage 旧 guide 因
+show('usage') 重定向 return 从未触发，现空态直接渲染）；⑦
+enhanceModal → create/modal/profile island 自渲染 modal-close，
+profile 查看/编辑 modal-foot 并回源，宿主只留 scrim 点击关；
+⑧ compressModels → connect island 源文案改短保诚实（未接通真实
+测试/未接通后端/模型编号 label+hint，旧增强器删诚实标注的做法
+不保留）；⑨ dedupeCreate 死代码整删（chatActs 只剩员工资料、
+onboard/empty-short 无渲染源，CSS 同删）；⑩⑪ enhanceAdvanced →
+profile island（工具权限由权限方案派生删 fToolPerm select、审批
+三选项+hint 含保留边界/敏感类/live-demo、备用≠主模型禁用+重置
+提示；供应商自动带出为死分支——profile 模型 select 无 fModel id
+从未执行——不复活，供应商标识不可变口径不变）。聊天面板壳
+jcPanel HTML 字符串单例 → session-island mountChatPanel（会话/room
+双挂载点单壳）。jcFixInherit/onboarding 守卫/syncCreateEntry 三
+死增强器整删。!important 逐条 computed-style 实验（桌面1440/手机
+390/reduced-motion 三态+定向状态，脚本 shots-frontend-five6-
+20261219/important_experiment*.py）：删 6 条 0-diff（no-emp
+display、phComp 双条联合、set-wrap 列、ls-stage reduced 双条与
+全局规则冗余），留 9 条理由：select padding-right（34→12 diff）、
+全局 reduced-motion 3 条（transition 复活 0→0.12s diff，无障碍
+覆盖）、jc-apps-cat（片A jcAppsPop 面不碰）、avgrid 4 列（7 列
+diff）、ls-actor transform（内联 transform 兜底）、mobile button
+min-height/min-width（各 1 元素 diff，44px 触达）。全球候选默认
+不装（无真替换面，口径不变）。双引擎/Space 后加/工作台外观保护
+不变；片A bot 上下文菜单+jcAppsPop 未碰。
+
+| 指标 | 基线 6e64d032 | 本片 | 说明 |
+|---|---|---|---|
+| 作者源字节 | 863,741 | 850,048 | -13,693 |
+| innerHTML（作者源） | 42 | 30 | -12 mention/attach/panel/guide 等 |
+| data-act（作者源） | 34 | 31 | -3 jcDropAttach/jcPickMention/jcCloseChatPanel |
+| addEventListener（作者源） | 41 | 37 | -4 拦截/增强器监听（composer DOMContentLoaded +1） |
+| !important（作者源） | 15 | 9 | -6 实验 0-diff，留 9 理由如上 |
+| islands dangerouslySetInnerHTML | 0 | 0 | composer/panel 同守 |
+| bundle 段 / 全文（字节） | 341,604 / 1,205,399 | 345,463 / 1,195,565 | +composer island，作者源删旧更多 |
+| 双入口 md5 | 169270fc | f05d511d | ui2-clean 与 ui2-workbench 相等 |
+| frontend/src/workbench 文件 | 23 | 24 | +composer-island.tsx |
+
+验证：canonical npm run build:islands（50 modules）+ typecheck
+干净、sync 双入口 md5 相等、契约直跑 test_frontend_five_islands
+20/20（pytest 经 conftest 因 sparse 缺 scripts/ 报错，定式直跑）、
+作者脚本 25 段 node --check 全过；Playwright 桌面1440/手机390
+各 13 张零 pageerror、34 项断言全过（shots-frontend-five6-
+20261219/verify_fe6_walkfix.py，tools-venv playwright +
+chromium_headless_shell-1255 缓存，原型模式诚实态）。剩余作者面
+innerHTML30/data-act31/listener37/!important9：静态壳 data-act
+（菜单/派任务/发送/手机头）、语音/通知/全局搜索等模块 innerHTML、
+bot 上下文菜单+jcAppsPop（片A）、console 步1/3-6/8 治理串行。
+观察：create island 吉祥物按钮无名字 span（.avopt span CSS 在、
+profile 编辑有名字），与定版「吉祥物带完整名字」有缺口，未在本片
+改（visual 线在途防撞），交协调员裁定。未动固定名/staging/
+releases/latest，未正式发布，enterprise/ee 未碰。

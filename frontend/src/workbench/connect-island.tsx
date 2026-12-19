@@ -130,7 +130,7 @@ function ProviderCard({ p, snap, bridge }: {
         <div className="mh-err">失败原因 {p.error.code}：{p.error.message}</div>
       )}
       {p.state === "simulated_prototype" && (
-        <div className="mh-note">原型模拟：仅通过形状校验，未发真实请求，不代表已连接。正式版由后端真实测试。</div>
+        <div className="mh-note">未接通真实测试：原型模拟仅通过形状校验，不代表已连接。</div>
       )}
       {snap.live && (
         <>
@@ -331,7 +331,7 @@ function ConnectPanel({ snap, bridge }: { snap: ConnectSnapshot; bridge: Connect
         <div className="safenote">
           {snap.live
             ? "订阅走官方授权页，授权后自动回本页完成连接；凭证只进后端加密存储。"
-            : "原型模式未连接后端，订阅授权连接后可用，先用 API Key 连接。"}
+            : "未接通后端：订阅授权连接后可用，先用 API Key 连接。"}
         </div>
       </div>
       <div className="card">
@@ -393,7 +393,8 @@ function ConnectPanel({ snap, bridge }: { snap: ConnectSnapshot; bridge: Connect
           </div>
         )}
         <div>
-          <label>模型编号（点选上方发现结果自动回填；供应商不支持发现时手动填写）</label>
+          <label>模型编号</label>
+          <div className="field-hint">点选上方发现结果自动回填；供应商不支持发现时手动填写。</div>
           <input placeholder="例如：gpt-… / claude-…" value={key.modelId}
             onChange={(e) => setKey((k) => ({ ...k, modelId: e.target.value }))} />
         </div>

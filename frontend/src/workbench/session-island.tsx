@@ -14,6 +14,10 @@
 //   POST /v1/chat/export              exportChat
 //   PATCH /v1/chat/sessions/{id}      renameChatSession
 //   DELETE /v1/chat/sessions/{id}     deleteChatSession
+// The chat panel shell (title bar + session/room mount points) also
+// lives here (sixth batch B): it replaces the host's jcPanel HTML-string
+// singleton; session and room islands keep their own mount divs inside
+// one shell, toggled by mode, so neither unmounts the other.
 // Pin has no backend endpoint; like the employee pin it is a local view
 // preference (jarvis-session-pins-v1) and is labelled as such in the UI.
 // Search/export/view/rename/delete are real backend calls via the bridge.
@@ -216,5 +220,47 @@ export function mountSessionIsland(bridge: SessionBridge, tools: SessionToolsBri
       return renderInto(id, <SessionToolsView bridge={tools} />);
     },
     reconcileSessions,
+  };
+}
+
+export interface ChatPanelState {
+  open: boolean;
+  title: string;
+  mode: "session" | "room";
+}
+
+function ChatPanelView({ state, onClose }:
+  { state: ChatPanelState; onClose(): void }) {
+  return (
+    <div className="jc-chat-panel" id="jcChatPanel"
+      style={{ display: state.open ? "flex" : "none" }}>
+      <div className="jc-chat-panel-card">
+        <div className="jc-chat-panel-head">
+          <b id="jcChatPanelTitle">{state.title}</b>
+          <button type="button" aria-label="关闭" onClick={onClose}>×</button>
+        </div>
+        <div className="jc-chat-panel-body">
+          <div id="jcSessionIsland"
+            style={{ display: state.mode === "session" ? "" : "none" }} />
+          <div id="jcRoomIsland"
+            style={{ display: state.mode === "room" ? "" : "none" }} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function mountChatPanel(el: HTMLElement, onClose: () => void) {
+  const root = createRoot(el);
+  let state: ChatPanelState = { open: false, title: "聊天", mode: "session" };
+  const render = () =>
+    root.render(<ChatPanelView state={state} onClose={onClose} />);
+  render();
+  return {
+    open(title: string, mode: "session" | "room") {
+      state = { open: true, title, mode };
+      render();
+    },
+    close() { state = { ...state, open: false }; render(); },
   };
 }
