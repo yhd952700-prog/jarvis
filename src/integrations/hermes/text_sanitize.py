@@ -37,7 +37,8 @@ Jarvis adaptations (modification record):
     Calling any function while explicitly disabled raises
     HermesTextSanitizeDisabled unless the caller passes enabled=True.
     Wired into the bot-terminal subprocess output path
-    (src/ai/desktop_control/terminal.py _cap_output) and the desktop
+    (src/computer/terminal/local.py cap_output; old desktop_control
+    terminal deleted in backend-five3 shard A) and the desktop
     gateway-failure evidence lines (src/desktop/gateway_failure.py,
     replacing its weaker local ANSI regex -- one implementation).
   * No new dependencies (standard library only), no I/O.

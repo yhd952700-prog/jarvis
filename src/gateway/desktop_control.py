@@ -87,14 +87,13 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
     def _term():
         nonlocal _terminal
         if _terminal is None:
-            from src.ai.desktop_control.terminal import (
-                get_default_terminal_service)
+            from src.computer.terminal import get_default_terminal_service
 
             _terminal = get_default_terminal_service()
         return _terminal
 
     def _map_terminal_error(exc: Exception) -> HTTPException:
-        from src.ai.desktop_control.terminal import (
+        from src.computer.terminal import (
             TerminalBlockedError, TerminalDisabledError,
             TerminalSessionNotFoundError)
 
@@ -291,7 +290,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
             "desktop_sessions": sessions,
             "browser": browser,
             # per-bot 终端真面：flag 默认关时 connected=False 明示未接通；
-            # 启用后 connected=True 且每命令仍须逐条审批（见 terminal.py）。
+            # 启用后 connected=True 且每命令仍须逐条审批（见 computer/terminal）。
             "terminal": terminal,
         }
 
@@ -406,7 +405,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
             _sse_frames(fetch, interval_ms, max_frames), sep="\n",
             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
-    # -- per-bot 终端：flag 默认关 + 每命令逐条审批（terminal.py）--------
+    # -- per-bot 终端：flag 默认关 + 每命令逐条审批（computer/terminal）--
     @router.get("/bots/{bot_key}/terminal")
     def bot_terminal_state(bot_key: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         _require_owner(viewer)

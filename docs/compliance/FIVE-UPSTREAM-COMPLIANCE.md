@@ -11,7 +11,7 @@
 ## Hermes Agent (NousResearch/hermes-agent)
 移植包：`src/integrations/hermes/`
 
-#### `src/integrations/hermes/THIRD_PARTY_NOTICES.md` (md5 `ac85ef31b317ffba4b1d492a8be6b87a`, 8768 bytes, verbatim)
+#### `src/integrations/hermes/THIRD_PARTY_NOTICES.md` (md5 `42ff6ae9ff42c2857b28d7dec061dce1`, 9973 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Hermes Agent ports (F line)
@@ -101,7 +101,8 @@ reuse Nous Research's registered client credentials.
 ## Wiring (feature/f-wire)
 
 - text_sanitize.py wired into bot-terminal subprocess output
-  (src/ai/desktop_control/terminal.py), flag still default OFF, rollback
+  (src/computer/terminal/local.py since backend-five3 shard A; the old
+  src/ai/desktop_control/terminal.py was deleted), flag still default OFF, rollback
   = unset JARVIS_HERMES_TEXT_SANITIZE_ENABLED.
 - skill_draft.py risk scan wired into the skill install preview
   (src/gateway/skill_packages.py) as advisory findings, flag
@@ -179,9 +180,27 @@ reuse Nous Research's registered client credentials.
   self-protection adapted from agent/runtime_self_protection.py
   (hosted-sandbox hook removed), same pinned commit. Always on, no
   feature flag, no new dependencies. Registered in SBOM-hermes.json.
+
+- src/computer/terminal/ (backend-five batch3 shard A, 2026-12-19):
+  Terminal sole authority. approval/detection 23 modules direct-ported
+  (MIT header per file; import paths rewritten; hermes-home spellings
+  also cover the JARVIS home; SHELL_RC_FILES inlined; strip_ansi bound
+  to the already-ported text_sanitize). terminal_backends local face
+  adapted (local/environment/foreground/output/streams, lifecycle,
+  terminal_scope/teardown_scope, workspace_paths, local_env_policy,
+  env_passthrough, local_secret_handoff, environment_session_env,
+  process_registry ownership/termination/env_scope/env_log,
+  credential_files, config, path_utils direct-ported). Not ported or
+  enabled: cloud terminal (daytona/modal/vercel), docker/ssh remote
+  backends, sudo password injection/askpass, cua-driver,
+  self_repo_guard, sudo_stdin, PTY/winpty process registry body.
+  Space-bound actions fail closed; sensitive commands always ask
+  under all four permission_center approval tiers; credentials only
+  via vault short-lived injection, never persisted or logged.
+  Registered in SBOM-hermes.json (9 terminal components).
 ````
 
-#### `src/integrations/hermes/SBOM-hermes.json` (md5 `fa3dad0d52ced8bd69176eba4fad191e`, 11188 bytes, verbatim)
+#### `src/integrations/hermes/SBOM-hermes.json` (md5 `b9c6463bdb57ef00b5c4e911d3159415`, 22767 bytes, verbatim)
 
 ````json
 {
@@ -252,10 +271,11 @@ reuse Nous Research's registered client credentials.
       "feature_flag": "JARVIS_HERMES_TEXT_SANITIZE_ENABLED (default on; explicit 0/false/no/off rolls back)",
       "dependencies_introduced": [],
       "vendored_or_third_party": [],
-      "modifications": "Code-level rewrite (not verbatim, no upstream code executed); default on, wired into bot-terminal subprocess output and desktop gateway-failure evidence lines (replacing the weaker local ANSI regex in src/desktop/gateway_failure.py -- one implementation); TAG/bidi stripping composed in, fail-open on port error; Unicode-TAG behaviour credited upstream to block/goose#10746, credit retained.",
+      "modifications": "Code-level rewrite (not verbatim, no upstream code executed); default on, wired into bot-terminal subprocess output (src/computer/terminal/local.py since backend-five batch3 shard A; old src/ai/desktop_control/terminal.py deleted) and detection normalization and desktop gateway-failure evidence lines (replacing the weaker local ANSI regex in src/desktop/gateway_failure.py -- one implementation); TAG/bidi stripping composed in, fail-open on port error; Unicode-TAG behaviour credited upstream to block/goose#10746, credit retained.",
       "wired_into": [
-        "src/ai/desktop_control/terminal.py",
-        "src/desktop/gateway_failure.py"
+        "src/computer/terminal/local.py",
+        "src/desktop/gateway_failure.py",
+        "src/computer/terminal/detection/patterns.py"
       ],
       "wiring_status": "wired default-on: bot-terminal subprocess output + desktop gateway-failure evidence lines (fail-open)",
       "notice_file": null,
@@ -344,6 +364,219 @@ reuse Nous Research's registered client credentials.
       "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
       "notice_file": null,
       "port_type": "adapted port (near-verbatim; naming + one hook removal)"
+    },
+    {
+      "component_name": "terminal_detection",
+      "jarvis_path": "src/computer/terminal/detection/patterns.py",
+      "upstream_paths": [
+        "approval/detection/ansi_c.py",
+        "approval/detection/applescript.py",
+        "approval/detection/config_set.py",
+        "approval/detection/deny_projection.py",
+        "approval/detection/env_split.py",
+        "approval/detection/fetch_exec.py",
+        "approval/detection/git_options.py",
+        "approval/detection/grep_spans.py",
+        "approval/detection/hermes_store.py",
+        "approval/detection/home_fold.py",
+        "approval/detection/parser_budget.py",
+        "approval/detection/patterns.py",
+        "approval/detection/pipe_launchers.py",
+        "approval/detection/quoted_args.py",
+        "approval/detection/quoted_newlines.py",
+        "approval/detection/remote_power.py",
+        "approval/detection/remote_vcs.py",
+        "approval/detection/shell_heredoc.py",
+        "approval/detection/shell_tokens.py",
+        "approval/detection/variation_selectors.py",
+        "approval/detection/windows_hardline.py",
+        "approval/detection/wmic.py",
+        "approval/detection/wrappers.py"
+      ],
+      "license": "MIT",
+      "feature_flag": "none (always on; terminal execution itself flag-gated default off)",
+      "dependencies_introduced": [],
+      "vendored_or_third_party": [],
+      "modifications": "Backend-five batch3 shard A 2026-12-19: 23 detection modules direct-ported (MIT header per file) into src/computer/terminal/detection/; import paths rewritten, hermes-home spellings also cover JARVIS home, SHELL_RC_FILES inlined, strip_ansi bound to already-ported text_sanitize. Not ported: self_repo_guard (hermes_cli coupling; JARVIS self-protection already in runtime_self_protection), sudo_stdin (secret_scope coupling; sudo always-ask in risk layer).",
+      "wired_into": [
+        "src/computer/terminal/risk.py"
+      ],
+      "wiring_status": "wired default-on: every bot-terminal and owner-shell command risk-scanned; hardline refused, sensitive always asks",
+      "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
+      "notice_file": null,
+      "port_type": "adapted port (see modifications)"
+    },
+    {
+      "component_name": "terminal_risk_gate",
+      "jarvis_path": "src/computer/terminal/risk.py",
+      "upstream_paths": [
+        "approval/detection/patterns.py",
+        "approval/gate.py",
+        "approval/floors.py"
+      ],
+      "license": "MIT",
+      "feature_flag": "none (always on; terminal execution itself flag-gated default off)",
+      "dependencies_introduced": [],
+      "vendored_or_third_party": [],
+      "modifications": "JARVIS layer over ported detection: risk levels safe/dangerous/sensitive/hardline mapped to permission_center four approval tiers (sensitive/hardline always ask, all tiers); sudo bound to always-ask approval, sudo password injection not enabled. gate.py is the owner-shell gate succeeding deleted src/automation/shell.py (space_id required fail-closed).",
+      "wired_into": [
+        "src/computer/terminal/service.py",
+        "src/gateway/automation.py"
+      ],
+      "wiring_status": "wired default-on in bot terminal + owner shell gate",
+      "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
+      "notice_file": null,
+      "port_type": "adapted port (see modifications)"
+    },
+    {
+      "component_name": "terminal_local",
+      "jarvis_path": "src/computer/terminal/local.py",
+      "upstream_paths": [
+        "terminal_backends/local.py",
+        "terminal_backends/environment.py",
+        "terminal_backends/environment_foreground.py",
+        "terminal_backends/environment_output.py",
+        "terminal_backends/streams.py"
+      ],
+      "license": "MIT",
+      "feature_flag": "none (always on; terminal execution itself flag-gated default off)",
+      "dependencies_introduced": [],
+      "vendored_or_third_party": [],
+      "modifications": "Local-environment face adapted (upstream local.py/environment.py couple to hermes_cli/gateway/psutil/pty; not copied wholesale): argv-only execution, per-Space cwd confinement, secret-stripped child env, vault-injected values scrubbed from output, timeout kills process group, output cap + text_sanitize. Cloud/docker/ssh backends not ported/enabled.",
+      "wired_into": [
+        "src/computer/terminal/service.py"
+      ],
+      "wiring_status": "wired: bot terminal execution backend (flag default off, per-command approval)",
+      "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
+      "notice_file": null,
+      "port_type": "adapted port (see modifications)"
+    },
+    {
+      "component_name": "terminal_service",
+      "jarvis_path": "src/computer/terminal/service.py",
+      "upstream_paths": [
+        "terminal_backends/lifecycle.py",
+        "terminal_backends/terminal_scope.py",
+        "approval/gate.py"
+      ],
+      "license": "MIT",
+      "feature_flag": "none (always on; terminal execution itself flag-gated default off)",
+      "dependencies_introduced": [],
+      "vendored_or_third_party": [],
+      "modifications": "Per-bot terminal session service succeeding deleted src/ai/desktop_control/terminal.py: Space-bound sessions (missing/cross Space fail-closed), per-command workflow approval with command+space+secret-names hash binding, hardline never creates approval, vault secret names only in approval, values injected at execution instant.",
+      "wired_into": [
+        "src/gateway/desktop_control.py"
+      ],
+      "wiring_status": "wired: /v1/desktop-control per-bot terminal (flag default off)",
+      "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
+      "notice_file": null,
+      "port_type": "adapted port (see modifications)"
+    },
+    {
+      "component_name": "terminal_env_policy",
+      "jarvis_path": "src/computer/terminal/env_policy.py",
+      "upstream_paths": [
+        "terminal_backends/local_env_policy.py",
+        "terminal_backends/env_passthrough.py",
+        "terminal_backends/local_secret_handoff.py",
+        "terminal_backends/environment_session_env.py"
+      ],
+      "license": "MIT",
+      "feature_flag": "none (always on; terminal execution itself flag-gated default off)",
+      "dependencies_introduced": [],
+      "vendored_or_third_party": [],
+      "modifications": "Child-env secret scrub + passthrough registry adapted (secret-looking names can never passthrough); vault short-lived injection + output value scrubbing. No secret values persisted or logged.",
+      "wired_into": [
+        "src/computer/terminal/local.py"
+      ],
+      "wiring_status": "wired default-on in local execution",
+      "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
+      "notice_file": null,
+      "port_type": "adapted port (see modifications)"
+    },
+    {
+      "component_name": "terminal_workspace_scope",
+      "jarvis_path": "src/computer/terminal/workspace.py",
+      "upstream_paths": [
+        "terminal_backends/workspace_paths.py",
+        "terminal_backends/terminal_scope.py",
+        "terminal_backends/teardown_scope.py",
+        "terminal_backends/hosted_scope.py"
+      ],
+      "license": "MIT",
+      "feature_flag": "none (always on; terminal execution itself flag-gated default off)",
+      "dependencies_introduced": [],
+      "vendored_or_third_party": [],
+      "modifications": "Per-Space workspace directories + path confinement + contextvar terminal scope (cross-Space bind refused). scope.py/lifecycle.py/config.py in same package carry scope/lifecycle/config faces; cloud/hosted scope not enabled.",
+      "wired_into": [
+        "src/computer/terminal/service.py",
+        "src/computer/terminal/local.py"
+      ],
+      "wiring_status": "wired default-on",
+      "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
+      "notice_file": null,
+      "port_type": "adapted port (see modifications)"
+    },
+    {
+      "component_name": "terminal_process_registry",
+      "jarvis_path": "src/computer/terminal/process_registry.py",
+      "upstream_paths": [
+        "terminal_backends/process_registry.py",
+        "terminal_backends/process_registry_ownership.py",
+        "terminal_backends/process_registry_termination.py",
+        "terminal_backends/process_registry_env_scope.py",
+        "terminal_backends/process_registry_env_log.py"
+      ],
+      "license": "MIT",
+      "feature_flag": "none (always on; terminal execution itself flag-gated default off)",
+      "dependencies_introduced": [],
+      "vendored_or_third_party": [],
+      "modifications": "Ownership/termination face adapted: registry of locally spawned processes with space/bot/session ownership, per-Space emergency termination (process-group TERM then KILL), cross-Space terminate refused. PTY/winpty registry body not ported (ptyprocess/winpty/gateway coupling).",
+      "wired_into": [
+        "src/computer/terminal/local.py"
+      ],
+      "wiring_status": "wired default-on",
+      "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
+      "notice_file": null,
+      "port_type": "adapted port (see modifications)"
+    },
+    {
+      "component_name": "terminal_credential_files",
+      "jarvis_path": "src/computer/terminal/credential_files.py",
+      "upstream_paths": [
+        "terminal_backends/credential_files.py"
+      ],
+      "license": "MIT",
+      "feature_flag": "none (always on; terminal execution itself flag-gated default off)",
+      "dependencies_introduced": [],
+      "vendored_or_third_party": [],
+      "modifications": "Local face adapted: per-Space credential-file path registry with containment checks; never reads/copies file contents, no container mounts. Credential values only via vault injection.",
+      "wired_into": [
+        "src/computer/terminal/__init__.py"
+      ],
+      "wiring_status": "registered API; no production caller yet (vault injection is the live credential path)",
+      "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
+      "notice_file": null,
+      "port_type": "adapted port (see modifications)"
+    },
+    {
+      "component_name": "terminal_path_utils",
+      "jarvis_path": "src/computer/terminal/path_utils.py",
+      "upstream_paths": [
+        "terminal_backends/path_utils.py"
+      ],
+      "license": "MIT",
+      "feature_flag": "none (always on; terminal execution itself flag-gated default off)",
+      "dependencies_introduced": [],
+      "vendored_or_third_party": [],
+      "modifications": "Direct port, unmodified except MIT header: collision-safe sandbox/workspace directory naming.",
+      "wired_into": [
+        "src/computer/terminal/workspace.py"
+      ],
+      "wiring_status": "wired default-on",
+      "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
+      "notice_file": null,
+      "port_type": "adapted port (see modifications)"
     }
   ]
 }

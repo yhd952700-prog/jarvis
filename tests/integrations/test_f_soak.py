@@ -42,7 +42,7 @@ def _boom(*args, **kwargs):
 # --------------------------------------------------------------------------- #
 def test_terminal_strips_tag_bidi_and_osc8_when_flag_on(monkeypatch):
     monkeypatch.setenv("JARVIS_HERMES_TEXT_SANITIZE_ENABLED", "1")
-    from src.ai.desktop_control.terminal import _cap_output
+    from src.computer.terminal.local import cap_output as _cap_output
 
     payload = (
         "hi\U000e0041\U000e0042\u202eevil\u2066x"
@@ -55,15 +55,18 @@ def test_terminal_strips_tag_bidi_and_osc8_when_flag_on(monkeypatch):
 
 
 def test_terminal_tag_bidi_untouched_when_flag_off():
-    from src.ai.desktop_control.terminal import _cap_output
+    from src.computer.terminal.local import cap_output as _cap_output
 
     payload = "hi\U000e0041\u202eevil"
     assert _cap_output(payload.encode("utf-8"))["text"] == payload
 
 
-def test_terminal_real_subprocess_stderr_and_exit_code(monkeypatch):
+def test_terminal_real_subprocess_stderr_and_exit_code(monkeypatch, tmp_path):
     monkeypatch.setenv("JARVIS_HERMES_TEXT_SANITIZE_ENABLED", "1")
-    from src.ai.desktop_control.terminal import _default_runner
+    from src.computer.terminal import LocalEnvironment
+
+    _default_runner = LocalEnvironment(
+        workspace=tmp_path, space_id="space-test").execute
 
     script = (
         "import sys; sys.stderr.write('\\x1b[31merr\\x07\\n');"
@@ -77,7 +80,8 @@ def test_terminal_real_subprocess_stderr_and_exit_code(monkeypatch):
 
 def test_terminal_invalid_utf8_and_oversize_when_flag_on(monkeypatch):
     monkeypatch.setenv("JARVIS_HERMES_TEXT_SANITIZE_ENABLED", "1")
-    from src.ai.desktop_control.terminal import MAX_OUTPUT_BYTES, _cap_output
+    from src.computer.terminal import MAX_OUTPUT_BYTES
+    from src.computer.terminal.local import cap_output as _cap_output
 
     result = _cap_output(b"\xff\xfe ok \x1b[31mred")
     assert result["text"].endswith(" ok red")
@@ -92,14 +96,14 @@ def test_terminal_survives_sanitizer_exception(monkeypatch):
     import src.integrations.hermes.text_sanitize as port
 
     monkeypatch.setattr(port, "sanitize_display_text", _boom)
-    from src.ai.desktop_control.terminal import _cap_output
+    from src.computer.terminal.local import cap_output as _cap_output
 
     # Fail open to pre-wire text; the terminal path does not crash.
     assert _cap_output(b"\x1b[31mred")["text"] == "\x1b[31mred"
 
 
 def test_terminal_survives_broken_port_import_flag_off_and_on(monkeypatch):
-    from src.ai.desktop_control.terminal import _cap_output
+    from src.computer.terminal.local import cap_output as _cap_output
 
     monkeypatch.setitem(
         sys.modules, "src.integrations.hermes.text_sanitize", None
@@ -409,7 +413,7 @@ def test_memory_write_survives_scan_exception_and_broken_import(
 # --------------------------------------------------------------------------- #
 @pytest.mark.parametrize("value", ["0", "false", "no", "off"])
 def test_flag_explicit_off_values_roll_back(monkeypatch, value):
-    from src.ai.desktop_control.terminal import _cap_output
+    from src.computer.terminal.local import cap_output as _cap_output
 
     monkeypatch.setenv("JARVIS_HERMES_TEXT_SANITIZE_ENABLED", value)
     assert _cap_output(b"\x1b[31mred")["text"] == "\x1b[31mred"
@@ -417,7 +421,7 @@ def test_flag_explicit_off_values_roll_back(monkeypatch, value):
 
 @pytest.mark.parametrize("value", ["1", "true", "TRUE", " yes ", "on", "", "garbage"])
 def test_flag_default_and_true_values_enable(monkeypatch, value):
-    from src.ai.desktop_control.terminal import _cap_output
+    from src.computer.terminal.local import cap_output as _cap_output
 
     monkeypatch.setenv("JARVIS_HERMES_TEXT_SANITIZE_ENABLED", value)
     assert _cap_output(b"\x1b[31mred")["text"] == "red"

@@ -85,7 +85,8 @@ reuse Nous Research's registered client credentials.
 ## Wiring (feature/f-wire)
 
 - text_sanitize.py wired into bot-terminal subprocess output
-  (src/ai/desktop_control/terminal.py), flag still default OFF, rollback
+  (src/computer/terminal/local.py since backend-five3 shard A; the old
+  src/ai/desktop_control/terminal.py was deleted), flag still default OFF, rollback
   = unset JARVIS_HERMES_TEXT_SANITIZE_ENABLED.
 - skill_draft.py risk scan wired into the skill install preview
   (src/gateway/skill_packages.py) as advisory findings, flag
@@ -163,3 +164,21 @@ reuse Nous Research's registered client credentials.
   self-protection adapted from agent/runtime_self_protection.py
   (hosted-sandbox hook removed), same pinned commit. Always on, no
   feature flag, no new dependencies. Registered in SBOM-hermes.json.
+
+- src/computer/terminal/ (backend-five batch3 shard A, 2026-12-19):
+  Terminal sole authority. approval/detection 23 modules direct-ported
+  (MIT header per file; import paths rewritten; hermes-home spellings
+  also cover the JARVIS home; SHELL_RC_FILES inlined; strip_ansi bound
+  to the already-ported text_sanitize). terminal_backends local face
+  adapted (local/environment/foreground/output/streams, lifecycle,
+  terminal_scope/teardown_scope, workspace_paths, local_env_policy,
+  env_passthrough, local_secret_handoff, environment_session_env,
+  process_registry ownership/termination/env_scope/env_log,
+  credential_files, config, path_utils direct-ported). Not ported or
+  enabled: cloud terminal (daytona/modal/vercel), docker/ssh remote
+  backends, sudo password injection/askpass, cua-driver,
+  self_repo_guard, sudo_stdin, PTY/winpty process registry body.
+  Space-bound actions fail closed; sensitive commands always ask
+  under all four permission_center approval tiers; credentials only
+  via vault short-lived injection, never persisted or logged.
+  Registered in SBOM-hermes.json (9 terminal components).

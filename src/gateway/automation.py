@@ -33,7 +33,7 @@ from ..automation.backends.native_windows import ALLOWED_APPS
 from ..automation.contracts import ActionRequest, AutomationError, BackendKind, TargetScope
 from ..automation.estop import get_emergency_stop
 from ..automation.gate import AutomationGate
-from ..automation.shell import describe_shell, evaluate_shell, is_shell_enabled
+from ..computer.terminal import describe_shell, evaluate_shell, is_shell_enabled
 from .policy import require_human_principal, require_write_principal
 
 logger = logging.getLogger(__name__)
@@ -253,9 +253,28 @@ def automation_estop_reset(principal: str = Depends(require_human_principal)) ->
 class ShellRequest(BaseModel):
     command: str = Field(..., min_length=1, max_length=2000, description="要执行的命令")
     use_shell: bool = Field(False, description="是否经 shell 解释（管道/重定向才需要）")
+    space_id: str = Field("", max_length=128,
+                          description="动作所属 Space；缺省时服务端按 Owner 唯一 Space 解析，解析不到拒绝")
 
 
-def _run_shell_command(command: str, *, use_shell: bool, dangerous: bool) -> Dict[str, Any]:
+def _resolve_shell_space(principal: str, explicit: str = "") -> str:
+    """Owner shell 动作的 Space：显式须在 Owner 可见 Space 内；
+    缺省且 Owner 恰有一个 Space 时用它；否则空（闸 fail-closed）。"""
+    try:
+        from ..company_space import get_company_space_store
+
+        spaces = get_company_space_store().list_spaces([principal])
+    except Exception:  # noqa: BLE001 - 解析不到按无 Space 处理
+        return ""
+    ids = [str(s.get("space_id") or "") for s in spaces]
+    explicit = str(explicit or "").strip()
+    if explicit:
+        return explicit if explicit in ids else ""
+    return ids[0] if len(ids) == 1 else ""
+
+
+def _run_shell_command(command: str, *, use_shell: bool, dangerous: bool,
+                       space_id: str = "") -> Dict[str, Any]:
     """真实执行一条已授权的 shell 命令（Owner + 闸门 + 审批都已通过才到这里）。
 
     A2b 第 5 项：执行走 ``a2b.run_reliable_operation``——启动失败重试
@@ -320,7 +339,9 @@ def automation_shell(
     req: ShellRequest, principal: str = Depends(require_human_principal)
 ) -> Dict[str, Any]:
     """Shell 命令入口：默认关闭，仅 Owner；危险命令进审批中心等 Hughes 点确认。"""
-    decision = evaluate_shell(req.command, is_owner=_is_owner(principal))
+    space_id = _resolve_shell_space(principal, req.space_id)
+    decision = evaluate_shell(req.command, is_owner=_is_owner(principal),
+                              space_id=space_id)
     if not decision.allowed and not decision.deferred:
         raise HTTPException(
             status_code=403,
@@ -329,7 +350,8 @@ def automation_shell(
                 "message": {
                     "shell_disabled": "Shell 通道默认关闭，请先在设置里打开（仅 Owner 可开）。",
                     "shell_owner_only": "Shell 命令仅最高权限账号（Owner）可用。",
-                    "escalation_refused": "提权命令一律拒绝（全权模式也不提权）。",
+                    "space_required": "Shell 命令必须归属一个 Space：请先建公司 Space 或在请求里带 space_id。",
+                    "hardline_refused": "硬线命令（删根/关机/写裸设备等）任何批准都不执行。",
                     "empty_command": "命令不能为空。",
                 }.get(decision.reason, decision.reason),
             },
@@ -352,7 +374,8 @@ def automation_shell(
             owner_account_id=principal,
             def_id=SHELL_DEF_ID,
             timeout_seconds=SHELL_DANGEROUS_TIMEOUT_SECONDS,
-            extra_inputs={"command": req.command},
+            extra_inputs={"command": req.command, "space_id": space_id,
+                          "risk": decision.risk},
         )
         return {
             "status": "deferred",
@@ -362,7 +385,8 @@ def automation_shell(
             "dangerous": decision.dangerous,
             "message": "危险命令已送进审批中心，等你点了确认再执行。",
         }
-    outcome = _run_shell_command(req.command, use_shell=req.use_shell, dangerous=False)
+    outcome = _run_shell_command(req.command, use_shell=req.use_shell,
+                                 dangerous=False, space_id=space_id)
     return {"status": "executed", "deferred": False, **outcome}
 
 
@@ -453,7 +477,14 @@ def automation_shell_execute_approved(
 
     store = get_workflow_store()
     run = store.get_run(str(approval.get("run_id") or ""))
-    command = str((run or {}).get("inputs", {}).get("command") or "").strip()
+    inputs = (run or {}).get("inputs", {})
+    command = str(inputs.get("command") or "").strip()
+    space_id = str(inputs.get("space_id") or "").strip()
+    if not space_id:
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "space_required",
+                    "message": "这条审批没有 Space 归属（旧单），不会执行；请重新提交。"})
     if not command:
         raise HTTPException(
             status_code=400,
@@ -476,7 +507,8 @@ def automation_shell_execute_approved(
                 "message": "这条批准已被消费（已执行或已过期），一次批准只能执行一次。",
             },
         )
-    outcome = _run_shell_command(command, use_shell=True, dangerous=True)
+    outcome = _run_shell_command(command, use_shell=True, dangerous=True,
+                                 space_id=space_id)
     return {"status": "executed", "deferred": False, "approval_id": approval_id, **outcome}
 
 
