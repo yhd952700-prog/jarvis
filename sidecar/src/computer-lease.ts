@@ -42,7 +42,9 @@
 // Upstream constants/predicates (computer-execution-lease.ts).
 // ---------------------------------------------------------------------------
 
-import { DEFAULT_SANDBOX_IDLE_MS } from "./computer-idle.ts";
+import { DEFAULT_SANDBOX_IDLE_MS, decideIdleSweep as idleSweepIds } from "./computer-idle.ts";
+
+export { ClientError, ComputerBusyError, COMPUTER_BUSY_ERROR } from "./computer-errors.ts";
 
 export const EXECUTION_LEASE_MS = 5 * 60_000;
 /**
@@ -533,13 +535,17 @@ export function decideIdleSweep(input: {
     typeof input.idle_ms === "number" && Number.isFinite(input.idle_ms)
       ? input.idle_ms
       : DEFAULT_SANDBOX_IDLE_MS;
-  const sweepIds = input.leases
-    .filter(
-      (lease) =>
-        lease.state === "running" &&
-        input.now_ms - lease.last_activity_at_ms >= idle,
-    )
-    .map((lease) => lease.computer_id);
+  // Single idle authority: computer-idle.ts decideIdleSweep decides;
+  // this lease op only shapes the registry verdict around it.
+  const sweepIds = idleSweepIds(
+    input.leases.map((lease) => ({
+      computerId: lease.computer_id,
+      state: lease.state,
+      lastActivityAtMs: lease.last_activity_at_ms,
+    })),
+    idle,
+    input.now_ms,
+  );
   return {
     allowed: true,
     sweep_ids: sweepIds,

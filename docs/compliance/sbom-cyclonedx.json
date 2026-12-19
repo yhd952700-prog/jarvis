@@ -3262,7 +3262,7 @@
         },
         {
           "name": "liuhao:jarvis-paths",
-          "value": "sidecar/src/approval/dispatch.ts; sidecar/src/approval/computer-asks.ts; sidecar/src/approval/computer-ask.ts; sidecar/src/security/permission-command.ts; sidecar/src/approval/safety-floor.ts; sidecar/src/approval/safety-floor-gate.ts"
+          "value": "sidecar/src/approval/dispatch.ts; sidecar/src/approval/computer-asks.ts; sidecar/src/approval/computer-ask.ts; sidecar/src/security/permission-command.ts; sidecar/src/approval/safety-floor.ts; sidecar/src/approval/safety-floor-gate.ts; src/dual_engine/computer.py; sidecar/src/approval/approval.ts; sidecar/src/approval/approval-dispatch.ts"
         },
         {
           "name": "liuhao:upstream-paths",
@@ -3274,7 +3274,7 @@
         },
         {
           "name": "liuhao:wiring-status",
-          "value": "wired: sidecar JSON-RPC approval.* / asks.* methods; answersAlone/safety-floor and always-ask/Space re-validation guard every transition request (dual engine)"
+          "value": "wired: sidecar JSON-RPC approval.* / asks.* methods; answersAlone/safety-floor and always-ask/Space re-validation guard every transition request (dual engine) + converged shard E surface computer.lifecycle/approval.face on same sidecar (semantic union 2026-12-19)"
         },
         {
           "name": "liuhao:license-file",
@@ -4637,7 +4637,7 @@
         },
         {
           "name": "liuhao:jarvis-paths",
-          "value": "src/dual_engine/supervisor.py; src/dual_engine/client.py; src/dual_engine/protocol.py; sidecar/src/protocol.ts; sidecar/src/server.ts; sidecar/src/computer-lease.ts; sidecar/src/computer-recovery.ts; sidecar/src/computer-idle.ts; sidecar/src/approval/approval.ts"
+          "value": "src/dual_engine/supervisor.py; src/dual_engine/client.py; src/dual_engine/protocol.py; sidecar/src/protocol.ts; sidecar/src/server.ts; sidecar/src/computer-lease.ts; sidecar/src/computer-recovery.ts; sidecar/src/computer-idle.ts; sidecar/src/approval/approval.ts; src/dual_engine/computer.py; sidecar/package.json; sidecar/src/computer-lifecycle.ts; sidecar/src/screen-lease.ts"
         },
         {
           "name": "liuhao:upstream-paths",
@@ -4649,7 +4649,7 @@
         },
         {
           "name": "liuhao:wiring-status",
-          "value": "wired: ComputerLeaseRegistry transition/wake/idle_sweep/replace and damage_recovery/is_abandoned_claim call the single supervised sidecar (default registry auto-wires supervisor; system.idle_sweep system op); stopped/emergency-stopped sidecar fails closed (integration tests tests/computer/test_computer_sidecar_dual_engine.py, Node tests sidecar/src/*.test.ts + sidecar/src/approval/approval.test.ts)"
+          "value": "wired: ComputerLeaseRegistry transition/wake/idle_sweep/replace and damage_recovery/is_abandoned_claim call the single supervised sidecar (default registry auto-wires supervisor; system.idle_sweep system op); stopped/emergency-stopped sidecar fails closed (integration tests tests/computer/test_computer_sidecar_dual_engine.py, Node tests sidecar/src/*.test.ts + sidecar/src/approval/approval.test.ts) + converged shard E surface computer.lifecycle/approval.face on same sidecar (semantic union 2026-12-19)"
         },
         {
           "name": "liuhao:license-file",

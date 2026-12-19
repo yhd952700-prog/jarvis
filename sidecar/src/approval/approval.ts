@@ -16,9 +16,13 @@ export const ALWAYS_ASK_KINDS: ReadonlySet<string> = new Set([
   "sudo", "host_access", "host_device_access", "cross_space_access",
 ]);
 
-export const LOCAL_DESKTOP_BACKEND_KINDS: ReadonlySet<string> = new Set([
-  "local", "desktop", "host", "native", "windows", "macos", "linux-desktop",
-]);
+// Single copy of the local-desktop kind list lives in computer-lease.ts
+// (converged 2026-12-19: the backend-five3 sidecar carried a duplicate).
+import { LOCAL_DESKTOP_BACKEND_KINDS as LOCAL_DESKTOP_KIND_LIST } from "../computer-lease.ts";
+
+export const LOCAL_DESKTOP_BACKEND_KINDS: ReadonlySet<string> = new Set(
+  LOCAL_DESKTOP_KIND_LIST,
+);
 
 export interface SpaceContext {
   companyId?: unknown;

@@ -44,6 +44,9 @@ def test_contract_has_computer_and_idle_sweep_system_ops():
         "security.sandbox_validate",
         "security.tool_policy",
         "system.idle_sweep",
+        "system.lease_pure",
+        "computer.lifecycle",
+        "approval.face",
     ):
         assert op in METHOD_SCHEMAS, op
     ts = (ROOT / "sidecar/src/protocol.ts").read_text()
@@ -67,7 +70,9 @@ def test_default_registry_auto_wires_supervisor():
 
 def test_lease_py_carries_no_decision_rules():
     text = (ROOT / "src/computer/lease.py").read_text()
-    for banned in ("TRANSITIONS", "sidecar_client", "ComputerSidecarClient"):
-        assert banned not in text, banned
+    # No Python decision table copy. The converged facade alias
+    # (sidecar_client= kwarg) routes to the one supervisor and is not
+    # a second supervisor/IPC; the banned file is checked above.
+    assert "TRANSITIONS" not in text
     # damage_recovery/is_abandoned_claim are delegating wrappers only.
     assert 'lease_damage_recovery' in text and '_decide(' in text

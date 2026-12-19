@@ -134,8 +134,9 @@ the enterprise/ carve-out above likewise stays excluded.
   No new dependencies; enterprise/ never read or copied.
 
 ## Backend-five batch 3 shard E: dual-engine Node sidecar (2026-12-19)
-- src/computer/sidecar/src/openmausbot/{computer-asks,computer-ask,
-  permission-command,safety-floor,safety-floor-gate}.ts: source port
+- sidecar/src/approval/{computer-asks,computer-ask,
+  safety-floor,safety-floor-gate}.ts + sidecar/src/security/permission-command.ts
+  (converged into the single top-level sidecar, shard E 2026-12-19): source port
   of server/computer-asks.ts, packages/phone-protocol/src/computer-ask.ts,
   server/drivers/permission-command.ts, server/safety-floor.ts and
   server/safety-floor-gate.ts @ a6a2b8b, running as the approval face

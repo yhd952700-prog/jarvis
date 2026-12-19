@@ -171,6 +171,10 @@ class SidecarSupervisor:
         self._restart_times: deque[float] = deque()
         self._diagnostics: deque[str] = deque(maxlen=200)
         self._node_version: str | None = None
+        # Emergency-stop latch (converged shard E): while latched every
+        # call fails closed until restart() clears it.
+        self._emergency_stopped = False
+        self.cold_start_ms: float | None = None
 
     # -- introspection ----------------------------------------------------
 
@@ -221,6 +225,12 @@ class SidecarSupervisor:
 
     def start(self) -> None:
         with self._lock:
+            if self._emergency_stopped:
+                raise SidecarError(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar_emergency_stopped: restart required",
+                    retryable=True,
+                )
             if self._state in (SupervisorState.RUNNING,
                                SupervisorState.STARTING,
                                SupervisorState.RESTARTING):
@@ -230,7 +240,9 @@ class SidecarSupervisor:
         self._set_state(SupervisorState.STARTING)
         try:
             self._verify_node()
+            _started = time.monotonic()
             child = self._spawn_and_handshake()
+            self.cold_start_ms = (time.monotonic() - _started) * 1000.0
         except BaseException:
             self._set_state(SupervisorState.FAILED)
             raise
@@ -280,6 +292,12 @@ class SidecarSupervisor:
         space_id: str | None = None,
     ) -> dict[str, Any]:
         with self._lock:
+            if self._emergency_stopped:
+                raise SidecarError(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar_emergency_stopped: restart required",
+                    retryable=True,
+                )
             child = self._child
             state = self._state
         if child is None or child.client is None or state is not (
@@ -305,6 +323,34 @@ class SidecarSupervisor:
         return self.call(
             "handshake", {}, timeout_s=self._config.request_timeout_s
         )
+
+    def emergency_stop(self) -> None:
+        """Kill the child and latch stopped: every later call fails
+        closed until :meth:`restart`. Desktop actions must not
+        outlive the global emergency stop."""
+        with self._lock:
+            self._emergency_stopped = True
+        self.stop()
+
+    def restart(self) -> dict[str, Any]:
+        """Clear the emergency-stop latch, respawn, return health."""
+        with self._lock:
+            self._emergency_stopped = False
+        self.stop()
+        self.start()
+        return self.health()
+
+    def kill_child_for_test(self) -> None:
+        """Hard-kill the child without latching stop (crash drill);
+        the monitor loop respawns it transparently."""
+        with self._lock:
+            child = self._child
+        if child is not None and child.proc.poll() is None:
+            child.proc.kill()
+            try:
+                child.proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
 
     # -- internals --------------------------------------------------------------
 

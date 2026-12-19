@@ -898,7 +898,7 @@ SOFTWARE.
 ## OpenMausBot (milind-soni/OpenMausBot)
 移植包：`src/integrations/openmausbot/`
 
-#### `src/integrations/openmausbot/THIRD_PARTY_NOTICES.md` (md5 `6c0acd218a3bb3f3784a8aeb7dae368a`, 8284 bytes, verbatim)
+#### `src/integrations/openmausbot/THIRD_PARTY_NOTICES.md` (md5 `bc07d26217dcda5fcea613c334d599a8`, 8362 bytes, verbatim)
 
 ````markdown
 # Third-party notices — OpenMausBot ports (F line)
@@ -1037,8 +1037,9 @@ the enterprise/ carve-out above likewise stays excluded.
   No new dependencies; enterprise/ never read or copied.
 
 ## Backend-five batch 3 shard E: dual-engine Node sidecar (2026-12-19)
-- src/computer/sidecar/src/openmausbot/{computer-asks,computer-ask,
-  permission-command,safety-floor,safety-floor-gate}.ts: source port
+- sidecar/src/approval/{computer-asks,computer-ask,
+  safety-floor,safety-floor-gate}.ts + sidecar/src/security/permission-command.ts
+  (converged into the single top-level sidecar, shard E 2026-12-19): source port
   of server/computer-asks.ts, packages/phone-protocol/src/computer-ask.ts,
   server/drivers/permission-command.ts, server/safety-floor.ts and
   server/safety-floor-gate.ts @ a6a2b8b, running as the approval face
@@ -1053,7 +1054,7 @@ the enterprise/ carve-out above likewise stays excluded.
   src/computer/sidecar deleted. enterprise/ still excluded.
 ````
 
-#### `src/integrations/openmausbot/SBOM-openmausbot.json` (md5 `d44330f4bd00422af12fd93fc439906e`, 8953 bytes, verbatim)
+#### `src/integrations/openmausbot/SBOM-openmausbot.json` (md5 `b488d644a1002e02757f93a7dcb3be10`, 9233 bytes, verbatim)
 
 ````json
 {
@@ -1170,7 +1171,10 @@ the enterprise/ carve-out above likewise stays excluded.
         "sidecar/src/approval/computer-ask.ts",
         "sidecar/src/security/permission-command.ts",
         "sidecar/src/approval/safety-floor.ts",
-        "sidecar/src/approval/safety-floor-gate.ts"
+        "sidecar/src/approval/safety-floor-gate.ts",
+        "src/dual_engine/computer.py",
+        "sidecar/src/approval/approval.ts",
+        "sidecar/src/approval/approval-dispatch.ts"
       ],
       "license": "Apache-2.0",
       "license_file": "src/integrations/openmausbot/LICENSE.txt (verbatim upstream LICENSE)",
@@ -1188,9 +1192,10 @@ the enterprise/ carve-out above likewise stays excluded.
       ],
       "vendored_or_third_party": [],
       "wired_into": [
-        "src/computer/lease.py"
+        "src/computer/lease.py",
+        "src/dual_engine/computer.py"
       ],
-      "wiring_status": "wired: sidecar JSON-RPC approval.* / asks.* methods; answersAlone/safety-floor and always-ask/Space re-validation guard every transition request (dual engine)"
+      "wiring_status": "wired: sidecar JSON-RPC approval.* / asks.* methods; answersAlone/safety-floor and always-ask/Space re-validation guard every transition request (dual engine) + converged shard E surface computer.lifecycle/approval.face on same sidecar (semantic union 2026-12-19)"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",
@@ -1782,7 +1787,7 @@ SOFTWARE.
 ## Rakazo
 移植包：`src/integrations/rakazo/`
 
-#### `src/integrations/rakazo/THIRD_PARTY_NOTICES.md` (md5 `163ecb1634bca14974446e01e83996c5`, 8487 bytes, verbatim)
+#### `src/integrations/rakazo/THIRD_PARTY_NOTICES.md` (md5 `23b19320f45c3c4c08b445b24fb5e5f6`, 8509 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Rakazo design ports (F line)
@@ -1926,9 +1931,9 @@ section 4(d) so it travels with any future redistribution.
   LICENSE.txt / NOTICE.txt unchanged verbatim copies.
 
 ## Backend-five batch 3 shard E: dual-engine Node sidecar (2026-12-19)
-- src/computer/sidecar/src/rakazo/{computer-lifecycle,computer-recovery,
-  computer-execution-lease,computer-idle,computer-wake,
-  computer-replacement,computer-state,screen-lease,types}.ts: source
+- sidecar/src/{computer-lifecycle,computer-recovery,computer-lease,
+  computer-idle,screen-lease}.ts (converged into the single top-level
+  sidecar, shard E 2026-12-19; formerly src/computer/sidecar/src/rakazo/): source
   port of packages/adapters/src/computers/{computer-lifecycle,
   computer-recovery,computer-execution-lease,computer-idle,
   computer-wake,computer-replacement}.ts,
@@ -1948,7 +1953,7 @@ section 4(d) so it travels with any future redistribution.
   sidecar_client.py deleted with their duplicate copies.
 ````
 
-#### `src/integrations/rakazo/SBOM-rakazo.json` (md5 `9e25a8838eabc8e3957d468cfba37bfc`, 10668 bytes, verbatim)
+#### `src/integrations/rakazo/SBOM-rakazo.json` (md5 `6a46cc3f35ce3dfd63e8122485f1dbaa`, 10967 bytes, verbatim)
 
 ````json
 {
@@ -2087,7 +2092,11 @@ section 4(d) so it travels with any future redistribution.
         "sidecar/src/computer-lease.ts",
         "sidecar/src/computer-recovery.ts",
         "sidecar/src/computer-idle.ts",
-        "sidecar/src/approval/approval.ts"
+        "sidecar/src/approval/approval.ts",
+        "src/dual_engine/computer.py",
+        "sidecar/package.json",
+        "sidecar/src/computer-lifecycle.ts",
+        "sidecar/src/screen-lease.ts"
       ],
       "license": "Apache-2.0",
       "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
@@ -2106,9 +2115,10 @@ section 4(d) so it travels with any future redistribution.
       ],
       "vendored_or_third_party": [],
       "wired_into": [
-        "src/computer/lease.py"
+        "src/computer/lease.py",
+        "src/dual_engine/computer.py"
       ],
-      "wiring_status": "wired: ComputerLeaseRegistry transition/wake/idle_sweep/replace and damage_recovery/is_abandoned_claim call the single supervised sidecar (default registry auto-wires supervisor; system.idle_sweep system op); stopped/emergency-stopped sidecar fails closed (integration tests tests/computer/test_computer_sidecar_dual_engine.py, Node tests sidecar/src/*.test.ts + sidecar/src/approval/approval.test.ts)"
+      "wiring_status": "wired: ComputerLeaseRegistry transition/wake/idle_sweep/replace and damage_recovery/is_abandoned_claim call the single supervised sidecar (default registry auto-wires supervisor; system.idle_sweep system op); stopped/emergency-stopped sidecar fails closed (integration tests tests/computer/test_computer_sidecar_dual_engine.py, Node tests sidecar/src/*.test.ts + sidecar/src/approval/approval.test.ts) + converged shard E surface computer.lifecycle/approval.face on same sidecar (semantic union 2026-12-19)"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

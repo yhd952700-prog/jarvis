@@ -1,5 +1,7 @@
 """Dual-engine Computer sidecar integration (Hughes 2026-12-19;
-converged to the single sidecar in backend five-fusion batch 4).
+backend-five4 + dual-engine shard E convergences merged semantically:
+computer.lease/approval.validate/system.* and
+computer.lifecycle/approval.face on the one sidecar).
 
 Real Node child process under the one supervisor (HMAC loopback IPC):
 transition verdicts land in the Python SQLite truth, cross-Space and
@@ -19,7 +21,8 @@ from src.computer.lease import (
     ComputerLeaseRegistry, ComputerState, LeaseError, damage_recovery,
     is_abandoned_claim)
 from src.dual_engine.computer import (
-    ComputerContractError, ComputerRecoveryClient, default_client,
+    ComputerContractError, ComputerRecoveryClient, ComputerSidecarClient,
+    SidecarRefused, SidecarUnavailable, default_client,
     reset_default_client, sidecar_transport)
 from src.dual_engine.protocol import SidecarError
 from src.dual_engine.supervisor import SidecarConfig, SidecarSupervisor
@@ -34,6 +37,12 @@ def supervisor():
     sup.start()
     yield sup
     sup.stop()
+
+
+@pytest.fixture()
+def client(supervisor):
+    # Converged facade over the SAME supervisor/process (no second sidecar).
+    return ComputerSidecarClient(supervisor=supervisor)
 
 
 @pytest.fixture()
@@ -199,3 +208,85 @@ def test_idle_sweep_system_op(registry):
     assert verdict["sweep_ids"] == [lease.computer_id]
     with pytest.raises(ComputerContractError):
         outcome_client.lease_decide("lease_nope", "s1", {})
+
+
+# --- converged shard E surface (facade over the same supervisor) ---
+
+def test_facade_health_and_cold_start(client):
+    health = client.health()
+    assert health["ok"] is True and health["engine"] == "node"
+    assert client.cold_start_ms is not None and client.cold_start_ms > 0
+
+
+def test_facade_cross_space_and_missing_space_refused(client):
+    with pytest.raises(SidecarRefused) as exc:
+        client.call("computer.transition", {
+            "companyId": "co1", "spaceId": "space-b", "botId": "bot1",
+            "leaseSpaceId": "space-a", "leaseCompanyId": "co1",
+            "leaseBotId": "bot1", "from": "running", "to": "stopped"})
+    assert exc.value.reason == "cross_space"
+    with pytest.raises(SidecarRefused) as exc:
+        client.call("computer.transition", {
+            "companyId": "co1", "botId": "bot1",
+            "from": "running", "to": "stopped"})
+    assert exc.value.reason == "space_missing"
+
+
+def test_facade_always_ask_and_safety_floor(client):
+    for kind in ALWAYS_ASK_KINDS:
+        verdict = client.call("approval.validate", {
+            "companyId": "co1", "spaceId": "s1", "botId": "b1",
+            "backendKind": "sandbox", "kind": kind})
+        assert verdict["reason"] == "always_ask", kind
+    assert client.call("approval.answersAlone",
+                       {"command": "ls -la"})["answersAlone"] is True
+    assert client.call("approval.answersAlone",
+                       {"command": "rm -rf /"})["answersAlone"] is False
+    floor = client.call("approval.safetyFloor", {"command": "rm -rf /"})
+    assert floor["clears"] is False
+
+
+def test_killed_sidecar_fails_closed_then_restart_recovers(tmp_path):
+    facade = ComputerSidecarClient()
+    reg = ComputerLeaseRegistry(str(tmp_path / "leases.db"),
+                                sidecar_client=facade)
+    try:
+        lease = _lease(reg)
+        reg.transition(lease.computer_id, ComputerState.SUSPENDED,
+                       space_id="space-a", bot_id="bot1")
+        facade.kill_child_for_test()
+        # Next call respawns transparently (crash recovery)...
+        woken = reg.wake(lease.computer_id, space_id="space-a",
+                         bot_id="bot1")
+        assert woken.state is ComputerState.RUNNING
+        # ...but an emergency-stopped sidecar refuses everything and
+        # the Python truth does not move.
+        facade.emergency_stop()
+        with pytest.raises(LeaseError) as exc:
+            reg.transition(lease.computer_id, ComputerState.STOPPED,
+                           space_id="space-a", bot_id="bot1")
+        assert exc.value.reason == "sidecar_emergency_stopped"
+        assert reg.get(lease.computer_id).state is ComputerState.RUNNING
+        with pytest.raises(SidecarUnavailable):
+            facade.health()
+        health = facade.restart()
+        assert health["ok"] is True
+        moved = reg.transition(lease.computer_id, ComputerState.STOPPED,
+                               space_id="space-a", bot_id="bot1")
+        assert moved.state is ComputerState.STOPPED
+    finally:
+        reg.close()
+        facade.close()
+
+
+def test_facade_missing_node_fails_closed(tmp_path):
+    dead = ComputerSidecarClient(node_binary="/nonexistent/node")
+    reg = ComputerLeaseRegistry(str(tmp_path / "leases.db"),
+                                sidecar_client=dead)
+    try:
+        with pytest.raises(LeaseError):
+            reg.acquire(company_id="co1", space_id="s1", bot_id="b1",
+                        backend_kind="sandbox")
+        assert reg.list_for_space("s1") == []
+    finally:
+        reg.close()

@@ -41,8 +41,13 @@ from .lease import (
     reset_default_registry,
 )
 from src.dual_engine.computer import (
+    ComputerSidecarClient,
+    SidecarRefused,
+    SidecarUnavailable,
     default_client as get_default_client,
+    get_default_sidecar_client,
     reset_default_client,
+    reset_default_sidecar_client,
 )
 from src.dual_engine.supervisor import SidecarSupervisor
 from .sandbox_policy import (
@@ -58,7 +63,9 @@ from .sandbox_policy import (
 __all__ = [
     "ALWAYS_ASK_KINDS", "APPROVAL_REQUIRED_KINDS", "ActionRule",
     "BindMount", "ComputerLease", "ComputerLeaseRegistry",
-    "SidecarSupervisor",
+    "SidecarSupervisor", "ComputerSidecarClient", "SidecarRefused",
+    "SidecarUnavailable", "get_default_sidecar_client",
+    "reset_default_sidecar_client",
     "get_default_client", "reset_default_client",
     "ComputerState", "Guard", "LeaseError", "ParamConstraint",
     "SandboxPolicyError", "blocked_bind_reason", "check_page_state",

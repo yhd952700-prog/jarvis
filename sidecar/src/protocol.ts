@@ -96,6 +96,33 @@ const EMPTY_PARAMS: Schema = {
   additionalProperties: false,
 };
 
+
+// Op-dispatch methods share one params/result shape: {space_id, op,
+// payload} -> {outcome}. space_id may be empty only for
+// computer.lifecycle/approval.face, whose guard then refuses with
+// space_missing (backend-five3 negative semantics); the other op
+// methods keep minLength 1.
+function opMethod(spaceMinLength: number): { params: Schema; result: Schema } {
+  return {
+    params: {
+      type: "object",
+      required: ["space_id", "op", "payload"],
+      properties: {
+        space_id: { type: "string", minLength: spaceMinLength, maxLength: 128 },
+        op: { type: "string", minLength: 1, maxLength: 64 },
+        payload: { type: "object" },
+      },
+      additionalProperties: false,
+    },
+    result: {
+      type: "object",
+      required: ["outcome"],
+      properties: { outcome: { type: "object" } },
+      additionalProperties: false,
+    },
+  };
+}
+
 export const METHOD_SCHEMAS: Record<
   string,
   { params: Schema; result: Schema }
@@ -163,114 +190,14 @@ export const METHOD_SCHEMAS: Record<
       additionalProperties: false,
     },
   },
-  "computer.recovery": {
-    params: {
-      type: "object",
-      required: ["space_id", "op", "payload"],
-      properties: {
-        space_id: { type: "string", minLength: 1, maxLength: 128 },
-        op: { type: "string", minLength: 1, maxLength: 64 },
-        payload: { type: "object" },
-      },
-      additionalProperties: false,
-    },
-    result: {
-      type: "object",
-      required: ["outcome"],
-      properties: { outcome: { type: "object" } },
-      additionalProperties: false,
-    },
-  },
-  "computer.lease": {
-    params: {
-      type: "object",
-      required: ["space_id", "op", "payload"],
-      properties: {
-        space_id: { type: "string", minLength: 1, maxLength: 128 },
-        op: { type: "string", minLength: 1, maxLength: 64 },
-        payload: { type: "object" },
-      },
-      additionalProperties: false,
-    },
-    result: {
-      type: "object",
-      required: ["outcome"],
-      properties: { outcome: { type: "object" } },
-      additionalProperties: false,
-    },
-  },
-  "computer.idle": {
-    params: {
-      type: "object",
-      required: ["space_id", "op", "payload"],
-      properties: {
-        space_id: { type: "string", minLength: 1, maxLength: 128 },
-        op: { type: "string", minLength: 1, maxLength: 64 },
-        payload: { type: "object" },
-      },
-      additionalProperties: false,
-    },
-    result: {
-      type: "object",
-      required: ["outcome"],
-      properties: { outcome: { type: "object" } },
-      additionalProperties: false,
-    },
-  },
-  "approval.validate": {
-    params: {
-      type: "object",
-      required: ["space_id", "op", "payload"],
-      properties: {
-        space_id: { type: "string", minLength: 1, maxLength: 128 },
-        op: { type: "string", minLength: 1, maxLength: 64 },
-        payload: { type: "object" },
-      },
-      additionalProperties: false,
-    },
-    result: {
-      type: "object",
-      required: ["outcome"],
-      properties: { outcome: { type: "object" } },
-      additionalProperties: false,
-    },
-  },
-  "security.sandbox_validate": {
-    params: {
-      type: "object",
-      required: ["space_id", "op", "payload"],
-      properties: {
-        space_id: { type: "string", minLength: 1, maxLength: 128 },
-        op: { type: "string", minLength: 1, maxLength: 64 },
-        payload: { type: "object" },
-      },
-      additionalProperties: false,
-    },
-    result: {
-      type: "object",
-      required: ["outcome"],
-      properties: { outcome: { type: "object" } },
-      additionalProperties: false,
-    },
-  },
-  "security.tool_policy": {
-    params: {
-      type: "object",
-      required: ["space_id", "op", "payload"],
-      properties: {
-        space_id: { type: "string", minLength: 1, maxLength: 128 },
-        op: { type: "string", minLength: 1, maxLength: 64 },
-        payload: { type: "object" },
-      },
-      additionalProperties: false,
-    },
-    result: {
-      type: "object",
-      required: ["outcome"],
-      properties: { outcome: { type: "object" } },
-      additionalProperties: false,
-    },
-  },
+  "computer.recovery": opMethod(1),
+  "computer.idle": opMethod(1),
+  "security.sandbox_validate": opMethod(1),
+  "security.tool_policy": opMethod(1),
+  "computer.lease": opMethod(1),
+  "approval.validate": opMethod(1),
+  "computer.lifecycle": opMethod(0),
+  "approval.face": opMethod(0),
   "system.idle_sweep": {
     // System op: no Space of its own (sweeps every Space's idle leases;
     // decision in computer-lease.ts lease_idle_sweep). Signed envelope

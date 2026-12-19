@@ -139,9 +139,9 @@ section 4(d) so it travels with any future redistribution.
   LICENSE.txt / NOTICE.txt unchanged verbatim copies.
 
 ## Backend-five batch 3 shard E: dual-engine Node sidecar (2026-12-19)
-- src/computer/sidecar/src/rakazo/{computer-lifecycle,computer-recovery,
-  computer-execution-lease,computer-idle,computer-wake,
-  computer-replacement,computer-state,screen-lease,types}.ts: source
+- sidecar/src/{computer-lifecycle,computer-recovery,computer-lease,
+  computer-idle,screen-lease}.ts (converged into the single top-level
+  sidecar, shard E 2026-12-19; formerly src/computer/sidecar/src/rakazo/): source
   port of packages/adapters/src/computers/{computer-lifecycle,
   computer-recovery,computer-execution-lease,computer-idle,
   computer-wake,computer-replacement}.ts,

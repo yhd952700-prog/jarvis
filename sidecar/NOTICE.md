@@ -8,3 +8,10 @@
 - sidecar/src/security/command-hardline.ts — Hermes @f475d8c windows_hardline patterns, MIT.
 - Python gate ports (src/dual_engine/gate.py): OpenMausBot permission-command/safety-floor Apache-2.0; Hermes approval/detection MIT; Paperclip governance form MIT. OpenClaw tool-policy/sandbox decisions live only in the TS security core above (gate.py scatter deleted). See compliance/DUAL-ENGINE-SBOM.json.
 - Node.js runtime 24.24.0 (pinned, Rakazo ^24.24) — MIT; bundled at runtime-node/node.exe with the official LICENSE at runtime-node/LICENSE (per-dependency licenses included in that file). Registration: compliance/DUAL-ENGINE-SBOM.json (bundled) + packaging/dual-engine-manifest.json; root SBOM docs/compliance/sbom-cyclonedx.json, NOTICES section 8.
+- sidecar/src/security/bind-spec.ts, sanitize-env-vars.ts — OpenClaw @66c4daa, MIT.
+- sidecar/src/security/permission-command.ts — OpenMausBot @a6a2b8b, Apache-2.0 (enterprise/ and license-* excluded).
+- Node.js runtime 24.x — MIT (bundled distribution must include official LICENSE per dependency).
+- Python gate ports (src/dual_engine/gate.py): OpenMausBot permission-command/safety-floor Apache-2.0; OpenClaw tool-policy/sandbox MIT; Hermes approval/detection MIT; Paperclip governance form MIT. See compliance/DUAL-ENGINE-SBOM.json.
+- sidecar/src/computer-lease.ts, computer-lifecycle.ts, screen-lease.ts — adapted/ported from Rakazo @1cf4ae3 (computer-execution-lease.ts, computer-lifecycle.ts, computer-replacement.ts, packages/core/src/node/screen-lease.ts), Apache-2.0. Converged shard E 2026-12-19 from the former backend-five3 sidecar; single transition table in computer-lease.ts.
+- sidecar/src/approval/{computer-ask,computer-asks,safety-floor,safety-floor-gate}.ts — ported from OpenMausBot @a6a2b8b (packages/phone-protocol/src/computer-ask.ts, server/computer-asks.ts, server/safety-floor.ts, server/safety-floor-gate.ts), Apache-2.0 (enterprise/ and license-* excluded). Converged shard E 2026-12-19.
+- sidecar/src/computer-errors.ts — JARVIS leaf for Rakazo ClientError/ComputerBusyError shapes (Apache-2.0 attribution above); single copy, re-exported by computer-lease.ts/computer-recovery.ts.

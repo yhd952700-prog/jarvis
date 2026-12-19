@@ -21,6 +21,7 @@ from .protocol import (
     ErrorCode,
     SidecarError,
 )
+from .computer import ComputerSidecarClient, SidecarRefused
 from .supervisor import SidecarConfig, SidecarSupervisor, SupervisorState
 
 __all__ = [
@@ -33,8 +34,10 @@ __all__ = [
     "ErrorCode",
     "SidecarCancelled",
     "SidecarClient",
+    "ComputerSidecarClient",
     "SidecarConfig",
     "SidecarError",
+    "SidecarRefused",
     "SidecarSupervisor",
     "SidecarTimeout",
     "SidecarUnavailable",

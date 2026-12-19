@@ -119,6 +119,34 @@ _EMPTY_PARAMS: dict[str, Any] = {
     "additionalProperties": False,
 }
 
+
+def _op_method(space_min_length: int) -> dict[str, Any]:
+    """Op-dispatch methods share one params/result shape (mirror of
+    sidecar/src/protocol.ts opMethod)."""
+    return {
+        "params": {
+            "type": "object",
+            "required": ["space_id", "op", "payload"],
+            "properties": {
+                "space_id": {
+                    "type": "string",
+                    "minLength": space_min_length,
+                    "maxLength": 128,
+                },
+                "op": {"type": "string", "minLength": 1, "maxLength": 64},
+                "payload": {"type": "object"},
+            },
+            "additionalProperties": False,
+        },
+        "result": {
+            "type": "object",
+            "required": ["outcome"],
+            "properties": {"outcome": {"type": "object"}},
+            "additionalProperties": False,
+        },
+    }
+
+
 METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "handshake": {
         "params": _EMPTY_PARAMS,
@@ -197,114 +225,14 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
             "additionalProperties": False,
         },
     },
-    "computer.recovery": {
-        "params": {
-            "type": "object",
-            "required": ["space_id", "op", "payload"],
-            "properties": {
-                "space_id": {"type": "string", "minLength": 1, "maxLength": 128},
-                "op": {"type": "string", "minLength": 1, "maxLength": 64},
-                "payload": {"type": "object"},
-            },
-            "additionalProperties": False,
-        },
-        "result": {
-            "type": "object",
-            "required": ["outcome"],
-            "properties": {"outcome": {"type": "object"}},
-            "additionalProperties": False,
-        },
-    },
-    "computer.lease": {
-        "params": {
-            "type": "object",
-            "required": ["space_id", "op", "payload"],
-            "properties": {
-                "space_id": {"type": "string", "minLength": 1, "maxLength": 128},
-                "op": {"type": "string", "minLength": 1, "maxLength": 64},
-                "payload": {"type": "object"},
-            },
-            "additionalProperties": False,
-        },
-        "result": {
-            "type": "object",
-            "required": ["outcome"],
-            "properties": {"outcome": {"type": "object"}},
-            "additionalProperties": False,
-        },
-    },
-    "computer.idle": {
-        "params": {
-            "type": "object",
-            "required": ["space_id", "op", "payload"],
-            "properties": {
-                "space_id": {"type": "string", "minLength": 1, "maxLength": 128},
-                "op": {"type": "string", "minLength": 1, "maxLength": 64},
-                "payload": {"type": "object"},
-            },
-            "additionalProperties": False,
-        },
-        "result": {
-            "type": "object",
-            "required": ["outcome"],
-            "properties": {"outcome": {"type": "object"}},
-            "additionalProperties": False,
-        },
-    },
-    "approval.validate": {
-        "params": {
-            "type": "object",
-            "required": ["space_id", "op", "payload"],
-            "properties": {
-                "space_id": {"type": "string", "minLength": 1, "maxLength": 128},
-                "op": {"type": "string", "minLength": 1, "maxLength": 64},
-                "payload": {"type": "object"},
-            },
-            "additionalProperties": False,
-        },
-        "result": {
-            "type": "object",
-            "required": ["outcome"],
-            "properties": {"outcome": {"type": "object"}},
-            "additionalProperties": False,
-        },
-    },
-    "security.sandbox_validate": {
-        "params": {
-            "type": "object",
-            "required": ["space_id", "op", "payload"],
-            "properties": {
-                "space_id": {"type": "string", "minLength": 1, "maxLength": 128},
-                "op": {"type": "string", "minLength": 1, "maxLength": 64},
-                "payload": {"type": "object"},
-            },
-            "additionalProperties": False,
-        },
-        "result": {
-            "type": "object",
-            "required": ["outcome"],
-            "properties": {"outcome": {"type": "object"}},
-            "additionalProperties": False,
-        },
-    },
-    "security.tool_policy": {
-        "params": {
-            "type": "object",
-            "required": ["space_id", "op", "payload"],
-            "properties": {
-                "space_id": {"type": "string", "minLength": 1, "maxLength": 128},
-                "op": {"type": "string", "minLength": 1, "maxLength": 64},
-                "payload": {"type": "object"},
-            },
-            "additionalProperties": False,
-        },
-        "result": {
-            "type": "object",
-            "required": ["outcome"],
-            "properties": {"outcome": {"type": "object"}},
-            "additionalProperties": False,
-        },
-    },
+    "computer.recovery": _op_method(1),
+    "computer.idle": _op_method(1),
+    "security.sandbox_validate": _op_method(1),
+    "security.tool_policy": _op_method(1),
+    "computer.lease": _op_method(1),
+    "approval.validate": _op_method(1),
+    "computer.lifecycle": _op_method(0),
+    "approval.face": _op_method(0),
     "system.idle_sweep": {
         # System op: no Space of its own; see sidecar/src/protocol.ts.
         "params": {
@@ -358,8 +286,8 @@ REQUEST_ENVELOPE_SCHEMA: dict[str, Any] = {
         "params": {"type": "object"},
         "timestamp_ms": {"type": "integer", "minimum": 0},
         "nonce": {"type": "string", "minLength": 16, "maxLength": 128},
-        # Space layer: signed; Space-scoped ops require envelope==params
-        # space. system.idle_sweep carries none.
+        # Space layer: signed; computer.recovery/idle and security.* require
+        # envelope==params space.
         "space_id": {"type": "string", "minLength": 1, "maxLength": 128},
     },
     "additionalProperties": False,
