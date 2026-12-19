@@ -15,7 +15,6 @@ import pytest
 
 from src.ai import channels
 from src.ai.channels import InboundMessage
-from src.ai.planner.parser import PlanParser
 from src.integrations.openclaw.balanced_json import balanced_json_enabled
 from src.integrations.openclaw.channel_envelope import (
     ChannelRouter,
@@ -108,46 +107,6 @@ def test_explicit_off_rolls_back_all_three(monkeypatch):
     channels.deliver_inbound(_msg(), chat_sink=sink)
     channels.deliver_inbound(_msg(), chat_sink=sink)
     assert seen == ["hi", "hi"]
-    # balanced 关：贪婪 regex 被尾随 } 吞坏，解析失败（旧行为）。
-    plan = PlanParser().parse(
-        '{"tasks": [{"id": "a", "name": "A", "capability_id": "c"}]} '
-        "note } here"
-    )
-    assert not plan.parse_success
-
-
-# ── planner：示例 JSON 不抢占真实计划 ─────────────────────────────────
-
-
-def test_planner_example_dict_does_not_win_over_plan():
-    plan = PlanParser().parse(
-        'Example shape: {"example": true}\n'
-        'Plan: {"tasks": [{"id": "a", "name": "A", '
-        '"capability_id": "cap"}], "plan_summary": "real"}'
-    )
-    assert plan.parse_success
-    assert [t.id for t in plan.tasks] == ["a"]
-    assert plan.plan_summary == "real"
-
-
-def test_planner_fenced_example_does_not_win_over_fenced_plan():
-    plan = PlanParser().parse(
-        '```json\n{"example": true}\n```\n'
-        '```json\n{"tasks": [{"id": "b", "name": "B", '
-        '"capability_id": "cap"}]}\n```'
-    )
-    assert plan.parse_success
-    assert [t.id for t in plan.tasks] == ["b"]
-
-
-def test_planner_large_prose_stays_fast():
-    text = ("prose {curly} " * 2000) + (
-        '{"tasks": [{"id": "a", "name": "A", "capability_id": "c"}]}'
-    )
-    start = time.monotonic()
-    plan = PlanParser().parse(text)
-    assert plan.parse_success
-    assert time.monotonic() - start < 5.0
 
 
 # ── 审批卡截断保 id ───────────────────────────────────────────────────

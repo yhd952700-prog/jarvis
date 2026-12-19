@@ -1,4 +1,8 @@
-"""第二季 V8：多 Bot 协作编排服务。
+"""第二季 V8：多 Bot 协作编排服务（Orchestrator 唯一权威，序6 定版 2026-12-19）。
+
+派活登记唯一面 = src.ai.delegation_registry（Hermes subagents/registry
+模型适配）：每次派活带 space_id/agent 归属登记，跨 Space/环/超深
+fail-closed 拒绝且不换人重试。
 
 语义（设计文档 upgrade2-evidence/v8-design.md）：主 Bot（Lead）把目标分解
 成带依赖的子任务（复用 GoalTaskGraph 引擎），按成员岗位确定性派活，成员
@@ -25,6 +29,8 @@ import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
+from src.ai.delegation_registry import REGISTRY as _DELEGATION_REGISTRY
+from src.ai.delegation_registry import DelegationRejected, current_chain, run_with_chain
 from src.ai.goal_task_graph import TaskNode, TaskStatus
 from src.workbench.store import JARVIS_ID
 
@@ -247,6 +253,8 @@ class TeamOrchestrator:
         notify: Optional[Callable[[str, Dict[str, Any]], None]] = None,
         chooser: Optional[Callable[[TaskNode, List[Dict[str, Any]]], Optional[str]]] = None,
         state_path: Optional[str] = None,
+        space_id: str = "",
+        delegation_registry: Any = None,
     ) -> None:
         self.graph = graph
         self.members = [dict(m) for m in members]
@@ -257,6 +265,10 @@ class TeamOrchestrator:
         self.notify = notify
         self.chooser = chooser
         self.state_path = state_path
+        #: 序6：本编排所属 Space（空 = 由成员 space_id 归属/global_legacy）；
+        #: 每次派活经委派登记唯一面登记，跨 Space/环/超深 fail-closed。
+        self.space_id = str(space_id or "").strip()
+        self.delegation_registry = delegation_registry or _DELEGATION_REGISTRY
         self._cancelled = threading.Event()
         self._bot_locks: Dict[str, threading.Lock] = {}
         self._locks_guard = threading.Lock()
@@ -309,12 +321,33 @@ class TeamOrchestrator:
                     f"成员「{task.metadata.get('bot_name') or bot_id}」本月用量已达上限"
                     f"（${status.get('cap_usd')}），这件活先停。要继续，去设置里调高它的上限。"
                 )
-        with self._bot_lock(bot_id):
-            return self.runner(
-                bot_id,
-                brief,
-                idempotency_key=f"{self.graph.goal.id if self.graph.goal else 'goal'}:{task.id}:{attempt}",
-            )
+        member = next((m for m in self.members if str(m.get("id")) == bot_id), {})
+        member_space = str(member.get("space_id") or "").strip()
+        record = self.delegation_registry.register(
+            parent_agent_id=self.lead_id,
+            child_agent_id=bot_id,
+            space_id=self.space_id or member_space,
+            child_space_id=member_space or None,
+            goal=self.graph.goal.description if self.graph.goal else "",
+            task_id=task.id,
+            chain=current_chain(),
+        )
+        task.metadata["delegation_id"] = record.delegation_id
+        try:
+            with self._bot_lock(bot_id):
+                result = run_with_chain(
+                    record.chain,
+                    self.runner,
+                    bot_id,
+                    brief,
+                    idempotency_key=f"{self.graph.goal.id if self.graph.goal else 'goal'}:{task.id}:{attempt}",
+                )
+        except BaseException as exc:
+            self.delegation_registry.finish(
+                record.delegation_id, status="failed", error=str(exc))
+            raise
+        self.delegation_registry.finish(record.delegation_id, status="completed")
+        return result
 
     def _executor(self, agent_id: str, description: str, task: TaskNode) -> str:
         if self._cancelled.is_set():
@@ -342,6 +375,10 @@ class TeamOrchestrator:
             brief = self._member_brief_for(task, handover=handover)
             try:
                 return self._run_one(task, current, brief, attempt_no)
+            except DelegationRejected as exc:
+                attempts.append({"bot_id": current, "bot_name": bot.get("name"),
+                                 "error": str(exc)})
+                raise
             except MemberCapReached:
                 attempts.append({"bot_id": current, "bot_name": bot.get("name"),
                                  "error": "已达月度用量上限（不换人重试）"})

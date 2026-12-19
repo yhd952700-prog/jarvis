@@ -22,11 +22,10 @@ Jarvis: feature flag (default ON since 2026-12-19, explicit
 0/false/no/off rolls back), dataclass result, opener
 validation, Python naming/typing.
 
-Wired (feature/f-wire) into the planner LLM-output parser
-(src/ai/planner/parser.py PlanParser._extract_json), default ON
-since 2026-12-19 core fusion: explicit
-JARVIS_OPENCLAW_BALANCED_JSON_ENABLED=0 rolls back to the greedy
-regex path. Not wired into any channel path.
+Formerly wired into src/ai/planner/parser.py; that duplicate planning
+surface was deleted 2026-12-19 (backend-five3 orch shard, production
+planning = llm_decomposer + planner_contract). Port retained pending
+owner-line delete-or-rewire decision; not wired into any path.
 """
 
 from __future__ import annotations

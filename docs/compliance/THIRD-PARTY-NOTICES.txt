@@ -312,7 +312,9 @@ CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 24 个移植模块
   agent/provider_registry.py；后端五家分片 C，Provider 归一唯一权威）、
   runtime_scope.py（src/ai/，上游 hermes_scope.py；后端五家二批分片 A，
   Space 作用域绑定唯一权威）、runtime_self_protection.py（src/ai/，上游
-  agent/runtime_self_protection.py；审批地板，删自身运行时永不可批准）。
+  agent/runtime_self_protection.py；审批地板，删自身运行时永不可批准）、
+  delegation_registry.py（src/ai/，上游 agent/subagents/registry.py；
+  后端五家三批分片 C，委派登记唯一面，跨 Space/环/超深 fail-closed）。
 - 接线状态（核心融合 2026-12-19，三 flag 默认开、显式 0/false/no/off
   回滚）：text_sanitize 接 bot 终端子进程输出与桌面网关失败证据行
   （fail-open）；bounded_memory 为记忆 kernel 的有界精选层（Space

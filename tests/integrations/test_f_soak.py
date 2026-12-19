@@ -110,69 +110,6 @@ def test_terminal_survives_broken_port_import_flag_off_and_on(monkeypatch):
 
 
 # --------------------------------------------------------------------------- #
-# 2. OpenClaw balanced_json -> PlanParser: prose braces + faults
-# --------------------------------------------------------------------------- #
-_PLAN = (
-    '{"tasks": [{"id": "t1", "name": "Alpha",'
-    ' "capability_id": "research"}]}'
-)
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        'example {placeholder} real ' + _PLAN,
-        'she said "use {curly}" then ' + _PLAN,
-        "{not json} " + _PLAN + " trailing }",
-    ],
-)
-def test_plan_parser_skips_prose_braces_when_flag_on(monkeypatch, text):
-    monkeypatch.setenv("JARVIS_OPENCLAW_BALANCED_JSON_ENABLED", "1")
-    from src.ai.planner.parser import PlanParser
-
-    plan = PlanParser().parse(text)
-    assert plan.parse_success is True
-    assert plan.task_count == 1
-    assert plan.tasks[0].id == "t1"
-
-
-def test_plan_parser_first_valid_object_still_wins(monkeypatch):
-    monkeypatch.setenv("JARVIS_OPENCLAW_BALANCED_JSON_ENABLED", "1")
-    from src.ai.planner.parser import PlanParser
-
-    plan = PlanParser().parse('{"tasks": []} ' + _PLAN)
-    assert plan.parse_success is True
-    assert plan.task_count == 0
-
-
-def test_plan_parser_unbalanced_still_fails_honestly(monkeypatch):
-    monkeypatch.setenv("JARVIS_OPENCLAW_BALANCED_JSON_ENABLED", "1")
-    from src.ai.planner.parser import PlanParser
-
-    plan = PlanParser().parse('{"tasks": [{"id": "t1"')
-    assert plan.parse_success is False
-    assert plan.parse_errors
-
-
-def test_plan_parser_survives_port_exception_and_broken_import(monkeypatch):
-    monkeypatch.setenv("JARVIS_OPENCLAW_BALANCED_JSON_ENABLED", "1")
-    import src.integrations.openclaw.balanced_json as port
-
-    monkeypatch.setattr(port, "extract_balanced_json_fragments", _boom)
-    from src.ai.planner.parser import PlanParser
-
-    # Falls back to the pre-wire greedy regex, which parses a clean plan.
-    assert PlanParser().parse(_PLAN).parse_success is True
-
-    monkeypatch.setitem(
-        sys.modules, "src.integrations.openclaw.balanced_json", None
-    )
-    assert PlanParser().parse(_PLAN).parse_success is True
-    monkeypatch.delenv("JARVIS_OPENCLAW_BALANCED_JSON_ENABLED")
-    assert PlanParser().parse(_PLAN).parse_success is True
-
-
-# --------------------------------------------------------------------------- #
 # 3. Paperclip account_handle -> Model Hub: toggle/rollback + faults
 # --------------------------------------------------------------------------- #
 def _model_hub(tmp_path):

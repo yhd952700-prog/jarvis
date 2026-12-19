@@ -1,7 +1,7 @@
 """F-wire: ported F modules wired into real call paths, flags default OFF.
 
 Each test drives the *real* production path (subprocess terminal runner,
-PlanParser, ModelHub service+store, skill install preview) twice: flag off
+ModelHub service+store, skill install preview) twice: flag off
 must be byte-identical to pre-wiring behaviour, flag on must show the
 ported module actually taking effect. No mocks of the wired modules.
 """
@@ -60,47 +60,6 @@ def test_terminal_output_sanitized_when_flag_on(monkeypatch):
         b"\x1b[31mred\x1b[0m\x07done\r\nplain\ttext"
     )
     assert result["stdout"]["truncated"] is False
-
-
-# --------------------------------------------------------------------------- #
-# 2. OpenClaw balanced_json -> PlanParser LLM-output extraction
-# --------------------------------------------------------------------------- #
-_PLAN_TEXT = (
-    'Here is the plan: {"tasks": [{"id": "t1", "name": "Alpha", '
-    '"capability_id": "research", "description": "brace } in string"}]} '
-    "hope that helps } bye"
-)
-
-
-def test_plan_parser_greedy_regex_when_flag_off(monkeypatch):
-    # 默认开（2026-12-19）；显式 0 回滚贪婪 regex 旧行为。
-    monkeypatch.setenv("JARVIS_OPENCLAW_BALANCED_JSON_ENABLED", "0")
-    from src.ai.planner.parser import PlanParser
-
-    plan = PlanParser().parse(_PLAN_TEXT)
-    # Pre-wiring: greedy \{.*\} swallows trailing prose -> invalid JSON.
-    assert plan.parse_success is False
-
-
-def test_plan_parser_balanced_json_when_flag_on(monkeypatch):
-    monkeypatch.setenv("JARVIS_OPENCLAW_BALANCED_JSON_ENABLED", "1")
-    from src.ai.planner.parser import PlanParser
-
-    plan = PlanParser().parse(_PLAN_TEXT)
-    assert plan.parse_success is True
-    assert plan.task_count == 1
-    assert plan.tasks[0].id == "t1"
-    assert plan.tasks[0].description == "brace } in string"
-
-
-def test_plan_parser_code_fence_still_wins_when_flag_on(monkeypatch):
-    monkeypatch.setenv("JARVIS_OPENCLAW_BALANCED_JSON_ENABLED", "1")
-    from src.ai.planner.parser import PlanParser
-
-    text = '```json\n{"tasks": []}\n```\n{"tasks": [{"id": "x"}]}'
-    plan = PlanParser().parse(text)
-    assert plan.parse_success is True
-    assert plan.task_count == 0
 
 
 # --------------------------------------------------------------------------- #
