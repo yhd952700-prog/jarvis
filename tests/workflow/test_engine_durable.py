@@ -534,10 +534,10 @@ def test_gateway_stamps_space_from_bot_not_client(tmp_path, monkeypatch):
             assert run["space_id"] == "space-bot"
             assert "space_id" not in run["inputs"]
             assert "space" not in run["inputs"]
-            recovery = client.get(f"/v1/workflow/runs/{run['run_id']}/recovery")
+            recovery = client.get(f"/v1/workflow/runs/{run['run_id']}/recovery-status")
             assert recovery.status_code == 200, recovery.text
-            assert recovery.json()["recovery"]["space_id"] == "space-bot"
-            assert recovery.json()["recovery"]["state"] == "disabled"
+            assert recovery.json()["space_id"] == "space-bot"
+            assert recovery.json()["state"] == "disabled"
     finally:
         engine_module.reset_workflow_runtime()
         store_module.reset_workflow_stores()
