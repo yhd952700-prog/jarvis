@@ -83,11 +83,14 @@ def test_drawer_edit_path_unchanged():
     # 既有编辑表单/保存路径原样在位（未被资料页替代或旁路）
     assert "function openEditForm(id){const e=emp(id);if(!e)return;editing=id;" in INDEX
     assert '"保存修改","saveEdit()"' in INDEX
-    # 入口仍是 openEdit(e.id)：桌面顶栏员工详情 + 手机 phDetailBtn +
-    # 详情区修改资料，三处同走资料页再进编辑
-    assert 'onclick="openEdit(\'${e.id}\')">员工详情</button>' in INDEX
-    assert ('$("#phDetailBtn").onclick=()=>{if(e)openEdit(e.id);'
+    # 入口仍同走资料页再进编辑：桌面顶栏「员工资料」DOM 按钮 +
+    # 手机 phDetailBtn 均经 openDrawer(e)→openEdit(e.id)（B 组契约
+    # 重锁），详情区修改资料直达 openEdit
+    assert 'b.textContent="员工资料"' in INDEX
+    assert "b.onclick=()=>openDrawer(e)" in INDEX
+    assert ('$("#phDetailBtn").onclick=()=>{if(e)openDrawer(e);'
             'else toast("先创建第一位员工")}') in INDEX
+    assert "window.openDrawer=function(e){if(e)window.openEdit(e.id)}" in INDEX
     assert '<button onclick="openEdit(\'${e.id}\')">修改资料</button>' in INDEX
     # 旧抽屉编辑标记不得回潮成第二编辑入口
     assert 'data-bc="edit"' not in INDEX
