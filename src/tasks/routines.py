@@ -1809,9 +1809,54 @@ class RoutineRunner:
         return record
 
     def _advance_next_run(self, routine: Dict[str, Any], moment: float) -> None:
-        """把下一次到点推到未来。停机久了不补跑：直接跳到下一次。"""
+        """把下一次到点推到未来。停机久了不补跑：直接跳到下一次。
+
+        不均匀间隔（``*/45`` 分钟、``0 */15`` 小时、``0 0 */30`` 天）
+        按上次到点相位推进，判定唯一权威是双引擎 TS 核心
+        （Rakazo schedule，见 src/dual_engine/routines.py）；均匀/
+        日历型仍走 croniter 日历匹配。TS 核心不可用时 fail-closed：
+        不推进、不回落 croniter 算错相位，下一轮 tick 重试。
+        """
+        schedule = str(routine["schedule"] or "")
+        # 结构预筛：只有间隔步长形状才可能是不均匀间隔，其余直接
+        # 日历匹配免 spawn；是否不均匀仍由 TS 核心判定。
+        fields = schedule.split()
+        interval_shaped = len(fields) == 5 and (
+            (fields[0].startswith("*/") and fields[1:] == ["*", "*", "*", "*"])
+            or (fields[0] == "0" and fields[1].startswith("*/")
+                and fields[2:] == ["*", "*", "*"])
+            or (fields[0] == "0" and fields[1] == "0"
+                and fields[2].startswith("*/") and fields[3:] == ["*", "*"])
+        )
+        if interval_shaped:
+            from src.dual_engine.computer import SidecarUnavailableError
+            from src.dual_engine.routines import (
+                default_client,
+                routine_space_id,
+            )
+
+            anchor = routine.get("next_run_at")
+            anchor_s = float(anchor) if anchor is not None else moment
+            try:
+                next_ms = default_client().next_uneven_run_ms(
+                    routine_space_id(routine),
+                    schedule,
+                    int(round(anchor_s * 1000)),
+                    int(round(moment * 1000)),
+                    str(routine["timezone"] or "Asia/Shanghai"),
+                    routine_space_id_value=routine_space_id(routine),
+                )
+            except SidecarUnavailableError:
+                logger.warning(
+                    "routine next_run advance refused (schedule core "
+                    "unavailable, fail-closed): %s", routine["routine_id"])
+                return
+            if next_ms is not None:
+                self.store.update_routine(
+                    str(routine["routine_id"]), next_run_at=next_ms / 1000.0)
+                return
         try:
-            cron = CronSchedule(str(routine["schedule"]))
+            cron = CronSchedule(schedule)
             tz = resolve_timezone(str(routine["timezone"] or "Asia/Shanghai"))
             nxt = cron.next_after(
                 datetime.fromtimestamp(moment, tz=timezone.utc), tz

@@ -196,6 +196,7 @@ export const METHOD_SCHEMAS: Record<
   "security.tool_policy": opMethod(1),
   "computer.lease": opMethod(1),
   "approval.validate": opMethod(1),
+  "routines.schedule": opMethod(1),
   "computer.lifecycle": opMethod(0),
   "approval.face": opMethod(0),
   "system.idle_sweep": {

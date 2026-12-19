@@ -158,6 +158,24 @@
       "sbom_component_name": "rakazo/dual-engine-computer-idle-wake",
       "type": "upstream_core_port",
       "version": "1cf4ae3349e602973d8212eb30edb941a26698b3"
+    },
+    {
+      "delete_old": "src/tasks/natural_schedule.py preset cron construction (_cron helper + representable-shape constructions) deleted, delegates to TS cron_from_preset fail-closed; routines.py uneven-interval advance phase judgement moved to TS next_uneven_run (fail-closed, no croniter fallback for interval-shaped schedules). Calendar cron matching stays croniter (MIT): upstream delegates it to croner and the sidecar is zero-third-party-dependency, registered deviation not a second copy.",
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/rakazo/LICENSE.txt",
+      "name": "rakazo-routines-schedule",
+      "notice_file": "src/integrations/rakazo/NOTICE.txt",
+      "notice_note": "上游 NOTICE 的 OpenMausBot grok-import 适配声明不适用于本件（未移植该代码）；croner 日历匹配未移植（零第三方依赖契约），zoneOffset 以 Intl 接缝替代 CronDate，算法不变。",
+      "paths": [
+        "packages/core/src/routines/schedule.ts",
+        "packages/core/src/routines/routine-dispatch.ts",
+        "packages/core/src/primitives/time.ts"
+      ],
+      "ported_into": "sidecar/src/routines-schedule.ts (IPC routines.schedule; Python adapter src/dual_engine/routines.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "rakazo/dual-engine-routines-schedule",
+      "type": "upstream_core_port",
+      "version": "1cf4ae3349e602973d8212eb30edb941a26698b3"
     }
   ],
   "date": "2026-12-19",

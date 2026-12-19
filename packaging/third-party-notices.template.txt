@@ -426,3 +426,11 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，审计事件形态适配于
   src/dual_engine/gate.py（DB store 未移植，避免第二真相）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Rakazo dual-engine routines schedule — Apache License 2.0，commit
+  1cf4ae3349e602973d8212eb30edb941a26698b3，移植于
+  sidecar/src/routines-schedule.ts（上游
+  packages/core/src/routines/schedule.ts、routine-dispatch.ts 与
+  primitives/time.ts 墙钟原语）；croner 日历匹配未移植（sidecar
+  零第三方依赖，Python croniter 保留日历匹配）。许可证/NOTICE
+  文本：src/integrations/rakazo/LICENSE.txt、
+  src/integrations/rakazo/NOTICE.txt。

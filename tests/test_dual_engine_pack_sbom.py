@@ -67,7 +67,7 @@ def test_node_pin_surfaces_unified():
 def test_root_sbom_contains_dual_engine_union_no_duplicates():
     gen = _load("pack_generate_sbom", "scripts/generate_sbom.py")
     dual = gen.dual_engine_components()
-    assert len(dual) == 8  # node + sidecar + 五家移植件 + rakazo idle-wake（integration 并集）
+    assert len(dual) == 9  # node + sidecar + 五家移植件 + rakazo idle/wake + rakazo routines schedule
     data = json.loads(
         (ROOT / "docs/compliance/sbom-cyclonedx.json").read_text(
             encoding="utf-8"))
