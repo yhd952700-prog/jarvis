@@ -40,7 +40,7 @@ def test_method_set_single_source():
     assert _ts_methods() == py_methods
     dispatch_cases = set(re.findall(r'case "([a-z][a-z0-9_.]*)":', TS_SERVER))
     assert dispatch_cases == py_methods
-    assert len(py_methods) == 16  # +budget.policy (fifth A)
+    assert len(py_methods) == 17  # +account.email (sixth A)
 
 
 def test_client_call_literals_subset_of_contract():
@@ -161,3 +161,30 @@ def test_windows_ci_hash_gate_reads_manifest_not_copy():
     assert 'node --test "sidecar/src/**/*.test.ts"' in workflow
     assert "action-gh-release" not in workflow
     assert "gh release" not in workflow
+
+
+def test_contract_ci_covers_all_dual_engine_tests():
+    """The contract workflow must run every dual-engine test file.
+
+    Sixth batch C gap: the pytest list named 5 of 12
+    test_dual_engine_*.py files -- budget.policy (new in fifth A),
+    gate, security, routines, idle, computer contract and the Space
+    suites could drift without this workflow ever running them.
+    Enumerate from disk so a new test file fails here until CI
+    lists it (no silent coverage hole).
+    """
+    workflow = (ROOT / ".github/workflows/dual-engine-contract.yml").read_text(
+        encoding="utf-8")
+    on_disk = sorted(
+        path.name for path in (ROOT / "tests").glob("test_dual_engine_*.py"))
+    assert on_disk, "no dual-engine tests found"
+    for name in on_disk:
+        assert f"tests/{name}" in workflow, (
+            f"{name} not run by dual-engine-contract CI")
+    # SBOM/NOTICES surfaces the pack-sbom tests read must also
+    # trigger the workflow, or compliance drift merges untested.
+    for surface in ("docs/compliance/sbom-cyclonedx.json",
+                    "docs/compliance/THIRD-PARTY-NOTICES.txt",
+                    "packaging/third-party-notices.template.txt",
+                    "scripts/generate_sbom.py"):
+        assert surface in workflow, surface

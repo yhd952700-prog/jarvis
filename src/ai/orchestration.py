@@ -363,6 +363,33 @@ class TeamOrchestrator:
     def _member_brief_for(self, task: TaskNode, handover: Optional[Dict[str, str]] = None) -> str:
         return build_brief(self.graph.tasks, task, handover=handover)
 
+    def _pool_space_error(self) -> Optional[str]:
+        """成员池 Space 一致性（编排权威自守，不靠调用方预检）。
+
+        池内混多个 Space、或成员 Space 与编排 Space 不一致，整单
+        跨 Space 拒绝：space 省略时不得逐个采纳成员 Space 把两边
+        都跑了再汇总混流；space 自报一侧时也不得先跑同侧再拒异侧
+        （零执行）。hidden 成员不进池、不计；空 Space 成员是
+        global_legacy 未绑桶，不构成跨界。
+        """
+        spaces = {
+            str(m.get("space_id") or "").strip()
+            for m in self.members if not m.get("hidden")
+        } - {""}
+        if len(spaces) > 1:
+            return (
+                "跨 Space 派活被拒绝：成员池混了不同 Space"
+                f"（{'、'.join(sorted(spaces))}），跨 Space 派活默认禁止，"
+                "不静默改派。"
+            )
+        if self.space_id and spaces and spaces != {self.space_id}:
+            return (
+                "跨 Space 派活被拒绝：成员属 Space "
+                f"{next(iter(spaces))}，编排 Space 为 {self.space_id}。"
+                "跨 Space 派活默认禁止，不静默改派。"
+            )
+        return None
+
     def register_dispatch(self, task: TaskNode, bot_id: str) -> Any:
         """同步预登记一次派活（异步派活的受理门）。
 
@@ -370,6 +397,9 @@ class TeamOrchestrator:
         据此同步拒绝、不建任务、不标忙；登记成功后 _run_one 消费同一
         记录执行，不重复登记。成员 space 归属与 _run_one 同口径。
         """
+        pool_error = self._pool_space_error()
+        if pool_error:
+            raise DelegationRejected(pool_error)
         member = next((m for m in self.members if str(m.get("id")) == bot_id), {})
         member_space = str(member.get("space_id") or "").strip()
         record = self.delegation_registry.register(
@@ -486,19 +516,34 @@ class TeamOrchestrator:
         plan = self.plan(goal_id)
         tasks = self.graph.get_tasks_for_goal(goal_id)
         started = time.time()
+        synthesis: Optional[str] = None
+        synthesis_error: Optional[str] = None
+        pool_error = self._pool_space_error()
         with meter_scope() as meter:
-            self.graph.execute_graph(
-                goal_id,
-                self._executor,
-                max_parallel=max_parallel,
-                task_timeout_seconds=task_timeout_seconds,
-                pass_task=True,
-            )
+            if pool_error:
+                # 跨 Space 整单拒绝：成员与汇总 runner 均零调用，
+                # 子任务如实记 failed（不先跑同侧、不汇总混流）。
+                for task in tasks:
+                    if task.metadata.get("kind") == "synthesis":
+                        continue
+                    task.status = TaskStatus.FAILED
+                    task.error = pool_error
+                    task.metadata.setdefault("attempts", []).append(
+                        {"bot_id": task.metadata.get("bot_id"),
+                         "bot_name": task.metadata.get("bot_name"),
+                         "error": pool_error})
+            else:
+                self.graph.execute_graph(
+                    goal_id,
+                    self._executor,
+                    max_parallel=max_parallel,
+                    task_timeout_seconds=task_timeout_seconds,
+                    pass_task=True,
+                )
             # 汇总：Lead 在图外追加一轮（裁决 1）。成员全失败也照样汇总，
             # 如实交代；汇总本身失败则 synthesis=None 并在聚合里注明。
-            synthesis: Optional[str] = None
-            synthesis_error: Optional[str] = None
-            if self.synthesize:
+            # 跨 Space 整单拒绝时不汇总（零 runner 调用）。
+            if self.synthesize and not pool_error:
                 brief = build_synthesis_brief(
                     self.graph.goal.description if self.graph.goal else "", tasks)
                 try:

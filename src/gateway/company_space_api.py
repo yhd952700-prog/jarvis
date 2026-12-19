@@ -363,8 +363,10 @@ def validate_company_allowed_domains(company_id: str, body: AllowedDomainsValida
 
     建议性校验：非法域名逐条回报、不 422 阻断；保存与否由调用方决定。
     """
-    _visible_company(company_id, ctx)
-    return {"company_id": company_id, **validate_allowed_domains(body.domains)}
+    company = _visible_company(company_id, ctx)
+    return {"company_id": company_id,
+            **validate_allowed_domains(
+                body.domains, space_id=company.get("space_id") or "")}
 
 
 @router.post("/companies/{company_id}/member-email/check")
@@ -375,6 +377,8 @@ def check_company_member_email(company_id: str, body: MemberEmailCheck,
     typo 只给 suggestion、域名不匹配只回报 matches=False，均 200
     不阻断；端口关闭/故障时 suggestion=None、matches=None。
     """
-    _visible_company(company_id, ctx)
+    company = _visible_company(company_id, ctx)
     return {"company_id": company_id,
-            **check_member_email(body.email, body.allowed_domains)}
+            **check_member_email(
+                body.email, body.allowed_domains,
+                space_id=company.get("space_id") or "")}

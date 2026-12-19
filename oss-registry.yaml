@@ -415,9 +415,9 @@ components:
     import_name: simpleeval
     license: MIT
     category: security
-    used: "no"
+    used: "yes"
     risk: low
-    action: 保持；pycasbin 传递依赖（requirements 锁定 1.0.8），src/ 零直接 import；许可证实测自已装 dist metadata（License 字段为 MIT）。
+    action: 唯一安全数学求值权威（2026-12-19 全球扩展第七批分片 A：src/common/safe_math.py 单出口，删 CalculatorTool 与 reference_server 两处手写 AST 求值器；pyproject 直接声明 simpleeval>=1.0.0，requirements 锁定 1.0.8、SBOM/清单在册，uv.lock 直接依赖边待合并协调员锁再生）；许可证实测自已装 dist metadata（License 字段为 MIT，SPDX MIT）。
   - name: wcmatch
     import_name: wcmatch
     license: MIT
@@ -1470,9 +1470,9 @@ components:
     import_name: jsonschema
     license: MIT
     category: runtime-transitive
-    used: "no"
+    used: "yes"
     risk: low
-    action: 保持；0.4.6 随包版本 4.26.0，传递依赖。
+    action: 保持；随包版本 4.26.0。2026-12-19 全球扩展第七批分片 B 转正为双引擎 IPC 契约唯一校验权威（src/dual_engine/protocol.py Draft202012Validator，删手写 JSON Schema 子集递归校验器），pyproject 直接声明 jsonschema>=4.0.0，锁再生归合并协调员（只差直接依赖边）。
 
   - name: jsonschema-path
     import_name: jsonschema_path

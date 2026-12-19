@@ -328,3 +328,88 @@ casbin_shadow 功能面归零。合并前在本分支重生成只会与治理面
 
 阻塞项（本片）：三线未合（7.1）+ cyclonedx_py 工具链缺件（7.3）；
 两者均非本片可单方解除，已登记待主线串行合并。
+
+## 8. 第八批分片 C 复核（2026-12-19，backend-five8/verify-20261219 @64c6715d）
+
+口径不变：满分成熟度、不要补丁重叠、双引擎、Space 后加；未合只登记
+不双改。本片零代码改动，只更新本登记表。
+
+### 8.1 祖先核（实盘，merge-base --is-ancestor 对 integration 64c6715d）
+
+| 项 | 实测 |
+|---|---|
+| 本分支基线 / 现 integration | `64c6715d`（七批语义合并 CAS 快进后） |
+| corefusion3/approval-peer-20261219 `5096a395` | 非祖先 NO，未合；merge-base `351a257e`，ahead 1 / behind 150 |
+| corefusion3/merge-20261219 `682ebac8` | 非祖先 NO，未合；merge-base `e64fdb4b`，ahead 9 / behind 137 |
+| governance/merge-20261219b `d28557f5` | 非祖先 NO，未合；merge-base `e64fdb4b`，ahead 17 / behind 137 |
+| governance/merge-20261219c `125673ba`（在途已推进） | 非祖先 NO，未合；merge-base `e060a274`，ahead 43 / behind 51；顶三提交：`125673ba` orphan Hermes detection 承认、`7fa91421` ui2 legacyClaimHTML、`5995c2f6` 治理语义合并（412daa71 x integration e060a274） |
+
+结论：四线均未合，PC 剩余项 / taskiq 删除 / Casbin shadow 退役 /
+oss 登记清继续只登记、不双改；串行核销待主线合并后按 §7.4 序执行。
+gov-c 基线已推进至 e060a274（§0 基线年龄警告对 gov-c 部分解除，
+见 8.2 pc_pending），gov-b 与 approval-peer 警告继续有效。
+
+### 8.2 现 integration 计数（口径 A，与 §0/§7.2 同口径 git grep 对象库）
+
+| 词 | integration 64c6715d | §7.2（723/f432） | governance-c 125673ba | governance-b d28557f5（§7.2） |
+|---|---|---|---|---|
+| taskiq | 28 文件 / 200 行 | 28 / 200 | 15 / 25 | 16 / 27（功能面 0） |
+| casbin（全词） | 16 / 189 | 16 / 189 | 15 / 103 | — |
+| casbin_shadow | 9 / 72 | 9 / 72 | 2 / 3 | 2 / 3（功能面 0） |
+| JARVIS_CASBIN | 7 / 24 | 7 / 24 | 2 / 3 | 2 / 3 |
+| pc_pending | 3 / 9 | 3 / 9 | 3 / 9 | 0 / 0（基线早于聚合） |
+
+integration 五词计数与六批复核完全一致：五至七批合并未动
+taskiq/Casbin/PC 聚合面，无回退。gov-c 相对 gov-b：taskiq 16/27→
+15/25、casbin_shadow 与 JARVIS_CASBIN 同为 2/3（功能面 0 口径不变），
+且已含 PC 聚合（pc_pending 3/9 与 integration 同数）——gov-c 合并时
+聚合面不再是基线差风险，合并后仍须按口径 A 复数确认不回退。
+
+### 8.3 PC 回填状态更新（§5/§6 清单核销进度）
+
+- B1 已落地（backend-five6 分片 D，非待 approval-peer）：
+  `src/permission_center/service.py:866-887` 唯一回填点——调用方
+  space_id 为 None 时 `resolve_bot_space(agent_id)` 解析，显式 ""
+  （global_legacy 意图）不改写，无绑定保持旧标记（resource 绑单 ""、
+  通用单 None），不伪造归属；resource 绑单显式 space 不受影响。
+- B4 已落地：审计 `approval_request_created` 已补记 `space_id`
+  （service.py 建单审计段，row.get("space_id")）。
+- B3/B5/B6 口径不变：gateway create / runtime_gate 不新增 space 字段，
+  靠 B1 单点覆盖；存量 NULL 行不删不回写；消费/认领通用分支不比
+  space，vault/connect_apps 绑单路径未改。
+- B2 仍未做（唯一 PC 代码剩余项）：`evaluate(create_request=True)`
+  建单仍不透传 resource（service.py:840-847），建出通用单靠 B1
+  回填 space；「透传 resource」或「明示保持通用单语义」二选一仍待
+  裁定写死，不得静默丢绑定。此面与 approval-peer 写面零重叠
+  （§6 前置事实），但按合并顺序纪律串行：approval-peer/corefusion3
+  合入后与 P1/P2 回归、N1-N6 负测同批核销，本片不双改。
+- P1/P2/N1-N6 仍待 approval-peer 合入后执行；pc_pending 3/9 为
+  合并后复数基线（不得回退为 0 或聚合丢失）。
+
+### 8.4 oss-registry / SBOM 现状（本片不重生成，登记条件不变）
+
+- integration oss-registry.yaml 残留同 §7.3：taskiq 主登记 :204、
+  pycasbin shadow 旧述 :398、taskiq-dependencies 登记 :1028。
+- gov-c oss-registry.yaml 已无 taskiq / taskiq-dependencies 登记
+  （grep 零命中），仅余 pycasbin :368——治理合并后 oss 清单只剩
+  pycasbin 旧述更新 + 生成物重生成，串行单点做（§7.3 条件①②③
+  不变：治理合入 + cyclonedx_py 可用 + 合并树单点生成 verify 双过）。
+- SBOM docs/compliance/sbom-cyclonedx.json 现 253 组件（§7.3 时
+  251，五至七批 ported/dual-engine 增补所致）；本片 sparse 仅
+  docs/*.md，未跑 generate_sbom --verify-only，不冒充已验；
+  重生成仍待治理合并后单点串行，合并前重生成即与治理面双改。
+
+### 8.5 阻塞与下一步（串行序不变）
+
+1. 主线串行合 governance-c（或含其的治理线）→ 口径 A 复数
+   taskiq/casbin_shadow 功能面归零（预期残留注释/负测，gov-c
+   15/25 与 2/3 为合并前参照）→ 同树清 pycasbin 旧述 + 重生成
+   SBOM/NOTICES/清单 verify 双过。
+2. 主线串行合 approval-peer/corefusion3 → P1/P2 回归基线 →
+   B2 二选一裁定落地 + N1-N6 负测同批 → pc_pending 复数 3/9
+   量级不回退。
+3. Space 后加最终负测在 1-2 后全量跑（分片 D 面）。
+
+阻塞项：四线未合（8.1）+ cyclonedx_py 工具链缺件（§7.3）；
+均非本片可单方解除。未动主树/固定名/staging/releases/latest，
+未正式发布，enterprise/ee/云未触。

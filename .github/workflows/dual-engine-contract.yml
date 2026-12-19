@@ -22,7 +22,14 @@ on:
       - ".github/workflows/windows-installer.yml"
       - "tests/test_dual_engine_*.py"
       - "tests/test_sidecar_convergence.py"
+      - "tests/test_installer_required_files.py"
+      - "tests/test_toolchain_pins.py"
       - "tests/computer/test_computer_sidecar_dual_engine.py"
+      - "docs/compliance/sbom-cyclonedx.json"
+      - "docs/compliance/THIRD-PARTY-NOTICES.txt"
+      - "packaging/third-party-notices.template.txt"
+      - "packaging/PAYLOAD-CONTENT.md"
+      - "scripts/generate_sbom.py"
   pull_request:
     paths:
       - "sidecar/**"
@@ -37,7 +44,14 @@ on:
       - ".github/workflows/windows-installer.yml"
       - "tests/test_dual_engine_*.py"
       - "tests/test_sidecar_convergence.py"
+      - "tests/test_installer_required_files.py"
+      - "tests/test_toolchain_pins.py"
       - "tests/computer/test_computer_sidecar_dual_engine.py"
+      - "docs/compliance/sbom-cyclonedx.json"
+      - "docs/compliance/THIRD-PARTY-NOTICES.txt"
+      - "packaging/third-party-notices.template.txt"
+      - "packaging/PAYLOAD-CONTENT.md"
+      - "scripts/generate_sbom.py"
   workflow_dispatch:
 
 permissions:
@@ -87,9 +101,19 @@ jobs:
       - name: Contract parity + sidecar + staging hash gate tests
         run: |
           python -m pytest -q -p no:cacheprovider \
+            tests/test_dual_engine_account_email.py \
+            tests/test_dual_engine_budget_policy.py \
+            tests/test_dual_engine_computer_contract.py \
+            tests/test_dual_engine_computer_idle.py \
             tests/test_dual_engine_contract_parity.py \
-            tests/test_dual_engine_sidecar.py \
-            tests/test_sidecar_convergence.py \
+            tests/test_dual_engine_gate.py \
             tests/test_dual_engine_node_bundle.py \
             tests/test_dual_engine_pack_sbom.py \
+            tests/test_dual_engine_plugins_space.py \
+            tests/test_dual_engine_recovery.py \
+            tests/test_dual_engine_routines_schedule.py \
+            tests/test_dual_engine_security.py \
+            tests/test_dual_engine_sidecar.py \
+            tests/test_dual_engine_space_final.py \
+            tests/test_sidecar_convergence.py \
             tests/computer/test_computer_sidecar_dual_engine.py

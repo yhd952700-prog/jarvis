@@ -46,6 +46,7 @@ import { dispatchComputerLease } from "./computer-lease.ts";
 import { dispatchApproval as dispatchApprovalValidate } from "./approval/dispatch.ts";
 import { dispatchRoutinesSchedule } from "./routines-schedule.ts";
 import { dispatchBudgetPolicy } from "./budget-policy.ts";
+import { dispatchAccountEmail } from "./account-email.ts";
 
 interface BootConfig {
   token: string;
@@ -284,7 +285,8 @@ async function dispatch(
     case "security.sandbox_validate":
     case "security.tool_policy":
     case "routines.schedule":
-    case "budget.policy": {
+    case "budget.policy":
+    case "account.email": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -308,6 +310,12 @@ async function dispatch(
                   method: params.op as string,
                   params: params.payload as Record<string, unknown>,
                 })
+              : method === "account.email"
+                ? dispatchAccountEmail({
+                    space_id: params.space_id as string,
+                    method: params.op as string,
+                    params: params.payload as Record<string, unknown>,
+                  })
               : dispatchSecurity({
                   space_id: params.space_id as string,
                   method: params.op as string,

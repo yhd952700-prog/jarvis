@@ -14,7 +14,15 @@
       "gateway_status": "ok" | "degraded",
       "gateway_port": int,         # 实际监听端口
       "uptime_seconds": float,     # 进程已运行秒数
+      "sidecar": {...},            # 双引擎 supervisor 真状态快照
     }
+
+双引擎 sidecar 状态与手动重启也走本模块（前端设置健康行唯一出口）：
+``sidecar`` 是 ``dual_engine.default_sidecar_status()`` 原样快照
+（未启动如实报 not_started，绝不伪造 ok）；手动重启
+``POST /v1/system/sidecar/restart`` 是急停锁定/重启预算耗尽后唯一
+恢复路（自动恢复只管崩溃 backoff，永不静默 respawn）。
+本 router 在 main.py 以人类主体门挂载。
 
 测量方法（全部是真实测量，绝不写死数）
 --------------------------------------
@@ -44,7 +52,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 
 from .health import (
     _PROCESS_START,
@@ -260,6 +268,8 @@ async def system_health(request: Request) -> Dict[str, Any]:
     """宿主健康：真实测量的 CPU / 内存 / 磁盘 + 就绪态推导的网关状态。"""
     cpu_percent, memory_percent = await _run_probe(_cpu_memory)
     disk_used_percent, disk_free_gb = _disk()
+    from ..dual_engine.computer import default_sidecar_status
+
     return {
         "cpu_percent": cpu_percent,
         "memory_percent": memory_percent,
@@ -268,4 +278,34 @@ async def system_health(request: Request) -> Dict[str, Any]:
         "gateway_status": await _readiness_overall(request),
         "gateway_port": _gateway_port(),
         "uptime_seconds": round(time.time() - _PROCESS_START, 1),
+        "sidecar": default_sidecar_status(),
     }
+
+
+@router.post("/sidecar/restart")
+async def sidecar_restart() -> Dict[str, Any]:
+    """手动重启双引擎 sidecar（急停/失败后的显式恢复路）。
+
+    清急停锁定与重启预算后真 respawn 并做健康握手；失败如实 503
+    带原因，绝不报假 ok。spawn+握手在探针线程池跑（15 秒预算），
+    不堵事件循环。"""
+    from ..dual_engine.computer import (
+        SidecarUnavailableError,
+        restart_default_sidecar,
+    )
+
+    try:
+        status = await _run_probe(restart_default_sidecar, timeout=15.0)
+    except ProbeTimeout:
+        logger.warning("sidecar manual restart timed out")
+        raise HTTPException(
+            status_code=503,
+            detail="双引擎重启超时，请稍候在设置里刷新状态确认。",
+        ) from None
+    except SidecarUnavailableError as exc:
+        logger.warning("sidecar manual restart failed: %s", exc)
+        raise HTTPException(
+            status_code=503,
+            detail=f"双引擎重启失败：{exc}",
+        ) from None
+    return {"ok": True, "sidecar": status}

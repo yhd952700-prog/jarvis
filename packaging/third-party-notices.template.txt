@@ -442,3 +442,13 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   零第三方依赖，Python croniter 保留日历匹配）。许可证/NOTICE
   文本：src/integrations/rakazo/LICENSE.txt、
   src/integrations/rakazo/NOTICE.txt。
+- Rakazo dual-engine account email — Apache License 2.0，commit
+  1cf4ae3349e602973d8212eb30edb941a26698b3，移植于
+  sidecar/src/account-email.ts（上游
+  packages/core/src/account/email-typo.ts、organization-domains.ts
+  与 signup-policy.ts MESSAGING_EMAIL_SUFFIX 常量）；成员邮箱/
+  允许域名校验聚合自 Python email_policy.py 移入本核，建议性
+  校验不阻断，Python 邮箱/域名判定已删、核心不可用如实报
+  checked=False/matches=None。许可证/NOTICE
+  文本：src/integrations/rakazo/LICENSE.txt、
+  src/integrations/rakazo/NOTICE.txt。

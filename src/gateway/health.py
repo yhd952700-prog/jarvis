@@ -1498,6 +1498,23 @@ def _readiness_payload_sync(
     if idempotency_error:
         errors.append(idempotency_error)
 
+    # 双引擎 sidecar（预算/租约/例行判定的唯一权威）：此前不在就绪面，
+    # sidecar 崩溃/急停/预算耗尽时判定 fail-closed 抛错而健康面仍报
+    # ok。分类唯一权威在 dual_engine.sidecar_health_check（告警级，
+    # 不阻断就绪、不拉网关出轮换）；只读内存态，绝不在探针里拉起
+    # sidecar。
+    try:
+        from ..dual_engine.computer import sidecar_health_check
+
+        checks["dual_engine_sidecar"] = sidecar_health_check()
+    except Exception as e:  # noqa: BLE001 - 健康面不能因读取 sidecar 态中断
+        checks["dual_engine_sidecar"] = {
+            "status": "degraded",
+            "blocks_readiness": False,
+            "display_status": "双引擎状态未知",
+            "user_message": f"无法读取双引擎状态：{e}",
+        }
+
     # 逐项补"人话"字段；status 等机器字段原样保留（诊断页/旧调用方不受影响）。
     for name, check in checks.items():
         decorate_health_check(name, check)

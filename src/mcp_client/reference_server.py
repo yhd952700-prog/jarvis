@@ -1,7 +1,7 @@
 """内置只读参考 MCP server（S3-3 首批清单 ①）。
 
 随包附带、本地 stdio、无网络、无写操作，只有三个只读小工具：
-``current_time``（当前时间）、``calculate``（纯算术，AST 白名单求值）、
+``current_time``（当前时间）、``calculate``（纯算术，simpleeval 唯一求值权威）、
 ``file_info``（只报文件元信息：是否存在/大小/修改时间，不读内容）。
 
 用途：给 MCP 全链（配置→启用→发现→登记→聊天调用）提供一个可离线验真的
@@ -15,8 +15,6 @@
 
 from __future__ import annotations
 
-import ast
-import operator
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -31,34 +29,22 @@ def current_time() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-_BIN_OPS = {
-    ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
-    ast.Div: operator.truediv, ast.FloorDiv: operator.floordiv,
-    ast.Mod: operator.mod, ast.Pow: operator.pow,
-}
-_UNARY_OPS = {ast.UAdd: operator.pos, ast.USub: operator.neg}
-
-
-def _eval(node: ast.AST) -> float:
-    if isinstance(node, ast.Expression):
-        return _eval(node.body)
-    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
-        return float(node.value)
-    if isinstance(node, ast.BinOp) and type(node.op) in _BIN_OPS:
-        return _BIN_OPS[type(node.op)](_eval(node.left), _eval(node.right))
-    if isinstance(node, ast.UnaryOp) and type(node.op) in _UNARY_OPS:
-        return _UNARY_OPS[type(node.op)](_eval(node.operand))
-    raise ValueError("只支持数字与 + - * / // % ** 运算")
-
-
 @mcp.tool(name="calculate", annotations={"readOnlyHint": True})
 def calculate(expression: str) -> str:
-    """计算一个纯算术表达式（如 ``2 * (3 + 4)``），返回数字。只读、无副作用。"""
+    """计算一个纯算术表达式（如 ``2 * (3 + 4)``），返回数字。只读、无副作用。
+
+    求值走唯一安全数学权威（simpleeval，经 src.common.safe_math）；
+    本面只许纯算术：无常数、无函数、无复数。
+    """
+    from src.common.safe_math import evaluate_math_expression
+
     try:
-        value = _eval(ast.parse(str(expression), mode="eval"))
+        value = float(
+            evaluate_math_expression(str(expression), allow_complex=False)
+        )
     except Exception as exc:  # noqa: BLE001 - 表达式问题给人话
         return f"算不了这个表达式：{exc}。只支持数字与 + - * / // % ** 运算。"
-    return str(int(value) if float(value).is_integer() else value)
+    return str(int(value) if value.is_integer() else value)
 
 
 @mcp.tool(name="file_info", annotations={"readOnlyHint": True})

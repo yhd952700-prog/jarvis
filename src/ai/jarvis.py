@@ -152,13 +152,23 @@ _TOOL_CACHE_MAX_DEFAULT = 64
 _TOOL_CACHE: "OrderedDict[str, tuple[List[Any], str, ToolRegistry]]" = OrderedDict()
 
 
-def _tool_cache_max() -> int:
-    raw = (os.environ.get("JARVIS_TOOL_CACHE_MAX") or "").strip()
+def _env_int(
+    name: str, default: int, *, minimum: int, maximum: Optional[int] = None
+) -> int:
+    """env 整数单权威解析：空/非法回默认，clamp 到 [minimum, maximum]。"""
+    raw = (os.environ.get(name) or "").strip()
     try:
-        value = int(raw) if raw else _TOOL_CACHE_MAX_DEFAULT
+        value = int(raw) if raw else default
     except ValueError:
-        value = _TOOL_CACHE_MAX_DEFAULT
-    return max(1, value)
+        value = default
+    value = max(minimum, value)
+    return min(maximum, value) if maximum is not None else value
+
+
+def _tool_cache_max() -> int:
+    return _env_int(
+        "JARVIS_TOOL_CACHE_MAX", _TOOL_CACHE_MAX_DEFAULT, minimum=1
+    )
 
 
 #: 当前正在执行工具调用的 assistant。工具表共享后，``system_status`` 不能再把
@@ -510,12 +520,12 @@ DEFAULT_TOOL_OUTPUT_LIMIT = 32000
 
 
 def _tool_output_limit() -> int:
-    raw = (os.environ.get("JARVIS_TOOL_OUTPUT_LIMIT") or "").strip()
-    try:
-        value = int(raw) if raw else DEFAULT_TOOL_OUTPUT_LIMIT
-    except ValueError:
-        value = DEFAULT_TOOL_OUTPUT_LIMIT
-    return max(1000, min(1_000_000, value))
+    return _env_int(
+        "JARVIS_TOOL_OUTPUT_LIMIT",
+        DEFAULT_TOOL_OUTPUT_LIMIT,
+        minimum=1000,
+        maximum=1_000_000,
+    )
 
 
 def _persist_tool_output(text: str, tool_name: str) -> Optional[str]:
@@ -582,18 +592,28 @@ def _empty_tool_output_hint(tool_name: str, value: Any) -> Optional[str]:
     return None
 
 
+def _tool_payload(value: Any) -> Any:
+    """工具结果 payload 单权威解析：JSON 字符串形解开，其余原样。
+
+    解析失败返回 None（与旧双写口径一致）；``coerce_tool_output``
+    的 ast 回退是旧记录 repr 兼容、语义不同，不并入此处。
+    """
+    if isinstance(value, str) and value.lstrip()[:1] in "{[":
+        try:
+            return json.loads(value)
+        except ValueError:
+            return None
+    return value
+
+
 def _clarification_question(value: Any) -> str:
     """工具结果是否在等用户澄清：是则返回要问用户的问题原文，否则空串。
 
-    与 ``_tool_feedback_text`` 同一判定（needs_clarification 或带
-    question），供轮末 waiting_for_input 真实生产者复用，不另立口径。
+    判定唯一权威（needs_clarification 或带 question），
+    ``_tool_feedback_text`` 与轮末 waiting_for_input 生产者共用，
+    不另立口径。
     """
-    payload = value
-    if isinstance(value, str) and value.lstrip()[:1] in "{[":
-        try:
-            payload = json.loads(value)
-        except ValueError:
-            payload = None
+    payload = _tool_payload(value)
     if isinstance(payload, dict):
         status = str(payload.get("status") or "")
         question = str(payload.get("question") or "").strip()
@@ -674,20 +694,15 @@ def _tool_feedback_text(tool_name: str, value: Any) -> str:
     原样复述这段 JSON（用户看到的是一堆机器字段）。这里把失败原因与下一步
     动作翻成一句可执行的中文，并明确禁止复述 JSON；成功结果仍按原结构回喂。
     """
-    payload = value
-    if isinstance(value, str) and value.lstrip()[:1] in "{[":
-        try:
-            payload = json.loads(value)
-        except ValueError:
-            payload = None
+    payload = _tool_payload(value)
+    question = _clarification_question(payload)
+    if question:
+        return (
+            f"[工具 {tool_name} 需要确认]\n{question}\n"
+            "请把上面的问题原样问用户，不要自己猜，也不要复述 JSON。"
+        )
     if isinstance(payload, dict):
         status = str(payload.get("status") or "")
-        question = str(payload.get("question") or "").strip()
-        if status == "needs_clarification" or question:
-            return (
-                f"[工具 {tool_name} 需要确认]\n{question or '缺少必要信息。'}\n"
-                "请把上面的问题原样问用户，不要自己猜，也不要复述 JSON。"
-            )
         error = payload.get("error") or payload.get("detail") or payload.get("message")
         # 只有明确失败才把 message 当错误原因：成功结果里 message 是给用户看的
         # 结论（例如「已设置提醒…」），不能误判成失败。
@@ -873,6 +888,11 @@ class JarvisAssistant:
         self.allowed_tools: Optional[set] = None
 
     # -- W1: 权威 agent 归属 + 11 状态真实事件 -------------------------- #
+    def _bot_row(self) -> Optional[Dict[str, Any]]:
+        """本轮 bot_row 单权威读取：dict 才算数，其余 None。"""
+        bot_row = getattr(self, "bot_row", None)
+        return bot_row if isinstance(bot_row, dict) else None
+
     def _avatar_agent_id(self) -> str:
         """本轮员工归属：工作台会话 bot_row.id，否则固定 jarvis。
 
@@ -880,14 +900,27 @@ class JarvisAssistant:
         （gateway/chat._assistant_for）；普通会话没有 Bot，
         执行主体就是贾维斯本人（固定 id jarvis，权威注册表口径）。
         """
-        bot_row = getattr(self, "bot_row", None)
-        if isinstance(bot_row, dict):
+        bot_row = self._bot_row()
+        if bot_row is not None:
             bot_id = str(bot_row.get("id") or "").strip()
             if bot_id:
                 return bot_id
         # E 线归属绑定：显式 agent_id（员工运行时实例）次之。
         agent_id = str(getattr(self, "agent_id", "") or "").strip()
         return agent_id or "jarvis"
+
+    def _session_space_id(self) -> Optional[str]:
+        """本轮会话 Space 单权威提取（第八批收敛四处手写）。
+
+        语义与旧各处一致：无 bot_row（账号级会话）→ None；
+        bot_row dict 无 space_id → ""；有 → 原样字符串。调用方
+        需要 "" 桶口径时自行 ``or ""``，需要 None 口径时
+        ``or None``，提取本身只此一处，Space 面不分叉。
+        """
+        bot_row = self._bot_row()
+        if bot_row is not None:
+            return str(bot_row.get("space_id") or "")
+        return None
 
     def _emit_avatar(self, event_type: str, **payload: Any) -> None:
         """真实状态事件进 13 状态引擎；失败绝不拖垮聊天/工具。"""
@@ -976,16 +1009,26 @@ class JarvisAssistant:
             else "task.failed" if status == "error" else "idle.timeout",
             turn=getattr(self, "turn", 0), status=status)
 
+    @staticmethod
+    def _permission_denied(tool_name: str, gate: Dict[str, Any]) -> Dict[str, Any]:
+        """权限中心 deny 结果单构造（vault peek 与正式 gate 共用）。"""
+        return {
+            "success": False,
+            "status": "forbidden",
+            "error": (
+                f"权限中心拦截工具 {tool_name}："
+                f"{gate.get('reason') or '权限未授予'}"
+            ),
+            "permission_gate": gate,
+        }
+
     def _authorized_mcp_tool_ids(self) -> set:
         """本轮员工+Space 当前能拿到的 MCP tool_id（新鲜读配置）。"""
         try:
             from src.mcp_client.bridge import authorized_mcp_tool_ids
 
-            bot_row = getattr(self, "bot_row", None)
-            space_id = (str(bot_row.get("space_id") or "")
-                        if isinstance(bot_row, dict) else None)
             return authorized_mcp_tool_ids(
-                self._avatar_agent_id(), space_id)
+                self._avatar_agent_id(), self._session_space_id())
         except Exception:  # noqa: BLE001 - 授权面故障 fail-closed
             return set()
 
@@ -1442,6 +1485,30 @@ class JarvisAssistant:
         technical_detail: Optional[str] = None
         round_chunks: List[str] = []
         _gen_started = time.perf_counter()
+
+        def _interrupt(*, keep_reply: bool = False,
+                       clear_error: bool = False) -> None:
+            # 中断状态单点赋值（第八批收敛六处手写）：keep_reply
+            # 保留已定稿正文，否则以本轮已产出 token 为正文；
+            # 异常路取消另清 error/technical（主动取消非失败）。
+            nonlocal status, reason, final_reply, error_text, technical_detail
+            status = "interrupted"
+            reason = "client_disconnected"
+            if not keep_reply:
+                final_reply = "".join(round_chunks)
+            if clear_error:
+                error_text = None
+                technical_detail = None
+
+        def _log_failure(exc: BaseException) -> None:
+            _log_llm_call_failure(
+                self._log,
+                exc,
+                self.provider,
+                correlation_id=correlation_id,
+                duration_ms=(time.perf_counter() - _gen_started) * 1000.0,
+            )
+
         try:
             local_reply = self._local_no_model_reply(message)
             if local_reply is not None:
@@ -1455,44 +1522,33 @@ class JarvisAssistant:
                 # 旧行为末轮把工具 JSON 当回复返回，已退役）。
                 for round_idx in range(MAX_TOOL_ROUNDS + 1):
                     if _cancelled():
-                        status = "interrupted"
-                        reason = "client_disconnected"
+                        _interrupt(keep_reply=True)
                         break
                     round_chunks = []
                     # W1: 进入真实生成轮 -> working。
                     self._emit_avatar("plan.done", turn=getattr(self, "turn", 0))
+                    # provider 调用参数单点构造（双传输共用）。
+                    call_kwargs: Dict[str, Any] = {
+                        "route_grade": self.route_grade,
+                        "static_system_prefix": self.system_prompt,
+                    }
                     if stream:
                         stream_call = getattr(
                             self.provider, "stream_with_retry", None
                         )
                         if callable(stream_call):
-                            provider_stream = (
-                                stream_call(
-                                    messages,
-                                    cancel_token=cancel_token,
-                                    route_grade=self.route_grade,
-                                    static_system_prefix=self.system_prompt,
-                                )
-                                if cancel_token is not None
-                                else stream_call(
-                                    messages,
-                                    route_grade=self.route_grade,
-                                    static_system_prefix=self.system_prompt,
-                                )
-                            )
+                            if cancel_token is not None:
+                                call_kwargs["cancel_token"] = cancel_token
+                            provider_stream = stream_call(
+                                messages, **call_kwargs)
                         else:
                             provider_stream = self.provider.chat_stream(
-                                messages,
-                                route_grade=self.route_grade,
-                                static_system_prefix=self.system_prompt,
-                            )
+                                messages, **call_kwargs)
                         for item in provider_stream:
                             if _cancelled():
                                 # 客户端已离开：不再消费 token，也不把半截
                                 # 内容当完整回答。
-                                status = "interrupted"
-                                reason = "client_disconnected"
-                                final_reply = "".join(round_chunks)
+                                _interrupt()
                                 break
                             if isinstance(item, dict):
                                 # provider 可见反馈（如"正在重试"）：透传
@@ -1504,9 +1560,7 @@ class JarvisAssistant:
                         if _cancelled():
                             # provider 可能因取消而"正常返回"（关闭上游流后
                             # 迭代结束），同样属客户端断开。
-                            status = "interrupted"
-                            reason = "client_disconnected"
-                            final_reply = "".join(round_chunks)
+                            _interrupt()
                             break
                         if status == "interrupted":
                             break
@@ -1518,15 +1572,11 @@ class JarvisAssistant:
                             round_text = chat_call(
                                 messages,
                                 on_retry=self._on_retry_notice,
-                                route_grade=self.route_grade,
-                                static_system_prefix=self.system_prompt,
+                                **call_kwargs,
                             )
                         else:
                             round_text = self.provider.chat(
-                                messages,
-                                route_grade=self.route_grade,
-                                static_system_prefix=self.system_prompt,
-                            )
+                                messages, **call_kwargs)
                         round_chunks = [round_text]
                     round_reply = "".join(round_chunks)
                     final_reply = round_reply
@@ -1539,8 +1589,7 @@ class JarvisAssistant:
                         break  # 纯文本回复，结束。
                     if _cancelled():
                         # 不再发起有副作用的新工具调用（已跑完的保持原样）。
-                        status = "interrupted"
-                        reason = "client_disconnected"
+                        _interrupt(keep_reply=True)
                         break
                     tool_name, args = tool_call
                     tool_output = self._execute_tool(tool_name, args)
@@ -1569,13 +1618,7 @@ class JarvisAssistant:
             # 内容真实但没说完：保留已产出正文，状态 truncated 不记成功。
             # 流式已 yield 的 token 即正文、提示只进 error；非流式无正文
             # 时以提示文案兜底正文。
-            _log_llm_call_failure(
-                self._log,
-                exc,
-                self.provider,
-                correlation_id=correlation_id,
-                duration_ms=(time.perf_counter() - _gen_started) * 1000.0,
-            )
+            _log_failure(exc)
             status = "truncated"
             error_text = TRUNCATED_RESPONSE_MESSAGE
             final_reply = "".join(round_chunks) if round_chunks else exc.partial_text
@@ -1586,22 +1629,12 @@ class JarvisAssistant:
         except ProviderStreamIncompleteError as exc:
             if _cancelled():
                 # 取消导致的"断流"不是上游故障：不写失败日志、不给错误文案。
-                status = "interrupted"
-                reason = "client_disconnected"
-                final_reply = "".join(round_chunks)
-                error_text = None
-                technical_detail = None
+                _interrupt(clear_error=True)
             else:
                 # 已收到的 token 是真内容，必须保留；但这一轮不能算
                 # completed：上游没有给出结束标记。
                 status = "incomplete"
-                _log_llm_call_failure(
-                    self._log,
-                    exc,
-                    self.provider,
-                    correlation_id=correlation_id,
-                    duration_ms=(time.perf_counter() - _gen_started) * 1000.0,
-                )
+                _log_failure(exc)
                 error_text = user_facing_failure(
                     exc, model=getattr(self.provider, "model", None)
                 )
@@ -1610,22 +1643,12 @@ class JarvisAssistant:
         except Exception as exc:  # 真实失败，诚实返回，不伪造
             if _cancelled():
                 # 关闭上游流通常让阻塞读取抛异常；属主动取消，不是失败。
-                status = "interrupted"
-                reason = "client_disconnected"
-                final_reply = "".join(round_chunks)
-                error_text = None
-                technical_detail = None
+                _interrupt(clear_error=True)
             else:
                 # 原始异常只进日志/诊断；用户侧只保留中性中文说明。错误
                 # 文案按失败类型分开：空回复不是网络问题，断流不是彻底
                 # 失败，超时不该让用户去查 API Key。
-                _log_llm_call_failure(
-                    self._log,
-                    exc,
-                    self.provider,
-                    correlation_id=correlation_id,
-                    duration_ms=(time.perf_counter() - _gen_started) * 1000.0,
-                )
+                _log_failure(exc)
                 failure_text = user_facing_failure(
                     exc, model=getattr(self.provider, "model", None)
                 )
@@ -1691,6 +1714,9 @@ class JarvisAssistant:
             }
         for tool in self._tool_list:
             if tool.name == tool_name:
+                # 员工归属单次判定：本次执行全程同一 agent_id，
+                # 审批/保险库/状态事件不因中途 bot_row 刷新分叉。
+                agent_id = self._avatar_agent_id()
                 allowed = getattr(self, "allowed_tools", None)
                 if (
                     allowed is not None
@@ -1762,11 +1788,15 @@ class JarvisAssistant:
                         k: v for k, v in args.items()
                         if k != VAULT_REF_KEY
                     }
-                bot_row = getattr(self, "bot_row", None)
-                session_space = (
-                    str(bot_row.get("space_id") or "")
-                    if isinstance(bot_row, dict) else None
-                )
+                session_space = self._session_space_id()
+
+                def _space_moved() -> bool:
+                    # 迁 Space 判定单点：预检与执行前复核共用，
+                    # 会话 Space 与员工当前 Space 不一致即已迁。
+                    return session_space is not None and \
+                        current_agent_space(
+                            agent_id) != session_space
+
                 if vault_refs:
                     # 两单顺序定版（vault-write-order）+ claim 收口
                     # （vault-chat-atomic）：peek 工具闸 -> 预检保险
@@ -1777,19 +1807,11 @@ class JarvisAssistant:
                     # claim 租约过期对账恢复，重复提交复用同单。
                     runtime_gate.reconcile_claims()
                     peek = check_tool(
-                        self._avatar_agent_id(), tool.name,
+                        agent_id, tool.name,
                         tool_id=tool.tool_id, args=gate_args, peek=True,
                     )
                     if peek["decision"] == "deny":
-                        return {
-                            "success": False,
-                            "status": "forbidden",
-                            "error": (
-                                f"权限中心拦截工具 {tool_name}："
-                                f"{peek.get('reason') or '权限未授予'}"
-                            ),
-                            "permission_gate": peek,
-                        }
+                        return self._permission_denied(tool_name, peek)
                     if peek.get("claim_in_progress"):
                         # 在途重复提交：复用同一工具单暂停，不建
                         # 保险库单、不刷新卡。
@@ -1807,9 +1829,7 @@ class JarvisAssistant:
                             "approval_order": ["vault", "tool"],
                             "claim_in_progress": True,
                         }
-                    if session_space is not None and \
-                            current_agent_space(
-                                self._avatar_agent_id()) != session_space:
+                    if _space_moved():
                         # 员工已迁 Space：旧会话 Space 的保险库批准
                         # 不消费、工具批准不烧、不建新单；刷新会话
                         # 后按新 Space 预检建单，工具批准仍可复用。
@@ -1824,7 +1844,7 @@ class JarvisAssistant:
                             "approval_order": ["vault", "tool"],
                         }
                     vault_pause = preflight_vault_execution(
-                        args, agent_id=self._avatar_agent_id(),
+                        args, agent_id=agent_id,
                         space_id=session_space, tool_name=tool.name)
                     if vault_pause is not None:
                         peek_request = peek.get("approval_request") or {}
@@ -1836,7 +1856,7 @@ class JarvisAssistant:
                                 peek_request.get("request_id"),
                         }
                 gate = check_tool(
-                    self._avatar_agent_id(), tool.name,
+                    agent_id, tool.name,
                     tool_id=tool.tool_id,
                     args=gate_args,
                     # vault 两单：工具批准只 claim 占位，注入失败
@@ -1844,15 +1864,7 @@ class JarvisAssistant:
                     claim=bool(vault_refs),
                 )
                 if gate["decision"] == "deny":
-                    return {
-                        "success": False,
-                        "status": "forbidden",
-                        "error": (
-                            f"权限中心拦截工具 {tool_name}："
-                            f"{gate.get('reason') or '权限未授予'}"
-                        ),
-                        "permission_gate": gate,
-                    }
+                    return self._permission_denied(tool_name, gate)
                 if gate["decision"] == "awaiting_approval":
                     request = gate.get("approval_request") or {}
                     return {
@@ -1896,7 +1908,7 @@ class JarvisAssistant:
                     injected, secret_values, vault_error, \
                         vault_claim_ids = inject_vault_refs_claimed(
                             args, vault_refs,
-                            agent_id=self._avatar_agent_id(),
+                            agent_id=agent_id,
                             space_id=session_space,
                             tool_name=tool.name,
                         )
@@ -1906,7 +1918,7 @@ class JarvisAssistant:
                         # 复用同一单，不烧单不丢单。
                         released = runtime_gate.release_claims(
                             claim_ids,
-                            agent_id=self._avatar_agent_id(),
+                            agent_id=agent_id,
                             reason="vault_inject_failed")
                         return {
                             **vault_error,
@@ -1922,19 +1934,17 @@ class JarvisAssistant:
                     # 执行前最后复核：claim 后被锁/权限被撤/迁
                     # Space 一律 release 两单，不执行不烧单。
                     recheck = check_tool(
-                        self._avatar_agent_id(), tool.name,
+                        agent_id, tool.name,
                         tool_id=tool.tool_id, args=gate_args,
                         peek=True)
-                    moved = session_space is not None and \
-                        current_agent_space(
-                            self._avatar_agent_id()) != session_space
-                    if vault_is_locked() or moved or \
-                            recheck["decision"] == "deny":
+                    moved = _space_moved()
+                    locked = vault_is_locked()
+                    if locked or moved or recheck["decision"] == "deny":
                         runtime_gate.release_claims(
                             claim_ids,
-                            agent_id=self._avatar_agent_id(),
+                            agent_id=agent_id,
                             reason="pre_execute_recheck_failed")
-                        code = ("vault_locked" if vault_is_locked()
+                        code = ("vault_locked" if locked
                                 else "vault_space_moved" if moved
                                 else "permission_revoked")
                         return {
@@ -1957,11 +1967,11 @@ class JarvisAssistant:
                     # 其余后重试复用批准。
                     _fin = runtime_gate.finalize_claims_detailed(
                         claim_ids,
-                        agent_id=self._avatar_agent_id())
+                        agent_id=agent_id)
                     if not _fin["ok"]:
                         runtime_gate.release_claims(
                             claim_ids,
-                            agent_id=self._avatar_agent_id(),
+                            agent_id=agent_id,
                             reason="claim_finalize_failed")
                         if _fin["outcome"] in (
                                 "already_finalized",
@@ -1995,7 +2005,7 @@ class JarvisAssistant:
                                 tool_claim.get("request_id"),
                             "tool_approval_released": True,
                         }
-                notify_tool_started(self._avatar_agent_id(), tool.name)
+                notify_tool_started(agent_id, tool.name)
                 try:
                     # 在途登记：同步工具调用不可取消，急停在此期间
                     # 触发时状态面显示「停止请求中」直到本调用返回。
@@ -2015,9 +2025,9 @@ class JarvisAssistant:
                     if claim_ids:
                         runtime_gate.complete_claims(
                             claim_ids,
-                            agent_id=self._avatar_agent_id())
+                            agent_id=agent_id)
                     notify_tool_finished(
-                        self._avatar_agent_id(), tool.name, success=False)
+                        agent_id, tool.name, success=False)
                     if secret_values and any(
                             v and v in str(exc) for v in secret_values):
                         # 异常文本含注入明文：脱敏后以中性异常抛出，
@@ -2029,9 +2039,9 @@ class JarvisAssistant:
                     _TURN_CONTEXT.reset(token)
                 if claim_ids:
                     runtime_gate.complete_claims(
-                        claim_ids, agent_id=self._avatar_agent_id())
+                        claim_ids, agent_id=agent_id)
                 notify_tool_finished(
-                    self._avatar_agent_id(), tool.name,
+                    agent_id, tool.name,
                     success=bool(result.success))
                 if result.success:
                     # 工具若回显注入明文，返回前脱敏（注册表已脱
@@ -2164,11 +2174,7 @@ class JarvisAssistant:
                         exc,
                     )
                 try:
-                    _bot_row = getattr(self, "bot_row", None)
-                    _turn_space = (
-                        str(_bot_row.get("space_id") or "")
-                        if isinstance(_bot_row, dict) else ""
-                    )
+                    _turn_space = self._session_space_id() or ""
                     self.memory.store(
                         f"turn:{self.principal}:{self.turn}",
                         {"user": message, "assistant": reply},
@@ -2319,11 +2325,7 @@ class JarvisAssistant:
             owner = str(self.audit_principal or "")
             if owner.startswith("user-"):
                 owner = owner[len("user-"):]
-            _bot_row = getattr(self, "bot_row", None)
-            _recall_space = (
-                str(_bot_row.get("space_id") or "")
-                if isinstance(_bot_row, dict) else None
-            )
+            _recall_space = self._session_space_id()
             recalled = (
                 recall_entries_for_owners(
                     [owner], message, limit=5,

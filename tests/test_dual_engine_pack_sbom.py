@@ -25,6 +25,9 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 PIN = "24.24.0"
+_OFFICIAL_LICENSE_HEAD = (
+    "Node.js is licensed for use as follows:\n\n\"\"\"\n"
+    "Copyright Node.js contributors. All rights reserved.\n")
 
 
 def _load(name: str, rel: str):
@@ -67,7 +70,7 @@ def test_node_pin_surfaces_unified():
 def test_root_sbom_contains_dual_engine_union_no_duplicates():
     gen = _load("pack_generate_sbom", "scripts/generate_sbom.py")
     dual = gen.dual_engine_components()
-    assert len(dual) == 10  # node + sidecar + 五家移植件 + rakazo idle/wake + rakazo routines schedule + paperclip budget policy
+    assert len(dual) == 11  # node + sidecar + 五家移植件 + rakazo idle/wake + rakazo routines schedule + paperclip budget policy + rakazo account email
     data = json.loads(
         (ROOT / "docs/compliance/sbom-cyclonedx.json").read_text(
             encoding="utf-8"))
@@ -130,6 +133,18 @@ def test_copy_sidecar_stages_sources_and_registration(tmp_path):
     assert (app / "sidecar/package.json").is_file()
     assert (app / "sidecar/NOTICE.md").is_file()
     assert not list((app / "sidecar").rglob("*.test.ts")), "测试文件不入包"
+    # Payload 完整性：暂存集恰为源非测试全集（全部 sidecar TS，
+    # 含 budget-policy.ts），新核心漏入包即红（第六批 C）。
+    def relset(root):
+        return {
+            path.relative_to(root).as_posix()
+            for path in root.rglob("*")
+            if path.is_file() and not path.name.endswith(".test.ts")
+        }
+
+    assert relset(app / "sidecar") == relset(ROOT / "sidecar")
+    assert "src/budget-policy.ts" in relset(app / "sidecar")
+    assert info["sidecar_files"] == len(relset(app / "sidecar"))
     assert (app / "packaging/dual-engine-manifest.json").is_file()
     registration = json.loads(
         (app / "compliance/DUAL-ENGINE-SBOM.json").read_text(
@@ -153,7 +168,7 @@ def test_copy_sidecar_windows_runtime_fail_closed(tmp_path):
     # v24.24.0）：正式包唯一认版门是官方 node.exe SHA256，一律拒绝。
     staging = tmp_path / "node-runtime"
     staging.mkdir()
-    (staging / "LICENSE").write_text("MIT\n" * 200, encoding="utf-8")
+    (staging / "LICENSE").write_text(_OFFICIAL_LICENSE_HEAD, encoding="utf-8")
     if sys.platform == "win32":
         pytest.skip("Windows 上需真 node.exe 暂存，另行真机验证")
     (staging / "node").write_text(

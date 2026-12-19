@@ -958,10 +958,15 @@ def copy_sidecar(
 
     Node 运行时本体不入库：构建时由 ``JARVIS_NODE_RUNTIME_DIR`` 或
     ``packaging/node-runtime/`` 提供官方发行目录（node.exe + LICENSE）。
-    Windows payload（``require_node_runtime=True``）缺失即中止；且暂存
-    可执行文件能在本机运行时，``--version`` 必须恰为钉版。Linux 探测树
-    传 ``require_node_runtime=False``：只复制 sidecar 源码，Node 运行时
-    如实记为 Windows-only 跳过，不伪造。
+    Windows payload（``require_node_runtime=True``）缺失即中止；认版
+    唯一门是 manifest ``official_sha256`` 对暂存 ``node.exe`` 的哈希
+    （非 exe 的 ``node`` 靠 ``--version`` 字符串可冒充，一律拒绝），
+    LICENSE 须为官方文本形态。Linux 探测树传
+    ``require_node_runtime=False``：复制 sidecar 源码；暂存运行时只
+    认哈希验证过的 ``node.exe``，非 exe 暂存一律跳过不复制进
+    ``runtime-node/``（探测树不冒充 Windows 运行时面），如实登记。
+    复制后逐文件核对 payload sidecar 集 == 源非测试集，缺一即中止
+    （新 TS 核心漏入包无静默通道）。
     """
     from src.dual_engine.manifest import (  # noqa: PLC0415
         assert_valid_manifest,
@@ -1004,6 +1009,33 @@ def copy_sidecar(
         SIDECAR_DIR, app_dir / "sidecar",
         extra_ignore=("*.test.ts", "node_modules"),
     )
+    # Payload 完整性门：payload sidecar 集必须恰为源非测试集
+    # （*.test.ts / node_modules 除外）。新 TS 核心（如
+    # budget-policy.ts）漏入包、或测试文件误入包，都在此中止，
+    # 不靠 CI 清单逐个点名（点名必漏新文件）。
+    def _sidecar_relset(root: Path) -> set:
+        return {
+            path.relative_to(root).as_posix()
+            for path in root.rglob("*")
+            if path.is_file()
+            and not path.name.endswith(".test.ts")
+            and "node_modules" not in path.relative_to(root).parts
+        }
+
+    expected_files = _sidecar_relset(SIDECAR_DIR)
+    staged_files = _sidecar_relset(app_dir / "sidecar")
+    if staged_files != expected_files:
+        raise SystemExit(
+            "sidecar payload 与源非测试集不一致，拒绝出包："
+            f"缺失 {sorted(expected_files - staged_files)}，"
+            f"多余 {sorted(staged_files - expected_files)}。")
+    leaked_tests = [
+        path.relative_to(app_dir / "sidecar").as_posix()
+        for path in (app_dir / "sidecar").rglob("*.test.ts")
+    ]
+    if leaked_tests:
+        raise SystemExit(
+            f"sidecar 测试文件误入 payload {sorted(leaked_tests)}，拒绝出包。")
     for source, rel in (
         (DUAL_ENGINE_MANIFEST, "packaging/dual-engine-manifest.json"),
         (DUAL_ENGINE_SBOM_REGISTRATION, "compliance/DUAL-ENGINE-SBOM.json"),
@@ -1048,6 +1080,13 @@ def copy_sidecar(
             f"暂存运行时是 {executable.name} 而非官方 win-x64 node.exe："
             "正式包只认 manifest official_sha256 哈希门，"
             "拒绝以 --version 字符串冒充钉版出包。")
+    if executable.name != "node.exe":
+        # 探测树（require=False）同样不复制非 exe 暂存：脚本靠
+        # --version 字符串自证钉版即可进 runtime-node/，探测树
+        # 会冒充 Windows 运行时面。只认哈希验证过的 node.exe；
+        # 非 exe 如实登记跳过，sidecar 源码已复制。
+        info["node_runtime"] = "skipped-non-exe-staging"
+        return info
     # 官方 SHA256 先行（fail-closed）：暂存 node.exe 必须与清单
     # node.official_sha256 登记的官方 win-x64/node.exe 哈希一致，
     # 跨平台暂存（Linux 上备 win exe）同样可验，不再有"未校验"档。
@@ -1079,6 +1118,17 @@ def copy_sidecar(
         info["node_runtime"] = "bundled-version-verified"
     else:
         info["node_runtime"] = "bundled-sha256-verified"
+    # LICENSE 内容门：随包 runtime-node/LICENSE 声称为官方全文，
+    # 任意文件不得冒充。官方发行 LICENSE 以 Node.js 许可头开篇
+    # 并含 contributors 版权行（win/linux 发行同文）；形态不符
+    # 即中止，不出带假许可证的包。
+    license_head = license_file.read_bytes()[:4096].decode(
+        "utf-8", errors="replace")
+    if ("Node.js is licensed for use as follows:" not in license_head
+            or "Copyright Node.js contributors" not in license_head):
+        raise SystemExit(
+            f"暂存 LICENSE {license_file} 不是官方 Node.js LICENSE "
+            "形态（缺许可头/contributors 版权行），拒绝出包。")
     runtime_dir = app_dir / "runtime-node"
     runtime_dir.mkdir(parents=True, exist_ok=True)
     shutil.copy2(executable, runtime_dir / executable.name)

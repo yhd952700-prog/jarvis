@@ -77,14 +77,19 @@ def test_service_flags_off_fail_open(monkeypatch):
 
 
 def test_service_broken_port_fail_open(monkeypatch):
+    # Sixth batch: judgement lives in the TS account-email core; a
+    # broken/unavailable core reports honest unknown, never a
+    # fabricated suggestion or match.
     def boom(*a, **k):
-        raise RuntimeError("port exploded")
+        raise RuntimeError("core exploded")
 
-    monkeypatch.setattr(email_policy, "suggest_email_correction", boom)
-    monkeypatch.setattr(email_policy, "normalize_allowed_domain", boom)
+    monkeypatch.setattr(email_policy, "_core_client", boom)
     out = check_member_email("ada@gmial.com", ["example.com"])
     assert out["suggestion"] is None
+    assert out["email_typo_checked"] is False
+    assert out["organization_domains_checked"] is False
     assert out["matches_allowed_domains"] is None
+    assert validate_allowed_domains(["example.com"])["checked"] is False
 
 
 # --- real HTTP endpoints (full app) ---------------------------------------

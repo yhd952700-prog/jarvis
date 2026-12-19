@@ -40,6 +40,9 @@ PIN = "24.24.0"
 OFFICIAL_NODE_EXE_SHA256 = (
     "48d1892809ac34d21aed7b21b3fbf6d6a4273b34a6637215e02f2d8fcefcb38e"
 )
+_OFFICIAL_LICENSE_HEAD = (
+    "Node.js is licensed for use as follows:\n\n\"\"\"\n"
+    "Copyright Node.js contributors. All rights reserved.\n")
 
 
 def _manifest() -> dict:
@@ -191,7 +194,7 @@ def test_stage_payload_rejects_unofficial_node_exe(tmp_path):
     app.mkdir()
     staging = tmp_path / "node-runtime"
     staging.mkdir()
-    (staging / "LICENSE").write_text("MIT\n" * 200, encoding="utf-8")
+    (staging / "LICENSE").write_text(_OFFICIAL_LICENSE_HEAD, encoding="utf-8")
     (staging / "node.exe").write_bytes(b"not the official node.exe")
     with pytest.raises(SystemExit, match="SHA256"):
         stage.copy_sidecar(
@@ -206,7 +209,7 @@ def test_stage_payload_accepts_registered_hash(tmp_path, monkeypatch):
     app.mkdir()
     staging = tmp_path / "node-runtime"
     staging.mkdir()
-    (staging / "LICENSE").write_text("MIT\n" * 200, encoding="utf-8")
+    (staging / "LICENSE").write_text(_OFFICIAL_LICENSE_HEAD, encoding="utf-8")
     payload = b"stand-in bytes whose hash we register for this test"
     (staging / "node.exe").write_bytes(payload)
     manifest = _manifest()
@@ -240,6 +243,55 @@ def test_windows_ci_stages_pinned_node_with_official_hash_gate():
                   "sidecar\\src\\server.ts",
                   "sidecar\\src\\routines-schedule.ts",
                   "sidecar\\src\\budget-policy.ts",
+                  "sidecar\\src\\account-email.ts",
                   "compliance\\DUAL-ENGINE-SBOM.json",
                   "packaging\\dual-engine-manifest.json"):
         assert entry in workflow, entry
+
+
+def test_stage_payload_rejects_fake_license(tmp_path, monkeypatch):
+    """A hash-registered node.exe with a non-official LICENSE must
+    not enter the payload claiming the official license text."""
+    stage = _load("pack_stage_payload_nodebundle3",
+                  "packaging/stage_payload.py")
+    app = tmp_path / "app"
+    app.mkdir()
+    staging = tmp_path / "node-runtime"
+    staging.mkdir()
+    (staging / "LICENSE").write_text("MIT\n" * 200, encoding="utf-8")
+    payload = b"stand-in bytes whose hash we register for this test"
+    (staging / "node.exe").write_bytes(payload)
+    manifest = _manifest()
+    manifest["node"]["official_sha256"]["win-x64/node.exe"] = (
+        hashlib.sha256(payload).hexdigest())
+    manifest_path = tmp_path / "dual-engine-manifest.json"
+    manifest_path.write_text(
+        json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+    monkeypatch.setattr(stage, "DUAL_ENGINE_MANIFEST", manifest_path)
+    with pytest.raises(SystemExit, match="LICENSE"):
+        stage.copy_sidecar(
+            app, require_node_runtime=True, node_runtime_dir=staging)
+    assert not (app / "runtime-node/LICENSE").exists()
+
+
+def test_probe_tree_never_copies_non_exe_staging(tmp_path):
+    """Linux probe (require=False): a staged non-exe `node` script
+    self-certifying v24.24.0 via --version must not be copied into
+    runtime-node/ -- the probe tree must not impersonate the
+    Windows runtime surface. Sidecar sources still stage."""
+    if sys.platform == "win32":
+        pytest.skip("probe-tree staging is the Linux path")
+    stage = _load("pack_stage_payload_nodebundle4",
+                  "packaging/stage_payload.py")
+    app = tmp_path / "app"
+    app.mkdir()
+    staging = tmp_path / "node-runtime"
+    staging.mkdir()
+    (staging / "LICENSE").write_text(
+        _OFFICIAL_LICENSE_HEAD, encoding="utf-8")
+    _fake_node(staging / "node", PIN)
+    info = stage.copy_sidecar(
+        app, require_node_runtime=False, node_runtime_dir=staging)
+    assert info["node_runtime"] == "skipped-non-exe-staging"
+    assert not (app / "runtime-node").exists()
+    assert (app / "sidecar/src/budget-policy.ts").is_file()
