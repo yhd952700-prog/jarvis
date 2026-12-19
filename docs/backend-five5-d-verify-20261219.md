@@ -1,0 +1,252 @@
+# 后端五家融合第五批分片 A：D 核销实盘登记（2026-12-19）
+
+口径：满分成熟度、不要补丁重叠、双引擎、Space 后加。本表只登记、不双改：
+taskiq / Casbin shadow / PC 聚合代码面在治理线与核心线在途，本片零代码改动，
+只给合并后核销动作与验收命令。禁补丁双写 Mock、固定名/staging/releases/latest、
+正式发布、enterprise/、云 terminal 均未触碰。
+
+## 0. 基线与方法（实盘）
+
+| 项 | 实测 |
+|---|---|
+| integration 基线 | `08433574e24675bf97d81931481a9348d2dc82bf`（本分支 `backend-five5/d-verify-20261219` 起点） |
+| approval-peer | `corefusion3/approval-peer-20261219` = `5096a395`，`merge-base --is-ancestor 5096a395 08433574` = NO（未合并） |
+| governance 合并线 | `governance/merge-20261219b` = `d28557f5`，同法 = NO（未合并） |
+| corefusion3 合并线 | `682ebac8`，同法 = NO（未合并；含 approval-peer） |
+| 主树 | `~/workspace/recovery/YHD-fwire-merge` 他线脏态 2095 项，未碰；本片隔离 sparse worktree（no-cone `/docs/*.md`，落盘 2.4M，docs 全树 36.3M 大图避配额） |
+| 计数口径 A（代码/依赖面） | `git grep -I -n -i <词> <commit> -- src tests scripts config configs packaging compliance pyproject.toml oss-registry.yaml requirements.txt requirements-dev.txt uv.lock .env.example Dockerfile Makefile alembic migrations sidecar/src console-src/src`，文件数/命中行数 |
+| 计数口径 B（生成物/文档面） | 单列：`docs/compliance/`、`docs/taskiq-retire-step1.md`，不混入口径 A |
+| 合并重叠面 | governance 自 merge-base `e64fdb4b` 改 94 文件，与 integration 同期改动重叠仅 4 文件（`src/gateway/a2b.py`、`tests/test_ui2_roster_dual_render.py`、`ui2-clean/index.html`、`ui2-workbench/index.html`），与 taskiq/Casbin/PC 面无关；approval-peer 自 merge-base `351a257e` 改 8 文件，与 integration 重叠 0 文件 |
+| 基线年龄警告 | governance 与 approval-peer 基线均早于 PC 聚合落地（两分支 `pc_pending` 均为 0，见 §5），分支计数不是合并后预测值；合并后必须按本表复数，PC 聚合不得回退 |
+
+## 1. 总表
+
+| # | 项 | integration `08433574` 现计数 | 未合分支计数 | 合并后核销动作 | 验收（见各节命令） |
+|---|---|---|---|---|---|
+| 1 | taskiq 引用/依赖/注册 | 28 文件 / 200 行（口径 A） | governance `d28557f5`：16 文件 / 27 行，功能面 0；approval-peer：28/200（未动此面） | 治理合并后复数；清 oss-registry `taskiq-dependencies` 登记、重生成清单/SBOM/NOTICES（§4）；注释/负测行明示保留 | §2 命令组，功能面归零 |
+| 2 | Casbin shadow 层 | `casbin_shadow` 9 文件 / 72 行；shadow 本体 292 行；`JARVIS_CASBIN*` 7 文件 / 24 行 | governance：`casbin_shadow` 2 文件 / 3 行，功能面 0；新判定面 `casbin_decision.py` 138 行 | 治理合并后复数；更新 oss-registry pycasbin 条目旧述（§4）；pycasbin 引擎保留不删 | §3 命令组，shadow 功能面归零 |
+| 3 | oss-registry 残留 | taskiq 主登记 + taskiq-dependencies 登记 + pycasbin shadow 旧述 | governance：taskiq 主登记已删，余 taskiq-dependencies 登记、pycasbin shadow 旧述、生成物未重生成 | 串行清登记 + 重生成四件生成物 + verify 门 | §4 命令组 |
+| 4 | PC 聚合与通用单 Space 回填 | 聚合已落地（`pc_pending` 2 文件 / 8 行）；通用单 `space_id=NULL`，回填未做 | 两未合分支均无聚合（基线早）、未做回填 | approval-peer 合并后按 §6 清单串行回填；聚合判定不改 | §5/§6 命令与负测清单 |
+| 5 | approval_requests 聚合泄漏面 | 6 面已核：聚合 fail-closed、无跨 Space 泄漏；通用单对非 root 不可见（功能缺口非泄漏） | 同上（分支无聚合面） | 回填后非 root 可见面自动扩至通用单，须跑跨 Space 负测 | §5 表 + §6 负测 |
+
+## 2. ① taskiq 引用 / 依赖 / 注册面
+
+### integration 现计数（28 文件 / 200 行，口径 A）
+
+| 面 | 文件 / 行 | 明细 |
+|---|---|---|
+| src 功能面 | 13 文件 / 102 行 | `src/tasks/broker.py` 8、`handlers.py` 14、`registry.py` 12、`sqlite_broker.py` 8、`system_jobs.py` 23、`__init__.py` 4、`journal.py` 1、`local_handlers.py` 5、`local_scheduler.py` 4；`src/workers/runner.py` 3、`scheduler.py` 18、`__init__.py` 1；`src/workflow/audit_reconciliation.py` 1（注释） |
+| 注册本体文件行数 | 4 文件 / 604 行 | `broker.py` 110 + `registry.py` 87 + `sqlite_broker.py` 257 + `handlers.py` 150 |
+| 依赖/登记面 | 10 文件 / 53 行 | `pyproject.toml` 5（`taskiq>=0.11.0` + `taskiq-redis` extra）、`requirements.txt` 7（`taskiq==0.13.0`、`taskiq-dependencies==1.5.7` 及传递注释）、`uv.lock` 17、`config/supervisor.conf` 5、`packaging/stage_payload.py` 3、`scripts/release/freeze_checks.py` 2、`scripts/verify_oss_licenses.py` 1、`oss-registry.yaml` 9、`compliance/LICENSE-INVENTORY.{json,md}` 4 |
+| 测试面 | 5 文件 / 45 行 | `tests/tasks/test_taskiq_queue.py` 13（本体 222 行）、`test_system_jobs_migration.py` 27、`test_heartbeat_converge.py` 1、`tests/workers/test_worker_entrypoints.py` 3、`tests/ai/test_bot_patrol_s3_4.py` 1 |
+| 开关面 | `JARVIS_TASKIQ*` 9 文件 / 32 行；`JARVIS_TASK_BROKER` 10 文件 / 22 行 | `JARVIS_TASKIQ_LEGACY=1` 回退投递（`system_jobs.taskiq_legacy_enabled`）、`JARVIS_TASK_BROKER=sqlite/redis/memory`（`broker.py:49`） |
+| 口径 B | `docs/taskiq-retire-step1.md` 66 行；`docs/compliance/THIRD-PARTY-NOTICES.txt` 2 行；`docs/compliance/sbom-cyclonedx.json` 8 行 | 退役说明 + 生成物 |
+
+现状定性：退役第一步已落地（默认 LocalScheduler 单权威、taskiq 只剩 legacy 回退
+投递与存量排空），第二步删除未入 integration。唯一调度权威已是 LocalScheduler，
+taskiq 是保留的回退面，不是双写。
+
+### 未合分支计数（governance `d28557f5`，16 文件 / 27 行）
+
+| 面 | 文件 / 行 | 明细 |
+|---|---|---|
+| 功能面 | 0 | `broker/registry/sqlite_broker/handlers.py` 四文件已删；`pyproject/requirements/uv.lock/supervisor.conf/stage_payload/freeze_checks` taskiq 行清零；`docs/taskiq-retire-step1.md` 已删；`test_taskiq_queue.py` 已删 |
+| src 注释面 | 7 文件 / 8 行 | `src/tasks/__init__/local_handlers/local_scheduler/system_jobs(2)/src/workers/__init__/runner/scheduler` 各 1-2 行「taskiq 已删」注释 |
+| 测试注释/负测面 | 5 文件 / 11 行 | `test_system_jobs.py` 7（含旧 env 无作用负断言）、其余 4 文件各 1 行注释 |
+| 登记/清单面 | 4 文件 / 8 行 | `oss-registry.yaml` 3（taskiq-dependencies 登记）、`compliance/LICENSE-INVENTORY.{json,md}` 4、`scripts/verify_oss_licenses.py` 1（注释例） |
+| 口径 B | NOTICES 2 行、SBOM 8 行未重生成 | 与 integration 同数，属生成物残留（§4） |
+
+approval-peer `5096a395` 此面与 integration 同数（28/200），未动。
+
+### 合并后核销动作
+
+1. 治理合并入 integration 后按口径 A 复数：功能面（src import/注册/依赖/开关）
+   必须为 0；预期残留只剩注释/负测 19 行 + 登记/清单面（§4 清后归零）。
+2. 注释/负测行保留并明示，不为凑零删负断言（旧 env 无作用、模块无 taskiq
+   import 两条负测是退役守卫）。
+3. `JARVIS_TASKIQ_LEGACY` / `JARVIS_TASK_BROKER` 生产代码面归零后，部署
+   env 清单（如有）同步删两键；测试负断言保留。
+
+### 验收命令（合并后在 integration 上跑）
+
+```bash
+git grep -I -n -i taskiq HEAD -- src pyproject.toml requirements.txt uv.lock config packaging scripts/release
+# 期望：src 只剩「已删」注释行；依赖/登记文件 0 行
+git ls-tree -r --name-only HEAD src/tasks tests/tasks | grep -E 'broker|registry|sqlite_broker|handlers|taskiq'
+# 期望：只剩 local_handlers.py（LocalScheduler 面），无 broker/registry/sqlite_broker/handlers/test_taskiq_queue
+python -m pytest tests/tasks/test_system_jobs.py tests/workers/test_worker_entrypoints.py tests/workers/test_process_supervisor.py -q
+```
+
+## 3. ② Casbin shadow 层
+
+### integration 现计数
+
+| 面 | 计数 |
+|---|---|
+| `casbin_shadow`（口径 A） | 9 文件 / 72 行：src 4 文件 / 10 行（`company_space/__init__.py` 4 再导出、`casbin_shadow.py` 4、`common/principal_names.py` 1 注释、`company_space/store.py` 1）、`pyproject.toml` 2（注释）、`oss-registry.yaml` 2、测试 3 文件 / 58 行 |
+| shadow 本体 | `src/company_space/casbin_shadow.py` 292 行；`casbin_decision.py` 不存在 |
+| 测试本体 | `test_casbin_shadow.py` 163 行、`test_casbin_enforce.py` 339 行、`test_p1_casbin_member_policy.py`（同在） |
+| 开关面 | `JARVIS_CASBIN*` 7 文件 / 24 行：`JARVIS_CASBIN_ENFORCE=0` 回滚旧直判+影子双跑、`JARVIS_CASBIN_SHADOW=0` 只关对比记录 |
+| 判定现状 | Casbin 正式判定 + legacy 直判双判对比，divergences/stats 生产消费者 0（仅再导出+测试）；浸泡证据 360 格 mismatch=0、4001 次对比 mismatch=0（治理分支判定面 docstring 引 JOURNAL-formal-casbin） |
+| casbin 全词 | 16 文件 / 189 行（含 pycasbin 引擎依赖 `pycasbin==2.8.0`，保留面） |
+
+### 未合分支计数（governance `d28557f5`）
+
+| 面 | 计数 |
+|---|---|
+| `casbin_shadow` | 2 文件 / 3 行：`oss-registry.yaml` 2（pycasbin 条目旧述，§4）、`tests/company_space/test_casbin_decision.py` 1（负测 env） |
+| 功能面 | 0：`casbin_shadow.py` 已删、env 回滚已删、`__init__` 再导出已改 |
+| 新判定面 | `src/company_space/casbin_decision.py` 138 行：Casbin 与 membership 双判取交集、policy 由 `space_memberships` 派生不双写、缺包/异常 fail-closed 抛 `CasbinDecisionError`、无运行时开关 |
+| 测试 | `test_casbin_decision.py` 261 行（由 `test_casbin_enforce.py` 改名演进，R066）；`test_casbin_shadow.py` 已删 |
+| `JARVIS_CASBIN*` | 2 文件 / 3 行（oss 旧述 1 + 负测 2） |
+| casbin 全词 | 14 文件 / 101 行（引擎保留） |
+
+approval-peer 此面与 integration 同数，未动。
+
+### 合并后核销动作
+
+1. 复数 `casbin_shadow` 功能面归零（预期只剩 oss 旧述清后 0 + 负测 1 行）。
+2. 判定权威唯一：`casbin_decision` + membership 交集；不得恢复 env 回滚开关
+   （回滚靠代码版本）。
+3. pycasbin 依赖与 policy 派生保留，不删引擎。
+
+### 验收命令
+
+```bash
+git grep -I -n casbin_shadow HEAD -- src pyproject.toml
+# 期望：0 行
+git ls-tree -r --name-only HEAD src/company_space tests/company_space | grep casbin
+# 期望：casbin_decision.py + test_casbin_decision.py + test_p1_casbin_member_policy.py，无 shadow/enforce
+python -m pytest tests/company_space/test_casbin_decision.py tests/company_space/test_p1_casbin_member_policy.py -q
+```
+
+## 4. ③ oss-registry 残留
+
+| 登记 | integration | governance `d28557f5` | 合并后动作 |
+|---|---|---|---|
+| `taskiq` 主登记 | `oss-registry.yaml:204` 起，`used: yes`，9 行命中内含主登记 6 行 | 已删 | 合并即清，复数确认 |
+| `taskiq-dependencies` 登记 | `:1028` 起 7 行块，`used: no`，3 行命中 | 仍在（`:1009` 起） | 串行删整块（依赖已删，登记无对象） |
+| `pycasbin` 登记 | `:398` 起，acknowledged 写影子双跑+`JARVIS_CASBIN_SHADOW`，action 写 `casbin_shadow.py` 惰性导入 | 同旧述未改（`:379` 起） | 改述为 `casbin_decision.py` 交集判定、无 env 开关；引擎/版本/许可不变 |
+| `verify_oss_licenses.py:152` | taskiq-dependencies 注释例 1 行 | 同 | 换例或删例，不留已删包名 |
+| `compliance/LICENSE-INVENTORY.{md,json}` | taskiq + taskiq-dependencies 各 1 条（4 行命中） | 未重生成，同数 | 重生成（`scripts/license_inventory.py`）后两条消失 |
+| `docs/compliance/sbom-cyclonedx.json` | taskiq 两组件 8 行命中 | 未重生成，同数 | 重生成（`scripts/generate_sbom.py`）后两组件消失 |
+| `docs/compliance/THIRD-PARTY-NOTICES.txt` | taskiq 两行（61/62 号） | 未重生成，同数 | 随 SBOM/清单重生成同步，序号重排 |
+| oss-registry 全词引用 | `oss-registry` 23 文件 / 43 行（口径 A） | 23 文件 / 42 行 | 只核上列条目，不动其余登记 |
+
+注意：生成物四件（LICENSE-INVENTORY md/json、SBOM、NOTICES）治理分支均未
+重生成，合并本身不清残留，必须串行重生成并跑 verify 门；不得手改生成物凑数。
+
+### 验收命令
+
+```bash
+git grep -I -n -i taskiq HEAD -- oss-registry.yaml compliance docs/compliance scripts/verify_oss_licenses.py
+# 期望：0 行
+git grep -I -n casbin_shadow HEAD -- oss-registry.yaml
+# 期望：0 行
+python scripts/license_inventory.py --check
+python -m pytest tests/test_oss_registry_used_field.py -q
+```
+
+## 5. ④ PC 聚合件与通用单 Space 回填状态
+
+### 聚合件现状（integration 已落地）
+
+| 件 | 实测 |
+|---|---|
+| 聚合入口 | `src/gateway/approvals_center.py`（1032 行）`build_router(pc_factory=...)`，`src/gateway/main.py:3748-3756` 传 `permission_center_api.get_service` 既有单例，不新造账/API/Worker |
+| 只读聚合 | `_pc_pending(viewer)`（`approvals_center.py:394-480`）：读 `list_approval_requests(status="pending")`，`origin="permission_center"`、`can_decide=False`、过期 pending 不聚合、读失败按空集 |
+| 决定面 | 中心决定 PC 单 409（`pc_approval_not_decidable_here`）；唯一决定面仍 `/api/v2/approval-requests/{id}/approve|reject`，`_decide_guard` root-only（`permission_center_api.py:354-365`） |
+| summary | `pc_pending` 计数与列表同源同判定（`approvals_center.py:753-764`） |
+| 计数 | `pc_pending` 2 文件 / 8 行；`permission_center` 42 文件 / 125 行；`approval_requests` 20 文件 / 70 行 |
+| 测试 | `tests/test_b06_pc_center_aggregation.py` 148 行（三批 D 落地，负测含非成员零泄漏、成员仅绑单可见、决定 409、过期不聚合） |
+| 未合分支 | governance / approval-peer `pc_pending` 均 0 文件 / 0 行，`permission_center` 36/105、`approval_requests` 18/64——基线早于聚合，非删除；合并重叠面（§0）证明聚合文件不在两分支改动内，合并后须复数 `pc_pending` 仍为 2/8 量级 |
+
+### 通用单 Space 回填状态（未做，串行待 approval-peer）
+
+| 写入口 | 现状（integration） |
+|---|---|
+| `PermissionCenterService.create_approval_request`（`src/permission_center/service.py:850-873`） | `"space_id": (space_id or "") if resource else None`——resource 绑单写 space（可为空串），通用单恒 NULL，不解析 agent 绑定 |
+| `evaluate(create_request=True)`（`service.py:839-844`） | 建单时不传 `resource`/`space_id`——evaluate 的 resource 参数在此路径丢失，建出的恒为通用单 NULL |
+| gateway create（`permission_center_api.py:400-408`，模型 `ApprovalRequestCreate:139-148`） | 模型无 `resource`/`space_id` 字段，恒通用单 NULL |
+| `runtime_gate` 建单（`src/permission_center/runtime_gate.py:604-612`） | 传 `args` 指纹、不传 resource/space，恒通用单 NULL |
+| vault 绑单（`src/gateway/vault.py:749-757`） | 传 `resource+space_id`，绑单语义完整 |
+| connect_apps 绑单（`src/integrations/connect_apps.py:906-917`） | 传 `resource+space_id=decision.space_id`，绑单语义完整 |
+| 解析器 | `resolve_bot_space(bot_id)` 已存在（`src/company_space/store.py:736-750`）：无绑定/无公司库/jarvis 本体返回 None，异常返回 None；integration 引用 13 文件 / 29 行，PC service 内引用 0 |
+| 存量行 | `approval_requests.space_id` 列已存在（`store.py:178` 建表 + `:268-272` 补列）；存量 NULL 行按 global_legacy 处置，不回写假归属 |
+
+### approval_requests 聚合泄漏面（6 面已核）
+
+| # | 面 | 判定 | 结论 |
+|---|---|---|---|
+| 1 | 中心聚合 `_pc_pending` 非 root | `space_id` 非空且 `approval_space_visible` membership 命中才可见；NULL 通用单直接跳过（`approvals_center.py:427-433`），owners 含默认账号不放行 | 无泄漏；代价是通用单对非 root 不可见（功能缺口） |
+| 2 | 中心聚合 root / 内部调用 | root 全见（PC 唯一决定权威的处置视图）；`owners=None` 内部调用全见 | 设计内，非泄漏；内部调用不得直达未鉴权路由（现有挂载经 viewer dependency） |
+| 3 | `GET /api/v2/approval-requests` 列表 | `own_bot_ids` + `space_id` 员工集合双过滤（`permission_center_api.py:383-397`）；root 无过滤全见 | 无跨账号泄漏 |
+| 4 | 决定面 | `_decide_guard` root-only，带 space 上下文再校验 agent 在该 Space | 非 root 不可决，聚合 `can_decide=False` 与之一致 |
+| 5 | `approval_space_visible` 空 space 返回 True | 函数本身对空 space 不收窄（`src/ai/approval.py:125-127`），靠调用方 gate | PC 聚合调用方已 gate NULL（面 1）；回填后通用单带 space，此面自动收紧；新调用方必须同样 gate，登记为回填负测项 |
+| 6 | 消费/认领绑定 | resource 绑单消费须 resource+space 全等；通用消费只匹配 `resource IS NULL`、不看 space（`store.py:542-547`、claim 同 `:666-671`），且 agent_id 全等 | 回填给通用单写 space 不破消费/认领（通用分支不比 space）；跨 Space 偷单须同 agent，bot 单 Space 绑定下无此面 |
+
+## 6. ⑤ approval-peer 合并后 PC 回填精确前置清单
+
+前置事实：approval-peer 8 文件（`approvals.py`、`skill_draft_chain.py`、
+`workbench.py`、`message_pages.py`、`workflow/store.py`、`openapi.yaml`、
+peer-run 审计 doc、delete/invalidate 测试）与 PC 回填写面
+（`permission_center/service.py`、`gateway/permission_center_api.py`、
+`permission_center/runtime_gate.py`）零重叠，与 integration 重叠 0 文件。
+串行等待是合并顺序纪律，不是代码依赖；合并后按下序执行，不另造账/判定。
+
+### 前置（合并时）
+
+- [ ] P1 approval-peer（或含其的 corefusion3 合并线）合入 integration，
+      复数 `pc_pending` 聚合仍在（2 文件量级）、`test_b06_pc_center_aggregation.py` 绿。
+- [ ] P2 合并后跑审批回归基线：`test_approval_delete_invalidate.py` +
+      `test_permission_center.py` + `test_b06_pc_center_aggregation.py` +
+      `test_b06_apr_space_isolation.py` 全绿，再动回填。
+
+### 回填改动（单点收敛，不双写）
+
+- [ ] B1 唯一回填点在 `create_approval_request`：通用单（无 resource）且
+      调用方未给 space 时，`space_id = resolve_bot_space(agent_id)`；
+      解析不到（无绑定/jarvis 本体/无公司库）保持 NULL，不假装归属。
+      resource 绑单既有语义不变（调用方 space 优先，含空串语义不改）。
+- [ ] B2 `evaluate(create_request=True)` 同口径：建单透传 `resource`
+      （现丢失，§5 表）或明示保持通用单语义并登记理由——二选一写死，
+      不得回填后仍静默丢 resource 绑定；透传时 space 由 B1 解析。
+- [ ] B3 gateway create 与 runtime_gate 不新增 space 字段/参数，靠 B1
+      单点解析自动覆盖；前端不作权威，不传 space。
+- [ ] B4 审计 `approval_request_created` 补记 `space_id`（现审计字段无
+      space，`service.py` 建单审计段），便于回填后核销追踪。
+- [ ] B5 存量 NULL 行不删、不回写：root 可见处置，非 root 继续不可见；
+      新单回填后非 root 聚合自动扩至通用单，中心判定代码不改。
+- [ ] B6 消费/认领不改（§5 面 6 已证通用分支不比 space）；vault /
+      connect_apps 绑单路径不改。
+
+### 负测（回填同批落地，先红后绿）
+
+- [ ] N1 通用单回填：已绑 Space 的 bot 建通用单，行 `space_id` = 绑定
+      Space；同 Space 成员中心聚合可见、can_decide=False；跨 Space
+      非成员零可见（列表 + summary 计数同口径）。
+- [ ] N2 未绑 bot / jarvis 本体建通用单，`space_id` 仍 NULL，非 root
+      不可见、root 可见。
+- [ ] N3 存量 NULL 行（回填前建）回填后仍 NULL、非 root 不可见。
+- [ ] N4 决定仍 root 门：非 root 经中心 409、经 PC 决定面被拒；root
+      决定后通用单消费/认领仍成功（space 回填不破通用消费）。
+- [ ] N5 evaluate 路径：`create_request=True` 建单 space 与 B2 裁定一致
+      （透传 resource 时绑单全等消费成立；保持通用时登记断言）。
+- [ ] N6 owners 含默认账号的非 root 对他 Space 通用单零泄漏（沿三批 D
+      聚合负测口径扩至通用单）。
+
+### 验收命令（回填批）
+
+```bash
+python -m pytest tests/test_b06_pc_center_aggregation.py tests/test_permission_center.py tests/test_b06_apr_space_isolation.py tests/gateway/test_approval_delete_invalidate.py -q
+git grep -I -n resolve_bot_space HEAD -- src/permission_center
+# 期望：service.py 唯一回填点 1 处引用，不多点解析
+```
+
+## 7. 本片交付与保留
+
+- 本片只新增本登记表 1 文件，零代码/依赖/登记改动；taskiq、Casbin、PC
+  三面计数与核销动作如上，合并后由串行合并批按表复数执行。
+- 保留串行项：治理合并后 taskiq/Casbin 复数 + oss 登记清 + 生成物重生成；
+  approval-peer 合并后 PC 通用单回填（§6 清单）；Space 后加最终负测
+  （第五批分片 D）覆盖回填后跨 Space 面。
