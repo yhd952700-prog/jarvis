@@ -431,20 +431,42 @@
 | `mobile390-23-chat-real.png` | 390x844 | 43759 | `dbf970c61f273212e3cbfff1741bcfc5` |
 | `mobile390-24-settings-bot-reminder.png` | 390x844 | 56126 | `2ebe01bfab0d73a654a8123f1038d4cf` |
 
-### 截图缺口（如实登记，补拍前不算覆盖）
+### 截图缺口核销（2026-12-19 补拍完成，shots4）
 
-- 已覆盖弹窗/菜单面：菜单（05）、创建表单含吉祥物 14 选 1（02）、建空间（07）、保险库添加条目（21）、设置五组与提醒卡（12-14/24）。
-- 缺口：审批卡弹窗（敏感动作 always-ask 卡面）、连接模型弹窗/订阅 OAuth 面、删除/归档二次确认弹窗、通知铃面板、宫格（连接应用/工具/技能）展开面板特写、Living 舞台全屏特写（08 为公司舞台页非全屏）、旧状态+干净状态双态对照组（22 仅旧状态重载一张）、真实后端连接态（本套为 file:// 原型态，聊天为诚实未连接态 04/23）。
-- 补拍命令（同尺寸同数据，沿用本套脚本口径；补拍后把新图 md5 追加登记本节）：
+原 8 缺口已全部补拍核销：审批卡弹窗（35，另加开放全部权限确认弹窗 36）、连接模型订阅 OAuth 面（27）、删除/归档二次确认弹窗（29/28）、通知铃面板（26）、宫格展开面板（25）、Living 舞台全幅+元素特写（30/31；实测无全屏按钮，特写为 .ls-stage 元素截图）、旧状态+干净状态双态对照组（33/32，md5 与基线 22/01 逐字节相同）、真实后端连接态（34，e060a274 src.gateway + JARVIS_UI2_DIR=ui2-clean，mode=live，桌面建员工手机同数据）。
 
-```bash
-cd ~/workspace/jarvis-2.0-programme/shots-frontend-five4-merged-20261219
-# 以 verify_merged.py 为模板新增弹窗面步骤（桌面 1440x900 / 手机 390x844，
-# 同一 chromium_headless_shell-1255、同一 file:// 入口、同一造数顺序），然后：
-python3 verify_merged.py   # 或补拍脚本，输出新 PNG 到新目录 shots-visual-baseline-gap-<日期>/
-python3 ~/workspace/recovery/YHD-visual-baseline/docs/visual-baseline-diff.py \
-  ~/workspace/jarvis-2.0-programme/shots-frontend-five4-merged-20261219 <新截图目录>
-```
+- 目录：`~/workspace/jarvis-2.0-programme/shots-visual-baseline-gap-20261219/`（REPORT.md 为拍摄报告；verify_gap.py 原型态 18 张 + verify_live.py 真后端 6 张；桌面 1440x900 / 手机 390x844，同造数小衡/市场部，双端零 pageerror）。
+- 审批卡为真后端 pending 审批单卡面：开放全部权限确认（36）后敏感类 communication/send_email evaluate(create_request) 建单，permApprovalCards()=1。手机 34 与 35 同哈希（打开聊天时卡已在框），如实登记。
+- diff 工具自测 PASS（同图 0 / 扰动 0.007716）。
+
+共 24 张（桌面 12 + 手机 12）：
+
+| 截图 | 尺寸 | 字节 | md5 |
+|---|---|---:|---|
+| `desktop1440-25-grid-pop.png` | 1440x900 | 156527 | `f791bedb067ae9892b75652383b57eb3` |
+| `desktop1440-26-notify-panel.png` | 1440x900 | 154606 | `0c4c2c2aa2acfe8cb4d8ca743f7caff2` |
+| `desktop1440-27-models-oauth.png` | 1440x900 | 106253 | `cede24b9ab5dc4ff40bf55a4c1caf23e` |
+| `desktop1440-28-archive-confirm.png` | 1440x900 | 106304 | `e9b6092cba60e3e18fe678a179abdcfa` |
+| `desktop1440-29-delete-confirm.png` | 1440x900 | 104951 | `acfb1d6f028c408dbeeccac6582d93c1` |
+| `desktop1440-30-living-stage-full.png` | 1440x900 | 110838 | `8d45e3d0ef1419b19a5ea3cb4e92964f` |
+| `desktop1440-31-living-stage-closeup.png` | 828x256 | 23900 | `ad3bc9d26ffe1fa9806cec8fb9a1cf90` |
+| `desktop1440-32-dualstate-clean.png` | 1440x900 | 24011 | `286faf03372b0465519eddf645c03c12` |
+| `desktop1440-33-dualstate-oldstate.png` | 1440x900 | 146967 | `59e31764df805b0f3dbaf904c753f9c3` |
+| `desktop1440-34-live-backend-chat.png` | 1440x900 | 175980 | `2c9e4de94508f108f5763a6ad884aea8` |
+| `desktop1440-35-approval-card.png` | 1440x900 | 183316 | `60b5e064064d3075cb8f3d765a36b7aa` |
+| `desktop1440-36-grant-all-confirm.png` | 1440x900 | 191411 | `76dfc58d6f0e81aad32dc96b7f8e60b5` |
+| `mobile390-25-grid-pop.png` | 390x844 | 24928 | `c83cce1875aeb6d93136d3e2fabbadd6` |
+| `mobile390-26-notify-panel.png` | 390x844 | 32883 | `7bc2dc31738404495f28ee8c46e87d1f` |
+| `mobile390-27-models-oauth.png` | 390x844 | 58614 | `85148554a20a46dd518090133dc7a8c9` |
+| `mobile390-28-archive-confirm.png` | 390x844 | 56450 | `3729b72a5ddcf89485aeab1bb734d455` |
+| `mobile390-29-delete-confirm.png` | 390x844 | 55642 | `91e9070132a60ab2fd7aec7dbc9203eb` |
+| `mobile390-30-living-stage-full.png` | 390x844 | 58632 | `49c84273c3b94db21b7ec0a71df63051` |
+| `mobile390-31-living-stage-closeup.png` | 356x284 | 20450 | `e70f9b6f4f16e33c619c6b4e41a1544e` |
+| `mobile390-32-dualstate-clean.png` | 390x844 | 15879 | `ddaadedf21299ee335abb19449a535a8` |
+| `mobile390-33-dualstate-oldstate.png` | 390x844 | 24900 | `97ac5c6f85306a6eb53c36937d510443` |
+| `mobile390-34-live-backend-chat.png` | 390x844 | 59621 | `1e5626719ef04c518962ad0a87a74266` |
+| `mobile390-35-approval-card.png` | 390x844 | 59621 | `1e5626719ef04c518962ad0a87a74266` |
+| `mobile390-36-grant-all-confirm.png` | 390x844 | 63933 | `12332b21bb999179a6f79ce9c6d381a0` |
 
 ## 7. 替换前后对照流程（修复门）
 
