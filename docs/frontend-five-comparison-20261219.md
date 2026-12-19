@@ -1,0 +1,311 @@
+# 五家前端逐模块比较表（2026-12-19）
+
+依据 Hughes《五家前端成熟源码引入、替换与清理指令》。审计：jarvis-2.0-programme/AUDIT-five-frontend-modules-20261219.md、AUDIT-jarvis-chat-roster-frontend-20261219.md。
+权威树裁定（本线）：ui2-clean 为唯一工作台源（网关默认入口、Hughes 三区形态）；frontend/ 为 React 组件/构建层供 islands；console-src 为旧控制台回滚面，后续退役另批；不再新增第四套。
+外观：三区、左栏一行、菜单工作/组织架构/连接模型/设置、用量只在设置、底部连接应用/工具/技能、吉祥物家族、无系统 Bot。
+
+| 模块 | 处置 | 来源（commit/许可证） | 理由/后端契约 |
+|---|---|---|---|
+| 聊天流式渲染 | 完整替换（本批） | OpenMausBot markdown-stream-blocks/transcript-follow a6a2b8b4 Apache-2.0；Rakazo chat-ui 形态 1cf4ae33 Apache-2.0 | 流式块切分+跟随滚动替全量 innerHTML 强滚底；POST /v1/chat/stream SSE 不变 |
+| 员工列表 | 完整替换（本批） | OpenMausBot bot-panel rows/Sidebar 逻辑 a6a2b8b4 Apache-2.0 | React island 替 rosterHTML 字符串拼接；GET /v1/workbench/bots、置顶/隐藏/未读偏好保留 |
+| 员工创建 | 完整替换（本批） | Rakazo create-bot-dialog 1cf4ae33 / OpenMausBot NewBotDialog a6a2b8b4 Apache-2.0 | 三项表单 island；live 接 creation-drafts 草稿→确认→落库（此前页面零调用），取消/失败 discard |
+| 员工资料/编辑 | 完整替换（第二批片D） | OpenMausBot bot-panel DetailsTab/SettingsPage a6a2b8b4 Apache-2.0；Rakazo bot-settings-sections/bot-profile-patch 1cf4ae33 Apache-2.0；Paperclip AgentBudgetsPanel 76e93e69 MIT；Hermes profiles f475d8c5 MIT、OpenClaw agents/memory 66c4daa2 MIT（Solid 只学形态） | profile-island 唯一权威：资料六组+记忆精选/权限/预算 live 分区（员工自身 Space 门），编辑全字段 island；draftForm/renderAvGrid/readForm/资料页 HTML 整删；生日不可变、性格无模型不编造；enterprise/ 未碰 |
+| 多员工协作 | 引入（下批） | OpenMausBot room-feed + Paperclip coordinator 76e93e69 MIT | room=Space 协作面；交接/NeedsYou 补主管层 |
+| 任务 | 完整替换（第二批片A） | Paperclip task surfaces/LiveUpdates 76e93e69 MIT | task-island 替任务 HTML 字符串渲染；GET /v1/tasks、GET /v1/tasks/{id}、retry、batch cancel、goals/assign 真接，空间过滤与服务端权限不变 |
+| 多员工协作 room | 完整替换（第二批片B） | OpenMausBot room-speaker/room-members/GroupView a6a2b8b4 Apache-2.0；Paperclip coordinator 交接形态 76e93e69 MIT | room-island 替共享话题 HTML 字符串面板；真接 /v1/threads/shared*（列表/建/读/发言/交接），参与者只 offer 同空间员工，可见性服务端 E11 裁定；发言人头只在换人时显示，交接事件为系统行 |
+| 任务 | 提取逻辑（下批） | Paperclip issues/responsibilities/org-chart MIT | 五家唯一完整任务系统；等 Task 契约对齐 |
+| 审批权限 | 引入（下批） | Paperclip Approvals/access MIT + OpenClaw standing-grant 形态 66c4daa2 MIT | 服务端裁定不变，前端只呈现；演示审批卡与真卡合并 |
+| 电脑面板 | 完整替换（第二批片B） | OpenMausBot ComputerPanel/Heading a6a2b8b4 Apache-2.0；Rakazo ComputerStatus 1cf4ae33 Apache-2.0 | computer-island 为唯一右区电脑面（团队/个人切换保留）；真接 GET /v1/desktop-control/bots/{id}/computer（Rakazo 格式）+ /v1/workbench/bots/{id}/activity?space_id=（Space 门）+ 浏览器/桌面/终端/接管/急停既有 API；无会话 stopped、screenAvailable=false，不编造画面/租约 |
+| 终端 | 完整替换（第三批片A） | Hermes terminal f475d8c5 MIT（逻辑提取，不搬 Electron IPC） | terminal-island：持久会话恢复（terminalState 既有单通道恢复后端活跃会话+history+待批号）、结构化 scrollback、跟随滚动、↑↓ 历史回溯、busy 防重；真接 terminal sessions/commands/close，每命令逐条审批；xterm 不引入——后端是 argv 请求/响应非 pty 流、输出已服务端去 ANSI，引入即假 pty，故无新依赖/SBOM 项；无会话/flag 关如实空态 |
+| 文件成果 | 完整替换（第三批片A） | Paperclip artifacts 76e93e69 MIT + OpenMausBot file-viewers a6a2b8b4 Apache-2.0 | files-island：成果卡（来源/类型/大小，normalizeArtifacts 去重归一在 island）+ 预览窗格（文本 artifactText、图片 downloadFile blob、链接直开）；成果源为员工真实任务/详情 artifacts；无文件/未连接如实空态；重复下载通道 artifactDownloadUrl 整删，downloadFile 单通道 |
+| Skills/MCP | 引入（下批） | Hermes capabilities MIT + Rakazo plugins Apache-2.0 | 目录/详情+MCP 表单 |
+| 连接应用 | 提取逻辑（下批） | Paperclip features/connections MIT | 连接向导状态机带架构测试 |
+| 终端 | 提取逻辑（下批） | Hermes terminal f475d8c5 MIT + xterm 直接依赖 | 持久/恢复/pty 流；不搬 Electron IPC |
+| 文件成果 | 引入（下批） | Paperclip artifacts MIT + OpenMausBot file-viewers Apache-2.0 | 成果卡/预览互补 |
+| Skills/MCP | 完整替换（第三批片B） | Hermes capabilities f475d8c5 MIT + Rakazo plugins 1cf4ae33 Apache-2.0 | skills-island：技能/聊天工具/MCP 目录+详情+新建/启用确认/MCP 表单+本地技能库+内置技能工具开关+待审草稿段；真接 /v1/skills、chat-tools、library、/v1/mcp/servers、草稿队列单通道；test null 无法验证、available=false 无开关、未绑 MCP 机主专用 |
+| 连接应用 | 完整替换（第三批片B） | Paperclip features/connections 76e93e69 MIT 状态机 | apps-island 连接应用中心（连接模型向导为第二批 connect-island）：Grok 形态分类预览6+查看全部/两列行式/已连接计数/搜索/分类；真接 /v1/connect-apps 多账号面+loadConnections 归属；verified 才显已连接、Drive 先不连无入口、OAuth 无授权地址如实报未发起、Key 内存态一次交后端即清 |
+| 模型 | 引入（下批） | Rakazo model-settings Apache-2.0 | 按角色选模+兼容端点贴 Model Hub |
+| 用量 | 引入（下批） | Paperclip Costs/budgets MIT | 用量只在设置；软预算贴裁定 |
+| 事件通知 | 完整替换（第二批片A） | Paperclip LiveUpdatesProvider/live-invalidation-batcher/live-query-recovery 76e93e69 MIT | live-updates.ts 单事件消费层接 JarvisAdapter.eventStream：订阅扇出、失效合并、退避重连、断线单轮询兜底、重连 resync、隐藏暂停；删旧第二 SSE 通道与审批/通知各自轮询 |
+| 审批权限 | 四档 island（第二批片C） | Paperclip Approvals/access 76e93e69 MIT + OpenClaw standing-grant 形态 66c4daa2 MIT | 设置权限组四档 select 改 model-usage-island，敏感/保留恒问，服务端裁定不变；审批卡已在聊天 island |
+| 电脑面板 | 引入（下批） | OpenMausBot BrowserPanel Apache-2.0 | 右区画面流+Agent 光标；禁假画面，等电脑契约同批 |
+| 终端 | 完整替换（第三批片A） | Hermes terminal f475d8c5 MIT（逻辑提取，不搬 Electron IPC） | terminal-island：持久会话恢复（terminalState 既有单通道恢复后端活跃会话+history+待批号）、结构化 scrollback、跟随滚动、↑↓ 历史回溯、busy 防重；真接 terminal sessions/commands/close，每命令逐条审批；xterm 不引入——后端是 argv 请求/响应非 pty 流、输出已服务端去 ANSI，引入即假 pty，故无新依赖/SBOM 项；无会话/flag 关如实空态 |
+| 文件成果 | 完整替换（第三批片A） | Paperclip artifacts 76e93e69 MIT + OpenMausBot file-viewers a6a2b8b4 Apache-2.0 | files-island：成果卡（来源/类型/大小，normalizeArtifacts 去重归一在 island）+ 预览窗格（文本 artifactText、图片 downloadFile blob、链接直开）；成果源为员工真实任务/详情 artifacts；无文件/未连接如实空态；重复下载通道 artifactDownloadUrl 整删，downloadFile 单通道 |
+| Skills/MCP | 引入（下批） | Hermes capabilities MIT + Rakazo plugins Apache-2.0 | 目录/详情+MCP 表单 |
+| 终端 | 提取逻辑（下批） | Hermes terminal f475d8c5 MIT + xterm 直接依赖 | 持久/恢复/pty 流；不搬 Electron IPC |
+| 文件成果 | 引入（下批） | Paperclip artifacts MIT + OpenMausBot file-viewers Apache-2.0 | 成果卡/预览互补 |
+| Skills/MCP | 完整替换（第三批片B，见上） | Hermes capabilities MIT + Rakazo plugins Apache-2.0 | 同上 |
+| 连接模型向导 | 完整替换（第二批片C） | Paperclip ConnectionSetupFlow 76e93e69 MIT 状态机 + Rakazo use-model-connection-form 1cf4ae33 Apache-2.0 双路表单 | connect-island：订阅 OAuth/API Key 双路、发现竞态守卫、Key 内存态一次交后端加密即清；连接应用向导另批 |
+| 模型 | 完整替换（第二批片C） | Rakazo model-settings 1cf4ae33 Apache-2.0 | 供应商列表/测试/发现/全局默认/归属进 connect-island，真接 model hub API |
+| 用量 | 完整替换（第二批片C） | Paperclip Costs/budgets 76e93e69 MIT + OpenClaw usage 66c4daa2 MIT | model-usage-island 只在设置用量组；独立用量页删、预算弹窗改跳设置；未定价未知不按 0，软提醒不中断，硬上限只读可移除 |
+| 事件通知 | 提取逻辑（下批） | Paperclip LiveUpdatesProvider MIT + OpenMausBot inbox | 单 socket 失效批处理为地基 |
+| 会话 | 提取逻辑（下批） | Hermes session hooks MIT + Rakazo thread 查找/置顶 | UI 保 JARVIS 形态 |
+| 桌面三区壳 | 保留+学形态 | Rakazo shell/app-rail Apache-2.0 | 三区锁定不搬整壳 |
+| 手机 Companion | 保留+学形态 | Rakazo mobile 信息架构 Apache-2.0 | RN 不移植，同组件响应式 |
+| 设计系统 | 保留 | JARVIS 令牌唯一源 | 不引入 Tailwind 第二色板；上游类名映射令牌 |
+| frontend/ 旧组件库 | 清理（本批整删） | 自研未接后端 | 20 组件+hooks+types+utils+Tailwind 第二样式权威全删（无消费者实测）；frontend/src 只剩 workbench islands 五文件 |
+| console-src 旧控制台 | 合并/退役（另批） | 自研 | 回滚面，退役须正典登记+打包同步 |
+
+许可证：Rakazo/OpenMausBot Apache-2.0（LICENSE+NOTICE 保留，enterprise/ 禁）；Paperclip/Hermes/OpenClaw MIT 版权行保留；OpenClaw THIRD_PARTY_NOTICES 随件。第三方剔除遥测/品牌资产；mermaid/katex/pdfjs 懒加载登记 SBOM。
+
+## 无补丁无重叠计数（Hughes 2026-12-19 重申后复核）
+
+口径：ui2 作者源 = 全文剔除注入 bundle 标记区；bundle 为生成物，源在
+frontend/src/workbench，禁手改。基线 integration 53e8c4c9 → 本批。
+
+| 指标 | 基线 | 本批 | 说明 |
+|---|---|---|---|
+| 作者源字节 | 949,609 | 949,281 | -328；全文 1,102,083（+React bundle 152,746） |
+| rosterHTML/msgsHTML 引用 | 3/3 | 0/0 | 旧渲染函数整删 |
+| emptyHTML/suggestHTML/permApprovalCardsHTML | 3/3/7 | 0/0/0 | 改结构化快照，删 HTML 字符串通道 |
+| islands dangerouslySetInnerHTML | 6 | 0 | 头像/空态/审批/建议/创建头像全结构化 |
+| islands 组件内 <style> | 1 | 0 | 样式并回 ui2 唯一 style，复用 avgrid/avopt/modal-foot |
+| style 块 / !important | 1 / 49 | 1 / 49 | 未新增；49 条为治理线实测承重保留（见下） |
+| addEventListener（作者源） | 55 | 55 | islands 新增 0（React onClick 14）；未替换模块旧监听未动 |
+| document click 监听 | 2 | 2 | 治理线双分发器，未新增 |
+| innerHTML（作者源） | 106 | 103 | -3；余为未替换模块 |
+| data-act（作者源） | 188 | 179 | -9；island 意图走 bridge 回调 |
+| MutationObserver / 重复静态 id | 0 / 0 | 0 / 0 | 181 静态 id 零重复 |
+| frontend/src 文件 | 52 | 5 | 旧库整删，只剩 workbench islands |
+| 全仓 diff（对基线） | — | +1,243 / -8,686 行 | 净删 7,443 行 |
+
+唯一权威：员工列表/聊天消息/创建表单 = React islands；业务状态 =
+adapter/store（islands useState 仅创建表单本地字段 5 + 跟随状态机，
+不存业务数据）；头像资产 = avatarAsset() 单源（islands 取 src/alt，
+旧面 avatarIMG 由它派生）；样式 = ui2 唯一 style + JARVIS 令牌；
+ui2-workbench 为 sync 生成副本（md5 相等、--check 守卫），非第二权威。
+
+保留项（实测理由 + 清除计划）：
+- draftForm 编辑表单：第二批片D 已整删（见下计数），资料/编辑唯一走
+  profile-island。
+- avHTML/stateBadgeHTML 等 HTML 构建器：供组织图/电脑区/抽屉等未替换面；
+  各面 island 化时逐个删，头像资产已单源。
+- 作者源 innerHTML 103 / 监听 55 / data-act 179 / onclick 属性 21：
+  未替换模块（任务/审批/电脑/连接/模型/用量/设置等）旧实现；按剩余顺序
+  逐模块替换，每批计数必须下降、不得新增。
+- !important 49：治理 F-03 实验实测承重（删则 336 元素状态样式漂移）；
+  逐条清除须带 computed-style 快照比对，不盲删。
+- console-src 旧控制台：回滚面，与 ui2 双实现并存；退役另批（正典登记+
+  打包同步），退役前不新增功能。
+- React bundle +152,746B：组件层地基成本；后续模块逐块删旧后作者源
+  继续下降，bundle 增量须逐批报告。
+
+## 第二批片A计数（LiveUpdates + 任务 island，基线 73d41f07）
+## 第二批片C计数（连接向导 + 模型/用量/审批，基线 73d41f07）
+
+口径同上（作者源剔除注入 bundle）。
+
+| 指标 | 基线 | 本批 | 说明 |
+|---|---|---|---|
+| 作者源字节 | 1,008,311 | 1,006,536 | -1,775；全文 1,166,328（bundle 159,736） |
+| EventSource / lsSSE / connectSSE | 3 / 42 / 4 | 0 / 0 / 0 | 旧第二 SSE 通道整删，avatarStream 单权威 |
+| jarvis:event 广播 | 1 | 0 | 改 live-updates 订阅扇出 |
+| setInterval（作者源） | 7 | 5 | 删审批 20s + 通知 30s 轮询；断线兜底轮询只在 live-updates 内单例 |
+| addEventListener（作者源） | 61 | 59 | 删 avatar-state 监听 + lsSSE 监听 |
+| data-wk-act | 29 | 24 | 任务 assign/detail/retry/cancel/demo-done 改 island bridge |
+| innerHTML（作者源） | 103 | 103 | 任务面改 island 挂载点，未新增；余为未替换模块 |
+| frontend/src/workbench 文件 | 5 | 7 | +live-updates.ts +task-island.tsx |
+
+唯一权威：事件消费 = live-updates（单 eventStream 消费者，审批/任务/
+空间/通知订阅刷新）；任务列表/详情 = task-island；业务状态仍
+adapter/store。保留项：avatarStream 与 eventStream 为两条不同后端契约
+（状态快照 vs 事件总线），非重复；health/pairSync/recTimer 三个
+setInterval 与事件无关（健康探针/跨设备核对/录音计时），不在本批。
+## 第二批片B（room + 电脑面板）计数
+
+基线 73d41f07 → 本批。作者源口径同上（剔除注入 bundle 标记区）。
+
+| 指标 | 基线 | 本批 | 说明 |
+|---|---|---|---|
+| 作者源字节 | 1,008,322 | 994,981 | -13,341；bundle 170,509B（React 地基上 +room/computer 两 island） |
+| script 块 | 29 | 28 | 模块12 电脑脚本整删 |
+| innerHTML（作者源） | 103 | 100 | room/电脑字符串渲染删 |
+| data-act | 188 | 174 | -14，island 意图走 bridge |
+| JarvisClean.onClick | 22 | 20 | 模块12 + 补材料重复监听删 |
+| afterRender 钩子 | 14 | 10 | 电脑三钩子 + mascot paint 两钩子删（botconsole 任务/成果保留 2） |
+| onclick 属性 | 21 | 20 | 手机电脑区内联 onclick 删 |
+| addEventListener | 61 | 61 | islands 新增 0 |
+| !important | 49 | 48 | 隐藏重复电脑段的 display:none 规则整删 |
+| style 块 | 1 | 1 | room 样式并入唯一 style，组件内 style 0 |
+
+删旧清单：compScopeHTML/teamCompHTML/renderComp 字符串版（含隐藏
+detail/dacts）、模块12 jc-comp 全脚本、botconsole computerHTML 段
+（CSS 隐藏的重复电脑面）及其浏览器/桌面/终端动作分支与重复
+computerSummary/terminalState 拉取、mascot console
+actsHTML/computerHTML/waitingHTML/blockedHTML/consoleHTML/
+paintMascotConsole（等待/受阻改入 computer island 快照）、
+jcOpenShared 等五函数 HTML 字符串版、adapter 重复
+sendSharedThreadMessage/getSharedThread（调用方改走
+sendSharedThread/readSharedThread 单通道）。
+保留项：botconsole 任务/活动（ops）/成果段（任务片后续 island 化，
+其电脑段已删、不再与 computer island 重叠）；设置页 p35 共享话题
+小卡（设置片范围，仍走同一 adapter 单通道）。
+| 作者源字节 | 1,008,337 | 993,286 | -15,051；全文 1,170,184（bundle 176,868） |
+| innerHTML（作者源） | 103 | 92 | -11 |
+| data-act（作者源） | 188 | 170 | -18 |
+| addEventListener（作者源） | 61 | 60 | -1（data-us change 监听删，click 走 JarvisClean 分发器同删） |
+| style 块 / !important | 1 / 49 | 1 / 49 | 未新增 |
+| islands dangerouslySetInnerHTML / 组件内 style | 0 / 0 | 0 / 0 | 新 island 同守 |
+| frontend/src 文件 | 5 | 7 | +connect-island/model-usage-island |
+| 独立用量页 view-usage/ph-usage | 2 | 0 | 用量只在设置，预算弹窗改跳设置用量组 |
+
+删除旧实现：mhPanelHTML/subConnect/toggleCustomSub/addCustomSub/pickModel/
+mhKeyPresent/_mhCache/apprTierSelectHTML/setUsageChart 图表/data-us-* 监听/
+liveOAuthNoticeHTML/liveOidcFill/JarvisBudget.optionsHTML/用量 money() 与
+controls/softCard/rows/line/body HTML 构建器。唯一权威：连接向导表单与
+状态机 = connect-island（业务状态仍 providers/adapter）；用量渲染与金额 =
+model-usage-island（数据仍 usage 模块 st + JarvisFormat 格式化）；审批四档
+呈现 = model-usage-island（档位状态仍 apprTierSt/后端）。Key 只在 island
+内存态，一次性交后端加密存储后即清，不入前端存储/日志/回显。
+## 第二批片D 员工资料 island 计数（基线 73d41f07 → 本批）
+
+口径同上（作者源剔除注入 bundle 标记区）。
+
+| 指标 | 基线 | 本批 | 说明 |
+|---|---|---|---|
+| 作者源字节 | 1,008,311 | 978,719 | -29,592 |
+| 全文 / bundle 区 | 1,161,578 / 153,267 | 1,163,568 / 184,849 | profile island +31,582 bundle，作者源净删覆盖大半 |
+| draftForm 引用（双入口+islands 源码） | 2 | 0 | 定义+调用整删，grep 归零 |
+| renderAvGrid/readForm/confirmCreate/liveCreate/advGroupsHTML/jcChiefPreset | 各 ≥1 | 0 | 旧编辑/资料 HTML 字符串与死创建路径整删 |
+| innerHTML（作者源） | 103 | 100 | -3 |
+| addEventListener（作者源） | 61 | 60 | -1（高级组 toggle 监听随 island 受控 details 删） |
+| data-act（作者源） | 188 | 173 | -15 |
+| script 块 | 29 | 28 | 员工资料页 IIFE 整删 |
+| style 块 / !important | 1 / 49 | 1 / 49 | 未新增；island 无组件内 style、dangerouslySetInnerHTML 0 |
+| frontend/src 文件 | 5 | 6 | 新增 profile-island.tsx 唯一资料/编辑权威 |
+
+真接：保存走 updateEmployee（expectedUpdatedAt 冲突不覆盖）+ permApplyForm
+（权限/审批后端写入，失败明示）；记忆精选 curated-memory 增删、权限
+getPermissionProfile/getApprovalPolicy（permSyncEmployee 单源）、预算
+employeeBudget 只读分区，均按员工自身 spaceId 读取（profileSpaceGate：
+已归属但 spaceId 未解析即阻断，禁借筛选空间跨空间取数）；原型模式明示
+未接后端、不显示假精选。外观保 modal/set-card/bc-dgroup/avgrid/adv-sub
+既有类与吉祥物家族；生日只读不可变，性格无真值只显示「接通模型后由它
+自己讲述」，随机性格生成器 chooseOwnPersonality 已删。
+
+## 第三批片A（终端 + 文件成果 island，基线 982f8fef）
+## 第三批片B Skills/MCP + 连接应用 island 计数（基线 982f8fef → 本批）
+
+口径同上（作者源剔除注入 bundle 标记区）。
+
+| 指标 | 基线 | 本批 | 说明 |
+|---|---|---|---|
+| 作者源字节 | 948,521 | 948,166 | -355；删 resultsHTML/artifactsOf/art-* 分支/termOut 字符串/artifactDownloadUrl/frameFromBlob/mount 双份插入/activityHTML 重复活动面，新增会话恢复+结构化条目+files bridge 宿主代码；全文 1,170,815（bundle 222,649，+5,638 两 island） |
+| innerHTML（作者源） | 86 | 85 | botconsole mount 双份 tmp.innerHTML 合一 |
+| data-act（作者源） | 141 | 140 | showModal 关闭钮改 DOM 创建，删 data-act 字符串通道 |
+| addEventListener（作者源） | 57 | 57 | islands 新增 0（React onClick/onScroll/onKeyDown） |
+| style 块 / !important | 1 / 48 | 1 / 48 | 未新增；island 组件内 style 0、dangerouslySetInnerHTML 0 |
+| frontend/src/workbench 文件 | 12 | 14 | +terminal-island.tsx +files-island.tsx |
+
+删旧清单：resultsHTML 字符串渲染、artifactsOf 宿主归一（移入
+files-island normalizeArtifacts）、data-bc art-view/art-dl/open 三分支
+（改 island bridge）、termOut 单字符串覆盖式输出（改结构化条目
+scrollback）、terminalSession/terminalApproval/terminalOut 快照字段、
+adapter 重复下载通道 artifactDownloadUrl（函数+导出，downloadFile
+单通道）、botconsole 死函数 frameFromBlob、mount 桌面/手机双份插入、
+activityHTML 重复活动面（活动唯一面 = computer island activityRows，
+执行日志 replay 入口保留在操作台头）。
+唯一权威：终端面 = terminal-island（嵌 computer island 右区，业务
+状态仍 compCache + adapter terminal 单通道，恢复走既有 terminalState）；
+成果面 = files-island（状态仍 botconsole cache + listBotTasks/
+getTaskDetail/artifactText/downloadFile 单通道）。
+保留项：botconsole 任务/操作台头字符串段（任务面后续 island 化，
+其成果/活动段已删、不再与 files/computer island 重叠）；设置页文件区
+（文件管理面，非成果面，另批）；空间 outputs 本地演示串（room 面）；
+xterm 不引入理由见上表（无 pty 契约）。
+验证：npm ci + build:islands canonical（vite 214,537B 注入）、
+typecheck 干净、sync 双入口 md5 dbf7b711 相等；pytest
+test_frontend_five_islands + test_botconsole_h1 20 过（botconsole
+旧标记断言基线即败，本批按 island 契约更新不降强度）；
+Playwright 桌面1440/手机390 创建→右区/成果空态 + 双 island
+结构化快照 harness 实拍零 pageerror，截图
+shots-frontend-five3-20261219/（verify_terminal_files.py）。
+双引擎口径（Hughes 2026-12-19 改裁）：Node sidecar 为运行时引擎，
+前端仍 React islands 唯一组件权威、adapter/store 业务状态唯一、
+eventStream 单事件层；终端 island 只接既有 adapter 单通道契约
+（terminalState/terminalStart/terminalCommand/terminalClose →
+/v1/desktop-control/bots/{id}/terminal*），sidecar 若承接终端通道
+须在该契约点之后替换实现，前端不另建第二终端后端/状态/渲染权威。
+| 作者源字节 | 948,521 | 926,708 | -21,813；全文 1,172,124（bundle 245,416，+28,405） |
+| innerHTML（作者源） | 86 | 83 | -3（清另一端/清 modal 保留） |
+| data-act（作者源） | 141 | 132 | -9（技能/工具卡 data-act 整删） |
+| addEventListener（作者源） | 57 | 54 | -3（apps input/change + skills input 监听删） |
+| data-sk-act / data-apps-act / data-apps-tab / data-apps-cat | ≥1 | 0 | 旧分发属性全删，意图走 bridge |
+| style 块 / !important | 1 / 48 | 1 / 48 | 未新增；新 island 组件内 style 0、dangerouslySetInnerHTML 0 |
+| frontend/src/workbench 文件 | 12 | 14 | +skills-island.tsx +apps-island.tsx |
+
+删旧清单：skillHTML/skillsHTML/toolHTML/toolsHTML/serverHTML/mcpHTML/
+acctHTML/rowHTML/secHTML/html() 两模块字符串渲染、两模块 modal HTML
+字符串（添加/Key/详情授权/撤销/应用详情/新建技能/启用确认/MCP 添加删除）、
+JarvisClean.onClick 两分发器（data-sk-act/data-apps-*）、document input×2
++ change×1 监听、builtinSkillsHTML/builtinToolsHTML/jcSwitch、
+draftSectionHTML/draftPreviewHTML、esc/jsArg（两模块内）、
+[data-apps-tab]/[data-apps-cat] 死 CSS 选择器。
+唯一权威：技能/工具/MCP/草稿/内置渲染 = skills-island；连接应用目录/
+账号/异常/弹窗 = apps-island；业务状态仍 adapter/store（st/liveDrafts/
+localStorage 内置开关），islands 只持表单/搜索/选择本地态；图标资产
+APP_ICONS/TOOLS 单源，宿主 jcIconNodes 结构化解析、island 渲染 SVG
+节点（无 HTML 字符串通道）。保留项：APPS/APP_ICONS/BUILTIN_SKILLS/
+TOOLS 目录数据（96 应用目录真源，非渲染）；ownPickHTML/ownBadgeHTML
+供设置/保险库等未替换面（apps 行归属改结构化快照）；jcAppsPop 底部
+连接应用/工具/技能入口（形态保留，非本片渲染面）；图标底色统一
+jc-apps-ico 令牌（旧内联 style 逐应用底色随组件内 style 0 退役）。
+验证：npm ci + build:islands canonical（vite 234,985B 注入）、
+typecheck 干净、sync 双入口 md5 相等；pytest islands+draft+dual-render
+相关 16 过；Playwright 桌面1440/手机390 连接应用/技能/工具零
+pageerror，截图 shots-frontend-five3-20261219/（desktop1440-*/
+mobile390-* + verify_skills_apps.py）。已知既败（非本批）：
+test_ui2_roster_dual_render 模型页 2 项（_mhCache 第二批已删）、
+test_accept2_toast_cards toast/电脑区 3 项，基线即败。
+## 第三批片C（会话历史 + 通知面板 + 移动 Companion，基线 982f8fef）
+
+处置更新：会话「提取逻辑（下批）」→完整替换（session-island，Hermes
+session hooks f475d8c5 MIT reconcile + Rakazo thread 查找/置顶 1cf4ae33
+Apache-2.0）；事件通知呈现→完整替换（notify-island，OpenMausBot inbox
+a6a2b8b4 Apache-2.0 / Paperclip 76e93e69 MIT 形态，刷新仍只订阅第二批
+live-updates 单事件层，禁第二轮询/SSE）；手机 Companion「保留+学形态」
+→mobile-island（Rakazo mobile 信息架构 1cf4ae33 Apache-2.0 学形态，
+RN 不移植；员工列表/聊天/电脑与桌面同一 island 响应式）。
+
+真接：会话列表/搜索/查看/导出走既有 adapter 单通道
+（listChatSessions/searchChatSessions/loadHistoryBySession/exportChat），
+改名/删除新接既有后端 PATCH/DELETE /v1/chat/sessions/{id}（adapter
+renameChatSession/deleteChatSession，非新传输）；置顶后端无端点，为本机
+偏好 jarvis-session-pins-v1 并在 UI 明示（与员工置顶同口径）。通知
+listNotifications/ack/ack-all/delete + push/voice 状态足真接；员工事件/
+预算/后端通知 toast 收敛 jcNotifyToast 单通道。手机顶左设置、顶右单橙＋、
+底左连接应用/工具/技能、菜单四项弹窗、无抽屉；桌面三区/左栏一行/菜单
+四项/用量只在设置/吉祥物家族/无系统 Bot 不变。会话工具条此前被极简 CSS
+隐藏致入口不可达，本片 island 工具条可见。
+
+| 指标 | 基线 | 本批 | 说明 |
+|---|---|---|---|
+| 作者源字节 | 948,521 | 947,720 | -801；全文 1,178,065（bundle 221,831 注入） |
+| innerHTML（作者源） | 86 | 76 | -10 |
+| data-act（作者源） | 141 | 124 | -17 |
+| addEventListener（作者源） | 57 | 56 | -1（通知 Esc 监听并入主 Esc） |
+| setInterval（作者源） | 5 | 5 | 通知/会话/手机无轮询；余健康探针/跨设备核对/录音计时/模块重试/等待，与事件无关 |
+| onclick 属性 | 26 | 17 | -9 |
+| data-nact / toggleDrawer / ph-drawer / phNav | 10/3/≥1/5 | 0/0/0/0 | 旧通知分发与手机抽屉整删 |
+| islands dangerouslySetInnerHTML / 组件内 style | 0/0 | 0/0 | 新三 island 同守，结构化快照 |
+| frontend/src/workbench 文件 | 12 | 15 | +session/notify/mobile-island |
+
+删旧清单：jcOpenSessions/jcViewSession/jcOpenSearch/jcDoSearch HTML 字符串
+版、jcMountTools innerHTML 工具条、通知 foot()/render()/card() HTML 版与
+act() data-nact 分发、esc2、铃按钮 DOM 拼接、notifyBot/预算 popup 各自
+innerHTML toast、手机 ph-head/ph-foot/ph-detail-top 静态 HTML、ph-drawer/
+ph-scrim DOM 与 CSS、toggleDrawer/closeDrawer、navHTML 手机分支、
+renderPhone 头像 innerHTML/onclick。保留项：jcPanel 面板壳（room/会话共用
+唯一壳）；语音 mic/voiceBar（语音片范围，非通知面）；phOrgWrap 复制
+orgWrap（组织图片范围）；setInterval 五处见上表理由。
+
+双引擎口径（Hughes 2026-12-19 改裁「要带双引擎」，Node sidecar 引入）：
+sidecar 是运行时引擎，不另建前端状态/第二通知通道/第二渲染权威、不双写。
+本片契约点（sidecar 接入时只对接这些既有单通道，不新增前端通道）：
+① 渲染唯一权威 React islands（session/notify/mobile 结构化快照+bridge
+意图）；② 业务状态唯一 adapter/store；③ 事件唯一 live-updates 订阅
+（adapter.eventStream 单消费者，通知刷新走 subscribeRefresh）；④ 会话/
+通知数据唯一 adapter REST 通道（listChatSessions/searchChatSessions/
+exportChat/loadHistoryBySession/renameChatSession/deleteChatSession、
+listNotifications/ack/ack-all/delete）。sidecar 若承载会话/通知运行时，
+须在 adapter 之后供数，前端契约不变。

@@ -59,24 +59,25 @@ def test_clickable_cards_press_and_focus():
 
 
 def test_app_skill_tool_cards_really_activate():
-    # 契约重锁（fix27 B）：168c6774/69410370 connect-apps 中心后，应用卡整卡
-    # 直接 onclick 开详情 + aria-label（title= 已退役）；技能/工具卡同理开
-    # 真实详情。tap-card 模板 3→4：应用/自写技能/技能/工具各一份。
-    assert 'class="app-card tap-card" title=' not in SRC
-    assert 'class="app-card tap-card" tabindex="0" role="button" data-app-id=' in SRC
-    assert 'aria-label="${esc(a[1])}，${esc(st.label)}，查看详情"' in SRC
-    assert "onclick=\"openAppDetail('" in SRC
-    assert 'data-skill-id="${esc(s.name)}" onclick="openSkillDetail(' in SRC
-    assert 'data-skill-id="${esc(x[0])}" onclick="openSkillDetail(' in SRC
-    assert 'data-tool-id="${esc(x[0])}" onclick="openToolDetail(' in SRC
-    assert 'class="chip tap-main"' in SRC
-    assert SRC.count('class="app-card tap-card" tabindex="0" role="button"') == 4
-    assert "data-toast=" in SRC
-    assert 'card.querySelector(".tap-main")' in SRC
-    # 内钮/下拉不被整卡劫持
-    assert 'e.target.closest("button,a,select,input,label,summary,textarea")' in SRC
-    # 键盘 Enter/空格
-    assert 't.classList.contains("tap-card")' in SRC
+    # 契约重锁（五家融合第三批片B）：应用/技能/工具卡渲染唯一走
+    # apps-island/skills-island，整卡点击开真实详情、内钮不被劫持、
+    # 键盘 Enter/空格可达；旧 onclick 模板与 data-act 卡不得回退。
+    from pathlib import Path as _P
+    root = _P(__file__).resolve().parents[1]
+    skills = (root / "frontend/src/workbench/skills-island.tsx").read_text(
+        encoding="utf-8")
+    apps = (root / "frontend/src/workbench/apps-island.tsx").read_text(
+        encoding="utf-8")
+    assert 'className="app-card tap-card"' in skills
+    assert 'className="app-card jc-apps-row"' in apps
+    assert "bridge.onSkillDetail(k.name)" in skills
+    assert "bridge.onToolDetail(t.name)" in skills
+    assert "bridge.onAppDetail(row.serviceId)" in apps
+    assert 'closest("button,select,input,a")' in skills
+    assert 'e.key === "Enter" || e.key === " "' in skills
+    assert 'className="chip tap-main"' in skills
+    assert "onclick=\"openAppDetail(" not in SRC
+    assert "data-sk-act" not in SRC and "data-apps-act" not in SRC
 
 
 def test_non_clickable_cards_get_no_fake_affordance():
