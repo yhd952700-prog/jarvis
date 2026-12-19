@@ -203,3 +203,38 @@ integration 已前进至 b846ac03，console/ 仍 69 跟踪未删。
 十查状态不变：动态路由观察中（legacy_console_observation 双计数
 在位）、配置 env 32 文件待删除批同批移除、构建/外部兼容/测试打包
 未齐、CSS 主题与插件面已清零并守卫、回滚已备。
+
+## 第八批片C 核查（基线 c3e8675e，分支 fe8/console-20261219）
+
+防撞实测：治理线在途 worktree 五处——`governance/merge-20261219c`
+125673ba（YHD-gov-merge2，相对基线 ahead 43 / behind 57）、
+`governance/fe-cascade-20261219` 2f01a6d2、`governance/b15-exec-loop-20261219`
+d42ec1a9、`governance/fe-important-20261219` 0df0168a、
+`governance/b01020309-20261219` bf22ffc8。其已提交 diff 触及
+`packaging/stage_payload.py`、`src/gateway/selfmod.py`、console 主题/
+签章面（步3/5 冲突面），但不触本批三文件（`console_static.py`、
+本登记、`test_console_retirement_repoint.py`）；本批只执行不双改项，
+步3/4/5/6 执行面继续交治理串行。主树 YHD-fwire-merge（integration
+c3e8675e）console/ 69 文件删除仍为未提交脏态（另 console-src
+tokens.css 一处已暂存修改），步1 未落定，不重复、不代提交。
+
+实测计数（`git grep c3e8675e`，排除 console/console-src 两树）：
+console/ 跟踪 69、console-src/ 跟踪 106、树外引用文件 190
+（第六批 191，-1）、tests 引用 47、src 引用 24、.github 引用 3、
+`JARVIS_CONSOLE_DIST|JARVIS_DEFAULT_ENTRY` 引用 32 文件。
+
+| 步 | 状态 | 本批证据 / 交接 |
+|---|---|---|
+| 1 console/ 删除落定 | **未落定** | 主树 69 删除未提交；落定合并后根回落自动只剩 ui2 |
+| 2 观察归零 | 观察中，盲区已修 | 三盲区修复：①回滚模式（或 ui2 缺失回落）深链外壳此前不计数，现经唯一计数点 `_count_root_console_hit` 计入 root_fallback_hits；②双包缺失时计数器此前不初始化（未观察与归零不可分），现挂载无条件初始化，/console/* 诚实 404 仍计数；③observation 新增 `configured_entry`（配置意图）与 `default_entry`（实际生效）分开，步2 回滚开关使用面清零看前者。删除门仍 = 双归零或 Hughes 裁定 |
+| 3 打包同步 | 门槛未齐，未执行逻辑 | 治理 diff 触 stage_payload，不双改。本批加四处同步守卫 `test_step3_packaging_required_entries_stay_in_sync`：diagnostics/Install-Jarvis.ps1/NSI/stage_payload 四处当前同含 ui2+console 入口，删除批四处原子去 console 项并同批更新守卫，单处先删/漏删即红。四处原子批 + Dockerfile 改 ui2 + Windows 安装冒烟仍交治理串行 |
+| 4 升级契约 | 门槛未齐，未执行 | console_contract 签章改 ui2 指纹或退役须治理裁定 + 老包升级兼容实测，未裁定不删 |
+| 5 自改/自升门禁 | 引用面复核，未执行 | 治理 diff 触 src/gateway/selfmod.py，不双改；selfmod/selfupgrade 6 文件仍指 console-src，版本真相源迁移与前端自改面去留须治理裁定 |
+| 6 CI/测试 | 前置未齐，未执行 | .github 3 workflow 仍引 console（first-run-e2e 仍构建 console-src 并 promote）；tests 引用 47。first-run-e2e 改验 ui2 跑绿为前置，交治理串行 |
+| 8 删树 | 未执行 | 前置 1/3/4/5/6 未齐，十查证据不齐不硬删。清零守卫扩面：ui2-clean 全树、frontend 全树（生成物除外）、src/twa、ui2-workbench 入口对 console-src/console/theme/console/assets/console/index 零引用（实测清零后锁），插件/集成面不变 |
+
+十查状态：动态路由观察中（双计数 + configured_entry 在位，归零
+证据待观察期）、注册/反射部分、配置 env 32 文件待删除批同批移除、
+插件/事件部分（插件面清零守卫）、CSS 主题清零守卫、构建未齐、
+外部兼容未齐、Worker 部分（根 SW 注销策略删除批定）、测试/打包
+未齐（四处同步守卫已锁）、回滚已备。证据不齐，本批不删树。

@@ -66,7 +66,10 @@ def test_twa_inspect_pwa_accepts_ui2_manifest(tmp_path: Path) -> None:
     assert result["ready"] is True, result["missing"]
 
 
-def test_legacy_console_prefix_hits_are_counted(tmp_path: Path) -> None:
+def test_legacy_console_prefix_hits_are_counted(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.delenv("JARVIS_DEFAULT_ENTRY", raising=False)
     console_dir = tmp_path / "console"
     _write_index(console_dir, "index.html")
     ui2_dir = tmp_path / "ui2-workbench"
@@ -83,6 +86,7 @@ def test_legacy_console_prefix_hits_are_counted(tmp_path: Path) -> None:
         "prefix_hits": 2,
         "root_fallback_hits": 0,
         "default_entry": "ui2",
+        "configured_entry": "ui2",
     }
 
 
@@ -104,6 +108,96 @@ def test_root_legacy_asset_fallback_is_counted_separately(
     assert observation["root_fallback_hits"] == 1
 
 
+def test_rollback_deep_link_shell_is_counted(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """第八批片C 步2 盲区：回滚模式深链外壳此前不计数。
+
+    JARVIS_DEFAULT_ENTRY=console 时未知深链由旧 console 外壳供数，
+    必须计入 root_fallback_hits，否则观察双归零漏深链流量。
+    """
+    monkeypatch.setenv("JARVIS_DEFAULT_ENTRY", "console")
+    console_dir = tmp_path / "console"
+    _write_index(console_dir, "index.html")
+    ui2_dir = tmp_path / "ui2-workbench"
+    _write_index(ui2_dir, "index.html")
+    app = FastAPI()
+    mount_console(app, dist=console_dir, ui2_dir=ui2_dir)
+    with TestClient(app) as client:
+        assert client.get("/some/deep/route").status_code == 200
+    observation = legacy_console_observation(app)
+    assert observation["prefix_hits"] == 0
+    assert observation["root_fallback_hits"] == 1
+    assert observation["default_entry"] == "console"
+    assert observation["configured_entry"] == "console"
+
+
+def test_configured_entry_survives_missing_legacy_bundle(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """配了回滚开关但旧包缺失：生效入口回落 ui2，配置意图不丢。
+
+    步2「JARVIS_DEFAULT_ENTRY=console 使用面清零」看 configured_entry；
+    只看 default_entry 会把仍在用回滚开关的部署误读为已清零。
+    """
+    monkeypatch.setenv("JARVIS_DEFAULT_ENTRY", "console")
+    ui2_dir = tmp_path / "ui2-workbench"
+    _write_index(ui2_dir, "index.html")
+    app = FastAPI()
+    mount_console(app, dist=tmp_path / "missing", ui2_dir=ui2_dir)
+    with TestClient(app) as client:
+        assert client.get("/").status_code == 200
+        # 旧包缺失时 /console/* 诚实 404 且仍计数。
+        assert client.get("/console/").status_code == 404
+    observation = legacy_console_observation(app)
+    assert observation["prefix_hits"] == 1
+    assert observation["root_fallback_hits"] == 0
+    assert observation["default_entry"] == "ui2"
+    assert observation["configured_entry"] == "console"
+
+
+def test_observation_initialized_without_any_bundle(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """双包缺失也初始化观察：未观察与观察归零必须可区分。"""
+    monkeypatch.delenv("JARVIS_DEFAULT_ENTRY", raising=False)
+    app = FastAPI()
+    mount_console(
+        app, dist=tmp_path / "missing", ui2_dir=tmp_path / "also-missing"
+    )
+    assert legacy_console_observation(app) == {
+        "prefix_hits": 0,
+        "root_fallback_hits": 0,
+        "default_entry": None,
+        "configured_entry": "ui2",
+    }
+    with TestClient(app) as client:
+        assert client.get("/console/").status_code == 404
+    assert legacy_console_observation(app)["prefix_hits"] == 1
+
+
+def test_step3_packaging_required_entries_stay_in_sync() -> None:
+    """步3 打包同步登记守卫：四处必备清单原子批 tripwire。
+
+    diagnostics / Install-Jarvis.ps1 / NSI / stage_payload 四处当前
+    都同时含 ui2 与 console 入口；删除批须四处原子去 console 项
+    并同批更新本守卫。任一处单独先删/漏删即红，防清单不一致的
+    安装包（步3 串行门，docs/console-retirement-20261219.md）。
+    """
+    root = Path(__file__).resolve().parents[1]
+    entries = [rel for rel, _kind in diagnostics._INSTALLED_REQUIRED_ENTRIES]
+    assert "ui2-workbench/index.html" in entries
+    assert "console/index.html" in entries
+    for rel in (
+        "Install-Jarvis.ps1",
+        "installer/jarvis-setup.nsi",
+        "packaging/stage_payload.py",
+    ):
+        text = (root / rel).read_text(encoding="utf-8", errors="ignore")
+        assert "ui2-workbench/index.html" in text, rel
+        assert "console/index.html" in text, rel
+
+
 def test_mascot_png_no_longer_depends_on_legacy_console_tree() -> None:
     assert all(
         "console" not in candidate.parts
@@ -117,19 +211,38 @@ def test_mascot_png_no_longer_depends_on_legacy_console_tree() -> None:
 
 
 def test_step8_zero_reference_surfaces_stay_zero() -> None:
-    """第六批片C 步8 证据锁：已清零面不得回潮（删树前置证据）。
+    """步8 证据锁：已清零面不得回潮（删树前置证据）。
 
-    ui2 作者源与 islands 组件层不引用旧 console 主题/源码树；
-    插件与集成面不引用旧 console。任一回潮即红，删除批据此复扫。
+    第六批片C 首锁 ui2 作者源 + islands + 插件/集成；第八批片C
+    扩至实测清零的 ui2-clean 全树、ui2-workbench 入口、frontend
+    全树（构建配置含在内，node_modules/dist 为生成物除外）与
+    src/twa。任一回潮即红，删除批据此复扫。
     """
     root = Path(__file__).resolve().parents[1]
     needles = ("console-src", "console/theme", "console/assets",
                "console/index")
-    surfaces = [root / "ui2-clean" / "index.html"]
-    surfaces += sorted((root / "frontend" / "src").rglob("*.tsx"))
-    surfaces += sorted((root / "frontend" / "src").rglob("*.ts"))
+    text_suffixes = {
+        ".html", ".ts", ".tsx", ".js", ".mjs", ".json", ".md",
+        ".py", ".css", ".txt", ".yml", ".yaml", ".toml",
+    }
+
+    def _text_files(base: Path) -> list[Path]:
+        return sorted(
+            path
+            for path in base.rglob("*")
+            if path.is_file()
+            and path.suffix in text_suffixes
+            and "node_modules" not in path.parts
+            and "dist" not in path.parts
+        )
+
+    surfaces = _text_files(root / "ui2-clean")
+    surfaces += _text_files(root / "frontend")
+    surfaces += _text_files(root / "src" / "twa")
+    surfaces.append(root / "ui2-workbench" / "index.html")
+    assert surfaces, "清零面为空——sparse 检出缺面时不得假绿"
     for path in surfaces:
-        text = path.read_text(encoding="utf-8")
+        text = path.read_text(encoding="utf-8", errors="ignore")
         for needle in needles:
             assert needle not in text, (path, needle)
     for base in ("src/plugins", "src/integrations"):
