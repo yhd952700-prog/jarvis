@@ -1,38 +1,22 @@
-"""ComputerLease: the single Computer registry for JARVIS 2.0.
+"""ComputerLease registry: persistence + calling surface only.
 
-Provenance / adoption
----------------------
-Model borrowed (no upstream code copied, Python rewrite) from Rakazo
-(elie222/rakazo) @ 1cf4ae3, Apache-2.0 -- see
-src/integrations/rakazo/{LICENSE.txt,NOTICE.txt,THIRD_PARTY_NOTICES.md}
-and SBOM-rakazo.json:
+Single-authority split (Hughes dual-engine ruling, 2026-12-19): every
+lease DECISION — fence, expiry, claim, renewal, heldBy, acquire/action/
+transition/wake/idle verdicts, lifecycle graph, local-desktop gate —
+lives only in the TypeScript core ``sidecar/src/computer-lease.ts``
+(adapted from Rakazo computer-execution-lease.ts, Apache-2.0 @ 1cf4ae3;
+see root NOTICE.md and compliance/DUAL-ENGINE-SBOM.json).  The former
+Python decision rules in this file were deleted, not kept as a fallback:
+if the TS core is unreachable every guarded operation fails closed with
+``LeaseError("sidecar_unavailable")``.
 
-* packages/adapters/src/computers/computer-execution-lease.ts
-  (5-minute execution-lease TTL, fence increments on re-acquire,
-  foreign live lease = busy, abandoned lifecycle claim fails closed
-  when the claim stamp is missing)
-* computer-lifecycle.ts (state set stopped/booting/running/
-  suspending/suspended/error/quarantined, claim-stamp fencing)
-* computer-recovery.ts (damage without a later healthy save ->
-  quarantine; fresh damaged machine -> destroy, otherwise stop)
-* computer-idle.ts / computer-wake.ts / computer-replacement.ts /
-  bot-computer-switch.ts (idle reclaim, wake, replacement, explicit
-  switch semantics; read as model only)
-
-Jarvis invariants layered on top (REPORT-computer-driver-audit
-section 3): every lease row carries company_id + space_id + bot_id;
-missing space fails closed; cross-Space access is always denied;
-one Bot holds one live lease by default and taking another Bot's
-computer (or a second computer) requires explicit ``switch=True``
-inside the same Space; local desktop control is OFF per Space by
-default and only an explicit per-Space switch opens it.  The switch
-table lives in the same SQLite registry -- there is no second
-computer/session registry.  desktop_control sessions and automation
-sessions are execution handles; this table is the only lease
-authority they must check against.
-
-No Node sidecar, no cloud/cua backend is enabled here: backend_kind
-is a recorded label, execution backends stay where they are.
+Python owns registration and persistence: the SQLite lease rows and the
+per-Space desktop switch table (the only computer/session registry;
+desktop_control and automation sessions are execution handles that must
+check against it), snapshot marshalling, and applying the TS verdict
+verbatim.  Space isolation is enforced by the TS verdicts (missing
+space / cross-Space rows are refused there); the switch row read here is
+a stored fact passed into the verdict, not a decision made here.
 """
 from __future__ import annotations
 
@@ -45,17 +29,13 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Callable, List, Optional
 
-#: Rakazo EXECUTION_LEASE_MS.
-EXECUTION_LEASE_SECONDS = 5 * 60.0
-#: A booting/suspending claim older than one lease TTL is abandoned.
-BOOT_CLAIM_STALE_SECONDS = EXECUTION_LEASE_SECONDS
-DEFAULT_IDLE_SECONDS = 15 * 60.0
-
-#: Backend kinds that drive the owner's local desktop.  These are
-#: gated by the per-Space desktop switch (default OFF).  Sandboxed /
-#: browser-only kinds are not local-desktop control.
-LOCAL_DESKTOP_BACKEND_KINDS = frozenset(
-    {"local", "desktop", "host", "native", "windows", "macos", "linux-desktop"}
+from src.dual_engine.computer import (
+    ComputerContractError,
+    ComputerRecoveryClient,
+    MissingSpaceError,
+    SidecarUnavailableError,
+    default_client,
+    sidecar_transport,
 )
 
 
@@ -68,39 +48,6 @@ class ComputerState(str, Enum):
     ERROR = "error"
     QUARANTINED = "quarantined"
     REPLACED = "replaced"
-
-
-#: Legal lifecycle transitions.  Anything not listed is denied
-#: (fail-closed); quarantined machines must be replaced, never woken.
-TRANSITIONS = {
-    ComputerState.STOPPED: {ComputerState.BOOTING, ComputerState.REPLACED},
-    ComputerState.BOOTING: {
-        ComputerState.RUNNING, ComputerState.ERROR,
-        ComputerState.QUARANTINED, ComputerState.STOPPED,
-    },
-    ComputerState.RUNNING: {
-        ComputerState.SUSPENDING, ComputerState.SUSPENDED,
-        ComputerState.STOPPED, ComputerState.ERROR,
-        ComputerState.QUARANTINED, ComputerState.REPLACED,
-    },
-    ComputerState.SUSPENDING: {
-        ComputerState.SUSPENDED, ComputerState.RUNNING,
-        ComputerState.ERROR, ComputerState.QUARANTINED,
-    },
-    ComputerState.SUSPENDED: {
-        ComputerState.BOOTING, ComputerState.STOPPED,
-        ComputerState.REPLACED, ComputerState.QUARANTINED,
-    },
-    ComputerState.ERROR: {
-        ComputerState.BOOTING, ComputerState.STOPPED,
-        ComputerState.QUARANTINED, ComputerState.REPLACED,
-    },
-    ComputerState.QUARANTINED: {ComputerState.REPLACED, ComputerState.STOPPED},
-    ComputerState.REPLACED: set(),
-}
-
-#: States in which a live lease may execute actions.
-ACTIONABLE_STATES = frozenset({ComputerState.RUNNING, ComputerState.BOOTING})
 
 
 class LeaseError(RuntimeError):
@@ -128,9 +75,6 @@ class ComputerLease:
     updated_at: float = 0.0
     last_activity_at: float = 0.0
 
-    def is_live(self, now: float) -> bool:
-        return self.lease_expires_at > now and self.state in ACTIONABLE_STATES
-
     def to_dict(self) -> dict:
         return {
             "computer_id": self.computer_id,
@@ -149,21 +93,20 @@ class ComputerLease:
             "last_activity_at": self.last_activity_at,
         }
 
-
-def is_abandoned_claim(updated_at: Optional[float], now: float) -> bool:
-    """Rakazo isAbandonedLifecycleClaim: missing stamp fails closed
-    (treated as live), stamp at least one TTL old is abandoned."""
-    return updated_at is not None and (now - updated_at) >= BOOT_CLAIM_STALE_SECONDS
-
-
-def damage_recovery(*, healthy_save_after_recovery: bool,
-                    already_auto_recovered: bool, fresh: bool) -> str:
-    """Rakazo damageRecovery, pure: only a later healthy save earns
-    another automatic recovery; otherwise quarantine.  A fresh
-    damaged machine is destroyed, a reused one is stopped."""
-    if already_auto_recovered and not healthy_save_after_recovery:
-        return "quarantine"
-    return "destroy" if fresh else "stop"
+    def _snapshot(self) -> dict:
+        """Row snapshot for the TS core (epoch ms on the wire)."""
+        return {
+            "computer_id": self.computer_id,
+            "company_id": self.company_id,
+            "space_id": self.space_id,
+            "bot_id": self.bot_id,
+            "backend_kind": self.backend_kind,
+            "state": self.state.value,
+            "lease_expires_at_ms": int(round(self.lease_expires_at * 1000)),
+            "fence": self.fence,
+            "updated_at_ms": int(round(self.updated_at * 1000)),
+            "last_activity_at_ms": int(round(self.last_activity_at * 1000)),
+        }
 
 
 _SCHEMA = """
@@ -194,20 +137,64 @@ CREATE TABLE IF NOT EXISTS computer_space_switches (
 """
 
 
-def _require(value: str, reason: str) -> str:
-    text = str(value or "").strip()
-    if not text:
-        raise LeaseError(reason)
-    return text
+def _decide(client: ComputerRecoveryClient, method: str, space_id: str,
+            params: dict) -> dict:
+    """Ask the TS core; translate its verdict/absence, never decide here."""
+    try:
+        verdict = client.lease_decide(method, space_id, params)
+    except MissingSpaceError:
+        raise LeaseError("space_missing",
+                         "a Space is required (fail closed)") from None
+    except (SidecarUnavailableError, ComputerContractError) as exc:
+        raise LeaseError("sidecar_unavailable",
+                         f"lease decision core unavailable: {exc}") from None
+    if not verdict.get("allowed"):
+        raise LeaseError(str(verdict.get("reason") or "lease_denied"),
+                         str(verdict.get("message") or ""))
+    return verdict
+
+
+def damage_recovery(*, healthy_save_after_recovery: bool,
+                    already_auto_recovered: bool, fresh: bool,
+                    client: Optional[ComputerRecoveryClient] = None) -> str:
+    """TS-core verdict (Rakazo damageRecovery); no Python copy remains."""
+    verdict = _decide(client or default_client(), "lease_damage_recovery", "", {
+        "healthy_save_after_recovery": healthy_save_after_recovery,
+        "already_auto_recovered": already_auto_recovered,
+        "fresh": fresh,
+    })
+    return str(verdict["decision"])
+
+
+def is_abandoned_claim(updated_at: Optional[float], now: float,
+                       client: Optional[ComputerRecoveryClient] = None) -> bool:
+    """TS-core verdict (Rakazo isAbandonedLifecycleClaim, fail-closed)."""
+    verdict = _decide(client or default_client(), "lease_abandoned_claim", "", {
+        "updated_at_ms": None if updated_at is None
+        else int(round(updated_at * 1000)),
+        "now_ms": int(round(now * 1000)),
+    })
+    return bool(verdict["abandoned"])
 
 
 class ComputerLeaseRegistry:
-    """SQLite-backed single registry for leases + per-Space switch."""
+    """SQLite-backed single registry for leases + per-Space switch.
+
+    ``client``/``sidecar`` inject the TS decision core: a
+    ComputerRecoveryClient, or a running sidecar supervisor/client for
+    IPC.  Default is the real Node one-shot transport to
+    sidecar/src/computer-recovery.ts.  Unreachable core = fail closed.
+    """
 
     def __init__(self, db_path: str, *,
-                 clock: Callable[[], float] = time.time) -> None:
+                 clock: Callable[[], float] = time.time,
+                 client: Optional[ComputerRecoveryClient] = None,
+                 sidecar=None) -> None:
         self._db_path = db_path
         self._clock = clock
+        self._client = client or (
+            ComputerRecoveryClient(sidecar_transport(sidecar))
+            if sidecar is not None else default_client())
         self._lock = threading.RLock()
         if db_path != ":memory:":
             os.makedirs(os.path.dirname(os.path.abspath(db_path)), exist_ok=True)
@@ -221,11 +208,16 @@ class ComputerLeaseRegistry:
         with self._lock:
             self._conn.close()
 
+    def _now_ms(self) -> int:
+        return int(round(self._clock() * 1000))
+
     # ------------------------------------------------ per-Space switch
     def set_space_desktop_enabled(self, space_id: str, enabled: bool,
                                   *, company_id: str = "") -> bool:
         """Explicit per-Space opt-in.  Default (no row) is OFF."""
-        space = _require(space_id, "space_missing")
+        space = str(space_id or "").strip()
+        if not space:
+            raise LeaseError("space_missing")
         with self._lock, self._conn:
             self._conn.execute(
                 "INSERT INTO computer_space_switches"
@@ -241,24 +233,17 @@ class ComputerLeaseRegistry:
         return bool(enabled)
 
     def is_space_desktop_enabled(self, space_id: str) -> bool:
-        space = str(space_id or "").strip()
-        if not space:
-            return False  # missing Space fails closed
+        """Stored switch fact (no row, incl. empty Space, reads OFF)."""
         with self._lock:
             row = self._conn.execute(
                 "SELECT desktop_enabled FROM computer_space_switches"
-                " WHERE space_id = ?", (space,)).fetchone()
+                " WHERE space_id = ?",
+                (str(space_id or "").strip(),)).fetchone()
         return bool(row and row["desktop_enabled"])
 
     def require_space_desktop(self, space_id: str) -> None:
-        if not str(space_id or "").strip():
-            raise LeaseError("space_missing",
-                             "local desktop control requires a Space")
-        if not self.is_space_desktop_enabled(space_id):
-            raise LeaseError(
-                "space_desktop_disabled",
-                "local desktop control is off for this Space "
-                "(default off; enable it per Space explicitly)")
+        _decide(self._client, "lease_desktop_gate", str(space_id or ""), {
+            "desktop_enabled": self.is_space_desktop_enabled(space_id)})
 
     # ------------------------------------------------------------ read
     def _row_to_lease(self, row: sqlite3.Row) -> ComputerLease:
@@ -284,7 +269,9 @@ class ComputerLeaseRegistry:
         return self._row_to_lease(row) if row else None
 
     def list_for_space(self, space_id: str) -> List[ComputerLease]:
-        space = _require(space_id, "space_missing")
+        space = str(space_id or "").strip()
+        if not space:
+            raise LeaseError("space_missing")
         with self._lock:
             rows = self._conn.execute(
                 "SELECT * FROM computer_leases WHERE space_id = ?"
@@ -293,256 +280,237 @@ class ComputerLeaseRegistry:
 
     def live_lease_for_bot(self, space_id: str,
                            bot_id: str) -> Optional[ComputerLease]:
-        now = self._clock()
-        for lease in self.list_for_space(space_id):
-            if lease.bot_id == bot_id and lease.is_live(now):
-                return lease
-        return None
+        leases = self.list_for_space(space_id)
+        verdict = _decide(self._client, "lease_live", space_id, {
+            "bot_id": bot_id, "now_ms": self._now_ms(),
+            "leases": [lease._snapshot() for lease in leases]})
+        cid = verdict.get("computer_id")
+        return self.get(cid) if cid else None
 
     # --------------------------------------------------------- acquire
     def acquire(self, *, company_id: str, space_id: str, bot_id: str,
                 backend_kind: str, computer_id: str = "",
                 workspace_path: str = "", browser_profile_id: str = "",
                 terminal_scope_id: str = "",
-                ttl_seconds: float = EXECUTION_LEASE_SECONDS,
+                ttl_seconds: Optional[float] = None,
                 switch: bool = False) -> ComputerLease:
-        """Acquire (or re-acquire) a lease.
-
-        Denials: missing company/space/bot, local-desktop Space
-        switch off, cross-Space computer, foreign live holder, and
-        a second live computer for the same Bot -- the last two only
-        yield to explicit ``switch=True`` within the same Space.
-        """
-        space = _require(space_id, "space_missing")
-        company = _require(company_id, "company_missing")
-        bot = _require(bot_id, "bot_missing")
-        kind = _require(backend_kind, "backend_kind_missing").lower()
-        if kind in LOCAL_DESKTOP_BACKEND_KINDS:
-            self.require_space_desktop(space)
-        ttl = max(1.0, float(ttl_seconds))
-        now = self._clock()
+        """Acquire (or re-acquire); the TS core decides, Python persists."""
         cid = str(computer_id or "").strip() or ("cmp_" + uuid.uuid4().hex[:16])
-        with self._lock, self._conn:
+        now = self._clock()
+        # Lock across snapshot -> verdict -> write so the verdict cannot
+        # go stale between decision and persistence.
+        with self._lock:
             existing = self.get(cid)
-            if existing is not None:
-                if existing.space_id != space or existing.company_id != company:
-                    raise LeaseError("cross_space",
-                                     "computer belongs to another Space")
-                if existing.state is ComputerState.QUARANTINED:
-                    raise LeaseError("quarantined",
-                                     "quarantined computer must be replaced")
-                if existing.state is ComputerState.REPLACED:
-                    raise LeaseError("replaced", "computer was replaced")
-                if (existing.is_live(now) and existing.bot_id != bot
-                        and not switch):
-                    raise LeaseError(
-                        "computer_busy",
-                        "another Bot holds a live lease; explicit "
-                        "switch=True is required to take over")
-            # One Bot, one live lease by default.
-            for other in self.list_for_space(space):
-                if other.computer_id == cid or other.bot_id != bot:
-                    continue
-                if other.is_live(now):
-                    if not switch:
-                        raise LeaseError(
-                            "bot_already_leased",
-                            "Bot already holds a live lease; explicit "
-                            "switch=True is required for a second computer")
-                    self._release_locked(other.computer_id, now)
-            fence = (existing.fence + 1) if existing else 1
+            space_leases = []
+            if str(space_id or "").strip():
+                space_leases = self.list_for_space(space_id)
+            verdict = _decide(self._client, "lease_acquire",
+                              str(space_id or ""), {
+                "company_id": company_id, "bot_id": bot_id,
+                "backend_kind": backend_kind, "computer_id": cid,
+                "switch": bool(switch), "now_ms": int(round(now * 1000)),
+                "ttl_ms": None if ttl_seconds is None
+                else int(round(float(ttl_seconds) * 1000)),
+                "desktop_enabled": self.is_space_desktop_enabled(space_id),
+                "existing": existing._snapshot() if existing else None,
+                "space_leases": [l._snapshot() for l in space_leases],
+            })
             created = existing.created_at if existing else now
-            self._conn.execute(
-                "INSERT INTO computer_leases (computer_id, company_id,"
-                " space_id, bot_id, backend_kind, state,"
-                " lease_expires_at, workspace_path, browser_profile_id,"
-                " terminal_scope_id, fence, created_at, updated_at,"
-                " last_activity_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
-                " ON CONFLICT(computer_id) DO UPDATE SET"
-                " bot_id=excluded.bot_id, backend_kind=excluded.backend_kind,"
-                " state=excluded.state,"
-                " lease_expires_at=excluded.lease_expires_at,"
-                " workspace_path=excluded.workspace_path,"
-                " browser_profile_id=excluded.browser_profile_id,"
-                " terminal_scope_id=excluded.terminal_scope_id,"
-                " fence=excluded.fence, updated_at=excluded.updated_at,"
-                " last_activity_at=excluded.last_activity_at",
-                (cid, company, space, bot, kind,
-                 ComputerState.RUNNING.value, now + ttl,
-                 str(workspace_path or ""), str(browser_profile_id or ""),
-                 str(terminal_scope_id or ""), fence, created, now, now),
-            )
+            with self._conn:
+                for release_id in verdict["release_ids"]:
+                    self._conn.execute(
+                        "UPDATE computer_leases SET state = ?,"
+                        " lease_expires_at = ?, updated_at = ?"
+                        " WHERE computer_id = ?",
+                        (verdict["release_state"],
+                         verdict["release_expires_at_ms"] / 1000.0, now,
+                         release_id))
+                self._conn.execute(
+                    "INSERT INTO computer_leases (computer_id, company_id,"
+                    " space_id, bot_id, backend_kind, state,"
+                    " lease_expires_at, workspace_path, browser_profile_id,"
+                    " terminal_scope_id, fence, created_at, updated_at,"
+                    " last_activity_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+                    " ON CONFLICT(computer_id) DO UPDATE SET"
+                    " bot_id=excluded.bot_id,"
+                    " backend_kind=excluded.backend_kind,"
+                    " state=excluded.state,"
+                    " lease_expires_at=excluded.lease_expires_at,"
+                    " workspace_path=excluded.workspace_path,"
+                    " browser_profile_id=excluded.browser_profile_id,"
+                    " terminal_scope_id=excluded.terminal_scope_id,"
+                    " fence=excluded.fence, updated_at=excluded.updated_at,"
+                    " last_activity_at=excluded.last_activity_at",
+                    (cid, str(company_id).strip(), str(space_id).strip(),
+                     str(bot_id).strip(), verdict["backend_kind"],
+                     verdict["state"],
+                     verdict["lease_expires_at_ms"] / 1000.0,
+                     str(workspace_path or ""),
+                     str(browser_profile_id or ""),
+                     str(terminal_scope_id or ""), int(verdict["fence"]),
+                     created, now, now),
+                )
         lease = self.get(cid)
         assert lease is not None
         return lease
 
+    def _verdict_for(self, method: str, computer_id: str, space_id: str,
+                     bot_id: str, extra: Optional[dict] = None) -> dict:
+        lease = self.get(computer_id)
+        params = {"bot_id": bot_id, "now_ms": self._now_ms(),
+                  "lease": lease._snapshot() if lease else None}
+        params.update(extra or {})
+        return _decide(self._client, method, str(space_id or ""), params)
+
     def renew(self, computer_id: str, *, space_id: str, bot_id: str,
-              ttl_seconds: float = EXECUTION_LEASE_SECONDS) -> ComputerLease:
-        """Heartbeat.  Expired leases cannot be renewed back to life;
-        the holder must re-acquire (fence increments)."""
-        lease = self._checked(computer_id, space_id, bot_id)
-        now = self._clock()
-        if lease.lease_expires_at <= now:
-            raise LeaseError("lease_expired", "expired lease cannot renew")
-        with self._lock, self._conn:
-            self._conn.execute(
-                "UPDATE computer_leases SET lease_expires_at = ?,"
-                " updated_at = ?, last_activity_at = ?"
-                " WHERE computer_id = ? AND fence = ?",
-                (now + max(1.0, float(ttl_seconds)), now, now,
-                 lease.computer_id, lease.fence))
-        renewed = self.get(lease.computer_id)
+              ttl_seconds: Optional[float] = None,
+              fence: Optional[int] = None) -> ComputerLease:
+        """Heartbeat; TS refuses expired/stale-fence renewal."""
+        with self._lock:
+            verdict = self._verdict_for(
+                "lease_renew_decision", computer_id, space_id, bot_id, {
+                    "fence": fence,
+                    "ttl_ms": None if ttl_seconds is None
+                    else int(round(float(ttl_seconds) * 1000))})
+            now = self._clock()
+            with self._conn:
+                self._conn.execute(
+                    "UPDATE computer_leases SET lease_expires_at = ?,"
+                    " updated_at = ?, last_activity_at = ?"
+                    " WHERE computer_id = ? AND fence = ?",
+                    (verdict["lease_expires_at_ms"] / 1000.0, now, now,
+                     computer_id, int(verdict["fence"])))
+        renewed = self.get(computer_id)
         assert renewed is not None
         return renewed
 
     def release(self, computer_id: str, *, space_id: str,
-                bot_id: str) -> ComputerLease:
-        lease = self._checked(computer_id, space_id, bot_id)
-        with self._lock, self._conn:
-            self._release_locked(lease.computer_id, self._clock())
-        released = self.get(lease.computer_id)
+                bot_id: str,
+                fence: Optional[int] = None) -> ComputerLease:
+        with self._lock:
+            verdict = self._verdict_for(
+                "lease_release_decision", computer_id, space_id, bot_id,
+                {"fence": fence})
+            with self._conn:
+                self._conn.execute(
+                    "UPDATE computer_leases SET state = ?,"
+                    " lease_expires_at = ?, updated_at = ?"
+                    " WHERE computer_id = ?",
+                    (verdict["state"],
+                     verdict["lease_expires_at_ms"] / 1000.0,
+                     self._clock(), computer_id))
+        released = self.get(computer_id)
         assert released is not None
         return released
 
-    def _release_locked(self, computer_id: str, now: float) -> None:
-        self._conn.execute(
-            "UPDATE computer_leases SET state = ?, lease_expires_at = ?,"
-            " updated_at = ? WHERE computer_id = ?",
-            (ComputerState.STOPPED.value, now, now, computer_id))
-
     # ------------------------------------------------------ action gate
-    def _checked(self, computer_id: str, space_id: str,
-                 bot_id: str) -> ComputerLease:
-        space = _require(space_id, "space_missing")
-        bot = _require(bot_id, "bot_missing")
-        lease = self.get(computer_id)
-        if lease is None:
-            raise LeaseError("computer_not_found", str(computer_id))
-        if lease.space_id != space:
-            raise LeaseError("cross_space",
-                             "computer belongs to another Space")
-        if lease.bot_id != bot:
-            raise LeaseError("not_lease_holder",
-                             "lease is held by another Bot")
-        return lease
-
     def assert_action_allowed(self, computer_id: str, *, space_id: str,
-                              bot_id: str) -> ComputerLease:
-        """Gate every Computer/Terminal/Browser/Sandbox action must
-        pass: same Space, same Bot, live (unexpired) lease, actionable
-        state, and -- for local desktop kinds -- the Space switch
-        still on.  Touches last_activity_at on success."""
-        lease = self._checked(computer_id, space_id, bot_id)
-        now = self._clock()
-        if lease.lease_expires_at <= now:
-            raise LeaseError("lease_expired",
-                             "expired lease: action refused")
-        if lease.state not in ACTIONABLE_STATES:
-            raise LeaseError("computer_not_running",
-                             f"computer state is {lease.state.value}")
-        if lease.backend_kind in LOCAL_DESKTOP_BACKEND_KINDS:
-            self.require_space_desktop(space_id)
-        with self._lock, self._conn:
-            self._conn.execute(
-                "UPDATE computer_leases SET last_activity_at = ?"
-                " WHERE computer_id = ?", (now, lease.computer_id))
-        touched = self.get(lease.computer_id)
+                              bot_id: str,
+                              fence: Optional[int] = None) -> ComputerLease:
+        """Gate every Computer/Terminal/Browser/Sandbox action must pass;
+        the TS core decides, success touches last_activity_at."""
+        with self._lock:
+            self._verdict_for("lease_action", computer_id, space_id, bot_id, {
+                "fence": fence,
+                "desktop_enabled": self.is_space_desktop_enabled(space_id)})
+            with self._conn:
+                self._conn.execute(
+                    "UPDATE computer_leases SET last_activity_at = ?"
+                    " WHERE computer_id = ?", (self._clock(), computer_id))
+        touched = self.get(computer_id)
         assert touched is not None
         return touched
 
     # ------------------------------------------------------- lifecycle
     def transition(self, computer_id: str, to_state: ComputerState, *,
                    space_id: str, bot_id: str) -> ComputerLease:
-        lease = self._checked(computer_id, space_id, bot_id)
-        target = ComputerState(to_state)
-        if target not in TRANSITIONS[lease.state]:
-            raise LeaseError(
-                "illegal_transition",
-                f"{lease.state.value} -> {target.value} is not allowed")
-        now = self._clock()
-        with self._lock, self._conn:
-            self._conn.execute(
-                "UPDATE computer_leases SET state = ?, updated_at = ?"
-                " WHERE computer_id = ?",
-                (target.value, now, lease.computer_id))
-        moved = self.get(lease.computer_id)
+        with self._lock:
+            verdict = self._verdict_for(
+                "lease_transition", computer_id, space_id, bot_id,
+                {"to_state": ComputerState(to_state).value})
+            with self._conn:
+                self._conn.execute(
+                    "UPDATE computer_leases SET state = ?, updated_at = ?"
+                    " WHERE computer_id = ?",
+                    (verdict["state"], self._clock(), computer_id))
+        moved = self.get(computer_id)
         assert moved is not None
         return moved
 
-    def idle_sweep(self, *, idle_seconds: float = DEFAULT_IDLE_SECONDS
+    def idle_sweep(self, *, idle_seconds: Optional[float] = None
                    ) -> List[str]:
-        """Running computers idle past the threshold suspend and
-        their lease expires immediately (actions refused until wake).
-        Returns the suspended computer ids."""
-        now = self._clock()
-        swept: List[str] = []
-        with self._lock, self._conn:
+        """TS decides which running computers are idle past threshold."""
+        with self._lock:
             rows = self._conn.execute(
-                "SELECT * FROM computer_leases WHERE state = ?",
-                (ComputerState.RUNNING.value,)).fetchall()
-            for row in rows:
-                lease = self._row_to_lease(row)
-                if now - lease.last_activity_at >= float(idle_seconds):
+                "SELECT * FROM computer_leases").fetchall()
+            verdict = _decide(self._client, "lease_idle_sweep", "", {
+                "now_ms": self._now_ms(),
+                "idle_ms": None if idle_seconds is None
+                else int(round(float(idle_seconds) * 1000)),
+                "leases": [self._row_to_lease(r)._snapshot() for r in rows]})
+            now = self._clock()
+            with self._conn:
+                for cid in verdict["sweep_ids"]:
                     self._conn.execute(
                         "UPDATE computer_leases SET state = ?,"
                         " lease_expires_at = ?, updated_at = ?"
                         " WHERE computer_id = ?",
-                        (ComputerState.SUSPENDED.value, now, now,
-                         lease.computer_id))
-                    swept.append(lease.computer_id)
-        return swept
+                        (verdict["state"],
+                         verdict["lease_expires_at_ms"] / 1000.0, now, cid))
+        return list(verdict["sweep_ids"])
 
     def wake(self, computer_id: str, *, space_id: str, bot_id: str,
-             ttl_seconds: float = EXECUTION_LEASE_SECONDS) -> ComputerLease:
-        """Suspended/stopped/error -> booting -> running with a fresh
-        lease.  Quarantined/replaced machines cannot wake."""
-        lease = self._checked(computer_id, space_id, bot_id)
-        if lease.state in (ComputerState.QUARANTINED,
-                           ComputerState.REPLACED):
-            raise LeaseError("cannot_wake",
-                             f"{lease.state.value} computer must be replaced")
-        if lease.backend_kind in LOCAL_DESKTOP_BACKEND_KINDS:
-            self.require_space_desktop(space_id)
-        if lease.state is not ComputerState.RUNNING:
-            self.transition(computer_id, ComputerState.BOOTING,
-                            space_id=space_id, bot_id=bot_id)
-            self.transition(computer_id, ComputerState.RUNNING,
-                            space_id=space_id, bot_id=bot_id)
-        now = self._clock()
-        with self._lock, self._conn:
-            self._conn.execute(
-                "UPDATE computer_leases SET lease_expires_at = ?,"
-                " fence = fence + 1, updated_at = ?,"
-                " last_activity_at = ? WHERE computer_id = ?",
-                (now + max(1.0, float(ttl_seconds)), now, now,
-                 lease.computer_id))
-        woken = self.get(lease.computer_id)
+             ttl_seconds: Optional[float] = None) -> ComputerLease:
+        """Suspended/stopped/error -> running with a fresh lease (TS path)."""
+        with self._lock:
+            verdict = self._verdict_for(
+                "lease_wake", computer_id, space_id, bot_id, {
+                    "ttl_ms": None if ttl_seconds is None
+                    else int(round(float(ttl_seconds) * 1000)),
+                    "desktop_enabled":
+                        self.is_space_desktop_enabled(space_id)})
+            now = self._clock()
+            with self._conn:
+                self._conn.execute(
+                    "UPDATE computer_leases SET state = ?,"
+                    " lease_expires_at = ?, fence = ?, updated_at = ?,"
+                    " last_activity_at = ? WHERE computer_id = ?",
+                    (verdict["state"],
+                     verdict["lease_expires_at_ms"] / 1000.0,
+                     int(verdict["fence"]), now, now, computer_id))
+        woken = self.get(computer_id)
         assert woken is not None
         return woken
 
     def replace(self, old_computer_id: str, *, space_id: str, bot_id: str,
                 backend_kind: str = "", workspace_path: str = "",
                 browser_profile_id: str = "", terminal_scope_id: str = "",
-                ttl_seconds: float = EXECUTION_LEASE_SECONDS
-                ) -> ComputerLease:
-        """Replacement: old machine is marked replaced (terminal),
-        a fresh computer is leased to the same Bot in the same Space."""
-        old = self._checked(old_computer_id, space_id, bot_id)
-        now = self._clock()
-        with self._lock, self._conn:
-            self._conn.execute(
-                "UPDATE computer_leases SET state = ?,"
-                " lease_expires_at = ?, updated_at = ?"
-                " WHERE computer_id = ?",
-                (ComputerState.REPLACED.value, now, now, old.computer_id))
-        return self.acquire(
-            company_id=old.company_id, space_id=old.space_id,
-            bot_id=old.bot_id,
-            backend_kind=backend_kind or old.backend_kind,
-            workspace_path=workspace_path or old.workspace_path,
-            browser_profile_id=browser_profile_id or old.browser_profile_id,
-            terminal_scope_id=terminal_scope_id or old.terminal_scope_id,
-            ttl_seconds=ttl_seconds)
+                ttl_seconds: Optional[float] = None) -> ComputerLease:
+        """Old machine marked replaced (TS verdict), fresh lease acquired
+        through the same TS acquire decision."""
+        with self._lock:
+            old = self.get(old_computer_id)
+            verdict = self._verdict_for(
+                "lease_replace", old_computer_id, space_id, bot_id)
+            assert old is not None  # TS denied above when missing
+            with self._conn:
+                self._conn.execute(
+                    "UPDATE computer_leases SET state = ?,"
+                    " lease_expires_at = ?, updated_at = ?"
+                    " WHERE computer_id = ?",
+                    (verdict["state"],
+                     verdict["lease_expires_at_ms"] / 1000.0,
+                     self._clock(), old.computer_id))
+            return self.acquire(
+                company_id=old.company_id, space_id=old.space_id,
+                bot_id=old.bot_id,
+                backend_kind=backend_kind or old.backend_kind,
+                workspace_path=workspace_path or old.workspace_path,
+                browser_profile_id=browser_profile_id
+                or old.browser_profile_id,
+                terminal_scope_id=terminal_scope_id
+                or old.terminal_scope_id,
+                ttl_seconds=ttl_seconds)
 
 
 _default_registry: Optional[ComputerLeaseRegistry] = None
@@ -551,9 +519,8 @@ _default_lock = threading.Lock()
 
 def get_default_registry() -> ComputerLeaseRegistry:
     """Process-wide registry.  DB path: JARVIS_COMPUTER_LEASE_DB env,
-    else the unified data root (same resolver as automation tickets),
-    else ./data/computer_leases.db.  Switch defaults stay OFF in a
-    fresh DB -- nothing is auto-enabled."""
+    else the unified data root, else ./data/computer_leases.db.  Switch
+    defaults stay OFF in a fresh DB -- nothing is auto-enabled."""
     global _default_registry
     if _default_registry is None:
         with _default_lock:
@@ -591,10 +558,7 @@ def reset_default_registry() -> None:
 
 
 __all__ = [
-    "ACTIONABLE_STATES", "BOOT_CLAIM_STALE_SECONDS",
     "ComputerLease", "ComputerLeaseRegistry", "ComputerState",
-    "DEFAULT_IDLE_SECONDS", "EXECUTION_LEASE_SECONDS",
-    "LOCAL_DESKTOP_BACKEND_KINDS", "LeaseError", "TRANSITIONS",
-    "damage_recovery", "get_default_registry", "is_abandoned_claim",
-    "reset_default_registry",
+    "LeaseError", "damage_recovery", "get_default_registry",
+    "is_abandoned_claim", "reset_default_registry",
 ]

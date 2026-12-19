@@ -26,6 +26,7 @@ types stripped, React hook and Rakazo desktop bridge dropped, mounted as
 stringified for numeric/boolean columns. Rakazo's own NOTICE (OpenMausBot /
 hermes-official-plugins attributions for its agent-import code) does not
 apply to the adapted files above, which contain none of that code.
+Rakazo computer core (Apache License 2.0, 2026-12-19): `sidecar/src/computer-lease.ts` and `sidecar/src/computer-recovery.ts` adapt `packages/adapters/src/computers/computer-execution-lease.ts`, `computer-recovery.ts`, and `packages/core/src/computers/computer-state.ts` (RELEASED_CONTROL) from Rakazo commit 1cf4ae3349e602973d8212eb30edb941a26698b3. Changes: Prisma/Postgres queries re-expressed as pure verdict functions over caller-supplied snapshots (Python owns SQLite persistence), JARVIS Space/switch verdicts and registry lifecycle graph added, lease decisions deleted from Python so the TS core is the single authority. Rakazo NOTICE chain retained per compliance/DUAL-ENGINE-SBOM.json.
 OpenMausBot（前端组件逻辑移植，2026-12-19）：`ui2-clean/foundation.inline.js`
 中 JarvisClean.ui 的 picker-placement / menu-keys / bottom-follow /
 bot-unread 四个模块适配自 OpenMausBot

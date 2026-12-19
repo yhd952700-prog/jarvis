@@ -18,8 +18,10 @@
  * Rakazo's own NOTICE (OpenMausBot / hermes-official-plugins attributions
  * for its agent-import code) does not apply: none of that code is here.
  * License: https://www.apache.org/licenses/LICENSE-2.0
- * NOTICE registration for the merge: see shard report; root NOTICE.md is
- * owned by the merge line, not edited here.
+ * NOTICE/SBOM registration: root NOTICE.md (Rakazo sidecar entry) and
+ * compliance/DUAL-ENGINE-SBOM.json (rakazo component). Lease decisions
+ * live in computer-lease.ts (single authority); this file re-exports
+ * its predicates for existing importers and routes lease_* dispatch.
  *
  * JARVIS adaptations (not upstream):
  * - Every guarded entry requires a non-empty `space_id`; a computer/lease
@@ -35,6 +37,39 @@
 import { readFileSync } from "node:fs";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
+import {
+  BOOT_CLAIM_STALE_MS,
+  CrossSpaceError,
+  EXECUTION_LEASE_MS,
+  LEASE_METHODS,
+  MissingSpaceError,
+  assertSameSpace,
+  dispatchComputerLease,
+  hasForeignExecutionLease,
+  heldByNobodyElse,
+  isAbandonedLifecycleClaim,
+  isLiveSuspending,
+  leaseRenewalExpiry,
+  releasedLease,
+  requireSpaceId,
+} from "./computer-lease.ts";
+import type { ExecutionLeaseSnapshot } from "./computer-lease.ts";
+
+export {
+  BOOT_CLAIM_STALE_MS,
+  CrossSpaceError,
+  EXECUTION_LEASE_MS,
+  MissingSpaceError,
+  assertSameSpace,
+  hasForeignExecutionLease,
+  heldByNobodyElse,
+  isAbandonedLifecycleClaim,
+  isLiveSuspending,
+  leaseRenewalExpiry,
+  releasedLease,
+  requireSpaceId,
+};
+export type { ExecutionLeaseSnapshot };
 
 export type ComputerState =
   | "booting"
@@ -188,162 +223,14 @@ export function failedReplacementState(
 }
 
 // ---------------------------------------------------------------------------
-// Upstream lease constants/predicates (computer-execution-lease.ts).
-// Prisma queries become pure predicates over snapshots Python supplies.
+// JARVIS legal transition graph (adaptation, not upstream). Space guard
+// and lease predicates live in computer-lease.ts (single authority).
 // ---------------------------------------------------------------------------
-
-export const EXECUTION_LEASE_MS = 5 * 60_000;
-/**
- * Dedicated / lease-less boots never write an execution-lease row, so this stamp age is the
- * lower bound before reclaim/Reset may treat a lease-less claim as abandoned. Slow dedicated
- * boots past this window stay protected while their run worker lease still heartbeats.
- */
-export const BOOT_CLAIM_STALE_MS = EXECUTION_LEASE_MS;
-
-/**
- * Booting and suspending claims newer than an execution-lease TTL are live.
- * Older ones are abandoned: the worker died mid-transition, and Reset or a later
- * provision may reclaim them. Missing stamps fail closed (treated as live).
- */
-export function isAbandonedLifecycleClaim(
-  updatedAt: Date | null | undefined,
-  now: number = Date.now(),
-): boolean {
-  return updatedAt instanceof Date && now - updatedAt.getTime() >= BOOT_CLAIM_STALE_MS;
-}
-
-export function isLiveSuspending(computer: { state: string; updatedAt?: Date | null }): boolean {
-  return computer.state === "suspending" && !isAbandonedLifecycleClaim(computer.updatedAt);
-}
-
-export interface ExecutionLeaseSnapshot {
-  space_id: string;
-  computerId: string;
-  botId: string;
-  runId: string;
-  fence: number;
-  expiresAtMs: number;
-}
-
-/**
- * Pure form of upstream hasForeignExecutionLease: a live execution lease held
- * by some OTHER bot on this computer (expiresAt > now, botId != caller).
- */
-export function hasForeignExecutionLease(
-  leases: readonly ExecutionLeaseSnapshot[],
-  query: { space_id: string; computerId: string; botId: string; nowMs: number },
-): boolean {
-  assertLeaseSpaces(leases, query.space_id, query.computerId);
-  return leases.some(
-    (lease) =>
-      lease.computerId === query.computerId &&
-      lease.botId !== query.botId &&
-      lease.expiresAtMs > query.nowMs,
-  );
-}
-
-/**
- * Pure form of upstream heldByNobodyElse: no live lease on this computer
- * except possibly our own (runId + fence). A lease that merely expired
- * without being taken still passes.
- */
-export function heldByNobodyElse(
-  leases: readonly ExecutionLeaseSnapshot[],
-  own: { runId: string; fence: number } | null,
-  query: { space_id: string; computerId: string; nowMs: number },
-): boolean {
-  assertLeaseSpaces(leases, query.space_id, query.computerId);
-  return !leases.some(
-    (lease) =>
-      lease.computerId === query.computerId &&
-      lease.expiresAtMs > query.nowMs &&
-      !(own && lease.runId === own.runId && lease.fence === own.fence),
-  );
-}
-
-/**
- * Pure form of renewComputerExecutionLease / holdComputerExecutionLeaseForTakeover:
- * renewal only lands while the lease is still live (upstream updateMany where
- * expiresAt > now, count === 1). Returns the new expiry, or null when the
- * lease already expired and must not be resurrected. A null lease (dedicated
- * boot) renews trivially upstream; here that is the caller's branch, so this
- * function requires a real snapshot.
- */
-export function leaseRenewalExpiry(
-  lease: ExecutionLeaseSnapshot,
-  nowMs: number,
-  holdForTakeover: boolean = false,
-): number | null {
-  if (lease.expiresAtMs <= nowMs) return null;
-  return nowMs + (holdForTakeover ? 24 * 60 * 60_000 : EXECUTION_LEASE_MS);
-}
-
-/**
- * Pure form of releaseComputerExecutionLease: keep the row as an expired
- * tombstone so the next run for this bot increments its fence. Deleting it
- * resets the fence to 1, which lets a still-open screen session from the
- * previous run reject the new run as stale. Python persists the tombstone.
- */
-export function releasedLease(
-  lease: ExecutionLeaseSnapshot,
-  nowMs: number,
-): ExecutionLeaseSnapshot {
-  return { ...lease, expiresAtMs: Math.min(lease.expiresAtMs, nowMs) };
-}
-
-// ---------------------------------------------------------------------------
-// JARVIS Space guard + legal transition graph (adaptation, not upstream).
-// ---------------------------------------------------------------------------
-
-export class MissingSpaceError extends Error {
-  constructor(message: string = "space_id is required") {
-    super(message);
-    this.name = "MissingSpaceError";
-  }
-}
-
-export class CrossSpaceError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "CrossSpaceError";
-  }
-}
 
 export class IllegalTransitionError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "IllegalTransitionError";
-  }
-}
-
-export function requireSpaceId(spaceId: unknown): string {
-  if (typeof spaceId !== "string" || spaceId.trim() === "") {
-    throw new MissingSpaceError();
-  }
-  return spaceId;
-}
-
-export function assertSameSpace(expectedSpaceId: string, actualSpaceId: unknown, what: string): void {
-  const expected = requireSpaceId(expectedSpaceId);
-  if (actualSpaceId !== undefined && actualSpaceId !== null && actualSpaceId !== expected) {
-    throw new CrossSpaceError(
-      `${what} belongs to space ${String(actualSpaceId)}, not ${expected}; cross-Space computer transfer refused`,
-    );
-  }
-}
-
-function assertLeaseSpaces(
-  leases: readonly ExecutionLeaseSnapshot[],
-  spaceId: string,
-  computerId: string,
-): void {
-  const expected = requireSpaceId(spaceId);
-  for (const lease of leases) {
-    if (lease.computerId === computerId && lease.space_id !== expected) {
-      throw new CrossSpaceError(
-        `lease on computer ${computerId} belongs to space ${lease.space_id}, not ${expected}; cross-Space computer transfer refused`,
-      );
-    }
   }
 }
 
@@ -429,6 +316,9 @@ function dateOrNull(value: unknown): Date | null {
 }
 
 export function dispatchComputerRecovery(request: ComputerRecoveryRequest): unknown {
+  if (LEASE_METHODS.includes(request?.method)) {
+    return dispatchComputerLease(request);
+  }
   const spaceId = requireSpaceId(request?.space_id);
   const params = asRecord(request.params ?? {}, "params");
   switch (request.method) {
