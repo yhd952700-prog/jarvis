@@ -6,8 +6,11 @@
 
 - ``get_logger(name)``：返回 ``jarvis.*`` 命名空间下的标准 ``logging.Logger``，
   自动注入 trace / correlation id 到每条日志记录（无需显式传参）。
-- ``TraceContext``：基于 ``contextvars`` 的调用链上下文，跨函数/协程透传
-  ``trace_id`` 与 ``correlation_id``。
+- ``TraceContext``：调用链上下文，跨函数/协程透传 ``trace_id`` 与
+  ``correlation_id``。span 真相唯一在 OpenTelemetry 权威
+  （``src.observability.tracing``，2026-12-19 分片 B）：``trace_id`` 缺省
+  读 OTel current span context，显式 ``set(trace_id=...)`` 仅作既有调用方
+  注入/覆盖；``correlation_id`` 非 OTel 概念，保留 contextvar 透传。
 - ``observe(phase)``：函数/方法装饰器，自动记录 ENTER（DEBUG）/ EXIT（INFO，
   含耗时与 outcome）/ ERROR（异常原样抛出，不改控制流）。
 - ``recent_traces()``：进程内 capped 环形缓冲，记录最近 N 条能力层调用事件，
@@ -44,7 +47,18 @@ class TraceContext:
 
     @classmethod
     def current(cls) -> "TraceContext":
-        return cls(trace_id=_trace_id.get(), correlation_id=_correlation_id.get())
+        trace_id = _trace_id.get()
+        if trace_id is None:
+            # 缺省读 OTel 权威的 current span（真 span 在场时日志/审计与
+            # 导出 span 同一 trace_id）；惰性 import 保本模块零硬依赖，
+            # 权威层不可用/无 span 时回落 None，行为与此前一致。
+            try:
+                from ..observability.tracing import current_trace_id
+
+                trace_id = current_trace_id()
+            except Exception:  # noqa: BLE001 - 可观测性不得打断业务
+                trace_id = None
+        return cls(trace_id=trace_id, correlation_id=_correlation_id.get())
 
     @classmethod
     def set(

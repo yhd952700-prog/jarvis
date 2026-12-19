@@ -124,3 +124,38 @@ def test_correlation_id_persists_via_logger_record(caplog):
     recs = [r for r in caplog.records if r.getMessage().startswith("EXIT")]
     assert recs
     assert recs[0].correlation_id == "cid-xyz"
+
+
+def test_trace_context_reads_otel_current_span(monkeypatch):
+    """分片 B：未显式 set trace_id 时，TraceContext 读 OTel current span。
+
+    真 span 在场时日志/审计 trace_id 与导出 span 同一 id；显式 set 仍优先
+    （既有调用方注入兼容）；correlation_id 保留 contextvar 透传。
+    """
+    from src.observability import tracing as otel_tracing
+
+    if not otel_tracing._OTEL_AVAILABLE:
+        pytest.skip("opentelemetry 未真装包（降级环境）")
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
+        InMemorySpanExporter,
+    )
+
+    monkeypatch.delenv("OTEL_EXPORTER_OTLP_ENDPOINT", raising=False)
+    exporter = InMemorySpanExporter()
+    assert otel_tracing.setup_tracing(
+        service_name="jarvis-test", span_exporter=exporter
+    ) is not None
+    try:
+        TraceContext.set(correlation_id="cid-otel")
+        assert TraceContext.current().trace_id is None  # 无 span 时回落 None
+        with otel_tracing.create_span("ai.op") as span:
+            expected = format(span.get_span_context().trace_id, "032x")
+            ctx = TraceContext.current()
+            assert ctx.trace_id == expected
+            assert ctx.correlation_id == "cid-otel"
+            TraceContext.set(trace_id="explicit-override")
+            assert TraceContext.current().trace_id == "explicit-override"
+    finally:
+        otel_tracing.shutdown_tracing()
+    (exported,) = exporter.get_finished_spans()
+    assert format(exported.context.trace_id, "032x") == expected

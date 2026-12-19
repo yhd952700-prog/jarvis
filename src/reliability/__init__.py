@@ -1,7 +1,9 @@
-"""JARVIS reliability & SRE observability scaffolding (stdlib-only).
+"""JARVIS reliability & SRE observability scaffolding.
 
-This package provides dependency-free reliability signals that *complement* (never
-replace) the existing ``src.observability`` Prometheus/OTel stack. It is
+This package provides reliability signals that *complement* (never
+replace) the existing ``src.observability`` Prometheus/OTel stack; tracing
+delegates to that stack's OpenTelemetry authority (no second span
+implementation here). It is
 OBSERVATIONAL ONLY: it never mutates the audit record of record; chain-fork
 healing is owned by U3 (chain-fork recovery framework — see
 ``docs/autonomous/UNKNOWN-TO-OWNER.md``).
@@ -11,7 +13,8 @@ Modules
 metrics         Counter / Gauge / Histogram primitives + Prometheus text exposition.
 audit_metrics   Audit-chain signals wired to ``src.kernels.audit`` public API (read-only).
 structured_log  JSON structured-logging helpers (own namespace, non-intrusive).
-tracing         Lightweight span/trace hooks (emitted as structured logs + duration metric).
+tracing         Span API delegating to the OTel authority in src.observability.tracing
+                (adapter keeps the duration histogram + structured logs only).
 
 Hard boundary honoured: no subsystem here modifies kernel logic; every module
 ships with tests, verification notes, docs (module docstrings), observability

@@ -168,6 +168,11 @@ async def subsystem_readiness(request: Request) -> JSONResponse:
                 {key: value for key, value in subsystem.items()
                  if key not in ("user_message", "technical_detail", "status_label", "display_name")}
             ))
+        # tracing 状态（OTel 唯一权威）：诊断面可读 span 是否真导出，
+        # 只含布尔/类型名，不含端点等配置值。
+        from ..observability.tracing import tracing_status
+
+        body["tracing"] = tracing_status()
         body["status_label"] = status_label(body.get("status"))
         body["user_message"] = (
             "全部子系统运行正常" if report.ready
@@ -290,12 +295,14 @@ def observability_metrics() -> Dict[str, Any]:
     """
     try:
         from ..observability.metrics import get_metric_collector
+        from ..observability.tracing import tracing_status
 
         snapshot = get_metric_collector().collect_snapshot()
+        tracing = tracing_status()
     except Exception as exc:  # noqa: BLE001 - never 500 on observability read
         logger.warning("metric snapshot failed: %s", exc, exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="指标采集暂时不可用，本次读取没有完成。请稍后重试。",
         )
-    return {"metrics": snapshot}
+    return {"metrics": snapshot, "tracing": tracing}

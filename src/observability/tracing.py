@@ -56,11 +56,13 @@ _env_metrics_attempted = False
 
 
 # Tracing utility functions for AI operation tracking
-def create_span(name: str, **kwargs):
+def create_span(name: str, scope: Optional[str] = None, **kwargs):
     """创建一个追踪 span
 
     Args:
         name: Span 名称
+        scope: instrumentation scope 名（模块名）；缺省服务名。适配层
+            （如 src.reliability.tracing）传自己的模块名，span 来源可辨。
         **kwargs: 追踪属性（如 ``attributes={...}``，透传给 start_span）
 
     返回上下文管理器：既可 ``with create_span(...) as span:``（span 真入
@@ -72,7 +74,7 @@ def create_span(name: str, **kwargs):
         return _NoopSpanContextmanager(name, kwargs.get("attributes", {}))
     # instrumentation scope 是模块名，不是 span 名（此前 get_tracer(name)
     # 把每个 span 名都注册成一个 scope）。
-    tracer = get_tracer(_DEFAULT_SERVICE_NAME)
+    tracer = get_tracer(scope or _DEFAULT_SERVICE_NAME)
     span = tracer.start_span(name, **kwargs)
     return _SpanContextmanager(span)
 
@@ -483,6 +485,48 @@ def get_meter(name: str = _DEFAULT_SERVICE_NAME):
     if _meter_provider is not None:
         return _meter_provider.get_meter(name)
     return metrics.get_meter(name)
+
+
+def current_trace_id() -> Optional[str]:
+    """OTel current span 的 trace_id（32 位 hex）；无有效 span 时 None。
+
+    供日志/审计的 correlation 透传读真 span 上下文（src.ai.observability
+    TraceContext 缺省走此路），调用方不必直接 import opentelemetry。
+    """
+    if not _OTEL_AVAILABLE:
+        return None
+    try:
+        span_context = trace.get_current_span().get_span_context()
+    except Exception:  # noqa: BLE001 - 可观测性不得抛
+        return None
+    if span_context is None or not span_context.is_valid:
+        return None
+    return format(span_context.trace_id, "032x")
+
+
+def tracing_status() -> Dict[str, Any]:
+    """tracing 状态快照，供诊断 API 读（/v1/ready/subsystems 等）。
+
+    只报布尔/类型名，不报端点值等配置内容。``provider_configured`` 指
+    本模块已建 TracerProvider（setup_tracing 或 env 懒接线）；未建时 span
+    走 OTel 全局 provider（宿主已 set 时尊重宿主，``global_provider`` 报
+    其类型名），端点未设默认不出网。
+    """
+    status: Dict[str, Any] = {
+        "available": _OTEL_AVAILABLE,
+        "provider_configured": _tracer_provider is not None,
+        "provider_type": type(_tracer_provider).__name__ if _tracer_provider else None,
+        "endpoint_configured": _env_endpoint() is not None,
+        "sdk_disabled": os.environ.get("OTEL_SDK_DISABLED", "").strip().lower()
+        in ("1", "true", "yes"),
+        "service_name": os.environ.get("OTEL_SERVICE_NAME", "").strip()
+        or _DEFAULT_SERVICE_NAME,
+    }
+    if _OTEL_AVAILABLE:
+        status["global_provider_type"] = type(trace.get_tracer_provider()).__name__
+    if _OTEL_IMPORT_ERROR:
+        status["import_error"] = _OTEL_IMPORT_ERROR
+    return status
 
 
 def shutdown_tracing() -> None:

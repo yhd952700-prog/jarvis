@@ -123,16 +123,16 @@ components:
     import_name: opentelemetry
     license: Apache-2.0
     category: observability
-    used: "partial"
+    used: "yes"
     risk: low
-    action: 已装但仅单点引用，建议补齐 trace 导出
+    action: 唯一追踪权威 src/observability/tracing.py（真 span/导出/current context）；reliability 手写 span 已删改委托（2026-12-19 分片 B），无新依赖
   - name: opentelemetry-sdk
     import_name: opentelemetry
     license: Apache-2.0
     category: observability
-    used: "partial"
+    used: "yes"
     risk: low
-    action: 同上
+    action: 同上（TracerProvider/exporter 由权威层 setup_tracing 真挂载）
   - name: opentelemetry-instrumentation-fastapi
     import_name: opentelemetry
     license: Apache-2.0
