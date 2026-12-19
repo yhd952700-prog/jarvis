@@ -2872,7 +2872,7 @@
         },
         {
           "name": "liuhao:wiring-status",
-          "value": "wired: single validation layer for plugins/sandbox manager + docker backend; Computer sandbox shares the same layer, execution backends separately registered"
+          "value": "wired: single validation layer imported directly by plugins/sandbox manager and backends/base validate_backend_execute (the one direct-execute gate every backend -- docker, gvisor, monty, restricted_python, subprocess -- calls, so no backend imports this module itself); re-exported by src/computer/__init__.py; Computer sandbox shares the same layer, execution backends separately registered"
         },
         {
           "name": "liuhao:license-file",
