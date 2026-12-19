@@ -51,5 +51,4 @@ MAJOR/MINOR/PATCH，步进规则代码校验（不跳号、不倒退）。每版
 
 ## 发布前 12 验收与八件套
 
-清单落盘 `releases/CHECKLISTS.md`（代码生成）；记录校验
-`ReleaseRecord.validate()` 任一缺项即拒绝。测试不过不发布。
+清单落盘 `releases/CHECKLISTS.md`；兼容 snapshot 与记录校验的唯一入口是既有升级 CLI：`python -m src.upgrade compat-matrix --out <snapshot.md>`（八件套 #5，先校验八面齐全才渲染）、`python -m src.upgrade release-record --record <RECORD.json> [--previous-version X.Y.Z]`（`ReleaseRecord.validate()` 任一缺项即拒绝，tag 须与 version 一致）。测试不过不发布。

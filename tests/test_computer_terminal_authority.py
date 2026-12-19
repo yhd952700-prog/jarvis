@@ -240,3 +240,26 @@ def test_gate_tier_never_ask_still_defers_sensitive():
                        approval_tier="never_ask")
     assert d.allowed is False and d.deferred is True
     assert d.reason == "sensitive_requires_approval"
+
+
+
+def test_deny_projection_removed_no_second_glob_authority():
+    # backend-five9 shard A: approvals.deny glob 配置不存在且
+    # host_command command_glob 已退役（program/subcommands 唯一形态），
+    # deny_projection 零消费真删；SBOM 不得残留，硬线判定不受影响。
+    import importlib.util
+    import json
+    from pathlib import Path
+
+    assert importlib.util.find_spec(
+        "src.computer.terminal.detection.deny_projection") is None
+    root = Path(__file__).resolve().parents[1]
+    sbom = json.loads((root / "src/integrations/hermes/SBOM-hermes.json")
+                      .read_text(encoding="utf-8"))
+    upstream = [p for m in sbom.get("modules", [])
+                for p in (m.get("upstream_paths") or [])]
+    assert "approval/detection/deny_projection.py" not in upstream
+    from src.computer.terminal.risk import assess_command
+
+    assert assess_command("rm -rf /").risk == "hardline"
+    assert assess_command("ls -la").risk == "safe"

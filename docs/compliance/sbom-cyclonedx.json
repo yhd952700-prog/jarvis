@@ -1299,7 +1299,7 @@
         },
         {
           "name": "liuhao:upstream-paths",
-          "value": "approval/detection/ansi_c.py; approval/detection/applescript.py; approval/detection/config_set.py; approval/detection/deny_projection.py; approval/detection/env_split.py; approval/detection/fetch_exec.py; approval/detection/git_options.py; approval/detection/grep_spans.py; approval/detection/hermes_store.py; approval/detection/home_fold.py; approval/detection/parser_budget.py; approval/detection/patterns.py; approval/detection/pipe_launchers.py; approval/detection/quoted_args.py; approval/detection/quoted_newlines.py; approval/detection/remote_power.py; approval/detection/remote_vcs.py; approval/detection/shell_heredoc.py; approval/detection/shell_tokens.py; approval/detection/variation_selectors.py; approval/detection/windows_hardline.py; approval/detection/wmic.py; approval/detection/wrappers.py"
+          "value": "approval/detection/ansi_c.py; approval/detection/applescript.py; approval/detection/config_set.py; approval/detection/env_split.py; approval/detection/fetch_exec.py; approval/detection/git_options.py; approval/detection/grep_spans.py; approval/detection/hermes_store.py; approval/detection/home_fold.py; approval/detection/parser_budget.py; approval/detection/patterns.py; approval/detection/pipe_launchers.py; approval/detection/quoted_args.py; approval/detection/quoted_newlines.py; approval/detection/remote_power.py; approval/detection/remote_vcs.py; approval/detection/shell_heredoc.py; approval/detection/shell_tokens.py; approval/detection/variation_selectors.py; approval/detection/windows_hardline.py; approval/detection/wmic.py; approval/detection/wrappers.py"
         },
         {
           "name": "liuhao:feature-flag",

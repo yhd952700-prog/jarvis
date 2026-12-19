@@ -207,7 +207,7 @@ reuse Nous Research's registered client credentials.
   Registered in SBOM-hermes.json (9 terminal components).
 ````
 
-#### `src/integrations/hermes/SBOM-hermes.json` (md5 `20a9f36fa95dc65d63e5887ccda963b1`, 25019 bytes, verbatim)
+#### `src/integrations/hermes/SBOM-hermes.json` (md5 `20a51661d727b771ea9b425353501dc3`, 25276 bytes, verbatim)
 
 ````json
 {
@@ -399,7 +399,6 @@ reuse Nous Research's registered client credentials.
         "approval/detection/ansi_c.py",
         "approval/detection/applescript.py",
         "approval/detection/config_set.py",
-        "approval/detection/deny_projection.py",
         "approval/detection/env_split.py",
         "approval/detection/fetch_exec.py",
         "approval/detection/git_options.py",
@@ -424,7 +423,7 @@ reuse Nous Research's registered client credentials.
       "feature_flag": "none (always on; terminal execution itself flag-gated default off)",
       "dependencies_introduced": [],
       "vendored_or_third_party": [],
-      "modifications": "Backend-five batch3 shard A 2026-12-19: 23 detection modules direct-ported (MIT header per file) into src/computer/terminal/detection/; import paths rewritten, hermes-home spellings also cover JARVIS home, SHELL_RC_FILES inlined, strip_ansi bound to already-ported text_sanitize. Not ported: self_repo_guard (hermes_cli coupling; JARVIS self-protection already in runtime_self_protection), sudo_stdin (secret_scope coupling; sudo always-ask in risk layer).",
+      "modifications": "Backend-five batch3 shard A 2026-12-19: 22 detection modules direct-ported (deny_projection port removed 2026-12-19 backend-five9 shard A: zero consumers, approvals.deny glob config does not exist and host_command command_glob is retired in favour of program/subcommands/arg_patterns, so the projection had no matcher to feed and keeping it would invite a second approval surface) (MIT header per file) into src/computer/terminal/detection/; import paths rewritten, hermes-home spellings also cover JARVIS home, SHELL_RC_FILES inlined, strip_ansi bound to already-ported text_sanitize. Not ported: self_repo_guard (hermes_cli coupling; JARVIS self-protection already in runtime_self_protection), sudo_stdin (secret_scope coupling; sudo always-ask in risk layer).",
       "wired_into": [
         "src/computer/terminal/risk.py"
       ],
