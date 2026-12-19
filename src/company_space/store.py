@@ -15,16 +15,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
+from .roles import SPACE_ADMIN_ROLES, SPACE_ROLES
+
 
 class IsolationError(PermissionError):
     pass
 
 
-#: Space 成员角色（权威源 space_memberships.role）。同一 principal
-#: 在不同 Space 可持不同角色；角色只在该 Space 内有效，不跨 Space。
-SPACE_ROLES = ("owner", "admin", "member", "viewer")
-#: 可管理成员（增删）的角色。
-SPACE_ADMIN_ROLES = ("owner", "admin")
+# SPACE_ROLES / SPACE_ADMIN_ROLES 唯一真相在 .roles（B-04），
+# 此处 import 再导出，旧调用方 `from .store import SPACE_ROLES` 不变。
 
 
 @dataclass(frozen=True)
