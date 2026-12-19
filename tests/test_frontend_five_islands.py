@@ -797,8 +797,8 @@ def test_fe8_residual_cleanup():
                  'JarvisClean.on(document,"keydown"',
                  'on(document, "click"'):
         assert term in author, term
-    # !important untouched here (fe8/important shard owns the 8).
-    assert author.count("!important") == 8
+    # !important: fe8/important shard merged 8 -> 6.
+    assert author.count("!important") == 6
 def test_fe8_important_cleanup():
     """Eighth batch B: author !important 8 -> 6 by per-item
     computed-style experiments (desktop/mobile x normal/reduced).
