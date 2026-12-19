@@ -208,6 +208,42 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
             "additionalProperties": False,
         },
     },
+    "security.sandbox_validate": {
+        "params": {
+            "type": "object",
+            "required": ["space_id", "op", "payload"],
+            "properties": {
+                "space_id": {"type": "string", "minLength": 1, "maxLength": 128},
+                "op": {"type": "string", "minLength": 1, "maxLength": 64},
+                "payload": {"type": "object"},
+            },
+            "additionalProperties": False,
+        },
+        "result": {
+            "type": "object",
+            "required": ["outcome"],
+            "properties": {"outcome": {"type": "object"}},
+            "additionalProperties": False,
+        },
+    },
+    "security.tool_policy": {
+        "params": {
+            "type": "object",
+            "required": ["space_id", "op", "payload"],
+            "properties": {
+                "space_id": {"type": "string", "minLength": 1, "maxLength": 128},
+                "op": {"type": "string", "minLength": 1, "maxLength": 64},
+                "payload": {"type": "object"},
+            },
+            "additionalProperties": False,
+        },
+        "result": {
+            "type": "object",
+            "required": ["outcome"],
+            "properties": {"outcome": {"type": "object"}},
+            "additionalProperties": False,
+        },
+    },
     "shutdown": {
         "params": _EMPTY_PARAMS,
         "result": {
@@ -229,7 +265,8 @@ REQUEST_ENVELOPE_SCHEMA: dict[str, Any] = {
         "params": {"type": "object"},
         "timestamp_ms": {"type": "integer", "minimum": 0},
         "nonce": {"type": "string", "minLength": 16, "maxLength": 128},
-        # Space layer: signed; computer.recovery requires envelope==params space.
+        # Space layer: signed; computer.recovery and security.* require
+        # envelope==params space.
         "space_id": {"type": "string", "minLength": 1, "maxLength": 128},
     },
     "additionalProperties": False,

@@ -55,12 +55,21 @@
       "type": "upstream_security_port",
       "license": "MIT",
       "paths": [
-        "src/agents/tool-policy.ts",
-        "src/agents/delegated-tool-policy.ts",
-        "src/agents/sandbox/"
+        "src/agents/sandbox/validate-sandbox-security.ts",
+        "src/agents/sandbox/network-mode.ts",
+        "src/agents/sandbox/mount-plan.ts",
+        "src/agents/sandbox/mount-plan.prepare.ts",
+        "src/agents/sandbox/tool-policy.ts",
+        "src/agents/sandbox/host-paths.ts",
+        "src/agents/sandbox/podman-init-mount.ts",
+        "src/agents/sandbox/bind-spec.ts",
+        "src/agents/sandbox/sanitize-env-vars.ts",
+        "src/agents/glob-pattern.ts",
+        "src/agents/tool-policy-shared.ts"
       ],
-      "ported_into": "src/dual_engine/gate.py",
-      "delete_old": "none"
+      "ported_into": "sidecar/src/security/ (single TS authority; IPC security.sandbox_validate/security.tool_policy)",
+      "delete_old": "src/computer/sandbox_policy.py Python decision logic and src/dual_engine/gate.py tool-policy/sandbox scatter deleted; Python keeps contract adapters only",
+      "not_ported": "mount-plan container-engine reconciliation (inspect/exec mountinfo), OpenClaw config/session plumbing, dangerouslyAllow* escape hatches"
     },
     {
       "name": "hermes-agent",

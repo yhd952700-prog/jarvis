@@ -7,9 +7,9 @@ from src.dual_engine.gate import (
     AUTHORITY_DECLARATION, UPSTREAM_SOURCES, GateContext, SidecarCall,
     acp_permission_command, answers_alone, assert_sidecar_no_second_truth,
     detect_dangerous_command, evaluate_sidecar_call, find_plaintext_secret,
-    governance_audit_event, intersect_tool_allowlists, permission_command,
-    safety_floor_violation, scan_sidecar_source, tool_policy_decision,
-    validate_sandbox_paths)
+    governance_audit_event, permission_command,
+    safety_floor_violation, scan_sidecar_source)
+from src.dual_engine.security import SecurityRefusalError, default_client
 from src.dual_engine.manifest import (
     assert_valid_manifest, compatibility_warnings, load_manifest,
     upgrade_plan, validate_manifest)
@@ -132,20 +132,34 @@ def test_hermes_detection_benign():
     assert detect_dangerous_command("git status") is None
     assert detect_dangerous_command("ls -la") is None
 
-def test_openclaw_tool_policy_intersection_and_deny_floor():
-    assert intersect_tool_allowlists(["a", "b"], ["b", "c"]) == ["b"]  # 委托不能放宽
-    assert intersect_tool_allowlists(None, ["a"]) == ["a"]
-    assert intersect_tool_allowlists(None, None) is None
-    assert tool_policy_decision("a", allow=["a"], deny=["a"]) == "denied"
-    assert tool_policy_decision("b", allow=["a"]) == "denied"
-    assert tool_policy_decision("a", allow=["a"]) == "allowed"
+def test_openclaw_tool_policy_deny_floor_via_ts_core():
+    # Single authority is the TS security core; gate.py holds no copy.
+    client = default_client()
+    decide = lambda **kw: client.tool_policy_decide("sp1", **kw)
+    # deny wins over allow, glob and group expansion included
+    assert decide(tool="list_bots")["allowed"] is True
+    d = client.call("tool_policy_decide", "sp1", {
+        "tool": "list_bots",
+        "global": {"allow": ["list_*"], "deny": ["list_bots"]}})
+    assert d["allowed"] is False and d["reason"] == "denied_by_deny_list"
+    # unregistered and forged read-only names are refused by default,
+    # annotations claiming readOnly never grant access
+    d = client.call("tool_policy_decide", "sp1", {
+        "tool": "list_bots_evil", "annotations": {"readOnly": True}})
+    assert d["allowed"] is False
 
-def test_openclaw_sandbox_paths(tmp_path):
-    root = str(tmp_path)
-    assert validate_sandbox_paths([str(tmp_path / "ok.txt")], root) == []
-    assert validate_sandbox_paths(["../escape"], root)
-    assert validate_sandbox_paths(["/etc/passwd"], root)
-    assert validate_sandbox_paths([""], root)
+def test_openclaw_sandbox_validate_via_ts_core(tmp_path):
+    client = default_client()
+    ok = client.sandbox_validate("sp1", {
+        "binds": [f"{tmp_path}:/data:ro"], "network_mode": "none",
+        "allowed_roots": [str(tmp_path)]})
+    assert ok["mounts"][0]["container_path"] == "/data"
+    for cfg in ({"binds": ["/etc:/data"]},
+                {"binds": ["/:/data"]},
+                {"network_mode": "host"},
+                {"privileged": True}):
+        with pytest.raises(SecurityRefusalError):
+            client.sandbox_validate("sp1", cfg)
 
 def test_paperclip_governance_audit_event():
     d = ev(c=call(operation="make_payment"))

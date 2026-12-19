@@ -6,7 +6,7 @@ unified desktop/automation guard, and the Terminal authority
 Execution backends remain where they live (ai/desktop_control,
 automation, plugins/sandbox); this package owns the registry and
 the policy they must all check against.  See lease.py (Rakazo
-model), sandbox_policy.py (OpenClaw pure algorithms), guard.py
+model), sandbox_policy.py (contract adapter to the TS security core), guard.py
 (merged former dual guards).
 """
 from .guard import (

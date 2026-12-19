@@ -350,11 +350,13 @@ UPSTREAM_SOURCES: Mapping[str, Any] = {
         "license": "MIT",
         "paths": ["src/agents/tool-policy.ts", "src/agents/delegated-tool-policy.ts",
                   "src/agents/sandbox/"],
-        "ported": "allowlist intersection (delegation cannot widen) + deny-floor "
-                  "precedence + sandbox path containment validation",
-        "not_ported": "full sandbox container backend (computer shard); config/session "
-                      "plumbing is OpenClaw-specific",
-        "delete_old": "none; no prior tool-policy implementation in dual_engine",
+        "ported": "TS core sidecar/src/security/: validate-sandbox-security + "
+                  "network-mode + mount-plan + tool-policy (glob/group/"
+                  "deny-first) + host-paths; IPC security.* methods",
+        "not_ported": "container-engine mount reconciliation in mount-plan.ts "
+                      "(inspect/exec mountinfo) and OpenClaw config/session plumbing",
+        "delete_old": "gate.py tool-policy/sandbox scatter and sandbox_policy.py "
+                      "Python decision logic deleted (single TS authority)",
     },
     "hermes_approval_detection": {
         "repo": "NousResearch/hermes-agent", "commit": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
@@ -445,54 +447,13 @@ def answers_alone(command_line: Any) -> bool:
     return safety_floor_violation(command_line) is None
 
 
-# OMB agent-tool-policy：只读工具名审查表（名字/前缀/第三方标注 alone 不授权）
-READ_ONLY_TOOL_NAMES = frozenset({
-    "list_bots", "list_team_setup", "list_models", "list_shared_computers",
-    "list_rooms", "list_threads", "assignment_status", "session_search",
-    "tool_result_read", "trigger_info", "list_waits", "skills_list",
-    "list_unread_notifications", "usage_limits", "what_changed", "board_list",
-})
-
-
-# ---- OpenClaw tool-policy / sandbox validate (MIT) ----
-
-def intersect_tool_allowlists(*allowlists: Optional[Sequence[str]]) -> Optional[list[str]]:
-    """委托只能收窄不能放宽：多层 allowlist 取交集；None=该层不限制。"""
-    result: Optional[set[str]] = None
-    for lst in allowlists:
-        if lst is None:
-            continue
-        result = set(lst) if result is None else result & set(lst)
-    return None if result is None else sorted(result)
-
-
-def tool_policy_decision(tool: str, *, allow: Optional[Sequence[str]] = None,
-                         deny: Sequence[str] = ()) -> str:
-    """deny floor 优先于 allow（OpenClaw delegated deny floor）。"""
-    if tool in set(deny):
-        return "denied"
-    if allow is not None and tool not in set(allow):
-        return "denied"
-    return "allowed"
-
-
-def validate_sandbox_paths(paths: Sequence[str], root: str) -> list[str]:
-    """sandbox 路径收容校验：相对路径、.. 穿越、根外绝对路径一律违规。"""
-    import os.path as _p
-    violations: list[str] = []
-    real_root = _p.realpath(root)
-    for path in paths:
-        if not isinstance(path, str) or not path or "\0" in path:
-            violations.append(f"invalid:{path!r}")
-            continue
-        if ".." in re.split(r"[\\/]", path):
-            violations.append(f"traversal:{path}")
-            continue
-        target = _p.realpath(path if _p.isabs(path) else _p.join(real_root, path))
-        if target != real_root and not target.startswith(real_root + _p.sep):
-            violations.append(f"outside_root:{path}")
-    return violations
-
+# Tool allow/deny policy and sandbox validation are NOT decided here:
+# the single authority is the TS security core in sidecar/src/security/
+# (OpenClaw tool-policy / validate-sandbox-security ports), reached via
+# src.dual_engine.security. The former exact-match scatter in this
+# section (tool_policy_decision, intersect_tool_allowlists,
+# validate_sandbox_paths, READ_ONLY_TOOL_NAMES) was deleted when that
+# core landed; the read-only registry moved to tool-policy.ts.
 
 # ---- Hermes approval/detection 子集 (MIT) ----
 
