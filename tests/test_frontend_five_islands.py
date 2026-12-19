@@ -40,10 +40,8 @@ def test_no_patch_overlap_in_replaced_modules():
                      "model-usage-island.tsx", "profile-island.tsx",
                      "room-island.tsx", "computer-island.tsx",
                      "task-island.tsx", "terminal-island.tsx",
-                     "files-island.tsx", "live-updates.ts", "entry.ts")
-                     "task-island.tsx", "skills-island.tsx",
-                     "apps-island.tsx", "live-updates.ts", "entry.ts")
-                     "task-island.tsx", "session-island.tsx",
+                     "files-island.tsx", "skills-island.tsx",
+                     "apps-island.tsx", "session-island.tsx",
                      "notify-island.tsx", "mobile-island.tsx",
                      "live-updates.ts", "entry.ts")
     )
@@ -68,20 +66,23 @@ def test_no_patch_overlap_in_replaced_modules():
         for p in (ROOT / "frontend/src").rglob("*") if p.is_file())
     assert src_files == [
         "workbench/apps-island.tsx",
-        "workbench/computer-island.tsx", "workbench/connect-island.tsx",
-        "workbench/create-island.tsx", "workbench/entry.ts",
-        "workbench/files-island.tsx", "workbench/islands.tsx",
+        "workbench/computer-island.tsx",
+        "workbench/connect-island.tsx",
+        "workbench/create-island.tsx",
+        "workbench/entry.ts",
+        "workbench/files-island.tsx",
+        "workbench/islands.tsx",
         "workbench/live-updates.ts",
         "workbench/markdown-stream-blocks.ts",
-        "workbench/model-usage-island.tsx", "workbench/profile-island.tsx",
-        "workbench/room-island.tsx", "workbench/task-island.tsx",
-        "workbench/terminal-island.tsx",
-        "workbench/room-island.tsx", "workbench/skills-island.tsx",
         "workbench/mobile-island.tsx",
-        "workbench/model-usage-island.tsx", "workbench/notify-island.tsx",
+        "workbench/model-usage-island.tsx",
+        "workbench/notify-island.tsx",
         "workbench/profile-island.tsx",
-        "workbench/room-island.tsx", "workbench/session-island.tsx",
+        "workbench/room-island.tsx",
+        "workbench/session-island.tsx",
+        "workbench/skills-island.tsx",
         "workbench/task-island.tsx",
+        "workbench/terminal-island.tsx",
         "workbench/transcript-follow.ts"], src_files
     pkg = (ROOT / "frontend/package.json").read_text(encoding="utf-8")
     assert "tailwind" not in pkg and "postcss" not in pkg
