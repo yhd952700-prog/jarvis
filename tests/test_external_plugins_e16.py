@@ -325,9 +325,13 @@ def test_unknown_tool_404_and_hash_change_409(client, isolated_ext):
     resp = _execute(client, "readonly-greetings", "nope")
     assert resp.status_code == 404, resp.text
 
-    installed_main = (
-        isolated_ext / "external-plugins" / "readonly-greetings" / "main.py"
-    )
+    # 存储按 Space 命名空间分目录（backend-five6）：从注册表记录的
+    # install_dir 定位，不假设旧的 root/<id> 布局。
+    registry = json.loads(
+        (isolated_ext / "external-plugins" / "registry.json")
+        .read_text(encoding="utf-8"))
+    install_dir = registry["plugins"][0]["install_dir"]
+    installed_main = Path(install_dir) / "main.py"
     installed_main.write_text(installed_main.read_text() + "\n# tampered\n",
                               encoding="utf-8")
     resp = _execute(client, "readonly-greetings", "greet", {"lang": "en"})
