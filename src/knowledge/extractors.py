@@ -40,6 +40,10 @@ Library choices (licenses verified from installed package metadata)
 * **HTML uses the standard library** (``html.parser``) -- no new dependency and
   therefore no new license surface. It is lenient with malformed markup, and
   heading / paragraph / table structure is all this importer needs.
+* **Text decoding** (HTML / plain text) delegates to the single authority
+  ``src/common/text_decode`` (charset-normalizer, MIT; global-expansion
+  batch 10 shard B replaced the hand-written utf-8-sig->gb18030 fallback
+  that silently mojibake-decoded Big5/Shift_JIS uploads).
 """
 
 from __future__ import annotations
@@ -56,6 +60,8 @@ from html.parser import HTMLParser
 from pathlib import Path
 from queue import Empty as _QueueEmpty
 from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple, Union
+
+from src.common.text_decode import TextDecodeError, decode_text_bytes
 
 _TEXT_SUFFIXES = frozenset({".txt", ".md"})
 _PDF_SUFFIXES = frozenset({".pdf"})
@@ -426,11 +432,11 @@ def _extract_plain_text(
     allow_low_quality: bool,
 ) -> ExtractedDocument:
     try:
-        text = _read_source_bytes(source).decode("utf-8-sig")
-    except UnicodeDecodeError as exc:
+        text = decode_text_bytes(_read_source_bytes(source))
+    except TextDecodeError as exc:
         raise EmptyDocument(
-            f"文件不是 UTF-8 编码：{exc}；请另存为 UTF-8 后重新上传"
-        )
+            f"文件编码无法识别：{exc}；请另存为 UTF-8 后重新上传"
+        ) from exc
     if not text.strip():
         raise EmptyDocument("文件未包含任何正文文本")
     _check_chars(text, limits)
@@ -1023,14 +1029,11 @@ def _extract_html(
 ) -> ExtractedDocument:
     raw_bytes = _read_source_bytes(source)
     try:
-        raw = raw_bytes.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        try:
-            raw = raw_bytes.decode("gb18030")
-        except UnicodeDecodeError as exc:
-            raise EmptyDocument(
-                f"HTML 文件编码无法识别（既不是 UTF-8 也不是 GB18030）：{exc}"
-            )
+        raw = decode_text_bytes(raw_bytes)
+    except TextDecodeError as exc:
+        raise EmptyDocument(
+            f"HTML 文件编码无法识别（既不是 UTF-8 也不是 GB18030）：{exc}"
+        ) from exc
 
     parser = _HtmlTextParser()
     try:

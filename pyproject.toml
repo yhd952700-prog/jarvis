@@ -61,6 +61,13 @@ dependencies = [
     # check_deliverability=False 只验语法不查 DNS。锁文件再生归合并
     # 协调员（只差直接依赖边），本片只改声明、不碰锁文件。
     "email-validator>=2.0.0",
+    # charset-normalizer：唯一文本字节解码权威（2026-12-19 全球扩展第十批
+    # 分片 B 真替换三处手写 utf-8-sig->gb18030 回退链 + 纯文本只认 UTF-8，
+    # 单出口 src/common/text_decode.py；MIT，随包锁 requirements.txt
+    # charset-normalizer==3.5.2、SBOM/清单在册，此前仅 requests 传递依赖、
+    # src 零 import）。锁文件再生归合并协调员（只差直接依赖边），本片只改
+    # 声明、不碰锁文件。
+    "charset-normalizer>=3.0.0",
     # 启动器 scripts/start_jarvis.py 用它把仓库根 .env 载入进程环境
     # （SECRET_KEY / APP_ENV 对网关可见），失败时回退到已导出的环境变量。
     # requirements.txt 早已锁进该包，这里补齐声明，避免"能 import 却未声明"。

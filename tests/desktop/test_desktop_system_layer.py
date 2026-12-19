@@ -1512,12 +1512,13 @@ def test_state_icon_files_are_valid_ico(tmp_path: Path) -> None:
             height = data[base + 1] or 256
             assert (width, height) == (size, size), (state, size)
             bytes_in_res, offset = struct.unpack("<II", data[base + 8 : base + 16])
-            mask_row = ((size + 31) // 32) * 4
-            assert bytes_in_res == 40 + size * size * 4 + mask_row * size, (state, size)
-            assert offset == expected_offset, (state, size)
-            assert data[offset : offset + 4] == struct.pack("<I", 40), (state, size)
-            expected_offset += bytes_in_res
-        assert len(data) == expected_offset, state
+            # ICO 编码唯一权威是 Pillow（第十批分片 A 删手写 DIB 拼装）：
+            # 条目数据可以是 PNG 或 BMP，只钉条目在文件内且不重叠目录区。
+            assert bytes_in_res > 0, (state, size)
+            assert offset >= expected_offset, (state, size)
+            assert offset + bytes_in_res <= len(data), (state, size)
+            expected_offset = offset + bytes_in_res
+        assert len(data) >= expected_offset, state
 
 
 class _FakeStdin:

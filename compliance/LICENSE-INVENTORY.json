@@ -226,7 +226,7 @@
       "version": "0.18.0"
     },
     {
-      "license": "The Unlicense (Unlicense)",
+      "license": "Unlicense",
       "name": "email-validator",
       "registered": true,
       "risk": "low",
@@ -751,10 +751,10 @@
       "version": "0.6.0"
     },
     {
-      "license": "UNREGISTERED",
+      "license": "MIT-CMU",
       "name": "pillow",
-      "registered": false,
-      "risk": "unknown",
+      "registered": true,
+      "risk": "low",
       "version": "13.0.0"
     },
     {
@@ -1366,7 +1366,6 @@
   "unregistered": [
     "httpx2-jsfetch",
     "jeepney",
-    "pillow",
     "pyobjc-core",
     "pyobjc-framework-cocoa",
     "pyobjc-framework-quartz",
