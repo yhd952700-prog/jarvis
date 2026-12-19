@@ -135,8 +135,11 @@ computerSummary/terminalState 拉取、mascot console
 actsHTML/computerHTML/waitingHTML/blockedHTML/consoleHTML/
 paintMascotConsole（等待/受阻改入 computer island 快照）、
 jcOpenShared 等五函数 HTML 字符串版、adapter 重复
-sendSharedThreadMessage/getSharedThread（调用方改走
-sendSharedThread/readSharedThread 单通道）。
+sendSharedThreadMessage/getSharedThread 重复实现（当时调用方改走
+sendSharedThread/readSharedThread 单通道；第六批片C 按 pages35c
+契约把单实现正名为 getSharedThread/sendSharedThreadMessage，
+旧名 readSharedThread/sendSharedThread 全删，仍单通道真接
+GET /v1/threads/shared/{id} 与 POST /v1/threads/{id}/message）。
 保留项：botconsole 任务/活动（ops）/成果段（任务片后续 island 化，
 其电脑段已删、不再与 computer island 重叠）；设置页 p35 共享话题
 小卡（设置片范围，仍走同一 adapter 单通道）。

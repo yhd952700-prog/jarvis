@@ -3297,13 +3297,16 @@ Error generating stack: `+i.message+`
       body: { title: String(title || ""), bot_names: botNames || [] } })
       .then(function (d) { return d && d.thread; });
   }
-  function readSharedThread(id) {
-    return request("/v1/threads/shared/" + encodeURIComponent(id))
+  function getSharedThread(id) {
+    return request("/v1/threads/shared/" + encodeURIComponent(needId(id, "共享话题 ID")))
       .then(function (d) { return d && d.thread; });
   }
-  function sendSharedThread(id, botName, text) {
-    return request("/v1/threads/" + encodeURIComponent(id) + "/message",
-      { method: "POST", body: { bot_name: String(botName || ""), text: String(text || "") } });
+  function sendSharedThreadMessage(id, botName, text) {
+    needId(text, "发言内容");
+    var body = { bot_name: needId(botName, "发言员工名"),
+      text: String(text) };
+    return request("/v1/threads/" + encodeURIComponent(needId(id, "共享话题 ID")) + "/message",
+      { method: "POST", body: body });
   }
   function handoffSharedThread(id, toBot) {
     return request("/v1/threads/" + encodeURIComponent(id) + "/handoff",
@@ -5046,7 +5049,7 @@ Error generating stack: `+i.message+`
     exportChat: exportChat, loadHistoryBySession: loadHistoryBySession,
     renameChatSession: renameChatSession, deleteChatSession: deleteChatSession,
     listSharedThreads: listSharedThreads, createSharedThread: createSharedThread,
-    readSharedThread: readSharedThread, sendSharedThread: sendSharedThread,
+    getSharedThread: getSharedThread, sendSharedThreadMessage: sendSharedThreadMessage,
     handoffSharedThread: handoffSharedThread, uploadFile: uploadFile,
     avatarSnapshot: avatarSnapshot, avatarStream: avatarStream,
     gatewayReconnect: {
@@ -6375,7 +6378,7 @@ async function p35eAct(kind,idx){
   else if(kind==="connections-revoke"){const id=idOf("service_id","id","name");if(await p35eConfirm("撤销连接「"+name+"」？撤销后该服务的授权立即失效，员工将不能再用它，需要时要重新连接。")&&await p35eRun("撤销连接",A=>A.revokeConnection(id,curSpaceId()),"连接「"+name+"」已撤销（后端已确认）。"))await reload("connections")}
   else if(kind==="memory-delete"){const id=idOf("id","entry_id");if(await p35eConfirm("遗忘这条记忆？删除后员工不再记得它。")&&await p35eRun("遗忘记忆",A=>A.deleteMemoryEntry(id),"记忆已遗忘（后端已确认）。"))p35eState.lists.memory=[]}
   else if(kind==="knowledge-delete"){const id=idOf("doc_id","id","document_id");if(await p35eConfirm("删除知识文档「"+name+"」？")&&await p35eRun("删除知识文档",A=>A.deleteKnowledgeDocument(id),"知识文档「"+name+"」已删除（后端已确认）。"))p35eState.lists.knowledge=[]}
-  else if(kind==="shared-send"){const id=idOf("thread_id","id");const bot=p35eVal("sharedBot"),text=p35eVal("sharedText");if(!bot||!text){p35eState.text="发言失败：先填发言员工名（须为话题参与者）和发言内容。";renderSettings();return}if(await p35eRun("共享话题发言",A=>A.sendSharedThread(id,bot,text),"已在话题「"+name+"」以「"+bot+"」发言（后端已确认）。")){p35eState.forms.sharedText="";await reload("shared")}}
+  else if(kind==="shared-send"){const id=idOf("thread_id","id");const bot=p35eVal("sharedBot"),text=p35eVal("sharedText");if(!bot||!text){p35eState.text="发言失败：先填发言员工名（须为话题参与者）和发言内容。";renderSettings();return}if(await p35eRun("共享话题发言",A=>A.sendSharedThreadMessage(id,bot,text),"已在话题「"+name+"」以「"+bot+"」发言（后端已确认）。")){p35eState.forms.sharedText="";await reload("shared")}}
 }
 async function p35eDo(kind){
   if(!LIVE){p35eState.text="原型模式未连接后端，操作未执行，不显示假成功。连接后端后在此真操作。";renderSettings();return}
@@ -7225,7 +7228,7 @@ window.jcCreateShared=function(title,names){
 };
 window.jcReadShared=function(id){
  roomState.loading=true;roomState.error="";
- JarvisAdapter.readSharedThread(id).then(function(t){
+ JarvisAdapter.getSharedThread(id).then(function(t){
   roomState.loading=false;
   if(!t){roomState.current=null;roomState.error="找不到该话题。";
    jcOpenRoomPanel("共享话题");return}
@@ -7242,7 +7245,7 @@ window.jcReadShared=function(id){
 window.jcSendShared=function(text){
  const cur=roomState.current;if(!cur||!text)return;
  roomState.busy=true;roomState.error="";renderRoomIsland();
- JarvisAdapter.sendSharedThread(cur.id,cur.activeBot,text)
+ JarvisAdapter.sendSharedThreadMessage(cur.id,cur.activeBot,text)
   .then(function(){roomState.busy=false;jcReadShared(cur.id)})
   .catch(function(e){roomState.busy=false;
    roomState.error="发言失败："+JarvisAdapter.errorText(e);renderRoomIsland()});
