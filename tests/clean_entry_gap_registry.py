@@ -9,13 +9,6 @@ JOURNAL-installer-p0-20261218 全量回归节。
 """
 
 CLEAN_ENTRY_GAP_NODEIDS = frozenset({
-    'tests/test_accept2_toast_cards.py::test_app_skill_tool_cards_really_activate',
-    'tests/test_botconsole2_h3.py::test_drawer_group_rows_complete',
-    'tests/test_botconsole2_h3.py::test_drawer_renders_six_groups_from_advanced_config',
-    'tests/test_botconsole2_h3.py::test_drawer_source_honesty',
-    'tests/test_botconsole_g1.py::test_console_four_zones_and_controls',
-    'tests/test_botconsole_h1.py::test_frontend_computer_and_results_wiring',
-    'tests/test_computer_screen_terminal.py::test_frontend_terminal_and_stream_contract',
     'tests/test_connect_apps_catalog_audit.py::test_catalog_matches_backend_truth',
     'tests/test_connect_apps_catalog_audit.py::test_categories_dynamic_and_honest_labels',
     'tests/test_cross_device_claim_ui.py::test_index_claim_ui_wired_single_seam',
@@ -48,6 +41,4 @@ CLEAN_ENTRY_GAP_NODEIDS = frozenset({
     'tests/test_ui2_roster_dual_render.py::test_models_render_only_active_side',
     'tests/test_ui2_roster_dual_render.py::test_render_all_renders_only_active_roster_and_clears_other',
     'tests/test_ui2_roster_dual_render.py::test_switch_side_rerenders_roster_and_clears_models_form',
-    'tests/test_ui2_settings_groups_touch.py::test_general_group_content_and_order_preserved',
-    'tests/test_ui2_suggest_voice.py::test_voice_listening_state_wave_timer_toggle',
 })
