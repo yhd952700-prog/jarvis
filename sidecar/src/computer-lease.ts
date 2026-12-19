@@ -472,41 +472,6 @@ export function decideTransition(input: {
   return { allowed: true, state: input.to_state };
 }
 
-export function decideWake(input: {
-  space_id: string;
-  bot_id: string;
-  now_ms: number;
-  ttl_ms?: unknown;
-  desktop_enabled: unknown;
-  lease: LeaseSnapshot | null;
-}): LeaseVerdict {
-  const bad = checked(input.lease, input.space_id, input.bot_id, undefined);
-  if (bad) return bad;
-  const lease = input.lease as LeaseSnapshot;
-  if (lease.state === "quarantined" || lease.state === "replaced") {
-    return deny("cannot_wake", `${lease.state} computer must be replaced`);
-  }
-  const gate = desktopGate(lease.backend_kind, input.desktop_enabled);
-  if (gate) return gate;
-  const path: string[] =
-    lease.state === "running" ? [] : ["booting", "running"];
-  let from = lease.state;
-  for (const to of path) {
-    const legal = LEASE_TRANSITIONS[from as LeaseState] ?? [];
-    if (!(legal as readonly string[]).includes(to)) {
-      return deny("illegal_transition", `${from} -> ${to} is not allowed`);
-    }
-    from = to;
-  }
-  return {
-    allowed: true,
-    state: "running",
-    path,
-    fence: nextFence(lease.fence),
-    lease_expires_at_ms: input.now_ms + ttlMs(input.ttl_ms),
-  };
-}
-
 export function decideReplace(input: {
   space_id: string;
   bot_id: string;
@@ -518,30 +483,6 @@ export function decideReplace(input: {
   return {
     allowed: true,
     state: "replaced",
-    lease_expires_at_ms: input.now_ms,
-  };
-}
-
-export function decideIdleSweep(input: {
-  now_ms: number;
-  idle_ms?: unknown;
-  leases: readonly LeaseSnapshot[];
-}): LeaseVerdict {
-  const idle =
-    typeof input.idle_ms === "number" && Number.isFinite(input.idle_ms)
-      ? input.idle_ms
-      : DEFAULT_IDLE_MS;
-  const sweepIds = input.leases
-    .filter(
-      (lease) =>
-        lease.state === "running" &&
-        input.now_ms - lease.last_activity_at_ms >= idle,
-    )
-    .map((lease) => lease.computer_id);
-  return {
-    allowed: true,
-    sweep_ids: sweepIds,
-    state: "suspended",
     lease_expires_at_ms: input.now_ms,
   };
 }
@@ -568,8 +509,9 @@ export function decideDesktopGate(input: {
 }
 
 // ---------------------------------------------------------------------------
-// Dispatch. Registry ops require space_id; idle sweep and the two pure
-// helpers are system/pure ops with no Space of their own.
+// Dispatch. Registry ops require space_id; the two pure helpers are
+// system/pure ops with no Space of their own. Idle/wake decisions live
+// ONLY in computer-idle.ts (Rakazo idle core) — not duplicated here.
 // ---------------------------------------------------------------------------
 
 export const LEASE_METHODS: readonly string[] = [
@@ -578,16 +520,14 @@ export const LEASE_METHODS: readonly string[] = [
   "lease_renew_decision",
   "lease_release_decision",
   "lease_transition",
-  "lease_wake",
   "lease_replace",
-  "lease_idle_sweep",
   "lease_live",
   "lease_desktop_gate",
   "lease_damage_recovery",
   "lease_abandoned_claim",
 ];
 
-const SPACELESS = new Set(["lease_idle_sweep", "lease_damage_recovery", "lease_abandoned_claim"]);
+const SPACELESS = new Set(["lease_damage_recovery", "lease_abandoned_claim"]);
 
 function snapshot(value: unknown): LeaseSnapshot | null {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -661,27 +601,12 @@ export function dispatchComputerLease(request: {
         to_state: String(params.to_state ?? ""),
         lease: snapshot(params.lease),
       });
-    case "lease_wake":
-      return decideWake({
-        space_id: spaceId,
-        bot_id: String(params.bot_id ?? ""),
-        now_ms: now,
-        ttl_ms: params.ttl_ms,
-        desktop_enabled: params.desktop_enabled,
-        lease: snapshot(params.lease),
-      });
     case "lease_replace":
       return decideReplace({
         space_id: spaceId,
         bot_id: String(params.bot_id ?? ""),
         now_ms: now,
         lease: snapshot(params.lease),
-      });
-    case "lease_idle_sweep":
-      return decideIdleSweep({
-        now_ms: now,
-        idle_ms: params.idle_ms,
-        leases: snapshots(params.leases),
       });
     case "lease_live":
       return decideLiveForBot({
