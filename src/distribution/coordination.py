@@ -47,7 +47,6 @@ import json
 import os
 import random
 import sqlite3
-import sys
 import tempfile
 import threading
 import time
@@ -55,6 +54,8 @@ import uuid
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+
+import portalocker
 
 from src.kernels.execution.fence import (
     ExecutorFenceDenied,
@@ -399,7 +400,7 @@ def _fail_closed(exc: BaseException, what: str) -> CoordinationUnavailableError:
 
 
 class _OsMutex:
-    """受 OS 级排他锁保护的互斥区（win32 ``msvcrt`` / POSIX ``fcntl``）。
+    """受 OS 级排他锁保护的互斥区（portalocker 唯一 OS 文件锁原语权威）。
 
     拿不到锁抛 :class:`_LockContended`（**可重试**）；``os.open`` 本身的故障抛
     :class:`CoordinationUnavailableError`（**故障，不可重试**）——两者必须分开，
@@ -425,45 +426,23 @@ class _OsMutex:
                 except OSError as exc:
                     raise _fail_closed(exc, "cannot size the lock file") from exc
                 try:
-                    self._lock_fd(fd)
-                except OSError as exc:
+                    portalocker.lock(
+                        fd, portalocker.LOCK_EX | portalocker.LOCK_NB
+                    )
+                except (portalocker.LockException, OSError) as exc:
                     raise _LockContended(str(exc)) from exc
                 try:
                     yield
                 finally:
                     try:
-                        self._unlock_fd(fd)
-                    except OSError as exc:
+                        portalocker.unlock(fd)
+                    except (portalocker.LockException, OSError) as exc:
                         raise _fail_closed(exc, "cannot release the OS lock") from exc
             finally:
                 try:
                     os.close(fd)
                 except OSError:
                     pass
-
-    @staticmethod
-    def _lock_fd(fd: int) -> None:
-        if sys.platform == "win32":
-            import msvcrt
-
-            os.lseek(fd, 0, os.SEEK_SET)
-            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
-
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-
-    @staticmethod
-    def _unlock_fd(fd: int) -> None:
-        if sys.platform == "win32":
-            import msvcrt
-
-            os.lseek(fd, 0, os.SEEK_SET)
-            msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
-        else:
-            import fcntl
-
-            fcntl.flock(fd, fcntl.LOCK_UN)
 
 
 class _SqliteStore:

@@ -1710,9 +1710,10 @@ components:
     import_name: portalocker
     license: BSD-3-Clause
     category: runtime-transitive
-    used: "no"
+    used: "yes"
     risk: low
-    action: 保持；0.4.6 随包版本 3.2.0，传递依赖。
+    action: 唯一 OS 文件锁原语权威（2026-12-19 全球扩展第六批分片 B 真替换
+      四处手写平台锁分支；随包锁 4.4.2，pyproject 直接声明，锁再生归合并）。
 
   - name: posthog
     import_name: posthog
