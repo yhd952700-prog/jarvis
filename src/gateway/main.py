@@ -3742,16 +3742,18 @@ def get_app() -> FastAPI:
         dependencies=[Depends(_require_human)],
     )
     # 操作台阶段：审批中心聚合 + 三档语义（/v1/approvals-center），
-    # 闸门待批只读聚合进中心（apr_* 决定仍走 /v1/gate-approvals）。
+    # 闸门/PC 待批只读聚合进中心（决定仍走各自唯一决定面）。
     from ..ai.probation import get_default_gate as _approvals_center_gate
     from .approvals_center import build_router as _build_approvals_center_router
+    from .permission_center_api import get_service as _approvals_center_pc
     from .inbox import build_router as _build_inbox_router
     from .usage_summary import build_router as _build_usage_summary_router
     from .verification import build_router as _build_verification_router
 
     app.include_router(
         _build_approvals_center_router(
-            _workflow_viewer, gate_factory=_approvals_center_gate
+            _workflow_viewer, gate_factory=_approvals_center_gate,
+            pc_factory=_approvals_center_pc,
         ),
         dependencies=[Depends(_require_human)],
     )
