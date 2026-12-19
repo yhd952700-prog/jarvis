@@ -38,14 +38,17 @@ def test_old_immature_implementations_deleted():
     assert "H.fuzzyScoreMulti(hay,q)" in SRC
     # Living 固定 5 秒重连
     assert "setTimeout(function(){retryTimer=null;start()},5000)" not in SRC
-    assert "reconnectBackoffDelayMs(retryAttempt++)" in SRC
+    # 五家合并后模块6 Living 重连唯一权威=OpenClaw supervisor（暂停/seq），
+    # Hermes 退避只用于 EventSource 路径，避免双重连实现重叠
     assert "reconnectBackoffDelayMs(lsSSEAttempt++)" in SRC
+    assert "gatewayReconnect.createSupervisor" in SRC
+    assert SRC.count("function scheduleRetry") == 1
     # 裸 Enter 发送（IME 组字误发）
     assert 'addEventListener("keydown",e=>{if(e.key==="Enter"' not in SRC
     assert 'JarvisClean.hermes.imeEnter($("#input")' in SRC
     assert 'JarvisClean.hermes.imeEnter($("#phInput")' in SRC
     # Bot 气泡纯文本 -> markdown 子集；用户气泡仍纯文本
-    assert 'class="bub md">${JarvisClean.hermes.mdHTML(m.text)}' in SRC
+    assert 'class="bub md" dir="${JarvisClean.textDirection.majority(m.text)}">${JarvisClean.hermes.mdHTML(m.text)}' in SRC
     assert 'class="bub">${esc(m.text)}</div>${time}</div></div>`' in SRC
 
 
