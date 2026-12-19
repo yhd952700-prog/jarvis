@@ -73,13 +73,12 @@ acknowledged:
   # 调用”的日志配置，等于给后来者留下两个错误答案，所以删掉而不是登记。
 
 
-  - module: src.pipelines.etl
-    classification: library-staged
-    reason: >-
-      ETL pipeline (4 classes, 11 methods) with no consumer. Staged ingestion
-      capability; not on any runtime path.
-
-
+  # 注：src.pipelines.etl 已于 2026-12-19 删除（后端融合八批分片A，十查：
+  # 动态反射/配置/插件/事件/路由/迁移/外部兼容/Worker/定时/构建全树
+  # git grep 零消费；src/pipelines/__init__ 未导出，唯一外部提及是
+  # examples/advanced/pipeline_orchestration.py 的失效导入
+  # ai.pipelines.etl（该模块不存在、符号未用），一并移除。活管道面是
+  # src/pipelines/{base,builder,sources,transforms,sinks,...}。
 
   # 注：src.plugins.plugin_manager 已于 2026-12-19 删除（后端融合七批分片D）：
   # 无消费方的占位沙箱链（models.py gVisor/Kata 占位后端）随之删除。活插件面：
@@ -88,20 +87,12 @@ acknowledged:
 
   # --- tooling and non-runtime artifacts ------------------------------------
 
-  - module: src.infra.infra_charts
-    classification: infra-artifact
-    reason: >-
-      Emits Helm chart text; it is a generator of non-runtime artifacts, not
-      application code. The only textual match is inside the module itself.
-
-  - module: src.common.test_env_compat
-    classification: tooling
-    reason: >-
-      pytest test module deliberately placed under src/common/ (its docstring:
-      tests/ was outside the rename worker's shard, so the test lives here and
-      is run explicitly by path: pytest src/common/test_env_compat.py). It is
-      never imported; its only textual match is its own docstring. Verifies
-      new-name-preferred / legacy-name-fallback for common.env_compat.
+  # 注：src.infra.infra_charts 已于 2026-12-19 删除（八批分片A，十查全树
+  # 零消费）：纯 Helm/GitOps 文本字典，仓库无 charts/（check_docs_commands
+  # 明示 Helm 属外部部署模型、未包含），组件名（message-bus/model-registry）
+  # 为已删架构。src.common.test_env_compat 同批删除：9 测试中 7 个与
+  # tests/test_jarvis_legacy_env_compat.py 重复，独有 2 个 POSIX 目录回退
+  # 测试已并入该文件，覆盖不丢、不双写。
 
   # --- legacy ---------------------------------------------------------------
   # 2026-11-12 (jarvis-0.4.4 减法组)：src.adapters.observability.opentelemetry_adapter
@@ -143,14 +134,44 @@ acknowledged:
     classification: library-staged
     reason: >-
       Compatibility-matrix renderer for the release eight-piece set
-      (upgrade line B, 2026-12-18). Consumed by
-      tests/test_upgrade_migration_compat_release.py via file load and by
-      release packaging; no runtime import path yet.
+      (upgrade line B, 2026-12-18). Ten-check 2026-12-19 (dynamic/config/
+      plugin/event/routing/migration/external-compat/worker/schedule/build,
+      full-tree git grep): only consumer is
+      tests/test_upgrade_migration_compat_release.py via dynamic load;
+      NO release-packaging consumer exists yet (earlier reason overstated
+      this). Retained because Hughes's eight-piece release contract names
+      the compat snapshot. Clearance: formal-release packaging must import
+      it to emit the snapshot (then remove this entry), or the eight-piece
+      contract is superseded (then delete the module).
 
   - module: src.upgrade.release_record
     classification: library-staged
     reason: >-
       Release-record/acceptance gate for the release eight-piece set
-      (upgrade line B, 2026-12-18). Consumed by
-      tests/test_upgrade_migration_compat_release.py via file load and by
-      release packaging; no runtime import path yet.
+      (upgrade line B, 2026-12-18). Ten-check 2026-12-19: only consumer is
+      tests/test_upgrade_migration_compat_release.py via dynamic load, plus
+      docs/UPGRADE-SYSTEM-MIGRATION-COMPAT.md and releases/README.md prose;
+      NO packaging/runtime consumer yet. Retained for the same eight-piece
+      contract. Clearance: formal-release packaging must import it to emit
+      RECORD.json and gate on the 12-item acceptance (then remove this
+      entry), or the contract is superseded (then delete the module).
+
+  # --- 2026-12-19 backend-five8 shard A: unacknowledged orphan found -------
+  # Full-tree rerun found 7 zero-reference modules: the 5 registered above
+  # (3 deleted/merged, 2 retained with measured reasons) plus 2 unregistered
+  # Hermes detection ports. src.computer.terminal.detection.remote_vcs was
+  # WIRED into src/computer/terminal/risk.py assess_command (gh api -f
+  # implicit-POST remote writes previously assessed "safe"), so it is no
+  # longer an orphan and needs no entry. deny_projection stays registered:
+  - module: src.computer.terminal.detection.deny_projection
+    classification: library-staged
+    reason: >-
+      Hermes approvals.deny executable-projection port (MIT, SBOM-listed in
+      src/integrations/hermes/SBOM-hermes.json). Ten-check 2026-12-19:
+      zero consumers full-tree; JARVIS has no approvals.deny glob config
+      for _deny_projection_variants to feed (host_command allowlist is
+      program/subcommand-shaped, fnmatch retired), so wiring it now would
+      invent a second approval surface. Clearance: when an approvals.deny
+      glob matcher lands, wire this into it and remove the entry; if that
+      config is rejected, delete the module and regenerate the Hermes SBOM
+      in the same change.

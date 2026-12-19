@@ -23,10 +23,12 @@ from dataclasses import dataclass
 from typing import Optional
 
 from src.computer.terminal.detection.patterns import (
+    _SCAN_INCOMPLETE_DESCRIPTION,
     detect_dangerous_command,
     detect_hardline_command,
     hardline_scan_incomplete,
 )
+from src.computer.terminal.detection.remote_vcs import detect_remote_writes
 
 RISKS = ("safe", "dangerous", "sensitive", "hardline")
 APPROVAL_TIERS = ("ask_first", "run_all", "never_ask", "purchase_always")
@@ -109,6 +111,15 @@ def assess_command(command: str) -> CommandAssessment:
         if pattern.search(text):
             return CommandAssessment("sensitive", desc, desc,
                                      scan_incomplete=incomplete)
+    # Hermes remote_vcs 精确面（orphan 复跑接线）：粗正则漏掉的远程写
+    # （如 gh api -f 隐式 POST）在此升级 sensitive，只升不降；扫描预算
+    # 耗尽的占位描述不冒充已见远程写，仍走下方 incomplete 分支。
+    remote_writes = [d for d in detect_remote_writes(text)
+                     if d != _SCAN_INCOMPLETE_DESCRIPTION]
+    if remote_writes:
+        desc = remote_writes[0]
+        return CommandAssessment("sensitive", desc, desc,
+                                 scan_incomplete=incomplete)
     is_dangerous, pattern_key, description = detect_dangerous_command(text)
     if is_dangerous:
         desc = str(description or pattern_key or "dangerous command")
