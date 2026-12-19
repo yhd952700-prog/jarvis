@@ -41,7 +41,7 @@ def test_three_flags_default_on_and_explicit_off_rolls_back(monkeypatch):
 
 
 def test_terminal_sanitizes_by_default_and_raw_when_off(monkeypatch):
-    from src.ai.desktop_control.terminal import _cap_output
+    from src.computer.terminal.local import cap_output as _cap_output
 
     payload = b"\x1b[31mred\x1b[0m \x1b]8;;http://evil.invalid\x07link\x1b]8;;\x07"
     assert _cap_output(payload)["text"] == "red link"

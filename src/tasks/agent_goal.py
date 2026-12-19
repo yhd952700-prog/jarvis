@@ -71,7 +71,7 @@ def _members_for(bot_id: str) -> List[Dict[str, Any]]:
     ]
     bot = str(bot_id or "").strip()
     if bot and bot != JARVIS_ID:
-        name, job = bot, "general"
+        name, job, space_id = bot, "general", ""
         try:
             from src.workbench.store import get_workbench_store
 
@@ -82,9 +82,11 @@ def _members_for(bot_id: str) -> List[Dict[str, Any]]:
                     if row and str(row.get("id")) == bot:
                         name = str(row.get("name") or bot)
                         job = str(row.get("job") or row.get("role") or "general")
+                        space_id = str(row.get("space_id") or "").strip()
         except Exception:  # noqa: BLE001 - lookup is best-effort; name still usable
             logger.debug("agent_goal member lookup failed for %s", bot, exc_info=True)
-        members.append({"id": bot, "name": name, "job": job, "hidden": False})
+        members.append({"id": bot, "name": name, "job": job, "hidden": False,
+                        "space_id": space_id})
     return members
 
 
@@ -159,7 +161,11 @@ def execute_agent_goal(
     try:
         from src.ai.orchestration import TeamOrchestrator
 
-        orch = TeamOrchestrator(graph, _members_for(bot_id), run)
+        members = _members_for(bot_id)
+        orch_space = next(
+            (str(m.get("space_id") or "").strip() for m in members
+             if str(m.get("space_id") or "").strip()), "")
+        orch = TeamOrchestrator(graph, members, run, space_id=orch_space)
         result = orch.run(goal_id)
     finally:
         if submit_to_queue and queue is not None and claimed_ours:

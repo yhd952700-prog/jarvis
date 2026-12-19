@@ -18,7 +18,7 @@ from .confirm import SqliteConfirmationBroker
 from .contracts import AutomationError, BackendKind
 from .estop import EmergencyStop, get_emergency_stop
 from .gate import AutomationGate, GateDecision
-from .guard import Guard
+from ..computer.guard import Guard
 from .sessions import AutomationSessionRegistry, get_session_registry
 
 TICKET_DB_ENV = "JARVIS_AUTOMATION_TICKET_DB"
@@ -65,6 +65,7 @@ def get_confirmation_broker() -> SqliteConfirmationBroker:
 def build_automation_tools(
     principal: str,
     *,
+    space_id: str = "",
     metadata: Optional[Dict[str, Any]] = None,
     gate: Optional[AutomationGate] = None,
     registry: Optional[AutomationSessionRegistry] = None,
@@ -74,8 +75,10 @@ def build_automation_tools(
 ) -> List[Tool]:
     """按闸门判决返回工具列表。关闭时必须是空列表（不是"注册但拒绝"）。"""
 
+    # 本机桌面控制默认关、逐 Space 开：缺 space_id 时 Space 闸关闭，
+    # 工具列表为空（fail-closed），与三重闸同一语义。
     decision: GateDecision = (gate or AutomationGate()).evaluate(
-        principal, metadata=metadata
+        principal, metadata=metadata, space_id=space_id
     )
     if not decision.allowed:
         return []

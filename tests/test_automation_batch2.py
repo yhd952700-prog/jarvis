@@ -30,7 +30,7 @@ from src.automation.contracts import (
 )
 from src.automation.estop import EmergencyStop
 from src.automation.gate import AutomationGate
-from src.automation.guard import ActionRule, Guard, ParamConstraint
+from src.computer.guard import ActionRule, Guard, ParamConstraint
 from src.automation.replay import AuditReplay
 from src.automation.sessions import AutomationSessionRegistry
 from src.automation.tools import build_automation_tools

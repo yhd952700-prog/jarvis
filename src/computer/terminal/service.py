@@ -1,0 +1,339 @@
+"""Per-bot 终端会话服务（Computer Terminal 唯一权威的会话面）。
+
+继任旧 src/ai/desktop_control/terminal.py（已删除），安全口径等价且加严：
+- flag JARVIS_BOT_TERMINAL_ENABLED 默认关；关时无会话、无执行，明示未接通。
+- 动作必须带 Space：会话绑定 space_id（显式传入须与服务端解析一致，
+  解析不到 fail-closed，跨 Space 拒绝）；cwd 落 per-Space 工作目录。
+- 每条命令逐条审批（既有 workflow approvals 面 kind="bot_terminal"）：
+  无 approval_id 只建待批单；批准后凭 id 执行一次，命令+超时+space
+  哈希绑定，拒绝/过期/他人/重放一律不执行；无 workflow store 不执行。
+- Hermes detection 风险扫描：hardline 不建单直接拒绝；sensitive
+  （sudo/凭证/对外发送）恒问并在审批单标注，四档不放行。
+- 凭证只经 vault 短时注入：secret_names 只记名字进审批绑定哈希，
+  值在执行瞬间由 secret_provider(space_id, names) 取、只进子进程
+  env、输出擦除明文，绝不落审批单/历史/日志。
+- 执行走 LocalEnvironment（argv-only、超时杀进程组、输出 capped）。
+"""
+from __future__ import annotations
+
+import hashlib
+import shlex
+import threading
+import time
+import uuid
+from typing import Any, Callable, Dict, List, Optional
+
+from src.computer.terminal.config import (
+    APPROVAL_KIND,
+    DEFAULT_TIMEOUT_SECONDS,
+    ENV_VAR,
+    MAX_ACTIVE_SESSIONS_PER_BOT,
+    MAX_COMMAND_CHARS,
+    MAX_HISTORY_ENTRIES,
+    MAX_TIMEOUT_SECONDS,
+    terminal_enabled,
+)
+from src.computer.terminal.lifecycle import transition
+from src.computer.terminal.local import LocalEnvironment
+from src.computer.terminal.risk import assess_command, tier_requires_approval
+from src.computer.terminal.workspace import default_workspace_root, space_workspace
+
+
+class TerminalDisabledError(RuntimeError):
+    """Flag off: terminal face is not connected (honest, not faked)."""
+
+
+class TerminalSessionNotFoundError(KeyError):
+    pass
+
+
+class TerminalBlockedError(PermissionError):
+    """Space/approval/hardline gate: never executes."""
+
+
+def _command_hash(bot_key: str, session_id: str, space_id: str, command: str,
+                  timeout_seconds: float, secret_names) -> str:
+    raw = "\x00".join([bot_key, session_id, space_id, command,
+                       str(timeout_seconds),
+                       ",".join(sorted(secret_names or ()))])
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _default_space_resolver(bot_key: str) -> Optional[str]:
+    try:
+        from src.company_space.store import resolve_bot_space
+
+        return resolve_bot_space(bot_key)
+    except Exception:
+        return None
+
+
+class BotTerminalService:
+    def __init__(self, *, workflow_store: Optional[Any] = None,
+                 enabled: Optional[Callable[[], bool]] = None,
+                 runner: Optional[Callable[..., Dict[str, Any]]] = None,
+                 approval_timeout_seconds: int = 1800,
+                 workspace_root=None,
+                 space_resolver: Optional[Callable[[str], Optional[str]]] = None,
+                 secret_provider: Optional[Callable[..., Dict[str, str]]] = None,
+                 approval_tier: str = "ask_first") -> None:
+        self._workflow_store = workflow_store
+        self._enabled = enabled or terminal_enabled
+        self._runner = runner
+        self._approval_timeout = int(approval_timeout_seconds)
+        self._workspace_root = workspace_root or default_workspace_root()
+        self._space_resolver = space_resolver or _default_space_resolver
+        self._secret_provider = secret_provider
+        self._approval_tier = approval_tier
+        self._sessions: Dict[str, Dict[str, Any]] = {}
+        self._consumed_approvals: set = set()
+        self._guard = threading.RLock()
+
+    # -- state ---------------------------------------------------------
+    def state(self, bot_key: str) -> Dict[str, Any]:
+        enabled = bool(self._enabled())
+        sessions = [self._public(s) for s in self._sessions.values()
+                    if s["bot_key"] == str(bot_key)]
+        return {
+            "connected": enabled,
+            "enabled": enabled,
+            "approval_required": True,
+            "flag_env": ENV_VAR,
+            "backend": "local",
+            "space_required": True,
+            "sessions": sessions,
+            "reason": "" if enabled else (
+                f"终端未接通：{ENV_VAR} 未启用（默认关）；启用后每条命令"
+                "仍须机主在待批面逐条批准才执行"),
+        }
+
+    def _require_enabled(self) -> None:
+        if not self._enabled():
+            raise TerminalDisabledError(
+                f"终端未接通：{ENV_VAR} 未启用（默认关），不执行任何命令")
+
+    def _resolve_space(self, bot_key: str, space_id: str = "") -> str:
+        resolved = self._space_resolver(bot_key)
+        resolved = str(resolved or "").strip()
+        explicit = str(space_id or "").strip()
+        if explicit and resolved and explicit != resolved:
+            raise TerminalBlockedError(
+                f"cross_space: bot {bot_key} belongs to {resolved}, "
+                f"not {explicit}")
+        space = explicit or resolved
+        if not space:
+            raise TerminalBlockedError(
+                "space_required: bot has no Space binding; "
+                "terminal action refused (fail-closed)")
+        if explicit and not resolved:
+            # 显式 space 但服务端无绑定：不信任自报归属。
+            raise TerminalBlockedError(
+                "space_required: bot has no Space binding; "
+                "self-reported space_id is not authority")
+        return space
+
+    def _store(self) -> Optional[Any]:
+        if self._workflow_store is not None:
+            return self._workflow_store
+        try:
+            from src.workflow.store import get_workflow_store
+
+            self._workflow_store = get_workflow_store()
+        except Exception:  # noqa: BLE001 - no store => fail-closed below
+            return None
+        return self._workflow_store
+
+    # -- lifecycle -------------------------------------------------------
+    def start_session(self, *, bot_key: str, owner_account_id: str = "",
+                      space_id: str = "") -> Dict[str, Any]:
+        self._require_enabled()
+        bot_key = str(bot_key or "").strip()
+        if not bot_key:
+            raise ValueError("bot_key 不能为空")
+        space = self._resolve_space(bot_key, space_id)
+        workspace = space_workspace(self._workspace_root, space, bot_key)
+        with self._guard:
+            active = [s for s in self._sessions.values()
+                      if s["bot_key"] == bot_key and s["status"] == "active"]
+            if len(active) >= MAX_ACTIVE_SESSIONS_PER_BOT:
+                raise TerminalBlockedError(
+                    f"该 Bot 已有 {len(active)} 个终端会话（上限 "
+                    f"{MAX_ACTIVE_SESSIONS_PER_BOT}），先关闭再开")
+            sid = "term_" + uuid.uuid4().hex[:12]
+            self._sessions[sid] = {
+                "session_id": sid, "bot_key": bot_key, "space_id": space,
+                "owner_account_id": str(owner_account_id or ""),
+                "status": "active", "created_at": time.time(),
+                "workspace": str(workspace),
+                "pending": {}, "history": [],
+            }
+            return self._public(self._sessions[sid])
+
+    def _session(self, bot_key: str, session_id: str,
+                 space_id: str = "") -> Dict[str, Any]:
+        sess = self._sessions.get(str(session_id))
+        if sess is None or sess["bot_key"] != str(bot_key):
+            raise TerminalSessionNotFoundError(
+                f"terminal session not found for bot: {session_id}")
+        explicit = str(space_id or "").strip()
+        if explicit and explicit != sess["space_id"]:
+            raise TerminalBlockedError(
+                f"cross_space: session belongs to {sess['space_id']}, "
+                f"not {explicit}")
+        return sess
+
+    def session_status(self, bot_key: str, session_id: str,
+                       space_id: str = "") -> Dict[str, Any]:
+        return self._public(self._session(bot_key, session_id, space_id))
+
+    def close_session(self, bot_key: str, session_id: str,
+                      space_id: str = "") -> Dict[str, Any]:
+        sess = self._session(bot_key, session_id, space_id)
+        if sess["status"] != "closed":
+            transition(sess, "closed")
+        return self._public(sess)
+
+    def _public(self, sess: Dict[str, Any]) -> Dict[str, Any]:
+        return {"session_id": sess["session_id"], "bot_key": sess["bot_key"],
+                "space_id": sess["space_id"],
+                "status": sess["status"], "created_at": sess["created_at"],
+                "pending_approval_ids": sorted(sess["pending"].keys()),
+                "history": list(sess["history"])}
+
+    # -- commands ----------------------------------------------------------
+    def run_command(self, *, bot_key: str, session_id: str, command: str,
+                    approval_id: str = "",
+                    timeout_seconds: Optional[float] = None,
+                    space_id: str = "",
+                    secret_names: Optional[List[str]] = None) -> Dict[str, Any]:
+        self._require_enabled()
+        sess = self._session(bot_key, session_id, space_id)
+        if sess["status"] != "active":
+            raise TerminalBlockedError("终端会话已关闭，不执行命令")
+        command = str(command or "").strip()
+        if not command or len(command) > MAX_COMMAND_CHARS or \
+                any(ord(c) < 32 for c in command):
+            raise ValueError("命令为空/过长/含控制字符")
+        try:
+            argv = shlex.split(command)
+        except ValueError as exc:
+            raise ValueError(f"命令解析失败：{exc}") from exc
+        if not argv:
+            raise ValueError("命令为空")
+        assessment = assess_command(command)
+        if assessment.risk == "hardline":
+            raise TerminalBlockedError(
+                f"hardline_refused: {assessment.description}；"
+                "硬线命令任何批准都不执行")
+        timeout = DEFAULT_TIMEOUT_SECONDS if timeout_seconds is None \
+            else float(timeout_seconds)
+        timeout = min(max(timeout, 1.0), MAX_TIMEOUT_SECONDS)
+        names = [str(n).strip() for n in (secret_names or ()) if str(n).strip()]
+        digest = _command_hash(sess["bot_key"], sess["session_id"],
+                               sess["space_id"], command, timeout, names)
+        if not approval_id:
+            return self._request_approval(sess, command, timeout, digest,
+                                          assessment, names)
+        self._verify_approved(sess, str(approval_id), digest)
+        with self._guard:
+            self._consumed_approvals.add(str(approval_id))
+            sess["pending"].pop(str(approval_id), None)
+        injected = {}
+        if names:
+            if self._secret_provider is None:
+                raise TerminalBlockedError(
+                    "vault_unavailable: secret injection requested but no "
+                    "vault provider is wired; command not executed")
+            injected = dict(self._secret_provider(sess["space_id"], names) or {})
+            injected = {k: v for k, v in injected.items() if k in names}
+        if self._runner is not None:
+            result = self._runner(argv, timeout)
+        else:
+            env = LocalEnvironment(
+                workspace=sess["workspace"], space_id=sess["space_id"],
+                bot_key=sess["bot_key"], session_id=sess["session_id"])
+            result = env.execute(argv, timeout, injected_env=injected)
+        entry = {"command": command, "argv": argv,
+                 "approval_id": str(approval_id),
+                 "space_id": sess["space_id"], "risk": assessment.risk,
+                 "secret_names": names,
+                 "timeout_seconds": timeout, "ts": time.time(), **result}
+        with self._guard:
+            sess["history"] = (sess["history"] + [entry])[-MAX_HISTORY_ENTRIES:]
+        return {"status": "executed", "session_id": sess["session_id"],
+                "space_id": sess["space_id"], "risk": assessment.risk,
+                **entry}
+
+    def _request_approval(self, sess, command, timeout, digest,
+                          assessment, names) -> Dict[str, Any]:
+        store = self._store()
+        if store is None:
+            raise TerminalBlockedError(
+                "审批面未接通（无 workflow store），命令不执行（fail-closed）")
+        risk_note = (
+            f"风险={assessment.risk}"
+            + (f"（{assessment.description}）" if assessment.description else "")
+            + ("；敏感恒问，四档不放行" if assessment.risk == "sensitive" else "")
+            + (f"；vault 注入变量名={','.join(names)}（值不入单）" if names else ""))
+        operation = (f"Bot {sess['bot_key']} 终端命令：{command}"
+                     f"（超时 {timeout:g}s，argv 执行无 shell，"
+                     f"Space={sess['space_id']}，{risk_note}）")
+        approval = store.create_approval(
+            run_id="", step_id="", node_id="", def_id="bot_terminal",
+            title="终端命令审批（per-bot 终端）", operation=operation,
+            reason="终端命令属高危动作，未经机主在待批面批准不得执行；超时默认失效。",
+            approvers=[sess["owner_account_id"]] if sess["owner_account_id"] else [],
+            submitted_by=sess["bot_key"],
+            owner_account_id=sess["owner_account_id"],
+            timeout_seconds=self._approval_timeout,
+            kind=APPROVAL_KIND, ref_id=sess["session_id"],
+            proposer=sess["bot_key"], action_text=operation)
+        aid = str(approval["approval_id"])
+        with self._guard:
+            sess["pending"][aid] = digest
+        return {"status": "pending_approval", "approval_id": aid,
+                "session_id": sess["session_id"], "command": command,
+                "space_id": sess["space_id"], "risk": assessment.risk,
+                "requires_approval": True,
+                "tier_requires_approval": tier_requires_approval(
+                    assessment.risk, self._approval_tier),
+                "timeout_seconds": timeout,
+                "message": "已在既有待批面建单，机主批准后凭 approval_id 执行一次；未批不执行。"}
+
+    def _verify_approved(self, sess, approval_id: str, digest: str) -> None:
+        store = self._store()
+        if store is None:
+            raise TerminalBlockedError("审批面未接通，命令不执行（fail-closed）")
+        if approval_id in self._consumed_approvals:
+            raise TerminalBlockedError("approval_already_consumed：批准已用过，不重复执行")
+        if sess["pending"].get(approval_id) != digest:
+            raise TerminalBlockedError(
+                "approval_not_for_this_command：批准与本会话/本命令不匹配，不执行")
+        approval = store.get_approval(approval_id)
+        if approval is None:
+            raise TerminalBlockedError("approval_not_found：批准单不存在，不执行")
+        if str(approval.get("kind") or "") != APPROVAL_KIND or \
+                str(approval.get("ref_id") or "") != sess["session_id"]:
+            raise TerminalBlockedError("approval_not_for_this_session，不执行")
+        if str(approval.get("status") or "") != "approved":
+            raise TerminalBlockedError(
+                f"approval_not_approved:{approval.get('status')}，未批不执行")
+
+
+_default_service: Optional[BotTerminalService] = None
+_default_lock = threading.Lock()
+
+
+def get_default_terminal_service() -> BotTerminalService:
+    global _default_service
+    if _default_service is None:
+        with _default_lock:
+            if _default_service is None:
+                _default_service = BotTerminalService()
+    return _default_service
+
+
+def reset_default_terminal_service() -> None:
+    global _default_service
+    with _default_lock:
+        _default_service = None

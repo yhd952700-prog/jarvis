@@ -53,10 +53,16 @@ def _client(tmp_path, backend_factory):
     from src.gateway.ai_management import GoalViewer
     from src.gateway.desktop_control import build_router
 
+    from src.computer.lease import ComputerLeaseRegistry
+
+    registry = ComputerLeaseRegistry(str(tmp_path / "leases.db"))
+    registry.set_space_desktop_enabled("space-test", True,
+                                       company_id="co-test")
     svc = DesktopSessionService(
         whitelist_check=lambda bot, tool: True,
         backend_factory=backend_factory,
         lock_root=tmp_path,
+        computer_registry=registry,
     )
     owner = GoalViewer(principal="root", subtree=("root",), is_root=True)
     app = FastAPI()
@@ -70,7 +76,8 @@ def test_desktop_screen_fake_backend_honest_409(tmp_path):
 
     c, _ = _client(tmp_path, lambda: (FakeDesktopBackend(), FakeBrowserBackend()))
     sid = c.post("/v1/desktop-control/sessions",
-                 json={"bot_key": "bot-1"}).json()["session"]["session_id"]
+                 json={"bot_key": "bot-1", "space_id": "space-test",
+                       "company_id": "co-test"}).json()["session"]["session_id"]
     r = c.get(f"/v1/desktop-control/sessions/{sid}/screen")
     assert r.status_code == 409
     assert r.json()["detail"]["code"] == "screen_unavailable"
@@ -87,7 +94,8 @@ def test_desktop_screen_real_image_bytes(tmp_path):
 
     c, _ = _client(tmp_path, lambda: (RealImageDesktopBackend(), FakeBrowserBackend()))
     sid = c.post("/v1/desktop-control/sessions",
-                 json={"bot_key": "bot-1"}).json()["session"]["session_id"]
+                 json={"bot_key": "bot-1", "space_id": "space-test",
+                       "company_id": "co-test"}).json()["session"]["session_id"]
     r = c.get(f"/v1/desktop-control/sessions/{sid}/screen")
     assert r.status_code == 200
     assert r.headers["content-type"].startswith("image/png")
@@ -102,7 +110,7 @@ def test_bot_computer_summary_terminal_honest(tmp_path):
 
     close_all_bot_sessions()
     c, _ = _client(tmp_path, lambda: (FakeDesktopBackend(), FakeBrowserBackend()))
-    c.post("/v1/desktop-control/sessions", json={"bot_key": "bot-9"})
+    c.post("/v1/desktop-control/sessions", json={"bot_key": "bot-9", "space_id": "space-test", "company_id": "co-test"})
     body = c.get("/v1/desktop-control/bots/bot-9/computer").json()
     assert body["bot_key"] == "bot-9"
     assert len(body["desktop_sessions"]) == 1
