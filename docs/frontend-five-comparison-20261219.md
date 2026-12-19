@@ -9,6 +9,7 @@
 | 聊天流式渲染 | 完整替换（本批） | OpenMausBot markdown-stream-blocks/transcript-follow a6a2b8b4 Apache-2.0；Rakazo chat-ui 形态 1cf4ae33 Apache-2.0 | 流式块切分+跟随滚动替全量 innerHTML 强滚底；POST /v1/chat/stream SSE 不变 |
 | 员工列表 | 完整替换（本批） | OpenMausBot bot-panel rows/Sidebar 逻辑 a6a2b8b4 Apache-2.0 | React island 替 rosterHTML 字符串拼接；GET /v1/workbench/bots、置顶/隐藏/未读偏好保留 |
 | 员工创建 | 完整替换（本批） | Rakazo create-bot-dialog 1cf4ae33 / OpenMausBot NewBotDialog a6a2b8b4 Apache-2.0 | 三项表单 island；live 接 creation-drafts 草稿→确认→落库（此前页面零调用），取消/失败 discard |
+| 员工资料/编辑 | 完整替换（第二批片D） | OpenMausBot bot-panel DetailsTab/SettingsPage a6a2b8b4 Apache-2.0；Rakazo bot-settings-sections/bot-profile-patch 1cf4ae33 Apache-2.0；Paperclip AgentBudgetsPanel 76e93e69 MIT；Hermes profiles f475d8c5 MIT、OpenClaw agents/memory 66c4daa2 MIT（Solid 只学形态） | profile-island 唯一权威：资料六组+记忆精选/权限/预算 live 分区（员工自身 Space 门），编辑全字段 island；draftForm/renderAvGrid/readForm/资料页 HTML 整删；生日不可变、性格无模型不编造；enterprise/ 未碰 |
 | 多员工协作 | 引入（下批） | OpenMausBot room-feed + Paperclip coordinator 76e93e69 MIT | room=Space 协作面；交接/NeedsYou 补主管层 |
 | 任务 | 提取逻辑（下批） | Paperclip issues/responsibilities/org-chart MIT | 五家唯一完整任务系统；等 Task 契约对齐 |
 | 审批权限 | 引入（下批） | Paperclip Approvals/access MIT + OpenClaw standing-grant 形态 66c4daa2 MIT | 服务端裁定不变，前端只呈现；演示审批卡与真卡合并 |
@@ -57,9 +58,8 @@ adapter/store（islands useState 仅创建表单本地字段 5 + 跟随状态机
 ui2-workbench 为 sync 生成副本（md5 相等、--check 守卫），非第二权威。
 
 保留项（实测理由 + 清除计划）：
-- draftForm 编辑表单（1 定义+1 调用）：高级资料字段创建 island 尚未覆盖，
-  创建路径已唯一走 island；下批员工资料 island 统一创建/编辑后整删
-  draftForm/renderAvGrid。
+- draftForm 编辑表单：第二批片D 已整删（见下计数），资料/编辑唯一走
+  profile-island。
 - avHTML/stateBadgeHTML 等 HTML 构建器：供组织图/电脑区/抽屉等未替换面；
   各面 island 化时逐个删，头像资产已单源。
 - 作者源 innerHTML 103 / 监听 55 / data-act 179 / onclick 属性 21：
@@ -71,3 +71,29 @@ ui2-workbench 为 sync 生成副本（md5 相等、--check 守卫），非第二
   打包同步），退役前不新增功能。
 - React bundle +152,746B：组件层地基成本；后续模块逐块删旧后作者源
   继续下降，bundle 增量须逐批报告。
+
+## 第二批片D 员工资料 island 计数（基线 73d41f07 → 本批）
+
+口径同上（作者源剔除注入 bundle 标记区）。
+
+| 指标 | 基线 | 本批 | 说明 |
+|---|---|---|---|
+| 作者源字节 | 1,008,311 | 978,719 | -29,592 |
+| 全文 / bundle 区 | 1,161,578 / 153,267 | 1,163,568 / 184,849 | profile island +31,582 bundle，作者源净删覆盖大半 |
+| draftForm 引用（双入口+islands 源码） | 2 | 0 | 定义+调用整删，grep 归零 |
+| renderAvGrid/readForm/confirmCreate/liveCreate/advGroupsHTML/jcChiefPreset | 各 ≥1 | 0 | 旧编辑/资料 HTML 字符串与死创建路径整删 |
+| innerHTML（作者源） | 103 | 100 | -3 |
+| addEventListener（作者源） | 61 | 60 | -1（高级组 toggle 监听随 island 受控 details 删） |
+| data-act（作者源） | 188 | 173 | -15 |
+| script 块 | 29 | 28 | 员工资料页 IIFE 整删 |
+| style 块 / !important | 1 / 49 | 1 / 49 | 未新增；island 无组件内 style、dangerouslySetInnerHTML 0 |
+| frontend/src 文件 | 5 | 6 | 新增 profile-island.tsx 唯一资料/编辑权威 |
+
+真接：保存走 updateEmployee（expectedUpdatedAt 冲突不覆盖）+ permApplyForm
+（权限/审批后端写入，失败明示）；记忆精选 curated-memory 增删、权限
+getPermissionProfile/getApprovalPolicy（permSyncEmployee 单源）、预算
+employeeBudget 只读分区，均按员工自身 spaceId 读取（profileSpaceGate：
+已归属但 spaceId 未解析即阻断，禁借筛选空间跨空间取数）；原型模式明示
+未接后端、不显示假精选。外观保 modal/set-card/bc-dgroup/avgrid/adv-sub
+既有类与吉祥物家族；生日只读不可变，性格无真值只显示「接通模型后由它
+自己讲述」，随机性格生成器 chooseOwnPersonality 已删。
