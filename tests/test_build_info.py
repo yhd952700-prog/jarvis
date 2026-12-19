@@ -43,13 +43,14 @@ def _make_repo(tmp_path: Path) -> Path:
     ui2 = repo / "ui2-workbench"
     (ui2 / "rig" / "assets" / "rig-00").mkdir(parents=True)
     (ui2 / "icons").mkdir(parents=True)
+    # 清理版形状：adapter 内嵌（零外部 adapter script），地基锚点在位
     (ui2 / "index.html").write_text(
         "<html><head></head><body>"
-        '<script src="adapter.js"></script>'
+        "<script>\n/* JarvisClean 地基 fixture */</script>"
+        "<script>\n/* adapter.js 内嵌 fixture */</script>"
         '<script src="rig/rig-engine.js"></script>'
         "</body></html>"
     )
-    (ui2 / "adapter.js").write_text("/* JARVIS 2.0 adapter */\n")
     (ui2 / "rig" / "rig-engine.js").write_text("// rig\n")
     (ui2 / "rig" / "assets" / "rig-00" / "rig.json").write_text("{}")
     (ui2 / "sw.js").write_text("// sw\n")
@@ -106,7 +107,7 @@ def test_preflight_stops_on_head_mismatch_missing_ui2_and_stale_single(tmp_path)
     with pytest.raises(pbi.BuildInfoError, match="旧产物"):
         pbi.preflight(repo, expect_branch="")
     (repo / "ui2-workbench" / "single-file.html").unlink()
-    (repo / "ui2-workbench" / "adapter.js").unlink()
+    (repo / "ui2-workbench" / "sw.js").unlink()
     with pytest.raises(pbi.BuildInfoError, match="ui2 资产不完整"):
         pbi.preflight(repo, expect_branch="")
 

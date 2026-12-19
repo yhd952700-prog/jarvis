@@ -140,7 +140,6 @@ REQUIRED_RELEASE_FILES = (
     "src/upgrade/manager.py",
     "assets/jarvis.ico",
     "ui2-workbench/index.html",
-    "ui2-workbench/adapter.js",
 )
 
 # 与 src/upgrade/manager.py 的默认 install_roots / protected_paths 保持一致。

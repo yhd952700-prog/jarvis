@@ -28,6 +28,7 @@ from src.gateway.plans import build_router as build_plans_router
 from src.workflow.engine import WorkflowRuntime
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+from _ui2_adapter import adapter_text as _adapter_text
 VIEWER = GoalViewer(principal="root", subtree=("root",), is_root=True)
 
 
@@ -143,8 +144,7 @@ def test_routine_plan_steps_keep_bot_id():
 # ── ① material-supplied 前端接线（静态断言，目检见截图） ─────────────
 
 def test_frontend_material_supplied_wiring():
-    adapter = (ROOT / "ui2-workbench" / "adapter.js").read_text(
-        encoding="utf-8")
+    adapter = _adapter_text()  # index 内嵌段（F-02）
     assert '"/v1/a2b/tasks/" + enc(needId(taskId, "任务 ID"))' in adapter
     assert '"/material-supplied"' in adapter
     assert "supplyMaterial: supplyMaterial" in adapter

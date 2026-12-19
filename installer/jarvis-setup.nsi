@@ -200,9 +200,6 @@ Section "Jarvis 程序文件" SecMain
   IfFileExists "$INSTDIR\ui2-workbench\index.html" +2 0
   MessageBox MB_ICONSTOP "安装不完整：缺少 ui2-workbench/index.html。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
   Abort
-  IfFileExists "$INSTDIR\ui2-workbench\adapter.js" +2 0
-  MessageBox MB_ICONSTOP "安装不完整：缺少 ui2-workbench/adapter.js。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
-  Abort
   ; REQUIRED-FILES-CHECK-END
   ; 随包哈希清单必须在位（缺失 = 安装包不完整，哈希无从比对，显性失败）。
   ; NSIS 无原生 SHA256（不引入第三方 Crypto 插件），逐项哈希比对由下面
