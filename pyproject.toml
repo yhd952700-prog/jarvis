@@ -193,11 +193,11 @@ dependencies = [
     "hypothesis>=6.100",
     "pyyaml>=6.0.1",
     # PyCasbin（Apache-2.0）：Space membership 正式判定
-    # （src/company_space/casbin_shadow.py，RBAC with domains，
+    # （src/company_space/casbin_decision.py，RBAC with domains，
     # domain=space_id，policy 由 space_memberships 派生；默认正式
-    # 判定，JARVIS_CASBIN_ENFORCE=0 回滚旧直判+影子双跑，缺包/
+    # 判定（双判交集，无 env 回滚），缺包/
     # 异常 fail-closed）。钉死 ==2.8.0 为全矩阵实测版本，
-    # 升级须重跑 tests/company_space/test_casbin_shadow.py 全矩阵。
+    # 升级须重跑 tests/company_space/test_casbin_decision.py 全矩阵。
     "pycasbin==2.8.0",
     "mem0ai>=2.0.20",
     "langgraph>=0.2.0",
@@ -328,13 +328,6 @@ dependencies = [
     # pydantic-monty-client（import pydantic_monty）：
     #   src/plugins/sandbox/backends/monty_backend.py —— 受限执行后端。
     "pydantic-monty-client>=0.0.20",
-    # taskiq：src/tasks/{broker,sqlite_broker,registry}.py 与 src/workers/*
-    #   顶层 import（AsyncBroker / Receiver / LabelScheduleSource）。supervisor
-    #   默认拉起 worker + scheduler，缺它队列整段不工作 => 运行期硬依赖。
-    #   MIT，已登记 oss-registry.yaml；requirements.txt 锁定 0.13.0。
-    #   只设下界：本仓用到的 AsyncBroker/kick/listen + AckableMessage 在 0.11+
-    #   已稳定；上界留给上游（若未来破坏这些原语，测试会先红）。
-    "taskiq>=0.11.0",
     # ---- 知识库文件导入（src/knowledge/extractors.py）----
     # pypdf：PDF 文本层提取 + 逐页页码。BSD-3-Clause（PyPI 元数据实测
     #   License-Expression，无 copyleft）。选择它而不是 pymupdf（AGPL，本项目
@@ -505,13 +498,6 @@ migrations = [
 # postgresql+psycopg:// 走本驱动。默认 SQLite 部署不需要它。
 postgres = [
     "psycopg[binary]>=3.2,<4.0",
-]
-# Redis 任务队列后端（**可选，默认关闭**）：默认 broker 是本地 SQLite
-# （src/tasks/sqlite_broker.py，不需要 Redis/Postgres）。只有显式设置
-# JARVIS_TASK_BROKER=redis 时才需要此 extra；未安装时 build_broker() 抛
-# 明确错误而不是静默降级。taskiq-redis 1.1.0 要求 redis>=6,<7。
-taskiq-redis = [
-    "taskiq-redis>=1.1.0",
 ]
 # DBOS 持久续跑（**可选增强，默认关闭**，2026-12-19 全球扩展第二批
 # 分片 B 试点转正）：workflow 唯一 durable checkpoint 面

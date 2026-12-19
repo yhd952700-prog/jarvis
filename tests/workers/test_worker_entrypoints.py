@@ -1,11 +1,9 @@
-"""worker / scheduler 入口的真实进程验证。
+"""worker / scheduler 入口的真实进程验证（B-09：taskiq 已删）。
 
-背景：`config/supervisor.conf` 之前配置了 `src.workers.runner`，但目录不存在，
-守护进程配置是空指。这里同时守住两件事：
-
-1. supervisor 仍指向这两个入口，且模块真实可导入（防回归）。
-2. `python -m src.workers.runner` 能在**另一个进程**里消费 SQLite 队列并执行
-   任务（不是同进程 mock）；scheduler 能把周期任务真正写进队列。
+1. supervisor 只指向 scheduler 单宿主，runner/scheduler 模块可导入。
+2. `python -m src.workers.runner` 在另一个进程里真跑 LocalScheduler
+   （心跳审计落库），SIGTERM 优雅停机。
+3. scheduler 子进程真跑系统周期作业（recovery_scan 审计）。
 """
 
 from __future__ import annotations
@@ -18,16 +16,12 @@ import time
 from pathlib import Path
 
 from src.kernels.audit import AuditStore
-from src.tasks.registry import PROBE_TASK, RECOVERY_SCAN_TASK, register_tasks
-from src.tasks.sqlite_broker import SqliteTaskBroker
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 def _worker_env(tmp_path: Path) -> dict:
     env = os.environ.copy()
-    env["JARVIS_TASK_BROKER"] = "sqlite"
-    env["JARVIS_TASK_DB"] = str(tmp_path / "queue.db")
     env["JARVIS_TASK_JOURNAL"] = str(tmp_path / "tasks.journal")
     env["JARVIS_WORKSPACE_ROOT"] = str(tmp_path / "workspace")
     env["AUDIT_DB_PATH"] = str(tmp_path / "audit.db")
@@ -39,109 +33,70 @@ def _worker_env(tmp_path: Path) -> dict:
 def _spawn(module: str, *args: str, env: dict) -> subprocess.Popen:
     return subprocess.Popen(
         [sys.executable, "-m", module, *args],
-        cwd=str(REPO_ROOT),
-        env=env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
+        cwd=str(REPO_ROOT), env=env,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
 
-def test_supervisor_targets_exist():
+def _actions(env: dict) -> set:
+    store = AuditStore(env["AUDIT_DB_PATH"])
+    return {(e.get("details") or {}).get("action")
+            for e in store.query_events(principal_id="jarvis-worker")
+            if isinstance(e.get("details"), dict)}
+
+
+def _wait_action(proc, env, action, timeout=60):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if action in _actions(env):
+            return
+        if proc.poll() is not None:
+            stdout, stderr = proc.communicate()
+            raise AssertionError(
+                f"process exited early rc={proc.returncode}\n"
+                f"stdout={stdout}\nstderr={stderr}")
+        time.sleep(0.2)
+    raise AssertionError(f"{action} never appeared; got {_actions(env)}")
+
+
+def _stop(proc):
+    proc.terminate()
+    try:
+        proc.communicate(timeout=20)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.communicate()
+
+
+def test_supervisor_targets_scheduler_only():
     conf = (REPO_ROOT / "config" / "supervisor.conf").read_text(encoding="utf-8")
-    assert "src.workers.runner" in conf
     assert "src.workers.scheduler" in conf
+    assert "jarvis-worker" not in conf
     importlib.import_module("src.workers.runner")
     importlib.import_module("src.workers.scheduler")
 
 
-async def test_worker_entrypoint_consumes_sqlite_queue_in_separate_process(tmp_path):
+def test_runner_hosts_local_scheduler_in_separate_process(tmp_path):
     env = _worker_env(tmp_path)
-    db = env["JARVIS_TASK_DB"]
-    marker = tmp_path / "probe-marker.txt"
-    journal = env["JARVIS_TASK_JOURNAL"]
-
-    producer = SqliteTaskBroker(db)
-    tasks = register_tasks(producer, recovery_interval=60)
-    handle = await tasks[PROBE_TASK].kiq(
-        marker_path=str(marker), journal_path=journal
-    )
-    await producer.shutdown()
-
-    proc = _spawn("src.workers.runner", "--max-tasks", "1", env=env)
+    proc = _spawn("src.workers.runner", env=env)
     try:
-        stdout, stderr = proc.communicate(timeout=60)
-    except subprocess.TimeoutExpired:
-        proc.kill()
-        stdout, stderr = proc.communicate()
-        raise AssertionError(f"worker did not exit\nstdout={stdout}\nstderr={stderr}")
-
-    assert proc.returncode == 0, f"worker failed\nstdout={stdout}\nstderr={stderr}"
-    assert marker.read_text(encoding="utf-8").splitlines() == [handle.task_id]
-
-    # 审计没有被绕过：worker 进程把自己的启停写进了审计库。
-    store = AuditStore(env["AUDIT_DB_PATH"])
-    events = store.query_events(principal_id="jarvis-worker")
-    actions = {
-        (event.get("details") or {}).get("action")
-        for event in events
-        if isinstance(event.get("details"), dict)
-    }
-    assert "worker.start" in actions
-    assert "worker_probe.completed" in actions
+        _wait_action(proc, env, "local_scheduler.heartbeat")
+        _wait_action(proc, env, "worker.start")
+    finally:
+        _stop(proc)
+    assert proc.returncode == 0
+    actions = _actions(env)
     assert "worker.stop" in actions
-    # 本地排程器在 worker 里默认启用，并在停机时留下审计（证明真的接线了）
     assert "local_scheduler.stop" in actions
 
 
-async def test_scheduler_enqueues_periodic_task_into_real_queue(tmp_path):
-    # taskiq 退役第一步：默认投递已迁 LocalScheduler，只有
-    # JARVIS_TASKIQ_LEGACY=1 才恢复旧 taskiq 投递（回退开关）。
+def test_scheduler_runs_system_jobs_in_separate_process(tmp_path):
     env = _worker_env(tmp_path)
     env["JARVIS_RECOVERY_SCAN_INTERVAL"] = "5"
-    env["JARVIS_TASKIQ_LEGACY"] = "1"
-
     proc = _spawn("src.workers.scheduler", "--poll-interval", "0.2", env=env)
-    broker = SqliteTaskBroker(env["JARVIS_TASK_DB"])
     try:
-        deadline = time.monotonic() + 30
-        while time.monotonic() < deadline:
-            if broker.pending_count() >= 1:
-                break
-            if proc.poll() is not None:
-                stdout, stderr = proc.communicate()
-                raise AssertionError(
-                    f"scheduler exited early rc={proc.returncode}\n"
-                    f"stdout={stdout}\nstderr={stderr}"
-                )
-            time.sleep(0.2)
-        assert broker.pending_count() >= 1, "scheduler never enqueued the periodic task"
-        with broker._lock:
-            rows = broker._conn.execute(
-                "SELECT task_name FROM task_queue WHERE status = 'pending'"
-            ).fetchall()
-        assert (RECOVERY_SCAN_TASK,) in rows
-
-        # 同进程的本地排程器也在真实运行：首个心跳作业被执行并写审计
-        store = AuditStore(env["AUDIT_DB_PATH"])
-        deadline = time.monotonic() + 15
-        actions: set = set()
-        while time.monotonic() < deadline:
-            events = store.query_events(principal_id="jarvis-worker")
-            actions = {
-                (event.get("details") or {}).get("action")
-                for event in events
-                if isinstance(event.get("details"), dict)
-            }
-            if "local_scheduler.heartbeat" in actions:
-                break
-            time.sleep(0.2)
-        assert "local_scheduler.heartbeat" in actions
+        _wait_action(proc, env, "recovery_scan.completed")
+        _wait_action(proc, env, "scheduler.start")
     finally:
-        proc.terminate()
-        try:
-            proc.communicate(timeout=20)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.communicate()
-        await broker.shutdown()
+        _stop(proc)
+    assert proc.returncode == 0
+    assert "scheduler.stop" in _actions(env)

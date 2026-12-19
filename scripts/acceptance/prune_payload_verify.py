@@ -154,7 +154,7 @@ IMPORT_GUARDS = [
     "win32gui",
     "win32con",
     "pythoncom",
-    "src.tasks.broker",
+    "src.tasks.local_scheduler",
     "google.genai",
     "lxml.etree",
     "pydantic_core",

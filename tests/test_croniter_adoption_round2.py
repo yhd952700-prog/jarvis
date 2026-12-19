@@ -3,7 +3,6 @@
 钉死差分探针实测的三处手搓分歧，防退回：
 1. `5/15` 单值带步长语义（手搓只触发 :05，标准是 :05/:20/:35/:50）；
 2. 闰日表达式在下一次到点 >366 天时被手搓扫描上限误拒；
-3. workers 调度器此前对 cron 配置直接报错，现在能算到点延迟。
 外加契约不变项：不可能的日期仍是 bad_cron、恰好落在到点时刻算下一次。
 """
 from __future__ import annotations
@@ -15,7 +14,6 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from src.tasks.routines import CronSchedule, RoutineError
-from src.workers.scheduler import _cron_delay_seconds
 
 TZ = ZoneInfo("America/Los_Angeles")
 
@@ -68,11 +66,3 @@ def test_standard_expressions_unchanged():
     assert _next("0 9 31 * *", "2026-02-01T00:00:00") == "2026-03-31 09:00"
 
 
-def test_worker_scheduler_cron_delay():
-    now = datetime(2026, 11, 17, 10, 7, 30, tzinfo=timezone.utc)
-    assert _cron_delay_seconds("* * * * *", now=now) == pytest.approx(30.0)
-    delay = _cron_delay_seconds("0 8 * * *", now=now)
-    assert 0 < delay <= 86400
-    assert _cron_delay_seconds("* * * * *", now=now, offset_seconds=90) == pytest.approx(120.0)
-    with pytest.raises(Exception):
-        _cron_delay_seconds("not a cron", now=now)

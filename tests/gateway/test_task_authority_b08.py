@@ -28,7 +28,6 @@ _KNOWN_TASK_TABLES = {
     ("src/team/store.py", "team_subtasks"),
     ("src/spaces/store.py", "space_tasks"),
     ("src/integrations/task_drafts.py", "task_drafts"),
-    ("src/tasks/sqlite_broker.py", "task_queue"),
     ("src/integrations/orm_models.py", "tasks"),
     ("src/integrations/orm_models.py", "agent_task_queue"),
 }
