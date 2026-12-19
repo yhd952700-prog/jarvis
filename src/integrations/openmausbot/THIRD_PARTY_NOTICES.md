@@ -109,3 +109,13 @@ in this package.
   forever) so an admin grant becomes visible in the tray; route key
   includes gateway base URL + token fingerprint.
 - No new dependencies; enterprise/ still never read or copied.
+
+## Backend-five Event Bus (2026-12-19)
+- src/kernels/event/__init__.py + src/gateway/events.py: stream
+  cursor/heartbeat (server/host/event-stream-cursor.ts), SSE fanout
+  backpressure/ephemeral-drop (server/sse-fanout.ts), bounded queue/
+  listener isolation/drop stats (server/harness/bus.ts), event feed
+  frame shape (server/routes/event-feed.ts) @ a6a2b8b, rewritten
+  TS->Python. JARVIS Space/approval layer on top; duplicate
+  workflow/event_bus and distribution/msg_bus+bus_backends deleted.
+  No new dependencies; enterprise/ never read or copied.

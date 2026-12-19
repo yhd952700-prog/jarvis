@@ -20,14 +20,19 @@ WebSocket 已删除，replace9），没有任何"人类可见"的出口。
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
+import os
+import queue
 from datetime import datetime
 from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
-from src.kernels.event import Event, EventScope, get_event_bus
+from src.kernels.event import (
+    Event, EventScope, get_event_bus, stream_heartbeat_ms,
+)
 from .display import (
     UserReadableHTTPException,
     decorate_event,
@@ -109,6 +114,9 @@ def _summarize(event: Event) -> Dict[str, Any]:
         "timestamp": event.timestamp.isoformat(),
         "scope": event.scope.value if isinstance(event.scope, EventScope) else str(event.scope),
         "priority": event.priority.value if hasattr(event.priority, "value") else str(event.priority),
+        "company_id": event.company_id, "space_id": event.space_id,
+        "agent_id": event.agent_id, "task_id": event.task_id,
+        "seq": event.seq, "cursor": event.cursor,
         "summary": _event_summary_text(event),
         "data": _redact(_json_safe(event.data)),
     }
@@ -148,8 +156,7 @@ def list_events(
     if not sovereign:
         events = [e for e in events if _belongs_to(e, subject)]
     if space_id:
-        events = [e for e in events if isinstance(e.data, dict)
-                  and str(e.data.get("space_id") or "") == space_id]
+        events = [e for e in events if e.space_id == space_id]
     summaries = [_summarize(e) for e in events]
     truncated = len(summaries) == limit
     return {
@@ -250,3 +257,84 @@ def list_persisted_event_history(
             "reverse": reverse,
         },
     }
+
+
+def _visible(event: Event, subject: str, sovereign: bool,
+             space_id: Optional[str]) -> bool:
+    """Stream/list visibility: space-bound fail-closed; approval events
+    only to the sovereign (approval authority), never bypassing the gate."""
+    if event.is_approval and not sovereign:
+        return False
+    if space_id:
+        return event.space_id == space_id
+    return sovereign or _belongs_to(event, subject)
+
+
+@router.get("/stream")
+async def stream_events(
+    request: Request,
+    space_id: Optional[str] = Query(default=None, max_length=128),
+    since: Optional[str] = Query(default=None, max_length=128),
+    payload=Depends(require_bearer_payload),
+):
+    """Live SSE over the single Event Bus (OpenMausBot stream semantics:
+    `id: <stream>:<seq>` frames, Last-Event-ID/since replay, heartbeat
+    ping, bounded queue — overflow closes so the client reconnects and
+    replays; ephemeral *.delta/*.progress frames drop instead)."""
+    from sse_starlette.sse import EventSourceResponse, ServerSentEvent
+
+    subject, sovereign = _caller(payload)
+    if space_id and not sovereign:
+        from ..company_space import IsolationError, resolve_space_context
+        try:
+            resolve_space_context(space_id, subject)
+        except IsolationError:
+            raise HTTPException(status_code=404, detail={
+                "code": "company_or_space_not_found",
+                "message": "找不到该 Space"}) from None
+    bus = get_event_bus()
+    cursor = since or request.headers.get("last-event-id")
+    q: "queue.Queue[Event]" = queue.Queue(maxsize=1024)
+    overflow = {"hit": False}
+
+    def _push(event: Event) -> None:
+        if not _visible(event, subject, sovereign, space_id):
+            return
+        try:
+            q.put_nowait(event)
+        except queue.Full:
+            if event.type.endswith((".delta", ".progress")):
+                return  # ephemeral: drop under backpressure (upstream)
+            overflow["hit"] = True  # durable: disconnect -> replay
+
+    sub_id = bus.subscribe("*", _push, space_id=space_id,
+                           approval_authority=sovereign)
+    heartbeat = stream_heartbeat_ms(
+        os.environ.get("JARVIS_EVENT_STREAM_HEARTBEAT_MS")) / 1000.0
+
+    async def gen():
+        try:
+            replayed_through = 0
+            for event in bus.replay_since(cursor):
+                replayed_through = max(replayed_through, event.seq)
+                if _visible(event, subject, sovereign, space_id):
+                    yield ServerSentEvent(
+                        data=json.dumps(_summarize(event), ensure_ascii=False),
+                        event=event.type, id=event.cursor)
+            while not overflow["hit"]:
+                try:
+                    event = await asyncio.to_thread(q.get, True, heartbeat)
+                except queue.Empty:
+                    yield ServerSentEvent(
+                        data=json.dumps({"kind": "ping"}), event="ping")
+                    continue
+                if event.seq <= replayed_through:
+                    continue
+                yield ServerSentEvent(
+                    data=json.dumps(_summarize(event), ensure_ascii=False),
+                    event=event.type, id=event.cursor)
+        finally:
+            bus.unsubscribe(sub_id)
+
+    return EventSourceResponse(gen(), headers={
+        "cache-control": "no-cache", "x-accel-buffering": "no"})

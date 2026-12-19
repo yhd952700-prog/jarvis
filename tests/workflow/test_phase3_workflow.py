@@ -21,9 +21,10 @@ def test_event_bus():
         results.append(event)
 
     bus.subscribe("test.event", handler)
-    bus.publish({"type": "test.event", "data": "hello"})
+    from src.kernels.event import Event
+    bus.publish(Event(type="test.event", source="test", data="hello"))
     assert len(results) == 1
-    assert results[0]["data"] == "hello"
+    assert results[0].data == "hello"
 
 
 def test_state_machine():

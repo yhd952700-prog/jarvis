@@ -1,13 +1,13 @@
 """SQLite-backed taskiq broker: 单机多进程可用的持久化任务队列。
 
-职责边界（与 `src/distribution/msg_bus.py` 严格区分）：
+职责边界（与 `src/kernels/event`（唯一 Event Bus） 严格区分）：
 
 * **本模块 / taskiq = 任务队列与执行**。一条消息对应「跑这个任务一次」，
   有任务名、参数、重试/结果语义，消费者是 worker。
-* **msg_bus = 事件总线**。一条消息对应「这件事发生了」的广播，
+* **事件总线 = 事件总线**。一条消息对应「这件事发生了」的广播，
   有 topic、订阅者、扇出，消费者可以是任意观察者（UI、指标、审计旁路）。
 
-不要把 goal 执行塞进 msg_bus 当队列用，也不要把事件广播塞进 taskiq 当 pub/sub
+不要把 goal 执行塞进 事件总线 当队列用，也不要把事件广播塞进 taskiq 当 pub/sub
 用。两者共享 Redis 时也只是共享基础设施，语义不共享。
 
 为什么需要这个 broker：`config/supervisor.conf` 以独立进程跑 worker，而

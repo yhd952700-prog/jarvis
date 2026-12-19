@@ -2524,6 +2524,59 @@ body.mobile .chip,body.mobile .suggest-chip{min-height:44px}
       employees: ((d && d.employees) || []).map(mapAvatarItem).filter(Boolean),
       jarvis: mapAvatarItem(d && d.jarvis) };
   }
+  /* Event Bus live stream (/v1/events/stream): cursor resume via since,
+     space-bound server-side; approval/task frames refresh real state. */
+  function eventStream(opts) {
+    opts = opts || {};
+    var ctl = (typeof AbortController !== "undefined") ? new AbortController() : null;
+    var closed = false, cursor = opts.since || "";
+    function attempt() {
+      var headers = { "Accept": "text/event-stream" };
+      if (token) headers["Authorization"] = "Bearer " + token;
+      var qs = [];
+      if (opts.spaceId) qs.push("space_id=" + encodeURIComponent(opts.spaceId));
+      if (cursor) qs.push("since=" + encodeURIComponent(cursor));
+      return fetch(apiBase + "/v1/events/stream" + (qs.length ? "?" + qs.join("&") : ""), {
+        method: "GET", headers: headers, credentials: "same-origin",
+        cache: "no-store", signal: ctl ? ctl.signal : undefined
+      }).then(function (resp) {
+        if (!resp.ok) return resp.text().then(function (t) { throw parseError(resp.status, t); });
+        if (!resp.body || !resp.body.getReader) throw err("bad_response", "浏览器不支持流式读取，事件流无法接收");
+        if (opts.onOpen) opts.onOpen();
+        var reader = resp.body.getReader(), decoder = new TextDecoder("utf-8"), buf = "";
+        function frame(raw) {
+          var id = "", data = [];
+          raw.split("\n").forEach(function (line) {
+            if (line.indexOf("id:") === 0) id = line.slice(3).trim();
+            else if (line.indexOf("data:") === 0) data.push(line.slice(5).trim());
+          });
+          if (id) cursor = id;
+          if (!data.length) return;
+          var payload;
+          try { payload = JSON.parse(data.join("\n")); } catch (e) { return; }
+          if (payload && payload.kind !== "ping" && opts.onEvent) opts.onEvent(payload);
+        }
+        function pump() {
+          return reader.read().then(function (r) {
+            if (r.done) { if (buf.trim()) frame(buf); return; }
+            buf += decoder.decode(r.value, { stream: true });
+            var idx;
+            while ((idx = buf.indexOf("\n\n")) >= 0) { frame(buf.slice(0, idx)); buf = buf.slice(idx + 2); }
+            return pump();
+          });
+        }
+        return pump();
+      });
+    }
+    var ready = (!token ? connect() : Promise.resolve()).then(attempt)
+      .catch(function (e) {
+        if (!closed && e && e.status === 401) { token = null; return connect().then(attempt); }
+        throw e;
+      });
+    return { close: function () { closed = true; if (ctl) ctl.abort(); },
+             done: ready, isClosed: function () { return closed; },
+             cursor: function () { return cursor; } };
+  }
   function avatarSnapshot() {
     return request("/v1/avatar-state/snapshot").then(mapAvatarSnapshot);
   }
@@ -4126,7 +4179,7 @@ body.mobile .chip,body.mobile .suggest-chip{min-height:44px}
     listSharedThreads: listSharedThreads, createSharedThread: createSharedThread,
     readSharedThread: readSharedThread, sendSharedThread: sendSharedThread,
     handoffSharedThread: handoffSharedThread, uploadFile: uploadFile,
-    avatarSnapshot: avatarSnapshot, avatarStream: avatarStream,
+    avatarSnapshot: avatarSnapshot, avatarStream: avatarStream, eventStream: eventStream,
     vaultStatus: vaultStatus, vaultLock: vaultLock, vaultUnlock: vaultUnlock,
     listVaultEntries: listVaultEntries, createVaultEntry: createVaultEntry,
     getVaultEntry: getVaultEntry, updateVaultEntry: updateVaultEntry,
@@ -6106,7 +6159,7 @@ if(window.JARVIS_AVATAR_SSE_URL)window.JarvisLivingSpace.connectSSE(window.JARVI
 /* 模块6 Living live 接线:快照对齐+SSE增量,断线5s重连(重连首帧快照再对齐)。
    只由后端真实事件驱动,不随机不定时造状态;演示模式零请求。 */
 (function(){
- var handle=null,retryTimer=null,connected=false,lastSeq=0,started=false;
+ var handle=null,evHandle=null,retryTimer=null,connected=false,lastSeq=0,started=false;
  function applySnapshot(snap){
   if(!snap)return;
   lastSeq=Math.max(lastSeq,snap.seq||0);
@@ -6131,6 +6184,14 @@ if(window.JARVIS_AVATAR_SSE_URL)window.JarvisLivingSpace.connectSSE(window.JARVI
   }catch(e){handle=null;scheduleRetry();return}
   handle.done.then(function(){connected=false;handle=null;scheduleRetry()},
    function(){connected=false;handle=null;scheduleRetry()});
+  if(!evHandle&&JarvisAdapter.eventStream){
+   try{evHandle=JarvisAdapter.eventStream({onEvent:function(ev){
+    try{window.dispatchEvent(new CustomEvent("jarvis:event",{detail:ev}))}catch(_){}
+    if(ev&&/^(approval|task|workflow)\./.test(ev.type||"")){try{refreshSpace()}catch(_){}}
+   }});
+   evHandle.done.then(function(){evHandle=null},function(){evHandle=null});
+   }catch(e){evHandle=null}
+  }
  }
  window.jcLivingStart=start;
  if(window.JarvisClean&&JarvisClean.register){
