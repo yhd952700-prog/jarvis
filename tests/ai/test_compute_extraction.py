@@ -36,7 +36,8 @@ import os
 import pytest
 
 from src.ai.agent_runtime import AgentRuntime
-from src.ai.lcore import LCore
+from src.ai.tool_registry import ToolRouter
+from src.ai.tools_local import build_local_tool_registry
 from src.kernels.execution import GoalDecomposer
 
 
@@ -135,9 +136,9 @@ def test_compute_runs_end_to_end_and_is_correct(tmp_path, goal, expected):
     prev = os.environ.get("JARVIS_WORKSPACE_ROOT")
     os.environ["JARVIS_WORKSPACE_ROOT"] = ws
     try:
-        lcore = LCore(scope="L1", register_local_tools=True)
+        registry = build_local_tool_registry()
         rt = AgentRuntime(scope="L1",
-                          capability_executor=lcore.capability_executor())
+                          capability_executor=ToolRouter(registry).as_capability_executor())
         r = rt.run_goal(goal, goal_id="cc")
         assert r.state.value == "completed", (
             f"{goal!r} must complete; tasks="
@@ -169,9 +170,9 @@ def test_unsafe_code_is_still_rejected(tmp_path):
     prev = os.environ.get("JARVIS_WORKSPACE_ROOT")
     os.environ["JARVIS_WORKSPACE_ROOT"] = ws
     try:
-        lcore = LCore(scope="L1", register_local_tools=True)
+        registry = build_local_tool_registry()
         rt = AgentRuntime(scope="L1",
-                          capability_executor=lcore.capability_executor())
+                          capability_executor=ToolRouter(registry).as_capability_executor())
         r = rt.run_goal("python: import os; result=os.getcwd()", goal_id="unsafe")
         compute = [t for t in r.context.plan.tasks
                    if t.capability_id == "python_compute"]
@@ -195,9 +196,9 @@ def test_file_write_regression(tmp_path):
     prev = os.environ.get("JARVIS_WORKSPACE_ROOT")
     os.environ["JARVIS_WORKSPACE_ROOT"] = ws
     try:
-        lcore = LCore(scope="L1", register_local_tools=True)
+        registry = build_local_tool_registry()
         rt = AgentRuntime(scope="L1",
-                          capability_executor=lcore.capability_executor())
+                          capability_executor=ToolRouter(registry).as_capability_executor())
         r = rt.run_goal('create a file named report.txt containing "hello"',
                         goal_id="fw")
         assert r.state.value == "completed"

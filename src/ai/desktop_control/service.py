@@ -59,7 +59,6 @@ from src.computer import guard
 from src.computer.lease import LeaseError
 from .controller import DesktopController
 from .cross_process_lock import DesktopCrossProcessLock
-from .fake_backend import FakeBrowserBackend, FakeDesktopBackend
 from .models import BlockedError
 
 #: High-risk tool category label (GOV B3 whitelist category name).
@@ -100,23 +99,15 @@ class SessionClosedError(RuntimeError):
 
 
 def _default_backends():
-    """Backend factory: real Windows backend on win32, fakes elsewhere.
+    """Default backends from the single Computer authority factory.
 
-    REAL-MACHINE PENDING: on Linux the fake backends exercise the full
-    control plane; the Windows backend is only constructed on win32.
+    win32: real Windows + real browser. Elsewhere fail-closed
+    (ComputerBackendUnavailable) -- fake is test-injection only via
+    backend_factory, never a production fallback.
     """
-    import sys
+    from src.computer.backends import default_desktop_backends
 
-    if sys.platform == "win32":
-        from .playwright_backend import PlaywrightBrowserBackend
-        from .windows_backend import WindowsDesktopBackend
-
-        # Real browser via Playwright (replace-audit B #11); lazy launch,
-        # so constructing the session still opens nothing. Previously this
-        # returned FakeBrowserBackend while importing the hand-rolled CDP
-        # client unused -- a fake silently standing in for a real browser.
-        return WindowsDesktopBackend(), PlaywrightBrowserBackend(headless=False)
-    return FakeDesktopBackend(), FakeBrowserBackend()
+    return default_desktop_backends()
 
 
 class DesktopSessionService:

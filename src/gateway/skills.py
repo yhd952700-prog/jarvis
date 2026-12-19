@@ -117,12 +117,12 @@ def _load_capability_index() -> Tuple[Dict[str, Dict[str, Any]], Optional[str]]:
     """
     index: Dict[str, Dict[str, Any]] = {}
     try:
-        from src.ai.lcore import LCore
         from src.ai.tool_registry import ToolStatus
+        from src.ai.tools_local import build_local_tool_registry
 
-        lcore = LCore(scope="L1", register_local_tools=True)
-        for tool in lcore.tools._tools.values():
-            if lcore.tools._status.get(tool.tool_id) != ToolStatus.ACTIVE:
+        registry = build_local_tool_registry()
+        for tool in registry._tools.values():
+            if registry._status.get(tool.tool_id) != ToolStatus.ACTIVE:
                 continue
             capability = str(getattr(tool, "capability", "") or "")
             if not capability:

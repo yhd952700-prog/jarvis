@@ -39,7 +39,7 @@ EXPECTED = {
     "memory": ("src.kernels.memory", "MemoryKernel"),
     "network": ("src.kernels.network", "NetworkBus"),
     "observability": ("src.observability", "ObservabilityStore"),
-    "orchestration": ("src.ai.lcore", "LCore"),
+    "orchestration": ("src.ai.orchestration", "TeamOrchestrator"),
     "organization": ("src.ai.organization", "Organization"),
     "perception": ("src.ai.perception", "WorldModel"),
     "planning": ("src.kernels.execution", "PlanBuilder"),

@@ -26,7 +26,7 @@ have to change. Do not delete or xfail them to make a build green — that is
 precisely the "looks intelligent" failure this file exists to prevent.
 
 Scope: no browser, no LLM key, no network, no gateway. Real
-``AgentRuntime`` + real ``LCore`` local executor, workspace and audit DB
+``AgentRuntime`` + real local-tool registry executor, workspace and audit DB
 redirected to tmp so the frozen HC-01 evidence is never touched.
 """
 
@@ -36,7 +36,8 @@ import os
 import pytest
 
 from src.ai.agent_runtime import AgentRuntime
-from src.ai.lcore import LCore
+from src.ai.tool_registry import ToolRouter
+from src.ai.tools_local import build_local_tool_registry
 from src.kernels.memory import MemoryKernel, MemoryScope, MemoryTier
 
 GOAL = 'create a file named report.txt containing "hello"'
@@ -71,9 +72,9 @@ def _run(tmp_path, tag, agent_ids=None, memory=None, poison=False, goal=GOAL):
                       tier=MemoryTier.LONG_TERM, scope=MemoryScope.L1,
                       tags={"semantic", "learning"})
 
-        lcore = LCore(scope="L1", register_local_tools=True)
+        registry = build_local_tool_registry()
         rt = AgentRuntime(scope="L1",
-                          capability_executor=lcore.capability_executor(),
+                          capability_executor=ToolRouter(registry).as_capability_executor(),
                           memory=mem)
         if agent_ids is not None:
             rt.engine.decomposer.agent_ids = agent_ids

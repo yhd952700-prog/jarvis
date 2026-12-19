@@ -13,7 +13,7 @@
 
 根因不是"下沉这条路断了"，而是**传递性满足只对真的调用了被装饰内核动作的操作成立**：
 编排/算法类模块（collaboration / perception / organization / enoch / world_interface /
-evolution / l10k / hardening / conversation_store / tool_registry）一个内核动作都不调，
+evolution / hardening / conversation_store / tool_registry）一个内核动作都不调，
 因此在端到端意义上完全没有审计。
 
 Round 60 据此补齐：新增 ``src/ai/audit.py``（能力层审计助手，与 ``src/ai/observability.py``
@@ -166,8 +166,8 @@ def test_personal_context_delegates_audit_to_memory_kernel(tmp_path):
     assert "memory.store" in _actions_in(_recent_events())
 
 
-def test_lcore_delegation_audits_capability_registration(monkeypatch):
-    """P9 L-Core：构造时经能力内核注册内置能力 -> ``capability.register`` 审计事件。
+def test_capability_registry_delegation_audits_registration(monkeypatch):
+    """P9 Capability：能力内核注册内置能力 -> ``capability.register`` 审计事件。
 
     为什么要重置全局注册表：能力注册对 `get_capability_registry()` 的**全局单例**
     是幂等的——调用方在调 `register()` 之前就查重，所以同一进程里只有**首次**
@@ -180,11 +180,11 @@ def test_lcore_delegation_audits_capability_registration(monkeypatch):
 
     monkeypatch.setattr(capability_kernel, "_global_registry", None)
 
-    from src.ai.lcore import LCore
+    from src.kernels.capability import get_capability_registry
 
     before = _total_events()
-    LCore()
-    assert _total_events() > before, "lcore 未触发任何审计"
+    get_capability_registry()
+    assert _total_events() > before, "capability registry 未触发任何审计"
     assert "capability.register" in _actions_in(_recent_events())
 
 
@@ -280,8 +280,6 @@ def backfill_cases(tmp_path_factory):
     """
     from src.ai.ada import ComputeEngine
     from src.ai.agent_factory import (
-        AgentMemory,
-        AgentPolicy,
         AgentRuntimeService,
     )
     from src.ai.collaboration import AgentMessage, MessageBus, MessageKind

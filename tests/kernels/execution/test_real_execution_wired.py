@@ -25,14 +25,12 @@ All data is redirected to temp dirs via ``JARVIS_WORKSPACE_ROOT`` /
 
 Note on the gateway path: ``src.gateway`` imports normally now (the old
 policy-kernel WIP breakage is gone), so we import ``ai_management`` through its
-real package. The execution machinery it drives (``AgentRuntime`` + ``LCore``
+real package. The execution machinery it drives (``AgentRuntime`` + local-tool registry
 with ``register_local_tools``) is exactly what the endpoint uses.
 """
 from __future__ import annotations
 
-import importlib.util
 import os
-import sys
 import tempfile
 
 # REDIR all data to temp BEFORE any module resolves workspace/audit paths.
@@ -41,7 +39,7 @@ os.environ["JARVIS_WORKSPACE_ROOT"] = _TMP
 os.environ.setdefault("AUDIT_DB_PATH", os.path.join(_TMP, "audit_store.db"))
 os.environ.setdefault("JARVIS_AUDIT_DB_PATH", os.path.join(_TMP, "audit_store.db"))
 
-from src.ai.lcore import LCore  # noqa: E402
+from src.ai.tool_registry import ToolRegistry, ToolRouter, executable_capabilities
 from src.ai.tools_local import register_default_local_tools  # noqa: E402
 from src.ai.agent_runtime import AgentRuntime, AgentRunState  # noqa: E402
 
@@ -68,13 +66,13 @@ def _load_gateway_manager():
 
 
 def _wired_runtime():
-    """The production execution machinery the gateway wires: LCore local tools."""
-    lcore = LCore(scope="L1")
-    register_default_local_tools(lcore.tools, root=_TMP)
+    """The production execution machinery the gateway wires: local tools."""
+    registry = ToolRegistry()
+    register_default_local_tools(registry, root=_TMP)
     return AgentRuntime(
         scope="L1",
-        capability_executor=lcore.capability_executor(),
-        executable_capabilities=lcore.executable_capabilities(),
+        capability_executor=ToolRouter(registry).as_capability_executor(),
+        executable_capabilities=executable_capabilities(registry),
     )
 
 

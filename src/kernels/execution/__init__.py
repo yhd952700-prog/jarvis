@@ -389,7 +389,7 @@ def _record_dedupe_advisory(code: str, capability_id: str = "") -> Dict[str, Any
 class LedgerGateDecision:
     """账本闸门判定结果（执行内核与 L-Core 直路由共用）。
 
-    ``ActionExecutor``（经 ``ExecutionEngine``）和 ``LCore.handle_intent``（直接
+    ``ActionExecutor``（经 ``ExecutionEngine``，直接
     ``ToolRouter.execute``）都必须在**真正产生副作用之前**调用
     :func:`evaluate_ledger_gate`，避免两条路径的判定分叉：一条拒绝、另一条放行。
     """
@@ -1393,7 +1393,7 @@ class ActionExecutor:
                 # 硬副作用能力（外发/外部写/写持久记忆/启动外部可见服务/消耗额度）
                 # 重放无法撤销，必须在执行前拒绝；只读与可安全重入能力照常放行，
                 # 但留一条健康/就绪面可见的告警（不阻断）。
-                # 判定抽到 ``evaluate_ledger_gate``：``LCore.handle_intent`` 也走
+                # 判定抽到 ``evaluate_ledger_gate``：直路由也走
                 # 同一个函数，避免一条路径拒绝、另一条路径放行。
                 gate = evaluate_ledger_gate(
                     action.capability_id,
@@ -1751,7 +1751,7 @@ class ActionExecutor:
     ) -> None:
         """Write the side-effect outcome into the ledger (or keep it unknown).
 
-        结清规则本身抽到 :func:`settle_idempotency`，与 ``LCore.handle_intent``
+        结清规则本身抽到 :func:`settle_idempotency`，与直路由
         共用：只读/可重入路径不走账本，但一旦走了，两条路径的「成功落账 /
         明确失败释放 / 超时保留占坑」必须完全一致。
         """

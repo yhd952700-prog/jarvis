@@ -6,14 +6,13 @@ whitelist checkpoint (default deny / injected grant / signature),
 approval flow through the canonical WorkflowStore + WorkflowRuntime
 (no second approval state), and the full session lifecycle.
 """
-import os
 
 import pytest
 
 from src.ai.desktop_control.controller import DesktopController
 from src.ai.desktop_control.cross_process_lock import (
     DesktopCrossProcessLock, is_pid_alive)
-from src.ai.desktop_control.fake_backend import FakeBrowserBackend, FakeDesktopBackend
+from src.computer.backends.fake import FakeComputerBackend
 from src.ai.desktop_control.models import BlockedError, DesktopPausedError, LockBusyError
 from src.ai.desktop_control.service import (
     TOOL_CATEGORY, TOOL_NAME, DesktopSessionService,
@@ -26,7 +25,7 @@ PAGES = {"https://example.test/": {"title": "Home", "text": "welcome",
 
 
 def fake_factory():
-    return FakeDesktopBackend(), FakeBrowserBackend(PAGES)
+    return FakeComputerBackend(), FakeComputerBackend(pages=PAGES)
 
 
 def make_service(tmp_path, **kw):
@@ -64,10 +63,10 @@ def test_two_lock_instances_only_one_drives(tmp_path):
 
 
 def test_controller_cross_lock_refuses_second_process(tmp_path):
-    c1 = DesktopController(FakeDesktopBackend(), FakeBrowserBackend(PAGES),
+    c1 = DesktopController(FakeComputerBackend(), FakeComputerBackend(pages=PAGES),
                            approver=lambda k, p: True,
                            cross_lock=DesktopCrossProcessLock(tmp_path))
-    c2 = DesktopController(FakeDesktopBackend(), FakeBrowserBackend(PAGES),
+    c2 = DesktopController(FakeComputerBackend(), FakeComputerBackend(pages=PAGES),
                            approver=lambda k, p: True,
                            cross_lock=DesktopCrossProcessLock(tmp_path))
     with c1.acquire("proc-1"):

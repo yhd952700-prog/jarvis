@@ -10,14 +10,12 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from src.ai.desktop_control.fake_backend import FakeBrowserBackend, FakeDesktopBackend
+from src.computer.backends.fake import FakeComputerBackend
 from src.ai.desktop_control.service import DesktopSessionService
 from src.gateway.desktop_control import build_router as build_dc_router
 from src.gateway.approvals import build_router as build_approvals_router
 from src.workflow.store import WorkflowStore, reset_workflow_stores
 from src.workflow.engine import reset_workflow_runtime
-import src.workflow.store as store_module
-import src.workflow.engine as engine_module
 
 PAGES = {"https://example.test/": {"title": "Home", "text": "welcome",
          "elements": {"#go": {}, "#q": {}}}}
@@ -41,7 +39,7 @@ def client(tmp_path, monkeypatch):
     svc = DesktopSessionService(
         whitelist_check=lambda bot, tool: bot == "brief-bot",
         workflow_store=store,
-        backend_factory=lambda: (FakeDesktopBackend(), FakeBrowserBackend(PAGES)),
+        backend_factory=lambda: (FakeComputerBackend(), FakeComputerBackend(pages=PAGES)),
         lock_root=tmp_path,
         computer_registry=registry,
     )

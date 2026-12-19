@@ -1,24 +1,9 @@
-"""Windows 真后端（0.4.6，5-3 电脑操控一期·安全版）。
+"""唯一 Windows Computer 后端（第四批分片C 合一）。
 
-只做「看」和「开」，不做自由键鼠/自由命令：
-
-* 看：复用已有的 :class:`src.automation.windows_observer.WindowsObserver`
- （pywin32 读窗口，PSF 许可）+ ``uiautomation``（Apache-2.0）读前台窗口的
-  控件结构（只读结构，不读控件文本）。
-* 开：``pywinauto``（BSD-3-Clause）做聚焦 / 关闭窗口；打开程序只允许
-  白名单里的三个常用程序（记事本 / 文件资源管理器 / 默认浏览器），且只
-  按程序名启动，**不接受任意路径、任意命令行**。
-
-诚实边界（对外报告必须照这个口径写）：
-
-* 本机是 Linux 或缺依赖时，:meth:`NativeWindowsBackend._require_windows`
-  直接抛 ``AutomationError("native_backend_unavailable")``，绝不返回假的
-  窗口列表、也不假装打开成功。真 Windows 实测见
-  ``docs/d-group-0.4.6.md``「只能在真 Windows 验」一节。
-* ``pywinauto`` / ``uiautomation`` 都是函数内懒加载：Linux 上 import 本
-  模块不报错，CI 不装 Windows 依赖也能跑。
-* 打开浏览器只负责「把浏览器窗口带到前台」，不往地址栏输网址、不点页面；
-  要开指定网页走联网/浏览器技能那条线，不走这里。
+看/开面：WindowsObserver 只读观察 + pywinauto 聚焦/关闭 + 白名单程序
+启动（只按名，不接受任意路径/命令行）。键鼠/截图面：ctypes/Win32
+SendInput + GDI BitBlt，全部懒调用、非 win32 抛错。两面同属一类、
+同一 kind=native，不再双计数。
 """
 
 from __future__ import annotations
@@ -28,7 +13,7 @@ import threading
 import time
 from typing import Any, Dict, Optional
 
-from ..contracts import (
+from ...automation.contracts import (
     ActionCapability,
     ActionRequest,
     ActionResult,
@@ -39,8 +24,26 @@ from ..contracts import (
     Reversibility,
     TargetScope,
 )
-from ..observe import ObservationService, get_observation_policy
-from ..windows_observer import WindowsObserver
+from ...automation.observe import ObservationService, get_observation_policy
+from ...automation.windows_observer import WindowsObserver
+
+
+def _win32():
+    import sys
+
+    if sys.platform != "win32":
+        raise RuntimeError(
+            "WindowsComputerBackend requires win32 (real-machine pending)")
+    import ctypes
+
+    return ctypes, ctypes.windll.user32, ctypes.windll.gdi32  # type: ignore[attr-defined]
+
+
+VK = {"ctrl": 0x11, "alt": 0x12, "shift": 0x10, "enter": 0x0D,
+      "esc": 0x1B, "tab": 0x09, "space": 0x20}
+MOUSEEVENTF_MOVE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP = 0x0001, 0x0002, 0x0004
+MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_WHEEL = 0x0008, 0x0010, 0x0800
+KEYEVENTF_KEYUP, KEYEVENTF_UNICODE = 0x0002, 0x0004
 
 #: 允许打开的程序（只按名，不接受路径/参数）。键是动作里传的 ``app``，
 #: 值是 ``(可执行名, 启动方式)``；启动方式只用 ``start`` + 裸程序名。
@@ -61,8 +64,15 @@ ALLOWED_ACTIONS = frozenset({"open", "focus", "close", "foreground", "list_windo
 _REVERSIBLE_ACTIONS = frozenset({"focus", "foreground"})
 
 
-class NativeWindowsBackend(AutomationBackend):
-    """Windows 真后端。``kind`` 为 ``native``。"""
+class WindowsComputerBackend(AutomationBackend):
+    """唯一 Windows 真后端：AutomationBackend（看/开）+ DesktopBackend（键鼠/截图）。
+
+    合并旧 automation NativeWindowsBackend 与 desktop_control
+    WindowsDesktopBackend 双面；非 Windows 一律如实失败，绝不降级 fake。
+    键鼠/截图 REAL-MACHINE PENDING（未在真 Windows 跑过，见原证据清单）。
+    """
+
+    is_real_backend = True
 
     kind = BackendKind.NATIVE
 
@@ -271,6 +281,74 @@ class NativeWindowsBackend(AutomationBackend):
             self._revision += 1
             return self._executed(request, "rolled_back", self._observe_best_effort())
 
+
+    # -- DesktopBackend（键鼠/截图，REAL-MACHINE PENDING） ----------------
+
+    def mouse_position(self):
+        ctypes, user32, _ = _win32()
+
+        class POINT(ctypes.Structure):
+            _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
+        pt = POINT()
+        user32.GetCursorPos(ctypes.byref(pt))
+        return (int(pt.x), int(pt.y))
+
+    def mouse_move(self, x, y):
+        _, user32, _ = _win32()
+        user32.SetCursorPos(int(x), int(y))
+
+    def mouse_click(self, x, y, button="left"):
+        _, user32, _ = _win32()
+        user32.SetCursorPos(int(x), int(y))
+        down, up = (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP) if button == "right" else (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP)
+        user32.mouse_event(down, 0, 0, 0, 0)
+        user32.mouse_event(up, 0, 0, 0, 0)
+
+    def mouse_scroll(self, dx, dy):
+        _, user32, _ = _win32()
+        user32.mouse_event(MOUSEEVENTF_WHEEL, 0, 0, int(dy), 0)
+
+    def key_press(self, keys):
+        _, user32, _ = _win32()
+        codes = [VK[k.lower()] if k.lower() in VK else (ord(k.upper()) if len(k) == 1 else None) for k in keys]
+        if any(c is None for c in codes):
+            raise ValueError(f"unsupported key in {keys}")
+        for c in codes:
+            user32.keybd_event(c, 0, 0, 0)
+        for c in reversed(codes):
+            user32.keybd_event(c, 0, KEYEVENTF_KEYUP, 0)
+
+    def key_text(self, text):
+        _, user32, _ = _win32()
+        for ch in text:
+            user32.keybd_event(0, ord(ch), KEYEVENTF_UNICODE, 0)
+            user32.keybd_event(0, ord(ch), KEYEVENTF_UNICODE | KEYEVENTF_KEYUP, 0)
+
+    def screenshot(self) -> bytes:
+        """GDI BitBlt of the virtual screen into a BMP byte string. REAL-MACHINE PENDING."""
+        ctypes, user32, gdi32 = _win32()
+        w, h = user32.GetSystemMetrics(76), user32.GetSystemMetrics(77)  # SM_CXVIRTUALSCREEN/Y
+        x, y = user32.GetSystemMetrics(76 + 2), user32.GetSystemMetrics(77 + 2)
+        hdc = user32.GetDC(0)
+        mem = gdi32.CreateCompatibleDC(hdc)
+        bmp = gdi32.CreateCompatibleBitmap(hdc, w, h)
+        gdi32.SelectObject(mem, bmp)
+        gdi32.BitBlt(mem, 0, 0, w, h, hdc, x, y, 0x00CC0020)  # SRCCOPY
+        # Header + pixel buffer via GetDIBits (BITMAPINFO construction kept minimal; real-machine pending).
+        buf = ctypes.create_string_buffer(w * h * 4)
+
+        class BIH(ctypes.Structure):
+            _fields_ = [("biSize", ctypes.c_ulong), ("biWidth", ctypes.c_long), ("biHeight", ctypes.c_long),
+                        ("biPlanes", ctypes.c_ushort), ("biBitCount", ctypes.c_ushort), ("biCompression", ctypes.c_ulong),
+                        ("biSizeImage", ctypes.c_ulong), ("biXPels", ctypes.c_long), ("biYPels", ctypes.c_long),
+                        ("biClrUsed", ctypes.c_ulong), ("biClrImportant", ctypes.c_ulong)]
+        bih = BIH(ctypes.sizeof(BIH), w, -h, 1, 32, 0, w * h * 4, 0, 0, 0, 0)
+        gdi32.GetDIBits(mem, bmp, 0, h, buf, ctypes.byref(bih), 0)
+        gdi32.DeleteObject(bmp)
+        gdi32.DeleteDC(mem)
+        user32.ReleaseDC(0, hdc)
+        return b"BMPRAW32:" + bytes(buf)
+
     # ---------------------------------------------------------------- helpers
     def _observe_best_effort(self) -> Optional[Observation]:
         try:
@@ -309,4 +387,4 @@ def _regex_escape(text: str) -> str:
     return re.escape(text)
 
 
-__all__ = ["ALLOWED_ACTIONS", "ALLOWED_APPS", "NativeWindowsBackend"]
+__all__ = ["ALLOWED_ACTIONS", "ALLOWED_APPS", "WindowsComputerBackend"]

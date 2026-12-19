@@ -845,14 +845,16 @@ class AIStateManager:
         if self._runtime is None:
             try:
                 from src.ai.agent_runtime import AgentRuntime
-                from src.ai.lcore import LCore
+                from src.ai.tool_registry import ToolRouter, executable_capabilities
+                from src.ai.tools_local import build_local_tool_registry
                 from src.kernels.execution._journal import ExecutionJournal
                 # Wire the REAL local-tool executor (RestrictedPython compute +
                 # workspace-contained file writes) so goals actually execute
                 # instead of taking the simulated path. Fail-closed: with no
                 # executor the Execution Kernel refuses (never reports success
                 # for work it did not do).
-                _lcore = LCore(scope="L1", register_local_tools=True)
+                _registry = build_local_tool_registry()
+                _router = ToolRouter(_registry)
                 # Crash recovery: attach a durable, append-only journal so a
                 # goal mid-flight when the process died can resume already-
                 # completed tasks on restart (journal keyed by goal id). The
@@ -873,8 +875,8 @@ class AIStateManager:
                     artifact_index = None
                 self._runtime = AgentRuntime(
                     scope="L1",
-                    capability_executor=_lcore.capability_executor(),
-                    executable_capabilities=_lcore.executable_capabilities(),
+                    capability_executor=_router.as_capability_executor(),
+                    executable_capabilities=executable_capabilities(_registry),
                     journal=journal,
                     artifact_index=artifact_index,
                     # Model-first decomposition + summary synthesis. Disable via
@@ -898,7 +900,7 @@ class AIStateManager:
                     # local capability registry, so a NAMED employee's tasks
                     # are genuinely credited to it. Ids outside the pool stay
                     # unresolvable (fail-closed).
-                    self._shared_capability_executor = _lcore.capability_executor()
+                    self._shared_capability_executor = _router.as_capability_executor()
                     self._refresh_agent_pool()
                 except Exception as _exc:  # pragma: no cover - best effort
                     logger.debug("AIStateManager: agent id injection skipped: %s", _exc)
@@ -4052,12 +4054,12 @@ class AIStateManager:
         catalog: List[Dict[str, Any]] = []
         seen: Set[str] = set()
         try:
-            from src.ai.lcore import LCore
             from src.ai.tool_registry import ToolStatus
+            from src.ai.tools_local import build_local_tool_registry
 
-            lcore = LCore(scope="L1", register_local_tools=True)
-            for tool in lcore.tools._tools.values():
-                if lcore.tools._status.get(tool.tool_id) != ToolStatus.ACTIVE:
+            registry = build_local_tool_registry()
+            for tool in registry._tools.values():
+                if registry._status.get(tool.tool_id) != ToolStatus.ACTIVE:
                     continue
                 if tool.capability in seen:
                     continue

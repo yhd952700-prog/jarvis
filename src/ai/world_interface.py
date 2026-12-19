@@ -178,7 +178,7 @@ class FilesystemAdapter(WorldAdapter):
 
     ⚠️ 路径约束默认**关闭**（``root=None``）
     --------------------------------------
-    保持历史行为：既有调用方（``e2e_demo`` / ``hardening`` / ``vhl_benchmark``）
+    保持历史行为：既有调用方（``hardening`` 等）
     各自在 ``WorldInterface`` 的 ``authorize`` 回调里圈地，且那套圈地是
     **「只约束写、读一律放行」**。因此 ``root=None`` 时 ``read``/``list`` 可及全盘。
 
