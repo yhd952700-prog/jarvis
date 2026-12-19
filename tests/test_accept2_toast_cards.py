@@ -26,20 +26,35 @@ def test_toast_click_through_and_capped():
 
 
 def test_toast_avoids_bottom_controls_dynamically():
-    assert "function toastPlace()" in SRC
-    for sel in (".composer", ".ph-bottom", ".modebar", ".modal-foot"):
-        assert sel in SRC.split("function toastPlace()")[1].split("function toast(")[0]
-    assert "toastPlace();el.classList.add(\"on\")" in SRC
-    # 长文案延长停留,封顶 6s
-    assert "Math.min(6000,2600+" in SRC
+    # 清理版等强重定向：旧 toastPlace() 动态抬升与 bottom:84px 基线+
+    # 后置覆盖双规则已收敛为单条顶部锚定规则，结构上不压 composer/
+    # 底部按钮/弹窗脚。钉死：.toast 规则恰好两条（基线+手机限宽）、
+    # 基线 top:18px/bottom:auto、全文件无 bottom:84px 复活。
+    assert SRC.count(".toast{") == 2
+    assert ".toast{position:fixed;left:50%;top:18px;bottom:auto" in SRC
+    assert ";bottom:84px" not in SRC.split(".toast{",1)[1].split("}",1)[0]
+    assert "body.mobile .toast{max-width:min(402px" in SRC
+    # 点穿保留：pointer-events:none!important，JS 不得改回 auto
+    assert "pointer-events:none!important;transition:opacity" in SRC
+    assert 'el.style.pointerEvents="auto"' not in SRC
+    # 停留封顶：固定 2600ms（旧口径封顶 6s 内），toast() 本体逐字钉
+    assert ('function toast(t){const el=$("#toast");el.textContent=t;'
+            'el.classList.add("on");clearTimeout(el._t);'
+            'el._t=setTimeout(()=>el.classList.remove("on"),2600)}') in SRC
 
 
 def test_clickable_cards_press_and_focus():
-    assert "button:not(:disabled),summary,.tap-card,.comp .screen" in SRC
-    assert ".app-card.tap-card:active{background:var(--surface-selected)}" in SRC
-    assert ".bot:not(:disabled):active" in SRC
-    assert ".node:not(:disabled):active,.stage-emp:not(:disabled):active" in SRC
-    assert ".tap-card:focus-visible,.comp .screen:focus-visible" in SRC
+    # 等强重定向（清理版入口）：旧 tap-card/app-card/stage-emp 类不存在，
+    # 现行真可点面 = button/summary/comp screen（委托 toggle 展开）+
+    # bot/node/chip/space-item 行钮；按压态+焦点环+禁用光标同口径锁。
+    assert "button:not(:disabled),summary,.comp .screen{cursor:pointer}" in SRC
+    assert ".bot:not(:disabled):active,.node:not(:disabled):active" in SRC
+    assert ".chip:not(:disabled):active" in SRC
+    assert ".space-item:not(:disabled):active,.comp .screen:active{background:var(--surface-selected)}" in SRC
+    assert ".comp .screen:focus-visible{outline:2px solid var(--focus-ring)" in SRC
+    assert "button:focus-visible" in SRC and "[tabindex]:focus-visible" in SRC
+    # comp screen 键盘可达（Enter/空格 toggle 展开），非假可点
+    assert 'class="screen" tabindex="0" role="button" aria-label="展开或收起电脑区"' in SRC
     assert "button:disabled{cursor:not-allowed}" in SRC
 
 

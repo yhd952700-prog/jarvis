@@ -26,7 +26,20 @@ def test_adapter_startup_plugins_reads_startup_truth():
 
 
 def test_index_zero_direct_api_paths():
-    assert "/v1/" not in INDEX
+    # 清理版单文件入口（等强退役）：剥掉内嵌 adapter 段后，页面
+    # 代码零直连 API 路径、零 fetch；全部请求只走 JarvisAdapter。
+    # 例外仅一处且须精确：Service Worker 注册路径（非 API 请求）。
+    # 注释中「真源=/v1/...」为文档标注、非可执行路径，不计直连。
+    start = INDEX.index("/* adapter.js 内嵌")
+    seg_start = INDEX.rindex("<script>", 0, start)
+    seg_end = INDEX.index("</script>", start) + len("</script>")
+    adapter_seg = INDEX[seg_start:seg_end]
+    assert "/v1/" in adapter_seg  # 剥的确实是 adapter 段，非整页
+    rest = INDEX[:seg_start] + INDEX[seg_end:]
+    assert rest.count('"/v1/') == 1
+    assert 'serviceWorker.register("/v1/push/sw.js"' in rest
+    assert "'/v1/" not in rest and "`/v1/" not in rest
+    assert "fetch(" not in rest and "XMLHttpRequest" not in rest
 
 
 def test_plugin_card_folded_in_settings_general():

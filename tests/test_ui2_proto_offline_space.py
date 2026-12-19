@@ -58,9 +58,14 @@ def test_single_file_build_marks_standalone_before_adapter():
 
 def test_proto_create_space_and_bot_paths_exist():
     src = INDEX.read_text(encoding="utf-8")
-    # 原型建空间走本地分支（不发请求），live 才走后端
-    assert "if(LIVE)c=await JarvisAdapter.createCompany(name);" in src
-    assert 'else c={companyId:"co-"+uuid(),spaceId:"sp-"+uuid(),name};' in src
+    # 等强重定向（清理版入口）：spaceLive 才走后端建空间，演示/
+    # 原型走本地分支（不发请求）并明示本地保存；建 Bot 顺带建
+    # 空间同走本地 createCompanyByName。
+    assert "function spaceLive(){return !!(window.JarvisAdapter&&JarvisAdapter.live)}" in src
+    assert "JarvisAdapter.createCompany(name).then(function(rc){" in src
+    assert 'var c={id:"co-"+Date.now().toString(36),name:name,members:members' in src
+    assert "已创建（本地保存）" in src
+    assert "window.createCompanyByName=function(name)" in src
     # 原型标识与本地保存（save 在 live 时 no-op，原型落 localStorage）
-    assert 'id="protoBadge"' in src
+    assert 'document.body.dataset.mode = mode.live ? "live" : "prototype";' in src
     assert "function save(){if(LIVE)return;" in src

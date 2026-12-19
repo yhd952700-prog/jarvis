@@ -17,16 +17,17 @@ ADAPTER = (ROOT / "ui2-workbench" / "adapter.js").read_text(encoding="utf-8")
 
 
 def test_vault_corrupt_ids_rendered_chinese_warning():
-    assert "corruptIds:[]" in HTML
-    assert "vaultLive.corruptIds=Array.isArray(d.corrupt_entry_ids)" in HTML
-    assert "function vaultCorruptWarnHTML(ids)" in HTML
-    assert 'role="alert"' in HTML.split("function vaultCorruptWarnHTML")[1][:600]
-    assert "条目数据损坏" in HTML
-    assert "已隔离" in HTML
-    assert "${LIVE?vaultCorruptWarnHTML(vaultLive.corruptIds):\"\"}" in HTML
-    # p35d 小卡 + p35f 条目 + 掩码导出三处同样明示，不静默
-    assert HTML.count("corrupt_entry_ids") >= 5
-    assert "未包含在导出里" in HTML
+    # 清理版现行锚点（等强退役）：st.corrupt 单源，桌面/手机
+    # vaultWrap/phVaultWrap 同一 render，不静默吞掉损坏条目。
+    assert "corrupt:[]" in HTML
+    assert ("st.corrupt=Array.isArray(d.corrupt_entry_ids)"
+            "?d.corrupt_entry_ids:[];") in HTML
+    warn = ("if(st.corrupt.length)h+='<div class=\"card\" role=\"alert\">"
+            "<b>'+st.corrupt.length+' 条记录损坏</b>"
+            "<p>已隔离显示，不影响其他条目；原始数据未删除。</p></div>';")
+    assert warn in HTML
+    assert ('["vaultWrap","phVaultWrap"].forEach(function(id){'
+            'var el=document.getElementById(id);if(el)el.innerHTML=html()})') in HTML
 
 
 def test_ops_423_english_error_mapped_to_chinese():
@@ -54,12 +55,13 @@ def test_esc_closes_modal_and_drawers():
 
 
 def test_toast_avoids_modal_buttons():
-    seg = HTML.split("function toastPlace()")[1].split("function toast(")[0]
-    assert ".scrim.on .modal-btns" in seg
-    assert ".scrim.on .ic-acts" in seg
-    assert ".scrim.on .modal-foot" in seg
-    # 弹窗钮避让不受底部贴边条件限制（居中弹窗也要避）
-    assert seg.count("querySelectorAll") == 2
+    # 清理版现行锚点（等强退役）：toast 单规则置顶部且 pointer-events
+    # 穿透，结构上避开弹窗底部按钮区（.modal-foot sticky bottom），
+    # 不再靠 toastPlace 动态避让，也无 bottom 基线+覆盖双规则。
+    base = HTML.index(".toast{position:fixed;left:50%;top:18px;bottom:auto;")
+    assert ";bottom:84px" not in HTML[base:HTML.index("}", base)]
+    assert "pointer-events:none!important" in HTML[base:HTML.index("}", base)]
+    assert ".modal-foot{position:sticky;bottom:0;" in HTML
 
 
 def test_computer_drawer_has_close_entry():

@@ -17,19 +17,28 @@ INDEX = (ROOT / "ui2-workbench" / "index.html").read_text(encoding="utf-8")
 
 
 def test_banner_suffix_written_at_boot():
-    # 前提：后缀文案确实只在启动横幅里出现（修复的正则须与之逐字一致）
-    assert "尚未连接模型，去「连接模型」添加" in INDEX
+    # 清理版等强重定向：后缀文案现行版带「菜单」二字。前提不变：
+    # 文案只在启动横幅出现一次、且只在 needsModelSetup 分支写入
+    # （已连接时横幅清空），修复的去后缀正则须与之逐字一致。
+    suffix = "尚未连接模型，去菜单「连接模型」添加"
+    assert INDEX.count(suffix) == 1
+    assert ('if(info&&info.needsModelSetup)liveBanner("ok","' + suffix
+            + '",false);else liveBanner("", "",false);') in INDEX
+    # 旧文案不得残留成第二处写入
+    assert "尚未连接模型，去「连接模型」添加" not in INDEX
 
 
 def test_live_load_model_hub_refreshes_banner():
-    m = re.search(
-        r"async function liveLoadModelHub\(force\)\{.*?\n renderModels\(\);renderAll\(\)\}",
-        INDEX, re.S)
-    assert m, "liveLoadModelHub not found"
-    body = m.group(0)
+    # 等强重定向（清理版入口）：旧 liveLoadModelHub 已退役，现行每次真
+    # 加载模型中心 = mhSyncLive（保存/设默认/进连接模型页都经它）；
+    # 加载后已有全局默认模型即清掉未连接横幅，横幅不得陈旧。
+    body = INDEX.split("function mhSyncLive(){", 1)[1].split(
+        "function mhDiscoverSaved", 1)[0]
+    assert "getGlobalDefault" in body  # 真读后端全局默认，非本地猜测
     assert "liveBannerText" in body
     assert "globalDefault" in body and "globalDefault.model" in body
-    assert "尚未连接模型" in body  # 去后缀的正则与启动文案一致
+    assert "尚未连接模型" in body  # 与启动横幅文案一致才清
+    assert 'liveBanner("","",false)' in body  # 清横幅而非改写假状态
 
 
 def test_connect_live_verify_script_present_and_safe():

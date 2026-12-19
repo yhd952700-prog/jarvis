@@ -8,6 +8,7 @@
 """
 import json
 import pathlib
+import re
 import subprocess
 
 import pytest
@@ -292,11 +293,34 @@ def test_revoke_ui_contract():
     assert "function revokePairedDevice(" in adapter
     assert "?confirm=true" in adapter
     assert "auditRecorded" in adapter
-    # 双重确认 + can_revoke 门控 + 撤销后真刷新，单接缝零后端路径
-    assert "再次确认：真的撤销" in index
-    assert "can_revoke" in index and "仅 Hughes 可撤销" in index
-    assert "await pairLoad(true)" in index
-    assert "/v1/" not in index
+    # 清理版等强重定向：旧「再次确认：真的撤销」弹窗 + pairLoad
+    # 已退役，现行 = 设置 ops 区两步确认（revoke-ask 先置确认态、
+    # 再显确认撤销/取消，确认前不发请求）+ can_revoke 门控（仅
+    # 服务端标 can_revoke 的设备才渲染撤销行）+ 撤销后 opsLoad
+    # 真刷新。内嵌 adapter 的 opsDeviceRevoke 带 confirm=true。
+    assert 'data-ops="revoke-ask"' in index
+    assert ('if(act==="revoke-ask"){opsSt.confirm="revoke:"+id;'
+            'opsRender();return}') in index
+    assert 'data-ops="revoke" data-opsid="\'+opsEsc(d.device_id)+\'">确认撤销</button>' in index
+    assert 'data-ops="cancel">取消</button>' in index
+    assert "撤销后该设备立即失效" in index
+    assert "devs.filter(function(d){return d.can_revoke})" in index
+    assert ('A.opsDeviceRevoke(id).then(function(){toast("设备已撤销");'
+            'opsLoad()})') in index
+    assert ('function opsDeviceRevoke(id){return request('
+            '"/v1/cross-device/devices/"+encodeURIComponent(id)'
+            '+"?confirm=true",{method:"DELETE"})}') in index
+    # 单接缝零后端路径：清理版 adapter 内嵌在同一文件，先剥内嵌
+    # adapter 段、再剥注释（真源说明不算路径）查页面代码；唯一
+    # 残留是推送 SW 脚本 URL（register 必须给脚本地址），逐字
+    # 枚举钉死，新增任何 /v1/ 即红。
+    start = index.index("/* adapter.js 内嵌")
+    end = index.index("</script>",
+                      index.index("window.JarvisAdapter = {", start))
+    page = index[:start] + index[end:]
+    code = re.sub(r"/\*.*?\*/", "", page, flags=re.S)
+    assert code.count("/v1/") == 1
+    assert 'navigator.serviceWorker.register("/v1/push/sw.js"' in code
 
 
 def test_adapter_revoke_contract_via_mock_fetch(tmp_path):

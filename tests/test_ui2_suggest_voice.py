@@ -25,8 +25,10 @@ def test_suggestion_copy_not_duplicated_with_greeting():
 
 
 def test_suggestion_no_model_is_honest_not_fake_done():
-    assert "还没连接模型：消息会发出，但现在不能真正干活" in SRC
-    assert "!protoModelReady()" in SRC
+    # 等强重定向（清理版入口）：未连模型时消息只记录、明示未
+    # 执行，不假装开始/完成；live 未配模型另有横幅指去连接。
+    assert "未连接模型，消息已记录，未执行。连接模型后它才能回复和干活。" in SRC
+    assert 'if(info&&info.needsModelSetup)liveBanner("ok","尚未连接模型，去菜单「连接模型」添加",false)' in SRC
 
 
 def test_voice_listening_state_wave_timer_toggle():
@@ -38,9 +40,13 @@ def test_voice_listening_state_wave_timer_toggle():
 
 
 def test_voice_result_backfills_input_and_errors_honest():
-    assert "r.interimResults=true" in SRC
-    assert "input.value=baseVal+finalText" in SRC
-    assert "已填入输入框，检查后点发送" in SRC
-    assert "麦克风权限被拒绝" in SRC
-    assert "当前浏览器不支持语音输入，请打字发送" in SRC
-    assert "没听到声音，请再试一次或打字发送" in SRC
+    # 等强重定向（清理版入口）：语音现行真录音链——演示未连接、
+    # 不支持录音、麦克风权限、没听清、转写失败全部诚实明示；
+    # 转写结果回填输入框（保留已有文字）不自动发送。
+    assert 'if(!live()){toast("演示模式：语音未连接后端。");return}' in SRC
+    assert "这台设备不支持录音，语音未接通。" in SRC
+    assert "navigator.mediaDevices.getUserMedia({audio:true})" in SRC
+    assert "JarvisAdapter.voiceTranscribe(blob).then(function(r){" in SRC
+    assert 'inp.value=(inp.value?inp.value+" ":"")+r.text;inp.focus();toast("已填入输入框")' in SRC
+    assert 'else toast("没听清，请再说一次。");' in SRC
+    assert "麦克风没打开：请允许麦克风权限后再试。" in SRC

@@ -16,6 +16,22 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 ADAPTER = (ROOT / "ui2-workbench" / "adapter.js").read_text(encoding="utf-8")
 INDEX = (ROOT / "ui2-workbench" / "index.html").read_text(encoding="utf-8")
 
+def _page_code(index):
+    """清理版 adapter 内嵌同一文件：剥内嵌 adapter 段与注释后查页面代码。
+
+    单接缝口径不变（页面零后端路径）；唯一例外是 Service Worker
+    注册脚本地址（必须给 URL、无法走 adapter fetch），逐字枚举。
+    """
+    import re
+    start = index.index("/* adapter.js 内嵌")
+    seg_start = index.rindex("<script>", 0, start)
+    seg_end = index.index("</script>", start) + len("</script>")
+    adapter_seg = index[seg_start:seg_end]
+    assert "/v1/" in adapter_seg  # 剥的确实是 adapter 段，非整页
+    rest = index[:seg_start] + index[seg_end:]
+    return re.sub(r"/\*.*?\*/", "", rest, flags=re.S)
+
+
 
 def test_adapter_exports_draft_methods():
     for name in ("listSkillDrafts", "decideSkillDraft",
@@ -36,8 +52,10 @@ def test_index_draft_ui_wired_single_seam():
                  "draftReviewLine", "工作流运行复盘", "目标复盘",
                  "队员任务复盘", "reviewSourceKind", "reviewOutcome"):
         assert hook in INDEX, hook
-    # 单接缝纪律：页面零后端路径
-    assert "/v1/" not in INDEX
+    # 单接缝纪律：页面零后端路径（剥内嵌 adapter 段，SW 注册除外）
+    _code = _page_code(INDEX)
+    assert _code.count("/v1/") == _code.count(
+        'serviceWorker.register("/v1/push/sw.js"') >= 1
     # 原型明示未连接，不摆假草稿
     assert "原型模式未连接后端，连接后在这里审核员工自写的技能草稿" in INDEX
     # blocked 禁用批准；批准后进技能列表（approved 网格卡）

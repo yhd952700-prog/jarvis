@@ -180,16 +180,24 @@ def test_d4_d5_permanently_off_env_cannot_open(monkeypatch):
 
 
 def test_frontend_honesty_contract():
+    # 清理版现行锚点（等强退役）：lsActivityOf/badgeOf/stage 只认
+    # activity.type，内嵌 adapter 透传 activity/blocked_tasks。
     index = (ROOT / "ui2-workbench" / "index.html").read_text()
-    adapter = (ROOT / "ui2-workbench" / "adapter.js").read_text()
+    start = index.index("/* adapter.js 内嵌")
+    adapter = index[index.rindex("<script>", 0, start):
+                    index.index("</script>", start)]
     # 协作只认真实 activity，不再 working+汇报对象推导。
-    assert 'e.activity.type==="collaborating"' in index
+    assert 'var a=id==="jarvis"?jarvisLiveActivity:(emp(id)||{}).activity;' in index
+    assert ('if(a.type==="collaborating")return{type:"collaborating",'
+            'collaborators:a.collaborators||[]};') in index
+    assert 'var collab=act&&act.type==="collaborating";' in index
     assert "汇报对象同在舞台" not in index
-    assert "activity:" in adapter and "blockedTasks" in adapter
-    # 原型模拟回复明示未接通；live 走真 Runtime。
-    assert "原型模拟回复 · 未接通真实 Runtime" in index
-    assert "没有真实执行" in index
-    assert '"/v1/chat/stream"' in adapter
+    assert "activity: it.activity || null," in adapter
+    assert "blocked_tasks: Array.isArray(it.blocked_tasks)" in adapter
+    # 非 live 不造模拟回复、明示未执行；live 走真 Runtime 流。
+    assert "未连接模型，消息已记录，未执行。连接模型后它才能回复和干活。" in index
+    assert "if(LIVE){liveSend(t);return}" in index
+    assert 'rawFetch("/v1/chat/stream"' in adapter
     # sendCore 单份（重复定义已删，监听不重复注册）。
     assert index.count("function sendCore(t)") == 1
     # 工位点击进独立聊天。

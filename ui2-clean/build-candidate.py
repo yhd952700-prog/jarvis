@@ -14,7 +14,7 @@ foundation = (ROOT / "foundation.inline.js").read_text(encoding="utf-8")
 assert foundation in src, "inline foundation drifted from foundation.inline.js"
 assert "MutationObserver" not in src, "DOM mutation observer forbidden"
 assert "window.JarvisClean" in src, "JarvisClean namespace missing"
-ids = re.findall(r'\bid="([^"]+)"', src)
+ids = re.findall(r'(?<![-\w])id="([^"]+)"', src)  # data-*-id 不是静态 id
 dups = [k for k, v in Counter(ids).items() if v > 1]
 assert not dups, f"duplicate static ids: {dups}"
 assert "__JARVIS_STANDALONE__=true" not in src, "source must stay gateway version"

@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import pathlib
+import re
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 INDEX = (ROOT / "ui2-workbench" / "index.html").read_text(encoding="utf-8")
@@ -64,26 +65,74 @@ def test_console_four_zones_and_controls():
 
 
 def test_honest_unconnected_no_fake_screen():
-    # H1 后：浏览器/画面走真接口，终端仍明示未接通；无真画面不放假画面。
-    assert "浏览器画面(真截图)" in INDEX
-    assert "打开网页" in INDEX
-    assert "终端" in INDEX and "未接通" in INDEX
-    assert "不放假画面" in INDEX
+    # 清理版等强重定向：电脑区 = 模块12。浏览器/画面走真接口，
+    # 终端仍明示未接通；无真画面不放假画面。断言锚定模块12段内，
+    # 防同名文案在别处冒充电脑区在位。
+    comp = INDEX.split("/* 模块12 电脑执行", 1)[1].split("</script>", 1)[0]
+    # 非 live 明示未连接、只承诺连接后真画面，不渲染假画面
+    assert "演示模式：电脑未连接。正式版连接后显示真实画面。" in comp
+    # 终端状态真值渲染：连上才显已连接，否则未接通+后端原因
+    assert "'终端：'+(t.connected?\"已连接\":(\"未接通\"" in comp
+    # 浏览器真接线：打开网页/看浏览器画面走 adapter 真接口
+    assert 'data-comp="nav">打开网页</button>' in comp
+    assert 'data-comp="bscreen">看浏览器画面</button>' in comp
+    assert "A.browserScreen(id)" in comp
+    # 画面图只在真帧 blob 到达后渲染；无真桌面如实标注、错误上屏
+    assert 'if(c.frame)h+=\'<img class="frame" alt="电脑真实画面"' in comp
+    assert "（当前系统无真画面）" in comp
+    assert "原型不放假画面" in INDEX
 
 
 def test_profile_moved_to_drawer():
-    assert "bc-drawer" in INDEX
-    assert "openBotDrawer" in INDEX
-    # 抽屉内配置走既有 openEdit、归档走 archiveEmp（不另造保存路径）
-    assert "openEdit(drawerEmp.id)" in INDEX
-    assert "archiveEmp(drawerEmp.id)" in INDEX
+    # 清理版等强重定向：旧 bc-drawer/openBotDrawer 已退役，员工资料
+    # 移独立资料页（window.openEdit 只读页），右侧电脑区不再渲染
+    # 资料行。资料页行齐全、性格未接通模型时诚实不编造。
+    profile = INDEX.split(
+        "/* 员工资料页:只读资料+编辑按钮,危险操作折叠底部 */", 1)[1]
+    profile = profile.split("</script>", 1)[0]
+    assert "window.openEdit=function(id){" in profile
+    for row in ('row("生日"', 'row("性格",pers)', 'row("状态",status)',
+                'row("空间",space)', 'row("部门"', 'row("汇报对象"',
+                'row("模型",model)', 'row("用量","见设置 · 用量")'):
+        assert row in profile, row
+    assert "接通模型后由它自己讲述" in profile
+    # 编辑走既有 openEditForm、归档/删除折叠危险操作走既有
+    # archiveEmp/deleteEmp（不另造保存/处置路径），id 均 esc2 转义
+    assert "openEditForm(\\''+esc2(e.id)+'\\')" in profile
+    assert "+'<details class=\"jc-adv\"><summary>危险操作</summary>" in profile
+    assert "onclick=\"archiveEmp(\\''+esc2(e.id)+'\\')\">归档</button>" in profile
+    assert "onclick=\"deleteEmp(\\''+esc2(e.id)+'\\')\">删除</button>" in profile
+    # 旧抽屉标记不得回潮
+    assert "bc-drawer" not in INDEX
+    assert "openBotDrawer" not in INDEX
 
 
 def test_reuses_e_line_state_no_second_machine():
-    # 操作台只读 E 线已写入的 activity/stateDetail/blocked/waiting
-    assert "e.activity" in INDEX
-    assert "e.blockedTasks" in INDEX
-    assert "statusOf(e)" in INDEX
-    # 页面零后端路径字符串（adapter 单接缝口径不变）
-    g1 = INDEX.split('id="botconsole-g1-js"', 1)[1]
-    assert "/v1/" not in g1 and "/api/v2/" not in g1
+    # 清理版等强重定向：状态只读 E 线字段，不建第二状态机——
+    # adapter 映射 activity/waiting_tasks、avatar_state 快照/增量
+    # 写入 e.activity/stateDetail/waitingTasks/blockedTasks，
+    # 显示统一经 statusOf/normalizeStatus，无事件不随机冒充。
+    assert "activity: it.activity || null," in INDEX
+    assert "waiting_tasks: Array.isArray(it.waiting_tasks) ? it.waiting_tasks : []," in INDEX
+    assert "avatar_state.snapshot" in INDEX
+    assert "e.activity=act;" in INDEX
+    assert "e.stateDetail=d.detail;" in INDEX
+    assert "e.waitingTasks=d.waiting_tasks;" in INDEX
+    assert "e.blockedTasks=d.blocked_tasks;" in INDEX
+    assert "(emp(id)||{}).activity" in INDEX
+    assert ('function statusOf(e){if(!e)return"idle";if(e.paused)'
+            'return"paused";return normalizeStatus(e.status)}') in INDEX
+    assert "无事件不随机冒充：舞台只读员工 status/activity 字段。" in INDEX
+    # 页面零后端路径字符串（adapter 单接缝口径不变）：清理版
+    # adapter 内嵌在同一文件，须先剥内嵌 adapter 段再查页面代码；
+    # 注释里的真源说明不算路径。剥后唯一残留是推送 SW 脚本 URL
+    # （serviceWorker.register 必须给脚本地址、无法走 adapter
+    # fetch），逐字枚举钉死，新增任何 /v1/ 即红。
+    start = INDEX.index("/* adapter.js 内嵌")
+    end = INDEX.index("</script>",
+                      INDEX.index("window.JarvisAdapter = {", start))
+    page = INDEX[:start] + INDEX[end:]
+    code = re.sub(r"/\*.*?\*/", "", page, flags=re.S)
+    assert "/api/v2/" not in code
+    assert code.count("/v1/") == 1
+    assert 'navigator.serviceWorker.register("/v1/push/sw.js"' in code

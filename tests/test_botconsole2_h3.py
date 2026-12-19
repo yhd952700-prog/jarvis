@@ -70,5 +70,25 @@ def test_drawer_group_rows_complete():
 
 
 def test_drawer_edit_path_unchanged():
-    assert 'data-bc="edit"' in INDEX
-    assert "openEdit(drawerEmp.id)" in INDEX
+    # 清理版等强重定向：旧抽屉 data-bc="edit"→openEdit(drawerEmp.id)
+    # 已退役；现行员工资料页（window.openEdit 只读资料页）的「编辑」
+    # 仍走既有 openEditForm→saveEdit 保存路径，不另造保存。资料页
+    # 本体只读：编辑按钮是唯一进表单入口，id 经 esc2 转义后传入。
+    profile = INDEX.split(
+        "/* 员工资料页:只读资料+编辑按钮,危险操作折叠底部 */", 1)[1]
+    profile = profile.split("</script>", 1)[0]
+    assert "window.openEdit=function(id){" in profile
+    assert ("'<button class=\"btn-p\" onclick=\"openEditForm(\\''"
+            "+esc2(e.id)+'\\')\">编辑</button>'") in profile
+    # 既有编辑表单/保存路径原样在位（未被资料页替代或旁路）
+    assert "function openEditForm(id){const e=emp(id);if(!e)return;editing=id;" in INDEX
+    assert '"保存修改","saveEdit()"' in INDEX
+    # 入口仍是 openEdit(e.id)：桌面顶栏员工详情 + 手机 phDetailBtn +
+    # 详情区修改资料，三处同走资料页再进编辑
+    assert 'onclick="openEdit(\'${e.id}\')">员工详情</button>' in INDEX
+    assert ('$("#phDetailBtn").onclick=()=>{if(e)openEdit(e.id);'
+            'else toast("先创建第一位员工")}') in INDEX
+    assert '<button onclick="openEdit(\'${e.id}\')">修改资料</button>' in INDEX
+    # 旧抽屉编辑标记不得回潮成第二编辑入口
+    assert 'data-bc="edit"' not in INDEX
+    assert "openEdit(drawerEmp.id)" not in INDEX
