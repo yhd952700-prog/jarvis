@@ -23,6 +23,10 @@ import sqlite3
 import uuid
 from typing import Any, Callable, Dict, List, Optional
 
+from src.model_gateway.provider_normalization import (
+    UnknownProviderError,
+    normalize_provider_id,
+)
 from src.security.secret_store import SecretStore
 from src.security.secret_store import ownership_view as _ownership_view
 
@@ -63,7 +67,7 @@ FALLBACK_POLICIES = ("on_error", "on_rate_limit", "never")
 ADAPTER_DEFAULTS = {
     "openai": ("openai_chat", "https://api.openai.com/v1"),
     "anthropic": ("anthropic_messages", "https://api.anthropic.com"),
-    "google_gemini": ("gemini_generate",
+    "google": ("gemini_generate",
                       "https://generativelanguage.googleapis.com"),
     "openrouter": ("openai_chat", "https://openrouter.ai/api/v1"),
     # DeepSeek 官方 API 为 OpenAI 兼容（Hughes 批准进常用列表；无官方订阅授权，只走 API Key）
@@ -77,9 +81,16 @@ ADAPTER_DEFAULTS = {
 
 
 def provider_defaults(adapter_type: Optional[str]):
-    """(默认协议, 默认 Base URL)；未知类型回 (openai_chat, None)。"""
-    return ADAPTER_DEFAULTS.get(
-        (adapter_type or "").strip().lower(), ("openai_chat", None))
+    """(默认协议, 默认 Base URL)；未知类型回 (openai_chat, None)。
+
+    adapter_type 经唯一归一核心 canonicalize（google_gemini/Gemini
+    -> google、LM-Studio -> lm_studio）；ADAPTER_DEFAULTS 只按
+    canonical id 键控，不再自维护折叠/别名。"""
+    try:
+        canonical = normalize_provider_id(adapter_type or "")
+    except UnknownProviderError:
+        return ("openai_chat", None)
+    return ADAPTER_DEFAULTS.get(canonical, ("openai_chat", None))
 
 
 # SPEC §2.4 已知能力键；capabilities JSON 全开放（可加任意键），

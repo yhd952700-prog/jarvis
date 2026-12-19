@@ -28,6 +28,10 @@ from .net_guard import (
     assert_safe_runtime_target,
     request_uses_proxy,
 )
+from ..model_gateway.provider_normalization import (
+    UnknownProviderError,
+    normalize_provider_id,
+)
 from .providers import classify_upstream_error
 
 logger = logging.getLogger("jarvis.ai.model_discovery")
@@ -155,7 +159,12 @@ def fetch_model_list(
     返回 ``{"ok": True, "models": [...], "endpoint": "..."}`` 或
     ``{"ok": False, "reason": "...", "detail": "中文提示", "manual": True}``。
     """
-    provider = (provider or "").strip().lower()
+    # provider id 经唯一归一核心（gemini/google_gemini -> google）；
+    # 未知 id fail-closed 为 unsupported，不再按通用网关猜测发请求。
+    try:
+        provider = normalize_provider_id(provider or "")
+    except UnknownProviderError:
+        return _failure("unsupported")
     url, headers, is_ollama = _request_target(provider, base_url or "")
     if not url:
         return _failure("unsupported")
