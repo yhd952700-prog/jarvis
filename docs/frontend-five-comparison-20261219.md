@@ -534,3 +534,51 @@ pages35（基线即败 c 组 getSharedThread 两项除外）；Playwright
 桌面1440/手机390 实拍零 pageerror，截图
 shots-frontend-five5-20261219/。未动固定名/staging/releases/
 latest，未正式发布，enterprise/ 未碰。
+## 第五批片B 弹窗表单 + jcSpaceMenu（fe5/modals-20261219，基线 590cb665）
+
+唯一权威：frontend/src/workbench/modal-island.tsx（Rakazo
+create-bot-dialog 1cf4ae33 / OpenMausBot NewBotDialog a6a2b8b4
+Apache-2.0 表单流，Paperclip 76e93e69 MIT 确认框形）结构化渲染
+全部剩余弹窗表单：派任务、归档/删除员工确认、建空间、开放/撤销
+全部权限确认、保险库添加/编辑/明文查看/让员工使用/删除确认、
+负责人创建员工草稿确认、任务日志、全局搜索对话框、
+inlineConfirm、jcSpaceMenu 空间菜单。宿主单入口 jcOpenModal
+（closeModal 统一卸载 island，明文/密钥 DOM 关闭即清）；提交经
+bridge 回既有单 adapter 通道（assignTask/archiveEmployee/
+deleteEmployee/createCompany/grantAllPermissions/
+revokeAllPermissions/createVaultEntry/updateVaultEntry/
+getVaultEntry/requestVaultUse/deleteVaultEntry/
+generateVaultPassword/createEmployee/replayTask），状态权威仍
+adapter/store，live-updates 单事件层不变，OwnPick 复用
+cards-island 不复制。删旧：vault modal(htmlStr) 字符串通道、
+fieldInputs/collect、showModal(inner)、jcDispatchGo/
+jcDraftConfirm DOM 读值、data-vault-act 分发、弹窗内
+data-act 按钮（closeModal/doArchive/doDelete/jcToggleOn/
+confirmCreateCompany/perm*Confirm）、创建表单校验增强器
+（与 create/profile island 内建校验重复，need-fill CSS 同删）、
+重复 Esc/scrim 监听各一。密钥只存组件 state、提交后清空，
+演示模式不保存凭据明文口径不变；Space 后加（既有空间门保留，
+不扩 Space 工作）；双引擎口径不变（React islands 唯一组件
+权威、Vite/Node 唯一构建权威，sidecar 不另建渲染/状态通道）。
+
+| 指标 | 基线 590cb665 | 本片 | 说明 |
+|---|---|---|---|
+| 作者源字节 | 890,095 | 878,896 | -11,199 |
+| innerHTML（作者源） | 56 | 42 | -14 |
+| data-act（作者源） | 51 | 36 | -15 |
+| addEventListener（作者源） | 50 | 41 | -9 |
+| !important（作者源） | 15 | 15 | 未增 |
+| islands dangerouslySetInnerHTML | 0 | 0 | modal island 同守 |
+| bundle / 全文 | 295,809 / 1,204,493 | 307,279 / 1,205,539 | +modal island |
+| 双入口 md5 | ea2c23ae | 307b909b | ui2-clean 与 ui2-workbench 相等 |
+| frontend/src/workbench 文件 | 22 | 23 | +modal-island.tsx |
+
+验证：npm ci 后 canonical build:islands（49 modules）+
+typecheck 干净、sync 双入口 md5 相等、契约直跑 18/18
+（test_frontend_five_islands 含新增 modal 片断言）、作者脚本
+27 段 node --check 全过；Playwright 双端实拍见
+shots-frontend-five5-20261219/。剩余作者面：bot 上下文菜单/
+jcAppsPop 弹窗、walkfix enhanceAdvanced/enhanceModal 增强器、
+mention/attach/next-steps 等 innerHTML、p35e/f（片A）、
+console 删除 8 步（片C）。未动固定名/staging/releases/latest，
+未正式发布，enterprise/ 未碰。
