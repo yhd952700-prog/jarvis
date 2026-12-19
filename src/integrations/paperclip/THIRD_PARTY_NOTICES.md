@@ -78,3 +78,13 @@ SOFTWARE.
   blocked or paused, and the approval todo authorizes no sensitive
   or reserved action. The former a2a read-only budget view was
   deleted. License/NOTICE unchanged; no new dependencies.
+- Core-fusion batch2 B (2026-12-19): budget_policy is now the single
+  budget evaluator for all surfaces (workbench soft limits with
+  blocks_work=False, employee limits, src/cost/*, a2a monthly caps);
+  duplicate threshold判定 in those modules deleted, adapters only.
+  Jarvis adaptations added: billed_micro_usd metric (sub-cent float
+  USD), evaluate_usd_budget/evaluation_view helpers. Upstream shapes
+  and validator bounds for upstream metrics unchanged. Usage ledger
+  gained space_id/legacy_registered_at with migration/backup/
+  reconcile/rollback and global_legacy claim window. No new
+  dependencies; license/NOTICE unchanged.
