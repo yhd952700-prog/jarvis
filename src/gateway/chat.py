@@ -2225,20 +2225,11 @@ def chat_stream(
         _begin_turn(assistant)
         meter = UsageMeter()
         try:
-            # P0-2 乐观保存：收到流请求即先写 user turn（锁内、生成之前，
-            # 含 P1-8 附件）；写失败走既有的 storage_error 帧，不静默截断。
-            # turn_prepared=False（无 preflight 的替身）时轮次号尚未打开，
-            # 由生成器内的 backstop 在开轮后补写；没有预存方法的测试替身
-            # 保持旧行为（不预存）。Wave 3 P1(b)：已认领 presave 轮次时
-            # （``_presaved_turn`` 已置位）不再重复写 user 行。
-            if (
-                turn_prepared
-                and getattr(assistant, "_presaved_turn", None) is None
-                and hasattr(assistant, "_presave_user_turn")
-            ):
-                assistant._presave_user_turn(
-                    req.message, attachments=validated_attachments
-                )
+            # P0-2 乐观保存唯一权威在 jarvis 单管线 _run_turn（第七批分片A
+            # 收敛）：授权后、生成前写 user turn（含 P1-8 附件，已认领
+            # presave 轮次不重复写，拒绝轮不写）；写失败经生成器冒到下方
+            # _STORAGE_ERRORS 走 storage_error 帧。网关不再直调预存，
+            # 免双写面与兜底拒绝后预存标记串轮。
             with knowledge_prompt(assistant, knowledge), _fewshot_prompt(assistant, fewshot), _bot_prompt(assistant, getattr(assistant, "bot_row", None), req.message, principal):
                 # 建流前已开轮（turn_prepared）时不能再开一轮；生成器内部仍
                 # 会再授权一次，作为"等锁期间额度被用光"的兜底 —— 那次拒绝

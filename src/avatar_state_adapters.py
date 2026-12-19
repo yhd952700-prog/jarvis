@@ -20,8 +20,8 @@
   workflow 审批决定/过期按 run inputs 归属发解除事件
   （mascot-producers），无归属时丢弃计数。
 W1+E 集成对齐（2026-12-16）后真实发出点：
-- 聊天 thinking/working/completed/error：JarvisAssistant.chat /
-  chat_stream / _generate_with_tools（agent_id = 本轮 bot_row.id，
+- 聊天 thinking/working/completed/error：JarvisAssistant 单管线
+  _run_turn（chat / chat_stream 双传输外壳，agent_id = 本轮 bot_row.id，
   无 Bot 会话为固定 jarvis）；
 - tool_running：ai.jarvis._execute_tool 真分发点 notify_tool_*
   单点发出（集成去重，归属 _avatar_agent_id()）；被治理闸/权限

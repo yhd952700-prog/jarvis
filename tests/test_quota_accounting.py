@@ -242,11 +242,15 @@ class TestTheTurnIsCharged:
         _cost_quota(real_manager, "accounting-error", 10.0)
 
         a = self._assistant("accounting-error")
-        monkeypatch.setattr(
-            a, "_generate_with_tools", lambda messages: (_ for _ in ()).throw(
-                RuntimeError("upstream exploded")
-            )
-        )
+
+        def _explode(messages, **kwargs):
+            raise RuntimeError("upstream exploded")
+
+        # 单管线收敛后生成失败从 provider 面注入（_generate_with_tools
+        # 第二工具 loop 已退役）。
+        monkeypatch.setattr(a.provider, "chat", _explode)
+        if hasattr(a.provider, "chat_with_retry"):
+            monkeypatch.setattr(a.provider, "chat_with_retry", _explode)
         assert a.chat("hello")["status"] == "error"
 
         (quota,) = _cost_quotas(real_manager, "accounting-error")

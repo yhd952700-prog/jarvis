@@ -1335,91 +1335,16 @@ class JarvisAssistant:
     ) -> Dict[str, Any]:
         """处理一条用户消息，返回结构化结果（回复 + 状态 + 审计）。
 
-        链路：授权 → 生成 → 记忆 → 审计。任一步的失败都诚实登记。
+        与 ``chat_stream`` 共用单管线 ``_run_turn``（聊天轮次唯一权威，
+        第七批分片A 收敛）：本入口只排空管线取结果 dict，不再自带第二套
+        授权/生成/落盘逻辑。
         """
-        correlation_id = self._new_turn()
-
-        # 1. 授权（policy kernel，default-deny）。
-        denial = self._authorize_chat(message, phase="non_stream")
-        if denial is not None:
-            return denial
-        # W1: 真实聊天开始 -> thinking（带权威 agent_id）。
-        self._clear_pending_clarification()
-        self._emit_avatar("msg.sent", turn=getattr(self, "turn", 0))
-
-        # 2-3. 构建 messages（system + 历史 + 当前）+ 生成（真实 LLM / mock）。
-        #    构建也放进 try：历史裁剪超出模型窗口时抛 ``ContextBudgetExceeded``
-        #    （带 ``upstream_kind=context_length_exceeded``），要按统一的失败文案
-        #    与 ``reason`` 收口，而不是冒成 500。
-        _gen_started = time.perf_counter()
-        reason: Optional[str] = None
-        technical_detail: Optional[str] = None
-        try:
-            local_reply = self._local_no_model_reply(message)
-            if local_reply is not None:
-                reply = local_reply
-                status = "completed"
-                error_text: Optional[str] = None
-            else:
-                messages = self._build_messages(message)
-                reply = self._generate_with_tools(messages)
-                status = "completed"
-                error_text = None
-        except ProviderTruncatedError as exc:
-            # 非流式：内容真实但没说完。保留已产出的正文，状态必须是
-            # truncated（不是 completed），并附上中文提示。
-            _log_llm_call_failure(
-                self._log,
-                exc,
-                self.provider,
-                correlation_id=correlation_id,
-                duration_ms=(time.perf_counter() - _gen_started) * 1000.0,
-            )
-            reply = exc.partial_text or TRUNCATED_RESPONSE_MESSAGE
-            status = "truncated"
-            error_text = TRUNCATED_RESPONSE_MESSAGE
-            reason = "truncated"
-            technical_detail = technical_detail_for(exc)
-        except Exception as exc:  # 真实失败，诚实返回，不伪造
-            # 原始异常只进日志/诊断；用户侧与状态字段只保留中性中文说明。
-            _log_llm_call_failure(
-                self._log,
-                exc,
-                self.provider,
-                correlation_id=correlation_id,
-                duration_ms=(time.perf_counter() - _gen_started) * 1000.0,
-            )
-            # 错误文案按失败类型分开：空回复不是网络问题，断流不是彻底失败，
-            # 超时更不该让用户去查 API Key。
-            failure_text = user_facing_failure(
-                exc, model=getattr(self.provider, "model", None)
-            )
-            reply = failure_text
-            status = "error"
-            error_text = failure_text
-            reason = _turn_failure_reason(exc)
-            technical_detail = technical_detail_for(exc)
-
-        self.last_turn_status = status
-        self.last_turn_error = error_text
-        self.last_turn_reason = reason
-        self.last_turn_technical_detail = technical_detail
-
-        # 4-5. 记忆 + 会话落盘 + 审计（chat / chat_stream 共用）。
-        self._commit_turn(
-            message, reply, correlation_id, status, attachments=attachments
-        )
-        # W1: 本轮真实终态 -> completed / error / idle(truncated)；
-        # 有待澄清问题时完成轮进 waiting_for_input 等用户回复。
-        self._finish_avatar_turn(status, reply)
-
-        return {
-            "reply": reply,
-            "status": status,
-            "turn": self.turn,
-            "correlation_id": correlation_id,
-            "agent": self.principal,
-        }
+        gen = self._run_turn(message, stream=False, attachments=attachments)
+        while True:
+            try:
+                next(gen)
+            except StopIteration as done:
+                return done.value
 
     def chat_stream(
         self,
@@ -1431,74 +1356,85 @@ class JarvisAssistant:
     ):
         """流式处理一条消息：逐 token yield，收尾时落盘记忆 + 审计。
 
-        与 ``chat`` 走同一条授权链路（policy → 生成 → 记忆 → 审计），生成阶段
-        改为逐 token 产出。生成器既 yield ``str``（逐 token），也 yield ``dict``
-        （工具调用事件，``{"type": "tool", "name": ..., "args": ..., "output": ...}``），
-        供 SSE / 前端渲染工具卡片。生成器是惰性的：SSE / CLI 消费时才真正执行。
+        与 ``chat`` 共用单管线 ``_run_turn``；生成器惰性，SSE / CLI 消费
+        时才真正执行。``turn_prepared`` / ``cancel_token`` 语义见
+        ``_run_turn``。
+        """
+        yield from self._run_turn(
+            message,
+            stream=True,
+            turn_prepared=turn_prepared,
+            cancel_token=cancel_token,
+            attachments=attachments,
+        )
 
-        ``turn_prepared=True``：网关已经在建流前跑过 ``preflight_chat``（轮次与
-        correlation id 已就绪）。这里仍会**再授权一次**，但只作为兜底 —— 等会话
-        锁期间额度可能被别的会话花光。兜底被拒时只能走 ``done`` 帧（SSE 已建立）。
+    def _run_turn(
+        self,
+        message: str,
+        *,
+        stream: bool,
+        turn_prepared: bool = False,
+        cancel_token: Optional[TurnCancelToken] = None,
+        attachments: Optional[List[Dict[str, Any]]] = None,
+    ):
+        """聊天轮次单管线（唯一权威）：授权 → 预存（流式）→ 生成+工具
+        loop → 记忆/落盘/审计。``chat`` 与 ``chat_stream`` 只是它的两个
+        传输外壳；此前双管线各写一套且已分叉（工具轮上限、_build_messages
+        失败收口、截断文案位），第七批分片A 合一，传输差只留显式分支：
 
-        ``cancel_token``：客户端断开时由网关置位。生成器在每个 token / 每个工具轮
-        之间检查它，命中后按「用户中断」收口（不记失败、不写记忆、不记成功），
-        让``serialized_turn`` 的锁尽快归还给下一条请求。
+        * presave 乐观保存只在流式（P0-2 定版；非流式失败轮次不落库，
+          test_d3 钉住）；
+        * token / 工具事件 / 重试通知只在流式 yield，非流式重试走回调；
+        * 截断时非流式正文兜底 ``TRUNCATED_RESPONSE_MESSAGE``，流式已
+          yield 的 token 即正文、提示只进 error 字段；
+        * cancel 检查只在流式（客户端断开）。
+
+        yield ``str``（逐 token / 失败文案）与 ``dict``（工具事件、provider
+        可见反馈）；return 结果 dict（与 ``chat()`` 同构，拒绝时为拒绝 dict）。
+
+        ``turn_prepared=True``：网关已在建流前跑过 ``preflight_chat``
+        （轮次与 correlation 已就绪）。这里仍再授权一次作兜底 —— 等会话
+        锁期间额度可能被别的会话花光；兜底被拒时只能 yield 拒绝文案
+        （SSE 已建立），且清预存标记、拒绝轮不写 user 行。
         """
 
         def _cancelled() -> bool:
             return cancel_token is not None and cancel_token.cancelled
 
         if not turn_prepared:
-            # 没有前置闸门（CLI / 测试直接消费生成器）：沿用原有的流中判定。
             self._new_turn()
-        self._log.debug("ENTER JarvisAssistant.chat_stream turn=%s", self.turn)
+        correlation_id = self.last_turn_correlation_id
+        if stream:
+            self._log.debug("ENTER JarvisAssistant.chat_stream turn=%s", self.turn)
 
-        # 1. 授权（policy kernel，default-deny）。兜底路径与前置闸门同源。
-        denial = self._authorize_chat(
-            message, phase="during_stream" if turn_prepared else "stream_direct"
+        # 1. 授权（policy kernel，default-deny）。兜底与前置闸门同源。
+        phase = (
+            ("during_stream" if turn_prepared else "stream_direct")
+            if stream
+            else "non_stream"
         )
+        denial = self._authorize_chat(message, phase=phase)
         if denial is not None:
-            yield denial["reply"]
-            return
+            # 拒绝轮不写 user 行；已认领的 presave 标记必须清，否则下一轮
+            # presave 被守卫跳过、commit 串到拒绝轮次号。
+            self._presaved_turn = None
+            if stream:
+                yield denial["reply"]
+            return denial
         # W1: 真实聊天开始 -> thinking（带权威 agent_id）。
         self._clear_pending_clarification()
         self._emit_avatar("msg.sent", turn=getattr(self, "turn", 0))
 
-        # P0-2 乐观保存 backstop：网关已在 event_stream 里预存时
-        # _presaved_turn 已置位，这里不再重复；直接消费生成器（无 preflight）
-        # 时在这里先写 user turn，流中断也不丢用户消息。拒绝轮次不预存
-        # （授权检查在上面，已拒绝的直接返回）。
-        if self._presaved_turn is None:
+        # P0-2 乐观保存（流式专属，presave 唯一权威在此）：授权后、生成前
+        # 先写 user turn，流中断也不丢用户消息；已认领 presave 轮次
+        # （_presaved_turn 已置位）不重复写。写失败抛 ConversationStoreError，
+        # 网关按 storage_error 帧收口。
+        if stream and self._presaved_turn is None:
             self._presave_user_turn(message, attachments=attachments)
 
-        # 本轮 turn / correlation 可能由 preflight_chat 提前开好。
-        correlation_id = self.last_turn_correlation_id
-
-        # 没配模型时的本地兜底（与 chat() 同一条）：能确定性解析的提醒请
-        # 求直接排成真提醒，不经过模型；其余消息返回 None，走原来的流式生成。
-        local_reply = self._local_no_model_reply(message)
-        if local_reply is not None:
-            yield local_reply
-            self.last_turn_status = "completed"
-            self.last_turn_error = None
-            self.last_turn_reason = None
-            self.last_turn_technical_detail = None
-            self._commit_turn(
-                message, local_reply, correlation_id, "completed",
-                attachments=attachments,
-            )
-            # 与 chat() 同口径：本地澄清反问进 waiting_for_input，
-            # 否则 task.done（mascot-waiting 修流式绕过）。
-            self._finish_avatar_turn("completed", local_reply)
-            self._log.info("EXIT chat_stream status=completed")
-            return
-
-        # 2. 构建 messages（system + 历史 + 当前）。
-        messages = self._build_messages(message)
-
-        # 3. 流式生成 + 工具调用 loop。每轮逐 token yield；命中工具时 yield
-        #    结构化工具事件（前端据此渲染工具卡片）；最后一轮强制为纯文本
-        #    回复（不再检测工具，防 LLM 死循环）。
+        # 2-3. 本地兜底 / 构建 messages / 生成+工具 loop。构建也进 try：
+        # 历史裁剪超窗抛 ContextBudgetExceeded，两传输同按失败文案与
+        # reason 收口，不冒成 500 / 破流。
         final_reply = ""
         status = "completed"
         error_text: Optional[str] = None
@@ -1507,98 +1443,132 @@ class JarvisAssistant:
         round_chunks: List[str] = []
         _gen_started = time.perf_counter()
         try:
-            for round_idx in range(MAX_TOOL_ROUNDS + 1):
-                if _cancelled():
-                    status = "interrupted"
-                    reason = "client_disconnected"
-                    break
-                round_chunks = []
-                # W1: 进入真实生成轮 -> working。
-                self._emit_avatar("plan.done", turn=getattr(self, "turn", 0))
-                stream_call = getattr(self.provider, "stream_with_retry", None)
-                if callable(stream_call):
-                    stream = (
-                        stream_call(
-                            messages,
-                            cancel_token=cancel_token,
-                            route_grade=self.route_grade,
-                            static_system_prefix=self.system_prompt,
-                        )
-                        if cancel_token is not None
-                        else stream_call(
-                            messages,
-                            route_grade=self.route_grade,
-                            static_system_prefix=self.system_prompt,
-                        )
-                    )
-                else:
-                    stream = self.provider.chat_stream(
-                        messages,
-                        route_grade=self.route_grade,
-                        static_system_prefix=self.system_prompt,
-                    )
-                for item in stream:
+            local_reply = self._local_no_model_reply(message)
+            if local_reply is not None:
+                final_reply = local_reply
+                if stream:
+                    yield local_reply
+            else:
+                messages = self._build_messages(message)
+                # 工具 loop 两传输同口径：至多 MAX_TOOL_ROUNDS 次工具执行，
+                # 最后一轮强制纯文本（不再检测工具，防 LLM 死循环；非流式
+                # 旧行为末轮把工具 JSON 当回复返回，已退役）。
+                for round_idx in range(MAX_TOOL_ROUNDS + 1):
                     if _cancelled():
-                        # 客户端已离开：不再消费 token，也不把半截内容当完整回答。
                         status = "interrupted"
                         reason = "client_disconnected"
-                        final_reply = "".join(round_chunks)
                         break
-                    if isinstance(item, dict):
-                        # provider 的可见反馈（例如"正在重试"）：直接透传给
-                        # 前端，不计入回复正文。
-                        yield item
-                        continue
-                    round_chunks.append(item)
-                    yield item
-                if _cancelled():
-                    # provider 可能因取消而"正常返回"（关闭上游流后迭代结束）。
-                    # 这同样属于客户端断开，不能把已收到的半截内容判成 completed。
-                    status = "interrupted"
-                    reason = "client_disconnected"
-                    final_reply = "".join(round_chunks)
-                    break
-                if status == "interrupted":
-                    break
-                round_reply = "".join(round_chunks)
-                final_reply = round_reply
+                    round_chunks = []
+                    # W1: 进入真实生成轮 -> working。
+                    self._emit_avatar("plan.done", turn=getattr(self, "turn", 0))
+                    if stream:
+                        stream_call = getattr(
+                            self.provider, "stream_with_retry", None
+                        )
+                        if callable(stream_call):
+                            provider_stream = (
+                                stream_call(
+                                    messages,
+                                    cancel_token=cancel_token,
+                                    route_grade=self.route_grade,
+                                    static_system_prefix=self.system_prompt,
+                                )
+                                if cancel_token is not None
+                                else stream_call(
+                                    messages,
+                                    route_grade=self.route_grade,
+                                    static_system_prefix=self.system_prompt,
+                                )
+                            )
+                        else:
+                            provider_stream = self.provider.chat_stream(
+                                messages,
+                                route_grade=self.route_grade,
+                                static_system_prefix=self.system_prompt,
+                            )
+                        for item in provider_stream:
+                            if _cancelled():
+                                # 客户端已离开：不再消费 token，也不把半截
+                                # 内容当完整回答。
+                                status = "interrupted"
+                                reason = "client_disconnected"
+                                final_reply = "".join(round_chunks)
+                                break
+                            if isinstance(item, dict):
+                                # provider 可见反馈（如"正在重试"）：透传
+                                # 前端，不计入回复正文。
+                                yield item
+                                continue
+                            round_chunks.append(item)
+                            yield item
+                        if _cancelled():
+                            # provider 可能因取消而"正常返回"（关闭上游流后
+                            # 迭代结束），同样属客户端断开。
+                            status = "interrupted"
+                            reason = "client_disconnected"
+                            final_reply = "".join(round_chunks)
+                            break
+                        if status == "interrupted":
+                            break
+                    else:
+                        chat_call = getattr(self.provider, "chat_with_retry", None)
+                        if callable(chat_call):
+                            # 非流式没有 SSE 通道："正在重试"经回调写本轮
+                            # 状态，由网关放进响应体 notice 字段。
+                            round_text = chat_call(
+                                messages,
+                                on_retry=self._on_retry_notice,
+                                route_grade=self.route_grade,
+                                static_system_prefix=self.system_prompt,
+                            )
+                        else:
+                            round_text = self.provider.chat(
+                                messages,
+                                route_grade=self.route_grade,
+                                static_system_prefix=self.system_prompt,
+                            )
+                        round_chunks = [round_text]
+                    round_reply = "".join(round_chunks)
+                    final_reply = round_reply
 
-                if round_idx == MAX_TOOL_ROUNDS:
-                    break  # 已达工具轮上限，强制收口为纯文本轮。
+                    if round_idx == MAX_TOOL_ROUNDS:
+                        break  # 已达工具轮上限，强制收口为纯文本轮。
 
-                tool_call = parse_tool_call(round_reply)
-                if tool_call is None:
-                    break  # 纯文本回复，结束。
-                if _cancelled():
-                    # 不再发起有副作用的新工具调用（已跑完的保持原样）。
-                    status = "interrupted"
-                    reason = "client_disconnected"
-                    break
-                tool_name, args = tool_call
-                tool_output = self._execute_tool(tool_name, args)
-                self._note_tool_output(tool_output)
-                yield {
-                    "type": "tool",
-                    "name": tool_name,
-                    "args": args,
-                    "output": tool_output,
-                    # 工具 JSON 原文：前端据此从流式内容里精确剥离工具调用片段。
-                    "raw": round_reply,
-                }
-                messages.append({"role": "assistant", "content": round_reply})
-                messages.append(
-                    {
-                        "role": "user",
-                        "content": (
-                            f"[工具 {tool_name} 结果]\n"
-                            f"{_tool_feedback_text(tool_name, tool_output)}"
-                        ),
-                    }
-                )
+                    tool_call = parse_tool_call(round_reply)
+                    if tool_call is None:
+                        break  # 纯文本回复，结束。
+                    if _cancelled():
+                        # 不再发起有副作用的新工具调用（已跑完的保持原样）。
+                        status = "interrupted"
+                        reason = "client_disconnected"
+                        break
+                    tool_name, args = tool_call
+                    tool_output = self._execute_tool(tool_name, args)
+                    self._note_tool_output(tool_output)
+                    if stream:
+                        yield {
+                            "type": "tool",
+                            "name": tool_name,
+                            "args": args,
+                            "output": tool_output,
+                            # 工具 JSON 原文：前端据此从流式内容里精确
+                            # 剥离工具调用片段。
+                            "raw": round_reply,
+                        }
+                    messages.append({"role": "assistant", "content": round_reply})
+                    messages.append(
+                        {
+                            "role": "user",
+                            "content": (
+                                f"[工具 {tool_name} 结果]\n"
+                                f"{_tool_feedback_text(tool_name, tool_output)}"
+                            ),
+                        }
+                    )
         except ProviderTruncatedError as exc:
-            # 流式：已 yield 的 token 是真内容，必须保留；但不能算 completed，
-            # 也不能把提示文案塞进正文（由 done 帧的 truncated/error 表达）。
-            status = "truncated"
+            # 内容真实但没说完：保留已产出正文，状态 truncated 不记成功。
+            # 流式已 yield 的 token 即正文、提示只进 error；非流式无正文
+            # 时以提示文案兜底正文。
             _log_llm_call_failure(
                 self._log,
                 exc,
@@ -1606,8 +1576,11 @@ class JarvisAssistant:
                 correlation_id=correlation_id,
                 duration_ms=(time.perf_counter() - _gen_started) * 1000.0,
             )
+            status = "truncated"
             error_text = TRUNCATED_RESPONSE_MESSAGE
             final_reply = "".join(round_chunks) if round_chunks else exc.partial_text
+            if not stream and not final_reply:
+                final_reply = TRUNCATED_RESPONSE_MESSAGE
             reason = "truncated"
             technical_detail = technical_detail_for(exc)
         except ProviderStreamIncompleteError as exc:
@@ -1619,8 +1592,8 @@ class JarvisAssistant:
                 error_text = None
                 technical_detail = None
             else:
-                # 已收到的 token 是真内容，必须保留；但这一轮不能算 completed：
-                # 上游没有给出结束标记，用户看到的是一段没有结尾的回答。
+                # 已收到的 token 是真内容，必须保留；但这一轮不能算
+                # completed：上游没有给出结束标记。
                 status = "incomplete"
                 _log_llm_call_failure(
                     self._log,
@@ -1636,15 +1609,16 @@ class JarvisAssistant:
                 reason = "stream_incomplete"
         except Exception as exc:  # 真实失败，诚实返回，不伪造
             if _cancelled():
-                # 关闭上游流通常会让阻塞的读取抛异常；这属于主动取消，不是失败。
+                # 关闭上游流通常让阻塞读取抛异常；属主动取消，不是失败。
                 status = "interrupted"
                 reason = "client_disconnected"
                 final_reply = "".join(round_chunks)
                 error_text = None
                 technical_detail = None
             else:
-                status = "error"
-                # 原始异常只写日志；用户侧与事件流都只看到中性中文说明。
+                # 原始异常只进日志/诊断；用户侧只保留中性中文说明。错误
+                # 文案按失败类型分开：空回复不是网络问题，断流不是彻底
+                # 失败，超时不该让用户去查 API Key。
                 _log_llm_call_failure(
                     self._log,
                     exc,
@@ -1655,73 +1629,38 @@ class JarvisAssistant:
                 failure_text = user_facing_failure(
                     exc, model=getattr(self.provider, "model", None)
                 )
+                status = "error"
                 error_text = failure_text
                 final_reply = failure_text
                 reason = _turn_failure_reason(exc)
                 technical_detail = technical_detail_for(exc)
-                yield final_reply
+                if stream:
+                    yield final_reply
 
         self.last_turn_status = status
         self.last_turn_error = error_text
         self.last_turn_reason = reason
         self.last_turn_technical_detail = technical_detail
-        # 4-5. 记忆 + 会话落盘 + 审计（共用 _commit_turn）。
+        # 4-5. 记忆 + 会话落盘 + 审计（单管线唯一收口）。
         self._commit_turn(
             message, final_reply, correlation_id, status, attachments=attachments
         )
         # W1: 本轮真实终态 -> completed / error / idle(中断·截断)；
         # 有待澄清问题时完成轮进 waiting_for_input 等用户回复。
         self._finish_avatar_turn(status, final_reply)
-        self._log.info("EXIT chat_stream status=%s", status)
+        if stream:
+            self._log.info("EXIT chat_stream status=%s", status)
+        return {
+            "reply": final_reply,
+            "status": status,
+            "turn": self.turn,
+            "correlation_id": correlation_id,
+            "agent": self.principal,
+        }
 
     # ------------------------------------------------------------------ #
     # 内部
     # ------------------------------------------------------------------ #
-    def _generate_with_tools(self, messages: List[Dict[str, str]]) -> str:
-        """生成回复，并在 LLM 请求工具时执行真实工具、把结果喂回。
-
-        协议：LLM 需要查询系统信息时输出 ``{"tool": ..., "args": {...}}``，
-        主控解析后执行工具、把结果作为下一条 user 消息喂回，直到 LLM 输出
-        纯文本回复（或达到 ``MAX_TOOL_ROUNDS`` 上限防死循环）。
-        """
-        for _ in range(MAX_TOOL_ROUNDS):
-            # W1: 进入真实生成轮 -> working。
-            self._emit_avatar("plan.done", turn=getattr(self, "turn", 0))
-            chat_call = getattr(self.provider, "chat_with_retry", None)
-            if callable(chat_call):
-                # 非流式路径没有 SSE 通道：把"正在重试"经回调写到本轮状态上，
-                # 由网关放进响应体的 notice 字段（流式路径由 provider yield）。
-                reply = chat_call(
-                    messages,
-                    on_retry=self._on_retry_notice,
-                    route_grade=self.route_grade,
-                    static_system_prefix=self.system_prompt,
-                )
-            else:
-                reply = self.provider.chat(
-                    messages,
-                    route_grade=self.route_grade,
-                    static_system_prefix=self.system_prompt,
-                )
-            tool_call = parse_tool_call(reply)
-            if tool_call is None:
-                return reply
-            tool_name, args = tool_call
-            tool_output = self._execute_tool(tool_name, args)
-            self._note_tool_output(tool_output)
-            # 把工具调用与结果加入上下文，继续生成最终回复。
-            messages.append({"role": "assistant", "content": reply})
-            messages.append(
-                {
-                    "role": "user",
-                    "content": (
-                        f"[工具 {tool_name} 结果]\n"
-                        f"{_tool_feedback_text(tool_name, tool_output)}"
-                    ),
-                }
-            )
-        return reply
-
     def _execute_tool(self, tool_name: str, args: Dict[str, Any]) -> Any:
         """按工具名查找并执行，返回结构化结果（含失败信息，不抛异常）。
 
