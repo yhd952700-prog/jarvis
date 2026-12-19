@@ -14,6 +14,7 @@ import { mountSessionIsland } from "./session-island";
 import { mountNotifyIsland } from "./notify-island";
 import { mountMobileIsland } from "./mobile-island";
 import { mountSettingsIsland } from "./settings-island";
+import { mountOrgStageIsland } from "./org-stage-island";
 (window as any).JarvisIslandsBoot = {
   mountIslands, mountCreateIsland, renderTaskIsland,
   createLiveUpdates, mountLiveUpdates, mountRoomIsland, mountComputerIsland,
@@ -21,4 +22,5 @@ import { mountSettingsIsland } from "./settings-island";
   renderFilesIsland,
   mountSkillsIsland, mountSkillsModal, mountAppsIsland, mountAppsError, mountAppsModal,
   mountSessionIsland, mountNotifyIsland, mountMobileIsland, mountSettingsIsland,
+  mountSessionIsland, mountNotifyIsland, mountMobileIsland, mountOrgStageIsland,
 };

@@ -23,12 +23,15 @@ def test_vault_corrupt_ids_rendered_chinese_warning():
     assert "corrupt:[]" in HTML
     assert ("st.corrupt=Array.isArray(d.corrupt_entry_ids)"
             "?d.corrupt_entry_ids:[];") in HTML
-    warn = ("if(st.corrupt.length)h+='<div class=\"card\" role=\"alert\">"
-            "<b>'+st.corrupt.length+' 条记录损坏</b>"
-            "<p>已隔离显示，不影响其他条目；原始数据未删除。</p></div>';")
-    assert warn in HTML
-    assert ('["vaultWrap","phVaultWrap"].forEach(function(id){'
-            'var el=document.getElementById(id);if(el)el.innerHTML=html()})') in HTML
+    # 第四批片B: 条目列表 island 化,损坏警告经结构化快照 corruptCount
+    # 进 org-stage island 渲染,文案不变;单端渲染清另一端。
+    assert "corruptCount:st.corrupt.length" in HTML
+    isl = (ROOT / "frontend/src/workbench/org-stage-island.tsx").read_text(
+        encoding="utf-8")
+    assert "条记录损坏" in isl
+    assert "已隔离显示，不影响其他条目；原始数据未删除。" in isl
+    assert 'isl.renderVault(_m?"phVaultWrap":"vaultWrap",snap)' in HTML
+    assert 'isl.renderVault(_m?"vaultWrap":"phVaultWrap",null)' in HTML
 
 
 def test_ops_423_english_error_mapped_to_chinese():
