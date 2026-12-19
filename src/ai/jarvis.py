@@ -4,7 +4,7 @@
 审计留痕」串成一条可对话的闭环。这是"用贾维斯"的最小、真实的入口。
 
 复用（不重写，全部建立在既有内核/能力层之上）：
-- ``Agent`` / ``AgentMemory`` / ``AgentPolicy`` — AgentFactory 的构件
+- ``Agent``（employee）/ ``AgentMemory`` / ``AgentPolicy``（agent_bindings 绑定面）
 - ``providers`` — 真实 LLM（ollama qwen2.5）或 mock
 - memory kernel  — ``AgentMemory`` 多轮记忆（tier/scope/tags 归属）
 - policy kernel  — ``AgentPolicy`` 每轮授权（default-deny）
@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional, Sequence
 
 from .employee import Agent
-from .agent_factory import (
+from .agent_bindings import (
     DEFAULT_MAX_OUTPUT_TOKENS,
     MAX_OUTPUT_TOKENS_CEILING,
     AgentMemory,

@@ -87,7 +87,7 @@ class TestSingleTokenHeuristicAcrossModules:
         assert ledger_tokens == size
 
     def test_all_modules_call_the_one_implementation(self):
-        from src.ai import agent_factory
+        from src.ai import agent_bindings
         from src.gateway import chat as chat_module
         from src.gateway import knowledge_context
 
@@ -97,7 +97,7 @@ class TestSingleTokenHeuristicAcrossModules:
         # 第二套口径不得复活。
         assert not hasattr(chat_module, "_estimate_tokens")
         assert not hasattr(knowledge_context, "_CHARS_PER_TOKEN")
-        assert not hasattr(agent_factory, "CHARS_PER_TOKEN")
+        assert not hasattr(agent_bindings, "CHARS_PER_TOKEN")
 
     def test_knowledge_context_reports_the_same_estimate(self, monkeypatch):
         from src.gateway import knowledge_context as kc

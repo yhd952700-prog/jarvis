@@ -192,7 +192,7 @@ INTERNAL_SERVICE_ALLOWED_ACTIONS: frozenset = frozenset({
     "policy.evaluate",
     "policy.unregister_rule",
     # identity: the kernel creates working identities for agents it spawns
-    # (agent_factory / jarvis / network_gateway) and seeds child identities.
+    # (agent_bindings / jarvis / network_gateway) and seeds child identities.
     # Operational identity lifecycle, NOT a permission grant -- the created
     # identity carries only the scope the caller assigns; the service's own
     # authority still comes solely from this allow-list (grant/revoke

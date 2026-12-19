@@ -162,8 +162,8 @@ def main() -> int:
     print("=" * 96)
 
     def p3a():
-        from src.ai.agent_factory import AgentRuntimeService
-        AgentRuntimeService(agent=_agent()).start()
+        from src.ai.agent_bindings import AgentMemory
+        AgentMemory(principal="dod-a").store("dod_p3", {"x": 1})
 
     def p3b():
         from src.ai.runtime_scope import bind_space_scope, current_scope
@@ -192,11 +192,8 @@ def main() -> int:
         )
 
     def p10():
-        from src.ai.collaboration import AgentMessage, MessageBus, MessageKind
-        bus = MessageBus()
-        bus.register("a1")
-        bus.send(AgentMessage(id="m1", sender="a0", receiver="a1",
-                              kind=MessageKind.ASK, payload={"m": 1}))
+        from src.kernels.event import publish_event
+        publish_event("dod.p10", "verify_ai_layer_audit", {"m": 1})
 
     def p11a():
         from src.ai.perception import TextPerceiver
@@ -257,13 +254,13 @@ def main() -> int:
         from src.ai.hardening import run_hardening_suite
         run_hardening_suite()
 
-    probe("P3", "agent_factory.AgentRuntimeService.start()", p3a)
+    probe("P3", "agent_bindings.AgentMemory.store()", p3a)
     probe("P3", "runtime_scope.bind_space_scope(...)", p3b)
     probe("P5", "conversation_store.append()", p5a)
     probe("P5", "personal_context.set_preference()", p5b)
     probe("P9", "lcore.LCore()", p9a)
     probe("P9", "tool_registry.register(Tool)", p9b)
-    probe("P10", "collaboration.MessageBus.send()", p10)
+    probe("P10", "kernels.event.publish_event()", p10)
     probe("P11", "perception.TextPerceiver.perceive()", p11a)
     probe("P11", "ada.ComputeEngine.run_python()", p11b)
     probe("P14", "network_gateway.AgentNetworkGateway()", p14)

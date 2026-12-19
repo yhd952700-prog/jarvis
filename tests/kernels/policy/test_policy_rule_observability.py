@@ -353,7 +353,7 @@ class TestQuotaIsNowReachable:
     """
 
     def test_authorize_applies_the_quota_rule_when_over_budget(self):
-        from src.ai.agent_factory import AgentPolicy
+        from src.ai.agent_bindings import AgentPolicy
 
         policy = AgentPolicy(principal="probe", scope="L7", capabilities=["x"])
         d = policy.authorize("some.action", resource={"available": 1}, estimated_cost=10)
@@ -363,7 +363,7 @@ class TestQuotaIsNowReachable:
         assert d.decision == PolicyEffect.DENY
 
     def test_authorize_leaves_a_within_budget_action_alone(self):
-        from src.ai.agent_factory import AgentPolicy
+        from src.ai.agent_bindings import AgentPolicy
 
         policy = AgentPolicy(principal="probe", scope="L7", capabilities=["x"])
         d = policy.authorize("some.action", resource={"available": 100}, estimated_cost=10)
@@ -421,7 +421,7 @@ class TestQuotaIsNowReachable:
 
         ``economy.py`` builds cost figures; the cost that reaches the policy
         engine must come through the module that sources it from real data
-        (``agent_factory.economy_inputs``), not be invented ad hoc by some
+        (``agent_bindings.economy_inputs``), not be invented ad hoc by some
         other caller.
         """
         root = pathlib.Path(__file__).resolve().parents[3]
@@ -436,11 +436,11 @@ class TestQuotaIsNowReachable:
             if "estimated_cost" in text and engine_call.search(text):
                 offenders.append(path.relative_to(root).as_posix())
 
-        # agent_factory is the bridge: it sources the cost from the billing
+        # agent_bindings is the bridge: it sources the cost from the billing
         # engine's price table and forwards it to AgentPolicy.authorize (which
         # calls the engine). A second module here would be an unreviewed path
         # into the quota rule.
-        assert offenders == ["src/ai/agent_factory.py"], (
+        assert offenders == ["src/ai/agent_bindings.py"], (
             "the set of modules that both mention estimated_cost and call the "
             f"policy engine changed -- check who feeds the quota rule: {offenders}"
         )
