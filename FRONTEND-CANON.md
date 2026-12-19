@@ -22,6 +22,12 @@
   前置门：观察归零（或 Hughes 裁定不等归零）+ 打包/安装/升级契约
   同步完成；删除批把 `/console/*` 改为诚实 404（或 308 到根路径，
   删除批裁定），不留第二前端。
+- **Design Tokens 唯一权威 = ui2 `:root`（84 变量，2026-12-19 分片 B）**：
+  `design/tokens.json` 为其生成镜像（`scripts/generate_design_tokens.py`
+  `--check` 守漂移，禁手改）；旧 console `--jarvis-*` 值在
+  `console-src/src/styles/tokens.css` 与 `design/site/index.html`
+  冻结不变、非权威，随旧控制台退役串行删除。吉祥物动画类唯一式
+  `mascot-anim-waiting-input`（状态值 `waiting_for_input` 不变）。
 - 主树他线已在途删除 `console/` 全部 69 文件（未提交工作区改动）：
   该删除归他线，本登记不重复执行；`console-src/` 与引用面清理按
   登记文件串行顺序交治理线串行合并。

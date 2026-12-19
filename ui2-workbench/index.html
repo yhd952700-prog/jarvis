@@ -333,7 +333,6 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .state-badge::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
 .state-badge-waiting_for_input,.state-badge-awaiting_approval{animation:bob 1.4s ease-in-out infinite}
 .state-badge-blocked,.state-badge-error{font-weight:700}
-.mascot-anim-waiting_for_input{animation:ls-waitin 1.2s ease-in-out infinite}
 .bc-sec{margin-top:var(--sp-3);border:1px solid var(--line);border-radius:var(--rd-12);background:var(--panel)}
 .bc-sec h4{margin-bottom:var(--sp-2)}
 .bc-tag{font-size:var(--fs-11);color:var(--ink3);margin-left:var(--sp-2)}
@@ -7365,7 +7364,7 @@ if(window.JarvisClean&&JarvisClean.register){
 
 /* ===== Living Space 舞台：13 状态整图动画，只由真实 status/activity 驱动 ===== */
 var LS_STATES=["idle","listening","thinking","planning","working","tool_running","awaiting_approval","waiting_for_input","blocked","completed","error","paused","offline"];
-var LS_ANIM={idle:"mascot-anim-idle",listening:"mascot-anim-listening",thinking:"mascot-anim-thinking",planning:"mascot-anim-planning",working:"mascot-anim-working",tool_running:"mascot-anim-tool",awaiting_approval:"mascot-anim-awaiting",waiting_for_input:"mascot-anim-waiting_for_input",blocked:"mascot-anim-blocked",completed:"mascot-anim-completed",error:"mascot-anim-error",paused:"mascot-anim-paused",offline:"mascot-anim-offline",collaborating:"mascot-anim-collaborating"};
+var LS_ANIM={idle:"mascot-anim-idle",listening:"mascot-anim-listening",thinking:"mascot-anim-thinking",planning:"mascot-anim-planning",working:"mascot-anim-working",tool_running:"mascot-anim-tool",awaiting_approval:"mascot-anim-awaiting",waiting_for_input:"mascot-anim-waiting-input",blocked:"mascot-anim-blocked",completed:"mascot-anim-completed",error:"mascot-anim-error",paused:"mascot-anim-paused",offline:"mascot-anim-offline",collaborating:"mascot-anim-collaborating"};
 var LS_BUBBLE={listening:"👂 聆听中",thinking:"💭 思考中…",planning:"📋 规划中",working:"💻 工作中",tool_running:"🔧 工具运行",awaiting_approval:"✋ 等你批准",waiting_for_input:"🙋 等你输入",blocked:"⛔ 受阻等待",completed:"✓ 已完成",error:"⚠ 异常",paused:"⏸ 已暂停",offline:"○ 离线"};
 var jarvisLiveState="idle",jarvisLiveActivity=null;
 function lsStateOf(id){
