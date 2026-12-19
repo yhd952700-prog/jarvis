@@ -21,6 +21,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 DEFAULT_SRC = HERE / "index.html"
 DEFAULT_DST = HERE.parent / "ui2-workbench" / "index.html"
 DEFAULT_FOUNDATION = HERE / "foundation.inline.js"
+DEFAULT_HERMES = HERE / "hermes.inline.js"
 
 
 def _load_validate():
@@ -48,6 +49,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--foundation", type=pathlib.Path,
                         default=DEFAULT_FOUNDATION,
                         help="地基源（默认 ui2-clean/foundation.inline.js）")
+    parser.add_argument("--hermes", type=pathlib.Path,
+                        default=DEFAULT_HERMES,
+                        help="Hermes 移植模块源（默认 ui2-clean/hermes.inline.js）")
     args = parser.parse_args(argv)
 
     src_bytes = args.src.read_bytes()
@@ -55,6 +59,7 @@ def main(argv: list[str] | None = None) -> int:
     _load_validate()(
         src_bytes.decode("utf-8"),
         args.foundation.read_text(encoding="utf-8"),
+        args.hermes.read_text(encoding="utf-8"),
     )
     src_md5 = _md5(src_bytes)
 

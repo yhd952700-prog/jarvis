@@ -361,7 +361,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 /* 极简(Grok Bot干净度):大头像分组/大气泡/空态只留创建 */
 .bot{min-height:64px}.bot .face{width:52px;height:52px;border-radius:16px}
 .bot .nm b{font-size:16px}.bot .pv{font-size:13px}
-.col{max-width:760px}.bub{font-size:16px;padding:14px 18px;border-radius:24px;line-height:1.6}
+.col{max-width:760px}.bub{font-size:16px;padding:14px 18px;border-radius:24px;line-height:1.6}.msg.me .bub{white-space:pre-wrap;overflow-wrap:anywhere}.bub.md{overflow-wrap:anywhere}.bub.md p{margin:0 0 var(--sp-2)}.bub.md p:last-child{margin-bottom:0}.bub.md ul,.bub.md ol{margin:0 0 var(--sp-2);padding-left:var(--sp-5)}.bub.md code{background:var(--surface-chip);border-radius:var(--rd-8);padding:1px var(--sp-1);font-size:var(--fs-13)}.bub.md .md-code{background:var(--comp-bg);border:1px solid var(--line);border-radius:var(--rd-12);padding:var(--sp-3);overflow-x:auto;margin:0 0 var(--sp-2)}.bub.md .md-code code{background:none;padding:0;white-space:pre}.bub.md .md-h{margin:var(--sp-3) 0 var(--sp-2);line-height:var(--lh-snug)}.bub.md blockquote{border-left:3px solid var(--line);padding-left:var(--sp-3);color:var(--ink2);margin:0 0 var(--sp-2)}.bub.md .md-hr{border:0;border-top:1px solid var(--line);margin:var(--sp-3) 0}.bub.md .md-tablewrap{overflow-x:auto;margin:0 0 var(--sp-2)}.bub.md .md-table{border-collapse:collapse;font-size:var(--fs-13)}.bub.md .md-table th,.bub.md .md-table td{border:1px solid var(--line);padding:var(--sp-1) var(--sp-2);text-align:left}.bub.md a{color:var(--blue)}
 .side-acct{display:flex;align-items:center;gap:10px;padding:14px 16px;border-top:1px solid var(--line);font-size:14px;color:var(--ink2)}
 .spaces-sec{display:none!important}
 #jcChatTools,#jcChatToolsM{display:none}
@@ -1780,6 +1780,293 @@ body.mobile .chip,body.mobile .suggest-chip{min-height:44px}
   } else {
     renderModeBadge();
   }
+})();
+</script>
+<script>
+/* JarvisClean.hermes — Hermes Agent 前端成熟逻辑移植（2026-12-19）
+   来源：NousResearch/hermes-agent HEAD f475d8c，现行 apps/desktop +
+   apps/shared（web/ 为已弃用 Dashboard，不作标准、未取材）。
+   许可证：MIT License, Copyright (c) 2025 Nous Research（全文见
+   仓库 NOTICE.md「Hermes Agent」节）。TS 类型剥除、其余逻辑逐字
+   移植的函数：searchFold/fuzzyScore/fuzzyScoreMulti/fuzzyRank
+   (apps/shared/src/fuzzy.ts)、reconnectBackoffDelayMs/isStableOpen
+   (apps/shared/src/reconnect-backoff.ts)、tableCells/inlineCode
+   (apps/desktop/src/lib/markdown-section.ts)、sanitizeLanguageTag
+   (apps/desktop/src/lib/markdown-code.ts)。
+   形态移植（React 组件不硬塞单文件）：IME Enter 守卫模式
+   (apps/desktop composer enter-stale-ime-flag 回归 #44135)、
+   markdown 安全子集渲染（Hermes 本体为 React+Streamdown 组件层，
+   待组件层分批；此处只用其纯函数 + 转义优先子集，绝不放行原始
+   HTML）。本文件为源，构建时逐字内联进 index.html（foundation
+   之后），build-candidate.py 校验内联副本防漂移。 */
+(function () {
+  "use strict";
+  if (!window.JarvisClean || !JarvisClean.register) return;
+
+  /* ---- fuzzy（apps/shared/src/fuzzy.ts） ---- */
+  var WORD_BOUNDARY = /[-_\/.\s]/;
+  function searchFold(value) {
+    return String(value).toLowerCase().replace(/[-_.]/g, " ");
+  }
+  function isBoundary(target, index) {
+    if (index === 0) return true;
+    var prev = target[index - 1];
+    if (WORD_BOUNDARY.test(prev)) return true;
+    var cur = target[index];
+    return prev === prev.toLowerCase() && cur !== cur.toLowerCase() && cur === cur.toUpperCase();
+  }
+  function fuzzyScore(target, query) {
+    if (!query) return { score: 0, positions: [] };
+    target = String(target);
+    var lowerTarget = searchFold(target);
+    var lowerQuery = searchFold(query);
+    var positions = [], score = 0, prevIndex = -1, searchFrom = 0;
+    for (var qi = 0; qi < lowerQuery.length; qi++) {
+      var idx = lowerTarget.indexOf(lowerQuery[qi], searchFrom);
+      if (idx < 0) return null;
+      positions.push(idx);
+      score += 1;
+      if (prevIndex >= 0 && idx === prevIndex + 1) score += 5;
+      else if (prevIndex >= 0) score -= Math.min(idx - prevIndex - 1, 3);
+      if (isBoundary(target, idx)) score += 3;
+      if (idx === 0) score += 5;
+      prevIndex = idx;
+      searchFrom = idx + 1;
+    }
+    if (positions.length && positions[0] === 0 &&
+        positions[positions.length - 1] === positions.length - 1) score += 8;
+    if (lowerTarget === lowerQuery) score += 20;
+    score -= lowerTarget.length * 0.01;
+    return { score: score, positions: positions };
+  }
+  function fuzzyScoreMulti(target, query) {
+    var tokens = String(query).trim().toLowerCase().split(/\s+/).filter(Boolean);
+    if (!tokens.length) return { score: 0, positions: [] };
+    var score = 0, seen = {}, positions = [];
+    for (var i = 0; i < tokens.length; i++) {
+      var match = fuzzyScore(target, tokens[i]);
+      if (!match) return null;
+      score += match.score;
+      match.positions.forEach(function (pos) {
+        if (!seen[pos]) { seen[pos] = 1; positions.push(pos); }
+      });
+    }
+    positions.sort(function (a, b) { return a - b; });
+    return { score: score, positions: positions };
+  }
+  function fuzzyRank(items, query, toText) {
+    var trimmed = String(query || "").trim();
+    if (!trimmed) return items.map(function (item) {
+      return { item: item, score: 0, positions: [] };
+    });
+    var ranked = [];
+    items.forEach(function (item, index) {
+      var match = fuzzyScoreMulti(toText(item), trimmed);
+      if (match) ranked.push({ item: item, score: match.score,
+        positions: match.positions, index: index });
+    });
+    ranked.sort(function (a, b) { return b.score - a.score || a.index - b.index; });
+    return ranked.map(function (r) {
+      return { item: r.item, score: r.score, positions: r.positions };
+    });
+  }
+
+  /* ---- reconnect backoff（apps/shared/src/reconnect-backoff.ts） ---- */
+  var DEFAULT_BASE_DELAY_MS = 300;
+  var RECONNECT_STABLE_OPEN_MS = 5000;
+  var DEFAULT_CAP_MS = 15000;
+  var MAX_EXPONENT = 32;
+  function isStableOpen(openedAt, now) {
+    if (now == null) now = Date.now();
+    return openedAt !== null && openedAt !== undefined &&
+      now - openedAt >= RECONNECT_STABLE_OPEN_MS;
+  }
+  function reconnectBackoffDelayMs(attempt, options) {
+    options = options || {};
+    var baseDelayMs = options.baseDelayMs != null ? options.baseDelayMs : DEFAULT_BASE_DELAY_MS;
+    var capMs = options.capMs != null ? options.capMs : DEFAULT_CAP_MS;
+    var exponent = Math.min(Math.max(0, Math.trunc(attempt)), MAX_EXPONENT);
+    var ceiling = Math.min(capMs, baseDelayMs * Math.pow(2, exponent));
+    return options.jitter === false ? ceiling : Math.random() * ceiling;
+  }
+
+  /* ---- markdown 纯函数（markdown-section.ts / markdown-code.ts） ---- */
+  function tableCells(line) {
+    var inner = String(line).trim().replace(/^\|/, "").replace(/\|$/, "");
+    return inner.split(/(?<!\\)\|/).map(function (cell) {
+      return cell.trim().replace(/\\\|/g, "|");
+    });
+  }
+  function inlineCode(text) {
+    return String(text).split(/(`[^`]+`)/).filter(Boolean).map(function (part) {
+      return part.startsWith("`") && part.endsWith("`")
+        ? { code: true, text: part.slice(1, -1) }
+        : { code: false, text: part };
+    });
+  }
+  var VALID_LANGUAGE_RE = /^[a-z0-9][a-z0-9+#-]*$/i;
+  function sanitizeLanguageTag(tag) {
+    var first = String(tag || "").trim().split(/\s/, 1)[0] || "";
+    return VALID_LANGUAGE_RE.test(first) && first.length <= 16 ? first.toLowerCase() : "";
+  }
+
+  /* ---- markdown 安全子集渲染（转义优先，原始 HTML 永不放行） ---- */
+  function escHtml(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;",
+               '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+  function inlineHTML(text) {
+    return inlineCode(text).map(function (span) {
+      if (span.code) return "<code>" + escHtml(span.text) + "</code>";
+      var h = escHtml(span.text);
+      h = h.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|mailto:[^\s)]+)\)/g,
+        function (m, label, url) {
+          if (/&quot;|&#39;/.test(url)) return m;
+          return '<a href="' + url + '" target="_blank" rel="noopener noreferrer">' + label + "</a>";
+        });
+      h = h.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+      h = h.replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>");
+      h = h.replace(/~~([^~]+)~~/g, "<del>$1</del>");
+      return h;
+    }).join("");
+  }
+  function isDelimiterRow(cells) {
+    return cells.length > 0 && cells.every(function (c) { return /^:?-{3,}:?$/.test(c); });
+  }
+  function mdHTML(text) {
+    var lines = String(text == null ? "" : text).replace(/\r\n?/g, "\n").split("\n");
+    var out = [], para = [], list = null, quote = [];
+    function flushPara() {
+      if (para.length) { out.push("<p>" + para.map(inlineHTML).join("<br>") + "</p>"); para = []; }
+    }
+    function flushList() {
+      if (list) {
+        out.push("<" + list.tag + ">" + list.items.map(function (it) {
+          return "<li>" + inlineHTML(it) + "</li>";
+        }).join("") + "</" + list.tag + ">");
+        list = null;
+      }
+    }
+    function flushQuote() {
+      if (quote.length) {
+        out.push("<blockquote>" + quote.map(inlineHTML).join("<br>") + "</blockquote>");
+        quote = [];
+      }
+    }
+    function flushAll() { flushPara(); flushList(); flushQuote(); }
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i];
+      var fence = line.match(/^\s*(`{3,}|~{3,})\s*([^\s`~]*)\s*$/);
+      if (fence) {
+        flushAll();
+        var lang = sanitizeLanguageTag(fence[2]);
+        var body = [];
+        i++;
+        while (i < lines.length && !/^\s*(`{3,}|~{3,})\s*$/.test(lines[i])) {
+          body.push(lines[i]); i++;
+        }
+        out.push('<pre class="md-code"' + (lang ? ' data-lang="' + lang + '"' : "") +
+          "><code>" + escHtml(body.join("\n")) + "</code></pre>");
+        continue;
+      }
+      if (!line.trim()) { flushAll(); continue; }
+      if (/^\s*\|/.test(line) && i + 1 < lines.length &&
+          isDelimiterRow(tableCells(lines[i + 1]))) {
+        flushAll();
+        var head = tableCells(line);
+        var rows = [];
+        i += 2;
+        while (i < lines.length && /^\s*\|/.test(lines[i])) {
+          rows.push(tableCells(lines[i])); i++;
+        }
+        i--;
+        out.push('<div class="md-tablewrap"><table class="md-table"><thead><tr>' +
+          head.map(function (c) { return "<th>" + inlineHTML(c) + "</th>"; }).join("") +
+          "</tr></thead><tbody>" + rows.map(function (r) {
+            return "<tr>" + head.map(function (_, ci) {
+              return "<td>" + inlineHTML(r[ci] || "") + "</td>";
+            }).join("") + "</tr>";
+          }).join("") + "</tbody></table></div>");
+        continue;
+      }
+      var heading = line.match(/^(#{1,6})\s+(.*?)\s*#*\s*$/);
+      if (heading) {
+        flushAll();
+        var lvl = Math.min(6, heading[1].length + 2);
+        out.push("<h" + lvl + ' class="md-h">' + inlineHTML(heading[2]) + "</h" + lvl + ">");
+        continue;
+      }
+      if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) {
+        flushAll(); out.push('<hr class="md-hr">'); continue;
+      }
+      var ul = line.match(/^\s*[-*+]\s+(.*)$/);
+      var ol = line.match(/^\s*\d+[.)]\s+(.*)$/);
+      if (ul || ol) {
+        flushPara(); flushQuote();
+        var tag = ul ? "ul" : "ol";
+        if (!list || list.tag !== tag) { flushList(); list = { tag: tag, items: [] }; }
+        list.items.push((ul || ol)[1]);
+        continue;
+      }
+      var bq = line.match(/^\s*>\s?(.*)$/);
+      if (bq) { flushPara(); flushList(); quote.push(bq[1]); continue; }
+      flushList(); flushQuote();
+      para.push(line.trim());
+    }
+    flushAll();
+    return out.join("");
+  }
+
+  /* 列表预览纯文本：剥 markdown 标记（标题/粗斜/代码/链接/列表），
+     预览不露 ## ** 原始符号。 */
+  function mdPlain(text) {
+    return String(text == null ? "" : text)
+      .replace(/```[\s\S]*?```/g, " ")
+      .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+      .replace(/^#{1,6}\s+/gm, "")
+      .replace(/^\s*[-*+]\s+/gm, "")
+      .replace(/^\s*>\s?/gm, "")
+      .replace(/[*_`~]/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  /* ---- IME Enter 守卫（composer #44135 形态移植） ----
+     组字中 Enter 只确认预编辑、绝不发送；compositionend 丢失时
+     composing 标志会卡死——keydown 的 isComposing 为真值源自愈，
+     blur 亦清标志（组字不跨失焦存活）。 */
+  function imeEnter(el, onEnter) {
+    if (!el || el.__jcImeEnter) return;
+    el.__jcImeEnter = true;
+    var composing = false;
+    el.addEventListener("compositionstart", function () { composing = true; });
+    el.addEventListener("compositionend", function () { composing = false; });
+    el.addEventListener("blur", function () { composing = false; });
+    el.addEventListener("keydown", function (e) {
+      if (composing && !e.isComposing) composing = false;
+      if (composing || e.isComposing || e.keyCode === 229) return;
+      if (e.key === "Enter" && !e.shiftKey) onEnter(e);
+    });
+  }
+
+  JarvisClean.register("hermes", {
+    searchFold: searchFold,
+    fuzzyScore: fuzzyScore,
+    fuzzyScoreMulti: fuzzyScoreMulti,
+    fuzzyRank: fuzzyRank,
+    reconnectBackoffDelayMs: reconnectBackoffDelayMs,
+    isStableOpen: isStableOpen,
+    RECONNECT_STABLE_OPEN_MS: RECONNECT_STABLE_OPEN_MS,
+    tableCells: tableCells,
+    inlineCode: inlineCode,
+    sanitizeLanguageTag: sanitizeLanguageTag,
+    mdHTML: mdHTML,
+    mdPlain: mdPlain,
+    imeEnter: imeEnter
+  });
 })();
 </script>
 <script>
@@ -4631,7 +4918,7 @@ function esc(s){return String(s||"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt
 function emp(id){return state.employees.find(e=>e.id===id)}
 function avHTML(e){if(!e)return `<span class="av"><span class="face"><img loading="lazy" decoding="async" src="${EGG}" alt=""></span><span class="dot sys"></span></span>`;
  const st=statusOf(e);return `<span class="av"><span class="face av-anim-${st}">${avatarIMG(e)}</span><span class="dot" style="background:${STATES[st].c}"></span></span>`}
-function lastPv(id){const c=(state.chats[id]||[]).filter(m=>m&&typeof m.text==="string"&&m.text!=="undefined");return c.length?c[c.length-1].text:"还没有聊过，打个招呼吧"}
+function lastPv(id){const c=(state.chats[id]||[]).filter(m=>m&&typeof m.text==="string"&&m.text!=="undefined");return c.length?JarvisClean.hermes.mdPlain(c[c.length-1].text):"还没有聊过，打个招呼吧"}
 const TEMPLATES=[["市场研究员","负责市场调研与竞品跟踪"],["软件工程师","负责 JARVIS 开发与维护"],["财务分析","负责预算和成本监控"],["销售员工","负责寻找海外买家、准备开发信"],["项目经理","负责监督其他 AI 员工的任务"]];
 function emptyHTML(){return `<div class="empty-create"><button class="btn-p" data-act="openCreate">＋ 创建第一位员工</button></div>`}
 function stateDetailText(e){const d=(e&&e.stateDetail)||{};const st=statusOf(e);
@@ -4647,7 +4934,7 @@ function stateDetailText(e){const d=(e&&e.stateDetail)||{};const st=statusOf(e);
  return ""}
 function stateBadgeHTML(e){const st=statusOf(e);return `<span class="state-badge state-badge-${st}" data-state="${st}" style="color:${STATES[st].c}" title="${esc(STATES[st].n+(stateDetailText(e)?" · "+stateDetailText(e):""))}">${esc(STATES[st].n)}</span>`}
 function rosterHTML(){const q=((($("#q")&&$("#q").value)||($("#phQ")&&$("#phQ").value)||"")).trim();let h="";
- const _pf=window.jcBotPrefs?jcBotPrefs():{};const list=state.employees.filter(e=>(!window._spaceFilter||e.companyId===window._spaceFilter)&&(!q||(e.name+e.role+e.dept).includes(q))&&!(_pf[e.id]&&_pf[e.id].hidden&&!q)).sort((a,b)=>((_pf[b.id]&&_pf[b.id].pinned?1:0)-(_pf[a.id]&&_pf[a.id].pinned?1:0)));const _hid=state.employees.filter(e=>_pf[e.id]&&_pf[e.id].hidden).length;
+ const _pf=window.jcBotPrefs?jcBotPrefs():{};const _base=state.employees.filter(e=>(!window._spaceFilter||e.companyId===window._spaceFilter)&&!(_pf[e.id]&&_pf[e.id].hidden&&!q));const _ranked=q?JarvisClean.hermes.fuzzyRank(_base,q,e=>e.name+" "+e.role+" "+e.dept):_base.map(e=>({item:e,score:0}));const list=_ranked.sort((a,b)=>((_pf[b.item.id]&&_pf[b.item.id].pinned?1:0)-(_pf[a.item.id]&&_pf[a.item.id].pinned?1:0))||(b.score-a.score)).map(r=>r.item);const _hid=state.employees.filter(e=>_pf[e.id]&&_pf[e.id].hidden).length;
  if(list.length){let last="";for(const e of list){if(e.dept!==last){h+=`<div class="sec">${esc(e.dept)}</div>`;last=e.dept}
   const st=statusOf(e);h+=`<button class="bot ${sel===e.id?"sel":""}" data-bot-id="${e.id}" data-act="pick" data-args="[${JarvisClean.arg(e.id)}]">${avHTML(e)}
    <span class="tx"><span class="nm"><b>${esc(e.name)}</b>${stateBadgeHTML(e)}<span>${esc(e.role)}</span></span>
@@ -4734,6 +5021,8 @@ function msgsHTML(e){const msgs=(state.chats[sel]||[]).filter(m=>m&&typeof m.tex
   return m.from==="me"
   ?`<div class="msg me${cont?" cont":""}"><div><div class="bub" dir="${JarvisClean.textDirection.majority(m.text)}">${esc(m.text)}</div>${time}</div></div>`
   :`<div class="msg${cont?" cont":""}">${cont?`<div class="mav-sp"></div>`:`<div class="mav">${e?avatarIMG(e):`<img loading="lazy" decoding="async" src="${EGG}" alt="">`}</div>`}<div>${cont?"":`<div class="who"><b>${esc(curName())}</b>${e?" · "+esc(e.role):""}</div>`}<div class="bub" dir="${JarvisClean.textDirection.majority(m.text)}">${esc(m.text)}</div>${time}</div></div>`}).join("")}
+  ?`<div class="msg me${cont?" cont":""}"><div><div class="bub">${esc(m.text)}</div>${time}</div></div>`
+  :`<div class="msg${cont?" cont":""}">${cont?`<div class="mav-sp"></div>`:`<div class="mav">${e?avatarIMG(e):`<img loading="lazy" decoding="async" src="${EGG}" alt="">`}</div>`}<div>${cont?"":`<div class="who"><b>${esc(curName())}</b>${e?" · "+esc(e.role):""}</div>`}<div class="bub md">${JarvisClean.hermes.mdHTML(m.text)}</div>${time}</div></div>`}).join("")}
 function decideApproval(i,ok){const m=(state.chats[sel]||[])[i];if(!m)return;m.decided=ok?"你已批准（演示，未执行真实动作）":"你已拒绝";const e=emp(sel);if(e)e.status=ok?"working":"idle";renderAll()}
 function compToggleHTML(){return "<button class=\"chip comp-toggle\" data-act=\"jcToggleCompPanel\">电脑工作区</button>"}
 function renderChat(){let e=emp(sel);if(!e&&state.employees.length){sel=state.employees[0].id;e=emp(sel)}
@@ -4917,8 +5206,8 @@ window.jcDispatchGo=function(){var t=(document.getElementById("jcTaskText")||{})
  if(window.JarvisAdapter&&JarvisAdapter.live){JarvisAdapter.assignTask(sel,t).then(function(){closeModal();toast("任务已派出")}).catch(function(err){toast("派任务失败："+JarvisAdapter.errorText(err))})}
  else{closeModal();toast("未连接后端，任务已记录未执行")}};
 
-$("#input").addEventListener("keydown",e=>{if(e.key==="Enter"&&localStorage.getItem("jarvis-enter-send")!=="0")send()});
-$("#phInput").addEventListener("keydown",e=>{if(e.key==="Enter"&&localStorage.getItem("jarvis-enter-send")!=="0")sendMobile()});
+JarvisClean.hermes.imeEnter($("#input"),()=>{if(localStorage.getItem("jarvis-enter-send")!=="0")send()});
+JarvisClean.hermes.imeEnter($("#phInput"),()=>{if(localStorage.getItem("jarvis-enter-send")!=="0")sendMobile()});
 $("#q").addEventListener("input",()=>{$("#roster").innerHTML=rosterHTML()});
 window.jcDateFmt=function(){var v=localStorage.getItem("jarvis-datefmt");return v==="cn"||v==="us"||v==="iso"?v:(v==="12/18/2026"?"us":"iso")};window.jcFmtDate=function(y,m,d){var f=jcDateFmt();m=String(m).padStart(2,"0");d=String(d).padStart(2,"0");return f==="cn"?y+"年"+Number(m)+"月"+Number(d)+"日":f==="us"?m+"/"+d+"/"+y:y+"-"+m+"-"+d};window.jcFmtDateTime=function(v){var m=String(v||"").match(/(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}:\d{2}))?/);return m?jcFmtDate(m[1],m[2],m[3])+(m[4]?" "+m[4]:""):String(v||"")};
 const NAV=[["work","工作",'<path d="M4 6h16M4 12h16M4 18h10"/>'],["org","组织架构",'<circle cx="12" cy="5" r="2.4"/><circle cx="5" cy="19" r="2.4"/><circle cx="19" cy="19" r="2.4"/><path d="M12 7.4V12m0 0H5v4.6M12 12h7v4.6"/>'],["models","连接模型",'<rect x="7" y="7" width="10" height="10" rx="2"/><path d="M10 2v3M14 2v3M10 19v3M14 19v3M2 10h3M2 14h3M19 10h3M19 14h3"/>'],["settings","设置",'<circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/>']];
@@ -6551,28 +6840,47 @@ function lsApplyState(d,skipRender){
  if(!skipRender){try{renderAll()}catch(_){}refreshSpace()}
  return true;
 }
-var lsSSE=null;
+var lsSSE=null,lsSSETimer=null,lsSSEAttempt=0,lsSSEOpenedAt=null,lsSSEUrl=null;
+function lsSSEOpen(){
+ if(!lsSSEUrl||typeof EventSource==="undefined")return null;
+ lsSSE=new EventSource(lsSSEUrl);
+ lsSSEOpenedAt=null;
+ lsSSE.onopen=function(){lsSSEOpenedAt=Date.now()};
+ var onMsg=function(ev){try{var d=JSON.parse(ev.data);(Array.isArray(d)?d:[d]).forEach(lsApplyState)}catch(_){}};
+ lsSSE.addEventListener("avatar-state",onMsg);
+ lsSSE.onmessage=onMsg;
+ lsSSE.onerror=function(){
+  if(lsSSE){lsSSE.close();lsSSE=null}
+  if(!lsSSEUrl)return;
+  if(JarvisClean.hermes.isStableOpen(lsSSEOpenedAt))lsSSEAttempt=0;
+  var delay=JarvisClean.hermes.reconnectBackoffDelayMs(lsSSEAttempt++);
+  lsSSETimer=setTimeout(function(){lsSSETimer=null;lsSSEOpen()},delay);
+ };
+ return lsSSE;
+}
 window.JarvisLivingSpace={
  states:LS_STATES.slice(),
  applyState:lsApplyState,
  refresh:refreshSpace,
  connectSSE:function(url){
   if(!url||typeof EventSource==="undefined")return null;
-  if(lsSSE)lsSSE.close();
-  lsSSE=new EventSource(url);
-  var onMsg=function(ev){try{var d=JSON.parse(ev.data);(Array.isArray(d)?d:[d]).forEach(lsApplyState)}catch(_){}};
-  lsSSE.addEventListener("avatar-state",onMsg);
-  lsSSE.onmessage=onMsg;
-  return lsSSE;
+  if(lsSSETimer){clearTimeout(lsSSETimer);lsSSETimer=null}
+  if(lsSSE){lsSSE.close();lsSSE=null}
+  lsSSEUrl=url;lsSSEAttempt=0;
+  return lsSSEOpen();
  },
- disconnectSSE:function(){if(lsSSE){lsSSE.close();lsSSE=null}}
+ disconnectSSE:function(){
+  lsSSEUrl=null;
+  if(lsSSETimer){clearTimeout(lsSSETimer);lsSSETimer=null}
+  if(lsSSE){lsSSE.close();lsSSE=null}
+ }
 };
 window.addEventListener("jarvis:avatar-state",function(ev){lsApplyState(ev.detail)});
 if(window.JARVIS_AVATAR_SSE_URL)window.JarvisLivingSpace.connectSSE(window.JARVIS_AVATAR_SSE_URL);
-/* 模块6 Living live 接线:快照对齐+SSE增量,断线5s重连(重连首帧快照再对齐)。
+/* 模块6 Living live 接线:快照对齐+SSE增量,断线 Hermes 指数退避+全抖动重连(稳定打开5s才重置阶梯,重连首帧快照再对齐)。
    只由后端真实事件驱动,不随机不定时造状态;演示模式零请求。 */
 (function(){
- var handle=null,retryTimer=null,connected=false,lastSeq=0,started=false;
+ var handle=null,retryTimer=null,connected=false,lastSeq=0,started=false,retryAttempt=0,openedAt=null;
  function applySnapshot(snap){
   if(!snap)return;
   lastSeq=Math.max(lastSeq,snap.seq||0);
@@ -6583,14 +6891,16 @@ if(window.JARVIS_AVATAR_SSE_URL)window.JarvisLivingSpace.connectSSE(window.JARVI
  }
  function scheduleRetry(){
   if(retryTimer||!LIVE)return;
-  retryTimer=setTimeout(function(){retryTimer=null;start()},5000);
+  if(JarvisClean.hermes.isStableOpen(openedAt))retryAttempt=0;
+  var delay=JarvisClean.hermes.reconnectBackoffDelayMs(retryAttempt++);
+  retryTimer=setTimeout(function(){retryTimer=null;start()},delay);
  }
  function start(){
   if(!LIVE||handle)return;
   started=true;
   try{
    handle=JarvisAdapter.avatarStream({
-    onOpen:function(){connected=true},
+    onOpen:function(){connected=true;openedAt=Date.now()},
     onSnapshot:applySnapshot,
     onChanged:function(it){lastSeq=Math.max(lastSeq,it.seq||0);lsApplyState(it)}
    });
@@ -6628,7 +6938,7 @@ function companyHTML(c){
  +'<div class="sp-card"><h3>协作动态</h3>'+acts+'</div>'
  +'<div class="sp-card"><h3>成果区</h3>'+outs+'</div></div>'
  +'<div class="sp-card" style="margin-top:var(--sp-3)"><h3>空间聊天</h3>'+(msgs||'<p style="color:var(--ink3);font-size:var(--fs-13)">在空间里说话，成员 Bot 都看得见。</p>')
- +'<div class="sp-row"><input class="spMsgIn" placeholder="在空间里说点什么…" onkeydown="if(event.key===\'Enter\')sendCoMsg()"><button class="btn-p" data-act="sendCoMsg">发送</button></div></div></div>';
+ +'<div class="sp-row"><input class="spMsgIn" placeholder="在空间里说点什么…" onkeydown="if(event.key===\'Enter\'&&!event.isComposing&&event.keyCode!==229)sendCoMsg()"><button class="btn-p" data-act="sendCoMsg">发送</button></div></div></div>';
 }
 function cur(){return companies.find(function(c){return c.id===curCo})}
 window.openCompany=function(id){
@@ -9055,11 +9365,13 @@ function goBot(id){
  if(typeof renderAll==="function")renderAll();
 }
 function collect(q){
- q=(q||"").trim().toLowerCase();items=[];
+ q=(q||"").trim();items=[];
+ var H=JarvisClean.hermes;
+ function scored(hay){return q?H.fuzzyScoreMulti(hay,q):{score:0}}
  var emps=[];try{emps=(typeof state!=="undefined"&&state.employees)||[]}catch(e){}
  emps.forEach(function(e){
-  var hay=(e.name+" "+(e.role||"")+" "+(e.desc||"")+" "+(e.dept||"")).toLowerCase();
-  if(!q||hay.indexOf(q)>=0)items.push({g:"Bot",t:e.name,s:e.role||e.desc||"",fn:function(){goBot(e.id)}});
+  var m=scored(e.name+" "+(e.role||"")+" "+(e.desc||"")+" "+(e.dept||""));
+  if(m)items.push({g:"Bot",t:e.name,s:e.role||e.desc||"",score:m.score,fn:function(){goBot(e.id)}});
  });
  if(q){
   try{
@@ -9067,26 +9379,30 @@ function collect(q){
    Object.keys(chats).forEach(function(id){
     (chats[id]||[]).forEach(function(m){
      var tx=String(m.text||"");
-     if(tx.toLowerCase().indexOf(q)>=0){
+     var at=tx.toLowerCase().indexOf(q.toLowerCase());
+     if(at>=0){
       var e=emps.filter(function(x){return x.id===id})[0];
-      items.push({g:"聊天",t:tx.slice(0,60),s:e?e.name:"",fn:function(){goBot(id)}});
+      items.push({g:"聊天",t:tx.slice(0,60),s:e?e.name:"",score:10-Math.min(at,100)*0.05,fn:function(){goBot(id)}});
      }});
    });
   }catch(e){}
  }
  [["通用","general"],["Bot 设置","bot"],["权限","perm"],["保险库设置","vault"],["用量","usage"]].forEach(function(p){
-  if(!q||p[0].toLowerCase().indexOf(q)>=0||"设置".indexOf(q)>=0)
-   items.push({g:"设置",t:p[0],s:"设置",fn:function(){
+  var m=scored(p[0]+" 设置");
+  if(m)
+   items.push({g:"设置",t:p[0],s:"设置",score:m.score,fn:function(){
      if(mobile()){if(typeof phShow==="function")phShow("settings")}else if(typeof show==="function")show("settings");
      if(typeof setGroup==="function")setGroup(p[1]);
    }});
  });
  [["工作","work"],["组织架构","org"],["连接模型","models"],["连接应用","apps"],["技能","skills"],["工具","tools"],["保险库","vault"]].forEach(function(p){
-  if(!q||p[0].indexOf(q)>=0)
-   items.push({g:"页面",t:p[0],s:"",fn:function(){
+  var m=scored(p[0]);
+  if(m)
+   items.push({g:"页面",t:p[0],s:"",score:m.score,fn:function(){
      if(mobile()){if(typeof phShow==="function")phShow(p[1])}else if(typeof show==="function")show(p[1]);
    }});
  });
+ if(q)items=items.map(function(it,i){return{it:it,i:i}}).sort(function(a,b){return (b.it.score-a.it.score)||(a.i-b.i)}).map(function(x){return x.it});
  items=items.slice(0,40);cur=0;
 }
 function render(){

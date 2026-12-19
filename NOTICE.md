@@ -48,6 +48,22 @@ at commit 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77, under the MIT License:
 MIT License
 
 Copyright (c) 2025 Paperclip AI
+## Hermes Agent (Nous Research)
+
+Portions of `ui2-clean/hermes.inline.js` (inlined into
+`ui2-clean/index.html` / `ui2-workbench/index.html`) are adapted from
+Hermes Agent, https://github.com/NousResearch/hermes-agent, commit
+f475d8c (`apps/shared/src/fuzzy.ts`,
+`apps/shared/src/reconnect-backoff.ts`,
+`apps/desktop/src/lib/markdown-section.ts`,
+`apps/desktop/src/lib/markdown-code.ts`, and the composer IME
+Enter-guard pattern from `apps/desktop`). TypeScript types were
+stripped for the single-file frontend; the logic is otherwise
+unchanged. Licensed under the MIT License:
+
+MIT License
+
+Copyright (c) 2025 Nous Research
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
