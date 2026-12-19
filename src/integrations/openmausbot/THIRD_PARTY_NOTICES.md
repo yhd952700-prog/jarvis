@@ -132,3 +132,13 @@ the enterprise/ carve-out above likewise stays excluded.
   TS->Python. JARVIS Space/approval layer on top; duplicate
   workflow/event_bus and distribution/msg_bus+bus_backends deleted.
   No new dependencies; enterprise/ never read or copied.
+
+## Backend-five batch 3 shard E: dual-engine Node sidecar (2026-12-19)
+- src/computer/sidecar/src/openmausbot/{computer-asks,computer-ask,
+  permission-command,safety-floor,safety-floor-gate}.ts: source port
+  of server/computer-asks.ts, packages/phone-protocol/src/computer-ask.ts,
+  server/drivers/permission-command.ts, server/safety-floor.ts and
+  server/safety-floor-gate.ts @ a6a2b8b, running as the approval face
+  of the Node sidecar (Apache-2.0; modified files marked in their
+  headers, section 4(b)). enterprise/ and license-* not read, not
+  ported. LICENSE.txt / NOTICE.txt unchanged verbatim copies.

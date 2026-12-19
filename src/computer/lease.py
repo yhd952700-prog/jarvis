@@ -1,38 +1,41 @@
 """ComputerLease: the single Computer registry for JARVIS 2.0.
 
-Provenance / adoption
----------------------
-Model borrowed (no upstream code copied, Python rewrite) from Rakazo
-(elie222/rakazo) @ 1cf4ae3, Apache-2.0 -- see
-src/integrations/rakazo/{LICENSE.txt,NOTICE.txt,THIRD_PARTY_NOTICES.md}
-and SBOM-rakazo.json:
+Dual-engine authority split (Hughes ruling 2026-12-19, "要带双引擎";
+supersedes the earlier no-sidecar model-only port):
 
-* packages/adapters/src/computers/computer-execution-lease.ts
-  (5-minute execution-lease TTL, fence increments on re-acquire,
-  foreign live lease = busy, abandoned lifecycle claim fails closed
-  when the claim stamp is missing)
-* computer-lifecycle.ts (state set stopped/booting/running/
-  suspending/suspended/error/quarantined, claim-stamp fencing)
-* computer-recovery.ts (damage without a later healthy save ->
-  quarantine; fresh damaged machine -> destroy, otherwise stop)
-* computer-idle.ts / computer-wake.ts / computer-replacement.ts /
-  bot-computer-switch.ts (idle reclaim, wake, replacement, explicit
-  switch semantics; read as model only)
+* State truth (1): this SQLite registry is the ONLY persistent lease
+  truth -- leases plus the per-Space desktop switch in one database.
+  The Node sidecar is stateless and keeps no second ledger.
+* Transition authority (1): the Rakazo lifecycle/recovery/idle/wake/
+  replacement core running in the Node sidecar
+  (src/computer/sidecar/src/rakazo/, ported from elie222/rakazo @
+  1cf4ae3, Apache-2.0 -- see src/integrations/rakazo/{LICENSE.txt,
+  NOTICE.txt,THIRD_PARTY_NOTICES.md} and SBOM-rakazo.json).  Python
+  carries NO duplicate transition table: transition()/wake()/
+  idle_sweep()/replace() ask the sidecar and persist its verdict.
+  Acquire/release/renew are lease persistence operations (fence, TTL),
+  not lifecycle transitions.
+* Approval face: OpenMausBot computer-asks/permission-command/
+  safety-floor in the sidecar (milind-soni/OpenMausBot @ a6a2b8b,
+  Apache-2.0, enterprise/ excluded).  Space/approval are guarded by
+  BOTH engines: Python validates company/space/bot, the per-Space
+  switch (default off) and always-ask kinds first; the sidecar
+  independently re-validates the same fields.  Either refusing means
+  refusal.  Sidecar unavailable = fail closed, never a Python
+  fallback copy of the transition logic.
 
-Jarvis invariants layered on top (REPORT-computer-driver-audit
-section 3): every lease row carries company_id + space_id + bot_id;
-missing space fails closed; cross-Space access is always denied;
-one Bot holds one live lease by default and taking another Bot's
-computer (or a second computer) requires explicit ``switch=True``
-inside the same Space; local desktop control is OFF per Space by
-default and only an explicit per-Space switch opens it.  The switch
-table lives in the same SQLite registry -- there is no second
-computer/session registry.  desktop_control sessions and automation
-sessions are execution handles; this table is the only lease
-authority they must check against.
+Jarvis invariants (REPORT-computer-driver-audit section 3): every
+lease row carries company_id + space_id + bot_id; missing space fails
+closed; cross-Space access is always denied; one Bot holds one live
+lease by default and taking another Bot's computer (or a second
+computer) requires explicit ``switch=True`` inside the same Space;
+local desktop control is OFF per Space by default.  desktop_control
+sessions and automation sessions are execution handles; this table
+is the only lease authority they must check against.
 
-No Node sidecar, no cloud/cua backend is enabled here: backend_kind
-is a recorded label, execution backends stay where they are.
+No cloud/cua backend is enabled here: backend_kind is a recorded
+label, execution backends stay where they are (cua-driver / cloud
+terminal enablement still awaits Hughes).
 """
 from __future__ import annotations
 
@@ -70,34 +73,9 @@ class ComputerState(str, Enum):
     REPLACED = "replaced"
 
 
-#: Legal lifecycle transitions.  Anything not listed is denied
-#: (fail-closed); quarantined machines must be replaced, never woken.
-TRANSITIONS = {
-    ComputerState.STOPPED: {ComputerState.BOOTING, ComputerState.REPLACED},
-    ComputerState.BOOTING: {
-        ComputerState.RUNNING, ComputerState.ERROR,
-        ComputerState.QUARANTINED, ComputerState.STOPPED,
-    },
-    ComputerState.RUNNING: {
-        ComputerState.SUSPENDING, ComputerState.SUSPENDED,
-        ComputerState.STOPPED, ComputerState.ERROR,
-        ComputerState.QUARANTINED, ComputerState.REPLACED,
-    },
-    ComputerState.SUSPENDING: {
-        ComputerState.SUSPENDED, ComputerState.RUNNING,
-        ComputerState.ERROR, ComputerState.QUARANTINED,
-    },
-    ComputerState.SUSPENDED: {
-        ComputerState.BOOTING, ComputerState.STOPPED,
-        ComputerState.REPLACED, ComputerState.QUARANTINED,
-    },
-    ComputerState.ERROR: {
-        ComputerState.BOOTING, ComputerState.STOPPED,
-        ComputerState.QUARANTINED, ComputerState.REPLACED,
-    },
-    ComputerState.QUARANTINED: {ComputerState.REPLACED, ComputerState.STOPPED},
-    ComputerState.REPLACED: set(),
-}
+#: Lifecycle transitions are decided ONLY by the Node sidecar engine
+#: (src/computer/sidecar/src/rakazo/computer-lifecycle.ts).  There is
+#: deliberately no Python copy of the transition table.
 
 #: States in which a live lease may execute actions.
 ACTIONABLE_STATES = frozenset({ComputerState.RUNNING, ComputerState.BOOTING})
@@ -150,20 +128,50 @@ class ComputerLease:
         }
 
 
-def is_abandoned_claim(updated_at: Optional[float], now: float) -> bool:
-    """Rakazo isAbandonedLifecycleClaim: missing stamp fails closed
-    (treated as live), stamp at least one TTL old is abandoned."""
-    return updated_at is not None and (now - updated_at) >= BOOT_CLAIM_STALE_SECONDS
+def _sidecar_call(client, method: str, params: dict) -> dict:
+    """Call the transition/approval engine; map its refusals and its
+    absence onto LeaseError so callers fail closed uniformly."""
+    from .sidecar_client import SidecarRefused, SidecarUnavailable
+
+    try:
+        return client.call(method, params)
+    except SidecarRefused as exc:
+        raise LeaseError(exc.reason) from exc
+    except SidecarUnavailable as exc:
+        raise LeaseError(exc.reason, str(exc)) from exc
+
+
+def is_abandoned_claim(updated_at: Optional[float], now: float,
+                       *, client=None) -> bool:
+    """Rakazo isAbandonedLifecycleClaim, decided by the sidecar:
+    missing stamp fails closed (treated as live), stamp at least one
+    TTL old is abandoned."""
+    from .sidecar_client import get_default_client
+
+    result = _sidecar_call(
+        client or get_default_client(), "computer.isAbandonedClaim",
+        {"updatedAtMs": None if updated_at is None else updated_at * 1000.0,
+         "nowMs": now * 1000.0})
+    return bool(result["abandoned"])
 
 
 def damage_recovery(*, healthy_save_after_recovery: bool,
-                    already_auto_recovered: bool, fresh: bool) -> str:
-    """Rakazo damageRecovery, pure: only a later healthy save earns
-    another automatic recovery; otherwise quarantine.  A fresh
-    damaged machine is destroyed, a reused one is stopped."""
-    if already_auto_recovered and not healthy_save_after_recovery:
-        return "quarantine"
-    return "destroy" if fresh else "stop"
+                    already_auto_recovered: bool, fresh: bool,
+                    client=None) -> str:
+    """Rakazo damageRecovery, decided by the sidecar: only a later
+    healthy save earns another automatic recovery; otherwise
+    quarantine.  A fresh damaged machine is destroyed, a reused one
+    is stopped."""
+    from .sidecar_client import get_default_client
+
+    auto_ms = 1_000_000.0 if already_auto_recovered else None
+    home_ms = (2_000_000.0 if healthy_save_after_recovery
+               else (500_000.0 if already_auto_recovered else None))
+    result = _sidecar_call(
+        client or get_default_client(), "computer.damageRecovery",
+        {"homeRevisionAtMs": home_ms, "autoRecoveredAtMs": auto_ms,
+         "fresh": fresh})
+    return str(result["action"])
 
 
 _SCHEMA = """
@@ -205,9 +213,11 @@ class ComputerLeaseRegistry:
     """SQLite-backed single registry for leases + per-Space switch."""
 
     def __init__(self, db_path: str, *,
-                 clock: Callable[[], float] = time.time) -> None:
+                 clock: Callable[[], float] = time.time,
+                 sidecar_client=None) -> None:
         self._db_path = db_path
         self._clock = clock
+        self._sidecar_client = sidecar_client
         self._lock = threading.RLock()
         if db_path != ":memory:":
             os.makedirs(os.path.dirname(os.path.abspath(db_path)), exist_ok=True)
@@ -216,6 +226,28 @@ class ComputerLeaseRegistry:
         self._conn.row_factory = sqlite3.Row
         with self._conn:
             self._conn.executescript(_SCHEMA)
+
+    def _engine(self):
+        if self._sidecar_client is None:
+            from .sidecar_client import get_default_client
+
+            self._sidecar_client = get_default_client()
+        return self._sidecar_client
+
+    def _engine_params(self, lease: "ComputerLease", *,
+                       space_id: str, bot_id: str,
+                       kind: str = "") -> dict:
+        """Fields both engines validate (Space/approval dual guard)."""
+        return {
+            "companyId": lease.company_id, "spaceId": space_id,
+            "botId": bot_id, "leaseSpaceId": lease.space_id,
+            "leaseCompanyId": lease.company_id,
+            "leaseBotId": lease.bot_id,
+            "backendKind": lease.backend_kind,
+            "spaceDesktopEnabled":
+                self.is_space_desktop_enabled(space_id),
+            "kind": kind,
+        }
 
     def close(self) -> None:
         with self._lock:
@@ -453,9 +485,17 @@ class ComputerLeaseRegistry:
     # ------------------------------------------------------- lifecycle
     def transition(self, computer_id: str, to_state: ComputerState, *,
                    space_id: str, bot_id: str) -> ComputerLease:
+        """Lifecycle transition: Python validates Space/holder first,
+        the sidecar engine re-validates and decides legality, Python
+        persists the verdict.  Sidecar down = LeaseError, no write."""
         lease = self._checked(computer_id, space_id, bot_id)
         target = ComputerState(to_state)
-        if target not in TRANSITIONS[lease.state]:
+        params = self._engine_params(lease, space_id=space_id,
+                                     bot_id=bot_id)
+        params.update({"from": lease.state.value, "to": target.value})
+        verdict = _sidecar_call(self._engine(), "computer.transition",
+                                params)
+        if not verdict.get("allowed"):
             raise LeaseError(
                 "illegal_transition",
                 f"{lease.state.value} -> {target.value} is not allowed")
@@ -463,8 +503,8 @@ class ComputerLeaseRegistry:
         with self._lock, self._conn:
             self._conn.execute(
                 "UPDATE computer_leases SET state = ?, updated_at = ?"
-                " WHERE computer_id = ?",
-                (target.value, now, lease.computer_id))
+                " WHERE computer_id = ? AND state = ?",
+                (target.value, now, lease.computer_id, lease.state.value))
         moved = self.get(lease.computer_id)
         assert moved is not None
         return moved
@@ -473,40 +513,52 @@ class ComputerLeaseRegistry:
                    ) -> List[str]:
         """Running computers idle past the threshold suspend and
         their lease expires immediately (actions refused until wake).
-        Returns the suspended computer ids."""
+        The sweep set is decided by the sidecar idle engine; Python
+        persists it.  Returns the suspended computer ids."""
         now = self._clock()
-        swept: List[str] = []
-        with self._lock, self._conn:
+        with self._lock:
             rows = self._conn.execute(
                 "SELECT * FROM computer_leases WHERE state = ?",
                 (ComputerState.RUNNING.value,)).fetchall()
-            for row in rows:
-                lease = self._row_to_lease(row)
-                if now - lease.last_activity_at >= float(idle_seconds):
-                    self._conn.execute(
-                        "UPDATE computer_leases SET state = ?,"
-                        " lease_expires_at = ?, updated_at = ?"
-                        " WHERE computer_id = ?",
-                        (ComputerState.SUSPENDED.value, now, now,
-                         lease.computer_id))
-                    swept.append(lease.computer_id)
+        leases = [self._row_to_lease(r) for r in rows]
+        verdict = _sidecar_call(self._engine(), "computer.idleSweep", {
+            "computers": [
+                {"computerId": lease.computer_id,
+                 "state": lease.state.value,
+                 "lastActivityAtMs": lease.last_activity_at * 1000.0}
+                for lease in leases],
+            "idleMs": float(idle_seconds) * 1000.0,
+            "nowMs": now * 1000.0,
+        })
+        swept = [str(cid) for cid in verdict.get("computerIds") or []]
+        with self._lock, self._conn:
+            for cid in swept:
+                self._conn.execute(
+                    "UPDATE computer_leases SET state = ?,"
+                    " lease_expires_at = ?, updated_at = ?"
+                    " WHERE computer_id = ? AND state = ?",
+                    (ComputerState.SUSPENDED.value, now, now, cid,
+                     ComputerState.RUNNING.value))
         return swept
 
     def wake(self, computer_id: str, *, space_id: str, bot_id: str,
              ttl_seconds: float = EXECUTION_LEASE_SECONDS) -> ComputerLease:
         """Suspended/stopped/error -> booting -> running with a fresh
-        lease.  Quarantined/replaced machines cannot wake."""
+        lease.  The wake path is decided by the sidecar engine;
+        quarantined/replaced machines cannot wake."""
         lease = self._checked(computer_id, space_id, bot_id)
-        if lease.state in (ComputerState.QUARANTINED,
-                           ComputerState.REPLACED):
-            raise LeaseError("cannot_wake",
-                             f"{lease.state.value} computer must be replaced")
         if lease.backend_kind in LOCAL_DESKTOP_BACKEND_KINDS:
             self.require_space_desktop(space_id)
-        if lease.state is not ComputerState.RUNNING:
-            self.transition(computer_id, ComputerState.BOOTING,
-                            space_id=space_id, bot_id=bot_id)
-            self.transition(computer_id, ComputerState.RUNNING,
+        params = self._engine_params(lease, space_id=space_id,
+                                     bot_id=bot_id)
+        params.update({"from": lease.state.value})
+        verdict = _sidecar_call(self._engine(), "computer.wake", params)
+        if not verdict.get("allowed"):
+            raise LeaseError(
+                str(verdict.get("reason") or "cannot_wake"),
+                f"{lease.state.value} computer must be replaced")
+        for step in verdict.get("path") or []:
+            self.transition(computer_id, ComputerState(step),
                             space_id=space_id, bot_id=bot_id)
         now = self._clock()
         with self._lock, self._conn:
@@ -528,6 +580,17 @@ class ComputerLeaseRegistry:
         """Replacement: old machine is marked replaced (terminal),
         a fresh computer is leased to the same Bot in the same Space."""
         old = self._checked(old_computer_id, space_id, bot_id)
+        params = self._engine_params(old, space_id=space_id,
+                                     bot_id=bot_id)
+        params.update({"from": old.state.value,
+                       "to": ComputerState.REPLACED.value})
+        verdict = _sidecar_call(self._engine(), "computer.transition",
+                                params)
+        if not verdict.get("allowed"):
+            raise LeaseError(
+                "illegal_transition",
+                f"{old.state.value} -> replaced is not allowed "
+                "(mid-transition machine; let it settle first)")
         now = self._clock()
         with self._lock, self._conn:
             self._conn.execute(
@@ -594,7 +657,7 @@ __all__ = [
     "ACTIONABLE_STATES", "BOOT_CLAIM_STALE_SECONDS",
     "ComputerLease", "ComputerLeaseRegistry", "ComputerState",
     "DEFAULT_IDLE_SECONDS", "EXECUTION_LEASE_SECONDS",
-    "LOCAL_DESKTOP_BACKEND_KINDS", "LeaseError", "TRANSITIONS",
+    "LOCAL_DESKTOP_BACKEND_KINDS", "LeaseError",
     "damage_recovery", "get_default_registry", "is_abandoned_claim",
     "reset_default_registry",
 ]

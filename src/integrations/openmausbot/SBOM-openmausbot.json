@@ -100,6 +100,40 @@
         "ui2-workbench/index.html"
       ],
       "wiring_status": "wired: /v1/events/stream SSE + frontend eventStream consumer (default on)"
+    },
+    {
+      "component_name": "computer-sidecar-openmausbot",
+      "dependencies_introduced": [],
+      "feature_flag": "none (approval face always on in sidecar; safety floor bound enabled there; Python approval remains outer gate)",
+      "jarvis_path": "src/computer/sidecar_client.py",
+      "jarvis_paths": [
+        "src/computer/sidecar_client.py",
+        "src/computer/sidecar/src/openmausbot/computer-asks.ts",
+        "src/computer/sidecar/src/openmausbot/computer-ask.ts",
+        "src/computer/sidecar/src/openmausbot/permission-command.ts",
+        "src/computer/sidecar/src/openmausbot/safety-floor.ts",
+        "src/computer/sidecar/src/openmausbot/safety-floor-gate.ts"
+      ],
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/openmausbot/LICENSE.txt (verbatim upstream LICENSE)",
+      "modifications": "True TS port in the Node sidecar approval face: safety-floor and phone-protocol computer-ask verbatim; permission-command verbatim except import path; safety-floor-gate logic verbatim with decision log injected (no second ledger); ComputerAsks class body verbatim with store/notify/card deps injected and the zod presence schema hand-validated at the same bounds (zero third-party dependencies). enterprise/ and license-* not read, not ported.",
+      "notice_file": "src/integrations/openmausbot/NOTICE.txt (verbatim upstream NOTICE)",
+      "port_type": "source port (TS, runs in Node sidecar)",
+      "upstream_paths": [
+        "server/computer-asks.ts",
+        "packages/phone-protocol/src/computer-ask.ts",
+        "server/drivers/permission-command.ts",
+        "server/safety-floor.ts",
+        "server/safety-floor-gate.ts",
+        "server/lent-computers.ts",
+        "server/waiting-on-person.ts"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/computer/sidecar_client.py",
+        "src/computer/lease.py"
+      ],
+      "wiring_status": "wired: sidecar JSON-RPC approval.* / asks.* methods; answersAlone/safety-floor and always-ask/Space re-validation guard every transition request (dual engine)"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

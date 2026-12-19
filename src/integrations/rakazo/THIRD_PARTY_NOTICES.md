@@ -133,5 +133,22 @@ section 4(d) so it travels with any future redistribution.
   re-implemented in Python (no upstream code copied); modified files
   are marked in the module docstring (Apache-2.0 section 4(b)).
   Jarvis Space isolation + per-Space desktop default-off layered on
-  top; SQLite registry; no Node sidecar, no cloud/cua enablement.
+  top; SQLite registry; no cloud/cua enablement. (Superseded in
+  part by the dual-engine sidecar below: transition decisions
+  moved to the TS engine, Python copy deleted.)
+  LICENSE.txt / NOTICE.txt unchanged verbatim copies.
+
+## Backend-five batch 3 shard E: dual-engine Node sidecar (2026-12-19)
+- src/computer/sidecar/src/rakazo/{computer-lifecycle,computer-recovery,
+  computer-execution-lease,computer-idle,computer-wake,
+  computer-replacement,computer-state,screen-lease,types}.ts: source
+  port of packages/adapters/src/computers/{computer-lifecycle,
+  computer-recovery,computer-execution-lease,computer-idle,
+  computer-wake,computer-replacement}.ts,
+  packages/core/src/computers/computer-state.ts and
+  packages/core/src/node/screen-lease.ts @ 1cf4ae3, running in a
+  zero-dependency Node >=24 sidecar (Apache-2.0; modified files marked
+  in their headers, section 4(b)). Decision cores verbatim;
+  Prisma/provider orchestration injected or persisted by the Python
+  ComputerLeaseRegistry (single state truth, sidecar stateless).
   LICENSE.txt / NOTICE.txt unchanged verbatim copies.
