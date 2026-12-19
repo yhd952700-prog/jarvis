@@ -30,22 +30,36 @@ copied verbatim and no upstream code executed):
 
 Jarvis adaptations (modification record):
   * Upstream scopes company/agent/project become Jarvis scopes
-    global/agent/department, keyed by immutable IDs only (agent_id /
-    department_id); display names are never relationship keys. The
-    global scope uses the fixed scope_id "global".
-  * Read-only metering first: evaluation only produces a summary and,
-    when a threshold is crossed, an incident *suggestion* record. It
-    never pauses an agent, blocks a run, or writes anywhere. Turning
-    hard_stop into real interception requires integration review and
-    Hughes acceptance; until then hard_stop is a reported status plus
-    an approval recommendation, not an enforcement action.
+    space/agent/department, keyed by immutable IDs only; display
+    names are never relationship keys. Every policy/evaluation/
+    incident also carries space_id (upstream companyId): a space
+    policy's scope_id must equal its space_id, and agent/department
+    policies carry the owning Space so alerts/approvals can never
+    leak across Spaces. Empty space_id means explicitly unbound.
+  * Core-fusion B (2026-12-19): this engine is the single soft-budget
+    evaluator for Jarvis (workbench advanced_config.budget_status is
+    an adapter over evaluate_budget; the former a2a read-only view
+    was deleted). Hughes boundary: no hard budget cap, over-limit is
+    a soft reminder plus a real approval todo, never a pause/block.
+    Jarvis wiring therefore always constructs hard_stop_enabled=False;
+    the hard_stop status remains only as upstream shape fidelity for
+    explicitly constructed policies in tests.
+  * Unpriced usage is surfaced as a soft warning (never silently ok,
+    never counted as 0, never blocked in Jarvis soft mode).
+  * BudgetMetric.TOKENS is a Jarvis adaptation for the existing
+    monthly_token_limit soft reminder (upstream: billed_cents /
+    attempted_runs only).
   * No database, no second runtime, no new dependencies: pure
-    standard-library dataclasses and functions. Persistence, if ever
-    enabled, belongs to the existing Jarvis cost/budget stores.
-  * Feature flag JARVIS_PAPERCLIP_BUDGET_ENABLED, default OFF.
-    Evaluating while the flag is off raises PaperclipBudgetDisabled
-    unless the caller passes enabled=True explicitly (tests / approved
-    wiring). Policy validation itself is pure and always available.
+    standard-library dataclasses and functions. Persistence belongs
+    to the existing Jarvis stores (a2a state dedup + workflow
+    approvals).
+  * JARVIS_PAPERCLIP_BUDGET_ENABLED defaults ON; explicit
+    0/false/off/no is the rollback switch and disables only the
+    true action (approval creation in config_consumption). The pure
+    evaluation engine itself always runs -- it is the single
+    evaluator, so disabling it would resurrect a duplicate engine.
+    Passing enabled=False explicitly still raises
+    PaperclipBudgetDisabled for callers that want the old gate.
 """
 
 from __future__ import annotations
@@ -61,7 +75,7 @@ ENABLED_ENV = "JARVIS_PAPERCLIP_BUDGET_ENABLED"
 
 # Upstream validator bound: amount int, nonnegative, max 2_147_483_647.
 MAX_AMOUNT = 2_147_483_647
-GLOBAL_SCOPE_ID = "global"
+
 
 
 class PaperclipBudgetDisabled(RuntimeError):
@@ -69,11 +83,18 @@ class PaperclipBudgetDisabled(RuntimeError):
 
 
 def budget_enabled() -> bool:
-    return os.environ.get(ENABLED_ENV, "").strip().lower() in {"1", "true", "yes", "on"}
+    """True-action switch (approval creation); default ON.
+
+    Explicit 0/false/off/no disables it (rollback to soft-notice
+    only). Pure evaluation is not gated by this switch.
+    """
+    return os.environ.get(ENABLED_ENV, "").strip().lower() not in {
+        "0", "false", "off", "no",
+    }
 
 
 class BudgetScopeType(str, Enum):
-    GLOBAL = "global"
+    SPACE = "space"
     AGENT = "agent"
     DEPARTMENT = "department"
 
@@ -81,6 +102,7 @@ class BudgetScopeType(str, Enum):
 class BudgetMetric(str, Enum):
     BILLED_CENTS = "billed_cents"
     ATTEMPTED_RUNS = "attempted_runs"
+    TOKENS = "tokens"  # Jarvis adaptation: monthly_token_limit soft reminder
 
 
 class BudgetWindowKind(str, Enum):
@@ -137,7 +159,8 @@ class BudgetPolicy:
 
     scope_type: BudgetScopeType
     amount: int
-    scope_id: str = GLOBAL_SCOPE_ID
+    scope_id: str = ""
+    space_id: str = ""
     metric: BudgetMetric = BudgetMetric.BILLED_CENTS
     window_kind: BudgetWindowKind = BudgetWindowKind.CALENDAR_MONTH_UTC
     warn_percent: int = 80
@@ -166,14 +189,20 @@ class BudgetPolicy:
             if reservation < 0:
                 raise ValueError("reservation_cents must be nonnegative")
         scope_id = (self.scope_id or "").strip()
-        if self.scope_type is BudgetScopeType.GLOBAL:
-            scope_id = GLOBAL_SCOPE_ID
-        elif not scope_id or scope_id == GLOBAL_SCOPE_ID:
+        space_id = (self.space_id or "").strip()
+        if not scope_id or scope_id == "global":
+            # "global" was the pre-fusion scope that dropped the
+            # Space dimension; never accept it as an id again.
             raise ValueError(
                 f"scope_id (immutable {self.scope_type.value} id) is required "
                 f"for scope_type={self.scope_type.value}"
             )
+        if self.scope_type is BudgetScopeType.SPACE:
+            if space_id and space_id != scope_id:
+                raise ValueError("space policy scope_id must equal space_id")
+            space_id = scope_id
         object.__setattr__(self, "scope_id", scope_id)
+        object.__setattr__(self, "space_id", space_id)
         if not self.policy_id:
             object.__setattr__(self, "policy_id", uuid.uuid4().hex)
 
@@ -217,6 +246,7 @@ class BudgetIncident:
     amount_observed: int
     window_start: Optional[datetime] = None
     window_end: Optional[datetime] = None
+    space_id: str = ""
     status: BudgetIncidentStatus = BudgetIncidentStatus.OPEN
     incident_id: str = ""
 
@@ -249,6 +279,7 @@ class BudgetEvaluation:
     window_start: Optional[datetime]
     window_end: Optional[datetime]
     incident: Optional[BudgetIncident] = None
+    space_id: str = ""
 
     @property
     def recommended_action(self) -> str:
@@ -257,10 +288,14 @@ class BudgetEvaluation:
             return "none_inactive"
         if self.status is BudgetStatus.HARD_STOP:
             return "request_approval_to_pause_or_raise_budget"
-        if self.unpriced_usage_blocked:
-            return "request_approval_unpriced_usage"
         if self.status is BudgetStatus.WARNING:
-            return "notify" if self.amount else "request_approval_to_raise_budget"
+            over_limit = self.observed_amount >= self.amount and (
+                self.amount > 0 or self.observed_amount > 0)
+            if over_limit:
+                return "request_approval_soft_limit"
+            if self.unpriced_event_count > 0:
+                return "request_approval_unpriced_usage"
+            return "notify"
         return "none"
 
 
@@ -272,12 +307,16 @@ def evaluate_budget(
     now: Optional[datetime] = None,
     enabled: Optional[bool] = None,
 ) -> BudgetEvaluation:
-    """Evaluate observed usage against a policy. Read-only, no side effects."""
-    if enabled is None:
-        enabled = budget_enabled()
-    if not enabled:
+    """Evaluate observed usage against a policy. Read-only, no side effects.
+
+    The engine always runs by default (single evaluator); only an
+    explicit enabled=False raises, preserving the old gate for
+    callers that ask for it. budget_enabled() gates the true action
+    (approval creation), not evaluation.
+    """
+    if enabled is False:
         raise PaperclipBudgetDisabled(
-            f"{ENABLED_ENV} is off; pass enabled=True only for tests or approved wiring"
+            f"{ENABLED_ENV} gate explicitly closed by caller (enabled=False)"
         )
     observed = _require_int("observed_amount", observed_amount)
     if observed < 0:
@@ -311,7 +350,10 @@ def evaluate_budget(
         ):
             status = BudgetStatus.WARNING
             threshold = BudgetThresholdType.SOFT
-        elif unpriced_blocked:
+        elif unpriced > 0:
+            # Jarvis soft mode: unpriced usage is surfaced, never
+            # silently ok and never blocked (unpriced_usage_blocked
+            # still reports the upstream BLOCK policy verdict).
             status = BudgetStatus.WARNING
             threshold = BudgetThresholdType.SOFT
 
@@ -326,6 +368,7 @@ def evaluate_budget(
             threshold_type=threshold,
             amount_limit=policy.amount,
             amount_observed=observed,
+            space_id=policy.space_id,
             window_start=start,
             window_end=end,
         )
@@ -337,6 +380,7 @@ def evaluate_budget(
         metric=policy.metric,
         window_kind=policy.window_kind,
         amount=policy.amount,
+        space_id=policy.space_id,
         observed_amount=observed,
         remaining_amount=remaining,
         utilization_percent=utilization,

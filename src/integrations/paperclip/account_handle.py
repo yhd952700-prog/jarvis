@@ -27,15 +27,16 @@ upstream source, and no upstream code was executed):
     leading "-" (which would read as a command-line option).
 
 Jarvis adaptations (modification record):
-  * Feature flag JARVIS_PAPERCLIP_ACCOUNT_HANDLE_ENABLED, default OFF.
-    Calling while the flag is off raises PaperclipAccountHandleDisabled
-    unless the caller passes enabled=True explicitly (tests / approved
-    wiring). Wired (feature/f-wire) into Model Hub account handling
+  * JARVIS_PAPERCLIP_ACCOUNT_HANDLE_ENABLED defaults ON
+    (core-fusion B, 2026-12-19); explicit 0/false/off/no is the
+    rollback switch. Wired into Model Hub account handling
     (src/model_hub/service.py: advisory account_handle in the public
-    view + handle-safety guard before credential_ref construction),
-    still flag-gated default OFF: flag off behaviour is byte-identical,
-    rollback = unset the env var. Never renames/rejects existing
-    accounts.
+    view + handle-safety guard before credential_ref construction).
+    Flag off behaviour is byte-identical to pre-wire. Never
+    renames/rejects existing accounts: a legacy unsafe id yields
+    handle None in the view and is left untouched. The pure
+    validator itself always runs; only an explicit enabled=False
+    raises PaperclipAccountHandleDisabled.
   * Non-string inputs return None, mirroring the upstream typeof check.
   * No new dependencies (standard library only), no I/O, no DB schema,
     routes, UI, adapters/plugins, or Cloud paths taken.
@@ -60,8 +61,9 @@ class PaperclipAccountHandleDisabled(RuntimeError):
 
 
 def account_handle_enabled() -> bool:
-    return (os.environ.get(ENABLED_ENV) or "").strip().lower() in {
-        "1", "true", "yes", "on",
+    """Default ON; explicit 0/false/off/no is the rollback switch."""
+    return (os.environ.get(ENABLED_ENV) or "").strip().lower() not in {
+        "0", "false", "off", "no",
     }
 
 
@@ -73,12 +75,9 @@ def to_account_handle(
     The value is returned unchanged when accepted; it is never trimmed
     or otherwise normalised (see module docstring for the aliasing risk).
     """
-    if enabled is None:
-        enabled = account_handle_enabled()
-    if not enabled:
+    if enabled is False:
         raise PaperclipAccountHandleDisabled(
-            f"{ENABLED_ENV} is off (default); Paperclip account handles "
-            "are not enabled"
+            f"{ENABLED_ENV} gate explicitly closed by caller (enabled=False)"
         )
     if not isinstance(raw_account_id, str) or not raw_account_id:
         return None

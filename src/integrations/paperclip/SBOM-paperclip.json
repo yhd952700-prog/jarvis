@@ -2,11 +2,11 @@
   "modules": [
     {
       "dependencies_introduced": [],
-      "feature_flag": "JARVIS_PAPERCLIP_BUDGET_ENABLED (default off)",
+      "feature_flag": "JARVIS_PAPERCLIP_BUDGET_ENABLED (default on; explicit 0/false/off/no disables approval creation only)",
       "jarvis_path": "src/integrations/paperclip/budget_policy.py",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
-      "modifications": "Behaviour re-implemented in Python (no verbatim copy, no upstream code executed); scopes company/agent/project adapted to Jarvis global/agent/department keyed by immutable IDs; read-only metering only, hard_stop reported with an approval recommendation and never enforced; no DB schema, routes, UI, adapters, or Cloud paths taken.",
+      "modifications": "Behaviour re-implemented in Python (no verbatim copy, no upstream code executed); scopes company/agent/project adapted to Jarvis space/agent/department keyed by immutable IDs, every policy/evaluation/incident carries space_id (upstream companyId); core-fusion B single soft-budget evaluator: advanced_config.budget_status adapter + config_consumption true soft alert and approval todo, hard_stop_enabled always False in Jarvis wiring (Hughes: no hard budget cap, soft reminder only, never blocks/pauses); unpriced usage surfaced as soft warning; BudgetMetric.TOKENS Jarvis adaptation; former a2a read-only view deleted; no DB schema, routes, UI, adapters, or Cloud paths taken.",
       "notice_file": null,
       "port_type": "behaviour port (re-implemented for Jarvis; no upstream code copied verbatim)",
       "upstream_paths": [
@@ -16,17 +16,18 @@
       ],
       "vendored_or_third_party": [],
       "wired_into": [
-        "src/gateway/a2a.py"
+        "src/workbench/advanced_config.py",
+        "src/gateway/config_consumption.py"
       ],
-      "wiring_status": "wired: bot cap status read-only soft view (flag default off, never hard-stops)"
+      "wiring_status": "wired default on: single soft-budget evaluation engine, true alert + approval trigger (never hard-stops)"
     },
     {
       "dependencies_introduced": [],
-      "feature_flag": "JARVIS_PAPERCLIP_ACCOUNT_HANDLE_ENABLED (default off)",
+      "feature_flag": "JARVIS_PAPERCLIP_ACCOUNT_HANDLE_ENABLED (default on; explicit 0/false/off/no rolls back)",
       "jarvis_path": "src/integrations/paperclip/account_handle.py",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
-      "modifications": "TypeScript-to-Python code-level rewrite (not verbatim, no upstream code executed); flag-gated default off, wired (feature/f-wire) into Model Hub account handling (advisory handle + insert guard); secret-validator module not ported, only its semantic constraint carried.",
+      "modifications": "TypeScript-to-Python code-level rewrite (not verbatim, no upstream code executed); default on, wired into Model Hub account handling (advisory handle + insert guard, fail-open); legacy unsafe ids yield handle None and are never renamed/rejected; secret-validator module not ported, only its semantic constraint carried.",
       "notice_file": null,
       "port_type": "rewrite (TypeScript->Python code-level; no TS text copied verbatim)",
       "upstream_paths": [
@@ -39,7 +40,7 @@
       "wired_into": [
         "src/model_hub/service.py"
       ],
-      "wiring_status": "wired: Model Hub account handling, advisory handle + insert guard (flag default off, fail-open)"
+      "wiring_status": "wired default on: Model Hub account handling, advisory handle + insert guard (fail-open)"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",
