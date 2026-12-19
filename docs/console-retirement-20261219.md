@@ -318,3 +318,47 @@ observation_started_at 在位，归零证据待观察期）、注册/反射部�
 未齐（四处同步 + Dockerfile/部署配置/CI tripwire 已锁）、回滚
 已备。证据不齐，本批不删树。未动固定名/staging/releases/latest，
 未正式发布，enterprise/ee 未碰。
+
+## 第十一批片C 核查（基线 6d9b1e97，分支 fe11/console-20261219）
+
+防撞实测：治理 `governance/merge-20261219c` 487cd1d7（相对基线
+ahead 44 / behind 103）及其余治理在途分支、global8 四分支
+（merge 628dedb2 / audit / candidates / frontend）、fe11 他两片
+（buttons / trash-purge，均仍在基线）逐文件 diff 核实：均不触
+本批三文件（`src/gateway/startup.py`、本登记、
+`tests/test_console_retirement_repoint.py`）；治理 diff 触
+`src/gateway/main.py`、console 主题/签章、stage_payload、
+selfmod 等步1/3/5 面，不双改。主树 YHD-fwire-merge
+（integration 6d9b1e97）脏态 2273 处、`console/` 69 文件删除
+仍为未暂存脏态（另 console-src tokens.css 一处已暂存修改），
+步1 未落定，不重复、不代提交；治理 diff 改 console/theme 与
+签章，步1 落定合并时该面须语义处置（同第九/十批）。
+
+实测计数（`git grep 6d9b1e97`，排除 console/console-src 两树）：
+console/ 跟踪 69、console-src/ 跟踪 106、树外引用文件 190
+（第十批同口径 190，不增）、tests 引用 47、src 引用 24、
+.github 引用 2、scripts 27、packaging 8、docs 35、
+`JARVIS_CONSOLE_DIST|JARVIS_DEFAULT_ENTRY` 引用 33 文件。
+
+| 步 | 状态 | 本批证据 / 交接 |
+|---|---|---|
+| 1 console/ 删除落定 | **未落定** | 主树 69 删除未提交、HEAD 仍跟踪 69；落定合并后根回落自动只剩 ui2 |
+| 2 观察归零 | 观察中，核销面接通 | 新盲区：`legacy_console_observation` 此前只有测试与文档在读、无任何生产读者，双归零删除门在实机无从核销（health/startup 只露 default_entry）。本批在回环-only 的 `GET /v1/startup` 加法字段暴露同一唯一读法（不新增端点、不进公开 health 面、计数不另造真相）；删除门仍 = 双归零（旧包在位 + 观察窗足够长）或 Hughes 裁定 |
+| 3 打包同步 | 门槛未齐，未执行 | stage_payload/NSI/PS1/diagnostics 四处必备清单 + Dockerfile 双面 + 部署配置 tripwire（第十批）均在位；四处原子批 + 镜像/安装冒烟仍交治理串行 |
+| 4 升级契约 | 门槛未齐，未执行 | console_contract 签章改 ui2 指纹或退役须治理裁定 + 老包升级兼容实测，未裁定不删 |
+| 5 自改/自升门禁 | 引用面复核，未执行 | 治理 diff 触 src/gateway/selfmod.py，不双改；selfmod/selfupgrade 6 文件仍指 console-src，版本真相源迁移与前端自改面去留须治理裁定 |
+| 6 CI/测试 | 前置未齐，未执行 | workflow 引 console-src 恰 ci.yml + first-run-e2e.yml 两件（回潮守卫在位，后者仍构建旧树 promote，改验 ui2 跑绿为前置）；tests 引用 47，逐个删/改指随删除批 |
+| 7 资产 | 已执行（第五批） | 吉祥物原图已迁 src/desktop/assets，window_icon 去 console 依赖守卫在位 |
+| 8 删树 | 未执行 | 前置 1/3/4/5/6 未齐，十查证据不齐不硬删。清零守卫面不变，本批 sparse 补齐 ui2-clean/ui2-workbench/sidecar 后全量复跑通过 |
+
+十查状态：动态路由观察中（双计数 + configured_entry +
+legacy_bundle_present + console_dist_configured +
+observation_started_at 在位，且经 /v1/startup 回环面可核销，
+归零证据待观察期）、注册/反射部分、配置 env 33 文件待删除批
+同批移除（部署显式指旧包面 tripwire 锁定 1 处）、插件/事件
+部分（插件面清零守卫）、CSS 主题清零守卫、构建未齐
+（Dockerfile 已带 ui2，旧 Node 阶段待删除批）、外部兼容未齐、
+Worker 部分（根 SW 注销策略删除批定）、测试/打包未齐（四处
+同步 + Dockerfile/部署配置/CI tripwire 已锁）、回滚已备。
+证据不齐，本批不删树。未动固定名/staging/releases/latest，
+未正式发布，enterprise/ee 未碰。

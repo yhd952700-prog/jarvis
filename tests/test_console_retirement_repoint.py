@@ -374,3 +374,35 @@ def test_step6_ci_console_reference_surface_does_not_grow() -> None:
         if "console-src" in path.read_text(encoding="utf-8", errors="ignore")
     }
     assert referencing == {"ci.yml", "first-run-e2e.yml"}
+
+
+def test_observation_is_readable_on_loopback_startup_status(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """第十一批片C 步2 盲区：观察计数此前无生产读者。
+
+    legacy_console_observation 只有测试与文档在读，实机双归零
+    删除门无从核销。回环-only 的 /v1/startup 加法字段暴露同一
+    唯一读法（不新增端点、不进公开 health 面）；命中旧前缀后
+    读数必须与进程内读法逐字一致。
+    """
+    from src.gateway.startup import router as startup_router
+
+    monkeypatch.delenv("JARVIS_DEFAULT_ENTRY", raising=False)
+    monkeypatch.delenv("JARVIS_STARTUP_STATUS", raising=False)
+    console_dir = tmp_path / "console"
+    _write_index(console_dir, "index.html")
+    ui2_dir = tmp_path / "ui2-workbench"
+    _write_index(ui2_dir, "index.html")
+    app = FastAPI()
+    app.include_router(startup_router)
+    mount_console(app, dist=console_dir, ui2_dir=ui2_dir)
+    with TestClient(app) as client:
+        assert client.get("/console/").status_code == 200
+        body = client.get("/v1/startup").json()
+    exposed = body["legacy_console_observation"]
+    assert exposed == legacy_console_observation(app)
+    assert exposed["prefix_hits"] == 1
+    assert exposed["root_fallback_hits"] == 0
+    assert exposed["legacy_bundle_present"] is True
+    assert isinstance(exposed["observation_started_at"], float)

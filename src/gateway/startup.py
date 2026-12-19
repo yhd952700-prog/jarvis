@@ -137,6 +137,7 @@ def get_startup_status(request: Request) -> JSONResponse:
         raise HTTPException(status_code=404, detail="Not Found")
 
     from ..observability import boot_report
+    from .console_static import legacy_console_observation
 
     snapshot = startup_profile.snapshot()
     state = snapshot["state"]
@@ -159,6 +160,13 @@ def get_startup_status(request: Request) -> JSONResponse:
             "state": state,
             "version": APP_VERSION,
             "default_entry": getattr(request.app.state, "default_entry", None),
+            # console 退役步2 观察核销面（docs/console-retirement-20261219.md）：
+            # 计数此前只有进程内读法、无任何生产读者，双归零删除门在实机
+            # 无从核销。本接口仅回环可读，是唯一暴露面；读数走
+            # legacy_console_observation 唯一读法，不另造第二真相。
+            "legacy_console_observation": legacy_console_observation(
+                request.app
+            ),
             "core_ready": snapshot["state"] == "ready",
             "elapsed_ms": snapshot["elapsed_ms"],
             "started_at_unix": snapshot["started_at_unix"],
