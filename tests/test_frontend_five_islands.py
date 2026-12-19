@@ -992,11 +992,73 @@ def test_fe10_buttons_gaps_wired():
     store_py = (ROOT / "src/ai/conversation_store.py").read_text(
         encoding="utf-8")
     assert "def delete_last_turn" in store_py
-    # No fake steer / dark / English / reset buttons.
-    assert "steer" not in HTML.split("/*__JARVIS_ISLANDS_START__*/")[0]
+    # fe11/buttons superseded steer/reset registration with real
+    # queue steering + close/restart composition (see
+    # test_fe11_buttons_steer_reset_wired); dark / English stay
+    # unwired, not faked.
     author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     assert "深色模式" not in author
+    assert author.count("innerHTML") == 0
+    assert author.count("data-act") == 0
+    assert author.count("addEventListener") == 1
+    assert author.count("!important") == 0
+
+
+def test_fe11_buttons_steer_reset_wired():
+    """Eleventh batch B: steer / dark / English / computer reset.
+
+    Wired for real: queued-message steering (composer queue panel:
+    promote-to-head, steer = promote + stop current turn so the
+    existing host drain sends it next, remove one, clear all — same
+    host queue authority, single adapter chatStream channel; not
+    provider mid-turn injection) and computer reset (computer island
+    two-step confirm; host composes existing contracts in order:
+    terminal close -> browser close -> desktop session close ->
+    reopen fresh desktop session in the same Space, whitelist +
+    Space desktop gate unchanged; adapter desktopOpen now passes
+    space_id, without which the fail-closed Space gate always
+    refused). Still unwired, not faked: dark theme (visual form
+    change, needs Hughes approval + full token set) and English
+    (full i18n); settings island keeps both honestly disabled."""
+    composer = (ROOT / "frontend/src/workbench/composer-island.tsx").read_text(
+        encoding="utf-8")
+    assert "jc-queue-panel" in composer
+    assert "onQueuePromote" in composer and "onQueueSteer" in composer
+    assert "onQueueRemove" in composer
+    assert "先发" in composer and "改向发送" in composer
+    computer = (ROOT / "frontend/src/workbench/computer-island.tsx").read_text(
+        encoding="utf-8")
+    assert "重置电脑" in computer and "确认重置" in computer
+    assert 'bridge.onAction("reset")' in computer
+    assert "canReset" in computer
+    # Host queue steering on the single queue authority.
+    assert "jcQueueItems" in HTML and "jcPromoteQueued" in HTML
+    assert "jcSteerQueued" in HTML and "jcRemoveQueued" in HTML
+    assert "q.unshift(q.splice(i,1)[0])" in HTML
+    # Reset composition through the single adapter channel, in order.
+    assert 'kind==="reset"' in HTML
+    assert "A.terminalClose(id,c.termSid)" in HTML
+    assert "A.browserClose(id)" in HTML
+    assert 'A.desktopAct(sid,"close")' in HTML
+    assert "A.desktopOpen(id,e.spaceId" in HTML
+    assert "space_id:String(spaceId" in HTML
+    assert "重置在" in HTML  # partial-failure step is named honestly
+    # Backend contracts the composition relies on exist.
+    dc_py = (ROOT / "src/gateway/desktop_control.py").read_text(
+        encoding="utf-8")
+    assert '"/sessions/{session_id}/close"' in dc_py
+    assert '"/bots/{bot_key}/browser/close"' in dc_py
+    assert '"/bots/{bot_key}/terminal/sessions/{session_id}/close"' in dc_py
+    # Dark / English: no fake switch, settings stays honestly disabled.
+    settings = (ROOT / "frontend/src/workbench/settings-island.tsx").read_text(
+        encoding="utf-8")
+    assert "深色外观未接通" in settings
+    assert "English · 未接通" in settings
+    author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
+        HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
+    assert "prefers-color-scheme" not in author
+    assert "data-theme" not in author
     assert author.count("innerHTML") == 0
     assert author.count("data-act") == 0
     assert author.count("addEventListener") == 1
