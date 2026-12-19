@@ -25,6 +25,7 @@ from src.avatar_state_adapters import (
 )
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+from _ui2_adapter import adapter_text as _adapter_text
 
 
 @pytest.fixture(autouse=True)
@@ -189,8 +190,7 @@ def test_missing_material_supplied_unblocks(tmp_path, monkeypatch):
 def test_ui2_frontend_13states_wiring():
     html = (ROOT / "ui2-workbench" / "index.html").read_text(
         encoding="utf-8")
-    adapter = (ROOT / "ui2-workbench" / "adapter.js").read_text(
-        encoding="utf-8")
+    adapter = _adapter_text()  # index 内嵌段（F-02）
     # 13 状态齐全 + waiting/blocked 动画类区分（左栏 av-anim / 舞台 mascot-anim）
     for state in ("idle", "listening", "thinking", "planning", "working",
                   "tool_running", "awaiting_approval", "waiting_for_input",

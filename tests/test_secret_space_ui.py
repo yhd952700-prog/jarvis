@@ -19,7 +19,9 @@ import subprocess
 import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-ADAPTER = (ROOT / "ui2-workbench" / "adapter.js").read_text(encoding="utf-8")
+from _ui2_adapter import write_adapter as _write_adapter
+from _ui2_adapter import adapter_text as _adapter_text
+ADAPTER = _adapter_text()  # index 内嵌段（F-02 旧 fork 已删）
 INDEX = (ROOT / "ui2-workbench" / "index.html").read_text(encoding="utf-8")
 
 def _page_code(index):
@@ -182,7 +184,7 @@ out.calls = calls.filter(c => !c[1].includes("local-session"));
 console.log(JSON.stringify(out));
 """.replace("CANARY", CANARY), encoding="utf-8")
     r = subprocess.run(
-        ["node", str(harness), str(ROOT / "ui2-workbench" / "adapter.js")],
+        ["node", str(harness), str(_write_adapter(tmp_path))],
         capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stderr
     out = json.loads(r.stdout.strip().splitlines()[-1])

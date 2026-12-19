@@ -19,6 +19,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
+from _ui2_adapter import write_adapter as _write_adapter
 
 
 # ── webhook 验签异常输入 ─────────────────────────────────────────────
@@ -171,7 +172,7 @@ def _node(script: str) -> str:
     return proc.stdout
 
 
-def test_api_param_loopback_only():
+def test_api_param_loopback_only(tmp_path):
     script = r"""
 const fs=require('fs'),vm=require('vm');
 const src=fs.readFileSync(process.argv[1],'utf8');
@@ -205,7 +206,7 @@ for(const [input,want] of Object.entries(cases)){
 process.exit(bad?1:0);
 """
     proc = subprocess.run(
-        ["node", "-e", script, str(ROOT / "ui2-workbench" / "adapter.js")],
+        ["node", "-e", script, str(_write_adapter(tmp_path))],
         capture_output=True, text=True, timeout=60)
     assert proc.returncode == 0, proc.stdout + proc.stderr
 

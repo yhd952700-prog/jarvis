@@ -4,11 +4,10 @@
  * 同一后端 + /v1/cross-device/version 版本探针，不靠本地缓存副本。
  * 外壳用 stale-while-revalidate：先回缓存秒开，后台拉新版下次生效，
  * 避免旧外壳长期钉住（index.html 本身服务端 no-cache）。 */
-var CACHE = "jarvis-ui2-shell-v2";
+var CACHE = "jarvis-ui2-shell-v3";
 var SHELL = [
   "/ui2/",
   "/ui2/index.html",
-  "/ui2/adapter.js",
   "/ui2/manifest.webmanifest",
   "/ui2/icons/icon-192.png",
   "/ui2/icons/icon-512.png"

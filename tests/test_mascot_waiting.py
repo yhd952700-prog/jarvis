@@ -26,6 +26,7 @@ from src.avatar_state_adapters import (
 )
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+from _ui2_adapter import adapter_text as _adapter_text
 EMP = "bot-waiting"
 
 
@@ -237,8 +238,7 @@ def test_local_reminder_clarification_producer(monkeypatch):
 def test_frontend_waiting_section_same_source_desktop_mobile():
     index = (ROOT / "ui2-workbench" / "index.html").read_text(
         encoding="utf-8")
-    adapter = (ROOT / "ui2-workbench" / "adapter.js").read_text(
-        encoding="utf-8")
+    adapter = _adapter_text()  # index 内嵌段（F-02）
     # 等待区进 consoleHTML（桌面 compPanel + 手机 phComp 同源 paint）。
     assert "function waitingHTML(e,desk)" in index
     assert "waitingHTML(e,desk)+blockedHTML(e,c,desk)" in index

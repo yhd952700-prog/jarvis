@@ -17,7 +17,9 @@ import pathlib
 import subprocess
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-ADAPTER = (ROOT / "ui2-workbench" / "adapter.js").read_text(encoding="utf-8")
+from _ui2_adapter import write_adapter as _write_adapter
+from _ui2_adapter import adapter_text as _adapter_text
+ADAPTER = _adapter_text()  # index 内嵌段（F-02 旧 fork 已删）
 INDEX = (ROOT / "ui2-workbench" / "index.html").read_text(encoding="utf-8")
 
 def _page_code(index):
@@ -143,7 +145,7 @@ console.log(JSON.stringify({ calls, out }));
         encoding="utf-8",
     )
     proc = subprocess.run(
-        ["node", str(harness), str(ROOT / "ui2-workbench" / "adapter.js")],
+        ["node", str(harness), str(_write_adapter(tmp_path))],
         capture_output=True, text=True, timeout=60,
     )
     assert proc.returncode == 0, proc.stderr

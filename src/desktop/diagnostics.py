@@ -195,7 +195,6 @@ _INSTALL_REQUIRED_ENTRIES = (
     ("scripts/jarvis_desktop.py", "file"),
     ("console/index.html", "file"),
     ("ui2-workbench/index.html", "file"),
-    ("ui2-workbench/adapter.js", "file"),
     ("START-HERE.txt", "file"),
 )
 
@@ -798,7 +797,7 @@ def _collect_integrity(base: Path) -> dict[str, Any]:
         if not any(item.startswith(f"{parent}/") for parent in missing if parent != item)
     ]
     # 安装版额外做"存在性 + 哈希"：按随包 install-manifest.json 逐项比对
-    # 12 项必备文件的 SHA256（清单缺失 / 损坏 / 覆盖不全即显性失败，不静默
+    # 11 项必备文件的 SHA256（清单缺失 / 损坏 / 覆盖不全即显性失败，不静默
     # 跳过）。源码模式没有随包清单，hash_check 为 None，不参与判定。
     hash_check = None
     if mode == "installed":

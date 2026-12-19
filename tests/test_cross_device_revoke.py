@@ -19,6 +19,7 @@ from src.company_space import _reset_company_space_store
 
 PASSWORD = "cross-device-revoke-test-password"
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+from _ui2_adapter import adapter_text as _adapter_text, write_adapter as _write_adapter
 
 
 @pytest.fixture
@@ -286,8 +287,7 @@ def test_revoked_cannot_sync_reuse_claim_repair_new_code(desktop, mobile, env):
 
 
 def test_revoke_ui_contract():
-    adapter = (ROOT / "ui2-workbench" / "adapter.js").read_text(
-        encoding="utf-8")
+    adapter = _adapter_text()  # index 内嵌段（F-02）
     index = (ROOT / "ui2-workbench" / "index.html").read_text(
         encoding="utf-8")
     assert "function revokePairedDevice(" in adapter
@@ -364,7 +364,7 @@ console.log(JSON.stringify({ calls, ok, denied, empty,
         encoding="utf-8",
     )
     out = subprocess.run(
-        ["node", str(harness), str(ROOT / "ui2-workbench" / "adapter.js")],
+        ["node", str(harness), str(_write_adapter(tmp_path))],
         capture_output=True, text=True, timeout=60,
     )
     assert out.returncode == 0, out.stderr

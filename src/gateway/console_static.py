@@ -375,8 +375,7 @@ class _Ui2StaticFiles(StaticFiles):
             # 入口外壳与根入口同口径 no-store：升级后绝不回放旧资产清单
             # （cache_control_for 对 index.html 亦为 no-store）。
             response.headers["Cache-Control"] = "no-store"
-        elif name in ("sw.js", "manifest.webmanifest",
-                      "adapter.js", "rig-engine.js"):
+        elif name in ("sw.js", "manifest.webmanifest", "rig-engine.js"):
             response.headers["Cache-Control"] = "no-cache, must-revalidate"
         if name == "sw.js":
             response.headers["Service-Worker-Allowed"] = "/ui2/"
@@ -530,10 +529,10 @@ def mount_console(
     def _serve_ui2_shell(request: Request):
         """根入口的 ui2 外壳：注入 ``<base href="/">`` 后返回。
 
-        ui2 外壳用相对引用（``adapter.js``、``rig/rig-engine.js``、
+        ui2 外壳用相对引用（``rig/rig-engine.js``、
         ``rig/assets/...``），在 ``/ui2/`` 下靠挂载前缀解析；搬到根
         入口后，单段未知路径（如 ``/approvals``）相对解析仍落根，
-        但深层未知路径（``/a/b``）会解析到 ``/a/adapter.js`` 而断。
+        但深层未知路径（``/a/b``）会解析到 ``/a/rig/...`` 而断。
         服务端注入 base 把相对引用钉回根，不改 ``index.html`` 本体
         （``/ui2`` 别名与单文件版不受影响）。外壳一律 ``no-store``：
         升级后必须拿到新外壳，旧外壳会引用旧资产清单。

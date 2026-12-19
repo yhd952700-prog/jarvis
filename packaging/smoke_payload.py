@@ -316,18 +316,21 @@ def smoke(payload: Path) -> Tuple[Dict[str, Any], int]:
         # 根入口定版为 ui2 工作台：只验 200/< 会让旧 console 静默冒充
         # 2.0 产品面（安装版体验落差形态），须认 ui2 外壳标记。
         status, body = _http(base + "/", timeout=10)
-        # 2.0.2 入口=清理版基线：认 JarvisClean 地基标记，旧 index
-        # （仅 adapter.js 外链）冒充即 FAIL。
-        console_ok = status == 200 and b"JarvisClean" in body and b"adapter.js" in body
+        # 2.0.2 入口=清理版基线：认 JarvisClean 地基标记 + adapter
+        # 内嵌段标记（F-02 外置 adapter 已删），旧 index 冒充即 FAIL。
+        console_ok = (status == 200 and b"JarvisClean" in body
+                      and b"window.JarvisAdapter" in body
+                      and "adapter.js 内嵌".encode() in body)
         report["steps"]["console_index"] = "PASS" if console_ok else f"FAIL(http {status})"
 
         # ui2 工作台是 2.0 产品面：文件在位不等于路由挂载，须真请求 /ui2/
         # 及外壳/Living 素材，缺任一即装完白屏或吉祥物缺失，核心门拦截。
         status, body = _http(base + "/ui2/", timeout=10)
-        ui2_ok = status == 200 and b"JarvisClean" in body and b"adapter.js" in body
+        ui2_ok = (status == 200 and b"JarvisClean" in body
+                  and b"window.JarvisAdapter" in body
+                  and "adapter.js 内嵌".encode() in body)
         report["steps"]["ui2_index"] = "PASS" if ui2_ok else f"FAIL(http {status})"
         for step, path in (
-            ("ui2_adapter", "/ui2/adapter.js"),
             ("ui2_sw", "/ui2/sw.js"),
             ("ui2_rig_engine", "/ui2/rig/rig-engine.js"),
             ("ui2_rig_asset", "/ui2/rig/assets/rig-00/base.png"),
@@ -437,7 +440,7 @@ def smoke(payload: Path) -> Tuple[Dict[str, Any], int]:
         time.sleep(1.0)
 
         core = [report["steps"].get(k) for k in
-                ("health", "console_index", "ui2_index", "ui2_adapter",
+                ("health", "console_index", "ui2_index",
                  "ui2_sw", "ui2_rig_engine", "ui2_rig_asset",
                  "ui2_rig_asset_14",
                  "local_proof_pipe", "local_proof_dacl",

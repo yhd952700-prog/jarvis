@@ -11,6 +11,7 @@ from pathlib import Path
 from src.workbench.store import MASCOT_AVATAR_IDS, WorkbenchStore, default_avatar_id
 
 ROOT = Path(__file__).resolve().parents[1]
+from _ui2_adapter import adapter_text as _adapter_text
 CHIEF_CFG = {"identity": {"collaboration_role": "chief", "is_chief": True}}
 
 
@@ -62,7 +63,7 @@ def test_clearing_avatar_falls_back_to_default(tmp_path):
 
 
 def test_frontend_never_letter_placeholder():
-    adapter = (ROOT / "ui2-workbench/adapter.js").read_text(encoding="utf-8")
+    adapter = _adapter_text()  # index 内嵌段（F-02）
     assert "jarvis-family-(0[0-9]|1[0-4])" in adapter  # 00 本体不被滤掉
     assert "defaultAvatarId(bot)" in adapter
     index = (ROOT / "ui2-workbench/index.html").read_text(encoding="utf-8")

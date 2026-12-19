@@ -11,8 +11,10 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+from _ui2_adapter import write_adapter as _write_adapter
 INDEX = (ROOT / "ui2-workbench" / "index.html").read_text(encoding="utf-8")
-ADAPTER = (ROOT / "ui2-workbench" / "adapter.js").read_text(encoding="utf-8")
+from _ui2_adapter import adapter_text as _adapter_text
+ADAPTER = _adapter_text()  # index 内嵌段（F-02 旧 fork 已删）
 
 
 def test_no_modebar_or_proto_badge_residue():
@@ -56,7 +58,7 @@ def test_single_file_excluded_from_installer_payload():
         assert 'extra_ignore=("build-single-file.py", "single-file.html")' in stage
 
 
-def test_adapter_live_matrix():
+def test_adapter_live_matrix(tmp_path):
     node = shutil.which("node")
     if not node:
         return
@@ -84,7 +86,7 @@ console.log(JSON.stringify({
 }));
 """
     out = subprocess.run(
-        [node, "-e", harness, str(ROOT / "ui2-workbench" / "adapter.js")],
+        [node, "-e", harness, str(_write_adapter(tmp_path))],
         capture_output=True, text=True, timeout=60)
     assert out.returncode == 0, out.stderr
     d = json.loads(out.stdout.strip().splitlines()[-1])

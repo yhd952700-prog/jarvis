@@ -667,7 +667,7 @@ def _make_bundle(root: Path, marker: str) -> Path:
 def entry_bundles(tmp_path):
     """ui2 + 旧 console 两套最小产物，文件互不重名以便分辨来源。"""
     ui2 = _make_bundle(tmp_path / "ui2", "UI2-SHELL")
-    (ui2 / "adapter.js").write_text("// ui2 adapter", encoding="utf-8")
+    (ui2 / "shell-asset.js").write_text("// ui2 shell asset", encoding="utf-8")
     (ui2 / "manifest.webmanifest").write_text(
         '{"name": "ui2"}', encoding="utf-8"
     )
@@ -716,9 +716,9 @@ class TestUi2DefaultEntry:
     ):
         ui2, console = entry_bundles
         _app, client = _entry_client(monkeypatch, ui2, console)
-        adapter = client.get("/adapter.js")
-        assert adapter.status_code == 200
-        assert "ui2 adapter" in adapter.text
+        asset = client.get("/shell-asset.js")
+        assert asset.status_code == 200
+        assert "ui2 shell asset" in asset.text
         manifest = client.get("/manifest.webmanifest")
         assert manifest.status_code == 200
         assert manifest.headers["content-type"].startswith(
@@ -785,7 +785,7 @@ class TestUi2DefaultEntry:
         unknown = client.get("/approvals")
         assert "CONSOLE-SHELL" in unknown.text
         # 回滚即旧行为：ui2 资产不进根回落。
-        assert client.get("/adapter.js").status_code == 404
+        assert client.get("/shell-asset.js").status_code == 404
         # /console/* 在回滚模式同样可用。
         assert "CONSOLE-SHELL" in client.get("/console/").text
 

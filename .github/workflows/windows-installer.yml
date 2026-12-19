@@ -71,7 +71,6 @@ jobs:
           Get-Content dist\installer\SHA256SUMS.txt
           # ui2 随包必备文件核查（与 build 脚本 requiredEntries 同口径）
           foreach ($p in @("dist\payload\app\ui2-workbench\index.html",
-                           "dist\payload\app\ui2-workbench\adapter.js",
                            "dist\payload\app\ui2-workbench\sw.js",
                            "dist\payload\app\ui2-workbench\rig\rig-engine.js",
                            "dist\payload\app\ui2-workbench\rig\assets\rig-00\base.png",
