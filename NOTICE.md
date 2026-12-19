@@ -64,6 +64,20 @@ unchanged. Licensed under the MIT License:
 MIT License
 
 Copyright (c) 2025 Nous Research
+## OpenClaw (MIT)
+
+Portions of the ui2 workbench gateway-connection resilience code
+(retry/backoff supervisor, reconnect jitter band, inbound-silence
+watchdog, non-recoverable-error reconnect pause, connect
+single-flight shape) are adapted from OpenClaw
+(commit 66c4daa: packages/retry/src/index.ts,
+packages/gateway-client/src/protocol-client.ts,
+packages/gateway-client/src/reconnect-policy.ts,
+ui/src/api/gateway.ts, ui/src/api/gateway-heartbeat-policy.ts).
+
+MIT License
+
+Copyright (c) 2026 OpenClaw Foundation
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
