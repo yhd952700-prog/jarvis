@@ -917,3 +917,56 @@ shots-frontend-five8-20261219/verify_fe8_residual.py。
 未动固定名/staging/releases/latest，未正式发布，
 enterprise/ee 未碰。剩余作者面 innerHTML0/data-act0/listener1
 （on 本体）/!important8，console 步1/3-6/8 治理串行。
+## 第八批片B !important 逐条实验（fe8/important-20261219，基线 c3e8675e）
+
+作者源 !important 8 条逐条 CSSOM 去优先级实验（桌面1440/手机390 ×
+普通/reduced-motion 四态，表面空态/创建弹窗/聊天/组织/连接应用/
+设置/工作，computed-style+rect diff，animation/transition 简写整组
+去优先级；脚本 shots-frontend-five8-20261219/important_experiment.py
++ probe_animation.py）。删 2 条、留 6 条：
+
+- avgrid 手机 4 列（删）：竞争源是冗余的 body.mobile .avgrid 7 列
+  规则（基线 .avgrid 本就 7 列，且 body.mobile 仅 ≤640px 触发、
+  恒被 ≤700px media 覆盖；注释「改5列」与代码 7 列不符为陈旧注释）。
+  整删冗余规则+陈旧注释后，media 4 列规则同特异度后置胜出，
+  !important 随删。五档宽度实测列数与基线逐档一致
+  （1440/701→7，700/650/390→4）。
+- ls-actor reduced-motion transform（删）：真实状态下 island
+  useCollabLayout 在 reduced 时本就不写内联 lean，CSS 规则只兜
+  「会话中途 OS 切换 reduced」一态。改 JS 单权威：matchMedia
+  change 监听，切换 reduced 时暂存并清除内联 transform、切回
+  原样恢复（verify_ls_toggle.py 实拍断言全过），CSS 规则整删。
+- select padding-right 34px（留）：去优先级 9/9 select diff
+  （34→12/8px，宽度 76→54px），竞争源 .modal/.mh/.work-form
+  select 与 .set-sel 的 padding 简写特异度更高；单条基线规则
+  保证所有 select 预留 chevron 位，逐上下文改简写会复制魔法值。
+- reduced-motion 全局 animation/transition/scroll-behavior（留）：
+  transition 去优先级 152 元素复活（0→0.12/0.24s）、scroll 4 元素
+  smooth 复活（roster/stream/ph-stream/ph-list）；animation 常规
+  表面 0 diff 系无动画元素在场，探针注入可达动画类后 bob/pop/
+  ls-work 三动画复活。无障碍覆盖须压过全部组件声明，
+  !important 为正确工具；cascade layer 须整表入层才等效，
+  86KB 样式表整表入层的治理成本高于收益，未采用、无新补丁层。
+- body.mobile button min-height/min-width 44px（留）：去优先级
+  min-height 10 元素 diff（liveRetry 32、set-btn 40、空态 CTA
+  52→44 现行外观）、min-width 5 元素 diff（space-sel/node/
+  modal-foot btn-p 的 min-width:0、空态 CTA 240→44）。手机触控
+  地板须压过 ID/组件尺寸，逐竞争源加 not-mobile 作用域需改
+  11 条规则且未来组件仍可破地板，保留单条保证。
+
+| 指标 | 基线 c3e8675e | 本片 | 说明 |
+|---|---|---|---|
+| 作者源字节 | 854,433 | 854,288 | -145；全文 1,205,926→1,206,133（bundle 含 lsLean 逻辑） |
+| innerHTML / data-act / listener（作者源） | 1 / 12 / 7 | 1 / 12 / 7 | 未增 |
+| !important（作者源） | 8 | 6 | 删 avgrid/ls-actor，留 6 理由如上 |
+| 双入口 md5 | 4f5c0004 | b84e427c | ui2-clean 与 ui2-workbench 相等 |
+
+验证：canonical npm run build:islands + typecheck 干净、sync 双入口
+md5 相等、契约直跑 test_frontend_five_islands 25/25（含新增
+test_fe8_important_cleanup）；实验复跑剩余 6 条 diff 与基线一致、
+avgrid/ls-actor 已无条目；Playwright 基线同流程像素 diff
+桌面/手机 × 普通/reduced × 空态/创建/设置/组织/连接应用
+20 张全 0.000% 零 pageerror（visual_diff.py，toast 时序噪声
+已用等待排除并目检确认）；ls-actor 实时切换断言全过。
+未动固定名/staging/releases/latest，未正式发布，
+enterprise/ee 未碰。剩余 !important 6 条均为实测承重保留。
