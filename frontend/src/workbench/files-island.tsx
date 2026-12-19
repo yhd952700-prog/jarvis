@@ -17,9 +17,11 @@
 // secondary entry inside this results zone (no new top-level nav):
 // entries come from listTrash (GET /v1/files/trash, account/Space
 // visibility decided server-side) and restore goes through
-// restoreTrash (POST /v1/files/trash/{backup_id}/restore). The
-// backend has no permanent-delete/empty-trash endpoint, so none is
-// offered. No files / not connected is an honest empty state;
+// restoreTrash (POST /v1/files/trash/{backup_id}/restore).
+// Permanent delete goes through purgeTrash / purgeAllTrash
+// (POST /v1/files/trash/{backup_id}/purge and .../purge-all,
+// both requiring explicit confirm server-side); the island arms
+// a second confirmation before emitting either intent. No files / not connected is an honest empty state;
 // nothing is fabricated. The island renders a structured snapshot
 // and emits intents. No HTML-string channel, no component-local
 // style.
@@ -70,6 +72,8 @@ export interface TrashSnapshot {
   error: string;
   entries: TrashEntry[];
   restoringId: string;
+  purgingId: string;
+  emptying: boolean;
 }
 
 export interface FilesSnapshot {
@@ -138,6 +142,8 @@ export interface FilesBridge {
   onTrashToggle(): void;
   onTrashRefresh(): void;
   onTrashRestore(entry: TrashEntry): void;
+  onTrashPurge(entry: TrashEntry): void;
+  onTrashEmpty(): void;
 }
 
 const KIND_LABEL: Record<ArtifactKind, string> = {
@@ -219,7 +225,8 @@ function TrashView({
   trash: TrashSnapshot;
   bridge: FilesBridge;
 }) {
-  const [confirmId, setConfirmId] = React.useState("");
+  const [confirm, setConfirm] = React.useState("");
+  const busy = !!trash.restoringId || !!trash.purgingId || trash.emptying;
   const count =
     trash.loaded && trash.entries.length > 0
       ? "（" + trash.entries.length + "）"
@@ -243,6 +250,38 @@ function TrashView({
             {trash.loading ? "读取中…" : "刷新回收站"}
           </button>
         )}
+        {trash.open && live && trash.entries.length > 0 &&
+          (confirm === "empty" ? (
+            <>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setConfirm("");
+                  bridge.onTrashEmpty();
+                }}
+              >
+                {trash.emptying
+                  ? "清空中…"
+                  : "确认清空（" + trash.entries.length + " 条，不可恢复）"}
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setConfirm("")}
+              >
+                取消
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setConfirm("empty")}
+            >
+              {trash.emptying ? "清空中…" : "清空回收站"}
+            </button>
+          ))}
       </div>
       {trash.open &&
         (!live ? (
@@ -254,7 +293,7 @@ function TrashView({
         ) : trash.error ? (
           <>
             <div className="bc-err" role="alert">
-              回收站读取失败：{trash.error}
+              {trash.error}
             </div>
             <div className="bc-acts">
               <button type="button" onClick={() => bridge.onTrashRefresh()}>
@@ -273,7 +312,9 @@ function TrashView({
                 entry.path.split("/").filter(Boolean).pop() || entry.path;
               const when = trashTimeLabel(entry.deletedAt);
               const restoring = trash.restoringId === entry.backupId;
-              const confirming = confirmId === entry.backupId;
+              const purging = trash.purgingId === entry.backupId;
+              const confirmingRestore = confirm === "restore:" + entry.backupId;
+              const confirmingPurge = confirm === "purge:" + entry.backupId;
               return (
                 <div className="bc-item" key={entry.backupId}>
                   <b>{name}</b>
@@ -284,13 +325,13 @@ function TrashView({
                     {when ? " · " + when : ""}
                   </small>
                   <div className="bc-acts">
-                    {confirming ? (
+                    {confirmingRestore ? (
                       <>
                         <button
                           type="button"
-                          disabled={restoring}
+                          disabled={busy}
                           onClick={() => {
-                            setConfirmId("");
+                            setConfirm("");
                             bridge.onTrashRestore(entry);
                           }}
                         >
@@ -298,27 +339,56 @@ function TrashView({
                         </button>
                         <button
                           type="button"
-                          disabled={restoring}
-                          onClick={() => setConfirmId("")}
+                          disabled={busy}
+                          onClick={() => setConfirm("")}
+                        >
+                          取消
+                        </button>
+                      </>
+                    ) : confirmingPurge ? (
+                      <>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => {
+                            setConfirm("");
+                            bridge.onTrashPurge(entry);
+                          }}
+                        >
+                          {purging ? "彻底删除中…" : "确认彻底删除（不可恢复）"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => setConfirm("")}
                         >
                           取消
                         </button>
                       </>
                     ) : (
-                      <button
-                        type="button"
-                        disabled={!!trash.restoringId}
-                        onClick={() => setConfirmId(entry.backupId)}
-                      >
-                        {restoring ? "恢复中…" : "恢复"}
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => setConfirm("restore:" + entry.backupId)}
+                        >
+                          {restoring ? "恢复中…" : "恢复"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => setConfirm("purge:" + entry.backupId)}
+                        >
+                          {purging ? "彻底删除中…" : "彻底删除"}
+                        </button>
+                      </>
                     )}
                   </div>
                 </div>
               );
             })}
             <div className="bc-note">
-              恢复会把文件移回原位置；原位置已有同名文件时后端会拒绝，先改名或移走它再恢复。后端暂无彻底删除接口，回收站条目只能恢复。
+              恢复会把文件移回原位置；原位置已有同名文件时后端会拒绝，先改名或移走它再恢复。彻底删除不可恢复，删前会再确认一次；清空只删你有权删的条目，只读共享条目会跳过并如实报数。
             </div>
           </>
         ))}

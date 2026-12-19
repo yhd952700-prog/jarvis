@@ -1177,3 +1177,54 @@ test_fe10_chat_compact_undo 6/6（压缩条数语义/撤回/摘要污染/
 （含新增 test_fe10_buttons_gaps_wired，fe9 旧断言按本批真接
 更新）；双端实拍见 shots-frontend-five10-20261219/。未动
 固定名/staging/releases/latest，未正式发布，enterprise/ee 未碰。
+
+## 第十一批片A：回收站彻底删除真接（fe11/trash-purge-20261219）
+
+基线 integration 6d9b1e97。第十批登记的「回收站彻底删除接口缺」
+本批补齐，不新增一级入口（仍在成果区 files-island 回收站二级
+折叠内），菜单/三区/吉祥物家族形态未动。
+
+- 后端（src/gateway/files.py）：新增
+  POST /v1/files/trash/{backup_id}/purge（单条）与
+  POST /v1/files/trash/purge-all（清空），均须显式
+  {"confirm": true}，未确认 400 trash_purge_confirm_required
+  且什么都不删（二次确认语义服务端强制，不只靠前端）。
+  授权与恢复同门：_trash_visible 不过（他人/跨 Space 猜 id）
+  中性 404 与不存在同形；Space 共享区 viewer 403 明示只读；
+  旧公共区只根可删。清空只删调用者可见且可删集合，不可见
+  条目不删不计数，可见不可删（viewer 共享区）报 skipped，
+  单条失败报 failed 名单不冒充全清。物理删除限回收站根直接
+  子项，备份目录为符号链接时只摘链接不跟随删目标。真删写
+  审计 log_event（files.trash.purge / files.trash.purge_all，
+  含 backup_id/path/space/area/account 或计数）。
+- 前端：files-island 条目加「彻底删除」、回收站头加「清空
+  回收站」，均先二次确认（确认彻底删除（不可恢复）/确认清空
+  （N 条，不可恢复））才发 intent；adapter 单通道新增
+  purgeTrash/purgeAllTrash（body confirm:true），宿主成功移除
+  条目+toast 报数（含跳过/失败），失败按操作标注真因上屏
+  （彻底删除失败：/清空回收站失败：，读取/恢复失败同口径
+  分开标注）；删旧「后端暂无彻底删除接口」明示文案。零新 CSS，
+  复用 bc-*。
+
+| 指标 | 基线 6d9b1e97 | 本片 | 说明 |
+|---|---|---|---|
+| 作者源字节 | 872,476 | 874,581 | adapter 双通道+宿主 purge/empty 接线 |
+| innerHTML / data-act（作者源） | 0 / 0 | 0 / 0 | 未增 |
+| addEventListener（作者源） | 1 | 1 | on 本体 |
+| !important（作者源） | 0 | 0 | 未增 |
+| 双入口 md5 | 57b0d327 | ca3828dd | ui2-clean 与 ui2-workbench 相等 |
+
+验证：canonical build:islands 52 modules bundle 333,868B 注入
+（node_modules 借主树）+ typecheck 干净 + sync 双入口 md5
+相等；后端新测 test_files_trash_purge 10/10（确认门/他人与
+跨 Space 与私有区他人中性 404/viewer 403/公共区门/清空集合
+与 skipped/符号链接不跟随/审计 log_event），契约+隔离并跑
+53/53（test_frontend_five_islands 31 含新增
+test_fe11_trash_purge_wired、fe10 旧断言按真接更新；
+test_files_space_isolation 12）。test_files_surface 全量
+240s 超时未跑完（超时前 7 过、无 trash 用例，本批为加法路由），
+未冒充通过。双端 1440/390 各 7 张 30/30 零 pageerror
+（shots-frontend-five11-20261219/verify_fe11_trash_purge.py，
+原型真路径+island harness，不冒充真后端）。未动固定名/
+staging/releases/latest，未正式发布，enterprise/ee 未碰，
+主树脏态未碰。待串行合并。

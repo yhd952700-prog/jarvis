@@ -1449,7 +1449,9 @@ def rename_file(
 # 1. ``DELETE /v1/files`` 只建一条审批待办（``files.delete``），文件原地不动；
 # 2. 批复后 ``POST /v1/files/deletions/{approval_id}/execute`` 才动手，
 #    动手也是"移动"进回收站（``file_trash/<backup_id>/``），不是 unlink；
-# 3. ``POST /v1/files/trash/{backup_id}/restore`` 把备份原样移回去。
+# 3. ``POST /v1/files/trash/{backup_id}/restore`` 把备份原样移回去；
+# 4. ``POST /v1/files/trash/{backup_id}/purge`` / ``.../purge-all``
+#    彻底删除（不可逆，须显式 confirm，与恢复同授权门 + 审计）。
 #
 # 拒绝/未批复时执行一律 409；重复执行同一条审批只返回第一次的备份
 # （不删两次）。回收站条目按账号过滤：普通用户只见自己的，根账号见子树。
@@ -1760,3 +1762,183 @@ def restore_deleted_file(
         "files: restored %s from trash %s by %s", logical_path, backup_id, context.principal
     )
     return {"restored": True, "path": logical_path, "backup_id": backup_id}
+
+
+# ─── 回收站彻底删除（不可逆，二次确认）──────────────────────
+#
+# ``POST /v1/files/trash/{backup_id}/purge`` 删单条，
+# ``POST /v1/files/trash/purge-all`` 清空调用者可删的全部条目。
+# 两者都必须显式 ``{"confirm": true}``（前端先二次确认再发），
+# 没确认一律 400 且什么都不删。授权与恢复同门：先过
+# ``_trash_visible``（他人/跨 Space 猜 id 一律中性 404，与不存在
+# 不可区分），Space 共享区 viewer 只读 403，旧公共区只根可删。
+# 清空只删调用者自己可删的集合：不可见条目不计数、不泄漏，
+# 可见但不可删（viewer 共享区）如实报 skipped。每次真删写审计。
+
+
+class TrashPurgeRequest(BaseModel):
+    confirm: bool = Field(
+        False, description="必须显式传 true 才彻底删除（不可逆）")
+
+
+def _audit_trash_purge(context: AccountContext, action: str,
+                       details: Dict[str, Any]) -> None:
+    """彻底删除审计；写失败只记日志，不把已完成的删除变成 500
+    （与 channels/org 审计同口径）。"""
+    try:
+        from src.kernels.audit import AuditEventType, AuditScope, log_event
+
+        log_event(
+            AuditEventType.STATE_CHANGE,
+            context.principal or "system",
+            AuditScope.L1,
+            "allow",
+            {"action": action, **details},
+        )
+    except Exception:  # noqa: BLE001 - 审计失败不能拖垮删除接口
+        logger.warning("files: trash purge audit failed: %s", action)
+
+
+def _trash_purge_gate(context: AccountContext,
+                      record: Dict[str, Any]) -> Optional[str]:
+    """可彻底删除返回 None；否则返回拒绝种类。
+
+    ``"neutral"`` = 中性 404（他人/跨 Space/公共区非根，与不存在
+    同形）；``"viewer"`` = 403（Space 共享区只读成员，条目本就
+    对其可见，明示只读不泄漏新信息）。"""
+    if not _trash_visible(context, record):
+        return "neutral"
+    space_id = str(record.get("space_id") or "")
+    if space_id:
+        role = file_space.context_space_role(context, space_id)
+        if role is None:
+            return "neutral"
+        if str(record.get("area") or "") == "shared" and role == "viewer":
+            return "viewer"
+        return None
+    if str(record.get("area") or "") == "public" and not context.is_root:
+        return "neutral"
+    return None
+
+
+def _purge_trash_entry(backup_id: str) -> None:
+    """物理删除一条回收站备份目录。backup_id 先过正则，目录必须
+    是回收站根的直接子项；目录本身是符号链接时只摘链接、绝不
+    跟随删目标。失败抛 OSError 由调用方转诚实 500。"""
+    if not _valid_backup_id(backup_id):
+        raise OSError("invalid backup id")
+    root = os.path.realpath(_trash_root())
+    backup_dir = os.path.join(_trash_root(), backup_id)
+    if os.path.islink(backup_dir):
+        os.unlink(backup_dir)
+        return
+    if os.path.dirname(os.path.realpath(backup_dir)) != root:
+        raise OSError("backup dir escapes trash root")
+    shutil.rmtree(backup_dir)
+
+
+def _require_purge_confirm(payload: TrashPurgeRequest) -> None:
+    if not payload.confirm:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": "trash_purge_confirm_required",
+                "message": "彻底删除不可恢复，请先确认（confirm: true）。",
+            },
+        )
+
+
+@router.post("/trash/{backup_id}/purge")
+def purge_deleted_file(
+    backup_id: str,
+    payload: TrashPurgeRequest,
+    context: AccountContext = Depends(require_account_principal),
+) -> Dict[str, Any]:
+    """彻底删除回收站里的一份备份（不可逆，须 confirm: true）。"""
+    record = _read_trash_record(backup_id)
+    if record is None:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "backup_not_found", "message": "回收站里没有这份备份。"},
+        )
+    gate = _trash_purge_gate(context, record)
+    if gate == "neutral":
+        raise _neutral_not_found()
+    if gate == "viewer":
+        raise HTTPException(
+            status_code=403, detail="只读成员不能彻底删除 Space 共享区的文件")
+    _require_purge_confirm(payload)
+    logical_path = str(record.get("path") or "")
+    try:
+        _purge_trash_entry(backup_id)
+    except OSError as exc:
+        logger.warning("files: trash purge failed %s: %s", backup_id, exc,
+                       exc_info=True)
+        raise HTTPException(
+            status_code=500,
+            detail={
+                "code": "fs_unavailable",
+                "message": "彻底删除失败：备份可能已被移动，或当前账号没有权限。",
+            },
+        )
+    _audit_trash_purge(context, "files.trash.purge", {
+        "backup_id": backup_id,
+        "path": logical_path,
+        "space_id": str(record.get("space_id") or ""),
+        "area": str(record.get("area") or ""),
+        "account": str(record.get("account") or ""),
+    })
+    logger.info(
+        "files: purged %s from trash %s by %s",
+        logical_path, backup_id, context.principal)
+    return {"purged": True, "path": logical_path, "backup_id": backup_id}
+
+
+@router.post("/trash/purge-all")
+def purge_all_deleted_files(
+    payload: TrashPurgeRequest,
+    context: AccountContext = Depends(require_account_principal),
+) -> Dict[str, Any]:
+    """清空回收站中调用者可删的全部条目（不可逆，须 confirm: true）。
+
+    只动自己可见且可删的集合；他人/跨 Space 条目不删、不计数。
+    可见但不可删（viewer 共享区）计入 skipped 如实返回。"""
+    _require_purge_confirm(payload)
+    root = _trash_root()
+    purged: List[str] = []
+    skipped = 0
+    failed: List[str] = []
+    if os.path.isdir(root):
+        for name in sorted(os.listdir(root)):
+            record = _read_trash_record(name)
+            if record is None:
+                continue
+            gate = _trash_purge_gate(context, record)
+            if gate == "neutral":
+                continue
+            if gate == "viewer":
+                skipped += 1
+                continue
+            try:
+                _purge_trash_entry(name)
+            except OSError as exc:
+                logger.warning("files: trash purge-all failed %s: %s",
+                               name, exc, exc_info=True)
+                failed.append(name)
+                continue
+            purged.append(name)
+    _audit_trash_purge(context, "files.trash.purge_all", {
+        "purged_count": len(purged),
+        "purged_backup_ids": purged,
+        "skipped_count": skipped,
+        "failed_count": len(failed),
+    })
+    logger.info(
+        "files: purged %d trash entries by %s (skipped %d, failed %d)",
+        len(purged), context.principal, skipped, len(failed))
+    return {
+        "purged": len(purged),
+        "backup_ids": purged,
+        "skipped": skipped,
+        "failed": failed,
+    }
