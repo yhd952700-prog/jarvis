@@ -21,13 +21,6 @@ from enum import Enum
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "src"))
 
-from ai.pipelines.etl import (
-    ETLConfig,
-    ETLPipelineStatus,
-    ETLStrategy,
-)
-
-
 # ======================================================================
 # 管道阶段类型
 # ======================================================================

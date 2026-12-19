@@ -99,6 +99,10 @@ def test_detection_risk_levels():
     assert assess_command("sudo ls /root").risk == "sensitive"
     assert assess_command("cat ~/.ssh/id_rsa").risk in (
         "dangerous", "sensitive")
+    # remote_vcs 接线：gh api -f 是隐式 POST 远程写，粗正则曾判 safe。
+    assert assess_command(
+        "gh api repos/o/r/issues -f title=hi").risk == "sensitive"
+    assert assess_command("gh api repos/o/r -X GET").risk == "safe"
 
 
 def test_sensitive_always_asks_all_tiers():

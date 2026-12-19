@@ -1788,10 +1788,20 @@ def _clean_space_id(space_id) -> Optional[str]:
 
 def _assert_chat_space(principal: str, session_id, space_id) -> None:
     """fullaudit-F3：带 Space 上下文的聊天/会话操作，目标会话员工
-    不在该 Space（或 Space 不属于调用者）一律中性 404。无 space_id
-    沿用旧口径（账号归属仍是第一道门）。"""
+    不在该 Space（或 Space 不属于调用者）一律中性 404。
+
+    第八批 Space 负测扩面：不带 space_id 时同样复核——工作台会话
+    的 Space 由服务端按员工 binding 推导（不靠客户端自报），员工
+    已绑 Space 而调用者非该 Space 成员一律中性 404，拒绝发生在
+    去重/模型/落盘之前。未绑员工/jarvis 本体/普通会话沿用旧口径
+    （账号归属仍是第一道门）；principal 为空是进程内派活面
+    （agent_goal/team runner 已由编排 Space 门把关），不重复拦。
+    """
     space_id = _clean_space_id(space_id)
-    if not space_id:
+    bot_id = _workbench_bot_id(session_id)
+    if not space_id and not bot_id:
+        return
+    if not space_id and not principal:
         return
     from ..company_space import get_company_space_store
     from ..kernels.identity import get_identity_manager
@@ -1809,9 +1819,17 @@ def _assert_chat_space(principal: str, session_id, space_id) -> None:
     if principal not in owners:
         owners = [principal, *owners]
     store = get_company_space_store()
+    if not space_id:
+        # 无自报：按员工 binding 推导其 Space 并验调用者 membership；
+        # 未绑（global_legacy/jarvis 本体）沿用旧口径放行。
+        binding = store.bot_binding(bot_id) if bot_id else None
+        if not binding:
+            return
+        if not store.get_space(binding.get("space_id"), owners):
+            raise _neutral_not_found()
+        return
     if not store.get_space(space_id, owners):
         raise _neutral_not_found()
-    bot_id = _workbench_bot_id(session_id)
     if bot_id:
         binding = store.bot_binding(bot_id)
         if not binding or binding.get("space_id") != space_id:
