@@ -101,6 +101,7 @@ jobs:
       - name: Contract parity + sidecar + staging hash gate tests
         run: |
           python -m pytest -q -p no:cacheprovider \
+            tests/test_dual_engine_account_email.py \
             tests/test_dual_engine_budget_policy.py \
             tests/test_dual_engine_computer_contract.py \
             tests/test_dual_engine_computer_idle.py \
@@ -109,6 +110,7 @@ jobs:
             tests/test_dual_engine_node_bundle.py \
             tests/test_dual_engine_pack_sbom.py \
             tests/test_dual_engine_plugins_space.py \
+            tests/test_dual_engine_recovery.py \
             tests/test_dual_engine_routines_schedule.py \
             tests/test_dual_engine_security.py \
             tests/test_dual_engine_sidecar.py \
