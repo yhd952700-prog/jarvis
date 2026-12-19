@@ -1398,6 +1398,137 @@ body.mobile .chip,body.mobile .suggest-chip{min-height:44px}
       .replace(/&/g, "&amp;").replace(/"/g, "&quot;");
   }
 
+
+  /* ===== Rakazo 前端移植（2026-12-19，Hughes 五家前端移植令）=====
+     来源：Rakazo commit 1cf4ae3349e602973d8212eb30edb941a26698b3，
+     Apache License 2.0（上游 LICENSE / NOTICE；归属见仓库 NOTICE.md）。
+     移植三件自包含逻辑，替换 JARVIS 手搓实现，保留 JARVIS 外观/吉祥物：
+     ① textDirection ← packages/chat-ui/src/text-direction.ts
+        （逻辑逐字，仅剥 TS 类型；气泡原无 dir，RTL 多数脚本被 LTR 排版）
+     ② copyText ← packages/ui-web/src/copy-text.ts 的 writeClipboard /
+        copyBySelection（剥 React useCopyText hook 与 Rakazo 桌面桥——
+        JARVIS 无此桥；原两处裸 navigator.clipboard 在 http/file://
+        无 Clipboard API 时静默失败甚至误报已复制）
+     ③ tableCsv ← packages/chat-ui/src/table-utils.ts 的 tableToCsv /
+        neutralizeFormula（原用量 CSV 手拼 join(",") 只转义 name 一列、
+        无公式注入中和；cell 增加 String(value ?? "") 适配数字/布尔列，
+        其余逐字。hast 提取/排序/列宽未移植：JARVIS 无 markdown 表格渲染）
+     React 组件（chat-ui markdown.web / ui-web shadcn / page-kit /
+     apps/mobile RN）不硬塞单文件，见移植报告「只学形态」清单。 */
+
+  /* ① text-direction.ts：Hebrew, Arabic and the other right-to-left
+     scripts, with their presentation forms. */
+  var RTL_LETTER =
+    /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF\u{10800}-\u{10FFF}\u{1E800}-\u{1EFFF}]/u;
+  var FIRST_LETTER = /\p{L}/u;
+  var LETTERS = /\p{L}/gu;
+  var textDirection = {
+    /* True when `text` contains at least one letter from a right-to-left script. */
+    containsRtl: function (text) { return RTL_LETTER.test(text); },
+    /* True when the first letter in `text` belongs to a right-to-left script. */
+    isRtl: function (text) {
+      var m = FIRST_LETTER.exec(text);
+      return RTL_LETTER.test(m ? m[0] : "");
+    },
+    /* Direction for mixed-script text whose paragraph direction should
+       follow its majority script. `dir="auto"` follows the first letter,
+       so an Arabic sentence opening with a Latin label, number or URL is
+       laid out LTR and its segments reorder. Majority RTL pins `rtl`;
+       anything else keeps `auto`. Only letters vote. */
+    majority: function (text) {
+      var letters = String(text == null ? "" : text).match(LETTERS) || [];
+      var rtl = letters.filter(function (letter) {
+        return RTL_LETTER.test(letter);
+      }).length;
+      if (rtl === 0) return "auto";
+      return rtl > letters.length - rtl ? "rtl" : "auto";
+    },
+    /* Reading direction of a table, from the first letter of its header
+       row (falling back to the first body row that contains a letter). */
+    table: function (headers, rows) {
+      var headerText = headers.join(" ");
+      if (FIRST_LETTER.test(headerText)) {
+        return textDirection.isRtl(headerText) ? "rtl" : "ltr";
+      }
+      for (var i = 0; i < rows.length; i++) {
+        var rowText = rows[i].join(" ");
+        if (FIRST_LETTER.test(rowText)) {
+          return textDirection.isRtl(rowText) ? "rtl" : "ltr";
+        }
+      }
+      return "ltr";
+    }
+  };
+
+  /* ② copy-text.ts：Copies by selecting the text in a hidden field,
+     which works in the click that asked for it where the Clipboard API
+     does not exist: a self-hosted server on plain http, for one. */
+  function copyBySelection(text) {
+    var active = document.activeElement instanceof HTMLElement
+      ? document.activeElement : null;
+    var field = document.createElement("textarea");
+    field.value = text;
+    field.readOnly = true;
+    field.setAttribute("aria-hidden", "true");
+    field.style.cssText =
+      "position:fixed;top:0;left:0;width:1px;height:1px;opacity:0";
+    /* Next to the focused control, so a dialog's focus trap lets the
+       selection happen. */
+    (active && active.parentElement ? active.parentElement : document.body)
+      .append(field);
+    field.select();
+    var copied = false;
+    try {
+      copied = document.execCommand("copy");
+    } catch (e) {
+      copied = false;
+    }
+    field.remove();
+    if (active) active.focus({ preventScroll: true });
+    return copied;
+  }
+  /* Clipboard API first; selection fallback when it is missing or the
+     document lost focus. `isCurrent` lets a superseded attempt drop its
+     fallback instead of overwriting the newer copy. Resolves boolean. */
+  function copyText(text, isCurrent) {
+    var current = typeof isCurrent === "function"
+      ? isCurrent : function () { return true; };
+    if (!(navigator.clipboard && navigator.clipboard.writeText)) {
+      return Promise.resolve(current() && copyBySelection(text));
+    }
+    var attempt;
+    try {
+      attempt = navigator.clipboard.writeText(text);
+    } catch (e) {
+      return Promise.resolve(current() && copyBySelection(text));
+    }
+    return attempt.then(function () { return true; }, function () {
+      return current() && copyBySelection(text);
+    });
+  }
+
+  /* ③ table-utils.ts：Leading = + - @ after any whitespace would be
+     evaluated as a formula by spreadsheet apps; prefix a quote so
+     exports stay inert. Plain numbers ("-12.5", "+4", "-3%") and a lone
+     "-" placeholder are not formulas, so they pass through. */
+  var FORMULA_PREFIX = /^\s*[=+\-@]/;
+  var PLAIN_NUMBER = /^[+-]?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)%?$/;
+  function neutralizeFormula(value) {
+    return FORMULA_PREFIX.test(value) && value.trim() !== "-" &&
+      !PLAIN_NUMBER.test(value.trim()) ? "'" + value : value;
+  }
+  function tableCsv(columns, rows) {
+    var cell = function (value) {
+      var safe = neutralizeFormula(String(value == null ? "" : value));
+      return /[",\r\n]/.test(safe)
+        ? '"' + safe.replace(/"/g, '""') + '"' : safe;
+    };
+    var line = function (cells) { return cells.map(cell).join(","); };
+    return [line(columns)].concat(rows.map(function (row) {
+      return line(columns.map(function (_, i) { return row[i]; }));
+    })).join("\n");
+  }
+
   var JC = {
     version: "clean-redo-m1-20261218",
     schemaVersion: SCHEMA,
@@ -1417,6 +1548,9 @@ body.mobile .chip,body.mobile .suggest-chip{min-height:44px}
     },
     onClick: onClick,
     arg: arg,
+    textDirection: textDirection,
+    copyText: copyText,
+    tableCsv: tableCsv,
     afterRender: afterRender,
     runRenderHooks: runRenderHooks,
     addEnhancer: addEnhancer,
@@ -4377,14 +4511,14 @@ function curName(){return emp(sel)?emp(sel).name:"AI 员工"}
 const KIND={task:["任务开始","kind-task"],tool:["工具运行","kind-tool"],progress:["进度更新","kind-progress"],approval:["审批请求","kind-approval"],error:["异常","kind-error"],result:["完成结果","kind-result"],file:["文件与交付成果","kind-file"]};
 function msgsHTML(e){const msgs=(state.chats[sel]||[]).filter(m=>m&&typeof m.text==="string"&&m.text!=="undefined");
  return msgs.map((m,i)=>{if(m.kind&&KIND[m.kind]){const[k,cls]=KIND[m.kind];
-   return `<div class="kindcard ${cls}"><div class="kk">${k}</div>${esc(m.text)}${m.kind==="approval"&&!m.decided?`<div class="acts"><button class="ok" data-act="decideApproval" data-args="[${i},true]">批准</button><button class="no" data-act="decideApproval" data-args="[${i},false]">拒绝</button></div>`:m.decided?`<div style="margin-top:var(--sp-1);color:var(--ink2)">${m.decided}</div>`:""}<time>${esc(m.time||"")}</time></div>`}
+   return `<div class="kindcard ${cls}"><div class="kk">${k}</div><div dir="${JarvisClean.textDirection.majority(m.text)}">${esc(m.text)}</div>${m.kind==="approval"&&!m.decided?`<div class="acts"><button class="ok" data-act="decideApproval" data-args="[${i},true]">批准</button><button class="no" data-act="decideApproval" data-args="[${i},false]">拒绝</button></div>`:m.decided?`<div style="margin-top:var(--sp-1);color:var(--ink2)">${m.decided}</div>`:""}<time>${esc(m.time||"")}</time></div>`}
   const prev=msgs[i-1],next=msgs[i+1];
   const cont=!!(prev&&!prev.kind&&prev.from===m.from);
   const tail=!(next&&!next.kind&&next.from===m.from);
   const time=tail?`<time>${esc(m.time||"")}</time>`:"";
   return m.from==="me"
-  ?`<div class="msg me${cont?" cont":""}"><div><div class="bub">${esc(m.text)}</div>${time}</div></div>`
-  :`<div class="msg${cont?" cont":""}">${cont?`<div class="mav-sp"></div>`:`<div class="mav">${e?avatarIMG(e):`<img loading="lazy" decoding="async" src="${EGG}" alt="">`}</div>`}<div>${cont?"":`<div class="who"><b>${esc(curName())}</b>${e?" · "+esc(e.role):""}</div>`}<div class="bub">${esc(m.text)}</div>${time}</div></div>`}).join("")}
+  ?`<div class="msg me${cont?" cont":""}"><div><div class="bub" dir="${JarvisClean.textDirection.majority(m.text)}">${esc(m.text)}</div>${time}</div></div>`
+  :`<div class="msg${cont?" cont":""}">${cont?`<div class="mav-sp"></div>`:`<div class="mav">${e?avatarIMG(e):`<img loading="lazy" decoding="async" src="${EGG}" alt="">`}</div>`}<div>${cont?"":`<div class="who"><b>${esc(curName())}</b>${e?" · "+esc(e.role):""}</div>`}<div class="bub" dir="${JarvisClean.textDirection.majority(m.text)}">${esc(m.text)}</div>${time}</div></div>`}).join("")}
 function decideApproval(i,ok){const m=(state.chats[sel]||[])[i];if(!m)return;m.decided=ok?"你已批准（演示，未执行真实动作）":"你已拒绝";const e=emp(sel);if(e)e.status=ok?"working":"idle";renderAll()}
 function compToggleHTML(){return "<button class=\"chip comp-toggle\" data-act=\"jcToggleCompPanel\">电脑工作区</button>"}
 function renderChat(){let e=emp(sel);if(!e&&state.employees.length){sel=state.employees[0].id;e=emp(sel)}
@@ -7337,14 +7471,16 @@ function load(){
  }).catch(fail)}
 function exportCsv(){
  if(!st.sum)return;
- var lines=["section,name,calls,tokens_in,tokens_out,cost,cost_complete"];
- function add(sec,name,x){lines.push([sec,'"'+String(name||"").replace(/"/g,'""')+'"',
+ var rows=[];
+ function add(sec,name,x){rows.push([sec,String(name||""),
   x.calls||0,x.tokens_in||0,x.tokens_out||0,
-  x.cost==null?"":x.cost,x.cost_complete].join(","))}
+  x.cost==null?"":x.cost,x.cost_complete])}
  (st.sum.by_model||[]).forEach(function(m){add("model",m.model,m)});
  (st.sum.by_bot||[]).forEach(function(b){add("bot",empName(b.bot_id),b)});
  (st.sum.by_task||[]).forEach(function(t){add("task",t.name||t.task_id,t)});
- var blob=new Blob(["\ufeff"+lines.join("\n")],{type:"text/csv;charset=utf-8"});
+ var csv=JarvisClean.tableCsv(
+  ["section","name","calls","tokens_in","tokens_out","cost","cost_complete"],rows);
+ var blob=new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"});
  var a=document.createElement("a");a.href=URL.createObjectURL(blob);
  a.download="jarvis-usage.csv";document.body.appendChild(a);a.click();
  setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},400);
@@ -8038,7 +8174,7 @@ JarvisClean.onClick(function(ev){
  if(act==="refresh"){opsSt.err="";opsLoad();return}
  if(act==="cancel"){opsSt.confirm="";opsRender();return}
  if(act==="copyver"){var v=opsSt.about?("JARVIS "+(opsSt.about.version||"2.0")):"JARVIS 2.0";
-   if(navigator.clipboard)navigator.clipboard.writeText(v);toast("版本已复制");return}
+   JarvisClean.copyText(v).then(function(ok){toast(ok?"版本已复制":"复制失败："+v)});return}
  if(act==="restore-ask"){opsSt.confirm="restore:"+id;opsRender();return}
  if(act==="revoke-ask"){opsSt.confirm="revoke:"+id;opsRender();return}
  if(act==="check"){opsSt.busy="check";opsRender();
@@ -8155,8 +8291,7 @@ JarvisClean.onClick(function(ev){
  else if(a==="hide"){setPref("hidden",true);renderAll();toast("已从侧边栏隐藏，列表底部可恢复显示")}
  else if(a==="window"){window.open(location.pathname+"?bot="+encodeURIComponent(curId),"_blank")}
  else if(a==="copy"){var cid=(e&&(e.sessionId||e.id))||curId;
-   if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(cid).then(function(){toast("对话 ID 已复制")},function(){toast("复制失败："+cid)});
-   else toast("对话 ID："+cid)}
+   JarvisClean.copyText(cid).then(function(ok){toast(ok?"对话 ID 已复制":"复制失败："+cid)})}
  else if(a==="delete"){deleteEmp(curId)}
 });
 document.addEventListener("contextmenu",function(ev){
