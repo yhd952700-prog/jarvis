@@ -1045,7 +1045,7 @@ the enterprise/ carve-out above likewise stays excluded.
   ported. LICENSE.txt / NOTICE.txt unchanged verbatim copies.
 ````
 
-#### `src/integrations/openmausbot/SBOM-openmausbot.json` (md5 `b2697713bde7d3d35934e7ebb88cc24e`, 9046 bytes, verbatim)
+#### `src/integrations/openmausbot/SBOM-openmausbot.json` (md5 `9ff684011684247f7033e8d7ffa0de2c`, 9004 bytes, verbatim)
 
 ````json
 {
@@ -1180,7 +1180,6 @@ the enterprise/ carve-out above likewise stays excluded.
       ],
       "vendored_or_third_party": [],
       "wired_into": [
-        "src/computer/sidecar_client.py",
         "src/computer/lease.py"
       ],
       "wiring_status": "wired: sidecar JSON-RPC approval.* / asks.* methods; answersAlone/safety-floor and always-ask/Space re-validation guard every transition request (dual engine)"
@@ -1934,7 +1933,7 @@ section 4(d) so it travels with any future redistribution.
   LICENSE.txt / NOTICE.txt unchanged verbatim copies.
 ````
 
-#### `src/integrations/rakazo/SBOM-rakazo.json` (md5 `6cd1356b631d8bea1c38ae3d020ff62c`, 11076 bytes, verbatim)
+#### `src/integrations/rakazo/SBOM-rakazo.json` (md5 `018c80aed9815a7bc0333011f4f13898`, 11034 bytes, verbatim)
 
 ````json
 {
@@ -2096,8 +2095,7 @@ section 4(d) so it travels with any future redistribution.
       ],
       "vendored_or_third_party": [],
       "wired_into": [
-        "src/computer/lease.py",
-        "src/computer/sidecar_client.py"
+        "src/computer/lease.py"
       ],
       "wiring_status": "wired: ComputerLeaseRegistry transition/wake/idle_sweep/replace and damage_recovery/is_abandoned_claim call the sidecar; killed/emergency-stopped sidecar fails closed (integration tests tests/computer/test_computer_sidecar_dual_engine.py, Node tests src/computer/sidecar/test/)"
     }
