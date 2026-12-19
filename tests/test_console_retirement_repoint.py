@@ -87,6 +87,8 @@ def test_legacy_console_prefix_hits_are_counted(
         "root_fallback_hits": 0,
         "default_entry": "ui2",
         "configured_entry": "ui2",
+        "legacy_bundle_present": True,
+        "console_dist_configured": False,
     }
 
 
@@ -170,10 +172,34 @@ def test_observation_initialized_without_any_bundle(
         "root_fallback_hits": 0,
         "default_entry": None,
         "configured_entry": "ui2",
+        "legacy_bundle_present": False,
+        "console_dist_configured": False,
     }
     with TestClient(app) as client:
         assert client.get("/console/").status_code == 404
     assert legacy_console_observation(app)["prefix_hits"] == 1
+
+
+def test_observation_records_bundle_presence_and_dist_config(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """第九批片B 步2 盲区：双归零须能区分旧包在位与缺失。
+
+    旧包缺失时根回落不可能发生，双归零不证明无人依赖旧入口；
+    JARVIS_CONSOLE_DIST 显式配置面此前观察读数完全看不见，删除批
+    清配置时无从核销仍在显式指向旧包的部署。
+    """
+    monkeypatch.delenv("JARVIS_DEFAULT_ENTRY", raising=False)
+    monkeypatch.setenv("JARVIS_CONSOLE_DIST", str(tmp_path / "elsewhere"))
+    ui2_dir = tmp_path / "ui2-workbench"
+    _write_index(ui2_dir, "index.html")
+    app = FastAPI()
+    mount_console(app, dist=tmp_path / "missing", ui2_dir=ui2_dir)
+    observation = legacy_console_observation(app)
+    assert observation["legacy_bundle_present"] is False
+    assert observation["console_dist_configured"] is True
+    assert observation["prefix_hits"] == 0
+    assert observation["root_fallback_hits"] == 0
 
 
 def test_step3_packaging_required_entries_stay_in_sync() -> None:
@@ -196,6 +222,14 @@ def test_step3_packaging_required_entries_stay_in_sync() -> None:
         text = (root / rel).read_text(encoding="utf-8", errors="ignore")
         assert "ui2-workbench/index.html" in text, rel
         assert "console/index.html" in text, rel
+    # 第九批片B：Dockerfile 此前只带旧 console 不带 ui2，容器根入口
+    # 只能回落旧包。现 ui2 静态树随镜像，旧 console Node 阶段保留
+    # 至删除批；任一面被单独改动即红，删除批同批更新本守卫。
+    dockerfile = (root / "Dockerfile").read_text(
+        encoding="utf-8", errors="ignore"
+    )
+    assert "COPY --chown=app:app ui2-workbench/ ./ui2-workbench/" in dockerfile
+    assert "COPY --from=console" in dockerfile
 
 
 def test_mascot_png_no_longer_depends_on_legacy_console_tree() -> None:
@@ -216,7 +250,10 @@ def test_step8_zero_reference_surfaces_stay_zero() -> None:
     第六批片C 首锁 ui2 作者源 + islands + 插件/集成；第八批片C
     扩至实测清零的 ui2-clean 全树、ui2-workbench 入口、frontend
     全树（构建配置含在内，node_modules/dist 为生成物除外）与
-    src/twa。任一回潮即红，删除批据此复扫。
+    src/twa；第九批片B 再扩 ui2-workbench 全树（sw/manifest/rig
+    含在内）、src/observability 与 sidecar/src（双引擎侧车不得
+    回指旧树，sparse 检出缺面时跳过该面、全量检出必查）。
+    任一回潮即红，删除批据此复扫。
     """
     root = Path(__file__).resolve().parents[1]
     needles = ("console-src", "console/theme", "console/assets",
@@ -224,9 +261,12 @@ def test_step8_zero_reference_surfaces_stay_zero() -> None:
     text_suffixes = {
         ".html", ".ts", ".tsx", ".js", ".mjs", ".json", ".md",
         ".py", ".css", ".txt", ".yml", ".yaml", ".toml",
+        ".webmanifest",
     }
 
     def _text_files(base: Path) -> list[Path]:
+        if not base.is_dir():
+            return []
         return sorted(
             path
             for path in base.rglob("*")
@@ -239,7 +279,9 @@ def test_step8_zero_reference_surfaces_stay_zero() -> None:
     surfaces = _text_files(root / "ui2-clean")
     surfaces += _text_files(root / "frontend")
     surfaces += _text_files(root / "src" / "twa")
-    surfaces.append(root / "ui2-workbench" / "index.html")
+    surfaces += _text_files(root / "ui2-workbench")
+    surfaces += _text_files(root / "src" / "observability")
+    surfaces += _text_files(root / "sidecar" / "src")
     assert surfaces, "清零面为空——sparse 检出缺面时不得假绿"
     for path in surfaces:
         text = path.read_text(encoding="utf-8", errors="ignore")
