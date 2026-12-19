@@ -329,11 +329,10 @@ class CompanySpaceStore:
         """服务端验 membership 构造 SpaceContext：Space 不存在、
         非成员（跨 Space）、角色不足一律 IsolationError 拒绝。
 
-        正式判定（2026-12-17 Casbin 切换）：放行/拒绝由 PyCasbin
-        RBAC-with-domains（domain=space_id，policy 由
-        space_memberships 派生、单一权威不双写）定版，旧直判只作
-        差异对比日志。JARVIS_CASBIN_ENFORCE=0 回滚旧直判（Casbin
-        退回影子双跑）。正式判定缺包/异常 fail-closed 拒绝，绝不
+        放行/拒绝由 PyCasbin RBAC-with-domains（domain=space_id，
+        policy 由 space_memberships 派生、单一权威不双写）与
+        membership 直判双判取交集定版（B-03 影子/env 回滚已删）。
+        判定缺包/异常 fail-closed 拒绝，绝不
         fail-open。SpaceContext 的 role/company 仍取 membership
         行；Casbin 放行但无 membership 行（派生关系下不应发生）
         同样 fail-closed 拒绝。root 等效 owner 例外在网关
@@ -345,13 +344,13 @@ class CompanySpaceStore:
         sp = self.get_space(space_id) if space_id else None
         m = (self.get_membership(space_id, principal_id)
              if sp and principal_id else None)
-        legacy_allow = bool(sp and m) and (
+        membership_allow = bool(sp and m) and (
             not required_roles or m["role"] in required_roles)
-        from .casbin_shadow import CasbinDecisionError, decide_space_access
+        from .casbin_decision import CasbinDecisionError, decide_space_access
         try:
             allow = decide_space_access(
                 self, space_id, principal_id, required_roles,
-                SPACE_ROLES, legacy_allow)
+                SPACE_ROLES, membership_allow)
         except CasbinDecisionError:
             raise IsolationError(
                 "space authorization unavailable") from None
