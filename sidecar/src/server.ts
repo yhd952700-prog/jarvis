@@ -40,6 +40,7 @@ import {
 import type { ErrorCode } from "./protocol.ts";
 import { dispatchComputerRecovery } from "./computer-recovery.ts";
 import { dispatchComputerIdle } from "./computer-idle.ts";
+import { dispatchSecurity } from "./security/security-dispatch.ts";
 
 interface BootConfig {
   token: string;
@@ -230,22 +231,35 @@ async function dispatch(
         throw new RpcError("CONTRACT_INVALID", `${name}: ${message}`, 400);
       }
     }
-    case "computer.idle": {
+    case "computer.idle":
+    case "security.sandbox_validate":
+    case "security.tool_policy": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
       }
       try {
-        const outcome = dispatchComputerIdle({
-          space_id: params.space_id as string,
-          method: params.op as string,
-          params: params.payload as Record<string, unknown>,
-        } as never);
+        const outcome = method === "computer.idle"
+          ? dispatchComputerIdle({
+              space_id: params.space_id as string,
+              method: params.op as string,
+              params: params.payload as Record<string, unknown>,
+            } as never)
+          : dispatchSecurity({
+              space_id: params.space_id as string,
+              method: params.op as string,
+              params: params.payload as Record<string, unknown>,
+            });
         return { outcome: outcome as Record<string, unknown> };
       } catch (error) {
         const name = error instanceof Error ? error.name : "Error";
         const message = error instanceof Error ? error.message : String(error);
-        throw new RpcError("CONTRACT_INVALID", `${name}: ${message}`, 400);
+        const reason = (error as { reason?: string }).reason;
+        throw new RpcError(
+          "CONTRACT_INVALID",
+          reason ? `${name}[${reason}]: ${message}` : `${name}: ${message}`,
+          400,
+        );
       }
     }
     case "shutdown":

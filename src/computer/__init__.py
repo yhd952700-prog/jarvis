@@ -7,7 +7,7 @@ Execution backends remain where they live (ai/desktop_control,
 automation, plugins/sandbox); this package owns the registry and
 the policy they must all check against.  Lease decisions live in the TS core
 (sidecar/src/computer-lease.ts, Rakazo port); lease.py is persistence only.
-See lease.py, sandbox_policy.py (OpenClaw pure algorithms), guard.py
+See lease.py, sandbox_policy.py (contract adapter to the TS security core), guard.py
 (merged former dual guards).
 """
 from .guard import (
