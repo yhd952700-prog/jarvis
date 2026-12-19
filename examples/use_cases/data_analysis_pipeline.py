@@ -23,7 +23,7 @@ from enum import Enum
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "src"))
 
 from ai.specialized_agents import DataAnalystAgent
-from ai.agent_factory import AgentFactory, AgentRole
+from ai.employee import Agent
 from ai.memory import WorkingMemory, MemoryPriority
 from ai.reasoning import ChainOfThought, ReasoningStrategy
 from ai.providers import get_provider
@@ -880,8 +880,7 @@ def main():
     try:
         provider = get_provider()
         print(f"       Provider: {provider.__class__.__name__}")
-        factory = AgentFactory(provider=provider)
-        base_agent = factory.create_agent(AgentRole.ANALYST, name="data-analyst")
+        base_agent = Agent(id="data-analyst", agent_type="analyst", name="data-analyst", provider=provider)
         analyst_agent = DataAnalystAgent(agent=base_agent)
     except Exception as e:
         print(f"       警告: 无法获取真实 Provider ({e})")

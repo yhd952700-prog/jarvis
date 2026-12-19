@@ -10,7 +10,8 @@ import { mountProfileIsland } from "./profile-island";
 import { renderFilesIsland } from "./files-island";
 import { mountSkillsIsland, mountSkillsModal } from "./skills-island";
 import { mountAppsIsland, mountAppsError, mountAppsModal } from "./apps-island";
-import { mountSessionIsland } from "./session-island";
+import { mountSessionIsland, mountChatPanel } from "./session-island";
+import { mountComposerIsland } from "./composer-island";
 import { mountNotifyIsland } from "./notify-island";
 import { mountMobileIsland } from "./mobile-island";
 import { mountSettingsIsland } from "./settings-island";
@@ -18,13 +19,16 @@ import { mountOrgStageIsland } from "./org-stage-island";
 import { renderCardIsland } from "./cards-island";
 import { mountModalIsland, mountSpaceMenu, mountInlineConfirm,
   mountGlobalSearch } from "./modal-island";
+import { mountBotMenu, mountAppsPop } from "./menus-island";
 (window as any).JarvisIslandsBoot = {
   mountIslands, mountCreateIsland, renderTaskIsland,
   createLiveUpdates, mountLiveUpdates, mountRoomIsland, mountComputerIsland,
   mountConnectIsland, mountUsageIsland, mountApprovalTierIsland, mountProfileIsland,
   renderFilesIsland,
   mountSkillsIsland, mountSkillsModal, mountAppsIsland, mountAppsError, mountAppsModal,
-  mountSessionIsland, mountNotifyIsland, mountMobileIsland,
+  mountSessionIsland, mountChatPanel, mountComposerIsland,
+  mountNotifyIsland, mountMobileIsland,
   mountSettingsIsland, mountOrgStageIsland, renderCardIsland,
   mountModalIsland, mountSpaceMenu, mountInlineConfirm, mountGlobalSearch,
+  mountBotMenu, mountAppsPop,
 };

@@ -7,10 +7,10 @@ sidecar IPC 信封 space 不一致 / broker host_command / PC 只读聚合 /
 不可见且不删。真实 store / 真实 Node sidecar / 真实子进程，无 Mock
 冒充。
 
-他线在途面（approval-peer 未合并）只登记 xfail(strict) + 合并后
-验收命令，不双改：
+原 2 xfail(strict)（workflow 审批中心 Space 门、PC 通用单 Space
+回填）已由 backend-five6 分片 D 根因修复转绿：approval-peer 实为
+删除/失效面不含 Space 门，等待条件属误挂。验收：
   pytest tests/test_backend_five5_space_final_negtests.py -q
-合并后 xfail 变 XPASS(strict) 即红，须摘 xfail 并复核。
 """
 from __future__ import annotations
 
@@ -401,7 +401,7 @@ def _center_ids(client, origin=None):
             if origin is None or i.get("origin") == origin]
 
 
-def test_pc_aggregation_cross_space_and_generic_invisible_not_deleted(
+def test_pc_aggregation_cross_space_and_generic_backfilled_not_deleted(
         center_env):
     svc, spaces = center_env["svc"], center_env["spaces"]
     bound_a = svc.create_approval_request(
@@ -413,9 +413,12 @@ def test_pc_aggregation_cross_space_and_generic_invisible_not_deleted(
     generic = svc.create_approval_request(
         agent_id="bot-a", title="通用单", category="tool", action="send")
     client, holder = center_env["client"], center_env["holder"]
-    # alice（space-a 成员）只见 A 单；bob 只见 B 单；mallory 零见。
+    # 通用单写回填 bot-a 的 space-a：alice 见 A 单+回填单；
+    # bob 只见 B 单；mallory 零见（回填不泄漏给非成员）。
+    assert generic["space_id"] == spaces["a"]
     holder["viewer"] = _viewer("alice")
-    assert _center_ids(client, "permission_center") == [bound_a["request_id"]]
+    assert sorted(_center_ids(client, "permission_center")) == sorted(
+        [bound_a["request_id"], generic["request_id"]])
     holder["viewer"] = _viewer("bob")
     assert _center_ids(client, "permission_center") == [bound_b["request_id"]]
     holder["viewer"] = _viewer("mallory")
@@ -431,7 +434,7 @@ def test_pc_aggregation_cross_space_and_generic_invisible_not_deleted(
             for r in svc.list_approval_requests(status="pending")}
     assert rows == {bound_a["request_id"]: "pending",
                     bound_b["request_id"]: "pending",
-                    generic["request_id"]: "pending"}  # generic 未删未决
+                    generic["request_id"]: "pending"}  # 回填单未删未决
 
 
 def test_gate_approval_cross_space_read_list_decide_denied(two_spaces,
@@ -453,12 +456,6 @@ def test_gate_approval_cross_space_read_list_decide_denied(two_spaces,
     assert wf.get_request(legacy.id) is not None  # 数据仍在，未自动删
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="approval-peer 未合并：workflow 审批中心读/列/决尚只按 "
-           "owner_account 可见、未叠 Space membership；合并后验收："
-           "pytest tests/test_backend_five5_space_final_negtests.py -q"
-           "（XPASS strict 即摘 xfail 复核）")
 def test_workflow_approval_cross_space_member_gate(center_env):
     """owner=alice 但单属 space-b（alice 非成员）：列/决须拒绝。"""
     wf, spaces = center_env["wf"], center_env["spaces"]
@@ -475,16 +472,35 @@ def test_workflow_approval_cross_space_member_gate(center_env):
         f"/v1/approvals-center/{aid}/deny", json={})
     assert res.status_code in (403, 404)
     assert wf.get_approval(aid)["status"] == "pending"
+    # 计数不泄漏跨 Space 单存在；正对照：本 Space 单成员可见可决。
+    summary = center_env["client"].get("/v1/approvals-center/summary").json()
+    assert summary["pending"] == 0
+    own = wf.create_approval(
+        run_id="", step_id="", node_id="", def_id="x", title="A单",
+        operation="send", reason="r", approvers=["alice"],
+        submitted_by="bot-a", owner_account_id="alice",
+        timeout_seconds=3600, kind="tool", space_id=spaces["a"])
+    assert own["approval_id"] in _center_ids(center_env["client"])
+    res = center_env["client"].post(
+        f"/v1/approvals-center/{own['approval_id']}/deny", json={})
+    assert res.status_code == 200
+    assert wf.get_approval(own["approval_id"])["status"] == "rejected"
+    assert wf.get_approval(aid)["status"] == "pending"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="approval-peer 未合并：PC 通用单（NULL-space）写入 Space "
-           "回填待其合并后串行；合并后验收同上命令")
 def test_pc_generic_approval_space_backfilled_on_write(center_env):
     row = center_env["svc"].create_approval_request(
         agent_id="bot-a", title="通用单", category="tool", action="send")
     assert row["space_id"] == center_env["spaces"]["a"]
+    # 无绑定 agent 不伪造归属（global_legacy 标记保留、不删）；
+    # 显式 "" 的 resource 绑单不改写（vault 全等匹配口径不变）。
+    ghost = center_env["svc"].create_approval_request(
+        agent_id="ghost", title="无主单", category="tool", action="send")
+    assert ghost["space_id"] is None
+    explicit = center_env["svc"].create_approval_request(
+        agent_id="bot-a", title="全局绑单", category="tool", action="send",
+        resource="vault/global", space_id="")
+    assert explicit["space_id"] == ""
 
 
 # ---------------------------------------------------------------- legacy

@@ -54,6 +54,7 @@ from .base import (
     SandboxBackendBase,
     SandboxBackendStatus,
     SandboxBackendType,
+    validate_backend_execute,
 )
 
 PACKAGE_NAME = "RestrictedPython"
@@ -299,7 +300,12 @@ class RestrictedPythonBackend(SandboxBackendBase):
         timeout: Optional[int] = None,
         input_data: Optional[str] = None,
         volumes: Optional[Dict[str, str]] = None,
+        space_id: Optional[str] = None,
     ) -> ExecutionResult:
+        rejection, environment, volumes = validate_backend_execute(
+            execution_id, "restricted_python", environment, volumes, space_id)
+        if rejection is not None:
+            return rejection
         if self._unavailable_reason is not None:
             return self._unavailable_result(execution_id)
 

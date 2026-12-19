@@ -33,8 +33,7 @@ def test_windows_limits_not_enforced_emits_warning(monkeypatch, caplog):
             "u39-warn",
             [sys.executable, "-c", "print('hello')"],
             resource_limits=limits,
-            timeout=10,
-        )
+            timeout=10, space_id="space-test")
     assert result.success is True
     assert any(
         "NOT enforced" in rec.message for rec in caplog.records
@@ -48,8 +47,7 @@ def test_windows_no_limits_requested_no_warning(monkeypatch, caplog):
         backend.execute(
             "u39-no-warn",
             [sys.executable, "-c", "print('hi')"],
-            timeout=10,
-        )
+            timeout=10, space_id="space-test")
     assert not any(
         "NOT enforced" in rec.message for rec in caplog.records
     ), "no warning expected when no RLIMIT-backed limits are requested"

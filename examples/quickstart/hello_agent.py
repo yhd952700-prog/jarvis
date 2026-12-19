@@ -19,7 +19,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "src"))
 
 from ai.employee import Agent, AgentStatus
 from ai.providers import get_provider, BaseProvider
-from ai.agent_factory import AgentFactory, AgentRole
 
 
 def create_simple_agent(name: str = "hello-agent") -> Agent:
@@ -28,7 +27,7 @@ def create_simple_agent(name: str = "hello-agent") -> Agent:
 
     步骤说明：
     1. 获取一个 AI 模型 Provider（负责实际的推理调用）
-    2. 使用 AgentFactory 根据角色创建 Agent
+    2. 直接构造 employee.Agent（角色即 agent_type）
     3. 返回配置好的 Agent 实例
 
     Args:
@@ -50,18 +49,14 @@ def create_simple_agent(name: str = "hello-agent") -> Agent:
 
     print(f"[1/3] 已获取 Provider: {provider.__class__.__name__}")
 
-    # ---- 步骤 2: 使用工厂创建 Agent ----
-    # AgentFactory 提供了按角色创建 Agent 的便捷方式
-    # 每个角色都有预设的 system prompt、能力列表和温度参数
-    factory = AgentFactory(provider=provider)
-
-    # 创建一个通用角色的 Agent
-    # 可选角色: MANAGER, RESEARCHER, ANALYST, CRITIC, CREATOR, EXECUTOR, QA, PLANNER, GENERAL
-    agent = factory.create_agent(
-        role=AgentRole.GENERAL,
+    # ---- 步骤 2: 直接构造 Agent ----
+    # 角色即 agent_type 字符串，system prompt 在构造时写明
+    agent = Agent(
+        id=name,
+        agent_type="general",
         name=name,
-        # 可选：覆盖默认温度（0=确定性，1=创造性）
-        temperature=0.7,
+        provider=provider,
+        system_prompt="你是一个通用助手，回答简洁准确。",
     )
 
     print(f"[2/3] 已创建 Agent: {agent.name} (角色: {agent.agent_type})")

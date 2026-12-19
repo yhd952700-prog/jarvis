@@ -33,6 +33,8 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
   }
   return (
     <div className="jc-create">
+      <button type="button" className="modal-close" aria-label="关闭"
+        onClick={() => bridge.onClose()}>×</button>
       <h3>{first ? "创建第一位 Bot" : "创建一位 AI 员工"}</h3>
       <p className="sub">名字、一句话职责、吉祥物都由你定。</p>
       <label>名字

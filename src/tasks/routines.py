@@ -110,11 +110,6 @@ def validate_window(value: Any) -> str:
     return f"{hour:02d}:{minute:02d}"
 
 
-def _window_minutes(value: str) -> int:
-    hour, minute = value.split(":")
-    return int(hour) * 60 + int(minute)
-
-
 #: v1.0 301：费用上限结算周期（与员工预算 ``src/ai/budget.py::PERIODS`` 同口径）。
 COST_PERIODS = ("day", "week", "month")
 COST_PERIOD_LABELS = {"day": "每天", "week": "每周", "month": "每月"}
@@ -148,41 +143,34 @@ def validate_cost_period(value: Any) -> str:
 def in_execution_window(routine: Dict[str, Any], moment: float) -> bool:
     """到点时刻（UTC 秒）是否落在例程的执行窗口内（例程自身时区）。
 
-    起止相同 = 全天；起始晚于结束 = 跨夜窗口。窗口字段缺失/非法时
-    按默认窗口计，不让一条坏数据把例程永久拦停。
+    判定唯一权威是双引擎 TS 核心（routines-schedule
+    execution_window，见 src/dual_engine/routines.py）：起止相同 =
+    全天；起始晚于结束 = 跨夜窗口；窗口/时区坏数据按在窗口内计并
+    回 reason，本适配器打 warning 让坏数据可见。TS 核心不可用时
+    fail-closed 返回 False（本次记 skipped，不回落 Python 判定）。
     """
-    # nosemgrep: jarvis-swallow-exception-return-success
-    try:
-        tz = resolve_timezone(str(routine.get("timezone") or "Asia/Shanghai"))
-    except RoutineError:
-        # 结辩：执行窗口只是多道门之一（全局暂停/条件/auto_run 批准/
-        # 费用上限仍在下游），坏时区数据按默认窗口计是 docstring 明示
-        # 的可用性选择——不让一条坏数据把例程永久拦停；不是谎报成功，
-        # 且打 warning 让坏数据可见。
-        logger.warning(
-            "routine %s has unresolvable timezone %r; treating as in-window",
-            routine.get("routine_id"), routine.get("timezone"))
-        return True
+    from src.dual_engine.routines import default_client, routine_space_id
+
     start = str(routine.get("window_start") or DEFAULT_WINDOW_START)
     end = str(routine.get("window_end") or DEFAULT_WINDOW_END)
-    # nosemgrep: jarvis-swallow-exception-return-success
     try:
-        start_m = _window_minutes(validate_window(start))
-        end_m = _window_minutes(validate_window(end))
-    except RoutineError:
-        # 结辩：同上，坏窗口字段按默认窗口计 + warning 可见，
-        # 下游批准/费用门不受影响；不是谎报成功。
+        verdict = default_client().execution_window(
+            routine_space_id(routine), window_start=start, window_end=end,
+            timezone_name=str(routine.get("timezone") or "Asia/Shanghai"),
+            moment_ms=int(round(float(moment) * 1000)))
+    except Exception as exc:  # noqa: BLE001 - fail closed, no local copy
         logger.warning(
-            "routine %s has invalid window %r-%r; treating as in-window",
-            routine.get("routine_id"), start, end)
-        return True
-    if start_m == end_m:
-        return True
-    local = datetime.fromtimestamp(moment, tz=tz)
-    now_m = local.hour * 60 + local.minute
-    if start_m < end_m:
-        return start_m <= now_m < end_m
-    return now_m >= start_m or now_m < end_m
+            "routine %s execution-window core unavailable (%s); "
+            "treating as out-of-window (fail closed)",
+            routine.get("routine_id"), exc)
+        return False
+    if verdict.get("reason") in ("invalid_timezone", "invalid_window"):
+        logger.warning(
+            "routine %s has %s (window %r-%r, timezone %r); "
+            "treating as in-window",
+            routine.get("routine_id"), verdict.get("reason"), start, end,
+            routine.get("timezone"))
+    return bool(verdict.get("in_window"))
 
 
 #: 例程定时触发心跳（能力阶段）：最近一次触发作业的落点，供
@@ -1218,26 +1206,30 @@ def _cron_interval_seconds(routine: Dict[str, Any]) -> Optional[float]:
 
 
 def decide_missed_run(routine: Dict[str, Any], now: float) -> str:
-    """定时任务错过规则（第 8 项）：
+    """定时任务错过规则（第 8 项）：判定唯一权威是双引擎 TS 核心
+    （routines-schedule missed_run）——``"due"`` 没错过正常跑；
+    ``"catch_up_once"`` 只错过一次（≤1.5 个周期）补做一次；
+    ``"skip"`` 过期/连续错过多次跳过，绝不攒一堆补做。周期长度
+    仍由 croniter 日历匹配算出作快照输入（日历匹配分工不变）。
+    TS 核心不可用时 fail-closed 返回 ``"skip"``（记 skipped，
+    不回落 Python 判定）。"""
+    from src.dual_engine.routines import default_client, routine_space_id
 
-    * ``"due"``：没错过，到点正常跑；
-    * ``"catch_up_once"``：只错过一次（错过时长没超过 1.5 个周期），
-      补做一次，运行记录里注明“补做”；
-    * ``"skip"``：过期了（已过下一次到点）或连续错过多次，跳过并记一条，
-      绝不悄悄攒一堆补做。
-    """
     next_run = routine.get("next_run_at")
-    if next_run is None:
-        return "due"
-    missed = float(now) - float(next_run)
-    if missed <= 0:
-        return "due"
-    interval = _cron_interval_seconds(routine)
-    if interval is None or interval <= 0:
-        return "catch_up_once"
-    if missed <= interval * 1.5:
-        return "catch_up_once"
-    return "skip"
+    interval = _cron_interval_seconds(routine) if next_run is not None else None
+    try:
+        return default_client().missed_run(
+            routine_space_id(routine),
+            next_run_ms=(None if next_run is None
+                         else int(round(float(next_run) * 1000))),
+            now_ms=int(round(float(now) * 1000)),
+            interval_ms=(None if interval is None
+                         else int(round(interval * 1000))))
+    except Exception as exc:  # noqa: BLE001 - fail closed, no local copy
+        logger.warning(
+            "routine %s missed-run core unavailable (%s); "
+            "skipping (fail closed)", routine.get("routine_id"), exc)
+        return "skip"
 
 
 def _routine_cost_price_per_1k() -> Optional[float]:
@@ -1676,15 +1668,23 @@ def e6_of(routine):
 
 
 def condition_allows(routine, moment):
-    cond = str(e6_of(routine).get("condition") or "")
-    if not cond:
-        return True
+    """Weekday/weekend condition: TS core is the single authority
+    (routines-schedule condition_allows); unavailable = fail-closed
+    False (recorded skipped, no Python fallback decision)."""
+    from src.dual_engine.routines import default_client, routine_space_id
+
     try:
-        tz = resolve_timezone(str(routine.get("timezone") or "Asia/Shanghai"))
-    except Exception:
-        tz = timezone.utc
-    wd = datetime.fromtimestamp(moment, tz=tz).weekday()  # Mon=0
-    return (wd < 5) if cond == "weekday" else (wd >= 5)
+        return default_client().condition_allows(
+            routine_space_id(routine),
+            condition=str(e6_of(routine).get("condition") or ""),
+            timezone_name=str(routine.get("timezone") or "Asia/Shanghai"),
+            moment_ms=int(round(float(moment) * 1000)))
+    except Exception as exc:  # noqa: BLE001 - fail closed, no local copy
+        logger.warning(
+            "routine %s condition core unavailable (%s); "
+            "treating as not allowed (fail closed)",
+            routine.get("routine_id"), exc)
+        return False
 
 
 class RoutineRunner:

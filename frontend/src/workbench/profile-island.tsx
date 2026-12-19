@@ -69,11 +69,27 @@ export interface ProfileBridge {
 
 const APPROVAL_BOUNDARY =
   "付款 / 购买 / 合同 / 支出 / API Key 是保留边界，始终需 Hughes 确认，不在「全部开放」范围内，不得擅自放宽";
-function approvalHint(v: string): string {
+// Approval hint single source (sixth batch B: the walkfix
+// enhanceAdvanced enhancer that rewrote #approvalHint / the approval
+// options / hid the tool-permission select after render is deleted;
+// the island renders the final options and hint directly).
+function approvalHint(v: string, live: boolean): string {
+  const base = "保留边界：" + APPROVAL_BOUNDARY +
+    "。敏感类：对外发送 / 发布始终先经你批准。" +
+    (live ? "权限与审批保存到真实后端。" : "演示模式只保存选择，不真实放行。");
   return (v || "").indexOf("全部开放") === 0
-    ? "已选全部开放：保留边界以外的动作不再逐项等你审批，直接执行；但" + APPROVAL_BOUNDARY +
-      "。你可随时在员工详情改回审批、暂停或撤销；原型只保存选择，不真实放行。权限（能做什么）与审批（做之前要不要等批准）是两件事，分别设置。"
-    : "审批规则决定动作执行前要不要等你批准；权限方案决定它能做什么，两者分开设置。" + APPROVAL_BOUNDARY + "。";
+    ? "已选全部开放：保留边界与敏感类以外的动作不再逐项等你审批，直接执行。" + base
+    : "审批规则决定动作执行前要不要等你批准；权限方案决定它能做什么，两者分开设置。" + base;
+}
+// One permission choice: tool permission is derived from the permission
+// profile (formerly the walkfix enhancer hid #fToolPerm and synced it
+// from #fPermProfile after render).
+function toolPermOf(permProfile: string): string {
+  return /全部开放/.test(permProfile)
+    ? "全部开放（当前环境实际支持的权限；保留边界仍需确认）"
+    : /只读/.test(permProfile)
+      ? "安全默认（只读与拟稿优先）"
+      : "可执行本地工具，重要动作先批准";
 }
 function approvalShort(v: string): string {
   v = v || "";
@@ -231,6 +247,8 @@ function ProfileView({ bridge, data, onEdit }: {
   }
   return (
     <div className="jc-profile">
+      <button type="button" className="modal-close" aria-label="关闭"
+        onClick={() => bridge.onClose()}>×</button>
       <div style={{ textAlign: "center", padding: "6px 0 2px" }}>
         <div className="jc-profile-av" style={{ width: 92, height: 92, margin: "0 auto" }}>
           <img loading="lazy" decoding="async" src={data.avatarSrc} alt={data.avatarAlt} />
@@ -312,7 +330,6 @@ function ProfileView({ bridge, data, onEdit }: {
               </>
             )}
       </Group>
-      <button className="btn-p" onClick={onEdit}>编辑</button>
       <details className="jc-adv"><summary>危险操作</summary>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <button type="button" className="chip" onClick={() => bridge.onArchive()}>归档</button>
@@ -320,7 +337,11 @@ function ProfileView({ bridge, data, onEdit }: {
             onClick={() => bridge.onDelete()}>删除</button>
         </div>
       </details>
-      <button className="btn-g" onClick={() => bridge.onClose()}>关闭</button>
+      <div className="modal-foot">
+        <button type="button" className="btn-g"
+          onClick={() => bridge.onClose()}>关闭</button>
+        <button type="button" className="btn-p" onClick={onEdit}>编辑</button>
+      </div>
     </div>
   );
 }
@@ -330,20 +351,19 @@ interface EditState {
   companyId: string; companyNewName: string; parentAgentId: string;
   avatarId: string | null; customAvatar: string | null;
   model: string; backupModel: string; memoryScope: string; providerId: string;
-  disabledSkills: string[]; toolPerm: string; permProfile: string; approval: string;
+  disabledSkills: string[]; permProfile: string; approval: string;
   collaborators: string[]; collabScope: string;
   monthlyToken: string; notifyEvents: string[]; budgetAlert: string;
 }
 function editInit(d: ProfileData): EditState {
   const c = advCfgOf(d);
-  let approval = d.approval || "付款 / 购买 / 合同 / 支出 / API Key 始终需 Hughes 确认";
+  let approval = d.approval || "重要动作先经你批准";
   if (approval.indexOf("全部开放") === 0)
     approval = "全部开放（不逐项审批；付款 / 购买 / 合同 / 支出 / API Key 仍需 Hughes 确认）";
+  else if (approval.indexOf("全部动作") !== 0)
+    approval = "重要动作先经你批准";
   let permProfile = d.permProfile || "安全默认";
   if (permProfile === "全部开放") permProfile = "全部开放（权限范围；保留边界审批不变）";
-  let toolPerm = d.toolPerm || "安全默认（只读与拟稿优先）";
-  if (toolPerm === "全部开放（当前环境实际支持的权限）")
-    toolPerm = "全部开放（当前环境实际支持的权限；保留边界仍需确认）";
   return {
     name: d.name, desc: d.desc, role: d.role,
     dept: d.dept && d.dept !== "未分部门" ? d.dept : "",
@@ -351,7 +371,7 @@ function editInit(d: ProfileData): EditState {
     avatarId: d.avatarId, customAvatar: d.customAvatar,
     model: d.model || "继承全局默认", backupModel: d.backupModel || "继承全局默认",
     memoryScope: d.memoryScope || "private", providerId: d.providerId || "",
-    disabledSkills: skillsDisabled(d.skills), toolPerm, permProfile, approval,
+    disabledSkills: skillsDisabled(d.skills), permProfile, approval,
     collaborators: [...d.collaborators],
     collabScope: c.collaboration.mode || "same_space",
     monthlyToken: c.budget.monthly_token_limit == null ? "" : String(c.budget.monthly_token_limit),
@@ -415,7 +435,7 @@ function buildForm(d: ProfileData, f: EditState): ProfileForm {
     companyNewName: f.companyId === "__new" ? f.companyNewName.trim() : "",
     collaborators: f.collaborators, notifyEvents: f.notifyEvents,
     budgetAlertUSD: f.budgetAlert !== "" ? Number(f.budgetAlert) : null,
-    toolPerm: f.toolPerm, permProfile: f.permProfile,
+    toolPerm: toolPermOf(f.permProfile), permProfile: f.permProfile,
     approval: f.approval, perm: f.approval,
     avatar_id: f.avatarId || null, custom_avatar: f.customAvatar || null,
   };
@@ -453,17 +473,32 @@ function ProfileEdit({ bridge, data, onSaved, onCancel }: {
       <summary>{title}</summary>{children}
     </details>
   );
-  const modelSelect = (value: string, onChange: (v: string) => void) => (
-    <select value={value} onChange={(e) => onChange(e.target.value)}>
+  const [modelNote, setModelNote] = useState("");
+  const modelOption = (o: string, disabledValue?: string) => {
+    const dis = Boolean(disabledValue) && o === disabledValue &&
+      o !== "继承全局默认";
+    return <option key={o} value={o} disabled={dis}>{o}</option>;
+  };
+  const modelSelect = (id: string, value: string,
+    onChange: (v: string) => void, disabledValue?: string) => (
+    <select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
       {bridge.modelGroups.map((g) => g.label
         ? <optgroup key={g.label} label={g.label}>
-            {g.options.map((o) => <option key={o} value={o}>{o}</option>)}
+            {g.options.map((o) => modelOption(o, disabledValue))}
           </optgroup>
-        : g.options.map((o) => <option key={o} value={o}>{o}</option>))}
+        : g.options.map((o) => modelOption(o, disabledValue)))}
     </select>
   );
+  const setMainModel = (v: string) => {
+    if (v !== "继承全局默认" && f.backupModel === v) {
+      set({ model: v, backupModel: "继承全局默认" });
+      setModelNote("备用模型不能与主模型相同，已改回继承全局默认。");
+    } else { set({ model: v }); setModelNote(""); }
+  };
   return (
     <div className="jc-profile-edit">
+      <button type="button" className="modal-close" aria-label="关闭"
+        onClick={() => bridge.onClose()}>×</button>
       <h3>编辑员工 · {data.name}</h3>
       <label>名字
         <input id="fName" value={f.name} placeholder="给它起个名字"
@@ -493,7 +528,7 @@ function ProfileEdit({ bridge, data, onSaved, onCancel }: {
           }}>随机一款</button>
       </div>
       <details className="adv">
-        <summary>高级设置（可选，创建后也能在员工详情里改）
+        <summary>高级设置
           <span className="adv-summary" id="advSummary">{advSummary}</span>
         </summary>
         {sub(0, "身份组织", <>
@@ -541,8 +576,10 @@ function ProfileEdit({ bridge, data, onSaved, onCancel }: {
           </div>
         </>)}
         {sub(1, "模型与记忆", <>
-          <label>主模型{modelSelect(f.model, (v) => set({ model: v }))}</label>
-          <label>备用模型{modelSelect(f.backupModel, (v) => set({ backupModel: v }))}</label>
+          <label>主模型{modelSelect("fModel", f.model, setMainModel)}</label>
+          <label>备用模型{modelSelect("fBackup", f.backupModel,
+            (v) => { set({ backupModel: v }); setModelNote(""); }, f.model)}</label>
+          {modelNote && <div className="mh-note" role="status">{modelNote}</div>}
           <div className="mh-note" id="modelSourceNote">
             {bridge.hasApiModels
               ? "主模型和备用模型同源，每个都标注来源（订阅 / API Key·供应商）。订阅授权后自动拉取该账号真实可用模型。"
@@ -579,14 +616,6 @@ function ProfileEdit({ bridge, data, onSaved, onCancel }: {
           </details>
         </>)}
         {sub(3, "安全与审批", <>
-          <label>工具权限
-            <select id="fToolPerm" value={f.toolPerm}
-              onChange={(e) => set({ toolPerm: e.target.value })}>
-              {["安全默认（只读与拟稿优先）", "可执行本地工具，重要动作先批准",
-                "全部开放（当前环境实际支持的权限；保留边界仍需确认）"]
-                .map((p) => <option key={p} value={p}>{p}</option>)}
-            </select>
-          </label>
           <label>权限（它能做什么）
             <select id="fPermProfile" value={f.permProfile}
               onChange={(e) => set({ permProfile: e.target.value })}>
@@ -601,7 +630,7 @@ function ProfileEdit({ bridge, data, onSaved, onCancel }: {
               {bridge.approvalOptions.map((p) => <option key={p} value={p}>{p}</option>)}
             </select>
           </label>
-          <div className="mh-note" id="approvalHint">{approvalHint(f.approval)}</div>
+          <div className="mh-note" id="approvalHint">{approvalHint(f.approval, bridge.live)}</div>
         </>)}
         {sub(4, "协作与通知", <>
           <label>协作名单</label>
@@ -664,10 +693,13 @@ function ProfileEdit({ bridge, data, onSaved, onCancel }: {
         </div>
       </div>
       {err && <p className="err" role="alert">{err}</p>}
-      <button className="btn-p" disabled={busy} onClick={() => void save()}>
-        {busy ? "保存中…" : "保存修改"}
-      </button>
-      <button className="btn-g" onClick={onCancel}>取消</button>
+      <div className="modal-foot">
+        <button type="button" className="btn-g" onClick={onCancel}>取消</button>
+        <button type="button" className="btn-p" disabled={busy}
+          onClick={() => void save()}>
+          {busy ? "保存中…" : "保存修改"}
+        </button>
+      </div>
     </div>
   );
 }

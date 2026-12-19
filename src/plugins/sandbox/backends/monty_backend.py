@@ -39,6 +39,7 @@ from .base import (
     SandboxBackendBase,
     SandboxBackendStatus,
     SandboxBackendType,
+    validate_backend_execute,
 )
 
 #: 安装名 —— 注意必须是 `pydantic-monty`，裸 `monty` 是另一个不相干的项目。
@@ -156,7 +157,12 @@ class MontyBackend(SandboxBackendBase):
         timeout: Optional[int] = None,
         input_data: Optional[str] = None,
         volumes: Optional[Dict[str, str]] = None,
+        space_id: Optional[str] = None,
     ) -> ExecutionResult:
+        rejection, environment, volumes = validate_backend_execute(
+            execution_id, "monty", environment, volumes, space_id)
+        if rejection is not None:
+            return rejection
         if self._unavailable_reason is not None:
             return self._unavailable_result(execution_id)
 

@@ -25,7 +25,6 @@ from enum import Enum
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "src"))
 
 from ai.employee import Agent
-from ai.agent_factory import AgentFactory, AgentRole
 from ai.providers import get_provider
 
 

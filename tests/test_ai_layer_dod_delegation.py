@@ -279,10 +279,8 @@ def backfill_cases(tmp_path_factory):
     工具生命周期用例用独立的 ToolRegistry 走完必要的前置步骤。
     """
     from src.ai.ada import ComputeEngine
-    from src.ai.agent_factory import (
-        AgentRuntimeService,
-    )
-    from src.ai.collaboration import AgentMessage, MessageBus, MessageKind
+    from src.ai.agent_bindings import AgentMemory
+    from src.kernels.event import publish_event
     from src.ai.conversation_store import ConversationStore
     from src.ai.employee import Agent
     from src.ai.evolution import EvolutionEngine
@@ -297,7 +295,6 @@ def backfill_cases(tmp_path_factory):
     tmp = tmp_path_factory.mktemp("dod_backfill")
     conv_db = str(tmp / "dod_conv.db")
     conv = ConversationStore(db_path=conv_db)
-    bus = MessageBus()
     world = WorldInterface(
         adapters=[FilesystemAdapter()],
         authorize=lambda _r: True,
@@ -331,8 +328,8 @@ def backfill_cases(tmp_path_factory):
         return True
 
     return [
-        ("P3 agent_runtime.start", "p3.agent_runtime.start",
-         lambda: AgentRuntimeService(agent=_agent()).start()),
+        ("P3 agent_memory.store", "memory.store",
+         lambda: AgentMemory(principal="dod-a").store("dod_p3", {"x": 1})),
         ("P3 runtime_scope.bind", "p3.runtime_scope.bind",
          lambda: _bind_scope_case()),
         ("P5 conversation.append", "p5.conversation.append",
@@ -342,8 +339,8 @@ def backfill_cases(tmp_path_factory):
         ("P9 tool.activate", "p9.tool.activate", lambda: _tool_case("activate", 3)),
         ("P9 tool.suspend", "p9.tool.suspend", lambda: _tool_case("suspend", 4)),
         ("P9 tool.revoke", "p9.tool.revoke", lambda: _tool_case("revoke", 5)),
-        ("P10 bus.send", "p10.bus.send",
-         lambda: bus.send(AgentMessage("dod-m", "a", "b", MessageKind.TELL, {"x": 1}))),
+        ("P10 event.publish", "event.publish",
+         lambda: publish_event("dod.p10", "dod", {"x": 1})),
         ("P11 perception.perceive", "p11.perception.perceive",
          lambda: TextPerceiver().perceive("dod probe")),
         ("P11 ada.run_python", "p11.ada.run_python",

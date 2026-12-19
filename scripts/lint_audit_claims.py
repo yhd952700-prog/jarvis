@@ -380,8 +380,7 @@ RULES: List[dict] = [
         #     STATIC `system_prompt` plus the current task and calls the
         #     provider — no `_memory.search` / `recall` / `get` anywhere in
         #     that path.
-        #   * `AgentRuntimeService.execute()` (src/ai/agent_factory.py) merely
-        #     delegates to the above.
+        #   * `Agent.execute()` (src/ai/employee.py) is the sole execution path.
         #   * `AgentMemory` exposes `store()` and `recall()`, but `execute()`
         #     never calls them — so a planted memory entry changes nothing
         #     about a run (this is exactly what killed

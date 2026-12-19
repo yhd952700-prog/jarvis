@@ -49,6 +49,7 @@ class ComputeEngine:
         code: str,
         timeout: Optional[int] = None,
         memory_limit: Optional[int] = None,
+        space_id: Optional[str] = None,
     ) -> ExecutionResult:
         """§35 Run Python code inside the Compute Sandbox (real subprocess).
 
@@ -72,6 +73,9 @@ class ComputeEngine:
             command=[sys.executable, "-c", code],
             resource_limits=limits,
             timeout=effective_timeout,
+            # Real Space binding: missing space_id is REJECTED by the
+            # backend gate, never executed unattributed.
+            space_id=space_id,
         )
 
     @observe("ada.compute_engine.analyze")

@@ -399,9 +399,16 @@ class CodeRunnerTool(BaseTool):
             min_value=0.1,
             max_value=30.0,
         ),
+        ParameterSchema(
+            name="space_id",
+            type=str,
+            description="Caller's real Space id (required by the sandbox gate)",
+            required=False,
+        ),
     ]
 
-    def _execute(self, code: str, timeout: float = 5.0) -> Any:
+    def _execute(self, code: str, timeout: float = 5.0,
+                 space_id: str = "") -> Any:
         """Execute Python code via the RestrictedPython backend.
 
         The backend provides capability isolation (no import / open / eval /
@@ -430,6 +437,7 @@ class CodeRunnerTool(BaseTool):
             execution_id=execution_id,
             command=[sys.executable, "-c", code],
             timeout=max(1, int(timeout)),
+            space_id=space_id or None,
         )
 
         if not exec_result.success:

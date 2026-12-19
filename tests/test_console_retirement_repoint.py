@@ -114,3 +114,24 @@ def test_mascot_png_no_longer_depends_on_legacy_console_tree() -> None:
     assert path is not None
     assert path.name == "jarvis-soft-companion.png"
     assert path.stat().st_size == 82958
+
+
+def test_step8_zero_reference_surfaces_stay_zero() -> None:
+    """第六批片C 步8 证据锁：已清零面不得回潮（删树前置证据）。
+
+    ui2 作者源与 islands 组件层不引用旧 console 主题/源码树；
+    插件与集成面不引用旧 console。任一回潮即红，删除批据此复扫。
+    """
+    root = Path(__file__).resolve().parents[1]
+    needles = ("console-src", "console/theme", "console/assets",
+               "console/index")
+    surfaces = [root / "ui2-clean" / "index.html"]
+    surfaces += sorted((root / "frontend" / "src").rglob("*.tsx"))
+    surfaces += sorted((root / "frontend" / "src").rglob("*.ts"))
+    for path in surfaces:
+        text = path.read_text(encoding="utf-8")
+        for needle in needles:
+            assert needle not in text, (path, needle)
+    for base in ("src/plugins", "src/integrations"):
+        for path in sorted((root / base).rglob("*.py")):
+            assert "console" not in path.read_text(encoding="utf-8"), path

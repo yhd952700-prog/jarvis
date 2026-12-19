@@ -361,6 +361,17 @@ function LogModal({ snap, bridge }:
 }
 
 function ModalView({ snap, bridge }: { snap: ModalSnap; bridge: ModalBridge }) {
+  // Close affordance is rendered by the island itself (sixth batch B:
+  // the walkfix enhanceModal enhancer that injected .modal-close into
+  // every modal is deleted; each modal island owns its close button).
+  return (<>
+    <button type="button" className="modal-close" aria-label="关闭"
+      onClick={() => bridge.onClose()}>×</button>
+    <ModalBody snap={snap} bridge={bridge} />
+  </>);
+}
+
+function ModalBody({ snap, bridge }: { snap: ModalSnap; bridge: ModalBridge }) {
   switch (snap.kind) {
     case "confirm": return <ConfirmModal snap={snap} bridge={bridge} />;
     case "dispatch": return <DispatchModal snap={snap} bridge={bridge} />;

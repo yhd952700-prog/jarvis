@@ -24,8 +24,8 @@ def test_workbench_sources_exist():
                  "skills-island.tsx", "apps-island.tsx",
                  "session-island.tsx", "notify-island.tsx", "mobile-island.tsx",
                  "settings-island.tsx", "org-stage-island.tsx",
-                 "cards-island.tsx", "modal-island.tsx",
-                 "live-updates.ts", "markdown-stream-blocks.ts",
+                 "cards-island.tsx", "modal-island.tsx", "menus-island.tsx",
+                 "composer-island.tsx", "live-updates.ts", "markdown-stream-blocks.ts",
                  "transcript-follow.ts", "entry.ts"):
         assert (ROOT / "frontend/src/workbench" / name).is_file(), name
     assert (ROOT / "docs/frontend-five-comparison-20261219.md").is_file()
@@ -46,7 +46,9 @@ def test_no_patch_overlap_in_replaced_modules():
                      "apps-island.tsx", "session-island.tsx",
                      "notify-island.tsx", "mobile-island.tsx",
                      "settings-island.tsx", "org-stage-island.tsx",
-                     "cards-island.tsx", "modal-island.tsx", "live-updates.ts", "entry.ts")
+                     "cards-island.tsx", "modal-island.tsx",
+                     "menus-island.tsx", "composer-island.tsx",
+                     "live-updates.ts", "entry.ts")
     )
     # Structured snapshots only: no HTML-string channel, no local style block.
     assert "dangerouslySetInnerHTML" not in workbench
@@ -70,6 +72,7 @@ def test_no_patch_overlap_in_replaced_modules():
     assert src_files == [
         "workbench/apps-island.tsx",
         "workbench/cards-island.tsx",
+        "workbench/composer-island.tsx",
         "workbench/computer-island.tsx",
         "workbench/connect-island.tsx",
         "workbench/create-island.tsx",
@@ -78,6 +81,7 @@ def test_no_patch_overlap_in_replaced_modules():
         "workbench/islands.tsx",
         "workbench/live-updates.ts",
         "workbench/markdown-stream-blocks.ts",
+        "workbench/menus-island.tsx",
         "workbench/mobile-island.tsx",
         "workbench/modal-island.tsx",
         "workbench/model-usage-island.tsx",
@@ -136,14 +140,16 @@ def test_room_computer_islands_second_batch():
     for term in ("compScopeHTML", "teamCompHTML", "data-jc-comp",
                  "function computerHTML", "consoleHTML", "paintMascotConsole",
                  "waitingHTML", "blockedHTML", "sharedCur", "jcSharedIn",
-                 "sendSharedThreadMessage", "getSharedThread",
+                 "readSharedThread", "function sendSharedThread(",
+                 ".sendSharedThread(",
                  'data-bc-zone="computer"'):
         assert term not in HTML, term
     assert "mountRoomIsland" in HTML and "mountComputerIsland" in HTML
     assert "renderComputerIsland" in HTML and "renderRoomIsland" in HTML
     # Real API wiring, no fabricated screen/session.
     for term in ("computerSummary", "botActivity", "listSharedThreads",
-                 "createSharedThread", "handoffSharedThread"):
+                 "createSharedThread", "handoffSharedThread",
+                 "getSharedThread", "sendSharedThreadMessage"):
         assert term in HTML, term
 
 def test_connect_usage_islands_replace_old_html():
@@ -519,3 +525,99 @@ def test_modal_island_fifth_batch():
     assert author.count("data-act") <= 36
     assert author.count("addEventListener") <= 41
     assert author.count("!important") <= 15
+
+
+def test_menus_island_sixth_batch():
+    """Batch 6A: bot context menu + jcAppsPop are one structured
+    menus island; old HTML-string menu rendering, data-a/data-move/
+    data-apps-pop dispatch, the jcAppsPop data-act trigger and the
+    duplicate menu keydown listener are deleted. State stays
+    adapter/store, actions return through the existing single
+    adapter channel, typeahead stays the single JarvisClean.ui
+    utility passed through the bridge."""
+    src = (ROOT / "frontend/src/workbench/menus-island.tsx").read_text(
+        encoding="utf-8")
+    for term in ("mountBotMenu", "mountAppsPop", "取消置顶", "移至",
+                 "暂不归属空间", "还没有空间，先建空间", "标为未读",
+                 "新窗口打开", "复制对话 ID", "从侧边栏隐藏",
+                 "连接应用", "工具", "技能"):
+        assert term in src, term
+    for term in ("dangerouslySetInnerHTML", "<style", "localStorage",
+                 "sessionStorage", "console.", "fetch(",
+                 "new EventSource", "data-act"):
+        assert term not in src, term
+    author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
+        HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
+    for term in ("data-a=\"", "data-move", "data-apps-pop",
+                 'data-act="jcAppsPop"',
+                 'menu.classList.contains("on")',
+                 'pop.classList.contains("on")'):
+        assert term not in author, term
+    for term in ("mountBotMenu", "mountAppsPop", "jcCloseAppsPop",
+                 "appsGridBtn", "jcBotPrefs", "jcClearUnread",
+                 "jcUnhideAll", "updateEmployee", "deleteEmp",
+                 "JarvisClean.ui.typeaheadText",
+                 "JarvisClean.ui.typeaheadMatch",
+                 "JarvisClean.ui.isTypeaheadKey",
+                 'register("botmenu"'):
+        assert term in author, term
+    # Counts only fall against the batch-5 merged baseline.
+    assert author.count("innerHTML") <= 40
+    assert author.count("data-act") <= 33
+    assert author.count("addEventListener") <= 40
+    assert author.count("!important") <= 15
+def test_fe6_walkfix_enhancers_islandized():
+    """Sixth batch B: walkfix-js enhancer segment dissolved item by
+    item (nav/comp double-trigger deleted, attach/mention/chips ->
+    composer island, next-steps -> org/usage empty states,
+    enhanceModal -> islands render own modal-close/modal-foot,
+    compressModels -> connect island source texts, dedupeCreate dead,
+    enhanceAdvanced -> profile island derived tool permission /
+    three approval options / backup != main model). Chat panel shell
+    island-ized; jcFixInherit/onboarding/syncCreateEntry dead
+    enhancers deleted. No new interceptor/observer/CSS override."""
+    composer = (ROOT / "frontend/src/workbench/composer-island.tsx").read_text(
+        encoding="utf-8")
+    profile = (ROOT / "frontend/src/workbench/profile-island.tsx").read_text(
+        encoding="utf-8")
+    session = (ROOT / "frontend/src/workbench/session-island.tsx").read_text(
+        encoding="utf-8")
+    connect = (ROOT / "frontend/src/workbench/connect-island.tsx").read_text(
+        encoding="utf-8")
+    for src in (composer, profile, session, connect):
+        assert "dangerouslySetInnerHTML" not in src
+        assert "<style" not in src
+    for term in ("mountComposerIsland", "attach-btn", "jc-mention",
+                 "onFiles", "onDrop"):
+        assert term in composer, term
+    for term in ("toolPermOf", "approvalHint(f.approval, bridge.live)",
+                 'modelSelect("fBackup"', "modal-close", "modal-foot"):
+        assert term in profile, term
+    assert 'id="fToolPerm"' not in profile
+    assert "mountChatPanel" in session and "jc-chat-panel" in session
+    assert "未接通真实测试" in connect
+    assert "模型编号（点选" not in connect
+    author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
+        HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
+    for term in ('id="walkfix-js"', "function enhanceModal",
+                 "function enhanceAdvanced", "function compressModels",
+                 "function dedupeCreate", "function jcFixInherit",
+                 "function syncCreateEntry", "jcMentionBox",
+                 "jcPickMention", "jcDropAttach", "jcCloseChatPanel",
+                 "function jcPanel(", "function jcOpenPanel",
+                 'data-act="jcDropAttach"', 'data-act="jcPickMention"',
+                 'data-act="jcCloseChatPanel"'):
+        assert term not in author, term
+    for term in ("mountComposerIsland", "mountChatPanel",
+                 "composerDesk", "attachChipsDesk", "jcChatPanelMount",
+                 "jcComposerFiles", "uploadFile"):
+        assert term in author, term
+    # Counts only fall against the batch-6 baseline (42/34/41/15).
+    assert author.count("innerHTML") <= 30
+    assert author.count("data-act") <= 31
+    assert author.count("addEventListener") <= 37
+    # !important 15 -> 9: six 0-diff priorities deleted after
+    # computed-style experiments (no-emp display, phComp pair,
+    # set-wrap columns, ls-stage reduced-motion pair redundant with
+    # the global rule); nine kept with measured diffs / a11y reasons.
+    assert author.count("!important") <= 9

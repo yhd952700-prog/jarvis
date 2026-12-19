@@ -53,13 +53,31 @@ jobs:
       - name: Stage pinned Node runtime for dual-engine sidecar
         shell: pwsh
         run: |
-          node --version
+          # Fail early, before the venv/payload build: the staged
+          # runtime must be exactly the pin and byte-identical to the
+          # official win-x64/node.exe registered in the manifest
+          # (stage_payload re-verifies at payload time; this is the
+          # same single manifest authority, checked at staging).
+          $manifest = Get-Content packaging\dual-engine-manifest.json -Raw | ConvertFrom-Json
+          $pin = $manifest.node.version
+          $version = (node --version).Trim()
+          if ($version -ne "v$pin") { throw "Node $version != pinned v$pin" }
           $nodeExe = (Get-Command node).Source
           $nodeDir = Split-Path $nodeExe
           New-Item -ItemType Directory -Force packaging\node-runtime | Out-Null
           Copy-Item $nodeExe packaging\node-runtime\node.exe
           Copy-Item (Join-Path $nodeDir "LICENSE") packaging\node-runtime\LICENSE
+          $expected = $manifest.node.official_sha256.'win-x64/node.exe'
+          $actual = (Get-FileHash packaging\node-runtime\node.exe -Algorithm SHA256).Hash.ToLower()
+          if ($actual -ne $expected) { throw "staged node.exe SHA256 $actual != official $expected" }
+          Write-Host "Staged Node $version, official SHA256 verified"
           Get-ChildItem packaging\node-runtime
+
+      # The pinned runtime must actually run the sidecar cores on
+      # Windows before it is bundled (zero-dependency node:test).
+      - name: Sidecar tests on pinned Node
+        shell: pwsh
+        run: node --test "sidecar/src/**/*.test.ts"
 
       - name: Install Inno Setup 6
         shell: pwsh
@@ -108,6 +126,8 @@ jobs:
                            "dist\payload\app\ui2-workbench\rig\assets\rig-13\base.png",
                            "dist\payload\app\ui2-workbench\rig\assets\rig-14\base.png",
                            "dist\payload\app\sidecar\src\server.ts",
+                           "dist\payload\app\sidecar\src\routines-schedule.ts",
+                           "dist\payload\app\compliance\DUAL-ENGINE-SBOM.json",
                            "dist\payload\app\runtime-node\node.exe",
                            "dist\payload\app\runtime-node\LICENSE",
                            "dist\payload\app\packaging\dual-engine-manifest.json")) {

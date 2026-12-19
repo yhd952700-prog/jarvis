@@ -40,7 +40,7 @@
 | `ui2-clean/build-candidate.py` | 2417 | `ad6f0c7c0766311fb0953d70d59b283b` |
 | `ui2-clean/foundation.inline.js` | 40653 | `b65798936fb6d35d797528a2e22f288b` |
 | `ui2-clean/hermes.inline.js` | 11925 | `3880c6badfaf09b4f720d7e978f82e38` |
-| `ui2-clean/index.html` | 1204493 | `ea2c23aee6d891fc6d3db5e60251c9f3` |
+| `ui2-clean/index.html` | 1205317 | `7bcfc0282c2dfc7e4fc0d6cb2e0e4f20` |
 | `ui2-clean/manifest.webmanifest` | 629 | `d80173d96ac0750c67705413fae08971` |
 | `ui2-clean/sync-workbench.py` | 3626 | `9b1fa6819210eefc94dc1aae6cdbaea1` |
 | `ui2-clean/icons/icon-192.png` | 33247 | `f2576493007ce24ce5c9909970fcd151` |
@@ -57,23 +57,23 @@
 | `frontend/vite.islands.config.ts` | 684 | `70c7d8be0b1af79713cccf1a7d37ae62` |
 | `frontend/scripts/inject-islands.mjs` | 982 | `28ed7a06daf36e7c8f13772fa1eeecfb` |
 | `frontend/src/workbench/apps-island.tsx` | 19127 | `288775b950ebb497e3657322879c7cd3` |
-| `frontend/src/workbench/cards-island.tsx` | 19688 | `3cee8d078d80d1d174101770797af2f5` |
+| `frontend/src/workbench/cards-island.tsx` | 19754 | `2cfb3852828cfb8d53eaa201a1dc7aca` |
 | `frontend/src/workbench/computer-island.tsx` | 14154 | `a4dfc406379e1a58d4d84a139693e939` |
 | `frontend/src/workbench/connect-island.tsx` | 19363 | `882b2823b91d0df6de3065268705da92` |
 | `frontend/src/workbench/create-island.tsx` | 3286 | `fcfba9ae0ec4eb9b17c01e151f4f501d` |
-| `frontend/src/workbench/entry.ts` | 1531 | `a829d1d318b1dfe45af98904da2532b6` |
+| `frontend/src/workbench/entry.ts` | 1714 | `189fde1df7e7489da62948a60ec995ba` |
 | `frontend/src/workbench/files-island.tsx` | 8347 | `2a72b957ce48a00da06f58ee4f0ba4b8` |
 | `frontend/src/workbench/islands.tsx` | 10382 | `a91c15159b277f2dde51e51714ac7bcd` |
 | `frontend/src/workbench/live-updates.ts` | 11794 | `ad636c975e3db1df2575fae9c8c606af` |
 | `frontend/src/workbench/markdown-stream-blocks.ts` | 11752 | `5f9243c3adefbcd4741b98f704a9b995` |
-| `frontend/src/workbench/mobile-island.tsx` | 6820 | `f002007fc4252101d2a90ad3d68a8ef2` |
+| `frontend/src/workbench/mobile-island.tsx` | 6850 | `f220173c0d45b3742bf0fa1ee5018a11` |
 | `frontend/src/workbench/model-usage-island.tsx` | 13492 | `06d7b91b65a45df43d74214d9f78b3c7` |
 | `frontend/src/workbench/notify-island.tsx` | 6925 | `c6fdcd2e542b5b7830ca7195df67d502` |
-| `frontend/src/workbench/org-stage-island.tsx` | 23376 | `116014be159c9c60f3f30c1bd00ccc62` |
+| `frontend/src/workbench/org-stage-island.tsx` | 23399 | `d363675d16ab4641d28e80b3121e7eee` |
 | `frontend/src/workbench/profile-island.tsx` | 37546 | `3e4e5a5892489bf749668596caa67b78` |
 | `frontend/src/workbench/room-island.tsx` | 8427 | `524d13633d1a234e3f24514d35f92c88` |
 | `frontend/src/workbench/session-island.tsx` | 9694 | `2be02a21f05cd984f9a2ec304bf2f21c` |
-| `frontend/src/workbench/settings-island.tsx` | 32799 | `0ac8c25eeb8ba17b20faec3a5d659aee` |
+| `frontend/src/workbench/settings-island.tsx` | 53138 | `0135931ee10930746fe3fec9032cd894` |
 | `frontend/src/workbench/skills-island.tsx` | 25980 | `3eed19f9bedf52d638770f911c9f5d1d` |
 | `frontend/src/workbench/task-island.tsx` | 6821 | `825667dc58f189a6b81427e5cb0f6a17` |
 | `frontend/src/workbench/terminal-island.tsx` | 8369 | `6991825beea9d78af0023f9ebb7c0d49` |
@@ -84,7 +84,7 @@
 | 文件 | 字节 | md5 |
 |---|---:|---|
 | `ui2-workbench/build-single-file.py` | 4681 | `b342c52d620f81dd3e8056cc8ca0304f` |
-| `ui2-workbench/index.html` | 1204493 | `ea2c23aee6d891fc6d3db5e60251c9f3` |
+| `ui2-workbench/index.html` | 1205317 | `7bcfc0282c2dfc7e4fc0d6cb2e0e4f20` |
 | `ui2-workbench/manifest.webmanifest` | 629 | `d80173d96ac0750c67705413fae08971` |
 | `ui2-workbench/sw.js` | 5566 | `548bdaf247214654a03df7e4618592fe` |
 | `ui2-workbench/icons/icon-192.png` | 33247 | `f2576493007ce24ce5c9909970fcd151` |
@@ -183,13 +183,13 @@
 | `ui2-workbench/rig/assets/rig-14/mouth.png` | 5981 | `3f0bff27768bdc71d1581392bb81755c` |
 | `ui2-workbench/rig/assets/rig-14/rig.json` | 1105 | `227eed9341408efd3d2ce9fddd12edc5` |
 
-### design/（3 文件）— 设计文件（注意 tokens.json 为旧 console 世代，见 §4 末注）
+### design/（3 文件）— 设计文件（tokens.json 为 ui2 :root 生成镜像，见 §4 末注）
 
 | 文件 | 字节 | md5 |
 |---|---:|---|
-| `design/VISUAL-SPEC.md` | 2743 | `4b52b4b155e8abc66d3e73778693264e` |
-| `design/tokens.json` | 707 | `dbd69cd6ecb9c17cbccbc8e452495511` |
-| `design/site/index.html` | 2682 | `e3696651fa5149ea096d554e3ef9f143` |
+| `design/VISUAL-SPEC.md` | 2399 | `071ca0e372cbc77cd652199dbbcc1684` |
+| `design/tokens.json` | 2791 | `ad37c9d291ee8c43fa601f6590972ef4` |
+| `design/site/index.html` | 2748 | `370afddf0cef62448cea3b39e57bcbfc` |
 
 ### assets/（1 文件）— 应用图标
 
@@ -340,7 +340,7 @@
 
 - 字体：全局 `*{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}`（ui2-clean/index.html 第 38 行实测）；无网络字体、无等宽字体栈声明。
 - 图标：内联 SVG（index.html 内 `<svg` 16 处）+ PWA 图标 `ui2-clean/icons/icon-192.png` / `icon-512.png`（manifest any+maskable，theme/background `#f4efe4` 与 --paper 一致）+ `assets/jarvis.ico`；吉祥物图为内嵌 data:image（AVATARS src）+ rig 分层 PNG。
-- 注（实测分歧，不擅改）：`design/tokens.json` 与 `design/VISUAL-SPEC.md` 是旧 console 世代 tokens（白底/浅灰卡/橙 #E8821E），与 ui2 现行暖纸面变量不一致；ui2 形态以本节 :root 实测为准，tokens.json 的去留归治理线裁定，本基线只登记。
+- 注（2026-12-19 分片 B 已处置）：本节 :root 84 变量为 Design Tokens 唯一权威；`design/tokens.json` 已改为其生成镜像（`scripts/generate_design_tokens.py --check` 守漂移，禁手改）。旧 console 世代 `--jarvis-*` 值（白底/浅灰卡/橙 #E8821E）在 `console-src/src/styles/tokens.css` 与 `design/site/index.html` 冻结不变（外观零变化），非设计权威，随旧控制台退役登记串行删除。
 
 ## 5. 吉祥物家族 ID 定版（14 + 本体）
 
@@ -364,7 +364,7 @@
 | `jarvis-family-13` | 星际领航 | 透明宇航头盔 · 金星徽 · 火箭臂章 | `rig/assets/rig-13/` |
 | `jarvis-family-14` | 晨光厨师 | 厨师帽 · 珊瑚领巾 · 金打蛋器 | `rig/assets/rig-14/` |
 
-每款 rig 5 层（base/accessory/eyeL/eyeR/mouth）+ rig.json，13 状态动画类 `mascot-anim-*`（idle/listening/thinking/planning/working/tool/awaiting/waiting-input/blocked/completed/error/paused/offline/collaborating，waiting_for_input 与 waiting-input 两类名并存为实测现状）。
+每款 rig 5 层（base/accessory/eyeL/eyeR/mouth）+ rig.json，13 状态动画类 `mascot-anim-*`（idle/listening/thinking/planning/working/tool/awaiting/waiting-input/blocked/completed/error/paused/offline/collaborating，动画类唯一式 `mascot-anim-waiting-input`（2026-12-19 分片 B 收敛，旧下划线式已删；状态值仍为 `waiting_for_input`））。
 
 ## 6. 截图基线登记（复用 fe4 合并版双端复拍，不重复拍）
 
@@ -431,20 +431,42 @@
 | `mobile390-23-chat-real.png` | 390x844 | 43759 | `dbf970c61f273212e3cbfff1741bcfc5` |
 | `mobile390-24-settings-bot-reminder.png` | 390x844 | 56126 | `2ebe01bfab0d73a654a8123f1038d4cf` |
 
-### 截图缺口（如实登记，补拍前不算覆盖）
+### 截图缺口核销（2026-12-19 补拍完成，shots4）
 
-- 已覆盖弹窗/菜单面：菜单（05）、创建表单含吉祥物 14 选 1（02）、建空间（07）、保险库添加条目（21）、设置五组与提醒卡（12-14/24）。
-- 缺口：审批卡弹窗（敏感动作 always-ask 卡面）、连接模型弹窗/订阅 OAuth 面、删除/归档二次确认弹窗、通知铃面板、宫格（连接应用/工具/技能）展开面板特写、Living 舞台全屏特写（08 为公司舞台页非全屏）、旧状态+干净状态双态对照组（22 仅旧状态重载一张）、真实后端连接态（本套为 file:// 原型态，聊天为诚实未连接态 04/23）。
-- 补拍命令（同尺寸同数据，沿用本套脚本口径；补拍后把新图 md5 追加登记本节）：
+原 8 缺口已全部补拍核销：审批卡弹窗（35，另加开放全部权限确认弹窗 36）、连接模型订阅 OAuth 面（27）、删除/归档二次确认弹窗（29/28）、通知铃面板（26）、宫格展开面板（25）、Living 舞台全幅+元素特写（30/31；实测无全屏按钮，特写为 .ls-stage 元素截图）、旧状态+干净状态双态对照组（33/32，md5 与基线 22/01 逐字节相同）、真实后端连接态（34，e060a274 src.gateway + JARVIS_UI2_DIR=ui2-clean，mode=live，桌面建员工手机同数据）。
 
-```bash
-cd ~/workspace/jarvis-2.0-programme/shots-frontend-five4-merged-20261219
-# 以 verify_merged.py 为模板新增弹窗面步骤（桌面 1440x900 / 手机 390x844，
-# 同一 chromium_headless_shell-1255、同一 file:// 入口、同一造数顺序），然后：
-python3 verify_merged.py   # 或补拍脚本，输出新 PNG 到新目录 shots-visual-baseline-gap-<日期>/
-python3 ~/workspace/recovery/YHD-visual-baseline/docs/visual-baseline-diff.py \
-  ~/workspace/jarvis-2.0-programme/shots-frontend-five4-merged-20261219 <新截图目录>
-```
+- 目录：`~/workspace/jarvis-2.0-programme/shots-visual-baseline-gap-20261219/`（REPORT.md 为拍摄报告；verify_gap.py 原型态 18 张 + verify_live.py 真后端 6 张；桌面 1440x900 / 手机 390x844，同造数小衡/市场部，双端零 pageerror）。
+- 审批卡为真后端 pending 审批单卡面：开放全部权限确认（36）后敏感类 communication/send_email evaluate(create_request) 建单，permApprovalCards()=1。手机 34 与 35 同哈希（打开聊天时卡已在框），如实登记。
+- diff 工具自测 PASS（同图 0 / 扰动 0.007716）。
+
+共 24 张（桌面 12 + 手机 12）：
+
+| 截图 | 尺寸 | 字节 | md5 |
+|---|---|---:|---|
+| `desktop1440-25-grid-pop.png` | 1440x900 | 156527 | `f791bedb067ae9892b75652383b57eb3` |
+| `desktop1440-26-notify-panel.png` | 1440x900 | 154606 | `0c4c2c2aa2acfe8cb4d8ca743f7caff2` |
+| `desktop1440-27-models-oauth.png` | 1440x900 | 106253 | `cede24b9ab5dc4ff40bf55a4c1caf23e` |
+| `desktop1440-28-archive-confirm.png` | 1440x900 | 106304 | `e9b6092cba60e3e18fe678a179abdcfa` |
+| `desktop1440-29-delete-confirm.png` | 1440x900 | 104951 | `acfb1d6f028c408dbeeccac6582d93c1` |
+| `desktop1440-30-living-stage-full.png` | 1440x900 | 110838 | `8d45e3d0ef1419b19a5ea3cb4e92964f` |
+| `desktop1440-31-living-stage-closeup.png` | 828x256 | 23900 | `ad3bc9d26ffe1fa9806cec8fb9a1cf90` |
+| `desktop1440-32-dualstate-clean.png` | 1440x900 | 24011 | `286faf03372b0465519eddf645c03c12` |
+| `desktop1440-33-dualstate-oldstate.png` | 1440x900 | 146967 | `59e31764df805b0f3dbaf904c753f9c3` |
+| `desktop1440-34-live-backend-chat.png` | 1440x900 | 175980 | `2c9e4de94508f108f5763a6ad884aea8` |
+| `desktop1440-35-approval-card.png` | 1440x900 | 183316 | `60b5e064064d3075cb8f3d765a36b7aa` |
+| `desktop1440-36-grant-all-confirm.png` | 1440x900 | 191411 | `76dfc58d6f0e81aad32dc96b7f8e60b5` |
+| `mobile390-25-grid-pop.png` | 390x844 | 24928 | `c83cce1875aeb6d93136d3e2fabbadd6` |
+| `mobile390-26-notify-panel.png` | 390x844 | 32883 | `7bc2dc31738404495f28ee8c46e87d1f` |
+| `mobile390-27-models-oauth.png` | 390x844 | 58614 | `85148554a20a46dd518090133dc7a8c9` |
+| `mobile390-28-archive-confirm.png` | 390x844 | 56450 | `3729b72a5ddcf89485aeab1bb734d455` |
+| `mobile390-29-delete-confirm.png` | 390x844 | 55642 | `91e9070132a60ab2fd7aec7dbc9203eb` |
+| `mobile390-30-living-stage-full.png` | 390x844 | 58632 | `49c84273c3b94db21b7ec0a71df63051` |
+| `mobile390-31-living-stage-closeup.png` | 356x284 | 20450 | `e70f9b6f4f16e33c619c6b4e41a1544e` |
+| `mobile390-32-dualstate-clean.png` | 390x844 | 15879 | `ddaadedf21299ee335abb19449a535a8` |
+| `mobile390-33-dualstate-oldstate.png` | 390x844 | 24900 | `97ac5c6f85306a6eb53c36937d510443` |
+| `mobile390-34-live-backend-chat.png` | 390x844 | 59621 | `1e5626719ef04c518962ad0a87a74266` |
+| `mobile390-35-approval-card.png` | 390x844 | 59621 | `1e5626719ef04c518962ad0a87a74266` |
+| `mobile390-36-grant-all-confirm.png` | 390x844 | 63933 | `12332b21bb999179a6f79ce9c6d381a0` |
 
 ## 7. 替换前后对照流程（修复门）
 

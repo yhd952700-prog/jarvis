@@ -1,10 +1,10 @@
 """B-06 PC approval_requests 只读聚合进 approvals-center 负测。
 
-串行条件：approval-peer 未合并，本片只做与之零重叠的只读聚合件；
-通用单 Space 回填（写面）待其合并后串行。聚合判定 fail-closed：
-root（PC 唯一决定权威）全见；非 root 仅 space 绑单 + membership
-命中可见；NULL-space 通用单对非 root 默认不可见（owners 含默认
-账号也不泄漏）；过期 pending 不聚合；中心不可决（409），决定仍
+通用单 Space 回填已落地（backend-five6 分片 D：写面按 bot 绑定
+解析）。聚合判定 fail-closed：root（PC 唯一决定权威）全见；非 root
+仅 space 绑单（含回填通用单）+ membership 命中可见；无绑定
+NULL-space 单对非 root 默认不可见（owners 含默认账号也不泄漏）；
+过期 pending 不聚合；中心不可决（409），决定仍
 走 /api/v2/approval-requests 既有面，PC 账不双写。
 """
 from __future__ import annotations
@@ -83,7 +83,7 @@ def _seed(pc_env):
     generic = svc.create_approval_request(
         agent_id="bot-a", title="通用单", category="tool", action="send")
     assert bound["space_id"] == space_id
-    assert generic["space_id"] is None
+    assert generic["space_id"] == space_id  # 写回填 bot-a 绑定 Space
     return bound, generic
 
 
@@ -100,9 +100,10 @@ def test_pc_aggregation_root_sees_all_nonroot_fail_closed(pc_env):
         assert _pc_ids(client) == []
         assert client.get(
             "/v1/approvals-center/summary").json()["pc_pending"] == 0
-    # 成员 alice：仅绑单可见（通用单 NULL-space 默认不可见），只读。
+    # 成员 alice：绑单+回填通用单可见，只读；非成员仍零泄漏（上）。
     holder["viewer"] = ALICE
-    assert _pc_ids(client) == [bound["request_id"]]
+    assert sorted(_pc_ids(client)) == sorted(
+        [bound["request_id"], generic["request_id"]])
     body = client.get("/v1/approvals-center").json()
     item = [i for g in body["groups"] for i in g["approvals"]
             if i.get("origin") == "permission_center"][0]
