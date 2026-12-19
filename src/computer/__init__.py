@@ -45,8 +45,10 @@ from src.dual_engine.computer import (
     SidecarRefused,
     SidecarUnavailable,
     default_client as get_default_client,
+    default_sidecar_status,
     get_default_sidecar_client,
     reset_default_client,
+    restart_default_sidecar,
     reset_default_sidecar_client,
 )
 from src.dual_engine.supervisor import SidecarSupervisor
@@ -67,6 +69,7 @@ __all__ = [
     "SidecarUnavailable", "get_default_sidecar_client",
     "reset_default_sidecar_client",
     "get_default_client", "reset_default_client",
+    "default_sidecar_status", "restart_default_sidecar",
     "ComputerState", "Guard", "LeaseError", "ParamConstraint",
     "SandboxPolicyError", "blocked_bind_reason", "check_page_state",
     "check_url", "damage_recovery", "get_default_registry",

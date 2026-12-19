@@ -174,6 +174,8 @@ class SidecarSupervisor:
         # Emergency-stop latch (converged shard E): while latched every
         # call fails closed until restart() clears it.
         self._emergency_stopped = False
+        self._last_error: str | None = None
+        self._ever_started = False
         self.cold_start_ms: float | None = None
 
     # -- introspection ----------------------------------------------------
@@ -201,6 +203,119 @@ class SidecarSupervisor:
         """Recent sidecar stdout/stderr lines, token-redacted."""
         with self._lock:
             return list(self._diagnostics)
+
+    @property
+    def emergency_stopped(self) -> bool:
+        with self._lock:
+            return self._emergency_stopped
+
+    def status(self) -> dict[str, Any]:
+        """Honest state snapshot for health surfaces (never spawns).
+
+        The single status truth: ready/system-health/frontend all read
+        this shape instead of re-deriving sidecar state. ``state`` is
+        the supervisor state verbatim; a stopped/failed/emergency
+        sidecar is reported as such, never dressed up as ok.
+        ``needs_manual_restart`` is True exactly when automatic
+        recovery will not happen (emergency latch or restart budget
+        exhausted) and only an explicit restart() recovers."""
+        with self._lock:
+            now = time.monotonic()
+            in_window = sum(
+                1 for t in self._restart_times
+                if now - t <= self._config.restart_window_s)
+            state = self._state
+            if state is SupervisorState.RUNNING and (
+                self._child is None
+                or self._child.proc.poll() is not None
+            ):
+                # Monitor has not flipped state yet; a dead child is
+                # recovering, never reported as running/ok.
+                state = SupervisorState.RESTARTING
+            return {
+                "state": state.value,
+                "emergency_stopped": self._emergency_stopped,
+                "needs_manual_restart": bool(
+                    self._emergency_stopped
+                    or self._state is SupervisorState.FAILED
+                    or (self._ever_started
+                        and self._state is SupervisorState.STOPPED)),
+                "pid": self._child.proc.pid if self._child else None,
+                "node_version": self._node_version,
+                "restarts_in_window": in_window,
+                "max_restarts": self._config.max_restarts,
+                "restart_window_s": self._config.restart_window_s,
+                "last_error": self._last_error,
+                "cold_start_ms": self.cold_start_ms,
+            }
+
+    def ensure_running(
+        self, *, allow_start: bool = True, wait_s: float = 15.0
+    ) -> None:
+        """The one recovery判定 every caller shares (fail closed).
+
+        RUNNING returns. STARTING/RESTARTING waits for the monitor's
+        bounded-backoff respawn instead of refusing mid-recovery.
+        STOPPED starts only when ``allow_start`` (first use); after an
+        explicit/emergency stop callers pass False so nothing silently
+        respawns. FAILED (restart budget exhausted) and the emergency
+        latch never auto-recover here and never silently reset the
+        restart budget: only explicit restart() recovers."""
+        deadline = time.monotonic() + wait_s
+        while True:
+            with self._lock:
+                emergency = self._emergency_stopped
+                state = self._state
+            if emergency:
+                raise SidecarError(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar_emergency_stopped: restart required",
+                    retryable=True,
+                )
+            if state is SupervisorState.RUNNING:
+                with self._lock:
+                    child = self._child
+                if child is not None and child.proc.poll() is None:
+                    return
+                # Dead child, monitor has not flipped to RESTARTING
+                # yet: wait for its bounded-backoff respawn.
+                if time.monotonic() >= deadline:
+                    raise SidecarError(
+                        ErrorCode.SIDECAR_UNAVAILABLE,
+                        "sidecar recovery timed out (state=restarting)",
+                        retryable=True,
+                    )
+                time.sleep(0.05)
+                continue
+            if state in (SupervisorState.STARTING,
+                         SupervisorState.RESTARTING,
+                         SupervisorState.STOPPING):
+                if time.monotonic() >= deadline:
+                    raise SidecarError(
+                        ErrorCode.SIDECAR_UNAVAILABLE,
+                        f"sidecar recovery timed out (state={state.value})",
+                        retryable=True,
+                    )
+                time.sleep(0.05)
+                continue
+            if state is SupervisorState.FAILED:
+                raise SidecarError(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar_failed: restart budget exhausted "
+                    f"({self._config.max_restarts} restarts per "
+                    f"{self._config.restart_window_s:g}s); "
+                    "manual restart required",
+                    retryable=True,
+                )
+            # STOPPED
+            if not allow_start:
+                raise SidecarError(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar is stopped; manual restart required",
+                    retryable=True,
+                )
+            self.start()
+            return
 
     def __repr__(self) -> str:  # token deliberately excluded
         return (
@@ -243,11 +358,16 @@ class SidecarSupervisor:
             _started = time.monotonic()
             child = self._spawn_and_handshake()
             self.cold_start_ms = (time.monotonic() - _started) * 1000.0
-        except BaseException:
+        except BaseException as exc:
+            with self._lock:
+                self._last_error = str(
+                    getattr(exc, "message", exc))[:300]
             self._set_state(SupervisorState.FAILED)
             raise
         with self._lock:
             self._child = child
+            self._last_error = None
+            self._ever_started = True
         self._set_state(SupervisorState.RUNNING)
         self._monitor = threading.Thread(
             target=self._monitor_loop,
@@ -330,12 +450,17 @@ class SidecarSupervisor:
         outlive the global emergency stop."""
         with self._lock:
             self._emergency_stopped = True
+            self._last_error = "emergency stop latched"
         self.stop()
 
     def restart(self) -> dict[str, Any]:
-        """Clear the emergency-stop latch, respawn, return health."""
+        """Explicit manual recovery: clear the emergency-stop latch
+        and the restart budget, respawn, return health. This is the
+        only path out of FAILED/emergency; ensure_running never does
+        it silently."""
         with self._lock:
             self._emergency_stopped = False
+            self._restart_times.clear()
         self.stop()
         self.start()
         return self.health()
@@ -633,6 +758,8 @@ class SidecarSupervisor:
             try:
                 child = self._spawn_and_handshake()
             except SidecarError as exc:
+                with self._lock:
+                    self._last_error = exc.message[:300]
                 logger.warning(
                     "dual-engine sidecar restart attempt %s failed: %s",
                     attempt,
@@ -644,6 +771,7 @@ class SidecarSupervisor:
                     self._kill_child(child)
                     return False
                 self._child = child
+                self._last_error = None
             self._set_state(SupervisorState.RUNNING)
             return True
         if not self._stop_event.is_set():
@@ -653,5 +781,10 @@ class SidecarSupervisor:
                 self._config.max_restarts,
                 self._config.restart_window_s,
             )
+            with self._lock:
+                self._last_error = (
+                    "restart budget exhausted "
+                    f"({self._config.max_restarts} restarts per "
+                    f"{self._config.restart_window_s:g}s)")
             self._set_state(SupervisorState.FAILED)
         return False

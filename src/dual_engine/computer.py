@@ -248,21 +248,120 @@ _default_started = False
 
 
 def ensure_default_supervisor() -> Any:
-    """Running default supervisor, lazy first start only: after an
-    explicit stop (emergency stop) callers fail closed instead of
-    silently respawning; reset_default_client() recovers explicitly."""
+    """Running default supervisor via the supervisor's one recovery
+   判定 (ensure_running): lazy first start only, waits out crash
+    recovery (RESTARTING), and after an explicit/emergency stop or
+    restart-budget exhaustion callers fail closed with the honest
+    reason instead of silently respawning; restart_default_sidecar()
+    is the explicit manual recovery."""
     global _default_started
     supervisor = default_supervisor()
-    from src.dual_engine.supervisor import SupervisorState
-
-    if supervisor.state is not SupervisorState.RUNNING:
-        if _default_started:
-            raise SidecarUnavailableError(
-                "sidecar is stopped (emergency stop latch); "
-                "reset_default_client() to recover")
-        supervisor.start()  # raises typed SidecarError; caller fails closed
-        _default_started = True
+    try:
+        supervisor.ensure_running(allow_start=not _default_started)
+    except Exception as exc:
+        raise SidecarUnavailableError(
+            str(getattr(exc, "message", exc))) from exc
+    _default_started = True
     return supervisor
+
+
+def peek_default_supervisor() -> Any:
+    """The default supervisor if created, else None (never creates)."""
+    return _default_supervisor
+
+
+def default_sidecar_status() -> dict[str, Any]:
+    """Honest sidecar status for health surfaces; never spawns.
+
+    Before first use the sidecar is lazy by design: reported as
+    ``not_started`` (not dressed up as running/ok)."""
+    supervisor = _default_supervisor
+    if supervisor is None or not _default_started:
+        return {
+            "state": "not_started",
+            "emergency_stopped": False,
+            "needs_manual_restart": False,
+            "pid": None,
+            "node_version": None,
+            "restarts_in_window": 0,
+            "max_restarts": None,
+            "restart_window_s": None,
+            "last_error": None,
+            "cold_start_ms": None,
+        }
+    return supervisor.status()
+
+
+def sidecar_health_check() -> dict[str, Any]:
+    """The one sidecar readiness classification (health surfaces).
+
+    Advisory (``blocks_readiness=False``): a down sidecar fail-closes
+    budget/lease/routine decisions but must not pull the whole
+    gateway out of rotation. Every non-running state is ``degraded``
+    with an honest Chinese user message — never dressed up as ok,
+    including lazy ``not_started`` before first use."""
+    status = default_sidecar_status()
+    state = str(status["state"])
+    messages = {
+        "running": "双引擎运行中，预算/租约/例行判定正常。",
+        "starting": "双引擎正在启动，相关判定暂时会明确报错，稍候重试。",
+        "restarting": "双引擎崩溃后正在自动恢复，相关判定暂时会明确报错，稍候重试。",
+        "stopping": "双引擎正在停止，相关判定暂时会明确报错。",
+        "not_started": "双引擎尚未启动，首次使用预算/租约/例行判定时自动启动；启动失败会明确报错。",
+        "stopped": "双引擎已停止，预算/租约/例行判定已暂停（不会自动重启）；到设置 → 系统健康点「重启双引擎」恢复。",
+        "failed": "双引擎多次崩溃已停止自动恢复，预算/租约/例行判定已暂停；到设置 → 系统健康点「重启双引擎」恢复。",
+    }
+    if status["emergency_stopped"]:
+        message = ("双引擎已被急停锁定，预算/租约/例行判定已暂停"
+                   "（解除急停不会自动重启）；到设置 → 系统健康点"
+                   "「重启双引擎」恢复。")
+    else:
+        message = messages.get(state, f"双引擎状态未知（{state}），相关判定会明确报错。")
+    return {
+        "status": "healthy" if state == "running" else "degraded",
+        "blocks_readiness": False,
+        "display_status": {
+            "running": "双引擎运行中",
+            "starting": "双引擎启动中",
+            "restarting": "双引擎自动恢复中",
+            "stopping": "双引擎停止中",
+            "not_started": "双引擎待首次启动",
+            "stopped": "双引擎已停止",
+            "failed": "双引擎已失败",
+        }.get(state, "双引擎状态未知"),
+        "user_message": message,
+        **status,
+    }
+
+
+def emergency_stop_default_sidecar() -> dict[str, Any]:
+    """Latch the default sidecar stopped (global emergency stop).
+
+    Only a sidecar that has actually started is latched: emergency
+    stop before first use must not poison lazy first start after the
+    stop is cleared. A latched sidecar never silently respawns;
+    restart_default_sidecar() recovers explicitly."""
+    supervisor = _default_supervisor
+    if supervisor is None or not _default_started:
+        return {"latched": False, "state": "not_started"}
+    supervisor.emergency_stop()
+    return {"latched": True, "state": supervisor.state.value}
+
+
+def restart_default_sidecar() -> dict[str, Any]:
+    """Explicit manual recovery of the default sidecar (settings UI).
+
+    Clears the emergency latch / restart budget and respawns; raises
+    SidecarUnavailableError with the honest reason on failure."""
+    global _default_started
+    supervisor = default_supervisor()
+    try:
+        supervisor.restart()
+    except Exception as exc:
+        raise SidecarUnavailableError(
+            str(getattr(exc, "message", exc))) from exc
+    _default_started = True
+    return supervisor.status()
 
 
 def _supervisor_transport(request: dict[str, Any]) -> dict[str, Any]:
@@ -284,9 +383,11 @@ def default_client() -> "ComputerRecoveryClient":
 
 
 def reset_default_client() -> None:
-    """Stop the default supervisor and forget the default client."""
+    """Stop the default supervisor and forget the default clients."""
     global _default_supervisor, _default_client, _default_started
+    global _default_sidecar_client
     _default_started = False
+    _default_sidecar_client = None
     if _default_supervisor is not None:
         try:
             _default_supervisor.stop()
@@ -621,25 +722,14 @@ class ComputerSidecarClient:
         return self._supervisor.pid
 
     def _ensure_started(self) -> None:
-        import time
-
-        from .supervisor import SupervisorState
-
-        # Crash recovery: the supervisor monitor respawns with backoff;
-        # wait for that instead of refusing during RESTARTING.
-        deadline = time.monotonic() + 15.0
-        while self._supervisor.state in (
-            SupervisorState.STARTING, SupervisorState.RESTARTING,
-        ):
-            if time.monotonic() > deadline:
-                raise SidecarUnavailable(
-                    "sidecar_unavailable", "sidecar restart timed out")
-            time.sleep(0.05)
-        if self._supervisor.state is not SupervisorState.RUNNING:
-            try:
-                self._supervisor.start()
-            except Exception as exc:
-                raise self._map_unavailable(exc) from exc
+        # One recovery判定 in the supervisor: waits out crash
+        # recovery, lazy-starts on first use, and fail-closed on the
+        # emergency latch / exhausted restart budget (never a silent
+        # budget reset; restart() is the explicit manual recovery).
+        try:
+            self._supervisor.ensure_running(allow_start=True)
+        except Exception as exc:
+            raise self._map_unavailable(exc) from exc
 
     @staticmethod
     def _map_unavailable(exc: Exception) -> SidecarUnavailable:
@@ -738,14 +828,17 @@ _default_sidecar_client: ComputerSidecarClient | None = None
 
 
 def get_default_sidecar_client() -> ComputerSidecarClient:
+    """Default facade over the ONE default supervisor (no second
+    supervisor/process/truth beside default_supervisor())."""
     global _default_sidecar_client
     if _default_sidecar_client is None:
-        _default_sidecar_client = ComputerSidecarClient()
+        _default_sidecar_client = ComputerSidecarClient(
+            supervisor=default_supervisor())
     return _default_sidecar_client
 
 
 def reset_default_sidecar_client() -> None:
+    """Forget the default facade only; the shared default supervisor
+    keeps its state (reset_default_client() stops it explicitly)."""
     global _default_sidecar_client
-    if _default_sidecar_client is not None:
-        _default_sidecar_client.close()
     _default_sidecar_client = None

@@ -180,11 +180,28 @@ class EmergencyStop:
         with self._lock:
             self._event.set()
             self._triggered_at = time.time()
+        # Dual-engine sidecar: a started sidecar is latched stopped so
+        # budget/lease/routine decisions fail closed and never
+        # silently respawn after the emergency stop; explicit manual
+        # restart (settings) recovers. A never-started sidecar is not
+        # latched (lazy first start after the stop clears stays
+        # honest). Latch failure is reported, never swallowed.
+        sidecar: Dict[str, object]
+        try:
+            from src.dual_engine.computer import (
+                emergency_stop_default_sidecar,
+            )
+
+            sidecar = dict(emergency_stop_default_sidecar())
+        except Exception as exc:  # noqa: BLE001 - report, do not hide
+            sidecar = {"latched": False,
+                       "error": f"{type(exc).__name__}: {exc}"[:200]}
         return {
             "stopped": True,
             "reason": str(reason),
             "modifiers": self.clear_modifiers(),
             "triggered_at": self._triggered_at,
+            "sidecar": sidecar,
         }
 
     @property
