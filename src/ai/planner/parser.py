@@ -195,26 +195,22 @@ class PlanParser:
         if not text:
             return None
 
-        # Try code fences first — most common LLM pattern
-        m = self._CODE_FENCE.search(text)
-        if m:
-            return m.group(1).strip()
-
-        # F-wire (OpenClaw balanced_json, flag
-        # JARVIS_OPENCLAW_BALANCED_JSON_ENABLED, default OFF): when
-        # explicitly enabled, take a *balanced* JSON object instead of
-        # the greedy regex below, so trailing prose containing "}"
-        # (or a second object) cannot swallow the plan into invalid
-        # JSON. Flag off (default) extraction is byte-identical to
-        # before; rollback = unset the env var. No usable fragment
-        # falls through to the existing regex path unchanged.
-        # F-soak hardening: walk balanced fragments in order and take
-        # the first that actually parses as a JSON object -- prose
-        # braces ("use {curly}", an example {placeholder}) used to win
-        # over the real plan and fail the parse. A first fragment that
-        # is valid JSON still wins, exactly as before. Fail open to
-        # the regex path on any port error (including import failure):
-        # a broken optional port must never take planning down.
+        # Candidate JSON objects in order: code fences first (most
+        # common LLM pattern), then balanced fragments (OpenClaw
+        # balanced_json, default ON since 2026-12-19 core fusion;
+        # JARVIS_OPENCLAW_BALANCED_JSON_ENABLED=0 rolls back to the
+        # greedy regex below). Selection prefers the first candidate
+        # that parses as a plan-shaped object (carries "tasks" or
+        # "clarification_needed"): an example dict in the prose must
+        # not win over the real plan, and trailing prose containing
+        # "}" cannot swallow the plan into invalid JSON. With no
+        # plan-shaped candidate, the first parseable dict wins,
+        # exactly as before. Fail open to the regex path on any port
+        # error: a broken optional port must never take planning down.
+        candidates = [
+            match.group(1).strip()
+            for match in self._CODE_FENCE.finditer(text)
+        ]
         try:
             from src.integrations.openclaw.balanced_json import (
                 balanced_json_enabled,
@@ -222,18 +218,28 @@ class PlanParser:
             )
 
             if balanced_json_enabled():
-                for fragment in extract_balanced_json_fragments(
-                    text, openers=("{",)
-                ):
-                    candidate = fragment.json.strip()
-                    try:
-                        data = json.loads(candidate)
-                    except (ValueError, RecursionError):
-                        continue
-                    if isinstance(data, dict):
-                        return candidate
+                candidates.extend(
+                    fragment.json.strip()
+                    for fragment in extract_balanced_json_fragments(
+                        text, openers=("{",)
+                    )
+                )
         except Exception:  # noqa: BLE001 - optional port; regex stands
             pass
+        first_dict = None
+        for candidate in candidates:
+            try:
+                data = json.loads(candidate)
+            except (ValueError, RecursionError):
+                continue
+            if not isinstance(data, dict):
+                continue
+            if "tasks" in data or "clarification_needed" in data:
+                return candidate
+            if first_dict is None:
+                first_dict = candidate
+        if first_dict is not None:
+            return first_dict
 
         # Try to find a JSON object
         m = self._JSON_OBJECT.search(text)

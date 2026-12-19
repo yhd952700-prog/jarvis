@@ -255,7 +255,7 @@ registered client credentials.
 ## OpenClaw
 移植包：`src/integrations/openclaw/`
 
-#### `src/integrations/openclaw/THIRD_PARTY_NOTICES.md` (md5 `58fd77c0456596876cd26e27477404a2`, 4951 bytes, verbatim)
+#### `src/integrations/openclaw/THIRD_PARTY_NOTICES.md` (md5 `a85fbec2fd038944d30fdd7ccfd6cfe0`, 5759 bytes, verbatim)
 
 ````markdown
 # Third-party notices — OpenClaw design ports (F line)
@@ -356,21 +356,34 @@ SOFTWARE.
 - Soak (feature/f-soak): planner wiring walks balanced fragments to
   the first that parses as a JSON object (prose braces no longer win
   over the plan) and fails open to the regex path on any port error;
-  flag still default OFF.
+  flag still default OFF at that time.
+- Channel wiring (feature/openclaw-utf16-channel-wire): utf16_slice
+  wired into channels outbound truncation, channel_envelope into
+  inbound dedupe; flags default OFF at that time.
+- Core fusion (2026-12-19, Hughes directive): all three flags
+  default ON after per-module precheck negative tests; explicit
+  0/false/no/off rolls back each module. channel_envelope dedupe
+  completed as a bounded LRU claim table (claim/complete/release,
+  completed-only eviction) replacing the caller's whole-table
+  reset; durable inbox dedupe is the restart second line.
+  balanced_json candidate selection prefers plan-shaped objects.
+  utf16 approval-card assembly preserves the approval-id tail.
+  No new dependencies, no upstream code copied, channels
+  themselves stay closed until Hughes opens them.
 ````
 
-#### `src/integrations/openclaw/SBOM-openclaw.json` (md5 `7876b28596c51bfb984be66918f479d1`, 3456 bytes, verbatim)
+#### `src/integrations/openclaw/SBOM-openclaw.json` (md5 `b46752008d2006c78abb9bd0b5c8ff82`, 3751 bytes, verbatim)
 
 ````json
 {
   "modules": [
     {
       "dependencies_introduced": [],
-      "feature_flag": "JARVIS_OPENCLAW_CHANNEL_ENABLED (default off)",
+      "feature_flag": "JARVIS_OPENCLAW_CHANNEL_ENABLED (default on; explicit 0/false/no/off rolls back)",
       "jarvis_path": "src/integrations/openclaw/channel_envelope.py",
       "license": "MIT",
       "license_file": "src/integrations/openclaw/LICENSE.txt (verbatim upstream LICENSE)",
-      "modifications": "Design/contract port only: unified channel envelope, routing-key to session mapping, idempotent dedupe, delivery receipts; no real channel, network, or Runtime wiring.",
+      "modifications": "Design/contract port: unified channel envelope, routing-key to session mapping, bounded LRU claim dedupe (claim/complete/release, completed-only eviction), delivery receipts; default on 2026-12-19, wired into channels inbound dedupe with durable inbox second line; no real channel or network connected by this module.",
       "notice_file": null,
       "port_type": "design/contract port (re-implemented for Jarvis; no upstream code copied)",
       "upstream_paths": [
@@ -380,15 +393,15 @@ SOFTWARE.
       "wired_into": [
         "src/ai/channels.py"
       ],
-      "wiring_status": "wired: channels inbound dedupe (flag default off, fail-open)"
+      "wiring_status": "wired: channels inbound dedupe (default on, fail-open)"
     },
     {
       "dependencies_introduced": [],
-      "feature_flag": "JARVIS_OPENCLAW_BALANCED_JSON_ENABLED (default off)",
+      "feature_flag": "JARVIS_OPENCLAW_BALANCED_JSON_ENABLED (default on; explicit 0/false/no/off rolls back)",
       "jarvis_path": "src/integrations/openclaw/balanced_json.py",
       "license": "MIT",
       "license_file": "src/integrations/openclaw/LICENSE.txt (verbatim upstream LICENSE)",
-      "modifications": "Code-level rewrite TypeScript->Python; dataclass result and opener validation; flag gate default off; wired (feature/f-wire) into planner LLM-output parser.",
+      "modifications": "Code-level rewrite TypeScript->Python; dataclass result and opener validation; flag gate default on (2026-12-19); wired (feature/f-wire) into planner LLM-output parser.",
       "notice_file": null,
       "port_type": "rewrite (algorithm/index contract item-by-item; no TS text copied verbatim)",
       "upstream_paths": [
@@ -398,15 +411,15 @@ SOFTWARE.
       "wired_into": [
         "src/ai/planner/parser.py"
       ],
-      "wiring_status": "wired: planner LLM-output parser (flag default off, fail-open to regex path)"
+      "wiring_status": "wired: planner LLM-output parser (default on, fail-open to regex path)"
     },
     {
       "dependencies_introduced": [],
-      "feature_flag": "JARVIS_OPENCLAW_UTF16_SLICE_ENABLED (default off)",
+      "feature_flag": "JARVIS_OPENCLAW_UTF16_SLICE_ENABLED (default on; explicit 0/false/no/off rolls back)",
       "jarvis_path": "src/integrations/openclaw/utf16_slice.py",
       "license": "MIT",
       "license_file": "src/integrations/openclaw/LICENSE.txt (verbatim upstream LICENSE)",
-      "modifications": "Code-level rewrite TypeScript->Python on UTF-16 code units (utf-16-le/surrogatepass) to keep JS index contract; flag gate added; not wired into Runtime.",
+      "modifications": "Code-level rewrite TypeScript->Python on UTF-16 code units (utf-16-le/surrogatepass) to keep JS index contract; flag gate default on (2026-12-19); approval-card field-fit preserves approval id tail.",
       "notice_file": null,
       "port_type": "rewrite (semantics item-by-item; no TS text copied verbatim)",
       "upstream_paths": [
@@ -416,7 +429,7 @@ SOFTWARE.
       "wired_into": [
         "src/ai/channels.py"
       ],
-      "wiring_status": "wired: channels outbound truncation (flag default off, fail-open)"
+      "wiring_status": "wired: channels outbound truncation (default on, fail-open)"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

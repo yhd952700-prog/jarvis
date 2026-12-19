@@ -22,11 +22,13 @@ exact: surrogate-pair boundaries are never split, negative indices
 count from the end in code units, and lengths are code-unit counts.
 Algorithm and boundary rules carried over item by item; no TypeScript
 source text is copied verbatim. Modified for Jarvis: feature flag
-(default OFF) and Python naming/typing.
+(default ON since 2026-12-19, explicit 0/false/no/off rolls
+back) and Python naming/typing.
 
 Wired into channel outbound truncation in src/ai/channels.py
-(Telegram 4096 / WhatsApp 1600 UTF-16 code units, flag default
-OFF, fail-open to sending the original text).
+(Telegram 4096 / WhatsApp 1600 UTF-16 code units, default ON
+since 2026-12-19, fail-open to sending the original text on port
+error; channels themselves stay closed until Hughes opens them).
 """
 
 from __future__ import annotations
@@ -43,11 +45,13 @@ class OpenClawUtf16SliceDisabled(RuntimeError):
 
 
 def utf16_slice_enabled() -> bool:
-    return (os.environ.get(ENABLED_ENV) or "").strip().lower() in {
-        "1",
-        "true",
-        "yes",
-        "on",
+    """Default ON (2026-12-19 core fusion); explicit 0/false/no/off
+    is the rollback to pre-wire behaviour."""
+    return (os.environ.get(ENABLED_ENV) or "").strip().lower() not in {
+        "0",
+        "false",
+        "no",
+        "off",
     }
 
 
@@ -122,12 +126,26 @@ def slice_utf16_safe(input_text: str, start: int, end: int | None = None) -> str
     return _from_units(units[from_index:to_index])
 
 
+def _exceeds_utf16_limit(text: str, limit: int) -> bool:
+    """True when text is longer than limit UTF-16 units.
+
+    Only a bounded prefix is encoded: every code point is at least
+    one unit, so limit+1 code points already prove excess, and a
+    huge outbound text never gets fully encoded just to truncate it.
+    """
+    if 2 * len(text) <= limit:
+        return False
+    return len(_units(text[: limit + 1])) > limit
+
+
 def truncate_utf16_safe(input_text: str, max_len: float) -> str:
     _require_enabled()
     limit = max(0, math.floor(max_len))
-    if len(_units(input_text)) <= limit:
+    if not _exceeds_utf16_limit(input_text, limit):
         return input_text
-    return slice_utf16_safe(input_text, 0, limit)
+    # The first `limit` units lie inside the first limit+1 code
+    # points; slicing the prefix keeps the result identical.
+    return slice_utf16_safe(input_text[: limit + 1], 0, limit)
 
 
 def truncate_with_marker(
@@ -139,7 +157,7 @@ def truncate_with_marker(
     trim_end: bool,
 ) -> str:
     _require_enabled()
-    if len(_units(value)) <= max_len:
+    if not _exceeds_utf16_limit(value, max_len):
         return value
     prefix = truncate_utf16_safe(value, max_len - reserve)
     return f"{prefix.rstrip() if trim_end else prefix}{marker}"

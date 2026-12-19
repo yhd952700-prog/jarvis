@@ -67,7 +67,9 @@ _PLAN_TEXT = (
 )
 
 
-def test_plan_parser_greedy_regex_when_flag_off():
+def test_plan_parser_greedy_regex_when_flag_off(monkeypatch):
+    # 默认开（2026-12-19）；显式 0 回滚贪婪 regex 旧行为。
+    monkeypatch.setenv("JARVIS_OPENCLAW_BALANCED_JSON_ENABLED", "0")
     from src.ai.planner.parser import PlanParser
 
     plan = PlanParser().parse(_PLAN_TEXT)
