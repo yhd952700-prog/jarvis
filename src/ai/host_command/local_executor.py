@@ -8,7 +8,8 @@ argv-only、子进程环境剥密钥、超时杀进程组、输出 capped+saniti
 进程登记归属 Space/Bot。
 
 口径：
-- 缺 space_id fail-closed（space_required），不执行。
+- 缺 space_id fail-closed（space_required），不执行；bot 有
+  服务端绑定时自报 space 与绑定不一致跨 Space 拒绝（cross_space）。
 - use_shell=True 不另开执行面：shell 二进制（posix /bin/sh -c、
   Windows cmd /c）作为 argv[0] 进同一 LocalEnvironment；是否允许
   shell 仍由 broker 管线（validate 强制审批等）裁定，本层不放行。
@@ -62,6 +63,26 @@ def local_environment_executor(req: HostCommandRequest) -> Dict[str, Any]:
             "(LocalEnvironment fail-closed)")
     bot_key = str(req.bot_key or req.metadata.get("bot_key")
                   or req.actor or "host-command").strip()
+    # Space 后加最终层：bot 有服务端绑定时自报 space 必须与绑定
+    # 一致，跨 Space 自报 fail-closed 零执行（不建 workspace、不取
+    # vault、不跑命令）。无绑定身份（owner-shell 等）space 已由
+    # 上游成员校验核定（gateway automation），本层不猜测归属。
+    bound_space = ""
+    try:
+        from src.company_space.store import company_space_store_if_exists
+
+        store = company_space_store_if_exists()
+        if store is not None:
+            binding = store.bot_binding(bot_key)
+            bound_space = str((binding or {}).get("space_id") or "").strip()
+    except Exception as exc:  # noqa: BLE001 - 绑定判定故障 fail-closed
+        raise PermissionError(
+            "space_required: bot Space binding check unavailable; "
+            "host command not executed") from exc
+    if bound_space and bound_space != space_id:
+        raise PermissionError(
+            f"cross_space: bot {bot_key} belongs to {bound_space}, "
+            f"not {space_id}; host command not executed")
     if req.cwd:
         workspace = Path(str(req.cwd)).expanduser()
         if not workspace.is_dir():
