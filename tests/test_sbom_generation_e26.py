@@ -99,7 +99,12 @@ def test_fresh_generation_matches_committed(tmp_path):
 def test_parse_requirements_counts():
     gen = _load_script()
     req = gen.parse_requirements(ROOT / "requirements.txt")
-    assert len(req) == 200
+    # 194 = 200 - 6（2026-12-19 全球扩展第四批分片 A 删 python-json-logger/
+    # langchain/langchain-community 及传递 classic/text-splitters/httpx-sse）
+    assert len(req) == 194
+    assert "python-json-logger" not in req
+    assert "langchain" not in req
+    assert "langchain-community" not in req
     assert req["fastapi"].startswith("0.162")
 
 

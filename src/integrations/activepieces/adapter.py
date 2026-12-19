@@ -15,7 +15,19 @@ Single channel (POC 直调入口已删):
   (runtime probe verifies the locked install; no fake credential
   is stored), and every execution is authorized by
   ``ConnectAppsService.authorize`` (L1 owner / L2 Space ceiling /
-  L3 tool grant, fail-closed) before any subprocess starts.
+  L3 employee tool grant, fail-closed) before any subprocess
+  starts. There is no direct-execution entry: authorize is
+  called with ``require_permission_center=True``, so a service
+  without the permission_center employee-tool authorization
+  surface (permission axis + approval tier + sensitive
+  always-ask) denies instead of executing.
+- Write methods (POST/PUT/PATCH/DELETE) are external sends:
+  operation_type ``external_send`` (敏感第六类） always
+  requires Hughes approval regardless of approval tier or
+  tool-grant policy; the approval is bound to account+tool+
+  Space+exact request args and consumed once on retry.
+  Unapproved sensitive execution creates/reuses the approval
+  request and denies with zero subprocess/network side effects.
 - The caller must also present a SpaceContext; it is never
   trusted as-is. Membership is re-resolved server-side via
   ``CompanySpaceStore.resolve_space_context`` and the claimed
@@ -65,7 +77,18 @@ _RUNTIME_DIR = Path(__file__).resolve().parent / "runtime"
 
 class ActivepiecesDenied(PermissionError):
     """Cross-Space / non-member / viewer / forged context /
-    connect_apps authorization denial."""
+    connect_apps authorization denial.
+
+    ``approval_request_id`` is set when the denial is an
+    awaiting-approval state (sensitive write / ask_each_time /
+    approval tier): the request exists in permission_center,
+    nothing executed, retry after approval consumes it once.
+    """
+
+    def __init__(self, message: str = "",
+                 approval_request_id: Optional[str] = None) -> None:
+        super().__init__(message)
+        self.approval_request_id = approval_request_id
 
 
 class ActivepiecesPolicyError(ValueError):
@@ -86,6 +109,7 @@ class PieceHttpResult:
     space_id: str
     principal_id: str
     account_id: str
+    approval_request_id: str = ""
 
 
 def runtime_available(node_bin: str = "node") -> bool:
@@ -189,15 +213,20 @@ def execute_http_request(
     node_bin: str = "node",
 ) -> PieceHttpResult:
     """Run piece-http send_request through the connect_apps
-    single channel: Space membership re-verified, then
-    ConnectAppsService.authorize (owner/Space/tool-grant), then
-    policy, then the real piece subprocess. Any denial means no
-    subprocess and no network hit."""
+    single channel: Space membership re-verified server-side,
+    then ConnectAppsService.authorize (owner/Space/employee
+    tool grant + permission_center permission axis/approval
+    tier/sensitive always-ask), then policy, then the real
+    piece subprocess. Any denial means no subprocess and no
+    network hit."""
     actor = str(getattr(ctx, "principal_id", "") or "")
     method = str(method or "").strip().upper()
+    approval_request_id = ""
     try:
         if method not in _METHODS:
             raise ActivepiecesPolicyError(f"method not allowed: {method}")
+        if not str(agent_id or "").strip():
+            raise ActivepiecesDenied("员工 agent_id 必填（工具授权主体）")
         account = service.get_account(account_id)
         if account is None or account["service_id"] != SERVICE_ID:
             raise ActivepiecesDenied("不是 activepieces piece 账号")
@@ -213,15 +242,32 @@ def execute_http_request(
         clean_headers = _check_headers(headers)
         if json_body is not None and method in _READ_METHODS:
             raise ActivepiecesPolicyError("GET/HEAD carry no body")
+        write = method not in _READ_METHODS
         decision = service.authorize(
             account_id, agent_id=agent_id, tool_id=TOOL_ID,
-            operation="read" if method in _READ_METHODS else "write",
+            operation="write" if write else "read",
             space_id=verified.space_id, principal=actor,
-            actor=actor)
+            actor=actor, create_approval=True,
+            # 写方法 = 对外发送，敏感第六类恒问（任何档位不放行）；
+            # 读方法按连接应用读操作走权限轴+档位。
+            operation_type="external_send" if write
+            else "connected_app_read",
+            approval_args={
+                "tool_id": TOOL_ID, "account_id": account_id,
+                "agent_id": agent_id, "space_id": verified.space_id,
+                "method": method, "url": url,
+                "headers": clean_headers,
+                "query_params": query_params or {},
+                "body": json_body},
+            require_permission_center=True)
+        approval_request_id = str(
+            (decision.get("approval_request") or {})
+            .get("request_id") or "")
         if not decision["allowed"]:
             raise ActivepiecesDenied(
                 f"connect_apps 授权拒绝[{decision.get('level')}]: "
-                f"{decision.get('reason')}")
+                f"{decision.get('reason')}",
+                approval_request_id=approval_request_id or None)
     except (ActivepiecesDenied, ActivepiecesPolicyError) as exc:
         _audit(service, account_id, "piece_http_denied", actor,
                f"space={getattr(ctx, 'space_id', '')} method={method} "
@@ -284,9 +330,11 @@ def execute_http_request(
     status = int(result.get("status") or 0)
     _audit(service, account_id, "piece_http_executed", actor,
            f"space={verified.space_id} method={method} host={host} "
-           f"status={status} piece={PIECE_NAME}@{PIECE_VERSION}")
+           f"status={status} piece={PIECE_NAME}@{PIECE_VERSION} "
+           f"agent={agent_id} approval={approval_request_id or '-'}")
     return PieceHttpResult(
         status=status, headers=result.get("headers") or {},
         body=result.get("body"), piece=PIECE_NAME,
         piece_version=PIECE_VERSION, space_id=verified.space_id,
-        principal_id=verified.principal_id, account_id=account_id)
+        principal_id=verified.principal_id, account_id=account_id,
+        approval_request_id=approval_request_id)

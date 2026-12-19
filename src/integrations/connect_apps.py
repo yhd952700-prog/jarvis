@@ -23,8 +23,11 @@
   read/write 上限天花板；跨 Space 无授权即拒；员工须属该 Space）；
   L3 员工工具（tool grant：Read/Write 访问级 × 四种策略
   allow / ask_each_time / read_only / deny）。
-  ask_each_time 经既有 permission_center 建 Hughes 审批单；
-  注入 permission_service 时再叠加其 evaluate（RBAC/ABAC/保留边界）。
+  ask_each_time 与审批轴要求批准时经既有 permission_center
+  建/复用 Hughes 审批单，批准后同参重试消费一次性批准放行；
+  注入 permission_service 时叠加其 evaluate（权限轴/审批档位/
+  敏感恒问/保留边界），require_permission_center 的执行面
+  （Activepieces piece）未注入即拒绝，不许绕过授权直执行。
 * 健康检查与异常中心：本地凭据探活（存在/过期/撤销指纹，不冒充
   上游网络探活；可注入真实 probe），失败转 degraded/expired/invalid
   并开异常单，恢复自动关单；异常中心聚合待处理账号+未关异常单。
@@ -823,12 +826,24 @@ class ConnectAppsService:
                   principal: Optional[str] = None,
                   is_root: bool = False,
                   create_approval: bool = False,
-                  actor: str = "runtime") -> Dict[str, Any]:
+                  actor: str = "runtime",
+                  operation_type: Optional[str] = None,
+                  approval_args: Optional[Dict[str, Any]] = None,
+                  require_permission_center: bool = False,
+                  ) -> Dict[str, Any]:
         """三级权限裁定（fail-closed）。只回裁定，永不回凭证。
 
         L1 用户 -> L2 Space（天花板+员工归属）-> L3 员工工具
-        （Read/Write × 四策略）；注入 permission_service 时叠加
-        既有 RBAC/ABAC/审批轴。ask_each_time 未批前 allowed=False。
+        （Read/Write × 四策略）-> permission_center 员工工具
+        授权面（权限轴 + 审批档位 + 敏感恒问，唯一审批权威）。
+        ask_each_time / 审批轴要求批准时：先消费一条已批准、
+        绑同一 resource+Space+参数指纹的一次性批准放行重试，
+        无批准则（create_approval 时）建/复用待批单并拒绝，
+        未批前 allowed=False、零执行。operation_type 由调用面
+        按动作语义声明（如对外发送 external_send 敏感恒问），
+        缺省 connected_app_{operation}。require_permission_center
+        时未注入 permission_service 一律拒绝——不许绕过员工
+        工具授权面直执行（如 Activepieces piece 执行面）。
         """
         if operation not in ACCESS_LEVELS:
             raise ValueError(f"operation 只能 {'|'.join(ACCESS_LEVELS)}")
@@ -899,59 +914,138 @@ class ConnectAppsService:
                 tool_grant["access"] != "write"
                 or tool_grant["policy"] == "read_only"):
             return deny("tool", "工具授权为只读，不可写")
-        # 既有权限中心叠加（RBAC/ABAC/审批轴/保留边界）
+        # 员工工具授权面（permission_center：权限轴 + 审批档位
+        # + 敏感恒问）。要求接入而未注入 = 绕过授权面，拒绝。
+        if require_permission_center \
+                and self._permission_service is None:
+            return deny("permission_center",
+                        "未接员工工具授权面（permission_center），"
+                        "拒绝绕过授权直执行")
+        pc_action = ("call_tool" if operation == "write"
+                     else "use_authorized_account")
+        pc_operation = operation_type or f"connected_app_{operation}"
+        approval_reason = None
         if self._permission_service is not None:
             ev = self._permission_service.evaluate(
-                agent_id, "external_mcp",
-                "call_tool" if operation == "write"
-                else "use_authorized_account",
-                operation_type=f"connected_app_{operation}",
+                agent_id, "external_mcp", pc_action,
+                operation_type=pc_operation,
                 resource=f"{account['service_id']}/{tool_id}",
                 actor=actor)
             decision["permission_center"] = {
                 k: ev.get(k) for k in
                 ("allowed", "requires_approval", "capability_state",
-                 "reason", "reserved_boundary")}
+                 "reason", "reserved_boundary", "sensitive_boundary",
+                 "approval_tier", "approval_reason")}
             if not ev.get("allowed"):
                 return deny("permission_center",
                             ev.get("reason") or "权限中心拒绝")
             if ev.get("requires_approval"):
-                decision.update(requires_approval=True, approver="hughes",
-                                level="approval",
-                                reason=ev.get("approval_reason"))
+                approval_reason = ev.get("approval_reason") \
+                    or "审批策略要求请示"
+        if tool_grant["policy"] == "ask_each_time" \
+                and approval_reason is None:
+            approval_reason = "工具策略为每次询问，须 Hughes 审批"
+        if approval_reason is not None:
+            consumed = self._consume_approval(
+                decision, pc_action, pc_operation, approval_args,
+                actor)
+            if consumed is None:
+                decision.update(requires_approval=True,
+                                approver="hughes", level="approval",
+                                reason=approval_reason)
                 return self._maybe_create_approval(
-                    decision, account, create_approval, actor)
-        if tool_grant["policy"] == "ask_each_time":
-            decision.update(requires_approval=True, approver="hughes",
-                            level="approval",
-                            reason="工具策略为每次询问，须 Hughes 审批")
-            return self._maybe_create_approval(
-                decision, account, create_approval, actor)
+                    decision, account, create_approval, actor,
+                    pc_action, pc_operation, approval_args)
+            decision["approval_request"] = {
+                k: consumed.get(k)
+                for k in ("request_id", "status", "approver")}
+            decision["approval_consumed"] = True
         decision.update(allowed=True, level="tool", reason=None)
         with self._conn() as c:
             c.execute("UPDATE connection_accounts SET last_used_at=?"
                       " WHERE account_id=?", (time.time(), account_id))
             self._audit(c, account_id, "tool_authorize_allowed", actor,
                         json.dumps({"agent": agent_id, "tool": tool_id,
-                                    "op": operation},
+                                    "op": operation,
+                                    "operation_type": pc_operation,
+                                    "approval_consumed": bool(
+                                        decision.get(
+                                            "approval_consumed"))},
                                    ensure_ascii=False)[:400])
         return decision
 
+    def _approval_resource(self, decision) -> str:
+        return (f"connect-app:{decision['account_id']}:"
+                f"{decision['tool_id']}")
+
+    def _consume_approval(self, decision, action, operation_type,
+                          approval_args, actor):
+        """消费已批准的一次性批准（绑 resource+Space+参数指纹）。
+
+        无 permission_service / 无消费面 / 无匹配批准一律 None，
+        调用方据此建单拒绝；批准只能放行同参重试一次。"""
+        pc = self._permission_service
+        consume = getattr(pc, "consume_approved_request", None)
+        if pc is None or consume is None:
+            return None
+        return consume(
+            decision["agent_id"], "external_mcp", action,
+            operation_type, resource=self._approval_resource(decision),
+            space_id=decision.get("space_id") or "",
+            args=approval_args, actor=actor)
+
+    def _pending_approval(self, decision, action, operation_type,
+                          approval_args):
+        """复用同类待批单（同参重试不刷重复审批卡）。"""
+        pc = self._permission_service
+        list_reqs = getattr(pc, "list_approval_requests", None)
+        if pc is None or list_reqs is None:
+            return None
+        fingerprint = None
+        if approval_args is not None:
+            from src.permission_center.store import args_fingerprint
+            fingerprint = args_fingerprint(approval_args)
+        try:
+            rows = list_reqs(agent_id=decision["agent_id"],
+                             status="pending")
+        except Exception:  # noqa: BLE001 - 查不到按无处理，建单兜底
+            return None
+        for req in rows:
+            if req.get("category") != "external_mcp" \
+                    or req.get("action") != action \
+                    or req.get("operation_type") != operation_type \
+                    or req.get("resource") \
+                    != self._approval_resource(decision) \
+                    or (req.get("space_id") or "") \
+                    != (decision.get("space_id") or "") \
+                    or (req.get("args_fingerprint") or None) \
+                    != fingerprint \
+                    or req.get("consumed_at"):
+                continue
+            return req
+        return None
+
     def _maybe_create_approval(self, decision, account,
-                               create_approval, actor):
+                               create_approval, actor, action,
+                               operation_type, approval_args):
         if create_approval and self._permission_service is not None:
-            req = self._permission_service.create_approval_request(
-                agent_id=decision["agent_id"],
-                title=(f"连接应用 {account['display_name']}"
-                       f"（{account['label']}）工具"
-                       f" {decision['tool_id']} {decision['operation']}"
-                       " 待审批"),
-                category="external_mcp", action="call_tool",
-                operation_type=f"connected_app_{decision['operation']}",
-                detail=decision.get("reason") or "", actor=actor,
-                resource=(f"connect-app:{decision['account_id']}:"
-                          f"{decision['tool_id']}"),
-                space_id=decision.get("space_id"))
+            req = self._pending_approval(
+                decision, action, operation_type, approval_args)
+            if req is None:
+                req = self._permission_service.create_approval_request(
+                    agent_id=decision["agent_id"],
+                    title=(f"连接应用 {account['display_name']}"
+                           f"（{account['label']}）工具"
+                           f" {decision['tool_id']} "
+                           f"{decision['operation']} 待审批"),
+                    category="external_mcp", action=action,
+                    operation_type=operation_type,
+                    detail=decision.get("reason") or "", actor=actor,
+                    resource=self._approval_resource(decision),
+                    # 显式 "" = 无 Space 绑定，不让审批面按 bot
+                    # 归属回填出与消费面不一致的 Space。
+                    space_id=decision.get("space_id") or "",
+                    args=approval_args)
             decision["approval_request"] = {
                 k: req.get(k) for k in ("request_id", "status", "approver")}
         with self._conn() as c:
@@ -959,7 +1053,8 @@ class ConnectAppsService:
                         "tool_authorize_approval_required", actor,
                         json.dumps({"agent": decision["agent_id"],
                                     "tool": decision["tool_id"],
-                                    "op": decision["operation"]},
+                                    "op": decision["operation"],
+                                    "operation_type": operation_type},
                                    ensure_ascii=False)[:400])
         return decision
 
