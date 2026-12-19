@@ -166,17 +166,9 @@ def main() -> int:
         AgentRuntimeService(agent=_agent()).start()
 
     def p3b():
-        from src.ai.agent_factory import AgentMemory, AgentPolicy, AgentRuntimeService
-        from src.ai.collaboration import MessageBus
-        from src.ai.runtime_loop import RuntimeLoop
-        loop = RuntimeLoop(
-            runtime=AgentRuntimeService(agent=_agent("rt1")),
-            bus=MessageBus(),
-            policy=AgentPolicy(principal="rt1", capabilities=[], scope="L1"),
-            memory=AgentMemory(principal="rt1"),
-        )
-        if hasattr(loop, "step"):
-            loop.step()
+        from src.ai.runtime_scope import bind_space_scope, current_scope
+        with bind_space_scope("audit-space", agent_id="rt1"):
+            assert current_scope().space == "audit-space"
 
     def p5a():
         from src.ai.conversation_store import ConversationStore
@@ -276,7 +268,7 @@ def main() -> int:
         run_hardening_suite()
 
     probe("P3", "agent_factory.AgentRuntimeService.start()", p3a)
-    probe("P3", "runtime_loop.RuntimeLoop(...).step()", p3b)
+    probe("P3", "runtime_scope.bind_space_scope(...)", p3b)
     probe("P5", "conversation_store.append()", p5a)
     probe("P5", "personal_context.set_preference()", p5b)
     probe("P9", "lcore.LCore()", p9a)

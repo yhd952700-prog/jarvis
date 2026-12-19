@@ -30,7 +30,7 @@
 | realtime | IMPLEMENTED（facade） | src.ai.collaboration | — |
 | reasoning | IMPLEMENTED（facade） | src.ai.reasoning | — |
 | resource | IMPLEMENTED（facade） | src.kernels.resource | — |
-| runtime | IMPLEMENTED（facade） | src.ai.agent_factory, src.ai.runtime_loop | — |
+| runtime | IMPLEMENTED（facade） | src.ai.agent_factory, src.ai.agent_runtime, src.ai.runtime_scope | — |
 | sandbox | IMPLEMENTED（facade） | src.ai.ada | — |
 | security | IMPLEMENTED（facade） | src.kernels.security | — |
 | task | IMPLEMENTED（facade） | src.ai.employee, src.ai.goal_task_graph | — |

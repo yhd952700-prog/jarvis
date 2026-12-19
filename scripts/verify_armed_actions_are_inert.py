@@ -37,7 +37,7 @@ The hot-path list is a *sample*, not a proof of the negative. It is
 deliberately broad (every kernel singleton bootstrap + the app factory +
 unauthenticated GET routes) and it is backed by the app-level suite
 (``tests/test_profile_api.py``, ``tests/test_jarvis_assistant.py``,
-``tests/test_runtime_loop.py``, ``tests/test_ai_layer_dod_delegation.py``,
+``tests/test_runtime_scope_core.py``, ``tests/test_ai_layer_dod_delegation.py``,
 ``tests/security/``) run once with the *full* manifest spec armed -- a subset
 run proves the whole set, because arming one action never affects another.
 
@@ -76,7 +76,7 @@ MANIFEST = REPO_ROOT / "docker-compose.prod.yml"
 APP_LEVEL_TESTS: Tuple[str, ...] = (
     "tests/test_profile_api.py",
     "tests/test_jarvis_assistant.py",
-    "tests/test_runtime_loop.py",
+    "tests/test_runtime_scope_core.py",
     "tests/test_ai_layer_dod_delegation.py",
     "tests/security/",
 )
