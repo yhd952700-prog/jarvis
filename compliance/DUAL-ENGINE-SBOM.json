@@ -96,6 +96,22 @@
       ],
       "ported_into": "src/dual_engine/gate.py (audit-event shape only; DB store not ported - second truth)",
       "delete_old": "none; B-06 approval ledger convergence separate shard"
+    },
+    {
+      "name": "rakazo-computer-idle-wake",
+      "version": "1cf4ae3349e602973d8212eb30edb941a26698b3",
+      "type": "upstream_core_port",
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/rakazo/LICENSE.txt",
+      "notice_file": "src/integrations/rakazo/NOTICE.txt",
+      "paths": [
+        "packages/adapters/src/computers/computer-idle.ts",
+        "packages/adapters/src/computers/computer-wake.ts",
+        "packages/core/src/computers/computer-state.ts"
+      ],
+      "ported_into": "sidecar/src/computer-idle.ts",
+      "notice_note": "上游 NOTICE 的 OpenMausBot grok-import 适配声明不适用于本件（未移植该代码）；enterprise/ 不涉及。",
+      "delete_old": "src/computer/lease.py idle_sweep/wake decision rules + DEFAULT_IDLE_SECONDS deleted; registry persists TS decision only"
     }
   ],
   "date": "2026-12-19",
