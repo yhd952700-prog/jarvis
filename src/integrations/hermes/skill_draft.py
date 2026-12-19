@@ -34,14 +34,15 @@ Jarvis adaptations (modification record):
     task/dialogue drafts are validated here, queued pending, decided
     through the workflow approval chain, and only an approved draft
     registers as a usable skill. Rolling the chain back means setting
-    JARVIS_SKILL_DRAFT_CHAIN_ENABLED=0 -- unsetting the Hermes flag
+    JARVIS_SKILL_DRAFT_CHAIN_ENABLED=0 -- disabling the Hermes flag
     does NOT stop chain validation. (b) Feature flag
-    JARVIS_HERMES_SKILL_DRAFT_ENABLED, default OFF, gates only
-    create_skill_draft in this module and the risk scan wired
-    (feature/f-wire) into the skill install preview
-    (src/gateway/skill_packages.py declaration_summary) as advisory
-    hermes_risk_findings: flag off preview is byte-identical,
-    rollback of that preview wiring = unset the env var.
+    JARVIS_HERMES_SKILL_DRAFT_ENABLED defaults ON (core fusion
+    2026-12-19; explicit 0/false/no/off is the rollback) and gates
+    create_skill_draft in this module and the risk scan wired into
+    the skill install preview (src/gateway/skill_packages.py
+    declaration_summary) as advisory hermes_risk_findings: findings
+    never block or allow installation by themselves (existing
+    declared-risk and approval gates decide).
   * Pure standard library; frontmatter parsing is deliberately minimal
     (name/description only) rather than a YAML dependency.
 """
@@ -76,8 +77,12 @@ class HermesSkillDraftDisabled(RuntimeError):
     """Raised when the Hermes skill-draft port is used while its flag is off."""
 
 
+_OFF_VALUES = {"0", "false", "no", "off"}
+
+
 def skill_draft_enabled() -> bool:
-    return (os.environ.get(ENABLED_ENV) or "").strip().lower() in {"1", "true", "yes", "on"}
+    """Default ON; explicit 0/false/no/off is the rollback."""
+    return (os.environ.get(ENABLED_ENV) or "").strip().lower() not in _OFF_VALUES
 
 
 @dataclass(frozen=True)
@@ -148,7 +153,7 @@ def create_skill_draft(text: str, *, employee_id=None, source_session_id=None,
         enabled = skill_draft_enabled()
     if not enabled:
         raise HermesSkillDraftDisabled(
-            f"{ENABLED_ENV} is off (default); Hermes skill drafts are not enabled"
+            f"{ENABLED_ENV} is explicitly off; Hermes skill drafts are disabled"
         )
     name, description, body = parse_skill_markdown(text)
     return SkillDraft(

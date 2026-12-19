@@ -31,7 +31,7 @@ VersionInfo 后填写，不随包清单自动变化；第 7 节五家上游移�
   LGPL 组件（adodbapi / iconv）与前端 React 的全文在本目录 licenses/ 下。
 - 不在允许清单但属宽松许可：email-validator 为 Unlicense（非 copyleft）。
 - 上游移植模块：五家（Hermes / Paperclip / OpenClaw / Rakazo /
-  OpenMausBot）共 14 个模块，MIT / Apache-2.0，零新增依赖，
+  OpenMausBot）共 15 个模块，MIT / Apache-2.0，零新增依赖，
   见第 7 节；许可证与 NOTICE 全文在 src/integrations/<家>/ 下。
 
 ## 2. Python 第三方包清单
@@ -232,15 +232,17 @@ CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 14 个移植模块
   的 Google Cloud OAuth Client ID，本产品未使用）。
 - 移植模块：bounded_memory.py（上游 tools/memory_tool.py、
   tools/memory_tool_store.py）、skill_draft.py（上游
-  tools/skill_manager_tool.py）、text_sanitize.py（上游 utils/text.py）。
-- 接线状态：text_sanitize 已接 bot 终端子进程输出
-  （JARVIS_HERMES_TEXT_SANITIZE_ENABLED，默认关，fail-open）；
-  bounded_memory 仅内容扫描以 advisory 形式接账号记忆写/改响应
-  （JARVIS_HERMES_MEMORY_ENABLED，默认关），存储本体未接线；
-  skill_draft 风险扫描接技能安装预览
-  （JARVIS_HERMES_SKILL_DRAFT_ENABLED，默认关，advisory），另其
-  格式解析+扫描用于技能草稿链校验（JARVIS_SKILL_DRAFT_CHAIN_ENABLED
-  默认开）与 POST /learn/drafts 前置解析；草稿创建/审批辅助函数未接线。
+  tools/skill_manager_tool.py）、text_sanitize.py（上游 utils/text.py）、
+  arg_coercion.py（上游 tools/arg_coercion.py）。
+- 接线状态（核心融合 2026-12-19，三 flag 默认开、显式 0/false/no/off
+  回滚）：text_sanitize 接 bot 终端子进程输出与桌面网关失败证据行
+  （fail-open）；bounded_memory 为记忆 kernel 的有界精选层（Space
+  隔离、唯一持久化），内容扫描以 advisory 形式接账号记忆写/改响应，
+  聊天召回注入有界渲染；skill_draft 风险扫描接技能安装预览
+  （advisory），格式解析+扫描用于技能草稿链校验
+  （JARVIS_SKILL_DRAFT_CHAIN_ENABLED 默认开）与 POST /learn/drafts
+  前置解析；arg_coercion 在权限/审批闸之前修复工具参数类型，
+  注册表执行前幂等复核。
 - 完整登记：src/integrations/hermes/THIRD_PARTY_NOTICES.md、
   src/integrations/hermes/SBOM-hermes.json。
 

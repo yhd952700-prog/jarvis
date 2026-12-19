@@ -725,6 +725,65 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-hermes-arg-coercion@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "name": "hermes/arg_coercion",
+      "version": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "description": "Ported from Hermes Agent (NousResearch/hermes-agent) as src/integrations/hermes/arg_coercion.py; see src/integrations/hermes/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/NousResearch/hermes-agent/commit/f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-hermes-arg-coercion@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "NousResearch/hermes-agent"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/integrations/hermes/arg_coercion.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "tools/arg_coercion.py"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "none (always on; schema-guided, conservative, idempotent)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "wired default-on: tool execution argument repair on chat dispatch (pre-gate) and registry execute (pre-validation)"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/hermes/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/hermes/THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:generic/jarvis-port-hermes-bounded-memory@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
       "name": "hermes/bounded_memory",
       "version": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
@@ -766,11 +825,11 @@
         },
         {
           "name": "liuhao:feature-flag",
-          "value": "JARVIS_HERMES_MEMORY_ENABLED (default off)"
+          "value": "JARVIS_HERMES_MEMORY_ENABLED (default on; explicit 0/false/no/off rolls back)"
         },
         {
           "name": "liuhao:wiring-status",
-          "value": "partially-wired: content scan advisory in account-memory write/patch responses (flag default off, fail-open); bounded store itself unwired"
+          "value": "wired default-on: (1) account-memory advisory scan; (2) chat recall injection bounded rendering + kernel curated render for the bot Space; curated add/patch/remove are kernel-layer APIs for authorised runtime callers (no new user tool/UI writer yet)"
         },
         {
           "name": "liuhao:license-file",
@@ -825,11 +884,11 @@
         },
         {
           "name": "liuhao:feature-flag",
-          "value": "JARVIS_HERMES_SKILL_DRAFT_ENABLED (default off; gates create_skill_draft + install-preview advisory scan only). Draft-chain validation runs by default under JARVIS_SKILL_DRAFT_CHAIN_ENABLED (default on; explicit 0/false/no/off is the chain rollback)"
+          "value": "JARVIS_HERMES_SKILL_DRAFT_ENABLED (default on; explicit 0/false/no/off rolls back; gates create_skill_draft + install-preview advisory scan). Draft-chain validation runs by default under JARVIS_SKILL_DRAFT_CHAIN_ENABLED (default on)"
         },
         {
           "name": "liuhao:wiring-status",
-          "value": "wired: (1) skill install preview risk scan in skill_packages.py (flag JARVIS_HERMES_SKILL_DRAFT_ENABLED default off, advisory, fail-open); (2) skill-draft chain validation parse+scan in skill_draft_chain.py validate_draft (gated by JARVIS_SKILL_DRAFT_CHAIN_ENABLED default on, not by the Hermes flag; module fault fail-open); (3) POST /learn/drafts frontmatter parse in skills.py (unconditional in endpoint, format errors fall through to chain validation). Draft creation/approval helpers in this module remain unwired."
+          "value": "wired default-on: (1) skill install preview risk scan in skill_packages.py (advisory, fail-open); (2) skill-draft chain validation parse+scan in skill_draft_chain.py (JARVIS_SKILL_DRAFT_CHAIN_ENABLED default on, module fault fail-open); (3) POST /learn/drafts frontmatter parse in skills.py. Drafts stay pending_approval; risk findings block approval."
         },
         {
           "name": "liuhao:license-file",
@@ -884,11 +943,11 @@
         },
         {
           "name": "liuhao:feature-flag",
-          "value": "JARVIS_HERMES_TEXT_SANITIZE_ENABLED (default off)"
+          "value": "JARVIS_HERMES_TEXT_SANITIZE_ENABLED (default on; explicit 0/false/no/off rolls back)"
         },
         {
           "name": "liuhao:wiring-status",
-          "value": "wired: bot-terminal subprocess output (flag default off, fail-open)"
+          "value": "wired default-on: bot-terminal subprocess output + desktop gateway-failure evidence lines (fail-open)"
         },
         {
           "name": "liuhao:license-file",

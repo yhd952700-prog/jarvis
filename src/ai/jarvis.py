@@ -1774,6 +1774,15 @@ class JarvisAssistant:
                             f"该员工未被授权使用 MCP 工具: {tool_name}"
                             "（server 未分配给该员工/Space 或已撤销）"),
                     }
+                # Hermes 参数强制转换在权限/审批闸之前：批准所见与
+                # 审批指纹即转换后真正执行的入参（vault_ref 未声明字段
+                # 不转换，注入明文在闸后加入、永不转换）。
+                if isinstance(args, dict):
+                    from src.integrations.hermes.arg_coercion import (
+                        coerce_tool_args,
+                    )
+
+                    args = coerce_tool_args(tool.schema, args)
                 # W1 权限中心双轴闸：执行前 evaluate。denied 拦截；
                 # requires_approval 生成审批请求并暂停该操作（不
                 # 执行，批准后重试凭一次性凭据放行）；保留边界
@@ -2386,13 +2395,35 @@ class JarvisAssistant:
                 if owner
                 else []
             )
-            if recalled:
-                lines = "\n".join(
-                    f"- {entry.get('text')}" for entry in recalled
-                )
+            # Hermes 有界精选渲染（默认开）：注入形旧条目只从上下文
+            # 剔除（数据不删），整块字符有界，不再无界拼接召回文本；
+            # kernel 精选层（Space 内 global）同块渲染，无内容即无变化。
+            from src.integrations.hermes.bounded_memory import (
+                MemoryScope as _CuratedScope,
+                bound_curated_texts,
+                curated_render,
+                parse_curated,
+            )
+
+            _curated = ""
+            if _recall_space:
+                try:
+                    from src.kernels.memory import get_memory_kernel
+
+                    _curated = curated_render(
+                        get_memory_kernel(), space_id=_recall_space,
+                        scope=_CuratedScope.GLOBAL,
+                    )
+                except Exception:  # noqa: BLE001 - 精选层故障不打断对话
+                    _curated = ""
+            _block = bound_curated_texts(
+                [entry.get("text") for entry in recalled]
+                + parse_curated(_curated)
+            )
+            if _block:
                 system_content += (
                     "\n\n## 与本轮问题相关的记忆（主人此前记下的）\n"
-                    + lines
+                    + _block
                     + "\n回答时以这些记忆为准；没有提到的不要编造。"
                 )
         except Exception:  # noqa: BLE001 - 召回失败不打断对话

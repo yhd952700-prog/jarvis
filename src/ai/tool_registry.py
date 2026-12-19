@@ -29,6 +29,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Callable, Dict, List, Mapping, Optional
 
+from ..integrations.hermes.arg_coercion import coerce_tool_args
 from ..kernels.execution import ActionResult
 from .observability import observe
 from .audit import audited
@@ -525,6 +526,13 @@ class ToolRegistry:
                 sensitive_input_keys=sensitive_input_keys,
             )
             return ActionResult(action_id=tool_id, success=False, error=error)
+
+        # Hermes 参数强制转换（core fusion 2026-12-19）：schema 引导修复
+        # 模型发出的字符串型参数（"42"->42 等），只修无歧义项；聊天路径
+        # 已在审批闸之前转换（批准所见=执行所用），此处幂等复核供非聊天
+        # 调用方。转换不增删字段，权限/schema/enum 校验随后照常执行，
+        # 审计记录的是转换后真正执行的入参。
+        safe_inputs = coerce_tool_args(tool.schema, safe_inputs)
 
         # ---- 聊天工具开关（技能页 B 栏）：关了的工具执行层直接拒绝 ----
         # 注册闸（make_tools）只管“新会话看不到它”；已经拿到旧工具表的会话、

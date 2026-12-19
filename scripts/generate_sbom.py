@@ -168,7 +168,7 @@ def _write_sbom(path: Path, data: dict) -> None:
 
 
 def ported_components() -> list:
-    """CycloneDX components for the 14 ported upstream modules.
+    """CycloneDX components for the 15 ported upstream modules.
 
     Read from ``src/integrations/<family>/SBOM-<family>.json`` so the
     root SBOM can never silently drift from the per-family
