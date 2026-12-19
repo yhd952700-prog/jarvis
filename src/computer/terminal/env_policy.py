@@ -1,0 +1,88 @@
+"""子进程环境策略（适配 Hermes local_env_policy + env_passthrough）。
+
+口径：
+- 子进程环境默认剥掉一切密钥样变量（*KEY*/*TOKEN*/*SECRET*/*PASSWORD*/
+  *CREDENTIAL*/*AUTH* 及已知 provider 凭证名），环境里的密钥不因终端
+  命令而扩散。
+- passthrough 注册表只放行非密钥变量名；密钥样名字注册即拒绝
+  （上游 env_passthrough 同口径：blocklist 不能被 passthrough 绕过）。
+- 凭证只经 vault 短时注入：调用方在执行瞬间把 secret_provider 取到的
+  值作为 injected 传入，只进子进程 env，不落盘、不进日志/历史；
+  输出回显时由 local 层按值擦除。
+"""
+from __future__ import annotations
+
+import os
+import re
+import threading
+from typing import Dict, Iterable, Optional
+
+SECRET_MARKERS = ("KEY", "TOKEN", "SECRET", "PASSWORD", "CREDENTIAL", "AUTH")
+# 已知 provider/平台凭证名（Hermes local_env_policy blocklist 本地面子集，
+# 密钥样后缀规则之外再点名，防无标记名漏过）。
+BLOCKED_ENV_NAMES = frozenset({
+    "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GOOGLE_API_KEY",
+    "GEMINI_API_KEY", "DEEPSEEK_API_KEY", "OPENROUTER_API_KEY",
+    "GH_TOKEN", "GITHUB_TOKEN", "AWS_BEARER_TOKEN_BEDROCK",
+    "GOOGLE_APPLICATION_CREDENTIALS", "VERTEX_CREDENTIALS_PATH",
+    "MODAL_TOKEN_ID", "MODAL_TOKEN_SECRET", "DAYTONA_API_KEY",
+    "VERCEL_TOKEN", "VERCEL_OIDC_TOKEN", "EMAIL_PASSWORD",
+})
+_ENV_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+_lock = threading.Lock()
+_passthrough: set = set()
+
+
+def is_secret_env_name(name: str) -> bool:
+    upper = str(name or "").upper()
+    return upper in BLOCKED_ENV_NAMES or any(m in upper for m in SECRET_MARKERS)
+
+
+def register_env_passthrough(var_names: Iterable[str]) -> list:
+    """登记可透传的非密钥变量名；密钥样/非法名拒绝并返回被拒名单。"""
+    refused = []
+    with _lock:
+        for name in var_names or ():
+            name = str(name or "").strip()
+            if not _ENV_NAME_RE.match(name) or is_secret_env_name(name):
+                refused.append(name)
+            else:
+                _passthrough.add(name)
+    return refused
+
+
+def clear_env_passthrough() -> None:
+    with _lock:
+        _passthrough.clear()
+
+
+def child_env(*, injected: Optional[Dict[str, str]] = None,
+              base: Optional[Dict[str, str]] = None) -> Dict[str, str]:
+    """构造子进程环境：剥密钥 + passthrough 已登记名 + vault 注入值。
+
+    injected 只接受合法变量名；值原样进 env（调用方负责只在执行瞬间
+    从 vault 取、且不把值写进任何持久面）。
+    """
+    source = dict(os.environ if base is None else base)
+    env = {k: v for k, v in source.items() if not is_secret_env_name(k)}
+    with _lock:
+        allowed = set(_passthrough)
+    for name in allowed:
+        if name in source and not is_secret_env_name(name):
+            env[name] = source[name]
+    for name, value in (injected or {}).items():
+        name = str(name or "").strip()
+        if _ENV_NAME_RE.match(name):
+            env[name] = str(value)
+    return env
+
+
+def scrub_secret_values(text: str, values: Iterable[str]) -> str:
+    """把注入密钥的明文值从输出文本里擦除（防命令回显密钥）。"""
+    out = str(text or "")
+    for value in values or ():
+        value = str(value or "")
+        if len(value) >= 4:
+            out = out.replace(value, "[redacted]")
+    return out

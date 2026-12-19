@@ -1,6 +1,7 @@
 """JARVIS Computer: single authority for computer leases/lifecycle,
 the per-Space local-desktop switch, sandbox validation, and the
-unified desktop/automation guard.
+unified desktop/automation guard, and the Terminal authority
+(src.computer.terminal, Hermes port).
 
 Execution backends remain where they live (ai/desktop_control,
 automation, plugins/sandbox); this package owns the registry and

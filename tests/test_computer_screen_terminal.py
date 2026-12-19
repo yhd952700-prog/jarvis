@@ -47,7 +47,7 @@ def _client(tmp_path, *, terminal_enabled=True, real_frame=False):
     from src.ai.desktop_control.fake_backend import (
         FakeBrowserBackend, FakeDesktopBackend)
     from src.ai.desktop_control.service import DesktopSessionService
-    from src.ai.desktop_control.terminal import BotTerminalService
+    from src.computer.terminal import BotTerminalService
     from src.gateway.ai_management import GoalViewer
     from src.gateway.desktop_control import build_router
 
@@ -70,8 +70,10 @@ def _client(tmp_path, *, terminal_enabled=True, real_frame=False):
         backend_factory=lambda: (desktop, FakeBrowserBackend()),
         lock_root=tmp_path, computer_registry=registry)
     store = MemoryApprovalStore()
-    term = BotTerminalService(workflow_store=store,
-                              enabled=lambda: terminal_enabled)
+    term = BotTerminalService(
+        workflow_store=store, enabled=lambda: terminal_enabled,
+        workspace_root=str(tmp_path / 'term-ws'),
+        space_resolver=lambda bot: 'space-test')
     owner = GoalViewer(principal="root", subtree=("root",), is_root=True)
     app = FastAPI()
     app.include_router(build_router(viewer_dependency=lambda: owner,
@@ -87,7 +89,7 @@ def _start_terminal(c, bot="bot-1"):
 
 def test_terminal_flag_default_off_honest(tmp_path, monkeypatch):
     monkeypatch.delenv("JARVIS_BOT_TERMINAL_ENABLED", raising=False)
-    from src.ai.desktop_control.terminal import terminal_enabled
+    from src.computer.terminal import terminal_enabled
 
     assert terminal_enabled() is False
     c, _ = _client(tmp_path, terminal_enabled=False)

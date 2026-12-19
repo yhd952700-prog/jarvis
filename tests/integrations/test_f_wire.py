@@ -34,7 +34,12 @@ def _flags_off(monkeypatch):
 # 1. Hermes text_sanitize -> bot terminal subprocess output
 # --------------------------------------------------------------------------- #
 def _run_terminal():
-    from src.ai.desktop_control.terminal import _default_runner
+    import tempfile
+
+    from src.computer.terminal import LocalEnvironment
+
+    _default_runner = LocalEnvironment(
+        workspace=tempfile.mkdtemp(), space_id="space-test").execute
 
     script = (
         "import sys; sys.stdout.write("
