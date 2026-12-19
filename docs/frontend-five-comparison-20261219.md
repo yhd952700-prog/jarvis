@@ -16,8 +16,8 @@
 | 任务 | 提取逻辑（下批） | Paperclip issues/responsibilities/org-chart MIT | 五家唯一完整任务系统；等 Task 契约对齐 |
 | 审批权限 | 引入（下批） | Paperclip Approvals/access MIT + OpenClaw standing-grant 形态 66c4daa2 MIT | 服务端裁定不变，前端只呈现；演示审批卡与真卡合并 |
 | 电脑面板 | 完整替换（第二批片B） | OpenMausBot ComputerPanel/Heading a6a2b8b4 Apache-2.0；Rakazo ComputerStatus 1cf4ae33 Apache-2.0 | computer-island 为唯一右区电脑面（团队/个人切换保留）；真接 GET /v1/desktop-control/bots/{id}/computer（Rakazo 格式）+ /v1/workbench/bots/{id}/activity?space_id=（Space 门）+ 浏览器/桌面/终端/接管/急停既有 API；无会话 stopped、screenAvailable=false，不编造画面/租约 |
-| 终端 | 提取逻辑（下批） | Hermes terminal f475d8c5 MIT + xterm 直接依赖 | 持久/恢复/pty 流；不搬 Electron IPC |
-| 文件成果 | 引入（下批） | Paperclip artifacts MIT + OpenMausBot file-viewers Apache-2.0 | 成果卡/预览互补 |
+| 终端 | 完整替换（第三批片A） | Hermes terminal f475d8c5 MIT（逻辑提取，不搬 Electron IPC） | terminal-island：持久会话恢复（terminalState 既有单通道恢复后端活跃会话+history+待批号）、结构化 scrollback、跟随滚动、↑↓ 历史回溯、busy 防重；真接 terminal sessions/commands/close，每命令逐条审批；xterm 不引入——后端是 argv 请求/响应非 pty 流、输出已服务端去 ANSI，引入即假 pty，故无新依赖/SBOM 项；无会话/flag 关如实空态 |
+| 文件成果 | 完整替换（第三批片A） | Paperclip artifacts 76e93e69 MIT + OpenMausBot file-viewers a6a2b8b4 Apache-2.0 | files-island：成果卡（来源/类型/大小，normalizeArtifacts 去重归一在 island）+ 预览窗格（文本 artifactText、图片 downloadFile blob、链接直开）；成果源为员工真实任务/详情 artifacts；无文件/未连接如实空态；重复下载通道 artifactDownloadUrl 整删，downloadFile 单通道 |
 | Skills/MCP | 引入（下批） | Hermes capabilities MIT + Rakazo plugins Apache-2.0 | 目录/详情+MCP 表单 |
 | 连接应用 | 提取逻辑（下批） | Paperclip features/connections MIT | 连接向导状态机带架构测试 |
 | 模型 | 引入（下批） | Rakazo model-settings Apache-2.0 | 按角色选模+兼容端点贴 Model Hub |
@@ -25,8 +25,8 @@
 | 事件通知 | 完整替换（第二批片A） | Paperclip LiveUpdatesProvider/live-invalidation-batcher/live-query-recovery 76e93e69 MIT | live-updates.ts 单事件消费层接 JarvisAdapter.eventStream：订阅扇出、失效合并、退避重连、断线单轮询兜底、重连 resync、隐藏暂停；删旧第二 SSE 通道与审批/通知各自轮询 |
 | 审批权限 | 四档 island（第二批片C） | Paperclip Approvals/access 76e93e69 MIT + OpenClaw standing-grant 形态 66c4daa2 MIT | 设置权限组四档 select 改 model-usage-island，敏感/保留恒问，服务端裁定不变；审批卡已在聊天 island |
 | 电脑面板 | 引入（下批） | OpenMausBot BrowserPanel Apache-2.0 | 右区画面流+Agent 光标；禁假画面，等电脑契约同批 |
-| 终端 | 提取逻辑（下批） | Hermes terminal f475d8c5 MIT + xterm 直接依赖 | 持久/恢复/pty 流；不搬 Electron IPC |
-| 文件成果 | 引入（下批） | Paperclip artifacts MIT + OpenMausBot file-viewers Apache-2.0 | 成果卡/预览互补 |
+| 终端 | 完整替换（第三批片A） | Hermes terminal f475d8c5 MIT（逻辑提取，不搬 Electron IPC） | terminal-island：持久会话恢复（terminalState 既有单通道恢复后端活跃会话+history+待批号）、结构化 scrollback、跟随滚动、↑↓ 历史回溯、busy 防重；真接 terminal sessions/commands/close，每命令逐条审批；xterm 不引入——后端是 argv 请求/响应非 pty 流、输出已服务端去 ANSI，引入即假 pty，故无新依赖/SBOM 项；无会话/flag 关如实空态 |
+| 文件成果 | 完整替换（第三批片A） | Paperclip artifacts 76e93e69 MIT + OpenMausBot file-viewers a6a2b8b4 Apache-2.0 | files-island：成果卡（来源/类型/大小，normalizeArtifacts 去重归一在 island）+ 预览窗格（文本 artifactText、图片 downloadFile blob、链接直开）；成果源为员工真实任务/详情 artifacts；无文件/未连接如实空态；重复下载通道 artifactDownloadUrl 整删，downloadFile 单通道 |
 | Skills/MCP | 引入（下批） | Hermes capabilities MIT + Rakazo plugins Apache-2.0 | 目录/详情+MCP 表单 |
 | 连接模型向导 | 完整替换（第二批片C） | Paperclip ConnectionSetupFlow 76e93e69 MIT 状态机 + Rakazo use-model-connection-form 1cf4ae33 Apache-2.0 双路表单 | connect-island：订阅 OAuth/API Key 双路、发现竞态守卫、Key 内存态一次交后端加密即清；连接应用向导另批 |
 | 模型 | 完整替换（第二批片C） | Rakazo model-settings 1cf4ae33 Apache-2.0 | 供应商列表/测试/发现/全局默认/归属进 connect-island，真接 model hub API |
@@ -175,3 +175,46 @@ employeeBudget 只读分区，均按员工自身 spaceId 读取（profileSpaceGa
 未接后端、不显示假精选。外观保 modal/set-card/bc-dgroup/avgrid/adv-sub
 既有类与吉祥物家族；生日只读不可变，性格无真值只显示「接通模型后由它
 自己讲述」，随机性格生成器 chooseOwnPersonality 已删。
+
+## 第三批片A（终端 + 文件成果 island，基线 982f8fef）
+
+口径同上（作者源剔除注入 bundle 标记区）。
+
+| 指标 | 基线 | 本批 | 说明 |
+|---|---|---|---|
+| 作者源字节 | 948,521 | 948,166 | -355；删 resultsHTML/artifactsOf/art-* 分支/termOut 字符串/artifactDownloadUrl/frameFromBlob/mount 双份插入/activityHTML 重复活动面，新增会话恢复+结构化条目+files bridge 宿主代码；全文 1,170,815（bundle 222,649，+5,638 两 island） |
+| innerHTML（作者源） | 86 | 85 | botconsole mount 双份 tmp.innerHTML 合一 |
+| data-act（作者源） | 141 | 140 | showModal 关闭钮改 DOM 创建，删 data-act 字符串通道 |
+| addEventListener（作者源） | 57 | 57 | islands 新增 0（React onClick/onScroll/onKeyDown） |
+| style 块 / !important | 1 / 48 | 1 / 48 | 未新增；island 组件内 style 0、dangerouslySetInnerHTML 0 |
+| frontend/src/workbench 文件 | 12 | 14 | +terminal-island.tsx +files-island.tsx |
+
+删旧清单：resultsHTML 字符串渲染、artifactsOf 宿主归一（移入
+files-island normalizeArtifacts）、data-bc art-view/art-dl/open 三分支
+（改 island bridge）、termOut 单字符串覆盖式输出（改结构化条目
+scrollback）、terminalSession/terminalApproval/terminalOut 快照字段、
+adapter 重复下载通道 artifactDownloadUrl（函数+导出，downloadFile
+单通道）、botconsole 死函数 frameFromBlob、mount 桌面/手机双份插入、
+activityHTML 重复活动面（活动唯一面 = computer island activityRows，
+执行日志 replay 入口保留在操作台头）。
+唯一权威：终端面 = terminal-island（嵌 computer island 右区，业务
+状态仍 compCache + adapter terminal 单通道，恢复走既有 terminalState）；
+成果面 = files-island（状态仍 botconsole cache + listBotTasks/
+getTaskDetail/artifactText/downloadFile 单通道）。
+保留项：botconsole 任务/操作台头字符串段（任务面后续 island 化，
+其成果/活动段已删、不再与 files/computer island 重叠）；设置页文件区
+（文件管理面，非成果面，另批）；空间 outputs 本地演示串（room 面）；
+xterm 不引入理由见上表（无 pty 契约）。
+验证：npm ci + build:islands canonical（vite 214,537B 注入）、
+typecheck 干净、sync 双入口 md5 dbf7b711 相等；pytest
+test_frontend_five_islands + test_botconsole_h1 20 过（botconsole
+旧标记断言基线即败，本批按 island 契约更新不降强度）；
+Playwright 桌面1440/手机390 创建→右区/成果空态 + 双 island
+结构化快照 harness 实拍零 pageerror，截图
+shots-frontend-five3-20261219/（verify_terminal_files.py）。
+双引擎口径（Hughes 2026-12-19 改裁）：Node sidecar 为运行时引擎，
+前端仍 React islands 唯一组件权威、adapter/store 业务状态唯一、
+eventStream 单事件层；终端 island 只接既有 adapter 单通道契约
+（terminalState/terminalStart/terminalCommand/terminalClose →
+/v1/desktop-control/bots/{id}/terminal*），sidecar 若承接终端通道
+须在该契约点之后替换实现，前端不另建第二终端后端/状态/渲染权威。

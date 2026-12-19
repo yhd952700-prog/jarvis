@@ -1,0 +1,268 @@
+// Files / deliverables island: per-bot artifact cards + preview.
+//
+// Artifact-card presentation adapted from Paperclip artifacts
+// (MIT, Copyright (c) 2025 Paperclip AI; upstream 76e93e69) and the
+// preview-pane shape from OpenMausBot file-viewers (Apache-2.0,
+// Copyright 2026 Milind Soni and OpenMausBot contributors; upstream
+// a6a2b8b4, enterprise/ not read): a card per deliverable with its
+// source, and one preview pane that renders by kind (image / text /
+// other) instead of dumping raw HTML. Rendered in JARVIS form with
+// the existing bc-* classes — no upstream navigation or theme.
+//
+// State authority stays with the page store (botconsole cache) +
+// JarvisAdapter single channels: artifacts come from the bot's real
+// tasks/detail (listBotTasks/getTaskDetail), text preview from
+// artifactText (GET /v1/files/content), download/image bytes from
+// downloadFile (GET /v1/files/download). No files / not connected
+// is an honest empty state; nothing is fabricated. The island
+// renders a structured snapshot and emits intents.
+// No HTML-string channel, no component-local style.
+import React from "react";
+import { createRoot, type Root } from "react-dom/client";
+
+export type ArtifactKind = "image" | "text" | "link" | "other";
+
+export interface IslandArtifact {
+  name: string;
+  url: string;
+  path: string;
+  from: string;
+  size: number | null;
+  kind: ArtifactKind;
+}
+
+export interface ArtifactPreview {
+  name: string;
+  path: string;
+  size: number | null;
+  kind: ArtifactKind;
+  content: string;
+  imageUrl: string;
+  loading: boolean;
+  error: string;
+}
+
+export interface ArtifactSource {
+  from: string;
+  items: unknown[];
+}
+
+export interface FilesSnapshot {
+  live: boolean;
+  loading: boolean;
+  error: string;
+  /** Raw artifact lists from the bot's real tasks/detail steps;
+   * normalization/dedup/kind derivation lives in this island. */
+  sources: ArtifactSource[];
+  preview: ArtifactPreview | null;
+}
+
+/** Paperclip-artifacts-style normalization: string or object items,
+ * dedup by name|url|path, kind from extension, size when the
+ * backend actually gave one (never invented). */
+export function normalizeArtifacts(sources: ArtifactSource[]): IslandArtifact[] {
+  const out: IslandArtifact[] = [];
+  const seen = new Set<string>();
+  for (const source of sources || []) {
+    for (const item of source.items || []) {
+      if (item == null) continue;
+      let name = "";
+      let url = "";
+      let path = "";
+      let size: number | null = null;
+      if (typeof item === "string") {
+        name = item;
+        if (/^https?:\/\//.test(item)) url = item;
+        else path = item;
+      } else if (typeof item === "object") {
+        const a = item as Record<string, unknown>;
+        name = String(a.name || a.title || a.path || a.file || a.url || "成果");
+        url = String(
+          a.url || a.href ||
+            (/^https?:\/\//.test(String(a.path || "")) ? a.path : "") || "",
+        );
+        path = url ? "" : String(a.path || a.file || "");
+        const rawSize = a.size != null ? a.size : a.bytes;
+        size = rawSize == null ? null : Number(rawSize);
+      } else {
+        continue;
+      }
+      const key = name + "|" + url + "|" + path;
+      if (!name || seen.has(key)) continue;
+      seen.add(key);
+      const ext = (name.split(".").pop() || "").toLowerCase();
+      const kind: ArtifactKind = url
+        ? "link"
+        : /^(png|jpe?g|gif|webp|svg|bmp)$/.test(ext)
+          ? "image"
+          : /^(txt|md|json|csv|log|py|js|ts|tsx|html|css|ya?ml|toml|sh)$/.test(ext)
+            ? "text"
+            : "other";
+      out.push({ name, url, path, from: source.from, size, kind });
+    }
+  }
+  return out;
+}
+
+export interface FilesBridge {
+  onView(artifact: IslandArtifact): void;
+  onDownload(artifact: IslandArtifact): void;
+  onOpen(artifact: IslandArtifact): void;
+  onClosePreview(): void;
+}
+
+const KIND_LABEL: Record<ArtifactKind, string> = {
+  image: "图片",
+  text: "文本",
+  link: "链接",
+  other: "文件",
+};
+
+const PREVIEW_CAP = 8000;
+
+function sizeLabel(size: number | null): string {
+  if (size == null || !(size >= 0)) return "";
+  if (size < 1024) return size + " 字节";
+  if (size < 1024 * 1024) return (size / 1024).toFixed(1) + " KB";
+  return (size / 1024 / 1024).toFixed(1) + " MB";
+}
+
+function PreviewView({
+  preview,
+  bridge,
+}: {
+  preview: ArtifactPreview;
+  bridge: FilesBridge;
+}) {
+  const capped = preview.content.length > PREVIEW_CAP;
+  return (
+    <div className="bc-item">
+      <b>{preview.name}</b>
+      <small>
+        {KIND_LABEL[preview.kind]}
+        {sizeLabel(preview.size) ? " · " + sizeLabel(preview.size) : ""}
+        {preview.path ? " · " + preview.path : ""}
+      </small>
+      {preview.loading ? (
+        <div className="bc-note">正在读取预览…</div>
+      ) : preview.error ? (
+        <div className="bc-err" role="alert">
+          {preview.error}
+        </div>
+      ) : preview.kind === "image" && preview.imageUrl ? (
+        <img className="frame" alt={preview.name} src={preview.imageUrl} />
+      ) : preview.content ? (
+        <>
+          <div className="bc-term-out">
+            {capped ? preview.content.slice(0, PREVIEW_CAP) : preview.content}
+          </div>
+          {capped && (
+            <div className="bc-note">
+              预览只显示前 {PREVIEW_CAP} 字，完整内容请下载。
+            </div>
+          )}
+        </>
+      ) : (
+        <div className="bc-note">后端未返回可预览内容，可下载查看。</div>
+      )}
+      <div className="bc-acts">
+        <button type="button" onClick={() => bridge.onClosePreview()}>
+          关闭预览
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function FilesIslandView({
+  snap,
+  bridge,
+}: {
+  snap: FilesSnapshot;
+  bridge: FilesBridge;
+}) {
+  const artifacts = normalizeArtifacts(snap.sources);
+  return (
+    <section className="bc-sec" data-bc-zone="results">
+      <h4>成果</h4>
+      {!snap.live ? (
+        <div className="bc-note">未连接后端，成果连接后显示。</div>
+      ) : snap.loading && artifacts.length === 0 ? (
+        <div className="bc-note">正在读取成果…</div>
+      ) : artifacts.length === 0 ? (
+        <div className="bc-note">
+          还没有成果。任务产出的文件会沉淀在这里。
+        </div>
+      ) : (
+        artifacts.map((a, i) => (
+          <div className="bc-item" key={a.name + "|" + a.path + "|" + a.url + "|" + i}>
+            <b>{a.name}</b>
+            <small>
+              {KIND_LABEL[a.kind]}
+              {sizeLabel(a.size) ? " · " + sizeLabel(a.size) : ""}
+              {" · 来自：" + a.from}
+            </small>
+            <div className="bc-acts">
+              {a.url ? (
+                <button type="button" onClick={() => bridge.onOpen(a)}>
+                  打开链接
+                </button>
+              ) : a.path ? (
+                <>
+                  <button type="button" onClick={() => bridge.onView(a)}>
+                    查看
+                  </button>
+                  <button type="button" onClick={() => bridge.onDownload(a)}>
+                    下载
+                  </button>
+                </>
+              ) : (
+                <span className="bc-note">后端未给可打开链接或文件路径</span>
+              )}
+            </div>
+          </div>
+        ))
+      )}
+      {snap.error && (
+        <div className="bc-err" role="alert">
+          {snap.error}
+        </div>
+      )}
+      {snap.preview && <PreviewView preview={snap.preview} bridge={bridge} />}
+    </section>
+  );
+}
+
+const roots = new Map<string, Root>();
+export function renderFilesIsland(
+  id: string,
+  snap: FilesSnapshot,
+  bridge: FilesBridge,
+): boolean {
+  const el = document.getElementById(id);
+  if (!el) return false;
+  let root = roots.get(id);
+  if (root && !el.firstChild) {
+    try {
+      root.unmount();
+    } catch {
+      /* already gone */
+    }
+    roots.delete(id);
+    root = undefined;
+  }
+  if (!root || (root as any)._jcEl !== el) {
+    if (root) {
+      try {
+        root.unmount();
+      } catch {
+        /* container already replaced */
+      }
+    }
+    root = createRoot(el);
+    (root as any)._jcEl = el;
+    roots.set(id, root);
+  }
+  root.render(<FilesIslandView snap={snap} bridge={bridge} />);
+  return true;
+}

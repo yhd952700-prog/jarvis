@@ -20,6 +20,7 @@ def test_workbench_sources_exist():
     for name in ("islands.tsx", "create-island.tsx", "connect-island.tsx",
                  "model-usage-island.tsx", "profile-island.tsx",
                  "room-island.tsx", "computer-island.tsx", "task-island.tsx",
+                 "terminal-island.tsx", "files-island.tsx",
                  "live-updates.ts", "markdown-stream-blocks.ts",
                  "transcript-follow.ts", "entry.ts"):
         assert (ROOT / "frontend/src/workbench" / name).is_file(), name
@@ -36,7 +37,8 @@ def test_no_patch_overlap_in_replaced_modules():
         for name in ("islands.tsx", "create-island.tsx", "connect-island.tsx",
                      "model-usage-island.tsx", "profile-island.tsx",
                      "room-island.tsx", "computer-island.tsx",
-                     "task-island.tsx", "live-updates.ts", "entry.ts")
+                     "task-island.tsx", "terminal-island.tsx",
+                     "files-island.tsx", "live-updates.ts", "entry.ts")
     )
     # Structured snapshots only: no HTML-string channel, no local style block.
     assert "dangerouslySetInnerHTML" not in workbench
@@ -60,10 +62,12 @@ def test_no_patch_overlap_in_replaced_modules():
     assert src_files == [
         "workbench/computer-island.tsx", "workbench/connect-island.tsx",
         "workbench/create-island.tsx", "workbench/entry.ts",
-        "workbench/islands.tsx", "workbench/live-updates.ts",
+        "workbench/files-island.tsx", "workbench/islands.tsx",
+        "workbench/live-updates.ts",
         "workbench/markdown-stream-blocks.ts",
         "workbench/model-usage-island.tsx", "workbench/profile-island.tsx",
         "workbench/room-island.tsx", "workbench/task-island.tsx",
+        "workbench/terminal-island.tsx",
         "workbench/transcript-follow.ts"], src_files
     pkg = (ROOT / "frontend/package.json").read_text(encoding="utf-8")
     assert "tailwind" not in pkg and "postcss" not in pkg
@@ -169,3 +173,38 @@ def test_profile_island_replaces_draft_form():
     # Birthday immutable, personality never fabricated.
     assert "不可修改" in src and "接通模型后由它自己讲述" in src
     assert "chooseOwnPersonality" not in HTML
+
+
+def test_terminal_files_islands_third_batch():
+    """片A: terminal + files islands are the single surfaces; the old
+    termOut string, resultsHTML string renderer, art-view/art-dl/open
+    data-bc branches and the duplicate artifactDownloadUrl channel
+    are deleted. Real backend contracts only, honest empty states."""
+    term = (ROOT / "frontend/src/workbench/terminal-island.tsx").read_text(encoding="utf-8")
+    files = (ROOT / "frontend/src/workbench/files-island.tsx").read_text(encoding="utf-8")
+    comp = (ROOT / "frontend/src/workbench/computer-island.tsx").read_text(encoding="utf-8")
+    # Upstream attribution + licences, enterprise/ never used.
+    assert "Hermes" in term and "MIT" in term and "f475d8c5" in term
+    assert "Paperclip" in files and "MIT" in files
+    assert "OpenMausBot" in files and "Apache-2.0" in files
+    for src in (term, files):
+        assert "dangerouslySetInnerHTML" not in src and "<style" not in src
+    # xterm deliberately absent: no pty contract, argv request/response
+    # with per-command approval; introducing it would fake a pty.
+    pkg = (ROOT / "frontend/package.json").read_text(encoding="utf-8")
+    assert "xterm" not in pkg
+    assert "TerminalView" in comp and "terminalOut" not in comp
+    # Old string surfaces / duplicate channels gone from author source.
+    author = HTML.split("__JARVIS_ISLANDS_END__", 1)[1]
+    for term_ in ("termOut", "function resultsHTML", "function artifactsOf",
+                  'data-bc=\"art-view\"', 'data-bc=\"art-dl\"',
+                  "artifactDownloadUrl", "terminalSession:"):
+        assert term_ not in author, term_
+    # Single existing adapter channels, session restore wired.
+    for name in ("terminalState", "terminalStart", "terminalCommand",
+                 "terminalClose", "reconcileTerm", "renderFilesIsland",
+                 "artifactText", "downloadFile"):
+        assert name in author, name
+    # Honest empty/disabled states, no fabricated session or files.
+    assert "终端未启用" in term and "还没有成果" in files
+    assert "normalizeArtifacts" in files

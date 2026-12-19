@@ -204,20 +204,25 @@ def test_adapter_h1_endpoints_exported():
     for name in (
         "computerSummary", "startDesktopSession", "desktopScreenUrl",
         "browserNavigate", "browserClose", "browserScreenUrl",
-        "artifactDownloadUrl", "artifactText",
+        "artifactText", "downloadFile",
     ):
         assert f"{name}: {name}" in ADAPTER, name
+    # Duplicate download channel deleted (fe3): downloadFile is single.
+    assert "artifactDownloadUrl" not in ADAPTER
 
 
 def test_frontend_computer_and_results_wiring():
     # 段界定到 botconsole 本 script:其后 B/C 组尾段脚本含推送 SW
     # 注册 URL(/v1/push/sw.js,单接缝唯一例外),不属本段
     g1 = INDEX.split('id="botconsole-g1-js"', 1)[1].split('</script>', 1)[0]
+    # Computer surface is the computer island (batch2B); results are
+    # the files island (fe3). Old string markers must stay deleted.
     for marker in (
-        "浏览器画面(真截图)", "打开网页", "关闭浏览器", "启动桌面会话",
-        "刷新画面", "art-view", "art-dl", "browser-open",
+        "renderFilesIsland", "artifactText", "downloadFile",
         "派工已真阻断", "不放假画面",
     ):
         assert marker in g1, marker
+    for gone in ("art-view", "art-dl", "resultsHTML", "browser-open"):
+        assert gone not in g1, gone
     # 页面零后端路径字符串（adapter 单接缝口径不变）
     assert "/v1/" not in g1 and "/api/v2/" not in g1

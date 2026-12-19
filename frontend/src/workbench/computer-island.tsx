@@ -18,6 +18,7 @@
 // Team/personal scope switching is preserved; team list is already
 // Space-filtered by the bridge.
 import React, { useState } from "react";
+import { TerminalView, type TerminalSnapshot } from "./terminal-island";
 import { createRoot, type Root } from "react-dom/client";
 
 export interface ComputerStatus {
@@ -45,7 +46,7 @@ export interface ComputerSnapshot {
   status: ComputerStatus | null;
   browser: { started: boolean; title: string; url: string } | null;
   desktop: { active: boolean; paused: boolean; backendReal: boolean } | null;
-  terminal: { connected: boolean; enabled: boolean; reason: string } | null;
+  terminal: TerminalSnapshot | null;
   takenOver: boolean;
   estopActive: boolean;
   govLabel: string;
@@ -53,9 +54,6 @@ export interface ComputerSnapshot {
   activityRows: ActivityRow[];
   frameUrl: string;
   frameError: string;
-  terminalSession: boolean;
-  terminalApproval: string;
-  terminalOut: string;
   waiting: { prompt: string; taskId: string }[];
   blocked: { reason: string; waitingOn: string; taskId: string; canSupply: boolean }[];
   materialMsg: string;
@@ -81,8 +79,6 @@ const OUTCOME_LABEL: Record<string, string> = {
 
 export function ComputerIslandView({ snap, bridge }: { snap: ComputerSnapshot; bridge: ComputerBridge }) {
   const [url, setUrl] = useState("");
-  const [termCmd, setTermCmd] = useState("");
-  const [termAppr, setTermAppr] = useState("");
   const e = snap.employee;
   const scopeTabs = (
     <div className="comp-scope" role="tablist" aria-label="电脑区范围">
@@ -185,8 +181,8 @@ export function ComputerIslandView({ snap, bridge }: { snap: ComputerSnapshot; b
                 ? (snap.desktop.paused ? "已暂停" : "进行中") +
                   (snap.desktop.backendReal ? "" : "（当前系统无真画面）")
                 : "未开启"}<br />
-              终端：{snap.terminal?.connected ? "已连接（每命令须逐条审批）"
-                : "未接通" + (snap.terminal?.reason ? "（" + snap.terminal.reason + "）" : "")}<br />
+              终端：{snap.terminal?.sessionActive ? "会话进行中（每命令须逐条审批）"
+                : snap.terminal?.enabled ? "已启用，未建会话" : "未接通"}<br />
               接管：{snap.takenOver ? "我接管中，派工已阻断" : "未接管"}<br />
               急停：{snap.govLabel || "运行中"}
             </div>
@@ -223,36 +219,18 @@ export function ComputerIslandView({ snap, bridge }: { snap: ComputerSnapshot; b
                     onClick={() => bridge.onAction("estop")}>急停</button>}
               <button type="button" onClick={() => bridge.onAction("refresh")}>刷新状态</button>
             </div>
-            <h4>终端</h4>
-            {snap.terminal?.enabled || snap.terminal?.connected ? (
-              <>
-                <div className="st">每命令须逐条审批：先提交生成待批单，批准后凭批准号执行一次，未批准不执行。</div>
-                <div className="row2">
-                  {snap.terminalSession
-                    ? <button type="button" onClick={() => bridge.onAction("term-close")}>关闭终端会话</button>
-                    : <button type="button" onClick={() => bridge.onAction("term-start")}>开启终端会话</button>}
-                </div>
-                {snap.terminalSession && (
-                  <>
-                    <div className="row2">
-                      <input value={termCmd} placeholder="输入命令（先建待批单）" aria-label="终端命令"
-                        onChange={(ev) => setTermCmd(ev.target.value)} />
-                      <button type="button" onClick={() => bridge.onAction("term-cmd", termCmd)}>提交审批</button>
-                    </div>
-                    <div className="row2">
-                      <input value={termAppr} placeholder={snap.terminalApproval || "批准号"}
-                        aria-label="批准号" onChange={(ev) => setTermAppr(ev.target.value)} />
-                      <button type="button"
-                        onClick={() => bridge.onAction("term-exec", termCmd + "\n" + (termAppr || snap.terminalApproval))}>
-                        批准后执行</button>
-                    </div>
-                  </>
-                )}
-              </>
-            ) : (
-              <div className="st">终端未启用：后端开关默认关，开启后这里才能建会话；现在不假装已接通。</div>
+            {snap.terminal && (
+              <TerminalView
+                snap={snap.terminal}
+                bridge={{
+                  onStart: () => bridge.onAction("term-start"),
+                  onClose: () => bridge.onAction("term-close"),
+                  onSubmit: (cmd) => bridge.onAction("term-cmd", cmd),
+                  onExecute: (cmd, appr) =>
+                    bridge.onAction("term-exec", cmd + "\n" + appr),
+                }}
+              />
             )}
-            {snap.terminalOut && <div className="bc-term-out">{snap.terminalOut}</div>}
             <h4>活动{snap.activityState ? " · " + snap.activityState : ""}</h4>
             {snap.activityRows.length === 0 ? (
               <div className="st">暂无真实活动事件。</div>

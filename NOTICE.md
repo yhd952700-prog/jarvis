@@ -109,3 +109,16 @@ summary shape of Paperclip `ui/src/pages/AgentBudgetsPanel.tsx` (commit
 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77, MIT License, Copyright (c) 2025
 Paperclip AI). Hermes Agent profiles and OpenClaw agents memory panel were
 audited for form only; no code copied from either.
+
+Terminal + files islands (2026-12-19, fe3): `frontend/src/workbench/terminal-island.tsx`
+extracts the persistent-session / scrollback / follow-scroll / history-recall
+logic of the Hermes terminal surface (commit f475d8c5, MIT License, Copyright
+(c) 2025 Nous Research; Electron IPC not carried over). xterm is not included:
+the backend contract is argv request/response with per-command approval, not a
+pty stream, so no new third-party dependency or SBOM entry arises.
+`frontend/src/workbench/files-island.tsx` adapts the artifact-card presentation
+of Paperclip artifacts (commit 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77, MIT
+License, Copyright (c) 2025 Paperclip AI) and the preview-pane shape of
+OpenMausBot file-viewers (commit a6a2b8b4fdf373ea6032f90d59f5c62b00feaa11,
+Apache License 2.0, Copyright 2026 Milind Soni and OpenMausBot contributors;
+enterprise/ not read or used).
