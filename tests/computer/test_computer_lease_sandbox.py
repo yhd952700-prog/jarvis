@@ -267,7 +267,7 @@ def test_automation_gate_space_default_off_and_per_space_on(registry):
     from src.automation.gate import AutomationGate
 
     env = {"JARVIS_AUTOMATION_ENABLED": "1",
-           "JARVIS_AUTOMATION_BACKEND": "fake"}
+           "JARVIS_AUTOMATION_BACKEND": "native"}
     gate = AutomationGate(
         env=env,
         space_desktop_checker=registry.is_space_desktop_enabled)
@@ -286,9 +286,15 @@ def test_desktop_service_default_off_then_space_on(tmp_path):
     from src.ai.desktop_control.service import (
         DesktopSessionService, SpaceDesktopDisabledError)
 
+    from src.computer.backends.fake import FakeComputerBackend
+
     reg = ComputerLeaseRegistry(str(tmp_path / "svc.db"))
+    # fake 仅测试注入：显式 backend_factory，生产默认非 win32 fail-closed。
     svc = DesktopSessionService(
-        whitelist_check=lambda bot, tool: True, computer_registry=reg)
+        whitelist_check=lambda bot, tool: True, computer_registry=reg,
+        backend_factory=lambda: (FakeComputerBackend(),
+                                 FakeComputerBackend()),
+        lock_root=tmp_path)
     with pytest.raises(SpaceDesktopDisabledError) as e:
         svc.start_session(bot_key="bot1", actor="owner")
     assert e.value.reason == "space_missing"

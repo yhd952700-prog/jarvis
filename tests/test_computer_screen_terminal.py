@@ -44,22 +44,20 @@ class MemoryApprovalStore:
 
 
 def _client(tmp_path, *, terminal_enabled=True, real_frame=False):
-    from src.ai.desktop_control.fake_backend import (
-        FakeBrowserBackend, FakeDesktopBackend)
+    from src.computer.backends.fake import FakeComputerBackend
     from src.ai.desktop_control.service import DesktopSessionService
     from src.computer.terminal import BotTerminalService
     from src.gateway.ai_management import GoalViewer
     from src.gateway.desktop_control import build_router
 
     if real_frame:
-        class RealImageDesktopBackend(FakeDesktopBackend):
+        class RealImageDesktopBackend(FakeComputerBackend):
+            is_real_backend = True
             def screenshot(self):
                 return PNG_1PX
         desktop = RealImageDesktopBackend()
-        # 类名含 Fake 会被判非真机；改名模拟真机后端身份
-        desktop.__class__.__name__ = "WindowsDesktopBackend"
     else:
-        desktop = FakeDesktopBackend()
+        desktop = FakeComputerBackend()
     from src.computer.lease import ComputerLeaseRegistry
 
     registry = ComputerLeaseRegistry(str(tmp_path / "leases.db"))
@@ -67,7 +65,7 @@ def _client(tmp_path, *, terminal_enabled=True, real_frame=False):
                                        company_id="co-test")
     svc = DesktopSessionService(
         whitelist_check=lambda bot, tool: True,
-        backend_factory=lambda: (desktop, FakeBrowserBackend()),
+        backend_factory=lambda: (desktop, FakeComputerBackend()),
         lock_root=tmp_path, computer_registry=registry)
     store = MemoryApprovalStore()
     term = BotTerminalService(

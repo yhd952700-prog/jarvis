@@ -11,9 +11,9 @@ transition decisions (Rakazo core) and the approval face
 Space/approval are guarded by both engines; sidecar down fails
 closed with no Python duplicate transition logic.
 
-Execution backends remain where they live (ai/desktop_control,
-automation, plugins/sandbox); this package owns the registry and
-the policy they must all check against.  See lease.py,
+Execution backends live in src.computer.backends (single Windows /
+browser / fake-test-injection authority); plugins/sandbox stays a
+separate plugin-code sandbox.  See lease.py,
 sandbox_policy.py (OpenClaw pure algorithms), guard.py (merged
 former dual guards).
 """

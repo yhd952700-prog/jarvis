@@ -3,7 +3,7 @@
 本模块只定义纯数据结构与协议，不包含任何真实键鼠注入、也不依赖第三方库。
 设计约束见 ``docs/automation-design.md``（本轮地基阶段的硬性要求）：
 
-* 后端按 ``BackendKind`` 区分；本轮只实现 ``fake``。
+* 后端按 ``BackendKind`` 区分；唯一实现在 src/computer/backends。
 * 每个动作是一个 :class:`ActionRequest`，其指纹只由动作语义决定（动作名 /
   目标 / 参数 / 焦点），**不含** principal、会话或步号 —— 这些由确认票据另行绑定。
 * 观察结果 :class:`Observation` 只保留可哈希摘要所需的最小字段，绝不携带
@@ -53,9 +53,8 @@ __all__ = [
 
 
 class BackendKind(str, Enum):
-    """自动化后端类型。``FAKE`` 是确定性假后端；``NATIVE`` 是 0.4.6 接入的
-    Windows 真后端（只做「看」和「开」，见
-    ``src/automation/backends/native_windows.py``）；其余为下一轮预留。"""
+    """自动化后端类型。``FAKE`` 仅测试注入（生产工厂拒绝）；``NATIVE``
+    是唯一 Windows 真后端（src/computer/backends/windows.py）；其余预留。"""
 
     FAKE = "fake"
     NATIVE = "native"

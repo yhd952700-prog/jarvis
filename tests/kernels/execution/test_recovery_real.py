@@ -23,7 +23,7 @@ os.environ["AUDIT_DB_PATH"] = os.path.join(_TMP, "audit_store.db")
 
 from src.kernels.execution import ExecutionEngine, Goal, Task  # noqa: E402
 from src.kernels.execution._journal import ExecutionJournal  # noqa: E402
-from src.ai.lcore import LCore  # noqa: E402
+from src.ai.tool_registry import ToolRegistry, ToolRouter
 
 
 class _TwoFileDecomposer:
@@ -53,17 +53,17 @@ class _TwoFileDecomposer:
         ]
 
 
-def _counted_lcore() -> "tuple":
+def _counted_registry() -> "tuple":
     # Bind the file-write tool's workspace root to _TMP EXPLICITLY: workspace_root()
     # is cached process-wide, so relying on the JARVIS_WORKSPACE_ROOT env would use
     # a stale root if another test imported it first. Passing root= keeps the test
     # hermetic (and never touches the frozen HC-01 audit_store.db).
-    lcore = LCore(scope="L1")
+    registry = ToolRegistry()
     from src.ai.tools_local import register_default_local_tools
 
-    register_default_local_tools(lcore.tools, root=_TMP)
+    register_default_local_tools(registry, root=_TMP)
     calls = {"file_write": 0}
-    real = lcore.capability_executor()
+    real = ToolRouter(registry).as_capability_executor()
 
     def counted(cap_id: str, inputs: dict):
         if cap_id == "file_write":
@@ -88,7 +88,7 @@ def test_crash_recovery_resumes_completed_tasks_no_repeat():
     journal_path = os.path.join(_TMP, "crash_journal.db")
 
     # --- First run (process #1) ---
-    counted, calls = _counted_lcore()
+    counted, calls = _counted_registry()
     journal1 = ExecutionJournal(journal_path)
     engine1 = ExecutionEngine(scope="L1", capability_executor=counted, journal=journal1)
     engine1.decomposer = _TwoFileDecomposer()
@@ -102,7 +102,7 @@ def test_crash_recovery_resumes_completed_tasks_no_repeat():
 
     # --- Crash + restart (process #2): brand new engine + journal instance,
     #     same db file, same goal id -> journal matches by task NAME. ---
-    counted2, calls2 = _counted_lcore()
+    counted2, calls2 = _counted_registry()
     journal2 = ExecutionJournal(journal_path)
     engine2 = ExecutionEngine(scope="L1", capability_executor=counted2, journal=journal2)
     engine2.decomposer = _TwoFileDecomposer()
@@ -135,7 +135,7 @@ def test_execute_replan_re_executes_via_runtime():
     from src.ai.agent_runtime import AgentRuntime
 
     journal_path = os.path.join(_TMP, "replan_journal.db")
-    counted, _ = _counted_lcore()
+    counted, _ = _counted_registry()
     journal = ExecutionJournal(journal_path)
     runtime = AgentRuntime(scope="L1", capability_executor=counted, journal=journal)
 
@@ -221,7 +221,7 @@ def test_execute_replan_real_runtime_failure_is_not_success():
                 )
             ]
 
-    counted, _ = _counted_lcore()
+    counted, _ = _counted_registry()
     runtime = AgentRuntime(
         scope="L1", capability_executor=counted,
         journal=ExecutionJournal(os.path.join(_TMP, "replan_fail_journal.db")),

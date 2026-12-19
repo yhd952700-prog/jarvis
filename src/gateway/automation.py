@@ -28,8 +28,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from ..automation.audit import AutomationAudit
-from ..automation.backends import create_backend
-from ..automation.backends.native_windows import ALLOWED_APPS
+from ..computer.backends import ALLOWED_APPS, create_computer_backend
 from ..automation.contracts import ActionRequest, AutomationError, BackendKind, TargetScope
 from ..automation.estop import get_emergency_stop
 from ..automation.gate import AutomationGate
@@ -128,7 +127,7 @@ def automation_observe(
         )
     scope = TargetScope.SCREEN if req.scope == "screen" else TargetScope.WINDOW
     try:
-        backend = create_backend(BackendKind.NATIVE)
+        backend = create_computer_backend(BackendKind.NATIVE)
         observation = backend.observe(scope)
     except AutomationError as exc:
         raise HTTPException(
@@ -183,7 +182,7 @@ def automation_action(
                 "message": "请先在确认框里确认这次电脑操作（关窗口不可逆，尤其要看清标题）。",
             },
         )
-    backend = create_backend(BackendKind.NATIVE)
+    backend = create_computer_backend(BackendKind.NATIVE)
     action_request = ActionRequest(
         session_id=f"gateway-{principal}",
         step_no=int(time.time()) % 1_000_000,

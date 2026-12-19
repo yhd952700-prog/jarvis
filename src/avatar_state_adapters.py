@@ -9,7 +9,7 @@
 实查结论（2026-12-16，基线 75ae3c8e）——诚实标注，不假装接入：
 - 内核 publish_event 发出点只有三处文件：src/kernels/execution
   （goal_decomposed/plan_created/execution_*/task_*/action_*）、
-  src/ai/lcore（action_failed/action_replayed*）、src/workflow/engine
+  kernels.execution（action_failed/action_replayed*）、src/workflow/engine
   （workflow.run.*/workflow.approval.*）。这些事件的 data 里**没有**
   agent_id/bot_id（只有 goal_id/task_id/run_id 等），无法归属到具体
   员工：映射表已备好，但无归属事件一律丢弃并计数，绝不猜员工。
@@ -34,7 +34,7 @@ W1+E 集成对齐（2026-12-16）后真实发出点：
 内核 EventBus 归属（mascot-producers）：goal/task/action 事件带
 agent_id/task_id/run_id（确证 avatar bot.id 或 agent_claimed
 真指派；合成占位不带）。仍未接入：无 pinned 的默认池 goal、
-lcore action_failed、MCP 旁路工具、模型纯文本提问、模型/设备
+execution action_failed、MCP 旁路工具、模型纯文本提问、模型/设备
 断连检测——均无归属丢弃计数或不检测，不冒充。
 """
 
@@ -217,7 +217,7 @@ SOURCE_STATUS: List[Dict[str, Any]] = [
         "无归属丢弃计数，不猜。",
     },
     {
-        "source": "kernels.execution / ai.lcore / workflow.engine (EventBus)",
+        "source": "kernels.execution / workflow.engine (EventBus)",
         "events": [
             "goal_decomposed", "plan_created", "execution_started",
             "execution_resumed", "execution_completed", "task_started",
@@ -237,7 +237,7 @@ SOURCE_STATUS: List[Dict[str, Any]] = [
         "working=plan_created、tool_running=action_started、"
         "queued=task_queued、completed/error=task/execution 终态、"
         "idle=execution_cancelled。无 pinned/无确证 bot 的 goal "
-        "仍无归属（默认管家池任务不冒充某员工）。lcore "
+        "仍无归属（默认管家池任务不冒充某员工）。execution "
         "action_failed 与 workflow 节点审批（inputs 无 from_bot/"
         "bot_id 时）仍无归属。",
     },

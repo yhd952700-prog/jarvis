@@ -18,19 +18,19 @@ os.environ["AUDIT_DB_PATH"] = os.path.join(_TMP, "audit_store.db")
 
 from src.gateway.ai_management import AIStateManager  # noqa: E402
 from src.ai.agent_runtime import AgentRuntime  # noqa: E402
-from src.ai.lcore import LCore  # noqa: E402
+from src.ai.tool_registry import ToolRegistry, ToolRouter
 from src.kernels.execution import ExecutionJournal  # noqa: E402
 
 
-def _counted_lcore():
+def _counted_registry():
     # Bind the file-write tool's workspace root to _TMP EXPLICITLY (workspace_root()
     # is cached process-wide). This keeps the test hermetic.
-    lcore = LCore(scope="L1")
+    registry = ToolRegistry()
     from src.ai.tools_local import register_default_local_tools
 
-    register_default_local_tools(lcore.tools, root=_TMP)
+    register_default_local_tools(registry, root=_TMP)
     calls = {"file_write": 0}
-    real = lcore.capability_executor()
+    real = ToolRouter(registry).as_capability_executor()
 
     def counted(cap_id: str, inputs: dict):
         if cap_id == "file_write":
@@ -48,7 +48,7 @@ def test_replan_goal_resumes_completed_tasks():
     journal_path = os.path.join(_TMP, "gw_journal.db")
 
     # Runtime #1: initial (pre-crash) execution of the goal.
-    counted1, calls1 = _counted_lcore()
+    counted1, calls1 = _counted_registry()
     journal1 = ExecutionJournal(journal_path)
     runtime1 = AgentRuntime(scope="L1", capability_executor=counted1, journal=journal1)
 
@@ -79,7 +79,7 @@ def test_replan_goal_resumes_completed_tasks():
     }
 
     # Restart: brand new runtime + journal instance on the SAME db file.
-    counted2, calls2 = _counted_lcore()
+    counted2, calls2 = _counted_registry()
     journal2 = ExecutionJournal(journal_path)
     runtime2 = AgentRuntime(scope="L1", capability_executor=counted2, journal=journal2)
     mgr._runtime = runtime2
