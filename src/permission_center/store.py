@@ -221,6 +221,7 @@ CREATE TABLE IF NOT EXISTS global_defaults (
     id                  INTEGER PRIMARY KEY CHECK (id = 1),
     permission_grants   TEXT NOT NULL DEFAULT '{}',
     approval_mode       TEXT NOT NULL DEFAULT 'ask_risky',
+    approval_tier       TEXT,
     approval_rules      TEXT NOT NULL DEFAULT '{}',
     updated_at          TEXT NOT NULL
 );
@@ -269,6 +270,13 @@ class PermissionCenterStore:
                 if _col not in columns:
                     conn.execute(
                         f"ALTER TABLE approval_requests ADD COLUMN {_col} TEXT")
+            # 审批四档：老库 global_defaults 无 approval_tier 列时补上
+            # （NULL=从未设档，前端旧本地偏好可迁移；设档后持久化）。
+            gd_columns = [r[1] for r in conn.execute(
+                "PRAGMA table_info(global_defaults)")]
+            if "approval_tier" not in gd_columns:
+                conn.execute(
+                    "ALTER TABLE global_defaults ADD COLUMN approval_tier TEXT")
 
     @contextmanager
     def _tx(self, immediate: bool = False) -> Iterator[sqlite3.Connection]:
@@ -935,23 +943,26 @@ class PermissionCenterStore:
             r = conn.execute("SELECT * FROM global_defaults WHERE id=1").fetchone()
         if not r:
             return {"permission_grants": {}, "approval_mode": "ask_risky",
-                    "approval_rules": {}}
+                    "approval_tier": None, "approval_rules": {}}
         d = dict(r)
         d["permission_grants"] = _loads(d["permission_grants"], {})
         d["approval_rules"] = _loads(d["approval_rules"], {})
+        d.setdefault("approval_tier", None)
         return d
 
     def set_global_default(self, grants: Dict[str, Any], approval_mode: str,
-                           approval_rules: Dict[str, Any]) -> Dict[str, Any]:
+                           approval_rules: Dict[str, Any],
+                           approval_tier: Optional[str] = None) -> Dict[str, Any]:
         with self._tx() as conn:
             conn.execute(
                 "INSERT INTO global_defaults(id,permission_grants,approval_mode,"
-                "approval_rules,updated_at) VALUES(1,?,?,?,?) "
+                "approval_tier,approval_rules,updated_at) VALUES(1,?,?,?,?,?) "
                 "ON CONFLICT(id) DO UPDATE SET permission_grants=excluded.permission_grants,"
                 "approval_mode=excluded.approval_mode,"
+                "approval_tier=excluded.approval_tier,"
                 "approval_rules=excluded.approval_rules,updated_at=excluded.updated_at",
-                (json.dumps(grants), approval_mode, json.dumps(approval_rules),
-                 utc_now_iso()),
+                (json.dumps(grants), approval_mode, approval_tier,
+                 json.dumps(approval_rules), utc_now_iso()),
             )
         return self.get_global_default()
 
