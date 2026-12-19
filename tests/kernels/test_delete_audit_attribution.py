@@ -135,7 +135,7 @@ def test_personal_context_threads_human_and_system_attribution(tmp_path) -> None
         def __init__(self) -> None:
             self.seen = []
 
-        def delete_by_key_prefix(self, prefix: str) -> int:
+        def delete_by_key_prefix(self, prefix: str, space_id=None) -> int:
             self.seen.append(acting_principal())
             return 1
 

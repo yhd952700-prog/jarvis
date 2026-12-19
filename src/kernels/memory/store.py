@@ -8,7 +8,12 @@
 ``__init__.py`` 形成循环 import。序列化约定由本模块与 ``MemoryKernel``
 共同遵守：
 
-    key_hash  = f"{tier.value}:{key}"   （主键，覆盖式 upsert）
+    key_hash  = legacy: f"{tier.value}:{key}"（存量主键不变）；
+                已认领/Space 内: f"space:{space_id}:{tier.value}:{key}"
+                （同 key 在不同 Space 互不覆盖）
+    space_id  = '' 表示 global_legacy（归属未定，不进任何 Space）；
+                legacy_registered_at = 清单登记时刻（30 天认领窗口起点，
+                见 src/common/global_legacy.py），已认领行保留作审计
     value     = json.dumps(value)       （value 可为任意 JSON-able 结构）
     tags      = json.dumps(sorted(tags))
     provenance= json.dumps(provenance)  （可为 None）
@@ -19,6 +24,7 @@ from __future__ import annotations
 import os
 import sqlite3
 import threading
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from ...common.data_paths import resolve_store_path
@@ -121,12 +127,39 @@ class MemoryStore:
                 correlation_id  TEXT NOT NULL,
                 access_count    INTEGER NOT NULL DEFAULT 0,
                 last_accessed   TEXT,
-                provenance      TEXT
+                provenance      TEXT,
+                space_id        TEXT NOT NULL DEFAULT '',
+                legacy_registered_at TEXT
             );
             CREATE INDEX IF NOT EXISTS idx_memory_tier  ON memory_entries(tier);
             CREATE INDEX IF NOT EXISTS idx_memory_scope ON memory_entries(scope);
             CREATE INDEX IF NOT EXISTS idx_memory_key   ON memory_entries(key);
             """
+        )
+        # B-11 迁移（幂等、只加列不改数据）：存量库补 space_id /
+        # legacy_registered_at。存量行 space_id=''（global_legacy），
+        # 登记时刻统一为本次迁移时刻（清单给出时刻），30 天认领窗口
+        # 从登记起算，不按条目创建时间追溯逾期。回滚：旧代码忽略
+        # 新列即可（列有默认值）；整库回滚用迁移前文件备份恢复。
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(memory_entries)")}
+        if "space_id" not in cols:
+            conn.execute(
+                "ALTER TABLE memory_entries ADD COLUMN space_id"
+                " TEXT NOT NULL DEFAULT ''"
+            )
+        if "legacy_registered_at" not in cols:
+            conn.execute(
+                "ALTER TABLE memory_entries ADD COLUMN legacy_registered_at TEXT"
+            )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_memory_space"
+            " ON memory_entries(space_id)"
+        )
+        conn.execute(
+            "UPDATE memory_entries SET legacy_registered_at = ?"
+            " WHERE space_id = ''"
+            " AND (legacy_registered_at IS NULL OR legacy_registered_at = '')",
+            (datetime.now(timezone.utc).isoformat(),),
         )
         conn.commit()
         self._conn = conn
@@ -147,8 +180,9 @@ class MemoryStore:
                     INSERT INTO memory_entries (
                         key_hash, entry_id, key, value, tier, scope, created_at,
                         expires_at, tags, correlation_id, access_count,
-                        last_accessed, provenance
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        last_accessed, provenance, space_id,
+                        legacy_registered_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(key_hash) DO UPDATE SET
                         entry_id = excluded.entry_id,
                         key = excluded.key,
@@ -161,7 +195,9 @@ class MemoryStore:
                         correlation_id = excluded.correlation_id,
                         access_count = excluded.access_count,
                         last_accessed = excluded.last_accessed,
-                        provenance = excluded.provenance
+                        provenance = excluded.provenance,
+                        space_id = excluded.space_id,
+                        legacy_registered_at = excluded.legacy_registered_at
                     """,
                     (
                         entry["key_hash"],
@@ -177,6 +213,8 @@ class MemoryStore:
                         entry["access_count"],
                         entry["last_accessed"],
                         entry["provenance"],
+                        str(entry.get("space_id") or ""),
+                        entry.get("legacy_registered_at"),
                     ),
                 )
                 self._conn.commit()
@@ -217,7 +255,7 @@ class MemoryStore:
             rows = self._conn.execute(
                 "SELECT key_hash, entry_id, key, value, tier, scope, created_at, "
                 "expires_at, tags, correlation_id, access_count, last_accessed, "
-                "provenance FROM memory_entries"
+                "provenance, space_id, legacy_registered_at FROM memory_entries"
             ).fetchall()
         return [
             {
@@ -234,6 +272,8 @@ class MemoryStore:
                 "access_count": r[10],
                 "last_accessed": r[11],
                 "provenance": r[12],
+                "space_id": r[13] or "",
+                "legacy_registered_at": r[14],
             }
             for r in rows
         ]
@@ -249,7 +289,8 @@ class MemoryStore:
             row = self._conn.execute(
                 "SELECT key_hash, entry_id, key, value, tier, scope, created_at, "
                 "expires_at, tags, correlation_id, access_count, last_accessed, "
-                "provenance FROM memory_entries WHERE key_hash = ?",
+                "provenance, space_id, legacy_registered_at "
+                "FROM memory_entries WHERE key_hash = ?",
                 (key_hash,),
             ).fetchone()
         if row is None:
@@ -268,6 +309,8 @@ class MemoryStore:
             "access_count": row[10],
             "last_accessed": row[11],
             "provenance": row[12],
+            "space_id": row[13] or "",
+            "legacy_registered_at": row[14],
         }
 
     def count(self) -> int:

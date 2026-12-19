@@ -202,7 +202,7 @@ class TestSchemaParity:
 
     def test_indexes_match_the_sqlite_store(self, backend):
         index_names = {index.name for index in backend.table.indexes}
-        assert index_names == {"idx_memory_tier", "idx_memory_scope", "idx_memory_key"}
+        assert index_names == {"idx_memory_tier", "idx_memory_scope", "idx_memory_key", "idx_memory_space"}
 
     def test_supported_dialects_are_exactly_postgres_and_sqlite(self):
         assert set(SUPPORTED_DIALECTS) == {"postgresql", "sqlite"}

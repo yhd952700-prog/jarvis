@@ -205,11 +205,17 @@ class ExperienceEngine:
     # distinguish experience entries from other memory content.
     _TYPE_TAG = "experience"
 
-    def __init__(self, memory_kernel: Optional[MemoryKernel] = None):
+    def __init__(
+        self,
+        memory_kernel: Optional[MemoryKernel] = None,
+        space_id: str = "",
+    ):
         # Real kernel; defaults to the global singleton but is injectable for
         # isolated, deterministic tests. Either way store/recall go through
         # the actual MemoryKernel implementation (never a fake dict).
         self._memory = memory_kernel or get_memory_kernel()
+        #: B-11：经验记忆所属 Space；空 = global_legacy 桶。
+        self._space_id = str(space_id or "").strip()
 
     @observe("experience.extract")
     def extract(
@@ -254,6 +260,7 @@ class ExperienceEngine:
             tier=MemoryTier.LONG_TERM,
             scope=MemoryScope.L1,
             tags=merged_tags,
+            space_id=self._space_id or None,
         )
         return True
 
@@ -265,7 +272,9 @@ class ExperienceEngine:
         supplied, only entries whose tags are a superset are returned.
         """
         wanted = set(tags) if tags else set()
-        entries = self._memory.scope_filter(MemoryScope.L0)
+        entries = self._memory.scope_filter(
+            MemoryScope.L0, space_id=self._space_id or None
+        )
         results: List[ExperienceEntry] = []
         for entry in entries:
             value = entry.value

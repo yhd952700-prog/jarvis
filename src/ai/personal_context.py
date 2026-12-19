@@ -244,12 +244,16 @@ class PersonalContextManager:
         try:
             from src.kernels.memory import MemoryScope, MemoryTier
 
+            # 画像是账号级（principal 隔离），kernel 副本显式落
+            # global_legacy 桶：不进任何 Space、带 Space 会话读不到，
+            # 登记后 30 天可认领（B-11）。画像权威仍是本模块 SQLite。
             self._memory().store(
                 key=f"profile:{principal_id}:{key}",
                 value=value,
                 tier=MemoryTier.PERSISTENT,
                 scope=MemoryScope.L1,
                 tags={"personal", "profile"},
+                space_id="",
             )
             return True
         except Exception as exc:  # noqa: BLE001 - 内核不可用不能拖垮画像写入
@@ -445,7 +449,7 @@ class PersonalContextManager:
 
         try:
             with _request_attribution(requested_by):
-                return int(self._memory().delete_by_key(key))
+                return int(self._memory().delete_by_key(key, space_id=""))
         except PolicyDeniedError:
             raise
         except Exception as exc:  # noqa: BLE001
@@ -467,7 +471,9 @@ class PersonalContextManager:
 
         try:
             with _request_attribution(requested_by):
-                return int(self._memory().delete_by_key_prefix(prefix))
+                return int(
+                    self._memory().delete_by_key_prefix(prefix, space_id="")
+                )
         except PolicyDeniedError:
             raise
         except Exception as exc:  # noqa: BLE001

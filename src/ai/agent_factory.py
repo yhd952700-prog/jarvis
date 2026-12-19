@@ -73,6 +73,8 @@ class AgentSpec:
     # 独立 system prompt（默认 None → 回退到 goal）。领域模板（ZOON）用它把
     # 「领域专家人设」与「具体任务目标」分离，而通用 Agent 仍以 goal 兼作提示。
     system_prompt: Optional[str] = None
+    # B-11：Agent 所属 Space；空 = global_legacy 桶（不进任何 Space）。
+    space_id: str = ""
 
 
 @dataclass
@@ -136,6 +138,8 @@ class AgentMemory:
 
     principal: str
     default_tier: Any = None  # str or MemoryTier; resolved in __post_init__
+    #: B-11 Space 绑定：读写默认落该 Space；空 = global_legacy 桶。
+    space_id: str = ""
     _kernel: Any = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
@@ -156,6 +160,7 @@ class AgentMemory:
         scope: Any = None,
         tags: Optional[set] = None,
         ttl: Any = None,
+        space_id: Optional[str] = None,
     ):
         from ..kernels.memory import MemoryScope
 
@@ -167,22 +172,27 @@ class AgentMemory:
             scope=scope or MemoryScope.L1,
             tags=merged,
             ttl=ttl,
+            # 显式 space_id > Agent 绑定 Space > 上下文/legacy 桶。
+            space_id=space_id if space_id is not None else (self.space_id or None),
         )
 
-    def recall(self, key: str, scope: Any = None, tier_filter: Any = None, tags: Any = None):
+    def recall(self, key: str, scope: Any = None, tier_filter: Any = None,
+               tags: Any = None, space_id: Optional[str] = None):
         from ..kernels.memory import MemoryScope
 
-        # Agent-scoped recall: by default only return THIS agent's entries.
+        # Agent-scoped recall: by default only return THIS agent's entries,
+        # and only within its Space (跨 Space 读不到)。
         merged = set(tags or ()) | {f"agent:{self.principal}"}
         return self._kernel.recall(
             key,
             scope=scope or MemoryScope.L1,
             tier_filter=tier_filter,
             tags=merged,
+            space_id=space_id if space_id is not None else (self.space_id or None),
         )
 
     def stats(self) -> Dict[str, Any]:
-        return self._kernel.stats()
+        return self._kernel.stats(space_id=self.space_id or None)
 
 
 @dataclass
@@ -555,7 +565,10 @@ class AgentFactory:
         runtime = AgentRuntimeService(agent=agent)
 
         # 4. Memory & Policy — real bindings over the canonical kernels.
-        memory = AgentMemory(principal=principal, default_tier=spec.memory_policy)
+        memory = AgentMemory(
+            principal=principal, default_tier=spec.memory_policy,
+            space_id=str(getattr(spec, "space_id", "") or ""),
+        )
         policy = AgentPolicy(
             principal=principal,
             capabilities=list(spec.capabilities),
