@@ -5193,9 +5193,7 @@ function msgsHTML(e){const msgs=(state.chats[sel]||[]).filter(m=>m&&typeof m.tex
   const time=tail?`<time>${esc(m.time||"")}</time>`:"";
   return m.from==="me"
   ?`<div class="msg me${cont?" cont":""}"><div><div class="bub" dir="${JarvisClean.textDirection.majority(m.text)}">${esc(m.text)}</div>${time}</div></div>`
-  :`<div class="msg${cont?" cont":""}">${cont?`<div class="mav-sp"></div>`:`<div class="mav">${e?avatarIMG(e):`<img loading="lazy" decoding="async" src="${EGG}" alt="">`}</div>`}<div>${cont?"":`<div class="who"><b>${esc(curName())}</b>${e?" · "+esc(e.role):""}</div>`}<div class="bub" dir="${JarvisClean.textDirection.majority(m.text)}">${esc(m.text)}</div>${time}</div></div>`}).join("")}
-  ?`<div class="msg me${cont?" cont":""}"><div><div class="bub">${esc(m.text)}</div>${time}</div></div>`
-  :`<div class="msg${cont?" cont":""}">${cont?`<div class="mav-sp"></div>`:`<div class="mav">${e?avatarIMG(e):`<img loading="lazy" decoding="async" src="${EGG}" alt="">`}</div>`}<div>${cont?"":`<div class="who"><b>${esc(curName())}</b>${e?" · "+esc(e.role):""}</div>`}<div class="bub md">${JarvisClean.hermes.mdHTML(m.text)}</div>${time}</div></div>`}).join("")}
+  :`<div class="msg${cont?" cont":""}">${cont?`<div class="mav-sp"></div>`:`<div class="mav">${e?avatarIMG(e):`<img loading="lazy" decoding="async" src="${EGG}" alt="">`}</div>`}<div>${cont?"":`<div class="who"><b>${esc(curName())}</b>${e?" · "+esc(e.role):""}</div>`}<div class="bub md" dir="${JarvisClean.textDirection.majority(m.text)}">${JarvisClean.hermes.mdHTML(m.text)}</div>${time}</div></div>`}).join("")}
 function decideApproval(i,ok){const m=(state.chats[sel]||[])[i];if(!m)return;m.decided=ok?"你已批准（演示，未执行真实动作）":"你已拒绝";const e=emp(sel);if(e)e.status=ok?"working":"idle";renderAll()}
 function compToggleHTML(){return "<button class=\"chip comp-toggle\" data-act=\"jcToggleCompPanel\">电脑工作区</button>"}
 function renderChat(){let e=emp(sel);if(!e&&state.employees.length){sel=state.employees[0].id;e=emp(sel)}
@@ -7050,10 +7048,6 @@ window.JarvisLivingSpace={
 };
 window.addEventListener("jarvis:avatar-state",function(ev){lsApplyState(ev.detail)});
 if(window.JARVIS_AVATAR_SSE_URL)window.JarvisLivingSpace.connectSSE(window.JARVIS_AVATAR_SSE_URL);
-/* 模块6 Living live 接线:快照对齐+SSE增量,断线 Hermes 指数退避+全抖动重连(稳定打开5s才重置阶梯,重连首帧快照再对齐)。
-   只由后端真实事件驱动,不随机不定时造状态;演示模式零请求。 */
-(function(){
- var handle=null,retryTimer=null,connected=false,lastSeq=0,started=false,retryAttempt=0,openedAt=null;
 /* 模块6 Living live 接线:快照对齐+SSE增量,断线按 OpenClaw 退避
    策略重连(800ms×1.7 上限15s+1.2抖动带,快照到达即重置退避;
    不可恢复鉴权/配置错误暂停,不无限锤后端),重连带 since_seq
@@ -7085,11 +7079,6 @@ if(window.JARVIS_AVATAR_SSE_URL)window.JarvisLivingSpace.connectSSE(window.JARVI
   try{renderAll()}catch(_){}
   refreshSpace();
  }
- function scheduleRetry(){
-  if(retryTimer||!LIVE)return;
-  if(JarvisClean.hermes.isStableOpen(openedAt))retryAttempt=0;
-  var delay=JarvisClean.hermes.reconnectBackoffDelayMs(retryAttempt++);
-  retryTimer=setTimeout(function(){retryTimer=null;start()},delay);
  function scheduleRetry(e){
   if(retryTimer||!LIVE||paused)return;
   var gw=window.JarvisAdapter&&JarvisAdapter.gatewayReconnect;
@@ -7108,7 +7097,6 @@ if(window.JARVIS_AVATAR_SSE_URL)window.JarvisLivingSpace.connectSSE(window.JARVI
   started=true;
   try{
    handle=JarvisAdapter.avatarStream({
-    onOpen:function(){connected=true;openedAt=Date.now()},
     sinceSeq:lastSeq,
     onOpen:function(){connected=true},
     onSnapshot:applySnapshot,
