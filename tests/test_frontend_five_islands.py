@@ -21,6 +21,7 @@ def test_workbench_sources_exist():
                  "model-usage-island.tsx", "profile-island.tsx",
                  "room-island.tsx", "computer-island.tsx", "task-island.tsx",
                  "terminal-island.tsx", "files-island.tsx",
+                 "skills-island.tsx", "apps-island.tsx",
                  "live-updates.ts", "markdown-stream-blocks.ts",
                  "transcript-follow.ts", "entry.ts"):
         assert (ROOT / "frontend/src/workbench" / name).is_file(), name
@@ -39,6 +40,8 @@ def test_no_patch_overlap_in_replaced_modules():
                      "room-island.tsx", "computer-island.tsx",
                      "task-island.tsx", "terminal-island.tsx",
                      "files-island.tsx", "live-updates.ts", "entry.ts")
+                     "task-island.tsx", "skills-island.tsx",
+                     "apps-island.tsx", "live-updates.ts", "entry.ts")
     )
     # Structured snapshots only: no HTML-string channel, no local style block.
     assert "dangerouslySetInnerHTML" not in workbench
@@ -60,6 +63,7 @@ def test_no_patch_overlap_in_replaced_modules():
         str(p.relative_to(ROOT / "frontend/src"))
         for p in (ROOT / "frontend/src").rglob("*") if p.is_file())
     assert src_files == [
+        "workbench/apps-island.tsx",
         "workbench/computer-island.tsx", "workbench/connect-island.tsx",
         "workbench/create-island.tsx", "workbench/entry.ts",
         "workbench/files-island.tsx", "workbench/islands.tsx",
@@ -68,6 +72,8 @@ def test_no_patch_overlap_in_replaced_modules():
         "workbench/model-usage-island.tsx", "workbench/profile-island.tsx",
         "workbench/room-island.tsx", "workbench/task-island.tsx",
         "workbench/terminal-island.tsx",
+        "workbench/room-island.tsx", "workbench/skills-island.tsx",
+        "workbench/task-island.tsx",
         "workbench/transcript-follow.ts"], src_files
     pkg = (ROOT / "frontend/package.json").read_text(encoding="utf-8")
     assert "tailwind" not in pkg and "postcss" not in pkg
@@ -208,3 +214,39 @@ def test_terminal_files_islands_third_batch():
     # Honest empty/disabled states, no fabricated session or files.
     assert "终端未启用" in term and "还没有成果" in files
     assert "normalizeArtifacts" in files
+def test_skills_apps_islands_third_batch():
+    """片B: Skills/MCP + connect-apps islands are the single surfaces;
+    old HTML-string renderers, data-*-act dispatch and input/change
+    listeners are deleted; adapter single channels unchanged."""
+    skills = (ROOT / "frontend/src/workbench/skills-island.tsx").read_text(encoding="utf-8")
+    apps = (ROOT / "frontend/src/workbench/apps-island.tsx").read_text(encoding="utf-8")
+    assert "Hermes" in skills and "MIT" in skills and "f475d8c5" in skills
+    assert "Rakazo" in skills and "Apache-2.0" in skills
+    assert "Paperclip" in apps and "MIT" in apps and "76e93e69" in apps
+    for src in (skills, apps):
+        assert "dangerouslySetInnerHTML" not in src and "<style" not in src
+        assert "style={" not in src
+        assert "localStorage" not in src and "console." not in src
+    # Key memory-only in apps modal, cleared on submit.
+    assert 'type="password"' in apps and 'autoComplete="off"' in apps
+    assert "setApiKey(\"\")" in apps
+    # Grok catalog form kept: preview 6 + view all, connected count.
+    assert "查看全部" in apps and "已连接" in apps and "jc-apps-grid" in apps
+    # Honest states: unverified never connected, Drive no connect entry,
+    # MCP unbound owner-only, test null unverifiable (host snapshot).
+    assert "先不连" in apps and "机主专用（未绑定）" in skills
+    for term in ("function skillHTML", "function skillsHTML",
+                 "function toolHTML", "function toolsHTML",
+                 "function serverHTML", "function mcpHTML",
+                 "function acctHTML", "function builtinSkillsHTML",
+                 "function builtinToolsHTML", "function draftSectionHTML",
+                 "function draftPreviewHTML", "function jcSwitch",
+                 "data-sk-act", "data-apps-act", "data-apps-tab",
+                 "data-apps-cat", "data-apps-expand"):
+        assert term not in HTML, term
+    for term in ("mountSkillsIsland", "mountSkillsModal",
+                 "mountAppsIsland", "mountAppsModal", "draftSnapshot",
+                 "listSkills", "listChatTools", "listMcpServers",
+                 "skillLibrary", "listAppAccounts", "appsSummary",
+                 "connectAppApiKey", "startAppOAuth"):
+        assert term in HTML, term

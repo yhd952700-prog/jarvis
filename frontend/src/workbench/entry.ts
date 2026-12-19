@@ -8,9 +8,12 @@ import { mountConnectIsland } from "./connect-island";
 import { mountUsageIsland, mountApprovalTierIsland } from "./model-usage-island";
 import { mountProfileIsland } from "./profile-island";
 import { renderFilesIsland } from "./files-island";
+import { mountSkillsIsland, mountSkillsModal } from "./skills-island";
+import { mountAppsIsland, mountAppsError, mountAppsModal } from "./apps-island";
 (window as any).JarvisIslandsBoot = {
   mountIslands, mountCreateIsland, renderTaskIsland,
   createLiveUpdates, mountLiveUpdates, mountRoomIsland, mountComputerIsland,
   mountConnectIsland, mountUsageIsland, mountApprovalTierIsland, mountProfileIsland,
   renderFilesIsland,
+  mountSkillsIsland, mountSkillsModal, mountAppsIsland, mountAppsError, mountAppsModal,
 };

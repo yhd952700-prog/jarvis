@@ -46,7 +46,7 @@ def test_adapter_exports_draft_methods():
 
 
 def test_index_draft_ui_wired_single_seam():
-    for hook in ("draftSectionHTML", "liveLoadDrafts", "liveDecideDraft",
+    for hook in ("draftSnapshot", "liveLoadDrafts", "liveDecideDraft",
                  "liveDecideDraftApproval", "listSkillDraftApprovals",
                  "技能草稿待审", "待审草稿", "不可批", "草稿内容",
                  "校验通过", "风险命中",
@@ -60,8 +60,14 @@ def test_index_draft_ui_wired_single_seam():
         'serviceWorker.register("/v1/push/sw.js"') >= 1
     # 原型明示未连接，不摆假草稿
     assert "原型模式未连接后端，连接后在这里审核员工自写的技能草稿" in INDEX
-    # blocked 禁用批准；批准后进技能列表（approved 网格卡）
-    assert "d.blocked||liveDrafts.busyId" in INDEX
+    # blocked 禁用批准（宿主快照 blocked/busy + island disabled 等强）；
+    # 批准后进技能列表（approved 网格卡）
+    assert "blocked:!!d.blocked" in INDEX
+    assert "busy:!!liveDrafts.busyId" in INDEX
+    _skills = (ROOT / "frontend/src/workbench/skills-island.tsx").read_text(
+        encoding="utf-8")
+    assert "disabled={it.blocked || it.busy}" in _skills
+    assert "draftSectionHTML" not in INDEX
     assert "liveDrafts.approved" in INDEX and "自写技能" in INDEX
 
 

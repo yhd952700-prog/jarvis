@@ -20,6 +20,10 @@
 | 文件成果 | 完整替换（第三批片A） | Paperclip artifacts 76e93e69 MIT + OpenMausBot file-viewers a6a2b8b4 Apache-2.0 | files-island：成果卡（来源/类型/大小，normalizeArtifacts 去重归一在 island）+ 预览窗格（文本 artifactText、图片 downloadFile blob、链接直开）；成果源为员工真实任务/详情 artifacts；无文件/未连接如实空态；重复下载通道 artifactDownloadUrl 整删，downloadFile 单通道 |
 | Skills/MCP | 引入（下批） | Hermes capabilities MIT + Rakazo plugins Apache-2.0 | 目录/详情+MCP 表单 |
 | 连接应用 | 提取逻辑（下批） | Paperclip features/connections MIT | 连接向导状态机带架构测试 |
+| 终端 | 提取逻辑（下批） | Hermes terminal f475d8c5 MIT + xterm 直接依赖 | 持久/恢复/pty 流；不搬 Electron IPC |
+| 文件成果 | 引入（下批） | Paperclip artifacts MIT + OpenMausBot file-viewers Apache-2.0 | 成果卡/预览互补 |
+| Skills/MCP | 完整替换（第三批片B） | Hermes capabilities f475d8c5 MIT + Rakazo plugins 1cf4ae33 Apache-2.0 | skills-island：技能/聊天工具/MCP 目录+详情+新建/启用确认/MCP 表单+本地技能库+内置技能工具开关+待审草稿段；真接 /v1/skills、chat-tools、library、/v1/mcp/servers、草稿队列单通道；test null 无法验证、available=false 无开关、未绑 MCP 机主专用 |
+| 连接应用 | 完整替换（第三批片B） | Paperclip features/connections 76e93e69 MIT 状态机 | apps-island 连接应用中心（连接模型向导为第二批 connect-island）：Grok 形态分类预览6+查看全部/两列行式/已连接计数/搜索/分类；真接 /v1/connect-apps 多账号面+loadConnections 归属；verified 才显已连接、Drive 先不连无入口、OAuth 无授权地址如实报未发起、Key 内存态一次交后端即清 |
 | 模型 | 引入（下批） | Rakazo model-settings Apache-2.0 | 按角色选模+兼容端点贴 Model Hub |
 | 用量 | 引入（下批） | Paperclip Costs/budgets MIT | 用量只在设置；软预算贴裁定 |
 | 事件通知 | 完整替换（第二批片A） | Paperclip LiveUpdatesProvider/live-invalidation-batcher/live-query-recovery 76e93e69 MIT | live-updates.ts 单事件消费层接 JarvisAdapter.eventStream：订阅扇出、失效合并、退避重连、断线单轮询兜底、重连 resync、隐藏暂停；删旧第二 SSE 通道与审批/通知各自轮询 |
@@ -28,6 +32,9 @@
 | 终端 | 完整替换（第三批片A） | Hermes terminal f475d8c5 MIT（逻辑提取，不搬 Electron IPC） | terminal-island：持久会话恢复（terminalState 既有单通道恢复后端活跃会话+history+待批号）、结构化 scrollback、跟随滚动、↑↓ 历史回溯、busy 防重；真接 terminal sessions/commands/close，每命令逐条审批；xterm 不引入——后端是 argv 请求/响应非 pty 流、输出已服务端去 ANSI，引入即假 pty，故无新依赖/SBOM 项；无会话/flag 关如实空态 |
 | 文件成果 | 完整替换（第三批片A） | Paperclip artifacts 76e93e69 MIT + OpenMausBot file-viewers a6a2b8b4 Apache-2.0 | files-island：成果卡（来源/类型/大小，normalizeArtifacts 去重归一在 island）+ 预览窗格（文本 artifactText、图片 downloadFile blob、链接直开）；成果源为员工真实任务/详情 artifacts；无文件/未连接如实空态；重复下载通道 artifactDownloadUrl 整删，downloadFile 单通道 |
 | Skills/MCP | 引入（下批） | Hermes capabilities MIT + Rakazo plugins Apache-2.0 | 目录/详情+MCP 表单 |
+| 终端 | 提取逻辑（下批） | Hermes terminal f475d8c5 MIT + xterm 直接依赖 | 持久/恢复/pty 流；不搬 Electron IPC |
+| 文件成果 | 引入（下批） | Paperclip artifacts MIT + OpenMausBot file-viewers Apache-2.0 | 成果卡/预览互补 |
+| Skills/MCP | 完整替换（第三批片B，见上） | Hermes capabilities MIT + Rakazo plugins Apache-2.0 | 同上 |
 | 连接模型向导 | 完整替换（第二批片C） | Paperclip ConnectionSetupFlow 76e93e69 MIT 状态机 + Rakazo use-model-connection-form 1cf4ae33 Apache-2.0 双路表单 | connect-island：订阅 OAuth/API Key 双路、发现竞态守卫、Key 内存态一次交后端加密即清；连接应用向导另批 |
 | 模型 | 完整替换（第二批片C） | Rakazo model-settings 1cf4ae33 Apache-2.0 | 供应商列表/测试/发现/全局默认/归属进 connect-island，真接 model hub API |
 | 用量 | 完整替换（第二批片C） | Paperclip Costs/budgets 76e93e69 MIT + OpenClaw usage 66c4daa2 MIT | model-usage-island 只在设置用量组；独立用量页删、预算弹窗改跳设置；未定价未知不按 0，软提醒不中断，硬上限只读可移除 |
@@ -177,6 +184,7 @@ employeeBudget 只读分区，均按员工自身 spaceId 读取（profileSpaceGa
 自己讲述」，随机性格生成器 chooseOwnPersonality 已删。
 
 ## 第三批片A（终端 + 文件成果 island，基线 982f8fef）
+## 第三批片B Skills/MCP + 连接应用 island 计数（基线 982f8fef → 本批）
 
 口径同上（作者源剔除注入 bundle 标记区）。
 
@@ -218,3 +226,34 @@ eventStream 单事件层；终端 island 只接既有 adapter 单通道契约
 （terminalState/terminalStart/terminalCommand/terminalClose →
 /v1/desktop-control/bots/{id}/terminal*），sidecar 若承接终端通道
 须在该契约点之后替换实现，前端不另建第二终端后端/状态/渲染权威。
+| 作者源字节 | 948,521 | 926,708 | -21,813；全文 1,172,124（bundle 245,416，+28,405） |
+| innerHTML（作者源） | 86 | 83 | -3（清另一端/清 modal 保留） |
+| data-act（作者源） | 141 | 132 | -9（技能/工具卡 data-act 整删） |
+| addEventListener（作者源） | 57 | 54 | -3（apps input/change + skills input 监听删） |
+| data-sk-act / data-apps-act / data-apps-tab / data-apps-cat | ≥1 | 0 | 旧分发属性全删，意图走 bridge |
+| style 块 / !important | 1 / 48 | 1 / 48 | 未新增；新 island 组件内 style 0、dangerouslySetInnerHTML 0 |
+| frontend/src/workbench 文件 | 12 | 14 | +skills-island.tsx +apps-island.tsx |
+
+删旧清单：skillHTML/skillsHTML/toolHTML/toolsHTML/serverHTML/mcpHTML/
+acctHTML/rowHTML/secHTML/html() 两模块字符串渲染、两模块 modal HTML
+字符串（添加/Key/详情授权/撤销/应用详情/新建技能/启用确认/MCP 添加删除）、
+JarvisClean.onClick 两分发器（data-sk-act/data-apps-*）、document input×2
++ change×1 监听、builtinSkillsHTML/builtinToolsHTML/jcSwitch、
+draftSectionHTML/draftPreviewHTML、esc/jsArg（两模块内）、
+[data-apps-tab]/[data-apps-cat] 死 CSS 选择器。
+唯一权威：技能/工具/MCP/草稿/内置渲染 = skills-island；连接应用目录/
+账号/异常/弹窗 = apps-island；业务状态仍 adapter/store（st/liveDrafts/
+localStorage 内置开关），islands 只持表单/搜索/选择本地态；图标资产
+APP_ICONS/TOOLS 单源，宿主 jcIconNodes 结构化解析、island 渲染 SVG
+节点（无 HTML 字符串通道）。保留项：APPS/APP_ICONS/BUILTIN_SKILLS/
+TOOLS 目录数据（96 应用目录真源，非渲染）；ownPickHTML/ownBadgeHTML
+供设置/保险库等未替换面（apps 行归属改结构化快照）；jcAppsPop 底部
+连接应用/工具/技能入口（形态保留，非本片渲染面）；图标底色统一
+jc-apps-ico 令牌（旧内联 style 逐应用底色随组件内 style 0 退役）。
+验证：npm ci + build:islands canonical（vite 234,985B 注入）、
+typecheck 干净、sync 双入口 md5 相等；pytest islands+draft+dual-render
+相关 16 过；Playwright 桌面1440/手机390 连接应用/技能/工具零
+pageerror，截图 shots-frontend-five3-20261219/（desktop1440-*/
+mobile390-* + verify_skills_apps.py）。已知既败（非本批）：
+test_ui2_roster_dual_render 模型页 2 项（_mhCache 第二批已删）、
+test_accept2_toast_cards toast/电脑区 3 项，基线即败。
