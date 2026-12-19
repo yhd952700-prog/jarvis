@@ -350,7 +350,6 @@ cli_scaffold = {
             "src/security/__init__.py",
             "src/security/api_keys.py",
             "src/security/jwt_handler.py",
-            "src/security/rbac.py",
             "src/gateway/main.py",
             "src/gateway/rate_limiter.py",
             "src/gateway/health.py",

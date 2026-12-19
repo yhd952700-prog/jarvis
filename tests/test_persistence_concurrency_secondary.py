@@ -1,6 +1,6 @@
 """次优先级持久化点的并发回归（同一手法：锁 + 重读合并 + 原子替换）。
 
-覆盖：RBAC 角色库、两套模型注册表、审计高水位（HWM）、插件状态、
+覆盖：两套模型注册表、审计高水位（HWM）、插件状态、
 可观测性存储。全部落在 ``tmp_path``。
 """
 
@@ -17,7 +17,6 @@ from src.plugins.base import PluginMetadata
 from src.plugins.manager import PluginManager
 from src.security.audit_logger import CryptoAuditLogger
 from src.security.audit_policy import AuditKernel
-from src.security.rbac import RBACManager
 
 
 def _run_threads(targets):
@@ -44,32 +43,6 @@ def _run_threads(targets):
 
 
 # ---------------------------------------------------------------------------
-# RBAC：多实例并发创建角色
-# ---------------------------------------------------------------------------
-
-
-def test_rbac_concurrent_role_create_keeps_all(tmp_path):
-    path = str(tmp_path / "rbac.json")
-
-    def create(index):
-        def run():
-            RBACManager(store_path=path).create_role(name=f"role-{index}")
-        return run
-
-    errors = _run_threads([(create(i), f"role-{i}") for i in range(6)])
-    assert errors == [], f"并发创建角色出现异常：{errors[:5]}"
-
-    with open(path, "r", encoding="utf-8") as fh:
-        data = json.load(fh)
-    assert len(data["roles"]) == 6
-    assert {r["name"] for r in data["roles"]} == {f"role-{i}" for i in range(6)}
-
-
-# ---------------------------------------------------------------------------
-# 模型注册表（src/models 与 src/model_gateway 两套）
-# ---------------------------------------------------------------------------
-
-
 def test_models_registry_concurrent_register_keeps_all(tmp_path):
     path = str(tmp_path / "models.json")
 

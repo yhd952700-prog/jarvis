@@ -60,9 +60,6 @@ class SecurityConfig:
     encryption_master_key: Optional[str] = None
     encryption_algorithm: str = "AES-256-GCM"
     
-    # RBAC
-    rbac_storage_path: str = "data/security/rbac.json"
-    
     # TLS/mTLS
     tls_enabled: bool = True
     tls_cert_path: str = "certs/server.crt"

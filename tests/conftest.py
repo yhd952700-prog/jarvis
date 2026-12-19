@@ -448,32 +448,6 @@ def _isolate_human_identity_store_env(monkeypatch, tmp_path):
     )
     monkeypatch.setenv("JARVIS_LOG_DIR", str(tmp_path / "data" / "logs"))
     monkeypatch.setattr(identity_module, "_global_manager", None)
-    # RBAC 也有两个进程级单例：``src.security.rbac._default_rbac``（安全包门面
-    # ``get_rbac_manager``）与 ``src.security.rbac_store._rbac_store``（RBAC 内核）。
-    # 两者都在**首次调用时**绑定 ``store_path``，并一直服务到进程结束；只要在
-    # 数据根生效前（或某个用例清空 ``JARVIS_DATA_DIR`` 后）触发过一次首次调用，
-    # 余下所有用例都会沿用那条路径写盘。按用例复位，等于把“调用时求值”落到
-    # 每一个用例，而不是全进程只求值一次。
-    import src.security.rbac as rbac_module
-    import src.security.rbac_store as rbac_store_module
-
-    monkeypatch.setattr(rbac_module, "_default_rbac", None)
-    monkeypatch.setattr(rbac_store_module, "_rbac_store", None)
-    # 会话存储也是模块级单例：``src.ai.conversation_store._conversation_store``
-    # 在首次 ``get_conversation_store()`` 时按当时的 ``JARVIS_DATA_DIR`` 绑定
-    # 库路径，之后永不重解析。若不按用例复位，先跑用例创建的 store 会一直
-    # 服务后续用例，``read_history`` 就从错误的库读（断言 0 == N）。
-    import src.ai.conversation_store as conversation_store_module
-
-    monkeypatch.setattr(conversation_store_module, "_conversation_store", None)
-    # 首次解析会把旧位置 ``~/.jarvis/rbac.json`` 迁移到数据根；测试若让它指向
-    # 真实用户目录，每个用例都会把开发者机器上那份真实库复制进 tmp，并带着真实
-    # 角色运行（既污染断言结果，也把真实库当测试夹具）。这里按用例指到 tmp。
-    monkeypatch.setattr(
-        rbac_module,
-        "_legacy_store_path",
-        lambda: tmp_path / "legacy-home" / ".liuhao" / "rbac.json",
-    )
 
 
 @pytest.fixture(autouse=True)

@@ -5,7 +5,8 @@
 保留边界 payment/purchase/contract/spending/credential 始终须批、
 审批人只能是 Hughes，auto_all（全部开放）与逐项 rules 都不能放宽。
 一键全部开放只授予当前可用能力（unconnected 不计入、不伪装），
-须确认范围后生效，可即时撤销/暂停，全部变更写审计并镜像 RBAC。
+须确认范围后生效，可即时撤销/暂停，全部变更写审计。
+本服务是权限唯一写面（B-05：旧 RBAC 镜像双写已归零删除）。
 """
 
 from __future__ import annotations
@@ -183,7 +184,6 @@ def validate_rules(rules: Any) -> Dict[str, str]:
 class PermissionCenterService:
     def __init__(self, store: Optional[PermissionCenterStore] = None,
                  availability: Optional[Dict[str, bool]] = None,
-                 rbac_manager: Any = None,
                  push_notifier: Optional[Callable[[Dict[str, Any]], None]] = None,
                  agent_exists: Optional[Callable[[str], bool]] = None,
                  ) -> None:
@@ -199,7 +199,6 @@ class PermissionCenterService:
             for cat, ok in availability.items():
                 if cat in self.availability:
                     self.availability[cat] = bool(ok)
-        self._rbac = rbac_manager
         self._push_notifier = push_notifier
 
     # -- helpers ------------------------------------------------------------
@@ -319,31 +318,6 @@ class PermissionCenterService:
                             and self.availability.get(cat, True) else "denied")
                       for act in acts}
                 for cat, acts in CATEGORIES.items()}
-
-    def _mirror_rbac(self, agent_id: str, grants: Dict[str, Dict[str, str]]) -> None:
-        """把逐项授权镜像到现有 RBAC（user 直接权限），供旧路径 check_access。"""
-        try:
-            from src.security.rbac import Permission, PermissionAction, ResourceType
-            mgr = self._rbac
-            if mgr is None:
-                from src.security.rbac import get_rbac_manager
-                mgr = get_rbac_manager()
-            mgr.revoke_permissions_from_user(agent_id)
-            perms = []
-            for cat, acts in grants.items():
-                if not self.availability.get(cat, True):
-                    continue
-                for act, state in acts.items():
-                    if state == "granted":
-                        perms.append(Permission(
-                            resource_type=ResourceType.TOOL,
-                            action=PermissionAction.EXECUTE,
-                            target=f"{cat}:{act}"))
-            if perms:
-                mgr.assign_permissions_to_user(agent_id, perms)
-        except Exception:
-            # RBAC 镜像失败不阻断权限中心本身，但记审计如实暴露
-            self._audit("system", agent_id, "rbac_mirror_failed", {})
 
     # -- profiles / policies CRUD --------------------------------------------
     def create_profile(self, name: str, grants: Any = None,
@@ -583,7 +557,6 @@ class PermissionCenterService:
         }
         self.store.upsert_agent_permission(row)
         resolved = self._resolve_grants(row)
-        self._mirror_rbac(agent_id, resolved)
         self._audit(actor, agent_id, "permission_set",
                     {"mode": mode, "profile_id": profile_id,
                      "counts": self._count_granted(resolved)})
@@ -633,7 +606,6 @@ class PermissionCenterService:
             "updated_at": utc_now_iso(),
         }
         self.store.upsert_agent_permission(row)
-        self._mirror_rbac(agent_id, empty_grants())
         self._audit(actor, agent_id, "permission_revoke_all", {})
         return self.get_agent_permission(agent_id)
 
