@@ -524,7 +524,8 @@ def test_index_pages35d_card_uses_adapter_only_no_backend_paths():
     # 完整凭据不在 p35 小卡取回：页面唯一 getVaultEntry 调用是保险库
     # 揭示弹窗（关闭即清除），p35 段零调用，新增任何调用即红。
     assert PAGE.count("getVaultEntry") == 1
-    assert "JarvisAdapter.getVaultEntry(id)" in PAGE
+    # B 组归属接线后揭示调用带当前 spaceId 参数,仍是唯一调用点
+    assert "JarvisAdapter.getVaultEntry(id," in PAGE
     # pages35f 起解锁在「可操作二」卡确认后真触发;完整凭据仍不在页面取回
     assert "vaultUnlock" in INDEX
 

@@ -209,7 +209,9 @@ def test_adapter_h1_endpoints_exported():
 
 
 def test_frontend_computer_and_results_wiring():
-    g1 = INDEX.split('id="botconsole-g1-js"', 1)[1]
+    # 段界定到 botconsole 本 script:其后 B/C 组尾段脚本含推送 SW
+    # 注册 URL(/v1/push/sw.js,单接缝唯一例外),不属本段
+    g1 = INDEX.split('id="botconsole-g1-js"', 1)[1].split('</script>', 1)[0]
     for marker in (
         "浏览器画面(真截图)", "打开网页", "关闭浏览器", "启动桌面会话",
         "刷新画面", "art-view", "art-dl", "browser-open",
