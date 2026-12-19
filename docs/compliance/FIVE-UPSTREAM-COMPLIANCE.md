@@ -11,7 +11,7 @@
 ## Hermes Agent (NousResearch/hermes-agent)
 移植包：`src/integrations/hermes/`
 
-#### `src/integrations/hermes/THIRD_PARTY_NOTICES.md` (md5 `c0317c78dd878f8a26322863d83e46c3`, 8311 bytes, verbatim)
+#### `src/integrations/hermes/THIRD_PARTY_NOTICES.md` (md5 `ac85ef31b317ffba4b1d492a8be6b87a`, 8768 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Hermes Agent ports (F line)
@@ -171,9 +171,17 @@ reuse Nous Research's registered client credentials.
   credential-ref redaction, and explicit pricing (unpriced never 0).
   Always on, no feature flag, no new dependencies. Registered in
   SBOM-hermes.json.
+
+- src/ai/runtime_scope.py + src/ai/runtime_self_protection.py
+  (backend-five batch2 shard A, 2026-12-19): runtime scope core
+  adapted from upstream hermes_scope.py (tenant -> JARVIS Space,
+  profile-home/secret/terminal state dropped) and approval-floor
+  self-protection adapted from agent/runtime_self_protection.py
+  (hosted-sandbox hook removed), same pinned commit. Always on, no
+  feature flag, no new dependencies. Registered in SBOM-hermes.json.
 ````
 
-#### `src/integrations/hermes/SBOM-hermes.json` (md5 `d4bf12dff8f85a80d493e18c71e07114`, 8439 bytes, verbatim)
+#### `src/integrations/hermes/SBOM-hermes.json` (md5 `fa3dad0d52ced8bd69176eba4fad191e`, 11188 bytes, verbatim)
 
 ````json
 {
@@ -292,6 +300,50 @@ reuse Nous Research's registered client credentials.
       "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
       "notice_file": null,
       "port_type": "adapted port (registry mechanics adapted; JARVIS Space/pricing/credential layer new)"
+    },
+    {
+      "jarvis_path": "src/ai/runtime_scope.py",
+      "upstream_paths": [
+        "hermes_scope.py"
+      ],
+      "upstream_tests": [
+        "tests/agent/test_runtime_scope.py"
+      ],
+      "license": "MIT",
+      "feature_flag": "none (always on; runtime Space scope binding core)",
+      "dependencies_introduced": [],
+      "vendored_or_third_party": [],
+      "modifications": "Backend-five batch2 shard A 2026-12-19: upstream scope value types + context-local state slot + push/pop/replay + carry ported; tenant renamed to JARVIS space (GLOBAL_SPACE=global_legacy bucket), is_local->is_global, profile-home/secret/terminal state fields dropped (secrets stay in vault); JARVIS layer adds bind_space_scope (cross-Space rebind refused fail-closed, can_administer default False) and approval_floor_block. TurnScope/Fence kept as session interface only; session store/persistence not touched (Session shard).",
+      "wired_into": [
+        "src/ai/agent_runtime.py",
+        "src/ai/resident_pump.py"
+      ],
+      "wiring_status": "wired default-on: AgentRuntime.run_goal binds scope for the whole run (cross-Space run refused before execution); ResidentPump binds scope around item execution and refuses cross-Space items; Jarvis-O runtime facade re-exports AgentRuntime+runtime_scope",
+      "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
+      "notice_file": null,
+      "port_type": "adapted port (core mechanics ported; JARVIS Space/approval layer new)"
+    },
+    {
+      "jarvis_path": "src/ai/runtime_self_protection.py",
+      "upstream_paths": [
+        "agent/runtime_self_protection.py"
+      ],
+      "upstream_tests": [
+        "tests/agent/test_runtime_self_protection.py"
+      ],
+      "license": "MIT",
+      "feature_flag": "none (always on; approval floor)",
+      "dependencies_introduced": [],
+      "vendored_or_third_party": [],
+      "modifications": "Backend-five batch2 shard A 2026-12-19: ported with Hermes->JARVIS naming; hosted-sandbox lexical-path hook (terminal_backends.hosted_scope) removed, no such layer in JARVIS; approval-floor wiring point is src.ai.runtime_scope.approval_floor_block, enforced in ResidentPump._run_item (deleting own interpreter/venv blocked outright, never approvable).",
+      "wired_into": [
+        "src/ai/runtime_scope.py",
+        "src/ai/resident_pump.py"
+      ],
+      "wiring_status": "wired default-on as approval floor in resident pump item execution",
+      "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
+      "notice_file": null,
+      "port_type": "adapted port (near-verbatim; naming + one hook removal)"
     }
   ]
 }

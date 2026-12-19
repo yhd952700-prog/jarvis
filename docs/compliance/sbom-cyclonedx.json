@@ -914,6 +914,132 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-hermes-runtime-scope@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "name": "hermes/runtime_scope",
+      "version": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "description": "Ported from Hermes Agent (NousResearch/hermes-agent) as src/ai/runtime_scope.py; see src/integrations/hermes/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/NousResearch/hermes-agent/commit/f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-hermes-runtime-scope@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "NousResearch/hermes-agent"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/ai/runtime_scope.py"
+        },
+        {
+          "name": "liuhao:jarvis-paths",
+          "value": "src/ai/runtime_scope.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "hermes_scope.py"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "none (always on; runtime Space scope binding core)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "wired default-on: AgentRuntime.run_goal binds scope for the whole run (cross-Space run refused before execution); ResidentPump binds scope around item execution and refuses cross-Space items; Jarvis-O runtime facade re-exports AgentRuntime+runtime_scope"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/hermes/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/hermes/THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-hermes-runtime-self-protection@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "name": "hermes/runtime_self_protection",
+      "version": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "description": "Ported from Hermes Agent (NousResearch/hermes-agent) as src/ai/runtime_self_protection.py; see src/integrations/hermes/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/NousResearch/hermes-agent/commit/f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-hermes-runtime-self-protection@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "NousResearch/hermes-agent"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/ai/runtime_self_protection.py"
+        },
+        {
+          "name": "liuhao:jarvis-paths",
+          "value": "src/ai/runtime_self_protection.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "agent/runtime_self_protection.py"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "none (always on; approval floor)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "wired default-on as approval floor in resident pump item execution"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/hermes/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/hermes/THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:generic/jarvis-port-hermes-skill-draft@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
       "name": "hermes/skill_draft",
       "version": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",

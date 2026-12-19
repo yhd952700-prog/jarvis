@@ -292,7 +292,7 @@ console/ 内的图标与 CSS 为自有资源，未检出第三方字体或 @font
 依赖）。本节为模板手工章节（与第 3 节运行时组件同口径，不随包清单自动
 变化），随构建生成一并输出；每家的完整登记（上游路径、修改记录、商标
 说明）在对应包的 THIRD_PARTY_NOTICES.md 与 SBOM-<家>.json，根级
-CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 20 个移植模块
+CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 22 个移植模块
 组件（由 scripts/generate_sbom.py 读取五家 SBOM 登记生成）。五家名称
 仅用于来源署名，不作本产品品牌，与各上游无隶属或背书关系。
 
@@ -309,7 +309,10 @@ CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 20 个移植模块
   tools/skill_manager_tool.py）、text_sanitize.py（上游 utils/text.py）、
   arg_coercion.py（上游 tools/arg_coercion.py）、
   provider_normalization.py（src/model_gateway/，上游
-  agent/provider_registry.py；后端五家分片 C，Provider 归一唯一权威）。
+  agent/provider_registry.py；后端五家分片 C，Provider 归一唯一权威）、
+  runtime_scope.py（src/ai/，上游 hermes_scope.py；后端五家二批分片 A，
+  Space 作用域绑定唯一权威）、runtime_self_protection.py（src/ai/，上游
+  agent/runtime_self_protection.py；审批地板，删自身运行时永不可批准）。
 - 接线状态（核心融合 2026-12-19，三 flag 默认开、显式 0/false/no/off
   回滚）：text_sanitize 接 bot 终端子进程输出与桌面网关失败证据行
   （fail-open）；bounded_memory 为记忆 kernel 的有界精选层（Space
