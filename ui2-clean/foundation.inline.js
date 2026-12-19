@@ -650,6 +650,213 @@
     })).join("\n");
   }
 
+  /* ── OpenMausBot 移植组件逻辑（Apache-2.0）──────────────────────
+     来源：OpenMausBot（github.com/milind-soni/OpenMausBot）commit
+     a6a2b8b4fdf373ea6032f90d59f5c62b00feaa11，LICENSE 为 Apache
+     License 2.0，Copyright 2026 Milind Soni and OpenMausBot
+     contributors；enterprise/ 目录未读未用（其为专有许可，禁区）。
+     本节由上游 TypeScript 逐函数适配为本文件 JS（去类型、去 React
+     hook 包装），算法与常量保持上游原值；JARVIS 外观/吉祥物不变。
+     上游文件：src/lib/picker-placement.ts（锚点菜单定位）、
+     src/lib/menu-keys.ts（菜单打字跳转）、src/lib/bottom-follow.ts
+     （聊天贴底跟随，React 的 useBottomFollowResize 未移植——本页
+     全量重渲无独立 transcript 节点可观察，改由重渲前后捕获跟随态）、
+     src/lib/bot-unread.ts（未读计数/标题徽标）。
+     许可证全文见仓库 NOTICE.md 的 OpenMausBot 条目。 */
+
+  /* picker-placement：锚点菜单定位——按锚点所在半屏选左右对齐边、
+     下方放不下且上方更宽敞时翻到上方、宽高钳进视口并给 maxHeight。 */
+  var PICKER_GAP = 6;
+  var PICKER_MARGIN = 8;
+  var PICKER_MAX_HEIGHT = 480;
+  function pickerPlacement(anchor, menu, viewport, locked, tallest) {
+    if (tallest == null) tallest = PICKER_MAX_HEIGHT;
+    var edge = (locked && locked.edge) ||
+      ((anchor.left + anchor.right) / 2 > viewport.width / 2 ? "right" : "left");
+    var width = Math.max(0, Math.min(menu.width, viewport.width - PICKER_MARGIN * 2));
+    var wanted = edge === "right" ? anchor.right - width : anchor.left;
+    var left = Math.min(Math.max(wanted, PICKER_MARGIN),
+      Math.max(PICKER_MARGIN, viewport.width - width - PICKER_MARGIN));
+    var below = viewport.height - anchor.bottom - PICKER_GAP - PICKER_MARGIN;
+    var above = anchor.top - PICKER_GAP - PICKER_MARGIN;
+    var vertical = (locked && locked.vertical) ||
+      (menu.height <= below || below >= above ? "below" : "above");
+    var maxHeight = Math.max(0, Math.min(tallest, vertical === "below" ? below : above));
+    var origin = (vertical === "below" ? "top" : "bottom") + " " + edge;
+    return vertical === "below"
+      ? { vertical: vertical, edge: edge, left: left, width: width,
+          top: anchor.bottom + PICKER_GAP, maxHeight: maxHeight, origin: origin }
+      : { vertical: vertical, edge: edge, left: left, width: width,
+          bottom: viewport.height - anchor.top + PICKER_GAP,
+          maxHeight: maxHeight, origin: origin };
+  }
+
+  /* menu-keys：菜单打开时打字跳转——500ms 内连打拼词、停顿后重起；
+     同一字母连打则在以该字母开头的行间循环。 */
+  var TYPEAHEAD_RESET_MS = 500;
+  function typeaheadText(previous, key, at) {
+    return { text: previous && at - previous.at < TYPEAHEAD_RESET_MS
+      ? previous.text + key : key, at: at };
+  }
+  function typeaheadMatch(labels, focused, text) {
+    var typed = text.toLowerCase();
+    var sameLetter = typed.split("").every(function (letter) { return letter === typed[0]; });
+    var prefix = sameLetter ? typed.slice(0, 1) : typed;
+    var from = sameLetter ? focused + 1 : Math.max(focused, 0);
+    for (var step = 0; step < labels.length; step++) {
+      var index = (from + step) % labels.length;
+      if (labels[index].trim().toLowerCase().indexOf(prefix) === 0) return index;
+    }
+    return null;
+  }
+  function isTypeaheadKey(event) {
+    return event.key.length === 1 && event.key !== " " &&
+      !event.ctrlKey && !event.metaKey && !event.altKey;
+  }
+
+  /* bottom-follow：跟随中的聊天流随内容生长贴底——流式回复时平滑
+     追赶（每帧闭合大部分间隙），读者一接管滚动立即停追；间隙超过
+     视口 3/4 直接落底，不做长滑行。 */
+  var BOTTOM_FOLLOW_THRESHOLD = 4;
+  var chases = typeof WeakMap === "function" ? new WeakMap() : null;
+  var CHASE_RATE = 40;
+  var MAX_CHASE_FRAMES = 120;
+  var SNAP_SHARE = 0.75;
+  function devicePixel() {
+    return 1 / (typeof window !== "undefined" && window.devicePixelRatio > 0
+      ? window.devicePixelRatio : 1);
+  }
+  function bottomOf(scroller) {
+    return Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+  }
+  function haltBottomChase(scroller) {
+    var active = scroller && chases && chases.get(scroller);
+    if (!active) return;
+    cancelAnimationFrame(active.raf);
+    chases.delete(scroller);
+  }
+  function canChase(scroller) {
+    return typeof requestAnimationFrame === "function" &&
+      typeof scroller.scrollTop === "number" &&
+      typeof scroller.clientHeight === "number" && scroller.clientHeight > 0;
+  }
+  function landBottom(scroller) {
+    haltBottomChase(scroller);
+    /* JARVIS 适配差异：.stream/.ph-stream 带 CSS scroll-behavior:smooth，
+       不写 instant 时落底变动画、landed 判定与追赶都会失真。 */
+    scroller.scrollTo({ top: scroller.scrollHeight, behavior: "instant" });
+  }
+  function chaseStep(scroller, chase, now) {
+    var top = scroller.scrollTop;
+    if (Math.abs(top - chase.seen) > 1) { chases.delete(scroller); return; }
+    var target = bottomOf(scroller);
+    var remaining = target - chase.pos;
+    var pixel = devicePixel();
+    if (remaining <= pixel / 2 || chase.frames >= MAX_CHASE_FRAMES ||
+        remaining > scroller.clientHeight * SNAP_SHARE) return landBottom(scroller);
+    var dt = Math.min(Math.max(now - chase.lastTime, 4), 64) / 1000;
+    chase.lastTime = now;
+    chase.frames += 1;
+    chase.pos = Math.min(target,
+      chase.pos + Math.max(remaining * (1 - Math.exp(-CHASE_RATE * dt)), pixel));
+    scroller.scrollTop = chase.pos;
+    var after = scroller.scrollTop;
+    if (after === top || chase.pos >= target) return landBottom(scroller);
+    chase.seen = after;
+    chase.raf = requestAnimationFrame(function (time) { chaseStep(scroller, chase, time); });
+  }
+  function followBottomGrowth(scroller, following, smooth) {
+    if (!following) { haltBottomChase(scroller); return false; }
+    if (!smooth) { landBottom(scroller); return true; }
+    if (!canChase(scroller)) {
+      scroller.scrollTo({ top: scroller.scrollHeight, behavior: "smooth" });
+      return true;
+    }
+    var active = chases.get(scroller);
+    var gap = bottomOf(scroller) - (active ? active.pos : scroller.scrollTop);
+    if (gap > scroller.clientHeight * SNAP_SHARE) { landBottom(scroller); return true; }
+    if (active) active.frames = 0;
+    if (gap <= devicePixel() / 2 || active) return true;
+    var chase = { raf: 0, pos: scroller.scrollTop, seen: scroller.scrollTop,
+      lastTime: performance.now(), frames: 0 };
+    chases.set(scroller, chase);
+    chase.raf = requestAnimationFrame(function (time) { chaseStep(scroller, chase, time); });
+    return true;
+  }
+  /* JARVIS 接线胶水（非上游）：本页聊天全量重渲，重渲前捕获读者是否
+     贴底（上游阈值）与所看员工，重渲后贴底者跟随、翻看历史者恢复
+     原滚动位——替换旧无条件拽回底部的手搓。 */
+  var followState = {};
+  function captureFollow(scroller, key) {
+    if (!scroller) return null;
+    var prev = followState[key];
+    var near = scroller.clientHeight > 0 &&
+      scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight
+        <= BOTTOM_FOLLOW_THRESHOLD;
+    /* pending：上次贴底时流尚隐藏/无布局没落成，下次重渲重试，
+       不能误判读者在翻历史而永久停在顶部。 */
+    return { following: !prev || prev.sel !== key || near || prev.pending,
+      scrollTop: scroller.scrollTop };
+  }
+  function restoreFollow(scroller, key, cap) {
+    if (!scroller || !cap) return;
+    if (cap.following) {
+      followBottomGrowth(scroller, true);
+      var landed = scroller.clientHeight > 0 &&
+        scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight
+          <= BOTTOM_FOLLOW_THRESHOLD;
+      followState[key] = { sel: key, pending: !landed };
+    } else {
+      followState[key] = { sel: key, pending: false };
+      haltBottomChase(scroller);
+      scroller.scrollTo({ top: cap.scrollTop, behavior: "instant" });
+    }
+  }
+
+  /* bot-unread：一位员工对未读总数的贡献——显示未读记 1，等待本人
+     处理的事项（openAsks）更多时按事项数记；标题前缀计数 + 应用
+     徽标（Badging API 缺失/拒绝时只改标题，不报错）。 */
+  function botShowsUnread(bot) {
+    if (!bot.tasks || !bot.tasks.length) return Boolean(bot.unread);
+    return bot.tasks.some(function (task) {
+      return Boolean(task.unread) && !task.routineRunId && task.archivedAt === undefined;
+    });
+  }
+  function openAsksOf(bot) {
+    return (bot.tasks || []).reduce(function (sum, task) {
+      return sum + (task.openAsks || 0);
+    }, 0);
+  }
+  function botUnreadCount(bot) {
+    return Math.max(botShowsUnread(bot) ? 1 : 0, openAsksOf(bot));
+  }
+  var SHOWN_COUNT = /^\(\d+\) /;
+  function titleWithUnread(title, count) {
+    var own = title.replace(SHOWN_COUNT, "");
+    return count > 0 ? "(" + count + ") " + own : own;
+  }
+  function showBrowserUnread(count) {
+    document.title = titleWithUnread(document.title, count);
+    var badge = count > 0
+      ? (navigator.setAppBadge && navigator.setAppBadge(count))
+      : (navigator.clearAppBadge && navigator.clearAppBadge());
+    if (badge && badge.catch) badge.catch(function () {});
+  }
+
+  var ui = {
+    pickerPlacement: pickerPlacement,
+    PICKER_GAP: PICKER_GAP, PICKER_MARGIN: PICKER_MARGIN,
+    PICKER_MAX_HEIGHT: PICKER_MAX_HEIGHT,
+    typeaheadText: typeaheadText, typeaheadMatch: typeaheadMatch,
+    isTypeaheadKey: isTypeaheadKey, TYPEAHEAD_RESET_MS: TYPEAHEAD_RESET_MS,
+    followBottomGrowth: followBottomGrowth, haltBottomChase: haltBottomChase,
+    BOTTOM_FOLLOW_THRESHOLD: BOTTOM_FOLLOW_THRESHOLD,
+    captureFollow: captureFollow, restoreFollow: restoreFollow,
+    botShowsUnread: botShowsUnread, openAsksOf: openAsksOf,
+    botUnreadCount: botUnreadCount, titleWithUnread: titleWithUnread,
+    showBrowserUnread: showBrowserUnread
+  };
+
   var JC = {
     version: "clean-redo-m1-20261218",
     schemaVersion: SCHEMA,
@@ -668,6 +875,7 @@
       set: lsSet
     },
     onClick: onClick,
+    ui: ui,
     arg: arg,
     textDirection: textDirection,
     copyText: copyText,

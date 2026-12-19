@@ -26,3 +26,15 @@ types stripped, React hook and Rakazo desktop bridge dropped, mounted as
 stringified for numeric/boolean columns. Rakazo's own NOTICE (OpenMausBot /
 hermes-official-plugins attributions for its agent-import code) does not
 apply to the adapted files above, which contain none of that code.
+OpenMausBot（前端组件逻辑移植，2026-12-19）：`ui2-clean/foundation.inline.js`
+中 JarvisClean.ui 的 picker-placement / menu-keys / bottom-follow /
+bot-unread 四个模块适配自 OpenMausBot
+（https://github.com/milind-soni/OpenMausBot）commit
+a6a2b8b4fdf373ea6032f90d59f5c62b00feaa11 的
+src/lib/picker-placement.ts、src/lib/menu-keys.ts、src/lib/bottom-follow.ts、
+src/lib/bot-unread.ts，及 src/components/SidebarBotMenu.tsx 的菜单实测钳位/
+焦点管理行为。OpenMausBot Copyright 2026 Milind Soni and OpenMausBot
+contributors，依 Apache License 2.0 授权（许可证全文
+https://www.apache.org/licenses/LICENSE-2.0）。其 enterprise/ 目录为专有
+许可，未读、未用、未包含。OpenMausBot 名称与吉祥物为其权利人商标，
+本项目未使用。
