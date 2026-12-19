@@ -211,6 +211,21 @@
       "sbom_component_name": "rakazo/dual-engine-account-email",
       "type": "upstream_core_port",
       "version": "1cf4ae3349e602973d8212eb30edb941a26698b3"
+    },
+    {
+      "delete_old": "src/company_space/member_policy.py Python judgement deleted (manager role set, reserved role: principal refusal for new members, target-existence/owner-grant/owner-member/company-delete refusal matrix with status/code/message); module is now adapter over src/dual_engine/member_policy.py, sidecar unavailable fails closed 503 member_policy_unavailable, never a fabricated allow",
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/rakazo/LICENSE.txt",
+      "name": "rakazo-member-policy",
+      "notice_note": "Directory-level licence: packages/core/package.json declares Apache-2.0, covered by repository root LICENSE/NOTICE (bundled src/integrations/rakazo/LICENSE.txt + NOTICE.txt); no enterprise/ee/AGPL/BSL/SSPL paths in packages/core/src/account. Form ported (canManageOrganizationMembers/canDeleteOrganization); JARVIS stricter P1 rules (viewer never manages, owner-only grant/change/remove/delete, reserved role: prefix) judged in this core; Python membership persistence/existence visibility remains single truth.",
+      "paths": [
+        "packages/core/src/account/organizations.ts"
+      ],
+      "ported_into": "sidecar/src/member-policy.ts (IPC member.policy; Python adapter src/dual_engine/member_policy.py + src/company_space/member_policy.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "rakazo/dual-engine-member-policy",
+      "type": "upstream_core_port",
+      "version": "1cf4ae3349e602973d8212eb30edb941a26698b3"
     }
   ],
   "date": "2026-12-19",

@@ -169,7 +169,7 @@ def delete_company(company_id: str, ctx: AccountContext = Depends(require_write_
         raise _404()
     sctx = require_space_context(ctx, comp["space_id"])
     try:
-        validate_company_delete(sctx.role)
+        validate_company_delete(sctx.role, space_id=comp["space_id"])
     except MemberPolicyError as e:
         raise _policy_http(e)
     try:
@@ -271,7 +271,7 @@ def add_member(space_id: str, body: MemberCreate,
     # owner 仅 owner（admin 授 owner 403）。
     try:
         validate_member_grant(
-            sctx.role, body.principal_id, body.role,
+            sctx.role, body.principal_id, body.role, space_id=space_id,
             target_exists=_principal_exists(ctx, body.principal_id))
     except MemberPolicyError as e:
         raise _policy_http(e)
@@ -303,7 +303,7 @@ def patch_member(space_id: str, principal_id: str, body: MemberPatch,
     existing = store.get_membership(space_id, principal_id)
     try:
         validate_member_grant(
-            sctx.role, principal_id, body.role,
+            sctx.role, principal_id, body.role, space_id=space_id,
             target_exists=existing is not None,
             existing_role=(existing or {}).get("role"))
     except MemberPolicyError as e:
@@ -326,7 +326,7 @@ def remove_member(space_id: str, principal_id: str,
     existing = store.get_membership(space_id, principal_id)
     try:
         validate_member_removal(
-            sctx.role, principal_id,
+            sctx.role, principal_id, space_id=space_id,
             existing_role=(existing or {}).get("role"))
     except MemberPolicyError as e:
         raise _policy_http(e)

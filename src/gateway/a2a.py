@@ -2117,6 +2117,8 @@ def post_redeem_invite(token: str) -> Dict[str, Any]:
 @router.get("/usage/bot/{bot_id}")
 def get_bot_usage(bot_id: str, month: Optional[str] = Query(None),
                   context=Depends(_principal)) -> Dict[str, Any]:
+    # 读面与写面同门（_require_bot_owner）：跨 owner/Space 不泄漏用量。
+    _require_bot_owner(context, bot_id)
     return bot_usage_summary(bot_id, month=month)
 
 
@@ -2131,6 +2133,7 @@ def post_cap(body: CapBody, context=Depends(_write_principal)) -> Dict[str, Any]
 
 @router.get("/usage/caps/{bot_id}")
 def get_cap(bot_id: str, context=Depends(_principal)) -> Dict[str, Any]:
+    _require_bot_owner(context, bot_id)
     return check_monthly_cap(bot_id)
 
 

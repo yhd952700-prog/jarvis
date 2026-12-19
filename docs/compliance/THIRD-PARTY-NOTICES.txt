@@ -526,3 +526,14 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   checked=False/matches=None。许可证/NOTICE
   文本：src/integrations/rakazo/LICENSE.txt、
   src/integrations/rakazo/NOTICE.txt。
+- Rakazo dual-engine member policy — Apache License 2.0，commit
+  1cf4ae3349e602973d8212eb30edb941a26698b3，移植于
+  sidecar/src/member-policy.ts（上游
+  packages/core/src/account/organizations.ts
+  canManageOrganizationMembers/canDeleteOrganization 形态）；
+  Space 成员管理授权判定（owner/admin 管理、授 owner/改删
+  owner/删公司仅 owner、role: 保留名拒）自 Python
+  member_policy.py 移入本核，Python 判定已删、核心不可用
+  fail-closed 503 不伪造放行。许可证/NOTICE
+  文本：src/integrations/rakazo/LICENSE.txt、
+  src/integrations/rakazo/NOTICE.txt。

@@ -10,4 +10,7 @@
 当前 2.0.0：先修复验收再建基线，**不作可信基线**
 （`baseline_trusted=false`），故此处不落 2.0.0 正式记录，只留模板。
 `TEMPLATE-RECORD.json` 为每版记录模板，`CHECKLISTS.md` 为 12 验收 +
-八件套清单（由代码生成，勿手改清单文字，改代码后重新生成）。
+八件套清单。落正式记录前用唯一入口校验：`python -m src.upgrade
+release-record --record releases/<X.Y.Z>/RECORD.json --previous-version
+<上一版>`；兼容 snapshot 用 `python -m src.upgrade compat-matrix --out
+releases/<X.Y.Z>/compat-snapshot.md` 生成。

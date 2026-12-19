@@ -27,6 +27,7 @@ Key/密钥/密码/token 字样的行直接丢掉。
 from __future__ import annotations
 
 import hashlib
+import json
 import time
 from typing import Any, Dict, List, Optional
 
@@ -123,7 +124,10 @@ def build_skill_draft(
     frontmatter = [
         "---",
         f"name: {slug}",
-        f"description: {' '.join(description.split())[:200]}",
+        # description 含用户标题原文（可带冒号/井号）：写 YAML 双引号
+        # 标量（json.dumps 与 YAML 双引号兼容），保证 PyYAML frontmatter
+        # 权威 parse_skill_markdown 能解析自家生成的草稿。
+        f"description: {json.dumps(' '.join(description.split())[:200], ensure_ascii=False)}",
         "---",
         "",
     ]

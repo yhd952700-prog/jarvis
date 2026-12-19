@@ -30,6 +30,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
+from packaging.version import Version
+
 try:  # PyYAML 已是项目依赖；缺失时按"没有 frontmatter"退化，而不是崩掉导入。
     import yaml
 except Exception:  # pragma: no cover - 依赖缺失的环境
@@ -95,17 +97,24 @@ _DEP_CONSTRAINT_RE = re.compile(r"^>=\s*(\d+(?:\.\d+){0,3})$")
 _DEP_TEXT_RE = re.compile(r"^([^<>=\s][^<>]*?)\s*(?:>=\s*(\d+(?:\.\d+){0,3}))?$")
 
 
+#: 技能版本严格门：只认数字点分（``1.2.0``），预发布/本地段/v 前缀不猜。
+#: 解析与比较本身委托 packaging.Version（src 唯一版本权威），本门只收紧
+#: 接受面，不再手写 split/int/补零比较。
+_STRICT_VERSION_RE = re.compile(r"^[0-9]+(?:\.[0-9]+)*$")
+
+
+def parse_strict_version(value: str) -> Optional[Version]:
+    """严格门内解析为 ``packaging.Version``；门外/解析不了返回 None（不猜）。"""
+    text = str(value or "").strip()
+    if not _STRICT_VERSION_RE.match(text):
+        return None
+    return Version(text)
+
+
 def parse_version_parts(value: str) -> Optional[Tuple[int, ...]]:
     """把 ``1.2.0`` 解析成可比较的元组；解析不了返回 None（不猜）。"""
-    text = str(value or "").strip()
-    if not text:
-        return None
-    parts: List[int] = []
-    for chunk in text.split("."):
-        if not chunk.isdigit():
-            return None
-        parts.append(int(chunk))
-    return tuple(parts)
+    parsed = parse_strict_version(value)
+    return parsed.release if parsed is not None else None
 
 
 def version_satisfies(installed: str, constraint: str) -> Optional[bool]:
@@ -113,14 +122,11 @@ def version_satisfies(installed: str, constraint: str) -> Optional[bool]:
     want = _DEP_CONSTRAINT_RE.match(str(constraint or "").strip())
     if not want:
         return None if str(constraint or "").strip() else True
-    have_parts = parse_version_parts(installed)
-    want_parts = parse_version_parts(want.group(1))
-    if have_parts is None or want_parts is None:
+    have = parse_strict_version(installed)
+    wanted = parse_strict_version(want.group(1))
+    if have is None or wanted is None:
         return None
-    width = max(len(have_parts), len(want_parts))
-    have_parts = have_parts + (0,) * (width - len(have_parts))
-    want_parts = want_parts + (0,) * (width - len(want_parts))
-    return have_parts >= want_parts
+    return have >= wanted
 
 
 def normalize_dependencies(raw: Any) -> List[Dict[str, str]]:

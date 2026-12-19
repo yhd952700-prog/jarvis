@@ -1299,7 +1299,7 @@
         },
         {
           "name": "liuhao:upstream-paths",
-          "value": "approval/detection/ansi_c.py; approval/detection/applescript.py; approval/detection/config_set.py; approval/detection/deny_projection.py; approval/detection/env_split.py; approval/detection/fetch_exec.py; approval/detection/git_options.py; approval/detection/grep_spans.py; approval/detection/hermes_store.py; approval/detection/home_fold.py; approval/detection/parser_budget.py; approval/detection/patterns.py; approval/detection/pipe_launchers.py; approval/detection/quoted_args.py; approval/detection/quoted_newlines.py; approval/detection/remote_power.py; approval/detection/remote_vcs.py; approval/detection/shell_heredoc.py; approval/detection/shell_tokens.py; approval/detection/variation_selectors.py; approval/detection/windows_hardline.py; approval/detection/wmic.py; approval/detection/wrappers.py"
+          "value": "approval/detection/ansi_c.py; approval/detection/applescript.py; approval/detection/config_set.py; approval/detection/env_split.py; approval/detection/fetch_exec.py; approval/detection/git_options.py; approval/detection/grep_spans.py; approval/detection/hermes_store.py; approval/detection/home_fold.py; approval/detection/parser_budget.py; approval/detection/patterns.py; approval/detection/pipe_launchers.py; approval/detection/quoted_args.py; approval/detection/quoted_newlines.py; approval/detection/remote_power.py; approval/detection/remote_vcs.py; approval/detection/shell_heredoc.py; approval/detection/shell_tokens.py; approval/detection/variation_selectors.py; approval/detection/windows_hardline.py; approval/detection/wmic.py; approval/detection/wrappers.py"
         },
         {
           "name": "liuhao:feature-flag",
@@ -4748,6 +4748,35 @@
         {
           "name": "liuhao:ported-into",
           "value": "['sidecar/src/computer-lease.ts', 'sidecar/src/computer-recovery.ts', 'sidecar/src/computer-idle.ts']"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-dual-engine-rakazo-dual-engine-member-policy@1cf4ae3349e602973d8212eb30edb941a26698b3",
+      "name": "rakazo/dual-engine-member-policy",
+      "version": "1cf4ae3349e602973d8212eb30edb941a26698b3",
+      "description": "Dual-engine component registered in compliance/DUAL-ENGINE-SBOM.json (upstream_core_port); bundled via packaging/dual-engine-manifest.json",
+      "purl": "pkg:generic/jarvis-dual-engine-rakazo-dual-engine-member-policy@1cf4ae3349e602973d8212eb30edb941a26698b3",
+      "properties": [
+        {
+          "name": "liuhao:registration",
+          "value": "compliance/DUAL-ENGINE-SBOM.json"
+        },
+        {
+          "name": "liuhao:dual-engine-type",
+          "value": "upstream_core_port"
+        },
+        {
+          "name": "liuhao:ported-into",
+          "value": "sidecar/src/member-policy.ts (IPC member.policy; Python adapter src/dual_engine/member_policy.py + src/company_space/member_policy.py shapes)"
         }
       ],
       "licenses": [

@@ -129,49 +129,18 @@ acknowledged:
   # JARVIS_EMAIL_RULES_ENABLED 默认关。模块已被 src/tasks 引用，按本
   # 文件顶部契约从 acknowledged 移除；此处仅留历史说明。
 
-  # --- 2026-12-18 upgrade line B: release tooling library, test-consumed ---
-  - module: src.upgrade.compat_matrix
-    classification: library-staged
-    reason: >-
-      Compatibility-matrix renderer for the release eight-piece set
-      (upgrade line B, 2026-12-18). Ten-check 2026-12-19 (dynamic/config/
-      plugin/event/routing/migration/external-compat/worker/schedule/build,
-      full-tree git grep): only consumer is
-      tests/test_upgrade_migration_compat_release.py via dynamic load;
-      NO release-packaging consumer exists yet (earlier reason overstated
-      this). Retained because Hughes's eight-piece release contract names
-      the compat snapshot. Clearance: formal-release packaging must import
-      it to emit the snapshot (then remove this entry), or the eight-piece
-      contract is superseded (then delete the module).
-
-  - module: src.upgrade.release_record
-    classification: library-staged
-    reason: >-
-      Release-record/acceptance gate for the release eight-piece set
-      (upgrade line B, 2026-12-18). Ten-check 2026-12-19: only consumer is
-      tests/test_upgrade_migration_compat_release.py via dynamic load, plus
-      docs/UPGRADE-SYSTEM-MIGRATION-COMPAT.md and releases/README.md prose;
-      NO packaging/runtime consumer yet. Retained for the same eight-piece
-      contract. Clearance: formal-release packaging must import it to emit
-      RECORD.json and gate on the 12-item acceptance (then remove this
-      entry), or the contract is superseded (then delete the module).
-
-  # --- 2026-12-19 backend-five8 shard A: unacknowledged orphan found -------
-  # Full-tree rerun found 7 zero-reference modules: the 5 registered above
-  # (3 deleted/merged, 2 retained with measured reasons) plus 2 unregistered
-  # Hermes detection ports. src.computer.terminal.detection.remote_vcs was
-  # WIRED into src/computer/terminal/risk.py assess_command (gh api -f
-  # implicit-POST remote writes previously assessed "safe"), so it is no
-  # longer an orphan and needs no entry. deny_projection stays registered:
-  - module: src.computer.terminal.detection.deny_projection
-    classification: library-staged
-    reason: >-
-      Hermes approvals.deny executable-projection port (MIT, SBOM-listed in
-      src/integrations/hermes/SBOM-hermes.json). Ten-check 2026-12-19:
-      zero consumers full-tree; JARVIS has no approvals.deny glob config
-      for _deny_projection_variants to feed (host_command allowlist is
-      program/subcommand-shaped, fnmatch retired), so wiring it now would
-      invent a second approval surface. Clearance: when an approvals.deny
-      glob matcher lands, wire this into it and remove the entry; if that
-      config is rejected, delete the module and regenerate the Hermes SBOM
-      in the same change.
+  # --- 2026-12-19 backend-five9 shard A: last 3 registered orphans cleared --
+  # src.upgrade.compat_matrix + src.upgrade.release_record WIRED into the
+  # existing sole upgrade CLI (src/upgrade/cli.py): `python -m src.upgrade
+  # compat-matrix [--out PATH]` validates and emits the eight-piece compat
+  # snapshot; `python -m src.upgrade release-record --record RECORD.json
+  # [--previous-version X.Y.Z]` fail-closed validates semver / 12-item
+  # acceptance / eight pieces / tag consistency. No longer orphans.
+  # src.computer.terminal.detection.deny_projection DELETED: ten-check
+  # zero consumers; approvals.deny glob config does not exist and
+  # host_command command_glob is retired (program/subcommands/arg_patterns
+  # is the sole shape, src/ai/host_command/allowlist.py), so the registered
+  # clearance condition (a glob matcher landing) conflicts with the sole
+  # approval authority -- the config shape stands rejected. Hermes SBOM
+  # entry removed in the same change (22 detection modules remain).
+  # acknowledged is now empty: every src/ module has a consumer.

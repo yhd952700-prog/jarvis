@@ -992,19 +992,48 @@ def copy_sidecar(
         raise SystemExit(
             f"sidecar 版本漂移：package.json {package.get('version')} != "
             f"manifest {manifest['sidecar']['version']}，拒绝出包。")
-    if package.get("dependencies"):
-        raise SystemExit(
-            "sidecar 出现 npm dependencies，未逐件登记 SBOM 前拒绝出包："
-            f"{sorted(package['dependencies'])}")
+    for dep_field in ("dependencies", "devDependencies",
+                      "peerDependencies", "optionalDependencies",
+                      "bundledDependencies"):
+        if package.get(dep_field):
+            raise SystemExit(
+                f"sidecar 出现 npm {dep_field}，未逐件登记 SBOM 前"
+                f"拒绝出包：{sorted(package[dep_field])}")
     engines = str((package.get("engines") or {}).get("node") or "")
-    if manifest["node"]["version"].rsplit(".", 1)[0] not in engines:
+    if engines != manifest["node"]["engines"]:
+        # 子串判定（"24.24" in engines）会放行 "<24.24" 这类反向
+        # 范围；engines 与 manifest 精确相等才算同一钉版面。
         raise SystemExit(
-            f"sidecar engines.node {engines!r} 未覆盖钉版 "
-            f"{manifest['node']['version']}，拒绝出包。")
+            f"sidecar engines.node {engines!r} != manifest "
+            f"{manifest['node']['engines']!r}，拒绝出包。")
     entry = SIDECAR_DIR / "src" / "server.ts"
     if not entry.is_file() or manifest["sidecar"]["entry"] != "sidecar/src/server.ts":
         raise SystemExit(f"sidecar 入口缺失或清单入口漂移：{entry}，拒绝出包。")
 
+    # 源文件形态白名单（第七批 C）：完整性等集门只核 payload ==
+    # 源集，杂散文件（密钥/二进制/日志）进了源目录就会原样随包。
+    # sidecar 随包面只有 TS 源码 + package/tsconfig JSON + NOTICE
+    # + .nvmrc；其余形态与符号链接一律中止，新增形态须先登记。
+    offenders = []
+    for path in SIDECAR_DIR.rglob("*"):
+        rel = path.relative_to(SIDECAR_DIR)
+        if "node_modules" in rel.parts or path.name.endswith(".test.ts"):
+            continue
+        if path.is_symlink():
+            offenders.append(f"{rel.as_posix()} (symlink)")
+        elif path.is_file() and rel.name != ".nvmrc" and \
+                path.suffix not in (".ts", ".json", ".md"):
+            offenders.append(rel.as_posix())
+    if offenders:
+        raise SystemExit(
+            f"sidecar 源含非随包形态文件 {sorted(offenders)}，"
+            "拒绝出包（白名单 .ts/.json/.md/.nvmrc）。")
+    # 清旧 runtime-node（第七批 C）：复用 payload 树时旧 node.exe/
+    # 多余文件此前残留——探测树跳过非 exe 暂存时旧运行时仍冒充
+    # Windows 面，正式树多余文件随包。本次暂存从空目录重建。
+    stale_runtime = app_dir / "runtime-node"
+    if stale_runtime.exists():
+        shutil.rmtree(stale_runtime)
     sidecar_count = _copy_tree(
         SIDECAR_DIR, app_dir / "sidecar",
         extra_ignore=("*.test.ts", "node_modules"),
