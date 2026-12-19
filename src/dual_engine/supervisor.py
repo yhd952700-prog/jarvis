@@ -1,0 +1,563 @@
+"""Process supervisor for the dual-engine Node sidecar.
+
+Responsibilities (and only these): verify the Node runtime, spawn the
+sidecar on a random loopback port with a fresh per-process token passed
+over the child's stdin pipe (never on disk, never in the environment,
+never in logs), verify the version handshake, health-check, restart on
+crash with bounded exponential backoff, and shut down gracefully.
+
+The sidecar holds no business truth; if it dies, Python state is
+unaffected and the supervisor simply brings up a clean replacement.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import logging
+import os
+import queue
+import random
+import secrets
+import subprocess
+import sys
+import threading
+import time
+from collections import deque
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from enum import StrEnum
+from pathlib import Path
+from typing import Any
+
+from .client import SidecarClient
+from .protocol import (
+    METHOD_SCHEMAS,
+    PROTOCOL_VERSION,
+    SIDECAR_VERSION,
+    ErrorCode,
+    SidecarError,
+    is_loopback_host,
+    require_supported_node,
+)
+
+logger = logging.getLogger(__name__)
+
+# Environment passed to the child: an allowlist, so credentials present
+# in the parent environment can never leak into the sidecar process.
+_ENV_ALLOWLIST = (
+    "PATH",
+    "PATHEXT",
+    "SystemRoot",
+    "WINDIR",
+    "TEMP",
+    "TMP",
+    "TMPDIR",
+    "LANG",
+    "LC_ALL",
+    "USERPROFILE",
+)
+
+
+class SupervisorState(StrEnum):
+    STOPPED = "stopped"
+    STARTING = "starting"
+    RUNNING = "running"
+    RESTARTING = "restarting"
+    FAILED = "failed"
+    STOPPING = "stopping"
+
+
+def compute_backoff(attempt: int, base_s: float, max_s: float) -> float:
+    """Bounded exponential backoff for restart attempt ``attempt`` (>=1)."""
+    if attempt < 1:
+        raise ValueError("attempt must be >= 1")
+    return min(max_s, base_s * (2 ** (attempt - 1)))
+
+
+@dataclass(frozen=True)
+class SidecarConfig:
+    node_executable: str = "node"
+    server_entry: Path | None = None  # default: <repo>/sidecar/src/server.ts
+    startup_timeout_s: float = 10.0
+    shutdown_grace_s: float = 5.0
+    request_timeout_s: float = 5.0
+    max_restarts: int = 5
+    restart_window_s: float = 60.0
+    backoff_base_s: float = 0.5
+    backoff_max_s: float = 30.0
+
+    def __post_init__(self) -> None:
+        for name in (
+            "startup_timeout_s",
+            "shutdown_grace_s",
+            "request_timeout_s",
+            "restart_window_s",
+            "backoff_base_s",
+            "backoff_max_s",
+        ):
+            if getattr(self, name) <= 0:
+                raise ValueError(f"{name} must be positive")
+        if self.max_restarts < 0:
+            raise ValueError("max_restarts must be >= 0")
+        if self.backoff_max_s < self.backoff_base_s:
+            raise ValueError("backoff_max_s must be >= backoff_base_s")
+
+    def resolved_entry(self) -> Path:
+        if self.server_entry is not None:
+            return Path(self.server_entry)
+        repo_root = Path(__file__).resolve().parents[2]
+        return repo_root / "sidecar" / "src" / "server.ts"
+
+
+@dataclass
+class _Child:
+    proc: subprocess.Popen
+    token: str = field(repr=False)
+    client: SidecarClient | None = None
+    port: int | None = None
+
+
+class SidecarSupervisor:
+    def __init__(
+        self,
+        config: SidecarConfig | None = None,
+        *,
+        on_state_change: Callable[[SupervisorState], None] | None = None,
+    ) -> None:
+        self._config = config or SidecarConfig()
+        self._on_state_change = on_state_change
+        self._lock = threading.RLock()
+        self._state = SupervisorState.STOPPED
+        self._child: _Child | None = None
+        self._monitor: threading.Thread | None = None
+        self._stop_event = threading.Event()
+        self._restart_times: deque[float] = deque()
+        self._diagnostics: deque[str] = deque(maxlen=200)
+        self._node_version: str | None = None
+
+    # -- introspection ----------------------------------------------------
+
+    @property
+    def state(self) -> SupervisorState:
+        with self._lock:
+            return self._state
+
+    @property
+    def pid(self) -> int | None:
+        with self._lock:
+            return self._child.proc.pid if self._child else None
+
+    @property
+    def port(self) -> int | None:
+        with self._lock:
+            return self._child.port if self._child else None
+
+    @property
+    def node_version(self) -> str | None:
+        return self._node_version
+
+    def diagnostics(self) -> list[str]:
+        """Recent sidecar stdout/stderr lines, token-redacted."""
+        with self._lock:
+            return list(self._diagnostics)
+
+    def __repr__(self) -> str:  # token deliberately excluded
+        return (
+            f"SidecarSupervisor(state={self.state.value!r}, "
+            f"pid={self.pid!r}, port={self.port!r})"
+        )
+
+    def _set_state(self, state: SupervisorState) -> None:
+        with self._lock:
+            if self._state is state:
+                return
+            self._state = state
+        logger.info("dual-engine sidecar state=%s pid=%s port=%s",
+                    state.value, self.pid, self.port)
+        if self._on_state_change is not None:
+            try:
+                self._on_state_change(state)
+            except Exception:  # a broken observer must not kill supervision
+                logger.exception("sidecar state observer failed")
+
+    # -- lifecycle ----------------------------------------------------------
+
+    def start(self) -> None:
+        with self._lock:
+            if self._state in (SupervisorState.RUNNING,
+                               SupervisorState.STARTING,
+                               SupervisorState.RESTARTING):
+                return
+            self._stop_event.clear()
+            self._restart_times.clear()
+        self._set_state(SupervisorState.STARTING)
+        try:
+            self._verify_node()
+            child = self._spawn_and_handshake()
+        except BaseException:
+            self._set_state(SupervisorState.FAILED)
+            raise
+        with self._lock:
+            self._child = child
+        self._set_state(SupervisorState.RUNNING)
+        self._monitor = threading.Thread(
+            target=self._monitor_loop,
+            name="dual-engine-sidecar-monitor",
+            daemon=True,
+        )
+        self._monitor.start()
+
+    def stop(self) -> None:
+        with self._lock:
+            if self._state is SupervisorState.STOPPED:
+                return
+            child = self._child
+        self._set_state(SupervisorState.STOPPING)
+        self._stop_event.set()
+        if child is not None:
+            self._shutdown_child(child)
+        monitor = self._monitor
+        if monitor is not None and monitor is not threading.current_thread():
+            monitor.join(timeout=self._config.shutdown_grace_s + 2)
+        with self._lock:
+            self._child = None
+            self._monitor = None
+        self._set_state(SupervisorState.STOPPED)
+
+    def __enter__(self) -> SidecarSupervisor:
+        self.start()
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.stop()
+
+    # -- calls ----------------------------------------------------------------
+
+    def call(
+        self,
+        method: str,
+        params: dict[str, Any] | None = None,
+        *,
+        timeout_s: float | None = None,
+        cancel_event: threading.Event | None = None,
+        space_id: str | None = None,
+    ) -> dict[str, Any]:
+        with self._lock:
+            child = self._child
+            state = self._state
+        if child is None or child.client is None or state is not (
+            SupervisorState.RUNNING
+        ):
+            raise SidecarError(
+                ErrorCode.SIDECAR_UNAVAILABLE,
+                f"sidecar is not running (state={state.value})",
+                retryable=True,
+            )
+        return child.client.call(
+            method,
+            params,
+            timeout_s=timeout_s or self._config.request_timeout_s,
+            cancel_event=cancel_event,
+            space_id=space_id,
+        )
+
+    def health(self) -> dict[str, Any]:
+        return self.call("health", {}, timeout_s=self._config.request_timeout_s)
+
+    def handshake(self) -> dict[str, Any]:
+        return self.call(
+            "handshake", {}, timeout_s=self._config.request_timeout_s
+        )
+
+    # -- internals --------------------------------------------------------------
+
+    def _verify_node(self) -> None:
+        try:
+            completed = subprocess.run(
+                [self._config.node_executable, "--version"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise SidecarError(
+                ErrorCode.SIDECAR_STARTUP_FAILED,
+                f"cannot execute Node runtime "
+                f"{self._config.node_executable!r}: {exc}",
+            ) from None
+        if completed.returncode != 0:
+            raise SidecarError(
+                ErrorCode.SIDECAR_STARTUP_FAILED,
+                "Node runtime --version failed",
+            )
+        version_text = completed.stdout.strip()
+        require_supported_node(version_text)
+        self._node_version = version_text
+
+    def _spawn_and_handshake(self) -> _Child:
+        entry = self._config.resolved_entry()
+        if not entry.is_file():
+            raise SidecarError(
+                ErrorCode.SIDECAR_STARTUP_FAILED,
+                f"sidecar entry not found: {entry}",
+            )
+        token = secrets.token_hex(32)
+        env = {k: os.environ[k] for k in _ENV_ALLOWLIST if k in os.environ}
+        kwargs: dict[str, Any] = {}
+        if sys.platform == "win32":
+            kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+        else:
+            kwargs["start_new_session"] = True
+        try:
+            proc = subprocess.Popen(
+                [self._config.node_executable, str(entry)],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                bufsize=1,
+                cwd=str(entry.parent.parent),
+                env=env,
+                **kwargs,
+            )
+        except OSError as exc:
+            raise SidecarError(
+                ErrorCode.SIDECAR_STARTUP_FAILED,
+                f"cannot spawn sidecar: {exc}",
+            ) from None
+        child = _Child(proc=proc, token=token)
+        ready_queue: queue.Queue[str] = queue.Queue(maxsize=100)
+        threading.Thread(
+            target=self._pump_stdout,
+            args=(child, ready_queue),
+            name="dual-engine-sidecar-stdout",
+            daemon=True,
+        ).start()
+        threading.Thread(
+            target=self._pump_stderr,
+            args=(child,),
+            name="dual-engine-sidecar-stderr",
+            daemon=True,
+        ).start()
+        try:
+            assert proc.stdin is not None
+            # Token travels only over this pipe: not argv, not env, not disk.
+            proc.stdin.write(
+                json.dumps({"token": token, "host": "127.0.0.1", "port": 0})
+                + "\n"
+            )
+            proc.stdin.flush()
+            ready = self._await_ready(child, ready_queue)
+            host = ready["host"]
+            port = ready["port"]
+            if not is_loopback_host(host) or ready["pid"] != proc.pid:
+                raise SidecarError(
+                    ErrorCode.SIDECAR_STARTUP_FAILED,
+                    "sidecar ready line failed loopback/pid verification",
+                )
+            if ready["protocol"] != PROTOCOL_VERSION or (
+                ready["sidecar_version"] != SIDECAR_VERSION
+            ):
+                raise SidecarError(
+                    ErrorCode.CONTRACT_VERSION_MISMATCH,
+                    "sidecar version handshake mismatch: "
+                    f"protocol={ready['protocol']!r} "
+                    f"sidecar_version={ready['sidecar_version']!r}",
+                )
+            require_supported_node(str(ready["node_version"]))
+            child.port = int(port)
+            child.client = SidecarClient(
+                host,
+                int(port),
+                token,
+                default_timeout_s=self._config.request_timeout_s,
+            )
+            handshake = child.client.handshake(
+                timeout_s=self._config.startup_timeout_s
+            )
+            if handshake["sidecar_version"] != SIDECAR_VERSION or (
+                handshake["pid"] != proc.pid
+            ) or not set(METHOD_SCHEMAS).issubset(handshake["methods"]):
+                raise SidecarError(
+                    ErrorCode.CONTRACT_VERSION_MISMATCH,
+                    "sidecar handshake content mismatch",
+                )
+            return child
+        except BaseException:
+            self._kill_child(child)
+            raise
+
+    def _await_ready(
+        self, child: _Child, ready_queue: queue.Queue[str]
+    ) -> dict[str, Any]:
+        deadline = time.monotonic() + self._config.startup_timeout_s
+        while True:
+            if child.proc.poll() is not None:
+                raise SidecarError(
+                    ErrorCode.SIDECAR_STARTUP_FAILED,
+                    f"sidecar exited during startup "
+                    f"(code={child.proc.returncode}); "
+                    f"diagnostics: {self.diagnostics()[-5:]}",
+                )
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise SidecarError(
+                    ErrorCode.SIDECAR_STARTUP_FAILED,
+                    "sidecar did not become ready before startup timeout",
+                )
+            try:
+                line = ready_queue.get(timeout=min(0.1, remaining))
+            except queue.Empty:
+                continue
+            try:
+                payload = json.loads(line)
+            except json.JSONDecodeError:
+                continue  # non-JSON stdout is diagnostic noise, keep waiting
+            if isinstance(payload, dict) and payload.get("event") == "ready":
+                for key in ("host", "port", "pid", "protocol",
+                            "sidecar_version", "node_version"):
+                    if key not in payload:
+                        raise SidecarError(
+                            ErrorCode.SIDECAR_STARTUP_FAILED,
+                            f"sidecar ready line missing {key!r}",
+                        )
+                return payload
+
+    def _record_diagnostic(self, child: _Child, line: str) -> None:
+        redacted = line.rstrip("\n")
+        if child.token:
+            redacted = redacted.replace(child.token, "[redacted]")
+        with self._lock:
+            self._diagnostics.append(redacted)
+
+    def _pump_stdout(
+        self, child: _Child, ready_queue: queue.Queue[str]
+    ) -> None:
+        assert child.proc.stdout is not None
+        for line in child.proc.stdout:
+            self._record_diagnostic(child, line)
+            with contextlib.suppress(queue.Full):
+                ready_queue.put_nowait(line)
+
+    def _pump_stderr(self, child: _Child) -> None:
+        assert child.proc.stderr is not None
+        for line in child.proc.stderr:
+            self._record_diagnostic(child, line)
+
+    def _shutdown_child(self, child: _Child) -> None:
+        proc = child.proc
+        if proc.poll() is None and child.client is not None:
+            # Fall through to pipe-close / signals on any RPC failure.
+            with contextlib.suppress(SidecarError):
+                child.client.call(
+                    "shutdown",
+                    {},
+                    timeout_s=min(2.0, self._config.shutdown_grace_s),
+                )
+        # Closing stdin is the parent-death fence: the sidecar shuts
+        # itself down gracefully when its stdin reaches EOF.
+        try:
+            if proc.stdin is not None and not proc.stdin.closed:
+                proc.stdin.close()
+        except OSError:
+            pass
+        try:
+            proc.wait(timeout=self._config.shutdown_grace_s)
+            return
+        except subprocess.TimeoutExpired:
+            pass
+        proc.terminate()
+        try:
+            proc.wait(timeout=2)
+            return
+        except subprocess.TimeoutExpired:
+            pass
+        proc.kill()
+        proc.wait(timeout=5)
+
+    def _kill_child(self, child: _Child) -> None:
+        proc = child.proc
+        try:
+            if proc.stdin is not None and not proc.stdin.closed:
+                proc.stdin.close()
+        except OSError:
+            pass
+        if proc.poll() is None:
+            proc.kill()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                logger.error("sidecar pid=%s did not die after kill", proc.pid)
+
+    def _monitor_loop(self) -> None:
+        while not self._stop_event.is_set():
+            with self._lock:
+                child = self._child
+            if child is None:
+                return
+            if child.proc.poll() is None:
+                self._stop_event.wait(0.05)
+                continue
+            if self._stop_event.is_set():
+                return
+            logger.warning(
+                "dual-engine sidecar exited unexpectedly pid=%s code=%s",
+                child.proc.pid,
+                child.proc.returncode,
+            )
+            if not self._restart(child):
+                return
+
+    def _restart(self, dead: _Child) -> bool:
+        """Restart after a crash; False when budget exhausted or stopping."""
+        self._set_state(SupervisorState.RESTARTING)
+        attempt = 0
+        while not self._stop_event.is_set():
+            now = time.monotonic()
+            with self._lock:
+                while self._restart_times and (
+                    now - self._restart_times[0]
+                    > self._config.restart_window_s
+                ):
+                    self._restart_times.popleft()
+                if len(self._restart_times) >= self._config.max_restarts:
+                    break
+                self._restart_times.append(now)
+            attempt += 1
+            delay = compute_backoff(
+                attempt,
+                self._config.backoff_base_s,
+                self._config.backoff_max_s,
+            )
+            delay += random.uniform(0, delay * 0.25)  # jitter, still bounded
+            if self._stop_event.wait(delay):
+                return False
+            try:
+                child = self._spawn_and_handshake()
+            except SidecarError as exc:
+                logger.warning(
+                    "dual-engine sidecar restart attempt %s failed: %s",
+                    attempt,
+                    exc.message,
+                )
+                continue
+            with self._lock:
+                if self._stop_event.is_set():
+                    self._kill_child(child)
+                    return False
+                self._child = child
+            self._set_state(SupervisorState.RUNNING)
+            return True
+        if not self._stop_event.is_set():
+            logger.error(
+                "dual-engine sidecar restart budget exhausted "
+                "(%s restarts per %ss)",
+                self._config.max_restarts,
+                self._config.restart_window_s,
+            )
+            self._set_state(SupervisorState.FAILED)
+        return False
