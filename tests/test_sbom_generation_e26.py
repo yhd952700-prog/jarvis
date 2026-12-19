@@ -47,8 +47,10 @@ def test_committed_sbom_is_real_cyclonedx():
     # 221 而实盘已 225）：requirements 钉 + native 组件（5 个 lxml
     # 静态链入 libiconv/libxml2/libxslt/libexslt/zlib + cpython/bzip2，
     # 见 scripts/generate_sbom.py NATIVE_COMPONENTS）+ 五家上游移植
-    # 模块组件（源登记 src/integrations/<家>/SBOM-<家>.json，2026-12-19
-    # 二批 C 并根后 20 件）。
+    # 模块组件（源登记 src/integrations/<家>/SBOM-<家>.json）+
+    # dual-engine 组件（源登记 compliance/DUAL-ENGINE-SBOM.json
+    # append 项）。canonical-write 三项同 generate() 全步序
+    # native -> ported -> dual-engine，任一登记漂移都红。
     gen = _load_script()
     expected = (len(gen.parse_requirements(gen.REQUIREMENTS))
                 + len(gen.NATIVE_COMPONENTS)
@@ -117,6 +119,7 @@ def test_canonical_write_is_lf_only_and_idempotent(tmp_path):
     candidate.write_bytes(SBOM.read_bytes())
     gen.append_native_components(candidate)
     gen.append_ported_components(candidate)
+    gen.append_dual_engine_components(candidate)
     assert b"\r" not in candidate.read_bytes()
     assert candidate.read_bytes() == SBOM.read_bytes()
 
@@ -138,6 +141,7 @@ def test_canonical_write_normalizes_crlf_and_ordering(tmp_path):
         .replace("\n", "\r\n").encode("utf-8"))
     gen.append_native_components(candidate)
     gen.append_ported_components(candidate)
+    gen.append_dual_engine_components(candidate)
     assert candidate.read_bytes() == SBOM.read_bytes()
 
 
@@ -187,6 +191,7 @@ def test_canonical_write_strips_root_component_licenses(tmp_path):
         .encode("utf-8"))
     gen.append_native_components(candidate)
     gen.append_ported_components(candidate)
+    gen.append_dual_engine_components(candidate)
     assert candidate.read_bytes() == SBOM.read_bytes()
     rewritten = json.loads(candidate.read_text(encoding="utf-8"))
     assert "licenses" not in rewritten["metadata"]["component"]

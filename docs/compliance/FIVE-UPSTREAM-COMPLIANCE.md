@@ -1589,7 +1589,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `d18770fa4425b7ebfed0bd4b41dc3119`, 5198 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `ea6e36997204a6397c63161694344294`, 5597 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -1690,9 +1690,16 @@ SOFTWARE.
   gained space_id/legacy_registered_at with migration/backup/
   reconcile/rollback and global_legacy claim window. No new
   dependencies; license/NOTICE unchanged.
+- Dual-engine fifth batch (2026-12-19): budget judgement moved to the
+  TypeScript sole authority sidecar/src/budget-policy.ts (upstream
+  packages/shared budget types/validators/constants +
+  server/src/services/budgets.ts pure judgement, same pin, MIT);
+  Python budget_policy.py judgement deleted (shapes/adapter only,
+  fail-closed no fallback). License/NOTICE unchanged; no new
+  dependencies.
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `8c5a7019501f9355d3f4cfb1c2d4ef90`, 4091 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `7a5ccb143a9bbe4139d6ab7da57deb84`, 4437 bytes, verbatim)
 
 ````json
 {
@@ -1703,13 +1710,14 @@ SOFTWARE.
       "jarvis_path": "src/integrations/paperclip/budget_policy.py",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
-      "modifications": "Behaviour re-implemented in Python (no verbatim copy, no upstream code executed); scopes company/agent/project adapted to Jarvis space/agent/department keyed by immutable IDs, every policy/evaluation/incident carries space_id (upstream companyId); core-fusion B single soft-budget evaluator: advanced_config.budget_status adapter + config_consumption true soft alert and approval todo, hard_stop_enabled always False in Jarvis wiring (Hughes: no hard budget cap, soft reminder only, never blocks/pauses); unpriced usage surfaced as soft warning; BudgetMetric.TOKENS Jarvis adaptation; former a2a read-only view deleted; no DB schema, routes, UI, adapters, or Cloud paths taken. Core-fusion batch2 B: single budget evaluator for all surfaces (employee/cost/a2a-cap adapters, duplicate判定 deleted); billed_micro_usd metric and evaluate_usd_budget/evaluation_view Jarvis adaptations; soft surface blocks_work=False, user-set limits caller-owned hard execution.",
+      "modifications": "Behaviour re-implemented in Python (no verbatim copy, no upstream code executed); scopes company/agent/project adapted to Jarvis space/agent/department keyed by immutable IDs, every policy/evaluation/incident carries space_id (upstream companyId); core-fusion B single soft-budget evaluator: advanced_config.budget_status adapter + config_consumption true soft alert and approval todo, hard_stop_enabled always False in Jarvis wiring (Hughes: no hard budget cap, soft reminder only, never blocks/pauses); unpriced usage surfaced as soft warning; BudgetMetric.TOKENS Jarvis adaptation; former a2a read-only view deleted; no DB schema, routes, UI, adapters, or Cloud paths taken. Core-fusion batch2 B: single budget evaluator for all surfaces (employee/cost/a2a-cap adapters, duplicate判定 deleted); billed_micro_usd metric and evaluate_usd_budget/evaluation_view Jarvis adaptations; soft surface blocks_work=False, user-set limits caller-owned hard execution. Dual-engine fifth batch (2026-12-19): budget judgement true-ported to TypeScript sole authority sidecar/src/budget-policy.ts (IPC budget.policy, Space envelope guard, fail-closed no fallback); Python budget_policy.py judgement deleted, shapes/adapter only over src/dual_engine/budget.py.",
       "notice_file": null,
-      "port_type": "behaviour port (re-implemented for Jarvis; no upstream code copied verbatim)",
+      "port_type": "TypeScript core port (sidecar/src/budget-policy.ts) + Python shape adapter; no verbatim copy",
       "upstream_paths": [
         "packages/shared/src/types/budget.ts",
         "packages/shared/src/validators/budget.ts",
-        "packages/shared/src/constants.ts"
+        "packages/shared/src/constants.ts",
+        "server/src/services/budgets.ts"
       ],
       "vendored_or_third_party": [],
       "wired_into": [
