@@ -1,1 +1,1 @@
-"""Routes package for metrics endpoints."""
+"""Routes package."""
