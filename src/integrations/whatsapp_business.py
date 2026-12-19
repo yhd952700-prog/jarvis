@@ -134,6 +134,14 @@ def handle_owner_task_message(
             title = text[len(prefix):].strip()
             if not title:
                 return deliver_inbound(message, replier=replier)
+            # 先投递后建草稿：webhook 重投被去重丢弃时绝不重复建
+            # 草稿（旧顺序草稿在去重前创建，重投必重复，2026-12-19
+            # 预检）。草稿创建失败时消息已进聊天，用户可重发。
+            outcome = deliver_inbound(
+                message, chat_sink=chat_sink, replier=None
+            )
+            if outcome.get("kind") == "duplicate_dropped":
+                return {**outcome, "draft_id": ""}
             draft_store = store
             if draft_store is None:
                 from .task_drafts import TaskDraftStore
@@ -146,9 +154,6 @@ def handle_owner_task_message(
                 external_ref=f"whatsapp:{getattr(message, 'message_id', '') or ''}",
                 from_label=str(getattr(message, "sender_label", "") or ""),
                 account_id=account_id,
-            )
-            outcome = deliver_inbound(
-                message, chat_sink=chat_sink, replier=None
             )
             if replier is not None:
                 try:

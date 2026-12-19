@@ -530,6 +530,10 @@ class InboundMessage:
     is_owner: bool = False
     #: 审批动作（点卡片/回关键词时才有）：("approve"|"reject", approval_id)。
     approval_action: Optional[tuple] = None
+    #: envelope 锁定的目标会话（去重 claim 时写入）；默认 sink 落到
+    #: 这个会话，不在投递中途重读 principal，防 principal 变化串话。
+    #: 空 = 未走 envelope（无外部 id / fail-open），按旧路取 principal。
+    session_id: str = ""
 
     def to_audit(self) -> Dict[str, Any]:
         return {
@@ -712,21 +716,22 @@ def fetch_telegram_updates(
     return result if isinstance(result, list) else []
 
 
-# ── OpenClaw 融合接线（F 线，flag 默认关、fail-open）──────────────────
+# ── OpenClaw 融合接线（默认开、fail-open；渠道本身仍默认关）──────────────────
 #
 # utf16_slice（JARVIS_OPENCLAW_UTF16_SLICE_ENABLED）：外发文本按渠道
 # 上限做 UTF-16 安全截断。Telegram Bot API sendMessage 上限 4096
 # （以 UTF-16 code unit 计，emoji 占 2），Twilio WhatsApp Body 上限
-# 1600。现状不截断，超限整条被渠道 API 拒收；flag 开时截到上限内并
-# 加省略号，代理对永不劈开。flag 关（默认）原文直发，行为不变；
+# 1600。不截断时超限整条被渠道 API 拒收；默认截到上限内并
+# 加省略号，代理对永不劈开。显式关 flag 时原文直发（回滚）；
 # 截断本身出错也回退原文，绝不因可选移植挡住外发。
 #
 # channel_envelope（JARVIS_OPENCLAW_CHANNEL_ENABLED）：入站去重。
 # 现状 deliver_inbound 不去重（只有收件箱落盘按 id 去重），webhook
 # 重投（Telegram/Twilio 都会重试）会把同一条消息重复进聊天、同一
-# 审批回调重复触发决定。flag 开时经 ChannelRouter 按
-# (channel, account, external_message_id) 幂等丢弃重复投递；
-# flag 关行为不变；去重出错 fail-open 按原路投递。
+# 审批回调重复触发决定。默认经 ChannelRouter 有界 LRU claim 按
+# (channel, sender, external_message_id) 幂等丢弃重复投递，落盘
+# 收件箱去重作重启第二线；显式关 flag 回旧行为；去重出错
+# fail-open 按原路投递（故障窗口可能重复，审批状态机兜底）。
 # 路由目标是真实存在的默认聊天会话（与 _default_chat_sink 同一
 # principal），不造员工、不造渠道；绑定只决定去重归属，授权仍只认
 # authorize_inbound 的白名单，非 Owner 依旧只作参考、点不了审批。
@@ -754,7 +759,6 @@ def _truncate_for_channel(text: str, limit: int) -> str:
 
 _openclaw_router: Any = None
 _openclaw_router_lock = threading.Lock()
-_OPENCLAW_SEEN_CAP = 10000
 
 
 def _channel_envelope_session_id() -> Optional[str]:
@@ -767,6 +771,20 @@ def _channel_envelope_session_id() -> Optional[str]:
     except Exception:  # noqa: BLE001 - 取不到就不去重，fail-open
         logger.warning("channel envelope session lookup failed", exc_info=True)
         return None
+
+
+def _channel_dedupe_enabled() -> bool:
+    """envelope 去重开关（默认开，显式 0/false/no/off 回滚）。
+
+    落盘去重丢弃也受它管：显式关时重复投递照旧行为进 sink，
+    落盘只作收件箱展示去重，不挡投递。
+    """
+    try:
+        from src.integrations.openclaw.channel_envelope import channel_enabled
+
+        return bool(channel_enabled())
+    except Exception:  # noqa: BLE001 - 移植不可用不挡投递
+        return False
 
 
 def _openclaw_dedupe_check(message: InboundMessage) -> Optional[tuple]:
@@ -802,13 +820,9 @@ def _openclaw_dedupe_check(message: InboundMessage) -> Optional[tuple]:
             envelope_text = message.text
         global _openclaw_router
         with _openclaw_router_lock:
-            if (
-                _openclaw_router is None
-                or len(getattr(_openclaw_router, "_seen", {}))
-                >= _OPENCLAW_SEEN_CAP
-            ):
-                # 内存去重表封顶：满了整表重置（去重窗口随之重置，
-                # 不无限涨内存；落盘收件箱的 id 去重不受影响）。
+            if _openclaw_router is None:
+                # 有界 LRU claim 表在 router 内（只淘汰已完成最旧项）；
+                # 旧整表重置会把近期 id 全忘、重投重复执行，已删。
                 _openclaw_router = ChannelRouter()
             router = _openclaw_router
             router.bind_route(
@@ -825,6 +839,8 @@ def _openclaw_dedupe_check(message: InboundMessage) -> Optional[tuple]:
                 external_sender_key=str(message.external_sender_id),
                 text=envelope_text,
             )
+        # 会话锁：投递落到 claim 时的会话，中途 principal 变化不串话。
+        message.session_id = normalized.session_id
         key = (message.channel, "default", composite_id)
         return ("duplicate", key) if normalized.duplicate else ("seen", key)
     except Exception:  # noqa: BLE001 - 可选移植出错按原路投递
@@ -833,14 +849,70 @@ def _openclaw_dedupe_check(message: InboundMessage) -> Optional[tuple]:
 
 
 def _openclaw_dedupe_rollback(marker: Optional[tuple]) -> None:
+    """投递失败撤销 claim（只撤未完成项），渠道重试还能投进来。"""
     if not marker or marker[0] != "seen":
         return
     try:
         with _openclaw_router_lock:
             if _openclaw_router is not None:
-                _openclaw_router._seen.pop(marker[1], None)
+                _openclaw_router.release_inbound(*marker[1])
     except Exception:  # noqa: BLE001 - 回滚失败只影响去重窗口
         logger.warning("channel envelope dedupe rollback failed", exc_info=True)
+
+
+def _openclaw_dedupe_complete(marker: Optional[tuple]) -> None:
+    """投递完成标记 claim；只有完成项可被 LRU 淘汰。"""
+    if not marker or marker[0] != "seen":
+        return
+    try:
+        with _openclaw_router_lock:
+            if _openclaw_router is not None:
+                _openclaw_router.complete_inbound(*marker[1])
+    except Exception:  # noqa: BLE001 - 标记失败只影响淘汰顺序
+        logger.warning("channel envelope dedupe complete failed", exc_info=True)
+
+
+def _utf16_units(text: str) -> int:
+    return len(str(text).encode("utf-16-le", "surrogatepass")) // 2
+
+
+def _approval_card_text(
+    limit: int,
+    *,
+    title: str,
+    action_text: str,
+    risk_note: str,
+    tail: str,
+) -> str:
+    """组装审批卡：先截可变字段，尾部审批号/指令完整保留。
+
+    整卡尾截会把 WhatsApp 文字审批的「允许 <id>」截掉、卡发出去
+    却点不了（2026-12-19 预检）。flag 关时 _truncate_for_channel
+    原样返回，组装结果与旧行为一致（回滚语义不变）。
+    """
+    try:
+        from src.integrations.openclaw.utf16_slice import utf16_slice_enabled
+
+        truncation_on = utf16_slice_enabled()
+    except Exception:  # noqa: BLE001 - 移植不可用按旧组装
+        truncation_on = False
+    if not truncation_on:
+        return f"需要你拍板：{title}\n{action_text}\n风险：{risk_note}\n{tail}"
+    fixed = f"需要你拍板：\n\n风险：\n{tail}"
+    budget = max(0, limit - _utf16_units(fixed))
+    fields = []
+    remaining = budget
+    for share, value in ((0.4, title), (0.4, action_text), (1.0, risk_note)):
+        allowance = remaining if share >= 1.0 else int(budget * share)
+        allowance = min(allowance, remaining)
+        fitted = _truncate_for_channel(str(value or ""), allowance) \
+            if allowance > 0 else ""
+        fields.append(fitted)
+        remaining = max(0, remaining - _utf16_units(fitted))
+    return (
+        f"需要你拍板：{fields[0]}\n{fields[1]}\n"
+        f"风险：{fields[2]}\n{tail}"
+    )
 
 
 # ── 外发（回消息 / 发审批卡）──────────────────────────────────────────
@@ -875,17 +947,18 @@ class TelegramBotSender:
     def send_approval_card(self, chat_id: str, approval: Dict[str, Any]) -> Dict[str, Any]:
         """审批卡片：标题 + 动作 + 允许/拒绝两个按钮（点按钮走 callback）。"""
         approval_id = str(approval.get("approval_id") or "")
-        text = (
-            f"需要你拍板：{approval.get('title') or approval_id}\n"
-            f"{approval.get('action_text') or ''}\n"
-            f"风险：{approval.get('risk_note') or '见审批中心'}\n"
-            f"审批号：{approval_id}"
+        text = _approval_card_text(
+            _TELEGRAM_TEXT_LIMIT,
+            title=str(approval.get("title") or approval_id),
+            action_text=str(approval.get("action_text") or ""),
+            risk_note=str(approval.get("risk_note") or "见审批中心"),
+            tail=f"审批号：{approval_id}",
         )
         result = self._post(
             "sendMessage",
             {
                 "chat_id": chat_id,
-                "text": _truncate_for_channel(text, _TELEGRAM_TEXT_LIMIT),
+                "text": text,
                 "reply_markup": {
                     "inline_keyboard": [
                         [
@@ -934,11 +1007,12 @@ class TwilioWhatsAppSender:
         """WhatsApp 审批卡：文字版（按钮模板要另外在 Twilio 配 Content SID，
         本轮不假装有按钮；回“允许 <审批号>”/“拒绝 <审批号>”同样生效）。"""
         approval_id = str(approval.get("approval_id") or "")
-        text = (
-            f"需要你拍板：{approval.get('title') or approval_id}\n"
-            f"{approval.get('action_text') or ''}\n"
-            f"风险：{approval.get('risk_note') or '见审批中心'}\n"
-            f"回“允许 {approval_id}”通过，回“拒绝 {approval_id}”拒绝。"
+        text = _approval_card_text(
+            _WHATSAPP_TEXT_LIMIT,
+            title=str(approval.get("title") or approval_id),
+            action_text=str(approval.get("action_text") or ""),
+            risk_note=str(approval.get("risk_note") or "见审批中心"),
+            tail=f"回“允许 {approval_id}”通过，回“拒绝 {approval_id}”拒绝。",
         )
         result = self.send_message(to, text)
         _audit(
@@ -972,7 +1046,8 @@ def _default_chat_sink(message: InboundMessage) -> str:
     from src.tasks.routines import _default_session_principal
 
     store = get_conversation_store()
-    principal = _default_session_principal()
+    # envelope 锁定的会话优先：claim 后 principal 变化不串话。
+    principal = message.session_id or _default_session_principal()
     turn = store.get_last_turn(principal) + 1
     if message.is_owner:
         store.append(
@@ -1038,19 +1113,32 @@ def authorize_inbound(
     }
 
 
-def _persist_inbound_message(message: InboundMessage) -> bool:
+def _inbound_store_id(message: InboundMessage) -> str:
+    """落盘去重键：channel:sender:message_id 复合键。
+
+    Telegram message_id 只在单个 chat 内唯一，旧键 channel:message_id
+    会误吞另一 chat 的同 id 消息（2026-12-19 预检）；与 envelope
+    去重键同口径。旧条目仍可读，只是键格式不同。
+    """
+    external_id = str(message.message_id or "").strip()
+    if not external_id:
+        return ""
+    return f"{message.channel}:{message.external_sender_id}:{external_id}"
+
+
+def _persist_inbound_message(message: InboundMessage) -> Optional[bool]:
     """把一条入站消息持久化进统一收件箱外部存储（B14）。
 
-    惰性导入 ``src.gateway.inbox_store``：本模块是 ai 层，网关层反向
-    依赖 ai，模块级导入会成环。任何失败都只记日志、不抛错——落盘
-    失败绝不能拖垮 webhook 投递本身。按外部消息 id 去重，重复投递
-    不产生第二份。
+    三态返回：True=已落盘（本次 claim 成立）；False=落盘已知重复
+    （重启后内存去重表为空时靠它挡重投）；None=存储不可用/出错
+    （fail-open 按原路投递，只剩内存去重）。惰性导入
+    ``src.gateway.inbox_store`` 防 ai/gateway 导入环。
     """
     try:
         from src.gateway import inbox_store
     except Exception:  # noqa: BLE001
         logger.warning("inbox store unavailable, inbound not persisted", exc_info=True)
-        return False
+        return None
     try:
         if message.approval_action is not None:
             decision, approval_id = message.approval_action
@@ -1059,10 +1147,9 @@ def _persist_inbound_message(message: InboundMessage) -> bool:
         else:
             title = message.sender_label or message.channel
             kind = "message"
-        external_id = str(message.message_id or "").strip()
         return inbox_store.persist_external_message(
             {
-                "id": f"{message.channel}:{external_id}" if external_id else "",
+                "id": _inbound_store_id(message),
                 "channel": message.channel,
                 "source": "inbound",
                 "kind": kind,
@@ -1076,6 +1163,20 @@ def _persist_inbound_message(message: InboundMessage) -> bool:
         )
     except Exception:  # noqa: BLE001
         logger.warning("persist inbound failed", exc_info=True)
+        return None
+
+
+def _remove_persisted_inbound(message: InboundMessage) -> bool:
+    """投递失败撤销落盘 claim，让渠道重试能真正投进来。"""
+    store_id = _inbound_store_id(message)
+    if not store_id:
+        return False
+    try:
+        from src.gateway import inbox_store
+
+        return bool(inbox_store.remove_external_message(store_id))
+    except Exception:  # noqa: BLE001 - 撤销失败只影响重试窗口
+        logger.warning("remove persisted inbound failed", exc_info=True)
         return False
 
 
@@ -1102,8 +1203,19 @@ def deliver_inbound(
     if dedupe_marker is not None and dedupe_marker[0] == "duplicate":
         _audit("channel.inbound_duplicate", details=message.to_audit())
         return {"handled": True, "kind": "duplicate_dropped"}
+    persisted = _persist_inbound_message(message)
+    if (
+        persisted is False
+        and str(message.message_id or "").strip()
+        and _channel_dedupe_enabled()
+    ):
+        # 落盘已知重复：进程重启/内存表淘汰后重投到这里挡下，
+        # 不重复进聊天、不重复决定审批。内存 claim 一并完成标记，
+        # 后续重投走内存 duplicate 分支。
+        _openclaw_dedupe_complete(dedupe_marker)
+        _audit("channel.inbound_duplicate", details=message.to_audit())
+        return {"handled": True, "kind": "duplicate_dropped"}
     _audit("channel.inbound", details=message.to_audit())
-    _persist_inbound_message(message)
     if message.approval_action is not None:
         decision, approval_id = message.approval_action
         if not message.is_owner:
@@ -1112,6 +1224,7 @@ def deliver_inbound(
                 details={**message.to_audit(), "reason": "not_owner"},
                 correlation_id=approval_id,
             )
+            _openclaw_dedupe_complete(dedupe_marker)
             return {
                 "handled": True,
                 "kind": "approval_refused",
@@ -1126,7 +1239,9 @@ def deliver_inbound(
                 correlation_id=approval_id,
             )
             _openclaw_dedupe_rollback(dedupe_marker)
+            _remove_persisted_inbound(message)
             return {"handled": True, "kind": "approval_failed", "error": str(exc)[:200]}
+        _openclaw_dedupe_complete(dedupe_marker)
         _audit(
             "channel.approval_decided",
             details={**message.to_audit(), "decision": decision},
@@ -1142,7 +1257,9 @@ def deliver_inbound(
         outcome = sink(message)
     except Exception:
         _openclaw_dedupe_rollback(dedupe_marker)
+        _remove_persisted_inbound(message)
         raise
+    _openclaw_dedupe_complete(dedupe_marker)
     if replier is not None and message.is_owner:
         try:
             replier("收到，已记进聊天。")

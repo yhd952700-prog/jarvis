@@ -96,4 +96,17 @@ SOFTWARE.
 - Soak (feature/f-soak): planner wiring walks balanced fragments to
   the first that parses as a JSON object (prose braces no longer win
   over the plan) and fails open to the regex path on any port error;
-  flag still default OFF.
+  flag still default OFF at that time.
+- Channel wiring (feature/openclaw-utf16-channel-wire): utf16_slice
+  wired into channels outbound truncation, channel_envelope into
+  inbound dedupe; flags default OFF at that time.
+- Core fusion (2026-12-19, Hughes directive): all three flags
+  default ON after per-module precheck negative tests; explicit
+  0/false/no/off rolls back each module. channel_envelope dedupe
+  completed as a bounded LRU claim table (claim/complete/release,
+  completed-only eviction) replacing the caller's whole-table
+  reset; durable inbox dedupe is the restart second line.
+  balanced_json candidate selection prefers plan-shaped objects.
+  utf16 approval-card assembly preserves the approval-id tail.
+  No new dependencies, no upstream code copied, channels
+  themselves stay closed until Hughes opens them.

@@ -74,9 +74,11 @@ def test_rakazo_flag_defaults_on_others_off(monkeypatch):
     with pytest.raises(RakazoOrganizationDomainsDisabled):
         normalize_allowed_domain("example.com")
     assert not admin_scope_enabled()
-    assert not utf16_slice_enabled()
+    assert utf16_slice_enabled()  # default ON 2026-12-19
     with pytest.raises(OpenMausBotAdminScopeDisabled):
         lacks_admin_scope({"status": 403, "message": "lacks the admin scope"})
+    monkeypatch.setenv(OC_ENV, "0")
+    assert not utf16_slice_enabled()
     with pytest.raises(OpenClawUtf16SliceDisabled):
         slice_utf16_safe("hello", 0)
 

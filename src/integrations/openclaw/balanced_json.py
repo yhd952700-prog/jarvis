@@ -18,13 +18,15 @@ Port type: code-level rewrite TypeScript -> Python. The stack scan,
 quoted-string/escape handling, skip_quoted_openers mode, opener
 restriction, and start/end index contract are carried over item by
 item; no TypeScript source text is copied verbatim. Modified for
-Jarvis: feature flag (default OFF), dataclass result, opener
+Jarvis: feature flag (default ON since 2026-12-19, explicit
+0/false/no/off rolls back), dataclass result, opener
 validation, Python naming/typing.
 
 Wired (feature/f-wire) into the planner LLM-output parser
-(src/ai/planner/parser.py PlanParser._extract_json), still flag-gated
-default OFF: flag off extraction is byte-identical, rollback = unset
-the env var. Not wired into any channel path.
+(src/ai/planner/parser.py PlanParser._extract_json), default ON
+since 2026-12-19 core fusion: explicit
+JARVIS_OPENCLAW_BALANCED_JSON_ENABLED=0 rolls back to the greedy
+regex path. Not wired into any channel path.
 """
 
 from __future__ import annotations
@@ -43,11 +45,13 @@ class OpenClawBalancedJsonDisabled(RuntimeError):
 
 
 def balanced_json_enabled() -> bool:
-    return (os.environ.get(ENABLED_ENV) or "").strip().lower() in {
-        "1",
-        "true",
-        "yes",
-        "on",
+    """Default ON (2026-12-19 core fusion); explicit 0/false/no/off
+    is the rollback to pre-wire behaviour."""
+    return (os.environ.get(ENABLED_ENV) or "").strip().lower() not in {
+        "0",
+        "false",
+        "no",
+        "off",
     }
 
 

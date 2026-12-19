@@ -143,6 +143,25 @@ def persist_external_message(record: Dict[str, Any]) -> bool:
     return True
 
 
+def remove_external_message(message_id: str) -> bool:
+    """删一条已持久化的外部消息；不存在返回 False。
+
+    渠道投递失败时撤销落盘去重 claim 用（2026-12-19 OpenClaw
+    融合）：失败的消息不能占着去重键，否则渠道重试会被落盘
+    去重误吞、消息丢失。只按 id 精确删一条，不动其他条目。
+    """
+    target = str(message_id or "").strip()
+    if not target:
+        return False
+    messages = load_external_messages()
+    kept = [item for item in messages
+            if str(item.get("id") or "") != target]
+    if len(kept) == len(messages):
+        return False
+    _save(kept)
+    return True
+
+
 def mark_external_read(message_id: str) -> bool:
     """把一条外部消息标已读；找不到返回 False。"""
     messages = load_external_messages()

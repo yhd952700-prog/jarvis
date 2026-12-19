@@ -59,13 +59,15 @@ def test_wired_flags_default_on_others_off(monkeypatch):
     monkeypatch.setenv(RAKAZO_ENV, "0")
     assert email_typo_enabled() is False
     assert adaptive_poll_enabled() is True
-    assert balanced_json_enabled() is False
+    assert balanced_json_enabled() is True  # default ON 2026-12-19
     with pytest.raises(RakazoEmailTypoDisabled):
         suggest_email_correction("sam@gmial.com")
     monkeypatch.setenv(OMB_ENV, "0")
     assert adaptive_poll_enabled() is False
     with pytest.raises(OpenMausBotAdaptivePollDisabled):
         create_adaptive_scheduler(lambda: 1, lambda: None)
+    monkeypatch.setenv(OC_ENV, "0")
+    assert balanced_json_enabled() is False
     with pytest.raises(OpenClawBalancedJsonDisabled):
         extract_balanced_json_prefix('{"a":1}')
 

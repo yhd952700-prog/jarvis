@@ -1778,7 +1778,7 @@
         },
         {
           "name": "liuhao:wiring-status",
-          "value": "wired: planner LLM-output parser (flag default off, fail-open to regex path)"
+          "value": "wired: planner LLM-output parser (default on, fail-open to regex path)"
         },
         {
           "name": "liuhao:license-file",
@@ -1837,7 +1837,7 @@
         },
         {
           "name": "liuhao:wiring-status",
-          "value": "wired: channels inbound dedupe (flag default off, fail-open)"
+          "value": "wired: channels inbound dedupe (default on, fail-open)"
         },
         {
           "name": "liuhao:license-file",
@@ -1896,7 +1896,7 @@
         },
         {
           "name": "liuhao:wiring-status",
-          "value": "wired: channels outbound truncation (flag default off, fail-open)"
+          "value": "wired: channels outbound truncation (default on, fail-open)"
         },
         {
           "name": "liuhao:license-file",

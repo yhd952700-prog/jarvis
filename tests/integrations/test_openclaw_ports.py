@@ -1,4 +1,4 @@
-"""OpenClaw channel-envelope design-port contract tests (flag off)."""
+"""OpenClaw channel-envelope design-port contract tests (default on)."""
 
 import pytest
 
@@ -42,8 +42,10 @@ def inbound(router, message_id="m-1", sender="user-99", text="你好"):
     )
 
 
-def test_flag_defaults_off(monkeypatch):
+def test_flag_defaults_on_explicit_off_rolls_back(monkeypatch):
     monkeypatch.delenv(ENV, raising=False)
+    assert channel_enabled() is True  # default ON 2026-12-19
+    monkeypatch.setenv(ENV, "0")
     assert channel_enabled() is False
     with pytest.raises(OpenClawChannelDisabled):
         ChannelRouter().bind_route(
