@@ -754,3 +754,40 @@ test_frontend_five_islands 22/22、作者脚本 23 段 node --check
 create 名字逐项量测 + 语音演示诚实态，目检三区/左栏一行/
 吉祥物家族 14/麦克风在 composer）。未动固定名/staging/
 releases/latest，未正式发布，enterprise/ee 未碰。待串行合并。
+## 第七批片B notify+search 宿主清仓（fe7/notify-search-20261219，基线 01941d81）
+
+notify-island（面板/铃/toast 结构化快照+意图 bridge）与
+modal-island mountGlobalSearch（query/cursor/上下回车）已是唯一
+渲染权威，本批清宿主残留、不建第二通知/搜索通道：静态壳搜索钮
+data-act+内联 SVG → modal-island mountGlobalSearchButton（bridge
+onOpen 单意图）；搜索 scrim click listener 与 document keydown
+重复 Esc 分支删，scrim/Esc 入 island（jc-gs-scrim onClick、box
+onKeyDown Esc，输入框 Esc 去重），Ctrl/Cmd+K 宿主单 listener
+保留；jcNPanel/jcGs 容器自建 DOM 删，入静态壳（同 notifyStack/
+铃 span 形制）；指点聊天 bar innerHTML+内联 cssText → DOM API
+结构化 + .point-bar 入唯一 style，并修 close() 以
+removeEventListener 注销 JarvisClean.onClick 注册无效、pick
+handler 关闭后仍 armed 的 stale listener（改 off() 注销）。
+voiceBar/mic innerHTML 属 create-voice 片、静态壳其余
+data-act/listener/!important 属 shell-css 片，未碰。全局 Esc 单
+权威与通知外点 JarvisClean.onClick 单通道保留。
+
+| 指标 | 基线 01941d81 | 本片 | 说明 |
+|---|---|---|---|
+| 作者源字节 | 848,101 | 847,955 | -146 |
+| innerHTML（作者源） | 28 | 27 | -1 指点 bar |
+| data-act（作者源） | 30 | 29 | -1 搜索钮 |
+| addEventListener（作者源） | 36 | 35 | -1 搜索 scrim |
+| !important（作者源） | 9 | 9 | 未增 |
+| islands dangerouslySetInnerHTML | 0 | 0 | modal/notify 同守 |
+| bundle 段 / 全文（字节） | 348,222 / 1,196,323 | 348,767 / 1,196,722 | +搜索钮/scrim，作者源删旧 |
+| 双入口 md5 | 6111dea9 | 324c82f9 | ui2-clean 与 ui2-workbench 相等 |
+
+验证：canonical npm run build:islands（51 modules，node_modules
+借主树同 lockfile）+ typecheck 干净、sync 双入口 md5 相等、契约
+直跑 test_frontend_five_islands 22/22、作者脚本 24 段 node
+--check 全过；Playwright 桌面1440/手机390 各 18 项断言全过零
+pageerror（通知面板/铃/toast、全局搜索上下回车/Esc/Ctrl+K/scrim、
+指点 bar 关闭后 pick 解除，shots-frontend-five7-20261219/
+verify_fe7_notify_search.py，原型模式诚实态）。未动固定名/
+staging/releases/latest，未正式发布，enterprise/ee 未碰。
