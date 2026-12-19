@@ -204,3 +204,18 @@ reuse Nous Research's registered client credentials.
   503, never a fabricated clean scan/valid document/approval;
   draft-chain fail-open validation deleted.
 - LICENSE.txt unchanged verbatim copy.
+
+## Core fusion batch3 shard D (2026-12-19): session lifecycle
+
+- session_lifecycle.py (new): behaviour adapted from upstream
+  `agent/runtime_session_lifecycle.py`, `agent/runtime_session_store.py`
+  and `agent/session_persistence.py` at the same pinned commit (MIT).
+  The upstream worker-RPC facade and AIAgent flush mixin were not
+  transplanted (single-process Jarvis; no second session truth); the
+  lifecycle model is implemented on `chat_sessions` in
+  `src/ai/conversation_store.py`, wired in `src/gateway/chat.py` with
+  Space write-once binding and ended-session send refusal.
+- Flag JARVIS_HERMES_SESSION_LIFECYCLE_ENABLED defaults ON; explicit
+  0/false/no/off rolls back the gateway lifecycle wiring only.
+- License/NOTICE unchanged (MIT, Copyright (c) 2025 Nous Research);
+  no new dependencies, no upstream code copied verbatim or executed.
