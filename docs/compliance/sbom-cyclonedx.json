@@ -2073,11 +2073,11 @@
         },
         {
           "name": "liuhao:feature-flag",
-          "value": "JARVIS_OPENMAUSBOT_ADMIN_SCOPE_ENABLED (default off)"
+          "value": "JARVIS_OPENMAUSBOT_ADMIN_SCOPE_ENABLED (default on; explicit off/garbage disables)"
         },
         {
           "name": "liuhao:wiring-status",
-          "value": "wired: tray approvals polling latch (flag default off)"
+          "value": "wired: tray approvals polling latch keyed by gateway+token (flag default on)"
         },
         {
           "name": "liuhao:license-file",
@@ -2132,7 +2132,7 @@
         },
         {
           "name": "liuhao:upstream-paths",
-          "value": "DESIGN.md creation flow (New bot + /setup interview), as registered in F-line preparation docs"
+          "value": "src/lib/bot-creation-draft.ts"
         },
         {
           "name": "liuhao:feature-flag",
@@ -2140,7 +2140,7 @@
         },
         {
           "name": "liuhao:wiring-status",
-          "value": "wired: workbench Bot creation draft/confirm/discard endpoints (flag default on)"
+          "value": "wired: workbench Bot creation draft/patch/confirm/discard endpoints (flag default on)"
         },
         {
           "name": "liuhao:license-file",
@@ -3370,11 +3370,11 @@
         },
         {
           "name": "liuhao:feature-flag",
-          "value": "JARVIS_RAKAZO_LAYOUT_ENABLED (default off)"
+          "value": "JARVIS_RAKAZO_LAYOUT_ENABLED (default on; explicit off/garbage disables)"
         },
         {
           "name": "liuhao:wiring-status",
-          "value": "wired: GET /v1/workbench/layout-config read-only layout config/resolution in src/gateway/workbench.py (flag JARVIS_RAKAZO_LAYOUT_ENABLED default off; flag off returns enabled=false with null config/layout, current layout untouched; ui2-workbench frontend untouched)"
+          "value": "wired: GET /v1/workbench/layout-config read-only (flag default on; frontend not yet consuming)"
         },
         {
           "name": "liuhao:license-file",

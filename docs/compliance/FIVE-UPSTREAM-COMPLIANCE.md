@@ -518,7 +518,7 @@ SOFTWARE.
 ## OpenMausBot (milind-soni/OpenMausBot)
 移植包：`src/integrations/openmausbot/`
 
-#### `src/integrations/openmausbot/THIRD_PARTY_NOTICES.md` (md5 `7b74b81a52e89ffd36fa3da6c3b2443b`, 5181 bytes, verbatim)
+#### `src/integrations/openmausbot/THIRD_PARTY_NOTICES.md` (md5 `7d4c80fb3780baff8166c2c798967c15`, 6032 bytes, verbatim)
 
 ````markdown
 # Third-party notices — OpenMausBot ports (F line)
@@ -617,9 +617,24 @@ in this package.
 - LICENSE.txt / NOTICE.txt: verbatim copies of the upstream root
   LICENSE / NOTICE (true copies, license text only; md5 re-verified
   against upstream this batch).
+
+## Core fusion (2026-12-19, supersedes creation_draft/admin_scope above)
+- creation_draft.py: now a code-level rewrite of upstream
+  src/lib/bot-creation-draft.ts @ a6a2b8b (BotCreationDraft:
+  template profile/memory/skills/routines, consent split from
+  profile in patch(), export(), dispose(), created-bot operations
+  refused), replacing and deleting the earlier Jarvis design-port
+  flat draft. Jarvis boundary adaptations are listed in the module
+  docstring. Wired into draft/patch/confirm/discard endpoints,
+  flag default ON.
+- admin_scope.py: flag default ON (explicit off/garbage disables);
+  refusal latch gains a 60s TTL and bounded store (upstream latches
+  forever) so an admin grant becomes visible in the tray; route key
+  includes gateway base URL + token fingerprint.
+- No new dependencies; enterprise/ still never read or copied.
 ````
 
-#### `src/integrations/openmausbot/SBOM-openmausbot.json` (md5 `cd9853540defcde5348de0ee33f41b8a`, 4145 bytes, verbatim)
+#### `src/integrations/openmausbot/SBOM-openmausbot.json` (md5 `4f697df67880e541a6350904640269cb`, 4286 bytes, verbatim)
 
 ````json
 {
@@ -630,17 +645,17 @@ in this package.
       "jarvis_path": "src/integrations/openmausbot/creation_draft.py",
       "license": "Apache-2.0",
       "license_file": "src/integrations/openmausbot/LICENSE.txt (verbatim upstream LICENSE)",
-      "modifications": "Design/contract port only: one-sentence draft plus Jarvis confirmation gate. Wired feature/openmaus-wire into src/gateway/workbench.py draft/confirm/discard endpoints; confirmation calls the real Bot creation path (_create_bot -> WorkbenchStore.create_bot) via injected callback; flag defaults ON.",
+      "modifications": "Core fusion 2026-12-19: upstream BotCreationDraft template/consent/patch/export/dispose replaces the Jarvis design-port flat draft (deleted). Jarvis boundary: profile whitelist, secrets rejected recursively, autoApprove and memory/skills/routines staging refused (confirm cannot apply), confirmation gate + atomic claim retained. Wired draft/patch/confirm/discard endpoints; flag default ON.",
       "notice_file": "src/integrations/openmausbot/NOTICE.txt (verbatim upstream NOTICE)",
-      "port_type": "design/contract port (re-implemented for Jarvis; no upstream code copied)",
+      "port_type": "rewrite (BotCreationDraft staging core TS->Python; no TS text copied verbatim)",
       "upstream_paths": [
-        "DESIGN.md creation flow (New bot + /setup interview), as registered in F-line preparation docs"
+        "src/lib/bot-creation-draft.ts"
       ],
       "vendored_or_third_party": [],
       "wired_into": [
         "src/gateway/workbench.py"
       ],
-      "wiring_status": "wired: workbench Bot creation draft/confirm/discard endpoints (flag default on)"
+      "wiring_status": "wired: workbench Bot creation draft/patch/confirm/discard endpoints (flag default on)"
     },
     {
       "dependencies_introduced": [],
@@ -662,11 +677,11 @@ in this package.
     },
     {
       "dependencies_introduced": [],
-      "feature_flag": "JARVIS_OPENMAUSBOT_ADMIN_SCOPE_ENABLED (default off)",
+      "feature_flag": "JARVIS_OPENMAUSBOT_ADMIN_SCOPE_ENABLED (default on; explicit off/garbage disables)",
       "jarvis_path": "src/integrations/openmausbot/admin_scope.py",
       "license": "Apache-2.0",
       "license_file": "src/integrations/openmausbot/LICENSE.txt (verbatim upstream LICENSE)",
-      "modifications": "Code-level rewrite TypeScript->Python; flag gate and test reset helper added; enterprise/ never checked out/read/copied; not wired into Runtime.",
+      "modifications": "Code-level rewrite TS->Python; flag gate, test reset, 60s refusal TTL + bounded latch (upstream latches forever; TTL prevents hiding approvals after admin grant); enterprise/ never read/copied.",
       "notice_file": "src/integrations/openmausbot/NOTICE.txt (verbatim upstream NOTICE)",
       "port_type": "rewrite (semantics item-by-item; no TS text copied verbatim)",
       "upstream_paths": [
@@ -676,7 +691,7 @@ in this package.
       "wired_into": [
         "src/desktop/tray_state.py"
       ],
-      "wiring_status": "wired: tray approvals polling latch (flag default off)"
+      "wiring_status": "wired: tray approvals polling latch keyed by gateway+token (flag default on)"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",
@@ -1246,7 +1261,7 @@ SOFTWARE.
 ## Rakazo
 移植包：`src/integrations/rakazo/`
 
-#### `src/integrations/rakazo/THIRD_PARTY_NOTICES.md` (md5 `3e3c14ff8135ff6bcd3b18ff9364d7ee`, 5619 bytes, verbatim)
+#### `src/integrations/rakazo/THIRD_PARTY_NOTICES.md` (md5 `a2ed13799460e0251c3410c3edbb9833`, 5975 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Rakazo design ports (F line)
@@ -1356,16 +1371,23 @@ section 4(d) so it travels with any future redistribution.
   frontend is not modified by this wiring.
 - No new upstream code, dependencies, or vendored components;
   LICENSE.txt / NOTICE.txt unchanged verbatim copies.
+
+## Core fusion (2026-12-19)
+- layout_ratios.py: flag JARVIS_RAKAZO_LAYOUT_ENABLED default ON
+  (explicit off/garbage disables) after safety review: read-only
+  pure arithmetic behind account auth, bounded inputs, no state.
+  Frontend does not consume it yet (F-line governance in flight),
+  so default ON makes the backend contract live, not a UI change.
 ````
 
-#### `src/integrations/rakazo/SBOM-rakazo.json` (md5 `afbe7b5b636b7e00c4b3ac4346d0153d`, 4379 bytes, verbatim)
+#### `src/integrations/rakazo/SBOM-rakazo.json` (md5 `f055aeaca39846124338c1dd66febd0c`, 4238 bytes, verbatim)
 
 ````json
 {
   "modules": [
     {
       "dependencies_introduced": [],
-      "feature_flag": "JARVIS_RAKAZO_LAYOUT_ENABLED (default off)",
+      "feature_flag": "JARVIS_RAKAZO_LAYOUT_ENABLED (default on; explicit off/garbage disables)",
       "jarvis_path": "src/integrations/rakazo/layout_ratios.py",
       "license": "Apache-2.0",
       "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
@@ -1381,7 +1403,7 @@ section 4(d) so it travels with any future redistribution.
       "wired_into": [
         "src/gateway/workbench.py"
       ],
-      "wiring_status": "wired: GET /v1/workbench/layout-config read-only layout config/resolution in src/gateway/workbench.py (flag JARVIS_RAKAZO_LAYOUT_ENABLED default off; flag off returns enabled=false with null config/layout, current layout untouched; ui2-workbench frontend untouched)"
+      "wiring_status": "wired: GET /v1/workbench/layout-config read-only (flag default on; frontend not yet consuming)"
     },
     {
       "dependencies_introduced": [],

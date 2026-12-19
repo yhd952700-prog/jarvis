@@ -200,7 +200,7 @@ def test_email_policy_import_failure_degrades_unchecked(monkeypatch):
 
 
 def test_reset_refused_routes_requires_flag(monkeypatch):
-    monkeypatch.delenv(ADMIN_ENV, raising=False)
+    monkeypatch.setenv(ADMIN_ENV, "0")  # default ON since 2026-12-19
     with pytest.raises(OpenMausBotAdminScopeDisabled):
         reset_refused_routes()
 

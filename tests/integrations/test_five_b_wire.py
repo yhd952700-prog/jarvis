@@ -113,7 +113,7 @@ def _reset_latch(monkeypatch):
 
 
 def test_admin_flag_off_asks_every_poll(monkeypatch):
-    monkeypatch.delenv(ADMIN_ENV, raising=False)
+    monkeypatch.setenv(ADMIN_ENV, "0")  # default ON since 2026-12-19
     calls: list[str] = []
     monkeypatch.setattr(tray_state, "_request_json", _fake_api(calls, 403))
     for _ in range(3):

@@ -7,7 +7,8 @@ localStorage 只留作离线缓存，首次把已有的本地数据迁移一次�
 
 端点一览：
 - Bot：``GET/POST /bots``、``GET/PATCH/DELETE /bots/{id}``、
-  ``POST /bots/creation-drafts`` + ``POST .../{id}/confirm`` +
+  ``POST /bots/creation-drafts`` + ``PATCH .../{id}`` +
+  ``POST .../{id}/confirm`` +
   ``DELETE .../{id}``（一句话创建草稿/确认/丢弃，F 线接线）、
   ``POST /bots/{id}/archive|restore``（W3 软归档：须 confirm + 数据保留
   语义，列表默认隐藏归档、``?include_archived=true`` 带回可恢复）、
@@ -20,7 +21,7 @@ localStorage 只留作离线缓存，首次把已有的本地数据迁移一次�
   ``DELETE /group-chats/{id}``（解散）
 - ``POST /migrate``：浏览器本地快照一次性并入后端（幂等，updated_at 新的赢）
 - ``GET /layout-config``：三区布局只读配置/解析（F 线 Rakazo
-  layout_ratios 真接线；flag ``JARVIS_RAKAZO_LAYOUT_ENABLED`` 默认关，
+  layout_ratios 真接线；flag ``JARVIS_RAKAZO_LAYOUT_ENABLED`` 默认开，
   关时只回 ``enabled=false`` 且 config/layout 为 null，现行布局不变）
 """
 
@@ -36,7 +37,7 @@ from typing import Any, Dict, List, Optional, Sequence
 
 from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from ..common.input_guard import normalize_required_text, reject_unsafe_text
 from ..workbench.store import (
@@ -179,6 +180,31 @@ class BotCreationDraftRequest(BaseModel):
     advanced: Optional[Dict[str, Any]] = None
     company_id: Optional[str] = Field(default=None, max_length=128)
     space_id: Optional[str] = Field(default=None, max_length=128)
+
+
+class BotCreationDraftPatchRequest(BaseModel):
+    """改未确认草稿（OpenMausBot BotCreationDraft.patch 接线）。
+
+    extra=forbid：owner/company_id/space_id 等不在模型里的键一律
+    422，草稿归属与 Space 在创建时定死、patch 改不了。consent 两键
+    与 profile 分离暂存；memory 按上游 path->text 暂存、确认时
+    写入 Bot 记忆（失败回滚删 Bot）；autoApprove/routines/skills 暂存
+    明确拒绝（确认路径无法真实应用，绝不静默丢失）。
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    sentence: Optional[str] = Field(default=None, max_length=500)
+    duty: Optional[str] = Field(default=None, max_length=500)
+    name: Optional[str] = Field(default=None, max_length=64)
+    avatar_id: Optional[str] = Field(default=None, max_length=32)
+    advanced: Optional[Dict[str, Any]] = None
+    acknowledgeLocalAuto: Optional[bool] = None
+    acknowledgePeerScope: Optional[bool] = None
+    autoApprove: Optional[bool] = None
+    routines: Optional[List[Any]] = None
+    skills: Optional[List[Any]] = None
+    memory: Optional[Dict[str, Any]] = None
 
 
 class BotPatchRequest(BaseModel):
@@ -626,7 +652,7 @@ def workbench_layout_config(
     """三区布局只读配置（Rakazo layout_ratios 后端真接线）。
 
     纯呈现算术的只读下发：不读不写任何员工/Session 状态。flag
-    ``JARVIS_RAKAZO_LAYOUT_ENABLED`` 默认关——关时只回
+    ``JARVIS_RAKAZO_LAYOUT_ENABLED`` 默认开（显式关/垃圾值关）——关时只回
     ``enabled=false``、config/layout 均为 null，调用方维持现行布局
     不变；开时回契约常量，给了 viewport_width 再附 resolve_layout
     的解析结果（面板先 overlay、左栏后折叠、聊天不低于 320 地板）。
@@ -1103,8 +1129,23 @@ def _confirm_draft_once(context: AccountContext, draft_id: str):
                 space_id=entry.get("space_id") or None,
             ),
         )
+        # 上游 createConfiguredBot: memory 是独立 store，确认时逐条
+        # 写入；任一失败回滚删 Bot（不留半成品），草稿回未确认可重试。
+        bot = result["bot"]
+        try:
+            for path, text in sorted((payload.get("memory") or {}).items()):
+                record_entry_for_owner(
+                    context.principal, str(text), source=BOT_SOURCE,
+                    tags=[bot_tag(str(bot["id"])), "draft-memory", str(path)],
+                    space_id=str(bot.get("space_id") or ""))
+        except Exception as exc:
+            get_workbench_store().delete_bot(_principals(context), bot["id"])
+            raise HTTPException(
+                status_code=500,
+                detail={"code": "draft_memory_apply_failed",
+                        "message": "草稿记忆写入失败，已回滚创建，可重试确认。"}) from exc
         created.update(result)
-        return {"employee_id": str(result["bot"]["id"])}
+        return {"employee_id": str(bot["id"])}
 
     try:
         confirm_creation_draft(entry["draft"], _employee_create)
@@ -1143,6 +1184,66 @@ def discard_bot_creation_draft(
     with _creation_drafts_lock:
         _creation_drafts.pop(draft_id, None)
     return {"discarded": draft_id, "ok": True}
+
+
+@router.patch("/bots/creation-drafts/{draft_id}")
+def patch_bot_creation_draft(
+    draft_id: str,
+    body: BotCreationDraftPatchRequest,
+    context: AccountContext = Depends(require_write_account_principal),
+) -> Dict[str, Any]:
+    """改未确认草稿的 profile/consent；仍不创建 Bot、不分配 id。
+
+    owner 隔离（他人 404）；确认中/已确认/已丢弃 409；非法字段、
+    密钥类键、autoApprove、routines/skills 暂存一律 422
+    且草稿不变（校验先于任何 mutation）。
+    """
+    from ..integrations.openmausbot.creation_draft import (
+        DraftStateError,
+        OpenMausBotCreationDraftDisabled,
+        patch_creation_draft,
+    )
+
+    entry = _owned_creation_draft(context, draft_id)
+    patch: Dict[str, Any] = {}
+    sentence = (body.duty or "").strip()
+    plain = (body.sentence or "").strip()
+    if sentence and plain and sentence != plain:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "draft_sentence_conflict",
+                    "message": "sentence 与 duty 不一致，请只填一处。"})
+    if sentence or plain:
+        patch["duty"] = sentence or plain
+    if body.name is not None:
+        patch["name"] = body.name
+    if body.avatar_id is not None:
+        avatar_raw = body.avatar_id.strip()
+        if avatar_raw.startswith("jarvis-family-"):
+            avatar_raw = avatar_raw[len("jarvis-family-"):]
+        patch["avatar_id"] = avatar_raw or None
+    if body.advanced:
+        patch.update(body.advanced)
+    for key in ("acknowledgeLocalAuto", "acknowledgePeerScope",
+                "autoApprove", "routines", "skills", "memory"):
+        value = getattr(body, key)
+        if value is not None:
+            patch[key] = value
+    try:
+        patch_creation_draft(entry["draft"], patch)
+    except OpenMausBotCreationDraftDisabled as exc:
+        raise _creation_draft_disabled() from exc
+    except DraftStateError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "creation_draft_state", "message": str(exc)},
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "invalid_creation_draft", "message": str(exc)},
+        ) from exc
+    return {"draft": _creation_draft_view(entry)}
 
 
 @router.get("/bots/{bot_id}")
