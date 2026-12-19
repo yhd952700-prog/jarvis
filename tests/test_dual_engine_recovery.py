@@ -225,3 +225,95 @@ def test_ready_payload_carries_sidecar_check():
     assert check["status"] == "degraded"
     assert check["blocks_readiness"] is False
     assert "dual_engine_sidecar" in payload.get("advisories", [])
+
+
+def test_failed_first_start_is_failed_not_not_started(monkeypatch):
+    """Regression (7B): a failed FIRST start used to be masked as
+    not_started/needs_manual_restart=False by a second started-flag
+    beside the supervisor, so health lied and settings never showed
+    the restart button while every caller fail-closed forever."""
+    import src.dual_engine.computer as computer_mod
+
+    dead = SidecarSupervisor(SidecarConfig(
+        node_executable="/nonexistent/node",
+        startup_timeout_s=5.0, shutdown_grace_s=2.0))
+    monkeypatch.setattr(computer_mod, "_default_supervisor", dead)
+    with pytest.raises(SidecarUnavailableError):
+        ensure_default_supervisor()
+    status = default_sidecar_status()
+    assert status["state"] == "failed"
+    assert status["needs_manual_restart"] is True
+    assert status["last_error"]
+    check = sidecar_health_check()
+    assert check["status"] == "degraded"
+    assert check["needs_manual_restart"] is True
+    assert "重启双引擎" in check["user_message"]
+    # Emergency stop does not latch a never-started sidecar, and
+    # reports the honest failed state (not not_started).
+    assert emergency_stop_default_sidecar() == {
+        "latched": False, "state": "failed"}
+    # Manual restart is attempted for real and fails honestly.
+    with pytest.raises(SidecarUnavailableError):
+        restart_default_sidecar()
+    assert default_sidecar_status()["state"] == "failed"
+    assert default_sidecar_status()["needs_manual_restart"] is True
+
+
+def test_concurrent_first_start_and_restart_single_child():
+    """Parallel first-use callers / double manual restart must share
+    one child: lifecycle serialization, no orphan spawn."""
+    import threading
+
+    sup = SidecarSupervisor(FAST)
+    errors: list[BaseException] = []
+
+    def ensure():
+        try:
+            sup.ensure_running(allow_start=True, wait_s=20.0)
+        except BaseException as exc:  # noqa: BLE001 - collected below
+            errors.append(exc)
+
+    threads = [threading.Thread(target=ensure) for _ in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=30)
+    try:
+        assert not errors
+        assert sup.state is SupervisorState.RUNNING
+        first_pid = sup.pid
+        assert first_pid and sup.health()["status"] == "ok"
+
+        def restart():
+            try:
+                assert sup.restart()["status"] == "ok"
+            except BaseException as exc:  # noqa: BLE001
+                errors.append(exc)
+
+        threads = [threading.Thread(target=restart) for _ in range(4)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=60)
+        assert not errors
+        assert sup.state is SupervisorState.RUNNING
+        assert sup.pid and sup.health()["status"] == "ok"
+        assert sup.status()["needs_manual_restart"] is False
+    finally:
+        sup.stop()
+
+
+def test_facade_close_no_silent_respawn_restart_recovers():
+    facade = ComputerSidecarClient(supervisor=SidecarSupervisor(FAST))
+    try:
+        assert facade.health()["ok"] is True
+        facade.close()
+        # Stopped-after-start: callers fail closed, never silently
+        # respawn (and never silently reset the restart budget).
+        with pytest.raises(SidecarUnavailable):
+            facade.health()
+        assert facade.supervisor.state is SupervisorState.STOPPED
+        assert facade.supervisor.status()["needs_manual_restart"] is True
+        assert facade.restart()["ok"] is True
+    finally:
+        facade.close()
