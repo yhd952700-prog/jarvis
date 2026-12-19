@@ -118,12 +118,18 @@ def _provider_with_account(svc):
     return provider, svc.list_accounts(provider["provider_id"])
 
 
-def test_account_public_has_no_handle_when_flag_off(tmp_path):
+def test_account_public_handle_default_on_and_rollback_off(tmp_path, monkeypatch):
     svc = _model_hub(tmp_path)
     try:
         _provider, accounts = _provider_with_account(svc)
         assert len(accounts) == 1
-        assert "account_handle" not in accounts[0]
+        # Core-fusion B: default on, handle exposed without env.
+        assert accounts[0]["account_handle"] == accounts[0]["account_id"]
+        # No credential material in the public view.
+        assert "credential_ref" not in accounts[0]
+        monkeypatch.setenv("JARVIS_PAPERCLIP_ACCOUNT_HANDLE_ENABLED", "0")
+        rolled = svc.list_accounts(_provider["provider_id"])
+        assert "account_handle" not in rolled[0]
     finally:
         svc.close()
 

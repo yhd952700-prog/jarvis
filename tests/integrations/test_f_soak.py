@@ -193,7 +193,9 @@ def test_account_handle_toggle_rollback_same_db(tmp_path, monkeypatch):
     try:
         provider = _provider(svc)
         pid = provider["provider_id"]
-        assert "account_handle" not in svc.list_accounts(pid)[0]
+        # Core-fusion B: default on without env.
+        assert svc.list_accounts(pid)[0]["account_handle"] == \
+            svc.list_accounts(pid)[0]["account_id"]
         monkeypatch.setenv("JARVIS_PAPERCLIP_ACCOUNT_HANDLE_ENABLED", "1")
         on = svc.list_accounts(pid)[0]
         assert on["account_handle"] == on["account_id"]
@@ -201,7 +203,7 @@ def test_account_handle_toggle_rollback_same_db(tmp_path, monkeypatch):
         assert svc.get_provider(pid)["accounts"][0]["account_handle"] == (
             on["account_id"]
         )
-        monkeypatch.delenv("JARVIS_PAPERCLIP_ACCOUNT_HANDLE_ENABLED")
+        monkeypatch.setenv("JARVIS_PAPERCLIP_ACCOUNT_HANDLE_ENABLED", "0")
         off = svc.list_accounts(pid)[0]
         assert "account_handle" not in off
         assert off["account_id"] == on["account_id"]  # data unchanged

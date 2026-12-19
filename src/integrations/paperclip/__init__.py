@@ -1,13 +1,14 @@
-"""Paperclip ports for Jarvis (F line, feature/open-source-integration).
+"""Paperclip ports for Jarvis (core-fusion B, 2026-12-19).
 
-Modules: budget policy evaluation and (batch 2) canonical
-account-handle validation, adapted from
-paperclipai/paperclip (commit 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77,
-MIT). Both flags default OFF: budget_policy (read-only metering,
-hard_stop reported, never enforced) remains unwired; account_handle
-is wired into Model Hub account handling (src/model_hub/service.py,
-advisory + insert guard, fail-open). See THIRD_PARTY_NOTICES.md
-and SBOM-paperclip.json in this package.
+Modules: budget policy evaluation and canonical account-handle
+validation, adapted from paperclipai/paperclip
+(commit 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77, MIT).
+Both default ON (explicit env 0/false/off/no rolls back):
+budget_policy is the single soft-budget evaluator (advanced_config
+adapter + config_consumption true alert/approval; Hughes boundary:
+soft reminder only, never hard-stop/block) and account_handle is
+wired into Model Hub account handling (advisory + insert guard,
+fail-open). See THIRD_PARTY_NOTICES.md and SBOM-paperclip.json.
 """
 
 from .account_handle import (

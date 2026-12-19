@@ -2395,11 +2395,11 @@
         },
         {
           "name": "liuhao:feature-flag",
-          "value": "JARVIS_PAPERCLIP_ACCOUNT_HANDLE_ENABLED (default off)"
+          "value": "JARVIS_PAPERCLIP_ACCOUNT_HANDLE_ENABLED (default on; explicit 0/false/off/no rolls back)"
         },
         {
           "name": "liuhao:wiring-status",
-          "value": "wired: Model Hub account handling, advisory handle + insert guard (flag default off, fail-open)"
+          "value": "wired default on: Model Hub account handling, advisory handle + insert guard (fail-open)"
         },
         {
           "name": "liuhao:license-file",
@@ -2454,11 +2454,11 @@
         },
         {
           "name": "liuhao:feature-flag",
-          "value": "JARVIS_PAPERCLIP_BUDGET_ENABLED (default off)"
+          "value": "JARVIS_PAPERCLIP_BUDGET_ENABLED (default on; explicit 0/false/off/no disables approval creation only)"
         },
         {
           "name": "liuhao:wiring-status",
-          "value": "wired: bot cap status read-only soft view (flag default off, never hard-stops)"
+          "value": "wired default on: single soft-budget evaluation engine, true alert + approval trigger (never hard-stops)"
         },
         {
           "name": "liuhao:license-file",

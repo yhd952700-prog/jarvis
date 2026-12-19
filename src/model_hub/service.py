@@ -304,15 +304,16 @@ class ModelHubService:
         }
         from src.security.secret_store import ownership_view
         public["ownership"] = ownership_view(self._ownership_of(account))
-        # F-wire (Paperclip account_handle, flag
-        # JARVIS_PAPERCLIP_ACCOUNT_HANDLE_ENABLED, default OFF): when
-        # explicitly enabled, expose the canonical handle for the account
-        # id -- the form proven safe as a directory segment / secret-key
-        # segment (credential_ref is built from this id), or None for a
-        # legacy/foreign id that is not handle-safe. Advisory only: it
-        # never renames, normalises, or rejects an existing account, and
-        # flag off (default) the public view is byte-identical to before;
-        # rollback = unset the env var.
+        # Paperclip account_handle (core-fusion B: default ON,
+        # JARVIS_PAPERCLIP_ACCOUNT_HANDLE_ENABLED=0 rolls back):
+        # expose the canonical handle for the account id -- the form
+        # proven safe as a directory segment / secret-key segment
+        # (credential_ref is built from this id), or None for a
+        # legacy/foreign id that is not handle-safe. Advisory only:
+        # it never renames, normalises, or rejects an existing
+        # account; flag off the public view is byte-identical to
+        # pre-wire. The handle is the account id itself, never a
+        # credential_ref or secret.
         # F-soak hardening: fail open (field simply absent) on any port
         # error, including import failure -- listing accounts must never
         # break because an advisory port did.
@@ -596,8 +597,8 @@ class ModelHubService:
                         ownership: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
         now = utc_now_iso()
         account_id = _new_id()
-        # F-wire (Paperclip account_handle, default OFF; see
-        # _account_public): when enabled, the id about to be embedded in
+        # Paperclip account_handle (default ON; see _account_public):
+        # the id about to be embedded in
         # the credential_ref secret key must be handle-safe, fail-closed
         # before any row/secret exists. Generated ids already satisfy
         # this; the guard pins the invariant if id generation changes.
