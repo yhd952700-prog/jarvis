@@ -104,13 +104,25 @@ class DelegationRegistry:
         space = str(space_id or "").strip()
         if not parent or not child:
             raise DelegationRejected("委派登记缺 parent/child agent 归属，拒绝派活。")
-        for label, owner_space in (("父", parent_space_id), ("子", child_space_id)):
-            owner = str(owner_space or "").strip()
+        parent_space = str(parent_space_id or "").strip()
+        child_space = str(child_space_id or "").strip()
+        # 父/子归属不一致即跨 Space，与委派 Space 是否自报无关：
+        # 自报空 Space 不得绕过父子不一致（第八批 Space 负测扩面）。
+        if parent_space and child_space and parent_space != child_space:
+            raise DelegationRejected(
+                f"跨 Space 委派被拒绝：父 agent 属 Space {parent_space}，"
+                f"子 agent 属 Space {child_space}。跨 Space 派活默认禁止，"
+                "不静默改派。"
+            )
+        for label, owner in (("父", parent_space), ("子", child_space)):
             if space and owner and owner != space:
                 raise DelegationRejected(
                     f"跨 Space 委派被拒绝：{label} agent 属 Space {owner}，"
                     f"委派 Space 为 {space}。跨 Space 派活默认禁止，不静默改派。"
                 )
+        # 委派 Space 省略时由父/子归属推导登记，不落 global_legacy
+        # 桶掩盖真实归属；两者皆空才是未绑桶。
+        space = space or parent_space or child_space
         base_chain = tuple(chain) if chain is not None else current_chain()
         if child == parent or child in base_chain:
             raise DelegationRejected(
