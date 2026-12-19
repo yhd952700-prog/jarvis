@@ -732,6 +732,13 @@ body.mobile .jc-npanel{width:min(300px,calc(100vw - 28px))}
 .jc-sub-ico{display:inline-flex;height:34px;border-radius:10px;background:var(--surface-chip,#f3ead9);color:var(--amber,#a65210);align-items:center;justify-content:center;font-weight:750;margin-right:8px;vertical-align:middle}
 .jc-adv{margin:10px 0}.jc-adv summary{cursor:pointer;font-size:14px;color:var(--ink2);padding:8px 0;min-height:40px}
 .set-wrap{grid-template-columns:180px minmax(0,760px)!important;justify-content:start}
+.set-wrap{align-items:start}.set-nav button{min-height:44px;display:flex;align-items:center}
+.set-wrap>div{display:grid;gap:14px;align-content:start}
+.set-wrap .card,.set-wrap .set-card{padding:6px 18px;margin:0}
+.set-wrap .adv-fold{margin:0}.set-wrap .adv-fold>summary{min-height:44px;display:flex;align-items:center}
+.set-line{min-height:64px;box-sizing:border-box}
+.set-ctl .set-btn,.set-ctl .set-sel{min-height:40px}
+
 .set-nav{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:8px}
 .set-card{min-height:220px}
 .jc-search-btn{flex:none;width:44px;height:44px;border:1px solid var(--line);border-radius:12px;background:var(--panel,#fff);color:var(--ink2);cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
@@ -1286,27 +1293,33 @@ body.mobile .chip,body.mobile .suggest-chip{min-height:44px}
   /* ===== F-05/F-06 治理注册表（2026-12-19）：点击分发 / 渲染钩子 /
      enhancer / data-act 动作。替代散落的 document click 监听、render*
      包装链、window.__enh 裸数组与 inline onclick。语义对齐原生：
-     capture/bubble 分相、注册序执行、stopPropagation 只停传播不
-     停同相剩余 handler、stopImmediatePropagation 停剩余、单 handler
+     capture/bubble 分相、注册序执行、stopPropagation 停后续 handler
+     （data-act 模拟 inline 于目标元素，停传播即不再到 document 监听）、
+     stopImmediatePropagation 同样停剩余、单 handler
      异常隔离并 console.error（不吞）。 ===== */
   var clickHandlers = { capture: [], bubble: [] };
   function dispatchClick(phase, ev) {
     var list = clickHandlers[phase].slice();
-    var immediate = false;
+    var immediate = false, stopped = false;
     var origStop = ev.stopPropagation;
     var origImmediate = ev.stopImmediatePropagation;
+    ev.stopPropagation = function () {
+      stopped = true;
+      return origStop.call(ev);
+    };
     ev.stopImmediatePropagation = function () {
       immediate = true;
       return origImmediate.call(ev);
     };
     try {
       for (var i = 0; i < list.length; i++) {
-        if (immediate) break;
+        if (immediate || stopped) break;
         if (!list[i].active) continue;
         try { list[i].fn.call(document, ev); }
         catch (e) { console.error("[JarvisClean.onClick]", e); }
       }
     } finally {
+      ev.stopPropagation = origStop;
       ev.stopImmediatePropagation = origImmediate;
     }
   }
@@ -7947,6 +7960,7 @@ function body(go){
   +line("主题","浅色 · 深色外观未接通，暂不可切换",tag("浅色"))
   +line("语言","界面语言",'<select class="set-sel" onchange="localStorage.setItem(\'jarvis-lang\',this.value);toast(\'语言已保存\')"><option>简体中文</option><option disabled>English · 未接通</option></select>')
   +line("日期格式","通知、生日等日期按此显示",'<select class="set-sel" aria-label="日期格式" onchange="localStorage.setItem(\'jarvis-datefmt\',this.value);toast(\'日期格式已保存\');renderSettings()">'+[["iso","2026-12-19（年-月-日）"],["cn","2026年12月19日"],["us","12/19/2026（月/日/年）"]].map(function(z){return '<option value="'+z[0]+'"'+((window.jcDateFmt?jcDateFmt():"iso")===z[0]?" selected":"")+'>'+z[1]+'</option>'}).join("")+'</select>')
+  +line("时区","排期与提醒使用的时区",'<select class="set-sel" aria-label="时区" onchange="setTzSync(this.value)">'+["America/Tijuana","Asia/Shanghai","Asia/Hong_Kong","UTC"].map(function(z){return '<option'+((localStorage.getItem("jarvis-tz")||"America/Tijuana")===z?" selected":"")+'>'+z+'</option>'}).join("")+'</select>')
   +line("界面动画","减少界面动画",'<button class="set-btn" data-act="setMotion" data-args="[&quot;@this&quot;]">'+(document.body.classList.contains("reduce-motion")?"已开启":"已关闭")+'</button>')
   +'</div>'
   +'<div class="card"><div class="k">通知与输入</div>'
@@ -7964,49 +7978,26 @@ function body(go){
   +'<details class="adv-fold"><summary>系统</summary><div class="card">'
   +(live?'<div class="jc-ops"></div>':line("关于","JARVIS 2.0 · 演示状态：单文件预览未连接后端，健康 / 备份 / 审计 / 设备连接后显示真实状态",tag("演示")))
   +line("版本更新","检查新版本，只检查不自动安装",live?'<button class="set-btn" data-ops="check">检查更新</button>':tag("未连接"))
-  +'</div></details>'
-
-
-  +'<details class="adv-fold"><summary>高级</summary>'+`${p35CardHTML()}`
-  +`${p35bCardHTML()}`
-  +`${fileCardHTML()}`
-  +`${p35cCardHTML()}`
-  +`${p35dCardHTML()}`
-  +`${p35eCardHTML()}`
-  +`${p35fCardHTML()}`
-  +`${pluginStatusCardHTML()}`
-  +`${pairCardHTML()}`+'</details>'
-  +((typeof legacyClaimHTML==="function")?legacyClaimHTML():"")
-  +'<details class="adv-fold"><summary>数据与隐私</summary><div class="card">'
-  +line("导出 Bot","导出员工名单，不含密钥",'<button class="set-btn" data-act="setExport">导出</button>')
-  +line("保险库","登录信息与密钥只进后端加密存储，不明文导出",'<button class="set-btn" data-act="setGo" data-args="['+JarvisClean.arg(go)+',&quot;vault&quot;]">打开保险库</button>')
-  +line("清除本机演示数据","清掉本机员工名单与偏好，后端数据不受影响",'<button class="set-btn" data-act="setClearLocal">清除</button>')
   +'</div></details>';
  if(cur==="bot")return '<div class="set-card">'
-  +line("时区","Bot 排期与提醒使用的时区",'<select class="set-sel" onchange="setTzSync(this.value)">'+["America/Tijuana","Asia/Shanghai","Asia/Hong_Kong","UTC"].map(function(z){return '<option'+((localStorage.getItem("jarvis-tz")||"America/Tijuana")===z?" selected":"")+'>'+z+'</option>'}).join("")+'</select>')
-  +line("导入 Bot","从 JSON 文件导入员工",live?tag("未接通")+'<button class="set-btn" disabled>导入</button>':'<label class="set-btn">导入<input type="file" accept=".json" hidden onchange="setImport(this)"></label>')
+  +line("导入 Bot","从文件导入员工名单",live?tag("未接通")+'<button class="set-btn" disabled>导入</button>':'<label class="set-btn">导入<input type="file" accept=".json" hidden onchange="setImport(this)"></label>')
   +line("默认模型","新 Bot 使用的模型",'<button class="set-btn" data-act="setGo" data-args="['+JarvisClean.arg(go)+',&quot;models&quot;]">连接模型</button>')
   +line("记忆范围","每位 Bot 私有记忆，空间内隔离",tag("私有"))
   +line("定时任务","定时与重复任务",'<button class="set-btn" data-act="openRoutinesPage">打开定时任务</button>')
-  +'</div>'+((typeof reminderRoutineHTML==="function")?(function(){try{return reminderRoutineHTML()}catch(e){return '<div class="set-card"><p class="sub">提醒与例程暂时读不到，其他 Bot 设置可正常使用。</p></div>'}})():"")+'<div class="set-card">'
+  +((typeof reminderRoutineHTML==="function")?(function(){try{return reminderRoutineHTML()}catch(e){return '<div class="set-line"><div><b>提醒与例程</b><span>暂时读不到，其他 Bot 设置可正常使用。</span></div></div>'}})():"")
   +line("导出 Bot","导出员工名单，不含密钥",'<button class="set-btn" data-act="setExport">导出</button>')
-  +line("电脑","员工电脑执行画面",'<button class="set-btn" data-act="'+go+'" data-args="[&quot;chat&quot;]">打开对话</button>')
+  +line("员工电脑","在对话右侧看员工电脑画面",'<button class="set-btn" data-act="'+go+'" data-args="[&quot;chat&quot;]">查看电脑</button>')
   +'</div>';
  if(cur==="perm")return '<div class="set-card">'
-  +line("审批","全部运行 / 先询问 / 从不询问 / 购买始终问"+(live?(apprTierSt.loaded?"（后端保存，重启保留）":(apprTierSt.err?"（读取失败："+apprTierSt.err+"）":"（正在读取后端档位…）")):"（演示模式，本机保存）"),apprTierSelectHTML(live))
-  +line("例外名单","对外发送 / 发布始终先批准",tag("恒先问"))
-  +line("例外","付款、购买、合同、支出、API Key 始终由 Hughes 确认",tag("保留边界"))
+  +line("审批","全部运行 / 先询问 / 从不询问 / 购买始终问"+(live?(apprTierSt.loaded?"（后端保存，重启保留）":(apprTierSt.err?"（读取失败："+apprTierSt.err+"）":"（正在读取后端档位…）")):""),apprTierSelectHTML(live))
+  +line("例外名单","对外发送 / 发布、付款、购买、合同、支出、API Key 始终先批准",tag("恒先问"))
   +line("应用权限","已连接应用的授权范围",'<button class="set-btn" data-act="setGo" data-args="['+JarvisClean.arg(go)+',&quot;apps&quot;]">打开连接应用</button>')
   +line("设备","手机与手表等设备授权",tag("未接通")+'<button class="set-btn" disabled>管理设备</button>')
   +'</div>';
  if(cur==="vault")return '<div class="set-card">'
-  +line("分类","登录信息 · 支付 · 联系信息 · 环境密钥",'<button class="set-btn" data-act="setGo" data-args="['+JarvisClean.arg(go)+',&quot;vault&quot;]">打开保险库</button>')
-  +line("搜索","在保险库内按名称搜索",'<input class="set-in" placeholder="搜索后打开保险库" onkeydown="if(event.key===\'Enter\')setGo(\''+go+'\',\'vault\')">')
-  +line("添加","新增一条保险库记录",'<button class="set-btn" data-act="setGo" data-args="['+JarvisClean.arg(go)+',&quot;vault&quot;]">＋ 添加</button>')
-  +line("使用记录","员工使用须经你批准，明文不回传",'<button class="set-btn" data-act="setGo" data-args="['+JarvisClean.arg(go)+',&quot;vault&quot;]">查看</button>')
-  +line("恢复","密钥只写不回显，只进后端加密存储，不明文导出",tag("只写不回显"))
-  +'</div>'+((typeof ownQuickHTML==="function")?ownQuickHTML():"");
- return '<div class="set-card"><div id="setUsageChart-'+go+'">'+(live?"正在读取用量…":'<div class="usage-empty"><h3>暂无真实用量</h3><p>连接模型并开始工作后，这里显示真实消耗，不放假数字。</p><div class="dim-row"><span>按模型</span><span>按员工</span><span>按任务</span><span>按日</span><span>费用</span></div></div>')+'</div></div>';
+  +line("保险库","登录信息 · 支付 · 联系信息 · 环境密钥。员工使用须经你批准，明文不回传，密钥只写不回显。",'<button class="set-btn" data-act="setGo" data-args="['+JarvisClean.arg(go)+',&quot;vault&quot;]">打开保险库</button>')
+  +'</div>';
+ return '<div class="set-card"><div id="setUsageChart-'+go+'">'+(live?"正在读取用量…":'<div class="usage-empty"><h3>暂无真实用量</h3><p>连接模型并开始工作后，这里显示真实消耗。</p><button class="set-btn" data-act="setGo" data-args="['+JarvisClean.arg(go)+',&quot;models&quot;]">连接模型</button></div>')+'</div></div>';
 }
 function html(go){
  return '<div class="set-wrap"><nav class="set-nav">'+GROUPS.map(function(g){return '<button type="button" class="'+(cur===g[0]?"on":"")+'" data-act="setGroup" data-args="['+JarvisClean.arg(g[0])+']">'+g[1]+'</button>'}).join("")+'</nav><div>'+body(go)+'</div></div>';
@@ -9784,13 +9775,12 @@ function reminderRoutineHTML(){
    const sub=r.schedule_text||r.trigger_type||r.due_at||r.status||"";
    return `<div class="set-line"><div><b>${esc(name)}</b><span>${esc(sub)}${r.space_id?" · 当前空间":" · 全部空间·全局"}</span></div><div class="set-ctl"><button class="chip" data-act="rrDelete" data-args="[${JarvisClean.arg(kind)},${JarvisClean.arg(id)}]">删除</button></div></div>`}).join("")
   :`<p class="sub">${_b2Live()?(rrState.loading?"正在从后端读取…":"暂无"):"原型模式未连接后端，连接后在这里新建，不显示假数据。"}</p>`;
- return `<div class="set-card"><div class="set-line"><div><b>提醒与例程</b><span>在当前空间创建就归当前空间；全部空间创建为全局</span></div></div>`
+ return `<div class="set-line"><div><b>提醒与例程</b><span>在当前空间创建就归当前空间；全部空间创建为全局</span></div></div>`
   +(rrState.error?`<p class="sub" role="alert">${esc(rrState.error)}</p>`:"")
   +`<div class="set-line" style="flex-wrap:wrap"><div><b>新建提醒</b><span>例如「明天下午3点提醒我开会」</span></div><div class="set-ctl"><input class="set-in" id="rrReminderText" placeholder="提醒内容" style="min-height:44px"><button class="set-btn" data-act="rrCreateReminder">新建提醒</button></div></div>`
   +list(rrState.reminders,"reminder")
   +`<div class="set-line" style="flex-wrap:wrap"><div><b>新建例程</b><span>名字、时间、要做的事</span></div><div class="set-ctl"><input class="set-in" id="rrRoutineName" placeholder="例程名字" style="min-height:44px"><input class="set-in" id="rrRoutineWhen" placeholder="每天早上8点" style="min-height:44px"><input class="set-in" id="rrRoutineAction" placeholder="要做的事" style="min-height:44px"><button class="set-btn" data-act="rrCreateRoutine">新建例程</button></div></div>`
-  +list(rrState.routines,"routine")
-  +`</div>`}
+  +list(rrState.routines,"routine")}
 async function rrLoad(force){
  if(!_b2Live()||rrState.loading||(rrState.loaded&&!force))return;
  rrState.loading=true;
