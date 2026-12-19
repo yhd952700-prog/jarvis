@@ -24,17 +24,15 @@
       "jarvis_path": "src/integrations/openclaw/balanced_json.py",
       "license": "MIT",
       "license_file": "src/integrations/openclaw/LICENSE.txt (verbatim upstream LICENSE)",
-      "modifications": "Code-level rewrite TypeScript->Python; dataclass result and opener validation; flag gate default on (2026-12-19); wired (feature/f-wire) into planner LLM-output parser.",
+      "modifications": "Code-level rewrite TypeScript->Python; dataclass result and opener validation; flag gate default on (2026-12-19); wired (feature/f-wire) into planner LLM-output parser. Consumer deleted 2026-12-19; see wiring_status.",
       "notice_file": null,
       "port_type": "rewrite (algorithm/index contract item-by-item; no TS text copied verbatim)",
       "upstream_paths": [
         "packages/normalization-core/src/balanced-json.ts"
       ],
       "vendored_or_third_party": [],
-      "wired_into": [
-        "src/ai/planner/parser.py"
-      ],
-      "wiring_status": "wired: planner LLM-output parser (default on, fail-open to regex path)"
+      "wired_into": [],
+      "wiring_status": "retired 2026-12-19 (backend-five3 orch shard): sole consumer src/ai/planner/parser.py deleted as duplicate planning surface (production planning = llm_decomposer+planner_contract, parse_json_payload raw_decode scan); port retained pending owner-line delete-or-rewire decision"
     },
     {
       "dependencies_introduced": [],
@@ -53,6 +51,28 @@
         "src/ai/channels.py"
       ],
       "wiring_status": "wired: channels outbound truncation (default on, fail-open)"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (validation always on; dangerous binds refused, secret env stripped)",
+      "jarvis_path": "src/computer/sandbox_policy.py",
+      "license": "MIT",
+      "license_file": "src/integrations/openclaw/LICENSE.txt (verbatim upstream LICENSE)",
+      "modifications": "Pure algorithms rewritten TS->Python (no TS copied): bind-spec split incl. Windows drive-letter rule, blocked host/home paths and docker.sock, reserved container targets, mount-plan collision/overlap and allowed-roots (Space) confinement, env sanitization (secret names, strict allowlist, NUL/32KiB/base64-credential values), privileged/dangerous-capability/device/unconfined-profile/host-network rejection. No dangerouslyAllow escape hatch carried over.",
+      "notice_file": null,
+      "port_type": "rewrite (algorithm/constants item-by-item; no TS text copied verbatim)",
+      "upstream_paths": [
+        "src/agents/sandbox/bind-spec.ts",
+        "src/agents/sandbox/mount-plan.ts",
+        "src/agents/sandbox/validate-sandbox-security.ts",
+        "src/agents/sandbox/sanitize-env-vars.ts"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/plugins/sandbox/backends/manager.py",
+        "src/plugins/sandbox/backends/docker_backend.py"
+      ],
+      "wiring_status": "wired: single validation layer for plugins/sandbox manager + docker backend; Computer sandbox shares the same layer, execution backends separately registered"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

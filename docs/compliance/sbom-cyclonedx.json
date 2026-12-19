@@ -851,6 +851,69 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-hermes-delegation-registry@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "name": "hermes/delegation_registry",
+      "version": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "description": "Ported from Hermes Agent (NousResearch/hermes-agent) as src/ai/delegation_registry.py; see src/integrations/hermes/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/NousResearch/hermes-agent/commit/f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-hermes-delegation-registry@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "NousResearch/hermes-agent"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/ai/delegation_registry.py"
+        },
+        {
+          "name": "liuhao:jarvis-paths",
+          "value": "src/ai/delegation_registry.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "agent/subagents/registry.py; agent/delegation_registry.py"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "none (always on; delegation registration sole surface)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "wired default-on: TeamOrchestrator registers each member dispatch (cross-Space/cycle/depth rejected before runner, no substitute); kernel_tools refuses mixed-Space groups; agent_goal propagates bot space_id"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/hermes/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/hermes/THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:generic/jarvis-port-hermes-provider-normalization@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
       "name": "hermes/provider_normalization",
       "version": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
@@ -1090,6 +1153,573 @@
         {
           "name": "liuhao:wiring-status",
           "value": "wired default-on: (1) skill install preview risk scan in skill_packages.py (advisory, fail-open); (2) skill-draft chain validation parse+scan in skill_draft_chain.py (JARVIS_SKILL_DRAFT_CHAIN_ENABLED default on, module fault fail-open); (3) POST /learn/drafts frontmatter parse in skills.py. Drafts stay pending_approval; risk findings block approval."
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/hermes/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/hermes/THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-hermes-terminal-credential-files@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "name": "hermes/terminal_credential_files",
+      "version": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "description": "Ported from Hermes Agent (NousResearch/hermes-agent) as src/computer/terminal/credential_files.py; see src/integrations/hermes/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/NousResearch/hermes-agent/commit/f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-hermes-terminal-credential-files@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "NousResearch/hermes-agent"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/computer/terminal/credential_files.py"
+        },
+        {
+          "name": "liuhao:jarvis-paths",
+          "value": "src/computer/terminal/credential_files.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "terminal_backends/credential_files.py"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "none (always on; terminal execution itself flag-gated default off)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "registered API; no production caller yet (vault injection is the live credential path)"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/hermes/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/hermes/THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-hermes-terminal-detection@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "name": "hermes/terminal_detection",
+      "version": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "description": "Ported from Hermes Agent (NousResearch/hermes-agent) as src/computer/terminal/detection/patterns.py; see src/integrations/hermes/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/NousResearch/hermes-agent/commit/f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-hermes-terminal-detection@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "NousResearch/hermes-agent"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/computer/terminal/detection/patterns.py"
+        },
+        {
+          "name": "liuhao:jarvis-paths",
+          "value": "src/computer/terminal/detection/patterns.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "approval/detection/ansi_c.py; approval/detection/applescript.py; approval/detection/config_set.py; approval/detection/deny_projection.py; approval/detection/env_split.py; approval/detection/fetch_exec.py; approval/detection/git_options.py; approval/detection/grep_spans.py; approval/detection/hermes_store.py; approval/detection/home_fold.py; approval/detection/parser_budget.py; approval/detection/patterns.py; approval/detection/pipe_launchers.py; approval/detection/quoted_args.py; approval/detection/quoted_newlines.py; approval/detection/remote_power.py; approval/detection/remote_vcs.py; approval/detection/shell_heredoc.py; approval/detection/shell_tokens.py; approval/detection/variation_selectors.py; approval/detection/windows_hardline.py; approval/detection/wmic.py; approval/detection/wrappers.py"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "none (always on; terminal execution itself flag-gated default off)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "wired default-on: every bot-terminal and owner-shell command risk-scanned; hardline refused, sensitive always asks"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/hermes/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/hermes/THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-hermes-terminal-env-policy@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "name": "hermes/terminal_env_policy",
+      "version": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "description": "Ported from Hermes Agent (NousResearch/hermes-agent) as src/computer/terminal/env_policy.py; see src/integrations/hermes/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/NousResearch/hermes-agent/commit/f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-hermes-terminal-env-policy@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "NousResearch/hermes-agent"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/computer/terminal/env_policy.py"
+        },
+        {
+          "name": "liuhao:jarvis-paths",
+          "value": "src/computer/terminal/env_policy.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "terminal_backends/local_env_policy.py; terminal_backends/env_passthrough.py; terminal_backends/local_secret_handoff.py; terminal_backends/environment_session_env.py"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "none (always on; terminal execution itself flag-gated default off)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "wired default-on in local execution"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/hermes/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/hermes/THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-hermes-terminal-local@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "name": "hermes/terminal_local",
+      "version": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "description": "Ported from Hermes Agent (NousResearch/hermes-agent) as src/computer/terminal/local.py; see src/integrations/hermes/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/NousResearch/hermes-agent/commit/f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-hermes-terminal-local@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "NousResearch/hermes-agent"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/computer/terminal/local.py"
+        },
+        {
+          "name": "liuhao:jarvis-paths",
+          "value": "src/computer/terminal/local.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "terminal_backends/local.py; terminal_backends/environment.py; terminal_backends/environment_foreground.py; terminal_backends/environment_output.py; terminal_backends/streams.py"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "none (always on; terminal execution itself flag-gated default off)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "wired: bot terminal execution backend (flag default off, per-command approval)"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/hermes/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/hermes/THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-hermes-terminal-path-utils@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "name": "hermes/terminal_path_utils",
+      "version": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "description": "Ported from Hermes Agent (NousResearch/hermes-agent) as src/computer/terminal/path_utils.py; see src/integrations/hermes/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/NousResearch/hermes-agent/commit/f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-hermes-terminal-path-utils@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "NousResearch/hermes-agent"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/computer/terminal/path_utils.py"
+        },
+        {
+          "name": "liuhao:jarvis-paths",
+          "value": "src/computer/terminal/path_utils.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "terminal_backends/path_utils.py"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "none (always on; terminal execution itself flag-gated default off)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "wired default-on"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/hermes/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/hermes/THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-hermes-terminal-process-registry@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "name": "hermes/terminal_process_registry",
+      "version": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "description": "Ported from Hermes Agent (NousResearch/hermes-agent) as src/computer/terminal/process_registry.py; see src/integrations/hermes/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/NousResearch/hermes-agent/commit/f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-hermes-terminal-process-registry@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "NousResearch/hermes-agent"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/computer/terminal/process_registry.py"
+        },
+        {
+          "name": "liuhao:jarvis-paths",
+          "value": "src/computer/terminal/process_registry.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "terminal_backends/process_registry.py; terminal_backends/process_registry_ownership.py; terminal_backends/process_registry_termination.py; terminal_backends/process_registry_env_scope.py; terminal_backends/process_registry_env_log.py"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "none (always on; terminal execution itself flag-gated default off)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "wired default-on"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/hermes/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/hermes/THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-hermes-terminal-risk-gate@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "name": "hermes/terminal_risk_gate",
+      "version": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "description": "Ported from Hermes Agent (NousResearch/hermes-agent) as src/computer/terminal/risk.py; see src/integrations/hermes/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/NousResearch/hermes-agent/commit/f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-hermes-terminal-risk-gate@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "NousResearch/hermes-agent"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/computer/terminal/risk.py"
+        },
+        {
+          "name": "liuhao:jarvis-paths",
+          "value": "src/computer/terminal/risk.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "approval/detection/patterns.py; approval/gate.py; approval/floors.py"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "none (always on; terminal execution itself flag-gated default off)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "wired default-on in bot terminal + owner shell gate"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/hermes/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/hermes/THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-hermes-terminal-service@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "name": "hermes/terminal_service",
+      "version": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "description": "Ported from Hermes Agent (NousResearch/hermes-agent) as src/computer/terminal/service.py; see src/integrations/hermes/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/NousResearch/hermes-agent/commit/f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-hermes-terminal-service@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "NousResearch/hermes-agent"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/computer/terminal/service.py"
+        },
+        {
+          "name": "liuhao:jarvis-paths",
+          "value": "src/computer/terminal/service.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "terminal_backends/lifecycle.py; terminal_backends/terminal_scope.py; approval/gate.py"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "none (always on; terminal execution itself flag-gated default off)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "wired: /v1/desktop-control per-bot terminal (flag default off)"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/hermes/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/hermes/THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-hermes-terminal-workspace-scope@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "name": "hermes/terminal_workspace_scope",
+      "version": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "description": "Ported from Hermes Agent (NousResearch/hermes-agent) as src/computer/terminal/workspace.py; see src/integrations/hermes/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/NousResearch/hermes-agent/commit/f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-hermes-terminal-workspace-scope@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "NousResearch/hermes-agent"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/computer/terminal/workspace.py"
+        },
+        {
+          "name": "liuhao:jarvis-paths",
+          "value": "src/computer/terminal/workspace.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "terminal_backends/workspace_paths.py; terminal_backends/terminal_scope.py; terminal_backends/teardown_scope.py; terminal_backends/hosted_scope.py"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "none (always on; terminal execution itself flag-gated default off)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "wired default-on"
         },
         {
           "name": "liuhao:license-file",
@@ -2046,7 +2676,7 @@
         },
         {
           "name": "liuhao:wiring-status",
-          "value": "wired: planner LLM-output parser (default on, fail-open to regex path)"
+          "value": "retired 2026-12-19 (backend-five3 orch shard): sole consumer src/ai/planner/parser.py deleted as duplicate planning surface (production planning = llm_decomposer+planner_contract, parse_json_payload raw_decode scan); port retained pending owner-line delete-or-rewire decision"
         },
         {
           "name": "liuhao:license-file",
@@ -2110,6 +2740,69 @@
         {
           "name": "liuhao:wiring-status",
           "value": "wired: channels inbound dedupe (default on, fail-open)"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/openclaw/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/openclaw/THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-openclaw-sandbox-policy@66c4daa",
+      "name": "openclaw/sandbox_policy",
+      "version": "66c4daa",
+      "description": "Ported from OpenClaw (openclaw/openclaw) as src/computer/sandbox_policy.py; see src/integrations/openclaw/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/openclaw/openclaw"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/openclaw/openclaw/commit/66c4daa"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-openclaw-sandbox-policy@66c4daa",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "openclaw/openclaw"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "66c4daa"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/computer/sandbox_policy.py"
+        },
+        {
+          "name": "liuhao:jarvis-paths",
+          "value": "src/computer/sandbox_policy.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "src/agents/sandbox/bind-spec.ts; src/agents/sandbox/mount-plan.ts; src/agents/sandbox/validate-sandbox-security.ts; src/agents/sandbox/sanitize-env-vars.ts"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "none (validation always on; dangerous binds refused, secret env stripped)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "wired: single validation layer for plugins/sandbox manager + docker backend; Computer sandbox shares the same layer, execution backends separately registered"
         },
         {
           "name": "liuhao:license-file",
@@ -3821,6 +4514,73 @@
         {
           "name": "liuhao:wiring-status",
           "value": "wired: GET /v1/workbench/layout-config read-only (flag default on; frontend consumes layout in ui2-clean/index.html)"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/rakazo/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/rakazo/THIRD_PARTY_NOTICES.md"
+        },
+        {
+          "name": "liuhao:notice-file",
+          "value": "src/integrations/rakazo/NOTICE.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-rakazo-lease@1cf4ae3",
+      "name": "rakazo/lease",
+      "version": "1cf4ae3",
+      "description": "Ported from Rakazo (elie222/rakazo) as src/computer/lease.py; see src/integrations/rakazo/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/elie222/rakazo"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/elie222/rakazo/commit/1cf4ae3"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-rakazo-lease@1cf4ae3",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "elie222/rakazo"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "1cf4ae3"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/computer/lease.py"
+        },
+        {
+          "name": "liuhao:jarvis-paths",
+          "value": "src/computer/lease.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "packages/adapters/src/computers/computer-execution-lease.ts; packages/adapters/src/computers/computer-lifecycle.ts; packages/adapters/src/computers/computer-recovery.ts; packages/adapters/src/computers/computer-idle.ts; packages/adapters/src/computers/computer-wake.ts; packages/adapters/src/computers/computer-replacement.ts; packages/adapters/src/computers/bot-computer-switch.ts"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "none (local desktop default OFF per Space; explicit per-Space opt-in in the registry)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "wired: desktop session start/execute assert lease + per-Space switch (default off); automation gate Space check reads the same registry"
         },
         {
           "name": "liuhao:license-file",

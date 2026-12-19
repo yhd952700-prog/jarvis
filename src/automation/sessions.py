@@ -26,7 +26,7 @@ from .contracts import (
     TicketConsumeResult,
 )
 from .estop import EmergencyStop
-from .guard import Guard
+from ..computer.guard import Guard
 
 
 class AutomationSession:

@@ -110,3 +110,10 @@ SOFTWARE.
   utf16 approval-card assembly preserves the approval-id tail.
   No new dependencies, no upstream code copied, channels
   themselves stay closed until Hughes opens them.
+
+## Backend-five batch 3 (2026-12-19)
+- src/computer/sandbox_policy.py: pure algorithms rewritten from
+  src/agents/sandbox/{bind-spec,mount-plan,validate-sandbox-security,
+  sanitize-env-vars}.ts @ 66c4daa (no TS copied), wired as the single
+  sandbox validation layer for plugins/sandbox and Computer.
+  No new dependencies; LICENSE.txt unchanged verbatim copy.

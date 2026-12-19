@@ -15,7 +15,7 @@
 |---|---|---|
 | 统一契约（后端类型 / 目标范围 / 动作 / 结果 / 观察） | `src/automation/contracts.py` | 已实现 |
 | 三重闸门 | `src/automation/gate.py` | 已实现 |
-| 守卫（空允许清单 / 禁区 / 焦点 / 频率 / 熔断） | `src/automation/guard.py` | 已实现 |
+| 守卫（空允许清单 / 禁区 / 焦点 / 频率 / 熔断） | `src/computer/guard.py`（统一守卫，原 automation/desktop_control 双 guard 已合一删除） | 已实现 |
 | SQLite 确认票据（单次消费 / TTL ≤30s / 指纹绑定） | `src/automation/confirm.py` | 已实现 |
 | 急停（热键回退 / 取消令牌 / 修饰键清理） | `src/automation/estop.py` | 已实现 |
 | 哈希审计（事件 `AUTOMATION_ACTION`） | `src/automation/audit.py` | 已实现 |
@@ -61,10 +61,10 @@
 | `ActionResult` | `contracts.py` | `executed` / `rejected` / `failed` + 观察 + 错误 |
 | `Observation` | `contracts.py` | 焦点、范围、摘要；不含截图明文或输入文本 |
 | `AutomationBackend` | `contracts.py` | `observe()` / `execute()` 协议 |
-| `Guard` | `guard.py` | 静态规则、频率、熔断 |
+| `Guard` | `src/computer/guard.py` | 静态规则、频率、熔断 |
 | `ConfirmationBroker` | `contracts.py` | 票据签发与单次消费协议 |
 | `AutomationSession` | `sessions.py` | 闭环编排与会话状态 |
-| `AutomationGate` | `gate.py` | 三重闸判决 |
+| `AutomationGate` | `gate.py` | 四重闸判决（含逐 Space 本机桌面开关，默认关） |
 
 ### 2.1 动作指纹
 

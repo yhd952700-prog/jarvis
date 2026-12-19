@@ -27,6 +27,17 @@ Approval (no second approval state):
   workflow store configured, approval-required kinds are DENIED by the
   controller's default gate, exactly as in S3-2.
 
+Computer lease + per-Space desktop switch (backend-five batch 3):
+* Local desktop control is OFF by default and enabled per Space in
+  the single ComputerLease registry (src/computer/lease.py).
+  start_session requires space_id (+company_id, defaulting to the
+  space) and acquires a lease there; missing space, a Space that
+  has not opted in, an expired lease, or a cross-Space session all
+  fail closed.  Every execute re-asserts the lease.  Purchase /
+  login-fill / sudo / host-access kinds are always-ask (registered
+  in src.computer.guard) and go through the same approval centre;
+  they are never automated.
+
 Whitelist checkpoint (GOV B3 seam):
 * TOOL_CATEGORY = "电脑操控" (high-risk), TOOL_NAME = "control_desktop".
 * Every session start and every action re-checks the injectable
@@ -44,7 +55,8 @@ import uuid
 from contextlib import ExitStack
 from typing import Any, Callable, Dict, Optional
 
-from . import guard
+from src.computer import guard
+from src.computer.lease import LeaseError
 from .controller import DesktopController
 from .cross_process_lock import DesktopCrossProcessLock
 from .fake_backend import FakeBrowserBackend, FakeDesktopBackend
@@ -63,6 +75,16 @@ WhitelistCheck = Callable[[str, str], bool]
 def deny_all_whitelist(bot_key: str, tool_name: str) -> bool:
     """Default whitelist: nothing is granted until B3 data says so."""
     return False
+
+
+class SpaceDesktopDisabledError(PermissionError):
+    """Local desktop control is off for this Space (default off), or
+    the session lease is expired / foreign.  ``reason`` is the
+    registry's machine-readable denial."""
+
+    def __init__(self, reason: str, message: str = ""):
+        self.reason = reason
+        super().__init__(message or reason)
 
 
 class WhitelistDeniedError(PermissionError):
@@ -106,12 +128,14 @@ class DesktopSessionService:
         backend_factory: Optional[Callable[[], Any]] = None,
         lock_root: Optional[Any] = None,
         approval_timeout_seconds: int = 1800,
+        computer_registry: Optional[Any] = None,
     ) -> None:
         self._whitelist_check: WhitelistCheck = whitelist_check or deny_all_whitelist
         self._workflow_store = workflow_store
         self._backend_factory = backend_factory or _default_backends
         self._lock_root = lock_root
         self._approval_timeout = int(approval_timeout_seconds)
+        self._computer_registry = computer_registry
         self._sessions: Dict[str, Dict[str, Any]] = {}
         self._consumed_approvals: set = set()
         self._guard = threading.RLock()
@@ -132,6 +156,22 @@ class DesktopSessionService:
                 f"(tool {TOOL_NAME!r}); whitelist default is deny"
             )
 
+    # -- computer lease registry (single authority) -------------------
+    def _registry(self):
+        if self._computer_registry is None:
+            from src.computer.lease import get_default_registry
+
+            self._computer_registry = get_default_registry()
+        return self._computer_registry
+
+    def _assert_lease(self, sess: Dict[str, Any]) -> None:
+        try:
+            self._registry().assert_action_allowed(
+                sess["computer_id"], space_id=sess["space_id"],
+                bot_id=sess["bot_key"] or sess["actor"])
+        except LeaseError as exc:
+            raise SpaceDesktopDisabledError(exc.reason, str(exc)) from exc
+
     # -- workflow store (lazy canonical singleton) ----------------------
     def _store(self) -> Optional[Any]:
         if self._workflow_store is not None:
@@ -146,8 +186,18 @@ class DesktopSessionService:
 
     # -- lifecycle --------------------------------------------------------
     def start_session(self, *, bot_key: str = "", actor: str = "",
-                      owner_account_id: str = "") -> Dict[str, Any]:
+                      owner_account_id: str = "", space_id: str = "",
+                      company_id: str = "") -> Dict[str, Any]:
         self._check_whitelist(bot_key)
+        # Per-Space desktop switch + lease (default off, fail-closed).
+        space = str(space_id or "").strip()
+        bot = str(bot_key or actor or "").strip()
+        try:
+            lease = self._registry().acquire(
+                company_id=str(company_id or space), space_id=space,
+                bot_id=bot, backend_kind="local")
+        except LeaseError as exc:
+            raise SpaceDesktopDisabledError(exc.reason, str(exc)) from exc
         session_id = "dcs_" + uuid.uuid4().hex[:12]
         desktop, browser = self._backend_factory()
         cross = DesktopCrossProcessLock(self._lock_root) if self._lock_root is not None \
@@ -158,10 +208,20 @@ class DesktopSessionService:
         stack = ExitStack()
         # Serial + cross-process acquire for the WHOLE session: a second
         # session (any process) is refused with LockBusyError right here.
-        stack.enter_context(controller.acquire(session_id))
+        try:
+            stack.enter_context(controller.acquire(session_id))
+        except Exception:
+            try:
+                self._registry().release(
+                    lease.computer_id, space_id=space, bot_id=bot)
+            except Exception:  # noqa: BLE001 - lease expiry is the backstop
+                pass
+            raise
         with self._guard:
             self._sessions[session_id] = {
                 "session_id": session_id, "bot_key": str(bot_key or ""),
+                "space_id": space, "company_id": lease.company_id,
+                "computer_id": lease.computer_id,
                 "actor": str(actor or ""), "owner_account_id": str(owner_account_id or ""),
                 "status": "active", "created_at": time.time(),
                 "controller": controller, "stack": stack,
@@ -182,6 +242,9 @@ class DesktopSessionService:
             "session_id": sess["session_id"], "bot_key": sess["bot_key"],
             "actor": sess["actor"], "owner_account_id": sess["owner_account_id"],
             "status": sess["status"], "paused": bool(ctl.paused),
+            "space_id": sess.get("space_id", ""),
+            "company_id": sess.get("company_id", ""),
+            "computer_id": sess.get("computer_id", ""),
             "holder": ctl.holder, "created_at": sess["created_at"],
             "pending_approval_id": sess["pending_approval_id"] or None,
             "tool_category": TOOL_CATEGORY, "tool_name": TOOL_NAME,
@@ -249,6 +312,12 @@ class DesktopSessionService:
             return self.session_status(session_id)
         sess["status"] = "closed"
         try:
+            self._registry().release(
+                sess["computer_id"], space_id=sess["space_id"],
+                bot_id=sess["bot_key"] or sess["actor"])
+        except Exception:  # noqa: BLE001 - expiry is the backstop
+            pass
+        try:
             sess["stack"].close()  # releases in-process + cross-process locks
         finally:
             sess["stack"] = ExitStack()
@@ -284,14 +353,19 @@ class DesktopSessionService:
         if sess["status"] == "closed":
             raise SessionClosedError(f"session closed: {session_id}")
         self._check_whitelist(sess["bot_key"])
+        self._assert_lease(sess)
         kind = str(kind or "")
         params = dict(params or {})
+        if guard.is_always_ask(kind):
+            # Purchase / login-fill / sudo / host access: always-ask
+            # semantics are registered, execution is never automated.
+            raise BlockedError("always_ask_not_automated", kind)
         fn = self._DISPATCH.get(kind)
         if fn is None:
             raise ValueError(f"unknown desktop action kind: {kind!r}")
         ctl: DesktopController = sess["controller"]
 
-        if kind in guard.APPROVAL_REQUIRED_KINDS:
+        if guard.requires_approval(kind, params):
             if not approval_id:
                 return self._request_approval(sess, kind, params)
             self._verify_approved(sess, approval_id, kind, params)
@@ -429,6 +503,7 @@ def reset_default_service() -> None:
 
 __all__ = [
     "APPROVAL_KIND", "TOOL_CATEGORY", "TOOL_NAME", "DesktopSessionService",
-    "SessionClosedError", "SessionNotFoundError", "WhitelistDeniedError",
+    "SessionClosedError", "SessionNotFoundError",
+    "SpaceDesktopDisabledError", "WhitelistDeniedError",
     "deny_all_whitelist", "get_default_service", "reset_default_service",
 ]

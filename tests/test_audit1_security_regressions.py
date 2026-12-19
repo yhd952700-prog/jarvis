@@ -45,7 +45,7 @@ def _approved_shell(tmp_path, monkeypatch, *, operation="shell.dangerous",
         owner_account_id=owner,
         def_id=def_id or SHELL_DEF_ID,
         timeout_seconds=1800,
-        extra_inputs={"command": "echo hi"},
+        extra_inputs={"command": "echo hi", "space_id": "space-test"},
     )
     store.decide_approval(
         created["approval_id"], decision="approved", decided_by=owner

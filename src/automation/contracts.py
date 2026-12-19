@@ -319,16 +319,6 @@ class AutomationBackend(Protocol):
 
 
 @dataclass(frozen=True)
-class GuardDecision:
-    """守卫判决。``allowed`` 为 False 时 ``reason`` 与 ``message`` 必须可解释。"""
-
-    allowed: bool
-    reason: str = ""
-    message: str = ""
-    detail: Mapping[str, Any] = field(default_factory=dict)
-
-
-@dataclass(frozen=True)
 class ConfirmationTicket:
     """一次性确认票据（``ticket`` 为调用方持有的随机令牌）。"""
 
@@ -402,27 +392,15 @@ class ConfirmationBroker(Protocol):
         """一次性消费票据；必须原子地校验 pending / 绑定 / 过期。"""
 
 
-#: 阈值与上限的集中定义，守卫与会话共享，避免两处漂移。
-RATE_LIMIT_MAX_ACTIONS = 30
-RATE_LIMIT_WINDOW_SECONDS = 60.0
-CONSECUTIVE_FAILURE_LIMIT = 3
 MAX_CONFIRMATION_TTL_SECONDS = 30.0
 
-FORBIDDEN_TARGET_MARKERS: Tuple[str, ...] = (
-    # 凭据 / 密码
-    "password", "passwd", "密码", "credential", "凭据",
-    # 安全界面
-    "windows security", "security center", "安全中心", "安全设置",
-    "defender", "firewall", "防火墙", "杀毒",
-    # 终端 / shell
-    "terminal", "powershell", "cmd.exe", "command prompt", "命令提示符",
-    "终端", "shell", "bash",
-    # 系统设置 / 注册表
-    "system settings", "control panel", "设置", "控制面板", "regedit", "注册表",
-    # 任务管理器
-    "task manager", "任务管理器", "taskmgr",
-    # 卸载确认
-    "uninstall", "卸载", "add or remove programs", "程序和功能",
-    # 锁屏 / 安全注意序列
-    "lock screen", "锁屏", "win+l", "ctrl+alt+del", "ctrl+alt+delete",
+# GuardDecision and the guard thresholds/markers are defined once in
+# src.computer.guard (unified guard) and re-exported here so existing
+# automation imports keep one definition, not a copy.
+from ..computer.guard import (  # noqa: E402
+    CONSECUTIVE_FAILURE_LIMIT,
+    FORBIDDEN_TARGET_MARKERS,
+    RATE_LIMIT_MAX_ACTIONS,
+    RATE_LIMIT_WINDOW_SECONDS,
+    GuardDecision,
 )

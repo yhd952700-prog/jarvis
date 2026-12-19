@@ -1,7 +1,10 @@
-"""三重闸门：装配闸 / 后端闸 / 主体闸。
+"""四重闸门：装配闸 / 后端闸 / 主体闸 / Space 闸。
 
 任一闸未打开都视为**关闭**，调用方不得注册任何自动化工具（fail-closed）。
 默认状态全是关闭：未显式配置时工具列表必须为空，而不是"注册了但拒绝执行"。
+Space 闸（backend-five 第三批）：本机桌面控制默认关闭、逐 Space 开启，
+开关登记在 src.computer.lease 的唯一登记表；缺 space_id 或该 Space
+未显式开启即关闭（fail-closed）。
 """
 
 from __future__ import annotations
@@ -28,7 +31,7 @@ def _truthy(value: Optional[str]) -> bool:
 
 @dataclass(frozen=True)
 class GateDecision:
-    """闸门判决。``allowed`` 仅在三个闸同时打开时为 True。"""
+    """闸门判决。``allowed`` 仅在四个闸同时打开时为 True。"""
 
     allowed: bool
     reason: str
@@ -37,6 +40,8 @@ class GateDecision:
     principal_open: bool
     backend_kind: Optional[BackendKind] = None
     principal_kind: str = "unknown"
+    space_open: bool = False
+    space_id: str = ""
 
     def as_dict(self) -> dict:
         return {
@@ -45,6 +50,8 @@ class GateDecision:
             "assembly_open": self.assembly_open,
             "backend_open": self.backend_open,
             "principal_open": self.principal_open,
+            "space_open": self.space_open,
+            "space_id": self.space_id,
             "backend_kind": self.backend_kind.value if self.backend_kind else None,
             "principal_kind": self.principal_kind,
         }
@@ -58,6 +65,9 @@ class AutomationGate:
         backend_kinds: 允许的后端名；默认只有 ``fake``。
         principal_kind_resolver: 主体类型解析器；默认查身份内核，查不到即
             ``unknown``（因此主体闸关闭）。
+        space_desktop_checker: ``(space_id) -> bool`` 逐 Space 本机桌面
+            开关查询；默认查 src.computer.lease 唯一登记（默认关）。
+            查询异常即关闭，绝不失败开放。
     """
 
     def __init__(
@@ -66,10 +76,12 @@ class AutomationGate:
         env: Optional[Mapping[str, str]] = None,
         backend_kinds: Sequence[str] = SUPPORTED_BACKENDS,
         principal_kind_resolver: Optional[Callable[[str], Optional[str]]] = None,
+        space_desktop_checker: Optional[Callable[[str], bool]] = None,
     ) -> None:
         self._env = env
         self._backend_kinds = tuple(str(k).strip().lower() for k in backend_kinds)
         self._resolver = principal_kind_resolver
+        self._space_checker = space_desktop_checker
 
     def _get(self, key: str) -> Optional[str]:
         if self._env is not None:
@@ -81,6 +93,7 @@ class AutomationGate:
         principal: str,
         *,
         metadata: Optional[Mapping[str, object]] = None,
+        space_id: str = "",
     ) -> GateDecision:
         assembly_open = _truthy(self._get(ASSEMBLY_ENV))
 
@@ -97,6 +110,9 @@ class AutomationGate:
         principal_kind = self._principal_kind(principal, metadata)
         principal_open = bool(str(principal or "").strip()) and principal_kind == "human"
 
+        space = str(space_id or "").strip()
+        space_open = bool(space) and self._space_desktop_open(space)
+
         reasons = []
         if not assembly_open:
             reasons.append("assembly_closed")
@@ -104,16 +120,31 @@ class AutomationGate:
             reasons.append("backend_closed")
         if not principal_open:
             reasons.append("principal_closed")
+        if not space_open:
+            reasons.append("space_closed" if space else "space_missing")
 
         return GateDecision(
-            allowed=assembly_open and backend_open and principal_open,
+            allowed=(assembly_open and backend_open and principal_open
+                     and space_open),
             reason=";".join(reasons) or "open",
             assembly_open=assembly_open,
             backend_open=backend_open,
             principal_open=principal_open,
             backend_kind=backend_kind,
             principal_kind=principal_kind,
+            space_open=space_open,
+            space_id=space,
         )
+
+    def _space_desktop_open(self, space_id: str) -> bool:
+        try:
+            if self._space_checker is not None:
+                return bool(self._space_checker(space_id))
+            from ..computer.lease import get_default_registry
+
+            return get_default_registry().is_space_desktop_enabled(space_id)
+        except Exception:  # noqa: BLE001 - 查询失败即关闭
+            return False
 
     def _principal_kind(
         self,

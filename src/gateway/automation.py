@@ -33,7 +33,7 @@ from ..automation.backends.native_windows import ALLOWED_APPS
 from ..automation.contracts import ActionRequest, AutomationError, BackendKind, TargetScope
 from ..automation.estop import get_emergency_stop
 from ..automation.gate import AutomationGate
-from ..automation.shell import describe_shell, evaluate_shell, is_shell_enabled
+from ..computer.terminal import describe_shell, evaluate_shell, is_shell_enabled
 from .policy import require_human_principal, require_write_principal
 
 logger = logging.getLogger(__name__)
@@ -50,8 +50,10 @@ def _is_owner(principal: str) -> bool:
         return False
 
 
-def _gate_decision(principal: str) -> Dict[str, Any]:
-    return AutomationGate().evaluate(principal).as_dict()
+def _gate_decision(principal: str, space_id: str = "") -> Dict[str, Any]:
+    # Per-Space desktop switch (default off) is part of the gate:
+    # no space_id, or a Space that never opted in, stays closed.
+    return AutomationGate().evaluate(principal, space_id=space_id).as_dict()
 
 
 def _backend_status() -> Dict[str, Any]:
@@ -77,11 +79,13 @@ def _backend_status() -> Dict[str, Any]:
 
 
 @router.get("/status", response_model=Dict[str, Any])
-def automation_status(principal: str = Depends(require_human_principal)) -> Dict[str, Any]:
-    """三重闸门 + 后端 + 急停 + shell 通道的真实状态（前端确认框与急停按钮读它）。"""
+def automation_status(space_id: str = "",
+                      principal: str = Depends(require_human_principal)) -> Dict[str, Any]:
+    """四重闸门（含逐 Space 本机桌面开关，默认关）+ 后端 + 急停 +
+    shell 通道的真实状态（前端确认框与急停按钮读它）。"""
     estop = get_emergency_stop()
     return {
-        "gate": _gate_decision(principal),
+        "gate": _gate_decision(principal, space_id),
         "backend": _backend_status(),
         "allowed_apps": sorted(ALLOWED_APPS),
         "allowed_actions": ["open", "focus", "close", "foreground", "list_windows"],
@@ -102,6 +106,7 @@ def automation_status(principal: str = Depends(require_human_principal)) -> Dict
 
 
 class ObserveRequest(BaseModel):
+    space_id: str = Field("", description="逐 Space 本机桌面开关所属 Space（默认关）")
     scope: str = Field("window", description="window | screen")
     include_elements: bool = Field(True, description="是否读前台窗口控件结构（只读，不读文本）")
 
@@ -111,6 +116,16 @@ def automation_observe(
     req: ObserveRequest, principal: str = Depends(require_human_principal)
 ) -> Dict[str, Any]:
     """只读观察：前台窗口（window）或窗口列表（screen）。无副作用。"""
+    gate = AutomationGate().evaluate(principal, space_id=req.space_id)
+    if not gate.allowed:
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "automation_gate_closed",
+                "message": f"电脑操控未开启（{gate.reason}）；本机桌面控制默认关闭，须逐 Space 开启。",
+                "gate": gate.as_dict(),
+            },
+        )
     scope = TargetScope.SCREEN if req.scope == "screen" else TargetScope.WINDOW
     try:
         backend = create_backend(BackendKind.NATIVE)
@@ -127,6 +142,7 @@ def automation_observe(
 
 
 class ActionRequestBody(BaseModel):
+    space_id: str = Field("", description="逐 Space 本机桌面开关所属 Space（默认关）")
     action: str = Field(..., description="open | focus | close | foreground | list_windows")
     app: str = Field("", description="open 时的程序名：notepad | explorer | browser")
     window_title: str = Field("", description="focus / close 时的窗口标题（子串匹配）")
@@ -138,7 +154,7 @@ def automation_action(
     req: ActionRequestBody, principal: str = Depends(require_human_principal)
 ) -> Dict[str, Any]:
     """执行一个电脑操作。闸门、急停、确认三道检查都在执行前。"""
-    gate = AutomationGate().evaluate(principal)
+    gate = AutomationGate().evaluate(principal, space_id=req.space_id)
     if not gate.allowed:
         raise HTTPException(
             status_code=403,
@@ -253,9 +269,28 @@ def automation_estop_reset(principal: str = Depends(require_human_principal)) ->
 class ShellRequest(BaseModel):
     command: str = Field(..., min_length=1, max_length=2000, description="要执行的命令")
     use_shell: bool = Field(False, description="是否经 shell 解释（管道/重定向才需要）")
+    space_id: str = Field("", max_length=128,
+                          description="动作所属 Space；缺省时服务端按 Owner 唯一 Space 解析，解析不到拒绝")
 
 
-def _run_shell_command(command: str, *, use_shell: bool, dangerous: bool) -> Dict[str, Any]:
+def _resolve_shell_space(principal: str, explicit: str = "") -> str:
+    """Owner shell 动作的 Space：显式须在 Owner 可见 Space 内；
+    缺省且 Owner 恰有一个 Space 时用它；否则空（闸 fail-closed）。"""
+    try:
+        from ..company_space import get_company_space_store
+
+        spaces = get_company_space_store().list_spaces([principal])
+    except Exception:  # noqa: BLE001 - 解析不到按无 Space 处理
+        return ""
+    ids = [str(s.get("space_id") or "") for s in spaces]
+    explicit = str(explicit or "").strip()
+    if explicit:
+        return explicit if explicit in ids else ""
+    return ids[0] if len(ids) == 1 else ""
+
+
+def _run_shell_command(command: str, *, use_shell: bool, dangerous: bool,
+                       space_id: str = "") -> Dict[str, Any]:
     """真实执行一条已授权的 shell 命令（Owner + 闸门 + 审批都已通过才到这里）。
 
     A2b 第 5 项：执行走 ``a2b.run_reliable_operation``——启动失败重试
@@ -320,7 +355,9 @@ def automation_shell(
     req: ShellRequest, principal: str = Depends(require_human_principal)
 ) -> Dict[str, Any]:
     """Shell 命令入口：默认关闭，仅 Owner；危险命令进审批中心等 Hughes 点确认。"""
-    decision = evaluate_shell(req.command, is_owner=_is_owner(principal))
+    space_id = _resolve_shell_space(principal, req.space_id)
+    decision = evaluate_shell(req.command, is_owner=_is_owner(principal),
+                              space_id=space_id)
     if not decision.allowed and not decision.deferred:
         raise HTTPException(
             status_code=403,
@@ -329,7 +366,8 @@ def automation_shell(
                 "message": {
                     "shell_disabled": "Shell 通道默认关闭，请先在设置里打开（仅 Owner 可开）。",
                     "shell_owner_only": "Shell 命令仅最高权限账号（Owner）可用。",
-                    "escalation_refused": "提权命令一律拒绝（全权模式也不提权）。",
+                    "space_required": "Shell 命令必须归属一个 Space：请先建公司 Space 或在请求里带 space_id。",
+                    "hardline_refused": "硬线命令（删根/关机/写裸设备等）任何批准都不执行。",
                     "empty_command": "命令不能为空。",
                 }.get(decision.reason, decision.reason),
             },
@@ -352,7 +390,8 @@ def automation_shell(
             owner_account_id=principal,
             def_id=SHELL_DEF_ID,
             timeout_seconds=SHELL_DANGEROUS_TIMEOUT_SECONDS,
-            extra_inputs={"command": req.command},
+            extra_inputs={"command": req.command, "space_id": space_id,
+                          "risk": decision.risk},
         )
         return {
             "status": "deferred",
@@ -362,7 +401,8 @@ def automation_shell(
             "dangerous": decision.dangerous,
             "message": "危险命令已送进审批中心，等你点了确认再执行。",
         }
-    outcome = _run_shell_command(req.command, use_shell=req.use_shell, dangerous=False)
+    outcome = _run_shell_command(req.command, use_shell=req.use_shell,
+                                 dangerous=False, space_id=space_id)
     return {"status": "executed", "deferred": False, **outcome}
 
 
@@ -453,7 +493,14 @@ def automation_shell_execute_approved(
 
     store = get_workflow_store()
     run = store.get_run(str(approval.get("run_id") or ""))
-    command = str((run or {}).get("inputs", {}).get("command") or "").strip()
+    inputs = (run or {}).get("inputs", {})
+    command = str(inputs.get("command") or "").strip()
+    space_id = str(inputs.get("space_id") or "").strip()
+    if not space_id:
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "space_required",
+                    "message": "这条审批没有 Space 归属（旧单），不会执行；请重新提交。"})
     if not command:
         raise HTTPException(
             status_code=400,
@@ -476,7 +523,8 @@ def automation_shell_execute_approved(
                 "message": "这条批准已被消费（已执行或已过期），一次批准只能执行一次。",
             },
         )
-    outcome = _run_shell_command(command, use_shell=True, dangerous=True)
+    outcome = _run_shell_command(command, use_shell=True, dangerous=True,
+                                 space_id=space_id)
     return {"status": "executed", "deferred": False, "approval_id": approval_id, **outcome}
 
 

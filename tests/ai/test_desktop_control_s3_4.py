@@ -16,7 +16,8 @@ from src.ai.desktop_control.cross_process_lock import (
 from src.ai.desktop_control.fake_backend import FakeBrowserBackend, FakeDesktopBackend
 from src.ai.desktop_control.models import BlockedError, DesktopPausedError, LockBusyError
 from src.ai.desktop_control.service import (
-    TOOL_CATEGORY, TOOL_NAME, DesktopSessionService, WhitelistDeniedError)
+    TOOL_CATEGORY, TOOL_NAME, DesktopSessionService,
+    SpaceDesktopDisabledError, WhitelistDeniedError)
 from src.workflow.engine import WorkflowRuntime
 from src.workflow.store import WorkflowStore
 
@@ -31,6 +32,15 @@ def fake_factory():
 def make_service(tmp_path, **kw):
     kw.setdefault("backend_factory", fake_factory)
     kw.setdefault("lock_root", tmp_path)
+    if "computer_registry" not in kw:
+        # Local desktop is default-off per Space: tests opt the test
+        # Space in explicitly, exactly like production must.
+        from src.computer.lease import ComputerLeaseRegistry
+
+        registry = ComputerLeaseRegistry(str(tmp_path / "leases.db"))
+        registry.set_space_desktop_enabled("space-test", True,
+                                           company_id="co-test")
+        kw["computer_registry"] = registry
     return DesktopSessionService(**kw)
 
 
@@ -98,7 +108,7 @@ def test_live_holder_is_not_stale(tmp_path):
 def test_whitelist_default_denies_everything(tmp_path):
     svc = make_service(tmp_path)  # no whitelist injected -> deny all
     with pytest.raises(WhitelistDeniedError):
-        svc.start_session(bot_key="any-bot", actor="owner")
+        svc.start_session(bot_key="any-bot", actor="owner", space_id="space-test", company_id="co-test")
 
 
 def test_whitelist_checkpoint_signature_and_category(tmp_path):
@@ -110,8 +120,8 @@ def test_whitelist_checkpoint_signature_and_category(tmp_path):
 
     svc = make_service(tmp_path, whitelist_check=check)
     with pytest.raises(WhitelistDeniedError):
-        svc.start_session(bot_key="other-bot")
-    sess = svc.start_session(bot_key="brief-bot", actor="owner")
+        svc.start_session(bot_key="other-bot", space_id="space-test", company_id="co-test")
+    sess = svc.start_session(bot_key="brief-bot", actor="owner", space_id="space-test", company_id="co-test")
     assert sess["tool_category"] == TOOL_CATEGORY == "电脑操控"
     assert seen and all(t == TOOL_NAME == "control_desktop" for _, t in seen)
     svc.close_session(sess["session_id"])
@@ -123,20 +133,22 @@ def test_whitelist_check_exception_is_deny(tmp_path):
 
     svc = make_service(tmp_path, whitelist_check=boom)
     with pytest.raises(WhitelistDeniedError):
-        svc.start_session(bot_key="brief-bot")
+        svc.start_session(bot_key="brief-bot", space_id="space-test", company_id="co-test")
 
 
 # ---- session lifecycle ---------------------------------------------------
 
 def test_session_lifecycle_serial_pause_resume_close(tmp_path):
     svc = make_service(tmp_path, whitelist_check=ALLOW)
-    sess = svc.start_session(bot_key="brief-bot", actor="owner", owner_account_id="owner")
+    sess = svc.start_session(bot_key="brief-bot", actor="owner", owner_account_id="owner", space_id="space-test", company_id="co-test")
     sid = sess["session_id"]
     out = svc.execute(sid, "mouse_move", {"x": 10, "y": 20})
     assert out["status"] == "executed" and out["result"]["verified"]
-    # Second concurrent session refused (serial, cross-process backed).
-    with pytest.raises(LockBusyError):
-        svc.start_session(bot_key="brief-bot", actor="owner")
+    # Second concurrent session refused: one Bot, one live computer
+    # lease (the serial lock remains the cross-process backstop).
+    with pytest.raises(SpaceDesktopDisabledError) as busy:
+        svc.start_session(bot_key="brief-bot", actor="owner", space_id="space-test", company_id="co-test")
+    assert busy.value.reason == "bot_already_leased"
     # Pause blocks; nothing auto-resumes.
     svc.pause_session(sid, "owner stepped away")
     with pytest.raises(DesktopPausedError):
@@ -151,7 +163,7 @@ def test_session_lifecycle_serial_pause_resume_close(tmp_path):
     assert [a["kind"] for a in audit].count("mouse_move") == 2
     # Close releases the lock: a new session may start.
     svc.close_session(sid)
-    sess2 = svc.start_session(bot_key="brief-bot", actor="owner")
+    sess2 = svc.start_session(bot_key="brief-bot", actor="owner", space_id="space-test", company_id="co-test")
     svc.close_session(sess2["session_id"])
 
 
@@ -161,7 +173,7 @@ def test_approval_flow_uses_workflow_store_and_runtime(tmp_path):
     store = WorkflowStore(str(tmp_path / "wf.db"))
     runtime = WorkflowRuntime(store=store)
     svc = make_service(tmp_path, whitelist_check=ALLOW, workflow_store=store)
-    sess = svc.start_session(bot_key="brief-bot", actor="owner", owner_account_id="owner")
+    sess = svc.start_session(bot_key="brief-bot", actor="owner", owner_account_id="owner", space_id="space-test", company_id="co-test")
     sid = sess["session_id"]
 
     # Approval-required action: NOT executed, one canonical record created.
@@ -194,7 +206,7 @@ def test_rejected_approval_never_executes(tmp_path):
     store = WorkflowStore(str(tmp_path / "wf.db"))
     runtime = WorkflowRuntime(store=store)
     svc = make_service(tmp_path, whitelist_check=ALLOW, workflow_store=store)
-    sess = svc.start_session(bot_key="brief-bot", actor="owner", owner_account_id="owner")
+    sess = svc.start_session(bot_key="brief-bot", actor="owner", owner_account_id="owner", space_id="space-test", company_id="co-test")
     sid = sess["session_id"]
     out = svc.execute(sid, "browser_navigate", {"url": "https://example.test/"})
     runtime.apply_approval_decision(out["approval_id"], decision="rejected",
@@ -211,7 +223,7 @@ def test_no_workflow_store_approval_kind_fails_closed(tmp_path):
     svc._workflow_store = None
     # Force the no-store path deterministically: stub the lazy loader.
     svc._store = lambda: None  # type: ignore[method-assign]
-    sess = svc.start_session(bot_key="brief-bot", actor="owner")
+    sess = svc.start_session(bot_key="brief-bot", actor="owner", space_id="space-test", company_id="co-test")
     with pytest.raises(BlockedError):
         svc.execute(sess["session_id"], "mouse_click", {"x": 1, "y": 1})
     svc.close_session(sess["session_id"])

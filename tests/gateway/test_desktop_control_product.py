@@ -33,11 +33,17 @@ def client(tmp_path, monkeypatch):
     import src.gateway.approvals as approvals_module
     monkeypatch.setattr(approvals_module, 'get_workflow_store', lambda *a, **k: store)
     monkeypatch.setattr(approvals_module, 'get_workflow_runtime', lambda *a, **k: runtime)
+    from src.computer.lease import ComputerLeaseRegistry
+
+    registry = ComputerLeaseRegistry(str(tmp_path / "leases.db"))
+    registry.set_space_desktop_enabled("space-test", True,
+                                       company_id="co-test")
     svc = DesktopSessionService(
         whitelist_check=lambda bot, tool: bot == "brief-bot",
         workflow_store=store,
         backend_factory=lambda: (FakeDesktopBackend(), FakeBrowserBackend(PAGES)),
         lock_root=tmp_path,
+        computer_registry=registry,
     )
     from src.gateway.ai_management import GoalViewer
     owner_viewer = GoalViewer(principal='root', subtree=('root',), is_root=True)
@@ -51,15 +57,19 @@ def client(tmp_path, monkeypatch):
 
 def test_gateway_session_flow_and_lock_conflict(client):
     c, _svc = client
-    r = c.post("/v1/desktop-control/sessions", json={"bot_key": "brief-bot"})
+    r = c.post("/v1/desktop-control/sessions", json={"bot_key": "brief-bot", "space_id": "space-test",
+                       "company_id": "co-test"})
     assert r.status_code == 201, r.text
     sid = r.json()["session"]["session_id"]
     # whitelist: ungranted bot -> 403
     r2 = c.post("/v1/desktop-control/sessions", json={"bot_key": "stranger"})
     assert r2.status_code == 403
-    # serial: second session while first holds the desktop -> 409
-    r3 = c.post("/v1/desktop-control/sessions", json={"bot_key": "brief-bot"})
-    assert r3.status_code == 409
+    # serial: second session while first holds the lease -> 403
+    # bot_already_leased (one Bot, one live computer lease)
+    r3 = c.post("/v1/desktop-control/sessions", json={"bot_key": "brief-bot", "space_id": "space-test",
+                       "company_id": "co-test"})
+    assert r3.status_code == 403
+    assert r3.json()["detail"]["code"] == "bot_already_leased"
     # plain action executes
     ra = c.post(f"/v1/desktop-control/sessions/{sid}/actions",
                 json={"kind": "mouse_move", "params": {"x": 7, "y": 8}})
@@ -76,13 +86,15 @@ def test_gateway_session_flow_and_lock_conflict(client):
     # close releases: new session can start
     assert c.post(f"/v1/desktop-control/sessions/{sid}/close").status_code == 200
     assert c.post("/v1/desktop-control/sessions",
-                  json={"bot_key": "brief-bot"}).status_code == 201
+                  json={"bot_key": "brief-bot", "space_id": "space-test",
+                       "company_id": "co-test"}).status_code == 201
 
 
 def test_gateway_approval_lands_in_existing_approvals_face(client):
     c, _svc = client
     sid = c.post("/v1/desktop-control/sessions",
-                 json={"bot_key": "brief-bot"}).json()["session"]["session_id"]
+                 json={"bot_key": "brief-bot", "space_id": "space-test",
+                       "company_id": "co-test"}).json()["session"]["session_id"]
     out = c.post(f"/v1/desktop-control/sessions/{sid}/actions",
                  json={"kind": "mouse_click", "params": {"x": 2, "y": 3}})
     assert out.status_code == 200 and out.json()["status"] == "pending_approval"

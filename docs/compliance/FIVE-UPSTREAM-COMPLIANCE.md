@@ -11,7 +11,7 @@
 ## Hermes Agent (NousResearch/hermes-agent)
 移植包：`src/integrations/hermes/`
 
-#### `src/integrations/hermes/THIRD_PARTY_NOTICES.md` (md5 `ac85ef31b317ffba4b1d492a8be6b87a`, 8768 bytes, verbatim)
+#### `src/integrations/hermes/THIRD_PARTY_NOTICES.md` (md5 `956f90ba064929764b682adada0422f1`, 10403 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Hermes Agent ports (F line)
@@ -101,7 +101,8 @@ reuse Nous Research's registered client credentials.
 ## Wiring (feature/f-wire)
 
 - text_sanitize.py wired into bot-terminal subprocess output
-  (src/ai/desktop_control/terminal.py), flag still default OFF, rollback
+  (src/computer/terminal/local.py since backend-five3 shard A; the old
+  src/ai/desktop_control/terminal.py was deleted), flag still default OFF, rollback
   = unset JARVIS_HERMES_TEXT_SANITIZE_ENABLED.
 - skill_draft.py risk scan wired into the skill install preview
   (src/gateway/skill_packages.py) as advisory findings, flag
@@ -179,9 +180,34 @@ reuse Nous Research's registered client credentials.
   self-protection adapted from agent/runtime_self_protection.py
   (hosted-sandbox hook removed), same pinned commit. Always on, no
   feature flag, no new dependencies. Registered in SBOM-hermes.json.
+
+- src/ai/delegation_registry.py (backend-five batch3 shard C,
+  2026-12-19): delegation registration sole surface adapted from
+  upstream agent/subagents/registry.py (active/recent bounded registry,
+  spawn pause, ancestor depth cap 8) at the same pinned commit;
+  JARVIS Space ownership + cross-Space fail-closed + chain cycle/depth
+  layer new. Always on, no feature flag, no new dependencies.
+  Registered in SBOM-hermes.json.
+- src/computer/terminal/ (backend-five batch3 shard A, 2026-12-19):
+  Terminal sole authority. approval/detection 23 modules direct-ported
+  (MIT header per file; import paths rewritten; hermes-home spellings
+  also cover the JARVIS home; SHELL_RC_FILES inlined; strip_ansi bound
+  to the already-ported text_sanitize). terminal_backends local face
+  adapted (local/environment/foreground/output/streams, lifecycle,
+  terminal_scope/teardown_scope, workspace_paths, local_env_policy,
+  env_passthrough, local_secret_handoff, environment_session_env,
+  process_registry ownership/termination/env_scope/env_log,
+  credential_files, config, path_utils direct-ported). Not ported or
+  enabled: cloud terminal (daytona/modal/vercel), docker/ssh remote
+  backends, sudo password injection/askpass, cua-driver,
+  self_repo_guard, sudo_stdin, PTY/winpty process registry body.
+  Space-bound actions fail closed; sensitive commands always ask
+  under all four permission_center approval tiers; credentials only
+  via vault short-lived injection, never persisted or logged.
+  Registered in SBOM-hermes.json (9 terminal components).
 ````
 
-#### `src/integrations/hermes/SBOM-hermes.json` (md5 `fa3dad0d52ced8bd69176eba4fad191e`, 11188 bytes, verbatim)
+#### `src/integrations/hermes/SBOM-hermes.json` (md5 `6285986ca9a9d5f0cfaf5caec4c02842`, 24311 bytes, verbatim)
 
 ````json
 {
@@ -254,8 +280,9 @@ reuse Nous Research's registered client credentials.
       "vendored_or_third_party": [],
       "modifications": "Code-level rewrite (not verbatim, no upstream code executed); default on, wired into bot-terminal subprocess output and desktop gateway-failure evidence lines (replacing the weaker local ANSI regex in src/desktop/gateway_failure.py -- one implementation); TAG/bidi stripping composed in, fail-open on port error; Unicode-TAG behaviour credited upstream to block/goose#10746, credit retained.",
       "wired_into": [
-        "src/ai/desktop_control/terminal.py",
-        "src/desktop/gateway_failure.py"
+        "src/desktop/gateway_failure.py",
+        "src/computer/terminal/local.py",
+        "src/computer/terminal/detection/patterns.py"
       ],
       "wiring_status": "wired default-on: bot-terminal subprocess output + desktop gateway-failure evidence lines (fail-open)",
       "notice_file": null,
@@ -344,6 +371,239 @@ reuse Nous Research's registered client credentials.
       "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
       "notice_file": null,
       "port_type": "adapted port (near-verbatim; naming + one hook removal)"
+    },
+    {
+      "jarvis_path": "src/ai/delegation_registry.py",
+      "upstream_paths": [
+        "agent/subagents/registry.py",
+        "agent/delegation_registry.py"
+      ],
+      "upstream_tests": [],
+      "license": "MIT",
+      "feature_flag": "none (always on; delegation registration sole surface)",
+      "dependencies_introduced": [],
+      "vendored_or_third_party": [],
+      "modifications": "Backend-five batch3 shard C 2026-12-19 (序6 Orchestrator convergence): live-subagent registry model adapted (active table + bounded FIFO recent cap 200 + spawn-pause + ancestor depth cap MAX_ANCESTOR_HOPS=8); upstream steer/stop control plane and gateway authority capture not ported (Hermes-internal deps). JARVIS layer: every delegation carries space_id + parent/child agent ownership, cross-Space delegation refused fail-closed, delegation chain via contextvar for cycle/depth protection across nested orchestration. TeamOrchestrator (Orchestrator sole authority) registers before every dispatch; duplicate dispatch/planning surfaces committee.py, specialized_agents.py, planner/ deleted (production callers zero, ten-check).",
+      "wired_into": [
+        "src/ai/orchestration.py"
+      ],
+      "wiring_status": "wired default-on: TeamOrchestrator registers each member dispatch (cross-Space/cycle/depth rejected before runner, no substitute); kernel_tools refuses mixed-Space groups; agent_goal propagates bot space_id",
+      "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
+      "notice_file": null,
+      "port_type": "adapted port (registry mechanics adapted; JARVIS Space/chain layer new)"
+    },
+    {
+      "component_name": "terminal_detection",
+      "jarvis_path": "src/computer/terminal/detection/patterns.py",
+      "upstream_paths": [
+        "approval/detection/ansi_c.py",
+        "approval/detection/applescript.py",
+        "approval/detection/config_set.py",
+        "approval/detection/deny_projection.py",
+        "approval/detection/env_split.py",
+        "approval/detection/fetch_exec.py",
+        "approval/detection/git_options.py",
+        "approval/detection/grep_spans.py",
+        "approval/detection/hermes_store.py",
+        "approval/detection/home_fold.py",
+        "approval/detection/parser_budget.py",
+        "approval/detection/patterns.py",
+        "approval/detection/pipe_launchers.py",
+        "approval/detection/quoted_args.py",
+        "approval/detection/quoted_newlines.py",
+        "approval/detection/remote_power.py",
+        "approval/detection/remote_vcs.py",
+        "approval/detection/shell_heredoc.py",
+        "approval/detection/shell_tokens.py",
+        "approval/detection/variation_selectors.py",
+        "approval/detection/windows_hardline.py",
+        "approval/detection/wmic.py",
+        "approval/detection/wrappers.py"
+      ],
+      "license": "MIT",
+      "feature_flag": "none (always on; terminal execution itself flag-gated default off)",
+      "dependencies_introduced": [],
+      "vendored_or_third_party": [],
+      "modifications": "Backend-five batch3 shard A 2026-12-19: 23 detection modules direct-ported (MIT header per file) into src/computer/terminal/detection/; import paths rewritten, hermes-home spellings also cover JARVIS home, SHELL_RC_FILES inlined, strip_ansi bound to already-ported text_sanitize. Not ported: self_repo_guard (hermes_cli coupling; JARVIS self-protection already in runtime_self_protection), sudo_stdin (secret_scope coupling; sudo always-ask in risk layer).",
+      "wired_into": [
+        "src/computer/terminal/risk.py"
+      ],
+      "wiring_status": "wired default-on: every bot-terminal and owner-shell command risk-scanned; hardline refused, sensitive always asks",
+      "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
+      "notice_file": null,
+      "port_type": "adapted port (see modifications)"
+    },
+    {
+      "component_name": "terminal_risk_gate",
+      "jarvis_path": "src/computer/terminal/risk.py",
+      "upstream_paths": [
+        "approval/detection/patterns.py",
+        "approval/gate.py",
+        "approval/floors.py"
+      ],
+      "license": "MIT",
+      "feature_flag": "none (always on; terminal execution itself flag-gated default off)",
+      "dependencies_introduced": [],
+      "vendored_or_third_party": [],
+      "modifications": "JARVIS layer over ported detection: risk levels safe/dangerous/sensitive/hardline mapped to permission_center four approval tiers (sensitive/hardline always ask, all tiers); sudo bound to always-ask approval, sudo password injection not enabled. gate.py is the owner-shell gate succeeding deleted src/automation/shell.py (space_id required fail-closed).",
+      "wired_into": [
+        "src/computer/terminal/service.py",
+        "src/gateway/automation.py"
+      ],
+      "wiring_status": "wired default-on in bot terminal + owner shell gate",
+      "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
+      "notice_file": null,
+      "port_type": "adapted port (see modifications)"
+    },
+    {
+      "component_name": "terminal_local",
+      "jarvis_path": "src/computer/terminal/local.py",
+      "upstream_paths": [
+        "terminal_backends/local.py",
+        "terminal_backends/environment.py",
+        "terminal_backends/environment_foreground.py",
+        "terminal_backends/environment_output.py",
+        "terminal_backends/streams.py"
+      ],
+      "license": "MIT",
+      "feature_flag": "none (always on; terminal execution itself flag-gated default off)",
+      "dependencies_introduced": [],
+      "vendored_or_third_party": [],
+      "modifications": "Local-environment face adapted (upstream local.py/environment.py couple to hermes_cli/gateway/psutil/pty; not copied wholesale): argv-only execution, per-Space cwd confinement, secret-stripped child env, vault-injected values scrubbed from output, timeout kills process group, output cap + text_sanitize. Cloud/docker/ssh backends not ported/enabled.",
+      "wired_into": [
+        "src/computer/terminal/service.py"
+      ],
+      "wiring_status": "wired: bot terminal execution backend (flag default off, per-command approval)",
+      "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
+      "notice_file": null,
+      "port_type": "adapted port (see modifications)"
+    },
+    {
+      "component_name": "terminal_service",
+      "jarvis_path": "src/computer/terminal/service.py",
+      "upstream_paths": [
+        "terminal_backends/lifecycle.py",
+        "terminal_backends/terminal_scope.py",
+        "approval/gate.py"
+      ],
+      "license": "MIT",
+      "feature_flag": "none (always on; terminal execution itself flag-gated default off)",
+      "dependencies_introduced": [],
+      "vendored_or_third_party": [],
+      "modifications": "Per-bot terminal session service succeeding deleted src/ai/desktop_control/terminal.py: Space-bound sessions (missing/cross Space fail-closed), per-command workflow approval with command+space+secret-names hash binding, hardline never creates approval, vault secret names only in approval, values injected at execution instant.",
+      "wired_into": [
+        "src/gateway/desktop_control.py"
+      ],
+      "wiring_status": "wired: /v1/desktop-control per-bot terminal (flag default off)",
+      "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
+      "notice_file": null,
+      "port_type": "adapted port (see modifications)"
+    },
+    {
+      "component_name": "terminal_env_policy",
+      "jarvis_path": "src/computer/terminal/env_policy.py",
+      "upstream_paths": [
+        "terminal_backends/local_env_policy.py",
+        "terminal_backends/env_passthrough.py",
+        "terminal_backends/local_secret_handoff.py",
+        "terminal_backends/environment_session_env.py"
+      ],
+      "license": "MIT",
+      "feature_flag": "none (always on; terminal execution itself flag-gated default off)",
+      "dependencies_introduced": [],
+      "vendored_or_third_party": [],
+      "modifications": "Child-env secret scrub + passthrough registry adapted (secret-looking names can never passthrough); vault short-lived injection + output value scrubbing. No secret values persisted or logged.",
+      "wired_into": [
+        "src/computer/terminal/local.py"
+      ],
+      "wiring_status": "wired default-on in local execution",
+      "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
+      "notice_file": null,
+      "port_type": "adapted port (see modifications)"
+    },
+    {
+      "component_name": "terminal_workspace_scope",
+      "jarvis_path": "src/computer/terminal/workspace.py",
+      "upstream_paths": [
+        "terminal_backends/workspace_paths.py",
+        "terminal_backends/terminal_scope.py",
+        "terminal_backends/teardown_scope.py",
+        "terminal_backends/hosted_scope.py"
+      ],
+      "license": "MIT",
+      "feature_flag": "none (always on; terminal execution itself flag-gated default off)",
+      "dependencies_introduced": [],
+      "vendored_or_third_party": [],
+      "modifications": "Per-Space workspace directories + path confinement + contextvar terminal scope (cross-Space bind refused). scope.py/lifecycle.py/config.py in same package carry scope/lifecycle/config faces; cloud/hosted scope not enabled.",
+      "wired_into": [
+        "src/computer/terminal/service.py",
+        "src/computer/terminal/local.py"
+      ],
+      "wiring_status": "wired default-on",
+      "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
+      "notice_file": null,
+      "port_type": "adapted port (see modifications)"
+    },
+    {
+      "component_name": "terminal_process_registry",
+      "jarvis_path": "src/computer/terminal/process_registry.py",
+      "upstream_paths": [
+        "terminal_backends/process_registry.py",
+        "terminal_backends/process_registry_ownership.py",
+        "terminal_backends/process_registry_termination.py",
+        "terminal_backends/process_registry_env_scope.py",
+        "terminal_backends/process_registry_env_log.py"
+      ],
+      "license": "MIT",
+      "feature_flag": "none (always on; terminal execution itself flag-gated default off)",
+      "dependencies_introduced": [],
+      "vendored_or_third_party": [],
+      "modifications": "Ownership/termination face adapted: registry of locally spawned processes with space/bot/session ownership, per-Space emergency termination (process-group TERM then KILL), cross-Space terminate refused. PTY/winpty registry body not ported (ptyprocess/winpty/gateway coupling).",
+      "wired_into": [
+        "src/computer/terminal/local.py"
+      ],
+      "wiring_status": "wired default-on",
+      "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
+      "notice_file": null,
+      "port_type": "adapted port (see modifications)"
+    },
+    {
+      "component_name": "terminal_credential_files",
+      "jarvis_path": "src/computer/terminal/credential_files.py",
+      "upstream_paths": [
+        "terminal_backends/credential_files.py"
+      ],
+      "license": "MIT",
+      "feature_flag": "none (always on; terminal execution itself flag-gated default off)",
+      "dependencies_introduced": [],
+      "vendored_or_third_party": [],
+      "modifications": "Local face adapted: per-Space credential-file path registry with containment checks; never reads/copies file contents, no container mounts. Credential values only via vault injection.",
+      "wired_into": [
+        "src/computer/terminal/__init__.py"
+      ],
+      "wiring_status": "registered API; no production caller yet (vault injection is the live credential path)",
+      "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
+      "notice_file": null,
+      "port_type": "adapted port (see modifications)"
+    },
+    {
+      "component_name": "terminal_path_utils",
+      "jarvis_path": "src/computer/terminal/path_utils.py",
+      "upstream_paths": [
+        "terminal_backends/path_utils.py"
+      ],
+      "license": "MIT",
+      "feature_flag": "none (always on; terminal execution itself flag-gated default off)",
+      "dependencies_introduced": [],
+      "vendored_or_third_party": [],
+      "modifications": "Direct port, unmodified except MIT header: collision-safe sandbox/workspace directory naming.",
+      "wired_into": [
+        "src/computer/terminal/workspace.py"
+      ],
+      "wiring_status": "wired default-on",
+      "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
+      "notice_file": null,
+      "port_type": "adapted port (see modifications)"
     }
   ]
 }
@@ -389,7 +649,7 @@ registered client credentials.
 ## OpenClaw
 移植包：`src/integrations/openclaw/`
 
-#### `src/integrations/openclaw/THIRD_PARTY_NOTICES.md` (md5 `a85fbec2fd038944d30fdd7ccfd6cfe0`, 5759 bytes, verbatim)
+#### `src/integrations/openclaw/THIRD_PARTY_NOTICES.md` (md5 `addedc78c26ad5280ee508744709c9a2`, 6123 bytes, verbatim)
 
 ````markdown
 # Third-party notices — OpenClaw design ports (F line)
@@ -504,9 +764,16 @@ SOFTWARE.
   utf16 approval-card assembly preserves the approval-id tail.
   No new dependencies, no upstream code copied, channels
   themselves stay closed until Hughes opens them.
+
+## Backend-five batch 3 (2026-12-19)
+- src/computer/sandbox_policy.py: pure algorithms rewritten from
+  src/agents/sandbox/{bind-spec,mount-plan,validate-sandbox-security,
+  sanitize-env-vars}.ts @ 66c4daa (no TS copied), wired as the single
+  sandbox validation layer for plugins/sandbox and Computer.
+  No new dependencies; LICENSE.txt unchanged verbatim copy.
 ````
 
-#### `src/integrations/openclaw/SBOM-openclaw.json` (md5 `b46752008d2006c78abb9bd0b5c8ff82`, 3751 bytes, verbatim)
+#### `src/integrations/openclaw/SBOM-openclaw.json` (md5 `7cb1135c3018f7b98a5f062fe0895fcb`, 5472 bytes, verbatim)
 
 ````json
 {
@@ -535,17 +802,15 @@ SOFTWARE.
       "jarvis_path": "src/integrations/openclaw/balanced_json.py",
       "license": "MIT",
       "license_file": "src/integrations/openclaw/LICENSE.txt (verbatim upstream LICENSE)",
-      "modifications": "Code-level rewrite TypeScript->Python; dataclass result and opener validation; flag gate default on (2026-12-19); wired (feature/f-wire) into planner LLM-output parser.",
+      "modifications": "Code-level rewrite TypeScript->Python; dataclass result and opener validation; flag gate default on (2026-12-19); wired (feature/f-wire) into planner LLM-output parser. Consumer deleted 2026-12-19; see wiring_status.",
       "notice_file": null,
       "port_type": "rewrite (algorithm/index contract item-by-item; no TS text copied verbatim)",
       "upstream_paths": [
         "packages/normalization-core/src/balanced-json.ts"
       ],
       "vendored_or_third_party": [],
-      "wired_into": [
-        "src/ai/planner/parser.py"
-      ],
-      "wiring_status": "wired: planner LLM-output parser (default on, fail-open to regex path)"
+      "wired_into": [],
+      "wiring_status": "retired 2026-12-19 (backend-five3 orch shard): sole consumer src/ai/planner/parser.py deleted as duplicate planning surface (production planning = llm_decomposer+planner_contract, parse_json_payload raw_decode scan); port retained pending owner-line delete-or-rewire decision"
     },
     {
       "dependencies_introduced": [],
@@ -564,6 +829,28 @@ SOFTWARE.
         "src/ai/channels.py"
       ],
       "wiring_status": "wired: channels outbound truncation (default on, fail-open)"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (validation always on; dangerous binds refused, secret env stripped)",
+      "jarvis_path": "src/computer/sandbox_policy.py",
+      "license": "MIT",
+      "license_file": "src/integrations/openclaw/LICENSE.txt (verbatim upstream LICENSE)",
+      "modifications": "Pure algorithms rewritten TS->Python (no TS copied): bind-spec split incl. Windows drive-letter rule, blocked host/home paths and docker.sock, reserved container targets, mount-plan collision/overlap and allowed-roots (Space) confinement, env sanitization (secret names, strict allowlist, NUL/32KiB/base64-credential values), privileged/dangerous-capability/device/unconfined-profile/host-network rejection. No dangerouslyAllow escape hatch carried over.",
+      "notice_file": null,
+      "port_type": "rewrite (algorithm/constants item-by-item; no TS text copied verbatim)",
+      "upstream_paths": [
+        "src/agents/sandbox/bind-spec.ts",
+        "src/agents/sandbox/mount-plan.ts",
+        "src/agents/sandbox/validate-sandbox-security.ts",
+        "src/agents/sandbox/sanitize-env-vars.ts"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/plugins/sandbox/backends/manager.py",
+        "src/plugins/sandbox/backends/docker_backend.py"
+      ],
+      "wiring_status": "wired: single validation layer for plugins/sandbox manager + docker backend; Computer sandbox shares the same layer, execution backends separately registered"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",
@@ -1444,7 +1731,7 @@ SOFTWARE.
 ## Rakazo
 移植包：`src/integrations/rakazo/`
 
-#### `src/integrations/rakazo/THIRD_PARTY_NOTICES.md` (md5 `f3d11b25803f49f4b13b147403d7cfbb`, 6540 bytes, verbatim)
+#### `src/integrations/rakazo/THIRD_PARTY_NOTICES.md` (md5 `d1079ccc83377cb455fd5bfb1b095721`, 7131 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Rakazo design ports (F line)
@@ -1573,9 +1860,20 @@ section 4(d) so it travels with any future redistribution.
   GET /v1/desktop-control/bots/{id}/computer + frontend panel.
 - layout_ratios frontend now consumes GET layout-config.
 - No new dependencies; LICENSE.txt / NOTICE.txt unchanged.
+
+## Backend-five batch 3 (2026-12-19)
+- src/computer/lease.py: model borrowed from
+  packages/adapters/src/computers/{computer-execution-lease,
+  computer-lifecycle,computer-recovery,computer-idle,computer-wake,
+  computer-replacement,bot-computer-switch}.ts @ 1cf4ae3,
+  re-implemented in Python (no upstream code copied); modified files
+  are marked in the module docstring (Apache-2.0 section 4(b)).
+  Jarvis Space isolation + per-Space desktop default-off layered on
+  top; SQLite registry; no Node sidecar, no cloud/cua enablement.
+  LICENSE.txt / NOTICE.txt unchanged verbatim copies.
 ````
 
-#### `src/integrations/rakazo/SBOM-rakazo.json` (md5 `0c868a6a03816d0c60343b19a6db8467`, 6348 bytes, verbatim)
+#### `src/integrations/rakazo/SBOM-rakazo.json` (md5 `423a1536e99cba0f0acbaf8ad4fe7595`, 8021 bytes, verbatim)
 
 ````json
 {
@@ -1641,17 +1939,17 @@ section 4(d) so it travels with any future redistribution.
     },
     {
       "dependencies_introduced": [],
-      "license": "Apache-2.0",
-      "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
-      "notice_file": "src/integrations/rakazo/NOTICE.txt (verbatim upstream NOTICE)",
-      "port_type": "code-level rewrite TypeScript->Python (upstream format/semantics; no TS text copied verbatim)",
-      "vendored_or_third_party": [],
       "feature_flag": "none (default on; no flag)",
       "jarvis_path": "src/integrations/rakazo/message_pages.py",
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
       "modifications": "loadMessagePage cursor/around semantics transplanted in upstream ThreadMessagePage format; Jarvis Space/owner gate applied by caller, peer-run filtering has no Jarvis equivalent and is not faked.",
+      "notice_file": "src/integrations/rakazo/NOTICE.txt (verbatim upstream NOTICE)",
+      "port_type": "code-level rewrite TypeScript->Python (upstream format/semantics; no TS text copied verbatim)",
       "upstream_paths": [
         "apps/api/src/threads/thread-message-pages.ts"
       ],
+      "vendored_or_third_party": [],
       "wired_into": [
         "src/ai/conversation_store.py"
       ],
@@ -1659,21 +1957,46 @@ section 4(d) so it travels with any future redistribution.
     },
     {
       "dependencies_introduced": [],
-      "license": "Apache-2.0",
-      "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
-      "notice_file": "src/integrations/rakazo/NOTICE.txt (verbatim upstream NOTICE)",
-      "port_type": "code-level rewrite TypeScript->Python (upstream format/semantics; no TS text copied verbatim)",
-      "vendored_or_third_party": [],
       "feature_flag": "none (default on; no flag)",
       "jarvis_path": "src/integrations/rakazo/computer_status.py",
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
       "modifications": "toComputerStatus state normalisation/takeover-privacy transplanted in upstream ComputerStatus format; computer row derived from real desktop/browser/terminal state, no lease fabricated.",
+      "notice_file": "src/integrations/rakazo/NOTICE.txt (verbatim upstream NOTICE)",
+      "port_type": "code-level rewrite TypeScript->Python (upstream format/semantics; no TS text copied verbatim)",
       "upstream_paths": [
         "apps/api/src/computers/computer-status.ts"
       ],
+      "vendored_or_third_party": [],
       "wired_into": [
         "src/gateway/desktop_control.py"
       ],
       "wiring_status": "wired: GET /v1/desktop-control/bots/{id}/computer status (default on), frontend computer panel consumes it"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (local desktop default OFF per Space; explicit per-Space opt-in in the registry)",
+      "jarvis_path": "src/computer/lease.py",
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
+      "modifications": "Model borrowed, Python rewrite (no TS copied): execution-lease TTL/fence/foreign-holder-busy/abandoned-claim fail-closed, lifecycle state set, damage recovery, idle/wake/replacement/explicit switch; Jarvis Space/company/Bot isolation and per-Space desktop switch layered on top, SQLite instead of Postgres. No Node sidecar, no cloud/cua backend enabled.",
+      "notice_file": "src/integrations/rakazo/NOTICE.txt (verbatim upstream NOTICE)",
+      "port_type": "model port (re-implemented for Jarvis; no upstream code copied)",
+      "upstream_paths": [
+        "packages/adapters/src/computers/computer-execution-lease.ts",
+        "packages/adapters/src/computers/computer-lifecycle.ts",
+        "packages/adapters/src/computers/computer-recovery.ts",
+        "packages/adapters/src/computers/computer-idle.ts",
+        "packages/adapters/src/computers/computer-wake.ts",
+        "packages/adapters/src/computers/computer-replacement.ts",
+        "packages/adapters/src/computers/bot-computer-switch.ts"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/desktop_control/service.py",
+        "src/automation/gate.py"
+      ],
+      "wiring_status": "wired: desktop session start/execute assert lease + per-Space switch (default off); automation gate Space check reads the same registry"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",
