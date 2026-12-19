@@ -23,6 +23,7 @@ def test_workbench_sources_exist():
                  "terminal-island.tsx", "files-island.tsx",
                  "skills-island.tsx", "apps-island.tsx",
                  "session-island.tsx", "notify-island.tsx", "mobile-island.tsx",
+                 "cards-island.tsx",
                  "live-updates.ts", "markdown-stream-blocks.ts",
                  "transcript-follow.ts", "entry.ts"):
         assert (ROOT / "frontend/src/workbench" / name).is_file(), name
@@ -43,7 +44,7 @@ def test_no_patch_overlap_in_replaced_modules():
                      "files-island.tsx", "skills-island.tsx",
                      "apps-island.tsx", "session-island.tsx",
                      "notify-island.tsx", "mobile-island.tsx",
-                     "live-updates.ts", "entry.ts")
+                     "cards-island.tsx", "live-updates.ts", "entry.ts")
     )
     # Structured snapshots only: no HTML-string channel, no local style block.
     assert "dangerouslySetInnerHTML" not in workbench
@@ -66,6 +67,7 @@ def test_no_patch_overlap_in_replaced_modules():
         for p in (ROOT / "frontend/src").rglob("*") if p.is_file())
     assert src_files == [
         "workbench/apps-island.tsx",
+        "workbench/cards-island.tsx",
         "workbench/computer-island.tsx",
         "workbench/connect-island.tsx",
         "workbench/create-island.tsx",
@@ -292,3 +294,30 @@ def test_sessions_notify_mobile_islands_third_batch():
                  "连接模型", "设置"):
         assert term in mobile, term
     assert "phHead" in HTML and "phFoot" in HTML and "phMenu" in HTML
+
+
+def test_cards_island_fourth_batch():
+    """片C: misc cards island; old HTML-string builders deleted."""
+    cards = (ROOT / "frontend/src/workbench/cards-island.tsx").read_text(
+        encoding="utf-8")
+    assert "Paperclip" in cards and "MIT" in cards and "76e93e69" in cards
+    assert "Rakazo" in cards and "Apache-2.0" in cards
+    for term in ("dangerouslySetInnerHTML", "<style", "localStorage",
+                 "console."):
+        assert term not in cards, term
+    assert 'type="password"' in cards and 'autoComplete="off"' in cards
+    author = HTML.split("__JARVIS_ISLANDS_END__", 1)[1]
+    import re as _re
+    for name in ("advCardsHTML", "fileCardHTML", "pluginStatusCardHTML",
+                 "pushRowHTML", "reminderRoutineHTML", "tasksHTML",
+                 "ownBadgeHTML", "ownPickHTML", "ownQuickHTML", "avHTML",
+                 "stateBadgeHTML"):
+        assert not _re.search(r"\b" + name + r"\b", author), name
+    for term in ("renderCardIsland", "jcMountCards", "__jcCards",
+                 'data-jc-card="plugin"', 'data-jc-card="push"',
+                 'data-jc-card="reminder"', 'data-jc-card="file"',
+                 'data-jc-card="ownQuick"', 'data-jc-card="bcTasks"',
+                 "startupPlugins", "listReminders", "listRoutines",
+                 "createReminder", "createRoutine", "searchFiles",
+                 "createVaultEntry", "connectNotion"):
+        assert term in author, term

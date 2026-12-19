@@ -74,7 +74,7 @@ def _seed_real_spaces(tmp_path, monkeypatch):
 
 def test_index_ownership_ui_wired_single_seam():
     for hook in (
-            "ownNorm", "ownLabel", "ownBadgeHTML", "ownPickHTML",
+            "ownNorm", "ownLabel", "jcOwnBadgeHost", "jcOwnPickHost",
             "ownFromPick", "curSpaceId",
             "所有空间都能用",  # Hughes 2026-12-17 批准内部术语换人话，scope 值不变
             "vault-f-space", "vault-import-space", "p35f-vault-space",

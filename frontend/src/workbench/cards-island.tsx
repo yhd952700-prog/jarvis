@@ -1,0 +1,519 @@
+// JARVIS misc cards island: plugin status, system push row, reminders /
+// routines, file area card, vault quick-connect card, computer-console
+// task section, ownership badge/picker and employee state badge.
+//
+// Card/row presentation adapted from Paperclip settings + issue surfaces
+// (MIT, Copyright (c) 2025 Paperclip AI; upstream 76e93e69) and Rakazo
+// settings sections (Apache-2.0, upstream 1cf4ae33), rendered in JARVIS
+// form with the existing set-*/card/chip classes — no upstream navigation
+// or theme. State authority stays with the page store + JarvisAdapter
+// single channels (startupPlugins, push subscription, reminders/routines,
+// files, vault/connect); the island renders structured snapshots and
+// emits intents through one bridge. Credentials are memory-only form
+// fields read by the host on submit and cleared there; nothing is
+// persisted or logged here. No HTML-string channel, no component-local
+// style block, no second event/state channel: refresh flows through the
+// existing renderSettings / live-updates paths. Dual-engine note: this
+// is the Node/Vite-built component layer; a future Node sidecar runtime
+// talks to the same adapter/event contract and must not add a second
+// renderer or state store for these cards. Space ownership labels are
+// display only — the server remains the isolation authority.
+import React from "react";
+import { renderInto } from "./islands";
+
+export interface OwnPickSnapshot {
+  cls: string;
+  label: string;
+  selected: string;
+  options: { value: string; label: string }[];
+}
+export interface OwnBadgeSnapshot {
+  scope: string;
+  spaceId: string;
+  label: string;
+}
+export interface StateBadgeSnapshot {
+  state: string;
+  label: string;
+  color: string;
+  title: string;
+}
+export interface PluginSnapshot {
+  live: boolean;
+  open: boolean;
+  loading: boolean;
+  err: string;
+  missing: boolean;
+  statusLabel: string;
+  status: string;
+  total: string;
+  activated: string;
+  pending: string;
+  failed: string;
+  failures: { pluginId: string; error: string }[];
+  hasData: boolean;
+}
+export interface PushSnapshot {
+  label: string;
+  detail: string;
+  counts: string;
+  busy: boolean;
+  msg: string;
+  error: string;
+  actions: { text: string; act: string; disabled: boolean }[];
+}
+export interface ReminderRow {
+  id: string;
+  name: string;
+  sub: string;
+}
+export interface ReminderSnapshot {
+  live: boolean;
+  loading: boolean;
+  error: string;
+  reminders: ReminderRow[];
+  routines: ReminderRow[];
+}
+export interface FileEntryRow {
+  kind: "entry" | "dir" | "file";
+  label: string;
+  sub: string;
+  path: string;
+  name: string;
+}
+export interface FileSnapshot {
+  busy: string;
+  loaded: boolean;
+  headSub: string;
+  refreshLabel: string;
+  spaceRows: FileEntryRow[];
+  path: string;
+  entryCount: number;
+  parent: string | null;
+  viewerShared: boolean;
+  entries: FileEntryRow[];
+  preview: { path: string; size: number | null; content: string } | null;
+  noSpaces: boolean;
+  searchQ: string;
+  searchResults: FileEntryRow[] | null;
+  msg: string;
+}
+export interface OwnQuickSnapshot {
+  vaultPick: OwnPickSnapshot;
+  connPick: OwnPickSnapshot;
+}
+export interface BcTasksSnapshot {
+  live: boolean;
+  loading: boolean;
+  tasks: { id: string; title: string; status: string; error: string; open: boolean }[];
+  currentTitle: string;
+}
+export type CardSnapshot =
+  | PluginSnapshot | PushSnapshot | ReminderSnapshot | FileSnapshot
+  | OwnQuickSnapshot | BcTasksSnapshot | OwnBadgeSnapshot
+  | OwnPickSnapshot | StateBadgeSnapshot;
+export interface CardBridge {
+  onAct(act: string, arg?: string, arg2?: string): void;
+  onPluginToggle(open: boolean): void;
+  onFileUpload(file: File | null): void;
+  onFileSearchInput(value: string): void;
+  onFileSearch(): void;
+}
+
+function OwnPick({ snap }: { snap: OwnPickSnapshot }) {
+  return (
+    <select className={snap.cls + " set-sel"} aria-label={snap.label}
+      style={{ maxWidth: 230, minHeight: 44 }} defaultValue={snap.selected}>
+      {snap.options.map((o) => (
+        <option key={o.value} value={o.value}>{o.label}</option>
+      ))}
+    </select>
+  );
+}
+
+function OwnBadge({ snap }: { snap: OwnBadgeSnapshot }) {
+  return (
+    <span className={"chip vault-badge" + (snap.spaceId ? " ok" : "")}
+      data-ownership-scope={snap.scope}
+      title={snap.spaceId
+        ? "仅本空间可见可用，他空间不可见不可用"
+        : "所有空间都能用，未限定空间"}>
+      {snap.label}
+    </span>
+  );
+}
+
+function StateBadge({ snap }: { snap: StateBadgeSnapshot }) {
+  return (
+    <span className={"state-badge state-badge-" + snap.state}
+      data-state={snap.state} style={{ color: snap.color }} title={snap.title}>
+      {snap.label}
+    </span>
+  );
+}
+
+function PluginCard({ snap, bridge }: { snap: PluginSnapshot; bridge: CardBridge }) {
+  let inner: React.ReactNode;
+  if (!snap.live)
+    inner = <div className="plugin-rows"><p className="sub">原型模式未连接后端，连接后展开这里查看插件启动状态真值。</p></div>;
+  else if (snap.loading && !snap.hasData)
+    inner = <div className="plugin-rows"><p className="sub">正在读取插件启动状态…</p></div>;
+  else if (snap.err)
+    inner = (
+      <div className="plugin-rows">
+        <p className="sub" role="alert">插件启动状态读取失败：{snap.err}</p>
+        <button className="set-btn" onClick={() => bridge.onAct("pluginRetry")}>重试</button>
+      </div>
+    );
+  else if (!snap.hasData)
+    inner = <div className="plugin-rows"><p className="sub">展开后读取插件启动状态。</p></div>;
+  else if (snap.missing)
+    inner = <div className="plugin-rows"><p className="sub">后端这次没有提供插件启动状态。</p></div>;
+  else
+    inner = (
+      <div className="plugin-rows">
+        状态：{snap.statusLabel}
+        <br />插件总数 {snap.total} · 已激活 {snap.activated}
+        {" "}· 待激活 {snap.pending} · 激活失败 {snap.failed}
+        {(snap.status === "running" || snap.status === "pending") && (
+          <p className="sub">核心功能已可用，插件还在逐个激活，状态会自动刷新。</p>
+        )}
+        {snap.failures.length > 0 && (
+          <>
+            <br />失败明细：
+            {snap.failures.map((f, i) => (
+              <span key={i}><br />{f.pluginId}：{f.error}</span>
+            ))}
+          </>
+        )}
+      </div>
+    );
+  return (
+    <details className="adv-group" open={snap.open}
+      onToggle={(e) => bridge.onPluginToggle((e.target as HTMLDetailsElement).open)}>
+      <summary>插件启动状态</summary>
+      {inner}
+    </details>
+  );
+}
+
+function PushRow({ snap, bridge }: { snap: PushSnapshot; bridge: CardBridge }) {
+  return (
+    <>
+      <div className="set-line" style={{ flexWrap: "wrap" }}>
+        <div>
+          <b>系统推送（这台设备）</b> <span className="chip">{snap.label}</span>
+          <span>{snap.detail}{snap.counts ? " " + snap.counts : ""}</span>
+        </div>
+        <div className="set-ctl">
+          {snap.actions.map((a) => (
+            <button key={a.act + a.text} className="chip"
+              disabled={a.disabled || snap.busy}
+              onClick={() => bridge.onAct(a.act)}>
+              {snap.busy ? "处理中…" : a.text}
+            </button>
+          ))}
+        </div>
+      </div>
+      {snap.msg && <p className="sub" style={{ marginTop: "var(--sp-2)" }}>{snap.msg}</p>}
+      {snap.error && <p className="sub" style={{ marginTop: "var(--sp-2)" }}>{snap.error}</p>}
+    </>
+  );
+}
+
+function ReminderList({ rows, kind, snap, bridge }:
+  { rows: ReminderRow[]; kind: string; snap: ReminderSnapshot; bridge: CardBridge }) {
+  if (!rows.length)
+    return (
+      <p className="sub">
+        {snap.live
+          ? (snap.loading ? "正在从后端读取…" : "暂无")
+          : "原型模式未连接后端，连接后在这里新建，不显示假数据。"}
+      </p>
+    );
+  return (
+    <>
+      {rows.map((r) => (
+        <div className="set-line" key={kind + r.id}>
+          <div><b>{r.name}</b><span>{r.sub}</span></div>
+          <div className="set-ctl">
+            <button className="chip" onClick={() => bridge.onAct("rrDelete", kind, r.id)}>
+              删除
+            </button>
+          </div>
+        </div>
+      ))}
+    </>
+  );
+}
+
+function ReminderCard({ snap, bridge }: { snap: ReminderSnapshot; bridge: CardBridge }) {
+  return (
+    <>
+      <div className="set-line">
+        <div><b>提醒与例程</b><span>在当前空间创建就归当前空间；全部空间创建为全局</span></div>
+      </div>
+      {snap.error && <p className="sub" role="alert">{snap.error}</p>}
+      <div className="set-line" style={{ flexWrap: "wrap" }}>
+        <div><b>新建提醒</b><span>例如「明天下午3点提醒我开会」</span></div>
+        <div className="set-ctl">
+          <input className="set-in" id="rrReminderText" placeholder="提醒内容"
+            style={{ minHeight: 44 }} />
+          <button className="set-btn" onClick={() => bridge.onAct("rrCreateReminder")}>
+            新建提醒
+          </button>
+        </div>
+      </div>
+      <ReminderList rows={snap.reminders} kind="reminder" snap={snap} bridge={bridge} />
+      <div className="set-line" style={{ flexWrap: "wrap" }}>
+        <div><b>新建例程</b><span>名字、时间、要做的事</span></div>
+        <div className="set-ctl">
+          <input className="set-in" id="rrRoutineName" placeholder="例程名字"
+            style={{ minHeight: 44 }} />
+          <input className="set-in" id="rrRoutineWhen" placeholder="每天早上8点"
+            style={{ minHeight: 44 }} />
+          <input className="set-in" id="rrRoutineAction" placeholder="要做的事"
+            style={{ minHeight: 44 }} />
+          <button className="set-btn" onClick={() => bridge.onAct("rrCreateRoutine")}>
+            新建例程
+          </button>
+        </div>
+      </div>
+      <ReminderList rows={snap.routines} kind="routine" snap={snap} bridge={bridge} />
+    </>
+  );
+}
+
+function FileRow({ row, busy, bridge }:
+  { row: FileEntryRow; busy: string; bridge: CardBridge }) {
+  return (
+    <div className="set-row" style={row.kind === "file" ? { flexWrap: "wrap" } : undefined}>
+      <div className="tx"><b>{row.label}</b><small>{row.sub}</small></div>
+      {row.kind === "file" ? (
+        <>
+          <button className="chip" disabled={!!busy}
+            onClick={() => bridge.onAct("filePreview", row.path)}>预览</button>
+          <button className="chip" disabled={!!busy}
+            onClick={() => bridge.onAct("fileDownload", row.path, row.name)}>下载</button>
+        </>
+      ) : (
+        <button className="chip" disabled={!!busy}
+          onClick={() => bridge.onAct("fileNav", row.path)}>
+          {row.kind === "entry" ? "进入" : "打开"}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function FileCard({ snap, bridge }: { snap: FileSnapshot; bridge: CardBridge }) {
+  const busy = snap.busy;
+  return (
+    <div className="card" data-file-area="1">
+      <div className="k">文件区 · 空间共享 / 私有</div>
+      <div className="set-row">
+        <div className="tx"><b>文件区</b><small>{snap.headSub}</small></div>
+        <button className="chip" disabled={!!busy}
+          onClick={() => bridge.onAct("fileNavParent")}>{snap.refreshLabel}</button>
+      </div>
+      {snap.spaceRows.map((r, i) => <FileRow key={i} row={r} busy={busy} bridge={bridge} />)}
+      {snap.loaded && (
+        <>
+          <div className="set-row" style={{ flexWrap: "wrap" }}>
+            <div className="tx">
+              <b>{snap.path || "根目录"}</b><small>共 {snap.entryCount} 项</small>
+            </div>
+            {snap.parent !== null && (
+              <button className="chip" disabled={!!busy}
+                onClick={() => bridge.onAct("fileNav", snap.parent ?? "")}>上级</button>
+            )}
+            {snap.viewerShared
+              ? <span className="vault-badge">只读成员，不能上传</span>
+              : (
+                <label className="chip" style={{ cursor: "pointer" }}>
+                  上传到当前目录
+                  <input type="file" data-file-upload="1" style={{ display: "none" }}
+                    onChange={(e) => {
+                      bridge.onFileUpload(e.target.files && e.target.files[0]);
+                      e.target.value = "";
+                    }} />
+                </label>
+              )}
+          </div>
+          {snap.entries.map((r, i) => <FileRow key={i} row={r} busy={busy} bridge={bridge} />)}
+          {!snap.entries.length && (
+            <p className="sub p35-note">这个目录暂无文件（后端真列表为空）。</p>
+          )}
+          {snap.preview && (
+            <>
+              <div className="set-row">
+                <div className="tx">
+                  <b>预览：{snap.preview.path}</b>
+                  <small>
+                    {snap.preview.size != null ? snap.preview.size + " 字节" : ""}
+                    {snap.preview.content.length > 8000
+                      ? " · 只显示前 8000 字，完整内容请下载" : ""}
+                  </small>
+                </div>
+                <button className="chip" onClick={() => bridge.onAct("filePreviewClose")}>
+                  关闭预览
+                </button>
+              </div>
+              <pre className="sub" style={{
+                whiteSpace: "pre-wrap", wordBreak: "break-word",
+                maxHeight: 320, overflow: "auto",
+              }}>{snap.preview.content.slice(0, 8000)}</pre>
+            </>
+          )}
+        </>
+      )}
+      {snap.noSpaces && <p className="sub p35-note">无空间文件区，旧账号区口径</p>}
+      <div className="set-row" style={{ flexWrap: "wrap" }}>
+        <div className="tx">
+          <b>搜索文件</b><small>按文件名搜索，带当前空间提示由后端验成员</small>
+        </div>
+        <span style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <input className="set-sel" style={{ maxWidth: 170 }} aria-label="搜索文件"
+            placeholder="文件名关键词" defaultValue={snap.searchQ}
+            onInput={(e) => bridge.onFileSearchInput((e.target as HTMLInputElement).value)}
+            onKeyDown={(e) => { if (e.key === "Enter") bridge.onFileSearch(); }} />
+          <button className="chip" disabled={!!busy} onClick={() => bridge.onFileSearch()}>
+            搜索
+          </button>
+        </span>
+      </div>
+      {snap.searchResults && (
+        <>
+          {snap.searchResults.map((r, i) => (
+            <FileRow key={i} row={r} busy={busy} bridge={bridge} />
+          ))}
+          {!snap.searchResults.length && (
+            <p className="sub p35-note">没有搜到匹配文件（后端真搜索为空）。</p>
+          )}
+        </>
+      )}
+      {snap.msg && <p className="sub p35-note" role="status">{snap.msg}</p>}
+    </div>
+  );
+}
+
+function OwnQuickCard({ snap, bridge }: { snap: OwnQuickSnapshot; bridge: CardBridge }) {
+  const secret = (id: string, ph: string) => (
+    <input className="set-in" id={id} type="password" placeholder={ph}
+      autoComplete="off" style={{ minHeight: 44 }} />
+  );
+  const text = (id: string, ph: string) => (
+    <input className="set-in" id={id} placeholder={ph} style={{ minHeight: 44 }} />
+  );
+  return (
+    <div className="set-card">
+      <div className="set-line" style={{ flexWrap: "wrap" }}>
+        <div>
+          <b>后端保险库条目</b>
+          <span>新增登录条目密码只发后端、归属空间右侧选择（不选=所有空间都能用）</span>
+        </div>
+        <div className="set-ctl">
+          <OwnPick snap={snap.vaultPick} />
+          {text("ownVaultLabel", "条目名称")}
+          {text("ownVaultUser", "用户名")}
+          {secret("ownVaultPw", "密码（只发后端）")}
+          <button className="set-btn" onClick={() => bridge.onAct("ownQuickVaultAdd")}>
+            新增条目
+          </button>
+        </div>
+      </div>
+      <div className="set-line">
+        <div>
+          <b>连接 Notion</b>
+          <span>凭据只写不回显，只发后端校验保存进保险库；归属空间在此选择（不选=所有空间都能用），Slack / WordPress 同此归属</span>
+        </div>
+        <div className="set-ctl">
+          <OwnPick snap={snap.connPick} />
+          {secret("ownNotionToken", "Notion 令牌（只写不回显）")}
+          <button className="set-btn" onClick={() => bridge.onAct("ownQuickConnect", "notion")}>
+            连Notion
+          </button>
+        </div>
+      </div>
+      <div className="set-line">
+        <div><b>连接 Slack</b><span>令牌与签名密钥只写不回显</span></div>
+        <div className="set-ctl">
+          {secret("ownSlackToken", "Slack 机器人令牌")}
+          {secret("ownSlackSecret", "Slack 签名密钥")}
+          <button className="set-btn" onClick={() => bridge.onAct("ownQuickConnect", "slack")}>
+            连 Slack
+          </button>
+        </div>
+      </div>
+      <div className="set-line">
+        <div><b>连接 WordPress</b><span>应用密码只写不回显</span></div>
+        <div className="set-ctl">
+          {text("ownWpSite", "WordPress 站点地址")}
+          {text("ownWpUser", "WordPress 用户名")}
+          {secret("ownWpPw", "应用密码（只写不回显）")}
+          <button className="set-btn"
+            onClick={() => bridge.onAct("ownQuickConnect", "wordpress")}>
+            连 WordPress
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function BcTasks({ snap, bridge }: { snap: BcTasksSnapshot; bridge: CardBridge }) {
+  if (!snap.live || (!snap.loading && !snap.tasks.length))
+    return (
+      <details className="bc-sec bc-fold" data-bc-zone="tasks">
+        <summary>任务</summary>
+      </details>
+    );
+  return (
+    <section className="bc-sec" data-bc-zone="tasks">
+      <h4>任务</h4>
+      {snap.loading && !snap.tasks.length
+        ? <div className="bc-note">正在读取任务…</div>
+        : snap.tasks.slice(0, 8).map((t) => (
+          <div className="bc-item" key={t.id}>
+            <b>{t.title}</b>
+            <small>状态：{t.status || "未知"}{t.error ? " · " + t.error : ""}</small>
+            {t.open && (
+              <div className="bc-acts">
+                <button onClick={() => bridge.onAct("bcStopTask", t.id)}>停止</button>
+              </div>
+            )}
+          </div>
+        ))}
+      {snap.currentTitle && (
+        <div className="bc-note">当前任务：{snap.currentTitle}</div>
+      )}
+    </section>
+  );
+}
+
+export function renderCardIsland(
+  id: string, kind: string, snap: CardSnapshot, bridge: CardBridge,
+) {
+  switch (kind) {
+    case "plugin":
+      return renderInto(id, <PluginCard snap={snap as PluginSnapshot} bridge={bridge} />);
+    case "push":
+      return renderInto(id, <PushRow snap={snap as PushSnapshot} bridge={bridge} />);
+    case "reminder":
+      return renderInto(id, <ReminderCard snap={snap as ReminderSnapshot} bridge={bridge} />);
+    case "file":
+      return renderInto(id, <FileCard snap={snap as FileSnapshot} bridge={bridge} />);
+    case "ownQuick":
+      return renderInto(id, <OwnQuickCard snap={snap as OwnQuickSnapshot} bridge={bridge} />);
+    case "bcTasks":
+      return renderInto(id, <BcTasks snap={snap as BcTasksSnapshot} bridge={bridge} />);
+    case "ownBadge":
+      return renderInto(id, <OwnBadge snap={snap as OwnBadgeSnapshot} />);
+    case "ownPick":
+      return renderInto(id, <OwnPick snap={snap as OwnPickSnapshot} />);
+    case "stateBadge":
+      return renderInto(id, <StateBadge snap={snap as StateBadgeSnapshot} />);
+    default:
+      return false;
+  }
+}

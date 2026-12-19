@@ -200,9 +200,10 @@ def test_ui2_frontend_13states_wiring():
     assert ".av-anim-blocked" in html
     assert ".mascot-anim-waiting_for_input" in html
     assert ".mascot-anim-blocked" in html
-    # 徽标 helper + 四处使用（名单/舞台/右侧控制台/组织图）
-    assert "function stateBadgeHTML" in html
-    assert html.count("stateBadgeHTML(e)") >= 4
+    # 状态徽标 React island（第四批片C cards-island StateBadge）：
+    # 组织图节点占位符挂载，名单/舞台/控制台走 roster island 同源快照
+    assert 'data-jc-card="stateBadge"' in html
+    assert "stateBadgeHTML" not in html
     assert ".state-badge-waiting_for_input" in html
     assert ".state-badge-blocked" in html
     # 左栏/手机名单：动画类 + 原因行（React island 结构化快照同源；

@@ -309,3 +309,62 @@ sidecar 是运行时引擎，不另建前端状态/第二通知通道/第二渲�
 exportChat/loadHistoryBySession/renameChatSession/deleteChatSession、
 listNotifications/ack/ack-all/delete）。sidecar 若承载会话/通知运行时，
 须在 adapter 之后供数，前端契约不变。
+
+## 第四批片C（杂项卡片 island + !important 清除，基线 8ddaf0ed）
+
+模块处置：advCardsHTML/fileCardHTML/pluginStatusCardHTML/pushRowHTML/
+reminderRoutineHTML/tasksHTML/ownBadgeHTML/ownPickHTML/ownQuickHTML/
+avHTML（死代码）/stateBadgeHTML 共 11 个旧 HTML 字符串渲染器整删，
+统一收敛为 frontend/src/workbench/cards-island.tsx 单一 React island
+（PluginCard/PushRow/ReminderCard/FileCard/OwnQuickCard/BcTasks/
+OwnBadge/OwnPick/StateBadge，renderCardIsland 单入口）。来源：
+Paperclip（MIT，76e93e69）卡片/行组件形态 + Rakazo（Apache-2.0，
+1cf4ae33）结构化快照+bridge 意图形态，归属头已登记；enterprise/ 未用。
+此前 plugin/file/adv/ownQuick 四面为孤儿面（设置重构后无挂载点），
+本批恢复挂载：设置·通用系统折叠（plugin/file）、通用通知区（push）、
+Bot 组（reminder）、保险库组（ownQuick）、bc 操作台双面板（bcTasks）、
+组织图节点（stateBadge）、保险库条目/表单/导入与 p35f（ownBadge/
+ownPick）。状态唯一 adapter/store（window.__jcCards 注册表只登记
+snap/bridge 构建器，不存业务状态副本）；事件唯一 live-updates；
+凭据内存态只发后端即清、密码框 type=password autoComplete=off、
+文件预览截 8000 字只读、诚实空态文案与旧版逐字一致。
+双引擎 sidecar 契约登记：cards island 为 Node/Vite 组件层，sidecar
+只接同一 adapter/event 契约供数，不另建渲染/状态/通道。Space 后加：
+归属选择/徽标只展示既有 scope 标签，服务端为隔离权威，本批不扩
+Space 模型、既有 Space 门不回退。
+
+!important 44 条逐条实验（多状态 computed-style+rect 快照，桌面/
+手机/reduced-motion × 空态/创建/聊天/forced/菜单/设置四组/组织/
+应用；逐条剥除后 0 diff 才删，toast 动画时序噪声单列）：删 29 条
+（toast pointer-events、bot 头像动画、spaces-sec、chatTools.on、
+no-emp compPanel 两份重复、menuPop top、reduce-motion 类动画/过渡、
+space-sel padding 两处、modal 定位两处、scrim 动画、jc-sub-ico
+width、bc-acts grid、chip pressed 三处、小屏 cards 列、ic-danger
+两处、field-err、modal overflow、adv-summary、phComp display、
+jc-switch min-height 及整条重复规则、set-wrap 桌面列），44→15。
+保留 15 条及理由：select padding-right（承重，剥除宽度变）、
+prefers-reduced-motion 全局动画/过渡/滚动三条（承重）、no-emp
+compPanel/chat-top/composer 一份（唯一保留份）、jc-apps-cat grid
+（后置 flex 同特异度覆盖，静态承重）、body.mobile phComp 显/隐
+两条（承重）、avgrid 四列（承重，剥除 modal 高度变）、ls-stage
+reduced-motion 三条（Living 面未在实验状态内，静态保留）、
+set-wrap 小屏单列（承重）、body.mobile button 44px 高/宽两条
+（承重，触控目标）。未命中实验状态的条目（jc-sub-ico/ic-danger/
+adv-summary/jc-switch）经静态级联证明无竞争声明或特异度胜出后删。
+
+| 指标 | 基线 | 本批 | 说明 |
+|---|---|---|---|
+| 作者源字节 | 925,552 | 919,047 | -6,505；全文 1,195,886（bundle 276,785，+24,012 cards island） |
+| innerHTML（作者源） | 72 | 72 | 持平（删旧 6 处、宿主挂载新增 6 处） |
+| data-act（作者源） | 114 | 95 | -19 |
+| addEventListener（作者源） | 53 | 53 | 持平，无新增监听 |
+| !important（作者源） | 44 | 15 | -29，逐条实验见上 |
+| style 标签 / Observer | 1 / 0 | 1 / 0 | 持平 |
+| islands dangerouslySetInnerHTML | 0 | 0 | cards island 同守 |
+| frontend/src/workbench tsx | 15 | 16 | +cards-island.tsx |
+| 双入口 md5 | 9a01af1e… | 02175d42… | ui2-clean 与 ui2-workbench 一致 |
+
+保留项清除计划：innerHTML/listener 余量属他片范围（settings/org/
+console-retire 并行片）；ls-stage 三条待 Living 面纳入实验状态后
+复核；与 settings/org 并行片冲突面为设置 body 占位符、nodeHTML/
+renderOrg 一行、p35f ownPick 两处，合并时语义合并。

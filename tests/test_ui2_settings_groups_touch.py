@@ -42,7 +42,7 @@ def test_general_group_content_and_order_preserved():
         '<div class="k">通知</div>',
         "${p35CardHTML()}",
         "${p35fCardHTML()}",
-        "${pluginStatusCardHTML()}",
+        'data-jc-card="plugin"',
         "${pairCardHTML()}",
         '<div class="k">数据与隐私</div>',
     ]
