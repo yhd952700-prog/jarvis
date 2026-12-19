@@ -398,6 +398,127 @@
     return dups;
   }
 
+
+  /* ===== F-05/F-06 治理注册表（2026-12-19）：点击分发 / 渲染钩子 /
+     enhancer / data-act 动作。替代散落的 document click 监听、render*
+     包装链、window.__enh 裸数组与 inline onclick。语义对齐原生：
+     capture/bubble 分相、注册序执行、stopPropagation 只停传播不
+     停同相剩余 handler、stopImmediatePropagation 停剩余、单 handler
+     异常隔离并 console.error（不吞）。 ===== */
+  var clickHandlers = { capture: [], bubble: [] };
+  function dispatchClick(phase, ev) {
+    var list = clickHandlers[phase].slice();
+    var immediate = false;
+    var origStop = ev.stopPropagation;
+    var origImmediate = ev.stopImmediatePropagation;
+    ev.stopImmediatePropagation = function () {
+      immediate = true;
+      return origImmediate.call(ev);
+    };
+    try {
+      for (var i = 0; i < list.length; i++) {
+        if (immediate) break;
+        if (!list[i].active) continue;
+        try { list[i].fn.call(document, ev); }
+        catch (e) { console.error("[JarvisClean.onClick]", e); }
+      }
+    } finally {
+      ev.stopImmediatePropagation = origImmediate;
+    }
+  }
+  function onClick(fn, capture) {
+    var entry = { fn: fn, active: true };
+    clickHandlers[capture ? "capture" : "bubble"].push(entry);
+    return function off() { entry.active = false; };
+  }
+  document.addEventListener("click", function (ev) { dispatchClick("capture", ev); }, true);
+  document.addEventListener("click", function (ev) { dispatchClick("bubble", ev); }, false);
+
+  /* data-act 动作分发：替代 inline onclick。data-args 为 JSON 数组，
+     "@this"/"@event"/"@dataset:<key>" 为占位符；嵌套 data-act 由内
+     向外依次执行（对齐 inline onclick 冒泡），handler 返回 false
+     等同 inline 的 preventDefault。注册为首个 bubble handler，
+     对齐 inline handler 先于 document bubble 监听的原生次序。 */
+  function resolveAction(name) {
+    var parts = String(name).split("."), obj = window;
+    for (var i = 0; i < parts.length; i++) {
+      if (obj == null) return null;
+      obj = obj[parts[i]];
+    }
+    return typeof obj === "function" ? obj : null;
+  }
+  function dispatchAction(ev) {
+    var t = ev.target;
+    if (!t || !t.closest) return;
+    var chain = [], el = t.closest("[data-act]");
+    while (el) { chain.push(el); el = el.parentElement ? el.parentElement.closest("[data-act]") : null; }
+    for (var i = 0; i < chain.length; i++) {
+      var node = chain[i];
+      var fn = resolveAction(node.getAttribute("data-act"));
+      if (!fn) { console.error("[JarvisClean action] unknown:", node.getAttribute("data-act")); continue; }
+      var args = [], raw = node.getAttribute("data-args");
+      if (raw) {
+        try { args = JSON.parse(raw); }
+        catch (e) { console.error("[JarvisClean action] bad data-args:", raw, e); continue; }
+      }
+      args = args.map(function (a) {
+        if (a === "@this") return node;
+        if (a === "@event") return ev;
+        if (typeof a === "string" && a.indexOf("@dataset:") === 0) return node.dataset[a.slice(9)];
+        return a;
+      });
+      var r = fn.apply(node, args);
+      if (r === false) ev.preventDefault();
+      if (ev.cancelBubble) break;
+    }
+  }
+  onClick(dispatchAction, false);
+
+  /* render* 后置钩子：替代 window.renderPhone/renderComp/... 包装链。
+     核心渲染函数在尾部调用 runRenderHooks(name, arg)，模块以
+     afterRender(name, fn) 注册，注册序执行，异常隔离并上报。 */
+  var renderHooks = {};
+  function afterRender(name, fn) {
+    (renderHooks[name] = renderHooks[name] || []).push(fn);
+  }
+  function runRenderHooks(name, arg) {
+    (renderHooks[name] || []).slice().forEach(function (fn) {
+      try { fn(arg); } catch (e) { console.error("[JarvisClean.afterRender:" + name + "]", e); }
+    });
+  }
+
+  /* enhancer 注册表：替代 window.__enh 裸数组 + 包装 8 个函数触发。
+     order 显式定序（enhanceModal 须先于 create syncState 等依赖），
+     runEnhancers 以 rAF 合并同帧多次触发（对齐旧 cleanup 块语义）。 */
+  var enhancers = [], enhQueued = false;
+  function addEnhancer(fn, order) {
+    enhancers.push({ fn: fn, order: order == null ? 50 : order });
+    enhancers.sort(function (a, b) { return a.order - b.order; });
+  }
+  function runEnhancers() {
+    if (enhQueued) return;
+    enhQueued = true;
+    requestAnimationFrame(function () {
+      enhQueued = false;
+      enhancers.slice().forEach(function (e) {
+        try { e.fn(); } catch (err) { console.error("[JarvisClean.enhancer]", err); }
+      });
+    });
+  }
+  window.addEventListener("resize", runEnhancers);
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", runEnhancers);
+  }
+
+
+  /* data-args 字符串参数编码：JSON + 属性实体转义，任意字符串安全
+     进 data-args 属性（模板/拼接生成 HTML 时用）。 */
+  function arg(v) {
+    if (typeof v === "number" || typeof v === "boolean") return String(v);
+    return JSON.stringify(v == null ? "" : String(v))
+      .replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+  }
+
   var JC = {
     version: "clean-redo-m1-20261218",
     schemaVersion: SCHEMA,
@@ -415,6 +536,12 @@
       get: lsGet,
       set: lsSet
     },
+    onClick: onClick,
+    arg: arg,
+    afterRender: afterRender,
+    runRenderHooks: runRenderHooks,
+    addEnhancer: addEnhancer,
+    runEnhancers: runEnhancers,
     register: function (name, obj) {
       if (name in JC) { conflicts.push("register refused overwrite: " + name); return JC[name]; }
       JC[name] = obj;
