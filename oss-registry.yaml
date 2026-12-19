@@ -1245,11 +1245,18 @@ components:
 
   - name: cachetools
     import_name: cachetools
-    license: MIT
-    category: runtime-transitive
-    used: "no"
+    license: "MIT"
+    category: util
+    used: "yes"
     risk: low
-    action: 保持；0.4.6 随包版本 7.1.8，传递依赖。
+    action: >-
+      src 内存层 LRU 排序/淘汰唯一权威（2026-12-19 全球扩展第五批
+      分片 B）：src/performance/cache.py LRUCache 改 cachetools
+      LRUCache 存储，删手写 dict+order list 排序/淘汰，保 per-entry
+      TTL/stats/Batch/MultiTier 契约。随包 8.0.0（requirements 锁+
+      SBOM/清单在册），pyproject 直接声明 cachetools>=7.0.0，锁再生
+      归合并协调员；SPDX MIT，THIRD-PARTY-NOTICES 构建期扫描
+      payload dist-info 自动列示。
 
   - name: caio
     import_name: caio
