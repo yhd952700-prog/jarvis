@@ -200,18 +200,54 @@ def _is_root(viewer: Any) -> bool:
     return bool(real is not None and real.is_root)
 
 
-def pending_approval_count(owners: Optional[List[str]]) -> int:
+def approval_space_gate_visible(
+    approval: Dict[str, Any], viewer: Any = None,
+    owners: Optional[List[str]] = None,
+) -> bool:
+    """workflow 审批 Space 门（唯一判定，中心与本面共用）。
+
+    带 space_id 的单仅该 Space 成员可见/可决——owner/approver 命中
+    不放行跨 Space（Space 后加最终负测）。root 与内部调用
+    （owners=None 且无 viewer）全见；无 space 的 legacy 单沿既有
+    owner 口径，本门不放宽也不收窄。membership 判定复用
+    ``src.ai.approval.approval_space_visible`` 唯一实现。
+    """
+    if _is_root(viewer):
+        return True
+    if owners is None:
+        owners = _owners_for(viewer)
+    if owners is None:
+        return True
+    space_id = str(approval.get("space_id") or "").strip()
+    if not space_id:
+        return True
+    from src.ai.approval import approval_space_visible
+
+    return approval_space_visible(space_id, owners)
+
+
+def filter_approvals_space_gate(
+    rows: List[Dict[str, Any]], viewer: Any = None,
+    owners: Optional[List[str]] = None,
+) -> List[Dict[str, Any]]:
+    return [row for row in rows
+            if approval_space_gate_visible(row, viewer, owners)]
+
+
+def pending_approval_count(
+    owners: Optional[List[str]], viewer: Any = None,
+) -> int:
     """待批计数（F1 角标真值）：与 ``GET /v1/approvals/summary`` 同一查询口径。
 
     唯一实现处：``get_workflow_store().list_approvals(status="pending",
-    owners=owners, limit=200)`` 的条数。summary 端点与 a2a 通知聚合面
-    都只准调用本函数，不许另写一份 SQL/查询口径。
+    owners=owners, limit=200)`` 经 Space 门过滤后的条数（计数不泄漏
+    跨 Space 单存在）。summary 端点、审批中心与 a2a 通知聚合面都只准
+    调用本函数，不许另写一份 SQL/查询口径。
     """
-    return len(
-        get_workflow_store().list_approvals(
-            status="pending", owners=owners, limit=200
-        )
+    rows = get_workflow_store().list_approvals(
+        status="pending", owners=owners, limit=200
     )
+    return len(filter_approvals_space_gate(rows, viewer, owners))
 
 
 def _stamp(item: Dict[str, Any]) -> Dict[str, Any]:
@@ -235,7 +271,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         owners = _owners_for(viewer)
         if approval is None or (
             owners is not None and approval.get("owner_account_id") not in owners
-        ):
+        ) or not approval_space_gate_visible(approval, viewer, owners):
             raise HTTPException(
                 status_code=404,
                 detail={"code": "approval_not_found", "message": f"审批不存在：{approval_id}"},
@@ -245,6 +281,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     def _can_decide(approval: Dict[str, Any], viewer: Any) -> bool:
         if _is_root(viewer):
             return True
+        if not approval_space_gate_visible(approval, viewer):
+            return False
         principal = _principal(viewer)
         if not principal:
             return False
@@ -282,8 +320,10 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     @router.get("/summary")
     def approval_summary(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         owners = _owners_for(viewer)
-        pending_count = pending_approval_count(owners)
-        pending = _store().list_approvals(status="pending", owners=owners, limit=200)
+        pending_count = pending_approval_count(owners, viewer)
+        pending = filter_approvals_space_gate(
+            _store().list_approvals(status="pending", owners=owners, limit=200),
+            viewer, owners)
         now = time.time()
         overdue = 0
         soon = 0
@@ -312,13 +352,12 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 _runtime().expire_overdue()
             except Exception:  # noqa: BLE001 - 过期扫描失败不阻断查看
                 logger.exception("expire approvals before list failed")
-        approvals = _store().list_approvals(
-            status=status,
-            owners=_owners_for(viewer),
-            run_id=run_id,
-            limit=limit,
-            offset=offset,
-        )
+        owners = _owners_for(viewer)
+        approvals = filter_approvals_space_gate(
+            _store().list_approvals(
+                status=status, owners=owners, run_id=run_id,
+                limit=limit + offset, offset=0),
+            viewer, owners)[offset:offset + limit]
         return {"approvals": [_enrich(item) for item in approvals]}
 
     @router.get("/{approval_id}")
