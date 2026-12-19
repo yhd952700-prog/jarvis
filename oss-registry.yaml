@@ -1035,11 +1035,18 @@ components:
     action: "元数据无 License 字段；按包内 LICENSE 文本实测为 MIT（门禁以文本判定），taskiq 的传递依赖。"
   - name: tenacity
     import_name: tenacity
-    license: "Apache Software License"
+    license: "Apache-2.0"
     category: util
-    used: "no"
+    used: "yes"
     risk: low
-    action: "随包传递依赖（实测 9.1.4）；src/ 无直接 import。"
+    action: >-
+      src 唯一重试权威（2026-12-19 全球扩展第四批分片 C）：src/resilience/
+      retry.py 改 tenacity Retrying/wait 原语，删手写循环/退避/抖动，
+      保 Retry/with_retry/stats 契约。随包 9.1.4（requirements 锁+SBOM
+      在册），pyproject 直接声明 tenacity>=9.0.0；SPDX Apache-2.0，
+      THIRD-PARTY-NOTICES 构建期由 packaging/third_party_notices.py
+      扫描 payload dist-info 生成（tenacity 已随包，自动列示）。
+      backoff 仅传递依赖，不作第二重试权威。
   - name: truststore
     import_name: truststore
     license: "MIT"

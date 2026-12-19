@@ -1,23 +1,45 @@
 """
 Retry Pattern Implementation for Jarvis AI OS.
 
-Provides configurable retry logic with multiple backoff strategies,
-jitter support, and retry condition customization.
+The retry loop, stop condition and backoff waits are owned by tenacity
+(Apache-2.0), the sole retry authority in ``src/`` since the 2026-12-19
+global-expansion batch 4 shard C replacement. This module is only the
+adapter that preserves the public JARVIS contract (``Retry`` /
+``with_retry`` / ``RetryConfig`` / ``RetryStats`` /
+``MaxRetriesExceededError`` and the four ``BackoffStrategy`` values);
+the previous hand-written loop, delay calculation and Fibonacci cache
+were deleted in that replacement. ``libs/jarvis-core`` already used
+tenacity for the same job, so this also removes the second, hand-written
+implementation of the same responsibility.
 
-Backoff strategies:
-    - constant: Fixed delay between retries
-    - exponential: Delay doubles each retry
-    - linear: Delay increases linearly
-    - fibonacci: Delay follows Fibonacci sequence
+Backoff strategies (mapped onto tenacity wait primitives):
+    - constant:    ``wait_fixed``
+    - exponential: ``wait_exponential`` (base, 2*base, 4*base, ...)
+    - linear:      ``wait_incrementing`` (base, 2*base, 3*base, ...)
+    - fibonacci:   ``wait_chain`` of ``wait_fixed`` terms
+                   (base, 2*base, 3*base, 5*base, ...)
+All waits are capped at ``max_delay`` before optional jitter, exactly as
+the hand-written implementation capped them.
 """
 
-import time
-import random
 import functools
+import random
 import threading
 from dataclasses import dataclass
 from enum import Enum
-from typing import Callable, Any, Optional, Tuple, Type
+from types import SimpleNamespace
+from typing import Any, Callable, Optional, Tuple, Type
+
+from tenacity import (
+    Retrying,
+    retry_if_exception,
+    stop_after_attempt,
+    wait_chain,
+    wait_exponential,
+    wait_fixed,
+    wait_incrementing,
+)
+from tenacity.wait import wait_base
 
 
 class BackoffStrategy(Enum):
@@ -111,11 +133,26 @@ class RetryConfig:
     retry_condition: Optional[Callable[[Exception], bool]] = None
 
 
-class Retry:
-    """Retry pattern implementation with configurable backoff.
+class _JitterWait(wait_base):
+    """Tenacity wait adapter adding proportional jitter to a base wait.
 
-    Automatically retries failed operations with configurable delay
-    strategies and jitter to prevent thundering herd problems.
+    Preserves the previous contract: the (already capped) delay is
+    perturbed by ``uniform(-delay*jitter_factor, +delay*jitter_factor)``
+    and clamped at zero, so jitter may push a delay above ``max_delay``.
+    """
+
+    def __init__(self, base_wait: wait_base, jitter_factor: float):
+        self._base_wait = base_wait
+        self._jitter_factor = jitter_factor
+
+    def __call__(self, retry_state) -> float:
+        delay = self._base_wait(retry_state)
+        jitter_amount = delay * self._jitter_factor
+        return max(0.0, delay + random.uniform(-jitter_amount, jitter_amount))
+
+
+class Retry:
+    """Retry handler backed by tenacity, with JARVIS stats/config contract.
 
     Usage as a decorator::
 
@@ -166,23 +203,34 @@ class Retry:
         )
         self._stats = RetryStats()
         self._lock = threading.Lock()
-        # Pre-compute fibonacci sequence up to max_retries + 2
-        self._fib_cache = self._compute_fibonacci(max_retries + 2)
+        self._wait = self._build_wait()
 
-    @staticmethod
-    def _compute_fibonacci(n: int) -> list:
-        """Compute Fibonacci sequence up to n terms.
+    def _build_wait(self) -> wait_base:
+        """Map the configured strategy onto tenacity wait primitives."""
+        base = self._config.base_delay
+        cap = self._config.max_delay
+        strategy = self._config.backoff_strategy
 
-        Args:
-            n: Number of terms to compute.
+        if strategy == BackoffStrategy.CONSTANT:
+            wait = wait_fixed(min(base, cap))
+        elif strategy == BackoffStrategy.LINEAR:
+            wait = wait_incrementing(start=base, increment=base, max=cap)
+        elif strategy == BackoffStrategy.FIBONACCI:
+            # Delays: base*1, base*2, base*3, base*5, ... (each capped).
+            # One chain term per possible sleep; wait_chain repeats its
+            # last term, which is the capped value, matching the old cap.
+            terms = [1, 2]
+            while len(terms) < max(1, self._config.max_retries):
+                terms.append(terms[-1] + terms[-2])
+            wait = wait_chain(
+                *[wait_fixed(min(base * term, cap)) for term in terms]
+            )
+        else:  # EXPONENTIAL (and any unknown value, as before)
+            wait = wait_exponential(multiplier=base, exp_base=2, max=cap)
 
-        Returns:
-            List of Fibonacci numbers.
-        """
-        fib = [0, 1]
-        for i in range(2, n):
-            fib.append(fib[i - 1] + fib[i - 2])
-        return fib
+        if self._config.jitter:
+            wait = _JitterWait(wait, self._config.jitter_factor)
+        return wait
 
     @property
     def stats(self) -> RetryStats:
@@ -204,39 +252,12 @@ class Retry:
         return self._config
 
     def _calculate_delay(self, attempt: int) -> float:
-        """Calculate the delay for a given retry attempt.
+        """Delay before retry ``attempt`` (0-indexed), via tenacity's wait.
 
-        Args:
-            attempt: The current retry attempt number (0-indexed).
-
-        Returns:
-            Delay in seconds.
+        Kept for contract compatibility; the value comes from the same
+        tenacity wait object the retry loop sleeps on.
         """
-        base = self._config.base_delay
-        strategy = self._config.backoff_strategy
-
-        if strategy == BackoffStrategy.CONSTANT:
-            delay = base
-        elif strategy == BackoffStrategy.EXPONENTIAL:
-            delay = base * (2 ** attempt)
-        elif strategy == BackoffStrategy.LINEAR:
-            delay = base * (attempt + 1)
-        elif strategy == BackoffStrategy.FIBONACCI:
-            fib_idx = min(attempt + 2, len(self._fib_cache) - 1)
-            delay = base * self._fib_cache[fib_idx]
-        else:
-            delay = base
-
-        # Apply max delay cap
-        delay = min(delay, self._config.max_delay)
-
-        # Apply jitter
-        if self._config.jitter:
-            jitter_amount = delay * self._config.jitter_factor
-            delay = delay + random.uniform(-jitter_amount, jitter_amount)
-            delay = max(0, delay)  # Ensure non-negative
-
-        return delay
+        return self._wait(SimpleNamespace(attempt_number=attempt + 1))
 
     def _should_retry(self, exc: Exception) -> bool:
         """Determine if an exception should trigger a retry.
@@ -261,7 +282,7 @@ class Retry:
         return True
 
     def call(self, func: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
-        """Execute a function with retry logic.
+        """Execute a function with retry logic (tenacity ``Retrying``).
 
         Args:
             func: The function to call.
@@ -272,45 +293,67 @@ class Retry:
             The return value of func.
 
         Raises:
-            MaxRetriesExceededError: If all retries are exhausted.
+            MaxRetriesExceededError: If all retries are exhausted, or the
+                failure is not retryable (attempts = retries performed).
         """
-        last_exception: Optional[Exception] = None
-        retries = 0
+        if self._config.max_retries < 0:
+            # Preserve the old loop's behaviour: no attempt is made.
+            with self._lock:
+                self._stats.total_calls += 1
+                self._stats.total_failures += 1
+                self._stats.last_retry_count = 0
+            raise MaxRetriesExceededError(
+                message=(
+                    f"Max retries ({self._config.max_retries}) exceeded "
+                    f"after 0 retries. Last error: None"
+                ),
+                attempts=0,
+                last_exception=None,
+            )
 
-        for attempt in range(self._config.max_retries + 1):
+        attempts_made = 0
+        last_exception: Optional[Exception] = None
+
+        def _invoke() -> Any:
+            nonlocal attempts_made, last_exception
+            attempts_made += 1
             try:
-                result = func(*args, **kwargs)
-                # Success
-                with self._lock:
-                    self._stats.total_calls += 1
-                    self._stats.total_successes += 1
-                    self._stats.total_retries += retries
-                    self._stats.last_retry_count = retries
-                return result
+                return func(*args, **kwargs)
             except Exception as exc:
                 last_exception = exc
-                if attempt < self._config.max_retries and self._should_retry(exc):
-                    retries += 1
-                    delay = self._calculate_delay(attempt)
-                    time.sleep(delay)
-                else:
-                    break
+                raise
 
-        # All retries exhausted
+        retrying = Retrying(
+            stop=stop_after_attempt(self._config.max_retries + 1),
+            wait=self._wait,
+            retry=retry_if_exception(self._should_retry),
+            reraise=True,
+        )
+        try:
+            result = retrying(_invoke)
+        except Exception:
+            retries = max(0, attempts_made - 1)
+            with self._lock:
+                self._stats.total_calls += 1
+                self._stats.total_failures += 1
+                self._stats.total_retries += retries
+                self._stats.last_retry_count = retries
+            raise MaxRetriesExceededError(
+                message=(
+                    f"Max retries ({self._config.max_retries}) exceeded after "
+                    f"{retries} retries. Last error: {last_exception}"
+                ),
+                attempts=retries,
+                last_exception=last_exception,
+            )
+
+        retries = max(0, attempts_made - 1)
         with self._lock:
             self._stats.total_calls += 1
-            self._stats.total_failures += 1
+            self._stats.total_successes += 1
             self._stats.total_retries += retries
             self._stats.last_retry_count = retries
-
-        raise MaxRetriesExceededError(
-            message=(
-                f"Max retries ({self._config.max_retries}) exceeded after "
-                f"{retries} retries. Last error: {last_exception}"
-            ),
-            attempts=retries,
-            last_exception=last_exception,
-        )
+        return result
 
     def reset_stats(self) -> None:
         """Reset all statistics counters."""

@@ -24,6 +24,12 @@ dependencies = [
     # python-json-logger 第二结构化日志声明零 import 已删，requirements/
     # uv.lock 锁 pin 与 SBOM 已于 2026-12-19 全球扩展第四批分片 A 再生移除。
     "structlog>=24.1.0",
+    # tenacity：src 唯一重试权威（2026-12-19 全球扩展第四批分片 C 真替换
+    # 手写 src/resilience/retry.py 循环/退避/抖动；Apache-2.0，随包锁
+    # requirements.txt tenacity==9.1.4、SBOM 在册，此前仅传递依赖+
+    # libs/jarvis-core 声明、src 零 import。锁文件再生归第四批分片 A/
+    # 合并时，本片不碰锁文件。backoff 仍只是传递依赖，不作第二重试权威。
+    "tenacity>=9.0.0",
     # 启动器 scripts/start_jarvis.py 用它把仓库根 .env 载入进程环境
     # （SECRET_KEY / APP_ENV 对网关可见），失败时回退到已导出的环境变量。
     # requirements.txt 早已锁进该包，这里补齐声明，避免"能 import 却未声明"。
