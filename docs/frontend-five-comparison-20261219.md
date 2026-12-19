@@ -309,3 +309,192 @@ sidecar 是运行时引擎，不另建前端状态/第二通知通道/第二渲�
 exportChat/loadHistoryBySession/renameChatSession/deleteChatSession、
 listNotifications/ack/ack-all/delete）。sidecar 若承载会话/通知运行时，
 须在 adapter 之后供数，前端契约不变。
+
+## 第四批片A（设置五组 + pages35 四组 + legacy 认领 + 设备配对 island，基线 8ddaf0ed）
+
+| 模块 | 处置 | 来源（commit/许可证） | 理由/后端契约 |
+|---|---|---|---|
+| 设置五组内页（通用/Bot/权限/保险库/用量） | 完整替换（第四批片A） | Rakazo bot-settings-sections 1cf4ae33 Apache-2.0；OpenMausBot SettingsPage a6a2b8b4 Apache-2.0（enterprise/ 未碰）；Paperclip settings/access 76e93e69 MIT；Hermes profiles/settings f475d8c5 MIT；OpenClaw config 66c4daa2 MIT（形态） | settings-island 唯一渲染面：五组导航/外观/通知输入/指点/系统 ops/插件/推送/Bot 提醒例程/权限/保险库行全结构化快照+bridge 意图；用量与审批档位仍各自 island 挂槽（setUsageIsland/apprTierIsland），用量只在设置；旧 body/html/tag/line、opsRender innerHTML、data-ops 分发、document toggle 监听整删；renderInto 改 flushSync 同步提交防嵌套 island 挂载竞态 |
+| pages35 只读卡 a–d（例行治理/能力记忆/连接操作台/保险库时区） | 完整替换（第四批片A） | Paperclip settings surfaces 76e93e69 MIT；Hermes capabilities/settings f475d8c5 MIT | p35Snapshot/p35Action 结构化，p35CardHTML/p35b/c/dCardHTML 四函数整删，验证任务号/全局搜索词走 bridge 值不再 DOM 查询；adapter 单接缝不变，原型明示未连接。注：四卡此前在清理版未挂载（定义在、设置页无入口），本批以折叠组接通通用组 |
+| global_legacy 未归属记忆认领 | 完整替换（第四批片A） | Paperclip access/claim 形态 76e93e69 MIT；OpenClaw memory 66c4daa2 MIT（形态） | legacyClaimSnapshot/legacyAction，旧 HTML 函数整删，真接 listGlobalLegacy/claimGlobalLegacy；30 天逾期默认不可见、数据保留绝不删、认领恢复可见。注：此前函数未导出、设置页 typeof 守卫恒假而永不渲染，本批显式导出接通 |
+| 手机与设备配对（配对码/绑定/同步核对） | 完整替换（第四批片A） | Rakazo device/pairing 形态 1cf4ae33 Apache-2.0；OpenMausBot bot-panel a6a2b8b4 Apache-2.0 | pairSnapshot/pairAction，pairCardHTML/pairBindHTML/pairSyncRowHTML 整删；真接 listPairedDevices/createPairingCode/绑定解绑/crossDeviceVersion 既有契约，绑定按不可变 Agent ID、unknown 不冒充在线；此前卡未挂载，本批折叠组接通 |
+| 推送行 / 提醒例程行 / 插件状态 / ops 行 | 完整替换（第四批片A，随设置内页） | Paperclip notifications/access 76e93e69 MIT；Hermes routines f475d8c5 MIT | pushSnapshot/reminderSnapshot/pluginSnapshot/opsSnapshot 结构化，旧 HTML 函数整删；表单值走 bridge 不再 getElementById 读取 |
+
+口径同上（作者源剔除注入 bundle，基线 8ddaf0ed）。
+
+| 指标 | 基线 | 本批 | 说明 |
+|---|---|---|---|
+| 作者源字节 | 925,552 | 904,376 | -21,176；bundle 252,773→290,561（+settings-island），全文 1,194,937，双入口 md5 c3551e21 相等 |
+| innerHTML（作者源） | 72 | 69 | -3（opsRender/设置双端清空/point-bar 保留等余项为未替换面） |
+| data-act（作者源） | 114 | 80 | -34（设置/p35/pair/rr/push/plugin 全改 bridge 意图） |
+| addEventListener（作者源） | 53 | 52 | -1（document toggle 监听删，折叠走 island onToggle 意图） |
+| onclick 属性 | 18 | 15 | -3（legacy/pair 内联处理删） |
+| data-ops / jc-ops | ≥1 / ≥1 | 0 / 0 | ops 改结构化快照+onOps 意图 |
+| p35*CardHTML（a–d）/ legacy / pair*HTML | 4 / 1 / 3 | 0 / 0 / 0 | HTML 字符串函数整删 |
+| style 块 / !important | 1 / 44 | 1 / 44 | 未新增；44 条治理实测承重保留，不盲删 |
+| islands dangerouslySetInnerHTML / 组件内 style | 0 / 0 | 0 / 0 | settings-island 同守结构化快照 |
+| frontend/src/workbench 文件 | 19 | 20 | +settings-island.tsx |
+
+唯一权威：设置五组/pages35 a–d/legacy 认领/配对/ops/插件/推送/提醒
+例程渲染 = settings-island；业务状态 = adapter/store + 各宿主模块
+状态（p35State/legacyState/pairState/opsSt/pluginSt/pushState/rrState
+只出结构化快照）；事件 = live-updates 单订阅（本批未新增通道）；
+用量/审批档位 island 不变、只挂槽。外观保最新形态：菜单工作/组织
+架构/连接模型/设置、用量只在设置、左栏一行、吉祥物家族、无系统
+Bot；五组导航与组内顺序不变，p35/legacy/pair 以折叠组接通（此前
+未挂载，属接通既有面非新增导航）。
+
+双引擎契约点（sidecar 接入只对接既有单通道，不新增前端通道）：
+① 渲染唯一权威 React islands（settings-island 结构化快照+bridge
+意图）；② 业务状态唯一 adapter/store + 宿主快照；③ 事件唯一
+live-updates 订阅；④ 数据唯一 adapter REST（listGlobalLegacy/
+claimGlobalLegacy、listPairedDevices/createPairingCode/绑定、
+crossDeviceVersion、ops*/startupPlugins、push 订阅、routines/
+reminders、pages35 各只读端点）。sidecar 若承载设置/配对/认领
+运行时，须在 adapter 之后供数，前端契约不变。Space 后加：既有
+Space 门（认领目标空间、绑定空间校验、提醒例程 space_id）保留
+不回退，未扩 Space 工作。
+
+保留项：p35e/p35f 可操作卡（写动作面，另批 island 化，本批未动）；
+fileCardHTML/advCardsHTML 文件区卡（另批）；ownQuickHTML 保险库
+快捷面（保险库页范围）；innerHTML 69/data-act 80/监听 52 为其余
+未替换面，按剩余顺序逐批下降。
+## 第四批片B（组织架构/Living 舞台/导航/空间/保险库条目，基线 8ddaf0ed）
+
+处置更新：组织图「Paperclip 算法已移植、渲染字符串」→org-stage
+island 完整替换渲染（Paperclip org-chart layout.ts 已移植算法
+76e93e69 MIT 复用，宿主只算布局快照）；Living 舞台/空间页
+→island（OpenMausBot room/GroupView a6a2b8b4 Apache-2.0 形态，
+enterprise/ 未读，协作靠拢数学移入 island useEffect）；导航菜单
+四项/空间列表/空间卡页→island；保险库条目列表（entryHTML/html）
+→island（adapter vault 单通道不变，弹窗表单保留 data-vault-act
+单分发、列表意图走 bridge）。外观保三区/左栏一行/菜单四项/
+吉祥物家族；Space 后加口径：不扩 Space 工作，既有 Space 门
+（成员归属/own 徽标/导入归属选择）原样保留不回退。
+
+| 指标 | 基线 | 本批 | 说明 |
+|---|---|---|---|
+| 作者源字节 | 925,552 | 916,448 | -9,104；全文 1,195,719（bundle 266,606 注入） |
+| innerHTML（作者源） | 72 | 59 | -13（org/nav/company/space/vault/phOrg 复制全删） |
+| data-act（作者源） | 114 | 99 | -15（pick/show/openCompany/back/add/send/compToggle） |
+| addEventListener（作者源） | 53 | 51 | -2（保险库 document change/input 删，island onChange） |
+| style 块 / !important | 1 / 44 | 1 / 44 | 未新增（!important 归 cards-css 片）；island 组件内 style 块 0、dangerouslySetInnerHTML 0 |
+| frontend/src/workbench 文件 | 19 | 20 | +org-stage-island.tsx |
+
+删旧清单：companyHTML/stageHTML/nodeHTML/navHTML/entryHTML/
+compToggleHTML/avHTML/stateBadgeHTML/avatarIMG/memberFace/
+layoutCollab/visInput/jcToggleCompPanel + .comp-toggle 死 CSS、
+renderPhone phOrgWrap innerHTML 复制、空间任务 onchange/空间聊天
+onkeydown 内联、保险库 document change/input 监听与列表
+data-vault-act 分支（弹窗 cancel/save/gen/use-send/del-confirm
+保留单分发）。唯一权威：org/nav/space/company-stage/vault-entry
+渲染 = org-stage island；业务状态仍 adapter/store（companies
+本地协作数据如实标注、vault st/adapter 单通道）；事件仍
+live-updates 单层（Living avatarStream + subscribeRefresh 不变）。
+保留项：PaperclipOrgLayout/JarvisFormat 宿主算法（已移植真源）；
+ownPickHTML/ownBadgeHTML 供弹窗/设置未替换面（列表面改结构化
+快照）；建空间/保险库弹窗表单字符串（弹窗面另批）；jcSpaceMenu
+空间选择菜单（左栏一行入口，另批）。
+验证：npm ci + build:islands canonical（vite 266,606B 注入）、
+typecheck 干净、sync 双入口 md5 35044abd 相等；pytest islands+
+paperclip+preview+vault 契约 29 过（sup esc/comp-close 两项基线
+即败，非本批）；Playwright 桌面1440/手机390 空态→创建→菜单
+四项→组织图→建空间→Living 舞台→派活→空间聊天→空间卡页→
+保险库添加条目→旧状态重载，零 pageerror，截图
+shots-fe4-org-stage/（verify_org_stage.py）。
+双引擎口径（Hughes 2026-12-19「要带双引擎」）：Node sidecar 为
+运行时引擎，前端不另建状态/第二渲染/第二通知通道、不双写。
+本片 sidecar 契约点登记（不新增通道）：① 渲染唯一权威 React
+org-stage island（结构化快照+bridge 意图）；② 业务状态唯一
+adapter/store；③ 事件唯一 live-updates/avatarStream 既有订阅；
+④ 数据唯一既有 adapter 通道（listCompanies/createCompany、
+vaultStatus/listVaultEntries/createVaultEntry/updateVaultEntry/
+deleteVaultEntry/vaultUnlock/vaultLock/vaultExportMasked/
+importVaultEntries/requestVaultUse/generateVaultPassword）。
+sidecar 若承载 org/space/vault 运行时，须在 adapter 之后供数，
+前端契约不变。Space 隔离后加，既有门不回退。
+## 第四批片C（杂项卡片 island + !important 清除，基线 8ddaf0ed）
+
+模块处置：advCardsHTML/fileCardHTML/pluginStatusCardHTML/pushRowHTML/
+reminderRoutineHTML/tasksHTML/ownBadgeHTML/ownPickHTML/ownQuickHTML/
+avHTML（死代码）/stateBadgeHTML 共 11 个旧 HTML 字符串渲染器整删，
+统一收敛为 frontend/src/workbench/cards-island.tsx 单一 React island
+（PluginCard/PushRow/ReminderCard/FileCard/OwnQuickCard/BcTasks/
+OwnBadge/OwnPick/StateBadge，renderCardIsland 单入口）。来源：
+Paperclip（MIT，76e93e69）卡片/行组件形态 + Rakazo（Apache-2.0，
+1cf4ae33）结构化快照+bridge 意图形态，归属头已登记；enterprise/ 未用。
+此前 plugin/file/adv/ownQuick 四面为孤儿面（设置重构后无挂载点），
+本批恢复挂载：设置·通用系统折叠（plugin/file）、通用通知区（push）、
+Bot 组（reminder）、保险库组（ownQuick）、bc 操作台双面板（bcTasks）、
+组织图节点（stateBadge）、保险库条目/表单/导入与 p35f（ownBadge/
+ownPick）。状态唯一 adapter/store（window.__jcCards 注册表只登记
+snap/bridge 构建器，不存业务状态副本）；事件唯一 live-updates；
+凭据内存态只发后端即清、密码框 type=password autoComplete=off、
+文件预览截 8000 字只读、诚实空态文案与旧版逐字一致。
+双引擎 sidecar 契约登记：cards island 为 Node/Vite 组件层，sidecar
+只接同一 adapter/event 契约供数，不另建渲染/状态/通道。Space 后加：
+归属选择/徽标只展示既有 scope 标签，服务端为隔离权威，本批不扩
+Space 模型、既有 Space 门不回退。
+
+!important 44 条逐条实验（多状态 computed-style+rect 快照，桌面/
+手机/reduced-motion × 空态/创建/聊天/forced/菜单/设置四组/组织/
+应用；逐条剥除后 0 diff 才删，toast 动画时序噪声单列）：删 29 条
+（toast pointer-events、bot 头像动画、spaces-sec、chatTools.on、
+no-emp compPanel 两份重复、menuPop top、reduce-motion 类动画/过渡、
+space-sel padding 两处、modal 定位两处、scrim 动画、jc-sub-ico
+width、bc-acts grid、chip pressed 三处、小屏 cards 列、ic-danger
+两处、field-err、modal overflow、adv-summary、phComp display、
+jc-switch min-height 及整条重复规则、set-wrap 桌面列），44→15。
+保留 15 条及理由：select padding-right（承重，剥除宽度变）、
+prefers-reduced-motion 全局动画/过渡/滚动三条（承重）、no-emp
+compPanel/chat-top/composer 一份（唯一保留份）、jc-apps-cat grid
+（后置 flex 同特异度覆盖，静态承重）、body.mobile phComp 显/隐
+两条（承重）、avgrid 四列（承重，剥除 modal 高度变）、ls-stage
+reduced-motion 三条（Living 面未在实验状态内，静态保留）、
+set-wrap 小屏单列（承重）、body.mobile button 44px 高/宽两条
+（承重，触控目标）。未命中实验状态的条目（jc-sub-ico/ic-danger/
+adv-summary/jc-switch）经静态级联证明无竞争声明或特异度胜出后删。
+
+| 指标 | 基线 | 本批 | 说明 |
+|---|---|---|---|
+| 作者源字节 | 925,552 | 919,047 | -6,505；全文 1,195,886（bundle 276,785，+24,012 cards island） |
+| innerHTML（作者源） | 72 | 72 | 持平（删旧 6 处、宿主挂载新增 6 处） |
+| data-act（作者源） | 114 | 95 | -19 |
+| addEventListener（作者源） | 53 | 53 | 持平，无新增监听 |
+| !important（作者源） | 44 | 15 | -29，逐条实验见上 |
+| style 标签 / Observer | 1 / 0 | 1 / 0 | 持平 |
+| islands dangerouslySetInnerHTML | 0 | 0 | cards island 同守 |
+| frontend/src/workbench tsx | 15 | 16 | +cards-island.tsx |
+| 双入口 md5 | 9a01af1e… | 02175d42… | ui2-clean 与 ui2-workbench 一致 |
+
+保留项清除计划：innerHTML/listener 余量属他片范围（settings/org/
+console-retire 并行片）；ls-stage 三条待 Living 面纳入实验状态后
+复核；与 settings/org 并行片冲突面为设置 body 占位符、nodeHTML/
+renderOrg 一行、p35f ownPick 两处，合并时语义合并。
+
+## 第四批语义合并（片A settings + 片B org + 片C cards）
+
+唯一权威：settings-island 只留五组骨架/ops/pages35 a–d/legacy
+认领/设备配对，plugin/push/reminder/file/ownQuick 只在
+cards-island 渲染（settings 骨架 data-jc-card 槽位，jcMountCards
+单挂载）；ownBadge/ownPick/stateBadge 以 cards-island 组件为准，
+org-stage island 直接复用（删内联徽标/导入归属 select 复制，
+无宿主的 ownBadge/stateBadge 占位分支与 jcOwnBadgeHost 整删）；
+nodeHTML/entryHTML/advCardsHTML 不复活（org/vault island 为准）；
+提醒表单值走 bridge（受控输入），push/reminder 加载只由
+renderSettings 的 pushEnsureLoad/rrEnsureLoad 单触发。
+!important 15 以片C为准。
+
+| 指标 | 基线 8ddaf0ed | 合并后 | 说明 |
+|---|---|---|---|
+| 作者源字节 | 925,552 | 890,095 | 全文 1,204,493，bundle 295,809（vite 注入） |
+| innerHTML（作者源） | 72 | 56 | |
+| data-act（作者源） | 114 | 51 | |
+| addEventListener（作者源） | 53 | 50 | |
+| !important（作者源） | 44 | 15 | 片C 逐条实验 |
+| 双入口 md5 | — | ea2c23ae | ui2-clean 与 ui2-workbench 相等 |
+| frontend/src/workbench 文件 | 19 | 22 | +settings/org-stage/cards island |
+
+验证：typecheck 干净、canonical build:islands 注入、sync 双入口
+md5 相等；契约测试直跑见合并提交说明。console 片与 integration
+合并由协调员后续做，本合并未动固定名/staging/releases/latest。

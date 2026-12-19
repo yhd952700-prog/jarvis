@@ -6,6 +6,7 @@
 // suggestions all arrive as data and render as React nodes.
 import React from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { flushSync } from "react-dom";
 import { splitMarkdownBlocks } from "./markdown-stream-blocks";
 import {
   initialTranscriptFollow,
@@ -224,7 +225,10 @@ export function renderInto(id: string, node: React.ReactNode) {
     (root as any)._jcEl = el;
     roots.set(id, root);
   }
-  root.render(<>{node}</>);
+  // Synchronous commit: host code mounts nested islands (usage /
+  // approval slots inside settings) and reads layout right after a
+  // render; an async commit would race those mounts.
+  flushSync(() => root.render(<>{node}</>));
   return true;
 }
 

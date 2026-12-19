@@ -32,25 +32,30 @@ def test_adapter_file_endpoints_carry_space_paths():
 def test_file_card_consumes_scope_spaces_entries():
     # 入口只认后端下发路径，不在前端拼 spaces/<sid>/shared
     assert "d.scope.spaces" in INDEX
-    assert "entryBtn(s.shared_path" in INDEX
-    assert "entryBtn(s.private_path" in INDEX
+    cards = (ROOT / "frontend/src/workbench/cards-island.tsx").read_text(
+        encoding="utf-8")
+    assert "s.shared_path" in INDEX and "s.private_path" in INDEX
+    assert "spaceRows" in INDEX
     assert '"spaces/" + s.space_id' not in INDEX
     assert "`spaces/${" not in INDEX
     # 当前 Space 优先并标注，其余所属 Space 亦列
-    assert "(b.space_id===cur)-(a.space_id===cur)" in INDEX
+    assert "spaceRows" in INDEX and "current" in INDEX
     assert "（当前空间）" in INDEX
     assert "共享区" in INDEX and "我的私有区" in INDEX
-    # 设置高级组内文件卡紧随 p35b 摘要卡，桌面/手机共用 settingsHTML
-    assert INDEX.index("${p35bCardHTML()}") < INDEX.index("${fileCardHTML()}")
-    assert INDEX.index("${fileCardHTML()}") < INDEX.index("${p35cCardHTML()}")
+    # 第四批片C：文件卡 React island，设置·通用系统折叠内占位符挂载
+    assert '"data-jc-card":"file"' in INDEX  # settings skeleton slot (bundle)
+    assert "fileCardHTML" not in INDEX
 
 
 def test_file_card_navigation_preview_download_upload():
     # 目录导航回填 rel_path，上级回入口根/旧账号区根
     # F-05: inline onclick 收编为 data-act + @dataset 占位符
-    assert "data-file-dir" in INDEX and 'data-act="fileNav" data-args="[&quot;@dataset:fileDir&quot;]"' in INDEX
+    # 目录导航经 island bridge 回意图（fileNav 真函数保留）
+    assert "async function fileNav(path)" in INDEX
     assert "function fileParent(p)" in INDEX
-    assert "data-file-parent" in INDEX
+    cards = (ROOT / "frontend/src/workbench/cards-island.tsx").read_text(
+        encoding="utf-8")
+    assert 'onAct("fileNav"' in cards and 'onAct("fileNavParent"' in cards
     # 预览/下载/上传到当前目录走 adapter 真接口
     assert "A.readFileContent(path)" in INDEX
     assert "A.downloadFile(path)" in INDEX

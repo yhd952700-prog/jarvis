@@ -74,12 +74,12 @@ def _seed_real_spaces(tmp_path, monkeypatch):
 
 def test_index_ownership_ui_wired_single_seam():
     for hook in (
-            "ownNorm", "ownLabel", "ownBadgeHTML", "ownPickHTML",
+            "ownNorm", "ownLabel", "ownSpaceId", "jcOwnPickHost",
             "ownFromPick", "curSpaceId",
             "所有空间都能用",  # Hughes 2026-12-17 批准内部术语换人话，scope 值不变
             "vault-f-space", "vault-import-space", "p35f-vault-space",
             "p35f-conn-space", "setAppOwnership", "app-own-",
-            "liveSetProviderOwnership", "-oauthSpace", "-mhSpace",
+            "liveSetProviderOwnership",
             "订阅归属空间", "改归属", "保存归属",
             "data-ownership-scope"):
         assert hook in INDEX, hook

@@ -33,7 +33,7 @@ def test_adapter_exports_binding():
 
 
 def test_index_binding_ui_wired_single_seam():
-    for hook in ("pairBind", "pairUnbind", "pairBindHTML", "pairConnText",
+    for hook in ("pairBind", "pairUnbind", "pairSnapshot", "pairConnText",
                  "bindDeviceEmployee", "unbindDeviceEmployee",
                  "绑定员工到这台设备", "已绑定员工：", "解绑",
                  "device_binding_space_mismatch", "跨空间拒绝",
@@ -54,7 +54,8 @@ def test_index_binding_ui_wired_single_seam():
     # 原型明示未连接 + 绑定控件禁用，不冒充可绑定
     assert "原型模式未连接，绑定选择与按钮已禁用" in INDEX
     # 下拉 value 是不可变 ID，不是员工名
-    assert '<option value="${esc(e.id)}"' in INDEX
+    # 第四批片A：候选结构化快照，value 仍不可变 ID（island 渲染）
+    assert "candidates:cands.map" in INDEX and "bindSel" in INDEX
     # 失败明示错误（含错误码），不冒充成功
     assert "绑定失败：" in INDEX and "解绑失败：" in INDEX
 

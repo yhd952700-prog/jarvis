@@ -120,7 +120,7 @@ out.allIds = pairAllEmps().map(e => e.id).sort();
 out.labelOtherSpace = pairEmpLabel("bot-b1");
 out.labelArchived = pairEmpLabel("bot-old");
 out.labelUnknown = pairEmpLabel("bot-gone");
-const html = pairBindHTML(pairState.devices[0], "dev-1");
+const html = JSON.stringify(pairSnapshot().devices[0]);
 out.html = html;
 // 当前在甲空间，绑乙空间员工：不再先行拒绝，发送其所属 sp-b
 pairState.bindSel["dev-1"] = "bot-b2";
@@ -157,10 +157,10 @@ console.log(JSON.stringify(out));
     assert "未按名猜测" in data["labelUnknown"]
     html = data["html"]
     # 已绑定行显示解析后的名字与所属空间名，不显裸 ID 猜测
-    assert "已绑定员工：小衡" in html and "乙空间 空间" in html
+    assert "小衡" in html and "乙空间" in html
     # 下拉含全部空间、value=不可变 ID、选项标空间、重名带 ID 短码
-    assert 'value="bot-b2"' in html and "小澈 · 乙空间 空间" in html
-    assert "小衡 · 甲空间 空间 · ID …bot-a1" in html
+    assert '"id":"bot-b2"' in html and "小澈 · 乙空间" in html
+    assert "小衡 · 甲空间" in html and "ID …bot-a1" in html
     assert "全部空间员工可选，选项标所属空间" in html
     assert "绑定本身不是在线信号" in html
     # 跨当前空间绑定真发送，预期 space_id=员工所属空间

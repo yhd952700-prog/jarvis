@@ -298,11 +298,10 @@ def test_revoke_ui_contract():
     # 再显确认撤销/取消，确认前不发请求）+ can_revoke 门控（仅
     # 服务端标 can_revoke 的设备才渲染撤销行）+ 撤销后 opsLoad
     # 真刷新。内嵌 adapter 的 opsDeviceRevoke 带 confirm=true。
-    assert 'data-ops="revoke-ask"' in index
+    assert '"revoke-ask"' in index and "opsSnapshot" in index  # 第四批片A结构化
     assert ('if(act==="revoke-ask"){opsSt.confirm="revoke:"+id;'
             'opsRender();return}') in index
-    assert 'data-ops="revoke" data-opsid="\'+opsEsc(d.device_id)+\'">确认撤销</button>' in index
-    assert 'data-ops="cancel">取消</button>' in index
+    assert "确认撤销" in index and "opsAction" in index
     assert "撤销后该设备立即失效" in index
     assert "devs.filter(function(d){return d.can_revoke})" in index
     assert ('A.opsDeviceRevoke(id).then(function(){toast("设备已撤销");'

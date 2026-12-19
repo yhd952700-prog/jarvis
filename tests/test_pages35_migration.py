@@ -94,7 +94,7 @@ def test_adapter_exports_pages35_wiring():
 
 
 def test_index_small_card_uses_adapter_only_no_backend_paths():
-    assert "p35CardHTML" in INDEX and "p35Load" in INDEX
+    assert "p35Snapshot" in INDEX and "p35Load" in INDEX
     for label in ("例行程序", "提醒", "收件箱与通知", "治理状态", "验证交付清单"):
         assert label in INDEX, label
     # 单接缝纪律：页面不写后端路径
@@ -200,7 +200,7 @@ def test_adapter_exports_pages35b_wiring():
 
 
 def test_index_pages35b_card_uses_adapter_only_no_backend_paths():
-    assert "p35bCardHTML" in INDEX and "p35bLoad" in INDEX
+    assert "p35Snapshot" in INDEX and "p35bLoad" in INDEX
     for label in ("能力中心", "记忆", "知识中心", "文件", "关于与隐私", "系统状态"):
         assert label in INDEX, label
     for path in ("/v1/skills", "/v1/memory", "/v1/knowledge", "/v1/files",
@@ -342,7 +342,7 @@ def test_adapter_exports_pages35c_wiring():
 
 
 def test_index_pages35c_card_uses_adapter_only_no_backend_paths():
-    assert "p35cCardHTML" in INDEX and "p35cLoad" in INDEX
+    assert "p35Snapshot" in INDEX and "p35cLoad" in INDEX
     for label in ("连接中心", "操作台", "主机命令白名单", "备份与恢复",
                   "共享话题", "反馈与支持", "我的数据", "运行概况",
                   "总览", "自改审查"):
@@ -517,7 +517,7 @@ def test_adapter_exports_pages35d_wiring():
 
 
 def test_index_pages35d_card_uses_adapter_only_no_backend_paths():
-    assert "p35dCardHTML" in INDEX and "p35dLoad" in INDEX
+    assert "p35Snapshot" in INDEX and "p35dLoad" in INDEX
     for label in ("保险库（后端凭据库）", "时区与账号设置", "全局搜索",
                   "主机健康", "桌面版下载", "设置聚合"):
         assert label in INDEX, label

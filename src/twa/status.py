@@ -2,7 +2,8 @@
 
 回答三件事，必须件件有据、不许假报：
 
-* PWA 底子齐不齐——直接读当前实际在服务的 console 目录里的
+* PWA 底子齐不齐——直接读默认入口实际在服务的 ui2 工作台目录
+  （ui2 为唯一前端权威；旧 console 只作回滚回落）里的
   ``manifest.webmanifest`` 与图标文件（TWA 复用的就是这套资产）。
 * 打包套件到哪一步——读源码树 ``packaging/twa/`` 的配置文件：
   host 填了真实地址没有、assetlinks 指纹回填了没有。安装包（payload）
@@ -134,9 +135,14 @@ def inspect_kit(kit_dir: Path) -> Dict[str, Any]:
 
 def twa_status() -> Dict[str, Any]:
     """汇总状态：PWA 就绪度 + 套件进度 + 人话下一步。与聊天工具同口径。"""
-    from src.gateway.console_static import resolve_console_dist
+    from src.gateway.console_static import resolve_console_dist, resolve_ui2_dir
 
-    pwa = inspect_pwa(resolve_console_dist())
+    # 默认入口是 ui2：PWA 底子按 ui2 实测；ui2 缺失时才回落旧 console
+    # 回滚面并如实标注来源（退役删除批移除回落，见
+    # docs/console-retirement-20261219.md）。
+    ui2_dir = resolve_ui2_dir()
+    pwa = inspect_pwa(ui2_dir if ui2_dir is not None else resolve_console_dist())
+    pwa["source"] = "ui2" if ui2_dir is not None else "console"
     app_root = Path(__file__).resolve().parents[2]
     kit = inspect_kit(app_root / "packaging" / "twa")
 

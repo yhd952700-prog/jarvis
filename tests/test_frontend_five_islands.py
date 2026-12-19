@@ -23,6 +23,8 @@ def test_workbench_sources_exist():
                  "terminal-island.tsx", "files-island.tsx",
                  "skills-island.tsx", "apps-island.tsx",
                  "session-island.tsx", "notify-island.tsx", "mobile-island.tsx",
+                 "settings-island.tsx", "org-stage-island.tsx",
+                 "cards-island.tsx",
                  "live-updates.ts", "markdown-stream-blocks.ts",
                  "transcript-follow.ts", "entry.ts"):
         assert (ROOT / "frontend/src/workbench" / name).is_file(), name
@@ -43,7 +45,8 @@ def test_no_patch_overlap_in_replaced_modules():
                      "files-island.tsx", "skills-island.tsx",
                      "apps-island.tsx", "session-island.tsx",
                      "notify-island.tsx", "mobile-island.tsx",
-                     "live-updates.ts", "entry.ts")
+                     "settings-island.tsx", "org-stage-island.tsx",
+                     "cards-island.tsx", "live-updates.ts", "entry.ts")
     )
     # Structured snapshots only: no HTML-string channel, no local style block.
     assert "dangerouslySetInnerHTML" not in workbench
@@ -66,6 +69,7 @@ def test_no_patch_overlap_in_replaced_modules():
         for p in (ROOT / "frontend/src").rglob("*") if p.is_file())
     assert src_files == [
         "workbench/apps-island.tsx",
+        "workbench/cards-island.tsx",
         "workbench/computer-island.tsx",
         "workbench/connect-island.tsx",
         "workbench/create-island.tsx",
@@ -77,9 +81,11 @@ def test_no_patch_overlap_in_replaced_modules():
         "workbench/mobile-island.tsx",
         "workbench/model-usage-island.tsx",
         "workbench/notify-island.tsx",
+        "workbench/org-stage-island.tsx",
         "workbench/profile-island.tsx",
         "workbench/room-island.tsx",
         "workbench/session-island.tsx",
+        "workbench/settings-island.tsx",
         "workbench/skills-island.tsx",
         "workbench/task-island.tsx",
         "workbench/terminal-island.tsx",
@@ -292,3 +298,132 @@ def test_sessions_notify_mobile_islands_third_batch():
                  "连接模型", "设置"):
         assert term in mobile, term
     assert "phHead" in HTML and "phFoot" in HTML and "phMenu" in HTML
+
+
+def test_settings_pages_island_fourth_batch():
+    """片A: settings five groups + pages35 a-d + legacy claim + pairing
+    are one structured island; old HTML-string renderers, data-act /
+    data-ops dispatch and the document toggle listener are deleted.
+    State stays adapter/store + host module snapshots, events stay on
+    the single live-updates subscription, no new sidecar channel."""
+    src = (ROOT / "frontend/src/workbench/settings-island.tsx").read_text(encoding="utf-8")
+    # Five-upstream attribution + licences, enterprise/ never used.
+    for term in ("Rakazo", "1cf4ae33", "OpenMausBot", "a6a2b8b4",
+                 "Paperclip", "76e93e69", "Hermes", "f475d8c5",
+                 "OpenClaw", "66c4daa2", "Apache-2.0", "MIT"):
+        assert term in src, term
+    assert "dangerouslySetInnerHTML" not in src and "<style" not in src
+    assert "localStorage" not in src and "console." not in src
+    assert "new EventSource" not in src and "fetch(" not in src
+    # Morphology: five groups, usage only in settings, approval slot.
+    for term in ("通用", "Bot", "权限", "保险库", "用量",
+                 "setUsageIsland", "apprTierIsland"):
+        assert term in src, term
+    # Old HTML-string surfaces / dispatch gone from author source.
+    author = HTML.split("__JARVIS_ISLANDS_START__", 1)[0] + \
+        HTML.split("__JARVIS_ISLANDS_END__", 1)[1]
+    for term in ("function p35CardHTML", "function p35bCardHTML",
+                 "function p35cCardHTML", "function p35dCardHTML",
+                 "function legacyClaimHTML", "function pairCardHTML",
+                 "function pairBindHTML", "function pairSyncRowHTML",
+                 "function pushRowHTML", "function reminderRoutineHTML",
+                 "function pluginStatusCardHTML", "function body(go)",
+                 "data-ops", "jc-ops",
+                 'data-act="setGroup"', 'data-act="p35Load"',
+                 'data-act="p35bLoad"', 'data-act="p35cLoad"',
+                 'data-act="p35dLoad"', 'data-act="pairGen"',
+                 'data-act="pairClaim"', 'data-act="pairRevoke"',
+                 'data-act="pairBind"', 'data-act="pairUnbind"',
+                 'data-act="pairSyncCheck"', 'data-act="rrDelete"',
+                 'data-act="pluginRetry"'):
+        assert term not in author, term
+    # Structured snapshot/bridge wiring through existing single channels.
+    for term in ("mountSettingsIsland", "settingsSnapshot", "settingsBridge",
+                 "p35Snapshot", "p35Action", "legacyClaimSnapshot",
+                 "legacyAction", "claimGlobalLegacy", "listGlobalLegacy",
+                 "pairSnapshot", "pairAction", "listPairedDevices",
+                 "createPairingCode", "crossDeviceVersion",
+                 "opsSnapshot"):
+        assert term in author, term
+    # Honest states: prototype/unconnected never fabricates data.
+    assert "原型模式未连接后端" in src
+    assert "绝不自动删除" in src
+    # Semantic merge: plugin/push/reminder/file/ownQuick render only
+    # in cards-island; settings keeps skeleton slots, no second rows.
+    for term in ("PluginFold", "function PushRow", "ReminderRows",
+                 "onPlugin", "onPush", "onReminder"):
+        assert term not in src, term
+    for kind in ("plugin", "push", "reminder", "file", "ownQuick"):
+        assert 'data-jc-card="' + kind + '"' in src, kind
+def test_org_stage_island_fourth_batch():
+    """片B: org/Living stage/nav/space-list/vault-entry island."""
+    src = (ROOT / "frontend/src/workbench/org-stage-island.tsx").read_text(encoding="utf-8")
+    # Upstream attribution + licences (Paperclip MIT algorithm reuse,
+    # OpenMausBot Apache-2.0 room shape, enterprise/ not read).
+    assert "Paperclip" in src and "MIT" in src and "76e93e69" in src
+    assert "OpenMausBot" in src and "Apache-2.0" in src
+    assert "dangerouslySetInnerHTML" not in src and "<style" not in src
+    assert "localStorage" not in src and "fetch(" not in src
+    assert "new EventSource" not in src and "setInterval(" not in src
+    # Old HTML-string renderers / dead toggle deleted, no revival.
+    author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
+        HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
+    for term in ("function companyHTML", "function stageHTML",
+                 "function nodeHTML", "function navHTML",
+                 "function entryHTML", "function compToggleHTML",
+                 "function avHTML", "function stateBadgeHTML",
+                 "function avatarIMG", "function memberFace",
+                 "function layoutCollab", "jcToggleCompPanel",
+                 "comp-toggle", 'data-act="backFromSpace"',
+                 'data-act="addCoTask"', 'data-act="sendCoMsg"',
+                 'data-act="openCompany"', "onchange=\"toggleCoTask",
+                 'sendCoMsg()'):
+        assert term not in author, term
+    # Island wired through the single bridge; Paperclip layout reused.
+    for term in ("mountOrgStageIsland", "orgStageBoot", "renderNav",
+                 "renderOrg", "PaperclipOrgLayout.layoutOrganization",
+                 "companySnapshot", "vaultSnapshot", "__jcVaultAct",
+                 "listVaultEntries", "vaultStatus"):
+        assert term in HTML, term
+    # Menu four items + Living stage morphology kept in island.
+    for term in ("工作", "组织架构", "连接模型", "设置",
+                 "ls-actor", "ls-stage", "org-canvas", "sp-member",
+                 "vault-import-space"):
+        assert term in src, term
+def test_cards_island_fourth_batch():
+    """片C: misc cards island; old HTML-string builders deleted."""
+    cards = (ROOT / "frontend/src/workbench/cards-island.tsx").read_text(
+        encoding="utf-8")
+    assert "Paperclip" in cards and "MIT" in cards and "76e93e69" in cards
+    assert "Rakazo" in cards and "Apache-2.0" in cards
+    for term in ("dangerouslySetInnerHTML", "<style", "localStorage",
+                 "console."):
+        assert term not in cards, term
+    assert 'type="password"' in cards and 'autoComplete="off"' in cards
+    author = HTML.split("__JARVIS_ISLANDS_END__", 1)[1]
+    import re as _re
+    for name in ("advCardsHTML", "fileCardHTML", "pluginStatusCardHTML",
+                 "pushRowHTML", "reminderRoutineHTML", "tasksHTML",
+                 "ownBadgeHTML", "ownPickHTML", "ownQuickHTML", "avHTML",
+                 "stateBadgeHTML"):
+        assert not _re.search(r"\b" + name + r"\b", author), name
+    for term in ("renderCardIsland", "jcMountCards", "__jcCards",
+                 'data-jc-card="bcTasks"',
+                 "startupPlugins", "listReminders", "listRoutines",
+                 "createReminder", "createRoutine", "searchFiles",
+                 "createVaultEntry", "connectNotion"):
+        assert term in author, term
+    # plugin/push/reminder/file/ownQuick slots are in the settings
+    # skeleton (settings-island), mounted once via jcMountCards.
+    settings = (ROOT / "frontend/src/workbench/settings-island.tsx").read_text(
+        encoding="utf-8")
+    for kind in ("plugin", "push", "reminder", "file", "ownQuick"):
+        assert 'data-jc-card="' + kind + '"' in settings, kind
+    # Badge authority is cards-island; org island reuses it, no inline copy.
+    org = (ROOT / "frontend/src/workbench/org-stage-island.tsx").read_text(
+        encoding="utf-8")
+    assert "export function OwnBadge" in cards
+    assert "export function StateBadge" in cards
+    assert "export function OwnPick" in cards
+    assert "<OwnBadge" in org and "<StateBadge" in org and "<OwnPick" in org
+    assert "state-badge-" not in org and "vault-badge" not in org

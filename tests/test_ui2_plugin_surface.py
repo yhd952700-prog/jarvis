@@ -44,12 +44,14 @@ def test_index_zero_direct_api_paths():
 
 
 def test_plugin_card_folded_in_settings_general():
-    # 设置·通用 body 内挂卡（桌面/手机共用 settingsHTML）
-    assert "${pluginStatusCardHTML()}" in INDEX
-    assert "function pluginStatusCardHTML()" in INDEX
+    # 第四批语义合并：settings 骨架槽位 + cards-island PluginCard
+    # 唯一渲染面，旧 HTML 渲染器与 settings 重复行已删。
+    assert '"data-jc-card":"plugin"' in INDEX  # settings skeleton slot (bundle)
+    assert "pluginStatusCardHTML" not in INDEX
+    assert "mountSettingsIsland" in INDEX
     # 默认折叠的二级面，不新增常驻 clutter
-    assert '<details class="adv-group"' in INDEX
-    assert 'ontoggle="pluginToggle(this.open)"' in INDEX
+    assert "adv-group" in INDEX and "adv-fold" in INDEX
+    assert "pluginToggle" in INDEX and "onPluginToggle" in INDEX
     assert "插件启动状态" in INDEX
 
 
@@ -61,9 +63,13 @@ def test_plugin_card_shows_counts_and_failures():
     for status in ("idle", "disabled", "pending", "running", "done",
                    "failed", "unknown"):
         assert status + ":" in INDEX
-    # 失败插件名与原因经 esc 输出，不裸插 HTML
-    assert "esc(f.pluginId" in INDEX
-    assert "esc(f.error" in INDEX
+    # 失败插件名与原因经 React 文本节点渲染自动转义，不裸插 HTML
+    assert "f.pluginId" in INDEX
+    assert "f.error" in INDEX
+    cards = (ROOT / "frontend/src/workbench/cards-island.tsx").read_text(
+        encoding="utf-8")
+    assert "{f.pluginId}" in cards and "{f.error}" in cards
+    assert "dangerouslySetInnerHTML" not in cards
 
 
 def test_plugin_card_honest_when_not_connected_or_failed():

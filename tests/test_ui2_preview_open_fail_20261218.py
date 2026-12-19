@@ -81,7 +81,7 @@ def test_p0_top_level_init_never_kills_script():
     # 等强重定向（清理版入口）：旧 normalizeWelcome/applyTheme/
     # cpickEnhanceAll 不存在；现行主脚本顶层 init 逐个 try 包裹，
     # 任一抛错只记 console 不杀后续 init 与按钮绑定。
-    for fn in ("migrateIds", "migrateAvatars", "navHTML",
+    for fn in ("migrateIds", "migrateAvatars", "renderNav",
                "renderAll", "setMobile", "liveBoot"):
         assert f'try{{{fn}()' in INDEX or f'try{{{fn}(' in INDEX, fn
     # 每个 init 失败都留痕，不静默吞
