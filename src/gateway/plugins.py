@@ -9,16 +9,26 @@ discover``，``load_plugin`` 标注 UNIMPLEMENTED，``activate_plugin`` 因找�
 诚实边界：本模块不发明任何插件，只渲染内核里**真实存在**的注册项；未知 id 返回 404，
 激活失败会在响应里带真实 error，绝不假装成功。人类主权闸门（require_human_principal）
 与 Projects 面一致。
+
+Space 绑定（backend-five6）：内核 builtin 是 system global 能力，
+激活是进程全局状态，不存在 per-Space 激活——序列化诚实标注
+``space_id=""``（global_legacy 口径），绝不伪造 Space 归属。带
+``space_id`` 的读/翻译先经 space_guard 验 membership（跨 Space
+中性 404）；带 ``space_id`` 激活与 global 绑定不一致 fail-closed
+409。真正 per-Space 的插件是外部插件面（external_plugins，记录
+真 space_id + 存储命名空间隔离）。
 """
 
 from __future__ import annotations
 
 from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from .account_context import AccountContext, require_account_principal
 from .policy import require_admin_principal, require_human_principal
+from .space_guard import require_space_context
 from src.kernels._crosscutting import bind_request_principal
 from src.kernels.plugin import PluginStatus, get_plugin_registry
 
@@ -49,13 +59,16 @@ def _serialize(info: Any) -> Dict[str, Any]:
         "builtin": bool(getattr(info, "is_builtin", False)),
         "capabilities": list(info.capabilities),
         "scope": info.scope,
+        "space_id": "",
         "error": info.error,
     }
 
 
 @router.get("")
 def list_plugins(
+    space_id: Optional[str] = Query(default=None, max_length=200),
     principal: str = Depends(require_human_principal),
+    context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
     """List every **loadable** registered plugin with its real status.
 
@@ -64,6 +77,8 @@ def list_plugins(
     They can never be activated, so they are kept out of the enable list
     instead of being rendered as permanently failing buttons.
     """
+    if space_id:
+        require_space_context(context, space_id)
     registry = get_plugin_registry()
     all_plugins = [_serialize(info) for info in registry.list_plugins()]
     # 内置能力（builtin）没有外部模块入口，但随包提供、已生效，必须出现在列表里；
@@ -85,9 +100,23 @@ def list_plugins(
 @router.post("/{plugin_id}/activate")
 def activate_plugin(
     plugin_id: str,
+    space_id: Optional[str] = Query(default=None, max_length=200),
     principal: str = Depends(require_admin_principal),
+    context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
-    """Activate a registered plugin (real import + instantiate)."""
+    """Activate a registered plugin (real import + instantiate).
+
+    内核插件绑定 space_id=""（system global）：带 space_id 激活先验
+    membership，再因绑定不一致 fail-closed 409，绝不假装 per-Space
+    激活成功。"""
+    if space_id:
+        require_space_context(context, space_id)
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "space_binding_mismatch",
+                    "message": "内核插件是 system global 能力"
+                               "（space_id 为空），不能按 Space 激活；"
+                               "per-Space 插件请走外部插件面。"})
     registry = get_plugin_registry()
     info = registry.get_plugin(plugin_id)
     if info is None:
@@ -124,7 +153,9 @@ def activate_plugin(
 @router.post("/translate/translate")
 def translate_text_endpoint(
     body: TranslateRequest,
+    space_id: Optional[str] = Query(default=None, max_length=200),
     principal: str = Depends(require_human_principal),
+    context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
     """翻译（专用单能力端点，R5-16 / R3）。
 
@@ -132,6 +163,8 @@ def translate_text_endpoint(
     ``translate_text``。插件未登记 → 404；登记了但加载失败 → 503 并带
     真实原因；不支持的语种 → 400。绝不假装成功。
     """
+    if space_id:
+        require_space_context(context, space_id)
     registry = get_plugin_registry()
     info = registry.get_plugin("translate")
     if info is None:
@@ -167,6 +200,7 @@ def translate_text_endpoint(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {
         "plugin_id": "translate",
+        "space_id": "",
         "source_text": result.source_text,
         "translated_text": result.translated_text,
         "source_language": result.source_language,

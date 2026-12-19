@@ -28,7 +28,7 @@ from ai.specialized_agents import (
     ComplexityLevel,
     CodeReviewFinding,
 )
-from ai.agent_factory import AgentFactory, AgentRole
+from ai.employee import Agent
 from ai.providers import get_provider
 
 
@@ -792,8 +792,7 @@ def main():
     try:
         provider = get_provider()
         print(f"       Provider: {provider.__class__.__name__}")
-        factory = AgentFactory(provider=provider)
-        base_agent = factory.create_agent(AgentRole.CRITIC, name="code-reviewer")
+        base_agent = Agent(id="code-reviewer", agent_type="critic", name="code-reviewer", provider=provider)
         code_agent = CodeAgent(
             agent=base_agent,
             language_preferences=[CodeLanguage.PYTHON, CodeLanguage.JAVASCRIPT],

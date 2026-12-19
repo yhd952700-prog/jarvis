@@ -367,7 +367,7 @@ def test_full_repo_surface_has_no_uncaveated_claims() -> None:
 # this rule): the agent execution path WRITES memory but NEVER READS it.
 # `Agent.execute()` builds its prompt from a static `system_prompt` + the task
 # and calls the provider; no `_memory.search`/`recall`/`get` is in that path, and
-# `AgentRuntimeService.execute()` only delegates. `AgentMemory` has
+# `Agent.execute()` is the sole path. `AgentMemory` (agent_bindings) has
 # `store()`/`recall()` but `execute()` never calls them. So "AI employees learn"
 # is a FALSE product claim. These tests keep the guard's teeth:
 #   MUST_FIRE     -> affirmative learning/self-improvement claims

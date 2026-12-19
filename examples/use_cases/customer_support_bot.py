@@ -23,7 +23,6 @@ from datetime import datetime
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "src"))
 
-from ai.agent_factory import AgentFactory, AgentRole
 from ai.memory import SemanticMemoryNetwork, EntityType, RelationType
 from ai.memory import WorkingMemory, MemoryPriority
 from ai.employee import Agent
@@ -847,9 +846,8 @@ def main():
     try:
         provider = get_provider()
         print(f"       Provider: {provider.__class__.__name__}")
-        factory = AgentFactory(provider=provider)
-        support_agent = factory.create_agent(AgentRole.GENERAL, name="support-bot")
-        quality_agent = factory.create_agent(AgentRole.QA, name="quality-checker")
+        support_agent = Agent(id="support-bot", agent_type="general", name="support-bot", provider=provider)
+        quality_agent = Agent(id="quality-checker", agent_type="qa", name="quality-checker", provider=provider)
     except Exception as e:
         print(f"       警告: 无法获取真实 Provider ({e})")
         print("       使用模拟模式...")

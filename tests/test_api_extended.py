@@ -8,7 +8,6 @@ Covers all 8 API endpoint extensions:
 - health_api
 - admin_api
 - cost_api
-- plugins_api
 """
 
 from __future__ import annotations
@@ -32,7 +31,6 @@ from src.api import tasks_api
 from src.api import health_api
 from src.api import admin_api
 from src.api import cost_api
-from src.api import plugins_api
 
 
 def _build_test_app() -> FastAPI:
@@ -45,7 +43,6 @@ def _build_test_app() -> FastAPI:
     app.include_router(health_api.router)
     app.include_router(admin_api.router)
     app.include_router(cost_api.router)
-    app.include_router(plugins_api.router)
     return app
 
 
@@ -55,27 +52,6 @@ def client():
     app = _build_test_app()
     with TestClient(app) as test_client:
         yield test_client
-
-
-def _reset_plugin_state() -> None:
-    """Clear the plugins API in-memory stores.
-
-    No demo seed data is loaded by default (JARVIS_DEMO_SEED is unset),
-    so every plugins test starts from the honest empty state.
-    """
-    plugins_api._installed.clear()
-    plugins_api._registry.clear()
-
-
-def _seed_demo_plugins() -> None:
-    """Explicitly load the opt-in demo seed data.
-
-    Positive-path plugins tests call this themselves: the seed is
-    fictional demo data, so it must never leak in implicitly — a test
-    that needs a Slack/Trello plugin says so here, in the open.
-    """
-    _reset_plugin_state()
-    plugins_api._seed_sample_data()
 
 
 # =====================================================================
@@ -621,164 +597,3 @@ class TestCostAPI:
 
 # =====================================================================
 # Plugins API Tests
-# =====================================================================
-
-
-class TestPluginsAPI:
-    """Tests for plugins API endpoints.
-
-    Honest default: no demo seed is loaded, so no plugins are
-    installed and the registry is empty. Positive-path tests opt in
-    explicitly via ``_seed_demo_plugins()`` (see the helper above the
-    ``client`` fixture) instead of relying on import-time fake data.
-    """
-
-    @pytest.fixture(autouse=True)
-    def _clean_plugin_state(self):
-        _reset_plugin_state()
-        yield
-        _reset_plugin_state()
-
-    def test_list_plugins(self, client):
-        response = client.get("/plugins")
-        assert response.status_code == 200
-        data = response.json()
-        assert data["total"] == 0
-        assert data["items"] == []
-
-    def test_list_plugins_with_demo_seed(self, client):
-        _seed_demo_plugins()
-        response = client.get("/plugins")
-        assert response.status_code == 200
-        data = response.json()
-        assert data["total"] == 4
-        assert {item["id"] for item in data["items"]} == {
-            "plugin-slack", "plugin-github", "plugin-jira", "plugin-notion",
-        }
-
-    def test_get_plugin(self, client):
-        response = client.get("/plugins/plugin-slack")
-        assert response.status_code == 404
-
-    def test_get_plugin_with_demo_seed(self, client):
-        _seed_demo_plugins()
-        response = client.get("/plugins/plugin-slack")
-        assert response.status_code == 200
-        data = response.json()
-        assert data["name"] == "Slack Integration"
-        # Slack has no plugin implementation (adapter + connection centre +
-        # gateway entry only), so the honest demo seed marks it disabled
-        # (2026-12-03 Slack merge correction, same rule as Notion) -- the
-        # old "enabled" expectation predates that correction.
-        assert data["status"] == "disabled"
-
-    def test_get_plugin_not_found(self, client):
-        response = client.get("/plugins/nonexistent")
-        assert response.status_code == 404
-
-    def test_install_plugin(self, client):
-        # Nothing is in the registry without the demo seed.
-        response = client.post("/plugins/install", json={"plugin_id": "plugin-trello"})
-        assert response.status_code == 404
-
-    def test_install_plugin_with_demo_seed(self, client):
-        _seed_demo_plugins()
-        response = client.post("/plugins/install", json={"plugin_id": "plugin-trello"})
-        assert response.status_code == 201
-        data = response.json()
-        assert data["id"] == "plugin-trello"
-        assert data["status"] == "installed"
-
-    def test_enable_plugin(self, client):
-        response = client.post("/plugins/plugin-jira/enable")
-        assert response.status_code == 404
-
-    def test_enable_plugin_with_demo_seed(self, client):
-        _seed_demo_plugins()
-        response = client.post("/plugins/plugin-jira/enable")
-        assert response.status_code == 200
-        assert response.json()["status"] == "enabled"
-
-    def test_disable_plugin(self, client):
-        response = client.post("/plugins/plugin-slack/disable")
-        assert response.status_code == 404
-
-    def test_disable_plugin_with_demo_seed(self, client):
-        _seed_demo_plugins()
-        response = client.post("/plugins/plugin-slack/disable")
-        assert response.status_code == 200
-        assert response.json()["status"] == "disabled"
-
-    def test_upgrade_plugin(self, client):
-        response = client.post("/plugins/plugin-github/upgrade", json={})
-        assert response.status_code == 404
-
-    def test_upgrade_plugin_with_demo_seed(self, client):
-        _seed_demo_plugins()
-        response = client.post("/plugins/plugin-github/upgrade", json={})
-        assert response.status_code == 200
-        data = response.json()
-        assert data["status"] == "upgraded"
-        assert data["old_version"] == "2.0.1"
-        assert data["new_version"] == "3.0.0"
-
-    def test_get_plugin_config(self, client):
-        response = client.get("/plugins/plugin-slack/config")
-        assert response.status_code == 404
-
-    def test_get_plugin_config_with_demo_seed(self, client):
-        _seed_demo_plugins()
-        response = client.get("/plugins/plugin-slack/config")
-        assert response.status_code == 200
-        assert "config" in response.json()
-
-    def test_update_plugin_config(self, client):
-        response = client.put("/plugins/plugin-slack/config", json={
-            "config": {"webhook_url": "https://hooks.slack.com/test"}
-        })
-        assert response.status_code == 404
-
-    def test_update_plugin_config_with_demo_seed(self, client):
-        _seed_demo_plugins()
-        response = client.put("/plugins/plugin-slack/config", json={
-            "config": {"webhook_url": "https://hooks.slack.com/test"}
-        })
-        assert response.status_code == 200
-        data = response.json()
-        assert data["config"]["webhook_url"] == "https://hooks.slack.com/test"
-
-    def test_search_registry(self, client):
-        response = client.get("/plugins/registry/search", params={"query": "integration"})
-        assert response.status_code == 200
-        data = response.json()
-        assert data["total"] == 0
-        assert data["items"] == []
-
-    def test_search_registry_with_demo_seed(self, client):
-        _seed_demo_plugins()
-        response = client.get("/plugins/registry/search", params={"query": "integration"})
-        assert response.status_code == 200
-        data = response.json()
-        assert data["total"] == 4
-
-    def test_get_registry_plugin(self, client):
-        response = client.get("/plugins/registry/plugin-sentry")
-        assert response.status_code == 404
-
-    def test_get_registry_plugin_with_demo_seed(self, client):
-        _seed_demo_plugins()
-        response = client.get("/plugins/registry/plugin-sentry")
-        assert response.status_code == 200
-        data = response.json()
-        assert data["name"] == "Sentry Integration"
-
-    def test_uninstall_plugin(self, client):
-        response = client.delete("/plugins/plugin-sentry")
-        assert response.status_code == 404
-
-    def test_uninstall_plugin_with_demo_seed(self, client):
-        _seed_demo_plugins()
-        assert client.post("/plugins/install", json={"plugin_id": "plugin-sentry"}).status_code == 201
-        response = client.delete("/plugins/plugin-sentry")
-        assert response.status_code == 204
-        assert client.get("/plugins/plugin-sentry").status_code == 404

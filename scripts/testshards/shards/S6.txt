@@ -2,7 +2,7 @@ tests/test_a3_ui_backend.py
 tests/test_account_usage_summary_perf.py
 tests/test_ada.py
 tests/test_adapters_wiring_status.py
-tests/test_agent_factory.py
+tests/test_agent_bindings.py
 tests/test_ai_employee.py
 tests/test_ai_layer_dod_delegation.py
 tests/test_ai_management_api.py

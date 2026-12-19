@@ -107,7 +107,7 @@ def _correction_rules_block(agent: "Agent") -> str:
     """本 Agent 当前生效的机主纠错规矩段（无规矩/读失败 → 空串）。
 
     归属键取 ``metadata["bot_key"]``（员工在 ``_create_agents`` 写入、
-    agent_factory 在构造时写入）；没有归属键时只取全局规矩——全局规矩
+    构造方在构造时写入）；没有归属键时只取全局规矩——全局规矩
     对所有 Bot 生效，这一点不依赖归属键是否齐全。
     """
     try:

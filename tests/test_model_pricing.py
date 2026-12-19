@@ -25,7 +25,7 @@ import json
 
 import pytest
 
-from src.ai.agent_factory import economy_inputs
+from src.ai.agent_bindings import economy_inputs
 from src.models import registry as registry_module
 from src.models.registry import (
     DEFAULT_MODEL_PRICING_FILE,

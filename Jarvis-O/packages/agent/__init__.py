@@ -1,32 +1,16 @@
 """agent — 十源 packages 层 facade.
 
-Agent 工厂 + 员工模型（十源 ULTRON/VISION）
-
-复用 src/ 的真实实现（不重写，NO-FAKE）。
+员工模型 + agent 绑定面（十源 ULTRON/VISION）。旧 AgentFactory/角色目录
+已于 2026-12-19 后端融合第六批 B 删除（生产引用 0），本 facade 改指
+src.ai.agent_bindings + src.ai.employee，不再双写。
 """
 
-from src.ai.agent_factory import (
-    AgentSpec,
-    AgentRuntimeService,
-    AgentMemory,
-    AgentPolicy,
-    AgentFactory,
-)
-
-from src.ai.employee import (
-    Agent,
-    AgentStatus,
-    Employee,
-    AgentPool,
-    Task,
-)
+from src.ai.agent_bindings import AgentMemory, AgentPolicy
+from src.ai.employee import Agent, AgentStatus, Employee, AgentPool, Task
 
 __all__ = [
-    "AgentSpec",
-    "AgentRuntimeService",
     "AgentMemory",
     "AgentPolicy",
-    "AgentFactory",
     "Agent",
     "AgentStatus",
     "Employee",

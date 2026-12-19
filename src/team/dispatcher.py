@@ -19,6 +19,10 @@
 先登记（parent=principal，child=team:<kind>），跨 Space/环/超深
 fail-closed 拒绝且不跑 handler。编排唯一权威为 TeamOrchestrator；
 本模块保留 files/reminder 真 handler 与关键词拆分（gateway/team 路由面）。
+保留登记（2026-12-19 第六批 B 实测）：gateway/team /v1/team/tasks 真路由
+唯一调用面，src/team/store 与 ai/team_store 为两套任务账（合并属
+store 收敛批）。清除条件：handler 迁 TeamOrchestrator runner +
+两 store 合一后退关键词拆分删本文件。未达条件前不冒充全清。
 
 同步（``sync_decisions``）：读审批中心里那条待办的状态 —— 通过了，
 子任务记 ``approved_waiting``（已批准，等对应能力接线：research 等 6-4
