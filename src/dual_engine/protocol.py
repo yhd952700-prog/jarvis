@@ -232,6 +232,7 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "computer.lease": _op_method(1),
     "approval.validate": _op_method(1),
     "routines.schedule": _op_method(1),
+    "budget.policy": _op_method(1),
     "computer.lifecycle": _op_method(0),
     "approval.face": _op_method(0),
     "system.idle_sweep": {
@@ -288,7 +289,7 @@ REQUEST_ENVELOPE_SCHEMA: dict[str, Any] = {
         "timestamp_ms": {"type": "integer", "minimum": 0},
         "nonce": {"type": "string", "minLength": 16, "maxLength": 128},
         # Space layer: signed; computer.recovery/idle, security.* and
-        # routines.schedule require
+        # routines.schedule / budget.policy require
         # envelope==params space.
         "space_id": {"type": "string", "minLength": 1, "maxLength": 128},
     },

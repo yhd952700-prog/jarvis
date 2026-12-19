@@ -45,6 +45,7 @@ import { dispatchApproval } from "./approval/approval-dispatch.ts";
 import { dispatchComputerLease } from "./computer-lease.ts";
 import { dispatchApproval as dispatchApprovalValidate } from "./approval/dispatch.ts";
 import { dispatchRoutinesSchedule } from "./routines-schedule.ts";
+import { dispatchBudgetPolicy } from "./budget-policy.ts";
 
 interface BootConfig {
   token: string;
@@ -268,7 +269,8 @@ async function dispatch(
     case "computer.idle":
     case "security.sandbox_validate":
     case "security.tool_policy":
-    case "routines.schedule": {
+    case "routines.schedule":
+    case "budget.policy": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -286,11 +288,17 @@ async function dispatch(
                 method: params.op as string,
                 params: params.payload as Record<string, unknown>,
               })
-            : dispatchSecurity({
-              space_id: params.space_id as string,
-              method: params.op as string,
-              params: params.payload as Record<string, unknown>,
-            });
+            : method === "budget.policy"
+              ? dispatchBudgetPolicy({
+                  space_id: params.space_id as string,
+                  method: params.op as string,
+                  params: params.payload as Record<string, unknown>,
+                })
+              : dispatchSecurity({
+                  space_id: params.space_id as string,
+                  method: params.op as string,
+                  params: params.payload as Record<string, unknown>,
+                });
         return { outcome: outcome as Record<string, unknown> };
       } catch (error) {
         const name = error instanceof Error ? error.name : "Error";

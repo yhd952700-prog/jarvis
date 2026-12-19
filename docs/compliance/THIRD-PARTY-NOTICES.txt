@@ -500,6 +500,14 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，审计事件形态适配于
   src/dual_engine/gate.py（DB store 未移植，避免第二真相）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine budget policy — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，移植于
+  sidecar/src/budget-policy.ts（上游 packages/shared/src/types/budget.ts、
+  validators/budget.ts、constants.ts 预算枚举与
+  server/src/services/budgets.ts 纯判定）；DB/准入/预留编排未移植
+  （Python 持久化/审批为单一真相），Python 预算判定已删、
+  fail-closed 无回落。许可证文本：
+  src/integrations/paperclip/LICENSE.txt。
 - Rakazo dual-engine routines schedule — Apache License 2.0，commit
   1cf4ae3349e602973d8212eb30edb941a26698b3，移植于
   sidecar/src/routines-schedule.ts（上游
