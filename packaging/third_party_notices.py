@@ -119,6 +119,14 @@ PORTED_UPSTREAM_MARKERS: Tuple[str, ...] = (
     "src/integrations/rakazo/NOTICE.txt",
     "src/integrations/openmausbot/LICENSE.txt",
     "src/integrations/openmausbot/NOTICE.txt",
+    # Backend-five batch1 ports living outside src/integrations/<house>/:
+    # Hermes provider normalization core + OpenMausBot Event Bus core.
+    # Markers keep section 7 from silently dropping them again.
+    "provider_normalization.py",
+    "src/kernels/event/__init__.py",
+    "message_pages.py",
+    "computer_status.py",
+    "activity.py",
 )
 
 

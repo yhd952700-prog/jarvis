@@ -31,7 +31,7 @@ VersionInfo 后填写，不随包清单自动变化；第 7 节五家上游移�
   LGPL 组件（adodbapi / iconv）与前端 React 的全文在本目录 licenses/ 下。
 - 不在允许清单但属宽松许可：email-validator 为 Unlicense（非 copyleft）。
 - 上游移植模块：五家（Hermes / Paperclip / OpenClaw / Rakazo /
-  OpenMausBot）共 15 个模块，MIT / Apache-2.0，零新增依赖，
+  OpenMausBot）共 20 个模块，MIT / Apache-2.0，零新增依赖，
   见第 7 节；许可证与 NOTICE 全文在 src/integrations/<家>/ 下。
 
 ## 2. Python 第三方包清单
@@ -218,7 +218,7 @@ console/ 内的图标与 CSS 为自有资源，未检出第三方字体或 @font
 依赖）。本节为模板手工章节（与第 3 节运行时组件同口径，不随包清单自动
 变化），随构建生成一并输出；每家的完整登记（上游路径、修改记录、商标
 说明）在对应包的 THIRD_PARTY_NOTICES.md 与 SBOM-<家>.json，根级
-CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 14 个移植模块
+CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 20 个移植模块
 组件（由 scripts/generate_sbom.py 读取五家 SBOM 登记生成）。五家名称
 仅用于来源署名，不作本产品品牌，与各上游无隶属或背书关系。
 
@@ -233,7 +233,9 @@ CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 14 个移植模块
 - 移植模块：bounded_memory.py（上游 tools/memory_tool.py、
   tools/memory_tool_store.py）、skill_draft.py（上游
   tools/skill_manager_tool.py）、text_sanitize.py（上游 utils/text.py）、
-  arg_coercion.py（上游 tools/arg_coercion.py）。
+  arg_coercion.py（上游 tools/arg_coercion.py）、
+  provider_normalization.py（src/model_gateway/，上游
+  agent/provider_registry.py；后端五家分片 C，Provider 归一唯一权威）。
 - 接线状态（核心融合 2026-12-19，三 flag 默认开、显式 0/false/no/off
   回滚）：text_sanitize 接 bot 终端子进程输出与桌面网关失败证据行
   （fail-open）；bounded_memory 为记忆 kernel 的有界精选层（Space
@@ -242,7 +244,9 @@ CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 14 个移植模块
   （advisory），格式解析+扫描用于技能草稿链校验
   （JARVIS_SKILL_DRAFT_CHAIN_ENABLED 默认开）与 POST /learn/drafts
   前置解析；arg_coercion 在权限/审批闸之前修复工具参数类型，
-  注册表执行前幂等复核。
+  注册表执行前幂等复核；provider_normalization 默认生效于
+  providers/registry、provider_adapter 与 cost_optimizer（未知
+  provider id 与未定价 fail-closed，凭证引用不透明脱敏）。
 - 完整登记：src/integrations/hermes/THIRD_PARTY_NOTICES.md、
   src/integrations/hermes/SBOM-hermes.json。
 
@@ -299,8 +303,12 @@ CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 14 个移植模块
 - 移植模块：layout_ratios.py（三区布局比例设计移植）、
   email_typo.py（上游 packages/core/src/account/email-typo.ts）、
   organization_domains.py（上游
-  packages/core/src/account/organization-domains.ts）。
-- 接线状态：email_typo 与 organization_domains 已接公司成员邮箱/
+  packages/core/src/account/organization-domains.ts）、
+  message_pages.py（聊天历史分页）、computer_status.py（Bot 电脑
+  状态）。
+- 接线状态：message_pages 已接 GET /v1/chat/history 分页，
+  computer_status 已接 GET /v1/desktop-control/bots/{id}/computer
+  状态（默认生效）；email_typo 与 organization_domains 已接公司成员邮箱/
   允许域名校验端点（经 src/company_space/email_policy.py，
   JARVIS_RAKAZO_EMAIL_TYPO_ENABLED /
   JARVIS_RAKAZO_ORGANIZATION_DOMAINS_ENABLED 默认开、显式可关，
@@ -327,8 +335,14 @@ CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 14 个移植模块
   修改文件已在模块 docstring 标明修改（Apache-2.0 第 4(b) 条）。
 - 移植模块：creation_draft.py（一句话创建草稿设计移植）、
   adaptive_poll.py（上游 src/lib/adaptive-poll.ts）、
-  admin_scope.py（上游 src/lib/admin-scope.ts）。
-- 接线状态：creation_draft 已接工作台 Bot 创建草稿/确认/丢弃
+  admin_scope.py（上游 src/lib/admin-scope.ts）、activity.py（Bot
+  活动注入）、Event Bus 流核心（src/kernels/event/__init__.py +
+  src/gateway/events.py，上游 server/host/event-stream-cursor.ts、
+  server/sse-fanout.ts、server/harness/bus.ts、
+  server/routes/event-feed.ts；后端五家分片 B，默认生效）。
+- 接线状态：activity 已接工作台 Bot 活动注入，Event Bus 流核心
+  已接 /v1/events/stream SSE 与前端 eventStream 消费（默认生效，
+  Space 绑定 fail-closed）；creation_draft 已接工作台 Bot 创建草稿/确认/丢弃
   端点（JARVIS_OPENMAUSBOT_CREATION_DRAFT_ENABLED，默认开）；
   adaptive_poll 已接预览服务空闲 watchdog
   （JARVIS_OPENMAUSBOT_ADAPTIVE_POLL_ENABLED，默认开，显式关

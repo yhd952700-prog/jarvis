@@ -12,6 +12,14 @@ upstream code copied verbatim, no upstream code executed) from:
 - Trademark: the Hermes name is used only for source attribution, not
   as a Jarvis brand. No Nous Research OAuth client credentials are used
   (see the fork notice in the upstream LICENSE).
+- Sub-licenses (not assumed repo-wide): the root MIT license above
+  covers only the paths registered in SBOM-hermes.json. Upstream
+  carries separate licenses elsewhere (desktop fonts under OFL --
+  JetBrainsMono/MonaSans/NotoSansThai/Oswald OFL.txt,
+  apps/desktop/src/plugins/hermes-bots/LICENSE, and per-item LICENSE
+  files across optional-skills/); none of that content is included
+  here, and skill/font content must be license-checked per item
+  before any future port -- root MIT does not make it usable.
 
 ## MIT License
 

@@ -66,7 +66,8 @@ def ported_components(root: Path = REPO_ROOT) -> Dict[str, str]:
         data = json.loads(path.read_text(encoding="utf-8"))
         commit = str(data["upstream"]["commit"])
         for module in data["modules"]:
-            stem = Path(str(module["jarvis_path"])).stem
+            stem = str(module.get("component_name")
+                       or Path(str(module["jarvis_path"])).stem)
             components[_norm(f"{family}/{stem}")] = commit
     return components
 
