@@ -151,7 +151,7 @@ def test_vault_secret_injected_but_never_stored_or_echoed(tmp_path, monkeypatch)
     monkeypatch.setenv("AMBIENT_TOKEN", "ambient-secret-value")
     seen = {}
 
-    def provider(space_id, names):
+    def provider(space_id, names, bot_key=""):
         seen["space_id"] = space_id
         return {"MY_TOKEN": "vault-secret-value"}
 

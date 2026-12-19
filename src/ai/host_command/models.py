@@ -62,6 +62,13 @@ class HostCommandRequest:
     # induction detector before anything else. Chat wiring (group C) sets
     # this from the message origin; direct callers keep the default.
     source: str = "owner_direct"
+    # 执行归属（LocalEnvironment 唯一执行面）：space_id 缺失执行面
+    # fail-closed；bot_key 为进程登记/vault 审批绑定的员工身份；
+    # secret_names 只记变量名（vault env 条目引用），值执行瞬间注入。
+    space_id: str = ""
+    bot_key: str = ""
+    secret_names: List[str] = field(default_factory=list)
+    timeout_seconds: Optional[float] = None
 
 
 @dataclass
@@ -82,6 +89,8 @@ class HostCommandDecision:
             "command": self.request.command,
             "actor": self.request.actor,
             "use_shell": self.request.use_shell,
+            "space_id": self.request.space_id,
+            "secret_names": list(self.request.secret_names or []),
             "sandbox": (self.sandbox.__dict__ if self.sandbox else None),
             "approval_id": self.approval_id,
         }

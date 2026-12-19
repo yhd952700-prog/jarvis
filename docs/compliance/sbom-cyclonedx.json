@@ -1404,7 +1404,7 @@
         },
         {
           "name": "liuhao:wiring-status",
-          "value": "wired: bot terminal execution backend (flag default off, per-command approval)"
+          "value": "wired: sole host/shell execution face (bot terminal + host_command broker default executor + owner shell; old dual faces deleted backend-five batch4 shard B); per-command approval gates unchanged"
         },
         {
           "name": "liuhao:license-file",

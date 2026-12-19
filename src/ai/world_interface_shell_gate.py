@@ -1,9 +1,9 @@
 """
-Shell safety gate — fail-closed wrapper around ``WorldInterface`` + ``ShellAdapter``.
+Shell safety gate — fail-closed wrapper around ``WorldInterface`` shell routing.
 
 OWNER AUTHORIZATION (binding)
 -----------------------------
-"If ShellAdapter has security risk, finish the threat model, sandbox/capability
+"If shell execution has security risk, finish the threat model, sandbox/capability
 boundary, tests and safety gate, then decide when to enable."
 
 This module is the **only** sanctioned constructor for a ``WorldInterface`` that
@@ -24,13 +24,13 @@ above by being fail-closed:
 
 REUSE, NOT FORK
 ---------------
-This module reuses :class:`src.ai.world_interface.WorldInterface` and
-:class:`src.ai.world_interface.ShellAdapter` directly. It does not copy or fork
-their logic — it wraps the policy gate so the enforcement lives in exactly one
-place.
+This module reuses :class:`src.ai.world_interface.WorldInterface` directly
+(shell routes through the host-command broker to the sole LocalEnvironment
+execution face). It does not copy or fork execution logic — it wraps the
+policy gate so enforcement lives in exactly one place.
 
 The autonomous GOAL path (``register_default_local_tools``) deliberately does
-NOT register ``ShellAdapter``; this gate is the explicit, opt-in escape hatch
+NOT enable shell routing; this gate is the explicit, opt-in escape hatch
 for human-armed scenarios only.
 """
 
@@ -41,7 +41,7 @@ import logging
 import shlex
 from typing import Any, Callable, Dict, Optional
 
-from .world_interface import ShellAdapter, WorldInterface, WorldRequest
+from .world_interface import WorldInterface, WorldRequest
 
 _LOG = logging.getLogger(__name__)
 
@@ -141,7 +141,7 @@ def make_world_interface_with_shell(
             "autonomous shell interface (fail-closed)"
         )
     return WorldInterface(
-        adapters=[ShellAdapter()],
+        adapters=[],  # shell 无适配器对象：broker -> LocalEnvironment 唯一面
         authorize=_gate_authorize(actor, authorize),
         actor=actor,
     )
@@ -192,7 +192,7 @@ def shell_parse_literal(command: str) -> Dict[str, Any]:
 
     This is the safe inspection point used by tests and callers that need to
     prove a command is tokenized literally (no shell grammar) before deciding
-    whether to run it. Mirrors ``ShellAdapter.execute``'s non-shell path: an
+    whether to run it. Mirrors the LocalEnvironment argv path: an
     empty command raises ``ValueError`` (the adapter's contract).
     """
     if not command or not command.strip():

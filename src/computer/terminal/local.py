@@ -31,9 +31,11 @@ from src.computer.terminal.scope import TerminalScope, bind_scope, require_scope
 from src.computer.terminal.workspace import resolve_inside
 
 
-def cap_output(data: bytes, *, secret_values=()) -> Dict[str, Any]:
-    truncated = len(data) > MAX_OUTPUT_BYTES
-    text = data[:MAX_OUTPUT_BYTES].decode("utf-8", errors="replace")
+def cap_output(data: bytes, *, secret_values=(),
+               max_bytes: int = MAX_OUTPUT_BYTES) -> Dict[str, Any]:
+    limit = max(1, int(max_bytes or MAX_OUTPUT_BYTES))
+    truncated = len(data) > limit
+    text = data[:limit].decode("utf-8", errors="replace")
     try:
         from src.integrations.hermes.text_sanitize import (
             sanitize_display_text,
@@ -77,7 +79,8 @@ class LocalEnvironment:
             raise ValueError("argv 不能为空")
         timeout = (DEFAULT_TIMEOUT_SECONDS if timeout_seconds is None
                    else float(timeout_seconds))
-        timeout = min(max(timeout, 1.0), MAX_TIMEOUT_SECONDS)
+        timeout = min(max(timeout, 1.0),
+                      float(self.config.max_timeout_seconds))
         workdir = resolve_inside(self.workspace, cwd)
         secret_values = list((injected_env or {}).values())
         env = child_env(injected=injected_env)
@@ -94,9 +97,11 @@ class LocalEnvironment:
                     start_new_session=(os.name == "posix"))
             except OSError as exc:  # binary missing / not executable
                 return {"exit_code": None, "timed_out": False,
-                        "stdout": cap_output(b"", secret_values=secret_values),
+                        "stdout": cap_output(b"", secret_values=secret_values,
+                                         max_bytes=self.config.max_output_bytes),
                         "stderr": cap_output(str(exc).encode(),
-                                             secret_values=secret_values),
+                                             secret_values=secret_values,
+                                             max_bytes=self.config.max_output_bytes),
                         "duration_ms": int((time.monotonic() - started) * 1000)}
             self._registry.register(proc, space_id=self.space_id,
                                     bot_key=self.bot_key,
@@ -115,8 +120,10 @@ class LocalEnvironment:
             finally:
                 self._registry.unregister(proc.pid)
         return {"exit_code": code, "timed_out": timed_out,
-                "stdout": cap_output(out or b"", secret_values=secret_values),
-                "stderr": cap_output(err or b"", secret_values=secret_values),
+                "stdout": cap_output(out or b"", secret_values=secret_values,
+                                     max_bytes=self.config.max_output_bytes),
+                "stderr": cap_output(err or b"", secret_values=secret_values,
+                                     max_bytes=self.config.max_output_bytes),
                 "duration_ms": int((time.monotonic() - started) * 1000)}
 
 
