@@ -160,7 +160,7 @@
       "version": "1cf4ae3349e602973d8212eb30edb941a26698b3"
     },
     {
-      "delete_old": "src/tasks/natural_schedule.py preset cron construction (_cron helper + representable-shape constructions) deleted, delegates to TS cron_from_preset fail-closed; routines.py uneven-interval advance phase judgement moved to TS next_uneven_run (fail-closed, no croniter fallback for interval-shaped schedules). Calendar cron matching stays croniter (MIT): upstream delegates it to croner and the sidecar is zero-third-party-dependency, registered deviation not a second copy.",
+      "delete_old": "src/tasks/natural_schedule.py preset cron construction (_cron helper + representable-shape constructions) deleted, delegates to TS cron_from_preset fail-closed; routines.py uneven-interval advance phase judgement moved to TS next_uneven_run (fail-closed, no croniter fallback for interval-shaped schedules). Calendar cron matching stays croniter (MIT): upstream delegates it to croner and the sidecar is zero-third-party-dependency, registered deviation not a second copy. Fourth batch: routines.py dispatch judgement (decide_missed_run/in_execution_window/condition_allows + _window_minutes) deleted, delegates to TS missed_run/execution_window/condition_allows fail-closed (skip/refuse, no Python fallback); croniter interval length remains a snapshot input.",
       "license": "Apache-2.0",
       "license_file": "src/integrations/rakazo/LICENSE.txt",
       "name": "rakazo-routines-schedule",

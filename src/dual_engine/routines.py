@@ -3,7 +3,9 @@
 Single-authority split (Hughes dual-engine ruling, 2026-12-19):
 - Schedule judgement (preset <-> cron, schedule description,
   one-shot/mixed classification, interval amounts, uneven-interval
-  phase anchoring, dispatch-delay) lives ONLY in the TypeScript core
+  phase anchoring, dispatch-delay, and dispatch judgement:
+  missed-run / execution-window / weekday-condition) lives ONLY in
+  the TypeScript core
   ``sidecar/src/routines-schedule.ts``, ported from Rakazo
   (Apache-2.0, commit 1cf4ae3349e602973d8212eb30edb941a26698b3).
   The former Python cron construction in
@@ -64,6 +66,9 @@ METHODS = frozenset(
         "next_uneven_run",
         "schedule_delayed",
         "localized_clock",
+        "missed_run",
+        "execution_window",
+        "condition_allows",
     }
 )
 
@@ -210,6 +215,28 @@ class RoutinesScheduleClient:
         result = self.call("next_uneven_run", space_id, params)
         next_ms = result.get("next_ms")
         return int(next_ms) if isinstance(next_ms, (int, float)) else None
+
+
+    def missed_run(self, space_id: str, *, next_run_ms, now_ms: int,
+                   interval_ms) -> str:
+        result = self.call("missed_run", space_id, {
+            "next_run_ms": next_run_ms, "now_ms": int(now_ms),
+            "interval_ms": interval_ms})
+        return str(result["decision"])
+
+    def execution_window(self, space_id: str, *, window_start: str,
+                         window_end: str, timezone_name: str,
+                         moment_ms: int) -> dict[str, Any]:
+        return self.call("execution_window", space_id, {
+            "window_start": window_start, "window_end": window_end,
+            "timezone": timezone_name, "moment_ms": int(moment_ms)})
+
+    def condition_allows(self, space_id: str, *, condition: str,
+                         timezone_name: str, moment_ms: int) -> bool:
+        result = self.call("condition_allows", space_id, {
+            "condition": condition, "timezone": timezone_name,
+            "moment_ms": int(moment_ms)})
+        return bool(result["allowed"])
 
 
 def default_client() -> RoutinesScheduleClient:
