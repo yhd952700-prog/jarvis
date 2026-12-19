@@ -791,3 +791,74 @@ pageerror（通知面板/铃/toast、全局搜索上下回车/Esc/Ctrl+K/scrim�
 指点 bar 关闭后 pick 解除，shots-frontend-five7-20261219/
 verify_fe7_notify_search.py，原型模式诚实态）。未动固定名/
 staging/releases/latest，未正式发布，enterprise/ee 未碰。
+## 第七批片C 静态壳清仓（fe7/shell-css-20261219，基线 01941d81）
+
+静态壳 data-act 属性面整删：菜单（menuBtn/floatMenuBtn）、
+派任务（jcDispatchDesk/Ph）、发送（sendDeskBtn/sendPhBtn）、
+手机头（.jc-ph-menu-btn ×7）、设置返回（phSettingsBackBtn）、
+liveRetry、spaceSel、floatRosterBtn 改 id/class 结构化映射表
+JC_SHELL_ACTIONS 经 JarvisClean.onClick 单 dispatch 分发；
+创建/搜索按钮不在本片范围（data-act 各留 1，dispatch 基础设施
+保留）。listener 收敛单 dispatch：foundation 新增
+JarvisClean.on/onReady（同 target+type+capture+passive 只注册
+一个原生监听，注册序、异常隔离、stopImmediatePropagation 停
+剩余、once/off、WeakMap 桶防临时节点泄漏），resize/keydown/
+change/contextmenu/touch/blur/offline/online/beforeunload/
+unhandledrejection/matchMedia/serviceWorker/IME/弹窗遮罩/
+DOMContentLoaded 挂载全改走单 dispatch；剩余原生监听仅
+dispatch 本体（on 实现 1 + click 双相 2）、Escape（通知面）、
+#q input（搜索面）、全局搜索 2、matchMedia 能力守卫 1。
+innerHTML 残留清仓：清空类 14 处改 replaceChildren()；
+apps loading/error 字符串改 DOM API（重试闭包绑定，删
+jcOpenModule 的 data-act 字符串）；工作页 tabs/routines/
+memory/files body HTML 字符串整删改 DOM API（wkEl/wkBtn/
+wkInput/wkSelect/wkRow，结构/类名/data-wk-* 逐项一致，
+textContent 不再需要 esc）；botconsole tmp.innerHTML 改
+buildConsole DOM 构建（esc2 整删）；指点聊天 bar 改 DOM API；
+两处历史注释 innerHTML 字样改「HTML 字符串」。剩余 innerHTML
+3 处全在他片面（voice 2 + create 弹窗清空 1），未碰。
+!important 9 逐条 computed-style 实验（桌面1440/手机390/
+reduced-motion 双档 + 创建弹窗/组织/连接应用/工作表面，
+全量 matched 扫描，脚本 shots-frontend-five7-20261219/
+important_experiment.py）：删 1 条 0-diff——.jc-apps-cat
+display:grid!important 全表面 matched 0 且全仓 grep 无渲染面
+（apps island 用 .jc-apps-grid），死规则三条 + .jc-cat-h
+死规则三条一并整删；留 8 条理由：select padding-right
+34→12px diff（工作页 2 个 select）、全局 reduced-motion
+3 条（transition-duration 0→0.24s 等 26–57 元素 diff、
+scroll-behavior 4 元素 smooth 复活，无障碍覆盖）、avgrid
+4 列（手机 75.5px×4→44px×7 diff，create 面）、ls-actor
+transform（reduced 下内联 transform 26px 复活 diff，
+中途切换 reduced-motion 兜底）、body.mobile button
+min-height/min-width（44→32/0px diff，44px 触达）。
+工作台外观保护：三区/左栏一行/菜单四项/底部连接应用工具
+技能/吉祥物家族/手机 Companion/用量只在设置不变；与基线
+同流程截图像素 diff 桌面/手机 × 空态/定时任务/连接应用
+六张全 0.000%。双引擎/Space 后加口径不变，零装包。
+
+| 指标 | 基线 01941d81 | 本片 | 说明 |
+|---|---|---|---|
+| 作者源字节 | 848,101 | 850,915 | +2,814（on dispatch + DOM 构建器，删旧抵一部分） |
+| innerHTML（作者源） | 28 | 3 | 余 voice 2 + create 1（他片） |
+| data-act（作者源） | 30 | 13 | 余 create/search 各 1 + dispatch 本体/注释 |
+| addEventListener（作者源） | 36 | 8 | 单 dispatch 本体 + 他片面 |
+| !important（作者源） | 9 | 8 | 删死 .jc-apps-cat，留 8 理由如上 |
+| bundle 段 / 全文（字节） | 348,222 / 1,196,323 | 348,222 / 1,199,137 | bundle 与基线逐字一致（无 island 改动） |
+| 双入口 md5 | 6111dea9 | afaf37fd | ui2-clean 与 ui2-workbench 相等 |
+
+验证：canonical npm run build:islands（51 modules，bundle
+注入后与基线逐字一致）+ typecheck 干净、sync 双入口 md5
+相等、作者脚本 24 段 node --check 全过；契约直跑
+test_frontend_five_islands + test_ui2_roster_dual_render
+25/27（2 败基线即败：models 标记消失/switch 缓存断言，
+已用 HEAD 版 index+测试复核）；Playwright 桌面1440/手机390
+全按键抽样 49/49 断言零 pageerror（菜单/空间/派任务/发送/
+floatBar/手机头七页/设置返回/work 四 tab+定时任务创建/
+botconsole 刷新/apps loading-error-retry/指点 bar/右键菜单/
+Escape/resize/旧状态重载），截图
+shots-frontend-five7-20261219/verify_fe7_shell.py；
+基线同流程像素 diff 六张全 0.000%（visual_diff.py）。
+未动固定名/staging/releases/latest，未正式发布，
+enterprise/ee 未碰，create/voice/notify/search 面未碰。
+剩余作者面 innerHTML3/data-act13/listener8/!important8
+全在他片面或 dispatch 本体，console 步1/3-6/8 治理串行。

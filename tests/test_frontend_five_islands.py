@@ -712,3 +712,41 @@ def test_notify_search_host_seventh_batch():
     assert author.count("data-act") <= 29
     assert author.count("addEventListener") <= 35
     assert author.count("!important") <= 9
+def test_fe7_shell_css_cleanup():
+    """Seventh batch C: static shell data-act -> single structured
+    dispatch (JC_SHELL_ACTIONS via JarvisClean.onClick), listeners ->
+    JarvisClean.on/onReady single dispatch, innerHTML residue -> DOM
+    API (apps loading/error, work tabs/routines/memory/files bodies,
+    botconsole buildConsole, point-chat bar, clearing via
+    replaceChildren), dead .jc-apps-cat/.jc-cat-h CSS deleted after
+    computed-style experiments (matched 0 on every surface).
+    Create/voice/notify/search surfaces untouched: their data-act /
+    innerHTML / listeners are the only ones left."""
+    author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
+        HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
+    for term in ('data-act="toggleMenu"', 'data-act="toggleMobileMenu"',
+                 'data-act="jcDispatch"', 'data-act="send"',
+                 'data-act="sendMobile"', 'data-act="liveBoot"',
+                 'data-act="jcSpaceMenu"', 'data-act="toggleRoster"',
+                 'data-act="phShow"', 'data-act="jcOpenModule"',
+                 ".jc-apps-cat", ".jc-cat-h", "function html(e)",
+                 "tmp.innerHTML", "el.innerHTML=body("):
+        assert term not in author, term
+    for term in ("JC_SHELL_ACTIONS", "jc-ph-menu-btn", "floatMenuBtn",
+                 "sendDeskBtn", "sendPhBtn", "jcDispatchDesk",
+                 "phSettingsBackBtn", "JarvisClean.on(", "onReady",
+                 "buildConsole", "wkBtn", "replaceChildren()"):
+        assert term in author, term
+    # Untouched sibling surfaces keep exactly their residue.
+    assert author.count('data-act="openCreate"') == 1
+    assert author.count('data-act="jcGlobalSearch"') == 0  # fe7 B island button
+    # Counts only fall against the batch-7 baseline (28/30/36/9).
+    assert author.count("innerHTML") <= 3
+    assert author.count("data-act") <= 13
+    assert author.count("addEventListener") <= 8
+    # !important 9 -> 8: dead .jc-apps-cat display deleted (matched 0,
+    # grep shows no rendering surface); eight kept with measured
+    # diffs (select padding 34->12, avgrid 4->7 cols, mobile button
+    # 44px touch, reduced-motion transition/scroll revival,
+    # ls-actor inline-transform toggle edge).
+    assert author.count("!important") <= 8

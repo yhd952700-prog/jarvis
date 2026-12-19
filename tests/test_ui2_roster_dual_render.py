@@ -33,7 +33,7 @@ def test_render_all_renders_only_active_roster_and_clears_other():
     assert 'renderRosterIsland(_m?"phList":"roster")' in body
     # 另一端清空,切端后不留旧份同驻(重复 id)
     assert '_o=$(_m?"#roster":"#phList")' in body
-    assert 'if(_o&&_o.innerHTML)_o.innerHTML=""' in body
+    assert 'if(_o&&_o.firstChild)_o.replaceChildren()' in body
     # 名单渲染在模式分支之前,两端共用同一 rosterHTML 同源
     assert "rosterHTML" not in body
     assert body.index("renderRosterIsland") < body.index("_sec(renderPhone)")
@@ -58,7 +58,7 @@ def test_models_render_only_active_side():
     body = _body(src, "function renderModels(){", "\nfunction addProvider(")
     assert 'el=$(mobile?"#phModels":"#models")' in body
     assert 'other=$(mobile?"#models":"#phModels")' in body
-    assert 'other.innerHTML=""' in body
+    assert 'other.replaceChildren()' in body
     assert 'delete _mhCache[mobile?"d":"ph"]' in body
     # 不得再双份循环渲染
     assert '[[d,"d"],[m,"ph"]]' not in body
@@ -70,12 +70,12 @@ def test_apps_skills_tools_clear_inactive_side():
     # skills 两对容器均只渲当前端并清另一端，旧双写 forEach 不得回退。
     src = INDEX.read_text(encoding="utf-8")
     # 第三批片B island 化等强重定向：apps/skills 宿主 render 仍只渲
-    # 当前端并清另一端（innerHTML=""），island 挂当前端容器。
-    assert 'var _o=document.querySelector(_m?"#appsWrap":"#phAppsWrap");if(_o)_o.innerHTML=""' in src
+    # 当前端并清另一端（replaceChildren），island 挂当前端容器。
+    assert 'var _o=document.querySelector(_m?"#appsWrap":"#phAppsWrap");if(_o)_o.replaceChildren()' in src
     assert 'var _t=_m?"phAppsWrap":"appsWrap"' in src
     assert "mountAppsIsland(_t,snapshot(),bridge)" in src
     assert 'var _ids=_tools?["toolsWrap","phToolsWrap"]:["skillsWrap","phSkillsWrap"]' in src
-    assert 'var _o=document.getElementById(_m?_ids[0]:_ids[1]);if(_o)_o.innerHTML=""' in src
+    assert 'var _o=document.getElementById(_m?_ids[0]:_ids[1]);if(_o)_o.replaceChildren()' in src
     assert "mountSkillsIsland(_m?_ids[1]:_ids[0],snapshot(),bridge)" in src
     assert '["appsWrap","phAppsWrap"].forEach' not in src
     assert '["skillsWrap","phSkillsWrap"].forEach' not in src
@@ -87,5 +87,5 @@ def test_mobile_breakpoint_change_follows_resize():
     # 兜底，三件套齐全。
     src = INDEX.read_text(encoding="utf-8")
     assert 'var __jcMq=matchMedia("(max-width:640px)");try{setMobile(__jcMq.matches)}' in src
-    assert '__jcMq.addEventListener("change",function(e){setMobile(e.matches)})' in src
+    assert 'JarvisClean.on(__jcMq,"change",function(e){setMobile(e.matches)})' in src
     assert "__jcMq.addListener(function(e){setMobile(e.matches)})" in src
