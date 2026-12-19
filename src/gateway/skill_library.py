@@ -27,7 +27,7 @@ import json
 import os
 from typing import Any, Dict, List, Optional
 
-from .skill_import import parse_version_parts, resolve_source_tier
+from .skill_import import parse_strict_version, resolve_source_tier
 from .skill_runtime import audit_dir, data_root
 from .skill_store import SkillStore
 
@@ -151,13 +151,10 @@ def scan_catalog() -> List[Dict[str, Any]]:
 
 def compare_versions(installed: str, available: str) -> Optional[int]:
     """-1/0/1 比较；任一版本缺失或不可解析返回 None（不猜）。"""
-    left = parse_version_parts(installed or "")
-    right = parse_version_parts(available or "")
+    left = parse_strict_version(installed or "")
+    right = parse_strict_version(available or "")
     if left is None or right is None:
         return None
-    width = max(len(left), len(right))
-    left += (0,) * (width - len(left))
-    right += (0,) * (width - len(right))
     return (left > right) - (left < right)
 
 

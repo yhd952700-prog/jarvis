@@ -21,6 +21,8 @@ import re
 from pathlib import Path
 from typing import Any, Mapping
 
+from packaging.version import Version
+
 try:
     from src.dual_engine.gate import AUTHORITY_DECLARATION
 except ImportError:  # pragma: no cover
@@ -34,11 +36,11 @@ _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 REQUIRED_NODE_SHA256_KEYS = ("win-x64/node.exe",)
 
 
-def _version_tuple(v: Any) -> tuple[int, int, int] | None:
+def _pinned_version(v: Any) -> Version | None:
+    """x.y.z 钉版门不变；解析/比较委托 packaging.Version（唯一版本权威）。"""
     if not isinstance(v, str) or not _PINNED_RE.match(v.strip()):
         return None
-    parts = v.strip().split(".")
-    return (int(parts[0]), int(parts[1]), int(parts[2]))
+    return Version(v.strip())
 
 
 def validate_manifest(manifest: Any) -> list[str]:
@@ -50,17 +52,17 @@ def validate_manifest(manifest: Any) -> list[str]:
         errors.append(f"schema_version must be {SCHEMA_VERSION}")
 
     python = manifest.get("python") or {}
-    pv = _version_tuple(python.get("version"))
+    pv = _pinned_version(python.get("version"))
     if pv is None:
         errors.append("python.version must be pinned x.y.z")
-    elif not ((3, 12, 0) <= pv < (3, 13, 0)):
+    elif not (Version("3.12.0") <= pv < Version("3.13.0")):
         errors.append("python.version must satisfy >=3.12,<3.13")
 
     node = manifest.get("node") or {}
-    nv = _version_tuple(node.get("version"))
+    nv = _pinned_version(node.get("version"))
     if nv is None:
         errors.append("node.version must be pinned x.y.z")
-    elif not ((24, 24, 0) <= nv < (25, 0, 0)):
+    elif not (Version("24.24.0") <= nv < Version("25.0.0")):
         errors.append("node.version must satisfy >=24.24.0,<25 "
                       "(Rakazo ^24.24 floor)")
     if not str(node.get("license") or "").strip():
@@ -79,13 +81,13 @@ def validate_manifest(manifest: Any) -> list[str]:
                 errors.append(
                     f"node.official_sha256[{key!r}] must be 64-hex sha256")
             if nv is not None and "node-v" in str(key) and \
-                    f"node-v{nv[0]}.{nv[1]}.{nv[2]}-" not in str(key):
+                    f"node-v{nv.release[0]}.{nv.release[1]}.{nv.release[2]}-" not in str(key):
                 errors.append(
                     f"node.official_sha256 key {key!r} does not match "
                     f"pinned node version")
     shasums_url = str(node.get("shasums_url") or "")
     if nv is not None and shasums_url != (
-            f"https://nodejs.org/dist/v{nv[0]}.{nv[1]}.{nv[2]}/"
+            f"https://nodejs.org/dist/v{nv.release[0]}.{nv.release[1]}.{nv.release[2]}/"
             "SHASUMS256.txt"):
         errors.append("node.shasums_url must be the official "
                       "SHASUMS256.txt for the pinned version")
@@ -93,7 +95,7 @@ def validate_manifest(manifest: Any) -> list[str]:
     sidecar = manifest.get("sidecar") or {}
     if not str(sidecar.get("name") or "").strip():
         errors.append("sidecar.name is required")
-    if _version_tuple(sidecar.get("version")) is None:
+    if _pinned_version(sidecar.get("version")) is None:
         errors.append("sidecar.version must be pinned x.y.z")
     if not str(sidecar.get("entry") or "").strip():
         errors.append("sidecar.entry is required")
@@ -137,8 +139,8 @@ def compatibility_warnings(manifest: Mapping[str, Any]) -> list[str]:
     validate_manifest 已把 <24.24 的钉版判为错误；本函数保留给
     旧清单/开发机现版的诊断口径，不再是放行通道。"""
     warnings: list[str] = []
-    nv = _version_tuple((manifest.get("node") or {}).get("version"))
-    if nv is not None and nv < (24, 24, 0):
+    nv = _pinned_version((manifest.get("node") or {}).get("version"))
+    if nv is not None and nv < Version("24.24.0"):
         warnings.append(
             "node <24.24: Rakazo computer core requires ^24.24; "
             "upgrade Node before enabling it")

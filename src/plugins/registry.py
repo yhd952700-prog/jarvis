@@ -13,6 +13,8 @@ import os
 from typing import Dict, Any, Optional, List, Tuple
 from pathlib import Path
 
+from packaging.version import InvalidVersion, Version
+
 from ..plugins.base import PluginMetadata
 from ..common.data_paths import resolve_store_path
 
@@ -141,28 +143,23 @@ class PluginRegistry:
 
         plugin_info = self._registry[plugin_id]
 
-        # Simple version comparison
-        # Parse versions as tuples for comparison
+        # 版本解析/比较委托 packaging.Version（src 唯一版本权威）；
+        # 补零等价（1.2 == 1.2.0），旧 list 比较 [1,2] >= [1,2,0] 为
+        # False 的缺陷随委托消失。
         try:
-            current_parts = [int(x) for x in jarvis_version.split(".")]
-            min_parts = [int(x) for x in plugin_info.get("minimum_jarvis_version", "1.0.0").split(".")]
-            max_parts = [int(x) for x in plugin_info.get("maximum_jarvis_version", "99.99.99").split(".")]
+            current = Version(str(jarvis_version))
+            minimum = Version(str(plugin_info.get("minimum_jarvis_version", "1.0.0")))
+            maximum = Version(str(plugin_info.get("maximum_jarvis_version", "99.99.99")))
 
-            # Check minimum version
-            min_ok = current_parts >= min_parts
-
-            # Check maximum version
-            max_ok = current_parts <= max_parts
-
-            if min_ok and max_ok:
+            if minimum <= current <= maximum:
                 return True, "Compatible"
-            elif not min_ok:
-                return False, f"Plugin requires Jarvis OS v{plugin_info['minimum_jarvis_version']} or newer, "
+            elif current < minimum:
+                return False, f"Plugin requires Jarvis OS v{plugin_info.get('minimum_jarvis_version', '1.0.0')} or newer, "
             else:
-                return False, f"Plugin requires Jarvis OS v{plugin_info['minimum_jarvis_version']} or older, "
+                return False, f"Plugin requires Jarvis OS v{plugin_info.get('maximum_jarvis_version', '99.99.99')} or older, "
 
-        except (ValueError, IndexError):
-            # If version parsing fails, assume compatible
+        except InvalidVersion:
+            # If version parsing fails, assume compatible (旧语义保持)
             return True, "Version check could not be performed, assuming compatible"
 
     def check_all_compatible(self, jarvis_version: str = "1.0.0") -> Dict[str, Tuple[bool, str]]:

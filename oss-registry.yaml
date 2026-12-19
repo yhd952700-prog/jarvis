@@ -502,8 +502,11 @@ components:
     used: "yes"
     risk: low
     action: >-
-      PEP 440 版本比较（src/upgrade 检查更新、src/kernels/plugin 插件版本）。
-      宽松双许可，无 copyleft 传染。
+      PEP 440 版本比较唯一权威（src/upgrade 检查更新、src/kernels/plugin
+      插件版本；2026-12-19 全球扩展第八批分片B 收敛五处手写版本解析/比较：
+      gateway/skill_import+skill_library（严格数字点分门内委托）、
+      dual_engine/manifest（x.y.z 钉版门内委托）、kernels/capability、
+      plugins/registry）。宽松双许可，无 copyleft 传染。
   - name: psutil
     import_name: psutil
     license: BSD-3-Clause
