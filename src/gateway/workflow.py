@@ -164,6 +164,8 @@ def _run_summary(run: Dict[str, Any]) -> Dict[str, Any]:
             "inputs": run.get("inputs") or {},
             "owner_account_id": run.get("owner_account_id", ""),
             "submitted_by": run.get("submitted_by", ""),
+            "space_id": run.get("space_id", ""),
+            "durable_state": run.get("durable_state", ""),
             "current_node_id": run.get("current_node_id"),
             "error": run.get("error"),
             "error_code": run.get("error_code"),
@@ -390,10 +392,17 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         inputs = dict(body.inputs or {})
         # 归属键只认服务端盖章：先剥掉客户端自带的，再按 bot_id
         # 确证写入（普通 workflow 节点审批的 awaiting 生产者）。
-        for key in ("from_bot", "bot_id", "agent_id", "employee_id"):
+        # Space 同理：客户端 inputs 里的 space 键剥除，durable
+        # 身份只认员工记录的 space_id 服务端盖章，防冒充他 Space。
+        for key in ("from_bot", "bot_id", "agent_id", "employee_id",
+                    "space_id", "space"):
             inputs.pop(key, None)
+        space_id = ""
         if str(body.bot_id or "").strip():
-            from src.avatar_state_adapters import resolve_known_bot_id
+            from src.avatar_state_adapters import (
+                resolve_bot_space_id,
+                resolve_known_bot_id,
+            )
 
             resolved = resolve_known_bot_id(body.bot_id)
             if not resolved:
@@ -401,6 +410,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                     "code": "unknown_bot",
                     "message": f"没有这位员工：{body.bot_id}，不能把流程派给他。"})
             inputs["bot_id"] = resolved
+            space_id = resolve_bot_space_id(resolved)
         try:
             run = _runtime().start_run(
                 record,
@@ -409,6 +419,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 inputs=inputs,
                 submitted_by=_viewer_identity(viewer),
                 owner_account_id=str(record.get("owner_account_id") or ""),
+                space_id=space_id,
             )
         except Exception as exc:  # noqa: BLE001
             raise _http_from(exc)
@@ -442,6 +453,19 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             for approval in _store().list_approvals(run_id=run_id, limit=50)
         ]
         return {"run": _run_summary(run), "steps": steps, "approvals": approvals}
+
+    @router.get("/runs/{run_id}/recovery")
+    def get_run_recovery(run_id: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        """工作页恢复状态：只读 engine recovery_status 契约。
+
+        可见范围与 get_run 同口径（看不见与不存在同为 404）；
+        Space 只认 run 记录的服务端盖章，不接受客户端声明。
+        """
+        _require_run(run_id, viewer)
+        try:
+            return {"recovery": _runtime().recovery_status(run_id)}
+        except Exception as exc:  # noqa: BLE001
+            raise _http_from(exc)
 
     @router.post("/runs/{run_id}/cancel")
     def cancel_run(

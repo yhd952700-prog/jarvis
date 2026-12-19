@@ -915,6 +915,28 @@ def resolve_known_bot_id(bot_id: Any) -> str:
     return clean
 
 
+def resolve_bot_space_id(bot_id: Any) -> str:
+    """员工所属 Space（服务端盖章来源）：只认员工记录的 space_id。
+
+    workflow durable 身份由此盖章，客户端声称的 space 不作数；
+    员工不存在/已归档/未归属 Space/员工库不可用一律返回 ""
+    （无 Space 身份，如实不用 durable，不猜不伪造）。
+    """
+    clean = bot_id.strip() if isinstance(bot_id, str) else ""
+    if not clean or clean == "jarvis":
+        return ""
+    try:
+        from src.workbench.store import get_workbench_store
+
+        bot = get_workbench_store().get_bot_unscoped(clean)
+    except Exception:  # noqa: BLE001 - 员工库不可用不猜 Space
+        logger.warning("resolve_bot_space_id lookup failed", exc_info=True)
+        return ""
+    if bot is None or bot.get("archived"):
+        return ""
+    return str(bot.get("space_id") or "").strip()
+
+
 def notify_user_input_required(
     agent_id: Any, prompt: str = "", task_id: Optional[str] = None,
     run_id: Optional[str] = None, session_id: Optional[str] = None,

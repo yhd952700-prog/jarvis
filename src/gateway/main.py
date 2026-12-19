@@ -2661,6 +2661,16 @@ async def lifespan(app: FastAPI):
     except Exception:  # noqa: BLE001 - 调度器失败不能阻断网关
         logger.warning("workflow scheduler start failed", exc_info=True)
 
+    # durable 分段恢复（全球扩展第三批分片 A）：JARVIS_DBOS_DURABLE
+    # 开启时 launch DBOS 自动重放硬杀遗留的 PENDING 分段并对账
+    # store；未开启时 recover_durable 直接返回、不触 DBOS。
+    try:
+        from ..workflow.engine import get_workflow_runtime as _get_wf_runtime
+
+        _get_wf_runtime().recover_durable()
+    except Exception:  # noqa: BLE001 - 恢复失败不能阻断网关启动
+        logger.warning("workflow durable recovery failed", exc_info=True)
+
     # FULLMARKS 泄漏修复 Phase 1：网关内内存看门狗。>1GB flush（gc +
     # malloc_trim），>1.2GB（连续两次采样确认）写检查点标记 + SIGTERM
     # 优雅重启——目标是永远不要 SIGBUS 死。默认开，
