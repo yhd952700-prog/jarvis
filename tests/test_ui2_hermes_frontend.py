@@ -49,7 +49,7 @@ def test_old_immature_implementations_deleted():
     assert 'JarvisClean.hermes.imeEnter($("#phInput")' in SRC
     # Bot 气泡纯文本 -> markdown 子集；用户气泡仍纯文本
     assert 'class="bub md" dir="${JarvisClean.textDirection.majority(m.text)}">${JarvisClean.hermes.mdHTML(m.text)}' in SRC
-    assert 'class="bub">${esc(m.text)}</div>${time}</div></div>`' in SRC
+    assert 'class="bub" dir="${JarvisClean.textDirection.majority(m.text)}">${esc(m.text)}</div>${time}</div></div>`' in SRC
 
 
 def test_hermes_pure_logic_via_node():
