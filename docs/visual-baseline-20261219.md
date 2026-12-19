@@ -40,7 +40,7 @@
 | `ui2-clean/build-candidate.py` | 2417 | `ad6f0c7c0766311fb0953d70d59b283b` |
 | `ui2-clean/foundation.inline.js` | 40653 | `b65798936fb6d35d797528a2e22f288b` |
 | `ui2-clean/hermes.inline.js` | 11925 | `3880c6badfaf09b4f720d7e978f82e38` |
-| `ui2-clean/index.html` | 1204411 | `44e3abe333d0d34b7de4eef4ebd12724` |
+| `ui2-clean/index.html` | 1205317 | `7bcfc0282c2dfc7e4fc0d6cb2e0e4f20` |
 | `ui2-clean/manifest.webmanifest` | 629 | `d80173d96ac0750c67705413fae08971` |
 | `ui2-clean/sync-workbench.py` | 3626 | `9b1fa6819210eefc94dc1aae6cdbaea1` |
 | `ui2-clean/icons/icon-192.png` | 33247 | `f2576493007ce24ce5c9909970fcd151` |
@@ -57,23 +57,23 @@
 | `frontend/vite.islands.config.ts` | 684 | `70c7d8be0b1af79713cccf1a7d37ae62` |
 | `frontend/scripts/inject-islands.mjs` | 982 | `28ed7a06daf36e7c8f13772fa1eeecfb` |
 | `frontend/src/workbench/apps-island.tsx` | 19127 | `288775b950ebb497e3657322879c7cd3` |
-| `frontend/src/workbench/cards-island.tsx` | 19688 | `3cee8d078d80d1d174101770797af2f5` |
+| `frontend/src/workbench/cards-island.tsx` | 19754 | `2cfb3852828cfb8d53eaa201a1dc7aca` |
 | `frontend/src/workbench/computer-island.tsx` | 14154 | `a4dfc406379e1a58d4d84a139693e939` |
 | `frontend/src/workbench/connect-island.tsx` | 19363 | `882b2823b91d0df6de3065268705da92` |
 | `frontend/src/workbench/create-island.tsx` | 3286 | `fcfba9ae0ec4eb9b17c01e151f4f501d` |
-| `frontend/src/workbench/entry.ts` | 1531 | `a829d1d318b1dfe45af98904da2532b6` |
+| `frontend/src/workbench/entry.ts` | 1714 | `189fde1df7e7489da62948a60ec995ba` |
 | `frontend/src/workbench/files-island.tsx` | 8347 | `2a72b957ce48a00da06f58ee4f0ba4b8` |
 | `frontend/src/workbench/islands.tsx` | 10382 | `a91c15159b277f2dde51e51714ac7bcd` |
 | `frontend/src/workbench/live-updates.ts` | 11794 | `ad636c975e3db1df2575fae9c8c606af` |
 | `frontend/src/workbench/markdown-stream-blocks.ts` | 11752 | `5f9243c3adefbcd4741b98f704a9b995` |
-| `frontend/src/workbench/mobile-island.tsx` | 6820 | `f002007fc4252101d2a90ad3d68a8ef2` |
+| `frontend/src/workbench/mobile-island.tsx` | 6850 | `f220173c0d45b3742bf0fa1ee5018a11` |
 | `frontend/src/workbench/model-usage-island.tsx` | 13492 | `06d7b91b65a45df43d74214d9f78b3c7` |
 | `frontend/src/workbench/notify-island.tsx` | 6925 | `c6fdcd2e542b5b7830ca7195df67d502` |
-| `frontend/src/workbench/org-stage-island.tsx` | 23376 | `116014be159c9c60f3f30c1bd00ccc62` |
+| `frontend/src/workbench/org-stage-island.tsx` | 23399 | `d363675d16ab4641d28e80b3121e7eee` |
 | `frontend/src/workbench/profile-island.tsx` | 37546 | `3e4e5a5892489bf749668596caa67b78` |
 | `frontend/src/workbench/room-island.tsx` | 8427 | `524d13633d1a234e3f24514d35f92c88` |
 | `frontend/src/workbench/session-island.tsx` | 9694 | `2be02a21f05cd984f9a2ec304bf2f21c` |
-| `frontend/src/workbench/settings-island.tsx` | 32799 | `0ac8c25eeb8ba17b20faec3a5d659aee` |
+| `frontend/src/workbench/settings-island.tsx` | 53138 | `0135931ee10930746fe3fec9032cd894` |
 | `frontend/src/workbench/skills-island.tsx` | 25980 | `3eed19f9bedf52d638770f911c9f5d1d` |
 | `frontend/src/workbench/task-island.tsx` | 6821 | `825667dc58f189a6b81427e5cb0f6a17` |
 | `frontend/src/workbench/terminal-island.tsx` | 8369 | `6991825beea9d78af0023f9ebb7c0d49` |
@@ -84,7 +84,7 @@
 | 文件 | 字节 | md5 |
 |---|---:|---|
 | `ui2-workbench/build-single-file.py` | 4681 | `b342c52d620f81dd3e8056cc8ca0304f` |
-| `ui2-workbench/index.html` | 1204411 | `44e3abe333d0d34b7de4eef4ebd12724` |
+| `ui2-workbench/index.html` | 1205317 | `7bcfc0282c2dfc7e4fc0d6cb2e0e4f20` |
 | `ui2-workbench/manifest.webmanifest` | 629 | `d80173d96ac0750c67705413fae08971` |
 | `ui2-workbench/sw.js` | 5566 | `548bdaf247214654a03df7e4618592fe` |
 | `ui2-workbench/icons/icon-192.png` | 33247 | `f2576493007ce24ce5c9909970fcd151` |
