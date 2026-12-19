@@ -184,7 +184,7 @@
 | structlog | 26.1.0 | MIT OR Apache-2.0 | low |
 | taskiq | 0.13.0 | MIT | low |
 | taskiq-dependencies | 1.5.7 | MIT | low |
-| tenacity | 9.1.4 | Apache Software License | low |
+| tenacity | 9.1.4 | Apache-2.0 | low |
 | tiktoken | 0.14.0 | MIT | low |
 | truststore | 0.10.5 | MIT | low |
 | typing-extensions | 4.16.0 | PSF-2.0 | low |

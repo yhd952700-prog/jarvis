@@ -208,8 +208,13 @@ def test_committed_sbom_contains_google_genai_at_lock_version():
     assert components["google-genai"] == _uv_lock_version("google-genai")
     # SBOM = 发行锁 194 钉 + native 组件 7 项（2026-12-12 LGPL 核实补入
     # lxml 静态链入 5 项 + 2026-12-13 runtime cpython/bzip2）+ 五家上游
-    # 移植模块 14 项（2026-12-17 并入，登记在
-    # src/integrations/<家>/SBOM-<家>.json，版本 = 上游 commit）。
+    # 移植模块（2026-12-17 并入，登记在
+    # src/integrations/<家>/SBOM-<家>.json，版本 = 上游 commit；组件名
+    # 以登记 component_name 为准、缺省才用 jarvis_path stem，与
+    # scripts/generate_sbom.py ported_components 同口径）+ dual-engine
+    # 组件（登记 compliance/DUAL-ENGINE-SBOM.json 的 sbom_action=append
+    # 项：Node runtime、sidecar 与五家 dual-engine 移植，cpython 为
+    # already_registered_native 已在 native 内不重复计）。
     expected = dict(_requirements_pins())
     expected.update({
         "libiconv": "1.17.1",
@@ -226,7 +231,16 @@ def test_committed_sbom_contains_google_genai_at_lock_version():
             (ROOT / "src" / "integrations" / family
              / f"SBOM-{family}.json").read_text(encoding="utf-8"))
         for module in registration["modules"]:
-            stem = Path(module["jarvis_path"]).stem
+            stem = module.get("component_name") or Path(
+                module["jarvis_path"]).stem
             expected[_normalize(f"{family}/{stem}")] = (
                 registration["upstream"]["commit"])
+    dual_registration = json.loads(
+        (ROOT / "compliance" / "DUAL-ENGINE-SBOM.json").read_text(
+            encoding="utf-8"))
+    assert dual_registration["status"] == "bundled"
+    for entry in dual_registration["components"]:
+        if entry.get("sbom_action") != "append":
+            continue
+        expected[_normalize(entry["sbom_component_name"])] = entry["version"]
     assert components == expected

@@ -1241,7 +1241,7 @@
       "version": "1.5.7"
     },
     {
-      "license": "Apache Software License",
+      "license": "Apache-2.0",
       "name": "tenacity",
       "registered": true,
       "risk": "low",

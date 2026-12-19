@@ -3739,7 +3739,7 @@
         },
         {
           "name": "liuhao:upstream-paths",
-          "value": "packages/shared/src/types/budget.ts; packages/shared/src/validators/budget.ts; packages/shared/src/constants.ts"
+          "value": "packages/shared/src/types/budget.ts; packages/shared/src/validators/budget.ts; packages/shared/src/constants.ts; server/src/services/budgets.ts"
         },
         {
           "name": "liuhao:feature-flag",

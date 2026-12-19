@@ -32,7 +32,9 @@ export interface SettingsSnapshot {
   apprDesc: string;
   ops: {
     loaded: boolean; busy: string; confirm: string; pair: string; err: string;
-    health: string; about: string; version: string; update: string;
+    health: string; tracing: string; tracingState: string;
+    tracingTag: string;
+    about: string; version: string; update: string;
     backup: string; backups: { id: string; label: string }[];
     devices: string; revokes: { id: string; name: string }[];
     audit: string;
@@ -102,11 +104,11 @@ const GROUPS: [string, string][] = [
   ["vault", "保险库"], ["usage", "用量"],
 ];
 function Tag({ t }: { t: string }) { return <span className="set-tag">{t}</span>; }
-function Line({ t, d, children }: {
-  t: string; d: string; children?: React.ReactNode;
+function Line({ t, d, state, children }: {
+  t: string; d: string; state?: string; children?: React.ReactNode;
 }) {
   return (
-    <div className="set-line"><div><b>{t}</b><span>{d}</span></div>
+    <div className="set-line" data-state={state}><div><b>{t}</b><span>{d}</span></div>
       <div className="set-ctl">{children}</div></div>
   );
 }
@@ -141,6 +143,9 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
   return (
     <>
       <Line t="系统健康" d={o.health}>{btn("refresh", "刷新")}</Line>
+      <Line t="链路追踪" d={o.tracing} state={o.tracingState}>
+        <Tag t={o.tracingTag} />
+      </Line>
       <Line t="关于" d={o.about}>{btn("copyver", "复制版本")}</Line>
       <Line t="更新" d={o.update}>
         {btn("check", o.busy === "check" ? "检查中…" : "检查更新", "", o.busy === "check")}

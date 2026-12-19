@@ -9,8 +9,11 @@
   组件（generate_sbom.py NATIVE_COMPONENTS：lxml 静态链入 5 + runtime
   cpython/bzip2）+ 五家上游移植模块（generate_sbom.py ported-components
   步从 src/integrations/<family>/SBOM-<family>.json 合入，许可证/NOTICE
-  以各家 LICENSE.txt / THIRD_PARTY_NOTICES.md 为准），多/少/版本不符即
-  漂移（--check exit 1）。
+  以各家 LICENSE.txt / THIRD_PARTY_NOTICES.md 为准）+ dual-engine 组件
+  （generate_sbom.py dual-engine 步从 compliance/DUAL-ENGINE-SBOM.json
+  合入 sbom_action=append 项：Node runtime、sidecar 与五家 dual-engine
+  移植；cpython 为 already_registered_native 不重复计），多/少/版本不符
+  即漂移（--check exit 1）。
 
 用法（仓库根）：
     python scripts/license_inventory.py           # 生成 compliance/LICENSE-INVENTORY.{md,json}
@@ -69,6 +72,32 @@ def ported_components(root: Path = REPO_ROOT) -> Dict[str, str]:
             stem = str(module.get("component_name")
                        or Path(str(module["jarvis_path"])).stem)
             components[_norm(f"{family}/{stem}")] = commit
+    return components
+
+
+#: dual-engine 登记（与 generate_sbom.py DUAL_ENGINE_SBOM 同一真相源；
+#: sbom_action=append 项合入根 SBOM，already_registered_native 的
+#: cpython 已在 NATIVE_COMPONENTS，不重复计）。
+DUAL_ENGINE_SBOM = REPO_ROOT / "compliance" / "DUAL-ENGINE-SBOM.json"
+
+
+def dual_engine_components(root: Path = REPO_ROOT) -> Dict[str, str]:
+    """dual-engine 组件名（归一同 parse_sbom）-> 登记版本。"""
+    path = root / "compliance" / "DUAL-ENGINE-SBOM.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if data.get("status") != "bundled":
+        raise ValueError(
+            "compliance/DUAL-ENGINE-SBOM.json status must be 'bundled', "
+            f"got {data.get('status')!r}")
+    components: Dict[str, str] = {}
+    for entry in data.get("components") or []:
+        if str(entry.get("sbom_action") or "") != "append":
+            continue
+        name = str(entry.get("sbom_component_name") or "")
+        version = str(entry.get("version") or "")
+        if not name or not version:
+            raise ValueError(f"dual-engine component lacks name/version: {entry!r}")
+        components[_norm(name)] = version
     return components
 
 
@@ -166,25 +195,42 @@ def check_drift(
     sbom: Dict[str, str],
     inventory: Dict[str, Any] | None = None,
     ported: Dict[str, str] | None = None,
+    dual: Dict[str, str] | None = None,
 ) -> list[str]:
     """返回漂移说明列表；空 = 一致。
 
-    ``ported=None`` 时按真相源（各家 SBOM-<family>.json）读移植模块；
-    合成测试可显式传 ``ported={}`` 只核 pip/native 口径。
+    ``ported=None`` 时按真相源（各家 SBOM-<family>.json）读移植模块，
+    ``dual=None`` 时按真相源（compliance/DUAL-ENGINE-SBOM.json）读
+    dual-engine 组件；合成测试可显式传 ``ported={}``/``dual={}``
+    只核 pip/native 口径。
     """
     if ported is None:
         ported = ported_components()
+    if dual is None:
+        dual = dual_engine_components()
     drift: list[str] = []
     for name in sorted(set(pins) - set(sbom)):
         drift.append(f"锁定依赖 {name}=={pins[name]} 不在 SBOM")
-    for name in sorted(set(sbom) - set(pins) - set(NATIVE_COMPONENTS) - set(ported)):
-        drift.append(f"SBOM 组件 {name}=={sbom[name]} 不在锁定依赖/native/移植登记")
+    for name in sorted(
+        set(sbom) - set(pins) - set(NATIVE_COMPONENTS) - set(ported) - set(dual)
+    ):
+        drift.append(
+            f"SBOM 组件 {name}=={sbom[name]} "
+            "不在锁定依赖/native/移植登记/dual-engine 登记"
+        )
     for name in sorted(set(ported) - set(sbom)):
         drift.append(f"移植模块 {name}=={ported[name]} 不在 SBOM")
     for name in sorted(set(ported) & set(sbom)):
         if ported[name] != sbom[name]:
             drift.append(
                 f"移植模块版本漂移 {name}: 登记 {ported[name]} vs SBOM {sbom[name]}"
+            )
+    for name in sorted(set(dual) - set(sbom)):
+        drift.append(f"dual-engine 组件 {name}=={dual[name]} 不在 SBOM")
+    for name in sorted(set(dual) & set(sbom)):
+        if dual[name] != sbom[name]:
+            drift.append(
+                f"dual-engine 版本漂移 {name}: 登记 {dual[name]} vs SBOM {sbom[name]}"
             )
     for name in sorted(set(NATIVE_COMPONENTS) - set(sbom)):
         drift.append(f"native 组件 {name}=={NATIVE_COMPONENTS[name]} 不在 SBOM")
@@ -223,7 +269,9 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         print(
             f"清单一致：{len(pins)} 项锁定依赖 + {len(NATIVE_COMPONENTS)} native"
-            f" + {len(ported_components())} 移植模块 = SBOM 组件，清单文件一致；"
+            f" + {len(ported_components())} 移植模块"
+            f" + {len(dual_engine_components())} dual-engine 组件"
+            f" = SBOM 组件，清单文件一致；"
             f"未登记 {len(inventory['unregistered'])} 项"
         )
         return 0
