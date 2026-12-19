@@ -120,7 +120,7 @@ body { background: #171009; }
 .wb-empty, .wb-empty-chat { color: var(--os-text-dim) !important; } /* E13: 同上 */
 
 /* ---------- theme-injected right-click groups (page layer) ---------- */
-#jt-hint { color: rgba(205, 187, 166, .38); font-size: 11px; padding: 14px 10px 4px; letter-spacing: .04em; }
+#jt-hint { letter-spacing: .04em; }
 #jt-groups { padding: 2px 0 8px; }
 .jt-group { margin: 6px 0; }
 .jt-group-head {

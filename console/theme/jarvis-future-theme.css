@@ -125,7 +125,7 @@ body.jf-quiet .jf-quiet-btn { background: rgba(245, 158, 11, .12); border-color:
 
   /* idle dimming: panels fade, stage stays */
   body.jf-on.jf-dim .wb-main, body.jf-on.jf-dim .wb-right { opacity: .5; }
-  body.jf-on .wb-main:hover, body.jf-on .wb-right:hover { opacity: 1 !important; }
+  body.jf-on .wb-main:hover, body.jf-on .wb-right:hover { opacity: 1; }
 
   /* pending approvals: amber breathing rim on the right panel */
   body.jf-on.jf-has-approval .wb-right {

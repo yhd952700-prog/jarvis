@@ -47,7 +47,8 @@ def test_file_card_consumes_scope_spaces_entries():
 
 def test_file_card_navigation_preview_download_upload():
     # 目录导航回填 rel_path，上级回入口根/旧账号区根
-    assert "data-file-dir" in INDEX and "fileNav(this.dataset.fileDir)" in INDEX
+    # F-05: inline onclick 收编为 data-act + @dataset 占位符
+    assert "data-file-dir" in INDEX and 'data-act="fileNav" data-args="[&quot;@dataset:fileDir&quot;]"' in INDEX
     assert "function fileParent(p)" in INDEX
     assert "data-file-parent" in INDEX
     # 预览/下载/上传到当前目录走 adapter 真接口

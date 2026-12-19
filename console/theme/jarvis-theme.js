@@ -37,6 +37,40 @@
 (function () {
   "use strict";
 
+  /* ================= F-04 MutationObserver 注册表 =================
+     全 overlay（theme / i18n / future）共用：同 target + 同 options
+     签名只建一个 MutationObserver 并分发给多个 handler，构造点全仓
+     只此一处。返回 unsubscribe；handler 全退订时断开观察。 */
+  var moEntries = [];
+  window.__jarvisObserve = function (target, options, handler) {
+    var sig = JSON.stringify(options, Object.keys(options).sort());
+    for (var i = 0; i < moEntries.length; i++) {
+      var e = moEntries[i];
+      if (e.target === target && e.sig === sig) {
+        e.handlers.push(handler);
+        return function () { moUnsubscribe(e, handler); };
+      }
+    }
+    var entry = { target: target, sig: sig, handlers: [handler], obs: null };
+    entry.obs = new MutationObserver(function (records) {
+      entry.handlers.slice().forEach(function (h) {
+        try { h(records); } catch (err) { console.error("[jarvisObserve]", err); }
+      });
+    });
+    entry.obs.observe(target, options);
+    moEntries.push(entry);
+    return function () { moUnsubscribe(entry, handler); };
+  };
+  function moUnsubscribe(entry, handler) {
+    var ix = entry.handlers.indexOf(handler);
+    if (ix >= 0) entry.handlers.splice(ix, 1);
+    if (!entry.handlers.length) {
+      entry.obs.disconnect();
+      var ex = moEntries.indexOf(entry);
+      if (ex >= 0) moEntries.splice(ex, 1);
+    }
+  }
+
   /* ================= F3 i18n: load the bilingual dictionary asset ==
      (console/theme/jarvis-i18n.js — key surfaces only; guarded so the
      future overlay's identical loader is a no-op) */
@@ -1511,14 +1545,14 @@
   });
 
   var pending = false;
-  var obs = new MutationObserver(function () {
+  function onBodyMutations() {
     if (pending) return; pending = true;
     /* DOM-local upkeep only. Backend sync must NOT ride the mutation
        observer: the console mutates constantly, and each sync re-render
        mutated the DOM again — a self-sustaining ~13 req/s loop that
        tripped the gateway's global rate limit (429s in normal use). */
     setTimeout(function () { pending = false; ensureGroups(); ensureBoss(); syncBadges(); fixBell(); fixPageTitle(); fixEnterpriseApiLine(); fixLogin(); fixWizardGate(); fixTopbar(); fixTextSwaps(); fixEntryDedup(); fixBrandButton(); fixChatKey(); fixSettings(); fixCapability(); fixAccount(); fixAbout(); fixRecoveryDialog(); fixAlerts(); ensureMobile(); fixMobilePanel(); scrollPendingAnchor(); }, 120);
-  });
+  }
   /* ---------- V2(b) 简报播报播放器 ----------
    * 聊天里说「播报简报」后，后端合成语音并置 ready；这里轮询待播，
    * 逐段拉 wav 播放（浏览器出声）。停止：点小条上的「停止」或聊天
@@ -1852,7 +1886,7 @@
     setInterval(pollPushOffer, 60000);
     setTimeout(pollPushOffer, 5000);
     window.addEventListener("focus", syncFromBackend);
-    if (document.body) obs.observe(document.body, { childList: true, subtree: true });
+    if (document.body) window.__jarvisObserve(document.body, { childList: true, subtree: true }, onBodyMutations);
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
   else boot();

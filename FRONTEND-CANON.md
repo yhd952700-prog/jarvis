@@ -9,9 +9,12 @@
   **`console-src/`（可维护源码正典，Vite + React + TS）**按 wb 的 71 选择器
   DOM 契约（`docs/frontend-dom-contract.md`）重建产出，经
   `console-src/scripts/stage.mjs` 构建并组装（主题与 PWA 文件逐字复制）。
-  主标记 `wb-shell` 位于 Workbench 懒加载 chunk；主题叠加层
-  `console/theme/` 四文件（`jarvis-theme.css/js`、`jarvis-future-theme.css/js`）
-  + i18n 资产继续原样复用、仍可经叠加层修订。一切用户可见前端行为以
+  主标记 `wb-shell` 位于 Workbench 懒加载 chunk；主题叠加层唯一源在
+  `console-src/theme/`（F-04 源码化，2026-12-19：四文件
+  `jarvis-theme.css/js`、`jarvis-future-theme.css/js` + i18n 资产 +
+  `assets/`），`console/theme/` 是生成副本——改主题只改源，改完跑
+  `node console-src/scripts/sync-theme.mjs` 同步副本（`--check` 查漂移），
+  禁手改副本；stage.mjs 亦从源复制。一切用户可见前端行为以
   这棵树为准；**dist 只许由 `console-src/` 经 stage 管线构建，仍不许从
   apps 源码重建 dist**（禁令对象不变：os 世代源码）。
 - **`apps/console` = 非发布参考树（os 世代）**：已删除（2026-12-08，FULLMARKS P2 consoleos
@@ -60,6 +63,13 @@
    只刷新指纹/文件数/built_at），最后重跑第 1 项。
 
 ## 4. dist 变更账（护栏 4 留痕）
+
+### 2026-12-19 · governance F-04 · theme overlay 源码化 + MutationObserver 注册表
+
+- **来源**：治理分片 F-03~F-07（分支 `governance/f03f07-frontend-20261219`，基 `07e5ba16`）。theme 原只住 dist `console/theme/`，stage.mjs 从旧 dist 回拷，源码树删 dist 即不可重建。
+- **变更**：theme 六文件源码化进 `console-src/theme/` 为唯一真源，`console/theme/` 降为生成副本（`console-src/scripts/sync-theme.mjs` 同步/`--check`，stage.mjs 改从源复制）；5 处 `new MutationObserver` 收敛为 jarvis-theme.js 内共享注册表 `window.__jarvisObserve` 1 处构造（同 target+options 合并分发，运行时实例 5→4，watchChat 换列表退订旧观察）；theme CSS 去重复声明 3 条（#jt-hint 被覆盖三声明）、去可证明安全 `!important` 1 条（future hover opacity），其余 174 条因压 app bundle/同族 important 保留并登记。形态不变。
+- **签章**：dist theme 字节变更后 `scripts/resign_console.py` 重签（指纹见该分片 JOURNAL/报告）。
+- **时态**：隔离分支提交待协调员合并，不合并 integration、不发布。
 
 ### 2026-12-17 · fix13 dist指纹重签 · i18n字典行入账后补签章
 

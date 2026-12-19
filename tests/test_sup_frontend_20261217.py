@@ -59,9 +59,10 @@ def test_toast_avoids_modal_buttons():
     # 清理版现行锚点（等强退役）：toast 单规则置顶部且 pointer-events
     # 穿透，结构上避开弹窗底部按钮区（.modal-foot sticky bottom），
     # 不再靠 toastPlace 动态避让，也无 bottom 基线+覆盖双规则。
-    base = HTML.index(".toast{position:fixed;left:50%;top:18px;bottom:auto;")
-    assert ";bottom:84px" not in HTML[base:HTML.index("}", base)]
-    assert "pointer-events:none!important" in HTML[base:HTML.index("}", base)]
+    # F-03 去重后 toast 级联终态：bottom:92px 抬离弹窗按钮区 +
+    # pointer-events 穿透（旧 top:18px/bottom:auto 落败声明已删）
+    assert ".toast{top:auto;bottom:92px;" in HTML
+    assert "pointer-events:none!important" in HTML
     assert ".modal-foot{position:sticky;bottom:0;" in HTML
 
 
@@ -73,5 +74,8 @@ def test_computer_drawer_has_close_entry():
     assert "body.mobile .bc-comp-close{display:inline-flex}" in HTML
     assert ".bc-comp-close{display:inline-flex}}" in HTML
     # 关闭动作同时收手机抽屉/窄屏抽屉/展开态
+    # F-05: 关闭钮改 data-act 委托 jcCloseComp，动作体同收三处
     btn = HTML.split('class="bc-comp-close"')[1][:400]
-    assert "phComp" in btn and "compPanel" in btn and "comp-expanded" in btn
+    assert 'data-act="jcCloseComp"' in btn
+    act = HTML.split("function jcCloseComp()")[1][:400]
+    assert "phComp" in act and "compPanel" in act and "comp-expanded" in act

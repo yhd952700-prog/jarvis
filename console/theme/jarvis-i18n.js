@@ -1435,9 +1435,8 @@
   function boot() {
     ensureSwitch();
     applyI18n();
-    if (document.body && window.MutationObserver && !obs) {
-      obs = new MutationObserver(schedule);
-      obs.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["placeholder", "aria-label", "title"] });
+    if (document.body && window.__jarvisObserve && !obs) {
+      obs = window.__jarvisObserve(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["placeholder", "aria-label", "title"] }, schedule);
     }
     /* belt-and-braces: surfaces the shell re-renders on its own polls
        can outrun the mutation debounce; a slow periodic re-apply keeps

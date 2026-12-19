@@ -38,11 +38,11 @@ def test_advcfg_normalizes_nested_wrong_types():
 
 
 def test_pick_open_create_self_heal_retry():
-    # 等强重定向：旧 deepHealState/__ocHeal 已退役，现行 bot-click
-    # guard 包裹 pick/openCreate——抛错不锁页、明示可重试、renderAll
-    # 自愈重渲，任一坏 Bot/渲染不得锁死页面。
-    assert '["pick","openCreate"].forEach(function(name){' in INDEX
-    assert "window[name]=function(){try{return orig.apply(this,arguments)}" in INDEX
+    # 等强重定向：旧 deepHealState/__ocHeal 已退役；F-06 后 bot-click
+    # guard 并回 pick/openCreate 原函数 try/catch——抛错不锁页、明示
+    # 可重试、renderAll 自愈重渲，任一坏 Bot/渲染不得锁死页面。
+    assert 'catch(e){_btnErr("切换员工",e);try{renderAll()}catch(_){}}' in INDEX
+    assert 'catch(e){_btnErr("打开创建",e);try{renderAll()}catch(_){}}' in INDEX
     assert "页面未锁定，可重试或切换其他员工" in INDEX
     assert "try{renderAll()}catch(_){}" in INDEX
 
