@@ -16,6 +16,9 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Optional
 
+from email_validator import EmailNotValidError
+from email_validator import validate_email as validate_email_address
+
 
 # ---------------------------------------------------------------------------
 # Enums
@@ -692,9 +695,10 @@ class PathTraversalGuard:
 class InputValidator:
     """Comprehensive input validation utilities."""
 
-    _EMAIL_PATTERN = re.compile(
-        r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$"
-    )
+    # 邮箱语法判定唯一权威是 email-validator（2026-12-19 全球扩展第八批
+    # 分片 A 真替换手写 _EMAIL_PATTERN 正则：旧正则误收尾随换行/双点/
+    # 首尾点/连字符首尾域标签，误拒 RFC 合法 unicode/atext 字符）。
+    # check_deliverability=False 只验语法、不查 DNS 不出网。
     _URL_PATTERN = re.compile(
         r"^https?://"  # scheme
         r"([a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?\.)+"  # domain
@@ -803,7 +807,9 @@ class InputValidator:
         if not result.is_valid:
             return result
 
-        if not self._EMAIL_PATTERN.match(email):
+        try:
+            validate_email_address(email, check_deliverability=False)
+        except EmailNotValidError:
             result.is_valid = False
             result.status = ValidationStatus.INVALID
             result.errors.append("Invalid email format")

@@ -706,11 +706,11 @@ components:
     action: "随包传递依赖（实测 0.18.0）；src/ 无直接 import。"
   - name: email-validator
     import_name: email_validator
-    license: "The Unlicense (Unlicense)"
+    license: "Unlicense"
     category: security
-    used: "no"
+    used: "yes"
     risk: low
-    action: "随包传递依赖（实测 2.3.0）；src/ 无直接 import。"
+    action: "唯一邮箱语法校验权威（2026-12-19 全球扩展第八批分片 A 真替换 src/security/input_sanitizer.py 手写邮箱正则，check_deliverability=False 不查 DNS；随包锁 2.3.0，pyproject 直接声明 email-validator>=2.0.0，锁再生留合并协调员只差直接依赖边）。"
   - name: frozenlist
     import_name: frozenlist
     license: "Apache-2.0"
