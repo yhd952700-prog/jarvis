@@ -1966,6 +1966,8 @@ body.mobile .chip,body.mobile .suggest-chip{min-height:44px}
       archived: bot.archived === true || bot.archived === 1,
       updatedAt: bot.updated_at ? String(bot.updated_at) : "",
       status: status,
+      activity: (bot.activity && typeof bot.activity === "object")
+        ? bot.activity : null,
       sessionId: "workbench-" + String(bot.id),
       prebuilt: bot.prebuilt === true,
       advancedConfig: (bot.advanced_config && typeof bot.advanced_config === "object")
@@ -2057,26 +2059,43 @@ body.mobile .chip,body.mobile .suggest-chip{min-height:44px}
   function chatSpaceQs(spaceId, sep) {
     return spaceId ? ((sep || "?") + "space_id=" + encodeURIComponent(spaceId)) : "";
   }
+  function mapHistoryPage(data, botId, sid) {
+    var items = (data && Array.isArray(data.messages)) ? data.messages : [];
+    return {
+      sessionId: sid,
+      threadId: (data && data.threadId) || sid,
+      total: Number((data && data.total) || items.length),
+      hasMore: !!(data && data.olderCursor != null),
+      olderCursor: (data && data.olderCursor != null)
+        ? Number(data.olderCursor) : null,
+      messages: items.map(function (m) {
+        var text = ((m.blocks || [])[0] || {}).text || "";
+        return {
+          from: m.role === "user" ? "me" : String(botId),
+          text: String(text),
+          time: fmtTime(Date.parse(m.createdAt || "") / 1000),
+          seq: Number(m.seq || 0),
+          status: "completed"
+        };
+      })
+    };
+  }
   function loadHistory(botId, spaceId) {
     var sid = sessionIdFor(botId);
-    var path = "/v1/chat/history?session_id=" + encodeURIComponent(sid) + "&limit=200" +
+    var path = "/v1/chat/history?session_id=" + encodeURIComponent(sid) +
+      "&page_size=200" + chatSpaceQs(spaceId, "&");
+    return request(path).then(function (data) {
+      return mapHistoryPage(data, botId, sid);
+    });
+  }
+  function loadOlderHistory(botId, spaceId, olderCursor) {
+    var sid = sessionIdFor(botId);
+    if (olderCursor == null) return Promise.resolve(null);
+    var path = "/v1/chat/history?session_id=" + encodeURIComponent(sid) +
+      "&page_size=200&before=" + encodeURIComponent(olderCursor) +
       chatSpaceQs(spaceId, "&");
     return request(path).then(function (data) {
-      var items = (data && Array.isArray(data.history)) ? data.history : [];
-      return {
-        sessionId: sid,
-        total: Number((data && data.total) || items.length),
-        hasMore: !!(data && data.has_more),
-        messages: items.map(function (m) {
-          return {
-            from: m.role === "user" ? "me" : String(botId),
-            text: String(m.content || ""),
-            time: fmtTime(Number(m.created_at || 0)),
-            turn: m.turn,
-            status: m.status || "completed"
-          };
-        })
-      };
+      return mapHistoryPage(data, botId, sid);
     });
   }
 
@@ -2436,10 +2455,13 @@ body.mobile .chip,body.mobile .suggest-chip{min-height:44px}
   }
   function loadHistoryBySession(sid, spaceId) {
     return request("/v1/chat/history?session_id=" + encodeURIComponent(sid) +
-      "&limit=200" + chatSpaceQs(spaceId, "&")).then(function (d) {
+      "&page_size=200" + chatSpaceQs(spaceId, "&")).then(function (d) {
       return { title: String((d && d.title) || sid),
-        messages: ((d && d.history) || []).map(function (m) {
-          return { role: String(m.role || ""), text: String(m.content || "") }; }) };
+        olderCursor: (d && d.olderCursor != null) ? Number(d.olderCursor) : null,
+        messages: ((d && d.messages) || []).map(function (m) {
+          return { role: m.role === "bot" ? "assistant" : String(m.role || ""),
+            seq: Number(m.seq || 0),
+            text: String((((m.blocks || [])[0]) || {}).text || "") }; }) };
     });
   }
   function listSharedThreads() {
@@ -2823,6 +2845,11 @@ body.mobile .chip,body.mobile .suggest-chip{min-height:44px}
      无真画面409中文原因上屏,不回假图;终端默认关如实标。 */
   function compBot(id){return "/v1/desktop-control/bots/"+encodeURIComponent(id)}
   function computerSummary(id){return request(compBot(id)+"/computer")}
+  function botActivity(id,spaceId){return request("/v1/workbench/bots/"+encodeURIComponent(id)+"/activity"+qsOf([["space_id",spaceId]]))}
+  function curatedMemory(id,spaceId){return request("/v1/workbench/bots/"+encodeURIComponent(id)+"/curated-memory"+qsOf([["space_id",spaceId]]))}
+  function addCuratedMemory(id,text,spaceId){return request("/v1/workbench/bots/"+encodeURIComponent(id)+"/curated-memory"+qsOf([["space_id",spaceId]]),{method:"POST",body:{content:text}})}
+  function removeCuratedMemory(id,oldText,spaceId){return request("/v1/workbench/bots/"+encodeURIComponent(id)+"/curated-memory"+qsOf([["space_id",spaceId]]),{method:"DELETE",body:{old_text:oldText}})}
+  function layoutConfig(viewportWidth){return request("/v1/workbench/layout-config?viewport_width="+encodeURIComponent(viewportWidth))}
   function browserNavigate(id,url){return request(compBot(id)+"/browser/navigate",{method:"POST",body:{url:String(url||"")},timeoutMs:45000})}
   function browserClose(id){return request(compBot(id)+"/browser/close",{method:"POST",body:{}})}
   function blobOnce(path){
@@ -4098,7 +4125,7 @@ body.mobile .chip,body.mobile .suggest-chip{min-height:44px}
     connect: connect,
     listEmployees: listEmployees,
     createEmployee: createEmployee,
-    loadHistory: loadHistory,
+    loadHistory: loadHistory, loadOlderHistory: loadOlderHistory,
     chatStream: chatStream,
     sessionIdFor: sessionIdFor,
     listCompanies: listCompanies,
@@ -4165,7 +4192,7 @@ body.mobile .chip,body.mobile .suggest-chip{min-height:44px}
     listFiles: listFiles, searchFiles: searchFiles,
     requestDeleteFile: requestDeleteFile,
     listTrash: listTrash,
-    computerSummary: computerSummary, browserNavigate: browserNavigate,
+    computerSummary: computerSummary, botActivity: botActivity, curatedMemory: curatedMemory, addCuratedMemory: addCuratedMemory, removeCuratedMemory: removeCuratedMemory, layoutConfig: layoutConfig, browserNavigate: browserNavigate,
     browserClose: browserClose, browserScreen: browserScreen,
     desktopStatus: desktopStatus, desktopOpen: desktopOpen,
     desktopAct: desktopAct, desktopScreen: desktopScreen,
@@ -7432,6 +7459,7 @@ var _phShow=window.phShow;
 (function(){
 "use strict";
 var st={tab:"tasks",err:"",loading:false,tasks:[],mem:[],files:[],path:"",
+ curEmp:"",curEntries:[],curErr:"",
  demoTasks:[],demoMem:[],demoFiles:[],detail:null,confirm:"",q:"",
  routines:[],demoRoutines:[],pausedAll:false,rtEdit:"",rtRuns:null,rtRunsFor:""};
 var TST={pending_assignment:"待指派",pending:"待执行",running:"执行中",
@@ -7498,8 +7526,23 @@ function tasksBody(){
    "</div>";
  }
  return h}
+function curatedBody(){
+ var h='<div class="card" style="margin-bottom:12px"><div class="k">精选记忆（Hermes 有界层）</div>';
+ if(!live())return h+'<p class="sub">演示模式未连接后端，精选记忆不显示假数据。</p></div>';
+ h+='<div class="work-form"><select data-wk-cur-emp aria-label="精选记忆员工">'+
+  emps().map(function(e){return '<option value="'+esc(e.id)+'"'+
+   (st.curEmp===e.id?" selected":"")+'>'+esc(e.name)+"</option>"}).join("")+
+  '</select><button class="chip" data-wk-act="cur-load">读取</button></div>'+
+  '<div class="work-form"><input data-wk-cur-in placeholder="记一条精选记忆（有界，超限拒绝）" aria-label="新增精选记忆">'+
+  '<button class="chip" data-wk-act="cur-add">记住</button></div>';
+ if(st.curErr)h+='<p class="sub" role="alert">'+esc(st.curErr)+"</p>";
+ if(st.curEntries.length)h+=st.curEntries.map(function(t){
+   return '<div class="work-row"><div>'+esc(t)+'</div><div class="work-acts">'+
+    '<button class="chip" data-wk-act="cur-del" data-wkid="'+esc(t)+'">删除</button></div></div>'}).join("");
+ else if(!st.curErr)h+='<p class="sub">暂无精选记忆。</p>';
+ return h+"</div>"}
 function memBody(){
- var h='<div class="work-form"><input data-wk-mem-q placeholder="搜索记忆" value="'+esc(st.q)+
+ var h=curatedBody()+'<div class="work-form"><input data-wk-mem-q placeholder="搜索记忆" value="'+esc(st.q)+
   '" aria-label="搜索记忆"><button class="chip" data-wk-act="mem-search">搜索</button></div>'+
   '<div class="work-form"><input data-wk-mem-in placeholder="记一条长期记忆" aria-label="新增记忆">'+
   '<button class="chip" data-wk-act="mem-add">记住</button></div>';
@@ -7640,7 +7683,12 @@ function load(){
   .then(function(d){st.routines=(d&&d.routines)||[];
    st.pausedAll=!!(d&&d.paused_all)});
  else if(st.tab==="memory")p=JarvisAdapter.listMemory(st.q,sp).then(function(d){
-   st.mem=(d&&d.entries)||[]});
+   st.mem=(d&&d.entries)||[];
+   var ce=st.curEmp||((emps()[0]||{}).id||"");st.curEmp=ce;
+   if(ce&&JarvisAdapter.curatedMemory)return JarvisAdapter.curatedMemory(ce,sp)
+     .then(function(cd){st.curEntries=(cd&&cd.entries)||[];st.curErr=""})
+     .catch(function(e){st.curEntries=[];st.curErr=JarvisAdapter.errorText(e)});
+  });
  else p=JarvisAdapter.listFiles(st.path).then(function(d){
    st.files=(d&&d.entries)||[]});
  p.then(function(){st.loading=false;render()})
@@ -7673,6 +7721,16 @@ JarvisClean.onClick(function(ev){
  if(act==="cancel"){
   if(st.confirm!=="cancel:"+id){st.confirm="cancel:"+id;render();return}
   JarvisAdapter.cancelTask(id,spaceId()).then(function(){note("任务已取消");load()}).catch(fail);return}
+ if(act==="cur-load"||act==="cur-add"||act==="cur-del"){
+  var csel=vis("[data-wk-cur-emp]");if(csel)st.curEmp=csel.value;
+  if(!live()||!st.curEmp){render();return}
+  var done=function(d){st.curEntries=(d&&d.entries)||[];st.curErr="";render()};
+  if(act==="cur-load")JarvisAdapter.curatedMemory(st.curEmp,spaceId()).then(done).catch(fail);
+  else if(act==="cur-add"){var ci=vis("[data-wk-cur-in]"),ct=ci?ci.value.trim():"";
+   if(!ct){st.err="先写精选记忆内容";render();return}
+   JarvisAdapter.addCuratedMemory(st.curEmp,ct,spaceId()).then(function(d){note("精选记忆已保存");done(d)}).catch(fail)}
+  else JarvisAdapter.removeCuratedMemory(st.curEmp,id,spaceId()).then(function(d){note("精选记忆已删除");done(d)}).catch(fail);
+  return}
  if(act==="mem-search"){
   var q=vis("[data-wk-mem-q]");st.q=q?q.value.trim():"";
   if(!live()){render();return}
@@ -8215,7 +8273,8 @@ function html(e){
  if(c.loading)h+='<div class="st">正在读取电脑状态…</div>';
  else if(c.err)h+='<div class="err">'+esc2(c.err)+'</div>';
  else if(c.sum){
-   var b=c.sum.browser||{},t=c.sum.terminal||{},ss=c.sum.desktop_sessions||[];
+   var b=c.sum.browser||{},t=c.sum.terminal||{},ss=c.sum.desktop_sessions||[],cs=c.sum.status||{};
+   h+='<div class="st">电脑状态：'+esc2(cs.state||"stopped")+(cs.busyBotName?"（忙碌）":"")+(cs.screenAvailable?" · 画面可用":" · 画面不可用")+(cs.takeoverRequested?" · 等待接管确认":"")+'<br></div>';
    var act=ss.filter(function(x){return x.status!=="closed"})[0];
    h+='<div class="st">浏览器：'+(b.started?("已打开 "+esc2(b.title||b.url||"")):"未打开")+'<br>';
    h+='桌面会话：'+(act?(act.paused?"已暂停":"进行中")+(act.desktop_backend_real?"":"（当前系统无真画面）"):"未开启")+'<br>';
@@ -10091,4 +10150,28 @@ window.pairSyncCheck=pairSyncCheck;
 window.pairUnbind=pairUnbind;
 })();
 </script>
-</body></html>
+<script>
+/* Rakazo layout_ratios 前端真消费：GET layout-config 解析三区宽度，
+   flag 关/失败维持现行布局；resize 防抖且宽度变化才请求。 */
+(function(){"use strict";var lastW=0,timer=null;
+ function apply(){var w=window.innerWidth||0;
+  if(!w||w===lastW)return;lastW=w;
+  if(!(window.JarvisAdapter&&JarvisAdapter.live&&JarvisAdapter.layoutConfig))return;
+  JarvisAdapter.layoutConfig(w).then(function(d){
+   var app=document.querySelector(".app");if(!app)return;
+   if(!d||!d.enabled||!d.layout){app.style.gridTemplateColumns="";return}
+   var L=d.layout;
+   document.documentElement.style.setProperty("--roster-w",L.roster_width+"px");
+   document.documentElement.style.setProperty("--panel-w",L.panel_width+"px");
+   document.documentElement.dataset.layoutMode=L.mode||"";
+   if(document.body.classList.contains("mobile")||app.classList.contains("roster-off")){
+     app.style.gridTemplateColumns="";return}
+   app.style.gridTemplateColumns=L.roster_width+"px minmax(0,1fr)";
+  }).catch(function(){/* 布局读取失败维持现行布局，不重试风暴 */});}
+ window.addEventListener("resize",function(){
+   clearTimeout(timer);timer=setTimeout(apply,200)});
+ if(document.readyState==="loading")
+   document.addEventListener("DOMContentLoaded",apply);else apply();
+ setTimeout(apply,1500);
+})();
+</script></body></html>

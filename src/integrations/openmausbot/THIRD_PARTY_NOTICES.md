@@ -109,3 +109,10 @@ in this package.
   forever) so an admin grant becomes visible in the tray; route key
   includes gateway base URL + token fingerprint.
 - No new dependencies; enterprise/ still never read or copied.
+
+## Core fusion batch 2 (2026-12-19)
+- activity.py: code-level rewrite of
+  packages/phone-protocol/src/activity.ts + server/activity.ts
+  label derivation @ a6a2b8b (ActivityRow/ActivityOutcome),
+  wired into workbench bots list + activity endpoint + frontend.
+  enterprise/ still never read or copied; no new dependencies.

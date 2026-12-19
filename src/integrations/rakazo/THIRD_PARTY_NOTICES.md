@@ -112,3 +112,15 @@ section 4(d) so it travels with any future redistribution.
   pure arithmetic behind account auth, bounded inputs, no state.
   Frontend does not consume it yet (F-line governance in flight),
   so default ON makes the backend contract live, not a UI change.
+
+## Core fusion batch 2 (2026-12-19)
+- message_pages.py: code-level rewrite of
+  apps/api/src/threads/thread-message-pages.ts @ 1cf4ae3
+  (loadMessagePage cursor/around, ThreadMessagePage format),
+  wired into GET /v1/chat/history + frontend loadHistory.
+- computer_status.py: code-level rewrite of
+  apps/api/src/computers/computer-status.ts @ 1cf4ae3
+  (toComputerStatus), wired into
+  GET /v1/desktop-control/bots/{id}/computer + frontend panel.
+- layout_ratios frontend now consumes GET layout-config.
+- No new dependencies; LICENSE.txt / NOTICE.txt unchanged.

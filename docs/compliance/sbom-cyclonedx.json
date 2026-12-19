@@ -829,7 +829,7 @@
         },
         {
           "name": "liuhao:wiring-status",
-          "value": "wired default-on: (1) account-memory advisory scan; (2) chat recall injection bounded rendering + kernel curated render for the bot Space; curated add/patch/remove are kernel-layer APIs for authorised runtime callers (no new user tool/UI writer yet)"
+          "value": "wired default-on: (1) account-memory advisory scan; (2) chat recall injection bounded rendering + kernel curated render for the bot Space; curated add/patch/remove are kernel-layer APIs for authorised runtime callers (no new user tool/UI writer yet) + curated-memory API/UI (batch2)"
         },
         {
           "name": "liuhao:license-file",
@@ -1964,6 +1964,69 @@
         {
           "name": "liuhao:notices-file",
           "value": "src/integrations/openclaw/THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-openmausbot-activity@a6a2b8b",
+      "name": "openmausbot/activity",
+      "version": "a6a2b8b",
+      "description": "Ported from OpenMausBot (milind-soni/OpenMausBot) as src/integrations/openmausbot/activity.py; see src/integrations/openmausbot/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/milind-soni/OpenMausBot"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/milind-soni/OpenMausBot/commit/a6a2b8b"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-openmausbot-activity@a6a2b8b",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "milind-soni/OpenMausBot"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "a6a2b8b"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/integrations/openmausbot/activity.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "packages/phone-protocol/src/activity.ts; server/activity.ts"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "none (default on; no flag)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "wired: GET /v1/workbench/bots activity injection + GET /v1/workbench/bots/{id}/activity (default on)"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/openmausbot/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/openmausbot/THIRD_PARTY_NOTICES.md"
+        },
+        {
+          "name": "liuhao:notice-file",
+          "value": "src/integrations/openmausbot/NOTICE.txt"
         }
       ]
     },
@@ -3266,6 +3329,69 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-rakazo-computer-status@1cf4ae3",
+      "name": "rakazo/computer_status",
+      "version": "1cf4ae3",
+      "description": "Ported from Rakazo (elie222/rakazo) as src/integrations/rakazo/computer_status.py; see src/integrations/rakazo/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/elie222/rakazo"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/elie222/rakazo/commit/1cf4ae3"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-rakazo-computer-status@1cf4ae3",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "elie222/rakazo"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "1cf4ae3"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/integrations/rakazo/computer_status.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "apps/api/src/computers/computer-status.ts"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "none (default on; no flag)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "wired: GET /v1/desktop-control/bots/{id}/computer status (default on), frontend computer panel consumes it"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/rakazo/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/rakazo/THIRD_PARTY_NOTICES.md"
+        },
+        {
+          "name": "liuhao:notice-file",
+          "value": "src/integrations/rakazo/NOTICE.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:generic/jarvis-port-rakazo-email-typo@1cf4ae3",
       "name": "rakazo/email_typo",
       "version": "1cf4ae3",
@@ -3374,7 +3500,70 @@
         },
         {
           "name": "liuhao:wiring-status",
-          "value": "wired: GET /v1/workbench/layout-config read-only (flag default on; frontend not yet consuming)"
+          "value": "wired: GET /v1/workbench/layout-config read-only (flag default on; frontend consumes layout in ui2-clean/index.html)"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/rakazo/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/rakazo/THIRD_PARTY_NOTICES.md"
+        },
+        {
+          "name": "liuhao:notice-file",
+          "value": "src/integrations/rakazo/NOTICE.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-rakazo-message-pages@1cf4ae3",
+      "name": "rakazo/message_pages",
+      "version": "1cf4ae3",
+      "description": "Ported from Rakazo (elie222/rakazo) as src/integrations/rakazo/message_pages.py; see src/integrations/rakazo/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/elie222/rakazo"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/elie222/rakazo/commit/1cf4ae3"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-rakazo-message-pages@1cf4ae3",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "elie222/rakazo"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "1cf4ae3"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/integrations/rakazo/message_pages.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "apps/api/src/threads/thread-message-pages.ts"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "none (default on; no flag)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "wired: GET /v1/chat/history page_size/before/around_seq cursor page (default on), frontend loadHistory consumes olderCursor"
         },
         {
           "name": "liuhao:license-file",
