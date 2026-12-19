@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import copy
 import logging
+import os
 import time
 from typing import Any, Callable, Dict, List, Optional
 
@@ -454,18 +455,35 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         ]
         return {"run": _run_summary(run), "steps": steps, "approvals": approvals}
 
-    @router.get("/runs/{run_id}/recovery")
-    def get_run_recovery(run_id: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
-        """工作页恢复状态：只读 engine recovery_status 契约。
+    @router.get("/runs/{run_id}/recovery-status")
+    def get_run_recovery_status(
+        run_id: str,
+        space_id: Optional[str] = Query(default=None, max_length=200),
+        workflow_id: Optional[str] = Query(default=None, max_length=400),
+        viewer: Any = Depends(dependency),
+    ) -> Dict[str, Any]:
+        """运行恢复状态只读出口（工作页消费 durable 契约，唯一出口）。
 
-        可见范围与 get_run 同口径（看不见与不存在同为 404）；
-        Space 只认 run 记录的服务端盖章，不接受客户端声明。
+        可见范围与运行详情同口径（看不见与不存在同为 404）。
+        Space 只认 run 记录的服务端盖章（engine recovery_status），
+        归属账号不是 Space、绝不冒充；无 Space 身份如实 no_space。
+        客户端 space_id/workflow_id 只作一致性校验，不符中性 404。
         """
-        _require_run(run_id, viewer)
+        run = _require_run(run_id, viewer)
+        not_found = HTTPException(
+            status_code=404,
+            detail={"code": "run_not_found",
+                    "message": f"运行实例不存在：{run_id}"})
+        server_space = str(run.get("space_id") or "")
+        if space_id is not None and space_id != server_space:
+            raise not_found
         try:
-            return {"recovery": _runtime().recovery_status(run_id)}
+            status = _runtime().recovery_status(run_id)
         except Exception as exc:  # noqa: BLE001
             raise _http_from(exc)
+        if workflow_id is not None and workflow_id != str(status.get("workflow_id") or ""):
+            raise not_found
+        return status
 
     @router.post("/runs/{run_id}/cancel")
     def cancel_run(

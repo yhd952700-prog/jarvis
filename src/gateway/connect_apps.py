@@ -137,6 +137,93 @@ def list_accounts(service_id: Optional[str] = Query(default=None),
     return {"accounts": accounts, "count": len(accounts)}
 
 
+def _activepieces_status(context: AccountContext,
+                         space_id: Optional[str]) -> Dict[str, Any]:
+    """Activepieces 真状态（连接应用面消费）：connected 只在
+    账号 connected 且版本锁 probe 当下通过时成立；账号已
+    connected 但 probe 失败如实报 degraded（不写库、不冒充）；
+    无可见账号报 not_connected。可见范围复用账号列表口径，
+    他人/他 Space 账号不可见。"""
+    from src.integrations.activepieces.adapter import (
+        PIECE_NAME, PIECE_VERSION, SERVICE_ID, runtime_available,
+    )
+
+    filters = _list_filters(context, space_id)
+    accounts = get_service().list_accounts(
+        service_id=SERVICE_ID, **filters)
+    probe_ok = runtime_available()
+    visible = [a for a in accounts if a["status"] != "revoked"]
+    if any(a["status"] == "connected" for a in visible):
+        status = "connected" if probe_ok else "degraded"
+    elif visible:
+        status = max(visible, key=lambda a: a["updated_at"])["status"]
+    else:
+        status = "not_connected"
+    return {
+        "service_id": SERVICE_ID,
+        "piece": PIECE_NAME,
+        "piece_version": PIECE_VERSION,
+        "runtime_available": probe_ok,
+        "status": status,
+        "status_label": ACCOUNT_STATUS_LABELS.get(status, status),
+        "verified": status == "connected",
+        "can_connect": status != "connected",
+        "accounts": [{
+            "account_id": a["account_id"], "label": a["label"],
+            "status": a["status"], "space_id": a["space_id"],
+            "auth_method": a["auth_method"],
+        } for a in accounts],
+    }
+
+
+@router.get("/activepieces/status")
+def activepieces_status(
+        space_id: Optional[str] = Query(default=None, max_length=200),
+        context: AccountContext = Depends(require_account_principal)
+        ) -> Dict[str, Any]:
+    return _activepieces_status(context, space_id)
+
+
+class ActivepiecesConnectIn(BaseModel):
+    space_id: Optional[str] = None
+    company_id: Optional[str] = None
+    label: str = Field(default="", max_length=200)
+
+
+@router.post("/activepieces/connect")
+def activepieces_connect(
+        body: ActivepiecesConnectIn,
+        context: AccountContext = Depends(
+            require_write_account_principal)) -> Dict[str, Any]:
+    """连接 Activepieces 本地运行时（唯一通道 connect_apps）：
+    probe 验版本锁成功才 connected，失败如实 degraded 并开
+    异常单；不存假凭据。非主人须绑定自己 Space（与建账号
+    同口径），Space 归属服务端校验。"""
+    from src.integrations.activepieces.adapter import (
+        ActivepiecesDenied, connect_piece_account,
+    )
+
+    if not context.is_root and not str(body.space_id or "").strip():
+        raise HTTPException(403, detail={
+            "code": "owner_required",
+            "message": "非主人账号连接须绑定自己的 Space，"
+                       "不能创建全局条目。"})
+    if body.space_id:
+        effective_space_scope(context, body.space_id)
+    try:
+        account = connect_piece_account(
+            get_service(), owner_principal=context.principal,
+            space_id=body.space_id, company_id=body.company_id,
+            label=body.label, actor=context.principal)
+    except ActivepiecesDenied as exc:
+        raise HTTPException(403, detail={
+            "code": "activepieces_denied", "message": str(exc)}) from None
+    except Exception as exc:
+        raise _err(exc) from None
+    return {**_activepieces_status(context, body.space_id),
+            "account_id": account["account_id"]}
+
+
 class AccountCreateIn(BaseModel):
     service_id: str = Field(..., min_length=1, max_length=100)
     label: str = Field(default="", max_length=200)
@@ -347,7 +434,20 @@ def authorize(account_id: str, body: AuthorizeIn,
 
 def _upstream_probe(account, raw):
     """真实上游探活（有验证端点的服务）；无能力/无法确认返
-    None，健康检查按本地口径处理，不升格不降级。"""
+    None，健康检查按本地口径处理，不升格不降级。
+
+    Activepieces 本地运行时无凭据：探活即版本锁 probe
+    （runtime_available），通过才保持/升 connected，失败降
+    degraded——绝不以本地无凭据检查冒充已验证。"""
+    from src.integrations.activepieces.adapter import (
+        SERVICE_ID as _AP_SERVICE_ID, runtime_available,
+    )
+
+    if account.get("service_id") == _AP_SERVICE_ID:
+        ok = runtime_available()
+        return (True, "local_runtime_probe_ok", "") if ok else (
+            False, "local_runtime_probe_failed",
+            "local_runtime_probe_failed")
     import json as _json
     try:
         material = str(_json.loads(raw or "{}").get("access_token") or "")

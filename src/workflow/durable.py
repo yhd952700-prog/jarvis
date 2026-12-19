@@ -58,16 +58,18 @@ DBOS 只记 attempt 完成凭据，不双写。未启用时 engine 行为与
 ``durable_state=no_space/invalid_space``；启用+有 Space 但可选
 依赖缺失时 run 如实失败（``durable_unavailable``），不静默降级。
 
-工作页契约点（前端只经既有契约，本批不改前端）
+工作页契约点（前端只经 HTTP 出口消费此契约）
 ==============================================
 工作页运行/恢复状态只读 :func:`recovery_status` 返回的 dict：
 ``{space_id, run_id, workflow_id, durable_enabled, state}``，
 ``state`` ∈ disabled / unavailable / not_started / pending /
 completed / failed / cancelled / unknown（engine 级
 ``WorkflowRuntime.recovery_status`` 另有 ``no_space``：run 无
-Space 身份、未用 durable）。分段运行的 state 取最新分段状态，
-另带 ``segment``（最新分段号，无分段为 None）。前端 islands
-在途面接入时消费此契约，不直读 DBOS system db。
+Space 身份、未用 durable；归属账号不是 Space 不冒充）。分段
+运行的 state 取最新分段状态，另带 ``segment``。HTTP 唯一出口
+``GET /v1/workflow/runs/{run_id}/recovery-status``（可见范围与
+运行详情同口径、Space 服务端盖章、客户端声明只作一致性校验
+不符 404）；工作页任务 island 经此消费，不直读 DBOS system db。
 """
 
 from __future__ import annotations
