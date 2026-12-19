@@ -402,27 +402,33 @@
   /* ===== F-05/F-06 治理注册表（2026-12-19）：点击分发 / 渲染钩子 /
      enhancer / data-act 动作。替代散落的 document click 监听、render*
      包装链、window.__enh 裸数组与 inline onclick。语义对齐原生：
-     capture/bubble 分相、注册序执行、stopPropagation 只停传播不
-     停同相剩余 handler、stopImmediatePropagation 停剩余、单 handler
+     capture/bubble 分相、注册序执行、stopPropagation 停后续 handler
+     （data-act 模拟 inline 于目标元素，停传播即不再到 document 监听）、
+     stopImmediatePropagation 同样停剩余、单 handler
      异常隔离并 console.error（不吞）。 ===== */
   var clickHandlers = { capture: [], bubble: [] };
   function dispatchClick(phase, ev) {
     var list = clickHandlers[phase].slice();
-    var immediate = false;
+    var immediate = false, stopped = false;
     var origStop = ev.stopPropagation;
     var origImmediate = ev.stopImmediatePropagation;
+    ev.stopPropagation = function () {
+      stopped = true;
+      return origStop.call(ev);
+    };
     ev.stopImmediatePropagation = function () {
       immediate = true;
       return origImmediate.call(ev);
     };
     try {
       for (var i = 0; i < list.length; i++) {
-        if (immediate) break;
+        if (immediate || stopped) break;
         if (!list[i].active) continue;
         try { list[i].fn.call(document, ev); }
         catch (e) { console.error("[JarvisClean.onClick]", e); }
       }
     } finally {
+      ev.stopPropagation = origStop;
       ev.stopImmediatePropagation = origImmediate;
     }
   }
