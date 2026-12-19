@@ -53,6 +53,7 @@ from ..common.input_guard import (  # noqa: E402
     trim_for_error,
 )
 from ..brand import BRAND_LOCKUP  # noqa: E402
+from ..common.startup_manifest import startup_thread  # noqa: E402
 from ..version import APP_VERSION  # noqa: E402
 # 注意：``..observability.tracing``（OpenTelemetry SDK，实测约 0.3s）**不在**
 # 顶层导入 —— 追踪只服务可观测性，不属于"登录/对话/模型配置"的就绪条件。
@@ -2206,8 +2207,10 @@ async def lifespan(app: FastAPI):
                 # Interruptible wait so shutdown is responsive.
                 _metrics_stop.wait(15.0)
 
+        _spec = startup_thread("metrics_evaluator")
         _metrics_thread = threading.Thread(
-            target=_metrics_evaluator, name="metrics-evaluator", daemon=True
+            target=_metrics_evaluator, name=_spec.thread_name,
+            daemon=_spec.daemon
         )
         _metrics_thread.start()
         app.state.metrics_evaluator_thread = _metrics_thread
@@ -2562,8 +2565,10 @@ async def lifespan(app: FastAPI):
     app.state.scheduler_start_deadline = (
         time.monotonic() + app.state.scheduler_start_timeout_s
     )
+    _spec = startup_thread("local_scheduler_host")
     _sched_thread = threading.Thread(
-        target=_deferred_scheduler, name="local-scheduler-host", daemon=True
+        target=_deferred_scheduler, name=_spec.thread_name,
+        daemon=_spec.daemon
     )
     _sched_thread.start()
     app.state.scheduler_host_thread = _sched_thread
@@ -2585,8 +2590,10 @@ async def lifespan(app: FastAPI):
     except Exception:  # noqa: BLE001 - 汇总失败不能阻断网关启动
         logger.exception("missed routines digest failed")
 
+    _spec = startup_thread("chat_stack_warmup")
     _warm_thread = threading.Thread(
-        target=_deferred_background, name="chat-stack-warmup", daemon=True
+        target=_deferred_background, name=_spec.thread_name,
+        daemon=_spec.daemon
     )
     _warm_thread.start()
     app.state.chat_warmup_thread = _warm_thread
