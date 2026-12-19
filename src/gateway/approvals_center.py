@@ -7,12 +7,26 @@
   ``WorkflowRuntime.apply_approval_decision``；计数口径只准调用
   ``approvals.pending_approval_count``，不另写一份 SQL/查询。
 * **闸门审批（``apr_*``，``/v1/gate-approvals``）是第二处分散点**：
-  它是进程内内存态（``ApprovalWorkflow``），无 run_id、无 workflow
-  store 行、决定走 ``ProbationGate.decide``/``ApprovalWorkflow``——
-  本面只在注入 ``gate_factory`` 时把它**只读聚合**进列表/汇总
+  未决单已落 ``ai_gate_approvals`` 表（workflow 台账同库，重启
+  不丢，B-06 复核），但无 run_id、无 Space 列，决定须走
+  ``ProbationGate.decide`` 唯一计数/放权入口——本面只在注入
+  ``gate_factory`` 时把它**只读聚合**进列表/汇总
   （``origin="gate"``，``can_decide=False``），决定仍须走
   ``/v1/gate-approvals``（本面收到 ``apr_*`` 的决定请求一律 409，
-  不假装能批）。未注入 gate 时本面只有工作流账，如实不拼凑。
+  不复制承载员工定位逻辑、不假装能批）。未注入 gate 时本面只有
+  工作流账，如实不拼凑。
+* **五账定版（B-06，工程内定）**：待决唯一权威 =
+  ``workflow_approvals``（唯一带 Space/agent/amount 且被前端
+  审批中心可决读的账；decision_approval / MCP 写流 / integrations
+  闸门已全部汇入此账）；档位与逐项策略权威 = permission_center；
+  其余三账不另起待决权威——``ai_gate_approvals``（试用期闸门，
+  决定入口与计数绑定，剩余：无 Space 列、决定面未并入中心）、
+  permission_center ``approval_requests``（聊天卡一次性消费/认领
+  语义与 workflow 节点语义不同，剩余：未聚合进中心，viewer
+  owners 与 agent/Space 口径不一致、聚合有跨账号泄漏风险）、
+  ``_sovereignty`` grants（短 TTL 能力凭据，内存态重启丢 =
+  fail-closed 须重批，故意不持久化）与常驻规则文件 /
+  ``host_command_approvals``（规则与主机命令凭据，非待决账）。
 * **常驻允许规则（allow-always）不复用主机命令白名单**：
   ``host_command_allowlist`` 是 program/subcommands/arg_patterns
   的命令白名单（Owner 专属、文件型、管“能跑什么”），与审批的

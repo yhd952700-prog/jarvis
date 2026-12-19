@@ -213,9 +213,10 @@ def test_approval_tier_four_levels_persist_and_gate(svc, tmp_path):
         assert out["approval_tier"] == tier
         assert out["approval_tier_set"] is True
         assert out["approval_mode"] == "auto_all"
-        # 普通/高风险自动;敏感第六类与保留边界恒问
+        # B-06 后三档语义分开:run_all 删除仍确认,其余两档删除自动;
+        # 敏感第六类与保留边界三档恒问(见下方断言)。
         assert svc.evaluate("agent-1", "filesystem", "delete")[
-            "requires_approval"] is False
+            "requires_approval"] is (tier == "run_all")
         r = svc.evaluate("agent-1", "communication", "send_email")
         assert r["requires_approval"] is True
         assert r["sensitive_boundary"] is True
@@ -232,6 +233,55 @@ def test_approval_tier_four_levels_persist_and_gate(svc, tmp_path):
     assert svc2.get_global_default()["approval_tier"] == "purchase_always"
     assert svc2.get_agent_approval("agent-new")["approval_tier"] == \
         "purchase_always"
+
+
+def test_approval_tier_semantics_distinct_b06(svc):
+    """B-06:后三档不再同映射 auto_all,各自真行为差异。
+
+    矩阵(均 grant_all 后 evaluate):
+    - delete: ask_first 问 / run_all 问 / purchase_always 自动 /
+      never_ask 自动
+    - exec_command(高风险非不可逆): ask_first 问 / 其余自动
+    - 逐项 ask 规则(exec_command): run_all、purchase_always 仍问,
+      never_ask 被档位覆盖不问
+    - deny 规则:四档全阻断(never_ask 不覆盖 deny)
+    - 敏感 send_email / 保留 purchase:四档恒问
+    """
+    svc.grant_all("agent-1", confirm=True)
+
+    def asks(category, action, **kw):
+        return svc.evaluate("agent-1", category, action, **kw)[
+            "requires_approval"]
+
+    expected_delete = {"ask_first": True, "run_all": True,
+                       "purchase_always": False, "never_ask": False}
+    expected_exec = {"ask_first": True, "run_all": False,
+                     "purchase_always": False, "never_ask": False}
+    for tier in expected_delete:
+        svc.set_global_default(approval_tier=tier)
+        assert asks("filesystem", "delete") is expected_delete[tier], tier
+        assert asks("computer_terminal", "exec_command") is \
+            expected_exec[tier], tier
+        assert asks("communication", "send_email") is True, tier
+        assert asks("data_management", "modify",
+                    operation_type="purchase") is True, tier
+    # 逐项 ask 规则:仅 never_ask 覆盖
+    for tier, expected in (("run_all", True), ("purchase_always", True),
+                           ("never_ask", False)):
+        svc.set_global_default(approval_tier=tier,
+                               approval_rules={"exec_command": "ask"})
+        assert asks("computer_terminal", "exec_command") is expected, tier
+    # run_all 的 delete 确认优先于逐项 auto 规则(fail-closed)
+    svc.set_global_default(approval_tier="run_all",
+                           approval_rules={"delete": "auto"})
+    assert asks("filesystem", "delete") is True
+    # deny 四档全阻断,never_ask 不覆盖
+    for tier in expected_delete:
+        svc.set_global_default(approval_tier=tier,
+                               approval_rules={"exec_command": "deny"})
+        r = svc.evaluate("agent-1", "computer_terminal", "exec_command")
+        assert r["allowed"] is False, tier
+        assert r["approval_denied"] is True, tier
 
 
 def test_approval_tier_invalid_and_sensitive_auto_rejected(svc):

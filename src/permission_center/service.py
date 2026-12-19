@@ -68,10 +68,19 @@ RISKY_OPERATIONS = {"delete", "deploy", "publish", "send_email", "send_message",
 SENSITIVE_OPERATIONS = {"publish", "send_email", "send_message",
                         "external_send", "send", "post"}
 
-# 设置·权限审批四档（定版文案，不改名）：档位本身后端持久化，
-# 执行语义映射到既有 approval_mode；敏感类与保留边界恒先问，
-# 故后三档对普通/高风险操作同为 auto_all，区别在档位记录与
-# 购买始终问的明示语义（保留边界本就恒 Hughes）。
+# 设置·权限审批四档（定版文案，不改名）：档位本身后端持久化。
+# B-06 后三档语义分开（evaluate 按档位真判定，不再同映射 auto_all）：
+# * ask_first 先询问：高风险操作先问（ask_risky），安全操作自动；
+# * run_all 全部运行：自动运行，仅不可逆的 delete/deploy 仍确认，
+#   逐项 ask 规则仍生效；
+# * purchase_always 购买始终问：仅购买/保留边界先问（delete 等
+#   高风险自动），逐项 ask 规则仍生效；
+# * never_ask 从不询问：仅保留边界先问，逐项 ask 规则被档位覆盖
+#   （deny 规则仍阻断，不被覆盖）。
+# 四档共同底线（fail-closed，不可放宽）：保留边界（付款/购买/合同/
+# 支出/API Key）与敏感第六类（对外发送/发布）恒先问，deny 恒阻断。
+# APPROVAL_TIER_MODES 只作存量 approval_mode 列的兼容映射（旧读面/
+# 无档位路径），有档位时 evaluate 以档位语义为准。
 APPROVAL_TIERS = ("ask_first", "run_all", "never_ask", "purchase_always")
 APPROVAL_TIER_LABELS = {"ask_first": "先询问", "run_all": "全部运行",
                         "never_ask": "从不询问",
@@ -79,6 +88,14 @@ APPROVAL_TIER_LABELS = {"ask_first": "先询问", "run_all": "全部运行",
 APPROVAL_TIER_MODES = {"ask_first": "ask_risky", "run_all": "auto_all",
                        "never_ask": "auto_all",
                        "purchase_always": "auto_all"}
+# run_all 仍确认的不可逆操作（删除/部署：批错无法撤回）。
+TIER_RUN_ALL_CONFIRM_OPERATIONS = {"delete", "deploy"}
+APPROVAL_TIER_SEMANTICS = {
+    "ask_first": "高风险操作先询问，安全操作自动；敏感类与保留边界恒问",
+    "run_all": "自动运行，仅删除/部署仍确认；敏感类与保留边界恒问",
+    "never_ask": "从不询问（逐项请示规则被覆盖）；敏感类与保留边界恒问",
+    "purchase_always": "仅购买始终问，其余自动；敏感类与保留边界恒问",
+}
 
 
 def union_operation(operation_type: Optional[str],
@@ -460,6 +477,8 @@ class PermissionCenterService:
             # approval_tier_set=False 供前端迁移旧本地偏好判据。
             "approval_tier": tier or "ask_first",
             "approval_tier_label": APPROVAL_TIER_LABELS[tier or "ask_first"],
+            "approval_tier_semantics": APPROVAL_TIER_SEMANTICS[
+                tier or "ask_first"],
             "approval_tier_set": tier is not None,
             "approval_rules": g.get("approval_rules", {}),
             "counts": self._count_granted(grants),
@@ -786,10 +805,22 @@ class PermissionCenterService:
             approval_reason = f"审批策略禁止操作 {op}"
             reason = approval_reason
         elif op in SENSITIVE_OPERATIONS or action in SENSITIVE_OPERATIONS:
-            # 敏感第六类恒先问：档位 auto_all 与存量 rules auto
+            # 敏感第六类恒先问：任何档位与存量 rules auto
             # 都不得放行（写入侧已拒 auto，此处防存量绕过）。
             requires_approval = True
             approval_reason = "敏感类（对外发送/发布），始终须先批准"
+        elif approval.get("tier") == "never_ask":
+            # 从不询问：逐项 ask 规则被档位覆盖（deny 已在上方阻断，
+            # 保留/敏感已在上方恒问，本分支只剩普通/高风险操作）。
+            requires_approval = False
+            approval_reason = None
+        elif approval.get("tier") == "run_all" and (
+                op in TIER_RUN_ALL_CONFIRM_OPERATIONS
+                or action in TIER_RUN_ALL_CONFIRM_OPERATIONS):
+            # 全部运行：仅不可逆的 delete/deploy 仍确认，档位确认
+            # 优先于逐项 auto 规则（fail-closed）。
+            requires_approval = True
+            approval_reason = "审批档位「全部运行」：删除/部署仍须确认"
         elif rule == "ask":
             requires_approval = True
             approval_reason = f"审批策略要求请示操作 {op}"
