@@ -31,7 +31,6 @@ GENUINE enforcement (as of p36-wi-safety)
 
 from __future__ import annotations
 
-import codecs
 import glob
 import os
 import shlex
@@ -40,6 +39,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional
 
+from ..common.text_decode import TextDecodeError, decode_text_bytes
 from ..kernels.execution import ActionResult
 from .observability import observe as _observe
 from .audit import audited
@@ -147,30 +147,27 @@ def _decode_text_bytes(raw: bytes, path: str) -> str:
     """把文件字节按文本解码；非文本/不可识别编码给出中文可操作错误。
 
     之前固定 ``encoding="utf-8"``：GBK 编码的中文文件直接抛 UnicodeDecodeError，
-    二进制文件则可能读成乱码喂给模型。这里先识别 BOM/UTF-16，再按 UTF-8、
-    GB18030 依次尝试；含 NUL 且不是 UTF-16 的按二进制拒绝。
+    二进制文件则可能读成乱码喂给模型。编码判定委托唯一权威
+    ``src/common/text_decode``（charset-normalizer，全球扩展第十批分片 B
+    真替换手写 utf-8-sig->gb18030 回退链：Big5/Shift_JIS 不再静默乱码）；
+    含 NUL 且不是 UTF-16 BOM 的按二进制拒绝（本面契约不变）。
     """
     if not raw:
         return ""
-    if raw.startswith(codecs.BOM_UTF16_LE) or raw.startswith(codecs.BOM_UTF16_BE):
-        try:
-            return raw.decode("utf-16")
-        except UnicodeDecodeError:
-            pass
-    if b"\x00" in raw:
+    if b"\x00" in raw and not (
+        raw.startswith(b"\xff\xfe") or raw.startswith(b"\xfe\xff")
+    ):
         raise ValueError(
             f"{path} 不是文本文件（含二进制/NUL 字节），无法按文本读取；"
             "请改用能解析该格式的工具，或先转换为 UTF-8 文本。"
         )
-    for encoding in ("utf-8-sig", "gb18030"):
-        try:
-            return raw.decode(encoding)
-        except UnicodeDecodeError:
-            continue
-    raise ValueError(
-        f"{path} 编码无法识别（既不是 UTF-8 也不是 GB18030）；"
-        "请先把文件转换成 UTF-8 编码后重试。"
-    )
+    try:
+        return decode_text_bytes(raw)
+    except TextDecodeError:
+        raise ValueError(
+            f"{path} 编码无法识别（既不是 UTF-8 也不是 GB18030）；"
+            "请先把文件转换成 UTF-8 编码后重试。"
+        ) from None
 
 
 class FilesystemAdapter(WorldAdapter):

@@ -700,9 +700,9 @@ components:
     import_name: charset_normalizer
     license: "MIT"
     category: http
-    used: "no"
+    used: "yes"
     risk: low
-    action: "随包传递依赖（实测 3.5.1）；src/ 无直接 import。"
+    action: "唯一文本字节解码权威（2026-12-19 全球扩展第十批分片 B：src/common/text_decode.py 单出口，删 knowledge HTML/ai-knowledge CSV/world_interface 三处手写 utf-8-sig->gb18030 回退链与纯文本只认 UTF-8；UTF-8/BOM 严格优先、>=32 字节检测 chaos<=0.1 才采信、短样本回 GB18030、二进制 fail-closed；随包锁 3.5.2，pyproject 直接声明 charset-normalizer>=3.0.0，锁再生留合并协调员只差直接依赖边）。"
   - name: click
     import_name: click
     license: "BSD-3-Clause"
