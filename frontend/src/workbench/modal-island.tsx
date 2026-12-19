@@ -1,0 +1,522 @@
+// Modal / form / space-menu island. Dialog form flow adapted from
+// Rakazo create-bot-dialog (1cf4ae33, Apache-2.0) and OpenMausBot
+// NewBotDialog (a6a2b8b4, Apache-2.0); confirm-dialog shape follows
+// Paperclip (76e93e69, MIT). Structured snapshots only: the host
+// (adapter/store) stays the single business-state authority and every
+// submit goes back through the existing single adapter channel via
+// bridge callbacks that resolve "" on success or an error message.
+// Styling lives in the single ui2 stylesheet (modal/modal-foot/
+// jc-space-menu/jc-gs/ic-* classes) — no component-local style block,
+// no HTML-string channel. Secret form values live only in component
+// state and are cleared on submit/unmount, never persisted/logged.
+import React, { useEffect, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { flushSync } from "react-dom";
+import { OwnPick, type OwnPickSnapshot } from "./cards-island";
+
+export interface VaultFieldSnap {
+  key: string; label: string; required: boolean;
+  inputType: string; value: string; placeholder: string;
+}
+export type ModalSnap =
+  | { kind: "confirm"; eggSrc?: string; title: string; body: string[];
+      confirmLabel: string; cancelLabel?: string; danger?: boolean }
+  | { kind: "dispatch"; name: string }
+  | { kind: "space-create"; members: { id: string; name: string }[] }
+  | { kind: "draft-create"; leaderName: string; desc: string;
+      lockedSpaceName?: string; spaces: { id: string; name: string }[] }
+  | { kind: "vault-form"; live: boolean; entryId: string; label: string;
+      type: string; typeLocked: boolean;
+      types: { id: string; label: string }[];
+      fieldsByType: Record<string, VaultFieldSnap[]>;
+      ownPick: OwnPickSnapshot }
+  | { kind: "vault-reveal"; title: string;
+      rows: { label: string; value: string }[] }
+  | { kind: "vault-use"; employees: { id: string; name: string }[] }
+  | { kind: "log"; title: string; emptyText: string;
+      steps: { title: string; sub: string }[] };
+
+export interface ModalBridge {
+  onClose(): void;
+  onConfirm?(): Promise<string>;
+  onDispatch?(text: string): Promise<string>;
+  onCreateSpace?(name: string, memberIds: string[]): Promise<string>;
+  onDraftCreate?(form: { name: string; desc: string; companyId: string;
+    avatarId: string }): Promise<string>;
+  onVaultSave?(form: { entryId: string; label: string; type: string;
+    fields: Record<string, string> }): Promise<string>;
+  onVaultGen?(): Promise<string>;
+  onVaultUse?(agentId: string, purpose: string): Promise<string>;
+}
+
+function useSubmit() {
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function run(fn: () => Promise<string>) {
+    if (busy) return;
+    setBusy(true); setErr("");
+    try {
+      const msg = await fn();
+      if (msg) { setErr(msg); setBusy(false); }
+    } catch (e: any) {
+      setErr(String(e?.message ?? e)); setBusy(false);
+    }
+  }
+  return { err, setErr, busy, run };
+}
+
+function Foot({ bridge, confirmLabel, cancelLabel, danger, busy, onConfirm }:
+  { bridge: ModalBridge; confirmLabel: string; cancelLabel?: string;
+    danger?: boolean; busy?: boolean; onConfirm(): void }) {
+  return (
+    <div className="modal-foot">
+      <button type="button" className="btn-g" onClick={() => bridge.onClose()}>
+        {cancelLabel ?? "取消"}
+      </button>
+      <button type="button" disabled={busy}
+        className={"btn-p" + (danger ? " ic-danger" : "")}
+        onClick={onConfirm}>
+        {busy ? "处理中…" : confirmLabel}
+      </button>
+    </div>
+  );
+}
+
+function ConfirmModal({ snap, bridge }:
+  { snap: Extract<ModalSnap, { kind: "confirm" }>; bridge: ModalBridge }) {
+  const { err, busy, run } = useSubmit();
+  return (<>
+    {snap.eggSrc ? <img className="egg" src={snap.eggSrc} alt="" /> : null}
+    <h3>{snap.title}</h3>
+    {snap.body.map((line, i) => <p key={i}>{line}</p>)}
+    {err && <p className="jc-modal-err" role="alert">{err}</p>}
+    <Foot bridge={bridge} confirmLabel={snap.confirmLabel}
+      cancelLabel={snap.cancelLabel} danger={snap.danger} busy={busy}
+      onConfirm={() => void run(async () =>
+        bridge.onConfirm ? bridge.onConfirm() : "")} />
+  </>);
+}
+
+function DispatchModal({ snap, bridge }:
+  { snap: Extract<ModalSnap, { kind: "dispatch" }>; bridge: ModalBridge }) {
+  const [text, setText] = useState("");
+  const { err, setErr, busy, run } = useSubmit();
+  function go() {
+    const t = text.trim();
+    if (!t) { setErr("先写任务内容"); return; }
+    void run(async () => bridge.onDispatch ? bridge.onDispatch(t) : "");
+  }
+  return (<>
+    <h3>派任务给 {snap.name}</h3>
+    <label>任务内容
+      <textarea id="jcTaskText" rows={3} autoFocus value={text}
+        placeholder="说清要做什么、做到什么算完成"
+        onChange={(e) => setText(e.target.value)} />
+    </label>
+    {err && <p className="jc-modal-err" role="alert">{err}</p>}
+    <Foot bridge={bridge} confirmLabel="派出" busy={busy} onConfirm={go} />
+  </>);
+}
+
+function SpaceCreateModal({ snap, bridge }:
+  { snap: Extract<ModalSnap, { kind: "space-create" }>; bridge: ModalBridge }) {
+  const [name, setName] = useState("");
+  const [picked, setPicked] = useState<string[]>([]);
+  const { err, setErr, busy, run } = useSubmit();
+  function go() {
+    const n = name.trim();
+    if (!n) { setErr("先填空间名称"); return; }
+    void run(async () =>
+      bridge.onCreateSpace ? bridge.onCreateSpace(n, picked) : "");
+  }
+  return (<>
+    <h3>建空间</h3>
+    <label>空间名称
+      <input id="coName" autoFocus value={name} placeholder="例如：市场部"
+        onChange={(e) => setName(e.target.value)} />
+    </label>
+    <label>哪些 Bot 在这个空间</label>
+    <div id="coMembers">
+      {snap.members.length ? snap.members.map((m) => (
+        <button key={m.id} type="button" data-mid={m.id}
+          aria-pressed={picked.includes(m.id)}
+          className={"sp-chip" + (picked.includes(m.id) ? " on" : "")}
+          onClick={() => setPicked(picked.includes(m.id)
+            ? picked.filter((x) => x !== m.id) : [...picked, m.id])}>
+          {m.name}
+        </button>
+      )) : <span className="sub">可先建空间</span>}
+    </div>
+    <div id="coErr" className="jc-modal-err" role="alert">{err}</div>
+    <Foot bridge={bridge} confirmLabel="创建空间" busy={busy} onConfirm={go} />
+  </>);
+}
+
+function DraftCreateModal({ snap, bridge }:
+  { snap: Extract<ModalSnap, { kind: "draft-create" }>; bridge: ModalBridge }) {
+  const [name, setName] = useState("");
+  const [desc, setDesc] = useState(snap.desc);
+  const [companyId, setCompanyId] = useState("");
+  const [avatarId, setAvatarId] = useState("jarvis-family-01");
+  const { err, setErr, busy, run } = useSubmit();
+  function go() {
+    if (!name.trim() || !desc.trim()) { setErr("名字和职责都要填"); return; }
+    void run(async () => bridge.onDraftCreate
+      ? bridge.onDraftCreate({ name: name.trim(), desc: desc.trim(),
+          companyId: snap.lockedSpaceName !== undefined ? "" : companyId,
+          avatarId })
+      : "");
+  }
+  return (<>
+    <h3>创建员工草稿</h3>
+    <p>{snap.leaderName} 拟的草稿，你确认后才真创建。汇报对象：{snap.leaderName}。</p>
+    <label>员工名称
+      <input id="jcDraftName" autoFocus value={name} placeholder="给它起个名字"
+        onChange={(e) => setName(e.target.value)} />
+    </label>
+    <label>一句话职责
+      <textarea id="jcDraftDesc" rows={2} value={desc}
+        onChange={(e) => setDesc(e.target.value)} />
+    </label>
+    {snap.lockedSpaceName !== undefined ? (<>
+      <label>所属空间
+        <input value={snap.lockedSpaceName} readOnly />
+      </label>
+      <p className="sub">空间负责人只能在本空间创建员工。</p>
+    </>) : (
+      <label>所属空间
+        <select id="jcDraftSpace" value={companyId}
+          onChange={(e) => setCompanyId(e.target.value)}>
+          <option value="">暂不归属</option>
+          {snap.spaces.map((c) => (
+            <option key={c.id} value={c.id}>{c.name}</option>
+          ))}
+        </select>
+      </label>
+    )}
+    <label>吉祥物头像
+      <select id="jcDraftAvatar" value={avatarId}
+        onChange={(e) => setAvatarId(e.target.value)}>
+        {Array.from({ length: 14 }, (_, i) => {
+          const n = String(i + 1).padStart(2, "0");
+          return (
+            <option key={n} value={"jarvis-family-" + n}>吉祥物 {n}</option>
+          );
+        })}
+      </select>
+    </label>
+    {err && <p className="jc-modal-err" role="alert">{err}</p>}
+    <Foot bridge={bridge} confirmLabel="确认创建" busy={busy} onConfirm={go} />
+  </>);
+}
+
+function VaultFormModal({ snap, bridge }:
+  { snap: Extract<ModalSnap, { kind: "vault-form" }>; bridge: ModalBridge }) {
+  const [label, setLabel] = useState(snap.label);
+  const [type, setType] = useState(snap.type);
+  const [values, setValues] = useState<Record<string, string>>(() => {
+    const init: Record<string, string> = {};
+    for (const f of snap.fieldsByType[snap.type] ?? []) init[f.key] = f.value;
+    return init;
+  });
+  const { err, setErr, busy, run } = useSubmit();
+  const fields = snap.fieldsByType[type] ?? [];
+  function changeType(next: string) {
+    setType(next);
+    const init: Record<string, string> = {};
+    for (const f of snap.fieldsByType[next] ?? []) init[f.key] = f.value;
+    setValues(init);
+  }
+  function go() {
+    const missing = fields.find((f) => f.required && !(values[f.key] ?? "").trim());
+    if (!label.trim()) { setErr("请填名称"); return; }
+    if (!snap.entryId && missing) {
+      setErr("请填必填项：" + missing.label); return;
+    }
+    const out: Record<string, string> = {};
+    for (const f of fields) out[f.key] = (values[f.key] ?? "").trim();
+    void run(async () => {
+      const msg = bridge.onVaultSave
+        ? await bridge.onVaultSave({ entryId: snap.entryId,
+            label: label.trim(), type, fields: out })
+        : "";
+      if (!msg) setValues({});
+      return msg;
+    });
+  }
+  return (<>
+    <h3>{snap.entryId ? "编辑条目" : "添加条目"}</h3>
+    <p>{snap.live
+      ? "凭据只进后端加密存储，列表恒掩码。"
+      : "演示模式不保存凭据明文，只留掩码条目在内存。"}</p>
+    <label>名称 *
+      <input id="jcVaultLabel" autoFocus value={label} autoComplete="off"
+        onChange={(e) => setLabel(e.target.value)} />
+    </label>
+    <label>类型
+      <select id="jcVaultType" value={type} disabled={snap.typeLocked}
+        onChange={(e) => changeType(e.target.value)}>
+        {snap.types.map((t) => (
+          <option key={t.id} value={t.id}>{t.label}</option>
+        ))}
+      </select>
+    </label>
+    <div id="jcVaultFields">
+      {fields.map((f) => (
+        <label key={f.key}>
+          {f.label}{f.required && !snap.entryId ? " *" : ""}
+          <input id={"jcVaultF_" + f.key} type={f.inputType}
+            value={values[f.key] ?? ""} placeholder={f.placeholder}
+            autoComplete="off"
+            onChange={(e) => setValues({ ...values, [f.key]: e.target.value })} />
+        </label>
+      ))}
+    </div>
+    <label>归属空间</label>
+    <OwnPick snap={snap.ownPick} />
+    <p className="sub">选了空间就只有那个空间能用；不选则所有空间都能用</p>
+    {type === "login" && (
+      <button type="button" className="chip" onClick={() => {
+        void (async () => {
+          const pw = bridge.onVaultGen ? await bridge.onVaultGen() : "";
+          if (pw) setValues((v) => ({ ...v, password: pw }));
+        })();
+      }}>生成强密码</button>
+    )}
+    <div id="jcVaultErr" className="jc-modal-err" role="alert">{err}</div>
+    <div className="modal-foot">
+      <button type="button" className="btn-g"
+        onClick={() => bridge.onClose()}>取消</button>
+      <button type="button" className="btn-p" disabled={busy} onClick={go}>
+        {busy ? "处理中…" : "保存"}
+      </button>
+    </div>
+  </>);
+}
+
+function VaultRevealModal({ snap, bridge }:
+  { snap: Extract<ModalSnap, { kind: "vault-reveal" }>; bridge: ModalBridge }) {
+  return (<>
+    <h3>{snap.title}</h3>
+    <p>明文只在此弹窗短暂显示，关闭即清除。</p>
+    {snap.rows.map((r) => (
+      <p key={r.label}><b>{r.label}：</b>{r.value}</p>
+    ))}
+    <div className="modal-foot">
+      <button type="button" className="btn-p"
+        onClick={() => bridge.onClose()}>关闭并清除</button>
+    </div>
+  </>);
+}
+
+function VaultUseModal({ snap, bridge }:
+  { snap: Extract<ModalSnap, { kind: "vault-use" }>; bridge: ModalBridge }) {
+  const [agentId, setAgentId] = useState(snap.employees[0]?.id ?? "");
+  const [purpose, setPurpose] = useState("");
+  const { err, busy, run } = useSubmit();
+  return (<>
+    <h3>让员工使用</h3>
+    <p>将生成保留边界审批，你批准后员工下次使用时一次性放行，明文不经浏览器。</p>
+    <label>员工
+      <select id="jcVaultAgent" value={agentId}
+        onChange={(e) => setAgentId(e.target.value)}>
+        {snap.employees.map((e) => (
+          <option key={e.id} value={e.id}>{e.name}</option>
+        ))}
+      </select>
+    </label>
+    <label>用途
+      <input id="jcVaultPurpose" value={purpose} autoComplete="off"
+        placeholder="例如：登录供应商后台查订单"
+        onChange={(e) => setPurpose(e.target.value)} />
+    </label>
+    <div id="jcVaultErr2" className="jc-modal-err" role="alert">{err}</div>
+    <div className="modal-foot">
+      <button type="button" className="btn-g"
+        onClick={() => bridge.onClose()}>取消</button>
+      <button type="button" className="btn-p" disabled={busy}
+        onClick={() => void run(async () =>
+          bridge.onVaultUse ? bridge.onVaultUse(agentId, purpose) : "")}>
+        {busy ? "处理中…" : "提交审批"}
+      </button>
+    </div>
+  </>);
+}
+
+function LogModal({ snap, bridge }:
+  { snap: Extract<ModalSnap, { kind: "log" }>; bridge: ModalBridge }) {
+  return (<>
+    <h3>{snap.title}</h3>
+    {snap.steps.length ? snap.steps.map((s, i) => (
+      <div className="bc-item" key={i}>
+        <b>{s.title}</b>
+        {s.sub ? <small>{s.sub}</small> : null}
+      </div>
+    )) : <p>{snap.emptyText}</p>}
+    <div className="modal-foot">
+      <button type="button" className="btn-g"
+        onClick={() => bridge.onClose()}>关闭</button>
+    </div>
+  </>);
+}
+
+function ModalView({ snap, bridge }: { snap: ModalSnap; bridge: ModalBridge }) {
+  switch (snap.kind) {
+    case "confirm": return <ConfirmModal snap={snap} bridge={bridge} />;
+    case "dispatch": return <DispatchModal snap={snap} bridge={bridge} />;
+    case "space-create":
+      return <SpaceCreateModal snap={snap} bridge={bridge} />;
+    case "draft-create":
+      return <DraftCreateModal snap={snap} bridge={bridge} />;
+    case "vault-form": return <VaultFormModal snap={snap} bridge={bridge} />;
+    case "vault-reveal":
+      return <VaultRevealModal snap={snap} bridge={bridge} />;
+    case "vault-use": return <VaultUseModal snap={snap} bridge={bridge} />;
+    case "log": return <LogModal snap={snap} bridge={bridge} />;
+  }
+}
+
+export function mountModalIsland(el: HTMLElement, snap: ModalSnap,
+  bridge: ModalBridge) {
+  const root = createRoot(el);
+  flushSync(() => root.render(<ModalView snap={snap} bridge={bridge} />));
+  return () => root.unmount();
+}
+
+// Space selector menu (jcSpaceMenu): host owns placement via the
+// existing pickerPlacement contract and outside-click dismissal;
+// the island renders the structured items and emits the pick intent.
+export interface SpaceMenuSnap {
+  items: { val: string; name: string; sub?: string; on?: boolean }[];
+}
+export function mountSpaceMenu(el: HTMLElement, snap: SpaceMenuSnap,
+  bridge: { onPick(val: string): void }) {
+  const root = createRoot(el);
+  flushSync(() => root.render(<>
+    {snap.items.map((it) => (
+      <button key={it.val || "__all"} type="button" role="menuitem"
+        data-space-val={it.val}
+        className={"jc-space-item"
+          + (it.val === "__new" ? " jc-space-new" : "")
+          + (it.on ? " on" : "")}
+        onClick={() => bridge.onPick(it.val)}>
+        <span>{it.name}</span>
+        {it.sub ? <small>{it.sub}</small> : null}
+      </button>
+    ))}
+  </>));
+  return () => root.unmount();
+}
+
+// Inline confirm dialog (replaces native confirm): focus lands on
+// cancel for dangerous actions, Escape cancels, Enter confirms.
+export function mountInlineConfirm(el: HTMLElement,
+  snap: { msg: string; danger: boolean },
+  bridge: { onDone(ok: boolean): void }) {
+  function View() {
+    const cancelRef = useRef<HTMLButtonElement>(null);
+    const okRef = useRef<HTMLButtonElement>(null);
+    const doneRef = useRef(false);
+    function done(v: boolean) {
+      if (doneRef.current) return;
+      doneRef.current = true;
+      bridge.onDone(v);
+    }
+    useEffect(() => {
+      (snap.danger ? cancelRef.current : okRef.current)?.focus();
+      function onKey(e: KeyboardEvent) {
+        if (e.key === "Escape") {
+          e.preventDefault(); e.stopPropagation(); done(false);
+        } else if (e.key === "Enter"
+          && document.activeElement !== cancelRef.current
+          && document.activeElement !== okRef.current) {
+          e.preventDefault(); done(true);
+        }
+      }
+      document.addEventListener("keydown", onKey, true);
+      return () => document.removeEventListener("keydown", onKey, true);
+    }, []);
+    return (
+      <div className="modal ic-modal">
+        <p className="ic-msg">{snap.msg}</p>
+        <div className="ic-acts">
+          <button type="button" className="btn-g" ref={cancelRef}
+            onClick={() => done(false)}>取消</button>
+          <button type="button" ref={okRef}
+            className={"btn-p" + (snap.danger ? " ic-danger" : "")}
+            onClick={() => done(true)}>确认</button>
+        </div>
+      </div>
+    );
+  }
+  const root = createRoot(el);
+  flushSync(() => root.render(<View />));
+  return () => root.unmount();
+}
+
+// Global search dialog: host collect() stays the search authority
+// (fuzzy scoring over employees/chats/settings/pages); the island
+// owns only query/cursor view state and emits pick intents by index.
+export interface GlobalSearchItem { g: string; t: string; s: string }
+export function mountGlobalSearch(el: HTMLElement,
+  bridge: { onQuery(q: string): GlobalSearchItem[];
+    onPick(index: number): void; onClose(): void }) {
+  function View() {
+    const [q, setQ] = useState("");
+    const [items, setItems] = useState<GlobalSearchItem[]>(
+      () => bridge.onQuery(""));
+    const [cur, setCur] = useState(0);
+    const listRef = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+      const on = listRef.current?.querySelector(".jc-gs-item.on");
+      if (on && (on as HTMLElement).scrollIntoView)
+        (on as HTMLElement).scrollIntoView({ block: "nearest" });
+    }, [cur, items]);
+    let last = "";
+    return (
+      <div className="jc-gs-box" role="dialog" aria-label="全局搜索">
+        <button type="button" className="jc-gs-close" aria-label="关闭搜索"
+          onClick={() => bridge.onClose()}>×</button>
+        <input id="jcGsInput" type="search" autoFocus value={q}
+          placeholder="搜索 Bot、聊天、设置" aria-label="搜索 Bot、聊天、设置"
+          onChange={(e) => {
+            setQ(e.target.value);
+            setItems(bridge.onQuery(e.target.value));
+            setCur(0);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowDown") {
+              e.preventDefault();
+              setCur(Math.min(items.length - 1, cur + 1));
+            } else if (e.key === "ArrowUp") {
+              e.preventDefault(); setCur(Math.max(0, cur - 1));
+            } else if (e.key === "Enter") {
+              e.preventDefault(); bridge.onPick(cur);
+            } else if (e.key === "Escape") {
+              e.preventDefault(); bridge.onClose();
+            }
+          }} />
+        <div id="jcGsList" ref={listRef}>
+          {!items.length
+            ? <div className="jc-gs-empty">没有找到</div>
+            : items.map((it, i) => {
+                const head = it.g !== last ? it.g : "";
+                last = it.g;
+                return (<React.Fragment key={i}>
+                  {head ? <div className="jc-gs-h">{head}</div> : null}
+                  <button type="button" data-gs={i}
+                    className={"jc-gs-item" + (i === cur ? " on" : "")}
+                    onClick={() => bridge.onPick(i)}>
+                    <span className="jc-grow">{it.t}</span>
+                    {it.s ? <small>{it.s}</small> : null}
+                  </button>
+                </React.Fragment>);
+              })}
+        </div>
+      </div>
+    );
+  }
+  const root = createRoot(el);
+  flushSync(() => root.render(<View />));
+  return () => root.unmount();
+}

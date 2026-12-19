@@ -24,7 +24,7 @@ def test_workbench_sources_exist():
                  "skills-island.tsx", "apps-island.tsx",
                  "session-island.tsx", "notify-island.tsx", "mobile-island.tsx",
                  "settings-island.tsx", "org-stage-island.tsx",
-                 "cards-island.tsx",
+                 "cards-island.tsx", "modal-island.tsx",
                  "live-updates.ts", "markdown-stream-blocks.ts",
                  "transcript-follow.ts", "entry.ts"):
         assert (ROOT / "frontend/src/workbench" / name).is_file(), name
@@ -46,7 +46,7 @@ def test_no_patch_overlap_in_replaced_modules():
                      "apps-island.tsx", "session-island.tsx",
                      "notify-island.tsx", "mobile-island.tsx",
                      "settings-island.tsx", "org-stage-island.tsx",
-                     "cards-island.tsx", "live-updates.ts", "entry.ts")
+                     "cards-island.tsx", "modal-island.tsx", "live-updates.ts", "entry.ts")
     )
     # Structured snapshots only: no HTML-string channel, no local style block.
     assert "dangerouslySetInnerHTML" not in workbench
@@ -79,6 +79,7 @@ def test_no_patch_overlap_in_replaced_modules():
         "workbench/live-updates.ts",
         "workbench/markdown-stream-blocks.ts",
         "workbench/mobile-island.tsx",
+        "workbench/modal-island.tsx",
         "workbench/model-usage-island.tsx",
         "workbench/notify-island.tsx",
         "workbench/org-stage-island.tsx",
@@ -427,3 +428,62 @@ def test_cards_island_fourth_batch():
     assert "export function OwnPick" in cards
     assert "<OwnBadge" in org and "<StateBadge" in org and "<OwnPick" in org
     assert "state-badge-" not in org and "vault-badge" not in org
+
+
+def test_modal_island_fifth_batch():
+    """片B: remaining modal forms + jcSpaceMenu + inlineConfirm +
+    global-search dialog are one structured modal island; old
+    HTML-string modal channels, data-act/data-vault-act dispatch and
+    duplicate Esc/scrim/validation listeners are deleted. State stays
+    adapter/store, submits return through the existing single
+    adapter channel, secrets stay in component state only."""
+    src = (ROOT / "frontend/src/workbench/modal-island.tsx").read_text(
+        encoding="utf-8")
+    for term in ("Rakazo", "1cf4ae33", "OpenMausBot", "a6a2b8b4",
+                 "Paperclip", "76e93e69", "Apache-2.0", "MIT"):
+        assert term in src, term
+    for term in ("dangerouslySetInnerHTML", "<style", "localStorage",
+                 "sessionStorage", "console.", "fetch(",
+                 "new EventSource"):
+        assert term not in src, term
+    # OwnPick authority stays cards-island; modal island reuses it.
+    assert "export function OwnPick" not in src
+    assert "<OwnPick" in src
+    # All remaining modal surfaces render in the island.
+    for kind in ('"confirm"', '"dispatch"', '"space-create"',
+                 '"draft-create"', '"vault-form"', '"vault-reveal"',
+                 '"vault-use"', '"log"'):
+        assert kind in src, kind
+    for term in ("mountModalIsland", "mountSpaceMenu",
+                 "mountInlineConfirm", "mountGlobalSearch",
+                 "jc-space-item", "jc-gs-item", "ic-modal",
+                 "关闭并清除", "演示模式不保存凭据明文"):
+        assert term in src, term
+    author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
+        HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
+    for term in ("function modal(htmlStr)", "function fieldInputs",
+                 "function collect(type)", "function showModal",
+                 "jcDispatchGo", "jcDraftConfirm", "data-vault-act",
+                 'data-act="closeModal"', 'data-act="doArchive"',
+                 'data-act="doDelete"', 'data-act="jcToggleOn"',
+                 'data-act="confirmCreateCompany"',
+                 'data-act="permGrantAllConfirm"',
+                 'data-act="permRevokeAllConfirm"',
+                 "创建弹窗内联校验", "need-fill"):
+        assert term not in author, term
+    # Single host entry + real backend wiring unchanged.
+    for term in ("jcOpenModal", "mountModalIsland", "mountSpaceMenu",
+                 "mountInlineConfirm", "mountGlobalSearch",
+                 "assignTask", "archiveEmployee", "deleteEmployee",
+                 "createCompany", "grantAllPermissions",
+                 "revokeAllPermissions", "createVaultEntry",
+                 "updateVaultEntry", "getVaultEntry",
+                 "requestVaultUse", "deleteVaultEntry",
+                 "generateVaultPassword", "createEmployee",
+                 "replayTask", "jcGlobalSearch", "inlineConfirm"):
+        assert term in author, term
+    # Counts only fall against the batch-5 baseline.
+    assert author.count("innerHTML") <= 42
+    assert author.count("data-act") <= 36
+    assert author.count("addEventListener") <= 41
+    assert author.count("!important") <= 15
