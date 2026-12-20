@@ -444,7 +444,13 @@ def sidecar_health_check() -> dict[str, Any]:
         # Wording matches reality: beside a running child the new
         # process still serves decisions (claiming they are paused
         # contradicted the live state); otherwise they are paused.
+        # Probe failures beside the survivor mean decisions are
+        # erroring, not serving normally — wording must not claim
+        # normal service in that window either.
         serving = ("新进程仍在正常提供判定，但须手动重启结束旧进程"
+                   if state == "running" and not probe_failures else
+                   "新进程健康探针连续失败，相关判定暂时会明确报错，"
+                   "但须手动重启结束旧进程"
                    if state == "running" else "相关判定已暂停")
         message = ("双引擎有旧进程未能结束（pid "
                    + "、".join(str(pid) for pid in orphaned_pids)
@@ -464,8 +470,11 @@ def sidecar_health_check() -> dict[str, Any]:
                    and not status["emergency_stopped"]
                    else "degraded"),
         "blocks_readiness": False,
+        # Latch landed but stop still queued (state still
+        # running) is emergency, never '运行中' beside a
+        # degraded/paused message.
         "display_status": ("双引擎急停中" if global_estop
-                           and not status["emergency_stopped"] else
+                           or status["emergency_stopped"] else
                            "双引擎旧进程未结束" if orphaned_pids else
                            "双引擎探针失败" if state == "running"
                            and probe_failures else {

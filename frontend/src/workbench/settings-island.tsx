@@ -40,16 +40,17 @@ export interface SettingsSnapshot {
     logs: string; logsState: string; logsTag: string;
     egress: string; egressState: string; egressTag: string;
     identity: string; identityState: string; identityTag: string;
+    identityDetail: string;
     plugins: string; pluginsState: string; pluginsTag: string;
     fleet: string; fleetState: string; fleetTag: string;
     daily: string; dailyState: string; dailyTag: string;
     inbox: string; inboxState: string; inboxTag: string;
     kb: string; kbState: string; kbTag: string; kbDetail: string;
+    kbDocs: string;
     ledger: string; ledgerState: string; ledgerTag: string;
     skillRun: string; skillRunState: string; skillRunTag: string;
     routineRun: string; routineRunState: string; routineRunTag: string;
     auditTrend: string; auditTrendState: string; auditTrendTag: string;
-    memDecision: string; memDecisionState: string; memDecisionTag: string;
     logsDays: number; logsCapMiB: number;
     logsDaysLocked: boolean; logsCapLocked: boolean;
     about: string; version: string; update: string;
@@ -197,7 +198,10 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
       </Line>
       <Line t="身份账本" d={o.identity} state={o.identityState}>
         <Tag t={o.identityTag} />
+        {btn("identity-list", o.busy === "identity-list" ? "读取中…" : "看身份名单",
+          "", o.busy === "identity-list")}
       </Line>
+      {o.identityDetail && <Line t="身份名单" d={o.identityDetail} />}
       <Line t="插件登记" d={o.plugins} state={o.pluginsState}>
         <Tag t={o.pluginsTag} />
       </Line>
@@ -214,8 +218,11 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
         <Tag t={o.kbTag} />
         {btn("kb-expiring", o.busy === "kb-expiring" ? "读取中…" : "看临期文档",
           "", o.busy === "kb-expiring")}
+        {btn("kb-docs", o.busy === "kb-docs" ? "读取中…" : "看文档名单",
+          "", o.busy === "kb-docs")}
       </Line>
       {o.kbDetail && <Line t="临期文档" d={o.kbDetail} />}
+      {o.kbDocs && <Line t="文档名单" d={o.kbDocs} />}
       <Line t="操作台账本" d={o.ledger} state={o.ledgerState}>
         <Tag t={o.ledgerTag} />
       </Line>
@@ -227,9 +234,6 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
       </Line>
       <Line t="审计趋势" d={o.auditTrend} state={o.auditTrendState}>
         <Tag t={o.auditTrendTag} />
-      </Line>
-      <Line t="记忆决定" d={o.memDecision} state={o.memDecisionState}>
-        <Tag t={o.memDecisionTag} />
       </Line>
       <Line t="关于" d={o.about}>{btn("copyver", "复制版本")}</Line>
       <Line t="更新" d={o.update}>
@@ -675,7 +679,8 @@ function P35OpsFold({ group, snap, bridge }: {
           {btn("导出会话", "fdo", "chat-export")}
           {btn("账本CSV", "fdo", "ledger-export")}
           {btn("导出记忆", "fdo", "memory-export")}
-          {btn("记忆分层", "fload", "memoryInfo")}</>)}
+          {btn("记忆分层", "fload", "memoryInfo")}
+          {btn("记忆决定", "fload", "memoryDecisions")}</>)}
         {row("删除我的数据（两段）", "先预览（不删除），再打字+双确认才真删；建议先导出备份", <>
           {btn("删除预览", "fdo", "mydata-delete-preview")}
           {inp("mydataDeleteType", "打字：删除我的数据", 170)}

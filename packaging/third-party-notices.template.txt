@@ -499,6 +499,18 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   global_legacy 桶），Python 判定已删、核心不可用 fail-closed
   夜间作业抛错重试不伪造零缺口报告。许可证文本：
   src/integrations/paperclip/LICENSE.txt。
+- Hermes dual-engine data retention — MIT License，commit
+  f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785，判定形态移植于
+  sidecar/src/data-retention.ts（上游 tools/memory_tool.py 与
+  tools/memory_tool_store.py，目录级根 LICENSE MIT 覆盖
+  tools/，无上游根 NOTICE，无 enterprise/ee 路径）；保留判定
+  （环境配置校验与报错文案、四类 cutoff、简报文件/runs 过期
+  分类）自 Python data_retention.py 移入本核（Python 适配
+  src/dual_engine/data_retention.py，环境/路径形状提取、SQLite
+  删除、文件删除与每日排程留 Python；全局每日清理走
+  global_legacy 桶），Python 判定已删、核心不可用 fail-closed
+  每日作业抛错重试一条不删不伪造判定。许可证文本：
+  src/integrations/hermes/LICENSE.txt。
 - Paperclip dual-engine governance form — MIT License，commit
   76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，审计事件形态适配于
   src/dual_engine/gate.py（DB store 未移植，避免第二真相）。

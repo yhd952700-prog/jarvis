@@ -56,6 +56,7 @@ import { dispatchWorkflowDefinition } from "./workflow-definition.ts";
 import { dispatchReminderTime } from "./reminder-time.ts";
 import { dispatchBotPatrol } from "./bot-patrol.ts";
 import { dispatchAuditReconcile } from "./audit-reconcile.ts";
+import { dispatchDataRetention } from "./data-retention.ts";
 
 interface BootConfig {
   token: string;
@@ -304,7 +305,8 @@ async function dispatch(
     case "workflow.definition":
     case "reminders.parse":
     case "bot.patrol":
-    case "audit.reconcile": {
+    case "audit.reconcile":
+    case "data.retention": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -384,6 +386,12 @@ async function dispatch(
                                 })
                               : method === "audit.reconcile"
                                 ? dispatchAuditReconcile({
+                                    space_id: params.space_id as string,
+                                    method: params.op as string,
+                                    params: params.payload as Record<string, unknown>,
+                                  })
+                              : method === "data.retention"
+                                ? dispatchDataRetention({
                                     space_id: params.space_id as string,
                                     method: params.op as string,
                                     params: params.payload as Record<string, unknown>,

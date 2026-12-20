@@ -17,7 +17,6 @@
 from __future__ import annotations
 
 import json
-import math
 import re
 from pathlib import Path
 from typing import Any, Mapping
@@ -103,6 +102,13 @@ def _nonblank(value: Any) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
 
+def _tuple_field(value: Any) -> tuple:
+    """Registered list fields (sixteenth C): a non-iterable
+    value (pin_surfaces=123) crashed tuple(...) bare instead
+    of the registered refusal malformed sections get."""
+    return tuple(value) if isinstance(value, (list, tuple)) else ()
+
+
 def validate_manifest(manifest: Any) -> list[str]:
     """返回错误列表，空=合格。任何结构不确定都算错误（fail-closed）。"""
     errors: list[str] = []
@@ -167,6 +173,15 @@ def validate_manifest(manifest: Any) -> list[str]:
                 errors.append(
                     f"node.official_sha256 key {key!r} does not match "
                     f"pinned node version")
+        # Distinct official artifacts never share a hash
+        # (sixteenth C): the arm64 entry registering the x64
+        # hash passed every format/cross-check gate.
+        hash_values = [value for value in sha256.values()
+                       if isinstance(value, str)]
+        if len(set(hash_values)) != len(hash_values):
+            errors.append(
+                "node.official_sha256 values must be distinct "
+                "per official artifact")
     # LICENSE 官方哈希登记（第十一批 C）：此前只有形态门（头两
     # 标记），截断/改尾的假全文可随包。登记值取自 SHASUMS256
     # 已核的官方发行 LICENSE 全文；校验按 CRLF 归一化等价
@@ -176,6 +191,10 @@ def validate_manifest(manifest: Any) -> list[str]:
             not _SHA256_RE.match(license_sha256):
         errors.append("node.license_sha256 must be 64-hex sha256 "
                       "(official LICENSE full-text registration)")
+    elif isinstance(sha256, Mapping) and \
+            license_sha256 in sha256.values():
+        errors.append("node.license_sha256 must not duplicate an "
+                      "official artifact hash")
     shasums_url = str(node.get("shasums_url") or "")
     if nv is not None and shasums_url != (
             f"https://nodejs.org/dist/v{nv.release[0]}.{nv.release[1]}.{nv.release[2]}/"
@@ -203,7 +222,7 @@ def validate_manifest(manifest: Any) -> list[str]:
     for field in ("local_gap", "sha256_note"):
         if not _nonblank(node.get(field)):
             errors.append(f"node.{field} must be a non-empty string")
-    if tuple(node.get("pin_surfaces") or ()) != (
+    if _tuple_field(node.get("pin_surfaces")) != (
             "packaging/dual-engine-manifest.json",
             "sidecar/package.json engines", ".nvmrc", "sidecar/.nvmrc",
             "packaging/toolchain.py PINNED.node"):
@@ -232,7 +251,7 @@ def validate_manifest(manifest: Any) -> list[str]:
     _exact_keys("bundling", bundling, errors)
     if bundling.get("status") != "bundled":
         errors.append("bundling.status must be 'bundled'")
-    if tuple(bundling.get("payload_paths") or ()) != (
+    if _tuple_field(bundling.get("payload_paths")) != (
             "sidecar/", "runtime-node/node.exe", "runtime-node/LICENSE",
             "packaging/dual-engine-manifest.json",
             "compliance/DUAL-ENGINE-SBOM.json"):
@@ -260,7 +279,7 @@ def validate_manifest(manifest: Any) -> list[str]:
 
     upgrade = _section(manifest, "upgrade", errors)
     _exact_keys("upgrade", upgrade, errors)
-    if tuple(upgrade.get("order") or ()) != UPGRADE_ORDER:
+    if _tuple_field(upgrade.get("order")) != UPGRADE_ORDER:
         errors.append(f"upgrade.order must be {list(UPGRADE_ORDER)}")
     rollback = _section(upgrade, "rollback", errors)
     _exact_keys("upgrade.rollback", rollback, errors)
@@ -273,20 +292,20 @@ def validate_manifest(manifest: Any) -> list[str]:
                       "'packaging/dual-engine-manifest.prev.json'")
     health = _section(upgrade, "health_gate", errors)
     _exact_keys("upgrade.health_gate", health, errors)
-    if tuple(health.get("checks") or ()) != (
+    if _tuple_field(health.get("checks")) != (
             "python_imports", "sidecar_handshake", "gate_selftest",
             "space_isolation_probe"):
         errors.append("upgrade.health_gate.checks must be the "
                       "registered four checks (Space probe included)")
     timeout = health.get("timeout_seconds")
-    if not isinstance(timeout, (int, float)) or isinstance(timeout, bool) \
-            or not math.isfinite(timeout) \
-            or not 1 <= timeout <= 3600:
+    if type(timeout) is not int or not 1 <= timeout <= 3600:
         # Bounds (fourteenth C): 0.0001s or 1e9s both passed --
         # a health gate that times out instantly or never is
-        # no gate. Registered value is 60.
+        # no gate. Registered value is the int 60; a float
+        # registration (60.5) drifted the exact form
+        # (sixteenth C, same rule as schema_version).
         errors.append("upgrade.health_gate.timeout_seconds must be "
-                      "within [1, 3600]")
+                      "an int within [1, 3600]")
 
     authority = _section(manifest, "authority", errors)
     # 清单登记的是 AUTHORITY_DECLARATION 的七键子集（permission/
@@ -379,11 +398,15 @@ def _reject_surrogates(value: Any) -> None:
 
 
 def load_manifest(path: str | Path) -> dict[str, Any]:
-    data = json.loads(
-        Path(path).read_text(encoding="utf-8"),
-        object_pairs_hook=_strict_object,
-        parse_constant=_reject_constant)
-    _reject_surrogates(data)
+    try:
+        data = json.loads(
+            Path(path).read_text(encoding="utf-8"),
+            object_pairs_hook=_strict_object,
+            parse_constant=_reject_constant)
+        _reject_surrogates(data)
+    except RecursionError as exc:
+        # Deeply nested manifest JSON crashed bare (sixteenth C).
+        raise ValueError("manifest JSON nesting too deep") from exc
     if not isinstance(data, dict):
         raise ValueError("manifest must be a JSON object")
     return data
