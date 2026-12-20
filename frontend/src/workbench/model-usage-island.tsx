@@ -342,7 +342,7 @@ function UsagePanel({ snap, bridge }: { snap: UsageSnapshot; bridge: UsageBridge
                       ? <p style={{ fontSize: 13 }}>暂无评估记录</p>
                       : snap.llmEval.byMetric.map((m) => (
                         <Line key={m.metric}
-                          a={`${m.metric} · ${num(m.count)} 次`}
+                          a={`${m.metric} · ${bridge.formatNumber(m.count)} 次`}
                           b={"均分 " + Number(m.avg).toFixed(3)} />
                       ))}
                 </div>
