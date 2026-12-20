@@ -78,7 +78,9 @@ def test_editor_styles_in_single_stylesheet():
                 ".jc-avatar-preview{", ".reactEasyCrop_Container{",
                 ".reactEasyCrop_CropAreaRound{border-radius:50%}"):
         assert cls in html, cls
-    assert html.count("!important") == 0
+    author = html.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
+        html.split("/*__JARVIS_ISLANDS_END__*/", 1)[1]
+    assert author.count("!important") == 0  # bundle vendor excluded
 
 
 def test_avatar_endpoints_all_space_owner_gated():

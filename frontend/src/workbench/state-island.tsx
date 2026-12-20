@@ -13,7 +13,8 @@
 // panel/toasts + host toast); this file creates no second toast or
 // notification channel. Retry always calls the one bridge callback
 // the host already owns for that surface — no new fetch/poll/SSE here.
-// Offline is real: navigator.onLine + window online/offline events.
+// Offline judgement is owned solely by the host JarvisPwa module
+// (fe-suggest2-c); this file subscribes, never reads the flag itself.
 import React, { useEffect, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { flushSync } from "react-dom";
@@ -115,21 +116,17 @@ export function ErrorRetry({ title, text, onRetry, retryLabel = "重试",
   );
 }
 
-/** Real online status: initial navigator.onLine, then the window
- * online/offline events. No polling. */
+/** Real online status from the host JarvisPwa single authority
+ * (isOnline + onChange subscription). No own flag read, no own
+ * online/offline listeners, no polling. */
 export function useOnlineStatus(): boolean {
+  const pwa = () => (window as any).JarvisPwa;
   const [online, setOnline] = useState(
-    () => typeof navigator === "undefined" || navigator.onLine !== false);
+    () => !pwa() || pwa().isOnline());
   useEffect(() => {
-    const on = () => setOnline(true);
-    const off = () => setOnline(false);
-    window.addEventListener("online", on);
-    window.addEventListener("offline", off);
-    setOnline(navigator.onLine !== false);
-    return () => {
-      window.removeEventListener("online", on);
-      window.removeEventListener("offline", off);
-    };
+    if (!pwa()) return;
+    setOnline(pwa().isOnline());
+    pwa().onChange((v: boolean) => setOnline(v));
   }, []);
   return online;
 }
