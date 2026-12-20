@@ -1212,11 +1212,11 @@ components:
 
   - name: authlib
     import_name: authlib
-    license: BSD License
+    license: BSD-3-Clause
     category: runtime-transitive
-    used: "no"
+    used: "yes"
     risk: low
-    action: 保持；0.4.6 随包版本 1.9.1，传递依赖。
+    action: "唯一 PKCE S256 code_challenge 计算权威（2026-12-19 全球扩展第十三批分片 B 真替换 model_hub/oauth 手写 sha256+base64url，单出口 src/common/pkce.py 委托 authlib.oauth2.rfc7636.create_s256_code_challenge，非法 verifier fail-closed；BSD-3-Clause dist-info 实测，随包锁 requirements.txt authlib==1.9.5，此前仅 fastmcp-slim 传递依赖、src 零 import；pyproject 已补直接声明 authlib>=1.9.0,<2.0.0，锁再生归合并协调员）。"
 
   - name: backoff
     import_name: backoff
