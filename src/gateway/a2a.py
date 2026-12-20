@@ -2336,25 +2336,6 @@ def get_cap(bot_id: str, context=Depends(_principal)) -> Dict[str, Any]:
     return check_monthly_cap(bot_id)
 
 
-@router.get("/plugins/lazy-status")
-def get_plugins_lazy_status(ids: str = Query("", description="逗号分隔的插件 id"),
-                            context=Depends(_principal)) -> Dict[str, Any]:
-    wanted = [p.strip() for p in ids.split(",") if p.strip()]
-    return {"plugins": list_plugin_lazy_status(wanted),
-            "note": "核心插件启动时加载，其余用时再加载；加载失败不拖垮启动，界面会老实显示未加载。"}
-
-
-@router.post("/plugins/{plugin_id}/ensure-loaded")
-def post_ensure_plugin(plugin_id: str, context=Depends(_write_principal)) -> Dict[str, Any]:
-    def _loader() -> None:
-        from ..plugins.registry import get_plugin_registry
-
-        if not get_plugin_registry().plugin_exists(plugin_id):
-            raise RuntimeError(f"注册表里没有这个插件：{plugin_id}")
-
-    return ensure_plugin_loaded(plugin_id, _loader)
-
-
 def todo_counts(context: Any, request: Optional[Request] = None) -> Dict[str, int]:
     """F1 角标真值聚合：待办三类计数 + 合计（全产品唯一聚合口径）。
 
@@ -2450,15 +2431,5 @@ def delete_notice_endpoint(notice_id: str, context=Depends(_write_principal)) ->
         if owner and owner != context.principal and not context.is_root:
             raise deny(403, "ACCOUNT_SCOPE_DENIED", "只能删除自己的通知")
     return {"deleted": delete_notice(notice_id)}
-
-
-@router.get("/sync/state")
-def get_sync_state(context=Depends(_principal)) -> Dict[str, Any]:
-    return sync_state(context.principal)
-
-
-@router.post("/sync/record")
-def post_sync_record(body: SyncBody, context=Depends(_principal)) -> Dict[str, Any]:
-    return record_sync(context.principal, body.device_id, base_version=body.base_version)
 
 

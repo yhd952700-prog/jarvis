@@ -97,10 +97,6 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
             )
         return {"deleted": True, "example_id": example_id}
 
-    @router.post("/examples/seed")
-    def post_seed(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
-        _require_root(viewer)
-        return seed_examples(_get_store())
 
     @router.get("/finetune/status")
     def finetune_status(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
@@ -144,16 +140,5 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
             DeepSeekChannel(), snapshot, base_model="deepseek-v4-flash"
         )
 
-    @router.post("/examples/harvest")
-    def post_harvest(payload: HarvestRequest,
-                     viewer: Any = Depends(dependency)) -> Dict[str, Any]:
-        _require_root(viewer)
-        return harvest_conversation_turns(
-            _get_store(),
-            payload.turns,
-            teacher=payload.teacher,
-            classification=payload.classification,
-            source_id_prefix=payload.source_id_prefix,
-        )
 
     return router

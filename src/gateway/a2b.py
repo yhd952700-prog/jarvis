@@ -1781,43 +1781,6 @@ def get_notices_audit(context=Depends(_principal)) -> Dict[str, Any]:
     return audit_result_only_notices(viewer=context)
 
 
-@router.post("/migration/export")
-def post_migration_export(context=Depends(_principal)) -> Dict[str, Any]:
-    return build_migration_export(context.principal, context=context)
-
-
-@router.post("/migration/import")
-def post_migration_import(body: MigrationImportBody,
-                          context=Depends(_principal)) -> Dict[str, Any]:
-    try:
-        return import_migration(body.payload, context.principal)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
-
-
-@router.get("/migration/format")
-def get_migration_format() -> Dict[str, Any]:
-    return {"format": MIGRATION_FORMAT, "version": MIGRATION_VERSION,
-            "keys_included": False,
-            "note": "模型 Key 绝不随包走：导入后去设置 → 模型与 Key 里重新填一次 Key。"
-                    "格式说明见 docs/a2b-migration-format.md。",
-            "sections": ["chats（聊天轮次）", "bots（小队成员）", "tasks（任务台账，只导出）",
-                         "memories（主线记忆）", "settings（账号设置，不含 Key）"]}
-
-
-@router.post("/devices/register")
-def post_device_register(body: DeviceBody, context=Depends(_principal)) -> Dict[str, Any]:
-    try:
-        return register_device(context.principal, body.device_id, active=body.active)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
-
-
-@router.post("/devices/route")
-def post_device_route(body: RouteBody, context=Depends(_principal)) -> Dict[str, Any]:
-    return route_notification(context.principal, body.title, body.body)
-
-
 @router.post("/push/refresh")
 def post_push_refresh(context=Depends(_principal)) -> Dict[str, Any]:
     return publish_push_refresh(context.principal)

@@ -1363,30 +1363,6 @@ def http_list_custom_endpoints(context: AccountContext = Depends(_principal)) ->
             "note": "待确认的地址还没生效，不会用来聊天；Key 只显示掩码，永不显示全。"}
 
 
-@router.post("/models/custom/{endpoint_id}/confirm")
-def http_confirm_custom_endpoint(endpoint_id: str,
-                                 context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    try:
-        return confirm_custom_endpoint(context.principal, endpoint_id)
-    except LookupError as exc:
-        raise deny(404, "A3S_CUSTOM_ENDPOINT_NOT_FOUND", str(exc)) from exc
-
-
-@router.delete("/models/custom/{endpoint_id}")
-def http_delete_custom_endpoint(endpoint_id: str,
-                                context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    try:
-        return delete_custom_endpoint(context.principal, endpoint_id)
-    except LookupError as exc:
-        raise deny(404, "A3S_CUSTOM_ENDPOINT_NOT_FOUND", str(exc)) from exc
-
-
-@router.get("/models/custom/backup-view")
-def http_custom_endpoints_backup_view(context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    """备份/迁移导出时的自定义端点视图：整条剔除，只留条数与说明。"""
-    return custom_endpoints_backup_view(context.principal)
-
-
 class GroupGuardBody(BaseModel):
     channel: str = Field("group", description="group（群聊）或 dm（1:1）")
     kind: str = Field("text", description="消息类型：text / approval / secret / draft / sensitive")
@@ -1459,21 +1435,6 @@ def http_voice_confirm(confirmation_id: str,
         return confirm_voice_command(context.principal, confirmation_id)
     except LookupError as exc:
         raise deny(404, "A3S_VOICE_PENDING_NOT_FOUND", str(exc)) from exc
-
-
-@router.post("/voice/pending/{confirmation_id}/cancel")
-def http_voice_cancel(confirmation_id: str,
-                      context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    try:
-        return cancel_voice_command(context.principal, confirmation_id)
-    except LookupError as exc:
-        raise deny(404, "A3S_VOICE_PENDING_NOT_FOUND", str(exc)) from exc
-
-
-@router.get("/voice/voiceprint-status")
-def http_voiceprint_status() -> Dict[str, Any]:
-    """声纹那条为什么没落地（诚实说明，不硬凑）。"""
-    return VOICEPRINT_STATUS
 
 
 class ExportByTypeBody(BaseModel):
