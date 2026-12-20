@@ -721,6 +721,21 @@
       "sbom_component_name": "paperclip/dual-engine-planner-contract",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/key_limits.py Python judgement deleted (revoked / model scope / period spend cap, two-phase spend read); module is now adapter over src/dual_engine/key_limit.py (limit store, spend ledger read, limit_exceeded status write + audit and detail wording stay Python single truth; only status enum, allowed model ids, requested model id, cap/cost numbers and period days cross IPC, never a config id, never Key material, never user content), sidecar unavailable fails closed (a Key with a limit row is blocked KEY_LIMIT_EVALUATION_UNAVAILABLE; no limit row never reaches the core), never a fabricated allowed verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-key-limit",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS key-limit rules moved verbatim (2000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/key-limit.ts (IPC key.limit; Python adapter src/dual_engine/key_limit.py + src/ai/key_limits.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-key-limit",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

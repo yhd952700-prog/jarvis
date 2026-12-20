@@ -338,6 +338,17 @@ def ensure_default_supervisor(*, cancel_event: Any = None) -> Any:
     # came up and refuse, never hand callers — or leave running —
     # a supervisor that came up under the emergency stop.
     _raise_if_global_estop_after_start(supervisor)
+    if cancel_event is not None and cancel_event.is_set():
+        # Caller cancelled while the restart respawned / before
+        # this facade delivered (38B twin of the supervisor
+        # delivery fence): abandon as cancelled, never report
+        # running ok to a caller that already left. The estop
+        # post-check above runs first, so a stop landing in the
+        # same window still latch-stops the child before this
+        # raise can skip it.
+        from src.dual_engine.client import SidecarCancelled
+
+        raise SidecarCancelled()
     _raise_if_supervisor_reset(supervisor)
     return supervisor
 

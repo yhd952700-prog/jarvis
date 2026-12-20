@@ -917,3 +917,22 @@ def test_iss_hklm_datadir_only_for_this_copy() -> None:
     marker = "RegWriteStringValue(HKLM, 'Software" + chr(92) + "LIUHAO"
     assert marker in product
     assert "SameDir(HklmDir" in product.split(marker, 1)[0]
+
+
+
+def test_iss_registered_datadir_only_for_this_copy() -> None:
+    """Thirty-eighth C: ISS RegisteredDataDir read HKCU/HKLM
+    uninstall-key DataDir with no InstallLocation same-dir check
+    -- another copy's registered data dir could be adopted on
+    upgrade or mistaken for this copy's on uninstall. PS1
+    Get-RegisteredDataDir has required InstallLocation to point
+    at the target since 29C; ISS must match, per hive."""
+    body = ISS.split("function RegisteredDataDir", 1)[1].split(
+        "\nend;", 1)[0]
+    assert "InstallLocation" in body
+    assert body.count("InstallLocation") >= 2  # HKCU and HKLM
+    assert "RemoveBackslashUnlessRoot" in body
+    # Callers pass the copy they mean: previous install dir on
+    # upgrade, {app} on uninstall.
+    assert "RegisteredDataDir(PrevInstallDir)" in ISS
+    assert "RegisteredDataDir(ExpandConstant('{app}'))" in ISS

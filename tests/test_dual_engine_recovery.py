@@ -4362,3 +4362,41 @@ def test_supervisor_restart_health_segment_cancel_event():
     finally:
         sup._start_locked = real_start  # type: ignore[method-assign]
         sup.stop()
+
+
+def test_supervisor_restart_delivery_cancel_event():
+    """Regression (38B): 37B threaded cancel into restart()'s
+    health segment, but a cancel landing AFTER health returned
+    and before restart delivered its result was never re-checked
+    -- the cancelled caller was still reported a successful
+    restart. The delivery fence must raise SidecarCancelled
+    (the respawned child itself stays up; only the caller's
+    result is abandoned)."""
+    import threading
+
+    from src.dual_engine.client import SidecarCancelled
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=2.0,
+        request_timeout_s=30.0, backoff_base_s=0.05,
+        backoff_max_s=0.2, health_probe_interval_s=60.0,
+        health_probe_timeout_s=0.5, health_probe_max_failures=3)
+    sup = SidecarSupervisor(config)
+    sup.start()
+    cancel = threading.Event()
+    real_health = sup.health
+
+    def health_then_cancel(*, cancel_event=None):
+        result = real_health(cancel_event=cancel_event)
+        cancel.set()
+        return result
+
+    sup.health = health_then_cancel  # type: ignore[method-assign]
+    try:
+        with pytest.raises(SidecarCancelled):
+            sup.restart(cancel_event=cancel)
+        # Child stays legitimately running; only delivery abandoned.
+        assert sup.state.value == "running"
+    finally:
+        sup.health = real_health  # type: ignore[method-assign]
+        sup.stop()

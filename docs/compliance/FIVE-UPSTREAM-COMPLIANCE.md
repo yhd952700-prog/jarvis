@@ -1722,7 +1722,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `86aab36e5a5d977063adfa8e1587924d`, 29906 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `95bd67f16d6f7eef385537843c6d78a6`, 31014 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -2265,9 +2265,30 @@ SOFTWARE.
   credential; core unavailable fails closed (decompose raises, no
   passing verdict fabricated).
 - LICENSE.txt unchanged verbatim copy.
+
+## Dual-engine thirty-eighth batch A: key limit core (2026-12-20)
+- sidecar/src/key-limit.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC key.limit with Space
+  envelope guard (global_legacy bucket, payload
+  space_id/key_limit_space_id cross-space claim refused);
+  JARVIS key-limit rules preserved verbatim (2000-case
+  differential parity vs deleted Python, 0 mismatches).
+- src/ai/key_limits.py: Python judgement deleted, now adapter
+  over src/dual_engine/key_limit.py; limit store, spend ledger
+  read, limit_exceeded status write + audit and detail wording
+  stay Python; only status enum, allowed model ids, requested
+  model id, cap/cost numbers and period days cross IPC, never a
+  config id, never Key material, never user content; core
+  unavailable fails closed (a Key with a limit row blocked
+  KEY_LIMIT_EVALUATION_UNAVAILABLE, no allowed verdict
+  fabricated).
+- LICENSE.txt unchanged verbatim copy.
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `a1fd3b737e3e1edaebd09ea26d4b7f59`, 51010 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `7f8505258131b808cdf95c726016cbfb`, 52985 bytes, verbatim)
 
 ````json
 {
@@ -2874,6 +2895,29 @@ SOFTWARE.
         "src/ai/planner_contract.py"
       ],
       "wiring_status": "wired default on: planner contract"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, a Key with a limit row is blocked KEY_LIMIT_EVALUATION_UNAVAILABLE, no allowed verdict fabricated)",
+      "jarvis_path": "src/dual_engine/key_limit.py",
+      "jarvis_paths": [
+        "src/dual_engine/key_limit.py",
+        "sidecar/src/key-limit.ts",
+        "src/ai/key_limits.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine thirty-eighth batch A (2026-12-20): key limit judgement (revoked / model scope / period spend cap, two-phase spend read preserving revoked-before-ledger order) true-ported to TypeScript sole authority sidecar/src/key-limit.ts (IPC key.limit, Space envelope guard with global_legacy bucket, fail-closed no fallback, a Key with a limit row blocked KEY_LIMIT_EVALUATION_UNAVAILABLE when the core is down, no limit row never reaches the core); Python src/ai/key_limits.py judgement deleted, adapter only over src/dual_engine/key_limit.py (limit store, spend ledger read, limit_exceeded status write + audit and detail wording stay Python; only status enum, allowed model ids, requested model id, cap/cost numbers and period days cross IPC, never a config id, never Key material, never user content). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (2000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/key-limit.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/key_limits.py"
+      ],
+      "wiring_status": "wired default on: key limit"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

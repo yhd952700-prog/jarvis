@@ -602,6 +602,29 @@
         "src/ai/planner_contract.py"
       ],
       "wiring_status": "wired default on: planner contract"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, a Key with a limit row is blocked KEY_LIMIT_EVALUATION_UNAVAILABLE, no allowed verdict fabricated)",
+      "jarvis_path": "src/dual_engine/key_limit.py",
+      "jarvis_paths": [
+        "src/dual_engine/key_limit.py",
+        "sidecar/src/key-limit.ts",
+        "src/ai/key_limits.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine thirty-eighth batch A (2026-12-20): key limit judgement (revoked / model scope / period spend cap, two-phase spend read preserving revoked-before-ledger order) true-ported to TypeScript sole authority sidecar/src/key-limit.ts (IPC key.limit, Space envelope guard with global_legacy bucket, fail-closed no fallback, a Key with a limit row blocked KEY_LIMIT_EVALUATION_UNAVAILABLE when the core is down, no limit row never reaches the core); Python src/ai/key_limits.py judgement deleted, adapter only over src/dual_engine/key_limit.py (limit store, spend ledger read, limit_exceeded status write + audit and detail wording stay Python; only status enum, allowed model ids, requested model id, cap/cost numbers and period days cross IPC, never a config id, never Key material, never user content). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (2000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/key-limit.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/key_limits.py"
+      ],
+      "wiring_status": "wired default on: key limit"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

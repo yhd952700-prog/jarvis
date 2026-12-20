@@ -567,15 +567,37 @@ end;
 { 新版安装器在卸载键里同时记录解析后的数据目录（REG_SZ，Unicode 原生，
   中文/空格/emoji 都能无损往返）。升级与卸载优先读它；旧版安装没有这个值，
   才回落到 ANSI marker。 }
-function RegisteredDataDir: String;
+function RegisteredDataDir(const ForDir: String): String;
+var
+  Dir: String;
+  Data: String;
 begin
+  { 只认 InstallLocation 指向本副本的登记（第三十八批 C，同 PS1
+    Get-RegisteredDataDir 29C 守卫）：此前 HKCU/HKLM DataDir 只要
+    存在就沿用，另一份副本的登记数据目录会被升级沿用、卸载误认。
+    逐 hive 核对，HKCU 登记指向别处时不挡 HKLM 本副本登记。 }
   Result := '';
-  if RegQueryStringValue(HKCU, UninstallKeyPath, 'DataDir', Result) and (Result <> '') then
+  if ForDir = '' then
     Exit;
-  Result := '';
-  if RegQueryStringValue(HKLM, UninstallKeyPath, 'DataDir', Result) then
-    Exit;
-  Result := '';
+  Dir := '';
+  Data := '';
+  if RegQueryStringValue(HKCU, UninstallKeyPath, 'InstallLocation', Dir) and
+     (CompareText(RemoveBackslashUnlessRoot(Dir),
+        RemoveBackslashUnlessRoot(ForDir)) = 0) and
+     RegQueryStringValue(HKCU, UninstallKeyPath, 'DataDir', Data) and
+     (Data <> '') then
+    Result := Data
+  else
+  begin
+    Dir := '';
+    Data := '';
+    if RegQueryStringValue(HKLM, UninstallKeyPath, 'InstallLocation', Dir) and
+       (CompareText(RemoveBackslashUnlessRoot(Dir),
+          RemoveBackslashUnlessRoot(ForDir)) = 0) and
+       RegQueryStringValue(HKLM, UninstallKeyPath, 'DataDir', Data) and
+       (Data <> '') then
+      Result := Data;
+  end;
 end;
 
 { 给定路径所在的盘当前是否可访问（老安装的数据目录可能在已被拔掉的 D 盘上）。 }
@@ -962,7 +984,7 @@ begin
   Marker := '';
   if HasPrevInstall then
   begin
-    RegData := RegisteredDataDir;
+    RegData := RegisteredDataDir(PrevInstallDir);
     if RegData = '' then
       RegData := CrossFaceDataDir(PrevInstallDir);
     { 旧版 marker 可能是 ANSI / UTF-8 无 BOM / 带 BOM / 带换行，ReadDataDirMarker 全兼容。 }
@@ -1403,7 +1425,7 @@ begin
     end;
   end;
   { 换目录的后果必须说清楚：旧目录**不会搬走也不会删除**，新目录是全新空环境。 }
-  Prev := RegisteredDataDir;
+  Prev := RegisteredDataDir(PrevInstallDir);
   if Prev = '' then
     Prev := CrossFaceDataDir(PrevInstallDir);
   if (Prev <> '') and (not SameDir(Prev, Dir)) and DataDirHasUserData(Prev) then
@@ -2085,7 +2107,7 @@ begin
     RegInstall := '';
     if not RegQueryStringValue(HKCU, UninstallKeyPath, 'InstallLocation', RegInstall) then
       RegQueryStringValue(HKLM, UninstallKeyPath, 'InstallLocation', RegInstall);
-    RegDir := RegisteredDataDir;
+    RegDir := RegisteredDataDir(ExpandConstant('{app}'));
     if (RegInstall <> '') and
        SameDir(RegInstall, ExpandConstant('{app}')) and
        (RegDir <> '') then
