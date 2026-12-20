@@ -1388,3 +1388,185 @@ def test_watchdog_kill_not_die_failed_no_respawn_beside_survivor():
     del sup._spawn_and_handshake
     assert sup.restart()["status"] == "ok"
     sup.stop()
+
+
+def _stub_child(pid):
+    import subprocess
+
+    from src.dual_engine.supervisor import _Child
+
+    class StubProc:
+        stdin = None
+        returncode = None
+
+        def __init__(self):
+            self.pid = pid
+            self.alive = True
+
+        def poll(self):
+            return None if self.alive else 0
+
+        def wait(self, timeout=None):
+            if self.alive:
+                raise subprocess.TimeoutExpired("node", timeout)
+            return 0
+
+        def terminate(self):
+            pass
+
+        def kill(self):
+            pass
+
+    stub = StubProc()
+    return stub, _Child(proc=stub, token="x")  # type: ignore[arg-type]
+
+
+def test_spawn_pump_or_monitor_thread_failure_no_invisible_orphan(
+        monkeypatch):
+    """Regression (14B): pump-thread setup sat outside the spawn
+    containment try, so a thread-start failure after Popen leaked
+    the live child invisible in status (pid=None, orphaned=[])
+    with _spawning_child stale; a monitor-thread start failure
+    left RUNNING with no monitor to ever recover a crash. Both
+    must kill the child, land honest FAILED, and manual restart
+    must recover for real."""
+    import subprocess
+    import threading
+
+    import src.dual_engine.supervisor as supervisor_mod
+
+    real_thread = threading.Thread
+    real_popen = subprocess.Popen
+    for boom_name in ("dual-engine-sidecar-stdout",
+                      "dual-engine-sidecar-monitor"):
+        spawned = []
+
+        def recording_popen(*args, _spawned=spawned, **kwargs):
+            proc = real_popen(*args, **kwargs)
+            _spawned.append(proc)
+            return proc
+
+        class BoomThread(real_thread):
+            _boom_name = boom_name
+
+            def start(self):
+                if self.name == self._boom_name:
+                    raise RuntimeError("thread boom")
+                return super().start()
+
+        sup = SidecarSupervisor(FAST)
+        monkeypatch.setattr(
+            supervisor_mod.subprocess, "Popen", recording_popen)
+        monkeypatch.setattr(threading, "Thread", BoomThread)
+        try:
+            with pytest.raises(SidecarError):
+                sup.start()
+        finally:
+            monkeypatch.setattr(threading, "Thread", real_thread)
+            monkeypatch.setattr(
+                supervisor_mod.subprocess, "Popen", real_popen)
+        try:
+            assert spawned, boom_name
+            assert spawned[-1].poll() is not None, (
+                f"{boom_name}: spawned child survived invisibly")
+            status = sup.status()
+            assert status["state"] == "failed", status
+            assert status["needs_manual_restart"] is True, status
+            assert status["pid"] is None, status
+            assert status["orphaned_pids"] == [], status
+            assert sup._spawning_child is None
+            assert sup.is_fully_stopped()
+            assert sup.restart()["status"] == "ok"
+            assert sup.pid
+            assert _pid_alive(sup.pid)
+        finally:
+            sup.stop()
+
+
+def test_reset_keeps_unkillable_survivor_visible_until_dead():
+    """Regression (14B): reset_default_client forgot the supervisor
+    before stopping it, so a kill survivor vanished behind a
+    not_started health report and the next ensure could spawn a
+    second child beside it. Reset must keep the survivor as the
+    default truth (FAILED + pid + manual-restart surface) and
+    forget it only once it is actually dead."""
+    import src.dual_engine.computer as computer_mod
+
+    stub, child = _stub_child(999991)
+    sup = SidecarSupervisor(SidecarConfig(shutdown_grace_s=0.01))
+    sup._child = child
+    sup._state = SupervisorState.FAILED
+    sup._ever_started = True
+    computer_mod._default_supervisor = sup
+    try:
+        reset_default_client()
+        status = default_sidecar_status()
+        assert status["state"] == "failed", status
+        assert status["pid"] == stub.pid, status
+        assert status["needs_manual_restart"] is True, status
+        assert computer_mod.peek_default_supervisor() is sup
+        with pytest.raises(SidecarUnavailableError):
+            ensure_default_supervisor()
+    finally:
+        stub.alive = False
+    reset_default_client()
+    assert default_sidecar_status()["state"] == "not_started"
+    assert computer_mod.peek_default_supervisor() is None
+
+
+def test_emergency_stop_latches_failed_first_start_survivor():
+    """Regression (14B): a failed first start whose child survived
+    the kill (FAILED, never_started, live pid) was not latched by
+    the global emergency stop, leaving a live process unlatched
+    under the stop. A live process must latch regardless of
+    ever_started; clear-then-manual-restart recovers."""
+    import src.dual_engine.computer as computer_mod
+
+    stub, child = _stub_child(999992)
+    sup = SidecarSupervisor(SidecarConfig(shutdown_grace_s=0.01))
+    sup._child = child
+    sup._state = SupervisorState.FAILED
+    sup._ever_started = False
+    computer_mod._default_supervisor = sup
+    try:
+        result = emergency_stop_default_sidecar()
+        assert result["latched"] is True, result
+        assert sup.emergency_stopped is True
+        status = sup.status()
+        assert status["state"] == "failed", status
+        assert status["pid"] == stub.pid, status
+        assert status["needs_manual_restart"] is True, status
+    finally:
+        stub.alive = False
+    assert restart_default_sidecar()["state"] == "running"
+    reset_default_client()
+
+
+def test_running_with_orphan_survivor_needs_manual_restart():
+    """Regression (14B): running beside a kill survivor reported
+    needs_manual_restart=False, so health said manual restart
+    while the settings restart button (gated on that flag) never
+    appeared. An orphaned survivor is a manual-restart surface
+    in every state."""
+    import src.dual_engine.computer as computer_mod
+
+    stub, child = _stub_child(999993)
+    ostub, ochild = _stub_child(999994)
+    sup = SidecarSupervisor(SidecarConfig(shutdown_grace_s=0.01))
+    sup._child = child
+    sup._survivors = [ochild]
+    sup._state = SupervisorState.RUNNING
+    sup._ever_started = True
+    computer_mod._default_supervisor = sup
+    try:
+        status = sup.status()
+        assert status["state"] == "running", status
+        assert status["orphaned_pids"] == [ostub.pid], status
+        assert status["needs_manual_restart"] is True, status
+        health = sidecar_health_check()
+        assert health["status"] == "degraded", health
+        assert health["needs_manual_restart"] is True, health
+    finally:
+        stub.alive = False
+        ostub.alive = False
+        computer_mod._default_supervisor = None
