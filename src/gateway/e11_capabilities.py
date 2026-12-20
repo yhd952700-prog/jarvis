@@ -21,7 +21,7 @@ from urllib.parse import urlparse
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
-from ..kernels.identity import _accounts, get_identity_manager
+from ..kernels.identity import get_identity_manager
 from .account_context import (
     AccountContext,
     deny,

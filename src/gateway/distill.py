@@ -25,8 +25,6 @@ from pydantic import BaseModel, Field
 from src.ai.distill import (
     ExampleStore,
     get_example_store,
-    harvest_conversation_turns,
-    seed_examples,
 )
 
 logger = logging.getLogger(__name__)

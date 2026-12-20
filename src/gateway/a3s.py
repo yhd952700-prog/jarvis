@@ -59,9 +59,7 @@ from pydantic import BaseModel, Field
 from ..common.input_guard import normalize_required_text
 from .account_context import (
     AccountContext,
-    deny,
     require_account_principal,
-    require_write_account_principal,
 )
 from src._time import utc_now_iso_aware as _now_iso
 

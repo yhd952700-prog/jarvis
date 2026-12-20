@@ -19,12 +19,11 @@
 from __future__ import annotations
 
 import io
-import json
 import logging
 import zipfile
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
 from ..kernels.identity import _accounts, get_identity_manager
