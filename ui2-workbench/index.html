@@ -4010,6 +4010,7 @@ Error generating stack: `+i.message+`
   function opsBackupStatus(){return request("/v1/a2a/backup/status")}
   function opsBackupList(){return request("/v1/a2a/backup/list")}
   function opsLearningStats(){return request("/v1/skills/learning-stats")}   function opsEvolution(){return request("/v1/evolution/experiments")}
+  function opsTwin(){return request("/v1/simulation/twin")}
   function opsBackupRun(){return request("/v1/a2a/backup/run-now",{method:"POST",body:{}})}
   function opsBackupDrill(){return request("/v1/a2a/backup/drill",{method:"POST",body:{}})}
   function opsBackupRestore(id){return request("/v1/a2a/backup/restore",{method:"POST",body:{backup_id:String(id),collection:"auto"}})}
@@ -5366,7 +5367,7 @@ Error generating stack: `+i.message+`
     opsLogsSave: opsLogsSave, opsLogsPrune: opsLogsPrune,
     opsAbout: opsAbout, opsUpgradeStatus: opsUpgradeStatus,
     opsUpgradeCheck: opsUpgradeCheck, opsBackupStatus: opsBackupStatus,
-    opsBackupList: opsBackupList, opsLearningStats: opsLearningStats, opsEvolution: opsEvolution, opsBackupRun: opsBackupRun,
+    opsBackupList: opsBackupList, opsLearningStats: opsLearningStats, opsEvolution: opsEvolution, opsTwin: opsTwin, opsBackupRun: opsBackupRun,
     opsBackupDrill: opsBackupDrill, opsBackupRestore: opsBackupRestore,
     opsAudit: opsAudit, opsDevices: opsDevices, opsPairCode: opsPairCode,
     opsDeviceRevoke: opsDeviceRevoke, opsDiagnostics: opsDiagnostics,
@@ -9618,7 +9619,20 @@ function opsEvolutionView(){
    text:opsSt.loaded?"后端未返回进化中心":"正在读取…"};
   return{state:"ok",tag:"分级审批",
    text:"自改代码提案 "+(d.total||0)+" 个 · 待处理 "+(d.pending||0)
-    +" · 已应用 "+(d.applied||0)+" · 核心/安全/动钱类须你批准"};
+    +" · 已应用 "+(d.applied||0)+" · 沙盒演练通过 "+(d.rehearsed||0)
+    +" · 决策回放验真 "+(d.replay_ok||0)+" · 核心/安全/动钱类须你批准"};
+}
+function opsTwinView(){
+  var d=opsSt.twin;
+  if(opsSt.twinErr)return{state:"error",tag:"读取失败",
+   text:"读不到推演与孪生："+opsSt.twinErr};
+  if(!d)return{state:"loading",tag:"读取中",
+   text:opsSt.loaded?"后端未返回推演与孪生":"正在读取…"};
+  var c=(d.summary&&d.summary.counts)||{};
+  return{state:"ok",tag:"同意才记",
+   text:"情景推演可比多方案成本/交期/风险 · 决策风格 "+(c.decision_style||0)
+    +" 条 · 关系 "+(c.relationship||0)+" 条 · 边界 "+(c.boundary||0)
+    +" 条 · 只记你允许记的，可查可删"};
 }
 function opsLearningView(){
  var d=opsSt.learning;
@@ -10166,7 +10180,7 @@ function opsSnapshot(){
  var rtr=opsRoutineRunView();
  var atr=opsAuditTrendView();
  var bsn=opsBackupSnapView();
- var lrn=opsLearningView();  var evo=opsEvolutionView();
+ var lrn=opsLearningView();  var evo=opsEvolutionView();  var twn=opsTwinView();
  var lst=(opsSt.list&&(opsSt.list.backups||opsSt.list.items))||[];
  var devs=(opsSt.devices&&opsSt.devices.devices)||[];
  var arc=opsAuditRecordView();
@@ -10195,6 +10209,7 @@ function opsSnapshot(){
   backupSnap:bsn.text,backupSnapState:bsn.state,backupSnapTag:bsn.tag,
   learning:lrn.text,learningState:lrn.state,learningTag:lrn.tag,
    evolution:evo.text,evolutionState:evo.state,evolutionTag:evo.tag,
+  twin:twn.text,twinState:twn.state,twinTag:twn.tag,
   about:a?("JARVIS "+(a.version||"2.0")+(a.commit?" · "+String(a.commit).slice(0,8):"")
    +(a.build_time?" · "+a.build_time:"")):"JARVIS 2.0",
   version:"JARVIS "+((a&&a.version)||"2.0"),
@@ -10264,6 +10279,8 @@ function opsLoad(){
    .catch(function(e){opsSt.learning=null;opsSt.learningErr=_zhErr(e)}),
    A.opsEvolution().then(function(d){opsSt.evolution=d;opsSt.evolutionErr=""})
     .catch(function(e){opsSt.evolution=null;opsSt.evolutionErr=_zhErr(e)}),
+  A.opsTwin().then(function(d){opsSt.twin=d;opsSt.twinErr=""})
+   .catch(function(e){opsSt.twin=null;opsSt.twinErr=_zhErr(e)}),
   A.opsAudit().then(function(d){opsSt.audit=d;opsSt.auditErr=""})
    .catch(function(e){opsSt.audit=null;opsSt.auditErr=_zhErr(e)}),
   keep(A.opsDevices(),"devices")])
