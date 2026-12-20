@@ -279,6 +279,9 @@ def test_explicit_variable_wins_and_skips_migration(queue_env, tmp_path):
 _CONCURRENT_CHILD = """
 import json, logging, os, sys, time
 from pathlib import Path
+from src.tasks import _queue_paths
+def default_queue_db():
+    return _queue_paths.resolve_queue_file("tasks.db", env_var="JARVIS_TASK_DB")
 go, out = Path(sys.argv[1]), Path(sys.argv[2])
 messages = []
 class _Handler(logging.Handler):
