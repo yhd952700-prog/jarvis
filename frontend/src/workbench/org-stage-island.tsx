@@ -13,6 +13,20 @@
 // opens no second event/transport channel (live-updates single layer).
 import React, { useEffect, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import {
+  DndContext,
+  DragOverlay,
+  useDraggable,
+  useDroppable,
+  type DragEndEvent,
+  type DragStartEvent,
+} from "@dnd-kit/core";
+import {
+  JARVIS_DND_INSTRUCTIONS,
+  jarvisCollisionDetection,
+  jarvisDndAnnouncements,
+  useJarvisDndSensors,
+} from "./dnd-shared";
 // Ownership/state badges + ownership picker: cards-island is the
 // single rendering authority (batch4 semantic merge).
 import { OwnBadge, OwnPick, StateBadge } from "./cards-island";
@@ -49,21 +63,103 @@ export function NavView({ snap, bridge }: { snap: NavSnapshot; bridge: NavBridge
 /* ---------- org chart ---------- */
 export interface OrgEmployee {
   id: string; name: string; role: string; dept: string; paused: boolean;
-  parentAgentId: string;
+  parentAgentId: string; companyId: string;
   avatarSrc: string; avatarAlt: string;
   status: string; statusLabel: string; statusColor: string; statusTitle: string;
 }
 export interface OrgSnapshot {
   employees: OrgEmployee[]; availWidth: number; jarvisId: string;
+  spaces: { id: string; name: string }[];
+  formationText?: string;
 }
-export interface OrgBridge { onPick(id: string): void; onCreate(): void }
+export interface OrgBridge {
+  onPick(id: string): void; onCreate(): void;
+  // Employee dragged onto a Space chip; the host saves through the
+  // same updateEmployee face as the right-click 移至 menu.
+  onMoveEmployee(id: string, companyId: string): void;
+}
+
+function SpaceDrop({ id, name }: { id: string; name: string }) {
+  const { isOver, setNodeRef } = useDroppable({
+    id: "space:" + id,
+    data: { kind: "space", companyId: id },
+  });
+  return (
+    <span
+      ref={setNodeRef}
+      className={"dnd-drop dnd-space" + (isOver ? " is-over" : "")}
+      data-dnd-space={id}
+    >
+      {name}
+    </span>
+  );
+}
+
+function OrgNode({
+  node,
+  snap,
+  bridge,
+}: {
+  node: LayoutNode<OrgEmployee>;
+  snap: OrgSnapshot;
+  bridge: OrgBridge;
+}) {
+  const e = node.emp;
+  const chain = chainOfCommand(snap.employees, e.id, snap.jarvisId);
+  const boss = chain.length
+    ? chain.map((c) => c.name).join(" ← ") : "JARVIS 总负责人";
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
+    id: "emp:" + e.id,
+    data: { kind: "employee", employeeId: e.id },
+    disabled: !snap.spaces.length,
+  });
+  return (
+    <div
+      ref={setNodeRef}
+      className={"org-node" + (isDragging ? " is-dragging" : "")}
+      style={{
+        left: node.x, top: node.y, width: node.width, height: node.height,
+      }}
+    >
+      <button type="button" className="node" onClick={() => bridge.onPick(e.id)}
+        aria-label={`${e.name}，${e.role}，上级：${boss}，点开独立聊天`}>
+        <span className="face">
+          <img loading="lazy" decoding="async" src={e.avatarSrc} alt={e.avatarAlt} />
+        </span>
+        <span>
+          <b>{e.name}{e.paused ? "（已暂停）" : ""}</b>
+          <span>{e.role} · {e.dept}</span>
+          <StateBadge snap={{ state: e.status, label: e.statusLabel,
+            color: e.statusColor, title: e.statusTitle }} />
+        </span>
+      </button>
+      {snap.spaces.length > 0 && (
+        <button
+          type="button"
+          className="dnd-handle org-drag-handle"
+          aria-label={"拖动" + e.name + "到空间改归属"}
+          title="拖到上方空间改归属（也可右键员工选「移至」）"
+          {...attributes}
+          {...listeners}
+        >
+          ⠿
+        </button>
+      )}
+    </div>
+  );
+}
 
 function OrgStaticView({ snap, bridge }: { snap: OrgSnapshot; bridge: OrgBridge }) {
+  const sensors = useJarvisDndSensors();
+  const [activeId, setActiveId] = useState("");
   const root = showJarvisRoot(snap.employees, snap.jarvisId) ? (
     <div className="org-root" style={{ textAlign: "center", margin: "var(--sp-2) 0 var(--sp-4)" }}>
       <b>JARVIS 总负责人</b>
       <div style={{ color: "var(--ink3)", fontSize: "var(--fs-13)" }}>管理所有空间与员工</div>
     </div>
+  ) : null;
+  const formation = snap.formationText ? (
+    <div className="next-steps" role="status">{snap.formationText}</div>
   ) : null;
   if (!snap.employees.length)
     return (<>{root}
@@ -81,42 +177,79 @@ function OrgStaticView({ snap, bridge }: { snap: OrgSnapshot; bridge: OrgBridge 
     for (const n of ns) { flat.push(n); walk(n.children); }
   })(layout.roots);
   const scale = Math.max(0.45, Math.min(1, snap.availWidth / layout.width));
-  return (<>{root}
-    <div className="org-scroll">
-      <div className="org-sizer" style={{
-        width: Math.round(layout.width * scale),
-        height: Math.round(layout.height * scale) }}>
-        <div className="org-canvas" style={{
-          width: layout.width, height: layout.height,
-          transform: `scale(${scale})` }}>
-          <svg className="org-edges" width={layout.width} height={layout.height} aria-hidden="true">
-            {routes.map((r, i) => <path key={i} d={r.path} />)}
-          </svg>
-          {flat.map((n) => {
-            const e = n.emp;
-            const chain = chainOfCommand(snap.employees, e.id, snap.jarvisId);
-            const boss = chain.length
-              ? chain.map((c) => c.name).join(" ← ") : "JARVIS 总负责人";
-            return (
-            <div className="org-node" key={n.id} style={{
-              left: n.x, top: n.y, width: n.width, height: n.height }}>
-              <button type="button" className="node" onClick={() => bridge.onPick(n.id)}
-                aria-label={`${e.name}，${e.role}，上级：${boss}，点开独立聊天`}>
-                <span className="face">
-                  <img loading="lazy" decoding="async" src={e.avatarSrc} alt={e.avatarAlt} />
-                </span>
-                <span>
-                  <b>{e.name}{e.paused ? "（已暂停）" : ""}</b>
-                  <span>{e.role} · {e.dept}</span>
-                  <StateBadge snap={{ state: e.status, label: e.statusLabel,
-                    color: e.statusColor, title: e.statusTitle }} />
-                </span>
-              </button>
-            </div>);
-          })}
+  const labelOf = (id: string) => {
+    if (id.startsWith("emp:"))
+      return "员工" + (snap.employees.find((e) => e.id === id.slice(4))?.name ?? "");
+    if (id.startsWith("space:")) {
+      const companyId = id.slice(6);
+      return companyId
+        ? "空间" + (snap.spaces.find((c) => c.id === companyId)?.name ?? "")
+        : "暂不归属空间";
+    }
+    return id;
+  };
+  function onDragStart(event: DragStartEvent) {
+    setActiveId(String(event.active.id));
+  }
+  function onDragEnd(event: DragEndEvent) {
+    setActiveId("");
+    const employeeId = String(event.active.data.current?.employeeId ?? "");
+    const over = event.over;
+    if (!employeeId || !over) return;
+    const data = over.data.current || {};
+    if (data.kind !== "space") return;
+    const employee = snap.employees.find((e) => e.id === employeeId);
+    const companyId = String(data.companyId ?? "");
+    if (employee && employee.companyId !== companyId)
+      bridge.onMoveEmployee(employeeId, companyId);
+  }
+  const activeEmployee = snap.employees.find(
+    (e) => "emp:" + e.id === activeId);
+  return (
+    <DndContext
+      sensors={sensors}
+      collisionDetection={jarvisCollisionDetection}
+      onDragStart={onDragStart}
+      onDragEnd={onDragEnd}
+      onDragCancel={() => setActiveId("")}
+      accessibility={{
+        announcements: jarvisDndAnnouncements(labelOf),
+        screenReaderInstructions: { draggable: JARVIS_DND_INSTRUCTIONS },
+      }}
+    >
+      {root}{formation}
+      {snap.spaces.length > 0 && (
+        <div className="dnd-emp-strip" aria-label="拖员工到空间改归属">
+          <span className="sub">拖员工到空间改归属：</span>
+          {snap.spaces.map((c) => (
+            <SpaceDrop key={c.id} id={c.id} name={c.name} />
+          ))}
+          <SpaceDrop id="" name="暂不归属空间" />
+        </div>
+      )}
+      <div className="org-scroll">
+        <div className="org-sizer" style={{
+          width: Math.round(layout.width * scale),
+          height: Math.round(layout.height * scale) }}>
+          <div className="org-canvas" style={{
+            width: layout.width, height: layout.height,
+            transform: `scale(${scale})` }}>
+            <svg className="org-edges" width={layout.width} height={layout.height} aria-hidden="true">
+              {routes.map((r, i) => <path key={i} d={r.path} />)}
+            </svg>
+            {flat.map((n) => (
+              <OrgNode key={n.id} node={n} snap={snap} bridge={bridge} />
+            ))}
+          </div>
         </div>
       </div>
-    </div></>);
+      <DragOverlay>
+        {activeEmployee ? (
+          <div className="dnd-card dnd-overlay"><b>{activeEmployee.name}</b></div>
+        ) : null}
+      </DragOverlay>
+    </DndContext>
+  );
 }
 
 /* ---------- org chart lazy React Flow shell ---------- */

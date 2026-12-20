@@ -1807,6 +1807,44 @@ class WorkflowRuntime:
                             "skill draft decision error stamp failed: %s",
                             approval_id,
                         )
+            # V3-V10 收口分片 B：review escalate 裁决回落任务账本
+            # （批准=完成/拒绝=打回 running，清 human_hold）；进化
+            # 高风险 deploy 发布门裁决回落 EvolutionEngine（批准才
+            # 真应用，拒绝不应用）。决定与审计已提交，应用失败只
+            # 留痕不回滚审批（同 skill_draft 先例），任务/实验保持
+            # 原态可重试，绝不假装已推进。
+            _kind = str(current.get("kind") or "")
+            _ref = str(current.get("ref_id") or "")
+            if _kind in ("review_escalation", "task_review") and _ref:
+                try:
+                    from src.gateway.review_orchestration import (
+                        apply_escalation_decision,
+                    )
+
+                    result["review_escalation"] = apply_escalation_decision(
+                        _ref, decision=decision, decided_by=decided_by,
+                        approval_id=approval_id, comment=comment,
+                        space_id=str(current.get("space_id") or ""))
+                except Exception as exc:  # noqa: BLE001 - 留痕不回滚决定
+                    logger.exception(
+                        "review escalation apply failed: %s", approval_id)
+                    result["review_escalation_error"] = (
+                        f"{type(exc).__name__}: {exc}")
+            if _kind == "evolution_deploy" and _ref:
+                try:
+                    from src.gateway.evolution_api import (
+                        apply_deploy_gate_decision,
+                    )
+
+                    result["evolution_deploy"] = apply_deploy_gate_decision(
+                        _ref, decision=decision, decided_by=decided_by,
+                        approval_id=approval_id, comment=comment)
+                except Exception as exc:  # noqa: BLE001 - 留痕不回滚决定
+                    logger.exception(
+                        "evolution deploy gate apply failed: %s",
+                        approval_id)
+                    result["evolution_deploy_error"] = (
+                        f"{type(exc).__name__}: {exc}")
             return result
         run = self.store.get_run(run_id)
         if run is None:

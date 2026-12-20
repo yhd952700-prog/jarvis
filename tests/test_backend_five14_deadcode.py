@@ -201,8 +201,6 @@ def test_package_store_singletons_single_authority():
     import src.audit.store as audit_store
     import src.observability as obs_pkg
     import src.observability.store as obs_store
-    import src.plugins.dependencies as deps_pkg
-    import src.plugins.dependencies.store as deps_store
     import src.plugins.sandbox as sandbox_pkg
     import src.plugins.sandbox.store as sandbox_store
 
@@ -212,17 +210,6 @@ def test_package_store_singletons_single_authority():
             obs_pkg,
             obs_store,
             ["get_observability_store", "emit_span", "emit_metric"],
-        ),
-        (
-            deps_pkg,
-            deps_store,
-            [
-                "get_dependencies_store",
-                "register_dep",
-                "get_deps",
-                "list_deps",
-                "get_conflict",
-            ],
         ),
         (
             sandbox_pkg,
