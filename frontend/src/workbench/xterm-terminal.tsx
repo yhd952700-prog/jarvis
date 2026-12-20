@@ -21,9 +21,7 @@
 import React, { useEffect, useRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { Terminal } from "@xterm/xterm";
-// @ts-expect-error -- addon-fit typings use ambient module decl.; runtime ESM exports FitAddon (verified lib/addon-fit.mjs)
 import { FitAddon } from "@xterm/addon-fit";
-// @ts-expect-error -- vite ?inline asset, no ambient type in this repo
 import xtermCss from "@xterm/xterm/css/xterm.css?inline";
 import type {
   TerminalBridge,
