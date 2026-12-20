@@ -38,14 +38,19 @@ if TYPE_CHECKING:  # pragma: no cover - 类型标注专用，避免运行时耦�
 
 RECOVERY_SCAN_JOB = "jarvis.system.recovery_scan"
 AUDIT_RECONCILIATION_JOB = "jarvis.system.audit_reconciliation"
+REDTEAM_SELFCHECK_JOB = "jarvis.system.redteam_selfcheck"
 RECOVERY_SCAN_KEY_PREFIX = RECOVERY_SCAN_JOB
 AUDIT_RECONCILIATION_KEY_PREFIX = AUDIT_RECONCILIATION_JOB
+REDTEAM_SELFCHECK_KEY_PREFIX = REDTEAM_SELFCHECK_JOB
 
 DEFAULT_RECOVERY_INTERVAL_SECONDS = 300
 MIN_RECOVERY_INTERVAL_SECONDS = 5
 
 AUDIT_RECONCILIATION_HOUR_UTC = 3
 AUDIT_RECONCILIATION_MINUTE_UTC = 30
+
+REDTEAM_SELFCHECK_HOUR_UTC = 4
+REDTEAM_SELFCHECK_MINUTE_UTC = 10
 
 _PRINCIPAL = "jarvis-worker"
 
@@ -234,6 +239,24 @@ def audit_reconciliation_job_key(run_at: datetime) -> str:
     return f"{AUDIT_RECONCILIATION_KEY_PREFIX}:{_as_utc(run_at).date().isoformat()}"
 
 
+def next_redteam_selfcheck_run(now: Optional[datetime] = None) -> datetime:
+    """下一个 04:10 **UTC**（aware）；恰在 04:10 时取次日。"""
+    current = _as_utc(now) if now is not None else datetime.now(timezone.utc)
+    target = current.replace(
+        hour=REDTEAM_SELFCHECK_HOUR_UTC,
+        minute=REDTEAM_SELFCHECK_MINUTE_UTC,
+        second=0,
+        microsecond=0,
+    )
+    if target <= current:
+        target += timedelta(days=1)
+    return target
+
+
+def redteam_selfcheck_job_key(run_at: datetime) -> str:
+    return f"{REDTEAM_SELFCHECK_KEY_PREFIX}:{_as_utc(run_at).date().isoformat()}"
+
+
 async def _enqueue_recovery_slot(
     scheduler: "LocalScheduler", slot: int, interval: int, run_at: datetime
 ) -> int:
@@ -318,8 +341,48 @@ async def audit_reconciliation_local(
     return {**result, "next_run_at": next_run_at.isoformat()}
 
 
+async def redteam_selfcheck_local(
+    scheduler: "LocalScheduler",
+    target_date: Optional[str] = None,
+    **_: Any,
+) -> Dict[str, Any]:
+    """跑一次自我红队安检；先排下一天 04:10 UTC 再干活，失败不断链。
+
+    只进程内打自有权威（security.redteam_selfcheck），发现自动建
+    修复任务进单一账本。安检自身 error 如实抛给排程器重试/死信，
+    不冒充通过。
+    """
+    next_run_at = next_redteam_selfcheck_run(scheduler.now())
+    if target_date:
+        try:
+            own = datetime.fromisoformat(str(target_date)).date()
+        except ValueError:
+            own = None
+        if own is not None:
+            own_next = datetime(
+                own.year, own.month, own.day,
+                REDTEAM_SELFCHECK_HOUR_UTC, REDTEAM_SELFCHECK_MINUTE_UTC,
+                tzinfo=timezone.utc,
+            ) + timedelta(days=1)
+            next_run_at = max(next_run_at, own_next)
+    await scheduler.enqueue_async(
+        REDTEAM_SELFCHECK_JOB,
+        run_at=next_run_at,
+        job_key=redteam_selfcheck_job_key(next_run_at),
+        payload={"target_date": next_run_at.date().isoformat()},
+        reentrant=True,
+        space_id=None,
+    )
+    from src.security.redteam_selfcheck import run_selfcheck
+
+    result = await asyncio.to_thread(run_selfcheck)
+    if result["state"] == "error":
+        raise RuntimeError(f"redteam selfcheck error: {result['errors']}")
+    return {**result, "next_run_at": next_run_at.isoformat()}
+
+
 def register_system_jobs(scheduler: "LocalScheduler") -> List[str]:
-    """注册两系统作业（幂等）。两作业只读/写报告文件，可重入。"""
+    """注册系统作业（幂等）。作业只读/写报告文件，可重入。"""
     async def _recovery(interval_seconds: Optional[float] = None,
                         slot: Optional[int] = None, **payload: Any) -> Dict[str, Any]:
         return await recovery_scan_local(
@@ -332,10 +395,18 @@ def register_system_jobs(scheduler: "LocalScheduler") -> List[str]:
             scheduler, target_date=target_date, **payload
         )
 
+    async def _redteam(target_date: Optional[str] = None,
+                       **payload: Any) -> Dict[str, Any]:
+        return await redteam_selfcheck_local(
+            scheduler, target_date=target_date, **payload
+        )
+
     # 同名作业默认串行（concurrency_key=job_name），不会自己跟自己重叠。
     scheduler.register(RECOVERY_SCAN_JOB, _recovery, reentrant=True)
     scheduler.register(AUDIT_RECONCILIATION_JOB, _audit, reentrant=True)
-    return [RECOVERY_SCAN_JOB, AUDIT_RECONCILIATION_JOB]
+    scheduler.register(REDTEAM_SELFCHECK_JOB, _redteam, reentrant=True)
+    return [RECOVERY_SCAN_JOB, AUDIT_RECONCILIATION_JOB,
+            REDTEAM_SELFCHECK_JOB]
 
 
 def seed_system_jobs(scheduler: "LocalScheduler") -> List[int]:
@@ -364,4 +435,13 @@ def seed_system_jobs(scheduler: "LocalScheduler") -> List[int]:
         reentrant=True,
         space_id=None,
     )
-    return [recovery_id, audit_id]
+    redteam_run_at = next_redteam_selfcheck_run(now)
+    redteam_id = scheduler.enqueue(
+        REDTEAM_SELFCHECK_JOB,
+        run_at=redteam_run_at,
+        job_key=redteam_selfcheck_job_key(redteam_run_at),
+        payload={"target_date": redteam_run_at.date().isoformat()},
+        reentrant=True,
+        space_id=None,
+    )
+    return [recovery_id, audit_id, redteam_id]
