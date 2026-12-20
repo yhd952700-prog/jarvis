@@ -37,7 +37,11 @@ def _image_bytes(fmt: str, size=(37, 23), **kwargs) -> bytes:
 
 def test_pillow_is_sole_image_size_authority() -> None:
     source = (REPO_ROOT / "src/ai/knowledge/text.py").read_text(encoding="utf-8")
-    assert "from PIL import Image" in source
+    # 第二十四批 B：Pillow 打开逻辑收进 common/image_format 单出口，
+    # knowledge 只委托 probe_image，不再自开 Pillow。
+    assert "probe_image" in source
+    common = (REPO_ROOT / "src/common/image_format.py").read_text(encoding="utf-8")
+    assert "from PIL import Image" in common
     # 手写文件头解析的签名/偏移标记必须删净，不留第二实现。
     for marker in ("GIF87a", "VP8X", "VP8 ", "int.from_bytes"):
         assert marker not in source, marker

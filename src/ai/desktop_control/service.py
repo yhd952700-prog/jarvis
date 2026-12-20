@@ -431,18 +431,16 @@ class DesktopSessionService:
 
 
 def _image_media_type(data: bytes) -> Optional[str]:
-    """Sniff real image bytes (PNG/JPEG/BMP/GIF/WebP); else None."""
-    if data.startswith(b"\x89PNG\r\n\x1a\n"):
-        return "image/png"
-    if data.startswith(b"\xff\xd8\xff"):
-        return "image/jpeg"
-    if data.startswith(b"BM"):
-        return "image/bmp"
-    if data.startswith((b"GIF87a", b"GIF89a")):
-        return "image/gif"
-    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
-        return "image/webp"
-    return None
+    """Real image bytes (PNG/JPEG/BMP/GIF/WebP) media type; else None.
+
+    Format identification is the Pillow sole authority
+    (src/common/image_format.py probe_image); forged/truncated
+    headers are rejected, never rendered as a fake frame.
+    """
+    from src.common.image_format import probe_image
+
+    probe = probe_image(data, allowed_formats={"PNG", "JPEG", "BMP", "GIF", "WEBP"})
+    return probe.media_type if probe is not None else None
 
 
 def _browser_state_result(controller: DesktopController) -> Any:

@@ -410,24 +410,17 @@ def _extract_csv(path: Path) -> str:
 
 
 def _image_size(data: bytes) -> Tuple[Optional[int], Optional[int]]:
-    """图片尺寸唯一出口：Pillow（MIT-CMU，锁 13.0.0）真解析。
+    """图片尺寸：Pillow 唯一权威单出口 probe_image（common/image_format）。
 
     此前手写 PNG/GIF/BMP/WebP/JPEG 文件头偏移解析：VP8L 无损 WebP
     漏检、截断/伪造头编造尺寸（全零 IHDR 报 0x0）、超大尺寸头不设防。
-    现在只读 Pillow 惰性打开的 ``size``（不解码像素）；截断、伪造、
-    解压炸弹尺寸（DecompressionBombError）与不可识别内容一律
-    (None, None) fail-closed，调用方省略尺寸行、元数据记 None，
-    绝不编造。Pillow 缺失同样 fail-closed，不拖垮知识库导入链。
+    现在经单出口真解析（不解码像素）；截断、伪造、解压炸弹尺寸与
+    不可识别内容一律 (None, None) fail-closed，调用方省略尺寸行、
+    元数据记 None，绝不编造。Pillow 缺失同样 fail-closed。
     """
-    try:
-        import io
+    from src.common.image_format import probe_image
 
-        from PIL import Image
-
-        with Image.open(io.BytesIO(data)) as image:
-            width, height = image.size
-    except Exception:  # noqa: BLE001 - 坏图/缺依赖都不报尺寸（见 docstring）
+    probe = probe_image(data)
+    if probe is None:
         return None, None
-    if width <= 0 or height <= 0:
-        return None, None
-    return int(width), int(height)
+    return probe.width, probe.height

@@ -6,7 +6,7 @@ CRUD / 排序 / 账号隔离 / 迁移幂等，本文件只补它没覆盖的存�
 
 * Bot CRUD 边角：jarvis 固定 id 改名、置顶排序、routines JSON 往返、
   PATCH 的 None/未知字段语义、跨账号隔离、重复 id 的现状；
-* 头像：魔数校验四格式与大小上限、set/clear 的先验权后删文件；
+* 头像：Pillow 真解析校验四格式与大小上限、set/clear 的先验权后删文件；
 * 群聊：成员去重与 jarvis 隐式成员、增删成员、archived/left 映射、
   删 Bot/删群聊的级联；
 * 贾维斯本人例程：按账号隔离、去空白、上限 100；
@@ -137,17 +137,19 @@ def test_delete_bot_removes_chat_membership(store):
 
 
 @pytest.mark.parametrize(
-    "data,ext",
-    [
-        (b"\x89PNG\r\n\x1a\n" + b"0" * 8, "png"),
-        (b"\xff\xd8\xff\xe0" + b"0" * 8, "jpg"),
-        (b"GIF87a" + b"0" * 8, "gif"),
-        (b"GIF89a" + b"0" * 8, "gif"),
-        (b"RIFF\x04\x00\x00\x00WEBP" + b"0" * 4, "webp"),
-    ],
+    "fmt,ext",
+    [("PNG", "png"), ("JPEG", "jpg"), ("GIF", "gif"), ("WEBP", "webp")],
 )
-def test_validate_avatar_bytes_accepts_real_formats(data, ext):
-    assert validate_avatar_bytes(data) == ext
+def test_validate_avatar_bytes_accepts_real_formats(fmt, ext):
+    # 真图片字节（Pillow 生成）；伪造魔数头拒绝见
+    # test_pillow_image_format_authority_equivalence。
+    import io
+
+    from PIL import Image
+
+    buffer = io.BytesIO()
+    Image.new("RGB", (1, 1), (0, 0, 0)).save(buffer, fmt)
+    assert validate_avatar_bytes(buffer.getvalue()) == ext
     assert avatar_media_type(ext).startswith("image/")
 
 
