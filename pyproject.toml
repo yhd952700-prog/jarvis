@@ -308,6 +308,13 @@ dependencies = [
     # 权威（src/gateway/skill_share.py，V3 提前线 D 分片 C 删手写市场
     # md5/哈希链面）；声明已在位、锁 50.0.2，无需锁再生。
     "cryptography>=42.0.0",
+    # Playwright（Apache-2.0）：唯一浏览器自动化引擎（browser_tools /
+    # desktop 面共用），此前只在 deploy-closure extra，产品运行时
+    # 浏览器工具会因缺包不可用，现升运行期依赖。驱动包本身不带
+    # 浏览器二进制：启动依次试自带 chromium → 系统 Edge → Chrome
+    # channel（见 browser_tools._launch），Windows 无自带 chromium
+    # 时走系统 Edge。oss-registry 已登记。
+    "playwright>=1.44",
     # Web Push 加密/VAPID（2026-12-17 替换审计 16 类，2026-12-19
     # 全球扩展第十一批分片 A 删旧）：手写 RFC 8291/8292 协议换成熟
     # 实现 pywebpush（MPL-2.0，文件级 copyleft，未修改其源码）为
@@ -546,7 +553,7 @@ tests = [
 # Playwright 是唯一浏览器栈（替换审计 B 第 11 类）：原第二套浏览器驱动
 # 依赖已删除，desktop_control 与本门禁都只走 Playwright。
 deploy-closure = [
-    "playwright>=1.44",
+    # playwright 已升运行期依赖（唯一浏览器引擎），此处不再重复声明。
 ]
 # scripts/ops/audit_console_readability.py 的 WebSocket 客户端（读审计控制台
 # 实时事件流）。**可选**：这条运维脚本把 websockets 当可选导入（缺了就打印

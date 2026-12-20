@@ -9685,6 +9685,31 @@ function opsAuditRecordView(){
  return{state:"ok",
   tag:total>0?"审计正常":"暂无审计记录",text:text};
 }
+function opsBrowserSyncView(){
+ var b=opsSt.backup;
+ if(!b||!b.protection)return{state:"loading",tag:"读取中",
+  text:opsSt.loaded?"后端未返回加密状态":"正在读取…"};
+ var pr=b.protection,br=pr.browser||{};
+ function n(v){return v==null?"测不到":Number(v)}
+ var text="备份已加密 "+n(pr.backup_encrypted)+" 份 · 未加密 "
+  +n(pr.backup_plain)+" 份 · 同步"
+  +(pr.sync_enabled==null?"状态测不到":pr.sync_enabled?"已开启":"未开启")
+  +"（对端 "+n(pr.sync_peers)+" 台 · 令牌机器绑定 "
+  +n(pr.sync_token_wrapped)+" 台 · 明文旧令牌 "
+  +n(pr.sync_token_plaintext)+" 台 · 传输 X25519+AES-GCM 信封）"
+  +" · 浏览器引擎 Playwright "
+  +(br.engine_available==null?"测不到":br.engine_available?"可用":"未安装")
+  +"（会话 "+n(br.sessions_started)+" 个在跑 · 标签 "+n(br.tabs)
+  +" 个 · 下载 "+n(br.downloads)+" 份）"
+  +" · 只读计数不摊名单";
+ if(Number(pr.backup_plain||0)>0||Number(pr.sync_token_plaintext||0)>0)
+  return{state:"warning",tag:"有明文风险",text:text};
+ if(br.engine_available===false)
+  return{state:"warning",tag:"浏览器引擎未安装",text:text};
+ if(pr.sync_enabled===false)
+  return{state:"ok",tag:"同步未开启",text:text};
+ return{state:"ok",tag:"加密正常",text:text};
+}
 function opsBackupSnapView(){
  var d=opsSt.list;
  if(opsSt.listErr)return{state:"error",tag:"读取失败",
@@ -10182,6 +10207,7 @@ function opsSnapshot(){
  var rtr=opsRoutineRunView();
  var atr=opsAuditTrendView();
  var bsn=opsBackupSnapView();
+ var bsv=opsBrowserSyncView();
  var lrn=opsLearningView();  var evo=opsEvolutionView();  var twn=opsTwinView();
  var lst=(opsSt.list&&(opsSt.list.backups||opsSt.list.items))||[];
  var devs=(opsSt.devices&&opsSt.devices.devices)||[];
@@ -10209,6 +10235,7 @@ function opsSnapshot(){
   skillRun:skr.text,skillRunState:skr.state,skillRunTag:skr.tag,
    routineRun:rtr.text,routineRunState:rtr.state,routineRunTag:rtr.tag,auditTrend:atr.text,auditTrendState:atr.state,auditTrendTag:atr.tag,
   backupSnap:bsn.text,backupSnapState:bsn.state,backupSnapTag:bsn.tag,
+  browserSync:bsv.text,browserSyncState:bsv.state,browserSyncTag:bsv.tag,
   learning:lrn.text,learningState:lrn.state,learningTag:lrn.tag,
    evolution:evo.text,evolutionState:evo.state,evolutionTag:evo.tag,
   twin:twn.text,twinState:twn.state,twinTag:twn.tag,

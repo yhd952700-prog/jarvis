@@ -388,6 +388,13 @@ components:
     used: "yes"
     risk: low
     action: 保持，并纳入定期 CVE 扫描
+  - name: playwright
+    import_name: playwright
+    license: Apache-2.0
+    category: browser-automation
+    used: "yes"
+    risk: low
+    action: 唯一浏览器引擎（browser_tools），升运行期依赖；浏览器二进制走自带 chromium/系统 Edge/Chrome channel
   - name: pywebpush
     import_name: pywebpush
     license: MPL-2.0
