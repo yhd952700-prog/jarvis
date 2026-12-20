@@ -3655,6 +3655,11 @@ def get_app() -> FastAPI:
     # 写恒审批，令牌只用于本次连接不存储，未连诚实标注。
     from .enterprise_apps_api import router as enterprise_apps_router
     app.include_router(enterprise_apps_router)
+    # 通用外部请求处理（能力扩展第二轮分片C）：登记/目录匹配/草稿/
+    # 跟进/发送审批门，Space 成员门，唯一权威
+    # src.ai.external_requests；发送只建审批、批准只标待发送，不外发。
+    from .external_requests_api import router as external_requests_router
+    app.include_router(external_requests_router)
     # 情景推演+决策孪生（V3-V10下一档D）：蒙特卡洛多方案对比 +
     # 决策风格/关系图（同意门、可查可删），管理员面，唯一权威
     # src.common.scenario_sim / src.ai.decision_twin。

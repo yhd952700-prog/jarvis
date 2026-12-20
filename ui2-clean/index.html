@@ -3964,6 +3964,14 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
     {method:"POST",body:{task_id:taskId,bot_id:agentId}})}
   function autoAssignMarketTask(taskId){return request("/v1/team/market/auto-assign",
     {method:"POST",body:{task_id:taskId}})}
+  /* 通用外部请求:登记/目录匹配/草稿/跟进/发送审批门,贸易只是
+     配置 profile;发送只建审批,批准只标待发送,绝不真发。 */
+  function externalRequestStatus(spaceId){return request("/v1/external-requests/status"+qsOf([["space_id",spaceId]]))}
+  function createExternalRequest(spaceId,text){return request("/v1/external-requests",
+    {method:"POST",body:{space_id:spaceId,raw_text:text,source:"paste"}})}
+  function requestExternalSendApproval(spaceId,id){return request(
+    "/v1/external-requests/"+encodeURIComponent(id)+"/request-send-approval",
+    {method:"POST",body:{space_id:spaceId}})}
   /* 流程运行恢复:/v1/workflow/runs + recovery-status(durable
      契约只读,Space 身份服务端定,本层不传 space 声明)。 */
   function workflowRuns(){return request("/v1/workflow/runs?limit=5")}
@@ -4136,7 +4144,37 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
   function opsUpgradeCheck(){return request("/v1/upgrade/check",{method:"POST",body:{}})}
   function opsBackupList(){return request("/v1/a2a/backup/list")}
   function opsLearningStats(){return request("/v1/skills/learning-stats")}   function opsMemorySleep(spaceId){return request("/v1/memory/sleep-status"+(spaceId?"?space_id="+encodeURIComponent(spaceId):""))}   function opsEvolution(){return request("/v1/evolution/experiments")}   function opsGoldenStatus(){return request("/v1/golden/status")}
-  function opsFederation(){return request("/v1/federation/status")}   function opsRadar(){return request("/v1/radar/status")}   function opsRss(spaceId){return request("/v1/rss/status"+(spaceId?"?space_id="+encodeURIComponent(spaceId):""))}   function opsEnterpriseMail(spaceId){return request("/v1/enterprise/mail/status"+(spaceId?"?space_id="+encodeURIComponent(spaceId):""))}   function opsSelfHeal(){return request("/v1/system/self-heal")}   function opsRedteamStatus(){return request("/v1/system/redteam-status")}
+  function opsFederation(){return request("/v1/federation/status")}   function opsRadar(){return request("/v1/radar/status")}   function opsRss(spaceId, act, payload) {
+    var q = "?space_id=" + encodeURIComponent(spaceId || "");
+    var statusPath = "/v1/rss/status" + q;
+    var subsPath = "/v1/rss/subscriptions";
+    payload = payload || {};
+    if (act === "manage") return Promise.all([
+      request(statusPath),
+      request(subsPath + q),
+      request("/v1/rss/entries" + q + "&limit=20")
+    ]).then(function (r) { return { status: r[0],
+      subscriptions: (r[1] && r[1].subscriptions) || [],
+      entries: (r[2] && r[2].entries) || [] }; });
+    if (act === "add") return request(subsPath,
+      { method: "POST", body: { space_id: spaceId, name: payload.name,
+        url: payload.url, interval_seconds: payload.interval_seconds,
+        enabled: payload.enabled } });
+    if (act === "update" || act === "toggle")
+      return request(subsPath + "/" +
+        encodeURIComponent(payload.id),
+        { method: "PATCH", body: act === "toggle"
+          ? { space_id: spaceId, enabled: payload.enabled }
+          : { space_id: spaceId, name: payload.name, url: payload.url,
+              interval_seconds: payload.interval_seconds,
+              enabled: payload.enabled } });
+    if (act === "delete") return request(subsPath + "/" +
+      encodeURIComponent(payload.id) + q, { method: "DELETE" });
+    if (act === "fetch") return request(subsPath + "/" +
+      encodeURIComponent(payload.id) + "/fetch",
+      { method: "POST", body: { space_id: spaceId } });
+    return request(statusPath);
+  }   function opsEnterpriseMail(spaceId){return request("/v1/enterprise/mail/status"+(spaceId?"?space_id="+encodeURIComponent(spaceId):""))}   function opsSelfHeal(){return request("/v1/system/self-heal")}   function opsRedteamStatus(){return request("/v1/system/redteam-status")}
   function opsTwin(){return request("/v1/simulation/twin")}
   function opsBackupDrill(){return request("/v1/a2a/backup/drill",{method:"POST",body:{}})}
   function opsBackupRestore(id){return request("/v1/a2a/backup/restore",{method:"POST",body:{backup_id:String(id),collection:"auto"}})}
@@ -5449,6 +5487,9 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
     reassignTask: reassignTask, setTaskStatus: setTaskStatus,
     teamMarket: teamMarket, claimMarketTask: claimMarketTask,
     autoAssignMarketTask: autoAssignMarketTask,
+    externalRequestStatus: externalRequestStatus,
+    createExternalRequest: createExternalRequest,
+    requestExternalSendApproval: requestExternalSendApproval,
     workflowRuns: workflowRuns,
     workflowRecoveryStatus: workflowRecoveryStatus,
     workflowGraphDefinitions: workflowGraphDefinitions,
@@ -9250,7 +9291,7 @@ var _phShow=window.phShow;
 var st={tab:"tasks",err:"",loading:false,tasks:[],taskStatus:"",taskSort:"newest",mem:[],files:[],path:"",
  curEmp:"",curEntries:[],curErr:"",
  demoTasks:[],demoMem:[],demoFiles:[],detail:null,confirm:"",q:"",
- recoveryRuns:[],recoveryErr:"",market:null,marketErr:"",
+ recoveryRuns:[],recoveryErr:"",market:null,marketErr:"",inquiry:null,inquiryErr:"",
  routines:[],demoRoutines:[],pausedAll:false,rtEdit:"",rtRuns:null,rtRunsFor:""};
 var TST={pending_assignment:"待指派",pending:"待执行",running:"执行中",
  reviewing:"复核中",completed:"已完成",failed:"失败",cancelled:"已取消",
@@ -9317,6 +9358,25 @@ function tabs(){
    标签;缺失值明示 —/未返回,绝不补 0 冒充真实信誉或独立审查。 */
 function marketNum(v){return v==null||v===""||isNaN(Number(v))?"—":
  String(Math.round(Number(v)*100)/100)}
+/* 外部请求快照归一(单处):状态如实中文标,破底线/未匹配/待审批/
+   待发送/跟进到期不粉饰;未配置目录明示,不冒充已就绪。 */
+function inquirySnapshot(){
+ if(!live())return null;
+ if(st.inquiryErr)return{err:st.inquiryErr,configured:false,
+  summaryLabel:"",items:[]};
+ var d=st.inquiry;if(!d)return null;
+ var ST={drafted:"已出草稿",unmatched:"未匹配",pending_approval:"待审批",
+  ready_to_send:"待发送"};
+ return{err:"",configured:!!d.configured,
+  summaryLabel:"共 "+(d.total||0)+" 条 · 待审批 "+(d.pending_approval||0)
+   +" · 待发送 "+(d.ready_to_send||0)+" · 破底线 "+(d.below_floor||0)
+   +" · 未匹配 "+(d.unmatched||0)+" · 跟进到期 "+(d.due_followups||0),
+  items:(d.latest||[]).map(function(r){return{id:String(r.id||""),
+   statusLabel:ST[r.status]||r.status||"",contact:r.contact||"",
+   belowFloor:!!r.below_floor,
+   lineLabel:(r.lines||[]).map(function(ln){return ln.name+" ×"+ln.qty
+    +(ln.unit_price?" · USD "+ln.unit_price:" · 未报价")}).join("；")}})
+   .filter(function(r){return r.id})}}
 function marketSnapshot(){
  if(!live())return null;
  if(st.marketErr)return{err:st.marketErr,candidates:[],openTasks:[],
@@ -9393,7 +9453,7 @@ function taskSnapshot(){
   confirmCancelId:st.confirm.indexOf("cancel:")===0?st.confirm.slice(7):"",
   recoveryErr:live()?st.recoveryErr:"",
   recoveryRuns:live()?st.recoveryRuns:[],
-  market:marketSnapshot()}}
+  market:marketSnapshot(),inquiry:inquirySnapshot()}}
 var taskBridge={
  onFilter:function(status,sort){st.taskStatus=status||"";st.taskSort=sort||"newest";
   st.detail=null;if(live())load();else render()},
@@ -9416,6 +9476,14 @@ var taskBridge={
   JarvisAdapter.setTaskStatus(id,"cancelled",spaceId()).then(function(){note("任务已取消");load()}).catch(fail)},
  onDemoDone:function(id){
   st.demoTasks.forEach(function(x){if(x.id===id)x.status="completed"});render()},
+ onInquiryCreate:function(text){
+  if(!text){st.err="先粘贴外部请求文本";render();return Promise.resolve(false)}
+  return JarvisAdapter.createExternalRequest(spaceId(),text)
+   .then(function(){note("外部请求已登记，草稿已生成");load();return true})
+   .catch(function(e){fail(e);return false})},
+ onInquiryRequestSend:function(id){
+  JarvisAdapter.requestExternalSendApproval(spaceId(),id)
+   .then(function(){note("已建发送审批，批准后只标待发送");load()}).catch(fail)},
  onMarketClaim:function(taskId,empId){
   JarvisAdapter.claimMarketTask(taskId,empId)
    .then(function(){note("任务已认领");load()}).catch(fail)},
@@ -9679,6 +9747,11 @@ function loadRecovery(){
   }));
  }).then(function(list){st.recoveryRuns=list;st.recoveryErr=""},
   function(e){st.recoveryRuns=[];st.recoveryErr=JarvisAdapter.errorText(e)})}
+function loadInquiry(){
+ var A=JarvisAdapter;
+ return A.externalRequestStatus(spaceId()).then(
+  function(d){st.inquiry=d||{};st.inquiryErr=""},
+  function(e){st.inquiry=null;st.inquiryErr=JarvisAdapter.errorText(e)})}
 function loadMarket(){
  return JarvisAdapter.teamMarket(spaceId()).then(
   function(d){st.market=d||{};st.marketErr=""},
@@ -9691,7 +9764,7 @@ function load(){
  if(st.tab==="tasks")p=Promise.all([
   JarvisAdapter.listTasks(st.taskStatus,sp,st.taskSort).then(function(d){
    st.tasks=(d&&(d.items||d.tasks))||[]}),
-  loadMarket(),loadRecovery()]);
+  loadMarket(),loadRecovery(),loadInquiry()]);
  else if(st.tab==="calendar")p=Promise.all([
    JarvisAdapter.listRoutines(sp||undefined).then(function(d){st.routines=(d&&d.routines)||[];st.pausedAll=!!(d&&d.paused_all)}),
    JarvisAdapter.listTasks("",sp,"newest").then(function(d){st.tasks=(d&&(d.items||d.tasks))||[]}),
@@ -10060,7 +10133,7 @@ var settingsBridge={
  onPwa:function(act){if(window.pwaAction)pwaAction(act)}};
 window.setGroup=function(g){cur=g;if(window.jcClosePops)jcClosePops();
  window.renderSettings()};
-var opsSt={loaded:false,health:null,healthErr:"",subsystems:null,subsystemsErr:"",scheduler:null,schedulerErr:"",tracing:null,tracingErr:"",notify:null,notifyErr:"",mediaTools:null,mediaToolsErr:"",logs:null,logsErr:"",egress:null,egressErr:"",identity:null,identityErr:"",plugins:null,pluginsErr:"",fleet:null,fleetErr:"",routing:null,routingErr:"",daily:null,dailyErr:"",ranking:null,rankingErr:"",inbox:null,inboxErr:"",kb:null,kbErr:"",kbScoped:false,kbDetail:"",kbDocs:"",memGraph:null,memGraphErr:"",memGraphScoped:false,identityDetail:"",identityPerms:"",readyDetail:"",desktopDetail:"",localWeightsDetail:"",localWeightsText:"",ledger:null,ledgerErr:"",skillRun:null,skillRunErr:"",routineRun:null,routineRunErr:"",auditTrend:null,auditTrendErr:"",about:null,up:null,upErr:"",backup:null,list:null,audit:null,auditErr:"",devices:null,err:"",confirm:"",pair:"",busy:""};
+var opsSt={rssSubs:[],rssEntries:[],rssMsg:"",loaded:false,health:null,healthErr:"",subsystems:null,subsystemsErr:"",scheduler:null,schedulerErr:"",tracing:null,tracingErr:"",notify:null,notifyErr:"",mediaTools:null,mediaToolsErr:"",logs:null,logsErr:"",egress:null,egressErr:"",identity:null,identityErr:"",plugins:null,pluginsErr:"",fleet:null,fleetErr:"",routing:null,routingErr:"",daily:null,dailyErr:"",ranking:null,rankingErr:"",inbox:null,inboxErr:"",kb:null,kbErr:"",kbScoped:false,kbDetail:"",kbDocs:"",memGraph:null,memGraphErr:"",memGraphScoped:false,identityDetail:"",identityPerms:"",readyDetail:"",desktopDetail:"",localWeightsDetail:"",localWeightsText:"",ledger:null,ledgerErr:"",skillRun:null,skillRunErr:"",routineRun:null,routineRunErr:"",auditTrend:null,auditTrendErr:"",about:null,up:null,upErr:"",backup:null,list:null,audit:null,auditErr:"",devices:null,err:"",confirm:"",pair:"",busy:""};
 function _zhErr(e){var _code=e&&e.code;if(_code==="ops_locked")return "操作台已锁定，先到设置里解锁操作台再接管或操作";if(_code==="not_owner")return "只有 Hughes（Owner）能用操作台和接管功能";return window.JarvisAdapter?JarvisAdapter.errorText(e):((e&&e.message)||"操作失败")}
 function opsEsc(x){return String(x==null?"":x).replace(/[<>&"]/g,function(c){return{"<":"&lt;",">":"&gt;",'&':"&amp;",'"':"&quot;"}[c]})}
 /* 结构化快照供 settings-island（旧 opsRender HTML 字符串已删）。 */
@@ -10972,7 +11045,7 @@ function opsSnapshot(){
   federation:fed.text,federationState:fed.state,federationTag:fed.tag,
   memorySleep:msl.text,memorySleepState:msl.state,memorySleepTag:msl.tag,
    radar:rad.text,radarState:rad.state,radarTag:rad.tag,
-   rss:rss.text,rssState:rss.state,rssTag:rss.tag,
+   rss:rss.text,rssState:rss.state,rssTag:rss.tag,rssSubs:opsRssSubsView(),rssEntries:opsRssEntriesView(),rssMsg:opsSt.rssMsg||"",
    enterpriseMail:ent.text,enterpriseMailState:ent.state,enterpriseMailTag:ent.tag,
    redteam:rdt.text,redteamState:rdt.state,redteamTag:rdt.tag,beSuggestC:bec.text,beSuggestCState:bec.state,beSuggestCTag:bec.tag,
   twin:twn.text,twinState:twn.state,twinTag:twn.tag,
@@ -11079,8 +11152,8 @@ function opsLoad(){
     .catch(function(e){opsSt.federation=null;opsSt.federationErr=_zhErr(e)}),
    A.opsRadar().then(function(d){opsSt.radar=d;opsSt.radarErr=""})
     .catch(function(e){opsSt.radar=null;opsSt.radarErr=_zhErr(e)}),
-   A.opsRss(curSpaceId()).then(function(d){opsSt.rss=d;opsSt.rssErr=""})
-    .catch(function(e){opsSt.rss=null;opsSt.rssErr=_zhErr(e)}),
+   rssCall("manage").then(function(d){opsSt.rss=d.status;opsSt.rssSubs=d.subscriptions;opsSt.rssEntries=d.entries;opsSt.rssErr=""})
+    .catch(function(e){opsSt.rss=null;opsSt.rssSubs=[];opsSt.rssEntries=[];opsSt.rssErr=_zhErr(e)}),
    A.opsEnterpriseMail(curSpaceId()).then(function(d){opsSt.enterpriseMail=d;opsSt.enterpriseMailErr=""})
     .catch(function(e){opsSt.enterpriseMail=null;opsSt.enterpriseMailErr=_zhErr(e)}),
   A.opsRedteamStatus().then(function(d){opsSt.redteam=d;opsSt.redteamErr=""})
@@ -11096,10 +11169,85 @@ function opsLoad(){
  return{devices:devices}}),"devices")])
   .then(function(){opsSt.loaded=true;opsRender()});
 }
+function rssCall(act,payload){
+ var A=window.JarvisAdapter;return A.opsRss(curSpaceId(),act,payload)}
+function rssReload(msg){
+ return rssCall("manage").then(function(d){
+  opsSt.rss=d.status;opsSt.rssSubs=d.subscriptions;
+  opsSt.rssEntries=d.entries;opsSt.rssErr="";opsSt.busy="";
+  if(msg)opsSt.rssMsg=msg;opsRender()})}
+function rssFail(e){opsSt.busy="";
+ opsSt.rssMsg="操作失败："+_zhErr(e);opsRender()}
+function opsRssSubsView(){
+ var zh={ok:"上次拉取成功",not_modified:"上次确认无新内容",
+  http_error:"上次拉取失败（服务器错误）",
+  network_error:"上次拉取失败（网络）",
+  parse_error:"上次拉取失败（内容无法解析）",
+  ssrf_blocked:"上次拉取被安全策略拒绝"};
+ return (opsSt.rssSubs||[]).map(function(x){
+  var mins=Math.max(5,Math.round(Number(x.interval_seconds||3600)/60));
+  var detail="每 "+mins+" 分钟巡检 · "
+   +(x.last_status?(zh[x.last_status]||x.last_status):"还没拉取过")
+   +(Number(x.consecutive_failures||0)>0
+     ?" · 连续失败 "+Number(x.consecutive_failures)+" 次":"")
+   +(x.last_error?" · "+String(x.last_error).slice(0,80):"");
+  return{id:String(x.id||""),name:String(x.name||"未命名"),
+   url:String(x.url||""),intervalMin:mins,enabled:!!x.enabled,
+   detail:detail}})}
+function opsRssEntriesView(){
+ return (opsSt.rssEntries||[]).slice(0,20).map(function(e){
+  var ts=Number(e.published_at||e.fetched_at||0);
+  var link=/^https?:\/\//.test(String(e.link||""))?String(e.link):"";
+  return{id:String(e.id||e.key||e.title||""),
+   title:String(e.title||"未命名条目"),link:link,
+   source:String(e.source_name||"订阅源"),
+   at:ts?new Date(ts*1000).toISOString().slice(0,16).replace("T"," "):""}})}
 function opsAction(act,id){
  var A=window.JarvisAdapter;if(!A||!A.live)return;
  function fail(e){opsSt.err=_zhErr(e);opsSt.busy="";opsRender()}
  if(act==="refresh"){opsSt.err="";opsLoad();return}
+ if(act==="rss-refresh"){opsSt.busy="rss-refresh";opsRender();
+  rssReload("已刷新订阅清单。").catch(rssFail);return}
+ if(act==="rss-add"||act==="rss-update"){
+  var rp={};try{rp=JSON.parse(String(id||"{}"))}catch(e){rp={}}
+  var mins=Number(rp.intervalMin||60);
+  if(!String(rp.name||"").trim()||!String(rp.url||"").trim()){
+   opsSt.rssMsg="订阅源名称和地址都要填。";opsRender();return}
+  if(!(mins>=5&&mins<=10080)){
+   opsSt.rssMsg="拉取间隔请填 5–10080 分钟。";opsRender();return}
+  opsSt.busy=act;opsSt.rssMsg="";opsRender();
+  rssCall(act==="rss-add"?"add":"update",
+   {id:rp.id,name:String(rp.name).trim(),url:String(rp.url).trim(),
+    interval_seconds:Math.round(mins*60),enabled:!!rp.enabled})
+   .then(function(){return rssReload(
+     act==="rss-add"?"订阅源已添加，点「立即拉取」可马上抓一次。"
+                    :"订阅源修改已保存。")})
+   .catch(rssFail);return}
+ if(act==="rss-toggle"){
+  var sub=(opsSt.rssSubs||[]).filter(function(x){
+   return String(x.id)===String(id)})[0];
+  if(!sub){opsSt.rssMsg="找不到这个订阅源，请刷新。";opsRender();return}
+  opsSt.busy="rss-toggle";opsRender();
+  rssCall("toggle",{id:id,enabled:!sub.enabled})
+   .then(function(){return rssReload(
+     sub.enabled?"订阅源已停用，不再巡检拉取。":"订阅源已启用。")})
+   .catch(rssFail);return}
+ if(act==="rss-fetch"){opsSt.busy="rss-fetch";
+  opsSt.rssMsg="正在拉取…";opsRender();
+  rssCall("fetch",{id:id}).then(function(d){
+   var msg;
+   if(d&&d.status==="ok")msg="拉取完成：新条目 "
+     +Number(d.new_entries||0)+" 条（共 "+Number(d.total_entries||0)+" 条）。";
+   else if(d&&d.status==="not_modified")
+     msg="服务器确认内容未变化，没有新条目。";
+   else msg="拉取未成功（"+String((d&&d.status)||"未知")+"）"
+     +((d&&d.error)?"："+String(d.error).slice(0,120):"");
+   return rssReload(msg)}).catch(rssFail);return}
+ if(act==="rss-delete-ask"){opsSt.confirm="rss-delete:"+id;opsRender();return}
+ if(act==="rss-delete"){opsSt.busy="rss-delete";opsSt.confirm="";opsRender();
+  rssCall("delete",{id:id})
+   .then(function(){return rssReload("订阅源已删除，其条目一并移除。")})
+   .catch(rssFail);return}
  if(act==="chaos-drill"){opsSt.busy="chaos-drill";opsRender();
   A.opsChaosDrill().then(function(d){opsSt.busy="";
    var c=(d&&d.counts)||{};

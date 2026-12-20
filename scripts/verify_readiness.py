@@ -514,10 +514,15 @@ def check_security():
     if not fail_closed:
         return FAIL, "fail-closed path not confirmed in secret_store.py"
     # (c) CI declares Bandit (high) + Semgrep (--error)
+    # Bandit HIGH 硬挡自 2026-12-20 起经合并门单一入口
+    # scripts/security_gate.py 执行（HIGH 分档在脚本内），CI 文本
+    # 不再出现 --severity-level high；两种声明形态都认。
     declared = []
     for f in CI.glob("*.yml"):
         t = f.read_text(encoding="utf-8", errors="ignore")
-        if "bandit" in t and "severity-level high" in t:
+        if ("bandit" in t and "severity-level high" in t) or (
+            "security_gate.py" in t and "bandit" in t.lower()
+        ):
             declared.append("bandit:high")
         if "semgrep" in t and "--error" in t:
             declared.append("semgrep:error")

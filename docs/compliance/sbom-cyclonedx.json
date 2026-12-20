@@ -531,6 +531,34 @@
       "version": "2.2.1"
     },
     {
+      "type": "library",
+      "bom-ref": "pkg:pypi/bandit@1.9.4",
+      "name": "bandit",
+      "version": "1.9.4",
+      "description": "Development merge-gate tool only (Python static security scan, scripts/security_gate.py); not shipped in the product",
+      "scope": "excluded",
+      "purl": "pkg:pypi/bandit@1.9.4",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/PyCQA/bandit"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "dev-gate"
+        }
+      ]
+    },
+    {
       "bom-ref": "requirements-L96",
       "description": "requirements line 96: bcrypt==5.0.0",
       "externalReferences": [
@@ -5646,7 +5674,7 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:generic/jarvis-port-paperclip-evaluation-report@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "bom-ref": "pkg:generic/jarvis-port-paperclip-eval-report@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
       "name": "paperclip/eval_report",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
       "description": "Ported from Paperclip (paperclipai/paperclip) as src/dual_engine/eval_report.py; see src/integrations/paperclip/THIRD_PARTY_NOTICES.md",
@@ -5667,7 +5695,7 @@
           "url": "https://github.com/paperclipai/paperclip/commit/76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
         }
       ],
-      "purl": "pkg:generic/jarvis-port-paperclip-evaluation-report@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "purl": "pkg:generic/jarvis-port-paperclip-eval-report@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
       "properties": [
         {
           "name": "liuhao:ported-from",
@@ -6507,6 +6535,34 @@
       "purl": "pkg:pypi/pillow@13.0.0",
       "type": "library",
       "version": "13.0.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/pip-audit@2.10.1",
+      "name": "pip-audit",
+      "version": "2.10.1",
+      "description": "Development merge-gate tool only (dependency vulnerability scan, scripts/security_gate.py); not shipped in the product",
+      "scope": "excluded",
+      "purl": "pkg:pypi/pip-audit@2.10.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/pypa/pip-audit"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "dev-gate"
+        }
+      ]
     },
     {
       "bom-ref": "requirements-L680",

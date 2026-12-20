@@ -360,11 +360,16 @@ archives remain decrypt-only. Used unmodified as an installed package;
 license text ships with the package and is inventoried in
 compliance/LICENSE-INVENTORY.md.
 
-Security gate tooling (2026-12-20, dev/CI only, not shipped): Bandit
-1.9.4 (Apache-2.0) static security scan, pip-audit 2.10.1 (Apache-2.0)
-dependency CVE scan, Gitleaks 8.24.3 (MIT) secret scan -- unified by
-scripts/security_gate.py, report-only first, hard gate after baseline
-calibration; secret values are never echoed (--redact).
+Security gate tooling (2026-12-20, dev/CI only, not shipped): bandit
+1.9.4 (Apache-2.0, https://github.com/PyCQA/bandit) static security
+scan and pip-audit 2.10.1 (Apache-2.0,
+https://github.com/pypa/pip-audit) dependency CVE scan are pinned in
+the pyproject `dev` extra and locked in uv.lock (capability-gap P0-5);
+Gitleaks 8.24.3 (MIT) secret scan runs as a pinned CI binary. All are
+unified by scripts/security_gate.py as a blocking hard gate (local
+leak_scan diff scan + CI gitleaks baseline); secret values are never
+echoed (--redact). Transitive development dependencies are registered
+in oss-registry.yaml.
 
 json-repair 0.64.10 (MIT License, Copyright (c) Stefano Baccianella,
 https://github.com/mangiucugna/json_repair) is the sole authority for
