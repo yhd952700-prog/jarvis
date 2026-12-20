@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 231 项，未登记 17 项（标 UNREGISTERED，不编造许可证）。
+> 共 232 项，未登记 17 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -89,6 +89,7 @@
 | jinja2 | 3.1.6 | BSD License | low |
 | jiter | 0.19.0 | MIT | low |
 | joserfc | 1.8.0 | BSD License | low |
+| json-repair | 0.64.10 | MIT | low |
 | json-rpc | 1.15.3 | UNREGISTERED | unknown |
 | jsonpointer | 3.12 | BSD-3-Clause | low |
 | jsonref | 1.1.0 | MIT | low |

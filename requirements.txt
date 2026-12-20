@@ -399,6 +399,8 @@ joserfc==1.8.0
     #   -c requirements.txt
     #   authlib
     #   fastmcp-slim
+json-repair==0.64.10
+    # via jarvis-ai-os (pyproject.toml)
 json-rpc==1.15.3
     # via
     #   -c requirements.txt

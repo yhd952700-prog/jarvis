@@ -331,3 +331,10 @@ is the sole RSS/Atom parsing authority for the subscription monitor
 dependency feedparser-sgmllib 2.1.0 is PSF-2.0. Both are used
 unmodified as installed packages; license texts ship with the
 packages and are inventoried in compliance/LICENSE-INVENTORY.md.
+json-repair 0.64.10 (MIT License, Copyright (c) Stefano Baccianella,
+https://github.com/mangiucugna/json_repair) is the sole authority for
+repairing malformed LLM JSON output (`src/common/llm_json.py`, niche
+open-source line B shard A, 2026-12-20). Used unmodified as an
+installed package with zero runtime dependencies; license text ships
+with the package and is inventoried in
+compliance/LICENSE-INVENTORY.md and docs/compliance/sbom-cyclonedx.json.

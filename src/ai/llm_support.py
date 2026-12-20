@@ -160,29 +160,13 @@ def generate_with_timeout(
 def parse_json_payload(text: str) -> Any:
     """Extract the first JSON array/object from a model reply.
 
-    Small local models often wrap JSON in prose or code fences, so we deliberately
-    accept a surrounding envelope instead of demanding ``json.loads(text)``.
+    提取+畸形修复唯一权威 src.common.llm_json（json-repair 单出口，
+    2026-12-20 小众线 B 分片 A 真替换手写围栏/raw_decode 扫描）；
+    数组优先与无 JSON 抛 ValueError 的旧契约不变。
     """
-    if not isinstance(text, str) or not text.strip():
-        raise ValueError("模型没有返回内容")
-    stripped = text.strip()
-    if stripped.startswith("```"):
-        first_newline = stripped.find("\n")
-        if first_newline != -1:
-            stripped = stripped[first_newline + 1:]
-        if stripped.rstrip().endswith("```"):
-            stripped = stripped.rstrip()[:-3]
-    decoder = json.JSONDecoder()
-    for opener in ("[", "{"):
-        index = stripped.find(opener)
-        while index != -1:
-            try:
-                value, _end = decoder.raw_decode(stripped, index)
-            except json.JSONDecodeError:
-                index = stripped.find(opener, index + 1)
-                continue
-            return value
-    raise ValueError("模型输出不是合法 JSON")
+    from src.common.llm_json import parse_llm_json
+
+    return parse_llm_json(text)
 
 
 def _output_text(value: Any) -> str:
