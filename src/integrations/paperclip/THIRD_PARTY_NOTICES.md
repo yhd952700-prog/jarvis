@@ -484,3 +484,20 @@ SOFTWARE.
   unavailable fails closed (scan raises, probe error tier,
   scan_and_pause pauses nobody, no verdict fabricated).
 - LICENSE.txt unchanged verbatim copy.
+## Dual-engine thirty-fifth batch A: sizing estimate core (2026-12-20)
+- sidecar/src/sizing-estimate.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC sizing.estimate with Space
+  envelope guard (global_legacy bucket, payload
+  space_id/sizing_estimate_space_id cross-space claim refused);
+  JARVIS sizing-estimate rules preserved verbatim (2001-case
+  differential parity vs deleted Python, 0 mismatches).
+- src/benchmarks/sizing.py: Python judgement deleted, now adapter
+  over src/dual_engine/sizing_estimate.py; benchmark harness
+  measurement and CLI surface stay Python; only numeric facts
+  cross IPC, never a name, an id, user content or a credential;
+  core unavailable fails closed (estimate raises, no projection
+  fabricated).
+- LICENSE.txt unchanged verbatim copy.

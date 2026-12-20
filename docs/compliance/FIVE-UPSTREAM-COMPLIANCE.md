@@ -1722,7 +1722,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `de12575aa6f24ebb7185fb2f09e36879`, 26893 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `c46a9db8ed24a406054834bb070603d5`, 27860 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -2211,9 +2211,26 @@ SOFTWARE.
   unavailable fails closed (scan raises, probe error tier,
   scan_and_pause pauses nobody, no verdict fabricated).
 - LICENSE.txt unchanged verbatim copy.
+## Dual-engine thirty-fifth batch A: sizing estimate core (2026-12-20)
+- sidecar/src/sizing-estimate.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC sizing.estimate with Space
+  envelope guard (global_legacy bucket, payload
+  space_id/sizing_estimate_space_id cross-space claim refused);
+  JARVIS sizing-estimate rules preserved verbatim (2001-case
+  differential parity vs deleted Python, 0 mismatches).
+- src/benchmarks/sizing.py: Python judgement deleted, now adapter
+  over src/dual_engine/sizing_estimate.py; benchmark harness
+  measurement and CLI surface stay Python; only numeric facts
+  cross IPC, never a name, an id, user content or a credential;
+  core unavailable fails closed (estimate raises, no projection
+  fabricated).
+- LICENSE.txt unchanged verbatim copy.
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `82fa15b5995e3a70d41674257aea1535`, 45510 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `d79940cc0fa2502f714478bc3d73baf3`, 47313 bytes, verbatim)
 
 ````json
 {
@@ -2751,6 +2768,29 @@ SOFTWARE.
         "src/ai/cost_anomaly.py"
       ],
       "wiring_status": "wired default on: cost anomaly"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, estimate raises, no projection fabricated)",
+      "jarvis_path": "src/dual_engine/sizing_estimate.py",
+      "jarvis_paths": [
+        "src/dual_engine/sizing_estimate.py",
+        "sidecar/src/sizing-estimate.ts",
+        "src/benchmarks/sizing.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine thirty-fifth batch A (2026-12-20): sizing estimate judgement (total events, storage bytes with 2x SQLite overhead, sustained eps, usable ceiling, single-writer bottleneck verdict) true-ported to TypeScript sole authority sidecar/src/sizing-estimate.ts (IPC sizing.estimate, Space envelope guard with global_legacy bucket, fail-closed no fallback, no projection fabricated when the core is down); Python src/benchmarks/sizing.py judgement deleted, adapter only over src/dual_engine/sizing_estimate.py (benchmark harness measurement and CLI surface stay Python; only numeric facts cross IPC, never a name, an id, user content or a credential). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (2001-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/sizing-estimate.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/benchmarks/sizing.py"
+      ],
+      "wiring_status": "wired default on: sizing estimate"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

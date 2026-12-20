@@ -230,6 +230,7 @@ export const METHOD_SCHEMAS: Record<
   "fleet.status": opMethod(1),
   "radar.assessment": opMethod(1),
   "cost.anomaly": opMethod(1),
+  "sizing.estimate": opMethod(1),
   // Runtime contract only (agent.step unwired, fail-closed in
   // dispatchRuntime); schema defined once in runtime-contract.ts.
   "runtime.agent": RUNTIME_METHOD_SCHEMA,

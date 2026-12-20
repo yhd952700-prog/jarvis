@@ -152,30 +152,45 @@ def estimate_sizing(
 ) -> Dict[str, float]:
     """Project storage and single-writer bottleneck.
 
-    ``safety_margin`` = fraction of the measured ceiling we are willing to
-    sustain continuously (0.5 = plan to use <=50% of ceiling).
+    Judgement lives ONLY in the TS sizing-estimate core (IPC
+    ``sizing.estimate``); the former Python formula was deleted
+    (thirty-fifth batch A). ``safety_margin`` = fraction of the
+    measured ceiling we are willing to sustain continuously
+    (0.5 = plan to use <=50% of ceiling). Core refusal keeps the
+    old ValueError contract; sidecar unavailable fails closed
+    (raises, never a fabricated projection).
     """
-    if events_per_day <= 0 or retention_days <= 0 or avg_event_bytes <= 0:
-        raise ValueError("events_per_day/retention_days/avg_event_bytes must be > 0")
-    if ceiling_events_per_sec <= 0:
-        raise ValueError("ceiling_events_per_sec must be > 0")
+    from src.dual_engine.sizing_estimate import (
+        GLOBAL_SPACE,
+        SizingEstimateRefusalError,
+        default_client,
+    )
 
-    total_events = events_per_day * retention_days
-    storage_bytes = total_events * avg_event_bytes
-    # SQLite row + index overhead is typically ~1.5-2x the raw payload.
-    storage_bytes_with_overhead = storage_bytes * 2.0
-
-    sustained_eps = events_per_day / 86400.0
-    usable_ceiling = ceiling_events_per_sec * safety_margin
-    bottleneck = sustained_eps > usable_ceiling
-
+    try:
+        result = default_client().call(
+            "estimate",
+            GLOBAL_SPACE,
+            {
+                "events_per_day": events_per_day,
+                "retention_days": retention_days,
+                "avg_event_bytes": avg_event_bytes,
+                "ceiling_events_per_sec": ceiling_events_per_sec,
+                "safety_margin": safety_margin,
+            },
+        )
+    except SizingEstimateRefusalError as exc:
+        raise ValueError(str(exc)) from exc
     return {
-        "total_events": float(total_events),
-        "storage_bytes": float(storage_bytes),
-        "storage_bytes_with_overhead": float(storage_bytes_with_overhead),
-        "sustained_events_per_sec": sustained_eps,
-        "usable_ceiling_events_per_sec": usable_ceiling,
-        "single_writer_bottleneck": bool(bottleneck),
+        "total_events": float(result["total_events"]),
+        "storage_bytes": float(result["storage_bytes"]),
+        "storage_bytes_with_overhead": float(
+            result["storage_bytes_with_overhead"]),
+        "sustained_events_per_sec": float(
+            result["sustained_events_per_sec"]),
+        "usable_ceiling_events_per_sec": float(
+            result["usable_ceiling_events_per_sec"]),
+        "single_writer_bottleneck": bool(
+            result["single_writer_bottleneck"]),
     }
 
 

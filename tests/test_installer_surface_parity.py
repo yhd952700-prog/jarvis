@@ -856,3 +856,24 @@ def test_iss_uninstall_removes_known_group_shortcuts() -> None:
         ), name
     assert 'Type: dirifempty; Name: "{userprograms}\\Jarvis"' in (
         uninstall_delete)
+
+
+
+def test_nsi_uninstall_cleans_legacy_default_traces() -> None:
+    """Thirty-fifth C: ISS uninstall cleans the legacy-default
+    traces (``%LOCALAPPDATA%\\Jarvis\\logs\\bootstrap.log`` +
+    ``desktop.json``) when the instance data dir IS the legacy
+    default ``%LOCALAPPDATA%\\Jarvis\\data``, but NSI
+    un.JarvisCleanDataTraces only deleted instance.json /
+    current_url.txt / probes inside the data dir. An NSI install
+    on the legacy default left bootstrap.log (stack traces/paths)
+    and desktop.json (last data dir) behind after uninstall.
+    NSI must delete the same pair under the same condition --
+    only when the resolved data dir is the legacy default, never
+    another copy's traces."""
+    assert "bootstrap.log" in ISS and "desktop.json" in ISS
+    clean = NSI.split("Function un.JarvisCleanDataTraces", 1)[1].split(
+        "FunctionEnd", 1)[0]
+    assert 'Delete "$LOCALAPPDATA\\Jarvis\\logs\\bootstrap.log"' in clean
+    assert 'Delete "$LOCALAPPDATA\\Jarvis\\desktop.json"' in clean
+    assert '"$LOCALAPPDATA\\Jarvis\\data"' in clean

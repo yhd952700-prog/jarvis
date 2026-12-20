@@ -571,6 +571,14 @@ Function un.JarvisCleanDataTraces
     Delete "$JarvisDataDir\run\instance.json"
     Delete "$JarvisDataDir\config\current_url.txt"
     Delete "$JarvisDataDir\.jarvis-startup-probe-*"
+    ; legacy 默认数据目录的上一级痕迹（第三十五批 C，同 ISS）：
+    ; bootstrap.log/desktop.json 只在本实例数据目录就是旧默认
+    ; %LOCALAPPDATA%\Jarvis\data 时才清，否则属于别的副本。
+    ${If} $JarvisDataDir == "$LOCALAPPDATA\Jarvis\data"
+    ${OrIf} $JarvisDataDir == "$LOCALAPPDATA\Jarvis\data\"
+      Delete "$LOCALAPPDATA\Jarvis\logs\bootstrap.log"
+      Delete "$LOCALAPPDATA\Jarvis\desktop.json"
+    ${EndIf}
   ${EndIf}
 FunctionEnd
 

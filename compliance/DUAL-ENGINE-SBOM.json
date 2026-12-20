@@ -676,6 +676,21 @@
       "sbom_component_name": "paperclip/dual-engine-cost-anomaly",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/benchmarks/sizing.py Python judgement deleted (total events, storage bytes with 2x SQLite overhead, sustained eps, usable ceiling, single-writer bottleneck verdict); module is now adapter over src/dual_engine/sizing_estimate.py (benchmark harness measurement and CLI surface stay Python single truth; only numeric facts cross IPC, never a name, an id, user content or a credential), sidecar unavailable fails closed (estimate raises), never a fabricated projection",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-sizing-estimate",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS sizing-estimate rules moved verbatim (2001-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/sizing-estimate.ts (IPC sizing.estimate; Python adapter src/dual_engine/sizing_estimate.py + src/benchmarks/sizing.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-sizing-estimate",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

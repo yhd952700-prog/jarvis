@@ -4245,3 +4245,32 @@ def test_facade_health_and_restart_cancel_event():
         assert sup.health()["status"] == "ok"
     finally:
         sup.stop()
+
+
+
+def test_ensure_default_supervisor_cancel_event(monkeypatch):
+    """Regression (35B): supervisor.ensure_running honours
+    cancel_event (33B) and restart_default_sidecar forwards it
+    (34B), but ensure_default_supervisor -- the lazy-first-start
+    surface every judgement core transport goes through -- neither
+    accepted nor forwarded it, and would have mapped a
+    SidecarCancelled into SidecarUnavailableError. A caller that
+    already cancelled must abandon promptly, never spawn, and
+    cancellation stays a cancellation."""
+    import threading
+
+    import src.dual_engine.computer as computer_mod
+    from src.dual_engine.client import SidecarCancelled
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=2.0,
+        request_timeout_s=30.0, backoff_base_s=0.05,
+        backoff_max_s=0.2, health_probe_interval_s=60.0,
+        health_probe_timeout_s=0.5, health_probe_max_failures=3)
+    sup = SidecarSupervisor(config)
+    monkeypatch.setattr(computer_mod, "_default_supervisor", sup)
+    pre = threading.Event()
+    pre.set()
+    with pytest.raises(SidecarCancelled):
+        ensure_default_supervisor(cancel_event=pre)
+    assert not sup.ever_started

@@ -301,7 +301,7 @@ def _raise_if_global_estop_after_start(supervisor: Any) -> None:
         _raise_if_global_estop()
 
 
-def ensure_default_supervisor() -> Any:
+def ensure_default_supervisor(*, cancel_event: Any = None) -> Any:
     """Running default supervisor via the supervisor's one recovery
    判定 (ensure_running): lazy first start only, waits out crash
     recovery (RESTARTING), and after an explicit/emergency stop or
@@ -320,8 +320,16 @@ def ensure_default_supervisor() -> Any:
         # beside it): a failed first start is FAILED and refuses
         # here with the honest reason, it is not retried silently
         # and not hidden as not_started.
-        supervisor.ensure_running(allow_start=not supervisor.ever_started)
+        supervisor.ensure_running(
+            allow_start=not supervisor.ever_started,
+            cancel_event=cancel_event)
     except Exception as exc:
+        from src.dual_engine.client import SidecarCancelled
+
+        if isinstance(exc, SidecarCancelled):
+            # Cancellation stays a cancellation (35B, twin of the
+            # 34B restart surface): never mapped to unavailable.
+            raise
         raise SidecarUnavailableError(
             str(getattr(exc, "message", exc))) from exc
     # Emergency stop triggered while the first start was in flight
