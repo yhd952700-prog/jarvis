@@ -1285,6 +1285,33 @@ class ModelHubService(RequireAgentMixin):
             )
         return chosen
 
+    def resolve_explicit_model(self, model_pk: str,
+                               agent_id: Optional[str] = None
+                               ) -> Dict[str, Any]:
+        """显式选中的 Hub 模型（聊天 composer pk:<model_pk>）解析。
+
+        与 resolve 同一失效语义：删/停用/缺凭证原样抛
+        BindingInvalidError，绝不静默换模型；agent 给定时按其
+        Space 门控凭证可见性（与 resolve 同口径）。
+        """
+        _require(model_pk, "model_pk")
+        space_id = None
+        if agent_id:
+            try:
+                from src.company_space.store import resolve_bot_space
+                space_id = resolve_bot_space(agent_id)
+            except Exception:  # noqa: BLE001
+                space_id = None
+        resolved = self._resolve_model_pk(model_pk, "显式选中",
+                                          space_id=space_id)
+        resolved["agent_id"] = agent_id
+        resolved["task_type"] = None
+        resolved["selection"] = "explicit"
+        resolved["fallback_policy"] = "never"
+        resolved["fallback"] = None
+        resolved["fallback_error"] = None
+        return resolved
+
     def resolve(self, agent_id: str, task_type: Optional[str] = None,
                 space_id: Optional[str] = None) -> Dict[str, Any]:
         """解析员工当前应使用的模型（含来源标注与备用候选）。

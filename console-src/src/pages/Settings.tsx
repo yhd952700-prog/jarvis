@@ -27,15 +27,14 @@ function IdleLockSection(){
    账号四项。Key 只显示“是否已配 / 加密姿态”，绝不显示明文；四项均链到
    对应详情页（第三层系统管理，不放首页）。 */
 function SettingsOverview(){
- const models=useApi("/v1/models"); const logs=useApi("/v1/settings/logs");
+ const models=useApi("/api/v2/model-hub/models"); const hubDefault=useApi("/api/v2/model-hub/global-default"); const logs=useApi("/v1/settings/logs");
  const usageAgg=useApi("/v1/system/settings"); const me=useApi("/v1/auth/me");
  const usage:any=usageAgg.data?{loading:false,error:usageAgg.error,data:(usageAgg.data as any)?.usage}:usageAgg;
  const m:any=models.data; const l:any=logs.data; const a:any=me.data;
- const def=m&&Array.isArray(m.models)?m.models.find((x:any)=>x.id===m.default_id||x.model===m.default_id||x.name===m.default_id):null;
- const enc=m?.encryption;
+ const def=(hubDefault.data as any)?.model||null;
  const fmtBytes=(n:number)=>n>=1073741824?(n/1073741824).toFixed(1)+" GB":n>=1048576?(n/1048576).toFixed(0)+" MB":n>=1024?(n/1024).toFixed(0)+" KB":String(n)+" 字节";
  return <section className="wb-settings-overview" aria-label="系统设置总览"><h2>总览</h2><div className="wb-overview-grid">
-  <div className="wb-overview-cell"><h3>模型 Key</h3>{models.loading?<p role="status">正在加载…</p>:models.error?<p className="wb-notice" role="alert">{models.error}</p>:<><p>已配置 {m?.count??0} 个模型{def?`（默认：${def.display_name||def.model||def.name}）`:""}</p><p>密钥存储：{enc?(enc.protection||enc.source||"未知"):"未知"}（Key 不在此显示明文）</p></>}<p><a href="#/p/ModelManager">去模型管理</a></p></div>
+  <div className="wb-overview-cell"><h3>模型 Key</h3>{models.loading?<p role="status">正在加载…</p>:models.error?<p className="wb-notice" role="alert">{models.error}</p>:<><p>已配置 {Array.isArray(m?.models)?m.models.length:0} 个模型{def?`（默认：${def.display_name||def.upstream_model_id}）`:""}</p><p>密钥存储：加密保存在这台机器上（页面只给引用状态，Key 不显示明文）</p></>}<p><a href="#/p/ModelManager">去模型管理</a></p></div>
   <div className="wb-overview-cell"><h3>日志</h3>{logs.loading?<p role="status">正在加载…</p>:logs.error?<p className="wb-notice" role="alert">{logs.error}</p>:<><p>保留 {l?.retention_days??"—"} 天，上限 {typeof l?.max_total_bytes==="number"?fmtBytes(l.max_total_bytes):"—"}</p><p>当前日志 {typeof l?.total_bytes==="number"?fmtBytes(l.total_bytes):"—"}</p></>}<p><a href="#/p/SystemDiagnostics">去系统状态</a></p></div>
   <div className="wb-overview-cell"><h3>用量</h3>{usage.loading?<p role="status">正在加载…</p>:usage.error?<p className="wb-notice" role="alert">{usage.error}</p>:<DataView data={usage.data}/>}<p><a href="#/p/usage">去用量与成本</a></p></div>
   <div className="wb-overview-cell"><h3>账号</h3>{me.loading?<p role="status">正在加载…</p>:me.error?<p className="wb-notice" role="alert">{me.error}</p>:<><p>{a?.display_name||a?.principal||"—"}{a?.principal&&a?.display_name?`（${a.principal}）`:""}</p><p>{a?.is_owner?"机主账号":a?.is_root?"根账号":"成员账号"}</p></>}</div>

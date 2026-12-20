@@ -2342,8 +2342,12 @@ class BaseProvider:
 class MockProvider(BaseProvider):
     """Mock provider for development, testing, and local operations."""
 
-    def __init__(self, name: str, model: str, api_key: Optional[str] = None, **kwargs):
+    def __init__(self, name: str, model: str, api_key: Optional[str] = None,
+                 notice: Optional[str] = None, **kwargs):
         super().__init__(name, model, api_key, **kwargs)
+        # 调用方专属未配置引导（如工作台指向「连接模型」）；缺省用
+        # 通用文案。只回引导、绝不调用真实模型。
+        self._notice = notice
         self._capabilities = ProviderCapabilities(
             supports_streaming=False,
             supports_structured_output=False,
@@ -2370,6 +2374,8 @@ class MockProvider(BaseProvider):
           The text still says "请先配置模型密钥" and points at model
           management; it never invents an answer to the prompt.
         """
+        if self._notice:
+            return self._notice
         if demo_mode_enabled():
             return DEMO_MODEL_NOT_CONFIGURED_MESSAGE
         return MODEL_NOT_CONFIGURED_MESSAGE

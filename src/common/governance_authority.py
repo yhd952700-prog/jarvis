@@ -17,15 +17,15 @@ AUTHORITY_REGISTRY = {
             "role": "authority",
             "code": "src/model_hub/{service,store,runtime,discovery,oauth}.py",
             "write": "连接模型页 /model-hub/*；员工绑定>全局默认 resolve；写面 space_id 门控（跨 Space 改/删/引用中性 404 零副作用，modelset/backend-20261219）",
-            "read": "工作台聊天 provider_for_agent 优先 model_hub；桥未配置时现仍回落旧配置链（chat.py 实测），去回落为 B-13 行为批待办",
+            "read": "工作台聊天 provider_for_agent 只走 model_hub（显式 pk/绑定/全局默认）；未配置诚实引导去连接模型，不回落旧配置链（B-13 行为批 api196-closeout/callers-20261220）",
         },
         "ai_model_config": {
             "role": "legacy_readonly",
             "code": "src/ai/model_config.py（基线 235 处引用，2026-12-19 实测）",
             "write": "旧 /v1/models 等 legacy 面暂留（196 API 门不批量删）",
             "read": "非工作台 legacy 聊天/路由/备份仍读",
-            "retain_reason": "旧凭证列删除走删除门（凭证保护）；前端 /v1/models 仍 15 处引用",
-            "clear_plan": "196 逐条登记已完（API196-REGISTRY）；api_usage 运行时计数（接管分片 A 已落地，观察窗自合并后网关首个登记面请求起）归零+调用方迁 model-hub 后删回落与写面；凭证列另走删除门+备份，条件=Hughes 分批批准",
+            "retain_reason": "旧凭证列删除走删除门（凭证保护）；console /v1/models 调用方已迁 Hub，剩 presets+auto-pick 登记阻塞（无 Hub 等价）",
+            "clear_plan": "196 逐条登记已完（API196-REGISTRY）；工作台回落已删、console 调用方已迁（presets/auto-pick 阻塞登记）；加速门：静态零引用十查+api_usage 计数审计+全量回归+Hughes 一次批准清单后删写面；凭证列另走删除门+备份",
         },
         "env_model": {
             "role": "legacy_readonly",
