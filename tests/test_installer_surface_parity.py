@@ -1310,3 +1310,71 @@ def test_cert_trust_copy_consistent_across_surfaces() -> None:
     # Guide must name the real signer, not the retired subject.
     assert "CN=LIUHAO GLOBAL" in guide
     assert "CN=贾维斯, O=Jarvis" not in guide
+
+
+def test_nsi_data_backups_cli_and_silent_nolaunch() -> None:
+    """Explicit data/backup dirs and silent launch must match ISS/zip.
+
+    ISS accepts /DATA= and /BACKUPS= (CmdParamValue) and its launch
+    entry is skipifsilent; zip PS1 accepts -DataDir/-BackupRoot and
+    -NoLaunch.  NSI previously parsed neither /DATA= nor /BACKUPS=
+    (silent NSI installs could not choose a data dir at all, and a
+    stamped backup root could not be overridden per install) and
+    always ran the finish PS1 without -NoLaunch, so /S silent
+    installs still popped the tray/wizard GUI.  NSI must parse both
+    options and forward them to BOTH the preflight and finish PS1
+    calls (preflight-only forwarding would validate one dir and
+    install into another), and silent mode must add -NoLaunch.
+    """
+    assert "CmdParamValue('/DATA')" in ISS
+    assert "{param:BACKUPS|}" in ISS
+    assert "[string]$DataDir" in PS1
+    assert "[string]$BackupRoot" in PS1
+    assert "skipifsilent" in ISS
+    # NSI parses both options from its command line.
+    assert '${GetOptions} $CMDLINE "/DATA="' in NSI
+    assert '${GetOptions} $CMDLINE "/BACKUPS="' in NSI
+    # Forwarded to preflight AND finish PS1 invocations alike: the
+    # arg-builder variables appear in both nsExec command lines.
+    calls = [line for line in NSI.splitlines()
+             if "nsExec::ExecToLog" in line and "Install-Jarvis.ps1" in line]
+    assert len(calls) == 2, calls
+    for line in calls:
+        assert "$JarvisDataArg" in line, line
+        assert "$JarvisBackupArg" in line, line
+    finish = [line for line in calls if "-PreflightOnly" not in line]
+    assert len(finish) == 1 and "$JarvisLaunchArg" in finish[0], finish
+    assert '-DataDir "$JarvisDataDirOpt"' in NSI
+    assert '-BackupRoot "$JarvisBackupRootOpt"' in NSI
+    # Silent install must not launch the GUI (ISS skipifsilent twin).
+    assert "${Silent}" in NSI
+    assert "-NoLaunch" in NSI
+
+
+def test_ps1_explicit_datadir_adopts_recorded_user_data() -> None:
+    """Explicit -DataDir//DATA= pointing at an empty/new dir must not
+    orphan recorded user data (ISS CmdData rule): when the explicit
+    dir has no user-data markers but the data dir recorded for THIS
+    install dir (data-dir.txt marker / registry DataDir) does, PS1
+    adopts the recorded dir.  Marker set must equal ISS
+    DataDirHasUserData exactly, or faces disagree on what counts as
+    user data worth protecting."""
+    markers = [
+        "config\\human_identities.json",
+        "config\\auth_secrets.json",
+        "workspace\\jarvis_employees.json",
+        "memory_store.db",
+        "conversation_store.db",
+        "audit_store.db",
+    ]
+    for marker in markers:
+        assert marker in ISS, marker
+        assert marker in PS1, marker
+    assert "function Test-DataDirHasUserData" in PS1
+    # Adoption only guards the explicit path; recorded lookup stays
+    # scoped to this install dir (marker file + Get-RegisteredDataDir).
+    explicit = PS1[PS1.index("if ($DataDir) {"):]
+    explicit = explicit[:explicit.index("\nif (-not $DataDir) {")]
+    assert "Test-DataDirHasUserData $DataDir" in explicit
+    assert "Get-RegisteredDataDir $InstallDir" in explicit
+    assert "data-dir.txt" in explicit

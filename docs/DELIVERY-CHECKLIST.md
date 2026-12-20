@@ -326,7 +326,7 @@
 | 8 | 打包延迟依赖修复 | 已完成 | payload 内已含 `openai/httpx2/httpcore2/truststore/jiter`；修复随 `b789d244` 入库，安装版聊天不再报 `httpcore2` 缺包 | 已解除（E-1）；该目录另有未提交的升级元数据改动，与依赖修复无关 |
 | 9 | 真实厂商 Key 对话 | 已完成（安装版，2026-11-08） | `dist/release-gate/smoke/20261108-real-key/CONCLUSION.md`：真实 DeepSeek Key，未重启后端（PID 16404→16404）保存后 `POST /v1/chat` 200 / 1.90s；流式 12 帧、工具调用、Key 脱敏全 PASS；另有 `20261108-034245-real-key/live_summary.txt` 8 项 PASS | 本清单原记「本流无 Key」指的是写这一条时的取证范围，现已被上述安装级证据取代（E-5 同步更新） |
 | 10 | 静默卸载 | 已完成（E-4 已修） | `installer/jarvis.iss` 的 `CurUninstallStepChanged` 在 `UninstallSilent` 时直接退出、按安全默认保留数据；`/VERYSILENT` 实测可正常结束。交互式“删除数据”分支已单独实测（连续两次确认后按 `data-dir.txt` 删） | — |
-| 11 | 代码签名 | 部分完成（项目自签名） | `Get-AuthenticodeSignature dist\installer\Jarvis-Setup-0.1.1.exe` → `Status=Valid`，主体 `CN=贾维斯智能中枢, O=Jarvis AI OS, C=CN`（自签名） | 非公开权威 CA：未导入信任仍提示「未知发布者」，SmartScreen 可能因信誉不足提示；另外安装器首屏文案仍写「未做代码签名」（`installer/jarvis.iss:1054`/`:1060`），见 E-24 |
+| 11 | 代码签名 | 部分完成（项目自签名） | `Get-AuthenticodeSignature dist\installer\Jarvis-Setup-0.1.1.exe` → `Status=Valid`，主体 `CN=贾维斯智能中枢, O=Jarvis AI OS, C=CN`（自签名） | 非公开权威 CA：未导入信任仍提示「未知发布者」，SmartScreen 可能因信誉不足提示；安装器首屏文案已改为项目自签名口径（`installer/jarvis.iss` 欢迎文案双分支，E-24 ②已关闭，第五十三批 C 核对） |
 | 12 | 前端重建 | 未做 | 安装包内是构建时的 `console/dist`；前端仍在重写 | 前端稳定后必须重建安装包（E-7） |
 | 13 | 能力地图 | 已完成 | [capability-map.md](capability-map.md)，commit `1ffe055a` | — |
 | 14 | HC-01 证据分级 | 已完成 | [hc01-status.md](hc01-status.md)，commit `408caee2`（后续 `ff408f15` 只改遥测标注） | — |

@@ -724,6 +724,15 @@ class SidecarSupervisor:
         return (self._global_estop_check is not None
                 and self._global_estop_check())
 
+    def _raise_if_global_estop(self) -> None:
+        if self._global_estop_active():
+            raise SidecarError(
+                ErrorCode.SIDECAR_UNAVAILABLE,
+                "sidecar_emergency_stopped: global emergency "
+                "stop active; 先解除急停，再重启双引擎",
+                retryable=True,
+            )
+
     def _set_state(self, state: SupervisorState) -> None:
         with self._lock:
             if self._state is state:
@@ -1135,16 +1144,10 @@ class SidecarSupervisor:
                 "lifecycle belongs to stop()/restart()/"
                 "emergency_stop(), not the decision surface",
             )
-        if self._global_estop_active():
-            # Default supervisor under the process-wide stop: fail
-            # closed even if latching this supervisor failed and
-            # the child is still alive serving.
-            raise SidecarError(
-                ErrorCode.SIDECAR_UNAVAILABLE,
-                "sidecar_emergency_stopped: global emergency stop "
-                "active; 先解除急停，再重启双引擎",
-                retryable=True,
-            )
+        # Default supervisor under the process-wide stop: fail
+        # closed even if latching this supervisor failed and
+        # the child is still alive serving.
+        self._raise_if_global_estop()
         with self._lock:
             if self._emergency_stopped:
                 raise SidecarError(
@@ -1183,6 +1186,20 @@ class SidecarSupervisor:
         if not _control:
             queue_deadline = time.monotonic() + timeout
             while not self._call_slots.acquire(timeout=0.05):
+                # A stop landing while queued (53B): fail fast
+                # with its true reason instead of waiting out
+                # the whole deadline behind wedged slots and
+                # then being sent under the stop when one frees
+                # (only delivery was fenced). Estop before
+                # cancel, as at the delivery fence.
+                self._raise_if_global_estop()
+                if self.emergency_stopped:
+                    raise SidecarError(
+                        ErrorCode.SIDECAR_UNAVAILABLE,
+                        "sidecar_emergency_stopped: restart "
+                        "required",
+                        retryable=True,
+                    )
                 if cancel_event is not None \
                         and cancel_event.is_set():
                     raise SidecarCancelled()
@@ -1191,22 +1208,34 @@ class SidecarSupervisor:
                         f"sidecar method {method!r} exceeded "
                         f"{timeout:.3f}s waiting for a call slot")
             # The child/state may have moved while queued: never
-            # send on the captured child if it was superseded.
+            # send on the captured child if it was superseded,
+            # and never send at all under a stop / cancellation
+            # that landed in the acquire window (53B: the local
+            # latch was re-checked here, the global stop and
+            # cancel were not).
             with self._lock:
                 emergency = self._emergency_stopped
                 current = self._child
                 state = self._state
-            if emergency or current is None \
+            global_estop = self._global_estop_active()
+            if global_estop or emergency \
+                    or current is None \
                     or current.client is None \
                     or state is not SupervisorState.RUNNING:
                 self._call_slots.release()
                 raise SidecarError(
                     ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar_emergency_stopped: global emergency "
+                    "stop active; 先解除急停，再重启双引擎"
+                    if global_estop else
                     "sidecar_emergency_stopped: restart required"
                     if emergency else
                     f"sidecar is not running (state={state.value})",
                     retryable=True,
                 )
+            if cancel_event is not None and cancel_event.is_set():
+                self._call_slots.release()
+                raise SidecarCancelled()
             child = current
             timeout = max(
                 0.001, queue_deadline - time.monotonic())
@@ -1454,6 +1483,37 @@ class SidecarSupervisor:
                     self._last_error = "emergency stop latched"
             self._stop_locked(force=True)
 
+    def _refuse_restart_under_global_estop(self) -> None:
+        """Restart's global-estop fence (51B entry, 53B queued).
+
+        Latch-stop what exists and refuse, never respawn under
+        the stop; a never-started / failed-first-start
+        supervisor with nothing alive is not latched
+        (emergency_stop_default_sidecar twin: no lazy-start
+        poisoning, FAILED truth preserved). Re-entrant on the
+        lifecycle lock, so the queued twin can re-run it after
+        acquiring the lock it waited behind."""
+        if not self._global_estop_active():
+            return
+        with self._lock:
+            nothing_alive = (
+                not self._ever_started
+                and self._state in (SupervisorState.STOPPED,
+                                    SupervisorState.FAILED))
+        if not (nothing_alive and self.is_fully_stopped()):
+            self.emergency_stop()
+        self._raise_if_global_estop()
+        # The stop cleared between the check and the latch-stop:
+        # this restart was still entered/queued under it, so
+        # refuse retryable instead of respawning on a stale
+        # entry decision; the caller re-issues after the clear.
+        raise SidecarError(
+            ErrorCode.SIDECAR_UNAVAILABLE,
+            "sidecar_emergency_stopped: global emergency "
+            "stop active; 先解除急停，再重启双引擎",
+            retryable=True,
+        )
+
     def restart(
         self, *, cancel_event: threading.Event | None = None,
     ) -> dict[str, Any]:
@@ -1468,32 +1528,13 @@ class SidecarSupervisor:
         for a caller that already left (34B)."""
         if cancel_event is not None and cancel_event.is_set():
             raise SidecarCancelled()
-        if self._global_estop_active():
-            # Entry fence (51B): facade restart refuses a
-            # pre-active global stop before touching the
-            # supervisor, but direct restart() stopped and
-            # respawned a fresh child under the stop before
-            # its health fence latch-killed it. Latch-stop
-            # what exists and refuse, never respawn under the
-            # stop; a never-started / failed-first-start
-            # supervisor with nothing alive is not latched
-            # (emergency_stop_default_sidecar twin: no lazy-
-            # start poisoning, FAILED truth preserved). A
-            # stop landing mid-restart keeps the in-flight
-            # fences below.
-            with self._lock:
-                nothing_alive = (
-                    not self._ever_started
-                    and self._state in (SupervisorState.STOPPED,
-                                        SupervisorState.FAILED))
-            if not (nothing_alive and self.is_fully_stopped()):
-                self.emergency_stop()
-            raise SidecarError(
-                ErrorCode.SIDECAR_UNAVAILABLE,
-                "sidecar_emergency_stopped: global emergency "
-                "stop active; 先解除急停，再重启双引擎",
-                retryable=True,
-            )
+        # Entry fence (51B): facade restart refuses a pre-active
+        # global stop before touching the supervisor, but direct
+        # restart() stopped and respawned a fresh child under
+        # the stop before its health fence latch-killed it. A
+        # stop landing mid-restart keeps the in-flight fences
+        # below.
+        self._refuse_restart_under_global_estop()
         with self._lock:
             latch_generation_at_entry = self._emergency_generation
         if cancel_event is None:
@@ -1505,6 +1546,14 @@ class SidecarSupervisor:
         try:
             if cancel_event is not None and cancel_event.is_set():
                 raise SidecarCancelled()
+            # Queued twin (53B): a global stop landing while
+            # this restart waited behind the lifecycle lock
+            # bypassed the entry fence above and respawned a
+            # fresh child under the stop, which the health
+            # fence then latch-killed -- poisoning recovery
+            # after the stop cleared. Re-run the same fence
+            # now the lock is held, before clearing any latch.
+            self._refuse_restart_under_global_estop()
             with self._lock:
                 if (self._emergency_stopped
                         and self._emergency_generation

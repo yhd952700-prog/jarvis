@@ -234,6 +234,11 @@ Var JarvisTargetDir
 ; Win32 会静默改名或报英文错误，须在停服/清根/解压前中文拒绝
 ; （ISS DirNameIssue 同集 CON/PRN/AUX/NUL/COM1-9/LPT1-9）。
 Var JarvisSetupMutexHandle
+Var JarvisDataDirOpt
+Var JarvisBackupRootOpt
+Var JarvisDataArg
+Var JarvisBackupArg
+Var JarvisLaunchArg
 
 Function JarvisCheckInstDirLength
   StrLen $R0 $INSTDIR
@@ -344,6 +349,29 @@ FunctionEnd
 
 Function .onInit
   !insertmacro JarvisAcquireSetupMutex
+  ; 显式数据/备份目录命令行（第五十三批 C，同 ISS /DATA= /BACKUPS=
+  ; 与 zip PS1 -DataDir/-BackupRoot）：此前 NSI 面两者都不解析，静默
+  ; 安装无法选数据目录、盖章备份根也无法单次覆盖，换面即丢选择权。
+  ; 解析后拼成参数串，预检与收尾两次 PS1 调用同享（只传一处会预检
+  ; 一个目录、装进另一个）；合法性/沿用老数据判定在 PS1 单一权威。
+  ${GetOptions} $CMDLINE "/DATA=" $JarvisDataDirOpt
+  ClearErrors
+  ${GetOptions} $CMDLINE "/BACKUPS=" $JarvisBackupRootOpt
+  ClearErrors
+  StrCpy $JarvisDataArg ""
+  ${If} $JarvisDataDirOpt != ""
+    StrCpy $JarvisDataArg ' -DataDir "$JarvisDataDirOpt"'
+  ${EndIf}
+  StrCpy $JarvisBackupArg ""
+  ${If} $JarvisBackupRootOpt != ""
+    StrCpy $JarvisBackupArg ' -BackupRoot "$JarvisBackupRootOpt"'
+  ${EndIf}
+  ; 静默安装不拉起 GUI（同 ISS [Run] skipifsilent）：此前 /S 静默装
+  ; 完仍由收尾 PS1 弹托盘/向导，无人值守场景被挂住/留孤儿进程。
+  StrCpy $JarvisLaunchArg ""
+  ${If} ${Silent}
+    StrCpy $JarvisLaunchArg " -NoLaunch"
+  ${EndIf}
   ; 先沿用任一安装面登记的有效安装位置（第二十五批 C）：本面 HKLM
   ; InstallDir、zip/ISS 的 HKCU InstallDir、ISS 卸载键 InstallLocation
   ; 双 hive，任一三件齐全即默认同目录升级。必须在无 D 盘回退之前，
@@ -411,7 +439,7 @@ Section "Jarvis 程序文件" SecMain
   File "../dist/Jarvis-${VERSION}/Install-Jarvis.ps1"
   SetOutPath "$PLUGINSDIR\jarvis-preflight\src"
   File "../dist/Jarvis-${VERSION}/src/version.py"
-  nsExec::ExecToLog 'powershell -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\jarvis-preflight\Install-Jarvis.ps1" -SkipCopy -PreflightOnly -SetupMutexHeld -InstallDir "$INSTDIR"'
+  nsExec::ExecToLog 'powershell -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\jarvis-preflight\Install-Jarvis.ps1" -SkipCopy -PreflightOnly -SetupMutexHeld -InstallDir "$INSTDIR"$JarvisDataArg$JarvisBackupArg'
   Pop $0
   ${If} $0 != 0
     MessageBox MB_ICONSTOP "安装已中止：写盘前预检未通过（Install-Jarvis.ps1 -PreflightOnly 返回 $0，原因见上方日志）。$\r$\n未改动任何文件，现有安装不受影响；请按日志提示处理（数据目录/磁盘空间/目录权限）后重试。"
@@ -503,7 +531,7 @@ Section "Jarvis 程序文件" SecMain
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "DisplayIcon" "$INSTDIR\assets\jarvis.ico"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "InstallLocation" "$INSTDIR"
   ; 安装收尾（数据目录、快捷方式、首次启动）与 zip 安装共用 Install-Jarvis.ps1
-  nsExec::ExecToLog 'powershell -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\Install-Jarvis.ps1" -SkipCopy -SetupMutexHeld'
+  nsExec::ExecToLog 'powershell -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\Install-Jarvis.ps1" -SkipCopy -SetupMutexHeld$JarvisDataArg$JarvisBackupArg$JarvisLaunchArg'
   Pop $0
   ${If} $0 != 0
     MessageBox MB_ICONSTOP "安装收尾失败（Install-Jarvis.ps1 返回 $0）。程序文件已解压到 $INSTDIR，可以手动双击 Install-Jarvis.bat 重试。"

@@ -5187,3 +5187,124 @@ def test_monitor_respawn_pauses_under_global_estop(monkeypatch):
     finally:
         active[0] = False
         sup.stop()
+
+
+def test_queued_call_and_restart_global_estop_fence(monkeypatch):
+    """Regression (53B): 51B/52B fenced start/restart entry and
+    monitor respawn under a pre-active global emergency stop, but
+    the two queueing surfaces checked it only before queueing.
+    A call queued behind the 48 call slots waited out its whole
+    deadline under the stop and was then still sent to the
+    sidecar when a slot freed (only its delivery was fenced);
+    a restart queued behind the lifecycle lock respawned a fresh
+    child under the stop, which the health fence then
+    latch-killed, poisoning recovery after the stop cleared.
+    Both must refuse with the true estop reason once the stop
+    lands while they queue, without sending or spawning."""
+    import threading
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=2.0,
+        request_timeout_s=5.0, max_restarts=5,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=60.0)
+    active = [False]
+    sup = SidecarSupervisor(
+        config, global_estop_check=lambda: active[0])
+    spawns = []
+    real_spawn = sup._spawn_and_handshake
+
+    def counting_spawn():
+        spawns.append(1)
+        return real_spawn()
+
+    monkeypatch.setattr(sup, "_spawn_and_handshake", counting_spawn)
+    try:
+        sup.start()
+        old_pid = sup.pid
+        assert len(spawns) == 1
+        # Queued call: saturate every call slot, queue one call,
+        # then land the global stop while it waits.
+        real_client = sup._child.client
+        sends = []
+
+        class CountingClient:
+            def call(self, method, params=None, timeout_s=None,
+                     cancel_event=None, space_id=None):
+                sends.append(method)
+                return real_client.call(
+                    method, params, timeout_s=timeout_s,
+                    cancel_event=cancel_event, space_id=space_id)
+
+            def health(self, timeout_s=None):
+                return real_client.health(timeout_s=timeout_s)
+
+        sup._child.client = CountingClient()  # type: ignore[assignment]
+        acquired = 0
+        while sup._call_slots.acquire(blocking=False):
+            acquired += 1
+        assert acquired > 0
+        box = {}
+
+        def queued_call():
+            started = time.monotonic()
+            try:
+                box["result"] = sup.call(
+                    "health", {}, timeout_s=10.0)
+            except BaseException as exc:  # noqa: BLE001
+                box["error"] = exc
+            box["elapsed"] = time.monotonic() - started
+
+        thread = threading.Thread(target=queued_call)
+        try:
+            thread.start()
+            time.sleep(0.5)  # queued behind the saturated slots
+            active[0] = True
+            thread.join(timeout=5.0)
+            assert not thread.is_alive()
+            assert box["elapsed"] < 5.0
+            assert isinstance(box["error"], SidecarError)
+            assert "sidecar_emergency_stopped" in (
+                box["error"].message)
+            # Never sent under the stop, child left in place.
+            assert sends == []
+            assert sup.pid == old_pid
+        finally:
+            active[0] = False
+            for _ in range(acquired):
+                sup._call_slots.release()
+            thread.join(timeout=5.0)
+            sup._child.client = real_client
+        assert sup.health()["status"] == "ok"
+        # Queued restart: hold the lifecycle lock so restart()
+        # passes its entry fence and queues, then land the stop.
+        box.clear()
+        sup._lifecycle_lock.acquire()
+
+        def queued_restart():
+            try:
+                box["result"] = sup.restart()
+            except BaseException as exc:  # noqa: BLE001
+                box["error"] = exc
+
+        thread = threading.Thread(target=queued_restart)
+        thread.start()
+        time.sleep(0.5)  # queued behind the lifecycle lock
+        active[0] = True
+        sup._lifecycle_lock.release()
+        thread.join(timeout=10.0)
+        assert not thread.is_alive()
+        assert isinstance(box["error"], SidecarError)
+        assert "sidecar_emergency_stopped" in box["error"].message
+        # No fresh child spawned under the stop; the entry
+        # fence's latch-stop semantics apply to the queued twin.
+        assert len(spawns) == 1
+        assert sup.pid is None
+        assert sup.emergency_stopped is True
+        active[0] = False
+        assert sup.restart()["status"] == "ok"
+        assert sup.pid not in (None, old_pid)
+        assert len(spawns) == 2
+    finally:
+        active[0] = False
+        sup.stop()
