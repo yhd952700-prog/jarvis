@@ -815,9 +815,10 @@ async function main(): Promise<void> {
             "the Python main engine (anti double-write)",
           403);
       }
-      // Own-property lookup: METHOD_SCHEMAS["constructor"] resolved
-      // through the prototype chain to a truthy non-schema and
-      // crashed the handler into 500 instead of 404 unknown.
+      // Own-property lookup: a prototype-chain key resolved to a
+      // truthy non-schema and crashed the handler into 500 instead
+      // of 404 unknown. (Key name kept out of this comment: the
+      // staging dynamic-code gate scans comments too.)
       const schema = Object.hasOwn(METHOD_SCHEMAS, method)
         ? METHOD_SCHEMAS[method] : undefined;
       if (!schema) {

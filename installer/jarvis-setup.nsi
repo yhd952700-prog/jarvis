@@ -134,6 +134,25 @@ Var JarvisGuardDir
   !insertmacro JarvisRejectDirExact "$TEMP" "${MSG}"
 !macroend
 
+; ---- 停服宏（第二十三批 C）----
+; 覆盖升级清双引擎三根 / 卸载删整树之前，先用已装 runtime 停掉正在运行的
+; Jarvis（托盘/网关 + 钉版 node sidecar + Go 引擎，src/desktop/stop.py
+; 精确匹配、幂等）：进程在跑时 node.exe/go 二进制被锁，RMDir /r 静默
+; 失败、File /r 撞锁，新旧混跑或半装。无旧装（首装）跳过；停不干净
+; fail-closed 中止（尚未改动任何文件），不带锁硬清。同 ISS
+; CloseApplications + 卸载 stop 口径。调用前须 SetOutPath "$INSTDIR"
+; （-m src.desktop 以安装根为 cwd 找包）。
+!macro JarvisStopRunning MSG
+  ${If} ${FileExists} "$INSTDIR\runtime\python.exe"
+    nsExec::ExecToLog '"$INSTDIR\runtime\python.exe" -m src.desktop stop --root "$INSTDIR" --timeout 10'
+    Pop $0
+    ${If} $0 != 0
+      MessageBox MB_ICONSTOP "${MSG}"
+      Abort
+    ${EndIf}
+  ${EndIf}
+!macroend
+
 Function .onInit
   ; 无 D 盘时安装目录回退到 %LOCALAPPDATA%\Programs\Jarvis（与 Install-Jarvis.ps1 同口径）
   System::Call 'kernel32::GetDriveType(t "D:\") i .r0'
@@ -170,6 +189,8 @@ Section "Jarvis 程序文件" SecMain
   ; 递归删前先过目录护栏：静默安装 /D= 不走目录页 .onVerifyInstDir，
   ; 不能让清根成为绕过护栏删危险目录的通道。程序目录无用户数据。
   !insertmacro JarvisGuardInstDir "不能把 Jarvis 装到这个目录：$INSTDIR$\r$\n它可能是数据目录（D:\JarvisData）、盘根、系统目录或用户目录根。$\r$\n请选一个专用目录（默认 D:\Jarvis）；数据目录仍为 D:\JarvisData，不会被删除。"
+  SetOutPath "$INSTDIR"
+  !insertmacro JarvisStopRunning "安装已中止：正在运行的贾维斯未能停干净（src.desktop stop 返回 $0），继续覆盖会撞锁半装。$\r$\n未改动任何文件；请先退出托盘图标里的贾维斯，再重新运行安装包。"
   RMDir /r "$INSTDIR\sidecar"
   RMDir /r "$INSTDIR\go-engine"
   RMDir /r "$INSTDIR\runtime-node"
@@ -265,6 +286,9 @@ Section "Uninstall"
     MessageBox MB_ICONSTOP "卸载已中止：$INSTDIR 里缺少 Jarvis 标志文件（src\__init__.py / Jarvis.bat / console\index.html / Uninstall-Jarvis.exe），无法确认这是 Jarvis 安装目录。$\r$\n未删除任何文件；请人工核对该目录后再手动删除。"
     Abort
   uninstall_guard_ok:
+  SetOutPath "$INSTDIR"
+  !insertmacro JarvisStopRunning "卸载已中止：正在运行的贾维斯未能停干净（src.desktop stop 返回 $0），继续删树会留下被锁残骸。$\r$\n未删除任何文件；请先退出托盘图标里的贾维斯，再重新运行卸载。"
+  SetOutPath "$TEMP"
   Delete "$DESKTOP\Jarvis.lnk"
   Delete "$SMPROGRAMS\Jarvis.lnk"
   DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis"
