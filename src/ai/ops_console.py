@@ -1124,7 +1124,12 @@ def _probe_cost_anomaly(store: OpsStateStore) -> Dict[str, Any]:
         parts.append(f"{alerting}/{total} 个服务达余额告警线")
     if anomalies:
         names = "、".join(a["bot_id"] for a in scan["anomalies"])
-        parts.append(f"{anomalies} 名员工花费突增（{names}）")
+        latest = max(scan["anomalies"],
+                     key=lambda a: (str(a.get("day") or ""),
+                                    str(a.get("bot_id") or "")))
+        parts.append(
+            f"{anomalies} 名员工花费突增（{names}）；"
+            f"最近异常：{latest['bot_id']}（{latest['day']}）")
     elif scan["counts"]["bots"]:
         parts.append("员工日花费无突增")
     if unknown:
