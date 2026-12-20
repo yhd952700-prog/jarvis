@@ -1,6 +1,6 @@
 """后端融合第二十五批分片 D：global_legacy /v1/export 认领面负测。
 
-HOLD2（POST /v1/accounts/unassigned/assign、GET .../items）保留不删；
+HOLD2 旧两接口已于 2026-12-20 Hughes 批删；
 新面 GET /v1/export/unassigned/items + POST /v1/export/unassigned/claim
 为替代认领面：查无主目标/员工、认领给账号。门控：真 root（活树判定，
 admin 声称/树外 legacy/非成员/被移出成员一律中性 404）、条目所属
@@ -238,18 +238,16 @@ def test_export_claim_concurrent_single_winner(env):
     assert len(results) + len(errors) == 4
 
 
-def test_export_claim_routes_registered_and_legacy_kept(env):
-    from src.gateway.org_export import export_router, router
+def test_export_claim_routes_registered_and_legacy_deleted(env):
+    from src.gateway.org_export import export_router
 
     new_paths = {(r.path, tuple(sorted(r.methods or ())))
                  for r in export_router.routes}
     assert ("/v1/export/unassigned/items", ("GET",)) in new_paths
     assert ("/v1/export/unassigned/claim", ("POST",)) in new_paths
-    old_paths = {(r.path, tuple(sorted(r.methods or ())))
-                 for r in router.routes}
-    # HOLD2 保留不删，待 Hughes 批准后另行删除。
-    assert ("/v1/accounts/unassigned/items", ("GET",)) in old_paths
-    assert ("/v1/accounts/unassigned/assign", ("POST",)) in old_paths
+    # HOLD2 旧两接口 2026-12-20 Hughes 批删，不得残留注册。
+    assert not any(r.path.startswith("/v1/accounts/unassigned")
+                   for r in export_router.routes)
     # 30 天规则本体不变。
     from src.common.global_legacy import LEGACY_CLAIM_WINDOW_DAYS, legacy_visible
     assert LEGACY_CLAIM_WINDOW_DAYS == 30

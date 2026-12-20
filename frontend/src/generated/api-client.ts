@@ -106,8 +106,6 @@ export const API_OPERATIONS: Record<string, ApiOperation> = {
   selfregisterv1accountsselfregisterpost: { method: "POST", path: "/v1/accounts/self-register" },
   getselfregistrationv1accountsselfregistrationget: { method: "GET", path: "/v1/accounts/self-registration" },
   setselfregistrationv1accountsselfregistrationpatch: { method: "PATCH", path: "/v1/accounts/self-registration" },
-  assignunassignedv1accountsunassignedassignpost: { method: "POST", path: "/v1/accounts/unassigned/assign" },
-  getunassignedv1accountsunassigneditemsget: { method: "GET", path: "/v1/accounts/unassigned/items" },
   getaccountv1accountsprincipalget: { method: "GET", path: "/v1/accounts/{principal}" },
   reissueactivationv1accountsprincipalactivationcodepost: { method: "POST", path: "/v1/accounts/{principal}/activation-code" },
   updatestatusv1accountsprincipalstatuspatch: { method: "PATCH", path: "/v1/accounts/{principal}/status" },
@@ -160,6 +158,7 @@ export const API_OPERATIONS: Record<string, ApiOperation> = {
   getsnapshotv1avatarstatesnapshotget: { method: "GET", path: "/v1/avatar-state/snapshot" },
   getsnapshotonev1avatarstatesnapshotbotidget: { method: "GET", path: "/v1/avatar-state/snapshot/{bot_id}" },
   streamavatarstatev1avatarstatestreamget: { method: "GET", path: "/v1/avatar-state/stream" },
+  barcodedecodev1barcodedecodepost: { method: "POST", path: "/v1/barcode/decode" },
   besuggestcstatusv1besuggestcstatusget: { method: "GET", path: "/v1/be-suggest-c/status" },
   startbroadcastv1briefingbroadcastpost: { method: "POST", path: "/v1/briefing/broadcast" },
   broadcastpendingv1briefingbroadcastpendingget: { method: "GET", path: "/v1/briefing/broadcast/pending" },
@@ -655,6 +654,8 @@ export const API_OPERATIONS: Record<string, ApiOperation> = {
   deleteallowlistentryv1ownernetguardallowlisthostdelete: { method: "DELETE", path: "/v1/owner/net-guard/allowlist/{host}" },
   owneroverviewv1owneroverviewget: { method: "GET", path: "/v1/owner/overview" },
   ownertasksv1ownertasksget: { method: "GET", path: "/v1/owner/tasks" },
+  pdfinfov1pdfinfopost: { method: "POST", path: "/v1/pdf/info" },
+  pdfrenderv1pdfrenderpost: { method: "POST", path: "/v1/pdf/render" },
   getsettingsv1petsettingsget: { method: "GET", path: "/v1/pet/settings" },
   putsettingsv1petsettingsput: { method: "PUT", path: "/v1/pet/settings" },
   listplansv1plansget: { method: "GET", path: "/v1/plans" },
@@ -1019,4 +1020,4 @@ export const API_OPERATIONS: Record<string, ApiOperation> = {
   getworkspacenamev1workspacenameget: { method: "GET", path: "/v1/workspace/name" },
   updateworkspacenamev1workspacenameput: { method: "PUT", path: "/v1/workspace/name" },
 };
-export const API_OPERATION_COUNT = 1017;
+export const API_OPERATION_COUNT = 1018;
