@@ -626,6 +626,20 @@ class WorkflowStore:
         item["trigger_payload"] = _loads(item.pop("trigger_payload_json"), {})
         return item
 
+    @staticmethod
+    def _visible_space_clause(visible_space_ids):
+        """Space 成员门 SQL 子句（与 task_ledger 同形）：None 不限域；
+        清单内 Space + 无 Space 行可见，其余 space-bound 行不进
+        列表/计数——owner/子树命中不绕成员门。"""
+        if visible_space_ids is None:
+            return None, []
+        allowed = list(dict.fromkeys(
+            str(i) for i in visible_space_ids if str(i)))
+        if not allowed:
+            return "(space_id IS NULL OR space_id = '')", []
+        return ("(space_id IS NULL OR space_id = '' OR space_id IN "
+                f"({','.join('?' for _ in allowed)}))"), allowed
+
     def list_runs(
         self,
         *,
@@ -634,6 +648,7 @@ class WorkflowStore:
         status: Optional[str] = None,
         limit: int = 50,
         offset: int = 0,
+        visible_space_ids: Optional[Sequence[str]] = None,
     ) -> List[Dict[str, Any]]:
         clauses: List[str] = []
         params: List[Any] = []
@@ -649,6 +664,11 @@ class WorkflowStore:
         if status:
             clauses.append("status = ?")
             params.append(status)
+        space_clause, space_params = self._visible_space_clause(
+            visible_space_ids)
+        if space_clause:
+            clauses.append(space_clause)
+            params.extend(space_params)
         where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
         params.extend([limit, offset])
         with self._lock:
@@ -1475,7 +1495,9 @@ class WorkflowStore:
 
     # ── 概览 ────────────────────────────────────────────────
 
-    def summary(self, *, owners: Optional[Sequence[str]] = None) -> Dict[str, Any]:
+    def summary(self, *, owners: Optional[Sequence[str]] = None,
+                visible_space_ids: Optional[Sequence[str]] = None
+                ) -> Dict[str, Any]:
         run_clauses: List[str] = []
         approval_clauses: List[str] = []
         params_runs: List[Any] = []
@@ -1492,6 +1514,13 @@ class WorkflowStore:
             approval_clauses.append(f"owner_account_id IN ({placeholders})")
             params_runs.extend(owners)
             params_approvals.extend(owners)
+        space_clause, space_params = self._visible_space_clause(
+            visible_space_ids)
+        if space_clause:
+            run_clauses.append(space_clause)
+            approval_clauses.append(space_clause)
+            params_runs.extend(space_params)
+            params_approvals.extend(space_params)
         run_where = f" WHERE {' AND '.join(run_clauses)}" if run_clauses else ""
         approval_where = f" WHERE {' AND '.join(approval_clauses)}" if approval_clauses else ""
         with self._lock:
@@ -1508,7 +1537,15 @@ class WorkflowStore:
                 + "status='pending'",
                 params_approvals,
             ).fetchone()
-            defs_row = conn.execute("SELECT COUNT(*) AS n FROM workflow_defs").fetchone()
+            if owners is not None:
+                placeholders = ",".join("?" for _ in owners)
+                defs_row = conn.execute(
+                    "SELECT COUNT(*) AS n FROM workflow_defs "
+                    f"WHERE owner_account_id IN ({placeholders})",
+                    list(owners)).fetchone()
+            else:
+                defs_row = conn.execute(
+                    "SELECT COUNT(*) AS n FROM workflow_defs").fetchone()
         return {
             "definitions": int(defs_row["n"]) if defs_row is not None else 0,
             "runs": counts,
