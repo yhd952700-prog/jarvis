@@ -45,6 +45,7 @@ from .skill_install import (
     stage_upload,
     uninstall as _uninstall_dir,
 )
+from .skill_manifest import approval_problems, manifest_from_declared
 from .skill_runtime import SkillApprovalStore, SkillRuntime
 from .skill_store import SkillConflict, SkillNotFound, SkillStore
 
@@ -187,6 +188,9 @@ def declaration_summary(
         "category": spec.category,
         "permissions": {
             "declared": list(spec.permissions),
+            "manifest": dict(spec.permission_manifest or {}),
+            "requires_approval": list(
+                (spec.permission_manifest or {}).get("requires_approval") or []),
             "capabilities": list(spec.capabilities),
             "allowed_tools": list(spec.allowed_tools),
             "declared_risk": spec.declared_risk,
@@ -281,6 +285,7 @@ def _install_parsed(
     *,
     principal: str,
     origin: str,
+    confirm_permissions: bool = False,
 ) -> Dict[str, Any]:
     """与 HTTP ``_install_parsed`` 同语义的落盘（聊天面用，不抛 HTTP 异常）。
 
@@ -293,6 +298,10 @@ def _install_parsed(
         raise SkillPackageError(
             "依赖未满足，已拒绝安装：" + "；".join(problems)
         )
+    perm_problems = approval_problems(
+        spec.permission_manifest, confirmed=confirm_permissions)
+    if perm_problems:
+        raise SkillPackageError("；".join(perm_problems))
     record: Optional[Dict[str, Any]] = None
     try:
         record = store.create(
@@ -304,6 +313,7 @@ def _install_parsed(
             dependencies=spec.dependencies,
             capabilities=list(spec.capabilities),
             declared_permissions=list(spec.permissions),
+            permission_manifest=dict(spec.permission_manifest or {}),
             declared_risk=spec.declared_risk,
             content=spec.content,
             origin=origin,
@@ -381,23 +391,24 @@ def _rollback_record(store: SkillStore, skill_id: str) -> None:
         logger.exception("skill_packages: rollback package %s failed", skill_id)
 
 
-def install_from_path(path: str, *, principal: str = "chat") -> Dict[str, Any]:
+def install_from_path(
+    path: str, *, principal: str = "chat", confirm_permissions: bool = False
+) -> Dict[str, Any]:
     """从本机路径安装技能包（目录/zip/md/json），与 HTTP /install/local 同语义。"""
     try:
         with stage_path(path) as staged:
             spec = _parse_staged(staged, staged.manifest_name)
             return _install_parsed(
-                spec,
-                staged,
-                principal=principal,
-                origin=path,
+                spec, staged, principal=principal, origin=path,
+                confirm_permissions=confirm_permissions,
             )
     except (SkillInstallError, SkillImportError) as exc:
         raise SkillPackageError(str(exc)) from exc
 
 
 def install_from_upload(
-    filename: str, data: bytes, *, principal: str = "chat"
+    filename: str, data: bytes, *, principal: str = "chat",
+    confirm_permissions: bool = False,
 ) -> Dict[str, Any]:
     """从上传内容安装技能包（zip/md/json）。"""
     suffix = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
@@ -408,10 +419,9 @@ def install_from_upload(
                 (spec.runtime or {}).get("entrypoints")
             )
             return _install_parsed(
-                spec,
-                staged if materialize else None,
-                principal=principal,
-                origin=filename,
+                spec, staged if materialize else None,
+                principal=principal, origin=filename,
+                confirm_permissions=confirm_permissions,
             )
     except (SkillInstallError, SkillImportError) as exc:
         raise SkillPackageError(str(exc)) from exc
@@ -424,6 +434,7 @@ def _upgrade_parsed(
     *,
     principal: str,
     origin: str,
+    confirm_permissions: bool = False,
 ) -> Dict[str, Any]:
     """与 HTTP upgrade 同语义：覆盖落盘 + 同步注册表包级字段 + 授权失效。"""
     store = SkillStore()
@@ -443,6 +454,11 @@ def _upgrade_parsed(
         raise SkillPackageError(
             "新版依赖未满足，已拒绝升级（旧版保持不变）：" + "；".join(problems)
         )
+    perm_problems = approval_problems(
+        spec.permission_manifest, confirmed=confirm_permissions)
+    if perm_problems:
+        raise SkillPackageError(
+            "；".join(perm_problems) + "（旧版保持不变）")
     entrypoints = list((spec.runtime or {}).get("entrypoints") or [])
     try:
         staged.finalize(entrypoints)
@@ -472,6 +488,8 @@ def _upgrade_parsed(
             description=spec.description,
             source_tier=resolve_source_tier(spec.source_tier, record_source="imported"),
             category=spec.category,
+            declared_permissions=list(spec.permissions),
+            permission_manifest=dict(spec.permission_manifest or {}),
         )
     except SkillInstallError as exc:
         raise SkillPackageError(str(exc)) from exc
@@ -491,28 +509,32 @@ def _upgrade_parsed(
 
 
 def upgrade_from_path(
-    skill_id: str, path: str, *, principal: str = "chat"
+    skill_id: str, path: str, *, principal: str = "chat",
+    confirm_permissions: bool = False,
 ) -> Dict[str, Any]:
     """用本机路径的新包升级一个已装技能。"""
     try:
         with stage_path(path) as staged:
             spec = _parse_staged(staged, staged.manifest_name)
             return _upgrade_parsed(
-                skill_id, spec, staged, principal=principal, origin=path
+                skill_id, spec, staged, principal=principal, origin=path,
+                confirm_permissions=confirm_permissions,
             )
     except (SkillInstallError, SkillImportError) as exc:
         raise SkillPackageError(str(exc)) from exc
 
 
 def upgrade_from_upload(
-    skill_id: str, filename: str, data: bytes, *, principal: str = "chat"
+    skill_id: str, filename: str, data: bytes, *, principal: str = "chat",
+    confirm_permissions: bool = False,
 ) -> Dict[str, Any]:
     """用上传的新包升级一个已装技能。"""
     try:
         with stage_upload(filename, data) as staged:
             spec = _parse_staged(staged, staged.manifest_name)
             return _upgrade_parsed(
-                skill_id, spec, staged, principal=principal, origin=filename
+                skill_id, spec, staged, principal=principal, origin=filename,
+                confirm_permissions=confirm_permissions,
             )
     except (SkillInstallError, SkillImportError) as exc:
         raise SkillPackageError(str(exc)) from exc
@@ -599,6 +621,10 @@ def list_packages() -> List[Dict[str, Any]]:
                 "package_installed": bool(package),
                 "package_hash": package.get("package_hash") or "",
                 "dependencies": list(record.get("dependencies") or []),
+                "permission_manifest": (
+                    dict(record.get("permission_manifest") or {})
+                    or manifest_from_declared(
+                        record.get("declared_permissions") or [])),
             }
         )
     return out
