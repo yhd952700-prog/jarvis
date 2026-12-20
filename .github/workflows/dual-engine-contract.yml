@@ -59,6 +59,12 @@ on:
       - "tests/test_packaging_version_authority_equivalence.py"
       - "ui2-clean/**"
       - "ui2-workbench/**"
+      - "requirements.txt"
+      - "src/integrations/*/SBOM-*.json"
+      - "src/integrations/*/LICENSE.txt"
+      - "src/integrations/*/NOTICE.txt"
+      - "src/integrations/*/THIRD_PARTY_NOTICES.md"
+      - "packaging/licenses/**"
   pull_request:
     paths:
       - "sidecar/**"
@@ -110,6 +116,12 @@ on:
       - "tests/test_packaging_version_authority_equivalence.py"
       - "ui2-clean/**"
       - "ui2-workbench/**"
+      - "requirements.txt"
+      - "src/integrations/*/SBOM-*.json"
+      - "src/integrations/*/LICENSE.txt"
+      - "src/integrations/*/NOTICE.txt"
+      - "src/integrations/*/THIRD_PARTY_NOTICES.md"
+      - "packaging/licenses/**"
   workflow_dispatch:
 
 permissions:

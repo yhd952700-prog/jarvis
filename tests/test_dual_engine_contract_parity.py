@@ -236,6 +236,18 @@ def test_contract_ci_covers_all_dual_engine_tests():
     # changes there must trigger this workflow (it runs the test).
     for surface in ("ui2-clean/**", "ui2-workbench/**"):
         assert workflow.count(f'"{surface}"') == 2, surface
+    # Thirteenth C: generate_sbom derives the root SBOM from
+    # requirements.txt and the per-family integration SBOM /
+    # license / notice registrations, and third-party notices
+    # read packaging/licenses -- changes there must trigger this
+    # workflow or compliance drift merges untested.
+    for surface in ("requirements.txt",
+                    "src/integrations/*/SBOM-*.json",
+                    "src/integrations/*/LICENSE.txt",
+                    "src/integrations/*/NOTICE.txt",
+                    "src/integrations/*/THIRD_PARTY_NOTICES.md",
+                    "packaging/licenses/**"):
+        assert workflow.count(f'"{surface}"') == 2, surface
     run_list = workflow.split("-m pytest", 1)[1]
     for name in ("test_installer_required_files.py",
                  "test_toolchain_pins.py",
