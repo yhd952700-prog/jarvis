@@ -28,7 +28,7 @@ KNOWLEDGE_STORES: Tuple[Dict[str, Any], ...] = (
         "write_owner": "src.ai.knowledge.service（HTTP /v1/knowledge/enterprise）",
         "owner_field": "kb_documents.owner",
         "space_field": "kb_documents.space_id / kb_categories.space_id",
-        "retrieval": "FTS5 BM25（service.search），Viewer 账号+可见性+Space 交集",
+        "retrieval": "tantivy BM25 权威（service.search，按 Space 物理隔离索引；FTS5 降级保留并注明），Viewer 账号+可见性+Space 交集，SQLite 唯一账本",
     },
     {
         "id": "vector_index",
