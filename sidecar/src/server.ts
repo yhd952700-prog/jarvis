@@ -97,6 +97,12 @@ function parseBootConfig(line: string): BootConfig {
   } catch {
     fatal("CONTRACT_INVALID", "boot config is not valid JSON");
   }
+  if (typeof parsed !== "object" || parsed === null ||
+      Array.isArray(parsed)) {
+    // `null` used to crash Object.keys with an uncaught stack
+    // (exit 1); every malformed boot gets the one fatal JSON.
+    fatal("CONTRACT_INVALID", "boot config must be a JSON object");
+  }
   const config = parsed as Record<string, unknown>;
   const keys = Object.keys(config).sort();
   if (JSON.stringify(keys) !== JSON.stringify(["host", "port", "token"])) {
@@ -667,7 +673,10 @@ async function main(): Promise<void> {
         throw new RpcError("METHOD_UNKNOWN", "only POST /rpc is served", 404);
       }
       const contentType = req.headers["content-type"] ?? "";
-      if (!contentType.toLowerCase().startsWith("application/json")) {
+      // Exact media type: a prefix check let application/jsonx
+      // (and any json-prefixed type) through the contract gate.
+      const mediaType = contentType.split(";")[0].trim().toLowerCase();
+      if (mediaType !== "application/json") {
         throw new RpcError(
           "CONTRACT_INVALID",
           "Content-Type must be application/json",
@@ -681,7 +690,13 @@ async function main(): Promise<void> {
       } catch {
         throw new RpcError("CONTRACT_INVALID", "request is not valid JSON", 400);
       }
-      if (typeof envelope.id === "string") requestId = envelope.id;
+      // Adopt the id for error responses only inside the schema
+      // bound: an unauthenticated huge id was echoed whole in the
+      // signed error body (amplification + chosen-id signing).
+      if (typeof envelope.id === "string" &&
+          envelope.id.length >= 1 && envelope.id.length <= 128) {
+        requestId = envelope.id;
+      }
       validate(REQUEST_ENVELOPE_SCHEMA, envelope);
       const timestampMs = envelope.timestamp_ms as number;
       const nonce = envelope.nonce as string;
@@ -732,7 +747,11 @@ async function main(): Promise<void> {
             "the Python main engine (anti double-write)",
           403);
       }
-      const schema = METHOD_SCHEMAS[method];
+      // Own-property lookup: METHOD_SCHEMAS["constructor"] resolved
+      // through the prototype chain to a truthy non-schema and
+      // crashed the handler into 500 instead of 404 unknown.
+      const schema = Object.hasOwn(METHOD_SCHEMAS, method)
+        ? METHOD_SCHEMAS[method] : undefined;
       if (!schema) {
         throw new RpcError("METHOD_UNKNOWN", `unknown method '${method}'`, 404);
       }
