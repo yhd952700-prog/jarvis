@@ -382,6 +382,8 @@ export const API_OPERATIONS: Record<string, ApiOperation> = {
   rehearsev1evolutionexperimentsexpidrehearsepost: { method: "POST", path: "/v1/evolution/experiments/{exp_id}/rehearse" },
   replayv1evolutionexperimentsexpidreplayget: { method: "GET", path: "/v1/evolution/experiments/{exp_id}/replay" },
   rollbackv1evolutionexperimentsexpidrollbackpost: { method: "POST", path: "/v1/evolution/experiments/{exp_id}/rollback" },
+  claimexportunassignedv1exportunassignedclaimpost: { method: "POST", path: "/v1/export/unassigned/claim" },
+  getexportclaimitemsv1exportunassigneditemsget: { method: "GET", path: "/v1/export/unassigned/items" },
   listexternalpluginsv1externalpluginsget: { method: "GET", path: "/v1/external-plugins" },
   installexternalpluginv1externalpluginspost: { method: "POST", path: "/v1/external-plugins" },
   getexternalpluginv1externalpluginspluginidget: { method: "GET", path: "/v1/external-plugins/{plugin_id}" },
@@ -1025,4 +1027,4 @@ export const API_OPERATIONS: Record<string, ApiOperation> = {
   getworkspacenamev1workspacenameget: { method: "GET", path: "/v1/workspace/name" },
   updateworkspacenamev1workspacenameput: { method: "PUT", path: "/v1/workspace/name" },
 };
-export const API_OPERATION_COUNT = 1023;
+export const API_OPERATION_COUNT = 1025;
