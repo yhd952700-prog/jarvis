@@ -44,7 +44,7 @@ export interface SettingsSnapshot {
     fleet: string; fleetState: string; fleetTag: string;
     daily: string; dailyState: string; dailyTag: string;
     inbox: string; inboxState: string; inboxTag: string;
-    kb: string; kbState: string; kbTag: string;
+    kb: string; kbState: string; kbTag: string; kbDetail: string;
     ledger: string; ledgerState: string; ledgerTag: string;
     skillRun: string; skillRunState: string; skillRunTag: string;
     routineRun: string; routineRunState: string; routineRunTag: string;
@@ -210,7 +210,10 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
       </Line>
       <Line t="企业知识库" d={o.kb} state={o.kbState}>
         <Tag t={o.kbTag} />
+        {btn("kb-expiring", o.busy === "kb-expiring" ? "读取中…" : "看临期文档",
+          "", o.busy === "kb-expiring")}
       </Line>
+      {o.kbDetail && <Line t="临期文档" d={o.kbDetail} />}
       <Line t="操作台账本" d={o.ledger} state={o.ledgerState}>
         <Tag t={o.ledgerTag} />
       </Line>
@@ -510,8 +513,8 @@ function P35OpsFold({ group, snap, bridge }: {
             {btn("新建提醒", "do", "reminder-create")}</>)}
           {rows("reminders", (_r, i) => btn("删除", "act", "reminders-delete", i))}
           {head("例行程序", "启停/手动跑/跳过下次/删除；新建/改名/运行记录在下一卡", "routines")}
-          {row("全部例行", o.routinesPausedAll ? "当前全部暂停中" : "暂停后例行不自动执行",
-            btn(o.routinesPausedAll ? "恢复全部" : "暂停全部", "do", "routines-pause-all"))}
+          {row("全部例行", o.routinesPausedAll ? "当前全部暂停中" : "暂停后例行不自动执行", <>
+            {btn(o.routinesPausedAll ? "恢复全部" : "暂停全部", "do", "routines-pause-all")}</>)}
           {rows("routines", (r, i) => <>
             {btn(r.enabled ? "停用" : "启用", "act", "routines-toggle", i)}
             {btn("手动跑", "act", "routines-run", i)}
@@ -647,6 +650,7 @@ function P35OpsFold({ group, snap, bridge }: {
           {btn("查认领", "fload", "claims")}
           {inp("govBot", "员工标识", 130)}
           {inp("govTool", "工具名", 130)}
+          {btn("查工具名单", "fdo", "gov-tool-list")}
           {btn("授予工具", "fdo", "gov-tool-grant")}
           {btn("撤销工具", "fdo", "gov-tool-revoke")}</>)}
         {rows("claims", () => null)}
