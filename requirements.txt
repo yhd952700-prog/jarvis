@@ -482,6 +482,8 @@ opentelemetry-util-http==0.66b2
     #   -c requirements.txt
     #   opentelemetry-instrumentation-asgi
     #   opentelemetry-instrumentation-fastapi
+orjson==3.13.0
+    # via jarvis-ai-os (pyproject.toml)
 packaging==26.3
     # via
     #   -c requirements.txt

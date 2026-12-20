@@ -23,6 +23,12 @@ dependencies = [
     # MIT，随包锁 2.50.4、SBOM/许可清单在册，此前仅 pydantic
     # 传递依赖、src 零直接 import）。锁再生只差直接依赖边。
     "pydantic-core>=2.50.0",
+    # orjson：JSON 序列化主底座（2026-12-19 Hughes 触发候选令分片 C
+    # 真装入 src/common/json_codec 单出口，dumps 实测约 3 倍于
+    # pydantic-core；解析面仍归 pydantic-core，orjson loads 大整数
+    # 静默丢精度且实测更慢，不装。MPL-2.0 AND (Apache-2.0 OR MIT)，
+    # 仅未修改轮子、文件级义务登记 oss-registry；此前已出锁零 import）。
+    "orjson>=3.10.0",
     "pydantic-settings>=2.3.0",
     # structlog：src 唯一结构化日志权威（2026-12-19 全球扩展第三批分片 C
     # 真替换手写 reliability._JsonFormatter；MIT OR Apache-2.0，随包 26.1.0）。

@@ -431,13 +431,20 @@ components:
     import_name: orjson
     license: MPL-2.0 AND (Apache-2.0 OR MIT)
     category: performance
-    used: "partial"
+    used: "yes"
     risk: review
     acknowledged: >-
       含 MPL-2.0 成分（文件级 copyleft）。仅作为未修改的第三方轮子使用，
-      不修改其源码，故不触发 MPL 的源码公开义务。
-    action: 实测在本项目负载下无收益（响应体仅数百字节，耗时由 DB/审计计数主导），
-      已搁置启用；待出现大响应体端点且 profiler 指认序列化为瓶颈时再启用
+      不修改其源码，故不触发 MPL 的源码公开义务；分发时保留轮子内
+      LICENSE-MPL-2.0 / LICENSE-APACHE / LICENSE-MIT 许可文本与
+      版权声明（NOTICE 构建期扫描自动列示），不删除不改写。
+      若未来修改 orjson 源码文件，须按 MPL-2.0 §3 公开被修改文件的
+      源码并保留许可声明，届时另行登记评估。
+    action: JSON 序列化主底座（2026-12-19 Hughes 触发候选令分片 C 真装入
+      src/common/json_codec 单出口：dumps 实测约 3 倍于 pydantic-core，
+      扩展类型回落 pydantic-core，解析面仍归 pydantic-core——orjson
+      loads 大整数静默丢精度且实测更慢，不装；pyproject 直接声明
+      orjson>=3.10.0，uv.lock/requirements 锁定 3.13.0，SBOM/清单同步）
 
   # ---------------- LLM 供应商 SDK ----------------
   - name: openai
