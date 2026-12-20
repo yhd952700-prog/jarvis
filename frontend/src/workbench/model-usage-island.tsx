@@ -44,6 +44,7 @@ export interface UsageSnapshot {
 export interface UsageBridge {
   formatCents(cents: number): string;
   formatTokens(n: number): string;
+  formatNumber(n: number): string;
   onDays(days: number): void;
   onSpace(spaceId: string): void;
   onRefresh(): void;
@@ -65,7 +66,6 @@ export function formatMoney(
   return fmt(cost) + (complete === false ? "（已知部分）" : "");
 }
 
-const num = (n: number) => Number(n || 0).toLocaleString("zh-CN");
 const lineStyle: React.CSSProperties = {
   display: "flex", justifyContent: "space-between", gap: 12, padding: "6px 0",
   borderBottom: "1px solid var(--line)", fontSize: 13,
@@ -166,11 +166,11 @@ function UsagePanel({ snap, bridge }: { snap: UsageSnapshot; bridge: UsageBridge
                 )}
                 <div className="cards">
                   <div className="card"><div className="k">调用次数</div>
-                    <div className="big">{num(d.calls)}</div>
+                    <div className="big">{bridge.formatNumber(d.calls)}</div>
                     <p>{snap.days ? "近" + snap.days + "天" : "全部"}{snap.spaceId ? " · 本空间" : ""}</p></div>
                   <div className="card"><div className="k">总 Token</div>
-                    <div className="big">{num(d.totalTokens)}</div>
-                    <p>输入 {num(d.tokensIn)} · 输出 {num(d.tokensOut)}</p></div>
+                    <div className="big">{bridge.formatNumber(d.totalTokens)}</div>
+                    <p>输入 {bridge.formatNumber(d.tokensIn)} · 输出 {bridge.formatNumber(d.tokensOut)}</p></div>
                   <div className="card"><div className="k">费用</div>
                     <div className="big" style={{ fontSize: 22 }}>
                       {formatMoney(bridge, d.cost, d.costComplete, d.costKnown)}
@@ -188,9 +188,9 @@ function UsagePanel({ snap, bridge }: { snap: UsageSnapshot; bridge: UsageBridge
                 {snap.rep && (
                   <>
                     <div className="card" style={{ marginTop: 12 }}>
-                      <div className="k">趋势与预测（近{num(snap.rep.days)}天）</div>
-                      <Line a="与上一周期调用差" b={num(snap.rep.callsDelta)} />
-                      <Line a="与上一周期 Token 差" b={num(snap.rep.tokensDelta)} />
+                      <div className="k">趋势与预测（近{bridge.formatNumber(snap.rep.days)}天）</div>
+                      <Line a="与上一周期调用差" b={bridge.formatNumber(snap.rep.callsDelta)} />
+                      <Line a="与上一周期 Token 差" b={bridge.formatNumber(snap.rep.tokensDelta)} />
                       <Line a="未来30天已知费用预测"
                         b={"$" + Number(snap.rep.forecast30dKnown || 0).toFixed(4)} />
                       <p style={{ fontSize: 12, color: "var(--ink2)" }}>{snap.rep.forecastBasis}</p>
@@ -226,7 +226,7 @@ function UsagePanel({ snap, bridge }: { snap: UsageSnapshot; bridge: UsageBridge
                     <div className="k">员工后端硬预算（已配置）</div>
                     {snap.hardBudgets.map((b) => (
                       <Line key={b.name}
-                        a={`${b.name} · ${b.periodLabel} · 已用 ${num(b.calls)} 次${b.exceeded ? " · 已超限" : ""}`}
+                        a={`${b.name} · ${b.periodLabel} · 已用 ${bridge.formatNumber(b.calls)} 次${b.exceeded ? " · 已超限" : ""}`}
                         b={(
                           <button className="chip" onClick={() => bridge.onRemoveBudget(b.name)}>
                             {snap.confirmRemove === b.name ? "确认移除硬预算" : "移除硬预算"}

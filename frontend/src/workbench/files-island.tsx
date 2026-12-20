@@ -135,6 +135,10 @@ export function normalizeArtifacts(sources: ArtifactSource[]): IslandArtifact[] 
 }
 
 export interface FilesBridge {
+  // Formatting single authority: host JarvisFormat (Intl), same channel
+  // pattern as UsageBridge.formatCents. No island-local formatters.
+  formatBytes(size: number | null): string;
+  formatDateTime(epoch: number | null): string;
   onView(artifact: IslandArtifact): void;
   onDownload(artifact: IslandArtifact): void;
   onOpen(artifact: IslandArtifact): void;
@@ -155,13 +159,6 @@ const KIND_LABEL: Record<ArtifactKind, string> = {
 
 const PREVIEW_CAP = 8000;
 
-function sizeLabel(size: number | null): string {
-  if (size == null || !(size >= 0)) return "";
-  if (size < 1024) return size + " 字节";
-  if (size < 1024 * 1024) return (size / 1024).toFixed(1) + " KB";
-  return (size / 1024 / 1024).toFixed(1) + " MB";
-}
-
 function PreviewView({
   preview,
   bridge,
@@ -175,7 +172,7 @@ function PreviewView({
       <b>{preview.name}</b>
       <small>
         {KIND_LABEL[preview.kind]}
-        {sizeLabel(preview.size) ? " · " + sizeLabel(preview.size) : ""}
+        {bridge.formatBytes(preview.size) ? " · " + bridge.formatBytes(preview.size) : ""}
         {preview.path ? " · " + preview.path : ""}
       </small>
       {preview.loading ? (
@@ -207,13 +204,6 @@ function PreviewView({
       </div>
     </div>
   );
-}
-
-function trashTimeLabel(deletedAt: number | null): string {
-  if (deletedAt == null || !(deletedAt > 0)) return "";
-  const ms = deletedAt > 1e12 ? deletedAt : deletedAt * 1000;
-  const d = new Date(ms);
-  return Number.isNaN(d.getTime()) ? "" : d.toLocaleString();
 }
 
 function TrashView({
@@ -310,7 +300,7 @@ function TrashView({
             {trash.entries.map((entry) => {
               const name =
                 entry.path.split("/").filter(Boolean).pop() || entry.path;
-              const when = trashTimeLabel(entry.deletedAt);
+              const when = bridge.formatDateTime(entry.deletedAt);
               const restoring = trash.restoringId === entry.backupId;
               const purging = trash.purgingId === entry.backupId;
               const confirmingRestore = confirm === "restore:" + entry.backupId;
@@ -421,7 +411,7 @@ export function FilesIslandView({
             <b>{a.name}</b>
             <small>
               {KIND_LABEL[a.kind]}
-              {sizeLabel(a.size) ? " · " + sizeLabel(a.size) : ""}
+              {bridge.formatBytes(a.size) ? " · " + bridge.formatBytes(a.size) : ""}
               {" · 来自：" + a.from}
             </small>
             <div className="bc-acts">

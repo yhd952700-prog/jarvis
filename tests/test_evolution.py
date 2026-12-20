@@ -129,6 +129,7 @@ class TestDeployGuard:
         eid = eng.propose("desc", baseline_metric=1.0, proposed_change="x")
         eng.benchmark(eid, observed_metric=1.5)
         eng.approve(eid, approver="alice")
+        eng.rehearse(eid, [__import__("sys").executable, "-c", "pass"], ".")
         assert eng.deploy(eid) is True
         assert eng.get(eid).status == ExperimentStatus.APPLIED
 
@@ -168,6 +169,7 @@ class TestRollbackAndReject:
         assert eng.rollback(eid) is False
         assert eng.get(eid).status == ExperimentStatus.APPROVED
         # now deploy then roll back
+        eng.rehearse(eid, [__import__("sys").executable, "-c", "pass"], ".")
         assert eng.deploy(eid) is True
         assert eng.rollback(eid) is True
         assert eng.get(eid).status == ExperimentStatus.ROLLED_BACK
@@ -200,6 +202,7 @@ class TestMonitor:
         eid = eng.propose("desc", baseline_metric=1.0, proposed_change="x")
         eng.benchmark(eid, observed_metric=1.5)
         eng.approve(eid, approver="alice")
+        eng.rehearse(eid, [__import__("sys").executable, "-c", "pass"], ".")
         eng.deploy(eid)
         res = eng.monitor(eid, metric=1.6)
         assert res["baseline"] == pytest.approx(1.0)
@@ -221,6 +224,7 @@ class TestHistory:
         eid = eng.propose("desc", baseline_metric=1.0, proposed_change="x")
         eng.benchmark(eid, observed_metric=1.5)
         eng.approve(eid, approver="bob")
+        eng.rehearse(eid, [__import__("sys").executable, "-c", "pass"], ".")
         eng.deploy(eid)
         eng.monitor(eid, metric=1.4)
         events = [h["event"] for h in eng.history(eid)]
@@ -228,6 +232,7 @@ class TestHistory:
             "proposed",
             "benchmarked",
             "approved",
+            "rehearsed",
             "deployed",
             "monitored",
         ]
