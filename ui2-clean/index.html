@@ -725,7 +725,15 @@ body.mobile .jc-npanel{width:min(300px,calc(100vw - 28px))}
 .jc-session-row small{display:block;color:var(--ink3);font-size:12px;margin-top:2px;overflow-wrap:anywhere}
 .jc-sessions .row2{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
 .jc-sessions input{flex:1;min-width:140px;padding:9px;border:1px solid var(--line,#ddd);border-radius:10px}
-.ph-menu-pop{left:12px;right:auto;top:auto;bottom:76px;width:min(260px,calc(100vw - 24px))}
+.ph-sheet-scrim{position:fixed;inset:0;background:rgba(20,16,12,.32);border:0;padding:0;z-index:57}
+.ph-sheet{position:fixed;left:0;right:0;bottom:0;z-index:58;background:var(--raised);border-radius:var(--rd-16) var(--rd-16) 0 0;box-shadow:var(--shadow-float);padding:var(--sp-2) var(--sp-4) calc(var(--sp-4) + env(safe-area-inset-bottom));animation:phSheetIn var(--dur-drawer) var(--ease-out);touch-action:pan-y}
+@keyframes phSheetIn{from{transform:translateY(100%)}to{transform:none}}
+.ph-sheet-handle{width:44px;height:24px;margin:0 auto;display:grid;place-items:center;cursor:grab;touch-action:none}
+.ph-sheet-handle::before{content:"";width:36px;height:4px;border-radius:2px;background:var(--line)}
+.ph-sheet .mp-h{display:flex;align-items:center;gap:var(--sp-2);padding:var(--sp-1) var(--sp-2);border-bottom:1px solid var(--line);margin-bottom:var(--sp-2)}
+.ph-sheet .mp-h img{width:36px;height:36px;border-radius:var(--rd-12);object-fit:cover}
+.ph-sheet .mp-h b{font-size:var(--fs-15);display:block}.ph-sheet .mp-h span{font-size:var(--fs-12);color:var(--ink3)}
+.ph-edge-swipe{position:fixed;left:0;top:0;bottom:0;width:24px;z-index:56;touch-action:pan-y}
 .ph-chat-who{flex:1;min-width:0}.ph-chat-who b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ph-chat-state{font-size:var(--fs-12);color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ph-settings-btn{flex:none}.ph-head .space-sel{flex:1;min-width:0}
 .jc-voice-mount,.jc-voice-bar-mount{display:contents}.jc-mic{flex:none;width:40px;height:40px;border:0;border-radius:50%;background:transparent;color:var(--ink2);cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
@@ -847,7 +855,6 @@ select{padding-right:34px}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none;transition:none;scroll-behavior:auto}}
 body.mobile button{min-height:44px;min-width:44px}
 }
-.card p{font-size:var(--fs-13);color:var(--ink2)}
 /* Usage charts: structural rules adapted from uPlot 1.6.32 CSS (MIT,
    Copyright (c) 2022 Leon Sorokin), token-mapped, legend/points off in
    the island so their rules are not carried. */

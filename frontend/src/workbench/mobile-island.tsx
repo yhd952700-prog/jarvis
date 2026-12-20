@@ -1,13 +1,16 @@
 // Mobile Companion island: phone chrome only (top bar, bottom bar,
-// menu popover, chat detail header). Information architecture follows
-// Rakazo mobile (Apache-2.0, upstream 1cf4ae33; RN not ported, shape
-// only): settings top-left, single orange create "+" top-right,
-// apps/tools/skills bottom-left, no drawer. The roster, chat stream
-// and computer panel are the SAME islands as desktop (responsive,
-// one component set); this island never forks business rendering.
-// State authority stays with the adapter/store bridge snapshot.
+// bottom-sheet menu, chat detail header). Information architecture
+// follows Rakazo mobile (Apache-2.0, upstream 1cf4ae33; RN not ported,
+// shape only): settings top-left, single orange create "+" top-right,
+// apps/tools/skills bottom-left. Sheet drag + edge-swipe gestures run
+// on @use-gesture/react (MIT 10.3.1, mature gesture core; vaul/Radix
+// Dialog rejected: second modal authority + portal/CSS surface).
+// The roster, chat stream and computer panel are the SAME islands as
+// desktop (responsive, one component set); this island never forks
+// business rendering. State authority stays with the bridge snapshot.
 import React from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { useDrag } from "@use-gesture/react";
 
 export interface MobileSnapshot {
   spaceLabel: string;
@@ -111,28 +114,51 @@ export function MobileFootView({ snap, bridge }: { snap: MobileSnapshot; bridge:
 }
 
 export function MobileMenuView({ snap, bridge }: { snap: MobileSnapshot; bridge: MobileBridge }) {
+  const [dy, setDy] = React.useState(0);
+  const bind = useDrag(
+    ({ movement: [, my], velocity: [, vy], last }) => {
+      const y = Math.max(0, my);
+      if (!last) { setDy(y); return; }
+      setDy(0);
+      if (y > 72 || vy > 0.45) bridge.onMenuToggle();
+    },
+    { axis: "y", filterTaps: true, pointer: { touch: true } },
+  );
   if (!snap.menuOpen) return null;
   return (
-    <div className="menu-pop on ph-menu-pop" role="menu" aria-label="工作台菜单">
-      <div className="mp-h">
-        <img src={snap.eggSrc} alt="贾维斯" />
-        <div><b>JARVIS</b><span>AI 员工工作台</span></div>
+    <>
+      <button type="button" className="ph-sheet-scrim" aria-label="关闭菜单"
+        onClick={() => bridge.onMenuToggle()} />
+      <div className="ph-sheet" role="menu" aria-label="工作台菜单"
+        style={{ transform: dy ? `translateY(${dy}px)` : undefined }}>
+        <div className="ph-sheet-handle" aria-hidden="true" {...bind()} />
+        <div className="mp-h">
+          <img src={snap.eggSrc} alt="贾维斯" />
+          <div><b>JARVIS</b><span>AI 员工工作台</span></div>
+        </div>
+        <nav className="nav">
+          {MENU.map(([view, label]) => (
+            <button type="button" key={view} role="menuitem"
+              className={snap.currentView === view ? "on" : ""}
+              onClick={() => bridge.onMenuGo(view)}>{label}</button>
+          ))}
+        </nav>
       </div>
-      <nav className="nav">
-        {MENU.map(([view, label]) => (
-          <button type="button" key={view} role="menuitem"
-            className={snap.currentView === view ? "on" : ""}
-            onClick={() => bridge.onMenuGo(view)}>{label}</button>
-        ))}
-      </nav>
-    </div>
+    </>
   );
 }
 
 export function MobileDetailHeadView({ snap, bridge }: { snap: MobileSnapshot; bridge: MobileBridge }) {
   const e = snap.employee;
+  const bindEdge = useDrag(
+    ({ movement: [mx], velocity: [vx], last }) => {
+      if (last && (mx > 72 || vx > 0.45)) bridge.onBack();
+    },
+    { axis: "x", filterTaps: true, pointer: { touch: true } },
+  );
   return (
     <>
+      <div className="ph-edge-swipe" aria-hidden="true" {...bindEdge()} />
       <button type="button" className="ph-back" aria-label="返回"
         onClick={() => bridge.onBack()}>‹</button>
       <span className={"face av-anim-" + (e ? e.status : "idle")}>
