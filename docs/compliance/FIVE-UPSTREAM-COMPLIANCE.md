@@ -2100,7 +2100,7 @@ SOFTWARE.
 - LICENSE.txt unchanged verbatim copy.
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `99ce484ed782f7602c66ff4d7c478ea3`, 33932 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `0fdd8581eb42b1ddd1325a4d4d4cba72`, 35883 bytes, verbatim)
 
 ````json
 {
@@ -2500,6 +2500,29 @@ SOFTWARE.
         "src/evaluation/metrics.py"
       ],
       "wiring_status": "wired default on: numeric evaluation metrics"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, agreement call raises, no score fabricated)",
+      "jarvis_path": "src/dual_engine/agreement_metrics.py",
+      "jarvis_paths": [
+        "src/dual_engine/agreement_metrics.py",
+        "sidecar/src/agreement-metrics.ts",
+        "src/evaluation/human_eval.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine twenty-ninth batch A (2026-12-19): inter-annotator agreement judgement (Cohen's kappa, Fleiss' kappa, Krippendorff's alpha interval form, majority-vote consensus with zero contracts) true-ported to TypeScript sole authority sidecar/src/agreement-metrics.ts (IPC evaluation.agreement, Space envelope guard with global_legacy bucket, fail-closed no fallback, no score fabricated when the core is down); Python src/evaluation/human_eval.py judgement deleted, adapter only over src/dual_engine/agreement_metrics.py (annotation data stays Python; labels identity-encoded to integer codes in first-appearance order, only codes and numeric ratings cross IPC, never label text, user content or a credential; mean aggregation stays in the descriptive-stats core). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (4700-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/agreement-metrics.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/evaluation/human_eval.py"
+      ],
+      "wiring_status": "wired default on: inter-annotator agreement metrics"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",
