@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional
 
 from src.common.data_paths import repo_root, resolve_store_path
+from src.common.json_codec import loads_or as _loads
 
 DB_ENV_VAR = "JARVIS_MODEL_HUB_DB"
 DB_FILENAME = "model_hub.db"
@@ -149,15 +150,6 @@ _BINDING_COLS = (
     "agent_id", "mode", "default_model_pk", "fallback_model_pk",
     "fallback_policy", "task_rules", "created_at", "updated_at",
 )
-
-
-def _loads(value: Optional[str], default: Any) -> Any:
-    if value is None:
-        return default
-    try:
-        return json.loads(value)
-    except (TypeError, ValueError):
-        return default
 
 
 def _provider_row(row: sqlite3.Row) -> Dict[str, Any]:

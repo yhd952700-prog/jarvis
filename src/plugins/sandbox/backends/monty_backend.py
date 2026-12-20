@@ -136,17 +136,6 @@ class MontyBackend(SandboxBackendBase):
             backend_info=self.get_backend_info(),
         )
 
-    @staticmethod
-    def _extract_source(command: List[str]) -> Optional[str]:
-        """从 argv 里取出 Python 源码。
-
-        接受的形状：`[<python>, "-c", <code>]`（对齐 subprocess 后端的习惯写法）。
-        其它形状明确不支持 —— 不猜、不"尽力解析"，猜错就等于执行了别的东西。
-        """
-        if len(command) >= 3 and command[1] == "-c":
-            return command[2]
-        return None
-
     def execute(
         self,
         execution_id: str,

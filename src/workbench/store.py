@@ -442,15 +442,6 @@ def _bot_row(row: sqlite3.Row) -> Dict[str, Any]:
     return data
 
 
-def _safe_avatar_id(value: Any) -> str:
-    """同步/迁移来的 avatar_id：合法保留，非法按未绑定（不拖垮同步）。"""
-
-    try:
-        return validate_avatar_id(value)
-    except ValueError:
-        return ""
-
-
 #: 头像图片上限：2MB。头像是小图，超过这个多半是误传了原图/照片。
 MAX_AVATAR_BYTES = 2 * 1024 * 1024
 

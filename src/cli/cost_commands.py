@@ -11,20 +11,14 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import Enum
 from typing import Any, Dict, List, Optional
 
+from src.common.env_parse import demo_seed_enabled as _demo_seed_enabled
 
-def _demo_seed_enabled() -> bool:
-    """Demo seed data is opt-in only (env JARVIS_DEMO_SEED=1).
 
-    Without it cost records start empty; sample costs must never be
-    mixed into production-facing state by default.
-    """
-    return os.environ.get("JARVIS_DEMO_SEED") == "1"
 
 
 class CostCategory(str, Enum):

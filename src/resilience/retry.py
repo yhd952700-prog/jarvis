@@ -22,7 +22,6 @@ All waits are capped at ``max_delay`` before optional jitter, exactly as
 the hand-written implementation capped them.
 """
 
-import functools
 import random
 import threading
 from dataclasses import dataclass
@@ -40,6 +39,8 @@ from tenacity import (
     wait_incrementing,
 )
 from tenacity.wait import wait_base
+
+from src.resilience.decorator import CallDecoratorMixin
 
 
 class BackoffStrategy(Enum):
@@ -151,7 +152,7 @@ class _JitterWait(wait_base):
         return max(0.0, delay + random.uniform(-jitter_amount, jitter_amount))
 
 
-class Retry:
+class Retry(CallDecoratorMixin):
     """Retry handler backed by tenacity, with JARVIS stats/config contract.
 
     Usage as a decorator::
@@ -359,20 +360,6 @@ class Retry:
         """Reset all statistics counters."""
         with self._lock:
             self._stats.reset()
-
-    def __call__(self, func: Callable) -> Callable:
-        """Use retry as a decorator.
-
-        Args:
-            func: The function to wrap.
-
-        Returns:
-            Wrapped function with retry logic.
-        """
-        @functools.wraps(func)
-        def wrapper(*args: Any, **kwargs: Any) -> Any:
-            return self.call(func, *args, **kwargs)
-        return wrapper
 
     def __repr__(self) -> str:
         """Return a string representation of the Retry instance."""

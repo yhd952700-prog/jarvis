@@ -102,15 +102,6 @@ def _registry_price(model_name: Optional[str]) -> Optional[float]:
     from src.models.registry import registry_price_per_1k
 
     return registry_price_per_1k(model_name)
-    try:
-        from src.models.registry import get_model_registry
-
-        metadata = get_model_registry().get_model(str(model_name))
-        if metadata is None:
-            return None
-        return float(metadata.estimated_cost_per_1k)
-    except Exception:  # noqa: BLE001 - 注册表故障按未定价处理
-        return None
 
 
 def _discover_candidates() -> List[Dict[str, Any]]:

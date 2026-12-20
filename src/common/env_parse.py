@@ -64,4 +64,22 @@ def sanitize_no_proxy_env() -> None:
             os.environ[name] = ",".join(kept)
 
 
-__all__ = ["OFF_VALUES", "env_flag", "env_float", "env_int", "sanitize_no_proxy_env"]
+def demo_seed_enabled() -> bool:
+    """演示种子数据 opt-in 唯一判定：``JARVIS_DEMO_SEED`` 精确等于 "1"。
+
+    此前 cli 的 cost/org/solution 三处各写一份逐字相同判断。
+    语义刻意不放宽：``true``/``" 1"``/旧名 ``LIUHAO_DEMO_SEED``
+    均不算开（旧名回退是 env_compat 的事，不在此合并），
+    演示数据绝不默认混入生产面状态。
+    """
+    return os.environ.get("JARVIS_DEMO_SEED") == "1"
+
+
+__all__ = [
+    "OFF_VALUES",
+    "demo_seed_enabled",
+    "env_flag",
+    "env_float",
+    "env_int",
+    "sanitize_no_proxy_env",
+]
