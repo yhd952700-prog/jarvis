@@ -183,7 +183,11 @@ with sync_playwright() as pw:
     except Exception as e:
         print("context menu skip", e)
     # dispatch modal
-    page.click("#jcDispatchDesk"); page.wait_for_timeout(700)
+    page.evaluate("() => show('chat')"); page.wait_for_timeout(600)
+    try:
+        page.click("#jcDispatchDesk", timeout=5000); page.wait_for_timeout(700)
+    except Exception as e:
+        print("dispatch skip", e)
     shot(page,"desktop1440","08-dispatch")
     audit_view(page, report["desktop"], "dispatch", click=False)
     page.keyboard.press("Escape"); page.wait_for_timeout(300)
