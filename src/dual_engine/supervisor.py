@@ -1155,7 +1155,20 @@ class SidecarSupervisor:
         thread = threading.Thread(
             target=run, name="dual-engine-call", daemon=True)
         thread.start()
-        thread.join(timeout=timeout + 0.5)
+        # Cancellation abandons promptly too (32B): queueing
+        # already honoured cancel_event, but this wait joined
+        # for the full timeout + grace, so a cancelled caller
+        # stayed blocked and held its slot behind a wedged
+        # client. The abandoned thread's late result is
+        # discarded exactly as at the hard deadline.
+        deadline = time.monotonic() + timeout + 0.5
+        while thread.is_alive():
+            if cancel_event is not None and cancel_event.is_set():
+                raise SidecarCancelled()
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            thread.join(timeout=min(0.05, remaining))
         if thread.is_alive():
             raise SidecarTimeout(
                 f"sidecar method {method!r} exceeded "

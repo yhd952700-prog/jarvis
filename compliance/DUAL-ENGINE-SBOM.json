@@ -631,6 +631,21 @@
       "sbom_component_name": "paperclip/dual-engine-evaluation-report",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/fleet_status.py Python judgement deleted (fleet status aggregation: bots by probation state, routines by flag, circuits cooling down, headline running/active/queued/cooling); module is now adapter over src/dual_engine/fleet_status.py (every source store stays Python single truth; bot/routine/circuit identities never cross IPC, only probation-state and ledger-status integer codes, flags and typed counts, never a name, an id, user content or a credential; degraded section crosses as null and counts zero in headline), sidecar unavailable fails closed (fleet call raises), never a fabricated view",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-fleet-status",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS fleet-status rules moved verbatim (2000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/fleet-status.ts (IPC fleet.status; Python adapter src/dual_engine/fleet_status.py + src/ai/fleet_status.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-fleet-status",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

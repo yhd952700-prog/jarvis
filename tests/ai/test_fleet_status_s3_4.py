@@ -6,8 +6,23 @@
 
 from __future__ import annotations
 
+import os
+import shutil
+
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+
+
+@pytest.fixture(autouse=True)
+def _ts_core(monkeypatch):
+    """Route fleet status calls to the one-shot TS core."""
+    import src.dual_engine.fleet_status as contract
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        pytest.skip("node not on PATH")
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
 
 from src.ai import fleet_status, resident_pump
 from src.ai.probation import new_probation_record

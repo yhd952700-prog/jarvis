@@ -464,6 +464,29 @@
         "src/ai/eval_report.py"
       ],
       "wiring_status": "wired default on: evaluation report"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, fleet call raises, no view fabricated)",
+      "jarvis_path": "src/dual_engine/fleet_status.py",
+      "jarvis_paths": [
+        "src/dual_engine/fleet_status.py",
+        "sidecar/src/fleet-status.ts",
+        "src/ai/fleet_status.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine thirty-second batch A (2026-12-20): fleet status aggregation judgement (bots by probation state, routines by flag, circuits cooling down, headline running/active/queued/cooling) true-ported to TypeScript sole authority sidecar/src/fleet-status.ts (IPC fleet.status, Space envelope guard with global_legacy bucket, fail-closed no fallback, no view fabricated when the core is down); Python src/ai/fleet_status.py judgement deleted, adapter only over src/dual_engine/fleet_status.py (every source store stays Python; bot/routine/circuit identities never cross IPC, only probation-state and ledger-status integer codes, flags and typed counts, never a name, an id, user content or a credential; degraded section crosses as null and counts zero in headline). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (2000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/fleet-status.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/fleet_status.py"
+      ],
+      "wiring_status": "wired default on: fleet status"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",
