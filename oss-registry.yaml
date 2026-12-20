@@ -954,9 +954,9 @@ components:
     import_name: platformdirs
     license: "MIT"
     category: tooling
-    used: "no"
+    used: "yes"
     risk: low
-    action: "随包传递依赖（实测 4.11.8）；src/ 无直接 import。"
+    action: "平台用户数据基目录唯一权威（2026-12-19 全球扩展第十四批分片 A：src/common/platform_dirs.py 单出口，删 env_compat._platform_base/device_sessions._data_dir/lan_relay._data_dir 三套手写 LOCALAPPDATA/XDG 解析，相对 XDG 忽略、macOS 旧 ~/.local/share 回退保数据；pyproject 直接声明 platformdirs>=4.0.0，requirements 锁定 4.14.5、SBOM/清单在册，uv.lock 直接依赖边待合并协调员锁再生）；许可证实测自已装 dist metadata（License-Expression 为 MIT）。"
   - name: propcache
     import_name: propcache
     license: "Apache Software License"

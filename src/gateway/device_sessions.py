@@ -62,15 +62,15 @@ _issue_history: Dict[str, Deque[float]] = {}
 
 
 def _data_dir() -> Path:
-    """与 ``scripts/ops/lan_relay.py`` 完全一致的解析顺序（两处必须指向同一目录）。"""
-    raw = (os.environ.get("JARVIS_DATA_DIR") or "").strip()
-    if raw:
-        return Path(raw).expanduser()
-    if os.name == "nt":
-        base = Path(os.environ.get("LOCALAPPDATA") or Path.home())
-        return base / "Jarvis" / "data"
-    base = Path(os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local" / "share"))
-    return base / "jarvis"
+    """与 ``scripts/ops/lan_relay.py`` 共用同一出口（两处必须指向同一目录）。
+
+    第十四批分片 A：删手写平台基目录复制，统一委托
+    ``env_compat.platform_data_dir``（platformdirs 基目录唯一权威，
+    含 LIUHAO_DATA_DIR / 旧目录回退，relay.secret 不与数据分家）。
+    """
+    from src.common.env_compat import platform_data_dir
+
+    return platform_data_dir()
 
 
 def relay_dir() -> Path:
