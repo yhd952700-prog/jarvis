@@ -20,6 +20,11 @@ param(
   # 不给时认构建盖章的备份根，再不给才按数据盘推导。
   [string]$BackupRoot = "",
   [switch]$NoLaunch,
+  # 不建桌面快捷方式（第五十五批 C，同 ISS desktopicon 任务取消 /
+  # /TASKS=!desktopicon 与 NSI /NODESKTOP）：此前 zip/NSI 面桌面链
+  # 无条件创建，用户删掉的桌面链每次升级都被重建、静默部署无从
+  # 关闭；开始菜单顶层与 Jarvis 组链不受影响。
+  [switch]$NoDesktopShortcut,
   [switch]$SkipCopy,
   # NSIS 面已持有产品安装互斥时声明，避免收尾脚本与父安装器自撞。
   [switch]$SetupMutexHeld,
@@ -838,10 +843,19 @@ $shell = New-Object -ComObject WScript.Shell
 $target = Join-Path $InstallDir "runtime\pythonw.exe"
 $args = "`"$InstallDir\scripts\jarvis_desktop.py`" app"
 $icon = Join-Path $InstallDir "assets\jarvis.ico"
-foreach ($link in @(
-  (Join-Path ([Environment]::GetFolderPath("Desktop")) "Jarvis.lnk"),
-  (Join-Path ([Environment]::GetFolderPath("Programs")) "Jarvis.lnk")
-)) {
+$desktopLink = Join-Path ([Environment]::GetFolderPath("Desktop")) "Jarvis.lnk"
+$topLinks = @((Join-Path ([Environment]::GetFolderPath("Programs")) "Jarvis.lnk"))
+if ($NoDesktopShortcut) {
+  # opt-out 同步删旧桌面链（已知链名与各面卸载删除集一致）：只不建
+  # 新链会让上次装的桌面链继续留着，取消选择等于没取消。
+  if (Test-Path -LiteralPath $desktopLink) {
+    Remove-Item -LiteralPath $desktopLink -Force
+    Write-Host "已按 -NoDesktopShortcut 移除桌面快捷方式：$desktopLink"
+  }
+} else {
+  $topLinks += $desktopLink
+}
+foreach ($link in $topLinks) {
   $sc = $shell.CreateShortcut($link)
   $sc.TargetPath = $target; $sc.Arguments = $args; $sc.WorkingDirectory = $InstallDir
   $sc.IconLocation = $icon; $sc.Description = "启动贾维斯（关窗后驻留托盘，服务继续运行）"
