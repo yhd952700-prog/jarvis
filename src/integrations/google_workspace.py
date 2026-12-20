@@ -29,10 +29,10 @@
 from __future__ import annotations
 
 import base64
-import os
 from email.utils import parseaddr
 from typing import Any, Dict, List, Optional
 
+from src.common.env_parse import env_str as _env
 from src.common.iso_time import parse_iso_datetime
 from src.common.http_client import httpx_client
 
@@ -47,9 +47,6 @@ GOOGLE_CALENDAR_ID_ENV = "JARVIS_GOOGLE_CALENDAR_ID"
 class NotConfiguredError(RuntimeError):
     """Google 账号还没接通：token 没配。"""
 
-
-def _env(name: str) -> str:
-    return (os.environ.get(name) or "").strip()
 
 
 def _default_center() -> Any:

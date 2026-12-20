@@ -40,6 +40,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 from cryptography.hazmat.primitives import hashes
 
+from src.common.base64_codec import b64_encode as _b64
 from src._time import utc_now
 
 BUNDLE_FORMAT = "jarvis.account.bundle.v1"
@@ -59,9 +60,6 @@ class BundleError(Exception):
         self.message = message
         self.status_code = status_code
 
-
-def _b64(raw: bytes) -> str:
-    return base64.b64encode(raw).decode("ascii")
 
 
 def _unb64(text: Any) -> bytes:

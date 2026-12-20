@@ -39,7 +39,6 @@ import os
 import sqlite3
 import threading
 import time
-import uuid
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence
 
 from src.tasks.routines import (
@@ -50,6 +49,7 @@ from src.tasks.routines import (
     validate_plan_steps,
 )
 
+from src.common.ids import prefixed_id as _new_id
 from ..common.sqlite_no_mmap import apply_no_mmap
 from src.common.json_codec import dumps_json as _dumps
 from src.common.sqlite_store import SqliteCloseMixin
@@ -147,9 +147,6 @@ def _notify_correction(draft: Dict[str, Any], action: str) -> None:
     except Exception:  # noqa: BLE001 - 纠错衔接失败不能拖垮示教主链
         logger.warning("teach correction hook failed", exc_info=True)
 
-
-def _new_id(prefix: str) -> str:
-    return f"{prefix}_{uuid.uuid4().hex[:12]}"
 
 
 def validate_event(raw: Any) -> Dict[str, Any]:

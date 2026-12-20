@@ -14,6 +14,8 @@
 """
 
 from __future__ import annotations
+from src.common.env_parse import env_int
+from functools import partial
 
 import ast
 import contextvars
@@ -152,17 +154,7 @@ _TOOL_CACHE_MAX_DEFAULT = 64
 _TOOL_CACHE: "OrderedDict[str, tuple[List[Any], str, ToolRegistry]]" = OrderedDict()
 
 
-def _env_int(
-    name: str, default: int, *, minimum: int, maximum: Optional[int] = None
-) -> int:
-    """env 整数单权威解析：空/非法回默认，clamp 到 [minimum, maximum]。"""
-    raw = (os.environ.get(name) or "").strip()
-    try:
-        value = int(raw) if raw else default
-    except ValueError:
-        value = default
-    value = max(minimum, value)
-    return min(maximum, value) if maximum is not None else value
+_env_int = partial(env_int, clamp_default=True)
 
 
 def _tool_cache_max() -> int:

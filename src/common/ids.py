@@ -14,3 +14,12 @@ import uuid
 def new_uuid() -> str:
     """Generate a new random UUID string."""
     return str(uuid.uuid4())
+
+
+def prefixed_id(prefix: str, length: int = 12) -> str:
+    """``{prefix}_{uuid4 hex 前 length 位}`` 唯一权威（backend-five17）。
+
+    此前 ai.team_store / tasks.routines / tasks.teach /
+    workflow.store 各写一份。
+    """
+    return f"{prefix}_{uuid.uuid4().hex[:length]}"

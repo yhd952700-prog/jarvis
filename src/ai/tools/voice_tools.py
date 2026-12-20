@@ -32,11 +32,8 @@ from typing import Any, Dict
 from src.common.engines import data_dir
 from src.voice.providers import TtsBudgetExceededError, get_tts_provider
 from src.voice.stt import transcribe_audio
-from src.ai.tools.base import tool_ok as _ok
+from src.ai.tools.base import tool_fail as _fail, tool_ok as _ok
 
-
-def _fail(status: str, error: str) -> Dict[str, Any]:
-    return {"success": False, "status": status, "error": error}
 
 
 def voice_transcribe(

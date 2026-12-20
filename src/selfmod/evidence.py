@@ -16,6 +16,9 @@ import re
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence
 
+from functools import partial
+from src.common.hash_chain import sha256_text
+from src.common.hash_chain import canonical_bytes
 from src._time import utc_now_iso_aware_seconds as _utc_now
 from src.common.atomic_write import atomic_write_text
 
@@ -48,16 +51,8 @@ GATE_IDS: Sequence[str] = tuple(f"G{i}" for i in range(15))
 
 
 
-def _sha256_text(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()
-
-
-def _canonical(payload: Any) -> bytes:
-    return json.dumps(
-        payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
-    ).encode("utf-8")
-
-
+_sha256_text = partial(sha256_text, errors="replace")
+_canonical = partial(canonical_bytes, ensure_ascii=False)
 def content_digest(doc: Dict[str, Any]) -> str:
     """对除 ``content_sha256`` 之外的全部字段取哈希（字段增删/改动都会暴露）。"""
     payload = {k: v for k, v in doc.items() if k != "content_sha256"}

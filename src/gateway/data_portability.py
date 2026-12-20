@@ -25,7 +25,6 @@ import io
 import json
 import logging
 import os
-import re
 import uuid
 import zipfile
 from datetime import datetime, timezone
@@ -42,6 +41,8 @@ from .account_context import (
     require_write_account_principal,
 )
 from .display import UserReadableHTTPException
+from functools import partial
+from src.common.safe_name import safe_file_name
 from src._time import utc_now_iso as _now_iso
 from src.common.csv_guard import csv_safe_cell as _csv_cell
 
@@ -59,12 +60,6 @@ memory_router = APIRouter(prefix="/v1/memory", tags=["memory"])
 MAX_FILE_BYTES = 64 * 1024 * 1024
 MAX_FILES_BYTES = 64 * 1024 * 1024
 
-_SAFE_NAME = re.compile(r"[^0-9A-Za-z_\u4e00-\u9fff.-]+")
-_WINDOWS_RESERVED = {
-    "CON", "PRN", "AUX", "NUL",
-    *(f"COM{index}" for index in range(1, 10)),
-    *(f"LPT{index}" for index in range(1, 10)),
-}
 
 
 def _iso_from_epoch(value: Any) -> str:
@@ -77,14 +72,7 @@ def _iso_from_epoch(value: Any) -> str:
     return datetime.fromtimestamp(stamp, timezone.utc).replace(tzinfo=None).isoformat()
 
 
-def _safe_name(value: Any, fallback: str = "item") -> str:
-    name = _SAFE_NAME.sub("-", str(value or "").strip()).strip(".-")
-    name = name[:120] or fallback
-    if name.split(".")[0].upper() in _WINDOWS_RESERVED:
-        name = f"_{name}"
-    return name
-
-
+_safe_name = partial(safe_file_name, guard_windows_reserved=True)
 def _json_bytes(payload: Any) -> bytes:
     return json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
 

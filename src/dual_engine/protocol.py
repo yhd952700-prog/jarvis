@@ -36,6 +36,8 @@ pass.
 """
 
 from __future__ import annotations
+from src.common.hash_chain import canonical_bytes
+from functools import partial
 
 import hashlib
 import hmac
@@ -460,12 +462,7 @@ def method_schema(method: str) -> dict[str, Any]:
 # --------------------------------------------------------------------------
 
 
-def canonical_json(value: Any) -> bytes:
-    return json.dumps(
-        value, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-    ).encode("utf-8")
-
-
+canonical_json = partial(canonical_bytes, ensure_ascii=False)
 def _hmac_hex(token: str, message: bytes) -> str:
     return hmac.new(token.encode("utf-8"), message, hashlib.sha256).hexdigest()
 

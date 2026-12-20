@@ -10,6 +10,8 @@ Space 闸（backend-five 第三批）：本机桌面控制默认关闭、逐 Spa
 """
 
 from __future__ import annotations
+from src.common.env_parse import truthy_in
+from functools import partial
 
 import os
 from dataclasses import dataclass
@@ -28,10 +30,7 @@ SUPPORTED_BACKENDS: Tuple[str, ...] = (BackendKind.NATIVE.value,)
 _TRUTHY = frozenset({"1", "true", "yes", "on"})
 
 
-def _truthy(value: Optional[str]) -> bool:
-    return str(value or "").strip().lower() in _TRUTHY
-
-
+_truthy = partial(truthy_in, values=_TRUTHY)
 @dataclass(frozen=True)
 class GateDecision:
     """闸门判决。``allowed`` 仅在四个闸同时打开时为 True。"""

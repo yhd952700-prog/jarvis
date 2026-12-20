@@ -11,6 +11,7 @@ X API v2 只读客户端本身（``src/x/client.py``）仍在仓内，是未暴�
 """
 
 from __future__ import annotations
+from src.ai.tools.base import tool_fail as _fail
 
 from typing import Any, Dict
 
@@ -19,9 +20,6 @@ _NOT_AVAILABLE = (
     "开户/充值待 Hughes 裁定，本线不替他决定；接通方案与费用见 docs/X.md。"
 )
 
-
-def _fail(status: str, error: str) -> Dict[str, Any]:
-    return {"success": False, "status": status, "error": error}
 
 
 def x_search_recent(

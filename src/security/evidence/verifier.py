@@ -6,6 +6,7 @@ verifies. Verification is fail-closed — any error (including an unexpected
 exception during verification) is recorded as a failure and ``ok`` becomes False.
 """
 from __future__ import annotations
+from src.common.hash_chain import canonical_bytes as _canonical
 
 from typing import Optional
 
@@ -71,8 +72,3 @@ class EvidenceVerifier(Verifier):
                 res.with_failure("signature invalid for this artifact")
 
         return res
-
-
-def _canonical(manifest) -> bytes:
-    import json
-    return json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode("utf-8")

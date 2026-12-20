@@ -24,6 +24,7 @@ import threading
 import uuid
 from typing import Any, Dict, List, Optional
 
+from src.common.name_clean import clean_required_name
 from src.common.data_paths import workspace_store_path
 from src._time import utc_now_iso_z as _now
 from src.common.atomic_write import atomic_write_json
@@ -47,14 +48,8 @@ class SkillBindingConflict(ValueError):
 
 
 def _clean_name(value: Any, label: str, limit: int) -> str:
-    text = str(value or "").strip()
-    if not text:
-        raise SkillBindingConflict(f"{label}不能为空。")
-    if len(text) > limit:
-        raise SkillBindingConflict(f"{label}最多 {limit} 个字符。")
-    return text
-
-
+    return clean_required_name(value, label=label, limit=limit,
+                               error=SkillBindingConflict)
 def _row_matches_employee(
     row: Dict[str, Any], employee: str, employee_id: str = ""
 ) -> bool:

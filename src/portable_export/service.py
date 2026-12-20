@@ -40,6 +40,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from .sentinel import assert_clean
+from src.common.safe_name import safe_file_name as _safe_name
 from src.common.csv_guard import csv_safe_cell as _csv_cell
 
 #: 导出格式标识与版本。格式文档：docs/portable-export-format.md。
@@ -205,10 +206,6 @@ def _csv_bytes(header: List[str], rows: List[List[Any]]) -> bytes:
         writer.writerow([_csv_cell(value) for value in row])
     return stream.getvalue().encode("utf-8")
 
-
-def _safe_name(value: Any, fallback: str = "item") -> str:
-    name = re.sub(r"[^0-9A-Za-z_\u4e00-\u9fff.-]+", "-", str(value or "").strip())
-    return name.strip(".-")[:120] or fallback
 
 
 def strip_secret_fields(value: Any, path: str = "") -> Tuple[Any, List[str]]:

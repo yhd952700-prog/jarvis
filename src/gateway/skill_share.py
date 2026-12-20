@@ -22,6 +22,8 @@ TS 技能包核心（经 ``skill_install.stage_upload``），技能语义解析�
 """
 
 from __future__ import annotations
+from src.common.hash_chain import canonical_bytes
+from functools import partial
 
 import base64
 import hashlib
@@ -30,7 +32,7 @@ import json
 import os
 import zipfile
 from dataclasses import dataclass
-from typing import Any, Dict, Iterable, Mapping, Optional
+from typing import Any, Dict, Iterable, Mapping
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
@@ -64,12 +66,7 @@ def _fail(message: str) -> None:
     raise SkillShareError(message)
 
 
-def _canonical(payload: Mapping[str, Any]) -> bytes:
-    return json.dumps(
-        payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-    ).encode("utf-8")
-
-
+_canonical = partial(canonical_bytes, ensure_ascii=False)
 def signer_fingerprint(public_key: Ed25519PublicKey) -> str:
     raw = public_key.public_bytes(Encoding.Raw, PublicFormat.Raw)
     return hashlib.sha256(raw).hexdigest()

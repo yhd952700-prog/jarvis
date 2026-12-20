@@ -10,6 +10,8 @@ Usage:
    provider = get_provider()  # Auto-detects from env config
 """
 
+from src.common.env_parse import env_int
+from functools import partial
 import hashlib
 import os
 import random
@@ -2470,13 +2472,7 @@ def provider_health_key(provider: Any) -> str:
     return f"prov:{name}:{model}@{base_url}"
 
 
-def _env_int(name: str, default: int, minimum: int = 1) -> int:
-    try:
-        return max(minimum, int(os.environ.get(name, "") or default))
-    except (TypeError, ValueError):
-        return default
-
-
+_env_int = partial(env_int, minimum=1, empty_clamps_default=True)
 class ProviderHealthRegistry:
     """进程级熔断注册表（防抖动）：连续可重试失败达阈值 → 冷却跳过。
 
@@ -4915,4 +4911,3 @@ def with_ag2(func):
         integrator = ProviderFactory.create_integrator(Framework.AG2, provider)
         return integrator.dispatch_task(kwargs.get("agent", "default"), str(kwargs.get("task", "")), **kwargs)
     return wrapper
-

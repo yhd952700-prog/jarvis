@@ -5,8 +5,8 @@
 """
 
 from __future__ import annotations
+from src.common.hash_chain import sha256_text as _sha256_text
 
-import hashlib
 from typing import Any, Dict, Mapping, Optional
 
 from ..kernels.audit import AuditEventType, AuditScope
@@ -22,9 +22,6 @@ class AutomationAuditError(Exception):
 AUDIT_MAX_WINDOW_DETAILS = 20
 AUDIT_MAX_ELEMENT_DETAILS = 50
 
-
-def _sha256_text(value: str) -> str:
-    return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
 def _text_digest(value: str) -> Dict[str, Any]:

@@ -40,6 +40,7 @@ from typing import Any, Dict, List, Optional, Sequence, Set
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from src.common.hash_chain import canonical_json_text as _canonical
 from ..common.input_guard import normalize_required_name, reject_unsafe_text
 from . import org
 from .account_context import deny
@@ -74,9 +75,6 @@ def _invalid(message: str) -> HTTPException:
 def _not_found() -> HTTPException:
     return deny(404, "ORG_TEMPLATE_NOT_FOUND", "资源不存在或无权访问")
 
-
-def _canonical(value: Any) -> str:
-    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
 def _canonical_hash(value: Any) -> str:

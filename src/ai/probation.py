@@ -64,6 +64,7 @@ Bot 记录 dict（员工序列化 dict 或工作台 bots 行 dict 均可）、�
 """
 
 from __future__ import annotations
+from src.common.state_audit import state_change_audit
 
 import copy
 import logging
@@ -269,20 +270,9 @@ def classify_action(action: Optional[Dict[str, Any]]) -> str:
 
 
 def _audit(action: str, principal: str, outcome: str, details: Dict[str, Any]) -> None:
-    try:
-        from src.kernels.audit import AuditEventType, AuditScope, get_audit_store
-
-        get_audit_store().log_event(
-            event_type=AuditEventType.STATE_CHANGE,
-            principal_id=principal or "system",
-            scope=AuditScope.L1,
-            outcome=outcome,
-            details={"action": action, **details},
-        )
-    except Exception:  # noqa: BLE001 - 审计不可用不阻断机制本身，但不假装成功
-        logger.warning("probation audit failed: %s", action, exc_info=True)
-
-
+    state_change_audit(action, principal, outcome, details,
+                       fallback_principal="system",
+                       log_label="probation audit failed", logger=logger)
 def _append_history(record: Dict[str, Any], event: Dict[str, Any]) -> None:
     history = record.setdefault("history", [])
     history.append(event)
