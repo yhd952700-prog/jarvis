@@ -135,8 +135,8 @@ def _top_level_bodies(segment: str) -> dict[str, tuple[str, str]]:
     defs = [(m.start(), m.group(1), m.group(2)) for m in re.finditer(
         r"(?m)(?:^  |\}\s{2,})(?:async\s+)?function\s+"
         r"([A-Za-z_$][\w$]*)\s*\(([^)]*)\)\s*\{", segment)]
-    assert len(defs) == 423, len(defs)
-    assert len({name for _, name, _ in defs}) == 423
+    assert len(defs) == 425, len(defs)  # +opsBackendDStatus/opsChaosDrill
+    assert len({name for _, name, _ in defs}) == 425
     bodies: dict[str, tuple[str, str]] = {}
     for idx, (pos, name, params) in enumerate(defs):
         end = (defs[idx + 1][0] if idx + 1 < len(defs)
