@@ -22,7 +22,8 @@
 * ``POST /v1/tasks/{task_id}/subtasks``  新建子任务
 * ``PATCH /v1/tasks/{task_id}/subtasks/{step_key}``  改子任务（改名/改状态/改负责人）
 * ``DELETE /v1/tasks/{task_id}/subtasks/{step_key}`` 删子任务
-* ``POST /v1/tasks/batch``               批量改状态 / 批量派活 / 批量删除 / 批量移桶
+* ``PATCH /v1/tasks/{task_id}/priority``  改优先级（critical/high/medium/low）
+* ``POST /v1/tasks/batch``               批量改状态 / 批量派活 / 批量删除 / 批量移桶 / 批量改优先级
 * ``GET  /v1/tasks/ledger/status``       台账概览 + 落后自检（仅根账号）
 * ``POST /v1/tasks/ledger/migrate``      幂等迁移（仅根账号）
 * ``POST /v1/tasks/ledger/repair``       写穿透失败后的补偿（仅根账号）
@@ -40,7 +41,7 @@ from pydantic import BaseModel, Field
 from src.common.coded_error import CodedError
 
 from .idempotency import idempotent_response
-from .task_ledger import ALL_STATUSES, LedgerError, get_task_ledger
+from .task_ledger import ALL_STATUSES, PRIORITIES, LedgerError, get_task_ledger
 
 logger = logging.getLogger(__name__)
 
@@ -91,12 +92,13 @@ class UpdateSubtaskRequest(BaseModel):
 
 class BatchTasksRequest(BaseModel):
     task_ids: List[str] = Field(..., min_length=1, max_length=200, description="要批量操作的任务 id")
-    action: str = Field(..., description="set_status（批量改状态）/ assign（批量派活）/ delete（批量删除）/ set_deferred（批量移桶：进行中 ↔ 以后再说）")
+    action: str = Field(..., description="set_status（批量改状态）/ assign（批量派活）/ delete（批量删除）/ set_deferred（批量移桶）/ set_priority（批量改优先级）")
     status: Optional[str] = Field(default=None, description="set_status 用：七态之一")
     assignee_type: Optional[str] = Field(default=None, description="assign 用：human/employee/agent")
     assignee_id: Optional[str] = Field(default=None)
     assignee_name: Optional[str] = Field(default=None)
     deferred: Optional[bool] = Field(default=None, description="set_deferred 用：true=移到以后再说，false=移回进行中")
+    priority: Optional[str] = Field(default=None, max_length=32, description="set_priority 用：critical/high/medium/low（别名 urgent/normal）")
 
 
 #: 台账七态 -> task.lifecycle event（吉祥物适配层映射见
@@ -328,6 +330,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         assignee_name: Optional[str] = Query(default=None),
         goal_id: Optional[str] = Query(default=None),
         deferred: Optional[bool] = Query(default=None, description="true=只看以后再说，false=只看进行中"),
+        priority: Optional[str] = Query(default=None, max_length=32, description="按优先级过滤 critical/high/medium/low"),
         limit: int = Query(default=20, ge=1, le=200),
         offset: int = Query(default=0, ge=0),
         sort_by: str = Query(default="created_at"),
@@ -369,6 +372,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 goal_id=goal_id,
                 owners=_owners_for(viewer),
                 deferred=deferred,
+                priority=priority,
                 limit=limit,
                 offset=offset,
                 space_id=space_id,
@@ -672,6 +676,31 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             raise _http_from_ledger(exc) from exc
         return {"task": task}
 
+    @router.patch("/{task_id}/priority")
+    def set_task_priority(
+        task_id: str,
+        req: Dict[str, Any] = Body(...),
+        space_id: Optional[str] = Query(default=None, max_length=128),
+        viewer: Any = Depends(dependency),
+    ) -> Dict[str, Any]:
+        """改任务优先级：重要先做的调度输入。
+
+        Space 门沿既有口径：可见性 + Space 成员双门，跨 Space
+        与不存在同形 404；非法档位 400 不落盘。
+        """
+        from .ai_management import _as_viewer
+
+        ledger = _ledger()
+        _require_visible_space(ledger, viewer, task_id, space_id)
+        real = _as_viewer(viewer)
+        try:
+            task = ledger.set_priority(
+                task_id, priority=req.get("priority"),
+                actor=real.principal if real is not None else "")
+        except LedgerError as exc:
+            raise _http_from_ledger(exc) from exc
+        return {"task": task}
+
     # ── 手动子任务 ────────────────────────────────────────────
 
     @router.post("/{task_id}/subtasks", status_code=201)
@@ -789,10 +818,10 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         from .ai_management import _as_viewer
 
         action = str(req.action or "").strip()
-        if action not in ("set_status", "assign", "delete", "set_deferred"):
+        if action not in ("set_status", "assign", "delete", "set_deferred", "set_priority"):
             raise HTTPException(
                 status_code=400,
-                detail={"code": "invalid_batch_action", "message": "action 只能是 set_status / assign / delete / set_deferred"},
+                detail={"code": "invalid_batch_action", "message": "action 只能是 set_status / assign / delete / set_deferred / set_priority"},
             )
         if action == "set_status":
             if req.status is None or str(req.status).strip().lower() not in ALL_STATUSES:
@@ -805,6 +834,15 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 status_code=400,
                 detail={"code": "deferred_required", "message": "批量移桶要指定 deferred（true=以后再说，false=进行中）"},
             )
+        if action == "set_priority":
+            from src.common.task_priority import normalize_priority
+
+            if normalize_priority(req.priority) is None:
+                raise HTTPException(
+                    status_code=400,
+                    detail={"code": "invalid_priority",
+                            "message": f"未知优先级：{req.priority}；可选 {', '.join(PRIORITIES)}"},
+                )
         if action == "assign" and not (req.assignee_id or req.assignee_name):
             raise HTTPException(
                 status_code=400,
@@ -872,6 +910,10 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 elif action == "set_deferred":
                     ledger.set_deferred(
                         task_id, deferred=bool(req.deferred), actor=actor
+                    )
+                elif action == "set_priority":
+                    ledger.set_priority(
+                        task_id, priority=req.priority, actor=actor
                     )
                 else:
                     summary = ledger.delete_task(task_id)

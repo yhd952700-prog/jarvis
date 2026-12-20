@@ -3906,7 +3906,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
      /v1/goals/assign(顶层 POST /v1/tasks 不存在,不编造)。 */
   function qsOf(pairs){var q=pairs.filter(function(p){return p[1]!==undefined&&p[1]!==""&&p[1]!==null})
     .map(function(p){return p[0]+"="+encodeURIComponent(p[1])});return q.length?"?"+q.join("&"):""}
-  function listTasks(status,spaceId,sort){var sm={newest:["created_at","desc"],oldest:["created_at","asc"],updated:["updated_at","desc"],title:["title","asc"]}[sort]||["created_at","desc"];return request("/v1/tasks"+qsOf([["limit",50],["status",status],["space_id",spaceId],["sort_by",sm[0]],["sort_order",sm[1]]]))}
+  function listTasks(status,spaceId,sort){var sm={priority:["priority","desc"],newest:["created_at","desc"],oldest:["created_at","asc"],updated:["updated_at","desc"],title:["title","asc"]}[sort]||["created_at","desc"];return request("/v1/tasks"+qsOf([["limit",50],["status",status],["space_id",spaceId],["sort_by",sm[0]],["sort_order",sm[1]]]))}
   function getTask(id,spaceId,runLimit){return request("/v1/tasks/"+encodeURIComponent(id)+qsOf([["space_id",spaceId],["run_limit",runLimit]]))}
   function retryTask(id,spaceId){return request("/v1/tasks/"+encodeURIComponent(id)+"/retry"+qsOf([["space_id",spaceId]]),{method:"POST",body:{}})}
   function batchTask(id,body,spaceId){
@@ -9075,6 +9075,10 @@ var TST={pending_assignment:"待指派",pending:"待执行",running:"执行中",
  waiting_approval:"等待审批"};
 /* durable recovery_status state 如实中文标:未启用/不可用/未开始
    绝不写成已恢复或已持久化。 */
+var PRIO={critical:"紧急",high:"高优先级",medium:"普通优先级",low:"低优先级"};
+function prioLabel(t){var p=t&&t.priority;if(!PRIO[p])return "";
+ var e=t.effective_priority;
+ return PRIO[p]+(e&&e!==p&&PRIO[e]?"（等待已升至"+PRIO[e]+"）":"")}
 var RST={disabled:"持久恢复未启用",no_space:"无空间身份，未用持久恢复",unavailable:"持久恢复不可用",
  not_started:"未开始持久恢复",pending:"等待续跑",
  completed:"持久记录已完成",failed:"持久记录失败",
@@ -9157,6 +9161,7 @@ function marketSnapshot(){
  var open=(m.open_tasks||m.openTasks||m.tasks||[]).map(function(t){
   return{id:String(t.id||t.task_id||""),
    title:t.title||t.name||t.instruction||"未命名任务",
+   priorityLabel:prioLabel(t),
    statusLabel:TST[t.status]||t.status||"待指派"}})
   .filter(function(t){return t.id});
  var ri=m.review_independence||m.reviewIndependence||m.review||null;
@@ -9184,8 +9189,9 @@ function taskSnapshot(){
    id:String(t.id||t.task_id||""),
    title:t.title||t.name||t.instruction||"未命名任务",
    status:t.status||"",statusLabel:TST[t.status]||t.status||"",
-   assigneeName:t.assignee_name||"",
-   assigneeId:t.assignee_id||"",
+   assigneeName:t.assignee_name||(t.assignee&&t.assignee.name)||"",
+   assigneeId:t.assignee_id||(t.assignee&&t.assignee.id)||"",
+   priorityLabel:prioLabel(t),
    createdAt:t.created_at?String(t.created_at).slice(0,16).replace("T"," "):""}}),
   detail:d?{title:d.title||d.name||"任务",
    statusLabel:TST[d.status]||d.status||"",error:d.error||"",
