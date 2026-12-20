@@ -976,6 +976,21 @@
       "sbom_component_name": "paperclip/dual-engine-push-ledger",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/ops_console.py Python judgement deleted (backend-D five-item honest tiers for document generation, voice, retention/deletion, cost anomaly and chaos drill: tier, count, count label, detail branch selection, aggregate tier counts); module is now the adapter over src/dual_engine/backend_d_status.py (probes, labels, sources and user-facing detail strings stay Python single truth; only typed facts -- presence/ready booleans, category day values, alert/anomaly/unknown counts, the cost scan system tier string and drill pass/total counts -- cross IPC, never a bot name, file path or credential), sidecar unavailable fails closed (call raises), never a fabricated status verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-backend-d-status",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS backend-d-status rules moved verbatim (91769-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/backend-d-status.ts (IPC ops.backend_d; Python adapter src/dual_engine/backend_d_status.py + src/ai/ops_console.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-backend-d-status",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

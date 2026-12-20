@@ -1422,3 +1422,53 @@ def test_explicit_install_dir_wins_all_faces() -> None:
     section = NSI[NSI.index('Section "Jarvis'):]
     assert "JarvisGuardInstDir" in section
     assert "JarvisRejectSecondCopy" in section
+
+
+def test_desktop_and_launch_optout_all_faces() -> None:
+    """Desktop-shortcut / launch opt-out must exist on every face.
+
+    ISS offers both as checkedonce tasks (desktopicon / launchnow,
+    scriptable via /TASKS=!desktopicon,!launchnow): a user who
+    unchecked them, or a silent deployment that passes !desktopicon,
+    gets no desktop link and no GUI launch.  zip PS1 only had
+    -NoLaunch -- the desktop Jarvis.lnk was created unconditionally,
+    recreating a link the user had removed on every upgrade.  NSI
+    had neither switch: /S already suppresses launch (53C), but a
+    scripted GUI install could not suppress launch, and no NSI mode
+    could suppress the desktop link the finish PS1 creates.
+    Opt-out must also remove a stale owned desktop link (same known-
+    link set every uninstaller deletes), while the Programs top-level
+    and group links stay unconditional on all faces.
+    """
+    # ISS reference face: both tasks gate their entry points.
+    assert 'Name: "desktopicon"' in ISS
+    assert 'Name: "launchnow"' in ISS
+    assert "Tasks: desktopicon" in ISS
+    assert "Tasks: launchnow" in ISS
+    # zip PS1: explicit switch, desktop link conditional, stale owned
+    # desktop link removed on opt-out, Programs link unconditional.
+    assert "[switch]$NoDesktopShortcut" in PS1
+    assert "[switch]$NoLaunch" in PS1
+    assert "if (-not $NoLaunch)" in PS1
+    shortcuts = PS1[PS1.index("# 6. 快捷方式"):]
+    shortcuts = shortcuts[:shortcuts.index("# 开始菜单 Jarvis 组")]
+    assert "$NoDesktopShortcut" in shortcuts
+    assert 'GetFolderPath("Desktop")' in shortcuts
+    assert 'GetFolderPath("Programs")' in shortcuts
+    assert "Remove-Item" in shortcuts
+    # NSI: /NODESKTOP and /NOLAUNCH parsed in .onInit (exact flag:
+    # GetOptions value must be empty, so /NODESKTOPFOO does not
+    # match) and forwarded to the finish PS1 call; silent still
+    # implies -NoLaunch.
+    oninit = NSI[NSI.index("Function .onInit"):]
+    oninit = oninit[:oninit.index("FunctionEnd")]
+    assert '${GetOptions} $CMDLINE "/NODESKTOP"' in oninit
+    assert '${GetOptions} $CMDLINE "/NOLAUNCH"' in oninit
+    assert '" -NoDesktopShortcut"' in oninit
+    assert "${Silent}" in oninit
+    calls = [line for line in NSI.splitlines()
+             if "nsExec::ExecToLog" in line and "Install-Jarvis.ps1" in line]
+    finish = [line for line in calls if "-PreflightOnly" not in line]
+    assert len(finish) == 1, finish
+    assert "$JarvisDesktopArg" in finish[0], finish
+    assert "$JarvisLaunchArg" in finish[0], finish

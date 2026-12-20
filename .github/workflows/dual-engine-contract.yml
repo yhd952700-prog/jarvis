@@ -419,6 +419,7 @@ jobs:
             tests/test_dual_engine_voice_settings.py \
             tests/test_dual_engine_goal_notify.py \
             tests/test_dual_engine_push_ledger.py \
+            tests/test_dual_engine_backend_d_status.py \
             tests/test_dual_engine_protocol_jsonschema_equivalence.py \
             tests/test_dual_engine_recovery.py \
             tests/test_dual_engine_routines_schedule.py \

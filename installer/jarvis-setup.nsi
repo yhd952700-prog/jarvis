@@ -58,7 +58,7 @@ VIAddVersionKey "FileVersion" "${VERSION}.0"
 !define MUI_WELCOMEPAGE_TITLE "安装 Jarvis ${VERSION}"
 !define MUI_WELCOMEPAGE_TEXT "将把 Jarvis（贾维斯）装到你的电脑上。$\r$\n$\r$\n安装完成后首次启动会弹出设置向导：数据目录 → 管理员账号 → 模型（模型 Key 由你自己填，安装器里没有 Key）。$\r$\n$\r$\n本安装包使用项目自签名证书（签名者：LIUHAO GLOBAL），Windows 可能提示「未知发布者」，点「更多信息」→「仍要运行」即可。安装不会自动导入签名证书、也不静默写信任存储；如需本机信任，装完后主动运行开始菜单「测试证书工具（安装信任）」，核对 SHA-256 指纹并明确确认后才导入当前用户存储。"
 !define MUI_FINISHPAGE_TITLE "Jarvis ${VERSION} 已安装"
-!define MUI_FINISHPAGE_TEXT "安装完成，Jarvis 正在启动。$\r$\n$\r$\n桌面与开始菜单里都有 Jarvis 快捷方式；关窗口后服务驻留托盘继续运行。数据目录默认在 D:\JarvisData，卸载时默认保留。"
+!define MUI_FINISHPAGE_TEXT "安装完成。$\r$\n$\r$\n开始菜单里有 Jarvis 快捷方式（桌面快捷方式按安装选择）；关窗口后服务驻留托盘继续运行。数据目录默认在 D:\JarvisData，卸载时默认保留。"
 
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
@@ -239,6 +239,7 @@ Var JarvisBackupRootOpt
 Var JarvisDataArg
 Var JarvisBackupArg
 Var JarvisLaunchArg
+Var JarvisDesktopArg
 Var JarvisInstDirOpt
 
 Function JarvisCheckInstDirLength
@@ -373,6 +374,26 @@ Function .onInit
   ${If} ${Silent}
     StrCpy $JarvisLaunchArg " -NoLaunch"
   ${EndIf}
+  ; 桌面链/启动显式 opt-out（第五十五批 C，同 ISS desktopicon/
+  ; launchnow 任务取消与 zip PS1 -NoDesktopShortcut/-NoLaunch）：
+  ; 此前 NSI 面两者都无开关——桌面链由收尾 PS1 无条件创建（用户
+  ; 删掉的桌面链每次升级重建），非静默脚本安装也无法抑制启动。
+  ; GetOptions 精确旗标判定：值须为空串，/NODESKTOPFOO 这类带
+  ; 后缀的写法值非空不命中；旗标须放在 /D= 之前（/D= 按约定
+  ; 是末参，其后整段都是目录值）。
+  StrCpy $JarvisDesktopArg ""
+  ${GetOptions} $CMDLINE "/NODESKTOP" $R0
+  ${IfNot} ${Errors}
+  ${AndIf} $R0 == ""
+    StrCpy $JarvisDesktopArg " -NoDesktopShortcut"
+  ${EndIf}
+  ClearErrors
+  ${GetOptions} $CMDLINE "/NOLAUNCH" $R0
+  ${IfNot} ${Errors}
+  ${AndIf} $R0 == ""
+    StrCpy $JarvisLaunchArg " -NoLaunch"
+  ${EndIf}
+  ClearErrors
   ; 显式程序目录 /D= 优先（第五十四批 C，同 ISS /DIR= 与 zip PS1
   ; -InstallDir）：NSIS 原生 /D= 本应定 $INSTDIR，但下方沿用登记
   ; （命中即 Return）与无 D 盘回退都无条件改写 $INSTDIR，静默
@@ -570,7 +591,7 @@ Section "Jarvis 程序文件" SecMain
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "DisplayIcon" "$INSTDIR\assets\jarvis.ico"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "InstallLocation" "$INSTDIR"
   ; 安装收尾（数据目录、快捷方式、首次启动）与 zip 安装共用 Install-Jarvis.ps1
-  nsExec::ExecToLog 'powershell -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\Install-Jarvis.ps1" -SkipCopy -SetupMutexHeld$JarvisDataArg$JarvisBackupArg$JarvisLaunchArg'
+  nsExec::ExecToLog 'powershell -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\Install-Jarvis.ps1" -SkipCopy -SetupMutexHeld$JarvisDataArg$JarvisBackupArg$JarvisDesktopArg$JarvisLaunchArg'
   Pop $0
   ${If} $0 != 0
     MessageBox MB_ICONSTOP "安装收尾失败（Install-Jarvis.ps1 返回 $0）。程序文件已解压到 $INSTDIR，可以手动双击 Install-Jarvis.bat 重试。"

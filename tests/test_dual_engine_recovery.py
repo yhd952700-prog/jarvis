@@ -5359,3 +5359,88 @@ def test_ensure_lazy_start_queued_cancel_never_spawns():
         assert sup.health()["status"] == "ok"
     finally:
         sup.stop()
+
+
+def test_queued_start_and_restart_global_estop_refuses_promptly(
+        monkeypatch):
+    """Regression (55B): the call-slot queue polls cancel and the
+    global emergency stop (53B), but the lifecycle queue polled
+    cancel only (34B/54B) -- a global stop landing while start()
+    or restart() queued behind a concurrent lifecycle action
+    (spawn + health, up to the startup/request bounds) was
+    ignored until the holder finished, and only then refused.
+    Both must refuse promptly with the true estop reason while
+    still queued, never spawning: start leaves the running
+    child in place (51B entry semantics, clear the stop and it
+    serves again); restart sets the latch at once (51B/53B
+    fence semantics, the holder's completion fence or the
+    next manual restart performs the kill)."""
+    import threading
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=2.0,
+        request_timeout_s=5.0, max_restarts=5,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=60.0)
+    active = [False]
+    sup = SidecarSupervisor(
+        config, global_estop_check=lambda: active[0])
+    spawns = []
+    real_spawn = sup._spawn_and_handshake
+
+    def counting_spawn():
+        spawns.append(1)
+        return real_spawn()
+
+    monkeypatch.setattr(sup, "_spawn_and_handshake", counting_spawn)
+    try:
+        sup.start()
+        old_pid = sup.pid
+        assert len(spawns) == 1
+
+        def queued_refusal(fn):
+            box = {}
+
+            def queued():
+                try:
+                    box["result"] = fn()
+                except BaseException as exc:  # noqa: BLE001
+                    box["error"] = exc
+
+            sup._lifecycle_lock.acquire()
+            worker = threading.Thread(target=queued)
+            try:
+                worker.start()
+                time.sleep(0.5)  # queued behind the lifecycle lock
+                active[0] = True  # global stop lands while queued
+                worker.join(timeout=5.0)
+                # Refused while the lock is still held: prompt,
+                # not after the holder's spawn/health bounds.
+                assert not worker.is_alive(), (
+                    "queued lifecycle entry ignored global estop")
+            finally:
+                sup._lifecycle_lock.release()
+                worker.join(timeout=10.0)
+                active[0] = False
+            assert isinstance(box["error"], SidecarError)
+            assert "sidecar_emergency_stopped" in (
+                box["error"].message)
+            assert len(spawns) == 1  # never spawned under the stop
+
+        # Queued start: no latch, child left in place, and once
+        # the stop clears the same child serves again.
+        queued_refusal(sup.start)
+        assert sup.emergency_stopped is False
+        assert sup.pid == old_pid
+        assert sup.health()["status"] == "ok"
+
+        # Queued restart: latch lands at once; manual restart
+        # after the clear is the one recovery and respawns.
+        queued_refusal(sup.restart)
+        assert sup.emergency_stopped is True
+        assert sup.restart()["status"] == "ok"
+        assert sup.pid not in (None, old_pid)
+        assert len(spawns) == 2
+    finally:
+        active[0] = False
+        sup.stop()
