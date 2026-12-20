@@ -34,7 +34,9 @@ as fe27 (enableSkill/disableSkill) and fe28 (cancelTask):
   limit-param aggregation feed vs exported searchChatSessions
   fixed-limit shape mapping).
 No true duplicate, so nothing deleted and no count padding:
-keys stay 364, zero-call stays 0. This guard pins the exact
+keys stay 364, zero-call stays 0. (二十五批分片 D 认领面真接
+listExportClaimItems/claimExportUnassigned 两键，宿主均真调用，
+键数 364→366、零调用仍 0，钉数同步更新。) This guard pins the exact
 host-property = exported-key equality, the three registered
 same-signature groups, and the differentiation markers above
 so a resurrected alias or a new unexported host access fails.
@@ -52,7 +54,11 @@ HTML = (ROOT / "ui2-workbench" / "index.html").read_text(encoding="utf-8")
 def _author() -> str:
     start = HTML.index("/*__JARVIS_ISLANDS_START__*/")
     end = HTML.index("/*__JARVIS_ISLANDS_END__*/")
-    return HTML[:start] + HTML[end:]
+    # host-modular split the settings host into a lazy chunk; its
+    # adapter calls are host consumption too, so the guard reads it.
+    host = (ROOT / "ui2-workbench" / "assets" / "host-settings.js"
+            ).read_text(encoding="utf-8")
+    return HTML[:start] + HTML[end:] + host
 
 
 def _adapter_segment(author: str) -> str:
@@ -120,10 +126,10 @@ def test_host_properties_exactly_equal_exported_keys():
     # 364 (fe29) + opsBackendDStatus/opsChaosDrill (be-suggest-d C)
     # ... integration advanced to 371 (fe32 370 + opsSelfHeal);
     # global29 merge +localWeights (B) +workflowGraphDefinitions/
-    # workflowSaveGraphDefinition (C) = 374 merged real count.
+    # workflowSaveGraphDefinition (C) = 376 merged real count (+2 backend-five25 claim keys on integration 57d9bc01).
     # Host consumer surface includes external host-settings.js.
-    assert len(keys) == 374, len(keys)
-    assert len(set(keys)) == 374
+    assert len(keys) == 376, len(keys)
+    assert len(set(keys)) == 376
     host_all = host + (ROOT / "ui2-workbench" / "assets"
                        / "host-settings.js").read_text(encoding="utf-8")
     props = set(re.findall(r"\bA\.([A-Za-z_$][\w$]*)", host_all))

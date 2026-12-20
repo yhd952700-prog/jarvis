@@ -368,73 +368,37 @@ class PipelineBuilder:
 
     # --- Hooks ---
 
-    def on_start(self, callback: Callable[[PipelineContext], None]) -> "PipelineBuilder":
-        """Register an on_start hook.
-
-        Args:
-            callback: Hook callback.
-
-        Returns:
-            Self for chaining.
-        """
-        self._hooks.on_start(callback)
+    def _register_hook(self, hook_name: str, callback) -> "PipelineBuilder":
+        """on_* 注册唯一判定（backend-five25）：委托 hooks 同名方法+
+        return self，此前五路逐字复制。"""
+        getattr(self._hooks, hook_name)(callback)
         return self
+
+    def on_start(self, callback: Callable[[PipelineContext], None]) -> "PipelineBuilder":
+        """Register an on_start hook."""
+        return self._register_hook("on_start", callback)
 
     def on_stage_start(
         self, callback: Callable[[str, PipelineContext], None]
     ) -> "PipelineBuilder":
-        """Register an on_stage_start hook.
-
-        Args:
-            callback: Hook callback.
-
-        Returns:
-            Self for chaining.
-        """
-        self._hooks.on_stage_start(callback)
-        return self
+        """Register an on_stage_start hook."""
+        return self._register_hook("on_stage_start", callback)
 
     def on_stage_end(
         self, callback: Callable[[str, Any, PipelineContext], None]
     ) -> "PipelineBuilder":
-        """Register an on_stage_end hook.
-
-        Args:
-            callback: Hook callback.
-
-        Returns:
-            Self for chaining.
-        """
-        self._hooks.on_stage_end(callback)
-        return self
+        """Register an on_stage_end hook."""
+        return self._register_hook("on_stage_end", callback)
 
     def on_end(self, callback: Callable[[PipelineResult], None]) -> "PipelineBuilder":
-        """Register an on_end hook.
-
-        Args:
-            callback: Hook callback.
-
-        Returns:
-            Self for chaining.
-        """
-        self._hooks.on_end(callback)
-        return self
+        """Register an on_end hook."""
+        return self._register_hook("on_end", callback)
 
     def on_error(
         self, callback: Callable[[Exception, PipelineContext], None]
     ) -> "PipelineBuilder":
-        """Register an on_error hook.
-
-        Args:
-            callback: Hook callback.
-
-        Returns:
-            Self for chaining.
-        """
-        self._hooks.on_error(callback)
-        return self
-
-    # --- Build & run ---
+        """Register an on_error hook."""
+        return self._register_hook("on_error", callback)
 
     def build(self) -> Pipeline:
         """Build and return the pipeline.

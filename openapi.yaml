@@ -3276,6 +3276,29 @@ components:
           type: boolean
       title: ExportAllRequest
       type: object
+    ExportClaimRequest:
+      description: 新认领面请求（与旧面同形，kind/item_id/owner）。
+      properties:
+        item_id:
+          maxLength: 500
+          minLength: 1
+          title: Item Id
+          type: string
+        kind:
+          description: goal 或 employee
+          title: Kind
+          type: string
+        owner:
+          maxLength: 200
+          minLength: 1
+          title: Owner
+          type: string
+      required:
+      - kind
+      - item_id
+      - owner
+      title: ExportClaimRequest
+      type: object
     ExportGrantRequest:
       properties:
         document_id:
@@ -15945,7 +15968,7 @@ paths:
   /v1/accounts/unassigned/assign:
     post:
       deprecated: true
-      description: 人工认领：把无归属目标/员工写入显式归属（仅根，写审计）。
+      description: 人工认领（旧面 HOLD 保留）：委托单一认领核心。
       operationId: assign_unassigned_v1_accounts_unassigned_assign_post
       parameters:
       - in: header
@@ -31062,6 +31085,106 @@ paths:
       summary: Rollback
       tags:
       - evolution
+  /v1/export/unassigned/claim:
+    post:
+      description: 认领无主目标/员工给账号（真 root + Space 门 + 审计单账本）。
+      operationId: claim_export_unassigned_v1_export_unassigned_claim_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExportClaimRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Claim Export Unassigned V1 Export Unassigned Claim Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Claim Export Unassigned
+      tags:
+      - export-claim
+  /v1/export/unassigned/items:
+    get:
+      description: 查无主目标/员工（真 root 专属，中性 404 不泄露存在）。
+      operationId: get_export_claim_items_v1_export_unassigned_items_get
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Get Export Claim Items V1 Export Unassigned Items Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Export Claim Items
+      tags:
+      - export-claim
   /v1/external-plugins:
     get:
       description: 'List installed external plugins in the caller''s Space scope.
