@@ -102,6 +102,34 @@ def _run_space_ok(viewer: Any, run: Dict[str, Any]) -> bool:
         real.principal, run.get("space_id"), is_root=real.is_root)
 
 
+def _definition_space_id(record: Dict[str, Any]) -> str:
+    definition = record.get("definition") or {}
+    return str(definition.get("space_id") or "").strip()
+
+
+def _definition_space_ok(viewer: Any, record: Dict[str, Any]) -> bool:
+    """定义 Space 成员门（与运行同一单权威）：space-bound 定义
+    非 root 调用者须本人是该 Space 成员，owner/子树命中不绕门；
+    无 Space 定义沿既有 owner 口径。"""
+    return _run_space_ok(viewer, {"space_id": _definition_space_id(record)})
+
+
+def _claim_space(viewer: Any, payload: Dict[str, Any],
+                 fallback: str = "") -> str:
+    """保存/新建时认领 Space 绑定：payload 自报或沿用既有绑定。
+
+    非成员自报他 Space 与不存在同形 404（不泄漏存在性）；
+    返回经成员门确认的 space_id（空 = 无 Space 定义）。
+    """
+    claimed = str(payload.pop("space_id", "") or "").strip() or fallback
+    if claimed and not _run_space_ok(viewer, {"space_id": claimed}):
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "workflow_not_found", "message": "流程不存在"},
+        )
+    return claimed
+
+
 def _visible_space_ids(viewer: Any):
     from .ai_management import _as_viewer
     from .space_guard import viewer_visible_space_ids
@@ -155,6 +183,9 @@ def _definition_summary(record: Dict[str, Any]) -> Dict[str, Any]:
         "nodes": nodes,
         "edges": definition.get("edges") or [],
         "variables": definition.get("variables") or {},
+        # 图编辑往返凭据：schema/space 绑定随定义下发，前端只透传。
+        "schema_version": int(definition.get("schema_version") or 1),
+        "space_id": str(definition.get("space_id") or ""),
     }
     return _stamp_times(item)
 
@@ -223,7 +254,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     def _require_definition(def_id: str, viewer: Any) -> Dict[str, Any]:
         record = _store().get_definition(def_id)
         owners = _owners_for(viewer)
-        if record is None or (owners is not None and record.get("owner_account_id") not in owners):
+        if record is None or (owners is not None and record.get("owner_account_id") not in owners) or not _definition_space_ok(viewer, record):
             raise HTTPException(
                 status_code=404,
                 detail={"code": "workflow_not_found", "message": f"流程不存在：{def_id}"},
@@ -276,7 +307,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             limit=limit,
             offset=offset,
         )
-        return {"definitions": [_definition_summary(record) for record in records]}
+        visible = [r for r in records if _definition_space_ok(viewer, r)]
+        return {"definitions": [_definition_summary(record) for record in visible]}
 
     @router.post("/definitions", status_code=201)
     def create_definition(
@@ -286,10 +318,14 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         principal = _viewer_identity(viewer)
         owners = _owners_for(viewer)
         owner = principal or (owners[0] if owners else "")
+        space_id = _claim_space(viewer, payload)
         try:
             definition = normalise_definition(
-                payload, owner_account_id=owner, created_by=principal
+                payload, owner_account_id=owner, created_by=principal,
+                space_id=space_id or None,
             )
+            if space_id:
+                definition["space_id"] = space_id
             record = _store().create_definition(
                 definition, owner_account_id=owner, created_by=principal
             )
@@ -309,13 +345,26 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         viewer: Any = Depends(dependency),
     ) -> Dict[str, Any]:
         record = _require_definition(def_id, viewer)
+        expected = payload.pop("expected_version", None)
+        if expected is not None and (
+                isinstance(expected, bool)
+                or not isinstance(expected, int) or expected < 1):
+            raise HTTPException(status_code=400, detail={
+                "code": "invalid_expected_version",
+                "message": "expected_version 必须是正整数版本号"})
+        space_id = _claim_space(
+            viewer, payload, fallback=_definition_space_id(record))
         try:
             definition = normalise_definition(
                 payload,
                 owner_account_id=str(record.get("owner_account_id") or ""),
                 created_by=str(record.get("created_by") or ""),
+                space_id=space_id or None,
             )
-            updated = _store().update_definition(def_id, definition)
+            if space_id:
+                definition["space_id"] = space_id
+            updated = _store().update_definition(
+                def_id, definition, expected_version=expected)
         except Exception as exc:  # noqa: BLE001
             raise _http_from(exc)
         return {"definition": _definition_summary(updated)}
@@ -343,12 +392,16 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         source = copy.deepcopy(record.get("definition") or {})
         source["name"] = (payload.name if payload and payload.name else f"{record.get('name', '')}（副本）")
         principal = _viewer_identity(viewer)
+        space_id = _claim_space(viewer, source)
         try:
             definition = normalise_definition(
                 source,
                 owner_account_id=str(record.get("owner_account_id") or ""),
                 created_by=principal or str(record.get("created_by") or ""),
+                space_id=space_id or None,
             )
+            if space_id:
+                definition["space_id"] = space_id
             created = _store().create_definition(
                 definition,
                 owner_account_id=str(record.get("owner_account_id") or ""),
@@ -377,13 +430,18 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         viewer: Any = Depends(dependency),
     ) -> Dict[str, Any]:
         raw = payload.get("definition") if isinstance(payload.get("definition"), dict) else payload
+        raw = dict(raw)
         principal = _viewer_identity(viewer)
         owners = _owners_for(viewer)
         owner = principal or (owners[0] if owners else "")
+        space_id = _claim_space(viewer, raw)
         try:
             definition = normalise_definition(
-                raw, owner_account_id=owner, created_by=principal
+                raw, owner_account_id=owner, created_by=principal,
+                space_id=space_id or None,
             )
+            if space_id:
+                definition["space_id"] = space_id
             record = _store().create_definition(
                 definition, owner_account_id=owner, created_by=principal
             )

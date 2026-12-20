@@ -30,9 +30,12 @@ def test_xyflow_dependency_registered():
 def test_chunk_source_contract():
     src = (ROOT / "frontend/src/workbench/org-flow-chunk.tsx").read_text(encoding="utf-8")
     assert 'from "@xyflow/react"' in src and "MIT" in src
-    # mount(el, props, bridge) lazy-chunk contract + generic graph props.
+    # mount(el, props, bridge) lazy-chunk contract; the unused
+    # generic graph placeholder was replaced by the real workflow
+    # graph editor (global29-C, same lazy chunk).
     assert "export function mount(" in src
-    assert "GraphFlowProps" in src and "OrgFlowProps" in src
+    assert "export function mountWorkflow(" in src
+    assert "OrgFlowProps" in src and "GraphFlowProps" not in src
     # org-layout remains the hierarchy/layout authority.
     assert 'from "./org-layout"' in src
     assert "buildOrgTree" in src and "layoutOrganization" in src

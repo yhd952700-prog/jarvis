@@ -33,7 +33,7 @@
 // mapping of the backend state verbatim — disabled /
 // unavailable / not_started are shown as-is, never dressed up
 // as persisted/recovered. Live mode only; demo shows no card.
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { FormSelect } from "./form-island";
 import { createRoot, type Root } from "react-dom/client";
 import { DataTable, type ColumnDef } from "./data-table";
@@ -127,6 +127,14 @@ export interface TaskBridge {
   onMarketAutoAssign(taskId: string): void;
   onBatchCancel(ids: string[]): void;
   onBatchDemoDone(ids: string[]): void;
+  // Workflow graph editor (global29 shard C): backend definition
+  // truth via adapter single channel; save rejects on failure.
+  onLoadWorkflowGraph?(): Promise<IslandWorkflowGraphData>;
+  onSaveWorkflowGraph?(
+    defId: string,
+    payload: Record<string, unknown>,
+    expectedVersion: number,
+  ): Promise<IslandWorkflowDefinition>;
 }
 
 const CANCELLABLE = ["pending", "pending_assignment", "running", "reviewing"];
@@ -651,6 +659,303 @@ function TaskBoard({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge })
 // island mount node on every reload, which remounts this island).
 let boardView = false;
 
+/* ---------- workflow graph editor entry (global29 shard C) ---------- */
+// Work-page entry to the xyflow lazy chunk editor. Backend
+// definition is the sole truth (GET /v1/workflow/definitions via
+// the host bridge/adapter single channel); the chunk only edits a
+// presentation draft, saving PUTs with expected_version and a
+// failure (409 stale / validation / Space gate) is shown verbatim
+// with the draft kept — never a fake success. Live mode only;
+// definitions + chunk load only when Hughes opens the editor, so
+// the first-screen bundle and work page stay free of xyflow.
+export interface IslandWorkflowNode {
+  id: string; type: string; name: string;
+  config?: Record<string, unknown>;
+  position?: { x: number; y: number };
+}
+export interface IslandWorkflowEdge {
+  id?: string; from: string; to: string;
+  condition?: Record<string, unknown> | null;
+}
+export interface IslandWorkflowDefinition {
+  def_id: string; name: string; description: string; enabled: boolean;
+  version: number; schema_version: number; space_id: string;
+  nodes: IslandWorkflowNode[]; edges: IslandWorkflowEdge[];
+  variables: Record<string, unknown>;
+  triggers: Array<Record<string, unknown>>;
+}
+export interface IslandWorkflowGraphData {
+  definitions: IslandWorkflowDefinition[];
+  nodeTypes: Array<{ type: string; label: string }>;
+}
+
+interface WorkflowEditorModule {
+  mountWorkflow(el: HTMLElement, props: {
+    graphKey: string;
+    graph: { nodes: IslandWorkflowNode[]; edges: IslandWorkflowEdge[] };
+    nodeTypes: Array<{ type: string; label: string }>;
+    availWidth: number;
+  }, bridge: {
+    onChange(graph: {
+      nodes: IslandWorkflowNode[]; edges: IslandWorkflowEdge[];
+    }): void;
+  }): { update(props: unknown): void; unmount(): void };
+}
+let workflowEditorModule: Promise<WorkflowEditorModule> | null = null;
+function loadWorkflowEditor(): Promise<WorkflowEditorModule> {
+  if (!workflowEditorModule) {
+    let base = window.location.pathname.replace(/\/index\.html$/, "/");
+    if (!base.endsWith("/")) base += "/";
+    workflowEditorModule = import(
+      /* @vite-ignore */ base + "assets/org-flow.js"
+    ) as Promise<WorkflowEditorModule>;
+    workflowEditorModule.catch(() => { workflowEditorModule = null; });
+  }
+  return workflowEditorModule;
+}
+
+// Editor state survives host re-renders (mount node replaced on
+// every reload, same pattern as boardView above).
+const wfCache: {
+  open: boolean; loading: boolean; saving: boolean;
+  data: IslandWorkflowGraphData | null;
+  selectedId: string; draft: {
+    nodes: IslandWorkflowNode[]; edges: IslandWorkflowEdge[];
+  } | null;
+  dirty: boolean; err: string; status: string; chunkErr: string;
+  mountedKey: string;
+  hostEl: HTMLElement | null;
+  handle: { unmount(): void } | null;
+} = {
+  open: false, loading: false, saving: false, data: null,
+  selectedId: "", draft: null, dirty: false, err: "", status: "",
+  chunkErr: "", mountedKey: "", hostEl: null, handle: null,
+};
+
+function WorkflowGraphSection({ snap, bridge }: {
+  snap: TaskSnapshot; bridge: TaskBridge;
+}) {
+  const [, setTick] = useState(0);
+  const bump = () => setTick((t) => t + 1);
+  // Persistent editor host: the island re-renders on poll and the
+  // placeholder node is replaced; moving one host element (with its
+  // xyflow root) into the live placeholder preserves editor state.
+  // Only the visible placeholder (desktop vs mobile island) owns it.
+  function attachHost(el: HTMLDivElement | null) {
+    if (!el || !el.clientWidth) return;
+    if (!wfCache.hostEl) {
+      wfCache.hostEl = document.createElement("div");
+      wfCache.hostEl.setAttribute("data-workflow-editor-host", "1");
+    }
+    if (wfCache.hostEl.parentElement !== el) {
+      el.appendChild(wfCache.hostEl);
+    }
+  }
+  if (!snap.live || !bridge.onLoadWorkflowGraph
+      || !bridge.onSaveWorkflowGraph) return null;
+  const data = wfCache.data;
+  const selected = data?.definitions.find(
+    (d) => d.def_id === wfCache.selectedId) || null;
+
+  useEffect(() => {
+    if (wfCache.open && wfCache.data && selected) mountChunk();
+  });
+  async function openEditor() {
+    wfCache.open = true; wfCache.err = ""; bump();
+    if (wfCache.data) { mountChunk(); return; }
+    wfCache.loading = true; bump();
+    try {
+      const loaded = await bridge.onLoadWorkflowGraph!();
+      wfCache.data = loaded;
+      const first = loaded.definitions[0] || null;
+      wfCache.selectedId = first ? first.def_id : "";
+      wfCache.draft = first
+        ? { nodes: first.nodes, edges: first.edges } : null;
+      wfCache.dirty = false;
+    } catch (e) {
+      wfCache.err = "流程定义读取失败：" + String(
+        (e as Error)?.message || e);
+    } finally {
+      wfCache.loading = false; bump(); mountChunk();
+    }
+  }
+  function mountChunk() {
+    const current = wfCache.data?.definitions.find(
+      (d) => d.def_id === wfCache.selectedId);
+    if (!current || !wfCache.data) return;
+    const key = current.def_id + "@" + current.version;
+    if (wfCache.mountedKey === key && wfCache.handle) return;
+    loadWorkflowEditor().then((mod) => {
+      if (!wfCache.hostEl) return;
+      if (wfCache.mountedKey === key && wfCache.handle) return;
+      wfCache.handle?.unmount();
+      const width = wfCache.hostEl.clientWidth || 720;
+      wfCache.handle = mod.mountWorkflow(wfCache.hostEl, {
+        graphKey: key,
+        graph: wfCache.draft || { nodes: current.nodes, edges: current.edges },
+        nodeTypes: wfCache.data!.nodeTypes,
+        availWidth: width,
+      }, {
+        onChange(graph) {
+          wfCache.draft = graph; wfCache.dirty = true;
+          wfCache.status = ""; bump();
+        },
+      });
+      wfCache.mountedKey = key;
+      wfCache.chunkErr = ""; bump();
+    }).catch(() => {
+      wfCache.chunkErr = "流程图编辑层未加载（离线或资源缺失），"
+        + "下面是后端定义的节点/连线清单，只读。";
+      bump();
+    });
+  }
+  function pickDefinition(defId: string) {
+    wfCache.selectedId = defId;
+    const def = wfCache.data?.definitions.find((d) => d.def_id === defId);
+    wfCache.draft = def ? { nodes: def.nodes, edges: def.edges } : null;
+    wfCache.dirty = false; wfCache.err = ""; wfCache.status = "";
+    bump(); mountChunk();
+  }
+  async function save() {
+    if (!selected || !wfCache.draft || wfCache.saving) return;
+    wfCache.saving = true; wfCache.err = ""; bump();
+    try {
+      const saved = await bridge.onSaveWorkflowGraph!(selected.def_id, {
+        schema_version: selected.schema_version,
+        name: selected.name, description: selected.description,
+        enabled: selected.enabled, variables: selected.variables,
+        triggers: selected.triggers, space_id: selected.space_id,
+        nodes: wfCache.draft.nodes, edges: wfCache.draft.edges,
+      }, selected.version);
+      if (wfCache.data) {
+        wfCache.data = {
+          ...wfCache.data,
+          definitions: wfCache.data.definitions.map(
+            (d) => d.def_id === saved.def_id ? saved : d),
+        };
+      }
+      wfCache.draft = { nodes: saved.nodes, edges: saved.edges };
+      wfCache.dirty = false;
+      wfCache.status = `已保存「${saved.name}」版本 ${saved.version}。`;
+      bump(); mountChunk();
+    } catch (e) {
+      // Honest failure: draft and dirty flag stay, nothing is
+      // marked saved; 409 asks for a reload instead of overwriting.
+      wfCache.err = "保存失败，未覆盖后端内容："
+        + String((e as Error)?.message || e);
+    } finally {
+      wfCache.saving = false; bump();
+    }
+  }
+  async function createDefinition() {
+    if (wfCache.saving) return;
+    wfCache.saving = true; wfCache.err = ""; bump();
+    try {
+      const saved = await bridge.onSaveWorkflowGraph!("", {
+        schema_version: 1, name: "新流程", description: "",
+        enabled: true, variables: {}, triggers: [{ type: "manual" }],
+        space_id: "",
+        nodes: [
+          { id: "start", type: "start", name: "开始", config: {},
+            position: { x: 80, y: 160 } },
+          { id: "execute", type: "agent", name: "Agent 执行", config: {},
+            position: { x: 320, y: 160 } },
+          { id: "end", type: "end", name: "结束", config: {},
+            position: { x: 560, y: 160 } },
+        ],
+        edges: [
+          { id: "e1", from: "start", to: "execute", condition: null },
+          { id: "e2", from: "execute", to: "end", condition: null },
+        ],
+      }, 0);
+      if (wfCache.data) {
+        wfCache.data = { ...wfCache.data,
+          definitions: [saved, ...wfCache.data.definitions] };
+      }
+      wfCache.selectedId = saved.def_id;
+      wfCache.draft = { nodes: saved.nodes, edges: saved.edges };
+      wfCache.dirty = false;
+      wfCache.status = `已新建「${saved.name}」，改完记得保存。`;
+      bump(); mountChunk();
+    } catch (e) {
+      wfCache.err = "新建失败：" + String((e as Error)?.message || e);
+    } finally {
+      wfCache.saving = false; bump();
+    }
+  }
+  async function reload() {
+    wfCache.data = null; wfCache.dirty = false; wfCache.status = "";
+    await openEditor();
+  }
+
+  return (
+    <div className="card" style={{ marginTop: "var(--sp-3)" }}
+      data-workflow-graph-entry="1">
+      <div className="k">流程图编辑</div>
+      {!wfCache.open ? (
+        <div className="work-row">
+          <div>
+            <b>工作流定义</b>
+            <small>节点与连线来自后端流程定义，编辑后保存回后端。</small>
+          </div>
+          <button type="button" className="chip"
+            onClick={() => void openEditor()}>
+            打开流程图编辑
+          </button>
+        </div>
+      ) : (<>
+        <div className="work-form" role="group" aria-label="流程图编辑"
+          style={{ flexWrap: "wrap" }}>
+          <FormSelect aria-label="选择流程定义" value={wfCache.selectedId}
+            onValueChange={pickDefinition}>
+            {(data?.definitions || []).map((d) => (
+              <option key={d.def_id} value={d.def_id}>
+                {d.name}（版本 {d.version}）
+              </option>
+            ))}
+          </FormSelect>
+          <button type="button" className="chip" disabled={wfCache.saving}
+            onClick={() => void createDefinition()}>
+            ＋ 新建流程
+          </button>
+          <button type="button" className="chip"
+            disabled={!selected || !wfCache.dirty || wfCache.saving}
+            onClick={() => void save()}>
+            {wfCache.saving ? "保存中…" : "保存流程图"}
+          </button>
+          <button type="button" className="chip" disabled={wfCache.loading}
+            onClick={() => void reload()}>
+            重新加载
+          </button>
+          {wfCache.dirty && <span className="sub">有未保存的修改</span>}
+        </div>
+        {wfCache.loading && <p className="sub">正在读取流程定义…</p>}
+        {wfCache.err && <p className="dnd-error" role="alert">{wfCache.err}</p>}
+        {wfCache.status && <p className="sub" role="status">{wfCache.status}</p>}
+        {wfCache.chunkErr && (
+          <p className="sub" role="status">{wfCache.chunkErr}</p>)}
+        {data && !data.definitions.length && !wfCache.loading && (
+          <p className="sub">还没有流程定义，点「＋ 新建流程」创建第一条。</p>)}
+        <div ref={attachHost} />
+        {wfCache.chunkErr && selected && (
+          <div>
+            {selected.nodes.map((n) => (
+              <div className="work-row" key={n.id}>
+                <div>{n.name}<small>{n.type}</small></div>
+              </div>
+            ))}
+            {selected.edges.map((e, i) => (
+              <div className="work-row" key={e.id || i}>
+                <div>{e.from} → {e.to}</div>
+              </div>
+            ))}
+          </div>
+        )}
+      </>)}
+    </div>
+  );
+}
+
 function TaskList({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) {
   const [board, setBoard] = useState(boardView);
   function pickBoard(next: boolean) {
@@ -768,6 +1073,7 @@ function TaskList({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) 
           )}
         </div>
       ) : null}
+      <WorkflowGraphSection snap={snap} bridge={bridge} />
     </>
   );
 }

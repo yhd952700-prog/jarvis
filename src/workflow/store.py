@@ -415,8 +415,14 @@ class WorkflowStore(SqliteTxMixin):
         return self.get_definition(def_id) or {}
 
     def update_definition(
-        self, def_id: str, definition: Dict[str, Any]
+        self, def_id: str, definition: Dict[str, Any],
+        *, expected_version: Optional[int] = None,
     ) -> Dict[str, Any]:
+        """更新定义；expected_version 给定时原子乐观并发校验。
+
+        版本不符抛 409 ``workflow_version_conflict`` 且零写入——
+        图编辑保存不静默覆盖别人（或员工）刚保存的新版。
+        """
         now = time.time()
         with self._tx() as conn:
             current = conn.execute(
@@ -424,13 +430,19 @@ class WorkflowStore(SqliteTxMixin):
             ).fetchone()
             if current is None:
                 raise StoreError(404, "workflow_not_found", f"流程不存在：{def_id}")
+            if expected_version is not None and int(current["version"]) != int(expected_version):
+                raise StoreError(
+                    409, "workflow_version_conflict",
+                    f"流程已被修改（当前版本 {int(current['version'])}，"
+                    f"你编辑的是版本 {int(expected_version)}）；"
+                    "请重新加载后再改，保存未覆盖新内容。")
             payload = dict(definition)
             payload["owner_account_id"] = current["owner_account_id"]
             payload["created_by"] = current["created_by"]
             version = int(current["version"]) + 1
-            conn.execute(
+            cursor = conn.execute(
                 "UPDATE workflow_defs SET name=?, description=?, enabled=?, version=?,"
-                " definition_json=?, updated_at=? WHERE def_id=?",
+                " definition_json=?, updated_at=? WHERE def_id=? AND version=?",
                 (
                     payload.get("name", ""),
                     payload.get("description", ""),
@@ -439,8 +451,13 @@ class WorkflowStore(SqliteTxMixin):
                     _dumps(payload),
                     now,
                     def_id,
+                    int(current["version"]),
                 ),
             )
+            if cursor.rowcount != 1:  # 并发竞态下版本已被推进
+                raise StoreError(
+                    409, "workflow_version_conflict",
+                    "流程已被修改；请重新加载后再改，保存未覆盖新内容。")
         self.sync_triggers(def_id, payload)
         return self.get_definition(def_id) or {}
 

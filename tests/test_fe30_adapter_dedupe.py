@@ -308,4 +308,7 @@ def test_duplicate_path_literal_census_registered():
         "/v1/threads/shared": 2, "/v1/vault/entries": 2,
         "/v1/vault/entries/": 4, "/v1/workbench/bots/": 11,
         "/v1/workbench/bots/creation-drafts/": 2,
+        # global29-C workflow graph: GET list + POST create share
+        # the collection literal; PUT is suffix-differentiated.
+        "/v1/workflow/definitions": 2,
     }, census

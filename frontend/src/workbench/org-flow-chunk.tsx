@@ -7,11 +7,13 @@
 // ui2-clean/assets/org-flow.js and dynamic-imported by the islands
 // shell only when the org surface opens, so the first-screen IIFE
 // bundle carries none of this weight.
-import React from "react";
+import React, { useCallback, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import {
   ReactFlow, Background, Controls, Handle, Position,
-  type Edge, type Node, type NodeProps,
+  addEdge, applyEdgeChanges, applyNodeChanges,
+  type Connection, type Edge, type EdgeChange, type Node,
+  type NodeChange, type NodeProps,
 } from "@xyflow/react";
 import flowCss from "@xyflow/react/dist/style.css?inline";
 import {
@@ -28,15 +30,36 @@ export interface FlowEmployee {
 export interface OrgFlowProps {
   employees: FlowEmployee[]; availWidth: number; jarvisId: string;
 }
-/** Generic graph props for workflow definitions (same mount, no new
- *  surface invented here; caller owns the backend data). */
-export interface GraphFlowProps {
-  nodes: Array<{ id: string; label: string; sub?: string; x: number; y: number }>;
-  edges: Array<{ id: string; source: string; target: string; label?: string }>;
+export type FlowProps = OrgFlowProps;
+export interface FlowBridge { onPick(id: string): void }
+
+/* ---------- workflow graph editor (global29 shard C) ---------- */
+// Backend workflow definition is the sole truth: nodes/edges arrive
+// from GET /v1/workflow/definitions via the island bridge, edits
+// here are presentation drafts only, and saving goes back through
+// the island -> adapter -> PUT with expected_version (409 on a
+// stale draft, surfaced honestly by the island, never fake-saved).
+export interface WorkflowGraphNode {
+  id: string; type: string; name: string;
+  config?: Record<string, unknown>;
+  position?: { x: number; y: number };
+}
+export interface WorkflowGraphEdge {
+  id?: string; from: string; to: string;
+  condition?: Record<string, unknown> | null;
+}
+export interface WorkflowGraph {
+  nodes: WorkflowGraphNode[]; edges: WorkflowGraphEdge[];
+}
+export interface WorkflowEditorProps {
+  graphKey: string;
+  graph: WorkflowGraph;
+  nodeTypes: Array<{ type: string; label: string }>;
   availWidth: number;
 }
-export type FlowProps = OrgFlowProps | GraphFlowProps;
-export interface FlowBridge { onPick(id: string): void }
+export interface WorkflowEditorBridge {
+  onChange(graph: WorkflowGraph): void;
+}
 
 const OVERRIDES = `
 .jarvis-org-flow{position:relative;width:100%}
@@ -48,7 +71,10 @@ const OVERRIDES = `
 .jarvis-org-flow .react-flow__attribution{background:transparent;color:var(--ink3);font-size:10px}
 .jarvis-org-flow .react-flow__handle{opacity:0;pointer-events:none}
 .jarvis-org-flow .node{cursor:pointer}
-.jarvis-org-flow .flow-generic{width:220px;min-height:64px}
+.jarvis-org-flow .wf-node{width:200px;min-height:56px;text-align:left}
+.jarvis-org-flow .wf-editor .react-flow__handle{opacity:1;pointer-events:all;width:10px;height:10px;background:var(--raised);border:2px solid var(--border-strong)}
+.jarvis-org-flow .react-flow__node.selected .wf-node{outline:2px solid var(--accent,var(--border-strong));outline-offset:2px}
+.jarvis-org-flow .react-flow__edge.selected .react-flow__edge-path{stroke:var(--accent,var(--ink));stroke-width:3}
 `;
 
 function ensureCss() {
@@ -85,29 +111,28 @@ function OrgNode({ data }: NodeProps<Node<OrgNodeData>>) {
   );
 }
 
-interface GenericNodeData extends Record<string, unknown> {
-  label: string; sub?: string; onPick: (id: string) => void; nodeId: string;
+interface WorkflowNodeData extends Record<string, unknown> {
+  label: string; sub: string;
 }
-function GenericNode({ data }: NodeProps<Node<GenericNodeData>>) {
+function WorkflowNode({ data }: NodeProps<Node<WorkflowNodeData>>) {
   return (
     <div className="org-node" style={{ position: "relative" }}>
       <Handle type="target" position={Position.Top} />
-      <button type="button" className="node flow-generic"
-        onClick={() => data.onPick(data.nodeId)} aria-label={data.label}>
-        <span><b>{data.label}</b>{data.sub ? <span>{data.sub}</span> : null}</span>
-      </button>
+      <div className="node wf-node" aria-label={data.label}>
+        <span><b>{data.label}</b><span>{data.sub}</span></span>
+      </div>
       <Handle type="source" position={Position.Bottom} />
     </div>
   );
 }
 
-const nodeTypes = { org: OrgNode, generic: GenericNode };
+const nodeTypes = { org: OrgNode, workflow: WorkflowNode };
 
 function FlowView({ props, bridge }: { props: FlowProps; bridge: FlowBridge }) {
   let nodes: Node[] = [];
   let edges: Edge[] = [];
   let height = 420;
-  if ("employees" in props) {
+  {
     const tree = buildOrgTree(props.employees, props.jarvisId);
     const layout = layoutOrganization(
       tree, { width: props.availWidth, height: 720 }, ORG_GEOMETRY);
@@ -131,15 +156,6 @@ function FlowView({ props, bridge }: { props: FlowProps; bridge: FlowBridge }) {
     })));
     const scale = Math.min(1, props.availWidth / Math.max(1, layout.width));
     height = Math.round(Math.min(720, Math.max(300, layout.height * scale)));
-  } else {
-    nodes = props.nodes.map((n) => ({
-      id: n.id, type: "generic", position: { x: n.x, y: n.y },
-      data: { label: n.label, sub: n.sub, nodeId: n.id,
-        onPick: bridge.onPick } satisfies GenericNodeData,
-    }));
-    edges = props.edges.map((e) => ({ ...e, type: "step" }));
-    const maxY = Math.max(0, ...props.nodes.map((n) => n.y));
-    height = Math.round(Math.min(720, Math.max(300, maxY + 140)));
   }
   return (
     <div className="jarvis-org-flow" data-org-flow="ready" style={{ height }}>
@@ -159,6 +175,191 @@ function FlowView({ props, bridge }: { props: FlowProps; bridge: FlowBridge }) {
       </ReactFlow>
     </div>
   );
+}
+
+/* Workflow editor view: drag nodes, drag handle-to-handle to
+ * connect, select + delete button (or Delete key) removes the
+ * selected node/edge, toolbar adds a node of a backend node type
+ * and renames the selected node. The start node cannot be deleted
+ * here (backend requires exactly one); every other judgement
+ * (DAG, branch rules) stays with the backend TS core on save. */
+function WorkflowEditorView({ props, bridge }: {
+  props: WorkflowEditorProps; bridge: WorkflowEditorBridge;
+}) {
+  const labelOf = useCallback((type: string) =>
+    props.nodeTypes.find((t) => t.type === type)?.label || type,
+  [props.nodeTypes]);
+  const toFlowNodes = useCallback((graph: WorkflowGraph): Node[] =>
+    graph.nodes.map((n, i) => ({
+      id: n.id, type: "workflow",
+      position: n.position || { x: 80 + (i % 4) * 220, y: 60 + Math.floor(i / 4) * 140 },
+      data: {
+        label: n.name || labelOf(n.type), sub: labelOf(n.type),
+        wfType: n.type, wfName: n.name || labelOf(n.type),
+        wfConfig: n.config || {},
+      } satisfies WorkflowNodeData & Record<string, unknown>,
+    })), [labelOf]);
+  const toFlowEdges = useCallback((graph: WorkflowGraph): Edge[] =>
+    graph.edges.map((e, i) => ({
+      id: e.id || `e${i + 1}`, source: e.from, target: e.to, type: "step",
+      data: { condition: e.condition ?? null },
+    })), []);
+  const [nodes, setNodes] = useState<Node[]>(() => toFlowNodes(props.graph));
+  const [edges, setEdges] = useState<Edge[]>(() => toFlowEdges(props.graph));
+  const [addType, setAddType] = useState("task");
+  const counter = useRef(0);
+  const report = useCallback((ns: Node[], es: Edge[]) => {
+    bridge.onChange({
+      nodes: ns.map((n) => ({
+        id: n.id,
+        type: String(n.data.wfType || "task"),
+        name: String(n.data.wfName || n.data.label || ""),
+        config: (n.data.wfConfig as Record<string, unknown>) || {},
+        position: { x: Math.round(n.position.x), y: Math.round(n.position.y) },
+      })),
+      edges: es.map((e) => ({
+        id: e.id, from: e.source, to: e.target,
+        condition: (e.data?.condition as Record<string, unknown> | null) ?? null,
+      })),
+    });
+  }, [bridge]);
+  const selected = nodes.find((n) => n.selected);
+  const selectedEdge = edges.find((e) => e.selected);
+  function onNodesChange(changes: NodeChange[]) {
+    setNodes((prev) => {
+      const next = applyNodeChanges(changes, prev);
+      if (changes.some((c) => c.type === "position" && !c.dragging
+          || c.type === "remove")) {
+        const kept = new Set(next.map((n) => n.id));
+        setEdges((prevEdges) => {
+          const nextEdges = prevEdges.filter(
+            (e) => kept.has(e.source) && kept.has(e.target));
+          report(next, nextEdges);
+          return nextEdges;
+        });
+      }
+      return next;
+    });
+  }
+  function onEdgesChange(changes: EdgeChange[]) {
+    setEdges((prev) => {
+      const next = applyEdgeChanges(changes, prev);
+      if (changes.some((c) => c.type === "remove")) report(nodes, next);
+      return next;
+    });
+  }
+  function onConnect(connection: Connection) {
+    if (!connection.source || !connection.target
+        || connection.source === connection.target) return;
+    if (edges.some((e) => e.source === connection.source
+        && e.target === connection.target)) return;
+    counter.current += 1;
+    const next = addEdge({
+      ...connection, type: "step",
+      id: `e-${connection.source}-${connection.target}-${counter.current}`,
+      data: { condition: null },
+    }, edges);
+    setEdges(next);
+    report(nodes, next);
+  }
+  function addNode() {
+    counter.current += 1;
+    const id = `${addType}-${Date.now().toString(36)}-${counter.current}`;
+    const next = [...nodes, {
+      id, type: "workflow",
+      position: { x: 120 + (nodes.length % 4) * 60, y: 120 + nodes.length * 24 },
+      data: {
+        label: labelOf(addType), sub: labelOf(addType),
+        wfType: addType, wfName: labelOf(addType), wfConfig: {},
+      },
+    } as Node];
+    setNodes(next);
+    report(next, edges);
+  }
+  function deleteSelected() {
+    if (selected && selected.data.wfType !== "start") {
+      const next = nodes.filter((n) => n.id !== selected.id);
+      const nextEdges = edges.filter(
+        (e) => e.source !== selected.id && e.target !== selected.id);
+      setNodes(next); setEdges(nextEdges); report(next, nextEdges);
+    } else if (selectedEdge) {
+      const nextEdges = edges.filter((e) => e.id !== selectedEdge.id);
+      setEdges(nextEdges); report(nodes, nextEdges);
+    }
+  }
+  function renameSelected(name: string) {
+    if (!selected) return;
+    const next = nodes.map((n) => n.id === selected.id ? {
+      ...n, data: { ...n.data, label: name, wfName: name },
+    } : n);
+    setNodes(next);
+    report(next, edges);
+  }
+  const height = Math.round(Math.min(560, Math.max(320, props.availWidth * 0.62)));
+  return (
+    <div>
+      <div className="work-form" role="group" aria-label="流程图编辑工具"
+        style={{ flexWrap: "wrap" }}>
+        <select aria-label="要添加的节点类型" value={addType}
+          onChange={(e) => setAddType(e.target.value)}>
+          {props.nodeTypes.filter((t) => t.type !== "start").map((t) => (
+            <option key={t.type} value={t.type}>{t.label}</option>
+          ))}
+        </select>
+        <button type="button" className="chip" onClick={addNode}>＋ 添加节点</button>
+        <input aria-label="选中节点名称" placeholder="选中节点后改名"
+          value={selected ? String(selected.data.wfName || "") : ""}
+          disabled={!selected}
+          onChange={(e) => renameSelected(e.target.value)} />
+        <button type="button" className="chip" onClick={deleteSelected}
+          disabled={!selectedEdge
+            && (!selected || selected.data.wfType === "start")}>
+          删除选中
+        </button>
+        <span className="sub">拖节点排版 · 从节点下方圆点拖到另一节点连线 · 点选后可删除</span>
+      </div>
+      <div className="jarvis-org-flow wf-editor" data-workflow-editor="ready"
+        style={{ height }}>
+        <ReactFlow
+          nodes={nodes} edges={edges} nodeTypes={nodeTypes}
+          fitView fitViewOptions={{ padding: 0.08, maxZoom: 1, minZoom: 0.55 }}
+          minZoom={0.2} maxZoom={1.5}
+          nodesDraggable nodesConnectable elementsSelectable
+          deleteKeyCode={["Backspace", "Delete"]}
+          onNodesChange={onNodesChange}
+          onEdgesChange={onEdgesChange}
+          onConnect={onConnect}
+          onBeforeDelete={async ({ nodes: deleting }) =>
+            !deleting.some((n) => n.data.wfType === "start")}
+          panOnDrag zoomOnScroll={false} zoomOnPinch
+          panOnScroll={false} preventScrolling={false}
+          proOptions={{ hideAttribution: false }}
+        >
+          <Background gap={24} color="var(--line)" />
+          <Controls showZoom showFitView showInteractive={false} />
+        </ReactFlow>
+      </div>
+    </div>
+  );
+}
+
+export interface WorkflowEditorHandle {
+  update(props: WorkflowEditorProps): void;
+  unmount(): void;
+}
+
+/** mountWorkflow(el, props, bridge): same lazy chunk as the org
+ *  chart; graphKey change (definition/version switch) remounts the
+ *  editor from backend truth, discarding the local draft. */
+export function mountWorkflow(
+  el: HTMLElement, props: WorkflowEditorProps,
+  bridge: WorkflowEditorBridge): WorkflowEditorHandle {
+  ensureCss();
+  const root: Root = createRoot(el);
+  const render = (p: WorkflowEditorProps) => root.render(
+    <WorkflowEditorView key={p.graphKey} props={p} bridge={bridge} />);
+  render(props);
+  return { update: render, unmount() { root.unmount(); } };
 }
 
 export interface FlowHandle {

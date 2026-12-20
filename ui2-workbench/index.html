@@ -3943,6 +3943,21 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
   function workflowRuns(){return request("/v1/workflow/runs?limit=5")}
   function workflowRecoveryStatus(runId){
     return request("/v1/workflow/runs/"+encodeURIComponent(runId)+"/recovery-status")}
+  /* 流程图编辑(global29-C):定义真数据+节点类型一次读,保存 PUT
+     带 expected_version 乐观并发(新建 POST);Space 绑定由后端
+     成员门裁定,失败原样抛给岛面诚实报错,不本地造成功。 */
+  function workflowGraphDefinitions(){
+    return Promise.all([request("/v1/workflow/definitions"),
+      request("/v1/workflow/node-types")]).then(function(parts){
+      return {definitions:(parts[0]&&parts[0].definitions)||[],
+        nodeTypes:(parts[1]&&parts[1].types)||[]}})}
+  function workflowSaveGraphDefinition(defId,payload,expectedVersion){
+    var body=Object.assign({},payload||{});
+    if(defId)body.expected_version=expectedVersion;
+    return request(defId?"/v1/workflow/definitions/"+encodeURIComponent(defId)
+      :"/v1/workflow/definitions",
+      {method:defId?"PUT":"POST",body:body})
+      .then(function(d){return d&&d.definition})}
   /* ⑰ 账号记忆:/v1/memory/entries 列表检索增改删 + /search 跨Bot。 */
   function searchMemory(q,limitOrSpaceId,spaceIdArg){
     var limit=20,spaceId=spaceIdArg;
@@ -5361,6 +5376,8 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
     autoAssignMarketTask: autoAssignMarketTask,
     workflowRuns: workflowRuns,
     workflowRecoveryStatus: workflowRecoveryStatus,
+    workflowGraphDefinitions: workflowGraphDefinitions,
+    workflowSaveGraphDefinition: workflowSaveGraphDefinition,
     searchMemory: searchMemory,
     createMemory: createMemory, patchMemory: patchMemory,
     listFiles: listFiles, searchFiles: searchFiles,
@@ -9335,6 +9352,13 @@ var taskBridge={
    return JarvisAdapter.setTaskStatus(id,"cancelled",spaceId())})},Promise.resolve())
    .then(function(){note("已批量取消 "+list.length+" 个任务");load()})
    .catch(fail)},
+ onLoadWorkflowGraph:function(){
+   return JarvisAdapter.workflowGraphDefinitions()},
+ onSaveWorkflowGraph:function(defId,payload,expectedVersion){
+   var body=Object.assign({},payload||{});
+   if(!defId&&!body.space_id)body.space_id=spaceId();
+   return JarvisAdapter.workflowSaveGraphDefinition(
+     defId,body,expectedVersion)},
  onReassign:function(id,employeeId){
    var emp=emps().filter(function(e){return e.id===employeeId})[0];
    if(!live()){
