@@ -26,7 +26,6 @@ add/remove、全局单例与子进程健康检查死面）。
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import os
 import re

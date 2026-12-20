@@ -8,8 +8,6 @@ templates, webhooks, and statistics.
 
 from __future__ import annotations
 
-import hashlib
-import hmac
 import json
 import time
 from dataclasses import dataclass, field
@@ -307,13 +305,8 @@ class BrevoAdapter(BaseIntegrationAdapter):
         })
 
     def test_connection(self) -> bool:
-        try:
-            if not self.is_connected():
-                return False
-            result = self._api_call("account")
-            return "email" in result
-        except Exception:
-            return False
+        return self._probe_connection(
+            lambda: "email" in self._api_call("account"))
 
     # ------------------------------------------------------------------
     # Transactional email
@@ -956,16 +949,7 @@ class BrevoAdapter(BaseIntegrationAdapter):
         Returns:
             True if the webhook is verified.
         """
-        # Slack 硬化模式：畸形签名（None/bytes/非ASCII/空）返回 False 不抛异常。
-        if not isinstance(request_body, str) or not isinstance(brevo_signature, str) or not brevo_signature or not isinstance(webhook_secret, str) or not webhook_secret:
-            return False
-        expected = hmac.new(
-            webhook_secret.encode("utf-8"),
-            request_body.encode("utf-8"),
-            hashlib.sha256,
-        ).hexdigest()
-        return hmac.compare_digest(
-            brevo_signature.encode("utf-8"), expected.encode("utf-8"))
+        return self._verify_hmac_hex(request_body, brevo_signature, webhook_secret)
 
     # ------------------------------------------------------------------
     # Statistics

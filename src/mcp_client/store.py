@@ -17,9 +17,9 @@ from __future__ import annotations
 import json
 import os
 import re
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+from src._time import utc_now_iso_aware as _now
 
 CONFIG_ENV = "JARVIS_MCP_CONFIG_PATH"
 _NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.\-]{0,63}$")
@@ -164,9 +164,6 @@ def config_path() -> Path:
 def discovered_path() -> Path:
     return config_path().with_name("discovered.json")
 
-
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
 
 
 def _atomic_write_json(path: Path, payload: Dict[str, Any]) -> None:

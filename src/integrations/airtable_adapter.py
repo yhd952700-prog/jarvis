@@ -7,8 +7,6 @@ field types, views, formulas, attachments, and webhooks.
 
 from __future__ import annotations
 
-import hashlib
-import hmac
 import json
 import time
 from dataclasses import dataclass, field
@@ -229,13 +227,8 @@ class AirtableAdapter(BaseIntegrationAdapter):
         })
 
     def test_connection(self) -> bool:
-        try:
-            if not self.is_connected():
-                return False
-            result = self._api_call("meta/whoami")
-            return "id" in result
-        except Exception:
-            return False
+        return self._probe_connection(
+            lambda: "id" in self._api_call("meta/whoami"))
 
     # ------------------------------------------------------------------
     # Bases and tables
@@ -778,16 +771,7 @@ class AirtableAdapter(BaseIntegrationAdapter):
         Returns:
             True if the webhook is verified.
         """
-        # Slack 硬化模式：畸形签名（None/bytes/非ASCII/空）返回 False 不抛异常。
-        if not isinstance(request_body, str) or not isinstance(x_airtable_content_hash, str) or not x_airtable_content_hash or not isinstance(webhook_secret, str) or not webhook_secret:
-            return False
-        expected = hmac.new(
-            webhook_secret.encode("utf-8"),
-            request_body.encode("utf-8"),
-            hashlib.sha256,
-        ).hexdigest()
-        return hmac.compare_digest(
-            x_airtable_content_hash.encode("utf-8"), expected.encode("utf-8"))
+        return self._verify_hmac_hex(request_body, x_airtable_content_hash, webhook_secret)
 
     # ------------------------------------------------------------------
     # Internal API call helper

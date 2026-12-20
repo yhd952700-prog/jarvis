@@ -40,7 +40,6 @@ from pathlib import Path
 import sqlite3
 from urllib.parse import urlparse
 import threading
-from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Sequence
 
 from ..common.data_paths import resolve_store_path
@@ -57,6 +56,8 @@ from ..security.encryption import (
     unwrap_machine_bound,
     wrap_machine_bound,
 )
+from src._time import utc_now_iso_aware_seconds as _now_iso
+from src.common.singleton import LazySingleton
 
 logger = logging.getLogger("jarvis.ai.model_config")
 
@@ -231,9 +232,6 @@ class ModelConfigError(Exception):
         self.detail = detail
         self.code = code
 
-
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 def mask_secret(secret: Optional[str]) -> Optional[str]:
@@ -1620,20 +1618,16 @@ def _set_migration_marker(conn: sqlite3.Connection, value: str = "migrated") -> 
     conn.commit()
 
 
-_store: Optional[ModelConfigStore] = None
-_store_lock = threading.Lock()
+
+
+_store_singleton: LazySingleton[ModelConfigStore] = LazySingleton(
+    lambda: ModelConfigStore())
 
 
 def get_model_config_store() -> ModelConfigStore:
     """进程级存储单例（只持有连接，不持有 provider）。"""
-    global _store
-    with _store_lock:
-        if _store is None:
-            _store = ModelConfigStore()
-        return _store
+    return _store_singleton.get()
 
 
 def reset_model_config_store() -> None:
-    global _store
-    with _store_lock:
-        _store = None
+    _store_singleton.reset()

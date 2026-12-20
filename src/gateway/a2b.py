@@ -49,6 +49,7 @@ from pydantic import BaseModel, Field
 
 from .account_context import deny, require_account_principal, require_write_account_principal
 from src.common.iso_time import parse_iso_datetime
+from src._time import utc_now_iso_aware as _now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -114,13 +115,9 @@ _state_lock = threading.Lock()
 # ---------------------------------------------------------------------------
 
 def _state_path() -> str:
-    from ..common.data_paths import resolve_store_path
+    from ..common.data_paths import data_store_path
 
-    return resolve_store_path(
-        "a2b_state.json",
-        os.path.join("data", "a2b_state.json"),
-        env_var=_STATE_ENV,
-    )
+    return data_store_path("a2b_state.json", env_var=_STATE_ENV)
 
 
 def _default_state() -> Dict[str, Any]:
@@ -154,9 +151,6 @@ def save_state(state: Dict[str, Any]) -> None:
         _state_path(), state, lock=_state_lock, description="A2b 状态"
     )
 
-
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
 
 
 def _emit(event_type: str, data: Dict[str, Any]) -> Optional[Dict[str, Any]]:

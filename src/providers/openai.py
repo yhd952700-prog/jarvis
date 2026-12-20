@@ -29,120 +29,26 @@ For real OpenAI calls use :class:`src.ai.providers.OpenAIProvider`
 
 from __future__ import annotations
 
-from typing import Any
 
 from src.providers.llm_base import (
     SIMULATION_OPT_IN_ENV as _SIMULATION_OPT_IN_ENV,
-    LLMProvider,
-    ProviderNotConfiguredError,
-    simulation_opted_in as _simulation_opted_in,
+    SimulatedStubProvider,
+    simulation_opted_in as _simulation_opted_in,  # noqa: F401 - five13 身份契约再导出
 )
 
 
-class OpenAIProvider(LLMProvider):
+class OpenAIProvider(SimulatedStubProvider):
     """OpenAI-compatible provider adapter contract (no real client)."""
 
-    @property
-    def name(self) -> str:
-        return "openai"
-
-    @property
-    def type(self) -> str:
-        return "openai"
-
-    def _not_configured(self, operation: str) -> ProviderNotConfiguredError:
-        """Build the fail-closed error, with an actionable next step."""
-        return ProviderNotConfiguredError(
-            f"cannot perform {operation!r}: this adapter has no real OpenAI "
-            "client and is not simulating. Use src.ai.providers.OpenAIProvider "
-            "for real calls (AI_PROVIDER_TYPE=openai), or set "
-            f"{_SIMULATION_OPT_IN_ENV}=1 to opt into labelled simulation.",
-            provider="openai",
-        )
-
-    def chat(
-        self,
-        messages: list[dict[str, str]],
-        temperature: float = 1.0,
-        max_tokens: int | None = None,
-        **kwargs: Any,
-    ) -> dict[str, Any]:
-        """Chat completion -- labelled simulated echo, or fail closed.
-
-        There is no model behind this method: when simulation is not opted in it
-        raises instead of returning a fabricated completion.
-        """
-        if not _simulation_opted_in():
-            raise self._not_configured("chat")
-        content = messages[-1].get("content", "") if messages else ""
-        return {
-            "choices": [{"message": {"role": "assistant", "content": content}}],
-            "model": "openai-stub",
-            "provider": "openai",
-            "simulated": True,
-            "usage": {
-                "prompt_tokens": 0,
-                "completion_tokens": len(content.split()),
-                "total_tokens": len(content.split()),
-            },
-        }
-
-    def generate(self, prompt: str, **kwargs: Any) -> dict[str, Any]:
-        """Single-prompt generation -- labelled simulated echo, or fail closed."""
-        if not _simulation_opted_in():
-            raise self._not_configured("generate")
-        return {
-            "choices": [{"message": {"role": "assistant", "content": prompt}}],
-            "model": "openai-stub",
-            "provider": "openai",
-            "simulated": True,
-            "usage": {
-                "prompt_tokens": len(prompt.split()),
-                "completion_tokens": 0,
-                "total_tokens": len(prompt.split()),
-            },
-        }
-
-    def embeddings(self, texts: list[str], **kwargs: Any) -> dict[str, Any]:
-        """Embeddings -- labelled simulated zero vectors, or fail closed."""
-        if not _simulation_opted_in():
-            raise self._not_configured("embeddings")
-        dim = kwargs.get("dimension", 1536)
-        return {
-            "data": [{"embedding": [0.0] * dim, "index": 0, "object": "embedding"}],
-            "model": "openai-stub",
-            "provider": "openai",
-            "simulated": True,
-            "usage": {"prompt_tokens": 0, "total_tokens": 0},
-        }
-
-    def supports(self, capability: str) -> bool:
-        """Check capability support."""
-        capabilities = {"chat", "generate", "embeddings", "streaming"}
-        return capability in capabilities
-
-    def health_check(self) -> dict[str, Any]:
-        """Report that this adapter cannot serve real requests.
-
-        It has no real OpenAI backend, so it must never claim to be healthy: a
-        probe that structurally cannot report a fault is a decoration, not a
-        health check. ``status`` is ``"simulated"`` when the operator has opted
-        into simulation, and ``"unavailable"`` otherwise -- never ``"healthy"``.
-        """
-        simulated = _simulation_opted_in()
-        return {
-            "status": "simulated" if simulated else "unavailable",
-            "provider": "openai",
-            "reason": "not_configured",
-            "simulated": simulated,
-            "detail": (
-                "OpenAIProvider is a contract stub with no real OpenAI client; it "
-                "cannot serve chat/generate/embeddings."
-            ),
-            "action": (
-                "For real calls use src.ai.providers.OpenAIProvider "
-                "(AI_PROVIDER_TYPE=openai); set "
-                f"{_SIMULATION_OPT_IN_ENV}=1 only for demo/tests, where payloads "
-                "are labelled simulated=True."
-            ),
-        }
+    _provider_name = "openai"
+    _stub_model = "openai-stub"
+    _not_configured_detail = (
+        "this adapter has no real OpenAI client and is not simulating. Use src.ai.providers.OpenAIProvider for real calls (AI_PROVIDER_TYPE=openai), or set "
+    )
+    _health_detail = "OpenAIProvider is a contract stub with no real OpenAI client; it cannot serve chat/generate/embeddings."
+    _health_action = (
+        "For real calls use src.ai.providers.OpenAIProvider "
+        "(AI_PROVIDER_TYPE=openai); set "
+        f"{_SIMULATION_OPT_IN_ENV}=1 only for demo/tests, where payloads "
+        "are labelled simulated=True."
+    )

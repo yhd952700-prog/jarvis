@@ -9,13 +9,15 @@ and request/response logging.
 from __future__ import annotations
 
 import functools
+import hashlib
+import hmac
 import inspect
 import logging
 import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional
 from urllib.parse import urljoin
 
 
@@ -302,6 +304,45 @@ class BaseIntegrationAdapter(ABC):
             return True
         except Exception:
             return False
+
+    def _probe_connection(self, probe: Callable[[], Any]) -> bool:
+        """探活型 test_connection 唯一权威（backend-five15）。
+
+        25 个适配器此前逐字复制同一判定：未连接不探活、探活抛任何
+        异常回 False、探活结果真值即结论。各适配器只保留自己的
+        探活端点与成功键（lambda 内，连接门通过后才求值）。
+        """
+        try:
+            if not self.is_connected():
+                return False
+            return bool(probe())
+        except Exception:
+            return False
+
+    @staticmethod
+    def _verify_hmac_hex(body: Any, signature: Any, secret: Any) -> bool:
+        """HMAC-SHA256 hex 签名校验唯一权威（backend-five15）。
+
+        airtable/asana/brevo/dropbox/linear 此前逐字复制同一判定
+        （Slack 硬化口径：畸形签名/空密钥返回 False 不抛异常，常量
+        时间比较）。figma/pagerduty/shopify/stripe 签名形态不同
+        （时间戳/版本前缀/base64），刻意分离保留各自实现。
+        """
+        if (
+            not isinstance(body, str)
+            or not isinstance(signature, str)
+            or not signature
+            or not isinstance(secret, str)
+            or not secret
+        ):
+            return False
+        expected = hmac.new(
+            secret.encode("utf-8"),
+            body.encode("utf-8"),
+            hashlib.sha256,
+        ).hexdigest()
+        return hmac.compare_digest(
+            signature.encode("utf-8"), expected.encode("utf-8"))
 
     @abstractmethod
     def test_connection(self) -> bool:

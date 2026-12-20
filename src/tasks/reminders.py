@@ -2567,13 +2567,9 @@ def read_account_timezone(principal: str):
         from zoneinfo import ZoneInfo
 
         from src.common.atomic_write import read_text_with_retry
-        from src.common.data_paths import resolve_store_path
+        from src.common.data_paths import data_store_path
 
-        path = resolve_store_path(
-            "a2a_state.json",
-            os.path.join("data", "a2a_state.json"),
-            env_var="JARVIS_A2A_STATE_FILE",
-        )
+        path = data_store_path("a2a_state.json", env_var="JARVIS_A2A_STATE_FILE")
         raw = json.loads(read_text_with_retry(path))
         name = str(
             (raw.get("settings") or {})

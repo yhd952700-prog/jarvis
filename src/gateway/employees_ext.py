@@ -29,6 +29,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException
 from pydantic import BaseModel, Field
+from src._time import utc_now_iso_z as _now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -133,9 +134,6 @@ def _require(viewer: Any) -> Optional[str]:
         raise _http(401, "login_required", "请先登录后再管理 AI 员工。")
     return str(getattr(real, "principal", "") or "")
 
-
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
 def _clean_name(value: Any, label: str = "员工名") -> str:

@@ -71,7 +71,6 @@ import os
 import re
 import shutil
 import threading
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -84,6 +83,7 @@ from .account_context import AccountContext, require_account_principal
 from .policy import require_admin_principal, require_human_principal
 from .space_guard import effective_space_scope, require_space_context
 from .skill_runtime import _sha256_file, data_root
+from src._time import utc_now_iso_z as _now_iso
 
 router = APIRouter(prefix="/v1/external-plugins", tags=["external-plugins"])
 
@@ -111,9 +111,6 @@ def _plugins_root() -> Path:
 def _registry_path() -> Path:
     return _plugins_root() / "registry.json"
 
-
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
 def _load_registry() -> Dict[str, Any]:

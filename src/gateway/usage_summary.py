@@ -448,7 +448,11 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         cur, old = agg(events), agg(prev)
         active_days = max(1, len(daily))
         daily_avg_cost = (cur["cost_known_part"] / active_days) if cur["cost_known_part"] else 0.0
-        forecast_30d = round(daily_avg_cost * 30, 6)
+        # 预测唯一权威 src.common.forecast（numpy 最小二乘，V5-V10提前B）：
+        # 删日均×30 手写外推；按日已知费用序列投影未来30天求和。
+        from src.common.forecast import forecast_series
+        _fc = forecast_series([d["cost_known_part"] for d in daily], steps=30)
+        forecast_30d = round(sum(_fc.projected), 6)
         by_bot, by_model_rows = _group_bots(events), {}
         for e in events:
             by_model_rows.setdefault(str(e.get("model") or ""), []).append(e)
@@ -477,7 +481,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                             "cost_known_delta": round(cur["cost_known_part"] - old["cost_known_part"], 6)},
                 "daily": daily, "monthly_billing": monthly,
                 "forecast": {"daily_avg_cost_known": round(daily_avg_cost, 6), "next_30d_cost_known": forecast_30d,
-                             "basis": f"窗口内 {active_days} 个有量日的日均已知费用外推"},
+                             "basis": f"窗口内 {active_days} 个有量日已知费用最小二乘趋势投影（趋势 {_fc.trend}，置信 {_fc.confidence}）", "trend": _fc.trend, "confidence": _fc.confidence},
                 "allocation": allocation, "saving_tips": tips,
                 "free_quota": None, "free_quota_note": "未配置免费额度，不编数字；上限见成本上限设置。",
                 "recharge": None, "recharge_note": "未接入支付/充值通道；模型密钥与账单在各渠道后台处理。",

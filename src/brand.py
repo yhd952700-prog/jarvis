@@ -23,7 +23,6 @@
 from __future__ import annotations
 
 import json
-import os
 import threading
 from pathlib import Path
 from typing import Any
@@ -53,13 +52,9 @@ _lock = threading.Lock()
 
 
 def _workspace_settings_path() -> str:
-    from src.common.data_paths import resolve_store_path
+    from src.common.data_paths import data_store_path
 
-    return resolve_store_path(
-        _WORKSPACE_SETTINGS_FILE,
-        os.path.join("data", _WORKSPACE_SETTINGS_FILE),
-        env_var=WORKSPACE_SETTINGS_ENV,
-    )
+    return data_store_path(_WORKSPACE_SETTINGS_FILE, env_var=WORKSPACE_SETTINGS_ENV)
 
 
 def load_workspace_settings() -> dict[str, Any]:

@@ -93,6 +93,36 @@ def utc_now_iso() -> str:
     return utc_now().isoformat()
 
 
+def utc_now_iso_aware() -> str:
+    """Aware UTC ISO 全精度（``...+00:00``）唯一出口（backend-five15）。
+
+    此前 a2a/a2b/a3m/a3s/tickets/voiceprint/workbench/mcp_client 等
+    各写一份 ``datetime.now(timezone.utc).isoformat()``。与 naive 版
+    :func:`utc_now_iso` 的落盘/上送格式不同，不可混用，故分开登记。
+    """
+    return datetime.now(timezone.utc).isoformat()
+
+
+def utc_now_iso_z() -> str:
+    """Aware UTC ISO 全精度 Z 后缀唯一出口（backend-five15）。"""
+    return utc_now_iso_aware().replace("+00:00", "Z")
+
+
+def utc_now_iso_aware_seconds() -> str:
+    """Aware UTC ISO 秒精度（``...+00:00``）唯一出口（backend-five15）。"""
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def utc_now_iso_z_seconds() -> str:
+    """Aware UTC ISO 秒精度 Z 后缀唯一出口（backend-five15）。
+
+    与 ``strftime("%Y-%m-%dT%H:%M:%SZ", gmtime())`` 及
+    ``replace(microsecond=0).isoformat().replace("+00:00", "Z")``
+    输出逐字一致。
+    """
+    return utc_now_iso_aware_seconds().replace("+00:00", "Z")
+
+
 def stable_utc_now() -> datetime:
     """``utc_now()`` 的防跳变版本：忽略大幅墙钟改动，按单调时钟推进。
 
@@ -109,4 +139,8 @@ __all__ = [
     "stable_utc_now",
     "utc_now",
     "utc_now_iso",
+    "utc_now_iso_aware",
+    "utc_now_iso_aware_seconds",
+    "utc_now_iso_z",
+    "utc_now_iso_z_seconds",
 ]
