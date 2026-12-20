@@ -65,10 +65,9 @@ def test_no_unlabelled_form_controls():
 
 
 def test_search_and_mention_combobox_semantics():
-    modal = _src("modal-island.tsx")
-    assert 'role="combobox"' in modal
-    assert "aria-activedescendant" in modal
-    assert 'role="listbox"' in modal and 'role="option"' in modal
+    palette = _src("command-palette-island.tsx")
+    assert "useCombobox" in palette and "getInputProps" in palette
+    assert "useFocusTrap" in palette and 'aria-modal="true"' in palette
     composer = _src("composer-island.tsx")
     assert "aria-activedescendant" in composer
     assert 'aria-selected={i === mentionCur}' in composer
