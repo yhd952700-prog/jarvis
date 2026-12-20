@@ -42,6 +42,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, BinaryIO, Dict, List, Optional, Set, Tuple
 
+from src.common.byte_format import ByteFormatError, format_byte_size
 from src.common.env_file import parse_env_line
 from src.kernels.audit.durability import vacuum_into
 
@@ -552,13 +553,11 @@ class BackupMetadata:
 
     @property
     def size_human(self) -> str:
-        """Return human-readable size string."""
-        size = self.size_bytes
-        for unit in ("B", "KB", "MB", "GB", "TB"):
-            if size < 1024.0:
-                return f"{size:.2f} {unit}"
-            size /= 1024.0
-        return f"{size:.2f} PB"
+        """Return human-readable size string（唯一权威 byte_format/rich）。"""
+        try:
+            return format_byte_size(self.size_bytes, decimals=2)
+        except ByteFormatError:
+            return "未知"
 
     def to_dict(self) -> Dict[str, Any]:
         """Convert to a serialisable dictionary."""
@@ -645,13 +644,11 @@ class BackupStatistics:
 
     @property
     def total_size_human(self) -> str:
-        """Return human-readable total size."""
-        size = self.total_size_bytes
-        for unit in ("B", "KB", "MB", "GB", "TB"):
-            if size < 1024.0:
-                return f"{size:.2f} {unit}"
-            size /= 1024.0
-        return f"{size:.2f} PB"
+        """Return human-readable total size（唯一权威 byte_format/rich）。"""
+        try:
+            return format_byte_size(self.total_size_bytes, decimals=2)
+        except ByteFormatError:
+            return "未知"
 
     def to_dict(self) -> Dict[str, Any]:
         """Convert to a serialisable dictionary."""

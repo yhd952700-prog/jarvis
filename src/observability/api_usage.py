@@ -110,16 +110,25 @@ def classify_template(template: Any) -> Optional[Dict[str, str]]:
 
 
 def caller_class(headers: Any) -> str:
-    """粗分类调用方；只返回类别，请求头原文绝不落盘。"""
+    """粗分类调用方；只返回类别，请求头原文绝不落盘。
+
+    头解析唯一权威 multidict 单出口（global25-a）：重复头冲突/
+    非字符串键值 fail-closed 归 unknown，绝不后写胜出改判类别。
+    """
+    from ..common.http_headers import (
+        HttpHeadersError,
+        headers_from_mapping_or_pairs,
+    )
+
     try:
-        items = {str(k).lower(): str(v) for k, v in dict(headers or {}).items()}
-    except Exception:
+        parsed = headers_from_mapping_or_pairs(headers)
+        declared = _CLIENT_HEADER_VALUES.get(
+            (parsed.get(GATEWAY_CLIENT_HEADER) or "").strip().lower())
+        if declared:
+            return declared
+        ua = (parsed.get("user-agent") or "").lower()
+    except HttpHeadersError:
         return "unknown"
-    declared = _CLIENT_HEADER_VALUES.get(
-        items.get(GATEWAY_CLIENT_HEADER.lower(), "").strip().lower())
-    if declared:
-        return declared
-    ua = items.get("user-agent", "").lower()
     if any(t in ua for t in ("mozilla", "chrome", "safari", "firefox", "edge")):
         return "browser"
     if any(t in ua for t in ("electron", "jarvis-desktop", "tauri")):

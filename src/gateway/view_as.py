@@ -26,6 +26,7 @@ from typing import Any, Callable, Dict, Optional
 
 from fastapi import HTTPException
 
+from ..common.http_headers import HttpHeaders, HttpHeadersError, headers_from_asgi_scope
 from .account_context import LEGACY_VIEW_AS_HEADER, VIEW_AS_HEADER, validate_view_as, view_as_target_var
 from .policy import _human_claims, extract_bearer_token
 
@@ -72,15 +73,19 @@ def _audit_view_as(outcome: str, viewer: str, target: str, details: Dict[str, An
         logger.warning("view-as audit failed (%s): %s", outcome, exc)
 
 
-def _caller_from_token(request_headers: Dict[str, str]) -> Optional[str]:
+def _caller_from_token(request_headers: HttpHeaders) -> Optional[str]:
     """从请求头解析出人类令牌主体；无效/缺失/非人类时返回 ``None``。
 
     返回 ``None`` 时中间件直接放行——真正的 401 由下游
     ``require_bearer_payload`` 按原口径返回，这里不抢先定性。
     """
-    token = extract_bearer_token(
-        request_headers.get("x-jarvis-token"), request_headers.get("authorization")
-    )
+    try:
+        token = extract_bearer_token(
+            request_headers.get("x-jarvis-token"),
+            request_headers.get("authorization"),
+        )
+    except HttpHeadersError:
+        return None  # 令牌头多值冲突：不猜，交给下游鉴权
     if not token:
         return None
     try:
@@ -126,11 +131,21 @@ class ViewAsReadOnlyMiddleware:
         if scope.get("type") != "http":
             await self.app(scope, receive, send)
             return
-        headers = {
-            k.decode("latin-1").lower(): v.decode("latin-1")
-            for k, v in scope.get("headers") or []
-        }
-        target = (headers.get(VIEW_AS_HEADER.lower()) or headers.get(LEGACY_VIEW_AS_HEADER.lower()) or "").strip()
+        # 头解析唯一权威 multidict 单出口（global25-a）：畸形头对/
+        # 重复视角头冲突 fail-closed 403，绝不后写胜出、绝不 500 逃逸。
+        try:
+            headers = headers_from_asgi_scope(scope.get("headers"))
+            target = (headers.get(VIEW_AS_HEADER)
+                      or headers.get(LEGACY_VIEW_AS_HEADER) or "").strip()
+        except HttpHeadersError:
+            _audit_view_as(
+                "view_as.denied", "", "",
+                {"method": str(scope.get("method") or ""),
+                 "path": str(scope.get("path") or ""),
+                 "reason": "malformed_or_conflicting_headers"},
+            )
+            await _send_json_error(send, 403, "VIEW_AS_DENIED", "无权以该视角查看")
+            return
         if not target:
             await self.app(scope, receive, send)
             return

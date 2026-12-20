@@ -493,6 +493,39 @@ def list_skills(
     }
 
 
+@router.get("/learning-stats")
+def learning_stats(
+    principal: str = Depends(require_human_principal),
+) -> Dict[str, Any]:
+    """学习进化成效（V3 提前线）：自学草稿真实计数 + 统计判定。
+
+    只回计数与判定，不摊草稿名单/内容。批准率判定走
+    src.common.rate_judgement 唯一权威（Beta 后验），样本不足
+    如实 insufficient，不冒充学习有效。
+    """
+    from ..common.rate_judgement import judge_rate
+
+    records = _read_or_503("learning-stats")
+    learned = [
+        r for r in records
+        if (r.get("metadata") or {}).get("origin") == "skill_learn"
+        or r.get("source") == "learned"
+    ]
+    def _status(r: Dict[str, Any]) -> str:
+        return str((r.get("metadata") or {}).get("status") or "")
+    approved = sum(1 for r in learned if _status(r) == "approved")
+    rejected = sum(1 for r in learned if _status(r) == "rejected")
+    pending = sum(1 for r in learned if _status(r) == "draft")
+    decided = approved + rejected
+    return {
+        "learned_total": len(learned),
+        "approved": approved,
+        "rejected": rejected,
+        "pending": pending,
+        "approval_judgement": judge_rate(approved, decided, 0.5),
+    }
+
+
 @router.get("/library/catalog")
 def library_catalog(
     principal: str = Depends(require_human_principal),
