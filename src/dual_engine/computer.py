@@ -350,6 +350,14 @@ def ensure_default_supervisor(*, cancel_event: Any = None) -> Any:
 
         raise SidecarCancelled()
     _raise_if_supervisor_reset(supervisor)
+    if cancel_event is not None and cancel_event.is_set():
+        # Final delivery fence (40B): cancel landing during the
+        # reset check above must not be delivered a running
+        # supervisor. The estop post-check already ran, so a stop
+        # in the same window still latch-stopped the child.
+        from src.dual_engine.client import SidecarCancelled
+
+        raise SidecarCancelled()
     return supervisor
 
 
@@ -640,7 +648,19 @@ def restart_default_sidecar(*, cancel_event: Any = None) -> dict[str, Any]:
     # refuse instead of reporting running ok under the stop.
     _raise_if_global_estop_after_start(supervisor)
     _raise_if_supervisor_reset(supervisor)
-    return _raise_if_restart_not_clean(supervisor)
+    status = _raise_if_restart_not_clean(supervisor)
+    if cancel_event is not None and cancel_event.is_set():
+        # Facade delivery fence (40B): supervisor.restart fences
+        # cancel before its own delivery (38B), but a cancel
+        # landing in the estop/reset/clean segment above was
+        # still reported a successful restart. The estop
+        # post-check ran first, so a stop in the same window
+        # still latch-stopped the child; only this call's result
+        # is abandoned.
+        from src.dual_engine.client import SidecarCancelled
+
+        raise SidecarCancelled()
+    return status
 
 
 def _supervisor_transport(request: dict[str, Any]) -> dict[str, Any]:

@@ -237,23 +237,41 @@ class ObservationGate:
         enabled = self._policy.configured_enabled
         # 复用动作闸的主体解析逻辑（查不到身份即 unknown），不另起一套鉴权。
         gate = AutomationGate(principal_kind_resolver=self._resolver)
-        decision = gate.evaluate(principal, metadata=metadata)
-        principal_open = bool(str(principal or "").strip()) and (
-            decision.principal_kind == "human"
-        )
-        reasons = []
-        if not enabled:
-            reasons.append("observation_disabled_by_config")
-        if not principal_open:
-            reasons.append("principal_closed")
-        return ObservationGateDecision(
-            allowed=enabled and principal_open,
-            reason=";".join(reasons) or "open",
-            enabled=enabled,
-            principal_open=principal_open,
-            principal_kind=decision.principal_kind,
-        )
+        principal_kind = gate.principal_kind(principal, metadata)
+        # 判定唯一权威 TS 核 automation-gate（双引擎第四十批 A）：
+        # enabled/主体存在/kind 进 IPC，principal 名不进；核心不可用
+        # allowed=False、reason=core_unavailable fail-closed。
+        try:
+            from src.dual_engine.automation_gate import (
+                GLOBAL_SPACE,
+                default_client,
+            )
 
+            verdict = default_client().call(
+                "evaluate_observation",
+                GLOBAL_SPACE,
+                {
+                    "enabled": bool(enabled),
+                    "principal_present": bool(
+                        str(principal or "").strip()),
+                    "principal_kind": principal_kind,
+                },
+            )
+            return ObservationGateDecision(
+                allowed=bool(verdict["allowed"]),
+                reason=str(verdict["reason"]),
+                enabled=bool(verdict["enabled"]),
+                principal_open=bool(verdict["principal_open"]),
+                principal_kind=str(verdict["principal_kind"]),
+            )
+        except Exception:  # noqa: BLE001 - core down: fail closed
+            return ObservationGateDecision(
+                allowed=False,
+                reason="core_unavailable",
+                enabled=bool(enabled),
+                principal_open=False,
+                principal_kind=principal_kind,
+            )
 
 class ObservationService:
     """把观察器、节流与审计串起来。"""

@@ -579,3 +579,25 @@ SOFTWARE.
   GovernanceError, whitelist default denies, no fabricated
   verdict).
 - LICENSE.txt unchanged verbatim copy.
+
+## Dual-engine fortieth batch A: automation gate core (2026-12-20)
+- sidecar/src/automation-gate.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC automation.gate with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/automation_gate_space_id cross-space claim refused);
+  JARVIS automation-gate rules preserved verbatim (2000-case
+  differential parity vs deleted Python, 0 mismatches).
+- src/automation/gate.py + src/automation/observe.py: Python
+  judgement deleted, now adapters over
+  src/dual_engine/automation_gate.py; config/env reading,
+  identity resolution, Space membership and per-Space desktop
+  switch stay Python (old short-circuit order); only env config
+  values, backend names, principal presence+kind and Space
+  presence+member/desktop booleans cross IPC, never a principal
+  name, never a space_id; core unavailable fails closed
+  (allowed=false, reason=core_unavailable, no fabricated open
+  gate).
+- LICENSE.txt unchanged verbatim copy.

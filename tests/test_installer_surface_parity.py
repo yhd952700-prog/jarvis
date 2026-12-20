@@ -957,3 +957,28 @@ def test_nsi_hklm_liuhao_uninstall_only_for_this_copy() -> None:
             f'DeleteRegValue HKLM "Software\\LIUHAO GLOBAL\\Jarvis" '
             f'"{value}"' in hklm
         ), value
+
+
+def test_nsi_hklm_uninstall_key_only_for_this_copy() -> None:
+    """Fortieth C: NSI uninstall deleted the whole HKLM
+    Uninstall\\Jarvis key when InstallLocation was empty -- an
+    empty InstallLocation beside a residual UninstallString
+    pointing at another copy was wiped whole (39C fixed the
+    same shape for HKLM LIUHAO; ISS deletes this key only when
+    InstallLocation points at {app}). Old registrations without
+    InstallLocation are still cleaned when their
+    UninstallString points at this copy's uninstaller; empty
+    InstallLocation alone is not evidence of ownership."""
+    uninstall = NSI[NSI.index('Section "Uninstall"'):]
+    segment = uninstall.split(
+        'ReadRegStr $R0 HKLM "Software\\Microsoft\\Windows'
+        '\\CurrentVersion\\Uninstall\\Jarvis" '
+        '"InstallLocation"', 1)[1].split(
+        'ReadRegStr $R0 HKCU "Software\\Microsoft', 1)[0]
+    assert '${OrIf} $R0 == ""' not in segment
+    assert '"UninstallString"' in segment
+    assert "$INSTDIR\\Uninstall-Jarvis.exe" in segment
+    assert (
+        'DeleteRegKey HKLM "Software\\Microsoft\\Windows'
+        '\\CurrentVersion\\Uninstall\\Jarvis"' in segment
+    )

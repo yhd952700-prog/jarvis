@@ -99,9 +99,11 @@ def test_env_str_and_truthy_single_authority():
         assert env_str("FIVE17_MISSING") == ""
     finally:
         del os.environ["FIVE17_ENV"]
-    for mod in (gate, startup_profile, reminders):
+    for mod in (startup_profile, reminders):
         assert mod._truthy.func is truthy_in
-    assert gate._truthy(" YES ") and not gate._truthy("enabled")
+    # automation gate 装配闸词表随判定移入 TS 核（双引擎第四十批 A），
+    # Python 不再留 _truthy 判定副本。
+    assert not hasattr(gate, "_truthy")
     assert startup_profile._truthy("on") and not startup_profile._truthy(None)
     assert reminders._truthy("enabled") and reminders._truthy(True)
     assert not reminders._truthy(0) and not reminders._truthy(None)

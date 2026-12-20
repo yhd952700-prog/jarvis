@@ -235,6 +235,7 @@ export const METHOD_SCHEMAS: Record<
   "planner.contract": opMethod(1),
   "key.limit": opMethod(1),
   "governance.dispatch": opMethod(1),
+  "automation.gate": opMethod(1),
   // Runtime contract only (agent.step unwired, fail-closed in
   // dispatchRuntime); schema defined once in runtime-contract.ts.
   "runtime.agent": RUNTIME_METHOD_SCHEMA,

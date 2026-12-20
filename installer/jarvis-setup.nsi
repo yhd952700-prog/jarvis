@@ -678,9 +678,8 @@ Section "Uninstall"
   DeleteRegValue HKCU "Environment" "JARVIS_UPGRADE_PUBLIC_KEY"
   DeleteRegValue HKCU "Environment" "JARVIS_UPGRADE_MANIFEST_URL"
   ; 登记只删指向本目录的（第二十五批 C）：登记指向别处说明那是另一份
-  ; 副本/残留的入口，删掉会让它变孤儿。旧版卸载键无 InstallLocation，
-  ; 以空值视为本面旧登记照删；HKCU InstallDir 是 zip/ISS 面登记，
-  ; 指向本目录时随卸载清掉，不留指向已删目录的残留登记。
+  ; 副本/残留的入口，删掉会让它变孤儿。HKCU InstallDir 是 zip/ISS 面
+  ; 登记，指向本目录时随卸载清掉，不留指向已删目录的残留登记。
   ReadRegStr $R0 HKCU "Software\LIUHAO GLOBAL\Jarvis" "InstallDir"
   ${If} $R0 == $INSTDIR
   ${OrIf} $R0 == "$INSTDIR\"
@@ -688,11 +687,21 @@ Section "Uninstall"
     DeleteRegValue HKCU "Software\LIUHAO GLOBAL\Jarvis" "Version"
     DeleteRegValue HKCU "Software\LIUHAO GLOBAL\Jarvis" "DataDir"
   ${EndIf}
+  ; HKLM 卸载键同 ISS/39C 口径（第四十批 C）：InstallLocation 指向
+  ; 本目录才整键删。空 InstallLocation 不是本副本证据——残留
+  ; UninstallString 可能指向另一份副本，此前空值即整键删会把它
+  ; 整份抹掉；旧版无 InstallLocation 的本面登记以 UninstallString
+  ; 指向本目录卸载器为据照删。
   ReadRegStr $R0 HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "InstallLocation"
-  ${If} $R0 == ""
-  ${OrIf} $R0 == $INSTDIR
+  ${If} $R0 == $INSTDIR
   ${OrIf} $R0 == "$INSTDIR\"
     DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis"
+  ${ElseIf} $R0 == ""
+    ReadRegStr $R1 HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "UninstallString"
+    ${If} $R1 == '"$INSTDIR\Uninstall-Jarvis.exe"'
+    ${OrIf} $R1 == "$INSTDIR\Uninstall-Jarvis.exe"
+      DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis"
+    ${EndIf}
   ${EndIf}
   ; ISS 卸载键指向本目录时随卸载清掉（同目录换面升级后卸载不留
   ; 孤儿入口）；指向别处绝不动。

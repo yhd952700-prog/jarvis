@@ -7,11 +7,17 @@ Space 闸（backend-five 第三批）：本机桌面控制默认关闭、逐 Spa
 未显式开启即关闭（fail-closed）。第十一批补 membership：自报已开启
 的他人 Space 不构成权限——非 root 调用者须本人是该 Space 成员，
 否则与未开启同形关闭（不泄漏开关态）；root/零账号本地不限域。
+
+判定唯一权威（双引擎第四十批 A）：四闸判定在 TS 核
+sidecar/src/automation-gate.ts（IPC automation.gate），本模块只
+采集 typed facts（env 配置值/后端名/主体存在与 kind/Space 存在与
+member+desktop 布尔，member→desktop 短路顺序保旧；principal 名/
+space_id 不进 IPC，global_legacy 桶）并适配回 GateDecision。
+Python 旧公式已删；核心不可用 allowed=False、
+reason=core_unavailable fail-closed，绝不编造开闸。
 """
 
 from __future__ import annotations
-from src.common.env_parse import truthy_in
-from functools import partial
 
 import os
 from dataclasses import dataclass
@@ -27,10 +33,6 @@ BACKEND_KIND_ENV = "JARVIS_AUTOMATION_BACKEND_KIND"
 #: 不冒充真机）。browser / android 未实现不放行。
 SUPPORTED_BACKENDS: Tuple[str, ...] = (BackendKind.NATIVE.value,)
 
-_TRUTHY = frozenset({"1", "true", "yes", "on"})
-
-
-_truthy = partial(truthy_in, values=_TRUTHY)
 @dataclass(frozen=True)
 class GateDecision:
     """闸门判决。``allowed`` 仅在四个闸同时打开时为 True。"""
@@ -85,7 +87,7 @@ class AutomationGate:
         space_member_checker: Optional[Callable[[str, str], bool]] = None,
     ) -> None:
         self._env = env
-        self._backend_kinds = tuple(str(k).strip().lower() for k in backend_kinds)
+        self._backend_kinds = tuple(str(k) for k in backend_kinds)
         self._resolver = principal_kind_resolver
         self._space_checker = space_desktop_checker
         self._member_checker = space_member_checker
@@ -102,47 +104,78 @@ class AutomationGate:
         metadata: Optional[Mapping[str, object]] = None,
         space_id: str = "",
     ) -> GateDecision:
-        assembly_open = _truthy(self._get(ASSEMBLY_ENV))
-
-        raw_backend = str(self._get(BACKEND_ENV) or self._get(BACKEND_KIND_ENV) or "")
-        raw_backend = raw_backend.strip().lower()
-        backend_open = raw_backend in self._backend_kinds
-        backend_kind: Optional[BackendKind] = None
-        if backend_open:
-            try:
-                backend_kind = BackendKind(raw_backend)
-            except ValueError:
-                backend_open = False
-
+        # Facts only, gathered in the old short-circuit order:
+        # principal kind always resolves; member check runs only
+        # with a Space, desktop check only after member passes.
         principal_kind = self._principal_kind(principal, metadata)
-        principal_open = bool(str(principal or "").strip()) and principal_kind == "human"
-
         space = str(space_id or "").strip()
-        space_open = (bool(space) and self._space_member_ok(principal, space)
-                      and self._space_desktop_open(space))
+        member_ok: bool | None = None
+        desktop_open: bool | None = None
+        if space:
+            member_ok = self._space_member_ok(principal, space)
+            if member_ok:
+                desktop_open = self._space_desktop_open(space)
+        try:
+            from src.dual_engine.automation_gate import (
+                GLOBAL_SPACE,
+                default_client,
+            )
 
-        reasons = []
-        if not assembly_open:
-            reasons.append("assembly_closed")
-        if not backend_open:
-            reasons.append("backend_closed")
-        if not principal_open:
-            reasons.append("principal_closed")
-        if not space_open:
-            reasons.append("space_closed" if space else "space_missing")
+            verdict = default_client().call(
+                "evaluate_gate",
+                GLOBAL_SPACE,
+                {
+                    "assembly_value": self._get(ASSEMBLY_ENV),
+                    "backend_value": str(
+                        self._get(BACKEND_ENV)
+                        or self._get(BACKEND_KIND_ENV)
+                        or ""
+                    ),
+                    "backend_kinds": list(self._backend_kinds),
+                    "principal_present": bool(
+                        str(principal or "").strip()),
+                    "principal_kind": principal_kind,
+                    "space_present": bool(space),
+                    "member_ok": member_ok,
+                    "desktop_open": desktop_open,
+                },
+            )
+            backend_kind = (
+                BackendKind(verdict["backend_kind"])
+                if verdict.get("backend_kind")
+                else None
+            )
+            return GateDecision(
+                allowed=bool(verdict["allowed"]),
+                reason=str(verdict["reason"]),
+                assembly_open=bool(verdict["assembly_open"]),
+                backend_open=bool(verdict["backend_open"]),
+                principal_open=bool(verdict["principal_open"]),
+                backend_kind=backend_kind,
+                principal_kind=str(verdict["principal_kind"]),
+                space_open=bool(verdict["space_open"]),
+                space_id=space,
+            )
+        except Exception:  # noqa: BLE001 - core down: fail closed
+            return GateDecision(
+                allowed=False,
+                reason="core_unavailable",
+                assembly_open=False,
+                backend_open=False,
+                principal_open=False,
+                backend_kind=None,
+                principal_kind=principal_kind,
+                space_open=False,
+                space_id=space,
+            )
 
-        return GateDecision(
-            allowed=(assembly_open and backend_open and principal_open
-                     and space_open),
-            reason=";".join(reasons) or "open",
-            assembly_open=assembly_open,
-            backend_open=backend_open,
-            principal_open=principal_open,
-            backend_kind=backend_kind,
-            principal_kind=principal_kind,
-            space_open=space_open,
-            space_id=space,
-        )
+    def principal_kind(
+        self,
+        principal: str,
+        metadata: Optional[Mapping[str, object]] = None,
+    ) -> str:
+        """Resolved principal kind (identity lookup stays Python)."""
+        return self._principal_kind(principal, metadata)
 
     def _space_member_ok(self, principal: str, space_id: str) -> bool:
         try:

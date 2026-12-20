@@ -35,7 +35,8 @@ def env_str(name: str, default: str | None = "") -> str | None:
 def truthy_in(value, values) -> bool:
     """开关词表唯一判定：str(value or "") 去空白小写后查表。
 
-    词表由调用方绑定（automation.gate/startup_profile 同表、
+    词表由调用方绑定（startup_profile 同表；automation gate
+    装配闸词表已随判定移入 TS 核 automation-gate、
     tasks.reminders 多 enabled）；sensitive_routing/firewall
     语义不同刻意分离。
     """

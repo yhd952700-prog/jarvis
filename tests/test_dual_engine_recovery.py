@@ -4410,3 +4410,85 @@ def test_supervisor_restart_delivery_cancel_event():
     finally:
         sup.health = real_health  # type: ignore[method-assign]
         sup.stop()
+
+
+def test_facade_restart_delivery_cancel_event(monkeypatch):
+    """Regression (40B): supervisor.restart fences cancel before
+    its own delivery (38B), but the facade above it
+    (restart_default_sidecar) then runs estop/reset/clean checks
+    with no cancel re-check -- a cancel landing in that segment
+    was still reported a successful restart. The facade delivery
+    fence must raise SidecarCancelled (estop post-check first)."""
+    import threading
+
+    import src.dual_engine.computer as computer
+    from src.dual_engine.client import SidecarCancelled
+
+    cancel = threading.Event()
+
+    class _FakeSupervisor:
+        ever_started = True
+
+        def restart(self, *, cancel_event=None):
+            return {"state": "running"}
+
+        def stop(self):
+            return None
+
+        def is_fully_stopped(self):
+            return True
+
+        def status(self):
+            cancel.set()  # cancel lands during the clean check
+            return {"state": "running", "pid": 123,
+                    "emergency_stopped": False, "orphaned_pids": [],
+                    "health_probe_failures": 0}
+
+    fake = _FakeSupervisor()
+    monkeypatch.setattr(computer, "_default_supervisor", fake)
+    monkeypatch.setattr(computer, "default_supervisor", lambda: fake)
+    monkeypatch.setattr(computer, "_global_estop_active", lambda: False)
+    with pytest.raises(SidecarCancelled):
+        restart_default_sidecar(cancel_event=cancel)
+
+
+def test_facade_ensure_delivery_cancel_event(monkeypatch):
+    """Regression (40B): ensure_default_supervisor checks cancel
+    before its final reset check, so a cancel landing during
+    that check was still delivered a running supervisor. A final
+    delivery fence after the reset check must raise
+    SidecarCancelled."""
+    import threading
+
+    import src.dual_engine.computer as computer
+    from src.dual_engine.client import SidecarCancelled
+
+    cancel = threading.Event()
+
+    class _FakeSupervisor:
+        ever_started = True
+
+        def ensure_running(self, *, allow_start, cancel_event=None):
+            return None
+
+        def stop(self):
+            return None
+
+        def is_fully_stopped(self):
+            return True
+
+    fake = _FakeSupervisor()
+    peeks = {"n": 0}
+
+    def peek():
+        peeks["n"] += 1
+        if peeks["n"] >= 2:
+            cancel.set()  # cancel lands during the final reset check
+        return fake
+
+    monkeypatch.setattr(computer, "_default_supervisor", fake)
+    monkeypatch.setattr(computer, "default_supervisor", lambda: fake)
+    monkeypatch.setattr(computer, "peek_default_supervisor", peek)
+    monkeypatch.setattr(computer, "_global_estop_active", lambda: False)
+    with pytest.raises(SidecarCancelled):
+        ensure_default_supervisor(cancel_event=cancel)

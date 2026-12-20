@@ -1722,7 +1722,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `2f7dff97a422e0098279ed88b93acaba`, 32115 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `5a290698a76fe73000afb98e2ee3c449`, 33281 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -2306,9 +2306,31 @@ SOFTWARE.
   GovernanceError, whitelist default denies, no fabricated
   verdict).
 - LICENSE.txt unchanged verbatim copy.
+
+## Dual-engine fortieth batch A: automation gate core (2026-12-20)
+- sidecar/src/automation-gate.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC automation.gate with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/automation_gate_space_id cross-space claim refused);
+  JARVIS automation-gate rules preserved verbatim (2000-case
+  differential parity vs deleted Python, 0 mismatches).
+- src/automation/gate.py + src/automation/observe.py: Python
+  judgement deleted, now adapters over
+  src/dual_engine/automation_gate.py; config/env reading,
+  identity resolution, Space membership and per-Space desktop
+  switch stay Python (old short-circuit order); only env config
+  values, backend names, principal presence+kind and Space
+  presence+member/desktop booleans cross IPC, never a principal
+  name, never a space_id; core unavailable fails closed
+  (allowed=false, reason=core_unavailable, no fabricated open
+  gate).
+- LICENSE.txt unchanged verbatim copy.
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `d3c41c5d0eefda219fefeb23e40c06da`, 55055 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `6309fc992840416ab28a2d1eed322413`, 57111 bytes, verbatim)
 
 ````json
 {
@@ -2961,6 +2983,31 @@ SOFTWARE.
         "src/ai/governance_control.py"
       ],
       "wiring_status": "wired default on: governance dispatch"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, allowed=false with reason=core_unavailable, no fabricated open gate)",
+      "jarvis_path": "src/dual_engine/automation_gate.py",
+      "jarvis_paths": [
+        "src/dual_engine/automation_gate.py",
+        "sidecar/src/automation-gate.ts",
+        "src/automation/gate.py",
+        "src/automation/observe.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine fortieth batch A (2026-12-20): automation gate judgement (assembly/backend/principal/Space four gates, observation enable + human principal) true-ported to TypeScript sole authority sidecar/src/automation-gate.ts (IPC automation.gate, Space envelope guard with global_legacy bucket, fail-closed no fallback, allowed=false reason=core_unavailable when the core is down); Python src/automation/gate.py + src/automation/observe.py judgement deleted, adapters only over src/dual_engine/automation_gate.py (config/env reading, identity resolution, Space membership and per-Space desktop switch stay Python, gathered in old short-circuit order; only env config values, backend names, principal presence+kind and Space presence+member/desktop booleans cross IPC, never a principal name, never a space_id). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (2000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/automation-gate.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/automation/gate.py",
+        "src/automation/observe.py"
+      ],
+      "wiring_status": "wired default on: automation gate"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

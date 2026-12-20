@@ -751,6 +751,21 @@
       "sbom_component_name": "paperclip/dual-engine-governance-dispatch",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/automation/gate.py + src/automation/observe.py Python judgement deleted (assembly/backend/principal/Space four gates + observation enable/human principal); modules are now adapters over src/dual_engine/automation_gate.py (config/env reading, identity resolution, Space membership and per-Space desktop switch stay Python single truth, gathered in old short-circuit order; only env config values, backend names, principal presence+kind and Space presence+member/desktop booleans cross IPC, never a principal name, never a space_id), sidecar unavailable fails closed (allowed=false, reason=core_unavailable), never a fabricated open gate",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-automation-gate",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS automation-gate rules moved verbatim (2000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/automation-gate.ts (IPC automation.gate; Python adapter src/dual_engine/automation_gate.py + src/automation/gate.py + src/automation/observe.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-automation-gate",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",
