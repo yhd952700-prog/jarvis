@@ -47,6 +47,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence
 from . import audit as _audit
 from ..common.atomic_write import atomic_write_text, read_text_with_retry
 from src.common.iso_time import parse_iso_datetime
+from src.common.xml_parse import XmlParseError, parse_xml
 
 logger = logging.getLogger("jarvis.ai.web_research")
 
@@ -360,10 +361,6 @@ def _safe_error(exc: BaseException) -> str:
     requirement is that the query is recorded *once* as a query, never smuggled
     into an exception string.
     """
-    # 延迟导入：``xml.etree`` 在冷进程里是几百毫秒的磁盘导入，而它只服务
-    # 一次 arXiv 解析。网关启动时不该为联网检索付这笔钱。
-    import xml.etree.ElementTree as ET
-
     if isinstance(exc, urllib.error.HTTPError):
         return f"HTTP {exc.code}"
     if isinstance(exc, (TimeoutError, socket.timeout, FutureTimeout)):
@@ -371,7 +368,7 @@ def _safe_error(exc: BaseException) -> str:
     if isinstance(exc, urllib.error.URLError):
         reason = exc.reason
         return f"network: {reason}" if isinstance(reason, str) else "network unreachable"
-    if isinstance(exc, (json.JSONDecodeError, ET.ParseError)):
+    if isinstance(exc, (json.JSONDecodeError, XmlParseError)):
         return "invalid response"
     return type(exc).__name__
 
@@ -514,8 +511,6 @@ _ARXIV_NS = {"atom": "http://www.w3.org/2005/Atom"}
 
 
 def _arxiv(phrase: str, limit: int, timeout: float, since_days: Optional[int]) -> List[SourceItem]:
-    import xml.etree.ElementTree as ET
-
     if not phrase:
         return []
     params = {
@@ -528,7 +523,7 @@ def _arxiv(phrase: str, limit: int, timeout: float, since_days: Optional[int]) -
     # 明文 HTTP 会让检索词在链路上可被中间人看到；arXiv 的 API 支持 HTTPS。
     url = "https://export.arxiv.org/api/query?" + urllib.parse.urlencode(params)
     body = http_get(url, timeout)
-    root = ET.fromstring(body)
+    root = parse_xml(body)
     results: List[SourceItem] = []
     for entry in root.findall("atom:entry", _ARXIV_NS):
         title = _clean(entry.findtext("atom:title", default="", namespaces=_ARXIV_NS), 160)

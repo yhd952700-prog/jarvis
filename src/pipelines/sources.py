@@ -20,12 +20,12 @@ import io
 import json
 import logging
 import os
-import xml.etree.ElementTree as ET
 from abc import abstractmethod
 from dataclasses import dataclass
 from typing import Any, Dict, Iterator, List, Optional
 
 from src.common.dot_path import MISSING, resolve_dot_path
+from src.common.xml_parse import XmlParseError, parse_xml
 
 from .base import PipelineContext, PipelineError, PipelineStage
 
@@ -339,8 +339,8 @@ class FileSource(BaseSource):
         self._stats.bytes_read = len(content.encode(self.encoding))
 
         try:
-            root = ET.fromstring(content)
-        except ET.ParseError as e:
+            root = parse_xml(content)
+        except XmlParseError as e:
             raise PipelineError(
                 f"Invalid XML in {self.file_path}: {e}",
                 stage_name=self.name,
@@ -353,7 +353,7 @@ class FileSource(BaseSource):
             self._stats.records_read += 1
             yield record
 
-    def _xml_element_to_dict(self, element: ET.Element) -> Dict[str, Any]:
+    def _xml_element_to_dict(self, element: Any) -> Dict[str, Any]:
         """Convert an XML element to a dictionary."""
         result: Dict[str, Any] = {}
         result.update(element.attrib)

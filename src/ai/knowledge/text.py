@@ -21,9 +21,9 @@ import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
-from xml.etree import ElementTree
 
 from src.common.text_decode import TextDecodeError, decode_text_bytes
+from src.common.xml_parse import XmlParseError, parse_xml
 from src.knowledge.chunker import chunk_document_structured
 from src.knowledge.extractors import ExtractionError, extract_document
 
@@ -270,7 +270,7 @@ def split_chunks(text: str) -> List[Dict[str, Any]]:
 
 
 # ---------------------------------------------------------------------------
-# XLSX（标准库 zipfile + ElementTree；本机没有 openpyxl，也不为此加依赖）
+# XLSX（zipfile + src.common.xml_parse lxml 唯一 XML 权威；不引入 openpyxl）
 # ---------------------------------------------------------------------------
 
 
@@ -281,7 +281,7 @@ def _local(tag: str) -> str:
 def _xlsx_shared_strings(archive: zipfile.ZipFile) -> List[str]:
     if "xl/sharedStrings.xml" not in archive.namelist():
         return []
-    root = ElementTree.fromstring(archive.read("xl/sharedStrings.xml"))
+    root = parse_xml(archive.read("xl/sharedStrings.xml"))
     values: List[str] = []
     for item in root:
         if _local(item.tag) != "si":
@@ -308,7 +308,7 @@ def _xlsx_sheet_order(archive: zipfile.ZipFile) -> List[Tuple[str, str]]:
 
     rels: Dict[str, str] = {}
     if "xl/_rels/workbook.xml.rels" in names:
-        rel_root = ElementTree.fromstring(archive.read("xl/_rels/workbook.xml.rels"))
+        rel_root = parse_xml(archive.read("xl/_rels/workbook.xml.rels"))
         for rel in rel_root:
             rel_id = rel.attrib.get("Id")
             target = rel.attrib.get("Target", "")
@@ -317,7 +317,7 @@ def _xlsx_sheet_order(archive: zipfile.ZipFile) -> List[Tuple[str, str]]:
                 rels[rel_id] = cleaned if cleaned.startswith("xl/") else f"xl/{cleaned}"
 
     ordered: List[Tuple[str, str]] = []
-    root = ElementTree.fromstring(archive.read("xl/workbook.xml"))
+    root = parse_xml(archive.read("xl/workbook.xml"))
     for node in root.iter():
         if _local(node.tag) != "sheet":
             continue
@@ -351,15 +351,21 @@ def _extract_xlsx(path: Path) -> Tuple[str, int, int]:
         ) from exc
 
     with archive:
-        shared = _xlsx_shared_strings(archive)
-        sheets = _xlsx_sheet_order(archive)
+        try:
+            shared = _xlsx_shared_strings(archive)
+            sheets = _xlsx_sheet_order(archive)
+        except XmlParseError as exc:
+            raise TextExtractionError(
+                "不是有效的 .xlsx 文件；旧版 .xls 请先另存为 .xlsx",
+                code="corrupted_document",
+            ) from exc
         lines: List[str] = []
         total_rows = 0
         total_chars = 0
         for sheet_name, sheet_path in sheets:
             try:
-                root = ElementTree.fromstring(archive.read(sheet_path))
-            except (KeyError, ElementTree.ParseError):
+                root = parse_xml(archive.read(sheet_path))
+            except (KeyError, XmlParseError):
                 continue
             lines.append(f"# 工作表：{sheet_name}")
             for row in root.iter():
