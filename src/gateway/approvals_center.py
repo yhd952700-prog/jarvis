@@ -86,6 +86,7 @@ from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query
 
 from src.workflow.engine import get_workflow_runtime
 from .idempotency import idempotent_response
+from src.common.iso_time import parse_iso_datetime
 from src.workflow.store import (
     APPROVAL_STATUSES,
     TERMINAL_APPROVAL_STATUSES,
@@ -441,15 +442,13 @@ def build_router(
             created_raw = str(row.get("created_at") or "")
             if created_raw:
                 try:
-                    created_ts = datetime.fromisoformat(
-                        created_raw.replace("Z", "+00:00")).timestamp()
+                    created_ts = parse_iso_datetime(created_raw).timestamp()
                 except ValueError:
                     created_ts = None
             expires_ts = None
             if expires_at:
                 try:
-                    expires_ts = datetime.fromisoformat(
-                        expires_at.replace("Z", "+00:00")).timestamp()
+                    expires_ts = parse_iso_datetime(expires_at).timestamp()
                 except ValueError:
                     expires_ts = None
             items.append({

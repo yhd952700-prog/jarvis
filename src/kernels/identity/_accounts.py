@@ -44,6 +44,7 @@ import time
 from typing import Dict, Iterable, List, Optional, Set, Tuple
 
 from src._time import utc_now
+from src.common.iso_time import parse_iso_datetime
 
 # --------------------------------------------------------------------------- #
 # 作用域白名单（账号层面的 permission，与既有 RBAC/ABAC 词表共存）
@@ -540,7 +541,7 @@ def is_expired(stamp: Optional[str]) -> bool:
     # 一个本不该有效的码。Semgrep 的 jarvis-swallow-exception-return-success 只能
     # 看到「except 分支 return True」这个形状，故显式结辩。
     try:  # nosemgrep: jarvis-swallow-exception-return-success
-        parsed = datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
+        parsed = parse_iso_datetime(str(stamp))
     except ValueError:
         return True
     # ``utc_now`` 是 naive UTC（代码库的持久化约定），因此把 aware 值折回 naive，

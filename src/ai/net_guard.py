@@ -51,6 +51,7 @@ from typing import Collection, Dict, List, Optional, Set, Tuple
 from urllib.parse import urlparse
 
 from src.common.idna_host import to_ascii_hostname
+from src.common.iso_time import parse_iso_datetime
 
 _logger = logging.getLogger(__name__)
 
@@ -318,7 +319,7 @@ def validate_allowlist_entry(entry: object) -> Tuple[Optional[Dict[str, Optional
         if not isinstance(expires_at, str) or not expires_at.strip():
             return None, "expires_at 须为空或日期"
         try:
-            datetime.fromisoformat(expires_at.strip().replace("Z", "+00:00"))
+            parse_iso_datetime(expires_at.strip())
         except ValueError:
             try:
                 date.fromisoformat(expires_at.strip())
@@ -341,7 +342,7 @@ def _entry_expired(entry: Dict[str, Optional[str]], *, now: Optional[datetime] =
         return False
     # nosemgrep: jarvis-swallow-exception-return-success
     try:
-        moment = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+        moment = parse_iso_datetime(str(raw))
     except ValueError:
         # nosemgrep: jarvis-swallow-exception-return-success
         try:

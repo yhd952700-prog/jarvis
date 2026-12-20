@@ -21,11 +21,12 @@ The sequence implemented here is the standard one:
 from __future__ import annotations
 
 from contextlib import contextmanager
+import json
 import os
 import tempfile
 import time
 from pathlib import Path
-from typing import Iterator
+from typing import Any, Callable, Dict, Iterator
 
 import portalocker
 
@@ -290,7 +291,7 @@ def exclusive_file_lock(
         handle.close()
 
 
-def _fsync_directory(directory: Path) -> None:
+def fsync_directory(directory: Path) -> None:
     """Best-effort durability for the rename itself."""
     try:
         fd = os.open(str(directory), os.O_RDONLY)
@@ -366,10 +367,47 @@ def atomic_write_bytes(path: str | os.PathLike[str], data: bytes) -> None:
         if isinstance(exc, OSError) and not isinstance(exc, StorageWriteError):
             raise StorageWriteError(describe_storage_failure(exc, target)) from exc
         raise
-    _fsync_directory(target.parent)
+    fsync_directory(target.parent)
     _cleanup_orphan_temps(target)
 
 
 def atomic_write_text(path: str | os.PathLike[str], text: str, encoding: str = "utf-8") -> None:
     """Replace ``path`` with ``text`` atomically."""
     atomic_write_bytes(path, text.encode(encoding))
+
+
+def load_json_state(
+    path: str | os.PathLike[str],
+    default_factory: Callable[[], Dict[str, Any]],
+) -> Dict[str, Any]:
+    """读 JSON 状态文件并与默认状态合并（唯一权威，backend-five10 D）。
+
+    此前 gateway a2a/a2b/a3m/a3s 各写一份逐字相同的 load_state。
+    不存在/损坏/非 dict 时返回默认空状态（不编数据）；存在时以默认
+    为底、文件内容覆盖（新字段自动补齐）。
+    """
+    try:
+        raw = json.loads(read_text_with_retry(path))
+    except (OSError, ValueError):
+        return default_factory()
+    if not isinstance(raw, dict):
+        return default_factory()
+    merged = default_factory()
+    merged.update(raw)
+    return merged
+
+
+def save_json_state(
+    path: str | os.PathLike[str],
+    state: Dict[str, Any],
+    *,
+    lock: Any,
+    description: str,
+) -> None:
+    """JSON 状态落盘唯一权威：进程内锁 + 跨进程文件锁 + 原子写。"""
+    with lock:
+        with exclusive_file_lock(f"{path}.lock", description=description):
+            atomic_write_text(
+                path,
+                json.dumps(state, ensure_ascii=False, indent=2, sort_keys=True),
+            )

@@ -19,6 +19,8 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional, Tuple
 
+from .iso_time import parse_iso_datetime
+
 #: Hughes 裁定：清单给出后 30 天未认领默认不可见。
 LEGACY_CLAIM_WINDOW_DAYS = 30
 
@@ -29,7 +31,7 @@ def parse_iso(value: Any) -> Optional[datetime]:
         parsed = value
     elif isinstance(value, str) and value.strip():
         try:
-            parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+            parsed = parse_iso_datetime(value.strip())
         except ValueError:
             return None
     else:

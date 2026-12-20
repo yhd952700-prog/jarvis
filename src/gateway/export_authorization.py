@@ -21,6 +21,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from ..common.data_paths import resolve_store_path
+from src.common.iso_time import parse_iso_datetime
 from ..kernels.identity import get_identity_manager
 
 logger = logging.getLogger(__name__)
@@ -97,7 +98,7 @@ def _is_active(grant: Dict[str, Any], now: Optional[datetime] = None) -> bool:
     expires = str(grant.get("expires_at") or "").strip()
     if expires:
         try:
-            expiry = datetime.fromisoformat(expires.replace("Z", "+00:00"))
+            expiry = parse_iso_datetime(expires)
         except ValueError:
             return False
         if expiry.tzinfo is None:

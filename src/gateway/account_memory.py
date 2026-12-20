@@ -33,6 +33,7 @@ from ..common.global_legacy import (
     legacy_visible,
 )
 from ..common.input_guard import normalize_required_text, reject_unsafe_text
+from src.common.iso_time import parse_iso_datetime
 from ..common.data_paths import resolve_store_path
 from ..kernels.identity import _accounts, get_identity_manager
 from .account_context import (
@@ -2403,7 +2404,7 @@ def _parse_time(raw: Any) -> Optional[datetime]:
     if not text:
         return None
     try:
-        value = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        value = parse_iso_datetime(text)
     except ValueError:
         return None
     if value.tzinfo is None:

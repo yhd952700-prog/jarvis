@@ -57,6 +57,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 
 from ..version import APP_VERSION
+from src.common.iso_time import parse_iso_datetime
 from .health import (
     _PROCESS_START,
     ProbeTimeout,
@@ -210,12 +211,12 @@ def _supervisor_state_dir() -> Path:
 def _parse_iso8601(value: Any) -> datetime | None:
     """解析 ISO 8601 时间串（报告的 ``died_at``）；解析失败返回 None。
 
-    与 ``death_report._parse_iso`` 同口径（``Z`` 后缀转 ``+00:00``）。
+    与 ``death_report._parse_iso`` 同口径（iso_time 单出口）。
     """
     if not value or not isinstance(value, str):
         return None
     try:
-        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return parse_iso_datetime(value)
     except ValueError:
         return None
 

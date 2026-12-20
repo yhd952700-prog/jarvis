@@ -144,3 +144,9 @@ acknowledged:
   # approval authority -- the config shape stands rejected. Hermes SBOM
   # entry removed in the same change (22 detection modules remain).
   # acknowledged is now empty: every src/ module has a consumer.
+
+  # 注：src.gateway.validation / src.pipelines.parser /
+  # src.performance.benchmarks 已于 2026-12-19 删除（后端融合十批分片D，
+  # 十查全树零消费、符号零引用；此前靠扫描器短名碰撞糊过门禁，见
+  # docs/known-gaps.md §7 关闭注）。活面：请求校验=各网关路由 pydantic
+  # 模型，文档解析=知识库入库链，基准=src/evaluation/benchmark_runner。

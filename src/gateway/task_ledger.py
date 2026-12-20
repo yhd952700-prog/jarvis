@@ -86,6 +86,7 @@ from enum import Enum
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 
 from src.common.data_paths import resolve_store_path
+from src.common.iso_time import parse_iso_datetime
 from src.common.sqlite_no_mmap import apply_no_mmap
 
 logger = logging.getLogger(__name__)
@@ -263,7 +264,7 @@ def _epoch(value: Any) -> Optional[float]:
     except ValueError:
         pass
     try:
-        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        parsed = parse_iso_datetime(text)
     except ValueError:
         return None
     if parsed.tzinfo is None:
@@ -1328,6 +1329,7 @@ class TaskLedger:
         owners: Optional[Sequence[str]] = None,
         assignee_ids: Optional[Sequence[str]] = None,
         space_id: Optional[str] = None,
+        visible_space_ids: Optional[Sequence[str]] = None,
         deferred: Optional[bool] = None,
         limit: int = 20,
         offset: int = 0,
@@ -1355,6 +1357,18 @@ class TaskLedger:
             # realfix2-B 真列过滤（不再靠 assignee 推导）；NULL 无主行不进。
             where.append("space_id = ?")
             params.append(space_id)
+        if visible_space_ids is not None:
+            # backend-five10：非 root 列表只含本人 membership 的
+            # Space 任务 + 无 Space 行；owner 命中不绕 Space 门。
+            allowed = list(dict.fromkeys(
+                str(i) for i in visible_space_ids if str(i)))
+            if allowed:
+                where.append(
+                    "(space_id IS NULL OR space_id = '' OR space_id IN "
+                    f"({','.join('?' for _ in allowed)}))")
+                params.extend(allowed)
+            else:
+                where.append("(space_id IS NULL OR space_id = '')")
         if assignee_name:
             where.append("assignee_name = ?")
             params.append(assignee_name)

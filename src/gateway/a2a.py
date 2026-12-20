@@ -206,29 +206,17 @@ def _default_state() -> Dict[str, Any]:
 
 def load_state() -> Dict[str, Any]:
     """读状态文件；不存在/损坏时返回默认空状态（不编数据）。"""
-    from ..common.atomic_write import read_text_with_retry
+    from ..common.atomic_write import load_json_state
 
-    try:
-        raw = json.loads(read_text_with_retry(_state_path()))
-    except (OSError, ValueError):
-        return _default_state()
-    if not isinstance(raw, dict):
-        return _default_state()
-    merged = _default_state()
-    merged.update(raw)
-    return merged
+    return load_json_state(_state_path(), _default_state)
 
 
 def save_state(state: Dict[str, Any]) -> None:
-    from ..common.atomic_write import atomic_write_text, exclusive_file_lock
+    from ..common.atomic_write import save_json_state
 
-    path = _state_path()
-    with _state_lock:
-        with exclusive_file_lock(f"{path}.lock", description="A2a 状态"):
-            atomic_write_text(
-                path,
-                json.dumps(state, ensure_ascii=False, indent=2, sort_keys=True),
-            )
+    save_json_state(
+        _state_path(), state, lock=_state_lock, description="A2a 状态"
+    )
 
 
 def _now_iso() -> str:

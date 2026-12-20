@@ -33,6 +33,8 @@ import os
 from email.utils import parseaddr
 from typing import Any, Dict, List, Optional
 
+from src.common.iso_time import parse_iso_datetime
+
 GMAIL_BASE = "https://gmail.googleapis.com/gmail/v1"
 CALENDAR_BASE = "https://www.googleapis.com/calendar/v3"
 
@@ -468,7 +470,7 @@ class GoogleCalendarClient:
                 continue
             start_raw = event["start"]
             try:
-                start = datetime.fromisoformat(start_raw.replace("Z", "+00:00"))
+                start = parse_iso_datetime(start_raw)
             except ValueError:
                 continue
             if start.tzinfo is None:
@@ -476,7 +478,7 @@ class GoogleCalendarClient:
             end = None
             if event["end"]:
                 try:
-                    end = datetime.fromisoformat(event["end"].replace("Z", "+00:00"))
+                    end = parse_iso_datetime(event["end"])
                     if end.tzinfo is None:
                         end = end.replace(tzinfo=timezone.utc)
                 except ValueError:

@@ -26,8 +26,6 @@ espeak-ng **不随安装包分发**，用户自行安装；缺失时中文合成
 
 from __future__ import annotations
 
-import io
-import wave
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
@@ -197,18 +195,10 @@ def _check_text(text: str, voice: str, allowed_voices: list) -> str:
 
 
 def _wav_bytes(samples, sample_rate: int) -> bytes:
-    """float32 音频 -> 16-bit PCM wav（标准库 wave，不引 soundfile）。"""
-    import numpy as np
+    """float32 音频 -> 16-bit PCM wav（唯一实现 wav_codec）。"""
+    from .wav_codec import samples_to_wav_bytes
 
-    arr = np.asarray(samples, dtype=np.float32)
-    pcm = (np.clip(arr, -1.0, 1.0) * 32767).astype(np.int16)
-    buf = io.BytesIO()
-    with wave.open(buf, "wb") as wav:
-        wav.setnchannels(1)
-        wav.setsampwidth(2)
-        wav.setframerate(int(sample_rate))
-        wav.writeframes(pcm.tobytes())
-    return buf.getvalue()
+    return samples_to_wav_bytes(samples, sample_rate)
 
 
 def synthesize_speech(

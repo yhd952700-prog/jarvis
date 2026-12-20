@@ -250,17 +250,7 @@ SHUTDOWN_LOG_MARKER = "Application shutdown complete"
 SHUTDOWN_CANCEL_MARKER = "timeout graceful shutdown exceeded"
 
 
-def is_loopback_host(host: str) -> bool:
-    """绑定地址是否只覆盖本机回环。"""
-    value = (host or "").strip()
-    if value in ("127.0.0.1", "localhost", "::1", "[::1]"):
-        return True
-    try:
-        import ipaddress
-
-        return ipaddress.ip_address(value).is_loopback
-    except ValueError:
-        return False
+from ..common.loopback import is_loopback_host  # noqa: E402,F401  (唯一权威 common.loopback)
 
 
 #: 网关子进程的 stdout/stderr 抓取文件上限与保留份数（10 MiB × 2）。

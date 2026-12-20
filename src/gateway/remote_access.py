@@ -226,15 +226,7 @@ def resolve_remote_mode() -> Tuple[str, str, str]:
     return mode, source, ""
 
 
-def _is_loopback_host(host: str) -> bool:
-    """本模块自用的回环判定（不 import ``__main__``，避免循环 import）。"""
-    value = (host or "").strip().lower()
-    if value in ("127.0.0.1", "localhost", "::1", "[::1]"):
-        return True
-    try:
-        return ipaddress.ip_address(value.strip("[]")).is_loopback
-    except ValueError:
-        return False
+from ..common.loopback import is_loopback_host as _is_loopback_host  # noqa: E402,F401
 
 
 def effective_bind_host(requested_host: str, mode: str) -> str:

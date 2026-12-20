@@ -20,6 +20,7 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Dict, List, Optional, Set
 from uuid import uuid4
+from src.common.iso_time import parse_iso_datetime
 
 
 class RunStatus(str, Enum):
@@ -411,8 +412,8 @@ class ExperimentTracker:
         run.end_time = datetime.now(timezone.utc).isoformat()
 
         if run.start_time:
-            start = datetime.fromisoformat(run.start_time.replace("Z", "+00:00"))
-            end = datetime.fromisoformat(run.end_time.replace("Z", "+00:00"))
+            start = parse_iso_datetime(run.start_time)
+            end = parse_iso_datetime(run.end_time)
             run.duration_seconds = (end - start).total_seconds()
 
         if run_id == self._active_run_id:

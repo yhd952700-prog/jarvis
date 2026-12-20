@@ -138,7 +138,8 @@ def test_run_turn_interrupted_and_failure_log_single_point():
     assert run_src.count("_log_llm_call_failure(") == 1
     # provider 调用参数单点构造：双传输五处手写收敛为一份 kwargs。
     assert run_src.count("static_system_prefix") == 1
-    assert JARVIS_SRC.count('getattr(self, "bot_row"') == 1
+    # 第十批：bot_row 防御读取经 _self_field 单权威，仍只一处。
+    assert JARVIS_SRC.count('_self_field("bot_row")') == 1
 
 
 def test_execute_tool_space_move_and_lock_single_point():

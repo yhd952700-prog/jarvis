@@ -91,6 +91,14 @@ export interface ReminderSnapshot {
     busy: string;
     drafts: TeachDraftRow[];
   };
+  // 已响未确认投递（/v1/reminders/pending 真值）：pendingId 为空
+  // 表示暂无；计数来自后端 counts，前端不推算。
+  pendingId: string;
+  pendingTitle: string;
+  pendingAck: number;
+  upcoming: number;
+  pendingError: string;
+  ackBusy: boolean;
 }
 export interface FileEntryRow {
   kind: "entry" | "dir" | "file";
@@ -278,6 +286,29 @@ function ReminderCard({ snap, bridge }: { snap: ReminderSnapshot; bridge: CardBr
         <div><b>提醒与例程</b><span>在当前空间创建就归当前空间；全部空间创建为全局</span></div>
       </div>
       {snap.error && <p className="sub" role="alert">{snap.error}</p>}
+      {snap.live && (
+        <div className="set-line" data-state={snap.pendingId ? "pending" : "ok"}>
+          <div>
+            <b>已响待确认</b>
+            <span>
+              {snap.pendingError
+                ? "读不到待确认提醒：" + snap.pendingError
+                : snap.pendingId
+                  ? snap.pendingTitle + " · 共 " + snap.pendingAck +
+                    " 条待确认 · 未到期 " + snap.upcoming + " 条"
+                  : "暂无已响待确认 · 未到期 " + snap.upcoming + " 条"}
+            </span>
+          </div>
+          {snap.pendingId && (
+            <div className="set-ctl">
+              <button className="set-btn" disabled={snap.ackBusy}
+                onClick={() => bridge.onAct("rrAckPending", snap.pendingId)}>
+                {snap.ackBusy ? "确认中…" : "知道了"}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
       <div className="set-line" style={{ flexWrap: "wrap" }}>
         <div><b>新建提醒</b><span>例如「明天下午3点提醒我开会」</span></div>
         <div className="set-ctl">
