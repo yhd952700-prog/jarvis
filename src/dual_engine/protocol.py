@@ -261,6 +261,7 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "stats.descriptive": _op_method(1),
     "artifacts.report": _op_method(1),
     "rate.judgement": _op_method(1),
+    "evaluation.metrics": _op_method(1),
     # Runtime contract only (agent.step unwired, fail-closed in
     # sidecar dispatchRuntime; Python mirror guard in
     # src/dual_engine/runtime.py validate_runtime_job).

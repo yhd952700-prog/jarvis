@@ -317,43 +317,149 @@ def meteor_score(
 # ======================================================================
 
 
+# ======================================================================
+# Numeric metrics judgement: TS dual-engine core sole authority
+# ======================================================================
+# pass@k / accuracy / precision-recall-F1 / AUC-ROC / recall@k /
+# precision@k / MRR / NDCG@k judgement lives ONLY in
+# sidecar/src/evaluation-metrics.ts (dual-engine twenty-eighth batch A
+# true port, Paperclip MIT validator form). The functions below
+# are fact extraction + adaptation only: labels/items are
+# identity-encoded to integer codes here (equality semantics
+# preserved, label text never crosses IPC), scores/counts/enums
+# cross as numbers, and the Python formulas are deleted.
+# Fail-closed: core unavailable raises RuntimeError, core refusal
+# raises ValueError (unhashable-label container semantics keep
+# raising TypeError, as the deleted set/dict operations did);
+# no score is fabricated and no Python fallback formula runs.
+# Registered tightenings vs the deleted Python: non-numeric
+# counts/scores and non-finite NDCG relevance are refused
+# instead of incidental TypeErrors / NaN propagation, NaN AUC
+# scores are refused (deleted Python sorted them in an
+# algorithm-dependent order), and unsized iterables are refused
+# instead of being consumed.
+
+
+class _CodeEncoder:
+    """Identity-encode labels/items to integer codes (fact
+    extraction, not judgement): equal values share a code, so
+    only codes cross IPC and label/item content never does."""
+
+    def __init__(self) -> None:
+        self._codes: dict[Any, int] = {}
+        self._unhashable: list[tuple[Any, int]] = []
+        self._nan_codes: dict[int, int] = {}
+        self._next = 0
+
+    def encode(self, value: Any) -> int:
+        if isinstance(value, float) and math.isnan(value):
+            # Set/dict identity semantics for NaN: same object,
+            # same code; distinct NaN objects, distinct codes.
+            code = self._nan_codes.get(id(value))
+            if code is None:
+                code = self._next
+                self._next += 1
+                self._nan_codes[id(value)] = code
+            return code
+        try:
+            code = self._codes.get(value)
+        except TypeError:
+            for known, known_code in self._unhashable:
+                if known == value:
+                    return known_code
+            code = self._next
+            self._next += 1
+            self._unhashable.append((value, code))
+            return code
+        if code is None:
+            code = self._next
+            self._next += 1
+            self._codes[value] = code
+        return code
+
+    def encode_all(self, values: Sequence[Any]) -> list[int]:
+        return [self.encode(value) for value in values]
+
+
+def _sized_list(values: Any, name: str) -> list[Any]:
+    if isinstance(values, (str, bytes)):
+        return list(values)
+    try:
+        len(values)
+    except TypeError:
+        raise TypeError(f"{name} must be a sized sequence") from None
+    return list(values)
+
+
+def _unhashable_type(values: Sequence[Any]) -> str | None:
+    for value in values:
+        try:
+            hash(value)
+        except TypeError:
+            return type(value).__name__
+    return None
+
+
+def _unhashable_indices(
+    values: Sequence[Any],
+) -> list[list[Any]]:
+    indices = []
+    for index, value in enumerate(values):
+        try:
+            hash(value)
+        except TypeError:
+            indices.append([index, type(value).__name__])
+    return indices
+
+
+def _score_fact(value: Any, name: str) -> float:
+    if isinstance(value, (bool, int, float)):
+        return float(value)
+    raise TypeError(f"{name} must be numeric, got {type(value).__name__}")
+
+
+def _finite_fact(value: Any, name: str) -> float:
+    # Non-finite values cannot cross JSON IPC; refuse here with
+    # the same ValueError the core refusal maps to.
+    number = _score_fact(value, name)
+    if not math.isfinite(number):
+        raise ValueError(f"{name} must be a finite number")
+    return number
+
+
+def _metrics_call(method: str, params: dict[str, Any]) -> dict[str, Any]:
+    from src.dual_engine.evaluation_metrics import (
+        GLOBAL_SPACE,
+        EvaluationMetricsRefusalError,
+        default_client,
+    )
+
+    try:
+        result = default_client().call(method, GLOBAL_SPACE, params)
+    except EvaluationMetricsRefusalError as exc:
+        if exc.reason == "metrics_type_error":
+            raise TypeError(str(exc)) from exc
+        raise ValueError(str(exc)) from exc
+    except Exception as exc:  # core unavailable: fail closed
+        raise RuntimeError(f"evaluation metrics core unavailable: {exc}") from exc
+    return result
+
+
 def pass_at_k(
     num_samples: int,
     num_correct: int,
     k: int = 1,
 ) -> float:
-    """Compute pass@k metric for code generation.
-
-    Estimates the probability of having at least one correct sample
-    when generating k samples.
-
-    Args:
-        num_samples: Total number of samples generated
-        num_correct: Number of correct samples
-        k: Number of samples to consider
-
-    Returns:
-        pass@k estimate (0-1)
-    """
-    if num_correct == 0:
-        return 0.0
-    if num_correct >= num_samples:
-        return 1.0
-    if k >= num_samples:
-        return 1.0 if num_correct > 0 else 0.0
-
-    # Use the unbiased estimator: 1 - C(n-c, k) / C(n, k)
-    # where n = num_samples, c = num_correct
-    # For numerical stability, compute step by step
-    n = num_samples
-    c = num_correct
-
-    # Compute product (n-c-i)/(n-i) for i in 0..k-1
-    product = 1.0
-    for i in range(k):
-        product *= (n - c - i) / (n - i)
-
-    return 1.0 - product
+    """pass@k estimate (0-1); judgement in the TS core."""
+    result = _metrics_call(
+        "pass_at_k",
+        {
+            "num_samples": _finite_fact(num_samples, "num_samples"),
+            "num_correct": _finite_fact(num_correct, "num_correct"),
+            "k": int(k) if isinstance(k, bool) else k,
+        },
+    )
+    return float(result["value"])
 
 
 def code_bleu(
@@ -431,20 +537,16 @@ def accuracy(
     y_true: Sequence[Any],
     y_pred: Sequence[Any],
 ) -> float:
-    """Compute classification accuracy.
-
-    Args:
-        y_true: True labels
-        y_pred: Predicted labels
-
-    Returns:
-        Accuracy (0-1)
-    """
-    if len(y_true) != len(y_pred) or len(y_true) == 0:
-        return 0.0
-
-    correct = sum(1 for t, p in zip(y_true, y_pred) if t == p)
-    return correct / len(y_true)
+    """Classification accuracy (0-1); judgement in the TS core."""
+    encoder = _CodeEncoder()
+    result = _metrics_call(
+        "accuracy",
+        {
+            "y_true": encoder.encode_all(_sized_list(y_true, "y_true")),
+            "y_pred": encoder.encode_all(_sized_list(y_pred, "y_pred")),
+        },
+    )
+    return float(result["value"])
 
 
 def precision_recall_f1(
@@ -454,144 +556,60 @@ def precision_recall_f1(
     positive_label: Any = 1,
     average: str = "binary",
 ) -> Dict[str, float]:
-    """Compute precision, recall, and F1 score.
+    """Precision/recall/F1; judgement in the TS core.
 
-    Args:
-        y_true: True labels
-        y_pred: Predicted labels
-        positive_label: Positive class label for binary classification
-        average: Averaging strategy ("binary", "micro", "macro", "weighted")
-
-    Returns:
-        Dictionary with precision, recall, and f1
+    ``average`` is "binary", "micro", "macro" or "weighted"
+    (unknown names fall into the weighted branch, as before).
     """
-    if len(y_true) != len(y_pred) or len(y_true) == 0:
-        return {"precision": 0.0, "recall": 0.0, "f1": 0.0}
-
-    if average == "binary":
-        tp = sum(
-            1
-            for t, p in zip(y_true, y_pred)
-            if t == positive_label and p == positive_label
-        )
-        fp = sum(
-            1
-            for t, p in zip(y_true, y_pred)
-            if t != positive_label and p == positive_label
-        )
-        fn = sum(
-            1
-            for t, p in zip(y_true, y_pred)
-            if t == positive_label and p != positive_label
-        )
-
-        precision = tp / (tp + fp) if (tp + fp) > 0 else 0.0
-        recall = tp / (tp + fn) if (tp + fn) > 0 else 0.0
-        f1 = (
-            2 * precision * recall / (precision + recall)
-            if (precision + recall) > 0
-            else 0.0
-        )
-
-        return {"precision": precision, "recall": recall, "f1": f1}
-
-    elif average == "macro":
-        classes = set(y_true) | set(y_pred)
-        precisions = []
-        recalls = []
-        f1s = []
-
-        for cls in classes:
-            result = precision_recall_f1(
-                y_true, y_pred, positive_label=cls, average="binary"
-            )
-            precisions.append(result["precision"])
-            recalls.append(result["recall"])
-            f1s.append(result["f1"])
-
-        return {
-            "precision": sum(precisions) / len(precisions) if precisions else 0.0,
-            "recall": sum(recalls) / len(recalls) if recalls else 0.0,
-            "f1": sum(f1s) / len(f1s) if f1s else 0.0,
-        }
-
-    elif average == "micro":
-        # Micro-averaging = accuracy for multi-class
-        acc = accuracy(y_true, y_pred)
-        return {"precision": acc, "recall": acc, "f1": acc}
-
-    else:
-        # Weighted
-        classes = set(y_true)
-        class_counts = Counter(y_true)
-        total = len(y_true)
-
-        weighted_p = 0.0
-        weighted_r = 0.0
-        weighted_f = 0.0
-
-        for cls in classes:
-            result = precision_recall_f1(
-                y_true, y_pred, positive_label=cls, average="binary"
-            )
-            weight = class_counts[cls] / total if total > 0 else 0.0
-            weighted_p += result["precision"] * weight
-            weighted_r += result["recall"] * weight
-            weighted_f += result["f1"] * weight
-
-        return {
-            "precision": weighted_p,
-            "recall": weighted_r,
-            "f1": weighted_f,
-        }
+    true_list = _sized_list(y_true, "y_true")
+    pred_list = _sized_list(y_pred, "y_pred")
+    encoder = _CodeEncoder()
+    result = _metrics_call(
+        "precision_recall_f1",
+        {
+            "y_true": encoder.encode_all(true_list),
+            "y_pred": encoder.encode_all(pred_list),
+            "positive_label": encoder.encode(positive_label),
+            "average": average if isinstance(average, str) else "other",
+            "y_true_unhashable": _unhashable_type(true_list),
+            "y_pred_unhashable": _unhashable_type(pred_list),
+        },
+    )
+    return {
+        "precision": float(result["precision"]),
+        "recall": float(result["recall"]),
+        "f1": float(result["f1"]),
+    }
 
 
 def auc_roc(
     y_true: Sequence[int],
     y_scores: Sequence[float],
 ) -> float:
-    """Compute AUC-ROC score.
-
-    Args:
-        y_true: True binary labels (0 or 1)
-        y_scores: Predicted scores/probabilities
-
-    Returns:
-        AUC-ROC score (0-1)
-    """
-    if len(y_true) != len(y_scores) or len(y_true) == 0:
-        return 0.0
-
-    # Sort by score descending
-    pairs = sorted(zip(y_scores, y_true), key=lambda x: -x[0])
-
-    positives = sum(1 for y in y_true if y == 1)
-    negatives = len(y_true) - positives
-
-    if positives == 0 or negatives == 0:
-        return 0.5  # Undefined, return 0.5 as baseline
-
-    # Compute AUC using the trapezoidal rule
-    tp = 0
-    fp = 0
-    prev_tpr = 0.0
-    prev_fpr = 0.0
-    auc = 0.0
-
-    for score, label in pairs:
-        if label == 1:
-            tp += 1
-        else:
-            fp += 1
-
-        tpr = tp / positives
-        fpr = fp / negatives
-
-        auc += (fpr - prev_fpr) * (tpr + prev_tpr) / 2
-        prev_tpr = tpr
-        prev_fpr = fpr
-
-    return auc
+    """AUC-ROC score (0-1); judgement in the TS core."""
+    encoder = _CodeEncoder()
+    positive = encoder.encode(1)
+    scores = []
+    for value in _sized_list(y_scores, "y_scores"):
+        score = _score_fact(value, "y_scores")
+        if math.isnan(score):
+            raise ValueError("y_scores must be finite numbers")
+        # JSON cannot carry infinities; clamping preserves the
+        # score ordering (and inf/inf ties) the judgement uses.
+        if score == math.inf:
+            score = 1e308
+        elif score == -math.inf:
+            score = -1e308
+        scores.append(score)
+    result = _metrics_call(
+        "auc_roc",
+        {
+            "y_true": encoder.encode_all(_sized_list(y_true, "y_true")),
+            "y_scores": scores,
+            "positive_label": positive,
+        },
+    )
+    return float(result["value"])
 
 
 # ======================================================================
@@ -604,22 +622,19 @@ def recall_at_k(
     retrieved: Sequence[Any],
     k: int = 10,
 ) -> float:
-    """Compute Recall@k for retrieval.
-
-    Args:
-        relevant: Set of relevant items
-        retrieved: Ordered list of retrieved items
-        k: Number of top items to consider
-
-    Returns:
-        Recall@k (0-1)
-    """
-    if not relevant:
-        return 0.0
-
-    top_k = set(retrieved[:k])
-    hits = len(relevant & top_k)
-    return hits / len(relevant)
+    """Recall@k for retrieval; judgement in the TS core."""
+    retrieved_list = _sized_list(retrieved, "retrieved")
+    encoder = _CodeEncoder()
+    result = _metrics_call(
+        "recall_at_k",
+        {
+            "relevant": encoder.encode_all(list(relevant)),
+            "retrieved": encoder.encode_all(retrieved_list),
+            "retrieved_unhashable": _unhashable_indices(retrieved_list),
+            "k": int(k) if isinstance(k, bool) else k,
+        },
+    )
+    return float(result["value"])
 
 
 def precision_at_k(
@@ -627,41 +642,37 @@ def precision_at_k(
     retrieved: Sequence[Any],
     k: int = 10,
 ) -> float:
-    """Compute Precision@k for retrieval.
-
-    Args:
-        relevant: Set of relevant items
-        retrieved: Ordered list of retrieved items
-        k: Number of top items to consider
-
-    Returns:
-        Precision@k (0-1)
-    """
-    if k == 0:
-        return 0.0
-
-    top_k = set(retrieved[:k])
-    hits = len(relevant & top_k)
-    return hits / min(k, len(retrieved)) if retrieved else 0.0
+    """Precision@k for retrieval; judgement in the TS core."""
+    retrieved_list = _sized_list(retrieved, "retrieved")
+    encoder = _CodeEncoder()
+    result = _metrics_call(
+        "precision_at_k",
+        {
+            "relevant": encoder.encode_all(list(relevant)),
+            "retrieved": encoder.encode_all(retrieved_list),
+            "retrieved_unhashable": _unhashable_indices(retrieved_list),
+            "k": int(k) if isinstance(k, bool) else k,
+        },
+    )
+    return float(result["value"])
 
 
 def mrr(
     relevant: Set[Any],
     retrieved: Sequence[Any],
 ) -> float:
-    """Compute Mean Reciprocal Rank.
-
-    Args:
-        relevant: Set of relevant items
-        retrieved: Ordered list of retrieved items
-
-    Returns:
-        MRR score
-    """
-    for i, item in enumerate(retrieved):
-        if item in relevant:
-            return 1.0 / (i + 1)
-    return 0.0
+    """Mean Reciprocal Rank; judgement in the TS core."""
+    retrieved_list = _sized_list(retrieved, "retrieved")
+    encoder = _CodeEncoder()
+    result = _metrics_call(
+        "mrr",
+        {
+            "relevant": encoder.encode_all(list(relevant)),
+            "retrieved": encoder.encode_all(retrieved_list),
+            "retrieved_unhashable": _unhashable_indices(retrieved_list),
+        },
+    )
+    return float(result["value"])
 
 
 def ndcg_at_k(
@@ -669,38 +680,23 @@ def ndcg_at_k(
     retrieved: Sequence[Any],
     k: int = 10,
 ) -> float:
-    """Compute Normalized Discounted Cumulative Gain at k.
-
-    Args:
-        relevant_scores: Dictionary mapping items to relevance scores
-        retrieved: Ordered list of retrieved items
-        k: Number of top items to consider
-
-    Returns:
-        NDCG@k (0-1)
-    """
-
-    def dcg(items: Sequence[Any], scores: Dict[Any, float], k_val: int) -> float:
-        total = 0.0
-        for i, item in enumerate(items[:k_val]):
-            rel = scores.get(item, 0.0)
-            total += rel / math.log2(i + 2)  # i+2 because positions are 1-indexed
-        return total
-
-    actual_dcg = dcg(retrieved, relevant_scores, k)
-
-    # Ideal DCG: sort relevant items by score descending
-    ideal_items = sorted(
-        relevant_scores.keys(),
-        key=lambda x: relevant_scores[x],
-        reverse=True,
+    """NDCG@k for retrieval; judgement in the TS core."""
+    retrieved_list = _sized_list(retrieved, "retrieved")
+    encoder = _CodeEncoder()
+    pairs = [
+        [encoder.encode(item), _finite_fact(score, "relevant_scores")]
+        for item, score in relevant_scores.items()
+    ]
+    result = _metrics_call(
+        "ndcg_at_k",
+        {
+            "relevant_scores": pairs,
+            "retrieved": encoder.encode_all(retrieved_list),
+            "retrieved_unhashable": _unhashable_indices(retrieved_list),
+            "k": int(k) if isinstance(k, bool) else k,
+        },
     )
-    ideal_dcg = dcg(ideal_items, relevant_scores, k)
-
-    if ideal_dcg == 0:
-        return 0.0
-
-    return actual_dcg / ideal_dcg
+    return float(result["value"])
 
 
 # ======================================================================
