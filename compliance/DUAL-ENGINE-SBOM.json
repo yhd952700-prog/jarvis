@@ -691,6 +691,21 @@
       "sbom_component_name": "paperclip/dual-engine-sizing-estimate",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/l10k.py Python judgement deleted (register validation, record anti-cheat verdict order, VHL ratio, baseline aggregation with main/held-out isolation); module is now adapter over src/dual_engine/l10k_benchmark.py (registry state, id allocation and audit trail stay Python single truth; only level codes, flags and numeric facts cross IPC, never a task name, an id, user content or a credential), sidecar unavailable fails closed (call raises), never a fabricated verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-l10k-benchmark",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS l10k-benchmark rules moved verbatim (2000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/l10k-benchmark.ts (IPC l10k.benchmark; Python adapter src/dual_engine/l10k_benchmark.py + src/ai/l10k.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-l10k-benchmark",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

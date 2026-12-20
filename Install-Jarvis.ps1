@@ -674,6 +674,22 @@ try {
   Write-Host "警告：写入安装登记失败（$($_.Exception.Message)），安装继续；其它安装包可能检测不到这份副本。" -ForegroundColor Yellow
 }
 
+# NSI 面 HKLM 登记补 DataDir（第三十六批 C）：NSI 收尾前写 HKLM
+# InstallDir/Version、卸载按 HKLM DataDir 清本副本数据痕迹，但
+# 此前无人写 HKLM DataDir（PS1/ISS 只写 HKCU），该分支是死的，
+# 跨用户卸载（管理员 HKCU 是另一蜂巢）会留 instance.json 等
+# 痕迹。仅当 HKLM 登记已指向本安装目录时补写，绝不劫持另一份
+# 副本的登记；写失败显性警告，不阻断安装（zip 面无 HKLM 登记
+# 时整段跳过）。
+try {
+  $hklmReg = Get-ItemProperty -Path "HKLM:\Software\LIUHAO GLOBAL\Jarvis" -ErrorAction SilentlyContinue
+  if ($hklmReg -and ($hklmReg.InstallDir -eq $InstallDir -or $hklmReg.InstallDir -eq "$InstallDir\")) {
+    Set-ItemProperty -Path "HKLM:\Software\LIUHAO GLOBAL\Jarvis" -Name "DataDir" -Value $DataDir
+  }
+} catch {
+  Write-Host "警告：写入 HKLM 数据目录登记失败（$($_.Exception.Message)），安装继续；跨用户卸载可能清不到数据痕迹。" -ForegroundColor Yellow
+}
+
 # 升级环境下发（第二十六批 C，同 ISS [Registry]）：备份根始终写入
 # HKCU\Environment，装完不需要用户手工设环境变量；公钥/清单地址只认
 # 打包盖章值（packaging/inject_installer_version.py 注入），未盖章

@@ -501,3 +501,21 @@ SOFTWARE.
   core unavailable fails closed (estimate raises, no projection
   fabricated).
 - LICENSE.txt unchanged verbatim copy.
+
+## Dual-engine thirty-sixth batch A: l10k benchmark core (2026-12-20)
+- sidecar/src/l10k-benchmark.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC l10k.benchmark with Space
+  envelope guard (global_legacy bucket, payload
+  space_id/l10k_benchmark_space_id cross-space claim refused);
+  JARVIS l10k-benchmark rules preserved verbatim (2000-case
+  differential parity vs deleted Python, 0 mismatches).
+- src/ai/l10k.py: Python judgement deleted, now adapter
+  over src/dual_engine/l10k_benchmark.py; registry state, id
+  allocation and audit trail stay Python; only level codes,
+  flags and numeric facts cross IPC, never a task name, an id,
+  user content or a credential; core unavailable fails closed
+  (call raises, no verdict fabricated).
+- LICENSE.txt unchanged verbatim copy.

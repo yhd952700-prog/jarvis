@@ -556,6 +556,29 @@
         "src/benchmarks/sizing.py"
       ],
       "wiring_status": "wired default on: sizing estimate"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no verdict fabricated)",
+      "jarvis_path": "src/dual_engine/l10k_benchmark.py",
+      "jarvis_paths": [
+        "src/dual_engine/l10k_benchmark.py",
+        "sidecar/src/l10k-benchmark.ts",
+        "src/ai/l10k.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine thirty-sixth batch A (2026-12-20): l10k benchmark judgement (register validation, record anti-cheat verdict order, VHL ratio, baseline aggregation with main/held-out isolation) true-ported to TypeScript sole authority sidecar/src/l10k-benchmark.ts (IPC l10k.benchmark, Space envelope guard with global_legacy bucket, fail-closed no fallback, no verdict fabricated when the core is down); Python src/ai/l10k.py judgement deleted, adapter only over src/dual_engine/l10k_benchmark.py (registry state, id allocation and audit trail stay Python; only level codes, flags and numeric facts cross IPC, never a task name, an id, user content or a credential). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (2000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/l10k-benchmark.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/l10k.py"
+      ],
+      "wiring_status": "wired default on: l10k benchmark"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

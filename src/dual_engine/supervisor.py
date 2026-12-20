@@ -1223,30 +1223,34 @@ class SidecarSupervisor:
                 retryable=True,
             )
 
-    def health(self) -> dict[str, Any]:
+    def health(self, *, cancel_event: threading.Event | None = None) -> dict[str, Any]:
         # Hard-bounded: the client deadline bounds the socket
         # work, but a health call hung past it (wedged client /
         # parse layer) blocked restart() under the lifecycle
         # lock indefinitely. Abandon at request_timeout + grace
         # with a timeout; later calls for the same child fail
         # fast while the abandoned call is still stuck.
+        if cancel_event is not None and cancel_event.is_set():
+            raise SidecarCancelled()
         with self._lock:
             child = self._child
         if child is None:
             return self.call(
                 "health", {},
                 timeout_s=self._config.request_timeout_s,
+                cancel_event=cancel_event,
                 _control=True)
         return self._run_bounded(
             "health", child,
             lambda: self.call(
                 "health", {},
                 timeout_s=self._config.request_timeout_s,
+                cancel_event=cancel_event,
                 _control=True),
             self._config.request_timeout_s + 0.5,
-            "health")
+            "health", cancel_event=cancel_event)
 
-    def handshake(self) -> dict[str, Any]:
+    def handshake(self, *, cancel_event: threading.Event | None = None) -> dict[str, Any]:
         # Hard-bounded like health() (thirtieth B): handshake is
         # the other control-plane call and trusted the client
         # deadline alone, so a wedged handshake hung its caller
@@ -1254,21 +1258,28 @@ class SidecarSupervisor:
         # retry piled up another hung call. Abandon at
         # request_timeout + grace; later handshakes for the same
         # child fail fast while the abandoned call is stuck.
+        # Cancel threaded like health (36B): facade health's
+        # handshake segment must abandon promptly, not wait out
+        # the hard deadline behind a wedged client.
+        if cancel_event is not None and cancel_event.is_set():
+            raise SidecarCancelled()
         with self._lock:
             child = self._child
         if child is None:
             return self.call(
                 "handshake", {},
                 timeout_s=self._config.request_timeout_s,
+                cancel_event=cancel_event,
                 _control=True)
         return self._run_bounded(
             "handshake", child,
             lambda: self.call(
                 "handshake", {},
                 timeout_s=self._config.request_timeout_s,
+                cancel_event=cancel_event,
                 _control=True),
             self._config.request_timeout_s + 0.5,
-            "handshake")
+            "handshake", cancel_event=cancel_event)
 
     def emergency_stop(self) -> None:
         """Kill the child and latch stopped: every later call fails
@@ -2156,7 +2167,8 @@ class SidecarSupervisor:
 
     def _run_bounded(self, slot: str, child: _Child,
                      fn: Callable[[], Any], timeout_s: float,
-                     label: str) -> Any:
+                     label: str,
+                     cancel_event: threading.Event | None = None) -> Any:
         """Run ``fn`` with a hard deadline the caller can abandon.
 
         Python cannot kill a hung thread, so the bound is: the
@@ -2202,7 +2214,19 @@ class SidecarSupervisor:
                     entry for entry in entries
                     if entry[1] is not thread]
             raise
-        thread.join(timeout=timeout_s)
+        # Cancellation abandons promptly too (36B), exactly as
+        # at the hard deadline: the abandoned thread's late
+        # result is discarded, and its breaker entry only trips
+        # later calls once past the deadline (a cancelled call
+        # whose client honours cancel exits promptly anyway).
+        deadline = time.monotonic() + timeout_s
+        while thread.is_alive():
+            if cancel_event is not None and cancel_event.is_set():
+                raise SidecarCancelled()
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            thread.join(timeout=min(0.05, remaining))
         if thread.is_alive():
             raise SidecarTimeout(
                 f"sidecar {label} exceeded {timeout_s:.3f}s "

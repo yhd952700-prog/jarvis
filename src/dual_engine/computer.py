@@ -1134,7 +1134,7 @@ class ComputerSidecarClient:
             raise SidecarCancelled()
         self._ensure_started(cancel_event=cancel_event)
         try:
-            handshake = self._supervisor.handshake()
+            handshake = self._supervisor.handshake(cancel_event=cancel_event)
             if cancel_event is not None and cancel_event.is_set():
                 raise SidecarCancelled()
             info = self.call("approval.face", {

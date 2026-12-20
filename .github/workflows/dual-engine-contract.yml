@@ -45,6 +45,7 @@ on:
       - "src/ai/opportunity_radar.py"
       - "src/ai/cost_anomaly.py"
       - "src/benchmarks/sizing.py"
+      - "src/ai/l10k.py"
       - "src/reliability/self_heal.py"
       - "packaging/dual-engine-manifest.json"
       - "packaging/stage_payload.py"
@@ -168,6 +169,7 @@ on:
       - "src/ai/opportunity_radar.py"
       - "src/ai/cost_anomaly.py"
       - "src/benchmarks/sizing.py"
+      - "src/ai/l10k.py"
       - "src/reliability/self_heal.py"
       - "packaging/dual-engine-manifest.json"
       - "packaging/stage_payload.py"
@@ -358,6 +360,7 @@ jobs:
             tests/test_dual_engine_radar_assessment.py \
             tests/test_dual_engine_cost_anomaly.py \
             tests/test_dual_engine_sizing_estimate.py \
+            tests/test_dual_engine_l10k_benchmark.py \
             tests/test_dual_engine_protocol_jsonschema_equivalence.py \
             tests/test_dual_engine_recovery.py \
             tests/test_dual_engine_routines_schedule.py \

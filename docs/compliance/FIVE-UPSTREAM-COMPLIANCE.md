@@ -1722,7 +1722,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `c46a9db8ed24a406054834bb070603d5`, 27860 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `3c4fea8717e7ada445ca19845fc9dfb1`, 28833 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -2228,9 +2228,27 @@ SOFTWARE.
   core unavailable fails closed (estimate raises, no projection
   fabricated).
 - LICENSE.txt unchanged verbatim copy.
+
+## Dual-engine thirty-sixth batch A: l10k benchmark core (2026-12-20)
+- sidecar/src/l10k-benchmark.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC l10k.benchmark with Space
+  envelope guard (global_legacy bucket, payload
+  space_id/l10k_benchmark_space_id cross-space claim refused);
+  JARVIS l10k-benchmark rules preserved verbatim (2000-case
+  differential parity vs deleted Python, 0 mismatches).
+- src/ai/l10k.py: Python judgement deleted, now adapter
+  over src/dual_engine/l10k_benchmark.py; registry state, id
+  allocation and audit trail stay Python; only level codes,
+  flags and numeric facts cross IPC, never a task name, an id,
+  user content or a credential; core unavailable fails closed
+  (call raises, no verdict fabricated).
+- LICENSE.txt unchanged verbatim copy.
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `d79940cc0fa2502f714478bc3d73baf3`, 47313 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `93b5381984934864fb4e1e93f1c3c179`, 49093 bytes, verbatim)
 
 ````json
 {
@@ -2791,6 +2809,29 @@ SOFTWARE.
         "src/benchmarks/sizing.py"
       ],
       "wiring_status": "wired default on: sizing estimate"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no verdict fabricated)",
+      "jarvis_path": "src/dual_engine/l10k_benchmark.py",
+      "jarvis_paths": [
+        "src/dual_engine/l10k_benchmark.py",
+        "sidecar/src/l10k-benchmark.ts",
+        "src/ai/l10k.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine thirty-sixth batch A (2026-12-20): l10k benchmark judgement (register validation, record anti-cheat verdict order, VHL ratio, baseline aggregation with main/held-out isolation) true-ported to TypeScript sole authority sidecar/src/l10k-benchmark.ts (IPC l10k.benchmark, Space envelope guard with global_legacy bucket, fail-closed no fallback, no verdict fabricated when the core is down); Python src/ai/l10k.py judgement deleted, adapter only over src/dual_engine/l10k_benchmark.py (registry state, id allocation and audit trail stay Python; only level codes, flags and numeric facts cross IPC, never a task name, an id, user content or a credential). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (2000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/l10k-benchmark.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/l10k.py"
+      ],
+      "wiring_status": "wired default on: l10k benchmark"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

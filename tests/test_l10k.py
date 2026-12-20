@@ -14,6 +14,21 @@ import pytest
 from src.ai.l10k import L10KRegistry, TRIVIAL_LEVEL
 
 
+@pytest.fixture(autouse=True)
+def _l10k_ts_core(monkeypatch):
+    """L10K judgement is the TS core (36A); explicit one-shot
+    test transport, never a Python fallback formula."""
+    import os
+    import shutil
+
+    import src.dual_engine.l10k_benchmark as contract
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        pytest.skip("node not on PATH")
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+
+
 class TestRegisterTask:
     def test_register_returns_unique_ids(self):
         r = L10KRegistry()

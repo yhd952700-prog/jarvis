@@ -27,6 +27,16 @@ Anti-cheat rules (S116) enforced *for real* in record_verified_output / compute_
 NO FAKE: every number is a real accumulation; every rejection is real; the
 audit log reflects what actually happened.
 
+Judgement (register validation, record anti-cheat verdict order,
+VHL ratio, baseline aggregation) lives ONLY in the TS
+l10k-benchmark core (IPC ``l10k.benchmark``, thirty-sixth batch
+A); the former Python formulas were deleted. This module is the
+adapter: registry state, deterministic id allocation and the
+append-only audit trail stay Python single truth. Only level
+codes, flags and numeric facts cross IPC -- never a task name,
+an id, user content or a credential. Sidecar unavailable fails
+closed (raises); no verdict is fabricated locally.
+
 Imports use the real project layout (src.ai.*); no mocks, no singletons.
 """
 
@@ -43,6 +53,34 @@ from src._time import utc_now_iso_aware
 # line (S116): work that is trivial is NOT allowed to count as verified output.
 TRIVIAL_LEVEL = "trivial"
 KNOWN_LEVELS = ("trivial", "easy", "medium", "hard", "expert")
+
+
+def _core_call(method, params):
+    from src.dual_engine.l10k_benchmark import (
+        GLOBAL_SPACE,
+        L10kBenchmarkRefusalError,
+        default_client,
+    )
+
+    try:
+        return default_client().call(method, GLOBAL_SPACE, params)
+    except L10kBenchmarkRefusalError as exc:
+        raise ValueError(str(exc)) from exc
+
+
+def _finite_or_none(value):
+    """Numeric fact for IPC; bool counts as number (old isinstance
+    contract), non-finite / non-numeric fail closed as ValueError
+    instead of the old incidental TypeError."""
+    import math
+
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return float(value)
+    if isinstance(value, (int, float)) and math.isfinite(value):
+        return float(value)
+    raise ValueError(f"expected a finite number, got {value!r}")
 
 
 @dataclass
@@ -100,13 +138,20 @@ class L10KRegistry:
         validation at the boundary). Ids are monotonic ("L10K-0001", ...) so the
         registry is Reproducible given the same registration order.
         """
-        if level not in KNOWN_LEVELS:
-            raise ValueError(
-                f"unknown level {level!r}; expected one of {KNOWN_LEVELS}"
-            )
-        if weight <= 0:
-            raise ValueError("weight must be > 0")
-        if not name:
+        verdict = _core_call("register", {
+            "level_code": (KNOWN_LEVELS.index(level)
+                           if level in KNOWN_LEVELS else -1),
+            "weight": _finite_or_none(weight),
+            "name_present": bool(name),
+        })
+        if not verdict["valid"]:
+            code = verdict["code"]
+            if code == "unknown_level":
+                raise ValueError(
+                    f"unknown level {level!r}; expected one of {KNOWN_LEVELS}"
+                )
+            if code == "weight_not_positive":
+                raise ValueError("weight must be > 0")
             raise ValueError("task name must be non-empty")
 
         self._counter += 1
@@ -148,58 +193,27 @@ class L10KRegistry:
         Otherwise the value is added once and True is returned.
         """
         task = self._tasks.get(task_id)
-        if task is None:
+        verdict = _core_call("record", {
+            "known": task is not None,
+            "level_code": (KNOWN_LEVELS.index(task.level)
+                           if task is not None else -1),
+            "already_recorded": task_id in self._recorded,
+            "weight": task.weight if task is not None else 0,
+            "value_is_number": isinstance(verified_value, (int, float)),
+            "verified_value": (
+                _finite_or_none(verified_value)
+                if isinstance(verified_value, (int, float)) else None),
+        })
+        if not verdict["counted"]:
             self._audit.append(
                 {
                     "ts": self._now_iso(),
                     "action": "record",
                     "task_id": task_id,
-                    "level": None,
+                    "level": task.level if task is not None else None,
                     "verified_value": verified_value,
                     "outcome": "refused",
-                    "reason": "unknown_task_id",
-                }
-            )
-            return False
-
-        if task.level == TRIVIAL_LEVEL:
-            self._audit.append(
-                {
-                    "ts": self._now_iso(),
-                    "action": "record",
-                    "task_id": task_id,
-                    "level": task.level,
-                    "verified_value": verified_value,
-                    "outcome": "refused",
-                    "reason": "trivial_level_not_counted",
-                }
-            )
-            return False
-
-        if task_id in self._recorded:
-            self._audit.append(
-                {
-                    "ts": self._now_iso(),
-                    "action": "record",
-                    "task_id": task_id,
-                    "level": task.level,
-                    "verified_value": verified_value,
-                    "outcome": "refused",
-                    "reason": "duplicate_record_rejected",
-                }
-            )
-            return False
-
-        if not isinstance(verified_value, (int, float)) or verified_value <= 0:
-            self._audit.append(
-                {
-                    "ts": self._now_iso(),
-                    "action": "record",
-                    "task_id": task_id,
-                    "level": task.level,
-                    "verified_value": verified_value,
-                    "outcome": "refused",
-                    "reason": "invalid_verified_value",
+                    "reason": verdict["reason"],
                 }
             )
             return False
@@ -214,7 +228,7 @@ class L10KRegistry:
                 "weight": task.weight,
                 "held_out": task.held_out,
                 "verified_value": float(verified_value),
-                "weighted_value": float(verified_value) * task.weight,
+                "weighted_value": verdict["weighted_value"],
                 "outcome": "counted",
                 "reason": None,
             }
@@ -231,11 +245,13 @@ class L10KRegistry:
         REFUSE to fabricate a ratio and return 0.0. Callers must supply real
         human minutes; a fake/zero denominator is rejected, not papered over.
         """
-        if human_minutes is None or human_minutes <= 0:
-            return 0.0
-        if verified_units is None or verified_units < 0:
+        verdict = _core_call("vhl", {
+            "verified_units": _finite_or_none(verified_units),
+            "human_minutes": _finite_or_none(human_minutes),
+        })
+        if verdict["code"] is not None:
             raise ValueError("verified_units must be >= 0")
-        return float(verified_units) / float(human_minutes)
+        return float(verdict["vhl"])
 
     # --- reporting ----------------------------------------------------------
     def baseline_report(self) -> dict:
@@ -245,38 +261,21 @@ class L10KRegistry:
         held-out tasks (Held-out property). Counted tasks exclude trivial (refused
         at record time) and anything not yet recorded.
         """
-        main = {"task_count": 0, "verified_units": 0.0, "weighted_units": 0.0}
-        held = {"task_count": 0, "verified_units": 0.0, "weighted_units": 0.0}
-        by_level: Dict[str, dict] = {}
-
-        for task_id, task in self._tasks.items():
-            if task_id not in self._recorded:
-                continue  # only counted (successfully recorded) tasks aggregate
-            value = self._recorded[task_id]
-            weighted = value * task.weight
-            bucket = held if task.held_out else main
-            bucket["task_count"] += 1
-            bucket["verified_units"] += value
-            bucket["weighted_units"] += weighted
-
-            lvl = by_level.setdefault(
-                task.level,
+        agg = _core_call("baseline", {
+            "tasks": [
                 {
-                    "task_count": 0,
-                    "verified_units": 0.0,
-                    "weighted_units": 0.0,
-                    "held_out_verified_units": 0.0,
-                    "held_out_weighted_units": 0.0,
-                },
-            )
-            lvl["task_count"] += 1
-            lvl["verified_units"] += value
-            lvl["weighted_units"] += weighted
-            if task.held_out:
-                lvl["held_out_verified_units"] += value
-                lvl["held_out_weighted_units"] += weighted
-
-        fixed_count = sum(1 for t in self._tasks.values() if t.fixed)
+                    "level_code": KNOWN_LEVELS.index(task.level),
+                    "weight": task.weight,
+                    "held_out": task.held_out,
+                    "fixed": task.fixed,
+                    "recorded_value": self._recorded.get(task_id),
+                }
+                for task_id, task in self._tasks.items()
+            ],
+            "total_registered": len(self._tasks),
+            "total_recorded": len(self._recorded),
+            "audit_count": len(self._audit),
+        })
         return {
             "spec": self.SPEC,
             "formula": self.FORMULA,
@@ -284,13 +283,13 @@ class L10KRegistry:
             # Five required properties, stated explicitly for auditability.
             "reproducible": True,  # monotonic ids + deterministic aggregation
             "auditable": True,  # append-only audit_log()
-            "fixed_task_count": fixed_count,
-            "main": main,
-            "held_out": held,  # isolated from main; never folded into headline
-            "levels": by_level,
-            "total_registered_tasks": len(self._tasks),
-            "total_recorded_tasks": len(self._recorded),
-            "audit_count": len(self._audit),
+            "fixed_task_count": agg["fixed_task_count"],
+            "main": agg["main"],
+            "held_out": agg["held_out"],  # isolated from main; never folded into headline
+            "levels": agg["levels"],
+            "total_registered_tasks": agg["total_registered_tasks"],
+            "total_recorded_tasks": agg["total_recorded_tasks"],
+            "audit_count": agg["audit_count"],
         }
 
     def audit_log(self) -> List[dict]:

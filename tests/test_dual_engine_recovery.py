@@ -4274,3 +4274,56 @@ def test_ensure_default_supervisor_cancel_event(monkeypatch):
     with pytest.raises(SidecarCancelled):
         ensure_default_supervisor(cancel_event=pre)
     assert not sup.ever_started
+
+
+def test_supervisor_health_handshake_cancel_event():
+    """Regression (36B): facade health forwards cancel_event
+    (34B), but its handshake segment called supervisor.handshake()
+    which neither accepted nor forwarded it, and supervisor.health()
+    likewise -- a cancelled control-plane caller waited out the
+    full request_timeout + grace hard deadline behind a wedged
+    client. Cancel must abandon promptly as SidecarCancelled,
+    pre-cancelled must not call at all, and the circuit breaker
+    must not be tripped by a cancellation."""
+    import threading
+
+    from src.dual_engine.client import SidecarCancelled
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=2.0,
+        request_timeout_s=30.0, backoff_base_s=0.05,
+        backoff_max_s=0.2, health_probe_interval_s=60.0,
+        health_probe_timeout_s=0.5, health_probe_max_failures=3)
+    sup = SidecarSupervisor(config)
+    sup.start()
+    release = threading.Event()
+    real_client = sup._child.client
+
+    class HungClient:
+        def call(self, method, params=None, timeout_s=None,
+                 cancel_event=None, space_id=None):
+            release.wait(timeout=30)
+            return {"status": "ok"}
+
+    try:
+        pre = threading.Event()
+        pre.set()
+        with pytest.raises(SidecarCancelled):
+            sup.health(cancel_event=pre)
+        with pytest.raises(SidecarCancelled):
+            sup.handshake(cancel_event=pre)
+        sup._child.client = HungClient()  # type: ignore[assignment]
+        for surface in (sup.health, sup.handshake):
+            cancel = threading.Event()
+            threading.Timer(0.3, cancel.set).start()
+            started = time.monotonic()
+            with pytest.raises(SidecarCancelled):
+                surface(cancel_event=cancel)
+            assert time.monotonic() - started < 3.0
+    finally:
+        release.set()
+        sup._child.client = real_client
+    try:
+        assert sup.health()["status"] == "ok"
+    finally:
+        sup.stop()

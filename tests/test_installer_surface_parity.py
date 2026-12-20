@@ -877,3 +877,24 @@ def test_nsi_uninstall_cleans_legacy_default_traces() -> None:
     assert 'Delete "$LOCALAPPDATA\\Jarvis\\logs\\bootstrap.log"' in clean
     assert 'Delete "$LOCALAPPDATA\\Jarvis\\desktop.json"' in clean
     assert '"$LOCALAPPDATA\\Jarvis\\data"' in clean
+
+
+
+def test_ps1_writes_hklm_datadir_for_nsi_registration() -> None:
+    """Thirty-sixth C: NSI writes HKLM LIUHAO InstallDir/Version
+    before the PS1 finisher, and NSI uninstall reads HKLM
+    LIUHAO DataDir to clean this copy's data traces -- but nobody
+    ever wrote HKLM DataDir (PS1/ISS write HKCU only), so that
+    branch was dead and a cross-user uninstall (admin HKCU is a
+    different hive) left instance.json/current_url.txt/probes
+    behind. PS1 must write HKLM DataDir when the HKLM
+    registration already points at this install dir (never
+    hijack another copy's registration), failure warned not
+    blocking like the HKCU registration."""
+    assert 'WriteRegStr HKLM "Software\\LIUHAO GLOBAL\\Jarvis" "InstallDir"' in NSI
+    clean = NSI.split("Function un.JarvisCleanDataTraces", 1)[1].split(
+        "FunctionEnd", 1)[0]
+    assert 'ReadRegStr $JarvisDataDir HKLM "Software\\LIUHAO GLOBAL\\Jarvis" "DataDir"' in clean
+    assert 'Set-ItemProperty -Path "HKLM:\\Software\\LIUHAO GLOBAL\\Jarvis" -Name "DataDir" -Value $DataDir' in PS1
+    hklm = PS1.split('Set-ItemProperty -Path "HKLM:', 1)[0].rsplit("try {", 1)[1]
+    assert "InstallDir" in hklm and "$InstallDir" in hklm
