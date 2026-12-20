@@ -64,7 +64,7 @@ def status(space_id: str, base: Optional[Path] = None) -> Dict[str, Any]:
 
 def build(space_id: str, root: str,
           base: Optional[Path] = None) -> Dict[str, Any]:
-    root_path = Path(root).expanduser()
+    root_path = Path(root).expanduser().resolve()
     if not root_path.is_dir():
         raise CodeGraphError(f"root not a directory: {root}")
     exe = shutil.which("graphify")
