@@ -518,6 +518,21 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/upgrade/autoupdate.py Python judgement deleted (off/notify/auto normalisation, allow-unsigned truthy table, three-phase auto-update decision); module is now the adapter over src/dual_engine/update_policy.py (release manifest, signature verification, download and install stay Python single truth; only operator policy value, allow-unsigned value, check status enum, has-release and signature-verified booleans cross IPC, never a version string, manifest URL, signature, file path or credential), sidecar unavailable fails closed (call raises), never a fabricated policy verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-update-policy",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS update-policy rules moved verbatim (1066-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/update-policy.ts (IPC update.policy; Python adapter src/dual_engine/update_policy.py + src/upgrade/autoupdate.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-update-policy",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "license": "Proprietary",
       "name": "jarvis-go-engine",
       "note": "JARVIS 自有 Go 引擎（go-engine/，仅 Go 标准库 BSD-3 静态链入），file.sha256 唯一权威、无状态判定侧车；随包路径 go-engine/bin/jarvis-go-engine.exe，CI 按 go-engine/go.mod 编译 win-amd64，stage PE 形态门 + 组装精确集 + Windows engine.hello 冒烟。",

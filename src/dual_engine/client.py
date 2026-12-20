@@ -161,7 +161,7 @@ class SidecarClient:
             sock.close()
 
         status, headers, body = raw
-        return parse_response(
+        result = parse_response(
             body,
             expected_id=signed.request_id,
             token=self._token,
@@ -169,6 +169,14 @@ class SidecarClient:
             status=status,
             method=method,
         )
+        if cancel_event is not None and cancel_event.is_set():
+            # Delivery fence (46B): remaining() honours cancel
+            # while connecting/sending/reading, but a cancel
+            # landing during the final parse segment was still
+            # delivered the verdict. Only this caller's result
+            # is abandoned as cancelled.
+            raise SidecarCancelled()
+        return result
 
     def _read_response(
         self, sock: socket.socket, remaining: Any, exchange: Http11Exchange
@@ -205,8 +213,18 @@ class SidecarClient:
             if response is not None:
                 return response.status, response.headers, response.body
 
-    def handshake(self, *, timeout_s: float | None = None) -> dict[str, Any]:
-        return self.call("handshake", {}, timeout_s=timeout_s)
+    def handshake(
+        self, *, timeout_s: float | None = None,
+        cancel_event: threading.Event | None = None,
+    ) -> dict[str, Any]:
+        return self.call(
+            "handshake", {}, timeout_s=timeout_s,
+            cancel_event=cancel_event)
 
-    def health(self, *, timeout_s: float | None = None) -> dict[str, Any]:
-        return self.call("health", {}, timeout_s=timeout_s)
+    def health(
+        self, *, timeout_s: float | None = None,
+        cancel_event: threading.Event | None = None,
+    ) -> dict[str, Any]:
+        return self.call(
+            "health", {}, timeout_s=timeout_s,
+            cancel_event=cancel_event)

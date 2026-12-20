@@ -4807,3 +4807,57 @@ def test_client_ensure_started_delivery_cancel_event(monkeypatch):
         computer, "_raise_if_supervisor_reset", lambda supervisor: None)
     with pytest.raises(SidecarCancelled):
         client._ensure_started(cancel_event=cancel)
+
+
+def test_raw_client_call_delivery_cancel_fence(monkeypatch):
+    """Regression (46B): the raw SidecarClient.call honours cancel
+    while connecting/sending/reading (remaining()), but a cancel
+    landing during the final parse_response segment was never
+    re-checked -- the cancelled caller was still delivered the
+    verdict (supervisor/facade surfaces fence their delivery
+    since 42B-45B; the raw client surface was the漏段). The
+    delivery fence must raise SidecarCancelled. handshake/health
+    likewise took no cancel_event at all."""
+    import threading
+
+    import src.dual_engine.client as client_mod
+    from src.dual_engine.client import SidecarCancelled, SidecarClient
+
+    cancel = threading.Event()
+    raw = SidecarClient("127.0.0.1", 9, "x" * 32)
+
+    class FakeSock:
+        def settimeout(self, value):
+            pass
+
+        def connect(self, addr):
+            pass
+
+        def sendall(self, payload):
+            pass
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(
+        client_mod.socket, "socket", lambda *a, **k: FakeSock())
+    monkeypatch.setattr(
+        SidecarClient, "_read_response",
+        lambda self, sock, remaining, exchange: (200, {}, b"{}"))
+
+    def parse_then_cancel(*args, **kwargs):
+        cancel.set()  # cancel lands in the delivery segment
+        return {"ok": True}
+
+    monkeypatch.setattr(client_mod, "parse_response", parse_then_cancel)
+    with pytest.raises(SidecarCancelled):
+        raw.call("health", {}, cancel_event=cancel)
+
+    # handshake/health thread cancel like call: a pre-set cancel
+    # raises before any socket work.
+    preset = threading.Event()
+    preset.set()
+    with pytest.raises(SidecarCancelled):
+        raw.handshake(cancel_event=preset)
+    with pytest.raises(SidecarCancelled):
+        raw.health(cancel_event=preset)

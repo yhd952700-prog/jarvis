@@ -279,6 +279,7 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "retention.planning": _op_method(1),
     "avatar.presentation": _op_method(1),
     "update.channel": _op_method(1),
+    "update.policy": _op_method(1),
     # Runtime contract only (agent.step unwired, fail-closed in
     # sidecar dispatchRuntime; Python mirror guard in
     # src/dual_engine/runtime.py validate_runtime_job).

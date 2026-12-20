@@ -703,3 +703,22 @@ SOFTWARE.
   URL, signature, file path or credential; core unavailable
   fails closed (call raises, no fabricated channel verdict).
 - LICENSE.txt unchanged verbatim copy.
+## Dual-engine forty-sixth batch A: update policy core (2026-12-20)
+- sidecar/src/update-policy.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC update.policy with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/update_policy_space_id cross-space claim refused);
+  JARVIS update-policy rules preserved verbatim (1066-case
+  differential parity vs deleted Python, 0 mismatches).
+- src/upgrade/autoupdate.py: Python judgement deleted, now
+  adapter over src/dual_engine/update_policy.py; release
+  manifest, signature verification, download and install stay
+  Python; only operator policy value, allow-unsigned value,
+  check status enum, has-release and signature-verified
+  booleans cross IPC, never a version string, manifest URL,
+  signature, file path or credential; core unavailable
+  fails closed (call raises, no fabricated policy verdict).
+- LICENSE.txt unchanged verbatim copy.

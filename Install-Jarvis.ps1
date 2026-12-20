@@ -278,7 +278,10 @@ function Assert-NoSecondCopy([string]$Target) {
 function Compare-AppVersion([string]$Left, [string]$Right) {
   $parse = {
     param([string]$Text)
-    if ($Text -notmatch '^\s*(\d+(?:\.\d+){0,3})') { return $null }
+    # 严格全匹配（第四十六批 C，同 ISS CompareAppVersion）：此前
+    # 前缀解析把 '2.0.3rc1' 当 2.0.3、五段版截前四段，同一已装树
+    # zip/NSI 面拦降级、ISS 面放行；尾随杂质一律无法解析不误拦。
+    if ($Text -notmatch '^(\d+(?:\.\d+){0,3})$') { return $null }
     return ,@($Matches[1].Split(".") | ForEach-Object { [int]$_ })
   }
   $l = & $parse $Left

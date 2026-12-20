@@ -1108,3 +1108,18 @@ def test_iss_uninstall_cleans_is1_both_hives_same_dir() -> None:
     assert "unins000.exe" in helper
     assert "RegDeleteKeyIncludingSubkeys" in helper
     assert "SameDir" in helper
+
+
+def test_ps1_compare_app_version_strict_like_iss() -> None:
+    """Forty-sixth C: PS1 Compare-AppVersion parsed a numeric
+    prefix ('2.0.3rc1' -> 2.0.3, '2.0.2.4.5' -> first four
+    segments, leading space allowed), while ISS
+    CompareAppVersion is strict (trailing junk -> -2, never
+    blocks a repair reinstall). The same installed tree could
+    be refused as a downgrade by the zip/NSI face and allowed
+    by the ISS face. PS1 must full-match like ISS: 1-4 numeric
+    segments and nothing else."""
+    guard = PS1[PS1.index("function Compare-AppVersion"):]
+    guard = guard[: guard.index("function Assert-NotDowngrade")]
+    assert r"'^(\d+(?:\.\d+){0,3})$'" in guard
+    assert r"^\s*(\d+" not in guard

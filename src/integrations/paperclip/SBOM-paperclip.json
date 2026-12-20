@@ -790,6 +790,29 @@
         "src/upgrade/channels.py"
       ],
       "wiring_status": "wired default on: update channel"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated policy verdict)",
+      "jarvis_path": "src/dual_engine/update_policy.py",
+      "jarvis_paths": [
+        "src/dual_engine/update_policy.py",
+        "sidecar/src/update-policy.ts",
+        "src/upgrade/autoupdate.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine forty-sixth batch A (2026-12-20): update policy judgement (off/notify/auto normalisation, allow-unsigned truthy table, three-phase auto-update decision) true-ported to TypeScript sole authority sidecar/src/update-policy.ts (IPC update.policy, Space envelope guard with global_legacy bucket, fail-closed no fallback); Python src/upgrade/autoupdate.py judgement deleted, adapter only over src/dual_engine/update_policy.py (release manifest, signature verification, download and install stay Python; only operator policy value, allow-unsigned value, check status enum, has-release and signature-verified booleans cross IPC, never a version string, manifest URL, signature, file path or credential). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (1066-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/update-policy.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/upgrade/channels.py"
+      ],
+      "wiring_status": "wired default on: update channel"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",
