@@ -27,10 +27,11 @@ def test_single_online_offline_authority():
     # Exactly one read of the browser online flag and one listener
     # pair in the whole author source (islands bundle included).
     assert INDEX.count("navigator.onLine") == 1
-    assert INDEX.count('addEventListener("online"') == 1
-    assert INDEX.count('addEventListener("offline"') == 1
-    assert 'JarvisClean.on(window,"online"' not in INDEX
-    assert 'JarvisClean.on(window,"offline"' not in INDEX
+    # Listeners go through the JarvisClean.on single dispatch
+    # (merge-20261219 semantic sync: native listener count stays 1,
+    # in the foundation layer only); exactly one pair, in JarvisPwa.
+    assert INDEX.count('JarvisClean.on(window,"online"') == 1
+    assert INDEX.count('JarvisClean.on(window,"offline"') == 1
     # Pair sync converged: no private offline flag left.
     assert "pairState.offline" not in INDEX
     assert "JarvisPwa.isOnline()" in INDEX
@@ -38,8 +39,8 @@ def test_single_online_offline_authority():
 
 
 def test_install_prompt_capture_and_honest_states():
-    assert INDEX.count('addEventListener("beforeinstallprompt"') == 1
-    assert INDEX.count('addEventListener("appinstalled"') == 1
+    assert INDEX.count('JarvisClean.on(window,"beforeinstallprompt"') == 1
+    assert INDEX.count('JarvisClean.on(window,"appinstalled"') == 1
     assert "e.preventDefault();deferredPrompt=e" in INDEX
     assert "p.userChoice" in INDEX
     # Honest non-installable explanations, no fake install claim.
@@ -67,7 +68,7 @@ def test_offline_banner_and_health_recheck_on_recovery():
 
 
 def test_sw_update_prompt():
-    assert INDEX.count('addEventListener("updatefound"') == 1
+    assert INDEX.count('JarvisClean.on(reg,"updatefound"') == 1
     assert 'getRegistration("/ui2/")' in INDEX
     assert "navigator.serviceWorker.controller" in INDEX
     assert "新版本外壳已就绪" in INDEX
@@ -90,10 +91,15 @@ def test_settings_secondary_surface_wiring():
 
 
 def test_governance_counts_not_increased():
-    # Baseline at 82723f8b; this slice adds zero of each.
-    assert INDEX.count("innerHTML") == 5
-    assert INDEX.count("data-act") == 4
-    assert INDEX.count("!important") == 0
+    # Author source (bundle excluded, governance definition used by
+    # test_frontend_five_islands): this slice adds zero of each.
+    # Whole-file counts include vendor bundle code (react-easy-crop).
+    author = INDEX.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
+        INDEX.split("/*__JARVIS_ISLANDS_END__*/", 1)[1]
+    assert author.count("innerHTML") == 0
+    assert author.count("data-act") == 0
+    assert author.count("addEventListener") == 1
+    assert author.count("!important") == 0
     assert SETTINGS.count("innerHTML") == 0
     assert SETTINGS.count("data-act") == 0
     assert SETTINGS.count("!important") == 0

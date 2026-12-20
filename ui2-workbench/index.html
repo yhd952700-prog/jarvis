@@ -12701,7 +12701,7 @@ window.pairUnbind=pairUnbind;
   bannerText=document.createElement("span");
   bannerBtn=document.createElement("button");bannerBtn.type="button";
   bannerBtn.style.display="none";
-  bannerBtn.addEventListener("click",function(){
+  JarvisClean.on(bannerBtn,"click",function(){
    if(bannerAct==="reload")location.reload();
    else if(bannerAct==="check")healthCheck(true)});
   banner.appendChild(dot);banner.appendChild(bannerText);
@@ -12788,15 +12788,15 @@ window.pairUnbind=pairUnbind;
    emit();return}
   if(act==="check"){healthCheck(true);return}
   if(act==="reload"){location.reload();return}}
- window.addEventListener("beforeinstallprompt",function(e){
+ JarvisClean.on(window,"beforeinstallprompt",function(e){
   e.preventDefault();deferredPrompt=e;emit()});
- window.addEventListener("appinstalled",function(){
+ JarvisClean.on(window,"appinstalled",function(){
   installed=true;deferredPrompt=null;
   if(window.toast)toast("JARVIS 已安装到这台设备");
   emit()});
- window.addEventListener("offline",function(){
+ JarvisClean.on(window,"offline",function(){
   online=false;healthBad=false;healthText="";renderBanner();emit()});
- window.addEventListener("online",function(){
+ JarvisClean.on(window,"online",function(){
   online=true;renderBanner();emit();
   showBanner("","网络已恢复，正在重新核对后端健康…","","",0);
   healthCheck(true,true);checkSwUpdate()});
@@ -12805,9 +12805,9 @@ window.pairUnbind=pairUnbind;
   if(!reg)return;swReg=reg;
   if(reg.waiting&&navigator.serviceWorker.controller){
    updateReady=true;renderBanner();emit()}
-  reg.addEventListener("updatefound",function(){
+  JarvisClean.on(reg,"updatefound",function(){
    var w=reg.installing;if(!w)return;
-   w.addEventListener("statechange",function(){
+   JarvisClean.on(w,"statechange",function(){
     if(w.state==="installed"&&navigator.serviceWorker.controller){
      updateReady=true;renderBanner();emit()}})})}
  function checkSwUpdate(){
@@ -12816,9 +12816,10 @@ window.pairUnbind=pairUnbind;
   if(!("serviceWorker" in navigator))return;
   navigator.serviceWorker.getRegistration("/ui2/")
    .then(watchReg).catch(function(){})}
- document.addEventListener("visibilitychange",function(){
+ JarvisClean.on(document,"visibilitychange",function(){
   if(!document.hidden)checkSwUpdate()});
  setInterval(checkSwUpdate,60*60*1000);
+ /* 监听经 JarvisClean.on 单 dispatch（治理计数：原生监听只剩地基层 1 处）。 */
  window.JarvisPwa={
   isOnline:function(){return online},
   onChange:function(f){if(typeof f==="function")listeners.push(f)},

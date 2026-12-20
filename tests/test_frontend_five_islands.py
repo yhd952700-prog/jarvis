@@ -70,10 +70,17 @@ def test_no_patch_overlap_in_replaced_modules():
     src_files = sorted(
         str(p.relative_to(ROOT / "frontend/src"))
         for p in (ROOT / "frontend/src").rglob("*") if p.is_file())
+    # Exact inventory, semantic-synced 2026-12-20 (i18n/monaco/
+    # org-flow/xterm lazy chunks + avatar-editor/split-print islands).
     assert src_files == [
+        "generated/api-client.ts",
+        "lazy/monaco-editor.ts",
+        "lazy/monaco-env.d.ts",
         "sw-push.ts",
         "sw.ts",
+        "vite-env.d.ts",
         "workbench/apps-island.tsx",
+        "workbench/avatar-editor.tsx",
         "workbench/cards-island.tsx",
         "workbench/composer-island.tsx",
         "workbench/computer-island.tsx",
@@ -81,14 +88,17 @@ def test_no_patch_overlap_in_replaced_modules():
         "workbench/create-island.tsx",
         "workbench/entry.ts",
         "workbench/files-island.tsx",
+        "workbench/i18n.ts",
         "workbench/islands.tsx",
         "workbench/live-updates.ts",
+        "workbench/locales/en.json",
         "workbench/markdown-stream-blocks.ts",
         "workbench/menus-island.tsx",
         "workbench/mobile-island.tsx",
         "workbench/modal-island.tsx",
         "workbench/model-usage-island.tsx",
         "workbench/notify-island.tsx",
+        "workbench/org-flow-chunk.tsx",
         "workbench/org-layout.ts",
         "workbench/org-stage-island.tsx",
         "workbench/profile-island.tsx",
@@ -96,10 +106,13 @@ def test_no_patch_overlap_in_replaced_modules():
         "workbench/session-island.tsx",
         "workbench/settings-island.tsx",
         "workbench/skills-island.tsx",
+        "workbench/split-print-island.tsx",
         "workbench/task-island.tsx",
         "workbench/terminal-island.tsx",
+        "workbench/terminal-types.ts",
         "workbench/transcript-follow.ts",
-        "workbench/voice-island.tsx"], src_files
+        "workbench/voice-island.tsx",
+        "workbench/xterm-terminal.tsx"], src_files
     pkg = (ROOT / "frontend/package.json").read_text(encoding="utf-8")
     assert "tailwind" not in pkg and "postcss" not in pkg
 
@@ -222,10 +235,11 @@ def test_terminal_files_islands_third_batch():
     assert "OpenMausBot" in files and "Apache-2.0" in files
     for src in (term, files):
         assert "dangerouslySetInnerHTML" not in src and "<style" not in src
-    # xterm deliberately absent: no pty contract, argv request/response
-    # with per-command approval; introducing it would fake a pty.
+    # xterm is a lazy-loaded presentation chunk only (trigger-fe,
+    # semantic-synced 2026-12-20): no pty contract, argv
+    # request/response with per-command approval stays the authority.
     pkg = (ROOT / "frontend/package.json").read_text(encoding="utf-8")
-    assert "xterm" not in pkg
+    assert "@xterm/xterm" in pkg
     assert "TerminalView" in comp and "terminalOut" not in comp
     # Old string surfaces / duplicate channels gone from author source.
     author = HTML.split("__JARVIS_ISLANDS_END__", 1)[1]
@@ -1067,15 +1081,17 @@ def test_fe11_buttons_steer_reset_wired():
     assert '"/sessions/{session_id}/close"' in dc_py
     assert '"/bots/{bot_key}/browser/close"' in dc_py
     assert '"/bots/{bot_key}/terminal/sessions/{session_id}/close"' in dc_py
-    # Dark / English: no fake switch, settings stays honestly disabled.
+    # Dark / English are real wired selects now (semantic-synced
+    # 2026-12-20; formerly honestly disabled, since implemented).
     settings = (ROOT / "frontend/src/workbench/settings-island.tsx").read_text(
         encoding="utf-8")
-    assert "深色外观未接通" in settings
-    assert "English · 未接通" in settings
+    assert 'option value="dark">深色' in settings
+    assert 'option value="en">English' in settings
+    assert settings.count("未接通") == 0
     author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     assert "prefers-color-scheme" not in author
-    assert "data-theme" not in author
+    assert author.count("data-theme") == 1  # dark theme host hook
     assert author.count("innerHTML") == 0
     assert author.count("data-act") == 0
     assert author.count("addEventListener") == 1
@@ -1108,9 +1124,10 @@ def test_fe12_buttons_gaps_wired():
     assert "导入员工名单到当前空间" in settings
     assert 'bridge.onSimple("devices")' in settings
     assert "管理设备</button>" in settings
-    # The two formerly disabled fake buttons are gone; dark/English stay.
-    assert settings.count("未接通") == 2
-    assert "深色外观未接通" in settings and "English · 未接通" in settings
+    # Dark/English since wired for real (semantic-synced 2026-12-20).
+    assert settings.count("未接通") == 0
+    assert 'option value="dark">深色' in settings
+    assert 'option value="en">English' in settings
     # Host import: live createEmployee into current space, dedupe, counts.
     assert "await JarvisAdapter.createEmployee({" in HTML
     assert "companyId:companyId,spaceId:spaceId" in HTML
@@ -1247,7 +1264,7 @@ def test_fe14_buttons_remaining_wired():
     assert "设锁/改密码" in settings  # fe15: lock flow wired
     assert "操作台设锁密码（防锁死，待专门" not in settings
     assert "保险库卡/联系人条目表单与条目编辑、例行分享/导入与月历" not in settings
-    assert settings.count("未接通") == 2  # dark + English only
+    assert settings.count("未接通") == 0  # dark + English wired
     # Adapter single channel + host wiring.
     for needle in ("function uploadBotAvatar(id, file, spaceId)",
                    "function deleteBotAvatar(id, spaceId)",
@@ -1318,7 +1335,7 @@ def test_fe16_buttons_remaining_wired():
         assert needle in HTML, needle
     settings = (ROOT / "frontend/src/workbench/settings-island.tsx").read_text(
         encoding="utf-8")
-    assert settings.count("未接通") == 2  # dark + English only
+    assert settings.count("未接通") == 0  # dark + English wired
     author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     assert author.count("innerHTML") == 0
