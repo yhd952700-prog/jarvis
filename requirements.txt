@@ -48,6 +48,10 @@ anyio==4.16.0
     #   sse-starlette
     #   starlette
     #   watchfiles
+apscheduler==3.11.3
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 asgiref==3.13.0
     # via
     #   -c requirements.txt
@@ -66,7 +70,9 @@ authlib==1.9.5
     #   jarvis-ai-os (pyproject.toml)
     #   fastmcp-slim
 av==14.4.0
-    # via jarvis-ai-os (pyproject.toml)
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 backoff==2.2.1
     # via
     #   -c requirements.txt
@@ -154,6 +160,10 @@ cyclopts==5.4.2
     #   fastmcp-slim
 defusedxml==0.7.1
     # via odfpy
+deprecated==3.0.1
+    # via
+    #   -c requirements.txt
+    #   limits
 distro==1.9.0
     # via
     #   -c requirements.txt
@@ -345,6 +355,10 @@ keyring==25.7.0
     # via
     #   -c requirements.txt
     #   py-key-value-aio
+limits==5.8.0
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 lxml==6.1.3
     # via
     #   -c requirements.txt
@@ -486,11 +500,16 @@ opentelemetry-util-http==0.66b2
     #   -c requirements.txt
     #   opentelemetry-instrumentation-asgi
     #   opentelemetry-instrumentation-fastapi
+orjson==3.13.0
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 packaging==26.3
     # via
     #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
     #   fastmcp-slim
+    #   limits
     #   opentelemetry-instrumentation
     #   pytest
     #   qtpy
@@ -498,6 +517,10 @@ pathable==0.6.0
     # via
     #   -c requirements.txt
     #   jsonschema-path
+phonenumberslite==9.0.45
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 pillow==13.0.0
     # via
     #   -c requirements.txt
@@ -568,6 +591,10 @@ pyasn1-modules==0.4.2
     #   -c packaging/google-extra-constraints.txt
     #   -c requirements.txt
     #   google-auth
+pybreaker==1.4.1
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 pycasbin==2.8.0
     # via
     #   -c requirements.txt
@@ -875,6 +902,7 @@ typing-extensions==4.16.0
     #   google-genai
     #   grpcio
     #   httpx2
+    #   limits
     #   mcp
     #   mcp-types
     #   openai
@@ -904,6 +932,12 @@ typing-inspection==0.4.5
     #   mcp
     #   pydantic
     #   pydantic-settings
+tzdata==2026.6 ; sys_platform == 'win32'
+    # via tzlocal
+tzlocal==5.4.5
+    # via
+    #   -c requirements.txt
+    #   apscheduler
 uiautomation==2.0.29 ; sys_platform == 'win32'
     # via
     #   -c requirements.txt
@@ -940,6 +974,7 @@ websockets==17.4
 wrapt==2.5.2
     # via
     #   -c requirements.txt
+    #   deprecated
     #   opentelemetry-instrumentation
 xlsxwriter==3.3.7
     # via python-pptx

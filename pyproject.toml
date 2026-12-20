@@ -23,6 +23,12 @@ dependencies = [
     # MIT，随包锁 2.50.4、SBOM/许可清单在册，此前仅 pydantic
     # 传递依赖、src 零直接 import）。锁再生只差直接依赖边。
     "pydantic-core>=2.50.0",
+    # orjson：JSON 序列化主底座（2026-12-19 Hughes 触发候选令分片 C
+    # 真装入 src/common/json_codec 单出口，dumps 实测约 3 倍于
+    # pydantic-core；解析面仍归 pydantic-core，orjson loads 大整数
+    # 静默丢精度且实测更慢，不装。MPL-2.0 AND (Apache-2.0 OR MIT)，
+    # 仅未修改轮子、文件级义务登记 oss-registry；此前已出锁零 import）。
+    "orjson>=3.10.0",
     "pydantic-settings>=2.3.0",
     # structlog：src 唯一结构化日志权威（2026-12-19 全球扩展第三批分片 C
     # 真替换手写 reliability._JsonFormatter；MIT OR Apache-2.0，随包 26.1.0）。
@@ -35,6 +41,19 @@ dependencies = [
     # libs/jarvis-core 声明、src 零 import。锁文件再生归第四批分片 A/
     # 合并时，本片不碰锁文件。backoff 仍只是传递依赖，不作第二重试权威。
     "tenacity>=9.0.0",
+    # pybreaker：熔断判定唯一权威（2026-12-19 trigger 分片A 真装入
+    # 删 src/resilience/circuit_breaker 手写状态机 + model_gateway
+    # router/load_balancer 两面，单出口 src/common/circuit_breaking.py；
+    # BSD-3-Clause，锁 1.4.1）。ProviderHealthRegistry 指数冷却语义
+    # 不同登记剩余。backoff 仍不作第二重试权威，熔断不与重试混同。
+    "pybreaker>=1.4.0,<2.0.0",
+    # limits：限流计数判定唯一权威（2026-12-19 trigger 分片A 真装入
+    # 删 gateway/security/resilience 三面手写计数，单出口
+    # src/common/rate_counting.py；MIT，锁 5.8.0，传递 deprecated
+    # MIT/packaging/typing-extensions）。token bucket 映射 moving
+    # window（burst/长期速率不变、恢复粒度迁移登记）；http_limits
+    # 请求体大小非计数语义不经此出口。
+    "limits>=5.0.0,<6.0.0",
     # cachetools：内存层 LRU 排序/淘汰唯一权威（2026-12-19 全球扩展第五批
     # 分片 B 真替换 src/performance/cache.py 手写 dict+order list；MIT，
     # 随包锁 requirements.txt cachetools==8.0.0、SBOM/清单在册，此前仅
@@ -162,6 +181,14 @@ dependencies = [
     # croniter，只留 5 段形状门；croniter 为 MIT，其依赖 python-dateutil
     # 为 BSD-3-Clause，均为宽松许可证，声明已在位无需锁再生。
     "croniter>=7.0.0",
+    # APScheduler：纯定时唤醒唯一权威（2026-12-19 触发候选分片 B，
+    # Hughes 令等触发成熟代码装入；src/tasks/timing_trigger.py 单出口
+    # AsyncIOScheduler+IntervalTrigger 唤醒 LocalScheduler tick，删手写
+    # 定时循环；内存 jobstore 只登记一个 tick job、不存任务真相，
+    # local_jobs SQLite 单一账本不变；cron 计算仍 croniter，APScheduler
+    # cron 型 trigger 不进产品不双跑。MIT，锁 3.11.3，其依赖 tzlocal
+    # 同为 MIT；<4 防 4.x 重写版未经审查自动进入）。
+    "apscheduler>=3.11.3,<4",
     # yarl：authority URL 校验解析唯一权威（2026-12-19 全球扩展第二十批
     # 分片 A 真替换 security/oauth/webpush/upgrade 四处 urlparse 手写
     # 校验，单出口 src/common/url_parse.py fail-closed；Apache-2.0，
@@ -512,6 +539,13 @@ dependencies = [
     #   python-dateutil 的 >=2.9.0,<3.0.0。
     "Pillow>=13.0.0,<14.0.0",
     "numpy>=2.5.4,<3.0.0",
+    # phonenumberslite：屏幕隐私区电话号码判定唯一权威（2026-12-19
+    # 下一档 B 真装入；Apache-2.0，Google libphonenumber 官方 lite
+    # 版，实测 5.3M vs 全量 46M；src/common/screen_privacy.py 单
+    # 出口 PhoneNumberMatcher+is_valid_number，不手写电话正则）。
+    # 此前不在锁内：requirements.txt 已手加 pin
+    # phonenumberslite==9.0.45，uv.lock/SBOM/NOTICE 再生归合并协调员。
+    "phonenumberslite>=9.0.0",
 ]
 
 # 测试/验证专用依赖（不进运行期依赖，避免 lupa 这种需要编译的扩展拖慢/拖垮
