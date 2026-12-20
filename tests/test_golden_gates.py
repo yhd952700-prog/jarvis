@@ -94,6 +94,9 @@ def _approved_engine(provider):
     eid = eng.propose("t", 0.5, "change", category="skill", proposer="a")
     eng.benchmark(eid, 0.9)
     assert eng.approve(eid, "b") is True
+    # 非低风险 deploy 另有沙盒演练门（integration 升级沙盒线）；
+    # 本组测只验黄金门，演练置为已通过，不弱化任一门。
+    eng.get(eid).rehearsal = {"passed": True}
     return eng, eid
 
 
