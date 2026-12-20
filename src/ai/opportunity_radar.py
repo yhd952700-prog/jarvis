@@ -359,6 +359,32 @@ def _audit(action: str, outcome: str, details: Dict[str, Any]) -> None:
         logger.warning("radar audit failed", exc_info=True)
 
 
+def _space_owner_account(space_id: Any) -> Optional[str]:
+    """finding 所属 Space 的唯一 owner 账号（membership 唯一权威）。
+
+    无公司库/无 owner/多 owner 返回 None，交给通知权威解析唯一
+    机主根账号；仍解析不到则 fail-closed 不广播（G1 P0）。
+    """
+    sid = str(space_id or "").strip()
+    if not sid or sid == "global_legacy":
+        return None
+    try:
+        from src.company_space import company_space_store_if_exists
+
+        store = company_space_store_if_exists()
+        if store is None:
+            return None
+        owners = [
+            str(m.get("principal_id") or "").strip()
+            for m in store.list_members(sid)
+            if m.get("role") == "owner" and str(m.get("principal_id") or "").strip()
+        ]
+    except Exception:  # noqa: BLE001 - 解析失败不猜账号
+        logger.warning("radar space owner resolve failed", exc_info=True)
+        return None
+    return owners[0] if len(owners) == 1 else None
+
+
 def _notify(finding: Dict[str, Any], notifier: Optional[Callable] = None) -> None:
     if notifier is None:
         from src.tasks.alert_push import emit_patrol_event
@@ -373,6 +399,7 @@ def _notify(finding: Dict[str, Any], notifier: Optional[Callable] = None) -> Non
         f"radar:{finding['id']}",
         f"{title}：{finding['label']}",
         f"{finding['reason']}。{finding['plan']}",
+        account=_space_owner_account(finding.get("space_id")),
     )
 
 

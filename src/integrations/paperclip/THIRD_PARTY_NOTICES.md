@@ -220,3 +220,22 @@ SOFTWARE.
   unavailable fails closed (scan raises), never a fabricated
   proposal.
 - LICENSE.txt unchanged verbatim copy.
+
+## Dual-engine twenty-first batch A: probation gate core (2026-12-19)
+- sidecar/src/probation-gate.ts: approval decision/validator form after
+  packages/shared/src/validators/approval.ts and
+  packages/db/src/schema/approvals.ts
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared and
+  packages/db package.json license=MIT, root LICENSE MIT, no
+  enterprise/ee paths, no upstream root NOTICE). IPC probation.gate
+  with Space envelope guard (global_legacy bucket, payload
+  space_id/probation_space_id cross-space claim refused); JARVIS
+  probation rules preserved verbatim.
+- src/ai/probation.py: Python judgement deleted, now adapter over
+  src/dual_engine/probation_gate.py; Bot record, approval workflow
+  submit/decide, pending bookkeeping, history events, audit and
+  persistence stay Python; state/counters/action kind-risk
+  enums/pending statuses cross IPC, never bot
+  key/summary/approver/reason; core unavailable fails closed
+  (nothing allowed/submitted/counted).
+- LICENSE.txt unchanged verbatim copy.

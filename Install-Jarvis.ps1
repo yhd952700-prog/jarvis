@@ -154,6 +154,22 @@ if ($SkipCopy) {
   })
   Write-Host "正在复制程序文件…（共 $($copyItems.Count) 项）"
   New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
+  # DUAL-ENGINE-CLEAR-BEGIN（第二十一批 C，同 ISS [InstallDelete]/NSI 清根）
+  # 覆盖复制只写新清单里的文件：新版已删除的旧 TS 核心/旧 Go 二进制/
+  # runtime-node 多余件不清就会残留与新版混跑，组装门精确集破功。
+  # 只在复制面清（SkipCopy 时文件已由 NSIS 解压并清过根）；来源目录
+  # 与程序目录相同时绝不清（那会删掉正要复制的来源本身）。
+  $sourceFull = [System.IO.Path]::GetFullPath($SourceDir).TrimEnd("\")
+  $installFull = [System.IO.Path]::GetFullPath($InstallDir).TrimEnd("\")
+  if ($sourceFull -ine $installFull) {
+    foreach ($dualRoot in @("sidecar", "go-engine", "runtime-node")) {
+      $dualPath = Join-Path $InstallDir $dualRoot
+      if (Test-Path -LiteralPath $dualPath) {
+        Remove-Item -LiteralPath $dualPath -Recurse -Force
+      }
+    }
+  }
+  # DUAL-ENGINE-CLEAR-END
   $copied = 0
   foreach ($item in $copyItems) {
     Copy-Item -LiteralPath $item.FullName -Destination $InstallDir -Recurse -Force

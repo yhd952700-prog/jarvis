@@ -1,12 +1,16 @@
 """同步状态：节点身份、配对端、增量水位、墓碑与冲突留痕。
 
-状态文件 ``<data>/sync/state.json``（0600）。配对令牌在本机只存 SHA-256
-哈希；发起方保存的对端令牌属于凭据，同样只落在本机状态文件里，不进日志、
-不进 git。同步总开关默认关（``enabled: false``）——用户显式开启才跑。
+状态文件 ``<data>/sync/state.json``（0600）。本机签发的配对令牌只存
+SHA-256 哈希；发起方保存的对端令牌是凭据，落盘前经机器绑定包装
+（Windows DPAPI 用户级，非 Windows 显式 RAW 降级，与 backup.key 同一
+权威 ``src.security.encryption.wrap_machine_bound``），状态文件里绝不
+出现明文令牌；旧版明文 ``token`` 字段在下一次保存时迁移为包装形态
+并删除。同步总开关默认关（``enabled: false``）——用户显式开启才跑。
 """
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import os
 import secrets
@@ -43,7 +47,7 @@ def _default_state() -> Dict[str, Any]:
         "owner": "",
         # 我方签发的配对令牌（只存哈希）：对端拿明文令牌来交换时校验。
         "pairing_token_hashes": [],
-        # 我方保存的对端：{name, base_url, token(明文凭据，仅本机), last_sync_at, watermark}
+        # 我方保存的对端：{name, base_url, token_wrapped(机器绑定凭据), last_sync_at, watermark}
         "peers": [],
         # 已删除实体的墓碑：{kind: {entity_id: deleted_at_iso}}
         "tombstones": {},
@@ -54,6 +58,48 @@ def _default_state() -> Dict[str, Any]:
         # 丢失时由 store 当前值重建 Doc，降级为新因果起点，不丢数据。
         "crdt_docs": {},
     }
+
+
+#: 对端令牌机器绑定熵：与备份/模型密钥互不通用。
+PEER_TOKEN_PURPOSE = b"jarvis-sync-peer-v1"
+
+
+def _wrap_peer_token(token: str) -> str:
+    from ..security.encryption import wrap_machine_bound
+
+    return wrap_machine_bound(
+        str(token).encode("utf-8"), purpose=PEER_TOKEN_PURPOSE
+    ).decode("ascii")
+
+
+def peer_token(peer: Dict[str, Any]) -> str:
+    """对端令牌明文（仅内存）：解包装形态；旧明文形态兼容读一次，
+    下一次 save_state 即迁移删除。解不开抛 ValueError（fail-closed，
+    不把包装文本当令牌用）。"""
+    wrapped = str(peer.get("token_wrapped") or "")
+    if wrapped:
+        from ..security.encryption import (
+            MachineBoundKeyError, unwrap_machine_bound,
+        )
+
+        try:
+            plain, _mode = unwrap_machine_bound(
+                wrapped, purpose=PEER_TOKEN_PURPOSE)
+        except (MachineBoundKeyError, ValueError) as exc:
+            raise ValueError(
+                "对端令牌在本机解不开（可能换了机器或用户），"
+                "请重新登记该对端") from exc
+        return plain.decode("utf-8")
+    return str(peer.get("token") or "")
+
+
+def _migrate_peer_tokens(state: Dict[str, Any]) -> None:
+    """保存前把旧明文 token 迁移为 token_wrapped 并删明文字段。"""
+    for peer in state.get("peers") or []:
+        plain = peer.pop("token", None)
+        if plain and not peer.get("token_wrapped"):
+            peer["token_wrapped"] = _wrap_peer_token(str(plain))
+
 
 
 def load_state() -> Dict[str, Any]:
@@ -72,6 +118,7 @@ def load_state() -> Dict[str, Any]:
 
 
 def save_state(state: Dict[str, Any]) -> None:
+    _migrate_peer_tokens(state)
     with _LOCK:
         path = _state_path()
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -105,7 +152,10 @@ def verify_pairing_token(token: str) -> bool:
     if not token:
         return False
     state = load_state()
-    return hash_token(token) in set(state.get("pairing_token_hashes") or [])
+    digest = hash_token(token)
+    return any(
+        hmac.compare_digest(digest, str(stored))
+        for stored in state.get("pairing_token_hashes") or [])
 
 
 def set_enabled(enabled: bool) -> Dict[str, Any]:
@@ -122,7 +172,8 @@ def add_peer(name: str, base_url: str, token: str) -> Dict[str, Any]:
         {
             "name": str(name or "peer"),
             "base_url": str(base_url or "").rstrip("/"),
-            "token": str(token or ""),
+            "token_wrapped": _wrap_peer_token(str(token or ""))
+            if token else "",
             "last_sync_at": "",
             "watermark": "",
         }

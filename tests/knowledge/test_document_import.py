@@ -229,8 +229,11 @@ class TestPlainTextAndSuffix:
             assert document.text == "# heading\n\nbody"
 
     def test_unsupported_suffix_is_refused(self):
+        # .xlsx 自全球新缺口分片 A 起已支持；真不支持的后缀仍 415，
+        # 且错误文案列出含 xlsx/pptx/eml/msg 的支持清单。
         with pytest.raises(UnsupportedFileType) as raised:
-            extract_document(b"PK\x03\x04", "sheet.xlsx")
+            extract_document(b"PK\x03\x04", "archive.zip")
+        assert ".zip" in str(raised.value)
         assert ".xlsx" in str(raised.value)
         assert raised.value.http_status == 415
 

@@ -200,7 +200,7 @@ def build_router(
         entry: Optional[Dict[str, Any]],
         can_decide: bool,
     ) -> Dict[str, Any]:
-        from ..ai.probation import REQUIRED_STREAK
+        from ..ai.probation import required_streak
         from ..tasks.approval_push import approval_deep_link
 
         item: Dict[str, Any] = {
@@ -228,7 +228,7 @@ def build_router(
             item["probation"] = {
                 "state": str(record.get("state") or ""),
                 "approved_streak": int(record.get("approved_streak") or 0),
-                "required_streak": REQUIRED_STREAK,
+                "required_streak": required_streak(),
                 "total_approved": int(record.get("total_approved") or 0),
                 "total_rejected": int(record.get("total_rejected") or 0),
             }

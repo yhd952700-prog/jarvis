@@ -24,6 +24,7 @@ from ..model_hub.service import (PROTOCOLS, BindingInvalidError,
                                  ModelHubError, ModelHubService,
                                  provider_defaults)
 from .account_context import AccountContext, require_account_principal
+from .golden_gate_http import enforce_golden_gate
 from .idempotency import idempotent_response
 from .space_guard import (own_bot_ids, require_agent_admin,
                           require_agent_read, require_existing_space,
@@ -787,8 +788,8 @@ def get_global_default(context: AccountContext = Depends(require_account_princip
 @router.put("/api/v2/model-hub/global-default")
 def put_global_default(body: GlobalDefaultPut, space_id: Optional[str] = Query(default=None, max_length=200), context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
     require_owner_admin(context)
-    require_existing_space(space_id)
-    fallback = (body.fallback_model_pk
+    require_existing_space(space_id)    # 换模型门：黄金回归 blocked 时拒绝切换（无基线未验放行登记）。
+    enforce_golden_gate("换全局默认模型")    fallback = (body.fallback_model_pk
                 if "fallback_model_pk" in body.model_fields_set else ...)
     try:
         return get_service().set_global_default(
@@ -844,6 +845,7 @@ def put_binding(agent_id: str, body: BindingPut,
                 space_id: Optional[str] = Query(default=None, max_length=128),
                 context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
     require_agent_admin(context, agent_id, space_id)
+    enforce_golden_gate("换员工模型绑定")
     try:
         return get_service().set_binding(
             agent_id, space_id=space_id, **body.model_dump())

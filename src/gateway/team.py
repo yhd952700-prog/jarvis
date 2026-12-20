@@ -22,6 +22,10 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from ..team import get_team_store
+from .account_context import (
+    require_account_principal,
+    require_write_account_principal,
+)
 from .policy import require_human_principal, require_write_principal
 
 router = APIRouter(prefix="/v1/team", tags=["team"])
@@ -195,6 +199,186 @@ def advance(
     _push_refresh(principal)
     return {"task": result}
 
+
+
+# ── 员工任务市场（2026-12-19）：认领 / 自动派工 / 信誉 ──────────
+# 市场 = task_ledger 单账本里 pending_assignment 的任务；信誉只从
+# 台账既有 completed/failed/review_verdict 投影（judge_rate Beta
+# 后验判定，小样本 insufficient 不误判）；选人经 TeamOrchestrator
+# .plan 唯一通道（技能/岗位匹配 + 信誉 + 当前负载）；认领是台账
+# 原子条件 UPDATE，并发只有一个成功。认领/派工只定负责人、不执行，
+# 执行与审批仍走既有通道，human_hold 任务不可认领。Space 守卫：
+# 调用者须是任务 Space 成员（root 不限），员工须在调用者可见子树
+# 且其 Space 与任务 Space 一致，跨 Space 一律中性 404。
+
+class MarketClaimRequest(BaseModel):
+    task_id: str = Field(..., min_length=1, max_length=128)
+    bot_id: str = Field(..., min_length=1, max_length=128)
+
+
+class MarketAutoAssignRequest(BaseModel):
+    task_id: str = Field(..., min_length=1, max_length=128)
+    task_type: str = Field(
+        default="general", max_length=32,
+        description="research/writing/data/review/tool/general")
+    required_skill: str = Field(default="", max_length=64)
+
+
+def _market_members(context) -> list:
+    """调用者可见员工 + 信誉/负载投影（市场成员面唯一组装处）。"""
+    from ..common.rate_judgement import judge_rate
+    from ..workbench.store import JARVIS_ID, get_workbench_store
+    from .task_ledger import get_task_ledger
+
+    principals = list(context.subtree) if context.subtree else [context.principal]
+    bots = [b for b in get_workbench_store().list_bots(principals)
+            if not b.get("hidden") and str(b.get("id")) != JARVIS_ID]
+    ledger = get_task_ledger()
+    projection = ledger.reputation_projection(
+        assignee_ids=[str(b["id"]) for b in bots])
+    members = []
+    for bot in bots:
+        bot_id = str(bot["id"])
+        counts = projection.get(bot_id) or {
+            "completed": 0, "failed": 0, "review_pass": 0,
+            "review_fail": 0, "current_load": 0,
+            "successes": 0, "trials": 0}
+        judgement = judge_rate(counts["successes"], counts["trials"], 0.5)
+        space_id = str(bot.get("space_id") or "")
+        if not space_id:
+            from ..company_space import resolve_bot_space
+            space_id = resolve_bot_space(bot_id) or ""
+        members.append({
+            "id": bot_id,
+            "name": str(bot.get("name") or ""),
+            "job": str(bot.get("job") or ""),
+            "space_id": space_id,
+            "order_index": int(bot.get("order_index") or 0),
+            "current_load": int(counts["current_load"]),
+            "reputation_posterior": judgement["posterior_mean"],
+            "reputation": {**counts, "judgement": judgement},
+        })
+    return members
+
+
+def _market_task_or_404(context, task_id: str) -> Dict[str, Any]:
+    from .space_guard import entity_space_member_ok
+    from .task_ledger import get_task_ledger
+
+    task = get_task_ledger().get_task(task_id)
+    if task is None or not entity_space_member_ok(
+            context.principal, task.get("space_id"),
+            is_root=context.is_root):
+        raise HTTPException(status_code=404, detail={
+            "code": "task_not_found", "message": f"任务不存在：{task_id}"})
+    return task
+
+
+def _claim(context, task_id: str, member: Dict[str, Any], *,
+           via: str, detail: Optional[Dict[str, Any]] = None):
+    from .space_guard import agent_space_member_ok
+    from .task_ledger import LedgerError, get_task_ledger
+
+    if not agent_space_member_ok(context.principal, member["id"],
+                                 is_root=context.is_root):
+        raise HTTPException(status_code=404, detail={
+            "code": "task_not_found", "message": f"任务不存在：{task_id}"})
+    try:
+        return get_task_ledger().claim_task(
+            task_id, assignee_id=member["id"],
+            assignee_name=member["name"],
+            claimant_space_id=member["space_id"],
+            actor=context.principal, via=via, detail=detail)
+    except LedgerError as exc:
+        raise HTTPException(status_code=exc.status_code,
+                            detail=exc.detail()) from exc
+
+
+@router.get("/market", response_model=Dict[str, Any])
+def get_market(space_id: str = "", limit: int = 50, context=Depends(require_account_principal)) -> Dict[str, Any]:
+    """任务市场：待分配任务 + 可见员工信誉/负载（Space 收敛）。"""
+    from .space_guard import viewer_visible_space_ids
+    from .task_ledger import LedgerStatus, get_task_ledger
+
+    if space_id:
+        from .space_guard import entity_space_member_ok
+        if not entity_space_member_ok(context.principal, space_id,
+                                      is_root=context.is_root):
+            raise HTTPException(status_code=404, detail={
+                "code": "company_or_space_not_found",
+                "message": "找不到该 Space"})
+    result = get_task_ledger().list_tasks(
+        status=LedgerStatus.PENDING_ASSIGNMENT.value,
+        space_id=space_id or None,
+        visible_space_ids=viewer_visible_space_ids(context),
+        limit=max(1, min(200, limit)))
+    members = _market_members(context)
+    if space_id:
+        members = [m for m in members
+                   if m["space_id"] in ("", space_id)]
+    return {"open_tasks": result["items"], "open_total": result["total"],
+            "members": members}
+
+
+@router.post("/market/claim", response_model=Dict[str, Any])
+def claim_market_task(req: MarketClaimRequest, context=Depends(require_write_account_principal)) -> Dict[str, Any]:
+    """员工认领一件待分配任务（原子，并发只有一个成功）。"""
+    _market_task_or_404(context, req.task_id)
+    member = next((m for m in _market_members(context)
+                   if m["id"] == req.bot_id), None)
+    if member is None:
+        raise HTTPException(status_code=404, detail={
+            "code": "task_not_found",
+            "message": f"任务不存在：{req.task_id}"})
+    task = _claim(context, req.task_id, member, via="claim")
+    _push_refresh(context.principal)
+    return {"task": task, "assignee": {"id": member["id"],
+                                       "name": member["name"]}}
+
+
+@router.post("/market/auto-assign", response_model=Dict[str, Any])
+def auto_assign_market_task(req: MarketAutoAssignRequest, context=Depends(require_write_account_principal)) -> Dict[str, Any]:
+    """自动派工：TeamOrchestrator.plan 按技能/岗位+信誉+负载选人，
+    再经台账原子认领落负责人（选后被抢则 409，不静默改派）。"""
+    from src.ai.orchestration import (
+        ORCHESTRATION_TASK_TYPES, TeamOrchestrator, build_preassigned_graph)
+
+    task = _market_task_or_404(context, req.task_id)
+    task_type = req.task_type if req.task_type in ORCHESTRATION_TASK_TYPES \
+        else "general"
+    task_space = str(task.get("space_id") or "")
+    members = [m for m in _market_members(context)
+               if not task_space or m["space_id"] == task_space]
+    if not members:
+        raise HTTPException(status_code=409, detail={
+            "code": "no_member_available",
+            "message": "没有可派的员工（成员池为空或不在任务 Space）"})
+    graph = build_preassigned_graph(req.task_id, str(task.get("title") or ""), [{
+        "id": req.task_id,
+        "description": str(task.get("title") or ""),
+        "task_type": task_type,
+        "bot_id": "",
+        "metadata": {"required_skill": req.required_skill},
+    }])
+    orch = TeamOrchestrator(
+        graph, members, lambda *a, **k: "",
+        lead_id=context.principal, space_id=task_space,
+        allow_substitute=False, synthesize=False)
+    plan = orch.plan(req.task_id)
+    chosen_id = (plan["tasks"][0]["bot_id"] if plan["tasks"] else None)
+    if not chosen_id:
+        raise HTTPException(status_code=409, detail={
+            "code": "no_member_available", "message": "没有可派的员工"})
+    member = next(m for m in members if m["id"] == chosen_id)
+    reason = plan["tasks"][0].get("select_reason") or ""
+    claimed = _claim(context, req.task_id, member, via="auto_assign",
+                     detail={"select_reason": reason,
+                             "task_type": task_type,
+                             "required_skill": req.required_skill})
+    _push_refresh(context.principal)
+    return {"task": claimed,
+            "assignee": {"id": member["id"], "name": member["name"]},
+            "select_reason": reason}
 
 
 # ── 小队任务拆分与推进（原 src/team/dispatcher，第七批迁入真路由）──
