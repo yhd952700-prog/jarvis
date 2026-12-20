@@ -196,6 +196,28 @@ select{appearance:none;-webkit-appearance:none;background-image:url("data:image/
 .avopt:hover{transform:translateY(-2px)}
 .avopt.sel{border-color:var(--amber);box-shadow:var(--shadow-card)}
 .avshuffle{margin-top:var(--sp-2);font-size:var(--fs-13);color:var(--amber);font-weight:650;padding:var(--sp-1) 2px}
+/* 头像图片编辑(fe-suggest2-c):react-easy-crop 6.2.5 MIT 裁剪核心,
+   样式规则适配进单一样式表(禁运行时注入);圆形裁剪+平移缩放+预览 */
+.jc-avatar-editor{margin-top:var(--sp-3);background:var(--paper);border-radius:var(--rd-16);padding:var(--sp-4);display:flex;flex-direction:column;gap:var(--sp-3)}
+.jc-avatar-editor-head{display:flex;flex-direction:column;gap:2px}
+.jc-avatar-editor-head b{font-size:var(--fs-15)}
+.jc-avatar-editor-head span{font-size:var(--fs-12);color:var(--ink2)}
+.jc-avatar-stage{position:relative;height:320px;width:100%;max-width:560px;margin:0 auto;border-radius:var(--rd-16);overflow:hidden;background:#1c1a17}
+.jc-avatar-controls{display:flex;align-items:center;gap:var(--sp-3);flex-wrap:wrap}
+.jc-avatar-preview{width:56px;height:56px;border-radius:50%;object-fit:cover;flex:none;box-shadow:var(--shadow-card)}
+.jc-avatar-preview-empty{display:inline-block;background:var(--panel)}
+.jc-avatar-zoom{display:flex;align-items:center;gap:var(--sp-2);font-size:var(--fs-13);color:var(--ink2);flex:1;min-width:160px}
+.jc-avatar-zoom input{flex:1;min-height:44px}
+.jc-avatar-actions{display:flex;gap:var(--sp-3);justify-content:flex-end}
+.jc-avatar-actions .btn-g,.jc-avatar-actions .btn-p{width:auto;padding:var(--sp-3) var(--sp-5);min-height:44px}
+.reactEasyCrop_Container{position:absolute;top:0;left:0;right:0;bottom:0;overflow:hidden;user-select:none;touch-action:none;cursor:move;display:flex;justify-content:center;align-items:center}
+.reactEasyCrop_Image{will-change:transform;max-width:unset}
+.reactEasyCrop_Contain{max-width:100%;max-height:100%;margin:auto;position:absolute;top:0;bottom:0;left:0;right:0}
+.reactEasyCrop_Cover_Horizontal{width:100%;height:auto}
+.reactEasyCrop_Cover_Vertical{width:auto;height:100%}
+.reactEasyCrop_CropArea{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);border:1px solid rgba(255,255,255,.5);box-sizing:border-box;box-shadow:0 0 0 9999em;color:rgba(0,0,0,.5);overflow:hidden}
+.reactEasyCrop_CropAreaRound{border-radius:50%}
+@media (max-width:700px){.jc-avatar-stage{height:260px}}
 .tpl button{display:flex;gap:var(--sp-3);align-items:center}
 .tpl .tav{width:38px;height:38px;border-radius:var(--rd-12);overflow:hidden;flex:none;line-height:0}
 .tpl .tav svg,.tpl .tav img{width:100%;height:100%;object-fit:cover;display:block}

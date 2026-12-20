@@ -179,3 +179,9 @@ for Jarvis-to-Jarvis federation (`src/federation/`); Agent Card and
 SendMessage types come from the SDK, no hand-written protocol schema.
 Transitive: google-api-core/proto-plus (Apache-2.0), json-rpc (MIT),
 culsans/aiologic (ISC).
+react-easy-crop (MIT License, Copyright (c) 2022 Valentin Hervieu):
+`frontend/src/workbench/avatar-editor.tsx` uses react-easy-crop 6.2.5
+(npm, frontend dependency; transitive normalize-wheel, BSD-3-Clause) as the
+sole avatar crop/pan/zoom core, bundled into the workbench islands.
+Its stylesheet rules are adapted into the single ui2 stylesheet;
+runtime style injection is disabled.
