@@ -338,6 +338,7 @@ jobs:
             tests/test_dual_engine_rate_judgement.py \
             tests/test_dual_engine_evaluation_metrics.py \
             tests/test_dual_engine_agreement_metrics.py \
+            tests/test_dual_engine_ops_token_report.py \
             tests/test_dual_engine_protocol_jsonschema_equivalence.py \
             tests/test_dual_engine_recovery.py \
             tests/test_dual_engine_routines_schedule.py \
