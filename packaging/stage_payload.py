@@ -984,6 +984,9 @@ def copy_sidecar(
     if packaging_dir not in sys.path:
         sys.path.insert(0, packaging_dir)
     from dual_engine_payload import (  # noqa: PLC0415
+        payload_case_variant_problems,
+        sidecar_import_problems,
+        sidecar_shape_problems,
         sidecar_static_problems,
         sidecar_windows_path_problems,
         strict_json_loads,
@@ -1122,6 +1125,14 @@ def copy_sidecar(
     # variants and missing/drifted tsconfig/NOTICE previously
     # staged successfully into the probe tree.
     offenders.extend(sidecar_windows_path_problems(source_relpaths))
+    # Exact shape + static import graph (fifteenth C): extra
+    # JSON/MD/root TS and bare/escaping/missing imports staged
+    # successfully into the probe tree before.
+    offenders.extend(sidecar_shape_problems(
+        (rel, (SIDECAR_DIR / rel).is_dir()
+         and not (SIDECAR_DIR / rel).is_symlink())
+        for rel in source_relpaths))
+    offenders.extend(sidecar_import_problems(SIDECAR_DIR))
     offenders.extend(sidecar_static_problems(SIDECAR_DIR))
     if offenders:
         raise SystemExit(
@@ -1162,10 +1173,19 @@ def copy_sidecar(
                 "compliance/DUAL-ENGINE-SBOM.json"):
         target = app_dir / rel
         if target.is_symlink() or \
+                (target.is_file() and target.stat().st_nlink > 1) or \
                 (target.exists() and not target.is_file()):
             raise SystemExit(
-                f"payload 文件 {rel} 是符号链接或非普通文件，"
+                f"payload 文件 {rel} 是符号链接/硬链接或非普通文件，"
                 "拒绝出包（不写穿 app 树外）。")
+    # Case-variant squatters (fifteenth C): a Sidecar/ or
+    # packaging/DUAL-ENGINE-MANIFEST.json in the reused tree
+    # coexists on Linux and collides on NTFS extraction.
+    case_variants = payload_case_variant_problems(app_dir)
+    if case_variants:
+        raise SystemExit(
+            "payload 含双引擎随包面大小写变体件，拒绝出包："
+            + "; ".join(case_variants))
     # 清旧 runtime-node（第七批 C）：复用 payload 树时旧 node.exe/
     # 多余文件此前残留——探测树跳过非 exe 暂存时旧运行时仍冒充
     # Windows 面，正式树多余文件随包。本次暂存从空目录重建。
@@ -1240,6 +1260,16 @@ def copy_sidecar(
         None,
     )
     license_file = staging / "LICENSE"
+    # Staged runtime files must be real files (fifteenth C): a
+    # symlinked/hardlinked node.exe or LICENSE aliases a mutable
+    # target outside the staging directory between hash and copy.
+    for staged in (executable, license_file):
+        if staged is not None and staged.is_file() and (
+                staged.is_symlink()
+                or staged.stat().st_nlink > 1):
+            raise SystemExit(
+                f"钉版 Node 暂存件 {staged} 是符号链接/硬链接，"
+                "拒绝出包（暂存面必须是官方发行实文件）。")
     if executable is None or not license_file.is_file():
         # 部分暂存（第八批 C）：暂存目录里已有 node.exe/node/LICENSE
         # 任一件却不齐，是操作错误而非「未暂存」——探测树此前静默

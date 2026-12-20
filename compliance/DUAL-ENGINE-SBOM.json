@@ -325,7 +325,6 @@
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",
       "name": "paperclip-bot-patrol",
-      "notice_file": null,
       "notice_note": "Directory-level licence: packages/db/package.json and packages/shared/package.json declare MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Heartbeat watchdog decision form after packages/db/src/schema/heartbeat_run_watchdog_decisions.ts and doc/TASK-WATCHDOG.md; JARVIS stall/guardrail rules moved verbatim (341-case differential parity vs deleted Python, 0 mismatches); progress-snapshot fingerprint keeps the exact Python json+sha256 byte form so persisted patrol_state.json snapshots stay comparable.",
       "paths": [
         "packages/db/src/schema/heartbeat_run_watchdog_decisions.ts",

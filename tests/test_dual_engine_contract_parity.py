@@ -263,6 +263,20 @@ def test_contract_ci_covers_all_dual_engine_tests():
                     "src/integrations/paperclip/budget_policy.py",
                     "src/integrations/hermes/skill_draft.py"):
         assert workflow.count(f'"{surface}"') == 2, surface
+    # Fifteenth C: enumerate every Python caller importing the
+    # dual-engine adapters from disk -- estop/loopback/computer/
+    # gateway-health/routines call sites were missing from the
+    # trigger surface while sibling callers were listed, and a
+    # new caller must fail here until CI triggers on it.
+    callers = sorted(
+        path.relative_to(ROOT).as_posix()
+        for path in (ROOT / "src").rglob("*.py")
+        if "src/dual_engine/" not in path.as_posix()
+        and "dual_engine" in path.read_text(
+            encoding="utf-8", errors="replace"))
+    assert callers, "no dual-engine Python callers found"
+    for surface in callers:
+        assert workflow.count(f'"{surface}"') == 2, surface
     run_list = workflow.split("-m pytest", 1)[1]
     for name in ("test_installer_required_files.py",
                  "test_toolchain_pins.py",
