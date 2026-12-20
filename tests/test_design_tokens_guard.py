@@ -1,9 +1,12 @@
 """Design-token + icon guard (fe-suggest-d B, SUGGESTIONS-ALL #14).
 
-Sole token authority: :root in ui2-workbench/index.html
-(--sp/--spx spacing, --fs font-size, --rd radius, --lh line-height,
-semantic colors). Component CSS and frontend/src style objects must
-reference tokens; new literal colors/spacing/radius/font-size fail here.
+Sole token authority: the token definition area in
+ui2-workbench/index.html -- :root (light, default) plus the optional
+html[data-theme="dark"] override block, which may only redefine
+tokens already defined in :root (--sp/--spx spacing, --fs font-size,
+--rd radius, --lh line-height, semantic colors). Component CSS and
+frontend/src style objects must reference tokens; new literal
+colors/spacing/radius/font-size fail here.
 Sole icon source: frontend/src/workbench/icons.tsx (islands) and
 APP_ICONS + jcIconNodes (host page). New inline <svg> elsewhere fails.
 Legacy registries below are ceilings, not allowances to grow.
@@ -28,7 +31,16 @@ def _css():
     text = INDEX.read_text(encoding="utf-8")
     style = text.split("<style>", 1)[1].split("</style>", 1)[0]
     root, _, body = style.partition("}\n")
-    # :root block is the only place literals may live; strip comments.
+    # Token definition area = :root + optional dark override block
+    # (dark values live there, never in component CSS). Only the exact
+    # dark selector is exempted; any other rule stays in the body and
+    # its literals fail below.
+    dark = re.search(r'html\[data-theme="dark"\]\{[^}]*\}', body)
+    assert dark, "dark token override block missing"
+    root = root + "\n" + dark.group(0)
+    body = body[:dark.start()] + body[dark.end():]
+    body = re.sub(r"html\{color-scheme:[a-z]+\}", "", body)
+    # Strip comments from the component area.
     body = re.sub(r"/\*.*?\*/", "", body, flags=re.S)
     return root, body
 
@@ -55,6 +67,18 @@ def test_css_var_refs_resolve_to_root_tokens():
     assert refs - defined <= LEGACY_UNDEFINED_VARS, refs - defined
     # No literal fallbacks: a fallback is a second, hidden token source.
     assert not re.findall(r"var\(--[a-z0-9-]+,\s*#[0-9a-fA-F]", body)
+
+
+def test_dark_block_only_redefines_root_tokens():
+    text = INDEX.read_text(encoding="utf-8")
+    style = text.split("<style>", 1)[1].split("</style>", 1)[0]
+    root, _, body = style.partition("}\n")
+    dark = re.search(r'html\[data-theme="dark"\]\{([^}]*)\}', body)
+    assert dark, "dark token override block missing"
+    root_defined = set(re.findall(r"(--[a-z0-9-]+)\s*:", root))
+    dark_defined = set(re.findall(r"(--[a-z0-9-]+)\s*:", dark.group(1)))
+    # A dark-only token would be undefined in the default light theme.
+    assert dark_defined <= root_defined, dark_defined - root_defined
 
 
 def test_frontend_src_has_no_literal_style_values():

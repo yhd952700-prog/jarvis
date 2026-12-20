@@ -1,3 +1,4 @@
+import { initI18n } from "./i18n";
 import { mountIslands } from "./islands";
 import { mountCreateIsland } from "./create-island";
 import { renderTaskIsland } from "./task-island";
@@ -21,6 +22,7 @@ import { mountModalIsland, mountSpaceMenu, mountInlineConfirm,
   mountGlobalSearch, mountGlobalSearchButton } from "./modal-island";
 import { mountBotMenu, mountAppsPop } from "./menus-island";
 import { mountVoiceIsland } from "./voice-island";
+initI18n();
 (window as any).JarvisIslandsBoot = {
   mountIslands, mountCreateIsland, renderTaskIsland,
   createLiveUpdates, mountLiveUpdates, mountRoomIsland, mountComputerIsland,
