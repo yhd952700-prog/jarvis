@@ -76,7 +76,7 @@ def test_ps1_runs_purge_upgrade_residue() -> None:
     assert "purge_upgrade_residue.py" in ISS
     assert "purge_upgrade_residue.py" in PS1, "PS1 未调用覆盖残留清理"
     purge = PS1.index("purge_upgrade_residue.py")
-    assert PS1.index("文件核对通过") < purge < PS1.index("data-dir.txt"), (
+    assert PS1.index("文件核对通过") < purge < PS1.index("# 5. 写 data-dir.txt"), (
         "purge 须在核对通过后、写 data-dir 前"
     )
     assert "覆盖残留清理未完全成功" in PS1
@@ -133,3 +133,176 @@ def test_ps1_data_and_install_dir_not_nested() -> None:
     assert "function Test-SameOrChildDir" in PS1
     assert re.search(r"Test-SameOrChildDir \$DataDir \$InstallDir", PS1)
     assert re.search(r"Test-SameOrChildDir \$InstallDir \$DataDir", PS1)
+
+
+# ---- 跨面第二份安装冲突（第二十五批 C）----
+# 注册表登记集四面同源：ISS 卸载键 {GUID}_is1 InstallLocation（HKCU/HKLM）
+# + LIUHAO GLOBAL\\Jarvis InstallDir（NSI 写 HKLM、zip PS1/ISS 写 HKCU）。
+# 任一面发现登记目录存在且与目标不同（或互为子目录）→ 写盘/停服前拒绝
+# 零改动；默认目录先沿用登记位置（同目录升级放行），显式异目录才冲突。
+
+ISS_GUID = "8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90"
+
+
+def test_iss_conflict_reads_cross_face_registration() -> None:
+    assert "function CrossFaceInstallDir" in ISS
+    cross = ISS[ISS.index("function CrossFaceInstallDir"):]
+    cross = cross[: cross.index("\nend;")]
+    assert "Software\\LIUHAO GLOBAL\\Jarvis" in cross
+    assert "'InstallDir'" in cross
+    assert "HKLM" in cross
+    assert "HKCU" in cross
+    # 沙箱验收用异 AppIdGuid 隔离：跨面读/写只对产品 GUID 生效，
+    # 否则验收临时安装会被真实登记挡住、或污染真实登记。
+    assert "function IsProductAppId" in ISS
+    assert ISS_GUID in ISS
+    conflict = ISS[ISS.index("function ConflictingInstallDir"):]
+    conflict = conflict[: conflict.index("function PrepareToInstall")]
+    assert r"Software\LIUHAO GLOBAL\Jarvis" in conflict, "ISS 冲突检测未读 NSI/zip 登记"
+    # 目标与已有安装互为子目录同样冲突：判定是「存在且不同目录」，
+    # 嵌套目录天然在内（清根/卸载会连带另一份），同目录才放行。
+    assert "IsConflictingDir" in conflict
+    assert "not SameDir(Dir, Target)" in ISS
+
+
+def test_iss_previous_location_adopts_cross_face() -> None:
+    prev = ISS[ISS.index("function PreviousInstallLocation"):]
+    prev = prev[: prev.index("function CmdParamValue")]
+    assert "CrossFaceInstallDir" in prev, (
+        "ISS 默认目录未沿用 NSI/zip 登记位置：换面升级会默认装出第二份"
+    )
+
+
+def test_iss_registers_cross_face_and_uninstall_cleans_own() -> None:
+    post = ISS[ISS.index("procedure CurStepChanged"):]
+    assert "RegWriteStringValue(HKCU, 'Software\\LIUHAO GLOBAL\\Jarvis'" in post
+    assert "'InstallDir'" in post
+    uninstall = ISS[ISS.index("procedure CurUninstallStepChanged"):]
+    assert "RegDeleteValue(HKCU, 'Software\\LIUHAO GLOBAL\\Jarvis'" in uninstall
+    assert "RegDeleteValue(HKLM, 'Software\\LIUHAO GLOBAL\\Jarvis'" in uninstall
+
+
+def test_nsi_conflict_check_before_stop_and_extract() -> None:
+    assert "!macro JarvisRejectSecondCopy" in NSI
+    macro = NSI[NSI.index("!macro JarvisRejectSecondCopy"):]
+    macro = macro[: macro.index("!macroend")]
+    # 四登记源全读：ISS 卸载键双 hive + LIUHAO InstallDir 双 hive。
+    assert f"Uninstall\\{{{ISS_GUID}}}_is1" in macro
+    assert '"InstallLocation"' in macro
+    assert 'Software\\LIUHAO GLOBAL\\Jarvis' in macro
+    assert '"InstallDir"' in macro
+    assert "HKCU" in macro
+    assert "HKLM" in macro
+    section = NSI[NSI.index('Section "Jarvis'):]
+    check = section.index("JarvisRejectSecondCopy")
+    assert check < section.index("JarvisStopRunning"), "冲突拒绝须在停服前零改动"
+    assert check < section.index('File /r "../dist'), "冲突拒绝须在解压前零改动"
+    # 目录页改选异目录时也要拦（.onVerifyInstDir），不只静默 /D= 面。
+    verify = NSI[NSI.index("Function .onVerifyInstDir"):]
+    verify = verify[: verify.index("FunctionEnd")]
+    assert "JarvisRejectSecondCopy" in verify
+
+
+def test_nsi_oninit_adopts_cross_face_before_drive_fallback() -> None:
+    oninit = NSI[NSI.index("Function .onInit"):]
+    oninit = oninit[: oninit.index("FunctionEnd")]
+    # 无 D 盘回退不得绕过已有登记（旧版先 Return 装出第二份）。
+    assert oninit.index("InstallLocation") < oninit.index("GetDriveType")
+    assert f"Uninstall\\{{{ISS_GUID}}}_is1" in oninit
+    assert 'Software\\LIUHAO GLOBAL\\Jarvis' in oninit
+
+
+def test_nsi_writes_install_location_and_conditional_uninstall() -> None:
+    assert (
+        'WriteRegStr HKLM "Software\\Microsoft\\Windows\\CurrentVersion'
+        '\\Uninstall\\Jarvis" "InstallLocation" "$INSTDIR"'
+    ) in NSI
+    uninstall = NSI[NSI.index('Section "Uninstall"'):]
+    # 只删指向本目录的登记：登记指向别处（另一份/残留）时不删其入口。
+    assert 'DeleteRegValue HKCU "Software\\LIUHAO GLOBAL\\Jarvis" "InstallDir"' in uninstall
+
+
+def test_ps1_conflict_check_before_stop_clear_copy() -> None:
+    assert "function Get-RegisteredInstallDirs" in PS1
+    assert "function Assert-NoSecondCopy" in PS1
+    getter = PS1[PS1.index("function Get-RegisteredInstallDirs"):]
+    getter = getter[: getter.index("function Assert-NoSecondCopy")]
+    assert f"Uninstall\\{{{ISS_GUID}}}_is1" in getter
+    assert "InstallLocation" in getter
+    assert "Software\\LIUHAO GLOBAL\\Jarvis" in getter
+    assert "InstallDir" in getter
+    assert "HKCU:" in getter
+    assert "HKLM:" in getter
+    call = PS1.index("Assert-NoSecondCopy $InstallDir")
+    assert call < PS1.index("-m src.desktop stop"), "冲突拒绝须在停服前零改动"
+    assert call < PS1.index("OVERLAY-CLEAR-BEGIN")
+    assert call < PS1.index("Copy-Item -LiteralPath $item.FullName")
+
+
+def test_ps1_default_adopts_registered_and_registers_itself() -> None:
+    # 默认目录沿用登记位置（换面升级不装第二份）；装完写 HKCU 登记，
+    # 否则 zip 面对其它三面不可见、第二份检测永远漏它。
+    assert "Get-RegisteredInstallDirs" in PS1[PS1.index("# 1. 程序目录"):]
+    assert "New-ItemProperty" in PS1 or "Set-ItemProperty" in PS1
+    assert "HKCU:\\Software\\LIUHAO GLOBAL\\Jarvis" in PS1
+    register = max(PS1.rfind("New-ItemProperty"), PS1.rfind("Set-ItemProperty"))
+    assert PS1.index("文件核对通过") < register, "登记须在核对通过后写"
+
+
+def test_ps1_adopts_existing_data_dir_marker_same_dir() -> None:
+    # 同目录换面升级：未显式 -DataDir 时先沿用已有 data-dir.txt /
+    # ISS 登记 DataDir，不得用默认 D:\\JarvisData 覆盖自定义数据目录。
+    assert "data-dir.txt" in PS1[: PS1.index("Assert-SafeInstallDir $InstallDir")]
+    assert "function Get-RegisteredDataDir" in PS1
+    assert ".DataDir" in PS1
+
+
+def test_cross_face_uninstall_removes_other_face_entry_same_dir() -> None:
+    # 同目录换面升级后卸载：另一面的卸载登记指向已删目录即孤儿入口，
+    # 指向本目录时随卸载清掉，指向别处绝不动。
+    uninstall = ISS[ISS.index("procedure CurUninstallStepChanged"):]
+    assert "Uninstall\\Jarvis" in uninstall
+    assert "RegDeleteKeyIncludingSubkeys" in uninstall
+    nsi_uninstall = NSI[NSI.index('Section "Uninstall"'):]
+    assert f"Uninstall\\{{{ISS_GUID}}}_is1" in nsi_uninstall
+    assert "DeleteRegKey HKCU" in nsi_uninstall
+
+
+def test_staging_gate_type_only_escape_builtin_is_not_runtime(
+    tmp_path,
+) -> None:
+    # 暂存面（第二十五批 C 实测）：server.ts 以 import type 引
+    # node:net 的 Socket 类型（第二十四批 B 未认证 socket 驱逐），
+    # 类型导入运行时擦除、无逃逸面；组装门误拒致暂存探测全链中止。
+    # 值导入 node:net 仍须拒绝（真网络逃逸面不放行）。
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "dual_engine_payload",
+        ROOT / "packaging" / "dual_engine_payload.py",
+    )
+    gate = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gate)
+    sidecar = tmp_path / "sidecar"
+    (sidecar / "src").mkdir(parents=True)
+    (sidecar / "src" / "server.ts").write_text(
+        'import type { Socket } from "node:net";\n'
+        "export type S = Socket;\n",
+        encoding="utf-8",
+    )
+    assert gate.sidecar_import_problems(sidecar) == []
+    (sidecar / "src" / "server.ts").write_text(
+        'import net from "node:net";\n'
+        "export const s = net.createServer;\n",
+        encoding="utf-8",
+    )
+    problems = gate.sidecar_import_problems(sidecar)
+    assert any("node:net" in p for p in problems), problems
+    # 混合导入（值 + type）仍是运行时导入，拒绝。
+    (sidecar / "src" / "server.ts").write_text(
+        'import net, { type Socket } from "node:net";\n'
+        "export type S = Socket;\n",
+        encoding="utf-8",
+    )
+    problems = gate.sidecar_import_problems(sidecar)
+    assert any("node:net" in p for p in problems), problems

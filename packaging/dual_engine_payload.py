@@ -514,6 +514,41 @@ _NODE_SPECIFIER_RE = re.compile(r"node:[a-z0-9_]+(?:/[a-z0-9_]+)?")
 _TEST_ONLY_CORES = {"src/security/command-hardline.ts"}
 
 
+
+def _is_type_only_import(text: str, specifier_match_start: int) -> bool:
+    """Type-only import/export of a specifier (twenty-fifth C).
+
+    ``import type { Socket } from "node:net"`` is erased at
+    runtime -- no module is loaded, so the escape-builtin
+    denylist must not refuse it (the staging probe aborted on
+    server.ts's Socket type). A value import, a mixed
+    ``import net, { type Socket }`` and a dynamic import all
+    load the module and stay refused. Only the clause between
+    the last statement boundary and the specifier is examined.
+    """
+    head = text[:specifier_match_start]
+    boundary = max(head.rfind(";"), head.rfind("\n\n"))
+    clause = head[boundary + 1:]
+    keyword = None
+    for match in re.finditer(r"\b(import|export)\b", clause):
+        keyword = match
+    if keyword is None:
+        return False
+    rest = clause[keyword.end():]
+    # Strip comments so import /*c*/ type still reads type-only.
+    rest = re.sub(r"/\*.*?\*/|//[^\n]*", " ", rest, flags=re.DOTALL)
+    if re.match(r"\s+type\b", rest):
+        # import type X / import type {X} / export type {X};
+        # but `import type from "x"` binds a value named type.
+        return not re.match(r"\s+type\s+from\b", rest + " from")
+    brace = re.search(r"^\s*\{([^{}]*)\}\s*$", rest)
+    if brace and keyword.group(1) == "import":
+        entries = [e.strip() for e in brace.group(1).split(",")
+                   if e.strip()]
+        return bool(entries) and all(
+            re.match(r"type\b", e) for e in entries)
+    return False
+
 def sidecar_import_problems(sidecar_root: Path) -> list[str]:
     """sidecar 静态导入图（第十五批 C，组装门与 stage 共用）。
 
@@ -558,7 +593,8 @@ def sidecar_import_problems(sidecar_root: Path) -> list[str]:
                     problems.append(
                         f"sidecar {rel} 含 vm 执行面 {api}"
                         "（js.syntax_check 只编译不执行）")
-        for specifier in _SPECIFIER_RE.findall(text):
+        for spec_match in _SPECIFIER_RE.finditer(text):
+            specifier = spec_match.group(1)
             if specifier.startswith("node:"):
                 # Canonical form only (sixteenth C): an escaped
                 # or query-bearing node: specifier resolves in
@@ -570,7 +606,8 @@ def sidecar_import_problems(sidecar_root: Path) -> list[str]:
                     continue
                 builtin = specifier[5:].split("/")[0]
                 if builtin in _NODE_ESCAPE_BUILTINS and not (
-                        builtin == "vm" and rel == _VM_COMPILE_ONLY_FILE):
+                        builtin == "vm" and rel == _VM_COMPILE_ONLY_FILE
+                ) and not _is_type_only_import(text, spec_match.start()):
                     problems.append(
                         f"sidecar {rel} 导入 node:{builtin} 逃逸面内置")
                 continue

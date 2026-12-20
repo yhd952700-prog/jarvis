@@ -736,6 +736,38 @@ begin
     end;
 end;
 
+{ 跨面登记（第二十五批 C）：四安装面共用同一登记集——本面卸载键
+  GUID_is1 的 InstallLocation（HKCU/HKLM）+ LIUHAO GLOBAL\Jarvis
+  的 InstallDir（NSIS 面写 HKLM、zip/ISS 面写 HKCU）。沙箱验收用异
+  AppIdGuid 编译隔离，跨面读/写只对产品 GUID 生效：否则验收临时
+  安装会被真实登记挡住，或把真实登记改指向临时目录。 }
+function IsProductAppId: Boolean;
+begin
+  Result := CompareText('{#AppIdGuid}',
+    '8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90') = 0;
+end;
+
+{ NSIS/zip 面登记的安装位置（HKLM 优先，再 HKCU），目录须存在。 }
+function CrossFaceInstallDir: String;
+var
+  Dir: String;
+begin
+  Result := '';
+  if not IsProductAppId then
+    Exit;
+  Dir := '';
+  if RegQueryStringValue(HKLM, 'Software\LIUHAO GLOBAL\Jarvis',
+       'InstallDir', Dir) and (Dir <> '') and DirExists(Dir) then
+    Result := Dir
+  else
+  begin
+    Dir := '';
+    if RegQueryStringValue(HKCU, 'Software\LIUHAO GLOBAL\Jarvis',
+         'InstallDir', Dir) and (Dir <> '') and DirExists(Dir) then
+      Result := Dir;
+  end;
+end;
+
 { 上一次安装登记的安装位置（HKCU 优先，再 HKLM）。 }
 function PreviousInstallLocation: String;
 var
@@ -746,7 +778,11 @@ begin
   if RegQueryStringValue(HKCU, UninstallKeyPath, 'InstallLocation', Dir) and DirExists(Dir) then
     Result := Dir
   else if RegQueryStringValue(HKLM, UninstallKeyPath, 'InstallLocation', Dir) and DirExists(Dir) then
-    Result := Dir;
+    Result := Dir
+  else
+    { 换面升级：NSIS/zip 面登记的位置就是上一次安装位置，默认同目录
+      覆盖并沿用其 data-dir.txt，而不是默认装出第二份。 }
+    Result := CrossFaceInstallDir;
 end;
 
 { 读命令行里的 /NAME=value（用于 /DIR、/DATA 与自重拉标记）。 }
@@ -1338,6 +1374,14 @@ end;
 
   因此安装前显式检测：键里登记的安装位置存在、且与本目标目录不同 → 直接拒绝。
   同目录覆盖升级（Dir = 已登记位置）放行。 }
+function IsConflictingDir(const Dir, Target: String): Boolean;
+begin
+  { 登记目录存在且与目标不同即冲突；互为子目录（目标在已有安装内、
+    或已有安装在目标内）同样冲突——清根/卸载会连带另一份。同目录
+    覆盖升级放行。 }
+  Result := (Dir <> '') and DirExists(Dir) and (not SameDir(Dir, Target));
+end;
+
 function ConflictingInstallDir(const Target: String): String;
 var
   Dir: String;
@@ -1345,19 +1389,34 @@ begin
   Result := '';
   Dir := '';
   if RegQueryStringValue(HKCU, UninstallKeyPath, 'InstallLocation', Dir) and
-     (Dir <> '') and
-     DirExists(Dir) and
-     (not SameDir(Dir, Target)) then
+     IsConflictingDir(Dir, Target) then
   begin
     Result := Dir;
     Exit;
   end;
   Dir := '';
   if RegQueryStringValue(HKLM, UninstallKeyPath, 'InstallLocation', Dir) and
-     (Dir <> '') and
-     DirExists(Dir) and
-     (not SameDir(Dir, Target)) then
+     IsConflictingDir(Dir, Target) then
+  begin
     Result := Dir;
+    Exit;
+  end;
+  { 跨面：NSIS（HKLM）/zip（HKCU）登记的副本同样只有一份，
+    装到别处会覆盖其快捷方式/自启/卸载登记（第二十五批 C）。 }
+  if IsProductAppId then
+  begin
+    Dir := '';
+    if RegQueryStringValue(HKLM, 'Software\LIUHAO GLOBAL\Jarvis',
+         'InstallDir', Dir) and IsConflictingDir(Dir, Target) then
+    begin
+      Result := Dir;
+      Exit;
+    end;
+    Dir := '';
+    if RegQueryStringValue(HKCU, 'Software\LIUHAO GLOBAL\Jarvis',
+         'InstallDir', Dir) and IsConflictingDir(Dir, Target) then
+      Result := Dir;
+  end;
 end;
 
 { 安装开始前的最后一道关：目录不可写 / 空间不足都给中文、可行动的提示，
@@ -1385,8 +1444,8 @@ begin
   if Conflict <> '' then
   begin
     Result := '这台机器上已经安装了贾维斯：' + #13#10 + Conflict + #13#10#13#10 +
-      '同一个安装标识在同一台机器上只能有一份副本。' +
-      '再装到别的目录会覆盖卸载登记：以后卸载任意一份，另一份就会失去卸载入口' +
+      '同一台机器上只能有一份副本（不论上次用哪个安装包装的）。' +
+      '再装到别的目录会覆盖快捷方式/自启/卸载登记：以后卸载任意一份，另一份就会失去卸载入口' +
       '（程序文件还在，但「应用和功能」里找不到）。' + #13#10#13#10 +
       '请二选一：' + #13#10 +
       '  1) 升级 / 修复：把程序目录改回上面的路径，再点「下一步」；' + #13#10 +
@@ -1688,6 +1747,15 @@ begin
     RegWriteStringValue(HKCU, UninstallKeyPath, 'DataDir', ResolvedDataDir);
     if RegQueryStringValue(HKLM, UninstallKeyPath, 'InstallLocation', HklmDir) then
       RegWriteStringValue(HKLM, UninstallKeyPath, 'DataDir', ResolvedDataDir);
+    { 跨面登记（第二十五批 C）：与 zip 面同写 HKCU InstallDir，
+      NSIS/zip 面据此检测第二份；沙箱异 GUID 不写，不污染真实登记。 }
+    if IsProductAppId then
+    begin
+      RegWriteStringValue(HKCU, 'Software\LIUHAO GLOBAL\Jarvis',
+        'InstallDir', ExpandConstant('{app}'));
+      RegWriteStringValue(HKCU, 'Software\LIUHAO GLOBAL\Jarvis',
+        'Version', '{#AppVersion}');
+    end;
     { 静默安装时用户看不到向导页；最终位置与选择原因必须落盘可查。 }
     if ProgramFallback or DataFallback then
     begin
@@ -1817,6 +1885,7 @@ var
   Duplicate: Boolean;
   StopCode: Integer;
   HadCompliance: Boolean;
+  CrossRegDir: String;
 begin
   if CurUninstallStep = usUninstall then
   begin
@@ -1834,6 +1903,30 @@ begin
     { 合规材料与运行锁随程序一并移除。删除在 [UninstallDelete] 之前先做一遍：
       被占用时 DeleteFile/DelTree 只返回 False，我们登记到 UninstallResidue 并
       继续删其余项，卸载整体仍然成功（退出码不受影响）。 }
+    { 跨面登记清理（第二十五批 C）：只删指向本目录的登记——LIUHAO
+      InstallDir 双 hive 与 NSIS 卸载键。指向别处是另一份副本的入口，
+      删掉会让它变孤儿；指向本目录不清，卸载后留孤儿入口/残留登记，
+      后续安装会被已删目录误挡。沙箱异 GUID 不碰真实登记。 }
+    if IsProductAppId then
+    begin
+      CrossRegDir := '';
+      if RegQueryStringValue(HKCU, 'Software\LIUHAO GLOBAL\Jarvis',
+           'InstallDir', CrossRegDir) and
+         SameDir(CrossRegDir, ExpandConstant('{app}')) then
+        RegDeleteValue(HKCU, 'Software\LIUHAO GLOBAL\Jarvis', 'InstallDir');
+      CrossRegDir := '';
+      if RegQueryStringValue(HKLM, 'Software\LIUHAO GLOBAL\Jarvis',
+           'InstallDir', CrossRegDir) and
+         SameDir(CrossRegDir, ExpandConstant('{app}')) then
+        RegDeleteValue(HKLM, 'Software\LIUHAO GLOBAL\Jarvis', 'InstallDir');
+      CrossRegDir := '';
+      if RegQueryStringValue(HKLM,
+           'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+           'InstallLocation', CrossRegDir) and
+         SameDir(CrossRegDir, ExpandConstant('{app}')) then
+        RegDeleteKeyIncludingSubkeys(HKLM,
+          'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis');
+    end;
     HadCompliance :=
       FileExists(ExpandConstant('{app}\THIRD-PARTY-NOTICES.txt')) or
       DirExists(ExpandConstant('{app}\licenses')) or
