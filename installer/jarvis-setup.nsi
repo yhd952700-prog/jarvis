@@ -34,6 +34,7 @@
 
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
+!include "FileFunc.nsh"
 
 Name "Jarvis ${VERSION}"
 OutFile "../dist/Jarvis-${VERSION}-Setup.exe"
@@ -217,7 +218,114 @@ Var JarvisTargetDir
   ${EndIf}
 !macroend
 
+
+; ---- 写盘前预检（第二十六批 C，同 ISS PrepareToInstall）----
+; 路径长：INSTDIR + 1 + 包内最深相对路径（ISS MaxPayloadPathLen 默认
+; 160）不得超过 259，否则复制中途失败半装。保留名/尾点尾空格段：
+; Win32 会静默改名或报英文错误，须在停服/清根/解压前中文拒绝
+; （ISS DirNameIssue 同集 CON/PRN/AUX/NUL/COM1-9/LPT1-9）。
+Var JarvisSetupMutexHandle
+
+Function JarvisCheckInstDirLength
+  StrLen $R0 $INSTDIR
+  IntOp $R0 $R0 + 161
+  ${If} $R0 > 259
+    MessageBox MB_ICONSTOP "安装路径过长：$INSTDIR$\r$\n包内最深文件路径加上当前目录超过 Windows 的 260 个字符上限，安装会在中途失败。$\r$\n未改动任何文件；请改选更短的目录（例如 D:\Jarvis）。"
+    Abort
+  ${EndIf}
+FunctionEnd
+
+Function JarvisCheckDirName
+  StrCpy $JarvisGuardDir $INSTDIR
+  StrLen $R9 $JarvisGuardDir
+  StrCpy $R8 3
+  JarvisDirNameSegmentLoop:
+    ${If} $R8 > $R9
+      Return
+    ${EndIf}
+    StrCpy $R7 $R8
+    JarvisDirNameScanLoop:
+      ${If} $R7 >= $R9
+        Goto JarvisDirNameSegmentDone
+      ${EndIf}
+      StrCpy $R6 $JarvisGuardDir 1 $R7
+      ${If} $R6 == "\"
+        Goto JarvisDirNameSegmentDone
+      ${EndIf}
+      IntOp $R7 $R7 + 1
+      Goto JarvisDirNameScanLoop
+    JarvisDirNameSegmentDone:
+    IntOp $R6 $R7 - $R8
+    ${If} $R6 > 0
+      StrCpy $R5 $JarvisGuardDir $R6 $R8
+      StrCpy $R4 $R5 1 -1
+      ${If} $R4 == "."
+      ${OrIf} $R4 == " "
+        MessageBox MB_ICONSTOP "安装路径不可用：$INSTDIR$\r$\n目录段「$R5」以点或空格结尾，Windows 会自动去掉，记录的路径会对不上。$\r$\n未改动任何文件；请改选普通目录名（例如 D:\Jarvis）。"
+        Abort
+      ${EndIf}
+      ; 段名主干（第一个点之前）查保留设备名
+      StrCpy $R3 $R5
+      StrCpy $R2 0
+      JarvisDirNameStemLoop:
+        ${If} $R2 >= $R6
+          Goto JarvisDirNameStemDone
+        ${EndIf}
+        StrCpy $R4 $R5 1 $R2
+        ${If} $R4 == "."
+          StrCpy $R3 $R5 $R2
+          Goto JarvisDirNameStemDone
+        ${EndIf}
+        IntOp $R2 $R2 + 1
+        Goto JarvisDirNameStemLoop
+      JarvisDirNameStemDone:
+      ${If} $R3 == "CON"
+      ${OrIf} $R3 == "PRN"
+      ${OrIf} $R3 == "AUX"
+      ${OrIf} $R3 == "NUL"
+      ${OrIf} $R3 == "COM1"
+      ${OrIf} $R3 == "COM2"
+      ${OrIf} $R3 == "COM3"
+      ${OrIf} $R3 == "COM4"
+      ${OrIf} $R3 == "COM5"
+      ${OrIf} $R3 == "COM6"
+      ${OrIf} $R3 == "COM7"
+      ${OrIf} $R3 == "COM8"
+      ${OrIf} $R3 == "COM9"
+      ${OrIf} $R3 == "LPT1"
+      ${OrIf} $R3 == "LPT2"
+      ${OrIf} $R3 == "LPT3"
+      ${OrIf} $R3 == "LPT4"
+      ${OrIf} $R3 == "LPT5"
+      ${OrIf} $R3 == "LPT6"
+      ${OrIf} $R3 == "LPT7"
+      ${OrIf} $R3 == "LPT8"
+      ${OrIf} $R3 == "LPT9"
+        MessageBox MB_ICONSTOP "安装路径不可用：$INSTDIR$\r$\n目录段「$R5」是 Windows 保留设备名，不能用作目录名。$\r$\n未改动任何文件；请改选普通目录名（例如 D:\Jarvis）。"
+        Abort
+      ${EndIf}
+    ${EndIf}
+    IntOp $R8 $R7 + 1
+    Goto JarvisDirNameSegmentLoop
+FunctionEnd
+
 Function .onInit
+  ; 并发安装互斥（第二十六批 C，与 ISS SETUP_MUTEX_GLOBAL/LOCAL、
+  ; Install-Jarvis.ps1 Enter-SetupMutex 同名）：并发双装只有第一个
+  ; 能继续，第二个零改动退出，避免竞态清根/写登记。Global 拿不到
+  ; 权限时退回 Local（同 ISS）。句柄保留到进程退出由系统回收；
+  ; 收尾 PS1 以 -SetupMutexHeld 声明已持锁，不自撞。
+  System::Call 'kernel32::CreateMutexW(i 0, i 0, w "Global\JarvisSetup-{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}") i .r0'
+  System::Call 'kernel32::GetLastError() i .r1'
+  ${If} $0 == 0
+    System::Call 'kernel32::CreateMutexW(i 0, i 0, w "Local\JarvisSetup-{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}") i .r0'
+    System::Call 'kernel32::GetLastError() i .r1'
+  ${EndIf}
+  StrCpy $JarvisSetupMutexHandle $0
+  ${If} $1 == 183
+    MessageBox MB_ICONSTOP "另一个安装/升级正在进行，请稍候。$\r$\n未改动任何文件。"
+    Abort
+  ${EndIf}
   ; 先沿用任一安装面登记的有效安装位置（第二十五批 C）：本面 HKLM
   ; InstallDir、zip/ISS 的 HKCU InstallDir、ISS 卸载键 InstallLocation
   ; 双 hive，任一三件齐全即默认同目录升级。必须在无 D 盘回退之前，
@@ -241,6 +349,8 @@ Function .onVerifyInstDir
   ; 也不能是盘根/系统目录/用户目录根：在解压之前拦住，避免程序文件被
   ; 解进危险目录、卸载时 RMDir /r 递归删整树（AUDIT2 A2-04）。
   !insertmacro JarvisGuardInstDir "不能把 Jarvis 装到这个目录：$INSTDIR$\r$\n它可能是数据目录（D:\JarvisData）、盘根、系统目录或用户目录根，卸载时会递归删除整个目录。$\r$\n请选一个专用目录（默认 D:\Jarvis）；数据目录仍为 D:\JarvisData，不会被删除。"
+  Call JarvisCheckDirName
+  Call JarvisCheckInstDirLength
   ; 已有另一份安装时改选异目录当场拒绝（第二十五批 C），不进解压。
   !insertmacro JarvisRejectSecondCopy
 FunctionEnd
@@ -255,6 +365,16 @@ Section "Jarvis 程序文件" SecMain
   ; 跨面第二份冲突在停服/清根/解压前拒绝（第二十五批 C，零改动）：
   ; 静默 /D= 不走目录页，这里是唯一设防入口。
   !insertmacro JarvisRejectSecondCopy
+  ; 写盘前预检（第二十六批 C，同 ISS PrepareToInstall）：保留名/
+  ; 路径长/磁盘空间（400 MB，同 ISS NEEDED_MB）在停服/清根/解压前
+  ; 判定，拒绝时零改动——空间不足时绝不先清根再解压中途失败。
+  Call JarvisCheckDirName
+  Call JarvisCheckInstDirLength
+  ${DriveSpace} "$INSTDIR" "/D=F /S=M" $R0
+  ${If} $R0 < 400
+    MessageBox MB_ICONSTOP "磁盘空间不足：安装大约需要 400 MB，所选目录 $INSTDIR 所在盘当前只剩 $R0 MB。$\r$\n未改动任何文件；请清理空间或改选其他目录后重试。"
+    Abort
+  ${EndIf}
   SetOutPath "$INSTDIR"
   !insertmacro JarvisStopRunning "安装已中止：正在运行的贾维斯未能停干净（src.desktop stop 返回 $0），继续覆盖会撞锁半装。$\r$\n未改动任何文件；请先退出托盘图标里的贾维斯，再重新运行安装包。"
   ; 覆盖清根集与 ISS [InstallDelete] / Install-Jarvis.ps1 同集（第二十四批 C）：
@@ -332,7 +452,7 @@ Section "Jarvis 程序文件" SecMain
   MessageBox MB_ICONSTOP "安装不完整：缺少 install-manifest.json（安装哈希清单）。$\r$\n请用同一个安装包重新安装。"
   Abort
   ; 安装收尾（数据目录、快捷方式、首次启动）与 zip 安装共用 Install-Jarvis.ps1
-  nsExec::ExecToLog 'powershell -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\Install-Jarvis.ps1" -SkipCopy'
+  nsExec::ExecToLog 'powershell -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\Install-Jarvis.ps1" -SkipCopy -SetupMutexHeld'
   Pop $0
   ${If} $0 != 0
     MessageBox MB_ICONSTOP "安装收尾失败（Install-Jarvis.ps1 返回 $0）。程序文件已解压到 $INSTDIR，可以手动双击 Install-Jarvis.bat 重试。"

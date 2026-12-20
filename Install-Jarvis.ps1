@@ -8,14 +8,18 @@
 #      数据放到 D:\JarvisData（无 D 盘时 %LOCALAPPDATA%\Jarvis\data），
 #      建桌面 / 开始菜单快捷方式；首次启动弹出设置向导（数据目录、管理员账号、模型）。
 # 不含任何模型 Key：Key 由你在首次向导里自己填，加密存在数据目录，安装器不写 Key。
-# 卸载：直接删除程序目录即可，数据目录默认保留（删程序不会删数据）。
+# 卸载：直接删除程序目录即可，数据目录默认保留（删程序不会删数据）；
+#      HKCU\Environment 的 JARVIS_UPGRADE_* 三个升级环境值请一并删除
+#      （ISS/NSI 卸载器会自动删，zip 面无卸载器）。
 
 [CmdletBinding()]
 param(
   [string]$InstallDir = "",
   [string]$DataDir = "",
   [switch]$NoLaunch,
-  [switch]$SkipCopy
+  [switch]$SkipCopy,
+  # NSIS 面已持有产品安装互斥时声明，避免收尾脚本与父安装器自撞。
+  [switch]$SetupMutexHeld
 )
 $ErrorActionPreference = "Stop"
 $SourceDir = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -67,6 +71,133 @@ function Assert-SafeInstallDir([string]$Path) {
   }
 }
 
+# 写盘前预检（第二十六批 C，与 ISS PrepareToInstall 同口径）：保留名/
+# 尾点尾空格、数据目录护栏、路径长、可写、空间、备份根推导全部在
+# 停服/清根/复制之前判定，拒绝时零改动。此前 zip 面先停服清根、复制
+# 中途才因空间/路径/源缺件失败，正在运行的旧版已被破坏。
+function Assert-DirNameUsable([string]$Path, [string]$Label) {
+  # 用原始路径分段（GetFullPath 会规范化尾点/尾空格，查不出来）。
+  $rest = $Path
+  if ($rest -match '^[A-Za-z]:\\') { $rest = $rest.Substring(3) }
+  $reserved = @("CON", "PRN", "AUX", "NUL",
+    "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+    "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9")
+  foreach ($segment in $rest.Split("\")) {
+    if (-not $segment -or $segment -eq "." -or $segment -eq "..") { continue }
+    if ($segment.EndsWith(".") -or $segment.EndsWith(" ")) {
+      throw "$Label 不可用：$Path（「$segment」以点或空格结尾，Windows 会自动去掉，记录的路径会对不上）。请改选普通目录名（默认 D:\Jarvis / D:\JarvisData）。"
+    }
+    $stem = ($segment.Split("."))[0].ToUpperInvariant()
+    if ($reserved -contains $stem) {
+      throw "$Label 不可用：$Path（「$segment」是 Windows 保留设备名，不能用作目录名）。请改选普通目录名（默认 D:\Jarvis / D:\JarvisData）。"
+    }
+  }
+}
+
+function Assert-SafeDataDir([string]$Path) {
+  # 与 ISS IsProtectedProgramDir 同口径：数据不得落在 Program Files 树
+  # （含非管理员 autopf 的 %LOCALAPPDATA%\Programs），卸载/升级会被连带清理。
+  $protected = @(
+    $env:ProgramFiles, ${env:ProgramFiles(x86)},
+    (Join-Path $env:LOCALAPPDATA "Programs")
+  )
+  foreach ($tree in $protected) {
+    if ($tree -and (Test-SameOrChildDir $Path $tree)) {
+      throw "数据目录不能放在 Program Files 里：$Path。那里属于程序目录，卸载、升级或系统清理都可能删掉你的账号与记忆；请改选普通数据目录（默认 D:\JarvisData）。"
+    }
+  }
+}
+
+function Assert-FreeSpaceMB([string]$Path, [int]$NeededMB) {
+  # 与 ISS NEEDED_MB=400 / NEEDED_DATA_MB=100 同口径；盘不可读时不误拦
+  # （ISS DriveFreeMB 返回 -1 同样跳过），真写失败仍有后续显性报错。
+  $freeMB = -1
+  try {
+    $root = [System.IO.Path]::GetPathRoot([System.IO.Path]::GetFullPath($Path))
+    $drive = [System.IO.DriveInfo]::new($root)
+    if ($drive.IsReady) { $freeMB = [math]::Floor($drive.AvailableFreeSpace / 1MB) }
+  } catch { $freeMB = -1 }
+  if ($freeMB -ge 0 -and $freeMB -lt $NeededMB) {
+    throw "磁盘空间不足：$Path 所在盘只剩 $freeMB MB，安装至少需要 $NeededMB MB。未改动任何文件；请清理空间或改选其他目录后重试。"
+  }
+}
+
+function Assert-DirWritablePreflight([string]$Path) {
+  # 只在最近的已存在祖先目录里探写（不预先创建目标目录，拒绝时零改动）。
+  $probeDir = [System.IO.Path]::GetFullPath($Path).TrimEnd("\")
+  while ($probeDir -and -not (Test-Path -LiteralPath $probeDir -PathType Container)) {
+    $parent = Split-Path -Parent $probeDir
+    if (-not $parent -or $parent -eq $probeDir) { $probeDir = ""; break }
+    $probeDir = $parent.TrimEnd("\")
+  }
+  if (-not $probeDir) {
+    throw "目录不可写：$Path（所在盘或父目录不存在）。未改动任何文件；请改选可写目录（默认 D:\Jarvis / D:\JarvisData）。"
+  }
+  $probe = Join-Path $probeDir (".jarvis-write-test-" + [Guid]::NewGuid().ToString("N"))
+  try {
+    New-Item -ItemType File -Path $probe -Force | Out-Null
+    Remove-Item -LiteralPath $probe -Force
+  } catch {
+    throw "目录不可写：$Path（$($_.Exception.Message)）。未改动任何文件；请改选你有写权限的目录，或右键以管理员身份运行后重试。"
+  }
+}
+
+function Test-UsableNonSystemDrive {
+  $systemRoot = [System.IO.Path]::GetPathRoot($env:SystemRoot)
+  foreach ($drive in [System.IO.DriveInfo]::GetDrives()) {
+    if ($drive.DriveType -ne [System.IO.DriveType]::Fixed) { continue }
+    if (-not $drive.IsReady) { continue }
+    if ($drive.RootDirectory.FullName -ieq $systemRoot) { continue }
+    $probe = Join-Path $drive.RootDirectory.FullName (".jarvis-write-test-" + [Guid]::NewGuid().ToString("N"))
+    try {
+      New-Item -ItemType File -Path $probe -Force | Out-Null
+      Remove-Item -LiteralPath $probe -Force
+      return $true
+    } catch { continue }
+  }
+  return $false
+}
+
+function Get-UpgradeBackupRoot([string]$DataDirPath) {
+  # 与 ISS GetBackupRoot/PrepareToInstall 同口径：数据盘 \JarvisBackups；
+  # 数据在系统盘且有可用非系统盘时拒绝（备份不占系统盘）；整机无可用
+  # 非系统盘时与数据一起放 %LOCALAPPDATA%\Jarvis\backups。
+  $dataRoot = [System.IO.Path]::GetPathRoot([System.IO.Path]::GetFullPath($DataDirPath))
+  if (-not $dataRoot) { throw "备份目录无法确定：数据目录 $DataDirPath 没有可用盘符。未改动任何文件。" }
+  $systemRoot = [System.IO.Path]::GetPathRoot($env:SystemRoot)
+  if ($dataRoot -ine $systemRoot) { return (Join-Path $dataRoot "JarvisBackups") }
+  if (Test-UsableNonSystemDrive) {
+    if ($SkipCopy) {
+      # NSIS 面文件已解压，此时拒绝只会半装；显性警告并回退
+      # %LOCALAPPDATA%\Jarvis\backups，用户可改数据目录后重跑补正。
+      Write-Host "警告：数据目录在系统盘且本机有可用非系统盘，备份目录本次回退到 %LOCALAPPDATA%\Jarvis\backups；建议把数据目录改到非系统盘（例如 D:\JarvisData）后重跑安装。" -ForegroundColor Yellow
+      return (Join-Path $env:LOCALAPPDATA "Jarvis\backups")
+    }
+    throw "备份目录默认会落在系统盘，安装已停止（未改动任何文件）：数据目录在 $DataDirPath。本产品要求备份不占系统盘；请把数据目录改到非系统盘（例如 D:\JarvisData，用 -DataDir 指定）后重试。"
+  }
+  return (Join-Path $env:LOCALAPPDATA "Jarvis\backups")
+}
+
+function Enter-SetupMutex {
+  # 与 ISS SETUP_MUTEX_GLOBAL/LOCAL 同名互斥（第二十六批 C）：并发双装
+  # 只有第一个能继续，第二个零改动拒绝，避免两份安装竞态清根/写登记。
+  foreach ($name in @(
+    "Global\JarvisSetup-{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}",
+    "Local\JarvisSetup-{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}"
+  )) {
+    try {
+      $created = $false
+      $mutex = [System.Threading.Mutex]::new($false, $name, [ref]$created)
+      if (-not $created) {
+        $mutex.Dispose()
+        throw "另一个安装/升级正在进行，请稍候。未改动任何文件。"
+      }
+      return $mutex
+    } catch [System.UnauthorizedAccessException] { continue }
+  }
+  throw "无法取得安装互斥对象，安装已停止。未改动任何文件；请稍候重试。"
+}
+
 # 跨面第二份安装冲突（第二十五批 C，与 ISS ConflictingInstallDir /
 # NSI JarvisRejectSecondCopy 同口径）：四安装面共用同一登记集——
 # ISS 卸载键 {GUID}_is1 的 InstallLocation（HKCU/HKLM）+ LIUHAO
@@ -115,6 +246,9 @@ function Assert-NoSecondCopy([string]$Target) {
     }
   }
 }
+
+# 并发互斥最先取得（同 ISS InitializeSetup）：第二份并发安装零改动拒绝。
+if (-not $SetupMutexHeld) { $script:SetupMutex = Enter-SetupMutex }
 
 Write-Host ""
 Write-Host "Jarvis $Version 安装器" -ForegroundColor Cyan
@@ -172,6 +306,31 @@ if (-not $DataDir) {
 }
 Assert-SafeInstallDir $InstallDir
 Assert-NoSecondCopy $InstallDir
+# 写盘前预检（第二十六批 C，同 ISS PrepareToInstall 顺序在停服之前）：
+# 保留名/尾点尾空格、数据护栏、数据路径长、备份根推导、可写、空间、
+# 程序路径长（按源树最深相对路径实测）全部先判定，拒绝时零改动。
+Assert-DirNameUsable $InstallDir "程序目录"
+Assert-DirNameUsable $DataDir "数据目录"
+Assert-SafeDataDir $DataDir
+if ($DataDir.Length + 1 + 30 -gt 259) {
+  throw "数据目录路径过长：$DataDir（数据目录里最深文件还要占用 30 个字符，总长超过 Windows 的 260 个字符上限，首次启动就无法写入）。未改动任何文件；请改选更短的数据目录（默认 D:\JarvisData）。"
+}
+$BackupRoot = Get-UpgradeBackupRoot $DataDir
+Assert-DirWritablePreflight $InstallDir
+Assert-DirWritablePreflight $DataDir
+Assert-DirWritablePreflight $BackupRoot
+if (-not $SkipCopy) {
+  Assert-FreeSpaceMB $InstallDir 400
+  Assert-FreeSpaceMB $DataDir 100
+  $deepestRel = 0
+  foreach ($srcFile in (Get-ChildItem -LiteralPath $SourceDir -Recurse -Force -File -ErrorAction SilentlyContinue)) {
+    $relLen = $srcFile.FullName.Length - $SourceDir.TrimEnd("\").Length - 1
+    if ($relLen -gt $deepestRel) { $deepestRel = $relLen }
+  }
+  if ($deepestRel -gt 0 -and $InstallDir.TrimEnd("\").Length + 1 + $deepestRel -gt 259) {
+    throw "安装路径过长：$InstallDir（包内最深文件相对路径 $deepestRel 个字符，总长超过 Windows 的 260 个字符上限，安装会在中途失败）。未改动任何文件；请改选更短的目录（例如 D:\Jarvis）。"
+  }
+}
 if (Test-SameOrChildDir $DataDir $InstallDir) { throw "数据目录不能放在程序目录里：$DataDir（程序目录 $InstallDir）。卸载或升级程序目录时会连带影响数据；请用 -DataDir 指定程序目录以外的位置（默认 D:\JarvisData）。" }
 if (Test-SameOrChildDir $InstallDir $DataDir) { throw "程序目录不能放在数据目录里：$InstallDir（数据目录 $DataDir）。请选一个专用程序目录（默认 D:\Jarvis）。" }
 Write-Host "程序目录：$InstallDir"
@@ -261,6 +420,19 @@ function Test-RequiredFileHashes([string]$Root) {
 if ($SkipCopy) {
   Write-Host "安装器已解压，跳过复制。"
 } else {
+  # 源文件预检（第二十六批 C）：必备文件+哈希先在来源目录核完，
+  # 源缺件/损坏（解压不完整、杀毒隔离）时零改动拒绝——绝不先停服
+  # 清根毁掉正在运行的旧版，复制完才发现源本身不完整。
+  Write-Host "源文件预检：核对来源目录必备文件与哈希…"
+  $sourceMissing = @(Test-RequiredFiles $SourceDir)
+  if ($sourceMissing.Count -gt 0) {
+    throw "安装来源不完整：缺少 $($sourceMissing.Count) 个必备文件（$($sourceMissing -join '；')）。未改动任何文件，现有安装不受影响；请重新解压完整的安装包（检查杀毒软件隔离区）后重试。"
+  }
+  $sourceMismatched = @(Test-RequiredFileHashes $SourceDir)
+  if ($sourceMismatched.Count -gt 0) {
+    $sourceDetails = @($sourceMismatched | ForEach-Object { "$($_.Path)（清单 $($_.Expected)…，实测 $($_.Actual)…）" })
+    throw "安装来源文件哈希不符（共 $($sourceMismatched.Count) 个）：$($sourceDetails -join '；')。未改动任何文件，现有安装不受影响；文件可能损坏或被旧文件顶替，请重新解压完整的安装包后重试。"
+  }
   # 覆盖复制前先停服（第二十三批 C，同 NSI/ISS 口径）：Jarvis 运行时
   # 钉版 node.exe/go 二进制被锁，清双引擎根/复制撞锁会新旧混跑或半装。
   # 用已装 runtime 调 src.desktop stop（幂等，精确匹配本安装根进程）；
@@ -390,6 +562,32 @@ try {
   Write-Host "警告：写入安装登记失败（$($_.Exception.Message)），安装继续；其它安装包可能检测不到这份副本。" -ForegroundColor Yellow
 }
 
+# 升级环境下发（第二十六批 C，同 ISS [Registry]）：备份根始终写入
+# HKCU\Environment，装完不需要用户手工设环境变量；公钥/清单地址只认
+# 打包盖章值（packaging/inject_installer_version.py 注入），未盖章
+# 不写占位、自动升级如实未配置（同 ISS 无注入宏）。SetEnvironmentVariable
+# 的 User 目标会广播环境变更，新启动进程（含本次拉起的托盘壳）可读到。
+$UpgradePublicKey = "__UPGRADE_PUBLIC_KEY__"
+$UpgradeManifestUrl = "__UPGRADE_MANIFEST_URL__"
+try {
+  New-Item -ItemType Directory -Path $BackupRoot -Force | Out-Null
+  [System.Environment]::SetEnvironmentVariable("JARVIS_UPGRADE_BACKUP_ROOT", $BackupRoot, "User")
+  $env:JARVIS_UPGRADE_BACKUP_ROOT = $BackupRoot
+  $keyStamped = $UpgradePublicKey -and $UpgradePublicKey -notlike "__*__"
+  $urlStamped = $UpgradeManifestUrl -and $UpgradeManifestUrl -notlike "__*__"
+  if ($keyStamped -and $urlStamped) {
+    [System.Environment]::SetEnvironmentVariable("JARVIS_UPGRADE_PUBLIC_KEY", $UpgradePublicKey, "User")
+    [System.Environment]::SetEnvironmentVariable("JARVIS_UPGRADE_MANIFEST_URL", $UpgradeManifestUrl, "User")
+    $env:JARVIS_UPGRADE_PUBLIC_KEY = $UpgradePublicKey
+    $env:JARVIS_UPGRADE_MANIFEST_URL = $UpgradeManifestUrl
+  } elseif ($keyStamped -or $urlStamped) {
+    Write-Host "警告：升级公钥/清单地址盖章不完整（须成对注入），本次不写入自动升级配置。" -ForegroundColor Yellow
+  }
+  Write-Host "已写入升级环境：备份目录 $BackupRoot"
+} catch {
+  Write-Host "警告：写入升级环境失败（$($_.Exception.Message)），安装继续；自动升级/备份根可能未配置，可重跑安装脚本补写。" -ForegroundColor Yellow
+}
+
 # 5. 写 data-dir.txt（UTF-8 带 BOM，供启动器读取）与安装回执
 [System.IO.File]::WriteAllText((Join-Path $InstallDir "data-dir.txt"), $DataDir, (New-Object System.Text.UTF8Encoding($true)))
 # 构建溯源三项是打包时参数，由 packaging/inject_installer_version.py 在 staging
@@ -403,7 +601,7 @@ if ($PackagingHead -like "__*__") { $PackagingHead = "unstamped" }
 if ($BuiltAt -like "__*__") { $BuiltAt = "unstamped" }
 $info = [ordered]@{
   version = $Version; rebuild_head = $RebuildHead; packaging_head = $PackagingHead
-  built_at = $BuiltAt; install_dir = $InstallDir; data_dir = $DataDir
+  built_at = $BuiltAt; install_dir = $InstallDir; data_dir = $DataDir; backup_root = $BackupRoot
 }
 ($info | ConvertTo-Json) | Out-File -LiteralPath (Join-Path $InstallDir "install-info.json") -Encoding utf8
 Write-Host "已写入安装信息：data-dir.txt、install-info.json"
