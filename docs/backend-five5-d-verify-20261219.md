@@ -855,3 +855,104 @@ corefusion3 五词计数与十三批完全一致（pc_pending 0 系
 （verify-only 不依赖该件且已实跑通过，不冒充全链可用）。
 未动主树/固定名/staging/releases/latest，未正式发布，
 enterprise/ee/云未触。
+
+## 15. 第十五批分片 C 复核（2026-12-19，backend-five15/verify-20261219 @ff1f59fe）
+
+口径不变：Hughes 全部批准、自己解决；唯一总纲、不要补丁重叠、
+双引擎、Space 后加。已合才核销，未合只登记不双改。本片零代码
+改动，只更新本登记表。隔离 sparse worktree
+`YHD-backend-five15-verify`，基线 integration `ff1f59fe` 与派单
+一致，主树未碰。实盘发现：核查期间 integration 已越过基线
+推进——治理接管合并 `a2a5671f` 已入 integration，其后 global23
+再推进至 `72f70293`（五词计数与 SBOM 组件数复数与 `a2a5671f`
+逐数相同）。故本节双基线登记：对基线 `ff1f59fe` 的祖先核
+（派单口径）+ 对现 integration 的核销复数（实盘口径），
+不以基线未合冒充现况未合。
+
+### 15.1 祖先核（merge-base --is-ancestor）
+
+对基线 `ff1f59fe`：九线全部非祖先。
+
+| 项 | tip | 对 ff1f59fe | 对现 integration（a2a5671f→72f70293） |
+|---|---|---|---|
+| corefusion3/approval-peer-20261219 | `5096a395` | 非祖先；merge-base `351a257e`，ahead 1 / behind 404 | 原分支仍非祖先；等价件 `f215b189`（同题 approval card delete/invalidate + peer-run audit）已随接管线入 |
+| corefusion3/merge-20261219 | `682ebac8` | 非祖先；merge-base `e64fdb4b`，ahead 9 / behind 391 | 原分支仍非祖先；session 件以 `0de17dd6`、approval 件以 `f215b189` 入 |
+| governance/merge-20261219b | `d28557f5` | 非祖先；merge-base `e64fdb4b`，ahead 17 / behind 391 | 原分支仍非祖先 |
+| governance/merge-20261219c | `487cd1d7` | 非祖先；merge-base `e060a274`，ahead 44 / behind 305 | 原分支仍非祖先 |
+| governance-takeover/api196-20261219 | `e7f04d17` | 非祖先；merge-base `60c31896`，ahead 1 / behind 30 | 祖先，已合 |
+| governance-takeover/authority-sidecar-20261219 | `0763e368` | 非祖先；merge-base `60c31896`，ahead 1 / behind 30 | 祖先，已合 |
+| governance-takeover/corefusion3-20261219 | `e1d51a94` | 非祖先；merge-base `60c31896`，ahead 4 / behind 30 | 祖先，已合 |
+| governance-takeover/delete-old-20261219 | `4b3f6dbd` | 非祖先；merge-base `60c31896`，ahead 4 / behind 30 | 祖先，已合（含 `78df1f64` 删 Casbin shadow + taskiq 模块、`d27d209c` LocalScheduler 单宿主） |
+| governance-takeover/merge-20261219 | `a2a5671f`（派单时 `714c5537`，其后推进） | 非祖先；merge-base `ff1f59fe`，ahead 19 / behind 0 | 祖先，已合（`714c5537` 亦为现 integration 祖先） |
+
+结论：旧四线 tip 与十四批 §14.1 逐一相同、原分支不合入
+（内容等价件已由治理接管线带入，重复合旧分支即双改/重叠，
+不得再合）；治理接管五线已合，taskiq 删除 / Casbin shadow
+退役 / oss 清单 / SBOM 重生成四项进入可核销态，15.2/15.3
+按现 integration 复数核销。PC B2 仍未做（15.3），为唯一
+PC 代码剩余项。
+
+### 15.2 计数（口径 A，§0 定义路径集，git grep 对象库）
+
+| 词 | 基线 ff1f59fe | §14.2（60c31896） | 现 integration a2a5671f / 72f70293 | governance-c 487cd1d7 | governance-b d28557f5 | approval-peer / corefusion3 |
+|---|---|---|---|---|---|---|
+| taskiq | 29 文件 / 201 行 | 28 / 200 | 16 / 26 | 15 / 25 | 16 / 27 | 28 / 200 |
+| casbin（全词） | 17 / 189 | 17 / 189 | 17 / 103 | 15 / 103 | 14 / 101 | 16 / 189 |
+| casbin_shadow | 9 / 72 | 9 / 72 | 3 / 4 | 2 / 3 | 2 / 3 | 9 / 72 |
+| JARVIS_CASBIN | 7 / 24 | 7 / 24 | 1 / 2 | 2 / 3 | 2 / 3 | 7 / 24 |
+| pc_pending | 4 / 11 | 4 / 11 | 4 / 11 | 3 / 9 | 0 / 0 | 0 / 0 |
+
+- 基线 taskiq +1 文件 / +1 行已定位根因：十四批 C deadcode
+  新增 `tests/test_backend_five14_deadcode.py` 一行注释提及
+  taskiq 核销面，属注释增行，非功能回退；其余四词与 §14.2
+  逐数不变。
+- 现 integration 核销：taskiq 16/26 逐行核均为「已删」注释、
+  负测断言（无 import / 旧 env 无作用）与登记串，功能面
+  （import/注册/依赖/开关）为 0；casbin_shadow 3/4 为两处
+  权威登记串 + 一处治理登记注释 + 负测 env 一行，功能面 0；
+  JARVIS_CASBIN 1/2 仅负测 env 两行，生产开关面 0；
+  casbin 全词 17/103 为 pycasbin 引擎保留面（与 gov-c
+  103 行同量级）；pc_pending 4/11 与基线逐数不变，PC 聚合
+  未回退。gov-c / gov-b / approval-peer / corefusion3 五词
+  计数与十四批完全一致（pc_pending 0 系基线早于 PC 聚合，
+  §0 警告不变）。
+
+### 15.3 PC B2 / oss / SBOM 现状
+
+- B2 仍唯一 PC 代码剩余项：现 integration
+  `src/permission_center/service.py:839-846`
+  `evaluate(create_request=True)` 建单仍不透传 `resource`，
+  「透传 resource」或「明示保持通用单语义」二选一仍待裁定
+  写死。approval 内容等价件已入（15.1），§14.4 序 2 的
+  前置条件已满足：B2 裁定 + P1/P2 回归 + N1-N6 负测可串行
+  派单，pc_pending 复数基准 4/11 不回退；本片纯登记不双改。
+- oss-registry.yaml：基线残留 taskiq 主登记 :217、pycasbin
+  :414、taskiq-dependencies 登记 :1070（§14.3 后 oss 增行
+  移位，条目未清）；现 integration taskiq /
+  taskiq-dependencies 登记已删（grep 零命中），仅余
+  pycasbin :380 引擎保留条目，旧述已更新为「影子层/env
+  回滚已删、casbin_decision 双判取交集」。oss 核销完成，
+  无残留待清。
+- SBOM docs/compliance/sbom-cyclonedx.json：基线 265 组件
+  （§14.3 时 263，+2），本片在基线树实跑
+  `python3 scripts/generate_sbom.py --verify-only` rc=0：
+  265 = requirements.txt 钉 195 + native 7 + 五家移植 42 +
+  双引擎 21 精确匹配；uv.lock 271 包、76 包仅在 lock 的
+  漂移警告为既有。现 integration 248 组件（接管线删
+  taskiq/langgraph 等依赖后重生成），在接管合并树
+  `YHD-govtake-merge` 只读实跑同命令 rc=0：248 = 钉 177 +
+  native 7 + 移植 43 + 双引擎 21 精确匹配；uv.lock 249 包、
+  72 包漂移警告既有。SBOM 核销完成，不再待治理合并后
+  单点重生成。
+
+### 15.4 阻塞与下一步
+
+1. B2 二选一裁定落地 + P1/P2 回归 + N1-N6 负测（前置已
+   满足，串行派单；pc_pending 4/11 基准不回退）。
+2. 旧四线原分支归档不合（等价件已入，防双改重叠）。
+3. Space 后加最终负测全量跑。
+
+阻塞项：仅 B2 裁定未下；四线未合阻塞已由治理接管线解除。
+cyclonedx_py 缺件本片未复核（verify-only 不依赖该件且
+双树实跑通过，不冒充全链可用）。未动主树/固定名/staging/
+releases/latest，未正式发布，enterprise/ee/云未触。
