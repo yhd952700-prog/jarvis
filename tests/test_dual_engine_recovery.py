@@ -14,6 +14,7 @@ import os
 import shutil
 import signal
 import time
+from pathlib import Path
 
 import pytest
 
@@ -23,6 +24,7 @@ from src.dual_engine.computer import (
     SidecarUnavailable,
     SidecarUnavailableError,
     default_sidecar_status,
+    default_supervisor,
     emergency_stop_default_sidecar,
     ensure_default_supervisor,
     get_default_sidecar_client,
@@ -837,3 +839,146 @@ def test_reset_racing_ensure_no_forgotten_supervisor_success(monkeypatch):
     finally:
         sup._spawn_and_handshake = real_spawn
         thread.join(timeout=30)
+
+
+
+def test_global_estop_first_start_window_latches_after_start():
+    """Stop triggering after the caller's pre-start global check
+    but before STARTING (trigger does not latch a never-started
+    sidecar) used to leave the first start RUNNING unlatched
+    under the stop: ensure raised yet the process stayed alive
+    with needs_manual_restart=False, the facade executed calls,
+    and manual restart reported running ok. The post-start fence
+    must latch-stop whatever came up, then refuse."""
+    from src.automation.estop import get_emergency_stop
+
+    estop = get_emergency_stop()
+    estop.reset()
+    try:
+        # ensure window.
+        sup = default_supervisor()
+        real_ensure = sup.ensure_running
+
+        def ensure_with_estop(**kwargs):
+            report = estop.trigger("test")
+            assert report["sidecar"] == {
+                "latched": False, "state": "not_started"}
+            return real_ensure(**kwargs)
+
+        sup.ensure_running = ensure_with_estop
+        with pytest.raises(SidecarUnavailableError) as exc:
+            ensure_default_supervisor()
+        assert "sidecar_emergency_stopped" in str(exc.value)
+        assert sup.state is SupervisorState.STOPPED
+        assert sup.pid is None
+        assert sup.status()["emergency_stopped"] is True
+        assert sup.status()["needs_manual_restart"] is True
+
+        # Facade direct-call window (fresh default).
+        estop.reset()
+        reset_default_client()
+        facade = get_default_sidecar_client()
+        sup = facade.supervisor
+        real_ensure = sup.ensure_running
+
+        def facade_ensure_with_estop(**kwargs):
+            assert estop.trigger("test")["sidecar"]["latched"] is False
+            return real_ensure(**kwargs)
+
+        sup.ensure_running = facade_ensure_with_estop
+        with pytest.raises(SidecarUnavailable) as facade_exc:
+            facade.call("health")
+        assert facade_exc.value.reason == "sidecar_emergency_stopped"
+        assert sup.state is SupervisorState.STOPPED
+        assert sup.pid is None
+        assert sup.status()["emergency_stopped"] is True
+
+        # Manual-restart window (fresh default, never started).
+        estop.reset()
+        reset_default_client()
+        sup = default_supervisor()
+        real_restart = sup.restart
+
+        def restart_with_estop():
+            assert estop.trigger("test")["sidecar"]["latched"] is False
+            return real_restart()
+
+        sup.restart = restart_with_estop
+        with pytest.raises(SidecarUnavailableError) as restart_exc:
+            restart_default_sidecar()
+        assert "sidecar_emergency_stopped" in str(restart_exc.value)
+        assert sup.state is SupervisorState.STOPPED
+        assert sup.pid is None
+        assert sup.status()["emergency_stopped"] is True
+        assert sup.status()["needs_manual_restart"] is True
+        sup.restart = real_restart
+    finally:
+        estop.reset()
+    # Clear-then-manual-restart is the recovery and it works.
+    assert restart_default_sidecar()["state"] == "running"
+
+
+def test_reset_held_facade_restart_no_forgotten_spawn(monkeypatch):
+    """A default facade held across reset_default_client() used
+    to respawn the forgotten supervisor on restart() (health-
+    blind second process beside the current default) before the
+    post-restart identity check stopped it. Identity is checked
+    before any spawn; same for restart_default_sidecar when
+    reset races its capture of the default."""
+    import src.dual_engine.computer as computer_mod
+
+    sup = ensure_default_supervisor()
+    facade = get_default_sidecar_client()
+    spawns: list[int] = []
+    real_spawn = sup._spawn_and_handshake
+
+    def counting_spawn():
+        child = real_spawn()
+        spawns.append(child.proc.pid)
+        return child
+
+    sup._spawn_and_handshake = counting_spawn
+    reset_default_client()
+    with pytest.raises(SidecarUnavailable) as exc:
+        facade.restart()
+    assert "reset" in str(exc.value)
+    assert spawns == []  # forgotten supervisor never respawned
+    assert sup.state is SupervisorState.STOPPED
+    assert sup.pid is None
+
+    # Capture race: reset lands between restart_default_sidecar
+    # capturing the default and restarting it.
+    sup = ensure_default_supervisor()
+    spawns.clear()
+    real_spawn = sup._spawn_and_handshake
+    sup._spawn_and_handshake = counting_spawn
+    real_default = computer_mod.default_supervisor
+
+    def capture_then_reset():
+        captured = real_default()
+        reset_default_client()
+        return captured
+
+    monkeypatch.setattr(
+        computer_mod, "default_supervisor", capture_then_reset)
+    with pytest.raises(SidecarUnavailableError) as restart_exc:
+        restart_default_sidecar()
+    assert "reset" in str(restart_exc.value)
+    assert spawns == []
+    assert sup.state is SupervisorState.STOPPED
+    monkeypatch.undo()
+    # Retry against the current default works for real.
+    assert ensure_default_supervisor().state is SupervisorState.RUNNING
+
+
+def test_settings_label_probe_failures_not_running():
+    """Settings health label used to report 运行中 while the
+    watchdog health probe was failing (backend health already
+    degraded); both ui2 entries must consume the probe truth."""
+    root = Path(__file__).resolve().parents[1]
+    branch = ('if(sc.state==="running"&&sc.health_probe_failures)'
+              'return "探针失败（看门狗恢复中）";')
+    for entry in ("ui2-clean/index.html", "ui2-workbench/index.html"):
+        text = (root / entry).read_text(encoding="utf-8")
+        label = text[text.find("function sidecarLabel"):]
+        assert branch in label[:800], entry

@@ -41,7 +41,7 @@ def test_method_set_single_source():
     assert _ts_methods() == py_methods
     dispatch_cases = set(re.findall(r'case "([a-z][a-z0-9_.]*)":', TS_SERVER))
     assert dispatch_cases == py_methods
-    assert len(py_methods) == 21  # +skill.package (tenth A)
+    assert len(py_methods) == 22  # +workflow.definition (eleventh A)
 
 
 def test_client_call_literals_subset_of_contract():
@@ -156,6 +156,10 @@ def test_windows_ci_hash_gate_reads_manifest_not_copy():
     assert "Get-FileHash" in workflow
     official = manifest["node"]["official_sha256"]["win-x64/node.exe"]
     assert official not in workflow
+    # Eleventh C: staged LICENSE hash gate reads the manifest
+    # registration too, never a hardcoded copy.
+    assert "license_sha256" in workflow
+    assert manifest["node"]["license_sha256"] not in workflow
     assert re.fullmatch(r"[0-9a-f]{64}", official)
     # Sidecar cores run on the pinned runtime before bundling, and
     # the workflow publishes no Release by itself.
@@ -221,6 +225,10 @@ def test_contract_ci_covers_all_dual_engine_tests():
                     "packaging/build_info.py",
                     "scripts/acceptance/install_lifecycle_e2e.ps1",
                     "tests/test_packaging_version_authority_equivalence.py"):
+        assert workflow.count(f'"{surface}"') == 2, surface
+    # Eleventh C: the ui2 packaging test reads both ui2 trees;
+    # changes there must trigger this workflow (it runs the test).
+    for surface in ("ui2-clean/**", "ui2-workbench/**"):
         assert workflow.count(f'"{surface}"') == 2, surface
     run_list = workflow.split("-m pytest", 1)[1]
     for name in ("test_installer_required_files.py",

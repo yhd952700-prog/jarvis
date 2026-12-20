@@ -203,6 +203,7 @@ export const METHOD_SCHEMAS: Record<
   "message.pages": opMethod(1),
   "skill.draft": opMethod(1),
   "skill.package": opMethod(1),
+  "workflow.definition": opMethod(1),
   "computer.lifecycle": opMethod(0),
   "approval.face": opMethod(0),
   "system.idle_sweep": {

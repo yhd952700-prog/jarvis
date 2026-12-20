@@ -2607,7 +2607,7 @@
         },
         {
           "name": "liuhao:compatibility",
-          "value": "钉版 24.24.0 满足 Rakazo ^24.24、OpenClaw >=24.16<25、Paperclip >=24.11。本机系统 Node 实测 v24.22.1，钉版 24.24.0 已另行实装于开发机 tools 目录供测试真跑，系统版差距登记于 packaging/dual-engine-manifest.json node.local_gap；payload 构建以 official_sha256 哈希门校验暂存 node.exe 为官方本体（非 exe 拒绝、LICENSE 官方形态门），组装后 smoke/verify/make_release/windows CI 以 dual_engine_payload 单一校验复核，缺失/不符中止出包。Windows 真机/CI 实跑未验。"
+          "value": "钉版 24.24.0 满足 Rakazo ^24.24、OpenClaw >=24.16<25、Paperclip >=24.11。本机系统 Node 实测 v24.22.1，钉版 24.24.0 已另行实装于开发机 tools 目录供测试真跑，系统版差距登记于 packaging/dual-engine-manifest.json node.local_gap；payload 构建以 official_sha256 哈希门校验暂存 node.exe 为官方本体（非 exe 拒绝、LICENSE 官方哈希门（CRLF 归一化等价）），组装后 smoke/verify/make_release/windows CI 以 dual_engine_payload 单一校验复核，缺失/不符中止出包。Windows 真机/CI 实跑未验。"
         },
         {
           "name": "liuhao:official-sha256:node-v24.24.0-win-x64.zip",
@@ -2620,6 +2620,10 @@
         {
           "name": "liuhao:official-sha256:win-x64/node.exe",
           "value": "48d1892809ac34d21aed7b21b3fbf6d6a4273b34a6637215e02f2d8fcefcb38e"
+        },
+        {
+          "name": "liuhao:license-sha256",
+          "value": "0d3371e921ea91519c5fb046f169eb2fb3ac3a9cee53d06a7e87604425dc491b"
         }
       ],
       "licenses": [
@@ -3876,6 +3880,98 @@
           "license": {
             "id": "MIT"
           }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-workflow-definition@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "name": "paperclip/dual-engine-workflow-definition",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "description": "Dual-engine component registered in compliance/DUAL-ENGINE-SBOM.json (upstream_core_port); bundled via packaging/dual-engine-manifest.json",
+      "purl": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-workflow-definition@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "properties": [
+        {
+          "name": "liuhao:registration",
+          "value": "compliance/DUAL-ENGINE-SBOM.json"
+        },
+        {
+          "name": "liuhao:dual-engine-type",
+          "value": "upstream_core_port"
+        },
+        {
+          "name": "liuhao:ported-into",
+          "value": "sidecar/src/workflow-definition.ts (IPC workflow.definition; Python adapter src/dual_engine/workflow_definition.py + src/workflow/definition.py)"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-paperclip-workflow-definition@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "name": "paperclip/workflow_definition",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "description": "Ported from Paperclip (paperclipai/paperclip) as src/dual_engine/workflow_definition.py; see src/integrations/paperclip/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/paperclipai/paperclip"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/paperclipai/paperclip/commit/76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-paperclip-workflow-definition@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "paperclipai/paperclip"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/dual_engine/workflow_definition.py"
+        },
+        {
+          "name": "liuhao:jarvis-paths",
+          "value": "src/dual_engine/workflow_definition.py; sidecar/src/workflow-definition.ts; src/workflow/definition.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "packages/shared/src/validators/"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "none (dual-engine core, always on; sidecar unavailable fails closed 503)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "wired default on: workflow definition create/update/duplicate/import judgement"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/paperclip/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/paperclip/THIRD_PARTY_NOTICES.md"
         }
       ]
     },

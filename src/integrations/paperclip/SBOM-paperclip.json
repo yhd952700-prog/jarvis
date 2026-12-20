@@ -46,6 +46,29 @@
         "src/model_hub/service.py"
       ],
       "wiring_status": "wired default on: Model Hub account handling, advisory handle + insert guard (fail-open)"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed 503)",
+      "jarvis_path": "src/dual_engine/workflow_definition.py",
+      "jarvis_paths": [
+        "src/dual_engine/workflow_definition.py",
+        "sidecar/src/workflow-definition.ts",
+        "src/workflow/definition.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine eleventh batch (2026-12-19): workflow definition normalisation/graph validation judgement true-ported to TypeScript sole authority sidecar/src/workflow-definition.ts (IPC workflow.definition, Space envelope guard, fail-closed 503 no fallback); Python src/workflow/definition.py judgement deleted, adapter only over src/dual_engine/workflow_definition.py. Validator form after packages/shared/src/validators/*; JARVIS node types/limits/error codes preserved. Runtime condition evaluation over live variables stays Python (context never crosses IPC).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/workflow-definition.ts) + Python adapter; validator form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators/"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/workflow/definition.py"
+      ],
+      "wiring_status": "wired default on: workflow definition create/update/duplicate/import judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",
