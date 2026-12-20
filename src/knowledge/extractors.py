@@ -15,11 +15,18 @@ content hash and retrieval already understand.
 
 Hard rules (stated, not hidden)
 ===============================
-* **A scanned / image-only PDF is an error, never an empty success.** If no page
-  yields a text layer the caller gets ``ScannedPdfError`` with
-  ``该 PDF 无文本层，需要 OCR，暂不支持``. Returning ``""`` would silently land
-  an empty document in the index and make every later search miss look like a
-  relevance problem.
+* **A scanned / image-only PDF is never an empty success.** Since be-add2
+  shard B (2026-12-20) it first goes through the render+OCR path
+  (``src/common/pdf_render`` pypdfium2 page images -> RapidOCR, capped
+  pages, ``ocr_needs_review`` metadata). When OCR/render is unavailable
+  the caller still gets ``ScannedPdfError`` with the exact contract
+  wording ``该 PDF 无文本层，需要 OCR，暂不支持``. Returning ``""`` would
+  silently land an empty document in the index and make every later
+  search miss look like a relevance problem.
+* **PDF division of authority**: text layer = pypdf (this module);
+  page-image rendering = pypdfium2 (``src/common/pdf_render``,
+  BSD-3-Clause/Apache-2.0). pdfium's own text API is deliberately not
+  exposed, so there is no second text authority to drift.
 * **Encrypted / corrupt files get their own error**, not a generic 500.
 * **Page numbers survive into chunk metadata** (``page``), so a search hit can
   say "来自第 N 页" instead of quoting an anonymous paragraph.
@@ -104,8 +111,9 @@ _CSV_SUFFIXES = frozenset({".csv"})
 _EMAIL_SUFFIXES = frozenset({".eml", ".msg"})
 #: 图片后缀：走 RapidOCR 识字后入库（0.4.6 F 组，6-3）。识别结果永远带
 #: ``ocr_needs_review`` 元数据，前端与检索结果里标明\"识别结果请核对\"。
-#: 扫描版 PDF 仍走原来的 422（该 PDF 无文本层，需要 OCR，暂不支持）——
-#: 整页 PDF 的 OCR 是下一步，不在本轮把 PDF 拆图去认。
+#: 扫描版 PDF 自 be-add2 分片 B 起走 pypdfium2 渲染页图 + RapidOCR
+#: （页数上限见 ExtractionLimits.max_pdf_ocr_pages）；OCR/渲染引擎
+#: 不在位时保持原 422 精确文案，绝不空成功。
 _IMAGE_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".webp", ".bmp"})
 
 SUPPORTED_SUFFIXES = (
@@ -139,6 +147,9 @@ class ExtractionLimits:
     #: 等待回传就强杀进程并抛 ``PdfPageTimeout``；窗口内返回但耗时超预算同样
     #: 判定超时（兼容慢页刚好卡在边界的场景）。
     pdf_page_timeout_seconds: float = 10.0
+    #: 扫描 PDF 渲染+OCR 页数上限：逐页渲染识别成本高，超限明确报错
+    #: 请拆分，不静默只认前几页冒充全本。
+    max_pdf_ocr_pages: int = 30
     max_extracted_chars: int = 2_000_000
     #: Garbled-text gate. A handful of replacement glyphs in a short note is
     #: noise; 20+ glyphs at a 15% ratio means the text layer is unusable.
@@ -736,8 +747,12 @@ def _extract_pdf(
 
     text = "\n\n".join(page_text for _, page_text in pages).strip()
     if not text:
-        # This is the line that keeps "success with an empty string" impossible.
-        raise ScannedPdfError(SCANNED_PDF_MESSAGE)
+        # Scanned PDF: render pages (pypdfium2) + OCR when both engines
+        # are present; otherwise the exact contract error below keeps
+        # "success with an empty string" impossible.
+        return _extract_scanned_pdf_ocr(
+            source, limits, page_count,
+            on_page=on_page, cancel_event=cancel_event)
     _check_chars(text, limits)
     quality = _quality_or_raise(text, limits, allow_low_quality)
 
@@ -753,6 +768,75 @@ def _extract_pdf(
             "parser": "pypdf",
         },
         quality=quality,
+    )
+
+
+def _extract_scanned_pdf_ocr(
+    source: ExtractionSource,
+    limits: ExtractionLimits,
+    page_count: int,
+    *,
+    on_page: Optional[Callable[[int, int], None]] = None,
+    cancel_event: Optional[threading.Event] = None,
+) -> ExtractedDocument:
+    """扫描 PDF：pypdfium2 渲染页图 -> RapidOCR 识字入库。
+
+    引擎任一不在位、页数超 OCR 上限、或一页都没认出字时，抛
+    ScannedPdfError（不在位时用合同精确文案）；识别结果永远带
+    ocr_needs_review 元数据，页码逐页保留。
+    """
+    from src.common.engines import EngineUnavailableError
+    from src.common.pdf_render import (
+        PdfRenderError,
+        PdfRenderUnavailableError,
+        render_pdf_page,
+    )
+    from src.ocr import ocr_available, ocr_image_bytes
+
+    if page_count > limits.max_pdf_ocr_pages:
+        raise ScannedPdfError(
+            f"该 PDF 无文本层且共 {page_count} 页，扫描 OCR 单次最多 "
+            f"{limits.max_pdf_ocr_pages} 页，请拆分后再上传")
+    if not ocr_available():
+        raise ScannedPdfError(SCANNED_PDF_MESSAGE)
+    data = _read_source_bytes(source)
+    ocr_pages: List[Tuple[int, str]] = []
+    for index in range(page_count):
+        if cancel_event is not None and cancel_event.is_set():
+            raise ExtractionCancelled(len(ocr_pages), page_count)
+        try:
+            rendered = render_pdf_page(data, index, scale=2.0)
+        except PdfRenderUnavailableError:
+            raise ScannedPdfError(SCANNED_PDF_MESSAGE) from None
+        except PdfRenderError as exc:
+            raise CorruptedDocument(str(exc)) from exc
+        try:
+            result = ocr_image_bytes(rendered.png, "page.png")
+        except EngineUnavailableError:
+            raise ScannedPdfError(SCANNED_PDF_MESSAGE) from None
+        except ValueError as exc:
+            raise CorruptedDocument(str(exc)) from exc
+        ocr_pages.append((index + 1, result.text))
+        if on_page is not None:
+            on_page(index + 1, page_count)
+    text = "\n\n".join(page_text for _, page_text in ocr_pages).strip()
+    if not text:
+        raise ScannedPdfError(SCANNED_PDF_MESSAGE)
+    _check_chars(text, limits)
+    return ExtractedDocument(
+        text=text,
+        file_type="pdf",
+        pages=ocr_pages,
+        page_count=page_count,
+        metadata={
+            "page_count": page_count,
+            "pages_with_text": sum(
+                1 for _, page_text in ocr_pages if page_text.strip()),
+            "parser": "pypdfium2-render+rapidocr",
+            "ocr_engine": "rapidocr",
+            "ocr_needs_review": True,
+            "ocr_note": "识别结果请核对",
+        },
     )
 
 
@@ -1456,11 +1540,19 @@ def _mail_document(
 
 
 def _html_to_text(raw: str) -> str:
-    # 邮件 HTML 正文收敛到 html_text 单出口（旧手写回调解析器已删，
-    # 此前引用已删类名会让 HTML 邮件入库直接 NameError）。
+    # 邮件 HTML 正文先经 nh3 单出口清洗（html_sanitize，be-add2
+    # 分片 A：script/style/iframe 子树、事件属性、javascript: URI
+    # 先剥），再收敛到 html_text 单出口提取文本。清洗/提取失败
+    # 返回空（邮件面既有契约：无正文走 EmptyDocument），不回落
+    # 未清洗原文。
+    from src.common.html_sanitize import (
+        HtmlSanitizeError,
+        clean_html_document,
+    )
+
     try:
-        return extract_html_text(raw).text
-    except HtmlTextError:
+        return extract_html_text(clean_html_document(raw)).text
+    except (HtmlTextError, HtmlSanitizeError):
         return ""
 
 

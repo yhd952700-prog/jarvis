@@ -845,8 +845,13 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         _require_owner(viewer)
         store = _store_or_503()
         locked = _locked(store)
+        # OS 钥匙串状态（keyring 单出口）：只报可用性/后端名/降级
+        # 原因，绝不摊 KEK 明文或条目名；前端保险库行单通道消费。
+        from src.common.os_keyring import os_keyring_status
+
         return {"locked": locked,
-                "total": None if locked else len(_list_entries(store))}
+                "total": None if locked else len(_list_entries(store)),
+                "os_keyring": os_keyring_status()}
 
     @router.post("/lock")
     def vault_lock(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
