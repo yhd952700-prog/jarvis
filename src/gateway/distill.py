@@ -98,47 +98,4 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
         return {"deleted": True, "example_id": example_id}
 
 
-    @router.get("/finetune/status")
-    def finetune_status(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
-        _require_root(viewer)
-        from src.ai.distill_finetune import CHANNEL_VERIFICATIONS
-
-        return {
-            "pipeline_status": "awaiting_paid_channel",
-            "note": "流水线已建到付费前一步：没有已核实可用且已配置的真训练通道，本期不产生训练费用、没有已训练的学生模型。",
-            "channels": CHANNEL_VERIFICATIONS,
-        }
-
-    @router.post("/finetune/export")
-    def finetune_export(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
-        _require_root(viewer)
-        from src.ai.distill_finetune import export_dataset, split_train_heldout
-
-        store = _get_store()
-        split = split_train_heldout(store)
-        heldout_ids = [ex["example_id"] for ex in split["heldout"]]
-        snapshot = export_dataset(store, exclude_ids=heldout_ids)
-        snapshot.pop("jsonl", None)
-        return {"snapshot": snapshot, "heldout_count": len(heldout_ids)}
-
-    @router.post("/finetune/submit")
-    def finetune_submit(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
-        _require_root(viewer)
-        from src.ai.distill_finetune import (
-            DeepSeekChannel,
-            FineTuneService,
-            export_dataset,
-            split_train_heldout,
-        )
-
-        store = _get_store()
-        split = split_train_heldout(store)
-        snapshot = export_dataset(
-            store, exclude_ids=[ex["example_id"] for ex in split["heldout"]]
-        )
-        return FineTuneService().submit_job(
-            DeepSeekChannel(), snapshot, base_model="deepseek-v4-flash"
-        )
-
-
     return router

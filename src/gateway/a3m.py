@@ -1335,11 +1335,6 @@ class DecideBody(BaseModel):
 
 # -- 自己（子账号与主账号都可用，只作用于自己）------------------------------- #
 
-@router.get("/me/key-status")
-def http_my_key_status(context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    """我自己的 Key 配了没有：只给“已配/未配”状态，不给 Key、不给掩码。"""
-    return own_key_status(context.principal)
-
 
 @router.get("/me/export")
 def http_my_export(

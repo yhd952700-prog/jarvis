@@ -142,7 +142,7 @@ def test_pushhub_overview_team_polling_owner_space_gated(env):
     c = env["client"]
     # alice（成员）发布自己的快照；本人与 root 轮询可见计数+成员名。
     _as(env, ALICE)
-    assert c.post("/v1/a2b/push/refresh").status_code == 200
+    a2b.publish_push_refresh(env["holder"]["viewer"][0])
     for viewer in (ALICE, BOSS):
         _as(env, viewer)
         body = c.get("/v1/a2a/overview").json()
@@ -157,7 +157,7 @@ def test_pushhub_overview_team_polling_owner_space_gated(env):
         assert body["overview"] is None and body["team"] is None, body
     # dave 发布自己的快照不覆盖 alice 的分槽；各自只见自己的。
     _as(env, DAVE)
-    assert c.post("/v1/a2b/push/refresh").status_code == 200
+    a2b.publish_push_refresh(env["holder"]["viewer"][0])
     body = c.get("/v1/a2a/overview").json()
     assert "乙小队机密成员" in _dump(body), body
     assert body["overview"]["data"]["tasks"]["total"] == 2, body
@@ -173,7 +173,7 @@ def test_pushhub_overview_team_polling_owner_space_gated(env):
     assert "乙小队机密" not in _dump(body), body
     assert body["overview"] is None and body["team"] is None, body
     # 移出后重新发布：只剩 legacy 计数与本人小队（现算口径不变）。
-    assert c.post("/v1/a2b/push/refresh").status_code == 200
+    a2b.publish_push_refresh(env["holder"]["viewer"][0])
     body = c.get("/v1/a2a/overview").json()
     assert body["overview"]["data"]["tasks"]["total"] == 1, body
 
@@ -181,7 +181,7 @@ def test_pushhub_overview_team_polling_owner_space_gated(env):
 def test_pushhub_ws_replay_and_live_owner_space_gated(env):
     c = env["client"]
     _as(env, ALICE)
-    assert c.post("/v1/a2b/push/refresh").status_code == 200
+    a2b.publish_push_refresh(env["holder"]["viewer"][0])
     # 祖先非成员连 WS：重放只得空 snapshot，直播收不到 alice 的
     # 快照（随后 manager 自己发布，先到的必须是自己的）。
     _as(env, MANAGER)
@@ -250,10 +250,10 @@ def test_remaining_task_ledger_legs_removed_owner_gated(env):
     c = env["client"]
     # 成员时：搁置/导出/晚间小结含乙 Space 任务与 legacy 任务。
     _as(env, DAVE)
-    body = c.get("/v1/a2b/tasks/stalled").json()
-    assert {t["task_id"] for t in body["stalled"]} == {
-        "task-d", "task-legacy"}, body
-    assert body["count"] == 2, body
+    from src.gateway.task_ledger import TaskLedger
+    stalled = a2b.detect_stalled_tasks(TaskLedger(), owner="dave")
+    assert {t["task_id"] for t in stalled} == {
+        "task-d", "task-legacy"}, stalled
     exported = a3s.collect_tasks_export("dave")
     assert {t["task_id"] for t in exported} == {"task-d", "task-legacy"}
     from src.tasks.routines import RoutineStore, build_evening_digest_text
@@ -263,49 +263,45 @@ def test_remaining_task_ledger_legs_removed_owner_gated(env):
     # 被移出后：三腿只剩 legacy，甲 Space 标题/计数不泄漏。
     assert env["store"].remove_member(env["space_id"], "dave",
                                        actor="alice")
-    body = c.get("/v1/a2b/tasks/stalled").json()
-    assert [t["task_id"] for t in body["stalled"]] == ["task-legacy"], body
-    assert body["count"] == 1, body
-    assert "乙成员机密" not in _dump(body), body
+    stalled = a2b.detect_stalled_tasks(TaskLedger(), owner="dave")
+    assert [t["task_id"] for t in stalled] == ["task-legacy"], stalled
+    assert "乙成员机密" not in _dump(stalled), stalled
     exported = a3s.collect_tasks_export("dave")
     assert [t["task_id"] for t in exported] == ["task-legacy"], exported
     text = build_evening_digest_text(routines, "dave")
     assert "乙成员机密" not in text and "无空间任务" in text, text
     # 正对照：alice 成员搁置腿见甲任务，root 导出本人名下口径不变。
     _as(env, ALICE)
-    body = c.get("/v1/a2b/tasks/stalled").json()
-    assert [t["task_id"] for t in body["stalled"]] == ["goal-a"], body
+    stalled = a2b.detect_stalled_tasks(TaskLedger(), owner="alice")
+    assert [t["task_id"] for t in stalled] == ["goal-a"], stalled
 
 
 def test_participants_human_waits_owner_space_gated(env):
     c = env["client"]
     _as(env, ALICE)
-    r = c.post("/v1/a2b/participants/record", json={
-        "session_id": "sess-a", "speaker": "甲公司机密员工",
-        "text": "甲机密发言", "responsible": ["甲机密负责项"]})
-    assert r.status_code == 200, r.text
+    a2b.record_turn("sess-a", "甲公司机密员工", "甲机密发言",
+                    responsible=["甲机密负责项"], owner="alice")
     a2b.request_human_decision(
         task_id="goal-a", question="甲机密问题", context_text="甲机密上下文",
         submitted_by="alice", owner="alice", bot_id="bot-a")
     # 祖先非成员：单查只得中性空形，续记被拒且零副作用。
     _as(env, MANAGER)
-    body = c.get("/v1/a2b/participants/sess-a").json()
+    body = a2b.session_participants("sess-a", viewer=env["ctx"](MANAGER))
     assert body["participants"] == [], body
     assert "甲机密" not in _dump(body), body
-    r = c.post("/v1/a2b/participants/record", json={
-        "session_id": "sess-a", "speaker": "manager",
-        "text": "越权续记", "responsible": []})
-    assert r.status_code == 422, r.text
-    body = c.get("/v1/a2b/human-waits/goal-a").json()
+    with pytest.raises(ValueError):
+        a2b.record_turn("sess-a", "manager", "越权续记",
+                        responsible=[], owner="manager")
+    body = a2b.human_wait_status("goal-a", viewer=env["ctx"](MANAGER))
     assert body["status"] == "not_waiting", body
     assert "甲机密" not in _dump(body), body
     # 正对照：alice 本人、root 可读，越权续记未落盘。
     for viewer in (ALICE, BOSS):
         _as(env, viewer)
-        body = c.get("/v1/a2b/participants/sess-a").json()
+        body = a2b.session_participants("sess-a", viewer=env["ctx"](viewer))
         assert "甲机密发言" in _dump(body), body
         assert "越权续记" not in _dump(body), body
-        body = c.get("/v1/a2b/human-waits/goal-a").json()
+        body = a2b.human_wait_status("goal-a", viewer=env["ctx"](viewer))
         assert "甲机密问题" in _dump(body), body
 
 
@@ -319,16 +315,16 @@ def test_notices_audit_ops_log_global_gated(env):
     a2a.save_state(state)
     a2b._log_operation("shell", "甲机密操作", 1, True, "甲机密详情")
     _as(env, MANAGER)
-    body = c.get("/v1/a2b/notices/audit").json()
+    body = a2b.audit_result_only_notices(viewer=env["ctx"](MANAGER))
     assert "甲违规" not in _dump(body), body
     assert body["total"] == 0, body
-    body = c.get("/v1/a2b/ops/log").json()
-    assert body["operations"] == [], body
-    assert "甲机密" not in _dump(body), body
+    operations = a2b.list_operation_log("", 50, viewer=env["ctx"](MANAGER))
+    assert operations == [], operations
+    assert "甲机密" not in _dump(operations), operations
     for viewer in (ALICE, BOSS):
         _as(env, viewer)
-        body = c.get("/v1/a2b/notices/audit").json()
+        body = a2b.audit_result_only_notices(viewer=env["ctx"](viewer))
         assert "甲违规通知标题" in _dump(body), body
     _as(env, BOSS)
-    body = c.get("/v1/a2b/ops/log").json()
-    assert "甲机密操作" in _dump(body), body
+    operations = a2b.list_operation_log("", 50, viewer=env["ctx"](BOSS))
+    assert "甲机密操作" in _dump(operations), operations

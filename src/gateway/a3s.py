@@ -1346,23 +1346,6 @@ class CustomEndpointBody(BaseModel):
     api_key: str = Field(..., min_length=1, max_length=512)
 
 
-@router.post("/models/custom")
-def http_add_custom_endpoint(body: CustomEndpointBody,
-                             context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    """新增自定义第三方模型地址（待确认；Hughes 点确认才生效）。"""
-    try:
-        return add_custom_endpoint(context.principal, body.name, body.base_url,
-                                   body.model, body.api_key)
-    except ValueError as exc:
-        raise deny(400, "A3S_CUSTOM_ENDPOINT_INVALID", str(exc)) from exc
-
-
-@router.get("/models/custom")
-def http_list_custom_endpoints(context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    return {"endpoints": list_custom_endpoints(context.principal),
-            "note": "待确认的地址还没生效，不会用来聊天；Key 只显示掩码，永不显示全。"}
-
-
 class GroupGuardBody(BaseModel):
     channel: str = Field("group", description="group（群聊）或 dm（1:1）")
     kind: str = Field("text", description="消息类型：text / approval / secret / draft / sensitive")
@@ -1390,11 +1373,6 @@ class AutoRollbackBody(BaseModel):
     dry_run: bool = Field(False, description="只演练，不真回滚")
 
 
-@router.get("/upgrade/auto-rollback/status")
-def http_auto_rollback_status() -> Dict[str, Any]:
-    return auto_rollback_status()
-
-
 @router.get("/upgrade/rollback-records")
 def http_rollback_records(context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
     return {"records": list_rollback_records(),
@@ -1413,28 +1391,6 @@ def http_cap_policy() -> Dict[str, Any]:
 
 class VoiceCommandBody(BaseModel):
     text: str = Field(..., min_length=1, max_length=2000)
-
-
-@router.post("/voice/command")
-def http_voice_command(body: VoiceCommandBody,
-                       context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    """语音入口：先分危险级；危险的进“等你确认”，语音里不直接执行。"""
-    return submit_voice_command(body.text, owner=context.principal)
-
-
-@router.get("/voice/pending")
-def http_voice_pending(context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    items = list_voice_pending(context.principal)
-    return {"pending": items, "count": len(items)}
-
-
-@router.post("/voice/pending/{confirmation_id}/confirm")
-def http_voice_confirm(confirmation_id: str,
-                       context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    try:
-        return confirm_voice_command(context.principal, confirmation_id)
-    except LookupError as exc:
-        raise deny(404, "A3S_VOICE_PENDING_NOT_FOUND", str(exc)) from exc
 
 
 class ExportByTypeBody(BaseModel):

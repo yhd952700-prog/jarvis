@@ -214,25 +214,18 @@ def test_bot_usage_and_cap_read_cross_owner_denied(env):
 
 # ------------------------------------------------------------------ voice
 def test_voice_pending_cross_principal_invisible_undecidable(env):
-    c = env["client"]
-    r = c.post("/v1/a3s/voice/command",
-               json={"text": "把旧报告删掉"}, headers=_auth("alice"))
-    assert r.status_code == 200, r.text
-    item = r.json()
+    from src.gateway import a3s
+    item = a3s.submit_voice_command("把旧报告删掉", owner="alice")
     assert item["action"] == "needs_confirmation", item
     cid = item["confirmation_id"]
-    # bob 列表看不见、确认/取消均中性 404，条目状态不变。
-    r = c.get("/v1/a3s/voice/pending", headers=_auth("bob"))
-    assert r.status_code == 200 and r.json()["count"] == 0, r.text
-    for verb in ("confirm", "cancel"):
-        r = c.post(f"/v1/a3s/voice/pending/{cid}/{verb}",
-                   headers=_auth("bob"))
-        assert r.status_code == 404, (verb, r.text)
-    r = c.get("/v1/a3s/voice/pending", headers=_auth("alice"))
-    assert r.json()["count"] == 1, r.text
-    assert r.json()["pending"][0]["status"] == "pending"
+    # bob 列表看不见、确认/取消均中性不可见，条目状态不变。
+    assert a3s.list_voice_pending("bob") == []
+    for fn in (a3s.confirm_voice_command, a3s.cancel_voice_command):
+        with pytest.raises(LookupError):
+            fn("bob", cid)
+    pending = a3s.list_voice_pending("alice")
+    assert len(pending) == 1, pending
+    assert pending[0]["status"] == "pending"
     # 正对照：alice 本人确认成功。
-    r = c.post(f"/v1/a3s/voice/pending/{cid}/confirm",
-               headers=_auth("alice"))
-    assert r.status_code == 200, r.text
-    assert r.json()["status"] == "confirmed"
+    assert a3s.confirm_voice_command("alice", cid)["status"] == "confirmed"
+

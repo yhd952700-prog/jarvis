@@ -2304,15 +2304,6 @@ def post_run_backup_now(context=Depends(_write_principal)) -> Dict[str, Any]:
         raise HTTPException(status_code=409, detail=f"备份没跑成：{exc}") from exc
 
 
-@router.get("/invites/{token}")
-def get_invite(token: str) -> Dict[str, Any]:
-    """邀请链接查询入口已停用（同上，只关入口，不删底层函数）。"""
-    raise HTTPException(
-        status_code=410,
-        detail={"code": "INVITE_DISABLED", "message": "邀请链接已停用，请走注册＋批准。"},
-    )
-
-
 @router.get("/usage/bot/{bot_id}")
 def get_bot_usage(bot_id: str, month: Optional[str] = Query(None),
                   context=Depends(_principal)) -> Dict[str, Any]:
