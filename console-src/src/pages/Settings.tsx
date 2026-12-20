@@ -69,6 +69,7 @@ function SyncSection(){
  return <section id="settings-sync" aria-label="跨设备同步"><h2>跨设备同步</h2>
  {s.loading?<div className="wb-empty" role="status">正在加载…</div>:s.error?<div className="wb-notice" role="alert">{s.error}</div>:<>
  <p>状态：{d?.enabled?"已开启":"已关闭（默认关）"}；本机节点 {d?.node_id||"—"}；合并引擎 {d?.merge_engine||"—"}；已跟踪实体 {d?.tracked_entities??0} 个；已签发配对令牌 {d?.pairing_tokens_issued??0} 个。</p>
+ <p>离线队列：{d?.offline_queue?`排队中 ${d.offline_queue.queued_total??0} 个任务（待执行 ${d.offline_queue.pending??0}、待分配 ${d.offline_queue.pending_assignment??0}），执行中 ${d.offline_queue.running??0} 个；断网关机不丢，同步到另一台可续跑。`:"暂时读不到任务台账。"}</p>
  {Array.isArray(d?.peers)&&d.peers.length>0?<table className="wb-table"><thead><tr><th>设备</th><th>地址</th><th>上次同步</th><th>操作</th></tr></thead><tbody>{d.peers.map((p:any,i:number)=><tr key={i}><td>{p.name||"未命名设备"}</td><td>{p.base_url||"—"}</td><td>{p.last_sync_at||"从未"}</td><td><button className="wb-primary-btn" disabled={!d?.enabled} onClick={()=>run(p.name)}>立即同步</button></td></tr>)}</tbody></table>:<p>暂无已配对设备。</p>}
  {Array.isArray(d?.recent_conflicts)&&d.recent_conflicts.length>0?<><h3>最近同步冲突（已按 CRDT 收敛并留痕）</h3><ul>{d.recent_conflicts.map((c:any,i:number)=><li key={i}>{c.at||""} {c.kind||""}/{c.id||""}：{c.reason||""}</li>)}</ul></>:<p>暂无同步冲突。</p>}
  <div className="wb-page-actions"><button className="wb-primary-btn" onClick={toggle}>{d?.enabled?"关闭多端同步":"开启多端同步"}</button><span role="status">{msg}</span></div>

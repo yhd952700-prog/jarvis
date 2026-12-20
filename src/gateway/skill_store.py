@@ -228,6 +228,7 @@ class SkillStore:
         dependencies: Any = None,
         capabilities: Any = None,
         declared_permissions: Iterable[str] = (),
+        permission_manifest: Any = None,
         declared_risk: Any = "",
         content: Optional[str] = None,
         origin: Optional[str] = None,
@@ -277,6 +278,10 @@ class SkillStore:
                     "dependencies": normalize_dependencies(dependencies),
                     "capabilities": clean_caps,
                     "declared_permissions": _normalize_str_list(declared_permissions),
+                    "permission_manifest": (
+                        dict(permission_manifest)
+                        if isinstance(permission_manifest, dict) else {}
+                    ),
                     "declared_risk": str(declared_risk or "").strip().lower(),
                     "content": content,
                     "origin": origin,
@@ -353,6 +358,8 @@ class SkillStore:
         description: Any = None,
         source_tier: Any = None,
         category: Any = None,
+        declared_permissions: Any = None,
+        permission_manifest: Any = None,
     ) -> Dict[str, Any]:
         """升级后同步包级字段（版本/作者/依赖/说明）。
 
@@ -378,6 +385,11 @@ class SkillStore:
                     record["source_tier"] = str(source_tier or "").strip().lower()
                 if category is not None:
                     record["category"] = str(category or "").strip()[:40]
+                if declared_permissions is not None:
+                    record["declared_permissions"] = _normalize_str_list(
+                        declared_permissions)
+                if isinstance(permission_manifest, dict):
+                    record["permission_manifest"] = dict(permission_manifest)
                 record["updated_at"] = _now()
                 document["skills"][skill_id] = record
                 self._write_document(document)
