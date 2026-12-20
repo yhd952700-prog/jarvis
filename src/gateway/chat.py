@@ -865,9 +865,37 @@ def _route_decision(req: "ChatRequest", principal: str) -> tuple:
             active = bool(
                 get_account_settings(account).get("cost_routing_enabled", True)
             )
+            if active:
+                # 成本路由质量闭环（下一档 E）：轻档成功率可信跌破
+                # 质量线时自动停降级，质量优先于省钱。
+                from ..ai.routing_quality import light_allowed
+
+                active = light_allowed()
         except Exception:  # noqa: BLE001 - 设置读取失败按未开启（故障兜底，非默认口径；默认开见 a2a.get_account_settings）
             active = False
     return grade, active
+
+
+def _record_routing_outcome(assistant, grade: str, active: bool,
+                            success: bool) -> None:
+    """成本路由质量账：只记省档生效轮，升档按轻档失败计。"""
+    if grade != "light" or not active:
+        return
+    try:
+        from ..ai.routing_quality import record_outcome
+
+        escalated = bool(
+            getattr(assistant.provider, "last_fell_back_from", None) or []
+        )
+        pick = getattr(assistant, "auto_pick", None) or {}
+        record_outcome(
+            grade,
+            success=success,
+            escalated=escalated,
+            estimated_savings_usd=pick.get("estimated_savings_usd"),
+        )
+    except Exception:  # noqa: BLE001 - 质量账故障不拖垮聊天
+        logger.warning("routing quality record failed", exc_info=True)
 
 
 def _distill_fewshot_block(
@@ -1992,6 +2020,10 @@ def chat(
                     tokens_cache_write=int(usage.get("tokens_cache_write") or 0) if not estimated else 0,
                 )
                 _mark_served_model_verified(assistant, principal)
+        _record_routing_outcome(
+            assistant, route_grade, _route_active,
+            result.get("status") == "completed",
+        )
         if result.get("status") == "denied":
             raise _denial_http_error(result)
         response = ChatResponse(
@@ -2349,6 +2381,10 @@ def chat_stream(
                 str(getattr(assistant, "last_turn_status", "") or "completed")
                 if finished
                 else "interrupted"
+            )
+            _record_routing_outcome(
+                assistant, route_grade, _route_active,
+                turn_status == "completed",
             )
             correlation_id = str(
                 getattr(assistant, "last_turn_correlation_id", "") or ""
