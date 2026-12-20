@@ -255,17 +255,8 @@ class AsanaAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
             self._status = ConnectionStatus.ERROR
             raise self._handle_error(f"Connection error: {e}")
 
-    def disconnect(self) -> bool:
-        self._status = ConnectionStatus.DISCONNECTED
-        self._user_gid = None
-        self._user_name = None
-        self._user_email = None
-        self._workspace_gid = None
-        self._cached_tasks = {}
-        self._cached_projects = {}
-        self._session = None
-        self._logger.info("Disconnected from Asana")
-        return True
+    _disconnect_label = 'Asana'
+    _disconnect_resets = {"_user_gid": None, "_user_name": None, "_user_email": None, "_workspace_gid": None, "_cached_tasks": dict, "_cached_projects": dict, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
@@ -277,9 +268,9 @@ class AsanaAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
             "cached_projects": len(self._cached_projects),
         })
 
-    def test_connection(self) -> bool:
-        return self._probe_connection(
-            lambda: "gid" in self._api_call("users/me").get("data", {}))
+    _probe_args = ('users/me',)
+    _probe_path = ('data',)
+    _probe_key = 'gid'
 
     # ------------------------------------------------------------------
     # Tasks

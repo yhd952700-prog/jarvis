@@ -35,6 +35,7 @@ from src._time import utc_now_iso_aware as utc_now_iso
 from src.common.data_paths import hidden_repo_store_path
 from src.common.json_codec import dumps_json
 from src.common.json_codec import loads_or as _loads
+from src.common.close_context import CloseContextMixin
 from src.common.sqlite_store import SqliteCloseMixin
 
 DB_ENV_VAR = "JARVIS_MODEL_HUB_DB"
@@ -174,7 +175,7 @@ def _binding_row(row: sqlite3.Row) -> Dict[str, Any]:
     return d
 
 
-class ModelHubStore(SqliteCloseMixin):
+class ModelHubStore(SqliteCloseMixin, CloseContextMixin):
     """SQLite 实体存取。线程安全（单连接 + 锁串行化）。"""
 
     def __init__(self, db_path: Optional[str] = None) -> None:
@@ -218,12 +219,6 @@ class ModelHubStore(SqliteCloseMixin):
             self._conn.commit()
 
     # ------------------------------------------------------------------ #
-
-    def __enter__(self) -> "ModelHubStore":
-        return self
-
-    def __exit__(self, *exc: Any) -> None:
-        self.close()
 
     @contextmanager
     def transaction(self) -> Iterator[None]:

@@ -248,14 +248,8 @@ class JiraAdapter(BaseIntegrationAdapter):
             self._status = ConnectionStatus.ERROR
             raise self._handle_error(f"Connection error: {e}")
 
-    def disconnect(self) -> bool:
-        """Disconnect from Jira."""
-        self._status = ConnectionStatus.DISCONNECTED
-        self._current_user = None
-        self._server_info = None
-        self._session = None
-        self._logger.info("Disconnected from Jira")
-        return True
+    _disconnect_label = 'Jira'
+    _disconnect_resets = {"_current_user": None, "_server_info": None, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
@@ -265,9 +259,8 @@ class JiraAdapter(BaseIntegrationAdapter):
             "base_url": self.config.base_url,
         })
 
-    def test_connection(self) -> bool:
-        return self._probe_connection(
-            lambda: "accountId" in self._api_call("GET", "rest/api/3/myself"))
+    _probe_args = ('GET', 'rest/api/3/myself')
+    _probe_key = 'accountId'
 
     # ------------------------------------------------------------------
     # Issue management

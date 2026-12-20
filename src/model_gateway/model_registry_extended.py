@@ -331,7 +331,26 @@ class RegisteredModelExtended:
         )
 
 
-class ModelRegistryExtended:
+class ModelDictMixin:
+    """模型字典查询唯一权威（backend-five20 分片 B）。
+
+    ModelRegistryExtended 与 router.SmartRouter 此前各写一份
+    相同的 get/list（持 ``_models`` 字典按 id 取、列全部）。
+    注册/索引/路由判定仍归各自，本 mixin 只收查询面。
+    """
+
+    _models: Dict[str, "RegisteredModelExtended"]
+
+    def get(self, model_id: str) -> Optional["RegisteredModelExtended"]:
+        """Get a model by ID, or None if not registered."""
+        return self._models.get(model_id)
+
+    def list_all(self) -> List["RegisteredModelExtended"]:
+        """List all registered models."""
+        return list(self._models.values())
+
+
+class ModelRegistryExtended(ModelDictMixin):
     """Extended model registry with rich metadata management.
 
     Supports:
@@ -378,17 +397,6 @@ class ModelRegistryExtended:
         model = self._models.pop(model_id, None)
         if model:
             self._remove_from_indexes(model)
-
-    def get(self, model_id: str) -> Optional[RegisteredModelExtended]:
-        """Get a model by ID.
-
-        Args:
-            model_id: Model identifier
-
-        Returns:
-            The model if found, None otherwise
-        """
-        return self._models.get(model_id)
 
     def update(self, model: RegisteredModelExtended) -> None:
         """Update an existing model.
@@ -445,14 +453,6 @@ class ModelRegistryExtended:
     # ------------------------------------------------------------------
     # Query and filtering
     # ------------------------------------------------------------------
-
-    def list_all(self) -> List[RegisteredModelExtended]:
-        """List all registered models.
-
-        Returns:
-            List of all models
-        """
-        return list(self._models.values())
 
     def filter_by_capability(
         self, capability: Capability

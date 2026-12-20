@@ -254,16 +254,8 @@ class ClickUpAdapter(BaseIntegrationAdapter):
             self._status = ConnectionStatus.ERROR
             raise self._handle_error(f"Connection error: {e}")
 
-    def disconnect(self) -> bool:
-        self._status = ConnectionStatus.DISCONNECTED
-        self._user_id = None
-        self._username = None
-        self._workspace_id = None
-        self._cached_tasks = {}
-        self._cached_lists = {}
-        self._session = None
-        self._logger.info("Disconnected from ClickUp")
-        return True
+    _disconnect_label = 'ClickUp'
+    _disconnect_resets = {"_user_id": None, "_username": None, "_workspace_id": None, "_cached_tasks": dict, "_cached_lists": dict, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
@@ -274,9 +266,8 @@ class ClickUpAdapter(BaseIntegrationAdapter):
             "cached_lists": len(self._cached_lists),
         })
 
-    def test_connection(self) -> bool:
-        return self._probe_connection(
-            lambda: "user" in self._api_call("user"))
+    _probe_args = ('user',)
+    _probe_key = 'user'
 
     # ------------------------------------------------------------------
     # Tasks (CRUD)

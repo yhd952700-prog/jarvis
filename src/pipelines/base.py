@@ -223,6 +223,16 @@ class PipelineStage(ABC, Generic[T, R]):
         """Current status of this stage."""
         return self._status
 
+    @property
+    def stats(self) -> Any:
+        """Statistics from the most recent operation.
+
+        唯一权威（backend-five20 分片 B）：BaseSink/BaseSource/
+        BaseTransform 此前各写一份相同的 stats 属性（返回各自
+        ``_stats``）；统计类型仍归各基类初始化。
+        """
+        return self._stats
+
     @abstractmethod
     def process(self, data: T, context: PipelineContext) -> R:
         """Process the input data and return output.

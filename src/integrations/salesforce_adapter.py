@@ -224,15 +224,8 @@ class SalesforceAdapter(BaseIntegrationAdapter):
             self._status = ConnectionStatus.ERROR
             raise self._handle_error(f"Connection error: {e}")
 
-    def disconnect(self) -> bool:
-        """Disconnect from Salesforce."""
-        self._status = ConnectionStatus.DISCONNECTED
-        self._user_id = None
-        self._username = None
-        self._org_id = None
-        self._session = None
-        self._logger.info("Disconnected from Salesforce")
-        return True
+    _disconnect_label = 'Salesforce'
+    _disconnect_resets = {"_user_id": None, "_username": None, "_org_id": None, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
@@ -242,9 +235,8 @@ class SalesforceAdapter(BaseIntegrationAdapter):
             "org_id": self._org_id,
         })
 
-    def test_connection(self) -> bool:
-        return self._probe_connection(
-            lambda: "ConcurrentAsyncGetReportInstances" in self._api_call("GET", "limits"))
+    _probe_args = ('GET', 'limits')
+    _probe_key = 'ConcurrentAsyncGetReportInstances'
 
     # ------------------------------------------------------------------
     # Object CRUD

@@ -22,7 +22,8 @@ import time
 import weakref
 from typing import Any, Callable, Optional
 
-__all__ = ["BreakerCore", "BreakerUnavailable", "breaker_snapshot"]
+__all__ = ["BreakerCore", "BreakerShellMixin", "BreakerUnavailable",
+           "breaker_snapshot"]
 
 
 class BreakerUnavailable(RuntimeError):
@@ -232,3 +233,63 @@ def breaker_snapshot() -> dict:
         **counts,
         "open_names": open_names,
     }
+
+
+class BreakerShellMixin:
+    """熔断壳属性面唯一权威（backend-five20 分片 B）。
+
+    model_gateway router.CircuitBreaker 与 load_balancer.
+    EndpointCircuitBreaker 此前各写一份相同的 state 映射
+    （closed/open/half_open -> 各自枚举）、state setter
+    （CLOSED 清零 / OPEN 按阈值记失败）、failure_count /
+    success_count 兼容赋值面。判定仍归 BreakerCore/pybreaker；
+    本 mixin 只收壳属性。子类声明 ``_breaker_state_enum`` 与
+    ``_breaker_open_threshold()``，可选 ``_on_breaker_reset()``
+    钩子（load_balancer 清半开簿记）。
+    """
+
+    _core: BreakerCore
+    _breaker_state_enum: Any
+
+    def _breaker_open_threshold(self) -> int:  # pragma: no cover
+        raise NotImplementedError
+
+    def _on_breaker_reset(self) -> None:
+        """CLOSED 赋值后的子类簿记清理（缺省无）。"""
+
+    @property
+    def state(self) -> Any:
+        enum = self._breaker_state_enum
+        return {
+            "closed": enum.CLOSED,
+            "open": enum.OPEN,
+            "half_open": enum.HALF_OPEN,
+        }[self._core.state]
+
+    @state.setter
+    def state(self, value: Any) -> None:
+        enum = self._breaker_state_enum
+        if value == enum.CLOSED:
+            self._core.reset()
+            self._on_breaker_reset()
+        elif value == enum.OPEN:
+            for _ in range(self._breaker_open_threshold()):
+                self._core.record_failure()
+
+    @property
+    def failure_count(self) -> int:
+        return self._core.fail_counter
+
+    @failure_count.setter
+    def failure_count(self, value: int) -> None:
+        # 兼容旧赋值面：只接受清零（判定归 pybreaker，不手写计数）。
+        if value == 0:
+            self._core.reset()
+
+    @property
+    def success_count(self) -> int:
+        return self._core.success_counter
+
+    @success_count.setter
+    def success_count(self, value: int) -> None:
+        pass  # 判定归 pybreaker，旧赋值面保留为无操作

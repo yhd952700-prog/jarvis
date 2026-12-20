@@ -286,17 +286,8 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
             self._status = ConnectionStatus.ERROR
             raise self._handle_error(f"Connection error: {e}")
 
-    def disconnect(self) -> bool:
-        self._status = ConnectionStatus.DISCONNECTED
-        self._account_first_name = None
-        self._account_last_name = None
-        self._account_email = None
-        self._cached_contacts = {}
-        self._cached_lists = {}
-        self._webhooks = []
-        self._session = None
-        self._logger.info("Disconnected from Brevo")
-        return True
+    _disconnect_label = 'Brevo'
+    _disconnect_resets = {"_account_first_name": None, "_account_last_name": None, "_account_email": None, "_cached_contacts": dict, "_cached_lists": dict, "_webhooks": list, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
@@ -307,9 +298,8 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
             "webhooks": len(self._webhooks),
         })
 
-    def test_connection(self) -> bool:
-        return self._probe_connection(
-            lambda: "email" in self._api_call("account"))
+    _probe_args = ('account',)
+    _probe_key = 'email'
 
     # ------------------------------------------------------------------
     # Transactional email

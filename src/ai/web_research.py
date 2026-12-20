@@ -39,7 +39,9 @@ from concurrent.futures import (
     TimeoutError as FutureTimeout,
     as_completed,
 )
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
+
+from src.common.as_dict import AsDictMixin
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence
@@ -112,7 +114,7 @@ _TIME_SENSITIVE = (
 
 
 @dataclass(frozen=True)
-class SourceItem:
+class SourceItem(AsDictMixin):
     """One real, citable web source."""
 
     title: str
@@ -120,9 +122,6 @@ class SourceItem:
     site: str
     published_at: str = ""
     snippet: str = ""
-
-    def as_dict(self) -> Dict[str, Any]:
-        return asdict(self)
 
 
 @dataclass

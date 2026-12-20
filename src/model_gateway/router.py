@@ -20,10 +20,11 @@ from dataclasses import dataclass, field
 from enum import Enum, auto
 from typing import Any, Callable, Dict, List, Optional, Set
 
-from src.common.circuit_breaking import BreakerCore
+from src.common.circuit_breaking import BreakerCore, BreakerShellMixin
 
 from .model_registry_extended import (
     Capability,
+    ModelDictMixin,
     ModelTier,
     ModelStatus,
     RegisteredModelExtended,
@@ -129,13 +130,18 @@ class CircuitBreakerState(Enum):
     HALF_OPEN = auto()
 
 
-class CircuitBreaker:
+class CircuitBreaker(BreakerShellMixin):
     """模型端点熔断壳（trigger 分片A）：判定唯一权威 pybreaker。
 
     经 src.common.circuit_breaking BreakerCore 单出口；保留
     record_success/record_failure/can_send_request/state 契约。
     语义迁移：closed 成功清零连续失败（旧递减 1）。
     """
+
+    _breaker_state_enum = CircuitBreakerState
+
+    def _breaker_open_threshold(self) -> int:
+        return self.failure_threshold
 
     def __init__(
         self,
@@ -165,40 +171,6 @@ class CircuitBreaker:
             for _ in range(failure_threshold):
                 self._core.record_failure()
 
-    @property
-    def state(self) -> CircuitBreakerState:
-        return {
-            "closed": CircuitBreakerState.CLOSED,
-            "open": CircuitBreakerState.OPEN,
-            "half_open": CircuitBreakerState.HALF_OPEN,
-        }[self._core.state]
-
-    @state.setter
-    def state(self, value: CircuitBreakerState) -> None:
-        if value == CircuitBreakerState.CLOSED:
-            self._core.reset()
-        elif value == CircuitBreakerState.OPEN:
-            for _ in range(self.failure_threshold):
-                self._core.record_failure()
-
-    @property
-    def failure_count(self) -> int:
-        return self._core.fail_counter
-
-    @failure_count.setter
-    def failure_count(self, value: int) -> None:
-        # 兼容旧赋值面：只接受清零（判定归 pybreaker，不手写计数）。
-        if value == 0:
-            self._core.reset()
-
-    @property
-    def success_count(self) -> int:
-        return self._core.success_counter
-
-    @success_count.setter
-    def success_count(self, value: int) -> None:
-        pass  # 判定归 pybreaker，旧赋值面保留为无操作
-
     def record_failure(self) -> None:
         self.last_failure_time = time.time()
         self._core.record_failure()
@@ -211,7 +183,7 @@ class CircuitBreaker:
         return self._core.can_execute()
 
 
-class SmartRouter:
+class SmartRouter(ModelDictMixin):
     """Enhanced smart model router with multiple strategies.
 
     Supports:
@@ -226,6 +198,9 @@ class SmartRouter:
         router = SmartRouter(registry)
         decision = router.route(RoutingRequest(task_type=TaskType.CODE_GENERATION))
     """
+
+    get_model = ModelDictMixin.get
+    list_models = ModelDictMixin.list_all
 
     def __init__(
         self,
@@ -277,25 +252,6 @@ class SmartRouter:
         self._models.pop(model_id, None)
         self._circuit_breakers.pop(model_id, None)
         self._load_counters.pop(model_id, None)
-
-    def get_model(self, model_id: str) -> Optional[RegisteredModelExtended]:
-        """Get a model by ID.
-
-        Args:
-            model_id: Model identifier
-
-        Returns:
-            The model if found, None otherwise
-        """
-        return self._models.get(model_id)
-
-    def list_models(self) -> List[RegisteredModelExtended]:
-        """List all registered models.
-
-        Returns:
-            List of all registered models
-        """
-        return list(self._models.values())
 
     # ------------------------------------------------------------------
     # Rules engine
