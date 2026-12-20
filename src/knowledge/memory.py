@@ -711,31 +711,6 @@ class MemoryManager:
             stats["total"] += len(items)
         return stats
 
-    @observe("memory.consolidate")
-    def consolidate(self) -> Dict[str, int]:
-        """
-        Memory consolidation: promote important working/episodic memories
-        to semantic/procedural tiers based on access patterns and importance.
-        """
-        promoted = 0
-        # Promote high-importance working memories to episodic
-        working = self.get_tier_memories(MemoryTier.WORKING)
-        for item in working:
-            if item.importance > 0.7 or item.access_count > 5:
-                item.tier = MemoryTier.EPISODIC
-                self.backend.update(item)
-                promoted += 1
-
-        # Promote high-access episodic to semantic
-        episodic = self.get_tier_memories(MemoryTier.EPISODIC)
-        for item in episodic:
-            if item.importance > 0.8 or item.access_count > 20:
-                item.tier = MemoryTier.SEMANTIC
-                self.backend.update(item)
-                promoted += 1
-
-        return {"promoted": promoted}
-
     def export_memories(self, tier: Optional[MemoryTier] = None) -> List[Dict[str, Any]]:
         """Export memories for backup/migration"""
         items = []
@@ -819,8 +794,7 @@ if __name__ == "__main__":
     stats = mm.get_stats()
     print(f"\nMemory stats: {stats}")
 
-    # Consolidation
-    result = mm.consolidate()
-    print(f"\nConsolidation: {result}")
+    # 记忆整理唯一权威在 kernels/memory 睡眠整理
+    # （MemoryKernel.sleep_consolidate），此处不再自带手写晋升面。
 
     print("\n✅ MemoryManager test passed")

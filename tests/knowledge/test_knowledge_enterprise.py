@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import io
 import sqlite3
-import zipfile
 
 import pytest
 from fastapi import FastAPI
@@ -221,28 +220,16 @@ def test_unsupported_file_type_and_missing_category():
 
 
 def _write_xlsx(path):
-    with zipfile.ZipFile(path, "w") as archive:
-        archive.writestr(
-            "xl/workbook.xml",
-            '<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
-            ' xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
-            '<sheets><sheet name="合同台账" sheetId="1" r:id="rId1"/></sheets></workbook>',
-        )
-        archive.writestr(
-            "xl/_rels/workbook.xml.rels",
-            '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-            '<Relationship Id="rId1" Type="worksheet" Target="worksheets/sheet1.xml"/></Relationships>',
-        )
-        archive.writestr(
-            "xl/worksheets/sheet1.xml",
-            '<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-            "<sheetData>"
-            '<row r="1"><c r="A1" t="inlineStr"><is><t>合同编号</t></is></c>'
-            '<c r="B1" t="inlineStr"><is><t>金额</t></is></c></row>'
-            '<row r="2"><c r="A2" t="inlineStr"><is><t>HT-2026-001</t></is></c>'
-            '<c r="B2"><v>12000</v></c></row>'
-            "</sheetData></worksheet>",
-        )
+    # 真 XLSX（openpyxl 写出）：旧夹具是手拼的最小 zip（无 [Content_Types]），
+    # 只有旧手写解析器认；单一出口 openpyxl 对不合规包 fail-closed。
+    from openpyxl import Workbook
+
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "合同台账"
+    sheet.append(["合同编号", "金额"])
+    sheet.append(["HT-2026-001", 12000])
+    workbook.save(path)
 
 
 def test_xlsx_extraction_is_searchable(tmp_path):
@@ -404,7 +391,9 @@ def test_http_seed_categories_status_and_expiring(client):
     status = client.get("/v1/knowledge/enterprise/status")
     assert status.status_code == 200
     assert status.json()["documents"] == 0
-    assert "xlsx" in status.json()["supported_types"]
+    supported = status.json()["supported_types"]
+    for fmt in ("xlsx", "pptx", "odt", "eml", "msg"):
+        assert fmt in supported
 
     expiring = client.get("/v1/knowledge/enterprise/expiring?days=30")
     assert expiring.status_code == 200

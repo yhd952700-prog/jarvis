@@ -14,17 +14,17 @@
 // Demo mode is labelled local data and offers only the local
 // mark-done intent. No HTML-string channel, no component-local style.
 //
-// Drag board (fe-preview B): @dnd-kit/core is the single drag
-// authority (see dnd-shared). Cards drag onto an employee chip
-// (reassign, POST /v1/tasks/batch action=assign via the host
-// adapter) or onto a status column (action=set_status). Only
-// manual ledger transitions are droppable: 待指派/待执行/已取消.
-// 执行中/复核中/已完成/失败 are decided by execution and
-// verification, never by dragging a card, so those columns reject
-// drops with an honest message instead of faking a state. The
-// board applies an optimistic override, and a rejected save rolls
-// the card back and surfaces the server error. Every drag action
-// also has a select/menu equivalent on the card and in list view.
+// Drag board (fe-preview B): @dnd-kit/core single drag authority;
+// manual transitions only, system states reject drops honestly.
+//
+// Task market (taskmarket shard C): the same work-page task surface
+// also consumes GET /v1/team/market (candidate reputation/load +
+// open tasks + review-independence state) with claim / auto-assign
+// intents through the single JarvisAdapter channel. No new entry,
+// no second state source: the host store owns the snapshot, the
+// server stays the assignment authority, and a failed or missing
+// market read is shown as-is — never dressed up as an empty market
+// or as independent review. Live mode only; demo shows no card.
 //
 // Workflow run recovery (global3 shard B): the work page also
 // consumes GET /v1/workflow/runs + /runs/{id}/recovery-status
@@ -35,6 +35,7 @@
 // as persisted/recovered. Live mode only; demo shows no card.
 import React, { useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
+
 import {
   DndContext,
   DragOverlay,
@@ -70,6 +71,23 @@ export interface IslandTaskDetail {
   // empty for tasks never reviewed (zero visual change).
   reviews: { verdictLabel: string; summary: string }[];
 }
+export interface IslandMarketCandidate {
+  id: string;
+  name: string;
+  scoreLabel: string;
+  completedLabel: string;
+  failedLabel: string;
+  loadLabel: string;
+  available: boolean;
+}
+export interface IslandMarket {
+  err: string;
+  candidates: IslandMarketCandidate[];
+  openTasks: { id: string; title: string; statusLabel: string }[];
+  // Host-computed from the backend payload verbatim: independent /
+  // not independent / not reported are three distinct labels.
+  reviewLabel: string;
+}
 export interface IslandRecoveryRun {
   id: string;
   name: string;
@@ -87,6 +105,7 @@ export interface TaskSnapshot {
   confirmCancelId: string;
   recoveryErr: string;
   recoveryRuns: IslandRecoveryRun[];
+  market: IslandMarket | null;
 }
 export interface TaskBridge {
   onFilter(status: string, sort: string): void;
@@ -95,10 +114,10 @@ export interface TaskBridge {
   onRetry(id: string): void;
   onCancel(id: string): void;
   onDemoDone(id: string): void;
-  // Drag board intents; resolve false when the server rejected the
-  // save so the island rolls the optimistic card back.
   onReassign(id: string, employeeId: string): Promise<boolean>;
   onSetStatus(id: string, status: string): Promise<boolean>;
+  onMarketClaim(taskId: string, employeeId: string): void;
+  onMarketAutoAssign(taskId: string): void;
 }
 
 const CANCELLABLE = ["pending", "pending_assignment", "running", "reviewing"];
@@ -178,6 +197,107 @@ function TaskForm({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) 
       <button className="chip" disabled={busy} onClick={() => void assign()}>
         派任务
       </button>
+    </div>
+  );
+}
+
+function MarketSection({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) {
+  const [employeeId, setEmployeeId] = useState("");
+  const market = snap.market;
+  if (!snap.live || !market) return null;
+  const selected = market.candidates.some((c) => c.id === employeeId)
+    ? employeeId
+    : (market.candidates.find((c) => c.available) || market.candidates[0] || { id: "" }).id;
+  const selectedCandidate = market.candidates.find((c) => c.id === selected);
+  return (
+    <div className="card" style={{ marginBottom: 12 }}>
+      <div className="k">任务市场</div>
+      {market.err ? (
+        <div className="work-row">
+          <div>
+            任务市场读取失败
+            <small>{market.err}</small>
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="work-row">
+            <div>
+              审查独立性
+              <small>{market.reviewLabel}</small>
+            </div>
+          </div>
+          {market.candidates.length ? (
+            market.candidates.map((c) => (
+              <div className="work-row" key={c.id}>
+                <div>
+                  <b>{c.name}</b>
+                  <small>
+                    {"信誉分 " + c.scoreLabel}
+                    {" · 完成 " + c.completedLabel}
+                    {" · 失败 " + c.failedLabel}
+                    {" · 当前负载 " + c.loadLabel}
+                    {c.available ? "" : " · 当前不可认领"}
+                  </small>
+                </div>
+              </div>
+            ))
+          ) : (
+            <div className="work-row">
+              <div>
+                暂无候选员工
+                <small>后端未返回可认领的员工。</small>
+              </div>
+            </div>
+          )}
+          {market.openTasks.length ? (
+            <>
+              <div className="work-form">
+                <select
+                  aria-label="认领员工"
+                  value={selected}
+                  onChange={(e) => setEmployeeId(e.target.value)}
+                >
+                  {market.candidates.map((c) => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
+                </select>
+                <span className="sub">开放任务可认领给所选员工，或自动派工。</span>
+              </div>
+              {market.openTasks.map((t) => (
+                <div className="work-row" key={t.id}>
+                  <div>
+                    <b>{t.title}</b>
+                    <small>{t.statusLabel}</small>
+                  </div>
+                  <div className="work-acts">
+                    <button
+                      className="chip"
+                      disabled={!selected || !selectedCandidate?.available}
+                      onClick={() => bridge.onMarketClaim(t.id, selected)}
+                    >
+                      认领
+                    </button>
+                    <button
+                      className="chip"
+                      onClick={() => bridge.onMarketAutoAssign(t.id)}
+                    >
+                      自动派工
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </>
+          ) : (
+            <div className="work-row">
+              <div>
+                暂无开放任务
+                <small>有待指派任务时会出现在这里。</small>
+              </div>
+            </div>
+          )}
+        </>
+      )}
     </div>
   );
 }
@@ -526,13 +646,12 @@ function TaskList({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) 
   function pickBoard(next: boolean) {
     boardView = next;
     setBoard(next);
-    // The board groups every status, so a status filter would hide
-    // cards from their columns; clear it when entering the board.
     if (next && snap.statusFilter) bridge.onFilter("", snap.sort);
   }
   return (
     <>
       <TaskForm snap={snap} bridge={bridge} />
+      <MarketSection snap={snap} bridge={bridge} />
       <div className="work-form" role="group" aria-label="任务视图">
         <button className="chip" type="button" aria-pressed={!board}
           onClick={() => pickBoard(false)}>
