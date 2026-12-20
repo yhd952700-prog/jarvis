@@ -430,6 +430,24 @@ class PersonalContextManager:
             self._conn.commit()
             return True
 
+    def _delete_kernel(
+        self, method: str, key: str, *, requested_by: Optional[str] = None
+    ) -> int:
+        """删穿内核唯一判定（backend-five25）：精确 key 与前缀两路此前
+        逐字复制策略异常口径——策略类异常原样上抛，让网关按类型映射
+        成 409（需人工审批）或 403（被拒绝），而不是被包成
+        ``RuntimeError`` 落进 500。``requested_by`` 只影响审计归因
+        （human / system），不参与策略判定。"""
+        from src.kernels._crosscutting import PolicyDeniedError
+
+        try:
+            with _request_attribution(requested_by):
+                return int(getattr(self._memory(), method)(key, space_id=""))
+        except PolicyDeniedError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            raise RuntimeError(f"内核记忆删除失败：{exc}") from exc
+
     def _delete_kernel_key(
         self, key: str, *, requested_by: Optional[str] = None
     ) -> int:
@@ -437,43 +455,20 @@ class PersonalContextManager:
 
         前缀删会把同前缀的兄弟 key 一起删掉（``...:fact:city`` 命中
         ``...:fact:city_code``），对用户是静默丢数据，所以单条删除走精确匹配。
-
-        ``requested_by`` 会绑定到内核动作上，使审计记下「谁发起的删除」；
-        策略判定本身不受影响（只加归因，不赋权）。
         """
-        from src.kernels._crosscutting import PolicyDeniedError
-
-        try:
-            with _request_attribution(requested_by):
-                return int(self._memory().delete_by_key(key, space_id=""))
-        except PolicyDeniedError:
-            raise
-        except Exception as exc:  # noqa: BLE001
-            raise RuntimeError(f"内核记忆删除失败：{exc}") from exc
+        return self._delete_kernel(
+            "delete_by_key", key, requested_by=requested_by)
 
     def _delete_kernel_prefix(
         self, prefix: str, *, requested_by: Optional[str] = None
     ) -> int:
         """删穿内核；失败抛错（调用方必须把删除失败如实告诉用户）。
 
-        与 :meth:`_delete_kernel_key` 同一口径：策略类异常原样上抛，让网关按类型
-        映射成 409（需人工审批）或 403（被拒绝），而不是被包成 ``RuntimeError``
-        落进 500。:meth:`clear` 已保证「内核成功才提交 SQLite」，因此这两类拒绝
+        :meth:`clear` 已保证「内核成功才提交 SQLite」，因此策略类拒绝
         到达用户时两侧数据都保持原样。
-
-        ``requested_by`` 只影响审计归因（human / system），不参与策略判定。
         """
-        from src.kernels._crosscutting import PolicyDeniedError
-
-        try:
-            with _request_attribution(requested_by):
-                return int(
-                    self._memory().delete_by_key_prefix(prefix, space_id="")
-                )
-        except PolicyDeniedError:
-            raise
-        except Exception as exc:  # noqa: BLE001
-            raise RuntimeError(f"内核记忆删除失败：{exc}") from exc
+        return self._delete_kernel(
+            "delete_by_key_prefix", prefix, requested_by=requested_by)
 
     # ------------------------------------------------------------------ #
     # Pending facts（模型写入长期事实必须先待确认）

@@ -847,42 +847,55 @@ def notify_tool_finished(agent_id: Any, tool_name: str = "",
                    task_id=task_id, payload=payload)
 
 
+def _notify_source_event(agent_id: Any, engine_type: str, source_event: str,
+                         *, task_id: Optional[str] = None,
+                         session_id: Optional[str] = None,
+                         payload: Optional[Mapping] = None) -> bool:
+    """source_event 通知唯一判定（backend-five25）：listening/agent/
+    connection 六路此前逐字复制 payload 组装（connection 两路允许
+    调用方 payload 覆盖 source_event，口径保留）。"""
+    merged = {"source_event": source_event}
+    if payload is not None:
+        merged.update(dict(payload))
+    return _notify(agent_id, engine_type, task_id=task_id,
+                   session_id=session_id, payload=merged)
+
+
 def notify_listening_started(agent_id: Any,
                              session_id: Optional[str] = None) -> bool:
-    return _notify(agent_id, "session.open", session_id=session_id,
-                   payload={"source_event": "voice.listening"})
+    return _notify_source_event(agent_id, "session.open", "voice.listening",
+                                session_id=session_id)
 
 
 def notify_listening_ended(agent_id: Any,
                            session_id: Optional[str] = None) -> bool:
-    return _notify(agent_id, "idle.timeout", session_id=session_id,
-                   payload={"source_event": "voice.off"})
+    return _notify_source_event(agent_id, "idle.timeout", "voice.off",
+                                session_id=session_id)
 
 
 def notify_agent_paused(agent_id: Any,
                         task_id: Optional[str] = None) -> bool:
-    return _notify(agent_id, "agent.paused", task_id=task_id,
-                   payload={"source_event": "agent.paused"})
+    return _notify_source_event(agent_id, "agent.paused", "agent.paused",
+                                task_id=task_id)
 
 
 def notify_agent_resumed(agent_id: Any,
                          task_id: Optional[str] = None) -> bool:
-    return _notify(agent_id, "agent.resumed", task_id=task_id,
-                   payload={"source_event": "agent.resumed"})
+    return _notify_source_event(agent_id, "agent.resumed", "agent.resumed",
+                                task_id=task_id)
 
 
 def notify_connection_lost(agent_id: Any,
                            payload: Optional[Mapping] = None) -> bool:
-    merged = {"source_event": "connection.lost"}
-    merged.update(dict(payload or {}))
-    return _notify(agent_id, "connection.lost", payload=merged)
+    return _notify_source_event(agent_id, "connection.lost", "connection.lost",
+                                payload=payload or {})
 
 
 def notify_connection_restored(agent_id: Any,
                                payload: Optional[Mapping] = None) -> bool:
-    merged = {"source_event": "connection.restored"}
-    merged.update(dict(payload or {}))
-    return _notify(agent_id, "connection.restored", payload=merged)
+    return _notify_source_event(
+        agent_id, "connection.restored", "connection.restored",
+        payload=payload or {})
 
 
 def notify_process_exit(agent_id: Any) -> bool:

@@ -5217,6 +5217,47 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
           note: String(d.note || "") };
       });
   }
+  /* 未归属目标/员工认领（/v1/export 认领面）：查无主+认领给账号，
+     服务端真 root/Space 成员门/审计单账本；清单白名单不带凭证。 */
+  function listExportClaimItems() {
+    return request("/v1/export/unassigned/items").then(function (d) {
+      d = d || {};
+      var items = [];
+      (Array.isArray(d.goals) ? d.goals : []).forEach(function (g) {
+        items.push({ kind: "goal", id: String(g.item_id || g.goal_id || ""),
+          preview: String(g.goal_id || ""), state: String(g.state || ""),
+          createdAt: g.created_at || null,
+          spaceId: String(g.space_id || "") });
+      });
+      (Array.isArray(d.employees) ? d.employees : []).forEach(function (e) {
+        items.push({ kind: "employee", id: String(e.item_id || e.name || ""),
+          preview: String(e.display_name || e.name || ""),
+          state: "", createdAt: null,
+          spaceId: String(e.space_id || "") });
+      });
+      return { items: items, total: Number(d.total || items.length),
+        accounts: (Array.isArray(d.accounts) ? d.accounts : [])
+          .map(function (a) { return { principal: String(a.principal || "") }; })
+          .filter(function (a) { return a.principal; }),
+        claimWindowDays: Number(d.claim_window_days || 30),
+        note: String(d.note || "") };
+    });
+  }
+  function claimExportUnassigned(kind, id, owner) {
+    var k = String(kind || "").trim();
+    if (["goal", "employee"].indexOf(k) < 0) {
+      return Promise.reject(err("validation_error", "未知的待认领类型：" + k));
+    }
+    return request("/v1/export/unassigned/claim", { method: "POST",
+      body: { kind: k, item_id: needId(id, "待认领条目 ID"),
+              owner: needId(owner, "认领给的账号") } })
+      .then(function (d) {
+        return { ok: !d || d.ok !== false, kind: k,
+                 itemId: String((d && d.item_id) || id),
+                 owner: String((d && d.owner) || owner),
+                 idempotent: !!(d && d.idempotent) };
+      });
+  }
   function claimGlobalLegacy(kind, id, spaceId) {
     var k = String(kind || "").trim();
     if (["entry", "decision", "lt_memory", "kernel_entry"].indexOf(k) < 0) {
@@ -5233,7 +5274,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
 
   window.JarvisAdapter = {
     live: live,
-    createBotDraft: createBotDraft, confirmBotDraft: confirmBotDraft, discardBotDraft: discardBotDraft, checkMemberEmail: checkMemberEmail, routinesSummary: routinesSummary, teamFormation: teamFormation, proactiveGoalWatch: proactiveGoalWatch, pendingReminders: pendingReminders, ackReminderDelivery: ackReminderDelivery, updateReminder: updateReminder, toolWhitelist: toolWhitelist, skillLibraryCategories: skillLibraryCategories, skillLibraryUsage: skillLibraryUsage, skillBindings: skillBindings, skillAudit: skillAudit, listPlugins: listPlugins, listMemoryDecisions: listMemoryDecisions, knowledgeEnterpriseStatus: knowledgeEnterpriseStatus, listEnterpriseDocuments: listEnterpriseDocuments, expiringEnterpriseDocuments: expiringEnterpriseDocuments, networkEgress: networkEgress, identitySummary: identitySummary, identityPrincipals: identityPrincipals, identityPermissions: identityPermissions, opsFleet: opsFleet, opsInbox: opsInbox, opsRouting: opsRouting, setOpsBalanceAlert: setOpsBalanceAlert, opsLedgerDrilldown: opsLedgerDrilldown, opsDailySummary: opsDailySummary, opsTokenRanking: opsTokenRanking, getSupportTicket: getSupportTicket, dashboardAnalytics: dashboardAnalytics, readyCheck: readyCheck, testConnection: testConnection, listGlobalLegacy: listGlobalLegacy, claimGlobalLegacy: claimGlobalLegacy, 
+    createBotDraft: createBotDraft, confirmBotDraft: confirmBotDraft, discardBotDraft: discardBotDraft, checkMemberEmail: checkMemberEmail, routinesSummary: routinesSummary, teamFormation: teamFormation, proactiveGoalWatch: proactiveGoalWatch, pendingReminders: pendingReminders, ackReminderDelivery: ackReminderDelivery, updateReminder: updateReminder, toolWhitelist: toolWhitelist, skillLibraryCategories: skillLibraryCategories, skillLibraryUsage: skillLibraryUsage, skillBindings: skillBindings, skillAudit: skillAudit, listPlugins: listPlugins, listMemoryDecisions: listMemoryDecisions, knowledgeEnterpriseStatus: knowledgeEnterpriseStatus, listEnterpriseDocuments: listEnterpriseDocuments, expiringEnterpriseDocuments: expiringEnterpriseDocuments, networkEgress: networkEgress, identitySummary: identitySummary, identityPrincipals: identityPrincipals, identityPermissions: identityPermissions, opsFleet: opsFleet, opsInbox: opsInbox, opsRouting: opsRouting, setOpsBalanceAlert: setOpsBalanceAlert, opsLedgerDrilldown: opsLedgerDrilldown, opsDailySummary: opsDailySummary, opsTokenRanking: opsTokenRanking, getSupportTicket: getSupportTicket, dashboardAnalytics: dashboardAnalytics, readyCheck: readyCheck, testConnection: testConnection, listGlobalLegacy: listGlobalLegacy, claimGlobalLegacy: claimGlobalLegacy, listExportClaimItems: listExportClaimItems, claimExportUnassigned: claimExportUnassigned, 
     modeReason: modeReason,
     apiRejected: apiRejected,
     connected: function () { return !!token; },
@@ -12379,6 +12420,67 @@ function legacyEnsureLoad(){
 function legacyAction(act,kind,id,spaceId){
  if(act==="load")return legacyLoad(true);
  if(act==="claim")return legacyClaim(kind,id,spaceId)}
+/* ---- 未归属目标/员工认领（/v1/export 认领面）：与未归属记忆认领
+   同设置入口相邻，状态在本模块，快照供 settings-island 渲染。 ---- */
+let exportClaimState={loaded:false,loading:false,items:[],total:0,
+ accounts:[],error:"",busyId:"",msg:"",claimWindowDays:30};
+async function exportClaimLoad(force){
+ if(!_b2Live()||exportClaimState.loading||
+  (exportClaimState.loaded&&!force))return;
+ const A=window.JarvisAdapter;
+ if(!A||!A.listExportClaimItems)return;
+ exportClaimState.loading=true;exportClaimState.error="";
+ if(window.renderSettings)renderSettings();
+ try{
+  const d=await A.listExportClaimItems();
+  exportClaimState.items=d.items||[];
+  exportClaimState.total=d.total||0;
+  exportClaimState.accounts=d.accounts||[];
+  exportClaimState.claimWindowDays=d.claimWindowDays||30;
+  exportClaimState.loaded=true;
+ }catch(e){exportClaimState.error=_b2Err(e);exportClaimState.loaded=true}
+ exportClaimState.loading=false;
+ if(window.renderSettings)renderSettings()}
+async function exportClaimDo(kind,id,owner){
+ if(exportClaimState.busyId)return;
+ if(!owner){toast("先选择要认领给的账号");return}
+ const label=kind==="goal"?"目标":"员工";
+ if(!confirm("把这条未归属"+label+"「"+id+"」认领给账号「"+owner+
+   "」？认领后它归该账号所有。"))return;
+ exportClaimState.busyId=kind+":"+id;exportClaimState.msg="";
+ if(window.renderSettings)renderSettings();
+ try{
+  await JarvisAdapter.claimExportUnassigned(kind,id,owner);
+  exportClaimState.items=exportClaimState.items.filter(
+   x=>!(x.kind===kind&&x.id===id));
+  exportClaimState.total=Math.max(0,exportClaimState.total-1);
+  exportClaimState.msg="已认领给账号「"+owner+"」。";
+  toast(exportClaimState.msg);
+  exportClaimState.busyId="";
+  await exportClaimLoad(true);
+ }catch(e){
+  exportClaimState.busyId="";
+  exportClaimState.error="认领失败："+_b2Err(e);
+  if(window.renderSettings)renderSettings()}}
+function exportClaimSnapshot(){
+ return {live:_b2Live(),loaded:exportClaimState.loaded,
+  loading:exportClaimState.loading,total:exportClaimState.total,
+  claimWindowDays:exportClaimState.claimWindowDays,
+  msg:exportClaimState.msg,error:exportClaimState.error,
+  busyId:exportClaimState.busyId,accounts:exportClaimState.accounts,
+  items:exportClaimState.items.map(it=>({kind:it.kind,id:it.id,
+   preview:it.preview||it.id,
+   meta:[it.kind==="goal"?"目标":"员工",
+    it.state?"状态 "+it.state:"",
+    it.spaceId?"所属空间条目":"无空间归属",
+    it.createdAt?"创建于 "+legacyDate(it.createdAt):""]
+    .filter(Boolean).join(" · ")}))}}
+function exportClaimEnsureLoad(){
+ if(_b2Live()&&!exportClaimState.loaded&&!exportClaimState.loading)
+  setTimeout(()=>exportClaimLoad(false),0)}
+function exportClaimAction(act,kind,id,owner){
+ if(act==="load")return exportClaimLoad(true);
+ if(act==="claim")return exportClaimDo(kind,id,owner)}
 /* ---- 系统推送（旧 pushState 同契约；SW 注册走现行单文件路径） ---- */
 let pushState={loaded:false,busy:"",enabled:null,subscriptionsHere:null,permission:"",localSub:false,registered:false,supported:null,supportNote:"",error:"",msg:"",deepApproval:""};
 function pushSupport(){
@@ -12855,6 +12957,9 @@ window.rrRefreshPending=rrLoadPending;
 window.legacyClaimSnapshot=legacyClaimSnapshot;
 window.legacyEnsureLoad=legacyEnsureLoad;
 window.legacyAction=legacyAction;
+window.exportClaimSnapshot=exportClaimSnapshot;
+window.exportClaimEnsureLoad=exportClaimEnsureLoad;
+window.exportClaimAction=exportClaimAction;
 window.rrCreateReminder=rrCreateReminder;
 window.rrCreateRoutine=rrCreateRoutine;
 window.rrDelete=rrDelete;

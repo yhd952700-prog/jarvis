@@ -711,19 +711,24 @@ class SmartRouter(ModelDictMixin):
         decision.metadata["failed_model"] = failed_model_id
         return decision
 
+    def _record_outcome(self, model_id: str, *, success: bool) -> None:
+        """record_success/failure 唯一判定（backend-five25）：熔断记账
+        + 负载计数递减（不 below 0），此前两路逐字复制。"""
+        cb = self._circuit_breakers.get(model_id)
+        if cb:
+            cb.record_success() if success else cb.record_failure()
+        if model_id in self._load_counters:
+            self._load_counters[model_id] = max(
+                0, self._load_counters[model_id] - 1
+            )
+
     def record_success(self, model_id: str) -> None:
         """Record a successful request for a model.
 
         Args:
             model_id: Model identifier
         """
-        cb = self._circuit_breakers.get(model_id)
-        if cb:
-            cb.record_success()
-        if model_id in self._load_counters:
-            self._load_counters[model_id] = max(
-                0, self._load_counters[model_id] - 1
-            )
+        self._record_outcome(model_id, success=True)
 
     def record_failure(self, model_id: str) -> None:
         """Record a failed request for a model.
@@ -731,13 +736,7 @@ class SmartRouter(ModelDictMixin):
         Args:
             model_id: Model identifier
         """
-        cb = self._circuit_breakers.get(model_id)
-        if cb:
-            cb.record_failure()
-        if model_id in self._load_counters:
-            self._load_counters[model_id] = max(
-                0, self._load_counters[model_id] - 1
-            )
+        self._record_outcome(model_id, success=False)
 
     # ------------------------------------------------------------------
     # Statistics

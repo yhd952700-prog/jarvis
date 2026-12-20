@@ -166,17 +166,22 @@ def _history_row(state: FileState) -> List[str]:
     ]
 
 
-def _cmd_execution(index: ArtifactIndex, args: argparse.Namespace) -> int:
-    records = index.artifacts_for_execution(
-        args.execution_id, latest_only=not args.all_versions
+def _cmd_by_key(index: ArtifactIndex, args: argparse.Namespace, *,
+                command: str, key_attr: str, lookup: str,
+                empty_text: str, title_text: str) -> int:
+    """execution/goal 唯一判定（backend-five25）：按 key 查记录、
+    JSON/文本两路输出，此前两子命令逐字复制。"""
+    key = getattr(args, key_attr)
+    records = getattr(index, lookup)(
+        key, latest_only=not args.all_versions
     )
     states = states_for_records(index, records)
 
     if args.as_json:
         _emit_json(
             {
-                "command": "execution",
-                "execution_id": args.execution_id,
+                "command": command,
+                key_attr: key,
                 "all_versions": bool(args.all_versions),
                 "artifacts": [state.as_dict() for state in states],
             }
@@ -184,9 +189,9 @@ def _cmd_execution(index: ArtifactIndex, args: argparse.Namespace) -> int:
         return 0
 
     if not states:
-        print(f"执行 {args.execution_id} 没有产物记录。")
+        print(empty_text.format(key=key))
         return 0
-    print(f"执行 {args.execution_id}：{len(states)} 个产物")
+    print(title_text.format(key=key, count=len(states)))
     print(
         render_text_table(
             ["路径", "版本", "大小", "写入时间", "状态", "任务"],
@@ -194,36 +199,24 @@ def _cmd_execution(index: ArtifactIndex, args: argparse.Namespace) -> int:
         )
     )
     return 0
+
+
+def _cmd_execution(index: ArtifactIndex, args: argparse.Namespace) -> int:
+    return _cmd_by_key(
+        index, args, command="execution", key_attr="execution_id",
+        lookup="artifacts_for_execution",
+        empty_text="执行 {key} 没有产物记录。",
+        title_text="执行 {key}：{count} 个产物",
+    )
 
 
 def _cmd_goal(index: ArtifactIndex, args: argparse.Namespace) -> int:
-    records = index.artifacts_for_goal(
-        args.goal_id, latest_only=not args.all_versions
+    return _cmd_by_key(
+        index, args, command="goal", key_attr="goal_id",
+        lookup="artifacts_for_goal",
+        empty_text="目标 {key} 没有产物记录。",
+        title_text="目标 {key}：{count} 个产物",
     )
-    states = states_for_records(index, records)
-
-    if args.as_json:
-        _emit_json(
-            {
-                "command": "goal",
-                "goal_id": args.goal_id,
-                "all_versions": bool(args.all_versions),
-                "artifacts": [state.as_dict() for state in states],
-            }
-        )
-        return 0
-
-    if not states:
-        print(f"目标 {args.goal_id} 没有产物记录。")
-        return 0
-    print(f"目标 {args.goal_id}：{len(states)} 个产物")
-    print(
-        render_text_table(
-            ["路径", "版本", "大小", "写入时间", "状态", "任务"],
-            [_state_row(state) for state in states],
-        )
-    )
-    return 0
 
 
 def _cmd_file(index: ArtifactIndex, args: argparse.Namespace) -> int:

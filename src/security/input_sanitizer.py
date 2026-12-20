@@ -323,7 +323,7 @@ class XssGuard:
 
         More aggressive than HTML content encoding.
         """
-        return html.escape(input_str, quote=True)
+        return self.encode_for_html(input_str)
 
     def encode_for_javascript(self, input_str: str) -> str:
         """Encode a string for safe inclusion in JavaScript string context.

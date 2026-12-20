@@ -61,14 +61,16 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from src.common.atomic_write import (
     atomic_write_bytes,
-    atomic_write_text,
+    delete_principal_record,
+    get_principal_record,
     load_principals_store,
+    put_principal_record,
+    save_principals_store,
 )
 from src.common.data_paths import data_root
 from ..kernels.identity import _accounts, get_identity_manager
 from .account_context import deny
 from src.common.fs_permissions import chmod_owner_only as _secure_chmod
-from src.common.json_codec import merge_known_fields
 
 logger = logging.getLogger(__name__)
 
@@ -306,32 +308,29 @@ def _load_store() -> Dict[str, Any]:
 
 
 def _save_store(data: Dict[str, Any]) -> None:
-    path = Path(store_path())
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        atomic_write_text(str(path), json.dumps(data, ensure_ascii=False))
-        _secure_chmod(str(path))
-    except OSError as exc:
-        raise TotpStoreError(f"无法保存 TOTP 记录：{exc}") from exc
+    save_principals_store(
+        store_path(), data, error_type=TotpStoreError, error_label=" TOTP")
 
 
 def _get_record(principal: str) -> Dict[str, Any]:
     """读一条记录（不存在返回空记录的副本；调用方改完要自己调 ``_put_record``）。"""
-    data = _load_store()
-    return merge_known_fields(
-        data["principals"].get(principal), _empty_record())
+    return get_principal_record(
+        store_path(), principal, _empty_record(),
+        label="TOTP ", error_type=TotpStoreError)
 
 
 def _put_record(principal: str, record: Dict[str, Any]) -> None:
-    data = _load_store()
-    data["principals"][principal] = record
-    _save_store(data)
+    put_principal_record(
+        store_path(), principal, record,
+        label="TOTP ", error_type=TotpStoreError,
+        save_error_type=TotpStoreError, save_error_label=" TOTP")
 
 
 def _delete_record(principal: str) -> None:
-    data = _load_store()
-    data["principals"].pop(principal, None)
-    _save_store(data)
+    delete_principal_record(
+        store_path(), principal,
+        label="TOTP ", error_type=TotpStoreError,
+        save_error_type=TotpStoreError, save_error_label=" TOTP")
 
 
 # --------------------------------------------------------------------------- #
@@ -443,6 +442,10 @@ def verify_login_second_factor(
     失败抛 :class:`TotpError`（``reason`` 为 ``invalid`` / ``replay`` /
     ``not_enabled`` / ``unavailable``）。
     """
+    # 限流接线（backend-five25 死码核查根修）：_check_rate_limit /
+    # _record_failure 此前定义了却无调用，ATTEMPT_LIMIT 防枚举口径
+    # 从未生效。校验前查限、失败记账、成功清账。
+    _check_rate_limit(principal)
     with _store_lock:
         record = _get_record(principal)
         if not record.get("enabled"):
@@ -454,9 +457,11 @@ def verify_login_second_factor(
         if counter is not None:
             last_used = record.get("last_used_step")
             if last_used is not None and counter <= int(last_used):
+                _record_failure(principal)
                 raise TotpError("replay")
             record["last_used_step"] = counter
             _put_record(principal, record)
+            _clear_failures(principal)
             return ("totp", None)
         index = _backup_code_index(list(record.get("backup_hashes") or []), code)
         if index is not None:
@@ -465,7 +470,9 @@ def verify_login_second_factor(
                 "%Y-%m-%dT%H:%M:%SZ", time.gmtime()
             )
             _put_record(principal, record)
+            _clear_failures(principal)
             return ("backup_code", len(record["backup_hashes"]))
+        _record_failure(principal)
         raise TotpError("invalid")
 
 

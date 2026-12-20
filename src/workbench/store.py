@@ -1275,6 +1275,25 @@ class WorkbenchStore:
             ).fetchone()
         return _group_row(row) if row is not None else None
 
+    def get_group_unscoped(self, group_id: str) -> Optional[Dict[str, Any]]:
+        """同步写闸专用：按 id 读分组（含 owner），不做可见性判断
+        ——调用方只用 owner/Space 做零副作用判定，不回显给用户。"""
+        with self._lock, self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM bot_groups WHERE id = ?", (group_id,)
+            ).fetchone()
+        return _group_row(row) if row is not None else None
+
+    def group_member_refs(self, group_id: str) -> List[Dict[str, Any]]:
+        """组内员工引用（id + 行 space_id，含归档、不分 owner）：
+        分组 Space 成员门（space_guard）推导分组所属 Space 用。"""
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                "SELECT id, space_id FROM bots WHERE group_id = ?",
+                (group_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
     def create_group(self, owner: str, name: str) -> Dict[str, Any]:
         now = _now_iso()
         group_id = f"group-{uuid.uuid4().hex[:12]}"

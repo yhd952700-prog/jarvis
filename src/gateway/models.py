@@ -28,7 +28,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from .display import model_display_name, model_display_status, provider_label
 from ..common.input_guard import normalize_required_name
-from .policy import optional_bearer_payload, require_bearer_payload
+from .policy import admin_claim_ok, optional_bearer_payload, require_bearer_payload
 from .account_context import (
     NEUTRAL_DENIED,
     deny,
@@ -77,44 +77,8 @@ router = APIRouter(prefix="/v1", tags=["models"])
 PRICING_FILE_ENV = "JARVIS_MODEL_PRICING_FILE"
 _DEFAULT_PRICING_FILE = Path(__file__).resolve().parents[2] / "config" / "model_pricing.json"
 
-_ADMIN_ROLES = {"admin", "administrator", "owner"}
-_ADMIN_SCOPES = {"L0"}
-
-
 def _principal(payload) -> str:
     return str(getattr(payload, "sub", "") or "admin")
-
-
-def _claims(payload) -> Dict[str, Any]:
-    metadata = getattr(payload, "metadata", None) or {}
-    if not isinstance(metadata, dict):
-        metadata = {}
-    return {
-        "roles": {str(r).lower() for r in (getattr(payload, "roles", None) or [])},
-        "permissions": {
-            str(p).lower() for p in (getattr(payload, "permissions", None) or [])
-        },
-        "scope": str(metadata.get("scope") or ""),
-    }
-
-
-def require_model_admin(payload=Depends(require_bearer_payload)):
-    """写操作闸门：``admin`` 角色/权限，或 L0 人类主权范围。
-
-    为什么接受 L0：L0 是身份内核里的最高人类主权范围（本地唯一人类
-    ``jarvis`` 的种子记录就是 ``permissions=[]`` + ``scope=L0``）。只看
-    "admin 角色"会把本机唯一合法管理员挡在门外，而 L0 本身就是"可以管理
-    整个系统"的语义。
-    """
-    claims = _claims(payload)
-    if claims["roles"] & _ADMIN_ROLES or claims["permissions"] & _ADMIN_ROLES:
-        return payload
-    if claims["scope"] in _ADMIN_SCOPES:
-        return payload
-    raise HTTPException(
-        status_code=403,
-        detail="只有管理员可以修改模型配置。请换用管理员账号后再试。",
-    )
 
 
 class ModelPayload(BaseModel):
@@ -404,11 +368,10 @@ def _run_guarded(fn, *args, **kwargs):
 
 
 def require_model_manager(payload=Depends(require_bearer_payload)):
-    """写闸门：管理员，或持有 ``model:manage`` 的账号（只能维护自己的 Key）。"""
-    claims = _claims(payload)
-    if claims["roles"] & _ADMIN_ROLES or claims["permissions"] & _ADMIN_ROLES:
-        return payload
-    if claims["scope"] in _ADMIN_SCOPES:
+    """写闸门：管理员（policy.admin_claim_ok 单权威：admin 声称
+    还须活树 root，树外/stale 声称不放行；L0 本地人类 standalone
+    不变），或持有 ``model:manage`` 的账号（只能维护自己的 Key）。"""
+    if admin_claim_ok(payload):
         return payload
     ctx = _context(payload)
     # 仅真实账号节点享有账号作用域；合成节点（老工具令牌）不得因此提权。

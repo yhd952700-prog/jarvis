@@ -373,6 +373,16 @@ def _bot_space_ok(context, bot) -> bool:
         is_root=context.is_root)
 
 
+def _group_space_ok(context, group_id) -> bool:
+    """分组实体成员门（二十五批）：组内 space-bound 员工即分组
+    Space，判定收敛 space_guard.bot_group_space_member_ok 单
+    权威——祖先借下属 owner、被移出成员 owner 本人不绕门。"""
+    from .space_guard import bot_group_space_member_ok
+
+    return bot_group_space_member_ok(
+        context.principal, group_id, is_root=context.is_root)
+
+
 def _visible_bot_or_404(context, bot_id, space_id=None):
     if space_id:
         # space-tighten: 带 Space 上下文先验本人 membership
@@ -987,6 +997,9 @@ def _create_bot(context: AccountContext, body: BotCreateRequest) -> Dict[str, An
     fields["company_id"] = resolved["company_id"] if resolved else ""
     fields["space_id"] = resolved["space_id"] if resolved else ""
     fields["name"] = name
+    if fields.get("group_id") and not _group_space_ok(
+            context, fields.get("group_id")):
+        raise _not_found()
     _clean_registry_fields(fields)
     _assert_parent_same_space(context, fields.get("parent_agent_id"),
                               fields.get("space_id"))
@@ -1817,6 +1830,9 @@ def update_bot(
     ):
         if key in patch:
             patch[key] = _clean_optional_text(patch[key], label, limit)
+    if patch.get("group_id") and not _group_space_ok(
+            context, patch.get("group_id")):
+        raise _not_found()
     # P0-6 工具权限：只接受非空字符串名单（工具名或工具 id），超长/空串
     # 拒绝 422；显式 null 保留（清回不限制），不在此分支。
     if "tools" in patch and patch["tools"] is not None:
@@ -2294,7 +2310,8 @@ def remove_curated_memory(
 def list_groups(
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
-    groups = get_workbench_store().list_groups(_principals(context))
+    groups = [g for g in get_workbench_store().list_groups(
+        _principals(context)) if _group_space_ok(context, g.get("id"))]
     return {"groups": groups, "count": len(groups)}
 
 
@@ -2330,6 +2347,8 @@ def update_group(
             )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if not _group_space_ok(context, group_id):
+        raise _not_found()
     group = get_workbench_store().update_group(
         _principals(context), group_id, patch
     )
@@ -2343,7 +2362,9 @@ def delete_group(
     group_id: str,
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
-    if not get_workbench_store().delete_group(_principals(context), group_id):
+    if not _group_space_ok(context, group_id) or not (
+            get_workbench_store().delete_group(
+                _principals(context), group_id)):
         raise _not_found()
     return {"ok": True}
 
@@ -2353,7 +2374,9 @@ def reorder_groups(
     body: ReorderRequest,
     context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
-    get_workbench_store().reorder_groups(_principals(context), list(body.ids))
+    get_workbench_store().reorder_groups(
+        _principals(context),
+        [gid for gid in body.ids if _group_space_ok(context, gid)])
     return {"ok": True}
 
 

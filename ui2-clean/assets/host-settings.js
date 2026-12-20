@@ -187,6 +187,7 @@ function settingsSnapshot(){
     :(apprTierSt.err?"（读取失败："+apprTierSt.err+"）":"（正在读取后端档位…）")):""),
   ops:live?opsSnapshot():null,
   legacy:window.legacyClaimSnapshot?legacyClaimSnapshot():null,
+  exportClaim:window.exportClaimSnapshot?exportClaimSnapshot():null,
   p35:window.p35Snapshot?p35Snapshot():null,
   ops35:window.p35OpsSnapshot?p35OpsSnapshot():null,
   pwa:window.pwaSnapshot?pwaSnapshot():null,
@@ -225,6 +226,8 @@ var settingsBridge={
  onOps:function(act,id){opsAction(act,id||"")},
  onLegacy:function(act,kind,id,spaceId){
   if(window.legacyAction)legacyAction(act,kind,id,spaceId)},
+ onExportClaim:function(act,kind,id,owner){
+  if(window.exportClaimAction)exportClaimAction(act,kind,id,owner)},
  onP35:function(group,kind,value){if(window.p35Action)p35Action(group,kind,value)},
  onP35Ops:function(p){return window.p35OpsAction?p35OpsAction(p):undefined},
  onPair:function(act,a,b){if(window.pairAction)pairAction(act,a,b)},
@@ -1464,7 +1467,8 @@ window.renderSettings=function(){
  if(_t&&window.JarvisIslandsBoot&&JarvisIslandsBoot.mountSettingsIsland)
   JarvisIslandsBoot.mountSettingsIsland(_t,settingsSnapshot(),settingsBridge);
  if(cur==="general"){if(window.pushEnsureLoad)pushEnsureLoad();
-  if(window.legacyEnsureLoad)legacyEnsureLoad()}
+  if(window.legacyEnsureLoad)legacyEnsureLoad();
+  if(window.exportClaimEnsureLoad)exportClaimEnsureLoad()}
  if(cur==="bot"&&window.rrEnsureLoad)rrEnsureLoad();
  if(cur==="usage"&&window.JarvisUsage)JarvisUsage.open();
  if(cur==="perm")apprTierMount();
