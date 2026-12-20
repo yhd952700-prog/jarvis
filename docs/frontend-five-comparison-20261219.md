@@ -1544,3 +1544,69 @@ adapter 零调用登记（不造假、不新增一级入口）：
 latest，未正式发布，enterprise/ee 未碰。待串行合并。
 剩余：深色待 Hughes 批准、English 待 i18n、Teach 录制钩子待
 真机、console 步1/3-6/8 治理串行（他片）。
+
+## 第十七批片A（fe17/buttons-20261219）按钮剩余深查真接
+
+深查：adapter 顶层 389 键逐项外部调用计数，零外部调用 44。
+逐项复核发现合并丢失真缺口：global15/c opsInbox +
+setOpsBalanceAlert、global16/c knowledgeEnterpriseStatus 岛面
+已合入（设置岛「操作台待办/企业知识库」行、余额告警输入），
+但宿主接线在后续合并中丢失——opsSnapshot 未供 inbox/kb
+字段（行渲染为空）、ops-balance 动作无 handler（钮无响应）；
+另 _draftRender 定义丢失致技能页 live 草稿加载 pageerror。
+
+真接 4 项（adapter 单通道、不新增一级入口、零新 CSS）：
+1. 恢复 opsInbox 宿主：设置通用组操作台待办只读计数
+   （工作流/审批门/试用监督，owner 门/锁 423 诚实分档）。
+2. 恢复 knowledgeEnterpriseStatus 宿主：企业知识库只读计数，
+   adapter 可选 space_id 带当前空间提示，后端成员门
+   非成员中性 404，行内明示当前空间/全部可见口径。
+3. 恢复 ops-balance handler：经 setOpsBalanceAlert 写余额
+   告警（供应商+上限/比例校验、二次确认、只告警不自动充值，
+   owner/锁门后端裁定）。
+4. 新真接 skillLibraryCategories + skillLibraryUsage：技能页
+   「技能库分类与用量」钮真读分类计数与运行时审计用量
+   （human 门），演示模式明示无数据可读。
+另恢复 _draftRender 定义（技能岛 render 单权威），技能页
+live 草稿加载零 pageerror。
+后端负测 tests/test_fe17_buttons_space.py 3/3（ops 待办/余额
+非 owner 403 零副作用、企业状态自报他 Space/假 Space 404、
+技能库分类/用量无令牌 401/403）；global15/16 契约随恢复
+转绿（global16 断言更新为带空间提示口径）。
+
+adapter 零调用余 39 登记（不造假、不新增一级入口）：
+- 重复通道：observeBot/takeoverBot/releaseBot、backupList、
+  skillLibraryCatalog、usageByTask、createSupportTicket/
+  getSupportTicket、searchBots/searchSessions、desktopStatus/
+  desktopSessionControl/startDesktopSession/desktopScreenUrl/
+  browserScreenUrl、skillBindings、testConnection/
+  defaultAvatarId/updateAccountSettings/listSubscriptionPresets/
+  connectAvatarSSE（既有真接面已覆盖或内部已用）。
+- 无既有入口面：checkMemberEmail、identityPrincipals/
+  identityPermissions、listEnterpriseDocuments/
+  expiringEnterpriseDocuments、listMemoryDecisions、
+  opsLedgerDrilldown、replaceHostAllowlist、dashboardAnalytics、
+  readyCheck、evaluatePermission、avatarSnapshot、toolWhitelist、
+  routinesSummary。
+- 内部助手/属性：apiBase、jarvisBotId、enc、needId。
+登记不造假：深色（Hughes 批准形态变更）、English（全量
+i18n 立项）、Teach 录制钩子（真机输入落地）。
+
+| 计数 | 基线 37ebf7b9 | 本批 | 说明 |
+|---|---|---|---|
+| 作者源 | 912,985B | 918,333B | 恢复三接线+技能库统计+_draftRender |
+| innerHTML/data-act（作者源） | 0/0 | 0/0 | 未增 |
+| addEventListener（作者源） | 1 | 1 | on 本体 |
+| !important（作者源） | 0 | 0 | 未增，零新 CSS |
+| 双入口 md5 | 4e4b4518 | e1272984 | ui2-clean 与 ui2-workbench 相等 |
+
+验证：typecheck 干净、canonical build:islands 52 modules
+bundle 343,696B（node_modules 借主树，提交前已摘）、sync
+双入口 md5 相等；pytest islands+fe17 负测+global15/16
+46 过（首跑 45 过 1 败为 global16 旧断言口径，更新后单跑过）；
+双端实拍 1440/390 各 5 张 14/14 零 pageerror
+（shots-frontend-five17-20261219/verify_fe17_buttons.py，
+文件名带 buttons）。未动固定名/staging/releases/latest，
+未正式发布，enterprise/ee 未碰。待串行合并。
+剩余：深色待 Hughes 批准、English 待 i18n、Teach 录制钩子
+待真机、console 步1/3-6/8 治理串行（他片）。

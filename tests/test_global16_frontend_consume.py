@@ -52,8 +52,9 @@ def test_frontend_consumes_enterprise_kb_surface():
     assert "企业知识库" in island
     assert "kbState" in island
     # 既有 adapter 单通道：定义一处、宿主调用一处
-    assert page.count('request("/v1/knowledge/enterprise/status")') == 1
-    assert page.count("A.knowledgeEnterpriseStatus()") == 1
+    # fe17/buttons: 宿主带当前空间提示，后端验成员（非成员 404）
+    assert page.count('"/v1/knowledge/enterprise/status"') == 1
+    assert page.count("A.knowledgeEnterpriseStatus(curSpaceId())") == 1
     # 明细面不开第二通道
     assert "A.expiringEnterpriseDocuments(" not in page
     for label in ("文档 ", "分块 ", "分类 ", "已过期 ",

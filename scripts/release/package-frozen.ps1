@@ -367,8 +367,14 @@ Invoke-PyGate "前端源码基线" @("frontend-source", "--repo", $RepoRoot)
 
 $consoleDir = Join-Path $RepoRoot "console-src"
 $consoleIndex = Join-Path $RepoRoot "console\index.html"
-if (-not (Test-Path $consoleIndex)) {
-    Add-Check "前端产物新鲜度" "FAIL" "缺少 $consoleIndex（需先构建，真实构建会自行执行 npm run build）"
+# ui2 为唯一前端权威（console 退役步3）：新鲜度门只硬要求
+# ui2-workbench\index.html，旧 console 只作回滚面——在位才查
+# 新鲜度（陈旧仍 FAIL），缺席只标注，不再挡发布。
+$ui2Index = Join-Path $RepoRoot "ui2-workbench\index.html"
+if (-not (Test-Path $ui2Index)) {
+    Add-Check "前端产物新鲜度" "FAIL" "缺少 $ui2Index（唯一前端权威未同步）"
+} elseif (-not (Test-Path $consoleIndex)) {
+    Add-Check "前端产物新鲜度" "PASS" "ui2-workbench\index.html 在位；旧 console 缺席（回滚面已退役）"
 } else {
     $frontendFiles = @(Get-ChildItem (Join-Path $consoleDir "src") -Recurse -File -ErrorAction SilentlyContinue)
     $newestSource = ($frontendFiles | Sort-Object LastWriteTime -Descending | Select-Object -First 1)

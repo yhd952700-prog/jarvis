@@ -89,6 +89,7 @@ export interface SkillsBridge {
   onSkillBind(id: string, employeeId: string): void;
   onSkillUnbind(id: string, employeeName: string): void;
   onLibraryInstall(name: string): void;
+  onLibraryStats(): Promise<string>;
   onToolEnable(id: string): void; onToolDisable(id: string): void;
   onMcpAdd(): void; onMcpEnable(name: string, enabled: boolean): void;
   onMcpDiscover(name: string): void; onMcpDelete(name: string): void;
@@ -278,6 +279,7 @@ function Drafts({ d, bridge }: { d: DraftSection; bridge: SkillsBridge }) {
 function SkillsPage({ snap, bridge }:
   { snap: SkillsSnapshot; bridge: SkillsBridge }) {
   const [q, setQ] = useState(snap.q);
+  const [libStats, setLibStats] = useState("");
   return (<>
     {snap.tab !== "skills" ? (
       <div className="jc-card-acts jc-mb">
@@ -298,7 +300,13 @@ function SkillsPage({ snap, bridge }:
             bridge.onSearch(e.target.value); }} />
         <button className="btn-p" onClick={() => bridge.onSkillAdd()}>
           ＋ 新建技能</button>
+        <button className="chip" onClick={() => {
+          setLibStats("正在读取技能库分类与用量…");
+          void bridge.onLibraryStats().then(setLibStats);
+        }}>技能库分类与用量</button>
       </div>
+      {libStats ? libStats.split("\n").map((line, i) => (
+        <p key={i} role="status">{line}</p>)) : null}
       {snap.skills.length ? (
         <div className="cards">
           {snap.skills.map((k) => (
