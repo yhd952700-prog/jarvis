@@ -175,6 +175,13 @@ or an @mention query is typed (fuzzy employee-name ranking). Full
 texts: `docs/compliance/licenses/Uqr-MIT.txt`,
 `docs/compliance/licenses/FuseJs-Apache-2.0.txt`.
 
+copy-to-clipboard (MIT License, Copyright (c) 2017 sudodoki):
+`copy-to-clipboard` 4.0.2 (npm dependency of `frontend/`) extends
+the same lazy assist chunk as the sole clipboard writer (async
+Clipboard API with execCommand fallback for non-secure contexts;
+prompt fallback off) for session-record copy. Full text:
+`docs/compliance/licenses/CopyToClipboard-MIT.txt`.
+
 diff (BSD 3-Clause License, Copyright (c) 2009-2015 Kevin Decker)
 and pinyin-pro (MIT License, Copyright (c) 2022-present zh-lx):
 `diff` 9.0.0 and `pinyin-pro` 3.29.5 (npm dependencies of
