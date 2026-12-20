@@ -294,3 +294,15 @@ drag-and-drop authority: task cards drag onto employees/status
 columns and employees drag onto Spaces, saving through the
 existing backend faces. Full license text:
 packaging/licenses/dnd-kit-MIT.txt.
+Document generation and subtitle cores (2026-12-19, backend suggestion
+batch D shard A): PDF generation uses ReportLab 4.5.1 (BSD-3-Clause,
+Copyright (c) 2000-2025 ReportLab Inc.) via the single exit
+`src/documents/generate.py`; XLSX generation uses openpyxl 3.1.5
+(MIT License; transitive et-xmlfile 2.0.0, MIT); PPTX generation uses
+python-pptx 1.0.2 (MIT License; transitive XlsxWriter 3.3.7,
+BSD-2-Clause); SRT/VTT subtitle serialization uses pysubs2 1.9.1
+(MIT License) via `src/voice/subtitles.py`. Speaker diarization uses
+the already-registered sherpa-onnx (Apache-2.0) OfflineSpeakerDiarization;
+its segmentation/embedding model files are not bundled. Licenses were
+verified from the installed wheel METADATA; see oss-registry.yaml,
+compliance/LICENSE-INVENTORY.md and docs/compliance/sbom-cyclonedx.json.

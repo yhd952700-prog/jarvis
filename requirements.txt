@@ -137,6 +137,7 @@ charset-normalizer==3.5.2
     # via
     #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
+    #   reportlab
     #   requests
 click==8.5.1
     # via
@@ -607,6 +608,7 @@ pillow==13.0.0
     #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
     #   python-pptx
+    #   reportlab
 platformdirs==4.14.5
     # via
     #   -c requirements.txt
@@ -787,6 +789,8 @@ pyperclip==1.11.0
     # via
     #   -c requirements.txt
     #   fastmcp-slim
+pysubs2==1.9.1
+    # via jarvis-ai-os (pyproject.toml)
 pytest==9.2.0
     # via
     #   -c requirements.txt
@@ -891,6 +895,8 @@ relate-db==1.0.1
     # via
     #   -c requirements.txt
     #   graphiti-core
+reportlab==4.5.1
+    # via jarvis-ai-os (pyproject.toml)
 requests==2.34.2
     # via
     #   -c requirements.txt
