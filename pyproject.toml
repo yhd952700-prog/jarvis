@@ -135,6 +135,10 @@ dependencies = [
     # 分片 B：src/common/env_file.py 单出口删五处手写解析，
     # interpolate=False；BSD-3-Clause，锁 1.2.4 已在册、无需锁再生）。
     "python-dotenv>=1.0.0",
+    # prometheus-client：指标存储/暴露唯一权威（observability/metrics 与
+    # 2026-12-19 全球扩展第十八批分片 A 起 reliability/metrics 外壳均委托
+    # 它，手写第二套 Prometheus exposition 已删；Apache-2.0，锁 0.26.0
+    # requirements/uv.lock/SBOM 在册，声明已在位无需锁再生）。
     "prometheus-client>=0.19.0",
     # cron 计算（例程 CronSchedule.next_after 与 workers 调度器的 cron
     # 排期）：完善第二轮 D-R4 引入。手搓实现经差分探针实测有三处真

@@ -1,112 +1,161 @@
-"""Stdlib-only reliability metric primitives for JARVIS.
+"""Reliability metric primitives —— prometheus_client 唯一权威。
 
-Why stdlib-only: the existing ``src.observability.metrics`` already exports
-HTTP/provider/agent metrics to Prometheus via ``prometheus_client``. This module is a
-deliberately dependency-free complement so reliability signals import and run in any
-environment and can be scraped as Prometheus text without coupling to the OTel/Prom
-stack's lifecycle. It also emits a Prometheus text-exposition format directly.
+2026-12-19 全球扩展第十八批分片 A：此前本模块手写第二套 Prometheus
+exposition（Counter/Gauge/Histogram 存储 + ``_prom_lines`` 拼文本），与
+``src.observability.metrics`` 的 prometheus_client 双权威。探针实测旧面
+缺陷：HELP 描述换行可注入伪造指标行、``9abc``/中文非法指标名照收、
+Counter ``inc(NaN)`` 永久污染且暴露 ``nan``、Counter ``set`` 可减小违
+单调、Gauge ``inf``/``nan`` 暴露非法格式、Histogram 乱序/NaN 桶照收、
+空桶静默回落默认桶。
 
-Ships with: tests (``tests/reliability/test_metrics.py``), a Prometheus exporter, and a
-recovery note (a missing/crashed authoritative store is reported as
-``audit_evidence_status = 0``, never silently swallowed).
+现存储/累计/桶计数/暴露格式（HELP 转义、``*_created`` 样本、浮点格式）
+全委托 prometheus_client（已直接声明 ``prometheus-client>=0.19.0``、锁
+0.26.0、Apache-2.0，oss-registry used:yes）；本模块只保留既有 API 外壳
+与 fail-closed 门：非法指标名、非有限/负增量、非数值、乱序桶一律
+``ValueError``，绝不靠库的静默改名或 NaN 累计蒙混。真实指标名样本不变
+（``*_total`` counter / gauge / histogram），counter 另有标准
+``*_created`` 样本；无 ``_total`` 后缀的 counter 样本名按库惯例补
+``_total``。Counter ``set`` 只许单调推进（绝对值同步），减小 fail-closed。
 
-Recovery consideration: metrics are OBSERVATIONAL only. They never mutate the audit
-record of record; fork healing is owned by U3 (chain-fork recovery framework).
+prometheus_client 延迟导入（导入期构造 PlatformCollector，Windows 上
+0.5–1.1s，见 gateway/main 同口径）：只导入本模块不付成本，首次建指标
+才导入；它是运行期直接声明依赖，缺失即 ImportError 大声失败，不回落
+第二套手写实现。
+
+指标仍是 OBSERVATIONAL only：不改审计记录之记录；fork healing 归 U3。
+缺失/崩溃的权威存储报 ``audit_evidence_status = 0``，不静默吞。
 """
 from __future__ import annotations
 
+import math
+import re
 import threading
 from typing import Dict, List, Optional, Tuple
 
 _DEFAULT_BUCKETS = (0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0)
+_NAME_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*$")
+
+_prom = None
+_prom_lock = threading.Lock()
+
+
+def _prometheus():
+    """延迟导入 prometheus_client 唯一权威（幂等、线程安全）。"""
+    global _prom
+    if _prom is None:
+        with _prom_lock:
+            if _prom is None:
+                import prometheus_client
+
+                _prom = prometheus_client
+    return _prom
+
+
+def _finite_number(value, what: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{what} must be a finite number: {value!r}")
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError(f"{what} must be a finite number: {value!r}")
+    return number
 
 
 class Metric:
-    """Base metric (thread-safe)."""
+    """既有 API 外壳基类；真指标对象在 ``self._metric``（prometheus_client）。"""
 
     _TYPE = "untyped"
 
     def __init__(self, name: str, description: str = "", unit: str = "") -> None:
-        if not name or not name.replace("_", "").isalnum():
+        if not isinstance(name, str) or not _NAME_RE.match(name):
             raise ValueError(f"invalid metric name: {name!r}")
+        if not isinstance(description, str) or not isinstance(unit, str):
+            raise ValueError("metric description/unit must be str")
         self.name = name
         self.description = description
         self.unit = unit
-        self._lock = threading.Lock()
+        prom = _prometheus()
+        self._registry = prom.CollectorRegistry()
+        self._metric = self._build(prom)
+
+    def _build(self, prom):  # pragma: no cover - 子类实现
+        raise NotImplementedError
+
+    def _sample_named(self, sample_name: str) -> float:
+        for family in self._registry.collect():
+            for sample in family.samples:
+                if sample.name == sample_name:
+                    return float(sample.value)
+        raise KeyError(sample_name)  # pragma: no cover - 库恒产出该样本
 
     def sample(self) -> float:
         raise NotImplementedError
 
+    @property
+    def _value(self) -> float:
+        """既有读面兼容（checkpointer 测试直读 gauge 当前值）。"""
+        return self.sample()
+
     def _prom_lines(self) -> List[str]:
-        lines = []
-        if self.description:
-            lines.append(f"# HELP {self.name} {self.description}")
-        lines.append(f"# TYPE {self.name} {self._TYPE}")
-        return lines
+        text = _prometheus().generate_latest(self._registry).decode("utf-8")
+        return text.splitlines()
 
 
 class Counter(Metric):
-    """Monotonic counter (may only increase)."""
+    """Monotonic counter（只增；set 只许单调绝对值同步）。"""
 
     _TYPE = "counter"
 
-    def __init__(self, name: str, description: str = "", unit: str = "") -> None:
-        super().__init__(name, description, unit)
-        self._value = 0.0
+    def _build(self, prom):
+        return prom.Counter(
+            self.name, self.description or self.name, registry=self._registry
+        )
 
     def inc(self, amount: float = 1.0) -> None:
-        if amount < 0:
+        number = _finite_number(amount, "counter increment")
+        if number < 0:
             raise ValueError("counter cannot decrease")
-        with self._lock:
-            self._value += amount
+        self._metric.inc(number)
 
     def set(self, value: float) -> None:
-        if value < 0:
+        number = _finite_number(value, "counter value")
+        if number < 0:
             raise ValueError("counter cannot be negative")
-        with self._lock:
-            self._value = value
+        current = self.sample()
+        if number < current:
+            raise ValueError("counter cannot decrease")
+        if number > current:
+            self._metric.inc(number - current)
 
     def sample(self) -> float:
-        return self._value
-
-    def _prom_lines(self) -> List[str]:
-        lines = super()._prom_lines()
-        lines.append(f"{self.name} {float(self._value)}")
-        return lines
+        sample_name = self.name if self.name.endswith("_total") else f"{self.name}_total"
+        return self._sample_named(sample_name)
 
 
 class Gauge(Metric):
-    """Gauge (may increase or decrease)."""
+    """Gauge（可增可减；非有限值 fail-closed 不污染）。"""
 
     _TYPE = "gauge"
 
-    def __init__(self, name: str, description: str = "", unit: str = "") -> None:
-        super().__init__(name, description, unit)
-        self._value = 0.0
+    def _build(self, prom):
+        return prom.Gauge(
+            self.name, self.description or self.name, registry=self._registry
+        )
 
     def set(self, value: float) -> None:
-        with self._lock:
-            self._value = value
+        self._metric.set(_finite_number(value, "gauge value"))
 
     def inc(self, amount: float = 1.0) -> None:
-        with self._lock:
-            self._value += amount
+        self._metric.inc(_finite_number(amount, "gauge increment"))
 
     def dec(self, amount: float = 1.0) -> None:
-        with self._lock:
-            self._value -= amount
+        self._metric.dec(_finite_number(amount, "gauge decrement"))
 
     def sample(self) -> float:
-        return self._value
-
-    def _prom_lines(self) -> List[str]:
-        lines = super()._prom_lines()
-        lines.append(f"{self.name} {float(self._value)}")
-        return lines
+        return self._sample_named(self.name)
 
 
 class Histogram(Metric):
-    """Histogram with cumulative bucket counts (Prometheus-style)."""
+    """Histogram（桶计数/累计/暴露全归 prometheus_client）。"""
 
     _TYPE = "histogram"
 
@@ -117,41 +166,34 @@ class Histogram(Metric):
         unit: str = "",
         buckets: Optional[Tuple[float, ...]] = None,
     ) -> None:
+        if buckets is None:
+            checked = _DEFAULT_BUCKETS
+        else:
+            checked = tuple(_finite_number(b, "histogram bucket") for b in buckets)
+            if not checked:
+                raise ValueError("histogram buckets must not be empty")
+            if any(b <= a for a, b in zip(checked, checked[1:])):
+                raise ValueError("histogram buckets must be strictly increasing")
+        self._buckets = checked
         super().__init__(name, description, unit)
-        self._buckets = tuple(buckets or _DEFAULT_BUCKETS)
-        self._count = 0
-        self._sum = 0.0
-        self._bucket_counts = [0] * (len(self._buckets) + 1)
+
+    def _build(self, prom):
+        return prom.Histogram(
+            self.name,
+            self.description or self.name,
+            buckets=list(self._buckets),
+            registry=self._registry,
+        )
 
     def observe(self, value: float) -> None:
-        with self._lock:
-            self._count += 1
-            self._sum += value
-            for i, upper in enumerate(self._buckets):
-                if value <= upper:
-                    self._bucket_counts[i] += 1
-                    break
-            else:
-                self._bucket_counts[-1] += 1
+        self._metric.observe(_finite_number(value, "histogram observation"))
 
     def sample(self) -> float:
-        return self._sum
-
-    def _prom_lines(self) -> List[str]:
-        lines = super()._prom_lines()
-        cumulative = 0
-        for i, upper in enumerate(self._buckets):
-            cumulative += self._bucket_counts[i]
-            lines.append(f'{self.name}_bucket{{le="{upper}"}} {cumulative}')
-        cumulative += self._bucket_counts[-1]
-        lines.append(f'{self.name}_bucket{{le="+Inf"}} {cumulative}')
-        lines.append(f"{self.name}_sum {self._sum}")
-        lines.append(f"{self.name}_count {self._count}")
-        return lines
+        return self._sample_named(f"{self.name}_sum")
 
 
 class MetricRegistry:
-    """Thread-safe registry of named metrics."""
+    """Thread-safe registry of named metrics（去重/类型冲突语义不变）。"""
 
     def __init__(self) -> None:
         self._metrics: Dict[str, Metric] = {}
@@ -176,12 +218,13 @@ class MetricRegistry:
 
     def collect_text(self) -> str:
         with self._lock:
-            names = sorted(self._metrics)
-        out: List[str] = []
-        for name in names:
-            out.extend(self._metrics[name]._prom_lines())
-            out.append("")
-        return "\n".join(out)
+            metrics = [self._metrics[name] for name in sorted(self._metrics)]
+        prom = _prometheus()
+        parts = [
+            prom.generate_latest(metric._registry).decode("utf-8")
+            for metric in metrics
+        ]
+        return "\n".join(parts)
 
 
 REGISTRY = MetricRegistry()
@@ -216,9 +259,7 @@ def histogram(
     unit: str = "",
     buckets: Optional[Tuple[float, ...]] = None,
 ) -> Histogram:
-    return _get_or_create(
-        Histogram, name, description, unit, buckets=buckets or _DEFAULT_BUCKETS
-    )
+    return _get_or_create(Histogram, name, description, unit, buckets=buckets)
 
 
 def collect_prometheus_text(registry: Optional[MetricRegistry] = None) -> str:

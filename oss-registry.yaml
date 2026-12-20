@@ -121,7 +121,7 @@ components:
     category: observability
     used: "yes"
     risk: low
-    action: 指标暴露，保持
+    action: 指标存储/暴露唯一权威（observability/metrics + reliability/metrics 外壳委托，第十八批分片 A 删手写第二套 exposition），保持
   - name: opentelemetry-api
     import_name: opentelemetry
     license: Apache-2.0

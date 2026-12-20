@@ -10,7 +10,7 @@ healing is owned by U3 (chain-fork recovery framework — see
 
 Modules
 -------
-metrics         Counter / Gauge / Histogram primitives + Prometheus text exposition.
+metrics         Counter / Gauge / Histogram API shell over prometheus_client (sole exposition authority).
 audit_metrics   Audit-chain signals wired to ``src.kernels.audit`` public API (read-only).
 structured_log  JSON structured-logging helpers (own namespace, non-intrusive).
 tracing         Span API delegating to the OTel authority in src.observability.tracing

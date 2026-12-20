@@ -1,4 +1,4 @@
-"""Tests for src.reliability.metrics (stdlib-only metric primitives)."""
+"""Tests for src.reliability.metrics (prometheus_client 唯一权威外壳）。"""
 from __future__ import annotations
 
 import pytest
@@ -43,9 +43,11 @@ def test_counter_prom_lines():
     c = Counter("c3", "a counter")
     c.inc(4)
     lines = c._prom_lines()
-    assert "# HELP c3 a counter" in lines
-    assert "# TYPE c3 counter" in lines
-    assert "c3 4.0" in lines
+    # prometheus_client 惯例：无 _total 后缀的 counter 样本名补 _total，
+    # 另有标准 c3_created 样本。
+    assert "# HELP c3_total a counter" in lines
+    assert "# TYPE c3_total counter" in lines
+    assert "c3_total 4.0" in lines
 
 
 # --------------------------------------------------------------------------- #
@@ -70,12 +72,12 @@ def test_histogram_buckets_cumulative_and_sum_count():
         h.observe(v)
     lines = {ln.split(" ", 1)[0]: ln for ln in h._prom_lines()}
     # cumulative bucket counts: 0.05->le=0.1, 0.2,0.2->le=0.5, 2.0->+Inf
-    assert 'h1_bucket{le="0.1"} 1' in lines["h1_bucket{le=\"0.1\"}"]
-    assert 'h1_bucket{le="0.5"} 3' in lines["h1_bucket{le=\"0.5\"}"]
-    assert 'h1_bucket{le="1.0"} 3' in lines["h1_bucket{le=\"1.0\"}"]
-    assert 'h1_bucket{le="+Inf"} 4' in lines["h1_bucket{le=\"+Inf\"}"]
+    assert 'h1_bucket{le="0.1"} 1.0' in lines["h1_bucket{le=\"0.1\"}"]
+    assert 'h1_bucket{le="0.5"} 3.0' in lines["h1_bucket{le=\"0.5\"}"]
+    assert 'h1_bucket{le="1.0"} 3.0' in lines["h1_bucket{le=\"1.0\"}"]
+    assert 'h1_bucket{le="+Inf"} 4.0' in lines["h1_bucket{le=\"+Inf\"}"]
     assert "h1_sum 2.45" in lines["h1_sum"]
-    assert "h1_count 4" in lines["h1_count"]
+    assert "h1_count 4.0" in lines["h1_count"]
 
 
 # --------------------------------------------------------------------------- #
