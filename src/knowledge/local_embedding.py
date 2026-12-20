@@ -37,6 +37,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from ..common.chunking import chunked_batches
 from ..common.engines import data_dir
 from .embedding import EmbeddingUnavailableError
 
@@ -368,8 +369,7 @@ class LocalOnnxEmbedder:
 
         items = [str(text or "") for text in texts]
         vectors: List[List[float]] = []
-        for start in range(0, len(items), _BATCH_SIZE):
-            batch = items[start: start + _BATCH_SIZE]
+        for batch in chunked_batches(items, _BATCH_SIZE):
             encodings = self._tokenizer.encode_batch(batch)
             feed = {
                 "input_ids": np.array([e.ids for e in encodings], dtype=np.int64),
