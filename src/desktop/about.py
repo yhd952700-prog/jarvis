@@ -12,7 +12,6 @@
 from __future__ import annotations
 
 import importlib.metadata as metadata
-import os
 import platform
 import re
 import subprocess
@@ -23,16 +22,13 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from ._platform import no_window_flags as _no_window_flags
 from . import DATA_DIR, LOG_DIR, REPO_ROOT, diagnostics_dir
 from ..brand import BRAND_LOCKUP
 
 APP_NAME = BRAND_LOCKUP
 _PACKAGE_NAME = "jarvis-ai-os"
 
-
-def _no_window_flags() -> int:
-    """Windows 下运行 git 等子进程时避免闪出控制台窗口。"""
-    return getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
 
 
 def _package_version(root: Path) -> str | None:

@@ -15,6 +15,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Callable, Optional
 
+from src.common.listeners import ListenerRegistryMixin
+
 
 # ---------------------------------------------------------------------------
 # Enums
@@ -157,7 +159,7 @@ class DashboardData:
 # ---------------------------------------------------------------------------
 
 
-class ComplianceRegistry:
+class ComplianceRegistry(ListenerRegistryMixin):
     """Central registry for all compliance frameworks and controls.
 
     Provides cross-framework control mapping, unified status tracking,
@@ -632,13 +634,6 @@ class ComplianceRegistry:
         """Add a listener for compliance events."""
         self._listeners.append(callback)
 
-    def remove_listener(self, callback: Callable[[dict[str, Any]], None]) -> bool:
-        """Remove a listener. Returns True if found."""
-        try:
-            self._listeners.remove(callback)
-            return True
-        except ValueError:
-            return False
 
     def get_activity_log(self, limit: int = 50) -> list[dict[str, Any]]:
         """Get recent activity log entries."""

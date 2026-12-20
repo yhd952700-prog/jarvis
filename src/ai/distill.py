@@ -34,6 +34,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from src.tasks.teach import redact_text
 from src.common.singleton import LazySingleton
+from src.common.sqlite_store import SqliteCloseMixin
 
 logger = logging.getLogger(__name__)
 
@@ -176,7 +177,7 @@ class DistillError(RuntimeError):
         self.status_code = status_code
 
 
-class ExampleStore:
+class ExampleStore(SqliteCloseMixin):
     """范例库（SQLite）。删除是物理 DELETE，不留影子行。"""
 
     def __init__(self, db_path: Optional[str] = None) -> None:
@@ -195,9 +196,6 @@ class ExampleStore:
     def db_path(self) -> str:
         return self._db_path
 
-    def close(self) -> None:
-        with self._lock:
-            self._conn.close()
 
     def _insert(self, row: Dict[str, Any]) -> None:
         with self._lock:

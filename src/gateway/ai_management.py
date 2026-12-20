@@ -47,6 +47,7 @@ from .idempotency import IdempotencyConflict, idempotent_response, run_idempoten
 from src.ai.workspace import workspace_root
 from src.common.atomic_write import describe_storage_failure, exclusive_file_lock
 from src.common.data_paths import workspace_store_path
+from src.common.singleton import SingletonMixin
 from src.common.json_codec import json_safe_inputs
 # 真实信任决议：雇佣前先查信任内核的撤销注册表。``src.kernels.trust`` 不反向
 # import ``src.gateway``，故此处取顶层 import 无循环风险（已验证）。
@@ -682,7 +683,7 @@ class EmployeeSummary(BaseModel):
 
 # ─── 状态管理器（单例） ──────────────────────────────────────
 
-class AIStateManager:
+class AIStateManager(SingletonMixin):
     """Goal / Employee 状态管理单例。
 
     线程安全，供 FastAPI 端点调用。
@@ -692,16 +693,7 @@ class AIStateManager:
     """
 
     _instance: Optional["AIStateManager"] = None
-    _lock = threading.Lock()
     _init_lock = threading.RLock()
-
-    def __new__(cls) -> "AIStateManager":
-        if cls._instance is None:
-            with cls._lock:
-                if cls._instance is None:
-                    cls._instance = super().__new__(cls)
-                    cls._instance._initialized = False
-        return cls._instance
 
     def __init__(self) -> None:
         if self._initialized:

@@ -57,6 +57,8 @@ import os
 import shutil
 import sqlite3
 from dataclasses import dataclass, field
+
+from src.common.data_paths import repo_root
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, Optional
@@ -96,9 +98,6 @@ class MigrationOutcome:
 # ----------------------------------------------------------------------
 # 路径与修订读取
 # ----------------------------------------------------------------------
-
-def repo_root() -> Path:
-    return Path(__file__).resolve().parents[2]
 
 
 def resolve_main_db_path(data_dir: Path) -> Optional[Path]:

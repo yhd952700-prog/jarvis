@@ -12,9 +12,10 @@ import hashlib
 import json
 import re
 import subprocess
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+from src._time import utc_now_iso_aware_seconds as utc_now
 
 from .models import (
     EXIT_ARG_IO,
@@ -28,9 +29,6 @@ from .models import (
 VERSION_LINE = re.compile(r'(?m)^(\s*#define\s+AppVersion\s+)"[^"]*"')
 MAX_DIFF_LINES = 20
 
-
-def utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 def sha256_bytes(data: bytes) -> str:

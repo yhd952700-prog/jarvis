@@ -23,10 +23,10 @@ import sys
 import tempfile
 import tomllib
 import uuid
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence
 
+from src._time import utc_now_iso_aware as _utc_now
 from src.common.atomic_write import atomic_write_bytes
 
 from .commands import DEFAULT_ALLOWED_TEST_COMMANDS, TestCommandPolicy
@@ -77,9 +77,6 @@ _COPY_IGNORE = (
     "*.log",
 )
 
-
-def _utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat()
 
 
 def _read_project_version(workspace: Path) -> Optional[str]:

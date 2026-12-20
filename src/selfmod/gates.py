@@ -25,9 +25,10 @@ import shutil
 import sys
 import time
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+from src._time import utc_now_iso_aware_seconds as _utc_now
 
 from .commands import GateCommandPolicy
 from .evidence import validate_evidence
@@ -159,9 +160,6 @@ def is_repo_workspace(root: Path) -> bool:
     """是否为本仓库源码树（决定 SE-Gate 是否适用）。"""
     return (Path(root) / _COPY_MODE_MARKER).is_file()
 
-
-def _utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 def _norm(path: str) -> str:

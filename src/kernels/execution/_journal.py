@@ -76,12 +76,12 @@ import hashlib
 import json
 import sqlite3
 import threading
-import uuid
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 from src._time import utc_now
+from src.common.ids import new_uuid as new_execution_id  # noqa: F401
 from ...common.sqlite_no_mmap import apply_no_mmap
 
 
@@ -130,9 +130,6 @@ class JournalEvent:
     ts: str
     payload: Dict[str, Any]
 
-
-def new_execution_id() -> str:
-    return str(uuid.uuid4())
 
 
 def make_idempotency_key(execution_id: str, task_name: str) -> str:

@@ -55,8 +55,9 @@ Jarvis adaptations (modification record, core fusion 2026-12-19):
 
 from __future__ import annotations
 
+from src.common.env_parse import env_flag
+
 import contextlib
-import os
 import re
 from dataclasses import dataclass
 from enum import Enum
@@ -69,7 +70,6 @@ ENTRY_DELIMITER = "\n§\n"
 # Upstream defaults: agent notes 2200 chars, user profile 1375 chars.
 DEFAULT_CHAR_LIMITS = {"agent": 2200, "global": 2200, "project": 2200, "user": 1375}
 
-_OFF_VALUES = {"0", "false", "no", "off"}
 
 _THREAT_PATTERNS = (
     re.compile(r"ignore\s+(all\s+)?(previous|prior|above)\s+instructions", re.I),
@@ -92,7 +92,7 @@ class MemoryScope(str, Enum):
 
 def memory_enabled() -> bool:
     """Default ON; explicit 0/false/no/off is the rollback."""
-    return (os.environ.get(ENABLED_ENV) or "").strip().lower() not in _OFF_VALUES
+    return env_flag(ENABLED_ENV)
 
 
 def _require_enabled() -> None:

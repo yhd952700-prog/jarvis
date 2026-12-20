@@ -21,6 +21,7 @@ import yaml
 
 from .common.env_compat import resolve_config_key
 from .common.env_file import parse_env_text
+from .common.singleton import SingletonMixin
 
 # 项目根由本文件位置推导（src/config_manager.py -> 上级即根），不再写死某一台
 # 机器的绝对路径：写死会让 configs/ 与 .env 在其他机器/CI 上永远读不到，
@@ -42,16 +43,11 @@ class ConfigError(Exception):
     """配置错误"""
 
 
-class ConfigManager:
+class ConfigManager(SingletonMixin):
     """配置管理器单例"""
 
     _instance = None
     _configured = False
-
-    def __new__(cls):
-        if cls._instance is None:
-            cls._instance = super().__new__(cls)
-        return cls._instance
 
     def __init__(self):
         if not self._configured:

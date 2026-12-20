@@ -16,6 +16,7 @@ from typing import Collection, List, Optional
 
 from src.common.data_paths import resolve_store_path
 from src.common.engines import EngineUnavailableError, data_dir
+from src.common.sqlite_store import SqlitePathConnectMixin
 
 #: caldav 双许可（GPL-3.0-or-later / Apache-2.0）——本项目**按 Apache-2.0 使用**。
 CALDAV_LICENSE_ELECTION = "Apache-2.0"
@@ -54,7 +55,7 @@ def _store_path() -> Path:
     )
 
 
-class CalendarStore:
+class CalendarStore(SqlitePathConnectMixin):
     """日程的本机存储：一个 SQLite 文件，无云端。"""
 
     def __init__(self, path: Optional[Path] = None) -> None:
@@ -62,10 +63,6 @@ class CalendarStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._init()
 
-    def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(str(self.path))
-        conn.row_factory = sqlite3.Row
-        return conn
 
     def _init(self) -> None:
         with self._connect() as conn:

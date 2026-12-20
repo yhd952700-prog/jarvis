@@ -41,6 +41,7 @@ import math
 import uuid
 import threading
 
+from src.common.ids import new_uuid as create_correlation_id  # noqa: F401
 from src.kernels._crosscutting import kernel_action
 
 
@@ -536,7 +537,3 @@ def get_event_chain(correlation_id: str) -> List[Event]:
     """Get full event chain for correlation ID."""
     return get_event_bus().get_correlation_chain(correlation_id)
 
-
-def create_correlation_id() -> str:
-    """Generate a new correlation ID."""
-    return str(uuid.uuid4())

@@ -46,6 +46,8 @@ import uuid
 import zipfile
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
+from src.common.file_hash import sha256_file as _sha256_file
+
 from .skill_runtime import packages_dir
 
 #: 包内被认作"清单"的文件（相对路径，大小写不敏感）。
@@ -132,11 +134,6 @@ def _inside(root: str, target: str) -> bool:
 def _sha256_bytes(blob: bytes) -> str:
     return hashlib.sha256(blob).hexdigest()
 
-
-def _sha256_file(path: str) -> str:
-    from ..common.file_hash import sha256_file
-
-    return sha256_file(path)
 
 
 def _walk_files(root: str) -> List[str]:

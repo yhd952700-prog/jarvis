@@ -68,6 +68,7 @@ from .abstention import (
 from ..common.cosine import cosine_similarity as _cosine_authority
 from ..common.data_paths import resolve_store_path
 from ..common.input_guard import ensure_json_serializable
+from ..common.sqlite_store import SqliteCloseMixin
 from ..common.sqlite_no_mmap import apply_no_mmap
 
 logger = logging.getLogger("jarvis.knowledge.vector_store")
@@ -689,7 +690,7 @@ def _hash_owner_matches_document(owner: str, document_id: str) -> bool:
     return owner == document_id or owner.endswith(f"--{document_id}")
 
 
-class PersistentVectorStore(VectorStore):
+class PersistentVectorStore(SqliteCloseMixin, VectorStore):
     """SQLite-backed vector store: same interface, survives restarts.
 
     The in-memory dict stays the read path (search is O(n) cosine either way);
@@ -1426,9 +1427,6 @@ class PersistentVectorStore(VectorStore):
             }
         return results, info
 
-    def close(self) -> None:
-        with self._lock:
-            self._conn.close()
 
 
 _STORE: Optional[VectorStore] = None

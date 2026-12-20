@@ -61,6 +61,7 @@ from src.tasks.reminder_time import (
     warm_reminder_core,
 )
 from src.common.sqlite_no_mmap import apply_no_mmap
+from src.common.sqlite_store import SqliteCloseMixin
 
 REMINDER_FIRE_JOB = "jarvis.reminder.fire"
 # 错过提醒合并成一条摘要（关机几天后开机不轰炸）。
@@ -253,7 +254,7 @@ def _parse_hhmm(raw: Any, key: str) -> int:
     return hour * 60 + minute
 
 
-class ReminderStore:
+class ReminderStore(SqliteCloseMixin):
     """提醒与投递记录的 SQLite 存储（WAL，跨进程可读）。"""
 
     def __init__(self, db_path: Optional[str] = None) -> None:
@@ -1029,9 +1030,6 @@ class ReminderStore:
             items.append(item)
         return items
 
-    def close(self) -> None:
-        with self._lock:
-            self._conn.close()
 
 
 class ReminderService:

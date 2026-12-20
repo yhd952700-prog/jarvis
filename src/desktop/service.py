@@ -49,6 +49,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from ._platform import no_window_flags as _no_window_flags
 from ..common.instance_lock import (
     INSTANCE_DIR_ENV,
     InstanceLock,
@@ -288,9 +289,6 @@ def _rotate_capture_if_large(path: Path, max_bytes: int = GATEWAY_LOG_MAX_BYTES)
             exc,
         )
 
-
-def _no_window_flags() -> int:
-    return getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
 
 
 def _instance_run_dir(root: Path) -> Path:

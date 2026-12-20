@@ -13,10 +13,10 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence
 
+from src._time import utc_now_iso_aware_seconds as _utc_now
 from src.common.atomic_write import atomic_write_text
 
 SCHEMA = "jarvis.selfevolution.evidence/1"
@@ -46,9 +46,6 @@ REQUIRED_FIELDS: Sequence[str] = (
 
 GATE_IDS: Sequence[str] = tuple(f"G{i}" for i in range(15))
 
-
-def _utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 def _sha256_text(text: str) -> str:

@@ -42,6 +42,7 @@ from ..logging_config import log_event
 from .env_parse import env_flag
 from .env_parse import env_float as _env_float
 from .env_parse import env_int as _env_int
+from .thread_stop import StoppableThreadMixin
 
 logger = logging.getLogger(__name__)
 
@@ -162,7 +163,7 @@ def probe_write(probe_dir: str | Path, *, min_free_bytes: int = 0) -> None:
             pass
 
 
-class DiskPressureMonitor:
+class DiskPressureMonitor(StoppableThreadMixin):
     """磁盘压力监视器：后台线程定期写探针，按确认次数翻转降级态。"""
 
     def __init__(
@@ -382,12 +383,6 @@ class DiskPressureMonitor:
             self.confirm_successes,
         )
 
-    def stop(self) -> None:
-        """停探针线程（关停半段调用；最多等一个间隔）。"""
-        self._stop.set()
-        thread = self._thread
-        if thread is not None and thread.is_alive():
-            thread.join(timeout=self.interval_s + 1)
 
     def status(self) -> dict:
         """当前状态（诊断/健康接口用；不含任何敏感信息）。"""
