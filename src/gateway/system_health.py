@@ -197,6 +197,12 @@ def _go_engine_status() -> Dict[str, Any]:
     return status()
 
 
+def _backend_suggest_a_status() -> Dict[str, Any]:
+    from ..common.backend_suggest_a import suggest_a_status
+
+    return suggest_a_status(_data_dir(), Path(__file__).resolve().parents[2])
+
+
 # ─── 端点 ──────────────────────────────────────────────────────
 
 
@@ -217,6 +223,7 @@ async def system_health(request: Request) -> Dict[str, Any]:
         "uptime_seconds": round(time.time() - _PROCESS_START, 1),
         "sidecar": default_sidecar_status(),
         "go_engine": _go_engine_status(),
+        "backend_suggest_a": _backend_suggest_a_status(),
     }
 
 

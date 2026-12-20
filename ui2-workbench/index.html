@@ -10166,6 +10166,9 @@ function opsHealthView(){
   +" · 已运行 "+upText
   +" · 双引擎 "+sidecarLabel(d.sidecar)
   +" · "+goText
+  +(d.backend_suggest_a?(" · 契约 "+Number((d.backend_suggest_a.contract||{}).operations||0)
+    +" 操作 · 备份文件 "+Number((d.backend_suggest_a.backup_drill||{}).backup_files||0)
+    +" · 内容库 "+Number((d.backend_suggest_a.content_store||{}).blobs||0)+" 块"):"")
   +" · 只读计数不摊方法名单，刷新走本行按钮";
  var sc=d.sidecar||{};
  if(d.gateway_status==="degraded")
