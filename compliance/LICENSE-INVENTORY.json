@@ -1,11 +1,11 @@
 {
-  "count": 191,
+  "count": 219,
   "items": [
     {
-      "license": "Apache-2.0",
+      "license": "UNREGISTERED",
       "name": "a2a-sdk",
-      "registered": true,
-      "risk": "low",
+      "registered": false,
+      "risk": "unknown",
       "version": "1.4.0"
     },
     {
@@ -30,10 +30,10 @@
       "version": "3.14.5"
     },
     {
-      "license": "ISC",
+      "license": "UNREGISTERED",
       "name": "aiologic",
-      "registered": true,
-      "risk": "low",
+      "registered": false,
+      "risk": "unknown",
       "version": "0.17.1"
     },
     {
@@ -135,6 +135,20 @@
       "version": "0.23.1"
     },
     {
+      "license": "MIT",
+      "name": "boto3-stubs",
+      "registered": true,
+      "risk": "low",
+      "version": "1.44.23"
+    },
+    {
+      "license": "MIT",
+      "name": "botocore-stubs",
+      "registered": true,
+      "risk": "low",
+      "version": "1.43.126"
+    },
+    {
       "license": "MIT License",
       "name": "bottle",
       "registered": true,
@@ -226,10 +240,10 @@
       "version": "50.0.2"
     },
     {
-      "license": "ISC",
+      "license": "UNREGISTERED",
       "name": "culsans",
-      "registered": true,
-      "risk": "low",
+      "registered": false,
+      "risk": "unknown",
       "version": "0.11.0"
     },
     {
@@ -238,6 +252,13 @@
       "registered": true,
       "risk": "low",
       "version": "5.4.2"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "defusedxml",
+      "registered": false,
+      "risk": "unknown",
+      "version": "0.7.1"
     },
     {
       "license": "MIT",
@@ -275,6 +296,13 @@
       "version": "2.3.0"
     },
     {
+      "license": "UNREGISTERED",
+      "name": "et-xmlfile",
+      "registered": false,
+      "risk": "unknown",
+      "version": "2.0.0"
+    },
+    {
       "license": "MIT License",
       "name": "exceptiongroup",
       "registered": true,
@@ -303,7 +331,7 @@
       "version": "1.8.0"
     },
     {
-      "license": "Apache 2.0",
+      "license": "Apache Software License",
       "name": "google-api-core",
       "registered": true,
       "risk": "low",
@@ -329,6 +357,13 @@
       "registered": true,
       "risk": "low",
       "version": "1.76.0"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "graphiti-core",
+      "registered": true,
+      "risk": "low",
+      "version": "1.0.1"
     },
     {
       "license": "MIT AND PSF-2.0",
@@ -478,6 +513,13 @@
       "version": "0.9.0"
     },
     {
+      "license": "BSD License",
+      "name": "jinja2",
+      "registered": true,
+      "risk": "low",
+      "version": "3.1.6"
+    },
+    {
       "license": "MIT",
       "name": "jiter",
       "registered": true,
@@ -492,10 +534,10 @@
       "version": "1.8.0"
     },
     {
-      "license": "MIT",
+      "license": "UNREGISTERED",
       "name": "json-rpc",
-      "registered": true,
-      "risk": "low",
+      "registered": false,
+      "risk": "unknown",
       "version": "1.15.3"
     },
     {
@@ -562,6 +604,13 @@
       "version": "4.3.0"
     },
     {
+      "license": "BSD-3-Clause",
+      "name": "markupsafe",
+      "registered": true,
+      "risk": "low",
+      "version": "3.0.4"
+    },
+    {
       "license": "MIT",
       "name": "mcp",
       "registered": true,
@@ -590,6 +639,13 @@
       "version": "2.2.1"
     },
     {
+      "license": "MPL-2.0 AND (Apache-2.0 OR MIT)",
+      "name": "meteorjson",
+      "registered": true,
+      "risk": "low",
+      "version": "3.13.0"
+    },
+    {
       "license": "MIT",
       "name": "more-itertools",
       "registered": true,
@@ -604,11 +660,39 @@
       "version": "7.2.1"
     },
     {
+      "license": "MIT",
+      "name": "mypy-boto3-bedrock-runtime",
+      "registered": true,
+      "risk": "low",
+      "version": "1.44.8"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "neo4j",
+      "registered": true,
+      "risk": "low",
+      "version": "6.4.1"
+    },
+    {
       "license": "BSD License",
       "name": "numpy",
       "registered": true,
       "risk": "low",
       "version": "2.5.4"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "odfpy",
+      "registered": true,
+      "risk": "review",
+      "version": "1.4.1"
+    },
+    {
+      "license": "BSD-2-Clause",
+      "name": "olefile",
+      "registered": true,
+      "risk": "low",
+      "version": "0.47"
     },
     {
       "license": "Apache-2.0",
@@ -623,6 +707,13 @@
       "registered": true,
       "risk": "low",
       "version": "0.6.0"
+    },
+    {
+      "license": "MIT",
+      "name": "openpyxl",
+      "registered": true,
+      "risk": "low",
+      "version": "3.1.5"
     },
     {
       "license": "Apache-2.0",
@@ -723,6 +814,13 @@
       "version": "0.66b2"
     },
     {
+      "license": "Apache-2.0",
+      "name": "opik",
+      "registered": true,
+      "risk": "low",
+      "version": "2.5.7"
+    },
+    {
       "license": "MPL-2.0 AND (Apache-2.0 OR MIT)",
       "name": "orjson",
       "registered": true,
@@ -744,6 +842,13 @@
       "version": "0.6.0"
     },
     {
+      "license": "Apache-2.0",
+      "name": "phonenumberslite",
+      "registered": true,
+      "risk": "low",
+      "version": "9.0.45"
+    },
+    {
       "license": "MIT-CMU",
       "name": "pillow",
       "registered": true,
@@ -756,6 +861,13 @@
       "registered": true,
       "risk": "low",
       "version": "4.14.5"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "playwright",
+      "registered": true,
+      "risk": "low",
+      "version": "1.66.1"
     },
     {
       "license": "MIT License",
@@ -793,10 +905,10 @@
       "version": "0.5.4"
     },
     {
-      "license": "Apache 2.0",
+      "license": "UNREGISTERED",
       "name": "proto-plus",
-      "registered": true,
-      "risk": "low",
+      "registered": false,
+      "risk": "unknown",
       "version": "1.29.0"
     },
     {
@@ -1025,6 +1137,13 @@
     },
     {
       "license": "MIT",
+      "name": "python-pptx",
+      "registered": true,
+      "risk": "low",
+      "version": "1.0.2"
+    },
+    {
+      "license": "MIT",
       "name": "pythonnet",
       "registered": true,
       "risk": "low",
@@ -1095,6 +1214,13 @@
     },
     {
       "license": "MIT",
+      "name": "rapidfuzz",
+      "registered": true,
+      "risk": "low",
+      "version": "3.14.7"
+    },
+    {
+      "license": "MIT",
       "name": "redis",
       "registered": true,
       "risk": "review",
@@ -1113,6 +1239,13 @@
       "registered": true,
       "risk": "low",
       "version": "2026.11.9"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "relate-db",
+      "registered": true,
+      "risk": "low",
+      "version": "1.0.1"
     },
     {
       "license": "Apache Software License",
@@ -1169,6 +1302,13 @@
       "registered": true,
       "risk": "low",
       "version": "1.6.6"
+    },
+    {
+      "license": "MIT",
+      "name": "sentry-sdk",
+      "registered": true,
+      "risk": "low",
+      "version": "3.1.0"
     },
     {
       "license": "Apache-2.0",
@@ -1248,11 +1388,46 @@
       "version": "9.1.4"
     },
     {
+      "license": "MPL-2.0 AND MIT",
+      "name": "tqdm",
+      "registered": true,
+      "risk": "low",
+      "version": "4.70.1"
+    },
+    {
+      "license": "MIT",
+      "name": "tree-sitter",
+      "registered": true,
+      "risk": "low",
+      "version": "0.27.0"
+    },
+    {
+      "license": "MIT",
+      "name": "tree-sitter-javascript",
+      "registered": true,
+      "risk": "low",
+      "version": "0.25.0"
+    },
+    {
+      "license": "MIT",
+      "name": "tree-sitter-typescript",
+      "registered": true,
+      "risk": "low",
+      "version": "0.23.2"
+    },
+    {
       "license": "MIT",
       "name": "truststore",
       "registered": true,
       "risk": "low",
       "version": "0.10.5"
+    },
+    {
+      "license": "MIT",
+      "name": "types-s3transfer",
+      "registered": true,
+      "risk": "low",
+      "version": "0.19.3"
     },
     {
       "license": "PSF-2.0",
@@ -1267,6 +1442,13 @@
       "registered": true,
       "risk": "low",
       "version": "0.4.5"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "tzdata",
+      "registered": true,
+      "risk": "low",
+      "version": "2026.6"
     },
     {
       "license": "MIT",
@@ -1295,6 +1477,13 @@
       "registered": true,
       "risk": "low",
       "version": "2.8.0"
+    },
+    {
+      "license": "MIT",
+      "name": "uuid6",
+      "registered": true,
+      "risk": "low",
+      "version": "2025.0.1"
     },
     {
       "license": "BSD-3-Clause",
@@ -1332,6 +1521,13 @@
       "version": "2.5.2"
     },
     {
+      "license": "UNREGISTERED",
+      "name": "xlsxwriter",
+      "registered": false,
+      "risk": "unknown",
+      "version": "3.3.7"
+    },
+    {
       "license": "Apache-2.0",
       "name": "yarl",
       "registered": true,
@@ -1343,9 +1539,16 @@
   "sbom": "docs/compliance/sbom-cyclonedx.json",
   "source": "requirements.txt (uv pip compile lock)",
   "unregistered": [
+    "a2a-sdk",
+    "aiologic",
     "av",
+    "culsans",
+    "defusedxml",
+    "et-xmlfile",
     "httpx2-jsfetch",
     "jeepney",
+    "json-rpc",
+    "proto-plus",
     "pyobjc-core",
     "pyobjc-framework-cocoa",
     "pyobjc-framework-quartz",
@@ -1354,6 +1557,7 @@
     "pyobjc-framework-webkit",
     "qtpy",
     "secretstorage",
-    "sherpa-onnx-core"
+    "sherpa-onnx-core",
+    "xlsxwriter"
   ]
 }
