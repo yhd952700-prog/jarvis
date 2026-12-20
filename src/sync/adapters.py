@@ -17,6 +17,7 @@ import os
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
+from ..common.iso_time import iso_order_key
 from . import state as sync_state
 from .engine import entity_sha, make_entity
 
@@ -116,7 +117,8 @@ class SyncAdapter:
         for entity_id, deleted_at in sync_state.tombstones(kind).items():
             entities.append(make_entity(kind, entity_id, deleted_at, {}, deleted=True))
         if since:
-            entities = [e for e in entities if str(e.get("updated_at") or "") > since]
+            since_key = iso_order_key(since)
+            entities = [e for e in entities if iso_order_key(e.get("updated_at")) > since_key]
         return entities
 
     def _session_entity(self, session_id: str) -> Optional[Dict[str, Any]]:
@@ -184,7 +186,10 @@ class SyncAdapter:
             mtime_iso = _iso_from_epoch(os.path.getmtime(path))
         except OSError:
             pass
-        stamp = max(sync_state.load_state().get("settings_stamp") or "", mtime_iso)
+        stamp = max(
+            (sync_state.load_state().get("settings_stamp") or "", mtime_iso),
+            key=iso_order_key,
+        )
         if not payload and not stamp:
             return None
         return make_entity("account_settings", "account_settings", stamp, payload)
@@ -286,6 +291,13 @@ class SyncAdapter:
                 os.remove(_settings_path())
             except OSError:
                 pass
+
+    # -- tombstones（引擎删除先到/防复活判定面） --------------------------
+    def tombstone_at(self, kind: str, entity_id: str) -> Optional[str]:
+        return sync_state.tombstones(kind).get(entity_id)
+
+    def record_tombstone(self, kind: str, entity_id: str, deleted_at: str) -> None:
+        sync_state.record_tombstone(kind, entity_id, deleted_at)
 
     # -- conversations: append-only ---------------------------------------
     def merge_append_only(self, kind: str, entity: Dict[str, Any]):

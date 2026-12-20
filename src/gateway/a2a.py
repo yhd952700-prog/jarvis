@@ -37,11 +37,13 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import os
 import queue
 import re
+import secrets
 import shutil
 import socket
 import sqlite3
@@ -247,6 +249,19 @@ def _clean_read_keys(value: Any) -> List[str]:
     return [k[:_READ_KEY_MAX_LEN] for k in keys[-_READ_KEYS_LIMIT:]]
 
 
+def _valid_timezone(name: str) -> bool:
+    """时区名合法性归 stdlib ``zoneinfo`` 唯一判定（与 routines
+    ``resolve_timezone`` 同权威、tzdata 已在锁）；手写白名单/正则
+    判 IANA 名必漏必错，不再另写一套。"""
+    try:
+        from zoneinfo import ZoneInfo
+
+        ZoneInfo(name)
+    except Exception:  # noqa: BLE001 - 不认识的时区名一律不合法
+        return False
+    return True
+
+
 def get_account_settings(account_id: str) -> Dict[str, Any]:
     """账号设置；没存过就返回默认值（语言中文、时区 America/Tijuana）。
 
@@ -255,9 +270,12 @@ def get_account_settings(account_id: str) -> Dict[str, Any]:
     """
     stored = load_state().get("settings", {}).get(str(account_id) or "", {})
     theme = stored.get("theme")
+    stored_tz = str(stored.get("timezone") or DEFAULT_TIMEZONE)
     return {
         "language": str(stored.get("language") or DEFAULT_LANGUAGE),
-        "timezone": str(stored.get("timezone") or DEFAULT_TIMEZONE),
+        # 存量坏时区（写入校验上线前落盘的任意字符串）回落默认，
+        # 不把会让下游 ZoneInfo 崩掉的值继续往外递。
+        "timezone": stored_tz if _valid_timezone(stored_tz) else DEFAULT_TIMEZONE,
         "daily_digest_enabled": bool(stored.get("daily_digest_enabled", True)),
         "cost_routing_enabled": bool(stored.get("cost_routing_enabled", True)),
         "theme": theme if theme in ("light", "dark") else None,
@@ -282,7 +300,12 @@ def set_account_settings(account_id: str, **fields: Any) -> Dict[str, Any]:
             raise ValueError("语言只支持 zh（中文）或 en（英文）")
         current["language"] = lang
     if "timezone" in fields and fields["timezone"] is not None:
-        current["timezone"] = str(fields["timezone"]).strip() or DEFAULT_TIMEZONE
+        tz_name = str(fields["timezone"]).strip() or DEFAULT_TIMEZONE
+        if not _valid_timezone(tz_name):
+            raise ValueError(
+                "时区看不懂：请用 IANA 时区名（例如 Asia/Shanghai、America/Tijuana）"
+            )
+        current["timezone"] = tz_name
     if "daily_digest_enabled" in fields and fields["daily_digest_enabled"] is not None:
         current["daily_digest_enabled"] = bool(fields["daily_digest_enabled"])
     if "cost_routing_enabled" in fields and fields["cost_routing_enabled"] is not None:
@@ -750,16 +773,45 @@ FILE_WRITE_QUEUE = FileWriteQueue()
 # 第 9 项：邀请链接（有效期＋一次性）
 # ---------------------------------------------------------------------------
 
+def _invite_digest(token: str) -> str:
+    """邀请 token 落盘只存 sha256 摘要（与 cross_device 配对码/
+    device_secret 同口径：明文永不落盘，状态文件泄露也换不回链接）。"""
+    return hashlib.sha256(str(token).encode("utf-8")).hexdigest()
+
+
+def _find_invite(state: Dict[str, Any], token: str) -> Optional[Dict[str, Any]]:
+    """按摘要找邀请；存量明文键记录就地迁移为摘要键并抹掉明文字段。
+
+    迁移只在持有人出示 token 时发生（查/核销路径），迁移后明文
+    不再出现在状态文件里；返回的记录不含 token 字段。
+    """
+    invites = state.setdefault("invites", {})
+    digest = _invite_digest(token)
+    invite = invites.get(digest)
+    if invite is not None:
+        return invite
+    legacy = invites.pop(str(token), None)
+    if legacy is None:
+        return None
+    legacy.pop("token", None)
+    invites[digest] = legacy
+    save_state(state)
+    return legacy
+
+
 def create_invite(principal: str, *, created_by: str, ttl_days: int = DEFAULT_INVITE_TTL_DAYS,
                   role: str = "viewer") -> Dict[str, Any]:
-    """建一条邀请链接记录：默认 7 天有效，可配；用过即失效。"""
+    """建一条邀请链接记录：默认 7 天有效，可配；用过即失效。
+
+    token 明文只在本次返回值里出现一次（给调用方拼链接），落盘
+    只存 sha256 摘要键，记录本身不含 token。
+    """
     days = int(ttl_days)
     if days < 1 or days > 90:
         raise ValueError("邀请链接有效期只能在 1 到 90 天之间")
     now = time.time()
-    token = uuid.uuid4().hex
+    token = secrets.token_urlsafe(32)
     invite = {
-        "token": token,
         "principal": str(principal),
         "role": str(role),
         "created_by": str(created_by),
@@ -769,14 +821,17 @@ def create_invite(principal: str, *, created_by: str, ttl_days: int = DEFAULT_IN
         "used_at": None,
     }
     state = load_state()
-    state.setdefault("invites", {})[token] = invite
+    state.setdefault("invites", {})[_invite_digest(token)] = invite
     save_state(state)
-    return invite
+    return {**invite, "token": token}
 
 
 def invite_status(token: str) -> Dict[str, Any]:
-    """查一条邀请链接：过期/用过都给人话，不返回“能用”的假象。"""
-    invite = load_state().get("invites", {}).get(str(token))
+    """查一条邀请链接：过期/用过都给人话，不返回“能用”的假象。
+
+    返回的 invite 不回吐 token（出示者本就持有，凭证不二次外发）。
+    """
+    invite = _find_invite(load_state(), str(token))
     if invite is None:
         return {"ok": False, "state": "not_found",
                 "message": "这个邀请链接不存在，可能是链接复制错了，请让 Owner 重新发一个。"}
@@ -805,7 +860,7 @@ def redeem_invite(token: str) -> Dict[str, Any]:
     if not status["ok"]:
         return status
     state = load_state()
-    invite = state.get("invites", {}).get(str(token))
+    invite = _find_invite(state, str(token))
     if invite is None:  # 并发下被删了也按“不存在”老实说
         return {"ok": False, "state": "not_found",
                 "message": "这个邀请链接不存在，可能是链接复制错了，请让 Owner 重新发一个。"}
@@ -1888,6 +1943,49 @@ def get_overview_snapshot(context=Depends(_principal)) -> Dict[str, Any]:
     }
 
 
+def _origin_same_as_host(origin: str, host_header: str) -> bool:
+    """Origin 与 Host 是否同源；解析判定归 yarl 唯一权威
+    （``src/common/url_parse``），不再手写 urlparse 切 netloc。
+
+    旧手写面只比 netloc 字符串：scheme 不查（ftp://同host 可过）、
+    带 path/query/userinfo 的伪 Origin 可过、默认端口显式/隐式、
+    IDN unicode/punycode、尾点同源反被误拒。现口径：Origin 必须是
+    RFC 6454 序列化形 ``http(s)://host[:port]``（无 userinfo/path/
+    query/fragment），Host 头按同一权威解析，host_ascii 与有效
+    端口（默认端口归一）全等才算同源；任一解析失败 fail-closed。
+    """
+    from src.common.url_parse import UrlParseError, parse_absolute_url
+
+    try:
+        parsed_origin = parse_absolute_url(
+            origin, allowed_schemes=("http", "https")
+        )
+        if (
+            parsed_origin.has_userinfo
+            or parsed_origin.has_fragment
+            or parsed_origin.query_string
+            or parsed_origin.path not in ("", "/")
+        ):
+            return False
+        host = str(host_header or "").strip()
+        if not host:
+            return False
+        parsed_host = parse_absolute_url(f"{parsed_origin.scheme}://{host}")
+        if (
+            parsed_host.has_userinfo
+            or parsed_host.has_fragment
+            or parsed_host.query_string
+            or parsed_host.path not in ("", "/")
+        ):
+            return False
+    except UrlParseError:
+        return False
+    return (
+        parsed_origin.host_ascii == parsed_host.host_ascii
+        and parsed_origin.port == parsed_host.port
+    )
+
+
 def _ws_authorized(websocket: WebSocket) -> bool:
     """WS 握手鉴权：令牌必验，Origin 若带必须与 Host 同源。
 
@@ -1899,12 +1997,10 @@ def _ws_authorized(websocket: WebSocket) -> bool:
     不一致 → 拒绝；无 Origin 的本机客户端（桌宠）靠令牌放行。
     """
     origin = str(websocket.headers.get("origin") or "").strip()
-    if origin:
-        from urllib.parse import urlparse
-
-        host = str(websocket.headers.get("host") or "").strip().lower()
-        if urlparse(origin).netloc.lower() != host:
-            return False
+    if origin and not _origin_same_as_host(
+        origin, str(websocket.headers.get("host") or "")
+    ):
+        return False
     from .policy import _human_claims, require_bearer_payload
 
     query_token = str(websocket.query_params.get("token") or "").strip()

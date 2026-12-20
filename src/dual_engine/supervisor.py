@@ -15,6 +15,7 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
+import math
 import os
 import queue
 import random
@@ -71,8 +72,14 @@ class SupervisorState(StrEnum):
 
 def compute_backoff(attempt: int, base_s: float, max_s: float) -> float:
     """Bounded exponential backoff for restart attempt ``attempt`` (>=1)."""
-    if attempt < 1:
+    if isinstance(attempt, bool) or not isinstance(attempt, int) \
+            or attempt < 1:
         raise ValueError("attempt must be >= 1")
+    for name, value in (("base_s", base_s), ("max_s", max_s)):
+        if isinstance(value, bool) \
+                or not isinstance(value, (int, float)) \
+                or not math.isfinite(value) or value <= 0:
+            raise ValueError(f"{name} must be a finite positive number")
     return min(max_s, base_s * (2 ** (attempt - 1)))
 
 
@@ -113,12 +120,25 @@ class SidecarConfig:
             "health_probe_interval_s",
             "health_probe_timeout_s",
         ):
-            if getattr(self, name) <= 0:
-                raise ValueError(f"{name} must be positive")
-        if self.max_restarts < 0:
-            raise ValueError("max_restarts must be >= 0")
-        if self.health_probe_max_failures < 1:
-            raise ValueError("health_probe_max_failures must be >= 1")
+            value = getattr(self, name)
+            # NaN/inf pass a plain ``<= 0`` check (nan comparisons
+            # are False) and then hang every deadline built on
+            # them; a bool/fractional budget is likewise not the
+            # bound the caller wrote. Refuse at this one surface.
+            if isinstance(value, bool) \
+                    or not isinstance(value, (int, float)) \
+                    or not math.isfinite(value) or value <= 0:
+                raise ValueError(
+                    f"{name} must be a finite positive number")
+        if isinstance(self.max_restarts, bool) \
+                or not isinstance(self.max_restarts, int) \
+                or self.max_restarts < 0:
+            raise ValueError("max_restarts must be an int >= 0")
+        if isinstance(self.health_probe_max_failures, bool) \
+                or not isinstance(self.health_probe_max_failures, int) \
+                or self.health_probe_max_failures < 1:
+            raise ValueError(
+                "health_probe_max_failures must be an int >= 1")
         if self.backoff_max_s < self.backoff_base_s:
             raise ValueError("backoff_max_s must be >= backoff_base_s")
 
@@ -383,6 +403,13 @@ class SidecarSupervisor:
         FAILED (restart budget exhausted) and the emergency
         latch never auto-recover here and never silently reset the
         restart budget: only explicit restart() recovers."""
+        if isinstance(wait_s, bool) \
+                or not isinstance(wait_s, (int, float)) \
+                or not math.isfinite(wait_s) or wait_s < 0:
+            # wait_s=nan made every deadline comparison False and
+            # waited in RESTARTING forever; inf likewise never
+            # times out. A zero wait is an honest immediate check.
+            raise ValueError("wait_s must be a finite number >= 0")
         deadline = time.monotonic() + wait_s
         while True:
             with self._lock:
@@ -398,7 +425,27 @@ class SidecarSupervisor:
                 with self._lock:
                     child = self._child
                 if child is not None and child.proc.poll() is None:
-                    return
+                    # Completion fence (start/restart twin): a
+                    # latch landing between the loop-top check
+                    # and this return must not deliver ok under
+                    # the stop; re-check latch/state/child at
+                    # delivery, else loop and fail closed there.
+                    if self._global_estop_active():
+                        raise SidecarError(
+                            ErrorCode.SIDECAR_UNAVAILABLE,
+                            "sidecar_emergency_stopped: global "
+                            "emergency stop active; "
+                            "先解除急停，再重启双引擎",
+                            retryable=True,
+                        )
+                    with self._lock:
+                        if (not self._emergency_stopped
+                                and self._state
+                                is SupervisorState.RUNNING
+                                and self._child is child
+                                and child.proc.poll() is None):
+                            return
+                    continue
                 # Dead child, monitor has not flipped to RESTARTING
                 # yet: wait for its bounded-backoff respawn.
                 if time.monotonic() >= deadline:
@@ -1219,6 +1266,11 @@ class SidecarSupervisor:
         redacted = line.rstrip("\n")
         if child.token:
             redacted = redacted.replace(child.token, "[redacted]")
+        # Truncate after redaction (a token straddling the cut
+        # must not leak a fragment): one huge line from a wedged
+        # child must not pin unbounded memory in the deque.
+        if len(redacted) > 1000:
+            redacted = redacted[:1000] + "...[truncated]"
         with self._lock:
             self._diagnostics.append(redacted)
 
@@ -1228,8 +1280,15 @@ class SidecarSupervisor:
         assert child.proc.stdout is not None
         for line in child.proc.stdout:
             self._record_diagnostic(child, line)
-            with contextlib.suppress(queue.Full):
-                ready_queue.put_nowait(line)
+            # Only ready-candidate lines enter the ready queue:
+            # queueing every stdout line for JSON parsing let a
+            # flooding child bury its own ready line behind tens
+            # of thousands of noise lines until the startup
+            # timeout killed it. Noise stays diagnostic-only;
+            # _await_ready still parses and judges candidates.
+            if '"ready"' in line:
+                with contextlib.suppress(queue.Full):
+                    ready_queue.put_nowait(line)
 
     def _pump_stderr(self, child: _Child) -> None:
         assert child.proc.stderr is not None

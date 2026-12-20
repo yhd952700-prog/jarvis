@@ -10,6 +10,7 @@ result schema is verified before the result reaches callers.
 
 from __future__ import annotations
 
+import math
 import select
 import socket
 import threading
@@ -70,8 +71,12 @@ class SidecarClient:
                 ErrorCode.AUTH_TOKEN_MISSING,
                 "sidecar token must be at least 32 characters",
             )
-        if default_timeout_s <= 0:
-            raise ValueError("default_timeout_s must be positive")
+        if isinstance(default_timeout_s, bool) \
+                or not isinstance(default_timeout_s, (int, float)) \
+                or not math.isfinite(default_timeout_s) \
+                or default_timeout_s <= 0:
+            raise ValueError(
+                "default_timeout_s must be positive and finite")
         self._host = host
         self._port = port
         self._token = token
@@ -99,8 +104,13 @@ class SidecarClient:
     ) -> dict[str, Any]:
         """Call one RPC method with deadline and cooperative cancellation."""
         timeout = self._default_timeout_s if timeout_s is None else timeout_s
-        if timeout <= 0:
-            raise ValueError("timeout_s must be positive")
+        if isinstance(timeout, bool) \
+                or not isinstance(timeout, (int, float)) \
+                or not math.isfinite(timeout) or timeout <= 0:
+            # NaN passed ``<= 0`` and leaked a raw socket
+            # ValueError; inf hung past the hard deadline.
+            raise ValueError(
+                "timeout_s must be positive and finite")
         deadline = time.monotonic() + timeout
         signed = build_request(method, params, self._token, space_id=space_id)
 

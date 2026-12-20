@@ -22,6 +22,9 @@ on:
       - "src/workflow/audit_reconciliation.py"
       - "src/data_retention.py"
       - "src/knowledge/abstention.py"
+      - "src/gateway/tasks_api.py"
+      - "src/gateway/task_ledger.py"
+      - "src/intel/licenses.py"
       - "packaging/dual-engine-manifest.json"
       - "packaging/stage_payload.py"
       - "packaging/toolchain.py"
@@ -116,6 +119,9 @@ on:
       - "src/workflow/audit_reconciliation.py"
       - "src/data_retention.py"
       - "src/knowledge/abstention.py"
+      - "src/gateway/tasks_api.py"
+      - "src/gateway/task_ledger.py"
+      - "src/intel/licenses.py"
       - "packaging/dual-engine-manifest.json"
       - "packaging/stage_payload.py"
       - "packaging/toolchain.py"
@@ -265,6 +271,8 @@ jobs:
             tests/test_dual_engine_audit_reconcile.py \
             tests/test_dual_engine_data_retention.py \
             tests/test_dual_engine_knowledge_abstention.py \
+            tests/test_dual_engine_review_debate.py \
+            tests/test_dual_engine_license_assessment.py \
             tests/test_dual_engine_protocol_jsonschema_equivalence.py \
             tests/test_dual_engine_recovery.py \
             tests/test_dual_engine_routines_schedule.py \
@@ -280,5 +288,5 @@ jobs:
             tests/test_installer_hash_check.py \
             tests/test_packaging_ui2_workbench.py \
             tests/computer/test_computer_sidecar_dual_engine.py \
-            tests/test_packaging_version_authority_equivalence.py
+            tests/test_packaging_version_authority_equivalence.py \
             tests/w5_platform/test_e21_license_inventory.py

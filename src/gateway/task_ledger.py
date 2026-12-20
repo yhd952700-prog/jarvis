@@ -1393,6 +1393,21 @@ class TaskLedger(SqliteTxMixin):
             return None
         task["steps"] = self.list_steps(task_id)
         task["runs"] = self.list_runs(task_id, limit=run_limit)
+        # Peer-review verdicts (V4): projection of review_verdict
+        # events on this one ledger; no second review store.
+        task["reviews"] = [
+            {
+                "verdict": (run.get("detail") or {}).get("verdict"),
+                "reviewers": (run.get("detail") or {}).get("reviewers", []),
+                "pass_rate": (run.get("detail") or {}).get("pass_rate"),
+                "avg_score": (run.get("detail") or {}).get("avg_score"),
+                "status_from": run.get("status_from"),
+                "status_to": run.get("status_to"),
+                "at": run.get("at"),
+            }
+            for run in task["runs"]
+            if run.get("event") == "review_verdict"
+        ]
         return task
 
     # ── 人工动作 ────────────────────────────────────────────
@@ -1502,6 +1517,75 @@ class TaskLedger(SqliteTxMixin):
                 status_to=None, actor_type="human", actor_id=principal,
                 reason=reason or None,
             )
+
+    def record_review_verdict(
+        self, task_id: str, *, space_id: str, verdict: str,
+        detail: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """Peer-review gate (V4 review/debate, Hughes 2026-12-19).
+
+        The verdict itself is judged ONLY by the TS review core
+        (src/dual_engine/review_debate.py); this ledger is the
+        single truth that applies it. Only a ``reviewing`` task in
+        the caller's Space may be judged: ``pass`` completes it,
+        ``fail`` sends it back to ``running`` for rework
+        (attempt_count + 1), ``escalate`` keeps it ``reviewing``
+        under human_hold for Hughes (approval stays in
+        workflow_approvals; review never replaces approval).
+        Cross-Space / non-reviewing / unknown verdict fail closed
+        with no state change. Every verdict lands as a
+        ``review_verdict`` task_runs event on this one ledger.
+        """
+        verdict_value = str(verdict or "").strip().lower()
+        if verdict_value not in ("pass", "fail", "escalate"):
+            raise LedgerError(
+                400, "invalid_review_verdict",
+                f"未知审查结论：{verdict_value}；可选 pass, fail, escalate",
+            )
+        now = time.time()
+        with self._tx() as conn:
+            row = conn.execute(
+                "SELECT * FROM tasks WHERE task_id = ?", (task_id,)
+            ).fetchone()
+            # Neutral 404 for missing or cross-Space (no existence leak).
+            if row is None or str(row["space_id"] or "") != str(space_id or ""):
+                raise LedgerError(404, "task_not_found", f"任务不存在：{task_id}")
+            if str(row["status"]) != LedgerStatus.REVIEWING.value:
+                raise LedgerError(
+                    409, "task_not_reviewing",
+                    f"任务不在待审核状态：{row['status']}",
+                )
+            status_to = {
+                "pass": LedgerStatus.COMPLETED.value,
+                "fail": LedgerStatus.RUNNING.value,
+                "escalate": LedgerStatus.REVIEWING.value,
+            }[verdict_value]
+            conn.execute(
+                "UPDATE tasks SET status=?, human_hold=?, updated_at=?, "
+                "completed_at=?, attempt_count=attempt_count+?, "
+                "last_seen_at=? WHERE task_id=?",
+                (
+                    status_to,
+                    1 if verdict_value == "escalate" else int(row["human_hold"] or 0),
+                    now,
+                    now if status_to == LedgerStatus.COMPLETED.value else None,
+                    1 if verdict_value == "fail" else 0,
+                    now,
+                    task_id,
+                ),
+            )
+            self._append_run(
+                conn, task_id=task_id, step_id=None, step_key=None,
+                event="review_verdict",
+                status_from=LedgerStatus.REVIEWING.value,
+                status_to=status_to, actor_type="review",
+                actor_id="peer_review",
+                attempt=int(row["attempt_count"] or 0),
+                detail={"verdict": verdict_value, **(detail or {})},
+            )
+        task = self.get_task(task_id)
+        assert task is not None  # noqa: S101 - 刚更新的行不可能消失
+        return task
 
     def clear_human_hold(self, task_id: str) -> None:
         with self._tx() as conn:

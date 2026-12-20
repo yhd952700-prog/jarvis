@@ -212,6 +212,8 @@ export const METHOD_SCHEMAS: Record<
   "audit.reconcile": opMethod(1),
   "data.retention": opMethod(1),
   "knowledge.abstention": opMethod(1),
+  "review.debate": opMethod(1),
+  "license.assessment": opMethod(1),
   // Runtime contract only (agent.step unwired, fail-closed in
   // dispatchRuntime); schema defined once in runtime-contract.ts.
   "runtime.agent": RUNTIME_METHOD_SCHEMA,

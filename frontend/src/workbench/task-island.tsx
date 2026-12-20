@@ -38,6 +38,10 @@ export interface IslandTaskDetail {
   error: string;
   steps: { name: string; statusLabel: string }[];
   runs: { status: string; error: string }[];
+  // Peer-review verdicts (V4): projection of task_ledger
+  // review_verdict events via GET /v1/tasks/{id} reviews[];
+  // empty for tasks never reviewed (zero visual change).
+  reviews: { verdictLabel: string; summary: string }[];
 }
 export interface IslandRecoveryRun {
   id: string;
@@ -213,6 +217,14 @@ function TaskList({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) 
               <div>
                 {s.name}
                 <small>{s.statusLabel}</small>
+              </div>
+            </div>
+          ))}
+          {(snap.detail.reviews || []).map((r, i) => (
+            <div className="work-row" key={"v" + i}>
+              <div>
+                审查辩论 · {r.verdictLabel}
+                <small>{r.summary}</small>
               </div>
             </div>
           ))}

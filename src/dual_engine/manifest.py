@@ -344,7 +344,13 @@ def validate_manifest(manifest: Any) -> list[str]:
     for key in ("ledger_owner", "approval_owner", "sidecar_role",
                 "sidecar_may_write_db", "sidecar_may_write_ledger",
                 "second_truth_forbidden", "credentials"):
-        if authority.get(key) != AUTHORITY_DECLARATION[key]:
+        # Type-exact (eighteenth C): 1/0 compare equal to
+        # True/False in Python, so an int registration passed
+        # while JSON readers on other surfaces saw a number,
+        # not the declared boolean.
+        if authority.get(key) != AUTHORITY_DECLARATION[key] or \
+                type(authority.get(key)) is not \
+                type(AUTHORITY_DECLARATION[key]):
             errors.append(f"authority.{key} must be "
                           f"{AUTHORITY_DECLARATION[key]!r}")
 

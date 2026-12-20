@@ -81,6 +81,15 @@
   成功，现与总 SBOM 登记面逐件对账（总 SBOM 在位时）；
   packaging/compliance 随包目录精确集（prev 清单须过校验器）
   与组装门 app 根符号链接同批补门，stage 复用树同门拒绝。
+* 动态代码值形态与登记精确集（第十八批 C）：eval/Function
+  作值传递（const e=eval、(0,eval)）、可选调用/标签模板、
+  Unicode 转义标识符（ev\\u0061l）、globalThis/process
+  方括号与字符串拼接访问、任意 .constructor（AsyncFunction
+  构造器）、WebAssembly、Reflect 取 globalThis/process
+  此前绕过名字加括号形态；node:wasi/sqlite/v8/sea/test/
+  diagnostics_channel/async_hooks/trace_events/domain
+  逃逸面内置此前放行。SBOM 组件身份集精确钉版：登记与
+  总 SBOM 协调漂移（同改版本）此前双过，现逐件对登记集。
 
 只读校验，不写树。返回问题列表，空 = 合格（fail-closed：任何
 解析不确定都算问题）。
@@ -335,10 +344,18 @@ def sidecar_shape_problems(entries: Iterable) -> list[str]:
 #: inspector 等不进零依赖 sidecar 的静态导入图；其余 node:
 #: 内置放行，新核心用 node:util 等不需改登记。
 _NODE_ESCAPE_BUILTINS = {
-    "child_process", "cluster", "dgram", "dns", "http2",
-    "https", "inspector", "module", "net", "repl", "tls",
-    "vm", "worker_threads",
+    "async_hooks", "child_process", "cluster", "dgram",
+    "diagnostics_channel", "dns", "domain", "http2", "https",
+    "inspector", "module", "net", "repl", "sea", "sqlite",
+    "test", "tls", "trace_events", "v8", "vm", "wasi",
+    "worker_threads",
 }
+# Eighteenth C: wasi (wasm/native execution), sqlite (native
+# DB -- a second truth), v8 (serialize/heap snapshot), sea
+# (single-executable assets), test (mock/module-mocking
+# harness), diagnostics_channel/async_hooks/trace_events
+# (process-wide instrumentation hooks) and domain (deprecated
+# global context hijack) imported freely past the denylist.
 #: 唯一登记例外（治理接管分片 D）：job.execute 的 js.syntax_check
 #: 只许 src/job.ts 导入 node:vm 且只编译不执行（new vm.Script）；
 #: vm 执行面 API 在该文件出现即问题，其余文件导入 vm 仍拒绝。
@@ -370,7 +387,10 @@ _SPECIFIER_RE = re.compile(
 _DYNAMIC_NONLITERAL_RE = re.compile(
     r"\bimport" + _GAP + r"\(\s*(?![\"'])", re.DOTALL)
 _REQUIRE_RE = re.compile(
-    r"\b(?:require|createRequire)" + _GAP + r"\(", re.DOTALL)
+    # Optional-call and tagged-template forms execute the same
+    # loader (eighteenth C): require?.("fs"), require`fs`.
+    r"\b(?:require|createRequire)" + _GAP +
+    r"(?:\(|\?\.|`)", re.DOTALL)
 # Dynamic-code escape surface (sixteenth C), same class as the
 # fifteenth-batch require/createRequire refusal: eval/Function
 # compile code outside the static graph, process.dlopen loads
@@ -382,18 +402,62 @@ _REQUIRE_RE = re.compile(
 # process.binding/_linkedBinding (internal native modules)
 # evaded the name-and-paren form.
 _DYNAMIC_CODE_RE = re.compile(
-    r"\b(?:eval|Function|dlopen)" + _GAP + r"\("
+    # Value forms (eighteenth C): const e = eval / (0, eval)(...)
+    # / const F = Function never put a parenthesis after the
+    # name, and eval?.(...) / eval`...` execute identically.
+    # Quoted occurrences ("eval" program-name data, the
+    # skill-draft detection regex /\b(eval|exec)\s*\(/) are not
+    # the identifier and stay allowed.
+    r"(?<![\w$.\"'])(?:eval|Function)(?![\w$\"'|])"
+    r"|\bdlopen\b|\bWebAssembly\b"
     r"|import" + _GAP + r"\." + _GAP + r"meta" + _GAP +
     r"\." + _GAP + r"resolve" + _GAP + r"\("
-    r"|\bglobalThis" + _GAP +
-    r"(?:\." + _GAP + r"(?:eval|Function)\b"
-    r"|\[" + _GAP + r"""["'](?:eval|Function)["']""" + _GAP + r"\])"
-    r"|\bconstructor" + _GAP +
-    r"(?:\." + _GAP + r"constructor\b"
-    r"|\[" + _GAP + r"""["']constructor["']""" + _GAP + r"\])"
+    # Bracket access on globalThis/process (eighteenth C):
+    # globalThis["ev" + "al"] and process["dlopen"] name no
+    # literal the earlier forms could see. Dot access to
+    # registered members (process.env) is unaffected.
+    r"|\b(?:globalThis|process)" + _GAP + r"\["
+    r"|\bglobalThis" + _GAP + r"\." + _GAP +
+    r"(?:eval|Function)\b"
+    # Any .constructor / ["constructor"] reach (eighteenth
+    # C): (async () => {}).constructor is the AsyncFunction
+    # constructor; class constructor definitions carry no dot.
+    r"|\." + _GAP + r"constructor\b"
+    r"|\[" + _GAP + r"""["']constructor["']""" + _GAP + r"\]"
+    # Computed concat property access names nothing literal
+    # (eighteenth C): ["constr" + "uctor"] reaches the same
+    # constructor; no shipped core uses the form.
+    r"|\[" + _GAP + r"""["'][^"'\n]*["']""" + _GAP + r"\+"
+    # Computed concat property access names nothing literal
+    # (eighteenth C): ["constr" + "uctor"] reaches the same
+    # constructor; no shipped core uses the form.
+    r"|\[" + _GAP + r"""["'][^"'\n]*["']""" + _GAP + r"\+"
     r"|\bprocess" + _GAP + r"\." + _GAP +
-    r"(?:binding|_linkedBinding)\b",
+    r"(?:binding|_linkedBinding|dlopen)\b"
+    r"|\bReflect" + _GAP + r"\." + _GAP +
+    r"(?:get|apply)" + _GAP + r"\(" + _GAP +
+    r"(?:globalThis|process)\b",
     re.DOTALL)
+_UNICODE_ESCAPE_RE = re.compile(
+    r"\\u(?:\{([0-9a-fA-F]+)\}|([0-9a-fA-F]{4}))")
+
+
+def _decode_identifier_escapes(text: str) -> str:
+    """Unicode-escaped identifiers execute as the plain name
+    (eighteenth C): ev\\u0061l("...") is eval to Node and was
+    invisible to every name-based scan. Decode escapes before
+    the dynamic-code/require scans only; specifier scans keep
+    the original text (escaped specifiers stay non-canonical).
+    """
+    def _replace(match: re.Match) -> str:
+        digits = match.group(1) or match.group(2)
+        try:
+            char = chr(int(digits, 16))
+        except (ValueError, OverflowError):
+            return match.group(0)
+        return char if char.isalnum() or char in "_$" \
+            else match.group(0)
+    return _UNICODE_ESCAPE_RE.sub(_replace, text)
 _NODE_SPECIFIER_RE = re.compile(r"node:[a-z0-9_]+(?:/[a-z0-9_]+)?")
 #: Shipped TS reachable only from its test file, registered in
 #: NOTICE/SBOM as the Hermes hardline port; every other shipped
@@ -431,17 +495,18 @@ def sidecar_import_problems(sidecar_root: Path) -> list[str]:
         if _DYNAMIC_NONLITERAL_RE.search(text):
             problems.append(
                 f"sidecar {rel} 含非字面动态 import（导入图不可核）")
-        if _REQUIRE_RE.search(text):
+        decoded = _decode_identifier_escapes(text)
+        if _REQUIRE_RE.search(decoded):
             problems.append(
                 f"sidecar {rel} 含 require/createRequire"
                 "（CJS 逃逸面不进静态导入图）")
-        if _DYNAMIC_CODE_RE.search(text):
+        if _DYNAMIC_CODE_RE.search(decoded):
             problems.append(
                 f"sidecar {rel} 含 eval/Function/dlopen/"
                 "import.meta.resolve 动态代码逃逸面")
         if rel == _VM_COMPILE_ONLY_FILE:
             for api in _VM_EXECUTION_APIS:
-                if api in text:
+                if api in decoded:
                     problems.append(
                         f"sidecar {rel} 含 vm 执行面 {api}"
                         "（js.syntax_check 只编译不执行）")
@@ -644,6 +709,40 @@ def _sidecar_relset(root: Path) -> set:
         and not path.name.endswith(".test.ts")
         and "node_modules" not in path.relative_to(root).parts
     }
+
+
+#: Registered component identity set, exact (eighteenth C):
+#: the root-SBOM cross-check only proves the two registrations
+#: agree with each other -- a coordinated drift (same fake
+#: upstream commit in both) passed every gate. A new core
+#: registers its identity here in the same batch that adds
+#: the component, root SBOM entry and NOTICE line.
+_REGISTERED_COMPONENTS = {
+    ('node', '24.24.0', 'MIT', 'runtime', 'append', 'node'),
+    ('rakazo', '1cf4ae3349e602973d8212eb30edb941a26698b3', 'Apache-2.0', 'upstream_core_port', 'append', 'rakazo/dual-engine-computer-recovery'),
+    ('cpython', '3.12.14', 'PSF-2.0', 'runtime', 'already_registered_native', 'cpython'),
+    ('jarvis-node-sidecar', '1.0.0', 'Proprietary', 'first_party', 'append', 'jarvis-node-sidecar'),
+    ('openmausbot', 'a6a2b8b4fdf373ea6032f90d59f5c62b00feaa11', 'Apache-2.0', 'upstream_security_port', 'append', 'openmausbot/dual-engine-permission-command'),
+    ('openclaw', '66c4daa2e1182e05f4b58a4629e603a9e7b3ce5b', 'MIT', 'upstream_security_port', 'append', 'openclaw/dual-engine-bind-spec'),
+    ('hermes-agent', 'f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785', 'MIT', 'upstream_security_port', 'append', 'hermes/dual-engine-command-hardline'),
+    ('paperclip', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_governance_model', 'append', 'paperclip/dual-engine-governance-form'),
+    ('rakazo-computer-idle-wake', '1cf4ae3349e602973d8212eb30edb941a26698b3', 'Apache-2.0', 'upstream_core_port', 'append', 'rakazo/dual-engine-computer-idle-wake'),
+    ('rakazo-routines-schedule', '1cf4ae3349e602973d8212eb30edb941a26698b3', 'Apache-2.0', 'upstream_core_port', 'append', 'rakazo/dual-engine-routines-schedule'),
+    ('paperclip-budget-policy', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-budget-policy'),
+    ('rakazo-account-email', '1cf4ae3349e602973d8212eb30edb941a26698b3', 'Apache-2.0', 'upstream_core_port', 'append', 'rakazo/dual-engine-account-email'),
+    ('rakazo-member-policy', '1cf4ae3349e602973d8212eb30edb941a26698b3', 'Apache-2.0', 'upstream_core_port', 'append', 'rakazo/dual-engine-member-policy'),
+    ('rakazo-message-pages', '1cf4ae3349e602973d8212eb30edb941a26698b3', 'Apache-2.0', 'upstream_core_port', 'append', 'rakazo/dual-engine-message-pages'),
+    ('hermes-skill-draft', 'f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785', 'MIT', 'upstream_core_port', 'append', 'hermes/dual-engine-skill-draft'),
+    ('openmausbot-skill-package-plan', 'a6a2b8b4fdf373ea6032f90d59f5c62b00feaa11', 'Apache-2.0', 'upstream_core_port', 'append', 'openmausbot/dual-engine-skill-package-plan'),
+    ('paperclip-workflow-definition', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-workflow-definition'),
+    ('rakazo-natural-schedule', '1cf4ae3349e602973d8212eb30edb941a26698b3', 'Apache-2.0', 'upstream_core_port', 'append', 'rakazo/dual-engine-natural-schedule'),
+    ('rakazo-reminder-time', '1cf4ae3349e602973d8212eb30edb941a26698b3', 'Apache-2.0', 'upstream_core_port', 'append', 'rakazo/dual-engine-reminder-time'),
+    ('paperclip-bot-patrol', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-bot-patrol'),
+    ('paperclip-audit-reconcile', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-audit-reconcile'),
+    ('hermes-data-retention', 'f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785', 'MIT', 'upstream_core_port', 'append', 'hermes/dual-engine-data-retention'),
+    ('paperclip-knowledge-abstention', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-knowledge-abstention'),
+    ('paperclip-license-assessment', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-license-assessment'),
+}
 
 
 def validate_sbom_registration(
@@ -989,6 +1088,17 @@ def validate_sbom_registration(
         problems.append(
             "DUAL-ENGINE-SBOM components sbom_component_name "
             f"重名 {sbom_duplicates}")
+    identity_set = {
+        (entry.get("name"), entry.get("version"),
+         entry.get("license"), entry.get("type"),
+         entry.get("sbom_action"),
+         entry.get("sbom_component_name"))
+        for entry in components if isinstance(entry, dict)}
+    if identity_set != _REGISTERED_COMPONENTS:
+        problems.append(
+            "DUAL-ENGINE-SBOM 组件身份集与登记集不一致："
+            f"缺失 {sorted(_REGISTERED_COMPONENTS - identity_set, key=str)}，"
+            f"多余 {sorted(identity_set - _REGISTERED_COMPONENTS, key=str)}")
     by_name = {
         entry.get("name"): entry for entry in components
         if isinstance(entry, dict)}
