@@ -108,14 +108,18 @@ COOKIE_NAME = "jarvis_relay_device"
 
 
 def _data_dir() -> Path:
-    raw = (os.environ.get(DATA_DIR_ENV) or "").strip()
-    if raw:
-        return Path(raw).expanduser()
-    if os.name == "nt":
-        base = Path(os.environ.get("LOCALAPPDATA") or Path.home())
-        return base / "Jarvis" / "data"
-    base = Path(os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local" / "share"))
-    return base / "jarvis"
+    """与网关 device_sessions 共用同一出口（两处必须指向同一目录）。
+
+    第十四批分片 A：删手写平台基目录复制，统一委托
+    ``src.common.env_compat.platform_data_dir``（platformdirs 基目录
+    唯一权威，含旧名 env / 旧目录回退）。独立运行本脚本时把仓库根
+    补进 sys.path 以便导入。
+    """
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from src.common.env_compat import platform_data_dir
+
+    return platform_data_dir()
 
 
 def _relay_dir() -> Path:

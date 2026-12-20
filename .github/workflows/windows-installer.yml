@@ -145,6 +145,18 @@ jobs:
             throw "sidecar payload set != source non-test set"
           }
           Write-Host "sidecar payload set verified: $($paySet.Count) files"
+          # Sidecar 内容同源（第十批 C）：此前 artifact 核查只比
+          # 集名，payload 内 TS 核心被删改/损坏（集名不变）可静默
+          # 进 artifact；逐文件哈希与源比对，与本地组装后单一
+          # 校验同口径。
+          foreach ($rel in $paySet) {
+            $srcHash = (Get-FileHash (Join-Path $srcRoot $rel) -Algorithm SHA256).Hash
+            $payHash = (Get-FileHash (Join-Path $payRoot $rel) -Algorithm SHA256).Hash
+            if ($srcHash -ne $payHash) {
+              throw "sidecar payload content != source: $rel"
+            }
+          }
+          Write-Host "sidecar payload content verified against source"
           # Payload 本体哈希核查（第八批 C）：此前只验存在，payload
           # node.exe 损坏/顶替与 manifest 漂移可静默进 artifact。
           # 期望值只读 manifest 单一权威，不硬编码副本。
@@ -166,7 +178,14 @@ jobs:
           if (Compare-Object @("LICENSE", "node.exe") $runtimeSet) {
             throw "runtime-node payload set != node.exe + LICENSE"
           }
-          Write-Host "payload node.exe official SHA256 + manifest/SBOM identity + runtime-node exact set verified"
+          # LICENSE 同源（第十批 C）：此前只验存在，payload LICENSE
+          # 与暂存的官方件不一致（假冒/截断）可进 artifact。
+          $stagedLicenseHash = (Get-FileHash packaging\node-runtime\LICENSE -Algorithm SHA256).Hash
+          $payloadLicenseHash = (Get-FileHash dist\payload\app\runtime-node\LICENSE -Algorithm SHA256).Hash
+          if ($stagedLicenseHash -ne $payloadLicenseHash) {
+            throw "payload runtime-node LICENSE != staged official LICENSE"
+          }
+          Write-Host "payload node.exe official SHA256 + manifest/SBOM identity + runtime-node exact set + LICENSE identity verified"
 
       # 安装生命周期实装（P0 线4）：payload 冒烟 13 步测的是未安装的 payload，
       # 这里把刚编译的 exe 真装到隔离目录，跑全新装/快捷方式实启/版本 Commit/

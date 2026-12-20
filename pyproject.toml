@@ -89,6 +89,22 @@ dependencies = [
     # fastmcp-slim 传递依赖、src 零 import）。锁文件再生归合并
     # 协调员（只差直接依赖边），本片只改声明、不碰锁文件。
     "authlib>=1.9.0,<2.0.0",
+    # platformdirs：平台用户数据基目录唯一权威（2026-12-19 全球扩展
+    # 第十四批分片 A 真替换三套手写 LOCALAPPDATA/XDG 基目录解析
+    # env_compat/device_sessions/lan_relay，单出口
+    # src/common/platform_dirs.py；MIT，随包锁
+    # requirements.txt platformdirs==4.14.5、SBOM/清单在册，此前仅
+    # 传递依赖、src 零 import）。锁文件再生归合并协调员（只差直接
+    # 依赖边），本片只改声明、不碰锁文件。
+    "platformdirs>=4.0.0",
+    # jsonpointer：点号路径取值唯一遍历权威（2026-12-19 全球扩展
+    # 第十四批分片 B 真替换三处手写 split(".") 遍历 pipelines
+    # FileSource/APISource + workflow resolve_field，单出口
+    # src/common/dot_path.py；BSD-3-Clause，随包锁 requirements.txt
+    # jsonpointer==3.12、SBOM 在册，此前仅 jsonschema 链传递依赖、
+    # src 零 import）。锁文件再生归合并协调员（只差直接依赖边），
+    # 本片只改声明、不碰锁文件。
+    "jsonpointer>=3.0",
     # 启动器 scripts/start_jarvis.py 用它把仓库根 .env 载入进程环境
     # （SECRET_KEY / APP_ENV 对网关可见），失败时回退到已导出的环境变量。
     # requirements.txt 早已锁进该包，这里补齐声明，避免"能 import 却未声明"。

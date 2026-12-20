@@ -187,6 +187,14 @@ def test_manifest_registers_official_sha256():
         checks=["python_imports"]),
     lambda m: m["upgrade"]["rollback"].update(
         previous_manifest="packaging/prev.json"),
+    # Tenth C: unknown/missing registration keys and malformed
+    # sections must fail closed as errors, never crash or drift.
+    lambda m: m.update(extra_registration={}),
+    lambda m: m["node"].update(extra_pin="24.24.0"),
+    lambda m: m["node"].pop("local_gap"),
+    lambda m: m.update(node="24.24.0"),
+    lambda m: m["upgrade"].update(health_gate="ready"),
+    lambda m: m["authority"].update(extra_owner="sidecar"),
 ])
 def test_manifest_sha256_registration_fail_closed(mutate):
     manifest = _manifest()
@@ -241,6 +249,20 @@ def test_stage_payload_accepts_registered_hash(tmp_path, monkeypatch):
     manifest_path.write_text(
         json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
     monkeypatch.setattr(stage, "DUAL_ENGINE_MANIFEST", manifest_path)
+    # Tenth C: post-copy gate cross-checks SBOM node hash against
+    # the manifest, so the fixture registration registers the same
+    # stand-in hash (real tree: both carry the official hash).
+    registration = json.loads(
+        (REPO_ROOT / "compliance/DUAL-ENGINE-SBOM.json").read_text(
+            encoding="utf-8"))
+    for entry in registration["components"]:
+        if entry.get("name") == "node":
+            entry["official_sha256"]["win-x64/node.exe"] = (
+                hashlib.sha256(payload).hexdigest())
+    sbom_path = tmp_path / "DUAL-ENGINE-SBOM.json"
+    sbom_path.write_text(json.dumps(registration), encoding="utf-8")
+    monkeypatch.setattr(
+        stage, "DUAL_ENGINE_SBOM_REGISTRATION", sbom_path)
     info = stage.copy_sidecar(
         app, require_node_runtime=True, node_runtime_dir=staging)
     assert info["node_runtime_sha256"] == "official-verified"
@@ -474,19 +496,30 @@ def _payload_tree(tmp_path):
     manifest = _manifest()
     manifest["node"]["official_sha256"]["win-x64/node.exe"] = \
         hashlib.sha256(exe.read_bytes()).hexdigest()
+    registration = json.loads(
+        (REPO_ROOT / "compliance/DUAL-ENGINE-SBOM.json").read_text(
+            encoding="utf-8"))
+    for entry in registration["components"]:
+        if entry.get("name") == "node":
+            entry["official_sha256"]["win-x64/node.exe"] = \
+                manifest["node"]["official_sha256"]["win-x64/node.exe"]
     for root in (app, source):
         (root / "packaging").mkdir(parents=True, exist_ok=True)
         (root / "packaging" / "dual-engine-manifest.json").write_text(
             json.dumps(manifest), encoding="utf-8")
         (root / "compliance").mkdir(parents=True, exist_ok=True)
-        _shutil.copy2(
-            REPO_ROOT / "compliance/DUAL-ENGINE-SBOM.json",
-            root / "compliance" / "DUAL-ENGINE-SBOM.json")
-    (app / "sidecar" / "src").mkdir(parents=True)
-    _shutil.copy2(REPO_ROOT / "sidecar/package.json",
-                  app / "sidecar" / "package.json")
-    (app / "sidecar" / "src" / "server.ts").write_text(
-        "export {};", encoding="utf-8")
+        (root / "compliance" / "DUAL-ENGINE-SBOM.json").write_text(
+            json.dumps(registration), encoding="utf-8")
+        # Source sidecar mirror (tenth C): the gate now requires
+        # the payload set to equal the source non-test set byte
+        # for byte, including a non-entry core.
+        (root / "sidecar" / "src").mkdir(parents=True)
+        _shutil.copy2(REPO_ROOT / "sidecar/package.json",
+                      root / "sidecar" / "package.json")
+        (root / "sidecar" / "src" / "server.ts").write_text(
+            "export {};", encoding="utf-8")
+        (root / "sidecar" / "src" / "budget-policy.ts").write_text(
+            "export const budget = 1;", encoding="utf-8")
     return app, source
 
 
@@ -504,6 +537,14 @@ def test_post_assembly_gate_accepts_good_tree(tmp_path):
     ("test_leak", "测试文件误入"),
     ("fake_license", "LICENSE"),
     ("stray_sidecar", "非白名单"),
+    # Tenth C: deleting/tampering a non-entry core, SBOM drift
+    # against the manifest, and malformed structures must all
+    # fail closed in the one post-assembly gate.
+    ("missing_core", "随包集与源非测试全集不一致"),
+    ("tamper_core", "字节不一致"),
+    ("sbom_drift", "SBOM node 组件"),
+    ("malformed_manifest", "必须是 JSON 对象"),
+    ("malformed_package", "必须是 JSON 对象"),
 ])
 def test_post_assembly_gate_rejects_drift(tmp_path, mutate, needle):
     gate = _load("pack_dual_engine_payload9b",
@@ -532,6 +573,32 @@ def test_post_assembly_gate_rejects_drift(tmp_path, mutate, needle):
     elif mutate == "stray_sidecar":
         (app / "sidecar" / "src" / "secret.key").write_text(
             "x", encoding="utf-8")
+    elif mutate == "missing_core":
+        (app / "sidecar" / "src" / "budget-policy.ts").unlink()
+    elif mutate == "tamper_core":
+        (app / "sidecar" / "src" / "budget-policy.ts").write_text(
+            "export const budget = 2;", encoding="utf-8")
+    elif mutate == "sbom_drift":
+        # Source and payload drift together (byte identity holds);
+        # only the manifest cross-check can catch it.
+        for root in (app, source):
+            path = root / "compliance" / "DUAL-ENGINE-SBOM.json"
+            registration = json.loads(path.read_text(encoding="utf-8"))
+            for entry in registration["components"]:
+                if entry.get("name") == "node":
+                    entry["version"] = "24.22.1"
+            path.write_text(json.dumps(registration), encoding="utf-8")
+    elif mutate == "malformed_manifest":
+        for root in (app, source):
+            path = root / "packaging" / "dual-engine-manifest.json"
+            manifest = json.loads(path.read_text(encoding="utf-8"))
+            manifest["node"] = "24.24.0"
+            path.write_text(json.dumps(manifest), encoding="utf-8")
+    elif mutate == "malformed_package":
+        path = app / "sidecar" / "package.json"
+        package = json.loads(path.read_text(encoding="utf-8"))
+        package["scripts"] = "node src/server.ts"
+        path.write_text(json.dumps(package), encoding="utf-8")
     problems = gate.check_dual_engine_payload(app, source_root=source)
     assert any(needle in problem for problem in problems), problems
 
