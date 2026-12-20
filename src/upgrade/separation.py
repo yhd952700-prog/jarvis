@@ -15,9 +15,10 @@
 
 from __future__ import annotations
 
-import fnmatch
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
+
+from src.common.path_glob import protected_path_match
 
 
 def _resolve(path: str | Path) -> Path:
@@ -33,17 +34,10 @@ def _rel_within(path: Path, parent: Path) -> Optional[str]:
 
 
 def _protected(rel: str, patterns: Iterable[str]) -> bool:
-    if rel in ("", "."):
-        return False
-    for pattern in patterns:
-        pat = str(pattern).strip().strip("/")
-        if not pat:
-            continue
-        if rel == pat or rel.startswith(pat + "/"):
-            return True
-        if fnmatch.fnmatch(rel, pat) or fnmatch.fnmatch(rel.split("/")[0], pat):
-            return True
-    return False
+    # 委托 wcmatch 唯一权威（src.common.path_glob），与 archive 归档写入/
+    # 陈旧清理共用同一出口：旧 fnmatch 整串实现已删（全球扩展第十三批
+    # 分片 A），其 ``*`` 跨 ``/`` 会误称 data/a/b.pem 被 ``data/*.pem`` 覆盖。
+    return protected_path_match(rel, patterns)
 
 
 def audit_program_data_separation(

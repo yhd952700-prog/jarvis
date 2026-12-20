@@ -550,3 +550,73 @@ oss-registry.yaml 中 simpleeval 条目 action 旧文误含「pycasbin 传递
 阻塞项：四线未合（10.1）+ cyclonedx_py 工具链缺件（§7.3）；
 均非本片可单方解除。未动主树/固定名/staging/releases/latest，
 未正式发布，enterprise/ee/云未触。
+
+## 11. 第十一批分片 C 复核（2026-12-19，backend-five11/verify-20261219 @4e471b96）
+
+口径不变：Hughes 全部批准；唯一总纲、不要补丁重叠、双引擎、
+Space 后加。未合只登记不双改，已合才串行核销。本片零代码改动，
+只更新本登记表。隔离 sparse worktree `YHD-backend-five11-verify`
+（no-cone `/docs/*.md`），基线 integration `4e471b96` 与派单一致，
+主树未碰。
+
+### 11.1 祖先核（merge-base --is-ancestor 对 integration 4e471b96）
+
+| 项 | 实测 |
+|---|---|
+| 本分支基线 / 现 integration | `4e471b96de3efdf8c5e55f10f3f35005c61490f3` |
+| corefusion3/approval-peer-20261219 `5096a395` | 非祖先，未合；merge-base `351a257e`，ahead 1 / behind 248；tip 未推进 |
+| corefusion3/merge-20261219 `682ebac8` | 非祖先，未合；merge-base `e64fdb4b`，ahead 9 / behind 235；tip 未推进 |
+| governance/merge-20261219b `d28557f5` | 非祖先，未合；merge-base `e64fdb4b`，ahead 17 / behind 235；tip 未推进 |
+| governance/merge-20261219c `487cd1d7` | 非祖先，未合；merge-base `e060a274`，ahead 44 / behind 149；tip 与十批一致，未再推进 |
+
+结论：四线仍均未合（tip 全部与十批 §10.1 逐一相同，仅 behind
+随 integration 前进而增）。PC B2 / taskiq 删除 / Casbin shadow
+退役 / oss 登记清继续只登记、不双改；串行核销待主线合并后按
+§7.4/§8.5/§9.4/§10.4 序。本片无已合项，故无串行删旧动作可执行。
+
+### 11.2 现 integration 计数（口径 A，§0 定义路径集，git grep 对象库）
+
+| 词 | integration 4e471b96 | §10.2（8b2ba253） | governance-c 487cd1d7 | governance-b d28557f5 | approval-peer 5096a395 / corefusion3 682ebac8 |
+|---|---|---|---|---|---|
+| taskiq | 28 文件 / 200 行 | 28 / 200 | 15 / 25 | 16 / 27 | 28 / 200 |
+| casbin（全词） | 16 / 188 | 16 / 188 | 15 / 103 | 14 / 101 | 16 / 189 |
+| casbin_shadow | 9 / 72 | 9 / 72 | 2 / 3 | 2 / 3 | 9 / 72 |
+| JARVIS_CASBIN | 7 / 24 | 7 / 24 | 2 / 3 | 2 / 3 | 7 / 24 |
+| pc_pending | 3 / 9 | 3 / 9 | 3 / 9 | 0 / 0 | 0 / 0 |
+
+五词计数与十批逐数相同，零变化、零回退：十批合并（jarvis/space/
+verify/deadcode + fe12）未动 taskiq/Casbin shadow/PC 聚合面。
+gov-c 五词计数与九、十批完全一致；gov-b 与 approval-peer/
+corefusion3 计数与 §0/§2/§3 基线期一致（pc_pending 0 系其基线
+早于 PC 聚合落地，合并后须复数防回退，§0 基线年龄警告不变）。
+
+### 11.3 PC B2 / oss / SBOM 现状
+
+- B2 仍唯一 PC 代码剩余项（§10.3 登记面未变，pc_pending 3/9
+  逐数不变佐证）：通用单建单不透传 resource/space_id、靠 B1
+  单点按 resolve_bot_space 回填 space；二选一裁定（透传
+  resource / 明示通用单语义）仍待 approval-peer/corefusion3
+  合入后与 P1/P2、N1-N6 同批核销。本片 sparse 仅 docs/*.md，
+  未重读 service.py 行号，不冒充已复核行级现状。
+- integration oss-registry.yaml 残留：taskiq 主登记 :207、
+  pycasbin :404、taskiq-dependencies 登记 :1044（§10.3 时
+  :204/:399/:1039，其间他批登记增行致行号后移，条目本身未清）。
+  gov-c oss-registry.yaml 仍无 taskiq/taskiq-dependencies 登记，
+  仅余 pycasbin :368。
+- SBOM docs/compliance/sbom-cyclonedx.json 现 250 组件
+  （8b2ba253 时 249，十批合并后 +1；gov-c 227）。本片未跑
+  generate_sbom --verify-only，不冒充已验；重生成仍待治理
+  合并后单点串行（§7.3 条件不变），合并前重生成即与治理面双改。
+
+### 11.4 阻塞与下一步（串行序不变）
+
+1. 主线串行合 governance-c → 口径 A 复数 taskiq/casbin_shadow
+   功能面归零（参照 gov-c 15/25、2/3）→ 同树清 pycasbin 旧述 +
+   重生成 SBOM/NOTICES/清单 verify 双过。
+2. 主线串行合 approval-peer/corefusion3 → P1/P2 回归 → B2 裁定
+   落地 + N1-N6 负测 → pc_pending 复数 3/9 量级不回退。
+3. Space 后加最终负测在 1-2 后全量跑（分片 B 面）。
+
+阻塞项：四线未合（11.1）+ cyclonedx_py 工具链缺件（§7.3）；
+均非本片可单方解除。未动主树/固定名/staging/releases/latest，
+未正式发布，enterprise/ee/云未触。

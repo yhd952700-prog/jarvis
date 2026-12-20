@@ -154,30 +154,10 @@ def load_commit_marker(
 
 
 def _atomic_write_json(path: Path, payload: Dict[str, Any]) -> None:
-    """写临时文件 → fsync → 原子替换。
+    """阶段记录原子落盘（atomic_write 唯一权威：fsync + 目录 fsync）。"""
+    from src.common.atomic_write import atomic_write_json
 
-    阶段记录必须在"动手"之前真正落盘：只 rename 不 fsync 时，掉电后可能留下
-    一个大小为 0 的 journal，恢复逻辑就失去了依据。
-    """
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    data = json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
-    with open(tmp, "wb") as handle:
-        handle.write(data)
-        handle.flush()
-        os.fsync(handle.fileno())
-    os.replace(tmp, path)
-    # 目录项也尽量刷一次；Windows 上打开目录会失败，忽略即可（文件本身已 fsync）。
-    try:
-        dir_fd = os.open(path.parent, os.O_RDONLY)
-    except OSError:
-        return
-    try:
-        os.fsync(dir_fd)
-    except OSError:
-        pass
-    finally:
-        os.close(dir_fd)
+    atomic_write_json(path, payload)
 
 
 class Journal:

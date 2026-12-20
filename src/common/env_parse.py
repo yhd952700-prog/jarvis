@@ -1,0 +1,67 @@
+"""环境变量解析唯一权威（backend-five11 分片D 收敛）。
+
+此前同一判断散在多处逐字重复：env 数值解析（disk_pressure /
+load_shed / memory_watchdog）、默认开的开关判断（disk_pressure /
+load_shed / memory_watchdog / kernels.plugin / knowledge.embedding /
+integrations 五家端口 enabled）、NO_PROXY 方括号条目清理
+（media.providers / voice.stt）。本模块是唯一实现，各处保留原名
+委托，语义逐字等价：
+
+* 数值：空/未设/非法一律回落默认值，绝不抛。
+* 开关：未设/空串回落 ``default``；显式 ``0/false/no/off``
+  （大小写不敏感、去空白）才关，其余非空值视为开。
+  注意 ``src.data_retention._env_flag`` 语义不同（显式空串=关），
+  刻意不并入本权威。
+* NO_PROXY：只删含 ``[`` 的条目，其余原样保留；无变化不回写。
+
+本模块只读 ``os.environ`` 本名，不做旧名回退（旧名回退的唯一
+权威是 ``src.common.env_compat.get_env``，两件事不混）。
+"""
+from __future__ import annotations
+
+import os
+
+#: 显式关闭值（开关判断唯一口径）。
+OFF_VALUES = ("0", "false", "no", "off")
+
+
+def env_int(name: str, default: int) -> int:
+    try:
+        return int((os.environ.get(name) or "").strip() or default)
+    except ValueError:
+        return default
+
+
+def env_float(name: str, default: float) -> float:
+    try:
+        return float((os.environ.get(name) or "").strip() or default)
+    except ValueError:
+        return default
+
+
+def env_flag(name: str, default: bool = True) -> bool:
+    raw = (os.environ.get(name) or "").strip().lower()
+    if not raw:
+        return default
+    return raw not in OFF_VALUES
+
+
+def sanitize_no_proxy_env() -> None:
+    """删掉 NO_PROXY 里带方括号的 IPv6 条目（如 [fd8b:...::1]）。
+
+    本机沙箱的 NO_PROXY 含这类条目，Python 的代理旁路解析会把它当
+    host:port 读，报 ``ValueError: Invalid port: ':1]'``，httpx /
+    faster-whisper 出网即炸。用户机器上一般没这类条目；只删含
+    ``[`` 的条目，其余原样保留。
+    """
+    for name in ("NO_PROXY", "no_proxy"):
+        raw = os.environ.get(name)
+        if not raw:
+            continue
+        parts = raw.split(",")
+        kept = [part for part in parts if "[" not in part]
+        if len(kept) != len(parts):
+            os.environ[name] = ",".join(kept)
+
+
+__all__ = ["OFF_VALUES", "env_flag", "env_float", "env_int", "sanitize_no_proxy_env"]

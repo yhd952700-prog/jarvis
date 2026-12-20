@@ -1,0 +1,84 @@
+"""审计 HWM（high-water-mark）计数器读写唯一权威（backend-five11 D）。
+
+``audit_logger.CryptoAuditLogger`` 与 ``audit_policy`` 此前各写一份
+逐字相同的 ``_load_hwm`` / ``_save_hwm``（含各自一份进程内写锁，
+同进程两类并发保存时互不串行）。本模块是唯一实现，两处保留原名
+委托；进程内写锁也收敛为一把。
+
+口径不变：HWM 文件只存 ``entries_ever_written`` 计数、是遥测不是
+审计证据；读写全程 fail-open（任何错误只告警、回落 0 / 原值，
+绝不阻断审计写入）；保存时与盘上值取最大值单调合并，绝不写小；
+落盘后收紧 0600（失败忽略）。
+"""
+from __future__ import annotations
+
+import json
+import os
+import threading
+from typing import Any, Optional
+
+from src.common.atomic_write import atomic_write_text, exclusive_file_lock, read_text_with_retry
+
+#: 进程内写锁（唯一一把）：多实例并发保存必须串行 + 取最大值，
+#: 否则后写者会把计数写小。
+_HWM_WRITE_LOCK = threading.Lock()
+
+
+def load_hwm(path: Optional[str], logger: Any) -> int:
+    """Load the monotonic ``entries_ever_written`` counter from disk.
+
+    Fail-open: ANY error (missing file, unreadable, malformed, wrong
+    type) returns 0. The HWM file holds ONLY a counter and must NEVER
+    influence a trust decision, so it is safe to ignore bad content.
+    """
+    if not path:
+        return 0
+    try:
+        data = json.loads(read_text_with_retry(path))
+        if isinstance(data, dict):
+            val = data.get("entries_ever_written")
+            if isinstance(val, int) and val >= 0:
+                return val
+        logger.warning(
+            "HWM file %s has unexpected content; starting counter at 0",
+            path,
+        )
+        return 0
+    except FileNotFoundError:
+        return 0
+    except Exception as exc:  # noqa: BLE001 - fail-open on any HWM error
+        logger.warning("Failed to load HWM file %s: %s", path, exc)
+        return 0
+
+
+def save_hwm(path: Optional[str], current: int, lock: Any, logger: Any) -> int:
+    """Persist ``entries_ever_written`` (telemetry only); return the
+    merged value the caller should adopt (``current`` unchanged on
+    no-path / any failure). Fail-open: ANY error is logged and
+    swallowed so a bad/locked file can NEVER break audit logging.
+    """
+    if not path:
+        return current
+    with lock:
+        with _HWM_WRITE_LOCK:
+            try:
+                with exclusive_file_lock(
+                    f"{path}.lock", description="审计 HWM"
+                ):
+                    # 单调合并：另一个进程可能已经写到更高计数，绝不能写小。
+                    value = max(current, load_hwm(path, logger))
+                    atomic_write_text(
+                        path,
+                        json.dumps({"entries_ever_written": value}),
+                    )
+                    try:
+                        os.chmod(path, 0o600)
+                    except OSError:
+                        pass
+                    return value
+            except Exception as exc:  # noqa: BLE001 - fail-open (telemetry)
+                logger.warning("Failed to save HWM file %s: %s", path, exc)
+                return current
+
+
+__all__ = ["load_hwm", "save_hwm"]

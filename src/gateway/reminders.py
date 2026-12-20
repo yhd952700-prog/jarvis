@@ -133,6 +133,63 @@ def _service(request: Request) -> ReminderService:
     return get_reminder_service()
 
 
+def _is_root_principal(principal: str) -> bool:
+    from .space_guard import principal_is_root
+
+    return principal_is_root(principal)
+
+
+def _allowed_space_ids(principal: str):
+    """计数/投递列表的允许 Space 清单：root=None 不限域；成员=
+    本人 membership 清单；判定故障 fail-closed 只剩无 Space 提醒。"""
+    if _is_root_principal(principal):
+        return None
+    try:
+        from src.company_space import get_company_space_store
+
+        return [str(m.get("space_id") or "")
+                for m in get_company_space_store().list_memberships(principal)]
+    except Exception:  # noqa: BLE001 - fail-closed
+        return []
+
+
+def _reminder_space_ok(principal: str, record: Optional[Dict[str, Any]]) -> bool:
+    from .space_guard import entity_space_member_ok
+
+    if not record:
+        return True
+    return entity_space_member_ok(
+        principal, record.get("space_id"),
+        is_root=_is_root_principal(principal))
+
+
+def _require_reminder_visible(service: ReminderService, principal: str,
+                              reminder_id: str) -> None:
+    """space-bound 提醒非成员中性 404（与不存在同形），零副作用：
+    必须在任何改/删/确认动作之前调用。"""
+    record = service.store.get(reminder_id, user_id=principal)
+    if record is not None and not _reminder_space_ok(principal, record):
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "REMINDER_NOT_FOUND", "message": "没有这个提醒。"},
+        )
+
+
+def _require_delivery_visible(service: ReminderService, principal: str,
+                              delivery_id: int) -> None:
+    delivery = service.store.get_delivery(delivery_id, principal)
+    if delivery is None:
+        return
+    record = service.store.get(
+        str(delivery.get("reminder_id") or ""), user_id=principal)
+    if record is not None and not _reminder_space_ok(principal, record):
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "REMINDER_DELIVERY_NOT_FOUND",
+                    "message": "这条提醒已经确认过，或不存在。"},
+        )
+
+
 def _enrich(service: ReminderService, user_id: str, delivery: Dict[str, Any]) -> Dict[str, Any]:
     """投递记录本身不带标题，从提醒表里补；提醒已删时如实标注。"""
     item = dict(delivery)
@@ -149,11 +206,11 @@ def list_reminders(
 ) -> Dict[str, Any]:
     service = _service(request)
     return {
-        "reminders": service.list(
+        "reminders": [r for r in service.list(
             principal,
             include_cancelled=include_cancelled,
             tz=_account_tz(principal),
-        ),
+        ) if _reminder_space_ok(principal, r)],
     }
 
 
@@ -227,6 +284,7 @@ def update_reminder(
     已响过/已取消的提醒不能改（服务层如实返回 noop），不存在的 404。
     """
     service = _service(request)
+    _require_reminder_visible(service, principal, reminder_id)
     text = (body.text or "").strip()
     try:
         if text:
@@ -284,6 +342,7 @@ def cancel_reminder(
     principal: str = Depends(require_human_principal),
 ) -> Dict[str, Any]:
     service = _service(request)
+    _require_reminder_visible(service, principal, reminder_id)
     result = service.cancel(principal, reminder_id)
     if result.get("status") == "not_found":
         raise HTTPException(
@@ -305,11 +364,15 @@ def pending_reminder(
     ``ReminderStore.count_pending_ack`` / ``count_upcoming``）。
     """
     service = _service(request)
+    allowed = _allowed_space_ids(principal)
     counts = {
-        "pending_ack": service.store.count_pending_ack(principal),
-        "upcoming": service.store.count_upcoming(principal),
+        "pending_ack": service.store.count_pending_ack(
+            principal, space_ids=allowed),
+        "upcoming": service.store.count_upcoming(
+            principal, space_ids=allowed),
     }
-    delivery = service.store.latest_pending_ack(principal)
+    delivery = service.store.latest_pending_ack(
+        principal, space_ids=allowed)
     if delivery is None:
         return {"pending": None, "counts": counts}
     return {"pending": _enrich(service, principal, delivery), "counts": counts}
@@ -323,6 +386,7 @@ def ack_delivery(
     principal: str = Depends(require_human_principal),
 ) -> Dict[str, Any]:
     service = _service(request)
+    _require_delivery_visible(service, principal, delivery_id)
     acked = service.store.ack_delivery(
         delivery_id, principal, body.ack_status, utc_now().isoformat()
     )
@@ -357,6 +421,7 @@ def close_delivery(
                     "message": "action 只能是 done、snooze 或 dismiss。"},
         )
     service = _service(request)
+    _require_delivery_visible(service, principal, delivery_id)
     if action == "done":
         result = service.done(principal, delivery_id=delivery_id)
         if result.get("status") in ("not_found", "noop"):
@@ -398,10 +463,13 @@ def list_deliveries(
     principal: str = Depends(require_human_principal),
 ) -> Dict[str, Any]:
     service = _service(request)
+    allowed = _allowed_space_ids(principal)
     if kind == "missed":
-        items = service.store.list_missed(principal, limit=limit)
+        items = service.store.list_missed(
+            principal, limit=limit, space_ids=allowed)
     elif kind == "history":
-        items = service.store.list_history(principal, limit=limit)
+        items = service.store.list_history(
+            principal, limit=limit, space_ids=allowed)
     else:
         raise HTTPException(
             status_code=422,

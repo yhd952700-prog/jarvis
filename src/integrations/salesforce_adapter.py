@@ -847,26 +847,13 @@ class SalesforceAdapter(BaseIntegrationAdapter):
                   full_path: Optional[str] = None,
                   _retry_count: int = 0) -> Any:
         """Make a Salesforce API call with retry."""
-        try:
-            return self._make_request(
+        return self._call_with_rate_limit_retry(
+            lambda: self._make_request(
                 method, path, params, json_body, raw_body,
                 content_type, full_path,
-            )
-        except RateLimitError as e:
-            if _retry_count < self.config.max_retries:
-                wait_time = min(e.retry_after, 60)
-                if wait_time <= 0:
-                    wait_time = 2 ** _retry_count
-                self._logger.info(
-                    "Rate limited, retrying in %.1fs (attempt %d/%d)",
-                    wait_time, _retry_count + 1, self.config.max_retries,
-                )
-                time.sleep(wait_time)
-                return self._api_call(
-                    method, path, params, json_body, raw_body,
-                    content_type, full_path, _retry_count + 1,
-                )
-            raise
+            ),
+            _retry_count,
+        )
 
     def _make_request(self, method: str, path: str,
                       params: Optional[Dict[str, Any]],

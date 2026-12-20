@@ -102,17 +102,6 @@ KNOWLEDGE_STORES: Tuple[Dict[str, Any], ...] = (
         "retrieval": "进程内；非持久权威",
     },
     {
-        "id": "knowledge_api_scaffold",
-        "entity": "旧 KB/Collection 脚手架",
-        "role": "legacy_readonly",
-        "storage": "进程内 dict（未挂载网关，重启即失）",
-        "code": "src/api/knowledge_api.py",
-        "write_owner": "无（deprecated，只留旧测试回归）",
-        "owner_field": None,
-        "space_field": None,
-        "retrieval": "无语义搜索（空壳已删）；走 /v1/knowledge/search",
-    },
-    {
         "id": "workspace_files",
         "entity": "工作区文件面",
         "role": "account_partitioned",

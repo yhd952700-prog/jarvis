@@ -20,7 +20,7 @@ suggestion or a silent "no typo".
 
 from __future__ import annotations
 
-import os
+from src.common.env_parse import env_flag
 from typing import Any
 
 ENABLED_ENV = "JARVIS_RAKAZO_EMAIL_TYPO_ENABLED"
@@ -35,12 +35,7 @@ def email_typo_enabled() -> bool:
     the core is called from the company member-email check endpoint,
     advisory only, so it is safe enabled. Opt out explicitly with
     JARVIS_RAKAZO_EMAIL_TYPO_ENABLED=0 (or false/no/off)."""
-    return (os.environ.get(ENABLED_ENV) or "").strip().lower() not in {
-        "0",
-        "false",
-        "no",
-        "off",
-    }
+    return env_flag(ENABLED_ENV)
 
 
 def _require_enabled() -> None:

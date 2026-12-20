@@ -842,8 +842,27 @@ class ReminderStore:
         )
         return items[0] if items else None
 
+    @staticmethod
+    def _delivery_space_clause(user_id: str, space_ids) -> tuple:
+        """投递的 Space 过滤：space_ids=None 不限域（内部/root）；
+        否则排除归属不在允许清单的 space-bound 提醒的投递
+        （提醒已删/无 Space 的投递沿既有口径可见）。"""
+        if space_ids is None:
+            return "", []
+        allowed = [str(s) for s in space_ids if str(s or "").strip()]
+        clause = (" AND reminder_id NOT IN (SELECT id FROM reminders"
+                  " WHERE user_id = ? AND space_id IS NOT NULL"
+                  " AND space_id != ''")
+        params: List[Any] = [user_id]
+        if allowed:
+            clause += (" AND space_id NOT IN ("
+                       + ",".join("?" for _ in allowed) + ")")
+            params.extend(allowed)
+        return clause + ")", params
+
     def latest_pending_ack(
-        self, user_id: str, *, reminder_id: Optional[str] = None
+        self, user_id: str, *, reminder_id: Optional[str] = None,
+        space_ids=None,
     ) -> Optional[Dict[str, Any]]:
         query = (
             "SELECT * FROM reminder_deliveries WHERE user_id = ?"
@@ -854,11 +873,14 @@ class ReminderStore:
         if reminder_id:
             query += " AND reminder_id = ?"
             params.append(reminder_id)
+        clause, extra = self._delivery_space_clause(user_id, space_ids)
+        query += clause
+        params.extend(extra)
         query += " ORDER BY id DESC LIMIT 1"
         items = self._query_deliveries(query, params)
         return items[0] if items else None
 
-    def count_pending_ack(self, user_id: str) -> int:
+    def count_pending_ack(self, user_id: str, *, space_ids=None) -> int:
         """待确认投递数（F1 角标真值）：与 ``latest_pending_ack`` 完全同 WHERE 的 COUNT。
 
         口径：``reminder_deliveries`` 中 ``user_id`` 名下、
@@ -866,17 +888,19 @@ class ReminderStore:
         且 ``reminder_id != DIGEST_REMINDER_ID``（摘要条目不单独计数）。
         数值只从存储层现算，不由前端推算。
         """
+        clause, extra = self._delivery_space_clause(user_id, space_ids)
         with self._lock:
             row = self._conn.execute(
                 "SELECT COUNT(*) FROM reminder_deliveries WHERE user_id = ?"
                 " AND ack_status IS NULL AND status IN ('delivered', 'missed')"
-                " AND reminder_id != ?",
-                (user_id, DIGEST_REMINDER_ID),
+                " AND reminder_id != ?" + clause,
+                (user_id, DIGEST_REMINDER_ID, *extra),
             ).fetchone()
         return int(row[0]) if row else 0
 
     def count_upcoming(
-        self, user_id: str, *, now_iso: Optional[str] = None
+        self, user_id: str, *, now_iso: Optional[str] = None,
+        space_ids=None,
     ) -> int:
         """未到期提醒数（F1 角标真值）：在册且下次触发时刻还在未来的提醒数。
 
@@ -889,11 +913,20 @@ class ReminderStore:
         """
         if now_iso is None:
             now_iso = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
+        clause, extra = "", []
+        if space_ids is not None:
+            allowed = [str(s) for s in space_ids if str(s or "").strip()]
+            clause = " AND (space_id IS NULL OR space_id = ''"
+            if allowed:
+                clause += (" OR space_id IN ("
+                           + ",".join("?" for _ in allowed) + ")")
+                extra = allowed
+            clause += ")"
         with self._lock:
             row = self._conn.execute(
                 "SELECT COUNT(*) FROM reminders WHERE user_id = ?"
-                " AND status = 'active' AND run_at > ?",
-                (user_id, now_iso),
+                " AND status = 'active' AND run_at > ?" + clause,
+                (user_id, now_iso, *extra),
             ).fetchone()
         return int(row[0]) if row else 0
 
@@ -916,20 +949,24 @@ class ReminderStore:
             [user_id],
         )
 
-    def list_missed(self, user_id: str, *, limit: int = 100) -> List[Dict[str, Any]]:
+    def list_missed(self, user_id: str, *, limit: int = 100,
+                    space_ids=None) -> List[Dict[str, Any]]:
+        clause, extra = self._delivery_space_clause(user_id, space_ids)
         return self._query_deliveries(
             "SELECT * FROM reminder_deliveries WHERE user_id = ? AND status = 'missed'"
-            " ORDER BY id DESC LIMIT ?",
-            [user_id, int(limit)],
+            + clause + " ORDER BY id DESC LIMIT ?",
+            [user_id, *extra, int(limit)],
         )
 
-    def list_history(self, user_id: str, *, limit: int = 100) -> List[Dict[str, Any]]:
+    def list_history(self, user_id: str, *, limit: int = 100,
+                     space_ids=None) -> List[Dict[str, Any]]:
         """最近真正触发过的提醒（送达/错过），不含摘要、延后、失败。"""
+        clause, extra = self._delivery_space_clause(user_id, space_ids)
         return self._query_deliveries(
             "SELECT * FROM reminder_deliveries WHERE user_id = ?"
             " AND status IN ('delivered', 'missed') AND reminder_id != ?"
-            " ORDER BY id DESC LIMIT ?",
-            [user_id, DIGEST_REMINDER_ID, int(limit)],
+            + clause + " ORDER BY id DESC LIMIT ?",
+            [user_id, DIGEST_REMINDER_ID, *extra, int(limit)],
         )
 
     def distinct_users(self) -> List[str]:

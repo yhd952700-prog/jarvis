@@ -15,8 +15,6 @@ HTTP 经可注入 transport 发出（便于测试）；默认 transport 优先 h
 """
 from __future__ import annotations
 
-import base64
-import hashlib
 import json
 import os
 import re
@@ -25,6 +23,11 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Protocol
 from urllib.parse import urlencode, urlparse
+
+# PKCE S256 计算唯一权威在 src/common/pkce（Authlib rfc7636 委托，
+# 全球扩展第十三批分片 B 真替换手写 sha256+base64url）；此处只
+# re-export 保既有调用面，非法 verifier 在单出口 fail-closed。
+from src.common.pkce import code_challenge_s256, generate_code_verifier  # noqa: F401
 
 __all__ = [
     "HttpResponse",
@@ -646,14 +649,8 @@ def generate_state() -> str:
     return secrets.token_urlsafe(32)
 
 
-def generate_code_verifier() -> str:
-    # RFC 7636：43–128 字符的 unreserved 字符集。
-    return secrets.token_urlsafe(64)[:96]
-
-
-def code_challenge_s256(code_verifier: str) -> str:
-    digest = hashlib.sha256(code_verifier.encode("ascii")).digest()
-    return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+# generate_code_verifier / code_challenge_s256 见文件头 re-export
+# （单出口 src/common/pkce，Authlib rfc7636 唯一权威）。
 
 
 # ---------------------------------------------------------------------------

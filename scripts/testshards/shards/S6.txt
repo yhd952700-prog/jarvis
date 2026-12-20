@@ -9,7 +9,6 @@ tests/test_ai_management_api.py
 tests/test_alert_rules_idempotent.py
 tests/test_all_industry_solutions.py
 tests/test_all_plugins.py
-tests/test_api_extended.py
 tests/test_api_readiness_honesty.py
 tests/test_approval_reasoning.py
 tests/test_approval_reversibility.py
@@ -22,6 +21,7 @@ tests/test_audit_thread_safety.py
 tests/test_automation_batch2.py
 tests/test_automation_groundwork.py
 tests/test_automation_observation.py
+tests/test_backend_five11_legacy_routes.py
 tests/test_backup_comprehensive.py
 tests/test_backup_machine_bound_migration.py
 tests/test_backup_manager_leakfix_fullmarks.py

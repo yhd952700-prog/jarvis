@@ -29,7 +29,6 @@
 | memory_system memories 表 | Legacy 只读（无生产写入） | user_id | 无（global_legacy 对待） | 无，新写入禁止 |
 | kernels/memory memory_entries | Legacy 内部（agent 运行记忆） | 无 | 无 | MemoryKernel；不得作跨 Space 知识源 |
 | ai/memory 结构 | 进程内瞬态 | 无 | 无 | 调用方进程 |
-| api/knowledge_api 脚手架 | Legacy 只读（未挂载） | 无 | 无 | 无 |
 | rag_pipeline/retriever | Legacy 只读 Adapter | 透传 owners | 透传 space_id，默认 fail-closed | 无生产调用方 |
 | 工作区文件 accounts/<owner>/ | 账号分区（Space 收敛待排期） | 路径分区 | 无 | gateway files |
 | ingest_jobs 台账 | 进程内瞬态 | owner_account_id | space_id | IngestJobManager |

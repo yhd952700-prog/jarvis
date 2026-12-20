@@ -1,6 +1,6 @@
 """OpenClaw 默认开预检负测（2026-12-19 Hughes 追加令）。
 
-覆盖：三 flag 默认开/显式关回滚、渠道重复投递（并发 claim、表满
+覆盖：两 flag 默认开/显式关回滚、渠道重复投递（并发 claim、表满
 LRU、重启落盘去重、失败重试）、Space/会话锁、审批不绕过、审批卡
 截断保 id、planner 示例 JSON 不抢占、WhatsApp 草稿不重复、旧状态。
 不联网：sender/sink/decider/store 全部打桩或 tmp 文件。
@@ -15,7 +15,6 @@ import pytest
 
 from src.ai import channels
 from src.ai.channels import InboundMessage
-from src.integrations.openclaw.balanced_json import balanced_json_enabled
 from src.integrations.openclaw.channel_envelope import (
     ChannelRouter,
     channel_enabled,
@@ -23,7 +22,6 @@ from src.integrations.openclaw.channel_envelope import (
 from src.integrations.openclaw.utf16_slice import utf16_slice_enabled
 
 ENVS = (
-    "JARVIS_OPENCLAW_BALANCED_JSON_ENABLED",
     "JARVIS_OPENCLAW_UTF16_SLICE_ENABLED",
     "JARVIS_OPENCLAW_CHANNEL_ENABLED",
 )
@@ -74,7 +72,6 @@ def test_flag_matrix_default_on_explicit_off(monkeypatch, value, expected):
             monkeypatch.delenv(env, raising=False)
         else:
             monkeypatch.setenv(env, value)
-    assert balanced_json_enabled() is expected
     assert utf16_slice_enabled() is expected
     assert channel_enabled() is expected
 

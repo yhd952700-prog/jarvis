@@ -427,9 +427,9 @@ components:
     import_name: wcmatch
     license: MIT
     category: security
-    used: "no"
+    used: "yes"
     risk: low
-    action: 保持；pycasbin 传递依赖（requirements 锁定 13.0.1），src/ 零直接 import；许可证实测自已装 dist metadata（License-Expression 为 MIT）。
+    action: 唯一受保护路径 glob 权威（2026-12-19 全球扩展第十三批分片 A：src/common/path_glob.py 单出口，删 archive.is_protected 字面前缀/后缀与 separation._protected fnmatch 整串两套手写实现，pathname 语义 * 不跨 /、** 跨层、祖先命中、*.pem 后缀式任意深度、大小写不敏感 fail-closed；pyproject 直接声明 wcmatch>=13.0.0，requirements 锁定 13.0.1、SBOM/清单在册，uv.lock 直接依赖边待合并协调员锁再生）；许可证实测自已装 dist metadata（License-Expression 为 MIT）。
   - name: bracex
     import_name: bracex
     license: MIT
@@ -1212,11 +1212,11 @@ components:
 
   - name: authlib
     import_name: authlib
-    license: BSD License
+    license: BSD-3-Clause
     category: runtime-transitive
-    used: "no"
+    used: "yes"
     risk: low
-    action: 保持；0.4.6 随包版本 1.9.1，传递依赖。
+    action: "唯一 PKCE S256 code_challenge 计算权威（2026-12-19 全球扩展第十三批分片 B 真替换 model_hub/oauth 手写 sha256+base64url，单出口 src/common/pkce.py 委托 authlib.oauth2.rfc7636.create_s256_code_challenge，非法 verifier fail-closed；BSD-3-Clause dist-info 实测，随包锁 requirements.txt authlib==1.9.5，此前仅 fastmcp-slim 传递依赖、src 零 import；pyproject 已补直接声明 authlib>=1.9.0,<2.0.0，锁再生归合并协调员）。"
 
   - name: backoff
     import_name: backoff

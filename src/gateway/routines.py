@@ -224,12 +224,24 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     def _store():
         return get_routine_store()
 
+    def _routine_space_ok(viewer: Any, routine: Dict[str, Any]) -> bool:
+        # 实体 Space 成员门：space-bound 例程非成员不可见——owner
+        # 子树命中（上级/被移出成员）不绕门；root/内部调用不限域。
+        from .ai_management import _as_viewer
+        from .space_guard import entity_space_member_ok
+
+        real = _as_viewer(viewer)
+        if real is None:
+            return True
+        return entity_space_member_ok(
+            real.principal, routine.get("space_id"), is_root=real.is_root)
+
     def _require_routine(routine_id: str, viewer: Any) -> Dict[str, Any]:
         routine = _store().get_routine(routine_id)
         owners = _owners_for(viewer)
         if routine is None or (
             owners is not None and routine.get("owner_account_id") not in owners
-        ):
+        ) or not _routine_space_ok(viewer, routine):
             raise HTTPException(
                 status_code=404,
                 detail={"code": "routine_not_found", "message": f"例程不存在：{routine_id}"},
@@ -424,10 +436,12 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     def list_routines(space_id: Optional[str] = None,
                       viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         # Space 隔离：带 space_id 只列该 Space 的例程（先验成员，
-        # 非成员中性 404）；不带 = 全部空间（含全局）旧口径。
+        # 非成员中性 404）；不带时 space-bound 例程仍过实体成员门
+        # （owner 子树命中不绕门），全局例程沿 owner 口径。
         validated = _validated_space_id(space_id, _principal(viewer))
-        routines = _store().list_routines(
+        routines = [r for r in _store().list_routines(
             owners=_owners_for(viewer), limit=200, space_id=validated)
+            if _routine_space_ok(viewer, r)]
         for _r in routines:  # E6 507 spend view per routine
             try:
                 _r["spend"] = routine_spend(_store(), _r)
@@ -457,10 +471,16 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     @router.get("/summary")
     def routines_summary(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         owners = _owners_for(viewer)
-        routines = _store().list_routines(owners=owners, limit=500)
-        failures = _store().recent_failures(
+        routines = [r for r in _store().list_routines(owners=owners, limit=500)
+                    if _routine_space_ok(viewer, r)]
+        def _failure_visible(failure: Dict[str, Any]) -> bool:
+            routine = _store().get_routine(
+                str(failure.get("routine_id") or ""))
+            return routine is not None and _routine_space_ok(viewer, routine)
+
+        failures = [f for f in _store().recent_failures(
             owners=owners, since=time.time() - 24 * 3600, limit=200
-        )
+        ) if _failure_visible(f)]
         return {
             "total": len(routines),
             "enabled": sum(1 for item in routines if item.get("enabled")),

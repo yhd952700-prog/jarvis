@@ -22,6 +22,8 @@ import zipfile
 from pathlib import Path
 from typing import Iterable, List, Sequence, Tuple
 
+from src.common.path_glob import protected_path_match
+
 from .errors import PackageValidationError
 
 _SYMLINK_MODE = 0o120000
@@ -50,14 +52,13 @@ def is_under(relpath: str, roots: Iterable[str]) -> bool:
 
 
 def is_protected(relpath: str, patterns: Iterable[str]) -> bool:
-    """Match protected prefixes, plus simple ``*.pem``-style suffix patterns."""
-    for pattern in patterns:
-        text = str(pattern)
-        if text.startswith("*") and relpath.endswith(text[1:]):
-            return True
-        if is_under(relpath, (text,)):
-            return True
-    return False
+    """受保护路径判定：委托 wcmatch 唯一权威（src.common.path_glob）。
+
+    旧手写字面前缀 + ``*.pem`` 后缀实现已删（全球扩展第十三批分片 A）：
+    配置 glob 此前静默无效、大小写敏感可绕过，且与 separation 分离审计
+    的 fnmatch 口径不一致。
+    """
+    return protected_path_match(relpath, patterns)
 
 
 def validate_release_zip(

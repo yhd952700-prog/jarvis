@@ -34,7 +34,7 @@ error; channels themselves stay closed until Hughes opens them).
 from __future__ import annotations
 
 import math
-import os
+from src.common.env_parse import env_flag
 import struct
 
 ENABLED_ENV = "JARVIS_OPENCLAW_UTF16_SLICE_ENABLED"
@@ -47,12 +47,7 @@ class OpenClawUtf16SliceDisabled(RuntimeError):
 def utf16_slice_enabled() -> bool:
     """Default ON (2026-12-19 core fusion); explicit 0/false/no/off
     is the rollback to pre-wire behaviour."""
-    return (os.environ.get(ENABLED_ENV) or "").strip().lower() not in {
-        "0",
-        "false",
-        "no",
-        "off",
-    }
+    return env_flag(ENABLED_ENV)
 
 
 def _require_enabled() -> None:

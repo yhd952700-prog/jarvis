@@ -295,7 +295,7 @@ def test_authority_registry_single_authoritative():
     )
     legacy = {store["id"] for store in stores_by_role("legacy_readonly")}
     assert "memory_system_legacy" not in legacy  # 2026-12-19 退役删除
-    assert "knowledge_api_scaffold" in legacy
+    assert "knowledge_api_scaffold" not in legacy  # 2026-12-19 backend-five11 删除
     # 向量索引是派生副本，不是第二权威
     vector = next(s for s in KNOWLEDGE_STORES if s["id"] == "vector_index")
     assert vector["role"] == "derived_replica"

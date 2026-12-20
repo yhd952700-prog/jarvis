@@ -7,7 +7,7 @@
   AgentRuntime / journal / 多进程文件锁 / 损坏隔离 / 中断收敛都绑在这份
   数据上，但"按状态查、按负责人查、分页、执行记录、人工接管"这些台账能力
   它给不了。
-* ``src/api/tasks_api.py`` 只是 LEGACY 内存 scaffold（未被网关挂载）。
+* 旧 ``src/api`` 任务内存 scaffold 已删（backend-five11），不再有第二任务面。
 
 本模块提供**独立、可查询的台账真源**（SQLite，WAL）：
 
@@ -60,8 +60,7 @@ Task 五账定版（B-08，2026-12-19，工程内定）
 4. 任务墙 ``space_records(kind='space_task')``（company_space.db）——
    Space 待办条目；legacy ``spaces.db`` ``space_tasks`` 只读、写 409。
 
-附加面：``src/api/tasks_api.py`` LEGACY 内存 scaffold 写面已降只读
-409（``legacy_task_read_only``）；``task_drafts`` 是任务前置草稿；
+附加面：旧 ``src/api`` 任务 scaffold 已删（backend-five11）；``task_drafts`` 是任务前置草稿；
 ``task_queue`` / ``local_jobs`` / ``routines`` 是调度队列（B-09/B-10），
 不是任务账。**禁止新 task 表**：新任务实体一律进本台账，登记表
 :data:`TASK_LEDGER_AUTHORITY` 为机器可查的唯一登记，守卫测试扫描
@@ -135,12 +134,6 @@ TASK_LEDGER_AUTHORITY: Dict[str, Dict[str, str]] = {
         "store": "spaces.db: space_tasks",
         "write": "禁止（409 legacy_space_read_only）",
         "read": "legacy Space 只读可见",
-    },
-    "legacy_api_tasks": {
-        "role": "legacy_readonly",
-        "store": "src/api/tasks_api.py 进程内 dict（未挂载）",
-        "write": "禁止（409 legacy_task_read_only）",
-        "read": "仅 scaffold 读面；正式查询走 /v1/tasks",
     },
     "task_drafts": {
         "role": "pre_task",

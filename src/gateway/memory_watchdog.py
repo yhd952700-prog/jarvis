@@ -31,6 +31,9 @@ from pathlib import Path
 from typing import Callable
 
 from ..logging_config import log_event
+from ..common.env_parse import env_flag
+from ..common.env_parse import env_float as _env_float
+from ..common.env_parse import env_int as _env_mb
 
 logger = logging.getLogger(__name__)
 
@@ -71,25 +74,9 @@ def read_rss_bytes() -> int:
         return 0
 
 
-def _env_mb(name: str, default: int) -> int:
-    try:
-        return int((os.environ.get(name) or "").strip() or default)
-    except ValueError:
-        return default
-
-
-def _env_float(name: str, default: float) -> float:
-    try:
-        return float((os.environ.get(name) or "").strip() or default)
-    except ValueError:
-        return default
-
-
 def watchdog_enabled() -> bool:
-    """默认开；显式 0/false/no/off 才关。"""
-    return (os.environ.get(ENABLE_ENV) or "1").strip().lower() not in (
-        "0", "false", "no", "off",
-    )
+    """默认开；显式 0/false/no/off 才关（env_parse 唯一权威）。"""
+    return env_flag(ENABLE_ENV)
 
 
 class MemoryWatchdog:

@@ -541,8 +541,9 @@ LOCAL_FALLBACK_ENV = "JARVIS_KNOWLEDGE_LOCAL_FALLBACK"
 
 def local_embedding_fallback_enabled() -> bool:
     """Whether the local hashing fallback is allowed (default: yes)."""
-    raw = (os.environ.get(LOCAL_FALLBACK_ENV) or "").strip().lower()
-    return raw not in {"0", "false", "no", "off"}
+    from src.common.env_parse import env_flag
+
+    return env_flag(LOCAL_FALLBACK_ENV)
 
 
 def build_embedding_provider_with_local_fallback() -> object:
