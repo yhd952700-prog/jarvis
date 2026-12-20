@@ -322,6 +322,49 @@ components:
       知识库 DOCX 正文与段落样式名（Heading 1..6）提取，供结构化分块生成
       heading_path（src/knowledge/extractors.py）。选 docx2txt 会丢失标题层级，
       mammoth 转 HTML 并引入额外依赖。MIT，无 copyleft 传染。
+  - name: openpyxl
+    import_name: openpyxl
+    license: MIT
+    category: document-parsing
+    used: "yes"
+    risk: low
+    action: >-
+      知识库 XLSX 只读流式提取（src/knowledge/extractors.py 单一出口，
+      全球新缺口分片 A 2026-12-19；企业 KB 手写 zip/XML 表格解析已删）。
+      dist-info 实测 3.1.5 MIT，传递 et-xmlfile MIT。锁/SBOM 再生归合并协调员。
+  - name: python-pptx
+    import_name: pptx
+    license: MIT
+    category: document-parsing
+    used: "yes"
+    risk: low
+    action: >-
+      知识库 PPTX 幻灯片文本/表格/讲者备注提取，页码同 PDF 口径保留
+      （src/knowledge/extractors.py）。dist-info 实测 1.0.2 MIT，
+      lxml/Pillow 已在树内。锁/SBOM 再生归合并协调员。
+  - name: odfpy
+    import_name: odf
+    license: Apache-2.0
+    category: document-parsing
+    used: "yes"
+    risk: review
+    acknowledged: >-
+      odfpy 1.4.1 为 Apache-2.0/GPL/LGPL 多许可（dist-info classifiers
+      实测）；本项目选 Apache-2.0、原样使用不修改其源码，故无 copyleft
+      传染。传递 defusedxml（PSFL）使 ODF XML 实体展开被拒。升级时须
+      复核许可选项仍含 Apache-2.0。锁/SBOM 再生归合并协调员。
+    action: 知识库 ODT/ODS/ODP 提取（src/knowledge/extractors.py）。
+  - name: olefile
+    import_name: olefile
+    license: BSD-2-Clause
+    category: document-parsing
+    used: "yes"
+    risk: low
+    action: >-
+      知识库 MSG（Outlook OLE/CFB 容器）读取（src/knowledge/extractors.py）。
+      dist-info 实测 0.47 BSD。主流 extract-msg 为 GPL-3.0 受限不引入；
+      只在 olefile 之上读 MS-OXMSG 文档化的 MAPI 属性流
+      （主题/正文/发件人/附件）。锁/SBOM 再生归合并协调员。
   - name: lxml
     import_name: lxml
     license: BSD-3-Clause
@@ -345,6 +388,13 @@ components:
     used: "yes"
     risk: low
     action: 保持，并纳入定期 CVE 扫描
+  - name: playwright
+    import_name: playwright
+    license: Apache-2.0
+    category: browser-automation
+    used: "yes"
+    risk: low
+    action: 唯一浏览器引擎（browser_tools），升运行期依赖；浏览器二进制走自带 chromium/系统 Edge/Chrome channel
   - name: pywebpush
     import_name: pywebpush
     license: MPL-2.0
@@ -2163,6 +2213,29 @@ components:
     used: "guarded"
     risk: low
     action: 保持；OCR extra，首选引擎；代码与模型同为 Apache-2.0（见 src/ocr/__init__.py）。
+  - name: llama-cpp-python
+    import_name: llama_cpp
+    license: MIT
+    category: model
+    used: "guarded"
+    risk: low
+    acknowledged: >
+      全球缺口 B（2026-12-19）：llama-cpp-python 与 llama.cpp 本体均
+      MIT。可选 extra local-model，不进运行期依赖；GGUF 权重不进仓、
+      不随包带走，用户自备经 JARVIS_LOCAL_MODEL_PATH 指向。
+    action: 保持；本地小模型离线 extra，权重用户自备。
+  - name: silero-vad
+    import_name: silero_vad
+    license: MIT
+    category: model
+    used: "guarded"
+    risk: low
+    acknowledged: >
+      全球缺口 B（2026-12-19）：Silero VAD 模型 MIT，经 sherpa-onnx
+      VoiceActivityDetector 加载；模型约 2MB 不进仓、不随包带走，
+      落数据目录 voice/vad/ 或 JARVIS_VAD_MODEL_PATH。未下载时如实
+      分档 model_missing 并回落 RMS（明确标注），不冒充真 VAD。
+    action: 保持；全双工打断/说完判定真 VAD，模型按需放置。
   - name: sherpa-onnx
     import_name: sherpa_onnx
     license: Apache-2.0
@@ -2549,3 +2622,52 @@ non_python_components:
     shipped: true
     source: https://github.com/facebook/react/tree/main/packages/scheduler
     evidence: 前端 bundle 依赖（React 传递依赖）；console/node_modules/scheduler/package.json 实测 0.27.0；全文 licenses/React-MIT.txt。
+  - name: "@xyflow/react"
+    version: 12.12.1
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/xyflow/xyflow
+    evidence: 前端懒加载 chunk 依赖（组织/工作流图渲染层，ui2-clean/assets/org-flow.js）；frontend/package.json 声明 ^12.12.1、package-lock 实测 12.12.1，node_modules/@xyflow/react/LICENSE 为 MIT 全文（Copyright (c) 2019-2025 webkid GmbH）。
+  - name: "@xyflow/system"
+    version: 0.0.84
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/xyflow/xyflow
+    evidence: "@xyflow/react 传递依赖，随 org-flow.js chunk 打包；package-lock 实测 0.0.84，LICENSE 为 MIT 全文。"
+  - name: zustand
+    version: 4.5.7
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/pmndrs/zustand
+    evidence: "@xyflow/react 传递依赖，随 org-flow.js chunk 打包；package-lock 实测 4.5.7，LICENSE 为 MIT 全文。"
+  - name: classcat
+    version: 5.0.5
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/jorgebucaran/classcat
+    evidence: "@xyflow/react 传递依赖，随 org-flow.js chunk 打包；package-lock 实测 5.0.5，LICENSE 为 MIT 全文。"
+  - name: monaco-editor
+    version: 0.58.0
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/microsoft/monaco-editor
+    evidence: 前端懒加载 chunk 依赖（trigger-fe 片B 2026-12-19）；frontend/package.json 精确声明 0.58.0、package-lock 锁定，node_modules/monaco-editor/package.json 实测 0.58.0 / MIT；产物 ui2-clean/assets/monaco*.js（同步 ui2-workbench/assets/，/ui2/assets/ 按需加载，不进首屏）；全文 licenses/Monaco-MIT.txt。
+  - name: "@xterm/xterm"
+    version: 6.0.0
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/xtermjs/xterm.js
+    evidence: 前端懒加载 chunk 依赖（右区终端呈现层，2026-12-19 触发候选装入）；frontend/package.json+package-lock.json 实测 6.0.0，构建落 ui2-clean/assets/xterm-terminal.js 同步 ui2-workbench/assets/，/ui2 同源 dynamic import，首屏零增重；后端仍 argv+逐条审批非 pty，xterm 只呈现真实历史/输出；全文 docs/compliance/licenses/Xterm-MIT.txt。
+  - name: "@xterm/addon-fit"
+    version: 0.11.0
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/xtermjs/xterm.js/tree/master/addons/addon-fit
+    evidence: xterm 终端尺寸适配 addon（同上懒加载 chunk）；frontend/package.json+package-lock.json 实测 0.11.0；全文 docs/compliance/licenses/Xterm-MIT.txt。

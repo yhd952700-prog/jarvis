@@ -14,6 +14,7 @@
 // its model is not downloaded yet (honest tier in label + styling).
 import React from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { MicIcon } from "./icons";
 
 export type SttTier = "ready" | "model_pending" | "unavailable" | "unknown";
 export interface VoiceSnapshot {
@@ -44,11 +45,7 @@ export function MicView({ inputId, snap, bridge }: {
       aria-label={label} title={label} aria-pressed={rec}
       aria-disabled={off || undefined} data-stt-tier={snap.sttTier}
       onClick={() => bridge.onToggle(inputId)}>
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-        strokeWidth="1.9" strokeLinecap="round">
-        <rect x="9" y="3" width="6" height="11" rx="3" />
-        <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
-      </svg>
+      <MicIcon />
     </button>
   );
 }

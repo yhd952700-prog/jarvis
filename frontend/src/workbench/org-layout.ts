@@ -15,12 +15,13 @@
 // so every employee appears exactly once. This module replaces the
 // hand-transpiled copy that used to live in the ui2-clean host page;
 // the host now only passes a structured employee snapshot.
-// React Flow (@xyflow/react, MIT) was measured and rejected for this
-// surface: +254,396 B minified (+87,586 B gzip) plus 18,383 B CSS to
-// replace only the div/SVG rendering, while tree layout and hierarchy
-// judgement would still be needed from here, and its pan/zoom viewport
-// would change the protected static scaled morphology. See
-// docs/org-fusion-mcporg-b-20261219.md.
+// React Flow (@xyflow/react, MIT) renders this surface as a lazy
+// chunk (org-flow-chunk.tsx, Hughes 2026-12-19 trigger-frontend
+// slice A): layout and hierarchy judgement stay here as the sole
+// authority, the chunk only renders/interacts, and the static
+// div/SVG chart remains the loading/offline fallback. The chunk is
+// dynamic-imported on org-surface open so first-screen weight is
+// unchanged (measured in JOURNAL-trigger-fe-flow).
 
 export interface ChartGeometry {
   leaderWidth: number; leaderHeight: number;

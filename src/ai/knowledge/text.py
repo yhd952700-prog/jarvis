@@ -16,8 +16,6 @@
 
 from __future__ import annotations
 
-import re
-import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -25,23 +23,32 @@ from typing import Any, Dict, List, Optional, Tuple
 from src.common.search_tokens import query_terms as _common_query_terms
 from src.common.search_tokens import segment_text as _common_segment_text
 from src.common.search_tokens import token_runs as _token_runs
-from src.common.text_decode import TextDecodeError, decode_text_bytes
-from src.common.xml_parse import XmlParseError, parse_xml
 from src.knowledge.chunker import chunk_document_structured
+from src.knowledge.extractors import (
+    SUPPORTED_SUFFIXES as _EXTRACTOR_SUFFIXES,
+)
 from src.knowledge.extractors import ExtractionError, extract_document
 
-#: 现有提取器已支持的格式；XLSX / 图片 / CSV 由本模块补齐。
-DELEGATED_SUFFIXES = frozenset({".pdf", ".docx", ".html", ".htm", ".txt", ".md"})
-XLSX_SUFFIXES = frozenset({".xlsx"})
-CSV_SUFFIXES = frozenset({".csv"})
+#: 文档提取单一出口：src/knowledge/extractors.extract_document
+#: （全球新缺口分片 A：xlsx/pptx/odt/ods/odp/csv/eml/msg 全委托，
+#: 本模块此前手写的 zip/XML XLSX 解析与 CSV 读取已删，不留第二解析器）。
+#: 图片是唯一本地分支：企业库只索引文件名/尺寸/人工说明，不做 OCR
+#: （与通用知识库的图片 OCR 入库是两种产品口径，元数据 ocr=False 明示）。
 IMAGE_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"})
+DELEGATED_SUFFIXES = frozenset(_EXTRACTOR_SUFFIXES) - IMAGE_SUFFIXES
 
-SUPPORTED_SUFFIXES = DELEGATED_SUFFIXES | XLSX_SUFFIXES | CSV_SUFFIXES | IMAGE_SUFFIXES
+SUPPORTED_SUFFIXES = DELEGATED_SUFFIXES | IMAGE_SUFFIXES
 
 _MIME_BY_SUFFIX = {
     ".pdf": "application/pdf",
     ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    ".odt": "application/vnd.oasis.opendocument.text",
+    ".ods": "application/vnd.oasis.opendocument.spreadsheet",
+    ".odp": "application/vnd.oasis.opendocument.presentation",
+    ".eml": "message/rfc822",
+    ".msg": "application/vnd.ms-outlook",
     ".txt": "text/plain",
     ".md": "text/markdown",
     ".csv": "text/csv",
@@ -64,11 +71,6 @@ MAX_QUERY_TERMS = 32
 #: 分块大小。600 字左右在「上下文完整」与「命中精度」之间比较稳。
 CHUNK_SIZE = 600
 CHUNK_OVERLAP = 60
-
-_MAX_XLSX_ROWS = 5000
-_MAX_XLSX_COLS = 100
-_MAX_XLSX_CHARS = 500_000
-
 
 class TextExtractionError(Exception):
     """带 HTTP 语义的提取失败；路由层直接映射状态码。"""
@@ -135,15 +137,6 @@ def extract_content(
             page_count=extracted.page_count,
             metadata=dict(extracted.metadata or {}),
         )
-    if suffix in XLSX_SUFFIXES:
-        text, sheet_count, row_count = _extract_xlsx(path)
-        return ExtractedContent(
-            text=text,
-            file_type="xlsx",
-            metadata={"sheets": sheet_count, "rows": row_count},
-        )
-    if suffix in CSV_SUFFIXES:
-        return ExtractedContent(text=_extract_csv(path), file_type="csv")
     if suffix in IMAGE_SUFFIXES:
         data = path.read_bytes()
         width, height = _image_size(data)
@@ -233,175 +226,6 @@ def split_chunks(text: str) -> List[Dict[str, Any]]:
             }
         )
     return result
-
-
-# ---------------------------------------------------------------------------
-# XLSX（zipfile + src.common.xml_parse lxml 唯一 XML 权威；不引入 openpyxl）
-# ---------------------------------------------------------------------------
-
-
-def _local(tag: str) -> str:
-    return tag.rsplit("}", 1)[-1]
-
-
-def _xlsx_shared_strings(archive: zipfile.ZipFile) -> List[str]:
-    if "xl/sharedStrings.xml" not in archive.namelist():
-        return []
-    root = parse_xml(archive.read("xl/sharedStrings.xml"))
-    values: List[str] = []
-    for item in root:
-        if _local(item.tag) != "si":
-            continue
-        parts = [
-            node.text or ""
-            for node in item.iter()
-            if _local(node.tag) == "t"
-        ]
-        values.append("".join(parts))
-    return values
-
-
-def _xlsx_sheet_order(archive: zipfile.ZipFile) -> List[Tuple[str, str]]:
-    """返回 [(sheet 名, zip 内路径)]，按工作簿顺序；失败时按文件名排序。"""
-    names = set(archive.namelist())
-    fallback = sorted(
-        name
-        for name in names
-        if name.startswith("xl/worksheets/sheet") and name.endswith(".xml")
-    )
-    if "xl/workbook.xml" not in names:
-        return [(Path(path).stem, path) for path in fallback]
-
-    rels: Dict[str, str] = {}
-    if "xl/_rels/workbook.xml.rels" in names:
-        rel_root = parse_xml(archive.read("xl/_rels/workbook.xml.rels"))
-        for rel in rel_root:
-            rel_id = rel.attrib.get("Id")
-            target = rel.attrib.get("Target", "")
-            if rel_id and target:
-                cleaned = target.lstrip("/")
-                rels[rel_id] = cleaned if cleaned.startswith("xl/") else f"xl/{cleaned}"
-
-    ordered: List[Tuple[str, str]] = []
-    root = parse_xml(archive.read("xl/workbook.xml"))
-    for node in root.iter():
-        if _local(node.tag) != "sheet":
-            continue
-        label = node.attrib.get("name", "")
-        rel_id = next(
-            (value for key, value in node.attrib.items() if _local(key) == "id"), ""
-        )
-        target = rels.get(rel_id, "")
-        if target in names:
-            ordered.append((label or Path(target).stem, target))
-    return ordered or [(Path(path).stem, path) for path in fallback]
-
-
-def _column_index(reference: str) -> int:
-    letters = re.match(r"([A-Za-z]+)", reference or "")
-    if not letters:
-        return 0
-    value = 0
-    for char in letters.group(1).upper():
-        value = value * 26 + (ord(char) - 64)
-    return max(0, value - 1)
-
-
-def _extract_xlsx(path: Path) -> Tuple[str, int, int]:
-    try:
-        archive = zipfile.ZipFile(path)
-    except zipfile.BadZipFile as exc:
-        raise TextExtractionError(
-            "不是有效的 .xlsx 文件；旧版 .xls 请先另存为 .xlsx",
-            code="corrupted_document",
-        ) from exc
-
-    with archive:
-        try:
-            shared = _xlsx_shared_strings(archive)
-            sheets = _xlsx_sheet_order(archive)
-        except XmlParseError as exc:
-            raise TextExtractionError(
-                "不是有效的 .xlsx 文件；旧版 .xls 请先另存为 .xlsx",
-                code="corrupted_document",
-            ) from exc
-        lines: List[str] = []
-        total_rows = 0
-        total_chars = 0
-        for sheet_name, sheet_path in sheets:
-            try:
-                root = parse_xml(archive.read(sheet_path))
-            except (KeyError, XmlParseError):
-                continue
-            lines.append(f"# 工作表：{sheet_name}")
-            for row in root.iter():
-                if _local(row.tag) != "row":
-                    continue
-                total_rows += 1
-                if total_rows > _MAX_XLSX_ROWS:
-                    lines.append("…（行数超过上限，后续行未索引）")
-                    break
-                cells: Dict[int, str] = {}
-                for cell in row:
-                    if _local(cell.tag) != "c":
-                        continue
-                    index = _column_index(cell.attrib.get("r", ""))
-                    if index >= _MAX_XLSX_COLS:
-                        continue
-                    kind = cell.attrib.get("t", "")
-                    value = ""
-                    if kind == "inlineStr":
-                        value = "".join(
-                            node.text or ""
-                            for node in cell.iter()
-                            if _local(node.tag) == "t"
-                        )
-                    else:
-                        node = next(
-                            (child for child in cell if _local(child.tag) == "v"), None
-                        )
-                        raw = node.text if node is not None else ""
-                        if kind == "s" and raw:
-                            try:
-                                value = shared[int(raw)]
-                            except (ValueError, IndexError):
-                                value = ""
-                        else:
-                            value = raw or ""
-                    if value.strip():
-                        cells[index] = value.strip()
-                if not cells:
-                    continue
-                width = max(cells) + 1
-                merged = " | ".join(cells.get(i, "") for i in range(width)).strip()
-                if not merged:
-                    continue
-                line = merged
-                total_chars += len(line)
-                if total_chars > _MAX_XLSX_CHARS:
-                    lines.append("…（内容超过上限，后续内容未索引）")
-                    break
-                lines.append(line)
-            if total_chars > _MAX_XLSX_CHARS:
-                break
-
-    text = "\n".join(lines).strip()
-    if not text:
-        raise TextExtractionError("表格中没有可索引的文本内容", code="empty_document")
-    return text, len(sheets), total_rows
-
-
-def _extract_csv(path: Path) -> str:
-    raw = path.read_bytes()
-    try:
-        text = decode_text_bytes(raw)
-    except TextDecodeError:
-        raise TextExtractionError(
-            "CSV 编码无法识别；请另存为 UTF-8 后重新上传", code="empty_document"
-        ) from None
-    if not text.strip():
-        raise TextExtractionError("文件未包含任何正文文本", code="empty_document")
-    return text
 
 
 # ---------------------------------------------------------------------------

@@ -23,6 +23,7 @@ from typing import Any
 import httpx
 
 from src._time import utc_now
+from src.intel.http_base import BudgetedHttpClient
 from src.intel.models import ScanBudget
 
 _GITHUB_REPO_RE = re.compile(
@@ -82,7 +83,7 @@ def canonical_repo_url(value: str) -> str:
     return f"https://github.com/{owner}/{name}"
 
 
-class GitHubClient:
+class GitHubClient(BudgetedHttpClient):
     """只读 GitHub API 客户端；每个方法都返回 :class:`FetchRecord`。"""
 
     def __init__(
@@ -95,36 +96,12 @@ class GitHubClient:
         base_url: str = "https://api.github.com",
         timeout: float = 15.0,
     ):
-        self._base_url = base_url.rstrip("/")
-        self._budget = budget
+        super().__init__(
+            transport=transport, allow_network=allow_network,
+            budget=budget, base_url=base_url.rstrip("/"), timeout=timeout,
+        )
         # token 仅在内存中用于请求头；不参与任何持久化或日志。
         self._token = token
-        self._client: httpx.Client | None = None
-        if transport is not None:
-            self._client = httpx.Client(
-                transport=transport, timeout=timeout, follow_redirects=True
-            )
-        elif allow_network:
-            self._client = httpx.Client(timeout=timeout, follow_redirects=True)
-
-    @property
-    def network_enabled(self) -> bool:
-        return self._client is not None
-
-    @property
-    def budget(self) -> ScanBudget | None:
-        return self._budget
-
-    def close(self) -> None:
-        if self._client is not None:
-            self._client.close()
-            self._client = None
-
-    def __enter__(self) -> GitHubClient:
-        return self
-
-    def __exit__(self, *_exc: object) -> None:
-        self.close()
 
     # ------------------------------------------------------------------ #
     # 底层请求

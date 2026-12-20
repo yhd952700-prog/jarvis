@@ -412,59 +412,35 @@ class ModelRegistryExtended:
     # Index management
     # ------------------------------------------------------------------
 
+    def _index_specs(self, model: RegisteredModelExtended):
+        """四索引 (索引表, 键集) 唯一清单（backend-five18 分片 B）。
+
+        此前 _update_indexes/_remove_from_indexes 各把 provider/
+        capability/tier/status 四段逐字复制一遍。
+        """
+        return (
+            (self._provider_index, (model.provider,)),
+            (self._capability_index, tuple(model.capabilities)),
+            (self._tier_index, (model.tier,)),
+            (self._status_index, (model.status,)),
+        )
+
     def _update_indexes(self, model: RegisteredModelExtended) -> None:
         """Add model to all indexes."""
-        # Provider index
-        if model.provider not in self._provider_index:
-            self._provider_index[model.provider] = []
-        if model.model_id not in self._provider_index[model.provider]:
-            self._provider_index[model.provider].append(model.model_id)
-
-        # Capability index
-        for cap in model.capabilities:
-            if cap not in self._capability_index:
-                self._capability_index[cap] = []
-            if model.model_id not in self._capability_index[cap]:
-                self._capability_index[cap].append(model.model_id)
-
-        # Tier index
-        if model.tier not in self._tier_index:
-            self._tier_index[model.tier] = []
-        if model.model_id not in self._tier_index[model.tier]:
-            self._tier_index[model.tier].append(model.model_id)
-
-        # Status index
-        if model.status not in self._status_index:
-            self._status_index[model.status] = []
-        if model.model_id not in self._status_index[model.status]:
-            self._status_index[model.status].append(model.model_id)
+        for index, keys in self._index_specs(model):
+            for key in keys:
+                bucket = index.setdefault(key, [])
+                if model.model_id not in bucket:
+                    bucket.append(model.model_id)
 
     def _remove_from_indexes(self, model: RegisteredModelExtended) -> None:
         """Remove model from all indexes."""
-        if model.provider in self._provider_index:
-            self._provider_index[model.provider] = [
-                mid for mid in self._provider_index[model.provider]
-                if mid != model.model_id
-            ]
-
-        for cap in model.capabilities:
-            if cap in self._capability_index:
-                self._capability_index[cap] = [
-                    mid for mid in self._capability_index[cap]
-                    if mid != model.model_id
-                ]
-
-        if model.tier in self._tier_index:
-            self._tier_index[model.tier] = [
-                mid for mid in self._tier_index[model.tier]
-                if mid != model.model_id
-            ]
-
-        if model.status in self._status_index:
-            self._status_index[model.status] = [
-                mid for mid in self._status_index[model.status]
-                if mid != model.model_id
-            ]
+        for index, keys in self._index_specs(model):
+            for key in keys:
+                if key in index:
+                    index[key] = [
+                        mid for mid in index[key] if mid != model.model_id
+                    ]
 
     # ------------------------------------------------------------------
     # Query and filtering

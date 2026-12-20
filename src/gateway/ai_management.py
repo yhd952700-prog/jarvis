@@ -2985,7 +2985,8 @@ class AIStateManager(SingletonMixin):
         tasks = list(entry.get("tasks") or []) if entry else []
         if entry is None:
             raise GoalWorkError(404, "goal_not_found", f"目标不存在：{goal_id}")
-        if viewer is not None and not viewer.owns(entry):
+        if viewer is not None and not (
+                viewer.owns(entry) and self._goal_space_ok(entry, viewer)):
             raise GoalWorkError(404, "goal_not_found", f"目标不存在：{goal_id}")
         owner = owner_of_entry(entry)
         target = next((t for t in tasks if t.get("id") == task_id), None)
@@ -3329,7 +3330,9 @@ class AIStateManager(SingletonMixin):
             if viewer is not None:
                 raise GoalWorkError(404, "goal_not_found", f"目标不存在：{goal_id}")
             raise ValueError(f"Goal {goal_id} not found")
-        if viewer is not None and not viewer.owns(prior_entry):
+        if viewer is not None and not (
+                viewer.owns(prior_entry)
+                and self._goal_space_ok(prior_entry, viewer)):
             # 别人的目标：与不存在完全同一响应（404 + 同一文案）。
             raise GoalWorkError(404, "goal_not_found", f"目标不存在：{goal_id}")
 
@@ -3405,7 +3408,8 @@ class AIStateManager(SingletonMixin):
         summaries = [
             self._goal_summary(item)
             for item in items
-            if viewer is None or viewer.sees(item)
+            if viewer is None or (viewer.sees(item)
+                                  and self._goal_space_ok(item, viewer))
         ]
         # 已完成并归档的目标仍然出现在列表里（读路径兼容）：用归档索引里的小
         # 摘要合并，而不是把历史全量读回内存。
@@ -3413,7 +3417,9 @@ class AIStateManager(SingletonMixin):
         for goal_id, summary in self._load_archived_summaries().items():
             if goal_id in active_ids:
                 continue
-            if viewer is not None and not viewer.sees(summary):
+            if viewer is not None and not (
+                    viewer.sees(summary)
+                    and self._goal_space_ok(summary, viewer)):
                 continue
             merged = dict(summary)
             merged.setdefault("archived", True)
@@ -3441,7 +3447,8 @@ class AIStateManager(SingletonMixin):
             if viewer is not None:
                 raise GoalWorkError(404, "goal_not_found", f"目标不存在：{goal_id}")
             raise ValueError(f"Goal {goal_id} not found")
-        if viewer is not None and not viewer.sees(item):
+        if viewer is not None and not (
+                viewer.sees(item) and self._goal_space_ok(item, viewer)):
             raise GoalWorkError(404, "goal_not_found", f"目标不存在：{goal_id}")
         item = self._attach_employee_attribution(item)
         # 产物是磁盘事实，不是历史快照：文件被删/被清空后，读取时不能再列出。
@@ -3475,7 +3482,8 @@ class AIStateManager(SingletonMixin):
             if viewer is not None:
                 raise GoalWorkError(404, "goal_not_found", f"目标不存在：{goal_id}")
             raise ValueError(f"Goal {goal_id} not found")
-        if viewer is not None and not viewer.owns(item):
+        if viewer is not None and not (
+                viewer.owns(item) and self._goal_space_ok(item, viewer)):
             raise GoalWorkError(404, "goal_not_found", f"目标不存在：{goal_id}")
 
         # Ask the runtime to abort any live execution for this goal. Retry
@@ -3860,6 +3868,44 @@ class AIStateManager(SingletonMixin):
             return True
         return (viewer.owns(self._employee_owner_entry(emp))
                 and self._employee_space_ok(emp, viewer))
+
+    def _goal_space_ok(self, item: Dict[str, Any],
+                       viewer: Optional[GoalViewer]) -> bool:
+        """Goal Space 成员门（十八批）：goal 指派给 space-bound
+        员工时，非 root 调用者须本人是该 Space 成员——祖先借
+        下属 owner、被移出成员 owner 本人不绕门（space_guard
+        单权威）；未指派/未绑员工沿账号口径，内部 viewer=None
+        与 standalone 本地不回退。"""
+        if viewer is None or viewer.is_root or viewer.standalone:
+            return True
+        from .space_guard import (agent_name_space_member_ok,
+                                  agent_space_member_ok)
+
+        ids = [item.get("assigned_employee_id"), item.get("avatar_bot_id")]
+        names = [item.get("assigned_employee")]
+        for name in item.get("assigned_employees") or []:
+            names.append(name)
+        for bucket in item.get("employees") or []:
+            if isinstance(bucket, dict):
+                names.append(bucket.get("employee"))
+        for task in item.get("tasks") or []:
+            if not isinstance(task, dict):
+                continue
+            ids.append(task.get("assigned_employee_id"))
+            names.append(task.get("assigned_employee"))
+            agent_id = task.get("assigned_agent")
+            if agent_id:
+                ids.append(self._employee_id_for_agent(str(agent_id)))
+                names.append(self._employee_name_for_agent(str(agent_id)))
+        if item.get("assigned_agent"):
+            ids.append(self._employee_id_for_agent(
+                str(item["assigned_agent"])))
+            names.append(self._employee_name_for_agent(
+                str(item["assigned_agent"])))
+        return (all(agent_space_member_ok(viewer.principal, i)
+                    for i in ids if i)
+                and all(agent_name_space_member_ok(viewer.principal, n)
+                        for n in names if n))
 
     def _visible_employee(
         self, name: str, viewer: Optional[GoalViewer]

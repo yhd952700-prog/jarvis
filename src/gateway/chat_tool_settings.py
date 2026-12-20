@@ -372,6 +372,27 @@ CHAT_TOOL_GRADES: Dict[str, Dict[str, Any]] = {
         "source_kind": "plugin",
         "default_enabled": True,
     },
+    "jarvis.browser.wait": {
+        "grade": "B",
+        "permissions": ["network"],
+        "confirm": "none",
+        "source_kind": "plugin",
+        "default_enabled": True,
+    },
+    "jarvis.browser.tabs": {
+        "grade": "B",
+        "permissions": ["network"],
+        "confirm": "none",
+        "source_kind": "plugin",
+        "default_enabled": True,
+    },
+    "jarvis.browser.select": {
+        "grade": "B",
+        "permissions": ["exec"],
+        "confirm": "none",
+        "source_kind": "plugin",
+        "default_enabled": True,
+    },
     "jarvis.browser.submit": {
         "grade": "C",
         "permissions": ["exec"],
