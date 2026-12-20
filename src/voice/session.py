@@ -43,12 +43,10 @@ U3 把识别 / 合成 / 唤醒做成了可插拔的服务层，但三段是散�
 
 from __future__ import annotations
 
-import io
 import logging
 import os
 import threading
 import time
-import wave
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Iterable, List, Optional
 
@@ -145,24 +143,14 @@ def samples_to_wav_bytes(samples: Any, sample_rate: int = 16000) -> bytes:
 
 
 def wav_bytes_to_chunks(data: bytes, chunk_seconds: float = 0.1) -> List[Any]:
-    """wav 字节 → float32 样本块列表（演练注入用；只支持 16-bit PCM wav）。"""
-    import numpy as np
+    """录音字节 -> 16k float32 样本块列表（演练注入用）。
 
-    with wave.open(io.BytesIO(data), "rb") as wav:
-        sample_rate = wav.getframerate()
-        channels = wav.getnchannels()
-        width = wav.getsampwidth()
-        frames = wav.readframes(wav.getnframes())
-    if width != 2:
-        raise ValueError("只支持 16-bit PCM wav 的注入解码。")
-    pcm = np.frombuffer(frames, dtype=np.int16).astype(np.float32) / 32768.0
-    if channels > 1:
-        pcm = pcm.reshape(-1, channels).mean(axis=1)
-    if sample_rate != 16000:
-        target = int(len(pcm) * 16000 / sample_rate)
-        pcm = np.interp(
-            np.linspace(0, len(pcm), target), np.arange(len(pcm)), pcm
-        ).astype(np.float32)
+    解码走唯一权威 ``src.voice.audio_decode``（PyAV）；旧手写版只认
+    16 位 PCM wav + 线性插值重采样，已删。
+    """
+    from .audio_decode import decode_to_16k_mono
+
+    pcm = decode_to_16k_mono(data)
     step = max(1, int(16000 * chunk_seconds))
     return [pcm[i: i + step] for i in range(0, len(pcm), step)]
 

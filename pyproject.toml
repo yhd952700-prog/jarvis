@@ -434,6 +434,16 @@ dependencies = [
     #   他不会、也不该让他弄；模型文件仍按需下载，不随包带走）。
     #   因此放运行期依赖而不是 extras（与 pywebview 同款道理）。
     "sherpa-onnx>=2.0.1",
+    # PyAV：录音解码/下混/重采样唯一权威（2026-12-19 V3 多模态提前线
+    # 分片 A 真替换四份手写 wav 解码+线性插值重采样与两份 ffmpeg
+    # 子进程解码，单出口 src/voice/audio_decode.py，fail-closed 不回退
+    # 手写）。BSD-3-Clause（底层 FFmpeg 库 LGPL-2.1+ 动态链接随 wheel
+    # 分发，NOTICE/SBOM 再生归合并协调员）。此前在 voice extra 声明
+    # （faster-whisper 解码路）但 src 零直 import；唤醒/声纹已是随包
+    # 正式功能，其解码权威与 sherpa 同理必须随包，故升运行期依赖，
+    # voice extra 不再重复声明。钉 14.x：faster-whisper 1.2.1 + av 19
+    # 不兼容（metadata_errors 参数被删，见 src/voice/stt.py 兜底路）。
+    "av>=14,<15",
     # ---- Pillow / numpy：src/ 直接 import，此前只靠传递依赖"碰巧可 import" ----
     # Pillow（import PIL）：src/media/providers.py:32 顶层
     #   `from PIL import Image, ImageDraw, ImageFont`（程序化渲染 + 图片验盘），
@@ -604,9 +614,8 @@ pydantic-ai = [
 # 需手动下到 <数据目录>/voice/kokoro/；RapidOCR 模型首次识别自动下载。
 voice = [
     "faster-whisper>=1.2.1,<2.0",
-    # PyAV 钉死 14.x：faster-whisper 1.2.1 + av 19 不兼容（`metadata_errors`
-    # 参数被删，文件路径转写抛 TypeError；见 src/voice/stt.py 的 wav 兜底）。
-    "av>=14,<15",
+    # PyAV 已升运行期依赖（解码唯一权威，见 dependencies 里 sherpa
+    # 旁的注释），此处不再重复声明。
     "kokoro-onnx>=0.4.0",
     "misaki[zh]>=0.9.0",
     # 语音唤醒（0.4.6 语音段）：vosk Apache-2.0、sounddevice MIT。

@@ -40,7 +40,6 @@ Vosk 小模型下载还留着（老路，没拆），但唤醒不再走 Vosk。
 from __future__ import annotations
 
 import hashlib
-import io
 import json
 import logging
 import os
@@ -50,7 +49,6 @@ import stat
 import tarfile
 import threading
 import urllib.request
-import wave
 import zipfile
 from pathlib import Path, PurePosixPath
 from typing import Any, Dict, Iterable, List, Optional
@@ -469,12 +467,17 @@ def _ensure_keywords_file(model_dir: Optional[Path] = None) -> None:
 
 
 def _require_numpy() -> Any:
-    if np is None:
+    # 惰性导入（顶层 import numpy 会在 Windows 桌面壳挂死，见文件头注释）。
+    # 旧实现引用从未定义的全局 np，调用即 NameError（check_recording /
+    # spot 路径运行时必炸，测试 mock 掩盖）；V3 分片 A 修复。
+    try:
+        import numpy as npy
+    except Exception as exc:  # noqa: BLE001 - 缺引擎如实报 503
         raise EngineUnavailableError(
             "唤醒词需要 numpy（onnxruntime 的依赖），本机没有装。",
             "pip install numpy（或重装 sherpa-onnx，它会一起装上）。",
-        )
-    return np
+        ) from exc
+    return npy
 
 
 def _require_kws_available() -> None:
@@ -670,40 +673,14 @@ def spot_samples(samples: Any, sample_rate: int = 16000) -> bool:
     return _spot_stream(_get_spotter(), samples, sample_rate)
 
 
-def _decode_wav_bytes(data: bytes) -> Any:
-    """wav 字节 -> 16k 单声道 float32（标准库解；非 16k 线性重采样，与声纹同款）。"""
-    npy = _require_numpy()
-    try:
-        with wave.open(io.BytesIO(data), "rb") as wav:
-            channels = wav.getnchannels()
-            width = wav.getsampwidth()
-            rate = wav.getframerate()
-            frames = wav.readframes(wav.getnframes())
-    except (wave.Error, EOFError) as exc:
-        raise ValueError(f"这段 wav 录音读不出来：{exc}，请重新录一段。") from exc
-    if width == 2:
-        audio = npy.frombuffer(frames, dtype="<i2").astype(npy.float32) / 32768.0
-    elif width == 1:
-        audio = (npy.frombuffer(frames, dtype=npy.uint8).astype(npy.float32) - 128.0) / 128.0
-    elif width == 4:
-        audio = npy.frombuffer(frames, dtype="<i4").astype(npy.float32) / 2147483648.0
-    else:
-        raise ValueError(f"不支持的 wav 位宽：{width * 8} 位，请用 16 位录音。")
-    if channels > 1:
-        audio = audio.reshape(-1, channels).mean(axis=1).astype(npy.float32)
-    if rate != 16000:
-        target_len = max(1, int(round(len(audio) * 16000 / rate)))
-        idx = npy.linspace(0, len(audio) - 1, target_len)
-        audio = npy.interp(idx, npy.arange(len(audio)), audio).astype(npy.float32)
-    return npy.ascontiguousarray(audio, dtype=npy.float32)
-
-
 def spot_wav_file(path: Path) -> bool:
     """一个 wav 文件里有没有“贾维斯”（测试与自检用；非 wav 直接报原因）。"""
     path = Path(path)
     if path.suffix.lower() != ".wav":
         raise ValueError("自检只认 wav 文件，请传 wav 格式的录音。")
-    return spot_samples(_decode_wav_bytes(path.read_bytes()), 16000)
+    from src.voice.audio_decode import decode_to_16k_mono
+
+    return spot_samples(decode_to_16k_mono(path.read_bytes()), 16000)
 
 
 def check_recording(data: bytes, filename: str = "recording.wav") -> Dict[str, Any]:
@@ -719,12 +696,13 @@ def check_recording(data: bytes, filename: str = "recording.wav") -> Dict[str, A
     if len(data) > CHECK_MAX_AUDIO_BYTES:
         raise ValueError(f"录音太大（{len(data) // (1024 * 1024)}MB），单条上限 25MB，请分段发。")
     suffix = Path(filename or "recording.wav").suffix.lower()
-    if suffix == ".wav":
-        samples = _decode_wav_bytes(data)
-    elif suffix in {".mp3", ".m4a", ".ogg", ".webm", ".flac", ".aac", ".opus"}:
-        samples = _decode_with_ffmpeg(data, suffix)
-    else:
-        raise ValueError(f"不支持的录音格式：{suffix or '（没写后缀）'}；请传 wav，或装好 ffmpeg 后再传 mp3 / webm。")
+    if suffix not in {".wav", ".mp3", ".m4a", ".ogg", ".webm", ".flac", ".aac", ".opus"}:
+        raise ValueError(f"不支持的录音格式：{suffix or '（没写后缀）'}；请传 wav / mp3 / m4a / webm / ogg / flac。")
+    # 解码唯一权威 src.voice.audio_decode（PyAV）；不再按后缀分路、
+    # 不再依赖本机 ffmpeg 二进制。
+    from src.voice.audio_decode import decode_to_16k_mono
+
+    samples = decode_to_16k_mono(data)
     seconds = len(samples) / 16000
     if seconds < CHECK_MIN_SECONDS:
         raise ValueError(f"录音太短（{seconds:.1f} 秒），至少录 {CHECK_MIN_SECONDS} 秒再试。")
@@ -742,40 +720,6 @@ def check_recording(data: bytes, filename: str = "recording.wav") -> Dict[str, A
             else "这段里没听到“贾维斯”：请对着麦克风清楚地说一遍“贾维斯”再试。"
         ),
     }
-
-
-def _decode_with_ffmpeg(data: bytes, suffix: str) -> Any:
-    """非 wav 录音走本机 ffmpeg 解成 16k 单声道（没有 ffmpeg 就老实说）。"""
-    import shutil
-    import subprocess
-    import tempfile
-
-    npy = _require_numpy()
-    ffmpeg = shutil.which("ffmpeg")
-    if ffmpeg is None:
-        raise EngineUnavailableError(
-            "这段录音不是 wav，需要 ffmpeg 才能解码，但本机没装 ffmpeg。",
-            "请传 wav 格式的录音，或在本机装好 ffmpeg 后再试（Windows 去 ffmpeg 官网下）。",
-        )
-    with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
-        tmp.write(data)
-        tmp_name = tmp.name
-    try:
-        proc = subprocess.run(
-            [ffmpeg, "-v", "error", "-i", tmp_name, "-ar", "16000", "-ac", "1",
-             "-f", "s16le", "-"],
-            capture_output=True, timeout=60,
-        )
-    except subprocess.TimeoutExpired as exc:
-        raise ValueError("解码这段录音超时（60 秒），请换一段短一点的再试。") from exc
-    finally:
-        try:
-            os.unlink(tmp_name)
-        except OSError:
-            pass
-    if proc.returncode != 0 or not proc.stdout:
-        raise ValueError("这段录音解不出来（格式不对或文件坏了），请重新录一段。")
-    return npy.frombuffer(proc.stdout, dtype="<i2").astype(npy.float32) / 32768.0
 
 
 # --------------------------------------------------------------------------- #

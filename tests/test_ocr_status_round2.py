@@ -25,8 +25,12 @@ def test_ocr_status_shape_and_consistency():
 
 
 def test_check_image_rejects_bad_suffix():
+    # V3 B 分片：内容为唯一权威（probe_image 真解析），伪造头/
+    # 垃圾字节不论命名什么后缀都拒。
     with pytest.raises(ValueError, match="不支持的图片格式"):
         ocr._check_image(b"\x89PNG", "note.txt")
+    with pytest.raises(ValueError, match="不支持的图片格式"):
+        ocr._check_image(b"garbage", "a.png")
 
 
 def test_check_image_rejects_empty():
@@ -41,8 +45,16 @@ def test_check_image_rejects_oversize(monkeypatch):
 
 
 def test_check_image_accepts_supported_suffixes():
-    for name in ("a.png", "b.jpg", "c.JPEG", "d.webp", "e.bmp"):
-        ocr._check_image(b"\x00\x01", name)  # 不抛即过
+    # 真图按内容放行（后缀不参与判定）；旧版 b"\x00\x01" 垃圾
+    # 字节靠后缀放行正是本分片删掉的手写嗅探。
+    import io
+
+    from PIL import Image
+
+    for fmt in ("PNG", "JPEG", "WEBP", "BMP"):
+        buf = io.BytesIO()
+        Image.new("RGB", (4, 4)).save(buf, format=fmt)
+        ocr._check_image(buf.getvalue(), "a.bin")  # 不抛即过
 
 
 def test_ocr_image_bytes_validates_before_engine():

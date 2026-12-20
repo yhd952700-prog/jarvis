@@ -1334,6 +1334,7 @@ dependencies = [
     { name = "anthropic" },
     { name = "anyio" },
     { name = "authlib" },
+    { name = "av" },
     { name = "bcrypt" },
     { name = "bottle" },
     { name = "bracex" },
@@ -1460,7 +1461,6 @@ tests = [
     { name = "pytest-xdist" },
 ]
 voice = [
-    { name = "av" },
     { name = "faster-whisper" },
     { name = "kokoro-onnx" },
     { name = "misaki", extra = ["zh"] },
@@ -1483,7 +1483,7 @@ requires-dist = [
     { name = "anyio", specifier = ">=4.0.0" },
     { name = "argon2-cffi", marker = "extra == 'security'", specifier = ">=23.1.0" },
     { name = "authlib", specifier = ">=1.9.0,<2.0.0" },
-    { name = "av", marker = "extra == 'voice'", specifier = ">=14,<15" },
+    { name = "av", specifier = ">=14,<15" },
     { name = "bcrypt", specifier = ">=4.1.0" },
     { name = "bottle", specifier = "==0.13.4" },
     { name = "bracex", specifier = ">=3.0" },

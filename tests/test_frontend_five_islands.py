@@ -1370,3 +1370,37 @@ def test_fe17_buttons_remaining_wired():
     assert author.count("data-act") == 0
     assert author.count("addEventListener") == 1
     assert author.count("!important") == 0
+
+
+def test_v3mm_c_multimodal_status_health_surface():
+    """V3 advance shard C: OCR status reaches the frontend for the
+    first time and voice availability is tiered honestly (engine
+    missing / model not downloaded / cloud / local ready), all on
+    the existing single adapter channel into the notify-panel foot
+    health surface. Island renders host labels only; a failed or
+    unconnected read never claims availability."""
+    author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
+        HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
+    # Single adapter channel: one definition, one export, one call.
+    assert author.count('request("/v1/ocr/status")') == 1
+    assert author.count("ocrStatus: ocrStatus") == 1
+    assert author.count("JarvisAdapter.ocrStatus()") == 1
+    assert author.count('request("/v1/voice/status")') == 1
+    for term in ("function sttTierLabel()", "function ttsTierLabel()",
+                 "function ocrTierLabel()", "model_ready===false",
+                 "模型未下载，首次使用需联网下载一次",
+                 "云端引擎，录音会发到所配置的云端服务",
+                 "needs_review_note", "ocr:ocr?{err:!!ocr.err"):
+        assert term in author, term
+    notify = (ROOT / "frontend/src/workbench/notify-island.tsx").read_text(
+        encoding="utf-8")
+    for term in ("sttLabel", "ttsLabel", "拍照识字：",
+                 "语音状态读取失败（后端未返回）",
+                 "拍照识字状态读取失败（后端未返回）"):
+        assert term in notify, term
+    for term in ("sttAvailable", "ttsAvailable", "fetch(",
+                 "dangerouslySetInnerHTML", "data-act"):
+        assert term not in notify, term
+    assert author.count("innerHTML") == 0
+    assert author.count("data-act") == 0
+    assert author.count("!important") == 0
