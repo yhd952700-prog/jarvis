@@ -164,6 +164,15 @@ Function .onVerifyInstDir
 FunctionEnd
 
 Section "Jarvis 程序文件" SecMain
+  ; 双引擎三根覆盖升级前整根清空（第二十一批 C，同 ISS [InstallDelete]）：
+  ; File /r 只覆盖新清单里的文件，新版已删除的旧 TS 核心/旧 Go 二进制/
+  ; runtime-node 多余件不清就会残留与新版混跑，组装门精确集破功。
+  ; 递归删前先过目录护栏：静默安装 /D= 不走目录页 .onVerifyInstDir，
+  ; 不能让清根成为绕过护栏删危险目录的通道。程序目录无用户数据。
+  !insertmacro JarvisGuardInstDir "不能把 Jarvis 装到这个目录：$INSTDIR$\r$\n它可能是数据目录（D:\JarvisData）、盘根、系统目录或用户目录根。$\r$\n请选一个专用目录（默认 D:\Jarvis）；数据目录仍为 D:\JarvisData，不会被删除。"
+  RMDir /r "$INSTDIR\sidecar"
+  RMDir /r "$INSTDIR\go-engine"
+  RMDir /r "$INSTDIR\runtime-node"
   SetOutPath "$INSTDIR"
   File /r "../dist/Jarvis-${VERSION}/*.*"
   ; REQUIRED-FILES-CHECK-BEGIN（与 src/desktop/diagnostics.py 的 _INSTALL_REQUIRED_ENTRIES 逐项一致；改动须同步四处，见 tests/test_installer_required_files.py）
