@@ -306,3 +306,162 @@ def test_staging_gate_type_only_escape_builtin_is_not_runtime(
     )
     problems = gate.sidecar_import_problems(sidecar)
     assert any("node:net" in p for p in problems), problems
+
+
+# ---- 写盘前预检 / 升级环境下发 / 并发互斥（第二十六批 C）----
+# ISS PrepareToInstall 在写盘前做全套预检（冲突/备份根/MAX_PATH/保留名/
+# 可写/数据护栏/空间）后才停服，[Registry] 下发升级环境三值，
+# InitializeSetup 持产品互斥。NSI/PS1 此前缺位：zip 源不完整/空间不足/
+# 路径过长时先停服清根、复制中途才失败，旧版已被破坏；zip/NSI 装完
+# 无 JARVIS_UPGRADE_* 环境，自动升级未配置、备份根未下发（NSI 卸载
+# 却删这三值）；并发双装只有 ISS 互斥，NSI/PS1 可与 ISS/彼此竞态清根。
+
+def test_ps1_source_integrity_preflight_before_stop_clear_copy() -> None:
+    # 源必备文件+哈希在停服/清根/复制前核完：源缺件（解压不完整/杀毒
+    # 隔离）时零改动拒绝，绝不先毁掉正在运行的旧版再报缺文件。
+    preflight = PS1.index("源文件预检")
+    assert preflight < PS1.index("-m src.desktop stop")
+    assert preflight < PS1.index("OVERLAY-CLEAR-BEGIN")
+    block = PS1[preflight:PS1.index("-m src.desktop stop")]
+    assert "Test-RequiredFiles $SourceDir" in block
+    assert "Test-RequiredFileHashes $SourceDir" in block
+
+
+def test_ps1_preflight_space_length_writable_before_stop() -> None:
+    for token in (
+        "function Assert-FreeSpaceMB",
+        "function Assert-DirWritablePreflight",
+        "function Assert-DirNameUsable",
+        "function Assert-SafeDataDir",
+    ):
+        assert token in PS1, token
+    stop = PS1.index("-m src.desktop stop")
+    # 空间口径与 ISS NEEDED_MB/NEEDED_DATA_MB 同值。
+    assert "Assert-FreeSpaceMB $InstallDir 400" in PS1
+    assert "Assert-FreeSpaceMB $DataDir 100" in PS1
+    assert PS1.index("Assert-FreeSpaceMB $InstallDir 400") < stop
+    # 数据目录长度口径与 ISS DATA_REL_MAX/MAX_PATH_LIMIT 同值。
+    assert "$DataDir.Length + 1 + 30" in PS1
+    assert "259" in PS1
+    # 保留设备名与尾点/尾空格段（ISS DirNameIssue 同集）。
+    for name in ('"CON"', '"PRN"', '"AUX"', '"NUL"', '"COM1"', '"LPT9"'):
+        assert name in PS1, name
+    assert PS1.index("Assert-DirNameUsable $InstallDir") < stop
+    assert PS1.index("Assert-DirNameUsable $DataDir") < stop
+    assert PS1.index("Assert-SafeDataDir $DataDir") < stop
+    assert PS1.index("Assert-DirWritablePreflight $InstallDir") < stop
+    assert PS1.index("Assert-DirWritablePreflight $DataDir") < stop
+    # 数据目录不得落在 Program Files 树（ISS IsProtectedProgramDir）。
+    safe_data = PS1[PS1.index("function Assert-SafeDataDir"):]
+    safe_data = safe_data[:safe_data.index("\nfunction ", 10)]
+    assert "$env:ProgramFiles" in safe_data
+    assert "LOCALAPPDATA" in safe_data
+
+
+def test_ps1_upgrade_env_written_like_iss() -> None:
+    # 备份根始终下发（ISS [Registry] 同口径）：数据盘 JarvisBackups，
+    # 无可用非系统盘时 LOCALAPPDATA\Jarvis\backups；备份默认落系统盘
+    # 且有可用非系统盘时写盘前拒绝（ISS PrepareToInstall 同口径）。
+    assert "function Get-UpgradeBackupRoot" in PS1
+    assert "JarvisBackups" in PS1
+    assert PS1.index("Get-UpgradeBackupRoot $DataDir") < PS1.index(
+        "-m src.desktop stop"
+    )
+    for name in (
+        "JARVIS_UPGRADE_BACKUP_ROOT",
+        "JARVIS_UPGRADE_PUBLIC_KEY",
+        "JARVIS_UPGRADE_MANIFEST_URL",
+    ):
+        assert name in PS1, name
+    assert 'SetEnvironmentVariable' in PS1
+    assert '"User"' in PS1
+    # 公钥/清单地址只认打包盖章值，未盖章不写占位（ISS 无注入宏同口径）。
+    assert "__UPGRADE_PUBLIC_KEY__" in PS1
+    assert "__UPGRADE_MANIFEST_URL__" in PS1
+    assert PS1.index("文件核对通过") < PS1.rindex("JARVIS_UPGRADE_BACKUP_ROOT")
+
+
+def test_setup_mutex_cross_face() -> None:
+    # 同一产品互斥名三面共用（ISS SETUP_MUTEX_GLOBAL/LOCAL 同名），
+    # NSI 持锁调用 PS1 收尾时显式声明已持锁，不自撞。
+    mutex = "JarvisSetup-{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}"
+    assert "JarvisSetup-{#AppIdGuid}" in ISS
+    assert ISS_GUID in ISS
+    assert mutex in NSI, "NSI 未持产品安装互斥"
+    assert mutex in PS1, "PS1 未持产品安装互斥"
+    assert "CreateMutex" in NSI
+    assert "System.Threading.Mutex" in PS1
+    assert "$SetupMutexHeld" in PS1
+    assert "-SetupMutexHeld" in NSI
+    # PS1 互斥在停服/清根/复制之前取得（并发第二份零改动拒绝）。
+    assert PS1.index("Enter-SetupMutex") < PS1.index("-m src.desktop stop")
+    # NSI 互斥在 .onInit 取得（目录页/解压之前）。
+    oninit = NSI[NSI.index("Function .onInit"):]
+    oninit = oninit[:oninit.index("FunctionEnd")]
+    assert "CreateMutex" in oninit
+
+
+def test_nsi_preflight_space_length_dirname_before_stop_extract() -> None:
+    section = NSI[NSI.index('Section "Jarvis'):]
+    stop = section.index("JarvisStopRunning")
+    extract = section.index('File /r "../dist')
+    assert "DriveSpace" in section
+    assert section.index("DriveSpace") < stop < extract
+    assert "400" in section[:stop]
+    # 路径长：INSTDIR + 1 + 160（ISS MaxPayloadPathLen 默认）<= 259。
+    assert "JarvisCheckInstDirLength" in NSI
+    assert section.index("JarvisCheckInstDirLength") < stop
+    # 保留名/尾点尾空格段检查（ISS DirNameIssue 同集），目录页与
+    # Section 双设防（静默 /D= 不走目录页）。
+    assert "Function JarvisCheckDirName" in NSI
+    for name in ('"CON"', '"PRN"', '"AUX"', '"NUL"', '"COM1"', '"LPT9"'):
+        assert name in NSI, name
+    verify = NSI[NSI.index("Function .onVerifyInstDir"):]
+    verify = verify[:verify.index("FunctionEnd")]
+    assert "JarvisCheckDirName" in verify
+    assert section.index("JarvisCheckDirName") < stop
+
+
+def test_inject_upgrade_trust_stamping_validated() -> None:
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "inject_installer_version",
+        ROOT / "packaging" / "inject_installer_version.py",
+    )
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    stamped = mod.inject_ps1(
+        PS1, rebuild_head="abc1234", packaging_head="def5678",
+        built_at="2026-12-20",
+        upgrade_public_key="QUJDZA==",
+        upgrade_manifest_url="https://example.invalid/manifest.json",
+    )
+    assert "QUJDZA==" in stamped
+    assert "https://example.invalid/manifest.json" in stamped
+    assert "__UPGRADE_PUBLIC_KEY__" not in stamped
+    # 未盖章（默认）不留占位、不写假值。
+    plain = mod.inject_ps1(
+        PS1, rebuild_head="abc1234", packaging_head="def5678",
+        built_at="2026-12-20",
+    )
+    assert "__UPGRADE_PUBLIC_KEY__" not in plain
+    assert "__UPGRADE_MANIFEST_URL__" not in plain
+    # 成对校验：只给一个、非 https、含空白/引号一律拒绝盖章。
+    for kwargs in (
+        {"upgrade_public_key": "QUJDZA=="},
+        {"upgrade_manifest_url": "https://example.invalid/m.json"},
+        {"upgrade_public_key": "QUJD ZA==",
+         "upgrade_manifest_url": "https://example.invalid/m.json"},
+        {"upgrade_public_key": "QUJDZA==",
+         "upgrade_manifest_url": "http://example.invalid/m.json"},
+    ):
+        try:
+            mod.inject_ps1(
+                PS1, rebuild_head="a", packaging_head="b",
+                built_at="2026-12-20", **kwargs,
+            )
+        except SystemExit:
+            pass
+        else:
+            raise AssertionError(f"应拒绝盖章：{kwargs}")

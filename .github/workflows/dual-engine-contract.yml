@@ -45,6 +45,8 @@ on:
       - "tests/test_sidecar_convergence.py"
       - "tests/test_installer_required_files.py"
       - "tests/test_installer_surface_parity.py"
+      - "tests/test_inject_installer_version.py"
+      - "packaging/inject_installer_version.py"
       - "tests/test_toolchain_pins.py"
       - "tests/test_installer_hash_check.py"
       - "tests/test_packaging_ui2_workbench.py"
@@ -154,6 +156,8 @@ on:
       - "tests/test_sidecar_convergence.py"
       - "tests/test_installer_required_files.py"
       - "tests/test_installer_surface_parity.py"
+      - "tests/test_inject_installer_version.py"
+      - "packaging/inject_installer_version.py"
       - "tests/test_toolchain_pins.py"
       - "tests/test_installer_hash_check.py"
       - "tests/test_packaging_ui2_workbench.py"
@@ -333,6 +337,7 @@ jobs:
             tests/governance/test_ts_runtime_contract.py \
             tests/test_installer_required_files.py \
             tests/test_installer_surface_parity.py \
+            tests/test_inject_installer_version.py \
             tests/test_desktop_stop_dual_engine.py \
             tests/test_toolchain_pins.py \
             tests/test_installer_hash_check.py \
