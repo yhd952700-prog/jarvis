@@ -57,9 +57,12 @@ def test_chinese_written_directly_not_escaped():
     assert "\\u" not in text
 
 
-def test_nan_infinity_same_as_stdlib():
-    assert math.isnan(loads_json(dumps_json(float("nan"))))
-    assert loads_json(dumps_json(float("inf"))) == float("inf")
+def test_nan_infinity_dump_null_load_legacy():
+    # orjson 主底座后写出为 null（合法 JSON）；旧字面量读入仍兼容。
+    assert dumps_json(float("nan")) == "null"
+    assert dumps_json(float("inf")) == "null"
+    assert math.isnan(loads_json("NaN"))
+    assert loads_json("Infinity") == float("inf")
     assert math.isnan(loads_or("NaN", None))
 
 
@@ -105,7 +108,9 @@ def test_json_safe_inputs_degrades_bad_values():
 def test_engine_info_reports_rust_base():
     info = engine_info()
     assert info["status"] == "ok"
-    assert info["engine"] == "pydantic-core"
+    assert info["engine"] == "orjson+pydantic-core"
+    assert info["serialize_engine"] == "orjson"
+    assert info["parse_engine"] == "pydantic-core"
     assert info["language"] == "rust"
     assert info["version"]
     assert info["blocks_readiness"] is False

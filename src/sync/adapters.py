@@ -1,4 +1,4 @@
-"""同步适配器：把四类核心状态映射成引擎的实体模型。
+"""同步适配器：把核心状态映射成引擎的实体模型。
 
 - ``workbench_bots`` / ``workbench_groups``：工作台存储；合并走
   engine 的 pycrdt CRDT（字段级），写入走存储的同步专用 upsert。
@@ -9,6 +9,9 @@
   其它类同步。
 - ``account_settings``：设置文件整体一个实体，版本戳 = 状态戳与文件
   mtime 的较新者。
+- ``tasks``：任务台账即多机离线队列唯一真相（pending 即排队，
+  SQLite 落盘断网关机不丢）；同步只搬运台账行，异机 running
+  落地转 pending 续跑，凭证字段剥除只留引用。
 """
 from __future__ import annotations
 
@@ -21,7 +24,30 @@ from ..common.iso_time import iso_order_key
 from . import state as sync_state
 from .engine import entity_sha, make_entity, reconcile_doc
 
-KINDS = ("workbench_groups", "workbench_bots", "conversations", "knowledge_docs", "account_settings")
+KINDS = ("workbench_groups", "workbench_bots", "conversations", "knowledge_docs", "account_settings", "tasks")
+
+# 凭证明文永不上同步包：键名命中即剥除，*_ref / vault_ref 引用保留。
+_CREDENTIAL_KEY_PARTS = (
+    "api_key", "apikey", "password", "passwd", "secret", "token",
+    "credential", "private_key", "access_key",
+)
+
+
+def _scrub_credentials(value: Any) -> Any:
+    if isinstance(value, dict):
+        scrubbed: Dict[str, Any] = {}
+        for key, item in value.items():
+            lowered = str(key).lower()
+            if lowered.endswith("_ref") or lowered == "vault_ref":
+                scrubbed[key] = item
+            elif any(part in lowered for part in _CREDENTIAL_KEY_PARTS):
+                continue
+            else:
+                scrubbed[key] = _scrub_credentials(item)
+        return scrubbed
+    if isinstance(value, list):
+        return [_scrub_credentials(item) for item in value]
+    return value
 
 
 def _iso_from_epoch(value: float) -> str:
@@ -44,11 +70,13 @@ def _group_payload(row: Dict[str, Any]) -> Dict[str, Any]:
 
 
 class SyncAdapter:
-    def __init__(self, owner: str, *, workbench=None, conversations=None, knowledge_service=None):
+    def __init__(self, owner: str, *, workbench=None, conversations=None,
+                 knowledge_service=None, task_ledger=None):
         self.owner = owner
         self._workbench = workbench
         self._conversations = conversations
         self._knowledge_service = knowledge_service
+        self._task_ledger = task_ledger
         # 本轮待落盘的 CRDT Doc（collect/merge 结束由 service 统一 flush，
         # 避免逐实体重写状态文件）。
         self._pending_docs: Dict[str, str] = {}
@@ -101,6 +129,22 @@ class SyncAdapter:
             self._conversations = ConversationStore()
         return self._conversations
 
+    @property
+    def task_ledger(self):
+        if self._task_ledger is None:
+            from ..gateway.task_ledger import get_task_ledger
+
+            self._task_ledger = get_task_ledger()
+        return self._task_ledger
+
+    def _task_payload(self, row: Dict[str, Any]) -> Dict[str, Any]:
+        payload = _scrub_credentials(dict(row))
+        payload.pop("subtask_progress", None)
+        # 来源节点随包走：接收方据此判定异机 running 需转 pending 续跑。
+        payload["origin_node"] = str(
+            sync_state.load_state().get("node_id") or "")
+        return payload
+
     def _knowledge(self):
         if self._knowledge_service is None:
             from ..knowledge.documents import get_knowledge_service
@@ -147,6 +191,23 @@ class SyncAdapter:
             entity = self._settings_entity()
             if entity is not None:
                 entities.append(entity)
+        elif kind == "tasks":
+            # 离线队列：owner 精确匹配才出包（无主/他人任务不外泄）；
+            # 归档行 include 在内（list_tasks 不过滤 archived），
+            # 消失检测才不会把归档误判删除。
+            offset = 0
+            while True:
+                page = self.task_ledger.list_tasks(
+                    owners=[self.owner], limit=500, offset=offset,
+                    sort_by="created_at", sort_order="asc")
+                rows = page.get("items") or []
+                for row in rows:
+                    entities.append(make_entity(
+                        kind, row["task_id"], row.get("updated_at") or "",
+                        self._task_payload(row)))
+                offset += len(rows)
+                if not rows or offset >= int(page.get("total") or 0):
+                    break
         else:
             return []
 
@@ -269,6 +330,15 @@ class SyncAdapter:
             if entity and entity["id"] == entity_id:
                 return self._attach_crdt(entity)
             return None
+        if kind == "tasks":
+            row = self.task_ledger.get_task(entity_id)
+            if row is None or str(
+                row.get("owner_account_id") or ""
+            ) != str(self.owner or ""):
+                return None
+            return self._attach_crdt(make_entity(
+                kind, entity_id, row.get("updated_at") or "",
+                self._task_payload(row)))
         return None
 
     # -- put / delete ------------------------------------------------------
@@ -294,6 +364,17 @@ class SyncAdapter:
                     "imported_from": "jarvis.sync.v2",
                 },
                 owner_account_id=scope.write_owner,
+            )
+        elif kind == "tasks":
+            payload["task_id"] = entity["id"]
+            payload["updated_at"] = (
+                entity.get("updated_at") or payload.get("updated_at"))
+            self.task_ledger.import_sync_task(
+                _scrub_credentials(payload),
+                owner=self.owner,
+                origin_node=str(payload.get("origin_node") or ""),
+                local_node=str(
+                    sync_state.load_state().get("node_id") or ""),
             )
         elif kind == "account_settings":
             from ..gateway.account_settings import _settings_path
@@ -352,6 +433,12 @@ class SyncAdapter:
                     offset += len(rows)
                     if not rows or offset >= total:
                         break
+        elif kind == "tasks":
+            row = self.task_ledger.get_task(entity_id)
+            if row is not None and str(
+                row.get("owner_account_id") or ""
+            ) == str(self.owner or ""):
+                self.task_ledger.delete_task(entity_id)
         elif kind == "account_settings":
             from ..gateway.account_settings import _settings_path
 

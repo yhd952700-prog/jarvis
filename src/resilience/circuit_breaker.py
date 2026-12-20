@@ -1,46 +1,33 @@
-"""
-Circuit Breaker Pattern Implementation for Jarvis AI OS.
+"""Circuit breaker 语义外壳（trigger 分片A）。
 
-Implements the circuit breaker pattern to prevent cascading failures
-in distributed systems. The circuit breaker monitors failures and
-stops making calls to a failing service, allowing it time to recover.
-
-States:
-    - CLOSED: Normal operation, all calls pass through
-    - OPEN: Circuit is tripped, all calls are rejected immediately
-    - HALF_OPEN: A limited number of calls are allowed to test recovery
+熔断判定唯一权威是 pybreaker（经 src.common.circuit_breaking
+BreakerCore 单出口）；本模块只保留既有 API/指标/监听契约：
+CircuitBreaker / CircuitState / CircuitOpenError / config / metrics /
+register_state_listener。手写状态机已删。
 """
 
-import time
 import threading
+import time
 from dataclasses import dataclass
 from enum import Enum
-from typing import Callable, Any, Optional, Tuple, Type
+from typing import Any, Callable, Optional, Tuple, Type
 
+from src.common.circuit_breaking import BreakerCore, BreakerUnavailable
 from src.resilience.decorator import CallDecoratorMixin
 
 
 class CircuitState(Enum):
-    """Circuit breaker states.
-
-    Attributes:
-        CLOSED: Normal operation - all requests pass through.
-        OPEN: Circuit is tripped - all requests are rejected.
-        HALF_OPEN: Recovery testing - limited requests are allowed.
-    """
     CLOSED = "CLOSED"
     OPEN = "OPEN"
     HALF_OPEN = "HALF_OPEN"
 
 
-# ─── 状态迁移监听（S3-4 信源挂钩） ─────────────────────────────────
-# 监听器只收事件、不参与熔断决策；监听器抛错被吞，绝不反噬熔断记账。
 _state_listeners: list = []
 _state_listeners_lock = threading.Lock()
 
 
 def register_state_listener(fn) -> None:
-    """登记状态迁移监听器（迁移时以事件 dict 回调，best-effort）。"""
+    """登记状态迁移监听器（跳闸时以事件 dict 回调，best-effort）。"""
     with _state_listeners_lock:
         if fn not in _state_listeners:
             _state_listeners.append(fn)
@@ -52,7 +39,7 @@ def _notify_state_listeners(event: dict) -> None:
     for fn in listeners:
         try:
             fn(event)
-        except Exception:  # noqa: BLE001 - 监听器失败不影响熔断本身
+        except Exception:  # noqa: BLE001 监听失败不反噬熔断
             pass
 
 
@@ -68,18 +55,6 @@ class CircuitOpenError(Exception):
 
 @dataclass
 class CircuitBreakerMetrics:
-    """Metrics tracked by a circuit breaker.
-
-    Attributes:
-        total_calls: Total number of calls made.
-        success_calls: Number of successful calls.
-        failure_calls: Number of failed calls.
-        rejected_calls: Number of calls rejected while circuit was open.
-        state_changes: Number of times the circuit state changed.
-        last_failure_time: Timestamp of the last failure.
-        last_success_time: Timestamp of the last success.
-        last_state_change_time: Timestamp of the last state change.
-    """
     total_calls: int = 0
     success_calls: int = 0
     failure_calls: int = 0
@@ -90,11 +65,6 @@ class CircuitBreakerMetrics:
     last_state_change_time: Optional[float] = None
 
     def to_dict(self) -> dict:
-        """Convert metrics to a dictionary.
-
-        Returns:
-            Dictionary representation of metrics.
-        """
         return {
             "total_calls": self.total_calls,
             "success_calls": self.success_calls,
@@ -107,28 +77,11 @@ class CircuitBreakerMetrics:
         }
 
     def reset(self) -> None:
-        """Reset all metrics to initial values."""
-        self.total_calls = 0
-        self.success_calls = 0
-        self.failure_calls = 0
-        self.rejected_calls = 0
-        self.state_changes = 0
-        self.last_failure_time = None
-        self.last_success_time = None
-        self.last_state_change_time = None
+        self.__init__()
 
 
 @dataclass
 class CircuitBreakerConfig:
-    """Configuration for a circuit breaker.
-
-    Attributes:
-        failure_threshold: Number of consecutive failures before tripping.
-        recovery_timeout: Time in seconds to wait before testing recovery.
-        half_open_limit: Maximum calls allowed in HALF_OPEN state.
-        expected_exceptions: Tuple of exception types considered as failures.
-        name: Name identifier for the circuit breaker.
-    """
     failure_threshold: int = 5
     recovery_timeout: float = 30.0
     half_open_limit: int = 1
@@ -137,32 +90,7 @@ class CircuitBreakerConfig:
 
 
 class CircuitBreaker(CallDecoratorMixin):
-    """Circuit breaker pattern implementation.
-
-    A circuit breaker monitors calls to a downstream service. When failures
-    exceed a threshold, the circuit "opens" and subsequent calls are rejected
-    immediately, giving the downstream service time to recover. After a
-    timeout, the circuit enters HALF_OPEN state, allowing a limited number
-    of calls to test if the service has recovered.
-
-    Usage as a context manager::
-
-        cb = CircuitBreaker(failure_threshold=3, recovery_timeout=10)
-        try:
-            with cb:
-                result = call_service()
-        except CircuitOpenError:
-            # Handle circuit open
-            pass
-
-    Usage as a decorator::
-
-        cb = CircuitBreaker(failure_threshold=3, recovery_timeout=10)
-
-        @cb
-        def call_service():
-            ...
-    """
+    """pybreaker 判定 + 既有契约外壳（context manager / decorator / call）。"""
 
     def __init__(
         self,
@@ -172,15 +100,6 @@ class CircuitBreaker(CallDecoratorMixin):
         expected_exceptions: Optional[Tuple[Type[Exception], ...]] = None,
         name: str = "default",
     ):
-        """Initialize the circuit breaker.
-
-        Args:
-            failure_threshold: Number of consecutive failures before tripping.
-            recovery_timeout: Time in seconds before entering HALF_OPEN.
-            half_open_limit: Max calls allowed in HALF_OPEN state.
-            expected_exceptions: Exception types that count as failures.
-            name: Name for this circuit breaker instance.
-        """
         self._config = CircuitBreakerConfig(
             failure_threshold=failure_threshold,
             recovery_timeout=recovery_timeout,
@@ -188,234 +107,110 @@ class CircuitBreaker(CallDecoratorMixin):
             expected_exceptions=expected_exceptions or (Exception,),
             name=name,
         )
-        self._state = CircuitState.CLOSED
-        self._failure_count = 0
-        self._half_open_count = 0
-        self._opened_at: Optional[float] = None
         self._metrics = CircuitBreakerMetrics()
         self._lock = threading.RLock()
+        self._core = BreakerCore(
+            fail_max=failure_threshold,
+            reset_timeout=recovery_timeout,
+            success_threshold=half_open_limit,
+            expected_exceptions=self._config.expected_exceptions,
+            name=name,
+            on_state_change=self._on_state_change,
+        )
+
+    def _on_state_change(self, old: str, new: str) -> None:
+        with self._lock:
+            self._metrics.state_changes += 1
+            self._metrics.last_state_change_time = time.monotonic()
+            changes = self._metrics.state_changes
+        if new == "open":
+            _notify_state_listeners({
+                "name": self._config.name,
+                "state": CircuitState.OPEN.value,
+                "state_changes": changes,
+            })
 
     @property
     def state(self) -> CircuitState:
-        """Get the current circuit state.
-
-        Returns:
-            Current CircuitState value.
-        """
-        with self._lock:
-            self._maybe_transition_to_half_open()
-            return self._state
+        return {
+            "closed": CircuitState.CLOSED,
+            "open": CircuitState.OPEN,
+            "half_open": CircuitState.HALF_OPEN,
+        }[self._core.state]
 
     @property
     def metrics(self) -> CircuitBreakerMetrics:
-        """Get a copy of current metrics.
-
-        Returns:
-            CircuitBreakerMetrics with current values.
-        """
         with self._lock:
             return CircuitBreakerMetrics(**self._metrics.to_dict())
 
-
-    def _maybe_transition_to_half_open(self) -> None:
-        """Check if circuit should transition from OPEN to HALF_OPEN.
-
-        Must be called with the lock held.
-        """
-        if (
-            self._state == CircuitState.OPEN
-            and self._opened_at is not None
-            and (time.monotonic() - self._opened_at) >= self._config.recovery_timeout
-        ):
-            self._transition_to(CircuitState.HALF_OPEN)
-            self._half_open_count = 0
-
-    def _transition_to(self, new_state: CircuitState) -> None:
-        """Transition to a new state.
-
-        Must be called with the lock held.
-
-        Args:
-            new_state: The state to transition to.
-        """
-        if self._state != new_state:
-            self._state = new_state
-            self._metrics.state_changes += 1
-            self._metrics.last_state_change_time = time.monotonic()
-            if new_state == CircuitState.OPEN:
-                self._opened_at = time.monotonic()
-                _notify_state_listeners(
-                    {
-                        "name": self._config.name,
-                        "state": new_state.value,
-                        "state_changes": self._metrics.state_changes,
-                    }
-                )
-
-    def _record_success(self) -> None:
-        """Record a successful call.
-
-        Must be called with the lock held.
-        """
-        self._metrics.total_calls += 1
-        self._metrics.success_calls += 1
-        self._metrics.last_success_time = time.monotonic()
-        self._failure_count = 0
-
-        if self._state == CircuitState.HALF_OPEN:
-            self._half_open_count += 1
-            # If we've had enough successes in half-open, close the circuit
-            if self._half_open_count >= self._config.half_open_limit:
-                self._transition_to(CircuitState.CLOSED)
-                self._half_open_count = 0
-
-    def _record_failure(self) -> None:
-        """Record a failed call.
-
-        Must be called with the lock held.
-        """
-        self._metrics.total_calls += 1
-        self._metrics.failure_calls += 1
-        self._metrics.last_failure_time = time.monotonic()
-        self._failure_count += 1
-
-        if self._state == CircuitState.CLOSED:
-            if self._failure_count >= self._config.failure_threshold:
-                self._transition_to(CircuitState.OPEN)
-        elif self._state == CircuitState.HALF_OPEN:
-            # Any failure in half-open reopens the circuit
-            self._transition_to(CircuitState.OPEN)
-            self._half_open_count = 0
-
-    def _record_rejection(self) -> None:
-        """Record a rejected call (circuit was open).
-
-        Must be called with the lock held.
-        """
-        self._metrics.rejected_calls += 1
-        self._metrics.total_calls += 1
-
-    def _can_execute(self) -> bool:
-        """Check if a call can be executed right now.
-
-        Must be called with the lock held.
-
-        Returns:
-            True if the call can proceed, False otherwise.
-        """
-        self._maybe_transition_to_half_open()
-
-        if self._state == CircuitState.CLOSED:
-            return True
-        elif self._state == CircuitState.OPEN:
-            return False
-        elif self._state == CircuitState.HALF_OPEN:
-            # Allow limited calls in half-open state
-            return self._half_open_count < self._config.half_open_limit
-        return False
+    def _open_error(self) -> CircuitOpenError:
+        return CircuitOpenError(
+            name=self._config.name,
+            message=(
+                f"Circuit breaker '{self._config.name}' is OPEN. "
+                f"Failures: {self._core.fail_counter}/"
+                f"{self._config.failure_threshold}. "
+                f"Retry after: {self._config.recovery_timeout:.1f}s"
+            ),
+        )
 
     def call(self, func: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
-        """Execute a function under circuit breaker protection.
-
-        Args:
-            func: The function to call.
-            *args: Positional arguments for the function.
-            **kwargs: Keyword arguments for the function.
-
-        Returns:
-            The return value of func.
-
-        Raises:
-            CircuitOpenError: If the circuit is open.
-            Exception: Re-raises any exception from func.
-        """
-        with self._lock:
-            if not self._can_execute():
-                self._record_rejection()
-                raise CircuitOpenError(
-                    name=self._config.name,
-                    message=(
-                        f"Circuit breaker '{self._config.name}' is OPEN. "
-                        f"Failures: {self._failure_count}/"
-                        f"{self._config.failure_threshold}. "
-                        f"Retry after: {self._config.recovery_timeout:.1f}s"
-                    ),
-                )
-
         try:
-            result = func(*args, **kwargs)
-        except self._config.expected_exceptions:
+            result = self._core.call(func, *args, **kwargs)
+        except BreakerUnavailable:
             with self._lock:
-                self._record_failure()
+                self._metrics.total_calls += 1
+                self._metrics.rejected_calls += 1
+            raise self._open_error() from None
+        except BaseException as exc:
+            if isinstance(exc, self._config.expected_exceptions):
+                with self._lock:
+                    self._metrics.total_calls += 1
+                    self._metrics.failure_calls += 1
+                    self._metrics.last_failure_time = time.monotonic()
             raise
-
         with self._lock:
-            self._record_success()
+            self._metrics.total_calls += 1
+            self._metrics.success_calls += 1
+            self._metrics.last_success_time = time.monotonic()
         return result
 
     def reset(self) -> None:
-        """Reset the circuit breaker to CLOSED state and clear metrics."""
         with self._lock:
-            self._state = CircuitState.CLOSED
-            self._failure_count = 0
-            self._half_open_count = 0
-            self._opened_at = None
+            self._core.reset()
             self._metrics.reset()
 
     def __enter__(self) -> "CircuitBreaker":
-        """Enter the context manager.
-
-        Returns:
-            Self, for use as context manager.
-
-        Raises:
-            CircuitOpenError: If the circuit is open.
-        """
-        with self._lock:
-            if not self._can_execute():
-                self._record_rejection()
-                raise CircuitOpenError(
-                    name=self._config.name,
-                    message=(
-                        f"Circuit breaker '{self._config.name}' is OPEN. "
-                        f"Failures: {self._failure_count}/"
-                        f"{self._config.failure_threshold}"
-                    ),
-                )
+        if not self._core.can_execute():
+            with self._lock:
+                self._metrics.total_calls += 1
+                self._metrics.rejected_calls += 1
+            raise self._open_error()
         return self
 
-    def __exit__(
-        self,
-        exc_type: Optional[Type[BaseException]],
-        exc_val: Optional[BaseException],
-        exc_tb: Optional[Any],
-    ) -> bool:
-        """Exit the context manager, recording success or failure.
-
-        Args:
-            exc_type: Exception type if an exception was raised.
-            exc_val: Exception value if an exception was raised.
-            exc_tb: Traceback if an exception was raised.
-
-        Returns:
-            False - exceptions are always propagated.
-        """
-        with self._lock:
-            if exc_type is None:
-                self._record_success()
-            elif issubclass(exc_type, self._config.expected_exceptions):
-                self._record_failure()
-            else:
-                # Unexpected exceptions don't count as failures
+    def __exit__(self, exc_type, exc_val, exc_tb) -> bool:
+        # 结果记账仍经 BreakerCore/pybreaker：重放成败信号。
+        if exc_type is None:
+            self._core.record_success()
+            with self._lock:
+                self._metrics.total_calls += 1
+                self._metrics.success_calls += 1
+                self._metrics.last_success_time = time.monotonic()
+        elif issubclass(exc_type, self._config.expected_exceptions):
+            self._core.record_failure()
+            with self._lock:
+                self._metrics.total_calls += 1
+                self._metrics.failure_calls += 1
+                self._metrics.last_failure_time = time.monotonic()
+        else:
+            with self._lock:
                 self._metrics.total_calls += 1
         return False
 
     def __repr__(self) -> str:
-        """Return a string representation of the circuit breaker."""
-        with self._lock:
-            return (
-                f"CircuitBreaker(name={self._config.name!r}, "
-                f"state={self._state.value}, "
-                f"failures={self._failure_count}/"
-                f"{self._config.failure_threshold})"
-            )
+        return (
+            f"CircuitBreaker(name={self._config.name!r}, "
+            f"state={self.state.value}, "
+            f"failures={self._core.fail_counter}/"
+            f"{self._config.failure_threshold})"
+        )

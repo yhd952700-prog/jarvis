@@ -1,10 +1,24 @@
-"""JSON 编解码唯一权威，底座为 pydantic-core（Rust 引擎）。
+"""JSON 编解码唯一权威，单出口内双 Rust 底座分工。
 
-Hughes 2026-12-19 令能加的引擎都加：本机无 cargo/rustc 自研
-Rust 核心不现实，真收益面是已在锁内的 Rust-backed wheel。
-pydantic-core 2.50.4（MIT，SBOM/许可清单在册）是 pydantic 的
-Rust 核心，其 ``to_json``/``from_json`` 为成熟 JSON 编解码实现，
-实测 200 条中文记录载荷 dumps 约 3 倍、loads 约 1.8 倍于 stdlib。
+Hughes 2026-12-19 令等触发的成熟代码也装（触发候选分片 C）：
+orjson 3.13.0（MPL-2.0 AND (Apache-2.0 OR MIT)，未修改轮子，
+文件级义务见 oss-registry）真装入生产面，与 pydantic-core
+2.50.4（MIT）在本模块内分工、单一出口，不双权威：
+
+- 序列化（``dumps_bytes``/``dumps_json``）：orjson 为主底座。
+  实测 200 条中文记录载荷 dumps 约 3.0 倍于 pydantic-core、
+  小载荷约 2.6 倍。orjson 契约外类型（Decimal/Path/set/
+  int 键/64 位外大整数/嵌套 bytes）抛 TypeError 后回落
+  pydantic-core 扩展类型域；未知类型/循环引用两底座都拒，
+  统一抛 TypeError 保旧契约。回落只发生在 orjson 拒绝的
+  扩展域，普通 JSON 值域只有一个序列化权威。
+- 解析（``loads_json``/``loads_or``）：pydantic-core 唯一
+  权威。实测其 loads 反快于 orjson（大载荷约 1.4 倍、小
+  载荷约 2.6 倍），且 orjson loads 对大整数静默转 float
+  丢精度、拒 NaN/Infinity 字面量——旧落盘数据语义以
+  pydantic-core 为准，orjson 解析面不装。
+- ``json_safe_inputs`` 降级语义（fallback=str）仍归
+  pydantic-core，不随序列化主底座切换。
 
 此前同一判断逐字散在多处（backend-five12 分片B 收敛）：
 ``_loads``（空/非法回落 fallback）、``_dumps``
@@ -15,17 +29,21 @@ Rust 核心，其 ``to_json``/``from_json`` 为成熟 JSON 编解码实现，
 语义差（差分测试钉死）：
 - 输出紧凑分隔（无空格），中文直写 UTF-8 不转义，与旧
   ``ensure_ascii=False`` 的可读性一致、字节更小，解析等价。
-- 未知类型经 fallback 抛 TypeError，保旧契约；bytes/bytearray
-  顶层直抛 TypeError（pydantic 本会宽容成字符串，不取）。
-- datetime/Decimal/UUID/Path/set 等 pydantic 已知类型会被
-  序列化（旧 stdlib 抛错）——这是底座能力面扩大，落盘面
-  只会更少失败，不改变已成功数据的解析结果。
-- NaN/Infinity 与 stdlib 同口径往返；非法 JSON 抛 ValueError。
+- 未知类型抛 TypeError，保旧契约；bytes/bytearray 顶层
+  直抛 TypeError（两底座本会宽容/回落成字符串，不取）。
+- datetime/date/UUID 由 orjson 原生序列化（带时区写
+  ``+00:00`` 而非 pydantic 的 ``Z``，解析等价）；Decimal/
+  Path/set 等经回落由 pydantic 序列化——底座能力面扩大，
+  落盘面只会更少失败，不改变已成功数据的解析结果。
+- NaN/Infinity 写出为 ``null``（orjson 严格 JSON 语义，
+  NaN 字面量本非合法 JSON）；读入仍兼容旧 NaN/Infinity
+  字面量（pydantic-core 解析面）。非法 JSON 抛 ValueError。
 """
 from __future__ import annotations
 
 from typing import Any, Dict
 
+import orjson
 import pydantic_core
 from pydantic_core import from_json as _from_json
 from pydantic_core import to_json as _to_json
@@ -38,15 +56,22 @@ def _raise_unserializable(value: Any) -> Any:
 
 
 def engine_info() -> Dict[str, Any]:
-    """Rust JSON 引擎健康面：底座与版本，只读内存态。"""
+    """Rust JSON 引擎健康面：双底座分工与版本，只读内存态。"""
     return {
         "status": "ok",
-        "engine": "pydantic-core",
+        "engine": "orjson+pydantic-core",
+        "serialize_engine": "orjson",
+        "serialize_version": orjson.__version__,
+        "parse_engine": "pydantic-core",
+        "parse_version": pydantic_core.__version__,
         "language": "rust",
-        "version": pydantic_core.__version__,
+        "version": orjson.__version__,
         "blocks_readiness": False,
         "display_status": "Rust JSON 引擎正常",
-        "user_message": "JSON 编解码由 pydantic-core（Rust）底座承担。",
+        "user_message": (
+            "JSON 序列化由 orjson（Rust）底座承担，"
+            "解析与扩展类型由 pydantic-core（Rust）底座承担。"
+        ),
     }
 
 
@@ -66,9 +91,18 @@ def loads_or(text: Any, fallback: Any) -> Any:
 
 
 def dumps_bytes(value: Any) -> bytes:
-    """对象 -> JSON UTF-8 字节（热面直写）；未知类型抛 TypeError。"""
+    """对象 -> JSON UTF-8 字节（热面直写）；未知类型抛 TypeError。
+
+    orjson 主底座；其契约外扩展类型（Decimal/Path/set/int 键/
+    大整数/嵌套 bytes）抛 TypeError 后回落 pydantic-core。
+    未知类型与循环引用在回落面同样被拒，统一 TypeError。
+    """
     if isinstance(value, (bytes, bytearray)):
         raise TypeError("bytes is not JSON serializable")
+    try:
+        return orjson.dumps(value)
+    except TypeError:
+        pass  # orjson 契约外类型域，交 pydantic-core 扩展面裁定
     try:
         return _to_json(value, fallback=_raise_unserializable)
     except TypeError:

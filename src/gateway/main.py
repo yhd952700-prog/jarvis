@@ -3668,6 +3668,21 @@ def get_app() -> FastAPI:
     # 管理员面，唯一权威 src.ai.evolution。
     from .evolution_api import router as evolution_router
     app.include_router(evolution_router)
+
+    # 记忆睡眠整理状态（V3-V10前五项之二）：管理员只读计数，
+    # 唯一权威 kernels/memory，整理只由夜间系统作业触发。
+    from .memory_sleep_api import router as memory_sleep_router
+    app.include_router(memory_sleep_router)
+
+    # 机会与风险雷达（V3-V10前五项之三）：信号登记/扫描/计数状态，
+    # 管理员面，唯一权威 src.ai.opportunity_radar，挂巡检链不造第二调度。
+    from .radar_api import router as radar_router
+    app.include_router(radar_router)
+    # 情景推演+决策孪生（V3-V10下一档D）：蒙特卡洛多方案对比 +
+    # 决策风格/关系图（同意门、可查可删），管理员面，唯一权威
+    # src.common.scenario_sim / src.ai.decision_twin。
+    from .simulation_api import router as simulation_router
+    app.include_router(simulation_router)
     _startup_mark("路由：health / observability 完成")
 
     # 系统自生成运行状态（Phase 4 status 线）：GET /v1/status，只读。
@@ -3676,6 +3691,8 @@ def get_app() -> FastAPI:
     from .status import status_router
 
     app.include_router(status_router)
+    from .be_suggest_c import router as be_suggest_c_router
+    app.include_router(be_suggest_c_router, dependencies=[Depends(_require_human)])
     _startup_mark("路由：status 完成")
 
     # 一键诊断包：版本/提交号/系统架构/安装方式/脱敏数据目录/健康与自检/日志尾部。
@@ -4056,6 +4073,18 @@ def get_app() -> FastAPI:
 
     app.include_router(a2a_router, dependencies=[Depends(_require_human)])
     _startup_mark("路由：a2a（第二批后端能力）完成")
+
+    # 贾维斯之间协作（V3-V10 下一档 E）：A2A 协议唯一权威 a2a-sdk；
+    # 管理面挂人类闸门，公开面只有 Agent Card 与令牌验入站（只登记
+    # 待批不执行）。对外发送永远审批，批准后才 dispatch。
+    from .federation import public_router as federation_public_router
+    from .federation import router as federation_router
+
+    app.include_router(
+        federation_router, dependencies=[Depends(_require_human)]
+    )
+    app.include_router(federation_public_router)
+    _startup_mark("路由：federation（贾维斯之间协作）完成")
 
     # S3-1 resident pump read-only status surface (consumed by S3-4).
     from ..ai.resident_pump import build_pump_router as _build_pump_router

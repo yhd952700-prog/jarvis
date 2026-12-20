@@ -5,7 +5,11 @@
 单机时间点 / 延迟 / 周期自续排 / 失败指数退避重试 / 死信全归本
 模块；事件广播归 msg_bus，不用本模块做 pub/sub，也不用事件总线
 排队跑任务。状态 `local_jobs`（pending/running/retry_wait/
-completed/dead，永久可查）。
+completed/dead，永久可查）——单一账本。纯定时唤醒（tick 节奏）
+归 APScheduler（src/tasks/timing_trigger.py 单出口，内存 jobstore
+只登记一个 tick job、不存任务真相，2026-12-19 触发候选分片 B
+删手写定时循环）；cron 表达式校验/匹配/到点仍归 croniter，
+APScheduler 的 cron 型 trigger 不进产品，不双跑。
 
 ## 可靠性
 
@@ -481,7 +485,17 @@ class LocalScheduler(SqliteCloseMixin):
         #: 本实例当前持有的宿主租约 token（None = 未持有）。
         self._host_lease_token: Optional[str] = None
         self._host_lease_renewed_at: Optional[datetime] = None
-        self.tick_seconds = tick_seconds
+        # 定时唤醒间隔 fail-closed：非法值旧手写循环会忙转/永不唤醒，
+        # APScheduler IntervalTrigger 亦拒绝——构造期即抛，不带病启动。
+        if not (tick_seconds == tick_seconds) or tick_seconds in (
+            float("inf"), float("-inf")) or tick_seconds <= 0:
+            raise ValueError(
+                f"tick_seconds must be finite and > 0, got {tick_seconds!r}")
+        self.tick_seconds = float(tick_seconds)
+        #: APScheduler 定时触发器（run() 期间在位；单一账本不变）。
+        self._trigger = None
+        #: tick 抛错（宿主租约丢失等）经触发器回调登记，run() 上抛。
+        self._tick_error = None
         self.owner = owner or f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:8]}"
         self._now = now_fn
         self._audit_sink = audit_sink or _default_audit
@@ -1342,7 +1356,11 @@ class LocalScheduler(SqliteCloseMixin):
                         "       AND COALESCE(NULLIF(r.concurrency_key, ''), r.job_name)"
                         "         = COALESCE(NULLIF(j.concurrency_key, ''), j.job_name)"
                         "   )"
-                        " ORDER BY j.run_at, j.id LIMIT 1",
+                        " ORDER BY (SELECT COUNT(*) FROM local_jobs r2"
+                        "  WHERE r2.status = 'running'"
+                        "  AND COALESCE(r2.space_id, '') ="
+                        "      COALESCE(j.space_id, '')),"
+                        " j.run_at, j.id LIMIT 1",
                         tuple(params),
                     ).fetchone()
                     if row is None:
@@ -1985,18 +2003,53 @@ class LocalScheduler(SqliteCloseMixin):
         await self._db_write(self._acquire_host_lease)
         self._running = True
         self._stop.clear()
+        self._tick_error = None
+        # tick 在途跟踪：stop 时等当前 tick 收尾再释放宿主租约，
+        # 防 tick 的 claim 落在租约释放之后与新宿主并发领任务
+        # （旧串行循环天然无此竞态，触发器化后显式补上）。
+        tick_idle = asyncio.Event()
+        tick_idle.set()
         try:
             # 启动即回收上一个进程崩溃时留下的 running 行（force：不等
             # 租约）——已持宿主租约，回收的必是死宿主的行。
             # 库操作走工作线程：run() 跑在网关事件循环上，同步回收堵首屏。
             await self._db_write(self.recover_expired_leases, force=True)
-            while self._running:
-                await self._tick()
-                with contextlib.suppress(TimeoutError):
-                    await asyncio.wait_for(
-                        self._stop.wait(), timeout=self.tick_seconds)
+            # 纯定时唤醒归 APScheduler（timing_trigger 单出口）：首 tick
+            # 立即触发、其后等间隔、max_instances=1+coalesce 不重叠不
+            # 积压。触发器启动失败（未装/配置错）上抛 fail-closed，
+            # 绝不回落手写循环；tick 抛错经回调登记后在此上抛停领。
+            from .timing_trigger import TickTrigger
+
+            def _on_tick_error(exc: BaseException) -> None:
+                if self._tick_error is None:
+                    self._tick_error = exc
+                self._running = False
+                self._stop.set()
+
+            async def _guarded_tick() -> None:
+                tick_idle.clear()
+                try:
+                    await self._tick()
+                finally:
+                    tick_idle.set()
+
+            trigger = TickTrigger(
+                self.tick_seconds, _guarded_tick, on_error=_on_tick_error)
+            self._trigger = trigger
+            trigger.start(asyncio.get_running_loop())
+            await self._stop.wait()
+            if self._tick_error is not None:
+                raise self._tick_error
         finally:
             self._running = False
+            if self._trigger is not None:
+                with contextlib.suppress(Exception):
+                    self._trigger.shutdown()
+                self._trigger = None
+            if not tick_idle.is_set():
+                with contextlib.suppress(Exception):
+                    await asyncio.wait_for(
+                        asyncio.shield(tick_idle.wait()), timeout=5.0)
             if self._active:
                 for task in list(self._active):
                     task.cancel()
@@ -2129,6 +2182,23 @@ class LocalScheduler(SqliteCloseMixin):
                 scope_params,
             ).fetchall()
         return {str(status): int(count) for status, count in rows}
+
+    def timing_status(self) -> Dict[str, Any]:
+        """定时触发健康面（APScheduler 实况；未 run 时如实未运行）。
+
+        单独的方法不混进 stats（既有形状约定）；触发器只唤醒 tick，
+        任务真相仍在 local_jobs 账本，本面不另建计数真相。
+        """
+        if self._trigger is not None:
+            return self._trigger.status()
+        return {
+            "engine": "apscheduler",
+            "version": "",
+            "running": False,
+            "interval_seconds": self.tick_seconds,
+            "job_count": 0,
+            "next_run_time": None,
+        }
 
     def shed_status(self) -> Dict[str, int]:
         """负载 shedding 可见性（FULLMARKS Phase 2）：延期累计数与当前态。
