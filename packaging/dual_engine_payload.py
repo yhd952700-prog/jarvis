@@ -39,6 +39,18 @@
   runtime-node 恰为 node.exe + LICENSE 两件、无子目录、无符号
   链接；sidecar/.nvmrc 钉版面与 manifest 对账；manifest/SBOM/
   package.json 重复 JSON 键拒绝（各解析器 last-wins 不一致）。
+* Windows 路径合法性（第十四批 C）：sidecar 随包路径不得含
+  Windows 保留名（CON/PRN/AUX/NUL/COMn/LPTn）、非法字符
+  （<>:"|?* 与反斜杠/控制符）、段尾点/空格，大小写不敏感
+  碰撞（Budget-Policy.ts 与 budget-policy.ts 在 NTFS 同名）
+  与 NODE_MODULES 大小写变体一律拒绝——Linux 暂存放行、
+  Windows 解包/复制才爆或静默覆盖。tsconfig.json 须在位且
+  形态精确（此前从不解析，commonjs/allowJs 漂移随包）、
+  NOTICE.md 须在位带登记头；.ts/.md 须有效 UTF-8 且 .ts
+  非空；SBOM 组件须带 type/sbom_action/sbom_component_name
+  登记形态、许可在登记集、sidecar 许可 Proprietary、date
+  为真实 ISO 日期，文本登记非空白；严格 JSON 另拒孤代理
+  （各解析器对 \\ud800 的接受口径不一致）。
   畸形结构（section/scripts/engines 非对象等）一律记问题不裸抛。
 
 只读校验，不写树。返回问题列表，空 = 合格（fail-closed：任何
@@ -47,9 +59,11 @@
 
 from __future__ import annotations
 
+import datetime
 import hashlib
 import json
 import sys
+from collections.abc import Iterable
 from pathlib import Path
 from typing import List, Optional
 
@@ -136,16 +150,148 @@ def _reject_constant(name: str):
     raise ValueError(f"non-JSON constant {name}")
 
 
+def _reject_surrogates(value) -> None:
+    """孤代理拒绝（第十四批 C）：``\\ud800`` 是合法 JSON 转义
+    却不是合法 Unicode 标量，Python 接受、Node/PowerShell
+    口径不一，登记文本可对不同读者藏不同字节。成对代理
+    （合法星平面字符转义）放行。"""
+    if isinstance(value, str):
+        index = 0
+        while index < len(value):
+            code = ord(value[index])
+            if 0xD800 <= code <= 0xDBFF:
+                if index + 1 >= len(value) or not (
+                        0xDC00 <= ord(value[index + 1]) <= 0xDFFF):
+                    raise ValueError("lone surrogate in JSON string")
+                index += 2
+                continue
+            if 0xDC00 <= code <= 0xDFFF:
+                raise ValueError("lone surrogate in JSON string")
+            index += 1
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            _reject_surrogates(key)
+            _reject_surrogates(item)
+    elif isinstance(value, list):
+        for item in value:
+            _reject_surrogates(item)
+
+
 def strict_json_loads(text: str):
     """严格 JSON（第十三批 C）：重复键与 NaN/Infinity 常量拒绝。
 
     Python/PowerShell/Node 对重复键的 last-wins 口径不一致，
     重复登记键可对不同读者藏不同值；stage_payload 的 SBOM/
-    package.json 读取共用本实现，不另复制判定。
+    package.json 读取共用本实现，不另复制判定。第十四批 C
+    另拒孤代理字符串（见 _reject_surrogates）。
     """
-    return json.loads(
+    data = json.loads(
         text, object_pairs_hook=_strict_object,
         parse_constant=_reject_constant)
+    _reject_surrogates(data)
+    return data
+
+
+_WINDOWS_RESERVED = (
+    {"CON", "PRN", "AUX", "NUL"}
+    | {f"COM{digit}" for digit in range(1, 10)}
+    | {f"LPT{digit}" for digit in range(1, 10)})
+_WINDOWS_ILLEGAL = set('<>:"|?*\\')
+
+
+def sidecar_windows_path_problems(relpaths: Iterable[str]) -> list[str]:
+    """sidecar 随包路径的 Windows 合法性（第十四批 C，单一实现）。
+
+    组装后校验与 stage_payload 源扫描共用：保留名/非法字符/
+    段尾点空格在 Windows 复制或解包时失败或被静默改名，
+    大小写碰撞在 NTFS 上同名覆盖，NODE_MODULES 大小写变体
+    在 Windows 上就是 node_modules 未登记代码面。精确
+    ``node_modules`` 段由既有门处理（源排除/随包拒绝），
+    这里只报大小写变体。
+    """
+    problems: list[str] = []
+    seen: dict = {}
+    for rel in relpaths:
+        folded = rel.casefold()
+        if folded in seen and seen[folded] != rel:
+            problems.append(
+                f"sidecar 路径大小写碰撞（Windows 同名）"
+                f"{seen[folded]} / {rel}")
+        seen.setdefault(folded, rel)
+        for segment in rel.split("/"):
+            if not segment or segment in (".", ".."):
+                problems.append(f"sidecar 路径段非法 {rel}")
+                continue
+            if segment.casefold() == "node_modules" and \
+                    segment != "node_modules":
+                problems.append(
+                    f"sidecar 含 node_modules 大小写变体 {rel}")
+            if segment.split(".")[0].upper() in _WINDOWS_RESERVED:
+                problems.append(
+                    f"sidecar 路径含 Windows 保留名 {rel}")
+            if segment != segment.rstrip(". "):
+                problems.append(
+                    f"sidecar 路径段尾点/空格（Windows 改名）{rel}")
+            if any(char in _WINDOWS_ILLEGAL or ord(char) < 0x20
+                   for char in segment):
+                problems.append(
+                    f"sidecar 路径含 Windows 非法字符 {rel}")
+    return problems
+
+
+#: tsconfig 登记形态（第十四批 C）：erasable TS 直跑面，
+#: module/allowJs 等漂移此前从不解析、随包静默。
+_TSCONFIG = {
+    "compilerOptions": {
+        "target": "ES2024",
+        "module": "NodeNext",
+        "moduleResolution": "NodeNext",
+        "lib": ["ES2024"],
+        "strict": True,
+        "noEmit": True,
+        "allowImportingTsExtensions": True,
+        "erasableSyntaxOnly": True,
+        "verbatimModuleSyntax": True,
+        "forceConsistentCasingInFileNames": True,
+        "skipLibCheck": True,
+    },
+    "include": ["src/**/*.ts"],
+}
+
+
+def sidecar_static_problems(sidecar_root: Path) -> list[str]:
+    """sidecar 静态登记件（第十四批 C，组装门与 stage 共用）。
+
+    tsconfig.json 在位且形态恰为登记集、NOTICE.md 在位带
+    登记头且有效 UTF-8——此前两者缺失/漂移在源与 payload
+    同漂移时全链放行，第三方归属与 TS 直跑形态静默错位。
+    """
+    problems: list[str] = []
+    sidecar_root = Path(sidecar_root)
+    tsconfig = sidecar_root / "tsconfig.json"
+    if not tsconfig.is_file() or tsconfig.is_symlink():
+        problems.append("sidecar/tsconfig.json 缺失或是符号链接")
+    else:
+        parsed = _load_json(tsconfig, problems, "sidecar/tsconfig.json")
+        if parsed is not None and parsed != _TSCONFIG:
+            problems.append(
+                "sidecar/tsconfig.json 形态应恰为登记集"
+                "（NodeNext/erasableSyntaxOnly 直跑面）")
+    notice = sidecar_root / "NOTICE.md"
+    if not notice.is_file() or notice.is_symlink():
+        problems.append("sidecar/NOTICE.md 缺失或是符号链接")
+    else:
+        try:
+            text = notice.read_text(encoding="utf-8")
+        except (OSError, ValueError) as exc:
+            problems.append(f"sidecar/NOTICE.md 无法按 UTF-8 读取：{exc}")
+        else:
+            if not text.startswith(
+                    "# Dual-engine sidecar third-party notices"):
+                problems.append(
+                    "sidecar/NOTICE.md 缺登记头"
+                    "（第三方归属登记面漂移）")
+    return problems
 
 
 def _load_json(path: Path, problems: List[str], label: str) -> Optional[dict]:
@@ -290,13 +436,21 @@ def check_dual_engine_payload(
         # 文本字段第十二批同类，登记面同漂移无门）。
         for field in ("date", "note"):
             if not isinstance(registration.get(field), str) or \
-                    not registration.get(field):
+                    not registration.get(field).strip():
                 problems.append(
                     f"DUAL-ENGINE-SBOM {field} 必须是非空字符串")
+        # date 须为真实 ISO 日期（第十四批 C）："banana"/空白
+        # 此前放行，登记日期面静默错位。
+        try:
+            datetime.date.fromisoformat(
+                str(registration.get("date") or ""))
+        except ValueError:
+            problems.append(
+                "DUAL-ENGINE-SBOM date 必须是真实 ISO 日期")
         vuln = registration.get("vulnerability_handling")
         if not isinstance(vuln, dict) or set(vuln) != {"gate", "policy"} \
                 or not all(isinstance(vuln.get(field), str)
-                           and vuln.get(field)
+                           and vuln.get(field).strip()
                            for field in ("gate", "policy")):
             problems.append(
                 "DUAL-ENGINE-SBOM vulnerability_handling 必须是带 "
@@ -328,13 +482,51 @@ def check_dual_engine_payload(
         # 条目此前被 names/by_name 静默忽略，未登记组件可藏在
         # 登记里随包、总 SBOM 派生随之错位。
         for entry in components:
+            # 登记形态（第十四批 C）：仅 name/version/license 的
+            # 垃圾组件此前放行——真实登记件必带 type/
+            # sbom_action/sbom_component_name，许可在登记集
+            # （新核心按登记形态入册自动覆盖，垃圾件无通道）。
             if not isinstance(entry, dict) or not all(
                     isinstance(entry.get(field), str)
-                    and entry.get(field)
-                    for field in ("name", "version", "license")):
+                    and entry.get(field).strip()
+                    for field in ("name", "version", "license",
+                                  "type", "sbom_action",
+                                  "sbom_component_name")) or \
+                    entry.get("sbom_action") not in (
+                        "append", "already_registered_native") or \
+                    entry.get("license") not in (
+                        "MIT", "Apache-2.0", "PSF-2.0", "Proprietary"):
                 problems.append(
                     "DUAL-ENGINE-SBOM components 条目必须是带 "
-                    f"name/version/license 的对象：{entry!r:.80}")
+                    "name/version/license/type/sbom_action/"
+                    f"sbom_component_name 登记形态的对象：{entry!r:.80}")
+            elif isinstance(entry, dict):
+                # Family licence registry (fourteenth C): an
+                # upstream component's licence drifting (rakazo
+                # Apache-2.0 -> MIT) passed -- only node/cpython
+                # were cross-checked. New cores from a registered
+                # family are covered automatically; an unknown
+                # family fails closed until registered here.
+                name = str(entry.get("name") or "")
+                expected_license = next(
+                    (license_name for prefix, license_name in (
+                        ("rakazo", "Apache-2.0"),
+                        ("openmausbot", "Apache-2.0"),
+                        ("openclaw", "MIT"),
+                        ("hermes", "MIT"),
+                        ("paperclip", "MIT"),
+                        ("node", "MIT"),
+                        ("cpython", "PSF-2.0"),
+                        ("jarvis-node-sidecar", "Proprietary"),
+                    ) if name == prefix or name.startswith(prefix + "-")),
+                    None)
+                if expected_license is None or \
+                        entry.get("license") != expected_license:
+                    problems.append(
+                        "DUAL-ENGINE-SBOM components 条目许可与登记"
+                        f"家族不一致：{name!r} "
+                        f"{entry.get('license')!r} != "
+                        f"{expected_license!r}")
         names = [entry.get("name") for entry in components
                  if isinstance(entry, dict)]
         duplicates = sorted({name for name in names
@@ -360,9 +552,11 @@ def check_dual_engine_payload(
                 "DUAL-ENGINE-SBOM node 组件版本/官方哈希/许可/来源 "
                 "与 manifest 登记不一致")
         sidecar_reg = by_name.get(sidecar.get("name")) or {}
-        if sidecar_reg.get("version") != sidecar.get("version"):
+        if sidecar_reg.get("version") != sidecar.get("version") or \
+                sidecar_reg.get("license") != "Proprietary":
             problems.append(
-                "DUAL-ENGINE-SBOM sidecar 组件版本与 manifest 登记不一致")
+                "DUAL-ENGINE-SBOM sidecar 组件版本/许可与 manifest "
+                "登记不一致（自有件许可 Proprietary）")
         cpython_reg = by_name.get("cpython") or {}
         if cpython_reg.get("version") != python_reg.get("version") or \
                 cpython_reg.get("license") != python_reg.get("license"):
@@ -431,7 +625,7 @@ def check_dual_engine_payload(
                 f"sidecar 包名漂移：{package.get('name')!r} != "
                 f"{sidecar.get('name')!r}")
         if not isinstance(package.get("description"), str) or \
-                not package.get("description"):
+                not package.get("description").strip():
             problems.append(
                 "sidecar package.json description 必须是非空字符串")
         if package.get("private") is not True:
@@ -470,15 +664,24 @@ def check_dual_engine_payload(
                 problems.append(
                     f"sidecar 出现未登记 npm {field}：{names}")
 
-    for path in (app_root / "sidecar").rglob("*"):
+    sidecar_paths = list((app_root / "sidecar").rglob("*"))
+    # Windows 路径合法性（第十四批 C）：保留名/非法字符/
+    # 大小写碰撞/NODE_MODULES 变体在 Linux 全链放行、
+    # Windows 复制/解包才爆或静默覆盖。
+    problems.extend(sidecar_windows_path_problems(
+        path.relative_to(app_root / "sidecar").as_posix()
+        for path in sidecar_paths))
+    problems.extend(sidecar_static_problems(app_root / "sidecar"))
+    for path in sidecar_paths:
         rel = path.relative_to(app_root).as_posix()
-        if "node_modules" in path.relative_to(
-                app_root / "sidecar").parts:
+        if any(part.casefold() == "node_modules" for part in
+               path.relative_to(app_root / "sidecar").parts):
             # 第十二批 C：整集比对两边同排除 node_modules，其内
             # .ts/.json 形态白名单亦不拦——零 npm 依赖契约下
-            # node_modules 任何内容都是未登记随包代码。
+            # node_modules 任何内容都是未登记随包代码。第十四
+            # 批 C：大小写变体在 Windows 上同为该目录。
             if path.is_file() or path.is_symlink() or \
-                    path.name == "node_modules":
+                    path.name.casefold() == "node_modules":
                 problems.append(
                     f"sidecar 随包含 node_modules 未登记代码 {rel}")
             continue
@@ -489,11 +692,24 @@ def check_dual_engine_payload(
         elif path.is_dir() and not any(path.iterdir()):
             problems.append(f"sidecar 随包含空目录残留 {rel}")
         elif path.is_file():
-            if path.name.endswith(".test.ts"):
+            if path.name.casefold().endswith(".test.ts"):
                 problems.append(f"sidecar 测试文件误入随包面 {rel}")
             elif path.name != ".nvmrc" and \
                     path.suffix not in (".ts", ".json", ".md"):
                 problems.append(f"sidecar 随包含非白名单形态文件 {rel}")
+            elif path.suffix in (".ts", ".md"):
+                # 有效 UTF-8 且 .ts 非空（第十四批 C）：无效
+                # 编码/空核心源与 payload 同漂移时字节同源
+                # 仍成立，装完 Node 解析才爆。
+                try:
+                    text = path.read_text(encoding="utf-8")
+                except (OSError, ValueError):
+                    problems.append(
+                        f"sidecar 随包文件非有效 UTF-8 {rel}")
+                else:
+                    if path.suffix == ".ts" and not text.strip():
+                        problems.append(
+                            f"sidecar 随包 TS 文件为空 {rel}")
     # .nvmrc 钉版面（第十三批 C）：manifest pin_surfaces 登记的
     # sidecar/.nvmrc 此前只验形态，源与 payload 同漂移（或独立
     # 安装树）时钉版面静默错位；内容须恰为 manifest 钉版。

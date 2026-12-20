@@ -983,7 +983,11 @@ def copy_sidecar(
     packaging_dir = str(Path(__file__).resolve().parent)
     if packaging_dir not in sys.path:
         sys.path.insert(0, packaging_dir)
-    from dual_engine_payload import strict_json_loads  # noqa: PLC0415
+    from dual_engine_payload import (  # noqa: PLC0415
+        sidecar_static_problems,
+        sidecar_windows_path_problems,
+        strict_json_loads,
+    )
 
     manifest = assert_valid_manifest(DUAL_ENGINE_MANIFEST)
     warnings = compatibility_warnings(manifest)
@@ -1033,7 +1037,7 @@ def copy_sidecar(
             f"sidecar 包名漂移：package.json {package.get('name')!r} != "
             f"manifest {manifest['sidecar']['name']!r}，拒绝出包。")
     if not isinstance(package.get("description"), str) or \
-            not package.get("description"):
+            not package.get("description").strip():
         raise SystemExit(
             "sidecar package.json description 必须是非空字符串，拒绝出包。")
     if package.get("private") is not True:
@@ -1083,15 +1087,42 @@ def copy_sidecar(
     # sidecar 随包面只有 TS 源码 + package/tsconfig JSON + NOTICE
     # + .nvmrc；其余形态与符号链接一律中止，新增形态须先登记。
     offenders = []
+    source_relpaths = []
     for path in SIDECAR_DIR.rglob("*"):
         rel = path.relative_to(SIDECAR_DIR)
         if "node_modules" in rel.parts or path.name.endswith(".test.ts"):
             continue
+        source_relpaths.append(rel.as_posix())
         if path.is_symlink():
             offenders.append(f"{rel.as_posix()} (symlink)")
-        elif path.is_file() and rel.name != ".nvmrc" and \
+        elif path.is_dir():
+            # Empty source directories staged into the probe tree
+            # (fourteenth C); the assembled gate flags them only
+            # when a runtime is present.
+            if not any(path.iterdir()):
+                offenders.append(f"{rel.as_posix()} (empty directory)")
+        elif not path.is_file():
+            # FIFO/socket source entries crashed copytree with a
+            # bare Error (fourteenth C), no registered refusal.
+            offenders.append(f"{rel.as_posix()} (non-regular file)")
+        elif rel.name != ".nvmrc" and \
                 path.suffix not in (".ts", ".json", ".md"):
             offenders.append(rel.as_posix())
+        elif path.suffix in (".ts", ".md"):
+            try:
+                text = path.read_text(encoding="utf-8")
+            except (OSError, ValueError):
+                offenders.append(f"{rel.as_posix()} (invalid UTF-8)")
+            else:
+                if path.suffix == ".ts" and not text.strip():
+                    offenders.append(f"{rel.as_posix()} (empty TS file)")
+    # Windows path legality + static registration files, same
+    # single implementation as the post-assembly gate
+    # (fourteenth C): CON.ts / case collisions / NODE_MODULES
+    # variants and missing/drifted tsconfig/NOTICE previously
+    # staged successfully into the probe tree.
+    offenders.extend(sidecar_windows_path_problems(source_relpaths))
+    offenders.extend(sidecar_static_problems(SIDECAR_DIR))
     if offenders:
         raise SystemExit(
             f"sidecar 源含非随包形态文件 {sorted(offenders)}，"
@@ -1109,11 +1140,32 @@ def copy_sidecar(
     # 链接时 manifest/SBOM 此前写穿到 app 树外且暂存报成功；
     # sidecar/runtime-node 是链接时 rmtree 裸抛 OSError。一律
     # 登记口径拒绝，不写穿、不裸崩。
+    if app_dir.exists() and not app_dir.is_dir():
+        raise SystemExit(
+            f"payload 根 {app_dir} 不是目录，拒绝出包。")
     for rel in ("sidecar", "runtime-node", "packaging", "compliance"):
         if (app_dir / rel).is_symlink():
             raise SystemExit(
                 f"payload 目录 {rel} 是符号链接，拒绝出包"
                 "（随包面必须是实目录，不指向树外可变目标）。")
+        if (app_dir / rel).exists() and not (app_dir / rel).is_dir():
+            # Reused-tree shape drift crashed rmtree/mkdir with a
+            # bare OSError (fourteenth C), no registered refusal.
+            raise SystemExit(
+                f"payload 路径 {rel} 已存在但不是目录，拒绝出包。")
+    # Target-file symlinks (fourteenth C): the thirteenth batch
+    # refused symlinked ancestor directories, but a symlinked
+    # manifest/SBOM target file still wrote through to outside
+    # the app tree and reported success. A directory squatting
+    # on the target path crashed copy2 bare.
+    for rel in ("packaging/dual-engine-manifest.json",
+                "compliance/DUAL-ENGINE-SBOM.json"):
+        target = app_dir / rel
+        if target.is_symlink() or \
+                (target.exists() and not target.is_file()):
+            raise SystemExit(
+                f"payload 文件 {rel} 是符号链接或非普通文件，"
+                "拒绝出包（不写穿 app 树外）。")
     # 清旧 runtime-node（第七批 C）：复用 payload 树时旧 node.exe/
     # 多余文件此前残留——探测树跳过非 exe 暂存时旧运行时仍冒充
     # Windows 面，正式树多余文件随包。本次暂存从空目录重建。

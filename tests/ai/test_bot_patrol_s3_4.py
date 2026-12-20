@@ -319,7 +319,13 @@ def test_patrol_restarts_real_pump_end_to_end(tmp_path):
 
 
 def test_patrol_default_estop_fn_sees_process_level_estop(tmp_path):
-    """进程级急停置位（GOV 未置位）→ 默认 estop_fn 生效：零拉起、全 protected。"""
+    """进程级急停置位（GOV 未置位）→ 零拉起。
+
+    双引擎口径（第十四批 A）：进程急停同时 latch sidecar、判定核心
+    按设计不服务（先解除急停、再手动重启双引擎才恢复判定），巡检
+    fail-closed 记 error 条目、绝不拉起、绝不伪造 protected 判定；
+    GOV 急停（进程急停未置位）时核心可达，protected 判定由 TS
+    核心给出（见 test_patrol_never_restarts_suspended_or_estop）。"""
     from src.automation.estop import get_emergency_stop
     from src.ai.governance_control import get_governance_control
 
@@ -349,18 +355,25 @@ def test_patrol_default_estop_fn_sees_process_level_estop(tmp_path):
     finally:
         stop.reset()
     assert restarted == []
-    assert report["bots"][0]["verdict"] == "protected"
-    assert report["bots"][0]["reason"] == "emergency_stop"
+    assert report["bots"][0]["verdict"] == "error"
+    assert report["bots"][0]["action"] == "none"
+    assert report["bots"][0]["error"] == "BotPatrolUnavailable"
+    assert report["estop_active"] is True
     assert report["restarted"] == 0
 
 
 def test_patrol_default_estop_fn_clear_when_nothing_triggered(tmp_path):
-    """两路急停都未置位时默认 estop_fn 不得误报：停摆泵照常被拉起。"""
+    """两路急停都未置位时默认 estop_fn 不得误报：停摆泵照常被拉起。
+
+    上一测的进程急停 latch 了 sidecar：按既有恢复顺序先解除急停、
+    再手动重启双引擎，判定才恢复（与预算/租约等核心同口径）。"""
     from src.automation.estop import get_emergency_stop
     from src.ai.governance_control import get_governance_control
+    from src.dual_engine.computer import restart_default_sidecar
 
     assert get_governance_control().status()["emergency_stopped"] is False
     get_emergency_stop().reset()
+    restart_default_sidecar()
     restarted = []
 
     async def restarter(p):

@@ -18,6 +18,7 @@ on:
       - "src/workflow/definition.py"
       - "src/tasks/natural_schedule.py"
       - "src/tasks/reminder_time.py"
+      - "src/ai/bot_patrol.py"
       - "packaging/dual-engine-manifest.json"
       - "packaging/stage_payload.py"
       - "packaging/toolchain.py"
@@ -66,6 +67,14 @@ on:
       - "src/integrations/*/NOTICE.txt"
       - "src/integrations/*/THIRD_PARTY_NOTICES.md"
       - "packaging/licenses/**"
+      - "src/company_space/member_policy.py"
+      - "src/company_space/email_policy.py"
+      - "src/company_space/roles.py"
+      - "src/integrations/rakazo/email_typo.py"
+      - "src/integrations/rakazo/organization_domains.py"
+      - "src/integrations/rakazo/message_pages.py"
+      - "src/integrations/paperclip/budget_policy.py"
+      - "src/integrations/hermes/skill_draft.py"
   pull_request:
     paths:
       - "sidecar/**"
@@ -76,6 +85,7 @@ on:
       - "src/workflow/definition.py"
       - "src/tasks/natural_schedule.py"
       - "src/tasks/reminder_time.py"
+      - "src/ai/bot_patrol.py"
       - "packaging/dual-engine-manifest.json"
       - "packaging/stage_payload.py"
       - "packaging/toolchain.py"
@@ -124,6 +134,14 @@ on:
       - "src/integrations/*/NOTICE.txt"
       - "src/integrations/*/THIRD_PARTY_NOTICES.md"
       - "packaging/licenses/**"
+      - "src/company_space/member_policy.py"
+      - "src/company_space/email_policy.py"
+      - "src/company_space/roles.py"
+      - "src/integrations/rakazo/email_typo.py"
+      - "src/integrations/rakazo/organization_domains.py"
+      - "src/integrations/rakazo/message_pages.py"
+      - "src/integrations/paperclip/budget_policy.py"
+      - "src/integrations/hermes/skill_draft.py"
   workflow_dispatch:
 
 permissions:
@@ -189,6 +207,7 @@ jobs:
             tests/test_dual_engine_workflow_definition.py \
             tests/test_dual_engine_natural_schedule.py \
             tests/test_dual_engine_reminder_time.py \
+            tests/test_dual_engine_bot_patrol.py \
             tests/test_dual_engine_protocol_jsonschema_equivalence.py \
             tests/test_dual_engine_recovery.py \
             tests/test_dual_engine_routines_schedule.py \

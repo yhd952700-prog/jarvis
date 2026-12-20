@@ -392,6 +392,12 @@ def _minimal_sidecar(tmp_path, package_extra=None, stray=None):
         json.dumps(package), encoding="utf-8")
     (sidecar / "src" / "server.ts").write_text(
         "export {};", encoding="utf-8")
+    # Static registration files (fourteenth C): stage refuses a
+    # source without the pin surface / tsconfig / NOTICE.
+    (sidecar / ".nvmrc").write_text(PIN + "\n", encoding="utf-8")
+    for name in ("tsconfig.json", "NOTICE.md"):
+        (sidecar / name).write_bytes(
+            (REPO_ROOT / "sidecar" / name).read_bytes())
     if stray:
         (sidecar / stray).write_text("secret", encoding="utf-8")
     return sidecar
@@ -566,6 +572,9 @@ def _payload_tree(tmp_path):
                       root / "sidecar" / "package.json")
         _shutil.copy2(REPO_ROOT / "sidecar/.nvmrc",
                       root / "sidecar" / ".nvmrc")
+        for name in ("tsconfig.json", "NOTICE.md"):
+            _shutil.copy2(REPO_ROOT / "sidecar" / name,
+                          root / "sidecar" / name)
         (root / "sidecar" / "src" / "server.ts").write_text(
             "export {};", encoding="utf-8")
         (root / "sidecar" / "src" / "budget-policy.ts").write_text(
@@ -630,6 +639,25 @@ def test_post_assembly_gate_accepts_good_tree(tmp_path):
     ("duplicate_package_key", "无法解析"),
     ("duplicate_manifest_key", "无法解析"),
     ("nvmrc_drift", ".nvmrc"),
+    # Fourteenth C: Windows-illegal/colliding sidecar paths,
+    # NODE_MODULES case variant, invalid UTF-8 / empty TS,
+    # tsconfig drift, missing NOTICE, junk SBOM component,
+    # non-date SBOM date, sidecar license drift, lone-surrogate
+    # and whitespace-only package description must all fail.
+    ("case_collision", "大小写碰撞"),
+    ("reserved_name", "保留名"),
+    ("ads_colon", "非法字符"),
+    ("node_modules_upper", "node_modules"),
+    ("invalid_utf8_ts", "UTF-8"),
+    ("empty_server", "TS 文件为空"),
+    ("tsconfig_drift", "tsconfig"),
+    ("notice_missing", "NOTICE.md"),
+    ("sbom_junk_component2", "components 条目"),
+    ("sbom_date_banana", "ISO 日期"),
+    ("sbom_sidecar_license", "sidecar 组件"),
+    ("package_surrogate", "无法解析"),
+    ("package_description_space", "description"),
+    ("sbom_upstream_license", "登记家族"),
 ])
 def test_post_assembly_gate_rejects_drift(tmp_path, mutate, needle):
     gate = _load("pack_dual_engine_payload9b",
@@ -798,6 +826,64 @@ def test_post_assembly_gate_rejects_drift(tmp_path, mutate, needle):
         for root in (app, source):
             (root / "sidecar" / ".nvmrc").write_text(
                 "20.0.0\n", encoding="utf-8")
+    elif mutate in ("case_collision", "reserved_name", "ads_colon",
+                    "node_modules_upper", "invalid_utf8_ts",
+                    "tsconfig_drift", "notice_missing"):
+        rel, content = {
+            "case_collision": ("src/Budget-Policy.ts", b"export {};"),
+            "reserved_name": ("src/CON.ts", b"export {};"),
+            "ads_colon": ("src/evil:ads.ts", b"export {};"),
+            "node_modules_upper": (
+                "NODE_MODULES/evil/index.ts", b"export {};"),
+            "invalid_utf8_ts": ("src/evil.ts", b"\xff\xfe export {}"),
+            "tsconfig_drift": (
+                "tsconfig.json",
+                b'{"compilerOptions": {"module": "commonjs",'
+                b' "allowJs": true}}'),
+            "notice_missing": (None, None),
+        }[mutate]
+        for root in (app, source):
+            if rel is None:
+                (root / "sidecar" / "NOTICE.md").unlink()
+            else:
+                target = root / "sidecar" / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(content)
+    elif mutate == "empty_server":
+        for root in (app, source):
+            (root / "sidecar" / "src" / "server.ts").write_text(
+                "", encoding="utf-8")
+    elif mutate in ("sbom_junk_component2", "sbom_date_banana",
+                    "sbom_sidecar_license", "sbom_upstream_license"):
+        for root in (app, source):
+            path = root / "compliance" / "DUAL-ENGINE-SBOM.json"
+            registration = json.loads(path.read_text(encoding="utf-8"))
+            if mutate == "sbom_junk_component2":
+                registration["components"].append(
+                    {"name": "evil-lib", "version": "9.9.9",
+                     "license": "MIT"})
+            elif mutate == "sbom_date_banana":
+                registration["date"] = "banana"
+            elif mutate == "sbom_upstream_license":
+                for entry in registration["components"]:
+                    if entry.get("name") == "rakazo":
+                        entry["license"] = "MIT"
+            else:
+                for entry in registration["components"]:
+                    if entry.get("name") == "jarvis-node-sidecar":
+                        entry["license"] = "MIT"
+            path.write_text(json.dumps(registration), encoding="utf-8")
+    elif mutate in ("package_surrogate", "package_description_space"):
+        for root in (app, source):
+            path = root / "sidecar" / "package.json"
+            package = json.loads(path.read_text(encoding="utf-8"))
+            package["description"] = "x"
+            text = json.dumps(package)
+            if mutate == "package_surrogate":
+                text = text.replace('"x"', '"\\ud800"')
+            else:
+                text = text.replace('"x"', '" "')
+            path.write_text(text, encoding="utf-8")
     problems = gate.check_dual_engine_payload(app, source_root=source)
     assert any(needle in problem for problem in problems), problems
 
@@ -846,3 +932,102 @@ def test_stage_payload_refuses_symlinked_app_dirs(tmp_path, rel):
         stage.copy_sidecar(app, require_node_runtime=False,
                            node_runtime_dir=tmp_path / "empty")
     assert list(outside.iterdir()) == []
+
+
+@pytest.mark.parametrize("rel", [
+    "packaging/dual-engine-manifest.json",
+    "compliance/DUAL-ENGINE-SBOM.json",
+])
+def test_stage_payload_refuses_symlinked_target_files(tmp_path, rel):
+    """Fourteenth C: a symlinked manifest/SBOM target file in a
+    reused payload tree wrote through to outside the app tree
+    and reported success (the thirteenth batch only refused
+    symlinked ancestor directories)."""
+    stage = _load("pack_stage_payload_nodebundle14",
+                  "packaging/stage_payload.py")
+    app = tmp_path / "app"
+    outside = tmp_path / "outside.txt"
+    outside.write_text("ORIGINAL", encoding="utf-8")
+    target = app / rel
+    target.parent.mkdir(parents=True)
+    target.symlink_to(outside)
+    with pytest.raises(SystemExit, match="符号链接"):
+        stage.copy_sidecar(app, require_node_runtime=False,
+                           node_runtime_dir=tmp_path / "empty")
+    assert outside.read_text(encoding="utf-8") == "ORIGINAL"
+
+
+@pytest.mark.parametrize("rel", [
+    "sidecar", "runtime-node", "packaging", "compliance",
+    "packaging/dual-engine-manifest.json",
+])
+def test_stage_payload_refuses_reused_tree_shape_drift(tmp_path, rel):
+    """Fourteenth C: reused-tree shape drift (a plain file where
+    a payload directory belongs, a directory on the manifest
+    target) crashed rmtree/mkdir/copy2 with a bare OSError."""
+    stage = _load("pack_stage_payload_nodebundle14b",
+                  "packaging/stage_payload.py")
+    app = tmp_path / "app"
+    target = app / rel
+    if rel.endswith(".json"):
+        target.mkdir(parents=True)
+    else:
+        app.mkdir(parents=True)
+        target.write_text("x", encoding="utf-8")
+    with pytest.raises(SystemExit, match="拒绝出包"):
+        stage.copy_sidecar(app, require_node_runtime=False,
+                           node_runtime_dir=tmp_path / "empty")
+
+
+@pytest.mark.parametrize("stray_rel", [
+    "src/empty-dir", "NODE_MODULES/evil/index.ts", "src/CON.ts",
+    "src/evil.ts",
+])
+def test_stage_payload_refuses_source_shape_drift(
+        tmp_path, monkeypatch, stray_rel):
+    """Fourteenth C: source empty directories, NODE_MODULES case
+    variants, Windows reserved names and FIFOs staged into the
+    probe tree (or crashed copytree bare)."""
+    stage = _load("pack_stage_payload_nodebundle14c",
+                  "packaging/stage_payload.py")
+    sidecar = _minimal_sidecar(tmp_path)
+    target = sidecar / stray_rel
+    if stray_rel.endswith("empty-dir"):
+        target.mkdir(parents=True)
+    elif stray_rel.endswith("evil.ts"):
+        if not hasattr(os, "mkfifo"):
+            pytest.skip("no mkfifo on this platform")
+        os.mkfifo(target)
+    else:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("export {};", encoding="utf-8")
+    monkeypatch.setattr(stage, "SIDECAR_DIR", sidecar)
+    app = tmp_path / "app"
+    app.mkdir()
+    with pytest.raises(SystemExit, match="拒绝出包"):
+        stage.copy_sidecar(app, require_node_runtime=False,
+                           node_runtime_dir=tmp_path / "empty")
+
+
+def test_manifest_validator_fourteenth_c_gates():
+    """Fourteenth C: formal_package_built drifting to true,
+    staged_by drift, extreme health timeouts and whitespace-only
+    text registrations passed the sole manifest validator."""
+    import copy
+
+    base = _manifest()
+    assert validate_manifest(base) == []
+    mutations = [
+        lambda d: d["bundling"].update(formal_package_built=True),
+        lambda d: d["bundling"].update(staged_by="evil.py"),
+        lambda d: d["upgrade"]["health_gate"].update(
+            timeout_seconds=10 ** 9),
+        lambda d: d["upgrade"]["health_gate"].update(
+            timeout_seconds=0.0001),
+        lambda d: d["node"].update(local_gap=" \t"),
+        lambda d: d["python"].update(note=" "),
+    ]
+    for mutate in mutations:
+        manifest = copy.deepcopy(base)
+        mutate(manifest)
+        assert validate_manifest(manifest), mutate
