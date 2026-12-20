@@ -17,7 +17,6 @@ import logging
 import time
 import uuid
 from abc import ABC, abstractmethod
-from collections import deque
 from dataclasses import dataclass, field
 from enum import Enum, auto
 from typing import (
@@ -31,6 +30,8 @@ from typing import (
     Set,
     TypeVar,
 )
+
+from src.common.topo_sort import TopoCycleError, topological_order
 
 logger = logging.getLogger(__name__)
 
@@ -582,45 +583,39 @@ class Pipeline:
         """
         if not self._nodes:
             return
-
-        # Kahn's algorithm for topological sort
-        in_degree = {nid: len(node.predecessors) for nid, node in self._nodes.items()}
-        queue = deque([nid for nid, deg in in_degree.items() if deg == 0])
-        visited_count = 0
-
-        while queue:
-            current = queue.popleft()
-            visited_count += 1
-            for succ in self._nodes[current].successors:
-                in_degree[succ] -= 1
-                if in_degree[succ] == 0:
-                    queue.append(succ)
-
-        if visited_count != len(self._nodes):
-            raise ValueError(f"Cycle detected in pipeline '{self.name}' DAG")
+        # 环判定唯一权威 src.common.topo_sort（graphlib）；
+        # 旧手写 Kahn 已删，错误文案不变。
+        try:
+            topological_order(
+                list(self._nodes),
+                {nid: list(node.predecessors) for nid, node in self._nodes.items()},
+            )
+        except TopoCycleError as exc:
+            raise ValueError(
+                f"Cycle detected in pipeline '{self.name}' DAG"
+            ) from exc
 
     def topological_order(self) -> List[str]:
         """Return node IDs in topological order.
 
         Returns:
             List of node IDs in valid execution order.
+
+        Raises:
+            ValueError: If a cycle is detected (旧面静默返部分序，
+            现 fail-closed 与 _validate_no_cycles 同口径）。
         """
         if not self._nodes:
             return []
-
-        in_degree = {nid: len(node.predecessors) for nid, node in self._nodes.items()}
-        queue = deque(sorted([nid for nid, deg in in_degree.items() if deg == 0]))
-        result = []
-
-        while queue:
-            current = queue.popleft()
-            result.append(current)
-            for succ in sorted(self._nodes[current].successors):
-                in_degree[succ] -= 1
-                if in_degree[succ] == 0:
-                    queue.append(succ)
-
-        return result
+        try:
+            return topological_order(
+                list(self._nodes),
+                {nid: list(node.predecessors) for nid, node in self._nodes.items()},
+            )
+        except TopoCycleError as exc:
+            raise ValueError(
+                f"Cycle detected in pipeline '{self.name}' DAG"
+            ) from exc
 
     # --- Execution ---
 

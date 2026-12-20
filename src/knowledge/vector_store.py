@@ -186,12 +186,11 @@ def weighted_reciprocal_rank_fusion(
     therefore outrank several weak sibling hits, which plain RRF cannot express
     because it only sees positions.
     """
-    scores: Dict[str, float] = {}
-    for rank, chunk_id in enumerate(vector_ranked, start=1):
-        scores[chunk_id] = scores.get(chunk_id, 0.0) + 1.0 / (rrf_k + rank)
-    for rank, (chunk_id, weight) in enumerate(lexical_ranked, start=1):
-        scores[chunk_id] = scores.get(chunk_id, 0.0) + weight / (rrf_k + rank)
-    return sorted(scores.items(), key=lambda item: (-item[1], item[0]))
+    from ..common.backend_suggest_a import (
+        weighted_reciprocal_rank_fusion as _authority,
+    )
+
+    return _authority(vector_ranked, lexical_ranked, rrf_k=rrf_k)
 
 
 def _metadata_owner(metadata: Optional[Dict[str, Any]]) -> str:
