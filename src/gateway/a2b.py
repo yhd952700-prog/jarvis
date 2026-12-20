@@ -168,7 +168,6 @@ def save_state(state: Dict[str, Any]) -> None:
     )
 
 
-
 def _emit(event_type: str, data: Dict[str, Any], *,
           owner: str = "") -> Optional[Dict[str, Any]]:
     """往 A2a 的推送总线发一个事件；没接好就记日志、不让调用方失败。
@@ -1740,30 +1739,6 @@ def get_stalled(stale_hours: float = Query(STALLED_DEFAULT_HOURS, ge=1, le=720),
                         f"有 {len(found)} 个任务搁置了（长时间没进展或失败没人处理）。")}
 
 
-@router.post("/tasks/{task_id}/takeover")
-def post_takeover(task_id: str, body: TakeoverBody,
-                  context=Depends(_principal)) -> Dict[str, Any]:
-    if not str(body.bot_id or "").strip():
-        raise HTTPException(status_code=422, detail="请先写是哪个 Bot 接过来")
-    return takeover_stalled(task_id, body.bot_id, owner=context.principal)
-
-
-@router.post("/tasks/{task_id}/missing-material")
-def post_missing_material(task_id: str, body: MissingMaterialBody,
-                          context=Depends(_principal)) -> Dict[str, Any]:
-    try:
-        return report_missing_material(task_id, body.missing, owner=context.principal, bot_id=body.bot_id)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
-
-
-@router.post("/tasks/{task_id}/material-supplied")
-def post_material_supplied(task_id: str, body: MaterialSuppliedBody,
-                           context=Depends(_principal)) -> Dict[str, Any]:
-    return resolve_missing_material(task_id, owner=context.principal,
-                                    bot_id=body.bot_id)
-
-
 @router.post("/delegate")
 def post_delegate(body: DelegateBody, context=Depends(_write_principal)) -> Dict[str, Any]:
     from ..ai.takeover_gate import DispatchBlockedError
@@ -1784,19 +1759,6 @@ def get_delegation(approval_id: str, context=Depends(_principal)) -> Dict[str, A
     return delegation_status(approval_id, viewer=context)
 
 
-@router.post("/human-decision")
-def post_human_decision(body: HumanDecisionBody,
-                        context=Depends(_principal)) -> Dict[str, Any]:
-    try:
-        return request_human_decision(task_id=body.task_id, question=body.question,
-                                      context_text=body.context,
-                                      submitted_by=context.principal,
-                                      owner=context.principal, person=body.person,
-                                      bot_id=body.bot_id)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
-
-
 @router.get("/human-waits")
 def get_human_waits(context=Depends(_principal)) -> Dict[str, Any]:
     return {"waits": list_human_waits(context.principal)}
@@ -1814,41 +1776,9 @@ def get_op_log(kind: str = Query(""), limit: int = Query(50, ge=1, le=200),
             "note": "每步操作都记了：什么时候、哪一步、成没成、为什么。"}
 
 
-@router.post("/approvals/verify")
-def post_verify_approval(body: VerifyApprovalBody,
-                         context=Depends(_principal)) -> Dict[str, Any]:
-    if not str(body.approval_id or "").strip() or not str(body.operation or "").strip():
-        raise HTTPException(status_code=422, detail="审批 id 和操作名都要填")
-    return verify_approval_before_action(body.approval_id, body.operation,
-                                         actor=context.principal)
-
-
 @router.get("/notices/audit")
 def get_notices_audit(context=Depends(_principal)) -> Dict[str, Any]:
     return audit_result_only_notices(viewer=context)
-
-
-@router.get("/clarify/threshold")
-def get_threshold(context=Depends(_principal)) -> Dict[str, Any]:
-    return {"threshold": get_clarify_threshold()}
-
-
-@router.post("/clarify/threshold")
-def post_threshold(body: ThresholdBody, context=Depends(_write_principal)) -> Dict[str, Any]:
-    try:
-        return set_clarify_threshold(body.threshold)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
-
-
-@router.post("/clarify/check")
-def post_clarify_check(body: ClarifyBody, context=Depends(_principal)) -> Dict[str, Any]:
-    return should_clarify(body.text, confidence=body.confidence)
-
-
-@router.get("/search")
-def get_universal_search(q: str = Query(""), context=Depends(_principal)) -> Dict[str, Any]:
-    return universal_search(context.principal, q, context=context)
 
 
 @router.post("/migration/export")
@@ -1875,42 +1805,6 @@ def get_migration_format() -> Dict[str, Any]:
                          "memories（主线记忆）", "settings（账号设置，不含 Key）"]}
 
 
-@router.post("/files/classify")
-def post_classify(body: ClassifyBody, context=Depends(_principal)) -> Dict[str, Any]:
-    return classify_file(body.name, body.path)
-
-
-@router.post("/files/group")
-def post_file_group(body: FileGroupBody, context=Depends(_principal)) -> Dict[str, Any]:
-    try:
-        return set_file_group(body.path, body.group, owner=context.principal)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
-
-
-@router.get("/files/group")
-def get_file_group_endpoint(name: str = Query(""), path: str = Query(""),
-                            context=Depends(_principal)) -> Dict[str, Any]:
-    return get_file_group(name, path, owner=context.principal)
-
-
-@router.post("/reminders/rest/ensure")
-def post_rest_ensure(context=Depends(_principal)) -> Dict[str, Any]:
-    return ensure_rest_reminders(context.principal, created_by=context.principal)
-
-
-@router.post("/reminders/rest/enabled")
-def post_rest_enabled(body: RestEnabledBody, context=Depends(_write_principal)) -> Dict[str, Any]:
-    return set_rest_reminders_enabled(context.principal, body.enabled)
-
-
-@router.get("/reminders/rest")
-def get_rest(context=Depends(_principal)) -> Dict[str, Any]:
-    state = load_state()
-    return {"enabled": bool(state.get("rest_reminders_enabled", True)),
-            "message": "到点提醒休息：午饭 12:00、熬夜 23:00，轻声提醒，默认开。"}
-
-
 @router.post("/devices/register")
 def post_device_register(body: DeviceBody, context=Depends(_principal)) -> Dict[str, Any]:
     try:
@@ -1924,26 +1818,9 @@ def post_device_route(body: RouteBody, context=Depends(_principal)) -> Dict[str,
     return route_notification(context.principal, body.title, body.body)
 
 
-@router.post("/digest/evening/ensure")
-def post_evening_ensure(context=Depends(_principal)) -> Dict[str, Any]:
-    return ensure_evening_digest(context.principal, created_by=context.principal)
-
-
-@router.get("/digest/evening")
-def get_evening_digest(context=Depends(_principal)) -> Dict[str, Any]:
-    return evening_digest_text(context.principal)
-
-
 @router.post("/push/refresh")
 def post_push_refresh(context=Depends(_principal)) -> Dict[str, Any]:
     return publish_push_refresh(context.principal)
-
-
-@router.get("/push/events")
-def get_push_events() -> Dict[str, Any]:
-    return {"events": A2B_PUSH_EVENTS,
-            "note": "本批新增的推送事件（A2a 合同的扩展）：只推真实状态变化，"
-                    "没接好的事件不发；总览/小队快照仍走 /v1/a2a/ws/status。"}
 
 
 @router.post("/bots/{bot_id}/status")

@@ -128,7 +128,6 @@ def _principal(context=Depends(require_account_principal)):
     return context
 
 
-
 def _state_path() -> str:
     from ..common.data_paths import data_store_path
 
@@ -1342,21 +1341,6 @@ def http_my_key_status(context: AccountContext = Depends(_principal)) -> Dict[st
     return own_key_status(context.principal)
 
 
-@router.get("/me/assistant")
-def http_my_assistant(context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    return assistant_profile(context.principal)
-
-
-@router.patch("/me/assistant")
-def http_set_my_assistant(
-    body: AssistantProfileBody, context: AccountContext = Depends(_principal)
-) -> Dict[str, Any]:
-    """改自己助手的名/头像（第 8 条：只能改自己的）。"""
-    return set_assistant_profile(
-        context.principal, assistant_name=body.assistant_name, avatar_id=body.avatar_id
-    )
-
-
 @router.get("/me/export")
 def http_my_export(
     types: str = Query("chat,tasks,memory,files"),
@@ -1379,27 +1363,6 @@ def http_inbox(
 ) -> Dict[str, Any]:
     """“等你确认”收件箱（第 9 条）：每条写明是哪个子账号、哪个 Bot。"""
     return list_inbox(context, status=status)
-
-
-@router.post("/confirmations", status_code=201)
-def http_record_confirmation(
-    body: ConfirmationBody, context: AccountContext = Depends(_principal)
-) -> Dict[str, Any]:
-    """登记一条待确认：默认归自己；主账号可为子树里的子账号登记。"""
-    source = (body.source_account_id or "").strip() or context.principal
-    if source != context.principal:
-        _require_owner(context)
-        _require_target_in_subtree(context, source)
-    return record_pending_confirmation(
-        source, body.bot_name or "", body.kind, body.title, body.detail or ""
-    )
-
-
-@router.post("/confirmations/{confirmation_id}/decide")
-def http_decide_confirmation(
-    confirmation_id: str, body: DecideBody, context: AccountContext = Depends(_principal)
-) -> Dict[str, Any]:
-    return decide_pending_confirmation(context, confirmation_id, body.decision)
 
 
 # -- 主账号专属：成员名单（待批准注册链已整条去掉，Hughes 2026-12-15） ---- #

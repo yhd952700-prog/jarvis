@@ -222,7 +222,6 @@ def save_state(state: Dict[str, Any]) -> None:
     )
 
 
-
 # ---------------------------------------------------------------------------
 # 第 6 项：语言＋时区设置
 # ---------------------------------------------------------------------------
@@ -2086,31 +2085,6 @@ def put_settings(body: SettingsBody, context=Depends(_principal)) -> Dict[str, A
         raise HTTPException(status_code=422, detail=str(exc))
 
 
-@router.post("/memory/import")
-async def import_memory_file(file: UploadFile = File(...),
-                             context=Depends(_principal)) -> Dict[str, Any]:
-    content = await file.read()
-    return import_memories(content, file.filename or "import", context.principal)
-
-
-@router.post("/memory/import-json")
-def import_memory_json(body: MemoryImportJsonBody,
-                       context=Depends(_principal)) -> Dict[str, Any]:
-    return import_memories(body.content.encode("utf-8"), body.filename, context.principal)
-
-
-@router.get("/memory/recall")
-def recall_memory(q: str = Query("", description="聊天关键词"),
-                  limit: int = Query(5, ge=1, le=20),
-                  context=Depends(_principal)) -> Dict[str, Any]:
-    return {"query": q, "entries": recall_memories(context.principal, q, limit)}
-
-
-@router.get("/push/contract")
-def get_push_contract() -> Dict[str, Any]:
-    return PUSH_CONTRACT
-
-
 @router.get("/overview")
 def get_overview_snapshot(context=Depends(_principal)) -> Dict[str, Any]:
     """推送断线后的轮询回落口：返回最后一次推送的快照；没有就老实说没有。
@@ -2425,17 +2399,6 @@ def post_ensure_plugin(plugin_id: str, context=Depends(_write_principal)) -> Dic
     return ensure_plugin_loaded(plugin_id, _loader)
 
 
-@router.get("/dispatch/status")
-def get_dispatch_status(context=Depends(_principal)) -> Dict[str, Any]:
-    return DISPATCH_QUEUE.status()
-
-
-@router.post("/dispatch/submit")
-def post_dispatch(body: DispatchBody, context=Depends(_write_principal)) -> Dict[str, Any]:
-    return DISPATCH_QUEUE.submit({"title": body.title, "bot_id": body.bot_id,
-                                  "payload": body.payload, "owner": context.principal})
-
-
 def todo_counts(context: Any, request: Optional[Request] = None) -> Dict[str, int]:
     """F1 角标真值聚合：待办三类计数 + 合计（全产品唯一聚合口径）。
 
@@ -2533,32 +2496,6 @@ def delete_notice_endpoint(notice_id: str, context=Depends(_write_principal)) ->
     return {"deleted": delete_notice(notice_id)}
 
 
-@router.get("/startup-check")
-def get_startup_check(context=Depends(_principal)) -> Dict[str, Any]:
-    checks = run_startup_checks()
-    return {
-        "checks": checks,
-        "overall": "fail" if any(c["status"] == "fail" for c in checks)
-                   else ("not_configured" if any(c["status"] == "not_configured" for c in checks) else "pass"),
-        "note": "每项只有三种老实状态：通过 / 失败 / 未配；“没检查”不会写成“通过”。",
-    }
-
-
-@router.get("/errors/humanize")
-def get_human_error(text: str = Query(""), context=Depends(_principal)) -> Dict[str, Any]:
-    return humanize_error(text)
-
-
-@router.get("/recovery/entry")
-def get_recovery_entry(context=Depends(_principal)) -> Dict[str, Any]:
-    return recovery_entry()
-
-
-@router.post("/recovery/reminder-ack")
-def post_recovery_ack(context=Depends(_principal)) -> Dict[str, Any]:
-    return ack_recovery_reminder(context.principal)
-
-
 @router.get("/sync/state")
 def get_sync_state(context=Depends(_principal)) -> Dict[str, Any]:
     return sync_state(context.principal)
@@ -2569,21 +2506,3 @@ def post_sync_record(body: SyncBody, context=Depends(_principal)) -> Dict[str, A
     return record_sync(context.principal, body.device_id, base_version=body.base_version)
 
 
-@router.post("/digest/ensure")
-def post_digest_ensure(context=Depends(_principal)) -> Dict[str, Any]:
-    return ensure_morning_digest(context.principal, created_by=context.principal)
-
-
-@router.get("/digest/today")
-def get_digest_today(context=Depends(_principal)) -> Dict[str, Any]:
-    return {"text": build_daily_digest_text(context.principal)}
-
-
-@router.get("/routines/missed-rule")
-def get_missed_rule() -> Dict[str, Any]:
-    return {"rule": MISSED_RUN_RULE}
-
-
-@router.get("/mainline")
-def get_mainline() -> Dict[str, Any]:
-    return MAINLINE

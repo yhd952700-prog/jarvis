@@ -138,7 +138,6 @@ def _principal(context=Depends(require_account_principal)):
     return context
 
 
-
 def _state_path() -> str:
     from ..common.data_paths import data_store_path
 
@@ -1395,18 +1394,6 @@ class GroupGuardBody(BaseModel):
     sender: str = Field("", max_length=128)
 
 
-@router.get("/group/guard/policy")
-def http_group_guard_policy() -> Dict[str, Any]:
-    return group_guard_policy()
-
-
-@router.post("/group/guard")
-def http_group_guard(body: GroupGuardBody,
-                     context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    """群聊发送闸：发进群之前先过这里；被拦的返回人话原因，不静默丢。"""
-    return check_group_message(body.channel, body.kind, body.text, sender=body.sender or context.principal)
-
-
 class CorrectionBody(BaseModel):
     old_text: str = Field(..., min_length=1, max_length=8000)
     corrected_text: str = Field(..., min_length=1, max_length=8000)
@@ -1416,51 +1403,6 @@ class CorrectionUpdateBody(BaseModel):
     corrected_text: str = Field(..., min_length=1, max_length=8000)
 
 
-@router.post("/memory/corrections")
-def http_record_correction(body: CorrectionBody,
-                           context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    """记一次纠正：Hughes 说“你刚才说错了，应该是 X”。"""
-    try:
-        return record_correction(context.principal, body.old_text, body.corrected_text)
-    except ValueError as exc:
-        raise deny(400, "A3S_CORRECTION_INVALID", str(exc)) from exc
-
-
-@router.get("/memory/corrections")
-def http_list_corrections(context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    corrections = list_corrections(context.principal)
-    return {"corrections": corrections, "count": len(corrections)}
-
-
-@router.get("/memory/recall")
-def http_recall_with_corrections(q: str = "", limit: int = 5,
-                                 context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    """召回：纠正过的条目优先，旧说法不出现。"""
-    return {"query": q, "entries": recall_with_corrections(context.principal, q, limit)}
-
-
-@router.patch("/memory/corrections/{entry_id}")
-def http_update_correction(entry_id: str, body: CorrectionUpdateBody,
-                           context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    try:
-        return update_correction(context.principal, entry_id, body.corrected_text)
-    except LookupError as exc:
-        raise deny(404, "A3S_CORRECTION_NOT_FOUND", str(exc)) from exc
-    except ValueError as exc:
-        raise deny(400, "A3S_CORRECTION_INVALID", str(exc)) from exc
-
-
-@router.delete("/memory/corrections/{entry_id}")
-def http_delete_correction(entry_id: str,
-                           context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    try:
-        return delete_correction(context.principal, entry_id)
-    except LookupError as exc:
-        raise deny(404, "A3S_CORRECTION_NOT_FOUND", str(exc)) from exc
-    except ValueError as exc:
-        raise deny(400, "A3S_CORRECTION_INVALID", str(exc)) from exc
-
-
 class RememberNoteBody(BaseModel):
     text: str = Field(..., min_length=1, max_length=8000)
     chat_name: str = Field("", max_length=128)
@@ -1468,31 +1410,8 @@ class RememberNoteBody(BaseModel):
     is_group: bool = Field(False)
 
 
-@router.post("/memory/remember")
-def http_remember_note(body: RememberNoteBody,
-                       context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    """聊天里点“记一句”：把这句话写进记忆主线（来源带上哪次聊天、谁说的）。"""
-    try:
-        return remember_chat_note(
-            context.principal,
-            body.text,
-            chat_name=body.chat_name,
-            speaker=body.speaker,
-            is_group=bool(body.is_group),
-        )
-    except ValueError as exc:
-        raise deny(400, "A3S_REMEMBER_INVALID", str(exc)) from exc
-
-
 class AutoRollbackBody(BaseModel):
     dry_run: bool = Field(False, description="只演练，不真回滚")
-
-
-@router.post("/upgrade/auto-rollback")
-def http_auto_rollback(body: AutoRollbackBody,
-                       context: AccountContext = Depends(require_write_account_principal)) -> Dict[str, Any]:
-    """跑一次启动自检：没过就自动回滚到上一个好的版本，并留记录。"""
-    return evaluate_startup_and_rollback(dry_run=bool(body.dry_run))
 
 
 @router.get("/upgrade/auto-rollback/status")
@@ -1508,25 +1427,6 @@ def http_rollback_records(context: AccountContext = Depends(_principal)) -> Dict
 
 class OwnerCapBody(BaseModel):
     cap_usd: Optional[float] = Field(None, description="每月总上限（美元）；null=取消")
-
-
-@router.post("/usage/owner-cap")
-def http_set_owner_cap(body: OwnerCapBody,
-                       context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    """设主账号自己每月的总花费上限（只主账号能设；子账号不设上限）。"""
-    try:
-        return set_owner_monthly_cap(body.cap_usd, owner=context.principal,
-                                     is_root=bool(context.is_root))
-    except PermissionError as exc:
-        raise deny(403, "A3S_OWNER_CAP_ROOT_ONLY", str(exc)) from exc
-    except ValueError as exc:
-        raise deny(400, "A3S_OWNER_CAP_INVALID", str(exc)) from exc
-
-
-@router.get("/usage/owner-cap")
-def http_check_owner_cap(context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    """查主账号本月总花费与上限：到了就停并通知。"""
-    return check_owner_monthly_cap(context.principal)
 
 
 @router.get("/usage/cap-policy")
