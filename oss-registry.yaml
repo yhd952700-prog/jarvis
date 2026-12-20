@@ -802,9 +802,9 @@ components:
     import_name: h11
     license: "MIT License"
     category: http
-    used: "no"
+    used: "yes"
     risk: low
-    action: "随包传递依赖（实测 0.16.0）；src/ 无直接 import。"
+    action: "HTTP/1.1 帧唯一权威（第二十一批分片 B）：src/common/http11_framing.py 单出口真替换 dual-engine sidecar 客户端手拼请求/手拆响应（垃圾状态行/无冒号头行/重复签名头后写胜出/CL+TE 并存/尾随字节旧面照收），外壳只留 HTTP/1.1+Content-Length 定帧契约 fail-closed，缺失不回落手写。pyproject 直接声明 h11>=0.14.0，锁 0.16.0 已在册，锁再生只差直接依赖边归合并协调员。"
   - name: h2
     import_name: h2
     license: "MIT"

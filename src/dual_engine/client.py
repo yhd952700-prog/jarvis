@@ -16,6 +16,8 @@ import threading
 import time
 from typing import Any
 
+from src.common.http11_framing import Http11Exchange, Http11FramingError
+
 from .protocol import (
     MAX_BODY_BYTES,
     RPC_PATH,
@@ -123,19 +125,20 @@ class SidecarClient:
                     f"cannot connect to sidecar at "
                     f"{self._host}:{self._port}: {exc.strerror or exc}"
                 ) from None
-            request_lines = [
-                f"POST {RPC_PATH} HTTP/1.1",
-                f"Host: {self._host}:{self._port}",
-                "Connection: close",
-            ]
-            request_lines.extend(
-                f"{name}: {value}" for name, value in signed.headers.items()
+            # HTTP/1.1 序列化/响应帧唯一权威 src.common.http11_framing
+            # （h11 状态机）；本客户端只管 socket/截止/取消与签名校验。
+            exchange = Http11Exchange(
+                "POST",
+                RPC_PATH,
+                [
+                    ("Host", f"{self._host}:{self._port}"),
+                    ("Connection", "close"),
+                    *signed.headers.items(),
+                ],
+                signed.body,
+                max_body_bytes=MAX_BODY_BYTES,
             )
-            payload = (
-                "\r\n".join(request_lines).encode("ascii")
-                + b"\r\n\r\n"
-                + signed.body
-            )
+            payload = exchange.request_bytes
             sock.settimeout(remaining())
             try:
                 sock.sendall(payload)
@@ -143,7 +146,7 @@ class SidecarClient:
                 raise SidecarUnavailable(
                     f"cannot send to sidecar: {exc.strerror or exc}"
                 ) from None
-            raw = self._read_response(sock, remaining)
+            raw = self._read_response(sock, remaining, exchange)
         finally:
             sock.close()
 
@@ -158,19 +161,9 @@ class SidecarClient:
         )
 
     def _read_response(
-        self, sock: socket.socket, remaining: Any
+        self, sock: socket.socket, remaining: Any, exchange: Http11Exchange
     ) -> tuple[int, dict[str, str], bytes]:
-        buffer = bytearray()
-        header_end: int | None = None
-        content_length: int | None = None
-        status: int | None = None
-        headers: dict[str, str] = {}
         while True:
-            if header_end is not None and content_length is not None:
-                body = bytes(buffer[header_end:])
-                if len(body) >= content_length:
-                    assert status is not None
-                    return status, headers, body[:content_length]
             wait = min(0.05, remaining())
             readable, _, _ = select.select([sock], [], [], wait)
             if not readable:
@@ -181,51 +174,26 @@ class SidecarClient:
                 raise SidecarUnavailable(
                     f"sidecar connection lost: {exc.strerror or exc}"
                 ) from None
-            if not chunk:
-                raise SidecarUnavailable(
-                    "sidecar closed the connection without a full response"
+            try:
+                response = (
+                    exchange.feed(chunk) if chunk else exchange.feed_eof()
                 )
-            buffer.extend(chunk)
-            if len(buffer) > MAX_BODY_BYTES + 65536:
-                raise SidecarError(
-                    ErrorCode.REQUEST_TOO_LARGE,
-                    "sidecar response exceeds size limit",
-                )
-            if header_end is None:
-                marker = buffer.find(b"\r\n\r\n")
-                if marker == -1:
-                    if len(buffer) > 65536:
-                        raise SidecarError(
-                            ErrorCode.CONTRACT_INVALID,
-                            "sidecar response headers too large",
-                        )
-                    continue
-                header_end = marker + 4
-                head = bytes(buffer[:marker]).decode("iso-8859-1")
-                lines = head.split("\r\n")
-                parts = lines[0].split(" ", 2)
-                if len(parts) < 2 or not parts[1].isdigit():
-                    raise SidecarError(
-                        ErrorCode.CONTRACT_INVALID,
-                        "sidecar response status line is malformed",
-                    )
-                status = int(parts[1])
-                for line in lines[1:]:
-                    name, sep, value = line.partition(":")
-                    if sep:
-                        headers[name.strip().lower()] = value.strip()
-                raw_length = headers.get("content-length")
-                if raw_length is None or not raw_length.isdigit():
-                    raise SidecarError(
-                        ErrorCode.CONTRACT_INVALID,
-                        "sidecar response has no valid Content-Length",
-                    )
-                content_length = int(raw_length)
-                if content_length > MAX_BODY_BYTES:
+            except Http11FramingError as exc:
+                if exc.kind == "too_large":
                     raise SidecarError(
                         ErrorCode.REQUEST_TOO_LARGE,
                         "sidecar response exceeds size limit",
-                    )
+                    ) from None
+                if exc.kind == "incomplete":
+                    raise SidecarUnavailable(
+                        "sidecar closed the connection without a full response"
+                    ) from None
+                raise SidecarError(
+                    ErrorCode.CONTRACT_INVALID,
+                    f"sidecar response is malformed: {exc.message}",
+                ) from None
+            if response is not None:
+                return response.status, response.headers, response.body
 
     def handshake(self, *, timeout_s: float | None = None) -> dict[str, Any]:
         return self.call("handshake", {}, timeout_s=timeout_s)
