@@ -1,6 +1,153 @@
 {
   "components": [
     {
+      "type": "library",
+      "bom-ref": "pkg:npm/@fullcalendar/core@6.1.15",
+      "name": "@fullcalendar/core",
+      "version": "6.1.15",
+      "description": "Frontend islands bundle dependency (data table / calendar timeline, 2026-12-19 fe-suggest-b table-calendar)",
+      "purl": "pkg:npm/@fullcalendar/core@6.1.15",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/fullcalendar/fullcalendar"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/@fullcalendar/daygrid@6.1.15",
+      "name": "@fullcalendar/daygrid",
+      "version": "6.1.15",
+      "description": "Frontend islands bundle dependency (data table / calendar timeline, 2026-12-19 fe-suggest-b table-calendar)",
+      "purl": "pkg:npm/@fullcalendar/daygrid@6.1.15",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/fullcalendar/fullcalendar"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/@fullcalendar/list@6.1.15",
+      "name": "@fullcalendar/list",
+      "version": "6.1.15",
+      "description": "Frontend islands bundle dependency (data table / calendar timeline, 2026-12-19 fe-suggest-b table-calendar)",
+      "purl": "pkg:npm/@fullcalendar/list@6.1.15",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/fullcalendar/fullcalendar"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/@fullcalendar/react@6.1.15",
+      "name": "@fullcalendar/react",
+      "version": "6.1.15",
+      "description": "Frontend islands bundle dependency (data table / calendar timeline, 2026-12-19 fe-suggest-b table-calendar)",
+      "purl": "pkg:npm/@fullcalendar/react@6.1.15",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/fullcalendar/fullcalendar"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/@tanstack/react-table@8.21.3",
+      "name": "@tanstack/react-table",
+      "version": "8.21.3",
+      "description": "Frontend islands bundle dependency (data table / calendar timeline, 2026-12-19 fe-suggest-b table-calendar)",
+      "purl": "pkg:npm/@tanstack/react-table@8.21.3",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/TanStack/table"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40tanstack/react-virtual@3.15.4",
+      "name": "@tanstack/react-virtual",
+      "version": "3.15.4",
+      "description": "Frontend lazy log viewer chunk dependency (ui2-workbench/assets/log-viewer.js, dynamic import from /ui2 when a log face opens; virtual scrolling + ANSI parsing, sanitized lines only)",
+      "purl": "pkg:npm/%40tanstack/react-virtual@3.15.4",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/TanStack/virtual"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40tanstack/virtual-core@3.22.2",
+      "name": "@tanstack/virtual-core",
+      "version": "3.22.2",
+      "description": "Frontend lazy log viewer chunk dependency (ui2-workbench/assets/log-viewer.js, dynamic import from /ui2 when a log face opens; virtual scrolling + ANSI parsing, sanitized lines only)",
+      "purl": "pkg:npm/%40tanstack/virtual-core@3.22.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/TanStack/virtual"
+        }
+      ]
+    },
+    {
       "bom-ref": "requirements-L3",
       "description": "requirements line 3: a2a-sdk==1.4.0",
       "externalReferences": [
@@ -163,6 +310,27 @@
       "purl": "pkg:pypi/annotated-types@0.8.0",
       "type": "library",
       "version": "0.8.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/anser@2.4.0",
+      "name": "anser",
+      "version": "2.4.0",
+      "description": "Frontend lazy log viewer chunk dependency (ui2-workbench/assets/log-viewer.js, dynamic import from /ui2 when a log face opens; virtual scrolling + ANSI parsing, sanitized lines only)",
+      "purl": "pkg:npm/anser@2.4.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/IonicaBizau/anser"
+        }
+      ]
     },
     {
       "bom-ref": "requirements-L39",
@@ -960,6 +1128,26 @@
       "purl": "pkg:pypi/h2@4.4.1",
       "type": "library",
       "version": "4.4.1"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/hast-util-to-jsx-runtime@2.3.7",
+      "name": "hast-util-to-jsx-runtime",
+      "version": "2.3.7",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/hast-util-to-jsx-runtime@2.3.7",
+      "properties": [
+        {
+          "name": "liuhao:embedded-in",
+          "value": "ui2-clean/assets/rich-text.js lazy chunk"
+        }
+      ]
     },
     {
       "type": "library",
@@ -2246,6 +2434,26 @@
       ]
     },
     {
+      "type": "library",
+      "bom-ref": "pkg:npm/highlight.js@11.11.2",
+      "name": "highlight.js",
+      "version": "11.11.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:npm/highlight.js@11.11.2",
+      "properties": [
+        {
+          "name": "liuhao:embedded-in",
+          "value": "ui2-clean/assets/rich-text.js lazy chunk"
+        }
+      ]
+    },
+    {
       "bom-ref": "requirements-L284",
       "description": "requirements line 284: hpack==4.2.0",
       "externalReferences": [
@@ -2781,6 +2989,26 @@
       "purl": "pkg:pypi/limits@5.8.0",
       "type": "library",
       "version": "5.8.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/lowlight@3.3.0",
+      "name": "lowlight",
+      "version": "3.3.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/lowlight@3.3.0",
+      "properties": [
+        {
+          "name": "liuhao:embedded-in",
+          "value": "ui2-clean/assets/rich-text.js lazy chunk"
+        }
+      ]
     },
     {
       "bom-ref": "requirements-L412",
@@ -4640,6 +4868,35 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-series-forecast@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "name": "paperclip/dual-engine-series-forecast",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "description": "Dual-engine component registered in compliance/DUAL-ENGINE-SBOM.json (upstream_core_port); bundled via packaging/dual-engine-manifest.json",
+      "purl": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-series-forecast@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "properties": [
+        {
+          "name": "liuhao:registration",
+          "value": "compliance/DUAL-ENGINE-SBOM.json"
+        },
+        {
+          "name": "liuhao:dual-engine-type",
+          "value": "upstream_core_port"
+        },
+        {
+          "name": "liuhao:ported-into",
+          "value": "sidecar/src/series-forecast.ts (IPC forecast.series; Python adapter src/dual_engine/series_forecast.py + src/common/forecast.py)"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-vendor-preset@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
       "name": "paperclip/dual-engine-vendor-preset",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
@@ -5029,6 +5286,69 @@
         {
           "name": "liuhao:wiring-status",
           "value": "wired default on: Bot probation/graduated-authority judgement"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/paperclip/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/paperclip/THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-paperclip-series-forecast@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "name": "paperclip/series_forecast",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "description": "Ported from Paperclip (paperclipai/paperclip) as src/dual_engine/series_forecast.py; see src/integrations/paperclip/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/paperclipai/paperclip"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/paperclipai/paperclip/commit/76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-paperclip-series-forecast@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "paperclipai/paperclip"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/dual_engine/series_forecast.py"
+        },
+        {
+          "name": "liuhao:jarvis-paths",
+          "value": "src/dual_engine/series_forecast.py; sidecar/src/series-forecast.ts; src/common/forecast.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "packages/shared/src/validators"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "none (dual-engine core, always on; sidecar unavailable fails closed, forecast raises, no projection fabricated)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "wired default on: series forecast judgement"
         },
         {
           "name": "liuhao:license-file",
@@ -6890,6 +7210,26 @@
       "version": "3.14.7"
     },
     {
+      "type": "library",
+      "bom-ref": "pkg:npm/react-markdown@10.1.0",
+      "name": "react-markdown",
+      "version": "10.1.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/react-markdown@10.1.0",
+      "properties": [
+        {
+          "name": "liuhao:embedded-in",
+          "value": "ui2-clean/assets/rich-text.js lazy chunk"
+        }
+      ]
+    },
+    {
       "bom-ref": "requirements-L876",
       "description": "requirements line 876: redis==8.1.0",
       "externalReferences": [
@@ -6948,6 +7288,26 @@
       "purl": "pkg:pypi/relate-db@1.0.1",
       "type": "library",
       "version": "1.0.1"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/remark-gfm@4.0.1",
+      "name": "remark-gfm",
+      "version": "4.0.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/remark-gfm@4.0.1",
+      "properties": [
+        {
+          "name": "liuhao:embedded-in",
+          "value": "ui2-clean/assets/rich-text.js lazy chunk"
+        }
+      ]
     },
     {
       "bom-ref": "requirements-L894",
@@ -7585,276 +7945,6 @@
         {
           "name": "liuhao:link-mode",
           "value": "static"
-        }
-      ]
-    }
-,
-    {
-      "type": "library",
-      "bom-ref": "pkg:npm/%40tanstack/react-virtual@3.15.4",
-      "name": "@tanstack/react-virtual",
-      "version": "3.15.4",
-      "description": "Frontend lazy log viewer chunk dependency (ui2-workbench/assets/log-viewer.js, dynamic import from /ui2 when a log face opens; virtual scrolling + ANSI parsing, sanitized lines only)",
-      "purl": "pkg:npm/%40tanstack/react-virtual@3.15.4",
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "externalReferences": [
-        {
-          "type": "vcs",
-          "url": "https://github.com/TanStack/virtual"
-        }
-      ]
-    },
-    {
-      "type": "library",
-      "bom-ref": "pkg:npm/%40tanstack/virtual-core@3.22.2",
-      "name": "@tanstack/virtual-core",
-      "version": "3.22.2",
-      "description": "Frontend lazy log viewer chunk dependency (ui2-workbench/assets/log-viewer.js, dynamic import from /ui2 when a log face opens; virtual scrolling + ANSI parsing, sanitized lines only)",
-      "purl": "pkg:npm/%40tanstack/virtual-core@3.22.2",
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "externalReferences": [
-        {
-          "type": "vcs",
-          "url": "https://github.com/TanStack/virtual"
-        }
-      ]
-    },
-    {
-      "type": "library",
-      "bom-ref": "pkg:npm/anser@2.4.0",
-      "name": "anser",
-      "version": "2.4.0",
-      "description": "Frontend lazy log viewer chunk dependency (ui2-workbench/assets/log-viewer.js, dynamic import from /ui2 when a log face opens; virtual scrolling + ANSI parsing, sanitized lines only)",
-      "purl": "pkg:npm/anser@2.4.0",
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "externalReferences": [
-        {
-          "type": "vcs",
-          "url": "https://github.com/IonicaBizau/anser"
-        }
-      ]
-    }
-  ,
-{
-  "type": "library",
-  "bom-ref": "pkg:npm/react-markdown@10.1.0",
-  "name": "react-markdown",
-  "version": "10.1.0",
-  "licenses": [
-    {
-      "license": {
-        "id": "MIT"
-      }
-    }
-  ],
-  "purl": "pkg:npm/react-markdown@10.1.0",
-  "properties": [
-    {
-      "name": "liuhao:embedded-in",
-      "value": "ui2-clean/assets/rich-text.js lazy chunk"
-    }
-  ]
-},
-{
-  "type": "library",
-  "bom-ref": "pkg:npm/remark-gfm@4.0.1",
-  "name": "remark-gfm",
-  "version": "4.0.1",
-  "licenses": [
-    {
-      "license": {
-        "id": "MIT"
-      }
-    }
-  ],
-  "purl": "pkg:npm/remark-gfm@4.0.1",
-  "properties": [
-    {
-      "name": "liuhao:embedded-in",
-      "value": "ui2-clean/assets/rich-text.js lazy chunk"
-    }
-  ]
-},
-{
-  "type": "library",
-  "bom-ref": "pkg:npm/lowlight@3.3.0",
-  "name": "lowlight",
-  "version": "3.3.0",
-  "licenses": [
-    {
-      "license": {
-        "id": "MIT"
-      }
-    }
-  ],
-  "purl": "pkg:npm/lowlight@3.3.0",
-  "properties": [
-    {
-      "name": "liuhao:embedded-in",
-      "value": "ui2-clean/assets/rich-text.js lazy chunk"
-    }
-  ]
-},
-{
-  "type": "library",
-  "bom-ref": "pkg:npm/hast-util-to-jsx-runtime@2.3.7",
-  "name": "hast-util-to-jsx-runtime",
-  "version": "2.3.7",
-  "licenses": [
-    {
-      "license": {
-        "id": "MIT"
-      }
-    }
-  ],
-  "purl": "pkg:npm/hast-util-to-jsx-runtime@2.3.7",
-  "properties": [
-    {
-      "name": "liuhao:embedded-in",
-      "value": "ui2-clean/assets/rich-text.js lazy chunk"
-    }
-  ]
-},
-{
-  "type": "library",
-  "bom-ref": "pkg:npm/highlight.js@11.11.2",
-  "name": "highlight.js",
-  "version": "11.11.2",
-  "licenses": [
-    {
-      "license": {
-        "id": "BSD-3-Clause"
-      }
-    }
-  ],
-  "purl": "pkg:npm/highlight.js@11.11.2",
-  "properties": [
-    {
-      "name": "liuhao:embedded-in",
-      "value": "ui2-clean/assets/rich-text.js lazy chunk"
-    }
-  ]
-},
-    {
-      "type": "library",
-      "bom-ref": "pkg:npm/@fullcalendar/core@6.1.15",
-      "name": "@fullcalendar/core",
-      "version": "6.1.15",
-      "description": "Frontend islands bundle dependency (data table / calendar timeline, 2026-12-19 fe-suggest-b table-calendar)",
-      "purl": "pkg:npm/@fullcalendar/core@6.1.15",
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "externalReferences": [
-        {
-          "type": "vcs",
-          "url": "https://github.com/fullcalendar/fullcalendar"
-        }
-      ]
-    },
-    {
-      "type": "library",
-      "bom-ref": "pkg:npm/@fullcalendar/daygrid@6.1.15",
-      "name": "@fullcalendar/daygrid",
-      "version": "6.1.15",
-      "description": "Frontend islands bundle dependency (data table / calendar timeline, 2026-12-19 fe-suggest-b table-calendar)",
-      "purl": "pkg:npm/@fullcalendar/daygrid@6.1.15",
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "externalReferences": [
-        {
-          "type": "vcs",
-          "url": "https://github.com/fullcalendar/fullcalendar"
-        }
-      ]
-    },
-    {
-      "type": "library",
-      "bom-ref": "pkg:npm/@fullcalendar/list@6.1.15",
-      "name": "@fullcalendar/list",
-      "version": "6.1.15",
-      "description": "Frontend islands bundle dependency (data table / calendar timeline, 2026-12-19 fe-suggest-b table-calendar)",
-      "purl": "pkg:npm/@fullcalendar/list@6.1.15",
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "externalReferences": [
-        {
-          "type": "vcs",
-          "url": "https://github.com/fullcalendar/fullcalendar"
-        }
-      ]
-    },
-    {
-      "type": "library",
-      "bom-ref": "pkg:npm/@fullcalendar/react@6.1.15",
-      "name": "@fullcalendar/react",
-      "version": "6.1.15",
-      "description": "Frontend islands bundle dependency (data table / calendar timeline, 2026-12-19 fe-suggest-b table-calendar)",
-      "purl": "pkg:npm/@fullcalendar/react@6.1.15",
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "externalReferences": [
-        {
-          "type": "vcs",
-          "url": "https://github.com/fullcalendar/fullcalendar"
-        }
-      ]
-    },
-    {
-      "type": "library",
-      "bom-ref": "pkg:npm/@tanstack/react-table@8.21.3",
-      "name": "@tanstack/react-table",
-      "version": "8.21.3",
-      "description": "Frontend islands bundle dependency (data table / calendar timeline, 2026-12-19 fe-suggest-b table-calendar)",
-      "purl": "pkg:npm/@tanstack/react-table@8.21.3",
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "externalReferences": [
-        {
-          "type": "vcs",
-          "url": "https://github.com/TanStack/table"
         }
       ]
     }

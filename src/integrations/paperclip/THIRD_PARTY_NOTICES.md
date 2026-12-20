@@ -277,3 +277,22 @@ SOFTWARE.
   closed (validation raises, registration refused before any
   overlay write, no problem list fabricated).
 - LICENSE.txt unchanged verbatim copy.
+
+## Dual-engine twenty-fourth batch A: series forecast core (2026-12-19)
+- sidecar/src/series-forecast.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC forecast.series with Space
+  envelope guard (global_legacy bucket, payload
+  space_id/forecast_space_id cross-space claim refused); JARVIS
+  series forecast rules preserved verbatim (4299-case differential
+  parity vs deleted Python, 0 mismatches; exact 1% trend boundary
+  follows the stated rule where the deleted numpy SVD fit rounded
+  either way).
+- src/common/forecast.py: Python judgement deleted including numpy
+  least squares, now adapter over src/dual_engine/series_forecast.py;
+  series sources stay Python; only numeric samples and step count
+  cross IPC, string sample content never does; core unavailable
+  fails closed (forecast raises, no projection fabricated).
+- LICENSE.txt unchanged verbatim copy.

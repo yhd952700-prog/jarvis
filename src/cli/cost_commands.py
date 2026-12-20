@@ -309,8 +309,8 @@ class CostManager:
     def get_forecast(self, days: int = 30) -> Dict[str, Any]:
         """Forecast future costs via the single forecast authority.
 
-        Delegates to ``src.common.forecast.forecast_series`` (numpy
-        least squares on date-ordered daily totals); the fabricated
+        Delegates to ``src.common.forecast.forecast_series`` (TS
+        dual-engine least squares on date-ordered daily totals); the fabricated
         ``0.9+0.2*(i%5)/5`` variation was deleted (V5-V10 advance B).
         """
         from src.common.forecast import forecast_series
@@ -332,7 +332,7 @@ class CostManager:
             "daily_forecast": forecast,
             "trend": result.trend,
             "confidence": result.confidence,
-            "method": "numpy_least_squares",
+            "method": "least_squares",
         }
 
 

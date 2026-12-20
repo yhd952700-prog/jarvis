@@ -511,6 +511,21 @@
       "sbom_component_name": "paperclip/dual-engine-vendor-preset",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/common/forecast.py Python judgement deleted (series forecast: sample/step validation with exact refusal texts, least-squares fit, non-negative projection, trend classification from slope relative to mean, confidence from R-squared scaled by sample size, empty/single-sample zero-confidence contract; numpy least squares removed); module is now adapter over src/dual_engine/series_forecast.py (series sources -- cost ledger, usage summary, opportunity radar, CLI -- stay Python single truth; only numeric samples and step count cross IPC, string sample content never does), sidecar unavailable fails closed (forecast raises), never a fabricated projection",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-series-forecast",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS series-forecast rules moved verbatim (4299-case differential parity vs deleted Python, 0 mismatches; exact 1% trend boundary follows the stated rule, the deleted numpy SVD fit rounded either way there).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/series-forecast.ts (IPC forecast.series; Python adapter src/dual_engine/series_forecast.py + src/common/forecast.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-series-forecast",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

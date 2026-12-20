@@ -2,12 +2,12 @@
 
 V3-V10 下一档 D（推演模拟，Hughes 2026-12-19 令）：此前仓库无
 情景推演面——报价/选供应商只能比静态单价，汇率波动、次品返工、
-交期不确定全靠拍脑袋；预测已有 ``src.common.forecast``（numpy
+交期不确定全靠拍脑袋；预测已有 ``src.common.forecast``（TS 双引擎
 最小二乘）与百分位 ``src.common.percentile`` 唯一权威，本模块不
 造第二预测/百分位，只补蒙特卡洛情景对比。
 
 推演委托 numpy（BSD，锁 2.5.4，pyproject 直接声明已在位，与
-forecast/percentile 同底座）``Generator`` 为唯一权威：每方案抽样
+percentile 同底座）``Generator`` 为唯一权威：每方案抽样
 ``trials`` 次，单价按对数正态波动（volatility=相对标准差）、
 次品率按 Beta 分布抽样（均值=defect_rate，浓度固定 50）、交期
 按正态抽样（下限钳 0）；总成本 = 数量×单价×(1+次品率)+固定费。

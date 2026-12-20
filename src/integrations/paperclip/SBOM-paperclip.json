@@ -280,6 +280,29 @@
         "src/ai/vendor_presets.py"
       ],
       "wiring_status": "wired default on: vendor preset validation/registration judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, forecast raises, no projection fabricated)",
+      "jarvis_path": "src/dual_engine/series_forecast.py",
+      "jarvis_paths": [
+        "src/dual_engine/series_forecast.py",
+        "sidecar/src/series-forecast.ts",
+        "src/common/forecast.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine twenty-fourth batch A (2026-12-19): series forecast judgement (sample/step validation with exact refusal texts, least-squares fit over x=0..n-1, non-negative projection, trend classification from slope relative to mean beyond 1%, confidence from R-squared scaled by sample size, empty/single-sample zero-confidence contract) true-ported to TypeScript sole authority sidecar/src/series-forecast.ts (IPC forecast.series, Space envelope guard with global_legacy bucket, fail-closed no fallback, no projection fabricated when the core is down); Python src/common/forecast.py judgement deleted including numpy least squares, adapter only over src/dual_engine/series_forecast.py (series sources stay Python; only numeric samples and step count cross IPC, string sample content never does). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (4299-case differential parity vs deleted Python, 0 mismatches; exact 1% trend boundary follows the stated rule where the deleted numpy SVD fit rounded either way).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/series-forecast.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/forecast.py"
+      ],
+      "wiring_status": "wired default on: series forecast judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",
