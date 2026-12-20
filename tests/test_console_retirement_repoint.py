@@ -798,6 +798,67 @@ def test_step3_a11y_contrast_gates_ui2_not_legacy(tmp_path: Path) -> None:
     assert report["failures"], report
 
 
+def test_step3_i18n_coverage_gates_ui2_not_legacy(tmp_path: Path) -> None:
+    """第二十五批片B：i18n 覆盖门 ui2 必查、旧 console 在位才查。
+
+    修前门只读旧面 jarvis-i18n.js + console-src 核心文件，ui2 主面
+    不在门内，且步1/8 删除落定后 ui2 齐全也 FileNotFound 红（pytest
+    门）。ui2 English 未立项：CJK 字面量只盘点登记未覆盖基线，
+    不冒充已覆盖。
+    """
+    import importlib.util
+
+    import pytest
+
+    root = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location(
+        "i18n_coverage", root / "scripts" / "i18n_coverage.py")
+    assert spec is not None and spec.loader is not None
+    cov = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cov)
+
+    def build(base: Path, *, ui2: bool, legacy: str | None) -> Path:
+        base.mkdir(parents=True)
+        if ui2:
+            target = base / "ui2-clean" / "index.html"
+            target.parent.mkdir(parents=True)
+            target.write_text('<div>工作台</div>', encoding="utf-8")
+        if legacy == "broken":
+            target = base / cov.CORE_FILES[0]
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text('"工作台"', encoding="utf-8")
+        elif legacy == "full":
+            js = base / "console" / "theme" / "jarvis-i18n.js"
+            js.parent.mkdir(parents=True)
+            js.write_text(
+                'var DICT = {\n  "工作台": "Workbench"\n  };\n'
+                'var FRAGMENTS = {\n  "x": "y"\n  };\n'
+                'var PATTERNS = [\n  ];\n', encoding="utf-8")
+            for rel in cov.CORE_FILES:
+                target = base / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text('"未覆盖词"', encoding="utf-8")
+        return base
+
+    # 步8 落定态：旧面全缺席、ui2 齐全 -> 放行，盘点如实登记。
+    report = cov.check(build(tmp_path / "a", ui2=True, legacy=None))
+    assert report["surfaces"] == {"ui2": True, "legacy": False}
+    assert report["checked_files"] == []
+    assert report["ui2_cjk_literals"] >= 1
+    assert report["missing_static"] == {}
+    # ui2 缺席、旧面在位 -> fail-closed，不许旧 console 顶替权威。
+    with pytest.raises(SystemExit):
+        cov.check(build(tmp_path / "b", ui2=False, legacy="broken"))
+    # 旧面在位但残缺（核心文件在、jarvis-i18n.js 缺）-> 照报。
+    with pytest.raises((SystemExit, FileNotFoundError)):
+        cov.check(build(tmp_path / "c", ui2=True, legacy="broken"))
+    # 旧面齐全在位：未覆盖静态串照报，不被 ui2 盘点掩盖。
+    report = cov.check(build(tmp_path / "d", ui2=True, legacy="full"))
+    assert report["surfaces"]["legacy"] is True
+    assert len(report["checked_files"]) == len(cov.CORE_FILES)
+    assert report["missing_static"], report
+
+
 def test_mascot_png_no_longer_depends_on_legacy_console_tree() -> None:
     assert all(
         "console" not in candidate.parts
