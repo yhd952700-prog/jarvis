@@ -9452,7 +9452,7 @@ var settingsBridge={
  onPair:function(act,a,b){if(window.pairAction)pairAction(act,a,b)}};
 window.setGroup=function(g){cur=g;if(window.jcClosePops)jcClosePops();
  window.renderSettings()};
-var opsSt={loaded:false,health:null,subsystems:null,subsystemsErr:"",scheduler:null,schedulerErr:"",tracing:null,tracingErr:"",logs:null,logsErr:"",egress:null,egressErr:"",identity:null,identityErr:"",plugins:null,pluginsErr:"",fleet:null,fleetErr:"",routing:null,routingErr:"",about:null,up:null,backup:null,list:null,audit:null,devices:null,err:"",confirm:"",pair:"",busy:""};
+var opsSt={loaded:false,health:null,subsystems:null,subsystemsErr:"",scheduler:null,schedulerErr:"",tracing:null,tracingErr:"",logs:null,logsErr:"",egress:null,egressErr:"",identity:null,identityErr:"",plugins:null,pluginsErr:"",fleet:null,fleetErr:"",routing:null,routingErr:"",daily:null,dailyErr:"",ranking:null,rankingErr:"",about:null,up:null,backup:null,list:null,audit:null,devices:null,err:"",confirm:"",pair:"",busy:""};
 function _zhErr(e){var _code=e&&e.code;if(_code==="ops_locked")return "操作台已锁定，先到设置里解锁操作台再接管或操作";if(_code==="not_owner")return "只有 Hughes（Owner）能用操作台和接管功能";return window.JarvisAdapter?JarvisAdapter.errorText(e):((e&&e.message)||"操作失败")}
 function opsEsc(x){return String(x==null?"":x).replace(/[<>&"]/g,function(c){return{"<":"&lt;",">":"&gt;",'&':"&amp;",'"':"&quot;"}[c]})}
 /* 结构化快照供 settings-island（旧 opsRender HTML 字符串已删）。 */
@@ -9665,6 +9665,51 @@ function opsFleetView(){
   text:parts.join("；")
    +" · 本行只读计数，不摊员工与密钥名单，暂停/接管/解锁走既有操作台流程"};
 }
+function opsDailyView(){
+ var d=opsSt.daily,r=opsSt.ranking;
+ var de=opsSt.dailyErr,re=opsSt.rankingErr;
+ if(de&&re){
+  var err=de;
+  if(err.indexOf("已锁定")>=0)return{state:"locked",tag:"已锁定",
+   text:"读不到操作台日报与令牌排行："+err+"；解锁后本行显示日报与排行计数"};
+  if(err.indexOf("只有 Hughes")>=0)return{state:"not_owner",tag:"仅 Owner",
+   text:"读不到操作台日报与令牌排行："+err};
+  return{state:"error",tag:"读取失败",
+   text:"读不到操作台日报与令牌排行："+err};}
+ if(!d&&!r&&!de&&!re)return{state:"loading",tag:"读取中",
+  text:opsSt.loaded?"后端未返回操作台日报与令牌排行":"正在读取…"};
+ var parts=[],warn=false,pending=0;
+ if(d){
+  var worked=Array.isArray(d.worked_bots)?d.worked_bots.length:0;
+  var done=Array.isArray(d.jobs_done)?d.jobs_done.length:0;
+  var blocked=Array.isArray(d.blocked_or_tripped)
+   ?d.blocked_or_tripped.length:0;
+  pending=Number(d.pending_count||0);
+  if(blocked>0||pending>0)warn=true;
+  parts.push((d.date?String(d.date)+" ":"")+"日报 · 产出 "
+   +Number(d.outputs||0)+" 件 · 参与员工 "+worked+" 名"
+   +" · 完成事项 "+done+" 类 · 用量 "+Number(d.tokens_used||0)
+   +" 个令牌 · 被拦下 "+blocked+" 类 · 待处理 "+pending+" 件");
+ }else if(de)parts.push("日报读取失败："+de);
+ if(r){
+  var rows=Array.isArray(r.ranking)?r.ranking:[];
+  var sugg=Array.isArray(r.suggestions)?r.suggestions.length:0;
+  if(sugg>0)warn=true;
+  if(rows.length){
+   var per=rows.map(function(x){return Number(x.tokens_per_output||0)});
+   parts.push("令牌效率排行 "+rows.length+" 名员工"
+    +" · 每产出令牌最低 "+Math.min.apply(null,per)
+    +" · 最高 "+Math.max.apply(null,per)
+    +" · 优化建议 "+sugg+" 条（只建议、不自动调整）");
+  }else parts.push("令牌效率排行暂无数据 · 优化建议 "+sugg+" 条");
+ }else if(re)parts.push("排行读取失败："+re);
+ var partial=!!(de||re);
+ return{state:(warn||partial)?"warning":"ok",
+  tag:partial?"部分读取":(warn?"有需关注"
+   :(d?("产出 "+Number(d.outputs||0)+" 件"):"已读取")),
+  text:parts.join("；")
+   +" · 本行只读计数，不摊员工名单，日报生成与效率调整走既有操作台流程"};
+}
 function opsSnapshot(){
  var h=opsSt.health,a=opsSt.about,u=opsSt.up,b=opsSt.backup;
  var ss=opsSubsystemsView();
@@ -9675,6 +9720,7 @@ function opsSnapshot(){
  var idn=opsIdentityView();
  var plg=opsPluginsView();
  var flt=opsFleetView();
+ var dly=opsDailyView();
  var lst=(opsSt.list&&(opsSt.list.backups||opsSt.list.items))||[];
  var devs=(opsSt.devices&&opsSt.devices.devices)||[];
  var ev=(opsSt.audit&&opsSt.audit.events)||[];
@@ -9695,6 +9741,7 @@ function opsSnapshot(){
   identity:idn.text,identityState:idn.state,identityTag:idn.tag,
   plugins:plg.text,pluginsState:plg.state,pluginsTag:plg.tag,
   fleet:flt.text,fleetState:flt.state,fleetTag:flt.tag,
+  daily:dly.text,dailyState:dly.state,dailyTag:dly.tag,
   about:a?("JARVIS "+(a.version||"2.0")+(a.commit?" · "+String(a.commit).slice(0,8):"")
    +(a.build_time?" · "+a.build_time:"")):"JARVIS 2.0",
   version:"JARVIS "+((a&&a.version)||"2.0"),
@@ -9738,6 +9785,10 @@ function opsLoad(){
    .catch(function(e){opsSt.fleet=null;opsSt.fleetErr=_zhErr(e)}),
   A.opsRouting().then(function(d){opsSt.routing=d;opsSt.routingErr=""})
    .catch(function(e){opsSt.routing=null;opsSt.routingErr=_zhErr(e)}),
+  A.opsDailySummary().then(function(d){opsSt.daily=d;opsSt.dailyErr=""})
+   .catch(function(e){opsSt.daily=null;opsSt.dailyErr=_zhErr(e)}),
+  A.opsTokenRanking().then(function(d){opsSt.ranking=d;opsSt.rankingErr=""})
+   .catch(function(e){opsSt.ranking=null;opsSt.rankingErr=_zhErr(e)}),
   keep(A.opsAbout(),"about"),keep(A.opsUpgradeStatus(),"up"),
   keep(A.opsBackupStatus(),"backup"),keep(A.opsBackupList(),"list"),keep(A.opsAudit(),"audit"),keep(A.opsDevices(),"devices")])
   .then(function(){opsSt.loaded=true;opsRender()});
