@@ -601,6 +601,21 @@
       "sbom_component_name": "paperclip/dual-engine-agreement-metrics",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/ops_console.py Python judgement deleted (ops token report: per-Bot unit-cost buckets, weekly aggregation with waste points, fleet ranking / downgrade suggestion); module is now adapter over src/dual_engine/ops_token_report.py (usage rows stay Python single truth; Bot/model names identity-encoded to integer codes and day strings to lexicographic ranks in Python, only codes, ranks and numeric facts cross IPC, never a name, user content or a credential), sidecar unavailable fails closed (report call raises), never a fabricated report",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-ops-token-report",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS ops-token-report rules moved verbatim (1800-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/ops-token-report.ts (IPC ops.token_report; Python adapter src/dual_engine/ops_token_report.py + src/ai/ops_console.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-ops-token-report",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

@@ -317,6 +317,7 @@ def get_market(space_id: str = "", limit: int = 50, context=Depends(require_acco
         status=LedgerStatus.PENDING_ASSIGNMENT.value,
         space_id=space_id or None,
         visible_space_ids=viewer_visible_space_ids(context),
+        sort_by="priority",
         limit=max(1, min(200, limit)))
     members = _market_members(context)
     if space_id:
@@ -340,6 +341,46 @@ def claim_market_task(req: MarketClaimRequest, context=Depends(require_write_acc
     _push_refresh(context.principal)
     return {"task": task, "assignee": {"id": member["id"],
                                        "name": member["name"]}}
+
+
+class MarketClaimNextRequest(BaseModel):
+    bot_id: str = Field(..., min_length=1, max_length=128)
+
+
+@router.post("/market/claim-next", response_model=Dict[str, Any])
+def claim_next_market_task(req: MarketClaimNextRequest, context=Depends(require_write_account_principal)) -> Dict[str, Any]:
+    """按调度序认领下一件：有效优先级（含 aging）最高、同档
+    最早的待分配任务真认领给所选员工；无可认领如实 claimed=False。"""
+    from .space_guard import agent_space_member_ok, viewer_visible_space_ids
+    from .task_ledger import LedgerError, get_task_ledger
+
+    member = next((m for m in _market_members(context)
+                   if m["id"] == req.bot_id), None)
+    if member is None or not agent_space_member_ok(
+            context.principal, member["id"], is_root=context.is_root):
+        raise HTTPException(status_code=404, detail={
+            "code": "task_not_found", "message": "任务不存在"})
+    # 可见 Space 收敛：认领者 Space 须在调用者可见集内（root 不限）；
+    # 台账 claim_next 再按任务 Space 与认领者 Space 一致收敛。
+    visible = viewer_visible_space_ids(context)
+    if visible is not None and member["space_id"] and \
+            member["space_id"] not in visible:
+        raise HTTPException(status_code=404, detail={
+            "code": "task_not_found", "message": "任务不存在"})
+    try:
+        task = get_task_ledger().claim_next_task(
+            assignee_id=member["id"], assignee_name=member["name"],
+            claimant_space_id=member["space_id"],
+            actor=context.principal, via="claim_next")
+    except LedgerError as exc:
+        raise HTTPException(status_code=exc.status_code,
+                            detail=exc.detail()) from exc
+    if task is None:
+        return {"claimed": False, "task": None,
+                "assignee": {"id": member["id"], "name": member["name"]}}
+    _push_refresh(context.principal)
+    return {"claimed": True, "task": task,
+            "assignee": {"id": member["id"], "name": member["name"]}}
 
 
 @router.post("/market/auto-assign", response_model=Dict[str, Any])

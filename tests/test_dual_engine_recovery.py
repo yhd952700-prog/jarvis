@@ -3974,3 +3974,60 @@ def test_emergency_survivor_auto_cleanup_latch_stands():
     finally:
         stub.alive = False
         sup.stop()
+
+
+def test_public_handshake_hang_hard_deadline_circuit_breaker():
+    """Regression (thirtieth B): handshake() was the health()
+    twin left unbounded at method level (29B bounded health
+    only); a wedged handshake hung its caller indefinitely and
+    retries piled up hung calls. It must time out at its hard
+    deadline and fail fast while the abandoned call is stuck."""
+    import threading
+
+    from src.dual_engine.client import SidecarTimeout
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=2.0,
+        request_timeout_s=0.3, backoff_base_s=0.05,
+        backoff_max_s=0.2, health_probe_interval_s=60.0,
+        health_probe_timeout_s=0.5, health_probe_max_failures=3)
+    sup = SidecarSupervisor(config)
+    sup.start()
+    release = threading.Event()
+    calls = []
+
+    class HungClient:
+        def call(self, method, params=None, timeout_s=None,
+                 cancel_event=None, space_id=None):
+            calls.append(method)
+            release.wait(timeout=30)
+            return {"status": "ok"}
+
+    real_client = sup._child.client
+    sup._child.client = HungClient()  # type: ignore[assignment]
+    outcome = {}
+
+    def call_handshake():
+        try:
+            outcome["result"] = sup.handshake()
+        except BaseException as exc:  # noqa: BLE001 - asserted below
+            outcome["error"] = exc
+
+    thread = threading.Thread(target=call_handshake, daemon=True)
+    try:
+        started = time.monotonic()
+        thread.start()
+        thread.join(timeout=3.0)
+        assert not thread.is_alive(), "handshake() hung past deadline"
+        assert time.monotonic() - started < 3.0
+        assert isinstance(outcome.get("error"), SidecarTimeout), outcome
+        started = time.monotonic()
+        with pytest.raises(SidecarTimeout):
+            sup.handshake()
+        assert time.monotonic() - started < 1.0
+        assert calls == ["handshake"]
+    finally:
+        release.set()
+        thread.join(timeout=5)
+        sup._child.client = real_client
+        sup.stop()

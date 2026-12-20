@@ -388,3 +388,21 @@ SOFTWARE.
   stays in the descriptive-stats core; core unavailable fails closed
   (agreement call raises, no score fabricated).
 - LICENSE.txt unchanged verbatim copy.
+## Dual-engine thirtieth batch A: ops token report core (2026-12-20)
+- sidecar/src/ops-token-report.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC ops.token_report with Space
+  envelope guard (global_legacy bucket, payload
+  space_id/ops_space_id cross-space claim refused); JARVIS
+  ops token report rules preserved verbatim (1800-case
+  differential parity vs deleted Python, 0 mismatches).
+- src/ai/ops_console.py: Python judgement deleted, now
+  adapter over src/dual_engine/ops_token_report.py; usage rows
+  stay Python; Bot/model names identity-encoded to integer codes
+  and day strings to lexicographic ranks, only codes, ranks and
+  numeric facts cross IPC, never a name, user content or a
+  credential; core unavailable fails closed
+  (report call raises, no report fabricated).
+- LICENSE.txt unchanged verbatim copy.

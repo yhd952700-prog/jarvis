@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 240 项，未登记 17 项（标 UNREGISTERED，不编造许可证）。
+> 共 241 项，未登记 17 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -176,6 +176,7 @@
 | pyotp | 2.10.0 | MIT | low |
 | pypdf | 7.0.1 | BSD-3-Clause | low |
 | pyperclip | 1.11.0 | BSD License | low |
+| pyrage | 1.3.0 | MIT | low |
 | pysubs2 | 1.9.1 | MIT | low |
 | pytest | 9.2.0 | MIT | low |
 | pytest-asyncio | 1.5.0 | Apache-2.0 | low |
