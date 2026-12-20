@@ -1018,7 +1018,7 @@ components:
     category: tooling
     used: "yes"
     risk: low
-    action: "终端文本表格单元格宽度/截断/填充唯一权威（2026-12-19 全球扩展第二十二批分片 B：src/common/text_table.py 单出口，删 artifacts/cli 手写 east_asian_width 计宽/_pad/_render_table 与 pipelines/sinks 手写 len/ljust/切片截断两处，参差行崩溃/组合字与 ZWJ 宽度误计/ESC 直通终端/CJK 错位/后行新键丢弃 fail-closed 治愈；pyproject 直接声明 rich>=13.0.0，requirements 锁定 15.0.0、uv.lock 在册，uv.lock 直接依赖边待合并协调员锁再生）；许可证 MIT，随包实测 15.0.0。"
+    action: "终端文本表格单元格宽度/截断/填充唯一权威（2026-12-19 全球扩展第二十二批分片 B：src/common/text_table.py 单出口，删 artifacts/cli 手写 east_asian_width 计宽/_pad/_render_table 与 pipelines/sinks 手写 len/ljust/切片截断两处，参差行崩溃/组合字与 ZWJ 宽度误计/ESC 直通终端/CJK 错位/后行新键丢弃 fail-closed 治愈；pyproject 直接声明 rich>=13.0.0，requirements 锁定 15.0.0、uv.lock 在册，uv.lock 直接依赖边待合并协调员锁再生）；第二十五批分片 B 扩面 filesize 单位选取唯一权威（src/common/byte_format.py 单出口，删 artifacts/cli、backup_manager size_human/total_size_human、cli/status_commands、desktop/diagnostics 五处手写 1024 单位循环，NaN/inf/负数/bool/封顶不一致 fail-closed 治愈）；许可证 MIT，随包实测 15.0.0。"
   - name: sniffio
     import_name: sniffio
     license: "Apache Software License"

@@ -35,6 +35,7 @@ from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 from ..brand import BRAND_LOCKUP
+from ..common.byte_format import ByteFormatError, format_byte_size
 from ..common.hash_chain import sha256_text as _sha256
 from ..common.install_manifest import verify_install_hashes
 from ..common.leak_scan import (
@@ -1631,13 +1632,15 @@ def _probe_port(url: Any) -> int | None:
 
 
 def format_bytes(size: int | float) -> str:
-    """把字节数变成用户能读的大小（诊断包提示用）。"""
-    value = float(max(size, 0))
-    for unit in ("B", "KB", "MB", "GB"):
-        if value < 1024 or unit == "GB":
-            return f"{value:.0f} {unit}" if unit == "B" else f"{value:.1f} {unit}"
-        value /= 1024
-    return f"{value:.1f} GB"
+    """把字节数变成用户能读的大小（诊断包提示用）。
+
+    字节大小唯一权威 ``src.common.byte_format``（rich）；坏值回
+    既有钳零文案 ``0 B``，绝不崩溃或印 ``nan GB``。
+    """
+    try:
+        return format_byte_size(size, decimals=1, integer_bytes=True)
+    except ByteFormatError:
+        return "0 B"
 
 
 def service_guidance(

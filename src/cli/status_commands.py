@@ -21,6 +21,8 @@ import urllib.request
 from datetime import UTC, datetime
 from typing import Any
 
+from src.common.byte_format import ByteFormatError, format_byte_size
+
 
 def fetch_status_from_gateway(base_url: str, token: str | None = None) -> dict[str, Any]:
     """从正在跑的网关拉取 GET /v1/status（只读）。"""
@@ -65,15 +67,11 @@ def _fmt_time(epoch: Any) -> str:
 
 
 def _fmt_bytes(num: Any) -> str:
+    # 字节大小唯一权威 src.common.byte_format（rich）；坏值回既有「未知」
     try:
-        value = float(num)
-    except (TypeError, ValueError):
+        return format_byte_size(num, decimals=1, binary_units=True)
+    except ByteFormatError:
         return "未知"
-    for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
-        if abs(value) < 1024.0 or unit == "TiB":
-            return f"{value:.1f} {unit}"
-        value /= 1024.0
-    return f"{value:.1f} TiB"
 
 
 def _unknown_line(section: dict[str, Any]) -> str:

@@ -24,6 +24,7 @@ from collections.abc import Sequence
 from typing import Any, Dict, List, Optional
 
 from src.ai.workspace import resolve_in_workspace, workspace_root
+from src.common.byte_format import ByteFormatError, format_byte_size
 from src.common.text_table import render_text_table
 
 from .index import ArtifactIndex, default_index_path
@@ -40,14 +41,13 @@ from .report import (
 # 排版
 # --------------------------------------------------------------------------- #
 def _fmt_bytes(value: Optional[int]) -> str:
+    # 字节大小唯一权威 src.common.byte_format（rich）；坏值回既有 "-"
     if value is None:
         return "-"
-    size = float(value)
-    for unit in ("B", "KB", "MB", "GB", "TB"):
-        if size < 1024 or unit == "TB":
-            return f"{int(size)} B" if unit == "B" else f"{size:.1f} {unit}"
-        size /= 1024
-    return f"{size:.1f} TB"
+    try:
+        return format_byte_size(value, decimals=1, integer_bytes=True)
+    except ByteFormatError:
+        return "-"
 
 
 def _emit_json(payload: Dict[str, Any]) -> None:
