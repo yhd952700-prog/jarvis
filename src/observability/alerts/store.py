@@ -197,8 +197,10 @@ class AlertStore:
 
         The alert is first persisted to the JSON store (the fail-closed
         guarantee: the record always survives). It is then dispatched to the
-        configured notification sink(s) — console log, and a webhook when
-        ``JARVIS_ALERT_WEBHOOK`` is set. A sink failure is logged and swallowed;
+        configured notification sink(s) — console log, and Apprise
+        multi-channel notify when ``JARVIS_NOTIFY_URLS`` (or legacy
+        ``JARVIS_ALERT_WEBHOOK``, auto-migrated) is set. A sink failure
+        is logged and swallowed;
         it can never lose the persisted record or break the caller.
 
         Args:

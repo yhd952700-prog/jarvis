@@ -122,6 +122,8 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
         lock_root: Optional[Any] = None,
         approval_timeout_seconds: int = 1800,
         computer_registry: Optional[Any] = None,
+        teach_record_hook_factory: Optional[
+            Callable[[str], Optional[Callable[[Dict[str, Any]], Any]]]] = None,
     ) -> None:
         self._whitelist_check: WhitelistCheck = whitelist_check or deny_all_whitelist
         self._workflow_store = workflow_store
@@ -129,6 +131,10 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
         self._lock_root = lock_root
         self._approval_timeout = int(approval_timeout_seconds)
         self._computer_registry = computer_registry
+        # fe30/console Teach 钩子接线：factory(owner_account_id) ->
+        # record_hook 或 None。默认惰性走 TeachService 按 owner 查
+        # 进行中录制；注入点供测试/真机输入源替换，不造第二通道。
+        self._teach_hook_factory = teach_record_hook_factory
         self._sessions: Dict[str, Dict[str, Any]] = {}
         self._consumed_approvals: set = set()
         self._guard = threading.RLock()
@@ -165,6 +171,20 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
         except LeaseError as exc:
             raise SpaceDesktopDisabledError(exc.reason, str(exc)) from exc
 
+    def _teach_record_hook(self, owner_account_id: str):
+        """owner 归属会话的 Teach record_hook；无 owner 不喂（隐私 fail-closed）。"""
+        owner = str(owner_account_id or "").strip()
+        if not owner:
+            return None
+        if self._teach_hook_factory is not None:
+            return self._teach_hook_factory(owner)
+        try:
+            from src.tasks.teach import TeachService
+
+            return TeachService().record_hook_for_owner(owner)
+        except Exception:  # noqa: BLE001 - Teach 不可用不拖垮桌面会话
+            return None
+
     # -- lifecycle --------------------------------------------------------
     def start_session(self, *, bot_key: str = "", actor: str = "",
                       owner_account_id: str = "", space_id: str = "",
@@ -183,8 +203,10 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
         desktop, browser = self._backend_factory()
         cross = DesktopCrossProcessLock(self._lock_root) if self._lock_root is not None \
             else DesktopCrossProcessLock()
+        teach_hook = self._teach_record_hook(owner_account_id)
         controller = DesktopController(
-            desktop, browser, actor=actor or bot_key, cross_lock=cross
+            desktop, browser, actor=actor or bot_key, cross_lock=cross,
+            record_hook=teach_hook,
         )
         stack = ExitStack()
         # Serial + cross-process acquire for the WHOLE session: a second
@@ -207,6 +229,7 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
                 "status": "active", "created_at": time.time(),
                 "controller": controller, "stack": stack,
                 "pending_approval_id": "",
+                "teach_hook_wired": teach_hook is not None,
             }
         return self.session_status(session_id)
 
@@ -235,6 +258,9 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
             "desktop_backend_real": ctl.desktop_backend_real,
             "browser_backend": ctl.browser_backend_name,
             "browser_backend_real": ctl.browser_backend_real,
+            # 诚实状态：钩子已接线 != 正在录制（无进行中 Teach
+            # 录制时事件如实丢弃）；真机输入钩子仍待真机。
+            "teach_hook_wired": bool(sess.get("teach_hook_wired")),
         }
 
     def screen_frame(self, session_id: str) -> Dict[str, Any]:

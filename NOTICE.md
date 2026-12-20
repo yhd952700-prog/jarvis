@@ -175,6 +175,15 @@ or an @mention query is typed (fuzzy employee-name ranking). Full
 texts: `docs/compliance/licenses/Uqr-MIT.txt`,
 `docs/compliance/licenses/FuseJs-Apache-2.0.txt`.
 
+diff (BSD 3-Clause License, Copyright (c) 2009-2015 Kevin Decker)
+and pinyin-pro (MIT License, Copyright (c) 2022-present zh-lx):
+`diff` 9.0.0 and `pinyin-pro` 3.29.5 (npm dependencies of
+`frontend/`) extend the same lazy assist chunk: unified-diff
+parsing for selfmod proposal display and pinyin (full + initials)
+keys for Chinese employee-name @mention search. Full texts:
+`docs/compliance/licenses/Diff-BSD-3-Clause.txt`,
+`docs/compliance/licenses/PinyinPro-MIT.txt`.
+
 Workbox (MIT License, Copyright 2018 Google LLC): `frontend/src/sw.ts`
 uses workbox-core / workbox-expiration / workbox-precaching /
 workbox-routing / workbox-strategies 7.4.1 (npm, devDependencies) to
@@ -192,7 +201,7 @@ MIT licenses. Full texts ship in the npm packages and are registered
 in oss-registry.yaml.
 ## Monaco Editor (MIT)
 
-The workbench code preview bundles Monaco Editor 0.58.0
+The workbench code preview/editor bundles Monaco Editor 0.58.0
 (https://github.com/microsoft/monaco-editor) as a lazy-loaded ES
 chunk (`ui2-clean/assets/monaco*.js`, mirrored to
 `ui2-workbench/assets/` and served same-origin under
@@ -304,3 +313,9 @@ drag-and-drop authority: task cards drag onto employees/status
 columns and employees drag onto Spaces, saving through the
 existing backend faces. Full license text:
 packaging/licenses/dnd-kit-MIT.txt.
+feedparser 6.0.14 (BSD-2-Clause, https://github.com/kurtmckee/feedparser)
+is the sole RSS/Atom parsing authority for the subscription monitor
+(`src/ai/rss_monitor.py`, capability-gap shard B); its only runtime
+dependency feedparser-sgmllib 2.1.0 is PSF-2.0. Both are used
+unmodified as installed packages; license texts ship with the
+packages and are inventoried in compliance/LICENSE-INVENTORY.md.

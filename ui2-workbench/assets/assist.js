@@ -1,13 +1,13 @@
-var je = Object.defineProperty;
-var Ue = (e, t, s) => t in e ? je(e, t, { enumerable: !0, configurable: !0, writable: !0, value: s }) : e[t] = s;
-var z = (e, t, s) => Ue(e, typeof t != "symbol" ? t + "" : t, s);
-var I = /* @__PURE__ */ ((e) => (e[e.Border = -1] = "Border", e[e.Data = 0] = "Data", e[e.Function = 1] = "Function", e[e.Position = 2] = "Position", e[e.Timing = 3] = "Timing", e[e.Alignment = 4] = "Alignment", e))(I || {});
-const Ke = [0, 1], ye = [1, 0], Fe = [2, 3], ve = [3, 2], He = {
-  L: Ke,
+var He = Object.defineProperty;
+var We = (e, t, s) => t in e ? He(e, t, { enumerable: !0, configurable: !0, writable: !0, value: s }) : e[t] = s;
+var x = (e, t, s) => We(e, typeof t != "symbol" ? t + "" : t, s);
+var L = /* @__PURE__ */ ((e) => (e[e.Border = -1] = "Border", e[e.Data = 0] = "Data", e[e.Function = 1] = "Function", e[e.Position = 2] = "Position", e[e.Timing = 3] = "Timing", e[e.Alignment = 4] = "Alignment", e))(L || {});
+const je = [0, 1], ye = [1, 0], ve = [2, 3], be = [3, 2], Ue = {
+  L: je,
   M: ye,
-  Q: Fe,
-  H: ve
-}, We = /^\d*$/, Ye = /^[A-Z0-9 $%*+./:-]*$/, G = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:", oe = 1, ce = 40, ge = 3, Ve = 3, O = 40, Ge = 10, Se = [
+  Q: ve,
+  H: be
+}, Ke = /^\d*$/, Ge = /^[A-Z0-9 $%*+./:-]*$/, Q = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:", ae = 1, ue = 40, me = 3, Ye = 3, H = 40, Ve = 10, ke = [
   // Version: (note that index 0 is for padding, and is set to an illegal value)
   // 0,  1,  2,  3,  4,  5,  6,  7,  8,  9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40    Error correction level
   [-1, 7, 10, 15, 20, 26, 18, 20, 24, 30, 18, 20, 24, 26, 30, 22, 24, 28, 30, 28, 28, 28, 28, 30, 30, 26, 28, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30],
@@ -18,7 +18,7 @@ const Ke = [0, 1], ye = [1, 0], Fe = [2, 3], ve = [3, 2], He = {
   // Quartile
   [-1, 17, 28, 22, 16, 22, 28, 26, 26, 24, 28, 24, 28, 22, 24, 24, 30, 28, 28, 26, 28, 30, 24, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30]
   // High
-], ke = [
+], Se = [
   // Version: (note that index 0 is for padding, and is set to an illegal value)
   // 0, 1, 2, 3, 4, 5, 6, 7, 8, 9,10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40    Error correction level
   [-1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 4, 4, 4, 4, 4, 6, 6, 6, 6, 7, 8, 8, 9, 9, 10, 12, 12, 12, 13, 14, 15, 16, 17, 18, 19, 19, 20, 21, 22, 24, 25],
@@ -40,16 +40,16 @@ class Xe {
     /* -- Fields -- */
     // The width and height of this QR Code, measured in modules, between
     // 21 and 177 (inclusive). This is equal to version * 4 + 17.
-    z(this, "size");
+    x(this, "size");
     // The index of the mask pattern used in this QR Code, which is between 0 and 7 (inclusive).
     // Even if a QR Code is created with automatic masking requested (mask = -1),
     // the resulting object still has a mask value between 0 and 7.
-    z(this, "mask");
+    x(this, "mask");
     // The modules of this QR Code (false = light, true = dark).
     // Immutable after constructor finishes. Accessed through getModule().
-    z(this, "modules", []);
-    z(this, "types", []);
-    if (this.version = t, this.ecc = s, t < oe || t > ce)
+    x(this, "modules", []);
+    x(this, "types", []);
+    if (this.version = t, this.ecc = s, t < ae || t > ue)
       throw new RangeError("Version value out of range");
     if (i < -1 || i > 7)
       throw new RangeError("Mask value out of range");
@@ -61,10 +61,10 @@ class Xe {
     const o = this.addEccAndInterleave(n);
     if (this.drawCodewords(o), i === -1) {
       let c = 1e9;
-      for (let u = 0; u < 8; u++) {
-        this.applyMask(u), this.drawFormatBits(u);
-        const h = this.getPenaltyScore();
-        h < c && (i = u, c = h), this.applyMask(u);
+      for (let a = 0; a < 8; a++) {
+        this.applyMask(a), this.drawFormatBits(a);
+        const u = this.getPenaltyScore();
+        u < c && (i = a, c = u), this.applyMask(a);
       }
     }
     this.mask = i, this.applyMask(i), this.drawFormatBits(i);
@@ -80,7 +80,7 @@ class Xe {
   // Reads this object's version field, and draws and marks all function modules.
   drawFunctionPatterns() {
     for (let n = 0; n < this.size; n++)
-      this.setFunctionModule(6, n, n % 2 === 0, I.Timing), this.setFunctionModule(n, 6, n % 2 === 0, I.Timing);
+      this.setFunctionModule(6, n, n % 2 === 0, L.Timing), this.setFunctionModule(n, 6, n % 2 === 0, L.Timing);
     this.drawFinderPattern(3, 3), this.drawFinderPattern(this.size - 4, 3), this.drawFinderPattern(3, this.size - 4);
     const t = this.getAlignmentPatternPositions(), s = t.length;
     for (let n = 0; n < s; n++)
@@ -97,14 +97,14 @@ class Xe {
       n = n << 1 ^ (n >>> 9) * 1335;
     const i = (s << 10 | n) ^ 21522;
     for (let r = 0; r <= 5; r++)
-      this.setFunctionModule(8, r, v(i, r));
-    this.setFunctionModule(8, 7, v(i, 6)), this.setFunctionModule(8, 8, v(i, 7)), this.setFunctionModule(7, 8, v(i, 8));
+      this.setFunctionModule(8, r, D(i, r));
+    this.setFunctionModule(8, 7, D(i, 6)), this.setFunctionModule(8, 8, D(i, 7)), this.setFunctionModule(7, 8, D(i, 8));
     for (let r = 9; r < 15; r++)
-      this.setFunctionModule(14 - r, 8, v(i, r));
+      this.setFunctionModule(14 - r, 8, D(i, r));
     for (let r = 0; r < 8; r++)
-      this.setFunctionModule(this.size - 1 - r, 8, v(i, r));
+      this.setFunctionModule(this.size - 1 - r, 8, D(i, r));
     for (let r = 8; r < 15; r++)
-      this.setFunctionModule(8, this.size - 15 + r, v(i, r));
+      this.setFunctionModule(8, this.size - 15 + r, D(i, r));
     this.setFunctionModule(8, this.size - 8, !0);
   }
   // Draws two copies of the version bits (with its own error correction code),
@@ -117,7 +117,7 @@ class Xe {
       t = t << 1 ^ (t >>> 11) * 7973;
     const s = this.version << 12 | t;
     for (let n = 0; n < 18; n++) {
-      const i = v(s, n), r = this.size - 11 + n % 3, o = Math.floor(n / 3);
+      const i = D(s, n), r = this.size - 11 + n % 3, o = Math.floor(n / 3);
       this.setFunctionModule(r, o, i), this.setFunctionModule(o, r, i);
     }
   }
@@ -127,7 +127,7 @@ class Xe {
     for (let n = -4; n <= 4; n++)
       for (let i = -4; i <= 4; i++) {
         const r = Math.max(Math.abs(i), Math.abs(n)), o = t + i, c = s + n;
-        o >= 0 && o < this.size && c >= 0 && c < this.size && this.setFunctionModule(o, c, r !== 2 && r !== 4, I.Position);
+        o >= 0 && o < this.size && c >= 0 && c < this.size && this.setFunctionModule(o, c, r !== 2 && r !== 4, L.Position);
       }
   }
   // Draws a 5*5 alignment pattern, with the center module
@@ -139,12 +139,12 @@ class Xe {
           t + i,
           s + n,
           Math.max(Math.abs(i), Math.abs(n)) !== 1,
-          I.Alignment
+          L.Alignment
         );
   }
   // Sets the color of a module and marks it as a function module.
   // Only used by the constructor. Coordinates must be in bounds.
-  setFunctionModule(t, s, n, i = I.Function) {
+  setFunctionModule(t, s, n, i = L.Function) {
     this.modules[s][t] = n, this.types[s][t] = i;
   }
   /* -- Private helper methods for constructor: Codewords and masking -- */
@@ -152,34 +152,34 @@ class Xe {
   // codewords appended to it, based on this object's version and error correction level.
   addEccAndInterleave(t) {
     const s = this.version, n = this.ecc;
-    if (t.length !== x(s, n))
+    if (t.length !== j(s, n))
       throw new RangeError("Invalid argument");
-    const i = ke[n[0]][s], r = Se[n[0]][s], o = Math.floor(J(s) / 8), c = i - o % i, u = Math.floor(o / i), h = [], a = it(r);
-    for (let f = 0, d = 0; f < i; f++) {
-      const m = t.slice(d, d + u - r + (f < c ? 0 : 1));
-      d += m.length;
-      const A = rt(m, a);
-      f < c && m.push(0), h.push(m.concat(A));
+    const i = Se[n[0]][s], r = ke[n[0]][s], o = Math.floor(Z(s) / 8), c = i - o % i, a = Math.floor(o / i), u = [], l = it(r);
+    for (let g = 0, A = 0; g < i; g++) {
+      const f = t.slice(A, A + a - r + (g < c ? 0 : 1));
+      A += f.length;
+      const h = rt(f, l);
+      g < c && f.push(0), u.push(f.concat(h));
     }
-    const l = [];
-    for (let f = 0; f < h[0].length; f++)
-      h.forEach((d, m) => {
-        (f !== u - r || m >= c) && l.push(d[f]);
+    const d = [];
+    for (let g = 0; g < u[0].length; g++)
+      u.forEach((A, f) => {
+        (g !== a - r || f >= c) && d.push(A[g]);
       });
-    return l;
+    return d;
   }
   // Draws the given sequence of 8-bit codewords (data and error correction) onto the entire
   // data area of this QR Code. Function modules need to be marked off before this is called.
   drawCodewords(t) {
-    if (t.length !== Math.floor(J(this.version) / 8))
+    if (t.length !== Math.floor(Z(this.version) / 8))
       throw new RangeError("Invalid argument");
     let s = 0;
     for (let n = this.size - 1; n >= 1; n -= 2) {
       n === 6 && (n = 5);
       for (let i = 0; i < this.size; i++)
         for (let r = 0; r < 2; r++) {
-          const o = n - r, u = (n + 1 & 2) === 0 ? this.size - 1 - i : i;
-          !this.types[u][o] && s < t.length * 8 && (this.modules[u][o] = v(t[s >>> 3], 7 - (s & 7)), s++);
+          const o = n - r, a = (n + 1 & 2) === 0 ? this.size - 1 - i : i;
+          !this.types[a][o] && s < t.length * 8 && (this.modules[a][o] = D(t[s >>> 3], 7 - (s & 7)), s++);
         }
     }
   }
@@ -231,28 +231,28 @@ class Xe {
     let t = 0;
     for (let r = 0; r < this.size; r++) {
       let o = !1, c = 0;
-      const u = [0, 0, 0, 0, 0, 0, 0];
-      for (let h = 0; h < this.size; h++)
-        this.modules[r][h] === o ? (c++, c === 5 ? t += ge : c > 5 && t++) : (this.finderPenaltyAddHistory(c, u), o || (t += this.finderPenaltyCountPatterns(u) * O), o = this.modules[r][h], c = 1);
-      t += this.finderPenaltyTerminateAndCount(o, c, u) * O;
+      const a = [0, 0, 0, 0, 0, 0, 0];
+      for (let u = 0; u < this.size; u++)
+        this.modules[r][u] === o ? (c++, c === 5 ? t += me : c > 5 && t++) : (this.finderPenaltyAddHistory(c, a), o || (t += this.finderPenaltyCountPatterns(a) * H), o = this.modules[r][u], c = 1);
+      t += this.finderPenaltyTerminateAndCount(o, c, a) * H;
     }
     for (let r = 0; r < this.size; r++) {
       let o = !1, c = 0;
-      const u = [0, 0, 0, 0, 0, 0, 0];
-      for (let h = 0; h < this.size; h++)
-        this.modules[h][r] === o ? (c++, c === 5 ? t += ge : c > 5 && t++) : (this.finderPenaltyAddHistory(c, u), o || (t += this.finderPenaltyCountPatterns(u) * O), o = this.modules[h][r], c = 1);
-      t += this.finderPenaltyTerminateAndCount(o, c, u) * O;
+      const a = [0, 0, 0, 0, 0, 0, 0];
+      for (let u = 0; u < this.size; u++)
+        this.modules[u][r] === o ? (c++, c === 5 ? t += me : c > 5 && t++) : (this.finderPenaltyAddHistory(c, a), o || (t += this.finderPenaltyCountPatterns(a) * H), o = this.modules[u][r], c = 1);
+      t += this.finderPenaltyTerminateAndCount(o, c, a) * H;
     }
     for (let r = 0; r < this.size - 1; r++)
       for (let o = 0; o < this.size - 1; o++) {
         const c = this.modules[r][o];
-        c === this.modules[r][o + 1] && c === this.modules[r + 1][o] && c === this.modules[r + 1][o + 1] && (t += Ve);
+        c === this.modules[r][o + 1] && c === this.modules[r + 1][o] && c === this.modules[r + 1][o + 1] && (t += Ye);
       }
     let s = 0;
     for (const r of this.modules)
       s = r.reduce((o, c) => o + (c ? 1 : 0), s);
     const n = this.size * this.size, i = Math.ceil(Math.abs(s * 20 - n * 10) / n) - 1;
-    return t += i * Ge, t;
+    return t += i * Ve, t;
   }
   /* -- Private helper functions -- */
   // Returns an ascending list of positions of alignment patterns for this version number.
@@ -283,16 +283,16 @@ class Xe {
     s[0] === 0 && (t += this.size), s.pop(), s.unshift(t);
   }
 }
-function S(e, t, s) {
+function I(e, t, s) {
   if (t < 0 || t > 31 || e >>> t)
     throw new RangeError("Value out of range");
   for (let n = t - 1; n >= 0; n--)
     s.push(e >>> n & 1);
 }
-function v(e, t) {
+function D(e, t) {
   return (e >>> t & 1) !== 0;
 }
-class ue {
+class le {
   // Creates a new QR Code segment with the given attributes and data.
   // The character count (numChars) must agree with the mode and the bit buffer length,
   // but the constraint isn't checked. The given bit buffer is cloned and stored.
@@ -307,45 +307,45 @@ class ue {
     return this.bitData.slice();
   }
 }
-const Je = [1, 10, 12, 14], Qe = [2, 9, 11, 13], Ze = [4, 8, 16, 16];
+const Qe = [1, 10, 12, 14], Je = [2, 9, 11, 13], Ze = [4, 8, 16, 16];
 function De(e, t) {
   return e[Math.floor((t + 7) / 17) + 1];
 }
-function Be(e) {
+function Ie(e) {
   const t = [];
   for (const s of e)
-    S(s, 8, t);
-  return new ue(Ze, e.length, t);
+    I(s, 8, t);
+  return new le(Ze, e.length, t);
 }
 function qe(e) {
-  if (!Ie(e))
+  if (!Be(e))
     throw new RangeError("String contains non-numeric characters");
   const t = [];
   for (let s = 0; s < e.length; ) {
     const n = Math.min(e.length - s, 3);
-    S(Number.parseInt(e.substring(s, s + n), 10), n * 3 + 1, t), s += n;
+    I(Number.parseInt(e.substring(s, s + n), 10), n * 3 + 1, t), s += n;
   }
-  return new ue(Je, e.length, t);
+  return new le(Qe, e.length, t);
 }
 function et(e) {
-  if (!be(e))
+  if (!Ne(e))
     throw new RangeError("String contains unencodable characters in alphanumeric mode");
   const t = [];
   let s;
   for (s = 0; s + 2 <= e.length; s += 2) {
-    let n = G.indexOf(e.charAt(s)) * 45;
-    n += G.indexOf(e.charAt(s + 1)), S(n, 11, t);
+    let n = Q.indexOf(e.charAt(s)) * 45;
+    n += Q.indexOf(e.charAt(s + 1)), I(n, 11, t);
   }
-  return s < e.length && S(G.indexOf(e.charAt(s)), 6, t), new ue(Qe, e.length, t);
+  return s < e.length && I(Q.indexOf(e.charAt(s)), 6, t), new le(Je, e.length, t);
 }
 function tt(e) {
-  return e === "" ? [] : Ie(e) ? [qe(e)] : be(e) ? [et(e)] : [Be(nt(e))];
+  return e === "" ? [] : Be(e) ? [qe(e)] : Ne(e) ? [et(e)] : [Ie(nt(e))];
 }
-function Ie(e) {
-  return We.test(e);
+function Be(e) {
+  return Ke.test(e);
 }
-function be(e) {
-  return Ye.test(e);
+function Ne(e) {
+  return Ge.test(e);
 }
 function st(e, t) {
   let s = 0;
@@ -364,8 +364,8 @@ function nt(e) {
     e.charAt(s) !== "%" ? t.push(e.charCodeAt(s)) : (t.push(Number.parseInt(e.substring(s + 1, s + 3), 16)), s += 2);
   return t;
 }
-function J(e) {
-  if (e < oe || e > ce)
+function Z(e) {
+  if (e < ae || e > ue)
     throw new RangeError("Version number out of range");
   let t = (16 * e + 128) * e + 64;
   if (e >= 2) {
@@ -374,8 +374,8 @@ function J(e) {
   }
   return t;
 }
-function x(e, t) {
-  return Math.floor(J(e) / 8) - Se[t[0]][e] * ke[t[0]][e];
+function j(e, t) {
+  return Math.floor(Z(e) / 8) - ke[t[0]][e] * Se[t[0]][e];
 }
 function it(e) {
   if (e < 1 || e > 255)
@@ -387,8 +387,8 @@ function it(e) {
   let s = 1;
   for (let n = 0; n < e; n++) {
     for (let i = 0; i < t.length; i++)
-      t[i] = Q(t[i], s), i + 1 < t.length && (t[i] ^= t[i + 1]);
-    s = Q(s, 2);
+      t[i] = q(t[i], s), i + 1 < t.length && (t[i] ^= t[i + 1]);
+    s = q(s, 2);
   }
   return t;
 }
@@ -396,11 +396,11 @@ function rt(e, t) {
   const s = t.map((n) => 0);
   for (const n of e) {
     const i = n ^ s.shift();
-    s.push(0), t.forEach((r, o) => s[o] ^= Q(r, i));
+    s.push(0), t.forEach((r, o) => s[o] ^= q(r, i));
   }
   return s;
 }
-function Q(e, t) {
+function q(e, t) {
   if (e >>> 8 || t >>> 8)
     throw new RangeError("Byte out of range");
   let s = 0;
@@ -409,35 +409,35 @@ function Q(e, t) {
   return s;
 }
 function ot(e, t, s = 1, n = 40, i = -1, r = !0) {
-  if (!(oe <= s && s <= n && n <= ce) || i < -1 || i > 7)
+  if (!(ae <= s && s <= n && n <= ue) || i < -1 || i > 7)
     throw new RangeError("Invalid value");
   let o, c;
   for (o = s; ; o++) {
-    const l = x(o, t) * 8, f = st(e, o);
-    if (f <= l) {
-      c = f;
+    const d = j(o, t) * 8, g = st(e, o);
+    if (g <= d) {
+      c = g;
       break;
     }
     if (o >= n)
       throw new RangeError("Data too long");
   }
-  for (const l of [ye, Fe, ve])
-    r && c <= x(o, l) * 8 && (t = l);
-  const u = [];
-  for (const l of e) {
-    S(l.mode[0], 4, u), S(l.numChars, De(l.mode, o), u);
-    for (const f of l.getData())
-      u.push(f);
+  for (const d of [ye, ve, be])
+    r && c <= j(o, d) * 8 && (t = d);
+  const a = [];
+  for (const d of e) {
+    I(d.mode[0], 4, a), I(d.numChars, De(d.mode, o), a);
+    for (const g of d.getData())
+      a.push(g);
   }
-  const h = x(o, t) * 8;
-  S(0, Math.min(4, h - u.length), u), S(0, (8 - u.length % 8) % 8, u);
-  for (let l = 236; u.length < h; l ^= 253)
-    S(l, 8, u);
-  const a = Array.from({ length: Math.ceil(u.length / 8) }, () => 0);
-  return u.forEach((l, f) => a[f >>> 3] |= l << 7 - (f & 7)), new Xe(o, t, a, i);
+  const u = j(o, t) * 8;
+  I(0, Math.min(4, u - a.length), a), I(0, (8 - a.length % 8) % 8, a);
+  for (let d = 236; a.length < u; d ^= 253)
+    I(d, 8, a);
+  const l = Array.from({ length: Math.ceil(a.length / 8) }, () => 0);
+  return a.forEach((d, g) => l[g >>> 3] |= d << 7 - (g & 7)), new Xe(o, t, l, i);
 }
 function ct(e, t) {
-  var l;
+  var d;
   const {
     ecc: s = "L",
     boostEcc: n = !1,
@@ -445,26 +445,26 @@ function ct(e, t) {
     maxVersion: r = 40,
     maskPattern: o = -1,
     border: c = 1
-  } = t || {}, u = typeof e == "string" ? tt(e) : Array.isArray(e) ? [Be(e)] : void 0;
-  if (!u)
+  } = t || {}, a = typeof e == "string" ? tt(e) : Array.isArray(e) ? [Ie(e)] : void 0;
+  if (!a)
     throw new Error(`uqr only supports encoding string and binary data, but got: ${typeof e}`);
-  const h = ot(
-    u,
-    He[s],
+  const u = ot(
+    a,
+    Ue[s],
     i,
     r,
     o,
     n
-  ), a = ut({
-    version: h.version,
-    maskPattern: h.mask,
-    size: h.size,
-    data: h.modules,
-    types: h.types
+  ), l = at({
+    version: u.version,
+    maskPattern: u.mask,
+    size: u.size,
+    data: u.modules,
+    types: u.types
   }, c);
-  return t != null && t.invert && (a.data = a.data.map((f) => f.map((d) => !d))), (l = t == null ? void 0 : t.onEncoded) == null || l.call(t, a), a;
+  return t != null && t.invert && (l.data = l.data.map((g) => g.map((A) => !A))), (d = t == null ? void 0 : t.onEncoded) == null || d.call(t, l), l;
 }
-function ut(e, t = 1) {
+function at(e, t = 1) {
   if (!t)
     return e;
   const { size: s } = e, n = s + t * 2;
@@ -474,7 +474,7 @@ function ut(e, t = 1) {
   });
   for (let r = 0; r < t; r++)
     e.data.unshift(Array.from({ length: n }, (o) => !1)), e.data.push(Array.from({ length: n }, (o) => !1));
-  const i = I.Border;
+  const i = L.Border;
   e.types.forEach((r) => {
     for (let o = 0; o < t; o++)
       r.unshift(i), r.push(i);
@@ -483,44 +483,44 @@ function ut(e, t = 1) {
     e.types.unshift(Array.from({ length: n }, (o) => i)), e.types.push(Array.from({ length: n }, (o) => i));
   return e;
 }
-function me(e) {
+function Ae(e) {
   return e.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
-function ht(e, t = {}) {
+function ut(e, t = {}) {
   const s = ct(e, t), {
     pixelSize: n = 10,
     whiteColor: i = "white",
     blackColor: r = "black"
   } = t, o = s.size * n, c = s.size * n;
-  let u = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${c} ${o}">`;
-  const h = [];
-  for (let a = 0; a < s.size; a++)
-    for (let l = 0; l < s.size; l++) {
-      const f = l * n, d = a * n;
-      s.data[a][l] && h.push(`M${f},${d}h${n}v${n}h-${n}z`);
+  let a = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${c} ${o}">`;
+  const u = [];
+  for (let l = 0; l < s.size; l++)
+    for (let d = 0; d < s.size; d++) {
+      const g = d * n, A = l * n;
+      s.data[l][d] && u.push(`M${g},${A}h${n}v${n}h-${n}z`);
     }
-  return u += `<rect fill="${me(i)}" width="${c}" height="${o}"/>`, u += `<path fill="${me(r)}" d="${h.join("")}"/>`, u += "</svg>", u;
+  return a += `<rect fill="${Ae(i)}" width="${c}" height="${o}"/>`, a += `<path fill="${Ae(r)}" d="${u.join("")}"/>`, a += "</svg>", a;
 }
-function k(e) {
-  return Array.isArray ? Array.isArray(e) : Te(e) === "[object Array]";
+function B(e) {
+  return Array.isArray ? Array.isArray(e) : Le(e) === "[object Array]";
 }
-function at(e) {
+function lt(e) {
   if (typeof e == "string") return e;
   if (typeof e == "bigint") return e.toString();
   const t = e + "";
   return t == "0" && 1 / e == -1 / 0 ? "-0" : t;
 }
-function Z(e) {
-  return e == null ? "" : at(e);
+function ee(e) {
+  return e == null ? "" : lt(e);
 }
-function C(e) {
+function y(e) {
   return typeof e == "string";
 }
-function j(e) {
+function U(e) {
   return typeof e == "number";
 }
-function lt(e) {
-  return e === !0 || e === !1 || ft(e) && Te(e) == "[object Boolean]";
+function ht(e) {
+  return e === !0 || e === !1 || ft(e) && Le(e) == "[object Boolean]";
 }
 function Re(e) {
   return typeof e == "object";
@@ -528,22 +528,22 @@ function Re(e) {
 function ft(e) {
   return Re(e) && e !== null;
 }
-function w(e) {
+function k(e) {
   return e != null;
 }
-function $(e) {
+function W(e) {
   return !e.trim().length;
 }
-function Te(e) {
+function Le(e) {
   return e == null ? e === void 0 ? "[object Undefined]" : "[object Null]" : Object.prototype.toString.call(e);
 }
-const dt = "Incorrect 'index' type", q = "Invalid doc index: must be a non-negative integer within the bounds of the docs array", gt = (e) => `Invalid value for key ${e}`, mt = (e) => `Pattern length exceeds max of ${e}.`, At = (e) => `Missing ${e} property in key`, pt = (e) => `Property 'weight' in key '${e}' must be a positive integer`, Ct = "Fuse.match does not support useTokenSearch: token search requires corpus-level statistics (df, fieldCount) that a one-off string comparison does not have. Use new Fuse(...).search(...) instead.", Ae = Object.prototype.hasOwnProperty;
+const dt = "Incorrect 'index' type", te = "Invalid doc index: must be a non-negative integer within the bounds of the docs array", gt = (e) => `Invalid value for key ${e}`, mt = (e) => `Pattern length exceeds max of ${e}.`, At = (e) => `Missing ${e} property in key`, pt = (e) => `Property 'weight' in key '${e}' must be a positive integer`, wt = "Fuse.match does not support useTokenSearch: token search requires corpus-level statistics (df, fieldCount) that a one-off string comparison does not have. Use new Fuse(...).search(...) instead.", pe = Object.prototype.hasOwnProperty;
 var Mt = class {
   constructor(e) {
     this._keys = [], this._keyMap = {};
     let t = 0;
     e.forEach((s) => {
-      const n = ze(s);
+      const n = Te(s);
       this._keys.push(n), this._keyMap[n.id] = n, t += n.weight;
     }), this._keys.forEach((s) => {
       s.weight /= t;
@@ -559,16 +559,16 @@ var Mt = class {
     return JSON.stringify(this._keys);
   }
 };
-function ze(e) {
+function Te(e) {
   let t = null, s = null, n = null, i = 1, r = null;
-  if (C(e) || k(e))
-    n = e, t = pe(e), s = U(e);
+  if (y(e) || B(e))
+    n = e, t = we(e), s = K(e);
   else {
-    if (!Ae.call(e, "name")) throw new Error(At("name"));
+    if (!pe.call(e, "name")) throw new Error(At("name"));
     const o = e.name;
-    if (n = o, Ae.call(e, "weight") && e.weight !== void 0 && (i = e.weight, i <= 0))
-      throw new Error(pt(U(o)));
-    t = pe(o), s = U(o), r = e.getFn ?? null;
+    if (n = o, pe.call(e, "weight") && e.weight !== void 0 && (i = e.weight, i <= 0))
+      throw new Error(pt(K(o)));
+    t = we(o), s = K(o), r = e.getFn ?? null;
   }
   return {
     path: t,
@@ -578,75 +578,75 @@ function ze(e) {
     getFn: r
   };
 }
-function pe(e) {
-  return k(e) ? e : e.split(".");
+function we(e) {
+  return B(e) ? e : e.split(".");
 }
-function U(e) {
-  return k(e) ? e.join(".") : e;
+function K(e) {
+  return B(e) ? e.join(".") : e;
 }
-function Et(e, t) {
+function Ct(e, t) {
   const s = [];
   let n = !1;
-  const i = (r, o, c, u) => {
-    if (w(r))
-      if (!o[c]) s.push(u !== void 0 ? {
+  const i = (r, o, c, a) => {
+    if (k(r))
+      if (!o[c]) s.push(a !== void 0 ? {
         v: r,
-        i: u
+        i: a
       } : r);
       else {
-        const h = r[o[c]];
-        if (!w(h)) return;
-        if (c === o.length - 1 && (C(h) || j(h) || lt(h) || typeof h == "bigint")) s.push(u !== void 0 ? {
-          v: Z(h),
-          i: u
-        } : Z(h));
-        else if (k(h)) {
+        const u = r[o[c]];
+        if (!k(u)) return;
+        if (c === o.length - 1 && (y(u) || U(u) || ht(u) || typeof u == "bigint")) s.push(a !== void 0 ? {
+          v: ee(u),
+          i: a
+        } : ee(u));
+        else if (B(u)) {
           n = !0;
-          for (let a = 0, l = h.length; a < l; a += 1) i(h[a], o, c + 1, a);
-        } else o.length && i(h, o, c + 1, u);
+          for (let l = 0, d = u.length; l < d; l += 1) i(u[l], o, c + 1, l);
+        } else o.length && i(u, o, c + 1, a);
       }
   };
-  return i(e, C(t) ? t.split(".") : t, 0), n ? s : s[0];
+  return i(e, y(t) ? t.split(".") : t, 0), n ? s : s[0];
 }
-const wt = {
+const Et = {
   includeMatches: !1,
   findAllMatches: !1,
   minMatchCharLength: 1
-}, _t = {
+}, Ft = {
   isCaseSensitive: !1,
   ignoreDiacritics: !1,
   includeScore: !1,
   keys: [],
   shouldSort: !0,
   sortFn: (e, t) => e.score === t.score ? e.idx < t.idx ? -1 : 1 : e.score < t.score ? -1 : 1
-}, yt = {
+}, _t = {
   location: 0,
   threshold: 0.6,
   distance: 100
-}, Ft = {
+}, yt = {
   useExtendedSearch: !1,
   useTokenSearch: !1,
   tokenize: void 0,
   tokenMatch: "any",
-  getFn: Et,
+  getFn: Ct,
   ignoreLocation: !1,
   ignoreFieldNorm: !1,
   fieldNormWeight: 1
-}, g = Object.freeze({
+}, p = Object.freeze({
+  ...Ft,
+  ...Et,
   ..._t,
-  ...wt,
-  ...yt,
-  ...Ft
+  ...yt
 });
 function vt(e) {
   return e >= 9 && e <= 13 || e === 32 || e === 160;
 }
-function St(e = 1, t = 3) {
+function bt(e = 1, t = 3) {
   const s = /* @__PURE__ */ new Map(), n = Math.pow(10, t);
   return {
     get(i) {
       let r = 0, o = !1;
-      for (let u = 0; u < i.length; u++) vt(i.charCodeAt(u)) ? o = !1 : o || (r++, o = !0);
+      for (let a = 0; a < i.length; a++) vt(i.charCodeAt(a)) ? o = !1 : o || (r++, o = !0);
       if (r === 0 && (r = 1), s.has(r)) return s.get(r);
       const c = Math.round(n / Math.pow(r, 0.5 * e)) / n;
       return s.set(r, c), c;
@@ -657,8 +657,8 @@ function St(e = 1, t = 3) {
   };
 }
 var he = class {
-  constructor({ getFn: e = g.getFn, fieldNormWeight: t = g.fieldNormWeight } = {}) {
-    this.norm = St(t, 3), this.getFn = e, this.isCreated = !1, this.docs = [], this.keys = [], this._keysMap = {}, this.setIndexRecords();
+  constructor({ getFn: e = p.getFn, fieldNormWeight: t = p.fieldNormWeight } = {}) {
+    this.norm = bt(t, 3), this.getFn = e, this.isCreated = !1, this.docs = [], this.keys = [], this._keysMap = {}, this.setIndexRecords();
   }
   setSources(e = []) {
     this.docs = e;
@@ -677,7 +677,7 @@ var he = class {
     const e = this.docs.length;
     this.records = new Array(e);
     let t = 0;
-    if (C(this.docs[0])) for (let s = 0; s < e; s++) {
+    if (y(this.docs[0])) for (let s = 0; s < e; s++) {
       const n = this._createStringRecord(this.docs[s], s);
       n && (this.records[t++] = n);
     }
@@ -685,8 +685,8 @@ var he = class {
     this.records.length = t, this.norm.clear();
   }
   add(e, t) {
-    if (!Number.isInteger(t) || t < 0) throw new Error(q);
-    if (C(e)) {
+    if (!Number.isInteger(t) || t < 0) throw new Error(te);
+    if (y(e)) {
       const n = this._createStringRecord(e, t);
       return n && this.records.push(n), n;
     }
@@ -694,7 +694,7 @@ var he = class {
     return this.records.push(s), s;
   }
   removeAt(e) {
-    if (!Number.isInteger(e) || e < 0) throw new Error(q);
+    if (!Number.isInteger(e) || e < 0) throw new Error(te);
     for (let t = 0, s = this.records.length; t < s; t += 1) if (this.records[t].i === e) {
       this.records.splice(t, 1);
       break;
@@ -723,7 +723,7 @@ var he = class {
     return this.records.length;
   }
   _createStringRecord(e, t) {
-    return !w(e) || $(e) ? null : {
+    return !k(e) || W(e) ? null : {
       v: e,
       i: t,
       n: this.norm.get(e)
@@ -736,36 +736,36 @@ var he = class {
     };
     for (let n = 0, i = this.keys.length; n < i; n++) {
       const r = this.keys[n], o = r.getFn ? r.getFn(e) : this.getFn(e, r.path);
-      if (w(o)) {
-        if (k(o)) {
+      if (k(o)) {
+        if (B(o)) {
           const c = [];
-          for (let u = 0, h = o.length; u < h; u += 1) {
-            const a = o[u];
-            if (w(a)) {
-              if (C(a)) {
-                if (!$(a)) {
-                  const l = {
-                    v: a,
-                    i: u,
-                    n: this.norm.get(a)
-                  };
-                  c.push(l);
-                }
-              } else if (w(a.v)) {
-                const l = C(a.v) ? a.v : Z(a.v);
-                if (!$(l)) {
-                  const f = {
+          for (let a = 0, u = o.length; a < u; a += 1) {
+            const l = o[a];
+            if (k(l)) {
+              if (y(l)) {
+                if (!W(l)) {
+                  const d = {
                     v: l,
-                    i: a.i,
+                    i: a,
                     n: this.norm.get(l)
                   };
-                  c.push(f);
+                  c.push(d);
+                }
+              } else if (k(l.v)) {
+                const d = y(l.v) ? l.v : ee(l.v);
+                if (!W(d)) {
+                  const g = {
+                    v: d,
+                    i: l.i,
+                    n: this.norm.get(d)
+                  };
+                  c.push(g);
                 }
               }
             }
           }
           s.$[n] = c;
-        } else if (C(o) && !$(o)) {
+        } else if (y(o) && !W(o)) {
           const c = {
             v: o,
             n: this.norm.get(o)
@@ -783,21 +783,21 @@ var he = class {
     };
   }
 };
-function Ne(e, t, { getFn: s = g.getFn, fieldNormWeight: n = g.fieldNormWeight } = {}) {
+function ze(e, t, { getFn: s = p.getFn, fieldNormWeight: n = p.fieldNormWeight } = {}) {
   const i = new he({
     getFn: s,
     fieldNormWeight: n
   });
-  return i.setKeys(e.map(ze)), i.setSources(t), i.create(), i;
+  return i.setKeys(e.map(Te)), i.setSources(t), i.create(), i;
 }
-function kt(e, { getFn: t = g.getFn, fieldNormWeight: s = g.fieldNormWeight } = {}) {
+function kt(e, { getFn: t = p.getFn, fieldNormWeight: s = p.fieldNormWeight } = {}) {
   const { keys: n, records: i } = e, r = new he({
     getFn: t,
     fieldNormWeight: s
   });
   return r.setKeys(n), r.setIndexRecords(i), r;
 }
-function Dt(e = [], t = g.minMatchCharLength) {
+function St(e = [], t = p.minMatchCharLength) {
   const s = [];
   let n = -1, i = -1, r = 0;
   for (let o = e.length; r < o; r += 1) {
@@ -806,59 +806,59 @@ function Dt(e = [], t = g.minMatchCharLength) {
   }
   return e[r - 1] && r - n >= t && s.push([n, r - 1]), s;
 }
-function Bt(e, t, s, { location: n = g.location, distance: i = g.distance, threshold: r = g.threshold, findAllMatches: o = g.findAllMatches, minMatchCharLength: c = g.minMatchCharLength, includeMatches: u = g.includeMatches, ignoreLocation: h = g.ignoreLocation } = {}) {
+function Dt(e, t, s, { location: n = p.location, distance: i = p.distance, threshold: r = p.threshold, findAllMatches: o = p.findAllMatches, minMatchCharLength: c = p.minMatchCharLength, includeMatches: a = p.includeMatches, ignoreLocation: u = p.ignoreLocation } = {}) {
   if (t.length > 32) throw new Error(mt(32));
-  const a = t.length, l = e.length, f = Math.max(0, Math.min(n, l));
-  let d = r, m = f;
-  const A = (p, M) => {
-    const _ = p / a;
-    if (h) return _;
-    const T = Math.abs(f - M);
-    return i ? _ + T / i : T ? 1 : _;
-  }, E = c > 1 || u, y = E ? Array(l) : [];
-  let b;
-  for (; (b = e.indexOf(t, m)) > -1; ) {
-    const p = A(0, b);
-    if (d = Math.min(p, d), m = b + a, E) {
-      let M = 0;
-      for (; M < a; )
-        y[b + M] = 1, M += 1;
+  const l = t.length, d = e.length, g = Math.max(0, Math.min(n, d));
+  let A = r, f = g;
+  const h = (E, F) => {
+    const v = E / l;
+    if (u) return v;
+    const P = Math.abs(g - F);
+    return i ? v + P / i : P ? 1 : v;
+  }, m = c > 1 || a, w = m ? Array(d) : [];
+  let M;
+  for (; (M = e.indexOf(t, f)) > -1; ) {
+    const E = h(0, M);
+    if (A = Math.min(E, A), f = M + l, m) {
+      let F = 0;
+      for (; F < l; )
+        w[M + F] = 1, F += 1;
     }
   }
-  m = -1;
-  let B = [], P = 1, de = 0, L = a + l;
-  const $e = 1 << a - 1;
-  for (let p = 0; p < a; p += 1) {
-    let M = 0, _ = L;
-    for (; M < _; )
-      A(p, f + _) <= d ? M = _ : L = _, _ = Math.floor((L - M) / 2 + M);
-    L = _;
-    let T = Math.max(1, f - _ + 1);
-    const Y = o ? l : Math.min(f + _, l) + a, R = Array(Y + 2);
-    R[Y + 1] = (1 << p) - 1;
-    for (let F = Y; F >= T; F -= 1) {
-      const V = F - 1, xe = s[e[V]];
-      if (R[F] = (R[F + 1] << 1 | 1) & xe, p && (R[F] |= (B[F + 1] | B[F]) << 1 | 1 | B[F + 1]), R[F] & $e && (P = A(p, V), P <= d)) {
-        if (d = P, m = V, de = p, m <= f) break;
-        T = Math.max(1, 2 * f - m);
+  f = -1;
+  let C = [], _ = 1, b = 0, R = l + d;
+  const $ = 1 << l - 1;
+  for (let E = 0; E < l; E += 1) {
+    let F = 0, v = R;
+    for (; F < v; )
+      h(E, g + v) <= A ? F = v : R = v, v = Math.floor((R - F) / 2 + F);
+    R = v;
+    let P = Math.max(1, g - v + 1);
+    const V = o ? d : Math.min(g + v, d) + l, z = Array(V + 2);
+    z[V + 1] = (1 << E) - 1;
+    for (let S = V; S >= P; S -= 1) {
+      const X = S - 1, $e = s[e[X]];
+      if (z[S] = (z[S + 1] << 1 | 1) & $e, E && (z[S] |= (C[S + 1] | C[S]) << 1 | 1 | C[S + 1]), z[S] & $ && (_ = h(E, X), _ <= A)) {
+        if (A = _, f = X, b = E, f <= g) break;
+        P = Math.max(1, 2 * g - f);
       }
     }
-    if (A(p + 1, f) > d) break;
-    B = R;
+    if (h(E + 1, g) > A) break;
+    C = z;
   }
-  if (E && m >= 0) {
-    const p = Math.min(l - 1, m + a - 1 + de);
-    for (let M = m; M <= p; M += 1) s[e[M]] && (y[M] = 1);
+  if (m && f >= 0) {
+    const E = Math.min(d - 1, f + l - 1 + b);
+    for (let F = f; F <= E; F += 1) s[e[F]] && (w[F] = 1);
   }
-  const W = {
-    isMatch: m >= 0,
-    score: Math.max(1e-3, P)
+  const T = {
+    isMatch: f >= 0,
+    score: Math.max(1e-3, _)
   };
-  if (E) {
-    const p = Dt(y, c);
-    p.length ? u && (W.indices = p) : W.isMatch = !1;
+  if (m) {
+    const E = St(w, c);
+    E.length ? a && (T.indices = E) : T.isMatch = !1;
   }
-  return W;
+  return T;
 }
 function It(e) {
   const t = {};
@@ -868,7 +868,7 @@ function It(e) {
   }
   return t;
 }
-function ae(e) {
+function fe(e) {
   if (e.length <= 1) return e;
   e.sort((s, n) => s[0] - n[0] || s[1] - n[1]);
   const t = [e[0]];
@@ -891,9 +891,9 @@ const Pe = {
   Ŧ: "T",
   ı: "i",
   ß: "ss"
-}, bt = new RegExp("[" + Object.keys(Pe).join("") + "]", "g"), N = typeof String.prototype.normalize == "function" ? (e) => e.normalize("NFD").replace(/[\u0300-\u036F\u0483-\u0489\u0591-\u05BD\u05BF\u05C1\u05C2\u05C4\u05C5\u05C7\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06DC\u06DF-\u06E4\u06E7\u06E8\u06EA-\u06ED\u0711\u0730-\u074A\u07A6-\u07B0\u07EB-\u07F3\u07FD\u0816-\u0819\u081B-\u0823\u0825-\u0827\u0829-\u082D\u0859-\u085B\u08D3-\u08E1\u08E3-\u0903\u093A-\u093C\u093E-\u094F\u0951-\u0957\u0962\u0963\u0981-\u0983\u09BC\u09BE-\u09C4\u09C7\u09C8\u09CB-\u09CD\u09D7\u09E2\u09E3\u09FE\u0A01-\u0A03\u0A3C\u0A3E-\u0A42\u0A47\u0A48\u0A4B-\u0A4D\u0A51\u0A70\u0A71\u0A75\u0A81-\u0A83\u0ABC\u0ABE-\u0AC5\u0AC7-\u0AC9\u0ACB-\u0ACD\u0AE2\u0AE3\u0AFA-\u0AFF\u0B01-\u0B03\u0B3C\u0B3E-\u0B44\u0B47\u0B48\u0B4B-\u0B4D\u0B56\u0B57\u0B62\u0B63\u0B82\u0BBE-\u0BC2\u0BC6-\u0BC8\u0BCA-\u0BCD\u0BD7\u0C00-\u0C04\u0C3E-\u0C44\u0C46-\u0C48\u0C4A-\u0C4D\u0C55\u0C56\u0C62\u0C63\u0C81-\u0C83\u0CBC\u0CBE-\u0CC4\u0CC6-\u0CC8\u0CCA-\u0CCD\u0CD5\u0CD6\u0CE2\u0CE3\u0D00-\u0D03\u0D3B\u0D3C\u0D3E-\u0D44\u0D46-\u0D48\u0D4A-\u0D4D\u0D57\u0D62\u0D63\u0D82\u0D83\u0DCA\u0DCF-\u0DD4\u0DD6\u0DD8-\u0DDF\u0DF2\u0DF3\u0E31\u0E34-\u0E3A\u0E47-\u0E4E\u0EB1\u0EB4-\u0EB9\u0EBB\u0EBC\u0EC8-\u0ECD\u0F18\u0F19\u0F35\u0F37\u0F39\u0F3E\u0F3F\u0F71-\u0F84\u0F86\u0F87\u0F8D-\u0F97\u0F99-\u0FBC\u0FC6\u102B-\u103E\u1056-\u1059\u105E-\u1060\u1062-\u1064\u1067-\u106D\u1071-\u1074\u1082-\u108D\u108F\u109A-\u109D\u135D-\u135F\u1712-\u1714\u1732-\u1734\u1752\u1753\u1772\u1773\u17B4-\u17D3\u17DD\u180B-\u180D\u1885\u1886\u18A9\u1920-\u192B\u1930-\u193B\u1A17-\u1A1B\u1A55-\u1A5E\u1A60-\u1A7C\u1A7F\u1AB0-\u1ABE\u1B00-\u1B04\u1B34-\u1B44\u1B6B-\u1B73\u1B80-\u1B82\u1BA1-\u1BAD\u1BE6-\u1BF3\u1C24-\u1C37\u1CD0-\u1CD2\u1CD4-\u1CE8\u1CED\u1CF2-\u1CF4\u1CF7-\u1CF9\u1DC0-\u1DF9\u1DFB-\u1DFF\u20D0-\u20F0\u2CEF-\u2CF1\u2D7F\u2DE0-\u2DFF\u302A-\u302F\u3099\u309A\uA66F-\uA672\uA674-\uA67D\uA69E\uA69F\uA6F0\uA6F1\uA802\uA806\uA80B\uA823-\uA827\uA880\uA881\uA8B4-\uA8C5\uA8E0-\uA8F1\uA8FF\uA926-\uA92D\uA947-\uA953\uA980-\uA983\uA9B3-\uA9C0\uA9E5\uAA29-\uAA36\uAA43\uAA4C\uAA4D\uAA7B-\uAA7D\uAAB0\uAAB2-\uAAB4\uAAB7\uAAB8\uAABE\uAABF\uAAC1\uAAEB-\uAAEF\uAAF5\uAAF6\uABE3-\uABEA\uABEC\uABED\uFB1E\uFE00-\uFE0F\uFE20-\uFE2F]/g, "").replace(bt, (t) => Pe[t]) : (e) => e;
-var le = class {
-  constructor(e, { location: t = g.location, threshold: s = g.threshold, distance: n = g.distance, includeMatches: i = g.includeMatches, findAllMatches: r = g.findAllMatches, minMatchCharLength: o = g.minMatchCharLength, isCaseSensitive: c = g.isCaseSensitive, ignoreDiacritics: u = g.ignoreDiacritics, ignoreLocation: h = g.ignoreLocation } = {}) {
+}, Bt = new RegExp("[" + Object.keys(Pe).join("") + "]", "g"), O = typeof String.prototype.normalize == "function" ? (e) => e.normalize("NFD").replace(/[\u0300-\u036F\u0483-\u0489\u0591-\u05BD\u05BF\u05C1\u05C2\u05C4\u05C5\u05C7\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06DC\u06DF-\u06E4\u06E7\u06E8\u06EA-\u06ED\u0711\u0730-\u074A\u07A6-\u07B0\u07EB-\u07F3\u07FD\u0816-\u0819\u081B-\u0823\u0825-\u0827\u0829-\u082D\u0859-\u085B\u08D3-\u08E1\u08E3-\u0903\u093A-\u093C\u093E-\u094F\u0951-\u0957\u0962\u0963\u0981-\u0983\u09BC\u09BE-\u09C4\u09C7\u09C8\u09CB-\u09CD\u09D7\u09E2\u09E3\u09FE\u0A01-\u0A03\u0A3C\u0A3E-\u0A42\u0A47\u0A48\u0A4B-\u0A4D\u0A51\u0A70\u0A71\u0A75\u0A81-\u0A83\u0ABC\u0ABE-\u0AC5\u0AC7-\u0AC9\u0ACB-\u0ACD\u0AE2\u0AE3\u0AFA-\u0AFF\u0B01-\u0B03\u0B3C\u0B3E-\u0B44\u0B47\u0B48\u0B4B-\u0B4D\u0B56\u0B57\u0B62\u0B63\u0B82\u0BBE-\u0BC2\u0BC6-\u0BC8\u0BCA-\u0BCD\u0BD7\u0C00-\u0C04\u0C3E-\u0C44\u0C46-\u0C48\u0C4A-\u0C4D\u0C55\u0C56\u0C62\u0C63\u0C81-\u0C83\u0CBC\u0CBE-\u0CC4\u0CC6-\u0CC8\u0CCA-\u0CCD\u0CD5\u0CD6\u0CE2\u0CE3\u0D00-\u0D03\u0D3B\u0D3C\u0D3E-\u0D44\u0D46-\u0D48\u0D4A-\u0D4D\u0D57\u0D62\u0D63\u0D82\u0D83\u0DCA\u0DCF-\u0DD4\u0DD6\u0DD8-\u0DDF\u0DF2\u0DF3\u0E31\u0E34-\u0E3A\u0E47-\u0E4E\u0EB1\u0EB4-\u0EB9\u0EBB\u0EBC\u0EC8-\u0ECD\u0F18\u0F19\u0F35\u0F37\u0F39\u0F3E\u0F3F\u0F71-\u0F84\u0F86\u0F87\u0F8D-\u0F97\u0F99-\u0FBC\u0FC6\u102B-\u103E\u1056-\u1059\u105E-\u1060\u1062-\u1064\u1067-\u106D\u1071-\u1074\u1082-\u108D\u108F\u109A-\u109D\u135D-\u135F\u1712-\u1714\u1732-\u1734\u1752\u1753\u1772\u1773\u17B4-\u17D3\u17DD\u180B-\u180D\u1885\u1886\u18A9\u1920-\u192B\u1930-\u193B\u1A17-\u1A1B\u1A55-\u1A5E\u1A60-\u1A7C\u1A7F\u1AB0-\u1ABE\u1B00-\u1B04\u1B34-\u1B44\u1B6B-\u1B73\u1B80-\u1B82\u1BA1-\u1BAD\u1BE6-\u1BF3\u1C24-\u1C37\u1CD0-\u1CD2\u1CD4-\u1CE8\u1CED\u1CF2-\u1CF4\u1CF7-\u1CF9\u1DC0-\u1DF9\u1DFB-\u1DFF\u20D0-\u20F0\u2CEF-\u2CF1\u2D7F\u2DE0-\u2DFF\u302A-\u302F\u3099\u309A\uA66F-\uA672\uA674-\uA67D\uA69E\uA69F\uA6F0\uA6F1\uA802\uA806\uA80B\uA823-\uA827\uA880\uA881\uA8B4-\uA8C5\uA8E0-\uA8F1\uA8FF\uA926-\uA92D\uA947-\uA953\uA980-\uA983\uA9B3-\uA9C0\uA9E5\uAA29-\uAA36\uAA43\uAA4C\uAA4D\uAA7B-\uAA7D\uAAB0\uAAB2-\uAAB4\uAAB7\uAAB8\uAABE\uAABF\uAAC1\uAAEB-\uAAEF\uAAF5\uAAF6\uABE3-\uABEA\uABEC\uABED\uFB1E\uFE00-\uFE0F\uFE20-\uFE2F]/g, "").replace(Bt, (t) => Pe[t]) : (e) => e;
+var de = class {
+  constructor(e, { location: t = p.location, threshold: s = p.threshold, distance: n = p.distance, includeMatches: i = p.includeMatches, findAllMatches: r = p.findAllMatches, minMatchCharLength: o = p.minMatchCharLength, isCaseSensitive: c = p.isCaseSensitive, ignoreDiacritics: a = p.ignoreDiacritics, ignoreLocation: u = p.ignoreLocation } = {}) {
     if (this.options = {
       location: t,
       threshold: s,
@@ -902,66 +902,66 @@ var le = class {
       findAllMatches: r,
       minMatchCharLength: o,
       isCaseSensitive: c,
-      ignoreDiacritics: u,
-      ignoreLocation: h
-    }, e = c ? e : e.toLowerCase(), e = u ? N(e) : e, this.pattern = e, this.chunks = [], !this.pattern.length) return;
-    const a = (f, d) => {
+      ignoreDiacritics: a,
+      ignoreLocation: u
+    }, e = c ? e : e.toLowerCase(), e = a ? O(e) : e, this.pattern = e, this.chunks = [], !this.pattern.length) return;
+    const l = (g, A) => {
       this.chunks.push({
-        pattern: f,
-        alphabet: It(f),
-        startIndex: d
+        pattern: g,
+        alphabet: It(g),
+        startIndex: A
       });
-    }, l = this.pattern.length;
-    if (l > 32) {
-      let f = 0;
-      const d = l % 32, m = l - d;
-      for (; f < m; )
-        a(this.pattern.substr(f, 32), f), f += 32;
-      if (d) {
-        const A = l - 32;
-        a(this.pattern.substr(A), A);
+    }, d = this.pattern.length;
+    if (d > 32) {
+      let g = 0;
+      const A = d % 32, f = d - A;
+      for (; g < f; )
+        l(this.pattern.substr(g, 32), g), g += 32;
+      if (A) {
+        const h = d - 32;
+        l(this.pattern.substr(h), h);
       }
-    } else a(this.pattern, 0);
+    } else l(this.pattern, 0);
   }
   searchIn(e) {
     const { isCaseSensitive: t, ignoreDiacritics: s, includeMatches: n } = this.options;
-    if (e = t ? e : e.toLowerCase(), e = s ? N(e) : e, this.pattern === e) {
+    if (e = t ? e : e.toLowerCase(), e = s ? O(e) : e, this.pattern === e) {
       if (e.length < this.options.minMatchCharLength) return {
         isMatch: !1,
         score: 1
       };
-      const m = {
+      const f = {
         isMatch: !0,
         score: 0
       };
-      return n && (m.indices = [[0, e.length - 1]]), m;
+      return n && (f.indices = [[0, e.length - 1]]), f;
     }
-    const { location: i, distance: r, threshold: o, findAllMatches: c, minMatchCharLength: u, ignoreLocation: h } = this.options, a = [];
-    let l = 0, f = !1;
-    this.chunks.forEach(({ pattern: m, alphabet: A, startIndex: E }) => {
-      const { isMatch: y, score: b, indices: B } = Bt(e, m, A, {
-        location: i + E,
+    const { location: i, distance: r, threshold: o, findAllMatches: c, minMatchCharLength: a, ignoreLocation: u } = this.options, l = [];
+    let d = 0, g = !1;
+    this.chunks.forEach(({ pattern: f, alphabet: h, startIndex: m }) => {
+      const { isMatch: w, score: M, indices: C } = Dt(e, f, h, {
+        location: i + m,
         distance: r,
         threshold: o,
         findAllMatches: c,
-        minMatchCharLength: u,
+        minMatchCharLength: a,
         includeMatches: n,
-        ignoreLocation: h
+        ignoreLocation: u
       });
-      y && (f = !0), l += b, y && B && a.push(...B);
+      w && (g = !0), d += M, w && C && l.push(...C);
     });
-    const d = {
-      isMatch: f,
-      score: f ? l / this.chunks.length : 1
+    const A = {
+      isMatch: g,
+      score: g ? d / this.chunks.length : 1
     };
-    return f && n && (d.indices = ae(a)), d;
+    return g && n && (A.indices = fe(l)), A;
   }
 };
-const Rt = /* @__PURE__ */ new Set(["fuzzy", "include"]);
-function Tt(e) {
+const Nt = /* @__PURE__ */ new Set(["fuzzy", "include"]);
+function Rt(e) {
   return e.startsWith("inverse");
 }
-const ee = [
+const se = [
   {
     type: "exact",
     multiRegex: /^="(.*)"$/,
@@ -1083,16 +1083,16 @@ const ee = [
     multiRegex: /^"(.*)"$/,
     singleRegex: /^(.*)$/,
     create: (e, t = {}) => {
-      const s = new le(e, {
-        location: t.location ?? g.location,
-        threshold: t.threshold ?? g.threshold,
-        distance: t.distance ?? g.distance,
-        includeMatches: t.includeMatches ?? g.includeMatches,
-        findAllMatches: t.findAllMatches ?? g.findAllMatches,
-        minMatchCharLength: t.minMatchCharLength ?? g.minMatchCharLength,
-        isCaseSensitive: t.isCaseSensitive ?? g.isCaseSensitive,
-        ignoreDiacritics: t.ignoreDiacritics ?? g.ignoreDiacritics,
-        ignoreLocation: t.ignoreLocation ?? g.ignoreLocation
+      const s = new de(e, {
+        location: t.location ?? p.location,
+        threshold: t.threshold ?? p.threshold,
+        distance: t.distance ?? p.distance,
+        includeMatches: t.includeMatches ?? p.includeMatches,
+        findAllMatches: t.findAllMatches ?? p.findAllMatches,
+        minMatchCharLength: t.minMatchCharLength ?? p.minMatchCharLength,
+        isCaseSensitive: t.isCaseSensitive ?? p.isCaseSensitive,
+        ignoreDiacritics: t.ignoreDiacritics ?? p.ignoreDiacritics,
+        ignoreLocation: t.ignoreLocation ?? p.ignoreLocation
       });
       return {
         type: "fuzzy",
@@ -1102,8 +1102,8 @@ const ee = [
       };
     }
   }
-], Ce = ee.length, zt = "\0", Nt = "|";
-function Pt(e) {
+], Me = se.length, Lt = "\0", Tt = "|";
+function zt(e) {
   const t = [], s = e.length;
   let n = 0;
   for (; n < s; ) {
@@ -1134,25 +1134,25 @@ function Pt(e) {
   }
   return t;
 }
-function Me(e, t) {
+function Ce(e, t) {
   const s = e.match(t);
   return s ? s[1] : null;
 }
-function Lt(e, t = {}) {
-  return e.replace(/\\\|/g, zt).split(Nt).map((s) => {
-    const n = Pt(s.replace(/\u0000/g, "|").trim()).filter((r) => r && !!r.trim()), i = [];
+function Pt(e, t = {}) {
+  return e.replace(/\\\|/g, Lt).split(Tt).map((s) => {
+    const n = zt(s.replace(/\u0000/g, "|").trim()).filter((r) => r && !!r.trim()), i = [];
     for (let r = 0, o = n.length; r < o; r += 1) {
       const c = n[r];
-      let u = !1, h = -1;
-      for (; !u && ++h < Ce; ) {
-        const a = ee[h], l = Me(c, a.multiRegex);
-        l && (i.push(a.create(l, t)), u = !0);
+      let a = !1, u = -1;
+      for (; !a && ++u < Me; ) {
+        const l = se[u], d = Ce(c, l.multiRegex);
+        d && (i.push(l.create(d, t)), a = !0);
       }
-      if (!u)
-        for (h = -1; ++h < Ce; ) {
-          const a = ee[h], l = Me(c, a.singleRegex);
-          if (l) {
-            i.push(a.create(l, t));
+      if (!a)
+        for (u = -1; ++u < Me; ) {
+          const l = se[u], d = Ce(c, l.singleRegex);
+          if (d) {
+            i.push(l.create(d, t));
             break;
           }
         }
@@ -1160,8 +1160,8 @@ function Lt(e, t = {}) {
     return i;
   });
 }
-var Ot = class {
-  constructor(e, { isCaseSensitive: t = g.isCaseSensitive, ignoreDiacritics: s = g.ignoreDiacritics, includeMatches: n = g.includeMatches, minMatchCharLength: i = g.minMatchCharLength, ignoreLocation: r = g.ignoreLocation, findAllMatches: o = g.findAllMatches, location: c = g.location, threshold: u = g.threshold, distance: h = g.distance } = {}) {
+var xt = class {
+  constructor(e, { isCaseSensitive: t = p.isCaseSensitive, ignoreDiacritics: s = p.ignoreDiacritics, includeMatches: n = p.includeMatches, minMatchCharLength: i = p.minMatchCharLength, ignoreLocation: r = p.ignoreLocation, findAllMatches: o = p.findAllMatches, location: c = p.location, threshold: a = p.threshold, distance: u = p.distance } = {}) {
     this.query = null, this.options = {
       isCaseSensitive: t,
       ignoreDiacritics: s,
@@ -1170,9 +1170,9 @@ var Ot = class {
       findAllMatches: o,
       ignoreLocation: r,
       location: c,
-      threshold: u,
-      distance: h
-    }, e = t ? e : e.toLowerCase(), e = s ? N(e) : e, this.pattern = e, this.query = Lt(this.pattern, this.options);
+      threshold: a,
+      distance: u
+    }, e = t ? e : e.toLowerCase(), e = s ? O(e) : e, this.pattern = e, this.query = Pt(this.pattern, this.options);
   }
   static condition(e, t) {
     return t.useExtendedSearch;
@@ -1184,28 +1184,28 @@ var Ot = class {
       score: 1
     };
     const { includeMatches: s, isCaseSensitive: n, ignoreDiacritics: i } = this.options;
-    e = n ? e : e.toLowerCase(), e = i ? N(e) : e;
+    e = n ? e : e.toLowerCase(), e = i ? O(e) : e;
     let r = 0;
     const o = [];
-    let c = 0, u = !1;
-    for (let h = 0, a = t.length; h < a; h += 1) {
-      const l = t[h];
-      o.length = 0, r = 0, u = !1;
-      for (let f = 0, d = l.length; f < d; f += 1) {
-        const m = l[f], { isMatch: A, indices: E, score: y } = m.search(e);
-        if (A)
-          r += 1, c += y, Tt(m.type) && (u = !0), s && (Rt.has(m.type) ? o.push(...E) : o.push(E));
+    let c = 0, a = !1;
+    for (let u = 0, l = t.length; u < l; u += 1) {
+      const d = t[u];
+      o.length = 0, r = 0, a = !1;
+      for (let g = 0, A = d.length; g < A; g += 1) {
+        const f = d[g], { isMatch: h, indices: m, score: w } = f.search(e);
+        if (h)
+          r += 1, c += w, Rt(f.type) && (a = !0), s && (Nt.has(f.type) ? o.push(...m) : o.push(m));
         else {
-          c = 0, r = 0, o.length = 0, u = !1;
+          c = 0, r = 0, o.length = 0, a = !1;
           break;
         }
       }
       if (r) {
-        const f = {
+        const g = {
           isMatch: !0,
           score: c / r
         };
-        return u && (f.hasInverse = !0), s && (f.indices = ae(o)), f;
+        return a && (g.hasInverse = !0), s && (g.indices = fe(o)), g;
       }
     }
     return {
@@ -1214,70 +1214,70 @@ var Ot = class {
     };
   }
 };
-const te = [];
-function fe(...e) {
-  te.push(...e);
+const ne = [];
+function ge(...e) {
+  ne.push(...e);
 }
-function K(e, t) {
-  for (let s = 0, n = te.length; s < n; s += 1) {
-    const i = te[s];
+function G(e, t) {
+  for (let s = 0, n = ne.length; s < n; s += 1) {
+    const i = ne[s];
     if (i.condition(e, t)) return new i(e, t);
   }
-  return new le(e, t);
+  return new de(e, t);
 }
-const H = {
+const Y = {
   AND: "$and",
   OR: "$or"
-}, se = {
+}, ie = {
   PATH: "$path",
   PATTERN: "$val"
-}, ne = (e) => !!(e[H.AND] || e[H.OR]), $t = (e) => !!e[se.PATH], xt = (e) => !k(e) && Re(e) && !ne(e), Ee = (e) => ({ [H.AND]: Object.keys(e).map((t) => ({ [t]: e[t] })) });
-function Le(e, t, { auto: s = !0 } = {}) {
+}, re = (e) => !!(e[Y.AND] || e[Y.OR]), Ot = (e) => !!e[ie.PATH], $t = (e) => !B(e) && Re(e) && !re(e), Ee = (e) => ({ [Y.AND]: Object.keys(e).map((t) => ({ [t]: e[t] })) });
+function xe(e, t, { auto: s = !0 } = {}) {
   const n = (i) => {
-    if (C(i)) {
-      const u = {
+    if (y(i)) {
+      const a = {
         keyId: null,
         pattern: i
       };
-      return s && (u.searcher = K(i, t)), u;
+      return s && (a.searcher = G(i, t)), a;
     }
-    const r = Object.keys(i), o = $t(i);
-    if (!o && r.length > 1 && !ne(i)) return n(Ee(i));
-    if (xt(i)) {
-      const u = o ? i[se.PATH] : r[0], h = o ? i[se.PATTERN] : i[u];
-      if (!C(h)) throw new Error(gt(u));
-      const a = {
-        keyId: U(u),
-        pattern: h
+    const r = Object.keys(i), o = Ot(i);
+    if (!o && r.length > 1 && !re(i)) return n(Ee(i));
+    if ($t(i)) {
+      const a = o ? i[ie.PATH] : r[0], u = o ? i[ie.PATTERN] : i[a];
+      if (!y(u)) throw new Error(gt(a));
+      const l = {
+        keyId: K(a),
+        pattern: u
       };
-      return s && (a.searcher = K(h, t)), a;
+      return s && (l.searcher = G(u, t)), l;
     }
     const c = {
       children: [],
       operator: r[0]
     };
-    return r.forEach((u) => {
-      const h = i[u];
-      k(h) && h.forEach((a) => {
-        c.children.push(n(a));
+    return r.forEach((a) => {
+      const u = i[a];
+      B(u) && u.forEach((l) => {
+        c.children.push(n(l));
       });
     }), c;
   };
-  return ne(e) || (e = Ee(e)), n(e);
+  return re(e) || (e = Ee(e)), n(e);
 }
-function ie(e, { ignoreFieldNorm: t = g.ignoreFieldNorm }) {
+function oe(e, { ignoreFieldNorm: t = p.ignoreFieldNorm }) {
   let s = 1;
   return e.forEach(({ key: n, norm: i, score: r }) => {
     const o = n ? n.weight : null;
     s *= Math.pow(r === 0 && o ? Number.EPSILON : r, (o || 1) * (t ? 1 : i));
   }), s;
 }
-function jt(e, { ignoreFieldNorm: t = g.ignoreFieldNorm }) {
+function Ht(e, { ignoreFieldNorm: t = p.ignoreFieldNorm }) {
   e.forEach((s) => {
-    s.score = ie(s.matches, { ignoreFieldNorm: t });
+    s.score = oe(s.matches, { ignoreFieldNorm: t });
   });
 }
-var Ut = class {
+var Wt = class {
   constructor(e, t) {
     this.limit = e, this.heap = [], this.comparator = t;
   }
@@ -1312,10 +1312,10 @@ var Ut = class {
     } while (n !== e);
   }
 };
-function Kt(e) {
+function jt(e) {
   const t = [];
   return e.matches.forEach((s) => {
-    if (!w(s.indices) || !s.indices.length) return;
+    if (!k(s.indices) || !s.indices.length) return;
     const n = {
       indices: s.indices,
       value: s.value
@@ -1323,20 +1323,20 @@ function Kt(e) {
     s.key && (n.key = s.key.id), s.idx > -1 && (n.refIndex = s.idx), t.push(n);
   }), t;
 }
-function Ht(e, t, { includeMatches: s = g.includeMatches, includeScore: n = g.includeScore } = {}) {
+function Ut(e, t, { includeMatches: s = p.includeMatches, includeScore: n = p.includeScore } = {}) {
   return e.map((i) => {
     const { idx: r } = i, o = {
       item: t[r],
       refIndex: r
     };
-    return s && (o.matches = Kt(i)), n && (o.score = i.score), o;
+    return s && (o.matches = jt(i)), n && (o.score = i.score), o;
   });
 }
-const Wt = /[\p{L}\p{M}\p{N}_]+/gu, we = /* @__PURE__ */ new WeakSet();
-function Yt(e) {
-  we.has(e) || (we.add(e), console.warn(`[Fuse] tokenize regex ${e} lacks the global flag; only the first match per text will be returned. Add the 'g' flag.`));
+const Kt = /[\p{L}\p{M}\p{N}_]+/gu, Fe = /* @__PURE__ */ new WeakSet();
+function Gt(e) {
+  Fe.has(e) || (Fe.add(e), console.warn(`[Fuse] tokenize regex ${e} lacks the global flag; only the first match per text will be returned. Add the 'g' flag.`));
 }
-function Vt(e) {
+function Yt(e) {
   if (typeof e == "function") {
     let t = !1;
     return (s) => {
@@ -1346,20 +1346,20 @@ function Vt(e) {
       return n;
     };
   }
-  return e instanceof RegExp ? (e.global || Yt(e), (t) => t.match(e) || []) : (t) => t.match(Wt) || [];
+  return e instanceof RegExp ? (e.global || Gt(e), (t) => t.match(e) || []) : (t) => t.match(Kt) || [];
 }
-function re({ isCaseSensitive: e = !1, ignoreDiacritics: t = !1, tokenize: s } = {}) {
-  const n = Vt(s);
+function ce({ isCaseSensitive: e = !1, ignoreDiacritics: t = !1, tokenize: s } = {}) {
+  const n = Yt(s);
   return { tokenize(i) {
-    return e || (i = i.toLowerCase()), t && (i = N(i)), n(i);
+    return e || (i = i.toLowerCase()), t && (i = O(i)), n(i);
   } };
 }
-var Gt = class {
+var Vt = class {
   static condition(e, t) {
     return t.useTokenSearch;
   }
   constructor(e, t) {
-    this.options = t, this.analyzer = re({
+    this.options = t, this.analyzer = ce({
       isCaseSensitive: t.isCaseSensitive,
       ignoreDiacritics: t.ignoreDiacritics,
       tokenize: t.tokenize
@@ -1367,7 +1367,7 @@ var Gt = class {
     const s = this.analyzer.tokenize(e), { df: n, fieldCount: i } = t._invertedIndex;
     this.termSearchers = [], this.idfWeights = [];
     for (const r of s) {
-      this.termSearchers.push(new le(r, {
+      this.termSearchers.push(new de(r, {
         location: t.location,
         threshold: t.threshold,
         distance: t.distance,
@@ -1391,22 +1391,22 @@ var Gt = class {
     const t = [];
     let s = 0, n = 0, i = 0, r = 0;
     const o = this.combineAll && !this.useMask ? /* @__PURE__ */ new Set() : null;
-    for (let h = 0; h < this.termSearchers.length; h++) {
-      const a = this.termSearchers[h].searchIn(e), l = this.idfWeights[h];
-      n += l, a.isMatch && (i++, s += l * (1 - a.score), a.indices && t.push(...a.indices), this.combineAll && (this.useMask ? r |= 1 << h : o.add(h)));
+    for (let u = 0; u < this.termSearchers.length; u++) {
+      const l = this.termSearchers[u].searchIn(e), d = this.idfWeights[u];
+      n += d, l.isMatch && (i++, s += d * (1 - l.score), l.indices && t.push(...l.indices), this.combineAll && (this.useMask ? r |= 1 << u : o.add(u)));
     }
     if (i === 0) return {
       isMatch: !1,
       score: 1
     };
-    const c = n > 0 ? 1 - s / n : 0, u = {
+    const c = n > 0 ? 1 - s / n : 0, a = {
       isMatch: !0,
       score: Math.max(1e-3, c)
     };
-    return this.options.includeMatches && t.length && (u.indices = ae(t)), this.combineAll && (this.useMask ? u.matchedMask = r : u.matchedTerms = o, u.termCount = this.numTerms), u;
+    return this.options.includeMatches && t.length && (a.indices = fe(t)), this.combineAll && (this.useMask ? a.matchedMask = r : a.matchedTerms = o, a.termCount = this.numTerms), a;
   }
 };
-function X(e, t, s, n) {
+function J(e, t, s, n) {
   const i = n.tokenize(t);
   if (!i.length) return;
   e.fieldCount++, e.docFieldCount.set(s, (e.docFieldCount.get(s) || 0) + 1);
@@ -1419,15 +1419,15 @@ function X(e, t, s, n) {
 function Oe(e, t, s, n) {
   const { i, v: r, $: o } = t;
   if (r !== void 0) {
-    X(e, r, i, n);
+    J(e, r, i, n);
     return;
   }
   if (o)
     for (let c = 0; c < s; c++) {
-      const u = o[c];
-      if (u)
-        if (Array.isArray(u)) for (const h of u) X(e, h.v, i, n);
-        else X(e, u.v, i, n);
+      const a = o[c];
+      if (a)
+        if (Array.isArray(a)) for (const u of a) J(e, u.v, i, n);
+        else J(e, a.v, i, n);
     }
 }
 function Xt(e, t, s) {
@@ -1440,10 +1440,10 @@ function Xt(e, t, s) {
   for (const i of e) Oe(n, i, t, s);
   return n;
 }
-function Jt(e, t, s, n) {
+function Qt(e, t, s, n) {
   Oe(e, t, s, n);
 }
-function Qt(e, t) {
+function Jt(e, t) {
   const s = e.docFieldCount.get(t);
   if (s === void 0) return;
   e.fieldCount -= s, e.docFieldCount.delete(t);
@@ -1458,32 +1458,32 @@ function Qt(e, t) {
 }
 function _e(e, t) {
   if (t.length === 0) return;
-  const s = Array.from(new Set(t)).sort((c, u) => c - u);
-  for (const c of s) Qt(e, c);
+  const s = Array.from(new Set(t)).sort((c, a) => c - a);
+  for (const c of s) Jt(e, c);
   const n = (c) => {
-    let u = 0, h = s.length;
-    for (; u < h; ) {
-      const a = u + h >>> 1;
-      s[a] < c ? u = a + 1 : h = a;
+    let a = 0, u = s.length;
+    for (; a < u; ) {
+      const l = a + u >>> 1;
+      s[l] < c ? a = l + 1 : u = l;
     }
-    return c - u;
+    return c - a;
   }, i = s[0], r = /* @__PURE__ */ new Map();
-  for (const [c, u] of e.docFieldCount) r.set(c > i ? n(c) : c, u);
+  for (const [c, a] of e.docFieldCount) r.set(c > i ? n(c) : c, a);
   e.docFieldCount = r;
   const o = /* @__PURE__ */ new Map();
-  for (const [c, u] of e.docTermFieldHits) o.set(c > i ? n(c) : c, u);
+  for (const [c, a] of e.docTermFieldHits) o.set(c > i ? n(c) : c, a);
   e.docTermFieldHits = o;
 }
-var D = class {
+var N = class {
   constructor(e, t, s) {
     this.options = {
-      ...g,
+      ...p,
       ...t
     }, this.options.useExtendedSearch, this.options.useTokenSearch, this._keyStore = new Mt(this.options.keys), this._docs = e, this._myIndex = null, this._invertedIndex = null, this.setCollection(e, s), this._lastQuery = null, this._lastSearcher = null;
   }
   _getSearcher(e) {
     if (this._lastQuery === e) return this._lastSearcher;
-    const t = K(e, this._invertedIndex ? {
+    const t = G(e, this._invertedIndex ? {
       ...this.options,
       _invertedIndex: this._invertedIndex
     } : this.options);
@@ -1491,11 +1491,11 @@ var D = class {
   }
   setCollection(e, t) {
     if (this._docs = e, t && !(t instanceof he)) throw new Error(dt);
-    if (this._myIndex = t || Ne(this.options.keys, this._docs, {
+    if (this._myIndex = t || ze(this.options.keys, this._docs, {
       getFn: this.options.getFn,
       fieldNormWeight: this.options.fieldNormWeight
     }), this.options.useTokenSearch) {
-      const s = re({
+      const s = ce({
         isCaseSensitive: this.options.isCaseSensitive,
         ignoreDiacritics: this.options.ignoreDiacritics,
         tokenize: this.options.tokenize
@@ -1505,16 +1505,16 @@ var D = class {
     this._invalidateSearcherCache();
   }
   add(e) {
-    if (!w(e)) return;
+    if (!k(e)) return;
     this._docs.push(e);
     const t = this._myIndex.add(e, this._docs.length - 1);
     if (this._invertedIndex && t) {
-      const s = re({
+      const s = ce({
         isCaseSensitive: this.options.isCaseSensitive,
         ignoreDiacritics: this.options.ignoreDiacritics,
         tokenize: this.options.tokenize
       });
-      Jt(this._invertedIndex, t, this._myIndex.keys.length, s);
+      Qt(this._invertedIndex, t, this._myIndex.keys.length, s);
     }
     this._invalidateSearcherCache();
   }
@@ -1529,7 +1529,7 @@ var D = class {
     return t;
   }
   removeAt(e) {
-    if (!Number.isInteger(e) || e < 0 || e >= this._docs.length) throw new Error(q);
+    if (!Number.isInteger(e) || e < 0 || e >= this._docs.length) throw new Error(te);
     this._invertedIndex && _e(this._invertedIndex, [e]);
     const t = this._docs.splice(e, 1)[0];
     return this._myIndex.removeAt(e), this._invalidateSearcherCache(), t;
@@ -1545,129 +1545,129 @@ var D = class {
   }
   search(e, t) {
     const { limit: s = -1 } = t || {}, { includeMatches: n, includeScore: i, shouldSort: r, sortFn: o, ignoreFieldNorm: c } = this.options;
-    if (C(e) && !e.trim()) {
-      let f = this._docs.map((d, m) => ({
-        item: d,
-        refIndex: m
+    if (y(e) && !e.trim()) {
+      let g = this._docs.map((A, f) => ({
+        item: A,
+        refIndex: f
       }));
-      return j(s) && s > -1 && (f = f.slice(0, s)), f;
+      return U(s) && s > -1 && (g = g.slice(0, s)), g;
     }
-    const u = r && j(s) && s > 0 && C(e), h = o, a = (f, d) => h(f, d) || f.idx - d.idx;
-    let l;
-    if (u) {
-      const f = new Ut(s, a);
-      C(this._docs[0]) ? this._searchStringList(e, {
-        heap: f,
+    const a = r && U(s) && s > 0 && y(e), u = o, l = (g, A) => u(g, A) || g.idx - A.idx;
+    let d;
+    if (a) {
+      const g = new Wt(s, l);
+      y(this._docs[0]) ? this._searchStringList(e, {
+        heap: g,
         ignoreFieldNorm: c
       }) : this._searchObjectList(e, {
-        heap: f,
+        heap: g,
         ignoreFieldNorm: c
-      }), l = f.extractSorted();
+      }), d = g.extractSorted();
     } else
-      l = C(e) ? C(this._docs[0]) ? this._searchStringList(e) : this._searchObjectList(e) : this._searchLogical(e), jt(l, { ignoreFieldNorm: c }), r && l.sort(C(e) ? a : h), j(s) && s > -1 && (l = l.slice(0, s));
-    return Ht(l, this._docs, {
+      d = y(e) ? y(this._docs[0]) ? this._searchStringList(e) : this._searchObjectList(e) : this._searchLogical(e), Ht(d, { ignoreFieldNorm: c }), r && d.sort(y(e) ? l : u), U(s) && s > -1 && (d = d.slice(0, s));
+    return Ut(d, this._docs, {
       includeMatches: n,
       includeScore: i
     });
   }
   _searchStringList(e, { heap: t, ignoreFieldNorm: s } = {}) {
     const n = this._getSearcher(e), i = this.options.useTokenSearch && this.options.tokenMatch === "all", { records: r } = this._myIndex, o = t ? null : [];
-    return r.forEach(({ v: c, i: u, n: h }) => {
-      if (!w(c)) return;
-      const a = n.searchIn(c);
-      if (a.isMatch) {
-        const l = {
-          score: a.score,
+    return r.forEach(({ v: c, i: a, n: u }) => {
+      if (!k(c)) return;
+      const l = n.searchIn(c);
+      if (l.isMatch) {
+        const d = {
+          score: l.score,
           value: c,
-          norm: h,
-          indices: a.indices
+          norm: u,
+          indices: l.indices
         };
-        i && (l.matchedMask = a.matchedMask, l.matchedTerms = a.matchedTerms, l.termCount = a.termCount);
-        const f = [l];
-        if (!i || this._coversAllTokens(f)) {
-          const d = {
+        i && (d.matchedMask = l.matchedMask, d.matchedTerms = l.matchedTerms, d.termCount = l.termCount);
+        const g = [d];
+        if (!i || this._coversAllTokens(g)) {
+          const A = {
             item: c,
-            idx: u,
-            matches: f
+            idx: a,
+            matches: g
           };
-          t ? (d.score = ie(d.matches, { ignoreFieldNorm: s }), t.insert(d)) : o.push(d);
+          t ? (A.score = oe(A.matches, { ignoreFieldNorm: s }), t.insert(A)) : o.push(A);
         }
       }
     }), o;
   }
   _searchLogical(e) {
-    const t = Le(e, this.options), s = this._normalizedKeys(), n = (c, u, h) => {
+    const t = xe(e, this.options), s = this._normalizedKeys(), n = (c, a, u) => {
       if (!("children" in c)) {
-        const { keyId: d, searcher: m } = c;
-        let A;
-        return d === null ? (A = [], s.forEach((E, y) => {
-          A.push(...this._findMatches({
-            key: E,
-            value: u[y],
-            searcher: m
+        const { keyId: A, searcher: f } = c;
+        let h;
+        return A === null ? (h = [], s.forEach((m, w) => {
+          h.push(...this._findMatches({
+            key: m,
+            value: a[w],
+            searcher: f
           }));
-        })) : A = this._findMatches({
-          key: this._keyStore.get(d),
-          value: this._myIndex.getValueForItemAtKeyId(u, d),
-          searcher: m
-        }), A && A.length ? [{
-          idx: h,
-          item: u,
-          matches: A
+        })) : h = this._findMatches({
+          key: this._keyStore.get(A),
+          value: this._myIndex.getValueForItemAtKeyId(a, A),
+          searcher: f
+        }), h && h.length ? [{
+          idx: u,
+          item: a,
+          matches: h
         }] : [];
       }
-      const { children: a, operator: l } = c, f = [];
-      for (let d = 0, m = a.length; d < m; d += 1) {
-        const A = a[d], E = n(A, u, h);
-        if (E.length) f.push(...E);
-        else if (l === H.AND) return [];
+      const { children: l, operator: d } = c, g = [];
+      for (let A = 0, f = l.length; A < f; A += 1) {
+        const h = l[A], m = n(h, a, u);
+        if (m.length) g.push(...m);
+        else if (d === Y.AND) return [];
       }
-      return f;
+      return g;
     }, i = this._myIndex.records, r = /* @__PURE__ */ new Map(), o = [];
-    return i.forEach(({ $: c, i: u }) => {
-      if (w(c)) {
-        const h = n(t, c, u);
-        h.length && (r.has(u) || (r.set(u, {
-          idx: u,
+    return i.forEach(({ $: c, i: a }) => {
+      if (k(c)) {
+        const u = n(t, c, a);
+        u.length && (r.has(a) || (r.set(a, {
+          idx: a,
           item: c,
           matches: []
-        }), o.push(r.get(u))), h.forEach(({ matches: a }) => {
-          r.get(u).matches.push(...a);
+        }), o.push(r.get(a))), u.forEach(({ matches: l }) => {
+          r.get(a).matches.push(...l);
         }));
       }
     }), o;
   }
   _searchObjectList(e, { heap: t, ignoreFieldNorm: s } = {}) {
     const n = this._getSearcher(e), i = this.options.useTokenSearch && this.options.tokenMatch === "all", { records: r } = this._myIndex, o = this._normalizedKeys(), c = t ? null : [];
-    return r.forEach(({ $: u, i: h }) => {
-      if (!w(u)) return;
-      const a = [];
-      let l = !1, f = !1;
-      if (o.forEach((d, m) => {
-        const A = this._findMatches({
-          key: d,
-          value: u[m],
+    return r.forEach(({ $: a, i: u }) => {
+      if (!k(a)) return;
+      const l = [];
+      let d = !1, g = !1;
+      if (o.forEach((A, f) => {
+        const h = this._findMatches({
+          key: A,
+          value: a[f],
           searcher: n
         });
-        A.length ? (a.push(...A), A[0].hasInverse && (f = !0)) : l = !0;
-      }), !(f && l) && a.length && (!i || this._coversAllTokens(a))) {
-        const d = {
-          idx: h,
-          item: u,
-          matches: a
+        h.length ? (l.push(...h), h[0].hasInverse && (g = !0)) : d = !0;
+      }), !(g && d) && l.length && (!i || this._coversAllTokens(l))) {
+        const A = {
+          idx: u,
+          item: a,
+          matches: l
         };
-        t ? (d.score = ie(d.matches, { ignoreFieldNorm: s }), t.insert(d)) : c.push(d);
+        t ? (A.score = oe(A.matches, { ignoreFieldNorm: s }), t.insert(A)) : c.push(A);
       }
     }), c;
   }
   _findMatches({ key: e, value: t, searcher: s }) {
-    if (!w(t)) return [];
+    if (!k(t)) return [];
     const n = [];
-    if (k(t)) t.forEach(({ v: i, i: r, n: o }) => {
-      if (!w(i)) return;
+    if (B(t)) t.forEach(({ v: i, i: r, n: o }) => {
+      if (!k(i)) return;
       const c = s.searchIn(i);
       if (c.isMatch) {
-        const u = {
+        const a = {
           score: c.score,
           key: e,
           value: i,
@@ -1676,7 +1676,7 @@ var D = class {
           indices: c.indices,
           hasInverse: c.hasInverse
         };
-        c.termCount !== void 0 && (u.matchedMask = c.matchedMask, u.matchedTerms = c.matchedTerms, u.termCount = c.termCount), n.push(u);
+        c.termCount !== void 0 && (a.matchedMask = c.matchedMask, a.matchedTerms = c.matchedTerms, a.termCount = c.termCount), n.push(a);
       }
     });
     else {
@@ -1711,36 +1711,293 @@ var D = class {
     return s.size === t;
   }
 };
-D.version = "7.5.0";
-D.createIndex = Ne;
-D.parseIndex = kt;
-D.config = g;
-D.match = function(e, t, s) {
-  if (s && s.useTokenSearch) throw new Error(Ct);
-  return K(e, {
-    ...g,
+N.version = "7.5.0";
+N.createIndex = ze;
+N.parseIndex = kt;
+N.config = p;
+N.match = function(e, t, s) {
+  if (s && s.useTokenSearch) throw new Error(wt);
+  return G(e, {
+    ...p,
     ...s
   }).searchIn(t);
 };
-D.parseQuery = Le;
-fe(Ot);
-fe(Gt);
-D.use = function(...e) {
-  e.forEach((t) => fe(t));
+N.parseQuery = xe;
+ge(xt);
+ge(Vt);
+N.use = function(...e) {
+  e.forEach((t) => ge(t));
 };
-var Zt = D;
-function es(e) {
-  const t = ht(e, { border: 2 });
+var Zt = N;
+function qt(e) {
+  const t = e.split(/\n/), s = [];
+  let n = 0;
+  function i(f) {
+    return /^diff --git /.test(f);
+  }
+  function r(f) {
+    return i(f) || /^Index:\s/.test(f) || /^diff(?: -r \w+)+\s/.test(f);
+  }
+  function o(f) {
+    return /^(---|\+\+\+)\s/.test(f);
+  }
+  function c(f) {
+    return /^@@\s/.test(f);
+  }
+  function a() {
+    var f;
+    const h = {};
+    h.hunks = [], s.push(h);
+    let m = !1;
+    for (; n < t.length; ) {
+      const w = t[n];
+      if (o(w) || c(w))
+        break;
+      if (i(w)) {
+        if (m)
+          return;
+        m = !0, h.isGit = !0;
+        const M = u(w);
+        for (M && (h.oldFileName = M.oldFileName, h.newFileName = M.newFileName), n++; n < t.length; ) {
+          const C = t[n];
+          if (o(C) || c(C) || r(C))
+            break;
+          const _ = /^rename from (.*)/.exec(C);
+          _ && (h.oldFileName = "a/" + l(_[1]), h.isRename = !0);
+          const b = /^rename to (.*)/.exec(C);
+          b && (h.newFileName = "b/" + l(b[1]), h.isRename = !0);
+          const R = /^copy from (.*)/.exec(C);
+          R && (h.oldFileName = "a/" + l(R[1]), h.isCopy = !0);
+          const $ = /^copy to (.*)/.exec(C);
+          $ && (h.newFileName = "b/" + l($[1]), h.isCopy = !0);
+          const T = /^new file mode (\d+)/.exec(C);
+          T && (h.isCreate = !0, h.newMode = T[1]);
+          const E = /^deleted file mode (\d+)/.exec(C);
+          E && (h.isDelete = !0, h.oldMode = E[1]);
+          const F = /^old mode (\d+)/.exec(C);
+          F && (h.oldMode = F[1]);
+          const v = /^new mode (\d+)/.exec(C);
+          v && (h.newMode = v[1]), /^Binary files /.test(C) && (h.isBinary = !0), n++;
+        }
+        continue;
+      } else if (r(w)) {
+        if (m)
+          return;
+        m = !0;
+        const M = /^(?:Index:|diff(?: -r \w+)+)\s+/.exec(w);
+        M && (h.index = w.substring(M[0].length).trim());
+      }
+      n++;
+    }
+    if (g(h), g(h), h.oldFileName === void 0 != (h.newFileName === void 0))
+      throw new Error("Missing " + (h.oldFileName !== void 0 ? '"+++ ..."' : '"--- ..."') + " file header for " + ((f = h.oldFileName) !== null && f !== void 0 ? f : h.newFileName));
+    for (; n < t.length; ) {
+      const w = t[n];
+      if (r(w) || o(w) || /^===================================================================/.test(w))
+        break;
+      c(w) ? h.hunks.push(A()) : n++;
+    }
+  }
+  function u(f) {
+    const h = f.substring(11);
+    if (h.startsWith('"')) {
+      const w = d(h);
+      if (w === null)
+        return null;
+      const M = h.substring(w.rawLength + 1);
+      let C;
+      if (M.startsWith('"')) {
+        const _ = d(M);
+        if (_ === null)
+          return null;
+        C = _.fileName;
+      } else
+        C = M;
+      return {
+        oldFileName: w.fileName,
+        newFileName: C
+      };
+    }
+    const m = h.indexOf('"');
+    if (m > 0) {
+      const w = h.substring(0, m - 1), M = d(h.substring(m));
+      return M === null ? null : {
+        oldFileName: w,
+        newFileName: M.fileName
+      };
+    }
+    if (h.startsWith("a/")) {
+      const w = [];
+      let M = 0;
+      for (; M = h.indexOf(" b/", M + 1), M !== -1; )
+        w.push(M);
+      if (w.length > 0) {
+        const C = w[Math.floor(w.length / 2)];
+        return {
+          oldFileName: h.substring(0, C),
+          newFileName: h.substring(C + 1)
+        };
+      }
+    }
+    return null;
+  }
+  function l(f) {
+    if (f.startsWith('"')) {
+      const h = d(f);
+      if (h)
+        return h.fileName;
+    }
+    return f;
+  }
+  function d(f) {
+    if (!f.startsWith('"'))
+      return null;
+    let h = "", m = 1;
+    for (; m < f.length; ) {
+      if (f[m] === '"')
+        return { fileName: h, rawLength: m + 1 };
+      if (f[m] === "\\" && m + 1 < f.length)
+        switch (m++, f[m]) {
+          case "a":
+            h += "\x07";
+            break;
+          case "b":
+            h += "\b";
+            break;
+          case "f":
+            h += "\f";
+            break;
+          case "n":
+            h += `
+`;
+            break;
+          case "r":
+            h += "\r";
+            break;
+          case "t":
+            h += "	";
+            break;
+          case "v":
+            h += "\v";
+            break;
+          case "\\":
+            h += "\\";
+            break;
+          case '"':
+            h += '"';
+            break;
+          case "0":
+          case "1":
+          case "2":
+          case "3":
+          case "4":
+          case "5":
+          case "6":
+          case "7": {
+            if (m + 2 >= f.length || f[m + 1] < "0" || f[m + 1] > "7" || f[m + 2] < "0" || f[m + 2] > "7")
+              return null;
+            const w = [parseInt(f.substring(m, m + 3), 8)];
+            for (m += 3; f[m] === "\\" && f[m + 1] >= "0" && f[m + 1] <= "7"; ) {
+              if (m + 3 >= f.length || f[m + 2] < "0" || f[m + 2] > "7" || f[m + 3] < "0" || f[m + 3] > "7")
+                return null;
+              w.push(parseInt(f.substring(m + 1, m + 4), 8)), m += 4;
+            }
+            h += new TextDecoder("utf-8").decode(new Uint8Array(w));
+            continue;
+          }
+          default:
+            return null;
+        }
+      else
+        h += f[m];
+      m++;
+    }
+    return null;
+  }
+  function g(f) {
+    const h = /^(---|\+\+\+)\s+/.exec(t[n]);
+    if (h) {
+      const m = h[1], w = t[n].substring(3).trim().split("	", 2), M = (w[1] || "").trim();
+      let C = w[0];
+      C.startsWith('"') ? C = l(C) : C = C.replace(/\\\\/g, "\\"), m === "---" ? (f.oldFileName = C, f.oldHeader = M) : (f.newFileName = C, f.newHeader = M), n++;
+    }
+  }
+  function A() {
+    var f;
+    const h = n, m = t[n++], w = m.split(/@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/), M = {
+      oldStart: +w[1],
+      oldLines: typeof w[2] > "u" ? 1 : +w[2],
+      newStart: +w[3],
+      newLines: typeof w[4] > "u" ? 1 : +w[4],
+      lines: []
+    };
+    M.oldLines === 0 && (M.oldStart += 1), M.newLines === 0 && (M.newStart += 1);
+    let C = 0, _ = 0;
+    for (; n < t.length && (_ < M.oldLines || C < M.newLines || !((f = t[n]) === null || f === void 0) && f.startsWith("\\")); n++) {
+      const b = t[n].length == 0 && n != t.length - 1 ? " " : t[n][0];
+      if (b === "+" || b === "-" || b === " " || b === "\\")
+        M.lines.push(t[n]), b === "+" ? C++ : b === "-" ? _++ : b === " " && (C++, _++);
+      else
+        throw new Error(`Hunk at line ${h + 1} contained invalid line ${t[n]}`);
+    }
+    if (!C && M.newLines === 1 && (M.newLines = 0), !_ && M.oldLines === 1 && (M.oldLines = 0), C !== M.newLines)
+      throw new Error("Added line count did not match for hunk at line " + (h + 1));
+    if (_ !== M.oldLines)
+      throw new Error("Removed line count did not match for hunk at line " + (h + 1));
+    if (n < t.length && t[n] && /^[+ -]/.test(t[n]) && !o(t[n]))
+      throw new Error("Hunk at line " + (h + 1) + " has more lines than expected (expected " + M.oldLines + " old lines and " + M.newLines + " new lines)");
+    return M;
+  }
+  for (; n < t.length; )
+    a();
+  return s;
+}
+function ts(e) {
+  const t = ut(e, { border: 2 });
   return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(t);
 }
-function ts(e, t, s) {
-  return t ? new Zt(e, {
+function ss(e, t, s, n) {
+  if (!t) return e.slice(0, s);
+  const i = t.toLowerCase(), r = e.map((c) => {
+    var a, u;
+    return {
+      name: c,
+      full: ((a = n == null ? void 0 : n[c]) == null ? void 0 : a.full) || "",
+      initials: ((u = n == null ? void 0 : n[c]) == null ? void 0 : u.initials) || ""
+    };
+  });
+  return new Zt(r, {
     includeScore: !0,
     threshold: 0.45,
-    ignoreLocation: !0
-  }).search(t, { limit: s }).map((i) => i.item) : e.slice(0, s);
+    ignoreLocation: !0,
+    keys: [
+      { name: "name", weight: 2 },
+      { name: "full", weight: 1 },
+      { name: "initials", weight: 1 }
+    ]
+  }).search(i, { limit: s }).map((c) => c.item.name);
+}
+function ns(e) {
+  return !e || !e.trim() ? [] : qt(e).map((t) => {
+    let s = 0, n = 0;
+    const i = t.hunks.map((r) => ({
+      header: "@@ -" + r.oldStart + "," + r.oldLines + " +" + r.newStart + "," + r.newLines + " @@",
+      lines: r.lines.map((o) => o.startsWith("+") ? (s += 1, { kind: "add", text: o.slice(1) }) : o.startsWith("-") ? (n += 1, { kind: "del", text: o.slice(1) }) : {
+        kind: "ctx",
+        text: o.startsWith(" ") ? o.slice(1) : o
+      })
+    }));
+    return {
+      oldName: t.oldFileName || "",
+      newName: t.newFileName || "",
+      hunks: i,
+      added: s,
+      removed: n
+    };
+  });
 }
 export {
-  ts as fuzzyRank,
-  es as pairingQrDataUri
+  ss as fuzzyRank,
+  ts as pairingQrDataUri,
+  ns as parseDiff
 };

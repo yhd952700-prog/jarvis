@@ -353,6 +353,7 @@ async def run_patrol_once(
     goals: Optional[List[Dict[str, Any]]] = None,
     goal_stall_seconds: float = GOAL_STALL_SECONDS,
     radar_scan: Optional[Callable[..., Any]] = None,
+    rss_poll: Optional[Callable[..., Any]] = None,
 ) -> Dict[str, Any]:
     """跑一轮巡检：判定每个泵 → 护栏内拉起 → 审计 + 通报 → 落盘。
 
@@ -571,6 +572,24 @@ async def run_patrol_once(
         logger.warning("opportunity radar scan failed", exc_info=True)
         radar_report["errors"] += 1
 
+    # ── RSS/Atom 订阅监测（能力差距分片B）：同巡检链一轮 ──
+    # 解析唯一权威 feedparser、账本/去重/Space 隔离在 rss_monitor；
+    # 只拉到期源、新条目经既有通知面呈现，不代执行、不绕审批。
+    # best-effort：拉取失败只记计数不拖垮巡检。
+    rss_report: Dict[str, Any] = {"polled": 0, "new_entries": 0,
+                                  "errors": 0}
+    try:
+        if rss_poll is None:
+            from src.ai.rss_monitor import poll_due as rss_poll
+        rss_out = rss_poll(now=now)
+        if asyncio.iscoroutine(rss_out):
+            rss_out = await rss_out
+        for key in rss_report:
+            rss_report[key] = int(rss_out.get(key) or 0)
+    except Exception:  # noqa: BLE001 - RSS 拉取失败不拖垮巡检
+        logger.warning("rss monitor poll failed", exc_info=True)
+        rss_report["errors"] += 1
+
     try:
         _save_state(state, state_path)
     except Exception:  # noqa: BLE001 - 落盘失败只记日志（护栏记忆丢失要在报告里如实标注）
@@ -584,6 +603,7 @@ async def run_patrol_once(
         "goals": goal_report,
         "goals_flagged": sum(1 for r in goal_report if r.get("action") == "notified"),
         "radar": radar_report,
+        "rss": rss_report,
     }
 
 

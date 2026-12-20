@@ -25,7 +25,7 @@ import { DataTable } from "./data-table";
 import { auditLogLines, loadLogViewer, type AuditLineSnap }
   from "./log-lines";
 import { EmptyState, ErrorRetry, LoadingSkeleton } from "./state-island";
-import { loadAssist } from "./assist-loader";
+import { loadAssist, type DiffFile } from "./assist-loader";
 
 export interface P35CardSnap { busy: string; kind: string; text: string }
 export interface SettingsSnapshot {
@@ -46,6 +46,7 @@ export interface SettingsSnapshot {
     scheduler: string; schedulerState: string; schedulerTag: string;
     tracing: string; tracingState: string;
     tracingTag: string;
+    notify?: string; notifyState?: string; notifyTag?: string;
     logs: string; logsState: string; logsTag: string;
     egress: string; egressState: string; egressTag: string;
     identity: string; identityState: string; identityTag: string;
@@ -70,6 +71,7 @@ export interface SettingsSnapshot {
     evolution: string; evolutionState: string; evolutionTag: string;
     federation: string; federationState: string; federationTag: string;
     radar: string; radarState: string; radarTag: string;
+    rss: string; rssState: string; rssTag: string;
     twin: string; twinState: string; twinTag: string;
     beSuggestC: string; beSuggestCState: string; beSuggestCTag: string;
     redteam: string; redteamState: string; redteamTag: string;
@@ -127,6 +129,7 @@ export interface P35OpsSnapshot {
   secretShown: string; healthText: string; lockText: string;
   searchHistory: string[]; searchFavs: string[];
   vaultPick: OwnPickSnapshot; connPick: OwnPickSnapshot;
+  diffTitle?: string; diffText?: string;
   lists: Record<string, P35OpsRow[] | null>;
 }
 export interface P35OpsPayload {
@@ -249,6 +252,10 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
       <Line t="链路追踪" d={o.tracing} state={o.tracingState}>
         <Tag t={o.tracingTag} />
       </Line>
+      <Line t="告警通知" d={o.notify || "多渠道通知状态待读取（系统告警单通道）"}
+        state={o.notifyState}>
+        <Tag t={o.notifyTag || "通知"} />
+      </Line>
       <Line t="日志" d={o.logs} state={o.logsState}>
         <Tag t={o.logsTag} />
         <input className="set-sel" style={{ maxWidth: 76 }} type="number"
@@ -343,6 +350,9 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
       </Line>
       <Line t="机会风险雷达" d={o.radar} state={o.radarState}>
         <Tag t={o.radarTag} />
+      </Line>
+      <Line t="订阅监测" d={o.rss} state={o.rssState}>
+        <Tag t={o.rssTag} />
       </Line>
       <Line t="推演与孪生" d={o.twin} state={o.twinState}>
         <Tag t={o.twinTag} />
@@ -848,6 +858,8 @@ function P35OpsFold({ group, snap, bridge }: {
           {btn("确认副本测试", "fact", "selfmod-test", i)}
           {btn("确认合入", "fact", "selfmod-promote", i)}
           {btn("回滚", "fact", "selfmod-rollback", i)}</>)}
+        {o.diffText ? <DiffView title={o.diffTitle || "自改提案 diff"}
+          text={o.diffText} /> : null}
         {row("我的数据导出/下载", "ZIP/JSON/会话/账本CSV/记忆均为后端真数据下载", <>
           {btn("下载ZIP", "fdo", "mydata-export-zip")}
           {btn("下载JSON", "fdo", "mydata-export-json")}
@@ -942,6 +954,57 @@ function P35OpsFold({ group, snap, bridge }: {
         {note}
       </div>
     </Fold>
+  );
+}
+
+function DiffView({ title, text }: { title: string; text: string }) {
+  // Selfmod proposal diff: backend unified-diff text parsed by the
+  // assist lazy chunk (diff 9.0.0 sole parser); rendering only, the
+  // backend proposal stays the single truth. Parse failure falls
+  // back to the raw text, never a faked empty diff.
+  const [files, setFiles] = useState<DiffFile[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    setFiles(null); setFailed(false);
+    loadAssist().then((mod) => {
+      if (!cancelled) setFiles(mod.parseDiff(text));
+    }).catch(() => { if (!cancelled) setFailed(true); });
+    return () => { cancelled = true; };
+  }, [text]);
+  const lineStyle = (kind: string): React.CSSProperties => ({
+    display: "block", whiteSpace: "pre-wrap", wordBreak: "break-all",
+    background: kind === "add" ? "rgba(46,160,67,.14)"
+      : kind === "del" ? "rgba(248,81,73,.14)" : "transparent",
+  });
+  return (
+    <div className="set-row" data-diff-view="selfmod">
+      <div className="tx" style={{ width: "100%" }}>
+        <b>{title}</b>
+        {failed ? <pre style={{ overflowX: "auto" }}>{text}</pre>
+          : !files ? <small role="status">diff 解析中…</small>
+          : !files.length ? <small>后端未返回 diff 内容。</small>
+          : files.map((f, fi) => (
+            <div key={fi} style={{ marginTop: "var(--sp-2)" }}>
+              <small>{f.newName || f.oldName}
+                {" · +" + f.added + " / -" + f.removed}</small>
+              <pre style={{ overflowX: "auto", margin: 0 }}>
+                {f.hunks.map((h, hi) => (
+                  <span key={hi}>
+                    <span style={{ display: "block", opacity: 0.65 }}>
+                      {h.header}</span>
+                    {h.lines.map((l, li) => (
+                      <span key={li} style={lineStyle(l.kind)}>
+                        {(l.kind === "add" ? "+" : l.kind === "del" ? "-" : " ")
+                          + l.text}</span>
+                    ))}
+                  </span>
+                ))}
+              </pre>
+            </div>
+          ))}
+      </div>
+    </div>
   );
 }
 

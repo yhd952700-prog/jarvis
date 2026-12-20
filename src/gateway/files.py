@@ -35,7 +35,9 @@ Space 分区（company_space，一 Space 一文件区）
 硬约束
 ------
 * 写入口：上传（``POST /upload``，只写自己的账号空间）、新建文件夹
-  （``POST /mkdir``）、重命名（``PATCH /rename``）；删除不走直接删，
+  （``POST /mkdir``）、重命名（``PATCH /rename``）、原地保存
+  （``PUT /content``，只改既有文本文件，乐观并发防覆盖，Space 门与
+  上传/改名同一口径）；删除不走直接删，
   只走审批（``DELETE`` 建待办 → 批复 → ``POST /deletions/.../execute``
   移进回收站，可恢复）。改/删他人的文件一律不允许。
 * 跨账号/未授权空间一律 404 中性错误（不区分"越权"与"不存在"，避免成为
@@ -1178,6 +1180,13 @@ def read_file(
             status_code=415,
             detail="不是 UTF-8 文本（二进制文件请在文件系统查看）",
         )
+    import hashlib
+
+    try:
+        _assert_route_writable(context, route)
+        writable = True
+    except HTTPException:
+        writable = False
     return {
         # 成员响应不下发本机绝对路径；根账号保留完整路径用于排障。
         "root": physical_root if context.is_root else "<账号空间>",
@@ -1187,6 +1196,10 @@ def read_file(
         "mtime": int(os.path.getmtime(abs_path)),
         "content": text,
         "encoding": "utf-8",
+        # 原地保存面（PUT /content）的乐观并发凭据与服务端可写裁定：
+        # 前端只透传，不自行猜权限（viewer/subtree 在此即 False）。
+        "sha256": hashlib.sha256(raw).hexdigest(),
+        "writable": writable,
         "scope": _scope_block(owner, mode, context, route),
     }
 
@@ -1230,6 +1243,135 @@ def download_file(
         media_type=media_type or "application/octet-stream",
         filename=os.path.basename(abs_path),
     )
+
+
+class SaveFileContentRequest(BaseModel):
+    path: str = Field(..., min_length=1, description="要原地保存的文件相对路径")
+    content: str = Field(..., description="新文本内容（UTF-8）")
+    base_sha256: str = Field(
+        ..., min_length=64, max_length=64,
+        description="读取时服务端下发的 sha256；与当前文件不符即 409 防覆盖")
+    account: Optional[str] = Field(
+        default=None, description="根账号可指定自己；成员只能省略或填自己"
+    )
+
+
+@router.put("/content")
+def save_file_content(
+    body: SaveFileContentRequest,
+    context: AccountContext = Depends(require_account_principal),
+) -> Dict[str, Any]:
+    """原地保存一个既有文本文件（Monaco 编辑保存面）。
+
+    * 只改既有文件，不新建（不存在 → 404）；Space 门与上传/改名同一
+      口径：共享成员可写、viewer 403、非成员/他人私有中性 404、
+      subtree 只读 403、写他人账号空间 403。权限服务端裁定，
+      与上传覆盖同档不另走审批（删除才走审批，见下节）。
+    * 乐观并发：``base_sha256`` 必须等于当前文件 sha256，否则 409
+      且文件原样不动 —— 别人（或员工）刚改过的内容不被静默覆盖。
+    * 可执行后缀 / 存储文件 / 工作区根内部名拒绝，符号链接
+      经 realpath 收敛（逃逸根 404、同区链接落目标本体）；
+      内容上限与读面一致（5MB），上传扫描同口径；临时文件原子
+      改名落盘，失败不留半截，保留原文件权限位。
+    """
+    import hashlib
+
+    route = _route(context, body.account, body.path, for_write=True)
+    _assert_route_writable(context, route)
+    rel = route.inner
+    if not rel:
+        raise HTTPException(status_code=400, detail="这个位置不能保存：路径为空")
+    basename = os.path.basename(rel)
+    if _STORAGE_ARTIFACT_RE.search(basename):
+        raise _neutral_not_found()
+    suffix = os.path.splitext(basename)[1].lower()
+    if suffix in _BLOCKED_UPLOAD_SUFFIXES:
+        raise HTTPException(
+            status_code=415,
+            detail=f"不接受 {suffix} 这类可执行文件在工作区原地保存",
+        )
+    if route.mode == "all" and "/" not in rel and _is_internal_root_name(basename):
+        raise HTTPException(
+            status_code=403, detail="系统内部文件不能在这里保存修改")
+    content = body.content.encode("utf-8")
+    if len(content) > _MAX_READ_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail="内容过大，拒绝保存：%d 字节（上限 %d）"
+            % (len(content), _MAX_READ_BYTES),
+        )
+    abs_path = _route_abs(context, route)
+    if os.path.islink(abs_path):
+        raise HTTPException(
+            status_code=400, detail="符号链接文件不能原地保存，请改它指向的原文件")
+    if not os.path.isfile(abs_path):
+        raise _neutral_not_found()
+    try:
+        with open(abs_path, "rb") as handle:
+            current = handle.read()
+    except OSError as exc:
+        logger.warning("保存前读取文件失败 path=%s: %s", abs_path, exc, exc_info=True)
+        raise HTTPException(
+            status_code=500,
+            detail={
+                "code": "fs_unavailable",
+                "message": "无法打开这个文件：可能已被移动、删除，或当前账号没有权限。",
+            },
+        )
+    current_sha256 = hashlib.sha256(current).hexdigest()
+    if current_sha256 != body.base_sha256.strip().lower():
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "file_changed",
+                "message": "文件已被其他人或员工修改，保存会覆盖新内容；"
+                           "请重新打开预览后再改。",
+                "current_sha256": current_sha256,
+            },
+        )
+    from src.security.upload_scan import scan_bytes
+
+    _scan = scan_bytes(content, basename)
+    if not _scan.ok:
+        raise HTTPException(
+            status_code=422,
+            detail="upload scan failed: " + ",".join(_scan.findings))
+    mode_bits = os.stat(abs_path).st_mode & 0o777
+    tmp_path = abs_path + f".save-{os.getpid()}-{uuid.uuid4().hex}.tmp"
+    try:
+        with open(tmp_path, "wb") as sink:
+            sink.write(content)
+        os.chmod(tmp_path, mode_bits)
+        os.replace(tmp_path, abs_path)
+    except OSError as exc:
+        logger.warning("files: save failed %s: %s", abs_path, exc, exc_info=True)
+        raise HTTPException(
+            status_code=500,
+            detail={
+                "code": "fs_unavailable",
+                "message": "保存失败：文件可能已被移动、删除，或当前账号没有权限。",
+            },
+        )
+    finally:
+        if os.path.exists(tmp_path):
+            try:
+                os.unlink(tmp_path)
+            except OSError:  # pragma: no cover - 清理失败不影响业务结果
+                pass
+    logical_path = route.logical
+    logger.info(
+        "files: saved %s (%d bytes) by %s",
+        logical_path, len(content), context.principal)
+    return {
+        "path": logical_path,
+        "account": route.owner or None,
+        "saved": True,
+        "size": len(content),
+        "mtime": int(os.path.getmtime(abs_path)),
+        "sha256": hashlib.sha256(content).hexdigest(),
+        "writable": True,
+        "scope": _scope_block(route.owner, route.mode, context, route),
+    }
 
 
 @router.post("/upload", status_code=201)

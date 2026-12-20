@@ -118,9 +118,11 @@ def test_verify_fails_when_frontend_component_tampered(tmp_path):
 def test_parse_requirements_counts():
     gen = _load_script()
     req = gen.parse_requirements(ROOT / "requirements.txt")
-    # 219（backend-five21 基线 3dbdcac9 实测：requirements 219 件；
-    # 旧断言 201 已随他线推进漂移，SBOM 同批脚本再生对齐）
-    assert len(req) == 219
+    # 223（be-add 分片B 2026-12-20：apprise+markdown+oauthlib+
+    # requests-oauthlib 4 件入 requirements，219→223；SBOM 同批
+    # 脚本再生对齐）
+    assert len(req) == 227
+    assert req["apprise"] == "2.4.0"
     assert req["a2a-sdk"] == "1.4.0"
     assert req["phonenumberslite"] == "9.0.45"
     assert "taskiq" not in req
