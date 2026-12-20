@@ -3985,6 +3985,7 @@ Error generating stack: `+i.message+`
   function pushSubscribe(sub){return request("/v1/push/subscriptions",{method:"POST",body:sub})}
   function pushTest(){return request("/v1/push/test",{method:"POST",body:{}})}
   function opsHealth(){return request("/v1/system/health")}
+  function opsSecuritySurfaces(){return request("/v1/system/security-surfaces")}
   function opsSidecarRestart(){return request("/v1/system/sidecar/restart",{method:"POST",body:{}})}
   function opsTracing(){return request("/v1/observability/metrics")
     .then(function(d){return (d&&d.tracing)||null})}
@@ -5363,7 +5364,7 @@ Error generating stack: `+i.message+`
     pushSubscribe: pushSubscribe, pushTest: pushTest,
     voiceStatus: voiceStatus, voiceTranscribe: voiceTranscribe, voiceSpeak: voiceSpeak,
     ocrStatus: ocrStatus,
-    opsHealth: opsHealth, opsSidecarRestart: opsSidecarRestart, opsSubsystems: opsSubsystems, opsScheduler: opsScheduler, opsTracing: opsTracing, opsLogs: opsLogs,
+    opsHealth: opsHealth, opsSecuritySurfaces: opsSecuritySurfaces, opsSidecarRestart: opsSidecarRestart, opsSubsystems: opsSubsystems, opsScheduler: opsScheduler, opsTracing: opsTracing, opsLogs: opsLogs,
     opsLogsSave: opsLogsSave, opsLogsPrune: opsLogsPrune,
     opsAbout: opsAbout, opsUpgradeStatus: opsUpgradeStatus, opsBeSuggestC: opsBeSuggestC,
     opsUpgradeCheck: opsUpgradeCheck, opsBackupStatus: opsBackupStatus,
@@ -10178,6 +10179,7 @@ function opsHealthView(){
   +(d.backend_suggest_a?(" · 契约 "+Number((d.backend_suggest_a.contract||{}).operations||0)
     +" 操作 · 备份文件 "+Number((d.backend_suggest_a.backup_drill||{}).backup_files||0)
     +" · 内容库 "+Number((d.backend_suggest_a.content_store||{}).blobs||0)+" 块"):"")
+  +(opsSt.sec?(" · 上传扫描 "+(opsSt.sec.upload_scan?"开":"关")+" · 密钥轮换策略 "+Number(opsSt.sec.key_rotation_policies||0)+" 类"):" · 安全面状态未返回")
   +" · 只读计数不摊方法名单，刷新走本行按钮";
  var sc=d.sidecar||{};
  if(d.gateway_status==="degraded")
@@ -10315,6 +10317,7 @@ function opsLoad(){
    .catch(function(e){opsSt.twin=null;opsSt.twinErr=_zhErr(e)}),
   A.opsAudit().then(function(d){opsSt.audit=d;opsSt.auditErr=""})
    .catch(function(e){opsSt.audit=null;opsSt.auditErr=_zhErr(e)}),
+  A.opsSecuritySurfaces().then(function(d){opsSt.sec=d;opsSt.secErr=""}).catch(function(e){opsSt.sec=null;opsSt.secErr=_zhErr(e)}),
   keep(A.opsDevices(),"devices")])
   .then(function(){opsSt.loaded=true;opsRender()});
 }

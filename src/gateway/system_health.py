@@ -254,3 +254,19 @@ async def sidecar_restart() -> Dict[str, Any]:
             detail=f"双引擎重启失败：{exc}",
         ) from None
     return {"ok": True, "sidecar": status}
+
+
+
+@router.get("/security-surfaces")
+async def security_surfaces() -> Dict[str, Any]:
+    """后端 B 安全面状态（计数/布尔 only，不摊路径与凭证）。"""
+    import shutil as _shutil
+    from ..security.rotation import DEFAULT_POLICIES
+    return {
+        "upload_scan": True,
+        "clamav": bool(_shutil.which("clamdscan") or _shutil.which("clamscan")),
+        "key_rotation_policies": len(DEFAULT_POLICIES),
+        "audit_export": True,
+        "version_registry": True,
+        "provenance": True,
+    }
