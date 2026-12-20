@@ -1,6 +1,13 @@
 {
-  "count": 205,
+  "count": 219,
   "items": [
+    {
+      "license": "UNREGISTERED",
+      "name": "a2a-sdk",
+      "registered": false,
+      "risk": "unknown",
+      "version": "1.4.0"
+    },
     {
       "license": "Apache-2.0",
       "name": "aiofile",
@@ -21,6 +28,13 @@
       "registered": true,
       "risk": "low",
       "version": "3.14.5"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "aiologic",
+      "registered": false,
+      "risk": "unknown",
+      "version": "0.17.1"
     },
     {
       "license": "Apache Software License",
@@ -226,11 +240,25 @@
       "version": "50.0.2"
     },
     {
+      "license": "UNREGISTERED",
+      "name": "culsans",
+      "registered": false,
+      "risk": "unknown",
+      "version": "0.11.0"
+    },
+    {
       "license": "Apache-2.0",
       "name": "cyclopts",
       "registered": true,
       "risk": "low",
       "version": "5.4.2"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "defusedxml",
+      "registered": false,
+      "risk": "unknown",
+      "version": "0.7.1"
     },
     {
       "license": "MIT",
@@ -268,6 +296,13 @@
       "version": "2.3.0"
     },
     {
+      "license": "UNREGISTERED",
+      "name": "et-xmlfile",
+      "registered": false,
+      "risk": "unknown",
+      "version": "2.0.0"
+    },
+    {
       "license": "MIT License",
       "name": "exceptiongroup",
       "registered": true,
@@ -294,6 +329,13 @@
       "registered": true,
       "risk": "low",
       "version": "1.8.0"
+    },
+    {
+      "license": "Apache Software License",
+      "name": "google-api-core",
+      "registered": true,
+      "risk": "low",
+      "version": "2.46.2"
     },
     {
       "license": "Apache Software License",
@@ -492,6 +534,13 @@
       "version": "1.8.0"
     },
     {
+      "license": "UNREGISTERED",
+      "name": "json-rpc",
+      "registered": false,
+      "risk": "unknown",
+      "version": "1.15.3"
+    },
+    {
       "license": "BSD-3-Clause",
       "name": "jsonpointer",
       "registered": true,
@@ -633,6 +682,20 @@
     },
     {
       "license": "Apache-2.0",
+      "name": "odfpy",
+      "registered": true,
+      "risk": "review",
+      "version": "1.4.1"
+    },
+    {
+      "license": "BSD-2-Clause",
+      "name": "olefile",
+      "registered": true,
+      "risk": "low",
+      "version": "0.47"
+    },
+    {
+      "license": "Apache-2.0",
       "name": "openai",
       "registered": true,
       "risk": "low",
@@ -644,6 +707,13 @@
       "registered": true,
       "risk": "low",
       "version": "0.6.0"
+    },
+    {
+      "license": "MIT",
+      "name": "openpyxl",
+      "registered": true,
+      "risk": "low",
+      "version": "3.1.5"
     },
     {
       "license": "Apache-2.0",
@@ -793,6 +863,13 @@
       "version": "4.14.5"
     },
     {
+      "license": "Apache-2.0",
+      "name": "playwright",
+      "registered": true,
+      "risk": "low",
+      "version": "1.66.1"
+    },
+    {
       "license": "MIT License",
       "name": "pluggy",
       "registered": true,
@@ -826,6 +903,13 @@
       "registered": true,
       "risk": "low",
       "version": "0.5.4"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "proto-plus",
+      "registered": false,
+      "risk": "unknown",
+      "version": "1.29.0"
     },
     {
       "license": "3-Clause BSD License",
@@ -1050,6 +1134,13 @@
       "registered": true,
       "risk": "low",
       "version": "0.0.33"
+    },
+    {
+      "license": "MIT",
+      "name": "python-pptx",
+      "registered": true,
+      "risk": "low",
+      "version": "1.0.2"
     },
     {
       "license": "MIT",
@@ -1430,6 +1521,13 @@
       "version": "2.5.2"
     },
     {
+      "license": "UNREGISTERED",
+      "name": "xlsxwriter",
+      "registered": false,
+      "risk": "unknown",
+      "version": "3.3.7"
+    },
+    {
       "license": "Apache-2.0",
       "name": "yarl",
       "registered": true,
@@ -1441,9 +1539,16 @@
   "sbom": "docs/compliance/sbom-cyclonedx.json",
   "source": "requirements.txt (uv pip compile lock)",
   "unregistered": [
+    "a2a-sdk",
+    "aiologic",
     "av",
+    "culsans",
+    "defusedxml",
+    "et-xmlfile",
     "httpx2-jsfetch",
     "jeepney",
+    "json-rpc",
+    "proto-plus",
     "pyobjc-core",
     "pyobjc-framework-cocoa",
     "pyobjc-framework-quartz",
@@ -1452,6 +1557,7 @@
     "pyobjc-framework-webkit",
     "qtpy",
     "secretstorage",
-    "sherpa-onnx-core"
+    "sherpa-onnx-core",
+    "xlsxwriter"
   ]
 }

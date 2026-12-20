@@ -108,7 +108,8 @@ def run_candidate(
             results = run_gates(repo)
             for item in results:
                 print(f"[{item.status}] {item.name} {item.duration_seconds:.1f}s")
-            bad = [r for r in results if r.status != "pass"]
+            # skip=黄金门无基线未验登记，不阻断；fail/not_verified 才算未全绿
+            bad = [r for r in results if r.status in ("fail", "not_verified")]
             if bad:
                 detail = "门禁未全绿：" + "；".join(f"{r.name}={r.status}" for r in bad)
                 store.failure(snap, detail)

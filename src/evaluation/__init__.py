@@ -2,7 +2,7 @@
 
 Provides comprehensive evaluation capabilities:
 - Evaluation metrics across multiple domains (text, code, classification, retrieval, reasoning, safety, cost)
-- Benchmark runner with dataset management and report generation
+- Golden-task regression (golden_regression; scoring via llm_eval)
 - Human evaluation interface with annotation management and quality control
 - Red teaming framework for adversarial testing and safety evaluation
 """
@@ -36,16 +36,6 @@ from .metrics import (
     toxicity_score,
     bias_score,
     harmful_content_detection,
-)
-
-from .benchmark_runner import (
-    BenchmarkStatus,
-    EvaluationStrategy,
-    BenchmarkDataset,
-    TestSuite,
-    BenchmarkResult,
-    Baseline,
-    BenchmarkRunner,
 )
 
 from .human_eval import (
@@ -103,14 +93,6 @@ __all__ = [
     "toxicity_score",
     "bias_score",
     "harmful_content_detection",
-    # Benchmark runner
-    "BenchmarkStatus",
-    "EvaluationStrategy",
-    "BenchmarkDataset",
-    "TestSuite",
-    "BenchmarkResult",
-    "Baseline",
-    "BenchmarkRunner",
     # Human evaluation
     "AnnotationStatus",
     "AnnotationPriority",

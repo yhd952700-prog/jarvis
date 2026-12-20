@@ -18,6 +18,7 @@ from typing import Any, Callable, Dict, List, Optional
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from src.common.coded_error import CodedError
 from src.tasks.natural_schedule import (
     NaturalScheduleUnavailable,
     parse_natural_schedule,
@@ -122,11 +123,8 @@ def _validated_space_id(space_id: Optional[str], principal: str) -> Optional[str
     return cleaned
 
 
-def _http_error(exc: RoutineError) -> HTTPException:
-    return HTTPException(
-        status_code=exc.status_code,
-        detail={"code": exc.code, "message": exc.message},
-    )
+# CodedError.http_exception 唯一权威（backend-five18 分片 B）
+_http_error = CodedError.http_exception
 
 
 # 请求模型放模块级：FastAPI 要在模块全局解析到它们。

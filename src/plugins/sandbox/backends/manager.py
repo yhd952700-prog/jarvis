@@ -13,7 +13,6 @@ from .base import (
     ExecutionStatus,
     SandboxBackendBase,
     SandboxBackendType,
-    SandboxBackendStatus,
     ResourceLimits,
     ExecutionResult,
     validate_backend_execute,
@@ -55,9 +54,6 @@ class _BrokenMontyBackend(SandboxBackendBase):
 
     def is_available(self) -> bool:
         return False
-
-    def get_status(self) -> SandboxBackendStatus:
-        return SandboxBackendStatus.UNAVAILABLE
 
     def get_backend_info(self) -> Dict[str, Any]:
         return {

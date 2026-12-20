@@ -253,6 +253,40 @@ class ModelHubService:
         owner_space = str(account.get("space_id") or "")
         return not owner_space or owner_space == space_id
 
+    def _require_provider_visible(self, provider_id: str,
+                                  space_id: Optional[str]) -> Dict[str, Any]:
+        """写面 Space 门控（与读面 get_provider 同口径）：给定 Space
+        且供应商全部账号属其他 Space 时中性 provider_not_found，
+        调用方须在任何 mutation/审计/删凭证之前调用，拒绝零副作用。
+        space_id=None 为 Owner 不限域（既有行为）。"""
+        provider = self.store.get_provider(provider_id)
+        if provider is None:
+            raise NotFoundError(f"供应商不存在: {provider_id}",
+                                code="provider_not_found")
+        if space_id is not None:
+            accounts = self.store.list_accounts(provider_id)
+            if accounts and not any(
+                    self._account_visible(a, space_id) for a in accounts):
+                raise NotFoundError(f"供应商不存在: {provider_id}",
+                                    code="provider_not_found")
+        return provider
+
+    def _require_model_visible(self, model_pk: str,
+                               space_id: Optional[str]) -> Dict[str, Any]:
+        """模型写面 Space 门控：模型不存在或其供应商在该 Space
+        不可见时中性 model_not_found（不泄漏跨 Space 存在性）。"""
+        model = self.store.get_model(model_pk)
+        if model is None:
+            raise NotFoundError(f"模型不存在: {model_pk}",
+                                code="model_not_found")
+        if space_id is not None:
+            try:
+                self._require_provider_visible(model["provider_id"], space_id)
+            except NotFoundError:
+                raise NotFoundError(f"模型不存在: {model_pk}",
+                                    code="model_not_found") from None
+        return model
+
     @staticmethod
     def _validate_ownership(space_id, company_id, agent_id):
         """显式归属赋值校验：形态错 bad_ownership；Space/员工不存在或员工跨 Space
@@ -472,12 +506,12 @@ class ModelHubService:
 
     def update_provider(self, provider_id: str,
                         changes: Optional[Dict[str, Any]] = None,
-                        actor: str = "owner", **kw: Any) -> Dict[str, Any]:
+                        actor: str = "owner",
+                        space_id: Optional[str] = None,
+                        **kw: Any) -> Dict[str, Any]:
         changes = {**(changes or {}), **kw}
         _reject_immutable(changes, ("provider_id", "created_at"))
-        provider = self.store.get_provider(provider_id)
-        if provider is None:
-            raise NotFoundError(f"供应商不存在: {provider_id}", code="provider_not_found")
+        provider = self._require_provider_visible(provider_id, space_id)
         api_key = changes.pop("api_key", None)  # write-only，不进 DB 明文字段
         allowed = {"display_name", "adapter_type", "protocol", "base_url",
                    "auth_kind", "is_mock", "oauth_config"}
@@ -541,10 +575,9 @@ class ModelHubService:
         })
         return True
 
-    def delete_provider(self, provider_id: str, actor: str = "owner") -> Dict[str, Any]:
-        provider = self.store.get_provider(provider_id)
-        if provider is None:
-            raise NotFoundError(f"供应商不存在: {provider_id}", code="provider_not_found")
+    def delete_provider(self, provider_id: str, actor: str = "owner",
+                        space_id: Optional[str] = None) -> Dict[str, Any]:
+        provider = self._require_provider_visible(provider_id, space_id)
         model_pks = {m["model_pk"] for m in self.store.list_models(provider_id)}
         invalidated = [
             b["agent_id"] for b in self.store.list_bindings()
@@ -894,9 +927,9 @@ class ModelHubService:
         enabled: bool = True,
         source: str = "manual",
         actor: str = "owner",
+        space_id: Optional[str] = None,
     ) -> Dict[str, Any]:
-        if self.store.get_provider(provider_id) is None:
-            raise NotFoundError(f"供应商不存在: {provider_id}", code="provider_not_found")
+        self._require_provider_visible(provider_id, space_id)
         _require(upstream_model_id, "upstream_model_id")
         _check_enum(capability_source, CAPABILITY_SOURCES, "capability_source")
         _check_enum(source, MODEL_SOURCES, "source")
@@ -933,16 +966,20 @@ class ModelHubService:
         })
         return self._model_public(model)
 
-    def get_model(self, model_pk: str) -> Dict[str, Any]:
-        model = self.store.get_model(model_pk)
-        if model is None:
-            raise NotFoundError(f"模型不存在: {model_pk}", code="model_not_found")
-        return self._model_public(model)
+    def get_model(self, model_pk: str,
+                  space_id: Optional[str] = None) -> Dict[str, Any]:
+        return self._model_public(
+            self._require_model_visible(model_pk, space_id))
 
     def list_models(self, provider_id: Optional[str] = None,
                     capability: Optional[str] = None,
-                    q: Optional[str] = None) -> List[Dict[str, Any]]:
+                    q: Optional[str] = None,
+                    space_id: Optional[str] = None) -> List[Dict[str, Any]]:
         models = self.store.list_models(provider_id)
+        if space_id is not None:
+            visible = {p["provider_id"]
+                       for p in self.list_providers(space_id=space_id)}
+            models = [m for m in models if m["provider_id"] in visible]
         if capability:
             models = [m for m in models if m["capabilities"].get(capability)]
         if q:
@@ -954,12 +991,12 @@ class ModelHubService:
 
     def update_model(self, model_pk: str,
                      changes: Optional[Dict[str, Any]] = None,
-                     actor: str = "owner", **kw: Any) -> Dict[str, Any]:
+                     actor: str = "owner",
+                     space_id: Optional[str] = None,
+                     **kw: Any) -> Dict[str, Any]:
         changes = {**(changes or {}), **kw}
         _reject_immutable(changes, ("model_pk", "provider_id", "created_at"))
-        model = self.store.get_model(model_pk)
-        if model is None:
-            raise NotFoundError(f"模型不存在: {model_pk}", code="model_not_found")
+        model = self._require_model_visible(model_pk, space_id)
         allowed = {"upstream_model_id", "display_name", "account_id", "capabilities",
                    "capability_source", "context_length", "pricing", "enabled", "source"}
         unknown = set(changes) - allowed
@@ -989,10 +1026,9 @@ class ModelHubService:
         })
         return self._model_public(updated)  # type: ignore[arg-type]
 
-    def delete_model(self, model_pk: str, actor: str = "owner") -> Dict[str, Any]:
-        model = self.store.get_model(model_pk)
-        if model is None:
-            raise NotFoundError(f"模型不存在: {model_pk}", code="model_not_found")
+    def delete_model(self, model_pk: str, actor: str = "owner",
+                     space_id: Optional[str] = None) -> Dict[str, Any]:
+        model = self._require_model_visible(model_pk, space_id)
         invalidated = [
             b["agent_id"] for b in self.store.list_bindings()
             if model_pk in (b["default_model_pk"], b["fallback_model_pk"])
@@ -1016,21 +1052,30 @@ class ModelHubService:
     # ------------------------------------------------------------------ #
     # 全局默认 / 员工绑定
     # ------------------------------------------------------------------ #
-    def _validate_model_ref(self, model_pk: Optional[str], field: str) -> None:
-        if model_pk is not None and self.store.get_model(model_pk) is None:
+    def _validate_model_ref(self, model_pk: Optional[str], field: str,
+                            space_id: Optional[str] = None) -> None:
+        if model_pk is None:
+            return
+        if space_id is not None:
+            # 跨 Space 引用与不存在同形中性 404，不泄漏存在性。
+            self._require_model_visible(model_pk, space_id)
+            return
+        if self.store.get_model(model_pk) is None:
             raise ValidationError(f"{field} 指向不存在的模型: {model_pk}",
                                   code="model_not_found")
 
     def set_global_default(self, model_pk: Optional[str],
                            fallback_model_pk: Any = ...,
-                           actor: str = "owner") -> Dict[str, Any]:
+                           actor: str = "owner",
+                           space_id: Optional[str] = None) -> Dict[str, Any]:
         """全局默认+全局备用。fallback 省略=保持原备用，None=清除。
 
         备用不能与默认同一模型（换了等于没换，明确拒绝不静默接受）。
         """
-        self._validate_model_ref(model_pk, "global_default")
+        self._validate_model_ref(model_pk, "global_default", space_id)
         if fallback_model_pk is not ...:
-            self._validate_model_ref(fallback_model_pk, "global_fallback")
+            self._validate_model_ref(fallback_model_pk, "global_fallback",
+                                     space_id)
             if fallback_model_pk and fallback_model_pk == model_pk:
                 raise ValidationError(
                     "全局备用模型不能与全局默认模型相同",
@@ -1068,17 +1113,19 @@ class ModelHubService:
         fallback_policy: str = "on_error",
         task_rules: Optional[List[Dict[str, Any]]] = None,
         actor: str = "owner",
+        space_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         _require(agent_id, "agent_id")
         _check_enum(mode, BINDING_MODES, "mode")
         _check_enum(fallback_policy, FALLBACK_POLICIES, "fallback_policy")
-        self._validate_model_ref(default_model_pk, "default_model_pk")
-        self._validate_model_ref(fallback_model_pk, "fallback_model_pk")
+        self._validate_model_ref(default_model_pk, "default_model_pk", space_id)
+        self._validate_model_ref(fallback_model_pk, "fallback_model_pk", space_id)
         rules = []
         for rule in task_rules or []:
             if not isinstance(rule, dict) or not rule.get("task_type") or not rule.get("model_pk"):
                 raise ValidationError("task_rules 每项须含 task_type 与 model_pk")
-            self._validate_model_ref(rule["model_pk"], "task_rules.model_pk")
+            self._validate_model_ref(rule["model_pk"], "task_rules.model_pk",
+                                     space_id)
             rules.append({"task_type": str(rule["task_type"]), "model_pk": rule["model_pk"]})
         agent_id = self._require_agent(agent_id)
         existing = self.store.get_binding(agent_id)

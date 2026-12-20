@@ -16,7 +16,7 @@ AUTHORITY_REGISTRY = {
         "model_hub": {
             "role": "authority",
             "code": "src/model_hub/{service,store,runtime,discovery,oauth}.py",
-            "write": "连接模型页 /model-hub/*；员工绑定>全局默认 resolve",
+            "write": "连接模型页 /model-hub/*；员工绑定>全局默认 resolve；写面 space_id 门控（跨 Space 改/删/引用中性 404 零副作用，modelset/backend-20261219）",
             "read": "工作台聊天 provider_for_agent 优先 model_hub；桥未配置时现仍回落旧配置链（chat.py 实测），去回落为 B-13 行为批待办",
         },
         "ai_model_config": {

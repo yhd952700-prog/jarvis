@@ -12,7 +12,9 @@
 
 另钉住双引擎根传播（第二十批 C）：升级器 INSTALL_ROOTS 覆盖升级包
 全部根、双引擎三根严格剪枝、ISS [InstallDelete] 整根清、生命周期
-E2E L01 验双引擎六件。
+E2E L01 验双引擎六件；第二十一批 C 补齐其余安装面同口径：NSI
+解压前清根（先过目录护栏）、PS1 zip 覆盖复制前清根（同目录护栏）、
+ISS [UninstallDelete] 卸载整根删、L07/L11 种旧件真机核对。
 
 另钉住两处防护：
   * NSI ``.onInit`` 的注册表旧路径探测只用三件（src/__init__.py、
@@ -328,3 +330,105 @@ def test_lifecycle_e2e_checks_dual_engine_files():
         f"L01 双引擎核对集不符：独有 {sorted(paths - DUAL_ENGINE_REQUIRED)}"
         f"，缺 {sorted(DUAL_ENGINE_REQUIRED - paths)}"
     )
+
+
+def test_nsi_clears_dual_engine_roots_before_extract():
+    """NSIS 覆盖升级解压前整根清双引擎三根（同 ISS [InstallDelete]）。
+
+    此前 NSI 只 File /r 覆盖：新版已删除的旧 TS 核心/旧 Go 二进制/
+    runtime-node 多余件会残留与新版混跑，精确集在 NSI 面破功。
+    清理是递归删，须先过目录护栏（静默 /D= 不走目录页校验）。
+    """
+    text = NSI.read_text(encoding="utf-8")
+    section = text.index('Section "Jarvis 程序文件"')
+    extract = text.index('File /r "../dist/Jarvis-${VERSION}/*.*"', section)
+    block = text[section:extract]
+    cleared = set(re.findall(r'RMDir /r "\$INSTDIR\\([A-Za-z0-9_\-]+)"', block))
+    assert cleared >= DUAL_ENGINE_ROOTS, (
+        f"NSI 解压前未清双引擎根：{sorted(DUAL_ENGINE_ROOTS - cleared)}"
+    )
+    guard = block.index("!insertmacro JarvisGuardInstDir")
+    first_rmdir = block.index("RMDir /r")
+    assert guard < first_rmdir, "NSI 递归清根前未过目录护栏"
+
+
+def test_ps1_zip_overlay_clears_dual_engine_roots_before_copy():
+    """zip 面 PS1 覆盖复制前整根清双引擎三根（同 ISS/NSI）。
+
+    此前 Copy-Item -Recurse -Force 直接覆盖旧安装：旧 TS 核心/旧
+    二进制/runtime-node 多余件残留。清理只在非 SkipCopy 复制面、
+    且来源目录 != 程序目录时执行（同目录运行时清根即删来源）。
+    """
+    text = PS1.read_text(encoding="utf-8-sig")
+    begin = text.index("# DUAL-ENGINE-CLEAR-BEGIN")
+    end = text.index("# DUAL-ENGINE-CLEAR-END", begin)
+    block = text[begin:end]
+    roots = set(re.findall(r'"(sidecar|go-engine|runtime-node)"', block))
+    assert roots == DUAL_ENGINE_ROOTS, f"PS1 清根集不符：{sorted(roots)}"
+    assert "Remove-Item" in block and "-Recurse" in block
+    copy_loop = text.index("Copy-Item -LiteralPath $item.FullName")
+    assert begin < copy_loop, "PS1 清根不在复制之前"
+    skip_branch = text.index("if ($SkipCopy) {")
+    assert skip_branch < begin, "PS1 清根不在非 SkipCopy 分支内"
+    assert "$SourceDir" in block and "$InstallDir" in block, (
+        "PS1 清根缺来源/程序目录同目录护栏"
+    )
+
+
+def test_iss_uninstall_delete_clears_dual_engine_roots():
+    """Inno 卸载整根删双引擎三根，运行期多余件不残留。
+
+    卸载器只删安装清单内的文件：sidecar/runtime-node 里运行期
+    产生的多余件（缓存/旧件）不在清单内，此前卸载后整根残留。
+    程序目录无用户数据（数据在数据目录）。
+    """
+    text = ISS.read_text(encoding="utf-8-sig")
+    start = text.index("[UninstallDelete]")
+    stop = text.index("\n[", start)
+    block = text[start:stop]
+    cleared = set(
+        re.findall(
+            r'Type:\s*filesandordirs;\s*Name:\s*"\{app\}\\([A-Za-z0-9_\-]+)"',
+            block,
+        )
+    )
+    assert cleared >= DUAL_ENGINE_ROOTS, (
+        f"ISS [UninstallDelete] 未清双引擎根："
+        f"{sorted(DUAL_ENGINE_ROOTS - cleared)}"
+    )
+
+
+def test_lifecycle_plants_stale_dual_engine_on_upgrade_and_uninstall():
+    """L07 覆盖升级与 L11 卸载都种双引擎旧件并核对已清（真机面）。
+
+    此前 L07 只种旧前端资产/旧配置、L11 只核 python/入口残留：
+    ISS 清根/卸载删根在真安装面无证据，回归了 E2E 仍报 PASS。
+    """
+    text = LIFECYCLE.read_text(encoding="utf-8-sig")
+    stale = {
+        "sidecar/src/lifecycle-stale.ts",
+        "go-engine/bin/lifecycle-stale.exe",
+        "runtime-node/lifecycle-stale.dll",
+    }
+    for label, start_marker, stop_marker in (
+        ("L07", "# L07 覆盖升级", "# L08 端口占用"),
+        ("L11", "# L11 卸载", "# L12 卸载重装"),
+    ):
+        start = text.index(start_marker)
+        stop = text.index(stop_marker, start)
+        block = text[start:stop]
+        paths = {
+            p.replace("\\", "/")
+            for p in re.findall(r"'([A-Za-z0-9_.\-\\]+lifecycle-stale[A-Za-z0-9_.\-\\]*)'", block)
+        }
+        assert paths == stale, (
+            f"{label} 双引擎旧件集不符：独有 {sorted(paths - stale)}"
+            f"，缺 {sorted(stale - paths)}"
+        )
+    # 种件必须在动作之前（种在卸载之后再核对恒 FAIL，真机假红）
+    l07 = text[text.index("# L07 覆盖升级"):text.index("# L08 端口占用")]
+    assert l07.index("lifecycle-stale") < l07.index(
+        "$upgrade = Invoke-Installer"), "L07 种件不在覆盖升级之前"
+    l11 = text[text.index("# L11 卸载"):text.index("# L12 卸载重装")]
+    assert l11.index("lifecycle-stale") < l11.index(
+        "$uninstall = Invoke-Uninstall"), "L11 种件不在卸载之前"

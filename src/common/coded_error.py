@@ -34,3 +34,14 @@ class CodedError(Exception):
 
     def detail(self) -> Dict[str, str]:
         return {"code": self.code, "message": self.message}
+
+    def http_exception(self) -> Any:
+        """翻译成 FastAPI HTTPException 的唯一出口（backend-five18 B）。
+
+        routines/teach/tasks_api/workflow 此前各写一份
+        ``HTTPException(status_code=exc.status_code, detail=...)``。
+        fastapi 延迟导入，common 冷导入不付费。
+        """
+        from fastapi import HTTPException
+
+        return HTTPException(status_code=self.status_code, detail=self.detail())

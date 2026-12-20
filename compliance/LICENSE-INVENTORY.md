@@ -3,13 +3,15 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 205 项，未登记 12 项（标 UNREGISTERED，不编造许可证）。
+> 共 219 项，未登记 20 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
+| a2a-sdk | 1.4.0 | UNREGISTERED | unknown |
 | aiofile | 3.12.3 | Apache-2.0 | low |
 | aiohappyeyeballs | 2.7.1 | Python Software Foundation License | low |
 | aiohttp | 3.14.5 | Apache-2.0 AND MIT | low |
+| aiologic | 0.17.1 | UNREGISTERED | unknown |
 | aiosignal | 1.4.0 | Apache Software License | low |
 | aiosqlite | 0.22.1 | MIT License | low |
 | annotated-doc | 0.0.6 | MIT | low |
@@ -39,16 +41,20 @@
 | comtypes | 1.5.0 | MIT | low |
 | croniter | 7.0.0 | MIT | low |
 | cryptography | 50.0.2 | Apache-2.0 OR BSD-3-Clause | low |
+| culsans | 0.11.0 | UNREGISTERED | unknown |
 | cyclopts | 5.4.2 | Apache-2.0 | low |
+| defusedxml | 0.7.1 | UNREGISTERED | unknown |
 | deprecated | 3.0.1 | MIT | low |
 | distro | 1.9.0 | Apache Software License | low |
 | dnspython | 2.9.2 | ISC | low |
 | docstring-parser | 0.18.0 | MIT License | low |
 | email-validator | 2.3.0 | Unlicense | low |
+| et-xmlfile | 2.0.0 | UNREGISTERED | unknown |
 | exceptiongroup | 1.3.1 | MIT License | low |
 | fastapi | 0.162.5 | MIT | low |
 | fastmcp-slim | 4.0.3 | Apache-2.0 | low |
 | frozenlist | 1.8.0 | Apache-2.0 | low |
+| google-api-core | 2.46.2 | Apache Software License | low |
 | google-auth | 2.62.1 | Apache Software License | low |
 | google-genai | 3.0.0 | Apache-2.0 | low |
 | googleapis-common-protos | 1.76.0 | Apache Software License | low |
@@ -77,6 +83,7 @@
 | jinja2 | 3.1.6 | BSD License | low |
 | jiter | 0.19.0 | MIT | low |
 | joserfc | 1.8.0 | BSD License | low |
+| json-rpc | 1.15.3 | UNREGISTERED | unknown |
 | jsonpointer | 3.12 | BSD-3-Clause | low |
 | jsonref | 1.1.0 | MIT | low |
 | jsonschema | 4.26.0 | MIT | low |
@@ -97,8 +104,11 @@
 | mypy-boto3-bedrock-runtime | 1.44.8 | MIT | low |
 | neo4j | 6.4.1 | Apache-2.0 | low |
 | numpy | 2.5.4 | BSD License | low |
+| odfpy | 1.4.1 | Apache-2.0 | review |
+| olefile | 0.47 | BSD-2-Clause | low |
 | openai | 3.50.0 | Apache-2.0 | low |
 | openapi-pydantic | 0.6.0 | MIT License | low |
+| openpyxl | 3.1.5 | MIT | low |
 | opentelemetry-api | 1.45.2 | Apache-2.0 | low |
 | opentelemetry-exporter-http-transport | 0.66b2 | Apache-2.0 | low |
 | opentelemetry-exporter-otlp | 1.45.2 | Apache-2.0 | low |
@@ -120,11 +130,13 @@
 | phonenumberslite | 9.0.45 | Apache-2.0 | low |
 | pillow | 13.0.0 | MIT-CMU | low |
 | platformdirs | 4.14.5 | MIT | low |
+| playwright | 1.66.1 | Apache-2.0 | low |
 | pluggy | 1.7.0 | MIT License | low |
 | portalocker | 4.4.2 | BSD-3-Clause | low |
 | posthog | 7.91.0 | MIT | low |
 | prometheus-client | 0.26.0 | Apache-2.0 | low |
 | propcache | 0.5.4 | Apache Software License | low |
+| proto-plus | 1.29.0 | UNREGISTERED | unknown |
 | protobuf | 6.33.6 | 3-Clause BSD License | low |
 | proxy-tools | 0.1.0 | MIT License | low |
 | psutil | 7.2.2 | BSD-3-Clause | low |
@@ -157,6 +169,7 @@
 | python-docx | 1.2.0 | MIT | low |
 | python-dotenv | 1.2.4 | BSD-3-Clause | low |
 | python-multipart | 0.0.33 | Apache-2.0 | low |
+| python-pptx | 1.0.2 | MIT | low |
 | pythonnet | 3.2.1 | MIT | low |
 | pytz | 2026.6 | MIT License | low |
 | pywebpush | 2.5.0 | MPL-2.0 | review |
@@ -211,4 +224,5 @@
 | wcmatch | 13.0.1 | MIT | low |
 | websockets | 17.4 | BSD-3-Clause | low |
 | wrapt | 2.5.2 | BSD-2-Clause | low |
+| xlsxwriter | 3.3.7 | UNREGISTERED | unknown |
 | yarl | 1.25.1 | Apache-2.0 | low |

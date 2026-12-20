@@ -18,6 +18,14 @@
 // entries come from listTrash (GET /v1/files/trash, account/Space
 // visibility decided server-side) and restore goes through
 // restoreTrash (POST /v1/files/trash/{backup_id}/restore).
+// Text/code preview renders in Monaco (MIT, monaco-editor 0.58.0),
+// a lazy ES chunk under /ui2/assets/ dynamic-imported only when a
+// text preview opens — never in the first-screen islands bundle.
+// Content still arrives through artifactText above; the editor is
+// read-only because the backend has no in-place save surface for
+// artifact paths (upload writes only the caller's own space), and
+// the preview labels that honestly instead of faking a save. If
+// the chunk fails to load, the plain-text preview remains.
 // Permanent delete goes through purgeTrash / purgeAllTrash
 // (POST /v1/files/trash/{backup_id}/purge and .../purge-all,
 // both requiring explicit confirm server-side); the island arms
@@ -159,6 +167,107 @@ const KIND_LABEL: Record<ArtifactKind, string> = {
 
 const PREVIEW_CAP = 8000;
 
+/** Same-origin URL of the lazy Monaco chunk. The workbench is
+ * served under /ui2/ (ui2-workbench/assets/); other mounts fall
+ * back to a document-relative assets/ path. */
+export function resolveMonacoChunkUrl(
+  loc: { pathname: string; href: string } = window.location,
+): string {
+  const marker = "/ui2/";
+  const idx = loc.pathname.indexOf(marker);
+  if (idx >= 0) {
+    return loc.pathname.slice(0, idx + marker.length) + "assets/monaco.js";
+  }
+  if (loc.pathname.endsWith("/ui2")) {
+    return loc.pathname + "/assets/monaco.js";
+  }
+  return new URL("assets/monaco.js", loc.href).href;
+}
+
+interface MonacoChunkModule {
+  mount(
+    el: HTMLElement,
+    props: { name?: string; path?: string; content?: string },
+    bridge?: Record<string, unknown>,
+  ): Promise<{ dispose(): void }>;
+}
+
+function MonacoPreview({ preview }: { preview: ArtifactPreview }) {
+  const hostRef = React.useRef<HTMLDivElement | null>(null);
+  const [state, setState] = React.useState<"loading" | "ready" | "failed">(
+    "loading",
+  );
+  const capped = preview.content.length > PREVIEW_CAP;
+  React.useEffect(() => {
+    let cancelled = false;
+    let handle: { dispose(): void } | null = null;
+    setState("loading");
+    import(/* @vite-ignore */ resolveMonacoChunkUrl())
+      .then((mod: MonacoChunkModule) => {
+        if (cancelled || !hostRef.current) return null;
+        return mod.mount(
+          hostRef.current,
+          {
+            name: preview.name,
+            path: preview.path,
+            content: preview.content,
+          },
+          {},
+        );
+      })
+      .then((h) => {
+        if (cancelled) {
+          h?.dispose();
+          return;
+        }
+        handle = h;
+        if (h) setState("ready");
+      })
+      .catch(() => {
+        if (!cancelled) setState("failed");
+      });
+    return () => {
+      cancelled = true;
+      handle?.dispose();
+    };
+  }, [preview.name, preview.path, preview.content]);
+  if (state === "failed") {
+    return (
+      <>
+        <div className="bc-term-out">
+          {capped ? preview.content.slice(0, PREVIEW_CAP) : preview.content}
+        </div>
+        <div className="bc-note">
+          代码编辑器加载失败，已显示纯文本预览
+          {capped ? `（前 ${PREVIEW_CAP} 字，完整内容请下载）` : ""}。
+        </div>
+      </>
+    );
+  }
+  return (
+    <>
+      <div
+        ref={hostRef}
+        className="bc-monaco"
+        role="region"
+        aria-label={`代码预览：${preview.name}`}
+      />
+      <div className="bc-note">
+        {state === "loading"
+          ? "正在加载代码编辑器…"
+          : "只读预览：内容以服务端文件为准，后端暂无原地保存面，修改请下载后处理。"}
+      </div>
+    </>
+  );
+}
+
+function sizeLabel(size: number | null): string {
+  if (size == null || !(size >= 0)) return "";
+  if (size < 1024) return size + " 字节";
+  if (size < 1024 * 1024) return (size / 1024).toFixed(1) + " KB";
+  return (size / 1024 / 1024).toFixed(1) + " MB";
+}
+
 function PreviewView({
   preview,
   bridge,
@@ -166,7 +275,6 @@ function PreviewView({
   preview: ArtifactPreview;
   bridge: FilesBridge;
 }) {
-  const capped = preview.content.length > PREVIEW_CAP;
   return (
     <div className="bc-item">
       <b>{preview.name}</b>
@@ -184,16 +292,7 @@ function PreviewView({
       ) : preview.kind === "image" && preview.imageUrl ? (
         <img className="frame" alt={preview.name} src={preview.imageUrl} />
       ) : preview.content ? (
-        <>
-          <div className="bc-term-out">
-            {capped ? preview.content.slice(0, PREVIEW_CAP) : preview.content}
-          </div>
-          {capped && (
-            <div className="bc-note">
-              预览只显示前 {PREVIEW_CAP} 字，完整内容请下载。
-            </div>
-          )}
-        </>
+        <MonacoPreview preview={preview} />
       ) : (
         <div className="bc-note">后端未返回可预览内容，可下载查看。</div>
       )}

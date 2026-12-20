@@ -55,6 +55,8 @@ import uuid
 from contextlib import ExitStack
 from typing import Any, Callable, Dict, Optional
 
+from src.common.singleton import LazySingleton
+from src.common.workflow_store_lazy import WorkflowStoreLazyMixin
 from src.computer import guard
 from src.computer.lease import LeaseError
 from .controller import DesktopController
@@ -110,7 +112,7 @@ def _default_backends():
     return default_desktop_backends()
 
 
-class DesktopSessionService:
+class DesktopSessionService(WorkflowStoreLazyMixin):
     def __init__(
         self,
         *,
@@ -162,18 +164,6 @@ class DesktopSessionService:
                 bot_id=sess["bot_key"] or sess["actor"])
         except LeaseError as exc:
             raise SpaceDesktopDisabledError(exc.reason, str(exc)) from exc
-
-    # -- workflow store (lazy canonical singleton) ----------------------
-    def _store(self) -> Optional[Any]:
-        if self._workflow_store is not None:
-            return self._workflow_store
-        try:
-            from src.workflow.store import get_workflow_store
-
-            self._workflow_store = get_workflow_store()
-        except Exception:
-            return None
-        return self._workflow_store
 
     # -- lifecycle --------------------------------------------------------
     def start_session(self, *, bot_key: str = "", actor: str = "",
@@ -455,8 +445,22 @@ def _result_dict(result: Any) -> Dict[str, Any]:
             "verified": bool(result.verified), "detail": dict(result.detail or {})}
 
 
-_default_service: Optional[DesktopSessionService] = None
-_default_lock = threading.Lock()
+def _make_default_service() -> DesktopSessionService:
+    service = DesktopSessionService()
+    try:
+        from src.ai.governance_control import (
+            is_tool_allowed as _gov_is_tool_allowed,
+        )
+
+        service.set_whitelist_check(_gov_is_tool_allowed)
+    except Exception:  # noqa: BLE001 - stay fail-closed deny-all
+        pass
+    return service
+
+
+# 进程单例唯一权威 LazySingleton（backend-five18 分片 B）
+_default_singleton: LazySingleton[DesktopSessionService] = LazySingleton(
+    lambda: _make_default_service())
 
 
 def get_default_service() -> DesktopSessionService:
@@ -467,27 +471,11 @@ def get_default_service() -> DesktopSessionService:
     so the high-risk 电脑操控 category is granted per-Bot by the Owner
     only. If the governance module cannot be imported the service
     keeps its fail-closed deny-all default."""
-    global _default_service
-    if _default_service is None:
-        with _default_lock:
-            if _default_service is None:
-                service = DesktopSessionService()
-                try:
-                    from src.ai.governance_control import (
-                        is_tool_allowed as _gov_is_tool_allowed,
-                    )
-
-                    service.set_whitelist_check(_gov_is_tool_allowed)
-                except Exception:  # noqa: BLE001 - stay fail-closed deny-all
-                    pass
-                _default_service = service
-    return _default_service
+    return _default_singleton.get()
 
 
 def reset_default_service() -> None:
-    global _default_service
-    with _default_lock:
-        _default_service = None
+    _default_singleton.reset()
 
 
 __all__ = [

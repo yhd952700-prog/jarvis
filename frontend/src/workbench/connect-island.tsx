@@ -13,17 +13,25 @@
 import React, { useRef, useState } from "react";
 import { renderInto } from "./islands";
 
+export interface ConnectModel {
+  id: string; pk: string; isGlobal: boolean; isFallback: boolean;
+}
 export interface ConnectProvider {
   id: string; name: string; type: string; protocol: string;
-  baseUrl: string; modelId: string; models: string[];
+  baseUrl: string; modelId: string; models: ConnectModel[];
   state: string; stateLabel: string; stateColor: string;
   credentialPresent: boolean; isMock: boolean; authKind: string;
-  modelPk: string; isGlobal: boolean;
+  modelPk: string; isGlobal: boolean; isFallback: boolean;
   error: { code: string; message: string } | null;
   ownershipLabel: string; ownershipScope: string; spaceId: string;
 }
 export interface ConnectSnapshot {
   live: boolean;
+  // Subscription entry honesty: supported=null while presets are still
+  // loading, false when the backend offers no entry for that provider
+  // (no usable Client ID) — the button must say so, never imply OAuth
+  // will start.
+  subs: { name: string; supported: boolean | null }[];
   notice: { kind: string; text: string } | null;
   providers: ConnectProvider[];
   providerTypes: [string, string][];
@@ -32,6 +40,7 @@ export interface ConnectSnapshot {
 }
 export interface KeyForm {
   type: string; name: string; baseUrl: string; protocol: string;
+  spaceId: string;
   apiKey: string; modelId: string;
   // Prototype only: a key was provided earlier in this wizard session
   // (the value itself was cleared and never stored).
@@ -52,7 +61,8 @@ export interface ConnectBridge {
   onTest(id: string): void;
   onDiscoverSaved(id: string): void;
   onRefreshOAuth(id: string): void;
-  onSetGlobal(id: string): void;
+  onSetGlobal(id: string, modelPk: string): void;
+  onSetFallback(id: string, modelPk: string): void;
   onToggle(id: string): void;
   onRemove(id: string): void;
   onSaveOwnership(id: string, spaceId: string): void;
@@ -89,7 +99,6 @@ export function transitionConnect(phase: ConnectPhase, event: ConnectEvent): Con
   }
 }
 
-const SUBS = ["ChatGPT", "Claude", "Gemini"];
 
 function SpaceSelect({ id, label, value, spaces, onChange }: {
   id?: string; label: string; value: string;
@@ -123,8 +132,8 @@ function ProviderCard({ p, snap, bridge }: {
         接口地址 {p.baseUrl || "（默认）"} · 模型编号 {p.modelId || "（未填）"}<br />
         能力全部开放（自动识别） · 凭证 {p.credentialPresent
           ? (snap.live ? "已存后端（加密）" : "已提供（原型未保存）") : "未提供"}
-        {p.models.length > 0 && <><br />可用模型 {p.models.join("、")}</>}
         {snap.live && p.isGlobal && <> · <b>全局默认</b></>}
+        {snap.live && p.isFallback && <> · <b>全局备用</b></>}
       </div>
       {p.state === "failed" && p.error && (
         <div className="mh-err">失败原因 {p.error.code}：{p.error.message}</div>
@@ -153,14 +162,32 @@ function ProviderCard({ p, snap, bridge }: {
           </div>
         </>
       )}
+      {p.models.length > 0 && (
+        <div className="mh-meta">
+          可用模型
+          {p.models.map((m) => (
+            <div key={m.pk || m.id} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 4 }}>
+              <span>{m.id}</span>
+              {snap.live && m.isGlobal && <b>全局默认</b>}
+              {snap.live && m.isFallback && <b>全局备用</b>}
+              {snap.live && m.pk && !m.isGlobal && (
+                <button className="chip" onClick={() => bridge.onSetGlobal(p.id, m.pk)}>设为默认</button>
+              )}
+              {snap.live && m.pk && !m.isFallback && (
+                <button className="chip" onClick={() => bridge.onSetFallback(p.id, m.pk)}>设为备用</button>
+              )}
+              {snap.live && m.pk && m.isFallback && (
+                <button className="chip" onClick={() => bridge.onSetFallback(p.id, "")}>清除备用</button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
       <div className="mh-actions">
         <button className="chip" onClick={() => bridge.onTest(p.id)}>测试连接</button>
         {snap.live && <button className="chip" onClick={() => bridge.onDiscoverSaved(p.id)}>发现模型</button>}
         {snap.live && p.authKind === "subscription_oauth" && (
           <button className="chip" onClick={() => bridge.onRefreshOAuth(p.id)}>刷新订阅授权</button>
-        )}
-        {snap.live && p.modelPk && (
-          <button className="chip" onClick={() => bridge.onSetGlobal(p.id)}>设为全局默认</button>
         )}
         <button className="chip" onClick={() => bridge.onToggle(p.id)}>
           {p.state === "disabled" ? "启用" : "停用"}
@@ -190,6 +217,7 @@ function ConnectPanel({ snap, bridge }: { snap: ConnectSnapshot; bridge: Connect
   const [key, setKey] = useState<KeyForm>({
     type: snap.providerTypes[0]?.[0] ?? "openai", name: "", baseUrl: "",
     protocol: "openai-compatible", apiKey: "", modelId: "",
+    spaceId: snap.defaultSpaceId,
   });
   const [disc, setDisc] = useState<{ models: string[]; note?: string; error?: string } | null>(null);
   const discGen = useRef(0);
@@ -251,7 +279,7 @@ function ConnectPanel({ snap, bridge }: { snap: ConnectSnapshot; bridge: Connect
       <div className="card">
         <b style={{ fontSize: "var(--fs-17)" }}>订阅连接</b>
         <div className="sub-grid">
-          {SUBS.map((name) => (
+          {snap.subs.map(({ name, supported }) => (
             <button key={name} className="sub-btn" disabled={busy}
               onClick={() => {
                 go("oauth");
@@ -261,12 +289,18 @@ function ConnectPanel({ snap, bridge }: { snap: ConnectSnapshot; bridge: Connect
                 go("reset");
               }}>
               <span className="jc-sub-ico">{name}</span>
-              <small>{snap.live ? "官方授权 · 授权后自动回本页" : "官方授权 · 连接后端后可用"}</small>
+              <small>{!snap.live
+                ? "官方授权 · 连接后端后可用"
+                : supported === null
+                  ? "正在读取订阅入口…"
+                  : supported
+                    ? "官方授权 · 授权后自动回本页"
+                    : "后端未提供入口（无可用应用 ID）· 先用 API Key"}</small>
             </button>
           ))}
         </div>
         <p className="sub" style={{ margin: "10px 0 0" }}>{snap.live
-          ? "点上方订阅走官方授权；后端未提供该订阅入口时会明示，可改用下方 API Key。"
+          ? "订阅走官方授权；标「后端未提供入口」的订阅暂未接通（无可用应用 ID），请改用下方 API Key。"
           : "原型模式未连接后端，订阅授权连接后可用；先用下方 API Key 了解流程。"}</p>
         <details className="adv-group">
           <summary>订阅高级设置</summary>
@@ -374,6 +408,12 @@ function ConnectPanel({ snap, bridge }: { snap: ConnectSnapshot; bridge: Connect
             <label>API Key</label>
             <input type="password" autoComplete="off" placeholder="粘贴 API Key，保存后不回显"
               value={key.apiKey} onChange={(e) => setKey((k) => ({ ...k, apiKey: e.target.value }))} />
+          </div>
+          <div>
+            <label>归属空间</label>
+            <SpaceSelect label="供应商归属空间" value={key.spaceId} spaces={snap.spaces}
+              onChange={(v) => setKey((k) => ({ ...k, spaceId: v }))} />
+            <div className="safenote">选了空间就只有那个空间能用；不选则所有空间都能用</div>
           </div>
         </div>
         <div className="mh-actions">
