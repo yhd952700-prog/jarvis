@@ -987,6 +987,7 @@ def copy_sidecar(
     from dual_engine_payload import (  # noqa: PLC0415
         MAX_SIDECAR_FILE_BYTES,
         payload_case_variant_problems,
+        payload_registration_dir_problems,
         sidecar_import_problems,
         sidecar_shape_problems,
         sidecar_static_problems,
@@ -1232,6 +1233,17 @@ def copy_sidecar(
         raise SystemExit(
             "payload 含双引擎随包面大小写变体件，拒绝出包："
             + "; ".join(case_variants))
+    # Registration-directory exact set (seventeenth C, same
+    # single implementation as the assembled gate): unknown
+    # packaging/compliance files in a reused tree rode the
+    # payload silently; refuse before copying, never delete
+    # an unknown file to make the tree fit.
+    registration_dir_problems = \
+        payload_registration_dir_problems(app_dir, REPO_ROOT)
+    if registration_dir_problems:
+        raise SystemExit(
+            "payload 双引擎登记目录含未登记件，拒绝出包："
+            + "; ".join(registration_dir_problems))
     # 清旧 runtime-node（第七批 C）：复用 payload 树时旧 node.exe/
     # 多余文件此前残留——探测树跳过非 exe 暂存时旧运行时仍冒充
     # Windows 面，正式树多余文件随包。本次暂存从空目录重建。

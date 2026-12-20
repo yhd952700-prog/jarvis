@@ -105,8 +105,22 @@ def _nonblank(value: Any) -> bool:
 def _tuple_field(value: Any) -> tuple:
     """Registered list fields (sixteenth C): a non-iterable
     value (pin_surfaces=123) crashed tuple(...) bare instead
-    of the registered refusal malformed sections get."""
-    return tuple(value) if isinstance(value, (list, tuple)) else ()
+    of the registered refusal malformed sections get.
+    Seventeenth C: the registered form is a JSON array; a
+    tuple from a direct Python caller is not that form."""
+    return tuple(value) if isinstance(value, list) else ()
+
+
+#: Exact bundled pins (seventeenth C): the range gates alone
+#: let a manifest re-pin Node/sidecar to a version no surface
+#: ships (24.24.1 with the 24.24.0 hashes re-registered, the
+#: Linux staging path never executes the exe to disagree).
+#: These mirror protocol.PINNED_NODE_VERSION /
+#: SIDECAR_VERSION (parity ties manifest to protocol); a pin
+#: bump updates validator, protocol, hashes and pin surfaces
+#: in one commit, fail-closed until then.
+PINNED_NODE_VERSION_TEXT = "24.24.0"
+PINNED_SIDECAR_VERSION_TEXT = "1.0.0"
 
 
 def validate_manifest(manifest: Any) -> list[str]:
@@ -143,6 +157,11 @@ def validate_manifest(manifest: Any) -> list[str]:
     elif not (Version("24.24.0") <= nv < Version("25.0.0")):
         errors.append("node.version must satisfy >=24.24.0,<25 "
                       "(Rakazo ^24.24 floor)")
+    elif node.get("version") != PINNED_NODE_VERSION_TEXT:
+        errors.append(
+            f"node.version must be exactly "
+            f"{PINNED_NODE_VERSION_TEXT} (bundled pin; a bump "
+            "updates validator/protocol/hashes together)")
     if node.get("license") != "MIT":
         errors.append("node.license must be 'MIT' (SBOM registration)")
     # 官方 SHA256 登记 fail-closed：随包 node.exe 本体不入库，构建
@@ -236,6 +255,11 @@ def validate_manifest(manifest: Any) -> list[str]:
                       "(manifest/SBOM/NOTICES/package.json single name)")
     if _pinned_version(sidecar.get("version")) is None:
         errors.append("sidecar.version must be pinned x.y.z")
+    elif sidecar.get("version") != PINNED_SIDECAR_VERSION_TEXT:
+        errors.append(
+            f"sidecar.version must be exactly "
+            f"{PINNED_SIDECAR_VERSION_TEXT} (protocol "
+            "SIDECAR_VERSION; a bump updates both together)")
     if sidecar.get("entry") != "sidecar/src/server.ts":
         errors.append("sidecar.entry must be 'sidecar/src/server.ts'")
     if sidecar.get("payload_dir") != "sidecar":

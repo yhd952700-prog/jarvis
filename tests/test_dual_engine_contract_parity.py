@@ -288,6 +288,17 @@ def test_contract_ci_covers_all_dual_engine_tests():
                     "compliance/LICENSE-INVENTORY.md",
                     "tests/w5_platform/test_e21_license_inventory.py"):
         assert workflow.count(f'"{surface}"') == 2, surface
+    # Seventeenth C: surfaces the run list reads/imports that
+    # never triggered this workflow -- BEFORE-INSTALL text
+    # (ui2 packaging test), the IPC framing authority and
+    # principal-names/guard imports of the dual-engine
+    # suites, and the desktop entry required-file surface.
+    for surface in ("installer/assets/BEFORE-INSTALL.txt",
+                    "src/common/http11_framing.py",
+                    "src/common/principal_names.py",
+                    "src/computer/guard.py",
+                    "scripts/jarvis_desktop.py"):
+        assert workflow.count(f'"{surface}"') == 2, surface
     run_list = workflow.split("-m pytest", 1)[1]
     for name in ("test_installer_required_files.py",
                  "test_toolchain_pins.py",

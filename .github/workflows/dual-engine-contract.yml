@@ -95,6 +95,11 @@ on:
       - "compliance/LICENSE-INVENTORY.json"
       - "compliance/LICENSE-INVENTORY.md"
       - "tests/w5_platform/test_e21_license_inventory.py"
+      - "installer/assets/BEFORE-INSTALL.txt"
+      - "src/common/http11_framing.py"
+      - "src/common/principal_names.py"
+      - "src/computer/guard.py"
+      - "scripts/jarvis_desktop.py"
   pull_request:
     paths:
       - "sidecar/**"
@@ -182,6 +187,11 @@ on:
       - "compliance/LICENSE-INVENTORY.json"
       - "compliance/LICENSE-INVENTORY.md"
       - "tests/w5_platform/test_e21_license_inventory.py"
+      - "installer/assets/BEFORE-INSTALL.txt"
+      - "src/common/http11_framing.py"
+      - "src/common/principal_names.py"
+      - "src/computer/guard.py"
+      - "scripts/jarvis_desktop.py"
   workflow_dispatch:
 
 permissions:

@@ -710,6 +710,25 @@ def test_post_assembly_gate_accepts_good_tree(tmp_path):
     ("case_variant_trailing", "大小写变体"),
     ("reserved_stem_space", "保留名"),
     ("deep_sbom", "无法解析"),
+    # Seventeenth C: line-comment import evasions, specifiers
+    # outside the old charset, comment-split dynamic code,
+    # module/https escape builtins, SBOM identity/enterprise/
+    # future-date drift, and unregistered packaging/compliance
+    # files (incl. a garbage rollback prev manifest).
+    ("import_line_comment_bare", "裸包"),
+    ("import_bang_bare", "裸包"),
+    ("dynamic_code_comment", "动态代码"),
+    ("escape_module", "逃逸面内置"),
+    ("escape_https", "逃逸面内置"),
+    ("globalthis_eval", "动态代码"),
+    ("sbom_enterprise_path", "enterprise/ee"),
+    ("sbom_family_mismatch", "身份漂移"),
+    ("sbom_type_identity", "身份漂移"),
+    ("sbom_future_date", "未来日期"),
+    ("sbom_paths_duplicate", "paths 重复"),
+    ("extra_packaging_file", "未登记件"),
+    ("extra_compliance_file", "未登记件"),
+    ("prev_manifest_garbage", "登记不合规"),
 ])
 def test_post_assembly_gate_rejects_drift(tmp_path, mutate, needle):
     gate = _load("pack_dual_engine_payload9b",
@@ -1056,6 +1075,57 @@ def test_post_assembly_gate_rejects_drift(tmp_path, mutate, needle):
                 json.dumps(registration).replace(
                     '"x"', "[" * 5000 + "]" * 5000),
                 encoding="utf-8")
+    elif mutate in ("import_line_comment_bare", "import_bang_bare",
+                    "dynamic_code_comment", "escape_module",
+                    "escape_https", "globalthis_eval"):
+        snippet = {
+            "import_line_comment_bare":
+                'import x from //c\n"evil-pkg";',
+            "import_bang_bare": r'import x from "evil\u{70}kg";',
+            "dynamic_code_comment": 'eval /*c*/ ("1");',
+            "escape_module":
+                'import { createRequire as cr } from "node:module";',
+            "escape_https": 'import "node:https";',
+            "globalthis_eval": 'globalThis["eval"]("1");',
+        }[mutate]
+        for root in (app, source):
+            path = root / "sidecar" / "src" / "server.ts"
+            path.write_text(
+                path.read_text(encoding="utf-8") + "\n" + snippet,
+                encoding="utf-8")
+    elif mutate in ("sbom_enterprise_path", "sbom_family_mismatch",
+                    "sbom_type_identity", "sbom_future_date",
+                    "sbom_paths_duplicate"):
+        for root in (app, source):
+            path = root / "compliance" / "DUAL-ENGINE-SBOM.json"
+            registration = json.loads(path.read_text(encoding="utf-8"))
+            if mutate == "sbom_enterprise_path":
+                registration["components"][1]["paths"] = \
+                    ["enterprise/evil.ts"]
+            elif mutate == "sbom_family_mismatch":
+                registration["components"][1][
+                    "sbom_component_name"] = \
+                    "openclaw/dual-engine-computer-recovery"
+            elif mutate == "sbom_type_identity":
+                registration["components"][1]["type"] = "runtime"
+                registration["components"][1]["version"] = "1.2.3"
+            elif mutate == "sbom_future_date":
+                registration["date"] = "2999-01-01"
+            else:
+                paths = registration["components"][1]["paths"]
+                registration["components"][1]["paths"] = \
+                    paths + paths[:1]
+            path.write_text(json.dumps(registration), encoding="utf-8")
+    elif mutate == "extra_packaging_file":
+        (app / "packaging" / "evil.py").write_text(
+            "x", encoding="utf-8")
+    elif mutate == "extra_compliance_file":
+        (app / "compliance" / "evil.json").write_text(
+            "{}", encoding="utf-8")
+    elif mutate == "prev_manifest_garbage":
+        (app / "packaging" /
+         "dual-engine-manifest.prev.json").write_text(
+            "{}", encoding="utf-8")
     problems = gate.check_dual_engine_payload(app, source_root=source)
     assert any(needle in problem for problem in problems), problems
 
@@ -1319,3 +1389,83 @@ def test_manifest_validator_sixteenth_c_gates():
         manifest = copy.deepcopy(base)
         mutate(manifest)
         assert validate_manifest(manifest), mutate
+
+
+def test_manifest_validator_seventeenth_c_gates():
+    """Seventeenth C: re-pinning Node/sidecar to a version no
+    surface ships (range gates only) and tuple-form registered
+    list fields passed the sole manifest validator."""
+    import copy
+
+    base = _manifest()
+    assert validate_manifest(base) == []
+    mutations = [
+        lambda d: d["node"].update(version="24.24.1"),
+        lambda d: d["sidecar"].update(version="9.9.9"),
+        lambda d: d["node"].update(
+            pin_surfaces=tuple(d["node"]["pin_surfaces"])),
+        lambda d: d["bundling"].update(
+            payload_paths=tuple(d["bundling"]["payload_paths"])),
+    ]
+    for mutate in mutations:
+        manifest = copy.deepcopy(base)
+        mutate(manifest)
+        assert validate_manifest(manifest), mutate
+
+
+def test_sbom_registration_root_cross_check_seventeenth_c():
+    """Seventeenth C: deleting an upstream component from the
+    DUAL registration staged successfully; the shared SBOM
+    validator now cross-checks the append set against the
+    root SBOM dual-engine entries where it is in place."""
+    import copy
+
+    gate = _load("pack_dual_engine_payload17",
+                 "packaging/dual_engine_payload.py")
+    manifest = _manifest()
+    registration = json.loads(
+        (REPO_ROOT / "compliance/DUAL-ENGINE-SBOM.json").read_text(
+            encoding="utf-8"))
+    assert gate.validate_sbom_registration(
+        registration, manifest, REPO_ROOT) == []
+    deleted = copy.deepcopy(registration)
+    deleted["components"] = [
+        entry for entry in deleted["components"]
+        if entry["name"] != "hermes-data-retention"]
+    problems = gate.validate_sbom_registration(
+        deleted, manifest, REPO_ROOT)
+    assert any("总 SBOM" in problem for problem in problems), problems
+    drifted = copy.deepcopy(registration)
+    for entry in drifted["components"]:
+        if entry["name"] == "rakazo":
+            entry["version"] = "0" * 39 + "1"
+    problems = gate.validate_sbom_registration(
+        drifted, manifest, REPO_ROOT)
+    assert any("总 SBOM" in problem for problem in problems), problems
+
+
+def test_stage_payload_refuses_unregistered_registration_files(
+        tmp_path):
+    """Seventeenth C: unknown packaging/compliance files in a
+    reused tree rode the payload; stage refuses before
+    copying (same single implementation as the assembled
+    gate), and the assembled gate refuses a symlinked root."""
+    stage = _load("pack_stage_payload_nodebundle17",
+                  "packaging/stage_payload.py")
+    for rel in ("packaging/evil.py", "compliance/evil.json"):
+        app = tmp_path / rel.split("/")[0]
+        (app / rel).parent.mkdir(parents=True)
+        (app / rel).write_text("x", encoding="utf-8")
+        with pytest.raises(SystemExit, match="未登记件"):
+            stage.copy_sidecar(
+                app, require_node_runtime=False,
+                node_runtime_dir=tmp_path / "empty")
+    gate = _load("pack_dual_engine_payload17b",
+                 "packaging/dual_engine_payload.py")
+    app, source = _payload_tree(tmp_path / "tree")
+    link = tmp_path / "app-link"
+    link.symlink_to(app, target_is_directory=True)
+    problems = gate.check_dual_engine_payload(
+        link, source_root=source)
+    assert any("随包根是符号链接" in problem
+               for problem in problems), problems
