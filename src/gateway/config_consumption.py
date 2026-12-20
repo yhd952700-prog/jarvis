@@ -365,7 +365,7 @@ def check_budget_alert(
             "level": status["level"], "spent_usd": spent,
             "soft_limit_usd": soft, "blocks_work": False,
             "title": title, "body": body,
-        })
+        }, owner=str(owner))
         notice = notify_bot_event(owner, bot_id, "budget", title, body)
         result["notice_suppressed"] = bool(notice.get("suppressed"))
         record = {

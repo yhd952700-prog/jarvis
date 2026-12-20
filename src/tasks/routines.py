@@ -1445,7 +1445,13 @@ def build_evening_digest_text(store: "RoutineStore", owner_account_id: str) -> s
     try:
         from src.gateway.task_ledger import TaskLedger
 
-        page = TaskLedger().list_tasks(owners=[str(owner_account_id)], limit=500)
+        from src.gateway.space_guard import (
+            viewer_visible_space_ids_for_principal)
+
+        page = TaskLedger().list_tasks(
+            owners=[str(owner_account_id)], limit=500,
+            visible_space_ids=viewer_visible_space_ids_for_principal(
+                str(owner_account_id)))
         items = page.get("items", []) if isinstance(page, dict) else []
         today = datetime.now(timezone.utc).date()
         for task in items:

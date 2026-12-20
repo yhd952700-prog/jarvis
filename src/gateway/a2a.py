@@ -639,36 +639,124 @@ class PushHub:
 
     只有“状态变了”才推；没变化不推空心跳之外的东西。断线后客户端按
     ``PUSH_CONTRACT["fallback"]`` 回落轮询，再连上先拿 snapshot。
+
+    受众过滤（backend-five21）：事件打 owner/Space 标记
+    （``_audience``，只在进程内队列/快照槽里，外发前剥除），
+    投递/重放/轮询按订阅者可见 Space 过滤——判定收敛
+    ``space_guard.viewer_visible_space_ids`` /
+    ``agent_space_member_ok`` 单权威，不造第二判定：
+
+    - owner 标记事件（总览/小队快照、通知、Bot 状态、预算）只给
+      owner 本人（且其标记 Space 仍在本人可见清单内，被移出后
+      旧快照不回放）与 root；祖先非成员、同 Space 另一成员都
+      拿不到他人的计数/成员名，快照按 owner 分槽不互相覆盖。
+    - 只有 Space/Bot 标记的事件（任务/审批生命周期）只给该
+      Space 成员与 root；未绑 Space 的 Bot 事件不广播给成员。
+    - 无标记事件只给 root 与进程内订阅者（avatar 适配层，
+      ``viewer=None``），任一已认证成员不再全集接收。
     """
 
     def __init__(self, maxsize: int = PUSH_QUEUE_MAXSIZE) -> None:
         self._lock = threading.Lock()
         self._maxsize = max(1, int(maxsize))
-        self._queues: List["queue.Queue[Dict[str, Any]]"] = []
-        self._last: Dict[str, Dict[str, Any]] = {}
+        self._queues: List[Tuple["queue.Queue[Dict[str, Any]]", Any]] = []
+        # 快照/最新事件按 (类型, owner) 分槽：后发布者不覆盖他人。
+        self._last: Dict[Tuple[str, str], Dict[str, Any]] = {}
 
-    def subscribe(self) -> "queue.Queue[Dict[str, Any]]":
+    @staticmethod
+    def _stripped(event: Dict[str, Any]) -> Dict[str, Any]:
+        """外发形状：剥除进程内受众标记。"""
+        return {k: v for k, v in event.items() if k != "_audience"}
+
+    def event_visible(self, event: Dict[str, Any], viewer: Any) -> bool:
+        """事件对订阅者是否可见（投递/重放/轮询/发送时共用）。
+
+        viewer=None 是进程内可信订阅者（avatar 适配层）；root
+        不限域；其余按受众标记 + space_guard 单权威判定，判定
+        故障 fail-closed。成员资格每次现查：连接期间被移出
+        Space 后，排队中的旧事件发送时复核同样被拦。"""
+        if viewer is None or getattr(viewer, "is_root", False):
+            return True
+        audience = event.get("_audience")
+        if not isinstance(audience, dict) or not audience:
+            return False
+        owner = str(audience.get("owner") or "")
+        space_ids = [str(s) for s in (audience.get("space_ids") or [])
+                     if str(s or "")]
+        bot_id = str(audience.get("bot_id") or "")
+        principal = str(getattr(viewer, "principal", "") or "")
+        if not principal:
+            return False
+        try:
+            from .space_guard import (agent_space_member_ok,
+                                      viewer_visible_space_ids)
+
+            if owner:
+                if principal != owner:
+                    return False
+            elif space_ids:
+                visible = viewer_visible_space_ids(viewer)
+                if visible is None:
+                    return True
+                if not set(space_ids) <= set(visible):
+                    return False
+            elif bot_id:
+                # 只有 Bot 标记：须是该 Bot 绑定 Space 的成员；
+                # 未绑 Space 的 legacy Bot 事件不广播给成员。
+                from ..company_space import get_company_space_store
+
+                binding = get_company_space_store().bot_binding(bot_id)
+                if not binding:
+                    return False
+                if not agent_space_member_ok(principal, bot_id):
+                    return False
+                return True
+            else:
+                return False
+            if space_ids:
+                visible = viewer_visible_space_ids(viewer)
+                if visible is not None and not set(space_ids) <= set(visible):
+                    return False
+            if bot_id and not agent_space_member_ok(principal, bot_id):
+                return False
+            return True
+        except Exception:  # noqa: BLE001 - fail-closed
+            return False
+
+    def subscribe(self, viewer: Any = None) -> "queue.Queue[Dict[str, Any]]":
         q: queue.Queue[Dict[str, Any]] = queue.Queue(maxsize=self._maxsize)
         with self._lock:
-            self._queues.append(q)
-            # 只重放快照（overview/team snapshot）：刚连上要先知道当前状态。
-            # notice / updated 是瞬时事件，重放旧的会让客户端看到过时的提醒。
-            for event in self._last.values():
-                if str(event.get("type", "")).endswith(".snapshot"):
-                    q.put_nowait(event)
+            self._queues.append((q, viewer))
+        # 只重放快照（overview/team snapshot）：刚连上要先知道当前状态。
+        # notice / updated 是瞬时事件，重放旧的会让客户端看到过时的提醒。
+        # 重放按订阅者受众过滤且每类只给最新可见一份（与轮询同
+        # 口径），他人快照不进本连接队列，root 也不收全部分槽。
+        for event in self._last_visible(viewer).values():
+            if str(event.get("type", "")).endswith(".snapshot"):
+                q.put_nowait(event)
         return q
 
     def unsubscribe(self, q: "queue.Queue[Dict[str, Any]]") -> None:
         with self._lock:
-            if q in self._queues:
-                self._queues.remove(q)
+            self._queues = [(queue_obj, viewer)
+                            for queue_obj, viewer in self._queues
+                            if queue_obj is not q]
 
-    def publish(self, event_type: str, data: Dict[str, Any]) -> Dict[str, Any]:
-        event = {"type": event_type, "at": _now_iso(), "data": data}
+    def publish(self, event_type: str, data: Dict[str, Any],
+                audience: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        event: Dict[str, Any] = {"type": event_type, "at": _now_iso(),
+                                 "data": data}
+        if audience:
+            event["_audience"] = audience
+        owner_key = str((audience or {}).get("owner") or "")
         with self._lock:
-            self._last[event_type] = event
+            slot = (event_type, owner_key)
+            self._last.pop(slot, None)
+            self._last[slot] = event
             queues = list(self._queues)
-        for q in queues:
+        for q, viewer in queues:
+            if not self.event_visible(event, viewer):
+                continue
             try:
                 q.put_nowait(event)
             except queue.Full:
@@ -682,31 +770,79 @@ class PushHub:
                     q.put_nowait(event)
                 except queue.Full:
                     pass
-        return event
+        return self._stripped(event)
 
-    def last_events(self) -> Dict[str, Dict[str, Any]]:
-        """每类事件的最新一条（新连接补 snapshot 用，只发给它自己）。"""
+    def _last_visible(self, viewer: Any) -> Dict[str, Dict[str, Any]]:
+        """每类事件对该订阅者可见的最新一条（进程内形状，带标记）。"""
         with self._lock:
-            return dict(self._last)
+            last = list(self._last.values())
+        out: Dict[str, Dict[str, Any]] = {}
+        for event in last:
+            if self.event_visible(event, viewer):
+                out[str(event.get("type") or "")] = event
+        return out
+
+    def last_events(self, viewer: Any = None) -> Dict[str, Dict[str, Any]]:
+        """每类事件对该订阅者可见的最新一条（外发形状，已剥标记）。
+
+        viewer=None 为进程内/root 视角；HTTP/WS 端点必须传真实
+        订阅者，否则他人快照会经轮询/重放泄漏。"""
+        return {kind: self._stripped(event)
+                for kind, event in self._last_visible(viewer).items()}
 
 
 _HUB = PushHub()
 
 
+def _push_audience(data: Dict[str, Any], *, owner: str = "",
+                   space_ids: Optional[Sequence[str]] = None,
+                   bot_id: str = "") -> Optional[Dict[str, Any]]:
+    """受众标记：显式参数优先，缺省从生产者 payload 的
+    owner/space_id/bot_id 字段取（notice/budget/task 事件自带）；
+    全空即无标记事件（只给 root/进程内）。"""
+    resolved_owner = str(owner or data.get("owner") or "")
+    resolved_spaces = [str(s) for s in (space_ids or []) if str(s or "")]
+    if not resolved_spaces and str(data.get("space_id") or ""):
+        resolved_spaces = [str(data["space_id"])]
+    resolved_bot = str(bot_id or data.get("bot_id") or "")
+    if not resolved_owner and not resolved_spaces and not resolved_bot:
+        return None
+    return {"owner": resolved_owner, "space_ids": resolved_spaces,
+            "bot_id": resolved_bot}
+
+
 def publish_push(event_type: str, event: Optional[Dict[str, Any]] = None,
-                 data: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                 data: Optional[Dict[str, Any]] = None, *,
+                 owner: str = "",
+                 space_ids: Optional[Sequence[str]] = None,
+                 bot_id: str = "") -> Dict[str, Any]:
     if event is not None and data is None:
         payload = dict(event.get("data") or {})
-        return _HUB.publish(str(event.get("type") or event_type), payload)
-    return _HUB.publish(event_type, data or {})
+        return _HUB.publish(
+            str(event.get("type") or event_type), payload,
+            audience=_push_audience(payload, owner=owner,
+                                    space_ids=space_ids, bot_id=bot_id))
+    payload = data or {}
+    return _HUB.publish(
+        event_type, payload,
+        audience=_push_audience(payload, owner=owner,
+                                space_ids=space_ids, bot_id=bot_id))
 
 
-def push_overview(data: Dict[str, Any], *, snapshot: bool = False) -> Dict[str, Any]:
-    return _HUB.publish("overview.snapshot" if snapshot else "overview.updated", data)
+def push_overview(data: Dict[str, Any], *, snapshot: bool = False,
+                  owner: str = "",
+                  space_ids: Optional[Sequence[str]] = None) -> Dict[str, Any]:
+    return _HUB.publish(
+        "overview.snapshot" if snapshot else "overview.updated", data,
+        audience=_push_audience(data, owner=owner, space_ids=space_ids))
 
 
-def push_team(data: Dict[str, Any], *, snapshot: bool = False) -> Dict[str, Any]:
-    return _HUB.publish("team.snapshot" if snapshot else "team.updated", data)
+def push_team(data: Dict[str, Any], *, snapshot: bool = False,
+              owner: str = "",
+              space_ids: Optional[Sequence[str]] = None) -> Dict[str, Any]:
+    return _HUB.publish(
+        "team.snapshot" if snapshot else "team.updated", data,
+        audience=_push_audience(data, owner=owner, space_ids=space_ids))
 
 
 # ---------------------------------------------------------------------------
@@ -1980,9 +2116,11 @@ def get_overview_snapshot(context=Depends(_principal)) -> Dict[str, Any]:
     """推送断线后的轮询回落口：返回最后一次推送的快照；没有就老实说没有。
 
     与 WS 同口径鉴权（登录的人类账号）：快照含总览/小队状态，轮询口
-    不能比推送口更松，否则关掉 WS 的门、轮询口照样漏。
+    不能比推送口更松，否则关掉 WS 的门、轮询口照样漏。快照按
+    owner/Space 受众过滤（backend-five21）：只回本人/root 可见的
+    分槽，他人快照与被移出后的旧快照一律空形。
     """
-    last = _HUB.last_events()
+    last = _HUB.last_events(context)
     return {
         "snapshot_available": bool(last),
         "overview": last.get("overview.snapshot") or last.get("overview.updated"),
@@ -2034,7 +2172,7 @@ def _origin_same_as_host(origin: str, host_header: str) -> bool:
     )
 
 
-def _ws_authorized(websocket: WebSocket) -> bool:
+def _ws_viewer(websocket: WebSocket):
     """WS 握手鉴权：令牌必验，Origin 若带必须与 Host 同源。
 
     令牌走与 HTTP 相同的三头（X-Jarvis-Token / X-Liuhao-Token /
@@ -2043,12 +2181,15 @@ def _ws_authorized(websocket: WebSocket) -> bool:
     实现（含账号撤销/离席锁预检）并要求 human 主体，与 HTTP 端点同
     口径。Origin：跨站页面直连回环端口时 Origin 是外站来源、与 Host
     不一致 → 拒绝；无 Origin 的本机客户端（桌宠）靠令牌放行。
+    通过返回订阅者账号上下文（PushHub 受众过滤用，含 root/
+    standalone 口径，与 HTTP require_account_principal 同源），
+    不过返回 None。
     """
     origin = str(websocket.headers.get("origin") or "").strip()
     if origin and not _origin_same_as_host(
         origin, str(websocket.headers.get("host") or "")
     ):
-        return False
+        return None
     from .policy import _human_claims, require_bearer_payload
 
     query_token = str(websocket.query_params.get("token") or "").strip()
@@ -2060,26 +2201,29 @@ def _ws_authorized(websocket: WebSocket) -> bool:
             or (f"Bearer {query_token}" if query_token else None),
         )
         _human_claims(payload)
+        return require_account_principal(payload)
     except Exception:  # noqa: BLE001 - 无令牌/假令牌/非人类一律拒绝握手
-        return False
-    return True
+        return None
 
 
 @router.websocket("/ws/status")
 async def status_websocket(websocket: WebSocket) -> None:
     """总览/小队状态推送。先发 snapshot，重连也一样；断了按合同回落轮询。
 
-    握手先验令牌 + Origin（见 ``_ws_authorized``），不过 close 1008，
+    握手先验令牌 + Origin（见 ``_ws_viewer``），不过 close 1008，
     不再只靠 HostGuard + 回环绑定。snapshot 只发给新连接自己，不向
-    全体订阅者广播，也不覆盖总线里已有的真实快照。
+    全体订阅者广播，也不覆盖总线里已有的真实快照；重放/直播按
+    订阅者 owner/Space 受众过滤（backend-five21），发送时复核
+    成员资格并剥除进程内受众标记。
     """
-    if not _ws_authorized(websocket):
+    viewer = _ws_viewer(websocket)
+    if viewer is None:
         await websocket.close(code=1008)
         return
     await websocket.accept()
-    q = _HUB.subscribe()
+    q = _HUB.subscribe(viewer)
     try:
-        last = _HUB.last_events()
+        last = _HUB.last_events(viewer)
         # subscribe 已把总线里现成的 snapshot 重放进本连接队列；缺哪类
         # 就只给本连接补哪类的空 snapshot（老实空，不编数据）。
         if "overview.snapshot" not in last and "overview.updated" not in last:
@@ -2107,8 +2251,10 @@ async def status_websocket(websocket: WebSocket) -> None:
                 except Exception:  # noqa: BLE001
                     break
                 continue
+            if not _HUB.event_visible(event, viewer):
+                continue
             try:
-                await websocket.send_json(event)
+                await websocket.send_json(_HUB._stripped(event))
             except Exception:  # noqa: BLE001
                 break
             try:

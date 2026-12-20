@@ -243,6 +243,22 @@ def viewer_visible_space_ids(viewer):
         return []
 
 
+def viewer_visible_space_ids_for_principal(principal: str):
+    """只有 principal 字符串时的可见 Space 清单（单权威）。
+
+    任务台账腿（搜索/导出/总览/搁置/小结等只按 owners 查台账的
+    面）共用：root 不限域 None，非 root 只认本人 membership，
+    被移出成员 owner 本人不绕门。判定仍归
+    ``viewer_visible_space_ids``，此处只补 principal -> viewer
+    形状，不造第二判定。"""
+    from types import SimpleNamespace
+
+    viewer = SimpleNamespace(
+        principal=str(principal or ""),
+        is_root=principal_is_root(str(principal or "")))
+    return viewer_visible_space_ids(viewer)
+
+
 def require_owner_admin(context: AccountContext) -> None:
     """管理面写/读：仅根账号（含零账号本地会话）。"""
     if not context.is_root:

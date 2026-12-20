@@ -61,13 +61,12 @@ def _visible_space_ids_for(owner: str, context: Any = None):
     本人仍见 space-bound 任务标题/描述/计数；传 viewer_visible_
     space_ids 后只剩本人 membership 的 Space + legacy 行。无
     context 的内部调用按 owner 本人判定（root 不限域）。"""
-    from types import SimpleNamespace
+    from .space_guard import (viewer_visible_space_ids,
+                              viewer_visible_space_ids_for_principal)
 
-    from .space_guard import principal_is_root, viewer_visible_space_ids
-
-    viewer = context if context is not None else SimpleNamespace(
-        principal=str(owner), is_root=principal_is_root(str(owner)))
-    return viewer_visible_space_ids(viewer)
+    if context is not None:
+        return viewer_visible_space_ids(context)
+    return viewer_visible_space_ids_for_principal(str(owner))
 
 
 # ---------------------------------------------------------------------------
@@ -170,12 +169,16 @@ def save_state(state: Dict[str, Any]) -> None:
 
 
 
-def _emit(event_type: str, data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """往 A2a 的推送总线发一个事件；没接好就记日志、不让调用方失败。"""
+def _emit(event_type: str, data: Dict[str, Any], *,
+          owner: str = "") -> Optional[Dict[str, Any]]:
+    """往 A2a 的推送总线发一个事件；没接好就记日志、不让调用方失败。
+
+    owner/bot/space 受众标记随事件打标（backend-five21），
+    PushHub 按订阅者可见 Space 过滤，不再全集广播。"""
     try:
         from .a2a import publish_push
 
-        return publish_push(event_type, data=data)
+        return publish_push(event_type, data=data, owner=owner)
     except Exception:  # noqa: BLE001 - 推送失败不影响业务动作
         logger.warning("a2b push %s failed", event_type, exc_info=True)
         return None
@@ -206,6 +209,16 @@ def record_turn(
     parts = [str(p).strip() for p in (responsible or []) if str(p).strip()]
     state = load_state()
     sessions = state.setdefault("participants", {})
+    existing = sessions.get(session)
+    if existing is not None and owner:
+        # 续记门（backend-five21）：他人会话不许续记/污染参与者
+        # 记录，root 除外；中性报错不泄漏会话存在性细节。
+        record_owner = str(existing.get("owner") or "")
+        if record_owner and record_owner != str(owner):
+            from .space_guard import principal_is_root
+
+            if not principal_is_root(str(owner)):
+                raise ValueError("这个会话还没记过多人对话，谁参与了什么还没记下来。")
     record = sessions.setdefault(session, {
         "session_id": session, "owner": str(owner or ""),
         "participants": {}, "updated_at": _now_iso(),
@@ -226,14 +239,30 @@ def record_turn(
             "responsible": list(person.get("responsible", []))}
 
 
-def session_participants(session_id: str) -> Dict[str, Any]:
-    """某会话的参与者记录：每人说了几句、负责哪部分；没记过就是空列表。"""
+def session_participants(session_id: str, viewer: Any = None) -> Dict[str, Any]:
+    """某会话的参与者记录：每人说了几句、负责哪部分；没记过就是空列表。
+
+    viewer 给定时（HTTP 面）只认记录 owner 本人/root，祖先非成员
+    猜 session id 只得中性空形；参与者名是 space-bound 员工时
+    再过 space_guard 名字门，被移出成员 owner 本人也不见其发言。
+    viewer=None 为进程内调用，口径不变。"""
     record = load_state().get("participants", {}).get(str(session_id or ""))
+    empty = {"session_id": str(session_id or ""), "participants": [],
+             "message": "这个会话还没记过多人对话，谁参与了什么还没记下来。"}
     if not record:
-        return {"session_id": str(session_id or ""), "participants": [],
-                "message": "这个会话还没记过多人对话，谁参与了什么还没记下来。"}
+        return empty
+    if viewer is not None and not getattr(viewer, "is_root", False):
+        record_owner = str(record.get("owner") or "")
+        if record_owner != str(getattr(viewer, "principal", "") or ""):
+            return empty
     people = []
     for name, person in (record.get("participants") or {}).items():
+        if viewer is not None and not getattr(viewer, "is_root", False):
+            from .space_guard import agent_name_space_member_ok
+
+            if not agent_name_space_member_ok(
+                    str(getattr(viewer, "principal", "") or ""), name):
+                continue
         people.append({
             "name": name,
             "said_count": len(person.get("said", [])),
@@ -267,7 +296,10 @@ def detect_stalled_tasks(
     moment = float(now if now is not None else time.time())
     threshold = float(stale_hours) * 3600.0
     try:
-        page = ledger.list_tasks(owners=[owner] if owner else None, limit=500)
+        page = ledger.list_tasks(
+            owners=[owner] if owner else None, limit=500,
+            visible_space_ids=(_visible_space_ids_for(owner)
+                               if owner else None))
     except Exception as exc:  # noqa: BLE001 - 台账读不到时返回空，不编搁置清单
         logger.warning("a2b stalled detection could not read ledger: %s", exc)
         return []
@@ -541,13 +573,34 @@ def request_human_decision(
     return record
 
 
-def human_wait_status(task_id: str) -> Dict[str, Any]:
+def human_wait_status(task_id: str, viewer: Any = None) -> Dict[str, Any]:
     """查某任务等人的状态：审批结论同步回来——批了就是“已批复，可继续”，
-    拒绝/过期都老实说；没问过人就是“没在等”。"""
+    拒绝/过期都老实说；没问过人就是“没在等”。
+
+    viewer 给定时（HTTP 面）只认等待人本人/root，任务绑 Space
+    时再过 space_guard 实体门——祖先非成员/被移出成员猜 task
+    id 只得中性 not_waiting，问题/上下文不泄漏。viewer=None
+    为进程内调用，口径不变。"""
     record = load_state().get("human_waits", {}).get(str(task_id))
+    empty = {"task_id": str(task_id), "status": "not_waiting",
+             "message": "这个任务没在等人拍板。"}
     if not record:
-        return {"task_id": str(task_id), "status": "not_waiting",
-                "message": "这个任务没在等人拍板。"}
+        return empty
+    if viewer is not None and not getattr(viewer, "is_root", False):
+        person = str(record.get("person") or "")
+        principal = str(getattr(viewer, "principal", "") or "")
+        if person and person != principal:
+            return empty
+        try:
+            from .space_guard import entity_space_member_ok
+            from .task_ledger import TaskLedger
+
+            task = TaskLedger().get_task(str(task_id)) or {}
+            if not entity_space_member_ok(principal,
+                                          task.get("space_id")):
+                return empty
+        except Exception:  # noqa: BLE001 - fail-closed
+            return empty
     from .decision_approval import decision_status
 
     approval = decision_status(str(record.get("approval_id") or ""))
@@ -567,10 +620,20 @@ def human_wait_status(task_id: str) -> Dict[str, Any]:
 def list_human_waits(owner: str = "") -> List[Dict[str, Any]]:
     """所有在等人的任务（只列本账号的；没在等的就是空列表）。"""
     waits = load_state().get("human_waits", {})
-    items = [human_wait_status(task_id) for task_id in sorted(waits)]
+    viewer = None
     if owner:
-        items = [w for w in items if not w.get("person") or w.get("person") == owner
-                 or str(w.get("person") or "") == ""]
+        from types import SimpleNamespace
+
+        from .space_guard import principal_is_root
+
+        viewer = SimpleNamespace(principal=str(owner),
+                                 is_root=principal_is_root(str(owner)))
+    items = [human_wait_status(task_id, viewer=viewer)
+             for task_id in sorted(waits)]
+    if owner:
+        items = [w for w in items
+                 if w.get("status") != "not_waiting"
+                 and (not w.get("person") or w.get("person") == owner)]
     return items
 
 
@@ -643,8 +706,15 @@ def run_reliable_operation(
             "hint": f"试了 {attempts_made} 次都没成；先检查网络和目标在不在，再重试一次。"}
 
 
-def list_operation_log(kind: str = "", limit: int = 50) -> List[Dict[str, Any]]:
-    """操作记录（最近的在前）；没操作过就是空列表。"""
+def list_operation_log(kind: str = "", limit: int = 50,
+                       viewer: Any = None) -> List[Dict[str, Any]]:
+    """操作记录（最近的在前）；没操作过就是空列表。
+
+    记录无 owner 字段（系统操作流水，标签/详情可能带任务内容）：
+    viewer 给定时（HTTP 面）只给 root，成员得空列表，不再全集
+    返回（backend-five21）；viewer=None 为进程内调用。"""
+    if viewer is not None and not getattr(viewer, "is_root", False):
+        return []
     log = load_state().get("op_log", [])
     if kind:
         log = [e for e in log if str(e.get("kind") or "") == kind]
@@ -725,7 +795,7 @@ def verify_approval_before_action(
 # A7. 只报结果规矩落到通知逻辑
 # ---------------------------------------------------------------------------
 
-def audit_result_only_notices() -> Dict[str, Any]:
+def audit_result_only_notices(viewer: Any = None) -> Dict[str, Any]:
     """查通知收件箱：是不是只推三类结果（做完了/卡住了/要他拍板）。
 
     ``a2a.push_notice`` 本身只接受这三类、别的直接拒绝，所以正常应
@@ -736,6 +806,12 @@ def audit_result_only_notices() -> Dict[str, Any]:
 
     allowed = set(NOTICE_KINDS)
     items = _a2a_load().get("notifications", [])
+    if viewer is not None and not getattr(viewer, "is_root", False):
+        # 审计面同样按 owner 过滤（backend-five21）：成员只审自己
+        # 的通知，他人违规标题/计数不泄漏；root/进程内全集。
+        principal = str(getattr(viewer, "principal", "") or "")
+        items = [n for n in items
+                 if str(n.get("owner") or "") == principal]
     violations = [n for n in items if str(n.get("kind") or "") not in allowed]
     by_kind: Dict[str, int] = {}
     for notice in items:
@@ -1421,7 +1497,9 @@ def publish_overview_snapshot(owner: str) -> Dict[str, Any]:
     from .a2a import push_overview
 
     data = collect_overview(owner)
-    return push_overview({**data, "source": "snapshot"}, snapshot=True)
+    return push_overview({**data, "source": "snapshot"}, snapshot=True,
+                         owner=str(owner),
+                         space_ids=_visible_space_ids_for(owner) or [])
 
 
 def publish_team_snapshot(owner: str) -> Dict[str, Any]:
@@ -1429,7 +1507,9 @@ def publish_team_snapshot(owner: str) -> Dict[str, Any]:
     from .a2a import push_team
 
     data = collect_team(owner)
-    return push_team({**data, "source": "snapshot"}, snapshot=True)
+    return push_team({**data, "source": "snapshot"}, snapshot=True,
+                     owner=str(owner),
+                     space_ids=_visible_space_ids_for(owner) or [])
 
 
 def publish_push_refresh(owner: str) -> Dict[str, Any]:
@@ -1460,7 +1540,8 @@ def set_bot_status(bot_id: str, status: str, *, progress: Optional[int] = None,
     state.setdefault("bot_status", {})[str(bot_id)] = record
     save_state(state)
     _emit("bot.status", {"bot_id": str(bot_id), "status": clean,
-                         "progress": pct, "label": BOT_STATUS_LABELS[clean]})
+                         "progress": pct, "label": BOT_STATUS_LABELS[clean]},
+          owner=str(owner or ""))
     return record
 
 
@@ -1621,7 +1702,7 @@ def post_record_turn(body: RecordTurnBody, context=Depends(_principal)) -> Dict[
 
 @router.get("/participants/{session_id}")
 def get_participants(session_id: str, context=Depends(_principal)) -> Dict[str, Any]:
-    return session_participants(session_id)
+    return session_participants(session_id, viewer=context)
 
 
 @router.get("/tasks/stalled")
@@ -1699,13 +1780,13 @@ def get_human_waits(context=Depends(_principal)) -> Dict[str, Any]:
 
 @router.get("/human-waits/{task_id}")
 def get_human_wait(task_id: str, context=Depends(_principal)) -> Dict[str, Any]:
-    return human_wait_status(task_id)
+    return human_wait_status(task_id, viewer=context)
 
 
 @router.get("/ops/log")
 def get_op_log(kind: str = Query(""), limit: int = Query(50, ge=1, le=200),
                context=Depends(_principal)) -> Dict[str, Any]:
-    return {"operations": list_operation_log(kind, limit),
+    return {"operations": list_operation_log(kind, limit, viewer=context),
             "note": "每步操作都记了：什么时候、哪一步、成没成、为什么。"}
 
 
@@ -1720,7 +1801,7 @@ def post_verify_approval(body: VerifyApprovalBody,
 
 @router.get("/notices/audit")
 def get_notices_audit(context=Depends(_principal)) -> Dict[str, Any]:
-    return audit_result_only_notices()
+    return audit_result_only_notices(viewer=context)
 
 
 @router.get("/clarify/threshold")

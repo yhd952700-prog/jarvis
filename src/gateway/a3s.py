@@ -1181,7 +1181,12 @@ def collect_tasks_export(owner: str) -> List[Dict[str, Any]]:
     """本人的任务（台账真实数据），只要 JSON 结构，不含 Key。"""
     from .task_ledger import TaskLedger
 
-    page = TaskLedger().list_tasks(owners=[str(owner)], limit=500)
+    from .space_guard import viewer_visible_space_ids_for_principal
+
+    page = TaskLedger().list_tasks(
+        owners=[str(owner)], limit=500,
+        visible_space_ids=viewer_visible_space_ids_for_principal(
+            str(owner)))
     items = page.get("items", []) if isinstance(page, dict) else []
     return _scrub_for_export(items)
 
