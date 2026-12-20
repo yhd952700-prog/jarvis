@@ -1048,15 +1048,20 @@ class FileUploadSecurity:
                         f"Filename contains dangerous extension in middle: .{part}"
                     )
 
-        # Magic byte check for common formats
+        # Content/extension match check: PDF by magic bytes, images by
+        # the Pillow sole authority (src/common/image_format.py).
         if ext == ".pdf" and not content.startswith(b"%PDF"):
             warnings.append("File has .pdf extension but doesn't start with PDF magic bytes")
-        if ext in (".png",) and not content.startswith(b"\x89PNG\r\n\x1a\n"):
-            warnings.append("File has .png extension but doesn't have PNG magic bytes")
-        if ext in (".jpg", ".jpeg") and not content.startswith(b"\xff\xd8\xff"):
-            warnings.append("File has .jpg extension but doesn't have JPEG magic bytes")
-        if ext == ".gif" and not content[:6] in (b"GIF87a", b"GIF89a"):
-            warnings.append("File has .gif extension but doesn't have GIF magic bytes")
+        _image_ext_formats = {".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG", ".gif": "GIF"}
+        if ext in _image_ext_formats:
+            from src.common.image_format import probe_image
+
+            probe = probe_image(content, allowed_formats={_image_ext_formats[ext]})
+            if probe is None:
+                warnings.append(
+                    f"File has {ext} extension but is not a valid "
+                    f"{_image_ext_formats[ext]} image"
+                )
 
         # Check for embedded scripts in SVG
         if ext == ".svg":
@@ -1076,15 +1081,19 @@ class FileUploadSecurity:
         )
 
     def _detect_mime_type(self, content: bytes, extension: str) -> Optional[str]:
-        """Detect MIME type from file content (basic magic byte detection)."""
-        if content.startswith(b"\x89PNG\r\n\x1a\n"):
-            return "image/png"
-        if content.startswith(b"\xff\xd8\xff"):
-            return "image/jpeg"
-        if content[:6] in (b"GIF87a", b"GIF89a"):
-            return "image/gif"
-        if content.startswith(b"RIFF") and content[8:12] == b"WEBP":
-            return "image/webp"
+        """Detect MIME type from file content.
+
+        Images go through the Pillow sole authority
+        (src/common/image_format.py probe_image); forged/truncated
+        image headers are not reported as image/*.
+        """
+        from src.common.image_format import probe_image
+
+        probe = probe_image(
+            content, allowed_formats={"PNG", "JPEG", "GIF", "WEBP"}
+        )
+        if probe is not None:
+            return probe.media_type
         if content.startswith(b"%PDF"):
             return "application/pdf"
         if content.startswith(b"PK\x03\x04"):

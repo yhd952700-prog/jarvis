@@ -1631,9 +1631,9 @@ components:
     import_name: more_itertools
     license: MIT
     category: runtime-transitive
-    used: "no"
+    used: "yes"
     risk: low
-    action: 保持；0.4.6 随包版本 11.1.0，传递依赖。
+    action: 分批切片唯一权威（2026-12-19 全球扩展第二十四批分片 A，单出口 src/common/chunking.py 委托 chunked，删 audit/local_embedding/sinks/aggregation 四处手写 range+切片分批）；锁 11.2.1（requirements/uv.lock 在册，此前传递依赖 used:no、旧 action 随包版本 11.1.0 误记已订正），pyproject 直接声明已补、锁再生留合并协调员。
 
   - name: narwhals
     import_name: narwhals
@@ -1713,7 +1713,7 @@ components:
     category: media
     used: "yes"
     risk: low
-    action: "图片渲染/验盘、托盘占位 ICO 编码与企业知识库图片尺寸唯一权威（src/media 顶层 import；2026-12-19 全球扩展第十批分片 A 真替换 src/desktop/tray 手写 ICO 编码器、第十七批分片 B 真替换 src/ai/knowledge/text 手写 PNG/GIF/BMP/WebP/JPEG 文件头尺寸解析，VP8L 漏检与截断/伪造/炸弹头编造尺寸 fail-closed 治愈；pyproject 直接声明 Pillow>=13.0.0、锁 13.0.0，此前登记册漏登记、LICENSE-INVENTORY 标 UNREGISTERED，第十批补登记）。"
+    action: "图片渲染/验盘、托盘占位 ICO 编码、企业知识库图片尺寸与图片格式识别唯一权威（src/media 顶层 import；2026-12-19 全球扩展第十批分片 A 真替换 src/desktop/tray 手写 ICO 编码器、第十七批分片 B 真替换 src/ai/knowledge/text 手写 PNG/GIF/BMP/WebP/JPEG 文件头尺寸解析，VP8L 漏检与截断/伪造/炸弹头编造尺寸 fail-closed 治愈、第二十四批分片 B 扩面 src/common/image_format.py 单出口真替换 workbench 头像校验/desktop_control 画面帧媒体类型/input_sanitizer 上传 MIME 图片段三处手写魔数嗅探并收 knowledge 尺寸面，伪造/截断头 fail-closed；pyproject 直接声明 Pillow>=13.0.0、锁 13.0.0，此前登记册漏登记、LICENSE-INVENTORY 标 UNREGISTERED，第十批补登记）。"
 
   - name: pluggy
     import_name: pluggy

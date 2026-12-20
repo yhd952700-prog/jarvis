@@ -22,6 +22,7 @@ from collections import deque
 from dataclasses import dataclass
 from typing import Any, Callable, Deque, Dict, List, Optional, Tuple, Union
 
+from src.common.chunking import chunked_batches
 from src.common.percentile import percentile
 
 from .base import PipelineContext, PipelineError, PipelineStage
@@ -728,8 +729,10 @@ class WindowedAggregator(BaseAggregator):
         result: Records = []
 
         if self.window_type == "tumbling":
-            for i in range(0, len(values), self.window_size):
-                window = values[i: i + self.window_size]
+            for window_index, window in enumerate(
+                chunked_batches(values, self.window_size)
+            ):
+                i = window_index * self.window_size
                 agg_val = self._agg_func(window)
                 self._results.append(
                     AggregationResult(

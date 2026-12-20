@@ -25,6 +25,8 @@ from abc import abstractmethod
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, TextIO
 
+from src.common.chunking import chunked_batches
+
 from .base import PipelineContext, PipelineError, PipelineStage
 
 logger = logging.getLogger(__name__)
@@ -393,8 +395,7 @@ class DatabaseSink(BaseSink):
             return 0
 
         total_written = 0
-        for i in range(0, len(records), self.batch_size):
-            batch = records[i: i + self.batch_size]
+        for batch in chunked_batches(records, self.batch_size):
             try:
                 written = self._insert_batch(batch)
                 total_written += written

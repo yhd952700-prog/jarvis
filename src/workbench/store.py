@@ -445,14 +445,14 @@ def _bot_row(row: sqlite3.Row) -> Dict[str, Any]:
 #: 头像图片上限：2MB。头像是小图，超过这个多半是误传了原图/照片。
 MAX_AVATAR_BYTES = 2 * 1024 * 1024
 
-#: 允许的头像格式：扩展名 → （文件头魔数，媒体类型）。
-#: 只认文件头，不认客户端报的 Content-Type / 文件名后缀——后缀能随便改，
-#: 魔数改不了。
+#: 允许的头像格式：扩展名 → 媒体类型。格式识别走 Pillow 唯一权威
+#: （src/common/image_format.py），不认客户端报的 Content-Type /
+#: 文件名后缀——后缀能随便改，伪造文件头也过不了真解析。
 AVATAR_FORMATS = {
-    "png": (b"\x89PNG\r\n\x1a\n", "image/png"),
-    "jpg": (b"\xff\xd8\xff", "image/jpeg"),
-    "gif": (None, "image/gif"),  # GIF87a / GIF89a 两个版本，单独判
-    "webp": (None, "image/webp"),  # RIFF....WEBP，单独判
+    "png": "image/png",
+    "jpg": "image/jpeg",
+    "gif": "image/gif",
+    "webp": "image/webp",
 }
 
 
@@ -460,28 +460,25 @@ def validate_avatar_bytes(data: bytes) -> str:
     """校验头像图片字节，返回扩展名（png/jpg/gif/webp）。
 
     不合规抛 ValueError（人话原因，网关原样返回 422）：
-    空文件、超过 2MB、魔数对不上已知的四种图片格式。
-    不依赖 Pillow——网关的依赖里没有它，魔数校验已够拦住错传的文件。
+    空文件、超过 2MB、不是四种格式之一的真图片（伪造/截断头拒绝）。
     """
     if not data:
         raise ValueError("这张图片是空的：请重新选一张图片。")
     if len(data) > MAX_AVATAR_BYTES:
         raise ValueError("图片太大了：头像最多 2MB，请换张小一点的图片。")
-    if data[:8] == b"\x89PNG\r\n\x1a\n":
-        return "png"
-    if data[:3] == b"\xff\xd8\xff":
-        return "jpg"
-    if data[:6] in (b"GIF87a", b"GIF89a"):
-        return "gif"
-    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
-        return "webp"
+    from src.common.image_format import probe_image
+
+    probe = probe_image(
+        data, allowed_formats={"PNG", "JPEG", "GIF", "WEBP"}, verify=True
+    )
+    if probe is not None and probe.extension in AVATAR_FORMATS:
+        return probe.extension
     raise ValueError("这张图片打不开：头像只支持 PNG、JPG、GIF、WebP 四种格式。")
 
 
 def avatar_media_type(extension: str) -> str:
     """头像扩展名 → 媒体类型（GET 头像时回给浏览器）。"""
-    fmt = AVATAR_FORMATS.get(extension)
-    return fmt[1] if fmt else "application/octet-stream"
+    return AVATAR_FORMATS.get(extension, "application/octet-stream")
 
 
 def _safe_avatar_stem(bot_id: str) -> str:

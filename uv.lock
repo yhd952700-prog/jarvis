@@ -1358,6 +1358,7 @@ dependencies = [
     { name = "markdown-it-py" },
     { name = "mcp" },
     { name = "mem0ai" },
+    { name = "more-itertools" },
     { name = "numpy" },
     { name = "openai" },
     { name = "opentelemetry-api" },
@@ -1513,6 +1514,7 @@ requires-dist = [
     { name = "mcp", specifier = ">=2.0.0,<3.0.0" },
     { name = "mem0ai", specifier = ">=2.0.20" },
     { name = "misaki", extras = ["zh"], marker = "extra == 'voice'", specifier = ">=0.9.0" },
+    { name = "more-itertools", specifier = ">=10.0.0" },
     { name = "numpy", specifier = ">=2.5.4,<3.0.0" },
     { name = "onnxruntime", marker = "extra == 'knowledge'", specifier = ">=1.20" },
     { name = "openai", specifier = ">=1.0.0" },
@@ -3995,4 +3997,3 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/9d/21/0941a6b93a58b59a1ec75e5333bf06929b671309c43c0cd201c172d9c39f/yarl-1.25.1-cp312-cp312-win_arm64.whl", hash = "sha256:bc3ac7bf569f6b64dad04dd7808c7872dae8a97df657856eac05e9b7e3614a85", size = 97697, upload-time = "2026-09-15T19:31:35.855Z" },
     { url = "https://files.pythonhosted.org/packages/54/22/318c7980066769c6bcd9221ed2248294f5698811da099013098c670565ed/yarl-1.25.1-py3-none-any.whl", hash = "sha256:681c758b0490f9e96b78e5fa8e8dc6e648e9185bb6eaebe73183c33ea0c445f3", size = 63617, upload-time = "2026-09-15T19:34:59.616Z" },
 ]
-

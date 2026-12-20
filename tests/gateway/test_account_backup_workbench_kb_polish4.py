@@ -14,7 +14,20 @@ import sqlite3
 import pytest
 
 PASSPHRASE = "backup-passphrase-123"
-PNG_BYTES = b"\x89PNG\r\n\x1a\n" + b"polish4-avatar-payload"
+
+
+def _real_png_bytes() -> bytes:
+    # 真 PNG（Pillow 生成）：头像导入走 Pillow 真解析，伪造头会被拒。
+    import io
+
+    from PIL import Image
+
+    buffer = io.BytesIO()
+    Image.new("RGB", (1, 1), (0, 0, 0)).save(buffer, "PNG")
+    return buffer.getvalue()
+
+
+PNG_BYTES = _real_png_bytes()
 
 
 @pytest.fixture()

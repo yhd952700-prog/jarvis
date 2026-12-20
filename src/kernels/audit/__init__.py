@@ -13,6 +13,7 @@ correlation-aware querying, and full event lifecycle management.
 """
 from __future__ import annotations
 from src.kernels._base import Kernel, KernelLifecycle
+from src.common.chunking import chunked_batches
 from src.common.hash_chain import HASH_ALGORITHMS, DEFAULT_HASH_ALG
 from .durability import configure_audit_durability
 from .hashutil import canonical_json, event_payload
@@ -1822,8 +1823,7 @@ class AuditStore(Kernel):
                 # Idempotency: which of these event_ids are already committed?
                 existing: set = set()
                 ids = [e.event_id for e in events if e.event_id]
-                for start in range(0, len(ids), 500):
-                    chunk = ids[start:start + 500]
+                for chunk in chunked_batches(ids, 500):
                     placeholders = ",".join("?" * len(chunk))
                     rows = conn.execute(
                         f"SELECT event_id FROM audit_events "
