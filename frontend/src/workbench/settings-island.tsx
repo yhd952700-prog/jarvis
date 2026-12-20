@@ -27,6 +27,7 @@ export interface SettingsSnapshot {
   foldOpen: Record<string, boolean>;
   prefs: {
     datefmt: string; tz: string; motion: boolean; enterSend: boolean;
+    perfFull: boolean; perfTier: string;
     pointChat: boolean; pointCombo: string; pointVoice: boolean;
   };
   apprDesc: string;
@@ -1004,6 +1005,12 @@ function General({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
           </select>
         </Line>
         <Line t="界面动画" d="减少界面动画">{toggle("jarvis-reduce-motion", p.motion)}</Line>
+        <Line t="吉祥物全动态" d={p.perfTier === "static"
+          ? "减少动画已生效（系统或手动），全动态不覆盖"
+          : p.perfFull ? "已强制全动态，低配也不降帧率/阴影"
+          : p.perfTier === "low" ? "自动分级：当前低配，只降帧率/阴影，不改形象与状态"
+          : "自动分级：当前全动态；开启可强制全动态"}>
+          {toggle("jarvis-perf-full", p.perfFull)}</Line>
       </div>
       <div className="card"><div className="k">通知与输入</div>
         <Line t="通知提醒" d="做完了 / 卡住了 / 要你拍板 / 预算提醒">

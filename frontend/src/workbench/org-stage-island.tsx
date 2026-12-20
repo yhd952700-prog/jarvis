@@ -203,14 +203,24 @@ export interface CompanyBridge {
 // Reduced-motion is enforced here, not by a CSS priority override: the
 // inline lean is stashed and cleared while reduced (including a live OS
 // toggle mid-session) and restored verbatim when motion is allowed again.
+// The judgement itself is sole-sourced in host window.JarvisPerf
+// (system prefers-reduced-motion OR manual setting); this island only
+// consumes it, falling back to the media query if the host module is
+// absent. The host perf-change event catches the manual toggle live.
 function useCollabLayout(ref: React.RefObject<HTMLDivElement | null>, key: string) {
   useEffect(() => {
     const stage = ref.current;
     if (!stage) return;
     const mq = matchMedia("(prefers-reduced-motion: reduce)");
+    const reducedNow = () => {
+      const perf = (window as unknown as {
+        JarvisPerf?: { reducedMotion(): boolean };
+      }).JarvisPerf;
+      return perf ? perf.reducedMotion() : mq.matches;
+    };
     const applyReduced = () => {
       stage.querySelectorAll<HTMLElement>(".ls-actor").forEach((el) => {
-        if (mq.matches) {
+        if (reducedNow()) {
           if (el.style.transform) {
             el.dataset.lsLean = el.style.transform;
             el.style.transform = "";
@@ -222,7 +232,12 @@ function useCollabLayout(ref: React.RefObject<HTMLDivElement | null>, key: strin
       });
     };
     mq.addEventListener("change", applyReduced);
-    if (mq.matches) return () => mq.removeEventListener("change", applyReduced);
+    window.addEventListener("jarvis-perf-change", applyReduced);
+    const cleanup = () => {
+      mq.removeEventListener("change", applyReduced);
+      window.removeEventListener("jarvis-perf-change", applyReduced);
+    };
+    if (reducedNow()) return cleanup;
     const actors = new Map<string, HTMLElement>();
     stage.querySelectorAll<HTMLElement>(".ls-actor").forEach((el) => {
       if (el.dataset.emp) actors.set(el.dataset.emp, el);
@@ -251,7 +266,7 @@ function useCollabLayout(ref: React.RefObject<HTMLDivElement | null>, key: strin
         const face = el.querySelector<HTMLElement>(".ls-face");
         if (face) face.style.transform = dx < -4 ? "scaleX(-1)" : "";
       });
-    return () => mq.removeEventListener("change", applyReduced);
+    return cleanup;
   }, [ref, key]);
 }
 
