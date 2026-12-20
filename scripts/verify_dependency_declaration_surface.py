@@ -385,6 +385,10 @@ IMPORT_ROOT_ALIASES: Dict[str, str] = {
     # （import 根名与 PyPI 分发名不同）。未装包时 packages_distributions 给不出
     # 映射，没有这条别名会把**正确的** argon2-cffi 声明误判为未声明。
     "argon2": "argon2-cffi",
+    # zxing-cpp 的 import 根名是 `zxingcpp`，PyPI 分发名是 `zxing-cpp`
+    # （be-add2 分片 B 条码解码单出口）；未装包的门禁环境给不出映射，
+    # 没有这条别名会把正确的声明误判为未声明。
+    "zxingcpp": "zxing-cpp",
     # pywin32 的 Win32 子模块都由 PyPI 分发 `pywin32` 提供，但 import 根名
     # 与分发名不同；且 `packages_distributions()` 在未安装 pywin32 的 Linux
     # 门禁环境里给不出映射（`win32con` 甚至不会登记为顶层包）。没有这些别名

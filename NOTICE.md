@@ -9,6 +9,13 @@ docs/compliance/THIRD-PARTY-NOTICES.txt for the full inventory.
 docs/compliance/THIRD-PARTY-NOTICES.txt 与 packaging/licenses/ 目录。
 本文件不改变、也不限制您依这些许可证享有的权利。
 
+zxing-cpp (Apache License 2.0) and pypdfium2 / PDFium
+(BSD-3-Clause / Apache License 2.0): barcode decoding and PDF
+page rendering run through the unmodified upstream wheels;
+pypdfium2's bundled native dependency licenses ship inside its
+wheel (dist-info/licenses). See oss-registry.yaml entries
+zxing-cpp / pypdfium2.
+
 LGPL-2.1 组件例外（明示）：本软件对反向工程的限制（无论见于 LICENSE
 还是随附的最终用户许可文本）不适用于 LGPL-2.1 组件（adodbapi、
 libiconv）。您有权修改 libiconv 并按
