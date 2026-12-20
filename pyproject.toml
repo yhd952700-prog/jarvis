@@ -165,6 +165,16 @@ dependencies = [
     # lxml.html，删 knowledge/extractors 手写回调状态机；声明已在位，
     # 无需锁再生）。
     "lxml>=6.0.0",
+    # trafilatura：网页正文提取唯一权威（2026-12-20 后端新增分片 C
+    # 真装入；Apache-2.0，实测 2.4.0，单出口
+    # src/common/web_extract.py：文章页正文 markdown + 标题/作者/
+    # 日期元数据，失败/过短/超限诚实回落 lxml 全文面并标注；
+    # 只解析已取得 HTML，不新增抓取面）。传递依赖 courlan/htmldate
+    # 同为 Apache-2.0、dateparser BSD-3-Clause（新入树），lxml>=6.1.3
+    # 与 charset-normalizer/urllib3/certifi/dateutil/regex/pytz/
+    # tzlocal 已在树内（charset-normalizer 锁 3.5.2 须随锁再生抬到
+    # >=3.5.3）。锁/SBOM/NOTICE 再生归合并协调员。
+    "trafilatura>=2.4.0,<3.0.0",
     # 启动器 scripts/start_jarvis.py 用它把仓库根 .env 载入进程环境
     # （SECRET_KEY / APP_ENV 对网关可见），失败时回退到已导出的环境变量。
     # requirements.txt 早已锁进该包，这里补齐声明，避免"能 import 却未声明"。
@@ -413,8 +423,8 @@ dependencies = [
     # 此前 mcp / qdrant-client / aiosqlite 已按同样理由补过；这 4 个是同一批漏网的。
     # 全部只设下界、不设上界，与 requirements.txt 现有锁定解析结果相容。
     #
-    # requests：生产 webhook 告警投递面 src/observability/alerts/sinks.py 的
-    #   `requests.post`，以及 src/ai/providers.py 的 5 处 provider 调用。此前只在
+    # requests：src/ai/providers.py 的 5 处 provider 调用（告警投递面
+    #   已于 2026-12-20 迁 Apprise，不再手写 requests.post）。此前只在
     #   requirements.txt 里被 hvac / langsmith / opentelemetry 传递带入 —— 生产
     #   投递面靠传递依赖是运气，不是声明。
     "requests>=2.28.0",
@@ -428,6 +438,13 @@ dependencies = [
     # （chat/avatar/desktop）的帧/心跳/断连层，替代手搓帧
     # （replace9）。此前仅为传递依赖，现为直接 import 须显式声明。
     "sse-starlette>=3.4.0",
+    # apprise（BSD-2-Clause，oss-registry 已登记）：系统告警多渠道
+    # 通知唯一权威（src/observability/alerts/notify_channels.py），
+    # 替换手写单 webhook sink；旧 JARVIS_ALERT_WEBHOOK 自动迁移为
+    # json(s):// 渠道。传递依赖 requests/urllib3/click/PyYAML/certifi
+    # 已在册，新增 requests-oauthlib(ISC)/oauthlib(BSD-3)/markdown
+    # (BSD-3) 同步登记。be-add 分片B 2026-12-20。
+    "apprise>=2.4.0",
     # packaging：src/kernels/plugin/__init__.py 顶层 from packaging.version import
     #   Version/InvalidVersion（插件版本解析）；src/gateway/skill_import.py
     #   顶层 from packaging.specifiers import SpecifierSet（技能依赖约束唯一
@@ -589,6 +606,13 @@ dependencies = [
     "openpyxl>=3.1.0,<4.0.0",
     "python-pptx>=1.0.0,<2.0.0",
     "pysubs2>=1.7.0,<2.0.0",
+    # feedparser（BSD-2-Clause，锁 6.0.14；传递 feedparser-sgmllib
+    # PSF-2.0）：RSS/Atom 解析唯一权威（能力差距分片B 主动监测摄入，
+    # src/ai/rss_monitor.py 单出口，禁手写 feed 解析；2026-07-30
+    # 发布、维护活跃、纯 Python）。此前不在锁内：requirements.txt
+    # 已手加 pin feedparser==6.0.14 + feedparser-sgmllib==2.1.0，
+    # uv.lock 再生见本线日志（失败则归合并协调员）。
+    "feedparser>=6.0.14,<7.0.0",
 ]
 
 # 测试/验证专用依赖（不进运行期依赖，避免 lupa 这种需要编译的扩展拖慢/拖垮

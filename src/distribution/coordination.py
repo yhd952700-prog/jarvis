@@ -57,6 +57,8 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import portalocker
 
+from src.common.http_client import httpx_client
+
 from src.kernels.execution.fence import (
     ExecutorFenceDenied,
     ExecutorLease,
@@ -1322,15 +1324,13 @@ class _EtcdHttpAdapter:
     """
 
     def __init__(self, base_url: str, connect_timeout: float = 2.0) -> None:
-        try:
-            import requests  # 运行期依赖，已声明在 pyproject 的 dependencies
-        except ImportError as exc:  # pragma: no cover - 声明面已保证装得上
-            raise CoordinationUnavailableError(
-                "etcd coordination backend needs the requests library"
-            ) from exc
         self._base_url = base_url.rstrip("/") + "/v3"
         self._connect_timeout = max(0.1, float(connect_timeout))
-        self._session = requests.Session()
+        # httpx 单出口长连接池（旧 requests.Session 等价：跟随重定向、
+        # 连接复用）；httpx 已声明在 pyproject dependencies。
+        self._client = httpx_client(
+            timeout=self._connect_timeout, follow_redirects=True
+        )
         self._leases: Dict[int, Any] = {}
 
     # -- 编码 / 请求 helpers ------------------------------------------------
@@ -1359,7 +1359,7 @@ class _EtcdHttpAdapter:
 
     def _post(self, path: str, payload: Dict[str, Any]) -> Dict[str, Any]:
         try:
-            resp = self._session.post(
+            resp = self._client.post(
                 self._base_url + path, json=payload, timeout=self._connect_timeout
             )
             status = resp.status_code
@@ -1468,7 +1468,7 @@ class _EtcdHttpAdapter:
                 pass  # 关停时的 best-effort：租约本来就会在 TTL 后自行过期
         self._leases.clear()
         try:
-            self._session.close()
+            self._client.close()
         except Exception:  # noqa: BLE001
             pass
 
@@ -1488,7 +1488,7 @@ class EtcdLease(_InjectedClientCloseMixin, DistributedLease):
 
     .. note::
        etcd 走的是 ``etcd3`` 之外的路径：:class:`_EtcdHttpAdapter` 直接用
-       ``requests`` 调 etcd v3 的 HTTP/JSON gateway，因此**不引入 protobuf /
+       httpx 单出口调 etcd v3 的 HTTP/JSON gateway，因此**不引入 protobuf /
        grpcio**，也就不存在 ``etcd3`` 那份旧 protoc 存根与 protobuf>=4 的冲突。
        ``get_distributed_lease(backend="etcd")`` 在 etcd 不可达时抛
        :class:`CoordinationUnavailableError`（而不是崩溃）。etcd 逻辑**已用内存

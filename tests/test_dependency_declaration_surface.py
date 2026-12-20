@@ -111,15 +111,15 @@ def test_from_import_of_an_attribute_is_not_reported_unimportable():
 # ───────────────────────── the two "too weak" cases ─────────────────────────
 
 def _scan_alert_sink():
-    """Scan just ``sinks.py`` so the assertion does not depend on whether
-    ``requests`` happens to be a top-level import elsewhere in the tree."""
+    """Scan just ``notify_channels.py`` so the assertion does not depend
+    on whether ``apprise`` happens to be a top-level import elsewhere."""
     stdlib = set(sys.stdlib_module_names)
     first_party = gate.first_party_modules()
     top: dict[str, set[str]] = {}
     inside: dict[str, set[str]] = {}
     full: dict[str, set[str]] = {}
     gate._collect_one_file(
-        REPO / "src" / "observability" / "alerts" / "sinks.py",
+        REPO / "src" / "observability" / "alerts" / "notify_channels.py",
         REPO / "src",
         "src",
         top,
@@ -134,17 +134,18 @@ def _scan_alert_sink():
 def test_lazy_imports_are_collected_as_dependencies():
     """A function-body import is a hard dependency of the path that runs."""
     top, inside = _scan_alert_sink()
-    # ``import requests`` sits inside ``WebhookSink.send``, never at module
-    # top level. (仓库别处已改成顶层导入 requests，所以只能按文件断言。)
-    assert "requests" not in top
-    assert "requests" in inside, "lazy imports must be surfaced, not ignored"
+    # ``import apprise`` sits inside ``AppriseSink._build``, never at
+    # module top level (be-add 分片B：手写 WebhookSink/requests 已删，
+    # Apprise 为告警多渠道唯一权威，lazy import 须被声明面收集)。
+    assert "apprise" not in top
+    assert "apprise" in inside, "lazy imports must be surfaced, not ignored"
 
 
 def test_lazy_import_site_is_reported_with_its_file():
     _, inside = _scan_alert_sink()
-    sites = inside.get("requests", set())
-    assert any("sinks.py" in s for s in sites), (
-        f"the alert webhook delivery sink must be named as a requests user; got {sorted(sites)}"
+    sites = inside.get("apprise", set())
+    assert any("notify_channels.py" in s for s in sites), (
+        f"the alert notify sink must be named as an apprise user; got {sorted(sites)}"
     )
 
 

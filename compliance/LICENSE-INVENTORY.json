@@ -1,5 +1,5 @@
 {
-  "count": 221,
+  "count": 231,
   "items": [
     {
       "license": "UNREGISTERED",
@@ -77,6 +77,13 @@
       "registered": true,
       "risk": "low",
       "version": "4.16.0"
+    },
+    {
+      "license": "BSD-2-Clause",
+      "name": "apprise",
+      "registered": true,
+      "risk": "low",
+      "version": "2.4.0"
     },
     {
       "license": "MIT",
@@ -195,7 +202,7 @@
       "name": "charset-normalizer",
       "registered": true,
       "risk": "low",
-      "version": "3.5.2"
+      "version": "3.5.3"
     },
     {
       "license": "BSD-3-Clause",
@@ -221,6 +228,13 @@
     {
       "license": "MIT",
       "name": "comtypes",
+      "registered": true,
+      "risk": "low",
+      "version": "1.5.0"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "courlan",
       "registered": true,
       "risk": "low",
       "version": "1.5.0"
@@ -252,6 +266,13 @@
       "registered": true,
       "risk": "low",
       "version": "5.4.2"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "dateparser",
+      "registered": true,
+      "risk": "low",
+      "version": "1.5.1"
     },
     {
       "license": "UNREGISTERED",
@@ -322,6 +343,20 @@
       "registered": true,
       "risk": "low",
       "version": "4.0.3"
+    },
+    {
+      "license": "BSD-2-Clause",
+      "name": "feedparser",
+      "registered": true,
+      "risk": "low",
+      "version": "6.0.14"
+    },
+    {
+      "license": "PSF-2.0",
+      "name": "feedparser-sgmllib",
+      "registered": true,
+      "risk": "low",
+      "version": "2.1.0"
     },
     {
       "license": "Apache-2.0",
@@ -406,6 +441,13 @@
       "registered": true,
       "risk": "low",
       "version": "4.2.0"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "htmldate",
+      "registered": true,
+      "risk": "low",
+      "version": "1.11.0"
     },
     {
       "license": "MIT",
@@ -597,6 +639,13 @@
       "version": "6.1.3"
     },
     {
+      "license": "BSD-3-Clause",
+      "name": "markdown",
+      "registered": true,
+      "risk": "low",
+      "version": "3.11.4"
+    },
+    {
       "license": "MIT License",
       "name": "markdown-it-py",
       "registered": true,
@@ -679,6 +728,13 @@
       "registered": true,
       "risk": "low",
       "version": "2.5.4"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "oauthlib",
+      "registered": true,
+      "risk": "low",
+      "version": "4.0.1"
     },
     {
       "license": "Apache-2.0",
@@ -1269,6 +1325,13 @@
       "version": "2.34.2"
     },
     {
+      "license": "BSD License",
+      "name": "requests-oauthlib",
+      "registered": true,
+      "risk": "low",
+      "version": "2.0.0"
+    },
+    {
       "license": "Apache Software License",
       "name": "requests-toolbelt",
       "registered": true,
@@ -1407,6 +1470,13 @@
       "registered": true,
       "risk": "low",
       "version": "4.70.1"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "trafilatura",
+      "registered": true,
+      "risk": "low",
+      "version": "2.4.0"
     },
     {
       "license": "MIT",

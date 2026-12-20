@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 221 项，未登记 17 项（标 UNREGISTERED，不编造许可证）。
+> 共 231 项，未登记 17 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -18,6 +18,7 @@
 | annotated-types | 0.8.0 | MIT | low |
 | anthropic | 2.8.0 | Apache-2.0 | low |
 | anyio | 4.16.0 | MIT | low |
+| apprise | 2.4.0 | BSD-2-Clause | low |
 | apscheduler | 3.11.3 | MIT | low |
 | asgiref | 3.13.0 | BSD License | low |
 | attrs | 26.1.0 | MIT | low |
@@ -34,15 +35,17 @@
 | caio | 0.12.10 | Apache-2.0 | low |
 | certifi | 2026.10.23 | Mozilla Public License 2.0 (MPL 2.0) | low |
 | cffi | 2.1.1 | MIT-0 | low |
-| charset-normalizer | 3.5.2 | MIT | low |
+| charset-normalizer | 3.5.3 | MIT | low |
 | click | 8.5.1 | BSD-3-Clause | low |
 | clr-loader | 0.3.1 | MIT | low |
 | colorama | 0.4.6 | BSD License | low |
 | comtypes | 1.5.0 | MIT | low |
+| courlan | 1.5.0 | Apache-2.0 | low |
 | croniter | 7.0.0 | MIT | low |
 | cryptography | 50.0.2 | Apache-2.0 OR BSD-3-Clause | low |
 | culsans | 0.11.0 | UNREGISTERED | unknown |
 | cyclopts | 5.4.2 | Apache-2.0 | low |
+| dateparser | 1.5.1 | BSD-3-Clause | low |
 | defusedxml | 0.7.1 | UNREGISTERED | unknown |
 | deprecated | 3.0.1 | MIT | low |
 | distro | 1.9.0 | Apache Software License | low |
@@ -53,6 +56,8 @@
 | exceptiongroup | 1.3.1 | MIT License | low |
 | fastapi | 0.162.5 | MIT | low |
 | fastmcp-slim | 4.0.3 | Apache-2.0 | low |
+| feedparser | 6.0.14 | BSD-2-Clause | low |
+| feedparser-sgmllib | 2.1.0 | PSF-2.0 | low |
 | frozenlist | 1.8.0 | Apache-2.0 | low |
 | google-api-core | 2.46.2 | Apache Software License | low |
 | google-auth | 2.62.1 | Apache Software License | low |
@@ -65,6 +70,7 @@
 | h11 | 0.16.0 | MIT License | low |
 | h2 | 4.4.1 | MIT | low |
 | hpack | 4.2.0 | MIT | low |
+| htmldate | 1.11.0 | Apache-2.0 | low |
 | http-ece | 1.2.3 | MIT | low |
 | httpcore | 1.0.9 | BSD-3-Clause | low |
 | httpcore2 | 2.16.0 | BSD-3-Clause | low |
@@ -92,6 +98,7 @@
 | keyring | 25.7.0 | MIT | low |
 | limits | 5.8.0 | MIT | low |
 | lxml | 6.1.3 | BSD-3-Clause | low |
+| markdown | 3.11.4 | BSD-3-Clause | low |
 | markdown-it-py | 4.3.0 | MIT License | low |
 | markupsafe | 3.0.4 | BSD-3-Clause | low |
 | mcp | 2.3.0 | MIT | low |
@@ -104,6 +111,7 @@
 | mypy-boto3-bedrock-runtime | 1.44.8 | MIT | low |
 | neo4j | 6.4.1 | Apache-2.0 | low |
 | numpy | 2.5.4 | BSD License | low |
+| oauthlib | 4.0.1 | BSD-3-Clause | low |
 | odfpy | 1.4.1 | Apache-2.0 | review |
 | olefile | 0.47 | BSD-2-Clause | low |
 | openai | 3.50.0 | Apache-2.0 | low |
@@ -188,6 +196,7 @@
 | relate-db | 1.0.1 | Apache-2.0 | low |
 | reportlab | 4.5.1 | BSD-3-Clause | low |
 | requests | 2.34.2 | Apache Software License | low |
+| requests-oauthlib | 2.0.0 | BSD License | low |
 | requests-toolbelt | 1.0.0 | Apache Software License | low |
 | restrictedpython | 9.0 | ZPL-2.1 | review |
 | rich | 15.0.0 | MIT License | low |
@@ -208,6 +217,7 @@
 | structlog | 26.1.0 | MIT OR Apache-2.0 | low |
 | tenacity | 9.1.4 | Apache-2.0 | low |
 | tqdm | 4.70.1 | MPL-2.0 AND MIT | low |
+| trafilatura | 2.4.0 | Apache-2.0 | low |
 | tree-sitter | 0.27.0 | MIT | low |
 | tree-sitter-javascript | 0.25.0 | MIT | low |
 | tree-sitter-typescript | 0.23.2 | MIT | low |

@@ -322,10 +322,15 @@ def observability_metrics() -> Dict[str, Any]:
 
         snapshot = get_metric_collector().collect_snapshot()
         tracing = tracing_status()
+        # 系统告警通知状态（Apprise 单一权威）：计数-only，渠道 URL
+        # 含凭证绝不摊（notify_status 只报计数/类型/投递分档）。
+        from ..observability.alerts.notify_channels import notify_status
+
+        notify = notify_status()
     except Exception as exc:  # noqa: BLE001 - never 500 on observability read
         logger.warning("metric snapshot failed: %s", exc, exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="指标采集暂时不可用，本次读取没有完成。请稍后重试。",
         )
-    return {"metrics": snapshot, "tracing": tracing}
+    return {"metrics": snapshot, "tracing": tracing, "notify": notify}

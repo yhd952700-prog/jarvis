@@ -43,7 +43,10 @@ Library choices (licenses verified from installed package metadata)
   exactly what the structure-aware chunker needs for ``heading_path``.
   ``docx2txt`` loses that hierarchy; ``mammoth`` converts to HTML and pulls
   extra dependencies for no benefit here.
-* **HTML delegates to the single authority** ``src/common/html_text``
+* **HTML delegates to the single authority** ``src/common/web_extract``
+  (Trafilatura 2.4.0, Apache-2.0, article-body markdown + author/date
+  metadata; honest labelled fallback to the ``src/common/html_text``
+  lxml full-text surface for short/non-article pages)
   (lxml.html, BSD-3-Clause; global-expansion batch 27 shard A replaced the
   hand-written stdlib callback state machine that lost heading levels
   on implied end tags, let svg/body ``<title>`` hijack the document title,
@@ -87,6 +90,7 @@ from queue import Empty as _QueueEmpty
 from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple, Union
 
 from src.common.html_text import HtmlTextError, extract_html_text
+from src.common.web_extract import WebExtractError, extract_web_article
 from src.common.text_decode import TextDecodeError, decode_text_bytes
 
 _TEXT_SUFFIXES = frozenset({".txt", ".md"})
@@ -968,9 +972,12 @@ def _extract_html(
             f"HTML 文件编码无法识别（既不是 UTF-8 也不是 GB18030）：{exc}"
         ) from exc
 
+    # 网页正文提取单出口（Trafilatura，后端新增分片 C）：文章页去
+    # 导航/广告噪声并带作者/日期元数据；短文档/提取失败诚实回落
+    # lxml 全文面，metadata 标注 extraction_method 与回落原因。
     try:
-        extracted = extract_html_text(raw)
-    except HtmlTextError as exc:
+        extracted = extract_web_article(raw)
+    except (WebExtractError, HtmlTextError) as exc:
         raise CorruptedDocument(f"HTML 文件解析失败：{exc}") from exc
 
     body = extracted.text
@@ -978,11 +985,24 @@ def _extract_html(
         raise EmptyDocument("HTML 文件未提取到任何正文文本")
     _check_chars(body, limits)
     quality = _quality_or_raise(body, limits, allow_low_quality)
+    metadata: Dict[str, Any] = {
+        "parser": (
+            "trafilatura" if extracted.method == "trafilatura"
+            else "lxml-html"
+        ),
+        "extraction_method": extracted.method,
+    }
+    if extracted.fallback_reason:
+        metadata["fallback_reason"] = extracted.fallback_reason
+    if extracted.author:
+        metadata["author"] = extracted.author
+    if extracted.date:
+        metadata["date"] = extracted.date
     return ExtractedDocument(
         text=body,
         file_type="html",
         title=extracted.title,
-        metadata={"parser": "lxml-html"},
+        metadata=metadata,
         quality=quality,
     )
 
@@ -1436,10 +1456,12 @@ def _mail_document(
 
 
 def _html_to_text(raw: str) -> str:
-    parser = _HtmlTextParser()
-    parser.feed(raw)
-    parser.close()
-    return parser.result()
+    # 邮件 HTML 正文收敛到 html_text 单出口（旧手写回调解析器已删，
+    # 此前引用已删类名会让 HTML 邮件入库直接 NameError）。
+    try:
+        return extract_html_text(raw).text
+    except HtmlTextError:
+        return ""
 
 
 def _extract_eml(
