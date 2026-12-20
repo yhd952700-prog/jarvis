@@ -1454,16 +1454,24 @@ class SidecarSupervisor:
             # suffix, so whole-string replacement misses both
             # halves. Redact any >=8-char fragment at either edge.
             token = child.token
-            for size in range(
-                    min(len(token) - 1, len(redacted)), 7, -1):
-                if redacted.endswith(token[:size]):
-                    redacted = redacted[:-size] + "[redacted]"
-                    break
-            for size in range(
-                    min(len(token) - 1, len(redacted)), 7, -1):
-                if redacted.startswith(token[-size:]):
-                    redacted = "[redacted]" + redacted[size:]
-                    break
+            # Cheap gate first: a >=8-char edge fragment means the
+            # line's first/last 8 chars occur inside the token.
+            # Without it, flood lines each paid ~2*len(token)
+            # slice+compare rounds and could bury the ready line
+            # behind diagnostic redaction under load.
+            if len(redacted) >= 8 and (
+                    redacted[-8:] in token
+                    or redacted[:8] in token):
+                for size in range(
+                        min(len(token) - 1, len(redacted)), 7, -1):
+                    if redacted.endswith(token[:size]):
+                        redacted = redacted[:-size] + "[redacted]"
+                        break
+                for size in range(
+                        min(len(token) - 1, len(redacted)), 7, -1):
+                    if redacted.startswith(token[-size:]):
+                        redacted = "[redacted]" + redacted[size:]
+                        break
         # Truncate after redaction (a token straddling the cut
         # must not leak a fragment): one huge line from a wedged
         # child must not pin unbounded memory in the deque.
