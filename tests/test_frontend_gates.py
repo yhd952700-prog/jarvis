@@ -1,0 +1,65 @@
+"""前端常驻门契约（fe-suggest-d 分片A）：性能预算 + 视觉回归。
+
+唯一权威 scripts/frontend_gates.py；预算 frontend/gates/perf-budget.json；
+视觉基线 frontend/gates/visual-baseline/（manifest 登记哈希）。
+旧散落像素工具 docs/visual-baseline-diff.py 已删，不留第二套。
+"""
+import importlib.util
+import json
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+_spec = importlib.util.spec_from_file_location(
+    "frontend_gates", ROOT / "scripts/frontend_gates.py")
+gates = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(gates)
+
+
+def test_perf_budget_passes_on_tree():
+    assert gates.check_budget(ROOT) == []
+
+
+def test_perf_budget_fail_closed_when_tightened():
+    budget = json.loads((ROOT / "frontend/gates/perf-budget.json")
+                        .read_text(encoding="utf-8"))
+    budget["first_screen_html_raw_bytes"] = 1
+    budget["font_face_max_count"] = -1
+    failures = gates.check_budget(ROOT, budget)
+    assert any("first_screen_html_raw_bytes" in f for f in failures)
+    assert any("font_face_max_count" in f for f in failures)
+
+
+def test_perf_budget_covers_lazy_images_fonts():
+    budget = json.loads((ROOT / "frontend/gates/perf-budget.json")
+                        .read_text(encoding="utf-8"))
+    for key in ("first_screen_html_gzip_bytes", "islands_bundle_raw_bytes",
+                "lazy_chunk_max_raw_bytes", "lazy_chunks_total_max_raw_bytes",
+                "entry_static_imports_max", "inline_images_total_decoded_bytes",
+                "inline_image_max_decoded_bytes", "font_face_max_count",
+                "external_font_refs_max", "non_lazy_img_max"):
+        assert key in budget, key
+
+
+def test_visual_baseline_registered_and_scenes_dual():
+    manifest = gates.load_manifest()
+    scenes = {(s["width"], s["height"]) for s in manifest["scenes"]}
+    assert (1440, 900) in scenes and (390, 844) in scenes
+    assert gates.verify_baseline_registered(manifest) == []
+    assert set(manifest["files"]) == {
+        f"{s['name']}.png" for s in manifest["scenes"]}
+    register = (ROOT / "frontend/gates/visual-baseline/REGISTER.md") \
+        .read_text(encoding="utf-8")
+    assert "原因" in register
+
+
+def test_old_scattered_diff_tool_deleted():
+    assert not (ROOT / "docs/visual-baseline-diff.py").exists()
+
+
+def test_ci_frontend_gates_block_merge():
+    ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    assert "frontend-gates:" in ci
+    assert "scripts/frontend_gates.py budget" in ci
+    assert "scripts/frontend_gates.py visual" in ci
+    assert "needs: [test, security, observability, lockfile, frontend-gates]" in ci
+    assert "needs.frontend-gates.result" in ci

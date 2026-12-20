@@ -13,6 +13,7 @@
 import React from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { useDrag } from "@use-gesture/react";
+import { BellIcon, GearIcon, GridIcon, SearchIcon } from "./icons";
 
 export interface MobileSnapshot {
   spaceLabel: string;
@@ -46,39 +47,6 @@ const MENU: Array<[string, string]> = [
   ["settings", "设置"],
 ];
 
-function SearchIcon() {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-      <circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" />
-    </svg>
-  );
-}
-function GearIcon() {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
-      <circle cx="12" cy="12" r="3.2" />
-      <path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1" />
-    </svg>
-  );
-}
-function GridIcon() {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
-      <rect x="3" y="3" width="7" height="7" rx="1.6" />
-      <rect x="14" y="3" width="7" height="7" rx="1.6" />
-      <rect x="3" y="14" width="7" height="7" rx="1.6" />
-      <rect x="14" y="14" width="7" height="7" rx="1.6" />
-    </svg>
-  );
-}
-function BellIcon() {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round">
-      <path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8" />
-      <path d="M13.7 20a2 2 0 0 1-3.4 0" />
-    </svg>
-  );
-}
 
 export function MobileHeadView({ snap, bridge }: { snap: MobileSnapshot; bridge: MobileBridge }) {
   return (

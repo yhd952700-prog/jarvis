@@ -275,6 +275,15 @@ class SubscriptionPreset:
             "display_name": self.display_name,
             "status": self.status,
             "supported": self.supported,
+            # 诚实态显式字段：预设本身永不等于已配置/已连接。
+            # official_oauth 须调用方自备 client_id 才可发起
+            # （未提供时 start 返回 client_id_required）；
+            # pending_official 无官方授权。configured 恒 False：
+            # 真实连接状态只看 provider 行 status（真实测试置位）。
+            "requires_client_id": self.supported,
+            "configured": False,
+            "connection_state": (
+                "not_configured" if self.supported else "pending_official"),
             "fallback": None if self.supported else "api_key",
             "message": (
                 "官方 OAuth 授权（需提供自己注册的 client_id）"
