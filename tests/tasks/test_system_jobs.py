@@ -277,7 +277,11 @@ async def test_audit_failure_is_fail_closed(tmp_path, monkeypatch):
     def broken_log_event(*args, **kwargs):
         raise RuntimeError("audit unavailable")
 
-    monkeypatch.setattr(system_jobs, "log_event", broken_log_event)
+    # 审计单权威在 workers._support.audit（backend-five23 收敛），
+    # patch 缝随之迁移到该模块的 log_event。
+    import src.workers._support as worker_support
+
+    monkeypatch.setattr(worker_support, "log_event", broken_log_event)
     # recovery：扫描后审计失败 → 作业失败（不悄悄跑完）
     with pytest.raises(RuntimeError, match="audit unavailable"):
         await system_jobs.run_recovery_scan(journal_path=str(tmp_path / "j.db"))

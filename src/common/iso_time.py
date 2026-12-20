@@ -84,3 +84,16 @@ def parse_iso_or_none(value: Any) -> datetime | None:
         return parse_iso_datetime(text)
     except ValueError:
         return None
+
+
+def parse_iso_utc_or_none(value: Any) -> datetime | None:
+    """ISO 文本 -> aware datetime，空/非法回落 None（backend-five23）。
+
+    此前 gateway.account_memory / gateway.recovery_handoff 各写
+    一份 _parse_time：naive 输入按 UTC 盖时区（与 parse_iso_or_none
+    保留 naive 的口径不同，刻意分开两个出口）。
+    """
+    parsed = parse_iso_or_none(value)
+    if parsed is not None and parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed

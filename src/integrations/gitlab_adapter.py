@@ -661,25 +661,25 @@ class GitlabAdapter(BaseIntegrationAdapter):
         )
         return self._parse_pipeline(data, project_id_or_path)
 
-    def cancel_pipeline(self, project_id_or_path: str,
-                        pipeline_id: int) -> GitlabPipeline:
-        """Cancel a running pipeline."""
+    def _pipeline_action(self, action: str, project_id_or_path: str,
+                         pipeline_id: int) -> GitlabPipeline:
+        """cancel/retry_pipeline 唯一判定（backend-five23）。"""
         data = self._api_call(
             "POST",
             (f"projects/{self._encode_path(project_id_or_path)}"
-             f"/pipelines/{pipeline_id}/cancel"),
+             f"/pipelines/{pipeline_id}/{action}"),
         )
         return self._parse_pipeline(data, project_id_or_path)
+
+    def cancel_pipeline(self, project_id_or_path: str,
+                        pipeline_id: int) -> GitlabPipeline:
+        """Cancel a running pipeline."""
+        return self._pipeline_action("cancel", project_id_or_path, pipeline_id)
 
     def retry_pipeline(self, project_id_or_path: str,
                        pipeline_id: int) -> GitlabPipeline:
         """Retry failed jobs in a pipeline."""
-        data = self._api_call(
-            "POST",
-            (f"projects/{self._encode_path(project_id_or_path)}"
-             f"/pipelines/{pipeline_id}/retry"),
-        )
-        return self._parse_pipeline(data, project_id_or_path)
+        return self._pipeline_action("retry", project_id_or_path, pipeline_id)
 
     def list_pipeline_jobs(self, project_id_or_path: str,
                            pipeline_id: int,

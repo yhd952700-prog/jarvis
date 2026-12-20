@@ -41,6 +41,7 @@ from typing import Any
 from packaging.version import InvalidVersion, Version
 
 from src.common.atomic_write import atomic_write_bytes, atomic_write_text
+from src.common.semver import target_is_legacy as _target_is_legacy_for
 from src.common.env_file import parse_env_line, parse_env_text
 from src.common.fs_permissions import restrict_to_current_user
 from src.security.encryption import (
@@ -502,18 +503,10 @@ def _check_vector_index(data_dir: Path) -> CompatFinding:
     )
 
 
-def _target_is_legacy(target_version: str | None) -> bool:
-    if not target_version:
-        return True
-    # nosemgrep: jarvis-swallow-exception-return-success
-    try:
-        return Version(str(target_version)) < Version(COMPONENT_MIN_BUILD)
-    except InvalidVersion:
-        # 结辩：版本号无法解析（非规范版本）时按「可能读不懂旧数据」处理，
-        # 回滚评估宁可多降级一次（与 keyformat._target_is_legacy 同口径），
-        # True 语义是保守默认，不是谎报成功。
-        return True
-
+def _target_is_legacy(target_version) -> bool:
+    """唯一判定在 common.semver.target_is_legacy（backend-five23），
+    本处只绑定最低版本常量 COMPONENT_MIN_BUILD。"""
+    return _target_is_legacy_for(target_version, COMPONENT_MIN_BUILD)
 
 # ---------------------------------------------------------------------------
 # 评估 / 降级

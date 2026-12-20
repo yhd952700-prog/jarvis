@@ -574,22 +574,23 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
     # ------------------------------------------------------------------
 
     @staticmethod
-    def build_formula_and(*formulas: str) -> str:
-        """Build an AND formula from multiple conditions."""
+    def _build_formula_join(operator: str, formulas) -> str:
+        """AND/OR 公式拼接唯一判定（backend-five23）。"""
         if len(formulas) == 0:
             return ""
         if len(formulas) == 1:
             return formulas[0]
-        return f"AND({', '.join(formulas)})"
+        return f"{operator}({', '.join(formulas)})"
+
+    @staticmethod
+    def build_formula_and(*formulas: str) -> str:
+        """Build an AND formula from multiple conditions."""
+        return AirtableAdapter._build_formula_join("AND", formulas)
 
     @staticmethod
     def build_formula_or(*formulas: str) -> str:
         """Build an OR formula from multiple conditions."""
-        if len(formulas) == 0:
-            return ""
-        if len(formulas) == 1:
-            return formulas[0]
-        return f"OR({', '.join(formulas)})"
+        return AirtableAdapter._build_formula_join("OR", formulas)
 
     @staticmethod
     def build_formula_equals(field: str, value: str) -> str:

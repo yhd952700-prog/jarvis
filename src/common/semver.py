@@ -16,7 +16,7 @@
 
 from __future__ import annotations
 
-__all__ = ["SemverError", "parse_semver"]
+__all__ = ["SemverError", "parse_semver", "target_is_legacy"]
 
 
 class SemverError(ValueError):
@@ -46,3 +46,21 @@ def parse_semver(text: str) -> tuple[int, int, int]:
         raise SemverError(f"not MAJOR.MINOR.PATCH semver: {text!r}")
     major, minor, patch = version.release
     return major, minor, patch
+
+
+def target_is_legacy(target_version, min_build: str) -> bool:
+    """回滚目标版本是否早于 min_build 唯一判定（backend-five23）。
+
+    此前 upgrade.compat / upgrade.keyformat 各写一份（仅最低
+    版本常量不同，由调用方绑定）：版本未知或无法解析一律按
+    「可能读不懂旧数据」保守判 True，宁可多降级一次。
+    """
+    if not target_version:
+        return True
+    from packaging.version import InvalidVersion, Version
+
+    # nosemgrep: jarvis-swallow-exception-return-success
+    try:
+        return Version(str(target_version)) < Version(min_build)
+    except InvalidVersion:
+        return True

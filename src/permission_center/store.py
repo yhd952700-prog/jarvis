@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional
 
 from src.common.data_paths import repo_root, resolve_store_path
+from src.common.json_codec import loads_or as _loads
 
 DB_ENV_VAR = "JARVIS_PERMISSION_CENTER_DB"
 DB_FILENAME = "permission_center.db"
@@ -238,13 +239,6 @@ CREATE INDEX IF NOT EXISTS idx_audit_ts ON audit_events(ts);
 """
 
 
-def _loads(value: Optional[str], default: Any) -> Any:
-    if not value:
-        return default
-    try:
-        return json.loads(value)
-    except (ValueError, TypeError):
-        return default
 
 
 class PermissionCenterStore:

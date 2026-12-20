@@ -44,7 +44,7 @@ from ..common.atomic_write import (
 )
 from ..common.data_paths import workspace_store_path
 from ..common.singleton import SingletonMixin
-from ..common.input_guard import normalize_required_name, reject_unsafe_text
+from ..common.input_guard import validate_description_field, validate_name_field
 from ..kernels.identity import _accounts
 from .account_context import deny
 from .idempotency import idempotent_response
@@ -510,21 +510,14 @@ class ProjectCreateRequest(BaseModel):
     @field_validator("name")
     @classmethod
     def _validate_name(cls, value: str) -> str:
-        cleaned = str(value or "").strip()
-        if not cleaned:
-            raise ValueError("项目名称不能为空")
-        normalize_required_name(cleaned, "项目名称", max_chars=MAX_PROJECT_NAME)
-        return cleaned
+        return validate_name_field(
+            value, "项目名称", max_chars=MAX_PROJECT_NAME)
 
     @field_validator("description")
     @classmethod
     def _validate_description(cls, value: str) -> str:
-        cleaned = str(value or "")
-        if len(cleaned) > MAX_PROJECT_DESCRIPTION:
-            raise ValueError(f"项目描述最多 {MAX_PROJECT_DESCRIPTION} 个字")
-        if cleaned:
-            reject_unsafe_text(cleaned, "项目描述")
-        return cleaned
+        return validate_description_field(
+            value, "项目描述", max_chars=MAX_PROJECT_DESCRIPTION)
 
 
 # ── REST 端点 ─────────────────────────────────────────────────

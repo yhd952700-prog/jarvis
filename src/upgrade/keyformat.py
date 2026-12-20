@@ -50,6 +50,7 @@ from typing import Any, Dict, Optional, Union
 from packaging.version import InvalidVersion, Version
 
 from src.common.atomic_write import atomic_write_text
+from src.common.semver import target_is_legacy as _target_is_legacy_for
 from src.common.fs_permissions import restrict_to_current_user
 from src.common.integrity_key import (
     KEY_FILE_REL,
@@ -260,18 +261,10 @@ def assess_key_visibility(data_dir: Union[str, Path]) -> Dict[str, Any]:
     }
 
 
-def _target_is_legacy(target_version: Optional[str]) -> bool:
-    if not target_version:
-        # 版本未知时按"可能读不懂"处理：回滚场景下宁可多降级一次。
-        return True
-    # nosemgrep: jarvis-swallow-exception-return-success
-    try:
-        return Version(str(target_version)) < Version(KEY_FORMAT_MIN_BUILD)
-    except InvalidVersion:
-        # 结辩：版本号无法解析（非规范版本）时按「可能读不懂」处理：
-        # 回滚场景下宁可多降级一次（docstring 明示），不是谎报成功。
-        return True
-
+def _target_is_legacy(target_version) -> bool:
+    """唯一判定在 common.semver.target_is_legacy（backend-five23），
+    本处只绑定最低版本常量 KEY_FORMAT_MIN_BUILD。"""
+    return _target_is_legacy_for(target_version, KEY_FORMAT_MIN_BUILD)
 
 def key_format_needs_downgrade(
     report: Dict[str, Any], target_version: Optional[str]

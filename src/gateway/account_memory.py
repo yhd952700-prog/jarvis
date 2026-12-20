@@ -33,7 +33,7 @@ from ..common.global_legacy import (
     legacy_visible,
 )
 from ..common.input_guard import normalize_required_text, reject_unsafe_text
-from src.common.iso_time import parse_iso_datetime
+from src.common.iso_time import parse_iso_utc_or_none as _parse_time
 from ..common.data_paths import data_store_path
 from ..kernels.identity import _accounts, get_identity_manager
 from .account_context import (
@@ -2514,19 +2514,6 @@ def _decode_value(raw: Any) -> str:
         return json.dumps(value, ensure_ascii=False, default=str)
     except Exception:  # noqa: BLE001
         return str(value)
-
-
-def _parse_time(raw: Any) -> Optional[datetime]:
-    text = str(raw or "").strip()
-    if not text:
-        return None
-    try:
-        value = parse_iso_datetime(text)
-    except ValueError:
-        return None
-    if value.tzinfo is None:
-        value = value.replace(tzinfo=timezone.utc)
-    return value
 
 
 def _legacy_tags(

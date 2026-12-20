@@ -76,6 +76,8 @@ from typing import Any, Callable, Dict, List, Optional, Protocol
 from zoneinfo import ZoneInfo
 
 from src.common.engines import data_dir
+from src.common.env_parse import env_hour
+from src.tasks.reminder_time import register_daily_job, seed_daily_job
 from src.common.xml_parse import XmlParseError, parse_xml
 from src.tasks.briefing import BRIEFING_TIMEZONE
 from src.tasks.dated_archive import DatedArchive
@@ -996,15 +998,7 @@ def run_content_patrol(
 
 
 def patrol_hour() -> int:
-    raw = (os.environ.get(PATROL_HOUR_ENV) or "").strip()
-    if raw:
-        try:
-            value = int(raw)
-        except ValueError:
-            value = DEFAULT_PATROL_HOUR
-        if 0 <= value <= 23:
-            return value
-    return DEFAULT_PATROL_HOUR
+    return env_hour(PATROL_HOUR_ENV, DEFAULT_PATROL_HOUR)
 
 
 def next_content_patrol_run(now: Optional[datetime] = None) -> datetime:
@@ -1048,24 +1042,13 @@ async def execute_content_patrol(scheduler: Any, **payload: Any) -> Dict[str, An
 
 
 def register_content_patrol_jobs(scheduler: Any) -> List[str]:
-    """注册内容巡检处理器；巡检只读 + 报告按日存档覆盖，聊天投递不可
-    重复，故不标 reentrant（崩溃后进死信留痕，不冒双份报告）。"""
-
-    async def handler(**payload: Any) -> Dict[str, Any]:
-        return await execute_content_patrol(scheduler, **payload)
-
-    scheduler.register(CONTENT_PATROL_JOB, handler)
-    return scheduler.registered_jobs()
+    """注册每日作业处理器（唯一判定 register_daily_job，backend-five23）；
+    只读+按日存档覆盖、聊天投递不可重复，故不标 reentrant。"""
+    return register_daily_job(scheduler, CONTENT_PATROL_JOB, execute_content_patrol)
 
 
 def seed_content_patrol_jobs(
     scheduler: Any, *, now: Optional[datetime] = None
 ) -> int:
-    """预约下一次内容巡检（不是立刻跑）；同一天重复调用幂等。"""
-    run_at = next_content_patrol_run(now or scheduler.now())
-    return scheduler.enqueue(
-        CONTENT_PATROL_JOB,
-        run_at=run_at,
-        job_key=content_patrol_job_key(run_at),
-        payload={},
-    )
+    """预约下一次每日作业（不是立刻跑）；同一天重复调用幂等。"""
+    return seed_daily_job(scheduler, CONTENT_PATROL_JOB, next_content_patrol_run, content_patrol_job_key, now)

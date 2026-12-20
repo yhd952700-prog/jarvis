@@ -88,6 +88,7 @@ from typing import (
 from src.common.coded_error import CodedError
 from src.common.data_paths import workspace_store_path
 from src.common.iso_time import parse_iso_datetime
+from src.common.json_codec import loads_or as _json_loads
 from src.common.sqlite_no_mmap import apply_no_mmap
 from src.common.sqlite_store import SqliteTxMixin
 
@@ -279,13 +280,6 @@ def _json_dumps(value: Any) -> str:
         return "null"
 
 
-def _json_loads(text: Any, fallback: Any) -> Any:
-    if not text:
-        return fallback
-    try:
-        return json.loads(text)
-    except (TypeError, ValueError):
-        return fallback
 
 
 def _resolve_assignee(entry: Dict[str, Any]) -> Tuple[str, str, str]:

@@ -253,3 +253,23 @@ def next_local_hour_run(hour: int, now=None):
     if target <= current:
         target += timedelta(days=1)
     return target
+
+
+def register_daily_job(scheduler, job_name: str, execute):
+    """每日作业注册唯一判定（backend-five23）：content_patrol /
+    morning_brief / daily_summary 此前各写一份 handler 闭包+
+    register+registered_jobs。execute 为各作业自己的 async 本体
+    （含自续排与审计），本判定只管注册形状。"""
+    async def handler(**payload):
+        return await execute(scheduler, **payload)
+
+    scheduler.register(job_name, handler)
+    return scheduler.registered_jobs()
+
+
+def seed_daily_job(scheduler, job_name: str, next_run, job_key, now=None) -> int:
+    """每日作业播种唯一判定（backend-five23）：同上三处此前各写
+    一份 next_run+enqueue+job_key；同一天重复调用靠 job_key 幂等。"""
+    run_at = next_run(now or scheduler.now())
+    return scheduler.enqueue(
+        job_name, run_at=run_at, job_key=job_key(run_at), payload={})

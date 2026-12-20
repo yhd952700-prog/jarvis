@@ -217,6 +217,17 @@ class IntelStore(SqliteCloseMixin):
             (repo_url,),
         )
 
+    def _latest_by_repo(self, table: str, repo_url: str,
+                        extra_where: str = "") -> dict[str, Any] | None:
+        """latest_* 唯一判定（backend-five23）：表名/附加条件只来自
+        内部常量绑定，按 id 倒序取一行。"""
+        rows = self._fetch_rows(
+            f"SELECT * FROM {table} WHERE repo_url = ?{extra_where} "
+            "ORDER BY id DESC LIMIT 1",
+            (repo_url,),
+        )
+        return rows[0] if rows else None
+
     # ------------------------------------------------------------------ #
     # osi_candidates
     # ------------------------------------------------------------------ #
@@ -306,11 +317,7 @@ class IntelStore(SqliteCloseMixin):
         return rows[-limit:] if limit else rows
 
     def latest_snapshot(self, repo_url: str) -> dict[str, Any] | None:
-        rows = self._fetch_rows(
-            "SELECT * FROM osi_snapshots WHERE repo_url = ? ORDER BY id DESC LIMIT 1",
-            (repo_url,),
-        )
-        return rows[0] if rows else None
+        return self._latest_by_repo("osi_snapshots", repo_url)
 
     def latest_comparable_snapshot(self, repo_url: str) -> dict[str, Any] | None:
         """最近一次**可用于版本比较**的快照。
@@ -318,17 +325,10 @@ class IntelStore(SqliteCloseMixin):
         抓取失败（``not_fetched`` / ``partial`` 且没有版本与提交）的行不能作为
         比较基线，否则一次断网就会被误判成「版本从 v1.0.0 变成 None」。
         """
-        rows = self._fetch_rows(
-            """
-            SELECT * FROM osi_snapshots
-            WHERE repo_url = ?
-              AND fetch_status != 'not_fetched'
-              AND (version IS NOT NULL OR commit_sha IS NOT NULL)
-            ORDER BY id DESC LIMIT 1
-            """,
-            (repo_url,),
-        )
-        return rows[0] if rows else None
+        return self._latest_by_repo(
+            "osi_snapshots", repo_url,
+            " AND fetch_status != 'not_fetched'"
+            " AND (version IS NOT NULL OR commit_sha IS NOT NULL)")
 
     # ------------------------------------------------------------------ #
     # osi_licenses
@@ -510,11 +510,7 @@ class IntelStore(SqliteCloseMixin):
         return self._list_by_repo("osi_changes", repo_url)
 
     def latest_change(self, repo_url: str) -> dict[str, Any] | None:
-        rows = self._fetch_rows(
-            "SELECT * FROM osi_changes WHERE repo_url = ? ORDER BY id DESC LIMIT 1",
-            (repo_url,),
-        )
-        return rows[0] if rows else None
+        return self._latest_by_repo("osi_changes", repo_url)
 
     # ------------------------------------------------------------------ #
     # 只读诊断

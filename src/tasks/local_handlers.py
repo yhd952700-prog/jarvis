@@ -833,31 +833,36 @@ def optional_job_group_manifest() -> tuple:
     )
 
 
-def _seed_daily_backup(scheduler: LocalScheduler) -> int:
-    """每日自动备份播种：首启排到下一个本地时间 03:00，job_key 按
-    目标日期派生，重启重复入队返回已有 id，不会同一天备两次。
-    时间按排程器时钟算（与 handler 自调度同一口径）。"""
-    run_at = next_daily_backup_run(scheduler.now())
+def _seed_daily(scheduler: LocalScheduler, job: str, next_run, job_key) -> int:
+    """每日作业播种唯一判定（backend-five23）：backup/retention/
+    memory_sleep 此前逐字复制 next_run+enqueue+job_key，重启重复
+    入队靠 job_key 返回已有 id。next_run/job_key 在调用点按模块
+    全局解析（测试 patch 缝不变）。"""
+    run_at = next_run(scheduler.now())
     return scheduler.enqueue(
-        DAILY_BACKUP_JOB, run_at=run_at,
-        job_key=_daily_backup_job_key(run_at), payload={})
+        job, run_at=run_at, job_key=job_key(run_at), payload={})
+
+
+def _seed_daily_backup(scheduler: LocalScheduler) -> int:
+    """每日自动备份播种：首启排到下一个本地时间 03:00。"""
+    return _seed_daily(
+        scheduler, DAILY_BACKUP_JOB,
+        next_daily_backup_run, _daily_backup_job_key)
 
 
 def _seed_retention(scheduler: LocalScheduler) -> int:
     """每日自动清理播种：首启排到下一个本地时间 03:30。"""
-    run_at = next_daily_retention_run(scheduler.now())
-    return scheduler.enqueue(
-        RETENTION_JOB, run_at=run_at,
-        job_key=_retention_job_key(run_at), payload={})
+    return _seed_daily(
+        scheduler, RETENTION_JOB,
+        next_daily_retention_run, _retention_job_key)
 
 
 
 def _seed_memory_sleep(scheduler: LocalScheduler) -> int:
     """记忆睡眠整理播种：首启排到下一个本地时间 03:45。"""
-    run_at = next_daily_memory_sleep_run(scheduler.now())
-    return scheduler.enqueue(
-        MEMORY_SLEEP_JOB, run_at=run_at,
-        job_key=_memory_sleep_job_key(run_at), payload={})
+    return _seed_daily(
+        scheduler, MEMORY_SLEEP_JOB,
+        next_daily_memory_sleep_run, _memory_sleep_job_key)
 
 
 def register_local_jobs(

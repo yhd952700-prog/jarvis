@@ -383,3 +383,27 @@ def translate_validation_error(
                     "greater_than_equal", "multiple_of"):
         return f"{label}超出允许范围"
     return f"{label}格式不正确，请检查后重试。"
+
+
+def validate_name_field(value, label: str, *, max_chars: int) -> str:
+    """名称字段校验唯一判定（backend-five23）：gateway.org 节点名
+    与 gateway.projects 项目名此前各写一份（strip+空名中文报错+
+    normalize_required_name）；label/上限由调用方绑定，返回 strip
+    后文本。None 的可选字段口径归调用方（org patch）。"""
+    cleaned = str(value or "").strip()
+    if not cleaned:
+        raise ValueError(f"{label}不能为空")
+    normalize_required_name(cleaned, label, max_chars=max_chars)
+    return cleaned
+
+
+def validate_description_field(value, label: str, *, max_chars: int) -> str:
+    """说明字段校验唯一判定（backend-five23）：同上两处此前各写
+    一份（超长中文报错+非空才 reject_unsafe_text）；不 strip，
+    原文返回。"""
+    cleaned = str(value or "")
+    if len(cleaned) > max_chars:
+        raise ValueError(f"{label}最多 {max_chars} 个字")
+    if cleaned:
+        reject_unsafe_text(cleaned, label)
+    return cleaned

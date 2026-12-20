@@ -25,12 +25,13 @@ env 已删，设了也不改变行为）。
 from __future__ import annotations
 
 import asyncio
-import os
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
-from src.kernels.audit import AuditEventType, AuditScope, log_event
+from src.common.env_parse import env_failfast_int
+from src.workers._support import PRINCIPAL as _PRINCIPAL  # noqa: F401 - 旧名保留
+from src.workers._support import audit as _audit
 from src.tasks.journal import get_execution_journal
 
 if TYPE_CHECKING:  # pragma: no cover - 类型标注专用，避免运行时耦合
@@ -52,38 +53,16 @@ AUDIT_RECONCILIATION_MINUTE_UTC = 30
 REDTEAM_SELFCHECK_HOUR_UTC = 4
 REDTEAM_SELFCHECK_MINUTE_UTC = 10
 
-_PRINCIPAL = "jarvis-worker"
 
 
 def recovery_interval_seconds() -> int:
-    raw = os.environ.get("JARVIS_RECOVERY_SCAN_INTERVAL")
-    if not raw:
-        return DEFAULT_RECOVERY_INTERVAL_SECONDS
-    try:
-        interval = int(raw)
-    except ValueError as exc:
-        raise ValueError(
-            f"JARVIS_RECOVERY_SCAN_INTERVAL must be an integer, got {raw!r}"
-        ) from exc
-    if interval < MIN_RECOVERY_INTERVAL_SECONDS:
-        raise ValueError(
-            f"JARVIS_RECOVERY_SCAN_INTERVAL must be >= "
-            f"{MIN_RECOVERY_INTERVAL_SECONDS}s, got {interval}"
-        )
-    return interval
+    return env_failfast_int(
+        "JARVIS_RECOVERY_SCAN_INTERVAL",
+        DEFAULT_RECOVERY_INTERVAL_SECONDS,
+        MIN_RECOVERY_INTERVAL_SECONDS,
+        minimum_suffix="s, got {value}")
 
 
-def _audit(action: str, outcome: str, details: Dict[str, Any],
-           correlation_id: Optional[str] = None) -> None:
-    # 审计失败 = 作业失败，绝不吞异常（fail-closed，与迁移前一致）。
-    log_event(
-        AuditEventType.STATE_CHANGE,
-        _PRINCIPAL,
-        AuditScope.L1,
-        outcome,
-        details={"action": action, **details},
-        correlation_id=correlation_id,
-    )
 
 
 # ---------------------------------------------------------------- 作业本体
@@ -220,18 +199,21 @@ def recovery_slot_start(slot: int, interval_seconds: int) -> datetime:
     return datetime.fromtimestamp(slot * interval_seconds, tz=timezone.utc)
 
 
-def next_audit_reconciliation_run(now: Optional[datetime] = None) -> datetime:
-    """下一个 03:30 **UTC**（aware）；恰在 03:30 时取次日。"""
+def _next_utc_run(hour: int, minute: int, now: Optional[datetime] = None) -> datetime:
+    """下一个 HH:MM **UTC** 唯一判定（backend-five23）：审计对账
+    03:30 与红队自检 04:10 此前逐字复制；恰在整点取次日。"""
     current = _as_utc(now) if now is not None else datetime.now(timezone.utc)
     target = current.replace(
-        hour=AUDIT_RECONCILIATION_HOUR_UTC,
-        minute=AUDIT_RECONCILIATION_MINUTE_UTC,
-        second=0,
-        microsecond=0,
-    )
+        hour=hour, minute=minute, second=0, microsecond=0)
     if target <= current:
         target += timedelta(days=1)
     return target
+
+
+def next_audit_reconciliation_run(now: Optional[datetime] = None) -> datetime:
+    """下一个 03:30 **UTC**（aware）；恰在 03:30 时取次日。"""
+    return _next_utc_run(
+        AUDIT_RECONCILIATION_HOUR_UTC, AUDIT_RECONCILIATION_MINUTE_UTC, now)
 
 
 def audit_reconciliation_job_key(run_at: datetime) -> str:
@@ -241,16 +223,8 @@ def audit_reconciliation_job_key(run_at: datetime) -> str:
 
 def next_redteam_selfcheck_run(now: Optional[datetime] = None) -> datetime:
     """下一个 04:10 **UTC**（aware）；恰在 04:10 时取次日。"""
-    current = _as_utc(now) if now is not None else datetime.now(timezone.utc)
-    target = current.replace(
-        hour=REDTEAM_SELFCHECK_HOUR_UTC,
-        minute=REDTEAM_SELFCHECK_MINUTE_UTC,
-        second=0,
-        microsecond=0,
-    )
-    if target <= current:
-        target += timedelta(days=1)
-    return target
+    return _next_utc_run(
+        REDTEAM_SELFCHECK_HOUR_UTC, REDTEAM_SELFCHECK_MINUTE_UTC, now)
 
 
 def redteam_selfcheck_job_key(run_at: datetime) -> str:

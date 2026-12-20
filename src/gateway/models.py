@@ -46,6 +46,8 @@ from ..ai.model_config import (
 )
 from ..ai.net_guard import (
     classify_address,
+    is_local_ollama as _is_local_ollama,
+    local_ollama_urls as _local_ollama_urls,  # noqa: F401 - 旧名保留
     is_local_inference_target,
     is_loopback_target,
     is_trusted_host,
@@ -257,37 +259,6 @@ def _audit_key_target_change(
         )
     except Exception:  # noqa: BLE001
         logger.warning("model base_url change audit failed for %s", model_id, exc_info=True)
-
-
-def _local_ollama_urls() -> set:
-    """URLs that are unambiguously the local Ollama service."""
-    configured = (
-        os.environ.get("OLLAMA_BASE_URL")
-        or os.environ.get("OLLAMA_HOST")
-        or ""
-    ).strip()
-    if configured and not configured.startswith(("http://", "https://")):
-        configured = f"http://{configured}"
-    urls = {
-        "http://127.0.0.1:11434",
-        "http://localhost:11434",
-    }
-    if configured:
-        urls.add(configured)
-    return {_normalize_url(u) for u in urls}
-
-
-def _is_local_ollama(raw: Optional[str]) -> bool:
-    """是否是本机 Ollama（含它的 OpenAI 兼容入口 ``/v1``）。
-
-    Ollama 同时提供原生 ``/api/*`` 与 OpenAI 兼容的 ``/v1/*``。两种入口指向
-    同一台本机服务，因此都被视为"本地 Ollama"这一个已知安全目标；这不是把
-    任意私网地址放行。
-    """
-    value = _normalize_url(raw)
-    if value in _local_ollama_urls():
-        return True
-    return value.endswith("/v1") and value[: -len("/v1")] in _local_ollama_urls()
 
 
 def _validate_base_url(

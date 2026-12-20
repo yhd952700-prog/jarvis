@@ -108,6 +108,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Union
 from src._time import utc_now
 from src.common.sqlite_no_mmap import apply_no_mmap
 from src.common.dead_letter import DeadLetterHook, DeadLetterHooksMixin
+from src.common.env_parse import env_failfast_int
 from src.common.sqlite_store import SqliteCloseMixin
 
 logger = logging.getLogger(__name__)
@@ -303,34 +304,14 @@ def default_scheduler_db() -> str:
 
 
 def default_max_concurrency() -> int:
-    raw = os.environ.get("JARVIS_LOCAL_SCHEDULER_CONCURRENCY")
-    if not raw:
-        return DEFAULT_MAX_CONCURRENCY
-    try:
-        value = int(raw)
-    except ValueError as exc:
-        raise ValueError(
-            f"JARVIS_LOCAL_SCHEDULER_CONCURRENCY must be an integer, got {raw!r}"
-        ) from exc
-    if value < 1:
-        raise ValueError("JARVIS_LOCAL_SCHEDULER_CONCURRENCY must be >= 1")
-    return value
+    return env_failfast_int(
+        "JARVIS_LOCAL_SCHEDULER_CONCURRENCY", DEFAULT_MAX_CONCURRENCY, 1)
 
 
 def default_max_queue() -> int:
     """``JARVIS_LOCAL_SCHEDULER_MAX_QUEUE`` (default 5000, min 1)."""
-    raw = os.environ.get("JARVIS_LOCAL_SCHEDULER_MAX_QUEUE")
-    if not raw:
-        return DEFAULT_MAX_QUEUE
-    try:
-        value = int(raw)
-    except ValueError as exc:
-        raise ValueError(
-            f"JARVIS_LOCAL_SCHEDULER_MAX_QUEUE must be an integer, got {raw!r}"
-        ) from exc
-    if value < 1:
-        raise ValueError("JARVIS_LOCAL_SCHEDULER_MAX_QUEUE must be >= 1")
-    return value
+    return env_failfast_int(
+        "JARVIS_LOCAL_SCHEDULER_MAX_QUEUE", DEFAULT_MAX_QUEUE, 1)
 
 
 def default_job_timeout_seconds() -> float:

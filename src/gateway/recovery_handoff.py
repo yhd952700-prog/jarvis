@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from ..common.atomic_write import atomic_write_bytes
-from src.common.iso_time import parse_iso_datetime
+from src.common.iso_time import parse_iso_utc_or_none as _parse_time
 from ..common.windows_acl import (
     acl_is_current_user_only,
     tighten_current_user_only,
@@ -290,19 +290,6 @@ def clear_handoff() -> None:
     # 明文码仍会被返回。
     with _handoff_lock:
         _remove(handoff_path())
-
-
-def _parse_time(value: Any) -> Optional[datetime]:
-    text = str(value or "").strip()
-    if not text:
-        return None
-    try:
-        parsed = parse_iso_datetime(text)
-    except ValueError:
-        return None
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed
 
 
 def _expired(value: Any) -> bool:

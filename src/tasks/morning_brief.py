@@ -41,6 +41,8 @@ from typing import Any, Callable, Dict, List, Optional
 from zoneinfo import ZoneInfo
 
 from src.common.engines import data_dir
+from src.common.env_parse import env_hour
+from src.tasks.reminder_time import register_daily_job, seed_daily_job
 from src.tasks.briefing import BRIEFING_TIMEZONE
 from src.tasks.dated_archive import DatedArchive
 
@@ -479,15 +481,7 @@ def run_morning_brief(
 
 
 def brief_hour() -> int:
-    raw = (os.environ.get(BRIEF_HOUR_ENV) or "").strip()
-    if raw:
-        try:
-            value = int(raw)
-        except ValueError:
-            value = DEFAULT_BRIEF_HOUR
-        if 0 <= value <= 23:
-            return value
-    return DEFAULT_BRIEF_HOUR
+    return env_hour(BRIEF_HOUR_ENV, DEFAULT_BRIEF_HOUR)
 
 
 def next_morning_brief_run(now: Optional[datetime] = None) -> datetime:
@@ -531,24 +525,13 @@ async def execute_morning_brief(scheduler: Any, **payload: Any) -> Dict[str, Any
 
 
 def register_morning_brief_jobs(scheduler: Any) -> List[str]:
-    """注册晨间简报处理器；生成是只读汇总 + 按日存档覆盖，聊天投递不可
-    重复，故不标 reentrant（崩溃后进死信留痕，不冒双份简报）。"""
-
-    async def handler(**payload: Any) -> Dict[str, Any]:
-        return await execute_morning_brief(scheduler, **payload)
-
-    scheduler.register(MORNING_BRIEF_JOB, handler)
-    return scheduler.registered_jobs()
+    """注册每日作业处理器（唯一判定 register_daily_job，backend-five23）；
+    只读+按日存档覆盖、聊天投递不可重复，故不标 reentrant。"""
+    return register_daily_job(scheduler, MORNING_BRIEF_JOB, execute_morning_brief)
 
 
 def seed_morning_brief_jobs(
     scheduler: Any, *, now: Optional[datetime] = None
 ) -> int:
-    """预约下一次晨间简报（不是立刻跑）；同一天重复调用幂等。"""
-    run_at = next_morning_brief_run(now or scheduler.now())
-    return scheduler.enqueue(
-        MORNING_BRIEF_JOB,
-        run_at=run_at,
-        job_key=morning_brief_job_key(run_at),
-        payload={},
-    )
+    """预约下一次每日作业（不是立刻跑）；同一天重复调用幂等。"""
+    return seed_daily_job(scheduler, MORNING_BRIEF_JOB, next_morning_brief_run, morning_brief_job_key, now)

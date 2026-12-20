@@ -70,41 +70,35 @@ def _erase_conversations(principal: str, *, dry_run: bool) -> int:
     return removed
 
 
-def _erase_memories(principal: str, *, dry_run: bool) -> int:
+def _erase_owner_table(table: str, principal: str, *, dry_run: bool) -> int:
+    """按 owner 擦表唯一判定（backend-five23）：记忆/决定两表此前
+    逐字复制 count+dry_run+delete+commit；表名只来自内部常量。"""
     from .account_memory import _connect
 
     with _connect() as connection:
         row = connection.execute(
-            "SELECT COUNT(*) FROM account_memory_entries WHERE owner = ?",
+            f"SELECT COUNT(*) FROM {table} WHERE owner = ?",
             (principal,),
         ).fetchone()
         count = int(row[0]) if row else 0
         if dry_run:
             return count
         connection.execute(
-            "DELETE FROM account_memory_entries WHERE owner = ?", (principal,)
+            f"DELETE FROM {table} WHERE owner = ?", (principal,)
         )
         connection.commit()
     return count
+
+
+def _erase_memories(principal: str, *, dry_run: bool) -> int:
+    return _erase_owner_table(
+        "account_memory_entries", principal, dry_run=dry_run)
 
 
 def _erase_decisions(principal: str, *, dry_run: bool) -> int:
     """决定规则随账号删除一并清除：它是个人数据，不是基础设施。"""
-    from .account_memory import _connect
-
-    with _connect() as connection:
-        row = connection.execute(
-            "SELECT COUNT(*) FROM account_memory_decisions WHERE owner = ?",
-            (principal,),
-        ).fetchone()
-        count = int(row[0]) if row else 0
-        if dry_run:
-            return count
-        connection.execute(
-            "DELETE FROM account_memory_decisions WHERE owner = ?", (principal,)
-        )
-        connection.commit()
-    return count
+    return _erase_owner_table(
+        "account_memory_decisions", principal, dry_run=dry_run)
 
 
 def _erase_knowledge(

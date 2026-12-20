@@ -26,9 +26,16 @@ fail-closed：样本含非有限/非数值/bool、步数非正整数，一律
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
+from functools import partial as _partial
 from typing import Any, Dict, Iterable, List
+
+from src.common.descriptive_stats import (
+    numeric_element_fact as _numeric_element_fact,
+)
+from src.common.descriptive_stats import (
+    numeric_values_facts as _numeric_values_facts,
+)
 
 __all__ = ["ForecastError", "ForecastResult", "forecast_series"]
 
@@ -60,47 +67,11 @@ def _steps_fact(steps: Any) -> Dict[str, Any]:
     return {"t": "other", "repr": repr(steps)}
 
 
-def _element_fact(value: Any) -> Dict[str, Any]:
-    """事实提取（非判定）：单样本编码，只送类型/数值，不送内容。"""
-    if isinstance(value, bool):
-        return {"t": "bool"}
-    if isinstance(value, int):
-        if abs(value) <= _SAFE_INT:
-            return {"t": "number", "v": value}
-        return {"t": "bigint", "text": str(value)}
-    if isinstance(value, float):
-        if math.isfinite(value):
-            return {"t": "number", "v": value}
-        return {"t": "nonfinite", "repr": repr(value)}
-    if value is None:
-        return {"t": "none"}
-    if isinstance(value, str):
-        return {"t": "str"}
-    if isinstance(value, list):
-        return {"t": "list"}
-    if isinstance(value, dict):
-        return {"t": "dict"}
-    return {"t": "other", "type": type(value).__name__}
 
-
-def _values_facts(values: Any) -> Dict[str, Any]:
-    """事实提取（非判定）：序列形状 + 逐样本编码。"""
-    if values is None:
-        return {"values_kind": "none"}
-    if isinstance(values, str):
-        return {"values_kind": "str"}
-    if isinstance(values, bytes):
-        return {"values_kind": "bytes"}
-    if isinstance(values, dict):
-        return {"values_kind": "dict"}
-    try:
-        samples = [_element_fact(v) for v in values]
-    except TypeError:
-        return {
-            "values_kind": "other",
-            "values_type": type(values).__name__,
-        }
-    return {"values_kind": "sequence", "values": samples}
+# 数值事实编码唯一权威在 descriptive_stats（backend-five23）；
+# 预测核心不要 repr 字段，绑定 include_repr=False，公开名不变。
+_element_fact = _partial(_numeric_element_fact, include_repr=False)
+_values_facts = _partial(_numeric_values_facts, include_repr=False)
 
 
 def forecast_series(values: Iterable[Any], steps: Any = 1) -> ForecastResult:

@@ -525,29 +525,24 @@ class NativeWindow:
         if show:
             self.show()
 
-    def retry_splash(self, *, show: bool = True) -> None:
+    def _load_page(self, html: str, *, show: bool = True) -> None:
+        """整页 HTML 加载唯一判定（backend-five23）：splash/error/
+        conflict 三处此前逐字复制无窗口守卫+load_html+show。"""
         if self._window is None:
             return
         self._show_after_load = False
-        self._window.load_html(splash_page())
+        self._window.load_html(html)
         if show:
             self.show()
+
+    def retry_splash(self, *, show: bool = True) -> None:
+        self._load_page(splash_page(), show=show)
 
     def show_error(self, title: str, reason: str, *, show: bool = True) -> None:
-        if self._window is None:
-            return
-        self._show_after_load = False
-        self._window.load_html(error_page(title, reason))
-        if show:
-            self.show()
+        self._load_page(error_page(title, reason), show=show)
 
     def show_conflict(self, port: int, owner: str, *, show: bool = True) -> None:
-        if self._window is None:
-            return
-        self._show_after_load = False
-        self._window.load_html(conflict_page(port, owner))
-        if show:
-            self.show()
+        self._load_page(conflict_page(port, owner), show=show)
 
     def clear_session(self, *, show: bool = True) -> None:
         """清掉窗口里的会话并刷新到登录页（退出登录/清除免密后调用）。"""

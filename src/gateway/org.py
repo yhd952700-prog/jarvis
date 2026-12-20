@@ -48,7 +48,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
 
 from ..common.data_paths import data_store_path
-from ..common.input_guard import normalize_required_name, reject_unsafe_text
+from ..common.input_guard import validate_description_field, validate_name_field
 from .account_context import deny
 from .policy import require_bearer_payload
 
@@ -1152,11 +1152,7 @@ class NodeCreateRequest(BaseModel):
     @field_validator("name")
     @classmethod
     def _check_name(cls, value: str) -> str:
-        cleaned = str(value or "").strip()
-        if not cleaned:
-            raise ValueError("节点名称不能为空")
-        normalize_required_name(cleaned, "节点名称", max_chars=MAX_NAME)
-        return cleaned
+        return validate_name_field(value, "节点名称", max_chars=MAX_NAME)
 
     @field_validator("kind")
     @classmethod
@@ -1166,12 +1162,8 @@ class NodeCreateRequest(BaseModel):
     @field_validator("description")
     @classmethod
     def _check_description(cls, value: str) -> str:
-        cleaned = str(value or "")
-        if len(cleaned) > MAX_DESCRIPTION:
-            raise ValueError(f"节点说明最多 {MAX_DESCRIPTION} 个字")
-        if cleaned:
-            reject_unsafe_text(cleaned, "节点说明")
-        return cleaned
+        return validate_description_field(
+            value, "节点说明", max_chars=MAX_DESCRIPTION)
 
 
 class NodePatchRequest(BaseModel):
@@ -1184,11 +1176,7 @@ class NodePatchRequest(BaseModel):
     def _check_name(cls, value: Optional[str]) -> Optional[str]:
         if value is None:
             return None
-        cleaned = str(value).strip()
-        if not cleaned:
-            raise ValueError("节点名称不能为空")
-        normalize_required_name(cleaned, "节点名称", max_chars=MAX_NAME)
-        return cleaned
+        return validate_name_field(value, "节点名称", max_chars=MAX_NAME)
 
     @field_validator("kind")
     @classmethod
@@ -1200,12 +1188,8 @@ class NodePatchRequest(BaseModel):
     def _check_description(cls, value: Optional[str]) -> Optional[str]:
         if value is None:
             return None
-        cleaned = str(value)
-        if len(cleaned) > MAX_DESCRIPTION:
-            raise ValueError(f"节点说明最多 {MAX_DESCRIPTION} 个字")
-        if cleaned:
-            reject_unsafe_text(cleaned, "节点说明")
-        return cleaned
+        return validate_description_field(
+            value, "节点说明", max_chars=MAX_DESCRIPTION)
 
 
 class NodeMoveRequest(BaseModel):

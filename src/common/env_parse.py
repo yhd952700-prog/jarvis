@@ -156,6 +156,42 @@ def env_clamped_float(name: str, default: float, minimum: float, *,
     return default
 
 
+
+def env_hour(name: str, default: int) -> int:
+    """env 整点小时唯一判定（backend-five23）：content_patrol /
+    morning_brief / daily_summary 此前各写一份——空/非法/越界
+    （不在 0..23）一律回落 default，绝不 clamp 到 23。"""
+    raw = (os.environ.get(name) or "").strip()
+    if raw:
+        try:
+            value = int(raw)
+        except ValueError:
+            return default
+        if 0 <= value <= 23:
+            return value
+    return default
+
+
+def env_failfast_int(name: str, default: int, minimum: int,
+                     *, minimum_suffix: str = "") -> int:
+    """env 整数 fail-fast 唯一判定（backend-five23）：local_scheduler
+    并发/队列与 system_jobs 恢复间隔此前各写一份——未设/空回默认；
+    非法或低于 minimum 直接抛 ValueError（配置错误不静默回落，
+    与 env_int 回落口径刻意分离）。minimum_suffix 绑定文案差
+    （system_jobs 的 "s, got N"）。"""
+    raw = os.environ.get(name)
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise ValueError(f"{name} must be an integer, got {raw!r}") from exc
+    if value < minimum:
+        suffix = minimum_suffix.format(value=value) if minimum_suffix else ""
+        raise ValueError(f"{name} must be >= {minimum}{suffix}")
+    return value
+
+
 def env_flag(name: str, default: bool = True) -> bool:
     raw = (os.environ.get(name) or "").strip().lower()
     if not raw:
@@ -202,5 +238,7 @@ __all__ = [
     "env_int",
     "env_clamped_float",
     "env_interval_seconds",
+    "env_hour",
+    "env_failfast_int",
     "sanitize_no_proxy_env",
 ]

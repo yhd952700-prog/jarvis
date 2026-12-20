@@ -36,6 +36,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from ..common.redaction import mask_user_path, redact_text
+from ..common.sqlite_store import SQLITE_MAGIC as _SQLITE_MAGIC
 from ..logging_config import resolve_data_dir
 from . import LOG_DIR, REPO_ROOT
 from .diagnostics import _read_providers, probe_directory_writable
@@ -57,7 +58,6 @@ REPAIR_LOG_BACKUPS = 2
 #: 一条修复动作在日志里的统一字段顺序（人读日志时不用满屏找）。
 _LOG_LOCK = threading.Lock()
 
-_SQLITE_MAGIC = b"SQLite format 3\x00"
 _SQLITE_SIDECARS = ("-wal", "-shm", "-journal")
 _MAX_DB_WALK = 2000
 _MAX_DB_BYTES = 512 * 1024 * 1024
@@ -912,22 +912,27 @@ def recover_database(
 # ---------------------------------------------------------------------- #
 # 6. 静态资源缺失 → 重新展开前端资源
 # ---------------------------------------------------------------------- #
-def console_dir_default() -> Path:
-    """与网关 ``console_static`` 一致的旧驾驶舱产物目录（回滚面）。"""
-    configured = (os.environ.get(CONSOLE_DIST_ENV) or "").strip()
+def _env_dir_default(env_var: str, fallback: Path) -> Path:
+    """env 目录覆盖唯一判定（backend-five23）：console/ui2 两处
+    此前逐字复制 strip+expanduser+回落仓库目录。"""
+    configured = (os.environ.get(env_var) or "").strip()
     if configured:
         return Path(configured).expanduser()
-    # canonical dist 即仓库根 ``console/``（安装布局同名）；不存在也如实
-    # 返回该路径，由 asset_state 按在位才查标注，绝不指已删除的旧树。
-    return REPO_ROOT / "console"
+    return fallback
+
+
+def console_dir_default() -> Path:
+    """与网关 ``console_static`` 一致的旧驾驶舱产物目录（回滚面）。
+
+    canonical dist 即仓库根 ``console/``（安装布局同名）；不存在也如实
+    返回该路径，由 asset_state 按在位才查标注，绝不指已删除的旧树。
+    """
+    return _env_dir_default(CONSOLE_DIST_ENV, REPO_ROOT / "console")
 
 
 def ui2_dir_default() -> Path:
     """ui2 工作台目录：与桌面服务/诊断 ``JARVIS_UI2_DIR`` 同一契约。"""
-    configured = (os.environ.get(UI2_DIR_ENV) or "").strip()
-    if configured:
-        return Path(configured).expanduser()
-    return REPO_ROOT / "ui2-workbench"
+    return _env_dir_default(UI2_DIR_ENV, REPO_ROOT / "ui2-workbench")
 
 
 def _asset_references(dist: Path) -> list[str]:

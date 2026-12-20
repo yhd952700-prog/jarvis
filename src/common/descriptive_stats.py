@@ -41,18 +41,29 @@ class DescriptiveStatsError(ValueError):
     """描述统计契约非法（fail-closed）。"""
 
 
-def _element_fact(value: Any) -> Dict[str, Any]:
-    """事实提取（非判定）：单数值编码，只送类型/数值，不送内容。"""
+def numeric_element_fact(value: Any, *, include_repr: bool = True) -> Dict[str, Any]:
+    """数值样本事实编码唯一判定（backend-five23）：描述统计与预测
+    此前各写一份，仅 repr 字段差（统计 number/bigint 带 repr、
+    预测不带；nonfinite 两边都带 repr 供核心拼拒绝文案），由
+    include_repr 绑定；只送类型/数值，不送内容。"""
     if isinstance(value, bool):
         return {"t": "bool"}
     if isinstance(value, int):
         if abs(value) <= _SAFE_INT:
-            return {"t": "number", "v": value, "repr": repr(value)}
-        return {"t": "bigint", "text": str(value), "repr": repr(value)}
+            fact: Dict[str, Any] = {"t": "number", "v": value}
+        else:
+            fact = {"t": "bigint", "text": str(value)}
+        if include_repr:
+            fact["repr"] = repr(value)
+        return fact
     if isinstance(value, float):
         if math.isfinite(value):
-            return {"t": "number", "v": value, "repr": repr(value)}
-        return {"t": "nonfinite", "repr": repr(value)}
+            fact = {"t": "number", "v": value}
+        else:
+            fact = {"t": "nonfinite"}
+        if include_repr or not math.isfinite(value):
+            fact["repr"] = repr(value)
+        return fact
     if value is None:
         return {"t": "none"}
     if isinstance(value, str):
@@ -64,8 +75,9 @@ def _element_fact(value: Any) -> Dict[str, Any]:
     return {"t": "other", "type": type(value).__name__}
 
 
-def _values_facts(values: Any) -> Dict[str, Any]:
-    """事实提取（非判定）：序列形态 + 逐样本编码。"""
+def numeric_values_facts(values: Any, *, include_repr: bool = True) -> Dict[str, Any]:
+    """序列形态 + 逐样本编码唯一判定（backend-five23，见
+    numeric_element_fact）。"""
     if values is None:
         return {"values_kind": "none"}
     if isinstance(values, str):
@@ -75,13 +87,17 @@ def _values_facts(values: Any) -> Dict[str, Any]:
     if isinstance(values, dict):
         return {"values_kind": "dict"}
     try:
-        samples = [_element_fact(v) for v in values]
+        samples = [numeric_element_fact(v, include_repr=include_repr) for v in values]
     except TypeError:
         return {
             "values_kind": "other",
             "values_type": type(values).__name__,
         }
     return {"values_kind": "sequence", "values": samples}
+
+
+_element_fact = numeric_element_fact
+_values_facts = numeric_values_facts
 
 
 def _call(method: str, params: Dict[str, Any]) -> Dict[str, Any]:

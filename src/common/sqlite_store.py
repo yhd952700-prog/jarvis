@@ -20,7 +20,47 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator, Optional, Union
 
-__all__ = ["SqliteCloseMixin", "SqlitePathConnectMixin", "SqliteTxMixin"]
+__all__ = [
+    "SQLITE_MAGIC",
+    "SqliteCloseMixin",
+    "SqlitePathConnectMixin",
+    "SqliteTxMixin",
+    "is_sqlite_file",
+    "open_sqlite_schema",
+]
+
+#: SQLite 文件头魔数唯一权威（backend-five23）：backup / upgrade
+#: dataguard / desktop diagnostics / desktop repair 此前各写一份。
+SQLITE_MAGIC = b"SQLite format 3\x00"
+
+
+def is_sqlite_file(path) -> bool:
+    """按文件头判 SQLite（不看扩展名）；读不到回 False。"""
+    try:
+        with open(path, "rb") as handle:
+            return handle.read(16) == SQLITE_MAGIC
+    except OSError:
+        return False
+
+
+def open_sqlite_schema(db_path: str, schema: str):
+    """长连接 schema store 初始化唯一判定（backend-five23）：
+    ai.distill / ai.distill_finetune 两 store 此前逐字复制
+    （建目录+锁+Row 连接+executescript+commit）。返回 (lock, conn)，
+    调用方绑定自己的 _db_path/默认路径口径。"""
+    import os
+    import threading
+
+    directory = os.path.dirname(os.path.abspath(db_path))
+    if directory:
+        os.makedirs(directory, exist_ok=True)
+    lock = threading.Lock()
+    conn = sqlite3.connect(db_path, check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    with lock:
+        conn.executescript(schema)
+        conn.commit()
+    return lock, conn
 
 
 class SqliteCloseMixin:

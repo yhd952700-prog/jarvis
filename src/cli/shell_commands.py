@@ -279,65 +279,48 @@ class ShellSession:
         """Version command handler."""
         return {"product": resolve_brand()["lockup"], "version": APP_VERSION}
 
-    def _cmd_agent(self, args: List[str]) -> Dict[str, Any]:
-        """Agent subcommand handler.
-
-        Only ``help`` is served here. No agent manager is wired into
-        this shell session, so any real subcommand is reported as not
-        implemented instead of echoed back as if it had run.
-        """
+    def _cmd_unimplemented(self, name: str, manager: str,
+                           subcommands: List[str], note: str,
+                           args: List[str]) -> Dict[str, Any]:
+        """未接线命令唯一判定（backend-five23）：agent/memory/health
+        此前三份逐字复制——只有 help 真服务，其余如实报
+        not_implemented，绝不回显成已执行。"""
         if not args or args[0] == "help":
             return {
-                "subcommands": ["list", "create", "get", "delete", "run", "status", "stop", "metrics", "logs"],
-                "usage": "agent <subcommand> [options...]",
-                "note": "Full agent management available via CLI: jarvis-cli agent ...",
+                "subcommands": subcommands,
+                "usage": f"{name} <subcommand> [options...]",
+                "note": note,
             }
         return {
-            "error": f"agent {args[0]} is not implemented in this shell: no agent manager is wired here; use 'jarvis-cli agent ...'",
+            "error": f"{name} {args[0]} is not implemented in this shell: no {manager} is wired here; use 'jarvis-cli {name} ...'",
             "status": "not_implemented",
-            "agent_command": args[0],
+            f"{name}_command": args[0],
             "args": args[1:],
         }
+
+    def _cmd_agent(self, args: List[str]) -> Dict[str, Any]:
+        """Agent subcommand handler (only ``help`` is served here)."""
+        return self._cmd_unimplemented(
+            "agent", "agent manager",
+            ["list", "create", "get", "delete", "run", "status", "stop", "metrics", "logs"],
+            "Full agent management available via CLI: jarvis-cli agent ...",
+            args)
 
     def _cmd_memory(self, args: List[str]) -> Dict[str, Any]:
-        """Memory subcommand handler.
-
-        Only ``help`` is served here. No memory manager is wired into
-        this shell session, so any real subcommand is reported as not
-        implemented instead of echoed back as if it had run.
-        """
-        if not args or args[0] == "help":
-            return {
-                "subcommands": ["add", "get", "search", "delete", "list", "stats", "clear", "export", "import"],
-                "usage": "memory <subcommand> [options...]",
-                "note": "Full memory management available via CLI: jarvis-cli memory ...",
-            }
-        return {
-            "error": f"memory {args[0]} is not implemented in this shell: no memory manager is wired here; use 'jarvis-cli memory ...'",
-            "status": "not_implemented",
-            "memory_command": args[0],
-            "args": args[1:],
-        }
+        """Memory subcommand handler (only ``help`` is served here)."""
+        return self._cmd_unimplemented(
+            "memory", "memory manager",
+            ["add", "get", "search", "delete", "list", "stats", "clear", "export", "import"],
+            "Full memory management available via CLI: jarvis-cli memory ...",
+            args)
 
     def _cmd_health(self, args: List[str]) -> Dict[str, Any]:
-        """Health subcommand handler.
-
-        Only ``help`` is served here. No health checker is wired into
-        this shell session, so any real subcommand is reported as not
-        implemented instead of echoed back as if it had run.
-        """
-        if not args or args[0] == "help":
-            return {
-                "subcommands": ["check", "status", "components", "history", "liveness", "readiness"],
-                "usage": "health <subcommand> [options...]",
-                "note": "Full health checks available via CLI: jarvis-cli health ...",
-            }
-        return {
-            "error": f"health {args[0]} is not implemented in this shell: no health checker is wired here; use 'jarvis-cli health ...'",
-            "status": "not_implemented",
-            "health_command": args[0],
-            "args": args[1:],
-        }
+        """Health subcommand handler (only ``help`` is served here)."""
+        return self._cmd_unimplemented(
+            "health", "health checker",
+            ["check", "status", "components", "history", "liveness", "readiness"],
+            "Full health checks available via CLI: jarvis-cli health ...",
+            args)
 
     # =================================================================
     # Shell execution

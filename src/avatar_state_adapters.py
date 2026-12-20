@@ -1008,17 +1008,27 @@ def notify_dependency_blocked(
     )
 
 
+def _notify_resolved_like(agent_id: Any, event: str, source_event: str,
+                          task_id: Optional[str] = None,
+                          run_id: Optional[str] = None,
+                          has_active_task: Optional[bool] = None) -> bool:
+    """解除类通知唯一判定（backend-five23）：dependency.resolved 与
+    collaboration.ended 此前逐字复制 payload 组装（has_active_task
+    只在 bool 时带）。"""
+    payload: Dict[str, Any] = {"source_event": source_event}
+    if isinstance(has_active_task, bool):
+        payload["has_active_task"] = has_active_task
+    return _notify(
+        agent_id, event, task_id=task_id, run_id=run_id, payload=payload)
+
+
 def notify_dependency_resolved(
     agent_id: Any, task_id: Optional[str] = None,
     run_id: Optional[str] = None, has_active_task: Optional[bool] = None,
 ) -> bool:
-    payload: Dict[str, Any] = {"source_event": "DEPENDENCY_RESOLVED"}
-    if isinstance(has_active_task, bool):
-        payload["has_active_task"] = has_active_task
-    return _notify(
-        agent_id, "dependency.resolved", task_id=task_id, run_id=run_id,
-        payload=payload,
-    )
+    return _notify_resolved_like(
+        agent_id, "dependency.resolved", "DEPENDENCY_RESOLVED",
+        task_id=task_id, run_id=run_id, has_active_task=has_active_task)
 
 
 def notify_task_queued(
@@ -1050,13 +1060,9 @@ def notify_collaboration_ended(
     agent_id: Any, task_id: Optional[str] = None,
     run_id: Optional[str] = None, has_active_task: Optional[bool] = None,
 ) -> bool:
-    payload: Dict[str, Any] = {"source_event": "collaboration.ended"}
-    if isinstance(has_active_task, bool):
-        payload["has_active_task"] = has_active_task
-    return _notify(
-        agent_id, "collaboration.ended", task_id=task_id, run_id=run_id,
-        payload=payload,
-    )
+    return _notify_resolved_like(
+        agent_id, "collaboration.ended", "collaboration.ended",
+        task_id=task_id, run_id=run_id, has_active_task=has_active_task)
 
 
 def apply_kernel_event(engine: AvatarStateEngine, event: Any) -> bool:

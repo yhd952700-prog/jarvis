@@ -384,70 +384,35 @@ class PipelineHooks:
             except Exception as e:
                 logger.error(f"Hook callback '{hook_name}' failed: {e}")
 
-    def on_start(self, callback: Callable[[PipelineContext], None]) -> "PipelineHooks":
-        """Register an on_start callback (fluent style).
-
-        Args:
-            callback: Callback receiving the pipeline context.
-
-        Returns:
-            Self for chaining.
-        """
-        self.register("on_start", callback)
+    def _fluent(self, hook_name: str, callback) -> "PipelineHooks":
+        """on_* 流式注册唯一判定（backend-five23）：五处此前逐字
+        复制 register+return self。"""
+        self.register(hook_name, callback)
         return self
+
+    def on_start(self, callback: Callable[[PipelineContext], None]) -> "PipelineHooks":
+        """Register an on_start callback (fluent style)."""
+        return self._fluent("on_start", callback)
 
     def on_stage_start(
         self, callback: Callable[[str, PipelineContext], None]
     ) -> "PipelineHooks":
-        """Register an on_stage_start callback (fluent style).
-
-        Args:
-            callback: Callback receiving (stage_name, context).
-
-        Returns:
-            Self for chaining.
-        """
-        self.register("on_stage_start", callback)
-        return self
+        """Register an on_stage_start callback (fluent style)."""
+        return self._fluent("on_stage_start", callback)
 
     def on_stage_end(
         self, callback: Callable[[str, Any, PipelineContext], None]
     ) -> "PipelineHooks":
-        """Register an on_stage_end callback (fluent style).
-
-        Args:
-            callback: Callback receiving (stage_name, result, context).
-
-        Returns:
-            Self for chaining.
-        """
-        self.register("on_stage_end", callback)
-        return self
+        """Register an on_stage_end callback (fluent style)."""
+        return self._fluent("on_stage_end", callback)
 
     def on_end(self, callback: Callable[[PipelineResult], None]) -> "PipelineHooks":
-        """Register an on_end callback (fluent style).
-
-        Args:
-            callback: Callback receiving the pipeline result.
-
-        Returns:
-            Self for chaining.
-        """
-        self.register("on_end", callback)
-        return self
+        """Register an on_end callback (fluent style)."""
+        return self._fluent("on_end", callback)
 
     def on_error(self, callback: Callable[[PipelineError, PipelineContext], None]) -> "PipelineHooks":
-        """Register an on_error callback (fluent style).
-
-        Args:
-            callback: Callback receiving (error, context).
-
-        Returns:
-            Self for chaining.
-        """
-        self.register("on_error", callback)
-        return self
-
+        """Register an on_error callback (fluent style)."""
+        return self._fluent("on_error", callback)
 
 class DAGNode:
     """A node in the pipeline DAG (Directed Acyclic Graph).

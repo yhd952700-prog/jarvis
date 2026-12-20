@@ -26,7 +26,6 @@ import logging
 import os
 import re
 import sqlite3
-import threading
 import time
 import uuid
 from contextlib import contextmanager
@@ -34,7 +33,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from src.tasks.teach import redact_text
 from src.common.singleton import LazySingleton
-from src.common.sqlite_store import SqliteCloseMixin
+from src.common.sqlite_store import SqliteCloseMixin, open_sqlite_schema
 
 logger = logging.getLogger(__name__)
 
@@ -182,15 +181,7 @@ class ExampleStore(SqliteCloseMixin):
 
     def __init__(self, db_path: Optional[str] = None) -> None:
         self._db_path = str(db_path or default_distill_db())
-        directory = os.path.dirname(os.path.abspath(self._db_path))
-        if directory:
-            os.makedirs(directory, exist_ok=True)
-        self._lock = threading.Lock()
-        self._conn = sqlite3.connect(self._db_path, check_same_thread=False)
-        self._conn.row_factory = sqlite3.Row
-        with self._lock:
-            self._conn.executescript(_SCHEMA)
-            self._conn.commit()
+        self._lock, self._conn = open_sqlite_schema(self._db_path, _SCHEMA)
 
     @property
     def db_path(self) -> str:

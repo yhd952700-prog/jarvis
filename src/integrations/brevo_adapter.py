@@ -625,23 +625,23 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
             "count": result.get("count", 0),
         }
 
-    def add_contact_to_list(self, list_id: int,
-                            emails: List[str]) -> bool:
+    def _list_contact_action(self, action: str, list_id: int,
+                             emails: List[str]) -> bool:
+        """add/remove_contact_from_list 唯一判定（backend-five23）。"""
         self._api_call(
-            f"contacts/lists/{list_id}/contacts/add",
+            f"contacts/lists/{list_id}/contacts/{action}",
             data={"emails": emails},
             http_method="POST",
         )
         return True
 
+    def add_contact_to_list(self, list_id: int,
+                            emails: List[str]) -> bool:
+        return self._list_contact_action("add", list_id, emails)
+
     def remove_contact_from_list(self, list_id: int,
                                  emails: List[str]) -> bool:
-        self._api_call(
-            f"contacts/lists/{list_id}/contacts/remove",
-            data={"emails": emails},
-            http_method="POST",
-        )
-        return True
+        return self._list_contact_action("remove", list_id, emails)
 
     def create_folder(self, name: str) -> BrevoFolder:
         result = self._api_call(

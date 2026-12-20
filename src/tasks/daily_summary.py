@@ -19,6 +19,8 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 from src.common.engines import data_dir
+from src.common.env_parse import env_hour
+from src.tasks.reminder_time import register_daily_job, seed_daily_job
 from src.tasks.dated_archive import DatedArchive
 
 logger = logging.getLogger("jarvis.tasks.daily_summary")
@@ -183,12 +185,7 @@ def run_daily_summary(owner: str = "", *, archive: Optional[DailySummaryArchive]
 
 
 def summary_hour() -> int:
-    raw = (os.environ.get(HOUR_ENV) or "").strip()
-    try:
-        value = int(raw)
-        return value if 0 <= value <= 23 else DEFAULT_HOUR
-    except (TypeError, ValueError):
-        return DEFAULT_HOUR
+    return env_hour(HOUR_ENV, DEFAULT_HOUR)
 
 
 def next_daily_summary_run(now: Optional[datetime] = None) -> datetime:
@@ -218,17 +215,18 @@ async def execute_daily_summary(scheduler: Any, **payload: Any) -> Dict[str, Any
 
 
 def register_daily_summary_jobs(scheduler: Any) -> List[str]:
-    async def handler(**payload: Any) -> Dict[str, Any]:
-        return await execute_daily_summary(scheduler, **payload)
-
-    scheduler.register(DAILY_SUMMARY_JOB, handler)
-    return scheduler.registered_jobs()
+    """注册每日作业处理器（唯一判定 register_daily_job，backend-five23）；
+    只读+按日存档覆盖、聊天投递不可重复，故不标 reentrant。"""
+    return register_daily_job(scheduler, DAILY_SUMMARY_JOB, execute_daily_summary)
 
 
-def seed_daily_summary_jobs(scheduler: Any, *, now: Optional[datetime] = None) -> int:
-    run_at = next_daily_summary_run(now or scheduler.now())
-    return scheduler.enqueue(DAILY_SUMMARY_JOB, run_at=run_at,
-                             job_key=daily_summary_job_key(run_at), payload={})
+def seed_daily_summary_jobs(
+    scheduler: Any, *, now: Optional[datetime] = None
+) -> int:
+    """预约下一次每日作业（不是立刻跑）；同一天重复调用幂等。"""
+    return seed_daily_job(
+        scheduler, DAILY_SUMMARY_JOB, next_daily_summary_run,
+        daily_summary_job_key, now)
 
 
 __all__ = [

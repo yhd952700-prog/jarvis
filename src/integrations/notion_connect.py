@@ -85,22 +85,19 @@ def _default_client(center: Any = None, space_id: Any = None) -> Any:
     )
 
 
-def _page_out(page: Any) -> Dict[str, Any]:
+def _entity_out(entity: Any) -> Dict[str, Any]:
+    """页面/数据库对外形状唯一判定（backend-five23）：两处此前
+    逐字复制 id/title/url/archived 提取。"""
     return {
-        "id": str(getattr(page, "id", "") or ""),
-        "title": str(getattr(page, "title", "") or ""),
-        "url": str(getattr(page, "url", "") or ""),
-        "archived": bool(getattr(page, "archived", False)),
+        "id": str(getattr(entity, "id", "") or ""),
+        "title": str(getattr(entity, "title", "") or ""),
+        "url": str(getattr(entity, "url", "") or ""),
+        "archived": bool(getattr(entity, "archived", False)),
     }
 
 
-def _database_out(database: Any) -> Dict[str, Any]:
-    return {
-        "id": str(getattr(database, "id", "") or ""),
-        "title": str(getattr(database, "title", "") or ""),
-        "url": str(getattr(database, "url", "") or ""),
-        "archived": bool(getattr(database, "archived", False)),
-    }
+_page_out = _entity_out
+_database_out = _entity_out
 
 
 def search_notion(

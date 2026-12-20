@@ -36,6 +36,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 from ..brand import BRAND_LOCKUP
 from ..common.byte_format import ByteFormatError, format_byte_size
+from ..common.sqlite_store import SQLITE_MAGIC as _SQLITE_MAGIC
 from ..common.hash_chain import sha256_text as _sha256
 from ..common.install_manifest import verify_install_hashes
 from ..common.leak_scan import (
@@ -158,7 +159,6 @@ _NEXT_STEPS = {
 }
 
 #: SQLite 只按文件头识别，不按扩展名 —— 改名的库同样是数据库。
-_SQLITE_MAGIC = b"SQLite format 3\x00"
 _SQLITE_SIDECARS = ("-wal", "-shm", "-journal")
 
 #: 安装完整性清单：``source`` 模式只要求源码；安装版额外要求运行时与驾驶舱产物。

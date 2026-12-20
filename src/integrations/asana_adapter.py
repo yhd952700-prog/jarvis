@@ -821,21 +821,20 @@ class AsanaAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
             for t in tags_data
         ]
 
-    def add_tag_to_task(self, task_gid: str, tag_gid: str) -> bool:
+    def _tag_task(self, action: str, task_gid: str, tag_gid: str) -> bool:
+        """add/remove_tag_to_task 唯一判定（backend-five23）。"""
         self._api_call(
-            f"tasks/{task_gid}/addTag",
+            f"tasks/{task_gid}/{action}",
             data={"data": {"tag": tag_gid}},
             http_method="POST",
         )
         return True
 
+    def add_tag_to_task(self, task_gid: str, tag_gid: str) -> bool:
+        return self._tag_task("addTag", task_gid, tag_gid)
+
     def remove_tag_from_task(self, task_gid: str, tag_gid: str) -> bool:
-        self._api_call(
-            f"tasks/{task_gid}/removeTag",
-            data={"data": {"tag": tag_gid}},
-            http_method="POST",
-        )
-        return True
+        return self._tag_task("removeTag", task_gid, tag_gid)
 
     # ------------------------------------------------------------------
     # Dependencies

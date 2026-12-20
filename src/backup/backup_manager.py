@@ -43,6 +43,8 @@ from pathlib import Path
 from typing import Any, BinaryIO, Dict, List, Optional, Set, Tuple
 
 from src.common.byte_format import ByteFormatError, format_byte_size
+from src.common.sqlite_store import SQLITE_MAGIC as _SQLITE_MAGIC  # noqa: F401 - 旧名保留
+from src.common.sqlite_store import is_sqlite_file as _is_sqlite_file
 from src.common.env_file import parse_env_line
 from src.kernels.audit.durability import vacuum_into
 
@@ -53,7 +55,6 @@ logger = logging.getLogger(__name__)
 # Byte-accurate file helpers
 # =====================================================================
 
-_SQLITE_MAGIC = b"SQLite format 3\x00"
 _SQLITE_SIDECAR_SUFFIXES = ("-wal", "-shm", "-journal")
 
 
@@ -182,15 +183,6 @@ def decrypt_backup_bytes(blob: bytes, key: bytes) -> bytes:
         raise ValueError(
             "cannot decrypt backup: wrong key or corrupted archive"
         ) from exc
-
-
-def _is_sqlite_file(path: Path) -> bool:
-    """Detect SQLite by its on-disk header, not by extension."""
-    try:
-        with open(path, "rb") as fh:
-            return fh.read(16) == _SQLITE_MAGIC
-    except OSError:
-        return False
 
 
 def _is_sqlite_sidecar(path: Path) -> bool:

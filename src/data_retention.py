@@ -297,6 +297,41 @@ def prune_knowledge_vectors(
         conn.close()
 
 
+def _prune_parent_child(db_path, *, main_table: str, main_key: str,
+                        select_sql: str, cutoff, max_delete: int,
+                        children, result_keys) -> Dict[str, Any]:
+    """父子表过期硬删唯一判定（backend-five23）：企业知识与
+    工作流 prune 此前近逐字两份——库/主表不存在 skipped、按
+    select_sql 取过期父 id（LIMIT max_delete）、子表存在才删
+    （缺表跳过）、最后删父表并 commit。表名/SQL/结果键只来自
+    内部常量绑定，cutoff 走参数绑定。"""
+    empty = {"skipped": True, **{k: 0 for k in result_keys}}
+    if not Path(db_path).exists():
+        return dict(empty)
+    conn = _connect(Path(db_path))
+    try:
+        if not _table_exists(conn, main_table):
+            return dict(empty)
+        ids = [row[0] for row in conn.execute(
+            select_sql, (cutoff, max_delete)).fetchall()]
+        counts = {k: 0 for k in result_keys}
+        if not ids:
+            return {"skipped": False, **counts}
+        ph = _in_placeholders(len(ids))
+        for table, fk, key in children:
+            if _table_exists(conn, table):
+                cur = conn.execute(
+                    f"DELETE FROM {table} WHERE {fk} IN ({ph})", ids)
+                counts[key] = cur.rowcount or 0
+        cur = conn.execute(
+            f"DELETE FROM {main_table} WHERE {main_key} IN ({ph})", ids)
+        counts[result_keys[0]] = cur.rowcount or 0
+        conn.commit()
+        return {"skipped": False, **counts}
+    finally:
+        conn.close()
+
+
 def prune_knowledge_enterprise(
     db_path: Path, cutoff_text: str, max_delete: int = DEFAULT_MAX_DELETE
 ) -> Dict[str, Any]:
@@ -304,50 +339,15 @@ def prune_knowledge_enterprise(
 
     活跃文档绝不按年龄删：企业库是人工整理的资料，不是日志。
     """
-    if not Path(db_path).exists():
-        return {"skipped": True, "documents": 0, "versions": 0, "chunks": 0}
-    conn = _connect(Path(db_path))
-    try:
-        if not _table_exists(conn, "kb_documents"):
-            return {"skipped": True, "documents": 0, "versions": 0, "chunks": 0}
-        doc_ids = [
-            row[0]
-            for row in conn.execute(
-                "SELECT id FROM kb_documents WHERE status = 'deleted' "
-                "AND deleted_at IS NOT NULL AND deleted_at < ? "
-                "ORDER BY deleted_at LIMIT ?",
-                (cutoff_text, max_delete),
-            ).fetchall()
-        ]
-        if not doc_ids:
-            return {"skipped": False, "documents": 0, "versions": 0, "chunks": 0}
-        ph = _in_placeholders(len(doc_ids))
-        versions_deleted = 0
-        chunks_deleted = 0
-        if _table_exists(conn, "kb_document_versions"):
-            cur = conn.execute(
-                f"DELETE FROM kb_document_versions WHERE document_id IN ({ph})",
-                doc_ids,
-            )
-            versions_deleted = cur.rowcount or 0
-        if _table_exists(conn, "kb_chunks"):
-            cur = conn.execute(
-                f"DELETE FROM kb_chunks WHERE document_id IN ({ph})", doc_ids
-            )
-            chunks_deleted = cur.rowcount or 0
-        cur = conn.execute(
-            f"DELETE FROM kb_documents WHERE id IN ({ph})", doc_ids
-        )
-        docs_deleted = cur.rowcount or 0
-        conn.commit()
-        return {
-            "skipped": False,
-            "documents": docs_deleted,
-            "versions": versions_deleted,
-            "chunks": chunks_deleted,
-        }
-    finally:
-        conn.close()
+    return _prune_parent_child(
+        db_path, main_table="kb_documents", main_key="id",
+        select_sql=("SELECT id FROM kb_documents WHERE status = 'deleted' "
+                    "AND deleted_at IS NOT NULL AND deleted_at < ? "
+                    "ORDER BY deleted_at LIMIT ?"),
+        cutoff=cutoff_text, max_delete=max_delete,
+        children=(("kb_document_versions", "document_id", "versions"),
+                  ("kb_chunks", "document_id", "chunks")),
+        result_keys=("documents", "versions", "chunks"))
 
 
 # ------------------------------------------------------------------ #
@@ -357,48 +357,14 @@ def prune_workflows(
     db_path: Path, cutoff_epoch: float, max_delete: int = DEFAULT_MAX_DELETE
 ) -> Dict[str, Any]:
     """删 created_at 早于 cutoff 的运行及其步骤与审批；定义/计划/触发器不动。"""
-    if not Path(db_path).exists():
-        return {"skipped": True, "runs": 0, "steps": 0, "approvals": 0}
-    conn = _connect(Path(db_path))
-    try:
-        if not _table_exists(conn, "workflow_runs"):
-            return {"skipped": True, "runs": 0, "steps": 0, "approvals": 0}
-        run_ids = [
-            row[0]
-            for row in conn.execute(
-                "SELECT run_id FROM workflow_runs WHERE created_at < ? "
-                "ORDER BY created_at LIMIT ?",
-                (cutoff_epoch, max_delete),
-            ).fetchall()
-        ]
-        if not run_ids:
-            return {"skipped": False, "runs": 0, "steps": 0, "approvals": 0}
-        ph = _in_placeholders(len(run_ids))
-        steps_deleted = 0
-        approvals_deleted = 0
-        if _table_exists(conn, "workflow_steps"):
-            cur = conn.execute(
-                f"DELETE FROM workflow_steps WHERE run_id IN ({ph})", run_ids
-            )
-            steps_deleted = cur.rowcount or 0
-        if _table_exists(conn, "workflow_approvals"):
-            cur = conn.execute(
-                f"DELETE FROM workflow_approvals WHERE run_id IN ({ph})", run_ids
-            )
-            approvals_deleted = cur.rowcount or 0
-        cur = conn.execute(
-            f"DELETE FROM workflow_runs WHERE run_id IN ({ph})", run_ids
-        )
-        runs_deleted = cur.rowcount or 0
-        conn.commit()
-        return {
-            "skipped": False,
-            "runs": runs_deleted,
-            "steps": steps_deleted,
-            "approvals": approvals_deleted,
-        }
-    finally:
-        conn.close()
+    return _prune_parent_child(
+        db_path, main_table="workflow_runs", main_key="run_id",
+        select_sql=("SELECT run_id FROM workflow_runs WHERE created_at < ? "
+                    "ORDER BY created_at LIMIT ?"),
+        cutoff=cutoff_epoch, max_delete=max_delete,
+        children=(("workflow_steps", "run_id", "steps"),
+                  ("workflow_approvals", "run_id", "approvals")),
+        result_keys=("runs", "steps", "approvals"))
 
 
 # ------------------------------------------------------------------ #
