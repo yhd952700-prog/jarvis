@@ -230,7 +230,7 @@ EXISTING_NODE_SURFACES = {
         "disposition": "外部 MCP server 进程，非 sidecar；连接状态权威仍 connect_apps",
     },
     "ts_sidecar": {
-        "evidence": "sidecar/src/server.ts（TS 单宿主，signed loopback IPC，Node 24.24.0 钉版随包，43 方法契约 parity 锁定（data.retention+job.execute+runtime.agent+review.debate+license.assessment+version.change+intel.proposal+probation.gate+intel.capability+vendor.preset+forecast.series+stats.descriptive+artifacts.report+rate.judgement+evaluation.metrics+evaluation.agreement）；B-15 js.syntax_check/信封/禁状态写已收编 job.execute，无第二 sidecar，runtime.agent 只登记契约、agent.step 未接线 fail-closed 如实拒绝（见 RUNTIME_CONTRACT））",
+        "evidence": "sidecar/src/server.ts（TS 单宿主，signed loopback IPC，Node 24.24.0 钉版随包，44 方法契约 parity 锁定（data.retention+job.execute+runtime.agent+review.debate+license.assessment+version.change+intel.proposal+probation.gate+intel.capability+vendor.preset+forecast.series+stats.descriptive+artifacts.report+rate.judgement+evaluation.metrics+evaluation.agreement+ops.token_report）；B-15 js.syntax_check/信封/禁状态写已收编 job.execute，无第二 sidecar，runtime.agent 只登记契约、agent.step 未接线 fail-closed 如实拒绝（见 RUNTIME_CONTRACT））",
         "disposition": "双引擎 Node 执行面唯一本体（Runtime/Computer/Connector 落点），非影子路径；agent.step 移植接入同一契约",
     },
     "ui2_foundation": {
