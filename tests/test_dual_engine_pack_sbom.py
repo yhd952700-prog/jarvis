@@ -70,7 +70,7 @@ def test_node_pin_surfaces_unified():
 def test_root_sbom_contains_dual_engine_union_no_duplicates():
     gen = _load("pack_generate_sbom", "scripts/generate_sbom.py")
     dual = gen.dual_engine_components()
-    assert len(dual) == 18  # thirteenth A rakazo reminder time + twelfth A rakazo natural schedule + eleventh A paperclip workflow definition + node + sidecar + 五家移植件 + rakazo idle/wake + rakazo routines schedule + paperclip budget policy + rakazo account email + rakazo member policy + rakazo message pages + hermes skill draft + openmausbot skill package plan
+    assert len(dual) == 19  # fourteenth A paperclip bot patrol + thirteenth A rakazo reminder time + twelfth A rakazo natural schedule + eleventh A paperclip workflow definition + node + sidecar + 五家移植件 + rakazo idle/wake + rakazo routines schedule + paperclip budget policy + rakazo account email + rakazo member policy + rakazo message pages + hermes skill draft + openmausbot skill package plan
     data = json.loads(
         (ROOT / "docs/compliance/sbom-cyclonedx.json").read_text(
             encoding="utf-8"))

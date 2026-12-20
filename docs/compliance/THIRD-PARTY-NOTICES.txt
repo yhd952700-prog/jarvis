@@ -545,6 +545,20 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   fail-closed 503 不伪造时间。许可证/NOTICE 文本：
   src/integrations/rakazo/LICENSE.txt、
   src/integrations/rakazo/NOTICE.txt。
+- Paperclip dual-engine bot patrol — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/bot-patrol.ts（上游
+  packages/db/src/schema/heartbeat_run_watchdog_decisions.ts 与
+  doc/TASK-WATCHDOG.md，目录级 packages/db、packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；Bot 停摆判定（protected/terminal/
+  ok/stalled+进度快照指纹）与拉起护栏判定（窗口上限/试用期
+  从严/升级通报窗口/指数退避）自 Python bot_patrol.py 移入
+  本核（Python 适配 src/dual_engine/bot_patrol.py，落盘状态/
+  泵/审计/通报留 Python；快照指纹逐字复刻 Python json+sha256
+  口径保落盘兼容），Python 判定已删、核心不可用 fail-closed
+  不拉起不伪造判定。许可证文本：
+  src/integrations/paperclip/LICENSE.txt。
 - Paperclip dual-engine governance form — MIT License，commit
   76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，审计事件形态适配于
   src/dual_engine/gate.py（DB store 未移植，避免第二真相）。

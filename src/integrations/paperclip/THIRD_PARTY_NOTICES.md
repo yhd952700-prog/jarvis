@@ -118,3 +118,21 @@ SOFTWARE.
   helpers, runtime condition evaluation and template shape stay;
   core unavailable fails closed 503, never a fabricated definition.
 - LICENSE.txt unchanged verbatim copy.
+
+## Dual-engine fourteenth batch A: bot patrol core (2026-12-19)
+- sidecar/src/bot-patrol.ts: heartbeat watchdog decision form after
+  packages/db/src/schema/heartbeat_run_watchdog_decisions.ts and
+  doc/TASK-WATCHDOG.md
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/db and
+  packages/shared package.json license=MIT, root LICENSE MIT, no
+  enterprise/ee paths, no upstream root NOTICE). IPC bot.patrol
+  with Space envelope guard (pump space_id is the envelope, unbound
+  pumps travel under global_legacy, payload space_id/bot_space_id
+  cross-space claim refused); JARVIS stall criteria and restart
+  guardrail rules preserved verbatim.
+- src/ai/bot_patrol.py: Python judgement deleted, now adapter over
+  src/dual_engine/bot_patrol.py; persisted patrol state, pumps,
+  audit and notifications stay Python; core unavailable fails
+  closed (error entry, nothing restarted), never a fabricated
+  verdict.
+- LICENSE.txt unchanged verbatim copy.

@@ -319,6 +319,23 @@
       "sbom_component_name": "rakazo/dual-engine-reminder-time",
       "type": "upstream_core_port",
       "version": "1cf4ae3349e602973d8212eb30edb941a26698b3"
+    },
+    {
+      "delete_old": "src/ai/bot_patrol.py Python judgement deleted (stall criteria protected/terminal/ok/stalled with loop_dead/never_started/stopped_with_pending_work/no_progress reasons, progress-snapshot fingerprint, restart guardrail window cap/probation stricter cap/escalation window/exponential backoff); module is now adapter over src/dual_engine/bot_patrol.py (persisted patrol state, pumps, audit and notifications stay Python single truth), sidecar unavailable fails closed (patrol error entry, nothing restarted, bot_patrol_unavailable), never a fabricated verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-bot-patrol",
+      "notice_file": null,
+      "notice_note": "Directory-level licence: packages/db/package.json and packages/shared/package.json declare MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Heartbeat watchdog decision form after packages/db/src/schema/heartbeat_run_watchdog_decisions.ts and doc/TASK-WATCHDOG.md; JARVIS stall/guardrail rules moved verbatim (341-case differential parity vs deleted Python, 0 mismatches); progress-snapshot fingerprint keeps the exact Python json+sha256 byte form so persisted patrol_state.json snapshots stay comparable.",
+      "paths": [
+        "packages/db/src/schema/heartbeat_run_watchdog_decisions.ts",
+        "doc/TASK-WATCHDOG.md"
+      ],
+      "ported_into": "sidecar/src/bot-patrol.ts (IPC bot.patrol; Python adapter src/dual_engine/bot_patrol.py + src/ai/bot_patrol.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-bot-patrol",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",
