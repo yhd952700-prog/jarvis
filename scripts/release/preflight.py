@@ -468,18 +468,22 @@ def gate_log_leak(repo: Path, python: str) -> Result:
 
 
 def gate_frontend(repo: Path) -> Result:
-    dist = repo / "console"
-    index = dist / "index.html"
-    if not index.is_file():
-        return Result("前端构建产物", "FAIL", "缺少 console/index.html（未构建）")
-    js_chunks = sorted((dist / "assets").glob("*.js")) if (dist / "assets").is_dir() else []
-    if not js_chunks:
-        return Result("前端构建产物", "FAIL", "dist/assets 下没有 .js 分块")
-    count, fingerprint = _fingerprint_tree(dist)
-    hashed = [p.name for p in js_chunks if re.search(r"-[0-9a-zA-Z_]{8,}\.js$", p.name)]
+    # ui2 为唯一前端权威（FRONTEND-CANON §0）：本门只硬要求
+    # ui2-workbench 在位，旧 console 只作回滚面如实标注在位与否，
+    # 不再是打包前置——console 退役步1 删除落定后，ui2 齐全的树
+    # 不得被本门挡下。旧包来源/签章门在 make_release 等串行面，
+    # 不在本门重复。
+    ui2 = repo / "ui2-workbench"
+    if not (ui2 / "index.html").is_file():
+        return Result(
+            "前端构建产物", "FAIL",
+            "缺少 ui2-workbench/index.html（唯一前端权威未同步）",
+        )
+    count, fingerprint = _fingerprint_tree(ui2)
+    legacy = "旧 console 在位（回滚面）" if (repo / "console" / "index.html").is_file() \
+        else "旧 console 缺席"
     evidence = (
-        f"模块 {len(js_chunks)} 个（带哈希 {len(hashed)} 个）/ dist 文件 {count} 个 / "
-        f"指纹 {fingerprint[:16]}…"
+        f"ui2-workbench 文件 {count} 个 / 指纹 {fingerprint[:16]}… / {legacy}"
     )
     return Result("前端构建产物", "PASS", evidence)
 
