@@ -60,6 +60,10 @@ class DraftConfirmRequest(BaseModel):
     trigger_type: str = Field(default="schedule", max_length=20)
     schedule: str = Field(default="0 9 * * *", max_length=100)
     timezone: str = Field(default="Asia/Shanghai", max_length=100)
+    # fe13/teach-retry: optional Space ownership for the confirmed
+    # routine, validated server-side exactly like POST /v1/routines
+    # (member-only, neutral 404, never silently global).
+    space_id: Optional[str] = Field(default=None, max_length=200)
 
 
 def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
@@ -173,11 +177,15 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
                 status_code=422,
                 detail={"code": "bad_trigger", "message": f"没有这种触发器：{payload.trigger_type}"},
             )
+        from .routines import _validated_space_id
+
+        space_id = _validated_space_id(payload.space_id, owner)
         try:
             result = _svc().confirm_draft(
                 draft_id, owner_account_id=owner,
                 trigger_type=payload.trigger_type,
                 schedule=payload.schedule, timezone_name=payload.timezone,
+                space_id=space_id,
             )
         except RoutineError as exc:
             raise _http_error(exc)

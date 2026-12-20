@@ -4,7 +4,7 @@
 // adapter/store bridge — islands only render structured snapshots and emit
 // intents. No HTML-string channel: avatars, empty states, approvals and
 // suggestions all arrive as data and render as React nodes.
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { splitMarkdownBlocks } from "./markdown-stream-blocks";
@@ -64,7 +64,16 @@ function Avatar({ employee }: { employee: IslandEmployee }) {
   );
 }
 
+// Thirteenth batch A: roster show-more windowing (single authority in
+// this island). The host snapshot stays the full filtered list; only
+// rendering is windowed so hundreds of employees do not mount hundreds
+// of rows (avatar imgs) at once. Search/space change resets the
+// window; the selected employee is always inside the window.
+const ROSTER_WINDOW = 80;
 function Roster({ snap, bridge }: { snap: RosterSnapshot; bridge: Bridge }) {
+  const [limit, setLimit] = useState(ROSTER_WINDOW);
+  useEffect(() => { setLimit(ROSTER_WINDOW); },
+    [snap.query, snap.spaceFilter]);
   if (!snap.employees.length) {
     if (!snap.total && !snap.query)
       return (
@@ -82,10 +91,14 @@ function Roster({ snap, bridge }: { snap: RosterSnapshot; bridge: Bridge }) {
         </div>
       );
   }
+  const selIdx = snap.employees.findIndex((e) => e.id === snap.sel);
+  const shown = Math.min(snap.employees.length,
+    Math.max(limit, selIdx + 1));
+  const visible = snap.employees.slice(0, shown);
   let lastDept = "";
   return (
     <>
-      {snap.employees.map((e) => {
+      {visible.map((e) => {
         const head = e.dept !== lastDept ? ((lastDept = e.dept), <div className="sec" key={"s" + e.dept}>{e.dept}</div>) : null;
         return (
           <React.Fragment key={e.id}>
@@ -103,6 +116,12 @@ function Roster({ snap, bridge }: { snap: RosterSnapshot; bridge: Bridge }) {
           </React.Fragment>
         );
       })}
+      {shown < snap.employees.length && (
+        <button className="bot" onClick={() => setLimit(limit + ROSTER_WINDOW)}>
+          <span className="tx"><span className="pv">
+            显示更多（已显示 {shown} / {snap.employees.length} 位）</span></span>
+        </button>
+      )}
       {snap.hiddenCount > 0 && !snap.query && (
         <button className="bot" onClick={() => bridge.onUnhideAll()}>
           <span className="tx"><span className="pv">已隐藏 {snap.hiddenCount} 位 · 点此显示</span></span>

@@ -67,12 +67,30 @@ export interface ReminderRow {
   name: string;
   sub: string;
 }
+export interface TeachDraftRow {
+  id: string;
+  name: string;
+  status: string;
+  steps: string[];
+  risks: string[];
+}
 export interface ReminderSnapshot {
   live: boolean;
   loading: boolean;
   error: string;
   reminders: ReminderRow[];
   routines: ReminderRow[];
+  // Thirteenth batch A: Teach draft review (existing /v1/teach
+  // contract, previously no UI). Recording capture is the desktop
+  // EXEC hook (real-machine input hook not landed), so there is no
+  // record button here — drafts arrive for owner confirmation and
+  // never take effect unconfirmed.
+  teach?: {
+    loading: boolean;
+    error: string;
+    busy: string;
+    drafts: TeachDraftRow[];
+  };
 }
 export interface FileEntryRow {
   kind: "entry" | "dir" | "file";
@@ -285,6 +303,37 @@ function ReminderCard({ snap, bridge }: { snap: ReminderSnapshot; bridge: CardBr
         </div>
       </div>
       <ReminderList rows={snap.routines} kind="routine" snap={snap} bridge={bridge} />
+      <div className="set-line">
+        <div><b>示教草案</b><span>桌面示教录制生成的例程草案，未确认永不生效；确认后每天 09:00 运行、首跑必审</span></div>
+      </div>
+      {!snap.live ? (
+        <p className="sub">原型模式未连接后端，连接后在这里确认示教草案，不显示假数据。</p>
+      ) : snap.teach?.error ? (
+        <p className="sub" role="alert">{snap.teach.error}{" "}
+          <button className="chip" onClick={() => bridge.onAct("teachRetryLoad")}>
+            重试</button></p>
+      ) : snap.teach?.loading && !snap.teach.drafts.length ? (
+        <p className="sub">正在从后端读取示教草案…</p>
+      ) : !snap.teach?.drafts.length ? (
+        <p className="sub">暂无待确认的示教草案。录制需桌面端示教录制产生（真机输入钩子），草案会出现在这里待你确认。</p>
+      ) : snap.teach.drafts.map((d) => (
+        <div className="set-line" key={"teach" + d.id} style={{ flexWrap: "wrap" }}>
+          <div>
+            <b>{d.name}</b>
+            <span>{d.steps.length} 步：{d.steps.join(" → ")}</span>
+            {d.risks.length > 0 && <span>{d.risks.join("；")}</span>}
+          </div>
+          <div className="set-ctl">
+            <button className="chip" disabled={!!snap.teach?.busy}
+              title="确认成例程：每天 09:00 运行，归属当前空间（全部空间为全局），首跑必审"
+              onClick={() => bridge.onAct("teachConfirm", d.id)}>
+              {snap.teach?.busy === d.id ? "处理中…" : "确认成例程"}</button>
+            <button className="chip" disabled={!!snap.teach?.busy}
+              onClick={() => bridge.onAct("teachDiscard", d.id)}>
+              丢弃草案</button>
+          </div>
+        </div>
+      ))}
     </>
   );
 }

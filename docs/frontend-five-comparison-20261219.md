@@ -1362,3 +1362,49 @@ pageerror（shots-frontend-five12-20261219/verify_fe12_buttons.py，
 筛选 + 会话复制 harness + live 导入 stub adapter 核 Space 传参
 与失败计数，不冒充真后端）。未动固定名/staging/releases/latest，
 未正式发布，enterprise/ee 未碰。待串行合并。
+
+## 第十三批片A Teach/retry-last/左栏显示更多（fe13/teach-retry-20261219，基线 e6efc348）
+
+实查纠正第十二批登记：Teach 后端并非无契约——/v1/teach 全链已
+挂载（录制会话→事件→草案→确认成例程、首跑必审、键入脱敏，
+src/gateway/teach.py + src/tasks/teach.py，既有测试
+tests/tasks/test_teach_mode.py），缺的是前端入口与桌面录制事件源
+（EXEC record_hook 的 Windows 真机输入钩子未落地）。三项处置：
+
+- Teach 真接（草案待审链）：adapter listTeachDrafts/
+  confirmTeachDraft/discardTeachDraft 单通道，设置 Bot 组提醒/例程
+  卡内二级「示教草案」区（步骤/风险上屏、确认成例程每天 09:00
+  首跑必审、丢弃二次确认、空/错/原型诚实态）；确认带当前 Space
+  归属，后端补 space_id 经 routines 同一 _validated_space_id 校验
+  （成员门、跨 Space/不存在中性 404、绝不静默全局），负测
+  tests/test_fe13_teach_confirm_space.py 3/3。录制本身不造假钮：
+  UI 明示录制需桌面示教录制产生，触发=真机输入钩子落地后接
+  开始/停止录制。
+- 聊天 retry-last 真接（非破坏语义）：provider 无原地重试契约、
+  undo+重发破坏性不冒充；composer「↻ 重发上一条」保留原轮，以
+  同一文字经同一 adapter chatStream 新发一轮（新 requestId、
+  附件不随重发，title 明示），发送中不显示（排队/改向覆盖）。
+- 左栏显示更多真接：此前全量渲染无截断（roster island 全 map）；
+  窗口化单权威在 roster island（首屏 80 行 + 显示更多每次 +80，
+  搜索/空间切换重置、选中员工恒在窗口内），宿主快照不变、
+  左栏形态不变。150 员工实拍验证 80→150。
+
+| 指标 | 基线 e6efc348 | 本片 | 说明 |
+|---|---|---|---|
+| 作者源字节 | 887,984 | 892,853 | adapter/宿主 Teach+retry 接线 |
+| innerHTML / data-act（作者源） | 0 / 0 | 0 / 0 | 未增 |
+| addEventListener（作者源） | 1 | 1 | on 本体 |
+| !important（作者源） | 0 | 0 | 未增，零新 CSS 复用既有类 |
+| 双入口 md5 | 22adf405 | 5cdbd3dd | ui2-clean 与 ui2-workbench 相等 |
+
+验证：typecheck 干净、canonical build:islands 52 modules
+bundle 340,210B（node_modules 借 fe11-buttons 树，提交前已摘）、
+sync 双入口 md5 相等；契约+后端直跑 52 过（islands 契约 34 含
+test_fe13_teach_retry_roster_wired、Teach Space 负测 3、既有
+teach_mode/redaction 15，fwire venv）；双端实拍 1440/390 各 6 张
+20/20 零 pageerror（shots-frontend-five13-20261219/
+verify_fe13_teach.py，文件名带 teach；左栏 150 窗口化真路径、
+示教草案确认/丢弃与 retry 重发 stub adapter 核传参/原轮保留，
+不冒充真后端）。未动固定名/staging/releases/latest，未正式
+发布，enterprise/ee 未碰。待串行合并。剩余：Teach 录制钩子
+（真机输入）、深色待 Hughes 批准、English 待 i18n 立项。

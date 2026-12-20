@@ -866,7 +866,8 @@ class TeachService:
 
     def confirm_draft(self, draft_id: str, *, owner_account_id: str,
                       trigger_type: str = "schedule", schedule: str = "0 9 * * *",
-                      timezone_name: str = "Asia/Shanghai") -> Dict[str, Any]:
+                      timezone_name: str = "Asia/Shanghai",
+                      space_id: Optional[str] = None) -> Dict[str, Any]:
         """机主确认：草案 → 正式例程（走 RoutineStore 既有路径）。
 
         生成的例程是 create_plan 动作：例程到点只建草稿计划等机主批，
@@ -894,6 +895,7 @@ class TeachService:
             plan_steps=steps,
             first_run_pending=True,
             source="teach",
+            space_id=space_id,
         )
         updated = self.store.update_draft(
             draft_id, status=DRAFT_CONFIRMED, routine_id=routine["routine_id"]

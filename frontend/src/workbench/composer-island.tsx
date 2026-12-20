@@ -28,6 +28,11 @@
 // Twelfth batch A: paste / drag-drop files onto the composer input go
 // through the same bridge.onFiles channel as the attach button (host
 // uploads via the single adapter; demo mode labels them unuploaded).
+// Thirteenth batch A: retry-last, honestly non-destructive — provider
+// has no in-place retry contract and undo+resend would destroy the
+// previous turn, so the host keeps the original turn and sends the
+// same text as a new turn through the same adapter chatStream (new
+// request id, attachments not resent). The button title says so.
 import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { createPortal } from "react-dom";
@@ -46,6 +51,7 @@ export interface ComposerBridge {
   onQueuePromote(index: number): void;
   onQueueSteer(index: number): void;
   onQueueRemove(index: number): void;
+  onRetry(): void;
 }
 
 interface MentionState {
@@ -54,13 +60,14 @@ interface MentionState {
   bottom: number;
 }
 
-function ComposerView({ bridge, input, chipsEl, attachNames, sending, queued }: {
+function ComposerView({ bridge, input, chipsEl, attachNames, sending, queued, retryText }: {
   bridge: ComposerBridge;
   input: HTMLInputElement;
   chipsEl: HTMLElement;
   attachNames: string[];
   sending: boolean;
   queued: QueuedItem[];
+  retryText: string;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [mention, setMention] = useState<MentionState | null>(null);
@@ -159,6 +166,13 @@ function ComposerView({ bridge, input, chipsEl, attachNames, sending, queued }: 
           aria-label="停止生成" title="停止生成（后端按用户中断收口）"
           onClick={() => bridge.onStop()}>■ 停止</button>
       )}
+      {!sending && retryText && (
+        <button type="button" className="chip jc-retry-btn"
+          aria-label="重发上一条"
+          title={"保留原轮，以同一文字新发一轮（附件不随重发）："
+            + retryText.slice(0, 60)}
+          onClick={() => bridge.onRetry()}>↻ 重发上一条</button>
+      )}
       {queued.length > 0 && (
         <button type="button" className="chip jc-queue-btn"
           aria-label="查看排队消息" aria-expanded={queueOpen}
@@ -232,9 +246,11 @@ export function mountComposerIsland(
   let names: string[] = [];
   let sending = false;
   let queued: QueuedItem[] = [];
+  let retryText = "";
   const render = () => root.render(
     <ComposerView bridge={bridge} input={input} chipsEl={chipsEl}
-      attachNames={names} sending={sending} queued={queued} />);
+      attachNames={names} sending={sending} queued={queued}
+      retryText={retryText} />);
   render();
   return {
     renderAttach(next: string[]) { names = next; render(); },
@@ -246,6 +262,9 @@ export function mountComposerIsland(
         (q, i) => q.text === next[i].text
           && q.attachments === next[i].attachments);
       if (!same) { queued = next; render(); }
+    },
+    renderRetry(next: string) {
+      if (retryText !== next) { retryText = next; render(); }
     },
     unmount() { root.unmount(); },
   };

@@ -1129,3 +1129,65 @@ def test_fe12_buttons_gaps_wired():
     assert author.count("data-act") == 0
     assert author.count("addEventListener") == 1
     assert author.count("!important") == 0
+
+
+def test_fe13_teach_retry_roster_wired():
+    """Thirteenth batch A: Teach / retry-last / roster show-more.
+
+    (1) Teach: the backend /v1/teach draft chain already existed
+    (recording session -> draft -> confirm to routine, first-run
+    review) but had zero frontend entry; the fe12 registration
+    "no backend contract" was wrong — only the desktop recording
+    capture hook (real-machine input) is missing. Wired for real:
+    adapter listTeachDrafts/confirmTeachDraft/discardTeachDraft,
+    draft review section in the settings reminders/routines card,
+    confirm carries current Space (server-validated, neutral 404,
+    tests/test_fe13_teach_confirm_space.py). No fake record button.
+    (2) Chat retry-last: no provider in-place retry contract and
+    undo+resend is destructive, so retry keeps the original turn
+    and resends the same text as a new turn through the same
+    adapter chatStream (new request id, attachments not resent),
+    labelled as such on the composer button.
+    (3) Roster show-more: full-list render windowed in the roster
+    island single authority (80 + 显示更多, reset on search/space,
+    selected always visible); host snapshot unchanged."""
+    cards = (ROOT / "frontend/src/workbench/cards-island.tsx").read_text(
+        encoding="utf-8")
+    assert "示教草案" in cards and "确认成例程" in cards
+    assert 'bridge.onAct("teachConfirm", d.id)' in cards
+    assert 'bridge.onAct("teachDiscard", d.id)' in cards
+    assert "未确认永不生效" in cards and "首跑必审" in cards
+    # No fake recording button anywhere in the islands.
+    for name in ("cards-island.tsx", "composer-island.tsx",
+                 "islands.tsx", "skills-island.tsx"):
+        src = (ROOT / "frontend/src/workbench" / name).read_text(
+            encoding="utf-8")
+        assert "开始录制" not in src, name
+    # Adapter single channel + host wiring + Space on confirm.
+    assert "function listTeachDrafts()" in HTML
+    assert '"/v1/teach/drafts"' in HTML
+    assert "confirmTeachDraft: confirmTeachDraft" in HTML
+    assert "teachState" in HTML and "teachConfirm" in HTML
+    assert "body.space_id=_sp" in HTML
+    teach_py = (ROOT / "src/gateway/teach.py").read_text(encoding="utf-8")
+    assert "_validated_space_id(payload.space_id, owner)" in teach_py
+    # Retry-last non-destructive resend via host liveSend/chatStream.
+    composer = (ROOT / "frontend/src/workbench/composer-island.tsx").read_text(
+        encoding="utf-8")
+    assert "重发上一条" in composer and "保留原轮" in composer
+    assert "附件不随重发" in composer and "bridge.onRetry()" in composer
+    assert "window.jcRetryLast=function()" in HTML
+    assert "liveSend(t,[],agentId)" in HTML
+    assert "onRetry:function()" in HTML
+    # Roster windowing single authority in the island.
+    islands = (ROOT / "frontend/src/workbench/islands.tsx").read_text(
+        encoding="utf-8")
+    assert "ROSTER_WINDOW = 80" in islands
+    assert "显示更多（已显示" in islands
+    assert "snap.employees.slice(0, shown)" in islands
+    author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
+        HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
+    assert author.count("innerHTML") == 0
+    assert author.count("data-act") == 0
+    assert author.count("addEventListener") == 1
+    assert author.count("!important") == 0
