@@ -39,6 +39,12 @@ export interface ToolItem {
   riskLabel: string; available: boolean; unavailableReason: string;
   permission: string; enabled: boolean;
 }
+export interface McpPresetItem {
+  id: string; name: string; title: string; description: string;
+  commandLine: string; status: string; added: boolean; enabled: boolean;
+  discoveredTools: string[]; requiresCredential: boolean;
+  credentialConfigured: boolean | null;
+}
 export interface McpItem {
   name: string; transport: string; enabled: boolean; bound: boolean;
   discoveredTools: string[]; url: string; command: string;
@@ -65,7 +71,8 @@ export interface DraftSection {
 export interface SkillsSnapshot {
   live: boolean; tab: string; q: string; err: string;
   skills: SkillItem[]; library: LibraryItem[]; tools: ToolItem[];
-  servers: McpItem[]; employees: { id: string; name: string }[];
+  servers: McpItem[]; presets: McpPresetItem[]; presetsErr: string;
+  employees: { id: string; name: string }[];
   builtinSkills: BuiltinItem[]; builtinTools: BuiltinItem[];
   drafts: DraftSection | null;
 }
@@ -93,7 +100,7 @@ export interface SkillsBridge {
   onToolEnable(id: string): void; onToolDisable(id: string): void;
   onMcpAdd(): void; onMcpEnable(name: string, enabled: boolean): void;
   onMcpDiscover(name: string): void; onMcpDelete(name: string): void;
-  onMcpEdit(name: string): void;
+  onMcpEdit(name: string): void; onMcpPresetInstall(id: string): void;
   onBuiltinToggle(kind: string, name: string): void;
   onDraftRetry(): void; onDraftDecide(id: string, ok: boolean): void;
   onDraftCardDecide(approvalId: string, ok: boolean): void;
@@ -388,7 +395,7 @@ function SkillsPage({ snap, bridge }:
       {!snap.servers.length ? (
         <div className="empty-state">
           <h3>还没有外部工具接口</h3>
-          <p>未绑定的服务只有你能用，员工看不到；密钥走保险库，不在此填写。</p>
+          <p>从下方常用服务添加，或点上方添加自定义。未绑定的服务只有你能用，员工看不到；密钥走保险库，不在此填写。</p>
         </div>
       ) : (
         <div className="cards">
@@ -425,6 +432,41 @@ function SkillsPage({ snap, bridge }:
           ))}
         </div>
       )}
+      {snap.presetsErr ? <p role="alert">{snap.presetsErr}</p> : null}
+      {snap.presets.length ? (<>
+        <h3>常用服务</h3>
+        <div className="cards">
+          {snap.presets.map((d) => (
+            <div className="card" key={d.id} data-mcp-preset={d.id}>
+              <div className="jc-card-head">
+                <b className="jc-grow">{d.title}</b>
+                <span className="chip">{
+                  d.status === "connected"
+                    ? "已连接 · " + d.discoveredTools.length + " 个工具"
+                    : d.status === "enabled_undiscovered"
+                      ? "已启用 · 未发现工具"
+                      : d.status === "added_disabled"
+                        ? "已添加 · 已停用" : "未连接"}</span>
+                {d.requiresCredential ? <span className="chip">{
+                  d.credentialConfigured === true
+                    ? "令牌已存保险库"
+                    : d.credentialConfigured === false
+                      ? "需令牌 · 保险库未配" : "需令牌 · 无法确认"}</span>
+                  : null}
+              </div>
+              <p>{d.description} · {d.commandLine}</p>
+              <div className="jc-card-acts">
+                {d.added
+                  ? <button className="chip" disabled>已添加</button>
+                  : <button className="chip"
+                      onClick={() => bridge.onMcpPresetInstall(d.id)}>
+                      添加</button>}
+              </div>
+            </div>
+          ))}
+        </div>
+      </>) : snap.live ? null : (
+        <p>演示模式未连接后端，常用服务目录不显示假数据。</p>)}
     </>)}
   </>);
 }
