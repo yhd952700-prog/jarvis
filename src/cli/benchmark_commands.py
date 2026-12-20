@@ -58,7 +58,7 @@ class BenchmarkManager:
     A fake score is worse than a missing feature, so ``run_benchmark`` now
     fails explicitly and the listing surfaces only runs that actually exist
     (none, unless a runner registers them). The real evaluation machinery
-    lives in ``src/evaluation/benchmark_runner.py`` and
+    lives in ``src/evaluation/golden_regression.py`` and
     ``src/benchmarks/sizing.py``; neither is driven by this argparse surface.
     """
 
@@ -85,7 +85,7 @@ class BenchmarkManager:
             "`benchmark run` is not implemented: this CLI has no wired "
             "benchmark harness (no dataset, no eval function, no target model). "
             "The old scores were derived from hash(name), not measured. Use "
-            "src/evaluation/benchmark_runner.py or src/benchmarks/sizing.py "
+            "src/evaluation/golden_regression.py or src/benchmarks/sizing.py "
             "directly for real benchmarking."
         )
 

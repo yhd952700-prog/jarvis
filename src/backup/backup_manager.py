@@ -83,14 +83,18 @@ def derive_backup_key(
     ).derive(passphrase.encode("utf-8"))
 
 
-_ENCRYPTED_MAGIC = b"LHBAK1"
+# LHBAK2：AES-GCM AAD 绑定格式头（防换头/截断拼接冒充）；LHBAK1
+# 为旧格式（无 AAD），只读兼容、永不新写。
+_ENCRYPTED_MAGIC = b"LHBAK2"
+_LEGACY_ENCRYPTED_MAGIC = b"LHBAK1"
 _ENCRYPTED_NONCE_LEN = 12
 
 
 def encrypt_backup_bytes(plaintext: bytes, key: bytes) -> bytes:
     """AES-256-GCM 加密一段备份字节流。
 
-    格式：``b"LHBAK1" + 12 字节随机 nonce + 密文（含 16 字节 GCM tag）``。
+    格式：``b"LHBAK2" + 12 字节随机 nonce + 密文（含 16 字节 GCM tag）``，
+    格式头作 AES-GCM AAD 绑定。
     先压缩再加密（调用方负责顺序）；解密失败一律报 ``ValueError``，
     不把 ``InvalidTag`` 的细节透给调用方之外的日志。
     """
@@ -99,7 +103,8 @@ def encrypt_backup_bytes(plaintext: bytes, key: bytes) -> bytes:
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
     nonce = os.urandom(_ENCRYPTED_NONCE_LEN)
-    return _ENCRYPTED_MAGIC + nonce + AESGCM(key).encrypt(nonce, plaintext, None)
+    return _ENCRYPTED_MAGIC + nonce + AESGCM(key).encrypt(
+        nonce, plaintext, _ENCRYPTED_MAGIC)
 
 
 #: 流式备份的写块大小（256KB）：归档写、base64、加密三处共用。
@@ -109,7 +114,7 @@ _BACKUP_STREAM_CHUNK = 256 * 1024
 def encrypt_backup_stream(
     src: "BinaryIO", key: bytes, dest: "BinaryIO"
 ) -> int:
-    """流式加密：``LHBAK1 + nonce + 分块 AES-GCM 密文 + tag``。
+    """流式加密：``LHBAK2 + nonce + 分块 AES-GCM 密文 + tag``（头作 AAD）。
 
     与 :func:`encrypt_backup_bytes` 输出字节格式完全一致（增量
     ``Cipher``/GCM 的密文 + 末尾 tag 等价于 ``AESGCM.encrypt`` 的
@@ -124,6 +129,7 @@ def encrypt_backup_stream(
     nonce = os.urandom(_ENCRYPTED_NONCE_LEN)
     cipher = Cipher(algorithms.AES(key), modes.GCM(nonce))
     encryptor = cipher.encryptor()
+    encryptor.authenticate_additional_data(_ENCRYPTED_MAGIC)
     dest.write(_ENCRYPTED_MAGIC + nonce)
     total = len(_ENCRYPTED_MAGIC) + _ENCRYPTED_NONCE_LEN
     while True:
@@ -158,14 +164,20 @@ def decrypt_backup_bytes(blob: bytes, key: bytes) -> bytes:
         raise ValueError("backup encryption key must be 32 bytes (AES-256)")
     if len(blob) < len(_ENCRYPTED_MAGIC) + _ENCRYPTED_NONCE_LEN + 16:
         raise ValueError("not an encrypted backup blob (too short or bad magic)")
-    if blob[: len(_ENCRYPTED_MAGIC)] != _ENCRYPTED_MAGIC:
+    magic = blob[: len(_ENCRYPTED_MAGIC)]
+    if magic == _ENCRYPTED_MAGIC:
+        aad: Optional[bytes] = _ENCRYPTED_MAGIC
+    elif magic == _LEGACY_ENCRYPTED_MAGIC:
+        aad = None  # 旧格式无 AAD，只读兼容
+    else:
         raise ValueError("not an encrypted backup blob (bad magic)")
     from cryptography.exceptions import InvalidTag
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
     nonce = blob[len(_ENCRYPTED_MAGIC): len(_ENCRYPTED_MAGIC) + _ENCRYPTED_NONCE_LEN]
     try:
-        return AESGCM(key).decrypt(nonce, blob[len(_ENCRYPTED_MAGIC) + _ENCRYPTED_NONCE_LEN:], None)
+        return AESGCM(key).decrypt(
+            nonce, blob[len(_ENCRYPTED_MAGIC) + _ENCRYPTED_NONCE_LEN:], aad)
     except InvalidTag as exc:
         raise ValueError(
             "cannot decrypt backup: wrong key or corrupted archive"

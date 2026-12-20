@@ -356,9 +356,9 @@ def test_streaming_encryption_matches_legacy_format():
     n = encrypt_backup_stream(io.BytesIO(plaintext), key, buf)
     blob = buf.getvalue()
     assert n == len(blob)
-    assert blob[:6] == b"LHBAK1"
+    assert blob[:6] == b"LHBAK2"
     assert decrypt_backup_bytes(blob, key) == plaintext
     legacy = encrypt_backup_bytes(plaintext, key)
-    assert legacy[:6] == b"LHBAK1"
+    assert legacy[:6] == b"LHBAK2"
     assert len(legacy) == len(blob)
     assert decrypt_backup_bytes(legacy, key) == plaintext

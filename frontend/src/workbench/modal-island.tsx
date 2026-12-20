@@ -13,6 +13,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { OwnPick, type OwnPickSnapshot } from "./cards-island";
+import { SearchIcon } from "./icons";
 
 export interface VaultFieldSnap {
   key: string; label: string; required: boolean;
@@ -626,10 +627,7 @@ export function mountGlobalSearchButton(el: HTMLElement,
     <button className="jc-search-btn" type="button"
       aria-label="全局搜索" title="搜索"
       onClick={() => bridge.onOpen()}>
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-        strokeWidth="2">
-        <circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" />
-      </svg>
+      <SearchIcon />
     </button>));
   return () => root.unmount();
 }

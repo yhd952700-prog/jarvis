@@ -10,6 +10,7 @@ U3 把识别 / 合成 / 唤醒做成了可插拔的服务层，但三段是散�
     transcribing ──有文字──▶ thinking（命令交给处理器）
     thinking ──有回复──▶ speaking（逐句合成并送播放端）
     speaking ──播完──▶ listening（继续常听，等下一声唤醒）
+    speaking ──用户插话（全双工打断）──▶ awake（插话即下一轮命令，免唤醒词）
     任一段失败 ──▶ 把人话提示交给提示端（能播就播报），回 listening
 
 注入点（全部可换，演练与真机共用同一台状态机）：
@@ -45,6 +46,7 @@ from __future__ import annotations
 
 import logging
 import os
+import queue
 import threading
 import time
 from dataclasses import dataclass, field
@@ -54,6 +56,8 @@ from src.common.engines import EngineUnavailableError
 
 logger = logging.getLogger("jarvis.voice.session")
 
+_STREAM_END = object()  # 采集泵流结束标记（队列内哨兵）
+
 #: 状态名（前端联动与状态接口共用这套词）。
 STATE_OFF = "off"
 STATE_LISTENING = "listening"
@@ -62,14 +66,15 @@ STATE_TRANSCRIBING = "transcribing"
 STATE_THINKING = "thinking"
 STATE_SPEAKING = "speaking"
 
-#: 收命令时的静音判定：RMS 低于此值算静音（float32 口径，麦克风底噪之下）。
-SILENCE_RMS = 0.01
+#: 静音/语音判定唯一权威在 src.voice.vad（sherpa Silero 真 VAD，
+#: 模型未下载时如实回落 RMS）；此处仅 re-export 旧名供既有调用方。
+from .vad import SILENCE_RMS, create_speech_detector, rms as _rms  # noqa: E402,F401
 #: 命令最长收多少秒（超了截断转写，不无限收）。
 MAX_COMMAND_SECONDS = 30.0
 #: 唤醒后等开口的窗口：窗口内全是静音就当误唤/没想好，回常听。
 AWAKE_WINDOW_SECONDS = 6.0
-#: 收命令时，说完判定：连续静音达到此秒数算说完。
-END_SILENCE_SECONDS = 0.8
+#: 说完判定秒数不再写死：读语音设置 min_silence_duration_ms
+#: （src.voice.settings，400/600/800/1200 四档，默认 800）。
 
 _BUDGET_DEFAULTS = {
     "first_audio": 3000,
@@ -155,15 +160,6 @@ def wav_bytes_to_chunks(data: bytes, chunk_seconds: float = 0.1) -> List[Any]:
     return [pcm[i: i + step] for i in range(0, len(pcm), step)]
 
 
-def _rms(chunk: Any) -> float:
-    import numpy as np
-
-    arr = np.asarray(chunk, dtype=np.float32)
-    if arr.size == 0:
-        return 0.0
-    return float(np.sqrt(np.mean(arr * arr)))
-
-
 # --------------------------------------------------------------------------- #
 # 状态机
 # --------------------------------------------------------------------------- #
@@ -187,6 +183,8 @@ class TurnRecord:
         }
     )
     overruns: List[str] = field(default_factory=list)
+    interrupted: bool = False  # 播报被用户插话打断（全双工 barge-in）
+    interrupt_reason: str = ""
     prompt: str = ""  # 本轮给用户的人话提示（没听清/失败时才有）
     error: str = ""  # 人话版错误（原始异常只进日志）
 
@@ -206,6 +204,8 @@ class VoiceSession:
         sample_rate: int = 16000,
         clock: Callable[[], float] = time.monotonic,
         agent_id: str = "jarvis",
+        vad_detector: Any = None,
+        settings_fn: Optional[Callable[[], Dict[str, Any]]] = None,
     ) -> None:
         # 11 状态归属：语音默认是 Jarvis 本体聆听；员工语音会话
         # 由构造方绑 bot_id，状态只更新对应员工。
@@ -225,6 +225,10 @@ class VoiceSession:
         self._last_prompt = ""
         self._turns_done = 0
         self._running = False
+        # 全双工：VAD 判定（真 sherpa Silero 或如实标注的 RMS 回落）
+        # 与语音调参（静音/插话/冷却，设置面唯一权威）均可注入演练。
+        self._vad = vad_detector
+        self._settings_fn = settings_fn
 
     # -- 状态读写 -------------------------------------------------------- #
 
@@ -272,9 +276,12 @@ class VoiceSession:
                     "states": list(last.states),
                     "timings_ms": dict(last.timings_ms),
                     "overruns": list(last.overruns),
+                    "interrupted": last.interrupted,
+                    "interrupt_reason": last.interrupt_reason,
                     "prompt": last.prompt,
                     "error": last.error,
                 },
+                "duplex": self._duplex_status(),
                 "budgets_ms": {
                     "first_audio": _budget_ms("first_audio"),
                     "turn_total": _budget_ms("turn_total"),
@@ -306,6 +313,33 @@ class VoiceSession:
             self._tts = get_tts_provider()
         return self._tts
 
+    def _settings(self) -> Dict[str, Any]:
+        if self._settings_fn is not None:
+            return self._settings_fn()
+        from .settings import load_voice_settings
+
+        return load_voice_settings()
+
+    def _detector(self) -> Any:
+        if self._vad is None:
+            self._vad = create_speech_detector(self._sample_rate)
+        return self._vad
+
+    def _duplex_status(self) -> Dict[str, Any]:
+        from .vad import vad_status
+
+        settings = self._settings()
+        return {
+            "barge_in": True,
+            "vad": vad_status(),
+            "interrupt_min_ms": settings.get("interrupt_min_ms"),
+            "interrupt_cooldown_ms": settings.get("interrupt_cooldown_ms"),
+            "min_silence_duration_ms": settings.get("min_silence_duration_ms"),
+            # 无回声消除（AEC）：外放时靠冷却+持续插话阈值防自触发，
+            # 如实标注，不冒充全双工已含 AEC。
+            "echo_cancellation": False,
+        }
+
     def _emit_prompt(self, text: str, turn: TurnRecord) -> None:
         """人话提示出口：优先外部注入，其次尝试 TTS 播报，最后只记录。"""
         turn.prompt = text
@@ -328,23 +362,57 @@ class VoiceSession:
 
     def run_stream(self, chunks: Iterable[Any]) -> None:
         """阻塞式跑完一条音频块流：常听 → 唤醒 → 收命令 → 转写 → 处理
-        → 播报 → 回常听，直到流结束或 stop() 被调用。"""
+        → 播报 → 回常听，直到流结束或 stop() 被调用。
+
+        全双工：采集泵线程持续把块入队，播报/思考期间麦克风不停——
+        播报中用户持续插话达 interrupt_min_ms 即打断剩余播报，插话
+        音频直接成为下一轮命令（免唤醒词）。旧半双工同步消费已删。
+        """
         with self._lock:
             self._running = True
         self._set_state(STATE_LISTENING)
+        inbox: "queue.Queue[Any]" = queue.Queue()
+        end = _STREAM_END
+
+        def _pump() -> None:
+            try:
+                for chunk in chunks:
+                    if not self._running:
+                        break
+                    inbox.put(chunk)
+            except Exception:  # noqa: BLE001 - 采集源断了按流结束处理
+                logger.warning("语音采集源中断", exc_info=True)
+            finally:
+                inbox.put(end)
+
+        pump = threading.Thread(target=_pump, name="voice-pump", daemon=True)
+        pump.start()
+
+        ended = {"flag": False}
+
+        def next_chunk() -> Any:
+            if ended["flag"]:
+                return None
+            item = inbox.get()
+            if item is end:
+                ended["flag"] = True
+                return None
+            return item
+
         try:
-            iterator = iter(chunks)
-            for chunk in iterator:
-                if not self._running:
+            seed: Optional[List[Any]] = None
+            while self._running:
+                if seed is None:
+                    chunk = next_chunk()
+                    if chunk is None:
+                        break
+                    if len(chunk) == 0 or not self._spot(chunk):
+                        continue
+                seed = self._run_one_turn(next_chunk, inbox, seed=seed)
+                if not self._running or (seed is None and ended["flag"]):
                     break
-                if chunk is None or len(chunk) == 0:
-                    continue
-                if not self._spot(chunk):
-                    continue
-                self._run_one_turn(iterator)
-                if not self._running:
-                    break
-                self._set_state(STATE_LISTENING)
+                if seed is None:
+                    self._set_state(STATE_LISTENING)
         finally:
             with self._lock:
                 self._running = False
@@ -354,52 +422,104 @@ class VoiceSession:
         with self._lock:
             self._running = False
 
-    def _run_one_turn(self, iterator: Iterable[Any]) -> None:
+    def _poll_barge_in(
+        self, inbox: "queue.Queue[Any]", speaking_since: float
+    ) -> Optional[List[Any]]:
+        """播报间隙非阻塞排空队列查插话；达阈值返回插话音频种子。
+
+        冷却期内不查（防外放回声自触发；无 AEC 如实标注在状态面）。
+        未达持续阈值的零星声响丢弃（咳嗽/碰麦不算插话）。
+        """
+        settings = self._settings()
+        cooldown = float(settings.get("interrupt_cooldown_ms") or 0) / 1000.0
+        if self._clock() - speaking_since < cooldown:
+            return None
+        need = float(settings.get("interrupt_min_ms") or 300) / 1000.0
+        detector = self._detector()
+        captured: List[Any] = []
+        speech_run = 0.0
+        while True:
+            try:
+                chunk = inbox.get_nowait()
+            except queue.Empty:
+                break
+            if chunk is _STREAM_END:
+                inbox.put(chunk)  # 流结束标记不许被打断判定吞掉
+                break
+            if chunk is None or len(chunk) == 0:
+                continue
+            seconds = len(chunk) / self._sample_rate
+            if detector.is_speech(chunk):
+                speech_run += seconds
+                captured.append(chunk)
+                if speech_run >= need:
+                    return captured
+            elif captured:
+                captured.append(chunk)  # 插话中的短停顿保留进种子
+                if speech_run and seconds > 0.3:
+                    captured, speech_run = [], 0.0
+        return None
+
+    def _run_one_turn(
+        self,
+        next_chunk: Callable[[], Any],
+        inbox: "queue.Queue[Any]",
+        seed: Optional[List[Any]] = None,
+    ) -> Optional[List[Any]]:
+        """跑一轮；被插话打断时返回插话种子（下一轮免唤醒），否则 None。"""
         import numpy as np
 
         turn = TurnRecord(started_at=self._clock())
         wake_at = self._clock()
         self._set_state(STATE_AWAKE, turn)
+        settings = self._settings()
+        end_silence = float(settings.get("min_silence_duration_ms") or 800) / 1000.0
+        detector = self._detector()
+        detector.reset()
 
         # 收命令：窗口内等开口，开口后收到说完为止（或最长时长截断）。
-        captured: List[Any] = []
-        heard_speech = False
+        # seed = 打断播报的插话音频，已是开口状态，直接续收。
+        captured: List[Any] = list(seed or [])
+        heard_speech = bool(captured)
         silence_run = 0.0
         waited = 0.0
-        chunk_seconds = 0.0
-        for chunk in iterator:
+        captured_seconds = sum(len(c) for c in captured) / self._sample_rate
+        while True:
             if not self._running:
                 break
-            if chunk is None or len(chunk) == 0:
+            chunk = next_chunk()
+            if chunk is None:
+                break
+            if len(chunk) == 0:
                 continue
             chunk_seconds = len(chunk) / self._sample_rate
-            loud = _rms(chunk) >= SILENCE_RMS
+            loud = detector.is_speech(chunk)
             if not heard_speech:
                 waited += chunk_seconds
                 if loud:
                     heard_speech = True
                     captured.append(chunk)
+                    captured_seconds += chunk_seconds
                 elif waited >= AWAKE_WINDOW_SECONDS:
                     break  # 唤醒后没人说话：当误唤，安静回常听
                 continue
             captured.append(chunk)
+            captured_seconds += chunk_seconds
             if loud:
                 silence_run = 0.0
             else:
                 silence_run += chunk_seconds
-                if silence_run >= END_SILENCE_SECONDS:
+                if silence_run >= end_silence:
                     break
-            if sum(len(c) for c in captured) / self._sample_rate >= MAX_COMMAND_SECONDS:
+            if captured_seconds >= MAX_COMMAND_SECONDS:
                 break
 
         capture_done = self._clock()
-        # capture = 唤醒→收命令结束的实测时长（含等人和说话，只记数不设
-        # 预算——这段长短取决于人开口多快，不是机器的账）。
         turn.timings_ms["capture"] = round((capture_done - wake_at) * 1000, 1)
         if not heard_speech or not captured:
             with self._lock:
                 self._last_turn = turn
-            return
+            return None
 
         audio = np.concatenate(captured) if len(captured) > 1 else captured[0]
         audio_seconds = len(audio) / self._sample_rate
@@ -420,7 +540,7 @@ class VoiceSession:
             turn.timings_ms["transcribe"] = round((self._clock() - t0) * 1000, 1)
             self._finish_turn(turn)
             self._emit_prompt(turn.error, turn)
-            return
+            return None
         turn.timings_ms["transcribe"] = round((self._clock() - t0) * 1000, 1)
         if turn.timings_ms["transcribe"] > transcribe_budget_ms(audio_seconds):
             turn.overruns.append("transcribe")
@@ -428,9 +548,10 @@ class VoiceSession:
         if not text:
             self._finish_turn(turn)
             self._emit_prompt(PROMPT_NOT_HEARD, turn)
-            return
+            return None
 
-        # 处理（命令 → 回复）。
+        # 处理（命令 → 回复）。思考期间采集泵不停，插话块在队列里
+        # 等播报开始即被打断判定消费，不丢失。
         self._set_state(STATE_THINKING, turn)
         t0 = self._clock()
         try:
@@ -443,14 +564,15 @@ class VoiceSession:
             turn.timings_ms["think"] = round((self._clock() - t0) * 1000, 1)
             self._finish_turn(turn)
             self._emit_prompt(PROMPT_GENERIC, turn)
-            return
+            return None
         turn.timings_ms["think"] = round((self._clock() - t0) * 1000, 1)
         turn.reply_chars = len(reply)
         if not reply:
             self._finish_turn(turn)
-            return
+            return None
 
-        # 播报：逐句合成，第一句出声即记 first_audio。
+        # 播报：逐句合成；每句前查插话（全双工打断），第一句出声
+        # 即记 first_audio。
         self._set_state(STATE_SPEAKING, turn)
         from .tts import split_sentences
 
@@ -458,6 +580,14 @@ class VoiceSession:
         first = True
         try:
             for sentence in split_sentences(reply):
+                if not self._running:
+                    break
+                barge = self._poll_barge_in(inbox, t0)
+                if barge:
+                    turn.interrupted = True
+                    turn.interrupt_reason = "barge_in"
+                    self._finish_turn(turn)
+                    return barge
                 synth = self._tts_provider().synthesize(sentence)
                 if first:
                     turn.timings_ms["first_audio"] = round(
@@ -472,8 +602,9 @@ class VoiceSession:
             turn.error = human_voice_error(exc, stage="tts")
             self._finish_turn(turn)
             self._emit_prompt(PROMPT_TTS_DOWN, turn)
-            return
+            return None
         self._finish_turn(turn)
+        return None
 
     def _finish_turn(self, turn: TurnRecord) -> None:
         turn.timings_ms["turn_total"] = round((self._clock() - turn.started_at) * 1000, 1)

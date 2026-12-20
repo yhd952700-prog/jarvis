@@ -668,11 +668,20 @@ def voice_pipeline_status(space_id: str = "") -> Dict[str, Any]:
         session = session_status()
     except Exception:  # noqa: BLE001 - 会话状态读不到不许拖垮语音状态
         session = {"state": "unknown"}
+    # 全双工面：打断判定走 session 同一口径（VAD 分档 + 调参），
+    # 状态面只读汇总，不立第二判定。
+    duplex = session.get("duplex") if isinstance(session, dict) else None
+    if not duplex:
+        from .vad import vad_status
+
+        duplex = {"barge_in": True, "vad": vad_status(),
+                  "echo_cancellation": False}
     return {
         "stt": stt,
         "tts": tts,
         "wake": wake_status(),
         "providers": {"stt": stt_provider, "tts": tts_provider},
         "session": session,
+        "duplex": duplex,
         "ready": bool(stt["available"] and tts["available"]),
     }

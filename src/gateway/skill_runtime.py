@@ -31,6 +31,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from .skill_import import DEFAULT_LIMITS, resolve_source_tier
 from .skill_store import SkillStore
+from src.common.atomic_write import atomic_write_json as _atomic_write
 from src.common.iso_time import parse_iso_or_none as _parse_iso
 from src._time import utc_now_iso_z as _now
 from src.common.file_hash import sha256_file as _sha256_file
@@ -103,12 +104,6 @@ def approvals_path() -> str:
 
 def latest_path() -> str:
     return os.path.join(runs_dir(), "latest.json")
-
-
-def _atomic_write(path: str, payload: Any) -> None:
-    from src.common.atomic_write import atomic_write_json
-
-    atomic_write_json(path, payload)
 
 
 def _load_json(path: str, default: Any) -> Any:

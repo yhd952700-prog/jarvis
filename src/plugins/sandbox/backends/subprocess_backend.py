@@ -14,7 +14,6 @@ from typing import Dict, Any, Optional, List
 from .base import (
     SandboxBackendBase,
     SandboxBackendType,
-    SandboxBackendStatus,
     ResourceLimits,
     ExecutionResult,
     validate_backend_execute,
@@ -54,9 +53,6 @@ class SubprocessBackend(SandboxBackendBase):
 
     def is_available(self) -> bool:
         return True  # Always available (Python stdlib)
-
-    def get_status(self) -> SandboxBackendStatus:
-        return SandboxBackendStatus.HEALTHY
 
     def get_backend_info(self) -> Dict[str, Any]:
         return {

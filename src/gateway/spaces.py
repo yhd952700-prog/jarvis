@@ -60,10 +60,11 @@ def _neutral_not_found() -> HTTPException:
 
 
 def _principals(context: AccountContext) -> List[str]:
-    """当前请求能看到的账号集合：根账号是整棵子树，成员只有自己。"""
-    if context.is_root:
-        return sorted({context.principal, *[str(item) for item in context.subtree]})
-    return [context.principal]
+    """Space 可见 principal 集合：收敛 space_guard 单权威
+    （root 子树管理视图、非 root 只认本人，十八批删旧重复判定）。"""
+    from .space_guard import space_principals
+
+    return space_principals(context)
 
 
 def _adapter() -> ConvergedSpaces:

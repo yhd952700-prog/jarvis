@@ -276,7 +276,7 @@ function ReminderList({ rows, kind, snap, bridge }:
             </button>
           </div>
           {kind === "reminder" && editId === r.id && (
-            <span style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            <span style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}>
               <input className="set-sel" style={{ maxWidth: 260 }}
                 aria-label="改提醒：重说一遍时间和内容"
                 placeholder="重说一遍，如「明天下午4点提醒我开会」"
@@ -483,7 +483,7 @@ function FileCard({ snap, bridge }: { snap: FileSnapshot; bridge: CardBridge }) 
         <div className="tx">
           <b>搜索文件</b><small>按文件名搜索；三库搜索一次查工作区文件、知识库、企业知识库，带当前空间提示由后端验成员</small>
         </div>
-        <span style={{ display: "flex", gap: 8, alignItems: "center" }}>
+        <span style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
           <input className="set-sel" style={{ maxWidth: 170 }} aria-label="搜索文件"
             placeholder="文件名关键词" defaultValue={snap.searchQ}
             onInput={(e) => bridge.onFileSearchInput((e.target as HTMLInputElement).value)}

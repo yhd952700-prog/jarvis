@@ -69,11 +69,61 @@ def job_matches(task_type: str, job: str) -> bool:
     return any(kw in text for kw in keywords)
 
 
+def skill_matches(required_skill: str, member: Dict[str, Any]) -> bool:
+    """显式技能命中：成员 job 文本含技能词，或 skills 列表含该技能。"""
+    skill = str(required_skill or "").strip()
+    if not skill:
+        return False
+    if skill in str(member.get("job") or ""):
+        return True
+    skills = member.get("skills") or []
+    return any(str(item).strip() == skill for item in skills
+               if isinstance(skills, (list, tuple)))
+
+
 def _member_load_order(members: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return sorted(
         members,
         key=lambda m: (int(m.get("order_index") or 0), str(m.get("id") or "")),
     )
+
+
+#: 每件在手任务的信誉分惩罚（任务市场匹配，2026-12-19）。信誉输入是
+#: rate_judgement 的 Beta 后验均值（小样本自动收缩到 0.5，不误判）；
+#: 0.05/件使负载能压过小幅信誉差、压不过实证的信誉差。
+LOAD_PENALTY_PER_TASK = 0.05
+
+
+def _pick_by_reputation_load(
+    candidates: Sequence[Dict[str, Any]], load: Dict[str, int],
+) -> str:
+    """信誉+负载选人唯一实现（select_assignments 与换人共用）。
+
+    score = reputation_posterior（缺省 0.5 中性）− 惩罚×(当前负载
+    current_load + 本轮已派)。numpy（BSD-3，已在锁直接依赖）向量
+    打分；scipy 不在锁内，不为 linear_sum_assignment 新增依赖/第二
+    权威——单任务 argmax 与逐件贪心即本市场规模的确定性解。平局按
+    order_index、id（_member_load_order），可复现。
+    """
+    ordered = _member_load_order(candidates)
+    import numpy as np
+
+    posterior = np.array([
+        min(1.0, max(0.0, float(m.get("reputation_posterior")
+                                if m.get("reputation_posterior") is not None
+                                else 0.5)))
+        for m in ordered
+    ], dtype=float)
+    loads = np.array([
+        int(m.get("current_load") or 0) + load.get(str(m["id"]), 0)
+        for m in ordered
+    ], dtype=float)
+    scores = posterior - LOAD_PENALTY_PER_TASK * loads
+    best = float(scores.max())
+    for member, score in zip(ordered, scores):
+        if float(score) >= best - 1e-12:
+            return str(member["id"])
+    return str(ordered[0]["id"])  # pragma: no cover - max 必命中
 
 
 def select_assignments(
@@ -85,8 +135,10 @@ def select_assignments(
     """确定性成员选择（设计 §4.1）。返回 task_id → bot_id（None = 无人可派）。
 
     规则顺序：岗位直配唯一命中 → 直派；多命中/无命中 → chooser 钩子（默认
-    None）→ 当前已派任务最少的成员（平局按 order_index、id）。同一成员在
-    本轮的负载按已派数累计。结果同时写回 task.metadata["bot_id"] 与
+    None）→ 信誉+负载打分（_pick_by_reputation_load：成员可带
+    reputation_posterior / current_load，缺省中性 0.5/0，此时退化为
+    负载最少者，平局按 order_index、id）。同一成员在本轮的负载按
+    已派数累计。结果同时写回 task.metadata["bot_id"] 与
     task.assigned_agent（引擎的预绑定不覆盖口径与此配套）。
     """
     pool = [m for m in members if not m.get("hidden")]
@@ -103,7 +155,11 @@ def select_assignments(
             # 只登记执行。预绑定不在成员池时不静默换人，走下方无可用成员。
             chosen = preassigned
             reason = "预绑定"
-        direct = [m for m in pool if job_matches(task.task_type, str(m.get("job") or ""))]
+        required_skill = str(task.metadata.get("required_skill") or "")
+        skilled = [m for m in pool if skill_matches(required_skill, m)]
+        direct = skilled or [
+            m for m in pool
+            if job_matches(task.task_type, str(m.get("job") or ""))]
         if preassigned and chosen is None:
             reason = "预绑定执行者不在成员池"
             task.metadata["bot_id"] = None
@@ -120,9 +176,9 @@ def select_assignments(
                         chosen = str(picked)
                         reason = "Lead 选人"
                 if chosen is None and candidates:
-                    ordered = _member_load_order(candidates)
-                    chosen = str(min(ordered, key=lambda m: load[str(m["id"])])["id"])
-                    reason = "负载兜底" if not direct else "岗位多命中·负载兜底"
+                    chosen = _pick_by_reputation_load(candidates, load)
+                    reason = ("信誉负载兜底" if not direct
+                              else "岗位多命中·信誉负载")
         if chosen is not None:
             load[chosen] += 1
             task.metadata["bot_id"] = chosen
@@ -502,7 +558,7 @@ class TeamOrchestrator:
             return None
         same_job = [m for m in pool if job_matches(task.task_type, str(m.get("job") or ""))]
         candidates = same_job or pool
-        return str(_member_load_order(candidates)[0]["id"])
+        return _pick_by_reputation_load(candidates, {})
 
     def run(
         self,
