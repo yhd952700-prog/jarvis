@@ -428,6 +428,22 @@ class SidecarSupervisor:
             _started = time.monotonic()
             child = self._spawn_and_handshake()
             self.cold_start_ms = (time.monotonic() - _started) * 1000.0
+        except Exception as exc:
+            with self._lock:
+                self._last_error = str(
+                    getattr(exc, "message", exc))[:300]
+            self._set_state(SupervisorState.FAILED)
+            if isinstance(exc, SidecarError):
+                raise
+            # Malformed ready/handshake fields, broken token pipe,
+            # etc. must surface as the one startup error type, never
+            # as a raw ValueError/KeyError/BrokenPipeError leaking
+            # past callers that fail closed on SidecarError.
+            raise SidecarError(
+                ErrorCode.SIDECAR_STARTUP_FAILED,
+                f"sidecar startup failed: "
+                f"{type(exc).__name__}: {exc}",
+            ) from exc
         except BaseException as exc:
             with self._lock:
                 self._last_error = str(
@@ -435,9 +451,25 @@ class SidecarSupervisor:
             self._set_state(SupervisorState.FAILED)
             raise
         with self._lock:
-            self._child = child
-            self._last_error = None
+            latched = self._emergency_stopped
+            if not latched:
+                self._child = child
+                self._last_error = None
             self._ever_started = True
+        if latched:
+            # Emergency stop landed while this start was spawning
+            # (latch is set before emergency_stop waits on the
+            # lifecycle lock): never enter RUNNING or serve a
+            # health-ok window under the stop — kill the fresh
+            # child, land STOPPED, fail closed. Same stale check
+            # the monitor respawn path already makes.
+            self._kill_child(child)
+            self._set_state(SupervisorState.STOPPED)
+            raise SidecarError(
+                ErrorCode.SIDECAR_UNAVAILABLE,
+                "sidecar_emergency_stopped: restart required",
+                retryable=True,
+            )
         self._set_state(SupervisorState.RUNNING)
         self._monitor = threading.Thread(
             target=self._monitor_loop,
@@ -451,7 +483,7 @@ class SidecarSupervisor:
         with self._lifecycle_lock:
             self._stop_locked()
 
-    def _stop_locked(self) -> None:
+    def _stop_locked(self, *, preserve_failed: bool = True) -> None:
         with self._lock:
             if self._state is SupervisorState.STOPPED:
                 return
@@ -460,17 +492,41 @@ class SidecarSupervisor:
             self._generation += 1
             self._health_probe_failures = 0
             child = self._child
+            was_failed = self._state is SupervisorState.FAILED
         self._set_state(SupervisorState.STOPPING)
         self._stop_event.set()
+        shutdown_ok = True
         if child is not None:
-            self._shutdown_child(child)
+            shutdown_ok = self._shutdown_child(child)
         monitor = self._monitor
         if monitor is not None and monitor is not threading.current_thread():
             monitor.join(timeout=self._config.shutdown_grace_s + 2)
+        if not shutdown_ok:
+            # Child survived SIGKILL (unkillable/D-state): honest
+            # FAILED with the manual-restart surface, child kept so
+            # a later stop/restart retries the kill — never stuck
+            # STOPPING, never a second child beside the survivor,
+            # never a raw TimeoutExpired out of stop().
+            assert child is not None
+            with self._lock:
+                self._monitor = None
+                self._last_error = (
+                    f"sidecar child pid={child.proc.pid} did not die "
+                    "after kill; manual restart required")[:300]
+            self._set_state(SupervisorState.FAILED)
+            return
         with self._lock:
             self._child = None
             self._monitor = None
-        self._set_state(SupervisorState.STOPPED)
+        # A plain stop must not erase FAILED: stopped-after-failed-
+        # first-start used to report needs_manual_restart=False and
+        # let ensure silently retry, contradicting FAILED's
+        # manual-restart-only recovery. Only restart()'s internal
+        # stop clears it (preserve_failed=False).
+        self._set_state(
+            SupervisorState.FAILED
+            if was_failed and preserve_failed
+            else SupervisorState.STOPPED)
 
     def __enter__(self) -> SidecarSupervisor:
         self.start()
@@ -547,7 +603,7 @@ class SidecarSupervisor:
             with self._lock:
                 self._emergency_stopped = False
                 self._restart_times.clear()
-            self._stop_locked()
+            self._stop_locked(preserve_failed=False)
             self._start_locked()
             return self.health()
 
@@ -659,6 +715,15 @@ class SidecarSupervisor:
             ready = self._await_ready(child, ready_queue)
             host = ready["host"]
             port = ready["port"]
+            if (not isinstance(host, str)
+                    or not isinstance(port, int)
+                    or isinstance(port, bool)
+                    or not 1 <= port <= 65535):
+                raise SidecarError(
+                    ErrorCode.SIDECAR_STARTUP_FAILED,
+                    "sidecar ready line host/port malformed: "
+                    f"host={host!r} port={port!r}",
+                )
             if not is_loopback_host(host) or ready["pid"] != proc.pid:
                 raise SidecarError(
                     ErrorCode.SIDECAR_STARTUP_FAILED,
@@ -753,7 +818,12 @@ class SidecarSupervisor:
         for line in child.proc.stderr:
             self._record_diagnostic(child, line)
 
-    def _shutdown_child(self, child: _Child) -> None:
+    def _shutdown_child(self, child: _Child) -> bool:
+        """Graceful-then-forceful shutdown; False if still alive.
+
+        Never raises for an unkillable child: the caller lands in
+        honest FAILED instead of leaking TimeoutExpired/OSError
+        and sticking in STOPPING with no recovery surface."""
         proc = child.proc
         if proc.poll() is None and child.client is not None:
             # Fall through to pipe-close / signals on any RPC failure.
@@ -772,17 +842,21 @@ class SidecarSupervisor:
             pass
         try:
             proc.wait(timeout=self._config.shutdown_grace_s)
-            return
+            return True
         except subprocess.TimeoutExpired:
             pass
-        proc.terminate()
-        try:
-            proc.wait(timeout=2)
-            return
-        except subprocess.TimeoutExpired:
-            pass
-        proc.kill()
-        proc.wait(timeout=5)
+        for signal_child, wait_s in ((proc.terminate, 2),
+                                     (proc.kill, 5)):
+            # already dead / raced exit: wait decides
+            with contextlib.suppress(OSError):
+                signal_child()
+            try:
+                proc.wait(timeout=wait_s)
+                return True
+            except subprocess.TimeoutExpired:
+                continue
+        logger.error("sidecar pid=%s did not die after kill", proc.pid)
+        return proc.poll() is not None
 
     def _kill_child(self, child: _Child) -> None:
         proc = child.proc
@@ -792,7 +866,8 @@ class SidecarSupervisor:
         except OSError:
             pass
         if proc.poll() is None:
-            proc.kill()
+            with contextlib.suppress(OSError):
+                proc.kill()
             try:
                 proc.wait(timeout=5)
             except subprocess.TimeoutExpired:
