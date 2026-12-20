@@ -726,6 +726,27 @@ class SidecarSupervisor:
 
     def start(self) -> None:
         with self._lifecycle_lock:
+            if self._global_estop_active():
+                # Entry fence (51B): call/ensure and the facade
+                # surfaces already refuse a pre-active global
+                # stop, but direct start() returned ok over a
+                # running child under it and spawned a real
+                # child on a never-started supervisor only for
+                # the completion fence to kill+latch it --
+                # poisoning lazy first start after the stop
+                # clears. Refuse before any spawn; a running
+                # child is left in place (ensure/call twin:
+                # clear the stop and it serves again). A stop
+                # landing mid-spawn keeps the completion fence.
+                # restart() has its own entry fence and calls
+                # _start_locked directly, so its mid-flight
+                # latch semantics are unchanged.
+                raise SidecarError(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar_emergency_stopped: global emergency "
+                    "stop active; 先解除急停，再重启双引擎",
+                    retryable=True,
+                )
             self._start_locked()
 
     def _start_locked(self) -> None:
@@ -1432,6 +1453,32 @@ class SidecarSupervisor:
         for a caller that already left (34B)."""
         if cancel_event is not None and cancel_event.is_set():
             raise SidecarCancelled()
+        if self._global_estop_active():
+            # Entry fence (51B): facade restart refuses a
+            # pre-active global stop before touching the
+            # supervisor, but direct restart() stopped and
+            # respawned a fresh child under the stop before
+            # its health fence latch-killed it. Latch-stop
+            # what exists and refuse, never respawn under the
+            # stop; a never-started / failed-first-start
+            # supervisor with nothing alive is not latched
+            # (emergency_stop_default_sidecar twin: no lazy-
+            # start poisoning, FAILED truth preserved). A
+            # stop landing mid-restart keeps the in-flight
+            # fences below.
+            with self._lock:
+                nothing_alive = (
+                    not self._ever_started
+                    and self._state in (SupervisorState.STOPPED,
+                                        SupervisorState.FAILED))
+            if not (nothing_alive and self.is_fully_stopped()):
+                self.emergency_stop()
+            raise SidecarError(
+                ErrorCode.SIDECAR_UNAVAILABLE,
+                "sidecar_emergency_stopped: global emergency "
+                "stop active; 先解除急停，再重启双引擎",
+                retryable=True,
+            )
         with self._lock:
             latch_generation_at_entry = self._emergency_generation
         if cancel_event is None:
