@@ -110,6 +110,10 @@ def validate_manifest(manifest: Any) -> list[str]:
         errors.append("python.version must satisfy >=3.12,<3.13")
     if python.get("license") != "PSF-2.0":
         errors.append("python.license must be 'PSF-2.0'")
+    # 文本登记字段须为非空字符串（第十二批 C：local_gap=123
+    # 等非字符串登记此前放行，登记面漂移无门）。
+    if not isinstance(python.get("note"), str) or not python.get("note"):
+        errors.append("python.note must be a non-empty string")
 
     node = _section(manifest, "node", errors)
     _exact_keys("node", node, errors)
@@ -182,6 +186,9 @@ def validate_manifest(manifest: Any) -> list[str]:
         errors.append("node.payload_license must be "
                       "'runtime-node/LICENSE'")
 
+    for field in ("local_gap", "sha256_note"):
+        if not isinstance(node.get(field), str) or not node.get(field):
+            errors.append(f"node.{field} must be a non-empty string")
     if tuple(node.get("pin_surfaces") or ()) != (
             "packaging/dual-engine-manifest.json",
             "sidecar/package.json engines", ".nvmrc", "sidecar/.nvmrc",
@@ -200,7 +207,8 @@ def validate_manifest(manifest: Any) -> list[str]:
         errors.append("sidecar.entry must be 'sidecar/src/server.ts'")
     if sidecar.get("payload_dir") != "sidecar":
         errors.append("sidecar.payload_dir must be 'sidecar'")
-    if not str(sidecar.get("npm_dependencies") or "").startswith("none"):
+    if not isinstance(sidecar.get("npm_dependencies"), str) or \
+            not sidecar["npm_dependencies"].startswith("none"):
         errors.append("sidecar.npm_dependencies must register none "
                       "(zero third-party dependencies)")
 
@@ -217,6 +225,11 @@ def validate_manifest(manifest: Any) -> list[str]:
     if not isinstance(bundling.get("formal_package_built"), bool):
         errors.append("bundling.formal_package_built must be a bool "
                       "(honest registration, currently false)")
+    for field in ("staged_by", "node_runtime_source", "note"):
+        if not isinstance(bundling.get(field), str) or \
+                not bundling.get(field):
+            errors.append(
+                f"bundling.{field} must be a non-empty string")
 
     upgrade = _section(manifest, "upgrade", errors)
     _exact_keys("upgrade", upgrade, errors)

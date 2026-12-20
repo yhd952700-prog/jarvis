@@ -160,6 +160,12 @@ def test_windows_ci_hash_gate_reads_manifest_not_copy():
     # registration too, never a hardcoded copy.
     assert "license_sha256" in workflow
     assert manifest["node"]["license_sha256"] not in workflow
+    # Twelfth C: artifact runtime-node set is relative-path exact
+    # (not name-only) and payload LICENSE is hash-checked
+    # directly against the payload manifest registration.
+    assert "runtimeRoot" in workflow
+    assert "payloadLicenseActual" in workflow
+    assert "$payloadManifest.node.license_sha256" in workflow
     assert re.fullmatch(r"[0-9a-f]{64}", official)
     # Sidecar cores run on the pinned runtime before bundling, and
     # the workflow publishes no Release by itself.

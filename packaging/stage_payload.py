@@ -966,7 +966,7 @@ def copy_sidecar(
     Windows payload（``require_node_runtime=True``）缺失即中止；认版
     唯一门是 manifest ``official_sha256`` 对暂存 ``node.exe`` 的哈希
     （非 exe 的 ``node`` 靠 ``--version`` 字符串可冒充，一律拒绝），
-    LICENSE 须为官方文本形态。Linux 探测树传
+    LICENSE 须过官方全文哈希门（CRLF 归一化等价）。Linux 探测树传
     ``require_node_runtime=False``：复制 sidecar 源码；暂存运行时只
     认哈希验证过的 ``node.exe``，非 exe 暂存一律跳过不复制进
     ``runtime-node/``（探测树不冒充 Windows 运行时面），如实登记。
@@ -1009,6 +1009,14 @@ def copy_sidecar(
     if not isinstance(package, dict):
         raise SystemExit(
             "sidecar/package.json 必须是 JSON 对象，拒绝出包。")
+    # 键集精确（第十二批 C，与组装后单一校验同口径）：
+    # preinstall 等额外 scripts、bin/exports 等未知键此前
+    # stage 与组装门全放行，零依赖启动面只有 start 一项。
+    if set(package) != {"description", "engines", "name",
+                        "private", "scripts", "type", "version"}:
+        raise SystemExit(
+            "sidecar package.json 键集应恰为登记集，实为 "
+            f"{sorted(str(key) for key in package)}，拒绝出包。")
     # 包身份单名（第八批 C）：package.json name 此前与 manifest/
     # SBOM/NOTICES 的 jarvis-node-sidecar 双名并存且无人核对；
     # private/type/scripts.start 是 supervisor 启动形态，漂移即
@@ -1022,10 +1030,11 @@ def copy_sidecar(
     if package.get("type") != "module":
         raise SystemExit("sidecar package.json type 必须为 module，拒绝出包。")
     scripts = package.get("scripts")
-    if not isinstance(scripts, dict) or \
+    if not isinstance(scripts, dict) or set(scripts) != {"start"} or \
             scripts.get("start") != "node src/server.ts":
         raise SystemExit(
-            "sidecar scripts.start 必须为 'node src/server.ts'，拒绝出包。")
+            "sidecar scripts 应恰为 start='node src/server.ts' 一项，"
+            "拒绝出包。")
     if package.get("version") != manifest["sidecar"]["version"]:
         raise SystemExit(
             f"sidecar 版本漂移：package.json {package.get('version')} != "
@@ -1033,13 +1042,21 @@ def copy_sidecar(
     for dep_field in ("dependencies", "devDependencies",
                       "peerDependencies", "optionalDependencies",
                       "bundledDependencies"):
-        if package.get(dep_field):
+        deps = package.get(dep_field)
+        if deps:
+            # 非对象依赖字段不裸抛（第十二批 C：sorted(int)
+            # 此前 TypeError 崩出包，无登记口径）。
+            names = sorted(deps) if isinstance(deps, dict) \
+                else [repr(deps)]
             raise SystemExit(
                 f"sidecar 出现 npm {dep_field}，未逐件登记 SBOM 前"
-                f"拒绝出包：{sorted(package[dep_field])}")
+                f"拒绝出包：{names}")
     engines_obj = package.get("engines")
-    engines = str(engines_obj.get("node") or "") \
-        if isinstance(engines_obj, dict) else ""
+    if not isinstance(engines_obj, dict) or \
+            set(engines_obj) != {"node"}:
+        raise SystemExit(
+            "sidecar engines 应恰为 node 一项，拒绝出包。")
+    engines = str(engines_obj.get("node") or "")
     if engines != manifest["node"]["engines"]:
         # 子串判定（"24.24" in engines）会放行 "<24.24" 这类反向
         # 范围；engines 与 manifest 精确相等才算同一钉版面。
