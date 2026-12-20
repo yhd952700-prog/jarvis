@@ -403,10 +403,12 @@ class SidecarSupervisor:
                 1 for t in self._restart_times
                 if now - t <= self._config.restart_window_s)
             state = self._state
-            if state is SupervisorState.RUNNING and (
-                self._child is None
-                or self._child.proc.poll() is not None
-            ):
+            live_child = (
+                self._child is not None
+                and self._child.proc.poll() is None)
+            crash_window = (
+                state is SupervisorState.RUNNING and not live_child)
+            if crash_window:
                 # Monitor has not flipped state yet; a dead child is
                 # recovering, never reported as running/ok.
                 state = SupervisorState.RESTARTING
@@ -463,12 +465,24 @@ class SidecarSupervisor:
                 # Kill survivors beside the reported child: never
                 # hidden behind a running/ok snapshot.
                 "orphaned_pids": orphaned_pids,
-                "node_version": self._node_version,
+                # Crash window (49B): the dead child's version
+                # must not stand beside RESTARTING/pid None before
+                # the monitor enters _restart and clears it (48B
+                # stop-clear twin). FAILED keeps the attempted
+                # version (pin-gate diagnostic), STARTING the
+                # verified one.
+                "node_version": (None if crash_window
+                                 else self._node_version),
                 "restarts_in_window": in_window,
                 "max_restarts": self._config.max_restarts,
                 "restart_window_s": self._config.restart_window_s,
                 "last_error": self._last_error,
-                "cold_start_ms": self.cold_start_ms,
+                # cold_start_ms describes the installed live
+                # child only (49B): no live child, no value --
+                # the crash window and a monitor-death FAILED
+                # otherwise report the corpse's measurement.
+                "cold_start_ms": (self.cold_start_ms if live_child
+                                  else None),
             }
 
     def is_fully_stopped(self) -> bool:
@@ -2567,6 +2581,11 @@ class SidecarSupervisor:
             with self._lock:
                 if generation != self._generation:
                     return
+                # No recovery will re-measure these (49B): the
+                # dead child's metrics must not stand beside
+                # the honest FAILED below.
+                self.cold_start_ms = None
+                self._node_version = None
                 self._last_error = f"sidecar monitor failed: {exc}"[:300]
                 self._recovery_blocked_by_survivor = False
                 self._cleanup_survivor_only = False

@@ -92,6 +92,7 @@ import { dispatchUpdateChannel } from "./update-channel.ts";
 import { dispatchUpdatePolicy } from "./update-policy.ts";
 import { dispatchReleaseRecord } from "./release-record.ts";
 import { dispatchCompatMatrix } from "./compat-matrix.ts";
+import { dispatchSupportTicket } from "./support-ticket.ts";
 import { dispatchRuntime } from "./runtime/runtime-contract.ts";
 
 interface BootConfig {
@@ -417,7 +418,8 @@ async function dispatch(
     case "update.channel":
     case "update.policy":
     case "release.record":
-    case "compat.matrix": {
+    case "compat.matrix":
+    case "support.ticket": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -701,6 +703,12 @@ async function dispatch(
                                               })
                                           : method === "compat.matrix"
                                             ? dispatchCompatMatrix({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "support.ticket"
+                                            ? dispatchSupportTicket({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

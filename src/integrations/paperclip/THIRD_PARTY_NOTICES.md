@@ -760,3 +760,22 @@ SOFTWARE.
   unavailable fails closed (call raises, no fabricated valid
   matrix).
 - LICENSE.txt unchanged verbatim copy.
+## Dual-engine forty-ninth batch A: support ticket core (2026-12-20)
+- sidecar/src/support-ticket.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC support.ticket with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/support_ticket_space_id cross-space claim refused);
+  JARVIS support-ticket rules preserved verbatim (3121-case
+  differential parity vs deleted Python, 0 mismatches).
+- src/support/tickets.py: Python judgement deleted, now
+  adapter over src/dual_engine/support_ticket.py; JSON store,
+  ticket ids, timestamps and history assembly stay Python;
+  only subject/category empty booleans, status enum values and
+  created_at string-sort ranks cross IPC, never a
+  subject/body/category/reporter text, ticket id, file path
+  or credential; core unavailable fails closed (call raises,
+  no fabricated ticket verdict).
+- LICENSE.txt unchanged verbatim copy.

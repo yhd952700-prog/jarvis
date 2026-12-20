@@ -244,6 +244,7 @@ export const METHOD_SCHEMAS: Record<
   "update.policy": opMethod(1),
   "release.record": opMethod(1),
   "compat.matrix": opMethod(1),
+  "support.ticket": opMethod(1),
   // Runtime contract only (agent.step unwired, fail-closed in
   // dispatchRuntime); schema defined once in runtime-contract.ts.
   "runtime.agent": RUNTIME_METHOD_SCHEMA,

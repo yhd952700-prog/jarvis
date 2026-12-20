@@ -4914,3 +4914,36 @@ def test_stop_and_emergency_stop_clear_stale_child_metrics():
             assert sup.node_version is None
         finally:
             sup.stop()
+
+
+def test_status_crash_window_clears_stale_child_metrics(monkeypatch):
+    """Regression (49B): between the child dying and the monitor
+    entering _restart (which clears the dead child's metrics),
+    status() derived RESTARTING with pid None yet still reported
+    the corpse's cold_start_ms/node_version as current (48B
+    stop-clear twin, crash-window face)."""
+    import threading
+
+    sup = SidecarSupervisor(FAST)
+    sup.start()
+    release = threading.Event()
+    entered = threading.Event()
+    try:
+        assert sup.cold_start_ms is not None
+        assert sup.node_version is not None
+
+        def blocked_restart(dead, generation):
+            entered.set()
+            release.wait(timeout=10)
+            return False
+
+        monkeypatch.setattr(sup, "_restart", blocked_restart)
+        sup.kill_child_for_test()
+        assert wait_until(lambda: sup.status()["pid"] is None)
+        status = sup.status()
+        assert status["state"] == "restarting", status
+        assert status["cold_start_ms"] is None, status
+        assert status["node_version"] is None, status
+    finally:
+        release.set()
+        sup.stop()

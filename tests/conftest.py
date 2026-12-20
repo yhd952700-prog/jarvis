@@ -1563,3 +1563,22 @@ def _compat_matrix_ts_core(monkeypatch):
     client = contract.oneshot_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _support_ticket_ts_core(monkeypatch):
+    """Support ticket judgement sole authority is the TS core
+    (dual49 A): inject the explicit one-shot test transport so
+    support tests judge through sidecar/src/support-ticket.ts,
+    never a Python copy. Scoped to this core only; other cores
+    keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.support_ticket as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield

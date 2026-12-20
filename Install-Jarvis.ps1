@@ -31,7 +31,7 @@ $SourceDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 # 绝不静默用旧值装机（此前这里写死 "0.8.0"，与真源 0.6.0 已漂移）。
 $VersionPy = Join-Path $SourceDir "src\version.py"
 if (-not (Test-Path -LiteralPath $VersionPy)) { throw "找不到版本号唯一真源：$VersionPy" }
-$VersionMatch = Select-String -LiteralPath $VersionPy -Pattern '^APP_VERSION\s*=\s*"([^"]+)"' | Select-Object -First 1
+$VersionMatch = Select-String -LiteralPath $VersionPy -Pattern '^APP_VERSION\s*=\s*["'']([^"'']+)["'']' | Select-Object -First 1
 if (-not $VersionMatch) { throw "无法从 $VersionPy 解析 APP_VERSION（版本号唯一真源缺失）" }
 $Version = $VersionMatch.Matches[0].Groups[1].Value
 
@@ -311,7 +311,7 @@ function Assert-NotDowngrade([string]$Target) {
   $installed = ""
   $versionPy = Join-Path $Target "src\version.py"
   if (Test-Path -LiteralPath $versionPy -PathType Leaf) {
-    $match = Select-String -LiteralPath $versionPy -Pattern '^APP_VERSION\s*=\s*"([^"]+)"' |
+    $match = Select-String -LiteralPath $versionPy -Pattern '^APP_VERSION\s*=\s*["'']([^"'']+)["'']' |
       Select-Object -First 1
     if ($match) { $installed = $match.Matches[0].Groups[1].Value }
   }

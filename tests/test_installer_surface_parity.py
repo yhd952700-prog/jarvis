@@ -1157,3 +1157,18 @@ def test_ps1_compare_app_version_trailing_newline_strict() -> None:
     guard = PS1[PS1.index("function Compare-AppVersion"):]
     guard = guard[: guard.index("function Assert-NotDowngrade")]
     assert r"'^(\d+(?:\.\d+){0,3})\z'" in guard
+
+
+def test_app_version_read_line_anchored_both_quotes() -> None:
+    """Forty-ninth C: ISS InstalledAppVersion used a bare
+    Pos('APP_VERSION') -- a comment/docstring mentioning
+    APP_VERSION before the assignment made the downgrade guard
+    read the wrong version, while PS1/Python versioning anchor
+    at line start. PS1/ISS also only accepted double quotes
+    while src/upgrade/versioning.py accepts single or double.
+    All installer faces must line-anchor and accept both."""
+    helper = ISS[ISS.index("function InstalledAppVersion"):]
+    helper = helper[: helper.index("function PrepareToInstall")]
+    assert "#10 + 'APP_VERSION'" in helper
+    assert "Pos('APP_VERSION', Raw)" not in helper
+    assert PS1.count('\'^APP_VERSION\\s*=\\s*["\'\']([^"\'\']+)["\'\']\'') == 2

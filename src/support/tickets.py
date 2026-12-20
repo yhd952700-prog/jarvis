@@ -4,6 +4,16 @@
 closed 是终态：任何再转移（重开/改状态）都是非法状态，抛
 ``InvalidTicketTransition``，端点层转 409。未知状态值同样非法。
 
+判定唯一权威是双引擎 TS 核心
+``sidecar/src/support-ticket.ts``（IPC ``support.ticket``，
+global_legacy 桶，第四十九批 A）；本模块只是适配层，不再
+保留 Python 判定副本——create 校验/截断上限/默认 category/
+初始状态、list 状态校验/过滤/排序、transition 转移表全归
+TS。subject/body/category/reporter 文本、票 id 与路径不进
+IPC，只有空布尔、状态枚举值与 created_at 字符串排序 rank
+进。核心不可用时调用抛错 fail-closed，绝不回落本地判定
+编造工单结论。
+
 存储：数据目录单个 JSON 文件（临时文件 + os.replace 原子写，
 与 brand workspace_settings 同一套小 JSON 机制），环境变量
 ``JARVIS_SUPPORT_TICKETS_FILE`` 可覆盖路径供测试隔离。
@@ -21,11 +31,6 @@ from src._time import utc_now_iso_aware as _now_iso
 
 TICKETS_ENV = "JARVIS_SUPPORT_TICKETS_FILE"
 STATUSES = ("open", "in_progress", "closed")
-_TRANSITIONS: Dict[str, tuple] = {
-    "open": ("in_progress", "closed"),
-    "in_progress": ("closed",),
-    "closed": (),
-}
 
 _lock = threading.Lock()
 
@@ -37,6 +42,12 @@ class InvalidTicketTransition(ValueError):
 class TicketNotFound(KeyError):
     """工单不存在。"""
 
+
+def _call(method: str, params: Dict[str, Any]) -> Any:
+    from src.dual_engine import support_ticket as contract
+
+    return contract.default_client().call(
+        method, contract.GLOBAL_SPACE, params)
 
 
 def _store_path() -> Path:
@@ -76,19 +87,27 @@ def create_ticket(
     reporter: Optional[str] = None,
 ) -> Dict[str, Any]:
     subject = " ".join(str(subject).split()).strip()
-    if not subject:
+    verdict = _call("create", {
+        "subject_empty": not subject,
+        "category_empty": not category,
+    })
+    if not verdict.get("valid"):
         raise ValueError("工单标题不能为空")
+    category_text = (
+        str(verdict["default_category"])
+        if verdict.get("use_default_category") else str(category))
     ticket = {
         "id": str(uuid4()),
-        "subject": subject[:200],
-        "body": str(body or "")[:8000],
-        "category": str(category or "feedback")[:64],
+        "subject": subject[:int(verdict["subject_cap"])],
+        "body": str(body or "")[:int(verdict["body_cap"])],
+        "category": category_text[:int(verdict["category_cap"])],
         "reporter": reporter,
-        "status": "open",
+        "status": str(verdict["initial_status"]),
         "created_at": _now_iso(),
         "updated_at": _now_iso(),
         "closed_at": None,
-        "history": [{"status": "open", "at": _now_iso()}],
+        "history": [{"status": str(verdict["initial_status"]),
+                     "at": _now_iso()}],
     }
     with _lock:
         tickets = _load()
@@ -98,12 +117,24 @@ def create_ticket(
 
 
 def list_tickets(status: Optional[str] = None) -> List[Dict[str, Any]]:
-    if status is not None and status not in STATUSES:
-        raise InvalidTicketTransition(f"未知工单状态：{status}")
     tickets = _load()
-    if status:
-        tickets = [t for t in tickets if t.get("status") == status]
-    return sorted(tickets, key=lambda t: str(t.get("created_at") or ""), reverse=True)
+    texts = [str(t.get("created_at") or "") for t in tickets]
+    ranks = {text: rank for rank, text in enumerate(sorted(set(texts)))}
+    verdict = _call("list", {
+        "has_filter": status is not None,
+        "status": status if isinstance(status, str) else None,
+        "items": [
+            {
+                "status": (t.get("status")
+                           if isinstance(t.get("status"), str) else None),
+                "created_rank": ranks[texts[index]],
+            }
+            for index, t in enumerate(tickets)
+        ],
+    })
+    if not verdict.get("valid"):
+        raise InvalidTicketTransition(f"未知工单状态：{status}")
+    return [tickets[index] for index in verdict["order"]]
 
 
 def get_ticket(ticket_id: str) -> Dict[str, Any]:
@@ -114,7 +145,12 @@ def get_ticket(ticket_id: str) -> Dict[str, Any]:
 
 
 def transition_ticket(ticket_id: str, new_status: str) -> Dict[str, Any]:
-    if new_status not in STATUSES:
+    # Unknown new status is refused before the ticket lookup
+    # (deleted Python order, preserved by the TS verdict).
+    verdict = _call("check_status", {
+        "status": new_status if isinstance(new_status, str) else None,
+    })
+    if not verdict.get("valid"):
         raise InvalidTicketTransition(f"未知工单状态：{new_status}")
     with _lock:
         tickets = _load()
@@ -122,16 +158,20 @@ def transition_ticket(ticket_id: str, new_status: str) -> Dict[str, Any]:
             if ticket.get("id") != ticket_id:
                 continue
             current = str(ticket.get("status") or "open")
-            if new_status not in _TRANSITIONS.get(current, ()):
+            verdict = _call("transition", {
+                "current": current,
+                "new_status": new_status,
+            })
+            if not verdict.get("valid"):
                 raise InvalidTicketTransition(
                     f"工单状态不能从 {current} 转到 {new_status}"
                 )
-            ticket["status"] = new_status
+            ticket["status"] = str(verdict["status"])
             ticket["updated_at"] = _now_iso()
-            if new_status == "closed":
+            if verdict.get("set_closed"):
                 ticket["closed_at"] = _now_iso()
             ticket.setdefault("history", []).append(
-                {"status": new_status, "at": _now_iso()}
+                {"status": str(verdict["status"]), "at": _now_iso()}
             )
             _save(tickets)
             return ticket
