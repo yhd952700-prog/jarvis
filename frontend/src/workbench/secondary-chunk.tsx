@@ -20,3 +20,4 @@ export {
 } from "./model-usage-island";
 export { renderFilesIsland } from "./files-island";
 export { renderTaskIsland } from "./task-island";
+export { renderEvidenceIsland } from "./evidence-island";
