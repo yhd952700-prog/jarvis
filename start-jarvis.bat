@@ -17,7 +17,7 @@ for %%A in (%*) do if /i "%%~A"=="--web" (set "WEB=1") else call set "FWD=%%FWD%
 if "%WEB%"=="1" goto :web
 
 rem 1) Desktop shell needs the bundled pythonw, its entry script and the
-rem    prebuilt console page. If the package is incomplete, say so in plain
+rem    prebuilt workbench page. If the package is incomplete, say so in plain
 rem    language and stop (pythonw has no console, so this check must happen
 rem    here, before we detach).
 if not exist "runtime\pythonw.exe" (
@@ -36,9 +36,9 @@ if not exist "scripts\jarvis_desktop.py" (
   pause
   exit /b 1
 )
-if not exist "console\index.html" (
+if not exist "ui2-workbench\index.html" (
   echo.
-  echo [FAIL] 安装文件不完整：缺少控制台页面 console\index.html。
+  echo [FAIL] 安装文件不完整：缺少工作台页面 ui2-workbench\index.html。
   echo        请重新下载完整的一键安装包，解压后再试。
   echo.
   pause
@@ -69,9 +69,9 @@ if not exist "runtime\python.exe" (
   pause
   exit /b 1
 )
-if not exist "console\index.html" (
+if not exist "ui2-workbench\index.html" (
   echo.
-  echo [FAIL] 安装文件不完整：缺少控制台页面 console\index.html。
+  echo [FAIL] 安装文件不完整：缺少工作台页面 ui2-workbench\index.html。
   echo        请重新下载完整的一键安装包，解压后再试。
   echo.
   pause
