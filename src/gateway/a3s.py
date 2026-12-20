@@ -1482,31 +1482,6 @@ class ExportByTypeBody(BaseModel):
     format: str = Field("json", description="json（结构）为主；文本已含在各 section 的 text 里")
 
 
-@router.post("/export/by-type")
-def http_export_by_type(body: ExportByTypeBody,
-                        context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    """按类型导出：聊天 / 任务 / 记忆 / 文件清单，一份清单，Key 一律剔除。"""
-    return export_by_type(context.principal, body.types or [])
-
-
-@router.get("/export/tasks")
-def http_export_tasks(context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    """只导出任务（JSON），给设置里的一键导出用。"""
-    tasks = collect_tasks_export(context.principal)
-    return {"format": "jarvis.tasks.export.v1", "tasks": tasks,
-            "count": len(tasks), "text": _tasks_text(tasks),
-            "keys_included": False}
-
-
-@router.get("/export/file-list")
-def http_export_file_list(context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    """只导出文件清单（路径＋大小，不要内容），给设置里的一键导出用。"""
-    listing = collect_file_list(context.principal)
-    return {"format": "jarvis.file-list.export.v1", "files": listing,
-            "count": len(listing), "text": _file_list_text(listing),
-            "keys_included": False}
-
-
 __all__ = [
     "router",
     "add_custom_endpoint",

@@ -2304,27 +2304,6 @@ def post_run_backup_now(context=Depends(_write_principal)) -> Dict[str, Any]:
         raise HTTPException(status_code=409, detail=f"备份没跑成：{exc}") from exc
 
 
-@router.get("/backup/drills")
-def get_restore_drills(context=Depends(_principal)) -> Dict[str, Any]:
-    return {"drills": load_state().get("drills", [])}
-
-
-@router.post("/backup/offsite")
-def post_offsite(body: OffsiteBody, context=Depends(_principal)) -> Dict[str, Any]:
-    try:
-        return set_offsite_target(body.target)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
-
-
-@router.post("/backup/offsite/trigger")
-def post_offsite_trigger(context=Depends(_principal)) -> Dict[str, Any]:
-    outcome = trigger_offsite_backup()
-    if not outcome.get("ok"):
-        raise HTTPException(status_code=409, detail=outcome.get("message", "异地备份没成功"))
-    return outcome
-
-
 @router.post("/invites")
 def post_invite(body: InviteBody, context=Depends(_principal)) -> Dict[str, Any]:
     """邀请链接入口已停用（Hughes 2026-11-14 新规矩：注册改走自助注册＋

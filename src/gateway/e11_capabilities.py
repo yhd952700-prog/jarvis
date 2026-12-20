@@ -249,15 +249,6 @@ def restore_items(
     return result
 
 
-@accounts_router.post("/restore/items")
-def restore_items_endpoint(
-    payload: RestoreItemsRequest,
-    # 自助权利：恢复只写本人账号，只读成员亦可。
-    context: AccountContext = Depends(require_account_principal),
-) -> Dict[str, Any]:
-    return restore_items(context, payload)
-
-
 # --------------------------------------------------------------------------- #
 # 3/5. 逐调用传输预告 + 自定义端点登记视图
 # --------------------------------------------------------------------------- #

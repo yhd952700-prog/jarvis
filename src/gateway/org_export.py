@@ -348,40 +348,6 @@ def build_org_export_archive(
     return buffer.getvalue(), manifest
 
 
-@router.post("/org-export")
-def org_export(
-    payload: OrgExportRequest,
-    context: AccountContext = Depends(require_write_account_principal),
-) -> Response:
-    """组织级管理员导出：专门权限 + 显式确认 + 理由 + 审计。"""
-    if not context.has_scope(_accounts.SCOPE_ORG_EXPORT):
-        get_identity_manager().record_event(
-            action="account.org_export",
-            actor=context.principal,
-            target=context.principal,
-            outcome="denied",
-            details={"reason": "missing_org_export_permission"},
-        )
-        raise deny(403, "ORG_EXPORT_DENIED", "无权进行组织级导出")
-    if not payload.confirm or not str(payload.reason or "").strip():
-        raise deny(
-            400, "ORG_EXPORT_CONFIRM_REQUIRED",
-            "组织级导出须显式确认（confirm: true）并填写导出理由（reason），"
-            "理由将写审计记录。",
-        )
-    content, manifest = build_org_export_archive(
-        context, reason=str(payload.reason).strip(), accounts=payload.accounts,
-    )
-    return Response(
-        content=content,
-        media_type="application/zip",
-        headers={
-            "Content-Disposition": 'attachment; filename="jarvis-org-export.zip"',
-            "X-Jarvis-Contents": json.dumps(manifest["contents"], ensure_ascii=False),
-        },
-    )
-
-
 # --------------------------------------------------------------------------- #
 # 待归属区（无归属目标/员工：根查看与人工认领）
 # --------------------------------------------------------------------------- #
