@@ -72,8 +72,11 @@ def test_no_patch_overlap_in_replaced_modules():
         for p in (ROOT / "frontend/src").rglob("*") if p.is_file())
     assert src_files == [
         "generated/api-client.ts",
+        "lazy/monaco-editor.ts",
+        "lazy/monaco-env.d.ts",
         "sw-push.ts",
         "sw.ts",
+        "vite-env.d.ts",
         "workbench/apps-island.tsx",
         "workbench/cards-island.tsx",
         "workbench/command-palette-island.tsx",
@@ -93,6 +96,7 @@ def test_no_patch_overlap_in_replaced_modules():
         "workbench/modal-island.tsx",
         "workbench/model-usage-island.tsx",
         "workbench/notify-island.tsx",
+        "workbench/org-flow-chunk.tsx",
         "workbench/org-layout.ts",
         "workbench/org-stage-island.tsx",
         "workbench/profile-island.tsx",
@@ -102,9 +106,11 @@ def test_no_patch_overlap_in_replaced_modules():
         "workbench/skills-island.tsx",
         "workbench/task-island.tsx",
         "workbench/terminal-island.tsx",
+        "workbench/terminal-types.ts",
         "workbench/transcript-follow.ts",
         "workbench/virtual-list.tsx",
-        "workbench/voice-island.tsx"], src_files
+        "workbench/voice-island.tsx",
+        "workbench/xterm-terminal.tsx"], src_files
     pkg = (ROOT / "frontend/package.json").read_text(encoding="utf-8")
     assert "tailwind" not in pkg and "postcss" not in pkg
 
@@ -227,10 +233,10 @@ def test_terminal_files_islands_third_batch():
     assert "OpenMausBot" in files and "Apache-2.0" in files
     for src in (term, files):
         assert "dangerouslySetInnerHTML" not in src and "<style" not in src
-    # xterm deliberately absent: no pty contract, argv request/response
-    # with per-command approval; introducing it would fake a pty.
+    # xterm is the sole terminal core (trigger-fe): real chunk in
+    # ui2 assets, argv request/response with per-command approval.
     pkg = (ROOT / "frontend/package.json").read_text(encoding="utf-8")
-    assert "xterm" not in pkg
+    assert '"@xterm/xterm"' in pkg
     assert "TerminalView" in comp and "terminalOut" not in comp
     # Old string surfaces / duplicate channels gone from author source.
     author = HTML.split("__JARVIS_ISLANDS_END__", 1)[1]
@@ -1078,7 +1084,7 @@ def test_fe11_buttons_steer_reset_wired():
     assert '"/sessions/{session_id}/close"' in dc_py
     assert '"/bots/{bot_key}/browser/close"' in dc_py
     assert '"/bots/{bot_key}/terminal/sessions/{session_id}/close"' in dc_py
-    # Dark / English: no fake switch, settings stays honestly disabled.
+    # Dark / English connected (fe-dark-i18n): real optional theme + i18next.
     settings = (ROOT / "frontend/src/workbench/settings-island.tsx").read_text(
         encoding="utf-8")
     assert "深色为可选外观" in settings
@@ -1086,7 +1092,7 @@ def test_fe11_buttons_steer_reset_wired():
     author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     assert "prefers-color-scheme" not in author
-    assert "data-theme" not in author
+    assert 'html[data-theme="dark"]' in author  # optional dark theme (fe-dark-i18n)
     assert author.count("innerHTML") == 0
     assert author.count("data-act") == 0
     assert author.count("addEventListener") == 1
