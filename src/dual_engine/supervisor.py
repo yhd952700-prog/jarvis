@@ -20,6 +20,7 @@ import os
 import queue
 import random
 import secrets
+import signal
 import subprocess
 import sys
 import threading
@@ -44,6 +45,10 @@ from .protocol import (
 )
 
 logger = logging.getLogger(__name__)
+
+# signal.SIGKILL does not exist on Windows; SIGTERM there maps to
+# TerminateProcess, which is the forceful kill available.
+_SIGKILL = getattr(signal, "SIGKILL", signal.SIGTERM)
 
 # Environment passed to the child: an allowlist, so credentials present
 # in the parent environment can never leak into the sidecar process.
@@ -591,6 +596,11 @@ class SidecarSupervisor:
             self._health_probe_failures = 0
             self._stop_event.clear()
             self._restart_times.clear()
+            # cold_start_ms describes the installed child: a new
+            # start attempt (e.g. a manual restart that then fails)
+            # must not keep reporting the previous child's value
+            # beside FAILED/no child.
+            self.cold_start_ms = None
         self._set_state(SupervisorState.STARTING)
         try:
             # One startup deadline for verify + spawn: verifying
@@ -1038,6 +1048,64 @@ class SidecarSupervisor:
 
     # -- internals --------------------------------------------------------------
 
+    @staticmethod
+    def _child_env() -> dict[str, str]:
+        # One allowlist for every process the supervisor runs
+        # (verify and spawn alike): credentials in the parent
+        # environment never reach a Node runtime, pinned or not.
+        return {k: os.environ[k] for k in _ENV_ALLOWLIST
+                if k in os.environ}
+
+    @staticmethod
+    def _signal_process_group(
+            proc: subprocess.Popen, sig: int) -> None:
+        """Signal the child's whole process group (POSIX).
+
+        The child is spawned in its own session precisely so a
+        kill/shutdown can sweep grandchildren it spawned; signalling
+        only the child pid left them orphaned outside supervision
+        after emergency stop / shutdown / spawn-failure kills.
+        Falls back to the child alone when the group is already
+        gone (or on Windows, where there is no killpg)."""
+        if os.name == "posix":
+            try:
+                os.killpg(proc.pid, sig)
+                return
+            except (ProcessLookupError, PermissionError, OSError):
+                pass
+        try:
+            proc.send_signal(sig)
+        except (OSError, AttributeError):
+            with contextlib.suppress(OSError, AttributeError):
+                if sig == _SIGKILL:
+                    proc.kill()
+                else:
+                    proc.terminate()
+
+    @staticmethod
+    def _process_group_alive(proc: subprocess.Popen) -> bool:
+        if proc.poll() is None:
+            return True
+        if os.name != "posix":
+            return False
+        try:
+            os.killpg(proc.pid, 0)
+        except ProcessLookupError:
+            return False
+        except (PermissionError, OSError):
+            return True
+        return True
+
+    @classmethod
+    def _wait_process_group_dead(
+            cls, proc: subprocess.Popen, timeout_s: float) -> bool:
+        deadline = time.monotonic() + timeout_s
+        while cls._process_group_alive(proc):
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.02)
+        return True
+
     def _verify_node(self) -> None:
         # A failed re-verify must not leave the previous child's
         # version standing in status as if it were current.
@@ -1062,26 +1130,105 @@ class SidecarSupervisor:
                     "sidecar did not become ready before startup "
                     "timeout",
                 )
+        # Bounded verify read: capture_output read a flooding
+        # runtime's --version output whole into memory (and into
+        # the parse error) before any check. A version line is
+        # tiny; anything past the cap is a corrupt/fake runtime
+        # and is refused, its process group swept.
+        kwargs: dict[str, Any] = {}
+        if sys.platform == "win32":
+            kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+        else:
+            kwargs["start_new_session"] = True
         try:
-            completed = subprocess.run(
+            proc = subprocess.Popen(
                 [executable, "--version"],
-                capture_output=True,
-                text=True,
-                timeout=verify_timeout,
-                check=False,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                env=self._child_env(),
+                **kwargs,
             )
-        except (OSError, subprocess.TimeoutExpired) as exc:
+        except OSError as exc:
             raise SidecarError(
                 ErrorCode.SIDECAR_STARTUP_FAILED,
                 f"cannot execute Node runtime ({source}) "
                 f"{executable!r}: {exc}",
             ) from None
-        if completed.returncode != 0:
+        cap = 8192
+        chunks: list[bytes] = []
+        overflow: list[bool] = []
+
+        def _read_version() -> None:
+            assert proc.stdout is not None
+            total = 0
+            while True:
+                chunk = proc.stdout.read1(4096)
+                if not chunk:
+                    return
+                total += len(chunk)
+                if total > cap:
+                    overflow.append(True)
+                    return
+                chunks.append(chunk)
+
+        reader = threading.Thread(
+            target=_read_version,
+            name="dual-engine-node-verify",
+            daemon=True,
+        )
+        try:
+            reader.start()
+        except Exception:
+            self._signal_process_group(proc, _SIGKILL)
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                proc.wait(timeout=5)
+            raise
+        deadline = time.monotonic() + verify_timeout
+        while proc.poll() is None and not overflow:
+            if time.monotonic() >= deadline:
+                break
+            time.sleep(0.01)
+        if overflow:
+            self._signal_process_group(proc, _SIGKILL)
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                proc.wait(timeout=5)
+            raise SidecarError(
+                ErrorCode.SIDECAR_STARTUP_FAILED,
+                f"Node runtime --version output exceeds {cap} "
+                "bytes; refusing corrupt/fake runtime",
+            )
+        if proc.poll() is None:
+            self._signal_process_group(proc, _SIGKILL)
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                proc.wait(timeout=5)
+            raise SidecarError(
+                ErrorCode.SIDECAR_STARTUP_FAILED,
+                f"cannot execute Node runtime ({source}) "
+                f"{executable!r}: --version timed out after "
+                f"{verify_timeout:g} seconds",
+            )
+        # The runtime exited; sweep any grandchild still holding
+        # the pipe (it would otherwise outlive the verify) and
+        # give the reader a bounded moment to drain.
+        if self._process_group_alive(proc):
+            self._signal_process_group(proc, _SIGKILL)
+            self._wait_process_group_dead(proc, 2.0)
+        reader.join(timeout=1.0)
+        if proc.returncode != 0:
             raise SidecarError(
                 ErrorCode.SIDECAR_STARTUP_FAILED,
                 "Node runtime --version failed",
             )
-        version_text = completed.stdout.strip()
+        version_text = b"".join(chunks).decode(
+            "utf-8", errors="replace").strip()
+        if len(version_text) > 128:
+            raise SidecarError(
+                ErrorCode.SIDECAR_STARTUP_FAILED,
+                "Node runtime --version output is not a version "
+                f"line ({len(version_text)} chars); refusing "
+                "corrupt/fake runtime",
+            )
         version = require_supported_node(version_text)
         if source == "bundled" and version != PINNED_NODE_VERSION:
             # Fail-closed: the bundled runtime is the pinned supply
@@ -1122,7 +1269,7 @@ class SidecarSupervisor:
         if deadline is None:
             deadline = time.monotonic() + self._config.startup_timeout_s
         token = secrets.token_hex(32)
-        env = {k: os.environ[k] for k in _ENV_ALLOWLIST if k in os.environ}
+        env = self._child_env()
         kwargs: dict[str, Any] = {}
         if sys.platform == "win32":
             kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
@@ -1301,6 +1448,22 @@ class SidecarSupervisor:
         redacted = line.rstrip("\n")
         if child.token:
             redacted = redacted.replace(child.token, "[redacted]")
+            # Chunked pumps can split an echoed token across the
+            # 64KiB boundary: the first chunk ends with a token
+            # prefix and the next begins with the remaining
+            # suffix, so whole-string replacement misses both
+            # halves. Redact any >=8-char fragment at either edge.
+            token = child.token
+            for size in range(
+                    min(len(token) - 1, len(redacted)), 7, -1):
+                if redacted.endswith(token[:size]):
+                    redacted = redacted[:-size] + "[redacted]"
+                    break
+            for size in range(
+                    min(len(token) - 1, len(redacted)), 7, -1):
+                if redacted.startswith(token[-size:]):
+                    redacted = "[redacted]" + redacted[size:]
+                    break
         # Truncate after redaction (a token straddling the cut
         # must not leak a fragment): one huge line from a wedged
         # child must not pin unbounded memory in the deque.
@@ -1367,21 +1530,20 @@ class SidecarSupervisor:
             pass
         try:
             proc.wait(timeout=self._config.shutdown_grace_s)
-            return True
+            if not self._process_group_alive(proc):
+                return True
+            # Child exited gracefully but a grandchild it spawned
+            # is still in its process group: sweep the group
+            # instead of reporting a clean shutdown over an orphan.
         except subprocess.TimeoutExpired:
             pass
-        for signal_child, wait_s in ((proc.terminate, 2),
-                                     (proc.kill, 5)):
-            # already dead / raced exit: wait decides
-            with contextlib.suppress(OSError):
-                signal_child()
-            try:
-                proc.wait(timeout=wait_s)
+        for sig, wait_s in ((signal.SIGTERM, 2),
+                            (_SIGKILL, 5)):
+            self._signal_process_group(proc, sig)
+            if self._wait_process_group_dead(proc, wait_s):
                 return True
-            except subprocess.TimeoutExpired:
-                continue
         logger.error("sidecar pid=%s did not die after kill", proc.pid)
-        return proc.poll() is not None
+        return not self._process_group_alive(proc)
 
     def _kill_child(self, child: _Child) -> bool:
         """Kill and report whether the child actually died.
@@ -1395,14 +1557,14 @@ class SidecarSupervisor:
                 proc.stdin.close()
         except OSError:
             pass
-        if proc.poll() is None:
-            with contextlib.suppress(OSError):
-                proc.kill()
-            try:
-                proc.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                logger.error("sidecar pid=%s did not die after kill", proc.pid)
-        return proc.poll() is not None
+        if self._process_group_alive(proc):
+            # Whole group, not just the child: grandchildren the
+            # sidecar spawned must not survive the kill as orphans.
+            self._signal_process_group(proc, _SIGKILL)
+            if not self._wait_process_group_dead(proc, 5):
+                logger.error(
+                    "sidecar pid=%s did not die after kill", proc.pid)
+        return not self._process_group_alive(proc)
 
     def _generation_current(self, generation: int) -> bool:
         with self._lock:
@@ -1507,6 +1669,13 @@ class SidecarSupervisor:
 
     def _restart(self, dead: _Child, generation: int) -> bool:
         """Restart after a crash; False when budget exhausted or stopping."""
+        with self._lock:
+            # No child is installed during recovery: the dead
+            # child's cold-start/version must not stand in status
+            # as if current (the respawn re-measures both; a
+            # pin-gate failure re-reports the attempted version).
+            self.cold_start_ms = None
+            self._node_version = None
         self._set_state(SupervisorState.RESTARTING)
         attempt = 0
         while self._generation_current(generation):
