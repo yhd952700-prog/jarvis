@@ -864,6 +864,42 @@ body.mobile .chip,body.mobile .suggest-chip{min-height:44px}
 /* guarantees 顶层：以下 6 条声明必须胜过全部组件规则（层序保证，
    无 important 优先级）。select 只放 padding-right 一条，其余 select
    声明仍在 workbench 层受组件规则正常竞争。 */
+/* 分屏对比+打印导出（建议9/10）：overlay 单权威样式；打印规则只此一处——隐藏全部导航/工作台 chrome，只显打印文档区，
+   PDF 走浏览器打印另存，不造第二导出管线。 */
+.jc-splitprint-root{position:fixed;inset:0;z-index:130;background:var(--scrim,rgba(40,30,20,.45));overflow-y:auto;padding:18px}
+.jc-sp{background:var(--raised,#fff);color:var(--ink);border-radius:18px;max-width:1180px;margin:0 auto;padding:16px;box-shadow:0 24px 70px rgba(60,45,20,.28)}
+.jc-sp-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.jc-sp-bar b{font-size:17px}
+.jc-sp-sp{flex:1}
+.jc-sp-note{color:var(--ink2);font-size:13px;line-height:1.6}
+.jc-sp-err{color:#c6453a;font-size:13px;line-height:1.6}
+.jc-sp-primary{background:var(--amber,#c98a2d);color:#fff;border-color:transparent;font-weight:650}
+.jc-sp-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.jc-sp-col{border:1px solid var(--line);border-radius:14px;padding:12px;min-width:0;background:var(--panel,#fff)}
+.jc-sp-col h4{margin:14px 0 6px;font-size:14px}
+.jc-sp-colhead{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.jc-sp-colhead select{flex:1;min-width:150px;min-height:44px;border:1px solid var(--line);border-radius:10px;padding:8px;background:var(--paper,#fff);color:var(--ink);font-size:14px}
+.jc-sp-tasks{list-style:none;margin:0;padding:0}
+.jc-sp-tasks li{border-top:1px solid var(--line);padding:8px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}
+.jc-sp-tasks p{margin:4px 0 0;color:var(--ink2);white-space:pre-wrap}
+.jc-sp-status{margin-left:8px;font-size:12px;color:var(--amber,#c98a2d);font-weight:650}
+.jc-sp-msgs{max-height:46vh;overflow-y:auto}
+.jc-sp-msg{margin:0 0 8px;font-size:13px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere}
+.jc-print-doc{background:#fff;color:#1c1a17;border:1px solid var(--line);border-radius:12px;padding:28px;max-width:820px;margin:0 auto}
+.jc-print-doc h1{font-size:22px;margin:0 0 6px}
+.jc-print-doc h2{font-size:16px;margin:22px 0 8px;border-bottom:1px solid #ddd;padding-bottom:6px}
+.jc-print-sub{color:#666;font-size:13px;margin:0}
+.jc-print-doc pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.7 inherit;margin:0}
+@media(max-width:760px){.jc-sp-grid{grid-template-columns:1fr}.jc-splitprint-root{padding:8px}.jc-print-doc{padding:18px}}
+@media print{
+body>*:not(.jc-splitprint-root){display:none}
+.jc-splitprint-root{position:static;overflow:visible;padding:0;background:#fff}
+.jc-sp{box-shadow:none;border-radius:0;max-width:none;padding:0;background:#fff}
+.jc-sp-noprint{display:none}
+.jc-print-doc{border:0;border-radius:0;max-width:none;padding:0}
+@page{margin:16mm}
+}
+
 @layer guarantees{
 select{padding-right:34px}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none;transition:none;scroll-behavior:auto}}
@@ -5711,7 +5747,9 @@ function renderChat(){let e=emp(sel);if(!e&&state.employees.length){sel=state.em
  $("#chatState").textContent=e?`${e.role} · ${e.dept} · ${STATES[statusOf(e)].n} · 当前模型 ${modelDisplay(e.model)}`:"";
  $("#input").placeholder=e?"跟"+curName()+"说点什么…":"先创建第一位员工";$("#input").disabled=!e;
  const _ca=$("#chatActs");_ca.replaceChildren();
- if(e){const b=document.createElement("button");b.className="chip";b.textContent="员工资料";b.onclick=()=>openDrawer(e);_ca.appendChild(b)}
+ if(e){const b=document.createElement("button");b.className="chip";b.textContent="员工资料";b.onclick=()=>openDrawer(e);_ca.appendChild(b);
+  const b2=document.createElement("button");b2.className="chip";b2.textContent="分屏对比";b2.onclick=()=>{if(window.jcSplitPrint)jcSplitPrint.openCompare(e.id,"")};_ca.appendChild(b2);
+  const b3=document.createElement("button");b3.className="chip";b3.textContent="打印";b3.onclick=()=>{if(window.jcSplitPrint)jcSplitPrint.openPrint(e.id)};_ca.appendChild(b3)}
  renderChatIsland("col",e);
  renderComp(e);
 }
@@ -10791,6 +10829,8 @@ function act(a){
  else if(a==="unread"){setPref("unread",!p.unread);renderAll()}
  else if(a==="hide"){setPref("hidden",true);renderAll();toast("已从侧边栏隐藏，列表底部可恢复显示")}
  else if(a==="window"){window.open(location.pathname+"?bot="+encodeURIComponent(curId),"_blank")}
+ else if(a==="compare"){if(window.jcSplitPrint)jcSplitPrint.openCompare(curId,(typeof sel!=="undefined"&&sel&&sel!==curId)?sel:"")}
+ else if(a==="print"){if(window.jcSplitPrint)jcSplitPrint.openPrint(curId)}
  else if(a==="copy"){var cid=(e&&(e.sessionId||e.id))||curId;
    JarvisClean.copyText(cid).then(function(ok){toast(ok?"对话 ID 已复制":"复制失败："+cid)})}
  else if(a==="delete"){deleteEmp(curId)}
@@ -12552,4 +12592,136 @@ window.pairUnbind=pairUnbind;
  JarvisClean.onReady(apply);
  setTimeout(apply,1500);
 })();
-</script></body></html>
+</script><script>
+/* 分屏对比+打印导出宿主桥（建议9/10，split-print-island.tsx）：
+   状态权威仍 store，数据只经 adapter 单通道真读后端——每列
+   loadHistoryBySession(该员工 sessionId, 该员工 spaceId) 空间门
+   照旧 + listBotTasks；打印会话复用既有 exportChat，不造第二
+   导出。员工只从当前空间过滤后的可见名册取（空间门），深链
+   ?bot=X&compare=Y / ?bot=X&print=1 不在可见名册即明示未打开。
+   新窗口打开沿用既有 ?bot= 直达。演示/未连接明示，不造假数据。 */
+(function(){
+"use strict";
+var root=null,isl=null,opener=null;
+var st={mode:"compare",cols:[null,null],printTitle:"",printSubtitle:"",
+ printSections:[],printLoading:false,printError:"",notice:""};
+var TST={pending:"待执行",pending_assignment:"待指派",running:"执行中",
+ reviewing:"复核中",completed:"已完成",failed:"失败",cancelled:"已取消"};
+function live(){return !!(window.JarvisAdapter&&JarvisAdapter.live)}
+function emps(){var all=(typeof state!=="undefined"&&state.employees)||[];
+ var f=window._spaceFilter||"";
+ return f?all.filter(function(e){return e.companyId===f}):all.slice()}
+function empById(id){return emps().filter(function(e){return e.id===id})[0]||null}
+function blankCol(e){return{botId:e?e.id:"",name:e?e.name:"",role:e?e.role:"",
+ loading:false,error:"",messages:[],tasks:[]}}
+function mapTask(t){var r=t.result||t.output||t.summary||t.result_text||"";
+ return{id:String(t.id||t.task_id||""),
+  title:String(t.title||t.name||t.instruction||"未命名任务"),
+  statusLabel:TST[t.status]||String(t.status||""),
+  result:(typeof r==="string"?r:JSON.stringify(r)).slice(0,600)}}
+function snap(){return{live:live(),mode:st.mode,
+ employees:emps().map(function(e){return{id:e.id,name:e.name,role:e.role}}),
+ columns:st.cols,printTitle:st.printTitle,printSubtitle:st.printSubtitle,
+ printSections:st.printSections,printLoading:st.printLoading,
+ printError:st.printError,notice:st.notice}}
+function render(){if(isl)isl.render(snap())}
+function ensure(){if(root)return true;
+ var boot=window.JarvisIslandsBoot;
+ if(!boot||!boot.mountSplitPrintIsland){toast("分屏组件未就绪");return false}
+ root=document.createElement("div");root.className="jc-splitprint-root";
+ root.setAttribute("role","dialog");
+ root.setAttribute("aria-label","分屏对比与打印导出");
+ document.body.appendChild(root);
+ isl=boot.mountSplitPrintIsland(root,bridge);return true}
+function close(){if(isl){try{isl.unmount()}catch(e){}isl=null}
+ if(root){root.remove();root=null}
+ if(opener&&opener.isConnected)opener.focus();opener=null}
+function loadCol(side){var col=st.cols[side],e=empById(col.botId);
+ if(!e){col.error="该员工不在当前可见范围（空间门），不显示。";render();return}
+ col.name=e.name;col.role=e.role;col.error="";
+ if(!live()){col.loading=false;col.messages=[];col.tasks=[];render();return}
+ col.loading=true;render();var A=window.JarvisAdapter;
+ Promise.all([
+  A.loadHistoryBySession(e.sessionId||("workbench-"+e.id),e.spaceId||undefined)
+   .then(function(r){return{msgs:(r.messages||[]).slice(-20)}},
+    function(err){return{err:A.errorText(err)}}),
+  A.listBotTasks(e.id,e.name)
+   .then(function(rows){return{tasks:(rows||[]).slice(0,10).map(mapTask)}},
+    function(err){return{err:A.errorText(err)}})
+ ]).then(function(parts){if(!root||st.cols[side].botId!==e.id)return;
+  var errs=[];parts.forEach(function(p){if(p.err)errs.push(p.err)});
+  col.messages=parts[0].msgs||[];col.tasks=parts[1].tasks||[];
+  col.error=errs.length?("读取失败："+errs.join("；")):"";
+  col.loading=false;render()})}
+function openCompare(aId,bId){if(!ensure())return;opener=document.activeElement;
+ st.mode="compare";st.notice="";var list=emps();
+ var cur=(typeof sel!=="undefined")?sel:"";
+ var a=empById(aId)||empById(cur)||list[0];
+ var b=empById(bId)||list.filter(function(e){return !a||e.id!==a.id})[0]||a;
+ st.cols=[blankCol(a),blankCol(b)];render();
+ if(a)loadCol(0);if(b&&b!==a)loadCol(1)}
+function taskLines(tasks){if(!tasks.length)return"（暂无任务记录）";
+ return tasks.map(function(t){return"· "+t.title+"（"+t.statusLabel+"）"+
+  (t.result?"\n  "+t.result:"")}).join("\n")}
+function colSection(col){var lines=["最近任务：",taskLines(col.tasks),"","最近对话："];
+ if(!col.messages.length)lines.push("（暂无对话记录）");
+ col.messages.forEach(function(m){
+  lines.push((m.role==="user"?"你":col.name)+"："+m.text)});
+ return{heading:col.name+"（"+col.role+"）",body:lines.join("\n")}}
+function openPrintCompare(){st.mode="print";st.printTitle="分屏对比结果";
+ st.printSubtitle=new Date().toLocaleString()+(live()?" · 两份结果对比（后端真数据）":" · 原型模式未连接后端，无真数据");
+ st.printSections=st.cols.map(colSection);
+ st.printLoading=false;st.printError="";render()}
+function openPrint(botId){if(!ensure())return;opener=document.activeElement;
+ var e=empById(botId)||empById((typeof sel!=="undefined")?sel:"")||emps()[0];
+ if(!e){toast("先创建一位员工");return}
+ st.mode="print";st.printTitle=e.name+" · 报告 / 任务结果 / 会话";
+ st.printSubtitle=new Date().toLocaleString()+" · "+e.role+"（后端真数据）";
+ st.printSections=[];st.printError="";
+ if(!live()){st.printLoading=false;
+  st.printSections=[{heading:"未连接后端",
+   body:"原型模式未连接后端，连接后从后端读取导出内容，不打印假数据。"}];
+  render();return}
+ st.printLoading=true;render();var A=window.JarvisAdapter;
+ Promise.all([
+  A.exportChat(e.sessionId||("workbench-"+e.id),"md")
+   .then(function(d){return{body:String((d&&d.content)||"")}},
+    function(err){return{err:A.errorText(err)}}),
+  A.listBotTasks(e.id,e.name)
+   .then(function(rows){return{tasks:(rows||[]).slice(0,20).map(mapTask)}},
+    function(err){return{err:A.errorText(err)}})
+ ]).then(function(parts){if(!root)return;st.printLoading=false;
+  var errs=[];parts.forEach(function(p){if(p.err)errs.push(p.err)});
+  if(errs.length&&!parts[0].body&&!(parts[1].tasks||[]).length)
+   st.printError="读取失败："+errs.join("；");
+  st.printSections=[
+   {heading:"任务结果",body:taskLines(parts[1].tasks||[])},
+   {heading:"会话记录（既有导出）",body:parts[0].body||"（暂无会话记录）"}];
+  render()})}
+var bridge={
+ onPickColumn:function(side,id){st.cols[side]=blankCol(empById(id));
+  render();loadCol(side)},
+ onSwap:function(){st.cols=[st.cols[1],st.cols[0]];render()},
+ onOpenWindow:function(id){
+  window.open(location.pathname+"?bot="+encodeURIComponent(id),"_blank")},
+ onPrintCompare:openPrintCompare,
+ onBackToCompare:function(){st.mode="compare";render()},
+ onDoPrint:function(){window.print()},
+ onClose:close};
+window.jcSplitPrint={openCompare:openCompare,openPrint:openPrint,close:close};
+JarvisClean.on(document,"keydown",function(ev){
+ if(ev.key==="Escape"&&root)close()});
+try{var q=new URLSearchParams(location.search);
+ var cb=q.get("compare"),pr=q.get("print"),bot=q.get("bot");
+ if(cb||pr){var tries=0;
+  var tick=function(){tries++;
+   if(bot&&empById(bot)){pick(bot);
+    if(cb){if(empById(cb))openCompare(bot,cb);
+     else toast("对比员工不在当前可见范围（空间门），未打开分屏。")}
+    else openPrint(bot);return}
+   if(tries<12){setTimeout(tick,700);return}
+   toast("链接里的员工不在当前可见范围（空间门），未打开。")};
+  setTimeout(tick,900)}}catch(e){}
+})();
+</script>
+</body></html>
