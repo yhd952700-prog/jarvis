@@ -134,7 +134,7 @@ def test_ops_rows_host_wiring_not_lost_in_merge():
     # 岛面行与快照字段
     for row in ("操作台待办", "企业知识库", "操作台账本", "技能运行",
                 "操作台舰队", "操作台日报", "看临期文档", "查工具名单",
-                "例行汇总"):
+                "例行运行"):
         assert row in island, row
     for field in ("inbox", "kb", "kbDetail", "ledger", "skillRun",
                   "fleet", "daily"):
