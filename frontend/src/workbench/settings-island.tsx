@@ -57,8 +57,10 @@ export interface SettingsSnapshot {
     auditTrend: string; auditTrendState: string; auditTrendTag: string;
     backupSnap: string; backupSnapState: string; backupSnapTag: string;
     learning: string; learningState: string; learningTag: string;
+    memorySleep: string; memorySleepState: string; memorySleepTag: string;
     evolution: string; evolutionState: string; evolutionTag: string;
     federation: string; federationState: string; federationTag: string;
+    radar: string; radarState: string; radarTag: string;
     twin: string; twinState: string; twinTag: string;
     beSuggestC: string; beSuggestCState: string; beSuggestCTag: string;
     redteam: string; redteamState: string; redteamTag: string;
@@ -276,6 +278,12 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
       </Line>
       <Line t="外部协作与成本路由" d={o.federation} state={o.federationState}>
         <Tag t={o.federationTag} />
+      </Line>
+      <Line t="记忆睡眠" d={o.memorySleep} state={o.memorySleepState}>
+        <Tag t={o.memorySleepTag} />
+      </Line>
+      <Line t="机会风险雷达" d={o.radar} state={o.radarState}>
+        <Tag t={o.radarTag} />
       </Line>
       <Line t="推演与孪生" d={o.twin} state={o.twinState}>
         <Tag t={o.twinTag} />

@@ -246,6 +246,7 @@ INTERNAL_SERVICE_DENIED_ACTIONS: frozenset = frozenset({
     # require_human_principal, so default_deny + human_sovereignty is exactly
     # the intended gate.
     "memory.auto_cleanup",
+    "memory.sleep_consolidate",
     "memory.delete_by_key_prefix",
     # 精确删除单条记忆（画像纠正）同样是不可逆的用户数据删除，且外部入口
     # 只有 require_human_principal 的 DELETE /v1/profile/facts|preferences/{key}；
