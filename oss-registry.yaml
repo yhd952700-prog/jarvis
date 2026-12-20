@@ -322,6 +322,49 @@ components:
       知识库 DOCX 正文与段落样式名（Heading 1..6）提取，供结构化分块生成
       heading_path（src/knowledge/extractors.py）。选 docx2txt 会丢失标题层级，
       mammoth 转 HTML 并引入额外依赖。MIT，无 copyleft 传染。
+  - name: openpyxl
+    import_name: openpyxl
+    license: MIT
+    category: document-parsing
+    used: "yes"
+    risk: low
+    action: >-
+      知识库 XLSX 只读流式提取（src/knowledge/extractors.py 单一出口，
+      全球新缺口分片 A 2026-12-19；企业 KB 手写 zip/XML 表格解析已删）。
+      dist-info 实测 3.1.5 MIT，传递 et-xmlfile MIT。锁/SBOM 再生归合并协调员。
+  - name: python-pptx
+    import_name: pptx
+    license: MIT
+    category: document-parsing
+    used: "yes"
+    risk: low
+    action: >-
+      知识库 PPTX 幻灯片文本/表格/讲者备注提取，页码同 PDF 口径保留
+      （src/knowledge/extractors.py）。dist-info 实测 1.0.2 MIT，
+      lxml/Pillow 已在树内。锁/SBOM 再生归合并协调员。
+  - name: odfpy
+    import_name: odf
+    license: Apache-2.0
+    category: document-parsing
+    used: "yes"
+    risk: review
+    acknowledged: >-
+      odfpy 1.4.1 为 Apache-2.0/GPL/LGPL 多许可（dist-info classifiers
+      实测）；本项目选 Apache-2.0、原样使用不修改其源码，故无 copyleft
+      传染。传递 defusedxml（PSFL）使 ODF XML 实体展开被拒。升级时须
+      复核许可选项仍含 Apache-2.0。锁/SBOM 再生归合并协调员。
+    action: 知识库 ODT/ODS/ODP 提取（src/knowledge/extractors.py）。
+  - name: olefile
+    import_name: olefile
+    license: BSD-2-Clause
+    category: document-parsing
+    used: "yes"
+    risk: low
+    action: >-
+      知识库 MSG（Outlook OLE/CFB 容器）读取（src/knowledge/extractors.py）。
+      dist-info 实测 0.47 BSD。主流 extract-msg 为 GPL-3.0 受限不引入；
+      只在 olefile 之上读 MS-OXMSG 文档化的 MAPI 属性流
+      （主题/正文/发件人/附件）。锁/SBOM 再生归合并协调员。
   - name: lxml
     import_name: lxml
     license: BSD-3-Clause

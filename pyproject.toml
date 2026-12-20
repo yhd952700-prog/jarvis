@@ -410,6 +410,23 @@ dependencies = [
     # 三者均已登记 oss-registry.yaml；requirements.txt 已锁定实测版本。
     "pypdf>=5.0.0",
     "python-docx>=1.1.0",
+    # ---- 文档全格式解析（全球新缺口分片 A，2026-12-19；单一提取出口
+    # src/knowledge/extractors.py，企业 KB 手写 XLSX 解析已删）----
+    # openpyxl：XLSX 只读流式提取。MIT（dist-info 实测 3.1.5；传递
+    #   et-xmlfile MIT）。python-pptx：PPTX 幻灯片/表格/讲者备注。
+    #   MIT（实测 1.0.2；lxml/Pillow 已在树内）。
+    # odfpy：ODT/ODS/ODP。Apache-2.0/GPL/LGPL 多许可中选 Apache-2.0
+    #   原样使用不改源码（实测 1.4.1；传递 defusedxml PSFL，ODF XML
+    #   实体展开被拒）。olefile：MSG 的 OLE/CFB 容器读取，BSD-2-Clause
+    #   （实测 0.47）；主流 extract-msg 为 GPL-3.0 受限不引入，只在其上
+    #   读 MS-OXMSG 文档化的 MAPI 属性流。EML 走标准库 email（PSF-2.0）。
+    #   Apache Tika 需 JVM，按引擎审计维持触发式不引入。
+    # 四者均已登记 oss-registry.yaml；uv.lock/requirements/SBOM 再生归
+    # 合并协调员串行（与既有批次同口径），本片只改声明、不碰锁文件。
+    "openpyxl>=3.1.0",
+    "python-pptx>=1.0.0",
+    "odfpy>=1.4.0",
+    "olefile>=0.47",
     # ---- 2026-11-08 依赖门禁实测漏网的两个直接 import（先报后批后补声明）----
     #
     # anyio：src/gateway/main.py:1432 在启动预热里直接 ``import anyio``

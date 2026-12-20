@@ -10004,6 +10004,8 @@ function opsKbView(){
   +Number(d.chunks||0)+" 块 · 分类 "+Number(d.categories||0)+" 个"
   +" · 已过期 "+expired+" 篇 · 30 天内临期 "+expiring+" 篇"
   +" · "+(opsSt.kbScoped?"当前空间口径，后端验成员":"全部可见口径")
+  +((d.supported_types&&d.supported_types.length)
+    ?" · 支持格式 "+d.supported_types.join(" / "):"")
   +"，计数行不摊文档名单，临期名单点「看临期文档」，文档处理走既有知识中心面";
  if(expired>0||expiring>0)return{state:"warning",
   tag:expired>0?("已过期 "+expired+" 篇"):("临期 "+expiring+" 篇"),
