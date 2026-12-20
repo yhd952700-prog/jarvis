@@ -33,7 +33,7 @@ Why this module exists
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta, timezone
 import hashlib
 import hmac
 import json

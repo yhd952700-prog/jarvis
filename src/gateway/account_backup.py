@@ -51,6 +51,7 @@ from .account_context import (
 from .account_context import (
     require_account_principal as _require_account_principal,
 )
+from src._time import utc_now_iso as _now_iso
 
 #: 备份与登录令牌的边界：导出只读，不轮换本机签名密钥。
 _TOKEN_POLICY: Dict[str, Any] = {
@@ -412,12 +413,6 @@ def _bundle_error(exc: Exception) -> _accounts.AccountError:
     if isinstance(exc, _backup.BundleError):
         return _account_error(exc.status_code, exc.code, exc.message)
     return _account_error(400, "BUNDLE_INVALID", "凭据包无效或口令错误")
-
-
-def _now_iso() -> str:
-    from src._time import utc_now
-
-    return utc_now().isoformat()
 
 
 def _b64(raw: bytes) -> str:

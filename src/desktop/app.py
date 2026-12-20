@@ -2317,13 +2317,6 @@ class DesktopApp:
         self._local_token_retry_at = 0.0
         logger.info("evt=auth.expired 令牌已失效，下一轮经本机会话重取")
 
-    def _auto_login_has_credential(self) -> bool:
-        auto = self._auto_login
-        try:
-            return bool(auto is not None and auto.has_credential())
-        except Exception:  # noqa: BLE001 - 只影响菜单置灰
-            return False
-
     def _apply_tray_snapshot(self, snapshot: Any) -> None:
         """应用一次真实状态快照：刷新菜单数量、图标与 tooltip。"""
         if not isinstance(snapshot, dict) or self._closing:

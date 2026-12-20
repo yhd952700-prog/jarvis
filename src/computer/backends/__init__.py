@@ -11,7 +11,7 @@ kind=fake 无显式 allow_fake=True 即拒绝；非 win32 默认桌面后端
 from __future__ import annotations
 
 import sys
-from typing import Any, Optional, Tuple
+from typing import Any, Tuple
 
 from .browser import BrowserComputerBackend
 from .fake import FakeComputerBackend

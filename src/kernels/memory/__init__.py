@@ -14,7 +14,7 @@ entries it consolidates) or ``clear`` (which wipes the store).
 - Correlation with event system for audit trails
 """
 from __future__ import annotations
-from src.kernels._base import KernelLifecycle, KernelStateError
+from src.kernels._base import Kernel, KernelLifecycle
 
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -291,7 +291,7 @@ def _entry_from_row(row: Dict[str, Any]) -> MemoryEntry:
 
 
 @dataclass
-class MemoryKernel:
+class MemoryKernel(Kernel):
     """Complete Memory Kernel implementation.
 
     持久化：``db_path=None`` 时走默认落盘路径（env ``MEMORY_DB_PATH``，兜底
@@ -997,23 +997,6 @@ class MemoryKernel:
                     self._entries[old_hash] = cached
                 raise
             return found
-
-    def initialize(self) -> None:
-        self.lifecycle = KernelLifecycle.READY
-
-    def shutdown(self) -> None:
-        self.lifecycle = KernelLifecycle.STOPPED
-
-    def pause(self) -> None:
-        if self.lifecycle not in (KernelLifecycle.READY, KernelLifecycle.UNINITIALIZED):
-            raise KernelStateError(f"cannot pause from {self.lifecycle}")
-        self.lifecycle = KernelLifecycle.PAUSED
-
-    def resume(self) -> None:
-        if self.lifecycle is not KernelLifecycle.PAUSED:
-            raise KernelStateError(f"cannot resume from {self.lifecycle}")
-        self.lifecycle = KernelLifecycle.READY
-
 
 # Global memory kernel instance
 _global_kernel: Optional[MemoryKernel] = None

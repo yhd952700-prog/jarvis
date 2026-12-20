@@ -12,7 +12,7 @@ traceability, and scope-based access control.
 - Support capability deprecation and migration
 """
 from __future__ import annotations
-from src.kernels._base import KernelLifecycle, KernelStateError
+from src.kernels._base import Kernel, KernelLifecycle
 
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -106,7 +106,7 @@ class ScopeCheckResult:
     traceability: List[str]
 
 
-class CapabilityRegistry:
+class CapabilityRegistry(Kernel):
     """Authoritative capability registry with traceability."""
     lifecycle: KernelLifecycle = KernelLifecycle.UNINITIALIZED
 
@@ -290,23 +290,6 @@ class CapabilityRegistry:
 
     def count_active(self) -> int:
         return sum(1 for c in self._capabilities.values() if c.status == CapabilityStatus.ACTIVE)
-
-    def initialize(self) -> None:
-        self.lifecycle = KernelLifecycle.READY
-
-    def shutdown(self) -> None:
-        self.lifecycle = KernelLifecycle.STOPPED
-
-    def pause(self) -> None:
-        if self.lifecycle not in (KernelLifecycle.READY, KernelLifecycle.UNINITIALIZED):
-            raise KernelStateError(f"cannot pause from {self.lifecycle}")
-        self.lifecycle = KernelLifecycle.PAUSED
-
-    def resume(self) -> None:
-        if self.lifecycle is not KernelLifecycle.PAUSED:
-            raise KernelStateError(f"cannot resume from {self.lifecycle}")
-        self.lifecycle = KernelLifecycle.READY
-
 
 # Global registry instance
 _global_registry: Optional[CapabilityRegistry] = None

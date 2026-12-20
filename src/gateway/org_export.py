@@ -40,17 +40,12 @@ from .export_authorization import (
     list_grants,
     revoke_grant,
 )
+from src._time import utc_now_iso as _now_iso
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/v1/accounts", tags=["accounts"])
 knowledge_router = APIRouter(prefix="/v1/knowledge", tags=["knowledge"])
-
-
-def _now_iso() -> str:
-    from src._time import utc_now
-
-    return utc_now().isoformat()
 
 
 # --------------------------------------------------------------------------- #

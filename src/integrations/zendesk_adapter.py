@@ -274,9 +274,6 @@ class ZendeskAdapter(BaseIntegrationAdapter):
         self._logger.info("Disconnected from Zendesk")
         return True
 
-    def is_connected(self) -> bool:
-        return self._status == ConnectionStatus.CONNECTED
-
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
             "current_user_id": self._current_user_id,
@@ -1083,16 +1080,6 @@ class ZendeskAdapter(BaseIntegrationAdapter):
         credentials = f"{username}:{password}".encode("utf-8")
         encoded = base64.b64encode(credentials).decode("utf-8")
         return f"Basic {encoded}"
-
-    def _api_call(self, method: str, path: str,
-                  params: Optional[Dict[str, Any]] = None,
-                  json_body: Optional[Dict[str, Any]] = None,
-                  _retry_count: int = 0) -> Any:
-        """Make a Zendesk API call with retry."""
-        return self._call_with_rate_limit_retry(
-            lambda: self._make_request(method, path, params, json_body),
-            _retry_count,
-        )
 
     def _make_request(self, method: str, path: str,
                       params: Optional[Dict[str, Any]],

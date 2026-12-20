@@ -26,7 +26,7 @@ REALITY CHECK — protocol surface (do not overstate):
                 Treat A2A/MCP/GRPC as PLANNED / not-implemented here.
 """
 from __future__ import annotations
-from src.kernels._base import KernelLifecycle, KernelStateError, is_servable
+from src.kernels._base import Kernel, KernelLifecycle, is_servable
 
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -401,7 +401,7 @@ class WebSocketAdapter(ProtocolAdapter):
         return None
 
 
-class NetworkBus:
+class NetworkBus(Kernel):
     """Unified network communication bus."""
     lifecycle: KernelLifecycle = KernelLifecycle.UNINITIALIZED
 
@@ -781,9 +781,6 @@ class NetworkBus:
                 "history_persist_errors": list(self._history_errors),
             }
 
-    def initialize(self) -> None:
-        self.lifecycle = KernelLifecycle.READY
-
     def shutdown(self) -> None:
         self.lifecycle = KernelLifecycle.STOPPED
         # Release whatever the adapters hold (e.g. the httpx connection pool).
@@ -798,17 +795,6 @@ class NetworkBus:
                 logger.warning(
                     "failed to close %s adapter: %s", protocol.value, exc
                 )
-
-    def pause(self) -> None:
-        if self.lifecycle not in (KernelLifecycle.READY, KernelLifecycle.UNINITIALIZED):
-            raise KernelStateError(f"cannot pause from {self.lifecycle}")
-        self.lifecycle = KernelLifecycle.PAUSED
-
-    def resume(self) -> None:
-        if self.lifecycle is not KernelLifecycle.PAUSED:
-            raise KernelStateError(f"cannot resume from {self.lifecycle}")
-        self.lifecycle = KernelLifecycle.READY
-
 
 # Global network bus instance
 _global_bus: Optional[NetworkBus] = None

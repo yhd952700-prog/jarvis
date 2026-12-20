@@ -263,9 +263,6 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         self._logger.info("Disconnected from ClickUp")
         return True
 
-    def is_connected(self) -> bool:
-        return self._status == ConnectionStatus.CONNECTED
-
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
             "username": self._username,

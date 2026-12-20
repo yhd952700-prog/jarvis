@@ -22,7 +22,6 @@ from typing import Any, Dict, List, Optional
 from src.computer.terminal.config import (
     DEFAULT_TIMEOUT_SECONDS,
     MAX_OUTPUT_BYTES,
-    MAX_TIMEOUT_SECONDS,
     TerminalConfig,
 )
 from src.computer.terminal.env_policy import child_env, scrub_secret_values

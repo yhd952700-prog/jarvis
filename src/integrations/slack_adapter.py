@@ -173,15 +173,6 @@ class SlackAdapter(BaseIntegrationAdapter):
         self._logger.info("Disconnected from Slack")
         return True
 
-    def is_connected(self) -> bool:
-        """
-        Check if connected to Slack.
-
-        Returns:
-            True if status is CONNECTED.
-        """
-        return self._status == ConnectionStatus.CONNECTED
-
     def get_status(self) -> IntegrationStatus:
         """
         Get current adapter status.

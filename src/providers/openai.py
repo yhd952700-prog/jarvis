@@ -29,23 +29,14 @@ For real OpenAI calls use :class:`src.ai.providers.OpenAIProvider`
 
 from __future__ import annotations
 
-import os
 from typing import Any
 
-from src.providers.llm_base import LLMProvider, ProviderNotConfiguredError
-
-#: Repo-wide opt-in for simulated execution. Read live (never cached) so a test
-#: or demo can flip it for a single call -- the same semantics as the kernel's
-#: ``simulated_execution_enabled()``. Deliberately NOT imported from the kernel:
-#: a provider adapter must not depend on an upper execution layer.
-_SIMULATION_OPT_IN_ENV = "JARVIS_ALLOW_SIMULATED_EXECUTION"
-_TRUTHY_ENV_VALUES = frozenset({"1", "true", "yes", "on"})
-
-
-def _simulation_opted_in() -> bool:
-    """Whether the operator explicitly opted into simulated results."""
-    value = (os.environ.get(_SIMULATION_OPT_IN_ENV) or "").strip().lower()
-    return value in _TRUTHY_ENV_VALUES
+from src.providers.llm_base import (
+    SIMULATION_OPT_IN_ENV as _SIMULATION_OPT_IN_ENV,
+    LLMProvider,
+    ProviderNotConfiguredError,
+    simulation_opted_in as _simulation_opted_in,
+)
 
 
 class OpenAIProvider(LLMProvider):

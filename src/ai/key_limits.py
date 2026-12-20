@@ -31,6 +31,7 @@ from typing import Any, Dict, List, Optional
 
 from src.common.data_paths import resolve_store_path
 from src.common.sqlite_no_mmap import apply_no_mmap
+from src._time import utc_now_iso as _now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -59,12 +60,6 @@ CREATE TABLE IF NOT EXISTS key_limits (
     updated_by     TEXT NOT NULL DEFAULT ''
 )
 """
-
-
-def _now_iso() -> str:
-    from src._time import utc_now
-
-    return utc_now().isoformat()
 
 
 def _audit(action: str, actor: str, config_id: str, outcome: str, **fields: Any) -> None:

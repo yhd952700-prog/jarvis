@@ -29,6 +29,7 @@ from .channels import DEFAULT_CHANNEL, eligible_releases, infer_channel
 from .errors import ManifestError, PackageValidationError
 from .filemanifest import normalize_entries
 from .models import ReleaseInfo
+from src.ai.net_guard import coerce_ip_address as _coerce_address
 
 _HEX64 = re.compile(r"^[0-9a-f]{64}$")
 _MANIFEST_SCHEMA = "jarvis.release-manifest/1"
@@ -56,12 +57,6 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
         raise ManifestError(
             f"更新源禁止重定向（收到 HTTP {code}）；请直接在配置里填写最终地址。"
         )
-
-
-def _coerce_address(address):
-    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
-        return address.ipv4_mapped
-    return address
 
 
 def validate_remote_url(

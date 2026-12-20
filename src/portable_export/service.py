@@ -40,6 +40,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from .sentinel import assert_clean
+from src.common.csv_guard import csv_safe_cell as _csv_cell
 
 #: 导出格式标识与版本。格式文档：docs/portable-export-format.md。
 FORMAT_NAME = "jarvis.portable-export"
@@ -203,13 +204,6 @@ def _csv_bytes(header: List[str], rows: List[List[Any]]) -> bytes:
     for row in rows:
         writer.writerow([_csv_cell(value) for value in row])
     return stream.getvalue().encode("utf-8")
-
-
-def _csv_cell(value: Any) -> Any:
-    """防 CSV 公式注入（与 data_portability 同口径）。"""
-    if isinstance(value, str) and value[:1] in ("=", "+", "-", "@", "\t", "\r"):
-        return "'" + value
-    return value
 
 
 def _safe_name(value: Any, fallback: str = "item") -> str:

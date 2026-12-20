@@ -63,6 +63,7 @@ from src.common.atomic_write import atomic_write_bytes, atomic_write_text
 from src.common.data_paths import data_root
 from ..kernels.identity import _accounts, get_identity_manager
 from .account_context import deny
+from src.common.fs_permissions import chmod_owner_only as _secure_chmod
 
 logger = logging.getLogger(__name__)
 
@@ -253,14 +254,6 @@ def _load_or_create_key() -> bytes:
     except OSError as exc:
         raise TotpStoreError(f"无法保存 TOTP 密钥文件：{exc}") from exc
     return key
-
-
-def _secure_chmod(path: str) -> None:
-    try:
-        os.chmod(path, 0o600)
-    except OSError:
-        # Windows 上 0600 没有同等语义：不阻断，文件仍在数据目录内。
-        pass
 
 
 def _encrypt_secret(principal: str, secret: str) -> str:

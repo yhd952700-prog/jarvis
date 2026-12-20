@@ -277,9 +277,6 @@ class ShopifyAdapter(BaseIntegrationAdapter):
         self._logger.info("Disconnected from Shopify")
         return True
 
-    def is_connected(self) -> bool:
-        return self._status == ConnectionStatus.CONNECTED
-
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
             "shop_name": self._shop_name,
@@ -1200,16 +1197,6 @@ class ShopifyAdapter(BaseIntegrationAdapter):
                     if "page_info" in params:
                         return params["page_info"][0]
         return None
-
-    def _api_call(self, method: str, path: str,
-                  params: Optional[Dict[str, Any]] = None,
-                  json_body: Optional[Dict[str, Any]] = None,
-                  _retry_count: int = 0) -> Any:
-        """Make a Shopify API call with retry on rate limits."""
-        return self._call_with_rate_limit_retry(
-            lambda: self._make_request(method, path, params, json_body),
-            _retry_count,
-        )
 
     def _make_request(self, method: str, path: str,
                       params: Optional[Dict[str, Any]],

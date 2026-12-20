@@ -34,6 +34,20 @@ from .windows_acl import dacl_is_current_user_only
 logger = logging.getLogger("jarvis.common.fs_permissions")
 
 
+def chmod_owner_only(path) -> None:
+    """best-effort ``chmod 0o600``（fail-open）。
+
+    与 restrict_to_current_user 的区别：不做 Windows ACL 收紧与读回复核，
+    只给已在数据目录内的秘密文件加 POSIX owner-only 位；Windows 上
+    0600 没有同等语义，失败不阻断。此前 gateway.totp 与
+    voice.voiceprint 各写一份。
+    """
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+
+
 def restrict_to_current_user(path: Path) -> bool:
     """把文件/目录收紧为「仅当前用户可访问」，返回实际 ACL 的复核结果。"""
     target = Path(path)

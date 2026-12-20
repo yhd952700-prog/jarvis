@@ -88,6 +88,11 @@ def utc_now() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
+def utc_now_iso() -> str:
+    """``utc_now().isoformat()`` 唯一出口（naive UTC 口径同 utc_now）。"""
+    return utc_now().isoformat()
+
+
 def stable_utc_now() -> datetime:
     """``utc_now()`` 的防跳变版本：忽略大幅墙钟改动，按单调时钟推进。
 
@@ -103,4 +108,5 @@ __all__ = [
     "stable_now_epoch",
     "stable_utc_now",
     "utc_now",
+    "utc_now_iso",
 ]

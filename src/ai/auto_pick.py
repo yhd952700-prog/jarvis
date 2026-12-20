@@ -28,6 +28,7 @@ from typing import Any, Dict, List, Optional
 from src.ai.context_budget import estimate_tokens
 from src.ai.cost_routing import grade_turn
 from src.common.data_paths import resolve_store_path
+from src.models.registry import registry_price_per_1k as _registry_price
 
 logger = logging.getLogger(__name__)
 
@@ -95,13 +96,6 @@ def auto_pick_enabled(path: Optional[str] = None) -> bool:
 
 
 # ─── 候选发现 ────────────────────────────────────────────────
-
-
-def _registry_price(model_name: Optional[str]) -> Optional[float]:
-    """委托唯一权威 ``src.models.registry.registry_price_per_1k``。"""
-    from src.models.registry import registry_price_per_1k
-
-    return registry_price_per_1k(model_name)
 
 
 def _discover_candidates() -> List[Dict[str, Any]]:

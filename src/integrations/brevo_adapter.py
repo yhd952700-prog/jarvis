@@ -297,9 +297,6 @@ class BrevoAdapter(BaseIntegrationAdapter):
         self._logger.info("Disconnected from Brevo")
         return True
 
-    def is_connected(self) -> bool:
-        return self._status == ConnectionStatus.CONNECTED
-
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
             "account_email": self._account_email,

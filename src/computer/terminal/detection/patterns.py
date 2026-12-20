@@ -11,7 +11,6 @@ prompting live here.
 
 import bisect
 import fnmatch
-import functools
 import os
 import re
 import shlex
@@ -31,17 +30,18 @@ from src.computer.terminal.detection.parser_budget import _scan_backtick_end, _s
 from src.computer.terminal.detection.ansi_c import _is_shell_comment_start, expand_ansi_c_quotes
 from src.computer.terminal.detection.git_options import _GIT, _GIT_PUSH, _GIT_PUSH_ARGS, _join_escaped_word_chars
 from src.computer.terminal.detection.config_set import _HERMES_CONFIG_SET_APPROVAL_POLICY
-from src.computer.terminal.detection.env_split import _env_split_payload
 from src.computer.terminal.detection.fetch_exec import (
-    _PIPE_PATH_PREFIX_RE,
-    _PIPE_WRAPPERS_RE,
     DownloadThenRunMatcher,
     heredoc_scan_sources,
 )
-from src.computer.terminal.detection.grep_spans import _grep_safe_detection_variant, _quoted_grep_pattern_spans  # re-exported
+from src.computer.terminal.detection.pipe_launchers import (
+    _PIPE_PATH_PREFIX_RE,
+    _PIPE_WRAPPERS_RE,
+)
+from src.computer.terminal.detection.grep_spans import _grep_safe_detection_variant
+from src.computer.terminal.detection.grep_spans import _quoted_grep_pattern_spans as _quoted_grep_pattern_spans  # re-exported
 from src.computer.terminal.detection.hermes_store import _HERMES_HOME_BARE, _HERMES_STORE_FILE, _HERMES_STORE_PATH, _HERMES_STORE_ROOT
 from src.computer.terminal.detection.home_fold import _rewrite_resolved_hermes_home, _rewrite_resolved_user_home
-from src.computer.terminal.detection.shell_tokens import _shell_tokens_with_spans
 from src.computer.terminal.detection.windows_hardline import whatif_preview_is_real, windows_hardline_patterns, windows_whatif_strict_patterns
 from src.computer.terminal.detection.applescript import OSASCRIPT_OPAQUE_DESCRIPTION, OSASCRIPT_RISKY_DESCRIPTION, classify_osascript
 from src.computer.terminal.detection.quoted_args import unquoted_word_variant

@@ -7,10 +7,24 @@ to ensure compatibility with the provider registry and switching logic.
 
 from __future__ import annotations
 
+import os
 from abc import ABC, abstractmethod
 from typing import Any, Optional, Sequence
 
 from error_types import ProviderError
+
+
+#: Repo-wide opt-in for simulated execution. Read live (never cached) so a
+#: test or demo can flip it for a single call. Deliberately NOT imported
+#: from the kernel: a provider adapter must not depend on an upper layer.
+SIMULATION_OPT_IN_ENV = "JARVIS_ALLOW_SIMULATED_EXECUTION"
+_TRUTHY_ENV_VALUES = frozenset({"1", "true", "yes", "on"})
+
+
+def simulation_opted_in() -> bool:
+    """Whether the operator explicitly opted into simulated results."""
+    value = (os.environ.get(SIMULATION_OPT_IN_ENV) or "").strip().lower()
+    return value in _TRUTHY_ENV_VALUES
 
 
 class ProviderNotConfiguredError(ProviderError):

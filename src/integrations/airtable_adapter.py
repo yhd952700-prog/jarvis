@@ -219,9 +219,6 @@ class AirtableAdapter(BaseIntegrationAdapter):
         self._logger.info("Disconnected from Airtable")
         return True
 
-    def is_connected(self) -> bool:
-        return self._status == ConnectionStatus.CONNECTED
-
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
             "user_email": self._user_email,

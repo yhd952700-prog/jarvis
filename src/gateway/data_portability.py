@@ -42,6 +42,8 @@ from .account_context import (
     require_write_account_principal,
 )
 from .display import UserReadableHTTPException
+from src._time import utc_now_iso as _now_iso
+from src.common.csv_guard import csv_safe_cell as _csv_cell
 
 logger = logging.getLogger(__name__)
 
@@ -65,12 +67,6 @@ _WINDOWS_RESERVED = {
 }
 
 
-def _now_iso() -> str:
-    from src._time import utc_now
-
-    return utc_now().isoformat()
-
-
 def _iso_from_epoch(value: Any) -> str:
     try:
         stamp = float(value or 0)
@@ -87,13 +83,6 @@ def _safe_name(value: Any, fallback: str = "item") -> str:
     if name.split(".")[0].upper() in _WINDOWS_RESERVED:
         name = f"_{name}"
     return name
-
-
-def _csv_cell(value: Any) -> Any:
-    """防 CSV 公式注入：以 = + - @ 开头的文本在 Excel 里会被当公式执行。"""
-    if isinstance(value, str) and value[:1] in ("=", "+", "-", "@", "\t", "\r"):
-        return "'" + value
-    return value
 
 
 def _json_bytes(payload: Any) -> bytes:

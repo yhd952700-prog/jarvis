@@ -17,7 +17,7 @@ lives in src/security/vault_client.py and src/integrations/vault/ and is not
 wired here. See KERNEL-PRODUCT-CAPABILITY.md §10.
 """
 from __future__ import annotations
-from src.kernels._base import KernelLifecycle, KernelStateError, is_servable
+from src.kernels._base import Kernel, KernelLifecycle, is_servable
 
 import importlib.util
 import logging
@@ -180,7 +180,7 @@ class AuditLogEntry:
     correlation_id: str = field(default_factory=lambda: str(uuid.uuid4())[:8])
 
 
-class SecurityEngine:
+class SecurityEngine(Kernel):
     """Core security engine with RBAC, ABAC, and audit capabilities."""
     lifecycle: KernelLifecycle = KernelLifecycle.UNINITIALIZED
 
@@ -759,23 +759,6 @@ class SecurityEngine:
                 "abac_rules_enabled": abac_count,
                 "unique_permissions": len(self._rbac_rules) + len(self._abac_rules),
             }
-
-    def initialize(self) -> None:
-        self.lifecycle = KernelLifecycle.READY
-
-    def shutdown(self) -> None:
-        self.lifecycle = KernelLifecycle.STOPPED
-
-    def pause(self) -> None:
-        if self.lifecycle not in (KernelLifecycle.READY, KernelLifecycle.UNINITIALIZED):
-            raise KernelStateError(f"cannot pause from {self.lifecycle}")
-        self.lifecycle = KernelLifecycle.PAUSED
-
-    def resume(self) -> None:
-        if self.lifecycle is not KernelLifecycle.PAUSED:
-            raise KernelStateError(f"cannot resume from {self.lifecycle}")
-        self.lifecycle = KernelLifecycle.READY
-
 
 # Global security engine instance
 _global_security: Optional[SecurityEngine] = None

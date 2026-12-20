@@ -34,6 +34,7 @@ import threading
 import time
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
+from src.ai.tools.base import tool_ok as _ok
 
 NAVIGATE_TIMEOUT_MS = 30_000
 ACTION_TIMEOUT_MS = 5_000
@@ -710,10 +711,6 @@ def verify_browser_approval(
 # ----------------------------------------------------------------------
 # 工具函数（plugin_tools.build_plugin_tools 的 fn；返回 dict，带 success）
 # ----------------------------------------------------------------------
-def _ok(payload: Dict[str, Any]) -> Dict[str, Any]:
-    out = {"success": True}
-    out.update(payload)
-    return out
 
 
 def _fail(status: str, error: str) -> Dict[str, Any]:

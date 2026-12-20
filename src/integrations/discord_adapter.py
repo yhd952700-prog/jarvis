@@ -256,10 +256,6 @@ class DiscordAdapter(BaseIntegrationAdapter):
         self._logger.info("Disconnected from Discord")
         return True
 
-    def is_connected(self) -> bool:
-        """Check if connected to Discord."""
-        return self._status == ConnectionStatus.CONNECTED
-
     def get_status(self) -> IntegrationStatus:
         """Get current adapter status."""
         return self._build_status({

@@ -12,7 +12,7 @@ and supports escalation to human operators.
 - Track evaluation history for learning
 """
 from __future__ import annotations
-from src.kernels._base import KernelLifecycle, KernelStateError
+from src.kernels._base import Kernel, KernelLifecycle
 
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -178,7 +178,7 @@ class ReplanRequest:
     executed_at: Optional[datetime] = None
 
 
-class Evaluator:
+class Evaluator(Kernel):
     """Evaluates outcomes against criteria."""
     lifecycle: KernelLifecycle = KernelLifecycle.UNINITIALIZED
 
@@ -665,23 +665,6 @@ class Evaluator:
                 "total_replan_requests": len(self._replan_requests),
                 "pending_replans": sum(1 for r in self._replan_requests if r.status == "pending"),
             }
-
-    def initialize(self) -> None:
-        self.lifecycle = KernelLifecycle.READY
-
-    def shutdown(self) -> None:
-        self.lifecycle = KernelLifecycle.STOPPED
-
-    def pause(self) -> None:
-        if self.lifecycle not in (KernelLifecycle.READY, KernelLifecycle.UNINITIALIZED):
-            raise KernelStateError(f"cannot pause from {self.lifecycle}")
-        self.lifecycle = KernelLifecycle.PAUSED
-
-    def resume(self) -> None:
-        if self.lifecycle is not KernelLifecycle.PAUSED:
-            raise KernelStateError(f"cannot resume from {self.lifecycle}")
-        self.lifecycle = KernelLifecycle.READY
-
 
 # Global evaluator instance
 _global_evaluator: Optional[Evaluator] = None

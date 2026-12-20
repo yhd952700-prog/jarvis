@@ -35,7 +35,6 @@ from .computer import (
     ComputerContractError,
     SidecarUnavailableError,
     Transport,
-    node_oneshot_transport,
     require_space_id,
 )
 

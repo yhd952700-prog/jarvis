@@ -32,12 +32,7 @@ from typing import Any, Dict
 from src.common.engines import data_dir
 from src.voice.providers import TtsBudgetExceededError, get_tts_provider
 from src.voice.stt import transcribe_audio
-
-
-def _ok(payload: Dict[str, Any]) -> Dict[str, Any]:
-    out = {"success": True}
-    out.update(payload)
-    return out
+from src.ai.tools.base import tool_ok as _ok
 
 
 def _fail(status: str, error: str) -> Dict[str, Any]:

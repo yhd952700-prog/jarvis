@@ -60,7 +60,7 @@ import os
 import re
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, Iterable, Optional
+from typing import Iterable, Optional
 
 ENABLED_ENV = "JARVIS_HERMES_MEMORY_ENABLED"
 

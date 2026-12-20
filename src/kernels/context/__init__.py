@@ -12,7 +12,7 @@ policy, and time horizon.
 - Support scope-aware filtering (L0-L7)
 """
 from __future__ import annotations
-from src.kernels._base import KernelLifecycle, KernelStateError
+from src.kernels._base import Kernel, KernelLifecycle
 
 from dataclasses import dataclass, field
 from enum import Enum
@@ -73,7 +73,7 @@ class AttentionMechanism(Enum):
     HYBRID = "hybrid"         # Hybrid importance+recency
 
 
-class ContextKernel:
+class ContextKernel(Kernel):
     """Context Kernel — transforms 12 inputs → compressed context.
 
     Responsibilities:
@@ -237,23 +237,6 @@ class ContextKernel:
         for inp in (inputs or []):
             self.add_input(inp)
         return self.compress(inputs)
-
-    def initialize(self) -> None:
-        self.lifecycle = KernelLifecycle.READY
-
-    def shutdown(self) -> None:
-        self.lifecycle = KernelLifecycle.STOPPED
-
-    def pause(self) -> None:
-        if self.lifecycle not in (KernelLifecycle.READY, KernelLifecycle.UNINITIALIZED):
-            raise KernelStateError(f"cannot pause from {self.lifecycle}")
-        self.lifecycle = KernelLifecycle.PAUSED
-
-    def resume(self) -> None:
-        if self.lifecycle is not KernelLifecycle.PAUSED:
-            raise KernelStateError(f"cannot resume from {self.lifecycle}")
-        self.lifecycle = KernelLifecycle.READY
-
 
 # Convenience function for quick usage
 def create_context_kernel(

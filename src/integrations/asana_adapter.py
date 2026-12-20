@@ -266,9 +266,6 @@ class AsanaAdapter(BaseIntegrationAdapter):
         self._logger.info("Disconnected from Asana")
         return True
 
-    def is_connected(self) -> bool:
-        return self._status == ConnectionStatus.CONNECTED
-
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
             "user_name": self._user_name,

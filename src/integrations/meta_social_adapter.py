@@ -158,9 +158,6 @@ class MetaSocialAdapter(BaseIntegrationAdapter):
         self._vault_cache = None
         return True
 
-    def is_connected(self) -> bool:
-        return self._status == ConnectionStatus.CONNECTED
-
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
             "route": "official_api",

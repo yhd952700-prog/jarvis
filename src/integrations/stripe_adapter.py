@@ -388,9 +388,6 @@ class StripeAdapter(BaseIntegrationAdapter):
         self._logger.info("Disconnected from Stripe")
         return True
 
-    def is_connected(self) -> bool:
-        return self._status == ConnectionStatus.CONNECTED
-
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
             "account_id": self._account_id,

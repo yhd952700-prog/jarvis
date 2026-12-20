@@ -68,13 +68,13 @@ def test_dead_supporting_state_removed():
 
 
 def test_registry_price_no_unreachable_tail():
+    # five13 起两处委托 def 收敛为别名导入（唯一权威本体），无 def 即无尾巴。
     for rel in ("src/ai/auto_pick.py", "src/ai/model_router.py"):
         tree = ast.parse((ROOT / rel).read_text(encoding="utf-8"))
-        fn = next(
-            n for n in tree.body
-            if isinstance(n, ast.FunctionDef) and n.name == "_registry_price"
-        )
-        assert isinstance(fn.body[-1], ast.Return), rel
+        assert not any(
+            isinstance(n, ast.FunctionDef) and n.name == "_registry_price"
+            for n in tree.body
+        ), rel
     from src.ai.auto_pick import _registry_price as auto_price
     from src.ai.model_router import _registry_price as router_price
 

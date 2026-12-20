@@ -22,6 +22,13 @@ from typing import Any, Dict, List, Optional, Type
 # Enums
 # ======================================================================
 
+def tool_ok(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """工具成功信封唯一权威：{"success": True, **payload}（payload 可覆写）。"""
+    out = {"success": True}
+    out.update(payload)
+    return out
+
+
 class ToolCategory(str, Enum):
     """Categories for classifying tools."""
 

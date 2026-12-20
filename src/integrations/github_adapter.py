@@ -229,9 +229,6 @@ class GitHubAdapter(BaseIntegrationAdapter):
         self._logger.info("Disconnected from GitHub")
         return True
 
-    def is_connected(self) -> bool:
-        return self._status == ConnectionStatus.CONNECTED
-
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
             "username": self._username,
@@ -837,20 +834,6 @@ class GitHubAdapter(BaseIntegrationAdapter):
     # ------------------------------------------------------------------
     # Internal API helper with retry logic
     # ------------------------------------------------------------------
-
-    def _api_call(self, method: str, path: str,
-                  params: Optional[Dict[str, Any]] = None,
-                  json_body: Optional[Dict[str, Any]] = None,
-                  _retry_count: int = 0) -> Any:
-        """
-        Make a GitHub API call with automatic retry on rate limits.
-
-        Implements exponential backoff for rate limit errors.
-        """
-        return self._call_with_rate_limit_retry(
-            lambda: self._make_request(method, path, params, json_body),
-            _retry_count,
-        )
 
     def _make_request(self, method: str, path: str,
                       params: Optional[Dict[str, Any]],

@@ -460,7 +460,7 @@ class GoogleCalendarClient:
         本机改的不回写 Google（回写要另做双向同步，本轮只做单向拉取，
         见 docs/connections-routes.md）。
         """
-        from datetime import datetime, timezone
+        from datetime import timezone
 
         count = 0
         for event in self.list_events(time_min=time_min, time_max=time_max, max_results=50):

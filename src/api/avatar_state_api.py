@@ -57,7 +57,6 @@ from src.avatar_state_adapters import (
     ensure_adapters_attached,
     get_avatar_engine,
     get_feature_config,
-    validate_avatar_id,
 )
 from src.gateway.account_context import (
     AccountContext,

@@ -260,15 +260,13 @@ class BaseIntegrationAdapter(ABC):
         """
         ...
 
-    @abstractmethod
     def is_connected(self) -> bool:
-        """
-        Check whether the adapter is currently connected.
+        """Check whether the adapter is currently connected.
 
-        Returns:
-            True if connected, False otherwise.
+        唯一权威：27 个适配器此前逐字复制
+        ``return self._status == ConnectionStatus.CONNECTED``。
         """
-        ...
+        return self._status == ConnectionStatus.CONNECTED
 
     @abstractmethod
     def get_status(self) -> IntegrationStatus:
@@ -347,6 +345,22 @@ class BaseIntegrationAdapter(ABC):
         credential source.
         """
         return False
+
+    def _api_call(self, method: str, path: str,
+                  params: Optional[Dict[str, Any]] = None,
+                  json_body: Optional[Dict[str, Any]] = None,
+                  _retry_count: int = 0) -> Any:
+        """API call with automatic retry on rate limits（唯一权威）。
+
+        github/gitlab/hubspot/jira/notion/shopify/trello/zendesk 八个
+        适配器此前逐字复制此委托；各自只保留 ``_make_request`` 传输面。
+        签名/目标不同的 salesforce/discord/slack/wordpress 与 path 式
+        适配器刻意分离，保留各自 ``_api_call``。
+        """
+        return self._call_with_rate_limit_retry(
+            lambda: self._make_request(method, path, params, json_body),
+            _retry_count,
+        )
 
     def _call_with_rate_limit_retry(self, call, _retry_count: int = 0):
         """限流重试唯一权威（backend-five11 分片D 收敛）。

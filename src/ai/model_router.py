@@ -49,6 +49,7 @@ from src.model_gateway import (
     RegisteredModel,
     RouteResult,
 )
+from src.models.registry import registry_price_per_1k as _registry_price
 
 logger = logging.getLogger("jarvis.ai.model_router")
 
@@ -630,13 +631,6 @@ def _chat_provider_chain(
         return providers[0]
     logger.info("chat model chain: %s", " -> ".join(labels))
     return FailoverProvider(providers, labels=labels)
-
-
-def _registry_price(model_name: Optional[str]) -> Optional[float]:
-    """委托唯一权威 ``src.models.registry.registry_price_per_1k``。"""
-    from src.models.registry import registry_price_per_1k
-
-    return registry_price_per_1k(model_name)
 
 
 def light_mapping_status(

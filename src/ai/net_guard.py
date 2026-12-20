@@ -518,11 +518,14 @@ def is_local_ollama(raw: Optional[str]) -> bool:
     return value.endswith("/v1") and value[: -len("/v1")] in local_ollama_urls()
 
 
-def _coerce_address(address):
-    """IPv4-mapped IPv6（``::ffff:127.0.0.1``）按 IPv4 判定。"""
+def coerce_ip_address(address):
+    """IPv4-mapped IPv6（``::ffff:127.0.0.1``）按 IPv4 判定（唯一权威）。"""
     if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
         return address.ipv4_mapped
     return address
+
+
+_coerce_address = coerce_ip_address
 
 
 def _host_is_loopback(host: Optional[str]) -> bool:

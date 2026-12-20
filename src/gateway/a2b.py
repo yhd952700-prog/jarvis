@@ -34,7 +34,6 @@ D16. 推送真实发送点接线（总览/小队真实状态＋任务生命周�
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 import re

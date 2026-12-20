@@ -241,15 +241,6 @@ class FigmaAdapter(BaseIntegrationAdapter):
         self._logger.info("Disconnected from Figma")
         return True
 
-    def is_connected(self) -> bool:
-        """
-        Check if connected to Figma API.
-
-        Returns:
-            True if status is CONNECTED.
-        """
-        return self._status == ConnectionStatus.CONNECTED
-
     def get_status(self) -> IntegrationStatus:
         """
         Get current adapter status.

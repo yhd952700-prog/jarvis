@@ -57,6 +57,7 @@ from src.common.atomic_write import atomic_write_bytes, atomic_write_text
 from src.common.cosine import cosine_similarity as _cosine_authority
 from src.common.engines import EngineUnavailableError, data_dir
 from src.voice.sherpa_probe import sherpa_available as _sherpa_available
+from src.common.fs_permissions import chmod_owner_only as _secure_chmod
 
 try:  # numpy 是 onnxruntime 的依赖，正常都有；没有时调用方如实报错。
     import numpy as np
@@ -370,13 +371,6 @@ def _pairwise_intra(embeddings: Sequence[Any]) -> List[float]:
 # --------------------------------------------------------------------------- #
 # 加密存储（复用 totp.py 的 AES-GCM 模式：密钥文件 0600、AAD 绑账号与用途）
 # --------------------------------------------------------------------------- #
-
-
-def _secure_chmod(path: str) -> None:
-    try:
-        os.chmod(path, 0o600)
-    except OSError:
-        pass  # Windows 上 0600 没有同等语义：不阻断，文件仍在数据目录内。
 
 
 def _load_or_create_key() -> bytes:

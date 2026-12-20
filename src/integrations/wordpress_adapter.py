@@ -276,9 +276,6 @@ class WordPressAdapter(BaseIntegrationAdapter):
         self._logger.info("Disconnected from WordPress")
         return True
 
-    def is_connected(self) -> bool:
-        return self._status == ConnectionStatus.CONNECTED
-
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
             "site_title": self._site_title,

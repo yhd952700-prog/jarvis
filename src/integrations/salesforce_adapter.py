@@ -234,9 +234,6 @@ class SalesforceAdapter(BaseIntegrationAdapter):
         self._logger.info("Disconnected from Salesforce")
         return True
 
-    def is_connected(self) -> bool:
-        return self._status == ConnectionStatus.CONNECTED
-
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
             "api_version": self._api_version,
