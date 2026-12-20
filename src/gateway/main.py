@@ -4256,6 +4256,11 @@ def get_app() -> FastAPI:
 
     app.include_router(documents_router, dependencies=[Depends(_require_human)])
     app.include_router(f_ocr_router, dependencies=[Depends(_require_human)])
+    # 多模态理解（2026-12-20）：图/屏幕/语音/视频统一感知面，
+    # 同走人类主权闸门；引擎缺失如实标不可用不编造。
+    from .multimodal import router as multimodal_router
+
+    app.include_router(multimodal_router, dependencies=[Depends(_require_human)])
     app.include_router(f_calendar_router, dependencies=[Depends(_require_human)])
     app.include_router(f_ledger_router, dependencies=[Depends(_require_human)])
 
