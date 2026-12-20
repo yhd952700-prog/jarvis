@@ -733,6 +733,27 @@ class SidecarSupervisor:
                 retryable=True,
             )
 
+    def _raise_if_emergency_inflight(self) -> None:
+        """Prompt in-flight estop fence (56B), global before
+        local latch as at the delivery fence: queued callers
+        already refuse promptly under a stop (53B call-slot
+        queue, 55B lifecycle queue), but a caller already in
+        flight behind a wedged client waited out its whole
+        timeout + grace in the bounded waits, which polled
+        cancel only (32B/36B) -- the delivery fence refused
+        with the estop reason only at the hard deadline.
+        Abandoning the wait discards the late result exactly
+        as at cancel; a global stop neither latches nor kills
+        here (51B entry semantics), a local latch's queued
+        stop still performs the kill."""
+        self._raise_if_global_estop()
+        if self.emergency_stopped:
+            raise SidecarError(
+                ErrorCode.SIDECAR_UNAVAILABLE,
+                "sidecar_emergency_stopped: restart required",
+                retryable=True,
+            )
+
     def _latch_emergency_stop(self) -> None:
         """Set the emergency latch (no kill): callers fail closed
         immediately; the kill itself is emergency_stop()'s queued
@@ -1393,6 +1414,15 @@ class SidecarSupervisor:
         # discarded exactly as at the hard deadline.
         deadline = time.monotonic() + timeout + 0.5
         while thread.is_alive():
+            # Emergency stop abandons promptly too (56B),
+            # estop before cancel as at the delivery fence:
+            # this wait polled cancel only, so a stop landing
+            # behind a wedged client held the caller (and its
+            # call slot) for the whole timeout + grace before
+            # the delivery fence refused. The abandoned
+            # thread's late result is discarded exactly as at
+            # cancel; call()'s finally releases the slot.
+            self._raise_if_emergency_inflight()
             if cancel_event is not None and cancel_event.is_set():
                 raise SidecarCancelled()
             remaining = deadline - time.monotonic()
@@ -1472,7 +1502,8 @@ class SidecarSupervisor:
                     cancel_event=cancel_event,
                     _control=True),
                 self._config.request_timeout_s + 0.5,
-                "health", cancel_event=cancel_event)
+                "health", cancel_event=cancel_event,
+                estop_abandon=True)
         if cancel_event is not None and cancel_event.is_set():
             # Delivery fence (43B): cancel threaded into the
             # bounded call, but a cancel landing during its
@@ -1511,7 +1542,8 @@ class SidecarSupervisor:
                     cancel_event=cancel_event,
                     _control=True),
                 self._config.request_timeout_s + 0.5,
-                "handshake", cancel_event=cancel_event)
+                "handshake", cancel_event=cancel_event,
+                estop_abandon=True)
         if cancel_event is not None and cancel_event.is_set():
             # Delivery fence (43B): cancel threaded into the
             # bounded call, but a cancel landing during its
@@ -2476,7 +2508,8 @@ class SidecarSupervisor:
     def _run_bounded(self, slot: str, child: _Child,
                      fn: Callable[[], Any], timeout_s: float,
                      label: str,
-                     cancel_event: threading.Event | None = None) -> Any:
+                     cancel_event: threading.Event | None = None,
+                     estop_abandon: bool = False) -> Any:
         """Run ``fn`` with a hard deadline the caller can abandon.
 
         Python cannot kill a hung thread, so the bound is: the
@@ -2527,8 +2560,15 @@ class SidecarSupervisor:
         # result is discarded, and its breaker entry only trips
         # later calls once past the deadline (a cancelled call
         # whose client honours cancel exits promptly anyway).
+        # Caller-facing control calls also abandon promptly
+        # under an emergency stop (56B, decision-call twin),
+        # estop before cancel; the watchdog health probe does
+        # not opt in -- its failure counting/kill semantics
+        # under a stop are unchanged.
         deadline = time.monotonic() + timeout_s
         while thread.is_alive():
+            if estop_abandon:
+                self._raise_if_emergency_inflight()
             if cancel_event is not None and cancel_event.is_set():
                 raise SidecarCancelled()
             remaining = deadline - time.monotonic()
