@@ -13,7 +13,9 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Optional
+from typing import Any, ClassVar, Optional
+
+from .breach import BreachDeadlineMixin, BreachWindowMixin
 
 
 # ---------------------------------------------------------------------------
@@ -165,8 +167,10 @@ class BusinessAssociateAgreement:
 
 
 @dataclass
-class HipaaBreachRecord:
+class HipaaBreachRecord(BreachDeadlineMixin):
     """HIPAA breach incident record."""
+
+    _notification_window_seconds: ClassVar[float] = 60 * 24 * 60 * 60
 
     breach_id: str
     detected_at: float
@@ -187,10 +191,6 @@ class HipaaBreachRecord:
     notification_deadline: float = 0.0  # 60 days from discovery
     status: str = "investigating"
     assigned_officer: Optional[str] = None
-
-    def __post_init__(self) -> None:
-        if self.notification_deadline == 0.0:
-            self.notification_deadline = self.detected_at + (60 * 24 * 60 * 60)  # 60 days
 
 
 @dataclass
@@ -895,7 +895,7 @@ class SecurityRuleChecker:
 # ---------------------------------------------------------------------------
 
 
-class HipaaBreachManager:
+class HipaaBreachManager(BreachWindowMixin):
     """Manages HIPAA breach incidents and notifications.
 
     Per HIPAA Breach Notification Rule, breaches of unsecured PHI
@@ -976,13 +976,7 @@ class HipaaBreachManager:
             if b.notification_required and not b.hhs_notified
         ]
 
-    def is_within_60day_window(self, breach_id: str) -> bool:
-        """Check if breach is still within 60-day notification window."""
-        breach = self._breaches.get(breach_id)
-        if breach is None:
-            return False
-        return time.time() < breach.notification_deadline
-
     def get_breach(self, breach_id: str) -> Optional[HipaaBreachRecord]:
         """Get a breach record by ID."""
         return self._breaches.get(breach_id)
+    is_within_60day_window = BreachWindowMixin.is_within_notification_window

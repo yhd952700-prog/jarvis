@@ -159,19 +159,8 @@ class SlackAdapter(BaseIntegrationAdapter):
             self._status = ConnectionStatus.ERROR
             raise self._handle_error(f"Connection error: {e}")
 
-    def disconnect(self) -> bool:
-        """
-        Disconnect from Slack (clear session state).
-
-        Returns:
-            Always returns True.
-        """
-        self._status = ConnectionStatus.DISCONNECTED
-        self._bot_user_id = None
-        self._team_id = None
-        self._session = None
-        self._logger.info("Disconnected from Slack")
-        return True
+    _disconnect_label = 'Slack'
+    _disconnect_resets = {"_bot_user_id": None, "_team_id": None, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         """
@@ -186,9 +175,8 @@ class SlackAdapter(BaseIntegrationAdapter):
             "webhook_count": len(self._webhook_urls),
         })
 
-    def test_connection(self) -> bool:
-        return self._probe_connection(
-            lambda: self._api_call("auth.test").get("ok", False))
+    _probe_args = ('auth.test',)
+    _probe_truthy_key = 'ok'
 
     # ------------------------------------------------------------------
     # Message sending

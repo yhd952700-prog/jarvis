@@ -209,16 +209,8 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
             self._status = ConnectionStatus.ERROR
             raise self._handle_error(f"Connection error: {e}")
 
-    def disconnect(self) -> bool:
-        self._status = ConnectionStatus.DISCONNECTED
-        self._user_id = None
-        self._user_email = None
-        self._cached_bases = {}
-        self._cached_tables = {}
-        self._webhooks = []
-        self._session = None
-        self._logger.info("Disconnected from Airtable")
-        return True
+    _disconnect_label = 'Airtable'
+    _disconnect_resets = {"_user_id": None, "_user_email": None, "_cached_bases": dict, "_cached_tables": dict, "_webhooks": list, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
@@ -229,9 +221,8 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
             "webhooks": len(self._webhooks),
         })
 
-    def test_connection(self) -> bool:
-        return self._probe_connection(
-            lambda: "id" in self._api_call("meta/whoami"))
+    _probe_args = ('meta/whoami',)
+    _probe_key = 'id'
 
     # ------------------------------------------------------------------
     # Bases and tables

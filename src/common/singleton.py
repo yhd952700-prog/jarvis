@@ -1,4 +1,4 @@
-"""进程级懒单例唯一权威（backend-five15）。
+"""进程级懒单例 / 可重载缓存唯一权威（backend-five15/20）。
 
 ai distill/key_limits/model_config/team_store/ops_console 与
 workbench.store 此前逐字复制同一判定：锁内懒建、reset 丢弃
@@ -70,3 +70,45 @@ class LazySingleton(Generic[T]):
         """注入/清除实例（ops_console set_ops_store 口径）。"""
         with self._lock:
             self._instance = instance
+
+
+_MISSING = object()
+
+
+class ReloadableCache(Generic[T]):
+    """键控单值缓存唯一权威（backend-five20 分片 B）。
+
+    kernels._enforcement / ai.host_command.enablement /
+    ai.host_command.confirm 此前各写一份相同的 ``_lock`` +
+    ``_cache`` + ``reload()``（锁内查键、锁外计算、锁内回填）。
+    本类是唯一实现：``get(key, loader)`` 键命中直接返回，
+    未命中在锁外调用 loader 再回填（与旧口径一致，计算不持锁）；
+    ``reload()`` 丢弃缓存使配置变更免重启生效；``set(value)``
+    供写入方立即生效（confirm 设置页口径，键为 None）。
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.RLock()
+        self._key: Any = _MISSING
+        self._value: Optional[T] = None
+
+    def get(self, key: Any, loader: Callable[[], T]) -> T:
+        with self._lock:
+            if self._key is not _MISSING and self._key == key:
+                return self._value  # type: ignore[return-value]
+        value = loader()
+        with self._lock:
+            self._key = key
+            self._value = value
+        return value
+
+    def set(self, value: T, key: Any = None) -> None:
+        with self._lock:
+            self._key = key
+            self._value = value
+
+    def reload(self) -> None:
+        """Drop the cached value (call after changing the environment)."""
+        with self._lock:
+            self._key = _MISSING
+            self._value = None

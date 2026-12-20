@@ -20,7 +20,7 @@ from enum import Enum
 from typing import Any, Callable, Dict, List, Optional
 from uuid import uuid4
 
-from src.common.circuit_breaking import BreakerCore
+from src.common.circuit_breaking import BreakerCore, BreakerShellMixin
 
 
 class LoadBalancingStrategy(str, Enum):
@@ -218,7 +218,7 @@ class CircuitBreakerConfig:
     half_open_limit: int = 3
 
 
-class EndpointCircuitBreaker:
+class EndpointCircuitBreaker(BreakerShellMixin):
     """端点熔断壳（trigger 分片A）：判定唯一权威 pybreaker。
 
     经 src.common.circuit_breaking BreakerCore 单出口；保留
@@ -226,6 +226,14 @@ class EndpointCircuitBreaker:
     half_open_limit 为半开准入簿记（成功阈值判定归 pybreaker）。
     语义迁移：closed 成功清零连续失败（旧递减 1）。
     """
+
+    _breaker_state_enum = CircuitBreakerState
+
+    def _breaker_open_threshold(self) -> int:
+        return self.config.failure_threshold
+
+    def _on_breaker_reset(self) -> None:
+        self.half_open_requests = 0
 
     def __init__(
         self,
@@ -243,40 +251,6 @@ class EndpointCircuitBreaker:
             success_threshold=self.config.success_threshold,
             name=f"endpoint:{endpoint_id}",
         )
-
-    @property
-    def state(self) -> CircuitBreakerState:
-        return {
-            "closed": CircuitBreakerState.CLOSED,
-            "open": CircuitBreakerState.OPEN,
-            "half_open": CircuitBreakerState.HALF_OPEN,
-        }[self._core.state]
-
-    @state.setter
-    def state(self, value: CircuitBreakerState) -> None:
-        if value == CircuitBreakerState.CLOSED:
-            self._core.reset()
-            self.half_open_requests = 0
-        elif value == CircuitBreakerState.OPEN:
-            for _ in range(self.config.failure_threshold):
-                self._core.record_failure()
-
-    @property
-    def failure_count(self) -> int:
-        return self._core.fail_counter
-
-    @failure_count.setter
-    def failure_count(self, value: int) -> None:
-        if value == 0:
-            self._core.reset()
-
-    @property
-    def success_count(self) -> int:
-        return self._core.success_counter
-
-    @success_count.setter
-    def success_count(self, value: int) -> None:
-        pass  # 判定归 pybreaker，旧赋值面保留为无操作
 
     def allow_request(self) -> bool:
         if not self.config.enabled:

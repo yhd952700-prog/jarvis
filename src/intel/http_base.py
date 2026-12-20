@@ -9,16 +9,18 @@ network_enabled、budget、close。httpx 为成熟库（BSD-3），本基类
 """
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Optional
 
 import httpx
+
+from src.common.close_context import CloseContextMixin
 
 from .models import ScanBudget
 
 __all__ = ["BudgetedHttpClient"]
 
 
-class BudgetedHttpClient:
+class BudgetedHttpClient(CloseContextMixin):
     """带扫描预算的只读 httpx 客户端基类。"""
 
     def __init__(
@@ -53,8 +55,3 @@ class BudgetedHttpClient:
             self._client.close()
             self._client = None
 
-    def __enter__(self) -> Any:
-        return self
-
-    def __exit__(self, *_exc: object) -> None:
-        self.close()

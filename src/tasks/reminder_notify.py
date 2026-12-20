@@ -27,22 +27,20 @@ import sys
 import tempfile
 import threading
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from typing import List, Optional, Protocol
 
 from src._time import utc_now
+from src.common.as_dict import AsDictMixin
 
 _TRUTHY = {"1", "true", "yes", "on", "enabled"}
 
 
 @dataclass
-class NotifyResult:
+class NotifyResult(AsDictMixin):
     channel: str
     ok: bool
     detail: str = ""
-
-    def as_dict(self) -> dict:
-        return asdict(self)
 
 
 class Notifier(Protocol):

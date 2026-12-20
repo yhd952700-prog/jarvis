@@ -246,15 +246,8 @@ class DiscordAdapter(BaseIntegrationAdapter):
             self._status = ConnectionStatus.ERROR
             raise self._handle_error(f"Connection error: {e}")
 
-    def disconnect(self) -> bool:
-        """Disconnect from Discord."""
-        self._status = ConnectionStatus.DISCONNECTED
-        self._bot_user_id = None
-        self._bot_username = None
-        self._application_id = None
-        self._session = None
-        self._logger.info("Disconnected from Discord")
-        return True
+    _disconnect_label = 'Discord'
+    _disconnect_resets = {"_bot_user_id": None, "_bot_username": None, "_application_id": None, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         """Get current adapter status."""
@@ -265,9 +258,8 @@ class DiscordAdapter(BaseIntegrationAdapter):
             "webhook_count": len(self._webhooks),
         })
 
-    def test_connection(self) -> bool:
-        return self._probe_connection(
-            lambda: "id" in self._api_call("GET", "users/@me"))
+    _probe_args = ('GET', 'users/@me')
+    _probe_key = 'id'
 
     # ------------------------------------------------------------------
     # Message sending

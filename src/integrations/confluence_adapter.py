@@ -253,16 +253,8 @@ class ConfluenceAdapter(BaseIntegrationAdapter):
             self._status = ConnectionStatus.ERROR
             raise self._handle_error(f"Connection error: {e}")
 
-    def disconnect(self) -> bool:
-        self._status = ConnectionStatus.DISCONNECTED
-        self._user_account_id = None
-        self._user_email = None
-        self._user_display_name = None
-        self._cached_pages = {}
-        self._cached_spaces = {}
-        self._session = None
-        self._logger.info("Disconnected from Confluence")
-        return True
+    _disconnect_label = 'Confluence'
+    _disconnect_resets = {"_user_account_id": None, "_user_email": None, "_user_display_name": None, "_cached_pages": dict, "_cached_spaces": dict, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
@@ -273,9 +265,8 @@ class ConfluenceAdapter(BaseIntegrationAdapter):
             "cached_spaces": len(self._cached_spaces),
         })
 
-    def test_connection(self) -> bool:
-        return self._probe_connection(
-            lambda: "accountId" in self._api_call("user/current"))
+    _probe_args = ('user/current',)
+    _probe_key = 'accountId'
 
     # ------------------------------------------------------------------
     # Pages

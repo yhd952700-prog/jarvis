@@ -266,13 +266,8 @@ class ZendeskAdapter(BaseIntegrationAdapter):
             self._status = ConnectionStatus.ERROR
             raise self._handle_error(f"Connection error: {e}")
 
-    def disconnect(self) -> bool:
-        """Disconnect from Zendesk."""
-        self._status = ConnectionStatus.DISCONNECTED
-        self._current_user_id = None
-        self._session = None
-        self._logger.info("Disconnected from Zendesk")
-        return True
+    _disconnect_label = 'Zendesk'
+    _disconnect_resets = {"_current_user_id": None, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
@@ -280,9 +275,8 @@ class ZendeskAdapter(BaseIntegrationAdapter):
             "subdomain": self._subdomain,
         })
 
-    def test_connection(self) -> bool:
-        return self._probe_connection(
-            lambda: "user" in self._api_call("GET", "users/me"))
+    _probe_args = ('GET', 'users/me')
+    _probe_key = 'user'
 
     # ------------------------------------------------------------------
     # Tickets

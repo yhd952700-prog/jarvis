@@ -226,22 +226,8 @@ class FigmaAdapter(BaseIntegrationAdapter):
             self._status = ConnectionStatus.ERROR
             raise self._handle_error(f"Connection error: {e}")
 
-    def disconnect(self) -> bool:
-        """
-        Disconnect from Figma (clear session state).
-
-        Returns:
-            Always returns True.
-        """
-        self._status = ConnectionStatus.DISCONNECTED
-        self._user_id = None
-        self._handle = None
-        self._team_id = None
-        self._cached_files = {}
-        self._webhook_endpoints = []
-        self._session = None
-        self._logger.info("Disconnected from Figma")
-        return True
+    _disconnect_label = 'Figma'
+    _disconnect_resets = {"_user_id": None, "_handle": None, "_team_id": None, "_cached_files": dict, "_webhook_endpoints": list, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         """
@@ -258,9 +244,8 @@ class FigmaAdapter(BaseIntegrationAdapter):
             "webhooks": len(self._webhook_endpoints),
         })
 
-    def test_connection(self) -> bool:
-        return self._probe_connection(
-            lambda: "id" in self._api_call("me"))
+    _probe_args = ('me',)
+    _probe_key = 'id'
 
     # ------------------------------------------------------------------
     # File data

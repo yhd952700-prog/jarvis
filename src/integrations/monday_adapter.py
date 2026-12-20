@@ -265,17 +265,8 @@ class MondayAdapter(BaseIntegrationAdapter):
             self._status = ConnectionStatus.ERROR
             raise self._handle_error(f"Connection error: {e}")
 
-    def disconnect(self) -> bool:
-        self._status = ConnectionStatus.DISCONNECTED
-        self._user_id = None
-        self._user_name = None
-        self._user_email = None
-        self._account_id = None
-        self._cached_boards = {}
-        self._cached_items = {}
-        self._session = None
-        self._logger.info("Disconnected from Monday.com")
-        return True
+    _disconnect_label = 'Monday.com'
+    _disconnect_resets = {"_user_id": None, "_user_name": None, "_user_email": None, "_account_id": None, "_cached_boards": dict, "_cached_items": dict, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
@@ -287,10 +278,10 @@ class MondayAdapter(BaseIntegrationAdapter):
             "cached_items": len(self._cached_items),
         })
 
-    def test_connection(self) -> bool:
-        return self._probe_connection(
-            lambda: "id" in self._graphql(
-                "query { me { id } }").get("data", {}).get("me", {}))
+    _probe_method = '_graphql'
+    _probe_args = ('query { me { id } }',)
+    _probe_path = ('data', 'me')
+    _probe_key = 'id'
 
     # ------------------------------------------------------------------
     # Boards

@@ -47,11 +47,28 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from .account_context import deny, require_account_principal, require_write_account_principal
+from .account_context import require_account_principal, require_write_account_principal
 from src.common.iso_time import parse_iso_datetime
 from src._time import utc_now_iso_aware as _now_iso
 
 logger = logging.getLogger(__name__)
+
+
+def _visible_space_ids_for(owner: str, context: Any = None):
+    """任务腿 Space 可见清单（backend-five20，space_guard 单权威）。
+
+    搜索/迁移导出/总览计数只按 owners 查台账时，被移出成员 owner
+    本人仍见 space-bound 任务标题/描述/计数；传 viewer_visible_
+    space_ids 后只剩本人 membership 的 Space + legacy 行。无
+    context 的内部调用按 owner 本人判定（root 不限域）。"""
+    from types import SimpleNamespace
+
+    from .space_guard import principal_is_root, viewer_visible_space_ids
+
+    viewer = context if context is not None else SimpleNamespace(
+        principal=str(owner), is_root=principal_is_root(str(owner)))
+    return viewer_visible_space_ids(viewer)
+
 
 # ---------------------------------------------------------------------------
 # 常量
@@ -878,7 +895,9 @@ def universal_search(
     try:
         from .task_ledger import TaskLedger
 
-        page = TaskLedger().list_tasks(owners=[str(owner)], limit=200)
+        page = TaskLedger().list_tasks(
+            owners=[str(owner)], limit=200,
+            visible_space_ids=_visible_space_ids_for(owner, context))
         items = page.get("items", []) if isinstance(page, dict) else []
         tokens = [t for t in re.split(r"\W+", q.lower()) if len(t) > 1]
         found_tasks = 0
@@ -994,7 +1013,9 @@ def build_migration_export(owner: str, *, context: Any = None) -> Dict[str, Any]
     try:
         from .task_ledger import TaskLedger
 
-        page = TaskLedger().list_tasks(owners=[str(owner)], limit=500)
+        page = TaskLedger().list_tasks(
+            owners=[str(owner)], limit=500,
+            visible_space_ids=_visible_space_ids_for(owner, context))
         payload["tasks"] = page.get("items", []) if isinstance(page, dict) else []
     except Exception as exc:  # noqa: BLE001
         payload["notes"].append(f"任务没导出来（{exc}），这一路是空的。")
@@ -1335,7 +1356,9 @@ def collect_overview(owner: str) -> Dict[str, Any]:
     try:
         from .task_ledger import TaskLedger
 
-        page = TaskLedger().list_tasks(owners=[str(owner)], limit=500)
+        page = TaskLedger().list_tasks(
+            owners=[str(owner)], limit=500,
+            visible_space_ids=_visible_space_ids_for(owner))
         items = page.get("items", []) if isinstance(page, dict) else []
         by_status: Dict[str, int] = {}
         done_today = 0
@@ -1821,20 +1844,11 @@ def get_push_events() -> Dict[str, Any]:
 @router.post("/bots/{bot_id}/status")
 def post_bot_status(bot_id: str, body: BotStatusBody,
                     context=Depends(_write_principal)) -> Dict[str, Any]:
-    # R6 Fix-A (R6-2, C-0292): Bot status may only be set by an account that
-    # can see the Bot (owner or ancestor in the tree) or by root.
-    target = str(body.bot_id or bot_id or "").strip()
-    if target and not context.is_root:
-        try:
-            from src.workbench.store import get_workbench_store
+    # 员工门单权威（backend-five20）：与 a2a 用量/额度同走
+    # _require_bot_owner（owner 子树 + Space 成员门），删本面重复判定。
+    from .a2a import _require_bot_owner
 
-            owner = get_workbench_store().get_bot_owner(target)
-        except Exception:  # noqa: BLE001 - store unavailable -> fail closed
-            raise deny(403, "ACCOUNT_SCOPE_DENIED", "无权操作该 Bot")
-        if owner is not None:
-            visible = list(context.subtree or ()) or [context.principal]
-            if owner not in visible:
-                raise deny(403, "ACCOUNT_SCOPE_DENIED", "无权操作他人的 Bot")
+    _require_bot_owner(context, str(body.bot_id or bot_id or ""))
     try:
         return set_bot_status(body.bot_id or bot_id, body.status,
                               progress=body.progress, owner=context.principal)

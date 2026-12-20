@@ -292,15 +292,8 @@ class HubSpotAdapter(BaseIntegrationAdapter):
             raise primary_error
         raise self._handle_error(f"Connection error: {primary_error}")
 
-    def disconnect(self) -> bool:
-        """Disconnect from HubSpot."""
-        self._status = ConnectionStatus.DISCONNECTED
-        self._hub_id = None
-        self._app_id = None
-        self._token_info = None
-        self._session = None
-        self._logger.info("Disconnected from HubSpot")
-        return True
+    _disconnect_label = 'HubSpot'
+    _disconnect_resets = {"_hub_id": None, "_app_id": None, "_token_info": None, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
@@ -308,10 +301,9 @@ class HubSpotAdapter(BaseIntegrationAdapter):
             "app_id": self._app_id,
         })
 
-    def test_connection(self) -> bool:
-        return self._probe_connection(
-            lambda: "results" in self._api_call(
-                "GET", "crm/v3/objects/contacts", params={"limit": 1}))
+    _probe_args = ('GET', 'crm/v3/objects/contacts')
+    _probe_kwargs = {'params': {'limit': 1}}
+    _probe_key = 'results'
 
     # ------------------------------------------------------------------
     # Contacts

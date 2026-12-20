@@ -8,22 +8,12 @@ caldav）都是**可选依赖**：没装、模型文件没下载时，调用方�
 
 from __future__ import annotations
 
-from pathlib import Path
-
 from .env_compat import platform_data_dir
 
 
-def data_dir() -> Path:
-    """Jarvis 本机数据目录（与 ``src/gateway/lan_access.py`` 一致的顺序）。
-
-    ``JARVIS_DATA_DIR`` 优先；Windows 用 ``%LOCALAPPDATA%\\Jarvis\\data``；
-    其余用 ``$XDG_DATA_HOME/jarvis`` 或 ``~/.local/share/jarvis``。
-    语音/OCR 模型文件、日历与记账库都落在这里，**不在代码仓里**。
-
-    改名兼容：见 :mod:`common.env_compat` —— 新名（``JARVIS_DATA_DIR`` /
-    ``%LOCALAPPDATA%\\Jarvis\\data``）优先，旧名/旧目录回退。
-    """
-    return platform_data_dir()
+# 数据目录唯一权威 src.common.env_compat.platform_data_dir；
+# 本名保留为别名身份（backend-five20 分片 B 删薄包装）。
+data_dir = platform_data_dir
 
 
 class EngineUnavailableError(RuntimeError):

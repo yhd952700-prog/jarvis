@@ -228,15 +228,8 @@ class NotionAdapter(BaseIntegrationAdapter):
             self._status = ConnectionStatus.ERROR
             raise self._handle_error(f"Connection error: {e}")
 
-    def disconnect(self) -> bool:
-        """Disconnect from Notion."""
-        self._status = ConnectionStatus.DISCONNECTED
-        self._workspace_name = None
-        self._workspace_id = None
-        self._bot_id = None
-        self._session = None
-        self._logger.info("Disconnected from Notion")
-        return True
+    _disconnect_label = 'Notion'
+    _disconnect_resets = {"_workspace_name": None, "_workspace_id": None, "_bot_id": None, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
@@ -246,9 +239,8 @@ class NotionAdapter(BaseIntegrationAdapter):
             "notion_version": self._notion_version,
         })
 
-    def test_connection(self) -> bool:
-        return self._probe_connection(
-            lambda: "id" in self._api_call("GET", "users/me"))
+    _probe_args = ('GET', 'users/me')
+    _probe_key = 'id'
 
     # ------------------------------------------------------------------
     # Database operations

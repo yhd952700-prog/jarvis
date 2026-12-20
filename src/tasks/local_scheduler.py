@@ -107,6 +107,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Union
 
 from src._time import utc_now
 from src.common.sqlite_no_mmap import apply_no_mmap
+from src.common.dead_letter import DeadLetterHook, DeadLetterHooksMixin
 from src.common.sqlite_store import SqliteCloseMixin
 
 logger = logging.getLogger(__name__)
@@ -160,7 +161,6 @@ DEFAULT_TICK_SECONDS = 0.5
 
 Handler = Callable[..., Awaitable[Any]]
 AuditSink = Callable[[str, str, Dict[str, Any]], None]
-DeadLetterHook = Callable[[Dict[str, Any]], None]
 
 #: 负载 shedding 时仍须执行的作业名（提醒类：到点必须响，延期等于丢提醒）。
 #: 与 ``src/tasks/reminders.py`` 的 ``REMINDER_FIRE_JOB`` /
@@ -444,7 +444,7 @@ def _warn_sync_enqueue_on_loop() -> None:
     )
 
 
-class LocalScheduler(SqliteCloseMixin):
+class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
     """SQLite-backed, single-machine scheduler with retry and dead letters."""
 
     def __init__(
@@ -713,12 +713,6 @@ class LocalScheduler(SqliteCloseMixin):
 
     def registered_jobs(self) -> List[str]:
         return sorted(self._handlers)
-
-    def on_dead_letter(self, hook: DeadLetterHook) -> None:
-        """注册死信回调（如提醒服务把重试耗尽的提醒标成 missed）。"""
-        if not callable(hook):
-            raise ValueError("on_dead_letter() needs a callable")
-        self._dead_letter_hooks.append(hook)
 
     def set_load_shed_fn(self, fn: Optional[Callable[[], bool]]) -> None:
         """注入/清除 shedding 信号函数（托管者调用；None = 不 shed）。"""

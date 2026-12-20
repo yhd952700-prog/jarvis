@@ -60,6 +60,7 @@ from src.common.reserved_boundary import (  # noqa: E402
     RESERVED_OPERATIONS,
     reserved_operation_in,
 )
+from src.common.require_agent import RequireAgentMixin  # noqa: E402
 from src.common.state_audit import emit_avatar_event_safe  # noqa: E402
 
 RISKY_OPERATIONS = {"delete", "deploy", "publish", "send_email", "send_message",
@@ -199,7 +200,9 @@ def validate_rules(rules: Any) -> Dict[str, str]:
     return out
 
 
-class PermissionCenterService:
+class PermissionCenterService(RequireAgentMixin):
+    _agent_not_found_error = NotFoundError
+
     def __init__(self, store: Optional[PermissionCenterStore] = None,
                  availability: Optional[Dict[str, bool]] = None,
                  push_notifier: Optional[Callable[[Dict[str, Any]], None]] = None,
@@ -228,18 +231,6 @@ class PermissionCenterService:
         if self._agent_exists is not None:
             return bool(self._agent_exists(value))
         return default_agent_exists(value)
-
-    def _require_agent(self, agent_id: str) -> str:
-        """写入前校验员工存在，不存在抛 agent_not_found（404）。"""
-        from src.workbench.agent_registry import (
-            AgentNotFoundError,
-            require_agent,
-        )
-
-        try:
-            return require_agent(agent_id, self._agent_exists)
-        except AgentNotFoundError as exc:
-            raise NotFoundError(str(exc), code=exc.code) from exc
 
     def configuration_state(self, agent_id: str) -> Dict[str, bool]:
         """双轴各自是否已配置（Runtime 兼容语义判据，W1）。

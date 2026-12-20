@@ -262,14 +262,8 @@ class TrelloAdapter(BaseIntegrationAdapter):
             self._status = ConnectionStatus.ERROR
             raise self._handle_error(f"Connection error: {e}")
 
-    def disconnect(self) -> bool:
-        """Disconnect from Trello."""
-        self._status = ConnectionStatus.DISCONNECTED
-        self._member_id = None
-        self._username = None
-        self._session = None
-        self._logger.info("Disconnected from Trello")
-        return True
+    _disconnect_label = 'Trello'
+    _disconnect_resets = {"_member_id": None, "_username": None, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
@@ -277,9 +271,8 @@ class TrelloAdapter(BaseIntegrationAdapter):
             "username": self._username,
         })
 
-    def test_connection(self) -> bool:
-        return self._probe_connection(
-            lambda: "id" in self._api_call("GET", "members/me"))
+    _probe_args = ('GET', 'members/me')
+    _probe_key = 'id'
 
     # ------------------------------------------------------------------
     # Boards

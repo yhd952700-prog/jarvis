@@ -20,6 +20,8 @@ from __future__ import annotations
 import logging
 from typing import Dict, List
 
+from src.common.close_context import CloseContextMixin
+
 logger = logging.getLogger(__name__)
 
 
@@ -27,7 +29,7 @@ class VaultSecretBlockedError(PermissionError):
     """Vault 闸拒绝：code 在消息首段，绝不含明文。"""
 
 
-class VaultSecretLease:
+class VaultSecretLease(CloseContextMixin):
     """已 finalize 的 vault 注入租约：env 只进子进程，close 收口 claim。"""
 
     def __init__(self, env: Dict[str, str], claim_ids: List[str],
@@ -47,12 +49,6 @@ class VaultSecretLease:
 
             complete_vault_claims(self._claim_ids, agent_id=self._agent_id)
             self._claim_ids = []
-
-    def __enter__(self) -> "VaultSecretLease":
-        return self
-
-    def __exit__(self, *exc) -> None:
-        self.close()
 
 
 def vault_secret_provider(space_id: str, names: List[str], *,

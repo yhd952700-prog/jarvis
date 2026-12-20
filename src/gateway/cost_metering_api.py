@@ -8,10 +8,13 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from src.cost import metering
+
+from .account_context import AccountContext, require_account_principal
+from .space_guard import agent_space_member_ok
 
 router = APIRouter(prefix="/v1/cost/metering", tags=["cost-metering"])
 
@@ -70,5 +73,14 @@ def post_savings(payload: SavingsIn) -> Dict[str, Any]:
 
 
 @router.get("/cap/{bot_id}")
-def get_cap(bot_id: str) -> Dict[str, Any]:
+def get_cap(bot_id: str,
+            context: AccountContext = Depends(
+                require_account_principal)) -> Dict[str, Any]:
+    # Space 成员门（backend-five20，space_guard 单权威）：猜 bot_id
+    # 读他 Space 员工额度熔断面中性 404；legacy/root 口径不变。
+    if not agent_space_member_ok(context.principal, bot_id,
+                                 is_root=context.is_root):
+        raise HTTPException(404, detail={
+            "code": "company_or_space_not_found",
+            "message": "找不到该员工/Space"})
     return metering.cap_fuse_check(bot_id)

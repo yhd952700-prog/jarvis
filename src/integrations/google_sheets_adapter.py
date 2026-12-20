@@ -25,7 +25,6 @@ from .approval_gate import WriteApprovalGate, decision_approval_checker
 from .base_adapter import (
     AuthType,
     BaseIntegrationAdapter,
-    ConnectionStatus,
     IntegrationConfig,
     IntegrationError,
     IntegrationStatus,
@@ -120,10 +119,6 @@ class GoogleSheetsAdapter(BaseIntegrationAdapter):
     def connect(self) -> bool:
         return self._connect_via_token()
 
-    def disconnect(self) -> bool:
-        self._status = ConnectionStatus.DISCONNECTED
-        return True
-
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
             "route": "official_api",
@@ -132,8 +127,7 @@ class GoogleSheetsAdapter(BaseIntegrationAdapter):
             "approval_channel": self._approval_gate.has_channel,
         })
 
-    def test_connection(self) -> bool:
-        return self._test_connection_via_token()
+    _probe_via_token = True
 
     # ------------------------------------------------------------------
     # HTTP  plumbing
