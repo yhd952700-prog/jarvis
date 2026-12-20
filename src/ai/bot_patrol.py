@@ -230,6 +230,26 @@ def assess_goal(goal, *, now, stall_seconds=GOAL_STALL_SECONDS, space_id=None, c
             "verdict": str(outcome.get("verdict") or ""),
             "reason": str(outcome.get("reason") or "")}
 
+def goal_watch_counts(goals=None, *, now=None, stall_seconds=GOAL_STALL_SECONDS, client=None):
+    """主动盯守计数面（前端状态行消费）：只回计数，不摊目标名单。
+
+    判定逐目标走 assess_goal（TS goal_watch 唯一权威）；单目标判定
+    失败计 error（fail-closed，不伪造 ok）。"""
+    import time as _time
+    ts = float(now if now is not None else _time.time())
+    counts = {"total": 0, "overdue": 0, "stalled": 0, "ok": 0,
+              "terminal": 0, "error": 0}
+    for goal in (goals if goals is not None else _collect_goals()):
+        counts["total"] += 1
+        try:
+            verdict = assess_goal(goal, now=ts, stall_seconds=stall_seconds,
+                                  client=client)["verdict"]
+        except Exception:  # noqa: BLE001
+            verdict = "error"
+        counts[verdict if verdict in counts else "error"] += 1
+    return counts
+
+
 def _collect_goals():
     """默认目标面：jarvis_goals.json 单一账本只读收集（不另存真相）。"""
     try:
@@ -551,6 +571,7 @@ __all__ = [
     "WINDOW_SECONDS",
     "BotPatrolUnavailable",
     "assess_goal",
+    "goal_watch_counts",
     "assess_pump",
     "patrol_state",
     "run_patrol_once",

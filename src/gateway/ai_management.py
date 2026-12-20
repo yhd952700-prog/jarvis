@@ -5347,6 +5347,21 @@ def get_team(
     }
 
 
+@router.get("/proactive/goal-watch")
+def proactive_goal_watch(
+    viewer: Optional[GoalViewer] = Depends(_goal_viewer),
+) -> Dict[str, Any]:
+    """主动盯守状态（计数-only）：overdue/stalled/ok 数，不摊名单。
+
+    判定唯一权威 = bot_patrol.assess_goal（TS goal_watch）；成员门与
+    团队面同一 root 门（非根 404，不透露存在）。"""
+    viewer = _as_viewer(viewer)
+    _team_viewer_or_404(viewer)
+    from src.ai.bot_patrol import goal_watch_counts
+
+    return {"counts": goal_watch_counts()}
+
+
 @router.get("/team/members/tasks")
 def list_team_tasks(
     role: Optional[str] = None,
