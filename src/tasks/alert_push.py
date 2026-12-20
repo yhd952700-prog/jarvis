@@ -138,6 +138,28 @@ def _key(kind: str, event_id: str) -> str:
 Sender = Callable[..., Dict[str, Any]]
 
 
+def resolve_machine_owner_account() -> Optional[str]:
+    """系统事件的机主账号唯一解析（G1 P0 根修）。
+
+    巡检/雷达/熔断是机主面系统事件，调用方未传归属账号时从身份
+    账号树解析：恰好一个 active 根账号才返回它；无根、多根或
+    解析异常一律 None（调用方 fail-closed 不广播，P1 N3 不变）。
+    绝不退化成全部订阅账号，绝不猜。
+    """
+    try:
+        from src.kernels.identity import get_identity_manager
+
+        roots = [
+            str(node.principal).strip()
+            for node in get_identity_manager().account_nodes().values()
+            if node.is_root and node.is_active and str(node.principal).strip()
+        ]
+    except Exception:  # noqa: BLE001 - 解析失败 fail-closed
+        logger.warning("机主账号解析失败，事件推送不广播", exc_info=True)
+        return None
+    return roots[0] if len(roots) == 1 else None
+
+
 def notify_event(
     *,
     kind: str,
@@ -148,9 +170,11 @@ def notify_event(
 ) -> Dict[str, Any]:
     """一个事件的一次推送尝试：去重 → 发送 → 记账。永不抛异常。
 
-    只推 account 归属账号的订阅；account 为空 fail-closed 不广播
-    （P1 N3），台账记 skipped_no_account。
+    只推 account 归属账号的订阅；account 未传时解析唯一机主根
+    账号（系统事件通报机主，G1 P0）；解析不到仍 fail-closed
+    不广播（P1 N3），台账记 skipped_no_account。
     """
+    account = str(account or "").strip() or resolve_machine_owner_account()
     if not event_id:
         return {"status": "skipped_no_id", "sent": 0, "failed": 0}
     key = _key(kind, event_id)
@@ -375,5 +399,6 @@ __all__ = [
     "emit_patrol_event",
     "notify_event",
     "patrol_payload",
+    "resolve_machine_owner_account",
     "wire_circuit_events",
 ]

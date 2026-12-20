@@ -27,16 +27,17 @@ def test_price_drop_is_opportunity_with_approval_plan(tmp_path):
         favorable="down", path=store)
     sent = []
     out = asyncio.run(radar.scan_once(
-        path=store, notifier=lambda *a: sent.append(a)))
+        path=store, notifier=lambda *a, **k: sent.append((a, k))))
     assert out["opportunities"] == 1
     finding = out["findings"][0]
     assert finding["verdict"] == "opportunity"
     assert finding["requires_approval"] is True
     assert "须你批准" in finding["plan"]
-    assert sent and sent[0][0].startswith("radar:")
+    assert sent and sent[0][0][0].startswith("radar:")
+    assert "account" in sent[0][1]  # G1: account 真传到通知权威
     # 第二轮同发现去重，不重复提醒
     out2 = asyncio.run(radar.scan_once(
-        path=store, notifier=lambda *a: sent.append(a)))
+        path=store, notifier=lambda *a, **k: sent.append((a, k))))
     assert out2["fresh"] == 0 and len(sent) == 1
 
 

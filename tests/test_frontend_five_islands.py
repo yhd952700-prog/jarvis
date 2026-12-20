@@ -1414,3 +1414,47 @@ def test_v3mm_c_multimodal_status_health_surface():
     assert author.count("innerHTML") == 0
     assert author.count("data-act") == 0
     assert author.count("!important") == 0
+
+
+def test_taskmarket_c_market_surface_single_channel():
+    """Task market shard C: candidate reputation/load, open-task
+    claim + auto-assign and review-independence state render inside
+    the existing work-page task surface (no new top-level entry, zero
+    new CSS) through the single JarvisAdapter channel. A failed or
+    unreported market/review state is shown as-is, never faked."""
+    author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
+        HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
+    # Single adapter channel: one definition, one export, one call each.
+    for needle in ('request("/v1/team/market"+qsOf([["space_id",spaceId]]))',
+                   'request("/v1/team/market/claim"',
+                   'request("/v1/team/market/auto-assign"',
+                   "teamMarket: teamMarket",
+                   "claimMarketTask: claimMarketTask",
+                   "autoAssignMarketTask: autoAssignMarketTask",
+                   "function marketSnapshot()",
+                   "market:marketSnapshot()",
+                   "onMarketClaim:function(taskId,empId)",
+                   "onMarketAutoAssign:function(taskId)",
+                   "function loadMarket()",
+                   "市场接口未返回独立性状态；审查裁决由服务端独立性门裁定，自审将被拒绝",
+                   "bot_id:agentId", "m.members||m.candidates",
+                   "c.reputation_posterior",
+                   "非独立审查（审查者含执行者）"):
+        assert needle in author, needle
+    assert author.count("JarvisAdapter.teamMarket(") == 1
+    assert author.count("JarvisAdapter.claimMarketTask(") == 1
+    assert author.count("JarvisAdapter.autoAssignMarketTask(") == 1
+    task = (ROOT / "frontend/src/workbench/task-island.tsx").read_text(
+        encoding="utf-8")
+    for term in ("任务市场", "信誉分", "当前负载", "认领", "自动派工",
+                 "审查独立性", "任务市场读取失败", "暂无开放任务",
+                 "bridge.onMarketClaim(t.id, selected)",
+                 "bridge.onMarketAutoAssign(t.id)"):
+        assert term in task, term
+    for term in ("fetch(", "dangerouslySetInnerHTML", "data-act", "<style"):
+        assert term not in task, term
+    # Demo mode shows no market card (no fabricated candidates).
+    assert "if (!snap.live || !market) return null;" in task
+    assert author.count("innerHTML") == 0
+    assert author.count("data-act") == 0
+    assert author.count("!important") == 0
