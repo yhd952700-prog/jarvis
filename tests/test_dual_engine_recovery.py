@@ -982,3 +982,208 @@ def test_settings_label_probe_failures_not_running():
         text = (root / entry).read_text(encoding="utf-8")
         label = text[text.find("function sidecarLabel"):]
         assert branch in label[:800], entry
+
+
+
+def test_inflight_call_superseded_by_estop_stop_restart():
+    """Regression (12B): the server drains in-flight work during
+    graceful shutdown, so a call in flight when emergency-stop /
+    stop / manual restart landed used to return its verdict ok
+    after the latch/stop/new child had already taken over — the
+    caller would act on a superseded decision. Completion fence:
+    same child + RUNNING + unlatched, or fail closed retryable."""
+    import threading
+
+    for action in ("emergency", "stop", "restart"):
+        sup = SidecarSupervisor(SidecarConfig(
+            startup_timeout_s=10.0, shutdown_grace_s=3.0,
+            request_timeout_s=10.0, backoff_base_s=0.1,
+            backoff_max_s=1.0))
+        sup.start()
+        old_pid = sup.pid
+        outcome: dict = {}
+
+        def do_call(sup=sup, outcome=outcome):
+            try:
+                outcome["value"] = sup.call(
+                    "probe.echo",
+                    {"message": "x", "delay_ms": 2500},
+                    timeout_s=10.0)
+                outcome["result"] = "ok"
+            except SidecarError as exc:
+                outcome["result"] = exc.message
+
+        thread = threading.Thread(target=do_call)
+        thread.start()
+        time.sleep(0.5)  # call is in flight inside the child
+        if action == "emergency":
+            sup.emergency_stop()
+        elif action == "stop":
+            sup.stop()
+        else:
+            sup.restart()
+        thread.join(timeout=15)
+        try:
+            assert outcome["result"] != "ok", (action, outcome)
+            if action == "emergency":
+                assert "sidecar_emergency_stopped" in outcome["result"]
+                assert sup.status()["needs_manual_restart"] is True
+                assert sup.restart()["status"] == "ok"
+            elif action == "stop":
+                assert "superseded" in outcome["result"]
+                assert sup.state is SupervisorState.STOPPED
+                assert sup.status()["needs_manual_restart"] is True
+            else:
+                assert "superseded" in outcome["result"]
+                assert sup.state is SupervisorState.RUNNING
+                assert sup.pid not in (None, old_pid)
+                assert sup.health()["status"] == "ok"
+        finally:
+            sup.stop()
+
+
+def test_start_during_crash_recovery_refuses_honestly():
+    """Regression (12B): start() during monitor crash recovery
+    silently returned ok with a corpse pid while health failed
+    immediately after. It now refuses retryable; pid/port report
+    only a live child (same rule as status); ensure waits."""
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=3.0,
+        request_timeout_s=5.0, backoff_base_s=3.0, backoff_max_s=3.0)
+    sup = SidecarSupervisor(config)
+    sup.start()
+    try:
+        os.kill(sup.pid, signal.SIGKILL)
+        assert wait_until(
+            lambda: sup.state is SupervisorState.RESTARTING)
+        assert sup.pid is None
+        assert sup.port is None
+        assert sup.status()["pid"] is None
+        with pytest.raises(SidecarError) as exc:
+            sup.start()
+        assert exc.value.code is ErrorCode.SIDECAR_UNAVAILABLE
+        assert exc.value.retryable is True
+        assert "restarting" in exc.value.message
+        # The waiting path still recovers for real.
+        sup.ensure_running(allow_start=False, wait_s=20.0)
+        assert sup.state is SupervisorState.RUNNING
+        assert sup.pid is not None
+        assert sup.health()["status"] == "ok"
+    finally:
+        sup.stop()
+
+
+def _bundled_supervisor(tmp_path):
+    """Supervisor whose bundled runtime-node is the pinned Node on
+    PATH; skips honestly where PATH Node is not the pin."""
+    import subprocess
+
+    from src.dual_engine.protocol import PINNED_NODE_VERSION
+
+    node = shutil.which("node")
+    version = subprocess.run(
+        [node, "--version"], capture_output=True, text=True,
+        timeout=10).stdout.strip()
+    pin = "v" + ".".join(str(p) for p in PINNED_NODE_VERSION)
+    if version != pin:
+        pytest.skip(f"PATH node {version} is not the pin {pin}")
+    root = tmp_path / "payload"
+    (root / "runtime-node").mkdir(parents=True)
+    # Wrapper script (not a symlink to the real binary): the test
+    # delete-guard resolves symlinks and would refuse unlinking a
+    # link whose target lives outside the temp root.
+    link = root / "runtime-node" / "node"
+    link.write_text(f"#!/bin/sh\nexec {node} \"$@\"\n", encoding="utf-8")
+    link.chmod(0o755)
+    config = SidecarConfig(
+        program_root=root,
+        server_entry=(Path(__file__).resolve().parents[1]
+                      / "sidecar" / "src" / "server.ts"),
+        startup_timeout_s=10.0, shutdown_grace_s=3.0,
+        request_timeout_s=5.0, max_restarts=1,
+        backoff_base_s=0.1, backoff_max_s=0.5)
+    return SidecarSupervisor(config), link, node, root
+
+
+def test_bundled_pin_gate_applies_to_crash_respawn(tmp_path):
+    """Regression (12B): the exact bundled pin was verified only on
+    start(); swapping runtime-node mid-run to an unpinned Node and
+    crashing brought the sidecar back up unpinned while status
+    still claimed the pinned version. The ready-line gate now
+    applies to every spawn and status reports the actual version."""
+    from src.dual_engine.protocol import (
+        PROTOCOL_VERSION,
+        SIDECAR_VERSION,
+    )
+
+    sup, link, node, root = _bundled_supervisor(tmp_path)
+    sup.start()
+    try:
+        assert sup.status()["node_version"] == sup.handshake()[
+            "node_version"]
+        # Swap the bundled runtime for a stub reporting an unpinned
+        # (but supported) version on its ready line.
+        stub = tmp_path / "stub-node.js"
+        stub.write_text(
+            f"#!{node}\n"
+            "process.stdin.once('data', () => {\n"
+            "  process.stdout.write(JSON.stringify({"
+            "event: 'ready', host: '127.0.0.1', port: 12345,"
+            "pid: process.pid,"
+            f"protocol: {PROTOCOL_VERSION!r},"
+            f"sidecar_version: {SIDECAR_VERSION!r},"
+            "node_version: 'v24.22.1'}) + '\\n');\n"
+            "  setTimeout(() => {}, 30000);\n"
+            "});\n",
+            encoding="utf-8")
+        stub.chmod(0o755)
+        link.write_text(stub.read_text(encoding="utf-8"),
+                        encoding="utf-8")
+        link.chmod(0o755)
+        os.kill(sup.pid, signal.SIGKILL)
+        assert wait_until(
+            lambda: sup.state is SupervisorState.FAILED,
+            timeout_s=20.0), sup.status()
+        status = sup.status()
+        assert status["needs_manual_restart"] is True
+        assert "exactly" in (status["last_error"] or "")
+        assert "v24.22.1" in (status["last_error"] or "")
+        # Status reports the actual attempted version, not the pin.
+        assert status["node_version"] == "v24.22.1"
+        # Restoring the pinned runtime + manual restart recovers.
+        link.write_text(f"#!/bin/sh\nexec {node} \"$@\"\n",
+                        encoding="utf-8")
+        link.chmod(0o755)
+        assert sup.restart()["status"] == "ok"
+        assert sup.status()["node_version"] != "v24.22.1"
+        assert sup.status()["node_version"] == sup.handshake()[
+            "node_version"]
+    finally:
+        sup.stop()
+
+
+def test_bundled_runtime_deleted_no_system_fallback(tmp_path):
+    """Regression (12B): once a bundled runtime was resolved, its
+    mid-run deletion must fail closed on respawn/restart instead
+    of silently falling back to a system Node."""
+    sup, link, node, root = _bundled_supervisor(tmp_path)
+    sup.start()
+    try:
+        (root / "runtime-node").rename(root / "runtime-node-gone")
+        os.kill(sup.pid, signal.SIGKILL)
+        assert wait_until(
+            lambda: sup.state is SupervisorState.FAILED,
+            timeout_s=20.0), sup.status()
+        assert "bundled Node runtime missing" in (
+            sup.status()["last_error"] or "")
+        assert sup.status()["needs_manual_restart"] is True
+        # Manual restart while still missing refuses honestly too
+        # (no system-Node fallback), then restoring recovers.
+        with pytest.raises(SidecarError) as exc:
+            sup.restart()
+        assert "bundled Node runtime missing" in exc.value.message
+        (root / "runtime-node-gone").rename(root / "runtime-node")
+        assert sup.restart()["status"] == "ok"
+        assert sup.state is SupervisorState.RUNNING
+    finally:
+        sup.stop()

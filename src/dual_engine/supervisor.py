@@ -201,6 +201,12 @@ class SidecarSupervisor:
         # fence this, the next start clears it.
         self._generation = 0
         self._health_probe_failures = 0
+        # Sticky once a bundled runtime has been resolved: an
+        # installed payload whose runtime-node/ later disappears
+        # must fail closed, never silently fall back to a system
+        # Node on respawn/restart (resolution alone cannot tell
+        # "dev checkout" from "bundled file deleted mid-run").
+        self._bundled_required = False
 
     # -- introspection ----------------------------------------------------
 
@@ -211,13 +217,20 @@ class SidecarSupervisor:
 
     @property
     def pid(self) -> int | None:
+        # Only a live child's pid, same rule as status(): a dead
+        # child's pid during RESTARTING/FAILED would dress a corpse
+        # up as the running sidecar.
         with self._lock:
-            return self._child.proc.pid if self._child else None
+            if self._child is not None and self._child.proc.poll() is None:
+                return self._child.proc.pid
+            return None
 
     @property
     def port(self) -> int | None:
         with self._lock:
-            return self._child.port if self._child else None
+            if self._child is not None and self._child.proc.poll() is None:
+                return self._child.port
+            return None
 
     @property
     def node_version(self) -> str | None:
@@ -407,9 +420,20 @@ class SidecarSupervisor:
                     retryable=True,
                 )
             if self._state in (SupervisorState.RUNNING,
-                               SupervisorState.STARTING,
-                               SupervisorState.RESTARTING):
+                               SupervisorState.STARTING):
                 return
+            if self._state is SupervisorState.RESTARTING:
+                # Crash recovery is the monitor's bounded-backoff
+                # respawn; a plain start() must not silently report
+                # success while no child is running (health would
+                # fail immediately after). ensure_running() is the
+                # waiting path; restart() is explicit manual recovery.
+                raise SidecarError(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar is restarting after a crash; "
+                    "ensure_running waits for recovery",
+                    retryable=True,
+                )
             if self._state is SupervisorState.FAILED:
                 # FAILED recovers only via explicit restart()
                 # (which stops first): a plain start — e.g. a
@@ -569,13 +593,41 @@ class SidecarSupervisor:
                 f"sidecar is not running (state={state.value})",
                 retryable=True,
             )
-        return child.client.call(
+        result = child.client.call(
             method,
             params,
             timeout_s=timeout_s or self._config.request_timeout_s,
             cancel_event=cancel_event,
             space_id=space_id,
         )
+        # Completion fence: an emergency stop / explicit stop /
+        # manual restart that landed while this call was in flight
+        # supersedes its result. The server drains in-flight work
+        # during graceful shutdown, so without this re-check a
+        # decision would be delivered (and acted on) after the
+        # latch/stop/new child already took over. Discard and fail
+        # closed retryable; the caller re-decides against the
+        # current state instead of acting on a superseded verdict.
+        with self._lock:
+            emergency = self._emergency_stopped
+            superseded = (
+                self._child is not child
+                or self._state is not SupervisorState.RUNNING)
+            state = self._state
+        if emergency:
+            raise SidecarError(
+                ErrorCode.SIDECAR_UNAVAILABLE,
+                "sidecar_emergency_stopped: restart required",
+                retryable=True,
+            )
+        if superseded:
+            raise SidecarError(
+                ErrorCode.SIDECAR_UNAVAILABLE,
+                f"sidecar call superseded while in flight "
+                f"(state={state.value}); retry",
+                retryable=True,
+            )
+        return result
 
     def health(self) -> dict[str, Any]:
         return self.call("health", {}, timeout_s=self._config.request_timeout_s)
@@ -628,7 +680,18 @@ class SidecarSupervisor:
     # -- internals --------------------------------------------------------------
 
     def _verify_node(self) -> None:
+        # A failed re-verify must not leave the previous child's
+        # version standing in status as if it were current.
+        self._node_version = None
         executable, source = self._config.node_resolution()
+        if self._bundled_required and source != "bundled":
+            raise SidecarError(
+                ErrorCode.SIDECAR_STARTUP_FAILED,
+                "bundled Node runtime missing; refusing to fall "
+                "back to system Node",
+            )
+        if source == "bundled":
+            self._bundled_required = True
         try:
             completed = subprocess.run(
                 [executable, "--version"],
@@ -664,6 +727,15 @@ class SidecarSupervisor:
         self._node_version = version_text
 
     def _spawn_and_handshake(self) -> _Child:
+        executable, source = self._config.node_resolution()
+        if self._bundled_required and source != "bundled":
+            raise SidecarError(
+                ErrorCode.SIDECAR_STARTUP_FAILED,
+                "bundled Node runtime missing; refusing to fall "
+                "back to system Node",
+            )
+        if source == "bundled":
+            self._bundled_required = True
         entry = self._config.resolved_entry()
         if not entry.is_file():
             raise SidecarError(
@@ -679,7 +751,7 @@ class SidecarSupervisor:
             kwargs["start_new_session"] = True
         try:
             proc = subprocess.Popen(
-                [self._config.resolved_node_executable(), str(entry)],
+                [executable, str(entry)],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
@@ -744,7 +816,26 @@ class SidecarSupervisor:
                     f"protocol={ready['protocol']!r} "
                     f"sidecar_version={ready['sidecar_version']!r}",
                 )
-            require_supported_node(str(ready["node_version"]))
+            ready_version = require_supported_node(
+                str(ready["node_version"]))
+            # The ready line is the actual child's version: status
+            # reports it verbatim on every spawn (first start and
+            # monitor respawn alike), never a stale pinned claim.
+            self._node_version = str(ready["node_version"])
+            if source == "bundled" and ready_version != PINNED_NODE_VERSION:
+                # Same exact-pin gate as _verify_node, applied to
+                # the respawn path too: a bundled runtime swapped
+                # mid-run must not come back up unpinned after a
+                # crash while status still claims the pin. The
+                # spawn failure counts against the restart budget
+                # and lands FAILED with this true cause.
+                pin = ".".join(str(part) for part in PINNED_NODE_VERSION)
+                raise SidecarError(
+                    ErrorCode.NODE_VERSION_UNSUPPORTED,
+                    f"bundled Node must be exactly v{pin} (pinned), "
+                    f"found {ready['node_version']}; refusing to "
+                    "run an unpinned bundled runtime",
+                )
             child.port = int(port)
             child.client = SidecarClient(
                 host,
@@ -1029,9 +1120,19 @@ class SidecarSupervisor:
                 self._config.restart_window_s,
             )
             with self._lock:
-                self._last_error = (
+                # Keep the true last failure beside the budget
+                # verdict: overwriting it hid why every respawn
+                # failed (unpinned/missing bundled runtime, entry
+                # gone) behind a canned budget claim.
+                previous = self._last_error
+                budget = (
                     "restart budget exhausted "
                     f"({self._config.max_restarts} restarts per "
                     f"{self._config.restart_window_s:g}s)")
+                self._last_error = (
+                    f"{previous[:200]}; {budget}"
+                    if previous
+                    and "budget exhausted" not in previous
+                    else budget)[:300]
             self._set_state(SupervisorState.FAILED)
         return False
