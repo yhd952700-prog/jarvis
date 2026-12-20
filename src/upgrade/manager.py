@@ -2087,7 +2087,7 @@ class UpgradeManager:
         path: Path,
     ) -> None:
         """按当前判据决定一个旧文件：删掉，还是保留并记录。"""
-        if not self._stale_candidate(rel):
+        if not self._stale_candidate(rel, strict=strict):
             # 受保护路径、运行期生成文件、密钥与字节码缓存：既不删也不报告。
             return
         if strict:
@@ -2162,11 +2162,17 @@ class UpgradeManager:
             return None
         return str(path)
 
-    def _stale_candidate(self, rel: str) -> bool:
+    def _stale_candidate(self, rel: str, *, strict: bool = False) -> bool:
         if is_protected(rel, self.config.protected_paths):
             return False
         if rel in _STALE_PRESERVE:
             return False
+        if strict:
+            # 精确集根（console/ui2/双引擎三根）整根由构建产物决定、
+            # 无用户数据：点文件（sidecar/.nvmrc）与锁/缓存后缀旧件
+            # 不得靠通用豁免残留，否则新版移除的件与新版混跑。
+            # 受保护/保留清单仍在上方先行拦截。
+            return True
         name = rel.rsplit("/", 1)[-1]
         if name.startswith("unins") or name.startswith("."):
             return False
@@ -2320,6 +2326,9 @@ class UpgradeManager:
             self.config.app_root,
             backup_dir,
             trash_root=backup_dir / "rollback-trash",
+            # 精确集根不在旧备份清单内时整根移走（回滚到无双引擎
+            # 根的旧版不留新根混跑）；原地回滚时点文件不豁免。
+            strict_roots=_STRICT_PRUNE_ROOTS,
         )
         restore_data(self.config.app_root, self.config.data_dir, backup_dir)
 

@@ -432,3 +432,24 @@ def test_lifecycle_plants_stale_dual_engine_on_upgrade_and_uninstall():
     l11 = text[text.index("# L11 卸载"):text.index("# L12 卸载重装")]
     assert l11.index("lifecycle-stale") < l11.index(
         "$uninstall = Invoke-Uninstall"), "L11 种件不在卸载之前"
+
+
+def test_rollback_strict_roots_wired_and_ci_triggered():
+    """回滚精确集面接线（第二十二批 C）：manager 传 strict 根、CI 触发。
+
+    restore_code 的 strict_roots 只有 manager 真传才生效；此前
+    backups.py 不在双引擎契约工作流触发路径内，改回滚剪枝可
+    静默合入不跑契约门。功能探针在 test_upgrade_disaster_
+    recovery / test_upgrade_integrity_guard。
+    """
+    manager = UPGRADE_MANAGER.read_text(encoding="utf-8")
+    assert "strict_roots=_STRICT_PRUNE_ROOTS" in manager, (
+        "manager 回滚未传 strict_roots，双引擎根回滚残留"
+    )
+    workflow = (
+        ROOT / ".github" / "workflows" / "dual-engine-contract.yml"
+    ).read_text(encoding="utf-8")
+    # push 与 pull_request 两面触发路径都要含 backups.py
+    assert workflow.count('"src/upgrade/backups.py"') == 2, (
+        "契约工作流触发路径缺 src/upgrade/backups.py（须 push/PR 双面）"
+    )
