@@ -162,8 +162,6 @@ def test_notices_template_and_snapshot_cover_five():
 def test_module_registration_fields_complete():
     """审计：42 模块 license/notice/port_type 登记齐全且与实盘一致。
 
-    """审计：19 模块 license/notice/port_type 登记齐全且与实盘一致。
-
     license_file 必填且指向本家 LICENSE.txt；notice_file 显式登记：
     本家有 NOTICE.txt（Apache 两家）则指向它，无（MIT 三家）则为
     null，绝不缺字段含糊。port_type 必填（设计移植/行为移植/重写）。

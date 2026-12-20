@@ -1161,6 +1161,69 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-hermes-session-lifecycle@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "name": "hermes/session_lifecycle",
+      "version": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "description": "Ported from Hermes Agent (NousResearch/hermes-agent) as src/integrations/hermes/session_lifecycle.py; see src/integrations/hermes/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/NousResearch/hermes-agent/commit/f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-hermes-session-lifecycle@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "NousResearch/hermes-agent"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/integrations/hermes/session_lifecycle.py"
+        },
+        {
+          "name": "liuhao:jarvis-paths",
+          "value": "src/integrations/hermes/session_lifecycle.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "agent/runtime_session_lifecycle.py; agent/runtime_session_store.py; agent/session_persistence.py"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "JARVIS_HERMES_SESSION_LIFECYCLE_ENABLED (default on; explicit 0/false/no/off rolls back gateway lifecycle wiring: ended-session send refusal + activity touch; title single-authority convergence does not roll back to dual-write)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "wired default-on: register/create binds Space + touches activity, rename records title_source=user, chat/stream/presave refuse ended sessions (409 session_ended), sessions list returns additive lifecycle map. Frontend does not consume lifecycle fields yet (registered, not claimed)."
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/hermes/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/hermes/THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:generic/jarvis-port-hermes-skill-draft@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
       "name": "hermes/skill_draft",
       "version": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
@@ -6352,65 +6415,6 @@
       "purl": "pkg:pypi/zstandard@0.25.0",
       "type": "library",
       "version": "0.25.0"
-    },
-    {
-      "type": "library",
-      "bom-ref": "pkg:generic/jarvis-port-hermes-session-lifecycle@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
-      "name": "hermes/session_lifecycle",
-      "version": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
-      "description": "Ported from Hermes Agent (NousResearch/hermes-agent) as src/integrations/hermes/session_lifecycle.py; see src/integrations/hermes/THIRD_PARTY_NOTICES.md",
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "externalReferences": [
-        {
-          "type": "vcs",
-          "url": "https://github.com/NousResearch/hermes-agent"
-        },
-        {
-          "type": "distribution",
-          "url": "https://github.com/NousResearch/hermes-agent/commit/f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
-        }
-      ],
-      "purl": "pkg:generic/jarvis-port-hermes-session-lifecycle@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
-      "properties": [
-        {
-          "name": "liuhao:ported-from",
-          "value": "NousResearch/hermes-agent"
-        },
-        {
-          "name": "liuhao:upstream-commit",
-          "value": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
-        },
-        {
-          "name": "liuhao:jarvis-path",
-          "value": "src/integrations/hermes/session_lifecycle.py"
-        },
-        {
-          "name": "liuhao:upstream-paths",
-          "value": "agent/runtime_session_lifecycle.py; agent/runtime_session_store.py; agent/session_persistence.py"
-        },
-        {
-          "name": "liuhao:feature-flag",
-          "value": "JARVIS_HERMES_SESSION_LIFECYCLE_ENABLED (default on; explicit 0/false/no/off rolls back gateway lifecycle wiring: ended-session send refusal + activity touch; title single-authority convergence does not roll back to dual-write)"
-        },
-        {
-          "name": "liuhao:wiring-status",
-          "value": "wired default-on: register/create binds Space + touches activity, rename records title_source=user, chat/stream/presave refuse ended sessions (409 session_ended), sessions list returns additive lifecycle map. Frontend does not consume lifecycle fields yet (registered, not claimed)."
-        },
-        {
-          "name": "liuhao:license-file",
-          "value": "src/integrations/hermes/LICENSE.txt"
-        },
-        {
-          "name": "liuhao:notices-file",
-          "value": "src/integrations/hermes/THIRD_PARTY_NOTICES.md"
-        }
-      ]
     }
   ],
   "dependencies": [
