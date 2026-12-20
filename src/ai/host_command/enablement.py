@@ -32,7 +32,7 @@ def parse_enablement(spec: Optional[str]) -> bool:
     return text in _TRUE_VALUES
 
 
-def _full_authority() -> bool:
+def full_authority() -> bool:
     """完全授权模式下主机命令一并放开（老板 2026-11-11 的决定）。
 
     读取失败一律当作非全权：这是放宽方向的开关，失败必须更严。
@@ -43,6 +43,10 @@ def _full_authority() -> bool:
         return is_full()
     except Exception:  # pragma: no cover - 权限模块不可用时保持默认 DENY
         return False
+
+
+#: 旧名别名（broker 等既有导入点保留原名，指向同一权威）。
+_full_authority = full_authority
 
 
 def reload() -> None:
@@ -61,7 +65,7 @@ def is_enabled() -> bool:
     """
     global _cache
     spec = os.environ.get(ENV_VAR, "")
-    full = _full_authority()
+    full = full_authority()
     key = (spec, full)
     with _lock:
         if _cache is not None and _cache[0] == key:
@@ -78,5 +82,5 @@ def describe() -> dict:
         "env_var": ENV_VAR,
         "spec": os.environ.get(ENV_VAR, ""),
         "enabled": is_enabled(),
-        "authority_mode_full": _full_authority(),
+        "authority_mode_full": full_authority(),
     }

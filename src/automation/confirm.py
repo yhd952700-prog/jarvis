@@ -6,13 +6,14 @@ AND expires_at > now`` 语句，并要求 ``rowcount == 1``；并发消费时只
 
 from __future__ import annotations
 
-import hashlib
 import os
 import secrets
 import sqlite3
 import threading
 import time
 from typing import Callable
+
+from src.common.hash_chain import sha256_text as _sha256
 
 from .contracts import (
     MAX_CONFIRMATION_TTL_SECONDS,
@@ -208,5 +209,3 @@ class SqliteConfirmationBroker:
         )
 
 
-def _sha256(value: str) -> str:
-    return hashlib.sha256(value.encode("utf-8")).hexdigest()

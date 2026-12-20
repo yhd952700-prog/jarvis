@@ -175,7 +175,11 @@ def test_real_registry_is_not_gutted_and_its_vocabulary_is_honoured(guardrail):
     repair is to assert the property that still matters and to keep the class
     supported, not to lower the number until the test passes. Lowering it would
     be the exact "make the guard green" move this repository keeps getting
-    caught by.
+    caught by. The same state-vs-property correction applied again on
+    2026-12-19, when acknowledged reached zero legitimately (last three
+    orphans wired/deleted): emptiness with documented clearance history is
+    the steady state, not gutting; the sibling full-tree scan remains the
+    proof that no unacknowledged orphan is being hidden.
 
     Note the deliberate absence of literal dotted module paths in this file: the
     detector scans ``tests/`` for references, so a test that *names* a module
@@ -192,8 +196,19 @@ def test_real_registry_is_not_gutted_and_its_vocabulary_is_honoured(guardrail):
     data = yaml.safe_load(raw) or {}
     entries = data.get("acknowledged") or []
 
-    # 1. An empty registry would make the gate pass while documenting nothing.
-    assert entries, "orphan-registry.yaml acknowledges nothing -- the gate is vacuous"
+    # 1. An empty registry is legitimate only as a documented steady state:
+    #    on 2026-12-19 the last three acknowledged orphans were wired up or
+    #    deleted (acknowledged 3 -> 0, history note kept in the registry), so
+    #    "entries must be non-empty" stopped being the safety property. The
+    #    anti-vacuity proof is the sibling full-tree scan above: if an
+    #    unacknowledged orphan existed, that test would fail. What must not
+    #    happen is a *silent* emptying -- so an empty list requires the
+    #    clearance history to still be documented in the file.
+    if not entries:
+        assert "acknowledged is now empty" in raw, (
+            "orphan-registry.yaml acknowledges nothing and documents no "
+            "clearance history -- the gate would be vacuous"
+        )
 
     # 2. The vocabulary is documented in the file header (``#   <class>  <gloss>``).
     #    Parsing it keeps the test tied to the contract the file states rather

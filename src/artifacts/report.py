@@ -278,12 +278,6 @@ def _execution_outcome(journal: Any, execution_id: str) -> Dict[str, Any]:
     }
 
 
-def _fmt_paths(paths: Sequence[str], limit: int = 3) -> str:
-    if len(paths) <= limit:
-        return "、".join(paths)
-    return "、".join(paths[:limit]) + f" 等 {len(paths)} 个"
-
-
 def cleanup_suggestions(
     index: ArtifactIndex,
     workspace: str,

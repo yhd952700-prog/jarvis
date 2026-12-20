@@ -10,12 +10,12 @@
 
 from __future__ import annotations
 
-import hashlib
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from src._time import utc_now
+from src.common.hash_chain import sha256_text as _sha256
 from src.intel.capabilities import (
     CAPABILITY_MAP_RELATIVE,
     build_gap_records,
@@ -81,10 +81,6 @@ class ScanResult:
     @property
     def adoptable(self) -> list[ProposalRecord]:
         return [proposal for proposal in self.proposals if proposal.adoptable]
-
-
-def _sha256(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 class IntelScanner:

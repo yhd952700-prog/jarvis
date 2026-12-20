@@ -220,6 +220,19 @@ class SandboxBackendBase(ABC):
         """Return health status of this backend."""
         ...
 
+    @staticmethod
+    def _extract_source(command: List[str]) -> Optional[str]:
+        """从 argv 里取出 Python 源码（唯一权威，backend-five12 B）。
+
+        接受的形状：``[<python>, "-c", <code>]``（对齐 subprocess
+        后端的习惯写法）。其它形状明确不支持 —— 不猜、不"尽力
+        解析"，猜错就等于执行了别的东西。此前 monty /
+        restricted_python 两后端各写一份逐字相同实现。
+        """
+        if len(command) >= 3 and command[1] == "-c":
+            return command[2]
+        return None
+
     @abstractmethod
     def execute(
         self,

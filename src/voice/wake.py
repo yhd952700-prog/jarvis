@@ -57,6 +57,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Dict, Iterable, List, Optional
 
 from src.common.engines import EngineUnavailableError, data_dir
+from src.voice.sherpa_probe import sherpa_available as _sherpa_available
 
 # 注意：这里绝不顶层 import numpy。本模块在网关 get_app() 路由注册期被
 # 导入（gateway/voice -> voice.providers -> voice.wake），而 numpy 的
@@ -467,14 +468,6 @@ def _ensure_keywords_file(model_dir: Optional[Path] = None) -> None:
     path.write_text(KWS_KEYWORDS + "\n", encoding="utf-8")
 
 
-def _sherpa_available() -> bool:
-    try:
-        import sherpa_onnx  # noqa: F401
-    except Exception:
-        return False
-    return True
-
-
 def _require_numpy() -> Any:
     if np is None:
         raise EngineUnavailableError(
@@ -650,13 +643,6 @@ def _get_spotter() -> Any:
             provider="cpu",
         )
         return _SPOTTER
-
-
-def _reset_spotter_for_tests() -> None:
-    """测试用：清掉缓存的 spots 器（换模型目录后重载）。"""
-    global _SPOTTER
-    with _SPOTTER_LOCK:
-        _SPOTTER = None
 
 
 def _spot_stream(spotter: Any, samples: Any, sample_rate: int) -> bool:

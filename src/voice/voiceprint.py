@@ -55,6 +55,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from src.common.atomic_write import atomic_write_bytes, atomic_write_text
 from src.common.engines import EngineUnavailableError, data_dir
+from src.voice.sherpa_probe import sherpa_available as _sherpa_available
 
 try:  # numpy 是 onnxruntime 的依赖，正常都有；没有时调用方如实报错。
     import numpy as np
@@ -271,14 +272,6 @@ def _decode_with_ffmpeg(data: bytes, suffix: str) -> Any:
 # --------------------------------------------------------------------------- #
 # 特征提取（sherpa-onnx 3D-Speaker ERes2Net-Base）
 # --------------------------------------------------------------------------- #
-
-
-def _sherpa_available() -> bool:
-    try:
-        import sherpa_onnx  # noqa: F401
-    except Exception:
-        return False
-    return True
 
 
 def _get_extractor() -> Any:

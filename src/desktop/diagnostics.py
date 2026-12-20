@@ -16,7 +16,6 @@
 from __future__ import annotations
 
 import contextlib
-import hashlib
 import importlib.metadata as metadata
 import json
 import logging
@@ -36,6 +35,7 @@ from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 from ..brand import BRAND_LOCKUP
+from ..common.hash_chain import sha256_text as _sha256
 from ..common.install_manifest import verify_install_hashes
 from ..common.leak_scan import (
     LOG_MEMBER_ALIAS_NOTE,
@@ -2148,10 +2148,6 @@ def _build_diagnosis(
         "summary": counts,
         "checks": checks,
     }
-
-
-def _sha256(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def _summary_value(value: Any, limit: int = 160) -> str:

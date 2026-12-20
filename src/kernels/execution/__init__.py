@@ -18,6 +18,7 @@ from src.kernels._base import KernelLifecycle, KernelStateError
 from dataclasses import dataclass, field
 from datetime import datetime
 from src._time import utc_now
+from src.common.json_codec import json_safe_inputs as _json_safe_inputs
 from enum import Enum
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 import json
@@ -105,20 +106,6 @@ def _with_agent(data: Dict[str, Any], agent_id: Optional[str],
     if run_id:
         data["run_id"] = str(run_id)
     return data
-
-
-def _json_safe_inputs(value: Any) -> Dict[str, Any]:
-    """任务快照会写入 JSON，inputs 必须可序列化；异常值降级为字符串。
-
-    崩溃恢复要靠快照里的 inputs 原样重建任务（重启后拆解器可能给出不同
-    的任务名），因此这里不能把整个快照写成不可序列化而丢失。
-    """
-    if not isinstance(value, dict):
-        return {}
-    try:
-        return json.loads(json.dumps(value, ensure_ascii=False, default=str))
-    except (TypeError, ValueError):
-        return {str(k): str(v) for k, v in value.items()}
 
 
 def task_result_text(value: Any) -> Optional[str]:

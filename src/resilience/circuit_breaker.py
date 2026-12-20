@@ -13,10 +13,11 @@ States:
 
 import time
 import threading
-import functools
 from dataclasses import dataclass
 from enum import Enum
 from typing import Callable, Any, Optional, Tuple, Type
+
+from src.resilience.decorator import CallDecoratorMixin
 
 
 class CircuitState(Enum):
@@ -135,7 +136,7 @@ class CircuitBreakerConfig:
     name: str = "default"
 
 
-class CircuitBreaker:
+class CircuitBreaker(CallDecoratorMixin):
     """Circuit breaker pattern implementation.
 
     A circuit breaker monitors calls to a downstream service. When failures
@@ -368,20 +369,6 @@ class CircuitBreaker:
             self._half_open_count = 0
             self._opened_at = None
             self._metrics.reset()
-
-    def __call__(self, func: Callable) -> Callable:
-        """Use the circuit breaker as a decorator.
-
-        Args:
-            func: The function to wrap.
-
-        Returns:
-            Wrapped function with circuit breaker protection.
-        """
-        @functools.wraps(func)
-        def wrapper(*args: Any, **kwargs: Any) -> Any:
-            return self.call(func, *args, **kwargs)
-        return wrapper
 
     def __enter__(self) -> "CircuitBreaker":
         """Enter the context manager.

@@ -144,13 +144,6 @@ class _StreamStepError:
 _STREAM_END = object()
 
 
-def _next_stream_item(iterator):
-    try:
-        return next(iterator)
-    except StopIteration:
-        return _STREAM_END
-
-
 def _accepts_kwarg(fn, name: str) -> bool:
     """``fn`` 是否接受关键字 ``name``（兼容测试里的简化替身）。"""
     try:

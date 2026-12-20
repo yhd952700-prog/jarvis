@@ -43,6 +43,17 @@ HASH_ALGORITHMS: Dict[str, Callable[[bytes], str]] = {
 DEFAULT_HASH_ALG = "sha256"
 
 
+def sha256_text(text: str) -> str:
+    """UTF-8 文本的 sha256 十六进制摘要（唯一权威，backend-five12 B）。
+
+    此前 ai.knowledge.service / automation.confirm /
+    desktop.diagnostics / intel.scanner 各写一份逐字相同的
+    ``_sha256``。入参必须是 str，bytes 照常抛 AttributeError，
+    不擅自兼容两种口径。
+    """
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
 def canonical_bytes(payload: dict) -> bytes:
     """Deterministic canonical JSON encoding (sorted keys, compact separators)."""
     return json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")

@@ -47,6 +47,7 @@ from .idempotency import IdempotencyConflict, idempotent_response, run_idempoten
 from src.ai.workspace import workspace_root
 from src.common.atomic_write import describe_storage_failure, exclusive_file_lock
 from src.common.data_paths import resolve_store_path
+from src.common.json_codec import json_safe_inputs
 # 真实信任决议：雇佣前先查信任内核的撤销注册表。``src.kernels.trust`` 不反向
 # import ``src.gateway``，故此处取顶层 import 无循环风险（已验证）。
 from src.kernels.trust import get_trust_manager
@@ -413,23 +414,6 @@ def _http_from_goal_error(exc: GoalWorkError) -> HTTPException:
         status_code=exc.status_code,
         detail={"code": exc.code, "message": exc.detail},
     )
-
-
-def _verified_principal(
-    x_jarvis_token: Optional[str] = Header(None),
-    authorization: Optional[str] = Header(None),
-) -> str:
-    """已校验令牌的 ``sub``（审计与归属用），复用策略模块那**同一道**校验。
-
-    刻意在函数体内导入：``policy`` 会牵连 gateway 包初始化，而本模块需要能被
-    独立加载（回归测试就是这么直接加载它的）。依赖声明只需要函数对象，不需要
-    执行体，因此延迟导入既安全又保证只有一套令牌校验实现。
-    """
-    from src.gateway.policy import _human_claims, require_bearer_payload
-
-    payload = require_bearer_payload(x_jarvis_token, authorization)
-    subject, _metadata = _human_claims(payload)
-    return subject
 
 
 # ─── 账号归属（任务 / 子任务 / 产物 / 审计） ─────────────────────
@@ -4827,15 +4811,8 @@ class AIStateManager:
             "created_at": time.time(),
         }
 
-    @staticmethod
-    def _json_safe_inputs(value: Any) -> Dict[str, Any]:
-        """任务 inputs 会随 goals JSON 落盘，必须可序列化。"""
-        if not isinstance(value, dict):
-            return {}
-        try:
-            return json.loads(json.dumps(value, ensure_ascii=False, default=str))
-        except (TypeError, ValueError):
-            return {str(k): str(v) for k, v in value.items()}
+    # 唯一权威 src.common.json_codec.json_safe_inputs（backend-five12 B）。
+    _json_safe_inputs = staticmethod(json_safe_inputs)
 
     @staticmethod
     def _artifact_still_exists(artifact: Any) -> bool:
@@ -4986,37 +4963,6 @@ class AIStateManager:
 
 
 # ─── REST 端点 ───────────────────────────────────────────────
-
-#: 历史内存幂等缓存（已由 gateway/idempotency.py 落库回放取代，
-#: 保留函数仅供旧导入兼容，端点不再使用）：旧实现重启丢失、无载荷
-#: 指纹（同 id 异载荷回旧结果）、并发 check-then-run 竞态。
-GOAL_IDEMPOTENCY_TTL_SECONDS = 3600
-_GOAL_IDEMPOTENCY_LOCK = threading.Lock()
-_GOAL_IDEMPOTENCY_CACHE: Dict[Tuple[str, str], Tuple[float, Dict[str, Any]]] = {}
-
-
-def _goal_idempotency_get(key: Tuple[str, str]) -> Optional[Dict[str, Any]]:
-    now = time.monotonic()
-    with _GOAL_IDEMPOTENCY_LOCK:
-        cached = _GOAL_IDEMPOTENCY_CACHE.get(key)
-        if cached is None:
-            return None
-        if now - cached[0] > GOAL_IDEMPOTENCY_TTL_SECONDS:
-            _GOAL_IDEMPOTENCY_CACHE.pop(key, None)
-            return None
-        return copy.deepcopy(cached[1])
-
-
-def _goal_idempotency_put(key: Tuple[str, str], result: Dict[str, Any]) -> None:
-    if not isinstance(result, dict):
-        return
-    now = time.monotonic()
-    with _GOAL_IDEMPOTENCY_LOCK:
-        for stale_key, (stamp, _payload) in list(_GOAL_IDEMPOTENCY_CACHE.items()):
-            if now - stamp > GOAL_IDEMPOTENCY_TTL_SECONDS:
-                _GOAL_IDEMPOTENCY_CACHE.pop(stale_key, None)
-        _GOAL_IDEMPOTENCY_CACHE[key] = (now, copy.deepcopy(result))
-
 
 @router.get("/goals")
 def list_goals(viewer: Optional[GoalViewer] = Depends(_goal_viewer)) -> Dict[str, Any]:

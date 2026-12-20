@@ -45,6 +45,7 @@ from .capability import CapabilityCatalog
 from .confirm import is_big_action_confirmation_enabled, is_confirmation_enabled
 from .danger import classify
 from .enablement import ENV_VAR, is_enabled
+from .enablement import full_authority as _full_authority
 from .induction import detect_induction
 from .validate import classify_big_action, default_allowed_roots, validate_command
 from .models import (
@@ -117,16 +118,6 @@ def _default_sink(event: str, details: Dict[str, Any]) -> None:
         details.get("outcome", "ok"),
         {**details, "host_command_event": event},
     )
-
-
-def _full_authority() -> bool:
-    """当前进程是否处于完全授权模式（读不到时按更严的 standard 处理）。"""
-    try:
-        from src.security.authority_mode import is_full
-
-        return is_full()
-    except Exception:  # pragma: no cover - 权限模块不可用时保持默认 DENY
-        return False
 
 
 def _allowlist_stat_key() -> Optional[Tuple[int, int]]:
