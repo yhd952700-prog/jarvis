@@ -407,7 +407,8 @@ def _resolve_history_principal(principal: Optional[str], session_id: str) -> str
 
 
 def _register_chat_session(
-    session_id: Optional[str], principal: Optional[str]
+    session_id: Optional[str], principal: Optional[str],
+    space_id: Optional[str] = None,
 ) -> None:
     """登记 ChatSession 实体（UI/UX 2.0 补充决议，best-effort）。
 
@@ -425,8 +426,26 @@ def _register_chat_session(
             history_principal = _resolve_history_principal(
                 principal, session_id or "default"
             )
-            register(history_principal, principal or "")
-    except Exception:  # noqa: BLE001 - 登记失败不拖垮聊天主链
+            # Hermes lifecycle: create/register binds the request Space
+            # (write-once) and touches activity; cross-Space fails closed.
+            register(history_principal, principal or "",
+                     space_id=_clean_space_id(space_id), source="gateway")
+            from ..integrations.hermes.session_lifecycle import (
+                session_lifecycle_enabled,
+            )
+            if session_lifecycle_enabled():
+                touch = getattr(store, "touch_session_activity", None)
+                if callable(touch):
+                    try:
+                        touch(history_principal, description="chat",
+                              provenance="gateway",
+                              space_id=_clean_space_id(space_id))
+                    except Exception:  # noqa: BLE001 - ended/旧桩不拖垮登记
+                        pass
+    except Exception as exc:  # noqa: BLE001 - 登记失败不拖垮聊天主链
+        from ..ai.conversation_store import ChatSessionSpaceMismatch
+        if isinstance(exc, ChatSessionSpaceMismatch):
+            raise _neutral_not_found() from exc
         logger.warning(
             "chat session registration failed (session=%s principal=%s)",
             session_id,
@@ -1073,7 +1092,8 @@ def _bot_prompt(
             assistant.system_prompt = original
 
 
-def _assistant_for(req: "ChatRequest", principal: str) -> JarvisAssistant:
+def _assistant_for(req: "ChatRequest", principal: str,
+                   space_id: Optional[str] = None) -> JarvisAssistant:
     """按账号 Key 作用域构造会话；越级/冒用在此转成稳定错误码。
 
     模型解析优先级（B11）：请求显式 ``model_id`` > 目标 Bot 的专用模型 >
@@ -1081,7 +1101,7 @@ def _assistant_for(req: "ChatRequest", principal: str) -> JarvisAssistant:
     普通会话没有归属 Bot，直接走全局默认。
     """
     # 发送路径登记 ChatSession 实体（chat/stream 共用此口）。
-    _register_chat_session(req.session_id, principal)
+    _register_chat_session(req.session_id, principal, space_id=space_id)
     scope = key_scope_for(principal=principal)
     effective_model_id = req.model_id or _bot_model_for_session(req.session_id, principal)
     effective_req = (
@@ -1838,6 +1858,29 @@ def _assert_chat_space(principal: str, session_id, space_id) -> None:
         raise _neutral_not_found()
 
 
+def _assert_session_active(principal: str, session_id) -> None:
+    """Hermes lifecycle: an ended session refuses sends fail-closed,
+    before dedup/generation/billing. Flag off = rollback of this wiring.
+    Unknown sessions are active-by-default (registration creates them)."""
+    from ..integrations.hermes.session_lifecycle import (
+        session_lifecycle_enabled,
+    )
+    if not session_lifecycle_enabled():
+        return
+    store = get_conversation_store()
+    statuses = getattr(store, "session_lifecycle_statuses", None)
+    if not callable(statuses):
+        return
+    history_principal = _resolve_history_principal(
+        principal, session_id or "default")
+    if statuses([history_principal]).get(history_principal) == "ended":
+        raise HTTPException(
+            409,
+            detail={"code": "session_ended",
+                    "message": "这个会话已经结束，请新建会话继续"},
+        )
+
+
 @router.post("/chat", response_model=ChatResponse)
 def chat(
     req: ChatRequest,
@@ -1846,6 +1889,7 @@ def chat(
     space_id: Optional[str] = Query(default=None, max_length=128),
 ) -> ChatResponse:
     _assert_chat_space(principal, req.session_id, space_id)
+    _assert_session_active(principal, req.session_id)
     # 去重必须在任何生成/计费之前：连点两次或网络重发只执行一次。
     dedup_key, dedup_ttl = _dedup_token(principal, req, idempotency_key)
     dedup_entry, cached = _dedup_claim(dedup_key, dedup_ttl)
@@ -1866,7 +1910,8 @@ def chat(
         route_grade, _route_active = _route_decision(req, principal)
         # 主体只来自令牌；请求体里的 user_id（即使传了）一律不采信。
         try:
-            assistant = _assistant_for(req, principal)
+            assistant = _assistant_for(req, principal,
+                                       space_id=_clean_space_id(space_id))
             # S3-3：本轮分级随调用下传，provider 据此决定是否带深度参数。
             assistant.route_grade = route_grade
             # 先检索再生成：空库/不可用/检索失败都静默降级，元信息如实说明。
@@ -2062,6 +2107,7 @@ def chat_presave(
     space_id: Optional[str] = Query(default=None, max_length=128),
 ) -> Dict[str, object]:
     _assert_chat_space(principal, req.session_id, space_id)
+    _assert_session_active(principal, req.session_id)
     """发送时即时保存 user turn（Wave 3 P1(b)，Hughes 2026-12-09 12:39
     第 2 条原文验收：“用户发送消息后立即保存”）。
 
@@ -2141,6 +2187,7 @@ def chat_stream(
     space_id: Optional[str] = Query(default=None, max_length=128),
 ) -> EventSourceResponse:
     _assert_chat_space(principal, req.session_id, space_id)
+    _assert_session_active(principal, req.session_id)
     """流式对话（Server-Sent Events）。
 
     每个事件一行 ``data: {json}``：
@@ -2173,7 +2220,8 @@ def chat_stream(
         validated_attachments = _validated_attachments(req, principal)
         # 第二季 V9：本轮路由分级（与非流式同口径，供记账落盘）。
         route_grade, _route_active = _route_decision(req, principal)
-        assistant = _assistant_for(req, principal)
+        assistant = _assistant_for(req, principal,
+                                   space_id=_clean_space_id(space_id))
         # S3-3：本轮分级随调用下传，provider 据此决定是否带深度参数。
         assistant.route_grade = route_grade
         # 授权闸门必须在 build_knowledge_context / 建流之前：
@@ -2644,9 +2692,26 @@ def chat_sessions(
         session_id: session_title(session_id, users.get(session_id))
         for session_id in sessions
     }
+    # Hermes lifecycle fields (additive; old clients ignore them).
+    lifecycle: Dict[str, str] = {}
+    try:
+        conv = get_conversation_store()
+        keys = {
+            session_id: _resolve_history_principal(
+                users.get(session_id), session_id)
+            for session_id in sessions
+        }
+        by_key = conv.session_lifecycle_statuses(list(keys.values()))
+        lifecycle = {
+            session_id: by_key.get(keys[session_id], "active")
+            for session_id in sessions
+        }
+    except Exception:  # noqa: BLE001 - 生命周期字段不拖垮列表
+        lifecycle = {}
     return {
         "sessions": sessions,
         "titles": titles,
+        "lifecycle": lifecycle,
         "count": len(sessions),
         "total": page["total"],
         "has_more": page["has_more"],

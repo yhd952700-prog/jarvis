@@ -33,6 +33,12 @@ sees another principal's rows. ``space_id`` is optional: a caller
 with a real Space passes it (envelope + payload claim must agree);
 the principal-isolated history caller is unbound and travels under
 the ``global_legacy`` envelope bucket, which grants nothing.
+Peer-run/receipt filtering has no Jarvis equivalent (no peer runs
+in the transcript store) and is not faked -- five-upstream audit
+2026-12-19 (batch3 shard C): docs/peer-run-audit-20261219.md
+records the paths checked and why no includePeerRuns switch is
+added until a bot-to-bot transcript producer with run attribution
+exists.
 """
 from __future__ import annotations
 

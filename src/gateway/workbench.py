@@ -1301,11 +1301,13 @@ def confirm_bot_creation_draft(
 
 def _rollback_staged(context: AccountContext, bot_id: str,
                      routine_ids: List[str], skill_ids: List[str],
-                     request: Optional[Request]) -> None:
+                     request: Optional[Request],
+                     space_id: str = "") -> None:
     """确认应用失败回滚（上游 cleanup）：删已建 routines（并取消
-    待触发作业）、删新建 skill 记录、删 Bot；去重命中的既有待审
-    技能不在 skill_ids 内、不删。审批卡无删除 API：指向已删技能
-    的卡在决定漏斗 fail-closed（预登记残余风险）。"""
+    待触发作业）、删新建 skill 的审批卡与记录、删 Bot；去重命中
+    的既有待审技能不在 skill_ids 内、不删。审批卡真删除（审计
+    先行，第三批分片 C）：先删卡后删 skill 记录；删卡失败则保留
+    skill 记录——卡绝不指向已删技能，不变量优先于零残留。"""
     if routine_ids:
         try:
             from src.tasks.routines import get_routine_store
@@ -1326,11 +1328,24 @@ def _rollback_staged(context: AccountContext, bot_id: str,
                            exc_info=True)
     if skill_ids:
         try:
+            from .skill_draft_chain import delete_skill_approval_card
             from .skill_store import SkillStore
 
             store = SkillStore()
             for skill_id in skill_ids:
                 try:
+                    record = store.get(skill_id)
+                    approval_id = str(
+                        (record.get("metadata") or {}).get("approval_id")
+                        or "")
+                    if approval_id:
+                        delete_skill_approval_card(
+                            approval_id,
+                            actor=context.principal,
+                            owners=[context.principal],
+                            space_id=str(space_id or ""),
+                            reason="bot creation draft staging rollback",
+                        )
                     store.delete(skill_id)
                 except Exception:  # noqa: BLE001
                     logger.warning("staged skill rollback failed: %s",
@@ -1429,7 +1444,7 @@ def _confirm_draft_once(context: AccountContext, draft_id: str,
         # routines 是独立 store，确认时逐项应用；任一失败回滚删
         # Bot + 已建 routines + 新建 skill 记录（不留半成品），
         # 草稿回未确认可重试。应用顺序 memory -> routines ->
-        # skills（技能审批卡无删除 API，放最后缩小孤儿面）。
+        # skills（审批卡可真删除回滚，放最后缩小孤儿面）。
         bot = result["bot"]
         bot_id = str(bot["id"])
         bot_space = str(bot.get("space_id") or "") or None
@@ -1536,6 +1551,7 @@ def _confirm_draft_once(context: AccountContext, draft_id: str,
                             "bot_creation_draft_id": draft_id,
                             "space_id": bot_space or "",
                         },
+                        space_id=bot_space or "",
                     )
                     if str(record.get("id")) not in pre_existing:
                         created_skill_ids.append(str(record.get("id")))
@@ -1552,11 +1568,13 @@ def _confirm_draft_once(context: AccountContext, draft_id: str,
                     })
         except HTTPException:
             _rollback_staged(context, bot_id, created_routine_ids,
-                             created_skill_ids, request)
+                             created_skill_ids, request,
+                             space_id=bot_space or "")
             raise
         except Exception as exc:
             _rollback_staged(context, bot_id, created_routine_ids,
-                             created_skill_ids, request)
+                             created_skill_ids, request,
+                             space_id=bot_space or "")
             code = ("draft_memory_apply_failed" if apply_stage == "memory"
                     else "draft_staging_apply_failed")
             raise HTTPException(

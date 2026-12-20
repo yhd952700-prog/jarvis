@@ -2837,6 +2837,22 @@ components:
           title: Protocol
       title: DiscoverPreview
       type: object
+    DisposeRequest:
+      description: 删除/失效请求：reason 进审计；space_id 给定时作 Space 断言门。
+      properties:
+        reason:
+          default: ''
+          maxLength: 1000
+          title: Reason
+          type: string
+        space_id:
+          anyOf:
+          - maxLength: 200
+            type: string
+          - type: 'null'
+          title: Space Id
+      title: DisposeRequest
+      type: object
     DocumentUpdate:
       properties:
         category_id:
@@ -22105,6 +22121,74 @@ paths:
       tags:
       - workflow-approvals
   /v1/approvals/{approval_id}:
+    delete:
+      description: 真删除 pending 卡（审计先行；已决定/run/plan 绑定 409）。
+      operationId: delete_approval_v1_approvals__approval_id__delete
+      parameters:
+      - in: path
+        name: approval_id
+        required: true
+        schema:
+          title: Approval Id
+          type: string
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Space Id
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              anyOf:
+              - $ref: '#/components/schemas/DisposeRequest'
+              - type: 'null'
+              title: Payload
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Delete Approval V1 Approvals  Approval Id  Delete
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Delete Approval
+      tags:
+      - workflow-approvals
     get:
       operationId: get_approval_v1_approvals__approval_id__get
       parameters:
@@ -22225,6 +22309,75 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Approve
+      tags:
+      - workflow-approvals
+  /v1/approvals/{approval_id}/invalidate:
+    post:
+      description: 失效 pending 卡 → 终态 invalidated（记录保留、决定 409）。
+      operationId: invalidate_approval_v1_approvals__approval_id__invalidate_post
+      parameters:
+      - in: path
+        name: approval_id
+        required: true
+        schema:
+          title: Approval Id
+          type: string
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Space Id
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              anyOf:
+              - $ref: '#/components/schemas/DisposeRequest'
+              - type: 'null'
+              title: Payload
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Invalidate Approval V1 Approvals  Approval Id  Invalidate Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Invalidate Approval
       tags:
       - workflow-approvals
   /v1/approvals/{approval_id}/reject:

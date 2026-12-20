@@ -31,7 +31,7 @@ VersionInfo 后填写，不随包清单自动变化；第 7 节五家上游移�
   LGPL 组件（adodbapi / iconv）与前端 React 的全文在本目录 licenses/ 下。
 - 不在允许清单但属宽松许可：email-validator 为 Unlicense（非 copyleft）。
 - 上游移植模块：五家（Hermes / Paperclip / OpenClaw / Rakazo /
-  OpenMausBot）共 37 个模块，MIT / Apache-2.0，零新增依赖，
+  OpenMausBot）共 43 个模块，MIT / Apache-2.0，零新增依赖，
   见第 7 节；许可证与 NOTICE 全文在 src/integrations/<家>/ 下。
 
 ## 2. Python 第三方包清单
@@ -218,7 +218,7 @@ console/ 内的图标与 CSS 为自有资源，未检出第三方字体或 @font
 零新增依赖）。本节为模板手工章节（与第 3 节运行时组件同口径，不随包清单自动
 变化），随构建生成一并输出；每家的完整登记（上游路径、修改记录、商标
 说明）在对应包的 THIRD_PARTY_NOTICES.md 与 SBOM-<家>.json，根级
-CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 37 个移植模块
+CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 43 个移植模块
 组件（由 scripts/generate_sbom.py 读取五家 SBOM 登记生成）。五家名称
 仅用于来源署名，不作本产品品牌，与各上游无隶属或背书关系。
 
@@ -247,6 +247,10 @@ CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 37 个移植模块
   detection/patterns.py、risk.py、local.py、service.py、env_policy.py、
   workspace.py、process_registry.py、credential_files.py、
   path_utils.py）。
+  session_lifecycle.py（上游 agent/runtime_session_lifecycle.py、
+  agent/runtime_session_store.py、agent/session_persistence.py；
+  核心融合三批分片 D，Hermes 会话生命周期模型落 chat_sessions
+  唯一权威，Space 写一次绑定、已结束会话拒发）。
 - 接线状态（核心融合 2026-12-19，三 flag 默认开、显式 0/false/no/off
   回滚）：text_sanitize 接 bot 终端子进程输出与桌面网关失败证据行
   （fail-open）；bounded_memory 为记忆 kernel 的有界精选层（Space

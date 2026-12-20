@@ -11,7 +11,7 @@
 ## Hermes Agent (NousResearch/hermes-agent)
 移植包：`src/integrations/hermes/`
 
-#### `src/integrations/hermes/THIRD_PARTY_NOTICES.md` (md5 `68411e02a8f3521d57b54babcbcad61e`, 12302 bytes, verbatim)
+#### `src/integrations/hermes/THIRD_PARTY_NOTICES.md` (md5 `c8ac98a9dbdef5c74fe3861602bfa48c`, 13158 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Hermes Agent ports (F line)
@@ -240,9 +240,23 @@ reuse Nous Research's registered client credentials.
   raises and retries, nothing deleted), never a fabricated
   verdict.
 - LICENSE.txt unchanged verbatim copy.
+## Core fusion batch3 shard D (2026-12-19): session lifecycle
+
+- session_lifecycle.py (new): behaviour adapted from upstream
+  `agent/runtime_session_lifecycle.py`, `agent/runtime_session_store.py`
+  and `agent/session_persistence.py` at the same pinned commit (MIT).
+  The upstream worker-RPC facade and AIAgent flush mixin were not
+  transplanted (single-process Jarvis; no second session truth); the
+  lifecycle model is implemented on `chat_sessions` in
+  `src/ai/conversation_store.py`, wired in `src/gateway/chat.py` with
+  Space write-once binding and ended-session send refusal.
+- Flag JARVIS_HERMES_SESSION_LIFECYCLE_ENABLED defaults ON; explicit
+  0/false/no/off rolls back the gateway lifecycle wiring only.
+- License/NOTICE unchanged (MIT, Copyright (c) 2025 Nous Research);
+  no new dependencies, no upstream code copied verbatim or executed.
 ````
 
-#### `src/integrations/hermes/SBOM-hermes.json` (md5 `80d8718ce9872cc347879bf063ef8b34`, 27339 bytes, verbatim)
+#### `src/integrations/hermes/SBOM-hermes.json` (md5 `69d97fbeced3a5699df7d9a7ed049321`, 29479 bytes, verbatim)
 
 ````json
 {
@@ -665,6 +679,27 @@ reuse Nous Research's registered client credentials.
       "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
       "notice_file": null,
       "port_type": "TypeScript core port (sidecar/src/data-retention.ts) + Python adapter; bounded-memory retention judgement form, no verbatim copy"
+    },
+    {
+      "jarvis_path": "src/integrations/hermes/session_lifecycle.py",
+      "upstream_paths": [
+        "agent/runtime_session_lifecycle.py",
+        "agent/runtime_session_store.py",
+        "agent/session_persistence.py"
+      ],
+      "license": "MIT",
+      "feature_flag": "JARVIS_HERMES_SESSION_LIFECYCLE_ENABLED (default on; explicit 0/false/no/off rolls back gateway lifecycle wiring: ended-session send refusal + activity touch; title single-authority convergence does not roll back to dual-write)",
+      "dependencies_introduced": [],
+      "vendored_or_third_party": [],
+      "modifications": "Core fusion batch3 shard D 2026-12-19: upstream lifecycle model/semantics ported as pure core (create/source/parent, title+title_source user/derived/llm, auto-title never overwrites user, next-title lineage, bounded activity label, terminal end_session, lifecycle statuses, safe session filename component). Worker-RPC facade (runtime_session_store, explicitly not a complete SessionDB substitute) and AIAgent flush mixin (session_persistence) NOT transplanted: Jarvis is single-process, transplanting would create a second session truth. Persistence authority is chat_sessions in src/ai/conversation_store.py (new lifecycle columns, title dual-write to conversation_session_titles deleted, legacy table import-only); gateway/chat binds request Space write-once, cross-Space lifecycle ops fail closed, ended sessions refuse sends before generation/billing.",
+      "wired_into": [
+        "src/ai/conversation_store.py",
+        "src/gateway/chat.py"
+      ],
+      "wiring_status": "wired default-on: register/create binds Space + touches activity, rename records title_source=user, chat/stream/presave refuse ended sessions (409 session_ended), sessions list returns additive lifecycle map. Frontend does not consume lifecycle fields yet (registered, not claimed).",
+      "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
+      "notice_file": null,
+      "port_type": "behaviour port (re-implemented for Jarvis; no upstream code copied verbatim)"
     }
   ]
 }
