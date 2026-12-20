@@ -41,9 +41,8 @@ import threading
 import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
-from urllib.parse import urlparse
 
-from src.common.idna_host import to_ascii_hostname
+from src.common.url_parse import UrlParseError, parse_absolute_url
 
 logger = logging.getLogger("jarvis.webpush")
 
@@ -141,28 +140,26 @@ def validate_push_endpoint(endpoint: str) -> str:
     失败同样拒绝——推送本就需要公网可达，解析不了的端点发不出去。
     """
     raw = str(endpoint or "").strip()
-    parsed = urlparse(raw)
-    if parsed.scheme != "https":
-        raise ValueError("推送 endpoint 只接受 https 地址。")
-    if parsed.username or parsed.password:
-        raise ValueError("推送 endpoint 不接受带账号密码的地址。")
-    if parsed.fragment:
-        raise ValueError("推送 endpoint 不接受带 fragment 的地址。")
+    # URL 校验解析唯一权威 src/common/url_parse（yarl 单出口，
+    # 第二十批分片 A；IDN 归一仍走其内 idna_host 权威）。策略与
+    # 文案不变，坏端口/控制字符/非法转义在此 fail-closed。
     try:
-        port = parsed.port
-    except ValueError:
-        raise ValueError("推送 endpoint 端口不合法。") from None
-    if port not in (None, 443):
-        raise ValueError("推送 endpoint 只接受 443 端口。")
-    host = (parsed.hostname or "").strip().lower().rstrip(".")
-    if not host:
-        raise ValueError("推送 endpoint 缺少主机名。")
-    try:
-        # IDN 归一唯一权威 idna（UTS46，src/common/idna_host），
-        # stdlib IDNA2003 编解码器已退役（映射与建连域名不一致）。
-        host_ascii = to_ascii_hostname(host)
-    except ValueError:
+        parsed = parse_absolute_url(raw, allowed_schemes=("https",))
+    except UrlParseError as exc:
+        if exc.reason == "scheme_not_allowed":
+            raise ValueError("推送 endpoint 只接受 https 地址。") from None
+        if exc.reason == "bad_port":
+            raise ValueError("推送 endpoint 端口不合法。") from None
+        if exc.reason == "missing_host":
+            raise ValueError("推送 endpoint 缺少主机名。") from None
         raise ValueError("推送 endpoint 主机名不合法。") from None
+    if parsed.has_userinfo:
+        raise ValueError("推送 endpoint 不接受带账号密码的地址。")
+    if parsed.has_fragment:
+        raise ValueError("推送 endpoint 不接受带 fragment 的地址。")
+    if parsed.explicit_port not in (None, 443):
+        raise ValueError("推送 endpoint 只接受 443 端口。")
+    host_ascii = parsed.host_ascii
     # IP 字面量先判公网性（内网/metadata 地址在此明确拒绝），且 IP
     # 字面量不在域名白名单内，最终一律不收。
     try:
@@ -534,11 +531,12 @@ def send_push(
     dead: List[str] = []
     for row in rows:
         endpoint = str(row["endpoint"])
-        origin = "{0.scheme}://{0.netloc}".format(urlparse(endpoint))
+        origin = ""
         try:
             # 发送前复校验（P1 N2）：存量订阅/被篡改的订阅库/DNS
             # rebinding 都在此拦下，不合规绝不发出带 VAPID 的 POST。
             endpoint = validate_push_endpoint(endpoint)
+            origin = parse_absolute_url(endpoint).origin
             body = _encrypt_payload_pywebpush(
                 plaintext, endpoint, row["keys"]["p256dh"], row["keys"]["auth"]
             )

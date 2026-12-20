@@ -149,6 +149,13 @@ dependencies = [
     # croniter，只留 5 段形状门；croniter 为 MIT，其依赖 python-dateutil
     # 为 BSD-3-Clause，均为宽松许可证，声明已在位无需锁再生。
     "croniter>=7.0.0",
+    # yarl：authority URL 校验解析唯一权威（2026-12-19 全球扩展第二十批
+    # 分片 A 真替换 security/oauth/webpush/upgrade 四处 urlparse 手写
+    # 校验，单出口 src/common/url_parse.py fail-closed；Apache-2.0，
+    # 随包锁 requirements.txt yarl==1.25.1、uv.lock 在册，此前仅
+    # aiohttp 链传递依赖、src 零 import）。锁文件再生归合并协调员
+    # （只差直接依赖边），本片只改声明、不碰锁文件。
+    "yarl>=1.9.0",
     # 上限 <3.0.0 来自 calendar extra：caldav → recurring-ical-events 要求
     # python-dateutil<3.0.0；dateutil 4.x 虽已发布但与该链冲突，绝不抬到 >=4.0.0。
     # dateutil.parser.isoparse 另为唯一 ISO8601 时间解析权威（2026-12-19
@@ -311,7 +318,12 @@ dependencies = [
     #   langchain-core 是本仓**直接 import** 的那个包（langchain 元包与
     #   langchain-community 零 import 已删，见上）。
     "langchain-core>=0.3.0",
-    # psutil：src/observability/metrics.py（主机指标采集）。
+    # psutil：主机/进程指标采样唯一权威（2026-12-19 全球扩展第二十批
+    # 分片 B 扩面：src/common/system_metrics.py 单出口删五处手写回退
+    # resource_steward/system_health/memory_watchdog/metrics/
+    # health_commands 的 loadavg//proc/getrusage/sysconf/os.times 解析；
+    # BSD-3-Clause，锁 requirements.txt psutil==7.2.2 在册，声明已在位
+    # 无需锁再生）。
     "psutil>=5.9.0",
     # pydantic-monty-client（import pydantic_monty）：
     #   src/plugins/sandbox/backends/monty_backend.py —— 受限执行后端。
