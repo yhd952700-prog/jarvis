@@ -809,6 +809,8 @@ pyobjc-framework-webkit==13.0 ; sys_platform == 'darwin'
     #   -c requirements.txt
     #   pywebview
 pyotp==2.10.0
+pyrage==1.3.0
+    # via jarvis-ai-os (pyproject.toml)
     # via
     #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)

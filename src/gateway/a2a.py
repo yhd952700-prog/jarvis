@@ -1512,9 +1512,15 @@ def backup_status() -> Dict[str, Any]:
         protection["backup_encrypted"] = sum(
             1 for item in items if item.get("encrypted"))
         protection["backup_plain"] = len(items) - protection["backup_encrypted"]
+        protection["backup_age"] = sum(
+            1 for item in items if item.get("encryption_format") == "age")
+        protection["backup_legacy"] = sum(
+            1 for item in items if item.get("encryption_format") == "legacy-lhbak")
     except Exception:  # noqa: BLE001
         protection["backup_encrypted"] = None
         protection["backup_plain"] = None
+        protection["backup_age"] = None
+        protection["backup_legacy"] = None
     try:
         from ..sync import state as _sync_state
 
@@ -1738,10 +1744,15 @@ def restore_backup_by_id(backup_id: str, *, collection: str = "auto") -> Dict[st
 
 
 def run_restore_drill() -> Dict[str, Any]:
-    """恢复演练：校验最近备份（校验和＋解开），跑通/跑不通都如实记一条。"""
-    outcome = restore_latest_backup(dry_run=True)
+    """恢复演练：真恢复最近备份到临时目录并对账，跑通/跑不通都如实记一条。"""
+    from ..backup.auto_backup import run_temp_restore_drill
+
+    outcome = run_temp_restore_drill(_data_dir())
     record = {"at": _now_iso(), "ok": bool(outcome.get("ok")),
               "backup_id": outcome.get("backup_id"),
+              "encryption_format": outcome.get("encryption_format"),
+              "restored_files": outcome.get("restored_files"),
+              "restored_bytes": outcome.get("restored_bytes"),
               "message": outcome.get("message", "")}
     state = load_state()
     state.setdefault("drills", []).append(record)

@@ -10280,8 +10280,9 @@ function opsBrowserSyncView(){
   text:opsSt.loaded?"后端未返回加密状态":"正在读取…"};
  var pr=b.protection,br=pr.browser||{};
  function n(v){return v==null?"测不到":Number(v)}
- var text="备份已加密 "+n(pr.backup_encrypted)+" 份 · 未加密 "
-  +n(pr.backup_plain)+" 份 · 同步"
+ var text="备份已加密 "+n(pr.backup_encrypted)+" 份（age "
+  +n(pr.backup_age)+" 份 · 旧格式只读 "+n(pr.backup_legacy)
+  +" 份）· 未加密 "+n(pr.backup_plain)+" 份 · 同步"
   +(pr.sync_enabled==null?"状态测不到":pr.sync_enabled?"已开启":"未开启")
   +"（对端 "+n(pr.sync_peers)+" 台 · 令牌机器绑定 "
   +n(pr.sync_token_wrapped)+" 台 · 明文旧令牌 "
@@ -10314,13 +10315,16 @@ function opsBackupSnapView(){
   ?d.snapshot_count:snapshots.length);
  var all=backups.concat(snapshots);
  var encrypted=all.filter(function(x){return x&&x.encrypted}).length;
+ var bkAgeCount=all.filter(function(x){return x&&x.encryption_format==="age"}).length;
+ var bkLegacyCount=all.filter(function(x){return x&&x.encryption_format==="legacy-lhbak"}).length;
  var plain=all.length-encrypted;
  var bytes=all.reduce(function(a,x){
   return a+Number((x&&x.size_bytes)||0)},0);
  var text="可恢复备份 "+backupCount+" 份 · 恢复前快照 "
   +snapshotCount+" 份 · 合计 "
   +window.JarvisFormat.formatBytes(bytes)+" · 已加密 "+encrypted
-  +" 份 · 未加密 "+plain+" 份"
+  +" 份（age "+bkAgeCount+" 份 · 旧格式只读 "+bkLegacyCount
+  +" 份）· 未加密 "+plain+" 份"
   +" · 只读计数不摊备份名单，恢复走下方备份行";
  if(backupCount<=0)return{state:"warning",
   tag:"暂无可恢复备份",text:text};

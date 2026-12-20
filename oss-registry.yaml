@@ -604,6 +604,13 @@ components:
     used: "yes"
     risk: low
     action: 保持，并纳入定期 CVE 扫描
+  - name: pyrage
+    import_name: pyrage
+    license: MIT
+    category: security
+    used: "yes"
+    risk: low
+    action: "备份加密唯一权威（2026-12-20 备份线真装入 src/backup/age_crypto.py 单出口：pyrage 1.3.0 为 rage/Rust age 实现绑定，age 上游 BSD-3-Clause、pyrage 本体 MIT；新备份 age X25519 加密，旧 LHBAK1/LHBAK2 AES-GCM 只读解密删新写面；pyproject 直接声明、requirements 锁 1.3.0）"
   - name: playwright
     import_name: playwright
     license: Apache-2.0
