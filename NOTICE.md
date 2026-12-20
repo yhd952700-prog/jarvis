@@ -133,3 +133,19 @@ workbox-routing / workbox-strategies 7.4.1 (npm, devDependencies) to
 build the workbench service worker `ui2-workbench/sw.js`. Workbox is
 the sole caching/routing authority for the PWA shell; /v1 API traffic
 is NetworkOnly and never cached.
+
+## Monaco Editor (MIT)
+
+The workbench code preview bundles Monaco Editor 0.58.0
+(https://github.com/microsoft/monaco-editor) as a lazy-loaded ES
+chunk (`ui2-clean/assets/monaco*.js`, mirrored to
+`ui2-workbench/assets/` and served same-origin under
+`/ui2/assets/`), under the MIT License:
+
+MIT License
+
+Copyright (c) 2016 - present Microsoft Corporation
+
+Full text: docs/compliance/licenses/Monaco-MIT.txt. Language
+support is trimmed to selected basic-languages definitions; file
+content authority stays with the backend.
