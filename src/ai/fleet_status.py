@@ -206,7 +206,7 @@ def build_fleet_router() -> Any:
     依赖挂载，与 resident-pump 状态面同口径）。"""
     from fastapi import APIRouter
 
-    router = APIRouter()
+    router = APIRouter(deprecated=True)
 
     @router.get("/v1/fleet/status")
     def fleet_status() -> Dict[str, Any]:

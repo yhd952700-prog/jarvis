@@ -3325,6 +3325,19 @@ def get_app() -> FastAPI:
             except Exception as exc:  # pragma: no cover - never fail a request
                 logger.warning(f"http metrics instrumentation failed: {exc}")
 
+        # B-19/B-01/13/14/17 运行时调用观察：只记登记面路由模板计数
+        # （不记原始路径/载荷/凭证），为观察后分批删积累零调用证据。
+        # 与上方 record_http_request 同点喂入，失败绝不影响请求。
+        try:
+            from ..observability.api_usage import record_api_usage
+
+            record_api_usage(
+                request.method, request.scope, response.status_code,
+                request.headers,
+            )
+        except Exception as exc:  # pragma: no cover - never fail a request
+            logger.warning(f"api usage observation failed: {exc}")
+
         logger.info(
             f"{request.method} {request.url.path} "
             f"{response.status_code} {process_time:.4f}s "

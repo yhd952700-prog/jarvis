@@ -44,7 +44,7 @@ from src._time import utc_now_iso as _now_iso
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/v1/accounts", tags=["accounts"])
+router = APIRouter(prefix="/v1/accounts", tags=["accounts"], deprecated=True)
 knowledge_router = APIRouter(prefix="/v1/knowledge", tags=["knowledge"])
 
 

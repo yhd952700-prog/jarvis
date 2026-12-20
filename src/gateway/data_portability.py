@@ -50,7 +50,7 @@ logger = logging.getLogger(__name__)
 #: 网关启动时自带的种子员工：属于基础设施，不属于"我的数据"。
 _SEED_EMPLOYEE_NAME = "jarvis-default"
 
-accounts_router = APIRouter(prefix="/v1/accounts", tags=["accounts"])
+accounts_router = APIRouter(prefix="/v1/accounts", tags=["accounts"], deprecated=True)
 chat_router = APIRouter(prefix="/v1/chat", tags=["chat"])
 knowledge_router = APIRouter(prefix="/v1/knowledge", tags=["knowledge"])
 memory_router = APIRouter(prefix="/v1/memory", tags=["memory"])

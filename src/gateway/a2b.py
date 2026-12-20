@@ -1498,7 +1498,7 @@ def emit_reminder_event(kind: str, text: str) -> Optional[Dict[str, Any]]:
 # HTTP 路由（/v1/a2b；挂载见 src/gateway/main.py）
 # ---------------------------------------------------------------------------
 
-router = APIRouter(prefix="/v1/a2b", tags=["a2b"])
+router = APIRouter(prefix="/v1/a2b", tags=["a2b"], deprecated=True)
 
 
 def _principal(context=Depends(require_account_principal)):

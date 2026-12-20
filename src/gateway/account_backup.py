@@ -4935,7 +4935,7 @@ def import_bundle_for_account(
 # /backup/import；这里绝不碰它）
 # --------------------------------------------------------------------------- #
 
-router = APIRouter(prefix="/v1/accounts", tags=["accounts"])
+router = APIRouter(prefix="/v1/accounts", tags=["accounts"], deprecated=True)
 
 
 class _ExistingImportRequest(BaseModel):
