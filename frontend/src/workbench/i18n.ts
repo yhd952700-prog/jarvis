@@ -6,11 +6,15 @@
 // 房间消息、代码、输入区、data-no-i18n）永不翻译。切回中文即停
 // 观察并由宿主重渲染恢复源文案（宿主 renderSettings 等全量重绘）。
 import i18next from "i18next";
-import en from "./locales/en.json";
 
-const dict = en as Record<string, string>;
+// The English dictionary (~220KB, 3279 entries) ships as the lazy
+// assets/en-dict.js chunk and loads only in English mode, keeping
+// it out of the first-screen islands bundle (Chinese default pays
+// zero; performance-budget root-cause fix 2026-12-20). Until it
+// loads, English mode honestly shows source text, then applies.
 let timer: number | null = null;
 let applying = false;
+let dictLoad: Promise<boolean> | null = null;
 
 function storedLang(): string {
   try { return localStorage.getItem("jarvis-lang") === "en" ? "en" : "zh-CN"; }
@@ -22,9 +26,23 @@ void i18next.init({
   fallbackLng: "zh-CN",
   keySeparator: false,
   nsSeparator: false,
-  resources: { en: { translation: dict }, "zh-CN": { translation: {} } },
+  resources: { en: { translation: {} }, "zh-CN": { translation: {} } },
   interpolation: { escapeValue: false },
 });
+
+function ensureDict(): Promise<boolean> {
+  if (!dictLoad) {
+    let base = window.location.pathname.replace(/\/index\.html$/, "/");
+    if (!base.endsWith("/")) base += "/";
+    dictLoad = import(/* @vite-ignore */ base + "assets/en-dict.js")
+      .then((mod: { dict: Record<string, string> }) => {
+        i18next.addResourceBundle("en", "translation", mod.dict, true, true);
+        return true;
+      })
+      .catch(() => { dictLoad = null; return false; });
+  }
+  return dictLoad;
+}
 
 const SKIP = "script,style,code,pre,textarea,[contenteditable],[data-no-i18n],.ic-msg,.jc-room-msg";
 
@@ -78,7 +96,8 @@ function stopFollow(): void {
 
 export function setLanguage(lang: string): void {
   const target = lang === "en" ? "en" : "zh-CN";
-  void i18next.changeLanguage(target).then(() => {
+  const ready = target === "en" ? ensureDict() : Promise.resolve(true);
+  void ready.then(() => i18next.changeLanguage(target)).then(() => {
     if (target === "en") { applyTo(document); startFollow(); }
     else stopFollow();
   });
@@ -91,7 +110,9 @@ export function initI18n(): void {
     t: (key: string) => i18next.t(key),
   };
   if (storedLang() === "en") {
-    const boot = () => { applyTo(document); startFollow(); };
+    const boot = () => {
+      void ensureDict().then(() => { applyTo(document); startFollow(); });
+    };
     if (document.body) boot();
     else document.addEventListener("DOMContentLoaded", boot, { once: true });
   }

@@ -56,6 +56,57 @@ def test_pairing_qr_and_mention_wiring():
     assert "手机扫码读出配对码" in settings
     assert "二维码未加载，手动输入配对码即可" in settings
     composer = (WB / "composer-island.tsx").read_text(encoding="utf-8")
-    assert "fuzzyRank(names, q, 8)" in composer
+    assert "fuzzyRank(names, q, 8," in composer
     # Hand substring filter survives only as pre-load fallback.
     assert composer.count("indexOf(q)") == 1
+
+
+def test_diff_and_pinyin_declared_licensed():
+    pkg = json.loads((ROOT / "frontend/package.json").read_text())
+    assert pkg["dependencies"]["diff"] == "^9.0.0"
+    assert pkg["dependencies"]["pinyin-pro"] == "^3.29.5"
+    lock = json.loads((ROOT / "frontend/package-lock.json").read_text())
+    assert lock["packages"]["node_modules/diff"]["version"] == "9.0.0"
+    assert lock["packages"]["node_modules/diff"]["license"] == "BSD-3-Clause"
+    assert lock["packages"]["node_modules/pinyin-pro"]["version"] == "3.29.5"
+    notice = (ROOT / "NOTICE.md").read_text(encoding="utf-8")
+    assert "diff (BSD 3-Clause License" in notice
+    assert "pinyin-pro (MIT License" in notice
+    reg = (ROOT / "oss-registry.yaml").read_text(encoding="utf-8")
+    assert "- name: diff" in reg and "- name: pinyin-pro" in reg
+    assert (ROOT / "docs/compliance/licenses/Diff-BSD-3-Clause.txt").exists()
+    assert (ROOT / "docs/compliance/licenses/PinyinPro-MIT.txt").exists()
+
+
+def test_diff_view_wiring_and_pinyin_split_chunk():
+    chunk = (WB / "assist-chunk.ts").read_text(encoding="utf-8")
+    assert 'from "diff"' in chunk and "parsePatch" in chunk
+    assert "parseDiff" in chunk
+    assert 'from "pinyin-pro"' not in chunk
+    pinyin = (WB / "pinyin-chunk.ts").read_text(encoding="utf-8")
+    assert 'from "pinyin-pro"' in pinyin and "pinyinKeysFor" in pinyin
+    loader = (WB / "assist-loader.ts").read_text(encoding="utf-8")
+    assert "assets/pinyin.js" in loader and "loadPinyin" in loader
+    settings = (WB / "settings-island.tsx").read_text(encoding="utf-8")
+    assert "DiffView" in settings and "parseDiff(text)" in settings
+    host = (ROOT / "ui2-clean/index.html").read_text(encoding="utf-8")
+    assert "p35eState.diffText=String(d.diff" in host
+    assert "diffText:p35eState.diffText" in host
+    composer = (WB / "composer-island.tsx").read_text(encoding="utf-8")
+    assert "loadPinyin" in composer and "pinyinKeysFor" in composer
+    pkg = json.loads((ROOT / "frontend/package.json").read_text())
+    assert "vite.pinyin.config.ts" in pkg["scripts"]["build:islands"]
+    for entry in ("ui2-clean", "ui2-workbench"):
+        assert (ROOT / entry / "assets/pinyin.js").exists(), entry
+
+
+def test_en_dict_lazy_not_first_screen():
+    i18n = (WB / "i18n.ts").read_text(encoding="utf-8")
+    assert 'from "./locales/en.json"' not in i18n
+    assert "assets/en-dict.js" in i18n and "ensureDict" in i18n
+    entry = (WB / "locales/en-dict.ts").read_text(encoding="utf-8")
+    assert 'from "./en.json"' in entry
+    pkg = json.loads((ROOT / "frontend/package.json").read_text())
+    assert "vite.en-dict.config.ts" in pkg["scripts"]["build:islands"]
+    for entry_dir in ("ui2-clean", "ui2-workbench"):
+        assert (ROOT / entry_dir / "assets/en-dict.js").exists(), entry_dir
