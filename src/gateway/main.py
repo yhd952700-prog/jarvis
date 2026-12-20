@@ -3651,6 +3651,11 @@ def get_app() -> FastAPI:
     # src.ai.rss_monitor（feedparser 解析），挂巡检链不造第二调度。
     from .rss_api import router as rss_router
     app.include_router(rss_router)
+    # 深度研究证据链（能力建议第1项）：Space 成员门，唯一权威
+    # src.ai.evidence_chain，复用 web_research/web_extract 不造第二
+    # 研究系统；无证据结论守卫不标 supported。
+    from .evidence_api import router as evidence_router
+    app.include_router(evidence_router)
     # 情景推演+决策孪生（V3-V10下一档D）：蒙特卡洛多方案对比 +
     # 决策风格/关系图（同意门、可查可删），管理员面，唯一权威
     # src.common.scenario_sim / src.ai.decision_twin。
