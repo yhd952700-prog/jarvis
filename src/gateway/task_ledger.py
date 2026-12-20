@@ -1587,6 +1587,146 @@ class TaskLedger(SqliteTxMixin):
         assert task is not None  # noqa: S101 - 刚更新的行不可能消失
         return task
 
+    # ── 任务市场：信誉投影 + 原子认领（2026-12-19）────────────
+    # 信誉只从本台账既有任务/审查事件投影，不建第二账本/第二存储；
+    # 认领是单条条件 UPDATE（Paperclip checkout 原子认领语义），
+    # 并发只有一个成功。认领只定负责人、不执行：执行仍走
+    # TeamOrchestrator + 审批既有通道，human_hold 任务拒绝认领。
+
+    def reputation_projection(
+        self, *, space_id: Optional[str] = None,
+        assignee_ids: Optional[Sequence[str]] = None,
+    ) -> Dict[str, Dict[str, Any]]:
+        """员工信誉投影：{assignee_id: 计数}，纯读本台账。
+
+        completed/failed = 该员工名下终态任务；review_pass/fail =
+        review_verdict 事件（归属任务当时的负责人）；current_load =
+        pending/running/reviewing 在手任务。判定口径（调用方经
+        rate_judgement.judge_rate）：successes=completed，
+        trials=completed+failed+review_fail——review_pass 会把任务
+        置 completed，计入 successes 即重复计数，故只作展示计数；
+        review_fail 是额外一次失败尝试，计入 trials。
+        space_id 给定时只投影该 Space 的任务（跨 Space 不串账）。
+        """
+        where = ["assignee_type IN ('employee','agent')", "assignee_id != ''"]
+        params: List[Any] = []
+        if space_id:
+            where.append("space_id = ?")
+            params.append(space_id)
+        if assignee_ids is not None:
+            ids = list(dict.fromkeys(str(i) for i in assignee_ids if str(i)))
+            if not ids:
+                return {}
+            where.append(f"assignee_id IN ({','.join('?' for _ in ids)})")
+            params.extend(ids)
+        clause = " AND ".join(where)
+        out: Dict[str, Dict[str, Any]] = {}
+
+        def _bucket(aid: str) -> Dict[str, Any]:
+            return out.setdefault(aid, {
+                "assignee_id": aid, "completed": 0, "failed": 0,
+                "review_pass": 0, "review_fail": 0, "current_load": 0,
+            })
+
+        with self._lock:
+            conn = self._connection()
+            for row in conn.execute(
+                "SELECT assignee_id, status, COUNT(*) AS c FROM tasks "
+                f"WHERE {clause} GROUP BY assignee_id, status", params,
+            ):
+                bucket = _bucket(str(row["assignee_id"]))
+                status = str(row["status"])
+                if status == LedgerStatus.COMPLETED.value:
+                    bucket["completed"] += int(row["c"])
+                elif status == LedgerStatus.FAILED.value:
+                    bucket["failed"] += int(row["c"])
+                elif status in (LedgerStatus.PENDING.value,
+                                LedgerStatus.RUNNING.value,
+                                LedgerStatus.REVIEWING.value):
+                    bucket["current_load"] += int(row["c"])
+            review_where = clause.replace("assignee_", "t.assignee_")
+            review_where = review_where.replace("space_id", "t.space_id")
+            for row in conn.execute(
+                "SELECT t.assignee_id AS aid, "
+                "json_extract(r.detail_json, '$.verdict') AS verdict, "
+                "COUNT(*) AS c FROM task_runs r "
+                "JOIN tasks t ON t.task_id = r.task_id "
+                f"WHERE r.event = 'review_verdict' AND {review_where} "
+                "GROUP BY t.assignee_id, verdict", params,
+            ):
+                bucket = _bucket(str(row["aid"]))
+                if str(row["verdict"]) == "pass":
+                    bucket["review_pass"] += int(row["c"])
+                elif str(row["verdict"]) == "fail":
+                    bucket["review_fail"] += int(row["c"])
+        for bucket in out.values():
+            bucket["successes"] = bucket["completed"]
+            bucket["trials"] = (bucket["completed"] + bucket["failed"]
+                                + bucket["review_fail"])
+        return out
+
+    def claim_task(
+        self, task_id: str, *, assignee_id: str, assignee_name: str = "",
+        claimant_space_id: str = "", actor: str = "", via: str = "claim",
+        detail: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """原子认领一件待分配任务（市场 claim / auto-assign 共用）。
+
+        只有 pending_assignment 且非 human_hold 的任务可认领；任务
+        Space 非空时认领者 Space 必须一致，否则中性 404（与不存在
+        同形，不泄露）；任务无 Space 时认领者 Space 成为任务 Space。
+        已被自己/他人认领或状态已变一律 409。条件 UPDATE 单条原子
+        执行，并发认领只有一个 rowcount=1。成功落 task_claimed
+        事件（同一台账），状态 pending_assignment → pending。
+        """
+        claimant_space = str(claimant_space_id or "").strip()
+        now = time.time()
+        with self._tx() as conn:
+            row = conn.execute(
+                "SELECT * FROM tasks WHERE task_id = ?", (task_id,)
+            ).fetchone()
+            task_space = str(row["space_id"] or "").strip() if row else ""
+            if row is None or (task_space and claimant_space != task_space):
+                raise LedgerError(404, "task_not_found",
+                                  f"任务不存在：{task_id}")
+            if int(row["human_hold"] or 0):
+                raise LedgerError(
+                    409, "task_human_hold",
+                    "任务在人工保持中，认领不能绕过审批/接管边界")
+            if str(row["status"]) != LedgerStatus.PENDING_ASSIGNMENT.value:
+                if str(row["assignee_id"] or "") == str(assignee_id):
+                    raise LedgerError(
+                        409, "task_already_claimed_by_self",
+                        "这件任务已经由该员工认领，不能重复认领")
+                raise LedgerError(
+                    409, "task_not_claimable",
+                    f"任务不在待分配状态：{row['status']}")
+            cur = conn.execute(
+                "UPDATE tasks SET status=?, assignee_type='employee', "
+                "assignee_id=?, assignee_name=?, space_id=?, "
+                "updated_at=?, last_seen_at=? WHERE task_id=? "
+                "AND status=? AND human_hold=0",
+                (LedgerStatus.PENDING.value, str(assignee_id),
+                 str(assignee_name or ""), task_space or claimant_space or None,
+                 now, now, task_id,
+                 LedgerStatus.PENDING_ASSIGNMENT.value),
+            )
+            if int(cur.rowcount or 0) != 1:
+                raise LedgerError(409, "task_claim_conflict",
+                                  "任务已被他人认领")
+            self._append_run(
+                conn, task_id=task_id, step_id=None, step_key=None,
+                event="task_claimed",
+                status_from=LedgerStatus.PENDING_ASSIGNMENT.value,
+                status_to=LedgerStatus.PENDING.value,
+                actor_type="human", actor_id=actor,
+                detail={"via": via, "assignee_id": str(assignee_id),
+                        **(detail or {})},
+            )
+        task = self.get_task(task_id)
+        assert task is not None  # noqa: S101 - 刚更新的行不可能消失
+        return task
+
     def clear_human_hold(self, task_id: str) -> None:
         with self._tx() as conn:
             conn.execute(
