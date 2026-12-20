@@ -260,6 +260,23 @@ def test_step3_packaging_required_entries_stay_in_sync() -> None:
     )
     assert 'UI2_WORKBENCH_DIR = ROOT / "ui2-workbench"' in start_jarvis
     assert "if dist is None and not ui2_present:" in start_jarvis
+    # 第十五批片B 真缺口：发布预检 gate_frontend 此前只硬要求旧
+    # console（缺 console/index.html 或 assets 无 .js 即 FAIL），
+    # 步1 删除落定后 ui2 齐全的树也被挡打包；NSIS fixture 必备
+    # 清单（build_release）声称与 NSI 装后核对块一致却漏
+    # ui2-workbench/index.html（NSI 实查该项）。现预检改 ui2 为
+    # 唯一硬门、旧包只标注在位与否，fixture 清单补 ui2 项；
+    # 两面均不在四处必备清单守卫内，本守卫锁之。
+    preflight = (root / "scripts" / "release" / "preflight.py").read_text(
+        encoding="utf-8"
+    )
+    assert 'ui2 = repo / "ui2-workbench"' in preflight
+    assert "缺少 console/index.html" not in preflight
+    build_release = (root / "packaging" / "build_release.py").read_text(
+        encoding="utf-8"
+    )
+    assert '"ui2-workbench/index.html",' in build_release
+    assert '"console/index.html",' in build_release
 
 
 def test_mascot_png_no_longer_depends_on_legacy_console_tree() -> None:
