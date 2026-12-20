@@ -27,6 +27,9 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from ..common.atomic_write import describe_storage_failure, is_database_busy
 from ..common.data_paths import resolve_store_path
 from ..common.env_compat import platform_data_dir
+from ..common.search_tokens import expand_run as _expand_token_run
+from ..common.search_tokens import segment_text as _segment_text
+from ..common.search_tokens import token_runs as _token_runs
 from ..common.sqlite_no_mmap import apply_no_mmap
 from .observability import observe
 from .audit import audited
@@ -133,10 +136,8 @@ DEFAULT_DB_PATH = _default_db_path()
 #   "搜索变慢"，而不是静默返回空结果。
 # * 索引表用 ``content=''`` + ``contentless_delete=1``：只存倒排表不存原文，
 #   50k 行实测索引 22MB（存原文的版本是 36MB+），且支持按 rowid 删除。
-_CJK_CHAR_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
-_FTS_TOKEN_RE = re.compile(
-    r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]+|[A-Za-z0-9_]+"
-)
+# 分词唯一权威：src/common/search_tokens.py（regex Unicode 脚本判定，
+# 全球扩展第二十三批分片 A 删手写 _CJK_CHAR_RE/_FTS_TOKEN_RE）。
 
 #: 建索引按块推进：单次请求/单次后台循环最多处理这么多行，
 #: 让首次搜索能明确汇报进度而不是"卡住不动"。
@@ -149,18 +150,8 @@ SHORT_QUERY_NOTICE = "单字查询用不了索引，改为逐行扫描，会明�
 
 
 def _fts_index_text(text: str) -> str:
-    """把原文转成 FTS5 索引文本（CJK 双字 + 拉丁词，小写化）。"""
-    parts: List[str] = []
-    for match in _FTS_TOKEN_RE.finditer(text or ""):
-        run = match.group(0)
-        if _CJK_CHAR_RE.match(run):
-            if len(run) == 1:
-                parts.append(run)
-            else:
-                parts.append(" ".join(run[i:i + 2] for i in range(len(run) - 1)))
-        else:
-            parts.append(run.lower())
-    return " ".join(parts)
+    """把原文转成 FTS5 索引文本（无空格脚本双字 + 其余原词，小写化）。"""
+    return _segment_text(text or "")
 
 
 def _fts_query(text: str) -> Optional[str]:
@@ -168,15 +159,11 @@ def _fts_query(text: str) -> Optional[str]:
     terms: List[str] = []
     for token in (text or "").split():
         pieces: List[str] = []
-        for match in _FTS_TOKEN_RE.finditer(token):
-            run = match.group(0)
-            if _CJK_CHAR_RE.match(run):
-                if len(run) == 1:
-                    # bigram 索引里没有单字 token，硬查只会得到空结果。
-                    return None
-                pieces.extend(run[i:i + 2] for i in range(len(run) - 1))
-            else:
-                pieces.append(run.lower())
+        for run in _token_runs(token):
+            if run.bigram and len(run.text) == 1:
+                # bigram 索引里没有单字 token，硬查只会得到空结果。
+                return None
+            pieces.extend(_expand_token_run(run))
         if pieces:
             terms.append('"' + " ".join(pieces) + '"')
     return " AND ".join(terms) if terms else None
@@ -184,7 +171,7 @@ def _fts_query(text: str) -> Optional[str]:
 
 def _query_terms(text: str) -> List[str]:
     """摘要用的查询词（保留中文、英文、数字，忽略其它标点）。"""
-    return [m.group(0) for m in _FTS_TOKEN_RE.finditer(text or "")]
+    return [run.text for run in _token_runs(text or "")]
 
 
 def _snippet(content: str, query: str, width: int = 60) -> str:

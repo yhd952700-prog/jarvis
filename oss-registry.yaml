@@ -1946,9 +1946,9 @@ components:
     import_name: regex
     license: Apache-2.0 AND CNRI-Python
     category: runtime-transitive
-    used: "no"
+    used: "yes"
     risk: low
-    action: 保持；0.4.6 随包版本 2026.9.3，传递依赖。
+    action: 检索分词 Unicode 脚本/属性唯一权威（src/common/search_tokens.py，全球扩展第二十三批分片 A）；随包锁 regex==2026.11.9。
 
   - name: requests-toolbelt
     import_name: requests_toolbelt
