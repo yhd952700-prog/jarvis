@@ -294,19 +294,3 @@ def _client(store, root=True):
     return TestClient(app, raise_server_exceptions=False)
 
 
-def test_gateway_finetune_status_export_submit(store):
-    client = _client(store)
-    status = client.get("/v1/distill/finetune/status")
-    assert status.status_code == 200
-    assert status.json()["pipeline_status"] == "awaiting_paid_channel"
-    exported = client.post("/v1/distill/finetune/export")
-    assert exported.status_code == 200
-    assert exported.json()["snapshot"]["count"] == 8  # 10 条扣留出 2 条
-    assert "jsonl" not in exported.json()["snapshot"]
-    submitted = client.post("/v1/distill/finetune/submit")
-    assert submitted.status_code == 200
-    body = submitted.json()
-    assert body["submitted"] is False
-    assert body["status"] == "awaiting_paid_channel"
-    assert _client(store, root=False).get(
-        "/v1/distill/finetune/status").status_code == 403

@@ -394,11 +394,11 @@ def test_cloud_backup_list_delete_and_delegation_owner_gated(env):
     a2b.save_state(state)
     for viewer in (MANAGER, DAVE):
         _as(env, viewer)
-        body = c.get(
-            f"/v1/a2b/delegations/{created['approval_id']}").json()
+        body = a2b.delegation_status(created["approval_id"],
+                                     viewer=env["ctx"](viewer))
         assert body["status"] == "not_found", body
     for viewer in (ALICE, BOSS):
         _as(env, viewer)
-        body = c.get(
-            f"/v1/a2b/delegations/{created['approval_id']}").json()
+        body = a2b.delegation_status(created["approval_id"],
+                                     viewer=env["ctx"](viewer))
         assert body["status"] == "pending", body

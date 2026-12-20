@@ -45,7 +45,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
 from ..kernels.identity import _accounts, get_identity_manager
@@ -54,16 +54,7 @@ from .account_context import (
     AccountContext,
 )
 from .account_context import (
-    deny as _deny,
-)
-from .account_context import (
-    from_account_error as _from_account_error,
-)
-from .account_context import (
     require_account_principal as _require_account_principal,
-)
-from .account_context import (
-    require_write_account_principal as _require_write_account_principal,
 )
 
 logger = logging.getLogger(__name__)
@@ -557,78 +548,3 @@ def cloud_backup_overview(
     return status
 
 
-@router.post("/snapshots")
-def cloud_backup_create(
-    request: Request,
-    payload: _CreateSnapshotRequest,
-    context: AccountContext = Depends(_require_account_principal),
-) -> Dict[str, Any]:
-    """做一份加密快照。敏感度与凭据包导出相同：默认只接受本机来源。"""
-    from .accounts import request_is_local  # 延迟导入，避免模块级循环
-
-    if not request_is_local(request) and not _ab.remote_export_enabled():
-        raise _deny(
-            403,
-            "CLOUD_BACKUP_LOCAL_ONLY",
-            "做快照只允许在本机操作：请在这台机器的控制台重试。",
-        )
-    try:
-        return create_snapshot(
-            actor=context.principal,
-            scope=payload.scope,
-            passphrase=payload.passphrase,
-            is_root=context.is_root,
-            label=payload.label,
-        )
-    except _accounts.AccountError as exc:
-        raise _from_account_error(exc) from exc
-    except Exception:  # noqa: BLE001 - 账号面不得 500 裸奔
-        logger.exception("cloud backup snapshot creation failed")
-        raise _deny(500, "CLOUD_BACKUP_INTERNAL_ERROR", "服务暂时不可用") from None
-
-
-@router.post("/restore")
-def cloud_backup_restore(
-    payload: _RestoreSnapshotRequest,
-    context: AccountContext = Depends(_require_account_principal),
-) -> Dict[str, Any]:
-    """从本地快照合并恢复到当前账号（全新实例认领走登录页的导入入口）。"""
-    try:
-        return restore_snapshot(
-            snapshot_id=payload.snapshot_id,
-            passphrase=payload.passphrase,
-            actor=context.principal,
-        )
-    except _accounts.AccountError as exc:
-        raise _from_account_error(exc) from exc
-    except Exception:  # noqa: BLE001
-        logger.exception("cloud backup restore failed")
-        raise _deny(500, "CLOUD_BACKUP_INTERNAL_ERROR", "服务暂时不可用") from None
-
-
-@router.delete("/snapshots/{snapshot_id}")
-def cloud_backup_delete(
-    snapshot_id: str,
-    context: AccountContext = Depends(_require_account_principal),
-) -> Dict[str, Any]:
-    try:
-        return delete_snapshot(actor=context.principal, snapshot_id=snapshot_id)
-    except _accounts.AccountError as exc:
-        raise _from_account_error(exc) from exc
-    except Exception:  # noqa: BLE001
-        logger.exception("cloud backup delete failed")
-        raise _deny(500, "CLOUD_BACKUP_INTERNAL_ERROR", "服务暂时不可用") from None
-
-
-@router.put("/retention")
-def cloud_backup_retention(
-    payload: _RetentionRequest,
-    # R6 Fix-A (R6-2, C-0383): cloud retention is shared account state --
-    # a viewer (read-only scopes only) may not change it.
-    context: AccountContext = Depends(_require_write_account_principal),
-) -> Dict[str, Any]:
-    try:
-        value = set_retention(payload.retention)
-    except _accounts.AccountError as exc:
-        raise _from_account_error(exc) from exc
-    return {"ok": True, "retention": value}

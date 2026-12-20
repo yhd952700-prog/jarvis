@@ -134,7 +134,3 @@ def put_settings(body: PetSettingsBody, context=Depends(_principal)) -> Dict[str
     return set_pet_settings(context.principal, patch)
 
 
-@router.get("/wake")
-def get_wake() -> Dict[str, Any]:
-    """语音唤醒状态：本地引擎未接入就是未接入，不假装能听。"""
-    return wake_status()

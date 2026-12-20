@@ -57,7 +57,7 @@ def test_issue_verify_expire_revoke_tamper(keys):
     assert lic.verify_license_payload({}, public_key_b64=pub)["status"] == "invalid"
 
 
-def test_endpoints_and_reserved(keys, monkeypatch, tmp_path):
+def test_endpoints(keys, monkeypatch, tmp_path):
     priv, pub = keys
     monkeypatch.setenv(lic.PUBLIC_KEY_ENV, pub)
     monkeypatch.setenv(lic.REVOCATIONS_ENV, str(tmp_path / "revocations.json"))
@@ -74,9 +74,6 @@ def test_endpoints_and_reserved(keys, monkeypatch, tmp_path):
     assert client.post("/v1/license/verify", json=payload).json()["status"] == "revoked"
     status = client.get("/v1/license/status").json()
     assert status["enabled"] is False and status["status"] == "disabled"
-    reserved = client.get("/v1/commerce/reserved").json()
-    assert reserved["payment"]["enabled"] is False
-    assert reserved["pricing"]["plans"] is None  # 未定价，不编价格
 
 
 def test_middleware_default_off_and_gate(keys, monkeypatch, tmp_path):

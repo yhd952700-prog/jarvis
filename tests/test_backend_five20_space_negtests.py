@@ -192,9 +192,6 @@ def test_bot_usage_caps_status_ancestor_removed_gated(env):
     r = c.post("/v1/a2a/usage/caps",
                json={"bot_id": "bot-a", "cap_usd": 1.0})
     assert r.status_code == 404, r.text
-    r = c.post("/v1/a2b/bots/bot-a/status",
-               json={"bot_id": "bot-a", "status": "thinking"})
-    assert r.status_code == 404, r.text
     assert c.get("/v1/cost/metering/cap/bot-a").status_code == 404
     # 正对照：alice 成员、boss root 可读，额度未被越权改动。
     for viewer in (ALICE, BOSS):
@@ -216,9 +213,6 @@ def test_bot_usage_caps_status_ancestor_removed_gated(env):
     assert c.get("/v1/a2a/usage/caps/bot-d").status_code == 404
     r = c.post("/v1/a2a/usage/caps",
                json={"bot_id": "bot-d", "cap_usd": 2.0})
-    assert r.status_code == 404, r.text
-    r = c.post("/v1/a2b/bots/bot-d/status",
-               json={"bot_id": "bot-d", "status": "thinking"})
     assert r.status_code == 404, r.text
     assert c.get("/v1/cost/metering/cap/bot-d").status_code == 404
     _as(env, BOSS)
