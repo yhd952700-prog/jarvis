@@ -3884,6 +3884,12 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
     if (spaceId) q.push("space_id=" + encodeURIComponent(spaceId));
     return request("/v1/usage/summary" + (q.length ? "?" + q.join("&") : ""));
   }
+  function usageMetrics(days, spaceId) {
+    var q = [];
+    if (days) q.push("days=" + encodeURIComponent(days));
+    if (spaceId) q.push("space_id=" + encodeURIComponent(spaceId));
+    return request("/v1/usage/metrics" + (q.length ? "?" + q.join("&") : ""));
+  }
   function usageReport(days) {
     return request("/v1/usage/report?days=" + encodeURIComponent(days || 30));
   }
@@ -5320,7 +5326,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
     listMcpPresets: listMcpPresets, installMcpPreset: installMcpPreset,
     patchMcpServer: patchMcpServer, setMcpServerEnabled: setMcpServerEnabled,
     discoverMcpServer: discoverMcpServer, deleteMcpServer: deleteMcpServer,
-    usageSummary: usageSummary, usageReport: usageReport,
+    usageSummary: usageSummary, usageReport: usageReport, usageMetrics: usageMetrics,
     usageByTask: usageByTask, myUsagePolicy: myUsagePolicy,
     employeeBudget: employeeBudget,
     deleteEmployeeBudget: deleteEmployeeBudget,
@@ -8908,7 +8914,7 @@ if(window.JarvisClean&&JarvisClean.register)JarvisClean.register("skills",api);
    软提醒只提醒不中断;后端硬上限不新建,已配置如实显示可移除。 */
 (function(){
 "use strict";
-var st={days:30,spaceId:"",sum:null,rep:null,policy:null,budgets:{},
+var st={days:30,spaceId:"",sum:null,rep:null,policy:null,metrics:null,budgets:{},
  err:"",loading:false,companies:[],confirmRemove:""};
 function live(){return !!(window.JarvisAdapter&&JarvisAdapter.live)}
 function esc(x){return String(x==null?"":x).replace(/[&<>\"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
@@ -8932,6 +8938,18 @@ function snapshot(){
   employeeCount:emps().length,
   softUSD:(window.JarvisBudget?JarvisBudget.globalUSD():20),
   confirmRemove:st.confirmRemove,
+  metrics:(function(){var m=st.metrics;if(!m||m.status!=="ok")return m?{unavailable:true}:null;
+   var tc=m.task_completion||{},cy=tc.cycle||{},share=(m.model_cost_share||[])[0]||{},
+   an=m.anomalies||{},fc=(m.forecasts||{}).daily_cost_known||{},sd=m.scenario_defaults||{};
+   return {completionRate:tc.completion_rate_terminal==null?null:tc.completion_rate_terminal,
+    completed:tc.completed||0,terminal:tc.terminal||0,
+    cycleP50Hours:cy.p50_hours==null?null:cy.p50_hours,
+    cycleP90Hours:cy.p90_hours==null?null:cy.p90_hours,cycleSample:cy.sample||0,
+    topModel:share.model||"",topModelShare:share.share_pct==null?null:share.share_pct,
+    overloaded:(an.load&&an.load.overloaded)||[],
+    flaggedDates:(an.daily_cost&&an.daily_cost.flagged_dates)||[],
+    forecastNote:fc.status==="ok"?("日费用预测："+(fc.basis||"")):(fc.note||"预测样本不足，不给假预测"),
+    scenarioNote:"推演默认值取真实账本聚合，只供方案对比不自动执行；"+((sd.assumptions||[]).join("；"))}})(),
   llmEval:d&&d.llm_eval?{total:d.llm_eval.total||0,unavailable:!!d.llm_eval.unavailable,
    byMetric:(d.llm_eval.by_metric||[]).map(function(m){return{metric:m.metric,count:m.count,avg:m.avg}})}:null,
   sum:d?{calls:d.calls||0,totalTokens:d.total_tokens||0,tokensIn:d.tokens_in||0,
@@ -8992,9 +9010,10 @@ function load(){
  var jobs=[JarvisAdapter.usageSummary(st.days||null,st.spaceId||null),
    JarvisAdapter.usageReport(st.days||30),
    JarvisAdapter.myUsagePolicy().catch(function(){return null}),
-   JarvisAdapter.listCompanies?JarvisAdapter.listCompanies().catch(function(){return null}):Promise.resolve(null)];
+   JarvisAdapter.listCompanies?JarvisAdapter.listCompanies().catch(function(){return null}):Promise.resolve(null),
+   JarvisAdapter.usageMetrics?JarvisAdapter.usageMetrics(st.days||null,st.spaceId||null).catch(function(){return null}):Promise.resolve(null)];
  Promise.all(jobs).then(function(rs){
-  st.sum=rs[0];st.rep=rs[1];st.policy=rs[2];
+  st.sum=rs[0];st.rep=rs[1];st.policy=rs[2];st.metrics=rs[4]||null;
   if(rs[3])st.companies=Array.isArray(rs[3])?rs[3]:(rs[3].companies||[]);
   st.loading=false;render();
   /* 本月已知费用超软阈值只提醒一次;未定价不完整不误报 */
