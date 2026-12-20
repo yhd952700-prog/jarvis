@@ -353,4 +353,21 @@ SOFTWARE.
   counts and the baseline number cross IPC, never user content
   or a credential; core unavailable fails closed (judgement call
   raises, no verdict fabricated).
+## Dual-engine twenty-eighth batch A: evaluation metrics core (2026-12-19)
+- sidecar/src/evaluation-metrics.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC evaluation.metrics with Space
+  envelope guard (global_legacy bucket, payload
+  space_id/metrics_space_id cross-space claim refused); JARVIS
+  numeric evaluation-metrics rules preserved verbatim (6235-case
+  differential parity vs deleted Python, 0 mismatches).
+- src/evaluation/metrics.py: Python judgement deleted, now
+  adapter over src/dual_engine/evaluation_metrics.py; evaluation data
+  stays Python; labels/items identity-encoded to integer codes,
+  only codes/counts/scores/averaging enum cross IPC, never label
+  text, user content or a credential; text metrics stay Python;
+  core unavailable fails closed (metrics call raises, no score
+  fabricated).
 - LICENSE.txt unchanged verbatim copy.
