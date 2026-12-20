@@ -1,5 +1,7 @@
 {
   "dependencies": {
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
@@ -23,9 +25,10 @@
   "name": "@jarvis-ai-os/frontend",
   "private": true,
   "scripts": {
-    "build:islands": "vite build --config vite.islands.config.ts && node scripts/inject-islands.mjs",
+    "build:islands": "vite build --config vite.islands.config.ts && node scripts/inject-islands.mjs && vite build --config vite.xterm.config.ts",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.sw.json",
-    "build:sw": "vite build --config vite.sw.config.ts"
+    "build:sw": "vite build --config vite.sw.config.ts",
+    "build:xterm": "vite build --config vite.xterm.config.ts"
   },
   "type": "module",
   "version": "2.0.2"
