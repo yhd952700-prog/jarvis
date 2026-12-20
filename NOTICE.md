@@ -146,3 +146,8 @@ graph backend under the memory kernel (`src/kernels/memory/graph.py`,
 lazy import, telemetry disabled). The relate embedded driver runs
 in-process; no Neo4j/FalkorDB server is bundled or contacted. Full
 license text: https://www.apache.org/licenses/LICENSE-2.0
+
+Opik (Apache License 2.0, 2026-12-19): Python SDK local heuristic
+evaluation metrics only (src/evaluation/llm_eval.py); no Opik server
+is bundled or run, tracking/analytics disabled. Full inventory in
+docs/compliance/THIRD-PARTY-NOTICES.txt (regenerated with lock).

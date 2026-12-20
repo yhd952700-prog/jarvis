@@ -8773,6 +8773,8 @@ function snapshot(){
   employeeCount:emps().length,
   softUSD:(window.JarvisBudget?JarvisBudget.globalUSD():20),
   confirmRemove:st.confirmRemove,
+  llmEval:d&&d.llm_eval?{total:d.llm_eval.total||0,unavailable:!!d.llm_eval.unavailable,
+   byMetric:(d.llm_eval.by_metric||[]).map(function(m){return{metric:m.metric,count:m.count,avg:m.avg}})}:null,
   sum:d?{calls:d.calls||0,totalTokens:d.total_tokens||0,tokensIn:d.tokens_in||0,
    tokensOut:d.tokens_out||0,cost:d.cost==null?null:d.cost,
    costComplete:!!d.cost_complete,costKnown:d.cost_known_part==null?null:d.cost_known_part,

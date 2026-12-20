@@ -325,6 +325,21 @@ components:
       依赖、不重写适配；定形态后按当时 SDK（OTel 式 observation API）
       新写 exporter 并做 ee/ 功能逐项核查，再改 used 与依赖声明。
 
+  - name: opik
+    import_name: opik
+    license: Apache-2.0
+    category: observability
+    # 2026-12-19 触发候选装入分片 B：只用 SDK 本地启发式评估指标
+    # （src/evaluation/llm_eval.py，track=False + OPIK_TRACK_DISABLE
+    # + OPIK_ANALYTICS_ENABLE=false，分数落用量单一账本、Space
+    # 作用域）；平台服务端须 MySQL/Redis/ClickHouse/ZooKeeper/MinIO
+    # 常驻集群，不装、不造第二追踪权威（OTel 唯一）。实测 2.5.7。
+    used: "yes"
+    risk: low
+    action: >-
+      LLM 评估唯一权威（本地指标面）。锁再生/SBOM/NOTICE 归合并
+      协调员串行；升级须重跑 tests/test_llm_eval_opik.py。
+
   # ---------------- 存储 / 缓存 ----------------
   - name: redis
     import_name: redis
