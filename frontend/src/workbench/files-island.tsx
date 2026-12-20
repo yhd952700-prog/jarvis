@@ -12,7 +12,7 @@
 // State authority stays with the page store (botconsole cache) +
 // JarvisAdapter single channels: artifacts come from the bot's real
 // tasks/detail (listBotTasks/getTaskDetail), text preview from
-// artifactText (GET /v1/files/content), download/image bytes from
+// readFileContent (GET /v1/files/content), download/image bytes from
 // downloadFile (GET /v1/files/download). The trash section is a
 // secondary entry inside this results zone (no new top-level nav):
 // entries come from listTrash (GET /v1/files/trash, account/Space
@@ -21,7 +21,7 @@
 // Text/code preview renders in Monaco (MIT, monaco-editor 0.58.0),
 // a lazy ES chunk under /ui2/assets/ dynamic-imported only when a
 // text preview opens — never in the first-screen islands bundle.
-// Content still arrives through artifactText above; the editor is
+// Content still arrives through readFileContent above; the editor is
 // read-only because the backend has no in-place save surface for
 // artifact paths (upload writes only the caller's own space), and
 // the preview labels that honestly instead of faking a save. If

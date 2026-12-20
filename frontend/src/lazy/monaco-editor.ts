@@ -15,7 +15,7 @@
 // loaded on demand by Monaco itself.
 //
 // File authority stays with the backend: the host passes content
-// it fetched through the existing JarvisAdapter.artifactText
+// it fetched through the existing JarvisAdapter.readFileContent
 // channel (GET /v1/files/content), or a bridge.loadContent that
 // does so. Saving is only enabled when the host supplies
 // bridge.onSave backed by a real backend write surface (approval
@@ -69,7 +69,7 @@ export interface MonacoMountProps {
   path?: string;
   /** Explicit Monaco language id; overrides extension detection. */
   language?: string;
-  /** File content already fetched by the host (artifactText). */
+  /** File content already fetched by the host (readFileContent). */
   content?: string;
   /** Force read-only even when bridge.onSave exists. */
   readOnly?: boolean;
@@ -77,7 +77,7 @@ export interface MonacoMountProps {
 
 export interface MonacoBridge {
   /** Fetch content through the host's single backend channel
-   * (JarvisAdapter.artifactText) when props.content is absent. */
+   * (JarvisAdapter.readFileContent) when props.content is absent. */
   loadContent?: () => Promise<
     { content: string; path?: string; size?: number } | string
   >;

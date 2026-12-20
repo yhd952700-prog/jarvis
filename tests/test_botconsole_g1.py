@@ -34,7 +34,7 @@ def test_adapter_real_endpoints_exported():
         assert path in ADAPTER, path
     for name in (
         "listBotTasks",
-        "getTaskDetail",
+        "getTask",
         "cancelTask",
         "opsObserve",
         "opsTakeover",

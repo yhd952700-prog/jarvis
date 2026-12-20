@@ -41,7 +41,7 @@ SW = (ROOT / "ui2-workbench" / "sw.js").read_text(encoding="utf-8")
 
 
 def test_adapter_exports_push_methods():
-    for name in ("pushStatus", "pushVapidKey", "setPushEnabled",
+    for name in ("pushStatus", "pushVapidKey", "pushSetEnabled",
                  "registerPushSubscription", "unregisterPushSubscription",
                  "sendPushTest"):
         assert f"function {name}(" in ADAPTER, name
@@ -59,7 +59,7 @@ def test_index_push_ui_wired_single_seam():
                  "reg.pushManager.subscribe",
                  "userVisibleOnly:true",
                  "applicationServerKey:keyBytes",
-                 "pushVapidKey", "setPushEnabled(true)",
+                 "pushVapidKey", "pushSetEnabled(true)",
                  "registerPushSubscription", "unregisterPushSubscription",
                  "已被浏览器拒绝", "已订阅", "未接通 · 总开关关",
                  "未接通 · 本机未订阅", "未接通 · 浏览器不支持",
@@ -146,7 +146,7 @@ const A = globalThis.JarvisAdapter;
 const st0 = await A.pushStatus();
 let vapid409 = "";
 try { await A.pushVapidKey(); } catch (e) { vapid409 = e.status + ":" + e.message; }
-const en = await A.setPushEnabled(true);
+const en = await A.pushSetEnabled(true);
 const vk = await A.pushVapidKey();
 const reg = await A.registerPushSubscription({
   endpoint: "https://push.example.com/sub/abc",

@@ -2096,3 +2096,56 @@ bundle 354,790B（与基线同）重注入、sync 双入口 md5
 相等；pytest 见 JOURNAL-frontend-five-fusion fe25 片A条。
 未动固定名/staging/releases/latest，未正式发布，
 enterprise/ee 未碰。待串行合并。
+
+## 第二十六批片A fe26/adapter（基线 6b75ecf2）
+
+防合并丢失全量核对：基线 adapter 383 键唯一无重复，宿主
+零调用恰 1（apiBase，与 fe25 登记同），无动态括号访问；
+同后端面多包装全量复核（同方法+同字面端点分组 + 字面端点
+重复计数 + 包装链）。处置（无新增一级入口、零新 CSS、
+不造假钮）：
+1. apiBase 删导出键保内部变量：唯一外部消费是 loopback
+   安全测试，改钉 connect() 实际发出的 fetch URL（端到端
+   更强），并断言 apiBase 不再导出。不为它造诊断 UI。
+2. 精确重复整删（函数+键，宿主改走 canonical 单通道）19 项：
+   govStatus/govEstop/govEstopClear（=governanceStatus/
+   governanceEmergencyStop/Clear，急停 reason 保留 manual）、
+   opsHealth（=systemHealth）、opsAbout（=aboutInfo）、
+   opsBackupStatus/opsBackupRun（=backupStatus/backupRunNow）、
+   opsDevices/opsPairCode/opsDeviceRevoke（=listPairedDevices/
+   createPairingCode/revokePairedDevice）、generateVaultPassword
+   （=vaultGeneratePassword）、whitelistGrant（=grantTool
+   control_desktop）、artifactText（=readFileContent，宿主同
+   字段映射）、listMemory（=listMemoryEntries）、deleteMemory
+   （=deleteMemoryEntry，现带 space_id 门）、getTaskDetail
+   （=getTask run_limit）、pushSubscribe（=registerPushSubscription
+   带校验）、setPushEnabled（=pushSetEnabled，映射结果原未用）、
+   pushTest（=sendPushTest 单映射通道）。
+3. 剩余同字面组均为方法/后缀区分（同路径 GET/POST、
+   /skills/{id}/audit 与 /bindings、任务列表与 per-bot
+   assignee 聚合、delete-my-data dry_run 预览/确认），
+   healthBar/saveTimezone 为单通道形状映射，非第二通道。
+钉名测试等强重定向：fe25 守卫 383→363 键零调用 0、
+fullaccept loopback 改钉 fetch URL、global26/cross-device/
+botconsole g1/h1/islands/push/monaco 改钉 canonical 名；
+新增 test_fe26_adapter_dedupe 守卫（已删名不得回潮 +
+收敛端点字面恰一处）。
+零调用 1→0，键 383→363。
+
+| 计数 | 基线 6b75ecf2 | 本批 | 说明 |
+|---|---|---|---|
+| 作者源 | 988,680B | 986,272B | -2,408，删重复通道+死键 |
+| innerHTML/data-act（作者源） | 0/0 | 0/0 | 未增 |
+| addEventListener（作者源） | 5 | 5 | 同步线基线，未增 |
+| !important（作者源） | 0 | 0 | 未增，零新 CSS |
+| 双入口 md5 | 16ed0b59 | c13ae8d8 | ui2-clean 与 ui2-workbench 相等 |
+
+验证：typecheck 干净、canonical build:islands 65 modules
+bundle 640,821B 重注入、sync 双入口 md5 相等；pytest
+fe26/fe25/fullaccept-loopback/global26/push 15 过、
+pages35/monaco/botconsole 27 过、g1 端点 1 过。
+已知基线陈旧：test_frontend_five_islands 11 败在基线即败
+（listener 基线已 5、深色已接、xterm 依赖、文件清单），
+非本批；cross-device 桌面 fixture 本机 venv 缺模块报错，
+UI 钩子字符串实盘核在位。未动固定名/staging/releases/
+latest，未正式发布，enterprise/ee 未碰。待串行合并。

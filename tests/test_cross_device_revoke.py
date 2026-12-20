@@ -297,18 +297,17 @@ def test_revoke_ui_contract():
     # 已退役，现行 = 设置 ops 区两步确认（revoke-ask 先置确认态、
     # 再显确认撤销/取消，确认前不发请求）+ can_revoke 门控（仅
     # 服务端标 can_revoke 的设备才渲染撤销行）+ 撤销后 opsLoad
-    # 真刷新。内嵌 adapter 的 opsDeviceRevoke 带 confirm=true。
+    # 真刷新。内嵌 adapter 的 revokePairedDevice 带 confirm=true
+    # （fe26 删 opsDeviceRevoke 重复包装，ops 面同走此单通道）。
     assert '"revoke-ask"' in index and "opsSnapshot" in index  # 第四批片A结构化
     assert ('if(act==="revoke-ask"){opsSt.confirm="revoke:"+id;'
             'opsRender();return}') in index
     assert "确认撤销" in index and "opsAction" in index
     assert "撤销后该设备立即失效" in index
     assert "devs.filter(function(d){return d.can_revoke})" in index
-    assert ('A.opsDeviceRevoke(id).then(function(){toast("设备已撤销");'
+    assert ('A.revokePairedDevice(id).then(function(){toast("设备已撤销");'
             'opsLoad()})') in index
-    assert ('function opsDeviceRevoke(id){return request('
-            '"/v1/cross-device/devices/"+encodeURIComponent(id)'
-            '+"?confirm=true",{method:"DELETE"})}') in index
+    assert "opsDeviceRevoke" not in index
     # 单接缝零后端路径：清理版 adapter 内嵌在同一文件，先剥内嵌
     # adapter 段、再剥注释（真源说明不算路径）查页面代码；唯一
     # 残留是推送 SW 脚本 URL（register 必须给脚本地址），逐字

@@ -376,14 +376,14 @@ def test_legacy_merged_file_migrates(desktop, env):
 def test_pairing_management_ui_wired(desktop):
     # 清理版等强重定向：旧 pairCardHTML/pairGen/pairRevoke/pairLoad
     # 已退役，配对管理现行面 = 设置·通用 ops 区「设备」行：设备
-    # 列表真加载（opsDevices）、生成配对码（opsPairCode，只显示
+    # 列表真加载（listPairedDevices）、生成配对码（createPairingCode，只显示
     # 一次）、可撤销设备逐台撤销行。仍经 /ui2/ 真服务页断言。
     r = desktop.get("/ui2/")
     assert r.status_code == 200
     for hook in ('"设备"', "暂无已配对设备",
                  '"生成配对码"', "opsSnapshot",
-                 "A.opsPairCode()", "配对码已生成，只显示这一次",
-                 'keep(A.opsDevices(),"devices")',
+                 "A.createPairingCode()", "配对码已生成，只显示这一次",
+                 'A.listPairedDevices()',
                  "devs.filter(function(d){return d.can_revoke})"):
         assert hook in r.text, hook
     # 设备名不进 onclick 字符串（名字含反斜杠/引号时防破串注入）：

@@ -237,7 +237,7 @@ def test_terminal_files_islands_third_batch():
     # Single existing adapter channels, session restore wired.
     for name in ("terminalState", "terminalStart", "terminalCommand",
                  "terminalClose", "reconcileTerm", "renderFilesIsland",
-                 "artifactText", "downloadFile"):
+                 "readFileContent", "downloadFile"):
         assert name in author, name
     # Honest empty/disabled states, no fabricated session or files.
     assert "终端未启用" in term and "还没有成果" in files
@@ -537,7 +537,7 @@ def test_modal_island_fifth_batch():
                  "revokeAllPermissions", "createVaultEntry",
                  "updateVaultEntry", "getVaultEntry",
                  "requestVaultUse", "deleteVaultEntry",
-                 "generateVaultPassword", "createEmployee",
+                 "vaultGeneratePassword", "createEmployee",
                  "replayTask", "jcGlobalSearch", "inlineConfirm"):
         assert term in author, term
     # Counts only fall against the batch-5 baseline.

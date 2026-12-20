@@ -118,14 +118,16 @@ def _adapter_keys(author: str) -> tuple[list[str], str]:
     return keys, author[:i] + author[j + 1:]
 
 
-def test_adapter_keys_unique_and_zero_call_only_apibase():
+def test_adapter_keys_unique_and_zero_call_none():
     author = _author()
     keys, host = _adapter_keys(author)
-    assert len(keys) == 383, len(keys)  # fe25 374 + integration sync 9
-    assert len(set(keys)) == 383
+    # fe26: apiBase export deleted (loopback test now observes the
+    # fetch URL via connect()) + 19 duplicate channels converged
+    assert len(keys) == 363, len(keys)
+    assert len(set(keys)) == 363
     zero = [k for k in keys
             if not re.search(r"\." + re.escape(k) + r"\b", host)]
-    assert zero == ["apiBase"], zero
+    assert zero == [], zero
     for pat in ("innerHTML", "data-act", "!important"):
         assert author.count(pat) == 0, pat
     # fe25 tree listener==1; integration sync (fesuggestd) raised author listeners to 5
@@ -150,7 +152,7 @@ def test_internal_helpers_kept_not_exported():
         assert name not in keys, name
     for name in ("standalone", "jarvisBotId"):
         assert name not in keys, name
-    assert "apiBase" in keys
+    assert "apiBase" not in keys  # fe26: internal var only
 
 
 def test_prior_batch_probes_present():
