@@ -332,6 +332,7 @@ async def run_patrol_once(
     client: Any = None,
     goals: Optional[List[Dict[str, Any]]] = None,
     goal_stall_seconds: float = GOAL_STALL_SECONDS,
+    radar_scan: Optional[Callable[..., Any]] = None,
 ) -> Dict[str, Any]:
     """跑一轮巡检：判定每个泵 → 护栏内拉起 → 审计 + 通报 → 落盘。
 
@@ -428,6 +429,7 @@ async def run_patrol_once(
                     str(bot_id),
                     f"stuck:{bot_id}:{item_id}:{digest}",
                     "一件活换了几种办法都没做成，已停下等你看一眼。",
+                    account=getattr(pump, "owner_account_id", None) or None,
                 )
 
             if verdict["verdict"] != "stalled":
@@ -459,6 +461,7 @@ async def run_patrol_once(
                         f"Bot 反复停摆：{bot_id}",
                         f"{bot_id} 这一小时里已经自动拉起 {len(recent)} 次还是停摆，"
                         "巡检不再自动拉起，需要你看一眼。",
+                        account=getattr(pump, "owner_account_id", None) or None,
                     )
                     _audit(
                         "patrol.restart_escalated",
@@ -498,6 +501,7 @@ async def run_patrol_once(
                 f"Bot 已自动拉起：{bot_id}",
                 f"{bot_id} 刚才停摆了（{verdict['reason']}），巡检已自动拉起，"
                 "它会接着干手头的活。",
+                account=getattr(pump, "owner_account_id", None) or None,
             )
         except Exception as exc:  # noqa: BLE001 - 单 Bot 失败不拖垮整轮
             logger.warning("patrol failed for bot %s", bot_id, exc_info=True)
@@ -520,6 +524,7 @@ async def run_patrol_once(
                     f"goal-watch:{entry['goal_id']}:{verdict['verdict']}",
                     f"目标需要你看一眼：{entry['goal_id']}",
                     f"目标 {entry['goal_id']} 已{'到期未完成' if verdict['verdict']=='overdue' else '长时间无进展'}，巡检已提醒，未代跑、未绕审批。",
+                    account=(goal.get("owner_account_id") or goal.get("owner") or None),
                 )
                 _audit("patrol.goal_watch", verdict["verdict"], {"goal_id": entry["goal_id"], "reason": verdict["reason"]})
             else:
@@ -527,6 +532,24 @@ async def run_patrol_once(
         except Exception as exc:  # fail-closed: no fabricated verdict
             entry.update({"verdict": "error", "action": "none", "error": type(exc).__name__})
         goal_report.append(entry)
+
+    # ── 机会与风险雷达（V3-V10前五项之三）：同巡检链一轮 ──
+    # 判定唯一权威在 opportunity_radar（numpy 异常/趋势、watchfiles
+    # 文件事件、goal_watch verdict 转发现）；先备方案再提醒，
+    # 不代执行、不绕审批。best-effort：雷达失败只记计数不拖垮巡检。
+    radar_report: Dict[str, Any] = {"fresh": 0, "opportunities": 0,
+                                    "risks": 0, "watches": 0, "errors": 0}
+    try:
+        if radar_scan is None:
+            from src.ai.opportunity_radar import scan_once as radar_scan
+        radar_out = radar_scan(goal_report=goal_report)
+        if asyncio.iscoroutine(radar_out):
+            radar_out = await radar_out
+        for key in radar_report:
+            radar_report[key] = int(radar_out.get(key) or 0)
+    except Exception:  # noqa: BLE001 - 雷达失败不拖垮巡检
+        logger.warning("opportunity radar scan failed", exc_info=True)
+        radar_report["errors"] += 1
 
     try:
         _save_state(state, state_path)
@@ -540,6 +563,7 @@ async def run_patrol_once(
         "escalated": sum(1 for r in report if r.get("action") == "escalated"),
         "goals": goal_report,
         "goals_flagged": sum(1 for r in goal_report if r.get("action") == "notified"),
+        "radar": radar_report,
     }
 
 

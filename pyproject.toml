@@ -340,6 +340,13 @@ dependencies = [
     # 权威（src/gateway/skill_share.py，V3 提前线 D 分片 C 删手写市场
     # md5/哈希链面）；声明已在位、锁 50.0.2，无需锁再生。
     "cryptography>=42.0.0",
+    # Playwright（Apache-2.0）：唯一浏览器自动化引擎（browser_tools /
+    # desktop 面共用），此前只在 deploy-closure extra，产品运行时
+    # 浏览器工具会因缺包不可用，现升运行期依赖。驱动包本身不带
+    # 浏览器二进制：启动依次试自带 chromium → 系统 Edge → Chrome
+    # channel（见 browser_tools._launch），Windows 无自带 chromium
+    # 时走系统 Edge。oss-registry 已登记。
+    "playwright>=1.44",
     # Web Push 加密/VAPID（2026-12-17 替换审计 16 类，2026-12-19
     # 全球扩展第十一批分片 A 删旧）：手写 RFC 8291/8292 协议换成熟
     # 实现 pywebpush（MPL-2.0，文件级 copyleft，未修改其源码）为
@@ -442,6 +449,23 @@ dependencies = [
     # 三者均已登记 oss-registry.yaml；requirements.txt 已锁定实测版本。
     "pypdf>=5.0.0",
     "python-docx>=1.1.0",
+    # ---- 文档全格式解析（全球新缺口分片 A，2026-12-19；单一提取出口
+    # src/knowledge/extractors.py，企业 KB 手写 XLSX 解析已删）----
+    # openpyxl：XLSX 只读流式提取。MIT（dist-info 实测 3.1.5；传递
+    #   et-xmlfile MIT）。python-pptx：PPTX 幻灯片/表格/讲者备注。
+    #   MIT（实测 1.0.2；lxml/Pillow 已在树内）。
+    # odfpy：ODT/ODS/ODP。Apache-2.0/GPL/LGPL 多许可中选 Apache-2.0
+    #   原样使用不改源码（实测 1.4.1；传递 defusedxml PSFL，ODF XML
+    #   实体展开被拒）。olefile：MSG 的 OLE/CFB 容器读取，BSD-2-Clause
+    #   （实测 0.47）；主流 extract-msg 为 GPL-3.0 受限不引入，只在其上
+    #   读 MS-OXMSG 文档化的 MAPI 属性流。EML 走标准库 email（PSF-2.0）。
+    #   Apache Tika 需 JVM，按引擎审计维持触发式不引入。
+    # 四者均已登记 oss-registry.yaml；uv.lock/requirements/SBOM 再生归
+    # 合并协调员串行（与既有批次同口径），本片只改声明、不碰锁文件。
+    "openpyxl>=3.1.0",
+    "python-pptx>=1.0.0",
+    "odfpy>=1.4.0",
+    "olefile>=0.47",
     # ---- 2026-11-08 依赖门禁实测漏网的两个直接 import（先报后批后补声明）----
     #
     # anyio：src/gateway/main.py:1432 在启动预热里直接 ``import anyio``
@@ -520,6 +544,11 @@ dependencies = [
     #   python-dateutil 的 >=2.9.0,<3.0.0。
     "Pillow>=13.0.0,<14.0.0",
     "numpy>=2.5.4,<3.0.0",
+    # watchfiles（MIT，锁 1.3.0）：机会与风险雷达文件事件唯一权威
+    # （src/ai/opportunity_radar.py collect_file_changes awatch 事件
+    # 驱动，事件只作 hint、Go 指纹比对为真相）。此前只作 uvicorn
+    # 传递依赖、src 零 import，本线提升为直接声明，禁靠传递依赖。
+    "watchfiles>=1.3.0,<2.0.0",
     # phonenumberslite：屏幕隐私区电话号码判定唯一权威（2026-12-19
     # 下一档 B 真装入；Apache-2.0，Google libphonenumber 官方 lite
     # 版，实测 5.3M vs 全量 46M；src/common/screen_privacy.py 单
@@ -568,7 +597,7 @@ tests = [
 # Playwright 是唯一浏览器栈（替换审计 B 第 11 类）：原第二套浏览器驱动
 # 依赖已删除，desktop_control 与本门禁都只走 Playwright。
 deploy-closure = [
-    "playwright>=1.44",
+    # playwright 已升运行期依赖（唯一浏览器引擎），此处不再重复声明。
 ]
 # scripts/ops/audit_console_readability.py 的 WebSocket 客户端（读审计控制台
 # 实时事件流）。**可选**：这条运维脚本把 websockets 当可选导入（缺了就打印
@@ -704,6 +733,15 @@ calendar = [
 knowledge = [
     "onnxruntime>=1.20",
     "tokenizers>=0.20",
+]
+# 本地小模型离线推理（全球缺口 B）：**可选 extra**，不进运行期依赖
+# （原生轮子体积大，云端/无本地模型用户不该被拖）。llama-cpp-python
+# MIT（llama.cpp 本体 MIT）；GGUF 权重不进仓、不随包带走，用户自备
+# 小模型文件经 JARVIS_LOCAL_MODEL_PATH 指向。未装/未下模型时
+# src/ai/local_model.py 如实分档（engine_missing/model_missing），
+# Ollama 路仍走既有 provider 归一面，不立第二模型权威。
+local-model = [
+    "llama-cpp-python>=0.3",
 ]
 
 [project.scripts]

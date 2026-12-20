@@ -311,6 +311,13 @@ KERNEL_ACTION_RISK: Dict[str, ActionRisk] = {
         RiskTier.HIGH, False, True,
         "自动清理记忆：不可逆地销毁已存状态。",
     ),
+    "memory.sleep_consolidate": ActionRisk(
+        RiskTier.HIGH, False, True,
+        "记忆睡眠整理：夜间合并近重复并删除过期/被合并条目，"
+        "不可逆地销毁已存状态，与 auto_cleanup 同档；"
+        "生产路径只有 LocalScheduler 夜间系统作业（system_actor），"
+        "无 HTTP 触发入口，状态面只读计数。",
+    ),
     "memory.delete_by_key_prefix": ActionRisk(
         RiskTier.HIGH, False, True,
         "按 key 前缀批量删除记忆（内存 + 持久化，不可逆）：是批删而非单 key，"
