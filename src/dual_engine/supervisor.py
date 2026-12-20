@@ -204,6 +204,12 @@ class _Child:
 
 
 class SidecarSupervisor:
+    # Guards every proc._descendants set: capture runs on the
+    # monitor / spawn-wait / verify-wait threads while kill paths
+    # snapshot the set for signalling, and an unsynchronized
+    # add during iteration raises RuntimeError mid-kill.
+    _descendant_lock = threading.Lock()
+
     def __init__(
         self,
         config: SidecarConfig | None = None,
@@ -1170,10 +1176,15 @@ class SidecarSupervisor:
         while kill/shutdown reported clean. Descendants must be
         captured while the child lives — after it dies they are
         reparented and the ppid chain is gone — so capture runs
-        at install, on the monitor's probe cadence, and at every
-        kill/shutdown entry. Starttime pins identity against pid
-        reuse before any individual signal. POSIX /proc only;
-        elsewhere the group sweep is the whole sweep."""
+        at install, on the monitor's probe cadence, at every
+        kill/shutdown entry, and throughout the spawn/verify
+        waits (a child that spawns a setsid grandchild and then
+        exits on its own during startup was never installed, so
+        kill-entry capture came after reparenting and the orphan
+        survived a clean-reported kill). Starttime pins identity
+        against pid reuse before any individual signal. POSIX
+        /proc only; elsewhere the group sweep is the whole
+        sweep."""
         if os.name != "posix":
             return
         try:
@@ -1190,10 +1201,7 @@ class SidecarSupervisor:
             _state, ppid, _pgrp, starttime = parsed
             children.setdefault(ppid, []).append(
                 (int(entry), starttime))
-        captured = getattr(proc, "_descendants", None)
-        if captured is None:
-            captured = set()
-            proc._descendants = captured  # type: ignore[attr-defined]
+        found: set[tuple[int, int]] = set()
         frontier = [proc.pid]
         seen = {proc.pid}
         while frontier:
@@ -1202,15 +1210,65 @@ class SidecarSupervisor:
                 if pid in seen:
                     continue
                 seen.add(pid)
-                captured.add((pid, starttime))
+                found.add((pid, starttime))
                 frontier.append(pid)
+        with cls._descendant_lock:
+            captured = getattr(proc, "_descendants", None)
+            if captured is None:
+                captured = set()
+                proc._descendants = captured  # type: ignore[attr-defined]
+            captured.update(found)
+
+    @classmethod
+    def _descendant_snapshot(
+            cls, proc: subprocess.Popen) -> tuple[tuple[int, int], ...]:
+        with cls._descendant_lock:
+            return tuple(getattr(proc, "_descendants", ()))
+
+    @classmethod
+    def _start_descendant_capture(
+            cls, proc: subprocess.Popen
+    ) -> tuple[threading.Event, threading.Thread] | None:
+        """Capture descendants throughout a bounded wait on
+        ``proc`` (spawn handshake / node verify): the wait's own
+        exit paths sweep via the captured set, which only helps
+        if capture happened while the ppid chain still existed.
+        The loop stops itself once the process is dead (after
+        reparenting a scan finds nothing, and a reused pid's
+        tree must never be captured); callers with a surviving
+        process stop it explicitly. POSIX only, like capture."""
+        if os.name != "posix":
+            return None
+        stop = threading.Event()
+
+        def _loop() -> None:
+            while not stop.is_set():
+                cls._capture_descendants(proc)
+                if proc.poll() is not None:
+                    return
+                stop.wait(0.05)
+
+        thread = threading.Thread(
+            target=_loop,
+            name="dual-engine-descendant-capture",
+            daemon=True,
+        )
+        thread.start()
+        return stop, thread
+
+    @staticmethod
+    def _stop_descendant_capture(
+            capture: tuple[threading.Event, threading.Thread] | None,
+    ) -> None:
+        if capture is None:
+            return
+        stop, thread = capture
+        stop.set()
+        thread.join(timeout=2.0)
 
     @classmethod
     def _descendants_alive(cls, proc: subprocess.Popen) -> bool:
-        captured = getattr(proc, "_descendants", None)
-        if not captured:
-            return False
-        for pid, starttime in captured:
+        for pid, starttime in cls._descendant_snapshot(proc):
             parsed = cls._proc_stat(pid)
             if parsed is None:
                 continue
@@ -1246,8 +1304,7 @@ class SidecarSupervisor:
                             proc.kill()
                         else:
                             proc.terminate()
-            for pid, starttime in getattr(
-                    proc, "_descendants", ()):
+            for pid, starttime in cls._descendant_snapshot(proc):
                 parsed = cls._proc_stat(pid)
                 if parsed is None or parsed[3] != starttime \
                         or parsed[0] in ("Z", "X", "x"):
@@ -1365,6 +1422,21 @@ class SidecarSupervisor:
                 f"cannot execute Node runtime ({source}) "
                 f"{executable!r}: {exc}",
             ) from None
+        # Capture descendants during the verify wait: a fake
+        # runtime that spawns a setsid grandchild and exits
+        # cleanly with a valid version line otherwise passed
+        # verify and left the grandchild orphaned (the post-exit
+        # sweep below can only reap what capture recorded while
+        # the ppid chain existed). The capture loop stops itself
+        # when the runtime dies; every exit path here kills or
+        # outlives it first.
+        try:
+            self._start_descendant_capture(proc)
+        except Exception:
+            self._signal_process_group(proc, _SIGKILL)
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                proc.wait(timeout=5)
+            raise
         cap = 8192
         chunks: list[bytes] = []
         overflow: list[bool] = []
@@ -1512,7 +1584,15 @@ class SidecarSupervisor:
             child.diagnostic_seq = self._spawn_seq
             self._spawning_child = child
         ready_queue: queue.Queue[str] = queue.Queue(maxsize=100)
+        capture = None
         try:
+            # Capture descendants throughout the spawn wait: a
+            # child that spawns a setsid grandchild and exits on
+            # its own before ready was never installed, so the
+            # spawn-failure kill captured after reparenting and
+            # reported clean over the orphan. On success the
+            # install/monitor capture takes over from here.
+            capture = self._start_descendant_capture(proc)
             # Pump setup is inside the containment try: a thread
             # start failure after Popen used to leak the live
             # child outside supervision, invisible in status
@@ -1622,6 +1702,7 @@ class SidecarSupervisor:
                         self._survivors.append(child)
             raise
         finally:
+            self._stop_descendant_capture(capture)
             with self._lock:
                 if self._spawning_child is child:
                     self._spawning_child = None

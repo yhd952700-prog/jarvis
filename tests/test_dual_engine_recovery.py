@@ -3307,3 +3307,91 @@ def test_legitimate_load_cannot_saturate_replay_cache_or_starve_health():
         assert sup.status()["state"] == "running"
     finally:
         sup.stop()
+
+
+
+@pytest.mark.skipif(os.name != "posix", reason="setsid is POSIX")
+def test_startup_self_exit_sweeps_setsid_grandchild(tmp_path):
+    """Regression (26B): descendant capture ran only at install,
+    on the monitor cadence, and at kill entry. A child that
+    spawned a setsid grandchild and then exited on its own
+    during startup (before ready, never installed) left the
+    grandchild reparented before the spawn-failure kill could
+    capture it: the orphan survived the failed start and stop()
+    while status reported no orphans. Capture now runs during
+    the spawn wait itself."""
+    entry_dir = tmp_path / "src"
+    entry_dir.mkdir()
+    entry = entry_dir / "server.ts"
+    entry.write_text(
+        'import {spawn} from "node:child_process";\n'
+        'import * as fs from "node:fs";\n'
+        'const gc = spawn(process.execPath,'
+        ' ["-e", "setTimeout(()=>{},60000)"],'
+        ' {stdio: "ignore", detached: true});\n'
+        'gc.unref();\n'
+        'fs.writeFileSync(new URL("./gc.pid", import.meta.url),'
+        ' String(gc.pid));\n'
+        'setTimeout(() => process.exit(3), 600);\n',
+        encoding="utf-8")
+    sup = SidecarSupervisor(SidecarConfig(
+        server_entry=entry, startup_timeout_s=8.0,
+        shutdown_grace_s=1.0))
+    gc_pid = None
+    try:
+        with pytest.raises(SidecarError):
+            sup.start()
+        gc_pid = int((entry_dir / "gc.pid").read_text(encoding="utf-8"))
+        assert wait_until(lambda: not _pid_alive(gc_pid),
+                          timeout_s=5.0), \
+            "setsid grandchild orphan survived startup self-exit"
+        sup.stop()
+        assert not _pid_alive(gc_pid)
+    finally:
+        sup.stop()
+        if gc_pid is not None and _pid_alive(gc_pid):
+            os.kill(gc_pid, signal.SIGKILL)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="setsid is POSIX")
+def test_verify_node_sweeps_setsid_grandchild(tmp_path):
+    """Regression (26B): _verify_node never captured descendants,
+    so a fake/corrupt runtime that spawned a setsid grandchild
+    during --version and then exited cleanly with a valid
+    version line passed verify and left the grandchild orphaned
+    outside supervision. Capture now runs during the verify
+    wait and the post-exit sweep reaps it; the version verdict
+    itself is unchanged."""
+    import shutil as _shutil
+
+    node = _shutil.which("node")
+    assert node is not None
+    gc_pid_file = tmp_path / "gc.pid"
+    fake = tmp_path / "fakenode"
+    fake.write_text(
+        f"#!{node}\n"
+        'const {spawn} = require("node:child_process");\n'
+        'const fs = require("node:fs");\n'
+        'const gc = spawn(process.execPath,'
+        ' ["-e", "setTimeout(()=>{},60000)"],'
+        ' {stdio: "ignore", detached: true});\n'
+        'gc.unref();\n'
+        f'fs.writeFileSync({str(gc_pid_file)!r}, String(gc.pid));\n'
+        'console.log("v24.24.0");\n'
+        'setTimeout(() => process.exit(0), 600);\n',
+        encoding="utf-8")
+    fake.chmod(0o755)
+    sup = SidecarSupervisor(SidecarConfig(
+        node_executable=str(fake), startup_timeout_s=5.0,
+        shutdown_grace_s=1.0))
+    gc_pid = None
+    try:
+        sup._verify_node()
+        assert sup.node_version == "v24.24.0"
+        gc_pid = int(gc_pid_file.read_text(encoding="utf-8"))
+        assert wait_until(lambda: not _pid_alive(gc_pid),
+                          timeout_s=5.0), \
+            "setsid grandchild orphan survived node verify"
+    finally:
+        if gc_pid is not None and _pid_alive(gc_pid):
+            os.kill(gc_pid, signal.SIGKILL)
