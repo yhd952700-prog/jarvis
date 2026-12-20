@@ -351,6 +351,22 @@
       "sbom_component_name": "paperclip/dual-engine-audit-reconcile",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/data_retention.py Python judgement deleted (environment settings validation with exact messages, four cutoff values, brief file/run expiry classification); module is now adapter over src/dual_engine/data_retention.py (env/path shape extraction, SQLite deletes, file deletes and daily schedule stay Python single truth), sidecar unavailable fails closed (daily job raises and retries, nothing deleted), never a fabricated verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/hermes/LICENSE.txt",
+      "name": "hermes-data-retention",
+      "notice_note": "Directory-level licence: repository root LICENSE is MIT and covers tools/; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Bounded-memory retention judgement form after tools/memory_tool.py and tools/memory_tool_store.py; JARVIS retention rules moved verbatim (320-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "tools/memory_tool.py",
+        "tools/memory_tool_store.py"
+      ],
+      "ported_into": "sidecar/src/data-retention.ts (IPC data.retention; Python adapter src/dual_engine/data_retention.py + src/data_retention.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "hermes/dual-engine-data-retention",
+      "type": "upstream_core_port",
+      "version": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
     }
   ],
   "date": "2026-12-19",

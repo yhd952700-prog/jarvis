@@ -851,6 +851,69 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-hermes-data-retention@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "name": "hermes/data_retention",
+      "version": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "description": "Ported from Hermes Agent (NousResearch/hermes-agent) as src/dual_engine/data_retention.py; see src/integrations/hermes/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/NousResearch/hermes-agent/commit/f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-hermes-data-retention@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "NousResearch/hermes-agent"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/dual_engine/data_retention.py"
+        },
+        {
+          "name": "liuhao:jarvis-paths",
+          "value": "src/dual_engine/data_retention.py; sidecar/src/data-retention.ts; src/data_retention.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "tools/memory_tool.py; tools/memory_tool_store.py"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "none (dual-engine core, always on; sidecar unavailable fails closed, daily cleanup job raises and retries, nothing deleted)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "wired default on: daily data-retention settings/cutoff/brief-expiry judgement"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/hermes/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/hermes/THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:generic/jarvis-port-hermes-delegation-registry@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
       "name": "hermes/delegation_registry",
       "version": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
@@ -931,6 +994,35 @@
         {
           "name": "liuhao:ported-into",
           "value": "src/dual_engine/gate.py"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-dual-engine-hermes-dual-engine-data-retention@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "name": "hermes/dual-engine-data-retention",
+      "version": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "description": "Dual-engine component registered in compliance/DUAL-ENGINE-SBOM.json (upstream_core_port); bundled via packaging/dual-engine-manifest.json",
+      "purl": "pkg:generic/jarvis-dual-engine-hermes-dual-engine-data-retention@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "properties": [
+        {
+          "name": "liuhao:registration",
+          "value": "compliance/DUAL-ENGINE-SBOM.json"
+        },
+        {
+          "name": "liuhao:dual-engine-type",
+          "value": "upstream_core_port"
+        },
+        {
+          "name": "liuhao:ported-into",
+          "value": "sidecar/src/data-retention.ts (IPC data.retention; Python adapter src/dual_engine/data_retention.py + src/data_retention.py)"
         }
       ],
       "licenses": [

@@ -41,7 +41,7 @@ def test_method_set_single_source():
     assert _ts_methods() == py_methods
     dispatch_cases = set(re.findall(r'case "([a-z][a-z0-9_.]*)":', TS_SERVER))
     assert dispatch_cases == py_methods
-    assert len(py_methods) == 26  # +audit.reconcile (fifteenth A)
+    assert len(py_methods) == 27  # +data.retention (sixteenth A)
 
 
 def test_client_call_literals_subset_of_contract():
