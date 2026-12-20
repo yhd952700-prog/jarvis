@@ -9498,7 +9498,7 @@ var settingsBridge={
  onPair:function(act,a,b){if(window.pairAction)pairAction(act,a,b)}};
 window.setGroup=function(g){cur=g;if(window.jcClosePops)jcClosePops();
  window.renderSettings()};
-var opsSt={loaded:false,health:null,subsystems:null,subsystemsErr:"",scheduler:null,schedulerErr:"",tracing:null,tracingErr:"",logs:null,logsErr:"",egress:null,egressErr:"",identity:null,identityErr:"",plugins:null,pluginsErr:"",fleet:null,fleetErr:"",routing:null,routingErr:"",daily:null,dailyErr:"",ranking:null,rankingErr:"",inbox:null,inboxErr:"",kb:null,kbErr:"",kbScoped:false,kbDetail:"",ledger:null,ledgerErr:"",skillRun:null,skillRunErr:"",routineRun:null,routineRunErr:"",about:null,up:null,backup:null,list:null,audit:null,devices:null,err:"",confirm:"",pair:"",busy:""};
+var opsSt={loaded:false,health:null,subsystems:null,subsystemsErr:"",scheduler:null,schedulerErr:"",tracing:null,tracingErr:"",logs:null,logsErr:"",egress:null,egressErr:"",identity:null,identityErr:"",plugins:null,pluginsErr:"",fleet:null,fleetErr:"",routing:null,routingErr:"",daily:null,dailyErr:"",ranking:null,rankingErr:"",inbox:null,inboxErr:"",kb:null,kbErr:"",kbScoped:false,kbDetail:"",ledger:null,ledgerErr:"",skillRun:null,skillRunErr:"",routineRun:null,routineRunErr:"",auditTrend:null,auditTrendErr:"",about:null,up:null,backup:null,list:null,audit:null,devices:null,err:"",confirm:"",pair:"",busy:""};
 function _zhErr(e){var _code=e&&e.code;if(_code==="ops_locked")return "操作台已锁定，先到设置里解锁操作台再接管或操作";if(_code==="not_owner")return "只有 Hughes（Owner）能用操作台和接管功能";return window.JarvisAdapter?JarvisAdapter.errorText(e):((e&&e.message)||"操作失败")}
 function opsEsc(x){return String(x==null?"":x).replace(/[<>&"]/g,function(c){return{"<":"&lt;",">":"&gt;",'&':"&amp;",'"':"&quot;"}[c]})}
 /* 结构化快照供 settings-island（旧 opsRender HTML 字符串已删）。 */
@@ -9872,6 +9872,38 @@ function opsRoutineRunView(){
   tag:"自动暂停 "+autoPaused+" 个",text:text};
  return{state:"ok",tag:total>0?"运行正常":"暂无例行",text:text};
 }
+function opsAuditTrendView(){
+ var d=opsSt.auditTrend;
+ if(opsSt.auditTrendErr)return{state:"error",tag:"读取失败",
+  text:"读不到审计趋势汇总："+opsSt.auditTrendErr};
+ if(!d)return{state:"loading",tag:"读取中",
+  text:opsSt.loaded?"后端未返回审计趋势汇总":"正在读取…"};
+ var ts=d.timeseries||{},bd=d.breakdown||{};
+ var days=Array.isArray(ts.days)?ts.days:[];
+ function sum(k){return days.reduce(function(a,x){
+  return a+Number(x[k]||0)},0)}
+ var actual=Number(ts.actual_events||0);
+ var sampled=Number(ts.sampled_events||0);
+ var allowed=sum("allowed"),denied=sum("denied");
+ var totalEvents=Number(bd.total_events||0);
+ var excluded=Number(bd.excluded_noise_events||0);
+ var trend=ts.available===false?"近14天趋势暂时读不到"
+  :"近14天审计事件 "+actual+" 条 · 已采样 "+sampled
+   +" 条 · 允许 "+allowed+" 次 · 拒绝 "+denied+" 次";
+ var text=trend+" · 累计事件 "+totalEvents
+  +" 条 · 已排除噪声 "+excluded+" 条"
+  +" · 只读计数不摊事件名单，审计明细走既有审计记录行";
+ if(ts.available===false&&bd.available===false)
+  return{state:"warning",tag:"统计不完整",text:text};
+ if(ts.truncated)return{state:"warning",
+  tag:"已达采样上限",text:text};
+ if(ts.available===false||bd.available===false)
+  return{state:"warning",tag:"统计不完整",text:text};
+ if(denied>0)return{state:"warning",
+  tag:"拒绝 "+denied+" 次",text:text};
+ return{state:"ok",
+  tag:actual>0?"审计正常":"暂无审计事件",text:text};
+}
 function opsSnapshot(){
  var h=opsSt.health,a=opsSt.about,u=opsSt.up,b=opsSt.backup;
  var ss=opsSubsystemsView();
@@ -9888,6 +9920,7 @@ function opsSnapshot(){
  var led=opsLedgerView();
  var skr=opsSkillRunView();
  var rtr=opsRoutineRunView();
+ var atr=opsAuditTrendView();
  var lst=(opsSt.list&&(opsSt.list.backups||opsSt.list.items))||[];
  var devs=(opsSt.devices&&opsSt.devices.devices)||[];
  var ev=(opsSt.audit&&opsSt.audit.events)||[];
@@ -9913,7 +9946,7 @@ function opsSnapshot(){
   kb:kb.text,kbState:kb.state,kbTag:kb.tag,kbDetail:opsSt.kbDetail||"",
    ledger:led.text,ledgerState:led.state,ledgerTag:led.tag,
   skillRun:skr.text,skillRunState:skr.state,skillRunTag:skr.tag,
-   routineRun:rtr.text,routineRunState:rtr.state,routineRunTag:rtr.tag,
+   routineRun:rtr.text,routineRunState:rtr.state,routineRunTag:rtr.tag,auditTrend:atr.text,auditTrendState:atr.state,auditTrendTag:atr.tag,
   about:a?("JARVIS "+(a.version||"2.0")+(a.commit?" · "+String(a.commit).slice(0,8):"")
    +(a.build_time?" · "+a.build_time:"")):"JARVIS 2.0",
   version:"JARVIS "+((a&&a.version)||"2.0"),
@@ -9973,6 +10006,8 @@ function opsLoad(){
    .catch(function(e){opsSt.skillRun=null;opsSt.skillRunErr=_zhErr(e)}),
   A.routinesSummary().then(function(d){opsSt.routineRun=d;opsSt.routineRunErr=""})
    .catch(function(e){opsSt.routineRun=null;opsSt.routineRunErr=_zhErr(e)}),
+  A.dashboardAnalytics().then(function(d){opsSt.auditTrend=d;opsSt.auditTrendErr=""})
+   .catch(function(e){opsSt.auditTrend=null;opsSt.auditTrendErr=_zhErr(e)}),
   keep(A.opsAbout(),"about"),keep(A.opsUpgradeStatus(),"up"),
   keep(A.opsBackupStatus(),"backup"),keep(A.opsBackupList(),"list"),keep(A.opsAudit(),"audit"),keep(A.opsDevices(),"devices")])
   .then(function(){opsSt.loaded=true;opsRender()});
