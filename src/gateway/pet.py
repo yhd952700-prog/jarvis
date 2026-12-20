@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import threading
 from typing import Any, Dict
 
@@ -37,13 +36,9 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
 
 
 def _state_path() -> str:
-    from ..common.data_paths import resolve_store_path
+    from ..common.data_paths import data_store_path
 
-    return resolve_store_path(
-        "pet_settings.json",
-        os.path.join("data", "pet_settings.json"),
-        env_var=_STATE_ENV,
-    )
+    return data_store_path("pet_settings.json", env_var=_STATE_ENV)
 
 
 def _clean(raw: Any) -> Dict[str, Any]:

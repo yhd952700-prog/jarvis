@@ -4,6 +4,7 @@ from typing import Optional
 from uuid import uuid4
 
 from .feedback_model import Feedback
+from src._time import utc_now_iso_aware
 
 
 class FeedbackService:
@@ -46,7 +47,4 @@ class FeedbackService:
             return True
         return False
 
-    def _now_iso(self) -> str:
-        """Return current ISO format timestamp."""
-        from datetime import datetime, timezone
-        return datetime.now(timezone.utc).isoformat()
+    _now_iso = staticmethod(utc_now_iso_aware)

@@ -8,8 +8,6 @@ due dates, and dependencies.
 
 from __future__ import annotations
 
-import hashlib
-import hmac
 import json
 import time
 from dataclasses import dataclass, field
@@ -277,13 +275,8 @@ class AsanaAdapter(BaseIntegrationAdapter):
         })
 
     def test_connection(self) -> bool:
-        try:
-            if not self.is_connected():
-                return False
-            result = self._api_call("users/me")
-            return "data" in result and "gid" in result["data"]
-        except Exception:
-            return False
+        return self._probe_connection(
+            lambda: "gid" in self._api_call("users/me").get("data", {}))
 
     # ------------------------------------------------------------------
     # Tasks
@@ -912,16 +905,7 @@ class AsanaAdapter(BaseIntegrationAdapter):
         Returns:
             True if the webhook is verified.
         """
-        # Slack 硬化模式：畸形签名（None/bytes/非ASCII/空）返回 False 不抛异常。
-        if not isinstance(request_body, str) or not isinstance(x_hook_signature, str) or not x_hook_signature or not isinstance(client_secret, str) or not client_secret:
-            return False
-        expected = hmac.new(
-            client_secret.encode("utf-8"),
-            request_body.encode("utf-8"),
-            hashlib.sha256,
-        ).hexdigest()
-        return hmac.compare_digest(
-            x_hook_signature.encode("utf-8"), expected.encode("utf-8"))
+        return self._verify_hmac_hex(request_body, x_hook_signature, client_secret)
 
     # ------------------------------------------------------------------
     # Internal API call helper

@@ -63,6 +63,7 @@ from .account_context import (
     require_account_principal,
     require_write_account_principal,
 )
+from src._time import utc_now_iso_aware as _now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -137,18 +138,11 @@ def _principal(context=Depends(require_account_principal)):
     return context
 
 
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
-
 
 def _state_path() -> str:
-    from ..common.data_paths import resolve_store_path
+    from ..common.data_paths import data_store_path
 
-    return resolve_store_path(
-        "a3s_state.json",
-        os.path.join("data", "a3s_state.json"),
-        env_var=_STATE_ENV,
-    )
+    return data_store_path("a3s_state.json", env_var=_STATE_ENV)
 
 
 def _default_state() -> Dict[str, Any]:

@@ -14,7 +14,7 @@ import asyncio
 import logging
 import os
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
@@ -192,17 +192,9 @@ def summary_hour() -> int:
 
 
 def next_daily_summary_run(now: Optional[datetime] = None) -> datetime:
-    from src.tasks.reminder_time import local_timezone
+    from src.tasks.reminder_time import next_local_hour_run
 
-    tz = local_timezone()
-    current = now or datetime.now(timezone.utc)
-    if current.tzinfo is None:
-        current = current.replace(tzinfo=timezone.utc)
-    current = current.astimezone(tz)
-    target = current.replace(hour=summary_hour(), minute=0, second=0, microsecond=0)
-    if target <= current:
-        target += timedelta(days=1)
-    return target
+    return next_local_hour_run(summary_hour(), now)
 
 
 def daily_summary_job_key(run_at: datetime) -> str:

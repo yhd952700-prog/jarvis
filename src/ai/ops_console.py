@@ -38,6 +38,7 @@ import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
+from src.common.singleton import LazySingleton
 
 logger = logging.getLogger("jarvis.ai.ops_console")
 
@@ -271,19 +272,18 @@ class OpsStateStore:
         return self.lock_record()
 
 
-_store_singleton: Optional[OpsStateStore] = None
+
+
+_store_singleton: LazySingleton[OpsStateStore] = LazySingleton(
+    lambda: OpsStateStore())
 
 
 def get_ops_store() -> OpsStateStore:
-    global _store_singleton
-    if _store_singleton is None:
-        _store_singleton = OpsStateStore()
-    return _store_singleton
+    return _store_singleton.get()
 
 
 def set_ops_store(store: Optional[OpsStateStore]) -> None:
-    global _store_singleton
-    _store_singleton = store
+    _store_singleton.set(store)
 
 
 # ---------------------------------------------------------------------------

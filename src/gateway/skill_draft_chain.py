@@ -41,8 +41,8 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
-import time
 from typing import Any, Dict, List, Optional
+from src._time import utc_now_iso_z_seconds as _now
 
 logger = logging.getLogger(__name__)
 
@@ -68,9 +68,6 @@ class SkillDraftValidationError(ValueError):
         super().__init__("；".join(errors))
         self.errors = list(errors)
 
-
-def _now() -> str:
-    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
 def _audit(event: Dict[str, Any]) -> None:

@@ -29,9 +29,10 @@ import sqlite3
 import threading
 from typing import Any, Dict, List, Optional
 
-from src.common.data_paths import resolve_store_path
+from src.common.data_paths import data_store_path
 from src.common.sqlite_no_mmap import apply_no_mmap
 from src._time import utc_now_iso as _now_iso
+from src.common.singleton import LazySingleton
 
 logger = logging.getLogger(__name__)
 
@@ -94,11 +95,7 @@ class KeyLimitStore:
     def __init__(self, db_path: Optional[str] = None) -> None:
         self._db_path = str(
             db_path
-            or resolve_store_path(
-                "key_limits.sqlite3",
-                os.path.join("data", "key_limits.sqlite3"),
-                env_var=ENV_DB,
-            )
+            or data_store_path("key_limits.sqlite3", env_var=ENV_DB)
         )
         self._lock = threading.RLock()
         self._conn: Optional[sqlite3.Connection] = None
@@ -289,22 +286,18 @@ class KeyLimitStore:
         return self.get(cid) or {}
 
 
-_store: Optional[KeyLimitStore] = None
-_store_lock = threading.Lock()
+
+
+_store_singleton: LazySingleton[KeyLimitStore] = LazySingleton(
+    lambda: KeyLimitStore())
 
 
 def get_key_limit_store() -> KeyLimitStore:
-    global _store
-    with _store_lock:
-        if _store is None:
-            _store = KeyLimitStore()
-        return _store
+    return _store_singleton.get()
 
 
 def reset_key_limit_store() -> None:
-    global _store
-    with _store_lock:
-        _store = None
+    _store_singleton.reset()
 
 
 # --------------------------------------------------------------------------- #

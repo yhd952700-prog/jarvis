@@ -492,19 +492,9 @@ def brief_hour() -> int:
 
 def next_morning_brief_run(now: Optional[datetime] = None) -> datetime:
     """下一个本地时间简报整点（aware datetime；入队时排程器自转 UTC 存库）。"""
-    from src.tasks.reminder_time import local_timezone
+    from src.tasks.reminder_time import next_local_hour_run
 
-    tz = local_timezone()
-    current = now or datetime.now(timezone.utc)
-    if current.tzinfo is None:
-        current = current.replace(tzinfo=timezone.utc)
-    current = current.astimezone(tz)
-    target = current.replace(
-        hour=brief_hour(), minute=0, second=0, microsecond=0
-    )
-    if target <= current:
-        target += timedelta(days=1)
-    return target
+    return next_local_hour_run(brief_hour(), now)
 
 
 def morning_brief_job_key(run_at: datetime) -> str:

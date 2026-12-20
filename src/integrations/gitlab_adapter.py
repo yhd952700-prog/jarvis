@@ -267,13 +267,8 @@ class GitlabAdapter(BaseIntegrationAdapter):
         })
 
     def test_connection(self) -> bool:
-        try:
-            if not self.is_connected():
-                return False
-            result = self._api_call("GET", "user")
-            return "id" in result
-        except Exception:
-            return False
+        return self._probe_connection(
+            lambda: "id" in self._api_call("GET", "user"))
 
     # ------------------------------------------------------------------
     # Project management

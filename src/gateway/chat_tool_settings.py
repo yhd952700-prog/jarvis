@@ -36,10 +36,10 @@ import logging
 import os
 import tempfile
 import threading
-from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from src.common.data_paths import workspace_store_path
+from src._time import utc_now_iso_aware_seconds as _now
 
 logger = logging.getLogger(__name__)
 
@@ -573,9 +573,6 @@ WEB_SEARCH_TOOL_ID = "jarvis.web.search"
 
 _WRITE_LOCK = threading.RLock()
 
-
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 def settings_path() -> str:

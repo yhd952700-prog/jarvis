@@ -2563,6 +2563,48 @@ def _neutral_not_found() -> HTTPException:
     return deny(404, _accounts.CODE_SUBTREE_DENIED, _accounts.NEUTRAL_NOT_FOUND_MESSAGE)
 
 
+def _session_space_id(session_id: str, owner: Optional[str],
+                      *, backfill: bool = True) -> str:
+    """会话的服务端 Space 归属：chat_sessions.space_id 真列优先，
+    工作台会话回落员工 binding（不靠客户端自报）。"""
+    conv = get_conversation_store()
+    if backfill:
+        try:
+            conv.backfill_chat_session_space_ids()
+        except Exception:  # noqa: BLE001 - 回落 binding 判定
+            pass
+    try:
+        row = conv.get_chat_session(str(session_id or "default"), owner)
+    except Exception:  # noqa: BLE001
+        row = None
+    space_id = str((row or {}).get("space_id") or "").strip()
+    if space_id:
+        return space_id
+    bot_id = _workbench_bot_id(session_id)
+    if bot_id:
+        try:
+            from ..company_space import get_company_space_store
+            binding = get_company_space_store().bot_binding(bot_id)
+            return str((binding or {}).get("space_id") or "").strip()
+        except Exception:  # noqa: BLE001 - 判定故障按无归属走账号门
+            return ""
+    return ""
+
+
+def _session_space_denied(context: AccountContext, session_id: str,
+                          owner: Optional[str], *,
+                          backfill: bool = True) -> bool:
+    """chat 读面实体成员门（十五批）：space-bound 会话非 root
+    调用者须本人是该 Space 成员——owner 本人被移出、省略或自报
+    正确 space_id 都不绕门（space_guard.entity_space_member_ok
+    单权威）；root/无 Space 会话口径不变。"""
+    from .space_guard import entity_space_member_ok
+    return not entity_space_member_ok(
+        context.principal,
+        _session_space_id(session_id, owner, backfill=backfill),
+        is_root=context.is_root)
+
+
 def _empty_history_payload(
     session_id: str, principal: str, limit: Optional[int], offset: int
 ) -> Dict[str, object]:
@@ -2586,6 +2628,9 @@ def chat_stats(
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, object]:
     owner = _session_owner_for_read(context, session_id)
+    if owner is not None and _session_space_denied(
+            context, session_id, owner):
+        owner = None
     if owner is None:
         if context.standalone:
             # 单账号老部署没有"别人的会话"，保留旧语义（默认会话可空统计）。
@@ -2679,14 +2724,25 @@ def chat_sessions(
             pass
         in_space = {row["bare_session_id"]
                     for row in conv.list_chat_sessions(space_id=space_id)}
-        page, users = _list_sessions_in_scope(context, None, 0)
-        keep = [sid for sid in page["sessions"] if sid in in_space]
-        total = len(keep)
-        sliced = keep[offset: offset + limit] if limit else keep[offset:]
-        page = {"sessions": sliced, "total": total,
-                "has_more": offset + len(sliced) < total, "offset": offset}
     else:
-        page, users = _list_sessions_in_scope(context, limit, offset)
+        in_space = None
+        conv = get_conversation_store()
+        try:
+            conv.backfill_chat_session_space_ids()
+        except Exception:
+            pass
+    # 十五批：列表/标题/计数先过实体成员门再分页——被移出成员
+    # owner 本人的 space-bound 会话不进列表（省略 space_id 同样）。
+    page, users = _list_sessions_in_scope(context, None, 0)
+    keep = [sid for sid in page["sessions"]
+            if (in_space is None or sid in in_space)
+            and not _session_space_denied(
+                context, sid, users.get(sid), backfill=False)]
+    total = len(keep)
+    sliced = keep[offset: offset + limit] if limit else keep[offset:]
+    page = {"sessions": sliced, "total": total,
+            "has_more": offset + len(sliced) < total, "offset": offset}
+    users = {sid: users[sid] for sid in sliced if sid in users}
     sessions = page["sessions"]
     titles = {
         session_id: session_title(session_id, users.get(session_id))
@@ -2815,6 +2871,11 @@ def chat_history(
     """
     owner = _session_owner_for_read(context, session_id)
     space_id = _clean_space_id(space_id)
+    # 十五批：实体成员门与自报无关——被移出成员 owner 本人省略
+    # 或自报正确 space_id 都与不存在同形（404/空历史）。
+    if owner is not None and _session_space_denied(
+            context, session_id, owner):
+        owner = None
     if space_id and owner is not None:
         conv = get_conversation_store()
         try:
@@ -2913,6 +2974,7 @@ def search_sessions(
     根账号合并子树搜索；每条结果的 ``account`` 标出它属于哪个账号。
     """
     space_id = _clean_space_id(space_id)
+    allowed = None
     if space_id:
         # fullaudit-F3：搜索结果只留该 Space 会话（此前参数被忽略，
         # 乙公司对话 snippet 会泄入甲上下文）。
@@ -2926,14 +2988,42 @@ def search_sessions(
             pass
         allowed |= {row["bare_session_id"]
                     for row in conv.list_chat_sessions(space_id=space_id)}
-        result = _search_in_scope(context, q, 200, 0)
-        kept = [r for r in result.get("results") or []
-                if str(r.get("session_id")) in allowed]
-        result["results"] = kept[offset:offset + limit]
-        result["count"] = len(result["results"])
-        result["space_id"] = space_id
     else:
-        result = _search_in_scope(context, q, limit, offset)
+        conv = get_conversation_store()
+        try:
+            conv.backfill_chat_session_space_ids()
+        except Exception:
+            pass
+    # 十五批：snippet/total 先过实体成员门再分页——被移出成员
+    # owner 本人的 space-bound 会话不进结果与计数（省略同然）。
+    # 分页拉满命中集再过滤，total 只数门内结果。
+    kept: List[Dict[str, object]] = []
+    result: Dict[str, object] = {}
+    fetched = 0
+    while True:
+        page = _search_in_scope(context, q, 200, fetched)
+        if not result:
+            result = page
+        rows = page.get("results") or []
+        for r in rows:
+            sid = str(r.get("session_id") or "")
+            if allowed is not None and sid not in allowed:
+                continue
+            owner = str(r.get("account") or context.principal)
+            if _session_space_denied(context, sid, owner,
+                                     backfill=False):
+                continue
+            kept.append(r)
+        fetched += len(rows)
+        if not rows or fetched >= int(page.get("total") or 0):
+            break
+    result["results"] = kept[offset:offset + limit]
+    result["count"] = len(result["results"])
+    result["total"] = len(kept)
+    result["offset"] = offset
+    result["limit"] = limit
+    if space_id:
+        result["space_id"] = space_id
     result["query"] = q
     return result
 

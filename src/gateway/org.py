@@ -47,7 +47,7 @@ from typing import Any, Dict, Iterator, List, Optional, Sequence, Set, Tuple
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
 
-from ..common.data_paths import resolve_store_path
+from ..common.data_paths import data_store_path
 from ..common.input_guard import normalize_required_name, reject_unsafe_text
 from .account_context import deny
 from .policy import require_bearer_payload
@@ -235,12 +235,7 @@ _WRITE_LOCK = threading.RLock()
 
 def db_path() -> str:
     """组织库落盘路径：``JARVIS_ORG_DB`` > ``JARVIS_WORKSPACE_ROOT`` > ``JARVIS_DATA_DIR`` > data/。"""
-    return resolve_store_path(
-        "org_store.db",
-        os.path.join("data", "org_store.db"),
-        env_var=_ENV_DB,
-        workspace=True,
-    )
+    return data_store_path("org_store.db", env_var=_ENV_DB, workspace=True)
 
 
 def _ensure_schema(connection: sqlite3.Connection) -> None:

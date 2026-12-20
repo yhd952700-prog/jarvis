@@ -35,6 +35,7 @@ from pydantic import BaseModel, Field
 from .idempotency import idempotent_response
 
 from .approvals import _is_root, _no_viewer, _principal
+from src._time import utc_now_iso_z_seconds as _now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -84,11 +85,6 @@ FIELD_SPECS: Dict[str, List[Dict[str, Any]]] = {
 _MASKED_PASSWORD = "••••••••"
 _CARD_LAST4 = 4
 
-
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace(
-        "+00:00", "Z"
-    )
 
 
 def _get_store():

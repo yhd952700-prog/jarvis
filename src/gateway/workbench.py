@@ -362,6 +362,17 @@ def _assert_bot_space(bot, space_id) -> None:
         raise _not_found()
 
 
+def _bot_space_ok(context, bot) -> bool:
+    """员工实体成员门（十五批）：space-bound 员工非 root 调用者须
+    本人是该 Space 成员——owner 子树命中、省略 space_id、自报
+    space_id 都不绕门（space_guard.entity_space_member_ok 单
+    权威）；root/无 Space legacy 员工口径不变。"""
+    from .space_guard import entity_space_member_ok
+    return entity_space_member_ok(
+        context.principal, (bot or {}).get("space_id"),
+        is_root=context.is_root)
+
+
 def _visible_bot_or_404(context, bot_id, space_id=None):
     if space_id:
         # space-tighten: 带 Space 上下文先验本人 membership
@@ -370,7 +381,7 @@ def _visible_bot_or_404(context, bot_id, space_id=None):
         from .space_guard import require_space_context
         require_space_context(context, space_id)
     bot = get_workbench_store().get_bot(_principals(context), bot_id)
-    if bot is None:
+    if bot is None or not _bot_space_ok(context, bot):
         raise _not_found()
     _assert_bot_space(bot, space_id)
     return bot
@@ -446,9 +457,11 @@ def _demote_other_leads(context, bot) -> list:
         return []
     store = get_workbench_store()
     demoted = []
+    # 十五批：降级交接只动调用者成员门内的员工——建 chief/lead
+    # 不得借子树改写非成员 Space 的主管配置。
     others = [o for o in store.list_bots(_principals(context))
               if str(o.get("id") or "") != str(bot.get("id") or "")
-              and not o.get("archived")]
+              and not o.get("archived") and _bot_space_ok(context, o)]
     if role == "chief":
         for other in others:
             if _bot_role(other) != "chief":
@@ -537,7 +550,9 @@ def _assert_group_members(context, member_ids, existing_ids=()) -> None:
         if not bid or bid == JARVIS_ID:
             continue
         bot = store.get_bot(_principals(context), bid)
-        if bot is None:
+        # 十五批：自报成员 bot_id 同过实体成员门——祖先/被移出
+        # 成员不得把甲 Space 员工拉进自己群聊，中性 404 同形。
+        if bot is None or not _bot_space_ok(context, bot):
             raise _not_found()
         spaces.add(str(bot.get("space_id") or ""))
     if len(spaces) > 1:
@@ -560,6 +575,49 @@ def _assert_group_members(context, member_ids, existing_ids=()) -> None:
                 raise HTTPException(status_code=422, detail={
                     "code": "collaboration_not_allowed",
                     "message": "该员工的协作设置不允许与所选成员协作（撤销后即时失效）。"})
+
+
+def _group_chat_space_ok(context, chat) -> bool:
+    """群聊实体成员门（十五批）：群聊无自身 space_id，成员员工
+    的 Space 绑定即其 Space（同群同 Space 已由建群门保证）——
+    任一成员员工 space-bound 且调用者非该 Space 成员，整群不
+    可见（祖先借下属 owner、被移出成员 owner 本人不绕门）。
+    绑定以 company_space bot_binding 为准（不依赖员工 owner
+    是否在调用者子树），无绑定回落员工行 space_id。"""
+    from .space_guard import entity_space_member_ok
+    store = get_workbench_store()
+    try:
+        from ..company_space import get_company_space_store
+        cs = get_company_space_store()
+    except Exception:  # noqa: BLE001 - 绑定查不到回落员工行
+        cs = None
+    principals = list(dict.fromkeys(
+        [*_principals(context), str((chat or {}).get("owner") or "")]))
+    for bid in (chat or {}).get("member_bot_ids") or []:
+        if not bid or bid == JARVIS_ID:
+            continue
+        space_id = ""
+        if cs is not None:
+            try:
+                binding = cs.bot_binding(bid)
+            except Exception:  # noqa: BLE001
+                binding = None
+            space_id = str((binding or {}).get("space_id") or "")
+        if not space_id:
+            bot = store.get_bot(principals, bid)
+            space_id = str((bot or {}).get("space_id") or "")
+        if not entity_space_member_ok(
+                context.principal, space_id, is_root=context.is_root):
+            return False
+    return True
+
+
+def _visible_group_chat_or_404(context, chat_id):
+    chat = get_workbench_store().get_group_chat(
+        _principals(context), chat_id)
+    if chat is None or not _group_chat_space_ok(context, chat):
+        raise _not_found()
+    return chat
 
 
 def _clean_registry_fields(
@@ -764,6 +822,16 @@ def list_bots(
         space_id=resolved["space_id"] if resolved else None,
         company_id=resolved["company_id"] if resolved else None,
     )
+    # 十五批：省略 space_id 的列表/计数同样过成员门——祖先借下属
+    # owner、被移出成员 owner 本人不见 space-bound 员工
+    # （viewer_visible_space_ids 列表/计数单权威，root 不限域）。
+    from .space_guard import viewer_visible_space_ids
+    _allowed_spaces = viewer_visible_space_ids(context)
+    if _allowed_spaces is not None:
+        _allowed = set(_allowed_spaces)
+        bots = [b for b in bots
+                if not str(b.get("space_id") or "").strip()
+                or str(b.get("space_id") or "") in _allowed]
     for bot in bots:
         bot["prebuilt"] = str(bot.get("name") or "") == JARVIS_BOT_NAME
         bot["paused"] = _bot_paused(str(bot["id"]))
@@ -1697,7 +1765,8 @@ def get_bot(
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
     bot = get_workbench_store().get_bot(_principals(context), bot_id)
-    if bot is None or (space_id and bot.get("space_id") != space_id):
+    if bot is None or not _bot_space_ok(context, bot) or (
+            space_id and bot.get("space_id") != space_id):
         raise _not_found()
     bot["prebuilt"] = str(bot.get("name") or "") == JARVIS_BOT_NAME
     bot["paused"] = _bot_paused(bot_id)
@@ -1895,7 +1964,11 @@ def reorder_bots(
     body: ReorderRequest,
     context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
-    get_workbench_store().reorder_bots(_principals(context), list(body.ids))
+    store = get_workbench_store()
+    ids = [bid for bid in body.ids
+           if (bot := store.get_bot(_principals(context), bid)) is not None
+           and _bot_space_ok(context, bot)]
+    store.reorder_bots(_principals(context), ids)
     return {"ok": True}
 
 
@@ -2291,7 +2364,8 @@ def reorder_groups(
 def list_group_chats(
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
-    chats = get_workbench_store().list_group_chats(_principals(context))
+    chats = [chat for chat in get_workbench_store().list_group_chats(
+        _principals(context)) if _group_chat_space_ok(context, chat)]
     return {"group_chats": chats, "count": len(chats)}
 
 
@@ -2326,10 +2400,7 @@ def get_group_chat(
     chat_id: str,
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
-    chat = get_workbench_store().get_group_chat(_principals(context), chat_id)
-    if chat is None:
-        raise _not_found()
-    return {"group_chat": chat}
+    return {"group_chat": _visible_group_chat_or_404(context, chat_id)}
 
 
 @router.patch("/group-chats/{chat_id}")
@@ -2346,6 +2417,7 @@ def update_group_chat(
             )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+    _visible_group_chat_or_404(context, chat_id)
     chat = get_workbench_store().update_group_chat(
         _principals(context), chat_id, patch
     )
@@ -2361,9 +2433,7 @@ def add_group_chat_member(
     context: AccountContext = Depends(require_account_principal),
     idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> Dict[str, Any]:
-    existing = get_workbench_store().get_group_chat(_principals(context), chat_id)
-    if existing is None:
-        raise _not_found()
+    existing = _visible_group_chat_or_404(context, chat_id)
     _assert_group_members(context, [body.bot_id],
                           existing.get("member_bot_ids") or [])
 
@@ -2386,6 +2456,7 @@ def remove_group_chat_member(
     bot_id: str,
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
+    _visible_group_chat_or_404(context, chat_id)
     chat = get_workbench_store().remove_group_chat_member(
         _principals(context), chat_id, bot_id
     )
@@ -2399,6 +2470,7 @@ def archive_group_chat(
     chat_id: str,
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
+    _visible_group_chat_or_404(context, chat_id)
     chat = get_workbench_store().update_group_chat(
         _principals(context), chat_id, {"archived": True}
     )
@@ -2412,6 +2484,7 @@ def restore_group_chat(
     chat_id: str,
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
+    _visible_group_chat_or_404(context, chat_id)
     chat = get_workbench_store().update_group_chat(
         _principals(context), chat_id, {"archived": False}
     )
@@ -2425,6 +2498,7 @@ def leave_group_chat(
     chat_id: str,
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
+    _visible_group_chat_or_404(context, chat_id)
     chat = get_workbench_store().update_group_chat(
         _principals(context), chat_id, {"left": True}
     )
@@ -2438,6 +2512,7 @@ def rejoin_group_chat(
     chat_id: str,
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
+    _visible_group_chat_or_404(context, chat_id)
     chat = get_workbench_store().update_group_chat(
         _principals(context), chat_id, {"left": False}
     )
@@ -2451,6 +2526,7 @@ def dissolve_group_chat(
     chat_id: str,
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
+    _visible_group_chat_or_404(context, chat_id)
     if not get_workbench_store().delete_group_chat(
         _principals(context), chat_id
     ):

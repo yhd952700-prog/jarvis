@@ -16,7 +16,7 @@ import sqlite3
 import threading
 from typing import Any, Dict, Iterable, List, Optional
 
-from ..common.data_paths import resolve_store_path
+from ..common.data_paths import data_store_path
 
 logger = logging.getLogger(__name__)
 
@@ -89,12 +89,7 @@ def usage_health() -> Dict[str, Any]:
 def db_path() -> str:
     """用量账本落盘路径：``JARVIS_ACCOUNT_USAGE_DB`` > ``JARVIS_WORKSPACE_ROOT``
     > ``JARVIS_DATA_DIR`` > ``data/account_usage.sqlite3``。"""
-    return resolve_store_path(
-        "account_usage.sqlite3",
-        os.path.join("data", "account_usage.sqlite3"),
-        env_var=_ENV_DB,
-        workspace=True,
-    )
+    return data_store_path("account_usage.sqlite3", env_var=_ENV_DB, workspace=True)
 
 
 def _connect() -> sqlite3.Connection:

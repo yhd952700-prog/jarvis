@@ -690,7 +690,12 @@ def bind_device_employee(
         from src.workbench.store import get_workbench_store
 
         bot = get_workbench_store().get_bot(tuple(ctx.subtree), agent_id)
-        if bot is None:
+        # 十五批：space-bound 员工过实体成员门——祖先借下属
+        # owner、被移出成员不得把设备绑到甲 Space 员工，同形 404。
+        from .space_guard import entity_space_member_ok
+        if bot is None or not entity_space_member_ok(
+                ctx.principal, bot.get("space_id"),
+                is_root=ctx.is_root):
             # 不存在与不可见同响应，防枚举他人员工。
             raise HTTPException(404, detail={
                 "code": "employee_not_found",
@@ -984,10 +989,23 @@ def _collection(
 def build_snapshot(ctx: AccountContext) -> Dict[str, Any]:
     """四类集合的双端一致性快照（最小字段，不含正文/密钥）。"""
     owners = list(ctx.subtree) if ctx.subtree else [ctx.principal]
+    # 十五批：员工/会话/任务集合过成员门——祖先借下属 owner、
+    # 被移出成员 owner 本人不进 space-bound 行与计数/版本
+    # （viewer_visible_space_ids 列表/计数单权威，root 不限域；
+    # 无 Space legacy 行沿账号子树口径）。
+    from .space_guard import viewer_visible_space_ids
+    _allowed_spaces = viewer_visible_space_ids(ctx)
+    _allowed = (None if _allowed_spaces is None
+                else set(_allowed_spaces))
+
+    def _space_ok(space_id) -> bool:
+        cleaned = str(space_id or "").strip()
+        return _allowed is None or not cleaned or cleaned in _allowed
 
     from ..workbench.store import get_workbench_store
 
-    bots = get_workbench_store().list_bots(owners, include_archived=True)
+    bots = [b for b in get_workbench_store().list_bots(
+        owners, include_archived=True) if _space_ok(b.get("space_id"))]
     employees = sorted(
         ({
             "id": b["id"], "name": b.get("name") or "",
@@ -1003,7 +1021,7 @@ def build_snapshot(ctx: AccountContext) -> Dict[str, Any]:
 
     cs = get_company_space_store()
     # space-tighten: 公司/Space 集合非 root 只认本人
-    # membership/owner; 员工/会话/任务仍按账号子树。
+    # membership/owner; 员工/会话/任务十五批起同过成员门。
     from .space_guard import space_principals
     space_owners = space_principals(ctx)
     companies = {}
@@ -1028,13 +1046,28 @@ def build_snapshot(ctx: AccountContext) -> Dict[str, Any]:
         from .chat import get_conversation_store
 
         conv = get_conversation_store()
+        try:
+            conv.backfill_chat_session_space_ids()
+        except Exception:  # noqa: BLE001 - 回落 binding 映射判定
+            pass
+        _bot_spaces = {}
+        if _allowed is not None:
+            try:
+                _bot_spaces = cs.bot_space_map()
+            except Exception:  # noqa: BLE001
+                _bot_spaces = {}
         for o in owners:
             for row in conv.list_chat_sessions(owner_principal=o):
                 sid = str(row.get("session_id") or "")
+                row_space = str(row.get("space_id") or "").strip() or str(
+                    _bot_spaces.get(str(row.get("agent_id") or ""))
+                    or "")
+                if not _space_ok(row_space):
+                    continue
                 chat_items[sid] = {
                     "session_id": sid,
                     "agent_id": row.get("agent_id") or "",
-                    "space_id": row.get("space_id") or "",
+                    "space_id": row_space,
                     "title": row.get("title") or "",
                     "archived": bool(row.get("archived")),
                     "updated_at": row.get("updated_at"),
@@ -1052,7 +1085,9 @@ def build_snapshot(ctx: AccountContext) -> Dict[str, Any]:
         from .task_ledger import get_task_ledger
 
         result = get_task_ledger().list_tasks(
-            owners=owners, limit=200, sort_by="updated_at", sort_order="desc",
+            owners=owners, limit=200, sort_by="updated_at",
+            sort_order="desc",
+            visible_space_ids=_allowed_spaces,
         )
         tasks_total = int(result.get("total") or 0)
         task_items = sorted(

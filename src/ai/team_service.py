@@ -3,7 +3,9 @@
 Hughes 只跟一个贾维斯说话——这里是队长（贾维斯本体）建队、派活、汇总、
 拍板、急停的唯一入口：
 
-* 建队：队长 + 查资料 / 整理 / 提醒 / 写代码 4 个固定角色，各 1 名队员；
+* 建队：队长 + 查资料 / 整理 / 提醒 / 写代码 4 个固定角色；V4 动态扩编
+  （Hermes subagent spawn 语义）：同角色队员全忙时按需增派同角色队员
+  （每角色上限 MAX_MEMBERS_PER_ROLE，含首名），达上限才拒绝，不抢占在跑者；
   队员拿角色提示词（``ROLE_SYSTEM_PROMPTS``，本模块持有），没有独立
   聊天入口、不直接接 Hughes 的消息。
 * 派活：经编排唯一权威 ``TeamOrchestrator``（单任务预绑定图，异步线程、
@@ -50,11 +52,17 @@ from .providers import (
     MODEL_NOT_CONFIGURED_MESSAGE,
 )
 from .team_store import STORE_MODULE_IMPORTED_AT, get_team_store
+from src.kernels.audit.state_change import make_state_auditor
 
 logger = logging.getLogger(__name__)
 
 # 异步派活默认超时（7-3 §4.1：与网关生成超时同一口径，默认 120 秒）。
 DEFAULT_DELEGATE_TIMEOUT_SECONDS = 120.0
+
+#: V4 动态扩编：每角色队员上限（含首名）。扩编只增同角色执行者，
+#: 角色提示词/工具子集/模型配置/审批与 Space 守卫与首名完全一致，
+#: 委派仍经 delegation_registry 唯一登记面，不建第二账本。
+MAX_MEMBERS_PER_ROLE = 3
 
 
 class Role(Enum):
@@ -184,21 +192,7 @@ def _avatar_event(agent_id: str, event_type: str, **payload) -> None:
         pass
 
 
-def _audit(action: str, *, principal_id: str, outcome: str,
-           details: Dict[str, Any], correlation_id: str) -> None:
-    try:
-        from src.kernels.audit import AuditEventType, AuditScope, log_event
-
-        log_event(
-            AuditEventType.STATE_CHANGE,
-            principal_id or "system",
-            AuditScope.L1,
-            outcome,
-            {"action": action, **details},
-            correlation_id=correlation_id,
-        )
-    except Exception:  # noqa: BLE001 - 审计写不进去不能拖垮派活
-        logger.warning("team audit failed: %s", action)
+_audit = make_state_auditor(logger, "team")
 
 
 class TeamService:
@@ -220,6 +214,8 @@ class TeamService:
         # 避免 reset_team_store() 之后还指着已关闭的旧连接。
         self._explicit_store = store
         self._members: Dict[str, Agent] = {}
+        # V4 扩编池：role -> 增派队员（首名在 _members，池只放增派者）。
+        self._pool: Dict[str, List[Agent]] = {}
         self._manager_id: str = ""
         self._store_ref: Any = None
         self._lock = threading.RLock()
@@ -257,6 +253,7 @@ class TeamService:
                 # store 单例被 reset 过（测试换库）时重建队伍，不指旧连接。
                 if self._explicit_store is None and self._store_ref is not get_team_store():
                     self._members = {}
+                    self._pool = {}
                     self._manager_id = ""
                     self._recovered = False
                 else:
@@ -294,11 +291,67 @@ class TeamService:
         self._ensure_members()
         return self._manager_id
 
-    def _available_member(self, role: Role) -> Optional[Agent]:
-        agent = self._members.get(role.value)
-        if agent is not None and agent.status in _AVAILABLE:
-            return agent
-        return None
+    def _spawn_member(self, role: Role) -> Agent:
+        """增派一名同角色队员（调用方持锁）。与首名同提示词/同模型解析。"""
+        agent = Agent(
+            id=f"{role.value}_{uuid.uuid4().hex[:8]}",
+            agent_type=role.value, name=role.value,
+            provider=self._base_provider(),
+            system_prompt=ROLE_SYSTEM_PROMPTS[role],
+        )
+        agent.provider_resolver = (
+            lambda role_value=role.value: self.provider_for_member(role_value)
+        )
+        self._pool.setdefault(role.value, []).append(agent)
+        logger.info("team scale-out: spawned %s member %s (pool=%d)",
+                    role.value, agent.id, len(self._pool[role.value]) + 1)
+        return agent
+
+    def _acquire_member(self, role: Role, *, reserve: bool) -> Optional[Agent]:
+        """挑一名可用队员；全忙且未达上限则动态扩编增派。
+
+        reserve=True（立即执行）：锁内即标 RUNNING，并发派活不会挑到同一人；
+        执行被登记面拒绝时由 _start_orchestrated 释放回 IDLE。
+        reserve=False（挂起等批）：只确认有人可接，不占人。
+        达上限仍全忙返回 None（调用方按 no available 拒绝，不抢占）。
+        """
+        with self._lock:
+            candidates = []
+            primary = self._members.get(role.value)
+            if primary is not None:
+                candidates.append(primary)
+            candidates.extend(self._pool.get(role.value, []))
+            for agent in candidates:
+                if agent.status in _AVAILABLE:
+                    if reserve:
+                        agent.status = AgentStatus.RUNNING
+                    return agent
+            if len(candidates) < MAX_MEMBERS_PER_ROLE:
+                agent = self._spawn_member(role)
+                if reserve:
+                    agent.status = AgentStatus.RUNNING
+                return agent
+            return None
+
+    def team_formation(self) -> Dict[str, Any]:
+        """组队实况（前端/健康面消费）：每角色队员数/在跑数/上限。"""
+        self._ensure_members()
+        with self._lock:
+            roles: Dict[str, Any] = {}
+            for role in (Role.RESEARCHER, Role.ANALYST, Role.REMINDER, Role.CODER):
+                members = []
+                primary = self._members.get(role.value)
+                if primary is not None:
+                    members.append(primary)
+                members.extend(self._pool.get(role.value, []))
+                roles[role.value] = {
+                    "members": len(members),
+                    "running": sum(1 for m in members
+                                   if m.status == AgentStatus.RUNNING),
+                    "cap": MAX_MEMBERS_PER_ROLE,
+                    "agent_ids": [m.id for m in members],
+                }
+            return {"roles": roles, "manager_id": self._manager_id}
 
     # ── 派活 / 拍板 / 叫停 ──
 
@@ -372,7 +425,7 @@ class TeamService:
         awaiting_approval，等 approve_task 被 Hughes 批了才跑；没接
         持久化时直接拒绝（挂不起就不能放行，fail-closed）。
         """
-        target = self._available_member(role)
+        target = self._acquire_member(role, reserve=not approval_required)
         if target is None:
             return {"status": "failed", "error": f"no available {role.value} agent"}
         store = self._store
@@ -462,6 +515,7 @@ class TeamService:
         try:
             delegation = orch.register_dispatch(node, target.id)
         except DelegationRejected as exc:
+            target.status = AgentStatus.IDLE
             return {"status": "failed", "error": str(exc),
                     "role": role.value, "agent_id": target.id}
 
@@ -743,7 +797,7 @@ class TeamService:
             role = Role(str(record["role"]))
         except ValueError:
             return {"status": "failed", "error": f"unknown role {record['role']}"}
-        target = self._available_member(role)
+        target = self._acquire_member(role, reserve=True)
         if target is None:
             return {"status": "failed", "error": f"no available {role.value} agent"}
         correlation_id = str(record.get("correlation_id") or task_id)
