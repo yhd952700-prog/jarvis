@@ -119,12 +119,16 @@ def create_event(
     end = body.end
     if end is not None and end.tzinfo is None:
         end = end.replace(tzinfo=timezone.utc)
+    from .be_suggest_c import calendar_conflicts
+    conflicts = calendar_conflicts(
+        _calendar_store().list(account_ids=_visible_accounts(context)),
+        start, end)
     event = _calendar_store().create(
         title=body.title, start=start, end=end,
         location=body.location, description=body.description,
         account_id=context.principal,
     )
-    return _event_out(event)
+    return {**_event_out(event), "conflicts": conflicts}
 
 
 @calendar_router.delete("/events/{event_id}")

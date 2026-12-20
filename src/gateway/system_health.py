@@ -197,6 +197,12 @@ def _go_engine_status() -> Dict[str, Any]:
     return status()
 
 
+def _backend_suggest_a_status() -> Dict[str, Any]:
+    from ..common.backend_suggest_a import suggest_a_status
+
+    return suggest_a_status(_data_dir(), Path(__file__).resolve().parents[2])
+
+
 # ─── 端点 ──────────────────────────────────────────────────────
 
 
@@ -217,6 +223,7 @@ async def system_health(request: Request) -> Dict[str, Any]:
         "uptime_seconds": round(time.time() - _PROCESS_START, 1),
         "sidecar": default_sidecar_status(),
         "go_engine": _go_engine_status(),
+        "backend_suggest_a": _backend_suggest_a_status(),
     }
 
 
@@ -247,3 +254,19 @@ async def sidecar_restart() -> Dict[str, Any]:
             detail=f"双引擎重启失败：{exc}",
         ) from None
     return {"ok": True, "sidecar": status}
+
+
+
+@router.get("/security-surfaces")
+async def security_surfaces() -> Dict[str, Any]:
+    """后端 B 安全面状态（计数/布尔 only，不摊路径与凭证）。"""
+    import shutil as _shutil
+    from ..security.rotation import DEFAULT_POLICIES
+    return {
+        "upload_scan": True,
+        "clamav": bool(_shutil.which("clamdscan") or _shutil.which("clamscan")),
+        "key_rotation_policies": len(DEFAULT_POLICIES),
+        "audit_export": True,
+        "version_registry": True,
+        "provenance": True,
+    }
