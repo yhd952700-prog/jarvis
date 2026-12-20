@@ -339,6 +339,63 @@ components:
     action: >-
       LLM 评估唯一权威（本地指标面）。锁再生/SBOM/NOTICE 归合并
       协调员串行；升级须重跑 tests/test_llm_eval_opik.py。
+  - name: sacrebleu
+    import_name: sacrebleu
+    license: Apache-2.0
+    category: observability
+    used: "yes"
+    risk: low
+    action: >-
+      BLEU 文本指标唯一权威（2026-12-20 oss-niche-be 分片 C 真装入；
+      实测 2.6.0，dist-info License-Expression Apache-2.0）。
+      src/evaluation/metrics.py bleu_score/code_bleu 委托 sacrebleu
+      BLEU（13a 分词、截断精度、简短惩罚、NIST exp 平滑；代码面
+      tokenize="none" 预分词流），手写 BLEU 已删。pyproject 生产默认
+      直接声明 sacrebleu>=2.6.0,<3.0.0；ja/ko mecab extras 不装。
+  - name: rouge-score
+    import_name: rouge_score
+    license: Apache-2.0
+    category: observability
+    used: "yes"
+    risk: low
+    action: >-
+      ROUGE 文本指标唯一权威（2026-12-20 oss-niche-be 分片 C 真装入；
+      实测 0.1.2，包内声明 Apache 2.0，Google rouge-opensource 维护、
+      复刻原 Perl ROUGE）。src/evaluation/metrics.py rouge_n/rouge_l
+      委托 RougeScorer(use_stemmer=False)，手写 n-gram 重叠与 LCS
+      动态规划表已删。pyproject 生产默认直接声明
+      rouge-score>=0.1.2,<0.2.0。
+  - name: tabulate
+    import_name: tabulate
+    license: MIT
+    category: observability
+    used: "no"
+    risk: low
+    action: >-
+      sacrebleu 2.6.0 传递依赖（实测 0.10.0，dist-info
+      License-Expression MIT）；src 不直接 import，登记以便
+      SBOM/许可证清单对齐。
+  - name: absl-py
+    import_name: absl
+    license: Apache-2.0
+    category: observability
+    used: "no"
+    risk: low
+    action: >-
+      rouge-score 0.1.2 传递依赖（实测 2.5.1，dist-info
+      License-Expression Apache-2.0）；src 不直接 import，登记以便
+      SBOM/许可证清单对齐。
+  - name: nltk
+    import_name: nltk
+    license: Apache-2.0
+    category: observability
+    used: "no"
+    risk: low
+    action: >-
+      rouge-score 0.1.2 传递依赖（解析实测 3.10.4，Apache-2.0；
+      rouge_score.tokenizers 顶层 import nltk.stem.porter 故随包
+      必装，但 use_stemmer=False 不用词干/语料，不下载 NLTK data）；
+      src 不直接 import，登记以便 SBOM/许可证清单对齐。
   - name: boto3-stubs
     import_name: boto3_stubs
     license: MIT
