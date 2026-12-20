@@ -227,8 +227,10 @@ def test_ui2_frontend_13states_wiring():
     assert "有任务受阻" in html
     assert "e.waitingTasks" in html
     assert "有任务等待输入" in html
-    # 桌面+手机同源 SSE：单 connectAvatarSSE + 单 liveStartAvatarSSE
-    assert adapter.count("function connectAvatarSSE") == 1
+    # 桌面+手机同源 SSE：单 avatarStream + 单 liveStartAvatarSSE
+    # （fe25 删 connectAvatarSSE 转换包装，宿主直消费 avatarStream）
+    assert adapter.count("function avatarStream") == 1
+    assert "connectAvatarSSE" not in adapter
     assert html.count("function liveStartAvatarSSE") == 1
     assert "blockedTasks" in adapter
     assert "waitingTasks" in adapter
