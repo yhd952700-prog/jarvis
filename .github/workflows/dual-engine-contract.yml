@@ -33,6 +33,7 @@ on:
       - "src/intel/capabilities.py"
       - "src/ai/vendor_presets.py"
       - "src/common/forecast.py"
+      - "src/common/descriptive_stats.py"
       - "packaging/dual-engine-manifest.json"
       - "packaging/stage_payload.py"
       - "packaging/toolchain.py"
@@ -141,6 +142,7 @@ on:
       - "src/intel/capabilities.py"
       - "src/ai/vendor_presets.py"
       - "src/common/forecast.py"
+      - "src/common/descriptive_stats.py"
       - "packaging/dual-engine-manifest.json"
       - "packaging/stage_payload.py"
       - "packaging/toolchain.py"
@@ -317,6 +319,7 @@ jobs:
             tests/test_dual_engine_intel_capability.py \
             tests/test_dual_engine_vendor_preset.py \
             tests/test_dual_engine_series_forecast.py \
+            tests/test_dual_engine_descriptive_stats.py \
             tests/test_dual_engine_protocol_jsonschema_equivalence.py \
             tests/test_dual_engine_recovery.py \
             tests/test_dual_engine_routines_schedule.py \

@@ -296,3 +296,22 @@ SOFTWARE.
   cross IPC, string sample content never does; core unavailable
   fails closed (forecast raises, no projection fabricated).
 - LICENSE.txt unchanged verbatim copy.
+
+## Dual-engine twenty-fifth batch A: descriptive stats core (2026-12-19)
+- sidecar/src/descriptive-stats.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC stats.descriptive with Space
+  envelope guard (global_legacy bucket, payload
+  space_id/stats_space_id cross-space claim refused); JARVIS
+  descriptive statistics rules preserved verbatim (3132-case
+  differential parity vs deleted Python, 0 mismatches, floats
+  bitwise identical).
+- src/common/descriptive_stats.py: Python judgement deleted
+  including numpy mean/median/std, now adapter over
+  src/dual_engine/descriptive_stats.py; sample sources stay
+  Python; only numeric samples and threshold cross IPC, string
+  sample content never does; core unavailable fails closed
+  (statistics call raises, no summary fabricated).
+- LICENSE.txt unchanged verbatim copy.
