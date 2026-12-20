@@ -3082,3 +3082,146 @@ def test_crash_respawn_sweeps_setsid_grandchild_of_dead_child(tmp_path):
         for gc_pid in gc_pids:
             if _pid_alive(gc_pid):
                 os.kill(gc_pid, signal.SIGKILL)
+
+
+def _signed_rpc_resp(port, token, method, params, request_id):
+    import json
+
+    from src.dual_engine.protocol import (
+        PROTOCOL_VERSION,
+        SIGNATURE_HEADER,
+        sign_request,
+    )
+    timestamp_ms = int(time.time() * 1000)
+    nonce = "n" * 24 + request_id[-8:].rjust(8, "0")
+    body = json.dumps({
+        "protocol": PROTOCOL_VERSION, "id": request_id,
+        "method": method, "params": params,
+        "timestamp_ms": timestamp_ms, "nonce": nonce},
+        separators=(",", ":")).encode()
+    return _raw_rpc(port, body, {
+        "Content-Type": "application/json",
+        SIGNATURE_HEADER: sign_request(
+            token, body, timestamp_ms, nonce)})
+
+
+def test_unauthenticated_sockets_cannot_starve_health():
+    """Regression (24B): maxConnections=64 destroyed the newcomer,
+    so 64 unauthenticated idle (or slow-body) loopback sockets
+    starved the signed health probe: the watchdog killed the
+    healthy sidecar, respawned into the same flood, and exhausted
+    the restart budget into FAILED. Connections past the cap now
+    evict the oldest unauthenticated socket instead of destroying
+    the newcomer; authenticated in-flight work is never evicted."""
+    import socket
+    import threading
+
+    proc, token, port = _spawn_raw_sidecar()
+    idle = []
+    slow = []
+    echo_result = []
+    try:
+        def long_echo():
+            echo_result.append(_signed_rpc_resp(
+                port, token, "probe.echo",
+                {"message": "keep", "delay_ms": 1500}, "echo-keep-1"))
+
+        echo_thread = threading.Thread(target=long_echo)
+        echo_thread.start()
+        time.sleep(0.4)  # echo authenticated and in flight
+        for _ in range(64):
+            idle.append(socket.create_connection(
+                ("127.0.0.1", port), timeout=5))
+        resp = _signed_rpc_resp(port, token, "health", {}, "health-idle")
+        assert resp.startswith(b"HTTP/1.1 200"), resp[:200]
+        for sock in idle:
+            sock.close()
+        idle.clear()
+        for _ in range(64):
+            sock = socket.create_connection(("127.0.0.1", port), timeout=5)
+            sock.sendall(
+                b"POST /rpc HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                b"Content-Type: application/json\r\n"
+                b"Content-Length: 1000\r\n\r\n{")
+            slow.append(sock)
+        resp = _signed_rpc_resp(port, token, "health", {}, "health-slow")
+        assert resp.startswith(b"HTTP/1.1 200"), resp[:200]
+        echo_thread.join(timeout=10)
+        assert echo_result, "authenticated echo never answered"
+        assert echo_result[0].startswith(b"HTTP/1.1 200"), echo_result
+        assert b'"keep"' in echo_result[0], echo_result[0][:300]
+    finally:
+        for sock in idle + slow:
+            sock.close()
+        proc.stdin.close()
+        proc.wait(timeout=10)
+
+
+def test_oversize_body_gets_honest_413_not_reset():
+    """Regression (24B): readBody destroyed the request on
+    overflow before the handler could answer, so an oversize
+    body got a connection reset / empty response instead of the
+    contracted signed 413 REQUEST_TOO_LARGE (declared-length and
+    chunked alike)."""
+    import json
+    import socket
+
+    from src.dual_engine.protocol import MAX_BODY_BYTES
+
+    proc, _token, port = _spawn_raw_sidecar()
+    try:
+        resp = _raw_rpc(port, b"x" * (MAX_BODY_BYTES + 100),
+                        {"Content-Type": "application/json"})
+        assert resp.startswith(b"HTTP/1.1 413"), resp[:200]
+        payload = json.loads(resp.split(b"\r\n\r\n", 1)[1])
+        assert payload["error"]["code"] == "REQUEST_TOO_LARGE", payload
+
+        chunk = b"y" * 65536
+        with socket.create_connection(
+                ("127.0.0.1", port), timeout=5) as sock:
+            sock.sendall(
+                b"POST /rpc HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                b"Content-Type: application/json\r\n"
+                b"Transfer-Encoding: chunked\r\n"
+                b"Connection: close\r\n\r\n")
+            try:
+                for _ in range(MAX_BODY_BYTES // len(chunk) + 2):
+                    sock.sendall(
+                        b"%x\r\n" % len(chunk) + chunk + b"\r\n")
+            except OSError:
+                pass  # server may cut the stream after answering
+            chunks = []
+            try:
+                while True:
+                    data = sock.recv(65536)
+                    if not data:
+                        break
+                    chunks.append(data)
+            except OSError:
+                pass
+        resp = b"".join(chunks)
+        assert resp.startswith(b"HTTP/1.1 413"), resp[:200]
+        payload = json.loads(resp.split(b"\r\n\r\n", 1)[1])
+        assert payload["error"]["code"] == "REQUEST_TOO_LARGE", payload
+    finally:
+        proc.stdin.close()
+        proc.wait(timeout=10)
+
+
+def test_early_error_with_unread_body_still_delivered():
+    """Regression (24B): an early contract error (415) thrown
+    before the body was read raced the client's still-arriving
+    body: the socket reset could swallow the signed error. The
+    error is now flushed before the unread-body socket closes."""
+    import json
+
+    proc, _token, port = _spawn_raw_sidecar()
+    try:
+        resp = _raw_rpc(port, b"z" * 500_000,
+                        {"Content-Type": "text/plain"})
+        assert resp.startswith(b"HTTP/1.1 415"), resp[:200]
+        payload = json.loads(resp.split(b"\r\n\r\n", 1)[1])
+        assert payload["error"]["code"] == "CONTRACT_INVALID", payload
+    finally:
+        proc.stdin.close()
+        proc.wait(timeout=10)

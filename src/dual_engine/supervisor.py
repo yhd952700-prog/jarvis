@@ -67,11 +67,11 @@ _ENV_ALLOWLIST = (
 
 
 # Supervisor-side call concurrency bound, below the sidecar's
-# maxConnections=64 destroy-cap: legitimate parallel callers past
-# the cap were connection-reset (80 concurrent -> 64 ok, 16
-# reset). Excess calls queue inside their own deadline instead;
-# health probe / handshake / shutdown use direct connections and
-# keep the headroom between this bound and the server cap.
+# 64-connection soft cap: legitimate parallel callers past the
+# cap were connection-reset (80 concurrent -> 64 ok, 16 reset).
+# Excess calls queue inside their own deadline instead; health
+# probe / handshake / shutdown use direct connections and keep
+# the headroom between this bound and the server cap.
 _MAX_CONCURRENT_CALLS = 48
 
 
@@ -903,10 +903,10 @@ class SidecarSupervisor:
         timeout = (timeout_s if timeout_s is not None
                    else self._config.request_timeout_s)
         # Queue for a call slot inside this call's own deadline
-        # instead of opening a connection the sidecar's
-        # maxConnections cap would destroy. Control-plane calls
-        # (health/handshake) bypass the queue on the headroom
-        # below the server cap. An invalid timeout skips the
+        # instead of opening a connection past the sidecar's
+        # connection cap. Control-plane calls (health/handshake)
+        # bypass the queue on the headroom below the server cap.
+        # An invalid timeout skips the
         # queue so the client stays the one timeout authority
         # and refuses it before any connection opens.
         queue_deadline = None

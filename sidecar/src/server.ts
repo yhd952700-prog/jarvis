@@ -18,6 +18,7 @@
 
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import type { Socket } from "node:net";
 
 import {
   MAX_BODY_BYTES,
@@ -177,20 +178,36 @@ function readBody(req: IncomingMessage): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let total = 0;
+    let settled = false;
+    const fail = (error: RpcError): void => {
+      if (settled) return;
+      settled = true;
+      reject(error);
+    };
     req.on("data", (chunk: Buffer) => {
+      if (settled) return;
       total += chunk.length;
       if (total > MAX_BODY_BYTES) {
-        reject(
+        // Pause, never destroy here: destroying the request
+        // reset the socket before the handler could answer, so
+        // oversize bodies got an empty response instead of the
+        // contracted signed 413. The handler flushes the error,
+        // then closes the unread-body socket.
+        req.pause();
+        fail(
           new RpcError("REQUEST_TOO_LARGE", "request body exceeds limit", 413),
         );
-        req.destroy();
         return;
       }
       chunks.push(chunk);
     });
-    req.on("end", () => resolve(Buffer.concat(chunks)));
+    req.on("end", () => {
+      if (settled) return;
+      settled = true;
+      resolve(Buffer.concat(chunks));
+    });
     req.on("error", () =>
-      reject(new RpcError("CONTRACT_INVALID", "request stream failed", 400)),
+      fail(new RpcError("CONTRACT_INVALID", "request stream failed", 400)),
     );
   });
 }
@@ -686,7 +703,36 @@ async function main(): Promise<void> {
   server.headersTimeout = 5_000;
   server.requestTimeout = 15_000;
   server.keepAliveTimeout = 5_000;
-  server.maxConnections = 64;
+  // Connection bound with unauthenticated eviction, not
+  // maxConnections: that cap destroys the newcomer, so 64
+  // unauthenticated idle/slow-body loopback sockets starved the
+  // signed health probe and the watchdog killed the healthy
+  // sidecar into restart-budget exhaustion. Past the soft cap a
+  // newcomer evicts the oldest socket that has not yet presented
+  // a valid signature; authenticated in-flight work is never
+  // evicted, and a hard cap still bounds file descriptors when
+  // every socket is authenticated (the supervisor queues its own
+  // calls at 48, so legitimate authenticated concurrency stays
+  // far below it).
+  const MAX_CONNECTIONS_SOFT = 64;
+  const MAX_CONNECTIONS_HARD = 128;
+  const connections = new Map<Socket, { authenticated: boolean }>();
+  server.on("connection", (socket: Socket) => {
+    connections.set(socket, { authenticated: false });
+    socket.once("close", () => connections.delete(socket));
+    if (connections.size <= MAX_CONNECTIONS_SOFT) return;
+    for (const [other, info] of connections) {
+      if (other !== socket && !info.authenticated) {
+        connections.delete(other);
+        other.destroy();
+        break;
+      }
+    }
+    if (connections.size > MAX_CONNECTIONS_HARD) {
+      connections.delete(socket);
+      socket.destroy();
+    }
+  });
 
   let shutdownTimer: NodeJS.Timeout | undefined;
   const gracefulShutdown = (reason: string): void => {
@@ -744,6 +790,15 @@ async function main(): Promise<void> {
           415,
         );
       }
+      const declaredLength = Number(req.headers["content-length"]);
+      if (Number.isInteger(declaredLength) &&
+          declaredLength > MAX_BODY_BYTES) {
+        // Refuse before buffering a body that can never be
+        // accepted; the catch flushes the signed 413, then
+        // closes the unread-body socket.
+        throw new RpcError(
+          "REQUEST_TOO_LARGE", "request body exceeds limit", 413);
+      }
       const body = await readBody(req);
       let envelope: Record<string, unknown>;
       try {
@@ -792,6 +847,8 @@ async function main(): Promise<void> {
           401,
         );
       }
+      const connection = connections.get(req.socket);
+      if (connection) connection.authenticated = true;
       pruneReplayCache(now);
       if (replayCache.has(nonce)) {
         throw new RpcError("AUTH_REPLAY", "request nonce already used", 409);
@@ -842,6 +899,18 @@ async function main(): Promise<void> {
       if (error instanceof RpcError) {
         if (!res.headersSent && !res.destroyed) {
           sendError(res, token, requestId, error);
+          if (!req.complete) {
+            // The body was not fully read (oversize, or an
+            // early contract error): flush the signed error
+            // first, then close the socket gracefully so unread
+            // body bytes cannot reset the response away. A
+            // bounded destroy reaps clients that never close.
+            res.once("finish", () => {
+              req.socket.end();
+              const reap = setTimeout(() => req.socket.destroy(), 1_000);
+              reap.unref();
+            });
+          }
         }
       } else {
         throw error;
