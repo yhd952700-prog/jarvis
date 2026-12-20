@@ -1817,3 +1817,52 @@ standalone/apiBase/jarvisBotId/enc/needId。登记不造假：深色
 bundle 350,519B、sync 双入口 md5 相等；pytest 与双端实拍见
 JOURNAL-fe21-buttons。未动固定名/staging/releases/latest，
 未正式发布，enterprise/ee 未碰。待串行合并。
+
+## 第二十二批片A fe22/buttons（基线 641a3526）
+
+防合并丢失全量核对：adapter 391 键唯一无重复，宿主真调用
+363、零调用 28 与 fe21 登记逐项一致；岛 bridge.on* 175（宿主
+未定义仅 terminal onStart/onSubmit/onExecute 岛内桥）、ops 行
+31 行渲染 + 21 btn act handler + ops 快照字段 74/74 全供、p35
+三元组 90 kind handler/load 键全在位。fe21 新面探针：
+getSupportTicket 宿主调用 1/tickets-detail 1/岛「看详情」1，
+updateAccountSettings 调用 2/digest+cost kind 各 1/岛开关各 1；
+mcporg 预设单加载+安装各 1，global22 记忆决定单消费
+（A.listMemoryDecisions 带 space 1 处、memDecision 0）。
+真缺口 2 项真接（既有 p35e 设置面，不新增一级入口、零新 CSS、
+adapter 单通道）：
+1. evaluatePermission：权限试算行（员工编号+类别+动作），
+   create_request=false 只读判定不建审批单；后端
+   require_agent_read，成员仅自己员工、跨账号中性 404、
+   无令牌拒绝不泄露判定。
+2. checkMemberEmail：成员邮箱检查行（当前空间+邮箱+允许域名），
+   拼写建议/域名匹配只建议不阻断；后端 visible-company 门，
+   跨账号/Space 中性 404、无令牌拒绝。
+零调用 28→26。余 26 登记：重复/内部通道 observeBot/
+takeoverBot/releaseBot、desktopSessionControl/
+startDesktopSession/desktopScreenUrl/browserScreenUrl、
+skillLibraryCatalog（=skillLibrary 同端点）、skillBindings
+（listSkillBindings 已接）、backupList（=opsBackupList）、
+createSupportTicket（submitFeedback 同 store）、searchBots/
+searchSessions（globalSearch/searchChatSessions 已接）、
+testConnection（testProviderConn 内部实现）、defaultAvatarId、
+listSubscriptionPresets（loadModelHub presets 已加载）、
+connectAvatarSSE/avatarSnapshot（avatarStream 快照对齐）、
+usageByTask（usageSummary by_task 已渲染）、pushUnsubscribe
+（=unregisterPushSubscription）；危险重复
+replaceHostAllowlist；内部助手/属性 standalone/apiBase/
+jarvisBotId/enc/needId。登记不造假：深色（待 Hughes 批准）、
+English（待 i18n 立项）、Teach 录制钩子（待真机）。
+
+| 计数 | 基线 641a3526 | 本批 | 说明 |
+|---|---|---|---|
+| 作者源 | 925,952B | 927,727B | 两真接宿主 + 岛行 |
+| innerHTML/data-act（作者源） | 0/0 | 0/0 | 未增 |
+| addEventListener（作者源） | 1 | 1 | on 本体 |
+| !important（作者源） | 0 | 0 | 未增，零新 CSS |
+| 双入口 md5 | 0b60c61d | 9625da8e | ui2-clean 与 ui2-workbench 相等 |
+
+验证：typecheck 干净、canonical build:islands 53 modules
+bundle 350,866B、sync 双入口 md5 相等；pytest 与双端实拍见
+JOURNAL-fe22-buttons。未动固定名/staging/releases/latest，
+未正式发布，enterprise/ee 未碰。待串行合并。

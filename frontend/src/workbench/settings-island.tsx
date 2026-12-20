@@ -581,6 +581,21 @@ function P35OpsFold({ group, snap, bridge }: {
               {btn("每日摘要开关", "do", "digest-toggle")}
               {btn("成本路由开关", "do", "cost-routing-toggle")}
             </>)}
+          {row("权限试算",
+            "只读判定能不能做（不建审批单）",
+            <>
+              {inp("permAgent", "员工编号", 110)}
+              {inp("permCategory", "类别如filesystem", 135)}
+              {inp("permAction", "动作如read", 95)}
+              {btn("试算权限", "do", "perm-evaluate")}
+            </>)}
+          {row("成员邮箱检查",
+            "拼写与允许域名（只建议、不阻断）",
+            <>
+              {inp("memberEmail", "成员邮箱", 160)}
+              {inp("memberDomains", "允许域名逗号分隔可空", 160)}
+              {btn("检查邮箱", "do", "member-email-check")}
+            </>)}
           {row("治理", "全局暂停/恢复；紧急停止双确认，解除需确认", <>
             {btn("查看状态", "load", "governance")}
             {btn("全局暂停", "do", "gov-pause")}
