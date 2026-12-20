@@ -72,6 +72,15 @@
   专属键落到上游组件此前全放行。SBOM 校验抽为
   validate_sbom_registration 单一实现，stage 探测树同门复核
   （此前探测树只看 status，垃圾登记暂存成功）。
+* 导入/登记/随包面续补（第十七批 C）：行注释夹在 import/from
+  与说明符之间、含 ``!``/``\\u{...}`` 的裸包说明符、注释夹在
+  eval/Function/require 与括号之间、globalThis["eval"]、
+  constructor.constructor、process.binding 与 node:module/
+  https/http2/repl 逃逸面此前绕过导入图；SBOM 组件删除/
+  enterprise/ee 路径/家族与 type/action 身份漂移此前暂存
+  成功，现与总 SBOM 登记面逐件对账（总 SBOM 在位时）；
+  packaging/compliance 随包目录精确集（prev 清单须过校验器）
+  与组装门 app 根符号链接同批补门，stage 复用树同门拒绝。
 
 只读校验，不写树。返回问题列表，空 = 合格（fail-closed：任何
 解析不确定都算问题）。
@@ -326,32 +335,58 @@ def sidecar_shape_problems(entries: Iterable) -> list[str]:
 #: inspector 等不进零依赖 sidecar 的静态导入图；其余 node:
 #: 内置放行，新核心用 node:util 等不需改登记。
 _NODE_ESCAPE_BUILTINS = {
-    "child_process", "cluster", "dgram", "dns", "inspector",
-    "net", "tls", "vm", "worker_threads",
+    "child_process", "cluster", "dgram", "dns", "http2",
+    "https", "inspector", "module", "net", "repl", "tls",
+    "vm", "worker_threads",
 }
-# Specifier charset is restricted so prose/code like
-# "close-from", "command-timeout" is not read as an import.
+# Comments (block and line) may sit between any keyword and
+# the token it governs; Node resolves every such form, so the
+# graph must too (seventeenth C: line comments evaded the
+# sixteenth-batch block-comment gap).
+_GAP = r"(?:\s|/\*.*?\*/|//[^\n]*(?:\n|$))*"
 # Sixteenth C: comments between import/from and the specifier
 # (``from /*c*/ "evil-pkg"``), escaped specifiers
 # (``"node:child_\u0070rocess"``), query/percent/backslash
-# specifiers all evaded the fifteenth-batch graph -- Node
-# resolves every one of those forms. The charset now captures
-# them so the canonical-form checks below refuse them, and
-# block comments may sit between the keyword and the string.
+# specifiers all evaded the fifteenth-batch graph. Seventeenth
+# C: the restricted charset still let ``"evil!pkg"`` and
+# ``"evil\u{70}kg"`` through unmatched -- capture the whole
+# quoted specifier and let the canonical-form checks refuse
+# it; a specifier Node would resolve is never invisible here.
 _SPECIFIER_RE = re.compile(
-    r"""(?:\bfrom|\bimport)(?:\s|/\*.*?\*/)*\(?(?:\s|/\*.*?\*/)*"""
-    r"""["']([A-Za-z0-9@./:_+~%#?&=\\-]+)["']""", re.DOTALL)
+    r"""(?:\bfrom|\bimport)""" + _GAP + r"""\(?""" + _GAP +
+    # Relative specifiers may carry a space (a shipped file
+    # name may); bare specifiers may not, and excluding
+    # whitespace there keeps string data like "from", ", "
+    # from reading as an import.
+    r"""["'](\.\.?/[^"'\n]+|[^"'\s]+)["']""", re.DOTALL)
 _DYNAMIC_NONLITERAL_RE = re.compile(
-    r"""\bimport(?:\s|/\*.*?\*/)*\(\s*(?!["'])""", re.DOTALL)
-_REQUIRE_RE = re.compile(r"\b(?:require|createRequire)\s*\(")
+    r"\bimport" + _GAP + r"\(\s*(?![\"'])", re.DOTALL)
+_REQUIRE_RE = re.compile(
+    r"\b(?:require|createRequire)" + _GAP + r"\(", re.DOTALL)
 # Dynamic-code escape surface (sixteenth C), same class as the
 # fifteenth-batch require/createRequire refusal: eval/Function
 # compile code outside the static graph, process.dlopen loads
 # native code, import.meta.resolve resolves unregistered
-# specifiers for a later non-literal import.
+# specifiers for a later non-literal import. Seventeenth C:
+# comments between the name and the parenthesis, bracket-form
+# globalThis["eval"]/["Function"], constructor.constructor
+# (the Function constructor by another name) and
+# process.binding/_linkedBinding (internal native modules)
+# evaded the name-and-paren form.
 _DYNAMIC_CODE_RE = re.compile(
-    r"\b(?:eval|Function|dlopen)\s*\(|import\.meta\.resolve\s*\(")
-_NODE_SPECIFIER_RE = re.compile(r"node:[a-z_]+(?:/[a-z_]+)?")
+    r"\b(?:eval|Function|dlopen)" + _GAP + r"\("
+    r"|import" + _GAP + r"\." + _GAP + r"meta" + _GAP +
+    r"\." + _GAP + r"resolve" + _GAP + r"\("
+    r"|\bglobalThis" + _GAP +
+    r"(?:\." + _GAP + r"(?:eval|Function)\b"
+    r"|\[" + _GAP + r"""["'](?:eval|Function)["']""" + _GAP + r"\])"
+    r"|\bconstructor" + _GAP +
+    r"(?:\." + _GAP + r"constructor\b"
+    r"|\[" + _GAP + r"""["']constructor["']""" + _GAP + r"\])"
+    r"|\bprocess" + _GAP + r"\." + _GAP +
+    r"(?:binding|_linkedBinding)\b",
+    re.DOTALL)
+_NODE_SPECIFIER_RE = re.compile(r"node:[a-z0-9_]+(?:/[a-z0-9_]+)?")
 #: Shipped TS reachable only from its test file, registered in
 #: NOTICE/SBOM as the Hermes hardline port; every other shipped
 #: core must be reachable from server.ts (sixteenth C) or it is
@@ -642,11 +677,18 @@ def validate_sbom_registration(
     # date 须为真实 ISO 日期（第十四批 C）："banana"/空白
     # 此前放行，登记日期面静默错位。
     try:
-        datetime.date.fromisoformat(
+        registered_date = datetime.date.fromisoformat(
             str(registration.get("date") or ""))
     except ValueError:
         problems.append(
             "DUAL-ENGINE-SBOM date 必须是真实 ISO 日期")
+    else:
+        # A future registration date is a claim about work not
+        # yet done (seventeenth C); one day of timezone grace.
+        if registered_date > datetime.date.today() + \
+                datetime.timedelta(days=1):
+            problems.append(
+                "DUAL-ENGINE-SBOM date 不得为未来日期")
     vuln = registration.get("vulnerability_handling")
     if not isinstance(vuln, dict) or set(vuln) != {"gate", "policy"} \
             or not all(isinstance(vuln.get(field), str)
@@ -795,6 +837,66 @@ def validate_sbom_registration(
             problems.append(
                 "DUAL-ENGINE-SBOM components 条目键集/字段类型/"
                 f"版本形态漂移：{name!r}")
+        # Component identity (seventeenth C): type/action are
+        # determined by which component this is, not free
+        # registration text -- an upstream port re-typed as a
+        # runtime with a semver version, cpython flipped to
+        # append (double-registering in the root SBOM), or a
+        # rakazo component claiming an openclaw root identity
+        # all passed the shape gates.
+        family = next(
+            (prefix for prefix in (
+                "rakazo", "openmausbot", "openclaw", "hermes",
+                "paperclip")
+             if name == prefix or name.startswith(prefix + "-")),
+            None)
+        expected_identity = {
+            "node": ({"runtime"}, "append"),
+            "cpython": ({"runtime"}, "already_registered_native"),
+            "jarvis-node-sidecar": ({"first_party"}, "append"),
+        }.get(name, (
+            {"upstream_core_port", "upstream_security_port",
+             "upstream_governance_model"}, "append"))
+        sbom_name = str(entry.get("sbom_component_name") or "")
+        if entry.get("type") not in expected_identity[0] or \
+                entry.get("sbom_action") != expected_identity[1] or \
+                (family is not None and not sbom_name.startswith(
+                    family + "/dual-engine-")) or \
+                (family is None and sbom_name != name):
+            problems.append(
+                "DUAL-ENGINE-SBOM components 条目身份漂移"
+                f"（type/sbom_action/家族）：{name!r}")
+        # enterprise/ee upstream trees are never consulted or
+        # ported (Hughes licence boundary); a registered path
+        # into one shipped silently (seventeenth C).
+        registered_paths = []
+        if isinstance(entry.get("paths"), list):
+            registered_paths += [
+                item for item in entry["paths"]
+                if isinstance(item, str)]
+            if len(set(registered_paths)) != \
+                    len(registered_paths):
+                problems.append(
+                    "DUAL-ENGINE-SBOM components 条目 paths "
+                    f"重复登记：{name!r}")
+        ported_items = entry.get("ported_into")
+        if isinstance(ported_items, str):
+            registered_paths.append(
+                ported_items.split(" (", 1)[0])
+        elif isinstance(ported_items, list):
+            registered_paths += [
+                item.split(" (", 1)[0] for item in ported_items
+                if isinstance(item, str)]
+        for field in ("license_file", "notice_file",
+                      "existing_sbom"):
+            if isinstance(entry.get(field), str):
+                registered_paths.append(entry[field])
+        if any(segment.casefold() in ("enterprise", "ee")
+               for item in registered_paths
+               for segment in item.split("/")):
+            problems.append(
+                "DUAL-ENGINE-SBOM components 条目登记路径含 "
+                f"enterprise/ee 禁区：{name!r}")
         # Registered licence/notice files must exist where the
         # integrations tree is in place (repo source or the
         # assembled payload's src/); a dangling registration
@@ -907,7 +1009,130 @@ def validate_sbom_registration(
         problems.append(
             "DUAL-ENGINE-SBOM cpython 组件版本/许可与 manifest "
             "登记不一致")
+    # Root-SBOM cross-check (seventeenth C): deleting an
+    # upstream component from this registration staged
+    # successfully -- every remaining entry was well-formed
+    # and only a later regeneration test noticed. Where the
+    # root SBOM is in place, the append set must match its
+    # dual-engine registration entries exactly (name /
+    # version / licence / dual-engine type), and the native
+    # cpython entry must match the manifest pin. A new core
+    # regenerates the root SBOM in the same batch, as the
+    # sixteenth-batch merge already required.
+    root_sbom = source_root / "docs" / "compliance" / \
+        "sbom-cyclonedx.json"
+    if root_sbom.is_file() and not root_sbom.is_symlink():
+        try:
+            root_data = strict_json_loads(
+                root_sbom.read_text(encoding="utf-8"))
+            root_components = root_data["components"]
+            if not isinstance(root_components, list):
+                raise ValueError("components must be an array")
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            problems.append(
+                f"总 SBOM 无法解析，登记对账失败：{exc}")
+        else:
+            root_dual = {}
+            root_cpython = None
+            for entry in root_components:
+                if not isinstance(entry, dict):
+                    continue
+                properties = {
+                    item.get("name"): item.get("value")
+                    for item in entry.get("properties") or []
+                    if isinstance(item, dict)}
+                if properties.get("liuhao:registration") == \
+                        "compliance/DUAL-ENGINE-SBOM.json":
+                    licenses = entry.get("licenses") or []
+                    license_id = None
+                    if licenses and isinstance(licenses[0], dict):
+                        license_id = (
+                            licenses[0].get("license") or {}
+                        ).get("id") or (
+                            licenses[0].get("license") or {}
+                        ).get("name")
+                    # The generator omits the licence object
+                    # for Proprietary (first-party) entries.
+                    root_dual[entry.get("name")] = (
+                        entry.get("version"),
+                        license_id or "Proprietary",
+                        properties.get(
+                            "liuhao:dual-engine-type"))
+                elif entry.get("name") == "cpython":
+                    root_cpython = entry
+            append_set = {
+                entry.get("sbom_component_name"): (
+                    entry.get("version"), entry.get("license"),
+                    entry.get("type"))
+                for entry in components
+                if isinstance(entry, dict)
+                and entry.get("sbom_action") == "append"}
+            if append_set != root_dual:
+                problems.append(
+                    "DUAL-ENGINE-SBOM append 组件集与总 SBOM "
+                    "双引擎登记面不一致："
+                    f"缺失 {sorted(set(root_dual) - set(append_set), key=str)}，"
+                    f"多余 {sorted(set(append_set) - set(root_dual), key=str)}，"
+                    "漂移 "
+                    f"{sorted((name for name in set(append_set) & set(root_dual) if append_set[name] != root_dual[name]), key=str)}")
+            if root_cpython is None or \
+                    root_cpython.get("version") != \
+                    python_reg.get("version"):
+                problems.append(
+                    "总 SBOM cpython 版本与 manifest python "
+                    "钉版不一致")
 
+    return problems
+
+
+def payload_registration_dir_problems(
+        app_root: Path, source_root: Path | None = None,
+) -> list[str]:
+    """packaging/compliance 随包目录精确集（第十七批 C）。
+
+    sidecar/runtime-node 早已精确集，packaging/compliance 只
+    查大小写变体：复用树里多出的 packaging/evil.py 或
+    compliance/evil.json 静默随包。登记面恰为 manifest
+    （+ 升级回滚 prev 清单，在位时须过唯一校验器）与 SBOM
+    各一件，无子目录/非普通文件/链接。stage 复用树与组装门
+    共用本实现，stage 在复制前拒绝未知件（不静默删除）。
+    """
+    problems: list[str] = []
+    app_root = Path(app_root)
+    surfaces = (
+        ("packaging", {"dual-engine-manifest.json",
+                       "dual-engine-manifest.prev.json"}),
+        ("compliance", {"DUAL-ENGINE-SBOM.json"}),
+    )
+    for rel_dir, allowed in surfaces:
+        directory = app_root / rel_dir
+        if not directory.is_dir() or directory.is_symlink():
+            continue  # 缺失/链接由既有门报告
+        for entry in sorted(directory.iterdir(),
+                            key=lambda item: item.name):
+            rel = f"{rel_dir}/{entry.name}"
+            if entry.name not in allowed:
+                problems.append(
+                    f"双引擎随包目录含未登记件 {rel}"
+                    "（packaging/compliance 恰为登记件）")
+            elif entry.is_symlink() or not entry.is_file():
+                problems.append(
+                    f"双引擎随包登记件非普通文件 {rel}")
+            elif entry.stat().st_nlink > 1:
+                problems.append(
+                    f"双引擎随包登记件是硬链接 {rel}")
+    prev = app_root / "packaging" / \
+        "dual-engine-manifest.prev.json"
+    if prev.is_file() and not prev.is_symlink():
+        parsed = _load_json(
+            prev, problems,
+            "packaging/dual-engine-manifest.prev.json")
+        if parsed is not None:
+            candidates = [source_root, app_root, REPO_ROOT] \
+                if source_root is not None else \
+                [app_root, REPO_ROOT]
+            _validate_manifest_registration(
+                parsed, candidates, problems)
     return problems
 
 
@@ -925,7 +1150,16 @@ def check_dual_engine_payload(
     复制后复核时显式传源三件（其清单路径可被构建参数覆盖）。
     """
     app_root = Path(app_root)
+    source_root = REPO_ROOT if source_root is None \
+        else Path(source_root)
     problems: List[str] = []
+    # App root itself a symlink (seventeenth C): stage refused
+    # it at copy time, but the assembled gate resolved through
+    # it and reported only whatever the target lacked.
+    if app_root.is_symlink():
+        problems.append("双引擎随包根是符号链接")
+    problems.extend(payload_registration_dir_problems(
+        app_root, source_root))
     # 祖先目录符号链接（第十三批 C）：五件本体与树内链接已拦，
     # 但 sidecar/runtime-node/packaging/compliance 本身是指向
     # 树外的链接时全链放行，随包面指向可变外部目标。
@@ -951,7 +1185,6 @@ def check_dual_engine_payload(
     if problems:
         return problems
 
-    source_root = REPO_ROOT if source_root is None else Path(source_root)
     identity_sources = (
         ("packaging/dual-engine-manifest.json",
          source_manifest or source_root
