@@ -733,6 +733,60 @@ class SidecarSupervisor:
                 retryable=True,
             )
 
+    def _latch_emergency_stop(self) -> None:
+        """Set the emergency latch (no kill): callers fail closed
+        immediately; the kill itself is emergency_stop()'s queued
+        stop, the lifecycle holder's completion fence, or the
+        next manual restart's stop-first respawn."""
+        with self._lock:
+            self._emergency_stopped = True
+            self._emergency_generation += 1
+            # Preserve a FAILED supervisor's true cause (budget
+            # exhausted / unpinned runtime / entry gone): the
+            # canned latch message must not overwrite why it
+            # failed on health/settings surfaces.
+            if (self._state is not SupervisorState.FAILED
+                    or not self._last_error):
+                self._last_error = "emergency stop latched"
+
+    def _acquire_lifecycle_queued(
+            self, cancel_event: threading.Event | None, *,
+            latch_on_global_estop: bool) -> None:
+        """Acquire the lifecycle lock, polling while queued.
+
+        The call-slot queue polls cancel and the global stop
+        (53B), but this queue polled cancel only (34B/54B): a
+        global stop landing while start()/restart() waited
+        behind a concurrent lifecycle action (spawn + health,
+        up to the startup/request bounds) was ignored until
+        the holder finished, and only then refused. Poll both
+        and refuse promptly with the true reason, never
+        spawning. Restart latch-stops what exists (its entry/
+        queued fence semantics, 51B/53B) -- the latch lands
+        now, the holder's completion fence or the stop's own
+        queued emergency_stop performs the kill; start leaves
+        a running child in place (51B entry semantics: clear
+        the stop and it serves again). Cancel first, as at
+        the post-acquire checks in both callers."""
+        while not self._lifecycle_lock.acquire(timeout=0.05):
+            if cancel_event is not None and cancel_event.is_set():
+                raise SidecarCancelled()
+            if self._global_estop_active():
+                if latch_on_global_estop:
+                    self._latch_emergency_stop()
+                self._raise_if_global_estop()
+                # The stop cleared between the check and the
+                # latch: this caller was still queued under
+                # it, so refuse retryable instead of spawning
+                # on a stale queue decision (53B _refuse tail
+                # twin); the caller re-issues after the clear.
+                raise SidecarError(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar_emergency_stopped: global emergency "
+                    "stop active; 先解除急停，再重启双引擎",
+                    retryable=True,
+                )
+
     def _set_state(self, state: SupervisorState) -> None:
         with self._lock:
             if self._state is state:
@@ -753,20 +807,18 @@ class SidecarSupervisor:
     ) -> None:
         if cancel_event is not None and cancel_event.is_set():
             raise SidecarCancelled()
-        if cancel_event is None:
-            self._lifecycle_lock.acquire()
-        else:
-            # Queued-cancel fence (54B; restart 34B twin):
-            # ensure_running's lazy first start blocked here on
-            # the lifecycle lock ignoring cancel, then spawned
-            # for a caller that had already left once the lock
-            # freed. Poll so a queued start abandons promptly
-            # and never spawns; a cancel landing during the
-            # spawn itself keeps the delivery-fence semantics
-            # (child stays up, only delivery is abandoned).
-            while not self._lifecycle_lock.acquire(timeout=0.05):
-                if cancel_event.is_set():
-                    raise SidecarCancelled()
+        # Queued fence (54B cancel, 55B global stop; restart
+        # 34B twin): ensure_running's lazy first start blocked
+        # here on the lifecycle lock ignoring cancel, then
+        # spawned for a caller that had already left once the
+        # lock freed; a global stop landing while queued was
+        # likewise ignored until the holder finished. Poll so
+        # a queued start abandons/refuses promptly and never
+        # spawns; a cancel landing during the spawn itself
+        # keeps the delivery-fence semantics (child stays up,
+        # only delivery is abandoned).
+        self._acquire_lifecycle_queued(
+            cancel_event, latch_on_global_estop=False)
         try:
             if cancel_event is not None and cancel_event.is_set():
                 raise SidecarCancelled()
@@ -1475,16 +1527,7 @@ class SidecarSupervisor:
         # Latch first, before waiting on the lifecycle lock: callers
         # fail closed immediately even while a concurrent restart is
         # still spawning; the stop below then kills whatever came up.
-        with self._lock:
-            self._emergency_stopped = True
-            self._emergency_generation += 1
-            # Preserve a FAILED supervisor's true cause (budget
-            # exhausted / unpinned runtime / entry gone): the
-            # canned latch message must not overwrite why it
-            # failed on health/settings surfaces.
-            if (self._state is not SupervisorState.FAILED
-                    or not self._last_error):
-                self._last_error = "emergency stop latched"
+        self._latch_emergency_stop()
         with self._lifecycle_lock:
             # Re-assert inside the lock: a restart queued ahead of
             # this stop may have cleared the latch while spawning;
@@ -1547,7 +1590,9 @@ class SidecarSupervisor:
         recovered child once more, never two children at once. A
         caller cancelled while queued behind the lifecycle lock
         abandons promptly and never respawns / clears the latch
-        for a caller that already left (34B)."""
+        for a caller that already left (34B); a global stop
+        landing while queued likewise refuses promptly with
+        the latch set, instead of waiting out the holder (55B)."""
         if cancel_event is not None and cancel_event.is_set():
             raise SidecarCancelled()
         # Entry fence (51B): facade restart refuses a pre-active
@@ -1559,12 +1604,8 @@ class SidecarSupervisor:
         self._refuse_restart_under_global_estop()
         with self._lock:
             latch_generation_at_entry = self._emergency_generation
-        if cancel_event is None:
-            self._lifecycle_lock.acquire()
-        else:
-            while not self._lifecycle_lock.acquire(timeout=0.05):
-                if cancel_event.is_set():
-                    raise SidecarCancelled()
+        self._acquire_lifecycle_queued(
+            cancel_event, latch_on_global_estop=True)
         try:
             if cancel_event is not None and cancel_event.is_set():
                 raise SidecarCancelled()
