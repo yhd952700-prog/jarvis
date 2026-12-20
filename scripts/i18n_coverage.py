@@ -93,6 +93,9 @@ DYNAMIC_PATTERNS = {
     '朗读未成功（${r.status}）。': '朗读失败：状态码',
     '给「${sel.name}」发消息…': '输入框提示：Bot 名',
     '预览未成功（${r.status}）。': '预览失败：状态码',
+    '与「${peer}」同步完成：拉取应用 ${r?.pull_report?.applied??0} 项、冲突 ${r?.pull_report?.conflict_count??0} 项': '同步完成：对端名 + 拉取/冲突数',
+    '与「${peer}」同步未成功，请确认对端已开机且地址正确': '同步失败：对端名',
+    '排队中 ${d.offline_queue.queued_total??0} 个任务（待执行 ${d.offline_queue.pending??0}、待分配 ${d.offline_queue.pending_assignment??0}），执行中 ${d.offline_queue.running??0} 个；断网关机不丢，同步到另一台可续跑。': '离线队列：排队/待执行/待分配/执行中数',
 }
 
 #: 动态串排除：值本身是用户内容/动态值，叠加层不翻译（只翻包它的静态壳，
