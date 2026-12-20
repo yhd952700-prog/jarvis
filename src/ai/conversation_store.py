@@ -26,6 +26,11 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from ..common.atomic_write import describe_storage_failure, is_database_busy
 from ..common.data_paths import resolve_store_path
 from ..common.env_compat import platform_data_dir
+from ..common.fulltext_search import (
+    FullTextUnavailable,
+    ScopedFullTextIndex,
+    fingerprint_of,
+)
 from ..common.search_tokens import expand_run as _expand_token_run
 from ..common.search_tokens import segment_text as _segment_text
 from ..common.search_tokens import token_runs as _token_runs
@@ -2258,6 +2263,118 @@ class ConversationStore:
                     pass
                 logger.warning("conversation owner backfill failed: %s", exc)
 
+    def _tantivy_search(
+        self, principal: str, text: str, limit: int, offset: int
+    ) -> Optional[Dict[str, Any]]:
+        """tantivy 会话检索（按 owner 物理隔离）；不可用返回 None 降级。
+
+        SQLite 唯一账本：索引派生可重建。指纹（行数/最大 seq/
+        总长）与账本不一致时——只有新增行走增量追加（水位
+        seq 之后），删除/改写走整 owner 重建，不留幽灵命中。
+        候选回 SQLite 按 owner 精确等值再过滤，排序保持既有
+        seq 降序契约。
+        """
+        assert self._conn is not None
+        from pathlib import Path as _Path
+
+        root = _Path(self._db_path).expanduser().resolve().parent \
+            / "tantivy_conversations"
+        index = ScopedFullTextIndex(root, principal)
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT COUNT(*) AS n, COALESCE(MAX(seq), 0) AS max_seq,"
+                " COALESCE(SUM(LENGTH(content)), 0) AS total_len"
+                " FROM conversation_turns WHERE owner_principal = ?",
+                (principal,),
+            ).fetchone()
+            count, max_seq, total_len = int(row[0]), int(row[1]), int(row[2])
+            fingerprint = fingerprint_of(
+                [principal, count, max_seq, total_len])
+            try:
+                if index.fingerprint != fingerprint:
+                    meta = index.meta
+                    watermark = int(meta.get("watermark_seq") or 0)
+                    known = int(meta.get("documents") or 0)
+                    incremental = False
+                    if watermark and 0 < known < count \
+                            and watermark < max_seq:
+                        new_rows = self._conn.execute(
+                            "SELECT seq, content FROM conversation_turns"
+                            " WHERE owner_principal = ? AND seq > ?"
+                            " ORDER BY seq ASC",
+                            (principal, watermark),
+                        ).fetchall()
+                        if known + len(new_rows) == count:
+                            index.add_documents(
+                                [
+                                    {"doc_id": str(int(r[0])),
+                                     "group_id": str(int(r[0])),
+                                     "title": "", "body": r[1]}
+                                    for r in new_rows
+                                ],
+                                fingerprint,
+                                meta_extra={"watermark_seq": max_seq,
+                                            "documents": count},
+                            )
+                            incremental = True
+                    if not incremental:
+                        rows = self._conn.execute(
+                            "SELECT seq, content FROM conversation_turns"
+                            " WHERE owner_principal = ? ORDER BY seq ASC",
+                            (principal,),
+                        ).fetchall()
+                        index.rebuild(
+                            (
+                                {"doc_id": str(int(r[0])),
+                                 "group_id": str(int(r[0])),
+                                 "title": "", "body": r[1]}
+                                for r in rows
+                            ),
+                            fingerprint,
+                            meta_extra={"watermark_seq": max_seq},
+                        )
+                hits, total = index.search(text, limit=offset + limit)
+            except FullTextUnavailable as exc:
+                logger.warning(
+                    "conversation tantivy unavailable, FTS5 fallback: %s", exc)
+                return None
+            seqs = [int(doc_id) for doc_id, _score in hits]
+            rows = []
+            if seqs:
+                placeholders = ", ".join("?" for _ in seqs)
+                rows = self._conn.execute(
+                    "SELECT seq, principal_id, turn, role, content, created_at"
+                    " FROM conversation_turns"
+                    f" WHERE seq IN ({placeholders})"
+                    " AND owner_principal = ? ORDER BY seq DESC",
+                    [*seqs, principal],
+                ).fetchall()
+            page = rows[offset:offset + limit]
+            results = [
+                {
+                    "session_id": _session_id_from_key(principal_id, principal),
+                    "turn": int(turn),
+                    "role": str(role),
+                    "snippet": _snippet(content, text),
+                    "created_at": float(created_at or 0),
+                }
+                for _seq, principal_id, turn, role, content, created_at in page
+            ]
+            return {
+                "results": results,
+                "count": len(results),
+                "total": int(total),
+                "has_more": offset + len(results) < int(total),
+                "limit": limit,
+                "offset": offset,
+                "mode": "tantivy-bigram",
+                "degraded": False,
+                "ready": True,
+                "indexed": count,
+                "index_total": count,
+                "notice": "",
+            }
+
     def search(
         self,
         principal: Optional[str],
@@ -2266,7 +2383,7 @@ class ConversationStore:
         offset: int = 0,
         known_principals: Sequence[str] = (),
     ) -> Dict[str, Any]:
-        """在当前账号的会话里全文搜索消息（FTS5 优先，必要时降级并明说）。"""
+        """在当前账号的会话里全文搜索消息（tantivy 优先，降级 FTS5/扫描并明说）。"""
         text = (query or "").strip()
         limit_i = max(1, min(200, int(limit or 20)))
         offset_i = max(0, int(offset or 0))
@@ -2298,6 +2415,11 @@ class ConversationStore:
             owner_clause = "1 = 1"
             owner_params = []
 
+        if principal and match is not None:
+            tantivy_result = self._tantivy_search(
+                principal, text, limit_i, offset_i)
+            if tantivy_result is not None:
+                return tantivy_result
         use_fts = self._fts_available and match is not None and status["indexed"] > 0
         if use_fts:
             mode = "fts5-bigram"

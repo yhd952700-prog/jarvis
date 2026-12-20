@@ -284,6 +284,17 @@ def _llm_eval_view(space_id, visible):
                 "space_id": space_id, "unavailable": True}
 
 
+def _analytics_view(events, space_id):
+    """duckdb 只读分析（extra 分档）：行已是本请求作用域
+    （principal/owners/可见 Space/Space 员工）过滤后的同一批，
+    duckdb 只聚合不落账；未装 extra 如实 unavailable。"""
+    from src.common.analytics_query import usage_analytics
+
+    result = usage_analytics(events)
+    result["space_id"] = space_id
+    return result
+
+
 def _filter_space_events(events, bot_ids):
     if bot_ids is None:
         return events
@@ -431,6 +442,9 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             # LLM 观测行（设置/用量单通道）：Opik 本地评估分数汇总，
             # 与用量同 Space 作用域；评估读失败不拖垮用量汇总。
             "llm_eval": _llm_eval_view(space_id, visible),
+            # duckdb 只读分析报表（日×模型/p95；SQLite 账本唯一
+            # 真相，未装 analytics extra 如实 unavailable）。
+            "analytics": _analytics_view(events, space_id),
             "spend_gate": _spend_gate_view(),
         }
 

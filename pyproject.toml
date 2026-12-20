@@ -175,6 +175,21 @@ dependencies = [
     # tzlocal 已在树内（charset-normalizer 锁 3.5.2 须随锁再生抬到
     # >=3.5.3）。锁/SBOM/NOTICE 再生归合并协调员。
     "trafilatura>=2.4.0,<3.0.0",
+    # nh3：HTML 清洗唯一权威（2026-12-20 后端新增第二批分片 A
+    # 真装入；MIT，实测 0.3.8 dist-info License 字段，上游
+    # MIT OR Apache-2.0，零传递依赖，单出口
+    # src/common/html_sanitize.py：知识/邮件 HTML 摄入前置清洗 +
+    # 富文本白名单清洗，删 XssGuard 手写正则清洗三档，
+    # fail-closed 不回落手写）。锁/SBOM/NOTICE 再生归合并协调员。
+    "nh3>=0.3.0,<0.4.0",
+    # tantivy：全文检索唯一权威（2026-12-20 be-add2 分片 C 真装入；
+    # MIT，实测 0.27.0，Rust 引擎绑定，单出口
+    # src/common/fulltext_search.py：企业知识库词法检索权威 +
+    # 会话检索，按 Space/owner 物理隔离索引，SQLite 仍唯一账本、
+    # 索引派生可重建；FTS5 降级保留并在响应注明。分词仍归
+    # search_tokens 唯一权威）。锁/SBOM/NOTICE 再生归合并协调员。
+    "tantivy>=0.27.0,<0.28.0",
+    # 启动器 scripts/start_jarvis.py 用它把仓库根 .env 载入进程环境
     # json-repair：LLM 畸形 JSON 修复唯一权威（2026-12-20 小众成熟
     # 开源线 B 分片 A 真装入，单出口 src/common/llm_json.py，删
     # llm_support 手写围栏/raw_decode 扫描 + goal_task_graph 手写
@@ -419,6 +434,13 @@ dependencies = [
     # 无 Pillow 也能输出 SVG；缺失时惰性导入失败，前端退到手动输入密钥
     # （见 src/gateway/totp.py qr_svg_data_uri），绝不因此拦住设置。
     "segno>=1.6.0",
+    # zxing-cpp：条码/二维码解码唯一权威（2026-12-20 后端新增第二批
+    # 分片 B 真装入；Apache-2.0，实测 3.2.2，wheel 1.1MiB，单出口
+    # src/common/barcode_decode.py，结果只回文本+格式；生成面仍 segno
+    # 不双写，pyzbar 依赖 zbar LGPL 登记不装）。体积评估：原生轮子
+    # 约 2MB 安装体积、生产 API 路径，入核心依赖不设 extra 分档；
+    # 懒导入，缺失时端点 503 不编结果。锁/SBOM 再生归合并协调员。
+    "zxing-cpp>=3.0.0,<4.0.0",
     # TOTP 唯一权威（第十九批分片 A）：pyotp 此前只在 [security] extra，
     # gateway/security 两处手写 RFC 6238 并存。升基础依赖，单出口
     # src/common/totp_core.py 全委托、删手写 HMAC 回退（锁已有 2.10.0，
@@ -470,6 +492,16 @@ dependencies = [
     # 已在册，新增 requests-oauthlib(ISC)/oauthlib(BSD-3)/markdown
     # (BSD-3) 同步登记。be-add 分片B 2026-12-20。
     "apprise>=2.4.0",
+    # keyring：OS 钥匙串唯一权威（2026-12-20 后端新增第二批
+    # 分片 A 真装入；MIT，实测 25.7.0 License-Expression，单出口
+    # src/common/os_keyring.py：生成型 KEK 默认进 Windows
+    # Credential Manager/macOS Keychain/Linux Secret Service，
+    # 不再与密文同目录落 master.key；后端不可用诚实回落文件，
+    # 旧库照旧解锁）。此前已在锁内（py-key-value-aio 传递
+    # keyring==25.7.0，jaraco.*/jeepney/SecretStorage/
+    # pywin32-ctypes 均宽松许可在册），锁再生只差直接依赖边，
+    # 归合并协调员。
+    "keyring>=25.0.0",
     # packaging：src/kernels/plugin/__init__.py 顶层 from packaging.version import
     #   Version/InvalidVersion（插件版本解析）；src/gateway/skill_import.py
     #   顶层 from packaging.specifiers import SpecifierSet（技能依赖约束唯一
@@ -510,6 +542,15 @@ dependencies = [
     # 第二十七批分片 A 真替换手写解析器，lxml 声明见上）。
     # 三者均已登记 oss-registry.yaml；requirements.txt 已锁定实测版本。
     "pypdf>=5.0.0",
+    # pypdfium2：PDF 页图渲染唯一权威（2026-12-20 后端新增第二批
+    # 分片 B 真装入；本体 BSD-3-Clause、PDFium Apache-2.0、文档
+    # CC-BY-4.0 不随运行期面，捆绑原生依赖均为宽松许可、全文随
+    # wheel dist-info/licenses；实测 5.15.2，wheel 3.8MiB，单出口
+    # src/common/pdf_render.py）。分工：文本层 pypdf、渲染 pypdfium2，
+    # pdfium 文本 API 不暴露不双写；扫描 PDF 渲染+OCR、文档预览走
+    # 此面。体积评估：安装约 8MB、知识摄入生产路径，入核心依赖不
+    # 设 extra 分档；懒导入缺失 503。锁/SBOM 再生归合并协调员。
+    "pypdfium2>=5.0.0,<6.0.0",
     "python-docx>=1.1.0",
     # ---- 文档全格式解析（全球新缺口分片 A，2026-12-19；单一提取出口
     # src/knowledge/extractors.py，企业 KB 手写 XLSX 解析已删）----
@@ -838,6 +879,16 @@ knowledge = [
 # Ollama 路仍走既有 provider 归一面，不立第二模型权威。
 local-model = [
     "llama-cpp-python>=0.3",
+]
+# 只读分析报表（2026-12-20 be-add2 分片 C）：duckdb MIT 实测
+# 2.0.1，extra 分档不进默认包；单出口
+# src/common/analytics_query.py 对权限过滤后的用量行做内存
+# 聚合（日×模型/p95），SQLite 用量账本仍唯一真相，duckdb
+# 只聚合不落账、不立第二账本。未装时用量页 analytics 如实
+# unavailable，其余数字不受影响。锁/SBOM/NOTICE 再生归
+# 合并协调员（extra 钉版随锁再生）。
+analytics = [
+    "duckdb>=2.0.0,<3.0.0",
 ]
 
 [project.scripts]

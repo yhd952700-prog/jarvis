@@ -1307,8 +1307,7 @@ class HostGuardMiddleware:
         await self.app(scope, receive, send)
 
 
-# ==================== Routers ====================
-
+# ==================== Routers =============
 # Health router —— 用 health.py 的真实实现，**不要**在这里另建一个同名 router。
 #
 # 这里曾经声明 ``health_router = APIRouter(prefix="/v1")`` 并在 lifespan 里挂两个
@@ -1325,8 +1324,7 @@ from .health import health_router  # noqa: E402
 api_router = APIRouter(prefix="/v1", tags=["api"])
 
 
-# ==================== Startup/Shutdown ====================
-
+# ==================== Startup/Shutdown =============
 
 def _enforce_startup_data_gate() -> None:
     """启动门禁：数据目录由更高 schema 版本写入时拒绝启动。
@@ -2845,8 +2843,7 @@ async def lifespan(app: FastAPI):
     logger.info("Gateway shutdown complete")
 
 
-# ==================== FastAPI Application ====================
-
+# ==================== FastAPI Application =============
 def describe_exception(exc: BaseException, limit: int = 300) -> str:
     """把异常压成一句**可读且真实**的话（供 500 响应体使用）。
 
@@ -3071,8 +3068,7 @@ def get_app() -> FastAPI:
             runtime["environment"],
         )
 
-    # ==================== Middleware ====================
-
+    # ==================== Middleware =============
     # 恢复码重置后一并关双重验证的窄钩子（任务 4(a)）：必须最先注册 = 最内层。
     # 后注册的中间件在外层，GZip 在外层会把响应体压成 gzip，钩子就读不到原始
     # JSON；最内层时下游直接就是路由，拿到的是恢复接口原样返回的 JSONResponse
@@ -3212,15 +3208,13 @@ def get_app() -> FastAPI:
         ", ".join(runtime["trusted_hosts"]),
     )
 
-    # ==================== 请求来源中间件（本机 / 局域网手机） ====================
-    # 只有「回环 + 中继共享密钥」才被标记为 lan；手机伪造不了 relay.secret。
+    # ==================== 请求来源中间件（本机 / 局域网手机） =============    # 只有「回环 + 中继共享密钥」才被标记为 lan；手机伪造不了 relay.secret。
     # 单独成函数是为了让测试能装同一个中间件，不必启动整个网关。
     from .device_sessions import install_origin_middleware
 
     install_origin_middleware(app)
 
-    # ==================== Request logging middleware ====================
-
+    # ==================== Request logging middleware =============
     @app.middleware("http")
     async def logging_middleware(request: Request, call_next):
         start_time = time.time()
@@ -3310,8 +3304,7 @@ def get_app() -> FastAPI:
 
         return response
 
-    # ==================== Metrics recording middleware ====================
-    # Feeds the REAL alert-engine emitters (MetricCollector) with live per-
+    # ==================== Metrics recording middleware =============    # Feeds the REAL alert-engine emitters (MetricCollector) with live per-
     # request data: status class counters + a bounded latency window. This is
     # what makes error_rate_percent and latency_p99_ms real. It must NEVER
     # break the request, hence the guard + internal swallow.
@@ -3354,8 +3347,7 @@ def get_app() -> FastAPI:
         OverloadGuardMiddleware, max_in_flight=_max_in_flight, shedder=_shedder
     )
 
-    # ==================== Exception handlers ====================
-
+    # ==================== Exception handlers =============
     # 账号面／策略面用 ``HTTPException(detail={"code","message"})`` 表达稳定错误码。
     # 默认 FastAPI 只吐 ``{"detail": {...}}``，驾驶舱读的是顶层 ``code``；这里把
     # 结构化错误**同时**摊到顶层（``code`` / ``message`` / ``detail``），非结构化
@@ -3564,8 +3556,7 @@ def get_app() -> FastAPI:
             },
         )
 
-    # ==================== Include routers ====================
-
+    # ==================== Include routers =============
     _startup_mark("中间件注册完成，开始注册路由")
 
     # 鉴权闸门：单个依赖实例，供下面所有"登录后才能用"的路由复用。
@@ -4269,6 +4260,11 @@ def get_app() -> FastAPI:
 
     app.include_router(documents_router, dependencies=[Depends(_require_human)])
     app.include_router(f_ocr_router, dependencies=[Depends(_require_human)])
+    # be-add2 分片 B：条码解码（zxing-cpp）/ PDF 页图渲染（pypdfium2）；
+    # 路由内另做 owner+Space 门（space_id 服务端验成员）。
+    from .media_tools import router as media_tools_router
+
+    app.include_router(media_tools_router, dependencies=[Depends(_require_human)])
     # 多模态理解（2026-12-20）：图/屏幕/语音/视频统一感知面，
     # 同走人类主权闸门；引擎缺失如实标不可用不编造。
     from .multimodal import router as multimodal_router

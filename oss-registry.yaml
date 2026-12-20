@@ -631,6 +631,20 @@ components:
     used: "yes"
     risk: low
     action: "网页正文提取唯一权威（2026-12-20 后端新增分片 C 真装入；实测 2.4.0 Apache-2.0，单出口 src/common/web_extract.py：知识库 HTML 入库默认正文 markdown + 标题/作者/日期元数据，失败/过短/超限诚实回落 lxml 全文面并标注 extraction_method；只解析已取得 HTML，不新增抓取面。pyproject 直接声明 trafilatura>=2.4.0,<3.0.0；锁/SBOM/NOTICE 再生归合并协调员，charset-normalizer 锁须抬 >=3.5.3）。"
+  - name: zxing-cpp
+    import_name: zxingcpp
+    license: Apache-2.0
+    category: document-parsing
+    used: "yes"
+    risk: low
+    action: "条码/二维码解码唯一权威（2026-12-20 后端新增第二批分片 B 真装入；实测 3.2.2 Apache-2.0，wheel 1.1MiB，单出口 src/common/barcode_decode.py：图片上传解码只回文本+格式，大小/类型/像素限额 fail-closed；生成面仍 segno 不双写，pyzbar 依赖 zbar LGPL 登记不装。pyproject 核心声明 zxing-cpp>=3.0.0,<4.0.0，体积小不设 extra；锁/SBOM 再生归合并协调员）。"
+  - name: pypdfium2
+    import_name: pypdfium2
+    license: BSD-3-Clause AND Apache-2.0
+    category: document-parsing
+    used: "yes"
+    risk: low
+    action: "PDF 页图渲染唯一权威（2026-12-20 后端新增第二批分片 B 真装入；实测 5.15.2，本体 BSD-3-Clause、PDFium Apache-2.0、文档 CC-BY-4.0 不随运行期面，捆绑原生依赖 freetype/harfbuzz/icu/lcms/libpng/libjpeg-turbo/openjpeg/zlib 等均为宽松许可、全文随 wheel dist-info/licenses，musl/libgcc 许可证文件仅构建矩阵文档不在 glibc/Windows 轮子二进制内；wheel 3.8MiB，单出口 src/common/pdf_render.py。分工：文本层 pypdf、渲染 pypdfium2，pdfium 文本 API 不暴露；扫描 PDF 渲染+OCR 与文档预览走此面。pyproject 核心声明 pypdfium2>=5.0.0,<6.0.0；锁/SBOM 再生归合并协调员）。"
   - name: courlan
     import_name: courlan
     license: Apache-2.0
@@ -661,6 +675,34 @@ components:
     used: "yes"
     risk: low
     action: HashiCorp Vault 客户端，保持
+  - name: keyring
+    import_name: keyring
+    license: MIT
+    category: security
+    used: "yes"
+    risk: low
+    action: "OS 钥匙串唯一权威（2026-12-20 后端新增第二批分片 A 真装入；实测 25.7.0 License-Expression MIT，单出口 src/common/os_keyring.py：生成型 KEK 默认进 OS 钥匙串不落盘，后端不可用诚实回落 master.key 文件并标注，旧库照旧解锁，状态只报后端名/可用性绝不回显明文。pyproject 直接声明 keyring>=25.0.0；此前已在锁内为 py-key-value-aio 传递依赖，锁/SBOM/NOTICE 再生归合并协调员只差直接依赖边）。"
+  - name: secretstorage
+    import_name: secretstorage
+    license: BSD-3-Clause
+    category: security
+    used: "no"
+    risk: low
+    action: "keyring 25.7.0 Linux 传递依赖（实测 3.5.0 License-Expression BSD-3-Clause，Secret Service 客户端；src 不直接 import，已在锁内）。"
+  - name: jeepney
+    import_name: jeepney
+    license: MIT
+    category: security
+    used: "no"
+    risk: low
+    action: "keyring/secretstorage Linux 传递依赖（实测 0.9.0 License-Expression MIT，D-Bus 客户端；src 不直接 import，已在锁内）。"
+  - name: nh3
+    import_name: nh3
+    license: MIT
+    category: security
+    used: "yes"
+    risk: low
+    action: "HTML 清洗唯一权威（2026-12-20 后端新增第二批分片 A 真装入；实测 0.3.8 dist-info License 字段 MIT，上游 MIT OR Apache-2.0，零传递依赖，单出口 src/common/html_sanitize.py：知识/邮件 HTML 摄入前置清洗+富文本白名单清洗，删 XssGuard 手写正则清洗三档，fail-closed。pyproject 直接声明 nh3>=0.3.0,<0.4.0；锁/SBOM/NOTICE 再生归合并协调员）。"
   - name: cryptography
     import_name: cryptography
     license: Apache-2.0 OR BSD-3-Clause
@@ -1950,14 +1992,6 @@ components:
     used: "no"
     risk: low
     action: 保持；0.4.6 随包版本 2025.9.1，传递依赖。
-
-  - name: keyring
-    import_name: keyring
-    license: MIT
-    category: runtime-transitive
-    used: "no"
-    risk: low
-    action: 保持；0.4.6 随包版本 25.7.0，传递依赖。
 
   - name: langchain-classic
     import_name: langchain_classic
@@ -3425,6 +3459,122 @@ non_python_components:
     shipped: true
     source: https://github.com/zh-lx/pinyin-pro
     evidence: 前端懒 chunk 依赖（中文员工名全拼/首字母搜索唯一拼音转换，2026-12-20 fe-additions 第二批装入）；frontend/package.json+package-lock.json 实测 3.29.5；全文 docs/compliance/licenses/PinyinPro-MIT.txt。
+  # ---------------- be-add2 分片 C（2026-12-20） ----------------
+  - name: tantivy
+    import_name: tantivy
+    license: MIT
+    category: search
+    used: "yes"
+    risk: low
+    action: "全文检索唯一权威（be-add2 分片 C 真装入；实测 0.27.0，PyPI License-Expression MIT，单出口 src/common/fulltext_search.py：企业知识库词法检索权威 + 会话检索，按 Space/owner 物理隔离索引，SQLite 唯一账本、索引派生可重建，FTS5 降级保留并注明；分词仍 search_tokens 唯一权威）。pyproject 直接声明 tantivy>=0.27.0,<0.28.0；锁/SBOM/NOTICE 再生归合并协调员，THIRD-PARTY-NOTICES 构建期扫描 payload dist-info 自动列示。"
+  - name: duckdb
+    import_name: duckdb
+    license: MIT
+    category: data-analysis
+    used: "yes"
+    risk: low
+    action: "只读分析报表引擎（be-add2 分片 C 真装入；实测 2.0.1，PyPI Classifier MIT，extra analytics 分档不进默认包，单出口 src/common/analytics_query.py：权限过滤后的用量行内存聚合日×模型/p95，SQLite 用量账本唯一真相，duckdb 只聚合不落账；未装如实 unavailable）。pyproject analytics extra 声明 duckdb>=2.0.0,<3.0.0；锁/SBOM/NOTICE 再生归合并协调员。"
+  # 清单未登记既有项补登记（be-add2 分片 C）：许可证逐项 PyPI
+  # 该钉版元数据实测（License-Expression/License/Classifier），
+  # 不编造；used 按 src 真实 import。
+  - name: a2a-sdk
+    import_name: a2a
+    license: Apache-2.0
+    category: agent-protocol
+    used: "yes"
+    risk: low
+    action: "Agent2Agent 互联协议唯一权威（pyproject 已声明 a2a-sdk>=1.4.0,<2.0.0，锁 1.4.0）；本轮补登记清清单未登记。"
+  - name: aiologic
+    import_name: aiologic
+    license: ISC
+    category: async
+    used: "no"
+    risk: low
+    action: "随包传递依赖（锁 0.17.1，PyPI Classifier ISC）；src 无直接 import，本轮补登记。"
+  - name: culsans
+    import_name: culsans
+    license: ISC
+    category: async
+    used: "no"
+    risk: low
+    action: "随包传递依赖（锁 0.11.0，PyPI Classifier ISC）；src 无直接 import，本轮补登记。"
+  - name: httpx2-jsfetch
+    import_name: httpx2_jsfetch
+    license: BSD-3-Clause
+    category: http
+    used: "no"
+    risk: low
+    action: "随包传递依赖（锁 1.0）；src 无直接 import，本轮补登记。"
+  - name: json-rpc
+    import_name: jsonrpc
+    license: MIT
+    category: rpc
+    used: "no"
+    risk: low
+    action: "随包传递依赖（锁 1.15.3）；src 无直接 import，本轮补登记。"
+  - name: proto-plus
+    import_name: proto
+    license: Apache-2.0
+    category: rpc
+    used: "no"
+    risk: low
+    action: "google 链传递依赖（锁 1.29.0，PyPI License Apache 2.0）；src 无直接 import，本轮补登记。"
+  - name: pyobjc-core
+    import_name: objc
+    license: MIT
+    category: desktop
+    used: "no"
+    risk: low
+    action: "pywebview macOS 链传递依赖（锁 13.0，平台限定）；src 无直接 import，本轮补登记。"
+  - name: pyobjc-framework-cocoa
+    import_name: Foundation
+    license: MIT
+    category: desktop
+    used: "no"
+    risk: low
+    action: "pywebview macOS 链传递依赖（锁 13.0，平台限定）；src 无直接 import，本轮补登记。"
+  - name: pyobjc-framework-quartz
+    import_name: Quartz
+    license: MIT
+    category: desktop
+    used: "no"
+    risk: low
+    action: "pywebview macOS 链传递依赖（锁 13.0，平台限定）；src 无直接 import，本轮补登记。"
+  - name: pyobjc-framework-security
+    import_name: Security
+    license: MIT
+    category: desktop
+    used: "no"
+    risk: low
+    action: "pywebview macOS 链传递依赖（锁 13.0，平台限定）；src 无直接 import，本轮补登记。"
+  - name: pyobjc-framework-uniformtypeidentifiers
+    import_name: UniformTypeIdentifiers
+    license: MIT
+    category: desktop
+    used: "no"
+    risk: low
+    action: "pywebview macOS 链传递依赖（锁 13.0，平台限定）；src 无直接 import，本轮补登记。"
+  - name: pyobjc-framework-webkit
+    import_name: WebKit
+    license: MIT
+    category: desktop
+    used: "no"
+    risk: low
+    action: "pywebview macOS 链传递依赖（锁 13.0，平台限定）；src 无直接 import，本轮补登记。"
+  - name: qtpy
+    import_name: qtpy
+    license: MIT
+    category: desktop
+    used: "no"
+    risk: low
+    action: "pywebview 链传递依赖（锁 2.4.3）；src 无直接 import，本轮补登记。"
+  - name: sherpa-onnx-core
+    import_name: sherpa_onnx
+    license: Apache-2.0
+    category: voice
+    used: "yes"
+    risk: low
+    action: "sherpa-onnx 引擎本体（锁 2.0.1，含 onnxruntime MIT）；src 经 sherpa_onnx import，本轮补登记。"
   - name: gitleaks
     version: 8.24.3
     license: MIT

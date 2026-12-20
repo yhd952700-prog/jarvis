@@ -1092,13 +1092,19 @@ class SidecarSupervisor:
             timeout = max(
                 0.001, queue_deadline - time.monotonic())
         try:
-            result = child.client.call(
-                method,
-                params,
-                timeout_s=timeout,
-                cancel_event=cancel_event,
-                space_id=space_id,
-            )
+            # Control-plane calls are already hard-bounded with
+            # a circuit breaker by health()/handshake()
+            # (_run_bounded); bounding again here would end the
+            # outer thread at the inner deadline and release
+            # the breaker while the client is still wedged.
+            result = (
+                child.client.call(
+                    method, params, timeout_s=timeout,
+                    cancel_event=cancel_event, space_id=space_id)
+                if _control else
+                self._call_client_bounded(
+                    child, method, params, timeout, cancel_event,
+                    space_id))
         except SidecarError as exc:
             # The fence applies to failures too: an emergency
             # force-kill / stop / restart landing mid-call breaks
@@ -1114,6 +1120,49 @@ class SidecarSupervisor:
                 self._call_slots.release()
         self._raise_if_call_superseded(child)
         return result
+
+    def _call_client_bounded(self, child, method, params, timeout,
+                             cancel_event, space_id):
+        """Hard-bound one decision call past the client deadline.
+
+        health()/handshake() already abandon a wedged client
+        call at request_timeout + grace (29B/30B); the decision
+        surface trusted the client deadline alone, so a client
+        hung past it blocked its caller forever and held its
+        call slot -- 48 such hangs wedged every判定 behind the
+        queue. Run the client call on a daemon thread and
+        abandon it at timeout + grace with SidecarTimeout; the
+        caller's slot is released by call()'s finally, the
+        abandoned thread's late result is discarded, and the
+        server connection cap still bounds the wire. No circuit
+        breaker slot here: concurrent legitimate decision calls
+        are the normal case, unlike the control plane.
+        """
+        box: dict[str, Any] = {}
+
+        def run() -> None:
+            try:
+                box["result"] = child.client.call(
+                    method,
+                    params,
+                    timeout_s=timeout,
+                    cancel_event=cancel_event,
+                    space_id=space_id,
+                )
+            except BaseException as exc:  # noqa: BLE001 - re-raised
+                box["error"] = exc
+
+        thread = threading.Thread(
+            target=run, name="dual-engine-call", daemon=True)
+        thread.start()
+        thread.join(timeout=timeout + 0.5)
+        if thread.is_alive():
+            raise SidecarTimeout(
+                f"sidecar method {method!r} exceeded "
+                f"{timeout + 0.5:.3f}s hard deadline")
+        if "error" in box:
+            raise box["error"]
+        return box.get("result")
 
     def _raise_if_call_superseded(self, child: _Child) -> None:
         """Completion fence: an emergency stop / explicit stop /

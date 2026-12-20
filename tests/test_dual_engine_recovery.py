@@ -4031,3 +4031,47 @@ def test_public_handshake_hang_hard_deadline_circuit_breaker():
         thread.join(timeout=5)
         sup._child.client = real_client
         sup.stop()
+
+
+def test_public_call_hang_hard_deadline_releases_slot():
+    """Regression (31B): health()/handshake() abandon a wedged
+    client call at a hard deadline (29B/30B), but the decision
+    surface trusted the client deadline alone: a client hung
+    past it blocked its caller forever and held its call slot,
+    so 48 such hangs wedged every judgement behind the queue.
+    call() must abandon at timeout + grace with SidecarTimeout,
+    release the slot, and leave the sidecar usable."""
+    import threading
+
+    from src.dual_engine.client import SidecarTimeout
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=2.0,
+        request_timeout_s=0.3, backoff_base_s=0.05,
+        backoff_max_s=0.2, health_probe_interval_s=60.0,
+        health_probe_timeout_s=0.5, health_probe_max_failures=3)
+    sup = SidecarSupervisor(config)
+    sup.start()
+    release = threading.Event()
+    real_client = sup._child.client
+
+    class HungClient:
+        def call(self, method, params=None, timeout_s=None,
+                 cancel_event=None, space_id=None):
+            release.wait(timeout=30)
+            return {"status": "ok"}
+
+    sup._child.client = HungClient()  # type: ignore[assignment]
+    try:
+        started = time.monotonic()
+        with pytest.raises(SidecarTimeout):
+            sup.call("probe.echo", {}, timeout_s=0.3)
+        assert time.monotonic() - started < 3.0
+    finally:
+        release.set()
+        sup._child.client = real_client
+    try:
+        # Slot released and sidecar still serving after abandon.
+        assert sup.health()["status"] == "ok"
+    finally:
+        sup.stop()

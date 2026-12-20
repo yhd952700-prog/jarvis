@@ -264,6 +264,7 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "evaluation.metrics": _op_method(1),
     "evaluation.agreement": _op_method(1),
     "ops.token_report": _op_method(1),
+    "evaluation.report": _op_method(1),
     # Runtime contract only (agent.step unwired, fail-closed in
     # sidecar dispatchRuntime; Python mirror guard in
     # src/dual_engine/runtime.py validate_runtime_job).

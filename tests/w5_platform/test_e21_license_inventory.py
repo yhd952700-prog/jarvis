@@ -29,11 +29,13 @@ def test_inventory_matches_lock_and_sbom():
     # SBOM = 锁定钉 + 7 native 组件（license_inventory.NATIVE_COMPONENTS）
     # + 五家上游移植模块（各家 SBOM-<family>.json 真相源）
     # + dual-engine 组件（compliance/DUAL-ENGINE-SBOM.json append 项）
-    # + frontend 组件 + dev-gate 组件（bandit/pip-audit scope=excluded）。
+    # + frontend 组件（generate_sbom FRONTEND_COMPONENTS 单一真相）
+    # + dev-gate 组件（bandit/pip-audit scope=excluded，2026-12-20
+    #   第二轮语义合并双口径并集）。
     assert committed["count"] == len(pins)
     assert len(sbom) == (
         len(pins) + len(mod.NATIVE_COMPONENTS) + len(mod.ported_components())
-        + len(mod.dual_engine_components()) + len(mod.FRONTEND_COMPONENTS)
+        + len(mod.dual_engine_components()) + len(mod.frontend_components())
         + len(mod.DEV_GATE_COMPONENTS)
     )
     # 未登记如实标 UNREGISTERED，不编造许可证
@@ -47,8 +49,9 @@ def test_inventory_matches_lock_and_sbom():
 def test_drift_detection():
     mod = _module()
     pins = {"fastapi": "0.1", "httpx": "0.2"}
-    # 合成集只核 pip/native 口径：显式 ported={}/dual={}（真实口径默认
-    # 读各家 SBOM-<family>.json 与 DUAL-ENGINE-SBOM.json，见
+    # 合成集只核 pip/native 口径：显式 ported={}/dual={}/frontend={}
+    # （真实口径默认读各家 SBOM-<family>.json、DUAL-ENGINE-SBOM.json
+    # 与 generate_sbom FRONTEND_COMPONENTS，见
     # test_inventory_matches_lock_and_sbom）。
     assert mod.check_drift(pins, {"fastapi": "0.1"}, ported={}, dual={}, frontend={}, dev_gate={}) != []  # SBOM 缺项
     assert mod.check_drift(pins, {"fastapi": "0.9", "httpx": "0.2"}, ported={}, dual={}, frontend={}, dev_gate={}) != []  # 版本漂移
@@ -77,3 +80,21 @@ def test_terms_outline_chapters_only():
     assert "无法律效力" in text and "只列章节" in text
     chapters = [line for line in text.splitlines() if line[:2].rstrip(".").isdigit()]
     assert len(chapters) >= 10
+
+
+def test_frontend_drift_detection():
+    mod = _module()
+    pins = {"fastapi": "0.1"}
+    frontend = {"react-markdown": "10.1.0", "@tanstack/react-table": "8.21.3"}
+    full = {**pins, **mod.NATIVE_COMPONENTS, **frontend}
+    assert mod.check_drift(
+        pins, full, ported={}, dual={}, frontend=frontend) == []
+    # SBOM 缺 frontend 登记项 / 版本漂移 / 未登记多出都报漂移。
+    missing = {k: v for k, v in full.items() if k != "react-markdown"}
+    assert mod.check_drift(
+        pins, missing, ported={}, dual={}, frontend=frontend) != []
+    drifted = {**full, "react-markdown": "9.0.0"}
+    assert mod.check_drift(
+        pins, drifted, ported={}, dual={}, frontend=frontend) != []
+    assert mod.check_drift(
+        pins, full, ported={}, dual={}, frontend={}) != []
