@@ -23,9 +23,18 @@ def test_high_tier_needs_owner_approval(tmp_path):
     assert eng.approve(exp_id, "bot-b") is False
     assert eng.deploy(exp_id) is False
     assert eng.approve(exp_id, "hughes", owner_approved=True) is True
-    # 高风险 deploy 走发布门待办：无建单口 fail-closed 不应用
+    assert eng.deploy(exp_id) is False  # 未演练不应用
+    eng.rehearse(exp_id, [__import__("sys").executable, "-c", "pass"], ".")
+    # 已演练仍走发布门待办：无建单口 fail-closed 不应用
     assert eng.deploy(exp_id) is False
     assert eng.get(exp_id).status.value == "APPROVED"
+    eng._deploy_gate_creator = lambda exp: {"approval_id": "ap_center1"}
+    assert eng.deploy(exp_id) is False  # 只建发布门待办
+    out = eng.apply_deploy_gate_decision(
+        exp_id, decision="approved", decided_by="hughes",
+        approval_id="ap_center1")
+    assert out["applied"] is True
+    assert eng.rollback(exp_id) is True
 
 
 def test_medium_needs_distinct_approver_and_persistence(tmp_path):
@@ -41,6 +50,7 @@ def test_medium_needs_distinct_approver_and_persistence(tmp_path):
     rows = eng2.list_experiments()
     assert len(rows) == 1 and rows[0]["status"] == "APPROVED"
     assert rows[0]["tier"] == "medium"
+    eng2.rehearse(exp_id, [__import__("sys").executable, "-c", "pass"], ".")
     assert eng2.deploy(exp_id) is True
 
 

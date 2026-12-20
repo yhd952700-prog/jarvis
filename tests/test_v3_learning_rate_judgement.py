@@ -68,6 +68,7 @@ class TestEvolutionCountsGuard:
         res = eng.benchmark_counts(eid, successes=90, trials=100)
         assert res["improved"] is True
         assert eng.approve(eid, approver="alice") is True
+        eng.rehearse(eid, [__import__("sys").executable, "-c", "pass"], ".")
         assert eng.deploy(eid) is True
         assert eng.get(eid).status == ExperimentStatus.APPLIED
 

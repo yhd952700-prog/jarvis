@@ -164,6 +164,9 @@ def test_evolution_high_deploy_gate_unapproved_never_applies(tmp_path):
                          proposer="bot-a")
     eng.benchmark(exp_id, 2.0)
     assert eng.approve(exp_id, "root", owner_approved=True) is True
+    # 未演练先拦（沙盒演练门与发布门双过才应用）
+    assert eng.deploy(exp_id) is False and len(cards) == 0
+    eng.rehearse(exp_id, [__import__("sys").executable, "-c", "pass"], ".")
     # deploy 只生成发布门待办, 未批准不应用
     assert eng.deploy(exp_id) is False
     assert eng.get(exp_id).status.value == "APPROVED"
@@ -247,6 +250,7 @@ def test_decision_funnel_escalate_and_evolution_gate(tmp_path, monkeypatch):
                              category="core_code", proposer="bot-a")
         eng.benchmark(exp_id, 2.0)
         assert eng.approve(exp_id, "root", owner_approved=True) is True
+        eng.rehearse(exp_id, [__import__("sys").executable, "-c", "pass"], ".")
         assert eng.deploy(exp_id) is False  # 只建发布门待办
         gate_id = eng.get(exp_id).deploy_gate_approval_id
         assert gate_id and store.get_approval(gate_id)["kind"] == (
