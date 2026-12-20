@@ -127,17 +127,39 @@ def hostname_of(value: str) -> str:
     return text.split(":", 1)[0]
 
 
-def _origin_hostname(origin: str) -> str:
-    """从 Origin URL 取主机名；非法/``null`` 返回空串。"""
-    from urllib.parse import urlsplit
+def _parse_origin(origin: str):
+    """Origin 严格解析单出口：判定归 yarl 唯一权威
+    （``src/common/url_parse``，与 a2a WS Origin 同法），不再手写
+    urlsplit 切分。Origin 必须是 RFC 6454 序列化形
+    ``http(s)://host[:port]``：带 userinfo 的伪 Origin
+    （``http://127.0.0.1@evil.example``）、ftp 等非 http(s) scheme、
+    path/query/fragment、坏端口/非规范 IP 一律 fail-closed 返回
+    ``None``；配置白名单常见的尾随 ``/`` 保留兼容。IDN 归一为
+    A-label（``host_ascii``），与浏览器实际发送的 Host/Origin 一致。
+    """
+    from ..common.url_parse import UrlParseError, parse_absolute_url
 
+    raw = (origin or "").strip()
+    if not raw:
+        return None
     try:
-        parsed = urlsplit((origin or "").strip())
-    except ValueError:
-        return ""
-    if parsed.scheme not in ("http", "https"):
-        return ""
-    return (parsed.hostname or "").lower()
+        parsed = parse_absolute_url(raw, allowed_schemes=("http", "https"))
+    except UrlParseError:
+        return None
+    if (
+        parsed.has_userinfo
+        or parsed.has_fragment
+        or parsed.query_string
+        or parsed.path not in ("", "/")
+    ):
+        return None
+    return parsed
+
+
+def _origin_hostname(origin: str) -> str:
+    """从 Origin URL 取主机名（A-label）；非法/``null`` 返回空串。"""
+    parsed = _parse_origin(origin)
+    return parsed.host_ascii if parsed is not None else ""
 
 
 def canonical_origin(origin: str) -> str:
@@ -147,25 +169,13 @@ def canonical_origin(origin: str) -> str:
     跨站。只比主机名会让 ``http://127.0.0.1:9999``、``https://127.0.0.1``
     这类"同主机"来源绕过写方法守卫，等于没有校验。
     """
-    from urllib.parse import urlsplit
-
-    raw = (origin or "").strip()
-    if not raw:
+    parsed = _parse_origin(origin)
+    if parsed is None:
         return ""
-    try:
-        parsed = urlsplit(raw)
-        scheme = (parsed.scheme or "").lower()
-        host = (parsed.hostname or "").lower()
-        port = parsed.port
-    except ValueError:
-        return ""
-    if scheme not in ("http", "https") or not host:
-        return ""
-    if port is None:
-        port = 443 if scheme == "https" else 80
+    host = parsed.host_ascii
     if ":" in host:  # IPv6 字面量在拼接时还原方括号
         host = f"[{host}]"
-    return f"{scheme}://{host}:{port}"
+    return f"{parsed.scheme}://{host}:{parsed.port}"
 
 
 def resolve_listen_port() -> int | None:
@@ -216,18 +226,12 @@ def loopback_origin_allowed(
     """
     if not listen_port or not _is_loopback_address(client_host):
         return False
-    from urllib.parse import urlsplit
-
-    try:
-        parsed = urlsplit((origin or "").strip())
-        port = parsed.port
-    except ValueError:
+    parsed = _parse_origin(origin)
+    if parsed is None or parsed.scheme != "http":
         return False
-    if (parsed.scheme or "").lower() != "http":
+    if parsed.host_ascii not in _LOOPBACK_ORIGIN_HOSTS:
         return False
-    if (parsed.hostname or "").lower() not in _LOOPBACK_ORIGIN_HOSTS:
-        return False
-    return port == listen_port
+    return parsed.port == listen_port
 
 
 def development_loopback_origins() -> list:
@@ -1204,26 +1208,17 @@ class HostGuardMiddleware:
         """
         if not _is_loopback_address(client_host):
             return False
-        from urllib.parse import urlsplit
-
-        try:
-            parsed = urlsplit((origin or "").strip())
-            origin_port = parsed.port
-        except ValueError:
+        parsed = _parse_origin(origin)
+        if parsed is None or parsed.scheme != "http":
             return False
-        if (parsed.scheme or "").lower() != "http":
+        if parsed.host_ascii not in _LOOPBACK_ORIGIN_HOSTS:
             return False
-        if (parsed.hostname or "").lower() not in _LOOPBACK_ORIGIN_HOSTS:
+        # Host 头按同一 yarl 权威解析（带 userinfo/path 的伪 Host、
+        # 坏端口一律 fail-closed）；缺省端口即 http 默认 80。
+        host = _parse_origin(f"http://{(raw_host or '').strip()}")
+        if host is None or host.host_ascii not in _LOOPBACK_ORIGIN_HOSTS:
             return False
-        host = hostname_of(raw_host)
-        if host not in _LOOPBACK_ORIGIN_HOSTS:
-            return False
-        # Host 头端口：显式写出才有；缺省即 http 默认 80。
-        host_port = 80
-        tail = (raw_host or "").strip().rsplit(":", 1)
-        if len(tail) == 2 and tail[1].isdigit():
-            host_port = int(tail[1])
-        return (origin_port or 80) == host_port
+        return parsed.port == host.port
 
     def _lan_origin_allowed(self, origin: str, raw_host: str) -> bool:
         """对外绑定时，放行「本机 LAN IP + 实际端口」的同源写请求。

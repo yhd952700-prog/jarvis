@@ -70,6 +70,7 @@ export interface OrgEmployee {
 export interface OrgSnapshot {
   employees: OrgEmployee[]; availWidth: number; jarvisId: string;
   spaces: { id: string; name: string }[];
+  formationText?: string;
 }
 export interface OrgBridge {
   onPick(id: string): void; onCreate(): void;
@@ -157,6 +158,9 @@ function OrgStaticView({ snap, bridge }: { snap: OrgSnapshot; bridge: OrgBridge 
       <div style={{ color: "var(--ink3)", fontSize: "var(--fs-13)" }}>管理所有空间与员工</div>
     </div>
   ) : null;
+  const formation = snap.formationText ? (
+    <div className="next-steps" role="status">{snap.formationText}</div>
+  ) : null;
   if (!snap.employees.length)
     return (<>{root}
       <div className="empty-state">
@@ -213,7 +217,7 @@ function OrgStaticView({ snap, bridge }: { snap: OrgSnapshot; bridge: OrgBridge 
         screenReaderInstructions: { draggable: JARVIS_DND_INSTRUCTIONS },
       }}
     >
-      {root}
+      {root}{formation}
       {snap.spaces.length > 0 && (
         <div className="dnd-emp-strip" aria-label="拖员工到空间改归属">
           <span className="sub">拖员工到空间改归属：</span>
