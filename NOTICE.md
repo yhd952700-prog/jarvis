@@ -203,3 +203,30 @@ Tanner Linsley): `frontend/src/workbench/virtual-list.tsx` uses
 authority for the roster/chat/task lists — only visible rows are
 mounted; the former roster show-more window and full-list renders
 are deleted, no dual implementation.
+
+File preview lazy chunk (2026-12-19, frontend suggestion B slice A):
+`frontend/src/workbench/file-preview-chunk.tsx` is built as an
+independent lazy ES chunk (`ui2-clean/assets/file-preview.js`,
+synced to `ui2-workbench/assets/`) dynamic-imported only when a
+PDF / spreadsheet / CSV preview opens; the first-screen islands
+bundle carries none of it. It uses pdfjs-dist 6.5.438 (Apache
+License 2.0, Mozilla PDF.js; worker emitted as the sibling asset
+`file-preview-pdf.worker.js`), read-excel-file 9.3.30 (MIT
+License, Copyright (c) 2018 gitlab.com/catamphetamine; transitive
+fflate 0.8.4, saxen 12.1.0, unzipper-esm 0.13.3, worker-f 0.1.26,
+all MIT) for .xlsx, and papaparse 5.7.2 (MIT License, Copyright
+(c) 2015 Matthew Holt) for .csv -- all from npm, licences verified
+in each package directory, full texts in
+`docs/compliance/licenses/`. Bytes come only through the existing
+JarvisAdapter.downloadFile channel (GET /v1/files/download); the
+chunk parses those bytes and never fetches /v1 itself.
+dnd-kit (MIT License, Copyright (c) 2021, Claudéric Demers):
+`frontend/src/workbench/task-island.tsx`,
+`frontend/src/workbench/org-stage-island.tsx`, and
+`frontend/src/workbench/dnd-shared.ts` use @dnd-kit/core 6.3.1
+(with @dnd-kit/accessibility 3.1.1 and @dnd-kit/utilities 3.2.2,
+both MIT, and tslib 2.9.1, 0BSD) as the workbench's single
+drag-and-drop authority: task cards drag onto employees/status
+columns and employees drag onto Spaces, saving through the
+existing backend faces. Full license text:
+packaging/licenses/dnd-kit-MIT.txt.

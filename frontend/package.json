@@ -1,5 +1,6 @@
 {
   "dependencies": {
+    "@dnd-kit/core": "6.3.1",
     "@tanstack/react-virtual": "3.15.4",
     "@use-gesture/react": "10.3.1",
     "@xterm/addon-fit": "^0.11.0",
@@ -8,12 +9,16 @@
     "downshift": "9.6.0",
     "i18next": "23.16.8",
     "monaco-editor": "0.58.0",
+    "papaparse": "^5.7.2",
+    "pdfjs-dist": "^6.5.438",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
+    "read-excel-file": "^9.3.30",
     "uplot": "1.6.32"
   },
   "description": "Jarvis workbench islands (roster/chat/create) built and injected into ui2-clean/index.html; sole frontend component layer",
   "devDependencies": {
+    "@types/papaparse": "^5.5.3",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.3",
@@ -40,7 +45,8 @@
     "build:org-flow": "vite build --config vite.org-flow.config.ts",
     "build:xterm": "vite build --config vite.xterm.config.ts",
     "gate:budget": "python3 ../scripts/frontend_gates.py budget",
-    "gate:visual": "python3 ../scripts/frontend_gates.py visual"
+    "gate:visual": "python3 ../scripts/frontend_gates.py visual",
+    "build:file-preview": "vite build --config vite.file-preview.config.ts"
   },
   "type": "module",
   "version": "2.0.2"

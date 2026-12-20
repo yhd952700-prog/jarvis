@@ -907,6 +907,31 @@ body.mobile button{min-height:44px;min-width:44px}
 .usage-chart .u-hz .u-cursor-x{height:100%;border-right:1px dashed var(--ink3)}
 .usage-chart .u-hz .u-cursor-y{width:100%;border-bottom:1px dashed var(--ink3)}
 .usage-chart .u-axis.u-off,.usage-chart .u-select.u-off,.usage-chart .u-cursor-x.u-off,.usage-chart .u-cursor-y.u-off,.usage-chart .u-cursor-pt{display:none}
+/* 拖拽排任务/员工归属(@dnd-kit/core 唯一拖拽权威,fe-preview B) */
+.dnd-hint{margin:0 0 10px}
+.dnd-emp-strip{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.dnd-drop{display:inline-flex;align-items:center;min-height:36px;padding:6px 14px;border:1px dashed var(--border-strong);border-radius:999px;background:var(--raised);color:var(--ink);font-size:14px}
+.dnd-drop.is-over{border-style:solid;border-color:var(--blue);background:var(--surface-selected)}
+.dnd-cols{display:flex;gap:10px;overflow-x:auto;padding-bottom:8px;align-items:flex-start}
+.dnd-col{flex:1 1 148px;min-width:148px;min-height:120px;border:1px solid var(--line);border-radius:14px;background:var(--panel);padding:10px}
+.dnd-col.is-over{border-color:var(--blue);background:var(--surface-selected)}
+.dnd-col.is-system{opacity:.75}
+.dnd-col-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-size:14px}
+.dnd-col-head span{color:var(--ink3);font-size:12px}
+.dnd-col-note{color:var(--ink3);font-size:12px;margin:0 0 8px}
+.dnd-card{border:1px solid var(--line);border-radius:12px;background:var(--raised);padding:10px;margin-bottom:8px;font-size:14px;overflow-wrap:anywhere}
+.dnd-card small{display:block;color:var(--ink3);font-size:12px;margin-top:2px}
+.dnd-card.is-dragging,.org-node.is-dragging{opacity:.45}
+.dnd-card-head{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
+.dnd-handle{flex:none;width:32px;height:32px;border:0;border-radius:8px;background:transparent;color:var(--ink3);cursor:grab;touch-action:none;font-size:16px;line-height:1}
+.dnd-handle:hover{background:var(--surface-chip);color:var(--ink)}
+.dnd-handle:disabled{cursor:default;opacity:.35}
+.dnd-card-acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.dnd-card-acts select{min-height:36px;max-width:100%;border:1px solid var(--line);border-radius:10px;padding:0 8px;background:var(--raised);color:var(--ink);font-size:13px}
+.dnd-error{color:var(--red);margin:0 0 10px;font-size:14px}
+.dnd-overlay{box-shadow:0 10px 28px var(--comp-overlay);margin:0;min-width:180px}
+.org-drag-handle{position:absolute;top:2px;right:2px;z-index:2}
+@media (max-width:640px){.dnd-col{flex-basis:78vw}}
 </style><script>
 /*__JARVIS_ISLANDS_START__
 __JARVIS_ISLANDS_END__*/
@@ -3908,8 +3933,24 @@ Error generating stack: `+l.message+`
   function listTasks(status,spaceId,sort){var sm={newest:["created_at","desc"],oldest:["created_at","asc"],updated:["updated_at","desc"],title:["title","asc"]}[sort]||["created_at","desc"];return request("/v1/tasks"+qsOf([["limit",50],["status",status],["space_id",spaceId],["sort_by",sm[0]],["sort_order",sm[1]]]))}
   function getTask(id,spaceId){return request("/v1/tasks/"+encodeURIComponent(id)+qsOf([["space_id",spaceId]]))}
   function retryTask(id,spaceId){return request("/v1/tasks/"+encodeURIComponent(id)+"/retry"+qsOf([["space_id",spaceId]]),{method:"POST",body:{}})}
-  function cancelTask(id,spaceId){return request("/v1/tasks/batch"+qsOf([["space_id",spaceId]]),
-    {method:"POST",body:{task_ids:[id],action:"set_status",status:"cancelled"}})}
+  function batchTask(id,body,spaceId){
+    return request("/v1/tasks/batch"+qsOf([["space_id",spaceId]]),
+      {method:"POST",body:Object.assign({task_ids:[id]},body)})
+      .then(function(d){
+        var r=d&&d.results&&d.results[0];
+        if(!r||r.status!=="ok")
+          throw new Error((r&&(r.message||r.code))||"任务保存被拒绝");
+        return d})}
+  function cancelTask(id,spaceId){
+    return batchTask(id,{action:"set_status",status:"cancelled"},spaceId)}
+  /* 拖拽看板改派/改状态:同一 batch 真接口(assign/set_status),
+     assignee_type=employee 带不可变员工 id,Space 由服务端按
+     负责人解析;执行/验证状态前端不提供拖入。 */
+  function reassignTask(id,employeeId,employeeName,spaceId){
+    return batchTask(id,{action:"assign",assignee_type:"employee",
+      assignee_id:employeeId,assignee_name:employeeName||""},spaceId)}
+  function setTaskStatus(id,status,spaceId){
+    return batchTask(id,{action:"set_status",status:status},spaceId)}
   function assignTask(agentId,instruction){return request("/v1/goals/assign",
     {method:"POST",body:{agent_id:agentId,instruction:instruction,background:true}})}
   /* 任务市场:候选信誉/负载+开放任务+审查独立性只读面,认领/自动
@@ -5013,33 +5054,6 @@ Error generating stack: `+l.message+`
       "/material-supplied",
       { method: "POST", body: { bot_id: String(botId || "") } });
   }
-  /* connectAvatarSSE：单接缝 SSE（snapshot 对齐 + changed 增量），
-     复用 avatarStream 的鉴权 fetch 流；断线由页面 living 模块重连。 */
-  function connectAvatarSSE(onEvent, onError) {
-    function conv(it) {
-      if (!it) return null;
-      return { botId: String(it.bot_id || ""), state: String(it.state || "offline"),
-        seq: Number(it.seq || 0), activity: it.activity || null,
-        detail: it.detail || {},
-        blockedTasks: Array.isArray(it.blockedTasks) ? it.blockedTasks
-          : (Array.isArray(it.blocked_tasks) ? it.blocked_tasks : []),
-        waitingTasks: Array.isArray(it.waitingTasks) ? it.waitingTasks
-          : (Array.isArray(it.waiting_tasks) ? it.waiting_tasks : []) };
-    }
-    var handle = avatarStream({
-      onSnapshot: function (snap) {
-        var items = (snap.employees || []).map(conv).filter(Boolean);
-        if (snap.jarvis) items.push(conv(snap.jarvis));
-        onEvent({ type: "snapshot", seq: snap.seq || 0, employees: items });
-      },
-      onChanged: function (it) {
-        var item = conv(it);
-        if (item) onEvent({ type: "changed", seq: item.seq, employee: item });
-      }
-    });
-    handle.done.catch(function (e) { if (onError) onError(e); });
-    return handle;
-  }
   /* ㉑ 旧 fork 缺失面重接（F-02 登记 A 组）：创建草稿/邮箱校验、
      botconsole 观察接管、桌面会话、成果下载、pages35 例程/技能库/
      企业知识/身份/运维/备份/支持工单等真端点，单实现不双写。 */
@@ -5157,67 +5171,9 @@ Error generating stack: `+l.message+`
                      ? d.matches_allowed_domains : null };
       });
   }
-  function observeBot(botId) {
-    return request("/v1/ops/bots/" + enc(botId) + "/observe").then(function (d) {
-      return {
-        botId: String((d && d.bot_id) || botId),
-        state: (d && d.state) || null,
-        currentItemId: (d && d.current_item_id) || null,
-        takenOver: !!(d && d.taken_over),
-        dispatchBlocked: !!(d && d.dispatch_blocked),
-        recentActivity: ((d && d.recent_activity) || []).map(function (a) {
-          return { eventType: String(a.event_type || ""), outcome: String(a.outcome || ""),
-                   timestamp: a.timestamp || null,
-                   correlationId: a.correlation_id ? String(a.correlation_id) : "" };
-        })
-      };
-    });
-  }
-  function takeoverBot(botId) {
-    return request("/v1/ops/bots/" + enc(botId) + "/takeover", { method: "POST", body: {} })
-      .then(function (d) { return { takenOver: !!(d && d.taken_over),
-        dispatchBlocked: !!(d && d.dispatch_blocked) }; });
-  }
-  function releaseBot(botId) {
-    return request("/v1/ops/bots/" + enc(botId) + "/release", { method: "POST", body: {} })
-      .then(function (d) { return { takenOver: !!(d && d.taken_over),
-        released: !!(d && d.released),
-        dispatchBlocked: !!(d && d.dispatch_blocked) }; });
-  }
-  function mapDesktopSession(s) {
-    if (!s || !s.session_id) return null;
-    return { sessionId: String(s.session_id), botKey: String(s.bot_key || ""),
-      actor: String(s.actor || ""), status: String(s.status || ""),
-      paused: !!s.paused, holder: s.holder ? String(s.holder) : "",
-      pendingApprovalId: s.pending_approval_id ? String(s.pending_approval_id) : "",
-      desktopBackend: String(s.desktop_backend || ""),
-      desktopBackendReal: !!s.desktop_backend_real,
-      browserBackend: String(s.browser_backend || ""),
-      browserBackendReal: !!s.browser_backend_real };
-  }
-  function desktopSessionControl(sessionId, action) {
-    if (["pause", "resume", "close"].indexOf(action) < 0) {
-      return Promise.reject(err("bad_action", "未知桌面会话动作：" + action));
-    }
-    return request("/v1/desktop-control/sessions/" + enc(sessionId) + "/" + action,
-      { method: "POST", body: {} }).then(function (d) {
-        return mapDesktopSession(d && d.session);
-      });
-  }
-  function startDesktopSession(botId) {
-    return request("/v1/desktop-control/sessions", { method: "POST",
-      body: { bot_key: String(botId), actor: String(botId) } })
-      .then(function (d) { return mapDesktopSession(d && d.session); });
-  }
   function blobUrl(path) {
     return requestBlob(path).then(function (blob) {
       return URL.createObjectURL(blob); });
-  }
-  function desktopScreenUrl(sessionId) {
-    return blobUrl("/v1/desktop-control/sessions/" + enc(sessionId) + "/screen");
-  }
-  function browserScreenUrl(botId) {
-    return blobUrl("/v1/desktop-control/bots/" + enc(botId) + "/browser/screen");
   }
   function routinesSummary() { return request("/v1/routines/summary"); }
   function teamFormation() { return request("/v1/team"); }
@@ -5276,9 +5232,6 @@ Error generating stack: `+l.message+`
   }
   function opsDailySummary() { return request("/v1/ops/daily-summary"); }
   function opsTokenRanking() { return request("/v1/ops/token-efficiency/ranking"); }
-  function replaceHostAllowlist(body) {
-    return request("/v1/owner/host-command/allowlist", { method: "PUT", body: body || {} });
-  }
   function getSupportTicket(ticketId) {
     return request("/v1/support/tickets/" + enc(needId(ticketId, "工单 ID")));
   }
@@ -5330,14 +5283,12 @@ Error generating stack: `+l.message+`
 
   window.JarvisAdapter = {
     live: live,
-    createBotDraft: createBotDraft, confirmBotDraft: confirmBotDraft, discardBotDraft: discardBotDraft, checkMemberEmail: checkMemberEmail, observeBot: observeBot, takeoverBot: takeoverBot, releaseBot: releaseBot, desktopSessionControl: desktopSessionControl, startDesktopSession: startDesktopSession, desktopScreenUrl: desktopScreenUrl, browserScreenUrl: browserScreenUrl, routinesSummary: routinesSummary, teamFormation: teamFormation, proactiveGoalWatch: proactiveGoalWatch, pendingReminders: pendingReminders, ackReminderDelivery: ackReminderDelivery, updateReminder: updateReminder, toolWhitelist: toolWhitelist, skillLibraryCategories: skillLibraryCategories, skillLibraryUsage: skillLibraryUsage, skillBindings: skillBindings, skillAudit: skillAudit, listPlugins: listPlugins, listMemoryDecisions: listMemoryDecisions, knowledgeEnterpriseStatus: knowledgeEnterpriseStatus, listEnterpriseDocuments: listEnterpriseDocuments, expiringEnterpriseDocuments: expiringEnterpriseDocuments, networkEgress: networkEgress, identitySummary: identitySummary, identityPrincipals: identityPrincipals, identityPermissions: identityPermissions, opsFleet: opsFleet, opsInbox: opsInbox, opsRouting: opsRouting, setOpsBalanceAlert: setOpsBalanceAlert, opsLedgerDrilldown: opsLedgerDrilldown, opsDailySummary: opsDailySummary, opsTokenRanking: opsTokenRanking, replaceHostAllowlist: replaceHostAllowlist, getSupportTicket: getSupportTicket, dashboardAnalytics: dashboardAnalytics, readyCheck: readyCheck, testConnection: testConnection, listGlobalLegacy: listGlobalLegacy, claimGlobalLegacy: claimGlobalLegacy, defaultAvatarId: defaultAvatarId,
-    standalone: standalone,
+    createBotDraft: createBotDraft, confirmBotDraft: confirmBotDraft, discardBotDraft: discardBotDraft, checkMemberEmail: checkMemberEmail, routinesSummary: routinesSummary, pendingReminders: pendingReminders, ackReminderDelivery: ackReminderDelivery, updateReminder: updateReminder, toolWhitelist: toolWhitelist, skillLibraryCategories: skillLibraryCategories, skillLibraryUsage: skillLibraryUsage, skillBindings: skillBindings, skillAudit: skillAudit, listPlugins: listPlugins, listMemoryDecisions: listMemoryDecisions, knowledgeEnterpriseStatus: knowledgeEnterpriseStatus, listEnterpriseDocuments: listEnterpriseDocuments, expiringEnterpriseDocuments: expiringEnterpriseDocuments, networkEgress: networkEgress, identitySummary: identitySummary, identityPrincipals: identityPrincipals, identityPermissions: identityPermissions, opsFleet: opsFleet, opsInbox: opsInbox, opsRouting: opsRouting, setOpsBalanceAlert: setOpsBalanceAlert, opsLedgerDrilldown: opsLedgerDrilldown, opsDailySummary: opsDailySummary, opsTokenRanking: opsTokenRanking, getSupportTicket: getSupportTicket, dashboardAnalytics: dashboardAnalytics, readyCheck: readyCheck, testConnection: testConnection, listGlobalLegacy: listGlobalLegacy, claimGlobalLegacy: claimGlobalLegacy, 
     modeReason: modeReason,
     apiRejected: apiRejected,
     apiBase: apiBase,
     connected: function () { return !!token; },
     sessionInfo: function () { return sessionInfo; },
-    jarvisBotId: function () { return jarvisBotId; },
     errorText: errorText,
     connect: connect,
     listEmployees: listEmployees,
@@ -5421,6 +5372,7 @@ Error generating stack: `+l.message+`
     deleteEmployeeBudget: deleteEmployeeBudget,
     listTasks: listTasks, getTask: getTask, retryTask: retryTask,
     cancelTask: cancelTask, assignTask: assignTask,
+    reassignTask: reassignTask, setTaskStatus: setTaskStatus,
     teamMarket: teamMarket, claimMarketTask: claimMarketTask,
     autoAssignMarketTask: autoAssignMarketTask,
     workflowRuns: workflowRuns,
@@ -5465,12 +5417,11 @@ Error generating stack: `+l.message+`
     opsDeviceRevoke: opsDeviceRevoke, opsDiagnostics: opsDiagnostics,
     startupPlugins: startupPlugins,
     listRoutines: listRoutines, createRoutine: createRoutine, updateRoutine: updateRoutine, setRoutineEnabled: setRoutineEnabled, runRoutine: runRoutine, skipNextRoutine: skipNextRoutine, deleteRoutine: deleteRoutine, routineRuns: routineRuns, shareRoutine: shareRoutine, importRoutineShare: importRoutineShare, setRoutinesPauseAll: setRoutinesPauseAll, listReminders: listReminders, createReminder: createReminder, deleteReminder: deleteReminder,
-    listTeachDrafts: listTeachDrafts, confirmTeachDraft: confirmTeachDraft, discardTeachDraft: discardTeachDraft, listInbox: listInbox, inboxSummary: inboxSummary, markInboxRead: markInboxRead, governanceStatus: governanceStatus, governancePause: governancePause, governanceResume: governanceResume, governanceEmergencyStop: governanceEmergencyStop, governanceEmergencyStopClear: governanceEmergencyStopClear, governanceClaims: governanceClaims, grantTool: grantTool, revokeTool: revokeTool, verificationChecklist: verificationChecklist, checkVerificationItem: checkVerificationItem, listSkillBindings: listSkillBindings, setSkillEnabled: setSkillEnabled, listMemoryEntries: listMemoryEntries, memoryLayers: memoryLayers, exportMemory: exportMemory, deleteMemoryEntry: deleteMemoryEntry, knowledgeStatus: knowledgeStatus, listKnowledgeDocuments: listKnowledgeDocuments, searchKnowledge: searchKnowledge, deleteKnowledgeDocument: deleteKnowledgeDocument, readFileContent: readFileContent, downloadFile: downloadFile, aboutInfo: aboutInfo, systemHealth: systemHealth, connectionDetail: connectionDetail, startConnectionOAuth: startConnectionOAuth, revokeConnection: revokeConnection, setConnectionVisibleBots: setConnectionVisibleBots, connectWordpress: connectWordpress, connectNotion: connectNotion, connectSlack: connectSlack, opsLayer0: opsLayer0, opsUnitCost: opsUnitCost, opsBalanceAlerts: opsBalanceAlerts, opsTokenWeekly: opsTokenWeekly, opsLockStatus: opsLockStatus, opsLock: opsLock, opsUnlock: opsUnlock, opsSetLockPassword: opsSetLockPassword, opsClearLockPassword: opsClearLockPassword, opsControl: opsControl, setEmployeeBudget: setEmployeeBudget, hostAllowlist: hostAllowlist, hostAllowlistVersions: hostAllowlistVersions, addHostAllowlist: addHostAllowlist, deleteHostAllowlist: deleteHostAllowlist, rollbackHostAllowlist: rollbackHostAllowlist, backupStatus: backupStatus, backupRunNow: backupRunNow, backupRestoreLatest: backupRestoreLatest, backupExportBundle: backupExportBundle, submitFeedback: submitFeedback, listSupportTickets: listSupportTickets, setSupportTicketStatus: setSupportTicketStatus, closeSupportTicket: closeSupportTicket, myDataExport: myDataExport, deleteMyDataPreview: deleteMyDataPreview, deleteMyDataConfirm: deleteMyDataConfirm, dashboardSummary: dashboardSummary, systemMetrics: systemMetrics, listAlerts: listAlerts, alertRules: alertRules, dashboardActivity: dashboardActivity, dashboardRoster: dashboardRoster, pendingPolicyApprovals: pendingPolicyApprovals, productionPreflight: productionPreflight, listSelfModProposals: listSelfModProposals, getSelfModProposal: getSelfModProposal, selfModConfirmTest: selfModConfirmTest, selfModRunOnCopy: selfModRunOnCopy, selfModConfirmPromote: selfModConfirmPromote, selfModFinalize: selfModFinalize, selfModRollback: selfModRollback, vaultGeneratePassword: vaultGeneratePassword, vaultPasswordStrength: vaultPasswordStrength, vaultExportMasked: vaultExportMasked, accountSettings: accountSettings, updateAccountSettings: updateAccountSettings, saveTimezone: saveTimezone, searchBots: searchBots, searchSessions: searchSessions, globalSearch: globalSearch, healthBar: healthBar, downloadMyDataZip: downloadMyDataZip, downloadOpsLedger: downloadOpsLedger, importSkill: importSkill, desktopDownloadLink: desktopDownloadLink, loadConnections: loadConnections,
+    listTeachDrafts: listTeachDrafts, confirmTeachDraft: confirmTeachDraft, discardTeachDraft: discardTeachDraft, listInbox: listInbox, inboxSummary: inboxSummary, markInboxRead: markInboxRead, governanceStatus: governanceStatus, governancePause: governancePause, governanceResume: governanceResume, governanceEmergencyStop: governanceEmergencyStop, governanceEmergencyStopClear: governanceEmergencyStopClear, governanceClaims: governanceClaims, grantTool: grantTool, revokeTool: revokeTool, verificationChecklist: verificationChecklist, checkVerificationItem: checkVerificationItem, listSkillBindings: listSkillBindings, setSkillEnabled: setSkillEnabled, listMemoryEntries: listMemoryEntries, memoryLayers: memoryLayers, exportMemory: exportMemory, deleteMemoryEntry: deleteMemoryEntry, knowledgeStatus: knowledgeStatus, listKnowledgeDocuments: listKnowledgeDocuments, searchKnowledge: searchKnowledge, deleteKnowledgeDocument: deleteKnowledgeDocument, readFileContent: readFileContent, downloadFile: downloadFile, aboutInfo: aboutInfo, systemHealth: systemHealth, connectionDetail: connectionDetail, startConnectionOAuth: startConnectionOAuth, revokeConnection: revokeConnection, setConnectionVisibleBots: setConnectionVisibleBots, connectWordpress: connectWordpress, connectNotion: connectNotion, connectSlack: connectSlack, opsLayer0: opsLayer0, opsUnitCost: opsUnitCost, opsBalanceAlerts: opsBalanceAlerts, opsTokenWeekly: opsTokenWeekly, opsLockStatus: opsLockStatus, opsLock: opsLock, opsUnlock: opsUnlock, opsSetLockPassword: opsSetLockPassword, opsClearLockPassword: opsClearLockPassword, opsControl: opsControl, setEmployeeBudget: setEmployeeBudget, hostAllowlist: hostAllowlist, hostAllowlistVersions: hostAllowlistVersions, addHostAllowlist: addHostAllowlist, deleteHostAllowlist: deleteHostAllowlist, rollbackHostAllowlist: rollbackHostAllowlist, backupStatus: backupStatus, backupRunNow: backupRunNow, backupRestoreLatest: backupRestoreLatest, backupExportBundle: backupExportBundle, submitFeedback: submitFeedback, listSupportTickets: listSupportTickets, setSupportTicketStatus: setSupportTicketStatus, closeSupportTicket: closeSupportTicket, myDataExport: myDataExport, deleteMyDataPreview: deleteMyDataPreview, deleteMyDataConfirm: deleteMyDataConfirm, dashboardSummary: dashboardSummary, systemMetrics: systemMetrics, listAlerts: listAlerts, alertRules: alertRules, dashboardActivity: dashboardActivity, dashboardRoster: dashboardRoster, pendingPolicyApprovals: pendingPolicyApprovals, productionPreflight: productionPreflight, listSelfModProposals: listSelfModProposals, getSelfModProposal: getSelfModProposal, selfModConfirmTest: selfModConfirmTest, selfModRunOnCopy: selfModRunOnCopy, selfModConfirmPromote: selfModConfirmPromote, selfModFinalize: selfModFinalize, selfModRollback: selfModRollback, vaultGeneratePassword: vaultGeneratePassword, vaultPasswordStrength: vaultPasswordStrength, vaultExportMasked: vaultExportMasked, accountSettings: accountSettings, updateAccountSettings: updateAccountSettings, saveTimezone: saveTimezone, globalSearch: globalSearch, healthBar: healthBar, downloadMyDataZip: downloadMyDataZip, downloadOpsLedger: downloadOpsLedger, importSkill: importSkill, desktopDownloadLink: desktopDownloadLink, loadConnections: loadConnections,
     listSkillDrafts: listSkillDrafts, decideSkillDraft: decideSkillDraft,
     listSkillDraftApprovals: listSkillDraftApprovals,
     decideSkillDraftApproval: decideSkillDraftApproval,
     disposeApprovalCard: disposeApprovalCard,
-    listSubscriptionPresets: listSubscriptionPresets,
     startOAuth: startOAuth, completeOAuth: completeOAuth,
     oidcDiscover: oidcDiscover, refreshOAuth: refreshOAuth,
     setProviderOwnership: setProviderOwnership,
@@ -5481,12 +5432,10 @@ Error generating stack: `+l.message+`
     registerPushSubscription: registerPushSubscription,
     unregisterPushSubscription: unregisterPushSubscription,
     sendPushTest: sendPushTest,
-    enc: enc, needId: needId,
     crossDeviceVersion: crossDeviceVersion,
     bindDeviceEmployee: bindDeviceEmployee,
     unbindDeviceEmployee: unbindDeviceEmployee,
     supplyMaterial: supplyMaterial,
-    connectAvatarSSE: connectAvatarSSE,
     searchAllFiles: searchAllFiles,
     spaceSharedPath: spaceSharedPath
   };
@@ -5683,7 +5632,8 @@ function orgStageBoot(){if(__orgStage)return __orgStage;
  if(!window.JarvisIslandsBoot||!JarvisIslandsBoot.mountOrgStageIsland)return null;
  __orgStage=JarvisIslandsBoot.mountOrgStageIsland({
   nav:{onShow:v=>show(v)},
-  org:{onPick:id=>pick(id),onCreate:()=>openCreate()},
+  org:{onPick:id=>pick(id),onCreate:()=>openCreate(),
+    onMoveEmployee:(id,companyId)=>window.jcMoveEmployeeTo&&jcMoveEmployeeTo(id,companyId)},
   spaces:{onOpen:id=>openCompany(id)},
   company:{onPick:id=>pick(id),onBack:()=>backFromSpace(),
    onAddTask:t=>addCoTask(t),onToggleTask:i=>toggleCoTask(i),
@@ -6021,10 +5971,12 @@ function renderOrg(){teamFormationLoad();
  const w=$(_m?"#phOrgWrap":"#orgWrap");if(!w)return;
  const isl=orgStageBoot();if(!isl)return;
  const avail=w.clientWidth>0?w.clientWidth:Math.max(320,window.innerWidth-32);
- isl.renderOrg(w.id,{availWidth:avail,jarvisId:JARVIS_ID,formationText:__teamFormationText,
+ isl.renderOrg(w.id,{availWidth:avail,jarvisId:JARVIS_ID,
+  spaces:window.companyOptions?companyOptions():[],formationText:__teamFormationText,
   employees:state.employees.map(e=>{const st=statusOf(e),av=avatarAsset(e);
    return{id:e.id,name:e.name,role:e.role,dept:e.dept,paused:!!e.paused,
-    parentAgentId:e.parentAgentId||"",avatarSrc:av.src,avatarAlt:av.alt,
+    parentAgentId:e.parentAgentId||"",companyId:e.companyId||"",
+    avatarSrc:av.src,avatarAlt:av.alt,
     status:st,statusLabel:STATES[st].n,statusColor:STATES[st].c,
     statusTitle:STATES[st].n+(stateDetailText(e)?" · "+stateDetailText(e):"")}})});}
 function now(){return window.JarvisFormat.formatTime(new Date())}
@@ -9262,6 +9214,7 @@ function taskSnapshot(){
    title:t.title||t.name||t.instruction||"未命名任务",
    status:t.status||"",statusLabel:TST[t.status]||t.status||"",
    assigneeName:t.assignee_name||"",
+   assigneeId:t.assignee_id||"",
    createdAt:t.created_at?String(t.created_at).slice(0,16).replace("T"," "):""}}),
   detail:d?{title:d.title||d.name||"任务",
    statusLabel:TST[d.status]||d.status||"",error:d.error||"",
@@ -9309,7 +9262,23 @@ var taskBridge={
    .then(function(){note("任务已认领");load()}).catch(fail)},
  onMarketAutoAssign:function(taskId){
   JarvisAdapter.autoAssignMarketTask(taskId)
-   .then(function(){note("已自动派工");load()}).catch(fail)}};
+   .then(function(){note("已自动派工");load()}).catch(fail)},
+ onReassign:function(id,employeeId){
+   var emp=emps().filter(function(e){return e.id===employeeId})[0];
+   if(!live()){
+     st.demoTasks.forEach(function(x){if(String(x.id)===id){
+       x.assignee_id=employeeId;x.assignee_name=emp?emp.name:""}});
+     note("演示任务已改派（本机）");render();return Promise.resolve(true)}
+   return JarvisAdapter.reassignTask(id,employeeId,emp?emp.name:"",spaceId())
+     .then(function(){note("任务已改派给"+(emp?emp.name:""));load();return true})
+     .catch(function(e){fail(e);return false})},
+ onSetStatus:function(id,status){
+   if(!live()){
+     st.demoTasks.forEach(function(x){if(String(x.id)===id)x.status=status});
+     note("演示任务状态已改（本机）");render();return Promise.resolve(true)}
+   return JarvisAdapter.setTaskStatus(id,status,spaceId())
+     .then(function(){note("任务状态已保存");load();return true})
+     .catch(function(e){fail(e);return false})}};
 function curatedBody(){
  var card=wkCard([wkEl("div","k","精选记忆（Hermes 有界层）")],
   "margin-bottom:12px");
@@ -11021,14 +10990,16 @@ function place(){if(!menu||!anchor)return;var r=menu.getBoundingClientRect();
  menu.style.top=Math.max(8,Math.min(anchor.y,innerHeight-r.height-8))+"px";
  menu.style.left=Math.max(8,Math.min(anchor.x,innerWidth-r.width-8))+"px"}
 function setPref(k,v){var p=prefs();p[curId]=p[curId]||{};p[curId][k]=v;savePrefs(p)}
-function moveTo(companyId){
- var e=emp(curId);if(!e)return;close();
+function moveEmployeeTo(id,companyId){
+ var e=emp(id);if(!e)return;
  var done=function(){e.companyId=companyId||"";if(companyId&&window.joinCompany)joinCompany(e.id,companyId);if(!LIVE)save();renderAll();toast(companyId?"已移至该空间":"已移出空间")};
  if(LIVE&&window.JarvisAdapter&&JarvisAdapter.updateEmployee){
    var f={name:e.name,desc:e.desc||e.role||"",role:e.role||"",dept:e.dept||"",companyId:companyId||"",spaceId:companyId&&window.JarvisClean&&JarvisClean.space?JarvisClean.space.spaceIdOf(companyId):"",avatar_id:e.avatar_id,model:e.model,backupModel:e.backupModel,memoryScope:e.memoryScope,providerId:e.providerId,skills:e.skills,toolPerm:e.toolPerm,permProfile:e.permProfile,approval:e.approval,parentAgentId:e.parentAgentId||""};
    JarvisAdapter.updateEmployee(e.id,f,e.updatedAt).then(function(ne){Object.assign(e,ne);done()}).catch(function(err){toast("移动失败："+JarvisAdapter.errorText(err))});
  }else done();
 }
+window.jcMoveEmployeeTo=moveEmployeeTo;
+function moveTo(companyId){close();moveEmployeeTo(curId,companyId)}
 function act(a){
  var e=emp(curId),p=prefs()[curId]||{};close();
  if(a==="pin"){setPref("pinned",!p.pinned);renderAll();toast(p.pinned?"已取消置顶":"已置顶")}
@@ -11694,17 +11665,17 @@ function filesBridge(c){
  var A=window.JarvisAdapter;
  function fail(err){c.filesErr=A?A.errorText(err):String(err);mount();
   if(window.toast)toast(c.filesErr)}
- function revoke(){if(c.preview&&c.preview.imageUrl)URL.revokeObjectURL(c.preview.imageUrl)}
+ function revoke(){if(c.preview&&c.preview.blobUrl)URL.revokeObjectURL(c.preview.blobUrl)}
  return{
   formatBytes:function(n){return n==null||!(n>=0)?"":window.JarvisFormat.formatBytes(n)},
   formatDateTime:function(v){return v==null||!(v>0)?"":window.JarvisFormat.formatDateTime(v)},
   onOpen:function(a){if(a.url)window.open(a.url,"_blank")},
   onView:function(a){revoke();
    c.preview={name:a.name,path:a.path,size:a.size,kind:a.kind,content:"",
-    imageUrl:"",loading:true,error:""};c.filesErr="";mount();
+    blobUrl:"",loading:true,error:""};c.filesErr="";mount();
    function done(patch){Object.assign(c.preview,patch);c.preview.loading=false;mount()}
-   (a.kind==="image"?A.downloadFile(a.path).then(function(b){
-      done({imageUrl:URL.createObjectURL(b),size:b&&b.size!=null?b.size:a.size})})
+   ((a.kind==="image"||a.kind==="pdf"||a.kind==="sheet"||a.kind==="csv")?A.downloadFile(a.path).then(function(b){
+      done({blobUrl:URL.createObjectURL(b),size:b&&b.size!=null?b.size:a.size})})
     :A.artifactText(a.path).then(function(d){
       done({content:d.content,size:d.size,path:d.path})}))
     .catch(function(err){done({error:A.errorText(err)})});},
