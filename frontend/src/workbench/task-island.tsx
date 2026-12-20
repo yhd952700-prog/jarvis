@@ -23,6 +23,7 @@
 // as persisted/recovered. Live mode only; demo shows no card.
 import React, { useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { VirtualRows } from "./virtual-list";
 
 export interface IslandTask {
   id: string;
@@ -163,8 +164,14 @@ function TaskList({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) 
         </div>
       ) : (
         <div className="card">
-          {snap.tasks.map((t) => (
-            <div className="work-row" key={t.id}>
+          <VirtualRows
+            count={snap.tasks.length}
+            estimateSize={() => 57}
+            getItemKey={(i) => snap.tasks[i].id}
+            renderRow={(i) => {
+              const t = snap.tasks[i];
+              return (
+            <div className="work-row">
               <div>
                 <b>{t.title}</b>
                 <small>
@@ -197,7 +204,9 @@ function TaskList({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) 
                 )}
               </div>
             </div>
-          ))}
+              );
+            }}
+          />
         </div>
       )}
       {snap.detail && (

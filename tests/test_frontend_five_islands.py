@@ -100,6 +100,7 @@ def test_no_patch_overlap_in_replaced_modules():
         "workbench/task-island.tsx",
         "workbench/terminal-island.tsx",
         "workbench/transcript-follow.ts",
+        "workbench/virtual-list.tsx",
         "workbench/voice-island.tsx"], src_files
     pkg = (ROOT / "frontend/package.json").read_text(encoding="utf-8")
     assert "tailwind" not in pkg and "postcss" not in pkg
@@ -1172,9 +1173,9 @@ def test_fe13_teach_retry_roster_wired():
     and resends the same text as a new turn through the same
     adapter chatStream (new request id, attachments not resent),
     labelled as such on the composer button.
-    (3) Roster show-more: full-list render windowed in the roster
-    island single authority (80 + 显示更多, reset on search/space,
-    selected always visible); host snapshot unchanged."""
+    (3) Roster rows: virtualized through the sole virtual-rows
+    authority (virtual-list.tsx, TanStack Virtual MIT) — supersedes
+    the fe13 show-more window; host snapshot unchanged."""
     cards = (ROOT / "frontend/src/workbench/cards-island.tsx").read_text(
         encoding="utf-8")
     assert "示教草案" in cards and "确认成例程" in cards
@@ -1203,12 +1204,12 @@ def test_fe13_teach_retry_roster_wired():
     assert "window.jcRetryLast=function()" in HTML
     assert "liveSend(t,[],agentId)" in HTML
     assert "onRetry:function()" in HTML
-    # Roster windowing single authority in the island.
+    # Roster virtual rows single authority in the island.
     islands = (ROOT / "frontend/src/workbench/islands.tsx").read_text(
         encoding="utf-8")
-    assert "ROSTER_WINDOW = 80" in islands
-    assert "显示更多（已显示" in islands
-    assert "snap.employees.slice(0, shown)" in islands
+    assert "ROSTER_WINDOW" not in islands
+    assert "显示更多" not in islands
+    assert "<VirtualRows" in islands
     author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     assert author.count("innerHTML") == 0
