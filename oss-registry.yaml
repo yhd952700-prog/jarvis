@@ -2523,3 +2523,10 @@ non_python_components:
     shipped: true
     source: https://github.com/jorgebucaran/classcat
     evidence: "@xyflow/react 传递依赖，随 org-flow.js chunk 打包；package-lock 实测 5.0.5，LICENSE 为 MIT 全文。"
+  - name: monaco-editor
+    version: 0.58.0
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/microsoft/monaco-editor
+    evidence: 前端懒加载 chunk 依赖（trigger-fe 片B 2026-12-19）；frontend/package.json 精确声明 0.58.0、package-lock 锁定，node_modules/monaco-editor/package.json 实测 0.58.0 / MIT；产物 ui2-clean/assets/monaco*.js（同步 ui2-workbench/assets/，/ui2/assets/ 按需加载，不进首屏）；全文 licenses/Monaco-MIT.txt。
