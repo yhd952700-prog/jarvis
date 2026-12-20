@@ -48,7 +48,17 @@ def metering_status() -> Dict[str, Any]:
 
 
 @router.post("/mock-usage", status_code=201)
-def post_mock_usage(payload: MockUsageIn) -> Dict[str, Any]:
+def post_mock_usage(payload: MockUsageIn,
+                    context: AccountContext = Depends(
+                        require_account_principal)) -> Dict[str, Any]:
+    # Space 成员门（backend-five23，space_guard 单权威，与 cap 读面
+    # 同口径）：猜 bot_id 给他 Space 员工写 mock 用量中性 404、
+    # 零副作用；legacy/root 口径不变。
+    if not agent_space_member_ok(context.principal, payload.bot_id,
+                                 is_root=context.is_root):
+        raise HTTPException(404, detail={
+            "code": "company_or_space_not_found",
+            "message": "找不到该员工/Space"})
     try:
         return metering.record_mock_usage(
             bot_id=payload.bot_id,

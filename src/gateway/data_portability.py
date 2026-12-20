@@ -134,6 +134,25 @@ def collect_conversations(context: AccountContext) -> Tuple[List[Dict[str, Any]]
     files: List[Dict[str, Any]] = []
     total = 0
     for session_id in sessions:
+        # Space 成员门（backend-five23）：会话注册表 space_id/归属
+        # 员工绑定甲 Space 且本人已被移出时，会话全文不进导出。
+        from .space_guard import (agent_space_member_ok,
+                                  entity_space_member_ok)
+
+        is_root = bool(context.is_root or context.standalone)
+        try:
+            registry = _conversation_store().get_chat_session(
+                session_id, owner_principal=context.principal)
+        except Exception:  # noqa: BLE001 - 注册表读不到按无绑定旧口径
+            registry = None
+        if registry and not (
+                entity_space_member_ok(
+                    context.principal, registry.get("space_id"),
+                    is_root=is_root)
+                and agent_space_member_ok(
+                    context.principal, registry.get("agent_id"),
+                    is_root=is_root)):
+            continue
         turns = _load_own_session(session_id, context.principal)
         if not turns:
             continue
@@ -155,8 +174,16 @@ def collect_conversations(context: AccountContext) -> Tuple[List[Dict[str, Any]]
 
 def collect_memories(principal: str) -> List[Dict[str, Any]]:
     from .account_memory import _query_entries
+    from .space_guard import entity_space_member_ok, principal_is_root
 
-    return _query_entries((principal,), "")
+    # Space 成员门（backend-five23）：被移出成员名下甲 Space 记忆
+    # 不进个人导出；root/legacy 口径不变。
+    is_root = principal_is_root(principal)
+    return [
+        entry for entry in _query_entries((principal,), "")
+        if entity_space_member_ok(principal, entry.get("space_id"),
+                                  is_root=is_root)
+    ]
 
 
 def _memory_markdown(principal: str, entries: List[Dict[str, Any]]) -> str:
@@ -311,6 +338,14 @@ def collect_bots(context: AccountContext) -> List[Dict[str, Any]]:
         owner = str(bot.get("owner_account_id") or bot.get("owner") or "")
         if owner and owner != context.principal:
             continue
+        # Space 成员门（backend-five23，space_guard 单权威）：
+        # 被移出成员名下甲 Space Bot 配置不进个人导出。
+        from .space_guard import agent_space_member_ok
+
+        if not agent_space_member_ok(
+                context.principal, bot.get("id"),
+                is_root=bool(context.is_root or context.standalone)):
+            continue
         cleaned.append({
             key: value for key, value in bot.items()
             if key not in ("avatar", "avatar_data", "last_message")
@@ -347,6 +382,15 @@ def collect_enterprise_knowledge(
             total = int(page.get("total") or 0)
             for row in rows:
                 if str(row.get("owner_account_id") or "") != context.principal:
+                    continue
+                # Space 成员门（backend-five23）：被移出成员名下甲
+                # Space 企业文档全文不进个人导出。
+                from .space_guard import entity_space_member_ok
+
+                if not entity_space_member_ok(
+                        context.principal, row.get("space_id"),
+                        is_root=bool(context.is_root
+                                     or context.standalone)):
                     continue
                 detail = enterprise_service.get_document(
                     viewer, str(row.get("id") or ""), include_text=True
@@ -485,6 +529,14 @@ def export_knowledge(
         for row in rows:
             document_id = str(row.get("document_id") or "")
             if not document_id:
+                continue
+            # Space 成员门（backend-five23）：自有甲 Space 文档在
+            # 被移出后不进个人导出；§5 授权共享文档走显式授权口径。
+            from .space_guard import entity_space_member_ok
+
+            if not entity_space_member_ok(
+                    context.principal, row.get("space_id"),
+                    is_root=bool(context.is_root or context.standalone)):
                 continue
             chunks = service.document_chunks(document_id, scope=scope).get("chunks") or []
             texts = [str(chunk.get("text") or "") for chunk in chunks]

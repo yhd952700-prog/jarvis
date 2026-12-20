@@ -216,6 +216,10 @@ def goal_space_member_ok(principal: str, item,
     for agent_id in agent_ids:
         if not agent_id:
             continue
+        # assigned_agent 本身即绑 Space 的 Bot id 时直查绑定
+        # （backend-five23：导出面无员工映射注入时不绕门；未绑
+        # agent 沿既有口径放行）。
+        ids.append(str(agent_id))
         if employee_id_for_agent is not None:
             ids.append(employee_id_for_agent(str(agent_id)))
         if employee_name_for_agent is not None:
