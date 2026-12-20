@@ -22,6 +22,7 @@ from .base_adapter import (
     IntegrationError,
     IntegrationStatus,
     RateLimitError,
+    HmacHexWebhookMixin,
 )
 
 
@@ -194,7 +195,7 @@ class AsanaTag:
     extra: Dict[str, Any] = field(default_factory=dict)
 
 
-class AsanaAdapter(BaseIntegrationAdapter):
+class AsanaAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
     """
     Asana integration adapter for Jarvis AI OS.
 
@@ -208,6 +209,8 @@ class AsanaAdapter(BaseIntegrationAdapter):
     - Due dates and dependencies
     - Webhook verification
     """
+
+    _repr_extras = (('user', '_user_name'),)
 
     def __init__(self, config: IntegrationConfig):
         if config.auth_type == AuthType.NONE:
@@ -891,22 +894,6 @@ class AsanaAdapter(BaseIntegrationAdapter):
     # Webhook verification
     # ------------------------------------------------------------------
 
-    def verify_webhook(self, request_body: str,
-                       x_hook_signature: str,
-                       client_secret: str) -> bool:
-        """
-        Verify an Asana webhook signature.
-
-        Args:
-            request_body: Raw request body.
-            x_hook_signature: X-Hook-Signature header value.
-            client_secret: Webhook client secret.
-
-        Returns:
-            True if the webhook is verified.
-        """
-        return self._verify_hmac_hex(request_body, x_hook_signature, client_secret)
-
     # ------------------------------------------------------------------
     # Internal API call helper
     # ------------------------------------------------------------------
@@ -978,9 +965,3 @@ class AsanaAdapter(BaseIntegrationAdapter):
         except Exception as e:
             raise self._handle_error(f"Request error: {e}")
 
-    def __repr__(self) -> str:
-        return (
-            f"<AsanaAdapter name={self.config.name} "
-            f"status={self._status.value} "
-            f"user={self._user_name or 'unknown'}>"
-        )

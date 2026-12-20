@@ -67,6 +67,7 @@ from src.common.data_paths import PathLike, data_root, resolve_store_path
 # 进程存活探测与启动清扫共用同一判定（见 ``src/common/pid_probe.py``）：
 # 两边各写一份容易漂移，宽松的一边会误删正在运行实例的临时文件。
 from src.common.pid_probe import pid_is_alive as _pid_is_alive
+from src.common.env_parse import env_positive_float
 
 logger = logging.getLogger(__name__)
 
@@ -227,24 +228,8 @@ def _staging_path(target: Path) -> Path:
 
 def _orphan_min_age_seconds() -> float:
     """孤儿清理的年龄阈值；环境变量非法时回落默认值并告警一次。"""
-    raw = (os.environ.get(_ORPHAN_STAGING_ENV) or "").strip()
-    if not raw:
-        return ORPHAN_STAGING_MIN_AGE_SECONDS
-    try:
-        value = float(raw)
-    except ValueError:
-        logger.warning(
-            "%s=%r 不是合法秒数，使用默认 %.0fs", _ORPHAN_STAGING_ENV, raw,
-            ORPHAN_STAGING_MIN_AGE_SECONDS,
-        )
-        return ORPHAN_STAGING_MIN_AGE_SECONDS
-    if value <= 0:
-        logger.warning(
-            "%s=%r 必须为正数，使用默认 %.0fs", _ORPHAN_STAGING_ENV, raw,
-            ORPHAN_STAGING_MIN_AGE_SECONDS,
-        )
-        return ORPHAN_STAGING_MIN_AGE_SECONDS
-    return value
+    return env_positive_float(
+        _ORPHAN_STAGING_ENV, ORPHAN_STAGING_MIN_AGE_SECONDS, logger=logger)
 
 
 def _staging_name_pattern(target: Path) -> re.Pattern[str]:

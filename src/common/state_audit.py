@@ -29,4 +29,23 @@ def state_change_audit(action: str, principal: str, outcome: str,
         logger.warning("%s: %s", log_label, action, exc_info=True)
 
 
-__all__ = ["state_change_audit"]
+__all__ = ["emit_avatar_event_safe", "state_change_audit"]
+
+
+def emit_avatar_event_safe(agent_id: str, event_type: str,
+                           payload: Dict[str, Any] | None = None, *,
+                           session_id: str | None = None,
+                           **extra: Any) -> None:
+    """吉祥物状态事件 best-effort 发出唯一权威（backend-five19）。
+
+    ai.team_service / permission_center / ai.jarvis 此前各写一份
+    懒导入 + try/except 吞错。状态表演失败绝不拖垮业务；懒导入避
+    common -> avatar_state_adapters 冷导入与循环。
+    """
+    try:
+        from src.avatar_state_adapters import emit_runtime_event
+
+        emit_runtime_event(agent_id, event_type, session_id=session_id,
+                           payload={**(payload or {}), **extra})
+    except Exception:  # noqa: BLE001 - 状态面不拖垮业务
+        pass

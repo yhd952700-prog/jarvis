@@ -16,26 +16,21 @@ class FeedbackRepository:
         """Save a feedback record."""
         self._store[UUID(feedback.feedback_id)] = feedback
 
+    def _find_by(self, field: str, value: str) -> List[Feedback]:
+        return [f for f in self._store.values()
+                if getattr(f, field) == value]
+
     def find_by_task_id(self, task_id: str) -> List[Feedback]:
         """Find feedback records by task ID."""
-        return [
-            f for f in self._store.values()
-            if f.task_id == task_id
-        ]
+        return self._find_by("task_id", task_id)
 
     def find_by_workflow_id(self, workflow_id: str) -> List[Feedback]:
         """Find feedback records by workflow ID."""
-        return [
-            f for f in self._store.values()
-            if f.workflow_id == workflow_id
-        ]
+        return self._find_by("workflow_id", workflow_id)
 
     def find_by_agent_id(self, agent_id: str) -> List[Feedback]:
         """Find feedback records by agent ID."""
-        return [
-            f for f in self._store.values()
-            if f.agent_id == agent_id
-        ]
+        return self._find_by("agent_id", agent_id)
 
     def all(self) -> List[Feedback]:
         """Return all feedback records."""

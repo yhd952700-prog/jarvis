@@ -432,3 +432,70 @@ def save_json_state(
                 path,
                 json.dumps(state, ensure_ascii=False, indent=2, sort_keys=True),
             )
+
+
+class JsonDocumentStoreMixin:
+    """版本化 JSON 文档 store 唯一权威（backend-five19 分片 B）。
+
+    gateway.skill_store / skill_bindings 此前逐字复制
+    _empty/_load/_write_document（仅文档键、空值类型、中文标签与
+    异常类不同）。子类以类属性绑定：``_document_key``、
+    ``_document_empty_value``（list/dict 工厂）、``_document_label``、
+    ``_document_shape``、``_document_error``，并提供 ``VERSION`` 与
+    ``path``。口径只此一处：文件不存在回空文档；形状不可识别立即
+    抛错；瞬时占用/半截文件短重试（3 次）后抛错——绝不返回空库
+    假装没数据（与 load_json_state 的 fail-open 空状态口径不同，
+    刻意分离）。写入走 atomic_write_json 唯一权威。
+    """
+
+    VERSION: int
+    path: str
+    _document_key: str = ""
+    _document_empty_value: Callable[[], Any] = dict
+    _document_label: str = ""
+    _document_shape: str = ""
+    _document_error: type = RuntimeError
+    _document_read_attempts: int = 3
+
+    def _empty_document(self) -> Dict[str, Any]:
+        return {"version": self.VERSION,
+                self._document_key: self._document_empty_value()}
+
+    def _load_document(self, *, strict: bool = True) -> Dict[str, Any]:
+        """读取整份文档；读不懂就抛错，绝不返回"空库"假装没数据。"""
+        if not os.path.exists(self.path):
+            return self._empty_document()
+        last_error: BaseException | None = None
+        for _ in range(self._document_read_attempts):
+            try:
+                with open(self.path, "r", encoding="utf-8") as handle:
+                    raw = json.load(handle)
+                if not isinstance(raw, dict) or not isinstance(
+                    raw.get(self._document_key),
+                    type(self._document_empty_value()),
+                ):
+                    raise self._document_error(
+                        f"{self._document_label}格式不可识别：{self.path}"
+                        f"（期望 {self._document_shape} 结构）。"
+                    )
+                return raw
+            except (OSError, json.JSONDecodeError) as exc:
+                last_error = exc
+                continue
+        raise self._document_error(
+            f"{self._document_label}读取失败：{self.path}（{last_error}）。"
+            "本次操作未执行。"
+        )
+
+    def _write_document(self, document: Dict[str, Any]) -> None:
+        from src._time import utc_now_iso_z
+
+        document["version"] = self.VERSION
+        document["updated_at"] = utc_now_iso_z()
+        try:
+            atomic_write_json(self.path, document)
+        except OSError as exc:
+            raise self._document_error(
+                f"{self._document_label}写入失败：{self.path}（{exc}）。"
+                "本次修改没有落盘。"
+            ) from exc

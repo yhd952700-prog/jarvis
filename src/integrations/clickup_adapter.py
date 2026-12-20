@@ -202,6 +202,8 @@ class ClickUpAdapter(BaseIntegrationAdapter):
     - Custom fields
     """
 
+    _repr_extras = (('user', '_username'),)
+
     def __init__(self, config: IntegrationConfig):
         """
         Initialize the ClickUp adapter.
@@ -972,9 +974,3 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         except Exception as e:
             raise self._handle_error(f"Request error: {e}")
 
-    def __repr__(self) -> str:
-        return (
-            f"<ClickUpAdapter name={self.config.name} "
-            f"status={self._status.value} "
-            f"user={self._username or 'unknown'}>"
-        )

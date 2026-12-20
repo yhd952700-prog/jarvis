@@ -45,8 +45,7 @@ from src.common.hash_chain import HASH_ALGORITHMS as _CHAIN_HASH_ALGORITHMS
 from src.security.hwm_counter import HwmSaveMixin
 from src.security.persistence_health import (
     ALERTING_STATES,
-    PersistenceHealth,
-    resolve_persistence_health,
+    PersistenceHealthMixin,
     unaccounted_loss,
 )
 
@@ -143,7 +142,7 @@ class AuditEntry:
         self.hash = self.compute_hash()
 
 
-class AuditKernel(HwmSaveMixin):
+class AuditKernel(HwmSaveMixin, PersistenceHealthMixin):
     """Audit kernel with hash-chain integrity and query capabilities.
 
     WARNING — VOLATILE / IN-MEMORY ONLY / NON-AUTHORITATIVE (HC-10):
@@ -156,6 +155,8 @@ class AuditKernel(HwmSaveMixin):
         The ``dropped_count`` and ``high_water_mark`` counters are telemetry, not
         evidence.
     """
+
+    _persistence_buffer_attr = "_entries"
 
     def __init__(self, hwm_path: Optional[str] = None):
         # D19: bounded ring buffer -> old entries evicted (telemetry, not evidence).
@@ -241,26 +242,6 @@ class AuditKernel(HwmSaveMixin):
     # ------------------------------------------------------------------
     # D19-A+: persistence-health accounting (telemetry, NOT evidence)
     # ------------------------------------------------------------------
-    def persistence_health(self) -> PersistenceHealth:
-        """D19-A+: reconcile HWM / evictions / buffer into one verdict.
-
-        This is the half of A+ that was never wired up: the counters existed
-        (``high_water_mark`` / ``dropped_count`` / buffer length) but nothing
-        ever reconciled them, so "evidence was DESTROYED" and "evidence was
-        evicted as expected" were indistinguishable at runtime. See
-        :mod:`src.security.persistence_health` for what each state does and
-        does not mean.
-
-        Telemetry only -- never a trust, policy or authorization input.
-        """
-        with self._lock:
-            return resolve_persistence_health(
-                self._entries_ever_written,
-                self._dropped_count,
-                len(self._entries),
-                high_water_mark_at_epoch_start=self._hwm_at_epoch_start,
-            )
-
     def verify_integrity(self) -> Tuple[bool, Optional[str]]:
         """Verify complete hash chain integrity.
 
