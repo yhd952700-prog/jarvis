@@ -496,6 +496,21 @@
       "sbom_component_name": "paperclip/dual-engine-intel-capability",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/vendor_presets.py Python judgement deleted (vendor preset validation: no api_key judged on key-name presence, https base_url with built-in local-Ollama exception, supported provider names, cross-table id uniqueness, compat keys, model names with volcengine_ark exception, custom-preset registration planning); module is now adapter over src/dual_engine/vendor_preset.py (preset tables, custom overlay file reading/writing and gateway endpoint stay Python single truth; preset ids/labels/base_urls/model names cross IPC, an api_key value never does), sidecar unavailable fails closed (validation raises, registration refused before any overlay write), never a fabricated problem list",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-vendor-preset",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS vendor-preset rules moved verbatim (5300-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/vendor-preset.ts (IPC vendor.preset; Python adapter src/dual_engine/vendor_preset.py + src/ai/vendor_presets.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-vendor-preset",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",
