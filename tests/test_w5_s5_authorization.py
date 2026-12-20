@@ -190,9 +190,9 @@ def test_unassigned_listing_root_only_and_assign(grant_db, monkeypatch):
     from fastapi import HTTPException
 
     from src.gateway.org_export import (
-        AssignUnassignedRequest,
-        assign_unassigned,
-        list_unassigned,
+        ExportClaimRequest,
+        claim_export_unassigned,
+        list_export_claim_items,
     )
 
     class _FakeManager:
@@ -217,22 +217,31 @@ def test_unassigned_listing_root_only_and_assign(grant_db, monkeypatch):
             return name == "legacy-emp"
 
     monkeypatch.setattr("src.gateway.ai_management.AIStateManager", _FakeManager)
+    # 新认领面真 root 活树判定：建真实身份树 root1/member1。
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(grant_db / "data"))
+    from src.kernels import identity as identity_module
+    from src.kernels.identity import get_identity_manager
+    monkeypatch.setattr(identity_module, "_global_manager", None)
+    manager = get_identity_manager()
+    manager.register_root_account("root1", permissions={"*"})
+    manager.create_member_account(actor="root1", principal="member1",
+                                  role="operator")
     member_ctx = _ctx("member1", ("member1",), False)
     with pytest.raises(HTTPException) as exc:
-        list_unassigned(member_ctx)
+        list_export_claim_items(member_ctx)
     assert exc.value.status_code == 404  # 中性，不泄露待归属区存在
 
     root_ctx = _ctx("root1", ("root1", "member1"), True)
-    listing = list_unassigned(root_ctx)
+    listing = list_export_claim_items(root_ctx)
     assert listing["counts"] == {"goals": 1, "employees": 1}
-    result = assign_unassigned(
-        AssignUnassignedRequest(kind="goal", item_id="g-legacy", owner="member1"),
+    result = claim_export_unassigned(
+        ExportClaimRequest(kind="goal", item_id="g-legacy", owner="member1"),
         context=root_ctx,
     )
     assert result["owner"] == "member1"
     with pytest.raises(HTTPException):
-        assign_unassigned(
-            AssignUnassignedRequest(kind="goal", item_id="g-legacy", owner="outsider"),
+        claim_export_unassigned(
+            ExportClaimRequest(kind="goal", item_id="g-legacy", owner="outsider"),
             context=root_ctx,
         )
 
