@@ -249,6 +249,7 @@ export const METHOD_SCHEMAS: Record<
   "twa.status": opMethod(1),
   "voice.settings": opMethod(1),
   "goal.notify": opMethod(1),
+  "push.ledger": opMethod(1),
   // Runtime contract only (agent.step unwired, fail-closed in
   // dispatchRuntime); schema defined once in runtime-contract.ts.
   "runtime.agent": RUNTIME_METHOD_SCHEMA,

@@ -1,34 +1,131 @@
-"""推送台账读写唯一权威（backend-five10 分片D 收敛）。
+"""推送台账适配层：判定唯一权威在 TS 核心。
 
 alert_push 与 approval_push 此前各写一份逐字相同的 _load_ledger /
-_save_ledger 与近逐字相同的去重发送记账。本模块是唯一实现；两处
-保留原名委托，各自的 ``_ledger_path()`` 仍是路径权威（测试
-monkeypatch 面不变）。
+_save_ledger 与近逐字相同的去重发送记账，backend-five10/18 收敛到
+本模块。双引擎第五十四批 A 起，去重门（无 id 跳过、进程内+台账
+双去重与标记、账号空白不广播）、sender 结果状态分类（reason
+优先、sent/failed 的 Python int() 解析怪癖）与台账形状归一全部
+真移植到 ``sidecar/src/push-ledger.ts``（Paperclip MIT validator
+判定形式，目录级许可核见 sidecar/NOTICE.md），Python 判定已删除。
+
+本模块保留 kind/item_id/标题/正文/url/tag/账号、实际发送、台账
+文件读写与 entry 组装，经 ``src/dual_engine/push_ledger.py`` 调
+TS 核心；只把 typed facts（存在性布尔、值类型、数值、sender 的
+系统 reason 串）送进 IPC，item_id/文案/url/tag/账号/凭证不进。
+核心不可用时 fail-closed：不发送、不编造结论、且不烧去重名额
+（attempted/台账都不记），核心恢复后重试仍可发出；best-effort
+永不抛给调用方的口径不变。各模块保留自己的锁/集合/台账路径与
+日志名，调用时传入，monkeypatch 面不变。
 """
 from __future__ import annotations
 
 import json
 import logging
+import math
 import time
 from pathlib import Path
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Optional
 
 logger = logging.getLogger("jarvis.push_ledger")
 
+_MISSING = object()
 
-def load_push_ledger(path: Path) -> Dict[str, Any]:
-    """读台账；不存在/损坏/非 dict 按空账处理（不炸推送）。"""
+
+def _client(client: Any) -> Any:
+    if client is not None:
+        return client
+    from src.dual_engine.push_ledger import default_client
+
+    return default_client()
+
+
+def _fact(value: Any) -> dict[str, Any]:
+    """形状转换：Python 值 -> typed fact（类型 + 载荷），不做判定。"""
+    if value is _MISSING:
+        return {"kind": "missing", "value": None, "truthy": False}
+    if value is None:
+        return {"kind": "null", "value": None, "truthy": False}
+    if isinstance(value, bool):
+        return {"kind": "bool", "value": value, "truthy": value}
+    if isinstance(value, int):
+        return {"kind": "int", "value": _decimal_of_int(value),
+                "truthy": value != 0}
+    if isinstance(value, float):
+        if math.isfinite(value):
+            payload: Any = value
+        else:
+            payload = "nan" if math.isnan(value) else (
+                "inf" if value > 0 else "-inf")
+        return {"kind": "float", "value": payload, "truthy": value != 0.0}
+    if isinstance(value, str):
+        return {"kind": "string", "value": value, "truthy": bool(value)}
+    if isinstance(value, (bytes, bytearray)):
+        # int(b"3") == 3：字节原文以 latin-1 无损进 IPC。
+        return {"kind": "bytes", "value": bytes(value).decode("latin-1"),
+                "truthy": bool(value)}
+    return {"kind": "other", "value": None, "truthy": bool(value)}
+
+
+def _decimal_of_int(value: int) -> str:
+    """int -> 十进制串（分块，避开 str(int) 的 4300 位限）。"""
+    if value == 0:
+        return "0"
+    sign = "-" if value < 0 else ""
+    rest = abs(value)
+    chunks = []
+    while rest:
+        rest, chunk = divmod(rest, 10 ** 9)
+        chunks.append(chunk)
+    head = str(chunks.pop())
+    return sign + head + "".join(f"{c:09d}" for c in reversed(chunks))
+
+
+def _int_from_decimal(text: str) -> int:
+    """十进制串 -> int（分块，避开 int(str) 的 4300 位限）。
+
+    形状转换不做判定：旧判定里超大 sent 整数原样保留，
+    TS 核心以十进制串回填，这里逐字还原。
+    """
+    sign = -1 if text.startswith("-") else 1
+    digits = text.lstrip("+-").lstrip("0") or "0"
+    value = 0
+    for start in range(0, len(digits), 9):
+        chunk = digits[start:start + 9]
+        value = value * (10 ** len(chunk)) + int(chunk)
+    return sign * value
+
+
+def load_push_ledger(path: Path, *, client: Any = None) -> dict[str, Any]:
+    """读台账；不存在/损坏/非 dict 按空账处理（不炸推送）。
+
+    文件读取与 JSON 解析在此（台账内容不进 IPC），形状归一
+    判定在 TS 核心。核心不可用时 fail-closed 直接抛错——
+    编造空账会让已推送事件重发；notify_once 随之不发送，
+    台账查看面如实失败。
+    """
+    from src.dual_engine.push_ledger import GLOBAL_SPACE
+
+    loaded: Any = None
+    parse_ok = True
     try:
         loaded = json.loads(path.read_text(encoding="utf-8"))
-        if isinstance(loaded, dict):
-            loaded.setdefault("entries", {})
-            return loaded
     except Exception:  # noqa: BLE001 - 台账不存在/损坏按空账处理
-        pass
+        parse_ok = False
+    verdict = _client(client).call("ledger_shape", GLOBAL_SPACE, {
+        "parse_ok": parse_ok,
+        "is_dict": isinstance(loaded, dict),
+        "has_entries": isinstance(loaded, dict) and "entries" in loaded,
+    })
+    shape = verdict.get("shape")
+    if shape == "keep":
+        return loaded
+    if shape == "keep_add_entries":
+        loaded.setdefault("entries", {})
+        return loaded
     return {"entries": {}}
 
 
-def save_push_ledger(path: Path, ledger: Dict[str, Any]) -> None:
+def save_push_ledger(path: Path, ledger: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(ledger, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -39,42 +136,70 @@ def notify_once(
     *,
     lock: Any,
     attempted: set,
-    load_ledger: Callable[[], Dict[str, Any]],
-    save_ledger: Callable[[Dict[str, Any]], None],
+    load_ledger: Callable[[], dict[str, Any]],
+    save_ledger: Callable[[dict[str, Any]], None],
     kind: str,
     item_id: str,
     id_field: str,
-    payload: Dict[str, str],
+    payload: dict[str, str],
     account: Optional[str],
-    sender: Optional[Callable[..., Dict[str, Any]]],
+    sender: Optional[Callable[..., dict[str, Any]]],
     log_label: str,
     include_url: bool = False,
-) -> Dict[str, Any]:
-    """一次推送尝试唯一权威（backend-five18 分片 B）。
+    client: Any = None,
+) -> dict[str, Any]:
+    """一次推送尝试（判定在 TS 核心，本函数只做 IO 编排）。
 
-    alert_push.notify_event 与 approval_push._notify 此前各写一份
-    近逐字相同的去重→发送→记账（仅 id 字段名、台账 url 键、日志
-    文案不同）。口径不变：同 ``(kind, id)`` 一生只尝试一次（进程内
-    集合 + 台账双保险）、无归属账号 fail-closed 不广播、best-effort
-    永不抛给调用方、失败如实记账。各模块保留自己的锁/集合/台账
-    路径与日志名，调用时传入，monkeypatch 面不变。
+    口径不变：同 ``(kind, id)`` 一生只尝试一次（进程内集合 +
+    台账双保险）、无归属账号 fail-closed 不广播、best-effort
+    永不抛给调用方、失败如实记账。核心不可用时不发送且不烧
+    去重名额，返回 failed（reason=error:<类型>）。
     """
-    if not item_id:
-        return {"status": "skipped_no_id", "sent": 0, "failed": 0}
+    from src.dual_engine.push_ledger import GLOBAL_SPACE
+
     key = f"{kind}:{item_id}"
-    with lock:
-        if key in attempted:
-            return {"status": "duplicate_skipped", "sent": 0, "failed": 0}
-        ledger = load_ledger()
-        if key in ledger["entries"]:
-            attempted.add(key)
-            return {"status": "duplicate_skipped", "sent": 0, "failed": 0}
-        attempted.add(key)
-    result: Dict[str, Any]
     try:
-        if not str(account or "").strip():
+        core = _client(client)
+        with lock:
+            verdict = core.call("gate", GLOBAL_SPACE, {
+                "has_item_id": bool(item_id),
+                "in_attempted": key in attempted,
+                "ledger_checked": False,
+                "in_ledger": False,
+                "account_blank": not str(account or "").strip(),
+            })
+            if verdict.get("action") == "check_ledger":
+                ledger = load_ledger()
+                verdict = core.call("gate", GLOBAL_SPACE, {
+                    "has_item_id": bool(item_id),
+                    "in_attempted": key in attempted,
+                    "ledger_checked": True,
+                    "in_ledger": key in ledger["entries"],
+                    "account_blank": not str(account or "").strip(),
+                })
+            if verdict.get("mark_attempted"):
+                attempted.add(key)
+        action = verdict.get("action")
+        if action == "skip_no_id":
+            return {"status": "skipped_no_id", "sent": 0, "failed": 0}
+        if action == "skip_duplicate":
+            return {"status": "duplicate_skipped", "sent": 0, "failed": 0}
+        send_mode = verdict.get("send_mode")
+    except Exception as exc:  # noqa: BLE001 - 核心不可用 fail-closed
+        logger.warning(
+            "%s判定核心不可用，不发送（%s/%s）：%s",
+            log_label, kind, item_id, type(exc).__name__)
+        return {
+            "status": "failed",
+            "sent": 0,
+            "failed": 0,
+            "reason": f"error:{type(exc).__name__}",
+        }
+    result: dict[str, Any]
+    try:
+        if send_mode == "no_account":
             logger.warning("%s无归属账号，不广播（%s/%s）", log_label, kind, item_id)
-            raw = {"sent": 0, "failed": 0, "reason": "no_account"}
+            raw: Any = {"sent": 0, "failed": 0, "reason": "no_account"}
         else:
             send = sender
             if send is None:
@@ -86,20 +211,43 @@ def notify_once(
                  "url": payload["url"], "tag": payload["tag"]},
                 account=str(account).strip(),
             ) or {}
-        sent = int(raw.get("sent") or 0)
-        failed = int(raw.get("failed") or 0)
-        reason = str(raw.get("reason") or "")
-        if reason == "disabled":
-            status = "skipped_disabled"
-        elif reason == "no_account":
-            status = "skipped_no_account"
-        elif reason == "no_subscriptions":
-            status = "skipped_no_subscriptions"
-        elif sent > 0:
-            status = "sent"
+        if isinstance(raw, dict):
+            raw_facts = {
+                "raw_kind": "dict",
+                "sent": _fact(raw.get("sent", _MISSING)),
+                "failed": _fact(raw.get("failed", _MISSING)),
+                "reason": _fact(raw.get("reason", _MISSING)),
+            }
+            local_reason = str(raw.get("reason") or "")
         else:
-            status = "failed"
-        result = {"status": status, "sent": sent, "failed": failed, "reason": reason}
+            raw_facts = {
+                "raw_kind": "other",
+                "sent": _fact(_MISSING),
+                "failed": _fact(_MISSING),
+                "reason": _fact(_MISSING),
+            }
+            local_reason = ""
+        verdict = core.call("classify", GLOBAL_SPACE, raw_facts)
+        if verdict.get("error"):
+            raise _ClassifyRefusal(str(verdict["error"]))
+        reason = verdict.get("reason")
+        result = {
+            "status": verdict.get("status"),
+            "sent": _int_from_decimal(str(verdict.get("sent") or "0")),
+            "failed": _int_from_decimal(str(verdict.get("failed") or "0")),
+            "reason": local_reason if reason is None else reason,
+        }
+    except _ClassifyRefusal as refusal:
+        # 旧判定 int() 转换抛错被外层 except 记录为
+        # error:<异常名>，逐字保留。
+        logger.warning(
+            "%s失败（%s/%s）：%s", log_label, kind, item_id, refusal.name)
+        result = {
+            "status": "failed",
+            "sent": 0,
+            "failed": 0,
+            "reason": f"error:{refusal.name}",
+        }
     except Exception as exc:  # noqa: BLE001 - 推送失败绝不拖垮信源
         logger.warning(
             "%s失败（%s/%s）：%s", log_label, kind, item_id, type(exc).__name__)
@@ -109,7 +257,7 @@ def notify_once(
             "failed": 0,
             "reason": f"error:{type(exc).__name__}",
         }
-    entry: Dict[str, Any] = {
+    entry: dict[str, Any] = {
         "kind": kind,
         id_field: item_id,
         "title": payload.get("title", ""),
@@ -127,3 +275,11 @@ def notify_once(
     except Exception:  # noqa: BLE001 - 记账失败只记日志，进程内去重仍生效
         logger.warning("%s台账写入失败（%s/%s）", log_label, kind, item_id)
     return result
+
+
+class _ClassifyRefusal(Exception):
+    """TS 核心复刻的旧 int() 转换异常名（内部编排用）。"""
+
+    def __init__(self, name: str):
+        self.name = name
+        super().__init__(name)

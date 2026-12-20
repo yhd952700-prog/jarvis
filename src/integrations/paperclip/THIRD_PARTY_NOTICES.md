@@ -852,3 +852,23 @@ SOFTWARE.
   fails closed (call raises, no fabricated notification
   verdict).
 - LICENSE.txt unchanged verbatim copy.
+## Dual-engine fifty-fourth batch A: push ledger core (2026-12-20)
+- sidecar/src/push-ledger.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC push.ledger with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/push_ledger_space_id cross-space claim refused);
+  JARVIS push-ledger rules preserved verbatim (20863-case
+  differential parity vs deleted Python, 0 mismatches).
+- src/tasks/push_ledger.py: Python judgement deleted, now
+  adapter over src/dual_engine/push_ledger.py; kind, item id,
+  notification text, url, tag, account, sending, ledger file
+  IO and entry assembly stay Python; only typed facts
+  (presence booleans, value kinds, numeric values and the
+  sender system reason string) cross IPC, never an item id,
+  title, body, url, tag, account or credential; core
+  unavailable fails closed (nothing sent, dedup slot not
+  burned, no fabricated push verdict).
+- LICENSE.txt unchanged verbatim copy.

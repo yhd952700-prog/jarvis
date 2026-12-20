@@ -1661,3 +1661,23 @@ def _goal_notify_ts_core(monkeypatch):
     client = contract.oneshot_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _push_ledger_ts_core(monkeypatch):
+    """Push ledger judgement sole authority is the TS core
+    (dual54 A): inject the explicit one-shot test transport so
+    push ledger tests judge through
+    sidecar/src/push-ledger.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.push_ledger as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
