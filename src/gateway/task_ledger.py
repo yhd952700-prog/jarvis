@@ -2772,13 +2772,31 @@ class TaskLedger(SqliteTxMixin):
     # 队列，SQLite 落盘断网关机不丢；跨机同步只把台账行经既有
     # pycrdt CRDT 实体面搬运，不另建队列表/第二真相。
 
-    def offline_queue_counts(self, owner: str) -> Dict[str, int]:
-        """本 owner 离线队列计数（前端同步面真显示用）。"""
+    def offline_queue_counts(
+            self, owner: str,
+            visible_space_ids: Optional[Sequence[str]] = None,
+    ) -> Dict[str, int]:
+        """本 owner 离线队列计数（前端同步面真显示用）。
+
+        visible_space_ids 给定时与 list_tasks 同口径：只数本人
+        membership 的 Space 任务 + 无 Space 行，被移出成员的甲
+        Space 计数不泄漏（backend-five22）；None 不限域。"""
+        clause = ""
+        params: List[Any] = [str(owner or "")]
+        if visible_space_ids is not None:
+            allowed = list(dict.fromkeys(
+                str(i) for i in visible_space_ids if str(i)))
+            if allowed:
+                clause = (" AND (space_id IS NULL OR space_id = '' "
+                          f"OR space_id IN ({','.join('?' for _ in allowed)}))")
+                params.extend(allowed)
+            else:
+                clause = " AND (space_id IS NULL OR space_id = '')"
         with self._lock:
             rows = self._connection().execute(
                 "SELECT status, COUNT(*) AS c FROM tasks "
-                "WHERE owner_account_id = ? GROUP BY status",
-                (str(owner or ""),),
+                f"WHERE owner_account_id = ?{clause} GROUP BY status",
+                params,
             ).fetchall()
         by_status = {str(row["status"]): int(row["c"]) for row in rows}
         queued = (

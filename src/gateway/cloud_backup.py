@@ -209,8 +209,20 @@ def _read_meta(snapshot_id: str) -> Dict[str, Any]:
     return raw
 
 
-def list_snapshots() -> List[Dict[str, Any]]:
-    """按时间从新到旧列出全部快照的元数据（不读包体）。"""
+def _snapshot_visible(meta: Dict[str, Any], actor: Optional[str],
+                      is_root: bool = False) -> bool:
+    """快照归属门（backend-five22）：actor=None 是内部调用
+    （修剪/状态聚合）全集；对外面 root 全见，成员只见自己
+    exported_by 的快照，无归属 legacy 只给 root。"""
+    if actor is None or is_root:
+        return True
+    return str(meta.get("exported_by") or "") == str(actor or "")
+
+
+def list_snapshots(actor: Optional[str] = None,
+                   is_root: bool = False) -> List[Dict[str, Any]]:
+    """按时间从新到旧列出快照元数据（不读包体；actor 给定时
+    按归属过滤，label/计数不泄漏他人快照）。"""
     directory = snapshots_dir()
     if not directory.is_dir():
         return []
@@ -224,7 +236,7 @@ def list_snapshots() -> List[Dict[str, Any]]:
         if isinstance(raw, dict) and raw.get("format") == SNAPSHOT_META_FORMAT:
             metas.append(raw)
     metas.sort(key=lambda item: str(item.get("created_at") or ""), reverse=True)
-    return metas
+    return [m for m in metas if _snapshot_visible(m, actor, is_root)]
 
 
 def _public_meta(meta: Dict[str, Any]) -> Dict[str, Any]:
@@ -241,9 +253,11 @@ def _public_meta(meta: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def cloud_backup_status() -> Dict[str, Any]:
-    """云备份现状：几份快照、保留几份、云上传开没开。"""
-    metas = list_snapshots()
+def cloud_backup_status(actor: Optional[str] = None,
+                        is_root: bool = False) -> Dict[str, Any]:
+    """云备份现状：几份快照、保留几份、云上传开没开。
+    actor 给定时计数/latest 只数本人可见快照。"""
+    metas = list_snapshots(actor=actor, is_root=is_root)
     total = sum(int(meta.get("bundle_bytes") or 0) for meta in metas)
     return {
         "snapshots_dir": str(snapshots_dir()),
@@ -377,9 +391,14 @@ def _prune_locked() -> List[str]:
 
 
 def delete_snapshot(*, actor: str, snapshot_id: str) -> Dict[str, Any]:
-    """删一份快照（包体 + 清单）。"""
+    """删一份快照（包体 + 清单）。他人快照中性 404 零副作用
+    （backend-five22；root 不限）。"""
     snapshot_id = _check_snapshot_id(snapshot_id)
-    _read_meta(snapshot_id)  # 不存在直接 404
+    meta = _read_meta(snapshot_id)  # 不存在直接 404
+    from .space_guard import principal_is_root
+
+    if not _snapshot_visible(meta, actor, principal_is_root(actor)):
+        raise _error(404, "CLOUD_BACKUP_SNAPSHOT_NOT_FOUND", "没有这份快照")
     with _lock:
         for path in (_bundle_path(snapshot_id), _meta_path(snapshot_id)):
             try:
@@ -529,9 +548,12 @@ class _RetentionRequest(BaseModel):
 def cloud_backup_overview(
     context: AccountContext = Depends(_require_account_principal),
 ) -> Dict[str, Any]:
-    """云备份现状 + 快照清单（已登录）。"""
-    status = cloud_backup_status()
-    status["snapshots"] = [_public_meta(meta) for meta in list_snapshots()]
+    """云备份现状 + 快照清单（已登录；只见本人/root 全集）。"""
+    status = cloud_backup_status(actor=context.principal,
+                                 is_root=context.is_root)
+    status["snapshots"] = [
+        _public_meta(meta) for meta in list_snapshots(
+            actor=context.principal, is_root=context.is_root)]
     return status
 
 

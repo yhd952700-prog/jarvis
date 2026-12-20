@@ -497,11 +497,35 @@ def delegate_subtask(
     return record
 
 
-def delegation_status(approval_id: str) -> Dict[str, Any]:
-    """查一条 Bot 分派的审批结论；不存在返回老实的 not_found。"""
+def delegation_status(approval_id: str, viewer=None) -> Dict[str, Any]:
+    """查一条 Bot 分派的审批结论；不存在返回老实的 not_found。
+
+    viewer 给定时（HTTP 面）按审批 owner 子树 + Space/员工成员门
+    过滤（backend-five22，space_guard 单权威）：祖先非成员/他人
+    猜 approval_id 只得中性 not_found；内部无 viewer 调用不变。"""
     from .decision_approval import decision_status
 
     approval = decision_status(approval_id)
+    if approval is not None and viewer is not None \
+            and not getattr(viewer, "is_root", False):
+        from .space_guard import (agent_space_member_ok,
+                                  entity_space_member_ok)
+
+        principal = str(getattr(viewer, "principal", "") or "")
+        subtree = {str(p) for p in (getattr(viewer, "subtree", ()) or ())}
+        owner = str(approval.get("owner_account_id") or "")
+        record = next(
+            (r for r in load_state().get("delegations") or []
+             if str(r.get("approval_id") or "") == str(approval_id)),
+            {})
+        if owner not in subtree \
+                or not entity_space_member_ok(
+                    principal, approval.get("space_id")) \
+                or not agent_space_member_ok(
+                    principal, record.get("from_bot") or "") \
+                or not agent_space_member_ok(
+                    principal, record.get("to_bot") or ""):
+            approval = None
     if approval is None:
         return {"approval_id": str(approval_id), "status": "not_found",
                 "message": "没有这条分派审批。"}
@@ -1757,7 +1781,7 @@ def post_delegate(body: DelegateBody, context=Depends(_write_principal)) -> Dict
 
 @router.get("/delegations/{approval_id}")
 def get_delegation(approval_id: str, context=Depends(_principal)) -> Dict[str, Any]:
-    return delegation_status(approval_id)
+    return delegation_status(approval_id, viewer=context)
 
 
 @router.post("/human-decision")

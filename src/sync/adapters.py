@@ -152,44 +152,100 @@ class SyncAdapter:
             self._knowledge_service = get_knowledge_service()
         return self._knowledge_service
 
+    # -- Space 成员门（backend-five22，判定收敛 space_guard 单权威） --
+    def _is_root(self) -> bool:
+        from ..gateway.space_guard import principal_is_root
+
+        return principal_is_root(self.owner)
+
+    def _space_ok(self, space_id) -> bool:
+        from ..gateway.space_guard import entity_space_member_ok
+
+        return entity_space_member_ok(
+            self.owner, space_id, is_root=self._is_root())
+
+    def _bot_ok(self, bot_id, row_space_id="") -> bool:
+        from ..gateway.space_guard import agent_space_member_ok
+
+        return (agent_space_member_ok(
+                    self.owner, bot_id, is_root=self._is_root())
+                and self._space_ok(row_space_id))
+
+    def _session_ok(self, session_key: str) -> bool:
+        """会话 Space 门：chat_sessions 元数据 space_id + 归属员工
+        绑定双查；无元数据 legacy 会话沿既有口径。"""
+        try:
+            meta = self.conversations.get_chat_session(
+                session_key, self.owner)
+        except Exception:  # noqa: BLE001 - 元数据读不到按 legacy
+            meta = None
+        if not meta:
+            return True
+        return (self._space_ok(meta.get("space_id"))
+                and self._bot_ok(meta.get("agent_id") or ""))
+
     def _knowledge_scope(self):
         from ..knowledge.documents import KnowledgeScope
 
+        # 无归属历史只归 root/零账号（knowledge_context 同口径）；
+        # 成员只同步自己的文档，Space 文档再按行 space_id 成员门
+        # 过滤（_collect_knowledge），被移出后不再出包。
+        root = self._is_root()
         return KnowledgeScope(
             principal=self.owner,
             owners=(self.owner,),
-            include_unowned=True,
-            owns_legacy=True,
+            include_unowned=root,
+            owns_legacy=root,
             unowned_writes=True,
         )
 
     # -- collect ---------------------------------------------------------
     def collect(self, kind: str, since: str = "") -> List[Dict[str, Any]]:
         entities: List[Dict[str, Any]] = []
+        # present_ids 含被 Space 门过滤但仍存活的实体：消失检测只认
+        # 真删除，被移出成员的存活实体绝不误判删除传播墓碑。
+        present_ids = set()
         if kind == "workbench_bots":
             # include_archived：归档是字段状态不是删除；不含归档会让
             # 下面的消失检测把归档误判为删除并传播墓碑。
             for row in self.workbench.list_bots([self.owner], include_archived=True):
+                present_ids.add(row["id"])
+                if not self._bot_ok(row["id"], row.get("space_id")):
+                    continue
                 entities.append(make_entity(kind, row["id"], row.get("updated_at") or "", _bot_payload(row)))
         elif kind == "workbench_groups":
             for row in self.workbench.list_groups([self.owner]):
+                present_ids.add(row["id"])
                 entities.append(make_entity(kind, row["id"], row.get("updated_at") or "", _group_payload(row)))
         elif kind == "conversations":
             store = self.conversations
-            for name in store.list_session_ids(self.owner, allow_legacy=True):
+            # allow_legacy 只给 root（旧键无主体段，成员开放即暴露
+            # 他人会话）；known_principals 排除他人新键冒充 legacy。
+            known = [self.owner]
+            try:
+                from ..kernels.identity import get_identity_manager
+
+                known = list(get_identity_manager().account_nodes()) or known
+            except Exception:  # noqa: BLE001 - 账号表读不到沿 owner 口径
+                pass
+            for name in store.list_session_ids(
+                    self.owner, known_principals=known,
+                    allow_legacy=self._is_root()):
                 # list_session_ids 返回会话名；实体 id 用完整存储键，两台
                 # 设备才能对上同一会话（新键 jarvis-{owner}-{name}，
                 # 旧键 jarvis-{name}，按有数据的那个为准）。
                 for key in (f"jarvis-{self.owner}-{name}", f"jarvis-{name}"):
                     entity = self._session_entity(key)
                     if entity is not None:
-                        entities.append(entity)
+                        if self._session_ok(key):
+                            entities.append(entity)
                         break
         elif kind == "knowledge_docs":
-            entities = self._collect_knowledge()
+            entities, present_ids = self._collect_knowledge()
         elif kind == "account_settings":
             entity = self._settings_entity()
             if entity is not None:
+                present_ids.add(entity["id"])
                 entities.append(entity)
         elif kind == "tasks":
             # 离线队列：owner 精确匹配才出包（无主/他人任务不外泄）；
@@ -202,6 +258,9 @@ class SyncAdapter:
                     sort_by="created_at", sort_order="asc")
                 rows = page.get("items") or []
                 for row in rows:
+                    present_ids.add(row["task_id"])
+                    if not self._space_ok(row.get("space_id")):
+                        continue
                     entities.append(make_entity(
                         kind, row["task_id"], row.get("updated_at") or "",
                         self._task_payload(row)))
@@ -216,7 +275,7 @@ class SyncAdapter:
             # 删除传播：显式墓碑 + 消失检测（曾同步过的实体不在 store
             # 里了 = 本地已删；旧实现 record_tombstone 无生产调用方，
             # 删除从不传播）。消失只认本 owner 的 Doc 账本，不跨账号。
-            present = {e["id"] for e in entities}
+            present = present_ids | {e["id"] for e in entities}
             explicit = sync_state.tombstones(kind)
             prefix = f"{self.owner}:{kind}:"
             known = {
@@ -251,12 +310,15 @@ class SyncAdapter:
         }
         return make_entity("conversations", session_id, updated, payload)
 
-    def _collect_knowledge(self) -> List[Dict[str, Any]]:
+    def _collect_knowledge(self):
+        """返回 (可见实体, 全部存活 id)：被 Space 门过滤的文档仍
+        计入存活，消失检测不误判删除。"""
         service = self._knowledge()
         scope = self._knowledge_scope()
         from ..gateway.data_portability import _strip_owner_prefix
 
         entities: List[Dict[str, Any]] = []
+        present_ids = set()
         offset = 0
         while True:
             page = service.list_documents(limit=200, offset=offset, scope=scope)
@@ -265,6 +327,9 @@ class SyncAdapter:
             for row in rows:
                 full_id = str(row.get("document_id") or "")
                 if not full_id:
+                    continue
+                present_ids.add(_strip_owner_prefix(full_id, self.owner))
+                if not self._space_ok(row.get("space_id")):
                     continue
                 chunks = service.document_chunks(full_id, scope=scope).get("chunks") or []
                 text = "\n\n".join(
@@ -286,7 +351,27 @@ class SyncAdapter:
             offset += len(rows)
             if not rows or offset >= total:
                 break
-        return entities
+        return entities, present_ids
+
+    def _knowledge_existing_space_ok(self, entity_id: str) -> bool:
+        """put/delete 前查存量文档的 Space：被移出成员不得覆盖/
+        删除甲 Space 文档（payload 不带 space_id，只能查存量行）。"""
+        service = self._knowledge()
+        scope = self._knowledge_scope()
+        from ..gateway.data_portability import _strip_owner_prefix
+
+        offset = 0
+        while True:
+            page = service.list_documents(limit=200, offset=offset, scope=scope)
+            rows = page.get("documents") or []
+            total = int(page.get("total") or 0)
+            for row in rows:
+                full_id = str(row.get("document_id") or "")
+                if _strip_owner_prefix(full_id, self.owner) == entity_id:
+                    return self._space_ok(row.get("space_id"))
+            offset += len(rows)
+            if not rows or offset >= total:
+                return True
 
     def _settings_entity(self) -> Optional[Dict[str, Any]]:
         from ..gateway.account_settings import _settings_path, load_settings
@@ -310,7 +395,8 @@ class SyncAdapter:
     def get(self, kind: str, entity_id: str) -> Optional[Dict[str, Any]]:
         if kind == "workbench_bots":
             row = self.workbench.get_bot([self.owner], entity_id)
-            if row is None:
+            if row is None or not self._bot_ok(entity_id,
+                                               row.get("space_id")):
                 return None
             return self._attach_crdt(
                 make_entity(kind, entity_id, row.get("updated_at") or "", _bot_payload(row)))
@@ -321,7 +407,7 @@ class SyncAdapter:
             return self._attach_crdt(
                 make_entity(kind, entity_id, row.get("updated_at") or "", _group_payload(row)))
         if kind == "knowledge_docs":
-            for entity in self._collect_knowledge():
+            for entity in self._collect_knowledge()[0]:
                 if entity["id"] == entity_id:
                     return self._attach_crdt(entity)
             return None
@@ -336,14 +422,38 @@ class SyncAdapter:
                 row.get("owner_account_id") or ""
             ) != str(self.owner or ""):
                 return None
+            if not self._space_ok(row.get("space_id")):
+                return None
             return self._attach_crdt(make_entity(
                 kind, entity_id, row.get("updated_at") or "",
                 self._task_payload(row)))
         return None
 
     # -- put / delete ------------------------------------------------------
+    def _write_ok(self, kind: str, entity_id: str,
+                  payload: Optional[Dict[str, Any]] = None) -> bool:
+        """写腿 Space 门：payload 自报 space_id 与存量实体绑定
+        双查，被移出成员/非成员祖先零副作用（Doc 账本也不写）。"""
+        payload = payload or {}
+        if kind == "workbench_bots":
+            if not self._bot_ok(entity_id, payload.get("space_id")):
+                return False
+            row = self.workbench.get_bot([self.owner], entity_id)
+            return row is None or self._bot_ok(
+                entity_id, row.get("space_id"))
+        if kind == "tasks":
+            if not self._space_ok(payload.get("space_id")):
+                return False
+            row = self.task_ledger.get_task(entity_id)
+            return row is None or self._space_ok(row.get("space_id"))
+        if kind == "knowledge_docs":
+            return self._knowledge_existing_space_ok(entity_id)
+        return True
+
     def put(self, kind: str, entity: Dict[str, Any]) -> None:
         payload = dict(entity.get("payload") or {})
+        if not self._write_ok(kind, str(entity.get("id") or ""), payload):
+            return
         if kind == "workbench_bots":
             payload["id"] = entity["id"]
             payload["updated_at"] = entity.get("updated_at") or payload.get("updated_at")
@@ -402,6 +512,8 @@ class SyncAdapter:
         self.save_doc(kind, entity["id"], doc_b64)
 
     def delete(self, kind: str, entity_id: str) -> None:
+        if not self._write_ok(kind, entity_id):
+            return
         # Doc 先写删除标记（合并账本），再删 store 当前值。
         doc_b64, _p, _d = reconcile_doc(
             self.local_doc(kind, entity_id), None, deleted=True,
@@ -458,6 +570,8 @@ class SyncAdapter:
     def merge_append_only(self, kind: str, entity: Dict[str, Any]):
         """逐条合并聊天记录：缺的补上，同（turn, role）内容不同只留痕。"""
         session_id = str(entity.get("id") or "")
+        if not self._session_ok(session_id):
+            return "kept", []
         store = self.conversations
         local_turns = {}
         try:

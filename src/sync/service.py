@@ -30,10 +30,15 @@ def sync_status(owner: str) -> Dict[str, Any]:
     # 离线队列计数：任务台账即唯一队列真相，pending 即排队待同步/
     # 待执行；台账不可用时如实报 null，不造假数、不拖垮状态面。
     try:
+        from ..gateway.space_guard import (
+            viewer_visible_space_ids_for_principal)
         from ..gateway.task_ledger import get_task_ledger
 
         offline_queue: Optional[Dict[str, int]] = (
-            get_task_ledger().offline_queue_counts(owner))
+            get_task_ledger().offline_queue_counts(
+                owner,
+                visible_space_ids=viewer_visible_space_ids_for_principal(
+                    owner)))
     except Exception:  # noqa: BLE001 - 状态面降级
         offline_queue = None
     return {

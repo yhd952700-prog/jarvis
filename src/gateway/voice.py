@@ -508,8 +508,16 @@ async def wake_check_endpoint(file: UploadFile = File(...)) -> Dict[str, Any]:
 
 
 @router.get("/turns")
-def list_voice_turns(conversation_id: str = "") -> Dict[str, Any]:
-    """查一个会话最近的语音轮次诊断记录（验收对表用）。"""
+def list_voice_turns(
+    conversation_id: str = "",
+    context: AccountContext = Depends(require_account_principal),
+) -> Dict[str, Any]:
+    """查一个会话最近的语音轮次诊断记录（验收对表用）。
+
+    轮次含转写全文且无 owner 记录（backend-five22）：只给 root，
+    非 root 中性空形，不泄漏他人会话转写/计数。"""
+    if not context.is_root:
+        return {"turns": [], "count": 0}
     from src.voice.turns import list_turns
 
     turns = list_turns(conversation_id)

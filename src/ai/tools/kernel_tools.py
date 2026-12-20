@@ -782,17 +782,24 @@ def make_tools(
         account = _account()
         try:
             verb = str(action or "").strip().lower()
+            from src.gateway.space_guard import principal_is_root
+
+            _is_root = principal_is_root(account)
             if verb in ("", "status"):
-                status = _cb.cloud_backup_status()
+                status = _cb.cloud_backup_status(
+                    actor=account, is_root=_is_root)
                 status["snapshots"] = [
-                    _cb._public_meta(meta) for meta in _cb.list_snapshots()
+                    _cb._public_meta(meta) for meta in _cb.list_snapshots(
+                        actor=account, is_root=_is_root)
                 ]
                 return _serialize({"status": "ok", **status})
             if verb == "list":
                 return _serialize({
                     "status": "ok",
                     "snapshots": [
-                        _cb._public_meta(meta) for meta in _cb.list_snapshots()
+                        _cb._public_meta(meta)
+                        for meta in _cb.list_snapshots(
+                            actor=account, is_root=_is_root)
                     ],
                     "retention": _cb.effective_retention(),
                 })
@@ -850,7 +857,8 @@ def make_tools(
                     })
                 target = str(snapshot_id or "").strip()
                 if target in ("", "latest", "最新"):
-                    metas = _cb.list_snapshots()
+                    metas = _cb.list_snapshots(
+                        actor=account, is_root=_is_root)
                     if not metas:
                         return _serialize({
                             "status": "failed", "error": "本机还没有任何云备份快照。"

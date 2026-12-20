@@ -12,10 +12,23 @@ from src.support import tickets as store
 @pytest.fixture()
 def client(tmp_path, monkeypatch):
     monkeypatch.setenv(store.TICKETS_ENV, str(tmp_path / "tickets.json"))
+    from src.gateway.account_context import (
+        AccountContext,
+        _standalone_node,
+        require_account_principal,
+        require_write_account_principal,
+    )
     from src.gateway.support_api import router
 
     app = FastAPI()
     app.include_router(router)
+    # backend-five22：工单面带账号上下文（reporter 归属门）；
+    # 本测以零账号 standalone root 视角跑既有生命周期口径。
+    ctx = AccountContext(principal="jarvis",
+                         node=_standalone_node("jarvis"),
+                         subtree=("jarvis",), standalone=True)
+    app.dependency_overrides[require_account_principal] = lambda: ctx
+    app.dependency_overrides[require_write_account_principal] = lambda: ctx
     return TestClient(app)
 
 
