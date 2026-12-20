@@ -53,6 +53,7 @@ from .skill_bindings import (
     SkillBindingStore,
 )
 from .skill_import import McpConfigDetected, SkillImportError, ImportedSkill, parse_upload, resolve_source_tier
+from .skill_manifest import approval_problems, manifest_from_declared
 from .skill_packages import (
     SkillPackageError,
     dependency_problems,
@@ -395,6 +396,10 @@ def _evaluate(
             else ("能力目录暂时不可用，风险无法核对" if (capabilities and capability_error) else "")
         ),
         "permissions": permissions,
+        "permission_manifest": (
+            dict(record.get("permission_manifest") or {})
+            or manifest_from_declared(record.get("declared_permissions") or [])
+        ),
         "capabilities": capabilities,
         "missing_capabilities": missing,
         "enabled": bool(record.get("enabled")),
@@ -951,6 +956,7 @@ async def import_share_package(
     file: UploadFile = File(...),
     space_id: str = Form(...),
     trusted_fingerprint: str = Form(default=""),
+    confirm_permissions: bool = Form(default=False),
     principal: str = Depends(require_admin_principal),
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
@@ -984,12 +990,21 @@ async def import_share_package(
     try:
         with stage_upload(filename, verified.inner_zip, space_id) as staged:
             spec = parse_upload(staged.manifest_name, staged.read_text())
+            signed_perms = list(
+                (verified.manifest.get("permission_manifest") or {}).get(
+                    "permissions") or [])
+            if sorted(spec.permissions) != sorted(signed_perms):
+                raise HTTPException(
+                    status_code=400,
+                    detail="分享包内技能声明的权限与签名清单不一致，拒绝导入。",
+                )
             result = _install_parsed(
                 spec,
                 staged,
                 principal=principal,
                 origin=f"share:{filename}",
                 overwrite=False,
+                confirm_permissions=confirm_permissions,
             )
     except McpConfigDetected as exc:
         raise HTTPException(status_code=415, detail=str(exc)) from exc
@@ -1005,6 +1020,7 @@ async def import_share_package(
         "version": verified.manifest.get("version"),
         "package_digest": verified.manifest.get("package_digest"),
         "signer_fingerprint": verified.manifest["signer"]["fingerprint"],
+        "permission_manifest": verified.manifest.get("permission_manifest") or {},
     }
     return result
 
@@ -1012,6 +1028,7 @@ async def import_share_package(
 @router.post("/import", status_code=201)
 async def import_skill(
     file: UploadFile = File(...),
+    confirm_permissions: bool = Form(default=False),
     principal: str = Depends(require_admin_principal),
 ) -> Dict[str, Any]:
     """从技能包安装：``.zip`` / ``.md`` / ``.json``。
@@ -1066,6 +1083,7 @@ async def import_skill(
                 principal=principal,
                 origin=filename,
                 overwrite=False,
+                confirm_permissions=confirm_permissions,
             )
     except SkillInstallError as exc:
         raise HTTPException(
@@ -1081,6 +1099,7 @@ def _install_parsed(
     principal: str,
     origin: str,
     overwrite: bool,
+    confirm_permissions: bool = False,
 ) -> Dict[str, Any]:
     """把解析结果落成技能记录（必要时连技能包一起落盘）。"""
     try:
@@ -1094,6 +1113,10 @@ def _install_parsed(
             status_code=400,
             detail="依赖未满足，已拒绝安装：" + "；".join(dep_problems),
         )
+    perm_problems = approval_problems(
+        spec.permission_manifest, confirmed=confirm_permissions)
+    if perm_problems:
+        raise HTTPException(status_code=400, detail="；".join(perm_problems))
     capability_index, _ = _load_capability_index()
     missing = [cap for cap in capabilities if cap not in capability_index]
     risk = "low" if not missing else "unknown"
@@ -1115,6 +1138,7 @@ def _install_parsed(
                 dependencies=spec.dependencies,
                 capabilities=capabilities,
                 declared_permissions=spec.permissions,
+                permission_manifest=dict(spec.permission_manifest or {}),
                 declared_risk=spec.declared_risk,
                 content=spec.content,
                 origin=origin,
@@ -1995,6 +2019,10 @@ def export_skill(
             space_id=space_id,
             signer=signer,
             exported_at=_dt.datetime.now(_dt.timezone.utc).isoformat(),
+            permission_manifest=(
+                dict(record.get("permission_manifest") or {})
+                or {"actions": list(record.get("declared_permissions") or [])}
+            ),
         )
     except SkillShareError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -2018,6 +2046,7 @@ def export_skill(
 async def upgrade_skill(
     skill_id: str,
     file: UploadFile = File(...),
+    confirm_permissions: bool = Form(default=False),
     principal: str = Depends(require_admin_principal),
 ) -> Dict[str, Any]:
     """用新包覆盖同一个技能（保留技能 id 与员工绑定）。
@@ -2071,6 +2100,13 @@ async def upgrade_skill(
                         + "；".join(dep_problems)
                     ),
                 )
+            perm_problems = approval_problems(
+                spec.permission_manifest, confirmed=confirm_permissions)
+            if perm_problems:
+                raise HTTPException(
+                    status_code=400,
+                    detail="；".join(perm_problems) + "（旧版保持不变）",
+                )
             entrypoints = list((spec.runtime or {}).get("entrypoints") or [])
             staged.finalize(entrypoints)
             install_dir = staged.commit(skill_id, overwrite=True)
@@ -2099,6 +2135,8 @@ async def upgrade_skill(
                 description=spec.description,
                 source_tier=resolve_source_tier(spec.source_tier, record_source="imported"),
                 category=spec.category,
+                declared_permissions=list(spec.permissions),
+                permission_manifest=dict(spec.permission_manifest or {}),
             )
     except SkillInstallError as exc:
         raise HTTPException(
