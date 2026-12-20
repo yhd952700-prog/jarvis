@@ -1770,3 +1770,50 @@ standalone/apiBase/jarvisBotId/enc/needId。登记不造假：深色
 bundle 345,016B、sync 双入口 md5 相等；pytest 与双端实拍见
 JOURNAL-fe20-buttons。未动固定名/staging/releases/latest，
 未正式发布，enterprise/ee 未碰。待串行合并。
+
+## 第二十一批片A fe21/buttons（基线 e0f92222）
+
+防合并丢失全量核对：adapter 391 键（fe20 的 389 + mcporg
+listMcpPresets/installMcpPreset 且已调用）唯一无重复，宿主真调用
+361、零调用 30 与 fe20 登记逐项一致；岛 bridge/ops 钮 act/p35
+三元组 56 kind/ops 快照字段 69 全供/ops 行渲染+opsLoad+handler
+全在位，宿主裸调用无未定义。mcporg 新面探针：预设单加载+
+presets/presetsErr 快照+skills 岛预设卡+onMcpPresetInstall
+handler 全在位。global22 新面探针：memDecision ops 行不在位系
+有意去重（fe19 记忆卡「记忆决定」钮单消费 listMemoryDecisions
+带 space_id，test_global22_frontend_consume 钉双不在位），非
+丢失。真缺口 2 项真接（既有 p35 面，不新增一级入口、零新 CSS、
+adapter 单通道）：
+1. getSupportTicket：反馈卡工单行补「看详情」（含已关闭工单），
+   详情状态/分类/正文真读（support 路由 human 门挂载，无令牌
+   拒绝不泄露；fe20「无鉴权门」登记已过时）。
+2. updateAccountSettings：账号设置面补每日摘要/成本路由开关
+   （读当前状态取反 PUT /v1/a2a/settings，本人作用域，他人
+   不受影响）；顺带修陈旧文案「本机选择尚未自动同步」。
+零调用 30→28。余 28 登记：重复/内部通道 observe/takeover/
+releaseBot、desktopSessionControl/startDesktopSession/
+desktopScreenUrl/browserScreenUrl、skillLibraryCatalog、
+skillBindings、backupList、createSupportTicket（submitFeedback
+同 store）、searchBots/searchSessions（globalSearch/
+searchChatSessions 已接）、testConnection、defaultAvatarId、
+listSubscriptionPresets、connectAvatarSSE/avatarSnapshot、
+usageByTask（usageSummary space 口径 by_task 已渲染）、
+pushUnsubscribe；无既有入口面 checkMemberEmail（无邀请面）、
+evaluatePermission（分类法表单面未上屏）、replaceHostAllowlist
+（整表替换与 add/delete/rollback 重复且危险）；内部助手/属性
+standalone/apiBase/jarvisBotId/enc/needId。登记不造假：深色
+（待 Hughes 批准）、English（待 i18n 立项）、Teach 录制钩子
+（待真机）。
+
+| 计数 | 基线 e0f92222 | 本批 | 说明 |
+|---|---|---|---|
+| 作者源 | 924,992B | 925,952B | 两真接宿主 + 岛钮 |
+| innerHTML/data-act（作者源） | 0/0 | 0/0 | 未增 |
+| addEventListener（作者源） | 1 | 1 | on 本体 |
+| !important（作者源） | 0 | 0 | 未增，零新 CSS |
+| 双入口 md5 | 91b36ae3 | 0b60c61d | ui2-clean 与 ui2-workbench 相等 |
+
+验证：typecheck 干净、canonical build:islands 53 modules
+bundle 350,519B、sync 双入口 md5 相等；pytest 与双端实拍见
+JOURNAL-fe21-buttons。未动固定名/staging/releases/latest，
+未正式发布，enterprise/ee 未碰。待串行合并。
