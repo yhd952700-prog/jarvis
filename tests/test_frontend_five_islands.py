@@ -72,27 +72,36 @@ def test_no_patch_overlap_in_replaced_modules():
         for p in (ROOT / "frontend/src").rglob("*") if p.is_file())
     assert src_files == [
         "generated/api-client.ts",
+        "lazy/monaco-editor.ts",
+        "lazy/monaco-env.d.ts",
         "sw-push.ts",
         "sw.ts",
         "workbench/a11y.tsx",
+        "vite-env.d.ts",
         "workbench/apps-island.tsx",
         "workbench/cards-island.tsx",
+        "workbench/command-palette-island.tsx",
         "workbench/composer-island.tsx",
         "workbench/computer-island.tsx",
         "workbench/connect-island.tsx",
         "workbench/create-island.tsx",
+        "workbench/dnd-shared.ts",
         "workbench/entry.ts",
         "workbench/file-preview-chunk.tsx",
         "workbench/files-island.tsx",
         "workbench/form-island.tsx",
+        "workbench/i18n.ts",
+        "workbench/icons.tsx",
         "workbench/islands.tsx",
         "workbench/live-updates.ts",
+        "workbench/locales/en.json",
         "workbench/markdown-stream-blocks.ts",
         "workbench/menus-island.tsx",
         "workbench/mobile-island.tsx",
         "workbench/modal-island.tsx",
         "workbench/model-usage-island.tsx",
         "workbench/notify-island.tsx",
+        "workbench/org-flow-chunk.tsx",
         "workbench/org-layout.ts",
         "workbench/org-stage-island.tsx",
         "workbench/profile-island.tsx",
@@ -103,8 +112,11 @@ def test_no_patch_overlap_in_replaced_modules():
         "workbench/state-island.tsx",
         "workbench/task-island.tsx",
         "workbench/terminal-island.tsx",
+        "workbench/terminal-types.ts",
         "workbench/transcript-follow.ts",
-        "workbench/voice-island.tsx"], src_files
+        "workbench/virtual-list.tsx",
+        "workbench/voice-island.tsx",
+        "workbench/xterm-terminal.tsx"], src_files
     pkg = (ROOT / "frontend/package.json").read_text(encoding="utf-8")
     assert "tailwind" not in pkg and "postcss" not in pkg
 
@@ -227,10 +239,10 @@ def test_terminal_files_islands_third_batch():
     assert "OpenMausBot" in files and "Apache-2.0" in files
     for src in (term, files):
         assert "dangerouslySetInnerHTML" not in src and "<style" not in src
-    # xterm deliberately absent: no pty contract, argv request/response
-    # with per-command approval; introducing it would fake a pty.
+    # xterm is the sole terminal core (trigger-fe): real chunk in
+    # ui2 assets, argv request/response with per-command approval.
     pkg = (ROOT / "frontend/package.json").read_text(encoding="utf-8")
-    assert "xterm" not in pkg
+    assert '"@xterm/xterm"' in pkg
     assert "TerminalView" in comp and "terminalOut" not in comp
     # Old string surfaces / duplicate channels gone from author source.
     author = HTML.split("__JARVIS_ISLANDS_END__", 1)[1]
@@ -517,10 +529,14 @@ def test_modal_island_fifth_batch():
                  '"vault-use"', '"log"'):
         assert kind in src, kind
     for term in ("mountModalIsland", "mountSpaceMenu",
-                 "mountInlineConfirm", "mountGlobalSearch",
-                 "jc-space-item", "jc-gs-item", "ic-modal",
+                 "mountInlineConfirm",
+                 "jc-space-item", "ic-modal",
                  "关闭并清除", "演示模式不保存凭据明文"):
         assert term in src, term
+    # Command palette moved to its own downshift island (fe-cmd);
+    # the hand-rolled search dialog must not survive in modal.
+    for term in ("mountGlobalSearch", "jc-gs-item", "jcGsInput"):
+        assert term not in src, term
     author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     for term in ("function modal(htmlStr)", "function fieldInputs",
@@ -706,9 +722,11 @@ def test_notify_search_host_seventh_batch():
         encoding="utf-8")
     entry = (ROOT / "frontend/src/workbench/entry.ts").read_text(
         encoding="utf-8")
+    palette = (ROOT / "frontend/src/workbench/"
+               "command-palette-island.tsx").read_text(encoding="utf-8")
     for term in ("mountGlobalSearchButton", "jc-search-btn",
                  "jc-gs-scrim", "全局搜索"):
-        assert term in modal, term
+        assert term in palette, term
     assert "mountGlobalSearchButton" in entry
     for src in (modal, notify):
         for term in ("dangerouslySetInnerHTML", "<style", "data-act",
@@ -807,7 +825,7 @@ def test_fe8_residual_cleanup():
     assert author.count("innerHTML") == 0
     assert author.count("data-act") == 0
     assert author.count("data-args") == 0
-    assert author.count("addEventListener") == 1
+    assert author.count("addEventListener") == 5  # on() + dark mq/visibility/storage (fe-suggest-c/d)
     assert foundation.count("addEventListener") == 1
     assert "target.addEventListener(type" in foundation
     for term in ("dispatchAction", "resolveAction", "arg: arg",
@@ -860,7 +878,7 @@ def test_fe9_important_layer_cleanup():
     assert author.count("@layer workbench{") == 1
     assert author.count("@layer guarantees{") == 1
     guarantees = author.split("@layer guarantees{", 1)[1].split("</style>", 1)[0]
-    for rule in ("select{padding-right:34px}",
+    for rule in ("select{padding-right:var(--spx-34)}",
                  "@media(prefers-reduced-motion:reduce){*,*::before,*::after"
                  "{animation:none;transition:none;scroll-behavior:auto}}",
                  "body.mobile button{min-height:44px;min-width:44px}"):
@@ -1023,7 +1041,7 @@ def test_fe10_buttons_gaps_wired():
     assert "深色模式" not in author
     assert author.count("innerHTML") == 0
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 1
+    assert author.count("addEventListener") == 5  # on() + dark mq/visibility/storage (fe-suggest-c/d)
     assert author.count("!important") == 0
 
 
@@ -1072,18 +1090,18 @@ def test_fe11_buttons_steer_reset_wired():
     assert '"/sessions/{session_id}/close"' in dc_py
     assert '"/bots/{bot_key}/browser/close"' in dc_py
     assert '"/bots/{bot_key}/terminal/sessions/{session_id}/close"' in dc_py
-    # Dark / English: no fake switch, settings stays honestly disabled.
+    # Dark / English connected (fe-dark-i18n): real optional theme + i18next.
     settings = (ROOT / "frontend/src/workbench/settings-island.tsx").read_text(
         encoding="utf-8")
-    assert "深色外观未接通" in settings
-    assert "English · 未接通" in settings
+    assert "深色为可选外观" in settings
+    assert '<option value="en">English</option>' in settings
     author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     assert "prefers-color-scheme" not in author
-    assert "data-theme" not in author
+    assert 'html[data-theme="dark"]' in author  # optional dark theme (fe-dark-i18n)
     assert author.count("innerHTML") == 0
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 1
+    assert author.count("addEventListener") == 5  # on() + dark mq/visibility/storage (fe-suggest-c/d)
     assert author.count("!important") == 0
 
 
@@ -1114,8 +1132,8 @@ def test_fe12_buttons_gaps_wired():
     assert 'bridge.onSimple("devices")' in settings
     assert "管理设备</button>" in settings
     # The two formerly disabled fake buttons are gone; dark/English stay.
-    assert settings.count("未接通") == 2
-    assert "深色外观未接通" in settings and "English · 未接通" in settings
+    assert settings.count("未接通") == 0  # dark + English connected
+    assert "深色为可选外观" in settings and '<option value="en">English</option>' in settings
     # Host import: live createEmployee into current space, dedupe, counts.
     assert "await JarvisAdapter.createEmployee({" in HTML
     assert "companyId:companyId,spaceId:spaceId" in HTML
@@ -1149,7 +1167,7 @@ def test_fe12_buttons_gaps_wired():
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     assert author.count("innerHTML") == 0
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 1
+    assert author.count("addEventListener") == 5  # on() + dark mq/visibility/storage (fe-suggest-c/d)
     assert author.count("!important") == 0
 
 
@@ -1170,9 +1188,9 @@ def test_fe13_teach_retry_roster_wired():
     and resends the same text as a new turn through the same
     adapter chatStream (new request id, attachments not resent),
     labelled as such on the composer button.
-    (3) Roster show-more: full-list render windowed in the roster
-    island single authority (80 + 显示更多, reset on search/space,
-    selected always visible); host snapshot unchanged."""
+    (3) Roster rows: virtualized through the sole virtual-rows
+    authority (virtual-list.tsx, TanStack Virtual MIT) — supersedes
+    the fe13 show-more window; host snapshot unchanged."""
     cards = (ROOT / "frontend/src/workbench/cards-island.tsx").read_text(
         encoding="utf-8")
     assert "示教草案" in cards and "确认成例程" in cards
@@ -1201,17 +1219,17 @@ def test_fe13_teach_retry_roster_wired():
     assert "window.jcRetryLast=function()" in HTML
     assert "liveSend(t,[],agentId)" in HTML
     assert "onRetry:function()" in HTML
-    # Roster windowing single authority in the island.
+    # Roster virtual rows single authority in the island.
     islands = (ROOT / "frontend/src/workbench/islands.tsx").read_text(
         encoding="utf-8")
-    assert "ROSTER_WINDOW = 80" in islands
-    assert "显示更多（已显示" in islands
-    assert "snap.employees.slice(0, shown)" in islands
+    assert "ROSTER_WINDOW" not in islands
+    assert "显示更多" not in islands
+    assert "<VirtualRows" in islands
     author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     assert author.count("innerHTML") == 0
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 1
+    assert author.count("addEventListener") == 5  # on() + dark mq/visibility/storage (fe-suggest-c/d)
     assert author.count("!important") == 0
 
 
@@ -1252,7 +1270,7 @@ def test_fe14_buttons_remaining_wired():
     assert "设锁/改密码" in settings  # fe15: lock flow wired
     assert "操作台设锁密码（防锁死，待专门" not in settings
     assert "保险库卡/联系人条目表单与条目编辑、例行分享/导入与月历" not in settings
-    assert settings.count("未接通") == 2  # dark + English only
+    assert settings.count("未接通") == 0  # dark + English connected (fe-dark-i18n)
     # Adapter single channel + host wiring.
     for needle in ("function uploadBotAvatar(id, file, spaceId)",
                    "function deleteBotAvatar(id, spaceId)",
@@ -1273,7 +1291,7 @@ def test_fe14_buttons_remaining_wired():
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     assert author.count("innerHTML") == 0
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 1
+    assert author.count("addEventListener") == 5  # on() + dark mq/visibility/storage (fe-suggest-c/d)
     assert author.count("!important") == 0
 
 
@@ -1323,12 +1341,12 @@ def test_fe16_buttons_remaining_wired():
         assert needle in HTML, needle
     settings = (ROOT / "frontend/src/workbench/settings-island.tsx").read_text(
         encoding="utf-8")
-    assert settings.count("未接通") == 2  # dark + English only
+    assert settings.count("未接通") == 0  # dark + English connected (fe-dark-i18n)
     author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     assert author.count("innerHTML") == 0
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 1
+    assert author.count("addEventListener") == 5  # on() + dark mq/visibility/storage (fe-suggest-c/d)
     assert author.count("!important") == 0
 
 
@@ -1375,7 +1393,7 @@ def test_fe17_buttons_remaining_wired():
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     assert author.count("innerHTML") == 0
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 1
+    assert author.count("addEventListener") == 5  # on() + dark mq/visibility/storage (fe-suggest-c/d)
     assert author.count("!important") == 0
 
 

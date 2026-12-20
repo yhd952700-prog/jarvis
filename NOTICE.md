@@ -206,6 +206,24 @@ for Jarvis-to-Jarvis federation (`src/federation/`); Agent Card and
 SendMessage types come from the SDK, no hand-written protocol schema.
 Transitive: google-api-core/proto-plus (Apache-2.0), json-rpc (MIT),
 culsans/aiologic (ISC).
+
+downshift (MIT License, Copyright (c) 2017 PayPal):
+`frontend/src/workbench/command-palette-island.tsx` uses downshift
+9.6.0 `useCombobox` (npm, frontend dependency) as the command
+palette core — keyboard navigation, highlighted index and ARIA
+combobox/listbox wiring. cmdk was evaluated and rejected on
+evidence (its Dialog attachment pulls Radix focus-scope /
+MutationObserver into the bundle, against the ui2 foundation
+invariant, at ~62KB); downshift is the sole palette authority.
+
+@tanstack/react-virtual (MIT License, Copyright (c) 2021-present
+Tanner Linsley): `frontend/src/workbench/virtual-list.tsx` uses
+@tanstack/react-virtual 3.15.4 (with @tanstack/virtual-core
+3.22.2, npm, frontend dependency) as the sole virtual-rows
+authority for the roster/chat/task lists — only visible rows are
+mounted; the former roster show-more window and full-list renders
+are deleted, no dual implementation.
+
 File preview lazy chunk (2026-12-19, frontend suggestion B slice A):
 `frontend/src/workbench/file-preview-chunk.tsx` is built as an
 independent lazy ES chunk (`ui2-clean/assets/file-preview.js`,

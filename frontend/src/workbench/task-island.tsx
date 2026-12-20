@@ -37,6 +37,7 @@ import React, { useState } from "react";
 import { FormSelect } from "./form-island";
 import { createRoot, type Root } from "react-dom/client";
 import { EmptyState } from "./state-island";
+import { VirtualRows } from "./virtual-list";
 
 import {
   DndContext,
@@ -674,8 +675,14 @@ function TaskList({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) 
           title={snap.statusFilter ? "暂无此状态的任务" : "暂无任务"} />
       ) : (
         <div className="card">
-          {snap.tasks.map((t) => (
-            <div className="work-row" key={t.id}>
+          <VirtualRows
+            count={snap.tasks.length}
+            estimateSize={() => 57}
+            getItemKey={(i) => snap.tasks[i].id}
+            renderRow={(i) => {
+              const t = snap.tasks[i];
+              return (
+            <div className="work-row">
               <div>
                 <b>{t.title}</b>
                 <small>
@@ -708,7 +715,9 @@ function TaskList({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) 
                 )}
               </div>
             </div>
-          ))}
+              );
+            }}
+          />
         </div>
       )}
       </>

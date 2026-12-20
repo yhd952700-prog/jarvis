@@ -4,7 +4,7 @@
 // adapter/store bridge — islands only render structured snapshots and emit
 // intents. No HTML-string channel: avatars, empty states, approvals and
 // suggestions all arrive as data and render as React nodes.
-import React, { useEffect, useState } from "react";
+import React from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { splitMarkdownBlocks } from "./markdown-stream-blocks";
@@ -15,6 +15,7 @@ import {
   type TranscriptFollow,
 } from "./transcript-follow";
 import { EmptyState } from "./state-island";
+import { VirtualRows } from "./virtual-list";
 
 export interface IslandEmployee {
   id: string; name: string; role: string; dept: string;
@@ -65,16 +66,17 @@ function Avatar({ employee }: { employee: IslandEmployee }) {
   );
 }
 
-// Thirteenth batch A: roster show-more windowing (single authority in
-// this island). The host snapshot stays the full filtered list; only
-// rendering is windowed so hundreds of employees do not mount hundreds
-// of rows (avatar imgs) at once. Search/space change resets the
-// window; the selected employee is always inside the window.
-const ROSTER_WINDOW = 80;
+// Roster rows render through the sole virtual-rows authority
+// (virtual-list.tsx, TanStack Virtual MIT): hundreds of employees
+// mount only the visible rows (plus overscan); the host snapshot
+// stays the full filtered backend list. Department heads and the
+// hidden-count footer are rows of the same list — no show-more
+// window, no second rendering path.
+type RosterRow =
+  | { kind: "head"; dept: string }
+  | { kind: "bot"; employee: IslandEmployee }
+  | { kind: "hidden"; count: number };
 function Roster({ snap, bridge }: { snap: RosterSnapshot; bridge: Bridge }) {
-  const [limit, setLimit] = useState(ROSTER_WINDOW);
-  useEffect(() => { setLimit(ROSTER_WINDOW); },
-    [snap.query, snap.spaceFilter]);
   if (!snap.employees.length) {
     if (!snap.total && !snap.query)
       return (
@@ -91,43 +93,47 @@ function Roster({ snap, bridge }: { snap: RosterSnapshot; bridge: Bridge }) {
           actionLabel="显示全部空间" onAction={() => bridge.onClearSpace()} />
       );
   }
-  const selIdx = snap.employees.findIndex((e) => e.id === snap.sel);
-  const shown = Math.min(snap.employees.length,
-    Math.max(limit, selIdx + 1));
-  const visible = snap.employees.slice(0, shown);
+  const rows: RosterRow[] = [];
   let lastDept = "";
+  for (const e of snap.employees) {
+    if (e.dept !== lastDept) { lastDept = e.dept; rows.push({ kind: "head", dept: e.dept }); }
+    rows.push({ kind: "bot", employee: e });
+  }
+  if (snap.hiddenCount > 0 && !snap.query)
+    rows.push({ kind: "hidden", count: snap.hiddenCount });
   return (
-    <>
-      {visible.map((e) => {
-        const head = e.dept !== lastDept ? ((lastDept = e.dept), <div className="sec" key={"s" + e.dept}>{e.dept}</div>) : null;
-        return (
-          <React.Fragment key={e.id}>
-            {head}
-            <button className={"bot" + (snap.sel === e.id ? " sel" : "")} data-bot-id={e.id}
-              onClick={() => bridge.onPick(e.id)}>
-              <Avatar employee={e} />
-              <span className="tx">
-                <span className="nm"><b>{e.name}</b><span>{e.role}</span></span>
-                {e.unread
-                  ? <span className="pv pv-unread">● 未读</span>
-                  : <span className="pv pv-st" style={{ color: e.statusColor }}>{e.preview}</span>}
-              </span>
+    <VirtualRows
+      count={rows.length}
+      estimateSize={(i) => (rows[i].kind === "head" ? 30 : 64)}
+      getItemKey={(i) => {
+        const r = rows[i];
+        return r.kind === "bot" ? "bot:" + r.employee.id
+          : r.kind === "head" ? "head:" + r.dept : "hidden";
+      }}
+      renderRow={(i) => {
+        const r = rows[i];
+        if (r.kind === "head") return <div className="sec">{r.dept}</div>;
+        if (r.kind === "hidden")
+          return (
+            <button className="bot" onClick={() => bridge.onUnhideAll()}>
+              <span className="tx"><span className="pv">已隐藏 {r.count} 位 · 点此显示</span></span>
             </button>
-          </React.Fragment>
+          );
+        const e = r.employee;
+        return (
+          <button className={"bot" + (snap.sel === e.id ? " sel" : "")} data-bot-id={e.id}
+            onClick={() => bridge.onPick(e.id)}>
+            <Avatar employee={e} />
+            <span className="tx">
+              <span className="nm"><b>{e.name}</b><span>{e.role}</span></span>
+              {e.unread
+                ? <span className="pv pv-unread">● 未读</span>
+                : <span className="pv pv-st" style={{ color: e.statusColor }}>{e.preview}</span>}
+            </span>
+          </button>
         );
-      })}
-      {shown < snap.employees.length && (
-        <button className="bot" onClick={() => setLimit(limit + ROSTER_WINDOW)}>
-          <span className="tx"><span className="pv">
-            显示更多（已显示 {shown} / {snap.employees.length} 位）</span></span>
-        </button>
-      )}
-      {snap.hiddenCount > 0 && !snap.query && (
-        <button className="bot" onClick={() => bridge.onUnhideAll()}>
-          <span className="tx"><span className="pv">已隐藏 {snap.hiddenCount} 位 · 点此显示</span></span>
-        </button>
-      )}
-    </>
+      }}
+    />
   );
 }
 
@@ -153,6 +159,18 @@ function MessageBody({ text }: { text: string }) {
   return <>{blocks.map((b, i) => <span key={i} className="jc-stream-block">{inlineMd(b, "b" + i)}</span>)}</>;
 }
 
+// Chat transcript rows render through the sole virtual-rows
+// authority (virtual-list.tsx, TanStack Virtual MIT, dynamic
+// measurement for variable-height bubbles): thousands of messages
+// mount only the visible rows. Older-history loader, approval
+// cards and suggestion chips are rows of the same list; message
+// grouping (cont/tail) still reads neighbours from the full
+// snapshot. Row gap matches the shell .col gap (12px).
+type ChatRow =
+  | { kind: "older" }
+  | { kind: "approval"; approval: IslandApproval }
+  | { kind: "msg"; index: number }
+  | { kind: "suggest" };
 function Chat({ snap, bridge }: { snap: ChatSnapshot; bridge: Bridge }) {
   const e = snap.employee;
   const msgs = snap.messages.filter((m) => m && typeof m.text === "string" && m.text !== "undefined");
@@ -162,32 +180,61 @@ function Chat({ snap, bridge }: { snap: ChatSnapshot; bridge: Bridge }) {
         <button className="btn-p" onClick={() => bridge.onCreate()}>＋ 创建第一位员工</button>
       </div>
     );
+  const rows: ChatRow[] = [];
+  if (snap.older?.hasMore) rows.push({ kind: "older" });
+  for (const a of snap.approvals) rows.push({ kind: "approval", approval: a });
+  msgs.forEach((_, i) => rows.push({ kind: "msg", index: i }));
+  if (snap.suggestions.length > 0) rows.push({ kind: "suggest" });
   return (
-    <>
-      {snap.older?.hasMore && (
-        <div className="jc-older-row">
-          <button type="button" className="chip" disabled={snap.older.loading}
-            onClick={() => bridge.onLoadOlder()}>
-            {snap.older.loading ? "正在加载更早消息…" : "加载更早消息"}
-          </button>
-        </div>
-      )}
-      {snap.approvals.map((a) => (
-        <div className="kindcard kind-approval" key={a.requestId}>
-          <div className="kk">审批请求{a.reserved ? " · 保留边界（Hughes 确认）" : ""}</div>
-          {a.title}
-          {a.detail && <div>{a.detail}</div>}
-          <div className="acts">
-            <button className="ok" onClick={() => bridge.onDecidePermissionApproval(a.requestId, true)}>批准</button>
-            <button className="no" onClick={() => bridge.onDecidePermissionApproval(a.requestId, false)}>拒绝</button>
-          </div>
-        </div>
-      ))}
-      {msgs.map((m, i) => {
+    <VirtualRows
+      count={rows.length}
+      gap={12}
+      estimateSize={(i) => (rows[i].kind === "msg" ? 76 : 48)}
+      getItemKey={(i) => {
+        const r = rows[i];
+        return r.kind === "msg" ? "msg:" + r.index
+          : r.kind === "approval" ? "approval:" + r.approval.requestId
+          : r.kind;
+      }}
+      renderRow={(rowIndex) => {
+        const r = rows[rowIndex];
+        if (r.kind === "older")
+          return (
+            <div className="jc-older-row">
+              <button type="button" className="chip" disabled={snap.older?.loading}
+                onClick={() => bridge.onLoadOlder()}>
+                {snap.older?.loading ? "正在加载更早消息…" : "加载更早消息"}
+              </button>
+            </div>
+          );
+        if (r.kind === "approval") {
+          const a = r.approval;
+          return (
+            <div className="kindcard kind-approval">
+              <div className="kk">审批请求{a.reserved ? " · 保留边界（Hughes 确认）" : ""}</div>
+              {a.title}
+              {a.detail && <div>{a.detail}</div>}
+              <div className="acts">
+                <button className="ok" onClick={() => bridge.onDecidePermissionApproval(a.requestId, true)}>批准</button>
+                <button className="no" onClick={() => bridge.onDecidePermissionApproval(a.requestId, false)}>拒绝</button>
+              </div>
+            </div>
+          );
+        }
+        if (r.kind === "suggest")
+          return (
+            <div className="suggest-row">
+              {snap.suggestions.map((t) => (
+                <button className="chip suggest-chip" key={t} onClick={() => bridge.onSuggestion(t)}>{t}</button>
+              ))}
+            </div>
+          );
+        const i = r.index;
+        const m = msgs[i];
         if (m.kind && snap.kindLabels[m.kind]) {
           const [label, cls] = snap.kindLabels[m.kind];
           return (
-            <div className={"kindcard " + cls} key={i}>
+            <div className={"kindcard " + cls}>
               <div className="kk">{label}</div>
               <MessageBody text={m.text} />
               {m.kind === "approval" && !m.decided ? (
@@ -207,9 +254,9 @@ function Chat({ snap, bridge }: { snap: ChatSnapshot; bridge: Bridge }) {
         const tail = !(next && !next.kind && next.from === m.from);
         const time = tail ? <time>{m.time ?? ""}</time> : null;
         if (m.from === "me")
-          return <div className={"msg me" + (cont ? " cont" : "")} key={i}><div><div className="bub" dir={m.dir}><MessageBody text={m.text} /></div>{time}</div></div>;
+          return <div className={"msg me" + (cont ? " cont" : "")}><div><div className="bub" dir={m.dir}><MessageBody text={m.text} /></div>{time}</div></div>;
         return (
-          <div className={"msg" + (cont ? " cont" : "")} key={i}>
+          <div className={"msg" + (cont ? " cont" : "")}>
             {cont ? <div className="mav-sp" /> : (
               <div className="mav">
                 {e && <img loading="lazy" decoding="async" src={e.avatarSrc} alt={e.avatarAlt} />}
@@ -222,23 +269,32 @@ function Chat({ snap, bridge }: { snap: ChatSnapshot; bridge: Bridge }) {
             </div>
           </div>
         );
-      })}
-      {snap.suggestions.length > 0 && (
-        <div className="suggest-row">
-          {snap.suggestions.map((t) => (
-            <button className="chip suggest-chip" key={t} onClick={() => bridge.onSuggestion(t)}>{t}</button>
-          ))}
-        </div>
-      )}
-    </>
+      }}
+    />
   );
 }
 
 // Transcript follow: only auto-scroll while following (OpenMausBot logic),
 // replacing the old unconditional scrollTop=1e6 on every token.
 export function followScroll(container: HTMLElement | null, state: { follow: TranscriptFollow }) {
-  if (!container) return;
-  if (state.follow.mode === "following") container.scrollTop = container.scrollHeight;
+  if (!container || state.follow.mode !== "following") return;
+  // .stream/.ph-stream carry CSS scroll-behavior:smooth; following
+  // must land instantly (same adaptation as the shell landBottom),
+  // otherwise a long virtual transcript glides for seconds.
+  container.scrollTo({ top: container.scrollHeight, behavior: "instant" as ScrollBehavior });
+  // Virtual rows measure after mount and the total height settles
+  // over the next frames; keep re-pinning (bounded) until the
+  // height is stable so following lands at the true bottom.
+  let last = container.scrollHeight, frames = 0;
+  const pin = () => {
+    if (state.follow.mode !== "following" || frames++ > 12) return;
+    container.scrollTo({ top: container.scrollHeight, behavior: "instant" as ScrollBehavior });
+    if (container.scrollHeight !== last) {
+      last = container.scrollHeight;
+      requestAnimationFrame(pin);
+    }
+  };
+  requestAnimationFrame(pin);
 }
 export function noteUserScroll(container: HTMLElement, state: { follow: TranscriptFollow }) {
   const atEnd = container.scrollHeight - container.scrollTop - container.clientHeight < 80;
