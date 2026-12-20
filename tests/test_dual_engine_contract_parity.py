@@ -41,7 +41,7 @@ def test_method_set_single_source():
     assert _ts_methods() == py_methods
     dispatch_cases = set(re.findall(r'case "([a-z][a-z0-9_.]*)":', TS_SERVER))
     assert dispatch_cases == py_methods
-    assert len(py_methods) == 64  # +data.retention +job.execute +knowledge.abstention +runtime.agent +review.debate +license.assessment +version.change +intel.proposal +probation.gate +intel.capability +vendor.preset +forecast.series +stats.descriptive +artifacts.report +rate.judgement +evaluation.metrics +evaluation.agreement +ops.token_report +evaluation.report +fleet.status +radar.assessment +cost.anomaly +sizing.estimate +l10k.benchmark +planner.contract +key.limit +governance.dispatch +automation.gate +resource.steward +retention.policy +retention.planning +avatar.presentation +update.channel +update.policy +release.record +compat.matrix +support.ticket +plugin.migration
+    assert len(py_methods) == 65  # +data.retention +job.execute +knowledge.abstention +runtime.agent +review.debate +license.assessment +version.change +intel.proposal +probation.gate +intel.capability +vendor.preset +forecast.series +stats.descriptive +artifacts.report +rate.judgement +evaluation.metrics +evaluation.agreement +ops.token_report +evaluation.report +fleet.status +radar.assessment +cost.anomaly +sizing.estimate +l10k.benchmark +planner.contract +key.limit +governance.dispatch +automation.gate +resource.steward +retention.policy +retention.planning +avatar.presentation +update.channel +update.policy +release.record +compat.matrix +support.ticket +plugin.migration +twa.status
 
 
 def test_client_call_literals_subset_of_contract():

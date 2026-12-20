@@ -905,6 +905,29 @@
         "src/gateway/plugin_migration.py"
       ],
       "wiring_status": "wired default on: plugin migration"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated readiness verdict)",
+      "jarvis_path": "src/dual_engine/twa_status.py",
+      "jarvis_paths": [
+        "src/dual_engine/twa_status.py",
+        "sidecar/src/twa-status.ts",
+        "src/twa/status.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine fifty-first batch A (2026-12-20): Android TWA / PWA readiness judgement (manifest display and required-icon matching with purpose substring and any-default quirks, host/assetlinks placeholder verdicts, next-step selection order, ready_to_build ignoring keystore warning and unfilled assetlinks) true-ported to TypeScript sole authority sidecar/src/twa-status.ts (IPC twa.status, Space envelope guard with global_legacy bucket, fail-closed no fallback); Python src/twa/status.py judgement deleted, adapter only over src/dual_engine/twa_status.py (file reads, JSON parsing and user-facing texts stay Python; only presence/marker booleans and icon sizes/purpose cross IPC, never a host value, fingerprint value, package id, file path or keystore material; missing/step texts refilled locally). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (1527-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/twa-status.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/twa/status.py"
+      ],
+      "wiring_status": "wired default on: twa status"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

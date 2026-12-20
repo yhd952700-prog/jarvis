@@ -62,6 +62,7 @@ on:
       - "src/upgrade/compat_matrix.py"
       - "src/support/tickets.py"
       - "src/gateway/plugin_migration.py"
+      - "src/twa/status.py"
       - "src/reliability/self_heal.py"
       - "packaging/dual-engine-manifest.json"
       - "packaging/stage_payload.py"
@@ -202,6 +203,7 @@ on:
       - "src/upgrade/compat_matrix.py"
       - "src/support/tickets.py"
       - "src/gateway/plugin_migration.py"
+      - "src/twa/status.py"
       - "src/reliability/self_heal.py"
       - "packaging/dual-engine-manifest.json"
       - "packaging/stage_payload.py"
@@ -407,6 +409,7 @@ jobs:
             tests/test_dual_engine_compat_matrix.py \
             tests/test_dual_engine_support_ticket.py \
             tests/test_dual_engine_plugin_migration.py \
+            tests/test_dual_engine_twa_status.py \
             tests/test_dual_engine_protocol_jsonschema_equivalence.py \
             tests/test_dual_engine_recovery.py \
             tests/test_dual_engine_routines_schedule.py \

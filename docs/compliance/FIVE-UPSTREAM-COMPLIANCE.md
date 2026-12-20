@@ -1722,7 +1722,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `c71fc258cd57fcbb0d669a40de813196`, 44348 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `6803c13f61668ad945fb8725671794a1`, 45349 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -2523,9 +2523,27 @@ SOFTWARE.
   source text, file path or credential; core unavailable fails
   closed (call raises, no fabricated migratability verdict).
 - LICENSE.txt unchanged verbatim copy.
+## Dual-engine fifty-first batch A: twa status core (2026-12-20)
+- sidecar/src/twa-status.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC twa.status with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/twa_status_space_id cross-space claim refused);
+  JARVIS twa-status rules preserved verbatim (1527-case
+  differential parity vs deleted Python, 0 mismatches).
+- src/twa/status.py: Python judgement deleted, now
+  adapter over src/dual_engine/twa_status.py; file reads,
+  JSON parsing and user-facing texts stay Python; only
+  presence/marker booleans and icon sizes/purpose cross IPC,
+  never a host value, fingerprint value, package id, file
+  path or keystore material; core unavailable fails
+  closed (call raises, no fabricated readiness verdict).
+- LICENSE.txt unchanged verbatim copy.
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `0e3fd5078c52eeaa337e617d3fb38669`, 76457 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `6afcb96296a328e3c4ea10b67bfbbb16`, 78373 bytes, verbatim)
 
 ````json
 {
@@ -3435,6 +3453,29 @@ SOFTWARE.
         "src/gateway/plugin_migration.py"
       ],
       "wiring_status": "wired default on: plugin migration"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated readiness verdict)",
+      "jarvis_path": "src/dual_engine/twa_status.py",
+      "jarvis_paths": [
+        "src/dual_engine/twa_status.py",
+        "sidecar/src/twa-status.ts",
+        "src/twa/status.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine fifty-first batch A (2026-12-20): Android TWA / PWA readiness judgement (manifest display and required-icon matching with purpose substring and any-default quirks, host/assetlinks placeholder verdicts, next-step selection order, ready_to_build ignoring keystore warning and unfilled assetlinks) true-ported to TypeScript sole authority sidecar/src/twa-status.ts (IPC twa.status, Space envelope guard with global_legacy bucket, fail-closed no fallback); Python src/twa/status.py judgement deleted, adapter only over src/dual_engine/twa_status.py (file reads, JSON parsing and user-facing texts stay Python; only presence/marker booleans and icon sizes/purpose cross IPC, never a host value, fingerprint value, package id, file path or keystore material; missing/step texts refilled locally). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (1527-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/twa-status.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/twa/status.py"
+      ],
+      "wiring_status": "wired default on: twa status"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

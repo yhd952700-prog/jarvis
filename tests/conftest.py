@@ -1602,3 +1602,22 @@ def _plugin_migration_ts_core(monkeypatch):
     client = contract.oneshot_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _twa_status_ts_core(monkeypatch):
+    """TWA status judgement sole authority is the TS core
+    (dual51 A): inject the explicit one-shot test transport so
+    TWA status tests judge through sidecar/src/twa-status.ts,
+    never a Python copy. Scoped to this core only; other cores
+    keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.twa_status as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield

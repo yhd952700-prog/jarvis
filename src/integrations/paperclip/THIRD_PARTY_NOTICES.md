@@ -796,3 +796,21 @@ SOFTWARE.
   source text, file path or credential; core unavailable fails
   closed (call raises, no fabricated migratability verdict).
 - LICENSE.txt unchanged verbatim copy.
+## Dual-engine fifty-first batch A: twa status core (2026-12-20)
+- sidecar/src/twa-status.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC twa.status with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/twa_status_space_id cross-space claim refused);
+  JARVIS twa-status rules preserved verbatim (1527-case
+  differential parity vs deleted Python, 0 mismatches).
+- src/twa/status.py: Python judgement deleted, now
+  adapter over src/dual_engine/twa_status.py; file reads,
+  JSON parsing and user-facing texts stay Python; only
+  presence/marker booleans and icon sizes/purpose cross IPC,
+  never a host value, fingerprint value, package id, file
+  path or keystore material; core unavailable fails
+  closed (call raises, no fabricated readiness verdict).
+- LICENSE.txt unchanged verbatim copy.

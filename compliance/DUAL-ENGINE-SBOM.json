@@ -916,6 +916,21 @@
       "sbom_component_name": "paperclip/dual-engine-plugin-migration",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/twa/status.py Python judgement deleted (manifest display and required-icon matching, host/assetlinks placeholder verdicts, next-step selection order, ready_to_build); module is now the adapter over src/dual_engine/twa_status.py (file reads, JSON parsing and user-facing texts stay Python single truth; only presence/marker booleans and icon sizes/purpose cross IPC, never a host value, fingerprint value, package id, file path or keystore material), sidecar unavailable fails closed (call raises), never a fabricated readiness verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-twa-status",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS twa-status rules moved verbatim (1527-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/twa-status.ts (IPC twa.status; Python adapter src/dual_engine/twa_status.py + src/twa/status.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-twa-status",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",
