@@ -1721,3 +1721,23 @@ def _ops_overview_ts_core(monkeypatch):
     client = contract.oneshot_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _daily_summary_ts_core(monkeypatch):
+    """Daily summary judgement sole authority is the TS core
+    (dual57 A): inject the explicit one-shot test transport so
+    daily summary tests judge through
+    sidecar/src/daily-summary.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.daily_summary as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield

@@ -1314,3 +1314,20 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   核心不可用 fail-closed（调用抛错）不编造概览结论
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine daily summary — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/daily-summary.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；每日小结判定（目标日产出与 token
+  总量含 int(total or (in+out)) 怪癖、worked bot 选择、
+  done/blocked 审计事件分类与调用方 blocked 标签合并排序
+  去重、人话事件名经机主标签表去重上限十）自 Python
+  tasks/daily_summary.py 移入本核
+  （Python 适配 src/dual_engine/daily_summary.py，数据源与
+  存档/调度/机主文案渲染/bot 名留 Python，仅 typed facts
+  进 IPC，bot 名/条目 id/标题/审计主体/凭证不进；
+  global_legacy 桶），Python 判定已删、
+  核心不可用 fail-closed（调用抛错）不编造小结结论
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。

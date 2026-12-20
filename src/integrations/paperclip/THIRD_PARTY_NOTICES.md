@@ -909,3 +909,23 @@ SOFTWARE.
   title, bot id or credential; core unavailable fails
   closed (call raises, no fabricated overview verdict).
 - LICENSE.txt unchanged verbatim copy.
+## Dual-engine fifty-seventh batch A: daily summary core (2026-12-20)
+- sidecar/src/daily-summary.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC ops.daily_summary with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/daily_summary_space_id cross-space claim refused);
+  JARVIS daily-summary rules preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).
+- src/tasks/daily_summary.py: Python judgement deleted, now
+  adapter over src/dual_engine/daily_summary.py; data sources,
+  archive/scheduler, owner-text rendering and bot names stay
+  Python; only typed facts
+  (is-target-day booleans, numeric value facts,
+  identity-encoded bot codes with sort ranks, system
+  outcome/event-type strings) cross IPC, never a bot name,
+  item id/title, audit principal or credential; core
+  unavailable fails closed (call raises, no fabricated
+  summary verdict).
+- LICENSE.txt unchanged verbatim copy.

@@ -1006,6 +1006,21 @@
       "sbom_component_name": "paperclip/dual-engine-ops-overview",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/tasks/daily_summary.py Python judgement deleted (daily summary judgement (target-day outputs and token total with int(total or (in+out)) conversion quirks, worked-bot selection, done/blocked audit-event classification with caller blocked labels merged into the sorted unique set, human event-name selection through the owner label table capped at ten)); module is now the adapter over src/dual_engine/daily_summary.py (data sources, archive/scheduler, owner-text rendering and bot names stay Python single truth; only typed facts -- is-target-day booleans, numeric value facts, identity-encoded bot codes with sort ranks, system outcome/event-type strings -- cross IPC, never a bot name, item id/title, audit principal or credential), sidecar unavailable fails closed (call raises), never a fabricated summary verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-daily-summary",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS daily-summary rules moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/daily-summary.ts (IPC ops.daily_summary; Python adapter src/dual_engine/daily_summary.py + src/tasks/daily_summary.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-daily-summary",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",
