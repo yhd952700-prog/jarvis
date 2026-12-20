@@ -2044,3 +2044,157 @@ def test_call_zero_timeout_not_masked_by_default():
         assert sup.health()["status"] == "ok"
     finally:
         sup.stop()
+
+
+def test_nonfinite_timeouts_and_config_refused_not_hung():
+    """Regression (18B): NaN/inf timeouts and config values were
+    accepted (``nan <= 0`` is False) — ensure_running(wait_s=nan)
+    waited forever in RESTARTING, client call(timeout_s=nan)
+    leaked a raw socket ValueError, inf deadlines hung past
+    every budget, and a fractional/bool restart budget was
+    silently taken. Non-finite or mistyped bounds refuse at
+    the one validation surface instead."""
+    import math
+
+    from src.dual_engine.client import SidecarClient
+
+    for kwargs in (
+        {"startup_timeout_s": math.nan},
+        {"startup_timeout_s": math.inf},
+        {"health_probe_interval_s": math.inf},
+        {"backoff_base_s": math.nan},
+        {"request_timeout_s": True},
+        {"max_restarts": 2.5},
+        {"health_probe_max_failures": 1.5},
+    ):
+        with pytest.raises(ValueError):
+            SidecarConfig(**kwargs)
+    with pytest.raises(ValueError):
+        SidecarClient("127.0.0.1", 9, "x" * 40,
+                      default_timeout_s=math.nan)
+    sup = SidecarSupervisor(FAST)
+    sup.start()
+    try:
+        for bad in (math.nan, math.inf):
+            with pytest.raises(ValueError, match="timeout_s"):
+                sup.call("health", {}, timeout_s=bad)
+            with pytest.raises(ValueError, match="wait_s"):
+                sup.ensure_running(allow_start=False, wait_s=bad)
+        assert sup.health()["status"] == "ok"
+    finally:
+        sup.stop()
+
+
+def test_ensure_running_latch_at_return_not_reported_ok():
+    """Regression (18B): ensure_running checked the emergency
+    latch, then returned ok for a RUNNING live child even when
+    the latch landed between the check and the return — the
+    start()/restart() completion-fence twin on the one
+    recovery判定 every caller shares. It must re-check latch/
+    state/child at delivery and fail closed."""
+    sup = SidecarSupervisor(FAST)
+    sup.start()
+    try:
+        child = sup._child
+        real_poll = child.proc.poll
+        fired = []
+
+        def poll_then_latch(*args, **kwargs):
+            result = real_poll(*args, **kwargs)
+            if not fired:
+                fired.append(True)
+                with sup._lock:
+                    sup._emergency_stopped = True
+            return result
+
+        child.proc.poll = poll_then_latch
+        try:
+            with pytest.raises(SidecarError) as exc:
+                sup.ensure_running(allow_start=False)
+            assert "sidecar_emergency_stopped" in exc.value.message
+        finally:
+            child.proc.poll = real_poll
+            with sup._lock:
+                sup._emergency_stopped = False
+        sup.ensure_running(allow_start=False)
+        assert sup.health()["status"] == "ok"
+    finally:
+        sup.stop()
+
+
+def test_facade_health_not_ok_beside_orphan_or_probe_failures():
+    """Regression (18B): ComputerSidecarClient.health()
+    returned ok:true beside a live kill survivor and during
+    consecutive health-probe failures — the restart clean
+    fence (17B) twin on the health surface. Health delivers
+    ok only for the same clean running truth status reports;
+    otherwise it fails closed with the honest state."""
+    import subprocess
+
+    from src.dual_engine.supervisor import _Child
+
+    sup = SidecarSupervisor(FAST)
+    sup.start()
+    facade = ComputerSidecarClient(supervisor=sup)
+    sleeper = subprocess.Popen(["sleep", "30"])
+    try:
+        assert facade.health()["ok"] is True
+        with sup._lock:
+            sup._survivors.append(
+                _Child(proc=sleeper, token="<redacted>"))
+        with pytest.raises(SidecarUnavailable):
+            facade.health()
+        with sup._lock:
+            sup._survivors.clear()
+            sup._health_probe_failures = 2
+        with pytest.raises(SidecarUnavailable):
+            facade.health()
+        with sup._lock:
+            sup._health_probe_failures = 0
+        assert facade.health()["ok"] is True
+    finally:
+        sleeper.kill()
+        sleeper.wait()
+        with sup._lock:
+            sup._survivors.clear()
+            sup._health_probe_failures = 0
+        sup.stop()
+
+
+def test_stdout_flood_does_not_bury_ready_line(tmp_path):
+    """Regression (18B): a child flooding stdout before its
+    ready line buried the ready line behind tens of thousands
+    of queued noise lines (every stdout line was queued for
+    JSON parsing in _await_ready), so startup timed out and
+    killed a child that had in fact printed ready. Only
+    ready-candidate lines enter the ready queue now; noise is
+    diagnostic-only (truncated, token-redacted)."""
+    entry_dir = tmp_path / "src"
+    entry_dir.mkdir()
+    entry = entry_dir / "server.ts"
+    entry.write_text(
+        'import * as readline from "node:readline";\n'
+        'const rl = readline.createInterface({input: process.stdin});\n'
+        'rl.once("line", () => {\n'
+        '  for (let i = 0; i < 60000; i++)\n'
+        '    console.log("flood line " + i + " x".repeat(20));\n'
+        '  console.log(JSON.stringify({event:"ready",'
+        'host:"127.0.0.1",port:0,pid:process.pid,'
+        'protocol:"x",sidecar_version:"y",'
+        'node_version:process.version}));\n'
+        '});\n'
+        'setTimeout(()=>{}, 30000);\n',
+        encoding="utf-8")
+    sup = SidecarSupervisor(SidecarConfig(
+        server_entry=entry, startup_timeout_s=8.0,
+        shutdown_grace_s=1.0))
+    started = time.monotonic()
+    try:
+        with pytest.raises(SidecarError) as exc:
+            sup.start()
+        # The ready line was received and judged (malformed
+        # port), not lost behind the flood until timeout.
+        assert "malformed" in exc.value.message, exc.value.message
+        assert time.monotonic() - started < 8.0
+    finally:
+        sup.stop()
