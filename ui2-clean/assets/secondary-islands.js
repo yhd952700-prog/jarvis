@@ -13991,6 +13991,7 @@ function U1({ snap: e, bridge: t }) {
     /* @__PURE__ */ i.jsx(G, { t: "记忆睡眠", d: n.memorySleep, state: n.memorySleepState, children: /* @__PURE__ */ i.jsx(J, { t: n.memorySleepTag }) }),
     /* @__PURE__ */ i.jsx(G, { t: "机会风险雷达", d: n.radar, state: n.radarState, children: /* @__PURE__ */ i.jsx(J, { t: n.radarTag }) }),
     /* @__PURE__ */ i.jsx(G, { t: "订阅监测", d: n.rss, state: n.rssState, children: /* @__PURE__ */ i.jsx(J, { t: n.rssTag }) }),
+    /* @__PURE__ */ i.jsx(G, { t: "企业邮箱", d: n.enterpriseMail || "通用邮箱（IMAP/SMTP）状态待读取", state: n.enterpriseMailState, children: /* @__PURE__ */ i.jsx(J, { t: n.enterpriseMailTag || "邮箱" }) }),
     /* @__PURE__ */ i.jsx(G, { t: "推演与孪生", d: n.twin, state: n.twinState, children: /* @__PURE__ */ i.jsx(J, { t: n.twinTag }) }),
     /* @__PURE__ */ i.jsx(G, { t: "迁移与投递", d: n.beSuggestC, state: n.beSuggestCState, children: /* @__PURE__ */ i.jsx(J, { t: n.beSuggestCTag }) }),
     /* @__PURE__ */ i.jsx(G, { t: "自我安检", d: n.redteam, state: n.redteamState, children: /* @__PURE__ */ i.jsx(J, { t: n.redteamTag }) }),
