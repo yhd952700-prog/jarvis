@@ -1180,3 +1180,45 @@ pynput 类），仍待真机落地后接开始/停止录制，不冒充已录制
 
 未动固定名/staging/releases/latest，未正式发布，
 enterprise/ee 未碰。
+
+## 第三十一批片A 核查（基线 3b6718f8，分支 fe31/console）
+
+防撞实测：基线 integration 3b6718f8（fe30 合并）；sparse
+worktree YHD-fe31-console（.github/config/docs/frontend/
+installer/packaging/scripts/sidecar/src/tests/ui2-clean/
+ui2-workbench，旧两树缺席正验 present-only）。主树
+YHD-fwire-merge 脏态 2958 处（启动时 2954，他线在动）、
+`console/` 69 未暂存删除（68 D + 1 MD）、`console-src/` 12
+已暂存修改，步1 未落定，不重复、不代提交、不碰主树。
+196 旧 API 不批量删。
+
+实测计数（改前 git grep 3b6718f8，排除两树）：console/
+跟踪 69、console-src/ 跟踪 106、树外含 `console/` 文件 195、
+tests 含 `console-src|console/` 55、src 同针 26、
+JARVIS_CONSOLE_DIST|JARVIS_DEFAULT_ENTRY 引用 33 文件，
+与 fe29/fe30 全同。本批改动文件改前均已在计数内、无新增
+文件，改后计数不变（提交后复测登记于 JOURNAL-fe31），
+无回潮。
+
+| 步 | 状态 | 本批证据 / 交接 |
+|---|---|---|
+| 1 console/ 删除落定 | **未落定（实查收口）** | 主树脏态分类如上：69 删除未提交、基线仍跟踪 69；删除归主树他线，本批不重复不代提交 |
+| 2 观察归零 | 观察中，不冒充归零 | legacy_console_observation 双计数（prefix/root_fallback）+ configured_entry/legacy_bundle_present/console_dist_configured/observation_started_at 唯一读法在位，api-usage 快照与 startup 双读者同源（守卫在位）；无实机观察积累证据，双归零待观察期或 Hughes 裁定不等归零 |
+| 3 打包同步 | **原子批已执行** | 五处必备清单（diagnostics/Install-Jarvis.ps1/NSI/ISS/stage_payload）原子去 console 项 17→16，build_release NSIS fixture 同步；NSI 旧目录沿用与卸载守卫改 ui2 或旧 console 任一标志（旧安装识别保留、ui2-only 不挡卸载）；守卫 test_step3 改锁新口径。镜像/安装冒烟缺口如实登记：本机无 docker（镜像冷启跑不了）、Windows 安装器真机跑不了，证据面为清单五面一致性+诊断/哈希单测（哈希套件 sparse 缺 go-engine 二进制基线同败）；Dockerfile 旧 Node 阶段与 stage_payload 复制 console 入包仍保留至删树批（回滚面随包不变） |
+| 4 升级契约 | **真缺口已修** | 签章主址 frontend-contract.json+ui2 指纹在位（fe30 前）；新洞：双面在位+只签 console 的旧签章放行未签章 ui2（默认入口）。现 ui2 在位即必签章 fail-closed，守卫 test_step4_ui2_present_must_be_signed_even_with_legacy 四态。旧址过渡镜像保留（旧校验器兼容），随删树批退役；老包升级兼容实测仍待真机/CI 证据 |
+| 5 自改/自升门禁 | **版本真相源+自升门已迁** | relaxed_version_test 版本断言 console-src/package.json→frontend/package.json（2.0.2 与 pyproject 一致）；selfupgrade 前端门 console-src vitest/build→frontend typecheck/build:islands（frontend 无 test/build 脚本，旧门指向退役树）；守卫 test_step5_version_truth_and_selfupgrade_gate_frontend。selfmod 前端自改面扩到 ui2-clean/frontend 是安全裁定：方案登记——(a) 关闭前端自改面（删 PHASE1 console-src 白名单+commands，风险最低、自改只剩后端）或 (b) 改指 frontend/src+ui2-clean 并配 typecheck/build:islands 门（扩面须 Hughes/治理裁定）；本批按 Muse 权限不擅自扩面，守卫 test_step5 锁定不变，待裁定 |
+| 6 CI/测试 | 前置推进，真缺口已修 | fe30 登记候选三处全修：test_w5_frontend_p2/test_fullaccept_frontend 模块级读旧面（收集期 FileNotFound 全红）改 present-only+ui2 必查等价钉（local-session 通道/voiceStatus 统一 request）；e18 品牌 token 旧面 present-only。同类复扫新修 test_pages35_migration 模块级读旧 registry 同改。下一候选：test_console_dist_contract/theme_source/invariants/oldconsole picker 等旧面专属套件（删树批同批删）、skill_manifest/skill_share 旧面入口交按钮面；workflow 引 console-src 仍恰 ci.yml+first-run-e2e.yml（回潮守卫在位，后者改验 ui2 跑绿需 CI 证据） |
+| 7 资产 | 已执行（第五批） | 吉祥物原图 src/desktop/assets 在位 |
+| 8 删树 | 未执行 | 前置 1/2 未齐（主树删除未落定、观察未归零）、selfmod 裁定未下、镜像/安装真机冒烟未跑，十查不齐不硬删 |
+
+十查逐项（本批证据）：动态路由观察中（双计数统一读法，
+归零待观察期）；注册/反射部分（src 26 清单在位）；配置
+未齐（env 33 文件待删树批同批移除）；插件/事件部分
+（清零守卫在位）；CSS 主题清零守卫在位；构建部分推进
+（必备清单原子批已落，Dockerfile 旧 Node 阶段/first-run-e2e
+待删树批+CI 证据）；外部兼容部分推进（NSI 任一标志识别、
+签章 ui2 必签，老包升级实测待真机）；Worker 部分（根 SW
+注销策略删树批定）；测试/打包部分推进（五面清单一致性
+守卫+各 tripwire）；回滚已备（git 历史+回滚开关存续至
+删树批）。证据不齐，本批不删树。未动固定名/staging/
+releases/latest，未正式发布，enterprise/ee 未碰。

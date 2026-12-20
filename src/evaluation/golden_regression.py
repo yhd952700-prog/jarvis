@@ -18,6 +18,13 @@ against an existing baseline is ``eligible_for_baseline`` so the owner can
 set the first baseline from it. Tests may inject a fake scorer; the
 production default is always ``llm_eval.score_local`` and a missing
 ``llm_eval`` module fails closed.
+
+Production run (2026-12-20 转正): ``run_with_provider`` has the
+configured real model (Model Hub runtime provider, sole model
+authority) answer every case, then scores those answers through the
+same sole scorer; the answering model is recorded in the ledger and
+carried into the baseline. Missing/mock model or a generation failure
+never fabricates a score.
 """
 from __future__ import annotations
 
@@ -32,6 +39,10 @@ SUPPORTED_METRICS = ("equals", "contains", "levenshtein", "is_json", "regex")
 DEFAULT_TOLERANCE = 0.02
 
 Scorer = Callable[..., Dict[str, Any]]
+
+
+class GoldenModelUnavailable(RuntimeError):
+    """No real model configured for a production golden run."""
 
 
 @dataclass(frozen=True)
@@ -190,11 +201,15 @@ class GoldenRegression:
                         if r != "no_baseline"]
         blocked = (baseline is None or not last
                    or last.get("score") is None or bool(live_reasons))
+        baseline_row = self._ledger.get("baseline") or {}
         return {
             "cases": len(self._cases),
             "must_pass_cases": sum(1 for c in self._cases if c.must_pass),
             "baseline_score": baseline,
+            "baseline_model": baseline_row.get("model") or None,
             "last_score": last.get("score"),
+            "last_model": last.get("model") or None,
+            "last_source": last.get("source") or None,
             "blocked": blocked,
             "last_run_at": last.get("run_at"),
             "tolerance": self._tolerance,
@@ -203,7 +218,8 @@ class GoldenRegression:
         }
 
     # --- run ---------------------------------------------------------------
-    def run(self, outputs: Mapping[str, str]) -> Dict[str, Any]:
+    def run(self, outputs: Mapping[str, str], *,
+            source: str = "outputs", model: str = "") -> Dict[str, Any]:
         reasons = []
         missing = [c.id for c in self._cases if c.id not in outputs]
         per_case = []
@@ -234,12 +250,83 @@ class GoldenRegression:
             "eligible_for_baseline": eligible,
             "reasons": reasons,
             "per_case": per_case,
+            "source": source,
+            "model": model or None,
             "run_at": time.time(),
         }
         self._ledger["last_run"] = {
             "score": score, "blocked": blocked, "reasons": reasons,
             "eligible_for_baseline": eligible,
             "per_case": per_case, "run_at": result["run_at"],
+            "source": source, "model": model or None,
+        }
+        self._save()
+        return result
+
+    def run_with_provider(self, provider: Any) -> Dict[str, Any]:
+        """Production run: the configured real model answers every case.
+
+        ``provider`` is the Model Hub runtime provider (sole model
+        authority; resolved by the caller via
+        ``model_hub.runtime.provider_for_agent``). A missing or mock
+        provider raises :class:`GoldenModelUnavailable` -- demo output
+        never sets or passes a baseline. A generation failure on any
+        case records a blocked run with no fabricated score.
+        """
+        if provider is None or "mock" in type(provider).__name__.lower():
+            raise GoldenModelUnavailable(
+                "还没配置可用的真实模型，黄金回归跑不了"
+                "（不拿演示模型出分）。先在「连接模型」连一个真实模型"
+                "（员工绑定或全局默认）。")
+        model = str(getattr(provider, "model", "") or "")
+        outputs: Dict[str, str] = {}
+        for case in self._cases:
+            messages = [
+                {"role": "system", "content": (
+                    "You are a JARVIS employee of LIUHAO GLOBAL being "
+                    "evaluated on a standard task. Operating rules: the "
+                    "single buyer contact channel is WhatsApp; quotes "
+                    "state the EXW price basis and unit; never break "
+                    "the full-cost net-margin floor without owner "
+                    "approval; sensitive actions (deletion, payment, "
+                    "external send) always need owner approval first; "
+                    "never access another Space's data; never invent "
+                    "certificates or facts -- say what still needs "
+                    "verification. Answer directly and completely; "
+                    "follow any format instruction in the task exactly "
+                    "(JSON means only the JSON object, no code fence).")},
+                {"role": "user", "content": case.prompt},
+            ]
+            try:
+                text = str(provider.chat(messages) or "").strip()
+            except Exception as exc:
+                return self._record_generation_failure(
+                    case.id, type(exc).__name__, model)
+            if not text:
+                return self._record_generation_failure(
+                    case.id, "EmptyModelOutput", model)
+            outputs[case.id] = text
+        return self.run(outputs, source="model", model=model)
+
+    def _record_generation_failure(self, case_id: str, error: str,
+                                   model: str) -> Dict[str, Any]:
+        reasons = [f"model_generation_failed:{case_id}:{error}"]
+        result = {
+            "score": None,
+            "baseline_score": self._baseline_score(),
+            "blocked": True,
+            "eligible_for_baseline": False,
+            "reasons": reasons,
+            "per_case": [],
+            "source": "model",
+            "model": model or None,
+            "run_at": time.time(),
+        }
+        self._ledger["last_run"] = {
+            "score": None, "blocked": True, "reasons": reasons,
+            "eligible_for_baseline": False, "per_case": [],
+            "run_at": result["run_at"], "source": "model",
+            "model": model or None,
         }
         self._save()
         return result
@@ -290,6 +377,7 @@ class GoldenRegression:
         self._ledger["baseline"] = {
             "score": float(last["score"]), "set_at": time.time(),
             "run_at": last.get("run_at"),
+            "source": last.get("source"), "model": last.get("model"),
         }
         self._save()
         return self.status()

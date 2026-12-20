@@ -63,6 +63,9 @@ export interface IslandTask {
   assigneeName: string;
   assigneeId: string;
   createdAt: string;
+  // Priority scheduling label from the host snapshot (backend
+  // canonical tier + effective tier when aging promoted it).
+  priorityLabel?: string;
 }
 export interface IslandTaskDetail {
   title: string;
@@ -87,7 +90,7 @@ export interface IslandMarketCandidate {
 export interface IslandMarket {
   err: string;
   candidates: IslandMarketCandidate[];
-  openTasks: { id: string; title: string; statusLabel: string }[];
+  openTasks: { id: string; title: string; statusLabel: string; priorityLabel?: string }[];
   // Host-computed from the backend payload verbatim: independent /
   // not independent / not reported are three distinct labels.
   reviewLabel: string;
@@ -137,7 +140,7 @@ const STATUS_FILTERS: [string, string][] = [
   ["failed", "失败"], ["cancelled", "已取消"],
 ];
 const SORTS: [string, string][] = [
-  ["newest", "最新创建"], ["oldest", "最早创建"],
+  ["priority", "重要先做"], ["newest", "最新创建"], ["oldest", "最早创建"],
   ["updated", "最近更新"], ["title", "按标题"],
 ];
 
@@ -274,7 +277,7 @@ function MarketSection({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridg
                 <div className="work-row" key={t.id}>
                   <div>
                     <b>{t.title}</b>
-                    <small>{t.statusLabel}</small>
+                    <small>{t.statusLabel}{t.priorityLabel ? " · " + t.priorityLabel : ""}</small>
                   </div>
                   <div className="work-acts">
                     <button
@@ -398,6 +401,7 @@ function TaskCard({
       </div>
       <small>
         {task.assigneeName || "未指派"}
+        {task.priorityLabel ? " · " + task.priorityLabel : ""}
         {task.createdAt ? " · " + task.createdAt : ""}
         {pending ? " · 保存中…" : ""}
       </small>
@@ -774,6 +778,8 @@ function taskColumns(
   return [
     { accessorKey: "title", header: "任务" },
     { accessorKey: "statusLabel", header: "状态" },
+    { accessorKey: "priorityLabel", header: "优先级",
+      cell: ({ getValue }) => getValue() || "—" },
     { accessorKey: "assigneeName", header: "员工",
       cell: ({ getValue }) => getValue() || "—" },
     { accessorKey: "createdAt", header: "创建时间",

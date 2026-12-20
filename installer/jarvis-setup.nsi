@@ -211,9 +211,14 @@ Var JarvisTargetDir
   ${If} $R0 != ""
     ${If} ${FileExists} "$R0\src\__init__.py"
     ${AndIf} ${FileExists} "$R0\runtime\pythonw.exe"
-    ${AndIf} ${FileExists} "$R0\console\index.html"
-      StrCpy $INSTDIR $R0
-      Return
+      ; 前端标志任一即可：旧安装只有 console\index.html（外部兼容
+      ; 识别保留），新安装以 ui2-workbench\index.html 为标志
+      ; （console 退役步3 原子批，必备清单已去 console 项）。
+      ${If} ${FileExists} "$R0\ui2-workbench\index.html"
+      ${OrIf} ${FileExists} "$R0\console\index.html"
+        StrCpy $INSTDIR $R0
+        Return
+      ${EndIf}
     ${EndIf}
   ${EndIf}
 !macroend
@@ -446,9 +451,6 @@ Section "Jarvis 程序文件" SecMain
   IfFileExists "$INSTDIR\scripts\jarvis_desktop.py" +2 0
   MessageBox MB_ICONSTOP "安装不完整：缺少 scripts/jarvis_desktop.py。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
   Abort
-  IfFileExists "$INSTDIR\console\index.html" +2 0
-  MessageBox MB_ICONSTOP "安装不完整：缺少 console/index.html。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
-  Abort
   IfFileExists "$INSTDIR\START-HERE.txt" +2 0
   MessageBox MB_ICONSTOP "安装不完整：缺少 START-HERE.txt。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
   Abort
@@ -611,11 +613,15 @@ Section "Uninstall"
   !insertmacro JarvisGuardInstDir "卸载已中止：安装目录 $INSTDIR 是数据目录、盘根、系统目录或用户目录根，拒绝递归删除。$\r$\n未删除任何文件；请人工核对该目录后再手动处理。"
   IfFileExists "$INSTDIR\src\__init__.py" 0 uninstall_guard_fail
   IfFileExists "$INSTDIR\Jarvis.bat" 0 uninstall_guard_fail
+  ; 前端标志任一即可（旧安装 console、新安装 ui2；步3 原子批后
+  ; 新包不再必备 console，守卫不得把 ui2-only 安装挡在卸载外）。
+  IfFileExists "$INSTDIR\ui2-workbench\index.html" uninstall_frontend_ok 0
   IfFileExists "$INSTDIR\console\index.html" 0 uninstall_guard_fail
+  uninstall_frontend_ok:
   IfFileExists "$INSTDIR\Uninstall-Jarvis.exe" 0 uninstall_guard_fail
   Goto uninstall_guard_ok
   uninstall_guard_fail:
-    MessageBox MB_ICONSTOP "卸载已中止：$INSTDIR 里缺少 Jarvis 标志文件（src\__init__.py / Jarvis.bat / console\index.html / Uninstall-Jarvis.exe），无法确认这是 Jarvis 安装目录。$\r$\n未删除任何文件；请人工核对该目录后再手动删除。"
+    MessageBox MB_ICONSTOP "卸载已中止：$INSTDIR 里缺少 Jarvis 标志文件（src\__init__.py / Jarvis.bat / ui2-workbench\index.html（或旧 console\index.html）/ Uninstall-Jarvis.exe），无法确认这是 Jarvis 安装目录。$\r$\n未删除任何文件；请人工核对该目录后再手动删除。"
     Abort
   uninstall_guard_ok:
   SetOutPath "$INSTDIR"

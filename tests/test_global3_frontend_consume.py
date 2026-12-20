@@ -236,7 +236,7 @@ def test_frontend_consumes_both_surfaces():
         .read_text(encoding="utf-8")
     apps_island = (ROOT / "frontend/src/workbench/apps-island.tsx") \
         .read_text(encoding="utf-8")
-    page = (ROOT / "ui2-clean/index.html").read_text(encoding="utf-8")
+    page = (ROOT / "ui2-clean/index.html").read_text(encoding="utf-8") + (ROOT / "ui2-clean/assets/host-settings.js").read_text(encoding="utf-8")  # host-modular 设置懒 chunk 同为宿主源
     # 工作页恢复卡 + 如实标签
     assert "流程运行恢复" in task_island
     assert "data-recovery-state" in task_island

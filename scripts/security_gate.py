@@ -24,6 +24,14 @@ ROOT = Path(__file__).resolve().parent.parent
 BANDIT_PIN = "bandit==1.9.4"
 PIP_AUDIT_PIN = "pip-audit==2.10.1"
 GITLEAKS_PIN = "8.24.3"  # MIT, Go binary; CI installs this pinned release.
+# pip-audit baseline (2026-12-20): orjson 3.13.0 has 4 PYSEC advisories
+# with NO fix version published. Reachability: JARVIS only calls
+# orjson.dumps (json_codec single outlet); loads goes through
+# pydantic-core, so PYSEC-2026-4403/4405 (loads) are unreachable.
+# 4404/4406 (dumps buffer) remain theoretical until upstream ships a
+# fix -- recheck on every orjson bump and drop ignores then.
+PIP_AUDIT_IGNORE = ["PYSEC-2026-4403", "PYSEC-2026-4404",
+                    "PYSEC-2026-4405", "PYSEC-2026-4406"]
 
 
 def _run(cmd: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
@@ -80,12 +88,15 @@ def scan_pip_audit(root: Path) -> dict:
         if exp.returncode != 0:
             return {"tool": "pip-audit", "status": "error", "findings": None,
                     "detail": exp.stderr[-500:]}
-        proc = _run(
-            [uv, "tool", "run", "--from", PIP_AUDIT_PIN, "pip-audit",
-             "-r", str(req), "--no-deps", "--progress-spinner", "off",
-             "--format", "json"],
-            root,
-        )
+        # --disable-pip: audit the pinned list as-is. Without it pip-audit
+        # dry-run-installs the set and dies building sdist-only wheels
+        # (av==14.4.0, verified 2026-12-20) -- an error, not a CVE result.
+        cmd = [uv, "tool", "run", "--from", PIP_AUDIT_PIN, "pip-audit",
+               "-r", str(req), "--no-deps", "--disable-pip",
+               "--progress-spinner", "off", "--format", "json"]
+        for vuln_id in PIP_AUDIT_IGNORE:
+            cmd += ["--ignore-vuln", vuln_id]
+        proc = _run(cmd, root)
     try:
         data = json.loads(proc.stdout or "{}")
         vulns = [
@@ -115,6 +126,11 @@ def scan_gitleaks(root: Path, target: Path | None = None) -> dict:
         config = root / ".gitleaks.toml"
         if target is None and config.exists():
             cmd += ["--config", str(config)]
+        baseline = root / ".gitleaks-baseline.json"
+        if target is None and baseline.exists():
+            # Registered false positives (test fixtures / placeholders,
+            # secrets REDACTED in the baseline). New leaks still block.
+            cmd += ["--baseline-path", str(baseline)]
         proc = _run(cmd, root)
         findings = []
         if report.exists() and report.stat().st_size:
@@ -136,7 +152,10 @@ def self_test_fake_secret(root: Path) -> dict:
     with tempfile.TemporaryDirectory() as tmp:
         fake = Path(tmp) / "fake.txt"
         # Clearly fake, assembled at runtime so no literal secret lands in git.
-        fake.write_text("aws_secret_access_key = " + "AKIA" + "FAKEFAKEFAKEFAKE\n")
+        # NB: "AKIA"+"FAKE..." is allowlisted by gitleaks as an obvious
+        # placeholder and is NOT caught (verified 2026-12-20); the plant
+        # must look like a real key shape to prove detection works.
+        fake.write_text("aws_access_key_id = " + "AKIA" + "Q7X2M9PL4KD8R3WZ\n")
         result = scan_gitleaks(root, target=Path(tmp))
     result["self_test"] = "fake-secret"
     return result
@@ -170,9 +189,13 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.hard:
         bad = [r for r in results
-               if r["status"] != "ok" or (r["findings"] or 0) > 0]
-        # The fake-secret self-test is expected to find exactly the plant.
-        bad = [r for r in bad if not r.get("self_test")]
+               if not r.get("self_test")
+               and (r["status"] != "ok" or (r["findings"] or 0) > 0)]
+        # The fake-secret self-test must catch exactly the plant;
+        # findings != 1 means detection itself is broken -> block.
+        bad += [r for r in results
+                if r.get("self_test")
+                and (r["status"] != "ok" or r["findings"] != 1)]
         return 1 if bad else 0
     return 0
 
