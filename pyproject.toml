@@ -405,6 +405,11 @@ dependencies = [
     # 权威（src/gateway/skill_share.py，V3 提前线 D 分片 C 删手写市场
     # md5/哈希链面）；声明已在位、锁 50.0.2，无需锁再生。
     "cryptography>=42.0.0",
+    # pyrage（MIT，rage/Rust age 实现绑定）：备份加密唯一权威
+    # （2026-12-20 备份线真装入 src/backup/age_crypto.py 单出口，
+    # 新备份 age 加密、旧 LHBAK1/LHBAK2 只读解密删新写面；
+    # age 上游 BSD-3-Clause，pyrage 本体 MIT，锁 1.3.0）。
+    "pyrage>=1.3.0,<2.0.0",
     # Playwright（Apache-2.0）：唯一浏览器自动化引擎（browser_tools /
     # desktop 面共用），此前只在 deploy-closure extra，产品运行时
     # 浏览器工具会因缺包不可用，现升运行期依赖。驱动包本身不带

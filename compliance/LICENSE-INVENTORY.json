@@ -1,5 +1,5 @@
 {
-  "count": 244,
+  "count": 245,
   "items": [
     {
       "license": "Apache-2.0",
@@ -1197,6 +1197,13 @@
       "registered": true,
       "risk": "low",
       "version": "1.11.0"
+    },
+    {
+      "license": "MIT",
+      "name": "pyrage",
+      "registered": true,
+      "risk": "low",
+      "version": "1.3.0"
     },
     {
       "license": "MIT",

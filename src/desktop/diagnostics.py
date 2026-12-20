@@ -173,11 +173,10 @@ _CORE_REQUIRED_ENTRIES = (
 _INSTALLED_REQUIRED_ENTRIES = (
     ("Jarvis.bat", "file"),
     ("runtime/python.exe", "file"),
-    # ui2 是唯一前端权威、默认入口；旧 console 为回滚面，退役删除批
-    # 同批从本清单与 _INSTALL_REQUIRED_ENTRIES 四处同步移除其条目
-    # （docs/console-retirement-20261219.md 串行顺序）。
+    # ui2 是唯一前端权威、默认入口；旧 console 为回滚面，第三十一批
+    # 步3 原子批已从五处必备清单同步移除其条目（回滚面在位与否不
+    # 再挡安装完整性；docs/console-retirement-20261219.md 步3）。
     ("ui2-workbench/index.html", "file"),
-    ("console/index.html", "file"),
 )
 
 #: 安装器装后自检的单一来源：安装版必须齐全的文件（相对程序根）。
@@ -198,7 +197,6 @@ _INSTALL_REQUIRED_ENTRIES = (
     ("runtime/python.exe", "file"),
     ("runtime/pythonw.exe", "file"),
     ("scripts/jarvis_desktop.py", "file"),
-    ("console/index.html", "file"),
     ("ui2-workbench/index.html", "file"),
     ("START-HERE.txt", "file"),
     ("sidecar/src/server.ts", "file"),
@@ -811,7 +809,7 @@ def _collect_integrity(base: Path) -> dict[str, Any]:
         if not any(item.startswith(f"{parent}/") for parent in missing if parent != item)
     ]
     # 安装版额外做"存在性 + 哈希"：按随包 install-manifest.json 逐项比对
-    # 17 项必备文件的 SHA256（清单缺失 / 损坏 / 覆盖不全即显性失败，不静默
+    # 16 项必备文件的 SHA256（清单缺失 / 损坏 / 覆盖不全即显性失败，不静默
     # 跳过）。源码模式没有随包清单，hash_check 为 None，不参与判定。
     hash_check = None
     if mode == "installed":

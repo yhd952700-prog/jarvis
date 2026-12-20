@@ -457,7 +457,6 @@ $RequiredFiles = @(
   "runtime/python.exe",
   "runtime/pythonw.exe",
   "scripts/jarvis_desktop.py",
-  "console/index.html",
   "ui2-workbench/index.html",
   "START-HERE.txt",
   "sidecar/src/server.ts",
@@ -732,6 +731,38 @@ foreach ($link in @(
   $sc = $shell.CreateShortcut($link)
   $sc.TargetPath = $target; $sc.Arguments = $args; $sc.WorkingDirectory = $InstallDir
   $sc.IconLocation = $icon; $sc.Description = "启动贾维斯（关窗后驻留托盘，服务继续运行）"
+  $sc.Save()
+  Write-Host "已创建快捷方式：$link"
+}
+# 开始菜单 Jarvis 组（第三十批 C，与 ISS [Icons] {group} 集对齐；
+# 此前 PS1/NSI 收尾只建桌面+Programs 顶层两链，离线说明/合规/诊断/
+# 证书工具入口缺位，而 NSI 卸载却按组集删除）。目标缺失不建坏链：
+# zip 源树可能无 signing/，卸载链只在卸载器实存时建（NSI 收尾前
+# 已 WriteUninstaller，ISS 跨面覆盖时 unins000.exe 在位）。
+$groupDir = Join-Path ([Environment]::GetFolderPath("Programs")) "Jarvis"
+New-Item -ItemType Directory -Force -Path $groupDir | Out-Null
+$groupLinks = @(
+  @{ Name = "Jarvis.lnk"; Target = $target; Args = $args; Work = $InstallDir; Icon = $icon; Desc = "启动贾维斯（关窗后驻留托盘，服务继续运行）" },
+  @{ Name = "使用说明.lnk"; Target = (Join-Path $InstallDir "START-HERE.txt"); Args = ""; Work = $InstallDir; Icon = $icon; Desc = "首次使用说明" },
+  @{ Name = "许可证与合规材料（离线）.lnk"; Target = (Join-Path $env:SystemRoot "explorer.exe"); Args = "`"$InstallDir`""; Work = $InstallDir; Icon = $icon; Desc = "断网查看 licenses、THIRD-PARTY-NOTICES.txt、sbom-cyclonedx.json 与 LICENSE" },
+  @{ Name = "收集诊断信息（离线）.lnk"; Target = (Join-Path $InstallDir "scripts\collect_diagnostics.bat"); Args = ""; Work = $InstallDir; Icon = $icon; Desc = "服务未启动也能采集脱敏诊断包到桌面" },
+  @{ Name = "测试证书工具（安装信任）.lnk"; Target = (Join-Path $InstallDir "signing\信任签名证书.cmd"); Args = ""; Work = (Join-Path $InstallDir "signing"); Icon = $icon; Desc = "内部验证版自签名证书：查看指纹并确认后导入当前用户存储" },
+  @{ Name = "测试证书工具（移除信任）.lnk"; Target = (Join-Path $InstallDir "signing\移除测试证书.cmd"); Args = ""; Work = (Join-Path $InstallDir "signing"); Icon = $icon; Desc = "只移除测试证书工具自己装入的证书，不动此前已存在的同一证书" }
+)
+foreach ($uninstaller in @("Uninstall-Jarvis.exe", "unins000.exe")) {
+  $uninstallerPath = Join-Path $InstallDir $uninstaller
+  if (Test-Path -LiteralPath $uninstallerPath) {
+    $groupLinks += @{ Name = "卸载 Jarvis.lnk"; Target = $uninstallerPath; Args = ""; Work = $InstallDir; Icon = $icon; Desc = "卸载贾维斯" }
+    break
+  }
+}
+foreach ($entry in $groupLinks) {
+  if (-not (Test-Path -LiteralPath $entry.Target)) { continue }
+  $link = Join-Path $groupDir $entry.Name
+  $sc = $shell.CreateShortcut($link)
+  $sc.TargetPath = $entry.Target; $sc.Arguments = $entry.Args
+  $sc.WorkingDirectory = $entry.Work; $sc.IconLocation = $entry.Icon
+  $sc.Description = $entry.Desc
   $sc.Save()
   Write-Host "已创建快捷方式：$link"
 }

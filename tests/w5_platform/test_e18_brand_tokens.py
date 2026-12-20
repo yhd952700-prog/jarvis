@@ -10,6 +10,8 @@ import json
 import re
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 
 LEGACY = {
@@ -48,7 +50,12 @@ def test_brand_lockup_unchanged_everywhere():
     lockup = f"{brand['name_en']} · {brand['name_zh']}"
     assert lockup == "Jarvis · 贾维斯"
     assert (ROOT / "README.md").read_text(encoding="utf-8").splitlines()[0] == f"# {lockup}"
-    assert lockup in (ROOT / "console-src" / "src" / "pages" / "Workbench.tsx").read_text(encoding="utf-8")
+    # console 退役步6：旧面 present-only——整面缺席跳过旧 lockup
+    # 核对（ui2 主面品牌由 brand.json/README/design 面钉住），
+    # 旧面在位残缺照报。
+    workbench = ROOT / "console-src" / "src" / "pages" / "Workbench.tsx"
+    if (ROOT / "console-src").is_dir():
+        assert lockup in workbench.read_text(encoding="utf-8")
     assert lockup in (ROOT / "design" / "VISUAL-SPEC.md").read_text(encoding="utf-8")
     site = (ROOT / "design" / "site" / "index.html").read_text(encoding="utf-8")
     assert f"<title>{lockup}</title>" in site
@@ -69,6 +76,10 @@ def test_tokens_json_is_generated_mirror_of_ui2_root():
     assert gen.main(["--check"]) == 0
 
 
+@pytest.mark.skipif(
+    not (ROOT / "console-src").is_dir(),
+    reason="旧 console 面已退役缺席，冻结 token 旧面核对 present-only 跳过",
+)
 def test_legacy_console_tokens_frozen_unchanged():
     css = (ROOT / "console-src" / "src" / "styles" / "tokens.css").read_text(encoding="utf-8")
     assert _root_vars(css) == LEGACY

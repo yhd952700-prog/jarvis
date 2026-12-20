@@ -225,6 +225,7 @@ export const METHOD_SCHEMAS: Record<
   "rate.judgement": opMethod(1),
   "evaluation.metrics": opMethod(1),
   "evaluation.agreement": opMethod(1),
+  "ops.token_report": opMethod(1),
   // Runtime contract only (agent.step unwired, fail-closed in
   // dispatchRuntime); schema defined once in runtime-contract.ts.
   "runtime.agent": RUNTIME_METHOD_SCHEMA,

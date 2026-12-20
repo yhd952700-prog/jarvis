@@ -3651,6 +3651,10 @@ def get_app() -> FastAPI:
     # 发信恒审批，密码只用于本次连接不存储。
     from .enterprise_mail_api import router as enterprise_mail_router
     app.include_router(enterprise_mail_router)
+    # 企业应用生产面（项目 Jira/CRM HubSpot/客服 Zendesk）：Space 门 +
+    # 写恒审批，令牌只用于本次连接不存储，未连诚实标注。
+    from .enterprise_apps_api import router as enterprise_apps_router
+    app.include_router(enterprise_apps_router)
     # 情景推演+决策孪生（V3-V10下一档D）：蒙特卡洛多方案对比 +
     # 决策风格/关系图（同意门、可查可删），管理员面，唯一权威
     # src.common.scenario_sim / src.ai.decision_twin。

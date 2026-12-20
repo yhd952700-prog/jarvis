@@ -91,12 +91,19 @@ from src.common.iso_time import parse_iso_datetime
 from src.common.json_codec import loads_or as _json_loads
 from src.common.sqlite_no_mmap import apply_no_mmap
 from src.common.sqlite_store import SqliteTxMixin
+from src.common.task_priority import (
+    AGING_PROMOTION_SECONDS,
+    DEFAULT_PRIORITY,
+    PRIORITIES,
+    effective_priority,
+    normalize_priority,
+)
 
 logger = logging.getLogger(__name__)
 
 LEDGER_FILENAME = "jarvis_tasks.db"
 LEDGER_ENV_VAR = "JARVIS_TASK_LEDGER_DB"
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 #: B-08 Task 五账唯一权威登记（机器可查；改账必须先改这里并过守卫测试）。
 #: role: authority=唯一权威账；execution=执行域（非任务账）；
@@ -365,6 +372,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     archived          INTEGER NOT NULL DEFAULT 0,
     human_hold        INTEGER NOT NULL DEFAULT 0,
     deferred          INTEGER NOT NULL DEFAULT 0,
+    priority          TEXT NOT NULL DEFAULT 'medium',
     source            TEXT NOT NULL DEFAULT 'goal',
     migration_id      TEXT,
     last_seen_at      REAL NOT NULL
@@ -453,6 +461,7 @@ class TaskLedger(SqliteTxMixin):
         # realfix2-B：space_id 迁移证据（备份路径/本次回填行数）
         self.space_migration_backup = ""
         self.space_backfill_count = 0
+        self.priority_migration_backup = ""
         self._ensure_schema()
 
     # ── 连接 / 事务 ─────────────────────────────────────────
@@ -508,8 +517,38 @@ class TaskLedger(SqliteTxMixin):
                 )
             if "space_id" not in columns:
                 conn.execute("ALTER TABLE tasks ADD COLUMN space_id TEXT")
+            # v3：priority 列（重要先做调度）。老库加列前整库备份
+            # 一次（.pre-priority.bak，回滚=停服后覆盖原 DB）；
+            # 只加列 + 默认 medium，不删不改既有数据。已有列时
+            # 把非法值归一（别名 urgent/normal 转 canonical，
+            # 认不出落 medium），幂等。
+            if "priority" not in columns:
+                if "tasks" in _tables:
+                    backup_path = f"{self._db_path}.pre-priority.bak"
+                    if not os.path.exists(backup_path):
+                        dest = sqlite3.connect(backup_path)
+                        try:
+                            conn.backup(dest)
+                        finally:
+                            dest.close()
+                    self.priority_migration_backup = backup_path
+                conn.execute(
+                    "ALTER TABLE tasks ADD COLUMN priority "
+                    "TEXT NOT NULL DEFAULT 'medium'"
+                )
+            for _row in conn.execute(
+                    "SELECT task_id, priority FROM tasks").fetchall():
+                _norm = normalize_priority(_row[1]) or DEFAULT_PRIORITY
+                if _norm != _row[1]:
+                    conn.execute(
+                        "UPDATE tasks SET priority=? WHERE task_id=?",
+                        (_norm, _row[0]))
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_tasks_space ON tasks(space_id)"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_tasks_priority "
+                "ON tasks(status, priority, created_at)"
             )
             conn.execute(
                 "INSERT INTO schema_meta(key, value) VALUES('schema_version', ?) "
@@ -833,6 +872,15 @@ class TaskLedger(SqliteTxMixin):
                 "completed_at": completed_at if proj_status.value in TERMINAL_STATUSES else None,
                 "updated_at": now,
                 "archived": 1 if entry.get("archived") else 0,
+                # 优先级：entry 显式带才更新；没带保留台账现值
+                # （人工 PATCH 定的不被投影冲掉），新行落 medium。
+                "priority": (
+                    normalize_priority(entry.get("priority"))
+                    or (str(previous["priority"])
+                        if previous is not None
+                        and "priority" in previous.keys()
+                        else DEFAULT_PRIORITY)
+                ),
                 "last_seen_at": now,
             }
             if previous is None:
@@ -841,8 +889,8 @@ class TaskLedger(SqliteTxMixin):
                     "status_source, assignee_type, assignee_id, assignee_name, "
                     "owner_account_id, space_id, project_id, artifacts_json, error, technical_detail, "
                     "created_at, started_at, completed_at, updated_at, attempt_count, "
-                    "archived, human_hold, source, migration_id, last_seen_at) "
-                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    "archived, human_hold, priority, source, migration_id, last_seen_at) "
+                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (
                         goal_id, payload["goal_id"], payload["title"],
                         payload["description"], payload["status"],
@@ -855,7 +903,7 @@ class TaskLedger(SqliteTxMixin):
                         payload["started_at"], payload["completed_at"],
                         payload["updated_at"],
                         1 if proj_status is LedgerStatus.RUNNING else 0,
-                        payload["archived"], 0, "goal", None, payload["last_seen_at"],
+                        payload["archived"], 0, payload["priority"], "goal", None, payload["last_seen_at"],
                     ),
                 )
                 counts["tasks"] += 1
@@ -886,7 +934,7 @@ class TaskLedger(SqliteTxMixin):
                         "status_source=?, assignee_type=?, assignee_id=?, assignee_name=?, "
                         "owner_account_id=?, space_id=?, project_id=?, artifacts_json=?, error=?, "
                         "technical_detail=?, created_at=?, started_at=?, completed_at=?, "
-                        "updated_at=?, archived=?, attempt_count=?, last_seen_at=? "
+                        "updated_at=?, archived=?, attempt_count=?, priority=?, last_seen_at=? "
                         "WHERE task_id=?",
                         (
                             payload["goal_id"], payload["title"], payload["description"],
@@ -898,7 +946,7 @@ class TaskLedger(SqliteTxMixin):
                             payload["error"], payload["technical_detail"],
                             payload["created_at"], payload["started_at"],
                             payload["completed_at"], payload["updated_at"],
-                            payload["archived"], attempt, payload["last_seen_at"],
+                            payload["archived"], attempt, payload["priority"], payload["last_seen_at"],
                             goal_id,
                         ),
                     )
@@ -926,7 +974,7 @@ class TaskLedger(SqliteTxMixin):
             "title", "description", "status", "status_source", "assignee_type",
             "assignee_id", "assignee_name", "owner_account_id", "space_id",
             "artifacts_json",
-            "error", "technical_detail", "project_id", "archived", "started_at",
+            "error", "technical_detail", "project_id", "archived", "priority", "started_at",
             "completed_at",
         ):
             old = previous[column]
@@ -1179,7 +1227,8 @@ class TaskLedger(SqliteTxMixin):
             task["subtask_completed"] = counts["completed"]
         return tasks
 
-    def _task_row_to_dict(self, row: sqlite3.Row) -> Dict[str, Any]:
+    def _task_row_to_dict(self, row: sqlite3.Row,
+                          now: Optional[float] = None) -> Dict[str, Any]:
         keys = set(row.keys())
         return {
             "task_id": row["task_id"],
@@ -1209,6 +1258,12 @@ class TaskLedger(SqliteTxMixin):
             "archived": bool(row["archived"]),
             "human_hold": bool(row["human_hold"]),
             "deferred": bool(row["deferred"]) if "deferred" in keys else False,
+            "priority": (normalize_priority(row["priority"])
+                         if "priority" in keys else None) or DEFAULT_PRIORITY,
+            "effective_priority": effective_priority(
+                row["priority"] if "priority" in keys else None,
+                row["created_at"] if row["created_at"] else row["updated_at"],
+                now=now),
             "source": row["source"],
         }
 
@@ -1283,10 +1338,12 @@ class TaskLedger(SqliteTxMixin):
         space_id: Optional[str] = None,
         visible_space_ids: Optional[Sequence[str]] = None,
         deferred: Optional[bool] = None,
+        priority: Optional[str] = None,
         limit: int = 20,
         offset: int = 0,
         sort_by: str = "created_at",
         sort_order: str = "desc",
+        now: Optional[float] = None,
     ) -> Dict[str, Any]:
         where: List[str] = []
         params: List[Any] = []
@@ -1330,6 +1387,13 @@ class TaskLedger(SqliteTxMixin):
         if deferred is not None:
             where.append("deferred = ?")
             params.append(1 if deferred else 0)
+        if priority is not None:
+            _prio = normalize_priority(priority)
+            if _prio is None:
+                raise LedgerError(400, "invalid_priority",
+                                  f"未知优先级：{priority}；可选 {', '.join(PRIORITIES)}")
+            where.append("priority = ?")
+            params.append(_prio)
         if owners is not None:
             owners = list(dict.fromkeys(owners))
             if not owners:
@@ -1339,6 +1403,7 @@ class TaskLedger(SqliteTxMixin):
         clause = f" WHERE {' AND '.join(where)}" if where else ""
         sort_column = sort_by if sort_by in {
             "created_at", "updated_at", "completed_at", "status", "title",
+            "priority",
         } else "created_at"
         direction = "ASC" if str(sort_order).lower() == "asc" else "DESC"
         # 旧数据没有 completed_at 时读侧退回 created_at，不伪造完成时间。
@@ -1346,19 +1411,39 @@ class TaskLedger(SqliteTxMixin):
             "COALESCE(completed_at, created_at)"
             if sort_column == "completed_at" else sort_column
         )
+        order_params: List[Any] = []
+        if sort_column == "priority":
+            # 调度序（task_priority 唯一口径的 SQL 式）：有效档
+            # = min(3, 基础档 + 等待//4h)，降序；同档 FIFO。
+            _now = time.time() if now is None else float(now)
+            order_expr = (
+                "MIN(3, (CASE priority WHEN 'critical' THEN 3 "
+                "WHEN 'high' THEN 2 WHEN 'low' THEN 0 ELSE 1 END) + "
+                "MAX(0, CAST((? - COALESCE(created_at, updated_at)) / "
+                f"{AGING_PROMOTION_SECONDS} AS INTEGER))) DESC, "
+                "COALESCE(created_at, updated_at) ASC, task_id ASC"
+            )
+            order_params = [_now]
         with self._lock:
             conn = self._connection()
             total = int(
                 conn.execute(f"SELECT COUNT(*) AS c FROM tasks{clause}", params)
                 .fetchone()["c"]
             )
-            rows = conn.execute(
-                f"SELECT * FROM tasks{clause} ORDER BY {order_expr} {direction}, "
-                f"task_id {direction} LIMIT ? OFFSET ?",
-                params + [int(limit), int(offset)],
-            ).fetchall()
+            if sort_column == "priority":
+                rows = conn.execute(
+                    f"SELECT * FROM tasks{clause} ORDER BY {order_expr} "
+                    "LIMIT ? OFFSET ?",
+                    params + order_params + [int(limit), int(offset)],
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    f"SELECT * FROM tasks{clause} ORDER BY {order_expr} {direction}, "
+                    f"task_id {direction} LIMIT ? OFFSET ?",
+                    params + [int(limit), int(offset)],
+                ).fetchall()
             items = self._attach_subtask_progress(
-                conn, [self._task_row_to_dict(row) for row in rows]
+                conn, [self._task_row_to_dict(row, now=now) for row in rows]
             )
         return {
             "total": total,
@@ -1899,6 +1984,45 @@ class TaskLedger(SqliteTxMixin):
         assert task is not None  # noqa: S101 - 刚更新的行不可能消失
         return task
 
+    def claim_next_task(
+        self, *, assignee_id: str, assignee_name: str = "",
+        claimant_space_id: str = "", actor: str = "",
+        via: str = "claim_next", now: Optional[float] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """按调度序认领下一件待分配任务（重要先做真消费点）。
+
+        候选 = pending_assignment + 非 human_hold + 非 deferred，
+        Space 收敛同 claim_task（任务 Space 非空须与认领者一致，
+        无 Space 任务可认领）；排序 = 有效优先级（含 aging）
+        降序、同档 FIFO。逐个走 claim_task 原子条件 UPDATE，
+        被抢（409）顺延下一件；无候选返回 None，不造假。
+        """
+        claimant_space = str(claimant_space_id or "").strip()
+        page = self.list_tasks(
+            status=LedgerStatus.PENDING_ASSIGNMENT.value,
+            deferred=False, limit=200, offset=0,
+            sort_by="priority", now=now)
+        for item in page["items"]:
+            task_space = str(item.get("space_id") or "").strip()
+            if task_space and task_space != claimant_space:
+                continue
+            if item.get("human_hold"):
+                continue
+            try:
+                return self.claim_task(
+                    str(item["task_id"]), assignee_id=assignee_id,
+                    assignee_name=assignee_name,
+                    claimant_space_id=claimant_space, actor=actor,
+                    via=via,
+                    detail={"priority": item.get("priority"),
+                            "effective_priority":
+                                item.get("effective_priority")})
+            except LedgerError as exc:
+                if exc.status_code == 409:
+                    continue
+                raise
+        return None
+
     def record_review_assignment(
         self, task_id: str, *, space_id: str, assigned: bool,
         detail: Optional[Dict[str, Any]] = None,
@@ -2182,8 +2306,8 @@ class TaskLedger(SqliteTxMixin):
                 "status_source, assignee_type, assignee_id, assignee_name, "
                 "owner_account_id, space_id, project_id, artifacts_json, error, technical_detail, "
                 "created_at, started_at, completed_at, updated_at, attempt_count, "
-                "archived, human_hold, source, migration_id, last_seen_at) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "archived, human_hold, priority, source, migration_id, last_seen_at) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     goal_id, goal_id,
                     str(entry.get("natural_language") or "") or goal_id,
@@ -2199,6 +2323,7 @@ class TaskLedger(SqliteTxMixin):
                     entry.get("error"), entry.get("technical_detail"),
                     _epoch(entry.get("created_at")), started, completed, now,
                     0, 1 if entry.get("archived") else 0, 0,
+                    normalize_priority(entry.get("priority")) or DEFAULT_PRIORITY,
                     "migration", migration_id, now,
                 ),
             )
@@ -2687,6 +2812,47 @@ class TaskLedger(SqliteTxMixin):
         assert task is not None  # noqa: S101 - 刚更新的行不可能消失
         return task
 
+    def set_priority(
+        self, task_id: str, *, priority: Any, actor: str = ""
+    ) -> Dict[str, Any]:
+        """人工改优先级（PATCH / 批量 set_priority 单条实现）。
+
+        非法档位 400；不存在 404。不打 human_hold：改优先级
+        是调度输入不是人工接管，打了会让 claim 拒绝认领、
+        重要任务反而永远排不上。人工定的优先级不被 goal
+        投影冲掉（投影没带 priority 时保留现值）。
+        留 priority_changed 记录。
+        """
+        try:
+            value = normalize_priority(priority, strict=True)
+        except ValueError as exc:
+            raise LedgerError(400, "invalid_priority", str(exc)) from exc
+        now = time.time()
+        with self._tx() as conn:
+            row = conn.execute(
+                "SELECT * FROM tasks WHERE task_id = ?", (task_id,)
+            ).fetchone()
+            if row is None:
+                raise LedgerError(404, "task_not_found", f"任务不存在：{task_id}")
+            previous = normalize_priority(row["priority"]) or DEFAULT_PRIORITY
+            conn.execute(
+                "UPDATE tasks SET priority=?, updated_at=?, "
+                "last_seen_at=? WHERE task_id=?",
+                (value, now, now, task_id),
+            )
+            if previous != value:
+                self._append_run(
+                    conn, task_id=task_id, step_id=None, step_key=None,
+                    event="priority_changed",
+                    status_from=str(row["status"]),
+                    status_to=str(row["status"]), actor_type="human",
+                    actor_id=actor,
+                    detail={"from": previous, "to": value},
+                )
+        task = self.get_task(task_id)
+        assert task is not None  # noqa: S101
+        return task
+
     def delete_task(self, task_id: str) -> Optional[Dict[str, Any]]:
         """删一条台账任务（连同子步骤与执行记录）。
 
@@ -2842,7 +3008,7 @@ class TaskLedger(SqliteTxMixin):
         updated_at = _epoch(payload.get("updated_at")) or now
         with self._tx() as conn:
             previous = conn.execute(
-                "SELECT status, owner_account_id FROM tasks WHERE task_id = ?",
+                "SELECT status, owner_account_id, priority FROM tasks WHERE task_id = ?",
                 (task_id,),
             ).fetchone()
             if previous is not None and str(
@@ -2874,6 +3040,10 @@ class TaskLedger(SqliteTxMixin):
                 1 if payload.get("archived") else 0,
                 1 if payload.get("human_hold") else 0,
                 1 if payload.get("deferred") else 0,
+                normalize_priority(payload.get("priority"))
+                or (normalize_priority(previous["priority"])
+                    if previous is not None else None)
+                or DEFAULT_PRIORITY,
                 str(payload.get("source") or "sync"),
                 now,
             )
@@ -2884,8 +3054,8 @@ class TaskLedger(SqliteTxMixin):
                     "assignee_name, owner_account_id, space_id, project_id, "
                     "artifacts_json, error, technical_detail, created_at, "
                     "started_at, completed_at, updated_at, attempt_count, "
-                    "archived, human_hold, deferred, source, last_seen_at) "
-                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    "archived, human_hold, deferred, priority, source, last_seen_at) "
+                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (task_id, *values),
                 )
             else:
@@ -2896,7 +3066,7 @@ class TaskLedger(SqliteTxMixin):
                     "space_id=?, project_id=?, artifacts_json=?, error=?, "
                     "technical_detail=?, created_at=?, started_at=?, "
                     "completed_at=?, updated_at=?, attempt_count=?, "
-                    "archived=?, human_hold=?, deferred=?, source=?, "
+                    "archived=?, human_hold=?, deferred=?, priority=?, source=?, "
                     "last_seen_at=? WHERE task_id=?",
                     (*values, task_id),
                 )
@@ -2921,6 +3091,9 @@ class TaskLedger(SqliteTxMixin):
             status_rows = conn.execute(
                 "SELECT status, COUNT(*) AS c FROM tasks GROUP BY status"
             ).fetchall()
+            priority_rows = conn.execute(
+                "SELECT priority, COUNT(*) AS c FROM tasks GROUP BY priority"
+            ).fetchall()
             totals = conn.execute(
                 "SELECT (SELECT COUNT(*) FROM tasks) AS tasks, "
                 "(SELECT COUNT(*) FROM task_steps) AS steps, "
@@ -2941,6 +3114,8 @@ class TaskLedger(SqliteTxMixin):
                 "runs": int(totals["runs"]),
             },
             "by_status": {str(row["status"]): int(row["c"]) for row in status_rows},
+            "by_priority": {str(row["priority"]): int(row["c"])
+                            for row in priority_rows},
             "recent_migrations": [
                 {
                     "migration_id": row["migration_id"],

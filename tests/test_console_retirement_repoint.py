@@ -42,8 +42,8 @@ def test_build_time_falls_back_to_legacy_console(tmp_path: Path) -> None:
 def test_installed_required_entries_include_ui2() -> None:
     entries = [rel for rel, _kind in diagnostics._INSTALLED_REQUIRED_ENTRIES]
     assert "ui2-workbench/index.html" in entries
-    # 回滚面存续期间旧项保留，删除批四处同步原子移除。
-    assert "console/index.html" in entries
+    # 第三十一批步3 原子批：旧 console 项已五处同步移除。
+    assert "console/index.html" not in entries
 
 
 def test_twa_inspect_pwa_accepts_ui2_manifest(tmp_path: Path) -> None:
@@ -207,25 +207,35 @@ def test_observation_records_bundle_presence_and_dist_config(
 
 
 def test_step3_packaging_required_entries_stay_in_sync() -> None:
-    """步3 打包同步登记守卫：四处必备清单原子批 tripwire。
+    """步3 打包同步守卫：必备清单原子批已执行（第三十一批）。
 
-    diagnostics / Install-Jarvis.ps1 / NSI / stage_payload 四处当前
-    都同时含 ui2 与 console 入口；删除批须四处原子去 console 项
-    并同批更新本守卫。任一处单独先删/漏删即红，防清单不一致的
-    安装包（步3 串行门，docs/console-retirement-20261219.md）。
+    diagnostics / Install-Jarvis.ps1 / NSI / ISS / stage_payload
+    五处必备清单已原子去 console 项（17→16），ui2 为唯一前端
+    必备；任一处回潮 console 必备项即红。NSI 旧目录沿用/卸载
+    守卫改 ui2 或旧 console 任一标志（外部兼容识别保留）。
     """
     root = Path(__file__).resolve().parents[1]
     entries = [rel for rel, _kind in diagnostics._INSTALLED_REQUIRED_ENTRIES]
     assert "ui2-workbench/index.html" in entries
-    assert "console/index.html" in entries
+    assert "console/index.html" not in entries
+    install_entries = [rel for rel, _k in diagnostics._INSTALL_REQUIRED_ENTRIES]
+    assert len(install_entries) == 16
+    assert "console/index.html" not in install_entries
     for rel in (
         "Install-Jarvis.ps1",
         "installer/jarvis-setup.nsi",
         "packaging/stage_payload.py",
+        "packaging/build_release.py",
     ):
         text = (root / rel).read_text(encoding="utf-8", errors="ignore")
         assert "ui2-workbench/index.html" in text, rel
-        assert "console/index.html" in text, rel
+        assert '"console/index.html"' not in text, rel
+    nsi = (root / "installer/jarvis-setup.nsi").read_text(encoding="utf-8")
+    assert '${OrIf} ${FileExists} "$R0\\console\\index.html"' in nsi
+    assert 'IfFileExists "$INSTDIR\\ui2-workbench\\index.html" uninstall_frontend_ok' in nsi
+    iss = (root / "installer/jarvis.iss").read_text(encoding="utf-8")
+    assert "SetArrayLength(RequiredFiles, 16);" in iss
+    assert "'console\\index.html'" not in iss
     # 第九批片B：Dockerfile 此前只带旧 console 不带 ui2，容器根入口
     # 只能回落旧包。现 ui2 静态树随镜像，旧 console Node 阶段保留
     # 至删除批；任一面被单独改动即红，删除批同批更新本守卫。
@@ -276,7 +286,7 @@ def test_step3_packaging_required_entries_stay_in_sync() -> None:
         encoding="utf-8"
     )
     assert '"ui2-workbench/index.html",' in build_release
-    assert '"console/index.html",' in build_release
+    assert '"console/index.html",' not in build_release
     # 第十六批片B 真缺口：品牌门 brand_guard 的 PAYLOAD_SURFACES
     # 此前只硬要求旧 console 三件（index/manifest/sw），ui2 三件
     # 不在固定核对面、REPO_SCAN_DIRS 只扫 console-src 不扫
@@ -1572,3 +1582,72 @@ def test_step6_contracts_gate_ui2_not_legacy(tmp_path: Path) -> None:
                          legacy=legacy_contracts()))
     assert result["legacy_present"] is True
     assert result["declared_fields"] >= 40
+
+
+def test_step4_ui2_present_must_be_signed_even_with_legacy() -> None:
+    """第三十一批步4 真缺口：双面在位 + 只签 console 的旧签章
+    此前放行未签章 ui2（默认入口）。现 ui2 在位即必签章；
+    ui2-only 签章与双面双签照过，旧面单独签章（无 ui2）照过。"""
+    from src.upgrade.console_contract import (
+        FrontendContractError, build_stamp, verify_console_set,
+    )
+    import pytest as _pytest
+
+    backend = 'API_CONTRACT_VERSION = "v-test"\n'
+    console = {"console/index.html": b"<html>old</html>"}
+    ui2 = {"ui2-workbench/index.html": b"<html>ui2</html>"}
+    base = {"src/gateway/contract.py": backend.encode()}
+
+    def pkg(stamp_files, **stamp_kw):
+        stamp = build_stamp(
+            stamp_kw.pop("console_files", {}),
+            backend_contract="v-test", version="1", **stamp_kw)
+        files = dict(base)
+        files.update(stamp_files)
+        files["frontend-contract.json"] = json.dumps(stamp).encode()
+        return files
+
+    # 双面在位、只签 console -> 拒绝（本批根修）。
+    with _pytest.raises(FrontendContractError, match="ui2 产物未签章"):
+        verify_console_set(pkg({**console, **ui2}, console_files=console))
+    # 双面双签 -> 过。
+    verify_console_set(pkg({**console, **ui2}, console_files=console,
+                           ui2_files=ui2))
+    # ui2-only 签章 -> 过；旧面单独签章（老包兼容）-> 过。
+    verify_console_set(pkg(ui2, ui2_files=ui2))
+    verify_console_set(pkg(console, console_files=console))
+
+
+def test_step5_version_truth_and_selfupgrade_gate_frontend() -> None:
+    """第三十一批步5：版本真相源与自升前端门已迁 frontend/，
+    旧 console-src 不再是版本/构建门；selfmod 扩面仍锁定待裁定
+    （test_step5_selfmod_surface_locked_until_ruling 不变）。"""
+    root = Path(__file__).resolve().parents[1]
+    manifest = (root / "src/selfupgrade/manifest.py").read_text(encoding="utf-8")
+    assert '"frontend" / "package.json"' in manifest
+    assert '"console-src" / "package.json"' not in manifest
+    gates = (root / "src/selfupgrade/gates.py").read_text(encoding="utf-8")
+    assert 'frontend = repo / "frontend"' in gates
+    assert '"build:islands"' in gates and '"typecheck"' in gates
+    assert 'repo / "console-src"' not in gates
+    pkg = json.loads((root / "frontend/package.json").read_text(encoding="utf-8"))
+    assert pkg["scripts"]["typecheck"] and pkg["scripts"]["build:islands"]
+
+
+def test_step6_legacy_module_reads_present_only() -> None:
+    """第三十一批步6：w5/fullaccept 不再模块级读旧面（收集期
+    FileNotFound），e18 旧面 present-only；ui2 等价钉在位。"""
+    root = Path(__file__).resolve().parents[1]
+    for rel in ("tests/test_w5_frontend_p2.py",
+                "tests/test_fullaccept_frontend.py"):
+        text = (root / rel).read_text(encoding="utf-8")
+        assert "LEGACY_PRESENT" in text, rel
+        assert "_legacy_only" in text, rel
+        assert 'read_text(encoding="utf-8")\nAUTH' not in text, rel
+    w5 = (root / "tests/test_w5_frontend_p2.py").read_text(encoding="utf-8")
+    assert "test_ui2_local_session_channel_present" in w5
+    full = (root / "tests/test_fullaccept_frontend.py").read_text(encoding="utf-8")
+    assert "test_ui2_voice_status_uses_unified_request_channel" in full
+    e18 = (root / "tests/w5_platform/test_e18_brand_tokens.py").read_text(
+        encoding="utf-8")
+    assert "present-only" in e18

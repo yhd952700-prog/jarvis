@@ -14000,6 +14000,15 @@ function U1({ snap: e, bridge: t }) {
     /* @__PURE__ */ i.jsx(G, { t: "记忆睡眠", d: n.memorySleep, state: n.memorySleepState, children: /* @__PURE__ */ i.jsx(J, { t: n.memorySleepTag }) }),
     /* @__PURE__ */ i.jsx(G, { t: "机会风险雷达", d: n.radar, state: n.radarState, children: /* @__PURE__ */ i.jsx(J, { t: n.radarTag }) }),
     /* @__PURE__ */ i.jsx(G, { t: "订阅监测", d: n.rss, state: n.rssState, children: /* @__PURE__ */ i.jsx(J, { t: n.rssTag }) }),
+    /* @__PURE__ */ i.jsx(
+      G,
+      {
+        t: "故障自愈",
+        d: n.selfHeal || "网关/员工运行时/后台进程/连接器健康看护状态待读取",
+        state: n.selfHealState,
+        children: /* @__PURE__ */ i.jsx(J, { t: n.selfHealTag || "看护" })
+      }
+    ),
     /* @__PURE__ */ i.jsx(G, { t: "多模态理解", d: n.multimodal || "图 / 屏幕 / 语音 / 视频理解状态待读取（本机识别）", state: n.multimodalState, children: /* @__PURE__ */ i.jsx(J, { t: n.multimodalTag || "多模态" }) }),
     /* @__PURE__ */ i.jsx(G, { t: "企业邮箱", d: n.enterpriseMail || "通用邮箱（IMAP/SMTP）状态待读取", state: n.enterpriseMailState, children: /* @__PURE__ */ i.jsx(J, { t: n.enterpriseMailTag || "邮箱" }) }),
     /* @__PURE__ */ i.jsx(G, { t: "推演与孪生", d: n.twin, state: n.twinState, children: /* @__PURE__ */ i.jsx(J, { t: n.twinTag }) }),
@@ -24318,6 +24327,7 @@ const wj = ["pending", "pending_assignment", "running", "reviewing"], ch = [
   ["failed", "失败"],
   ["cancelled", "已取消"]
 ], OD = [
+  ["priority", "重要先做"],
   ["newest", "最新创建"],
   ["oldest", "最早创建"],
   ["updated", "最近更新"],
@@ -24433,7 +24443,10 @@ function $D({ snap: e, bridge: t }) {
         o.openTasks.map((a) => /* @__PURE__ */ i.jsxs("div", { className: "work-row", children: [
           /* @__PURE__ */ i.jsxs("div", { children: [
             /* @__PURE__ */ i.jsx("b", { children: a.title }),
-            /* @__PURE__ */ i.jsx("small", { children: a.statusLabel })
+            /* @__PURE__ */ i.jsxs("small", { children: [
+              a.statusLabel,
+              a.priorityLabel ? " · " + a.priorityLabel : ""
+            ] })
           ] }),
           /* @__PURE__ */ i.jsxs("div", { className: "work-acts", children: [
             /* @__PURE__ */ i.jsx(
@@ -24527,6 +24540,7 @@ function BD({
         ] }),
         /* @__PURE__ */ i.jsxs("small", { children: [
           e.assigneeName || "未指派",
+          e.priorityLabel ? " · " + e.priorityLabel : "",
           e.createdAt ? " · " + e.createdAt : "",
           n ? " · 保存中…" : ""
         ] }),
@@ -24817,6 +24831,11 @@ function GD(e, t) {
   return [
     { accessorKey: "title", header: "任务" },
     { accessorKey: "statusLabel", header: "状态" },
+    {
+      accessorKey: "priorityLabel",
+      header: "优先级",
+      cell: ({ getValue: n }) => n() || "—"
+    },
     {
       accessorKey: "assigneeName",
       header: "员工",

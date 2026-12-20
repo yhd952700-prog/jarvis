@@ -73,6 +73,7 @@ export interface SettingsSnapshot {
     federation: string; federationState: string; federationTag: string;
     radar: string; radarState: string; radarTag: string;
     rss: string; rssState: string; rssTag: string;
+    selfHeal?: string; selfHealState?: string; selfHealTag?: string;
     multimodal?: string; multimodalState?: string; multimodalTag?: string;
     enterpriseMail?: string; enterpriseMailState?: string; enterpriseMailTag?: string;
     twin: string; twinState: string; twinTag: string;
@@ -365,6 +366,10 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
       </Line>
       <Line t="订阅监测" d={o.rss} state={o.rssState}>
         <Tag t={o.rssTag} />
+      </Line>
+      <Line t="故障自愈" d={o.selfHeal || "网关/员工运行时/后台进程/连接器健康看护状态待读取"}
+        state={o.selfHealState}>
+        <Tag t={o.selfHealTag || "看护"} />
       </Line>
       <Line t="多模态理解" d={o.multimodal || "图 / 屏幕 / 语音 / 视频理解状态待读取（本机识别）"} state={o.multimodalState}>
         <Tag t={o.multimodalTag || "多模态"} />

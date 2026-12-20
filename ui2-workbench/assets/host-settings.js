@@ -339,6 +339,20 @@ function opsEnterpriseMailView(){
  return{state:"ok",tag:"可连接",
   text:"通用邮箱（IMAP 收信 / SMTP 发信）已接通 · 密码只用于本次连接不存储 · 发信恒经你审批"};
 }
+function opsSelfHealView(){
+ var d=opsSt.selfHeal;
+ if(opsSt.selfHealErr)return{state:"error",tag:"读取失败",
+  text:"读不到故障自愈看护："+opsSt.selfHealErr};
+ if(!d)return{state:"loading",tag:"读取中",
+  text:opsSt.loaded?"后端未返回故障自愈看护":"正在读取…"};
+ var comps=d.components||[];
+ var bad=comps.filter(function(c){return c.state!=="ok"});
+ var text=comps.map(function(c){return c.label+" "+c.state}).join(" · ")
+  +" · 死了有界自动拉起，急停时不拉，事故入账";
+ if(d.overall==="down")return{state:"error",tag:"有组件倒下",text:text};
+ if(bad.length)return{state:"warning",tag:"部分异常",text:text};
+ return{state:"ok",tag:"看护正常",text:text};
+}
 function opsRedteamView(){
   var d=opsSt.redteam;
   if(opsSt.redteamErr)return{state:"error",tag:"读取失败",
@@ -1106,7 +1120,7 @@ function opsSnapshot(){
  var atr=opsAuditTrendView();
  var bsn=opsBackupSnapView();
  var bsv=opsBrowserSyncView();
- var lrn=opsLearningView();  var evo=opsEvolutionView();  var gld=opsGoldenView();  var fed=opsFederationView();  var msl=opsMemorySleepView(); var rad=opsRadarView();  var rss=opsRssView(); var ent=opsEnterpriseMailView();  var rdt=opsRedteamView(); var bec=opsBeSuggestCView();  var twn=opsTwinView();
+ var lrn=opsLearningView();  var evo=opsEvolutionView();  var gld=opsGoldenView();  var fed=opsFederationView();  var msl=opsMemorySleepView(); var rad=opsRadarView();  var rss=opsRssView();  var shl=opsSelfHealView(); var ent=opsEnterpriseMailView();  var rdt=opsRedteamView(); var bec=opsBeSuggestCView();  var twn=opsTwinView();
  var lst=(opsSt.list&&(opsSt.list.backups||opsSt.list.items))||[];
  var devs=(opsSt.devices&&opsSt.devices.devices)||[];
  var arc=opsAuditRecordView();
@@ -1142,7 +1156,7 @@ function opsSnapshot(){
   federation:fed.text,federationState:fed.state,federationTag:fed.tag,
   memorySleep:msl.text,memorySleepState:msl.state,memorySleepTag:msl.tag,
    radar:rad.text,radarState:rad.state,radarTag:rad.tag,
-   rss:rss.text,rssState:rss.state,rssTag:rss.tag,
+   rss:rss.text,rssState:rss.state,rssTag:rss.tag,    selfHeal:shl.text,selfHealState:shl.state,selfHealTag:shl.tag,
    enterpriseMail:ent.text,enterpriseMailState:ent.state,enterpriseMailTag:ent.tag,
    redteam:rdt.text,redteamState:rdt.state,redteamTag:rdt.tag,beSuggestC:bec.text,beSuggestCState:bec.state,beSuggestCTag:bec.tag,
   twin:twn.text,twinState:twn.state,twinTag:twn.tag,
@@ -1254,7 +1268,7 @@ function opsLoad(){
     .catch(function(e){opsSt.rss=null;opsSt.rssErr=_zhErr(e)}),
    A.opsEnterpriseMail(curSpaceId()).then(function(d){opsSt.enterpriseMail=d;opsSt.enterpriseMailErr=""})
     .catch(function(e){opsSt.enterpriseMail=null;opsSt.enterpriseMailErr=_zhErr(e)}),
-  A.opsRedteamStatus().then(function(d){opsSt.redteam=d;opsSt.redteamErr=""})
+  A.opsSelfHeal().then(function(d){opsSt.selfHeal=d;opsSt.selfHealErr=""})    .catch(function(e){opsSt.selfHeal=null;opsSt.selfHealErr=_zhErr(e)}),   A.opsRedteamStatus().then(function(d){opsSt.redteam=d;opsSt.redteamErr=""})
    .catch(function(e){opsSt.redteam=null;opsSt.redteamErr=_zhErr(e)}),
   A.opsTwin().then(function(d){opsSt.twin=d;opsSt.twinErr=""})
    .catch(function(e){opsSt.twin=null;opsSt.twinErr=_zhErr(e)}),
