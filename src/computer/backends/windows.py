@@ -64,6 +64,27 @@ ALLOWED_ACTIONS = frozenset({"open", "focus", "close", "foreground", "list_windo
 _REVERSIBLE_ACTIONS = frozenset({"focus", "foreground"})
 
 
+def _bgra_to_png(raw: bytes, width: int, height: int) -> bytes:
+    """GDI GetDIBits 32bpp 裸像素（BGRA、自上而下）-> PNG 字节。
+
+    Pillow 唯一编码权威，不手写 BMP/PNG 头。尺寸与长度对不上
+    一律 ValueError（fail-closed，绝不编造画面）；GDI alpha 通道
+    常为 0，转 RGB 丢弃，免得整屏透明。
+    """
+    if width <= 0 or height <= 0 or len(raw) != width * height * 4:
+        raise ValueError(
+            f"截图像素缓冲与尺寸不符：{width}x{height} vs {len(raw)} 字节"
+        )
+    import io
+
+    from PIL import Image
+
+    image = Image.frombuffer("RGBA", (width, height), raw, "raw", "BGRA")
+    out = io.BytesIO()
+    image.convert("RGB").save(out, format="PNG")
+    return out.getvalue()
+
+
 class WindowsComputerBackend(AutomationBackend):
     """唯一 Windows 真后端：AutomationBackend（看/开）+ DesktopBackend（键鼠/截图）。
 
@@ -325,7 +346,13 @@ class WindowsComputerBackend(AutomationBackend):
             user32.keybd_event(0, ord(ch), KEYEVENTF_UNICODE | KEYEVENTF_KEYUP, 0)
 
     def screenshot(self) -> bytes:
-        """GDI BitBlt of the virtual screen into a BMP byte string. REAL-MACHINE PENDING."""
+        """GDI BitBlt 虚拟屏 -> 真 PNG 字节。REAL-MACHINE PENDING。
+
+        旧版返回 ``BMPRAW32:`` + 裸 BGRA——不是任何图片格式，
+        service 的 probe_image 判 None，真机画面永远渲染不出、
+        也喂不了 OCR/视觉。现经 Pillow（运行期锁 13.0.0）编码
+        PNG，与浏览器截图同一口径。
+        """
         ctypes, user32, gdi32 = _win32()
         w, h = user32.GetSystemMetrics(76), user32.GetSystemMetrics(77)  # SM_CXVIRTUALSCREEN/Y
         x, y = user32.GetSystemMetrics(76 + 2), user32.GetSystemMetrics(77 + 2)
@@ -347,7 +374,7 @@ class WindowsComputerBackend(AutomationBackend):
         gdi32.DeleteObject(bmp)
         gdi32.DeleteDC(mem)
         user32.ReleaseDC(0, hdc)
-        return b"BMPRAW32:" + bytes(buf)
+        return _bgra_to_png(bytes(buf), w, h)
 
     # ---------------------------------------------------------------- helpers
     def _observe_best_effort(self) -> Optional[Observation]:
