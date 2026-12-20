@@ -54,6 +54,7 @@ import { dispatchSkillDraft } from "./skill-draft.ts";
 import { dispatchSkillPackage } from "./skill-package-plan.ts";
 import { dispatchWorkflowDefinition } from "./workflow-definition.ts";
 import { dispatchReminderTime } from "./reminder-time.ts";
+import { dispatchBotPatrol } from "./bot-patrol.ts";
 
 interface BootConfig {
   token: string;
@@ -300,7 +301,8 @@ async function dispatch(
     case "skill.draft":
     case "skill.package":
     case "workflow.definition":
-    case "reminders.parse": {
+    case "reminders.parse":
+    case "bot.patrol": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -372,6 +374,12 @@ async function dispatch(
                                 method: params.op as string,
                                 params: params.payload as Record<string, unknown>,
                               })
+                            : method === "bot.patrol"
+                              ? dispatchBotPatrol({
+                                  space_id: params.space_id as string,
+                                  method: params.op as string,
+                                  params: params.payload as Record<string, unknown>,
+                                })
               : dispatchSecurity({
                   space_id: params.space_id as string,
                   method: params.op as string,
