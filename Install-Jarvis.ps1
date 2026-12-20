@@ -67,6 +67,55 @@ function Assert-SafeInstallDir([string]$Path) {
   }
 }
 
+# 跨面第二份安装冲突（第二十五批 C，与 ISS ConflictingInstallDir /
+# NSI JarvisRejectSecondCopy 同口径）：四安装面共用同一登记集——
+# ISS 卸载键 {GUID}_is1 的 InstallLocation（HKCU/HKLM）+ LIUHAO
+# GLOBAL\Jarvis 的 InstallDir（NSI 写 HKLM、zip/ISS 写 HKCU）。
+# 登记目录存在且与目标不同（含互为子目录）即拒绝：再装一份会覆盖
+# 快捷方式/自启/卸载登记，另一份变孤儿。拒绝在停服/清根/复制前，
+# 零改动；同目录覆盖升级放行，默认目录先沿用登记位置。
+function Test-SameDir([string]$Left, [string]$Right) {
+  $l = [System.IO.Path]::GetFullPath($Left).TrimEnd("\")
+  $r = [System.IO.Path]::GetFullPath($Right).TrimEnd("\")
+  return $l -ieq $r
+}
+
+function Get-RegisteredInstallDirs {
+  $dirs = @()
+  $sources = @(
+    @("HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1", "InstallLocation"),
+    @("HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1", "InstallLocation"),
+    @("HKLM:\Software\LIUHAO GLOBAL\Jarvis", "InstallDir"),
+    @("HKCU:\Software\LIUHAO GLOBAL\Jarvis", "InstallDir")
+  )
+  foreach ($source in $sources) {
+    $value = (Get-ItemProperty -Path $source[0] -Name $source[1] -ErrorAction SilentlyContinue).($source[1])
+    if ($value) { $dirs += [string]$value }
+  }
+  return ,$dirs
+}
+
+function Get-RegisteredDataDir([string]$ForInstallDir) {
+  foreach ($hive in @("HKCU:", "HKLM:")) {
+    $key = "$hive\Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1"
+    $props = Get-ItemProperty -Path $key -ErrorAction SilentlyContinue
+    if ($props -and $props.InstallLocation -and $props.DataDir -and
+        (Test-SameDir ([string]$props.InstallLocation) $ForInstallDir)) {
+      return [string]$props.DataDir
+    }
+  }
+  return ""
+}
+
+function Assert-NoSecondCopy([string]$Target) {
+  foreach ($existing in (Get-RegisteredInstallDirs)) {
+    if ((Test-Path -LiteralPath $existing -PathType Container) -and
+        -not (Test-SameDir $existing $Target)) {
+      throw "这台机器上已经安装了贾维斯：$existing。同一台机器只能有一份副本，再装到 $Target 会覆盖快捷方式/自启/卸载登记，另一份会失去卸载入口。未改动任何文件。请二选一：1) 升级/修复：把程序目录改回上面的路径（默认即沿用）；2) 换位置：先卸载现有副本，再安装到 $Target。"
+    }
+  }
+}
+
 Write-Host ""
 Write-Host "Jarvis $Version 安装器" -ForegroundColor Cyan
 Write-Host "来源目录：$SourceDir"
@@ -76,11 +125,43 @@ Write-Host "来源目录：$SourceDir"
 if ($SkipCopy -and -not $PSBoundParameters.ContainsKey('InstallDir')) { $InstallDir = $SourceDir }
 # 1. 程序目录：默认 D:\Jarvis；无 D 盘（或不可写）时回退 %LOCALAPPDATA%\Programs\Jarvis
 if (-not $InstallDir) {
+  # 默认先沿用任一安装面登记的位置（换面升级同目录覆盖，不装第二份）；
+  # 登记目录已不存在（卸载残留）不沿用。护栏与冲突检测随后照常执行，
+  # 沿用不绕过 Assert-SafeInstallDir。
+  foreach ($registered in (Get-RegisteredInstallDirs)) {
+    if (Test-Path -LiteralPath $registered -PathType Container) {
+      $InstallDir = $registered
+      Write-Host "检测到已有安装，沿用程序目录：$InstallDir" -ForegroundColor Yellow
+      break
+    }
+  }
+}
+if (-not $InstallDir) {
   $dRoot = "D:\Jarvis"
   if (Test-WritableDir "D:\") { $InstallDir = $dRoot }
   else { $InstallDir = Join-Path $env:LOCALAPPDATA "Programs\Jarvis" }
 }
 # 2. 数据目录：已有 D:\JarvisData 且内有文件时优先沿用（升级不丢数据）；否则默认 D:\JarvisData，无 D 盘时回退
+if (-not $DataDir) {
+  # 同目录换面升级先沿用已有数据目录：程序目录内 data-dir.txt 标记
+  # 优先，其次 ISS 卸载键登记的 DataDir（须指向本程序目录）；都不
+  # 存在才走默认。绝不用默认 D:\JarvisData 覆盖自定义数据目录。
+  $markerPath = Join-Path $InstallDir "data-dir.txt"
+  if (Test-Path -LiteralPath $markerPath -PathType Leaf) {
+    $marker = (Get-Content -LiteralPath $markerPath -Raw -Encoding UTF8).Trim()
+    if ($marker) {
+      $DataDir = $marker
+      Write-Host "沿用已有数据目录（data-dir.txt）：$DataDir" -ForegroundColor Yellow
+    }
+  }
+  if (-not $DataDir) {
+    $registeredData = Get-RegisteredDataDir $InstallDir
+    if ($registeredData) {
+      $DataDir = $registeredData
+      Write-Host "沿用已有数据目录（注册表 DataDir）：$DataDir" -ForegroundColor Yellow
+    }
+  }
+}
 if (-not $DataDir) {
   $dData = "D:\JarvisData"
   if ((Test-Path -LiteralPath $dData) -and @(Get-ChildItem -LiteralPath $dData -Force).Count -gt 0) {
@@ -90,6 +171,7 @@ if (-not $DataDir) {
   else { $DataDir = Join-Path $env:LOCALAPPDATA "Jarvis\data" }
 }
 Assert-SafeInstallDir $InstallDir
+Assert-NoSecondCopy $InstallDir
 if (Test-SameOrChildDir $DataDir $InstallDir) { throw "数据目录不能放在程序目录里：$DataDir（程序目录 $InstallDir）。卸载或升级程序目录时会连带影响数据；请用 -DataDir 指定程序目录以外的位置（默认 D:\JarvisData）。" }
 if (Test-SameOrChildDir $InstallDir $DataDir) { throw "程序目录不能放在数据目录里：$InstallDir（数据目录 $DataDir）。请选一个专用程序目录（默认 D:\Jarvis）。" }
 Write-Host "程序目录：$InstallDir"
@@ -294,6 +376,18 @@ if ((Test-Path -LiteralPath $purgeScript) -and (Test-Path -LiteralPath $purgePyt
   }
 } else {
   Write-Host "警告：覆盖残留清理未完全成功（缺 scripts\purge_upgrade_residue.py 或 runtime\python.exe），安装继续。" -ForegroundColor Yellow
+}
+
+# 登记本副本位置到 HKCU（第二十五批 C）：zip 面此前不写注册表，
+# 对 ISS/NSI 的第二份检测不可见。只写 InstallDir/Version，不伪造
+# 卸载入口（zip 面无卸载器，卸载仍是删程序目录；登记指向已删目录
+# 时各面检测按目录不存在忽略）。写失败显性警告，不阻断安装。
+try {
+  New-Item -Path "HKCU:\Software\LIUHAO GLOBAL\Jarvis" -Force | Out-Null
+  Set-ItemProperty -Path "HKCU:\Software\LIUHAO GLOBAL\Jarvis" -Name "InstallDir" -Value $InstallDir
+  Set-ItemProperty -Path "HKCU:\Software\LIUHAO GLOBAL\Jarvis" -Name "Version" -Value $Version
+} catch {
+  Write-Host "警告：写入安装登记失败（$($_.Exception.Message)），安装继续；其它安装包可能检测不到这份副本。" -ForegroundColor Yellow
 }
 
 # 5. 写 data-dir.txt（UTF-8 带 BOM，供启动器读取）与安装回执

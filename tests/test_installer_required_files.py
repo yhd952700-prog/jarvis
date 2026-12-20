@@ -96,14 +96,22 @@ def _nsi_check_paths() -> list[str]:
 
 
 def _nsi_oninit_probe_paths() -> list[str]:
-    """NSI .onInit 内对注册表旧值的探测路径（$R0\\...），\\ 归一化为 /。"""
+    """NSI .onInit 对注册表旧值的探测路径（$R0\\...），\\ 归一化为 /。
+
+    第二十五批 C 起探测在 JarvisAdoptIfValid 宏内（四登记源共用，
+    .onInit 逐源调用），解析宏体 + .onInit 调用面。"""
     text = NSI.read_text(encoding="utf-8")
     start = text.index("Function .onInit")
     stop = text.index("FunctionEnd", start)
     block = text[start:stop]
+    assert "JarvisAdoptIfValid" in block, ".onInit 未调用登记沿用宏"
+    macro_start = text.index("!macro JarvisAdoptIfValid")
+    macro_stop = text.index("!macroend", macro_start)
+    block += text[macro_start:macro_stop]
     return [
         p.replace("\\", "/")
-        for p in re.findall(r'IfFileExists\s+"\$R0\\([^"]+)"', block)
+        for p in re.findall(
+            r'(?:IfFileExists|\$\{FileExists\})\s+"\$R0\\([^"]+)"', block)
     ]
 
 
