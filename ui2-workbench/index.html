@@ -4026,6 +4026,7 @@ Error generating stack: `+i.message+`
     return once().catch(function(e){if(e&&e.status===401){token=null;return connect().then(once)}throw e});
   }
   function voiceStatus(){return request("/v1/voice/status")}
+  function offlineStatus(){return request("/v1/offline/status")}
   function ocrStatus(){return request("/v1/ocr/status")}
   function voiceTranscribe(blob){
     function once(){
@@ -5361,7 +5362,7 @@ Error generating stack: `+i.message+`
     ackAllNotifications: ackAllNotifications, deleteNotification: deleteNotification,
     pushStatus: pushStatus, pushSetEnabled: pushSetEnabled, pushVapidKey: pushVapidKey,
     pushSubscribe: pushSubscribe, pushTest: pushTest,
-    voiceStatus: voiceStatus, voiceTranscribe: voiceTranscribe, voiceSpeak: voiceSpeak,
+    voiceStatus: voiceStatus, offlineStatus: offlineStatus, voiceTranscribe: voiceTranscribe, voiceSpeak: voiceSpeak,
     ocrStatus: ocrStatus,
     opsHealth: opsHealth, opsSidecarRestart: opsSidecarRestart, opsSubsystems: opsSubsystems, opsScheduler: opsScheduler, opsTracing: opsTracing, opsLogs: opsLogs,
     opsLogsSave: opsLogsSave, opsLogsPrune: opsLogsPrune,
@@ -10668,11 +10669,13 @@ function pollPendingReminder(){
      toast("确认提醒失败："+JarvisAdapter.errorText(e))})}});
  }).catch(function(){});
 }
+var offline=null;
 function loadMeta(){
  if(!live())return;
  JarvisAdapter.pushStatus().then(function(r){push=r;render()}).catch(function(){push={err:true};render()});
  JarvisAdapter.voiceStatus().then(function(r){voice=r;render()}).catch(function(){voice={err:true};render()});
  JarvisAdapter.ocrStatus().then(function(r){ocr=r;render()}).catch(function(){ocr={err:true};render()});
+ JarvisAdapter.offlineStatus().then(function(r){offline=r;render()}).catch(function(){offline={err:true};render()});
 }
 /* 多模态可用性如实分档（V3提前线C）：引擎没装/模型未下载/云端/
    本机可用分开说，未连接或读取失败绝不报可用。状态权威后端
@@ -10692,6 +10695,21 @@ function ttsTierLabel(){
  if(cloud)return "可用（云端引擎，文字会发到所配置的云端服务）";
  return "可用（"+(s.engine||"本机引擎")+"）";
 }
+function duplexTierLabel(){
+ var d=(voice&&voice.duplex)||{};var v=d.vad||{};
+ if(!d.barge_in)return "未接通";
+ if(v.tier==="available")return "可用（播报中可插话打断，Silero VAD 本机判定）";
+ if(v.tier==="model_missing")return "可用（播报中可插话打断；VAD 模型未下载，当前能量判定）";
+ return "可用（播报中可插话打断；当前能量判定）";
+}
+function localModelTierLabel(){
+ var caps=(offline&&offline.local_capabilities)||[];
+ var lm=null;for(var i=0;i<caps.length;i++)if(caps[i].name==="local_model")lm=caps[i];
+ if(!lm)return "状态未返回";
+ if(lm.tier==="available")return "可用（离线可答，"+(lm.detail||"本机模型")+"）";
+ if(lm.tier==="installed_no_model")return "已装引擎但模型未下载/未拉取，离线暂不能答";
+ return "未安装（装 Ollama 并拉取小模型，或装 local-model extra + GGUF 后离线可答）";
+}
 function ocrTierLabel(){
  if(!ocr||!ocr.available)return "未接通"+((ocr&&ocr.install_hint)?"（"+ocr.install_hint+"）":"");
  return "可用（"+(ocr.engine||"rapidocr")+"，"+(ocr.needs_review_note||"识别结果请核对")+"）";
@@ -10706,7 +10724,10 @@ function notifySnapshot(){
    push:push?{err:!!push.err,enabled:!!push.enabled,
     subscriptionsHere:push.subscriptionsHere||0}:null,
    voice:voice?{err:!!voice.err,sttLabel:voice.err?"":sttTierLabel(),
-    ttsLabel:voice.err?"":ttsTierLabel()}:null,
+    ttsLabel:voice.err?"":ttsTierLabel(),
+    duplexLabel:voice.err?"":duplexTierLabel()}:null,
+   localModel:offline?{err:!!offline.err,
+    label:offline.err?"":localModelTierLabel()}:null,
    ocr:ocr?{err:!!ocr.err,label:ocr.err?"":ocrTierLabel()}:null}};
 }
 function render(){var isl=notifyBoot();if(!isl)return;

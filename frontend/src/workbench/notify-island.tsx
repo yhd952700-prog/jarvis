@@ -19,7 +19,9 @@ export interface NotifyItem {
 export interface NotifyFoot {
   live: boolean;
   push: { err: boolean; enabled: boolean; subscriptionsHere: number } | null;
-  voice: { err: boolean; sttLabel: string; ttsLabel: string } | null;
+  voice: { err: boolean; sttLabel: string; ttsLabel: string;
+    duplexLabel?: string } | null;
+  localModel?: { err: boolean; label: string } | null;
   ocr: { err: boolean; label: string } | null;
 }
 export interface NotifySnapshot {
@@ -82,12 +84,16 @@ function Foot({ foot, bridge }: { foot: NotifyFoot; bridge: NotifyBridge }) {
             语音输入：{foot.voice.sttLabel}
             <br />
             语音朗读：{foot.voice.ttsLabel}
+            {foot.voice.duplexLabel ? <><br />全双工打断：{foot.voice.duplexLabel}</> : null}
           </div>
           <div className="row2">
             <button type="button" onClick={() => bridge.onSpeak()}>试听语音</button>
           </div>
         </>
       ) : <div className="jc-nvoice">{foot.voice ? "语音状态读取失败（后端未返回）" : "语音状态读取中…"}</div>}
+      {foot.localModel && !foot.localModel.err ? (
+        <div className="jc-nvoice">本地小模型：{foot.localModel.label}</div>
+      ) : foot.localModel ? <div className="jc-nvoice">本地模型状态读取失败（后端未返回）</div> : null}
       {foot.ocr && !foot.ocr.err ? (
         <div className="jc-nvoice">拍照识字：{foot.ocr.label}</div>
       ) : <div className="jc-nvoice">{foot.ocr ? "拍照识字状态读取失败（后端未返回）" : "拍照识字状态读取中…"}</div>}

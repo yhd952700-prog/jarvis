@@ -683,6 +683,15 @@ knowledge = [
     "onnxruntime>=1.20",
     "tokenizers>=0.20",
 ]
+# 本地小模型离线推理（全球缺口 B）：**可选 extra**，不进运行期依赖
+# （原生轮子体积大，云端/无本地模型用户不该被拖）。llama-cpp-python
+# MIT（llama.cpp 本体 MIT）；GGUF 权重不进仓、不随包带走，用户自备
+# 小模型文件经 JARVIS_LOCAL_MODEL_PATH 指向。未装/未下模型时
+# src/ai/local_model.py 如实分档（engine_missing/model_missing），
+# Ollama 路仍走既有 provider 归一面，不立第二模型权威。
+local-model = [
+    "llama-cpp-python>=0.3",
+]
 
 [project.scripts]
 # 安装后入口：`jarvis` 即网关（`python -m src.gateway` 的等价物）。

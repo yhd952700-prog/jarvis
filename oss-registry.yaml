@@ -2147,6 +2147,29 @@ components:
     used: "guarded"
     risk: low
     action: 保持；OCR extra，首选引擎；代码与模型同为 Apache-2.0（见 src/ocr/__init__.py）。
+  - name: llama-cpp-python
+    import_name: llama_cpp
+    license: MIT
+    category: model
+    used: "guarded"
+    risk: low
+    acknowledged: >
+      全球缺口 B（2026-12-19）：llama-cpp-python 与 llama.cpp 本体均
+      MIT。可选 extra local-model，不进运行期依赖；GGUF 权重不进仓、
+      不随包带走，用户自备经 JARVIS_LOCAL_MODEL_PATH 指向。
+    action: 保持；本地小模型离线 extra，权重用户自备。
+  - name: silero-vad
+    import_name: silero_vad
+    license: MIT
+    category: model
+    used: "guarded"
+    risk: low
+    acknowledged: >
+      全球缺口 B（2026-12-19）：Silero VAD 模型 MIT，经 sherpa-onnx
+      VoiceActivityDetector 加载；模型约 2MB 不进仓、不随包带走，
+      落数据目录 voice/vad/ 或 JARVIS_VAD_MODEL_PATH。未下载时如实
+      分档 model_missing 并回落 RMS（明确标注），不冒充真 VAD。
+    action: 保持；全双工打断/说完判定真 VAD，模型按需放置。
   - name: sherpa-onnx
     import_name: sherpa_onnx
     license: Apache-2.0

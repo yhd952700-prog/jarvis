@@ -52,14 +52,15 @@ def _status_payload(probe: Dict[str, Any]) -> Dict[str, Any]:
     online = bool(probe.get("online"))
     mode = "online" if online else "degraded"
     harness = get_local_model_harness()
-    local_model = next(
-        (b for b in harness.available_backends() if b["backend"] != "stub"),
-        None,
-    )
+    real_backends = [b for b in harness.available_backends()
+                     if b["backend"] != "stub"]
+    local_model = next((b for b in real_backends if b["available"]),
+                       real_backends[0] if real_backends else None)
     local_capabilities = [
         {
             "name": "local_model",
             "available": bool(local_model and local_model["available"]),
+            "tier": harness.status()["tier"],
             "detail": (local_model or {}).get("detail", "no local model backend"),
         },
         {"name": "local_files", "available": True,
