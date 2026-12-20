@@ -283,5 +283,5 @@ jobs:
             tests/test_installer_hash_check.py \
             tests/test_packaging_ui2_workbench.py \
             tests/computer/test_computer_sidecar_dual_engine.py \
-            tests/test_packaging_version_authority_equivalence.py
+            tests/test_packaging_version_authority_equivalence.py \
             tests/w5_platform/test_e21_license_inventory.py
