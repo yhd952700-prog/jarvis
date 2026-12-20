@@ -1715,3 +1715,58 @@ apiBase/jarvisBotId/enc/needId。登记不造假：深色（Hughes
 bundle 344,457B、sync 双入口 md5 相等；pytest 与双端实拍见
 JOURNAL-fe19-buttons。未动固定名/staging/releases/latest，
 未正式发布，enterprise/ee 未碰。待串行合并。
+
+## 第二十批片A（fe20/buttons-20261219）防合并丢失全量核对+按钮真接
+
+防合并丢失全量核对（fe17 global15/16 宿主接线丢失、
+_draftRender 定义丢失教训）：adapter 顶层 389 键唯一无重复，
+宿主真调用 356 键、零调用 33（fe19 余 34 减
+dashboardAnalytics——global21 已真接审计趋势行：单调用
+A.dashboardAnalytics + opsSt.auditTrend + 快照 auditTrend 字段 +
+岛审计趋势行全在位，新面探针无丢失）；宿主消费面四路交叉——
+岛 Bridge 方法 171（terminal 岛内桥 onStart/onSubmit/onExecute
+误报）、岛动作串 + settings p35 btn 三元组 56 kind 全在宿主、
+快照接口字段全供（ops 字段 26/26）、宿主未定义裸调用 62
+候选全 CSS/注释/方法简写/守卫变量误报，无定义丢失类；ops 行
+逐行验渲染 + handler：health/subsystems/scheduler/tracing/
+logs/egress/identity/plugins/fleet/daily/inbox/kb/ledger/
+skillRun/routineRun/auditTrend 快照 + opsLoad 加载 + opsAction
+handler 全在位，无新合并丢失，fe18/fe19 守卫复跑在位。
+
+adapter 零调用 33 逐项复核，真缺口 3 项真接（不新增一级
+入口、零新 CSS）：
+1. identityPermissions：身份账本行原有汇总 + 身份名单，补
+   「看权限名单」只读真读（principal → permission 前 5，后端
+   human 门 + 账号作用域收敛）。
+2. readyCheck：系统健康行补「就绪检查」，/v1/ready 公开脱敏
+   探针；降级 503 带体时宿主如实呈现未就绪项，不误报读取
+   失败。
+3. desktopStatus：ops 补「电脑操控」行「看会话状态」，全局
+   会话/桌面锁状态只读真读（后端 owner 门，非 owner 403）。
+零调用 33→30。余 30 登记：重复/内部通道 observe/takeover/
+releaseBot、desktopSessionControl/startDesktopSession/
+desktopScreenUrl/browserScreenUrl、skillLibraryCatalog、
+skillBindings、backupList、create/getSupportTicket（p35e 反馈
+与支持已接；注后端 support 路由无鉴权门，登记不扩面）、
+searchBots/searchSessions、testConnection、defaultAvatarId、
+updateAccountSettings、listSubscriptionPresets、
+connectAvatarSSE/avatarSnapshot、usageByTask、pushUnsubscribe；
+无既有入口面 checkMemberEmail（无邀请面）、
+evaluatePermission（无评估表单面）、replaceHostAllowlist
+（整表替换与 add/delete/rollback 重复且危险）；内部助手/属性
+standalone/apiBase/jarvisBotId/enc/needId。登记不造假：深色
+（Hughes 批准形态变更）、English（全量 i18n 立项）、Teach
+录制钩子（真机）。
+
+| 计数 | 基线 d5bf2a51 | 本批 | 说明 |
+|---|---|---|---|
+| 作者源 | 928,333B | 930,932B | 三真接宿主 + 岛钮 |
+| innerHTML/data-act（作者源） | 0/0 | 0/0 | 未增 |
+| addEventListener（作者源） | 1 | 1 | on 本体 |
+| !important（作者源） | 0 | 0 | 未增，零新 CSS |
+| 双入口 md5 | 66ddded0 | dde960a5 | ui2-clean 与 ui2-workbench 相等 |
+
+验证：typecheck 干净、canonical build:islands 52 modules
+bundle 345,016B、sync 双入口 md5 相等；pytest 与双端实拍见
+JOURNAL-fe20-buttons。未动固定名/staging/releases/latest，
+未正式发布，enterprise/ee 未碰。待串行合并。

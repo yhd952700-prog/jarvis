@@ -40,8 +40,8 @@ export interface SettingsSnapshot {
     logs: string; logsState: string; logsTag: string;
     egress: string; egressState: string; egressTag: string;
     identity: string; identityState: string; identityTag: string;
-    identityDetail: string;
-    permGrant: string; permGrantState: string; permGrantTag: string;
+    identityDetail: string; identityPerms: string; readyDetail: string;
+    desktop: string; desktopDetail: string;
     plugins: string; pluginsState: string; pluginsTag: string;
     fleet: string; fleetState: string; fleetTag: string;
     daily: string; dailyState: string; dailyTag: string;
@@ -165,9 +165,12 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
   return (
     <>
       <Line t="系统健康" d={o.health}>{btn("refresh", "刷新")}
+        {btn("ready-check", o.busy === "ready-check" ? "检查中…" : "就绪检查",
+          "", o.busy === "ready-check")}
         {o.sidecarRestart && btn("sidecar-restart",
           o.busy === "sidecar-restart" ? "重启中…" : "重启双引擎",
           "", o.busy === "sidecar-restart")}</Line>
+      {o.readyDetail && <Line t="就绪状态" d={o.readyDetail} />}
       <Line t="子系统" d={o.subsystems} state={o.subsystemsState}>
         <Tag t={o.subsystemsTag} />
       </Line>
@@ -201,11 +204,11 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
         <Tag t={o.identityTag} />
         {btn("identity-list", o.busy === "identity-list" ? "读取中…" : "看身份名单",
           "", o.busy === "identity-list")}
+        {btn("identity-perms", o.busy === "identity-perms" ? "读取中…" : "看权限名单",
+          "", o.busy === "identity-perms")}
       </Line>
       {o.identityDetail && <Line t="身份名单" d={o.identityDetail} />}
-      <Line t="权限授予" d={o.permGrant} state={o.permGrantState}>
-        <Tag t={o.permGrantTag} />
-      </Line>
+      {o.identityPerms && <Line t="权限名单" d={o.identityPerms} />}
       <Line t="插件登记" d={o.plugins} state={o.pluginsState}>
         <Tag t={o.pluginsTag} />
       </Line>
@@ -239,6 +242,12 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
       <Line t="审计趋势" d={o.auditTrend} state={o.auditTrendState}>
         <Tag t={o.auditTrendTag} />
       </Line>
+      <Line t="电脑操控" d={o.desktop}>
+        {btn("desktop-status",
+          o.busy === "desktop-status" ? "读取中…" : "看会话状态",
+          "", o.busy === "desktop-status")}
+      </Line>
+      {o.desktopDetail && <Line t="会话状态" d={o.desktopDetail} />}
       <Line t="关于" d={o.about}>{btn("copyver", "复制版本")}</Line>
       <Line t="更新" d={o.update}>
         {btn("check", o.busy === "check" ? "检查中…" : "检查更新", "", o.busy === "check")}

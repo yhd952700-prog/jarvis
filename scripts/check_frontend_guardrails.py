@@ -3,9 +3,11 @@
 
 用法（仓库根目录执行）：
     python scripts/check_frontend_guardrails.py all [--strict]
-    python scripts/check_frontend_guardrails.py canon|reachability|fingerprint|dom|copy
+    python scripts/check_frontend_guardrails.py ui2|canon|reachability|fingerprint|dom|copy
 
 检查项：
+- ui2          唯一前端权威必查：ui2-workbench/index.html 在位且其
+               manifest.webmanifest 引用指向的文件在位。all 必跑。
 - canon        禁重建断言：console/index.html 引用的主包 chunk 含 ``wb-shell``，
                且 console/theme/ 四文件（双主题 CSS/JS）齐全。任一不满足 = 发布
                前端已被 apps 源码重建覆盖，立即中止。
@@ -20,6 +22,9 @@
                的用户可见面）：开发话/内部串不得出现。dist bundle 本体不在
                本项范围（其已知隐藏项由主题层处理，见 FRONTEND-CANON.md）。
 
+all = ui2 必查 + 旧 console 五项（旧包在位才查：console/ 有文件即
+在位、残缺照报不弱化；缺席只标注跳过，步1 删除落定后 ui2 齐全
+不被旧包缺席挡发布）。显式点名 legacy 子项仍照查旧包。
 退出码：0 = 全部通过；1 = 有检查失败（细节打印在 stdout）。
 """
 
@@ -32,6 +37,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CONSOLE = ROOT / "console"
+UI2_WORKBENCH = ROOT / "ui2-workbench"
 THEME_FILES = [
     "theme/jarvis-theme.css",
     "theme/jarvis-theme.js",
@@ -54,6 +60,26 @@ COPY_BLACKLIST = [
 
 def _read(path: Path) -> str:
     return path.read_text(encoding="utf-8", errors="ignore")
+
+
+def check_ui2(ui2_dir: Path | None = None) -> list[str]:
+    """ui2 必查主面：入口在位 + manifest 引用不悬空。"""
+    ui2 = ui2_dir if ui2_dir is not None else UI2_WORKBENCH
+    index = ui2 / "index.html"
+    if not index.is_file():
+        return ["ui2-workbench/index.html 不存在（唯一前端权威缺失）"]
+    problems: list[str] = []
+    html = _read(index)
+    for ref in re.findall(r'href="([^"]+\.webmanifest)"', html):
+        if not (ui2 / ref.lstrip("/")).is_file():
+            problems.append(f"ui2 manifest 引用悬空：{ref}")
+    return problems
+
+
+def _legacy_present(console_dir: Path | None = None) -> bool:
+    """旧包在位判定：console/ 下有任一文件即在位（残缺照查）。"""
+    console = console_dir if console_dir is not None else CONSOLE
+    return console.is_dir() and any(p.is_file() for p in console.rglob("*"))
 
 
 def check_canon() -> list[str]:
@@ -85,13 +111,26 @@ def _reachability() -> tuple[set[str], set[str]]:
     def norm(p: str) -> str:
         return p.lstrip("/").removeprefix("./")
 
-    html = _read(CONSOLE / "index.html")
+    index = CONSOLE / "index.html"
+    if not index.is_file():
+        # 旧包在位残缺：canon 已报 index 缺失，此处不崩、资产全孤儿。
+        assets_dir = CONSOLE / "assets"
+        assets = (
+            {f"assets/{p.name}" for p in assets_dir.iterdir() if p.is_file()}
+            if assets_dir.is_dir() else set()
+        )
+        return assets, set()
+    html = _read(index)
     refs = {
         norm(m)
         for m in re.findall(r'(?:src|href)="([^"]+)"', html)
         if "assets/" in m or "theme/" in m
     }
-    assets = {f"assets/{p.name}" for p in (CONSOLE / "assets").iterdir() if p.is_file()}
+    assets_dir = CONSOLE / "assets"
+    assets = (
+        {f"assets/{p.name}" for p in assets_dir.iterdir() if p.is_file()}
+        if assets_dir.is_dir() else set()
+    )
     names = {Path(a).name for a in assets}
     graph: dict[str, set[str]] = {}
     for a in assets:
@@ -123,7 +162,7 @@ def check_fingerprint() -> list[str]:
     from upgrade.console_contract import console_fingerprint, console_files_under
 
     files = {
-        str(p.relative_to(ROOT)): p.read_bytes()
+        str(p.relative_to(CONSOLE.parent)): p.read_bytes()
         for p in CONSOLE.rglob("*")
         if p.is_file()
     }
@@ -150,6 +189,8 @@ def check_fingerprint() -> list[str]:
 def theme_selectors() -> set[str]:
     selectors: set[str] = set()
     for rel in THEME_FILES:
+        if not (CONSOLE / rel).is_file():
+            continue
         txt = _read(CONSOLE / rel)
         selectors.update(re.findall(r"\.wb-[a-zA-Z0-9_-]+", txt))
     return selectors
@@ -163,6 +204,8 @@ def _selector_groups() -> list[set[str]]:
     groups: list[set[str]] = []
     grouped: set[str] = set()
     for rel in THEME_FILES:
+        if not (CONSOLE / rel).is_file():
+            continue
         txt = _read(CONSOLE / rel)
         for m in re.finditer(r"""(?:querySelector(?:All)?|closest|matches)\(\s*["']([^"']+)["']""", txt):
             classes = set(re.findall(r"\.wb-[a-zA-Z0-9_-]+", m.group(1)))
@@ -181,10 +224,13 @@ def _selector_groups() -> list[set[str]]:
 
 
 def check_dom() -> list[str]:
-    corpus = _read(CONSOLE / "index.html")
-    for p in sorted((CONSOLE / "assets").iterdir()):
-        if p.is_file():
-            corpus += _read(p)
+    index = CONSOLE / "index.html"
+    corpus = _read(index) if index.is_file() else ""
+    assets_dir = CONSOLE / "assets"
+    if assets_dir.is_dir():
+        for p in sorted(assets_dir.iterdir()):
+            if p.is_file():
+                corpus += _read(p)
     broken = []
     for group in _selector_groups():
         if not any(s[1:] in corpus for s in group):
@@ -212,6 +258,9 @@ def _is_detector_context(line: str) -> bool:
 def check_copy() -> list[str]:
     problems = []
     for rel in THEME_FILES:
+        if not (CONSOLE / rel).is_file():
+            problems.append(f"主题叠加层文件缺失：console/{rel}")
+            continue
         lines = _read(CONSOLE / rel).splitlines()
         in_block_comment = False
         for lineno, line in enumerate(lines, start=1):
@@ -237,13 +286,21 @@ def main(argv: list[str]) -> int:
     args = [a for a in argv if not a.startswith("--")]
     which = args[0] if args else "all"
     checks = {
+        "ui2": lambda: check_ui2(),
         "canon": lambda: check_canon(),
         "reachability": lambda: check_reachability(strict),
         "fingerprint": lambda: check_fingerprint(),
         "dom": lambda: check_dom(),
         "copy": lambda: check_copy(),
     }
-    names = list(checks) if which == "all" else [which]
+    if which == "all":
+        names = ["ui2"]
+        if _legacy_present():
+            names += ["canon", "reachability", "fingerprint", "dom", "copy"]
+        else:
+            print("[legacy] console/ 不在位（步1 删除落定态），旧包五项跳过")
+    else:
+        names = [which]
     failed = False
     for name in names:
         problems = checks[name]()
