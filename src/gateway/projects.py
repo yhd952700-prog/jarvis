@@ -43,6 +43,7 @@ from ..common.atomic_write import (
     read_text_with_retry,
 )
 from ..common.data_paths import workspace_store_path
+from ..common.singleton import SingletonMixin
 from ..common.input_guard import normalize_required_name, reject_unsafe_text
 from ..kernels.identity import _accounts
 from .account_context import deny
@@ -65,7 +66,7 @@ def _name_key(name: Any) -> str:
     return str(name or "").strip().casefold()
 
 
-class ProjectStore:
+class ProjectStore(SingletonMixin):
     """项目元数据存储单例（与 AIStateManager._goals 同源、同约束）。
 
     线程安全，供 FastAPI 端点与执行内核调用。项目是人类主权创建、可读可删的
@@ -73,15 +74,6 @@ class ProjectStore:
     """
 
     _instance: Optional["ProjectStore"] = None
-    _lock = threading.Lock()
-
-    def __new__(cls) -> "ProjectStore":
-        if cls._instance is None:
-            with cls._lock:
-                if cls._instance is None:
-                    cls._instance = super().__new__(cls)
-                    cls._instance._initialized = False
-        return cls._instance
 
     def __init__(self) -> None:
         if self._initialized:

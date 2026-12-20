@@ -17,6 +17,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Optional
 
+from src.common.data_paths import repo_root as app_root
+
 logger = logging.getLogger(__name__)
 
 #: 仓库/安装根相对路径：蛋形吉祥物 ICO（安装器/快捷方式同款）。
@@ -36,10 +38,6 @@ MASCOT_PNG_CANDIDATES = (
     Path("src") / "desktop" / "assets" / "jarvis-soft-companion.png",
 )
 
-
-def app_root() -> Path:
-    """程序根：src/desktop/window_icon.py -> 上两级。"""
-    return Path(__file__).resolve().parents[2]
 
 
 def mascot_icon_path(root: Optional[Path] = None) -> Optional[Path]:

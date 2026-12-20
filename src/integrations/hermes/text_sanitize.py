@@ -46,7 +46,8 @@ Jarvis adaptations (modification record):
 
 from __future__ import annotations
 
-import os
+from src.common.env_parse import env_flag
+
 import re
 from typing import Any
 
@@ -57,12 +58,11 @@ class HermesTextSanitizeDisabled(RuntimeError):
     """Raised when the Hermes text-sanitize port is used while disabled."""
 
 
-_OFF_VALUES = {"0", "false", "no", "off"}
 
 
 def text_sanitize_enabled() -> bool:
     """Default ON; explicit 0/false/no/off is the rollback."""
-    return (os.environ.get(ENABLED_ENV) or "").strip().lower() not in _OFF_VALUES
+    return env_flag(ENABLED_ENV)
 
 
 def _require_enabled(enabled: bool | None) -> None:

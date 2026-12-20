@@ -29,6 +29,7 @@ component-local style block and no Tailwind.
 ```sh
 npm run typecheck
 npm run build:islands
+npm run build:sw
 ```
 
 `build:islands` bundles `src/workbench` with Vite and injects the bundle
@@ -36,3 +37,10 @@ between the `__JARVIS_ISLANDS_START__`/`__JARVIS_ISLANDS_END__` markers in
 `ui2-clean/index.html`. Source of truth is `src/workbench`; never hand-edit
 the injected bundle. After building, run
 `python3 ../ui2-clean/sync-workbench.py` to sync the runtime copy.
+
+`build:sw` bundles `src/sw.ts` (Workbox 7.4.1, MIT — sole PWA
+caching/routing authority) into `../ui2-workbench/sw.js`, served at
+`/ui2/sw.js` scope `/ui2/` and registered by the author source.
+Precache revisions are shell content hashes; /v1 is NetworkOnly.
+Never hand-edit the built `sw.js`. Re-run after editing
+`ui2-clean/index.html` (the guard test fails on a stale revision).

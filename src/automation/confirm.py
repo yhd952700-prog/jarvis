@@ -14,6 +14,7 @@ import time
 from typing import Callable
 
 from src.common.hash_chain import sha256_text as _sha256
+from src.common.sqlite_store import SqliteCloseMixin
 
 from .contracts import (
     MAX_CONFIRMATION_TTL_SECONDS,
@@ -42,7 +43,7 @@ CREATE INDEX IF NOT EXISTS idx_automation_tickets_status
 _PREVIEW_LIMIT = 200
 
 
-class SqliteConfirmationBroker:
+class SqliteConfirmationBroker(SqliteCloseMixin):
     """确认票据的 SQLite 实现。
 
     ``ticket_id`` 存的是票据令牌的 sha256：原始令牌只返回给调用方，不落库，
@@ -68,9 +69,6 @@ class SqliteConfirmationBroker:
         with self._conn:
             self._conn.executescript(_QUEUE_SCHEMA)
 
-    def close(self) -> None:
-        with self._lock:
-            self._conn.close()
 
     # ---------------------------------------------------------------- 签发
     def issue(

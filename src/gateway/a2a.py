@@ -58,6 +58,8 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, WebSocket
 from pydantic import BaseModel, Field
 
+from src.common.data_paths import data_dir_or_default as _data_dir
+
 from .account_context import deny, require_account_principal, require_write_account_principal
 
 from src.common.markdown_structure import categorized_bullet_items
@@ -1354,12 +1356,6 @@ def humanize_error(text: str) -> Dict[str, Any]:
 # ---------------------------------------------------------------------------
 # 第 3 项：备份可见性＋一键恢复＋演练＋异地入口
 # ---------------------------------------------------------------------------
-
-def _data_dir() -> Path:
-    from ..common.data_paths import data_root
-
-    root = data_root()
-    return Path(root) if root else Path("data")
 
 
 def backup_status() -> Dict[str, Any]:

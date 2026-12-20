@@ -79,6 +79,7 @@ def _iter_window_events(
     include_callers: bool,
     owners: Optional[List[str]],
     since: Optional[str],
+    visible_space_ids: Optional[List[str]] = None,
 ) -> List[Dict[str, Any]]:
     """逐页取回窗口内全部明细行（``usage_events`` 单页上限 200 行）。"""
     events: List[Dict[str, Any]] = []
@@ -91,6 +92,7 @@ def _iter_window_events(
             since=since,
             limit=200,
             offset=offset,
+            visible_space_ids=visible_space_ids,
         )
         events.extend(page.get("events") or [])
         if not page.get("has_more"):
@@ -271,15 +273,21 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     router = APIRouter(prefix="/v1/usage", tags=["usage-summary"])
 
     def _scope(viewer: Any) -> tuple:
-        """返回 ``(principal, include_callers, owners)``，与
+        """返回 ``(principal, include_callers, owners, visible)``，与
         ``accounts.py`` 的用量端点同一权限规则：根看整棵子树（含调用者
-        身份），成员只看自己发起的调用；取不到视角时不做成员收敛。"""
+        身份），成员只看自己发起的调用；取不到视角时不做成员收敛。
+        十六批：成员省略 space_id 时已归属行只认本人 membership
+        清单（space_guard.viewer_visible_space_ids 单权威），被
+        移出成员本人行不进计数；根/无视角不限域。"""
+        from .space_guard import viewer_visible_space_ids
+
         principal = _principal(viewer)
         if not principal:
-            return "", True, None
+            return "", True, None, None
         if _is_root(viewer):
-            return principal, True, _owners_for(viewer)
-        return principal, False, [principal]
+            return principal, True, _owners_for(viewer), None
+        return (principal, False, [principal],
+                viewer_visible_space_ids(viewer))
 
     @router.get("/summary")
     def get_summary(
@@ -287,12 +295,13 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         space_id: Optional[str] = Query(default=None, max_length=128),
         viewer: Any = Depends(dependency),
     ) -> Dict[str, Any]:
-        principal, include_callers, owners = _scope(viewer)
+        principal, include_callers, owners, visible = _scope(viewer)
         bot_ids = _space_filter(viewer, space_id)
         since = _window_since(days)
         if since is None:
             base = usage_summary(
-                principal, include_callers=include_callers, owners=owners
+                principal, include_callers=include_callers, owners=owners,
+                visible_space_ids=visible,
             )
             calls = int(base.get("calls") or 0)
             tokens_in = int(base.get("tokens_in") or 0)
@@ -314,6 +323,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 since=since,
                 limit=1,
                 offset=0,
+                visible_space_ids=visible,
             )
             by_model = list(window.get("by_model") or [])
             calls = int(window.get("total") or 0)
@@ -329,6 +339,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             include_callers=include_callers,
             owners=owners,
             since=since,
+            visible_space_ids=visible,
         )
         if bot_ids is not None:
             # Space 口径：总量/by_model 全部从过滤后明细重算，
@@ -395,7 +406,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         space_id: Optional[str] = Query(default=None, max_length=128),
         viewer: Any = Depends(dependency),
     ) -> Dict[str, Any]:
-        principal, include_callers, owners = _scope(viewer)
+        principal, include_callers, owners, visible = _scope(viewer)
         bot_ids = _space_filter(viewer, space_id)
         since = _window_since(days)
         events = _filter_space_events(_iter_window_events(
@@ -403,6 +414,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             include_callers=include_callers,
             owners=owners,
             since=since,
+            visible_space_ids=visible,
         ), bot_ids)
         tasks = _group_tasks(events)
         page = tasks[offset: offset + limit]
@@ -424,11 +436,11 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                    viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         """E6 537/541-550: daily series, forecast, compare, billing,
         allocation, saving tips - all from real usage events."""
-        principal, include_callers, owners = _scope(viewer)
+        principal, include_callers, owners, visible = _scope(viewer)
         since = _window_since(days)
-        events = _iter_window_events(principal, include_callers=include_callers, owners=owners, since=since)
+        events = _iter_window_events(principal, include_callers=include_callers, owners=owners, since=since, visible_space_ids=visible)
         prev_since = _window_since(days * 2)
-        prev_all = _iter_window_events(principal, include_callers=include_callers, owners=owners, since=prev_since)
+        prev_all = _iter_window_events(principal, include_callers=include_callers, owners=owners, since=prev_since, visible_space_ids=visible)
         prev = [e for e in prev_all if str(e.get("created_at") or "") < str(since or "")]
 
         def agg(rows):

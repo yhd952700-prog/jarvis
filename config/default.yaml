@@ -408,7 +408,6 @@ resilience:
 # -----------------------------------------------------------------------------
 plugins:
   dir: src/plugins
-  marketplace_enabled: false
   auto_start: true
   sandbox:
     enabled: true

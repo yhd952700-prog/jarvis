@@ -30,6 +30,8 @@ import uuid
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Dict, List, Optional
 
+from src._time import local_now_iso_ms as _now_iso
+
 from .workspace import WorkspaceViolation, is_inside, resolve_in_workspace
 
 logger = logging.getLogger("jarvis.ai.preview_server")
@@ -41,11 +43,6 @@ _IDLE_ENV = "JARVIS_PREVIEW_IDLE_SECONDS"
 _TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
 _MAX_CHECK_BYTES = 4 * 1024 * 1024
 
-
-def _now_iso() -> str:
-    return time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()) + (
-        f".{int(time.time() * 1000) % 1000:03d}"
-    )
 
 
 def _idle_seconds() -> float:

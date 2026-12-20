@@ -442,22 +442,40 @@ def _cost_fields(report: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def _space_clause(space_id: Optional[str]) -> "tuple[List[str], List[Any]]":
+def _space_clause(space_id: Optional[str],
+                  visible_space_ids: Optional[Iterable[str]] = None,
+                  ) -> "tuple[List[str], List[Any]]":
     """Space 过滤子句。
 
     给定 ``space_id``：精确匹配该 Space，global_legacy 不进
-    （fail-closed 防串读）。未给定（旧口径）：已归属行恒可见，
-    global_legacy 按认领窗口（登记 30 天内可见、逾期默认不可见，
-    数据保留、认领清单仍可查）——``src.common.global_legacy``
-    单一规则。
+    （fail-closed 防串读，调用方已验 membership）。未给定且
+    ``visible_space_ids`` 为 None（旧口径/内部根面）：已归属行
+    恒可见，global_legacy 按认领窗口（登记 30 天内可见、逾期
+    默认不可见，数据保留、认领清单仍可查）——
+    ``src.common.global_legacy`` 单一规则。给定可见清单（十六
+    批成员省略 space_id）：已归属行只认清单内 Space（被移出
+    成员本人行不进计数），global_legacy 仍按认领窗口。
     """
     if space_id is not None:
         return ["space_id = ?"], [str(space_id or "").strip()]
     from ..common.global_legacy import legacy_sql_visible_clause
 
-    clause, params = legacy_sql_visible_clause(
+    if visible_space_ids is None:
+        clause, params = legacy_sql_visible_clause(
+            "space_id", "legacy_registered_at")
+        return [clause], list(params)
+    _clause, params = legacy_sql_visible_clause(
         "space_id", "legacy_registered_at")
-    return [clause], list(params)
+    legacy = ("(space_id = '' AND (legacy_registered_at IS NULL"
+              " OR legacy_registered_at = ''"
+              " OR legacy_registered_at >= ?))")
+    visible = [str(s or "").strip() for s in visible_space_ids
+               if str(s or "").strip()]
+    if not visible:
+        return [legacy], list(params)
+    placeholders = ",".join(["?"] * len(visible))
+    return [f"(space_id IN ({placeholders}) OR {legacy})"], [
+        *visible, *params]
 
 
 def usage_summary(
@@ -466,6 +484,7 @@ def usage_summary(
     include_callers: bool = False,
     owners: Optional[Iterable[str]] = None,
     space_id: Optional[str] = None,
+    visible_space_ids: Optional[Iterable[str]] = None,
 ) -> Dict[str, Any]:
     """返回某账号可见的用量。
 
@@ -501,7 +520,7 @@ def usage_summary(
         # 成员侧只统计本人发起的调用；借用记录仍留在账本里供根账号核对。
         clauses.append("actor = ?")
         params.append(pid)
-    space_clauses, space_params = _space_clause(space_id)
+    space_clauses, space_params = _space_clause(space_id, visible_space_ids)
     clauses.extend(space_clauses)
     params.extend(space_params)
     where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
@@ -637,6 +656,7 @@ def usage_events(
     limit: int = 50,
     offset: int = 0,
     space_id: Optional[str] = None,
+    visible_space_ids: Optional[Iterable[str]] = None,
 ) -> Dict[str, Any]:
     """按行返回用量明细（逐笔对账用），权限与 ``usage_summary`` 同一套规则。
 
@@ -694,7 +714,7 @@ def usage_events(
     if until_value:
         clauses.append("created_at <= ?")
         params.append(until_value)
-    space_clauses, space_params = _space_clause(space_id)
+    space_clauses, space_params = _space_clause(space_id, visible_space_ids)
     clauses.extend(space_clauses)
     params.extend(space_params)
     where = (" WHERE " + " AND ".join(clauses)) if clauses else ""

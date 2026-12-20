@@ -30,8 +30,9 @@ import hashlib
 import os
 import re
 import sys
-import time
 from typing import Any, Dict, List, Optional, Tuple
+
+from src._time import local_now_iso_ms as _now_iso
 
 from .tool_registry import Tool, ToolRegistry
 from .workspace import sanitize_workspace_path, workspace_root, WorkspaceViolation
@@ -479,11 +480,6 @@ def llm_synthesis(**inputs: Any) -> Dict[str, Any]:
         ),
     }
 
-
-def _now_iso() -> str:
-    return time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()) + (
-        f".{int(time.time() * 1000) % 1000:03d}"
-    )
 
 
 def _verify_written_artifact(path: str, content: str) -> Dict[str, Any]:

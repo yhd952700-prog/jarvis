@@ -36,6 +36,7 @@ from ..logging_config import log_event
 from ..common.env_parse import env_flag
 from ..common.env_parse import env_float as _env_float
 from ..common.env_parse import env_int as _env_mb
+from ..common.thread_stop import StoppableThreadMixin
 
 logger = logging.getLogger(__name__)
 
@@ -72,7 +73,7 @@ def watchdog_enabled() -> bool:
     return env_flag(ENABLE_ENV)
 
 
-class MemoryWatchdog:
+class MemoryWatchdog(StoppableThreadMixin):
     """内存看门狗：后台线程定期采样 RSS，按阈值 flush / restart。"""
 
     def __init__(
@@ -281,12 +282,6 @@ class MemoryWatchdog:
             self.interval_s,
         )
 
-    def stop(self) -> None:
-        """停采样线程（关停半段调用；最多等一个间隔）。"""
-        self._stop.set()
-        thread = self._thread
-        if thread is not None and thread.is_alive():
-            thread.join(timeout=self.interval_s + 1)
 
     def status(self) -> dict:
         """当前状态（诊断用；不含任何敏感信息）。"""

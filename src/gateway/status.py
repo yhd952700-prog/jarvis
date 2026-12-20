@@ -57,6 +57,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 
 from ..version import APP_VERSION
+from src.common.data_paths import data_dir_or_default as _data_dir
 from src.common.iso_time import parse_iso_datetime
 from .health import (
     _PROCESS_START,
@@ -83,13 +84,6 @@ def _unknown(reason: str) -> dict[str, Any]:
     """取不到数据源时的统一形状：状态 unknown + 原因，不伪装。"""
     return {"status": "unknown", "reason": reason}
 
-
-def _data_dir() -> Path:
-    """数据根目录，与备份页（``src/gateway/a2a.py``）同口径。"""
-    from ..common.data_paths import data_root
-
-    root = data_root()
-    return Path(root) if root else Path("data")
 
 
 def _collect_gateway() -> dict[str, Any]:

@@ -126,3 +126,10 @@ License, Copyright (c) 2025 Paperclip AI) and the preview-pane shape of
 OpenMausBot file-viewers (commit a6a2b8b4fdf373ea6032f90d59f5c62b00feaa11,
 Apache License 2.0, Copyright 2026 Milind Soni and OpenMausBot contributors;
 enterprise/ not read or used).
+
+Workbox (MIT License, Copyright 2018 Google LLC): `frontend/src/sw.ts`
+uses workbox-core / workbox-expiration / workbox-precaching /
+workbox-routing / workbox-strategies 7.4.1 (npm, devDependencies) to
+build the workbench service worker `ui2-workbench/sw.js`. Workbox is
+the sole caching/routing authority for the PWA shell; /v1 API traffic
+is NetworkOnly and never cached.

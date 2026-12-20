@@ -42,7 +42,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from enum import Enum
 from dataclasses import dataclass, field
 from src.common.hash_chain import HASH_ALGORITHMS as _CHAIN_HASH_ALGORITHMS
-from src.security.hwm_counter import load_hwm, save_hwm
+from src.security.hwm_counter import HwmSaveMixin
 from src.security.persistence_health import (
     ALERTING_STATES,
     PersistenceHealth,
@@ -143,7 +143,7 @@ class AuditEntry:
         self.hash = self.compute_hash()
 
 
-class AuditKernel:
+class AuditKernel(HwmSaveMixin):
     """Audit kernel with hash-chain integrity and query capabilities.
 
     WARNING — VOLATILE / IN-MEMORY ONLY / NON-AUTHORITATIVE (HC-10):
@@ -227,15 +227,6 @@ class AuditKernel:
     # ------------------------------------------------------------------
     # D19: high-water-mark (HWM) telemetry (counter-only, fail-open).
     # ------------------------------------------------------------------
-    def _load_hwm(self) -> int:
-        """HWM 计数读取（hwm_counter 唯一权威，fail-open）。"""
-        return load_hwm(self._hwm_path, logger)
-
-    def _save_hwm(self) -> None:
-        """HWM 计数落盘（hwm_counter 唯一权威，单调合并、fail-open）。"""
-        self._entries_ever_written = save_hwm(
-            self._hwm_path, self._entries_ever_written, self._lock, logger
-        )
 
     @property
     def dropped_count(self) -> int:

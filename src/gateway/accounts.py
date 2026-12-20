@@ -1216,8 +1216,13 @@ def account_usage(
             principal, include_callers=True, owners=owners
         )
     # 成员：只看自己 Key 的额度消耗；响应里没有 by_actor（不暴露调用者）。
+    # 十六批：已归属行只认本人 membership 清单，被移出成员本人
+    # 甲 Space 行不进计数（space_guard 单权威）。
+    from .space_guard import viewer_visible_space_ids
+
     return usage_summary(
-        principal, include_callers=False, owners=(context.principal,)
+        principal, include_callers=False, owners=(context.principal,),
+        visible_space_ids=viewer_visible_space_ids(context),
     )
 
 
@@ -1263,6 +1268,8 @@ def account_usage_events(
                 "USAGE_TIME_INVALID",
                 "时间格式无效，请使用 ISO 8601（例如 2026-11-08T00:00:00Z）",
             ) from None
+    from .space_guard import viewer_visible_space_ids
+
     try:
         return usage_events(
             principal,
@@ -1275,6 +1282,7 @@ def account_usage_events(
             until=until,
             limit=limit,
             offset=offset,
+            visible_space_ids=viewer_visible_space_ids(context),
         )
     except ValueError:
         raise deny(

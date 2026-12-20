@@ -6,7 +6,7 @@ Ground-truth proof (not prose) for the JARVIS hash-chain integrity containment:
   * The shared registry (src/common/hash_chain.py) dispatches on a *declared*
     algorithm name and is fail-closed: an unknown algorithm returns
     (False, "unknown") and is NEVER silently recomputed with a default.
-  * Every on-disk JSON hash chain (HC-02..HC-08) now persists an explicit
+  * Every on-disk JSON hash chain (HC-02..HC-07; HC-08 marketplace store deleted 2026-12-19, skill share is the sole authority) now persists an explicit
     ``hash_alg`` envelope and verifies through that registry.
   * For EACH chain we perform a real round-trip against the filesystem with a
     freshly constructed store instance (independent disk read), then:
@@ -44,7 +44,6 @@ from src.observability.alerts.store import AlertStore  # noqa: E402
 from src.plugins.dependencies.store import PluginDependenciesStore  # noqa: E402
 from src.plugins.sandbox.store import PluginSandboxStore  # noqa: E402
 from src.storage.backends import JSONFileBackend  # noqa: E402
-from src.plugins.marketplace.store import PluginMarketplaceStore  # noqa: E402
 
 # Models needed to build valid records
 from src.observability.models import Span  # noqa: E402
@@ -56,11 +55,6 @@ from src.observability.alerts.models import (  # noqa: E402
 from src.plugins.dependencies.models import DependencySpec  # noqa: E402
 from src.plugins.sandbox.models import SandboxExecutionContext  # noqa: E402
 from src.storage.backends import StorageEntry  # noqa: E402
-from src.plugins.marketplace.models import (  # noqa: E402
-    Plugin,
-    PluginMetadata,
-    PluginVersion,
-)
 
 
 _RESULTS: list = []
@@ -161,27 +155,6 @@ CHAIN_CONFIGS = [
         "tamper_field": "value",
         "factory": lambda s: s.put(
             "k1", StorageEntry(key="k1", value="v1", created_at=1000.0, updated_at=1000.0)
-        ),
-    },
-    {
-        "hc": "HC-08",
-        "cls": PluginMarketplaceStore,
-        "records_key": "plugins",
-        "tamper_field": "name",
-        "factory": lambda s: s.register(
-            Plugin(
-                plugin_id="p1",
-                name="n1",
-                description="d1",
-                metadata=PluginMetadata(name="n1", version="1.0", description="d1"),
-                current_version=PluginVersion(
-                    version="1.0",
-                    version_id="vid",
-                    release_notes="rn",
-                    changelog="cl",
-                    upload_url="u",
-                ),
-            )
         ),
     },
 ]

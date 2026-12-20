@@ -23,7 +23,7 @@ VersionInfo 后填写，不随包清单自动变化；第 7 节五家上游移�
   Tcl/Tk、Tix、MSVC、expat、zlib、libmpdec、Unicode、bzip2、liblzma、adodbapi、
   iconv、libxml2、libxslt 等）。本节按随包文件/DLL 逐项列示；审计脚本按逻辑
   组件归并计数，两者条目一一对应。
-- 前端 bundle 依赖：3 个（react 19.2.8、react-dom 19.2.8、scheduler 0.27.0，均 MIT）。
+- 前端 bundle 依赖：8 个（react 19.2.8、react-dom 19.2.8、scheduler 0.27.0、workbox-core/expiration/precaching/routing/strategies 7.4.1，均 MIT；Workbox 进入 ui2-workbench/sw.js）。
 - 限制性许可证筛查：{{RESTRICTIVE_STATEMENT}}
 - 许可证文本随包情况：MIT/BSD/Apache 等包的全文在
   runtime/Lib/site-packages/*.dist-info/licenses/ 内；运行时二进制、静态链接
@@ -146,8 +146,13 @@ VersionInfo 后填写，不随包清单自动变化；第 7 节五家上游移�
 | 1 | react | 19.2.8 | MIT（Copyright (c) Meta Platforms, Inc. and affiliates.） | licenses/React-MIT.txt | https://github.com/facebook/react |
 | 2 | react-dom | 19.2.8 | MIT（同上） | licenses/React-MIT.txt | https://github.com/facebook/react |
 | 3 | scheduler | 0.27.0 | MIT（同上，React 传递依赖） | licenses/React-MIT.txt | https://github.com/facebook/react/tree/main/packages/scheduler |
+| 4 | workbox-core | 7.4.1 | MIT（Copyright 2018 Google LLC） | licenses/Workbox-MIT.txt | https://github.com/GoogleChrome/workbox |
+| 5 | workbox-expiration | 7.4.1 | MIT（同上） | licenses/Workbox-MIT.txt | https://github.com/GoogleChrome/workbox |
+| 6 | workbox-precaching | 7.4.1 | MIT（同上） | licenses/Workbox-MIT.txt | https://github.com/GoogleChrome/workbox |
+| 7 | workbox-routing | 7.4.1 | MIT（同上） | licenses/Workbox-MIT.txt | https://github.com/GoogleChrome/workbox |
+| 8 | workbox-strategies | 7.4.1 | MIT（同上） | licenses/Workbox-MIT.txt | https://github.com/GoogleChrome/workbox |
 
-devDependencies（vite、vitest、typescript 等）不进入浏览器产物，不在本清单。
+devDependencies（vite、vitest、typescript 等）不进入浏览器产物，不在本清单；Workbox 虽声明为 devDependencies，其代码进入 ui2-workbench/sw.js 产物，故列入上表。
 console/ 内的图标与 CSS 为自有资源，未检出第三方字体或 @font-face。
 
 ## 5. 特别说明与口径
@@ -198,6 +203,7 @@ console/ 内的图标与 CSS 为自有资源，未检出第三方字体或 @font
 - licenses/Tcl-Tk-license.terms     Tcl/Tk License
 - licenses/Microsoft-VC-Runtime.txt MSVC 可再发行组件声明
 - licenses/React-MIT.txt            React / ReactDOM / Scheduler MIT
+- licenses/Workbox-MIT.txt          Workbox MIT（Copyright 2018 Google LLC）
 - licenses/pywin32-BSD-3-Clause.txt pywin32 随包 BSD-3-Clause 文本
 - licenses/expat-MIT.txt            libexpat（pyexpat.pyd）MIT
 - licenses/zlib-License.txt         zlib（CPython 与 lxml 内置）Zlib

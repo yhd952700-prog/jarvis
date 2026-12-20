@@ -19,14 +19,13 @@ import os
 import subprocess
 from typing import Any
 
+from ._platform import no_window_flags as _no_window_flags
+
 #: 明确写死的策略：本工具永不自动修改防火墙。
 AUTO_MODIFY_FIREWALL = False
 
 _DISCLAIMER = "本工具只读检测，绝不修改防火墙或安全软件设置，也不请求管理员权限。"
 
-
-def _no_window_flags() -> int:
-    return getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
 
 
 def _run_powershell(script: str, timeout: float = 20.0) -> tuple[str | None, str | None]:

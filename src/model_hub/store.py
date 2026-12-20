@@ -28,13 +28,14 @@ import os
 import sqlite3
 import threading
 from contextlib import contextmanager
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional
 
-from src.common.data_paths import hidden_repo_store_path, repo_root, resolve_store_path
+from src._time import utc_now_iso_aware as utc_now_iso
+from src.common.data_paths import hidden_repo_store_path
 from src.common.json_codec import dumps_json
 from src.common.json_codec import loads_or as _loads
+from src.common.sqlite_store import SqliteCloseMixin
 
 DB_ENV_VAR = "JARVIS_MODEL_HUB_DB"
 DB_FILENAME = "model_hub.db"
@@ -44,9 +45,6 @@ def default_db_path() -> str:
     """解析 Model Hub DB 路径：JARVIS_MODEL_HUB_DB > JARVIS_DATA_DIR > 仓库根。"""
     return hidden_repo_store_path(DB_FILENAME, env_var=DB_ENV_VAR)
 
-
-def utc_now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
 
 
 _SCHEMA = """
@@ -176,7 +174,7 @@ def _binding_row(row: sqlite3.Row) -> Dict[str, Any]:
     return d
 
 
-class ModelHubStore:
+class ModelHubStore(SqliteCloseMixin):
     """SQLite 实体存取。线程安全（单连接 + 锁串行化）。"""
 
     def __init__(self, db_path: Optional[str] = None) -> None:
@@ -220,9 +218,6 @@ class ModelHubStore:
             self._conn.commit()
 
     # ------------------------------------------------------------------ #
-    def close(self) -> None:
-        with self._lock:
-            self._conn.close()
 
     def __enter__(self) -> "ModelHubStore":
         return self

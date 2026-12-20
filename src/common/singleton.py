@@ -11,9 +11,33 @@ workbench.store 此前逐字复制同一判定：锁内懒建、reset 丢弃
 from __future__ import annotations
 
 import threading
-from typing import Callable, Generic, Optional, TypeVar
+from typing import Any, Callable, Generic, Optional, TypeVar
 
 T = TypeVar("T")
+
+
+class SingletonMixin:
+    """``__new__`` 型进程单例唯一权威（backend-five16）。
+
+    AIStateManager / ProjectStore（带锁 + ``_initialized`` 标记）与
+    ConfigManager / dot_path ``_Missing`` 哨兵此前各写一份逐字相同
+    的 ``__new__``。子类保留自己的 ``_instance`` 类属性（互不串扰），
+    锁为本 mixin 一把共享锁；首次创建置 ``_initialized=False``，
+    供子类 ``__init__`` 判定是否已初始化（不用者忽略该属性）。
+    vault/Space 面单例（secret_store/company_space/spaces）与按路径
+    重开的 idempotency 不并入，口径同 LazySingleton。
+    """
+
+    _instance: Any = None
+    _singleton_lock = threading.Lock()
+
+    def __new__(cls):
+        if cls._instance is None:
+            with cls._singleton_lock:
+                if cls._instance is None:
+                    cls._instance = super().__new__(cls)
+                    cls._instance._initialized = False
+        return cls._instance
 
 
 class LazySingleton(Generic[T]):

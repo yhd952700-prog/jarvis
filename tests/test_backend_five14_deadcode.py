@@ -203,8 +203,6 @@ def test_package_store_singletons_single_authority():
     import src.observability.store as obs_store
     import src.plugins.dependencies as deps_pkg
     import src.plugins.dependencies.store as deps_store
-    import src.plugins.marketplace as market_pkg
-    import src.plugins.marketplace.store as market_store
     import src.plugins.sandbox as sandbox_pkg
     import src.plugins.sandbox.store as sandbox_store
 
@@ -225,11 +223,6 @@ def test_package_store_singletons_single_authority():
                 "list_deps",
                 "get_conflict",
             ],
-        ),
-        (
-            market_pkg,
-            market_store,
-            ["get_marketplace_store", "register", "get", "list"],
         ),
         (
             sandbox_pkg,
@@ -287,12 +280,6 @@ def test_logging_rollover_append_single_authority(tmp_path):
     assert source.count("size + incoming > self.maxBytes") == 0
     assert source.count("def _rollover_needed") == 1
     assert source.count("def _append_log_text") == 1
-
-
-def test_marketplace_update_is_register():
-    from src.plugins.marketplace.store import PluginMarketplaceStore
-
-    assert PluginMarketplaceStore.update is PluginMarketplaceStore.register
 
 
 def test_resilience_config_single_authority():

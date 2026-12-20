@@ -43,6 +43,16 @@ def repo_root() -> Path:
     return Path(__file__).resolve().parents[2]
 
 
+def data_dir_or_default() -> Path:
+    """Data root, falling back to relative ``data`` (backend-five16).
+
+    Sole authority for the gateway a2a/status ``_data_dir`` copies:
+    ``data_root()`` when configured, else ``Path("data")``.
+    """
+    root = data_root()
+    return Path(root) if root else Path("data")
+
+
 def legacy_plugins_dir() -> Path:
     """仓库根下顶层遗留 ``plugins/`` 目录的唯一解析入口（宪章决定 ③ 收敛）。
 

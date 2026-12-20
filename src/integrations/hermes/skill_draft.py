@@ -65,8 +65,9 @@ Jarvis adaptations (modification record, unchanged by the port):
 
 from __future__ import annotations
 
+from src.common.env_parse import env_flag
+
 import hashlib
-import os
 import uuid
 from dataclasses import dataclass
 from typing import Any, Optional
@@ -102,12 +103,11 @@ class SkillDraftCoreError(RuntimeError):
         self.message = message
 
 
-_OFF_VALUES = {"0", "false", "no", "off"}
 
 
 def skill_draft_enabled() -> bool:
     """Default ON; explicit 0/false/no/off is the rollback."""
-    return (os.environ.get(ENABLED_ENV) or "").strip().lower() not in _OFF_VALUES
+    return env_flag(ENABLED_ENV)
 
 
 @dataclass(frozen=True)

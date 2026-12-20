@@ -39,6 +39,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
+from src.common.file_hash import sha256_file as _sha256_file
 from src.backup.backup_manager import (
     BackupManager as _FileBackupManager,
     BackupMetadata,
@@ -1109,11 +1110,6 @@ class BackupManager:
             "status": "exported",
         }
 
-
-def _sha256_file(path: Path) -> str:
-    from ..common.file_hash import sha256_file
-
-    return sha256_file(path)
 
 
 def _archive_reads(path: Path) -> bool:

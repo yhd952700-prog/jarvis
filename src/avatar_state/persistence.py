@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from .engine import ApplyResult, AvatarStateEngine, Event
+from src.common.sqlite_store import SqliteCloseMixin
 
 logger = logging.getLogger(__name__)
 
@@ -70,7 +71,7 @@ CREATE TABLE IF NOT EXISTS snapshot (
 """
 
 
-class AvatarStateStore:
+class AvatarStateStore(SqliteCloseMixin):
     """SQLite 事件日志 + 快照存储；一个网关进程一个实例。"""
 
     def __init__(
@@ -292,9 +293,6 @@ class AvatarStateStore:
             "restore": dict(self._restore_info),
         }
 
-    def close(self) -> None:
-        with self._lock:
-            self._conn.close()
 
 
 def attach_persistence(

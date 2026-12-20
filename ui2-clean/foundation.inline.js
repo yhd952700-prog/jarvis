@@ -396,7 +396,7 @@
     ops: { liveCapable: true, label: "设置运维" }
   };
   var mode = { live: false, reason: "init", standalone: !!window.__JARVIS_STANDALONE__ };
-  // 沙箱/预览环境禁用 serviceWorker 时静默降级：本页从不注册 SW，
+  // 沙箱/预览环境禁用 serviceWorker 时静默降级：外壳 SW 注册失败静默，
   // 仅防宿主或旧代码的 SW SecurityError 变成未处理弹窗；其他错误不吞。
   try {
     on(window, "unhandledrejection", function (ev) {

@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from ..common.sqlite_no_mmap import apply_no_mmap
+from src.common.sqlite_store import SqliteCloseMixin
 
 _COLUMNS = (
     "updated_at",
@@ -60,7 +61,7 @@ CREATE TABLE IF NOT EXISTS selfmod_events (
 """
 
 
-class SelfModLedger:
+class SelfModLedger(SqliteCloseMixin):
     def __init__(self, path: str | Path) -> None:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -71,9 +72,6 @@ class SelfModLedger:
         self._conn.executescript(_SCHEMA)
         self._conn.commit()
 
-    def close(self) -> None:
-        with self._lock:
-            self._conn.close()
 
     def create(
         self,
