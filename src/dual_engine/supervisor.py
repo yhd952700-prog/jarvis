@@ -706,7 +706,7 @@ class SidecarSupervisor:
                     "sidecar is stopped; manual restart required",
                     retryable=True,
                 )
-            self.start()
+            self.start(cancel_event=cancel_event)
             # Loop back through the delivery fence instead of
             # returning ok directly: a latch / global stop /
             # crash landing right after the lazy start completed
@@ -748,8 +748,28 @@ class SidecarSupervisor:
 
     # -- lifecycle ----------------------------------------------------------
 
-    def start(self) -> None:
-        with self._lifecycle_lock:
+    def start(
+        self, *, cancel_event: threading.Event | None = None,
+    ) -> None:
+        if cancel_event is not None and cancel_event.is_set():
+            raise SidecarCancelled()
+        if cancel_event is None:
+            self._lifecycle_lock.acquire()
+        else:
+            # Queued-cancel fence (54B; restart 34B twin):
+            # ensure_running's lazy first start blocked here on
+            # the lifecycle lock ignoring cancel, then spawned
+            # for a caller that had already left once the lock
+            # freed. Poll so a queued start abandons promptly
+            # and never spawns; a cancel landing during the
+            # spawn itself keeps the delivery-fence semantics
+            # (child stays up, only delivery is abandoned).
+            while not self._lifecycle_lock.acquire(timeout=0.05):
+                if cancel_event.is_set():
+                    raise SidecarCancelled()
+        try:
+            if cancel_event is not None and cancel_event.is_set():
+                raise SidecarCancelled()
             if self._global_estop_active():
                 # Entry fence (51B): call/ensure and the facade
                 # surfaces already refuse a pre-active global
@@ -772,6 +792,8 @@ class SidecarSupervisor:
                     retryable=True,
                 )
             self._start_locked()
+        finally:
+            self._lifecycle_lock.release()
 
     def _start_locked(self) -> None:
         with self._lock:
