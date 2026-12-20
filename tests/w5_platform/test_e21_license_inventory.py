@@ -28,11 +28,13 @@ def test_inventory_matches_lock_and_sbom():
     assert mod.check_drift(pins, sbom, committed) == []
     # SBOM = 锁定钉 + 7 native 组件（license_inventory.NATIVE_COMPONENTS）
     # + 五家上游移植模块（各家 SBOM-<family>.json 真相源）
-    # + dual-engine 组件（compliance/DUAL-ENGINE-SBOM.json append 项）。
+    # + dual-engine 组件（compliance/DUAL-ENGINE-SBOM.json append 项）
+    # + frontend 组件 + dev-gate 组件（bandit/pip-audit scope=excluded）。
     assert committed["count"] == len(pins)
     assert len(sbom) == (
         len(pins) + len(mod.NATIVE_COMPONENTS) + len(mod.ported_components())
-        + len(mod.dual_engine_components())
+        + len(mod.dual_engine_components()) + len(mod.FRONTEND_COMPONENTS)
+        + len(mod.DEV_GATE_COMPONENTS)
     )
     # 未登记如实标 UNREGISTERED，不编造许可证
     for item in committed["items"]:
@@ -48,26 +50,26 @@ def test_drift_detection():
     # 合成集只核 pip/native 口径：显式 ported={}/dual={}（真实口径默认
     # 读各家 SBOM-<family>.json 与 DUAL-ENGINE-SBOM.json，见
     # test_inventory_matches_lock_and_sbom）。
-    assert mod.check_drift(pins, {"fastapi": "0.1"}, ported={}, dual={}) != []  # SBOM 缺项
-    assert mod.check_drift(pins, {"fastapi": "0.9", "httpx": "0.2"}, ported={}, dual={}) != []  # 版本漂移
+    assert mod.check_drift(pins, {"fastapi": "0.1"}, ported={}, dual={}, frontend={}, dev_gate={}) != []  # SBOM 缺项
+    assert mod.check_drift(pins, {"fastapi": "0.9", "httpx": "0.2"}, ported={}, dual={}, frontend={}, dev_gate={}) != []  # 版本漂移
     # SBOM 合成集须含 native 组件，否则按设计报缺项。
-    assert mod.check_drift(pins, {**pins, **mod.NATIVE_COMPONENTS}, ported={}, dual={}) == []
+    assert mod.check_drift(pins, {**pins, **mod.NATIVE_COMPONENTS}, ported={}, dual={}, frontend={}, dev_gate={}) == []
     stale = {"items": [{"name": "fastapi", "version": "0.1"}]}
-    assert mod.check_drift(pins, dict(pins), stale, ported={}, dual={}) != []  # 清单过期
+    assert mod.check_drift(pins, dict(pins), stale, ported={}, dual={}, frontend={}, dev_gate={}) != []  # 清单过期
     # 移植模块：SBOM 缺登记项 / 版本（commit）漂移 / 未登记多出都报漂移。
     ported = {"hermes/bounded-memory": "abc123"}
     full = {**pins, **mod.NATIVE_COMPONENTS, **ported}
-    assert mod.check_drift(pins, full, ported=ported, dual={}) == []
-    assert mod.check_drift(pins, {**pins, **mod.NATIVE_COMPONENTS}, ported=ported, dual={}) != []
-    assert mod.check_drift(pins, {**full, "hermes/bounded-memory": "def456"}, ported=ported, dual={}) != []
-    assert mod.check_drift(pins, full, ported={}, dual={}) != []  # 未登记移植组件不放行
+    assert mod.check_drift(pins, full, ported=ported, dual={}, frontend={}, dev_gate={}) == []
+    assert mod.check_drift(pins, {**pins, **mod.NATIVE_COMPONENTS}, ported=ported, dual={}, frontend={}, dev_gate={}) != []
+    assert mod.check_drift(pins, {**full, "hermes/bounded-memory": "def456"}, ported=ported, dual={}, frontend={}, dev_gate={}) != []
+    assert mod.check_drift(pins, full, ported={}, dual={}, frontend={}, dev_gate={}) != []  # 未登记移植组件不放行
     # dual-engine 组件：同口径缺项 / 版本漂移 / 未登记多出都报漂移。
     dual = {"node": "24.24.0", "jarvis-node-sidecar": "1.0.0"}
     full_dual = {**pins, **mod.NATIVE_COMPONENTS, **dual}
-    assert mod.check_drift(pins, full_dual, ported={}, dual=dual) == []
-    assert mod.check_drift(pins, {**pins, **mod.NATIVE_COMPONENTS}, ported={}, dual=dual) != []
-    assert mod.check_drift(pins, {**full_dual, "node": "22.0.0"}, ported={}, dual=dual) != []
-    assert mod.check_drift(pins, full_dual, ported={}, dual={}) != []  # 未登记 dual 组件不放行
+    assert mod.check_drift(pins, full_dual, ported={}, dual=dual, frontend={}, dev_gate={}) == []
+    assert mod.check_drift(pins, {**pins, **mod.NATIVE_COMPONENTS}, ported={}, dual=dual, frontend={}, dev_gate={}) != []
+    assert mod.check_drift(pins, {**full_dual, "node": "22.0.0"}, ported={}, dual=dual, frontend={}, dev_gate={}) != []
+    assert mod.check_drift(pins, full_dual, ported={}, dual={}, frontend={}, dev_gate={}) != []  # 未登记 dual 组件不放行
 
 
 def test_terms_outline_chapters_only():

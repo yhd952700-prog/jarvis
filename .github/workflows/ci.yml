@@ -299,8 +299,8 @@ jobs:
       # 原因见该行注释——shell=True 为显式 opt-in、默认关闭、经授权契约保护，非意外
       # 漏洞。要收紧只需删掉那行 nosec，该 HIGH 即重新阻断。lint job 处仅作全量采集。
       - name: Install Bandit (gate dependency, pinned)
-        # bandit 不在 uv.lock 声明面：钉版（与 lint/ci-cd 同版），升级须改
-        # 三处并重跑门禁；长期应进 dev 依赖组随 lock 一起锁。
+        # bandit 钉版已进 pyproject dev extra + uv.lock（2026-12-20 能力第二轮
+        # 分片A 语义合并）；CI 仍 pip 钉版装同版，升级须改 dev extra/lock/CI 三处。
         run: python -m pip install --quiet "bandit==1.9.4"
 
       - name: Bandit security gate (HIGH only, blocking)

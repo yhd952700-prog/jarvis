@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 241 项，未登记 17 项（标 UNREGISTERED，不编造许可证）。
+> 共 241 项，未登记 16 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -48,7 +48,7 @@
 | culsans | 0.11.0 | UNREGISTERED | unknown |
 | cyclopts | 5.4.2 | Apache-2.0 | low |
 | dateparser | 1.5.1 | BSD-3-Clause | low |
-| defusedxml | 0.7.1 | UNREGISTERED | unknown |
+| defusedxml | 0.7.1 | PSF-2.0 | low |
 | deprecated | 3.0.1 | MIT | low |
 | distro | 1.9.0 | Apache Software License | low |
 | dnspython | 2.9.2 | ISC | low |

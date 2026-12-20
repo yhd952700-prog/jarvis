@@ -289,10 +289,10 @@
       "version": "1.5.1"
     },
     {
-      "license": "UNREGISTERED",
+      "license": "PSF-2.0",
       "name": "defusedxml",
-      "registered": false,
-      "risk": "unknown",
+      "registered": true,
+      "risk": "low",
       "version": "0.7.1"
     },
     {
@@ -1696,7 +1696,6 @@
     "a2a-sdk",
     "aiologic",
     "culsans",
-    "defusedxml",
     "httpx2-jsfetch",
     "jeepney",
     "json-rpc",

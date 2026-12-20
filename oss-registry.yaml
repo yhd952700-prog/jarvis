@@ -2812,6 +2812,135 @@ components:
       到缓存目录，不随包分发。
     action: 保持；OCR 模型，首次识别时下载。
 
+  # ---------------- 开发门禁 dev extra（2026-12-20 P0-5 安全扫描）----------------
+  - name: bandit
+    import_name: bandit
+    version: 1.9.4
+    license: "Apache-2.0"
+    category: security
+    used: "yes"
+    risk: low
+    action: "合并门安全扫描 dev extra（能力差距 P0-5 分片A，scripts/security_gate.py 单一入口）；只进开发门禁不进产品运行面、不随安装包分发。Python 静态扫描唯一权威，钉版 ==1.9.4 与 CI security job 同版，HIGH 硬挡。"
+  - name: boolean-py
+    import_name: boolean
+    license: "BSD-2-Clause"
+    category: tooling
+    used: "no"
+    risk: low
+    action: "合并门安全扫描 dev extra（能力差距 P0-5 分片A，scripts/security_gate.py 单一入口）；只进开发门禁不进产品运行面、不随安装包分发。license-expression 传递依赖（实测 5.0）；src/ 无直接 import。"
+  - name: cachecontrol
+    import_name: cachecontrol
+    license: "Apache-2.0"
+    category: tooling
+    used: "no"
+    risk: low
+    action: "合并门安全扫描 dev extra（能力差距 P0-5 分片A，scripts/security_gate.py 单一入口）；只进开发门禁不进产品运行面、不随安装包分发。pip-audit 传递依赖（实测 0.15.0）；src/ 无直接 import。"
+  - name: cyclonedx-python-lib
+    import_name: cyclonedx
+    license: "Apache-2.0"
+    category: tooling
+    used: "no"
+    risk: low
+    action: "合并门安全扫描 dev extra（能力差距 P0-5 分片A，scripts/security_gate.py 单一入口）；只进开发门禁不进产品运行面、不随安装包分发。pip-audit 传递依赖（实测 11.14.0）；src/ 无直接 import。"
+  - name: defusedxml
+    import_name: defusedxml
+    license: "PSF-2.0"
+    category: tooling
+    used: "no"
+    risk: low
+    action: "随包传递依赖（odfpy 链，锁内已有）兼 dev 门禁 py-serializable 传递依赖；此前未登记本片补登；src/ 无直接 import。"
+  - name: filelock
+    import_name: filelock
+    license: "MIT"
+    category: tooling
+    used: "no"
+    risk: low
+    action: "随包传递依赖（锁内已有）兼 dev 门禁 CacheControl[filecache] 传递依赖；此前未登记本片补登；src/ 无直接 import。"
+  - name: license-expression
+    import_name: license_expression
+    license: "Apache-2.0"
+    category: tooling
+    used: "no"
+    risk: low
+    action: "合并门安全扫描 dev extra（能力差距 P0-5 分片A，scripts/security_gate.py 单一入口）；只进开发门禁不进产品运行面、不随安装包分发。cyclonedx-python-lib 传递依赖（实测 30.4.4）；src/ 无直接 import。"
+  - name: msgpack
+    import_name: msgpack
+    license: "Apache-2.0"
+    category: tooling
+    used: "no"
+    risk: low
+    action: "合并门安全扫描 dev extra（能力差距 P0-5 分片A，scripts/security_gate.py 单一入口）；只进开发门禁不进产品运行面、不随安装包分发。CacheControl 传递依赖（实测 1.2.4）；src/ 无直接 import。"
+  - name: packageurl-python
+    import_name: packageurl
+    license: "MIT"
+    category: tooling
+    used: "no"
+    risk: low
+    action: "合并门安全扫描 dev extra（能力差距 P0-5 分片A，scripts/security_gate.py 单一入口）；只进开发门禁不进产品运行面、不随安装包分发。cyclonedx-python-lib 传递依赖（实测 0.17.6）；src/ 无直接 import。"
+  - name: pip
+    import_name: pip
+    license: "MIT"
+    category: tooling
+    used: "no"
+    risk: low
+    action: "合并门安全扫描 dev extra（能力差距 P0-5 分片A，scripts/security_gate.py 单一入口）；只进开发门禁不进产品运行面、不随安装包分发。pip-api 传递依赖（锁 26.3.1）；src/ 无直接 import。"
+  - name: pip-api
+    import_name: pip_api
+    license: "Apache-2.0"
+    category: tooling
+    used: "no"
+    risk: low
+    action: "合并门安全扫描 dev extra（能力差距 P0-5 分片A，scripts/security_gate.py 单一入口）；只进开发门禁不进产品运行面、不随安装包分发。pip-audit 传递依赖（实测 0.0.35）；src/ 无直接 import。"
+  - name: pip-audit
+    import_name: pip_audit
+    version: 2.10.1
+    license: "Apache-2.0"
+    category: security
+    used: "yes"
+    risk: low
+    action: "合并门安全扫描 dev extra（能力差距 P0-5 分片A，scripts/security_gate.py 单一入口）；只进开发门禁不进产品运行面、不随安装包分发。依赖已知漏洞扫描唯一权威，钉版 ==2.10.1 与 CI 同版，审 requirements.txt 锁版集合，有修复版硬挡。"
+  - name: pip-requirements-parser
+    import_name: pip_requirements_parser
+    license: "MIT"
+    category: tooling
+    used: "no"
+    risk: low
+    action: "合并门安全扫描 dev extra（能力差距 P0-5 分片A，scripts/security_gate.py 单一入口）；只进开发门禁不进产品运行面、不随安装包分发。pip-audit 传递依赖（实测 32.0.1）；src/ 无直接 import。"
+  - name: py-serializable
+    import_name: py_serializable
+    license: "Apache-2.0"
+    category: tooling
+    used: "no"
+    risk: low
+    action: "合并门安全扫描 dev extra（能力差距 P0-5 分片A，scripts/security_gate.py 单一入口）；只进开发门禁不进产品运行面、不随安装包分发。cyclonedx-python-lib 传递依赖（实测 2.2.0）；src/ 无直接 import。"
+  - name: pyparsing
+    import_name: pyparsing
+    license: "MIT"
+    category: tooling
+    used: "no"
+    risk: low
+    action: "合并门安全扫描 dev extra（能力差距 P0-5 分片A，scripts/security_gate.py 单一入口）；只进开发门禁不进产品运行面、不随安装包分发。pip-requirements-parser 传递依赖（实测 3.3.4）；src/ 无直接 import。"
+  - name: stevedore
+    import_name: stevedore
+    license: "Apache-2.0"
+    category: tooling
+    used: "no"
+    risk: low
+    action: "合并门安全扫描 dev extra（能力差距 P0-5 分片A，scripts/security_gate.py 单一入口）；只进开发门禁不进产品运行面、不随安装包分发。bandit 传递依赖（实测 5.10.0）；src/ 无直接 import。"
+  - name: tomli
+    import_name: tomli
+    license: "MIT"
+    category: tooling
+    used: "no"
+    risk: low
+    action: "合并门安全扫描 dev extra（能力差距 P0-5 分片A，scripts/security_gate.py 单一入口）；只进开发门禁不进产品运行面、不随安装包分发。pip-audit 传递依赖（锁 2.5.0）；src/ 无直接 import。"
+  - name: tomli-w
+    import_name: tomli_w
+    license: "MIT"
+    category: tooling
+    used: "no"
+    risk: low
+    action: "合并门安全扫描 dev extra（能力差距 P0-5 分片A，scripts/security_gate.py 单一入口）；只进开发门禁不进产品运行面、不随安装包分发。pip-audit 传递依赖（实测 1.2.0）；src/ 无直接 import。"
 # ---------------------------------------------------------------- 非 Python 随包组件
 # 2026-11-13 D-打包补：SBOM / THIRD-PARTY-NOTICES 里的 25 个非 Python 组件
 # （CPython、OpenSSL、SQLite、Tcl/Tk、react 等，含 LGPL-2.1 的 iconv）。
@@ -3296,20 +3425,6 @@ non_python_components:
     shipped: true
     source: https://github.com/zh-lx/pinyin-pro
     evidence: 前端懒 chunk 依赖（中文员工名全拼/首字母搜索唯一拼音转换，2026-12-20 fe-additions 第二批装入）；frontend/package.json+package-lock.json 实测 3.29.5；全文 docs/compliance/licenses/PinyinPro-MIT.txt。
-  - name: bandit
-    version: 1.9.4
-    license: Apache-2.0
-    category: tooling
-    shipped: false
-    source: https://github.com/PyCQA/bandit
-    evidence: 开发门禁静态安全扫描（CI security job HIGH 硬门 + scripts/security_gate.py 统一入口，2026-12-20 安全门装入）；CI/security_gate.py 钉版隔离运行（uv tool，不进 uv.lock 声明面，与既有 bandit 口径一致），不随包分发。
-  - name: pip-audit
-    version: 2.10.1
-    license: Apache-2.0
-    category: tooling
-    shipped: false
-    source: https://github.com/pypa/pip-audit
-    evidence: 开发门禁依赖 CVE 扫描（CI security job 先报不挡 + security_gate.py，2026-12-20）；CI/security_gate.py 钉版隔离运行（uv tool，不进 uv.lock 声明面，与既有 bandit 口径一致），不随包分发。
   - name: gitleaks
     version: 8.24.3
     license: MIT
