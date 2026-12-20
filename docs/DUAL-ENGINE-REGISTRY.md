@@ -12,9 +12,9 @@
 sidecar 执行面为 `sidecar/` TS 单宿主（signed loopback IPC 零依赖，
 Node 24.24.0 钉版，15 批收敛唯一宿主；治理枝 B-15
 `js.syntax_check`/信封/禁状态写契约已收编入 `job.execute`，
-不建第二 sidecar 进程，`agent.step` 未注册如实拒绝）。IPC 契约
+不建第二 sidecar 进程，`runtime.agent` 只登记契约、`agent.step` 未接线 fail-closed 如实拒绝）。IPC 契约
 唯一权威 `src/dual_engine/`（protocol/supervisor/client），与
-`sidecar/src/protocol.ts` 由 parity 测试锁定（28 方法：含 data.retention 与 job.execute）。
+`sidecar/src/protocol.ts` 由 parity 测试锁定（30 方法：含 data.retention、job.execute 与 runtime.agent）。
 `X-Jarvis-Client: node-sidecar` 为调用方契约（常量单源
 `dual_engine_registry.GATEWAY_CLIENT_HEADER/SIDECAR_CLIENT_VALUE`，
 api_usage 已 import 单源计数，本地常量已删）。
@@ -34,7 +34,7 @@ Node sidecar 引擎 = 无状态执行面，TS 成熟核心真运行移植。
 | # | 职责 | 引擎 | 权威/执行面 | sidecar 边界 |
 |---|---|---|---|---|
 | 1 | Registry | Python | bots + company_spaces/memberships + roles.py | 只读查询 |
-| 2 | Runtime | **Node** | 目标 sidecar agent loop；现状 Python loop 仍在跑、agent.step 未注册 | 不持久化会话/记忆/任务 |
+| 2 | Runtime | **Node** | 目标 sidecar agent loop；现状 Python loop 仍在跑、runtime.agent 契约已注册而 agent.step 未接线 | 不持久化会话/记忆/任务 |
 | 3 | Orchestrator | Python | 委派登记 + task_ledger 派活 | 只执行已裁定子任务 |
 | 4 | Memory | Python | kernel + account/lt（B-11） | RPC 检索/写入 |
 | 5 | Session | Python | conversation_store/chat（lifecycle 已落地（分片 C）） | 只读快照带版本 |
@@ -145,3 +145,32 @@ sidecar 零 npm 依赖（无 dependencies 故无 lockfile，manifest
 替换（Python 旧 loop 停写-删除，未完成）→ ⑥ Space 层收尾
 （隔离路径与跨 Space 统一负测）。每步唯一权威登记→契约→
 接入→集成测试→停旧写→清旧代码，状态单一真相全程不破。
+
+## TS Runtime 契约（核心融合第四批分片 D，2026-12-19）
+
+Runtime 只登记契约、未接线：方法 `runtime.agent` / 能力
+`agent.step`（30 方法之一），契约面
+`sidecar/src/runtime/runtime-contract.ts`（零依赖
+`dispatchRuntime` + `RUNTIME_METHOD_SCHEMA`；`protocol.ts` 一
+schema、`server.ts` 一 case 注册，收敛 sidecar op 登记形状
+`{space_id, op, payload} -> {outcome}`，信封 Space 精确匹配）与
+Python 镜像守卫 `src/dual_engine/runtime.py:validate_runtime_job`
+（并入既有契约权威，不复活旧契约文件），登记数据
+`dual_engine_registry.RUNTIME_CONTRACT`。不建第二
+sidecar/第二真相/第二 IPC；旧片 c75ec23c 的 HMAC 信封已被收敛
+sidecar 签名 IPC 取代，不复造。Orchestrator 委派真相恒 Python。
+
+负测面（双侧）：无状态写方法、凭证明文拒绝（只许 `vault://`
+引用）、审批绕过拒绝（敏感类须非 Bot 审批人）、跨 Space 拒绝、
+委派方法拒绝、未接线 `agent.step` fail-closed（503
+`runtime_not_wired`）不冒充。
+
+Vendor 触发（不硬塞）：OpenClaw agent-core+llm-core+
+normalization-core（MIT，66c4daa，旧片 c75ec23c 已备 164 文件，
+不在现行树内）非 sidecar 零依赖形态——typebox 1.4.5、
+libphonenumber-js 1.13.17 两 npm 依赖，且 agent-loop 入口缺
+`@openclaw/ai` 四符号（Provider 线权威）。vendor 代码与依赖未入
+包、未登记 SBOM 组件；触发条件三齐（接缝供给/正式桩定版、依赖
+钉版许可入根 SBOM/NOTICES 并接受进包、上游测试 sidecar 环境
+全绿）才 vendor 进 `sidecar/src/runtime/` 并接线、删 Python
+旧 loop。

@@ -18,6 +18,8 @@
 
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 
+import { RUNTIME_METHOD_SCHEMA } from "./runtime/runtime-contract.ts";
+
 export const PROTOCOL_VERSION = 1;
 export const SIDECAR_VERSION = "1.0.0";
 export const MIN_NODE_MAJOR = 24;
@@ -210,6 +212,9 @@ export const METHOD_SCHEMAS: Record<
   "audit.reconcile": opMethod(1),
   "data.retention": opMethod(1),
   "knowledge.abstention": opMethod(1),
+  // Runtime contract only (agent.step unwired, fail-closed in
+  // dispatchRuntime); schema defined once in runtime-contract.ts.
+  "runtime.agent": RUNTIME_METHOD_SCHEMA,
   "computer.lifecycle": opMethod(0),
   "approval.face": opMethod(0),
   "system.idle_sweep": {

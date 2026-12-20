@@ -60,7 +60,7 @@
     {
       "license": "Proprietary",
       "name": "jarvis-node-sidecar",
-      "note": "JARVIS 自有 sidecar，零 npm 第三方依赖（sidecar/package.json 无 dependencies）；随包路径 sidecar/，入口 sidecar/src/server.ts。",
+      "note": "JARVIS 自有 sidecar，零 npm 第三方依赖（sidecar/package.json 无 dependencies）；随包路径 sidecar/，入口 sidecar/src/server.ts。30 方法契约含 knowledge.abstention 与 runtime.agent（sidecar/src/runtime/runtime-contract.ts 零依赖契约面，agent.step 未接线 fail-closed；OpenClaw agent-core vendor 未触发、未入包、未登记组件，触发条件见 dual_engine_registry.RUNTIME_CONTRACT）。",
       "sbom_action": "append",
       "sbom_component_name": "jarvis-node-sidecar",
       "type": "first_party",
