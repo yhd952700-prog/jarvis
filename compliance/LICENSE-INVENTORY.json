@@ -1,6 +1,13 @@
 {
-  "count": 178,
+  "count": 184,
   "items": [
+    {
+      "license": "Apache-2.0",
+      "name": "a2a-sdk",
+      "registered": true,
+      "risk": "low",
+      "version": "1.4.0"
+    },
     {
       "license": "Apache-2.0",
       "name": "aiofile",
@@ -21,6 +28,13 @@
       "registered": true,
       "risk": "low",
       "version": "3.14.5"
+    },
+    {
+      "license": "ISC",
+      "name": "aiologic",
+      "registered": true,
+      "risk": "low",
+      "version": "0.17.1"
     },
     {
       "license": "Apache Software License",
@@ -198,6 +212,13 @@
       "version": "50.0.2"
     },
     {
+      "license": "ISC",
+      "name": "culsans",
+      "registered": true,
+      "risk": "low",
+      "version": "0.11.0"
+    },
+    {
       "license": "Apache-2.0",
       "name": "cyclopts",
       "registered": true,
@@ -259,6 +280,13 @@
       "registered": true,
       "risk": "low",
       "version": "1.8.0"
+    },
+    {
+      "license": "Apache 2.0",
+      "name": "google-api-core",
+      "registered": true,
+      "risk": "low",
+      "version": "2.46.2"
     },
     {
       "license": "Apache Software License",
@@ -441,6 +469,13 @@
       "registered": true,
       "risk": "low",
       "version": "1.8.0"
+    },
+    {
+      "license": "MIT",
+      "name": "json-rpc",
+      "registered": true,
+      "risk": "low",
+      "version": "1.15.3"
     },
     {
       "license": "BSD-3-Clause",
@@ -721,6 +756,13 @@
       "registered": true,
       "risk": "low",
       "version": "0.5.4"
+    },
+    {
+      "license": "Apache 2.0",
+      "name": "proto-plus",
+      "registered": true,
+      "risk": "low",
+      "version": "1.29.0"
     },
     {
       "license": "3-Clause BSD License",

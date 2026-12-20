@@ -4057,6 +4057,18 @@ def get_app() -> FastAPI:
     app.include_router(a2a_router, dependencies=[Depends(_require_human)])
     _startup_mark("路由：a2a（第二批后端能力）完成")
 
+    # 贾维斯之间协作（V3-V10 下一档 E）：A2A 协议唯一权威 a2a-sdk；
+    # 管理面挂人类闸门，公开面只有 Agent Card 与令牌验入站（只登记
+    # 待批不执行）。对外发送永远审批，批准后才 dispatch。
+    from .federation import public_router as federation_public_router
+    from .federation import router as federation_router
+
+    app.include_router(
+        federation_router, dependencies=[Depends(_require_human)]
+    )
+    app.include_router(federation_public_router)
+    _startup_mark("路由：federation（贾维斯之间协作）完成")
+
     # S3-1 resident pump read-only status surface (consumed by S3-4).
     from ..ai.resident_pump import build_pump_router as _build_pump_router
 

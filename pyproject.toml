@@ -100,6 +100,11 @@ dependencies = [
     # 均不采用）。此前不在锁内：requirements.txt 已手加 pin
     # pycrdt==0.14.13，uv.lock/SBOM/NOTICE 再生归合并协调员。
     "pycrdt>=0.12.0",
+    # a2a-sdk：Agent2Agent 互联协议唯一权威（2026-12-19 V3-V10 下一档 E
+    # 贾维斯之间协作；官方 a2a-python，Apache-2.0，锁 1.4.0）。Agent Card
+    # 构建/解析与 SendMessage 类型只认 SDK protobuf 类型，禁止手写协议
+    # schema 第二实现。enterprise/ee 不涉及。
+    "a2a-sdk>=1.4.0,<2.0.0",
     # platformdirs：平台用户数据基目录唯一权威（2026-12-19 全球扩展
     # 第十四批分片 A 真替换三套手写 LOCALAPPDATA/XDG 基目录解析
     # env_compat/device_sessions/lan_relay，单出口

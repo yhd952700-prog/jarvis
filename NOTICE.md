@@ -133,3 +133,10 @@ workbox-routing / workbox-strategies 7.4.1 (npm, devDependencies) to
 build the workbench service worker `ui2-workbench/sw.js`. Workbox is
 the sole caching/routing authority for the PWA shell; /v1 API traffic
 is NetworkOnly and never cached.
+
+a2a-sdk (Apache License 2.0, 2026-12-19): official Agent2Agent Python
+SDK (a2aproject/a2a-python) 1.4.0 is the sole A2A protocol authority
+for Jarvis-to-Jarvis federation (`src/federation/`); Agent Card and
+SendMessage types come from the SDK, no hand-written protocol schema.
+Transitive: google-api-core/proto-plus (Apache-2.0), json-rpc (MIT),
+culsans/aiologic (ISC).
