@@ -49,6 +49,7 @@ export interface SettingsSnapshot {
     skillRun: string; skillRunState: string; skillRunTag: string;
     routineRun: string; routineRunState: string; routineRunTag: string;
     auditTrend: string; auditTrendState: string; auditTrendTag: string;
+    memDecision: string; memDecisionState: string; memDecisionTag: string;
     logsDays: number; logsCapMiB: number;
     logsDaysLocked: boolean; logsCapLocked: boolean;
     about: string; version: string; update: string;
@@ -226,6 +227,9 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
       </Line>
       <Line t="审计趋势" d={o.auditTrend} state={o.auditTrendState}>
         <Tag t={o.auditTrendTag} />
+      </Line>
+      <Line t="记忆决定" d={o.memDecision} state={o.memDecisionState}>
+        <Tag t={o.memDecisionTag} />
       </Line>
       <Line t="关于" d={o.about}>{btn("copyver", "复制版本")}</Line>
       <Line t="更新" d={o.update}>
