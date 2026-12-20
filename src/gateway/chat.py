@@ -2083,6 +2083,16 @@ def chat(
     return response
 
 
+def _normalize_presave_session_id(value: Optional[str]) -> str:
+    """presave 两请求 session_id 判定唯一权威（backend-five18 分片 B）。
+
+    None -> "default"；ChatRequest 的 None 保留语义不同，刻意分离。
+    """
+    if value is None:
+        return "default"
+    return normalize_required_name(value, "会话 ID", max_chars=128)
+
+
 class ChatPresaveRequest(BaseModel):
     """发送时即时保存的请求体（Wave 3 P1(b)）。
 
@@ -2111,9 +2121,7 @@ class ChatPresaveRequest(BaseModel):
     @field_validator("session_id")
     @classmethod
     def _check_session_id(cls, value: Optional[str]) -> str:
-        if value is None:
-            return "default"
-        return normalize_required_name(value, "会话 ID", max_chars=128)
+        return _normalize_presave_session_id(value)
 
 
 class ChatPresaveRetractRequest(BaseModel):
@@ -2127,9 +2135,7 @@ class ChatPresaveRetractRequest(BaseModel):
     @field_validator("session_id")
     @classmethod
     def _check_session_id(cls, value: Optional[str]) -> str:
-        if value is None:
-            return "default"
-        return normalize_required_name(value, "会话 ID", max_chars=128)
+        return _normalize_presave_session_id(value)
 
 
 @router.post("/chat/presave")
