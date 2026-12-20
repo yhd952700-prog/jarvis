@@ -4861,3 +4861,33 @@ def test_raw_client_call_delivery_cancel_fence(monkeypatch):
         raw.handshake(cancel_event=preset)
     with pytest.raises(SidecarCancelled):
         raw.health(cancel_event=preset)
+
+
+def test_facade_call_health_leg_delivery_cancel_fence(monkeypatch):
+    """Regression (47B): facade client.call() fences delivery on
+    the lifecycle and raw legs (42B), but the sidecar.health leg
+    returned self.health() directly -- a cancel landing after
+    health's own delivery fence (41B) returned, in the call()
+    return segment, was still delivered ok:true to a caller that
+    already cancelled. The health leg must fence delivery too."""
+    import threading
+
+    import src.dual_engine.computer as computer
+    from src.dual_engine.client import SidecarCancelled
+
+    cancel = threading.Event()
+
+    class _FakeSupervisor:
+        pass
+
+    client = computer.ComputerSidecarClient(_FakeSupervisor())
+    monkeypatch.setattr(client, "_ensure_started",
+                        lambda *, cancel_event=None: None)
+
+    def health_then_cancel(*, cancel_event=None):
+        cancel.set()  # cancel lands after health delivered
+        return {"ok": True}
+
+    monkeypatch.setattr(client, "health", health_then_cancel)
+    with pytest.raises(SidecarCancelled):
+        client.call("sidecar.health", {}, cancel_event=cancel)

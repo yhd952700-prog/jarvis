@@ -1123,3 +1123,25 @@ def test_ps1_compare_app_version_strict_like_iss() -> None:
     guard = guard[: guard.index("function Assert-NotDowngrade")]
     assert r"'^(\d+(?:\.\d+){0,3})$'" in guard
     assert r"^\s*(\d+" not in guard
+
+
+def test_version_compare_empty_trailing_dot_overflow_strict() -> None:
+    """Forty-seventh C: ISS CompareAppVersion parsed '' as
+    0.0.0.0 and '2.0.' as 2.0.0 (VersionSegmentAt treated a
+    missing segment as zero and consumed the trailing dot),
+    and a segment over 2^31 wrapped the 32-bit Integer
+    negative -- while PS1 Compare-AppVersion rejects ''/'2.0.'
+    (strict full match, 46C) but throws on a huge segment
+    ([int] conversion). The same installed tree could be
+    refused as a downgrade on one face, allowed on another, or
+    crash the zip face. All faces: empty / trailing dot /
+    over-range segment is unparseable (-2 / $null, never blocks
+    a repair reinstall), never a wrapped or thrown verdict."""
+    iss_guard = ISS[ISS.index("function VersionSegmentAt"):]
+    iss_guard = iss_guard[: iss_guard.index("function RegisteredVersionFor")]
+    assert "Length(Left) = 0" in iss_guard
+    assert "214748364" in iss_guard  # segment overflow cap
+    ps1_guard = PS1[PS1.index("function Compare-AppVersion"):]
+    ps1_guard = ps1_guard[: ps1_guard.index("function Assert-NotDowngrade")]
+    assert "2147483647" in ps1_guard
+    assert "[int]$_" not in ps1_guard

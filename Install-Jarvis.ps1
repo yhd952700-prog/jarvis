@@ -282,7 +282,16 @@ function Compare-AppVersion([string]$Left, [string]$Right) {
     # 前缀解析把 '2.0.3rc1' 当 2.0.3、五段版截前四段，同一已装树
     # zip/NSI 面拦降级、ISS 面放行；尾随杂质一律无法解析不误拦。
     if ($Text -notmatch '^(\d+(?:\.\d+){0,3})$') { return $null }
-    return ,@($Matches[1].Split(".") | ForEach-Object { [int]$_ })
+    # 段溢出守卫（第四十七批 C，同 ISS CompareAppVersion）：超
+    # 32 位段此前 [int] 转换抛错崩安装器，一律无法解析不误拦。
+    $segments = @()
+    foreach ($part in $Matches[1].Split(".")) {
+      $value = [long]0
+      if (-not [long]::TryParse($part, [ref]$value) -or
+          $value -gt 2147483647) { return $null }
+      $segments += [int]$value
+    }
+    return ,$segments
   }
   $l = & $parse $Left
   $r = & $parse $Right

@@ -1722,7 +1722,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `1268ef1e72883a5ea774127ba91d667c`, 40111 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `2eb65debe8293525db217480bb80d7d7`, 41259 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -2449,9 +2449,29 @@ SOFTWARE.
   signature, file path or credential; core unavailable
   fails closed (call raises, no fabricated policy verdict).
 - LICENSE.txt unchanged verbatim copy.
+## Dual-engine forty-seventh batch A: release record core (2026-12-20)
+- sidecar/src/release-record.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC release.record with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/release_record_space_id cross-space claim refused);
+  JARVIS release-record rules preserved verbatim (16903-case
+  differential parity vs deleted Python, 0 mismatches).
+- src/upgrade/release_record.py: Python judgement deleted, now
+  adapter over src/dual_engine/release_record.py; record,
+  acceptance/eight-piece texts, strict semver parsing via
+  packaging and CLI stay Python; only version strings with
+  parsed triples, commit and sha256 strings, per-field empty
+  booleans, change-entry count and acceptance boolean arrays
+  cross IPC, never a record field value, change text, file
+  path or credential; core unavailable fails closed (call
+  raises, no fabricated valid record).
+- LICENSE.txt unchanged verbatim copy.
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `35a9cc948e9f1135fe45a32889eae0ff`, 68846 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `e666a3265711bb1ffd5340d15c832a30`, 70777 bytes, verbatim)
 
 ````json
 {
@@ -3269,6 +3289,29 @@ SOFTWARE.
         "src/upgrade/channels.py"
       ],
       "wiring_status": "wired default on: update channel"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated valid record)",
+      "jarvis_path": "src/dual_engine/release_record.py",
+      "jarvis_paths": [
+        "src/dual_engine/release_record.py",
+        "sidecar/src/release-record.ts",
+        "src/upgrade/release_record.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine forty-seventh batch A (2026-12-20): release record judgement (version-step classification, commit/sha256 shape, required fields, change entries, acceptance-12/eight-piece completeness) true-ported to TypeScript sole authority sidecar/src/release-record.ts (IPC release.record, Space envelope guard with global_legacy bucket, fail-closed no fallback); Python src/upgrade/release_record.py judgement deleted, adapter only over src/dual_engine/release_record.py (record, acceptance/eight-piece texts, strict semver parsing via packaging and CLI stay Python; only version strings with parsed triples, commit and sha256 strings, per-field empty booleans, change-entry count and acceptance boolean arrays cross IPC, never a record field value, change text, file path or credential). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (16903-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/release-record.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/upgrade/cli.py"
+      ],
+      "wiring_status": "wired default on: release record"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

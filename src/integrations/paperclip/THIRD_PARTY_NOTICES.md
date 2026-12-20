@@ -722,3 +722,23 @@ SOFTWARE.
   signature, file path or credential; core unavailable
   fails closed (call raises, no fabricated policy verdict).
 - LICENSE.txt unchanged verbatim copy.
+## Dual-engine forty-seventh batch A: release record core (2026-12-20)
+- sidecar/src/release-record.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC release.record with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/release_record_space_id cross-space claim refused);
+  JARVIS release-record rules preserved verbatim (16903-case
+  differential parity vs deleted Python, 0 mismatches).
+- src/upgrade/release_record.py: Python judgement deleted, now
+  adapter over src/dual_engine/release_record.py; record,
+  acceptance/eight-piece texts, strict semver parsing via
+  packaging and CLI stay Python; only version strings with
+  parsed triples, commit and sha256 strings, per-field empty
+  booleans, change-entry count and acceptance boolean arrays
+  cross IPC, never a record field value, change text, file
+  path or credential; core unavailable fails closed (call
+  raises, no fabricated valid record).
+- LICENSE.txt unchanged verbatim copy.

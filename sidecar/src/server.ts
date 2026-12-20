@@ -90,6 +90,7 @@ import { dispatchRetentionPlanning } from "./retention-planning.ts";
 import { dispatchAvatarPresentation } from "./avatar-presentation.ts";
 import { dispatchUpdateChannel } from "./update-channel.ts";
 import { dispatchUpdatePolicy } from "./update-policy.ts";
+import { dispatchReleaseRecord } from "./release-record.ts";
 import { dispatchRuntime } from "./runtime/runtime-contract.ts";
 
 interface BootConfig {
@@ -413,7 +414,8 @@ async function dispatch(
     case "retention.planning":
     case "avatar.presentation":
     case "update.channel":
-    case "update.policy": {
+    case "update.policy":
+    case "release.record": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -685,6 +687,12 @@ async function dispatch(
                                               })
                                           : method === "update.policy"
                                             ? dispatchUpdatePolicy({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "release.record"
+                                            ? dispatchReleaseRecord({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

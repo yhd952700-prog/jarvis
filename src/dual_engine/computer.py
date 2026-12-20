@@ -1127,7 +1127,17 @@ class ComputerSidecarClient:
         self._ensure_started(cancel_event=cancel_event)
         try:
             if method == "sidecar.health":
-                return self.health(cancel_event=cancel_event)
+                result = self.health(cancel_event=cancel_event)
+                if cancel_event is not None and cancel_event.is_set():
+                    # Delivery fence (47B): health fenced its own
+                    # delivery (41B) and the lifecycle/raw legs
+                    # fence theirs (42B), but a cancel landing
+                    # after health returned was still delivered
+                    # ok:true on this leg.
+                    from src.dual_engine.client import SidecarCancelled
+
+                    raise SidecarCancelled()
+                return result
             if method in _LIFECYCLE_METHODS or method in _APPROVAL_METHODS:
                 ipc = (
                     "computer.lifecycle"

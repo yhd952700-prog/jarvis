@@ -533,6 +533,21 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/upgrade/release_record.py Python judgement deleted (version-step classification, commit/sha256 shape, required fields, change entries, acceptance-12/eight-piece completeness); module is now the adapter over src/dual_engine/release_record.py (record, acceptance/eight-piece texts, strict semver parsing via packaging and CLI stay Python single truth; only version strings with parsed triples, commit and sha256 strings, per-field empty booleans, change-entry count and acceptance boolean arrays cross IPC, never a record field value, change text, file path or credential), sidecar unavailable fails closed (call raises), never a fabricated valid record",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-release-record",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS release-record rules moved verbatim (16903-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/release-record.ts (IPC release.record; Python adapter src/dual_engine/release_record.py + src/upgrade/release_record.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-release-record",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "license": "Proprietary",
       "name": "jarvis-go-engine",
       "note": "JARVIS 自有 Go 引擎（go-engine/，仅 Go 标准库 BSD-3 静态链入），file.sha256 唯一权威、无状态判定侧车；随包路径 go-engine/bin/jarvis-go-engine.exe，CI 按 go-engine/go.mod 编译 win-amd64，stage PE 形态门 + 组装精确集 + Windows engine.hello 冒烟。",

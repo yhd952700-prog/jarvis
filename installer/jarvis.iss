@@ -1548,6 +1548,14 @@ begin
   end;
   while (PosIdx <= Length(V)) and (V[PosIdx] >= '0') and (V[PosIdx] <= '9') do
   begin
+    { 段溢出守卫（第四十七批 C，同 PS1 Compare-AppVersion）：
+      超 32 位段此前回绕负数误判降级，一律无法解析不误拦。 }
+    if (Result > 214748364) or
+       ((Result = 214748364) and (StrToInt(V[PosIdx]) > 7)) then
+    begin
+      Ok := False;
+      Exit;
+    end;
     Result := Result * 10 + StrToInt(V[PosIdx]);
     Inc(PosIdx);
   end;
@@ -1566,6 +1574,14 @@ var
   LOk, ROk: Boolean;
 begin
   Result := 0;
+  { 空串/尾点严格拒绝（第四十七批 C，同 PS1 严格全匹配）：
+    此前 '' 当 0.0.0.0、'2.0.' 当 2.0.0，与 zip 面不一致。 }
+  if (Length(Left) = 0) or (Length(Right) = 0) or
+     (Left[Length(Left)] = '.') or (Right[Length(Right)] = '.') then
+  begin
+    Result := -2;
+    Exit;
+  end;
   LI := 1;
   RI := 1;
   for I := 0 to 3 do

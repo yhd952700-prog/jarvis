@@ -10,14 +10,10 @@ baseline until it is repaired and re-accepted -- records must say so via
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 
 from src.common.semver import SemverError
 from src.common.semver import parse_semver as _parse_semver
-
-_SHA256 = re.compile(r"^[0-9a-f]{64}$")
-_COMMIT = re.compile(r"^[0-9a-f]{7,40}$")
 
 
 class ReleaseRecordError(ValueError):
@@ -33,22 +29,29 @@ def parse_semver(text: str) -> tuple[int, int, int]:
         raise ReleaseRecordError(str(exc)) from exc
 
 
+def _call(method: str, params: dict) -> dict:
+    from src.dual_engine import release_record as contract
+
+    return contract.default_client().call(
+        method, contract.GLOBAL_SPACE, params)
+
+
 def bump_kind(old: str, new: str) -> str:
-    """Classify a version step; rejects non-increasing or skipped steps."""
+    """Classify a version step; rejects non-increasing or skipped steps.
+
+    Judgement sole authority is the TS core
+    ``sidecar/src/release-record.ts`` (IPC ``release.record``,
+    global_legacy bucket, forty-seventh batch A); strict semver
+    parsing stays with packaging via ``parse_semver``. Core
+    unavailable raises fail-closed, never a fabricated kind."""
     o, n = parse_semver(old), parse_semver(new)
-    if n <= o:
-        raise ReleaseRecordError(f"version must increase: {old} -> {new}")
-    if n[0] != o[0]:
-        if n[1:] != (0, 0) or n[0] != o[0] + 1:
-            raise ReleaseRecordError(f"MAJOR step must be {o[0]+1}.0.0, got {new}")
-        return "MAJOR"
-    if n[1] != o[1]:
-        if n[2] != 0 or n[1] != o[1] + 1:
-            raise ReleaseRecordError(f"MINOR step must be {o[0]}.{o[1]+1}.0, got {new}")
-        return "MINOR"
-    if n[2] != o[2] + 1:
-        raise ReleaseRecordError(f"PATCH step must be {o[0]}.{o[1]}.{o[2]+1}, got {new}")
-    return "PATCH"
+    result = _call("bump_kind", {
+        "old": str(old), "new": str(new),
+        "old_triple": list(o), "new_triple": list(n),
+    })
+    if result.get("error"):
+        raise ReleaseRecordError(str(result["error"]))
+    return str(result["kind"])
 
 
 #: 发布前 12 项验收 (all must pass; any failure blocks the release).
@@ -100,24 +103,50 @@ class ReleaseRecord:
     eight_pieces: dict[str, bool] = field(default_factory=dict)
 
     def validate(self, *, require_acceptance: bool = True) -> None:
+        """Judgement sole authority is the TS core (see bump_kind);
+        this adapter passes typed facts only and refills the exact
+        message locally from the core verdict. Core unavailable
+        raises fail-closed, never a fabricated valid record."""
         parse_semver(self.version)
-        if not _COMMIT.match(self.commit):
-            raise ReleaseRecordError(f"commit must be a git hash: {self.commit!r}")
-        if not _SHA256.match(self.sha256):
-            raise ReleaseRecordError("sha256 must be 64 lowercase hex chars")
-        for name in ("dependencies", "schema", "api", "compatibility",
-                     "build_time", "tests"):
-            if not getattr(self, name).strip():
-                raise ReleaseRecordError(f"release record field empty: {name}")
-        if not self.changes:
-            raise ReleaseRecordError("release record needs at least one change entry")
-        if require_acceptance:
-            missing = [i for i in PRE_RELEASE_ACCEPTANCE_12
-                       if not self.acceptance_12.get(i)]
-            if missing:
-                raise ReleaseRecordError(
-                    f"pre-release acceptance incomplete ({len(missing)}/12): {missing[0]}")
-            missing8 = [p for p in RELEASE_EIGHT_PIECES if not self.eight_pieces.get(p)]
-            if missing8:
-                raise ReleaseRecordError(
-                    f"release eight-piece set incomplete: {missing8[0]}")
+        result = _call("validate", {
+            "commit": self.commit,
+            "sha256": self.sha256,
+            "field_empty": {
+                name: not getattr(self, name).strip()
+                for name in ("dependencies", "schema", "api",
+                             "compatibility", "build_time", "tests")
+            },
+            "changes_count": len(self.changes),
+            "require_acceptance": bool(require_acceptance),
+            "acceptance": [
+                bool(self.acceptance_12.get(item))
+                for item in PRE_RELEASE_ACCEPTANCE_12
+            ],
+            "eight_pieces": [
+                bool(self.eight_pieces.get(piece))
+                for piece in RELEASE_EIGHT_PIECES
+            ],
+        })
+        if result.get("valid"):
+            return
+        field_name = str(result.get("field") or "")
+        if field_name == "commit":
+            raise ReleaseRecordError(
+                f"commit must be a git hash: {self.commit!r}")
+        if field_name == "sha256":
+            raise ReleaseRecordError(
+                "sha256 must be 64 lowercase hex chars")
+        if field_name == "changes":
+            raise ReleaseRecordError(
+                "release record needs at least one change entry")
+        if field_name == "acceptance_12":
+            missing = int(result["missing_count"])
+            first = PRE_RELEASE_ACCEPTANCE_12[int(result["first_missing"])]
+            raise ReleaseRecordError(
+                f"pre-release acceptance incomplete ({missing}/12): {first}")
+        if field_name == "eight_pieces":
+            first = RELEASE_EIGHT_PIECES[int(result["first_missing"])]
+            raise ReleaseRecordError(
+                f"release eight-piece set incomplete: {first}")
+        raise ReleaseRecordError(
+            f"release record field empty: {field_name}")
