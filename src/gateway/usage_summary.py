@@ -487,7 +487,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         cur, old = agg(events), agg(prev)
         active_days = max(1, len(daily))
         daily_avg_cost = (cur["cost_known_part"] / active_days) if cur["cost_known_part"] else 0.0
-        # 预测唯一权威 src.common.forecast（numpy 最小二乘，V5-V10提前B）：
+        # 预测唯一权威 src.common.forecast（TS 双引擎最小二乘，V5-V10提前B）：
         # 删日均×30 手写外推；按日已知费用序列投影未来30天求和。
         from src.common.forecast import forecast_series
         _fc = forecast_series([d["cost_known_part"] for d in daily], steps=30)

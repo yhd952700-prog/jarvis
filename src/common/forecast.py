@@ -1,4 +1,4 @@
-"""时间序列预测唯一权威单出口（委托 numpy 最小二乘）。
+"""时间序列预测唯一权威单出口（TS 双引擎核心判定）。
 
 V5-V10提前线B（主动预测+数字孪生）真替换：此前两处手写预测、
 口径各异且编造——``src.cost.cost_tracker.forecast_cost`` 前后半
@@ -7,26 +7,32 @@ V5-V10提前线B（主动预测+数字孪生）真替换：此前两处手写预
 波动系数 ``0.9+0.2*(i%5)/5`` 造假日波动。两处均无置信/残差
 依据，NaN/Inf 样本静默污染投影。
 
-现预测委托 numpy（BSD，锁 2.5.4，pyproject 直接声明已在位，
-百分位/余弦面同底座）``lstsq`` 线性最小二乘为唯一权威：
-样本按时间序 x=0..n-1 拟合 y=slope*x+intercept，投影为拟合线
-在未来步的取值（下限钳 0，成本/用量类非负量纲）；趋势由斜率
-相对均值判定（每步斜率 > 均值 1% 为 increasing，< -1% 为
-decreasing，否则 stable）；置信由决定系数 R² 与样本量共同给出
-（n<2 置信 0、投影=样本均值、趋势 stable，不编造）。
+判定唯一权威现为 TS 核心 ``sidecar/src/series-forecast.ts``
+（双引擎第二十四批 A 真移植，判定形态 Paperclip MIT
+validators）：样本按时间序 x=0..n-1 最小二乘拟合
+y=slope*x+intercept，投影为拟合线在未来步的取值（下限钳 0，
+成本/用量类非负量纲）；趋势由斜率相对均值判定（每步斜率 >
+均值 1% 为 increasing，< -1% 为 decreasing，否则 stable）；
+置信由决定系数 R² 与样本量共同给出（n<2 置信 0、投影=样本
+均值、趋势 stable，不编造）。本模块只做事实提取与适配：
+样本/步数编码为 typed facts 进 IPC（字符串样本只送类型名，
+不送内容），Python 判定（含 numpy 最小二乘）已删。
 
 fail-closed：样本含非有限/非数值/bool、步数非正整数，一律
-:class:`ForecastError`；numpy 缺失抛 ``ImportError`` 不回落手写
-公式（回落即第二权威）。空集回零投影（调用方既有契约）。
+:class:`ForecastError`（核心拒绝文案逐字保留）；核心不可用
+上抛，绝不本地编造投影、绝不回落手写公式。空集回零投影
+（调用方既有契约）。
 """
 
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Any, Iterable, List
+from typing import Any, Dict, Iterable, List
 
 __all__ = ["ForecastError", "ForecastResult", "forecast_series"]
+
+_SAFE_INT = 2**53 - 1
 
 
 class ForecastError(ValueError):
@@ -43,57 +49,87 @@ class ForecastResult:
     slope: float
 
 
-def _finite_number(value: Any) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ForecastError(f"样本不是数值：{type(value).__name__}")
+def _steps_fact(steps: Any) -> Dict[str, Any]:
+    """事实提取（非判定）：步数编码，拒绝文案 repr 由核心拼。"""
+    if isinstance(steps, bool):
+        return {"t": "bool", "repr": repr(steps)}
+    if isinstance(steps, int):
+        if abs(steps) <= _SAFE_INT:
+            return {"t": "int", "v": steps}
+        return {"t": "bigint", "text": str(steps)}
+    return {"t": "other", "repr": repr(steps)}
+
+
+def _element_fact(value: Any) -> Dict[str, Any]:
+    """事实提取（非判定）：单样本编码，只送类型/数值，不送内容。"""
+    if isinstance(value, bool):
+        return {"t": "bool"}
+    if isinstance(value, int):
+        if abs(value) <= _SAFE_INT:
+            return {"t": "number", "v": value}
+        return {"t": "bigint", "text": str(value)}
+    if isinstance(value, float):
+        if math.isfinite(value):
+            return {"t": "number", "v": value}
+        return {"t": "nonfinite", "repr": repr(value)}
+    if value is None:
+        return {"t": "none"}
+    if isinstance(value, str):
+        return {"t": "str"}
+    if isinstance(value, list):
+        return {"t": "list"}
+    if isinstance(value, dict):
+        return {"t": "dict"}
+    return {"t": "other", "type": type(value).__name__}
+
+
+def _values_facts(values: Any) -> Dict[str, Any]:
+    """事实提取（非判定）：序列形状 + 逐样本编码。"""
+    if values is None:
+        return {"values_kind": "none"}
+    if isinstance(values, str):
+        return {"values_kind": "str"}
+    if isinstance(values, bytes):
+        return {"values_kind": "bytes"}
+    if isinstance(values, dict):
+        return {"values_kind": "dict"}
     try:
-        number = float(value)
-    except OverflowError:
-        raise ForecastError("样本超出 float 范围") from None
-    if not math.isfinite(number):
-        raise ForecastError(f"样本不是有限数：{value!r}")
-    return number
+        samples = [_element_fact(v) for v in values]
+    except TypeError:
+        return {
+            "values_kind": "other",
+            "values_type": type(values).__name__,
+        }
+    return {"values_kind": "sequence", "values": samples}
 
 
 def forecast_series(values: Iterable[Any], steps: Any = 1) -> ForecastResult:
     """按时间序样本预测未来 ``steps`` 步；空集零投影。
 
-    非法样本/步数抛 :class:`ForecastError`；numpy 缺失抛
-    ``ImportError`` 不回落。
+    判定唯一权威是 TS 核心 ``sidecar/src/series-forecast.ts``；
+    本函数只提取事实与适配结果。非法样本/步数抛
+    :class:`ForecastError`；核心不可用上抛（fail-closed），
+    绝不编造投影。
     """
-    if isinstance(steps, bool) or not isinstance(steps, int) or steps < 1:
-        raise ForecastError(f"预测步数须正整数：{steps!r}")
-    if values is None or isinstance(values, (str, bytes, dict)):
-        raise ForecastError(f"样本不是数值序列：{type(values).__name__}")
+    from src.dual_engine.series_forecast import (
+        GLOBAL_SPACE,
+        SeriesForecastRefusalError,
+        default_client,
+    )
+
+    params: Dict[str, Any] = {"steps": _steps_fact(steps)}
+    params.update(_values_facts(values))
     try:
-        samples = [_finite_number(v) for v in values]
-    except TypeError:
-        raise ForecastError(
-            f"样本不是数值序列：{type(values).__name__}"
-        ) from None
-    n = len(samples)
-    if n == 0:
-        return ForecastResult([0.0] * steps, 0.0, "stable", 0.0, 0, 0.0)
-    avg = sum(samples) / n
-    if n == 1:
-        return ForecastResult(
-            [max(samples[0], 0.0)] * steps, avg, "stable", 0.0, 1, 0.0
-        )
-
-    import numpy as np
-
-    x = np.arange(n, dtype=float)
-    y = np.asarray(samples, dtype=float)
-    design = np.vstack([x, np.ones(n)]).T
-    slope, intercept = (float(v) for v in np.linalg.lstsq(design, y, rcond=None)[0])
-    fitted = slope * x + intercept
-    ss_res = float(np.sum((y - fitted) ** 2))
-    ss_tot = float(np.sum((y - avg) ** 2))
-    r2 = 1.0 - ss_res / ss_tot if ss_tot > 0 else 1.0
-    confidence = round(max(0.0, min(r2, 1.0)) * min(n / 10.0, 1.0), 4)
-    rel = slope / avg if avg != 0 else (0.0 if slope == 0 else math.copysign(1.0, slope))
-    trend = "increasing" if rel > 0.01 else "decreasing" if rel < -0.01 else "stable"
-    projected = [
-        max(slope * (n + i) + intercept, 0.0) for i in range(steps)
-    ]
-    return ForecastResult(projected, avg, trend, confidence, n, slope)
+        result = default_client().call("forecast", GLOBAL_SPACE, params)
+    except SeriesForecastRefusalError as exc:
+        if exc.reason == "forecast_invalid":
+            raise ForecastError(str(exc)) from exc
+        raise
+    return ForecastResult(
+        projected=[float(v) for v in result["projected"]],
+        historical_avg=float(result["historical_avg"]),
+        trend=str(result["trend"]),
+        confidence=float(result["confidence"]),
+        basis_points=int(result["basis_points"]),
+        slope=float(result["slope"]),
+    )

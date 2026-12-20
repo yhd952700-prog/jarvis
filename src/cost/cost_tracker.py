@@ -619,8 +619,8 @@ class CostTracker:
     ) -> CostForecast:
         """Forecast next period via the single forecast authority.
 
-        Delegates to ``src.common.forecast.forecast_series`` (numpy
-        least squares); the hand-written half-average trend and
+        Delegates to ``src.common.forecast.forecast_series`` (TS
+        dual-engine least squares); the hand-written half-average trend and
         fixed +/-10% projection were deleted (V5-V10 advance B).
         Aggregated keys are time-ordered before forecasting.
         """
