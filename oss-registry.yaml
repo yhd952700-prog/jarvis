@@ -684,6 +684,20 @@ components:
     used: "yes"
     risk: low
     action: "src/ 直接 import（bcrypt）；随包实测 5.0.0。"
+  - name: pyotp
+    import_name: pyotp
+    license: MIT
+    category: security
+    used: "yes"
+    risk: low
+    action: "TOTP 唯一权威（第十九批分片 A）：src/common/totp_core.py 单出口全委托，gateway/security 两处手写 RFC 6238 已删；基础依赖直接声明 pyotp>=2.9.0，锁 2.10.0。"
+  - name: segno
+    import_name: segno
+    license: BSD-3-Clause
+    category: security
+    used: "yes"
+    risk: low
+    action: "TOTP 设置二维码 SVG（src/gateway/totp.py qr_svg_data_uri 惰性导入）；基础依赖直接声明 segno>=1.6.0，第十九批分片 A 补登记。"
   - name: certifi
     import_name: certifi
     license: "Mozilla Public License 2.0 (MPL 2.0)"

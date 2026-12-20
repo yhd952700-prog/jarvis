@@ -46,14 +46,12 @@ Why this module exists
 from __future__ import annotations
 
 import base64
-import hashlib
 import hmac
 import json
 import logging
 import os
 import re
 import secrets
-import struct
 import threading
 import time
 import urllib.parse
@@ -139,45 +137,32 @@ def key_path() -> str:
 
 
 # --------------------------------------------------------------------------- #
-# TOTP 核心（只用标准库：RFC 6238 HMAC-SHA1，与 pyotp 同口径）
+# TOTP 核心（pyotp 唯一权威，单出口 src.common.totp_core；本模块只保留
+# 存储/重放/限流语义，绝不回落手写 HMAC 实现）
 # --------------------------------------------------------------------------- #
 
 
 def generate_secret() -> str:
     """生成 20 字节随机密钥，Base32（去填充，与验证器 App 通用）。"""
-    return base64.b32encode(secrets.token_bytes(20)).decode("ascii").rstrip("=")
+    from src.common.totp_core import generate_secret as _generate
+
+    return _generate()
 
 
 def provisioning_uri(secret: str, principal: str, issuer: str = ISSUER) -> str:
     """给验证器 App 扫码 / 手动输入的 otpauth 地址。"""
-    from urllib.parse import quote
+    from src.common.totp_core import provisioning_uri as _uri
 
-    return (
-        f"otpauth://totp/{quote(issuer)}:{quote(principal)}"
-        f"?secret={secret}&issuer={quote(issuer)}"
-        f"&algorithm=SHA1&digits={TOTP_DIGITS}&period={TOTP_PERIOD_SECONDS}"
-    )
-
-
-def _decode_secret(secret: str) -> Optional[bytes]:
-    text = (secret or "").strip().upper()
-    if not text:
-        return None
-    try:
-        return base64.b32decode(text + "=" * (-len(text) % 8))
-    except Exception:  # noqa: BLE001 - 坏密钥就是"验不过"，不是崩溃
-        return None
+    return _uri(secret, principal, issuer, digits=TOTP_DIGITS,
+                period=TOTP_PERIOD_SECONDS)
 
 
 def totp_code_at(secret: str, counter: int, digits: int = TOTP_DIGITS) -> Optional[str]:
     """指定时间步的验证码（测试与窗口校验共用同一实现）。"""
-    key = _decode_secret(secret)
-    if key is None or counter < 0:
-        return None
-    digest = hmac.new(key, struct.pack(">Q", counter), hashlib.sha1).digest()
-    offset = digest[-1] & 0x0F
-    code = struct.unpack(">I", digest[offset: offset + 4])[0] & 0x7FFFFFFF
-    return str(code % (10**digits)).zfill(digits)
+    from src.common.totp_core import code_at_counter
+
+    return code_at_counter(secret, counter, digits=digits,
+                           period=TOTP_PERIOD_SECONDS)
 
 
 def verify_totp_code(
@@ -185,20 +170,12 @@ def verify_totp_code(
 ) -> Optional[int]:
     """校验验证码，返回匹配到的时间步；不匹配返回 ``None``。
 
-    只认 6 位数字（空格容忍）；备用码（带横线、16 位）走另一条路，
-    不会在这里误判。
+    只认 6 位数字（空格分组容忍，带字母的码拒绝）；备用码走另一条路。
     """
-    normalized = re.sub(r"\D", "", str(code or ""))
-    if len(normalized) != TOTP_DIGITS:
-        return None
-    moment = time.time() if now is None else float(now)
-    step = int(moment // TOTP_PERIOD_SECONDS)
-    for offset in range(-window, window + 1):
-        counter = step + offset
-        expected = totp_code_at(secret, counter)
-        if expected is not None and hmac.compare_digest(expected, normalized):
-            return counter
-    return None
+    from src.common.totp_core import verify_code_at
+
+    return verify_code_at(secret, code, now=now, window=window,
+                          digits=TOTP_DIGITS, period=TOTP_PERIOD_SECONDS)
 
 
 def qr_svg_data_uri(otpauth_uri: str) -> Tuple[Optional[str], Optional[str]]:
