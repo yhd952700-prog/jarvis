@@ -145,7 +145,7 @@ def test_routine_plan_steps_keep_bot_id():
 
 def test_frontend_material_supplied_wiring():
     adapter = _adapter_text()  # index 内嵌段（F-02）
-    assert '"/v1/a2b/tasks/" + enc(needId(taskId, "任务 ID"))' in adapter
+    assert '"/v1/tasks/" + enc(needId(taskId, "任务 ID"))' in adapter
     assert '"/material-supplied"' in adapter
     assert "supplyMaterial: supplyMaterial" in adapter
 
