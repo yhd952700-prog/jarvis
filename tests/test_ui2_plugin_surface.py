@@ -10,7 +10,7 @@ from __future__ import annotations
 import pathlib
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-INDEX = (ROOT / "ui2-workbench" / "index.html").read_text(encoding="utf-8")
+INDEX = (ROOT / "ui2-workbench" / "index.html").read_text(encoding="utf-8") + (ROOT / "ui2-workbench" / "assets" / "host-settings.js").read_text(encoding="utf-8")  # host-modular 设置懒 chunk 同为宿主源
 from _ui2_adapter import adapter_text as _adapter_text
 ADAPTER = _adapter_text()  # index 内嵌段（F-02 旧 fork 已删）
 

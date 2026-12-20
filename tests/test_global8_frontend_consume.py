@@ -34,7 +34,7 @@ ROOT = Path(__file__).resolve().parent.parent
 def test_frontend_consumes_scheduler_surface():
     island = (ROOT / "frontend/src/workbench/settings-island.tsx") \
         .read_text(encoding="utf-8")
-    page = (ROOT / "ui2-clean/index.html").read_text(encoding="utf-8")
+    page = (ROOT / "ui2-clean/index.html").read_text(encoding="utf-8") + (ROOT / "ui2-clean/assets/host-settings.js").read_text(encoding="utf-8")  # host-modular 设置懒 chunk 同为宿主源
     assert "排程队列" in island
     assert "schedulerState" in island
     assert 'request("/v1/status")' in page

@@ -12,7 +12,7 @@ import pathlib
 import re
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-INDEX = (ROOT / "ui2-workbench" / "index.html").read_text(encoding="utf-8")
+INDEX = (ROOT / "ui2-workbench" / "index.html").read_text(encoding="utf-8") + (ROOT / "ui2-workbench" / "assets" / "host-settings.js").read_text(encoding="utf-8")  # host-modular 设置懒 chunk 同为宿主源
 
 
 def test_general_settings_folded_into_six_groups():

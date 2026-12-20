@@ -120,7 +120,7 @@ def test_ssrf_url_rejected_422(monkeypatch, tmp_path):
 def test_frontend_consumes_rss_status_single_channel():
     island = (ROOT / "frontend/src/workbench/settings-island.tsx") \
         .read_text(encoding="utf-8")
-    page = (ROOT / "ui2-clean/index.html").read_text(encoding="utf-8")
+    page = (ROOT / "ui2-clean/index.html").read_text(encoding="utf-8") + (ROOT / "ui2-clean/assets/host-settings.js").read_text(encoding="utf-8")  # host-modular 设置懒 chunk 同为宿主源
     assert 't="订阅监测"' in island
     assert "rssState" in island and "rssTag" in island
     assert "function opsRssView()" in page
