@@ -5,10 +5,14 @@
 状态在 resident_pump、熔断在 ProviderHealthRegistry。本模块把它们
 聚合成**一个只读视图**，供 Owner-only 网关端点与巡检消费。
 
-铁律：**不另立事实源**——本模块不写任何存储，只读既有存储并聚合；
+铁律：**不另立事实源**——本模块不写任何存储，只读既有存储；
 任一来源读失败时该节如实记 ``error`` 降级，不假装为空、更不拖垮
-其余节。字段口径（每个字段来自哪个存储）见 LINE-REPORT 与下方各
-节注释。
+其余节。聚合判定（各节计数 + headline 四数）唯一权威是 TS 核心
+``sidecar/src/fleet-status.ts``（双引擎单一权威，本模块旧判定已删）；
+本模块是适配层：提取 typed facts（probation/ledger 状态枚举编码、
+标志与计数，bot/routine/circuit 身份不进 IPC），调用核心后拼回
+各节。核心不可用 fail-closed 抛错，绝不本地伪造视图。字段口径
+（每个字段来自哪个存储）见 LINE-REPORT 与下方各节注释。
 """
 
 from __future__ import annotations
@@ -67,13 +71,7 @@ def _bots_section(employee_store: Any) -> Dict[str, Any]:
                 "total_tasks_failed": int(row.get("total_tasks_failed") or 0),
             }
         )
-    return {
-        "bots": bots,
-        "total": len(bots),
-        "on_probation": sum(1 for b in bots if b["probation_state"] == "probation"),
-        "supervised": sum(1 for b in bots if b["probation_state"] == "supervised"),
-        "promoted": sum(1 for b in bots if b["probation_state"] == "promoted"),
-    }
+    return {"bots": bots}
 
 
 def _pumps_section() -> Dict[str, Any]:
@@ -115,13 +113,7 @@ def _routines_section(routine_store: Any, *, limit: int = 200) -> Dict[str, Any]
         for r in rows
         if isinstance(r, dict)
     ]
-    return {
-        "routines": items,
-        "total": len(items),
-        "enabled": sum(1 for r in items if r["enabled"]),
-        "auto_paused": sum(1 for r in items if r["auto_paused"]),
-        "first_run_pending": sum(1 for r in items if r["first_run_pending"]),
-    }
+    return {"routines": items}
 
 
 def _circuits_section() -> Dict[str, Any]:
@@ -130,10 +122,11 @@ def _circuits_section() -> Dict[str, Any]:
     from src.ai.providers import get_provider_health_registry
 
     rows = get_provider_health_registry().snapshot()
-    return {
-        "circuits": rows,
-        "cooling_down": sum(1 for r in rows if r.get("cooling_down")),
-    }
+    # Touch cooling_down here so a malformed row degrades this
+    # section (the deleted count did the same), not the headline.
+    for r in rows:
+        bool(r.get("cooling_down"))
+    return {"circuits": rows}
 
 
 # --------------------------------------------------------------------------- #
@@ -176,18 +169,82 @@ def build_fleet_status(
     routines = _section(lambda: _routines_section(routine_store))
     circuits = _section(_circuits_section)
 
-    # 第 0 层四个数（定版第八节极简铁律的操作台口径，此处先备数据面）：
-    # 在跑 Bot 数 / 待办任务数 / 队列等待数 / 熔断中通道数。
-    pump_counts = pumps.get("counts") or {}
-    by_status = ledger_view.get("by_status") or {}
-    active_tasks = sum(
-        int(v) for k, v in by_status.items() if k not in TERMINAL_TASK_STATES
+    # 聚合判定唯一权威 TS 核心 fleet-status.ts（旧 Python 计数/
+    # headline 判定已删）：身份不进 IPC，状态枚举编码 + typed
+    # facts；降级节以 null 过界、headline 计零（旧口径）。核心
+    # 不可用 fail-closed，绝不本地伪造。
+    from src.dual_engine.fleet_status import (
+        GLOBAL_SPACE,
+        FleetStatusRefusalError,
+        default_client,
     )
+
+    def _encode(values):
+        codes: Dict[Any, int] = {}
+        for value in values:
+            if value not in codes:
+                codes[value] = len(codes)
+        return codes
+
+    bots_rows = bots.get("bots") if "error" not in bots else None
+    state_codes = _encode(
+        [b["probation_state"] for b in bots_rows] if bots_rows else [])
+    routines_rows = (
+        routines.get("routines") if "error" not in routines else None)
+    circuits_rows = (
+        circuits.get("circuits") if "error" not in circuits else None)
+    by_status = (
+        (ledger_view.get("by_status") or {})
+        if "error" not in ledger_view else None)
+    status_codes = _encode(list(by_status) if by_status else [])
+    pump_counts = pumps.get("counts") or {}
+    params = {
+        "bots": (
+            [{"state": state_codes[b["probation_state"]]}
+             for b in bots_rows] if bots_rows is not None else None),
+        "probation_code": state_codes.get("probation", -1),
+        "supervised_code": state_codes.get("supervised", -1),
+        "promoted_code": state_codes.get("promoted", -1),
+        "routines": (
+            [{"enabled": bool(r["enabled"]),
+              "auto_paused": bool(r["auto_paused"]),
+              "first_run_pending": bool(r["first_run_pending"])}
+             for r in routines_rows]
+            if routines_rows is not None else None),
+        "circuits": (
+            [{"cooling_down": bool(r.get("cooling_down"))}
+             for r in circuits_rows]
+            if circuits_rows is not None else None),
+        "ledger": (
+            [{"status": status_codes[k], "count": int(v)}
+             for k, v in by_status.items()]
+            if by_status is not None else None),
+        "terminal_codes": [
+            status_codes[s] for s in TERMINAL_TASK_STATES
+            if s in status_codes],
+        "pump_running": (
+            int(pump_counts.get("running") or 0)
+            if "error" not in pumps else None),
+        "queue_queued": (
+            int(queue_view.get("queued") or 0)
+            if "error" not in queue_view else None),
+    }
+    try:
+        judged = default_client().call("aggregate", GLOBAL_SPACE, params)
+    except FleetStatusRefusalError as exc:
+        raise ValueError(str(exc)) from exc
+    except Exception as exc:  # core unavailable: fail closed
+        raise RuntimeError(f"fleet status core unavailable: {exc}") from exc
+    if judged.get("bots") is not None:
+        bots.update(judged["bots"])
+    if judged.get("routines") is not None:
+        routines.update(judged["routines"])
+    if judged.get("circuits") is not None:
+        circuits.update(judged["circuits"])
     headline = {
-        "running_bots": int(pump_counts.get("running") or 0),
-        "active_tasks": active_tasks,
-        "queued_tasks": int(queue_view.get("queued") or 0),
-        "circuits_cooling_down": int(circuits.get("cooling_down") or 0),
+        key: int(judged["headline"][key])
+        for key in ("running_bots", "active_tasks", "queued_tasks",
+                    "circuits_cooling_down")
     }
     return {
         "generated_at": float(now if now is not None else time.time()),
