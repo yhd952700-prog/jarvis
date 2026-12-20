@@ -614,7 +614,11 @@ class SidecarSupervisor:
                 child = self._spawn_and_handshake()
             finally:
                 self._startup_deadline = None
-            self.cold_start_ms = (time.monotonic() - _started) * 1000.0
+            # cold_start_ms is assigned only once the child is
+            # installed, monitored and past the completion fence
+            # (below): assigning it here left the dead child's
+            # value standing beside FAILED/STOPPED when the latch
+            # or a monitor-start failure killed it right after.
         except Exception as exc:
             with self._lock:
                 self._last_error = str(
@@ -725,6 +729,7 @@ class SidecarSupervisor:
                 f"(state={state.value}); retry",
                 retryable=True,
             )
+        self.cold_start_ms = (time.monotonic() - _started) * 1000.0
 
     def stop(self) -> None:
         with self._lifecycle_lock:
@@ -1094,7 +1099,44 @@ class SidecarSupervisor:
             return False
         except (PermissionError, OSError):
             return True
-        return True
+        # killpg(0) also succeeds for a zombie-only group. When
+        # the gateway is PID 1 (container) or a subreaper, an
+        # orphaned grandchild zombie is never reaped, so the group
+        # would report alive forever: kill/shutdown claim a
+        # survivor and manual restart can never clear FAILED
+        # although nothing live remains. On Linux, a group whose
+        # members are all zombies (Z/X) is dead; any doubt (no
+        # /proc, no member found, unparsable) stays alive —
+        # fail-closed, the wait loop re-checks.
+        try:
+            entries = os.listdir("/proc")
+        except OSError:
+            return True
+        found_member = False
+        for entry in entries:
+            if not entry.isdigit():
+                continue
+            try:
+                with open(f"/proc/{entry}/stat",
+                          encoding="utf-8", errors="replace") as fh:
+                    stat = fh.read()
+            except OSError:
+                continue
+            # comm may contain spaces/parens: fields after the
+            # last ')' are state, ppid, pgrp, ...
+            fields = stat.rsplit(")", 1)[-1].split()
+            if len(fields) < 3:
+                continue
+            try:
+                pgrp = int(fields[2])
+            except ValueError:
+                continue
+            if pgrp != proc.pid:
+                continue
+            found_member = True
+            if fields[0] not in ("Z", "X", "x"):
+                return True
+        return not found_member
 
     @classmethod
     def _wait_process_group_dead(
@@ -1235,13 +1277,15 @@ class SidecarSupervisor:
             # chain; a wrong bundled Node means a corrupt/wrong
             # payload, never a reason to silently use system Node.
             pin = ".".join(str(part) for part in PINNED_NODE_VERSION)
+            found = ".".join(str(part) for part in version)
             raise SidecarError(
                 ErrorCode.NODE_VERSION_UNSUPPORTED,
                 f"bundled Node must be exactly v{pin} (pinned), "
-                f"found {version_text} at {executable!r}; "
+                f"found v{found} at {executable!r}; "
                 "refusing to fall back to system Node",
             )
-        self._node_version = version_text
+        self._node_version = "v" + ".".join(
+            str(part) for part in version)
 
     def _spawn_and_handshake(self) -> _Child:
         executable, source = self._config.node_resolution()
@@ -1329,10 +1373,12 @@ class SidecarSupervisor:
                     or not isinstance(port, int)
                     or isinstance(port, bool)
                     or not 1 <= port <= 65535):
+                # No repr of untrusted ready fields: the child
+                # knows the boot token and could echo it here into
+                # the error / last_error / status surface.
                 raise SidecarError(
                     ErrorCode.SIDECAR_STARTUP_FAILED,
-                    "sidecar ready line host/port malformed: "
-                    f"host={host!r} port={port!r}",
+                    "sidecar ready line host/port malformed",
                 )
             if not is_loopback_host(host) or ready["pid"] != proc.pid:
                 raise SidecarError(
@@ -1344,16 +1390,17 @@ class SidecarSupervisor:
             ):
                 raise SidecarError(
                     ErrorCode.CONTRACT_VERSION_MISMATCH,
-                    "sidecar version handshake mismatch: "
-                    f"protocol={ready['protocol']!r} "
-                    f"sidecar_version={ready['sidecar_version']!r}",
+                    "sidecar version handshake mismatch",
                 )
             ready_version = require_supported_node(
                 str(ready["node_version"]))
             # The ready line is the actual child's version: status
-            # reports it verbatim on every spawn (first start and
-            # monitor respawn alike), never a stale pinned claim.
-            self._node_version = str(ready["node_version"])
+            # reports it on every spawn (first start and monitor
+            # respawn alike), never a stale pinned claim. Formatted
+            # from the parsed tuple, never the raw ready field —
+            # raw child-supplied text must not reach status.
+            self._node_version = "v" + ".".join(
+                str(part) for part in ready_version)
             if source == "bundled" and ready_version != PINNED_NODE_VERSION:
                 # Same exact-pin gate as _verify_node, applied to
                 # the respawn path too: a bundled runtime swapped
@@ -1362,10 +1409,11 @@ class SidecarSupervisor:
                 # spawn failure counts against the restart budget
                 # and lands FAILED with this true cause.
                 pin = ".".join(str(part) for part in PINNED_NODE_VERSION)
+                found = ".".join(str(part) for part in ready_version)
                 raise SidecarError(
                     ErrorCode.NODE_VERSION_UNSUPPORTED,
                     f"bundled Node must be exactly v{pin} (pinned), "
-                    f"found {ready['node_version']}; refusing to "
+                    f"found v{found}; refusing to "
                     "run an unpinned bundled runtime",
                 )
             child.port = int(port)
