@@ -72,6 +72,7 @@ export interface SettingsSnapshot {
     federation: string; federationState: string; federationTag: string;
     radar: string; radarState: string; radarTag: string;
     rss: string; rssState: string; rssTag: string;
+    selfHeal?: string; selfHealState?: string; selfHealTag?: string;
     twin: string; twinState: string; twinTag: string;
     beSuggestC: string; beSuggestCState: string; beSuggestCTag: string;
     redteam: string; redteamState: string; redteamTag: string;
@@ -358,6 +359,10 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
       </Line>
       <Line t="订阅监测" d={o.rss} state={o.rssState}>
         <Tag t={o.rssTag} />
+      </Line>
+      <Line t="故障自愈" d={o.selfHeal || "网关/员工运行时/后台进程/连接器健康看护状态待读取"}
+        state={o.selfHealState}>
+        <Tag t={o.selfHealTag || "看护"} />
       </Line>
       <Line t="推演与孪生" d={o.twin} state={o.twinState}>
         <Tag t={o.twinTag} />

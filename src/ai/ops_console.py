@@ -209,6 +209,28 @@ class OpsStateStore:
         history = self._load().get("chaos_drills") or []
         return len(history) if isinstance(history, list) else 0
 
+    # self-heal incidents (fault-selfheal) ------------------------------
+    # 自愈事故只进本单账本，不另建第二账本。
+    def record_self_heal(self, incident: Dict[str, Any]) -> Dict[str, Any]:
+        def fn(data: Dict[str, Any]) -> Dict[str, Any]:
+            history = data.setdefault("self_heal_incidents", [])
+            if not isinstance(history, list):
+                history = data["self_heal_incidents"] = []
+            history.append(dict(incident))
+            del history[:-50]
+            return dict(incident)
+        return self._mutate(fn)
+
+    def last_self_heal(self) -> Optional[Dict[str, Any]]:
+        history = self._load().get("self_heal_incidents") or []
+        if isinstance(history, list) and history and isinstance(history[-1], dict):
+            return dict(history[-1])
+        return None
+
+    def self_heal_count(self) -> int:
+        history = self._load().get("self_heal_incidents") or []
+        return len(history) if isinstance(history, list) else 0
+
     # lock (A5) ---------------------------------------------------------
     def lock_record(self) -> Dict[str, Any]:
         rec = self._load().get("lock") or {}
