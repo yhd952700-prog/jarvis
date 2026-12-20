@@ -20,8 +20,11 @@ import re
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
+from src.common.search_tokens import query_terms as _common_query_terms
+from src.common.search_tokens import segment_text as _common_segment_text
+from src.common.search_tokens import token_runs as _token_runs
 from src.common.text_decode import TextDecodeError, decode_text_bytes
 from src.common.xml_parse import XmlParseError, parse_xml
 from src.knowledge.chunker import chunk_document_structured
@@ -52,9 +55,8 @@ _MIME_BY_SUFFIX = {
     ".bmp": "image/bmp",
 }
 
-_CJK_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]+")
-_WORD_RE = re.compile(r"[a-z0-9][a-z0-9_+#.\-]*")
-_TOKEN_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_+#.\-]*|[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]+")
+# 分词唯一权威：src/common/search_tokens.py（regex Unicode 脚本判定，
+# 全球扩展第二十三批分片 A 删手写 _CJK_RE/_WORD_RE/_TOKEN_RE）。
 
 #: 单条查询最多展开的 bigram 数：再长的句子也不会变成几千个 OR 项。
 MAX_QUERY_TERMS = 32
@@ -168,49 +170,13 @@ def extract_content(
 
 
 def segment_text(text: str) -> str:
-    """把正文切成检索用 token 串：中文 bigram + 英文/数字原词。"""
-    if not text:
-        return ""
-    lowered = text.lower()
-    tokens: List[str] = []
-    for chunk in re.split(r"(\s+)", lowered):
-        if not chunk.strip():
-            continue
-        cjk = _CJK_RE.search(chunk)
-        if cjk:
-            for run in _CJK_RE.findall(chunk):
-                if len(run) == 1:
-                    tokens.append(run)
-                else:
-                    tokens.extend(run[i:i + 2] for i in range(len(run) - 1))
-            # 中文串之间夹带的英文/数字也保留下来。
-            for word in _WORD_RE.findall(chunk):
-                tokens.append(word)
-        else:
-            tokens.extend(_WORD_RE.findall(chunk))
-    return " ".join(tokens)
+    """把正文切成检索用 token 串：无空格脚本 bigram + 其余原词。"""
+    return _common_segment_text(text)
 
 
 def query_terms(query: str) -> List[str]:
     """把用户输入展开成去重、有上限的检索词。"""
-    terms: List[str] = []
-    seen = set()
-    for run in _TOKEN_RE.findall(query or ""):
-        lowered = run.lower()
-        candidates: Iterable[str]
-        if _CJK_RE.fullmatch(run):
-            candidates = [lowered] if len(lowered) == 1 else [
-                lowered[i:i + 2] for i in range(len(lowered) - 1)
-            ]
-        else:
-            candidates = [lowered]
-        for term in candidates:
-            if term and term not in seen:
-                seen.add(term)
-                terms.append(term)
-                if len(terms) >= MAX_QUERY_TERMS:
-                    return terms
-    return terms
+    return _common_query_terms(query, max_terms=MAX_QUERY_TERMS)
 
 
 def fts_query(query: str) -> Optional[str]:
@@ -232,7 +198,7 @@ def excerpt(text: str, query: str, limit: int = 180) -> str:
         return body
     lowered = body.lower()
     positions: List[int] = []
-    for token in _TOKEN_RE.findall(query or ""):
+    for token in (run.text for run in _token_runs(query or "")):
         token = token.lower()
         if len(token) < 1:
             continue

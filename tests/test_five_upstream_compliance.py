@@ -4,7 +4,7 @@
 ``THIRD_PARTY_NOTICES.md`` / ``LICENSE.txt``（rakazo/openmausbot 另有
 ``NOTICE.txt``）。根清单两处必须命中五家，且重生不丢：
 
-* ``docs/compliance/sbom-cyclonedx.json`` 含 20 个移植模块组件，
+* ``docs/compliance/sbom-cyclonedx.json`` 含 42 个移植模块组件，
   由 ``scripts/generate_sbom.py`` 读取五家登记确定性追加；
   ``verify`` 对缺失/漂移 fatal。
 * ``packaging/third-party-notices.template.txt``（生成源）与
@@ -20,7 +20,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 FAMILIES = ("hermes", "paperclip", "openclaw", "rakazo", "openmausbot")
-EXPECTED_MODULES = 42  # + sixteenth A hermes data-retention (actual registry count)
+EXPECTED_MODULES = 44  # 41 + data-retention + session_lifecycle + knowledge-abstention
 
 
 def _family_sbom(family: str) -> dict:
@@ -160,7 +160,7 @@ def test_notices_template_and_snapshot_cover_five():
 
 
 def test_module_registration_fields_complete():
-    """审计：20 模块 license/notice/port_type 登记齐全且与实盘一致。
+    """审计：42 模块 license/notice/port_type 登记齐全且与实盘一致。
 
     license_file 必填且指向本家 LICENSE.txt；notice_file 显式登记：
     本家有 NOTICE.txt（Apache 两家）则指向它，无（MIT 三家）则为

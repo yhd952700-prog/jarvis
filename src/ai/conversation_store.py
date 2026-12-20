@@ -27,12 +27,24 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from ..common.atomic_write import describe_storage_failure, is_database_busy
 from ..common.data_paths import resolve_store_path
 from ..common.env_compat import platform_data_dir
+from ..common.search_tokens import expand_run as _expand_token_run
+from ..common.search_tokens import segment_text as _segment_text
+from ..common.search_tokens import token_runs as _token_runs
 from ..common.sqlite_no_mmap import apply_no_mmap
 from .observability import observe
 from .audit import audited
 from .context_budget import SUMMARY_MAX_CHARS, deterministic_summary
+from ..integrations.hermes.session_lifecycle import (
+    auto_title_allowed,
+    clean_activity_label,
+    clean_end_reason,
+    next_title_in_lineage,
+    validate_auto_title_source,
+    validate_title_source,
+)
 
 logger = logging.getLogger(__name__)
+
 
 
 class ConversationStoreError(RuntimeError):
@@ -42,6 +54,15 @@ class ConversationStoreError(RuntimeError):
     "历史没保存"翻译成 503 中文提示，而不是把英文 ``sqlite3.OperationalError``
     直接抛给用户。
     """
+
+
+class ChatSessionSpaceMismatch(ConversationStoreError):
+    """Session already bound to another Space; cross-Space lifecycle
+    operations fail closed (gateway maps this to a neutral 404)."""
+
+
+class ChatSessionEnded(ConversationStoreError):
+    """Lifecycle operation on an ended session (terminal state)."""
 
 
 # 默认落在项目根目录，而不是写死某一台机器的绝对路径：保留"数据不入库内"
@@ -133,10 +154,8 @@ DEFAULT_DB_PATH = _default_db_path()
 #   "搜索变慢"，而不是静默返回空结果。
 # * 索引表用 ``content=''`` + ``contentless_delete=1``：只存倒排表不存原文，
 #   50k 行实测索引 22MB（存原文的版本是 36MB+），且支持按 rowid 删除。
-_CJK_CHAR_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
-_FTS_TOKEN_RE = re.compile(
-    r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]+|[A-Za-z0-9_]+"
-)
+# 分词唯一权威：src/common/search_tokens.py（regex Unicode 脚本判定，
+# 全球扩展第二十三批分片 A 删手写 _CJK_CHAR_RE/_FTS_TOKEN_RE）。
 
 #: 建索引按块推进：单次请求/单次后台循环最多处理这么多行，
 #: 让首次搜索能明确汇报进度而不是"卡住不动"。
@@ -149,18 +168,8 @@ SHORT_QUERY_NOTICE = "单字查询用不了索引，改为逐行扫描，会明�
 
 
 def _fts_index_text(text: str) -> str:
-    """把原文转成 FTS5 索引文本（CJK 双字 + 拉丁词，小写化）。"""
-    parts: List[str] = []
-    for match in _FTS_TOKEN_RE.finditer(text or ""):
-        run = match.group(0)
-        if _CJK_CHAR_RE.match(run):
-            if len(run) == 1:
-                parts.append(run)
-            else:
-                parts.append(" ".join(run[i:i + 2] for i in range(len(run) - 1)))
-        else:
-            parts.append(run.lower())
-    return " ".join(parts)
+    """把原文转成 FTS5 索引文本（无空格脚本双字 + 其余原词，小写化）。"""
+    return _segment_text(text or "")
 
 
 def _fts_query(text: str) -> Optional[str]:
@@ -168,15 +177,11 @@ def _fts_query(text: str) -> Optional[str]:
     terms: List[str] = []
     for token in (text or "").split():
         pieces: List[str] = []
-        for match in _FTS_TOKEN_RE.finditer(token):
-            run = match.group(0)
-            if _CJK_CHAR_RE.match(run):
-                if len(run) == 1:
-                    # bigram 索引里没有单字 token，硬查只会得到空结果。
-                    return None
-                pieces.extend(run[i:i + 2] for i in range(len(run) - 1))
-            else:
-                pieces.append(run.lower())
+        for run in _token_runs(token):
+            if run.bigram and len(run.text) == 1:
+                # bigram 索引里没有单字 token，硬查只会得到空结果。
+                return None
+            pieces.extend(_expand_token_run(run))
         if pieces:
             terms.append('"' + " ".join(pieces) + '"')
     return " AND ".join(terms) if terms else None
@@ -184,7 +189,7 @@ def _fts_query(text: str) -> Optional[str]:
 
 def _query_terms(text: str) -> List[str]:
     """摘要用的查询词（保留中文、英文、数字，忽略其它标点）。"""
-    return [m.group(0) for m in _FTS_TOKEN_RE.finditer(text or "")]
+    return [run.text for run in _token_runs(text or "")]
 
 
 def _snippet(content: str, query: str, width: int = 60) -> str:
@@ -260,12 +265,19 @@ def agent_id_from_session_key(
     return "jarvis"
 
 
+_CHAT_SESSION_COLS = (
+    "session_id, agent_id, owner_principal, title, archived, space_id,"
+    " created_at, updated_at, title_source, lifecycle_status, end_reason,"
+    " ended_at, activity_label, activity_at, parent_session_id, source"
+)
+
+
 def _chat_session_dict(row: Sequence[Any]) -> Dict[str, Any]:
     session_id, agent_id, owner, title, archived = row[:5]
-    if len(row) > 7:  # 新 SELECT: archived, space_id, created, updated
-        space_id, created, updated = row[5], row[6], row[7]
-    else:
-        created, updated, space_id = row[5], row[6], None
+    space_id, created, updated = row[5], row[6], row[7]
+    extra = list(row[8:16]) + [None] * max(0, 16 - len(row))
+    (title_source, lifecycle, end_reason, ended_at, activity_label,
+     activity_at, parent_session_id, source) = extra[:8]
     return {
         "session_id": str(session_id),
         "bare_session_id": _bare_session_from_key(
@@ -278,6 +290,16 @@ def _chat_session_dict(row: Sequence[Any]) -> Dict[str, Any]:
         "space_id": space_id,
         "created_at": float(created or 0),
         "updated_at": float(updated or 0),
+        # Hermes lifecycle model (core fusion batch3 D): title provenance,
+        # terminal ended state, bounded activity label, lineage parent.
+        "title_source": str(title_source or "") or None,
+        "lifecycle_status": str(lifecycle or "active"),
+        "end_reason": str(end_reason or ""),
+        "ended_at": float(ended_at or 0),
+        "activity_label": str(activity_label or ""),
+        "activity_at": float(activity_at or 0),
+        "parent_session_id": str(parent_session_id or ""),
+        "source": str(source or ""),
     }
 
 
@@ -426,8 +448,8 @@ class ConversationStore:
                 cursor = self._conn.execute(
                     "INSERT OR IGNORE INTO chat_sessions "
                     "(session_id, agent_id, owner_principal, title,"
-                    " archived, created_at, updated_at) "
-                    "VALUES (?, ?, ?, ?, 0, ?, ?)",
+                    " archived, created_at, updated_at, title_source) "
+                    "VALUES (?, ?, ?, ?, 0, ?, ?, ?)",
                     (
                         key,
                         agent_id_from_session_key(key, owner_text),
@@ -435,6 +457,8 @@ class ConversationStore:
                         str(title or ""),
                         float(created or 0),
                         float(updated or 0),
+                        # Legacy titles table held manual renames only.
+                        "user" if str(title or "").strip() else "",
                     ),
                 )
                 inserted += cursor.rowcount
@@ -489,6 +513,9 @@ class ConversationStore:
         agent_id: Optional[str] = None,
         title: Optional[str] = None,
         space_id: Optional[str] = None,
+        source: str = "",
+        parent_session_id: str = "",
+        title_source: str = "",
     ) -> str:
         """登记/刷新一行 chat_sessions（调用方持锁、负责 commit）。
 
@@ -512,11 +539,24 @@ class ConversationStore:
                 resolved_space = resolve_bot_space(resolved_agent)
             except Exception:
                 resolved_space = None
+        # Space binding is write-once: an explicit Space that differs
+        # from the bound Space is a cross-Space operation, fail closed.
+        # (Bot-derived space only fills a NULL binding, never rebinds.)
+        explicit_space = str(space_id or "").strip() or None
+        existing = self._conn.execute(
+            "SELECT space_id FROM chat_sessions WHERE session_id = ?",
+            (key,),
+        ).fetchone()
+        if (existing is not None and existing[0] and explicit_space
+                and str(existing[0]) != explicit_space):
+            raise ChatSessionSpaceMismatch(
+                "chat session is bound to another Space")
         now = time.time()
         self._conn.execute(
             "INSERT INTO chat_sessions "
             "(session_id, agent_id, owner_principal, title, archived,"
-            " space_id, created_at, updated_at) VALUES (?, ?, ?, ?, 0, ?, ?, ?) "
+            " space_id, created_at, updated_at, title_source, source,"
+            " parent_session_id) VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?) "
             "ON CONFLICT(session_id) DO UPDATE SET "
             "agent_id = CASE WHEN excluded.agent_id != 'jarvis'"
             " THEN excluded.agent_id ELSE chat_sessions.agent_id END, "
@@ -526,11 +566,19 @@ class ConversationStore:
             " ELSE chat_sessions.owner_principal END, "
             "title = CASE WHEN ? IS NOT NULL THEN excluded.title"
             " ELSE chat_sessions.title END, "
-            "space_id = CASE WHEN excluded.space_id IS NOT NULL"
+            "title_source = CASE WHEN ? IS NOT NULL AND excluded.title_source != ''"
+            " THEN excluded.title_source ELSE chat_sessions.title_source END, "
+            "space_id = CASE WHEN chat_sessions.space_id IS NULL"
             " THEN excluded.space_id ELSE chat_sessions.space_id END, "
+            "source = CASE WHEN chat_sessions.source = ''"
+            " THEN excluded.source ELSE chat_sessions.source END, "
+            "parent_session_id = CASE WHEN chat_sessions.parent_session_id = ''"
+            " THEN excluded.parent_session_id"
+            " ELSE chat_sessions.parent_session_id END, "
             "updated_at = excluded.updated_at",
             (key, resolved_agent, owner, str(title or ""),
-             resolved_space, now, now, title),
+             resolved_space, now, now, title_source, str(source or ""),
+             str(parent_session_id or ""), title, title),
         )
         return key
 
@@ -541,6 +589,8 @@ class ConversationStore:
         agent_id: Optional[str] = None,
         title: Optional[str] = None,
         space_id: Optional[str] = None,
+        source: str = "",
+        parent_session_id: str = "",
     ) -> Dict[str, Any]:
         """登记一个 ChatSession（发送/历史路径调用，幂等）。
 
@@ -551,7 +601,9 @@ class ConversationStore:
         with self._lock:
             try:
                 key = self._upsert_chat_session_conn(
-                    session_id, owner_principal, agent_id, title, space_id
+                    session_id, owner_principal, agent_id, title, space_id,
+                    source=source, parent_session_id=parent_session_id,
+                    title_source="user" if title else "",
                 )
                 self._conn.commit()
             except (sqlite3.Error, OSError) as exc:
@@ -561,6 +613,114 @@ class ConversationStore:
         row = self.get_chat_session(key)
         assert row is not None
         return row
+
+    def create_session(
+        self,
+        session_id: str,
+        source: str,
+        *,
+        owner_principal: str = "",
+        agent_id: Optional[str] = None,
+        space_id: Optional[str] = None,
+        parent_session_id: str = "",
+        display_name: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Hermes create_session: idempotent registration with lifecycle
+        defaults (active, source, lineage parent, display title as a
+        user title). Re-creating never resets title/archived/lifecycle;
+        a different explicit Space fails closed."""
+        return self.register_chat_session(
+            session_id, owner_principal, agent_id=agent_id,
+            title=display_name, space_id=space_id, source=source,
+            parent_session_id=parent_session_id,
+        )
+
+    def _lifecycle_row(
+        self, session_id: str, space_id: Optional[str] = None
+    ) -> Dict[str, Any]:
+        row = self.get_chat_session(session_id)
+        if row is None:
+            raise ConversationStoreError("chat session not found")
+        explicit = str(space_id or "").strip() or None
+        if explicit and row.get("space_id") != explicit:
+            raise ChatSessionSpaceMismatch(
+                "chat session is bound to another Space")
+        return row
+
+    def touch_session_activity(
+        self, session_id: str, ts: Optional[float] = None, *,
+        description: Optional[str] = None, provenance: Optional[str] = None,
+        space_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Hermes touch_session_activity: bounded label + timestamp.
+        Ended sessions are terminal: late activity fails closed."""
+        row = self._lifecycle_row(session_id, space_id)
+        if row["lifecycle_status"] == "ended":
+            raise ChatSessionEnded("chat session has ended")
+        label = clean_activity_label(description or provenance or "")
+        when = float(ts or time.time())
+        with self._lock:
+            self._conn.execute(
+                "UPDATE chat_sessions SET activity_label = ?,"
+                " activity_at = ? WHERE session_id = ?",
+                (label, when, row["session_id"]),
+            )
+            self._conn.commit()
+        return self.get_chat_session(row["session_id"])
+
+    def clear_session_activity_labels(
+        self, session_id: str, space_id: Optional[str] = None
+    ) -> Dict[str, Any]:
+        row = self._lifecycle_row(session_id, space_id)
+        with self._lock:
+            self._conn.execute(
+                "UPDATE chat_sessions SET activity_label = ''"
+                " WHERE session_id = ?",
+                (row["session_id"],),
+            )
+            self._conn.commit()
+        return self.get_chat_session(row["session_id"])
+
+    def end_session(
+        self, session_id: str, end_reason: str,
+        space_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Hermes end_session: terminal, idempotent (first end wins)."""
+        row = self._lifecycle_row(session_id, space_id)
+        if row["lifecycle_status"] == "ended":
+            return row
+        with self._lock:
+            self._conn.execute(
+                "UPDATE chat_sessions SET lifecycle_status = 'ended',"
+                " end_reason = ?, ended_at = ?, updated_at = ?"
+                " WHERE session_id = ? AND lifecycle_status != 'ended'",
+                (clean_end_reason(end_reason), time.time(), time.time(),
+                 row["session_id"]),
+            )
+            self._conn.commit()
+        return self.get_chat_session(row["session_id"])
+
+    def session_lifecycle_statuses(
+        self, session_ids: Sequence[str]
+    ) -> Dict[str, str]:
+        ids = [str(s) for s in (session_ids or []) if s]
+        if not ids:
+            return {}
+        marks = ",".join("?" for _ in ids)
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT session_id, lifecycle_status FROM chat_sessions"
+                f" WHERE session_id IN ({marks})",
+                ids,
+            ).fetchall()
+        return {str(r[0]): str(r[1] or "active") for r in rows}
+
+    def get_next_title_in_lineage(self, base_title: str) -> str:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT title FROM chat_sessions WHERE title != ''"
+            ).fetchall()
+        return next_title_in_lineage(base_title, [r[0] for r in rows])
 
     def get_chat_session(
         self, session_id: str, owner_principal: Optional[str] = None
@@ -577,8 +737,7 @@ class ConversationStore:
         with self._lock:
             for candidate in dict.fromkeys(candidates):
                 row = self._conn.execute(
-                    "SELECT session_id, agent_id, owner_principal, title,"
-                    " archived, space_id, created_at, updated_at FROM chat_sessions"
+                    f"SELECT {_CHAT_SESSION_COLS} FROM chat_sessions"
                     " WHERE session_id = ?",
                     (candidate,),
                 ).fetchone()
@@ -586,8 +745,7 @@ class ConversationStore:
                     return _chat_session_dict(row)
             if not owner_principal and not raw.startswith("jarvis-"):
                 rows = self._conn.execute(
-                    "SELECT session_id, agent_id, owner_principal, title,"
-                    " archived, space_id, created_at, updated_at FROM chat_sessions"
+                    f"SELECT {_CHAT_SESSION_COLS} FROM chat_sessions"
                 ).fetchall()
                 suffix = f"-{raw}"
                 hits = [r for r in rows if str(r[0]).endswith(suffix)]
@@ -619,8 +777,7 @@ class ConversationStore:
         where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
         with self._lock:
             rows = self._conn.execute(
-                "SELECT session_id, agent_id, owner_principal, title,"
-                " archived, space_id, created_at, updated_at FROM chat_sessions"
+                f"SELECT {_CHAT_SESSION_COLS} FROM chat_sessions"
                 + where
                 + " ORDER BY updated_at DESC, session_id ASC",
                 params,
@@ -766,7 +923,15 @@ class ConversationStore:
                     archived INTEGER NOT NULL DEFAULT 0,
                     space_id TEXT,
                     created_at REAL NOT NULL DEFAULT (strftime('%s', 'now')),
-                    updated_at REAL NOT NULL DEFAULT (strftime('%s', 'now'))
+                    updated_at REAL NOT NULL DEFAULT (strftime('%s', 'now')),
+                    title_source TEXT NOT NULL DEFAULT '',
+                    lifecycle_status TEXT NOT NULL DEFAULT 'active',
+                    end_reason TEXT NOT NULL DEFAULT '',
+                    ended_at REAL NOT NULL DEFAULT 0,
+                    activity_label TEXT NOT NULL DEFAULT '',
+                    activity_at REAL NOT NULL DEFAULT 0,
+                    parent_session_id TEXT NOT NULL DEFAULT '',
+                    source TEXT NOT NULL DEFAULT ''
                 );
                 CREATE INDEX IF NOT EXISTS idx_chat_sessions_owner
                     ON chat_sessions(owner_principal, updated_at DESC);
@@ -863,6 +1028,22 @@ class ConversationStore:
                 self._conn.execute(
                     "ALTER TABLE chat_sessions ADD COLUMN space_id TEXT"
                 )
+            # Hermes lifecycle columns (core fusion batch3 D): add-only,
+            # old rows default active with no title provenance.
+            for _col, _ddl in (
+                ("title_source", "TEXT NOT NULL DEFAULT ''"),
+                ("lifecycle_status", "TEXT NOT NULL DEFAULT 'active'"),
+                ("end_reason", "TEXT NOT NULL DEFAULT ''"),
+                ("ended_at", "REAL NOT NULL DEFAULT 0"),
+                ("activity_label", "TEXT NOT NULL DEFAULT ''"),
+                ("activity_at", "REAL NOT NULL DEFAULT 0"),
+                ("parent_session_id", "TEXT NOT NULL DEFAULT ''"),
+                ("source", "TEXT NOT NULL DEFAULT ''"),
+            ):
+                if _col not in _cs_cols2:
+                    self._conn.execute(
+                        f"ALTER TABLE chat_sessions ADD COLUMN {_col} {_ddl}"
+                    )
             self._conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_chat_sessions_space "
                 "ON chat_sessions(space_id, updated_at DESC)"
@@ -1771,26 +1952,19 @@ class ConversationStore:
         }
 
     def set_session_title(self, principal_id: str, title: str) -> None:
-        """给一个会话记一个人工标题（重命名）。
+        """人工重命名（Hermes set_session_title, title_source='user')。
 
-        标题只覆盖展示名，不动任何历史行；没改过名的会话读到空串，
-        调用方按首条消息派生默认标题（旧行为，不编标题）。
+        chat_sessions.title 是标题唯一权威；旧
+        conversation_session_titles 表只作 legacy 导入源（init 回填），
+        不再双写。没改过名的会话读到空串，调用方派生默认标题。
         """
         title = str(title or "").strip()
         if not title:
             raise ConversationStoreError("会话标题不能为空")
         with self._lock:
             try:
-                self._conn.execute(
-                    "INSERT INTO conversation_session_titles "
-                    "(principal_id, title, updated_at) VALUES (?, ?, strftime('%s', 'now')) "
-                    "ON CONFLICT(principal_id) DO UPDATE SET "
-                    "title = excluded.title, updated_at = excluded.updated_at",
-                    (principal_id, title),
-                )
-                # 标题同步进 ChatSession 实体（不存在则登记一行）。
                 self._upsert_chat_session_conn(
-                    principal_id, "", title=title
+                    principal_id, "", title=title, title_source="user"
                 )
                 self._conn.commit()
             except (sqlite3.Error, OSError) as exc:
@@ -1798,17 +1972,54 @@ class ConversationStore:
                     self._write_failure_message(exc)
                 ) from exc
 
-    def get_session_title(self, principal_id: str) -> str:
-        """读人工标题；没改过名返回空串（调用方再派生默认标题）。"""
+    def set_auto_title(
+        self, principal_id: str, title: str, *, source: str
+    ) -> str:
+        """Hermes set_auto_title: derived/llm only, never overwrites a
+        user title. Returns the effective title."""
+        validate_auto_title_source(source)
+        title = str(title or "").strip()
+        if not title:
+            raise ConversationStoreError("会话标题不能为空")
+        row = self.get_chat_session(principal_id)
+        current = row["title"] if row else ""
+        current_source = row["title_source"] if row else None
+        if not auto_title_allowed(current, current_source):
+            return current
         with self._lock:
-            row = self._conn.execute(
-                "SELECT title FROM conversation_session_titles WHERE principal_id = ?",
-                (principal_id,),
-            ).fetchone()
-        return str(row[0]) if row and row[0] else ""
+            self._upsert_chat_session_conn(
+                principal_id, "", title=title, title_source=source)
+            self._conn.commit()
+        return title
+
+    def get_session_title(self, principal_id: str) -> str:
+        """读标题（唯一权威 chat_sessions）；无标题返回空串。"""
+        row = self.get_chat_session(principal_id)
+        return row["title"] if row else ""
+
+    def get_session_title_source(
+        self, principal_id: str
+    ) -> Optional[str]:
+        row = self.get_chat_session(principal_id)
+        if row is None or not row["title"]:
+            return None
+        return row["title_source"]
+
+    def set_session_title_source(
+        self, principal_id: str, source: str
+    ) -> None:
+        validate_title_source(source)
+        row = self._lifecycle_row(principal_id)
+        with self._lock:
+            self._conn.execute(
+                "UPDATE chat_sessions SET title_source = ?"
+                " WHERE session_id = ?",
+                (source, row["session_id"]),
+            )
+            self._conn.commit()
 
     def clear_session_title(self, principal_id: str) -> None:
-        """删掉人工标题（会话删除时调用，标题不残留）。"""
+        """删掉标题（会话删除时调用，标题不残留；legacy 行一并清）。"""
         with self._lock:
             try:
                 self._conn.execute(
@@ -1816,7 +2027,7 @@ class ConversationStore:
                     (principal_id,),
                 )
                 self._conn.execute(
-                    "UPDATE chat_sessions SET title = ''"
+                    "UPDATE chat_sessions SET title = '', title_source = ''"
                     " WHERE session_id = ?",
                     (principal_id,),
                 )

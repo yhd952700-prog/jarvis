@@ -4,7 +4,7 @@
 「目标 → 任务」工作流实现：
 
 - ``src/ai/goal_task_graph.py``    —— 手写 DAG，**SSOT 权威**
-- ``src/ai/langgraph_workflow.py`` —— LangGraph 状态机，**已评估、未采纳**
+- ``src/ai/langgraph_workflow.py`` —— LangGraph 状态机，**已评估未采纳、已于 B-15 删除**
 
 本测试钉死该归属，防止有人在不动 SSOT 的情况下静默翻转权威（或反过来，
 改了权威却忘了同步标注与文档）。
@@ -65,8 +65,8 @@ def test_handrolled_engine_is_importable_and_exposes_goaltaskgraph():
     assert GoalTaskGraph is not None
 
 
-def test_langgraph_engine_declares_itself_experimental():
-    """备选引擎必须自报 experimental —— runtime 可观测的常量，不是 docstring。"""
-    from src.ai import langgraph_workflow
-
-    assert getattr(langgraph_workflow, "ENGINE_AUTHORITY", None) == "experimental"
+def test_langgraph_shadow_engine_is_deleted():
+    """B-15：shadow 引擎文件已删，src/ 不得再有 langgraph 导入。"""
+    assert not (_REPO_ROOT / "src" / "ai" / "langgraph_workflow.py").exists()
+    assert not (_REPO_ROOT / "src" / "ai" / "langgraph_shadow.py").exists()
+    assert not (_REPO_ROOT / "src" / "ai" / "langgraph_checkpoint.py").exists()

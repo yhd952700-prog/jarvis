@@ -144,7 +144,6 @@ def test_stores_follow_the_data_root(monkeypatch, tmp_path):
     from src.security.audit_policy import get_audit_kernel
     from src.security.encryption import resolve_master_key_file
     from src.security.jwt_handler import RevocationStore
-    from src.tasks.broker import default_queue_db
     from src.tasks.journal import task_journal_path
     from src.tasks.reminder_notify import default_reminder_outbox
     from src.tasks.reminders import default_reminders_db
@@ -166,7 +165,6 @@ def test_stores_follow_the_data_root(monkeypatch, tmp_path):
     assert _under(get_crypto_audit_logger()._hwm_path, data)
     assert _under(resolve_master_key_file(), data)
     for path in (
-        default_queue_db(),
         task_journal_path(),
         default_reminders_db(),
         default_reminder_outbox(),

@@ -114,7 +114,7 @@ def wake_status() -> Dict[str, Any]:
 # HTTP 路由（/v1/pet；挂载见 src/gateway/main.py，与 a2a/a2b 一样要人类登录）
 # ---------------------------------------------------------------------------
 
-router = APIRouter(prefix="/v1/pet", tags=["pet"])
+router = APIRouter(prefix="/v1/pet", tags=["pet"], deprecated=True)
 
 
 def _principal(context=Depends(require_account_principal)):

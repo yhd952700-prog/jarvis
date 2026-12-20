@@ -31,6 +31,7 @@ import {
   SIGNATURE_HEADER,
   TIMESTAMP_WINDOW_MS,
   RpcError,
+  FORBIDDEN_STATE_WRITE_METHODS,
   isLoopbackAddress,
   signResponse,
   validate,
@@ -57,6 +58,8 @@ import { dispatchReminderTime } from "./reminder-time.ts";
 import { dispatchBotPatrol } from "./bot-patrol.ts";
 import { dispatchAuditReconcile } from "./audit-reconcile.ts";
 import { dispatchDataRetention } from "./data-retention.ts";
+import { executeJob } from "./job.ts";
+import { dispatchKnowledgeAbstention } from "./knowledge-abstention.ts";
 
 interface BootConfig {
   token: string;
@@ -306,7 +309,8 @@ async function dispatch(
     case "reminders.parse":
     case "bot.patrol":
     case "audit.reconcile":
-    case "data.retention": {
+    case "data.retention":
+    case "knowledge.abstention": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -396,6 +400,12 @@ async function dispatch(
                                     method: params.op as string,
                                     params: params.payload as Record<string, unknown>,
                                   })
+                              : method === "knowledge.abstention"
+                                ? dispatchKnowledgeAbstention({
+                                    space_id: params.space_id as string,
+                                    method: params.op as string,
+                                    params: params.payload as Record<string, unknown>,
+                                  })
               : dispatchSecurity({
                   space_id: params.space_id as string,
                   method: params.op as string,
@@ -480,6 +490,19 @@ async function dispatch(
         const message = error instanceof Error ? error.message : String(error);
         throw new RpcError("CONTRACT_INVALID", `${name}: ${message}`, 400);
       }
+    }
+    case "job.execute": {
+      // Absorbed B-15 job surface: a Space claimed in the job
+      // envelope must be carried in the signed envelope and match
+      // it (same guard as the payload-space ops); a signed envelope
+      // Space with no matching job Space also fails closed.
+      // Spaceless jobs stay spaceless (Space layer proper is added
+      // later; mismatch already fails closed).
+      if ((params.space_id || envelopeSpaceId) &&
+          envelopeSpaceId !== params.space_id) {
+        throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
+      }
+      return executeJob(params);
     }
     case "shutdown":
       return { status: "shutting_down" };
@@ -631,6 +654,14 @@ async function main(): Promise<void> {
       replayCache.set(nonce, now + TIMESTAMP_WINDOW_MS * 2);
 
       const method = envelope.method as string;
+      if (FORBIDDEN_STATE_WRITE_METHODS.has(method)) {
+        throw new RpcError(
+          "METHOD_UNKNOWN",
+          `state-write method '${method}' is not in the dual-engine ` +
+            "contract: task/session/approval truth lives only in " +
+            "the Python main engine (anti double-write)",
+          403);
+      }
       const schema = METHOD_SCHEMAS[method];
       if (!schema) {
         throw new RpcError("METHOD_UNKNOWN", `unknown method '${method}'`, 404);

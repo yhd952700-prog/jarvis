@@ -401,3 +401,37 @@ def test_sidecar_writes_no_files(supervisor):
         if p.is_file()
     }
     assert after == before
+
+
+
+def test_job_execute_syntax_check_and_state_write_refused(supervisor):
+    """B-15 job contract in the single host (gov takeover D):
+    js.syntax_check compiles only, space claim must match the signed
+    envelope, unregistered capability and state-write methods are
+    refused explicitly."""
+    envelope = {
+        "bot_id": "bot-1", "task_id": "task-1", "session_id": "sess-1",
+        "idempotency_key": "idem-1", "capability": "js.syntax_check",
+        "deadline_ms": 5000, "payload": {"source": "const x = 1;"},
+    }
+    result = supervisor.call("job.execute", dict(envelope))
+    assert result["output"] == {"ok": True}
+    assert result["state_written"] is False
+    bad = supervisor.call(
+        "job.execute", {**envelope, "payload": {"source": "const = ;"}})
+    assert bad["output"]["ok"] is False
+    # Claimed Space without signed envelope Space: fail closed.
+    with pytest.raises(SidecarError):
+        supervisor.call(
+            "job.execute", {**envelope, "space_id": "space-a"})
+    spaced = supervisor.call(
+        "job.execute", {**envelope, "space_id": "space-a"},
+        space_id="space-a")
+    assert spaced["output"] == {"ok": True}
+    with pytest.raises(SidecarError) as excinfo:
+        supervisor.call(
+            "job.execute", {**envelope, "capability": "agent.step"})
+    assert "capability_not_registered" in str(excinfo.value)
+    with pytest.raises(SidecarError) as excinfo:
+        supervisor.call("task.create", {})
+    assert "state-write method" in str(excinfo.value)

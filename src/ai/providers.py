@@ -3,7 +3,7 @@
 This module provides configuration and instantiation of AI providers.
 Supports both MockProvider for development and real providers
 (OpenAI, Anthropic, Google, Ollama, Moonshot, DeepSeek) for production use.
-Also integrates with external frameworks: AutoGen, AG2, LangGraph.
+Also integrates with external frameworks: AutoGen, AG2.（LangGraph 集成面已于 B-15 删除）
 
 Usage:
    from ai.providers import get_provider
@@ -1897,7 +1897,6 @@ class ProviderType:
 class Framework:
     AUTOgen = "autogen"
     AG2 = "ag2"
-    LANGGRAPH = "langgraph"
 
 # Provider capability metadata
 
@@ -4284,29 +4283,6 @@ class AG2Integrator:
         )
 
 
-# LangGraph integrator
-class LangGraphIntegrator:
-    """Integration layer for LangGraph framework."""
-
-    def __init__(self, provider: BaseProvider):
-        self.provider = provider
-
-    def add_node(self, name: str, func) -> None:
-        """Add a LangGraph node using provider generation."""
-        def wrapped(**state):
-            return {"output": self.provider.generate(str(func(state)))}
-        # In real usage, this would be added to a StateGraph
-        return wrapped
-
-    def create_edge(self, source: str, target: str, condition: str = None) -> Dict[str, Any]:
-        """Create a LangGraph edge configuration."""
-        return {
-            "source": source,
-            "target": target,
-            "condition": condition or "always",
-        }
-
-
 #: 会被视为"非真实"的 provider 类型取值。
 #:
 #: 这不是一张"低质量 provider"名单，而是"接上去也不会产生真实模型调用"的名单。
@@ -4386,7 +4362,6 @@ class ProviderFactory:
     _integrators: Dict[str, type] = {
         Framework.AUTOgen: AutoGenIntegrator,
         Framework.AG2: AG2Integrator,
-        Framework.LANGGRAPH: LangGraphIntegrator,
     }
 
     @classmethod
@@ -4941,11 +4916,3 @@ def with_ag2(func):
         return integrator.dispatch_task(kwargs.get("agent", "default"), str(kwargs.get("task", "")), **kwargs)
     return wrapper
 
-
-def with_langgraph(func):
-    """Decorator to wrap functions for LangGraph integration."""
-    def wrapper(*args, **kwargs):
-        provider = get_provider()
-        integrator = ProviderFactory.create_integrator(Framework.LANGGRAPH, provider)
-        return integrator.add_node(kwargs.get("node_name", "default"), func)
-    return wrapper

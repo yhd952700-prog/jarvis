@@ -1,17 +1,11 @@
 """单进程本地排程器：定时执行 / 失败重试（指数退避）/ 死信。
 
-## 与 taskiq 的边界（不写两套调度逻辑）
+## 边界（唯一调度权威，B-09：taskiq 已删）
 
-| | taskiq（`src/tasks/sqlite_broker.py` + `src/workers/scheduler.py`） | 本模块 `LocalScheduler` |
-|---|---|---|
-| 范围 | 跨进程 / 多 worker 的任务队列与周期投递 | **单机本地**的时间点 / 延迟 / 重试 |
-| 触发 | 外部 `kick`、或 `LabelScheduleSource` 的固定 interval | `run_at` 绝对时间 / `delay_seconds` |
-| 重试 | 队列层不重试（重新投递靠 ack 语义） | 本模块内建指数退避 + 上限 + 死信 |
-| 状态 | `task_queue`（pending/running，ack 即删） | `local_jobs`（pending/running/retry_wait/completed/dead，**永久可查**） |
-
-一句话：**跨进程投递用 taskiq；需要「几点几分做什么 / 失败后退避重试 / 耗尽进死信」
-用本模块。** 不要把本模块的 `run_at` 调度搬到 taskiq 里重写，也不要用本模块
-承担跨机分发。
+单机时间点 / 延迟 / 周期自续排 / 失败指数退避重试 / 死信全归本
+模块；事件广播归 msg_bus，不用本模块做 pub/sub，也不用事件总线
+排队跑任务。状态 `local_jobs`（pending/running/retry_wait/
+completed/dead，永久可查）。
 
 ## 可靠性
 

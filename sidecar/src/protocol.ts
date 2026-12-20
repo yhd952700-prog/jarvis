@@ -209,6 +209,7 @@ export const METHOD_SCHEMAS: Record<
   "bot.patrol": opMethod(1),
   "audit.reconcile": opMethod(1),
   "data.retention": opMethod(1),
+  "knowledge.abstention": opMethod(1),
   "computer.lifecycle": opMethod(0),
   "approval.face": opMethod(0),
   "system.idle_sweep": {
@@ -249,6 +250,44 @@ export const METHOD_SCHEMAS: Record<
       additionalProperties: false,
     },
   },
+  // Stateless job execution absorbed from the governance B-15 job
+  // contract (takeover shard D): immutable envelope, capability
+  // allowlist (js.syntax_check), no state written. space_id optional
+  // passthrough; a claimed Space must be carried in the signed
+  // envelope and match it (enforced in server dispatch, same guard
+  // as the payload-space ops).
+  "job.execute": {
+    params: {
+      type: "object",
+      required: ["bot_id", "task_id", "session_id", "idempotency_key",
+        "capability", "deadline_ms"],
+      properties: {
+        bot_id: { type: "string", minLength: 1, maxLength: 128 },
+        task_id: { type: "string", minLength: 1, maxLength: 128 },
+        session_id: { type: "string", minLength: 1, maxLength: 128 },
+        idempotency_key: { type: "string", minLength: 1, maxLength: 128 },
+        capability: { type: "string", minLength: 1, maxLength: 64 },
+        deadline_ms: { type: "number", minimum: 0 },
+        space_id: { type: "string", minLength: 1, maxLength: 128 },
+        payload: { type: "object" },
+      },
+      additionalProperties: false,
+    },
+    result: {
+      type: "object",
+      required: ["task_id", "idempotency_key", "capability", "output",
+        "elapsed_ms", "state_written"],
+      properties: {
+        task_id: { type: "string", minLength: 1 },
+        idempotency_key: { type: "string", minLength: 1 },
+        capability: { type: "string", minLength: 1 },
+        output: { type: "object" },
+        elapsed_ms: { type: "integer", minimum: 0 },
+        state_written: { const: false },
+      },
+      additionalProperties: false,
+    },
+  },
   shutdown: {
     params: EMPTY_PARAMS,
     result: {
@@ -259,6 +298,18 @@ export const METHOD_SCHEMAS: Record<
     },
   },
 };
+
+
+// State-write methods do not exist in this contract (B-15 anti
+// double-write): task/session/approval truth lives only in Python.
+// Receiving one is a double-write attempt and fails closed with an
+// explicit message, never a silent unknown-method shrug. Mirrored
+// in src/dual_engine/protocol.py (parity test locks the set).
+export const FORBIDDEN_STATE_WRITE_METHODS: ReadonlySet<string> = new Set([
+  "state.write", "task.create", "task.update", "task.delete",
+  "session.create", "session.update", "session.delete",
+  "approval.decide", "approval.create",
+]);
 
 export const REQUEST_ENVELOPE_SCHEMA: Schema = {
   type: "object",

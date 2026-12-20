@@ -21,6 +21,7 @@ on:
       - "src/ai/bot_patrol.py"
       - "src/workflow/audit_reconciliation.py"
       - "src/data_retention.py"
+      - "src/knowledge/abstention.py"
       - "packaging/dual-engine-manifest.json"
       - "packaging/stage_payload.py"
       - "packaging/toolchain.py"
@@ -57,6 +58,11 @@ on:
       - "pyproject.toml"
       - "uv.lock"
       - "src/common/install_manifest.py"
+      - "src/common/dual_engine_registry.py"
+      - "src/common/governance_authority.py"
+      - "src/observability/api_usage.py"
+      - "tests/governance/test_dual_engine_registry.py"
+      - "tests/governance/test_authority_registry.py"
       - "src/upgrade/archive.py"
       - "packaging/build_info.py"
       - "scripts/acceptance/install_lifecycle_e2e.ps1"
@@ -89,6 +95,11 @@ on:
       - "compliance/LICENSE-INVENTORY.json"
       - "compliance/LICENSE-INVENTORY.md"
       - "tests/w5_platform/test_e21_license_inventory.py"
+      - "installer/assets/BEFORE-INSTALL.txt"
+      - "src/common/http11_framing.py"
+      - "src/common/principal_names.py"
+      - "src/computer/guard.py"
+      - "scripts/jarvis_desktop.py"
   pull_request:
     paths:
       - "sidecar/**"
@@ -102,6 +113,7 @@ on:
       - "src/ai/bot_patrol.py"
       - "src/workflow/audit_reconciliation.py"
       - "src/data_retention.py"
+      - "src/knowledge/abstention.py"
       - "packaging/dual-engine-manifest.json"
       - "packaging/stage_payload.py"
       - "packaging/toolchain.py"
@@ -138,6 +150,11 @@ on:
       - "pyproject.toml"
       - "uv.lock"
       - "src/common/install_manifest.py"
+      - "src/common/dual_engine_registry.py"
+      - "src/common/governance_authority.py"
+      - "src/observability/api_usage.py"
+      - "tests/governance/test_dual_engine_registry.py"
+      - "tests/governance/test_authority_registry.py"
       - "src/upgrade/archive.py"
       - "packaging/build_info.py"
       - "scripts/acceptance/install_lifecycle_e2e.ps1"
@@ -170,6 +187,11 @@ on:
       - "compliance/LICENSE-INVENTORY.json"
       - "compliance/LICENSE-INVENTORY.md"
       - "tests/w5_platform/test_e21_license_inventory.py"
+      - "installer/assets/BEFORE-INSTALL.txt"
+      - "src/common/http11_framing.py"
+      - "src/common/principal_names.py"
+      - "src/computer/guard.py"
+      - "scripts/jarvis_desktop.py"
   workflow_dispatch:
 
 permissions:
@@ -238,6 +260,7 @@ jobs:
             tests/test_dual_engine_bot_patrol.py \
             tests/test_dual_engine_audit_reconcile.py \
             tests/test_dual_engine_data_retention.py \
+            tests/test_dual_engine_knowledge_abstention.py \
             tests/test_dual_engine_protocol_jsonschema_equivalence.py \
             tests/test_dual_engine_recovery.py \
             tests/test_dual_engine_routines_schedule.py \
@@ -245,6 +268,8 @@ jobs:
             tests/test_dual_engine_sidecar.py \
             tests/test_dual_engine_space_final.py \
             tests/test_sidecar_convergence.py \
+            tests/governance/test_dual_engine_registry.py \
+            tests/governance/test_authority_registry.py \
             tests/test_installer_required_files.py \
             tests/test_toolchain_pins.py \
             tests/test_installer_hash_check.py \

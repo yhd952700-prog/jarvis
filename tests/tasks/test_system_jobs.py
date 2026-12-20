@@ -1,9 +1,8 @@
-"""taskiq 退役第一步迁移测试（2026-12-17）。
+"""系统周期作业测试（B-09：taskiq 已删，LocalScheduler 单权威）。
 
 覆盖：slot/日期 job_key、seed 幂等、space_id=NULL、自续排链实跑、
-失败重试→死信→redrive 且不断链、legacy 开关不双投、审计
-fail-closed、handler 去 taskiq Context、默认投递走 LocalScheduler
-（子进程实证 scheduler 不再写 taskiq 队列）。
+失败重试→死信→redrive 且不断链、审计 fail-closed、旧 legacy env
+无作用、子进程实证 scheduler 本地投递且不建旧队列库。
 """
 
 from __future__ import annotations
@@ -30,7 +29,6 @@ from src.tasks.system_jobs import (
     recovery_slot,
     register_system_jobs,
     seed_system_jobs,
-    taskiq_legacy_enabled,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -74,20 +72,6 @@ async def _drive(scheduler, predicate, clock=None, timeout=5.0) -> bool:
 
 def _pending(scheduler, job_name):
     return [j for j in scheduler.list_jobs(PENDING, 50) if j["job_name"] == job_name]
-
-
-# ------------------------------------------------------------------ 开关
-
-
-def test_legacy_switch_default_local():
-    assert taskiq_legacy_enabled({}) is False
-    assert taskiq_legacy_enabled({"JARVIS_TASKIQ_LEGACY": "0"}) is False
-    assert taskiq_legacy_enabled({"JARVIS_TASKIQ_LEGACY": ""}) is False
-    assert taskiq_legacy_enabled({"JARVIS_TASKIQ_LEGACY": "1"}) is True
-    assert taskiq_legacy_enabled({"JARVIS_TASKIQ_LEGACY": " true "}) is True
-
-
-# ------------------------------------------------------------ key / 时刻
 
 
 def test_recovery_slot_key_derivation():
@@ -134,7 +118,6 @@ def test_next_audit_run_is_0330_utc():
 
 
 def test_seed_idempotent_system_space_null(tmp_path, monkeypatch):
-    monkeypatch.delenv("JARVIS_TASKIQ_LEGACY", raising=False)
     monkeypatch.setenv("JARVIS_RECOVERY_SCAN_INTERVAL", "300")
     clock = FakeClock(datetime(2026, 12, 17, 12, 0, 0))
     sched = _scheduler(tmp_path, clock)
@@ -158,18 +141,7 @@ def test_seed_idempotent_system_space_null(tmp_path, monkeypatch):
     sched.close()
 
 
-def test_seed_skipped_in_legacy_mode(tmp_path, monkeypatch):
-    monkeypatch.setenv("JARVIS_TASKIQ_LEGACY", "1")
-    clock = FakeClock(datetime(2026, 12, 17, 12, 0, 0))
-    sched = _scheduler(tmp_path, clock)
-    register_system_jobs(sched)
-    assert seed_system_jobs(sched) == []
-    assert sched.list_jobs() == []
-    sched.close()
-
-
 def test_register_local_jobs_includes_system_jobs(tmp_path, monkeypatch):
-    monkeypatch.delenv("JARVIS_TASKIQ_LEGACY", raising=False)
     from src.tasks.local_handlers import register_local_jobs, seed_local_jobs
 
     clock = FakeClock(datetime(2026, 12, 17, 12, 0, 0))
@@ -189,7 +161,6 @@ def test_register_local_jobs_includes_system_jobs(tmp_path, monkeypatch):
 
 
 async def test_recovery_chain_self_continues_one_pending(tmp_path, monkeypatch):
-    monkeypatch.delenv("JARVIS_TASKIQ_LEGACY", raising=False)
     monkeypatch.setenv("JARVIS_RECOVERY_SCAN_INTERVAL", "300")
     calls = []
 
@@ -215,7 +186,6 @@ async def test_recovery_chain_self_continues_one_pending(tmp_path, monkeypatch):
 
 
 async def test_audit_chain_runs_0330_utc_and_continues(tmp_path, monkeypatch):
-    monkeypatch.delenv("JARVIS_TASKIQ_LEGACY", raising=False)
     calls = []
 
     async def fake_audit(**kwargs):
@@ -242,7 +212,6 @@ async def test_audit_chain_runs_0330_utc_and_continues(tmp_path, monkeypatch):
 async def test_failure_retries_dead_letters_chain_survives_redrive(
     tmp_path, monkeypatch
 ):
-    monkeypatch.delenv("JARVIS_TASKIQ_LEGACY", raising=False)
     attempts = []
 
     async def failing_scan(**kwargs):
@@ -289,38 +258,10 @@ async def test_failure_retries_dead_letters_chain_survives_redrive(
     sched.close()
 
 
-async def test_legacy_mode_local_chain_dormant_no_double(tmp_path, monkeypatch):
+def test_no_legacy_switch(monkeypatch):
+    # B-09: 开关已删，旧 env 不改变 seed/执行行为。
     monkeypatch.setenv("JARVIS_TASKIQ_LEGACY", "1")
-    calls = []
-
-    async def fake_scan(**kwargs):
-        calls.append(kwargs)
-        return {"count": 0}
-
-    monkeypatch.setattr(system_jobs, "run_recovery_scan", fake_scan)
-    clock = FakeClock(datetime(2026, 12, 17, 12, 0, 0))
-    sched = _scheduler(tmp_path, clock)
-    register_system_jobs(sched)
-    # legacy 前遗留的本地链行：只续排不执行，不与 taskiq 双跑
-    slot = recovery_slot(clock(), 300)
-    job_id = sched.enqueue(
-        RECOVERY_SCAN_JOB,
-        run_at=clock(),
-        job_key=recovery_job_key(slot),
-        payload={"interval_seconds": 300, "slot": slot},
-        reentrant=True,
-        space_id=None,
-    )
-    assert await _drive(
-        sched, lambda: sched.get_job(job_id)["status"] == COMPLETED
-    )
-    assert calls == []
-    assert sched.get_job(job_id)["result"]["status"] == "skipped_legacy"
-    assert len(_pending(sched, RECOVERY_SCAN_JOB)) == 1  # 链保留，拨回即恢复
-    sched.close()
-
-
-# ------------------------------------------------------ 本体 / fail-closed
+    assert not hasattr(system_jobs, "taskiq_legacy_enabled")
 
 
 def test_system_jobs_module_has_no_taskiq_dependency():
@@ -330,13 +271,6 @@ def test_system_jobs_module_has_no_taskiq_dependency():
         if line.startswith(("import ", "from "))
     ]
     assert not any("taskiq" in line for line in import_lines)
-
-
-def test_handlers_no_longer_take_taskiq_context():
-    from src.tasks import handlers
-
-    for fn in (handlers.recovery_scan, handlers.audit_reconciliation_nightly):
-        assert "ctx" not in inspect.signature(fn).parameters
 
 
 async def test_audit_failure_is_fail_closed(tmp_path, monkeypatch):
@@ -357,20 +291,10 @@ async def test_audit_failure_is_fail_closed(tmp_path, monkeypatch):
     assert ran == []
 
 
-async def test_legacy_handler_entrypoints_still_work(tmp_path):
-    # 存量 taskiq 行排空/legacy 投递走的薄封装：无 Context 也能跑
-    from src.tasks import handlers
-
-    result = await handlers.recovery_scan(journal_path=str(tmp_path / "j.db"))
-    assert result["count"] == 0
-    assert result["task_id"]
-
-
 async def test_audit_early_execution_chain_survives(tmp_path, monkeypatch):
     # soak 2026-12-17 实证 bug：audit 行被提前执行（时钟回拨/人工提前
     # 触发）时，自续排按 now 派生与本行同 job_key 被去重，完成后零
     # pending、链静默死亡。修复：按本行 target_date 次日派生。
-    monkeypatch.delenv("JARVIS_TASKIQ_LEGACY", raising=False)
     calls = []
 
     async def fake_audit(**kwargs):
@@ -403,7 +327,6 @@ async def test_audit_early_execution_chain_survives(tmp_path, monkeypatch):
 async def test_recovery_early_execution_chain_survives(tmp_path, monkeypatch):
     # 同类：recovery 行 slot 在未来却被提前执行，下一 slot 须按
     # 本行 slot+1 派生，不能与本行同 key 被去重致链死亡。
-    monkeypatch.delenv("JARVIS_TASKIQ_LEGACY", raising=False)
     monkeypatch.setenv("JARVIS_RECOVERY_SCAN_INTERVAL", "300")
     calls = []
 
@@ -433,12 +356,12 @@ async def test_recovery_early_execution_chain_survives(tmp_path, monkeypatch):
     sched.close()
 
 
-# ------------------------------------------------- 子进程：默认不投 taskiq
+# ------------------------------------------------- 子进程：本地投递
 
 
-def test_scheduler_default_delivers_local_not_taskiq(tmp_path):
+def test_scheduler_delivers_local_only(tmp_path):
     env = os.environ.copy()
-    env.pop("JARVIS_TASKIQ_LEGACY", None)
+    env["JARVIS_TASKIQ_LEGACY"] = "1"  # 旧 env 已删，无作用
     env["JARVIS_TASK_BROKER"] = "sqlite"
     env["JARVIS_TASK_DB"] = str(tmp_path / "queue.db")
     env["JARVIS_TASK_JOURNAL"] = str(tmp_path / "tasks.journal")
@@ -489,12 +412,5 @@ def test_scheduler_default_delivers_local_not_taskiq(tmp_path):
             proc.kill()
             proc.communicate()
 
-    # taskiq 队列零新行：默认投递不双投
-    from src.tasks.sqlite_broker import SqliteTaskBroker
-
-    broker = SqliteTaskBroker(env["JARVIS_TASK_DB"])
-    try:
-        assert broker.pending_count() == 0
-        assert broker.running_count() == 0
-    finally:
-        asyncio.run(broker.shutdown())
+    # 旧 taskiq 队列库根本不建：无第二投递面
+    assert not Path(env["JARVIS_TASK_DB"]).exists()

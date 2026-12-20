@@ -1,5 +1,5 @@
 {
-  "count": 195,
+  "count": 177,
   "items": [
     {
       "license": "Apache-2.0",
@@ -443,13 +443,6 @@
       "version": "1.8.0"
     },
     {
-      "license": "BSD License",
-      "name": "jsonpatch",
-      "registered": true,
-      "risk": "low",
-      "version": "1.47"
-    },
-    {
       "license": "BSD-3-Clause",
       "name": "jsonpointer",
       "registered": true,
@@ -490,62 +483,6 @@
       "registered": true,
       "risk": "low",
       "version": "25.7.0"
-    },
-    {
-      "license": "MIT License",
-      "name": "langchain-core",
-      "registered": true,
-      "risk": "low",
-      "version": "1.8.0"
-    },
-    {
-      "license": "MIT License",
-      "name": "langchain-openai",
-      "registered": true,
-      "risk": "low",
-      "version": "1.7.4"
-    },
-    {
-      "license": "MIT License",
-      "name": "langchain-protocol",
-      "registered": true,
-      "risk": "low",
-      "version": "0.0.21"
-    },
-    {
-      "license": "MIT",
-      "name": "langgraph",
-      "registered": true,
-      "risk": "low",
-      "version": "1.2.21"
-    },
-    {
-      "license": "MIT",
-      "name": "langgraph-checkpoint",
-      "registered": true,
-      "risk": "low",
-      "version": "4.3.1"
-    },
-    {
-      "license": "MIT",
-      "name": "langgraph-prebuilt",
-      "registered": true,
-      "risk": "low",
-      "version": "1.1.1"
-    },
-    {
-      "license": "MIT",
-      "name": "langgraph-sdk",
-      "registered": true,
-      "risk": "low",
-      "version": "0.4.14"
-    },
-    {
-      "license": "MIT",
-      "name": "langsmith",
-      "registered": true,
-      "risk": "low",
-      "version": "0.14.17"
     },
     {
       "license": "BSD-3-Clause",
@@ -723,20 +660,6 @@
       "version": "0.66b2"
     },
     {
-      "license": "MPL-2.0 AND (Apache-2.0 OR MIT)",
-      "name": "orjson",
-      "registered": true,
-      "risk": "review",
-      "version": "3.13.0"
-    },
-    {
-      "license": "Apache-2.0 OR MIT",
-      "name": "ormsgpack",
-      "registered": true,
-      "risk": "low",
-      "version": "1.13.1"
-    },
-    {
       "license": "Apache-2.0 OR BSD-2-Clause",
       "name": "packaging",
       "registered": true,
@@ -861,13 +784,6 @@
       "registered": true,
       "risk": "low",
       "version": "3.12"
-    },
-    {
-      "license": "MIT",
-      "name": "pycron",
-      "registered": true,
-      "risk": "low",
-      "version": "3.3.0"
     },
     {
       "license": "MIT",
@@ -1234,32 +1150,11 @@
       "version": "26.1.0"
     },
     {
-      "license": "MIT",
-      "name": "taskiq",
-      "registered": true,
-      "risk": "low",
-      "version": "0.13.0"
-    },
-    {
-      "license": "MIT",
-      "name": "taskiq-dependencies",
-      "registered": true,
-      "risk": "low",
-      "version": "1.5.7"
-    },
-    {
       "license": "Apache-2.0",
       "name": "tenacity",
       "registered": true,
       "risk": "low",
       "version": "9.1.4"
-    },
-    {
-      "license": "MIT",
-      "name": "tiktoken",
-      "registered": true,
-      "risk": "low",
-      "version": "0.14.0"
     },
     {
       "license": "MIT",
@@ -1305,13 +1200,6 @@
     },
     {
       "license": "BSD-3-Clause",
-      "name": "uuid-utils",
-      "registered": true,
-      "risk": "low",
-      "version": "0.19.0"
-    },
-    {
-      "license": "BSD-3-Clause",
       "name": "uvicorn",
       "registered": true,
       "risk": "low",
@@ -1346,25 +1234,11 @@
       "version": "2.5.2"
     },
     {
-      "license": "BSD-2-Clause",
-      "name": "xxhash",
-      "registered": true,
-      "risk": "low",
-      "version": "4.1.0"
-    },
-    {
       "license": "Apache-2.0",
       "name": "yarl",
       "registered": true,
       "risk": "low",
       "version": "1.25.1"
-    },
-    {
-      "license": "BSD-3-Clause",
-      "name": "zstandard",
-      "registered": true,
-      "risk": "low",
-      "version": "0.25.0"
     }
   ],
   "registry": "oss-registry.yaml",

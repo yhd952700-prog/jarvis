@@ -1253,6 +1253,69 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-hermes-session-lifecycle@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "name": "hermes/session_lifecycle",
+      "version": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "description": "Ported from Hermes Agent (NousResearch/hermes-agent) as src/integrations/hermes/session_lifecycle.py; see src/integrations/hermes/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/NousResearch/hermes-agent/commit/f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-hermes-session-lifecycle@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "NousResearch/hermes-agent"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/integrations/hermes/session_lifecycle.py"
+        },
+        {
+          "name": "liuhao:jarvis-paths",
+          "value": "src/integrations/hermes/session_lifecycle.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "agent/runtime_session_lifecycle.py; agent/runtime_session_store.py; agent/session_persistence.py"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "JARVIS_HERMES_SESSION_LIFECYCLE_ENABLED (default on; explicit 0/false/no/off rolls back gateway lifecycle wiring: ended-session send refusal + activity touch; title single-authority convergence does not roll back to dual-write)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "wired default-on: register/create binds Space + touches activity, rename records title_source=user, chat/stream/presave refuse ended sessions (409 session_ended), sessions list returns additive lifecycle map. Frontend does not consume lifecycle fields yet (registered, not claimed)."
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/hermes/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/hermes/THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:generic/jarvis-port-hermes-skill-draft@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
       "name": "hermes/skill_draft",
       "version": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
@@ -2233,21 +2296,6 @@
       "version": "1.8.0"
     },
     {
-      "bom-ref": "requirements-L316",
-      "description": "requirements line 316: jsonpatch==1.47",
-      "externalReferences": [
-        {
-          "comment": "implicit dist url",
-          "type": "distribution",
-          "url": "https://pypi.org/simple/jsonpatch/"
-        }
-      ],
-      "name": "jsonpatch",
-      "purl": "pkg:pypi/jsonpatch@1.47",
-      "type": "library",
-      "version": "1.47"
-    },
-    {
       "bom-ref": "requirements-L320",
       "description": "requirements line 320: jsonpointer==3.12",
       "externalReferences": [
@@ -2336,126 +2384,6 @@
       "purl": "pkg:pypi/keyring@25.7.0",
       "type": "library",
       "version": "25.7.0"
-    },
-    {
-      "bom-ref": "requirements-L344",
-      "description": "requirements line 344: langchain-core==1.8.0",
-      "externalReferences": [
-        {
-          "comment": "implicit dist url",
-          "type": "distribution",
-          "url": "https://pypi.org/simple/langchain-core/"
-        }
-      ],
-      "name": "langchain-core",
-      "purl": "pkg:pypi/langchain-core@1.8.0",
-      "type": "library",
-      "version": "1.8.0"
-    },
-    {
-      "bom-ref": "requirements-L353",
-      "description": "requirements line 353: langchain-openai==1.7.4",
-      "externalReferences": [
-        {
-          "comment": "implicit dist url",
-          "type": "distribution",
-          "url": "https://pypi.org/simple/langchain-openai/"
-        }
-      ],
-      "name": "langchain-openai",
-      "purl": "pkg:pypi/langchain-openai@1.7.4",
-      "type": "library",
-      "version": "1.7.4"
-    },
-    {
-      "bom-ref": "requirements-L357",
-      "description": "requirements line 357: langchain-protocol==0.0.21",
-      "externalReferences": [
-        {
-          "comment": "implicit dist url",
-          "type": "distribution",
-          "url": "https://pypi.org/simple/langchain-protocol/"
-        }
-      ],
-      "name": "langchain-protocol",
-      "purl": "pkg:pypi/langchain-protocol@0.0.21",
-      "type": "library",
-      "version": "0.0.21"
-    },
-    {
-      "bom-ref": "requirements-L362",
-      "description": "requirements line 362: langgraph==1.2.21",
-      "externalReferences": [
-        {
-          "comment": "implicit dist url",
-          "type": "distribution",
-          "url": "https://pypi.org/simple/langgraph/"
-        }
-      ],
-      "name": "langgraph",
-      "purl": "pkg:pypi/langgraph@1.2.21",
-      "type": "library",
-      "version": "1.2.21"
-    },
-    {
-      "bom-ref": "requirements-L366",
-      "description": "requirements line 366: langgraph-checkpoint==4.3.1",
-      "externalReferences": [
-        {
-          "comment": "implicit dist url",
-          "type": "distribution",
-          "url": "https://pypi.org/simple/langgraph-checkpoint/"
-        }
-      ],
-      "name": "langgraph-checkpoint",
-      "purl": "pkg:pypi/langgraph-checkpoint@4.3.1",
-      "type": "library",
-      "version": "4.3.1"
-    },
-    {
-      "bom-ref": "requirements-L371",
-      "description": "requirements line 371: langgraph-prebuilt==1.1.1",
-      "externalReferences": [
-        {
-          "comment": "implicit dist url",
-          "type": "distribution",
-          "url": "https://pypi.org/simple/langgraph-prebuilt/"
-        }
-      ],
-      "name": "langgraph-prebuilt",
-      "purl": "pkg:pypi/langgraph-prebuilt@1.1.1",
-      "type": "library",
-      "version": "1.1.1"
-    },
-    {
-      "bom-ref": "requirements-L375",
-      "description": "requirements line 375: langgraph-sdk==0.4.14",
-      "externalReferences": [
-        {
-          "comment": "implicit dist url",
-          "type": "distribution",
-          "url": "https://pypi.org/simple/langgraph-sdk/"
-        }
-      ],
-      "name": "langgraph-sdk",
-      "purl": "pkg:pypi/langgraph-sdk@0.4.14",
-      "type": "library",
-      "version": "0.4.14"
-    },
-    {
-      "bom-ref": "requirements-L379",
-      "description": "requirements line 379: langsmith==0.14.17",
-      "externalReferences": [
-        {
-          "comment": "implicit dist url",
-          "type": "distribution",
-          "url": "https://pypi.org/simple/langsmith/"
-        }
-      ],
-      "name": "langsmith",
-      "purl": "pkg:pypi/langsmith@0.14.17",
-      "type": "library",
-      "version": "0.14.17"
     },
     {
       "type": "library",
@@ -3747,36 +3675,6 @@
       "version": "0.66b2"
     },
     {
-      "bom-ref": "requirements-L514",
-      "description": "requirements line 514: orjson==3.13.0",
-      "externalReferences": [
-        {
-          "comment": "implicit dist url",
-          "type": "distribution",
-          "url": "https://pypi.org/simple/orjson/"
-        }
-      ],
-      "name": "orjson",
-      "purl": "pkg:pypi/orjson@3.13.0",
-      "type": "library",
-      "version": "3.13.0"
-    },
-    {
-      "bom-ref": "requirements-L519",
-      "description": "requirements line 519: ormsgpack==1.13.1",
-      "externalReferences": [
-        {
-          "comment": "implicit dist url",
-          "type": "distribution",
-          "url": "https://pypi.org/simple/ormsgpack/"
-        }
-      ],
-      "name": "ormsgpack",
-      "purl": "pkg:pypi/ormsgpack@1.13.1",
-      "type": "library",
-      "version": "1.13.1"
-    },
-    {
       "bom-ref": "requirements-L523",
       "description": "requirements line 523: packaging==26.3",
       "externalReferences": [
@@ -4161,6 +4059,35 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-knowledge-abstention@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "name": "paperclip/dual-engine-knowledge-abstention",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "description": "Dual-engine component registered in compliance/DUAL-ENGINE-SBOM.json (upstream_core_port); bundled via packaging/dual-engine-manifest.json",
+      "purl": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-knowledge-abstention@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "properties": [
+        {
+          "name": "liuhao:registration",
+          "value": "compliance/DUAL-ENGINE-SBOM.json"
+        },
+        {
+          "name": "liuhao:dual-engine-type",
+          "value": "upstream_core_port"
+        },
+        {
+          "name": "liuhao:ported-into",
+          "value": "sidecar/src/knowledge-abstention.ts (IPC knowledge.abstention; Python adapter src/dual_engine/knowledge_abstention.py + src/knowledge/abstention.py)"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-workflow-definition@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
       "name": "paperclip/dual-engine-workflow-definition",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
@@ -4185,6 +4112,69 @@
           "license": {
             "id": "MIT"
           }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-paperclip-knowledge-abstention@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "name": "paperclip/knowledge_abstention",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "description": "Ported from Paperclip (paperclipai/paperclip) as src/dual_engine/knowledge_abstention.py; see src/integrations/paperclip/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/paperclipai/paperclip"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/paperclipai/paperclip/commit/76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-paperclip-knowledge-abstention@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "paperclipai/paperclip"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/dual_engine/knowledge_abstention.py"
+        },
+        {
+          "name": "liuhao:jarvis-paths",
+          "value": "src/dual_engine/knowledge_abstention.py; sidecar/src/knowledge-abstention.ts; src/knowledge/abstention.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "packages/shared/src/validators"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "none (dual-engine core, always on; sidecar unavailable fails closed, search raises)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "wired default on: knowledge search relevance abstention"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/paperclip/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/paperclip/THIRD_PARTY_NOTICES.md"
         }
       ]
     },
@@ -4505,21 +4495,6 @@
       "purl": "pkg:pypi/pycparser@3.12",
       "type": "library",
       "version": "3.12"
-    },
-    {
-      "bom-ref": "requirements-L608",
-      "description": "requirements line 608: pycron==3.3.0",
-      "externalReferences": [
-        {
-          "comment": "implicit dist url",
-          "type": "distribution",
-          "url": "https://pypi.org/simple/pycron/"
-        }
-      ],
-      "name": "pycron",
-      "purl": "pkg:pypi/pycron@3.3.0",
-      "type": "library",
-      "version": "3.3.0"
     },
     {
       "bom-ref": "requirements-L612",
@@ -6137,36 +6112,6 @@
       "version": "26.1.0"
     },
     {
-      "bom-ref": "requirements-L881",
-      "description": "requirements line 881: taskiq==0.13.0",
-      "externalReferences": [
-        {
-          "comment": "implicit dist url",
-          "type": "distribution",
-          "url": "https://pypi.org/simple/taskiq/"
-        }
-      ],
-      "name": "taskiq",
-      "purl": "pkg:pypi/taskiq@0.13.0",
-      "type": "library",
-      "version": "0.13.0"
-    },
-    {
-      "bom-ref": "requirements-L885",
-      "description": "requirements line 885: taskiq-dependencies==1.5.7",
-      "externalReferences": [
-        {
-          "comment": "implicit dist url",
-          "type": "distribution",
-          "url": "https://pypi.org/simple/taskiq-dependencies/"
-        }
-      ],
-      "name": "taskiq-dependencies",
-      "purl": "pkg:pypi/taskiq-dependencies@1.5.7",
-      "type": "library",
-      "version": "1.5.7"
-    },
-    {
       "bom-ref": "requirements-L889",
       "description": "requirements line 889: tenacity==9.1.4",
       "externalReferences": [
@@ -6180,21 +6125,6 @@
       "purl": "pkg:pypi/tenacity@9.1.4",
       "type": "library",
       "version": "9.1.4"
-    },
-    {
-      "bom-ref": "requirements-L895",
-      "description": "requirements line 895: tiktoken==0.14.0",
-      "externalReferences": [
-        {
-          "comment": "implicit dist url",
-          "type": "distribution",
-          "url": "https://pypi.org/simple/tiktoken/"
-        }
-      ],
-      "name": "tiktoken",
-      "purl": "pkg:pypi/tiktoken@0.14.0",
-      "type": "library",
-      "version": "0.14.0"
     },
     {
       "bom-ref": "requirements-L899",
@@ -6287,21 +6217,6 @@
       "version": "2.8.0"
     },
     {
-      "bom-ref": "requirements-L962",
-      "description": "requirements line 962: uuid-utils==0.19.0",
-      "externalReferences": [
-        {
-          "comment": "implicit dist url",
-          "type": "distribution",
-          "url": "https://pypi.org/simple/uuid-utils/"
-        }
-      ],
-      "name": "uuid-utils",
-      "purl": "pkg:pypi/uuid-utils@0.19.0",
-      "type": "library",
-      "version": "0.19.0"
-    },
-    {
       "bom-ref": "requirements-L967",
       "description": "requirements line 967: uvicorn==0.54.0",
       "externalReferences": [
@@ -6377,21 +6292,6 @@
       "version": "2.5.2"
     },
     {
-      "bom-ref": "requirements-L992",
-      "description": "requirements line 992: xxhash==4.1.0",
-      "externalReferences": [
-        {
-          "comment": "implicit dist url",
-          "type": "distribution",
-          "url": "https://pypi.org/simple/xxhash/"
-        }
-      ],
-      "name": "xxhash",
-      "purl": "pkg:pypi/xxhash@4.1.0",
-      "type": "library",
-      "version": "4.1.0"
-    },
-    {
       "bom-ref": "requirements-L997",
       "description": "requirements line 997: yarl==1.25.1",
       "externalReferences": [
@@ -6429,27 +6329,9 @@
           "value": "static"
         }
       ]
-    },
-    {
-      "bom-ref": "requirements-L1001",
-      "description": "requirements line 1001: zstandard==0.25.0",
-      "externalReferences": [
-        {
-          "comment": "implicit dist url",
-          "type": "distribution",
-          "url": "https://pypi.org/simple/zstandard/"
-        }
-      ],
-      "name": "zstandard",
-      "purl": "pkg:pypi/zstandard@0.25.0",
-      "type": "library",
-      "version": "0.25.0"
     }
   ],
   "dependencies": [
-    {
-      "ref": "requirements-L1001"
-    },
     {
       "ref": "requirements-L106"
     },
@@ -6598,9 +6480,6 @@
       "ref": "requirements-L311"
     },
     {
-      "ref": "requirements-L316"
-    },
-    {
       "ref": "requirements-L32"
     },
     {
@@ -6622,31 +6501,7 @@
       "ref": "requirements-L340"
     },
     {
-      "ref": "requirements-L344"
-    },
-    {
-      "ref": "requirements-L353"
-    },
-    {
-      "ref": "requirements-L357"
-    },
-    {
       "ref": "requirements-L36"
-    },
-    {
-      "ref": "requirements-L362"
-    },
-    {
-      "ref": "requirements-L366"
-    },
-    {
-      "ref": "requirements-L371"
-    },
-    {
-      "ref": "requirements-L375"
-    },
-    {
-      "ref": "requirements-L379"
     },
     {
       "ref": "requirements-L383"
@@ -6724,12 +6579,6 @@
       "ref": "requirements-L509"
     },
     {
-      "ref": "requirements-L514"
-    },
-    {
-      "ref": "requirements-L519"
-    },
-    {
       "ref": "requirements-L523"
     },
     {
@@ -6788,9 +6637,6 @@
     },
     {
       "ref": "requirements-L604"
-    },
-    {
-      "ref": "requirements-L608"
     },
     {
       "ref": "requirements-L612"
@@ -6967,16 +6813,7 @@
       "ref": "requirements-L877"
     },
     {
-      "ref": "requirements-L881"
-    },
-    {
-      "ref": "requirements-L885"
-    },
-    {
       "ref": "requirements-L889"
-    },
-    {
-      "ref": "requirements-L895"
     },
     {
       "ref": "requirements-L899"
@@ -7003,9 +6840,6 @@
       "ref": "requirements-L957"
     },
     {
-      "ref": "requirements-L962"
-    },
-    {
       "ref": "requirements-L967"
     },
     {
@@ -7022,9 +6856,6 @@
     },
     {
       "ref": "requirements-L988"
-    },
-    {
-      "ref": "requirements-L992"
     },
     {
       "ref": "requirements-L997"

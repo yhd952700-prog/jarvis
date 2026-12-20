@@ -7,7 +7,6 @@ from typing import List
 import pytest
 
 from src.knowledge.abstention import (
-    CALIBRATED_PROFILES,
     ENV_CALIBRATED_FOR,
     ENV_MIN_GAP,
     ENV_MIN_SIMILARITY,
@@ -17,7 +16,6 @@ from src.knowledge.abstention import (
     REASON_BELOW_THRESHOLD,
     REASON_EMPTY_CORPUS,
     STATUS_OK,
-    UNCALIBRATED_CONFIG,
     AbstentionConfig,
     assess_confidence,
     embedder_identity,
@@ -332,7 +330,7 @@ class TestCalibrationProvenance:
 
     def test_unknown_provider_gets_lenient_uncalibrated_gate(self):
         gate, meta = resolve_abstention_config("openai", "text-embedding-3-large")
-        assert gate == UNCALIBRATED_CONFIG
+        assert gate == AbstentionConfig(-1.0, 0.0, 0.85)
         assert meta["embedder"] == "openai:text-embedding-3-large"
         assert meta["calibrated"] is False
         assert meta["thresholds_from"] == "uncalibrated"
@@ -340,7 +338,7 @@ class TestCalibrationProvenance:
 
     def test_known_profiles_report_their_own_calibration(self):
         gate, meta = resolve_abstention_config("ollama", "nomic-embed-text")
-        assert gate == CALIBRATED_PROFILES["ollama:nomic-embed-text"]
+        assert gate == AbstentionConfig(0.65, 0.05, 0.85)
         assert meta["calibrated"] is True
         assert meta["thresholds_from"] == "ollama:nomic-embed-text"
 
@@ -364,7 +362,7 @@ class TestCalibrationProvenance:
         monkeypatch.setenv(ENV_STRONG_MATCH, "0.85")
 
         gate, meta = resolve_abstention_config("openai", "text-embedding-3-large")
-        assert gate == UNCALIBRATED_CONFIG
+        assert gate == AbstentionConfig(-1.0, 0.0, 0.85)
         assert meta["thresholds_from"] == "uncalibrated"
         assert "另一个 embedding" in meta["reason"]
 
@@ -375,7 +373,7 @@ class TestCalibrationProvenance:
         gate, meta = resolve_abstention_config(
             "openai", "text-embedding-3-large"
         )
-        assert gate == UNCALIBRATED_CONFIG
+        assert gate == AbstentionConfig(-1.0, 0.0, 0.85)
         assert meta["calibrated"] is False
         assert "半个校准" in meta["reason"]
 

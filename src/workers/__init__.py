@@ -1,9 +1,7 @@
-"""worker 进程（taskiq 消费者 / 调度器）。
+"""worker 进程（LocalScheduler 宿主，B-09：taskiq 已删）。
 
-* `runner.py`    —— `python -m src.workers.runner`
-* `scheduler.py` —— `python -m src.workers.scheduler`
-
-两者都由 `config/supervisor.conf` 拉起。
+* `scheduler.py` —— `python -m src.workers.scheduler`（supervisor 单实例）
+* `runner.py`    —— `python -m src.workers.runner`（备选宿主）
 """
 
 __all__ = []

@@ -1098,6 +1098,7 @@ class KnowledgeDocumentService:
             getattr(embedder, "name", None),
             getattr(embedder, "model", None),
             pinned=pinned,
+            space_id=(scope.space_id or None) if scope is not None else None,
         )
         query_vector = embedder.embed([query])[0]
         store_filter = scope.store_kwargs() if scope is not None else {}

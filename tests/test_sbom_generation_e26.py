@@ -101,9 +101,15 @@ def test_fresh_generation_matches_committed(tmp_path):
 def test_parse_requirements_counts():
     gen = _load_script()
     req = gen.parse_requirements(ROOT / "requirements.txt")
-    # 194 = 200 - 6（2026-12-19 全球扩展第四批分片 A 删 python-json-logger/
-    # langchain/langchain-community 及传递 classic/text-splitters/httpx-sse）
-    assert len(req) == 194
+    # 177 = 195 - 18（基线 60c31896 实测 195，旧断言 194 已漂移；
+    # B-09 删 taskiq/taskiq-dependencies/pycron，B-15 删 langgraph/
+    # langchain-core/langchain-openai/langchain-protocol/langgraph-*/
+    # langsmith 及孤儿传递 jsonpatch/orjson/ormsgpack/tiktoken/
+    # uuid-utils/xxhash/zstandard）
+    assert len(req) == 177
+    assert "taskiq" not in req
+    assert "langgraph" not in req
+    assert "langchain-core" not in req
     assert "python-json-logger" not in req
     assert "langchain" not in req
     assert "langchain-community" not in req

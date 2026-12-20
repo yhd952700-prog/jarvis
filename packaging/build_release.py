@@ -276,9 +276,12 @@ def _stage_linux_app_tree(app_dir: Path, *, version: str, released_at: str) -> D
     """
     stage = _load_stage_payload()
     from src.upgrade.console_contract import (  # noqa: E402
+        CONTRACT_RELPATH,
+        FRONTEND_CONTRACT_RELPATH,
         build_stamp,
         console_files_under,
         read_backend_contract_from_source,
+        ui2_files_under,
     )
 
     _log("[3/6] 组装 Linux 探测安装树（复用 stage_payload 复制逻辑，跳过 Windows 部分）")
@@ -321,22 +324,26 @@ def _stage_linux_app_tree(app_dir: Path, *, version: str, released_at: str) -> D
     backend_contract = read_backend_contract_from_source(
         (app_dir / "src" / "gateway" / "contract.py").read_text(encoding="utf-8")
     )
-    console_files = console_files_under({
-        path.relative_to(app_dir).as_posix(): path.read_bytes()
-        for path in (app_dir / "console").rglob("*")
-        if path.is_file()
-    })
+    def _tree_files(tree: str) -> Dict[str, bytes]:
+        return {
+            path.relative_to(app_dir).as_posix(): path.read_bytes()
+            for path in (app_dir / tree).rglob("*")
+            if path.is_file()
+        }
+
     console_stamp = build_stamp(
-        console_files, backend_contract=backend_contract,
+        console_files_under(_tree_files("console")),
+        backend_contract=backend_contract,
         version=version, built_at=released_at,
+        ui2_files=ui2_files_under(_tree_files("ui2-workbench")),
     )
-    (app_dir / "console" / "console-contract.json").write_text(
-        json.dumps(console_stamp, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
+    stamp_text = json.dumps(console_stamp, ensure_ascii=False, indent=2) + "\n"
+    (app_dir / FRONTEND_CONTRACT_RELPATH).write_text(stamp_text, encoding="utf-8")
+    (app_dir / CONTRACT_RELPATH).write_text(stamp_text, encoding="utf-8")
     _log(
-        f"      console 契约签章 -> api_contract={console_stamp['api_contract']}，"
-        f"指纹 {console_stamp['console_fingerprint'][:12]}…"
+        f"      前端契约签章 -> api_contract={console_stamp['api_contract']}，"
+        f"console 指纹 {console_stamp['console_fingerprint'][:12]}…，"
+        f"ui2 指纹 {console_stamp['ui2_fingerprint'][:12]}…"
     )
     script_count = stage._copy_scripts(app_dir)
     _log(f"      scripts  -> {script_count} 个文件")

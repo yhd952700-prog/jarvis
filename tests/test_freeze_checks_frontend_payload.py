@@ -35,23 +35,40 @@ def _build_tree(tmp_path: Path, gate) -> tuple[Path, Path]:
     (dist / "index.html").write_text("<html></html>", encoding="utf-8")
     (dist / "assets" / "app.js").write_text("console.log(1)", encoding="utf-8")
 
+    ui2 = repo / "ui2-workbench"
+    ui2.mkdir(parents=True)
+    (ui2 / "index.html").write_text("<html>ui2</html>", encoding="utf-8")
+
     app = tmp_path / "payload" / "app"
     (app / "console" / "assets").mkdir(parents=True)
     (app / "console" / "index.html").write_text("<html></html>", encoding="utf-8")
     (app / "console" / "assets" / "app.js").write_text("console.log(1)", encoding="utf-8")
+    (app / "ui2-workbench").mkdir(parents=True)
+    (app / "ui2-workbench" / "index.html").write_text(
+        "<html>ui2</html>", encoding="utf-8")
 
     pairs = [
         ("console/" + path.relative_to(dist).as_posix(), gate._sha256_file(path))
         for path in dist.rglob("*")
         if path.is_file()
     ]
+    ui2_pairs = [
+        ("ui2-workbench/" + path.relative_to(ui2).as_posix(),
+         gate._sha256_file(path))
+        for path in ui2.rglob("*")
+        if path.is_file()
+    ]
     stamp = {
         "frontend_version": "0.1.1",
         "console_files": len(pairs),
         "console_fingerprint": gate._set_fingerprint(pairs),
+        "ui2_files": len(ui2_pairs),
+        "ui2_fingerprint": gate._set_fingerprint(ui2_pairs),
     }
+    stamp_text = json.dumps(stamp, ensure_ascii=False)
+    (app / "frontend-contract.json").write_text(stamp_text, encoding="utf-8")
     (app / "console" / "console-contract.json").write_text(
-        json.dumps(stamp, ensure_ascii=False), encoding="utf-8"
+        stamp_text, encoding="utf-8"
     )
     return repo, app
 
@@ -72,4 +89,28 @@ def test_missing_file_must_fail_even_when_count_compensated(gate, tmp_path):
     repo, app = _build_tree(tmp_path, gate)
     (app / "console" / "assets" / "app.js").unlink()
     (app / "console" / "assets" / "stale-index.js").write_text("old bundle", encoding="utf-8")
+    assert gate.check_frontend_payload(repo, app, "0.1.1") == 2
+
+
+def test_ui2_only_payload_passes_legacy_absent(gate, tmp_path):
+    """console 退役步3/4：ui2 齐全、旧 console 缺席不挡。"""
+    import shutil
+
+    repo, app = _build_tree(tmp_path, gate)
+    shutil.rmtree(app / "console")
+    assert gate.check_frontend_payload(repo, app, "0.1.1") == 0
+
+
+def test_missing_ui2_fails_even_with_legacy_present(gate, tmp_path):
+    import shutil
+
+    repo, app = _build_tree(tmp_path, gate)
+    shutil.rmtree(app / "ui2-workbench")
+    assert gate.check_frontend_payload(repo, app, "0.1.1") == 2
+
+
+def test_stamp_mirror_drift_fails(gate, tmp_path):
+    repo, app = _build_tree(tmp_path, gate)
+    (app / "console" / "console-contract.json").write_text(
+        "{}", encoding="utf-8")
     assert gate.check_frontend_payload(repo, app, "0.1.1") == 2

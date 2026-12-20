@@ -59,7 +59,6 @@ REQUIRED_MODULE_IMPORTS: Tuple[str, ...] = (
     "docx",
     "pypdf",
     "sqlalchemy",
-    "taskiq",
     "uvicorn",
     "dotenv",
     "aiosqlite",
@@ -88,7 +87,6 @@ REQUIRED_MEASURED_DISTS: Tuple[str, ...] = (
     "pypdf",
     "sqlalchemy",
     "greenlet",
-    "taskiq",
     "uvicorn",
     "python-dotenv",
     "aiosqlite",
@@ -568,10 +566,23 @@ def _dir_console_files(app_dir: Path) -> Dict[str, Tuple[str, int]]:
 
 
 def check_frontend_payload(repo: Path, app_dir: Path, version: str) -> int:
+    """前端 payload 同源门（console 退役步3/4 present-only）。
+
+    ui2-workbench 为硬门：payload 与当前工作树逐文件同源、签章
+    ui2 指纹一致。旧 console 在位才查（签章指纹 + 清单逐文件，
+    清单外只允许打包期注入的 console-contract.json）；缺席只
+    标注不挡。签章主址 frontend-contract.json、旧址镜像，两处
+    在位必须逐字节一致。
+    """
     tag = "gate-frontend"
-    contract_path = app_dir / "console" / "console-contract.json"
-    if not (app_dir / "console" / "index.html").is_file():
-        return _fail(tag, f"payload 缺少 console/index.html：{app_dir}")
+    primary = app_dir / "frontend-contract.json"
+    legacy = app_dir / CONSOLE_CONTRACT_REL
+    if primary.is_file() and legacy.is_file() \
+            and primary.read_bytes() != legacy.read_bytes():
+        return _fail(tag, "payload 两处契约签章不一致（过渡镜像漂移）。")
+    contract_path = primary if primary.is_file() else legacy
+    if not (app_dir / "ui2-workbench" / "index.html").is_file():
+        return _fail(tag, f"payload 缺少 ui2-workbench/index.html：{app_dir}")
     if not contract_path.is_file():
         return _fail(tag, f"payload 缺少契约签章 {contract_path}：无法确认前端与后端同源。")
     try:
@@ -586,19 +597,67 @@ def check_frontend_payload(repo: Path, app_dir: Path, version: str) -> int:
             "装完界面还是旧版（历史故障：包内容全新却同号 0.1.0）。",
         )
 
+    # ui2 硬门：与当前工作树逐文件同源 + 签章指纹。
+    ui2_dist = repo / "ui2-workbench"
+    if not (ui2_dist / "index.html").is_file():
+        return _fail(tag, f"当前工作树没有 ui2 构建产物 {ui2_dist}/index.html（未构建就被打包。）")
+    ui2_pairs = [
+        ("ui2-workbench/" + path.relative_to(ui2_dist).as_posix(),
+         _sha256_file(path))
+        for path in ui2_dist.rglob("*")
+        if path.is_file()
+    ]
+    ui2_payload = {
+        path.relative_to(app_dir).as_posix(): _sha256_file(path)
+        for path in (app_dir / "ui2-workbench").rglob("*")
+        if path.is_file()
+    }
+    ui2_expected = {rel: digest for rel, digest in ui2_pairs}
+    if ui2_payload != ui2_expected:
+        extra = sorted(set(ui2_payload) - set(ui2_expected))
+        missing = sorted(set(ui2_expected) - set(ui2_payload))
+        changed = sorted(
+            rel for rel in set(ui2_payload) & set(ui2_expected)
+            if ui2_payload[rel] != ui2_expected[rel])
+        detail = []
+        if extra:
+            detail.append("多出 " + "、".join(extra))
+        if missing:
+            detail.append("缺少 " + "、".join(missing))
+        if changed:
+            detail.append("内容不同 " + "、".join(changed))
+        return _fail(
+            tag,
+            "payload ui2 文件与当前工作树不一致：" + "；".join(detail)
+            + "。典型原因：payload 是旧工作树/上一次构建留下的。"
+            "删掉旧 OutRoot 后重新打包，不要复用 payload。",
+        )
+    # 签章 ui2 指纹与 console_contract 同算法（_set_fingerprint 同构）。
+    if stamp.get("ui2_fingerprint"):
+        ui2_fp = _set_fingerprint(sorted(ui2_payload.items()))
+        if ui2_fp != str(stamp.get("ui2_fingerprint")):
+            return _fail(tag, "payload ui2 指纹与契约签章不一致。")
+        if int(stamp.get("ui2_files") or 0) != len(ui2_payload):
+            return _fail(tag, "payload ui2 文件数量与契约签章不一致。")
+
+    # 旧 console 在位才查（present-only）。
+    if not (app_dir / "console" / "index.html").is_file():
+        if (app_dir / "console").is_dir() and any(
+                (app_dir / "console").rglob("*")):
+            return _fail(tag, f"payload 旧 console 在位却缺 index.html：{app_dir}")
+        return _ok(
+            tag,
+            f"payload ui2 与当前工作树同源（{len(ui2_pairs)} 个文件）；"
+            "旧 console 缺席（present-only，不挡）",
+        )
     build_dist = repo / "console"
     if not (build_dist / "index.html").is_file():
         return _fail(tag, f"当前工作树没有驾驶舱构建产物 {build_dist}/index.html（未构建就被打包。）")
 
     dist_pairs = [
-        # 键必须与签章里的键同构：console_contract.console_files_under() 用的是
-        # 「console/…」这种 app 相对路径。少了这个前缀，指纹永远对不上，
-        # 门禁会把每一份正常 payload 都判成「不同源」。
         ("console/" + path.relative_to(build_dist).as_posix(), _sha256_file(path))
         for path in build_dist.rglob("*")
         if path.is_file() and path.name != "console-contract.json"
-        # 签章自身不参与指纹（console_contract.console_files_under 亦排除它），
-        # 否则 build_dist 一含签章就恒不一致。
     ]
     dist_fp = _set_fingerprint(dist_pairs)
     stamp_fp = str(stamp.get("console_fingerprint") or "")
@@ -612,8 +671,6 @@ def check_frontend_payload(repo: Path, app_dir: Path, version: str) -> int:
         )
 
     payload_files = _dir_console_files(app_dir)
-    # 逐文件比对清单，不做「数量相等就算过」——数量相同但换了一个文件（多一个、少一个）
-    # 同样会让界面跑到旧代码上，而计数发现不了。
     expected = {rel for rel, _ in dist_pairs}
     extra = sorted(set(payload_files) - expected)
     missing = sorted(expected - set(payload_files))
@@ -628,7 +685,11 @@ def check_frontend_payload(repo: Path, app_dir: Path, version: str) -> int:
             "payload 控制台文件与构建产物清单不一致：" + "；".join(detail)
             + f"（清单外只允许打包期注入的 {CONSOLE_CONTRACT_REL}）。",
         )
-    return _ok(tag, f"payload 控制台与当前构建产物同源（{len(dist_pairs)} 个文件，指纹 {dist_fp[:16]}…）")
+    return _ok(
+        tag,
+        f"payload ui2（{len(ui2_pairs)} 个文件）与旧 console"
+        f"（{len(dist_pairs)} 个文件，指纹 {dist_fp[:16]}…）均与当前构建产物同源",
+    )
 
 
 # ------------------------------------------------------------------- log-leak

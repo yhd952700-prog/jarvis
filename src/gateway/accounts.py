@@ -44,7 +44,7 @@ from .auth import (
 )
 
 logger = logging.getLogger(__name__)
-router = APIRouter(prefix="/v1/accounts", tags=["accounts"])
+router = APIRouter(prefix="/v1/accounts", tags=["accounts"], deprecated=True)
 
 #: 首启初始化在**进程内**串行：两个并发的首次注册请求若各自先写凭据，
 #: 后写者会覆盖先写者的密码；内核的单根判定只能保证"只建一个根"，
