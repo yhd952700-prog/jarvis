@@ -22,12 +22,13 @@ import secrets
 import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Protocol
-from urllib.parse import urlencode, urlparse
+from urllib.parse import urlencode
 
 # PKCE S256 计算唯一权威在 src/common/pkce（Authlib rfc7636 委托，
 # 全球扩展第十三批分片 B 真替换手写 sha256+base64url）；此处只
 # re-export 保既有调用面，非法 verifier 在单出口 fail-closed。
 from src.common.pkce import code_challenge_s256, generate_code_verifier  # noqa: F401
+from src.common.url_parse import UrlParseError, parse_absolute_url
 
 __all__ = [
     "HttpResponse",
@@ -89,9 +90,9 @@ def _env_proxy_for(url: str) -> Optional[str]:
     try:
         import urllib.request
 
-        parsed = urlparse(url or "")
-        host = (parsed.hostname or "").lower()
-        scheme = (parsed.scheme or "").lower()
+        parsed = parse_absolute_url(url or "")
+        host = parsed.host
+        scheme = parsed.scheme
         if not host or host in ("localhost", "127.0.0.1", "::1"):
             return None
         proxies = urllib.request.getproxies()
@@ -393,7 +394,10 @@ def is_loopback_url(url: str) -> bool:
     模型服务）可走 http 且豁免 SSRF 地址层；私网 LAN/元数据地址
     不在此列，仍一律拦截。
     """
-    host = (urlparse(url or "").hostname or "").lower()
+    try:
+        host = parse_absolute_url(url or "").host
+    except UrlParseError:
+        return False
     return host in _LOOPBACK_HOSTS
 
 
@@ -411,15 +415,21 @@ class CustomOAuthConfig:
 
 
 def _validate_endpoint(url: str, label: str, *, allow_http_loopback: bool) -> None:
-    parsed = urlparse(url or "")
-    if parsed.scheme not in ("https", "http") or not parsed.hostname:
-        raise OAuthError("invalid_config", f"{label} 必须是完整的 https URL。")
-    if parsed.username or parsed.password:
+    # URL 校验解析唯一权威 src/common/url_parse（yarl 单出口，
+    # 第二十批分片 A）：坏端口/空格主机/控制字符在此 fail-closed，
+    # 旧面从不访问 .port、坏端口照收。策略与文案不变。
+    try:
+        parsed = parse_absolute_url(url or "", allowed_schemes=("https", "http"))
+    except UrlParseError:
+        raise OAuthError(
+            "invalid_config", f"{label} 必须是完整的 https URL。"
+        ) from None
+    if parsed.has_userinfo:
         raise OAuthError("invalid_config", f"{label} 不能包含用户名或密码。")
-    if parsed.fragment:
+    if parsed.has_fragment:
         raise OAuthError("invalid_config", f"{label} 不能包含 fragment。")
     if parsed.scheme == "http" and not (
-        allow_http_loopback and parsed.hostname.lower() in _LOOPBACK_HOSTS
+        allow_http_loopback and parsed.host in _LOOPBACK_HOSTS
     ):
         raise OAuthError(
             "invalid_config",

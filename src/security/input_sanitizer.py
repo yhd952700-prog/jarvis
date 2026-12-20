@@ -19,6 +19,8 @@ from typing import Any, Optional
 from email_validator import EmailNotValidError
 from email_validator import validate_email as validate_email_address
 
+from src.common.url_parse import UrlParseError, parse_absolute_url
+
 
 # ---------------------------------------------------------------------------
 # Enums
@@ -699,15 +701,9 @@ class InputValidator:
     # 分片 A 真替换手写 _EMAIL_PATTERN 正则：旧正则误收尾随换行/双点/
     # 首尾点/连字符首尾域标签，误拒 RFC 合法 unicode/atext 字符）。
     # check_deliverability=False 只验语法、不查 DNS 不出网。
-    _URL_PATTERN = re.compile(
-        r"^https?://"  # scheme
-        r"([a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?\.)+"  # domain
-        r"[a-zA-Z]{2,}"  # TLD
-        r"(:\d{1,5})?"  # port
-        r"(/[^\s]*)?"  # path
-        r"$",
-        re.IGNORECASE,
-    )
+    # URL 校验解析唯一权威是 yarl（src/common/url_parse 单出口，
+    # 全球扩展第二十批分片 A 真替换手写校验与未用正则：
+    # 旧面收坏端口/空格主机/换行注入/非规范 IP）。
     _USERNAME_PATTERN = re.compile(r"^[a-zA-Z0-9_-]{3,64}$")
     _UUID_PATTERN = re.compile(
         r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
@@ -830,24 +826,20 @@ class InputValidator:
         allowed = allowed_schemes or ["http", "https"]
 
         try:
-            parsed = urllib.parse.urlparse(url)
-            if parsed.scheme not in allowed:
-                result.errors.append(f"URL scheme '{parsed.scheme}' not allowed")
-                result.is_valid = False
-                result.status = ValidationStatus.INVALID
-            if not parsed.netloc:
+            parse_absolute_url(url, allowed_schemes=allowed)
+        except UrlParseError as exc:
+            if exc.reason == "scheme_not_allowed":
+                result.errors.append(f"URL scheme '{exc.scheme}' not allowed")
+            elif exc.reason == "missing_host":
                 result.errors.append("URL is missing host")
-                result.is_valid = False
-                result.status = ValidationStatus.INVALID
-            # Check for javascript: scheme (bypassed urlparse)
-            if url.lower().startswith("javascript:"):
-                result.errors.append("javascript: URLs are not allowed")
-                result.is_valid = False
-                result.status = ValidationStatus.BLOCKED
-        except Exception:
-            result.errors.append("Invalid URL format")
+            else:
+                result.errors.append("Invalid URL format")
             result.is_valid = False
             result.status = ValidationStatus.INVALID
+        if url.lower().startswith("javascript:"):
+            result.errors.append("javascript: URLs are not allowed")
+            result.is_valid = False
+            result.status = ValidationStatus.BLOCKED
 
         return result
 

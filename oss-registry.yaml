@@ -1122,9 +1122,9 @@ components:
     import_name: yarl
     license: "Apache-2.0"
     category: http
-    used: "no"
+    used: "yes"
     risk: low
-    action: "随包传递依赖（实测 1.25.1）；src/ 无直接 import。"
+    action: "唯一 authority URL 校验解析权威（2026-12-19 全球扩展第二十批分片 A 真替换 security/oauth/webpush/upgrade 四处 urlparse 手写校验，src/common/url_parse.py 单出口 fail-closed，IDN 归一仍走 idna_host；随包锁 1.25.1 requirements:1018/uv.lock 在册，pyproject 直接声明 yarl>=1.9.0，锁再生留合并协调员只差直接依赖边）。"
   - name: zstandard
     import_name: zstandard
     license: "BSD-3-Clause"
