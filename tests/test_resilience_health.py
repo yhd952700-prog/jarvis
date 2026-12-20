@@ -323,8 +323,9 @@ class TestRateLimiter:
         # 精确 0.0 是不成立的断言。容差 1 token 仍能证明"桶已排空"（满桶是 10）。
         assert limiter.available_tokens == pytest.approx(0.0, abs=1.0)
 
-        # Wait for refill
-        time.sleep(0.05)  # 50ms should give ~5 tokens at 100/s
+        # Wait for refill: limits moving window 语义（trigger 分片A
+        # 迁移登记）窗口=burst/rate=0.1s，令牌窗口到期返回而非逐秒滴入。
+        time.sleep(0.12)
 
         tokens = limiter.available_tokens
         assert tokens > 0

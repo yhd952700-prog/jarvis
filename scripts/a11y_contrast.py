@@ -29,6 +29,7 @@ FUTURE = ROOT / "console/theme/jarvis-future-theme.css"
 #: present-only：在位（含残缺）照查照报，整文件缺席才跳过。
 SOURCES = [
     ("ui2", "ui2-clean/index.html", ":root{", True),
+    ("ui2dark", "ui2-clean/index.html", 'html[data-theme="dark"]{', True),
     ("tokens", "console-src/src/styles/tokens.css", ":root{", False),
     ("classic", "console/theme/jarvis-theme.css", ":root,", False),
     ("future", "console/theme/jarvis-future-theme.css", "body.jf-on {", False),
@@ -59,7 +60,14 @@ UI2_PAIRS = [
     ("ui2:--focus-ring", "ui2:--paper", 3.0, "ui2 焦点描边/纸底（非文本）"),
 ]
 
-PAIRS = UI2_PAIRS + [
+#: 深色可选主题同 19 对口径必查（默认浅色形态不变）。
+UI2_DARK_PAIRS = [
+    (fg.replace("ui2:", "ui2dark:"), bg.replace("ui2:", "ui2dark:"),
+     thr, use.replace("ui2 ", "ui2深色 "))
+    for fg, bg, thr, use in UI2_PAIRS
+]
+
+PAIRS = UI2_PAIRS + UI2_DARK_PAIRS + [
     # tokens.css 浅色基准（小字正文）。
     ("tokens:--jarvis-ink", "tokens:--jarvis-bg", 4.5, "token 正文/白底"),
     ("tokens:--jarvis-ink-2", "tokens:--jarvis-bg", 4.5, "token 次要文字/白底"),
