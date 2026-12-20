@@ -334,11 +334,17 @@ jobs:
           # 全传递闭包的钉版清单，pip-audit --no-deps 只审清单本身、不再解析。
           # pip 本身不在清单内，runner 自带老 pip 的无关告警自然消失。
           uv export --frozen --no-dev --no-emit-project --no-hashes -o /tmp/audit-requirements.txt
-          # 非阻断式：与 Trivy(--exit-code 0) / Bandit(|| true) 口径一致 —— pip-audit
-          # 命中漏洞即 exit 1，故必须兜底。待 CI 连跑两轮稳定为 0 后可去掉 `|| true`。
-          # 注：pip-audit 2.10.1 **没有** --exit-code 参数（实测），不要照搬别的工具写法。
+          # 硬门（2026-12-20 转正）：命中未登记漏洞即 exit 1 阻断。
+          # --disable-pip 必加：否则 pip-audit 试装全集、死在 av sdist 构建
+          #（实测），|| true 曾把这个错误冒充成「扫过」。钉版清单直接审。
+          # 基线忽略 orjson 3.13.0 四条 PYSEC（无修复版；loads 两条不可达，
+          # 见 scripts/security_gate.py PIP_AUDIT_IGNORE），升级 orjson 时复查删除。
+          # 注：pip-audit 2.10.1 **没有** --exit-code 参数（实测）。
           uv tool run --from "pip-audit==2.10.1" pip-audit -r /tmp/audit-requirements.txt \
-            --no-deps --progress-spinner off | tee pip-audit-results.txt || true
+            --no-deps --disable-pip --progress-spinner off \
+            --ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4404 \
+            --ignore-vuln PYSEC-2026-4405 --ignore-vuln PYSEC-2026-4406 \
+            | tee pip-audit-results.txt
 
       - name: Upload pip-audit Results
         uses: actions/upload-artifact@v4
@@ -347,18 +353,20 @@ jobs:
           path: pip-audit-results.txt
           if-no-files-found: ignore
 
-      # Gitleaks 密钥扫描（2026-12-20 安全门）：钉版二进制，先报不挡；
-      # 误报清零/基线登记后去掉 || true 转硬门。--redact 永不回显密钥值。
+      # Gitleaks 密钥扫描（2026-12-20 安全门转硬门）：钉版二进制，硬门阻断；
+      # 既有 87 处误报（测试夹具/占位符，src 零处）登记 .gitleaks-baseline.json
+      #（Secret 全 REDACTED），新泄漏即失败。--redact 永不回显密钥值。
       - name: Install Gitleaks (pinned)
         run: |
           curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.24.3/gitleaks_8.24.3_linux_x64.tar.gz | tar -xz gitleaks
           sudo install -m 0755 gitleaks /usr/local/bin/gitleaks
           gitleaks version
 
-      - name: Gitleaks secret scan (report-only)
+      - name: Gitleaks secret scan (blocking, baseline-registered)
         run: |
           gitleaks detect --no-git --redact --config .gitleaks.toml \
-            --report-format json --report-path gitleaks-results.json || true
+            --baseline-path .gitleaks-baseline.json \
+            --report-format json --report-path gitleaks-results.json
 
       - name: Upload Gitleaks Results
         uses: actions/upload-artifact@v4
@@ -367,9 +375,9 @@ jobs:
           path: gitleaks-results.json
           if-no-files-found: ignore
 
-      # 统一安全门报告进合并记录（report-only 汇总三扫描实数）。
-      - name: Security gate summary (report-only)
-        run: python scripts/security_gate.py --self-test-fake-secret || true
+      # 统一安全门报告进合并记录（硬门：三扫描任一命中/缺工具/自检未抓假钥即失败）。
+      - name: Security gate summary (blocking)
+        run: python scripts/security_gate.py --hard --self-test-fake-secret
 
       - name: Upload Security Gate Report
         uses: actions/upload-artifact@v4
