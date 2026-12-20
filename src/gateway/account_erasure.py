@@ -221,24 +221,59 @@ def erase_my_data(
         outcome="allowed",
         details={"dry_run": bool(dry_run), **deleted},
     )
-    return {
+    retained = {
+        "usage_ledger": "用量账本保留（计费与审计记录，不含对话内容）。",
+        "audit_events": "审计事件保留（只记动作与条数，不记内容）。",
+        "workspace_files": (
+                "工作区产物文件保留（你的工作成果，误删不可逆；"
+                "请在“文件”页自行删除）。"
+            ),
+        "account_identity": (
+                "登录身份保留：删数据后账号仍可登录，空账号可继续使用；"
+            "注销账号请走账号管理流程。"
+        ),
+    }
+    result: Dict[str, Any] = {
         "ok": True,
         "principal": principal,
         "dry_run": bool(dry_run),
         "deleted": deleted,
-        "retained": {
-            "usage_ledger": "用量账本保留（计费与审计记录，不含对话内容）。",
-            "audit_events": "审计事件保留（只记动作与条数，不记内容）。",
-            "workspace_files": (
-                "工作区产物文件保留（你的工作成果，误删不可逆；"
-                "请在“文件”页自行删除）。"
-            ),
-            "account_identity": (
-                "登录身份保留：删数据后账号仍可登录，空账号可继续使用；"
-                "注销账号请走账号管理流程。"
-            ),
-        },
+        "retained": retained,
     }
+    if not dry_run:
+        # 删除证明（后端建议 D 分片 B）：删后逐项复核残留，
+        # 回执入审计单账本；残留全 0 才宣称不可恢复。
+        # 回执签发失败如实报错字段，不冒充已证明。
+        try:
+            residual = {
+                "conversations": _erase_conversations(
+                    principal, dry_run=True),
+                "memories": _erase_memories(principal, dry_run=True),
+                "decisions": _erase_decisions(principal, dry_run=True),
+                "knowledge_documents": _erase_knowledge(
+                    principal, dry_run=True, service=knowledge_service),
+                "employees": _erase_employees(context, dry_run=True),
+            }
+            goals_residual = _erase_goals(context, dry_run=True)
+            residual["goals"] = int(goals_residual.get("goals") or 0)
+            residual["archived_goals"] = int(
+                goals_residual.get("archived_goals") or 0)
+            from src.reliability.deletion_proof import issue_deletion_proof
+
+            result["deletion_proof"] = issue_deletion_proof(
+                source="account_erasure",
+                actor=principal,
+                principal=principal,
+                counts=deleted,
+                retained=retained,
+                residual=residual,
+            )
+        except Exception as exc:  # noqa: BLE001 - 删除已执行，回执失败如实标
+            logger.warning(
+                "account erasure: deletion proof failed", exc_info=True)
+            result["deletion_proof"] = None
+            result["deletion_proof_error"] = type(exc).__name__
+    return result
 
 
 class DeleteMyDataRequest(BaseModel):

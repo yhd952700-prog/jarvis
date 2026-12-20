@@ -1053,37 +1053,62 @@ def _probe_voice() -> Dict[str, Any]:
 
 def _probe_retention() -> Dict[str, Any]:
     from src.data_retention import retention_settings
+    from src.reliability.deletion_proof import deletion_proof_status
 
     settings = retention_settings()
     categories = [k for k in ("conversation_days", "knowledge_days",
                               "workflow_days", "brief_days")
                   if int(settings.get(k) or 0) > 0]
+    proofs = deletion_proof_status()
+    proof_detail = (
+        f"删除回执 {proofs['proof_count']} 份"
+        + (f"（最近分档 {proofs['last_tier']}）" if proofs["last_tier"] else "")
+    )
     if not settings.get("enabled"):
         return _d_item("retention_deletion", "数据留存与删除",
                        "not_configured", len(categories), " 类已设保留期",
-                       "自动留存清理未启用；删除证明以审计链为准",
-                       "data_retention.retention_settings")
+                       "自动留存清理未启用；" + proof_detail,
+                       "data_retention + deletion_proof audit ledger")
     tier = "ready" if len(categories) == 4 else "degraded"
     return _d_item("retention_deletion", "数据留存与删除", tier,
                    len(categories), "/4 类已设保留期",
-                   f"自动清理已启用，单次上限 {int(settings.get('max_delete') or 0)} 条",
-                   "data_retention.retention_settings")
+                   f"自动清理已启用，单次上限 {int(settings.get('max_delete') or 0)} 条；"
+                   + proof_detail,
+                   "data_retention + deletion_proof audit ledger")
 
 
 def _probe_cost_anomaly(store: OpsStateStore) -> Dict[str, Any]:
+    from src.ai.cost_anomaly import scan_cost_anomaly
+
     view = balance_alerts(store=store)
     alerting = int(view.get("alerting") or 0)
     total = int(view.get("count") or 0)
-    if total == 0:
+    scan = scan_cost_anomaly(_default_usage_rows())
+    anomalies = int(scan["counts"]["anomalies"])
+    unknown = int(scan["unknown_price_rows"])
+    if total == 0 and scan["tier"] == "not_configured":
         return _d_item("cost_anomaly", "成本异常", "not_configured", 0,
-                       " 个服务在监控", "尚无服务纳入余额/花费监控",
-                       "ops balance_alerts (Paperclip budget policy)")
-    tier = "degraded" if alerting else "ready"
-    detail = (f"{alerting} 个服务花费达到告警线" if alerting
-              else "监控中的服务均未达告警线")
-    return _d_item("cost_anomaly", "成本异常", tier, alerting,
-                   f"/{total} 个服务告警", detail,
-                   "ops balance_alerts (Paperclip budget policy)")
+                       " 个服务在监控",
+                       "尚无服务纳入余额监控，且无已知价用量可判突增",
+                       "balance_alerts + cost_anomaly scan")
+    tier = "ready"
+    if alerting or anomalies or unknown or scan["tier"] == "degraded":
+        tier = "degraded"
+    parts = []
+    if total:
+        parts.append(f"{alerting}/{total} 个服务达余额告警线")
+    if anomalies:
+        names = "、".join(a["bot_id"] for a in scan["anomalies"])
+        parts.append(f"{anomalies} 名员工花费突增（{names}）")
+    elif scan["counts"]["bots"]:
+        parts.append("员工日花费无突增")
+    if unknown:
+        parts.append(f"{unknown} 笔未知价不作 0、未纳入判定")
+    return _d_item("cost_anomaly", "成本异常", tier,
+                   alerting + anomalies, " 项告警",
+                   "；".join(parts) or "监控中",
+                   "balance_alerts + cost_anomaly scan "
+                   "(descriptive-stats core)")
 
 
 def _probe_chaos(store: OpsStateStore) -> Dict[str, Any]:

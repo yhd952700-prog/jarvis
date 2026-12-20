@@ -269,6 +269,46 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
         return ops.run_and_record_chaos_drill(
             store=_get_store(), actor=_actor(viewer))
 
+    # Cost anomaly: per-bot daily known-price spike judgement
+    # (descriptive-stats core); unknown price never counted as 0.
+    # Scan is read-only; scan-and-pause pauses spiking bots through
+    # the ops single ledger (audited in control_bot).
+    @router.get("/cost-anomaly")
+    def get_cost_anomaly(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _guard(viewer)
+        from src.ai.cost_anomaly import scan_cost_anomaly
+
+        return scan_cost_anomaly(ops._default_usage_rows())
+
+    @router.post("/cost-anomaly/scan-and-pause")
+    def post_cost_anomaly_pause(
+            viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _guard(viewer)
+        from src.ai.cost_anomaly import scan_and_pause
+
+        return scan_and_pause(
+            ops._default_usage_rows(),
+            actor=_actor(viewer), store=_get_store())
+
+    # Deletion proof verification: recompute digest + audit-ledger
+    # lookup + Space/principal binding; owner-only, fail-closed.
+    @router.post("/deletion-proof/verify")
+    def post_deletion_proof_verify(
+            body: Dict[str, Any],
+            viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _guard(viewer)
+        from src.reliability.deletion_proof import verify_deletion_proof
+
+        proof = body.get("proof") if isinstance(body, dict) else None
+        if not isinstance(proof, dict):
+            raise HTTPException(status_code=400, detail={
+                "code": "proof_required",
+                "message": "A deletion proof object is required"})
+        return verify_deletion_proof(
+            proof,
+            expected_space_id=body.get("expected_space_id"),
+            expected_principal=body.get("expected_principal"))
+
     @router.get("/chaos-drill/last")
     def get_chaos_drill_last(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         _guard(viewer)
