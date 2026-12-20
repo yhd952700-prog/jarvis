@@ -847,6 +847,22 @@ select{padding-right:34px}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none;transition:none;scroll-behavior:auto}}
 body.mobile button{min-height:44px;min-width:44px}
 }
+.card p{font-size:var(--fs-13);color:var(--ink2)}
+/* Usage charts: structural rules adapted from uPlot 1.6.32 CSS (MIT,
+   Copyright (c) 2022 Leon Sorokin), token-mapped, legend/points off in
+   the island so their rules are not carried. */
+.usage-chart{width:100%;overflow:hidden}
+.usage-chart .uplot{line-height:1.5}
+.usage-chart .u-wrap{position:relative;user-select:none}
+.usage-chart .u-over,.usage-chart .u-under{position:absolute}
+.usage-chart .u-under{overflow:hidden}
+.usage-chart canvas{display:block;position:relative}
+.usage-chart .u-axis{position:absolute}
+.usage-chart .u-select{background:var(--comp-overlay);position:absolute;pointer-events:none}
+.usage-chart .u-cursor-x,.usage-chart .u-cursor-y{position:absolute;left:0;top:0;pointer-events:none;will-change:transform}
+.usage-chart .u-hz .u-cursor-x{height:100%;border-right:1px dashed var(--ink3)}
+.usage-chart .u-hz .u-cursor-y{width:100%;border-bottom:1px dashed var(--ink3)}
+.usage-chart .u-axis.u-off,.usage-chart .u-select.u-off,.usage-chart .u-cursor-x.u-off,.usage-chart .u-cursor-y.u-off,.usage-chart .u-cursor-pt{display:none}
 </style><script>
 /*__JARVIS_ISLANDS_START__
 __JARVIS_ISLANDS_END__*/
