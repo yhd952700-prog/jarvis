@@ -39,6 +39,18 @@ logger = logging.getLogger("jarvis.knowledge.documents")
 _ID_SAFE = re.compile(r"[^A-Za-z0-9_.:-]+")
 
 
+
+def _web_extract_status() -> Dict[str, Any]:
+    """网页正文提取状态档（单出口 web_extract，失败诚实报未启用）。"""
+    try:
+        from src.common.web_extract import web_extract_status
+
+        return web_extract_status()
+    except Exception:  # pragma: no cover - 状态面永不抛
+        return {"engine": "trafilatura", "enabled": False,
+                "version": None, "fallback": "lxml-fulltext"}
+
+
 class IngestCancelled(Exception):
     """Raised at a chunk boundary when a cancellable ingest is aborted.
 
@@ -585,6 +597,9 @@ class KnowledgeDocumentService:
             "qdrant_reachable": qdrant_reachable,
             "embedding_mode": embedding_mode,
             "semantic": semantic,
+            # 网页正文提取档（Trafilatura 分片 C）：计数-only 呈现
+            # 「正文提取已启用 / 回落全文」，不摊文档名单。
+            "web_extract": _web_extract_status(),
         }
 
     # -- write -------------------------------------------------------------
