@@ -28,6 +28,7 @@ export interface SettingsSnapshot {
   prefs: {
     datefmt: string; tz: string; motion: boolean; enterSend: boolean;
     pointChat: boolean; pointCombo: string; pointVoice: boolean;
+    theme?: string; lang?: string;
   };
   apprDesc: string;
   ops: {
@@ -984,11 +985,16 @@ function General({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
   return (
     <>
       <div className="card"><div className="k">外观</div>
-        <Line t="主题" d="浅色 · 深色外观未接通，暂不可切换"><Tag t="浅色" /></Line>
+        <Line t="主题" d="浅色为默认形态，深色为可选外观">
+          <select className="set-sel" aria-label="主题" value={p.theme || "light"}
+            onChange={(e) => bridge.onPref("jarvis-theme", e.target.value)}>
+            <option value="light">浅色</option><option value="dark">深色</option>
+          </select>
+        </Line>
         <Line t="语言" d="界面语言">
-          <select className="set-sel" defaultValue="简体中文"
+          <select className="set-sel" aria-label="语言" value={p.lang || "zh-CN"}
             onChange={(e) => bridge.onPref("jarvis-lang", e.target.value)}>
-            <option>简体中文</option><option disabled>English · 未接通</option>
+            <option value="zh-CN">简体中文</option><option value="en">English</option>
           </select>
         </Line>
         <Line t="日期格式" d="通知、生日等日期按此显示">

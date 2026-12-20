@@ -134,6 +134,11 @@ build the workbench service worker `ui2-workbench/sw.js`. Workbox is
 the sole caching/routing authority for the PWA shell; /v1 API traffic
 is NetworkOnly and never cached.
 
+i18next (MIT License, Copyright (c) 2024 i18next): `frontend/src/workbench/i18n.ts`
+uses i18next 23.16.8 (npm, dependencies) as the sole i18n core for the
+workbench zh-CN/en interface language; English resources live in
+`frontend/src/workbench/locales/en.json`.
+
 a2a-sdk (Apache License 2.0, 2026-12-19): official Agent2Agent Python
 SDK (a2aproject/a2a-python) 1.4.0 is the sole A2A protocol authority
 for Jarvis-to-Jarvis federation (`src/federation/`); Agent Card and

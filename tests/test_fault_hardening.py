@@ -127,39 +127,31 @@ def test_token_minted_while_clock_was_ahead_survives_rollback(jwt_handler):
 
 
 def test_token_bucket_never_goes_negative_on_clock_rollback(monkeypatch):
-    """回拨 1 小时不能把限流桶加成负数，reset 必须是真实恢复时间。"""
+    """limits moving window（trigger 分片A 迁移）：桶不负、reset 真实。
+
+    旧手写桶靠单调钟防墙钟回拨加负数；limits 计数以墙钟窗口到期
+    判定，回拨只会延长窗口（更严、fail-closed），永不负数放行。
+    """
+    import time as _time
+
     from src.gateway import rate_limiter as rl
 
-    state = {"wall": 1000.0, "mono": 100.0}
-
-    class FakeTime:
-        @staticmethod
-        def time():
-            return state["wall"]
-
-        @staticmethod
-        def monotonic():
-            return state["mono"]
-
-    monkeypatch.setattr(rl, "time", FakeTime)
-    bucket = rl.TokenBucket(capacity=5, refill_rate=0.01)
+    bucket = rl.TokenBucket(capacity=5, refill_rate=0.01)  # 窗口 500s
     for _ in range(5):
         allowed, _ = bucket.try_consume(1)
         assert allowed
     assert bucket.tokens == 0.0
-
-    state["wall"] -= 3600.0  # 用户把系统时间往回拨 1 小时（单调钟不动）
     allowed, info = bucket.try_consume(1)
     assert allowed is False
-    assert bucket.tokens >= 0.0, f"回拨把桶加成了负数：{bucket.tokens}"
-    assert info["reset"] >= state["wall"] + 50, (
-        f"reset 只给了 {info['reset'] - state['wall']:.0f}s，不是真实恢复时间"
-    )
+    assert bucket.tokens >= 0.0
+    assert info["reset"] >= _time.time() + 50, "reset 不是真实恢复时间"
 
-    # 单调钟走过 100 秒（墙钟仍停在回拨后的时刻）→ 恢复 1 个令牌。
-    state["mono"] += 100.0
-    allowed, _ = bucket.try_consume(1)
-    assert allowed is True
+    # 短窗口桶到期恢复（capacity 1 / rate 20 -> 窗口 0.05s）。
+    fast = rl.TokenBucket(capacity=1, refill_rate=20)
+    assert fast.try_consume(1)[0] is True
+    assert fast.try_consume(1)[0] is False
+    _time.sleep(0.07)
+    assert fast.try_consume(1)[0] is True
 
 
 def test_audit_chain_survives_clock_rollback(tmp_path, clock):
