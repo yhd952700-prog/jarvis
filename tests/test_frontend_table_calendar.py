@@ -67,7 +67,9 @@ def test_single_table_authority_shared_by_three_surfaces():
 
 def test_bulk_actions_route_through_adapter():
     author, _ = _author()
-    assert "onBatchCancel" in author and "JarvisAdapter.cancelTask" in author
+    assert "onBatchCancel" in author
+    # fe28: bulk cancel routes through the single setTaskStatus channel
+    assert 'JarvisAdapter.setTaskStatus(id,"cancelled",spaceId())' in author
     assert "batchcancel" in author  # two-step confirm kept
     task = (WB / "task-island.tsx").read_text(encoding="utf-8")
     assert "批量取消" in task and "CANCELLABLE.includes(t.status)" in task

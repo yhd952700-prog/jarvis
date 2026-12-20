@@ -152,7 +152,7 @@ def test_task_island_replaces_html_rendering():
     for term in ("function tasksBody", "function taskForm"):
         assert term not in HTML, term
     for term in ("renderTaskIsland", "taskSnapshot", "listTasks", "getTask",
-                 "retryTask", "cancelTask", "assignTask"):
+                 "retryTask", "setTaskStatus", "assignTask"):
         assert term in HTML, term
 
 def test_room_computer_islands_second_batch():

@@ -35,7 +35,7 @@ def test_adapter_real_endpoints_exported():
     for name in (
         "listBotTasks",
         "getTask",
-        "cancelTask",
+        "setTaskStatus",
         "opsObserve",
         "opsTakeover",
         "opsRelease",

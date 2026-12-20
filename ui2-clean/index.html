@@ -4042,8 +4042,6 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
         if(!r||r.status!=="ok")
           throw new Error((r&&(r.message||r.code))||"任务保存被拒绝");
         return d})}
-  function cancelTask(id,spaceId){
-    return batchTask(id,{action:"set_status",status:"cancelled"},spaceId)}
   /* 拖拽看板改派/改状态:同一 batch 真接口(assign/set_status),
      assignee_type=employee 带不可变员工 id,Space 由服务端按
      负责人解析;执行/验证状态前端不提供拖入。 */
@@ -5443,7 +5441,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
     employeeBudget: employeeBudget,
     deleteEmployeeBudget: deleteEmployeeBudget,
     listTasks: listTasks, getTask: getTask, retryTask: retryTask,
-    cancelTask: cancelTask, assignTask: assignTask,
+    assignTask: assignTask,
     reassignTask: reassignTask, setTaskStatus: setTaskStatus,
     teamMarket: teamMarket, claimMarketTask: claimMarketTask,
     autoAssignMarketTask: autoAssignMarketTask,
@@ -9242,7 +9240,7 @@ function tabs(){
   b.setAttribute("aria-pressed",String(st.tab===x[0]));box.appendChild(b)});
  box.appendChild(wkBtn("refresh","刷新"));return box}
 /* 任务列表/详情 island（task-island.tsx）：结构化快照 + 意图 bridge，
-   真接 listTasks/getTask/retryTask/cancelTask/assignTask 与当前空间；
+   真接 listTasks/getTask/retryTask/setTaskStatus/assignTask 与当前空间；
    旧任务 HTML 字符串渲染已删。 */
 /* 任务市场快照归一(单处):后端字段别名在此收敛,island 只渲染
    标签;缺失值明示 —/未返回,绝不补 0 冒充真实信誉或独立审查。 */
@@ -9342,7 +9340,7 @@ var taskBridge={
   JarvisAdapter.retryTask(id,spaceId()).then(function(){note("已重试失败步骤");load()}).catch(fail)},
  onCancel:function(id){
   if(st.confirm!=="cancel:"+id){st.confirm="cancel:"+id;render();return}
-  JarvisAdapter.cancelTask(id,spaceId()).then(function(){note("任务已取消");load()}).catch(fail)},
+  JarvisAdapter.setTaskStatus(id,"cancelled",spaceId()).then(function(){note("任务已取消");load()}).catch(fail)},
  onDemoDone:function(id){
   st.demoTasks.forEach(function(x){if(x.id===id)x.status="completed"});render()},
  onMarketClaim:function(taskId,empId){
@@ -9361,7 +9359,7 @@ var taskBridge={
    note("再点一次「批量取消」确认取消 "+ids.length+" 个任务");render();return}
   var list=(st.batchCancelIds||ids).slice();st.confirm="";st.batchCancelIds=[];
   list.reduce(function(chain,id){return chain.then(function(){
-   return JarvisAdapter.cancelTask(id,spaceId())})},Promise.resolve())
+   return JarvisAdapter.setTaskStatus(id,"cancelled",spaceId())})},Promise.resolve())
    .then(function(){note("已批量取消 "+list.length+" 个任务");load()})
    .catch(fail)},
  onReassign:function(id,employeeId){
@@ -12044,7 +12042,7 @@ function act(kind,btn){
   var tid=btn.getAttribute("data-task");
   if(!tid){var cur=currentTask(c.tasks||[]);tid=cur?taskId(cur):""}
   if(!tid){if(window.toast)toast("没有可停止的当前任务。");return}
-  A.cancelTask(tid).then(function(){done("任务已停止并写入台账")}).catch(fail);
+  A.setTaskStatus(tid,"cancelled").then(function(){done("任务已停止并写入台账")}).catch(fail);
  }
  else if(kind==="takeover")
   A.opsTakeover(e.id).then(function(){done("已接管，派工已真阻断")}).catch(fail);

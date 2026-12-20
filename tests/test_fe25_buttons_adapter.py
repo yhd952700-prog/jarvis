@@ -127,8 +127,10 @@ def test_adapter_keys_unique_and_zero_call_none():
     # teamFormation, live settings pageerror) = 367
     # fe27: -2 (enableSkill/disableSkill, exact duplicates of
     # setSkillEnabled branches) = 365
-    assert len(keys) == 365, len(keys)
-    assert len(set(keys)) == 365
+    # fe28: -1 (cancelTask, fixed-status alias of setTaskStatus)
+    # = 364
+    assert len(keys) == 364, len(keys)
+    assert len(set(keys)) == 364
     zero = [k for k in keys
             if not re.search(r"\." + re.escape(k) + r"\b", host)]
     assert zero == [], zero
