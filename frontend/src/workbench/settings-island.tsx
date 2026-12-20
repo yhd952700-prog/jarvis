@@ -73,6 +73,7 @@ export interface SettingsSnapshot {
     radar: string; radarState: string; radarTag: string;
     rss: string; rssState: string; rssTag: string;
     multimodal?: string; multimodalState?: string; multimodalTag?: string;
+    enterpriseMail?: string; enterpriseMailState?: string; enterpriseMailTag?: string;
     twin: string; twinState: string; twinTag: string;
     beSuggestC: string; beSuggestCState: string; beSuggestCTag: string;
     redteam: string; redteamState: string; redteamTag: string;
@@ -362,6 +363,9 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
       </Line>
       <Line t="多模态理解" d={o.multimodal || "图 / 屏幕 / 语音 / 视频理解状态待读取（本机识别）"} state={o.multimodalState}>
         <Tag t={o.multimodalTag || "多模态"} />
+      </Line>
+      <Line t="企业邮箱" d={o.enterpriseMail || "通用邮箱（IMAP/SMTP）状态待读取"} state={o.enterpriseMailState}>
+        <Tag t={o.enterpriseMailTag || "邮箱"} />
       </Line>
       <Line t="推演与孪生" d={o.twin} state={o.twinState}>
         <Tag t={o.twinTag} />

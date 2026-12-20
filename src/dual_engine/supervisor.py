@@ -299,6 +299,27 @@ class SidecarSupervisor:
         # next stop/restart retries the kill instead of orphaning
         # them outside supervision.
         self._survivors: list[_Child] = []
+        # Kill-survivor recovery ownership (29B): when a survivor
+        # blocks crash recovery (watchdog kill / descendant sweep /
+        # spawn-failure kill), the monitor keeps retrying the kill
+        # and resumes the same bounded restart budget once the
+        # survivor is gone, instead of exiting into a FAILED that
+        # only a manual restart could clear even after the process
+        # died. Cleanup-only is the stop/emergency twin: retry the
+        # kill until gone, never respawn (stop intent stands).
+        self._recovery_blocked_by_survivor = False
+        self._cleanup_survivor_only = False
+        self._cleanup_preserve_failed = False
+        # Hard-bounded health calls (29B): slot -> in-flight
+        # (child, thread, deadline) entries. A health call hung
+        # past its client deadline must not freeze the monitor
+        # probe or the restart() lifecycle lock forever; the
+        # caller abandons it at the hard deadline and later calls
+        # for the same child fail fast (circuit breaker) instead
+        # of piling up hung threads. One abandoned thread per
+        # child/slot is the bound; a new child gets a fresh slot.
+        self._bounded_calls: dict[
+            str, list[tuple[_Child, threading.Thread, float]]] = {}
         # Shared verify+spawn deadline for the in-flight start
         # (None outside it; monitor respawn gets a fresh spawn
         # deadline). An attribute, not a parameter, so the
@@ -375,6 +396,7 @@ class SidecarSupervisor:
         never-started supervisor reports ``not_started`` (lazy by
         design, degraded not ok); a failed first start reports
         ``failed`` with ``last_error``, never ``not_started``."""
+        global_estop = self._global_estop_active()
         with self._lock:
             now = time.monotonic()
             in_window = sum(
@@ -397,6 +419,22 @@ class SidecarSupervisor:
             orphaned_pids = [
                 survivor.proc.pid for survivor in self._survivors
                 if survivor.proc.poll() is None]
+            # Automatic survivor recovery is actually owned by a
+            # live monitor (not merely hoped for): a recovery-
+            # blocked FAILED will respawn under the same restart
+            # budget once the survivor dies, and an orphan beside
+            # a running child will be reaped without restarting
+            # the serving child. Neither needs the manual-restart
+            # surface; cleanup-only after stop/emergency still
+            # does (service stays down by intent).
+            survivor_auto_recovery = bool(
+                self._monitor is not None
+                and self._monitor.is_alive()
+                and not self._emergency_stopped
+                and not global_estop
+                and (self._recovery_blocked_by_survivor
+                     or (orphaned_pids
+                         and self._state is SupervisorState.RUNNING)))
             return {
                 "state": state_value,
                 "emergency_stopped": self._emergency_stopped,
@@ -408,10 +446,13 @@ class SidecarSupervisor:
                 # gated on this flag — never appeared.
                 "needs_manual_restart": bool(
                     self._emergency_stopped
-                    or orphaned_pids
-                    or self._state is SupervisorState.FAILED
+                    or (orphaned_pids
+                        and not survivor_auto_recovery)
+                    or (self._state is SupervisorState.FAILED
+                        and not survivor_auto_recovery)
                     or (self._ever_started
                         and self._state is SupervisorState.STOPPED)),
+                "survivor_auto_recovery": survivor_auto_recovery,
                 # Only a live child's pid: a dead child's pid in
                 # FAILED/RESTARTING would dress a corpse up as the
                 # running sidecar.
@@ -536,6 +577,25 @@ class SidecarSupervisor:
             if state is SupervisorState.FAILED:
                 with self._lock:
                     reason = self._last_error
+                    auto_recovery = (
+                        self._recovery_blocked_by_survivor
+                        and self._monitor is not None
+                        and self._monitor.is_alive()
+                        and not self._emergency_stopped)
+                if auto_recovery:
+                    # The monitor is retrying the survivor kill
+                    # and will resume bounded recovery: wait like
+                    # RESTARTING instead of refusing with a manual
+                    # restart instruction that is no longer true.
+                    if time.monotonic() >= deadline:
+                        raise SidecarError(
+                            ErrorCode.SIDECAR_UNAVAILABLE,
+                            "sidecar recovery timed out "
+                            "(state=failed, kill survivor)",
+                            retryable=True,
+                        )
+                    time.sleep(0.05)
+                    continue
                 raise SidecarError(
                     ErrorCode.SIDECAR_UNAVAILABLE,
                     # The true cause (first-start failure vs budget
@@ -649,6 +709,8 @@ class SidecarSupervisor:
             self._generation += 1
             generation = self._generation
             self._health_probe_failures = 0
+            self._recovery_blocked_by_survivor = False
+            self._cleanup_survivor_only = False
             self._stop_event.clear()
             self._restart_times.clear()
             # cold_start_ms describes the installed child: a new
@@ -679,6 +741,12 @@ class SidecarSupervisor:
                 self._last_error = str(
                     getattr(exc, "message", exc))[:300]
             self._set_state(SupervisorState.FAILED)
+            # A spawn-failure kill survivor keeps being reaped
+            # automatically (cleanup only, FAILED truth preserved)
+            # instead of waiting for a manual restart to notice it
+            # eventually died.
+            self._maybe_start_cleanup_monitor(
+                generation, preserve_failed=True)
             if isinstance(exc, SidecarError):
                 raise
             # Malformed ready/handshake fields, broken token pipe,
@@ -721,6 +789,8 @@ class SidecarSupervisor:
                         "die after kill; manual restart required"
                     )[:300]
                 self._set_state(SupervisorState.FAILED)
+                self._maybe_start_cleanup_monitor(
+                    generation, preserve_failed=False)
             else:
                 self._set_state(SupervisorState.STOPPED)
             raise SidecarError(
@@ -753,6 +823,8 @@ class SidecarSupervisor:
                        f"; child pid={child.proc.pid} did not die "
                        "after kill"))[:300]
             self._set_state(SupervisorState.FAILED)
+            self._maybe_start_cleanup_monitor(
+                generation, preserve_failed=True)
             raise SidecarError(
                 ErrorCode.SIDECAR_STARTUP_FAILED,
                 f"sidecar monitor failed to start: {exc}",
@@ -803,7 +875,10 @@ class SidecarSupervisor:
             # Fence the current monitor/respawn before anything
             # else: whatever it spawns from here is stale.
             self._generation += 1
+            generation = self._generation
             self._health_probe_failures = 0
+            self._recovery_blocked_by_survivor = False
+            self._cleanup_survivor_only = False
             child = self._child
             spawning = self._spawning_child
             survivors = list(self._survivors)
@@ -882,6 +957,14 @@ class SidecarSupervisor:
                     f"sidecar child pid={survivor.proc.pid} did not "
                     "die after kill; manual restart required")[:300]
             self._set_state(SupervisorState.FAILED)
+            # Keep reaping automatically (cleanup only: stop /
+            # emergency intent stands, never a respawn) so the
+            # survivor's eventual death clears FAILED on its own
+            # instead of waiting for a manual restart to retry a
+            # kill that may have become possible long before.
+            self._maybe_start_cleanup_monitor(
+                generation,
+                preserve_failed=was_failed and preserve_failed)
             return
         with self._lock:
             self._child = None
@@ -1072,9 +1155,27 @@ class SidecarSupervisor:
             )
 
     def health(self) -> dict[str, Any]:
-        return self.call(
-            "health", {}, timeout_s=self._config.request_timeout_s,
-            _control=True)
+        # Hard-bounded: the client deadline bounds the socket
+        # work, but a health call hung past it (wedged client /
+        # parse layer) blocked restart() under the lifecycle
+        # lock indefinitely. Abandon at request_timeout + grace
+        # with a timeout; later calls for the same child fail
+        # fast while the abandoned call is still stuck.
+        with self._lock:
+            child = self._child
+        if child is None:
+            return self.call(
+                "health", {},
+                timeout_s=self._config.request_timeout_s,
+                _control=True)
+        return self._run_bounded(
+            "health", child,
+            lambda: self.call(
+                "health", {},
+                timeout_s=self._config.request_timeout_s,
+                _control=True),
+            self._config.request_timeout_s + 0.5,
+            "health")
 
     def handshake(self) -> dict[str, Any]:
         return self.call(
@@ -1925,7 +2026,8 @@ class SidecarSupervisor:
         logger.error("sidecar pid=%s did not die after kill", proc.pid)
         return not self._process_group_alive(proc)
 
-    def _kill_child(self, child: _Child) -> bool:
+    def _kill_child(self, child: _Child,
+                    wait_s: float = 5.0) -> bool:
         """Kill and report whether the child actually died.
 
         Callers must not assume death: a survivor (unkillable /
@@ -1941,10 +2043,167 @@ class SidecarSupervisor:
             # Whole group, not just the child: grandchildren the
             # sidecar spawned must not survive the kill as orphans.
             self._signal_process_group(proc, _SIGKILL)
-            if not self._wait_process_group_dead(proc, 5):
+            if not self._wait_process_group_dead(proc, wait_s):
                 logger.error(
                     "sidecar pid=%s did not die after kill", proc.pid)
         return not self._process_group_alive(proc)
+
+    # -- survivor reaping / bounded health (29B) ----------------------
+
+    def _run_bounded(self, slot: str, child: _Child,
+                     fn: Callable[[], Any], timeout_s: float,
+                     label: str) -> Any:
+        """Run ``fn`` with a hard deadline the caller can abandon.
+
+        Python cannot kill a hung thread, so the bound is: the
+        caller stops waiting at the deadline and raises
+        SidecarTimeout, and while that abandoned thread is still
+        stuck past its deadline, later calls for the same child
+        in the same slot fail fast instead of piling up hung
+        threads (circuit breaker). A different child (respawn)
+        gets a fresh slot; the abandoned daemon thread's result
+        is discarded whenever it eventually returns.
+        """
+        now = time.monotonic()
+        with self._lock:
+            entries = [
+                entry for entry in self._bounded_calls.get(slot, [])
+                if entry[1].is_alive()
+                or entry[1].ident is None]
+            self._bounded_calls[slot] = entries
+            if any(entry_child is child and now >= deadline
+                   for entry_child, _thread, deadline in entries):
+                raise SidecarTimeout(
+                    f"sidecar {label} call still hung past its "
+                    "hard deadline; circuit breaker open")
+        box: dict[str, Any] = {}
+
+        def run() -> None:
+            try:
+                box["result"] = fn()
+            except BaseException as exc:  # noqa: BLE001 - re-raised
+                box["error"] = exc
+
+        thread = threading.Thread(
+            target=run, name=f"dual-engine-{label}", daemon=True)
+        with self._lock:
+            self._bounded_calls.setdefault(slot, []).append(
+                (child, thread, now + timeout_s))
+        try:
+            thread.start()
+        except Exception:
+            with self._lock:
+                entries = self._bounded_calls.get(slot, [])
+                self._bounded_calls[slot] = [
+                    entry for entry in entries
+                    if entry[1] is not thread]
+            raise
+        thread.join(timeout=timeout_s)
+        if thread.is_alive():
+            raise SidecarTimeout(
+                f"sidecar {label} exceeded {timeout_s:.3f}s "
+                "hard deadline")
+        if "error" in box:
+            raise box["error"]
+        return box.get("result")
+
+    def _maybe_start_cleanup_monitor(
+            self, generation: int, *,
+            preserve_failed: bool) -> bool:
+        """Start the monitor as a cleanup-only survivor reaper.
+
+        Used where a kill survivor outlived a stop/emergency/
+        failed-start and no monitor is running any more. The
+        reaper retries the kill on the probe tick and lands
+        STOPPED (or back in FAILED when preserving a failed
+        start's truth) once every survivor is actually gone; it
+        never respawns. False when nothing survives or a monitor
+        already owns recovery.
+        """
+        with self._lock:
+            candidates = [self._child, *self._survivors]
+            if (self._monitor is not None
+                    and self._monitor.is_alive()):
+                return False
+        if not any(c is not None
+                   and self._process_group_alive(c.proc)
+                   for c in candidates):
+            return False
+        with self._lock:
+            if generation != self._generation:
+                return False
+            if (self._monitor is not None
+                    and self._monitor.is_alive()):
+                return False
+            self._stop_event.clear()
+            self._cleanup_survivor_only = True
+            self._cleanup_preserve_failed = preserve_failed
+            self._recovery_blocked_by_survivor = False
+            monitor = threading.Thread(
+                target=self._monitor_loop, args=(generation,),
+                name="dual-engine-sidecar-monitor", daemon=True)
+            self._monitor = monitor
+        try:
+            monitor.start()
+        except Exception:
+            with self._lock:
+                if self._monitor is monitor:
+                    self._monitor = None
+                self._cleanup_survivor_only = False
+            logger.exception(
+                "dual-engine sidecar cleanup monitor failed "
+                "to start; survivor stays manual-restart")
+            return False
+        return True
+
+    def _reap_orphans(self, generation: int) -> None:
+        """Retry the kill of survivors beside the reported child.
+
+        Short wait per attempt: an unkillable orphan must not
+        stall the monitor's probe tick for the full kill wait.
+        """
+        with self._lock:
+            survivors = list(self._survivors)
+        for survivor in survivors:
+            if self._process_group_alive(survivor.proc):
+                self._kill_child(survivor, wait_s=0.25)
+        with self._lock:
+            if generation != self._generation:
+                return
+            self._survivors = [
+                c for c in self._survivors
+                if self._process_group_alive(c.proc)]
+            if (not self._survivors
+                    and self._state is SupervisorState.RUNNING
+                    and not self._health_probe_failures
+                    and self._last_error
+                    and "did not die" in self._last_error):
+                self._last_error = None
+
+    def _survivors_all_dead(self, child: _Child | None) -> bool:
+        with self._lock:
+            candidates = [child, *self._survivors]
+        return not any(
+            c is not None and self._process_group_alive(c.proc)
+            for c in candidates)
+
+    def _reap_blocked_survivor(self, child: _Child | None) -> bool:
+        """One reap attempt on the recovery-blocking survivor(s);
+        True when every candidate process group is dead."""
+        with self._lock:
+            candidates = [child, *self._survivors]
+        seen: set[int] = set()
+        for candidate in candidates:
+            if candidate is None or id(candidate) in seen:
+                continue
+            seen.add(id(candidate))
+            if self._process_group_alive(candidate.proc):
+                self._kill_child(candidate, wait_s=0.25)
+        with self._lock:
+            self._survivors = [
+                c for c in self._survivors
+                if self._process_group_alive(c.proc)]
+        return self._survivors_all_dead(child)
 
     def _generation_current(self, generation: int) -> bool:
         with self._lock:
@@ -1953,17 +2212,113 @@ class SidecarSupervisor:
     def _monitor_loop(self, generation: int) -> None:
         next_probe = time.monotonic() + self._config.health_probe_interval_s
         next_capture = next_probe
+        next_reap = time.monotonic()
         try:
             while self._generation_current(generation):
                 with self._lock:
                     child = self._child
                     state = self._state
-                if child is None:
+                    survivors = list(self._survivors)
+                    blocked = self._recovery_blocked_by_survivor
+                    cleanup = self._cleanup_survivor_only
+                    emergency = self._emergency_stopped
+                if child is None and not survivors:
                     return
+                now = time.monotonic()
+                # Orphans beside the reported child: reap on the
+                # probe tick without touching the serving child,
+                # instead of leaving them for a manual restart
+                # that would kill the healthy child too.
+                if (survivors and not blocked
+                        and state is not SupervisorState.STOPPING
+                        and now >= next_reap):
+                    next_reap = (
+                        now + self._config.health_probe_interval_s)
+                    self._reap_orphans(generation)
+                    continue
                 if state is SupervisorState.FAILED:
-                    # FAILED is manual-restart-only: if the survivor
-                    # later dies on its own, this monitor must not
-                    # silently respawn and clear that truth.
+                    if not cleanup and (emergency or not blocked):
+                        # Cleanup-only reaping continues under the
+                        # emergency latch (killing the survivor is
+                        # the stop's intent; it never respawns).
+                        # Blocked recovery pauses under the latch.
+                        # FAILED is manual-restart-only when no
+                        # survivor blocks recovery (budget
+                        # exhausted / first start failed): if the
+                        # survivor later dies on its own, this
+                        # monitor must not silently respawn and
+                        # clear that truth. Blocked/cleanup FAILED
+                        # is different: the monitor owns the reap.
+                        return
+                    if not self._survivors_all_dead(child):
+                        if now < next_reap:
+                            self._stop_event.wait(0.05)
+                            continue
+                        next_reap = (
+                            now
+                            + self._config.health_probe_interval_s)
+                        self._reap_blocked_survivor(child)
+                        continue
+                    # Every survivor is gone.
+                    if cleanup:
+                        with self._lock:
+                            if generation != self._generation:
+                                return
+                            preserve = (
+                                self._cleanup_preserve_failed)
+                            self._cleanup_survivor_only = False
+                            self._recovery_blocked_by_survivor = False
+                            self._child = None
+                            self._survivors = []
+                            self._monitor = None
+                            if not preserve:
+                                self._last_error = None
+                        # Stop intent stands: honest STOPPED, no
+                        # respawn. A preserved failed start goes
+                        # back to FAILED (manual restart truth)
+                        # with no live pid beside it.
+                        self._set_state(
+                            SupervisorState.FAILED if preserve
+                            else SupervisorState.STOPPED)
+                        return
+                    if emergency or self._global_estop_active():
+                        # Reaped under an emergency/global stop:
+                        # do not respawn into it. Recovery resumes
+                        # when it clears (blocked flag stays set);
+                        # the latch's own stop fences this monitor
+                        # by generation in the meantime.
+                        self._stop_event.wait(0.05)
+                        continue
+                    with self._lock:
+                        if generation != self._generation:
+                            return
+                        self._recovery_blocked_by_survivor = False
+                        self._survivors = []
+                        if (self._child is not child
+                                and self._child is not None):
+                            # Spawn-failure survivor was the
+                            # reported child; normalize back to
+                            # the dead child _restart fences on,
+                            # or the respawn would read as stale.
+                            self._child = child
+                    # Resume the same bounded crash recovery the
+                    # survivor blocked (same restart budget: a
+                    # survivor that keeps recurring still ends
+                    # in budget-exhausted FAILED/manual).
+                    if child is None or not self._restart(
+                            child, generation):
+                        with self._lock:
+                            again = (
+                                self._recovery_blocked_by_survivor)
+                        if again:
+                            next_reap = time.monotonic()
+                            continue
+                        return
+                    next_probe = (
+                        time.monotonic()
+                        + self._config.health_probe_interval_s)
+                    continue
+                if child is None:
                     return
                 if child.proc.poll() is None:
                     if time.monotonic() >= next_capture:
@@ -1991,6 +2346,15 @@ class SidecarSupervisor:
                     child.proc.returncode,
                 )
                 if not self._restart(child, generation):
+                    with self._lock:
+                        again = (
+                            self._recovery_blocked_by_survivor)
+                    if again:
+                        # A survivor blocked this recovery: stay
+                        # and reap it instead of exiting into a
+                        # manual-restart-only FAILED.
+                        next_reap = time.monotonic()
+                        continue
                     return
                 next_probe = (time.monotonic()
                               + self._config.health_probe_interval_s)
@@ -2000,6 +2364,8 @@ class SidecarSupervisor:
                 if generation != self._generation:
                     return
                 self._last_error = f"sidecar monitor failed: {exc}"[:300]
+                self._recovery_blocked_by_survivor = False
+                self._cleanup_survivor_only = False
             # Honest FAILED (needs manual restart), never stuck
             # RESTARTING with a dead monitor and no recovery surface.
             self._set_state(SupervisorState.FAILED)
@@ -2014,8 +2380,17 @@ class SidecarSupervisor:
         budget); a success resets the count."""
         assert child.client is not None
         try:
-            child.client.health(
-                timeout_s=self._config.health_probe_timeout_s)
+            # Hard-bounded off the monitor thread: a health call
+            # hung past its own timeout froze the monitor itself
+            # (no failure counted, wedged child never killed).
+            # An overrunning probe counts as a failure here; the
+            # abandoned thread is circuit-broken per child.
+            self._run_bounded(
+                "health-probe", child,
+                lambda: child.client.health(  # type: ignore[union-attr]
+                    timeout_s=self._config.health_probe_timeout_s),
+                self._config.health_probe_timeout_s + 0.5,
+                "health probe")
         except Exception as exc:
             with self._lock:
                 if generation != self._generation or self._child is not child:
@@ -2047,6 +2422,9 @@ class SidecarSupervisor:
                         f"sidecar child pid={child.proc.pid} did not "
                         "die after kill; manual restart required"
                     )[:300]
+                    # The monitor owns the reap and resumes
+                    # bounded recovery once the survivor dies.
+                    self._recovery_blocked_by_survivor = True
                 self._set_state(SupervisorState.FAILED)
                 return False
             return True
@@ -2080,6 +2458,7 @@ class SidecarSupervisor:
                             f"sidecar child pid={dead.proc.pid} "
                             "descendant did not die after kill; "
                             "manual restart required")[:300]
+                        self._recovery_blocked_by_survivor = True
                     self._set_state(SupervisorState.FAILED)
                 return False
         self._set_state(SupervisorState.RESTARTING)
@@ -2140,6 +2519,7 @@ class SidecarSupervisor:
                             f"sidecar child pid={survivor_pid} did "
                             "not die after kill; manual restart "
                             "required")[:300]
+                        self._recovery_blocked_by_survivor = True
                     self._set_state(SupervisorState.FAILED)
                     return False
                 continue
@@ -2152,6 +2532,7 @@ class SidecarSupervisor:
                     self._capture_descendants(child.proc)
                     self._last_error = None
                     self._health_probe_failures = 0
+                    self._recovery_blocked_by_survivor = False
                     # cold_start_ms describes the installed child,
                     # not the first child this supervisor ever ran.
                     self.cold_start_ms = (
@@ -2195,5 +2576,6 @@ class SidecarSupervisor:
                     if previous
                     and "budget exhausted" not in previous
                     else budget)[:300]
+                self._recovery_blocked_by_survivor = False
             self._set_state(SupervisorState.FAILED)
         return False

@@ -3183,6 +3183,13 @@ non_python_components:
     shipped: true
     source: https://github.com/unjs/uqr
     evidence: 前端懒 chunk 依赖（配对二维码，2026-12-20 fe-additions 装入）；frontend/package.json+package-lock.json 实测 0.1.3；全文 docs/compliance/licenses/Uqr-MIT.txt。
+  - name: copy-to-clipboard
+    version: 4.0.2
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/sudodoki/copy-to-clipboard
+    evidence: 前端懒 chunk 依赖（剪贴板唯一权威，2026-12-20 oss-niche-fe 装入）；frontend/package.json+package-lock.json 实测 4.0.2；全文 docs/compliance/licenses/CopyToClipboard-MIT.txt。
   - name: fuse.js
     version: 7.5.0
     license: Apache-2.0
@@ -3204,3 +3211,24 @@ non_python_components:
     shipped: true
     source: https://github.com/zh-lx/pinyin-pro
     evidence: 前端懒 chunk 依赖（中文员工名全拼/首字母搜索唯一拼音转换，2026-12-20 fe-additions 第二批装入）；frontend/package.json+package-lock.json 实测 3.29.5；全文 docs/compliance/licenses/PinyinPro-MIT.txt。
+  - name: bandit
+    version: 1.9.4
+    license: Apache-2.0
+    category: tooling
+    shipped: false
+    source: https://github.com/PyCQA/bandit
+    evidence: 开发门禁静态安全扫描（CI security job HIGH 硬门 + scripts/security_gate.py 统一入口，2026-12-20 安全门装入）；CI/security_gate.py 钉版隔离运行（uv tool，不进 uv.lock 声明面，与既有 bandit 口径一致），不随包分发。
+  - name: pip-audit
+    version: 2.10.1
+    license: Apache-2.0
+    category: tooling
+    shipped: false
+    source: https://github.com/pypa/pip-audit
+    evidence: 开发门禁依赖 CVE 扫描（CI security job 先报不挡 + security_gate.py，2026-12-20）；CI/security_gate.py 钉版隔离运行（uv tool，不进 uv.lock 声明面，与既有 bandit 口径一致），不随包分发。
+  - name: gitleaks
+    version: 8.24.3
+    license: MIT
+    category: tooling
+    shipped: false
+    source: https://github.com/gitleaks/gitleaks
+    evidence: 开发门禁密钥扫描 Go 二进制（CI security job 钉版下载先报不挡 + .gitleaks.toml + security_gate.py --redact，2026-12-20）；不随包分发。

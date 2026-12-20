@@ -1285,6 +1285,55 @@ class ModelHubService(RequireAgentMixin):
             )
         return chosen
 
+
+    def resolve_cheap_light(self, agent_id: str, message: str = "",
+                            space_id: Optional[str] = None) -> Dict[str, Any]:
+        """简单活便宜路由（model_hub 内唯一选型）：grade=light 且有
+        已定价、已启用、Space 可见且比当前默认便宜的模型才降档；
+        无价不猜、硬活不降、质量线跌破不降；其余原样 resolve。"""
+        from src.ai.cost_routing import grade_turn
+        base = self.resolve(agent_id, space_id=space_id)
+        if grade_turn(message=message) != "light":
+            base["cheap_routing"] = {"applied": False, "reason": "hard_task"}
+            return base
+        try:
+            from src.ai.routing_quality import light_allowed
+            if not light_allowed():
+                base["cheap_routing"] = {"applied": False, "reason": "quality_gate"}
+                return base
+        except Exception:  # noqa: BLE001
+            pass
+        def price(model: Dict[str, Any]) -> Optional[float]:
+            pricing = model.get("pricing") or {}
+            vals = [pricing.get(k) for k in ("input_per_1m", "output_per_1m",
+                                              "input_per_1k", "output_per_1k",
+                                              "per_1k", "cost_per_1k")]
+            nums = [float(v) for v in vals if isinstance(v, (int, float))]
+            return sum(nums) if nums else None
+        models = [m for m in self.list_models(space_id=space_id)
+                  if m.get("enabled") and price(m) is not None]
+        if not models:
+            base["cheap_routing"] = {"applied": False, "reason": "no_priced_model"}
+            return base
+        cheapest = min(models, key=lambda m: price(m))
+        base_model = next((m for m in self.list_models(space_id=space_id)
+                           if m["model_pk"] == base.get("model_pk")), None)
+        base_price = price(base_model) if base_model else None
+        if cheapest["model_pk"] == base.get("model_pk") or (
+                base_price is not None and price(cheapest) >= base_price):
+            base["cheap_routing"] = {"applied": False, "reason": "already_cheapest"}
+            return base
+        resolved = self._resolve_model_pk(cheapest["model_pk"], "轻活便宜路由",
+                                          space_id=space_id)
+        resolved.update({"agent_id": agent_id, "task_type": None,
+                         "selection": "cheap_light", "fallback_policy": "never",
+                         "fallback": None, "fallback_error": None,
+                         "cheap_routing": {"applied": True,
+                                           "from_model_pk": base.get("model_pk"),
+                                           "price": price(cheapest),
+                                           "base_price": base_price}})
+        return resolved
+
     def resolve_explicit_model(self, model_pk: str,
                                agent_id: Optional[str] = None
                                ) -> Dict[str, Any]:

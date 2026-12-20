@@ -11,7 +11,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 from uuid import uuid4
 
 from src.common.descriptive_stats import mean_sample_std
@@ -166,201 +166,153 @@ class AnnotatorProfile:
 
 
 # ======================================================================
-# Inter-Annotator Agreement
+# Inter-Annotator Agreement / Consensus: TS core sole authority
 # ======================================================================
+# Cohen's kappa / Fleiss' kappa / Krippendorff's alpha /
+# majority-vote judgement lives ONLY in
+# sidecar/src/agreement-metrics.ts (dual-engine twenty-ninth
+# batch A true port, Paperclip MIT validator form). The
+# functions below are fact extraction + adaptation only: labels
+# are identity-encoded to integer codes here in first-appearance
+# order (equality and majority-tie semantics preserved, label
+# text never crosses IPC), numeric ratings cross as numbers,
+# and the Python formulas are deleted. Fail-closed: core
+# unavailable raises RuntimeError, core refusal raises
+# ValueError (unhashable labels keep raising TypeError, as the
+# deleted Counter operations did); no score is fabricated and
+# no Python fallback formula runs. Registered tightenings vs
+# the deleted Python: non-numeric / non-finite Krippendorff
+# ratings are refused instead of incidental TypeErrors / NaN
+# propagation, and unsized iterables are refused instead of
+# being consumed.
+
+
+class _LabelEncoder:
+    """Identity-encode labels to integer codes (fact extraction,
+    not judgement): equal values share a code, codes follow
+    first appearance, so only codes cross IPC and label content
+    never does."""
+
+    def __init__(self) -> None:
+        self._codes: dict[Any, int] = {}
+        self.labels: list[Any] = []
+
+    def encode(self, value: Any) -> int:
+        # Dict lookup keeps the deleted Counter semantics:
+        # unhashable labels raise TypeError, True/1 share a code,
+        # a NaN label matches only itself.
+        code = self._codes.get(value)
+        if code is None:
+            code = len(self.labels)
+            self._codes[value] = code
+            self.labels.append(value)
+        return code
+
+    def encode_all(self, values: list[Any]) -> list[int]:
+        return [self.encode(value) for value in values]
+
+
+def _sized_list(values: Any, name: str) -> list[Any]:
+    if isinstance(values, (str, bytes)):
+        return list(values)
+    try:
+        len(values)
+    except TypeError:
+        raise TypeError(f"{name} must be a sized sequence") from None
+    return list(values)
+
+
+def _rating_fact(value: Any) -> float | None:
+    if value is None:
+        return None
+    if isinstance(value, (bool, int, float)):
+        number = float(value)
+        if number != number or number in (float("inf"), float("-inf")):
+            raise ValueError("data ratings must be finite numbers or None")
+        return number
+    raise TypeError(
+        f"data ratings must be numeric or None, got {type(value).__name__}")
+
+
+def _agreement_call(method: str, params: dict[str, Any]) -> dict[str, Any]:
+    from src.dual_engine.agreement_metrics import (
+        GLOBAL_SPACE,
+        AgreementMetricsRefusalError,
+        default_client,
+    )
+
+    try:
+        result = default_client().call(method, GLOBAL_SPACE, params)
+    except AgreementMetricsRefusalError as exc:
+        raise ValueError(str(exc)) from exc
+    except Exception as exc:  # core unavailable: fail closed
+        raise RuntimeError(f"agreement metrics core unavailable: {exc}") from exc
+    return result
 
 
 def cohens_kappa(
-    annotations_a: List[Any],
-    annotations_b: List[Any],
+    annotations_a: list[Any],
+    annotations_b: list[Any],
 ) -> float:
-    """Compute Cohen's Kappa for two annotators.
-
-    Measures inter-annotator agreement for categorical data.
-
-    Args:
-        annotations_a: Annotations from annotator A
-        annotations_b: Annotations from annotator B
-
-    Returns:
-        Cohen's Kappa score (-1 to 1)
-    """
-    if len(annotations_a) != len(annotations_b) or len(annotations_a) == 0:
-        return 0.0
-
-    n = len(annotations_a)
-
-    # Observed agreement
-    agreements = sum(1 for a, b in zip(annotations_a, annotations_b) if a == b)
-    po = agreements / n
-
-    # Expected agreement by chance
-    categories_a = Counter(annotations_a)
-    categories_b = Counter(annotations_b)
-
-    all_categories = set(categories_a.keys()) | set(categories_b.keys())
-    pe = 0.0
-    for cat in all_categories:
-        pa = categories_a.get(cat, 0) / n
-        pb = categories_b.get(cat, 0) / n
-        pe += pa * pb
-
-    if pe == 1.0:
-        return 1.0
-
-    kappa = (po - pe) / (1 - pe) if (1 - pe) != 0 else 0.0
-    return kappa
+    """Cohen's Kappa for two annotators (-1 to 1); judgement in
+    the TS agreement core. Length mismatch / empty scores 0."""
+    encoder = _LabelEncoder()
+    result = _agreement_call(
+        "cohens_kappa",
+        {
+            "annotations_a": encoder.encode_all(
+                _sized_list(annotations_a, "annotations_a")),
+            "annotations_b": encoder.encode_all(
+                _sized_list(annotations_b, "annotations_b")),
+        },
+    )
+    return float(result["value"])
 
 
 def fleiss_kappa(
-    annotations_matrix: List[List[Any]],
+    annotations_matrix: List[list[Any]],
 ) -> float:
-    """Compute Fleiss' Kappa for multiple annotators.
-
-    Measures inter-annotator agreement when there are more than two
-    annotators and each item may be annotated by different subsets.
-
-    Args:
-        annotations_matrix: Matrix where rows are items and columns are
-                           annotator assignments (each cell is a category label)
-
-    Returns:
-        Fleiss' Kappa score (-1 to 1)
-    """
-    if not annotations_matrix or not annotations_matrix[0]:
-        return 0.0
-
-    n_items = len(annotations_matrix)
-    n_annotators = len(annotations_matrix[0])
-
-    # Collect all categories
-    all_categories: Set[Any] = set()
-    for row in annotations_matrix:
-        all_categories.update(row)
-    all_categories = sorted(all_categories, key=str)
-
-    # Build counts matrix: n_items x n_categories
-    counts = []
-    for row in annotations_matrix:
-        row_counts = Counter(row)
-        counts.append([row_counts.get(cat, 0) for cat in all_categories])
-
-    # P_i: extent of agreement for each item
-    p_i_list = []
-    for item_counts in counts:
-        total = sum(item_counts)
-        if total <= 1:
-            p_i_list.append(1.0)
-            continue
-        sum_sq = sum(c * c for c in item_counts)
-        p_i = (sum_sq - total) / (total * (total - 1))
-        p_i_list.append(p_i)
-
-    P_bar = sum(p_i_list) / n_items
-
-    # P_e: expected agreement by chance
-    p_j_list = []
-    n_total = n_items * n_annotators
-    for j in range(len(all_categories)):
-        col_sum = sum(counts[i][j] for i in range(n_items))
-        p_j = col_sum / n_total
-        p_j_list.append(p_j)
-
-    P_e = sum(p * p for p in p_j_list)
-
-    if P_e == 1.0:
-        return 1.0
-
-    kappa = (P_bar - P_e) / (1 - P_e) if (1 - P_e) != 0 else 0.0
-    return kappa
+    """Fleiss' Kappa for multiple annotators (-1 to 1);
+    judgement in the TS agreement core. Rows are items, cells
+    are category labels."""
+    encoder = _LabelEncoder()
+    matrix = [
+        encoder.encode_all(_sized_list(row, "annotations_matrix row"))
+        for row in _sized_list(annotations_matrix, "annotations_matrix")
+    ]
+    result = _agreement_call(
+        "fleiss_kappa", {"annotations_matrix": matrix})
+    return float(result["value"])
 
 
 def krippendorffs_alpha(
-    data: List[List[Optional[float]]],
+    data: List[List[float | None]],
     *,
     level_of_measurement: str = "interval",
 ) -> float:
-    """Compute Kriendorff's Alpha (simplified for interval data).
-
-    Note: This is a simplified implementation for interval/ratio data.
-
-    Args:
-        data: Matrix of annotations (items x annotators), None = missing
-        level_of_measurement: Type of data ("nominal", "ordinal", "interval", "ratio")
-
-    Returns:
-        Krippendorff's Alpha score
-    """
-    if not data or not data[0]:
-        return 0.0
-
-    # Filter items with at least 2 annotations
-    valid_items = [
-        [v for v in row if v is not None]
-        for row in data
-        if sum(1 for v in row if v is not None) >= 2
+    """Krippendorff's Alpha (interval squared-difference form
+    for every level name, as before); judgement in the TS
+    agreement core. None = missing rating."""
+    del level_of_measurement  # the deleted Python ignored it too
+    matrix = [
+        [_rating_fact(value)
+         for value in _sized_list(row, "data row")]
+        for row in _sized_list(data, "data")
     ]
-
-    if len(valid_items) < 2:
-        return 0.0
-
-    # For interval data, use squared difference
-    # Observed disagreement
-    D_o = 0.0
-    total_pairs = 0
-
-    for item_values in valid_items:
-        k = len(item_values)
-        if k < 2:
-            continue
-        for i in range(k):
-            for j in range(i + 1, k):
-                diff = item_values[i] - item_values[j]
-                D_o += diff * diff
-                total_pairs += 1
-
-    if total_pairs == 0:
-        return 0.0
-
-    D_o /= total_pairs
-
-    # Expected disagreement
-    all_values = [v for item in valid_items for v in item]
-    if len(all_values) < 2:
-        return 0.0
-
-    mean_val = sum(all_values) / len(all_values)
-    D_e = sum((v - mean_val) ** 2 for v in all_values) / len(all_values)
-
-    if D_e == 0:
-        return 1.0
-
-    alpha = 1 - D_o / D_e
-    return alpha
+    result = _agreement_call("krippendorffs_alpha", {"data": matrix})
+    return float(result["value"])
 
 
-# ======================================================================
-# Consensus Building
-# ======================================================================
-
-
-def majority_vote(annotations: List[Any]) -> Tuple[Any, float]:
-    """Compute majority vote consensus.
-
-    Args:
-        annotations: List of annotations from different annotators
-
-    Returns:
-        Tuple of (consensus_value, confidence)
-    """
-    if not annotations:
-        return None, 0.0
-
-    counter = Counter(annotations)
-    most_common, count = counter.most_common(1)[0]
-    confidence = count / len(annotations)
-
-    return most_common, confidence
+def majority_vote(annotations: list[Any]) -> tuple[Any, float]:
+    """Majority-vote consensus (value, confidence); judgement in
+    the TS agreement core. Empty input is ``(None, 0.0)``; ties
+    go to the earliest-appearing label, as before."""
+    encoder = _LabelEncoder()
+    codes = encoder.encode_all(_sized_list(annotations, "annotations"))
+    result = _agreement_call("majority_vote", {"annotations": codes})
+    code = int(result["code"])
+    value = encoder.labels[code] if code >= 0 else None
+    return value, float(result["confidence"])
 
 
 def mean_aggregation(values: List[float]) -> Tuple[float, float]:

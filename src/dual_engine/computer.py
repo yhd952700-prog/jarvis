@@ -422,6 +422,7 @@ def default_sidecar_status() -> dict[str, Any]:
             "pid": None,
             "health_probe_failures": 0,
             "orphaned_pids": [],
+            "survivor_auto_recovery": False,
             "node_version": None,
             "restarts_in_window": 0,
             "max_restarts": None,
@@ -453,6 +454,8 @@ def sidecar_health_check() -> dict[str, Any]:
     }
     probe_failures = int(status.get("health_probe_failures") or 0)
     orphaned_pids = list(status.get("orphaned_pids") or [])
+    survivor_auto_recovery = bool(
+        status.get("survivor_auto_recovery"))
     global_estop = bool(status.get("global_emergency_stop"))
     if status["emergency_stopped"]:
         message = ("双引擎已被急停锁定，预算/租约/例行判定已暂停"
@@ -486,24 +489,44 @@ def sidecar_health_check() -> dict[str, Any]:
     elif global_estop:
         message = ("全局急停已触发，预算/租约/例行判定已暂停；先解除"
                    "急停，再到设置 → 系统健康点「重启双引擎」恢复。")
+    elif survivor_auto_recovery and state == "failed":
+        # The monitor is retrying the kill survivor and will
+        # resume bounded recovery once it dies: promising a
+        # manual-restart button (hidden while auto recovery is
+        # owned) would point at a surface that does not appear.
+        message = ("双引擎旧进程未能结束，正在自动重试结束并恢复，"
+                   "相关判定暂时会明确报错，稍候重试。")
     elif orphaned_pids:
         # A kill survivor lives beside the reported child: never
-        # healthy, and the next stop/restart retries its kill.
-        # Wording matches reality: beside a running child the new
-        # process still serves decisions (claiming they are paused
-        # contradicted the live state); otherwise they are paused.
-        # Probe failures beside the survivor mean decisions are
-        # erroring, not serving normally — wording must not claim
-        # normal service in that window either.
-        serving = ("新进程仍在正常提供判定，但须手动重启结束旧进程"
-                   if state == "running" and not probe_failures else
-                   "新进程健康探针连续失败，相关判定暂时会明确报错，"
-                   "但须手动重启结束旧进程"
-                   if state == "running" else "相关判定已暂停")
-        message = ("双引擎有旧进程未能结束（pid "
-                   + "、".join(str(pid) for pid in orphaned_pids)
-                   + f"），{serving}；到设置 → 系统健康点"
-                   "「重启双引擎」重试结束旧进程。")
+        # healthy. When the monitor owns the reap it clears on
+        # its own; otherwise the next stop/restart retries its
+        # kill. Wording matches reality: beside a running child
+        # the new process still serves decisions (claiming they
+        # are paused contradicted the live state); otherwise
+        # they are paused. Probe failures beside the survivor
+        # mean decisions are erroring, not serving normally —
+        # wording must not claim normal service in that window.
+        if survivor_auto_recovery:
+            serving = ("新进程仍在正常提供判定，旧进程正在自动结束"
+                       if state == "running" and not probe_failures
+                       else
+                       "新进程健康探针连续失败，相关判定暂时会"
+                       "明确报错，旧进程正在自动结束"
+                       if state == "running"
+                       else "相关判定已暂停，旧进程正在自动结束")
+            message = ("双引擎有旧进程未能结束（pid "
+                       + "、".join(str(pid) for pid in orphaned_pids)
+                       + f"），{serving}。")
+        else:
+            serving = ("新进程仍在正常提供判定，但须手动重启结束旧进程"
+                       if state == "running" and not probe_failures else
+                       "新进程健康探针连续失败，相关判定暂时会明确报错，"
+                       "但须手动重启结束旧进程"
+                       if state == "running" else "相关判定已暂停")
+            message = ("双引擎有旧进程未能结束（pid "
+                       + "、".join(str(pid) for pid in orphaned_pids)
+                       + f"），{serving}；到设置 → 系统健康点"
+                       "「重启双引擎」重试结束旧进程。")
     elif state == "running" and probe_failures:
         # Alive but not answering health probes: degraded, never
         # healthy; the watchdog kills/restarts it if it stays wedged.
@@ -523,6 +546,9 @@ def sidecar_health_check() -> dict[str, Any]:
         # degraded/paused message.
         "display_status": ("双引擎急停中" if global_estop
                            or status["emergency_stopped"] else
+                           "双引擎自动恢复中"
+                           if survivor_auto_recovery
+                           and state == "failed" else
                            "双引擎旧进程未结束" if orphaned_pids else
                            "双引擎探针失败" if state == "running"
                            and probe_failures else {
