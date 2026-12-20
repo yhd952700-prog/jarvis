@@ -20,7 +20,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 FAMILIES = ("hermes", "paperclip", "openclaw", "rakazo", "openmausbot")
-EXPECTED_MODULES = 55  # 41 + data-retention + session_lifecycle + knowledge-abstention + license-assessment (eighteenth A) + version-change (nineteenth A) + intel-proposal (twentieth A) + probation-gate (twenty-first A) + intel-capability (twenty-second A) + vendor-preset (twenty-third A) + series-forecast (twenty-fourth A) + descriptive-stats (twenty-fifth A) + artifact-report (twenty-sixth A) + rate-judgement (twenty-seventh A) + evaluation-metrics (twenty-eighth A)
+EXPECTED_MODULES = 56  # 41 + data-retention + session_lifecycle + knowledge-abstention + license-assessment (eighteenth A) + version-change (nineteenth A) + intel-proposal (twentieth A) + probation-gate (twenty-first A) + intel-capability (twenty-second A) + vendor-preset (twenty-third A) + series-forecast (twenty-fourth A) + descriptive-stats (twenty-fifth A) + artifact-report (twenty-sixth A) + rate-judgement (twenty-seventh A) + evaluation-metrics (twenty-eighth A) + agreement-metrics (twenty-ninth A)
 
 
 def _family_sbom(family: str) -> dict:

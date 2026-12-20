@@ -370,4 +370,21 @@ SOFTWARE.
   text, user content or a credential; text metrics stay Python;
   core unavailable fails closed (metrics call raises, no score
   fabricated).
+## Dual-engine twenty-ninth batch A: agreement metrics core (2026-12-19)
+- sidecar/src/agreement-metrics.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC evaluation.agreement with Space
+  envelope guard (global_legacy bucket, payload
+  space_id/agreement_space_id cross-space claim refused); JARVIS
+  inter-annotator agreement rules preserved verbatim (4700-case
+  differential parity vs deleted Python, 0 mismatches).
+- src/evaluation/human_eval.py: Python judgement deleted, now
+  adapter over src/dual_engine/agreement_metrics.py; annotation data
+  stays Python; labels identity-encoded to integer codes in
+  first-appearance order, only codes and numeric ratings cross IPC,
+  never label text, user content or a credential; mean aggregation
+  stays in the descriptive-stats core; core unavailable fails closed
+  (agreement call raises, no score fabricated).
 - LICENSE.txt unchanged verbatim copy.
