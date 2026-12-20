@@ -131,6 +131,20 @@ routes through the existing approval gate. Licence full text:
 `docs/compliance/licenses/Xterm-MIT.txt`; SBOM/registry entries in
 `docs/compliance/sbom-cyclonedx.json`, `docs/compliance/THIRD-PARTY-NOTICES.txt`
 and `oss-registry.yaml`.
+
+TanStack Virtual (MIT License, Copyright (c) 2021-present Tanner Linsley)
+and Anser (MIT License, Copyright (c) 2012-26 Ionică Bizău):
+`@tanstack/react-virtual` 3.15.4 (+ `@tanstack/virtual-core` 3.22.2) and
+`anser` 2.4.0 (npm dependencies of `frontend/`) build the lazy log viewer
+chunk `ui2-clean/assets/log-viewer.js` (synced to `ui2-workbench/assets/`),
+dynamic-imported same-origin from /ui2 only when a log face opens
+(settings audit log / task execution log modal). Virtual scrolling and
+ANSI SGR parsing are the mature cores; lines are sanitized structured
+snapshots rendered as text nodes. Licence full texts:
+`docs/compliance/licenses/TanStackVirtual-MIT.txt`,
+`docs/compliance/licenses/Anser-MIT.txt`; SBOM/registry entries in
+`docs/compliance/sbom-cyclonedx.json`,
+`docs/compliance/THIRD-PARTY-NOTICES.txt` and `oss-registry.yaml`.
 `frontend/src/workbench/files-island.tsx` adapts the artifact-card presentation
 of Paperclip artifacts (commit 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77, MIT
 License, Copyright (c) 2025 Paperclip AI) and the preview-pane shape of

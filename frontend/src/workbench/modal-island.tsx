@@ -14,6 +14,7 @@ import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { OwnPick, type OwnPickSnapshot } from "./cards-island";
 import { SearchIcon } from "./icons";
+import { loadLogViewer, stepLogLines } from "./log-lines";
 
 export interface VaultFieldSnap {
   key: string; label: string; required: boolean;
@@ -419,16 +420,39 @@ function VaultUseModal({ snap, bridge }:
   </>);
 }
 
+// Task execution log: rendered by the sole log viewer chunk
+// (@tanstack/react-virtual + anser, lazy ES module); the old
+// hand-written step list is deleted. Chunk load failure is shown
+// honestly with the plain lines, never a fabricated viewer.
 function LogModal({ snap, bridge }:
   { snap: Extract<ModalSnap, { kind: "log" }>; bridge: ModalBridge }) {
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const [loadErr, setLoadErr] = useState("");
+  const lines = stepLogLines(snap.steps);
+  useEffect(() => {
+    let unmount: (() => void) | null = null;
+    let alive = true;
+    loadLogViewer()
+      .then((mod) => {
+        if (alive && hostRef.current) {
+          unmount = mod.mount(hostRef.current,
+            { lines, emptyText: snap.emptyText, height: 360 });
+        }
+      })
+      .catch(() => { if (alive) setLoadErr("日志组件加载失败"); });
+    return () => { alive = false; if (unmount) unmount(); };
+    // Lines are a snapshot for this modal instance.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   return (<>
     <h3>{snap.title}</h3>
-    {snap.steps.length ? snap.steps.map((s, i) => (
-      <div className="bc-item" key={i}>
-        <b>{s.title}</b>
-        {s.sub ? <small>{s.sub}</small> : null}
-      </div>
-    )) : <p>{snap.emptyText}</p>}
+    {loadErr ? (<>
+      <p className="bc-note">{loadErr}，以下为同一后端记录的纯文本行。</p>
+      {lines.length
+        ? <pre style={{ whiteSpace: "pre-wrap", fontSize: 12.5 }}>
+            {lines.map((l) => l.plain).join("\n")}</pre>
+        : <p>{snap.emptyText}</p>}
+    </>) : <div ref={hostRef} />}
     <div className="modal-foot">
       <button type="button" className="btn-g"
         onClick={() => bridge.onClose()}>关闭</button>

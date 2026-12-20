@@ -7086,6 +7086,70 @@
         }
       ]
     }
+,
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40tanstack/react-virtual@3.15.4",
+      "name": "@tanstack/react-virtual",
+      "version": "3.15.4",
+      "description": "Frontend lazy log viewer chunk dependency (ui2-workbench/assets/log-viewer.js, dynamic import from /ui2 when a log face opens; virtual scrolling + ANSI parsing, sanitized lines only)",
+      "purl": "pkg:npm/%40tanstack/react-virtual@3.15.4",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/TanStack/virtual"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40tanstack/virtual-core@3.22.2",
+      "name": "@tanstack/virtual-core",
+      "version": "3.22.2",
+      "description": "Frontend lazy log viewer chunk dependency (ui2-workbench/assets/log-viewer.js, dynamic import from /ui2 when a log face opens; virtual scrolling + ANSI parsing, sanitized lines only)",
+      "purl": "pkg:npm/%40tanstack/virtual-core@3.22.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/TanStack/virtual"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/anser@2.4.0",
+      "name": "anser",
+      "version": "2.4.0",
+      "description": "Frontend lazy log viewer chunk dependency (ui2-workbench/assets/log-viewer.js, dynamic import from /ui2 when a log face opens; virtual scrolling + ANSI parsing, sanitized lines only)",
+      "purl": "pkg:npm/anser@2.4.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/IonicaBizau/anser"
+        }
+      ]
+    }
   ],
   "dependencies": [
     {

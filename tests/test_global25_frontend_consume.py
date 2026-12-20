@@ -5,12 +5,14 @@ adapter 宿主零调用全量重数 22 名（fe21 已先行真接
 getSupportTicket/updateAccountSettings，eventStream 岛内
 live-updates 单消费者真消费，登记口径 25→22），内部组合/
 重复通道已消费 8，真未消费 14，或动作/明细/重复通道
-不属既有 ops 行。真缺口一处：GET /v1/owner/audit?limit=20
+不属既有 ops 行。真缺口一处：GET /v1/owner/audit?limit=500
 已由 opsAudit 单通道加载（主账号门服务端裁定，
 entries/count 形状），但宿主读不存在的 audit.events
 字段，设置>通用>系统「审计记录」行恒显暂无审计记录。
 本批经既有单通道真接该行计数-only，不新增 adapter
 调用（A.opsAudit() 恰好 1），不摊操作者/对象名单。
+2026-12-19 日志查看器（fe-suggest-b/logviewer）把同一单通道
+limit 20→500，计数行与查看器共用同一份数据，口径不变。
 """
 from __future__ import annotations
 
@@ -35,10 +37,10 @@ def test_frontend_consumes_owner_audit_counts():
     assert "opsSt.audit.events" not in page
     # 单通道防重复消费：同端点恰好一处调用
     assert page.count("A.opsAudit()") == 1
-    assert page.count('request("/v1/owner/audit?limit=20")') == 1
+    assert page.count('request("/v1/owner/audit?limit=500")') == 1
     # 计数-only 文案与 warning 如实分档
     for label in ("最近审计记录 ", "成员操作 ", "Bot 操作 ",
-                  "记忆吸收 ", "单次读取上限 20 条",
+                  "记忆吸收 ", "单次读取上限 500 条",
                   "只读计数不摊操作者与对象名单",
                   "读不到审计记录", "仅主账号可见",
                   "已达读取上限", "暂无审计记录"):

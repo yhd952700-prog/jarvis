@@ -4062,7 +4062,7 @@ Error generating stack: `+i.message+`
   function opsBackupRun(){return request("/v1/a2a/backup/run-now",{method:"POST",body:{}})}
   function opsBackupDrill(){return request("/v1/a2a/backup/drill",{method:"POST",body:{}})}
   function opsBackupRestore(id){return request("/v1/a2a/backup/restore",{method:"POST",body:{backup_id:String(id),collection:"auto"}})}
-  function opsAudit(){return request("/v1/owner/audit?limit=20")}
+  function opsAudit(){return request("/v1/owner/audit?limit=500")}
   function opsDevices(){return request("/v1/cross-device/devices")}
   function opsPairCode(){return request("/v1/cross-device/pairing-codes",{method:"POST",body:{}})}
   function opsDeviceRevoke(id){return request("/v1/cross-device/devices/"+encodeURIComponent(id)+"?confirm=true",{method:"DELETE"})}
@@ -10031,6 +10031,20 @@ function opsMemorySleepView(){
    +" 条 · 沉淀偏好决定 "+Number(d.preference_sedimented||0)
    +" 组 · 现有记忆 "+Number(d.total_entries||0)
    +" 条 · 只读计数不摊记忆内容"};
+/* 审计日志查看器行（脱敏）：只摊时间/动作枚举/分类/详情项数，
+   不摊操作者/对象/详情原串；与计数行共用 opsAudit 单通道数据。 */
+function opsAuditLines(){
+ var d=opsSt.audit;
+ var rows=(d&&Array.isArray(d.entries))?d.entries:[];
+ return rows.map(function(x){
+  var a=String((x&&x.action)||"");
+  var cat=a.indexOf("a3m.member.")===0?"member"
+   :a.indexOf("a3m.bot.")===0?"bot"
+   :a.indexOf("a3m.absorption.")===0?"absorb":"other";
+  var det=(x&&x.details&&typeof x.details==="object")
+   ?Object.keys(x.details).length:0;
+  return {ts:String((x&&x.created_at)||"").replace("T"," ").slice(0,19),
+   action:a,cat:cat,detailCount:det}});
 }
 function opsAuditRecordView(){
  var d=opsSt.audit;
@@ -10053,9 +10067,9 @@ function opsAuditRecordView(){
  var other=rows.length-member-bot-absorb;
  var latest=rows.length&&rows[0].created_at
   ?String(rows[0].created_at).slice(0,10):"";
- var capped=total>=20;
+ var capped=total>=500;
  var text="最近审计记录 "+total+" 条"
-  +"（单次读取上限 20 条）· 成员操作 "+member
+  +"（单次读取上限 500 条）· 成员操作 "+member
   +" 条 · Bot 操作 "+bot+" 条 · 记忆吸收 "+absorb
   +" 条 · 其他 "+other+" 条"
   +(latest?(" · 最近一条 "+latest):"")
@@ -10640,7 +10654,8 @@ function opsSnapshot(){
    :"暂无已配对设备",
   revokes:devs.filter(function(d){return d.can_revoke}).map(function(d){
    return {id:d.device_id,name:d.name||d.device_id}}),
-  audit:arc.text,auditState:arc.state,auditTag:arc.tag}}
+  audit:arc.text,auditState:arc.state,auditTag:arc.tag,
+  auditLines:opsAuditLines()}}
 function opsRender(){if(cur==="general")window.renderSettings()}
 function opsLoad(){
  if(!(window.JarvisAdapter&&JarvisAdapter.live))return;
