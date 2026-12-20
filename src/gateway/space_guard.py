@@ -187,6 +187,44 @@ def agent_name_space_member_ok(principal: str, name,
                for candidate in candidates if candidate)
 
 
+def goal_space_member_ok(principal: str, item,
+                         *, is_root: bool = False,
+                         employee_id_for_agent=None,
+                         employee_name_for_agent=None) -> bool:
+    """Goal Space 成员门（单权威，goals/projects/org-export 共用）。
+
+    goal 指派给 space-bound 员工时，非 root 调用者须本人是该
+    Space 成员——祖先借下属 owner、被移出成员 owner 本人不绕门；
+    未指派/未绑员工沿账号口径。指派字段的员工解析（agent id ->
+    employee id/name）由调用方注入既有映射，不在此另造解析。"""
+    if is_root or not isinstance(item, dict):
+        return True
+    ids = [item.get("assigned_employee_id"), item.get("avatar_bot_id")]
+    names = [item.get("assigned_employee")]
+    for name in item.get("assigned_employees") or []:
+        names.append(name)
+    for bucket in item.get("employees") or []:
+        if isinstance(bucket, dict):
+            names.append(bucket.get("employee"))
+    agent_ids = [item.get("assigned_agent")]
+    for task in item.get("tasks") or []:
+        if not isinstance(task, dict):
+            continue
+        ids.append(task.get("assigned_employee_id"))
+        names.append(task.get("assigned_employee"))
+        agent_ids.append(task.get("assigned_agent"))
+    for agent_id in agent_ids:
+        if not agent_id:
+            continue
+        if employee_id_for_agent is not None:
+            ids.append(employee_id_for_agent(str(agent_id)))
+        if employee_name_for_agent is not None:
+            names.append(employee_name_for_agent(str(agent_id)))
+    return (all(agent_space_member_ok(principal, i) for i in ids if i)
+            and all(agent_name_space_member_ok(principal, n)
+                    for n in names if n))
+
+
 def viewer_visible_space_ids(viewer):
     """列表/计数面的允许 Space 清单（单权威，tasks/workflow 共用）。
 
