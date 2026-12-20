@@ -12,7 +12,7 @@ from enum import Enum
 from pathlib import Path
 import json
 from src.common.atomic_write import atomic_write_text
-from src.common.hash_chain import compute_hash, verify_declared_hash, DEFAULT_HASH_ALG
+from src.common.hash_chain import DEFAULT_HASH_ALG, HashChainStoreMixin
 import time
 
 # Type variable for storage entries
@@ -146,13 +146,15 @@ class StorageBackend(ABC, Generic[T]):
 
 # ==================== Concrete Implementations ====================
 
-class JSONFileBackend(StorageBackend[StorageEntry]):
+class JSONFileBackend(HashChainStoreMixin, StorageBackend[StorageEntry]):
     """
     JSON file-based storage backend.
 
     Persists data to a JSON file with hash chain integrity verification.
     Suitable for small to medium datasets.
     """
+
+    _hash_chain_records_attr = "_entries"
 
     def __init__(self, storage_path: str = "data/storage/entries.json"):
         self.storage_path = Path(storage_path)
@@ -206,30 +208,6 @@ class JSONFileBackend(StorageBackend[StorageEntry]):
             self._entries = {}
             self._hash_chain = None
 
-    def _build_hash_chain(self) -> None:
-        """Build or rebuild the hash chain."""
-        # P0-8c: refuse to (re)build a chain without a declared algorithm.
-        # Defaulting to sha256 is exactly what the containment forbids;
-        # the operator must stamp legacy data via the migration script.
-        if not self._hash_alg:
-            raise ValueError(
-                "cannot build a hash chain without a declared hash_alg; "
-                "run scripts/migrate_p08_hash_alg.py to stamp legacy data"
-            )
-        chain: List[str] = []
-        sorted_keys = sorted(self._entries.keys())
-        prev_hash = "genesis"
-        for key in sorted_keys:
-            entry = self._entries[key]
-            entry_dict = entry.to_dict()
-            entry_dict["prev_hash"] = prev_hash
-            entry_data = json.dumps(entry_dict, sort_keys=True, separators=(",", ":"))
-            entry_hash = compute_hash(self._hash_alg, entry_data.encode())
-            chain.append(entry_hash)
-            prev_hash = entry_hash
-        self._hash_chain = chain
-        self._save()
-
     def _save(self) -> None:
         """Persist entries to JSON file."""
         if self._hash_alg and self._hash_chain is None:
@@ -246,38 +224,6 @@ class JSONFileBackend(StorageBackend[StorageEntry]):
         # `open(..., 'w')` here truncated the live store BEFORE writing, so
         # an interruption left a half-written JSON file that no longer loads.
         atomic_write_text(self.storage_path, json.dumps(data, indent=2))
-
-    def verify_integrity(self) -> bool:
-        """Verify the hash chain integrity using the declared hash algorithm.
-
-        Fail-closed: an unknown declared algorithm (or any hash mismatch)
-        returns ``False`` — never raises, never silently falls back.
-        """
-        if not self._entries:
-            return True
-        # P0-8c: data that declares no algorithm (or carries no chain) is
-        # UNVERIFIED -- fail closed, never a silent pass and never a
-        # silent fallback to sha256.
-        if not self._hash_alg:
-            return False
-        chain = self._hash_chain
-        if chain is None:
-            return False
-        if len(chain) != len(self._entries):
-            return False
-
-        sorted_keys = sorted(self._entries.keys())
-        prev_hash = "genesis"
-        for i, key in enumerate(sorted_keys):
-            entry = self._entries[key]
-            entry_dict = entry.to_dict()
-            entry_dict["prev_hash"] = prev_hash
-            entry_data = json.dumps(entry_dict, sort_keys=True, separators=(",", ":"))
-            ok, _reason = verify_declared_hash(self._hash_alg, entry_data.encode(), chain[i])
-            if not ok:
-                return False
-            prev_hash = chain[i]
-        return True
 
     def get(self, key: str) -> Optional[StorageEntry]:
         """Get an entry by key."""

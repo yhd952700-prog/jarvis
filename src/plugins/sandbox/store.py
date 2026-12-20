@@ -12,13 +12,13 @@ from pathlib import Path
 import json
 import time
 from datetime import datetime
-from src.common.hash_chain import compute_hash, verify_declared_hash, DEFAULT_HASH_ALG
+from src.common.hash_chain import DEFAULT_HASH_ALG, HashChainStoreMixin
 from typing import Dict, List, Optional, Any
 
 from .models import SandboxExecutionContext, SandboxResult
 
 
-class PluginSandboxStore:
+class PluginSandboxStore(HashChainStoreMixin):
     """
     Plugin sandbox execution store with integrity verification.
 
@@ -28,6 +28,8 @@ class PluginSandboxStore:
     - Execution context and result tracking
     - Status management
     """
+
+    _hash_chain_records_attr = "_contexts"
 
     def __init__(self, storage_path: str = "data/plugins/sandbox/executions.json"):
         self.storage_path = Path(storage_path)
@@ -69,31 +71,6 @@ class PluginSandboxStore:
             self._contexts = {}
             self._results = {}
             self._hash_chain = None
-
-    def _build_hash_chain(self) -> None:
-        """Build or rebuild the hash chain from current contexts."""
-        # P0-8c: refuse to (re)build a chain without a declared algorithm.
-        # Defaulting to sha256 is exactly what the containment forbids;
-        # the operator must stamp legacy data via the migration script.
-        if not self._hash_alg:
-            raise ValueError(
-                "cannot build a hash chain without a declared hash_alg; "
-                "run scripts/migrate_p08_hash_alg.py to stamp legacy data"
-            )
-        chain: List[str] = []
-        sorted_ids = sorted(self._contexts.keys())
-        prev_hash = "genesis"
-        for eid in sorted_ids:
-            context = self._contexts[eid]
-            context_dict = context.to_dict()
-            context_dict["prev_hash"] = prev_hash
-            context_data = json.dumps(context_dict, sort_keys=True, separators=(",", ":"))
-            context_hash = compute_hash(self._hash_alg, context_data.encode())
-            chain.append(context_hash)
-            prev_hash = context_hash
-
-        self._hash_chain = chain
-        self._save()
 
     def _save(self) -> None:
         """Persist contexts and results to storage."""
@@ -193,35 +170,6 @@ class PluginSandboxStore:
         return self._results.get(execution_id)
 
     # ==================== Integrity ====================
-
-    def verify_integrity(self) -> bool:
-        """Verify the hash chain integrity."""
-        if not self._contexts:
-            return True
-        # P0-8c: data that declares no algorithm (or carries no chain) is
-        # UNVERIFIED -- fail closed, never a silent pass and never a
-        # silent fallback to sha256.
-        if not self._hash_alg or not self._hash_chain:
-            return False
-
-        chain = self._hash_chain
-        if len(chain) != len(self._contexts):
-            return False
-
-        sorted_ids = sorted(self._contexts.keys())
-        prev_hash = "genesis"
-        for i, eid in enumerate(sorted_ids):
-            context = self._contexts[eid]
-            context_dict = context.to_dict()
-            context_dict["prev_hash"] = prev_hash
-            context_data = json.dumps(context_dict, sort_keys=True, separators=(",", ":"))
-            ok, _reason = verify_declared_hash(self._hash_alg, context_data.encode(), chain[i])
-            if not ok:
-                return False
-
-            prev_hash = chain[i]
-
-        return True
 
     # ==================== Statistics ====================
 

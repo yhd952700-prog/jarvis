@@ -171,6 +171,8 @@ class FigmaAdapter(BaseIntegrationAdapter):
     - Webhook management and verification
     """
 
+    _repr_extras = (('user', '_handle'),)
+
     def __init__(self, config: IntegrationConfig):
         """
         Initialize the Figma adapter.
@@ -862,9 +864,3 @@ class FigmaAdapter(BaseIntegrationAdapter):
         except Exception as e:
             raise self._handle_error(f"Request error: {e}")
 
-    def __repr__(self) -> str:
-        return (
-            f"<FigmaAdapter name={self.config.name} "
-            f"status={self._status.value} "
-            f"user={self._handle or 'unknown'}>"
-        )

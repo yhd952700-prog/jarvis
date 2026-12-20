@@ -60,6 +60,7 @@ from src.common.reserved_boundary import (  # noqa: E402
     RESERVED_OPERATIONS,
     reserved_operation_in,
 )
+from src.common.state_audit import emit_avatar_event_safe  # noqa: E402
 
 RISKY_OPERATIONS = {"delete", "deploy", "publish", "send_email", "send_message",
                     "exec_command", "install_software", "export", "upload"}
@@ -276,17 +277,6 @@ class PermissionCenterService:
 
     def is_configured(self, agent_id: str) -> bool:
         return self.configuration_state(agent_id)["configured"]
-
-    @staticmethod
-    def _emit_avatar(agent_id: str, event_type: str,
-                     payload: Optional[Dict[str, Any]] = None) -> None:
-        """真实状态事件进 11 状态引擎（暂停/审批）；失败不阻断业务。"""
-        try:
-            from src.avatar_state_adapters import emit_runtime_event
-
-            emit_runtime_event(agent_id, event_type, payload=payload)
-        except Exception:  # noqa: BLE001 - 状态表演不拖垮权限业务
-            pass
 
     @staticmethod
     def _resolve_actor(actor: Optional[str]) -> str:
@@ -643,7 +633,7 @@ class PermissionCenterService:
         self._audit(actor, agent_id,
                     "agent_paused" if paused else "agent_resumed", {})
         # 真实暂停/恢复源 -> 11 状态 paused（W1 接通）。
-        self._emit_avatar(
+        emit_avatar_event_safe(
             agent_id, "agent.paused" if paused else "agent.resumed",
             {"source": "permission_center.set_paused"})
         return self.get_agent_permission(agent_id)
@@ -919,7 +909,7 @@ class PermissionCenterService:
             except Exception:
                 pass  # 推送 best-effort，不阻断审批创建（同 approval_push 口径）
         # 真实审批源 -> 11 状态 awaiting_approval（W1 接通）。
-        self._emit_avatar(agent_id, "approval.requested",
+        emit_avatar_event_safe(agent_id, "approval.requested",
                           {"source": "permission_center.approval_request",
                            "request_id": row["request_id"],
                            "operation_type": op})
@@ -982,7 +972,7 @@ class PermissionCenterService:
                     {"request_id": request_id,
                      "operation_type": row["operation_type"],
                      "reserved": row["reserved"]})
-        self._emit_avatar(
+        emit_avatar_event_safe(
             row["agent_id"],
             "approval.granted" if approve else "approval.rejected",
             {"source": "permission_center.approval_decision",

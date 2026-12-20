@@ -53,6 +53,7 @@ from .providers import (
 )
 from .team_store import STORE_MODULE_IMPORTED_AT, get_team_store
 from src.kernels.audit.state_change import make_state_auditor
+from src.common.state_audit import emit_avatar_event_safe
 
 logger = logging.getLogger(__name__)
 
@@ -221,15 +222,6 @@ def _avatar_collaboration(started: bool, manager_id: str, target: str,
             notify_collaboration_ended(target, task_id=task_id or None)
             notify_collaboration_ended(manager_id, task_id=task_id or None)
     except Exception:  # noqa: BLE001 - 状态面不拖垮业务
-        pass
-
-
-def _avatar_event(agent_id: str, event_type: str, **payload) -> None:
-    try:
-        from src.avatar_state_adapters import emit_runtime_event
-
-        emit_runtime_event(agent_id, event_type, payload=payload)
-    except Exception:  # noqa: BLE001
         pass
 
 
@@ -519,7 +511,7 @@ class TeamService:
                 kind="delegate", summary=task[:200],
                 correlation_id=correlation_id,
             )
-            _avatar_event(target.id, "approval.requested",
+            emit_avatar_event_safe(target.id, "approval.requested",
                           source="team_service.dispatch",
                           danger_kind=danger_kind)
             return {
@@ -870,7 +862,7 @@ class TeamService:
             create_record=lambda: None,
             existing_task_id=task_id,
             before_start=lambda: (
-                _avatar_event(target.id, "approval.granted",
+                emit_avatar_event_safe(target.id, "approval.granted",
                               source="team_service.approve_task"),
                 store.mark_running(task_id),
             ),

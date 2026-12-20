@@ -19,6 +19,7 @@ integrations 五家端口 enabled）、NO_PROXY 方括号条目清理
 """
 from __future__ import annotations
 
+import logging
 import os
 
 #: 显式关闭值（开关判断唯一口径）。
@@ -81,6 +82,30 @@ def env_float(name: str, default: float) -> float:
         return float((os.environ.get(name) or "").strip() or default)
     except ValueError:
         return default
+
+
+def env_positive_float(name: str, default: float, *,
+                       logger: logging.Logger | None = None) -> float:
+    """env 正数秒数唯一判定（backend-five19）。
+
+    temp_sweep 两处与 tasks._queue_paths 此前逐字复制：空/未设回
+    默认（不告警）；非法或非正回默认并 warning 一次。告警 logger
+    由调用方绑定（绑模块名），判定只此一处。与 env_float 的静默
+    回落口径不同，刻意分离。
+    """
+    raw = (os.environ.get(name) or "").strip()
+    if not raw:
+        return default
+    log = logger or logging.getLogger(__name__)
+    try:
+        value = float(raw)
+    except ValueError:
+        log.warning("%s=%r 不是合法秒数，使用默认 %.0fs", name, raw, default)
+        return default
+    if value <= 0:
+        log.warning("%s=%r 必须为正数，使用默认 %.0fs", name, raw, default)
+        return default
+    return value
 
 
 def env_flag(name: str, default: bool = True) -> bool:

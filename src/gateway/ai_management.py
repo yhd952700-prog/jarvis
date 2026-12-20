@@ -3871,41 +3871,18 @@ class AIStateManager(SingletonMixin):
 
     def _goal_space_ok(self, item: Dict[str, Any],
                        viewer: Optional[GoalViewer]) -> bool:
-        """Goal Space 成员门（十八批）：goal 指派给 space-bound
-        员工时，非 root 调用者须本人是该 Space 成员——祖先借
-        下属 owner、被移出成员 owner 本人不绕门（space_guard
-        单权威）；未指派/未绑员工沿账号口径，内部 viewer=None
-        与 standalone 本地不回退。"""
+        """Goal Space 成员门：判定单权威在
+        space_guard.goal_space_member_ok（十九批收敛，projects/
+        org-export 共用同一判定）；内部 viewer=None 与 standalone
+        本地不回退。"""
         if viewer is None or viewer.is_root or viewer.standalone:
             return True
-        from .space_guard import (agent_name_space_member_ok,
-                                  agent_space_member_ok)
+        from .space_guard import goal_space_member_ok
 
-        ids = [item.get("assigned_employee_id"), item.get("avatar_bot_id")]
-        names = [item.get("assigned_employee")]
-        for name in item.get("assigned_employees") or []:
-            names.append(name)
-        for bucket in item.get("employees") or []:
-            if isinstance(bucket, dict):
-                names.append(bucket.get("employee"))
-        for task in item.get("tasks") or []:
-            if not isinstance(task, dict):
-                continue
-            ids.append(task.get("assigned_employee_id"))
-            names.append(task.get("assigned_employee"))
-            agent_id = task.get("assigned_agent")
-            if agent_id:
-                ids.append(self._employee_id_for_agent(str(agent_id)))
-                names.append(self._employee_name_for_agent(str(agent_id)))
-        if item.get("assigned_agent"):
-            ids.append(self._employee_id_for_agent(
-                str(item["assigned_agent"])))
-            names.append(self._employee_name_for_agent(
-                str(item["assigned_agent"])))
-        return (all(agent_space_member_ok(viewer.principal, i)
-                    for i in ids if i)
-                and all(agent_name_space_member_ok(viewer.principal, n)
-                        for n in names if n))
+        return goal_space_member_ok(
+            viewer.principal, item,
+            employee_id_for_agent=self._employee_id_for_agent,
+            employee_name_for_agent=self._employee_name_for_agent)
 
     def _visible_employee(
         self, name: str, viewer: Optional[GoalViewer]

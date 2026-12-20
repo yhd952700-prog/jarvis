@@ -75,6 +75,7 @@ from ..kernels.policy import (
     PolicyOperator,
 )
 from .observability import TraceContext, observe, get_logger
+from src.common.state_audit import emit_avatar_event_safe
 
 #: 唯一的助手定义（单助手结合版，没有可切换的人格/风格分支）。
 #:
@@ -987,15 +988,10 @@ class JarvisAssistant:
 
     def _emit_avatar(self, event_type: str, **payload: Any) -> None:
         """真实状态事件进 13 状态引擎；失败绝不拖垮聊天/工具。"""
-        try:
-            from src.avatar_state_adapters import emit_runtime_event
-
-            emit_runtime_event(
-                self._avatar_agent_id(), event_type,
-                session_id=_text(self._self_field("principal", "")) or None,
-                payload={"source": "ai.jarvis", **payload})
-        except Exception:  # noqa: BLE001
-            pass
+        emit_avatar_event_safe(
+            self._avatar_agent_id(), event_type,
+            {"source": "ai.jarvis", **payload},
+            session_id=_text(self._self_field("principal", "")) or None)
 
     def _note_tool_output(self, tool_output: Any) -> None:
         """记下本轮工具的澄清问题（waiting_for_input 生产者暂存）。
