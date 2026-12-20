@@ -1714,29 +1714,11 @@ class BotStatusBody(BaseModel):
     progress: Optional[int] = None
 
 
-@router.post("/participants/record")
-def post_record_turn(body: RecordTurnBody, context=Depends(_principal)) -> Dict[str, Any]:
-    try:
-        return record_turn(body.session_id, body.speaker, body.text,
-                           responsible=body.responsible, owner=context.principal)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
-
-
-@router.get("/participants/{session_id}")
-def get_participants(session_id: str, context=Depends(_principal)) -> Dict[str, Any]:
-    return session_participants(session_id, viewer=context)
-
-
-@router.get("/tasks/stalled")
-def get_stalled(stale_hours: float = Query(STALLED_DEFAULT_HOURS, ge=1, le=720),
-                context=Depends(_principal)) -> Dict[str, Any]:
-    from .task_ledger import TaskLedger
-
-    found = detect_stalled_tasks(TaskLedger(), stale_hours=stale_hours, owner=context.principal)
-    return {"stalled": found, "count": len(found),
-            "message": ("没有搁置的任务。" if not found else
-                        f"有 {len(found)} 个任务搁置了（长时间没进展或失败没人处理）。")}
+@router.post("/tasks/{task_id}/material-supplied")
+def post_material_supplied(task_id: str, body: MaterialSuppliedBody,
+                           context=Depends(_principal)) -> Dict[str, Any]:
+    return resolve_missing_material(task_id, owner=context.principal,
+                                    bot_id=body.bot_id)
 
 
 @router.post("/delegate")
@@ -1754,48 +1736,3 @@ def post_delegate(body: DelegateBody, context=Depends(_write_principal)) -> Dict
         raise HTTPException(status_code=422, detail=str(exc))
 
 
-@router.get("/delegations/{approval_id}")
-def get_delegation(approval_id: str, context=Depends(_principal)) -> Dict[str, Any]:
-    return delegation_status(approval_id, viewer=context)
-
-
-@router.get("/human-waits")
-def get_human_waits(context=Depends(_principal)) -> Dict[str, Any]:
-    return {"waits": list_human_waits(context.principal)}
-
-
-@router.get("/human-waits/{task_id}")
-def get_human_wait(task_id: str, context=Depends(_principal)) -> Dict[str, Any]:
-    return human_wait_status(task_id, viewer=context)
-
-
-@router.get("/ops/log")
-def get_op_log(kind: str = Query(""), limit: int = Query(50, ge=1, le=200),
-               context=Depends(_principal)) -> Dict[str, Any]:
-    return {"operations": list_operation_log(kind, limit, viewer=context),
-            "note": "每步操作都记了：什么时候、哪一步、成没成、为什么。"}
-
-
-@router.get("/notices/audit")
-def get_notices_audit(context=Depends(_principal)) -> Dict[str, Any]:
-    return audit_result_only_notices(viewer=context)
-
-
-@router.post("/push/refresh")
-def post_push_refresh(context=Depends(_principal)) -> Dict[str, Any]:
-    return publish_push_refresh(context.principal)
-
-
-@router.post("/bots/{bot_id}/status")
-def post_bot_status(bot_id: str, body: BotStatusBody,
-                    context=Depends(_write_principal)) -> Dict[str, Any]:
-    # 员工门单权威（backend-five20）：与 a2a 用量/额度同走
-    # _require_bot_owner（owner 子树 + Space 成员门），删本面重复判定。
-    from .a2a import _require_bot_owner
-
-    _require_bot_owner(context, str(body.bot_id or bot_id or ""))
-    try:
-        return set_bot_status(body.bot_id or bot_id, body.status,
-                              progress=body.progress, owner=context.principal)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
