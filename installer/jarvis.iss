@@ -948,12 +948,17 @@ begin
   PrevInstallDir := PreviousInstallLocation;
   HasPrevInstall := PrevInstallDir <> '';
 
-  { ---- 程序目录：老安装保持原路径；全新安装优先 D:\Jarvis ---- }
+  { ---- 程序目录：显式 /DIR= 优先，其次老安装原路径，全新优先 D:\Jarvis ---- }
+  { 显式目录必须先于沿用解析（第五十四批 C，同 zip PS1 -InstallDir 与
+    NSI /D=）：此前旧登记排在 /DIR= 前，欢迎/就绪/回执文案报的是旧
+    目录，而 Inno 原生 /DIR= 与下方 SideBySide 数据规则认的是显式
+    目录，同一安装两处真相。显式异目录仍由 PrepareToInstall 的
+    ConflictingInstallDir 零改动拒绝（同机一份），不靠吞掉参数。 }
   CmdDir := CmdParamValue('/DIR');
-  if HasPrevInstall then
-    ResolvedAppDir := PrevInstallDir
-  else if CmdDir <> '' then
+  if CmdDir <> '' then
     ResolvedAppDir := CmdDir
+  else if HasPrevInstall then
+    ResolvedAppDir := PrevInstallDir
   else if DDriveUsable then
     ResolvedAppDir := 'D:\Jarvis'
   else
