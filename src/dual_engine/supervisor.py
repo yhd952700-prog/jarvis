@@ -32,7 +32,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-from .client import SidecarClient
+from .client import SidecarCancelled, SidecarClient, SidecarTimeout
 from .protocol import (
     METHOD_SCHEMAS,
     PINNED_NODE_VERSION,
@@ -64,6 +64,15 @@ _ENV_ALLOWLIST = (
     "LC_ALL",
     "USERPROFILE",
 )
+
+
+# Supervisor-side call concurrency bound, below the sidecar's
+# maxConnections=64 destroy-cap: legitimate parallel callers past
+# the cap were connection-reset (80 concurrent -> 64 ok, 16
+# reset). Excess calls queue inside their own deadline instead;
+# health probe / handshake / shutdown use direct connections and
+# keep the headroom between this bound and the server cap.
+_MAX_CONCURRENT_CALLS = 48
 
 
 class SupervisorState(StrEnum):
@@ -268,6 +277,8 @@ class SidecarSupervisor:
         # _verify_node/_spawn_and_handshake signatures stay the
         # ones existing wrappers/tests already bind to.
         self._startup_deadline: float | None = None
+        self._call_slots = threading.BoundedSemaphore(
+            _MAX_CONCURRENT_CALLS)
 
     # -- introspection ----------------------------------------------------
 
@@ -399,15 +410,16 @@ class SidecarSupervisor:
         survivor becomes invisible to health and the next start
         spawns beside it."""
         with self._lock:
-            if self._child is not None and (
-                    self._child.proc.poll() is None):
-                return False
-            if any(c.proc.poll() is None for c in self._survivors):
-                return False
-            if self._spawning_child is not None and (
-                    self._spawning_child.proc.poll() is None):
-                return False
+            candidates = [self._child, self._spawning_child,
+                          *self._survivors]
             monitor = self._monitor
+        # Group/descendant-aware, not poll-only: a dead child
+        # whose setsid grandchild survived is not fully stopped,
+        # and dropping the supervisor would orphan it invisibly.
+        if any(c is not None
+               and self._process_group_alive(c.proc)
+               for c in candidates):
+            return False
         return monitor is None or not monitor.is_alive()
 
     def ensure_running(
@@ -685,6 +697,7 @@ class SidecarSupervisor:
                 "sidecar_emergency_stopped: restart required",
                 retryable=True,
             )
+        self._capture_descendants(child.proc)
         self._set_state(SupervisorState.RUNNING)
         self._monitor = threading.Thread(
             target=self._monitor_loop,
@@ -807,8 +820,14 @@ class SidecarSupervisor:
             # stuck STOPPING, never a second child beside the
             # survivor, never a raw TimeoutExpired out of stop().
             survivor = next(
-                c for c in (child, spawning, *survivors)
-                if c is not None and c.proc.poll() is None)
+                (c for c in (child, spawning, *survivors)
+                 if c is not None and c.proc.poll() is None),
+                # Descendant-only survivor: the child itself is
+                # dead but its captured grandchild survived the
+                # sweep; keep that child reported so restart
+                # retries the sweep instead of StopIteration.
+                next(c for c in (child, spawning, *survivors)
+                     if c is not None))
             with self._lock:
                 self._child = survivor
                 self._monitor = None
@@ -852,6 +871,7 @@ class SidecarSupervisor:
         timeout_s: float | None = None,
         cancel_event: threading.Event | None = None,
         space_id: str | None = None,
+        _control: bool = False,
     ) -> dict[str, Any]:
         if self._global_estop_active():
             # Default supervisor under the process-wide stop: fail
@@ -880,14 +900,59 @@ class SidecarSupervisor:
                 f"sidecar is not running (state={state.value})",
                 retryable=True,
             )
-        result = child.client.call(
-            method,
-            params,
-            timeout_s=(timeout_s if timeout_s is not None
-                       else self._config.request_timeout_s),
-            cancel_event=cancel_event,
-            space_id=space_id,
-        )
+        timeout = (timeout_s if timeout_s is not None
+                   else self._config.request_timeout_s)
+        # Queue for a call slot inside this call's own deadline
+        # instead of opening a connection the sidecar's
+        # maxConnections cap would destroy. Control-plane calls
+        # (health/handshake) bypass the queue on the headroom
+        # below the server cap. An invalid timeout skips the
+        # queue so the client stays the one timeout authority
+        # and refuses it before any connection opens.
+        queue_deadline = None
+        if not _control and not isinstance(timeout, bool) \
+                and isinstance(timeout, (int, float)) \
+                and math.isfinite(timeout) and timeout > 0:
+            queue_deadline = time.monotonic() + timeout
+            while not self._call_slots.acquire(timeout=0.05):
+                if cancel_event is not None \
+                        and cancel_event.is_set():
+                    raise SidecarCancelled()
+                if time.monotonic() >= queue_deadline:
+                    raise SidecarTimeout(
+                        f"sidecar method {method!r} exceeded "
+                        f"{timeout:.3f}s waiting for a call slot")
+            # The child/state may have moved while queued: never
+            # send on the captured child if it was superseded.
+            with self._lock:
+                emergency = self._emergency_stopped
+                current = self._child
+                state = self._state
+            if emergency or current is None \
+                    or current.client is None \
+                    or state is not SupervisorState.RUNNING:
+                self._call_slots.release()
+                raise SidecarError(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar_emergency_stopped: restart required"
+                    if emergency else
+                    f"sidecar is not running (state={state.value})",
+                    retryable=True,
+                )
+            child = current
+            timeout = max(
+                0.001, queue_deadline - time.monotonic())
+        try:
+            result = child.client.call(
+                method,
+                params,
+                timeout_s=timeout,
+                cancel_event=cancel_event,
+                space_id=space_id,
+            )
+        finally:
+            if queue_deadline is not None:
+                self._call_slots.release()
         # Completion fence: an emergency stop / explicit stop /
         # manual restart that landed while this call was in flight
         # supersedes its result. The server drains in-flight work
@@ -929,11 +994,14 @@ class SidecarSupervisor:
         return result
 
     def health(self) -> dict[str, Any]:
-        return self.call("health", {}, timeout_s=self._config.request_timeout_s)
+        return self.call(
+            "health", {}, timeout_s=self._config.request_timeout_s,
+            _control=True)
 
     def handshake(self) -> dict[str, Any]:
         return self.call(
-            "handshake", {}, timeout_s=self._config.request_timeout_s
+            "handshake", {}, timeout_s=self._config.request_timeout_s,
+            _control=True
         )
 
     def emergency_stop(self) -> None:
@@ -1074,22 +1142,119 @@ class SidecarSupervisor:
                 if k in os.environ}
 
     @staticmethod
+    def _proc_stat(pid: int) -> tuple[str, int, int, int] | None:
+        """(state, ppid, pgrp, starttime) from /proc, or None."""
+        try:
+            with open(f"/proc/{pid}/stat",
+                      encoding="utf-8", errors="replace") as fh:
+                stat = fh.read()
+        except OSError:
+            return None
+        # comm may contain spaces/parens: fields after the last
+        # ')' are state, ppid, pgrp, ..., starttime (field 22).
+        fields = stat.rsplit(")", 1)[-1].split()
+        if len(fields) < 20:
+            return None
+        try:
+            return (fields[0], int(fields[1]), int(fields[2]),
+                    int(fields[19]))
+        except ValueError:
+            return None
+
+    @classmethod
+    def _capture_descendants(cls, proc: subprocess.Popen) -> None:
+        """Record the child's descendant tree (pid + starttime).
+
+        A grandchild that called setsid escapes the child's
+        process group, so the group sweep alone left it orphaned
+        while kill/shutdown reported clean. Descendants must be
+        captured while the child lives — after it dies they are
+        reparented and the ppid chain is gone — so capture runs
+        at install, on the monitor's probe cadence, and at every
+        kill/shutdown entry. Starttime pins identity against pid
+        reuse before any individual signal. POSIX /proc only;
+        elsewhere the group sweep is the whole sweep."""
+        if os.name != "posix":
+            return
+        try:
+            entries = os.listdir("/proc")
+        except OSError:
+            return
+        children: dict[int, list[tuple[int, int]]] = {}
+        for entry in entries:
+            if not entry.isdigit():
+                continue
+            parsed = cls._proc_stat(int(entry))
+            if parsed is None:
+                continue
+            _state, ppid, _pgrp, starttime = parsed
+            children.setdefault(ppid, []).append(
+                (int(entry), starttime))
+        captured = getattr(proc, "_descendants", None)
+        if captured is None:
+            captured = set()
+            proc._descendants = captured  # type: ignore[attr-defined]
+        frontier = [proc.pid]
+        seen = {proc.pid}
+        while frontier:
+            parent = frontier.pop()
+            for pid, starttime in children.get(parent, []):
+                if pid in seen:
+                    continue
+                seen.add(pid)
+                captured.add((pid, starttime))
+                frontier.append(pid)
+
+    @classmethod
+    def _descendants_alive(cls, proc: subprocess.Popen) -> bool:
+        captured = getattr(proc, "_descendants", None)
+        if not captured:
+            return False
+        for pid, starttime in captured:
+            parsed = cls._proc_stat(pid)
+            if parsed is None:
+                continue
+            state, _ppid, _pgrp, current_start = parsed
+            if current_start == starttime \
+                    and state not in ("Z", "X", "x"):
+                return True
+        return False
+
+    @classmethod
     def _signal_process_group(
-            proc: subprocess.Popen, sig: int) -> None:
-        """Signal the child's whole process group (POSIX).
+            cls, proc: subprocess.Popen, sig: int) -> None:
+        """Signal the child's whole process group (POSIX) plus
+        every captured descendant individually.
 
         The child is spawned in its own session precisely so a
         kill/shutdown can sweep grandchildren it spawned; signalling
         only the child pid left them orphaned outside supervision
-        after emergency stop / shutdown / spawn-failure kills.
-        Falls back to the child alone when the group is already
-        gone (or on Windows, where there is no killpg)."""
+        after emergency stop / shutdown / spawn-failure kills, and
+        a setsid grandchild escapes even the group. Falls back to
+        the child alone when the group is already gone (or on
+        Windows, where there is no killpg)."""
+        cls._capture_descendants(proc)
         if os.name == "posix":
             try:
                 os.killpg(proc.pid, sig)
-                return
             except (ProcessLookupError, PermissionError, OSError):
-                pass
+                try:
+                    proc.send_signal(sig)
+                except (OSError, AttributeError):
+                    with contextlib.suppress(OSError, AttributeError):
+                        if sig == _SIGKILL:
+                            proc.kill()
+                        else:
+                            proc.terminate()
+            for pid, starttime in getattr(
+                    proc, "_descendants", ()):
+                parsed = cls._proc_stat(pid)
+                if parsed is None or parsed[3] != starttime \
+                        or parsed[0] in ("Z", "X", "x"):
+                    continue
+                with contextlib.suppress(OSError):
+                    os.kill(pid, sig)
+            return
         try:
             proc.send_signal(sig)
         except (OSError, AttributeError):
@@ -1099,8 +1264,13 @@ class SidecarSupervisor:
                 else:
                     proc.terminate()
 
+    @classmethod
+    def _process_group_alive(cls, proc: subprocess.Popen) -> bool:
+        return (cls._group_alive(proc)
+                or cls._descendants_alive(proc))
+
     @staticmethod
-    def _process_group_alive(proc: subprocess.Popen) -> bool:
+    def _group_alive(proc: subprocess.Popen) -> bool:
         if proc.poll() is None:
             return True
         if os.name != "posix":
@@ -1128,25 +1298,11 @@ class SidecarSupervisor:
         for entry in entries:
             if not entry.isdigit():
                 continue
-            try:
-                with open(f"/proc/{entry}/stat",
-                          encoding="utf-8", errors="replace") as fh:
-                    stat = fh.read()
-            except OSError:
-                continue
-            # comm may contain spaces/parens: fields after the
-            # last ')' are state, ppid, pgrp, ...
-            fields = stat.rsplit(")", 1)[-1].split()
-            if len(fields) < 3:
-                continue
-            try:
-                pgrp = int(fields[2])
-            except ValueError:
-                continue
-            if pgrp != proc.pid:
+            parsed = SidecarSupervisor._proc_stat(int(entry))
+            if parsed is None or parsed[2] != proc.pid:
                 continue
             found_member = True
-            if fields[0] not in ("Z", "X", "x"):
+            if parsed[0] not in ("Z", "X", "x"):
                 return True
         return not found_member
 
@@ -1583,6 +1739,7 @@ class SidecarSupervisor:
         honest FAILED instead of leaking TimeoutExpired/OSError
         and sticking in STOPPING with no recovery surface."""
         proc = child.proc
+        self._capture_descendants(proc)
         if proc.poll() is None and child.client is not None:
             # Fall through to pipe-close / signals on any RPC failure.
             with contextlib.suppress(SidecarError):
@@ -1642,6 +1799,7 @@ class SidecarSupervisor:
 
     def _monitor_loop(self, generation: int) -> None:
         next_probe = time.monotonic() + self._config.health_probe_interval_s
+        next_capture = next_probe
         try:
             while self._generation_current(generation):
                 with self._lock:
@@ -1655,6 +1813,15 @@ class SidecarSupervisor:
                     # silently respawn and clear that truth.
                     return
                 if child.proc.poll() is None:
+                    if time.monotonic() >= next_capture:
+                        # Keep the descendant tree current while
+                        # the child lives: after a crash its
+                        # setsid grandchildren are reparented and
+                        # can no longer be discovered.
+                        next_capture = (
+                            time.monotonic()
+                            + self._config.health_probe_interval_s)
+                        self._capture_descendants(child.proc)
                     if (state is SupervisorState.RUNNING
                             and time.monotonic() >= next_probe):
                         next_probe = (time.monotonic()
@@ -1746,6 +1913,22 @@ class SidecarSupervisor:
             # pin-gate failure re-reports the attempted version).
             self.cold_start_ms = None
             self._node_version = None
+        if self._process_group_alive(dead.proc):
+            # The crashed child's grandchildren (same group or
+            # setsid-escaped, captured while it lived) must not
+            # run beside the respawn as orphans. Sweep before
+            # respawning; a survivor is honest FAILED, the same
+            # truth as a kill survivor on the stop path.
+            self._signal_process_group(dead.proc, _SIGKILL)
+            if not self._wait_process_group_dead(dead.proc, 5):
+                if self._generation_current(generation):
+                    with self._lock:
+                        self._last_error = (
+                            f"sidecar child pid={dead.proc.pid} "
+                            "descendant did not die after kill; "
+                            "manual restart required")[:300]
+                    self._set_state(SupervisorState.FAILED)
+                return False
         self._set_state(SupervisorState.RESTARTING)
         attempt = 0
         while self._generation_current(generation):
@@ -1813,6 +1996,7 @@ class SidecarSupervisor:
                          or self._emergency_stopped)
                 if not stale:
                     self._child = child
+                    self._capture_descendants(child.proc)
                     self._last_error = None
                     self._health_probe_failures = 0
                     # cold_start_ms describes the installed child,

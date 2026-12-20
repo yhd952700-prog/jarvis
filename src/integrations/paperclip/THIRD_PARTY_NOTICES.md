@@ -258,3 +258,22 @@ SOFTWARE.
   credentials; core unavailable fails closed (scan raises, no gap
   record fabricated).
 - LICENSE.txt unchanged verbatim copy.
+
+## Dual-engine twenty-third batch A: vendor preset core (2026-12-19)
+- sidecar/src/vendor-preset.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC vendor.preset with Space
+  envelope guard (global_legacy bucket, payload
+  space_id/preset_space_id cross-space claim refused); JARVIS
+  vendor preset rules preserved verbatim (5300-case differential
+  parity vs deleted Python, 0 mismatches).
+- src/ai/vendor_presets.py: Python judgement deleted, now adapter
+  over src/dual_engine/vendor_preset.py; preset tables, custom
+  overlay file reading/writing and gateway endpoint stay Python;
+  preset ids/labels/base_urls/model names cross IPC, an api_key
+  value never does (key names only); core unavailable fails
+  closed (validation raises, registration refused before any
+  overlay write, no problem list fabricated).
+- LICENSE.txt unchanged verbatim copy.

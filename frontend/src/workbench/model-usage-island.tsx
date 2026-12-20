@@ -24,6 +24,7 @@
 import React from "react";
 import { FormSelect } from "./form-island";
 import { renderInto } from "./islands";
+import { DataTable } from "./data-table";
 import { EmptyState, ErrorRetry, LoadingSkeleton } from "./state-island";
 
 export interface UsageRow {
@@ -93,14 +94,30 @@ const lineStyle: React.CSSProperties = {
 function Line({ a, b }: { a: React.ReactNode; b: React.ReactNode }) {
   return <div style={lineStyle}><span>{a}</span><b>{b}</b></div>;
 }
+const num = (n: number) => Number(n || 0).toLocaleString("zh-CN");
 function Rows({ title, rows, bridge }: { title: string; rows: UsageRow[]; bridge: UsageBridge }) {
   if (!rows.length) return null;
   return (
     <div className="card" style={{ marginTop: "var(--sp-3)" }}>
       <div className="k">{title}</div>
-      {rows.map((r, i) => (
-        <Line key={i} a={r.label} b={formatMoney(bridge, r.cost, r.costComplete, r.costKnown)} />
-      ))}
+      <DataTable<UsageRow>
+        ariaLabel={title + "用量表"}
+        data={rows}
+        getRowId={(r) => r.label}
+        filterPlaceholder="筛选…"
+        pageSize={5}
+        columns={[
+          { accessorKey: "label", header: "名称" },
+          { accessorKey: "calls", header: "调用",
+            cell: ({ getValue }) => num(Number(getValue() || 0)) },
+          { accessorKey: "tokens", header: "Token",
+            cell: ({ getValue }) => bridge.formatTokens(Number(getValue() || 0)) },
+          { id: "cost", header: "费用",
+            accessorFn: (r) => r.cost ?? -1,
+            cell: ({ row }) => formatMoney(bridge, row.original.cost,
+              row.original.costComplete, row.original.costKnown) },
+        ]}
+      />
     </div>
   );
 }

@@ -257,6 +257,29 @@
         "src/intel/capabilities.py"
       ],
       "wiring_status": "wired default on: intel capability-gap judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, validation raises, registration refused before any overlay write)",
+      "jarvis_path": "src/dual_engine/vendor_preset.py",
+      "jarvis_paths": [
+        "src/dual_engine/vendor_preset.py",
+        "sidecar/src/vendor-preset.ts",
+        "src/ai/vendor_presets.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine twenty-third batch A (2026-12-19): vendor preset judgement (no preset ever carries an api_key judged on key-name presence only, https base_url with built-in local-Ollama exception, supported provider names, cross-table id uniqueness, compat label/base_url/model keys, model names with volcengine_ark exception, custom-preset registration planning with exact refusal texts) true-ported to TypeScript sole authority sidecar/src/vendor-preset.ts (IPC vendor.preset, Space envelope guard with global_legacy bucket, fail-closed no fallback, no problem list fabricated and no overlay write when the core is down); Python src/ai/vendor_presets.py judgement deleted, adapter only over src/dual_engine/vendor_preset.py (preset tables, custom overlay file reading/writing and gateway endpoint stay Python; preset ids/labels/base_urls/model names cross IPC, an api_key value never does). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (5300-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/vendor-preset.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/vendor_presets.py"
+      ],
+      "wiring_status": "wired default on: vendor preset validation/registration judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

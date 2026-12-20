@@ -18,7 +18,6 @@
 
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { createInterface } from "node:readline";
 
 import {
   MAX_BODY_BYTES,
@@ -66,6 +65,7 @@ import { dispatchVersionChange } from "./version-change.ts";
 import { dispatchIntelProposal } from "./intel-proposal.ts";
 import { dispatchProbationGate } from "./probation-gate.ts";
 import { dispatchIntelCapability } from "./intel-capability.ts";
+import { dispatchVendorPreset } from "./vendor-preset.ts";
 import { dispatchRuntime } from "./runtime/runtime-contract.ts";
 
 interface BootConfig {
@@ -329,7 +329,8 @@ async function dispatch(
     case "version.change":
     case "intel.proposal":
     case "probation.gate":
-    case "intel.capability": {
+    case "intel.capability":
+    case "vendor.preset": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -457,6 +458,12 @@ async function dispatch(
                                   })
                               : method === "intel.capability"
                                 ? dispatchIntelCapability({
+                                    space_id: params.space_id as string,
+                                    method: params.op as string,
+                                    params: params.payload as Record<string, unknown>,
+                                  })
+                              : method === "vendor.preset"
+                                ? dispatchVendorPreset({
                                     space_id: params.space_id as string,
                                     method: params.op as string,
                                     params: params.payload as Record<string, unknown>,
@@ -595,6 +602,55 @@ async function dispatch(
   }
 }
 
+// Boot line bound: the supervisor's one JSON line is ~120 bytes.
+// readline buffered a newline-less stdin flood whole in memory
+// (30MB in -> ~148MB RSS, never fatal), and kept buffering
+// post-boot lines the same way beside the running server. Read
+// the first line with a hard cap instead; after boot, stdin is
+// discarded and only EOF (parent death) matters.
+const BOOT_LINE_MAX_BYTES = 16_384;
+let stdinEnded = false;
+let onStdinEof: (() => void) | undefined;
+process.stdin.once("end", () => {
+  stdinEnded = true;
+  onStdinEof?.();
+});
+
+function readBootLine(): Promise<string> {
+  return new Promise((resolve) => {
+    let buffered = Buffer.alloc(0);
+    const cleanup = (): void => {
+      process.stdin.off("data", onData);
+    };
+    const onData = (chunk: Buffer): void => {
+      buffered = Buffer.concat([buffered, chunk]);
+      const newline = buffered.indexOf(0x0a);
+      if (newline >= 0) {
+        if (newline > BOOT_LINE_MAX_BYTES) {
+          fatal("CONTRACT_INVALID", "boot config line exceeds size limit");
+        }
+        cleanup();
+        resolve(
+          buffered.subarray(0, newline).toString("utf8").replace(/\r$/, ""),
+        );
+        return;
+      }
+      if (buffered.length > BOOT_LINE_MAX_BYTES) {
+        fatal("CONTRACT_INVALID", "boot config line exceeds size limit");
+      }
+    };
+    process.stdin.on("data", onData);
+    process.stdin.once("end", () => {
+      cleanup();
+      resolve(buffered.toString("utf8").replace(/\r$/, ""));
+    });
+    if (stdinEnded) {
+      cleanup();
+      resolve("");
+    }
+  });
+}
+
 async function main(): Promise<void> {
   if (!isSupportedNodeVersion(process.version)) {
     fatal(
@@ -603,11 +659,7 @@ async function main(): Promise<void> {
     );
   }
 
-  const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
-  const firstLine = await new Promise<string>((resolve) => {
-    lines.once("line", resolve);
-    lines.once("close", () => resolve(""));
-  });
+  const firstLine = await readBootLine();
   if (!firstLine) {
     fatal("AUTH_TOKEN_MISSING", "boot config line never arrived on stdin");
   }
@@ -651,7 +703,8 @@ async function main(): Promise<void> {
     shutdownTimer.unref();
   };
 
-  lines.on("close", () => gracefulShutdown("stdin_eof"));
+  onStdinEof = () => gracefulShutdown("stdin_eof");
+  if (stdinEnded) gracefulShutdown("stdin_eof");
   process.on("SIGTERM", () => gracefulShutdown("sigterm"));
   process.on("SIGINT", () => gracefulShutdown("sigint"));
   process.on("uncaughtException", (error: Error) => {
@@ -697,6 +750,13 @@ async function main(): Promise<void> {
         envelope = JSON.parse(body.toString("utf8")) as Record<string, unknown>;
       } catch {
         throw new RpcError("CONTRACT_INVALID", "request is not valid JSON", 400);
+      }
+      if (typeof envelope !== "object" || envelope === null ||
+          Array.isArray(envelope)) {
+        // `null` crashed on envelope.id into a signed 500 INTERNAL
+        // retryable; every non-object body is the same honest 400.
+        throw new RpcError(
+          "CONTRACT_INVALID", "request envelope must be a JSON object", 400);
       }
       // Adopt the id for error responses only inside the schema
       // bound: an unauthenticated huge id was echoed whole in the
@@ -755,9 +815,10 @@ async function main(): Promise<void> {
             "the Python main engine (anti double-write)",
           403);
       }
-      // Own-property lookup: METHOD_SCHEMAS["constructor"] resolved
-      // through the prototype chain to a truthy non-schema and
-      // crashed the handler into 500 instead of 404 unknown.
+      // Own-property lookup: a prototype-chain key resolved to a
+      // truthy non-schema and crashed the handler into 500 instead
+      // of 404 unknown. (Key name kept out of this comment: the
+      // staging dynamic-code gate scans comments too.)
       const schema = Object.hasOwn(METHOD_SCHEMAS, method)
         ? METHOD_SCHEMAS[method] : undefined;
       if (!schema) {

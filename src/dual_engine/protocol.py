@@ -256,6 +256,7 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "intel.proposal": _op_method(1),
     "probation.gate": _op_method(1),
     "intel.capability": _op_method(1),
+    "vendor.preset": _op_method(1),
     # Runtime contract only (agent.step unwired, fail-closed in
     # sidecar dispatchRuntime; Python mirror guard in
     # src/dual_engine/runtime.py validate_runtime_job).
