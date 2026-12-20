@@ -5560,3 +5560,135 @@ def test_inflight_call_and_control_global_estop_refuses_promptly():
         active[0] = False
         release.set()
         sup.stop()
+
+
+def test_inflight_spawn_estop_aborts_promptly_kills_fresh_child(tmp_path):
+    """Regression (57B): queued callers (53B/55B) and in-flight
+    call/control waits (56B) refuse promptly under an emergency
+    stop, but an in-flight spawn did not -- _verify_node's wait,
+    _await_ready and the spawn handshake never polled the stop,
+    so a start/restart holding the lifecycle lock behind a slow
+    pre-ready child (startup timeout defaults to 10s) kept the
+    fresh process alive under the stop for the whole window and
+    emergency_stop's kill queued behind it; a monitor respawn
+    likewise left its fresh process alive under a global stop
+    until ready, only then killing + refunding (52B). The spawn
+    must abort promptly with the true estop reason and kill the
+    fresh child: manual start/restart land latched STOPPED
+    (completion-fence semantics, clear-then-restart recovers),
+    monitor recovery refunds the attempt and pauses (52B,
+    clear resumes the same bounded recovery)."""
+    import threading
+
+    count_file = tmp_path / "spawns.txt"
+    real_entry = (Path(__file__).resolve().parents[1]
+                  / "sidecar" / "src" / "server.ts")
+    entry = tmp_path / "slow-spawn-entry.mjs"
+    entry.write_text(
+        "import fs from 'node:fs';\n"
+        f"const countFile = {str(count_file)!r};\n"
+        f"const dir = {str(tmp_path)!r};\n"
+        "let count = 0;\n"
+        "try { count = Number(fs.readFileSync(countFile, 'utf8')); }"
+        " catch {}\n"
+        "count += 1;\n"
+        "fs.writeFileSync(countFile, String(count));\n"
+        "fs.writeFileSync(dir + '/pid-' + count + '.txt',"
+        " String(process.pid));\n"
+        "if ([1, 3, 5].includes(count)) {\n"
+        "  await new Promise((r) => setTimeout(r, 12000));\n"
+        "}\n"
+        f"await import({real_entry.as_uri()!r});\n",
+        encoding="utf-8")
+    config = SidecarConfig(
+        server_entry=entry, startup_timeout_s=20.0,
+        shutdown_grace_s=2.0, request_timeout_s=5.0,
+        max_restarts=5, restart_window_s=60.0,
+        backoff_base_s=0.05, backoff_max_s=0.2,
+        health_probe_interval_s=60.0)
+    active = [False]
+    sup = SidecarSupervisor(
+        config, global_estop_check=lambda: active[0])
+
+    def spawn_pid(count):
+        pid_file = tmp_path / f"pid-{count}.txt"
+        assert wait_until(lambda: pid_file.exists(), timeout_s=15.0)
+        return int(pid_file.read_text(encoding="utf-8"))
+
+    def run_async(fn):
+        box = {}
+
+        def caller():
+            try:
+                box["result"] = fn()
+            except BaseException as exc:  # noqa: BLE001
+                box["error"] = exc
+
+        worker = threading.Thread(target=caller)
+        worker.start()
+        return worker, box
+
+    try:
+        # Face 1: global stop lands during slow first start.
+        worker, box = run_async(sup.start)
+        slow_pid = spawn_pid(1)
+        assert _pid_alive(slow_pid)
+        started = time.monotonic()
+        active[0] = True
+        worker.join(timeout=5.0)
+        assert not worker.is_alive(), (
+            "in-flight spawn ignored global emergency stop")
+        assert time.monotonic() - started < 4.0
+        assert isinstance(box.get("error"), SidecarError), box
+        assert "sidecar_emergency_stopped" in box["error"].message
+        assert wait_until(lambda: not _pid_alive(slow_pid),
+                          timeout_s=5.0)
+        assert sup.state is SupervisorState.STOPPED
+        assert sup.emergency_stopped is True
+        assert sup.status()["needs_manual_restart"] is True
+        active[0] = False
+        assert sup.restart()["status"] == "ok"  # spawn 2, fast
+        assert sup.pid not in (None, slow_pid)
+
+        # Face 2: local emergency_stop during slow restart spawn;
+        # its kill must not queue behind the whole spawn window.
+        worker, box = run_async(sup.restart)
+        slow_pid = spawn_pid(3)
+        assert _pid_alive(slow_pid)
+        started = time.monotonic()
+        stopper, _stop_box = run_async(sup.emergency_stop)
+        worker.join(timeout=5.0)
+        stopper.join(timeout=5.0)
+        assert not worker.is_alive(), (
+            "in-flight restart spawn ignored emergency stop")
+        assert not stopper.is_alive(), (
+            "emergency_stop kill queued behind slow spawn")
+        assert time.monotonic() - started < 4.0
+        assert isinstance(box.get("error"), SidecarError), box
+        assert "sidecar_emergency_stopped" in box["error"].message
+        assert wait_until(lambda: not _pid_alive(slow_pid),
+                          timeout_s=5.0)
+        assert sup.state is SupervisorState.STOPPED
+        assert sup.restart()["status"] == "ok"  # spawn 4, fast
+
+        # Face 3: global stop lands during slow monitor respawn;
+        # fresh process dies promptly, no budget consumed, clear
+        # resumes the same bounded recovery.
+        os.kill(sup.pid, signal.SIGKILL)
+        slow_pid = spawn_pid(5)
+        assert _pid_alive(slow_pid)
+        active[0] = True
+        assert wait_until(lambda: not _pid_alive(slow_pid),
+                          timeout_s=5.0), (
+            "monitor respawn process stayed alive under global "
+            "emergency stop")
+        assert sup.status()["state"] == "restarting"
+        assert sup.status()["restarts_in_window"] == 0
+        assert sup.emergency_stopped is False
+        active[0] = False
+        sup.ensure_running(allow_start=False, wait_s=15.0)
+        assert sup.state is SupervisorState.RUNNING  # spawn 6
+        assert sup.health()["status"] == "ok"
+    finally:
+        active[0] = False
+        sup.stop()
