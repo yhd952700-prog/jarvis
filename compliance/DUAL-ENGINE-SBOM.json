@@ -465,6 +465,22 @@
       "sbom_component_name": "paperclip/dual-engine-intel-proposal",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/probation.py Python judgement deleted (three states/levels, required approval streak, high-risk kinds, allow/needs-approval/deny decisions and reasons, counter/promotion transitions, manual demotion streak reset, legacy record reads promoted, history trim); module is now adapter over src/dual_engine/probation_gate.py (Bot record, approval workflow submit/decide, pending bookkeeping, history events, audit and persistence stay Python single truth; state/counters/action kind-risk enums/pending statuses cross IPC, never bot key/summary/approver/reason), sidecar unavailable fails closed (nothing allowed/submitted/counted, no Bot created without its probation record)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-probation-gate",
+      "notice_note": "Directory-level licence: packages/shared and packages/db package.json declare MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Approval decision/validator form after packages/shared/src/validators/approval.ts and packages/db/src/schema/approvals.ts; JARVIS probation rules moved verbatim (2469-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators/approval.ts",
+        "packages/db/src/schema/approvals.ts"
+      ],
+      "ported_into": "sidecar/src/probation-gate.ts (IPC probation.gate; Python adapter src/dual_engine/probation_gate.py + src/ai/probation.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-probation-gate",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

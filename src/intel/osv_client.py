@@ -21,6 +21,7 @@ from typing import Any
 import httpx
 
 from src._time import utc_now
+from src.intel.http_base import BudgetedHttpClient
 from src.intel.models import AdvisoryRecord, FetchStatus, ScanBudget
 
 OSV_QUERY_URL = "https://api.osv.dev/v1/query"
@@ -138,7 +139,7 @@ def version_for_osv(tag: str | None, commit_sha: str | None = None) -> str | Non
     return None
 
 
-class OsvClient:
+class OsvClient(BudgetedHttpClient):
     """只读 OSV 查询客户端；每次查询都消耗一次 API 配额。"""
 
     def __init__(
@@ -150,24 +151,10 @@ class OsvClient:
         base_url: str = OSV_QUERY_URL,
         timeout: float = 15.0,
     ) -> None:
-        self._base_url = base_url
-        self._budget = budget
-        self._client: httpx.Client | None = None
-        if transport is not None:
-            self._client = httpx.Client(
-                transport=transport, timeout=timeout, follow_redirects=True
-            )
-        elif allow_network:
-            self._client = httpx.Client(timeout=timeout, follow_redirects=True)
-
-    @property
-    def network_enabled(self) -> bool:
-        return self._client is not None
-
-    def close(self) -> None:
-        if self._client is not None:
-            self._client.close()
-            self._client = None
+        super().__init__(
+            transport=transport, allow_network=allow_network,
+            budget=budget, base_url=base_url, timeout=timeout,
+        )
 
     def query(self, package: PackageRef, *, version: str | None = None) -> OsvQueryResult:
         attempted_at = utc_now().isoformat()

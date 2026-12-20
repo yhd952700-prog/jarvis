@@ -22,17 +22,15 @@ from typing import Any, Callable, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from src.common.coded_error import CodedError
 from src.tasks.routines import RoutineError, get_routine_store
 from src.tasks.teach import TeachService
 
 logger = logging.getLogger(__name__)
 
 
-def _http_error(exc: RoutineError) -> HTTPException:
-    return HTTPException(
-        status_code=exc.status_code,
-        detail={"code": exc.code, "message": exc.message},
-    )
+# CodedError.http_exception 唯一权威（backend-five18 分片 B）
+_http_error = CodedError.http_exception
 
 
 class RecordingStartRequest(BaseModel):

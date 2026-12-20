@@ -210,6 +210,30 @@
         "src/intel/proposals.py"
       ],
       "wiring_status": "wired default on: intel integration proposal judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, nothing allowed/submitted/counted)",
+      "jarvis_path": "src/dual_engine/probation_gate.py",
+      "jarvis_paths": [
+        "src/dual_engine/probation_gate.py",
+        "sidecar/src/probation-gate.ts",
+        "src/ai/probation.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine twenty-first batch A (2026-12-19): Bot probation/graduated-authority judgement (three states/levels, required approval streak, high-risk kinds, allow/needs-approval/deny decisions and reasons, counter/promotion transitions, manual demotion streak reset, legacy record reads promoted, history trim) true-ported to TypeScript sole authority sidecar/src/probation-gate.ts (IPC probation.gate, Space envelope guard with global_legacy bucket, fail-closed no fallback, nothing allowed/submitted/counted when the core is down); Python src/ai/probation.py judgement deleted, adapter only over src/dual_engine/probation_gate.py (Bot record, approval workflow submit/decide, pending bookkeeping, history events, audit, persistence stay Python; state/counters/action kind-risk enums/pending statuses cross IPC, never bot key/summary/approver/reason). Approval decision/validator form after packages/shared/src/validators/approval.ts and packages/db/src/schema/approvals.ts; JARVIS criteria preserved verbatim (2469-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/probation-gate.ts) + Python adapter; approval decision/validator form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators/approval.ts",
+        "packages/db/src/schema/approvals.ts"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/probation.py"
+      ],
+      "wiring_status": "wired default on: Bot probation/graduated-authority judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

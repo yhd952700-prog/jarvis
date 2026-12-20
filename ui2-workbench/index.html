@@ -847,7 +847,7 @@ select{padding-right:34px}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none;transition:none;scroll-behavior:auto}}
 body.mobile button{min-height:44px;min-width:44px}
 }
-</style><script>
+.bc-monaco{height:340px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--paper);margin-top:6px}.bc-monaco{height:300px}</style><script>
 /*__JARVIS_ISLANDS_START__
 __JARVIS_ISLANDS_END__*/
 </script>
@@ -4043,7 +4043,7 @@ Error generating stack: `+l.message+`
   function opsUpgradeCheck(){return request("/v1/upgrade/check",{method:"POST",body:{}})}
   function opsBackupStatus(){return request("/v1/a2a/backup/status")}
   function opsBackupList(){return request("/v1/a2a/backup/list")}
-  function opsLearningStats(){return request("/v1/skills/learning-stats")}   function opsMemorySleep(spaceId){return request("/v1/memory/sleep-status"+(spaceId?"?space_id="+encodeURIComponent(spaceId):""))}   function opsEvolution(){return request("/v1/evolution/experiments")}
+  function opsLearningStats(){return request("/v1/skills/learning-stats")}   function opsMemorySleep(spaceId){return request("/v1/memory/sleep-status"+(spaceId?"?space_id="+encodeURIComponent(spaceId):""))}   function opsEvolution(){return request("/v1/evolution/experiments")}   function opsGoldenStatus(){return request("/v1/golden/status")}
   function opsFederation(){return request("/v1/federation/status")}   function opsRadar(){return request("/v1/radar/status")}   function opsRedteamStatus(){return request("/v1/system/redteam-status")}
   function opsTwin(){return request("/v1/simulation/twin")}
   function opsBackupRun(){return request("/v1/a2a/backup/run-now",{method:"POST",body:{}})}
@@ -4061,6 +4061,7 @@ Error generating stack: `+l.message+`
     return once().catch(function(e){if(e&&e.status===401){token=null;return connect().then(once)}throw e});
   }
   function voiceStatus(){return request("/v1/voice/status")}
+  function offlineStatus(){return request("/v1/offline/status")}
   function ocrStatus(){return request("/v1/ocr/status")}
   function voiceTranscribe(blob){
     function once(){
@@ -5408,13 +5409,13 @@ Error generating stack: `+l.message+`
     ackAllNotifications: ackAllNotifications, deleteNotification: deleteNotification,
     pushStatus: pushStatus, pushSetEnabled: pushSetEnabled, pushVapidKey: pushVapidKey,
     pushSubscribe: pushSubscribe, pushTest: pushTest,
-    voiceStatus: voiceStatus, voiceTranscribe: voiceTranscribe, voiceSpeak: voiceSpeak,
+    voiceStatus: voiceStatus, offlineStatus: offlineStatus, voiceTranscribe: voiceTranscribe, voiceSpeak: voiceSpeak,
     ocrStatus: ocrStatus,
     opsHealth: opsHealth, opsSecuritySurfaces: opsSecuritySurfaces, opsSidecarRestart: opsSidecarRestart, opsSubsystems: opsSubsystems, opsScheduler: opsScheduler, opsTracing: opsTracing, opsLogs: opsLogs,
     opsLogsSave: opsLogsSave, opsLogsPrune: opsLogsPrune,
     opsAbout: opsAbout, opsUpgradeStatus: opsUpgradeStatus, opsBeSuggestC: opsBeSuggestC,
     opsUpgradeCheck: opsUpgradeCheck, opsBackupStatus: opsBackupStatus,
-    opsBackupList: opsBackupList, opsLearningStats: opsLearningStats, opsMemorySleep: opsMemorySleep, opsEvolution: opsEvolution, opsFederation: opsFederation, opsRadar: opsRadar, opsRedteamStatus: opsRedteamStatus, opsTwin: opsTwin, opsBackupRun: opsBackupRun,
+    opsBackupList: opsBackupList, opsLearningStats: opsLearningStats, opsMemorySleep: opsMemorySleep, opsEvolution: opsEvolution, opsGoldenStatus: opsGoldenStatus, opsFederation: opsFederation, opsRadar: opsRadar, opsRedteamStatus: opsRedteamStatus, opsTwin: opsTwin, opsBackupRun: opsBackupRun,
     opsBackupDrill: opsBackupDrill, opsBackupRestore: opsBackupRestore,
     opsAudit: opsAudit, opsDevices: opsDevices, opsPairCode: opsPairCode,
     opsDeviceRevoke: opsDeviceRevoke, opsDiagnostics: opsDiagnostics,
@@ -9825,6 +9826,23 @@ function opsFederationView(){
   if(j.verdict==="regressed")return{state:"warning",tag:"已停降级",text:text};
   return{state:"ok",tag:"审批把关",text:text};
 }
+function opsGoldenView(){
+  var d=opsSt.golden;
+  if(opsSt.goldenErr)return{state:"error",tag:"读取失败",
+   text:"读不到黄金回归："+opsSt.goldenErr};
+  if(!d)return{state:"loading",tag:"读取中",
+   text:opsSt.loaded?"后端未返回黄金回归":"正在读取…"};
+  function fmt(v){return v==null?"暂无":(Math.round(Number(v)*1000)/10)+"%"}
+  var text="黄金考题 "+Number(d.cases||0)+" 道 · 基线分 "+fmt(d.baseline_score)
+   +" · 最近分 "+fmt(d.last_score)
+   +(d.last_run_at?(" · 上次运行 "+String(d.last_run_at).slice(0,10)):" · 尚未运行")
+   +" · 只读计数不摊考题名单，分数回落即阻断换模型/技能/升级";
+  if(d.blocked)return{state:"warning",tag:"已阻断",text:text};
+  if(d.last_score==null)return{state:"warning",tag:"尚未运行",text:text};
+  if(d.baseline_score!=null&&Number(d.last_score)<Number(d.baseline_score))
+   return{state:"warning",tag:"分数回落",text:text};
+  return{state:"ok",tag:"回归通过",text:text};
+}
 function opsLearningView(){
  var d=opsSt.learning;
  if(opsSt.learningErr)return{state:"error",tag:"读取失败",
@@ -9892,6 +9910,31 @@ function opsAuditRecordView(){
   tag:"已达读取上限",text:text};
  return{state:"ok",
   tag:total>0?"审计正常":"暂无审计记录",text:text};
+}
+function opsBrowserSyncView(){
+ var b=opsSt.backup;
+ if(!b||!b.protection)return{state:"loading",tag:"读取中",
+  text:opsSt.loaded?"后端未返回加密状态":"正在读取…"};
+ var pr=b.protection,br=pr.browser||{};
+ function n(v){return v==null?"测不到":Number(v)}
+ var text="备份已加密 "+n(pr.backup_encrypted)+" 份 · 未加密 "
+  +n(pr.backup_plain)+" 份 · 同步"
+  +(pr.sync_enabled==null?"状态测不到":pr.sync_enabled?"已开启":"未开启")
+  +"（对端 "+n(pr.sync_peers)+" 台 · 令牌机器绑定 "
+  +n(pr.sync_token_wrapped)+" 台 · 明文旧令牌 "
+  +n(pr.sync_token_plaintext)+" 台 · 传输 X25519+AES-GCM 信封）"
+  +" · 浏览器引擎 Playwright "
+  +(br.engine_available==null?"测不到":br.engine_available?"可用":"未安装")
+  +"（会话 "+n(br.sessions_started)+" 个在跑 · 标签 "+n(br.tabs)
+  +" 个 · 下载 "+n(br.downloads)+" 份）"
+  +" · 只读计数不摊名单";
+ if(Number(pr.backup_plain||0)>0||Number(pr.sync_token_plaintext||0)>0)
+  return{state:"warning",tag:"有明文风险",text:text};
+ if(br.engine_available===false)
+  return{state:"warning",tag:"浏览器引擎未安装",text:text};
+ if(pr.sync_enabled===false)
+  return{state:"ok",tag:"同步未开启",text:text};
+ return{state:"ok",tag:"加密正常",text:text};
 }
 function opsBackupSnapView(){
  var d=opsSt.list;
@@ -10210,6 +10253,8 @@ function opsKbView(){
   +Number(d.chunks||0)+" 块 · 分类 "+Number(d.categories||0)+" 个"
   +" · 已过期 "+expired+" 篇 · 30 天内临期 "+expiring+" 篇"
   +" · "+(opsSt.kbScoped?"当前空间口径，后端验成员":"全部可见口径")
+  +((d.supported_types&&d.supported_types.length)
+    ?" · 支持格式 "+d.supported_types.join(" / "):"")
   +"，计数行不摊文档名单，临期名单点「看临期文档」，文档处理走既有知识中心面";
  if(expired>0||expiring>0)return{state:"warning",
   tag:expired>0?("已过期 "+expired+" 篇"):("临期 "+expiring+" 篇"),
@@ -10389,7 +10434,8 @@ function opsSnapshot(){
  var rtr=opsRoutineRunView();
  var atr=opsAuditTrendView();
  var bsn=opsBackupSnapView();
- var lrn=opsLearningView();  var evo=opsEvolutionView();  var fed=opsFederationView();  var msl=opsMemorySleepView(); var rad=opsRadarView();  var rdt=opsRedteamView(); var bec=opsBeSuggestCView();  var twn=opsTwinView();
+ var bsv=opsBrowserSyncView();
+ var lrn=opsLearningView();  var evo=opsEvolutionView();  var gld=opsGoldenView();  var fed=opsFederationView();  var msl=opsMemorySleepView(); var rad=opsRadarView();  var rdt=opsRedteamView(); var bec=opsBeSuggestCView();  var twn=opsTwinView();
  var lst=(opsSt.list&&(opsSt.list.backups||opsSt.list.items))||[];
  var devs=(opsSt.devices&&opsSt.devices.devices)||[];
  var arc=opsAuditRecordView();
@@ -10416,8 +10462,10 @@ function opsSnapshot(){
   skillRun:skr.text,skillRunState:skr.state,skillRunTag:skr.tag,
    routineRun:rtr.text,routineRunState:rtr.state,routineRunTag:rtr.tag,auditTrend:atr.text,auditTrendState:atr.state,auditTrendTag:atr.tag,
   backupSnap:bsn.text,backupSnapState:bsn.state,backupSnapTag:bsn.tag,
+  browserSync:bsv.text,browserSyncState:bsv.state,browserSyncTag:bsv.tag,
   learning:lrn.text,learningState:lrn.state,learningTag:lrn.tag,
    evolution:evo.text,evolutionState:evo.state,evolutionTag:evo.tag,
+  golden:gld.text,goldenState:gld.state,goldenTag:gld.tag,
   federation:fed.text,federationState:fed.state,federationTag:fed.tag,
   memorySleep:msl.text,memorySleepState:msl.state,memorySleepTag:msl.tag,
    radar:rad.text,radarState:rad.state,radarTag:rad.tag,
@@ -10496,6 +10544,8 @@ function opsLoad(){
    .catch(function(e){opsSt.memorySleep=null;opsSt.memorySleepErr=_zhErr(e)}),
    A.opsEvolution().then(function(d){opsSt.evolution=d;opsSt.evolutionErr=""})
     .catch(function(e){opsSt.evolution=null;opsSt.evolutionErr=_zhErr(e)}),
+  A.opsGoldenStatus().then(function(d){opsSt.golden=d;opsSt.goldenErr=""})
+   .catch(function(e){opsSt.golden=null;opsSt.goldenErr=_zhErr(e)}),
   A.opsFederation().then(function(d){opsSt.federation=d;opsSt.federationErr=""})
     .catch(function(e){opsSt.federation=null;opsSt.federationErr=_zhErr(e)}),
    A.opsRadar().then(function(d){opsSt.radar=d;opsSt.radarErr=""})
@@ -10891,11 +10941,13 @@ function pollPendingReminder(){
      toast("确认提醒失败："+JarvisAdapter.errorText(e))})}});
  }).catch(function(){});
 }
+var offline=null;
 function loadMeta(){
  if(!live())return;
  JarvisAdapter.pushStatus().then(function(r){push=r;render()}).catch(function(){push={err:true};render()});
  JarvisAdapter.voiceStatus().then(function(r){voice=r;render()}).catch(function(){voice={err:true};render()});
  JarvisAdapter.ocrStatus().then(function(r){ocr=r;render()}).catch(function(){ocr={err:true};render()});
+ JarvisAdapter.offlineStatus().then(function(r){offline=r;render()}).catch(function(){offline={err:true};render()});
 }
 /* 多模态可用性如实分档（V3提前线C）：引擎没装/模型未下载/云端/
    本机可用分开说，未连接或读取失败绝不报可用。状态权威后端
@@ -10914,6 +10966,21 @@ function ttsTierLabel(){
  if(!s.available)return "未接通"+(s.install_hint?"（"+s.install_hint+"）":"");
  if(cloud)return "可用（云端引擎，文字会发到所配置的云端服务）";
  return "可用（"+(s.engine||"本机引擎")+"）";
+}
+function duplexTierLabel(){
+ var d=(voice&&voice.duplex)||{};var v=d.vad||{};
+ if(!d.barge_in)return "未接通";
+ if(v.tier==="available")return "可用（播报中可插话打断，Silero VAD 本机判定）";
+ if(v.tier==="model_missing")return "可用（播报中可插话打断；VAD 模型未下载，当前能量判定）";
+ return "可用（播报中可插话打断；当前能量判定）";
+}
+function localModelTierLabel(){
+ var caps=(offline&&offline.local_capabilities)||[];
+ var lm=null;for(var i=0;i<caps.length;i++)if(caps[i].name==="local_model")lm=caps[i];
+ if(!lm)return "状态未返回";
+ if(lm.tier==="available")return "可用（离线可答，"+(lm.detail||"本机模型")+"）";
+ if(lm.tier==="installed_no_model")return "已装引擎但模型未下载/未拉取，离线暂不能答";
+ return "未安装（装 Ollama 并拉取小模型，或装 local-model extra + GGUF 后离线可答）";
 }
 function ocrTierLabel(){
  if(!ocr||!ocr.available)return "未接通"+((ocr&&ocr.install_hint)?"（"+ocr.install_hint+"）":"");
@@ -10944,7 +11011,10 @@ function notifySnapshot(){
     subscriptionsHere:push.subscriptionsHere||0}:null,
    voice:voice?{err:!!voice.err,sttLabel:voice.err?"":sttTierLabel(),
     ttsLabel:voice.err?"":ttsTierLabel(),
+    duplexLabel:voice.err?"":duplexTierLabel(),
     interruptLabel:voice.err?"":interruptTierLabel()}:null,
+   localModel:offline?{err:!!offline.err,
+    label:offline.err?"":localModelTierLabel()}:null,
    ocr:ocr?{err:!!ocr.err,label:ocr.err?"":ocrTierLabel(),
     privacyLabel:ocr.err?"":privacyTierLabel()}:null}};
 }

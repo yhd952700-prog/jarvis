@@ -73,6 +73,7 @@ class LocalModelHarness:
         backends: List[Dict[str, Any]] = [
             {
                 "backend": "stub",
+                "tier": "test_double",
                 "available": True,
                 "model": "stub-echo",
                 "detail": "deterministic test double; labelled stub in every response",
@@ -84,15 +85,18 @@ class LocalModelHarness:
             backends.append(
                 {
                     "backend": "llama_cpp",
+                    "tier": "engine_missing",
                     "available": False,
                     "model": None,
-                    "detail": "llama_cpp package is not installed",
+                    "detail": "llama_cpp package is not installed "
+                    "(install the local-model extra: llama-cpp-python, MIT)",
                 }
             )
         elif not self._model_path or not os.path.isfile(self._model_path):
             backends.append(
                 {
                     "backend": "llama_cpp",
+                    "tier": "model_missing",
                     "available": False,
                     "model": None,
                     "detail": (
@@ -105,6 +109,7 @@ class LocalModelHarness:
             backends.append(
                 {
                     "backend": "llama_cpp",
+                    "tier": "available",
                     "available": True,
                     "model": self._model_path,
                     "detail": "llama_cpp installed and model file present",
@@ -119,6 +124,12 @@ class LocalModelHarness:
             backends.append(
                 {
                     "backend": "ollama",
+                    "tier": {
+                        "available": "available",
+                        "running_no_model": "no_model_pulled",
+                        "installed_not_running": "daemon_not_running",
+                        "not_installed": "engine_missing",
+                    }.get(state, "daemon_unreachable"),
                     "available": state == "available",
                     "model": (
                         probe.models[0]
@@ -132,6 +143,7 @@ class LocalModelHarness:
             backends.append(
                 {
                     "backend": "ollama",
+                    "tier": "daemon_unreachable",
                     "available": False,
                     "model": None,
                     "detail": f"ollama probe failed: {exc}",
@@ -147,11 +159,24 @@ class LocalModelHarness:
         )
 
     def status(self) -> Dict[str, Any]:
+        backends = self.available_backends()
+        real = [b for b in backends if b["backend"] != "stub"]
+        ready = any(b["available"] for b in real)
+        # 总分档：可用 > 已装未下模型 > 引擎未装，如实不拔高。
+        if ready:
+            tier = "available"
+        elif any(b["tier"] in ("model_missing", "no_model_pulled",
+                               "daemon_not_running") for b in real):
+            tier = "installed_no_model"
+        else:
+            tier = "engine_missing"
         return {
+            "tier": tier,
+            "offline_ready": ready,
             "loaded_backend": self._loaded_backend,
             "loaded_model": self._loaded_model,
-            "backends": self.available_backends(),
-            "has_real_backend": self.has_real_backend(),
+            "backends": backends,
+            "has_real_backend": ready,
         }
 
     # -- llama_cpp lifecycle ---------------------------------------------

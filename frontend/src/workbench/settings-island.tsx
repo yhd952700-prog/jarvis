@@ -55,6 +55,7 @@ export interface SettingsSnapshot {
     routineRun: string; routineRunState: string; routineRunTag: string;
     auditTrend: string; auditTrendState: string; auditTrendTag: string;
     backupSnap: string; backupSnapState: string; backupSnapTag: string;
+    browserSync: string; browserSyncState: string; browserSyncTag: string;
     learning: string; learningState: string; learningTag: string;
     memorySleep: string; memorySleepState: string; memorySleepTag: string;
     evolution: string; evolutionState: string; evolutionTag: string;
@@ -63,6 +64,7 @@ export interface SettingsSnapshot {
     twin: string; twinState: string; twinTag: string;
     beSuggestC: string; beSuggestCState: string; beSuggestCTag: string;
     redteam: string; redteamState: string; redteamTag: string;
+    golden: string; goldenState: string; goldenTag: string;
     logsDays: number; logsCapMiB: number;
     logsDaysLocked: boolean; logsCapLocked: boolean;
     about: string; version: string; update: string;
@@ -290,8 +292,14 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
       <Line t="自我安检" d={o.redteam} state={o.redteamState}>
         <Tag t={o.redteamTag} />
       </Line>
+      <Line t="黄金回归" d={o.golden} state={o.goldenState}>
+        <Tag t={o.goldenTag} />
+      </Line>
       <Line t="备份清单" d={o.backupSnap} state={o.backupSnapState}>
         <Tag t={o.backupSnapTag} />
+      </Line>
+      <Line t="浏览器与同步加密" d={o.browserSync} state={o.browserSyncState}>
+        <Tag t={o.browserSyncTag} />
       </Line>
       <Line t="备份" d={o.backup}>{btn("backup", "立即备份")}{btn("drill", "恢复演练")}</Line>
       {o.backups.map((b) => (

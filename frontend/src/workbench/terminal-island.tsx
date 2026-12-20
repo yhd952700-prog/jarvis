@@ -8,14 +8,22 @@
 // releases when the reader scrolls up, and command-history recall
 // with ArrowUp/ArrowDown. Electron IPC is not carried over.
 //
-// xterm is deliberately NOT introduced: the JARVIS backend contract
-// is not a pty stream. It is argv-only request/response
-// (POST /v1/desktop-control/bots/{id}/terminal/sessions[/{sid}/commands|close],
-// GET  /v1/desktop-control/bots/{id}/terminal for state + history),
-// every command needs its own approval_id, and output is already
-// ANSI/control sanitized server-side. An xterm surface would imply
-// a live pty that does not exist; if a pty stream contract lands,
-// xterm enters as a direct dependency with SBOM/licence entries.
+// xterm presentation (2026-12-19, Hughes trigger-candidate order):
+// @xterm/xterm (MIT) is installed as an independent lazy ES chunk
+// (xterm-terminal.tsx, own React, mount(el,props,bridge)) built to
+// ui2-clean/assets/ and synced to ui2-workbench/assets/; this host
+// dynamic-imports it same-origin from /ui2 only when the terminal
+// face opens, so the first-screen islands IIFE stays xterm-free.
+// The backend contract is still NOT a pty stream: argv-only
+// request/response (POST /v1/desktop-control/bots/{id}/terminal/
+// sessions[/{sid}/commands|close], GET .../terminal for state +
+// history), every command needs its own approval_id, and output is
+// ANSI/control sanitized server-side. xterm is presentation only --
+// it renders the real history/output and routes typed input through
+// the existing onSubmit/onExecute approval gate; no fake pty, no
+// fake live stream, labelled as such in the chunk. If the chunk
+// fails to load, the structured history below renders the same
+// snapshot (fallback presentation, not a second authority).
 //
 // State authority stays with the page store (compCache) +
 // JarvisAdapter terminal channels (single channel, no duplicate);
@@ -24,39 +32,12 @@
 // No HTML-string channel, no component-local style.
 import React, { useEffect, useRef, useState } from "react";
 
-/** Raw entry as the backend/host store holds it: executed history
- * entries are the backend shape verbatim; pending/note/error are
- * host notes. Normalization for display lives here, not in the page. */
-export interface TerminalEntry {
-  command?: string;
-  status?: string;
-  approval_id?: string;
-  exit_code?: number | null;
-  timed_out?: boolean;
-  stdout?: { text?: string; truncated?: boolean } | string;
-  stderr?: { text?: string; truncated?: boolean } | string;
-  duration_ms?: number | null;
-  ts?: number;
-  note?: string;
-}
-
-export interface TerminalSnapshot {
-  enabled: boolean;
-  connected: boolean;
-  reason: string;
-  sessionActive: boolean;
-  restored: boolean;
-  pendingApproval: string;
-  busy: boolean;
-  entries: TerminalEntry[];
-}
-
-export interface TerminalBridge {
-  onStart(): void;
-  onClose(): void;
-  onSubmit(command: string): void;
-  onExecute(command: string, approvalId: string): void;
-}
+import type {
+  TerminalBridge,
+  TerminalEntry,
+  TerminalSnapshot,
+} from "./terminal-types";
+export type { TerminalBridge, TerminalEntry, TerminalSnapshot };
 
 const STATUS_LABEL: Record<string, string> = {
   pending: "待批单已建，未执行",
@@ -99,6 +80,66 @@ function EntryView({ entry }: { entry: TerminalEntry }) {
       )}
     </div>
   );
+}
+
+interface XtermHandle {
+  update(props: TerminalSnapshot, bridge?: TerminalBridge): void;
+  unmount(): void;
+}
+let xtermModule: Promise<{ mount: (
+  el: HTMLElement, props: TerminalSnapshot, bridge: TerminalBridge,
+) => XtermHandle }> | null = null;
+function loadXterm() {
+  if (!xtermModule) {
+    const url = new URL("assets/xterm-terminal.js", document.baseURI).href;
+    xtermModule = import(/* @vite-ignore */ url);
+  }
+  return xtermModule;
+}
+
+function XtermHost({ snap, bridge }: {
+  snap: TerminalSnapshot; bridge: TerminalBridge;
+}) {
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const handleRef = useRef<XtermHandle | null>(null);
+  const [failed, setFailed] = useState(false);
+  const snapRef = useRef(snap);
+  snapRef.current = snap;
+  const bridgeRef = useRef(bridge);
+  bridgeRef.current = bridge;
+  useEffect(() => {
+    let alive = true;
+    loadXterm().then((mod) => {
+      if (!alive || !hostRef.current) return;
+      handleRef.current = mod.mount(
+        hostRef.current, snapRef.current, bridgeRef.current);
+    }).catch(() => { if (alive) setFailed(true); });
+    return () => {
+      alive = false;
+      handleRef.current?.unmount();
+      handleRef.current = null;
+    };
+  }, []);
+  useEffect(() => {
+    handleRef.current?.update(snap, bridge);
+  }, [snap, bridge]);
+  if (failed) {
+    return (
+      <>
+        <div className="bc-note">
+          xterm 组件加载失败，已回落结构化历史（同一后端记录）。
+        </div>
+        {snap.entries.length > 0 && (
+          <div className="bc-term-out" aria-label="终端历史">
+            {snap.entries.map((entry, i) => (
+              <EntryView entry={entry} key={i} />
+            ))}
+          </div>
+        )}
+      </>
+    );
+  }
+  return <div ref={hostRef} />;
 }
 
 export function TerminalView({
@@ -231,7 +272,9 @@ export function TerminalView({
           {snap.reason ? "（" + snap.reason + "）" : ""}
         </div>
       )}
-      {snap.entries.length > 0 && (
+      {(snap.enabled || snap.connected) ? (
+        <XtermHost snap={snap} bridge={bridge} />
+      ) : snap.entries.length > 0 ? (
         <div
           className="bc-term-out"
           ref={scrollRef}
@@ -242,7 +285,7 @@ export function TerminalView({
             <EntryView entry={entry} key={i} />
           ))}
         </div>
-      )}
+      ) : null}
     </>
   );
 }

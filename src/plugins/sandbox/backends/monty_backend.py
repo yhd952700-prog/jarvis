@@ -37,7 +37,6 @@ from .base import (
     ExecutionStatus,
     ResourceLimits,
     SandboxBackendBase,
-    SandboxBackendStatus,
     SandboxBackendType,
     validate_backend_execute,
 )
@@ -107,11 +106,6 @@ class MontyBackend(SandboxBackendBase):
 
     def is_available(self) -> bool:
         return self._unavailable_reason is None
-
-    def get_status(self) -> SandboxBackendStatus:
-        if self._unavailable_reason is None:
-            return SandboxBackendStatus.HEALTHY
-        return SandboxBackendStatus.UNAVAILABLE
 
     def get_backend_info(self) -> Dict[str, Any]:
         info: Dict[str, Any] = {

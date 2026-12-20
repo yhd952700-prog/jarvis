@@ -156,6 +156,37 @@ def agent_space_member_ok(principal: str, agent_id,
         principal, binding.get("space_id"), is_root=is_root)
 
 
+def agent_name_space_member_ok(principal: str, name,
+                               *, is_root: bool = False) -> bool:
+    """员工名 -> Space 成员门（单权威，shared_threads/goals 共用）。
+
+    参与者/指派字段只存员工名时，按唯一名解析到 employee_id /
+    workbench Bot id 再走 ``agent_space_member_ok``；解析不到的
+    自由文本（legacy 参与者名）沿既有口径放行，绑了 Space 的
+    非 root 调用者须本人是成员——owner/子树命中不绕门。"""
+    cleaned = str(name or "").strip()
+    if not cleaned or is_root:
+        return True
+    candidates = []
+    try:
+        from ..ai.employee_store import EmployeeStore
+        for row in EmployeeStore().list_summaries():
+            if str(row.get("name") or "") == cleaned:
+                candidates.append(str(row.get("employee_id") or ""))
+    except Exception:  # noqa: BLE001 - 解析故障不放宽绑定判定
+        pass
+    try:
+        from ..workbench.store import get_workbench_store
+        resolution = get_workbench_store().resolve_bot_ref(cleaned)
+        if getattr(resolution, "agent_id", ""):
+            candidates.append(str(resolution.agent_id))
+    except Exception:  # noqa: BLE001
+        pass
+    return all(agent_space_member_ok(principal, candidate,
+                                     is_root=is_root)
+               for candidate in candidates if candidate)
+
+
 def viewer_visible_space_ids(viewer):
     """列表/计数面的允许 Space 清单（单权威，tasks/workflow 共用）。
 
