@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 219 项，未登记 20 项（标 UNREGISTERED，不编造许可证）。
+> 共 223 项，未登记 20 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -18,6 +18,7 @@
 | annotated-types | 0.8.0 | MIT | low |
 | anthropic | 2.8.0 | Apache-2.0 | low |
 | anyio | 4.16.0 | MIT | low |
+| apprise | 2.4.0 | BSD-2-Clause | low |
 | apscheduler | 3.11.3 | MIT | low |
 | asgiref | 3.13.0 | BSD License | low |
 | attrs | 26.1.0 | MIT | low |
@@ -92,6 +93,7 @@
 | keyring | 25.7.0 | MIT | low |
 | limits | 5.8.0 | MIT | low |
 | lxml | 6.1.3 | BSD-3-Clause | low |
+| markdown | 3.11.4 | BSD-3-Clause | low |
 | markdown-it-py | 4.3.0 | MIT License | low |
 | markupsafe | 3.0.4 | BSD-3-Clause | low |
 | mcp | 2.3.0 | MIT | low |
@@ -104,6 +106,7 @@
 | mypy-boto3-bedrock-runtime | 1.44.8 | MIT | low |
 | neo4j | 6.4.1 | Apache-2.0 | low |
 | numpy | 2.5.4 | BSD License | low |
+| oauthlib | 4.0.1 | BSD-3-Clause | low |
 | odfpy | 1.4.1 | Apache-2.0 | review |
 | olefile | 0.47 | BSD-2-Clause | low |
 | openai | 3.50.0 | Apache-2.0 | low |
@@ -186,6 +189,7 @@
 | regex | 2026.11.9 | Apache-2.0 AND CNRI-Python | low |
 | relate-db | 1.0.1 | Apache-2.0 | low |
 | requests | 2.34.2 | Apache Software License | low |
+| requests-oauthlib | 2.0.0 | BSD License | low |
 | requests-toolbelt | 1.0.0 | Apache Software License | low |
 | restrictedpython | 9.0 | ZPL-2.1 | review |
 | rich | 15.0.0 | MIT License | low |

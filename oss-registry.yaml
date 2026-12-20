@@ -1298,6 +1298,34 @@ components:
     used: "yes"
     risk: low
     action: "SSE 帧/心跳/断连层（replace9）：chat/avatar/desktop 三处 EventSourceResponse 直接 import；requirements 锁定 3.7.0。"
+  - name: apprise
+    import_name: apprise
+    license: "BSD-2-Clause"
+    category: observability
+    used: "yes"
+    risk: low
+    action: "系统告警多渠道通知唯一权威（be-add 分片B 2026-12-20：src/observability/alerts/notify_channels.py 单出口，删手写 WebhookSink，旧 JARVIS_ALERT_WEBHOOK 迁移 json(s)://）；pyproject 直接声明 apprise>=2.4.0，实测 2.4.0，许可证实测自 dist-info METADATA（BSD-2-Clause）。"
+  - name: requests-oauthlib
+    import_name: requests_oauthlib
+    license: "BSD License"
+    category: observability
+    used: "no"
+    risk: low
+    action: "apprise 传递依赖（实测 2.0.0）；src/ 无直接 import，许可证护栏实测 Classifier（BSD License；METADATA License 字段为 ISC，同为宽松许可）。"
+  - name: oauthlib
+    import_name: oauthlib
+    license: "BSD-3-Clause"
+    category: observability
+    used: "no"
+    risk: low
+    action: "apprise/requests-oauthlib 传递依赖（实测 4.0.1）；src/ 无直接 import，许可证实测自 dist-info METADATA（BSD-3-Clause）。"
+  - name: markdown
+    import_name: markdown
+    license: "BSD-3-Clause"
+    category: observability
+    used: "no"
+    risk: low
+    action: "apprise 传递依赖（实测 3.11.4）；src/ 无直接 import（Markdown 结构权威仍 markdown-it-py），许可证实测自 dist-info METADATA License-Expression（BSD-3-Clause）。"
   - name: tenacity
     import_name: tenacity
     license: "Apache-2.0"

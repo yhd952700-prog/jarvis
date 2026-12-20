@@ -413,8 +413,8 @@ dependencies = [
     # 此前 mcp / qdrant-client / aiosqlite 已按同样理由补过；这 4 个是同一批漏网的。
     # 全部只设下界、不设上界，与 requirements.txt 现有锁定解析结果相容。
     #
-    # requests：生产 webhook 告警投递面 src/observability/alerts/sinks.py 的
-    #   `requests.post`，以及 src/ai/providers.py 的 5 处 provider 调用。此前只在
+    # requests：src/ai/providers.py 的 5 处 provider 调用（告警投递面
+    #   已于 2026-12-20 迁 Apprise，不再手写 requests.post）。此前只在
     #   requirements.txt 里被 hvac / langsmith / opentelemetry 传递带入 —— 生产
     #   投递面靠传递依赖是运气，不是声明。
     "requests>=2.28.0",
@@ -428,6 +428,13 @@ dependencies = [
     # （chat/avatar/desktop）的帧/心跳/断连层，替代手搓帧
     # （replace9）。此前仅为传递依赖，现为直接 import 须显式声明。
     "sse-starlette>=3.4.0",
+    # apprise（BSD-2-Clause，oss-registry 已登记）：系统告警多渠道
+    # 通知唯一权威（src/observability/alerts/notify_channels.py），
+    # 替换手写单 webhook sink；旧 JARVIS_ALERT_WEBHOOK 自动迁移为
+    # json(s):// 渠道。传递依赖 requests/urllib3/click/PyYAML/certifi
+    # 已在册，新增 requests-oauthlib(ISC)/oauthlib(BSD-3)/markdown
+    # (BSD-3) 同步登记。be-add 分片B 2026-12-20。
+    "apprise>=2.4.0",
     # packaging：src/kernels/plugin/__init__.py 顶层 from packaging.version import
     #   Version/InvalidVersion（插件版本解析）；src/gateway/skill_import.py
     #   顶层 from packaging.specifiers import SpecifierSet（技能依赖约束唯一
