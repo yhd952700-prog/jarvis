@@ -1722,7 +1722,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `77af878c3aa3f7302ab421a2845299b9`, 9245 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `ff8345bdefa8f22739dcceb1302a1613`, 10129 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -1896,9 +1896,25 @@ SOFTWARE.
   chunk content never crosses IPC; core unavailable fails closed
   (search raises), never a fabricated verdict.
 - LICENSE.txt unchanged verbatim copy.
+
+## Dual-engine eighteenth batch A: license assessment core (2026-12-19)
+- sidecar/src/license-assessment.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC license.assessment with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/license_space_id cross-space claim refused); JARVIS
+  licence rules preserved verbatim.
+- src/intel/licenses.py: Python judgement deleted, now adapter over
+  src/dual_engine/license_assessment.py; GitHub fetching,
+  candidate/proposal assembly and persistence stay Python; public
+  LICENSE text crosses IPC, never user content; core unavailable
+  fails closed (scan raises), never a fabricated allowed verdict.
+- LICENSE.txt unchanged verbatim copy.
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `64f58995fdc339610759aa59cc12f5b7`, 11860 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `f6636670a927beeed9a63c3642e2d65e`, 13706 bytes, verbatim)
 
 ````json
 {
@@ -2043,6 +2059,29 @@ SOFTWARE.
         "src/knowledge/abstention.py"
       ],
       "wiring_status": "wired default on: knowledge search relevance abstention"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, scan raises)",
+      "jarvis_path": "src/dual_engine/license_assessment.py",
+      "jarvis_paths": [
+        "src/dual_engine/license_assessment.py",
+        "sidecar/src/license-assessment.ts",
+        "src/intel/licenses.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine eighteenth batch A (2026-12-19): licence judgement (restrictive-first LICENSE detection, evidence phrase, raw SHA-256, runtime blacklist, non-OSI refusal, copyleft note obligation, unknown refusal, exact reason texts) true-ported to TypeScript sole authority sidecar/src/license-assessment.ts (IPC license.assessment, Space envelope guard with global_legacy bucket, fail-closed no fallback, no allowed verdict fabricated when the core is down); Python src/intel/licenses.py judgement deleted, adapter only over src/dual_engine/license_assessment.py (GitHub fetching, candidate/proposal assembly, persistence stay Python; public LICENSE text crosses IPC, never user content). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (717-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/license-assessment.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/intel/licenses.py"
+      ],
+      "wiring_status": "wired default on: intel licence assessment and adoptability decision"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

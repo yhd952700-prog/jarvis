@@ -382,6 +382,21 @@
       "sbom_component_name": "paperclip/dual-engine-knowledge-abstention",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/intel/licenses.py Python judgement deleted (restrictive-first LICENSE detection, evidence phrase, raw SHA-256, runtime blacklist, non-OSI refusal, copyleft note obligation, unknown refusal, exact reason texts); module is now adapter over src/dual_engine/license_assessment.py (GitHub fetching, candidate/proposal assembly and persistence stay Python single truth; public LICENSE text crosses IPC, never user content), sidecar unavailable fails closed (scan raises), never a fabricated allowed verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-license-assessment",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS licence rules moved verbatim (717-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/license-assessment.ts (IPC license.assessment; Python adapter src/dual_engine/license_assessment.py + src/intel/licenses.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-license-assessment",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

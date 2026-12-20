@@ -60,6 +60,7 @@ import { dispatchAuditReconcile } from "./audit-reconcile.ts";
 import { dispatchDataRetention } from "./data-retention.ts";
 import { executeJob } from "./job.ts";
 import { dispatchKnowledgeAbstention } from "./knowledge-abstention.ts";
+import { dispatchLicenseAssessment } from "./license-assessment.ts";
 
 interface BootConfig {
   token: string;
@@ -310,7 +311,8 @@ async function dispatch(
     case "bot.patrol":
     case "audit.reconcile":
     case "data.retention":
-    case "knowledge.abstention": {
+    case "knowledge.abstention":
+    case "license.assessment": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -402,6 +404,12 @@ async function dispatch(
                                   })
                               : method === "knowledge.abstention"
                                 ? dispatchKnowledgeAbstention({
+                                    space_id: params.space_id as string,
+                                    method: params.op as string,
+                                    params: params.payload as Record<string, unknown>,
+                                  })
+                              : method === "license.assessment"
+                                ? dispatchLicenseAssessment({
                                     space_id: params.space_id as string,
                                     method: params.op as string,
                                     params: params.payload as Record<string, unknown>,
