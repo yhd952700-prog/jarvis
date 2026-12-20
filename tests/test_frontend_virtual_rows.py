@@ -41,7 +41,7 @@ def test_old_full_render_deleted():
     assert "显示更多" not in islands
     assert "visible.map" not in islands
     assert "msgs.map" not in islands
-    assert "snap.tasks.map" not in task
+    assert task.count("snap.tasks.map") == 1  # dnd override data map only; rows render via VirtualRows
 
 
 def test_bundle_injected_and_dual_entry_equal():
