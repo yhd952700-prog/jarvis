@@ -252,6 +252,12 @@ class SidecarSupervisor:
         # next stop/restart retries the kill instead of orphaning
         # them outside supervision.
         self._survivors: list[_Child] = []
+        # Shared verify+spawn deadline for the in-flight start
+        # (None outside it; monitor respawn gets a fresh spawn
+        # deadline). An attribute, not a parameter, so the
+        # _verify_node/_spawn_and_handshake signatures stay the
+        # ones existing wrappers/tests already bind to.
+        self._startup_deadline: float | None = None
 
     # -- introspection ----------------------------------------------------
 
@@ -488,7 +494,12 @@ class SidecarSupervisor:
                     retryable=True,
                 )
             self.start()
-            return
+            # Loop back through the delivery fence instead of
+            # returning ok directly: a latch / global stop /
+            # crash landing right after the lazy start completed
+            # must fail closed here, not report a successful
+            # ensure under the stop or over a corpse.
+            continue
 
     def __repr__(self) -> str:  # token deliberately excluded
         return (
@@ -582,9 +593,17 @@ class SidecarSupervisor:
             self._restart_times.clear()
         self._set_state(SupervisorState.STARTING)
         try:
-            self._verify_node()
+            # One startup deadline for verify + spawn: verifying
+            # first with its own up-to-startup_timeout budget let
+            # a single start take ~2x the configured bound.
             _started = time.monotonic()
-            child = self._spawn_and_handshake()
+            self._startup_deadline = (
+                _started + self._config.startup_timeout_s)
+            try:
+                self._verify_node()
+                child = self._spawn_and_handshake()
+            finally:
+                self._startup_deadline = None
             self.cold_start_ms = (time.monotonic() - _started) * 1000.0
         except Exception as exc:
             with self._lock:
@@ -854,6 +873,7 @@ class SidecarSupervisor:
             emergency = self._emergency_stopped
             superseded = (
                 self._child is not child
+                or child.proc.poll() is not None
                 or self._state is not SupervisorState.RUNNING)
             state = self._state
         if self._global_estop_active():
@@ -1031,12 +1051,23 @@ class SidecarSupervisor:
             )
         if source == "bundled":
             self._bundled_required = True
+        verify_timeout = min(5.0, self._config.startup_timeout_s)
+        if self._startup_deadline is not None:
+            verify_timeout = min(
+                verify_timeout,
+                self._startup_deadline - time.monotonic())
+            if verify_timeout <= 0:
+                raise SidecarError(
+                    ErrorCode.SIDECAR_STARTUP_FAILED,
+                    "sidecar did not become ready before startup "
+                    "timeout",
+                )
         try:
             completed = subprocess.run(
                 [executable, "--version"],
                 capture_output=True,
                 text=True,
-                timeout=min(5.0, self._config.startup_timeout_s),
+                timeout=verify_timeout,
                 check=False,
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
@@ -1084,8 +1115,12 @@ class SidecarSupervisor:
         # One overall spawn deadline: startup_timeout_s bounds
         # ready + handshake together, not each phase with a fresh
         # budget (a spawn taking ~2x the configured bound blew
-        # the ensure/restart-endpoint budgets built on it).
-        deadline = time.monotonic() + self._config.startup_timeout_s
+        # the ensure/restart-endpoint budgets built on it). The
+        # start path shares its verify+spawn deadline via
+        # _startup_deadline; monitor respawn gets a fresh one.
+        deadline = self._startup_deadline
+        if deadline is None:
+            deadline = time.monotonic() + self._config.startup_timeout_s
         token = secrets.token_hex(32)
         env = {k: os.environ[k] for k in _ENV_ALLOWLIST if k in os.environ}
         kwargs: dict[str, Any] = {}
@@ -1278,21 +1313,34 @@ class SidecarSupervisor:
         self, child: _Child, ready_queue: queue.Queue[str]
     ) -> None:
         assert child.proc.stdout is not None
-        for line in child.proc.stdout:
+        # Bounded chunks, not whole lines: one huge newline-less
+        # line was read whole into memory before diagnostic
+        # truncation. A ready line is far below the chunk cap.
+        for line in iter(
+                lambda: child.proc.stdout.readline(65536), ""):
             self._record_diagnostic(child, line)
-            # Only ready-candidate lines enter the ready queue:
-            # queueing every stdout line for JSON parsing let a
-            # flooding child bury its own ready line behind tens
-            # of thousands of noise lines until the startup
-            # timeout killed it. Noise stays diagnostic-only;
-            # _await_ready still parses and judges candidates.
-            if '"ready"' in line:
+            # Only actual ready events enter the ready queue:
+            # queueing every stdout line (18B), then every
+            # ready-shaped line ({"x":"ready"}), let a flooding
+            # child fill the bounded queue and bury its own
+            # ready line until the startup timeout killed it.
+            # Noise stays diagnostic-only; _await_ready still
+            # validates the queued ready event's fields.
+            if '"ready"' not in line:
+                continue
+            try:
+                payload = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(payload, dict) \
+                    and payload.get("event") == "ready":
                 with contextlib.suppress(queue.Full):
                     ready_queue.put_nowait(line)
 
     def _pump_stderr(self, child: _Child) -> None:
         assert child.proc.stderr is not None
-        for line in child.proc.stderr:
+        for line in iter(
+                lambda: child.proc.stderr.readline(65536), ""):
             self._record_diagnostic(child, line)
 
     def _shutdown_child(self, child: _Child) -> bool:
@@ -1483,6 +1531,7 @@ class SidecarSupervisor:
                 return False
             if not self._generation_current(generation):
                 return False
+            _respawn_started = time.monotonic()
             try:
                 child = self._spawn_and_handshake()
             except Exception as exc:
@@ -1527,6 +1576,10 @@ class SidecarSupervisor:
                     self._child = child
                     self._last_error = None
                     self._health_probe_failures = 0
+                    # cold_start_ms describes the installed child,
+                    # not the first child this supervisor ever ran.
+                    self.cold_start_ms = (
+                        time.monotonic() - _respawn_started) * 1000.0
             if stale:
                 # A manual restart/stop superseded this respawn
                 # while it spawned: kill the stale child, never

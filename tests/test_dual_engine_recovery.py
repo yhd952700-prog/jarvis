@@ -2198,3 +2198,165 @@ def test_stdout_flood_does_not_bury_ready_line(tmp_path):
         assert time.monotonic() - started < 8.0
     finally:
         sup.stop()
+
+
+def test_ready_shaped_flood_does_not_bury_ready_line(tmp_path):
+    """Regression (19B): the 18B flood fix queued only lines
+    containing '"ready"', but a flood of ready-SHAPED JSON
+    ({"x":"ready"}) still filled the bounded ready queue and
+    the child's real ready line was dropped (queue Full
+    suppressed), so startup timed out and killed a child that
+    had printed ready. Only lines that parse as an actual
+    ready event enter the queue now."""
+    entry_dir = tmp_path / "src"
+    entry_dir.mkdir()
+    entry = entry_dir / "server.ts"
+    entry.write_text(
+        'import * as readline from "node:readline";\n'
+        'const rl = readline.createInterface({input: process.stdin});\n'
+        'rl.once("line", () => {\n'
+        '  for (let i = 0; i < 60000; i++)\n'
+        '    console.log(JSON.stringify({x:"ready",i}));\n'
+        '  console.log(JSON.stringify({event:"ready",'
+        'host:"127.0.0.1",port:0,pid:process.pid,'
+        'protocol:"x",sidecar_version:"y",'
+        'node_version:process.version}));\n'
+        '});\n'
+        'setTimeout(()=>{}, 30000);\n',
+        encoding="utf-8")
+    sup = SidecarSupervisor(SidecarConfig(
+        server_entry=entry, startup_timeout_s=8.0,
+        shutdown_grace_s=1.0))
+    started = time.monotonic()
+    try:
+        with pytest.raises(SidecarError) as exc:
+            sup.start()
+        assert "malformed" in exc.value.message, exc.value.message
+        assert time.monotonic() - started < 8.0
+    finally:
+        sup.stop()
+
+
+def test_startup_deadline_covers_verify_and_spawn(tmp_path):
+    """Regression (19B): startup_timeout_s bounded only the
+    spawn (ready+handshake, 16B); _verify_node ran before it
+    with its own up-to-startup_timeout budget, so one start
+    could take ~2x the configured bound and blow the
+    ensure/restart budgets built on it. Verify and spawn now
+    share the one startup deadline."""
+    import shutil as _shutil
+
+    node = _shutil.which("node")
+    wrapper = tmp_path / "slownode.sh"
+    wrapper.write_text(
+        '#!/bin/sh\n'
+        'if [ "$1" = "--version" ]; then sleep 0.8; fi\n'
+        f'exec {node} "$@"\n',
+        encoding="utf-8")
+    wrapper.chmod(0o755)
+    entry_dir = tmp_path / "src"
+    entry_dir.mkdir()
+    entry = entry_dir / "server.ts"
+    entry.write_text(
+        'import * as readline from "node:readline";\n'
+        'const rl = readline.createInterface({input: process.stdin});\n'
+        'rl.once("line", () => setTimeout(() => {\n'
+        '  console.log(JSON.stringify({event:"ready",'
+        'host:"127.0.0.1",port:0,pid:process.pid,'
+        'protocol:"x",sidecar_version:"y",'
+        'node_version:process.version}));\n'
+        '}, 800));\n'
+        'setTimeout(()=>{}, 30000);\n',
+        encoding="utf-8")
+    sup = SidecarSupervisor(SidecarConfig(
+        node_executable=str(wrapper), server_entry=entry,
+        startup_timeout_s=1.0, shutdown_grace_s=1.0))
+    started = time.monotonic()
+    try:
+        with pytest.raises(SidecarError) as exc:
+            sup.start()
+        # The shared deadline expires during the delayed ready;
+        # the malformed ready at ~1.6s is never reached.
+        assert "did not become ready" in exc.value.message, \
+            exc.value.message
+        assert time.monotonic() - started < 1.35
+    finally:
+        sup.stop()
+
+
+def test_ensure_lazy_start_latch_after_start_not_reported_ok():
+    """Regression (19B): ensure_running's STOPPED lazy-start
+    path returned ok immediately after start(), so an
+    emergency latch landing right after the start completed
+    was reported as a successful ensure under the stop (the
+    18B RUNNING completion-fence twin). It loops back through
+    the same delivery fence instead."""
+    sup = SidecarSupervisor(FAST)
+    real_start = sup.start
+
+    def start_then_latch():
+        real_start()
+        with sup._lock:
+            sup._emergency_stopped = True
+
+    sup.start = start_then_latch
+    try:
+        with pytest.raises(SidecarError) as exc:
+            sup.ensure_running(allow_start=True)
+        assert "sidecar_emergency_stopped" in exc.value.message
+    finally:
+        sup.start = real_start
+        sup.emergency_stop()
+    # Manual recovery order still works after the refusal.
+    assert sup.restart()["status"] == "ok"
+    sup.stop()
+
+
+def test_cold_start_ms_and_huge_line_diagnostics_honest(tmp_path):
+    """Regression (19B): (a) cold_start_ms kept reporting the
+    first child's value after a monitor respawn installed a
+    new child; (b) one huge newline-less stdout line was read
+    whole into memory before diagnostic truncation. Respawn
+    re-times cold start; pumps read bounded chunks."""
+    sup = SidecarSupervisor(FAST)
+    sup.start()
+    try:
+        first_pid = sup.pid
+        sup.cold_start_ms = -1.0
+        sup.kill_child_for_test()
+        assert wait_until(
+            lambda: sup.state is SupervisorState.RUNNING
+            and sup.pid not in (None, first_pid))
+        assert sup.cold_start_ms is not None
+        assert sup.cold_start_ms > 0
+    finally:
+        sup.stop()
+
+    entry_dir = tmp_path / "src"
+    entry_dir.mkdir()
+    entry = entry_dir / "server.ts"
+    entry.write_text(
+        'import * as readline from "node:readline";\n'
+        'const rl = readline.createInterface({input: process.stdin});\n'
+        'rl.once("line", () => {\n'
+        '  process.stdout.write("x".repeat(5 * 1024 * 1024) + "\\n");\n'
+        '  console.log(JSON.stringify({event:"ready",'
+        'host:"127.0.0.1",port:0,pid:process.pid,'
+        'protocol:"x",sidecar_version:"y",'
+        'node_version:process.version}));\n'
+        '});\n'
+        'setTimeout(()=>{}, 30000);\n',
+        encoding="utf-8")
+    sup = SidecarSupervisor(SidecarConfig(
+        server_entry=entry, startup_timeout_s=8.0,
+        shutdown_grace_s=1.0))
+    try:
+        with pytest.raises(SidecarError) as exc:
+            sup.start()
+        assert "malformed" in exc.value.message, exc.value.message
+        # Chunked reads: the 5MiB line arrives as many bounded
+        # diagnostic entries, not one whole-line read.
+        assert len(sup.diagnostics()) > 10
+        assert all(len(d) <= 1014 for d in sup.diagnostics())
+    finally:
+        sup.stop()
