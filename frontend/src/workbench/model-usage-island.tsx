@@ -191,12 +191,6 @@ function UsagePanel({ snap, bridge }: { snap: UsageSnapshot; bridge: UsageBridge
                       <div className="k">趋势与预测（近{bridge.formatNumber(snap.rep.days)}天）</div>
                       <Line a="与上一周期调用差" b={bridge.formatNumber(snap.rep.callsDelta)} />
                       <Line a="与上一周期 Token 差" b={bridge.formatNumber(snap.rep.tokensDelta)} />
-=======
-                    <div className="card" style={{ marginTop: "var(--sp-3)" }}>
-                      <div className="k">趋势与预测（近{num(snap.rep.days)}天）</div>
-                      <Line a="与上一周期调用差" b={num(snap.rep.callsDelta)} />
-                      <Line a="与上一周期 Token 差" b={num(snap.rep.tokensDelta)} />
->>>>>>> c56b2575 (fe-suggest-d B: design tokens + icon single source, guard test)
                       <Line a="未来30天已知费用预测"
                         b={"$" + Number(snap.rep.forecast30dKnown || 0).toFixed(4)} />
                       <p style={{ fontSize: "var(--fs-12)", color: "var(--ink2)" }}>{snap.rep.forecastBasis}</p>
