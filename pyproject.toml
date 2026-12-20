@@ -264,6 +264,14 @@ dependencies = [
     # 升级须重跑 tests/company_space/test_casbin_decision.py 全矩阵。
     "pycasbin==2.8.0",
     "mem0ai>=2.0.20",
+    # opik：LLM 评估唯一权威（2026-12-19 触发候选装入分片 B；
+    # Apache-2.0 全仓无 ee 分裂，实测 2.5.7）。只用 SDK 本地启发式
+    # 指标（src/evaluation/llm_eval.py，track=False + 关分析上报，
+    # 分数落用量单一账本、Space 作用域）；Opik/Langfuse 平台服务端
+    # 均须常驻集群（MySQL/ClickHouse 等）不装，OTel 仍唯一追踪
+    # 权威。锁再生（uv.lock/requirements/SBOM）归合并协调员串行，
+    # 本片只改声明、不碰锁文件（与历批同口径）。
+    "opik>=2.5.0,<3.0.0",
     # langgraph/langchain* 已于 B-15 整组移除（shadow 循环已删，src/ 零 import）。
     # langfuse 已于 2026-12-17（P0-2）从依赖中移除：唯一引用方是未接线的
     # 遗留包 src/adapters/observability/（自标 LEGACY/NOT WIRED，且用的是

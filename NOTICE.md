@@ -133,3 +133,8 @@ workbox-routing / workbox-strategies 7.4.1 (npm, devDependencies) to
 build the workbench service worker `ui2-workbench/sw.js`. Workbox is
 the sole caching/routing authority for the PWA shell; /v1 API traffic
 is NetworkOnly and never cached.
+
+Opik (Apache License 2.0, 2026-12-19): Python SDK local heuristic
+evaluation metrics only (src/evaluation/llm_eval.py); no Opik server
+is bundled or run, tracking/analytics disabled. Full inventory in
+docs/compliance/THIRD-PARTY-NOTICES.txt (regenerated with lock).
