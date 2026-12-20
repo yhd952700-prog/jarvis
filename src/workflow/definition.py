@@ -27,6 +27,8 @@ import copy
 import re
 from typing import Any, Dict, Iterable, List, Optional
 
+from src.common.dot_path import MISSING, resolve_dot_path
+
 SCHEMA_VERSION = 1
 
 NODE_TYPES = (
@@ -530,22 +532,12 @@ def resolve_field(context: Dict[str, Any], field: str) -> Any:
 
     取不到返回 ``None`` —— 条件判定按"不成立"处理，绝不默认成成功。
     """
-    current: Any = context
-    for part in str(field or "").split("."):
-        if not part:
-            continue
-        if isinstance(current, dict):
-            current = current.get(part)
-        elif isinstance(current, (list, tuple)):
-            try:
-                current = current[int(part)]
-            except (ValueError, IndexError):
-                return None
-        else:
-            return None
-        if current is None:
-            return None
-    return current
+    # 遍历唯一权威 src.common.dot_path（jsonpointer）：空段跳过、
+    # list/tuple 索引只认 RFC 6901 规范形，取不到按不成立处理。
+    value = resolve_dot_path(
+        context, str(field or ""), allow_sequence=True, skip_empty=True
+    )
+    return None if value is MISSING else value
 
 
 def evaluate_condition(condition: Optional[Dict[str, Any]], context: Dict[str, Any]) -> bool:

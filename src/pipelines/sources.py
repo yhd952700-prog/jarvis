@@ -25,6 +25,8 @@ from abc import abstractmethod
 from dataclasses import dataclass
 from typing import Any, Dict, Iterator, List, Optional
 
+from src.common.dot_path import MISSING, resolve_dot_path
+
 from .base import PipelineContext, PipelineError, PipelineStage
 
 logger = logging.getLogger(__name__)
@@ -303,14 +305,11 @@ class FileSource(BaseSource):
     def _extract_json_data(self, data: Any) -> List[Any]:
         """Extract records from JSON data based on json_path."""
         if self.json_path:
-            # Simple JSONPath-like selector: e.g., "data.items"
-            keys = self.json_path.split(".")
-            current = data
-            for key in keys:
-                if isinstance(current, dict) and key in current:
-                    current = current[key]
-                else:
-                    return []
+            # 点号路径选择器（如 "data.items"）：遍历唯一权威
+            # src.common.dot_path（jsonpointer），dict-only 契约不变。
+            current = resolve_dot_path(data, self.json_path)
+            if current is MISSING:
+                return []
             return current if isinstance(current, list) else [current]
 
         if isinstance(data, list):
@@ -670,13 +669,9 @@ class APISource(BaseSource):
     def _extract_records(self, data: Any) -> List[Dict[str, Any]]:
         """Extract records from API response data."""
         if self.data_key:
-            keys = self.data_key.split(".")
-            current = data
-            for key in keys:
-                if isinstance(current, dict) and key in current:
-                    current = current[key]
-                else:
-                    return []
+            current = resolve_dot_path(data, self.data_key)
+            if current is MISSING:
+                return []
             data = current
 
         if isinstance(data, list):
