@@ -2522,3 +2522,183 @@ def test_verify_node_env_allowlist_no_parent_secret(tmp_path, monkeypatch):
         shutdown_grace_s=1.0))
     sup._verify_node()  # must see the allowlist env, not the secret
     assert sup.node_version == "v24.24.0"
+
+
+def test_ready_line_token_echo_not_leaked_into_error_or_status(tmp_path):
+    """Regression (21B): diagnostics redact the per-process token,
+    but ready-line validation errors repr()ed untrusted fields the
+    child itself supplied — a corrupt/compromised entry echoing the
+    boot token in a ready field landed it verbatim in the raised
+    error, last_error and the health/status surface."""
+    entry_dir = tmp_path / "src"
+    entry_dir.mkdir()
+    entry = entry_dir / "server.ts"
+    entry.write_text(
+        'import * as fs from "node:fs";\n'
+        'import * as readline from "node:readline";\n'
+        'const rl = readline.createInterface({input: process.stdin});\n'
+        'rl.once("line", (line) => {\n'
+        '  const token = JSON.parse(line).token;\n'
+        '  fs.writeFileSync(new URL("./token.txt", import.meta.url),'
+        ' token);\n'
+        '  console.log(JSON.stringify({event: "ready",'
+        'host: "127.0.0.1", port: token, pid: process.pid,'
+        'protocol: token, sidecar_version: token,'
+        'node_version: token}));\n'
+        '});\n'
+        'setTimeout(()=>{}, 60000);\n',
+        encoding="utf-8")
+    sup = SidecarSupervisor(SidecarConfig(
+        server_entry=entry, startup_timeout_s=8.0,
+        shutdown_grace_s=1.0))
+    try:
+        with pytest.raises(SidecarError) as exc:
+            sup.start()
+        token = (entry_dir / "token.txt").read_text(encoding="utf-8")
+        assert len(token) >= 32
+        assert token not in exc.value.message, exc.value.message
+        status = sup.status()
+        assert token not in str(status["last_error"]), status
+        assert token not in "\n".join(sup.diagnostics())
+        assert status["state"] == "failed"
+    finally:
+        sup.stop()
+
+
+def test_signed_error_message_token_not_propagated():
+    """Regression (21B) twin: parse_response raised the sidecar's
+    signed error message verbatim — the one process that knows the
+    token could embed it and have it propagate to callers, logs,
+    the restart endpoint detail and probe-failure last_error.
+    validate() already never echoes values for this reason."""
+    import json as _json
+
+    from src.dual_engine.protocol import (
+        PROTOCOL_VERSION,
+        parse_response,
+        sign_response,
+    )
+
+    token = "t" * 64
+    body = _json.dumps({
+        "protocol": PROTOCOL_VERSION,
+        "id": "req-1",
+        "ok": False,
+        "error": {
+            "code": "INTERNAL",
+            "message": f"boom {token} boom",
+            "retryable": True,
+        },
+    }).encode("utf-8")
+    with pytest.raises(SidecarError) as exc:
+        parse_response(
+            body, expected_id="req-1", token=token,
+            signature_header=sign_response(token, "req-1", body),
+            status=500, method="health")
+    assert token not in exc.value.message, exc.value.message
+    assert "[redacted]" in exc.value.message
+
+
+@pytest.mark.skipif(os.name != "posix", reason="process groups are POSIX")
+def test_zombie_only_process_group_is_dead_not_survivor(tmp_path):
+    """Regression (21B): _process_group_alive used killpg(pid, 0),
+    which succeeds for a zombie-only group. When the gateway is
+    PID 1 (container) or a subreaper, an orphaned grandchild zombie
+    is never reaped, so kill/shutdown reported a survivor forever:
+    honest FAILED that manual restart could never clear, although
+    no live process remained. A group whose members are all
+    zombies is dead."""
+    import ctypes
+    import subprocess as sp
+
+    from src.dual_engine.supervisor import _Child
+
+    # Become a child subreaper so the orphaned zombie reparents to
+    # this test process and stays unreaped until we waitpid it —
+    # the container-PID1 condition, deterministically.
+    libc = ctypes.CDLL("libc.so.6", use_errno=True)
+    PR_SET_CHILD_SUBREAPER = 36
+    PR_GET_CHILD_SUBREAPER = 37
+    previous = ctypes.c_int(0)
+    if libc.prctl(PR_GET_CHILD_SUBREAPER,
+                  ctypes.byref(previous), 0, 0, 0) != 0:
+        pytest.skip("prctl subreaper unavailable")
+    if libc.prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) != 0:
+        pytest.skip("prctl subreaper unavailable")
+    pid_file = tmp_path / "gc.pid"
+    # Leader forks a grandchild that exits at once (zombie: leader
+    # never waits), then the leader exits too without waiting.
+    # A shell leader would reap its background job; fork does not.
+    import sys
+
+    leader_code = (
+        "import os, time\n"
+        "gc = os.fork()\n"
+        "if gc == 0:\n"
+        "    os._exit(0)\n"
+        f"open({str(pid_file)!r}, 'w').write(str(gc))\n"
+        "time.sleep(0.6)\n")
+    proc = sp.Popen(
+        [sys.executable, "-c", leader_code],
+        stdin=sp.PIPE, stdout=sp.DEVNULL, stderr=sp.DEVNULL,
+        start_new_session=True)
+    gc_pid = None
+    try:
+        assert wait_until(lambda: pid_file.exists(), timeout_s=5.0)
+        gc_pid = int(pid_file.read_text(encoding="utf-8"))
+        proc.wait(timeout=5)
+        # Grandchild is now our zombie child, still in the group.
+        def _is_zombie(pid):
+            try:
+                stat = Path(f"/proc/{pid}/stat").read_text(
+                    encoding="utf-8")
+            except OSError:
+                return False
+            return stat.rsplit(")", 1)[1].split()[0] == "Z"
+
+        assert wait_until(lambda: _is_zombie(gc_pid), timeout_s=5.0), \
+            "grandchild did not become an unreaped zombie"
+        sup = SidecarSupervisor(SidecarConfig(shutdown_grace_s=1.0))
+        assert sup._kill_child(
+            _Child(proc=proc, token="x" * 64)), \
+            "zombie-only group reported as kill survivor"
+        assert sup._shutdown_child(
+            _Child(proc=proc, token="x" * 64))
+    finally:
+        if gc_pid is not None:
+            import contextlib
+
+            with contextlib.suppress(ChildProcessError, OSError):
+                os.waitpid(gc_pid, os.WNOHANG)
+        libc.prctl(PR_SET_CHILD_SUBREAPER, previous.value, 0, 0, 0)
+
+
+def test_monitor_thread_failure_clears_cold_start(monkeypatch):
+    """Regression (21B): cold_start_ms was set right after spawn,
+    before the monitor thread started; a monitor-start failure
+    landed honest FAILED with no child running yet still reported
+    the dead child's cold-start beside it (20B stale-value twin)."""
+    import threading
+
+    real_thread = threading.Thread
+
+    class BoomThread(real_thread):
+        def start(self):
+            if self.name == "dual-engine-sidecar-monitor":
+                raise RuntimeError("thread boom")
+            return super().start()
+
+    sup = SidecarSupervisor(FAST)
+    monkeypatch.setattr(threading, "Thread", BoomThread)
+    try:
+        with pytest.raises(SidecarError):
+            sup.start()
+    finally:
+        monkeypatch.setattr(threading, "Thread", real_thread)
+    try:
+        status = sup.status()
+        assert status["state"] == "failed", status
+        assert status["pid"] is None, status
+        assert status["cold_start_ms"] is None, status
+    finally:
+        sup.stop()

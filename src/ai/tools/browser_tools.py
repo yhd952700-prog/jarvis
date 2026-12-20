@@ -20,7 +20,10 @@
 - headed（有界面）真启动；本机只有无头壳时 ``headless=False`` 诚实报错，
   不静默回退 headless。
 - 只认 http/https；file://、javascript:、data: 等一律拒绝。
-- 会话是进程内单例（一个 browser + 一个 page）；多线程调用串行化。
+- 会话是进程内单例（一个 browser + 一个 context + 多标签）；多线程调用串行化。
+- 强自动化全走 Playwright 原生 API：多标签/弹窗、下载捕获、等待策略、
+  编号元素语义自愈（get_by_role/label/placeholder/text 唯一匹配）、
+  selector 多义拒绝、storage_state 机器绑定包装持久（明文拒绝载入）。
 - 提交控件判定：``input[type=submit|image]``、``button``（type 不是
   button/reset 时，表单内默认即提交）。``browser_click`` 撞上它只回
   ``approval_required``，绝不点下去。
@@ -28,10 +31,14 @@
 
 from __future__ import annotations
 
+import hashlib
 import ipaddress
+import json
+import os
 import socket
 import threading
 import time
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 from src.ai.tools.base import tool_fail as _fail, tool_ok as _ok
@@ -41,6 +48,12 @@ ACTION_TIMEOUT_MS = 5_000
 MAX_TEXT_CHARS = 8_000
 MAX_LINKS = 50
 MAX_ELEMENTS = 100
+MAX_TABS = 20
+MAX_DOWNLOAD_RECORDS = 50
+WAIT_UNTIL_STATES = ("commit", "domcontentloaded", "load", "networkidle")
+WAIT_STATES = ("attached", "detached", "visible", "hidden")
+#: storage_state 机器绑定熵：cookie 是凭据，与备份/同步密钥互不通用。
+SESSION_STATE_PURPOSE = b"jarvis-browser-session-v1"
 
 #: 提交控件判定（在元素上跑的 JS，见模块 docstring）。
 _IS_SUBMIT_JS = """(e) => {
@@ -103,6 +116,15 @@ _ELEMENTS_JS = """(limit) => {
     const type = (e.getAttribute('type') || '').toLowerCase();
     if (e.tagName === 'INPUT' && type === 'hidden') continue;
     const text = (e.innerText || e.value || '').trim().slice(0, 120);
+    const implicitRole = e.tagName === 'A' ? 'link'
+      : e.tagName === 'BUTTON' ? 'button'
+      : e.tagName === 'SELECT' ? 'combobox'
+      : e.tagName === 'TEXTAREA' ? 'textbox'
+      : e.tagName === 'INPUT' ? (type === 'checkbox' ? 'checkbox'
+        : type === 'radio' ? 'radio'
+        : (type === 'submit' || type === 'button' || type === 'image')
+          ? 'button' : 'textbox')
+      : '';
     out.push({
       index: out.length,
       tag: e.tagName.toLowerCase(),
@@ -111,6 +133,10 @@ _ELEMENTS_JS = """(limit) => {
       label: (e.getAttribute('aria-label') || e.placeholder ||
         e.getAttribute('name') || '').slice(0, 120),
       href: e.href || '',
+      role: e.getAttribute('role') || implicitRole,
+      name: (e.getAttribute('aria-label') || text ||
+        e.placeholder || e.getAttribute('name') || '').slice(0, 120),
+      placeholder: (e.placeholder || '').slice(0, 120),
       selector: cssPath(e),
       submit: isSubmit(e),
       disabled: !!e.disabled,
@@ -214,6 +240,9 @@ class BrowserSession:
                  cdp_endpoint: Optional[str] = None,
                  executable_path: Optional[str] = None,
                  page_factory: Any = None,
+                 channel: Optional[str] = None,
+                 download_dir: Any = None,
+                 storage_state_path: Any = None,
                  space_id: str = "", agent_id: str = "",
                  profile_base: Any = None) -> None:
         # 会话隔离（be-suggest-c）：每 Space 每员工独立 context
@@ -221,28 +250,199 @@ class BrowserSession:
         self._space_id = space_id
         self._agent_id = agent_id
         self._profile_base = profile_base
-        # 唯一浏览器引擎（第四批分片C）：desktop 面 BrowserComputerBackend
-        # 与 bot 工具共用本会话实现；cdp_endpoint 接管已运行 Chrome/Edge，
+        # 唯一浏览器引擎：desktop 面 BrowserComputerBackend 与 bot 工具
+        # 共用本会话实现；cdp_endpoint 接管已运行 Chrome/Edge，
         # page_factory 仅测试注入。headed 真启动，缺完整 chromium 如实报错。
+        # channel 指定 Playwright channel（msedge/chrome）；未指定时依次
+        # 试自带 chromium → msedge → chrome（Windows 用户通常只有 Edge，
+        # 自带 chromium 未下载时不该整体不可用）。
+        # download_dir 给了才把下载落盘（文件名消毒）；storage_state_path
+        # 给了才持久会话（机器绑定包装，见 save_storage_state）。
         self._headless = headless
         self._cdp_endpoint = cdp_endpoint
         self._executable_path = executable_path
         self._page_factory = page_factory
+        self._channel = channel
+        self._download_dir = Path(download_dir) if download_dir else None
+        self._storage_state_path = (
+            Path(storage_state_path) if storage_state_path else None)
         self._lock = threading.Lock()
         self._playwright = None
         self._browser = None
+        self._context = None
         self._page = None
+        self._pages: List[Any] = []
+        self._downloads: List[Dict[str, Any]] = []
         self._snapshot: Dict[str, Any] = {}
 
     # ------------------------------------------------------------------
     # 生命周期
     # ------------------------------------------------------------------
+    def _load_storage_state(self) -> Optional[Dict[str, Any]]:
+        """读回持久会话；明文 JSON（裸 cookie）拒绝载入——凭据只认
+        机器绑定包装形态，解不开同样拒绝（fail-closed）。"""
+        path = self._storage_state_path
+        if path is None or not path.exists():
+            return None
+        raw = path.read_bytes()
+        from src.security.encryption import (
+            MachineBoundKeyError, is_machine_bound_payload,
+            unwrap_machine_bound,
+        )
+
+        if not is_machine_bound_payload(raw):
+            raise BrowserError(
+                "浏览器会话文件是明文（cookie 属凭据），已拒绝载入；"
+                "请删除该文件后重新登录")
+        try:
+            plain, _mode = unwrap_machine_bound(
+                raw, purpose=SESSION_STATE_PURPOSE)
+            state = json.loads(plain.decode("utf-8"))
+        except (MachineBoundKeyError, ValueError) as exc:
+            raise BrowserError(
+                "浏览器会话文件在本机解不开（可能换了机器或用户），"
+                "已拒绝载入；删除该文件后重新登录") from exc
+        if not isinstance(state, dict):
+            raise BrowserError("浏览器会话文件形状不合格，已拒绝载入")
+        return state
+
+    def save_storage_state(self, path: Any = None) -> Dict[str, Any]:
+        """把当前 context 的 cookie/localStorage 机器绑定包装落盘。
+
+        原子写 + 0600；未启动/无 context 时诚实报错，不写空会话冒充。
+        """
+        target = Path(path) if path else self._storage_state_path
+        if target is None:
+            raise BrowserError("未配置会话持久路径（storage_state_path）")
+        with self._lock:
+            return self._save_storage_state_locked(target)
+
+    def _save_storage_state_locked(self, target: Path) -> Dict[str, Any]:
+        if self._context is None:
+            raise BrowserError("浏览器还没启动：没有会话可保存")
+        state = self._context.storage_state()
+        from src.security.encryption import wrap_machine_bound
+
+        wrapped = wrap_machine_bound(
+            json.dumps(state, ensure_ascii=False).encode("utf-8"),
+            purpose=SESSION_STATE_PURPOSE)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_name(target.name + ".tmp")
+        tmp.write_bytes(wrapped)
+        try:
+            os.chmod(tmp, 0o600)
+        except OSError:
+            pass  # Windows 靠 DPAPI 本身
+        os.replace(tmp, target)
+        cookies = state.get("cookies") or []
+        return {"saved": True, "cookies": len(cookies),
+                "origins": len(state.get("origins") or [])}
+
+    def _attach_page(self, page) -> None:
+        """新标签接线：SSRF 路由守卫 + 弹窗跟踪 + 下载捕获 + 关闭清理。
+        处理器在 Playwright 线程回调，绝不取会话锁（调用方持锁中）。"""
+        if page in self._pages:
+            return
+        self._pages.append(page)
+        try:
+            page.route("**/*", _route_guard)
+        except Exception:
+            pass
+        try:
+            page.on("popup", self._on_popup)
+            page.on("download", self._on_download)
+            page.on("close", lambda pg=page: self._on_page_close(pg))
+        except Exception:
+            pass  # page_factory 假页面可能无事件面
+
+    def _on_popup(self, page) -> None:
+        if len(self._pages) >= MAX_TABS:
+            try:
+                page.close()
+            except Exception:
+                pass
+            return
+        self._attach_page(page)
+        self._page = page  # 弹窗成为当前标签，agent 立刻看得到
+        self._snapshot = {}
+
+    def _on_page_close(self, page) -> None:
+        if page in self._pages:
+            self._pages.remove(page)
+        if self._page is page:
+            self._page = self._pages[-1] if self._pages else None
+            self._snapshot = {}
+
+    def _on_download(self, download) -> None:
+        suggested = ""
+        try:
+            suggested = str(download.suggested_filename or "")
+        except Exception:
+            pass
+        # 文件名消毒：只取 basename，去路径分隔与控制字符，防穿越。
+        safe = Path(suggested.replace("\\", "/")).name.strip()
+        safe = "".join(c for c in safe if c.isprintable() and c not in '<>:"|?*')
+        if not safe or safe in (".", ".."):
+            safe = "download"
+        record: Dict[str, Any] = {
+            "filename": safe, "url": "", "saved": False, "path": "",
+            "size_bytes": None, "failure": "",
+        }
+        try:
+            record["url"] = str(download.url or "")
+        except Exception:
+            pass
+        if self._download_dir is not None:
+            try:
+                self._download_dir.mkdir(parents=True, exist_ok=True)
+                target = self._download_dir / safe
+                stem, suffix = target.stem, target.suffix
+                counter = 1
+                while target.exists():
+                    target = self._download_dir / f"{stem} ({counter}){suffix}"
+                    counter += 1
+                download.save_as(str(target))
+                record.update(saved=True, path=str(target),
+                              filename=target.name,
+                              size_bytes=target.stat().st_size)
+            except Exception as exc:  # noqa: BLE001 - 如实记失败
+                record["failure"] = str(exc)[:200]
+        else:
+            try:
+                failure = download.failure()
+                record["failure"] = str(failure or "未配置下载目录，未落盘")
+            except Exception:
+                record["failure"] = "未配置下载目录，未落盘"
+        self._downloads.append(record)
+        del self._downloads[:-MAX_DOWNLOAD_RECORDS]
+
+    def _launch(self, playwright):
+        """启动 chromium：指定 executable/channel 只试它；否则自带 →
+        msedge → chrome 依次回退，全败才诚实报错（汇总各路原因）。"""
+        base: Dict[str, Any] = {"headless": self._headless}
+        if self._executable_path:
+            return playwright.chromium.launch(
+                executable_path=self._executable_path, **base)
+        channels: List[Optional[str]] = (
+            [self._channel] if self._channel else [None, "msedge", "chrome"])
+        errors = []
+        for channel in channels:
+            try:
+                kwargs = dict(base)
+                if channel:
+                    kwargs["channel"] = channel
+                return playwright.chromium.launch(**kwargs)
+            except Exception as exc:  # noqa: BLE001 - 逐路回退
+                errors.append(f"{channel or 'chromium'}: {exc}")
+        raise BrowserError("浏览器启动失败：" + "；".join(errors)[:500])
+
     def _ensure(self):
         """启动浏览器（只启动一次）；未装 Playwright / 无头壳缺失时诚实报错。"""
         if self._page is not None:
             return self._page
         if self._page_factory is not None:
             self._page = self._page_factory()
+            self._attach_page(self._page)
             return self._page
         try:
             from playwright.sync_api import sync_playwright
@@ -256,40 +456,64 @@ class BrowserSession:
                 self._browser = self._playwright.chromium.connect_over_cdp(
                     self._cdp_endpoint)
                 contexts = self._browser.contexts
-                context = contexts[0] if contexts else self._browser.new_context()
-                pages = context.pages
-                self._page = pages[0] if pages else context.new_page()
+                self._context = (
+                    contexts[0] if contexts
+                    else self._browser.new_context(accept_downloads=True))
+                for page in self._context.pages:
+                    self._attach_page(page)
+                self._page = (
+                    self._pages[0] if self._pages
+                    else self._context.new_page())
+                self._attach_page(self._page)
             else:
-                launch: Dict[str, Any] = {"headless": self._headless}
-                if self._executable_path:
-                    launch["executable_path"] = self._executable_path
-                self._browser = self._playwright.chromium.launch(**launch)
+                self._browser = self._launch(self._playwright)
+                context_kwargs: Dict[str, Any] = {"accept_downloads": True}
                 if self._profile_base is not None:
-                    from pathlib import Path as _Path
+                    # 每 Space/员工隔离目录（be-suggest-c）；会话文件仍走
+                    # 机器绑定包装（明文 cookie 拒载），下载落隔离目录。
                     from src.gateway.be_suggest_c import browser_profile_dirs
                     dirs = browser_profile_dirs(
-                        _Path(self._profile_base), space_id=self._space_id,
+                        Path(self._profile_base), space_id=self._space_id,
                         agent_id=self._agent_id)
                     dirs["downloads"].mkdir(parents=True, exist_ok=True)
-                    state = dirs["storage_state"]
-                    context = self._browser.new_context(
-                        accept_downloads=True,
-                        downloads_path=str(dirs["downloads"]),
-                        storage_state=str(state) if state.exists() else None)
-                    self._page = context.new_page()
-                else:
-                    self._page = self._browser.new_page()
-            self._page.route("**/*", _route_guard)
+                    if self._download_dir is None:
+                        self._download_dir = dirs["downloads"]
+                    if self._storage_state_path is None:
+                        self._storage_state_path = dirs["storage_state"]
+                    context_kwargs["downloads_path"] = str(
+                        self._download_dir)
+                storage_state = self._load_storage_state()
+                if storage_state is not None:
+                    context_kwargs["storage_state"] = storage_state
+                self._context = self._browser.new_context(**context_kwargs)
+                self._page = self._context.new_page()
+                self._attach_page(self._page)
+        except BrowserError:
+            self.close()
+            raise
         except Exception as exc:
             self.close()
             raise BrowserError(f"浏览器启动失败：{exc}") from exc
         return self._page
 
     def close(self) -> None:
-        """关掉 page/browser/Playwright（已关则无操作）。"""
+        """关掉全部标签/context/browser/Playwright（已关则无操作）。
+        配置了会话持久时先保存 storage_state（失败不拦关闭）。"""
+        if self._storage_state_path is not None and self._context is not None:
+            try:
+                # close 可能在持锁路径中被调用（_ensure 失败清理），
+                # 直接走无锁内层，绝不重入会话锁死锁。
+                self._save_storage_state_locked(self._storage_state_path)
+            except Exception:
+                pass
+        for page in list(self._pages):
+            try:
+                page.close()
+            except Exception:
+                pass
         try:
-            if self._page is not None:
-                self._page.close()
+            if self._context is not None:
+                self._context.close()
         except Exception:
             pass
         try:
@@ -303,7 +527,9 @@ class BrowserSession:
         except Exception:
             pass
         self._page = None
+        self._pages = []
         self._snapshot = {}
+        self._context = None
         self._browser = None
         self._playwright = None
 
@@ -315,15 +541,64 @@ class BrowserSession:
     def state(self) -> Dict[str, Any]:
         """当前状态（不触发启动）：未启动诚实报 started=False。"""
         if self._page is None:
-            return {"started": False, "url": "", "title": ""}
+            return {"started": False, "url": "", "title": "",
+                    "tabs": 0, "downloads": len(self._downloads)}
         with self._lock:
             if self._page is None:
-                return {"started": False, "url": "", "title": ""}
+                return {"started": False, "url": "", "title": "",
+                        "tabs": 0, "downloads": len(self._downloads)}
             try:
                 return {"started": True, "url": self._page.url or "",
-                        "title": self._page.title() or ""}
+                        "title": self._page.title() or "",
+                        "tabs": len(self._pages),
+                        "downloads": len(self._downloads)}
             except Exception as exc:  # 页面已崩/已关：诚实报错不编状态
                 raise BrowserError(f"浏览器状态读取失败：{exc}") from exc
+
+    def tabs(self) -> Dict[str, Any]:
+        """全部标签（index/url/title/active）；未启动诚实报空。"""
+        with self._lock:
+            out = []
+            for index, page in enumerate(self._pages):
+                try:
+                    out.append({"index": index, "url": page.url or "",
+                                "title": page.title() or "",
+                                "active": page is self._page})
+                except Exception:
+                    out.append({"index": index, "url": "", "title": "",
+                                "active": page is self._page})
+            return {"tabs": out, "count": len(out)}
+
+    def switch_tab(self, index: int) -> Dict[str, Any]:
+        with self._lock:
+            if not isinstance(index, int) or not 0 <= index < len(self._pages):
+                raise BrowserError(f"标签编号不存在：{index!r}")
+            self._page = self._pages[index]
+            self._snapshot = {}
+            try:
+                self._page.bring_to_front()
+            except Exception:
+                pass
+            return {"index": index, "url": self._page.url or "",
+                    "title": self._page.title() or ""}
+
+    def close_tab(self, index: int) -> Dict[str, Any]:
+        with self._lock:
+            if not isinstance(index, int) or not 0 <= index < len(self._pages):
+                raise BrowserError(f"标签编号不存在：{index!r}")
+            if len(self._pages) <= 1:
+                raise BrowserError("只剩一个标签，不能关（关会话请用关闭浏览器）")
+            page = self._pages[index]
+            page.close()  # close 事件清理 _pages/_page
+            if page in self._pages:  # 假页面无事件时手动清
+                self._on_page_close(page)
+            return {"closed": index, "tabs": len(self._pages),
+                    "url": self._page.url if self._page else ""}
+
+    def downloads(self) -> Dict[str, Any]:
+        """本会话下载记录（文件名/落盘路径/大小/失败原因）。"""
+        return {"downloads": list(self._downloads),
+                "count": len(self._downloads)}
 
     def screenshot_png(self) -> bytes:
         """当前页真截图（PNG 字节）。未启动/无页面诚实报错，不触发启动。"""
@@ -338,8 +613,11 @@ class BrowserSession:
     # ------------------------------------------------------------------
     # 读动作（无审批）
     # ------------------------------------------------------------------
-    def navigate(self, url: str) -> Dict[str, Any]:
-        """打开 URL，返回标题/状态。只认 http/https。"""
+    def navigate(self, url: str,
+                 wait_until: str = "domcontentloaded") -> Dict[str, Any]:
+        """打开 URL，返回标题/状态。只认 http/https。
+        wait_until 为 Playwright 等待策略（commit/domcontentloaded/
+        load/networkidle），非法值拒绝、不猜。"""
         target = (url or "").strip()
         parsed = urlparse(target)
         if parsed.scheme not in ("http", "https") or not parsed.netloc:
@@ -348,19 +626,49 @@ class BrowserSession:
             )
         if parsed.username or parsed.password:
             raise BrowserError("链接里不能带用户名或密码，已拒绝打开。")
+        if wait_until not in WAIT_UNTIL_STATES:
+            raise BrowserError(
+                f"wait_until 只认 {WAIT_UNTIL_STATES}，拒绝：{wait_until!r}")
         _assert_browsable(target)
         with self._lock:
             page = self._ensure()
-            response = page.goto(
-                target,
-                wait_until="domcontentloaded",
-                timeout=NAVIGATE_TIMEOUT_MS,
-            )
+            try:
+                response = page.goto(
+                    target,
+                    wait_until=wait_until,
+                    timeout=NAVIGATE_TIMEOUT_MS,
+                )
+            except Exception as exc:
+                raise BrowserError(f"打开链接失败：{exc}") from exc
+            self._snapshot = {}
             return {
                 "url": page.url,
                 "title": page.title(),
                 "status": response.status if response is not None else None,
+                "tabs": len(self._pages),
             }
+
+    def wait_for(self, selector: str = "", text: str = "",
+                 state: str = "visible",
+                 timeout_ms: int = ACTION_TIMEOUT_MS) -> Dict[str, Any]:
+        """等元素（selector）或文本出现/消失（Playwright 原生等待）。
+        超时诚实报错；timeout 钳制 100..30000ms。"""
+        if state not in WAIT_STATES:
+            raise BrowserError(f"state 只认 {WAIT_STATES}，拒绝：{state!r}")
+        if not selector and not text:
+            raise BrowserError("wait 需要 selector 或 text")
+        timeout = max(100, min(int(timeout_ms or ACTION_TIMEOUT_MS), 30_000))
+        with self._lock:
+            page = self._ensure()
+            locator = (page.locator(selector).first if selector
+                       else page.get_by_text(text, exact=False).first)
+            try:
+                locator.wait_for(state=state, timeout=timeout)
+            except Exception as exc:
+                raise BrowserError(
+                    f"等待超时（{state}）：{selector or text!r}") from exc
+            return {"url": page.url, "title": page.title(),
+                    "waited": selector or text, "state": state}
 
     def read(self, selector: str = "") -> Dict[str, Any]:
         """读当前页：标题 + 正文 + 链接。未打开页面时诚实报错。"""
@@ -371,9 +679,7 @@ class BrowserSession:
                     "还没有打开页面：先用 browser_navigate 打开一个链接"
                 )
             if selector:
-                locator = page.locator(selector).first
-                if locator.count() == 0:
-                    raise BrowserError(f"找不到元素：{selector!r}")
+                locator = self._strict_locator(page, selector)
                 text = locator.inner_text(timeout=ACTION_TIMEOUT_MS)
                 links: List[Dict[str, str]] = []
             else:
@@ -393,6 +699,8 @@ class BrowserSession:
                 "text_truncated": truncated,
                 "links": links[:MAX_LINKS],
                 "elements": elements,
+                "tabs": len(self._pages),
+                "downloads": list(self._downloads),
             }
 
     def _elements_locked(self, page) -> List[Dict[str, Any]]:
@@ -411,7 +719,36 @@ class BrowserSession:
             return {"url": page.url, "title": page.title(),
                     "elements": self._elements_locked(page)}
 
-    def _resolve_index_locked(self, page, index: int) -> str:
+    @staticmethod
+    def _strict_locator(page, selector: str):
+        """selector 必须恰好命中一个元素：0 个找不到、多个多义拒绝，
+        绝不静默 .first 猜一个点下去。"""
+        locator = page.locator(selector)
+        count = locator.count()
+        if count == 0:
+            raise BrowserError(f"找不到元素：{selector!r}")
+        if count > 1:
+            raise BrowserError(
+                f"元素不唯一：{selector!r} 命中 {count} 个，"
+                "请用 browser_read 的编号或更精确的 selector")
+        return locator.first
+
+    @staticmethod
+    def _identity_matches(locator, item: Dict[str, Any]) -> bool:
+        try:
+            current = locator.evaluate(
+                "(e) => ({tag: e.tagName.toLowerCase(),"
+                " text: (e.innerText || e.value || '').trim().slice(0, 120)})")
+        except Exception:
+            return False
+        return (current.get("tag") == item.get("tag")
+                and current.get("text") == item.get("text"))
+
+    def _resolve_index_locked(self, page, index: int):
+        """编号 → locator。cssPath 命中唯一且身份一致直接用；断裂
+        （DOM 变动致路径失效/身份不符）时语义自愈：依次试 Playwright
+        get_by_role / get_by_label / get_by_placeholder / get_by_text，
+        仅唯一命中且身份一致才接受，多义绝不猜。返回 (locator, healed)。"""
         snap = self._snapshot
         if not snap or snap.get("url") != page.url:
             raise BrowserError(
@@ -420,17 +757,38 @@ class BrowserSession:
         if not isinstance(index, int) or not 0 <= index < len(elements):
             raise BrowserError(f"元素编号不存在：{index!r}（先 browser_read）")
         item = elements[index]
-        locator = page.locator(item["selector"]).first
-        if locator.count() == 0:
-            raise BrowserError("编号元素已不在页面上：先 browser_read 重新编号")
-        # 复核身份：同 selector 处元素描述变了即快照过期，绝不误点。
-        current = locator.evaluate(
-            "(e) => ({tag: e.tagName.toLowerCase(),"
-            " text: (e.innerText || e.value || '').trim().slice(0, 120)})")
-        if current.get("tag") != item["tag"] \
-                or current.get("text") != item["text"]:
-            raise BrowserError("页面已变化、编号失效：先 browser_read 重新编号")
-        return item["selector"]
+        primary = page.locator(item["selector"])
+        if primary.count() == 1 and self._identity_matches(primary.first, item):
+            return primary.first, False
+        builders = []
+        if item.get("role") and item.get("name"):
+            builders.append(lambda: page.get_by_role(
+                item["role"], name=item["name"], exact=True))
+        if item.get("label"):
+            builders.append(
+                lambda: page.get_by_label(item["label"], exact=True))
+        if item.get("placeholder"):
+            builders.append(lambda: page.get_by_placeholder(
+                item["placeholder"], exact=True))
+        if item.get("text"):
+            builders.append(
+                lambda: page.get_by_text(item["text"], exact=True))
+        candidates = []
+        for build in builders:
+            try:
+                candidates.append(build())
+            except Exception:
+                continue
+        for candidate in candidates:
+            try:
+                if candidate.count() == 1 and self._identity_matches(
+                        candidate.first, item):
+                    return candidate.first, True
+            except Exception:
+                continue
+        raise BrowserError(
+            "编号元素已不在页面上（自愈也无唯一匹配）："
+            "先 browser_read 重新编号")
 
     # ------------------------------------------------------------------
     # 写动作（会话内状态，不对外提交；提交控件除外）
@@ -443,11 +801,11 @@ class BrowserSession:
             raise BrowserError("click 需要 selector 或 index")
         with self._lock:
             page = self._ensure()
+            healed = False
             if index is not None:
-                selector = self._resolve_index_locked(page, index)
-            locator = page.locator(selector).first
-            if locator.count() == 0:
-                raise BrowserError(f"找不到元素：{selector!r}")
+                locator, healed = self._resolve_index_locked(page, index)
+            else:
+                locator = self._strict_locator(page, selector)
             locator.wait_for(state="visible", timeout=ACTION_TIMEOUT_MS)
             if bool(locator.evaluate(_IS_SUBMIT_JS)):
                 raise _ApprovalRequired(
@@ -461,7 +819,9 @@ class BrowserSession:
                 )
             except Exception:
                 pass  # 单页内点击不导航是正常的，不当失败
-            return {"url": page.url, "title": page.title()}
+            return {"url": page.url, "title": page.title(),
+                    "healed": healed, "tabs": len(self._pages),
+                    "downloads": list(self._downloads)}
 
     def fill(self, selector: str = "", value: str = "",
              index: Optional[int] = None) -> Dict[str, Any]:
@@ -471,11 +831,11 @@ class BrowserSession:
             raise BrowserError("fill 需要 selector 或 index")
         with self._lock:
             page = self._ensure()
+            healed = False
             if index is not None:
-                selector = self._resolve_index_locked(page, index)
-            locator = page.locator(selector).first
-            if locator.count() == 0:
-                raise BrowserError(f"找不到元素：{selector!r}")
+                locator, healed = self._resolve_index_locked(page, index)
+            else:
+                locator = self._strict_locator(page, selector)
             locator.wait_for(state="visible", timeout=ACTION_TIMEOUT_MS)
             locator.fill(value, timeout=ACTION_TIMEOUT_MS)
             try:
@@ -487,7 +847,36 @@ class BrowserSession:
                 "selector": selector,
                 "value": actual,
                 "filled": True,
+                "healed": healed,
             }
+
+    def select_option(self, selector: str = "", value: str = "",
+                      index: Optional[int] = None) -> Dict[str, Any]:
+        """下拉框选值（Playwright select_option，按 value 或 label）。
+        只改会话内状态，不提交；多义/找不到拒绝。"""
+        if not selector and index is None:
+            raise BrowserError("select 需要 selector 或 index")
+        if not value:
+            raise BrowserError("select 需要 value（选项值或标签）")
+        with self._lock:
+            page = self._ensure()
+            healed = False
+            if index is not None:
+                locator, healed = self._resolve_index_locked(page, index)
+            else:
+                locator = self._strict_locator(page, selector)
+            locator.wait_for(state="visible", timeout=ACTION_TIMEOUT_MS)
+            try:
+                chosen = locator.select_option(
+                    value=value, timeout=ACTION_TIMEOUT_MS)
+            except Exception:
+                try:
+                    chosen = locator.select_option(
+                        label=value, timeout=ACTION_TIMEOUT_MS)
+                except Exception as exc:
+                    raise BrowserError(
+                        f"下拉框没有这个选项：{value!r}") from exc
+            return {"url": page.url, "selected": chosen, "healed": healed}
 
     # ------------------------------------------------------------------
     # 提交（须审批）
@@ -509,9 +898,7 @@ class BrowserSession:
         with self._lock:
             page = self._ensure()
             if selector:
-                locator = page.locator(selector).first
-                if locator.count() == 0:
-                    raise BrowserError(f"找不到元素：{selector!r}")
+                locator = self._strict_locator(page, selector)
                 locator.wait_for(state="visible", timeout=ACTION_TIMEOUT_MS)
                 locator.click(timeout=ACTION_TIMEOUT_MS)
             else:
@@ -585,7 +972,23 @@ class BotBrowserHandle:
         from concurrent.futures import ThreadPoolExecutor
 
         self.bot_id = bot_id
-        self._session = BrowserSession()
+        # 会话持久与下载按 Bot 隔离落数据根（目录名取 bot_id 哈希，
+        # 不暴露/不穿越）；无数据根时纯内存，不悄悄写别处。
+        download_dir = storage_state_path = None
+        try:
+            from src.common.data_paths import data_root
+
+            root = data_root()
+        except Exception:
+            root = None
+        if root is not None:
+            key = hashlib.sha256(bot_id.encode("utf-8")).hexdigest()[:16]
+            download_dir = Path(root) / "browser-downloads" / key
+            storage_state_path = (
+                Path(root) / "browser-sessions" / f"{key}.state")
+        self._session = BrowserSession(
+            download_dir=download_dir,
+            storage_state_path=storage_state_path)
         self._executor = ThreadPoolExecutor(
             max_workers=1, thread_name_prefix=f"bot-browser-{bot_id[:12]}")
         self._closed = False
@@ -606,6 +1009,12 @@ class BotBrowserHandle:
 
     def navigate(self, url: str) -> Dict[str, Any]:
         return self._run(lambda: self._session.navigate(url), 60)
+
+    def tabs(self) -> Dict[str, Any]:
+        return self._run(self._session.tabs, 15)
+
+    def downloads(self) -> Dict[str, Any]:
+        return self._session.downloads()
 
     def state(self) -> Dict[str, Any]:
         if not self._session.started:
@@ -676,6 +1085,25 @@ def close_all_bot_sessions() -> None:
         sess.close()
 
 
+def browser_sessions_summary() -> Dict[str, Any]:
+    """设置 ops 行计数（不启动浏览器、不摊名单）：引擎可用性与
+    per-bot 会话/标签/下载计数如实分档。"""
+    import importlib.util
+
+    with _bot_sessions_lock:
+        handles = list(_bot_sessions.values())
+    started = [h for h in handles if h.started]
+    return {
+        "engine": "playwright",
+        "engine_available": importlib.util.find_spec("playwright") is not None,
+        "sessions": len(handles),
+        "sessions_started": len(started),
+        "tabs": sum(len(h._session._pages) for h in started),
+        "downloads": sum(
+            len(h._session._downloads) for h in handles),
+    }
+
+
 # ----------------------------------------------------------------------
 # 审批验证（工作流 store 实查，不编“已批”）
 # ----------------------------------------------------------------------
@@ -743,11 +1171,13 @@ def _session(session: Any = None) -> BrowserSession:
 
 
 def browser_navigate(
-    url: str = "", session: Any = None, **kwargs: Any
+    url: str = "", wait_until: str = "domcontentloaded",
+    session: Any = None, **kwargs: Any
 ) -> Dict[str, Any]:
-    """打开 URL，返回标题与状态（只读浏览，不须审批）。"""
+    """打开 URL，返回标题与状态（只读浏览，不须审批）。
+    wait_until: commit/domcontentloaded/load/networkidle。"""
     try:
-        result = _session(session).navigate(url)
+        result = _session(session).navigate(url, wait_until=wait_until)
     except Exception as exc:  # noqa: BLE001 - 诚实失败，不编结果
         return _fail("failed", str(exc)[:300])
     return _ok(result)
@@ -817,6 +1247,55 @@ def browser_submit(
     return _ok(result)
 
 
+def browser_wait(
+    selector: str = "", text: str = "", state: str = "visible",
+    timeout_ms: int = ACTION_TIMEOUT_MS,
+    session: Any = None, **kwargs: Any
+) -> Dict[str, Any]:
+    """等元素/文本出现或消失（只读等待，不须审批）。"""
+    try:
+        result = _session(session).wait_for(
+            selector, text, state=state, timeout_ms=timeout_ms)
+    except Exception as exc:  # noqa: BLE001 - 诚实失败，不编结果
+        return _fail("failed", str(exc)[:300])
+    return _ok(result)
+
+
+def browser_tabs(
+    action: str = "list", index: int = -1,
+    session: Any = None, **kwargs: Any
+) -> Dict[str, Any]:
+    """多标签：action=list/switch/close（只改会话内状态）。"""
+    try:
+        sess = _session(session)
+        if action == "list":
+            result = sess.tabs()
+            result["downloads"] = sess.downloads()["downloads"]
+        elif action == "switch":
+            result = sess.switch_tab(index)
+        elif action == "close":
+            result = sess.close_tab(index)
+        else:
+            return _fail("failed", f"action 只认 list/switch/close：{action!r}")
+    except Exception as exc:  # noqa: BLE001
+        return _fail("failed", str(exc)[:300])
+    return _ok(result)
+
+
+def browser_select(
+    selector: str = "", value: str = "", index: int = -1,
+    session: Any = None, **kwargs: Any
+) -> Dict[str, Any]:
+    """下拉框选值（selector 或 elements index；只改会话内状态）。"""
+    try:
+        result = _session(session).select_option(
+            selector, value,
+            index=index if index is not None and index >= 0 else None)
+    except Exception as exc:  # noqa: BLE001
+        return _fail("failed", str(exc)[:300])
+    return _ok(result)
+
+
 __all__ = [
     "BrowserSession",
     "BrowserError",
@@ -825,6 +1304,10 @@ __all__ = [
     "browser_click",
     "browser_fill",
     "browser_submit",
+    "browser_wait",
+    "browser_tabs",
+    "browser_select",
+    "browser_sessions_summary",
     "verify_browser_approval",
     "get_default_session",
     "close_default_session",

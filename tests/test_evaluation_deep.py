@@ -2,7 +2,7 @@
 
 Covers:
 - metrics: BLEU / ROUGE / METEOR / pass@k / classification / retrieval / safety
-- BenchmarkRunner: datasets, runs, baselines, reports
+- Golden regression lives in tests/test_golden_regression.py
 - HumanEvaluationManager: annotators, tasks, agreement, gold standards
 - RedTeamRunner: attack strategies, detectors, vulnerability reporting
 """
@@ -27,14 +27,6 @@ from src.evaluation.metrics import (
     rouge_l,
     rouge_n,
     toxicity_score,
-)
-from src.evaluation.benchmark_runner import (
-    Baseline,
-    BenchmarkDataset,
-    BenchmarkRunner,
-    BenchmarkStatus,
-    EvaluationStrategy,
-    TestSuite,
 )
 from src.evaluation.human_eval import (
     AnnotationPriority,
@@ -208,144 +200,6 @@ class TestMetricAggregator:
             agg.add_result("m", v)
         lo, hi = agg.confidence_interval("m")
         assert lo <= 0.6 <= hi
-
-
-# ----------------------------------------------------------------------
-# Benchmark runner
-# ----------------------------------------------------------------------
-
-
-def make_dataset(name="ds", n=4) -> BenchmarkDataset:
-    samples = [
-        {"input": f"q{i}", "reference": f"a{i}", "category": "cat-a" if i % 2 == 0 else "cat-b"}
-        for i in range(n)
-    ]
-    return BenchmarkDataset(name=name, samples=samples)
-
-
-def exact_match(output, reference) -> float:
-    return 1.0 if output == reference else 0.0
-
-
-class TestBenchmarkRunner:
-    def test_dataset_basics(self):
-        ds = make_dataset(n=4)
-        assert len(ds) == 4
-        assert ds.get_sample(0)["input"] == "q0"
-        assert len(ds.by_category("cat-a")) == 2
-        dist = ds.categories_distribution()
-        assert dist == {"cat-a": 2, "cat-b": 2}
-
-    def test_add_get_list_dataset(self):
-        runner = BenchmarkRunner()
-        ds = make_dataset()
-        runner.add_dataset(ds)
-        assert runner.get_dataset(ds.dataset_id).name == "ds"
-        assert len(runner.list_datasets()) == 1
-        runner.remove_dataset(ds.dataset_id)
-        assert runner.list_datasets() == []
-
-    def test_run_benchmark_full(self):
-        runner = BenchmarkRunner()
-        ds = make_dataset(n=3)
-        result = runner.run_benchmark(
-            ds, "model-1",
-            eval_fn=lambda sample: sample["reference"],
-            metric_fns={"exact": exact_match},
-        )
-        assert result.status == BenchmarkStatus.COMPLETED
-        assert result.completed_samples == 3
-        assert result.metric_results["exact"].value == pytest.approx(1.0)
-
-    def test_run_benchmark_with_failures(self):
-        runner = BenchmarkRunner()
-        ds = make_dataset(n=2)
-
-        def bad_eval(sample):
-            raise RuntimeError("eval exploded")
-
-        result = runner.run_benchmark(ds, "model-x", eval_fn=bad_eval, metric_fns={"exact": exact_match})
-        assert result.failed_samples == 2
-
-    def test_run_benchmark_random_sampling(self):
-        runner = BenchmarkRunner()
-        ds = make_dataset(n=10)
-        result = runner.run_benchmark(
-            ds, "m",
-            eval_fn=lambda s: s["reference"],
-            metric_fns={"exact": exact_match},
-            strategy=EvaluationStrategy.RANDOM,
-            sample_size=3,
-        )
-        assert result.completed_samples == 3
-
-    def test_progress_callback_invoked(self):
-        runner = BenchmarkRunner()
-        calls = []
-        runner.add_progress_callback(lambda run_id, progress: calls.append(progress))
-        ds = make_dataset(n=2)
-        runner.run_benchmark(ds, "m", eval_fn=lambda s: s["reference"], metric_fns={"e": exact_match})
-        assert len(calls) >= 1
-
-    def test_baseline_and_compare(self):
-        runner = BenchmarkRunner()
-        ds = make_dataset(n=2)
-        baseline = Baseline(
-            name="base", model_id="m1", dataset_id=ds.dataset_id,
-            metric_values={"exact": 0.5}, is_active=True,
-        )
-        runner.set_baseline(baseline)
-        assert runner.get_active_baseline("m1", ds.dataset_id) is baseline
-
-        result = runner.run_benchmark(
-            ds, "m1",
-            eval_fn=lambda s: s["reference"],
-            metric_fns={"exact": exact_match},
-        )
-        comparison = runner.compare_to_baseline(result)
-        assert comparison["exact"]["current"] == pytest.approx(1.0)
-        assert comparison["exact"]["baseline"] == pytest.approx(0.5)
-        assert comparison["exact"]["improved"] is True
-
-    def test_run_suite(self):
-        runner = BenchmarkRunner()
-        ds = make_dataset()
-        runner.add_dataset(ds)
-        suite = TestSuite(
-            name="suite-1",
-            datasets=[ds.dataset_id],
-            metrics=["exact"],
-            model_ids=["m1", "m2"],
-        )
-        results = runner.run_suite(
-            suite,
-            eval_fn=lambda s: s["reference"],
-            metric_fns={"exact": exact_match},
-        )
-        assert len(results) == 2
-
-    def test_generate_report(self):
-        runner = BenchmarkRunner()
-        ds = make_dataset(n=2)
-        result = runner.run_benchmark(
-            ds, "m1",
-            eval_fn=lambda s: s["reference"],
-            metric_fns={"exact": exact_match},
-        )
-        report = runner.generate_report(result)
-        assert report is not None
-
-    def test_get_result_and_stats(self):
-        runner = BenchmarkRunner()
-        ds = make_dataset(n=2)
-        result = runner.run_benchmark(
-            ds, "m1",
-            eval_fn=lambda s: s["reference"],
-            metric_fns={"exact": exact_match},
-        )
-        assert runner.get_result(result.result_id) is result
-        assert len(runner.list_results()) == 1
-        assert runner.get_stats()["results"] == 1
 
 
 # ----------------------------------------------------------------------

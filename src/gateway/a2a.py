@@ -1367,6 +1367,47 @@ def backup_status() -> Dict[str, Any]:
 
     status = auto_backup_status(_data_dir())
     latest = status.get("latest")
+    # 设置 ops 行计数（单通道复用本状态面）：备份加密/同步传输/浏览器
+    # 引擎如实分档，不摊名单、不含任何令牌材料。单项失败降级为未知，
+    # 不拖垮备份状态本身。
+    protection: Dict[str, Any] = {}
+    try:
+        listing = list_local_backups()
+        items = listing["backups"] + listing["snapshots"]
+        protection["backup_encrypted"] = sum(
+            1 for item in items if item.get("encrypted"))
+        protection["backup_plain"] = len(items) - protection["backup_encrypted"]
+    except Exception:  # noqa: BLE001
+        protection["backup_encrypted"] = None
+        protection["backup_plain"] = None
+    try:
+        from ..sync import state as _sync_state
+
+        sync = _sync_state.load_state()
+        peers = sync.get("peers") or []
+        protection.update({
+            "sync_enabled": bool(sync.get("enabled")),
+            "sync_peers": len(peers),
+            "sync_token_wrapped": sum(
+                1 for peer in peers if peer.get("token_wrapped")),
+            "sync_token_plaintext": sum(
+                1 for peer in peers
+                if peer.get("token") and not peer.get("token_wrapped")),
+            "sync_transport": "x25519-hkdf-aes256gcm",
+        })
+    except Exception:  # noqa: BLE001
+        protection.update({
+            "sync_enabled": None, "sync_peers": None,
+            "sync_token_wrapped": None, "sync_token_plaintext": None,
+            "sync_transport": "x25519-hkdf-aes256gcm",
+        })
+    try:
+        from src.ai.tools.browser_tools import browser_sessions_summary
+
+        protection["browser"] = browser_sessions_summary()
+    except Exception:  # noqa: BLE001
+        protection["browser"] = {"engine": "playwright",
+                                 "engine_available": None}
     return {
         "auto_backup_hour": 3,
         "retention_days": 7,
@@ -1381,6 +1422,7 @@ def backup_status() -> Dict[str, Any]:
             "每日自动备份还没跑过一次（每天本地时间 03:00 跑，跑完这里会显示时间）。"
         ),
         "offsite": load_state().get("offsite", {}),
+        "protection": protection,
     }
 
 
