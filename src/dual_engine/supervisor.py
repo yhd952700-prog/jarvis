@@ -171,9 +171,18 @@ class SidecarSupervisor:
         config: SidecarConfig | None = None,
         *,
         on_state_change: Callable[[SupervisorState], None] | None = None,
+        global_estop_check: Callable[[], bool] | None = None,
     ) -> None:
         self._config = config or SidecarConfig()
         self._on_state_change = on_state_change
+        # Process-wide emergency stop, wired only for the default
+        # supervisor (an explicitly owned supervisor is its owner's
+        # and does not obey it). Checked in the call fence so a
+        # verdict is never delivered under the global stop even
+        # when latching this supervisor failed — every default
+        # transport/facade path shares this one fence instead of
+        # each re-checking after its own call.
+        self._global_estop_check = global_estop_check
         self._lock = threading.RLock()
         # Serializes start/stop/restart/emergency_stop: concurrent
         # first-use callers (budget+lease in parallel) or double
@@ -467,9 +476,29 @@ class SidecarSupervisor:
                     "sidecar_emergency_stopped: restart required",
                     retryable=True,
                 )
+            if self._state is SupervisorState.RUNNING and (
+                self._child is not None
+                and self._child.proc.poll() is None
+            ):
+                return
             if self._state in (SupervisorState.RUNNING,
                                SupervisorState.STARTING):
-                return
+                # RUNNING over a dead child (monitor has not
+                # flipped to RESTARTING yet) or STARTING re-entered
+                # before any child is up: silently returning ok
+                # here dressed a corpse / not-yet-started sidecar
+                # as started and health failed immediately after
+                # (the RESTARTING twin was fixed the same way).
+                # ensure_running() is the waiting path.
+                raise SidecarError(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar is restarting after a crash; "
+                    "ensure_running waits for recovery"
+                    if self._state is SupervisorState.RUNNING else
+                    "sidecar is starting; "
+                    "ensure_running waits for recovery",
+                    retryable=True,
+                )
             if self._state is SupervisorState.RESTARTING:
                 # Crash recovery is the monitor's bounded-backoff
                 # respawn; a plain start() must not silently report
@@ -699,6 +728,17 @@ class SidecarSupervisor:
         cancel_event: threading.Event | None = None,
         space_id: str | None = None,
     ) -> dict[str, Any]:
+        if self._global_estop_check is not None and (
+                self._global_estop_check()):
+            # Default supervisor under the process-wide stop: fail
+            # closed even if latching this supervisor failed and
+            # the child is still alive serving.
+            raise SidecarError(
+                ErrorCode.SIDECAR_UNAVAILABLE,
+                "sidecar_emergency_stopped: global emergency stop "
+                "active; 先解除急停，再重启双引擎",
+                retryable=True,
+            )
         with self._lock:
             if self._emergency_stopped:
                 raise SidecarError(
@@ -737,6 +777,17 @@ class SidecarSupervisor:
                 self._child is not child
                 or self._state is not SupervisorState.RUNNING)
             state = self._state
+        if self._global_estop_check is not None and (
+                self._global_estop_check()):
+            # Global stop triggered while in flight and latching
+            # this supervisor failed (or has not landed): the
+            # verdict must not be delivered under the stop.
+            raise SidecarError(
+                ErrorCode.SIDECAR_UNAVAILABLE,
+                "sidecar_emergency_stopped: global emergency stop "
+                "active; 先解除急停，再重启双引擎",
+                retryable=True,
+            )
         if emergency:
             raise SidecarError(
                 ErrorCode.SIDECAR_UNAVAILABLE,
@@ -810,7 +861,37 @@ class SidecarSupervisor:
                 self._restart_times.clear()
             self._stop_locked(preserve_failed=False)
             self._start_locked()
-            return self.health()
+            try:
+                result = self.health()
+            except SidecarError:
+                if self._emergency_stopped or (
+                    self._global_estop_check is not None
+                    and self._global_estop_check()
+                ):
+                    # Stop landed during this restart (health fence
+                    # refused): latch-stop whatever came up instead
+                    # of leaving it RUNNING unlatched under the
+                    # stop for the caller's post-check to miss —
+                    # the raise path skips that post-check.
+                    self.emergency_stop()
+                raise
+            if self._emergency_stopped or (
+                self._global_estop_check is not None
+                and self._global_estop_check()
+            ):
+                # Emergency stop landed after the health handshake
+                # but before this restart delivered its result:
+                # reporting ok would tell the caller (settings
+                # endpoint) the restart succeeded under the stop.
+                # Latch-stop here (re-entrant on the lifecycle
+                # lock; a queued stop then no-ops) and fail closed.
+                self.emergency_stop()
+                raise SidecarError(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar_emergency_stopped: restart required",
+                    retryable=True,
+                )
+            return result
 
     def kill_child_for_test(self) -> None:
         """Hard-kill the child without latching stop (crash drill);

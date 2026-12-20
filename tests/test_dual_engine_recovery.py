@@ -1570,3 +1570,155 @@ def test_running_with_orphan_survivor_needs_manual_restart():
         stub.alive = False
         ostub.alive = False
         computer_mod._default_supervisor = None
+
+
+def test_start_running_dead_child_refuses_not_silent_ok():
+    """Regression (15B): start() in the window where the child is
+    dead but the monitor has not flipped RUNNING->RESTARTING yet
+    silently returned ok with pid=None (12B fixed the RESTARTING
+    state; this is its narrow-window twin). Only RUNNING with a
+    live child is a no-op success; ensure still waits/recovers."""
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=3.0,
+        request_timeout_s=5.0, backoff_base_s=0.5, backoff_max_s=1.0)
+    sup = SidecarSupervisor(config)
+    sup.start()
+    try:
+        child = sup._child
+        os.kill(child.proc.pid, signal.SIGKILL)
+        while child.proc.poll() is None:
+            pass
+        # Monitor poll cycle is 50ms; death is observed here within
+        # ~1ms, so state is still RUNNING over a corpse.
+        assert sup.state is SupervisorState.RUNNING
+        assert sup.pid is None
+        with pytest.raises(SidecarError) as exc:
+            sup.start()
+        assert exc.value.code is ErrorCode.SIDECAR_UNAVAILABLE
+        assert exc.value.retryable is True
+        assert "restarting" in exc.value.message
+        sup.ensure_running(allow_start=False, wait_s=20.0)
+        assert sup.state is SupervisorState.RUNNING
+        assert sup.pid is not None
+        sup.start()  # RUNNING + live child: idempotent no-op
+        assert sup.health()["status"] == "ok"
+    finally:
+        sup.stop()
+
+
+def test_restart_latch_landing_during_health_not_reported_ok():
+    """Regression (15B): an emergency stop whose latch landed
+    after restart()'s health handshake but before restart
+    returned still got an ok health dict back — the settings
+    endpoint reported a successful restart under the stop. The
+    latch is re-checked before the result is delivered."""
+    import threading
+
+    sup = SidecarSupervisor(FAST)
+    sup.start()
+    real_health = sup.health
+
+    def health_then_latch():
+        result = real_health()
+        threading.Thread(target=sup.emergency_stop).start()
+        assert wait_until(lambda: sup.emergency_stopped, timeout_s=5.0)
+        return result
+
+    sup.health = health_then_latch
+    try:
+        with pytest.raises(SidecarError) as exc:
+            sup.restart()
+        assert "sidecar_emergency_stopped" in exc.value.message
+        assert wait_until(
+            lambda: sup.state is SupervisorState.STOPPED, timeout_s=10.0)
+        assert sup.status()["needs_manual_restart"] is True
+    finally:
+        sup.health = real_health
+    # Clear-then-manual-restart recovery order still works.
+    assert sup.restart()["status"] == "ok"
+    sup.stop()
+
+
+def test_inflight_default_call_discarded_when_global_estop_latch_fails():
+    """Regression (15B): when the global emergency stop triggered
+    but latching the sidecar failed (reported honestly in the
+    trigger report, health degraded), a default-path call already
+    in flight still delivered its verdict ok and the caller would
+    act on it under the stop. The default supervisor's call
+    completion fence now also checks the global stop."""
+    import threading
+
+    from src.automation.estop import get_emergency_stop
+
+    estop = get_emergency_stop()
+    estop.reset()
+    facade = get_default_sidecar_client()
+    assert facade.health()["ok"] is True
+    sup = default_supervisor()
+    outcome: dict = {}
+
+    def do_call():
+        try:
+            outcome["value"] = facade.call(
+                "probe.echo",
+                {"message": "x", "delay_ms": 2500},
+                timeout_s=10.0)
+            outcome["result"] = "ok"
+        except SidecarUnavailable as exc:
+            outcome["result"] = str(exc)
+
+    thread = threading.Thread(target=do_call)
+    thread.start()
+    time.sleep(0.5)  # call in flight inside the child
+    real_emergency_stop = sup.emergency_stop
+
+    def latch_boom():
+        raise RuntimeError("latch boom")
+
+    sup.emergency_stop = latch_boom
+    try:
+        report = estop.trigger("test")
+    finally:
+        sup.emergency_stop = real_emergency_stop
+    try:
+        assert report["sidecar"]["latched"] is False
+        assert "latch boom" in report["sidecar"]["error"]
+        assert estop.active is True
+        thread.join(timeout=15)
+        assert outcome["result"] != "ok", outcome
+        assert "sidecar_emergency_stopped" in outcome["result"]
+        health = sidecar_health_check()
+        assert health["status"] == "degraded", health
+        assert health["global_emergency_stop"] is True
+    finally:
+        estop.reset()
+    # After the stop clears the still-running sidecar serves again
+    # (latch never landed, so no manual restart is owed).
+    assert facade.call("probe.echo", {"message": "y"})["message"] == "y"
+
+
+def test_running_with_orphan_health_message_not_claim_paused():
+    """Regression (15B): running beside a kill survivor, health
+    said decisions were paused while the new child actually
+    served them normally — message contradicted the real state.
+    Degraded + manual-restart surface stays; the wording now
+    matches whether decisions are serving or paused."""
+    import subprocess
+
+    from src.dual_engine.supervisor import _Child
+
+    sup = ensure_default_supervisor()
+    sleeper = subprocess.Popen(["sleep", "30"])
+    sup._survivors.append(_Child(proc=sleeper, token="x"))
+    try:
+        health = sidecar_health_check()
+        assert health["status"] == "degraded", health
+        assert health["needs_manual_restart"] is True, health
+        assert "已暂停" not in health["user_message"], health
+        facade = get_default_sidecar_client()
+        assert facade.call(
+            "probe.echo", {"message": "y"})["message"] == "y"
+    finally:
+        sleeper.kill()
+        sleeper.wait()
+        sup._survivors.clear()
