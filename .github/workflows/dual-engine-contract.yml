@@ -22,6 +22,8 @@ on:
       - "src/workflow/audit_reconciliation.py"
       - "src/data_retention.py"
       - "src/knowledge/abstention.py"
+      - "src/gateway/tasks_api.py"
+      - "src/gateway/task_ledger.py"
       - "packaging/dual-engine-manifest.json"
       - "packaging/stage_payload.py"
       - "packaging/toolchain.py"
@@ -116,6 +118,8 @@ on:
       - "src/workflow/audit_reconciliation.py"
       - "src/data_retention.py"
       - "src/knowledge/abstention.py"
+      - "src/gateway/tasks_api.py"
+      - "src/gateway/task_ledger.py"
       - "packaging/dual-engine-manifest.json"
       - "packaging/stage_payload.py"
       - "packaging/toolchain.py"
@@ -265,6 +269,7 @@ jobs:
             tests/test_dual_engine_audit_reconcile.py \
             tests/test_dual_engine_data_retention.py \
             tests/test_dual_engine_knowledge_abstention.py \
+            tests/test_dual_engine_review_debate.py \
             tests/test_dual_engine_protocol_jsonschema_equivalence.py \
             tests/test_dual_engine_recovery.py \
             tests/test_dual_engine_routines_schedule.py \

@@ -51,6 +51,18 @@ class RetryRequest(BaseModel):
     reason: Optional[str] = Field(default=None, max_length=500)
 
 
+class ReviewVote(BaseModel):
+    reviewer_id: str = Field(min_length=1, max_length=128)
+    score: Optional[int] = Field(default=None, ge=1, le=10)
+    passed: bool
+    reason: str = Field(min_length=1, max_length=2000)
+
+
+class ReviewRequest(BaseModel):
+    author_id: str = Field(default="", max_length=128)
+    votes: List[ReviewVote] = Field(..., min_length=1, max_length=50)
+
+
 class TakeoverRequest(BaseModel):
     reason: Optional[str] = Field(default=None, max_length=500)
 
@@ -501,6 +513,76 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             "goal_state": entry.get("state"),
             "task": ledger.get_task(task_id),
         }
+
+    @router.post("/{task_id}/review")
+    def review_task_endpoint(
+        task_id: str,
+        req: ReviewRequest = Body(...),
+        space_id: Optional[str] = Query(default=None, max_length=128),
+        viewer: Any = Depends(dependency),
+    ) -> Dict[str, Any]:
+        """Peer-review verdict (V4): TS review core judges, ledger applies.
+
+        Judgement lives only in sidecar/src/review-debate.ts
+        (Agno judge aggregation + CrewAI guardrail contract form);
+        sidecar unavailable fails closed 503 and the task stays
+        reviewing -- never a fabricated pass. Review is a quality
+        gate, not approval: sensitive actions still always-ask.
+        """
+        from src.dual_engine.computer import SidecarUnavailableError
+        from src.dual_engine.review_debate import (
+            ReviewDebateContractError,
+            default_client,
+        )
+
+        ledger = _ledger()
+        task = _require_visible_space(ledger, viewer, task_id, space_id)
+        task_space = str(task.get("space_id") or "")
+        if not task_space:
+            raise HTTPException(
+                status_code=409,
+                detail={"code": "task_space_missing",
+                        "message": "任务未绑定 Space，不能审查"},
+            )
+        try:
+            outcome = default_client().call(
+                "judge_stats", task_space,
+                {
+                    "author_id": req.author_id,
+                    "votes": [vote.model_dump() for vote in req.votes],
+                },
+            )
+        except SidecarUnavailableError as exc:
+            raise HTTPException(
+                status_code=503,
+                detail={"code": "review_core_unavailable",
+                        "message": f"审查判定核不可用，任务保持待审核：{exc}"},
+            ) from exc
+        except ReviewDebateContractError as exc:
+            raise HTTPException(
+                status_code=400,
+                detail={"code": "review_refused", "message": str(exc)},
+            ) from exc
+        try:
+            updated = ledger.record_review_verdict(
+                task_id, space_id=task_space,
+                verdict=str(outcome.get("verdict") or ""),
+                detail={
+                    "reviewers": outcome.get("reviewers", []),
+                    "pass_rate": outcome.get("pass_rate"),
+                    "avg_score": outcome.get("avg_score"),
+                    "std_dev_score": outcome.get("std_dev_score"),
+                    "count": outcome.get("count"),
+                },
+            )
+        except LedgerError as exc:
+            raise _http_from_ledger(exc) from exc
+        _emit_task_lifecycle(
+            task_id, str(updated.get("status") or ""),
+            title=str(task.get("title") or ""),
+            assignee=task.get("assignee"),
+            event="review_verdict")
+        return {"task_id": task_id, "review": outcome, "task": updated}
 
     @router.post("/{task_id}/takeover")
     def takeover_task(

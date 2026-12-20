@@ -51,7 +51,7 @@ DUTIES = {
     },
     "runtime": {
         "engine": "node_sidecar", "label": "Runtime（Agent 执行运行时/loop）",
-        "authority": "目标：sidecar agent loop 为唯一执行循环；现状：runtime.agent 契约已注册（30 方法之一）、agent.step 未接线 fail-closed 如实拒绝，Python loop 仍在跑，替换序停写删除未完成（见 RUNTIME_CONTRACT）",
+        "authority": "目标：sidecar agent loop 为唯一执行循环；现状：runtime.agent 契约已注册（31 方法之一）、agent.step 未接线 fail-closed 如实拒绝，Python loop 仍在跑，替换序停写删除未完成（见 RUNTIME_CONTRACT）",
         "borrow": "Hermes Python 件只作 Python 侧辅助，不保留第二 loop",
         "candidates": [
             "1 OpenClaw packages/agent-core + embedded-agent-runner（MIT 66c4daa）",
@@ -230,7 +230,7 @@ EXISTING_NODE_SURFACES = {
         "disposition": "外部 MCP server 进程，非 sidecar；连接状态权威仍 connect_apps",
     },
     "ts_sidecar": {
-        "evidence": "sidecar/src/server.ts（TS 单宿主，signed loopback IPC，Node 24.24.0 钉版随包，30 方法契约 parity 锁定（data.retention+job.execute+runtime.agent）；B-15 js.syntax_check/信封/禁状态写已收编 job.execute，无第二 sidecar，runtime.agent 只登记契约、agent.step 未接线 fail-closed 如实拒绝（见 RUNTIME_CONTRACT））",
+        "evidence": "sidecar/src/server.ts（TS 单宿主，signed loopback IPC，Node 24.24.0 钉版随包，31 方法契约 parity 锁定（data.retention+job.execute+runtime.agent+review.debate）；B-15 js.syntax_check/信封/禁状态写已收编 job.execute，无第二 sidecar，runtime.agent 只登记契约、agent.step 未接线 fail-closed 如实拒绝（见 RUNTIME_CONTRACT））",
         "disposition": "双引擎 Node 执行面唯一本体（Runtime/Computer/Connector 落点），非影子路径；agent.step 移植接入同一契约",
     },
     "ui2_foundation": {
