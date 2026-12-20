@@ -840,6 +840,7 @@ _REGISTERED_COMPONENTS = {
     ('paperclip-series-forecast', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-series-forecast'),
     ('paperclip-descriptive-stats', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-descriptive-stats'),
     ('paperclip-artifact-report', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-artifact-report'),
+    ('paperclip-rate-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-rate-judgement'),
     ('jarvis-go-engine', '1.0.0', 'Proprietary', 'first_party', 'append', 'jarvis-go-engine'),
 }
 

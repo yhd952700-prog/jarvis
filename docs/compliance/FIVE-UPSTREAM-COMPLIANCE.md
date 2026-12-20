@@ -1722,7 +1722,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `e5754244ca3e5aae72dd138fb82b8334`, 18295 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `3fa9da7c72f92d45c276c0670cdee876`, 19288 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -2062,10 +2062,28 @@ SOFTWARE.
   unavailable fails closed (report call raises, no usage summary
   or suggestion list fabricated); suggestions never delete
   anything.
+
+## Dual-engine twenty-seventh batch A: rate judgement core (2026-12-19)
+- sidecar/src/rate-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC rate.judgement with Space
+  envelope guard (global_legacy bucket, payload
+  space_id/rate_space_id cross-space claim refused); JARVIS
+  success-rate rules preserved verbatim (3808-case differential
+  parity vs deleted Python, 0 mismatches).
+- src/common/rate_judgement.py: Python judgement deleted, now
+  adapter over src/dual_engine/rate_judgement.py; count sources
+  (evolution benchmarks, skill approval counts, team task
+  projections, routing-quality ledger) stay Python; only the two
+  counts and the baseline number cross IPC, never user content
+  or a credential; core unavailable fails closed (judgement call
+  raises, no verdict fabricated).
 - LICENSE.txt unchanged verbatim copy.
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `3e5d107e87b10c8cc1cf62bc79105606`, 30143 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `51059c35ee9823305c50743f0a354b9a`, 32011 bytes, verbatim)
 
 ````json
 {
@@ -2419,6 +2437,29 @@ SOFTWARE.
         "src/artifacts/report.py"
       ],
       "wiring_status": "wired default on: artifact report judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, judgement call raises, no verdict fabricated)",
+      "jarvis_path": "src/dual_engine/rate_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/rate_judgement.py",
+        "sidecar/src/rate-judgement.ts",
+        "src/common/rate_judgement.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine twenty-seventh batch A (2026-12-19): success-rate judgement (count/baseline validation with exact refusal texts, Beta-posterior mean, 95% credible interval, P(rate > baseline) on a deterministic grid, improved/regressed/inconclusive/insufficient verdict) true-ported to TypeScript sole authority sidecar/src/rate-judgement.ts (IPC rate.judgement, Space envelope guard with global_legacy bucket, fail-closed no fallback, no verdict fabricated when the core is down); Python src/common/rate_judgement.py judgement deleted, adapter only over src/dual_engine/rate_judgement.py (count sources stay Python; only the two counts and the baseline number cross IPC, never user content or a credential). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (3808-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/rate-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/rate_judgement.py"
+      ],
+      "wiring_status": "wired default on: success-rate judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

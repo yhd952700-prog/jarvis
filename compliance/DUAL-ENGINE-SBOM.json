@@ -556,6 +556,21 @@
       "sbom_component_name": "paperclip/dual-engine-artifact-report",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/common/rate_judgement.py Python judgement deleted (success-rate judgement: count/baseline validation with exact refusal texts, Beta-posterior mean, 95% credible interval, P(rate > baseline) on a deterministic grid, improved/regressed/inconclusive/insufficient verdict); module is now adapter over src/dual_engine/rate_judgement.py (count sources -- evolution benchmarks, skill approval counts, team task projections, routing-quality ledger -- stay Python single truth; only the two counts and the baseline number cross IPC, never user content or a credential), sidecar unavailable fails closed (judgement call raises RuntimeError), never a fabricated verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-rate-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS rate-judgement rules moved verbatim (3808-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/rate-judgement.ts (IPC rate.judgement; Python adapter src/dual_engine/rate_judgement.py + src/common/rate_judgement.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-rate-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

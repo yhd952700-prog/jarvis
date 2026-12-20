@@ -668,6 +668,21 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   桶），Python 判定已删、核心不可用 fail-closed 报表上抛
   不编造占用或建议，建议永不删除任何文件。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine rate judgement — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/rate-judgement.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；成功率判定（计数/基线校验与拒绝
+  文案、Beta 后验均值、95% 可信区间、确定性网格
+  P(率>基线)、improved/regressed/inconclusive/insufficient
+  四态）自 Python common/rate_judgement.py 移入本核
+  （Python 适配 src/dual_engine/rate_judgement.py，计数来源
+  ——进化基准/技能批准计数/团队任务投影/路由质量账本——留
+  Python，仅两计数与基线数值进 IPC，用户内容/凭证不进；
+  global_legacy 桶），Python 判定含 numpy 网格积分已删、
+  核心不可用 fail-closed 判定上抛不编造 verdict。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
 - Agno dual-engine review debate — Apache License 2.0，commit
   913d32f069ad1f7762e12e010662a1cb4a6b2aa8，判定形态移植于
   sidecar/src/review-debate.ts（上游
