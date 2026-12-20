@@ -3599,3 +3599,10 @@ non_python_components:
     shipped: false
     source: https://github.com/gitleaks/gitleaks
     evidence: 开发门禁密钥扫描 Go 二进制（CI security job 钉版下载先报不挡 + .gitleaks.toml + security_gate.py --redact，2026-12-20）；不随包分发。
+  - name: graphifyy
+    import_name: graphify
+    license: Apache-2.0 AND MIT
+    category: code-graph
+    used: "yes"
+    risk: low
+    action: "代码知识图谱唯一权威（2026-12-20 热门审查 POC 通过真集成；实测 0.9.131，CLI 子进程单出口 src/ai/code_graph.py，Space 分目录隔离，不写文档知识库。核心依赖 25 个 tree-sitter 语言包不可拆，裁剪为 pyproject codegraph optional extra 不进默认安装；未装诚实不可用。锁/SBOM 再生归合并协调员）。"
