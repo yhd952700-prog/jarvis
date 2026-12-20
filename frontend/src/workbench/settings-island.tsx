@@ -611,6 +611,10 @@ function P35OpsFold({ group, snap, bridge }: {
               {btn("看任务用量", "do", "usage-by-task")}
             </>)}
           {rows("usageTasks", () => null)}
+          {row("吉祥物状态快照",
+            "一次性读后端真实状态（只看得见自己账号下的员工）",
+            btn("看状态快照", "do", "avatar-snapshot"))}
+          {rows("avatarStates", () => null)}
           {row("治理", "全局暂停/恢复；紧急停止双确认，解除需确认", <>
             {btn("查看状态", "load", "governance")}
             {btn("全局暂停", "do", "gov-pause")}
@@ -676,6 +680,8 @@ function P35OpsFold({ group, snap, bridge }: {
         {row("技能绑定/解绑/导入", "填员工名后点技能行绑定/解绑（先在上一卡刷新技能）；导入 .zip/.md/.json 默认未启用", <>
           {inp("skillEmp", "员工名", 130)}
           {btn("查绑定", "fload", "bindings")}
+          {inp("skillBindId", "技能编号", 130)}
+          {btn("查技能绑定", "fdo", "skill-bindings")}
           <input type="file" data-p35f-file accept=".zip,.md,.json"
             aria-label="技能文件" style={{ maxWidth: 180 }}
             onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
