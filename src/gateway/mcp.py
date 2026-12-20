@@ -341,6 +341,45 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             out.append(entry)
         return {"servers": out, "count": len(out), "owner": owner}
 
+    # 预置服务目录（常用服务 6 卡，分片C）：目录真源在
+    # src/mcp_client/presets.py，前端只消费本通道；添加落既有
+    # store 注册面（默认停用），启停/发现走下方既有端点。
+    @router.get("/presets")
+    def mcp_presets_list(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _require_root(viewer)
+        from src.mcp_client import presets
+
+        try:
+            items = presets.list_presets()
+        except Exception as exc:  # noqa: BLE001 - 人话报错
+            raise _cfg_error(exc) from exc
+        return {"presets": items, "count": len(items)}
+
+    @router.post("/presets/{preset_id}/install")
+    def mcp_preset_install(preset_id: str,
+                           viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        owner = _require_root(viewer)
+        from src.mcp_client import presets
+
+        if presets.get_preset(preset_id) is None:
+            raise HTTPException(status_code=404, detail={
+                "code": "no_such_preset",
+                "message": f"没有叫「{preset_id}」的预置服务，无法添加。"})
+        store = _store()
+        try:
+            entry = presets.install_preset(preset_id)
+        except Exception as exc:  # noqa: BLE001 - 重名等给人话 409
+            raise HTTPException(status_code=409, detail={
+                "code": "preset_install_conflict",
+                "message": str(exc)}) from exc
+        _audit("mcp.preset.install", principal_id=owner, outcome="success",
+               details={"preset": preset_id, "server": entry["name"],
+                        "enabled": entry["enabled"]}, correlation_id="")
+        _invalidate()
+        item = next((x for x in presets.list_presets()
+                     if x["id"] == preset_id), None)
+        return {"preset": item, "server": store.redact_server(entry)}
+
     @router.post("/servers")
     def mcp_server_create(payload: MCPServerUpsert, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         owner = _require_root(viewer)
@@ -850,13 +889,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         except Exception as exc:  # noqa: BLE001 - fail-closed 人话
             raise HTTPException(status_code=403, detail={
                 "code": "mcp_secret_unavailable", "message": str(exc)}) from exc
-        adapter = MCPAdapter()
-        adapter.servers[name] = MCPServerConfig(
-            name=name, command=cfg.get("command", "") or "",
-            args=list(cfg.get("args") or []), env=cfg.get("env"), enabled=True,
-            transport=cfg.get("transport", "stdio") or "stdio", url=cfg.get("url"),
-            headers=cfg.get("headers"), auth=cfg.get("auth"),
-            timeout=float(cfg.get("timeout", 30.0)))
+        adapter = MCPAdapter({name: MCPServerConfig.from_store_cfg(cfg)})
         from src.adapters.mcp.mcp_adapter import MCPVaultError
 
         _tool_started(bot_id, tool_name)

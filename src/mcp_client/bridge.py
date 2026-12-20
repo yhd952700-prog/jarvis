@@ -94,6 +94,13 @@ def classify_tool(tool: Dict[str, Any]) -> str:
     """
     if _has_arbitrary_locator(tool):
         return "write"
+    annotations = tool.get("annotations") or {}
+    if isinstance(annotations, dict) and (
+            annotations.get("destructiveHint") is True
+            or annotations.get("destructive_hint") is True):
+        # 官方 ToolAnnotations 破坏性判定：destructiveHint=true 恒走
+        # 审批，名字像只读、自称 readOnlyHint 都不能推翻（fail-closed）。
+        return "write"
     haystack = f"{tool.get('name', '')} {tool.get('description', '')}".lower()
     if any(verb in haystack for verb in _WRITE_VERBS):
         return "write"
@@ -188,19 +195,8 @@ class _LoopRunner:
         if adapter is None:
             if cached is not None:
                 await cached[1].disconnect_all()
-            adapter = MCPAdapter()
-            adapter.servers[name] = MCPServerConfig(
-                name=name,
-                command=server_cfg.get("command", "") or "",
-                args=list(server_cfg.get("args") or []),
-                env=server_cfg.get("env"),
-                enabled=True,
-                transport=server_cfg.get("transport", "stdio") or "stdio",
-                url=server_cfg.get("url"),
-                headers=server_cfg.get("headers"),
-                auth=server_cfg.get("auth"),
-                timeout=float(server_cfg.get("timeout", 30.0)),
-            )
+            adapter = MCPAdapter(
+                {name: MCPServerConfig.from_store_cfg(server_cfg)})
             self._adapters[name] = (fingerprint, adapter)
         # vault-mcp：vault_ref 在 adapter 执行面解析（绑条目+Space
         # 一次性消费）；未批 MCPVaultError 原样上抛暂停，不折成文本。
@@ -250,19 +246,7 @@ async def discover_server(server_cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
     from .store import resolve_server_secrets
 
     cfg = resolve_server_secrets(server_cfg)
-    adapter = MCPAdapter()
-    adapter.servers[name] = MCPServerConfig(
-        name=name,
-        command=cfg.get("command", "") or "",
-        args=list(cfg.get("args") or []),
-        env=cfg.get("env"),
-        enabled=True,
-        transport=cfg.get("transport", "stdio") or "stdio",
-        url=cfg.get("url"),
-        headers=cfg.get("headers"),
-        auth=cfg.get("auth"),
-        timeout=float(cfg.get("timeout", 30.0)),
-    )
+    adapter = MCPAdapter({name: MCPServerConfig.from_store_cfg(cfg)})
     try:
         ok = await adapter.connect_server(name)
         if not ok:

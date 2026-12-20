@@ -263,6 +263,14 @@ def validate_server(raw: Dict[str, Any], *, existing_names: Optional[set] = None
         args = raw.get("args") or []
         if not isinstance(args, list) or not all(isinstance(a, str) for a in args):
             raise MCPConfigError(f"server「{name}」的 args 必须是字符串数组。")
+        # 明文凭证拒：args 会原样落盘，--api-key=xxx 这类敏感赋值
+        # 必须改走 env 的 vault:<引用>，绝不明文存进 servers.json。
+        for arg in args:
+            key, sep, _ = arg.lstrip("-").partition("=")
+            if sep and _is_secret_key(key):
+                raise MCPConfigError(
+                    f"server「{name}」的 args 里有明文敏感参数「{key}=…」，"
+                    "拒绝保存；请改放 env 并用 vault:<引用>。")
         env = raw.get("env")
         if env is not None and not isinstance(env, dict):
             raise MCPConfigError(f"server「{name}」的 env 必须是对象（键值对）。")
@@ -276,6 +284,24 @@ def validate_server(raw: Dict[str, Any], *, existing_names: Optional[set] = None
             raise MCPConfigError(f"server「{name}」是 http 传输但没填 url：请填 MCP endpoint 地址。")
         if not (url.startswith("http://") or url.startswith("https://")):
             raise MCPConfigError(f"server「{name}」的 url 必须以 http:// 或 https:// 开头。")
+        # 明文凭证拒：url 原样落盘且回显不脱敏，userinfo 与 query
+        # 敏感参数（?token=…）一律拒，凭证改走 headers vault:<引用>。
+        from urllib.parse import parse_qsl, urlsplit
+
+        parts = urlsplit(url)
+        if parts.username or parts.password:
+            raise MCPConfigError(
+                f"server「{name}」的 url 里嵌了账号密码，拒绝明文保存；"
+                "请把凭证放 headers 并用 vault:<引用>。")
+        if any(_is_secret_key(k) for k, _ in parse_qsl(parts.query)):
+            raise MCPConfigError(
+                f"server「{name}」的 url query 里有明文敏感参数，"
+                "拒绝保存；请把凭证放 headers 并用 vault:<引用>。")
+        auth = raw.get("auth")
+        if auth not in (None, "", "oauth"):
+            raise MCPConfigError(
+                f"server「{name}」的 auth 只支持 oauth（或留空）；"
+                "静态 token 请放 headers 并用 vault:<引用>，不明文保存。")
         headers = raw.get("headers")
         if headers is not None and not isinstance(headers, dict):
             raise MCPConfigError(f"server「{name}」的 headers 必须是对象（键值对）。")
@@ -283,7 +309,7 @@ def validate_server(raw: Dict[str, Any], *, existing_names: Optional[set] = None
                     "headers": _migrate_secrets(
                         name, space_id, "headers", headers,
                         previous=(previous or {}).get("headers")),
-                    "auth": raw.get("auth")})
+                    "auth": auth or None})
     return out
 
 

@@ -17,8 +17,10 @@ Enables integration with external tools and resources via MCP servers.
 ``memory.search`` / ``system.status``（见 ``call_internal_tool``，走真实
 FastMCP 客户端 + 进程内传输）。开关关闭时 503、不静默。聊天主循环尚未
 自动调 MCP 工具（不在 make_tools 里），外部 MCP Server 仍默认不启用。
-运行时入口 ``initialize_mcp()`` 受 ``JARVIS_MCP_ADAPTER_ENABLED`` 开关控制，
-默认关闭。
+server 注册的唯一权威是 ``src/mcp_client/store.py``（校验/vault 迁移/
+Space 绑定/原子写）；本适配层只做 FastMCP 协议会话与工具发现/调用，
+不再自带第二套配置注册表（2026-12-19 MCP 唯一权威批删除旧 load/save/
+add/remove、全局单例与子进程健康检查死面）。
 """
 
 from __future__ import annotations
@@ -38,14 +40,7 @@ from fastmcp import Client
 from fastmcp.client.transports import StdioTransport, StreamableHttpTransport
 from fastmcp.server import FastMCP
 from fastmcp.tools import FunctionTool
-from mcp.types import (
-    CallToolResult,
-    GetPromptResult,
-    Prompt,
-    ReadResourceResult,
-    Resource,
-    Tool,
-)
+from mcp.types import CallToolResult, Tool
 
 from ...brand import BRAND_LOCKUP
 
@@ -82,7 +77,7 @@ class MCPVaultError(RuntimeError):
             str(payload.get("error") or "保险库取用未放行，工具未执行"))
 
 
-# 显式开关。默认关闭 —— 打开后 initialize_mcp() 才会真正建立连接。
+# 显式开关。默认关闭 —— 打开后聊天/网关 MCP 面才会真正建立连接。
 MCP_ADAPTER_ENABLED_ENV = "JARVIS_MCP_ADAPTER_ENABLED"
 
 # STDIO 传输会直接执行配置里的 command 字符串（即便连接失败报错，底层命令也已执行
@@ -140,12 +135,32 @@ class MCPServerConfig:
     args: List[str] = field(default_factory=list)
     env: Optional[Dict[str, str]] = None
     enabled: bool = True
-    health_check: Optional[Dict[str, Any]] = None
     transport: str = "stdio"
     url: Optional[str] = None
     headers: Optional[Dict[str, str]] = None
     auth: Optional[str] = None
     timeout: float = 30.0
+
+    @classmethod
+    def from_store_cfg(cls, cfg: Dict[str, Any]) -> "MCPServerConfig":
+        """store 注册条目 -> 执行配置的唯一转换（三处手写副本已收敛）。
+
+        调用面（网关/bridge）已做启用与授权新鲜复核，执行配置恒
+        ``enabled=True``；Space/visible_bots 是注册权威字段，不进
+        协议层。cfg 须是已解析 vault 引用的副本（resolve_server_secrets）。
+        """
+        return cls(
+            name=str(cfg["name"]),
+            command=cfg.get("command", "") or "",
+            args=list(cfg.get("args") or []),
+            env=cfg.get("env"),
+            enabled=True,
+            transport=cfg.get("transport", "stdio") or "stdio",
+            url=cfg.get("url"),
+            headers=cfg.get("headers"),
+            auth=cfg.get("auth"),
+            timeout=float(cfg.get("timeout", 30.0)),
+        )
 
 
 def is_adapter_enabled() -> bool:
@@ -172,133 +187,12 @@ class MCPAdapter:
     Provides unified interface for tools, resources, and prompts.
     """
 
-    def __init__(self, config_path: Optional[str] = None):
-        self.config_path = config_path or "configs/mcp/servers.json"
-        self.servers: Dict[str, MCPServerConfig] = {}
+    def __init__(self, servers: Optional[Dict[str, MCPServerConfig]] = None):
+        # 注册权威在 mcp_client.store；适配器只持有调用面给的执行配置。
+        self.servers: Dict[str, MCPServerConfig] = dict(servers or {})
         self.sessions: Dict[str, Client] = {}
         self._tools_cache: Dict[str, List[Tool]] = {}
-        self._resources_cache: Dict[str, List[Resource]] = {}
-        self._prompts_cache: Dict[str, List[Prompt]] = {}
         self._connection_errors: Dict[str, MCPConnectionError] = {}
-
-    # ------------------------------------------------------------------ config
-    def load_config(self) -> None:
-        """Load MCP server configurations from JSON file.
-
-        单个坏条目（缺 name、重名、timeout 非法）不再让整份配置加载失败或静默
-        覆盖：跳过坏条目并给出中文可操作日志，其余 server 继续可用。
-        """
-        path = Path(self.config_path)
-        if not path.exists():
-            return
-
-        try:
-            with open(path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-        except (OSError, json.JSONDecodeError) as exc:
-            logger.error(
-                "MCP 配置读取失败（%s）：%s。请检查该文件是否为合法 JSON 后重试。",
-                path, exc,
-            )
-            return
-        if not isinstance(data, dict):
-            logger.error(
-                "MCP 配置根节点必须是对象（含 servers 数组），实际是 %s；已跳过。",
-                type(data).__name__,
-            )
-            return
-
-        servers = data.get("servers", [])
-        if not isinstance(servers, list):
-            logger.error("MCP 配置 servers 字段必须是数组；已跳过。")
-            return
-
-        for index, server_data in enumerate(servers, start=1):
-            if not isinstance(server_data, dict):
-                logger.error(
-                    "MCP 配置第 %d 个 server 不是对象，已跳过。", index
-                )
-                continue
-            name = str(server_data.get("name") or "").strip()
-            if not name:
-                logger.error(
-                    "MCP 配置第 %d 个 server 缺少 name 字段，已跳过；"
-                    "请为每个 server 补上唯一 name 后重试。", index
-                )
-                continue
-            if name in self.servers:
-                logger.warning(
-                    "MCP 配置存在重名 server %s（第 %d 个），保留先加载的定义并跳过重复项；"
-                    "请改成唯一 name 以免调用落到非预期 server。",
-                    name, index,
-                )
-                continue
-
-            try:
-                timeout = float(server_data.get("timeout", 30.0))
-            except (TypeError, ValueError):
-                logger.warning(
-                    "MCP server %s 的 timeout=%r 不是数字，已使用默认 30 秒。",
-                    name, server_data.get("timeout"),
-                )
-                timeout = 30.0
-            if timeout <= 0:
-                timeout = 30.0
-
-            config = MCPServerConfig(
-                name=name,
-                command=server_data.get("command", ""),
-                args=server_data.get("args", []),
-                env=server_data.get("env"),
-                enabled=server_data.get("enabled", True),
-                health_check=server_data.get("health_check"),
-                transport=server_data.get("transport", "stdio"),
-                url=server_data.get("url"),
-                headers=server_data.get("headers"),
-                auth=server_data.get("auth"),
-                timeout=timeout,
-            )
-            self.servers[config.name] = config
-
-    def save_config(self) -> None:
-        """Save current server configurations to JSON file."""
-        path = Path(self.config_path)
-        path.parent.mkdir(parents=True, exist_ok=True)
-
-        data = {
-            "servers": [
-                {
-                    "name": s.name,
-                    "command": s.command,
-                    "args": s.args,
-                    "env": s.env,
-                    "enabled": s.enabled,
-                    "health_check": s.health_check,
-                    "transport": s.transport,
-                    "url": s.url,
-                    "headers": s.headers,
-                    "auth": s.auth,
-                    "timeout": s.timeout,
-                }
-                for s in self.servers.values()
-            ]
-        }
-
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2)
-
-    def add_server(self, config: MCPServerConfig) -> None:
-        """Add or update an MCP server configuration."""
-        self.servers[config.name] = config
-        self.save_config()
-
-    def remove_server(self, name: str) -> bool:
-        """Remove an MCP server configuration."""
-        if name in self.servers:
-            del self.servers[name]
-            self.save_config()
-            return True
-        return False
 
     def get_connection_error(self, name: str) -> Optional[MCPConnectionError]:
         """返回某 server 最近一次连接失败的分类原因（成功连接后清空）。"""
@@ -376,9 +270,13 @@ class MCPAdapter:
                 init_timeout=config.timeout,
             )
             await client.__aenter__()
+            # 工具发现是连接判定的一部分：tools/list 失败即连接失败
+            # （fail-closed），绝不伪装成「已连接、零工具」。
+            self._tools_cache[name] = list(await client.list_tools())
         except Exception as exc:  # noqa: BLE001 - 需要按原因分类，不能直接放行
             error = await self._classify_failure(config, exc)
             self._connection_errors[name] = error
+            self._tools_cache.pop(name, None)
             logger.warning(
                 "MCP 连接失败",
                 extra={
@@ -401,7 +299,6 @@ class MCPAdapter:
 
         self.sessions[name] = client
         self._connection_errors.pop(name, None)
-        await self._refresh_cache(name)
         logger.info(
             "MCP 已连接",
             extra={"event": "mcp.server.connected", "mcp_server": name,
@@ -422,10 +319,7 @@ class MCPAdapter:
                            "detail": str(exc)},
                 )
 
-        # Clear caches
         self._tools_cache.pop(name, None)
-        self._resources_cache.pop(name, None)
-        self._prompts_cache.pop(name, None)
         self._connection_errors.pop(name, None)
 
     async def connect_all(self) -> Dict[str, bool]:
@@ -443,35 +337,18 @@ class MCPAdapter:
         for name in list(self.sessions.keys()):
             await self.disconnect_server(name)
 
-    async def _refresh_cache(self, name: str) -> None:
-        """Refresh cached capabilities for a server."""
-        client = self.sessions.get(name)
-        if not client:
-            return
-
-        try:
-            self._tools_cache[name] = list(await client.list_tools())
-            self._resources_cache[name] = list(await client.list_resources())
-            self._prompts_cache[name] = list(await client.list_prompts())
-        except Exception as exc:  # noqa: BLE001 - 单个能力缺失不应判连接失败
-            logger.warning(
-                "MCP 能力缓存刷新失败",
-                extra={"event": "mcp.cache.refresh_failed", "mcp_server": name,
-                       "detail": str(exc)},
-            )
-
-    # ----------------------------------------------------------------- queries
-    def get_all_tools(self) -> Dict[str, List[Tool]]:
-        """Get all tools from all connected servers."""
-        return self._tools_cache.copy()
-
-    def get_all_resources(self) -> Dict[str, List[Resource]]:
-        """Get all resources from all connected servers."""
-        return self._resources_cache.copy()
-
-    def get_all_prompts(self) -> Dict[str, List[Prompt]]:
-        """Get all prompts from all connected servers."""
-        return self._prompts_cache.copy()
+    async def list_tools(self, server_name: Optional[str] = None) -> Dict[str, List[Tool]]:
+        """工具发现（FastMCP tools/list 为唯一判定）；失败抛错不回空伪装。"""
+        if server_name is None:
+            return {k: list(v) for k, v in self._tools_cache.items()}
+        if server_name not in self._tools_cache:
+            client = self.sessions.get(server_name)
+            if client is None:
+                raise MCPConnectionError(
+                    server_name, MCPFailureReason.CONNECT,
+                    "尚未连接该 server，无法做工具发现")
+            self._tools_cache[server_name] = list(await client.list_tools())
+        return {server_name: list(self._tools_cache[server_name])}
 
     async def call_tool(
         self, server_name: str, tool_name: str, arguments: Dict[str, Any],
@@ -569,58 +446,6 @@ class MCPAdapter:
             structured_content=result.structured_content,
             is_error=result.is_error,
         ), secret_values)
-
-    async def read_resource(self, server_name: str, uri: str) -> ReadResourceResult:
-        """Read a resource from a specific server."""
-        client = self.sessions.get(server_name)
-        if not client:
-            raise ValueError(f"Not connected to server '{server_name}'")
-
-        contents = await client.read_resource(uri)
-        return ReadResourceResult(contents=list(contents))
-
-    async def get_prompt(
-        self,
-        server_name: str,
-        prompt_name: str,
-        arguments: Optional[Dict[str, str]] = None,
-    ) -> GetPromptResult:
-        """Get a prompt from a specific server."""
-        client = self.sessions.get(server_name)
-        if not client:
-            raise ValueError(f"Not connected to server '{server_name}'")
-
-        result = await client.get_prompt(prompt_name, arguments or {})
-        return GetPromptResult(
-            description=result.description,
-            messages=result.messages,
-        )
-
-    async def list_tools(self, server_name: Optional[str] = None) -> Dict[str, List[Tool]]:
-        """List tools from all servers or a specific server."""
-        if server_name:
-            if server_name not in self._tools_cache:
-                await self._refresh_cache(server_name)
-            return {server_name: self._tools_cache.get(server_name, [])}
-        return self.get_all_tools()
-
-    async def list_resources(
-        self, server_name: Optional[str] = None
-    ) -> Dict[str, List[Resource]]:
-        """List resources from all servers or a specific server."""
-        if server_name:
-            if server_name not in self._resources_cache:
-                await self._refresh_cache(server_name)
-            return {server_name: self._resources_cache.get(server_name, [])}
-        return self.get_all_resources()
-
-    async def list_prompts(self, server_name: Optional[str] = None) -> Dict[str, List[Prompt]]:
-        """List prompts from all servers or a specific server."""
-        if server_name:
-            if server_name not in self._prompts_cache:
-                await self._refresh_cache(server_name)
-            return {server_name: self._prompts_cache.get(server_name, [])}
-        return self.get_all_prompts()
 
     # -------------------------------------------------------- error classification
     async def _classify_failure(
@@ -905,44 +730,6 @@ def build_mcp_server(
     return server
 
 
-# Global adapter instance
-_adapter: Optional[MCPAdapter] = None
-
-
-def get_mcp_adapter(config_path: Optional[str] = None) -> MCPAdapter:
-    """Get the global MCP adapter instance."""
-    global _adapter
-    if _adapter is None:
-        _adapter = MCPAdapter(config_path)
-        _adapter.load_config()
-    return _adapter
-
-
-async def initialize_mcp(config_path: Optional[str] = None) -> MCPAdapter:
-    """Initialize MCP adapter and connect to all servers.
-
-    受 ``JARVIS_MCP_ADAPTER_ENABLED`` 控制：开关关闭（默认）时只返回适配器实例，
-    不建立任何连接，并留一条明确的 info 日志 —— 不做「静默不接线」。
-    """
-    adapter = get_mcp_adapter(config_path)
-    if not is_adapter_enabled():
-        logger.info(
-            "MCP 适配层未启用（只读配置，不建立连接）",
-            extra={"event": "mcp.adapter.disabled", "env": MCP_ADAPTER_ENABLED_ENV},
-        )
-        return adapter
-    await adapter.connect_all()
-    return adapter
-
-
-async def shutdown_mcp() -> None:
-    """Shutdown MCP adapter and disconnect all servers."""
-    global _adapter
-    if _adapter:
-        await _adapter.disconnect_all()
-        _adapter = None
-
-
 async def call_internal_tool(
     tool_name: str,
     arguments: Optional[Dict[str, Any]] = None,
@@ -1072,76 +859,3 @@ def call_internal_tool_sync(
     )
 
 
-async def run_health_checks(adapter: MCPAdapter, interval: int = 60) -> None:
-    """Run periodic health checks on all connected MCP servers.
-
-    Args:
-        adapter: MCPAdapter instance
-        interval: Check interval in seconds
-    """
-    import subprocess
-
-    while True:
-        try:
-            for name, config in adapter.servers.items():
-                if not config.enabled or not config.health_check:
-                    continue
-
-                if name not in adapter.sessions:
-                    # Server not connected, skip health check
-                    continue
-
-                hc = config.health_check
-                cmd = hc.get("command", [])
-                timeout = hc.get("timeout", 10)
-                retries = hc.get("retries", 3)
-
-                for attempt in range(retries):
-                    try:
-                        result = subprocess.run(
-                            cmd,
-                            capture_output=True,
-                            timeout=timeout,
-                            text=True,
-                        )
-                        if result.returncode == 0:
-                            logger.info(
-                                "MCP 健康检查通过",
-                                extra={"event": "mcp.health.passed", "mcp_server": name},
-                            )
-                            break
-                        logger.warning(
-                            "MCP 健康检查失败",
-                            extra={"event": "mcp.health.failed", "mcp_server": name,
-                                   "attempt": attempt + 1, "retries": retries,
-                                   "detail": (result.stderr or "").strip()},
-                        )
-                    except subprocess.TimeoutExpired:
-                        logger.warning(
-                            "MCP 健康检查超时",
-                            extra={"event": "mcp.health.timeout", "mcp_server": name,
-                                   "attempt": attempt + 1, "retries": retries},
-                        )
-                    except Exception as exc:  # noqa: BLE001 - 健康检查不允许打断循环
-                        logger.warning(
-                            "MCP 健康检查异常",
-                            extra={"event": "mcp.health.error", "mcp_server": name,
-                                   "attempt": attempt + 1, "retries": retries,
-                                   "detail": str(exc)},
-                        )
-
-                    if attempt < retries - 1:
-                        await asyncio.sleep(2)
-                else:
-                    logger.error(
-                        "MCP 健康检查多次失败",
-                        extra={"event": "mcp.health.exhausted", "mcp_server": name,
-                               "retries": retries},
-                    )
-        except Exception as exc:  # noqa: BLE001 - 健康检查循环必须存活
-            logger.error(
-                "MCP 健康检查循环异常",
-                extra={"event": "mcp.health.loop_error", "detail": str(exc)},
-            )
-
-        await asyncio.sleep(interval)

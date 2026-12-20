@@ -42,9 +42,11 @@ https://www.apache.org/licenses/LICENSE-2.0）。其 enterprise/ 目录为专有
 本项目未使用。
 ## Paperclip (MIT)
 
-Portions of `ui2-clean/index.html` (organization-chart layout and edge
-routing, adapted from `ui/src/pages/org-chart/layout.ts`; currency/token
-formatting, adapted from `ui/src/lib/utils.ts`) are derived from Paperclip
+Portions of `frontend/src/workbench/org-layout.ts` (organization-chart
+layout, edge routing and hierarchy judgement, adapted from
+`ui/src/pages/org-chart/layout.ts` and `server/src/services/agents.ts`)
+and of `ui2-clean/index.html` (currency/token formatting, adapted from
+`ui/src/lib/utils.ts`) are derived from Paperclip
 at commit 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77, under the MIT License:
 
 MIT License
