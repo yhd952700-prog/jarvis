@@ -3187,12 +3187,6 @@ Error generating stack: `+i.message+`
   var PROTOCOL_MAP = { "openai-compatible": "openai_chat",
     openai: "openai_chat", anthropic: "anthropic_messages",
     gemini: "gemini_generate", ollama: "ollama" };
-  function listProviders(spaceId) {
-    return request("/api/v2/model-hub/providers" + spaceQs(spaceId))
-      .then(function (data) {
-        return ((data && data.providers) || []).map(mapProvider).filter(Boolean);
-      });
-  }
   function createProvider(form) {
     form = form || {};
     var type = String(form.adapterType || form.type || "openai_compatible");
@@ -3231,10 +3225,6 @@ Error generating stack: `+i.message+`
     return request("/api/v2/model-hub/providers/" + encodeURIComponent(id),
       { method: "DELETE" }).then(function () { return true; });
   }
-  function discoverProviderModels(id) {
-    return request("/api/v2/model-hub/providers/" + encodeURIComponent(id) +
-      "/discover-models", { method: "POST", body: {}, timeoutMs: 60000 });
-  }
   function discoverPreview(form) {
     form = form || {};
     var dtype = String(form.adapterType || form.type || "openai_compatible");
@@ -3246,22 +3236,18 @@ Error generating stack: `+i.message+`
     return request("/api/v2/model-hub/discover-preview",
       { method: "POST", body: body, timeoutMs: 60000 });
   }
-  function listModelsAll() {
-    return request("/api/v2/model-hub/models").then(function (data) {
-      return (data && Array.isArray(data.models)) ? data.models : [];
-    });
-  }
   function createModel(providerId, upstreamId) {
     return request("/api/v2/model-hub/providers/" + encodeURIComponent(providerId) +
       "/models", { method: "POST",
         body: { upstream_model_id: String(upstreamId), source: "manual" } });
   }
-  function getGlobalDefault() {
-    return request("/api/v2/model-hub/global-default");
-  }
-  function setGlobalDefault(modelPk) {
+  /* 全局默认+全局备用单通道：fallback 省略=保持原备用，null=清除
+     （后端 model_fields_set 区分）；备用与默认同模型后端明确拒绝。 */
+  function setGlobalDefault(modelPk, fallbackPk) {
+    var body = { model_pk: modelPk || null };
+    if (fallbackPk !== undefined) body.fallback_model_pk = fallbackPk || null;
     return request("/api/v2/model-hub/global-default",
-      { method: "PUT", body: { model_pk: modelPk || null } });
+      { method: "PUT", body: body });
   }
 
 
@@ -4119,17 +4105,7 @@ Error generating stack: `+i.message+`
       agentId: o.agent_id ? String(o.agent_id) : "",
       isolated: !!spaceId && o.isolated !== false };
   }
-  function spaceQsB2(spaceId) {
-    return (spaceId === undefined || spaceId === null) ? ""
-      : "?space_id=" + encodeURIComponent(spaceId);
-  }
-  function putOwnershipB2(body, opts) {
-    if (!opts) return body;
-    if (opts.spaceId !== undefined) body.space_id = opts.spaceId;
-    if (opts.companyId !== undefined) body.company_id = opts.companyId;
-    if (opts.agentId !== undefined) body.agent_id = opts.agentId;
-    return body;
-  }
+  /* 归属/space 查询单权威：putOwnership/spaceQs（B2 重复实现已删）。 */
   function requestBlob(path, opts) {
     opts = opts || {};
     function once() {
@@ -4282,7 +4258,7 @@ Error generating stack: `+i.message+`
     if (opts.displayName) body.display_name = String(opts.displayName);
     if (opts.baseUrl) body.base_url = String(opts.baseUrl);
     if (opts.protocol) body.protocol = String(opts.protocol);
-    putOwnershipB2(body, opts);
+    putOwnership(body, opts);
     return request("/api/v2/model-hub/oauth/start", { method: "POST", body: body })
       .then(function (d) { return { authorizationUrl: String(d.authorization_url || ""), state: String(d.state || "") }; });
   }
@@ -4300,7 +4276,7 @@ Error generating stack: `+i.message+`
     if (opts.displayName) body.display_name = String(opts.displayName);
     if (opts.baseUrl) body.base_url = String(opts.baseUrl);
     if (opts.protocol) body.protocol = String(opts.protocol);
-    putOwnershipB2(body, opts);
+    putOwnership(body, opts);
     if (opts.error) body.error = String(opts.error);
     if (opts.errorDescription) body.error_description = String(opts.errorDescription).slice(0, 300);
     return request("/api/v2/model-hub/oauth/callback", { method: "POST", body: body, timeoutMs: 60000 })
@@ -4323,18 +4299,18 @@ Error generating stack: `+i.message+`
   }
   function refreshOAuth(providerId, spaceId) {
     return request("/api/v2/model-hub/providers/" + encodeURIComponent(providerId) +
-      "/oauth/refresh" + spaceQsB2(spaceId),
+      "/oauth/refresh" + spaceQs(spaceId),
       { method: "POST", body: {}, timeoutMs: 60000 })
       .then(function (d) { return { ok: !!d.ok, provider: mapProvider(d && d.provider) }; });
   }
   function setProviderOwnership(providerId, ownership) {
-    var body = putOwnershipB2({}, ownership || {});
+    var body = putOwnership({}, ownership || {});
     return request("/api/v2/model-hub/providers/" + encodeURIComponent(providerId),
       { method: "PATCH", body: body }).then(mapProvider);
   }
   function discoverModels(providerId, spaceId) {
     return request("/api/v2/model-hub/providers/" + encodeURIComponent(providerId) +
-      "/discover-models" + spaceQsB2(spaceId),
+      "/discover-models" + spaceQs(spaceId),
       { method: "POST", body: {}, timeoutMs: 60000 }).then(function (d) {
       return {
         discoverySupported: !!(d && d.discovery_supported),
@@ -4355,8 +4331,8 @@ Error generating stack: `+i.message+`
   }
   function loadModelHub(spaceId) {
     return Promise.all([
-      request("/api/v2/model-hub/providers" + spaceQsB2(spaceId)),
-      request("/api/v2/model-hub/models" + spaceQsB2(spaceId)).catch(function () { return { models: [] }; }),
+      request("/api/v2/model-hub/providers" + spaceQs(spaceId)),
+      request("/api/v2/model-hub/models" + spaceQs(spaceId)).catch(function () { return { models: [] }; }),
       request("/api/v2/model-hub/global-default").catch(function () { return {}; }),
       listSubscriptionPresets().catch(function () { return { presets: [], customOAuthSupported: false }; })
     ]).then(function (r) {
@@ -4368,21 +4344,24 @@ Error generating stack: `+i.message+`
       });
       var gd = r[2] || {};
       return { providers: providers, models: models,
-        globalDefault: { model: gd.model_pk || gd.default_model_pk || gd.model || "",
-          modelPk: gd.model_pk || gd.default_model_pk || "" },
+        globalDefault: { model: gd.model_pk || gd.default_model_pk || "",
+          modelPk: gd.model_pk || gd.default_model_pk || "",
+          fallbackPk: gd.fallback_model_pk || "",
+          fallbackInvalid: !!gd.fallback_invalid,
+          invalid: !!gd.invalid },
         presets: (r[3] && r[3].presets) || [],
         customOAuthSupported: !!(r[3] && r[3].customOAuthSupported) };
     });
   }
   function setConnectionOwnership(serviceId, ownership, visibleSpaceId) {
-    var body = putOwnershipB2({}, ownership || {});
+    var body = putOwnership({}, ownership || {});
     var qs = (visibleSpaceId === undefined || visibleSpaceId === null) ? ""
       : "?visible_space_id=" + encodeURIComponent(visibleSpaceId);
     return request("/v1/connection-center/" + encodeURIComponent(needIdB2(serviceId, "服务 ID")) +
       "/ownership" + qs, { method: "PUT", body: body });
   }
   function importVaultEntries(entries, ownership) {
-    var body = putOwnershipB2(
+    var body = putOwnership(
       { entries: Array.isArray(entries) ? entries : [] }, ownership);
     return request("/v1/vault/import", { method: "POST", body: body });
   }
@@ -5263,11 +5242,10 @@ Error generating stack: `+i.message+`
     uploadBotAvatar: uploadBotAvatar, deleteBotAvatar: deleteBotAvatar,
     botAvatarUrl: botAvatarUrl,
     setEmployeePaused: setEmployeePaused,
-    listProviders: listProviders, createProvider: createProvider,
+    createProvider: createProvider,
     patchProvider: patchProvider, deleteProvider: deleteProvider,
-    discoverProviderModels: discoverProviderModels,
-    discoverPreview: discoverPreview, listModelsAll: listModelsAll,
-    createModel: createModel, getGlobalDefault: getGlobalDefault,
+    discoverPreview: discoverPreview,
+    createModel: createModel,
     setGlobalDefault: setGlobalDefault,
     getPermissionProfile: getPermissionProfile,
     putPermissionProfile: putPermissionProfile,
@@ -6015,10 +5993,16 @@ function mhSpaces(){
  return {spaces:cs.map(c=>({spaceId:c.spaceId||"",name:c.name,current:!!(cur&&c.spaceId===cur.spaceId)})),
   defaultSpaceId:cur?cur.spaceId:""};
 }
+function mhPresetFor(name){
+ const presets=(typeof window!=="undefined"&&window.__mhPresets)||null;
+ if(!presets)return null;
+ return presets.find(x=>x.supported&&(x.displayName===name||name.includes(x.displayName)||x.displayName.includes(name.replace(/\s/g,""))))||false}
 function mhSnapshot(){
  const live=(typeof LIVE!=="undefined"&&LIVE);
  const sp=mhSpaces();
  return {live:!!live,
+  subs:["ChatGPT","Claude","Gemini"].map(name=>{const hit=live?mhPresetFor(name):null;
+   return {name:name,supported:hit===null?null:!!hit}}),
   notice:(typeof liveOAuthNotice!=="undefined"&&liveOAuthNotice)?{kind:liveOAuthNotice.kind,text:liveOAuthNotice.text}:null,
   providerTypes:PROVIDER_TYPES,spaces:sp.spaces,defaultSpaceId:sp.defaultSpaceId,
   providers:providers.map(p=>{
@@ -6027,11 +6011,15 @@ function mhSnapshot(){
    const own=(typeof ownNorm==="function")?ownNorm(p.ownership):{scope:"global_legacy",spaceId:""};
    return {id:p.provider_id,name:p.display_name||p.provider_type,type:p.provider_type,
     protocol:p.protocol||"openai-compatible",baseUrl:p.base_url||"",modelId:p.model_id||"",
-    models:(p.models||[]).map(m=>m.upstream_model_id||m),
+    models:(p.models||[]).map(m=>typeof m==="string"?{id:m,pk:"",isGlobal:false,isFallback:false}
+     :{id:m.upstream_model_id||"",pk:m.model_pk||"",
+       isGlobal:!!(live&&m.model_pk&&m.model_pk===window.__mhGlobalPk),
+       isFallback:!!(live&&m.model_pk&&m.model_pk===window.__mhFallbackPk)}),
     state:p.connection_state,stateLabel:st.n,stateColor:st.c,
     credentialPresent:!!(p.credential&&p.credential.present),isMock:!!p.is_mock,
     authKind:p.auth_kind||"",modelPk:p.model_pk||"",
     isGlobal:!!(live&&p.model_pk&&p.model_pk===window.__mhGlobalPk),
+    isFallback:!!(live&&p.model_pk&&p.model_pk===window.__mhFallbackPk),
     error:p.error?{code:p.error.code||"",message:p.error.message||""}:null,
     ownershipLabel:(typeof ownLabel==="function")?ownLabel(p.ownership):"",
     ownershipScope:own.scope,spaceId:own.spaceId||""};
@@ -6042,9 +6030,8 @@ function mhBridge(){
   onDismissNotice(){if(typeof liveOAuthDismiss==="function")liveOAuthDismiss()},
   onSubConnect(name,form){
    if(typeof LIVE!=="undefined"&&LIVE&&typeof liveSubConnect==="function"){
-    const presets=window.__mhPresets||[];
-    const hit=presets.find(x=>x.supported&&(x.displayName===name||name.includes(x.displayName)||x.displayName.includes(name.replace(/\s/g,""))));
-    if(!hit){toast(name+" 的官方授权入口后端未提供，先用下面 API Key 兜底");return}
+    const hit=mhPresetFor(name);
+    if(!hit){toast(name+" 的官方授权入口后端未提供（无可用应用 ID），先用下面 API Key 兜底");return}
     liveSubConnect(hit.id,form);return}
    toast(name+" 订阅连接为原型模拟，未真实连接、未保存任何凭证")},
   onCustomSub(form){
@@ -6080,9 +6067,11 @@ function mhBridge(){
    const key=(form.apiKey||"").trim(),modelId=form.modelId.trim();
    if(!key&&!modelId){toast("先填 API Key（或手动填模型编号），再添加供应商");throw new Error("empty")}
    if(typeof LIVE!=="undefined"&&LIVE){
-    try{const p=await JarvisAdapter.createProvider({type:form.type,
+    try{const c=((typeof state!=="undefined"&&state.companies)||[]).find(x=>x.spaceId===form.spaceId);
+     const p=await JarvisAdapter.createProvider({type:form.type,
       displayName:form.name.trim()||PROVIDER_TYPES.find(t=>t[0]===form.type)[1],
-      baseUrl:form.baseUrl.trim(),protocol:form.protocol,apiKey:key});
+      baseUrl:form.baseUrl.trim(),protocol:form.protocol,apiKey:key,
+      spaceId:form.spaceId||"",companyId:c?(c.companyId||c.id||""):""});
      if(modelId)await JarvisAdapter.createModel(p.provider_id,modelId);
      await mhSyncLive();toast("供应商已添加（真实后端，未验证；点测试连接验证）");
     }catch(e){toast("添加失败，未落库："+JarvisAdapter.errorText(e));throw e}
@@ -6098,7 +6087,8 @@ function mhBridge(){
   onTest(id){testProvider(id)},
   onDiscoverSaved(id){if(window.mhDiscoverSaved)mhDiscoverSaved(id)},
   onRefreshOAuth(id){if(typeof liveRefreshOAuth==="function")liveRefreshOAuth(id)},
-  onSetGlobal(id){if(window.mhSetGlobal)mhSetGlobal(id)},
+  onSetGlobal(id,pk){if(window.mhSetGlobal)mhSetGlobal(id,pk)},
+  onSetFallback(id,pk){if(window.mhSetFallback)mhSetFallback(id,pk)},
   onToggle(id){toggleProvider(id)},
   onRemove(id){removeProvider(id)},
   onSaveOwnership(id,spaceId){
@@ -7013,23 +7003,22 @@ window.confirmCreateCompany=function(name,members){
 
 /* ===== 模型中心模块接回（模块3）：live 时供应商/模型/全局默认走真后端，
    演示保持本地原型；订阅 OAuth 未接通明示。状态未验证不误显已连接。 ===== */
-window.__mhGlobalPk="";
+window.__mhGlobalPk="";window.__mhFallbackPk="";
 function mhLive(){return !!(window.JarvisAdapter&&JarvisAdapter.live)}
+/* 连接模型页单通道：供应商/模型/全局默认+备用/订阅预设只经
+   loadModelHub(当前 Space) 一次读齐（旧 listProviders/listModelsAll/
+   getGlobalDefault 无 Space 三请求双消费已删，防竞态覆盖与跨空间串读）。 */
 function mhSyncLive(){
- if(!mhLive()||!JarvisAdapter.listProviders)return Promise.resolve(false);
- return Promise.all([JarvisAdapter.listProviders(),JarvisAdapter.listModelsAll(),
-  JarvisAdapter.getGlobalDefault().catch(function(){return{}})]).then(function(r){
-  var list=r[0],models=r[1]||[],gd=r[2]||{};
-  var globalDefault={model:gd.model_pk||gd.default_model_pk||gd.model||""};
-  window.__mhGlobalPk=globalDefault.model;
+ if(!mhLive()||!JarvisAdapter.loadModelHub)return Promise.resolve(false);
+ return JarvisAdapter.loadModelHub(curSpaceId()).then(function(d){
+  window.__mhPresets=d.presets||[];
+  var gd=d.globalDefault||{};
+  window.__mhGlobalPk=gd.model||"";
+  window.__mhFallbackPk=gd.fallbackPk||"";
   /* 保存/设默认后横幅不得陈旧：已有全局默认模型即去掉未连接后缀 */
-  if(globalDefault.model){var bt=document.getElementById("liveBannerText");
+  if(gd.model){var bt=document.getElementById("liveBannerText");
    if(bt&&bt.textContent.indexOf("尚未连接模型")>=0&&window.liveBanner)liveBanner("","",false);}
-  list.forEach(function(p){
-   p.models=models.filter(function(m){return m.provider_id===p.provider_id});
-   if(p.models.length){p.model_id=p.models[0].upstream_model_id||"";p.model_pk=p.models[0].model_pk||""}
-  });
-  providers=list;renderModels();return true;
+  providers=d.providers;renderModels();return true;
  }).catch(function(e){
   if(window.toast)toast("模型中心加载失败："+JarvisAdapter.errorText(e));
   return false;
@@ -7037,20 +7026,32 @@ function mhSyncLive(){
 }
 function mhDiscoverSaved(id){
  if(!mhLive())return;
- JarvisAdapter.discoverProviderModels(id).then(function(r){
+ var p=providers.find(function(x){return x.provider_id===id});
+ var spaceId=(p&&typeof ownNorm==="function")?ownNorm(p.ownership).spaceId:"";
+ JarvisAdapter.discoverModels(id,spaceId).then(function(r){
   return mhSyncLive().then(function(){
    if(r&&r.error)toast("发现模型失败："+(r.error.code||"")+"："+(r.error.message||""));
-   else if(r&&r.discovery_supported===false)toast("该供应商不支持自动发现，请手动填模型编号");
-   else toast("已发现 "+(((r&&r.models)||[]).length)+" 个模型（真实后端）");
+   else if(r&&r.discoverySupported===false)toast("该供应商不支持自动发现，请手动填模型编号");
+   else toast("已发现 "+(((r&&r.discovered)||[]).length)+" 个模型（真实后端）");
   });
  }).catch(function(e){toast("发现模型失败："+JarvisAdapter.errorText(e))});
 }
-function mhSetGlobal(id){
+function mhSetGlobal(id,pk){
  if(!mhLive())return;
  var p=providers.find(function(x){return x.provider_id===id});
- if(!p||!p.model_pk){toast("该供应商还没有可用模型，先发现或手动添加");return}
- JarvisAdapter.setGlobalDefault(p.model_pk).then(function(){return mhSyncLive()})
+ var modelPk=pk||(p&&p.model_pk);
+ if(!modelPk){toast("该供应商还没有可用模型，先发现或手动添加");return}
+ if(modelPk===window.__mhFallbackPk){toast("该模型是当前全局备用，先把备用改成别的模型再设默认");return}
+ JarvisAdapter.setGlobalDefault(modelPk).then(function(){return mhSyncLive()})
  .then(function(){toast("已设为全局默认模型（真实后端）")})
+ .catch(function(e){toast("设置失败："+JarvisAdapter.errorText(e))});
+}
+function mhSetFallback(id,pk){
+ if(!mhLive())return;
+ if(pk&&pk===window.__mhGlobalPk){toast("全局备用不能与全局默认是同一模型");return}
+ JarvisAdapter.setGlobalDefault(window.__mhGlobalPk||null,pk||null)
+ .then(function(){return mhSyncLive()})
+ .then(function(){toast(pk?"已设为全局备用模型（真实后端）":"已清除全局备用模型（真实后端）")})
  .catch(function(e){toast("设置失败："+JarvisAdapter.errorText(e))});
 }
 if(window.JarvisClean&&JarvisClean.register){
@@ -7060,7 +7061,7 @@ if(window.JarvisClean&&JarvisClean.register){
    state:p.connection_state,verified:!!p.verified,model_id:p.model_id||""}})}
  });
 }
-window.mhSyncLive=mhSyncLive;window.mhDiscoverSaved=mhDiscoverSaved;window.mhSetGlobal=mhSetGlobal;
+window.mhSyncLive=mhSyncLive;window.mhDiscoverSaved=mhDiscoverSaved;window.mhSetGlobal=mhSetGlobal;window.mhSetFallback=mhSetFallback;
 if(mhLive())setTimeout(mhSyncLive,300);
 
 
@@ -9512,6 +9513,17 @@ function settingsSnapshot(){
    pointChat:localStorage.getItem("jarvis-point-chat")==="1",
    pointCombo:localStorage.getItem("jarvis-point-combo")||"alt-space",
    pointVoice:localStorage.getItem("jarvis-point-voice")==="1"},
+  modelDefaultDesc:(function(){
+   if(!live)return "新 Bot 使用的模型（原型未连接后端）";
+   var nameOf=function(pk){if(!pk)return "";
+    var ps=(typeof providers!=="undefined")?providers:[];
+    for(var i=0;i<ps.length;i++){var ms=ps[i].models||[];
+     for(var j=0;j<ms.length;j++)if(ms[j]&&ms[j].model_pk===pk)
+      return (ps[i].display_name||ps[i].provider_type)+" · "+(ms[j].upstream_model_id||"");}
+    return "已设置（模型不在当前空间列表）"};
+   var d=nameOf(window.__mhGlobalPk),f=nameOf(window.__mhFallbackPk);
+   if(!d)return "新 Bot 使用的模型：尚未设置全局默认，去连接模型设置";
+   return "新 Bot 使用的模型：默认 "+d+(f?" · 备用 "+f:" · 未设置备用")})(),
   apprDesc:"全部运行 / 先询问 / 从不询问 / 购买始终问"
    +(live?(apprTierSt.loaded?"（后端保存，重启保留）"
     :(apprTierSt.err?"（读取失败："+apprTierSt.err+"）":"（正在读取后端档位…）")):""),
@@ -11261,9 +11273,7 @@ async function ownSpaceSwitched(){
  try{
   const v=await JarvisAdapter.listVaultEntries({spaceId:curSpaceId()}).catch(()=>null);
   if(v&&window.JarvisVault)JarvisVault.open();
-  const mh=await JarvisAdapter.loadModelHub(curSpaceId()).catch(()=>null);
-  if(mh){window.__mhPresets=mh.presets||[];if(typeof providers!=="undefined")providers=mh.providers;
-   if(mh.globalDefault)window.__mhGlobalPk=mh.globalDefault.model||"";renderModels()}
+  if(window.mhSyncLive)await mhSyncLive().catch(()=>null);
   await JarvisAdapter.loadConnections(curSpaceId()).catch(()=>null);
   if(window.JarvisApps)JarvisApps.open();
  }catch(e){/* 各面自身加载会诚实报错，这里只做切空间重读触发 */}
@@ -11285,13 +11295,10 @@ async function liveSetProviderOwnership(pid,spaceId){
  try{await JarvisAdapter.setProviderOwnership(pid,own);toast("供应商归属已更新（后端已确认）："+ownLabel(own.spaceId?own:null));await liveLoadModelHub(true)}
  catch(e){toast("改归属失败："+_b2Err(e))}}
 async function liveLoadModelHub(force){
- if(!_b2Live())return false;
- try{const d=await JarvisAdapter.loadModelHub(curSpaceId());
-  window.__mhPresets=d.presets||[];
-  if(typeof providers!=="undefined")providers=d.providers;
-  if(d.globalDefault)window.__mhGlobalPk=d.globalDefault.model||"";
-  renderModels();return true;
- }catch(e){toast("模型中心加载失败："+_b2Err(e));return false}}
+ /* 单通道：与连接模型页共用 mhSyncLive（loadModelHub 当前 Space），
+    不再第二份读 providers/默认，避免双写竞态。 */
+ if(!_b2Live()||!window.mhSyncLive)return false;
+ return mhSyncLive()}
 /* ---- 订阅 OAuth（页内完成：同页跳官方授权，回跳 scrub+兑换+落模型页） ---- */
 let liveOAuthCaptured=null,liveOAuthProcessing=false,liveOAuthNotice=null;
 function liveOAuthRedirect(redirectUri){
