@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parent.parent
 def test_frontend_consumes_upgrade_status_counts():
     island = (ROOT / "frontend/src/workbench/settings-island.tsx") \
         .read_text(encoding="utf-8")
-    page = (ROOT / "ui2-clean/index.html").read_text(encoding="utf-8")
+    page = (ROOT / "ui2-clean/index.html").read_text(encoding="utf-8") + (ROOT / "ui2-clean/assets/host-settings.js").read_text(encoding="utf-8")  # host-modular 设置懒 chunk 同为宿主源
     # 岛行在位（桌面/手机同一岛，不新增一级入口）
     assert 't="更新"' in island
     assert "updateState" in island

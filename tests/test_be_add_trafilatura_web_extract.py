@@ -146,7 +146,7 @@ def test_knowledge_status_reports_web_extract_tier():
 
 
 def test_frontend_consumes_web_extract_tier_single_channel():
-    page = (ROOT / "ui2-clean/index.html").read_text(encoding="utf-8")
+    page = (ROOT / "ui2-clean/index.html").read_text(encoding="utf-8") + (ROOT / "ui2-clean/assets/host-settings.js").read_text(encoding="utf-8")  # host-modular 设置懒 chunk 同为宿主源
     # 既有 knowledgeStatus 单通道恰好一处宿主调用，不新增 adapter。
     assert page.count("A.knowledgeStatus()") == 1
     for label in ("网页正文提取已启用", "回落全文", "web_extract"):

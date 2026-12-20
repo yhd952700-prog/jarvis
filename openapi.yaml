@@ -372,6 +372,131 @@ components:
       - api_key
       title: ApiKeyConnectIn
       type: object
+    AppConnIn:
+      properties:
+        base_url:
+          default: ''
+          maxLength: 512
+          title: Base Url
+          type: string
+        service:
+          pattern: ^(jira|hubspot|zendesk)$
+          title: Service
+          type: string
+        space_id:
+          title: Space Id
+          type: string
+        token:
+          maxLength: 1024
+          minLength: 1
+          title: Token
+          type: string
+        username:
+          default: ''
+          maxLength: 255
+          title: Username
+          type: string
+      required:
+      - space_id
+      - service
+      - token
+      title: AppConnIn
+      type: object
+    AppCreateIn:
+      properties:
+        approval_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Approval Id
+        base_url:
+          default: ''
+          maxLength: 512
+          title: Base Url
+          type: string
+        body:
+          default: ''
+          maxLength: 20000
+          title: Body
+          type: string
+        email:
+          default: ''
+          maxLength: 320
+          title: Email
+          type: string
+        project_key:
+          default: ''
+          maxLength: 64
+          title: Project Key
+          type: string
+        service:
+          pattern: ^(jira|hubspot|zendesk)$
+          title: Service
+          type: string
+        space_id:
+          title: Space Id
+          type: string
+        title:
+          maxLength: 500
+          minLength: 1
+          title: Title
+          type: string
+        token:
+          maxLength: 1024
+          minLength: 1
+          title: Token
+          type: string
+        username:
+          default: ''
+          maxLength: 255
+          title: Username
+          type: string
+      required:
+      - space_id
+      - service
+      - token
+      - title
+      title: AppCreateIn
+      type: object
+    AppListIn:
+      properties:
+        base_url:
+          default: ''
+          maxLength: 512
+          title: Base Url
+          type: string
+        limit:
+          default: 20
+          title: Limit
+          type: integer
+        query:
+          default: ''
+          maxLength: 1000
+          title: Query
+          type: string
+        service:
+          pattern: ^(jira|hubspot|zendesk)$
+          title: Service
+          type: string
+        space_id:
+          title: Space Id
+          type: string
+        token:
+          maxLength: 1024
+          minLength: 1
+          title: Token
+          type: string
+        username:
+          default: ''
+          maxLength: 255
+          title: Username
+          type: string
+      required:
+      - space_id
+      - service
+      - token
+      title: AppListIn
+      type: object
     ApplyRequest:
       properties:
         confirm:
@@ -1053,6 +1178,28 @@ components:
       required:
       - file
       title: Body_knowledge_upload_document_v1_knowledge_documents_upload_post
+      type: object
+    Body_multimodal_perceive_v1_multimodal_perceive_post:
+      properties:
+        files:
+          items:
+            contentMediaType: application/octet-stream
+            type: string
+          title: Files
+          type: array
+        modalities:
+          items:
+            type: string
+          title: Modalities
+          type: array
+        note:
+          default: ''
+          title: Note
+          type: string
+      required:
+      - files
+      - modalities
+      title: Body_multimodal_perceive_v1_multimodal_perceive_post
       type: object
     Body_ocr_recognize_v1_ocr_recognize_post:
       properties:
@@ -6522,13 +6669,17 @@ components:
       type: object
     RunBody:
       properties:
+        agent_id:
+          default: ''
+          title: Agent Id
+          type: string
         outputs:
-          additionalProperties:
-            type: string
+          anyOf:
+          - additionalProperties:
+              type: string
+            type: object
+          - type: 'null'
           title: Outputs
-          type: object
-      required:
-      - outputs
       title: RunBody
       type: object
     RunCreate:
@@ -28810,6 +28961,214 @@ paths:
       tags:
       - ai-management
       - employees
+  /v1/enterprise/apps/create:
+    post:
+      operationId: apps_create_v1_enterprise_apps_create_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AppCreateIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Apps Create V1 Enterprise Apps Create Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Apps Create
+      tags:
+      - enterprise-apps
+  /v1/enterprise/apps/list:
+    post:
+      operationId: apps_list_v1_enterprise_apps_list_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AppListIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Apps List V1 Enterprise Apps List Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Apps List
+      tags:
+      - enterprise-apps
+  /v1/enterprise/apps/status:
+    get:
+      operationId: apps_status_v1_enterprise_apps_status_get
+      parameters:
+      - in: query
+        name: space_id
+        required: true
+        schema:
+          title: Space Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Apps Status V1 Enterprise Apps Status Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Apps Status
+      tags:
+      - enterprise-apps
+  /v1/enterprise/apps/test:
+    post:
+      operationId: apps_test_v1_enterprise_apps_test_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AppConnIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Apps Test V1 Enterprise Apps Test Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Apps Test
+      tags:
+      - enterprise-apps
   /v1/enterprise/mail/fetch:
     post:
       operationId: mail_fetch_v1_enterprise_mail_fetch_post
@@ -40958,6 +41317,104 @@ paths:
       summary: Test Saved Model
       tags:
       - models
+  /v1/multimodal/perceive:
+    post:
+      operationId: multimodal_perceive_v1_multimodal_perceive_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Body_multimodal_perceive_v1_multimodal_perceive_post'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Multimodal Perceive V1 Multimodal Perceive Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Multimodal Perceive
+      tags:
+      - multimodal
+  /v1/multimodal/status:
+    get:
+      operationId: multimodal_status_endpoint_v1_multimodal_status_get
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Multimodal Status Endpoint V1 Multimodal Status Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Multimodal Status Endpoint
+      tags:
+      - multimodal
   /v1/network/egress:
     get:
       description: '出站登记表的只读投影：「关于与隐私」页的清单与代码同源。
@@ -59391,6 +59848,86 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Post Llm Eval Score
+      tags:
+      - usage-summary
+  /v1/usage/metrics:
+    get:
+      description: '经营指标口径复算（数据分析预测模拟线）。
+
+
+        五指标+任务维度+预测呈现+方案真数据默认值，口径登记在
+
+        ``src.common.metrics_registry``，响应附 definitions 全文
+
+        可复算。纯读账本不落账；Space 门与 summary 同口径
+
+        （非成员中性 404）；任务行经 task_ledger 同 tasks_api
+
+        的 owners/visible 收敛。DuckDB 出口合并后任务聚合迁
+
+        单出口（线日志剩余项），口径不变。'
+      operationId: get_metrics_v1_usage_metrics_get
+      parameters:
+      - in: query
+        name: days
+        required: false
+        schema:
+          anyOf:
+          - maximum: 365
+            minimum: 1
+            type: integer
+          - type: 'null'
+          default: 30
+          title: Days
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Get Metrics V1 Usage Metrics Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Metrics
       tags:
       - usage-summary
   /v1/usage/report:

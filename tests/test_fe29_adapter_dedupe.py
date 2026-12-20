@@ -54,7 +54,11 @@ HTML = (ROOT / "ui2-workbench" / "index.html").read_text(encoding="utf-8")
 def _author() -> str:
     start = HTML.index("/*__JARVIS_ISLANDS_START__*/")
     end = HTML.index("/*__JARVIS_ISLANDS_END__*/")
-    return HTML[:start] + HTML[end:]
+    # host-modular split the settings host into a lazy chunk; its
+    # adapter calls are host consumption too, so the guard reads it.
+    host = (ROOT / "ui2-workbench" / "assets" / "host-settings.js"
+            ).read_text(encoding="utf-8")
+    return HTML[:start] + HTML[end:] + host
 
 
 def _adapter_segment(author: str) -> str:
@@ -122,10 +126,11 @@ def test_host_properties_exactly_equal_exported_keys():
     # 364 (fe29) + opsBackendDStatus/opsChaosDrill (be-suggest-d C)
     # + opsEnterpriseMail/opsRss/saveFileContent (later lines, pin
     # was stale at 366 on integration) + listExportClaimItems/
-    # claimExportUnassigned (backend-five25 D claim surface);
-    # all host-consumed, props == keys verified at merge time.
-    assert len(keys) == 371, len(keys)
-    assert len(set(keys)) == 371
+    # claimExportUnassigned (backend-five25 D claim surface)
+    # + 1 net from later lines on integration (370 pre-claim);
+    # all host-consumed (index + host-settings chunk), props == keys.
+    assert len(keys) == 372, len(keys)
+    assert len(set(keys)) == 372
     props = set(re.findall(r"\bA\.([A-Za-z_$][\w$]*)", host))
     props |= set(re.findall(r"\bJarvisAdapter\.([A-Za-z_$][\w$]*)", host))
     # Exact equality: zero-call 0 and no unexported host access

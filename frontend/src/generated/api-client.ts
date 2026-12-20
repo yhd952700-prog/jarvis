@@ -347,6 +347,10 @@ export const API_OPERATIONS: Record<string, ApiOperation> = {
   demoteprobationv1employeesnameprobationdemotepost: { method: "POST", path: "/v1/employees/{name}/probation/demote" },
   promoteprobationv1employeesnameprobationpromotepost: { method: "POST", path: "/v1/employees/{name}/probation/promote" },
   employeequalityv1employeesnamequalityget: { method: "GET", path: "/v1/employees/{name}/quality" },
+  appscreatev1enterpriseappscreatepost: { method: "POST", path: "/v1/enterprise/apps/create" },
+  appslistv1enterpriseappslistpost: { method: "POST", path: "/v1/enterprise/apps/list" },
+  appsstatusv1enterpriseappsstatusget: { method: "GET", path: "/v1/enterprise/apps/status" },
+  appstestv1enterpriseappstestpost: { method: "POST", path: "/v1/enterprise/apps/test" },
   mailfetchv1enterprisemailfetchpost: { method: "POST", path: "/v1/enterprise/mail/fetch" },
   maillistv1enterprisemaillistpost: { method: "POST", path: "/v1/enterprise/mail/list" },
   mailsendv1enterprisemailsendpost: { method: "POST", path: "/v1/enterprise/mail/send" },
@@ -561,6 +565,8 @@ export const API_OPERATIONS: Record<string, ApiOperation> = {
   setkeylimitsv1modelsmodelidlimitsput: { method: "PUT", path: "/v1/models/{model_id}/limits" },
   revokekeyv1modelsmodelidrevokepost: { method: "POST", path: "/v1/models/{model_id}/revoke" },
   testsavedmodelv1modelsmodelidtestpost: { method: "POST", path: "/v1/models/{model_id}/test" },
+  multimodalperceivev1multimodalperceivepost: { method: "POST", path: "/v1/multimodal/perceive" },
+  multimodalstatusendpointv1multimodalstatusget: { method: "GET", path: "/v1/multimodal/status" },
   getegressregistryv1networkegressget: { method: "GET", path: "/v1/network/egress" },
   getnetworkmessagesv1networkmessagesget: { method: "GET", path: "/v1/network/messages" },
   getresearchsettingv1networkresearchget: { method: "GET", path: "/v1/network/research" },
@@ -899,6 +905,7 @@ export const API_OPERATIONS: Record<string, ApiOperation> = {
   listbytaskv1usagebytaskget: { method: "GET", path: "/v1/usage/by-task" },
   getllmevalv1usagellmevalget: { method: "GET", path: "/v1/usage/llm-eval" },
   postllmevalscorev1usagellmevalscorepost: { method: "POST", path: "/v1/usage/llm-eval/score" },
+  getmetricsv1usagemetricsget: { method: "GET", path: "/v1/usage/metrics" },
   getreportv1usagereportget: { method: "GET", path: "/v1/usage/report" },
   getspendgatev1usagespendgateget: { method: "GET", path: "/v1/usage/spend-gate" },
   getsummaryv1usagesummaryget: { method: "GET", path: "/v1/usage/summary" },
@@ -1009,4 +1016,4 @@ export const API_OPERATIONS: Record<string, ApiOperation> = {
   getworkspacenamev1workspacenameget: { method: "GET", path: "/v1/workspace/name" },
   updateworkspacenamev1workspacenameput: { method: "PUT", path: "/v1/workspace/name" },
 };
-export const API_OPERATION_COUNT = 1007;
+export const API_OPERATION_COUNT = 1014;

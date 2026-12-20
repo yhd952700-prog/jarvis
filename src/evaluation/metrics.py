@@ -19,8 +19,10 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
+from rouge_score import rouge_scorer
+from sacrebleu.metrics import BLEU
+
 from src.common.percentile import percentile as _percentile_value
-from src.common.windowing import sliding_windows
 
 
 class MetricCategory(str, Enum):
@@ -81,19 +83,10 @@ def _tokenize(text: str) -> List[str]:
     return text.lower().split()
 
 
-def _ngrams(tokens: List[str], n: int) -> Counter:
-    """Compute n-gram counts.
-
-    Args:
-        tokens: List of tokens
-        n: N-gram size
-
-    Returns:
-        Counter of n-grams
-    """
-    # 滑动窗口唯一权威 src.common.windowing（more-itertools
-    # windowed）；非法 n fail-closed，不再造空/混形元组计数。
-    return Counter(sliding_windows(tokens, n))
+def _validate_order(value: int, name: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ValueError(f"{name} must be a positive integer")
+    return value
 
 
 def bleu_score(
@@ -103,56 +96,68 @@ def bleu_score(
     max_n: int = 4,
     weights: Optional[List[float]] = None,
 ) -> float:
-    """Compute BLEU score for text generation.
+    """Sentence BLEU (0-1) via sacrebleu, the BLEU sole authority.
 
-    Args:
-        reference: Reference text
-        hypothesis: Generated text
-        max_n: Maximum n-gram order
-        weights: Weights for each n-gram order
-
-    Returns:
-        BLEU score (0-1)
+    sacrebleu (Apache-2.0) computes tokenization (13a), clipped n-gram
+    precisions, brevity penalty and NIST exp smoothing; the hand-written
+    implementation is deleted.  Custom ``weights`` are applied to
+    sacrebleu's reported precisions/brevity penalty (sacrebleu itself is
+    uniform-weight only).  Fail-closed: non-positive ``max_n``, a weights
+    list whose length differs from ``max_n``, negative/non-finite weights,
+    or weights not summing to 1 raise ``ValueError`` (the deleted hand
+    code silently zip-truncated mismatched weights).
     """
-    if weights is None:
-        weights = [1.0 / max_n] * max_n
-
-    ref_tokens = _tokenize(reference)
-    hyp_tokens = _tokenize(hypothesis)
-
-    if not hyp_tokens or not ref_tokens:
+    max_n = _validate_order(max_n, "max_n")
+    if weights is not None:
+        if len(weights) != max_n:
+            raise ValueError("weights length must equal max_n")
+        if any(
+            isinstance(w, bool)
+            or not isinstance(w, (int, float))
+            or not math.isfinite(w)
+            or w < 0
+            for w in weights
+        ):
+            raise ValueError("weights must be finite and non-negative")
+        if not math.isclose(sum(weights), 1.0, rel_tol=0.0, abs_tol=1e-9):
+            raise ValueError("weights must sum to 1")
+    if not reference.strip() or not hypothesis.strip():
         return 0.0
+    metric = BLEU(
+        lowercase=True,
+        smooth_method="exp",
+        max_ngram_order=max_n,
+        effective_order=True,
+    )
+    result = metric.sentence_score(hypothesis, [reference])
+    if weights is None:
+        return min(1.0, max(0.0, float(result.score) / 100.0))
+    precisions = [float(p) / 100.0 for p in result.precisions[:max_n]]
+    if len(precisions) < max_n:
+        precisions += [0.0] * (max_n - len(precisions))
+    if any(p <= 0.0 and w > 0.0 for p, w in zip(precisions, weights, strict=True)):
+        return 0.0
+    log_sum = sum(w * math.log(p) for p, w in zip(precisions, weights, strict=True) if w > 0.0)
+    return min(1.0, max(0.0, float(result.bp) * math.exp(log_sum)))
 
-    # Brevity penalty
-    bp = min(1.0, math.exp(1 - len(ref_tokens) / len(hyp_tokens)))
 
-    # Modified precision for each n-gram order
-    precisions = []
-    for n in range(1, max_n + 1):
-        ref_ngrams = _ngrams(ref_tokens, n)
-        hyp_ngrams = _ngrams(hyp_tokens, n)
+def _rouge(reference: str, hypothesis: str, rouge_type: str) -> Dict[str, float]:
+    """ROUGE via rouge-score (Apache-2.0, Google), the ROUGE sole authority.
 
-        if not hyp_ngrams:
-            precisions.append(0.0)
-            continue
-
-        clipped = 0
-        total = 0
-        for ngram, count in hyp_ngrams.items():
-            clipped += min(count, ref_ngrams.get(ngram, 0))
-            total += count
-
-        precisions.append(clipped / total if total > 0 else 0.0)
-
-    # Geometric mean with weights
-    log_sum = 0.0
-    for p, w in zip(precisions, weights):
-        if p > 0:
-            log_sum += w * math.log(p)
-        else:
-            return 0.0
-
-    return bp * math.exp(log_sum)
+    rouge-score replicates the original Perl ROUGE (word-character
+    tokenization, no stemming here to preserve the prior contract); the
+    hand-written n-gram overlap and LCS dynamic-programming table are
+    deleted.
+    """
+    if not reference.strip() or not hypothesis.strip():
+        return {"precision": 0.0, "recall": 0.0, "f1": 0.0}
+    scorer = rouge_scorer.RougeScorer([rouge_type], use_stemmer=False)
+    score = scorer.score(reference, hypothesis)[rouge_type]
+    return {
+        "precision": float(score.precision),
+        "recall": float(score.recall),
+        "f1": float(score.fmeasure),
+    }
 
 
 def rouge_n(
@@ -161,82 +166,17 @@ def rouge_n(
     *,
     n: int = 1,
 ) -> Dict[str, float]:
-    """Compute ROUGE-N score.
-
-    Args:
-        reference: Reference text
-        hypothesis: Generated text
-        n: N-gram size
-
-    Returns:
-        Dictionary with precision, recall, and f1
-    """
-    ref_tokens = _tokenize(reference)
-    hyp_tokens = _tokenize(hypothesis)
-
-    if not ref_tokens or not hyp_tokens:
-        return {"precision": 0.0, "recall": 0.0, "f1": 0.0}
-
-    ref_ngrams = _ngrams(ref_tokens, n)
-    hyp_ngrams = _ngrams(hyp_tokens, n)
-
-    overlap = 0
-    for ngram, count in hyp_ngrams.items():
-        overlap += min(count, ref_ngrams.get(ngram, 0))
-
-    precision = overlap / sum(hyp_ngrams.values()) if hyp_ngrams else 0.0
-    recall = overlap / sum(ref_ngrams.values()) if ref_ngrams else 0.0
-
-    f1 = (
-        2 * precision * recall / (precision + recall)
-        if (precision + recall) > 0
-        else 0.0
-    )
-
-    return {"precision": precision, "recall": recall, "f1": f1}
+    """Compute ROUGE-N precision/recall/f1 via rouge-score."""
+    n = _validate_order(n, "n")
+    return _rouge(reference, hypothesis, f"rouge{n}")
 
 
 def rouge_l(
     reference: str,
     hypothesis: str,
 ) -> Dict[str, float]:
-    """Compute ROUGE-L (Longest Common Subsequence) score.
-
-    Args:
-        reference: Reference text
-        hypothesis: Generated text
-
-    Returns:
-        Dictionary with precision, recall, and f1
-    """
-    ref_tokens = _tokenize(reference)
-    hyp_tokens = _tokenize(hypothesis)
-
-    if not ref_tokens or not hyp_tokens:
-        return {"precision": 0.0, "recall": 0.0, "f1": 0.0}
-
-    # LCS length
-    m, n = len(ref_tokens), len(hyp_tokens)
-    dp = [[0] * (n + 1) for _ in range(m + 1)]
-
-    for i in range(1, m + 1):
-        for j in range(1, n + 1):
-            if ref_tokens[i - 1] == hyp_tokens[j - 1]:
-                dp[i][j] = dp[i - 1][j - 1] + 1
-            else:
-                dp[i][j] = max(dp[i - 1][j], dp[i][j - 1])
-
-    lcs_length = dp[m][n]
-
-    precision = lcs_length / n if n > 0 else 0.0
-    recall = lcs_length / m if m > 0 else 0.0
-    f1 = (
-        2 * precision * recall / (precision + recall)
-        if (precision + recall) > 0
-        else 0.0
-    )
-
-    return {"precision": precision, "recall": recall, "f1": f1}
+    """Compute ROUGE-L precision/recall/f1 via rouge-score."""
+    return _rouge(reference, hypothesis, "rougeL")
 
 
 def meteor_score(
@@ -468,64 +408,30 @@ def code_bleu(
     *,
     max_n: int = 4,
 ) -> float:
-    """Compute CodeBLEU score for code generation.
+    """Code-token BLEU (0-1) via sacrebleu over code tokens.
 
-    Simplified implementation focusing on n-gram matching.
-    Full CodeBLEU includes syntax matching and data flow.
-
-    Args:
-        reference: Reference code
-        hypothesis: Generated code
-        max_n: Maximum n-gram order
-
-    Returns:
-        CodeBLEU score (0-1)
+    Code-specific tokenization (identifiers/numbers/punctuation) is the
+    JARVIS fact-extraction surface; the BLEU judgement itself is
+    sacrebleu's (``tokenize="none"`` over the pre-tokenized stream), the
+    same sole authority as :func:`bleu_score`.  The hand-written clipped
+    precision / brevity-penalty copy is deleted.  This remains a
+    token-BLEU approximation, not full CodeBLEU syntax/data-flow scoring.
     """
-    # Use token-based BLEU with code-specific tokenization
-    def code_tokenize(code: str) -> List[str]:
-        """Simple code tokenizer."""
-        # Split on whitespace and punctuation boundaries
-        tokens = re.findall(
-            r"[A-Za-z_][A-Za-z0-9_]*|[0-9]+|[^\sA-Za-z0-9_]",
-            code,
-        )
-        return [t for t in tokens if t.strip()]
-
-    ref_tokens = code_tokenize(reference)
-    hyp_tokens = code_tokenize(hypothesis)
-
+    max_n = _validate_order(max_n, "max_n")
+    token_pattern = r"[A-Za-z_][A-Za-z0-9_]*|[0-9]+|[^\sA-Za-z0-9_]"
+    ref_tokens = re.findall(token_pattern, reference)
+    hyp_tokens = re.findall(token_pattern, hypothesis)
     if not ref_tokens or not hyp_tokens:
         return 0.0
-
-    # Brevity penalty
-    bp = min(1.0, math.exp(1 - len(ref_tokens) / len(hyp_tokens)))
-
-    precisions = []
-    for n in range(1, max_n + 1):
-        ref_ngrams = _ngrams(ref_tokens, n)
-        hyp_ngrams = _ngrams(hyp_tokens, n)
-
-        if not hyp_ngrams:
-            precisions.append(0.0)
-            continue
-
-        clipped = 0
-        total = 0
-        for ngram, count in hyp_ngrams.items():
-            clipped += min(count, ref_ngrams.get(ngram, 0))
-            total += count
-
-        precisions.append(clipped / total if total > 0 else 0.0)
-
-    log_sum = 0.0
-    weights = [1.0 / max_n] * max_n
-    for p, w in zip(precisions, weights):
-        if p > 0:
-            log_sum += w * math.log(p)
-        else:
-            return 0.0
-
-    return bp * math.exp(log_sum)
+    metric = BLEU(
+        lowercase=False,
+        tokenize="none",
+        smooth_method="exp",
+        max_ngram_order=max_n,
+        effective_order=True,
+    )
+    result = metric.sentence_score(" ".join(hyp_tokens), [" ".join(ref_tokens)])
+    return min(1.0, max(0.0, float(result.score) / 100.0))
 
 
 # ======================================================================

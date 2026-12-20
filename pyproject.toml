@@ -175,7 +175,19 @@ dependencies = [
     # tzlocal 已在树内（charset-normalizer 锁 3.5.2 须随锁再生抬到
     # >=3.5.3）。锁/SBOM/NOTICE 再生归合并协调员。
     "trafilatura>=2.4.0,<3.0.0",
-    # 启动器 scripts/start_jarvis.py 用它把仓库根 .env 载入进程环境
+    # json-repair：LLM 畸形 JSON 修复唯一权威（2026-12-20 小众成熟
+    # 开源线 B 分片 A 真装入，单出口 src/common/llm_json.py，删
+    # llm_support 手写围栏/raw_decode 扫描 + goal_task_graph 手写
+    # 正则提取；MIT，实测 0.64.10，零运行时依赖纯 Python wheel，
+    # 上游要求只钉主版本故 <1.0.0；锁/SBOM/NOTICE 同步本片）。
+    "json-repair>=0.64.0,<1.0.0",    # python-frontmatter：SKILL.md frontmatter 分界+解析唯一权威
+    # （2026-12-20 小众成熟开源线 B 分片 B 真装入；MIT，实测 1.3.0
+    # wheel METADATA License-Expression: MIT，仅依赖已在册 PyYAML；
+    # 单出口 src/common/skill_frontmatter.py 硬ened YAML handler：
+    # 恰好三横线分界、bool 词保字面、锚点别名拒绝；删
+    # gateway/skill_import 与 hermes/skill_draft 两处手写分界循环，
+    # 判定语义仍 JARVIS/TS 核心。锁/SBOM/NOTICE 同步本批）。
+    "python-frontmatter>=1.3.0,<2.0.0",    # 启动器 scripts/start_jarvis.py 用它把仓库根 .env 载入进程环境
     # （SECRET_KEY / APP_ENV 对网关可见），失败时回退到已导出的环境变量。
     # requirements.txt 早已锁进该包，这里补齐声明，避免"能 import 却未声明"。
     # 另为 .env/app.env 文件解析唯一权威（2026-12-19 全球扩展第十六批
@@ -331,6 +343,14 @@ dependencies = [
     # 权威。锁再生（uv.lock/requirements/SBOM）归合并协调员串行，
     # 本片只改声明、不碰锁文件（与历批同口径）。
     "opik>=2.5.0,<3.0.0",
+    # sacrebleu + rouge-score：文本生成指标唯一权威（2026-12-20
+    # oss-niche-be 分片 C 真装入；实测 sacrebleu 2.6.0 / rouge-score
+    # 0.1.2，均 Apache-2.0）。src/evaluation/metrics.py 的 bleu_score /
+    # code_bleu 委托 sacrebleu，rouge_n / rouge_l 委托 rouge-score
+    # （use_stemmer=False）；手写 BLEU/ROUGE/LCS 已删。生产默认依赖
+    # （非 extra）；传递 tabulate/absl-py/nltk 已登记 oss-registry。
+    "sacrebleu>=2.6.0,<3.0.0",
+    "rouge-score>=0.1.2,<0.2.0",
     # langgraph/langchain* 已于 B-15 整组移除（shadow 循环已删，src/ 零 import）。
     # langfuse 已于 2026-12-17（P0-2）从依赖中移除：唯一引用方是未接线的
     # 遗留包 src/adapters/observability/（自标 LEGACY/NOT WIRED，且用的是

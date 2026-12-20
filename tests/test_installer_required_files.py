@@ -8,7 +8,7 @@
   * ``installer/jarvis.iss`` 装后核对块（REQUIRED-FILES-CHECK 标记内，
     第二十批 C 补：Inno 是 CI 真安装器，此前无装后核对）；
   * ``packaging/stage_payload.py`` 的 ``_INSTALL_REQUIRED_PATHS``（打包时对
-    这 17 项逐项算 SHA256 写进随包的 ``install-manifest.json``）。
+    这 16 项逐项算 SHA256 写进随包的 ``install-manifest.json``）。
 
 另钉住双引擎根传播（第二十批 C）：升级器 INSTALL_ROOTS 覆盖升级包
 全部根、双引擎三根严格剪枝、ISS [InstallDelete] 整根清、生命周期
@@ -17,8 +17,9 @@ E2E L01 验双引擎六件；第二十一批 C 补齐其余安装面同口径：
 ISS [UninstallDelete] 卸载整根删、L07/L11 种旧件真机核对。
 
 另钉住两处防护：
-  * NSI ``.onInit`` 的注册表旧路径探测只用三件（src/__init__.py、
-    runtime/pythonw.exe、console/index.html），且是清单的子集；
+  * NSI ``.onInit`` 的注册表旧路径探测用 src/__init__.py +
+    runtime/pythonw.exe + 前端标志任一（ui2-workbench/index.html
+    或旧 console/index.html，外部兼容）；
   * NSI 不再含 ``InstallDirRegKey``（盲目沿用旧值是 0.8.0 真机首装失败
     的根因之一），且有 ``.onVerifyInstDir`` 拦截 D:\\JarvisData；
   * PS1 的缺失报错必须提示检查杀毒软件隔离区。
@@ -38,10 +39,12 @@ PS1 = ROOT / "Install-Jarvis.ps1"
 NSI = ROOT / "installer" / "jarvis-setup.nsi"
 STAGE_PAYLOAD = ROOT / "packaging" / "stage_payload.py"
 
-#: .onInit 注册表旧路径探测的三件（任务书指定）。
+#: .onInit 注册表旧路径探测（第三十一批步3：前端标志任一，
+#: 旧 console 标志只作外部兼容识别、不在必备清单内）。
 ONINIT_PROBE = {
     "src/__init__.py",
     "runtime/pythonw.exe",
+    "ui2-workbench/index.html",
     "console/index.html",
 }
 
@@ -164,8 +167,9 @@ def test_canonical_list_matches_stage_payload():
 def test_nsi_oninit_probe_is_subset():
     canonical = set(_canonical_paths())
     probe = _nsi_oninit_probe_paths()
-    assert set(probe) == ONINIT_PROBE, f".onInit 探测三件不符：{sorted(probe)}"
-    assert set(probe) <= canonical, ".onInit 探测项超出清单"
+    assert set(probe) == ONINIT_PROBE, f".onInit 探测不符：{sorted(probe)}"
+    # 除旧 console 兼容标志外，探测项须在必备清单内。
+    assert set(probe) - {"console/index.html"} <= canonical, ".onInit 探测项超出清单"
 
 
 def test_nsi_registry_guards():

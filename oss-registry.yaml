@@ -339,6 +339,63 @@ components:
     action: >-
       LLM 评估唯一权威（本地指标面）。锁再生/SBOM/NOTICE 归合并
       协调员串行；升级须重跑 tests/test_llm_eval_opik.py。
+  - name: sacrebleu
+    import_name: sacrebleu
+    license: Apache-2.0
+    category: observability
+    used: "yes"
+    risk: low
+    action: >-
+      BLEU 文本指标唯一权威（2026-12-20 oss-niche-be 分片 C 真装入；
+      实测 2.6.0，dist-info License-Expression Apache-2.0）。
+      src/evaluation/metrics.py bleu_score/code_bleu 委托 sacrebleu
+      BLEU（13a 分词、截断精度、简短惩罚、NIST exp 平滑；代码面
+      tokenize="none" 预分词流），手写 BLEU 已删。pyproject 生产默认
+      直接声明 sacrebleu>=2.6.0,<3.0.0；ja/ko mecab extras 不装。
+  - name: rouge-score
+    import_name: rouge_score
+    license: Apache-2.0
+    category: observability
+    used: "yes"
+    risk: low
+    action: >-
+      ROUGE 文本指标唯一权威（2026-12-20 oss-niche-be 分片 C 真装入；
+      实测 0.1.2，包内声明 Apache 2.0，Google rouge-opensource 维护、
+      复刻原 Perl ROUGE）。src/evaluation/metrics.py rouge_n/rouge_l
+      委托 RougeScorer(use_stemmer=False)，手写 n-gram 重叠与 LCS
+      动态规划表已删。pyproject 生产默认直接声明
+      rouge-score>=0.1.2,<0.2.0。
+  - name: tabulate
+    import_name: tabulate
+    license: MIT
+    category: observability
+    used: "no"
+    risk: low
+    action: >-
+      sacrebleu 2.6.0 传递依赖（实测 0.10.0，dist-info
+      License-Expression MIT）；src 不直接 import，登记以便
+      SBOM/许可证清单对齐。
+  - name: absl-py
+    import_name: absl
+    license: Apache-2.0
+    category: observability
+    used: "no"
+    risk: low
+    action: >-
+      rouge-score 0.1.2 传递依赖（实测 2.5.1，dist-info
+      License-Expression Apache-2.0）；src 不直接 import，登记以便
+      SBOM/许可证清单对齐。
+  - name: nltk
+    import_name: nltk
+    license: Apache-2.0
+    category: observability
+    used: "no"
+    risk: low
+    action: >-
+      rouge-score 0.1.2 传递依赖（解析实测 3.10.4，Apache-2.0；
+      rouge_score.tokenizers 顶层 import nltk.stem.porter 故随包
+      必装，但 use_stemmer=False 不用词干/语料，不下载 NLTK data）；
+      src 不直接 import，登记以便 SBOM/许可证清单对齐。
   - name: boto3-stubs
     import_name: boto3_stubs
     license: MIT
@@ -560,6 +617,13 @@ components:
     risk: low
     action: "XML 解析唯一权威（2026-12-19 全球扩展第十七批分片 A 真替换 src 内四处标准库 ElementTree.fromstring 不可信 XML 解析，单出口 src/common/xml_parse.py 硬化解析器：resolve_entities=False/no_network/load_dtd=False/huge_tree=False、任何 DOCTYPE 与实体节点 fail-closed 拒绝；随包锁 6.1.3，pyproject 直接声明 lxml>=6.0.0，锁再生留合并协调员只差直接依赖边。此前仅 python-docx 传递依赖、src 零 import）。第二十七批分片 A 扩面为 HTML 文本提取唯一权威（单出口 src/common/html_text.py 委托 lxml.html 硬化解析，删 knowledge/extractors 手写 _HtmlTextParser 回调状态机；声明已在位无需锁再生）。"
 
+  - name: json-repair
+    import_name: json_repair
+    license: MIT
+    category: agent-runtime
+    used: "yes"
+    risk: low
+    action: "LLM 畸形 JSON 修复唯一权威（2026-12-20 小众线 B 分片 A 真装入；实测 0.64.10 MIT、零运行时依赖，单出口 src/common/llm_json.py，删 llm_support 手写扫描与 goal_task_graph 手写正则；pyproject 直接声明 json-repair>=0.64.0,<1.0.0，requirements 锁 0.64.10）。"
   - name: trafilatura
     import_name: trafilatura
     license: Apache-2.0
@@ -761,11 +825,11 @@ components:
     used: "yes"
     risk: low
     action: >-
-      保持；注意始终使用 yaml.safe_load。YAML/frontmatter 解析唯一权威
-      （gateway/skill_import.split_frontmatter 与
-      integrations/hermes/skill_draft.parse_skill_markdown 均委托
-      PyYAML，后者手写逐行解析已于 2026-12-19 全球扩展第九批分片 A
-      删除，含 bool 词 slug 保字面与锚点别名拒绝；同批分片 B
+      保持；注意始终使用 yaml.safe_load。YAML 解析权威（frontmatter 分界+解析唯一权威为
+      python-frontmatter 单出口 src/common/skill_frontmatter.py，
+      其硬ened handler 委托本包 SafeLoader，含 bool 词 slug 保字面
+      与锚点别名拒绝；gateway/skill_import 与 hermes/skill_draft
+      两处手写分界已于 2026-12-20 小众线 B 分片 B 删除；同批分片 B
       src/config_manager configs/*.yml 手写 regex 解析已删，改
       safe_load，与 logging_config/skill_import/gateway 同面）
   - name: packaging
@@ -1303,6 +1367,13 @@ components:
     used: "yes"
     risk: low
     action: "src/common/env_file.py 单出口唯一 .env/app.env 文件解析权威（第十六批 B 删 config_manager/app_env_secrets/backup_manager/jwt_handler/upgrade-compat 五处手写 partition/split+strip 引号解析，interpolate=False 密钥字面保真；desktop/service load_dotenv 同一权威）；pyproject 已直接声明 python-dotenv>=1.0.0、锁 1.2.4，随包实测 1.2.4。"
+  - name: python-frontmatter
+    import_name: frontmatter
+    license: "MIT"
+    category: skills
+    used: "yes"
+    risk: low
+    action: "SKILL.md frontmatter 分界+解析唯一权威（2026-12-20 小众成熟开源线 B 分片 B 真装入；实测 1.3.0 wheel METADATA License-Expression: MIT，仅依赖已在册 PyYAML；单出口 src/common/skill_frontmatter.py 硬ened YAML handler：恰好三横线分界、bool 词保字面、锚点别名拒绝；删 gateway/skill_import 与 integrations/hermes/skill_draft 两处手写分界循环，判定语义仍 JARVIS/TS 核心；pyproject 直接声明 python-frontmatter>=1.3.0,<2.0.0，requirements/uv.lock 锁 1.3.0，SBOM/NOTICE 同步本批）。"
   - name: python-multipart
     import_name: python_multipart
     license: "Apache-2.0"

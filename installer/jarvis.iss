@@ -1861,7 +1861,7 @@ var
   I: Integer;
 begin
   { ; REQUIRED-FILES-CHECK-BEGIN }
-  SetArrayLength(RequiredFiles, 17);
+  SetArrayLength(RequiredFiles, 16);
   RequiredFiles[0] := 'src\__init__.py';
   RequiredFiles[1] := 'src\gateway\__init__.py';
   RequiredFiles[2] := 'src\desktop\__init__.py';
@@ -1870,15 +1870,14 @@ begin
   RequiredFiles[5] := 'runtime\python.exe';
   RequiredFiles[6] := 'runtime\pythonw.exe';
   RequiredFiles[7] := 'scripts\jarvis_desktop.py';
-  RequiredFiles[8] := 'console\index.html';
-  RequiredFiles[9] := 'ui2-workbench\index.html';
-  RequiredFiles[10] := 'START-HERE.txt';
-  RequiredFiles[11] := 'sidecar\src\server.ts';
-  RequiredFiles[12] := 'go-engine\bin\jarvis-go-engine.exe';
-  RequiredFiles[13] := 'runtime-node\node.exe';
-  RequiredFiles[14] := 'runtime-node\LICENSE';
-  RequiredFiles[15] := 'packaging\dual-engine-manifest.json';
-  RequiredFiles[16] := 'compliance\DUAL-ENGINE-SBOM.json';
+  RequiredFiles[8] := 'ui2-workbench\index.html';
+  RequiredFiles[9] := 'START-HERE.txt';
+  RequiredFiles[10] := 'sidecar\src\server.ts';
+  RequiredFiles[11] := 'go-engine\bin\jarvis-go-engine.exe';
+  RequiredFiles[12] := 'runtime-node\node.exe';
+  RequiredFiles[13] := 'runtime-node\LICENSE';
+  RequiredFiles[14] := 'packaging\dual-engine-manifest.json';
+  RequiredFiles[15] := 'compliance\DUAL-ENGINE-SBOM.json';
   { ; REQUIRED-FILES-CHECK-END }
   Missing := '';
   for I := 0 to GetArrayLength(RequiredFiles) - 1 do
