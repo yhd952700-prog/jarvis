@@ -1,67 +1,11 @@
 {
-  "count": 237,
+  "count": 227,
   "items": [
     {
-      "license": "MIT",
-      "name": "@fullcalendar/core",
-      "registered": true,
-      "risk": "low",
-      "version": "6.1.15"
-    },
-    {
-      "license": "MIT",
-      "name": "@fullcalendar/daygrid",
-      "registered": true,
-      "risk": "low",
-      "version": "6.1.15"
-    },
-    {
-      "license": "MIT",
-      "name": "@fullcalendar/list",
-      "registered": true,
-      "risk": "low",
-      "version": "6.1.15"
-    },
-    {
-      "license": "MIT",
-      "name": "@fullcalendar/react",
-      "registered": true,
-      "risk": "low",
-      "version": "6.1.15"
-    },
-    {
-      "license": "MIT",
-      "name": "@tanstack/react-table",
-      "registered": true,
-      "risk": "low",
-      "version": "8.21.3"
-    },
-    {
-      "license": "MIT",
-      "name": "@tanstack/react-virtual",
-      "registered": true,
-      "risk": "low",
-      "version": "3.15.4"
-    },
-    {
-      "license": "MIT",
-      "name": "@tanstack/table-core",
-      "registered": true,
-      "risk": "low",
-      "version": "8.21.3"
-    },
-    {
-      "license": "MIT",
-      "name": "@tanstack/virtual-core",
-      "registered": true,
-      "risk": "low",
-      "version": "3.22.2"
-    },
-    {
-      "license": "Apache-2.0",
+      "license": "UNREGISTERED",
       "name": "a2a-sdk",
-      "registered": true,
-      "risk": "low",
+      "registered": false,
+      "risk": "unknown",
       "version": "1.4.0"
     },
     {
@@ -86,10 +30,10 @@
       "version": "3.14.5"
     },
     {
-      "license": "ISC",
+      "license": "UNREGISTERED",
       "name": "aiologic",
-      "registered": true,
-      "risk": "low",
+      "registered": false,
+      "risk": "unknown",
       "version": "0.17.1"
     },
     {
@@ -119,13 +63,6 @@
       "registered": true,
       "risk": "low",
       "version": "0.8.0"
-    },
-    {
-      "license": "MIT",
-      "name": "anser",
-      "registered": true,
-      "risk": "low",
-      "version": "2.4.0"
     },
     {
       "license": "Apache-2.0",
@@ -265,7 +202,7 @@
       "name": "charset-normalizer",
       "registered": true,
       "risk": "low",
-      "version": "3.5.2"
+      "version": "3.5.3"
     },
     {
       "license": "BSD-3-Clause",
@@ -296,6 +233,13 @@
       "version": "1.5.0"
     },
     {
+      "license": "Apache-2.0",
+      "name": "courlan",
+      "registered": true,
+      "risk": "low",
+      "version": "1.5.0"
+    },
+    {
       "license": "MIT",
       "name": "croniter",
       "registered": true,
@@ -310,10 +254,10 @@
       "version": "50.0.2"
     },
     {
-      "license": "ISC",
+      "license": "UNREGISTERED",
       "name": "culsans",
-      "registered": true,
-      "risk": "low",
+      "registered": false,
+      "risk": "unknown",
       "version": "0.11.0"
     },
     {
@@ -322,6 +266,13 @@
       "registered": true,
       "risk": "low",
       "version": "5.4.2"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "dateparser",
+      "registered": true,
+      "risk": "low",
+      "version": "1.5.1"
     },
     {
       "license": "UNREGISTERED",
@@ -401,7 +352,7 @@
       "version": "1.8.0"
     },
     {
-      "license": "Apache 2.0",
+      "license": "Apache Software License",
       "name": "google-api-core",
       "registered": true,
       "risk": "low",
@@ -472,24 +423,17 @@
     },
     {
       "license": "MIT",
-      "name": "hast-util-to-jsx-runtime",
-      "registered": true,
-      "risk": "low",
-      "version": "2.3.7"
-    },
-    {
-      "license": "BSD-3-Clause",
-      "name": "highlight.js",
-      "registered": true,
-      "risk": "low",
-      "version": "11.11.2"
-    },
-    {
-      "license": "MIT",
       "name": "hpack",
       "registered": true,
       "risk": "low",
       "version": "4.2.0"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "htmldate",
+      "registered": true,
+      "risk": "low",
+      "version": "1.11.0"
     },
     {
       "license": "MIT",
@@ -618,10 +562,10 @@
       "version": "1.8.0"
     },
     {
-      "license": "MIT",
+      "license": "UNREGISTERED",
       "name": "json-rpc",
-      "registered": true,
-      "risk": "low",
+      "registered": false,
+      "risk": "unknown",
       "version": "1.15.3"
     },
     {
@@ -672,13 +616,6 @@
       "registered": true,
       "risk": "low",
       "version": "5.8.0"
-    },
-    {
-      "license": "MIT",
-      "name": "lowlight",
-      "registered": true,
-      "risk": "low",
-      "version": "3.3.0"
     },
     {
       "license": "BSD-3-Clause",
@@ -1010,10 +947,10 @@
       "version": "0.5.4"
     },
     {
-      "license": "Apache 2.0",
+      "license": "UNREGISTERED",
       "name": "proto-plus",
-      "registered": true,
-      "risk": "low",
+      "registered": false,
+      "risk": "unknown",
       "version": "1.29.0"
     },
     {
@@ -1326,13 +1263,6 @@
     },
     {
       "license": "MIT",
-      "name": "react-markdown",
-      "registered": true,
-      "risk": "low",
-      "version": "10.1.0"
-    },
-    {
-      "license": "MIT",
       "name": "redis",
       "registered": true,
       "risk": "review",
@@ -1358,13 +1288,6 @@
       "registered": true,
       "risk": "low",
       "version": "1.0.1"
-    },
-    {
-      "license": "MIT",
-      "name": "remark-gfm",
-      "registered": true,
-      "risk": "low",
-      "version": "4.0.1"
     },
     {
       "license": "Apache Software License",
@@ -1521,6 +1444,13 @@
       "version": "4.70.1"
     },
     {
+      "license": "Apache-2.0",
+      "name": "trafilatura",
+      "registered": true,
+      "risk": "low",
+      "version": "2.4.0"
+    },
+    {
       "license": "MIT",
       "name": "tree-sitter",
       "registered": true,
@@ -1660,5 +1590,30 @@
       "risk": "low",
       "version": "1.25.1"
     }
+  ],
+  "registry": "oss-registry.yaml",
+  "sbom": "docs/compliance/sbom-cyclonedx.json",
+  "source": "requirements.txt (uv pip compile lock)",
+  "unregistered": [
+    "a2a-sdk",
+    "aiologic",
+    "av",
+    "culsans",
+    "defusedxml",
+    "et-xmlfile",
+    "httpx2-jsfetch",
+    "jeepney",
+    "json-rpc",
+    "proto-plus",
+    "pyobjc-core",
+    "pyobjc-framework-cocoa",
+    "pyobjc-framework-quartz",
+    "pyobjc-framework-security",
+    "pyobjc-framework-uniformtypeidentifiers",
+    "pyobjc-framework-webkit",
+    "qtpy",
+    "secretstorage",
+    "sherpa-onnx-core",
+    "xlsxwriter"
   ]
 }

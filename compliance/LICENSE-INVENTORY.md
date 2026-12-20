@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 223 项，未登记 20 项（标 UNREGISTERED，不编造许可证）。
+> 共 227 项，未登记 20 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -35,15 +35,17 @@
 | caio | 0.12.10 | Apache-2.0 | low |
 | certifi | 2026.10.23 | Mozilla Public License 2.0 (MPL 2.0) | low |
 | cffi | 2.1.1 | MIT-0 | low |
-| charset-normalizer | 3.5.2 | MIT | low |
+| charset-normalizer | 3.5.3 | MIT | low |
 | click | 8.5.1 | BSD-3-Clause | low |
 | clr-loader | 0.3.1 | MIT | low |
 | colorama | 0.4.6 | BSD License | low |
 | comtypes | 1.5.0 | MIT | low |
+| courlan | 1.5.0 | Apache-2.0 | low |
 | croniter | 7.0.0 | MIT | low |
 | cryptography | 50.0.2 | Apache-2.0 OR BSD-3-Clause | low |
 | culsans | 0.11.0 | UNREGISTERED | unknown |
 | cyclopts | 5.4.2 | Apache-2.0 | low |
+| dateparser | 1.5.1 | BSD-3-Clause | low |
 | defusedxml | 0.7.1 | UNREGISTERED | unknown |
 | deprecated | 3.0.1 | MIT | low |
 | distro | 1.9.0 | Apache Software License | low |
@@ -66,6 +68,7 @@
 | h11 | 0.16.0 | MIT License | low |
 | h2 | 4.4.1 | MIT | low |
 | hpack | 4.2.0 | MIT | low |
+| htmldate | 1.11.0 | Apache-2.0 | low |
 | http-ece | 1.2.3 | MIT | low |
 | httpcore | 1.0.9 | BSD-3-Clause | low |
 | httpcore2 | 2.16.0 | BSD-3-Clause | low |
@@ -210,6 +213,7 @@
 | structlog | 26.1.0 | MIT OR Apache-2.0 | low |
 | tenacity | 9.1.4 | Apache-2.0 | low |
 | tqdm | 4.70.1 | MPL-2.0 AND MIT | low |
+| trafilatura | 2.4.0 | Apache-2.0 | low |
 | tree-sitter | 0.27.0 | MIT | low |
 | tree-sitter-javascript | 0.25.0 | MIT | low |
 | tree-sitter-typescript | 0.23.2 | MIT | low |
