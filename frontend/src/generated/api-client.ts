@@ -114,8 +114,6 @@ export const API_OPERATIONS: Record<string, ApiOperation> = {
   selfregisterv1accountsselfregisterpost: { method: "POST", path: "/v1/accounts/self-register" },
   getselfregistrationv1accountsselfregistrationget: { method: "GET", path: "/v1/accounts/self-registration" },
   setselfregistrationv1accountsselfregistrationpatch: { method: "PATCH", path: "/v1/accounts/self-registration" },
-  assignunassignedv1accountsunassignedassignpost: { method: "POST", path: "/v1/accounts/unassigned/assign" },
-  getunassignedv1accountsunassigneditemsget: { method: "GET", path: "/v1/accounts/unassigned/items" },
   getaccountv1accountsprincipalget: { method: "GET", path: "/v1/accounts/{principal}" },
   reissueactivationv1accountsprincipalactivationcodepost: { method: "POST", path: "/v1/accounts/{principal}/activation-code" },
   updatestatusv1accountsprincipalstatuspatch: { method: "PATCH", path: "/v1/accounts/{principal}/status" },
@@ -1030,4 +1028,4 @@ export const API_OPERATIONS: Record<string, ApiOperation> = {
   getworkspacenamev1workspacenameget: { method: "GET", path: "/v1/workspace/name" },
   updateworkspacenamev1workspacenameput: { method: "PUT", path: "/v1/workspace/name" },
 };
-export const API_OPERATION_COUNT = 1028;
+export const API_OPERATION_COUNT = 1026;

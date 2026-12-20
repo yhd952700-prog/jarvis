@@ -712,28 +712,6 @@ components:
       - instruction
       title: AssignTaskRequest
       type: object
-    AssignUnassignedRequest:
-      properties:
-        item_id:
-          maxLength: 500
-          minLength: 1
-          title: Item Id
-          type: string
-        kind:
-          description: goal 或 employee
-          title: Kind
-          type: string
-        owner:
-          maxLength: 200
-          minLength: 1
-          title: Owner
-          type: string
-      required:
-      - kind
-      - item_id
-      - owner
-      title: AssignUnassignedRequest
-      type: object
     AssignmentCreateRequest:
       properties:
         is_lead:
@@ -3307,7 +3285,6 @@ components:
       title: ExportAllRequest
       type: object
     ExportClaimRequest:
-      description: 新认领面请求（与旧面同形，kind/item_id/owner）。
       properties:
         item_id:
           maxLength: 500
@@ -15993,107 +15970,6 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Set Self Registration
-      tags:
-      - accounts
-  /v1/accounts/unassigned/assign:
-    post:
-      deprecated: true
-      description: 人工认领（旧面 HOLD 保留）：委托单一认领核心。
-      operationId: assign_unassigned_v1_accounts_unassigned_assign_post
-      parameters:
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/AssignUnassignedRequest'
-        required: true
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Assign Unassigned V1 Accounts Unassigned Assign Post
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Assign Unassigned
-      tags:
-      - accounts
-  /v1/accounts/unassigned/items:
-    get:
-      deprecated: true
-      operationId: get_unassigned_v1_accounts_unassigned_items_get
-      parameters:
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Get Unassigned V1 Accounts Unassigned Items Get
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Get Unassigned
       tags:
       - accounts
   /v1/accounts/{principal}:

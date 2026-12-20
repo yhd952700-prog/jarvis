@@ -4136,12 +4136,10 @@ def get_app() -> FastAPI:
     # （独立端点/专门权限/审计，与个人导出分开）、待归属区认领。
     from .org_export import export_router as export_claim_router
     from .org_export import knowledge_router as org_knowledge_router
-    from .org_export import router as org_export_router
 
-    app.include_router(org_export_router, dependencies=[Depends(_require_human)])
     app.include_router(org_knowledge_router, dependencies=[Depends(_require_human)])
-    # global_legacy 替代认领面（二十五批分片 D）：/v1/export 查无主+
-    # 认领给账号，旧 /v1/accounts/unassigned 两接口 HOLD 保留待批删。
+    # global_legacy 认领面（二十五批分片 D）：/v1/export 查无主+
+    # 认领给账号；旧 /v1/accounts/unassigned 两接口 2026-12-20 批删。
     app.include_router(export_claim_router, dependencies=[Depends(_require_human)])
     _startup_mark("路由：org export（E11 §5 授权）完成")
 
