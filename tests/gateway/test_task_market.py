@@ -47,8 +47,10 @@ def test_reputation_projection_counts_and_review(ledger):
     _seed(ledger, "fail0", "failed", bot="bot-a")
     _seed(ledger, "run0", "running", bot="bot-a")
     _seed(ledger, "rev0", "reviewing", bot="bot-a", space="space-1")
-    ledger.record_review_verdict("rev0", space_id="space-1",
-                                 verdict="fail", detail={})
+    # 独立审查门：审查者 bot-b 非执行者 bot-a，且为同 Space 成员。
+    ledger.record_review_verdict(
+        "rev0", space_id="space-1", verdict="fail", detail={},
+        reviewers=["bot-b"], member_check=lambda _s, _r: True)
     proj = ledger.reputation_projection(assignee_ids=["bot-a", "bot-b"])
     a = proj["bot-a"]
     assert a["completed"] == 3 and a["failed"] == 1
