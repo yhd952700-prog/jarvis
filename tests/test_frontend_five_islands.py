@@ -1407,6 +1407,50 @@ def test_v3mm_c_multimodal_status_health_surface():
     assert author.count("data-act") == 0
     assert author.count("!important") == 0
 
+def test_fe_suggest_c_usage_charts_wired():
+    """Frontend suggestion C shard A: usage cost charts truly installed.
+
+    Chart core is uPlot 1.6.32 (MIT, measured iife.min 51,081B) over
+    Recharts 3.11.3 (MIT, umd 688,111B) and ECharts 6.1.0 (Apache-2.0,
+    min 1,121,883B). It loads via dynamic import only when a chart card
+    mounts in settings; the single-file IIFE bundle inlines its bytes
+    (no fake lazy chunk). Daily / by-model / by-bot row lists are
+    replaced by charts (deleted, not coexisting); by-task keeps rows.
+    Unpriced rows are gaps, never zero bars; all-unpriced falls back to
+    tokens and says so. Full data stays as a screen-reader summary.
+    """
+    import json
+    pkg = json.loads((ROOT / "frontend/package.json").read_text(encoding="utf-8"))
+    assert pkg["dependencies"]["uplot"] == "1.6.32"
+    lock = (ROOT / "frontend/package-lock.json").read_text(encoding="utf-8")
+    assert '"node_modules/uplot"' in lock and '"license": "MIT"' in lock
+    usage = (ROOT / "frontend/src/workbench/model-usage-island.tsx").read_text(encoding="utf-8")
+    assert 'import("uplot")' in usage and "uPlot 1.6.32" in usage and "MIT" in usage
+    for term in ('<ChartCard title="按模型"', '<ChartCard title="按员工"',
+                 '<ChartCard title="按日"', "daily />",
+                 "图中留空不按 0", "费用未定价（未知，不按 0），改按 Token 显示",
+                 "knownCost", "srOnly", "usage-chart"):
+        assert term in usage, term
+    # Replaced row lists are deleted, not kept alongside the charts.
+    for term in ('<Rows title="按模型"', '<Rows title="按员工"', '<Rows title="按日"'):
+        assert term not in usage, term
+    assert '<Rows title="按任务/会话"' in usage
+    # Usage stays in settings only; no new first-level entry.
+    assert 'id="view-usage"' not in HTML
+    author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
+        HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
+    assert ".usage-chart .u-wrap" in author
+    assert author.count("innerHTML") == 0
+    assert author.count("data-act") == 0
+    assert author.count("!important") == 0
+    # Built bundle carries the chart card (not just source).
+    assert "图中留空不按 0" in HTML
+    notice = (ROOT / "NOTICE.md").read_text(encoding="utf-8")
+    assert "uPlot (MIT License, Copyright (c) 2022 Leon Sorokin)" in notice
+    lic = (ROOT / "packaging/licenses/uPlot-MIT.txt").read_text(encoding="utf-8")
+    assert "The MIT License (MIT)" in lic and "Leon Sorokin" in lic
+    registry = (ROOT / "oss-registry.yaml").read_text(encoding="utf-8")
+    assert "name: uplot" in registry
 
 def test_taskmarket_c_market_surface_single_channel():
     """Task market shard C: candidate reputation/load, open-task
