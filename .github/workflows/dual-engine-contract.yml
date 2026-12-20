@@ -55,6 +55,8 @@ on:
       - "packaging/build_info.py"
       - "scripts/acceptance/install_lifecycle_e2e.ps1"
       - "tests/test_packaging_version_authority_equivalence.py"
+      - "ui2-clean/**"
+      - "ui2-workbench/**"
   pull_request:
     paths:
       - "sidecar/**"
@@ -102,6 +104,8 @@ on:
       - "packaging/build_info.py"
       - "scripts/acceptance/install_lifecycle_e2e.ps1"
       - "tests/test_packaging_version_authority_equivalence.py"
+      - "ui2-clean/**"
+      - "ui2-workbench/**"
   workflow_dispatch:
 
 permissions:

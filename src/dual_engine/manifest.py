@@ -57,8 +57,8 @@ _EXACT_KEYS = {
     "python": {"version", "license", "note"},
     "node": {"version", "license", "engines", "source",
              "payload_executable", "payload_license", "pin_surfaces",
-             "local_gap", "official_sha256", "shasums_url",
-             "sha256_note"},
+             "local_gap", "official_sha256", "license_sha256",
+             "shasums_url", "sha256_note"},
     "sidecar": {"name", "version", "entry", "payload_dir",
                 "npm_dependencies"},
     "bundling": {"status", "payload_paths", "staged_by",
@@ -149,6 +149,15 @@ def validate_manifest(manifest: Any) -> list[str]:
                 errors.append(
                     f"node.official_sha256 key {key!r} does not match "
                     f"pinned node version")
+    # LICENSE 官方哈希登记（第十一批 C）：此前只有形态门（头两
+    # 标记），截断/改尾的假全文可随包。登记值取自 SHASUMS256
+    # 已核的官方发行 LICENSE 全文；校验按 CRLF 归一化等价
+    # （win zip 内字节形态未验，行尾差异不作冒充通道）。
+    license_sha256 = node.get("license_sha256")
+    if not isinstance(license_sha256, str) or \
+            not _SHA256_RE.match(license_sha256):
+        errors.append("node.license_sha256 must be 64-hex sha256 "
+                      "(official LICENSE full-text registration)")
     shasums_url = str(node.get("shasums_url") or "")
     if nv is not None and shasums_url != (
             f"https://nodejs.org/dist/v{nv.release[0]}.{nv.release[1]}.{nv.release[2]}/"

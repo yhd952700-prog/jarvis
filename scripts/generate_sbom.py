@@ -383,6 +383,14 @@ def dual_engine_components() -> list:
                     "name": f"liuhao:official-sha256:{key}",
                     "value": str(official[key]),
                 })
+        # Official LICENSE full-text hash (eleventh C): registered
+        # beside the runtime hashes so the root SBOM carries the
+        # same license pin the staging/post-assembly gates enforce.
+        if entry.get("license_sha256"):
+            properties.append({
+                "name": "liuhao:license-sha256",
+                "value": str(entry["license_sha256"]),
+            })
         components.append(component)
     return components
 

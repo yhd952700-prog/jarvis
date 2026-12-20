@@ -16,7 +16,11 @@
   第十批 C）——此前只验形态，payload 删改非入口 TS 核心
   （budget-policy 等）smoke/verify/make_release 全放行；
 * node.exe SHA256 == manifest 登记的官方 win-x64 哈希；
-* LICENSE 为官方 Node.js LICENSE 形态；
+* LICENSE 全文哈希 == manifest 登记的官方 license_sha256
+  （CRLF 归一化等价，第十一批 C：形态门拦不住截断/改尾）；
+* manifest 本体过 src.dual_engine.manifest 唯一校验器
+  （第十一批 C：源与 payload 同漂移时版本下限/键集此前无门），
+  SBOM components 重名不 last-wins 藏漂移；
 * SBOM 登记 status == bundled，且 node/sidecar/cpython 组件的
   版本与官方哈希与 manifest 对账（源登记漂移不随包）；
 * sidecar/package.json 身份（name/private/type/scripts.start/
@@ -33,6 +37,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sys
 from pathlib import Path
 from typing import List, Optional
 
@@ -63,6 +68,47 @@ def _sha256(path: Path) -> str:
         for chunk in iter(lambda: fh.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def license_sha256_normalized(data: bytes) -> str:
+    """官方 LICENSE 全文哈希（CRLF 归一化等价，第十一批 C）。
+
+    登记值取自 SHASUMS256 已核的官方发行 LICENSE（LF）；win zip
+    内 LICENSE 字节形态未验，行尾 CRLF/LF 差异不作冒充通道，
+    截断/改文归一化后仍不符。stage_payload 与本门共用此一实现。
+    """
+    return hashlib.sha256(
+        data.replace(b"\r\n", b"\n")).hexdigest()
+
+
+def _validate_manifest_registration(
+        manifest: dict, candidates, problems: list) -> None:
+    """manifest 本体过唯一校验器（第十一批 C）。
+
+    此前组装门只核 status 与 SBOM 对账：源与 payload 同漂移
+    （钉版跌破下限、登记键增删、哈希键集漂移）时字节同源仍
+    成立，本地全链无门。校验器在源根/安装根/本模块仓库根
+    任一在位处取；不在位或导入失败即记问题（fail-closed）。
+    """
+    for root in candidates:
+        root = Path(root)
+        if (root / "src" / "dual_engine" / "manifest.py").is_file():
+            if str(root) not in sys.path:
+                sys.path.insert(0, str(root))
+            break
+    else:
+        problems.append(
+            "dual-engine manifest 校验器不在位"
+            "（src/dual_engine/manifest.py），无法复核登记")
+        return
+    try:
+        from src.dual_engine.manifest import validate_manifest
+        errors = validate_manifest(manifest)
+    except Exception as exc:  # noqa: BLE001 - fail-closed 登记
+        problems.append(f"dual-engine manifest 校验器执行失败：{exc}")
+        return
+    for error in errors:
+        problems.append(f"dual-engine manifest 登记不合规：{error}")
 
 
 def _load_json(path: Path, problems: List[str], label: str) -> Optional[dict]:
@@ -163,6 +209,8 @@ def check_dual_engine_payload(
         app_root / "sidecar/package.json", problems, "sidecar/package.json")
     if manifest is None:
         return problems
+    _validate_manifest_registration(
+        manifest, (source_root, app_root, REPO_ROOT), problems)
     bundling = _section(manifest, "bundling", problems,
                         "dual-engine-manifest")
     node = _section(manifest, "node", problems, "dual-engine-manifest")
@@ -187,13 +235,25 @@ def check_dual_engine_payload(
         if not isinstance(components, list):
             problems.append("DUAL-ENGINE-SBOM components 必须是数组")
             components = []
+        # 重名组件不 last-wins（第十一批 C）：同名两件时后件
+        # 此前覆盖前件，漂移的那件可藏在登记里随包。
+        names = [entry.get("name") for entry in components
+                 if isinstance(entry, dict)]
+        duplicates = sorted({name for name in names
+                             if names.count(name) > 1},
+                            key=lambda name: str(name))
+        if duplicates:
+            problems.append(
+                f"DUAL-ENGINE-SBOM components 重名 {duplicates}")
         by_name = {
             entry.get("name"): entry for entry in components
             if isinstance(entry, dict)}
         node_reg = by_name.get("node") or {}
         if node_reg.get("version") != node.get("version") or \
                 node_reg.get("official_sha256") != \
-                node.get("official_sha256"):
+                node.get("official_sha256") or \
+                node_reg.get("license_sha256") != \
+                node.get("license_sha256"):
             problems.append(
                 "DUAL-ENGINE-SBOM node 组件版本/官方哈希与 manifest "
                 "登记不一致")
@@ -214,11 +274,20 @@ def check_dual_engine_payload(
         problems.append(
             f"runtime-node/node.exe SHA256 {actual} != 官方登记 {expected}")
 
-    license_head = (app_root / "runtime-node/LICENSE").read_bytes()[:4096] \
-        .decode("utf-8", errors="replace")
+    license_bytes = (app_root / "runtime-node/LICENSE").read_bytes()
+    license_head = license_bytes[:4096].decode(
+        "utf-8", errors="replace")
     if any(marker not in license_head for marker in _LICENSE_MARKERS):
         problems.append(
             "runtime-node/LICENSE 不是官方 Node.js LICENSE 形态")
+    # 全文哈希门（第十一批 C）：形态门只看头 4KB，截断/改尾的
+    # 假全文此前随包；归一化哈希须恰为 manifest 登记值。
+    license_actual = license_sha256_normalized(license_bytes)
+    if license_actual != node.get("license_sha256"):
+        problems.append(
+            f"runtime-node/LICENSE SHA256（CRLF 归一化）"
+            f"{license_actual} != 官方登记 "
+            f"{node.get('license_sha256')}")
 
     runtime_files = sorted(
         path.relative_to(app_root / "runtime-node").as_posix()

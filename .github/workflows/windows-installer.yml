@@ -70,7 +70,20 @@ jobs:
           $expected = $manifest.node.official_sha256.'win-x64/node.exe'
           $actual = (Get-FileHash packaging\node-runtime\node.exe -Algorithm SHA256).Hash.ToLower()
           if ($actual -ne $expected) { throw "staged node.exe SHA256 $actual != official $expected" }
-          Write-Host "Staged Node $version, official SHA256 verified"
+          # LICENSE 全文哈希门（第十一批 C）：此前暂存只验存在，
+          # 截断/改尾的假全文可进 payload。登记值读 manifest 单一
+          # 权威，CRLF 归一化等价（与 stage_payload/组装门同口径）。
+          $licenseBytes = [System.IO.File]::ReadAllBytes((Resolve-Path packaging\node-runtime\LICENSE))
+          $normalized = [System.Text.Encoding]::UTF8.GetBytes(
+            [System.Text.Encoding]::UTF8.GetString($licenseBytes).Replace("`r`n", "`n"))
+          $sha = [System.Security.Cryptography.SHA256]::Create()
+          $licenseActual = [System.BitConverter]::ToString(
+            $sha.ComputeHash($normalized)).Replace("-", "").ToLower()
+          $licenseExpected = $manifest.node.license_sha256
+          if ($licenseActual -ne $licenseExpected) {
+            throw "staged LICENSE SHA256 (CRLF-normalized) $licenseActual != official $licenseExpected"
+          }
+          Write-Host "Staged Node $version, official SHA256 + LICENSE hash verified"
           Get-ChildItem packaging\node-runtime
 
       # The pinned runtime must actually run the sidecar cores on
