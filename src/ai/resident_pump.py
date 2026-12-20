@@ -581,7 +581,7 @@ def build_pump_router() -> Any:
     """FastAPI router for the read-only status surface (S3-4 consumes it)."""
     from fastapi import APIRouter
 
-    router = APIRouter()
+    router = APIRouter(deprecated=True)
 
     @router.get("/v1/resident-pump/status")
     def resident_pump_status() -> Dict[str, Any]:

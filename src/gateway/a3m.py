@@ -90,7 +90,7 @@ from .account_context import AccountContext, deny, require_account_principal
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/v1/a3m", tags=["a3m"])
+router = APIRouter(prefix="/v1/a3m", tags=["a3m"], deprecated=True)
 
 _STATE_ENV = "JARVIS_A3M_STATE_FILE"
 _state_lock = threading.Lock()

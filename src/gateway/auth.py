@@ -74,7 +74,7 @@ from src.common.atomic_write import (
 from .account_context import AccountContext, require_account_principal
 from .policy import extract_bearer_token, require_bearer_payload
 
-router = APIRouter(prefix="/v1", tags=["auth"])
+router = APIRouter(prefix="/v1", tags=["auth"], deprecated=True)
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------

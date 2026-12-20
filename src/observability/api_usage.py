@@ -1,0 +1,330 @@
+"""运行时 API 调用观察（B-19 196 候选 + B-01/13/14/17 legacy 面）。
+
+目的：为弃用观察流程积累**零调用证据**。此前只有代码引用统计
+（API196-REGISTRY-20261219），运行时调用日志为空，删除门无法推进。
+Hughes 2026-12-19 改裁：观察后**分批删**，每批仍须观察证据 +
+Hughes 批准；本模块只计数，不删、不改任何路由行为。
+
+安全口径（硬约束）：
+* 只记 (method, 路由模板, 状态类, 调用方类别) 四元组计数与首末次时间；
+  路由模板来自 scope["route"].path（如 /v1/a2a/invites/{token}），
+  绝不记原始路径（内嵌 id/token）、query、请求/响应体、请求头原文、
+  凭证、principal、IP。调用方类别由 UA 粗分类得出，UA 原文不落盘。
+* 只观察登记面：196 候选 13 组前缀（现行 185 paths/198 ops）与
+  legacy 面（B-01 /v1/spaces、B-13 /v1/models、B-14
+  /v1/connection-center、B-17 /v1/team + /v1/employees）。
+  其余请求零写入，标签空间有界（登记面路由数固定）。
+* 双引擎口径（Hughes 2026-12-19「要带双引擎」）：Python 网关是
+  状态单一真相，Node sidecar 只做执行、不持有业务状态、不双写；
+  本计数库只由 Python 网关写，sidecar 经网关调用 legacy 面时
+  同样被计数（caller_class=sidecar，须带 X-Jarvis-Client: node-sidecar）。
+
+持久化：SQLite（connect_no_mmap，禁 WAL mmap），经
+resolve_store_path 落数据根，重启不归零——零调用证据跨重启成立。
+观察起点在建库时写入 meta，snapshot 如实报告观察时长；
+观察时长不足时零调用只表示「观察窗内未见调用」，不构成删除授权。
+写入失败 fail-open：计数绝不拖垮请求，失败计入 dropped 暴露。
+"""
+from __future__ import annotations
+
+import sqlite3
+import threading
+import time
+from pathlib import Path
+from typing import Any, Dict, Iterable, List, Optional, Tuple
+
+#: 双引擎线协议常量：sidecar 经网关调用时自报类别的请求头/值。
+#: integration 尚无 dual_engine_registry（治理接管分片 D 登记权威时
+#: 以其为单源）；此处只认线协议字面值，不另造登记表。
+GATEWAY_CLIENT_HEADER = "X-Jarvis-Client"
+SIDECAR_CLIENT_VALUE = "node-sidecar"
+
+#: 196 候选 13 组前缀（API196-REGISTRY-20261219 现行口径）。
+CANDIDATE_PREFIXES: Tuple[str, ...] = (
+    "/v1/a2a", "/v1/a2b", "/v1/a3m", "/v1/a3s", "/v1/accounts",
+    "/v1/auth", "/v1/commerce", "/v1/distill", "/v1/fleet",
+    "/v1/pet", "/v1/resident-pump", "/v1/selfmod", "/v1/slack",
+)
+
+#: legacy 面登记：前缀 -> (治理 ID, 唯一权威, 清除条件)。
+#: 此处只管观察计数；权威登记以治理接管分片 D 的登记表为准，
+#: 不另造第二份权威表。
+LEGACY_SURFACES: Dict[str, Dict[str, str]] = {
+    "/v1/spaces": {
+        "id": "B-01",
+        "authority": "company_spaces+space_memberships",
+        "clear_condition": "前端已零调用（实测 0）；观察窗内运行时零调用"
+                           "+legacy 空间回填对账后撤兼容面，删 spaces.db 走删除门",
+    },
+    "/v1/models": {
+        "id": "B-13",
+        "authority": "model_hub",
+        "clear_condition": "前端仍调用（实测 15 处引用）；调用方迁 model-hub"
+                           "后观察归零，旧凭证列删除走删除门",
+    },
+    "/v1/connection-center": {
+        "id": "B-14",
+        "authority": "connect_apps+vault",
+        "clear_condition": "前端仍调用（实测 19 处引用）；旧条目迁多账号"
+                           "+调用方迁 connect-apps 后观察归零，写面先降 409",
+    },
+    "/v1/team": {
+        "id": "B-17",
+        "authority": "workbench bots",
+        "clear_condition": "身份写已 409 只读；dispatcher 按 kind 名册"
+                           "改按 bots 能力选 worker 后归档 team_members",
+    },
+    "/v1/employees": {
+        "id": "B-17",
+        "authority": "workbench bots",
+        "clear_condition": "前端仍调用（实测 13 处引用）；employee_store "
+                           "运行态迁 bots/advanced_config 后写面降 409 归档",
+    },
+}
+
+_CALLER_CLASSES = ("browser", "desktop", "automation", "sidecar", "unknown")
+_CLIENT_HEADER_VALUES = {
+    SIDECAR_CLIENT_VALUE: "sidecar",
+    "desktop": "desktop",
+    "automation": "automation",
+    "plugin": "automation",
+}
+
+
+def _under(template: str, prefix: str) -> bool:
+    return template == prefix or template.startswith(prefix + "/")
+
+
+def classify_template(template: Any) -> Optional[Dict[str, str]]:
+    """路由模板 -> 观察分组；不在登记面返回 None（不计数）。"""
+    if not isinstance(template, str) or not template.startswith("/"):
+        return None
+    for prefix, meta in LEGACY_SURFACES.items():
+        if _under(template, prefix):
+            return {"group": "legacy", "surface": prefix, "id": meta["id"]}
+    for prefix in CANDIDATE_PREFIXES:
+        if _under(template, prefix):
+            return {"group": "candidate196", "surface": prefix, "id": "B-19"}
+    return None
+
+
+def caller_class(headers: Any) -> str:
+    """粗分类调用方；只返回类别，请求头原文绝不落盘。"""
+    try:
+        items = {str(k).lower(): str(v) for k, v in dict(headers or {}).items()}
+    except Exception:
+        return "unknown"
+    declared = _CLIENT_HEADER_VALUES.get(
+        items.get(GATEWAY_CLIENT_HEADER.lower(), "").strip().lower())
+    if declared:
+        return declared
+    ua = items.get("user-agent", "").lower()
+    if any(t in ua for t in ("mozilla", "chrome", "safari", "firefox", "edge")):
+        return "browser"
+    if any(t in ua for t in ("electron", "jarvis-desktop", "tauri")):
+        return "desktop"
+    if any(t in ua for t in ("curl", "python", "httpx", "node", "bot", "cron")):
+        return "automation"
+    return "unknown"
+
+
+def _status_class(status_code: Any) -> str:
+    try:
+        cls = f"{int(status_code) // 100}xx"
+    except (TypeError, ValueError):
+        return "other"
+    return cls if cls in ("2xx", "3xx", "4xx", "5xx") else "other"
+
+
+class ApiUsageStore:
+    """登记面调用计数库（单写者：Python 网关）。"""
+
+    def __init__(self, db_path: Optional[str] = None) -> None:
+        if db_path is None:
+            from ..common.data_paths import resolve_store_path
+
+            db_path = resolve_store_path(
+                "api_usage_observation.db",
+                Path(__file__).resolve().parents[2]
+                / "data" / "api_usage_observation.db",
+                env_var="JARVIS_API_USAGE_DB",
+            )
+        self.db_path = str(db_path)
+        self._lock = threading.Lock()
+        self._conn: Optional[sqlite3.Connection] = None
+        self._dropped = 0
+
+    def _connect(self) -> sqlite3.Connection:
+        if self._conn is None:
+            from ..common.sqlite_no_mmap import connect_no_mmap
+
+            Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
+            conn = connect_no_mmap(self.db_path, check_same_thread=False)
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS api_usage_counts ("
+                " method TEXT NOT NULL, template TEXT NOT NULL,"
+                " status_class TEXT NOT NULL, caller_class TEXT NOT NULL,"
+                " group_name TEXT NOT NULL, surface TEXT NOT NULL,"
+                " count INTEGER NOT NULL, first_seen REAL NOT NULL,"
+                " last_seen REAL NOT NULL,"
+                " PRIMARY KEY (method, template, status_class, caller_class))"
+            )
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS api_usage_meta ("
+                " key TEXT PRIMARY KEY, value TEXT NOT NULL)"
+            )
+            conn.execute(
+                "INSERT OR IGNORE INTO api_usage_meta(key, value)"
+                " VALUES ('observation_started_at', ?)",
+                (repr(time.time()),),
+            )
+            conn.commit()
+            self._conn = conn
+        return self._conn
+
+    def record(self, method: Any, scope: Any, status_code: Any,
+               headers: Any = None) -> bool:
+        """记一次登记面调用；非登记面返回 False 且零写入。永不抛错。"""
+        try:
+            route = (scope or {}).get("route")
+            template = getattr(route, "path", None)
+            info = classify_template(template)
+            if info is None:
+                return False
+            now = time.time()
+            with self._lock:
+                conn = self._connect()
+                conn.execute(
+                    "INSERT INTO api_usage_counts VALUES (?,?,?,?,?,?,1,?,?)"
+                    " ON CONFLICT(method, template, status_class, caller_class)"
+                    " DO UPDATE SET count = count + 1, last_seen = excluded.last_seen",
+                    (str(method or "").upper(), template,
+                     _status_class(status_code), caller_class(headers),
+                     info["group"], info["surface"], now, now),
+                )
+                conn.commit()
+            return True
+        except Exception:
+            self._dropped += 1
+            return False
+
+    def snapshot(
+        self,
+        candidate_ops: Iterable[Tuple[str, str]] = (),
+        legacy_ops: Iterable[Tuple[str, str]] = (),
+    ) -> Dict[str, Any]:
+        """可查询统计面：计数、零调用清单、观察窗。只读，不改计数。"""
+        with self._lock:
+            conn = self._connect()
+            rows = conn.execute(
+                "SELECT method, template, status_class, caller_class,"
+                " group_name, surface, count, first_seen, last_seen"
+                " FROM api_usage_counts ORDER BY count DESC, template, method"
+            ).fetchall()
+            started_row = conn.execute(
+                "SELECT value FROM api_usage_meta"
+                " WHERE key = 'observation_started_at'"
+            ).fetchone()
+        started = float(started_row[0]) if started_row else None
+        now = time.time()
+        ops: Dict[Tuple[str, str], Dict[str, Any]] = {}
+        for method, template, scls, ccls, group, surface, count, first, last in rows:
+            entry = ops.setdefault((method, template), {
+                "method": method, "template": template, "group": group,
+                "surface": surface, "count": 0, "by_status": {},
+                "by_caller": {}, "first_seen": first, "last_seen": last,
+            })
+            entry["count"] += int(count)
+            entry["by_status"][scls] = entry["by_status"].get(scls, 0) + int(count)
+            entry["by_caller"][ccls] = entry["by_caller"].get(ccls, 0) + int(count)
+            entry["first_seen"] = min(entry["first_seen"], first)
+            entry["last_seen"] = max(entry["last_seen"], last)
+        called = set(ops)
+
+        def _zero(registered: Iterable[Tuple[str, str]]) -> List[Dict[str, str]]:
+            return [
+                {"method": m, "template": t}
+                for m, t in sorted(set(registered)) if (m, t) not in called
+            ]
+
+        candidate_registered = sorted(set(candidate_ops))
+        legacy_registered = sorted(set(legacy_ops))
+        surfaces: Dict[str, Dict[str, Any]] = {}
+        for prefix, meta in LEGACY_SURFACES.items():
+            mine = [e for e in ops.values() if e["surface"] == prefix]
+            surfaces[prefix] = {
+                **meta,
+                "total_calls": sum(e["count"] for e in mine),
+                "called_ops": len(mine),
+                "registered_ops": sum(
+                    1 for _m, t in legacy_registered if _under(t, prefix)),
+            }
+        return {
+            "observation_started_at": started,
+            "observation_days": (
+                round((now - started) / 86400.0, 3) if started else 0.0),
+            "dropped_writes": self._dropped,
+            "total_calls": sum(e["count"] for e in ops.values()),
+            "candidate196": {
+                "registered_ops": len(candidate_registered),
+                "called_ops": sum(
+                    1 for e in ops.values() if e["group"] == "candidate196"),
+                "total_calls": sum(
+                    e["count"] for e in ops.values()
+                    if e["group"] == "candidate196"),
+                "zero_call_ops": _zero(candidate_registered),
+            },
+            "legacy_surfaces": surfaces,
+            "legacy_zero_call_ops": _zero(legacy_registered),
+            "ops": sorted(ops.values(), key=lambda e: (-e["count"], e["template"])),
+            "deletion_gate": "观察后分批删：每批须观察窗零调用证据 + "
+                             "完整回归 + Hughes 批准；本统计不构成删除授权",
+        }
+
+
+_STORE: Optional[ApiUsageStore] = None
+_STORE_LOCK = threading.Lock()
+
+
+def get_store() -> ApiUsageStore:
+    global _STORE
+    with _STORE_LOCK:
+        if _STORE is None:
+            _STORE = ApiUsageStore()
+        return _STORE
+
+
+def record_api_usage(method: Any, scope: Any, status_code: Any,
+                     headers: Any = None) -> bool:
+    """网关 logging_middleware 唯一喂入口（与 record_http_request 同点）。"""
+    return get_store().record(method, scope, status_code, headers)
+
+
+def registered_ops(routes: Iterable[Any]) -> Tuple[List[Tuple[str, str]],
+                                                   List[Tuple[str, str]]]:
+    """从 app 路由表枚举登记面 ops（candidate, legacy），供零调用对账。"""
+    candidate: List[Tuple[str, str]] = []
+    legacy: List[Tuple[str, str]] = []
+    for route in _walk_routes(routes):
+        template = getattr(route, "path", None)
+        info = classify_template(template)
+        if info is None:
+            continue
+        for method in sorted(getattr(route, "methods", None) or ()):
+            if method in ("HEAD", "OPTIONS"):
+                continue
+            (legacy if info["group"] == "legacy" else candidate).append(
+                (method, template))
+    return candidate, legacy
+
+
+def _walk_routes(routes: Iterable[Any]) -> Iterable[Any]:
+    """展开 FastAPI 惰性 _IncludedRouter 包装（wrapper 无 path，
+    original_router.routes 已带完整前缀）；Mount 子路由相对路径不计
+    （登记面全在 include_router 挂载下）。"""
+    for route in routes or ():
+        yield route
+        included = getattr(route, "original_router", None)
+        child_routes = getattr(included, "routes", None)
+        if child_routes:
+            yield from _walk_routes(child_routes)

@@ -41,7 +41,7 @@ from .policy import require_human_principal
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/v1/selfmod", tags=["selfmod"])
+router = APIRouter(prefix="/v1/selfmod", tags=["selfmod"], deprecated=True)
 
 #: 一期 allowlist：前端文案/样式类非关键文件。
 PHASE1_ROOT = "console-src/src/"

@@ -66,7 +66,7 @@ from .account_context import (
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/v1/a3s", tags=["a3s"])
+router = APIRouter(prefix="/v1/a3s", tags=["a3s"], deprecated=True)
 
 _STATE_ENV = "JARVIS_A3S_STATE_FILE"
 _state_lock = threading.Lock()

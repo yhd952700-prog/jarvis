@@ -31,7 +31,7 @@ from .account_context import (
 
 logger = logging.getLogger(__name__)
 
-accounts_router = APIRouter(prefix="/v1/accounts", tags=["accounts"])
+accounts_router = APIRouter(prefix="/v1/accounts", tags=["accounts"], deprecated=True)
 privacy_router = APIRouter(prefix="/v1/privacy", tags=["privacy"])
 connection_router = APIRouter(
     prefix="/v1/connection-center", tags=["connection-center"]

@@ -507,7 +507,7 @@ def upload_snapshot(snapshot_id: str, *, provider: Any = None) -> Dict[str, Any]
 # 已登录接口：状态/清单/创建/恢复/删除/保留份数
 # --------------------------------------------------------------------------- #
 
-router = APIRouter(prefix="/v1/accounts/cloud-backup", tags=["accounts"])
+router = APIRouter(prefix="/v1/accounts/cloud-backup", tags=["accounts"], deprecated=True)
 
 
 class _CreateSnapshotRequest(BaseModel):

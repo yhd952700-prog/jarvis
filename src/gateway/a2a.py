@@ -1736,7 +1736,7 @@ MAINLINE = {
 # HTTP 路由（/v1/a2a；挂载见 src/gateway/main.py）
 # ---------------------------------------------------------------------------
 
-router = APIRouter(prefix="/v1/a2a", tags=["a2a"])
+router = APIRouter(prefix="/v1/a2a", tags=["a2a"], deprecated=True)
 
 
 def _principal(context=Depends(require_account_principal)):

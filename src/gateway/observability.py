@@ -284,6 +284,19 @@ def list_alert_rules() -> Dict[str, Any]:
     }
 
 
+@router.get("/observability/api-usage", dependencies=[Depends(require_admin_principal)])
+def api_usage_observation(request: Request) -> Dict[str, Any]:
+    """196 候选 + legacy 面运行时调用观察统计（管理员）。
+
+    只含路由模板计数/零调用清单/观察窗，不含原始路径、载荷与凭证。
+    删除仍走观察后分批删门（零调用证据 + 回归 + Hughes 批准）。
+    """
+    from ..observability.api_usage import get_store, registered_ops
+
+    candidate, legacy = registered_ops(request.app.routes)
+    return get_store().snapshot(candidate, legacy)
+
+
 @router.get("/observability/metrics", dependencies=[Depends(require_human_principal)])
 def observability_metrics() -> Dict[str, Any]:
     """Read-only snapshot of the 6 real metric values feeding the alert engine.
