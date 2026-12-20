@@ -153,3 +153,19 @@ SOFTWARE.
   core unavailable fails closed (nightly job raises and retries), never
   a fabricated zero-gap report.
 - LICENSE.txt unchanged verbatim copy.
+
+## Dual-engine seventeenth batch A: knowledge abstention core (2026-12-19)
+- sidecar/src/knowledge-abstention.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC knowledge.abstention with
+  Space envelope guard (bound Space or global_legacy bucket,
+  payload space_id/knowledge_space_id cross-space claim refused);
+  JARVIS abstention rules preserved verbatim.
+- src/knowledge/abstention.py: Python judgement deleted, now
+  adapter over src/dual_engine/knowledge_abstention.py; env shape
+  extraction, embedding, search and hit assembly stay Python;
+  chunk content never crosses IPC; core unavailable fails closed
+  (search raises), never a fabricated verdict.
+- LICENSE.txt unchanged verbatim copy.

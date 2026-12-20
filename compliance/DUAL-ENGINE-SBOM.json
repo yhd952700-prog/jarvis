@@ -367,6 +367,21 @@
       "sbom_component_name": "hermes/dual-engine-data-retention",
       "type": "upstream_core_port",
       "version": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
+    },
+    {
+      "delete_old": "src/knowledge/abstention.py Python judgement deleted (calibrated profiles, operator declaration completeness, env threshold parsing, absolute floor/cross-document gap/strong match/lexical rescue/degenerate zero-vector decision, reason vocabulary, calibration metadata); module is now adapter over src/dual_engine/knowledge_abstention.py (env shape extraction, embedding, vector/FTS search and hit assembly stay Python single truth; chunk ids/scores only cross IPC, never content), sidecar unavailable fails closed (search raises), never a fabricated verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-knowledge-abstention",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS abstention rules moved verbatim (488-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/knowledge-abstention.ts (IPC knowledge.abstention; Python adapter src/dual_engine/knowledge_abstention.py + src/knowledge/abstention.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-knowledge-abstention",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",
