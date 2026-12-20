@@ -376,12 +376,6 @@ def _mask_quoted_prose(command: str) -> str:
     )
 
 
-def _check_sudo_stdin_guard(command: str) -> tuple:
-    """Detect sudo reading a password from stdin without SUDO_PASSWORD configured -> (is_blocked,
-    description); see :mod:`src.computer.terminal.detection.sudo_stdin`."""
-    return (False, None)  # JARVIS: sudo handled in risk.assess_command
-
-
 def detect_hardline_command(command: str) -> tuple:
     """Check hardline patterns (NEVER bypassable, even in YOLO) -> (is_hardline, description). The size
     and real-nesting limits refuse. A scan that runs out of its step budget refuses only when the
@@ -950,38 +944,6 @@ _CONTENT_RULE_DESCRIPTIONS = frozenset({
 # consulting the guardian, and the answer covers that one command (no session/always grant).
 # Keep this list to actions that destroy state the agent did not create and cannot recreate.
 SMART_MANUAL_ONLY_DESCRIPTIONS = frozenset({OSASCRIPT_RISKY_DESCRIPTION, OSASCRIPT_OPAQUE_DESCRIPTION})
-
-# Preserve approvals stored under the removed interpreter regex rules.
-_REMOVED_PATTERN_KEY_ALIASES = {
-    "script execution via -e/-c flag": "(python[23]?|perl|ruby|node)\\s+-[ec]\\s+",
-    "script execution via heredoc": "(python[23]?|perl|ruby|node)\\s+<<",
-}
-# description <-> legacy regex-derived key (the old approval key, kept for backwards compatibility
-# with stored allowlist/session entries), both ways.
-_PATTERN_KEY_ALIASES: dict[str, set[str]] = {}
-for _canonical_key, _legacy_key in [
-    (d, p.split(r'\b')[1] if r'\b' in p else p[:20]) for p, d in ((p.replace(_GIT, r'\bgit\s+'), d) for p, d in DANGEROUS_PATTERNS)
-] + list(_REMOVED_PATTERN_KEY_ALIASES.items()):
-    _PATTERN_KEY_ALIASES.setdefault(_canonical_key, set()).update({_canonical_key, _legacy_key})
-    _PATTERN_KEY_ALIASES.setdefault(_legacy_key, set()).update({_legacy_key, _canonical_key})
-
-# Regex edits change a pattern's regex-derived legacy key; keep each pre-change spelling resolvable so
-# approvals stored under it still match: (?-i:-D) scoping, the optional drive letter (#38964), and
-# `git reset --hard` accepting abbreviated `--h`/`--ha`/`--har`.
-for _canonical_key, _old_key in [
-    ("git branch force delete", r"git\s+branch\s+-D"),
-    ("delete in root path", r"rm\s+(-[^\s]*\s+)*/"),
-    ("git reset --hard (destroys uncommitted changes)", r"git\s+reset\s+--hard"),
-]:
-    _PATTERN_KEY_ALIASES.setdefault(_canonical_key, set()).add(_old_key)
-    _PATTERN_KEY_ALIASES.setdefault(_old_key, set()).add(_canonical_key)
-
-
-def _approval_key_aliases(pattern_key: str) -> set[str]:
-    """All approval keys for this pattern: the description plus the historical regex-derived key
-    older allowlist/session entries may still use."""
-    return _PATTERN_KEY_ALIASES.get(pattern_key, {pattern_key})
-
 
 # ---- Detection ----------------------------------------------------------------------------
 def _normalize_command_for_detection(command: str) -> str:

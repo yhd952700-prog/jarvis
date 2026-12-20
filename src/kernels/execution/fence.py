@@ -103,10 +103,6 @@ def _record_fence_backend_error() -> None:
     _emit_fence_metric("record_fence_backend_error")
 
 
-def _record_fence_renew_failure() -> None:
-    _emit_fence_metric("record_fence_renew_failure")
-
-
 # --------------------------------------------------------------------------- #
 # Process identity + boot generation (mirrors audit/fencing.py, NOT pid-based)
 # --------------------------------------------------------------------------- #

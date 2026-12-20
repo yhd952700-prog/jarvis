@@ -331,7 +331,8 @@ def _scope_for_principal(
     部署的无归属历史），不聚合子账号资料。这样成员资料不会被混进主账号的
     回答，也让"检索不串"与删除边界同口径。``space_id`` 是聊天入口已
     服务端校验的 Space 上下文：给定（含 ``""``）时精确过滤，
-    global_legacy 不进 Space。无 principal 时 fail-closed 只看
+    global_legacy 不进 Space；省略时成员只看 global_legacy、
+    根/零账号不限域（owner 命中不绕成员门）。无 principal 时 fail-closed 只看
     global_legacy，绝不全局检索他人文档。
     """
     from src.knowledge.documents import KnowledgeScope
@@ -349,9 +350,12 @@ def _scope_for_principal(
     try:
         from src.kernels.identity import get_identity_manager
 
-        node = get_identity_manager().get_account(principal)
+        manager = get_identity_manager()
+        node = manager.get_account(principal)
+        standalone = node is None and not manager.account_nodes()
     except Exception:
         node = None
+        standalone = False
     if node is None:
         return KnowledgeScope(
             principal=principal,
@@ -359,7 +363,8 @@ def _scope_for_principal(
             include_unowned=True,
             owns_legacy=True,
             unowned_writes=True,
-            space_id=cleaned_space,
+            space_id=cleaned_space if (
+                cleaned_space is not None or standalone) else "",
         )
     if node.is_root:
         return KnowledgeScope(
@@ -374,7 +379,7 @@ def _scope_for_principal(
         owners=(principal,),
         include_unowned=False,
         owns_legacy=False,
-        space_id=cleaned_space,
+        space_id="" if cleaned_space is None else cleaned_space,
     )
 
 

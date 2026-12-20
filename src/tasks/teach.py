@@ -34,7 +34,6 @@ TeachRecorder.record_hook 与 TeachService.record_hook 即按此签名的
 from __future__ import annotations
 
 import hashlib
-import json
 import logging
 import os
 import sqlite3
@@ -52,6 +51,8 @@ from src.tasks.routines import (
 )
 
 from ..common.sqlite_no_mmap import apply_no_mmap
+from src.common.json_codec import dumps_json as _dumps
+from src.common.json_codec import loads_or as _loads
 
 logger = logging.getLogger(__name__)
 
@@ -148,19 +149,6 @@ def _notify_correction(draft: Dict[str, Any], action: str) -> None:
 
 def _new_id(prefix: str) -> str:
     return f"{prefix}_{uuid.uuid4().hex[:12]}"
-
-
-def _dumps(value: Any) -> str:
-    return json.dumps(value, ensure_ascii=False)
-
-
-def _loads(text: Any, fallback: Any) -> Any:
-    if text is None or text == "":
-        return fallback
-    try:
-        return json.loads(text)
-    except (TypeError, ValueError):
-        return fallback
 
 
 def validate_event(raw: Any) -> Dict[str, Any]:

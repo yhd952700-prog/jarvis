@@ -27,7 +27,6 @@ from ..common.atomic_write import atomic_write_bytes
 from src.common.iso_time import parse_iso_datetime
 from ..common.windows_acl import (
     acl_is_current_user_only,
-    current_user_sid,
     tighten_current_user_only,
 )
 from ..kernels.identity import _accounts, _persistence
@@ -131,10 +130,6 @@ def _dpapi_unprotect(blob: bytes) -> bytes:
 # --------------------------------------------------------------------------- #
 # ACL
 # --------------------------------------------------------------------------- #
-
-def _current_user_sid():
-    return current_user_sid()
-
 
 def _tighten_acl(path: Path) -> bool:
     """去掉继承，只给当前用户；返回“实际生效”而不是“调用没报错”。"""

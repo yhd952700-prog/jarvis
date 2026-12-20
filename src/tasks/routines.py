@@ -43,7 +43,6 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-import json
 import logging
 import os
 import secrets
@@ -57,6 +56,8 @@ from zoneinfo import ZoneInfo
 
 from ..common.sqlite_no_mmap import apply_no_mmap
 from src.common.iso_time import parse_iso_datetime
+from src.common.json_codec import dumps_json as _dumps
+from src.common.json_codec import loads_or as _loads
 
 logger = logging.getLogger(__name__)
 
@@ -491,19 +492,6 @@ CREATE TABLE IF NOT EXISTS routine_missed_digests (
     created_at REAL NOT NULL
 );
 """
-
-
-def _dumps(value: Any) -> str:
-    return json.dumps(value, ensure_ascii=False)
-
-
-def _loads(text: Any, fallback: Any) -> Any:
-    if text is None or text == "":
-        return fallback
-    try:
-        return json.loads(text)
-    except (TypeError, ValueError):
-        return fallback
 
 
 def _new_id(prefix: str) -> str:

@@ -163,11 +163,6 @@ def _public_member(node: _accounts.AccountNode) -> Dict[str, Any]:
     return _accounts.public_member(node)
 
 
-def _require_scope(context: AccountContext, scope: str, *, code: str) -> None:
-    if not context.has_scope(scope):
-        raise deny(404, code, _accounts.NEUTRAL_NOT_FOUND_MESSAGE)
-
-
 def _credential_record(principal: str) -> Optional[Dict[str, Any]]:
     """该主体当前的凭据记录（只读快照）；没有或读不出来都返回 ``None``。"""
     try:

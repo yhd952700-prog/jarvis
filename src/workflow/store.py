@@ -24,6 +24,7 @@ from datetime import datetime, timedelta
 from typing import Any, Dict, Iterator, List, Optional, Sequence
 
 from src.common.data_paths import resolve_store_path
+from src.common.json_codec import loads_or as _loads
 from src.common.sqlite_no_mmap import apply_no_mmap
 
 logger = logging.getLogger(__name__)
@@ -110,15 +111,6 @@ def _dumps(value: Any) -> str:
         return json.dumps(value, ensure_ascii=False, default=str)
     except (TypeError, ValueError):
         return json.dumps(str(value), ensure_ascii=False)
-
-
-def _loads(text: Any, fallback: Any) -> Any:
-    if text is None or text == "":
-        return fallback
-    try:
-        return json.loads(text)
-    except (TypeError, ValueError):
-        return fallback
 
 
 def _row(row: Optional[sqlite3.Row]) -> Optional[Dict[str, Any]]:

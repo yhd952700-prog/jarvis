@@ -181,21 +181,18 @@ def _apply_space_context(
 ) -> KnowledgeScope:
     """把经服务端校验的 Space 上下文并入账号 scope（fail-closed）。
 
-    ``space_id=None``（未传）= 旧账号口径；``""`` = 只看
-    global_legacy；非空必须过 ``require_space_context``
-    （membership 权威校验，根账号子树等效 owner，非成员中性 404），
-    客户端自报 Space 不构成上下文。
+    收敛 space_guard ``effective_space_scope`` 单权威：
+    ``space_id=None``（未传）成员只看 global_legacy、根不限域
+    （owner 命中不绕成员门）；``""`` = 只看 global_legacy；
+    非空服务端验 membership（根子树等效 owner，非成员中性
+    404），客户端自报 Space 不构成上下文。
     """
-    if space_id is None:
-        return scope
-    cleaned = str(space_id).strip()
-    if cleaned:
-        from src.gateway.space_guard import require_space_context
-
-        require_space_context(context, cleaned)
+    cleaned = None if space_id is None else str(space_id).strip()
     from dataclasses import replace
 
-    return replace(scope, space_id=cleaned)
+    from src.gateway.space_guard import effective_space_scope
+
+    return replace(scope, space_id=effective_space_scope(context, cleaned))
 
 
 def _scope_from_account_context(context: Any) -> KnowledgeScope:

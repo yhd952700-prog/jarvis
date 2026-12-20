@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from src._time import utc_now
+from src.common.hash_chain import sha256_text as _sha256
 from src.common.iso_time import parse_iso_datetime
 
 from .store import (
@@ -136,10 +137,6 @@ class Viewer:
 # ---------------------------------------------------------------------------
 # 通用小工具
 # ---------------------------------------------------------------------------
-
-
-def _sha256(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def _owner_slug(owner: str) -> str:
