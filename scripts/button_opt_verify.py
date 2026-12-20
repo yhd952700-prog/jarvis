@@ -10,7 +10,7 @@ from playwright.sync_api import sync_playwright
 ROOT = pathlib.Path(os.environ.get("JARVIS_ROOT", pathlib.Path.home() / "workspace/recovery/YHD-button-c"))
 OUT = pathlib.Path(os.environ.get("OUT_DIR", pathlib.Path(__file__).resolve().parent))
 OUT.mkdir(parents=True, exist_ok=True)
-URL = (ROOT / "ui2-clean/index.html").as_uri()
+URL = os.environ.get("JARVIS_URL") or (ROOT / "ui2-clean/index.html").as_uri()
 _cands = [os.environ.get("CHROME_EXE",""),
   str(pathlib.Path.home()/"workspace/jarvis-2.0-programme/.pw-browsers-fe31/chromium_headless_shell-1255/chrome-headless-shell-linux64/chrome-headless-shell"),
   "/tmp/pw-browsers/chromium_headless_shell-1255/chrome-headless-shell-linux64/chrome-headless-shell"]
