@@ -3134,7 +3134,7 @@ def get_app() -> FastAPI:
 
     # E19 授权中间件：默认关（JARVIS_LICENSE_REQUIRED 未设时逐请求零影响）；
     # 商业构建开启后许可证 expired/revoked/invalid/missing 一律 403，
-    # 健康检查与 /v1/license/*、/v1/commerce/* 豁免（查状态/换证之路不堵）。
+    # 健康检查与 /v1/license/* 豁免（查状态/换证之路不堵）。
     from src.licensing.middleware import LicenseGateMiddleware
 
     app.add_middleware(LicenseGateMiddleware)

@@ -15,7 +15,7 @@ from typing import Any
 
 from .license import enforce, licensing_enabled
 
-EXEMPT_PREFIXES = ("/health", "/v1/health", "/v1/license/", "/v1/commerce/")
+EXEMPT_PREFIXES = ("/health", "/v1/health", "/v1/license/")
 
 
 class LicenseGateMiddleware:

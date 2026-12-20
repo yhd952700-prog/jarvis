@@ -7,10 +7,11 @@ Hughes 批准；本模块只计数，不删、不改任何路由行为。
 
 安全口径（硬约束）：
 * 只记 (method, 路由模板, 状态类, 调用方类别) 四元组计数与首末次时间；
-  路由模板来自 scope["route"].path（如 /v1/a2a/invites/{token}），
+  路由模板来自 scope["route"].path（如 /v1/a2a/notifications/{notice_id}），
   绝不记原始路径（内嵌 id/token）、query、请求/响应体、请求头原文、
   凭证、principal、IP。调用方类别由 UA 粗分类得出，UA 原文不落盘。
-* 只观察登记面：196 候选 13 组前缀（现行 185 paths/198 ops）与
+* 只观察登记面：196 候选剩余组前缀（2026-12-20 五批删 126 ops
+  后余 72 ops：retain 50/deprecate 13/HOLD 2/前端在用恢复 7）与
   legacy 面（B-01 /v1/spaces、B-13 /v1/models、B-14
   /v1/connection-center、B-17 /v1/team + /v1/employees）。
   其余请求零写入，标签空间有界（登记面路由数固定）。
@@ -49,11 +50,12 @@ from ..common.dual_engine_registry import (  # noqa: E402
     SIDECAR_CLIENT_VALUE,
 )
 
-#: 196 候选 13 组前缀（API196-REGISTRY-20261219 现行口径）。
+#: 196 候选剩余组前缀（2026-12-20 五批删除后：commerce/fleet/
+#: resident-pump 三组已删净撤前缀，余组 retain/deprecate/HOLD 观察）。
 CANDIDATE_PREFIXES: Tuple[str, ...] = (
     "/v1/a2a", "/v1/a2b", "/v1/a3m", "/v1/a3s", "/v1/accounts",
-    "/v1/auth", "/v1/commerce", "/v1/distill", "/v1/fleet",
-    "/v1/pet", "/v1/resident-pump", "/v1/selfmod", "/v1/slack",
+    "/v1/auth", "/v1/distill",
+    "/v1/pet", "/v1/selfmod", "/v1/slack",
 )
 
 #: legacy 面登记：前缀 -> (治理 ID, 唯一权威, 清除条件)。

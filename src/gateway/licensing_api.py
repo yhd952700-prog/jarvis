@@ -4,8 +4,6 @@
 定。本模块只做 plumbing：
 - GET  /v1/license/status   当前授权状态（默认关时明示 disabled）
 - POST /v1/license/verify   校验一份许可证载荷（valid/expired/revoked/invalid）
-- GET  /v1/commerce/reserved 收款/分发技术预留口状态（未接真实收款、
-  未定价、未开放购买——字段如实写 false/null，绝不冒充已上线）
 """
 
 from __future__ import annotations
