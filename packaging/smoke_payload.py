@@ -307,14 +307,35 @@ def _dual_engine_check(payload: Path) -> Tuple[str, str]:
         .read_text(encoding="utf-8"))
     pin = manifest["node"]["version"]
     if sys.platform != "win32":
-        return "PASS", f"official sha256 verified; node.exe not executed on {sys.platform}"
+        return "PASS", (f"official sha256 + go-engine PE verified; "
+                        f"node/go not executed on {sys.platform}")
+    # Go engine hello (nineteenth C): PE form alone cannot prove
+    # the staged binary speaks the protocol; run engine.hello
+    # with the Space envelope and require protocol 1 + the
+    # file.sha256 method before the payload can smoke PASS.
+    go_proc = subprocess.run(
+        [str(payload / "go-engine" / "bin" / "jarvis-go-engine.exe")],
+        input=json.dumps({
+            "id": 1, "method": "engine.hello",
+            "space_id": "system", "params": {}}) + "\n",
+        capture_output=True, text=True, timeout=30)
+    try:
+        hello = json.loads(
+            (go_proc.stdout or "").strip().splitlines()[0])
+        result = hello.get("result") or {}
+    except (ValueError, IndexError, AttributeError):
+        return "FAIL", f"go-engine hello unparseable: {go_proc.stdout!r}"
+    if result.get("protocol") != 1 or \
+            "file.sha256" not in (result.get("methods") or []):
+        return "FAIL", f"go-engine hello mismatch: {result!r}"
     proc = subprocess.run(
         [str(payload / "runtime-node" / "node.exe"), "--version"],
         capture_output=True, text=True, timeout=30)
     found = (proc.stdout or "").strip()
     if found != f"v{pin}":
         return "FAIL", f"bundled node --version {found!r} != pinned v{pin}"
-    return "PASS", f"official sha256 + node --version v{pin} verified"
+    return "PASS", (f"official sha256 + node --version v{pin} + "
+                    "go-engine hello verified")
 
 
 def smoke(payload: Path) -> Tuple[Dict[str, Any], int]:

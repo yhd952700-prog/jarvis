@@ -112,6 +112,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 PAYLOAD_FILES = (
     "sidecar/src/server.ts",
+    "go-engine/bin/jarvis-go-engine.exe",
     "runtime-node/node.exe",
     "runtime-node/LICENSE",
     "packaging/dual-engine-manifest.json",
@@ -135,6 +136,53 @@ def _sha256(path: Path) -> str:
         for chunk in iter(lambda: fh.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+#: Go engine payload binary (nineteenth C): first-party Go
+#: stdlib-only sidecar, built per platform in CI. The form gate
+#: is PE32+ win-amd64 -- a shell script / ELF / arm64 binary
+#: renamed .exe previously had no gate at all because the
+#: binary was never staged. Execution (engine.hello) is the
+#: Windows smoke gate; form + exact set is this gate.
+GO_ENGINE_PAYLOAD_PATH = "go-engine/bin/jarvis-go-engine.exe"
+_GO_ENGINE_MIN_BYTES = 512 * 1024
+_GO_ENGINE_MAX_BYTES = 64 * 1024 * 1024
+
+
+def go_engine_pe_problems(path: Path) -> list[str]:
+    """PE32+ win-amd64 form problems for the Go engine binary."""
+    path = Path(path)
+    try:
+        size = path.stat().st_size
+        with path.open("rb") as fh:
+            head = fh.read(4096)
+    except OSError as exc:
+        return [f"go-engine 二进制不可读 {path}: {exc}"]
+    problems: list[str] = []
+    if not _GO_ENGINE_MIN_BYTES <= size <= _GO_ENGINE_MAX_BYTES:
+        problems.append(
+            f"go-engine 二进制大小 {size} 不在登记界 "
+            f"[{_GO_ENGINE_MIN_BYTES}, {_GO_ENGINE_MAX_BYTES}]")
+    if len(head) < 0x40 or head[0:2] != b"MZ":
+        return problems + ["go-engine 二进制缺 MZ 头（非 PE）"]
+    pe_offset = int.from_bytes(head[0x3C:0x40], "little")
+    if pe_offset + 24 > len(head):
+        return problems + ["go-engine 二进制 PE 头偏移越界"]
+    if head[pe_offset:pe_offset + 4] != b"PE\0\0":
+        problems.append("go-engine 二进制缺 PE 签名")
+    machine = int.from_bytes(
+        head[pe_offset + 4:pe_offset + 6], "little")
+    if machine != 0x8664:
+        problems.append(
+            f"go-engine 二进制 machine {machine:#06x} != "
+            "win-amd64 0x8664")
+    magic = int.from_bytes(
+        head[pe_offset + 24:pe_offset + 26], "little")
+    if magic != 0x20B:
+        problems.append(
+            f"go-engine 二进制 optional magic {magic:#06x} != "
+            "PE32+ 0x20b")
+    return problems
 
 
 def license_sha256_normalized(data: bytes) -> str:
@@ -575,7 +623,10 @@ def payload_case_variant_problems(app_root: Path) -> list[str]:
     app_root = Path(app_root)
     surfaces = (
         (app_root, {"sidecar", "runtime-node", "packaging",
-                    "compliance"}),
+                    "compliance", "go-engine"}),
+        (app_root / "go-engine", {"bin"}),
+        (app_root / "go-engine" / "bin",
+         {"jarvis-go-engine.exe"}),
         (app_root / "packaging", {"dual-engine-manifest.json"}),
         (app_root / "compliance", {"DUAL-ENGINE-SBOM.json"}),
     )
@@ -742,6 +793,7 @@ _REGISTERED_COMPONENTS = {
     ('hermes-data-retention', 'f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785', 'MIT', 'upstream_core_port', 'append', 'hermes/dual-engine-data-retention'),
     ('paperclip-knowledge-abstention', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-knowledge-abstention'),
     ('paperclip-license-assessment', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-license-assessment'),
+    ('jarvis-go-engine', '1.0.0', 'Proprietary', 'first_party', 'append', 'jarvis-go-engine'),
 }
 
 
@@ -874,6 +926,7 @@ def validate_sbom_registration(
                     ("node", "MIT"),
                     ("cpython", "PSF-2.0"),
                     ("jarvis-node-sidecar", "Proprietary"),
+                    ("jarvis-go-engine", "Proprietary"),
                 ) if name == prefix or name.startswith(prefix + "-")),
                 None)
             if expected_license is None or \
@@ -968,6 +1021,7 @@ def validate_sbom_registration(
             "node": ({"runtime"}, "append"),
             "cpython": ({"runtime"}, "already_registered_native"),
             "jarvis-node-sidecar": ({"first_party"}, "append"),
+            "jarvis-go-engine": ({"first_party"}, "append"),
         }.get(name, (
             {"upstream_core_port", "upstream_security_port",
              "upstream_governance_model"}, "append"))
@@ -1411,6 +1465,31 @@ def check_dual_engine_payload(
             problems.append(
                 "runtime-node 随包含非普通文件 "
                 f"{path.relative_to(app_root).as_posix()}")
+
+    # Go engine exact set + PE form (nineteenth C): the binary
+    # was absent from every staging surface, so installs failed
+    # closed on file.sha256; extra files beside it are the same
+    # unregistered-binary class runtime-node already refuses.
+    go_root = app_root / "go-engine"
+    go_files = sorted(
+        path.relative_to(go_root).as_posix()
+        for path in go_root.rglob("*") if path.is_file()) \
+        if go_root.is_dir() else []
+    if go_files != ["bin/jarvis-go-engine.exe"]:
+        problems.append(
+            f"go-engine 随包集应恰为 bin/jarvis-go-engine.exe，"
+            f"实为 {go_files}")
+    if go_root.is_dir():
+        for path in go_root.rglob("*"):
+            rel = path.relative_to(app_root).as_posix()
+            if path.is_symlink():
+                problems.append(f"go-engine 随包含符号链接 {rel}")
+            elif path.is_dir() and rel != "go-engine/bin":
+                problems.append(f"go-engine 随包含子目录 {rel}")
+            elif not path.is_dir() and not path.is_file():
+                problems.append(f"go-engine 随包含非普通文件 {rel}")
+    problems.extend(go_engine_pe_problems(
+        app_root / GO_ENGINE_PAYLOAD_PATH))
 
     if package is not None:
         # 键集精确（第十二批 C）：preinstall 等额外 scripts、

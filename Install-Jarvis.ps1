@@ -80,6 +80,7 @@ $RequiredFiles = @(
   "ui2-workbench/index.html",
   "START-HERE.txt",
   "sidecar/src/server.ts",
+  "go-engine/bin/jarvis-go-engine.exe",
   "runtime-node/node.exe",
   "runtime-node/LICENSE",
   "packaging/dual-engine-manifest.json",

@@ -276,7 +276,8 @@ def validate_manifest(manifest: Any) -> list[str]:
     if bundling.get("status") != "bundled":
         errors.append("bundling.status must be 'bundled'")
     if _tuple_field(bundling.get("payload_paths")) != (
-            "sidecar/", "runtime-node/node.exe", "runtime-node/LICENSE",
+            "sidecar/", "go-engine/bin/jarvis-go-engine.exe",
+            "runtime-node/node.exe", "runtime-node/LICENSE",
             "packaging/dual-engine-manifest.json",
             "compliance/DUAL-ENGINE-SBOM.json"):
         errors.append("bundling.payload_paths must be the registered "
@@ -291,9 +292,9 @@ def validate_manifest(manifest: Any) -> list[str]:
                       "(no formal package built yet)")
     if bundling.get("staged_by") != (
             "packaging/stage_payload.py copy_sidecar (Windows payload "
-            "require_node_runtime=True; Linux probe tree copies "
-            "sidecar sources, node runtime recorded as Windows-only "
-            "skip)"):
+            "require_node_runtime=True incl. go-engine PE binary; "
+            "Linux probe tree copies sidecar sources, node/go "
+            "runtimes recorded as Windows-only skip)"):
         errors.append("bundling.staged_by must register the "
                       "stage_payload copy_sidecar mechanism")
     for field in ("node_runtime_source", "note"):

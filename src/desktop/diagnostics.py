@@ -202,10 +202,11 @@ _INSTALL_REQUIRED_ENTRIES = (
     ("ui2-workbench/index.html", "file"),
     ("START-HERE.txt", "file"),
     ("sidecar/src/server.ts", "file"),
+    ("go-engine/bin/jarvis-go-engine.exe", "file"),
     ("runtime-node/node.exe", "file"),
     # 双引擎随包三件（第八批 C）：缺 LICENSE/钉版清单/SBOM 登记
     # 此前装后自检仍报完整，与 build/make_release/verify/windows CI
-    # 四面（第七批 C）不一致；装后四面同齐 manifest payload 五项。
+    # 四面（第七批 C）不一致；装后四面同齐 manifest payload 六项。
     ("runtime-node/LICENSE", "file"),
     ("packaging/dual-engine-manifest.json", "file"),
     ("compliance/DUAL-ENGINE-SBOM.json", "file"),
@@ -810,7 +811,7 @@ def _collect_integrity(base: Path) -> dict[str, Any]:
         if not any(item.startswith(f"{parent}/") for parent in missing if parent != item)
     ]
     # 安装版额外做"存在性 + 哈希"：按随包 install-manifest.json 逐项比对
-    # 16 项必备文件的 SHA256（清单缺失 / 损坏 / 覆盖不全即显性失败，不静默
+    # 17 项必备文件的 SHA256（清单缺失 / 损坏 / 覆盖不全即显性失败，不静默
     # 跳过）。源码模式没有随包清单，hash_check 为 None，不参与判定。
     hash_check = None
     if mode == "installed":

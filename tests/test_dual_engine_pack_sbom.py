@@ -5,7 +5,7 @@
   sidecar package.json engines / .nvmrc / sidecar/.nvmrc /
   toolchain PINNED；本机 v24.22.1 差距如实登记，不假称已升。
 * sidecar 入 payload 组装机制（stage_payload.copy_sidecar）与
-  16 项必备文件清单（diagnostics/PS1/NSI/stage 四处同步由
+  17 项必备文件清单（diagnostics/PS1/NSI/stage 四处同步由
   test_installer_required_files 钉住，这里钉内容在位）。
 * compliance/DUAL-ENGINE-SBOM.json（bundled）并入总 SBOM：
   generate_sbom 派生 7 件、union 无重复（cpython 不重复追加），
@@ -70,7 +70,7 @@ def test_node_pin_surfaces_unified():
 def test_root_sbom_contains_dual_engine_union_no_duplicates():
     gen = _load("pack_generate_sbom", "scripts/generate_sbom.py")
     dual = gen.dual_engine_components()
-    assert len(dual) == 23  # eighteenth A paperclip license assessment + seventeenth A paperclip knowledge abstention + sixteenth A hermes data retention + fifteenth A paperclip audit reconcile + fourteenth A paperclip bot patrol + thirteenth A rakazo reminder time + twelfth A rakazo natural schedule + eleventh A paperclip workflow definition + node + sidecar + 五家移植件 + rakazo idle/wake + rakazo routines schedule + paperclip budget policy + rakazo account email + rakazo member policy + rakazo message pages + hermes skill draft + openmausbot skill package plan
+    assert len(dual) == 24  # nineteenth C jarvis-go-engine + eighteenth A paperclip license assessment + seventeenth A paperclip knowledge abstention + sixteenth A hermes data retention + fifteenth A paperclip audit reconcile + fourteenth A paperclip bot patrol + thirteenth A rakazo reminder time + twelfth A rakazo natural schedule + eleventh A paperclip workflow definition + node + sidecar + 五家移植件 + rakazo idle/wake + rakazo routines schedule + paperclip budget policy + rakazo account email + rakazo member policy + rakazo message pages + hermes skill draft + openmausbot skill package plan
     data = json.loads(
         (ROOT / "docs/compliance/sbom-cyclonedx.json").read_text(
             encoding="utf-8"))
@@ -153,12 +153,27 @@ def test_copy_sidecar_stages_sources_and_registration(tmp_path):
     assert "sidecar/src/server.ts" in stage._INSTALL_REQUIRED_PATHS
     assert "runtime-node/node.exe" in stage._INSTALL_REQUIRED_PATHS
     # Eighth C: LICENSE/manifest/SBOM join the installed required
-    # list (13 -> 16, four surfaces in sync).
+    # list (13 -> 16, four surfaces in sync; nineteenth C
+    # go-engine binary -> 17).
     for rel in ("runtime-node/LICENSE",
                 "packaging/dual-engine-manifest.json",
                 "compliance/DUAL-ENGINE-SBOM.json"):
         assert rel in stage._INSTALL_REQUIRED_PATHS, rel
-    assert len(stage._INSTALL_REQUIRED_PATHS) == 16
+    assert len(stage._INSTALL_REQUIRED_PATHS) == 17  # nineteenth C go-engine
+
+
+def _fake_go_pe(path):
+    import struct
+
+    header = bytearray(512)
+    header[0:2] = b"MZ"
+    struct.pack_into("<I", header, 0x3C, 0x80)
+    header[0x80:0x84] = b"PE\0\0"
+    struct.pack_into("<H", header, 0x84, 0x8664)
+    struct.pack_into("<H", header, 0x98, 0x20B)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(bytes(header) + b"\0" * (600 * 1024))
+    return path
 
 
 def test_copy_sidecar_windows_runtime_fail_closed(tmp_path):
@@ -169,7 +184,9 @@ def test_copy_sidecar_windows_runtime_fail_closed(tmp_path):
     with pytest.raises(SystemExit, match="Node"):
         stage.copy_sidecar(
             app, require_node_runtime=True,
-            node_runtime_dir=tmp_path / "empty")
+            node_runtime_dir=tmp_path / "empty",
+            go_engine_bin=_fake_go_pe(
+                tmp_path / "bin" / "jarvis-go-engine.exe"))
     # 非 exe 的 `node` 只能靠 --version 字符串自证（脚本可冒充钉版
     # v24.24.0）：正式包唯一认版门是官方 node.exe SHA256，一律拒绝。
     staging = tmp_path / "node-runtime"
@@ -182,5 +199,7 @@ def test_copy_sidecar_windows_runtime_fail_closed(tmp_path):
     (staging / "node").chmod(0o755)
     with pytest.raises(SystemExit, match="node.exe"):
         stage.copy_sidecar(
-            app, require_node_runtime=True, node_runtime_dir=staging)
+            app, require_node_runtime=True, node_runtime_dir=staging,
+            go_engine_bin=_fake_go_pe(
+                tmp_path / "bin" / "jarvis-go-engine.exe"))
     assert not (app / "runtime-node/node").exists()

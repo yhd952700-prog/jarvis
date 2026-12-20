@@ -349,6 +349,7 @@ def test_required_surfaces_cover_dual_payload():
         if not path.endswith("/")}
     payload_files.add(manifest["sidecar"]["entry"])
     assert payload_files == {
+        "go-engine/bin/jarvis-go-engine.exe",
         "runtime-node/node.exe", "runtime-node/LICENSE",
         "packaging/dual-engine-manifest.json",
         "compliance/DUAL-ENGINE-SBOM.json", "sidecar/src/server.ts"}

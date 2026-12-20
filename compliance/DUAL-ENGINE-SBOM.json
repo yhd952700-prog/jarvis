@@ -397,11 +397,20 @@
       "sbom_component_name": "paperclip/dual-engine-license-assessment",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "license": "Proprietary",
+      "name": "jarvis-go-engine",
+      "note": "JARVIS 自有 Go 引擎（go-engine/，仅 Go 标准库 BSD-3 静态链入），file.sha256 唯一权威、无状态判定侧车；随包路径 go-engine/bin/jarvis-go-engine.exe，CI 按 go-engine/go.mod 编译 win-amd64，stage PE 形态门 + 组装精确集 + Windows engine.hello 冒烟。",
+      "sbom_action": "append",
+      "sbom_component_name": "jarvis-go-engine",
+      "type": "first_party",
+      "version": "1.0.0"
     }
   ],
   "date": "2026-12-19",
   "formal_package_built": false,
-  "note": "双引擎组件已并入总 SBOM（scripts/generate_sbom.py dual_engine_components 从本文件派生，union 去重：cpython 已由 native 登记不重复，五家 dual-engine 移植件与 src/integrations 逐模块登记为不同组件名不重复）与 NOTICES 第 8 节；sidecar + 钉版 Node 运行时已入安装包清单（stage_payload copy_sidecar、install 必备清单含 manifest payload 五项（sidecar/src/server.ts + runtime-node/node.exe + runtime-node/LICENSE + packaging/dual-engine-manifest.json + compliance/DUAL-ENGINE-SBOM.json））。bundled 指清单/组装机制入包登记，本片未打正式安装包、未发布。 收敛并集（2026-12-19）：backend-five4 与 dual-engine 分片E 两套收敛语义合并为唯一顶层 sidecar/ + src/dual_engine/ supervisor，computer.lease/approval.validate/system.* 与 computer.lifecycle/approval.face 同进程共存，判定各一份。",
+  "note": "双引擎组件已并入总 SBOM（scripts/generate_sbom.py dual_engine_components 从本文件派生，union 去重：cpython 已由 native 登记不重复，五家 dual-engine 移植件与 src/integrations 逐模块登记为不同组件名不重复）与 NOTICES 第 8 节；sidecar + 钉版 Node 运行时已入安装包清单（stage_payload copy_sidecar、install 必备清单含 manifest payload 六项（sidecar/src/server.ts + go-engine/bin/jarvis-go-engine.exe + runtime-node/node.exe + runtime-node/LICENSE + packaging/dual-engine-manifest.json + compliance/DUAL-ENGINE-SBOM.json））。bundled 指清单/组装机制入包登记，本片未打正式安装包、未发布。 收敛并集（2026-12-19）：backend-five4 与 dual-engine 分片E 两套收敛语义合并为唯一顶层 sidecar/ + src/dual_engine/ supervisor，computer.lease/approval.validate/system.* 与 computer.lifecycle/approval.face 同进程共存，判定各一份。",
   "notices": "packaging/third-party-notices.template.txt section 8 (generated THIRD-PARTY-NOTICES.txt); sidecar/NOTICE.md",
   "registration": "dual-engine",
   "root_sbom": "docs/compliance/sbom-cyclonedx.json",

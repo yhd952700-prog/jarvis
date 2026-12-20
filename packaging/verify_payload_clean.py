@@ -61,7 +61,7 @@ SECRET_PATTERN = re.compile(rb"(?<![A-Za-z0-9_\-])sk-[A-Za-z0-9_\-]{20,}")
 #: node.exe 二进制被整文件读入做密钥正则扫描——上游二进制字面串
 #: 可误报、且每次卫生门白读近百 MB；其完整性由下方双引擎哈希门
 #: 认版，不靠密钥扫描。
-SECRET_SCAN_SKIP_PREFIXES = ("runtime/", "runtime-node/")
+SECRET_SCAN_SKIP_PREFIXES = ("runtime/", "runtime-node/", "go-engine/")
 
 #: 可选的外部精确针（把本轮用过、已作废的真实 Key 直接钉死），避免把它
 #: 写进仓库本身。设置 ``JARVIS_KEY_NEEDLE`` 后额外按字面匹配。
@@ -95,6 +95,7 @@ REQUIRED_INSTALL_FILES = (
     "scripts/collect_diagnostics.bat",     # 离线诊断入口
     "THIRD-PARTY-NOTICES.txt",             # 第三方许可证索引
     "sidecar/src/server.ts",               # 双引擎 sidecar 入口
+    "go-engine/bin/jarvis-go-engine.exe",  # Go 引擎 win-amd64 二进制
     "runtime-node/node.exe",               # 钉版 Node 24.24.0 运行时
     "runtime-node/LICENSE",                # Node 官方 LICENSE 全文
     "packaging/dual-engine-manifest.json", # 双引擎钉版清单

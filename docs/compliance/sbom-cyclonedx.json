@@ -2234,6 +2234,24 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:generic/jarvis-dual-engine-jarvis-go-engine@1.0.0",
+      "name": "jarvis-go-engine",
+      "version": "1.0.0",
+      "description": "Dual-engine component registered in compliance/DUAL-ENGINE-SBOM.json (first_party); bundled via packaging/dual-engine-manifest.json",
+      "purl": "pkg:generic/jarvis-dual-engine-jarvis-go-engine@1.0.0",
+      "properties": [
+        {
+          "name": "liuhao:registration",
+          "value": "compliance/DUAL-ENGINE-SBOM.json"
+        },
+        {
+          "name": "liuhao:dual-engine-type",
+          "value": "first_party"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:generic/jarvis-dual-engine-jarvis-node-sidecar@1.0.0",
       "name": "jarvis-node-sidecar",
       "version": "1.0.0",

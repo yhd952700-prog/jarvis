@@ -139,6 +139,8 @@ DUAL_ENGINE_MARKERS: Tuple[str, ...] = (
     "runtime-node/node.exe",
     "runtime-node/LICENSE",
     "jarvis-node-sidecar 1.0.0",
+    "jarvis-go-engine 1.0.0",
+    "go-engine/bin/jarvis-go-engine.exe",
     "sidecar/src/server.ts",
     "compliance/DUAL-ENGINE-SBOM.json",
     "packaging/dual-engine-manifest.json",

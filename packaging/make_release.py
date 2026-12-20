@@ -69,7 +69,7 @@ PACKAGE_ROOTS = ("src", "pyproject.toml", "requirements.txt", "oss-registry.yaml
 #: 根级模块（``error_types.py``）、``config/``、启动脚本都在里面，
 #: 否则干净机器 apply 后自检会以 ModuleNotFoundError 失败。
 APP_TREE_DIRS = ("src", "config", "scripts", "console", "ui2-workbench",
-                 "sidecar", "runtime-node", "packaging", "compliance", "assets")
+                 "sidecar", "go-engine", "runtime-node", "packaging", "compliance", "assets")
 APP_TREE_ROOT_FILES = (
     "capability-registry.yaml",
     "pyproject.toml",
@@ -142,6 +142,7 @@ REQUIRED_RELEASE_FILES = (
     "assets/jarvis.ico",
     "ui2-workbench/index.html",
     "sidecar/src/server.ts",
+    "go-engine/bin/jarvis-go-engine.exe",
     "runtime-node/node.exe",
     "runtime-node/LICENSE",
     "packaging/dual-engine-manifest.json",

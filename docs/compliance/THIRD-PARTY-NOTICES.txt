@@ -475,6 +475,10 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
 - jarvis-node-sidecar 1.0.0 — JARVIS 自有组件，零 npm 第三方依赖；
   随包路径 sidecar/（入口 sidecar/src/server.ts），归属声明见
   sidecar/NOTICE.md。
+- jarvis-go-engine 1.0.0 — JARVIS 自有 Go 引擎（go-engine/，
+  仅 Go 标准库，BSD-3-Clause 静态链入）；随包路径
+  go-engine/bin/jarvis-go-engine.exe（CI 按 go-engine/go.mod
+  编译 win-amd64，stage PE 形态门 + Windows engine.hello 冒烟）。
 - Rakazo dual-engine computer recovery — Apache License 2.0，commit
   1cf4ae3349e602973d8212eb30edb941a26698b3，适配于
   sidecar/src/computer-recovery.ts（上游
