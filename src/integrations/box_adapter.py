@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Dict, List, Optional
 
+from src.common.multipart_form import MultipartField, encode_multipart_form
 from .base_adapter import (
     AuthType,
     BaseIntegrationAdapter,
@@ -343,37 +344,21 @@ class BoxAdapter(BaseIntegrationAdapter):
         self._mark_request()
 
         url = f"{self._upload_url}/files/content"
-        boundary = "----JarvisBoxBoundary7MA4YWxkTrZu0gW"
-
-        # Build multipart form body
-        parts = []
-        # attributes part
         attributes = json.dumps({
             "name": name,
             "parent": {"id": parent_id},
             "description": description,
         })
-        parts.append(f"--{boundary}")
-        parts.append('Content-Disposition: form-data; name="attributes"')
-        parts.append("Content-Type: application/json")
-        parts.append("")
-        parts.append(attributes)
-
-        # file part
-        parts.append(f"--{boundary}")
-        parts.append(
-            f'Content-Disposition: form-data; name="file"; filename="{name}"'
-        )
-        parts.append("Content-Type: application/octet-stream")
-        parts.append("")
-
-        body = "\r\n".join(parts).encode("utf-8")
-        body += file_data
-        body += f"\r\n--{boundary}--\r\n".encode("utf-8")
+        body, multipart_content_type = encode_multipart_form([
+            MultipartField("attributes", attributes,
+                           content_type="application/json"),
+            MultipartField("file", file_data, filename=name,
+                           content_type="application/octet-stream"),
+        ])
 
         headers = {
             "Authorization": f"Bearer {self.config.access_token or self.config.api_key or ''}",
-            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            "Content-Type": multipart_content_type,
         }
         if content_md5:
             headers["Content-MD5"] = content_md5
@@ -410,29 +395,19 @@ class BoxAdapter(BaseIntegrationAdapter):
         self._mark_request()
 
         url = f"{self._upload_url}/files/{file_id}/content"
-        boundary = "----JarvisBoxBoundary7MA4YWxkTrZu0gW"
-
-        parts = []
+        fields = []
         if name:
-            attributes = json.dumps({"name": name})
-            parts.append(f"--{boundary}")
-            parts.append('Content-Disposition: form-data; name="attributes"')
-            parts.append("Content-Type: application/json")
-            parts.append("")
-            parts.append(attributes)
-
-        parts.append(f"--{boundary}")
-        parts.append('Content-Disposition: form-data; name="file"; filename="file"')
-        parts.append("Content-Type: application/octet-stream")
-        parts.append("")
-
-        body = "\r\n".join(parts).encode("utf-8")
-        body += file_data
-        body += f"\r\n--{boundary}--\r\n".encode("utf-8")
+            fields.append(MultipartField(
+                "attributes", json.dumps({"name": name}),
+                content_type="application/json"))
+        fields.append(MultipartField(
+            "file", file_data, filename="file",
+            content_type="application/octet-stream"))
+        body, multipart_content_type = encode_multipart_form(fields)
 
         headers = {
             "Authorization": f"Bearer {self.config.access_token or self.config.api_key or ''}",
-            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            "Content-Type": multipart_content_type,
         }
         if content_md5:
             headers["Content-MD5"] = content_md5

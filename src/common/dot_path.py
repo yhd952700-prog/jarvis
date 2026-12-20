@@ -3,7 +3,10 @@
 全球扩展第十四批分片 B 真替换：此前三处手写 ``split(".")`` 遍历
 重复实现同一职责——``src.pipelines.sources`` 的 FileSource /
 APISource（dict-only）与 ``src.workflow.definition.resolve_field``
-（dict + list/tuple、空段跳过）。现遍历本身（``~`` / ``/`` 转义、
+（dict + list/tuple、空段跳过）；第十五批分片 B 再收第四处
+``src.kernels.policy.PolicyCondition._get_nested``（dict-only，旧
+非 dict 分支走对象属性解析、``a.__class__`` 可命中 EXISTS，现
+fail-closed 按缺失）。现遍历本身（``~`` / ``/`` 转义、
 序列索引校验、映射成员判定）委托 jsonpointer（BSD-3-Clause，
 随包锁 jsonpointer==3.12，此前仅 jsonschema 链传递依赖、src 零
 import）的 ``resolve_pointer`` 为唯一权威，本模块只做容器类型门

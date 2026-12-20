@@ -10,8 +10,13 @@ Single-authority split (Hughes dual-engine ruling, 2026-12-19):
   (Apache-2.0, commit 1cf4ae3349e602973d8212eb30edb941a26698b3).
   The former Python cron construction in
   ``src/tasks/natural_schedule.py`` was deleted when this contract
-  landed; natural-language parsing stays Python (it is JARVIS input
-  syntax, not schedule judgement) and hands a preset to this core.
+  landed; natural-language parsing itself moved to the TS core
+  ``sidecar/src/natural-schedule.ts`` in the twelfth dual-engine
+  batch (IPC ``routines.natural``, adapter
+  ``src/dual_engine/natural_schedule.py``), which reuses this
+  core's ``cronFromPreset`` -- the ``_fields_cron`` bypass that
+  constructed cron outside the TS core is deleted, so
+  natural-language -> cron has one authority.
 - Calendar cron matching stays on croniter (MIT) in
   ``src/tasks/routines.py``: upstream delegates it to the croner
   package and the sidecar is zero-third-party-dependency, so that

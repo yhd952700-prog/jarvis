@@ -14,6 +14,11 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Dict, List, Optional, Tuple
 
+from src.common.multipart_form import (
+    MultipartField,
+    content_disposition_header,
+    encode_multipart_form,
+)
 from .base_adapter import (
     AuthType,
     BaseIntegrationAdapter,
@@ -583,55 +588,18 @@ class WordPressAdapter(BaseIntegrationAdapter):
         if post_id:
             url += f"?post={post_id}"
 
-        # Build multipart form data
-        boundary = f"----JarvisBoundary{int(time.time())}"
-        body_parts: List[bytes] = []
-
-        # File part
-        body_parts.append(f"--{boundary}\r\n".encode("utf-8"))
-        body_parts.append(
-            f'Content-Disposition: form-data; name="file"; '
-            f'filename="{filename}"\r\n'.encode("utf-8")
-        )
-        body_parts.append(b"Content-Type: application/octet-stream\r\n\r\n")
-        body_parts.append(file_content)
-        body_parts.append(b"\r\n")
-
-        # Title part
-        final_title = title or filename
-        body_parts.append(f"--{boundary}\r\n".encode("utf-8"))
-        body_parts.append(
-            b'Content-Disposition: form-data; name="title"\r\n\r\n'
-        )
-        body_parts.append(final_title.encode("utf-8"))
-        body_parts.append(b"\r\n")
-
+        fields = [
+            MultipartField("file", file_content, filename=filename,
+                           content_type="application/octet-stream"),
+            MultipartField("title", title or filename),
+        ]
         if caption:
-            body_parts.append(f"--{boundary}\r\n".encode("utf-8"))
-            body_parts.append(
-                b'Content-Disposition: form-data; name="caption"\r\n\r\n'
-            )
-            body_parts.append(caption.encode("utf-8"))
-            body_parts.append(b"\r\n")
-
+            fields.append(MultipartField("caption", caption))
         if description:
-            body_parts.append(f"--{boundary}\r\n".encode("utf-8"))
-            body_parts.append(
-                b'Content-Disposition: form-data; name="description"\r\n\r\n'
-            )
-            body_parts.append(description.encode("utf-8"))
-            body_parts.append(b"\r\n")
-
+            fields.append(MultipartField("description", description))
         if alt_text:
-            body_parts.append(f"--{boundary}\r\n".encode("utf-8"))
-            body_parts.append(
-                b'Content-Disposition: form-data; name="alt_text"\r\n\r\n'
-            )
-            body_parts.append(alt_text.encode("utf-8"))
-            body_parts.append(b"\r\n")
-
-        body_parts.append(f"--{boundary}--\r\n".encode("utf-8"))
-        body = b"".join(body_parts)
+            fields.append(MultipartField("alt_text", alt_text))
+        body, multipart_content_type = encode_multipart_form(fields)
 
         self._check_rate_limit()
         self._mark_request()
@@ -639,8 +607,8 @@ class WordPressAdapter(BaseIntegrationAdapter):
         token = self._get_auth_token()
         headers = {
             "Authorization": token,
-            "Content-Type": f"multipart/form-data; boundary={boundary}",
-            "Content-Disposition": f'form-data; filename="{filename}"',
+            "Content-Type": multipart_content_type,
+            "Content-Disposition": content_disposition_header(filename),
             "Accept": "application/json",
         }
 

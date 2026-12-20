@@ -15,6 +15,8 @@ on:
       - "src/computer/lease.py"
       - "src/gateway/skill_install.py"
       - "src/gateway/skills.py"
+      - "src/workflow/definition.py"
+      - "src/tasks/natural_schedule.py"
       - "packaging/dual-engine-manifest.json"
       - "packaging/stage_payload.py"
       - "packaging/toolchain.py"
@@ -55,6 +57,8 @@ on:
       - "packaging/build_info.py"
       - "scripts/acceptance/install_lifecycle_e2e.ps1"
       - "tests/test_packaging_version_authority_equivalence.py"
+      - "ui2-clean/**"
+      - "ui2-workbench/**"
   pull_request:
     paths:
       - "sidecar/**"
@@ -62,6 +66,8 @@ on:
       - "src/computer/lease.py"
       - "src/gateway/skill_install.py"
       - "src/gateway/skills.py"
+      - "src/workflow/definition.py"
+      - "src/tasks/natural_schedule.py"
       - "packaging/dual-engine-manifest.json"
       - "packaging/stage_payload.py"
       - "packaging/toolchain.py"
@@ -102,6 +108,8 @@ on:
       - "packaging/build_info.py"
       - "scripts/acceptance/install_lifecycle_e2e.ps1"
       - "tests/test_packaging_version_authority_equivalence.py"
+      - "ui2-clean/**"
+      - "ui2-workbench/**"
   workflow_dispatch:
 
 permissions:
@@ -164,6 +172,8 @@ jobs:
             tests/test_dual_engine_plugins_space.py \
             tests/test_dual_engine_skill_draft.py \
             tests/test_dual_engine_skill_package.py \
+            tests/test_dual_engine_workflow_definition.py \
+            tests/test_dual_engine_natural_schedule.py \
             tests/test_dual_engine_protocol_jsonschema_equivalence.py \
             tests/test_dual_engine_recovery.py \
             tests/test_dual_engine_routines_schedule.py \

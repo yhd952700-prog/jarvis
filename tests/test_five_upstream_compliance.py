@@ -20,7 +20,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 FAMILIES = ("hermes", "paperclip", "openclaw", "rakazo", "openmausbot")
-EXPECTED_MODULES = 37  # 34 (backend-five3 A-D) + E dual-engine sidecar rakazo/omb 2 + tenth A openmausbot skill-package-plan
+EXPECTED_MODULES = 38  # + twelfth A rakazo natural-schedule (actual registry count)
 
 
 def _family_sbom(family: str) -> dict:

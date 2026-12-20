@@ -16,13 +16,26 @@
   第十批 C）——此前只验形态，payload 删改非入口 TS 核心
   （budget-policy 等）smoke/verify/make_release 全放行；
 * node.exe SHA256 == manifest 登记的官方 win-x64 哈希；
-* LICENSE 为官方 Node.js LICENSE 形态；
+* LICENSE 全文哈希 == manifest 登记的官方 license_sha256
+  （CRLF 归一化等价，第十一批 C：形态门拦不住截断/改尾）；
+* manifest 本体过 src.dual_engine.manifest 唯一校验器
+  （第十一批 C：源与 payload 同漂移时版本下限/键集此前无门），
+  SBOM components 重名不 last-wins 藏漂移；
 * SBOM 登记 status == bundled，且 node/sidecar/cpython 组件的
   版本与官方哈希与 manifest 对账（源登记漂移不随包）；
 * sidecar/package.json 身份（name/private/type/scripts.start/
-  engines 精确/零 npm 依赖）与 manifest 对账；
+  engines 精确/零 npm 依赖）与 manifest 对账，键集/scripts/
+  engines 精确（第十二批 C：preinstall 等额外脚本与 bin 等
+  未知键源与 payload 同漂移时此前全放行）；
+* SBOM 顶层键集精确、registration/root_sbom/notices 与 manifest
+  sbom 登记对账，components 条目须为带 name/version/license
+  的对象，node 组件 source/license/shasums_url 与 manifest
+  对账（第十二批 C：非对象/无名条目此前静默忽略）；
 * sidecar 随包形态白名单 .ts/.json/.md/.nvmrc、无 *.test.ts 泄漏、
-  无符号链接；runtime-node 恰为 node.exe + LICENSE 两件、无符号链接。
+  无 node_modules（第十二批 C：整集比对两边同排除 node_modules，
+  其内 .ts/.json 此前本地全链放行）、无符号链接（含 manifest/
+  SBOM 本体）、无空目录残留；runtime-node 恰为 node.exe +
+  LICENSE 两件、无子目录、无符号链接。
   畸形结构（section/scripts/engines 非对象等）一律记问题不裸抛。
 
 只读校验，不写树。返回问题列表，空 = 合格（fail-closed：任何
@@ -33,6 +46,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sys
 from pathlib import Path
 from typing import List, Optional
 
@@ -63,6 +77,47 @@ def _sha256(path: Path) -> str:
         for chunk in iter(lambda: fh.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def license_sha256_normalized(data: bytes) -> str:
+    """官方 LICENSE 全文哈希（CRLF 归一化等价，第十一批 C）。
+
+    登记值取自 SHASUMS256 已核的官方发行 LICENSE（LF）；win zip
+    内 LICENSE 字节形态未验，行尾 CRLF/LF 差异不作冒充通道，
+    截断/改文归一化后仍不符。stage_payload 与本门共用此一实现。
+    """
+    return hashlib.sha256(
+        data.replace(b"\r\n", b"\n")).hexdigest()
+
+
+def _validate_manifest_registration(
+        manifest: dict, candidates, problems: list) -> None:
+    """manifest 本体过唯一校验器（第十一批 C）。
+
+    此前组装门只核 status 与 SBOM 对账：源与 payload 同漂移
+    （钉版跌破下限、登记键增删、哈希键集漂移）时字节同源仍
+    成立，本地全链无门。校验器在源根/安装根/本模块仓库根
+    任一在位处取；不在位或导入失败即记问题（fail-closed）。
+    """
+    for root in candidates:
+        root = Path(root)
+        if (root / "src" / "dual_engine" / "manifest.py").is_file():
+            if str(root) not in sys.path:
+                sys.path.insert(0, str(root))
+            break
+    else:
+        problems.append(
+            "dual-engine manifest 校验器不在位"
+            "（src/dual_engine/manifest.py），无法复核登记")
+        return
+    try:
+        from src.dual_engine.manifest import validate_manifest
+        errors = validate_manifest(manifest)
+    except Exception as exc:  # noqa: BLE001 - fail-closed 登记
+        problems.append(f"dual-engine manifest 校验器执行失败：{exc}")
+        return
+    for error in errors:
+        problems.append(f"dual-engine manifest 登记不合规：{error}")
 
 
 def _load_json(path: Path, problems: List[str], label: str) -> Optional[dict]:
@@ -116,6 +171,11 @@ def check_dual_engine_payload(
     for rel in PAYLOAD_FILES:
         if not (app_root / rel).is_file():
             problems.append(f"缺少双引擎随包文件 {rel}")
+        elif (app_root / rel).is_symlink():
+            # 第十二批 C：sidecar/runtime-node 内符号链接已拦，
+            # manifest/SBOM 本体为符号链接（字节同源）此前放行——
+            # 随包面必须是实文件，不指向树外可变目标。
+            problems.append(f"双引擎随包文件是符号链接 {rel}")
     if problems:
         return problems
 
@@ -163,6 +223,8 @@ def check_dual_engine_payload(
         app_root / "sidecar/package.json", problems, "sidecar/package.json")
     if manifest is None:
         return problems
+    _validate_manifest_registration(
+        manifest, (source_root, app_root, REPO_ROOT), problems)
     bundling = _section(manifest, "bundling", problems,
                         "dual-engine-manifest")
     node = _section(manifest, "node", problems, "dual-engine-manifest")
@@ -176,6 +238,27 @@ def check_dual_engine_payload(
         if registration.get("status") != "bundled":
             problems.append(
                 "compliance/DUAL-ENGINE-SBOM.json status 不是 bundled")
+        # SBOM 顶层登记精确（第十二批 C）：未知顶层键与
+        # registration/root_sbom/notices 漂移此前无门，源与
+        # payload 同漂移时字节同源仍成立、登记面静默错位。
+        sbom_keys = {
+            "components", "date", "formal_package_built", "note",
+            "notices", "registration", "root_sbom", "status",
+            "vulnerability_handling"}
+        if set(registration) != sbom_keys:
+            problems.append(
+                "DUAL-ENGINE-SBOM 顶层键集应恰为登记集，实为 "
+                f"{sorted(str(key) for key in registration)}")
+        sbom_reg = _section(manifest, "sbom", problems,
+                            "dual-engine-manifest")
+        if registration.get("registration") != "dual-engine" or \
+                registration.get("root_sbom") != \
+                sbom_reg.get("root_sbom") or \
+                not str(registration.get("notices") or "").startswith(
+                    str(sbom_reg.get("notices") or "\0")):
+            problems.append(
+                "DUAL-ENGINE-SBOM registration/root_sbom/notices "
+                "与 manifest sbom 登记不一致")
         # SBOM 登记与 manifest 对账（第十批 C）：此前只靠测试核对，
         # 源登记的 pin/哈希漂移可随包出门、总 SBOM 随之错版。
         if registration.get("formal_package_built") != \
@@ -187,24 +270,53 @@ def check_dual_engine_payload(
         if not isinstance(components, list):
             problems.append("DUAL-ENGINE-SBOM components 必须是数组")
             components = []
+        # 重名组件不 last-wins（第十一批 C）：同名两件时后件
+        # 此前覆盖前件，漂移的那件可藏在登记里随包。
+        # 条目形态（第十二批 C）：非对象/无名/缺版本或许可的
+        # 条目此前被 names/by_name 静默忽略，未登记组件可藏在
+        # 登记里随包、总 SBOM 派生随之错位。
+        for entry in components:
+            if not isinstance(entry, dict) or not all(
+                    isinstance(entry.get(field), str)
+                    and entry.get(field)
+                    for field in ("name", "version", "license")):
+                problems.append(
+                    "DUAL-ENGINE-SBOM components 条目必须是带 "
+                    f"name/version/license 的对象：{entry!r:.80}")
+        names = [entry.get("name") for entry in components
+                 if isinstance(entry, dict)]
+        duplicates = sorted({name for name in names
+                             if names.count(name) > 1},
+                            key=lambda name: str(name))
+        if duplicates:
+            problems.append(
+                f"DUAL-ENGINE-SBOM components 重名 {duplicates}")
         by_name = {
             entry.get("name"): entry for entry in components
             if isinstance(entry, dict)}
         node_reg = by_name.get("node") or {}
         if node_reg.get("version") != node.get("version") or \
                 node_reg.get("official_sha256") != \
-                node.get("official_sha256"):
+                node.get("official_sha256") or \
+                node_reg.get("license_sha256") != \
+                node.get("license_sha256") or \
+                node_reg.get("license") != node.get("license") or \
+                node_reg.get("source") != node.get("source") or \
+                node_reg.get("shasums_url") != \
+                node.get("shasums_url"):
             problems.append(
-                "DUAL-ENGINE-SBOM node 组件版本/官方哈希与 manifest "
-                "登记不一致")
+                "DUAL-ENGINE-SBOM node 组件版本/官方哈希/许可/来源 "
+                "与 manifest 登记不一致")
         sidecar_reg = by_name.get(sidecar.get("name")) or {}
         if sidecar_reg.get("version") != sidecar.get("version"):
             problems.append(
                 "DUAL-ENGINE-SBOM sidecar 组件版本与 manifest 登记不一致")
         cpython_reg = by_name.get("cpython") or {}
-        if cpython_reg.get("version") != python_reg.get("version"):
+        if cpython_reg.get("version") != python_reg.get("version") or \
+                cpython_reg.get("license") != python_reg.get("license"):
             problems.append(
-                "DUAL-ENGINE-SBOM cpython 组件版本与 manifest 登记不一致")
+                "DUAL-ENGINE-SBOM cpython 组件版本/许可与 manifest "
+                "登记不一致")
 
     official = node.get("official_sha256")
     expected = official.get("win-x64/node.exe") \
@@ -214,11 +326,20 @@ def check_dual_engine_payload(
         problems.append(
             f"runtime-node/node.exe SHA256 {actual} != 官方登记 {expected}")
 
-    license_head = (app_root / "runtime-node/LICENSE").read_bytes()[:4096] \
-        .decode("utf-8", errors="replace")
+    license_bytes = (app_root / "runtime-node/LICENSE").read_bytes()
+    license_head = license_bytes[:4096].decode(
+        "utf-8", errors="replace")
     if any(marker not in license_head for marker in _LICENSE_MARKERS):
         problems.append(
             "runtime-node/LICENSE 不是官方 Node.js LICENSE 形态")
+    # 全文哈希门（第十一批 C）：形态门只看头 4KB，截断/改尾的
+    # 假全文此前随包；归一化哈希须恰为 manifest 登记值。
+    license_actual = license_sha256_normalized(license_bytes)
+    if license_actual != node.get("license_sha256"):
+        problems.append(
+            f"runtime-node/LICENSE SHA256（CRLF 归一化）"
+            f"{license_actual} != 官方登记 "
+            f"{node.get('license_sha256')}")
 
     runtime_files = sorted(
         path.relative_to(app_root / "runtime-node").as_posix()
@@ -232,8 +353,21 @@ def check_dual_engine_payload(
             problems.append(
                 "runtime-node 随包含符号链接 "
                 f"{path.relative_to(app_root).as_posix()}")
+        elif path.is_dir():
+            # 第十二批 C：空子目录此前放行，「恰两件」口径不全。
+            problems.append(
+                "runtime-node 随包含子目录 "
+                f"{path.relative_to(app_root).as_posix()}")
 
     if package is not None:
+        # 键集精确（第十二批 C）：preinstall 等额外 scripts、
+        # bin/exports 等未知键源与 payload 同漂移时此前全放行
+        # ——零依赖 sidecar 的启动面只有 start 一项。
+        if set(package) != {"description", "engines", "name",
+                            "private", "scripts", "type", "version"}:
+            problems.append(
+                "sidecar package.json 键集应恰为登记集，实为 "
+                f"{sorted(str(key) for key in package)}")
         if package.get("name") != sidecar.get("name"):
             problems.append(
                 f"sidecar 包名漂移：{package.get('name')!r} != "
@@ -244,6 +378,10 @@ def check_dual_engine_payload(
             problems.append("sidecar package.json type 必须为 module")
         scripts = _section(package, "scripts", problems,
                            "sidecar/package.json")
+        if set(scripts) != {"start"}:
+            problems.append(
+                "sidecar scripts 应恰为 start 一项，实为 "
+                f"{sorted(str(key) for key in scripts)}")
         if scripts.get("start") != "node src/server.ts":
             problems.append(
                 "sidecar scripts.start 必须为 'node src/server.ts'")
@@ -251,8 +389,13 @@ def check_dual_engine_payload(
             problems.append(
                 f"sidecar 版本漂移：{package.get('version')} != "
                 f"{sidecar.get('version')}")
-        engines = str(_section(package, "engines", problems,
-                               "sidecar/package.json").get("node") or "")
+        engines_obj = _section(package, "engines", problems,
+                               "sidecar/package.json")
+        if set(engines_obj) != {"node"}:
+            problems.append(
+                "sidecar engines 应恰为 node 一项，实为 "
+                f"{sorted(str(key) for key in engines_obj)}")
+        engines = str(engines_obj.get("node") or "")
         if engines != node.get("engines"):
             problems.append(
                 f"sidecar engines.node {engines!r} != manifest "
@@ -267,8 +410,20 @@ def check_dual_engine_payload(
 
     for path in (app_root / "sidecar").rglob("*"):
         rel = path.relative_to(app_root).as_posix()
+        if "node_modules" in path.relative_to(
+                app_root / "sidecar").parts:
+            # 第十二批 C：整集比对两边同排除 node_modules，其内
+            # .ts/.json 形态白名单亦不拦——零 npm 依赖契约下
+            # node_modules 任何内容都是未登记随包代码。
+            if path.is_file() or path.is_symlink() or \
+                    path.name == "node_modules":
+                problems.append(
+                    f"sidecar 随包含 node_modules 未登记代码 {rel}")
+            continue
         if path.is_symlink():
             problems.append(f"sidecar 随包含符号链接 {rel}")
+        elif path.is_dir() and not any(path.iterdir()):
+            problems.append(f"sidecar 随包含空目录残留 {rel}")
         elif path.is_file():
             if path.name.endswith(".test.ts"):
                 problems.append(f"sidecar 测试文件误入随包面 {rel}")

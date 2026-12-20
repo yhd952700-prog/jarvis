@@ -43,6 +43,7 @@ from .encryption import (
 from .secret_store import SecretBackendUnavailable
 from .posture import is_production  # unified posture source of truth
 from .._time import stable_now_epoch
+from ..common.env_file import parse_env_line
 
 # Defined after the guarded import above on purpose: pycodestyle tolerates a
 # module-level import placed after a try/except import guard, but any *other*
@@ -1229,11 +1230,8 @@ def _migrate_app_env_secret(name: str, plain: str) -> bool:
         lines = original.splitlines(keepends=True)
         target = None
         for index, line in enumerate(lines):
-            body = line.rstrip("\r\n")
-            if not body.startswith(prefix):
-                continue
-            value = body[len(prefix):].strip().strip('"').strip("'")
-            if value == plain:
+            parsed = parse_env_line(line.rstrip("\r\n"))
+            if parsed is not None and parsed[0] == name and parsed[1] == plain:
                 target = index
                 break
         if target is None:

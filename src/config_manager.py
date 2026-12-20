@@ -20,6 +20,7 @@ from typing import Any, Dict
 import yaml
 
 from .common.env_compat import resolve_config_key
+from .common.env_file import parse_env_text
 
 # 项目根由本文件位置推导（src/config_manager.py -> 上级即根），不再写死某一台
 # 机器的绝对路径：写死会让 configs/ 与 .env 在其他机器/CI 上永远读不到，
@@ -98,16 +99,10 @@ class ConfigManager:
                         store[new_key] = store[key]
 
     def _load_env_file(self):
-        """加载 .env 文件"""
+        """加载 .env 文件（python-dotenv 唯一解析权威，见 common.env_file）"""
         if ENV_FILE.exists():
             with open(ENV_FILE, 'r', encoding='utf-8') as f:
-                for line in f:
-                    line = line.strip()
-                    if line and not line.startswith('#') and '=' in line:
-                        key, value = line.split('=', 1)
-                        key = key.strip()
-                        value = value.strip().strip('"').strip("'")
-                        self._env_configs[key] = value
+                self._env_configs.update(parse_env_text(f.read()))
 
     def _load_environment_variables(self):
         """加载环境变量（优先级高于 .env 文件）"""

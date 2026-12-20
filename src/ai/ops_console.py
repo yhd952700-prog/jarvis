@@ -172,7 +172,15 @@ class OpsStateStore:
             if auto_recharge is not None:
                 cfg["auto_recharge"] = bool(auto_recharge)
             data["balance"][str(provider)] = cfg
-            return self.balance_config(provider)
+            # _mutate saves after fn returns; reading balance_config
+            # here would return the pre-write file (stale defaults).
+            return {
+                "provider": str(provider),
+                "alert_ratio": float(cfg.get("alert_ratio",
+                                             DEFAULT_ALERT_RATIO)),
+                "spend_cap": cfg.get("spend_cap"),
+                "auto_recharge": bool(cfg.get("auto_recharge", False)),
+            }
         return self._mutate(fn)
 
     def balance_providers(self) -> List[str]:

@@ -45,12 +45,14 @@ import { dispatchApproval } from "./approval/approval-dispatch.ts";
 import { dispatchComputerLease } from "./computer-lease.ts";
 import { dispatchApproval as dispatchApprovalValidate } from "./approval/dispatch.ts";
 import { dispatchRoutinesSchedule } from "./routines-schedule.ts";
+import { dispatchNaturalSchedule } from "./natural-schedule.ts";
 import { dispatchBudgetPolicy } from "./budget-policy.ts";
 import { dispatchAccountEmail } from "./account-email.ts";
 import { dispatchMemberPolicy } from "./member-policy.ts";
 import { dispatchMessagePages } from "./message-pages.ts";
 import { dispatchSkillDraft } from "./skill-draft.ts";
 import { dispatchSkillPackage } from "./skill-package-plan.ts";
+import { dispatchWorkflowDefinition } from "./workflow-definition.ts";
 
 interface BootConfig {
   token: string;
@@ -289,12 +291,14 @@ async function dispatch(
     case "security.sandbox_validate":
     case "security.tool_policy":
     case "routines.schedule":
+    case "routines.natural":
     case "budget.policy":
     case "account.email":
     case "member.policy":
     case "message.pages":
     case "skill.draft":
-    case "skill.package": {
+    case "skill.package":
+    case "workflow.definition": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -312,6 +316,12 @@ async function dispatch(
                 method: params.op as string,
                 params: params.payload as Record<string, unknown>,
               })
+            : method === "routines.natural"
+              ? dispatchNaturalSchedule({
+                  space_id: params.space_id as string,
+                  method: params.op as string,
+                  params: params.payload as Record<string, unknown>,
+                })
             : method === "budget.policy"
               ? dispatchBudgetPolicy({
                   space_id: params.space_id as string,
@@ -348,6 +358,12 @@ async function dispatch(
                             method: params.op as string,
                             params: params.payload as Record<string, unknown>,
                           })
+                        : method === "workflow.definition"
+                          ? dispatchWorkflowDefinition({
+                              space_id: params.space_id as string,
+                              method: params.op as string,
+                              params: params.payload as Record<string, unknown>,
+                            })
               : dispatchSecurity({
                   space_id: params.space_id as string,
                   method: params.op as string,

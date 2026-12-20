@@ -509,6 +509,29 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   不可用 fail-closed 503 不伪造计划。许可证/NOTICE 文本：
   src/integrations/openmausbot/LICENSE.txt、
   src/integrations/openmausbot/NOTICE.txt。
+- Paperclip dual-engine workflow definition — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，校验器形态移植于
+  sidecar/src/workflow-definition.ts（上游
+  packages/shared/src/validators/*，根 LICENSE MIT，无
+  enterprise/ee 路径）；工作流定义规范化/图校验判定自 Python
+  definition.py 移入本核（Python 适配
+  src/dual_engine/workflow_definition.py），Python 判定已删、核心
+  不可用 fail-closed 503 不伪造定义。许可证文本：
+  src/integrations/paperclip/LICENSE.txt。
+- Rakazo dual-engine natural schedule — Apache License 2.0，commit
+  1cf4ae3349e602973d8212eb30edb941a26698b3，判定形态移植于
+  sidecar/src/natural-schedule.ts（上游
+  packages/core/src/routines/schedule.ts，目录级
+  packages/core/package.json license=Apache-2.0、根
+  LICENSE/NOTICE，无 enterprise/ee 路径）；自然语言时间判定
+  （中英型别/时段词/周几列表/每月/周末/每小时 X 分）自 Python
+  natural_schedule.py 移入本核（Python 适配
+  src/dual_engine/natural_schedule.py，preset cron 构造复用
+  routines-schedule.ts cronFromPreset），Python 判定含
+  _fields_cron 绕过已删、核心不可用 fail-closed 503 不伪造
+  cron。许可证/NOTICE 文本：
+  src/integrations/rakazo/LICENSE.txt、
+  src/integrations/rakazo/NOTICE.txt。
 - Paperclip dual-engine governance form — MIT License，commit
   76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，审计事件形态适配于
   src/dual_engine/gate.py（DB store 未移植，避免第二真相）。

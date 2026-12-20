@@ -966,7 +966,7 @@ def copy_sidecar(
     Windows payload（``require_node_runtime=True``）缺失即中止；认版
     唯一门是 manifest ``official_sha256`` 对暂存 ``node.exe`` 的哈希
     （非 exe 的 ``node`` 靠 ``--version`` 字符串可冒充，一律拒绝），
-    LICENSE 须为官方文本形态。Linux 探测树传
+    LICENSE 须过官方全文哈希门（CRLF 归一化等价）。Linux 探测树传
     ``require_node_runtime=False``：复制 sidecar 源码；暂存运行时只
     认哈希验证过的 ``node.exe``，非 exe 暂存一律跳过不复制进
     ``runtime-node/``（探测树不冒充 Windows 运行时面），如实登记。
@@ -985,14 +985,38 @@ def copy_sidecar(
             "双引擎清单兼容警告未清零，拒绝出包：" + "; ".join(warnings))
     if manifest.get("bundling", {}).get("status") != "bundled":
         raise SystemExit("双引擎清单 bundling.status 不是 bundled，拒绝出包。")
-    registration = json.loads(
-        DUAL_ENGINE_SBOM_REGISTRATION.read_text(encoding="utf-8"))
-    if registration.get("status") != "bundled":
+    # 畸形登记 fail-closed（第十一批 C）：SBOM/package.json 非
+    # 对象或不可解析此前裸抛 AttributeError/JSONDecodeError，
+    # 出包中止但无登记口径；一律 SystemExit 明示拒绝。
+    try:
+        registration = json.loads(
+            DUAL_ENGINE_SBOM_REGISTRATION.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise SystemExit(
+            f"compliance/DUAL-ENGINE-SBOM.json 无法解析：{exc}，"
+            "拒绝出包。") from exc
+    if not isinstance(registration, dict) or \
+            registration.get("status") != "bundled":
         raise SystemExit(
             "compliance/DUAL-ENGINE-SBOM.json status 不是 bundled，拒绝出包。")
 
-    package = json.loads(
-        (SIDECAR_DIR / "package.json").read_text(encoding="utf-8"))
+    try:
+        package = json.loads(
+            (SIDECAR_DIR / "package.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise SystemExit(
+            f"sidecar/package.json 无法解析：{exc}，拒绝出包。") from exc
+    if not isinstance(package, dict):
+        raise SystemExit(
+            "sidecar/package.json 必须是 JSON 对象，拒绝出包。")
+    # 键集精确（第十二批 C，与组装后单一校验同口径）：
+    # preinstall 等额外 scripts、bin/exports 等未知键此前
+    # stage 与组装门全放行，零依赖启动面只有 start 一项。
+    if set(package) != {"description", "engines", "name",
+                        "private", "scripts", "type", "version"}:
+        raise SystemExit(
+            "sidecar package.json 键集应恰为登记集，实为 "
+            f"{sorted(str(key) for key in package)}，拒绝出包。")
     # 包身份单名（第八批 C）：package.json name 此前与 manifest/
     # SBOM/NOTICES 的 jarvis-node-sidecar 双名并存且无人核对；
     # private/type/scripts.start 是 supervisor 启动形态，漂移即
@@ -1005,9 +1029,12 @@ def copy_sidecar(
         raise SystemExit("sidecar package.json private 必须为 true，拒绝出包。")
     if package.get("type") != "module":
         raise SystemExit("sidecar package.json type 必须为 module，拒绝出包。")
-    if (package.get("scripts") or {}).get("start") != "node src/server.ts":
+    scripts = package.get("scripts")
+    if not isinstance(scripts, dict) or set(scripts) != {"start"} or \
+            scripts.get("start") != "node src/server.ts":
         raise SystemExit(
-            "sidecar scripts.start 必须为 'node src/server.ts'，拒绝出包。")
+            "sidecar scripts 应恰为 start='node src/server.ts' 一项，"
+            "拒绝出包。")
     if package.get("version") != manifest["sidecar"]["version"]:
         raise SystemExit(
             f"sidecar 版本漂移：package.json {package.get('version')} != "
@@ -1015,11 +1042,21 @@ def copy_sidecar(
     for dep_field in ("dependencies", "devDependencies",
                       "peerDependencies", "optionalDependencies",
                       "bundledDependencies"):
-        if package.get(dep_field):
+        deps = package.get(dep_field)
+        if deps:
+            # 非对象依赖字段不裸抛（第十二批 C：sorted(int)
+            # 此前 TypeError 崩出包，无登记口径）。
+            names = sorted(deps) if isinstance(deps, dict) \
+                else [repr(deps)]
             raise SystemExit(
                 f"sidecar 出现 npm {dep_field}，未逐件登记 SBOM 前"
-                f"拒绝出包：{sorted(package[dep_field])}")
-    engines = str((package.get("engines") or {}).get("node") or "")
+                f"拒绝出包：{names}")
+    engines_obj = package.get("engines")
+    if not isinstance(engines_obj, dict) or \
+            set(engines_obj) != {"node"}:
+        raise SystemExit(
+            "sidecar engines 应恰为 node 一项，拒绝出包。")
+    engines = str(engines_obj.get("node") or "")
     if engines != manifest["node"]["engines"]:
         # 子串判定（"24.24" in engines）会放行 "<24.24" 这类反向
         # 范围；engines 与 manifest 精确相等才算同一钉版面。
@@ -1188,16 +1225,29 @@ def copy_sidecar(
     else:
         info["node_runtime"] = "bundled-sha256-verified"
     # LICENSE 内容门：随包 runtime-node/LICENSE 声称为官方全文，
-    # 任意文件不得冒充。官方发行 LICENSE 以 Node.js 许可头开篇
-    # 并含 contributors 版权行（win/linux 发行同文）；形态不符
-    # 即中止，不出带假许可证的包。
-    license_head = license_file.read_bytes()[:4096].decode(
+    # 任意文件不得冒充。形态（许可头 + contributors 版权行）与
+    # 全文哈希双门（第十一批 C：形态只看头 4KB，截断/改尾的假
+    # 全文此前随包）；哈希与组装后单一校验共用同一实现，
+    # CRLF 归一化等价（win zip 字节形态未验）。
+    license_bytes = license_file.read_bytes()
+    license_head = license_bytes[:4096].decode(
         "utf-8", errors="replace")
     if ("Node.js is licensed for use as follows:" not in license_head
             or "Copyright Node.js contributors" not in license_head):
         raise SystemExit(
             f"暂存 LICENSE {license_file} 不是官方 Node.js LICENSE "
             "形态（缺许可头/contributors 版权行），拒绝出包。")
+    packaging_dir = str(Path(__file__).resolve().parent)
+    if packaging_dir not in sys.path:
+        sys.path.insert(0, packaging_dir)
+    from dual_engine_payload import license_sha256_normalized  # noqa: PLC0415
+
+    license_actual = license_sha256_normalized(license_bytes)
+    if license_actual != manifest["node"].get("license_sha256"):
+        raise SystemExit(
+            f"暂存 LICENSE SHA256（CRLF 归一化）{license_actual} != "
+            f"官方登记 {manifest['node'].get('license_sha256')}，"
+            "拒绝出包：许可证全文来源不可信或被截断/改文。")
     runtime_dir = app_dir / "runtime-node"
     runtime_dir.mkdir(parents=True, exist_ok=True)
     shutil.copy2(executable, runtime_dir / executable.name)

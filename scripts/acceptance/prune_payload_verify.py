@@ -228,15 +228,16 @@ def http_json(base, method, path, token, body=None, timeout=600.0):
 
 
 def http_upload(base, path, token, filename, payload_bytes, timeout=600.0):
-    boundary = "pruneboundary" + uuid.uuid4().hex
-    body = (
-        f'--{boundary}\r\nContent-Disposition: form-data; name="file"; '
-        f'filename="{filename}"\r\nContent-Type: application/octet-stream\r\n\r\n'
-    ).encode("utf-8") + payload_bytes + f"\r\n--{boundary}--\r\n".encode("utf-8")
+    from src.common.multipart_form import MultipartField, encode_multipart_form
+
+    body, multipart_content_type = encode_multipart_form([
+        MultipartField("file", payload_bytes, filename=filename,
+                       content_type="application/octet-stream"),
+    ])
     headers = {
         "X-Jarvis-Token": f"Bearer {token}",
         "Authorization": f"Bearer {token}",
-        "Content-Type": f"multipart/form-data; boundary={boundary}",
+        "Content-Type": multipart_content_type,
         "Content-Length": str(len(body)),
     }
     request = urllib.request.Request(base + path, data=body, headers=headers, method="POST")
