@@ -34,6 +34,7 @@ from typing import Any, Dict, List, Optional, Sequence
 from src.common.data_paths import resolve_store_path
 from src.common.sqlite_no_mmap import apply_no_mmap
 from src.common.sqlite_store import SqliteCloseMixin
+from src.common.singleton import LazySingleton
 
 # 固定队形（7-3 §3）：队长 + 4 个固定角色，每角色默认 1 名队员。
 TEAM_ROLES = ("manager", "researcher", "analyst", "reminder", "coder")
@@ -736,24 +737,16 @@ class TeamStore(SqliteCloseMixin):
         }
 
 
-_store: Optional[TeamStore] = None
-_store_lock = threading.Lock()
+
+
+_store_singleton: LazySingleton[TeamStore] = LazySingleton(
+    lambda: TeamStore(), close_on_reset=True)
 
 
 def get_team_store() -> TeamStore:
-    global _store
-    with _store_lock:
-        if _store is None:
-            _store = TeamStore()
-        return _store
+    return _store_singleton.get()
 
 
 def reset_team_store() -> None:
     """测试用：丢掉单例（调用方负责删库文件或换 JARVIS_TEAM_DB）。"""
-    global _store
-    with _store_lock:
-        if _store is not None:
-            try:
-                _store.close()
-            finally:
-                _store = None
+    _store_singleton.reset()

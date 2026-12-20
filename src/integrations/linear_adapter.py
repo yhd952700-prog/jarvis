@@ -7,8 +7,6 @@ teams, cycles, milestones, comments, attachments, workflow states, and search.
 
 from __future__ import annotations
 
-import hashlib
-import hmac
 import json
 import time
 from dataclasses import dataclass, field
@@ -299,21 +297,9 @@ class LinearAdapter(BaseIntegrationAdapter):
         })
 
     def test_connection(self) -> bool:
-        """
-        Test the Linear API connection.
-
-        Returns:
-            True if connection is working.
-        """
-        try:
-            if not self.is_connected():
-                return False
-            query = "query { viewer { id } }"
-            result = self._graphql(query)
-            viewer = result.get("data", {}).get("viewer", {})
-            return "id" in viewer
-        except Exception:
-            return False
+        return self._probe_connection(
+            lambda: "id" in self._graphql(
+                "query { viewer { id } }").get("data", {}).get("viewer", {}))
 
     # ------------------------------------------------------------------
     # Issues
@@ -1126,16 +1112,7 @@ class LinearAdapter(BaseIntegrationAdapter):
         Returns:
             True if the webhook is verified.
         """
-        # Slack 硬化模式：畸形签名（None/bytes/非ASCII/空）返回 False 不抛异常。
-        if not isinstance(request_body, str) or not isinstance(signature, str) or not signature or not isinstance(secret, str) or not secret:
-            return False
-        expected = hmac.new(
-            secret.encode("utf-8"),
-            request_body.encode("utf-8"),
-            hashlib.sha256,
-        ).hexdigest()
-        return hmac.compare_digest(
-            signature.encode("utf-8"), expected.encode("utf-8"))
+        return self._verify_hmac_hex(request_body, signature, secret)
 
     # ------------------------------------------------------------------
     # Internal GraphQL helper

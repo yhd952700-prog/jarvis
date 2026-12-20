@@ -26,8 +26,8 @@ from __future__ import annotations
 
 import re
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional, Sequence
+from src._time import utc_now_iso_aware_seconds as _now_iso
 
 MAX_SUB_QUESTIONS = 4
 MAX_ROUNDS = 3
@@ -52,9 +52,6 @@ _STOPWORDS = frozenset(
     }
 )
 
-
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 def decompose(question: str, sub_questions: Optional[Sequence[str]] = None) -> List[str]:

@@ -32,6 +32,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from .skill_import import DEFAULT_LIMITS, resolve_source_tier
 from .skill_store import SkillStore
 from src.common.iso_time import parse_iso_datetime
+from src._time import utc_now_iso_z as _now
 
 logger = logging.getLogger(__name__)
 
@@ -70,9 +71,6 @@ class SkillRuntimeError(RuntimeError):
 class SkillRunRefused(SkillRuntimeError):
     """闸门拒绝了本次运行（未授权 / 包被改动 / 脚本不存在）。"""
 
-
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
 def _parse_iso(value: Any) -> Optional[datetime]:

@@ -74,10 +74,10 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable, Sequence
-from datetime import UTC, datetime
 from pathlib import Path
 from types import ModuleType
 from typing import Any
+from src._time import utc_now_iso_z as _now_iso
 
 logger = logging.getLogger("jarvis.supervisor")
 
@@ -157,9 +157,6 @@ def default_state_dir() -> Path:
         return Path(workspace) / "run" / "supervisor"
     return Path(tempfile.gettempdir()) / "jarvis-supervisor"
 
-
-def _now_iso() -> str:
-    return datetime.now(UTC).isoformat().replace("+00:00", "Z")
 
 
 def _describe_exit(returncode: int | None) -> str:

@@ -20,7 +20,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
-from ..common.data_paths import resolve_store_path
+from ..common.data_paths import data_store_path
 from src.common.iso_time import parse_iso_datetime
 from ..kernels.identity import get_identity_manager
 
@@ -52,12 +52,7 @@ CREATE INDEX IF NOT EXISTS idx_grants_owner
 
 
 def db_path() -> str:
-    return resolve_store_path(
-        "export_authorization.sqlite3",
-        os.path.join("data", "export_authorization.sqlite3"),
-        env_var=_ENV_DB,
-        workspace=True,
-    )
+    return data_store_path("export_authorization.sqlite3", env_var=_ENV_DB, workspace=True)
 
 
 def _connect() -> sqlite3.Connection:

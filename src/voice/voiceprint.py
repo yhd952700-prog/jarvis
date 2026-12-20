@@ -49,7 +49,6 @@ import tempfile
 import threading
 import urllib.request
 import wave
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -58,6 +57,8 @@ from src.common.cosine import cosine_similarity as _cosine_authority
 from src.common.engines import EngineUnavailableError, data_dir
 from src.voice.sherpa_probe import sherpa_available as _sherpa_available
 from src.common.fs_permissions import chmod_owner_only as _secure_chmod
+from src._time import utc_now_iso_aware as _now_iso
+from src.common.json_codec import merge_known_fields
 
 try:  # numpy 是 onnxruntime 的依赖，正常都有；没有时调用方如实报错。
     import numpy as np
@@ -459,13 +460,8 @@ def _save_store(data: Dict[str, Any]) -> None:
 
 def _get_record(principal: str) -> Dict[str, Any]:
     data = _load_store()
-    raw = data["principals"].get(principal)
-    record = _empty_record()
-    if isinstance(raw, dict):
-        for key in record:
-            if key in raw:
-                record[key] = raw[key]
-    return record
+    return merge_known_fields(
+        data["principals"].get(principal), _empty_record())
 
 
 def _put_record(principal: str, record: Dict[str, Any]) -> None:
@@ -484,9 +480,6 @@ def _delete_record(principal: str) -> bool:
         _save_store(data)
         return True
 
-
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
 
 
 # --------------------------------------------------------------------------- #

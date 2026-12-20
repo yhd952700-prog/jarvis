@@ -230,3 +230,26 @@ __all__ = [
     "parse_reminder",
     "warm_reminder_core",
 ]
+
+
+def next_local_hour_run(hour: int, now=None):
+    """下一个本地时间整点运行时刻唯一权威（backend-five15）。
+
+    content_patrol / daily_summary / morning_brief 此前逐字复制
+    同一判定：naive 入参按 UTC 解释、转本地时区、当日整点已过
+    （含恰在整点，``<=``）则顺延次日。各作业只保留自己的小时
+    来源（env 配置）与幂等键前缀。
+    """
+    from datetime import datetime, timedelta, timezone
+
+    tz = local_timezone()
+    current = now or datetime.now(timezone.utc)
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=timezone.utc)
+    current = current.astimezone(tz)
+    target = current.replace(
+        hour=hour, minute=0, second=0, microsecond=0
+    )
+    if target <= current:
+        target += timedelta(days=1)
+    return target

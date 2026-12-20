@@ -257,19 +257,8 @@ class FigmaAdapter(BaseIntegrationAdapter):
         })
 
     def test_connection(self) -> bool:
-        """
-        Test the Figma API connection.
-
-        Returns:
-            True if connection is working.
-        """
-        try:
-            if not self.is_connected():
-                return False
-            result = self._api_call("me")
-            return "id" in result
-        except Exception:
-            return False
+        return self._probe_connection(
+            lambda: "id" in self._api_call("me"))
 
     # ------------------------------------------------------------------
     # File data

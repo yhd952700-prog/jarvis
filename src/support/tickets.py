@@ -14,10 +14,10 @@ from __future__ import annotations
 import json
 import os
 import threading
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from uuid import uuid4
+from src._time import utc_now_iso_aware as _now_iso
 
 TICKETS_ENV = "JARVIS_SUPPORT_TICKETS_FILE"
 STATUSES = ("open", "in_progress", "closed")
@@ -38,22 +38,15 @@ class TicketNotFound(KeyError):
     """工单不存在。"""
 
 
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
-
 
 def _store_path() -> Path:
     override = os.environ.get(TICKETS_ENV, "").strip()
     if override:
         return Path(override)
-    from src.common.data_paths import resolve_store_path
+    from src.common.data_paths import data_store_path
 
     return Path(
-        resolve_store_path(
-            "support_tickets.json",
-            os.path.join("data", "support_tickets.json"),
-            env_var=TICKETS_ENV,
-        )
+        data_store_path("support_tickets.json", env_var=TICKETS_ENV)
     )
 
 

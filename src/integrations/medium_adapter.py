@@ -201,19 +201,8 @@ class MediumAdapter(BaseIntegrationAdapter):
         })
 
     def test_connection(self) -> bool:
-        """
-        Test the Medium API connection.
-
-        Returns:
-            True if connection is working.
-        """
-        try:
-            if not self.is_connected():
-                return False
-            result = self._api_call("me")
-            return "data" in result
-        except Exception:
-            return False
+        return self._probe_connection(
+            lambda: "data" in self._api_call("me"))
 
     # ------------------------------------------------------------------
     # User info

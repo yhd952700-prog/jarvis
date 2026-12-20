@@ -285,13 +285,8 @@ class ShopifyAdapter(BaseIntegrationAdapter):
         })
 
     def test_connection(self) -> bool:
-        try:
-            if not self.is_connected():
-                return False
-            result = self._api_call("GET", "shop.json")
-            return "shop" in result
-        except Exception:
-            return False
+        return self._probe_connection(
+            lambda: "shop" in self._api_call("GET", "shop.json"))
 
     # ------------------------------------------------------------------
     # Products

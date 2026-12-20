@@ -42,6 +42,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from src.common.iso_time import parse_iso_datetime
+from src._time import utc_now_iso_z as _now_iso
 
 SCHEMA_VERSION = 1
 LOG_TAIL_LINES = 50
@@ -57,9 +58,6 @@ DEATH_KINDS = (
 )
 PROCESS_KINDS = ("gateway", "runner", "worker", "scheduler", "watchdog", "other")
 
-
-def _now_iso() -> str:
-    return datetime.now(UTC).isoformat().replace("+00:00", "Z")
 
 
 def _compact_ts(when: datetime | None = None) -> str:
