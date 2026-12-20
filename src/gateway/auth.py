@@ -236,8 +236,6 @@ class AuthError(Exception):
 # ---------------------------------------------------------------------------
 
 
-
-
 def hash_credential(
     secret: str,
     *,
@@ -1760,43 +1758,6 @@ def _require_owner(
     return require_owner(context)
 
 
-@router.post("/auth/throttle/unlock", response_model=Dict[str, Any])
-def auth_throttle_unlock(
-    req: ThrottleUnlockRequest,
-    context: AccountContext = Depends(_require_owner),
-) -> Dict[str, Any]:
-    """Owner 专属：解除某账号的登录节流（只清该账号）。
-
-    不走密码校验，所以不受节流本身影响；只清请求里那一个账号的计数，
-    不清全站。解锁写审计 ``throttle.unlocked``；审计写失败时操作照常
-    完成，响应里带 ``audit_written=false`` + ``audit_warning``。
-    """
-    pid = str(req.principal or "").strip()
-    had = throttle_failure_count(pid)
-    _clear_failures(pid.lower())
-    written = _audit(
-        "throttle_unlocked",
-        pid,
-        {
-            "action": "throttle.unlocked",
-            "target": pid,
-            "unlocked_by": getattr(context, "principal", ""),
-            "cleared_failures": had,
-        },
-        event_type="LOGIN_THROTTLE_UNLOCKED",
-    )
-    response: Dict[str, Any] = {
-        "principal": pid,
-        "unlocked": True,
-        "cleared_failures": had,
-    }
-    if not written:
-        logger.warning("审计未写入：节流解锁已完成但未留下审计记录 principal=%s", pid)
-        response["audit_written"] = False
-        response["audit_warning"] = AUDIT_NOT_WRITTEN_MESSAGE
-    return response
-
-
 @router.get("/auth/me", response_model=Dict[str, Any])
 def auth_me(payload=Depends(require_bearer_payload)) -> Dict[str, Any]:
     """Describe the identity a valid token belongs to."""
@@ -1922,65 +1883,6 @@ def auth_logout(
         principal = ""
     _audit("logout", principal, {"revoked": revoked, "refresh_revoked": refresh_revoked})
     return {"logged_out": True, "revoked": revoked, "refresh_revoked": refresh_revoked}
-
-
-@router.post("/auth/logout-all", response_model=Dict[str, Any])
-def auth_logout_all(
-    body: Optional[Dict[str, Any]] = Body(default=None),
-    x_jarvis_token: Optional[str] = Header(None),
-    authorization: Optional[str] = Header(None),
-) -> Dict[str, Any]:
-    """一键踢掉其他所有登录：吊销本账号除当前这次登录外的全部令牌。
-
-    当前 access 令牌（与请求体里带的 refresh 令牌，如果有的话）不受影响，
-    继续能用；别的电脑/手机上的登录会被吊销，下次请求即 401。
-    只覆盖本服务启动后签发的令牌（追踪索引只记这些），响应里如实说明
-    这个范围，不假装覆盖了全部历史令牌。
-    """
-    token = extract_bearer_token(x_jarvis_token, authorization)
-    if not token:
-        raise HTTPException(status_code=401, detail="登录信息已失效，请重新登录")
-    refresh_token: Optional[str] = None
-    if isinstance(body, dict):
-        raw = body.get("refresh_token")
-        refresh_token = str(raw).strip() if raw else None
-    try:
-        from ..security import get_jwt_handler
-
-        handler = get_jwt_handler()
-        try:
-            payload = handler.decode_signature_only(token, verify_exp=False)
-        except Exception as exc:  # noqa: BLE001 - 验不过的令牌不能当"当前登录"
-            logger.warning("logout-all rejected unverifiable token: %s", exc)
-            raise HTTPException(status_code=401, detail="登录信息已失效，请重新登录")
-        principal = str(getattr(payload, "sub", "") or "")
-        keep = {str(getattr(payload, "jti", "") or "")}
-        if refresh_token:
-            try:
-                refresh_payload = handler.decode_signature_only(
-                    refresh_token, verify_exp=False
-                )
-                if str(getattr(refresh_payload, "sub", "") or "") == principal:
-                    keep.add(str(getattr(refresh_payload, "jti", "") or ""))
-            except Exception:  # noqa: BLE001 - 坏的 refresh 不阻断主操作
-                pass
-        keep.discard("")
-        revoked = handler.revoke_all_user_tokens_except(principal, keep)
-    except HTTPException:
-        raise
-    except Exception as exc:  # noqa: BLE001
-        logger.error("logout-all revoke failed: %s", exc)
-        raise HTTPException(
-            status_code=503,
-            detail="踢掉其他登录失败：吊销服务暂时不可用，其他登录还在，请稍后重试",
-        ) from exc
-    _audit("logout_all", principal, {"revoked": revoked})
-    return {
-        "logged_out_others": True,
-        "revoked": revoked,
-        "kept_current": True,
-        "scope_note": "仅覆盖本服务启动后签发的令牌；更早签发的令牌不在追踪范围内。",
-    }
 
 
 def _recovery_rotate_recommended() -> bool:

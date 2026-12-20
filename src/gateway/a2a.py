@@ -2304,32 +2304,9 @@ def post_run_backup_now(context=Depends(_write_principal)) -> Dict[str, Any]:
         raise HTTPException(status_code=409, detail=f"备份没跑成：{exc}") from exc
 
 
-@router.post("/invites")
-def post_invite(body: InviteBody, context=Depends(_principal)) -> Dict[str, Any]:
-    """邀请链接入口已停用（Hughes 2026-11-14 新规矩：注册改走自助注册＋
-    主账号批准，不再发邀请链接）。
-
-    只关 HTTP 入口：底层的 ``create_invite`` / ``invite_status`` /
-    ``redeem_invite`` 函数保留不动（历史数据与单测仍可用），随时可恢复。
-    """
-    raise HTTPException(
-        status_code=410,
-        detail={"code": "INVITE_DISABLED", "message": "邀请链接已停用，请走注册＋批准。"},
-    )
-
-
 @router.get("/invites/{token}")
 def get_invite(token: str) -> Dict[str, Any]:
     """邀请链接查询入口已停用（同上，只关入口，不删底层函数）。"""
-    raise HTTPException(
-        status_code=410,
-        detail={"code": "INVITE_DISABLED", "message": "邀请链接已停用，请走注册＋批准。"},
-    )
-
-
-@router.post("/invites/{token}/redeem")
-def post_redeem_invite(token: str) -> Dict[str, Any]:
-    """邀请链接兑换入口已停用（同上，只关入口，不删底层函数）。"""
     raise HTTPException(
         status_code=410,
         detail={"code": "INVITE_DISABLED", "message": "邀请链接已停用，请走注册＋批准。"},

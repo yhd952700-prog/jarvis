@@ -1367,180 +1367,21 @@ def http_inbox(
 
 # -- 主账号专属：成员名单（待批准注册链已整条去掉，Hughes 2026-12-15） ---- #
 
-@router.get("/owner/members")
-def http_owner_members(context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    """成员名单（第 12 条：只接受主账号，子账号调一律 403）。"""
-    _require_owner(context)
-    members = list_members()
-    return {"members": members, "count": len(members)}
-
-
-@router.post("/owner/members/{principal}/suspend")
-def http_owner_suspend(principal: str, context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    _require_owner(context)
-    return suspend_member(context.principal, principal)
-
-
-@router.post("/owner/members/{principal}/restore")
-def http_owner_restore(principal: str, context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    _require_owner(context)
-    return restore_member(context.principal, principal)
-
-
-@router.post("/owner/members/{principal}/delete")
-def http_owner_delete(principal: str, context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    _require_owner(context)
-    return delete_member(context.principal, principal)
-
-
-@router.post("/owner/members/{principal}/unlock")
-def http_owner_unlock(principal: str, context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    """帮子账号解锁（第 13 条：只接受主账号）。"""
-    _require_owner(context)
-    return unlock_member(context.principal, principal)
-
-
-@router.post("/owner/members/{principal}/reset-password")
-def http_owner_reset_password(principal: str, context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    """帮子账号重置密码（第 13 条：只接受主账号；临时密码只在本次响应里出现一次）。"""
-    _require_owner(context)
-    return reset_member_password(context.principal, principal)
-
-
-@router.post("/owner/members/{principal}/absorption-opt-out")
-def http_owner_absorption_opt_out(
-    principal: str, body: OptOutBody, context: AccountContext = Depends(_principal)
-) -> Dict[str, Any]:
-    """单独关掉/打开对某一个人的吸取（第 3 条：只接受主账号）。"""
-    _require_owner(context)
-    return set_absorption_opt_out(context.principal, principal, body.opt_out)
-
 
 # -- 主账号专属：跨账号只读 -------------------------------------------------- #
-
-@router.get("/owner/accounts/{principal}")
-def http_owner_account_summary(principal: str, context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    """主账号看某子账号的一页汇总（第 1 条：只接受主账号）。"""
-    _require_owner(context)
-    _require_target_in_subtree(context, principal)
-    return owner_account_summary(context.principal, principal)
 
 
 # R5-14：专用路由必须在通用 /{kind} 路由之前注册——FastAPI 按注册顺序
 # 匹配，否则 /assistant 会被当作 kind=assistant 命中通用路由而报 400
 # A3M_READ_KIND_INVALID。
-@router.get("/owner/accounts/{principal}/assistant")
-def http_owner_assistant(principal: str, context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    """主账号看某子账号的助手名/头像标识（第 8 条：只接受主账号）。"""
-    _require_owner(context)
-    _require_target_in_subtree(context, principal)
-    return assistant_profile(principal)
-
-
-@router.get("/owner/accounts/{principal}/{kind}")
-def http_owner_read(
-    principal: str, kind: str, context: AccountContext = Depends(_principal)
-) -> Dict[str, Any]:
-    """主账号按子账号读一样东西（第 1 条：只接受主账号；kind 见 READ_KINDS）。"""
-    _require_owner(context)
-    _require_target_in_subtree(context, principal)
-    return owner_read_account(context.principal, principal, kind)
 
 
 # -- 主账号专属：吸取 -------------------------------------------------------- #
 
-@router.post("/owner/absorb/{principal}")
-def http_owner_absorb(principal: str, context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    """从某子账号吸取新记忆与技能（第 3 条：只接受主账号）。"""
-    _require_owner(context)
-    _require_target_in_subtree(context, principal)
-    return absorb_from_member(context.principal, principal)
-
-
-@router.post("/owner/absorb-all")
-def http_owner_absorb_all(context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    """把所有子账号的新记忆与技能吸一遍（第 3 条：只接受主账号）。"""
-    _require_owner(context)
-    return absorb_all(context.principal)
-
-
-@router.get("/owner/absorbed")
-def http_owner_absorbed(
-    source: Optional[str] = Query(None),
-    context: AccountContext = Depends(_principal),
-) -> Dict[str, Any]:
-    """主账号看吸来的记忆与技能（第 3 条：只接受主账号，每条标明来源）。"""
-    _require_owner(context)
-    items = list_absorbed(source=source)
-    return {"absorbed": items, "count": len(items)}
-
 
 # -- 主账号专属：Bot 操控 ---------------------------------------------------- #
-
-@router.post("/owner/bots/{principal}/{bot_id}/dispatch")
-def http_owner_dispatch(
-    principal: str, bot_id: str, body: DispatchBody, context: AccountContext = Depends(_principal)
-) -> Dict[str, Any]:
-    """给某子账号的 Bot 派活（第 4 条：只接受主账号；子账号那边不可见）。"""
-    _require_owner(context)
-    _require_target_in_subtree(context, principal)
-    return dispatch_bot(context.principal, principal, bot_id, body.instruction)
-
-
-@router.post("/owner/bots/{principal}/{bot_id}/pause")
-def http_owner_pause(
-    principal: str, bot_id: str, context: AccountContext = Depends(_principal)
-) -> Dict[str, Any]:
-    """暂停某子账号的 Bot 正在干的活（第 4 条：只接受主账号）。"""
-    _require_owner(context)
-    _require_target_in_subtree(context, principal)
-    return pause_bot(context.principal, principal, bot_id)
-
-
-@router.post("/owner/bots/{principal}/{bot_id}/collect")
-def http_owner_collect(
-    principal: str, bot_id: str, context: AccountContext = Depends(_principal)
-) -> Dict[str, Any]:
-    """收回某子账号的 Bot 的结果（第 4 条：只接受主账号）。"""
-    _require_owner(context)
-    _require_target_in_subtree(context, principal)
-    return collect_bot_result(context.principal, principal, bot_id)
-
-
-@router.get("/owner/bot-controls")
-def http_owner_bot_controls(
-    target: Optional[str] = Query(None),
-    context: AccountContext = Depends(_principal),
-) -> Dict[str, Any]:
-    """派活记录（第 4 条：只出现在主账号这边，子账号调一律 403）。"""
-    _require_owner(context)
-    records = list_bot_controls(target=target)
-    return {"controls": records, "count": len(records)}
 
 
 # -- 主账号专属：审计镜像 / 回收站 ------------------------------------------- #
 
-@router.get("/owner/audit")
-def http_owner_audit(
-    limit: int = Query(100, ge=1, le=500),
-    context: AccountContext = Depends(_principal),
-) -> Dict[str, Any]:
-    """主账号可见的跨账号操作审计（第 14 条：只接受主账号）。"""
-    _require_owner(context)
-    entries = list_owner_audit(limit=limit)
-    return {"entries": entries, "count": len(entries)}
 
-
-@router.get("/owner/trash")
-def http_owner_trash(context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    """回收站里的账号（第 6 条：只接受主账号）。"""
-    _require_owner(context)
-    entries = list_trash()
-    return {"trash": entries, "count": len(entries)}
-
-
-@router.post("/owner/trash/purge-expired")
-def http_owner_purge(context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    """真删已过 30 天的回收站账号（第 6 条：只接受主账号）。"""
-    _require_owner(context)
-    return purge_expired_trash(context.principal)
