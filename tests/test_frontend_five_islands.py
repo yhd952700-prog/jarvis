@@ -1308,3 +1308,50 @@ def test_fe16_buttons_remaining_wired():
     assert author.count("data-act") == 0
     assert author.count("addEventListener") == 1
     assert author.count("!important") == 0
+
+
+def test_fe17_buttons_remaining_wired():
+    """Seventeenth batch A: adapter zero-call re-audit (389 top-level
+    keys, 44 zero-external). Real gaps: global15/c opsInbox +
+    setOpsBalanceAlert and global16/c knowledgeEnterpriseStatus
+    island surfaces had merged but host wiring was lost in a later
+    merge (snapshot inbox/kb fields never supplied, ops-balance
+    action had no handler) — restored through the single adapter
+    channel, enterprise status now carries the current space hint
+    (backend membership gate, non-member neutral 404). New wiring:
+    skillLibraryCategories + skillLibraryUsage behind the skills
+    page button (human gate, demo honest). Remaining 39 zero-call
+    keys classified in docs as duplicate channels / no-entry /
+    internal helpers, never faked. Backend negative tests:
+    tests/test_fe17_buttons_space.py. Dark/English/Teach stay
+    registered, not faked.
+    """
+    settings = (ROOT / "frontend/src/workbench/settings-island.tsx").read_text(
+        encoding="utf-8")
+    assert "操作台待办" in settings and "企业知识库" in settings
+    assert "设置余额告警" in settings
+    skills = (ROOT / "frontend/src/workbench/skills-island.tsx").read_text(
+        encoding="utf-8")
+    assert "bridge.onLibraryStats()" in skills
+    assert "技能库分类与用量" in skills
+    for needle in ("function opsInboxView()",
+                   "function opsKbView()",
+                   "inbox:inb.text,inboxState:inb.state,inboxTag:inb.tag",
+                   "kb:kb.text,kbState:kb.state,kbTag:kb.tag",
+                   "A.opsInbox()",
+                   "A.knowledgeEnterpriseStatus(curSpaceId())",
+                   'kind==="ops-balance"',
+                   "A.setOpsBalanceAlert(prov,body)",
+                   "onLibraryStats:function()",
+                   "JarvisAdapter.skillLibraryCategories()",
+                   "JarvisAdapter.skillLibraryUsage()",
+                   "function _draftRender()"):
+        assert needle in HTML, needle
+    assert HTML.count("A.opsInbox()") == 1
+    assert HTML.count("A.setOpsBalanceAlert(prov,body)") == 1
+    author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
+        HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
+    assert author.count("innerHTML") == 0
+    assert author.count("data-act") == 0
+    assert author.count("addEventListener") == 1
+    assert author.count("!important") == 0
