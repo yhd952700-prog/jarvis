@@ -54,6 +54,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from src.common.atomic_write import atomic_write_bytes, atomic_write_text
+from src.common.cosine import cosine_similarity as _cosine_authority
 from src.common.engines import EngineUnavailableError, data_dir
 from src.voice.sherpa_probe import sherpa_available as _sherpa_available
 
@@ -318,14 +319,13 @@ def _extract_embedding_from_samples(samples: Any, sample_rate: int = 16000) -> A
 
 
 def cosine_similarity(a: Any, b: Any) -> float:
-    """两段归一化向量的余弦相似度（-1..1；1 = 同一个人方向完全一致）。"""
-    npy = _require_numpy()
-    va = npy.asarray(a, dtype=npy.float64)
-    vb = npy.asarray(b, dtype=npy.float64)
-    denom = float(npy.linalg.norm(va) * npy.linalg.norm(vb))
-    if denom == 0.0:
-        return 0.0
-    return float(va @ vb / denom)
+    """两段归一化向量的余弦相似度（-1..1；1 = 同一个人方向完全一致）。
+
+    唯一权威 src.common.cosine（numpy，第十八批分片 B 收三套实现）：
+    维度不一致/损坏/非有限一律 0.0 fail-closed——声纹判定 0 分即
+    不匹配，绝不因损坏向量抛错或返回 NaN 误判。
+    """
+    return _cosine_authority(a, b)
 
 
 # --------------------------------------------------------------------------- #

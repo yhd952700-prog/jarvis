@@ -1664,7 +1664,7 @@ components:
     category: runtime-transitive
     used: "yes"
     risk: low
-    action: 保持；0.4.6 随包版本 1.26.4，传递依赖。
+    action: 保持；pyproject 直接声明 numpy>=2.5.4,<3.0.0、锁 2.5.4。voice 音频数值计算在用；2026-12-19 全球扩展第十八批分片 B 扩面为余弦相似度唯一权威（src/common/cosine.py 单出口，删 knowledge/vector_store 与 model_gateway/prompt_cache 手写点积/范数循环、收 voice/voiceprint 原 numpy 版；损坏/非有限/维度不一致 fail-closed 0.0）。
 
   - name: openapi-pydantic
     import_name: openapi_pydantic

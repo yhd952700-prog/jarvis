@@ -29,6 +29,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from src.common.cosine import cosine_similarity as _cosine_authority
+
 
 class CacheBackend(str, Enum):
     """Cache backend types."""
@@ -617,17 +619,9 @@ class SemanticCache:
         Returns:
             Cosine similarity (0-1)
         """
-        if len(a) != len(b):
-            return 0.0
-
-        dot = sum(x * y for x, y in zip(a, b))
-        mag_a = sum(x * x for x in a) ** 0.5
-        mag_b = sum(x * x for x in b) ** 0.5
-
-        if mag_a == 0 or mag_b == 0:
-            return 0.0
-
-        return dot / (mag_a * mag_b)
+        # 唯一权威 src.common.cosine（numpy，第十八批分片 B 删手写
+        # 循环）：维度不一致/损坏/非有限一律 0.0 fail-closed。
+        return _cosine_authority(a, b)
 
     def lookup(self, prompt: str) -> Optional[SemanticMatch]:
         """Look up a semantically similar prompt.
