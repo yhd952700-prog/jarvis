@@ -1,7 +1,7 @@
 """同步适配器：把四类核心状态映射成引擎的实体模型。
 
-- ``workbench_bots`` / ``workbench_groups``：工作台存储，id + updated_at
-  天然支持 LWW；写入走存储的同步专用 upsert（保留对端时间戳）。
+- ``workbench_bots`` / ``workbench_groups``：工作台存储；合并走
+  engine 的 pycrdt CRDT（字段级），写入走存储的同步专用 upsert。
 - ``conversations``：append-only 逐条合并（见引擎说明）。
 - ``knowledge_docs``：走与备份导出/导入同一套知识服务接口
   （list_documents / document_chunks / ingest），实体 id 用去归属前缀的
@@ -19,7 +19,7 @@ from typing import Any, Dict, List, Optional
 
 from ..common.iso_time import iso_order_key
 from . import state as sync_state
-from .engine import entity_sha, make_entity
+from .engine import entity_sha, make_entity, reconcile_doc
 
 KINDS = ("workbench_groups", "workbench_bots", "conversations", "knowledge_docs", "account_settings")
 
@@ -49,6 +49,40 @@ class SyncAdapter:
         self._workbench = workbench
         self._conversations = conversations
         self._knowledge_service = knowledge_service
+        # 本轮待落盘的 CRDT Doc（collect/merge 结束由 service 统一 flush，
+        # 避免逐实体重写状态文件）。
+        self._pending_docs: Dict[str, str] = {}
+
+    # -- CRDT Doc 账本 ----------------------------------------------------
+    def _doc_key(self, kind: str, entity_id: str) -> str:
+        return f"{self.owner}:{kind}:{entity_id}"
+
+    def client_id(self) -> int:
+        return sync_state.client_id()
+
+    def local_doc(self, kind: str, entity_id: str) -> Optional[str]:
+        key = self._doc_key(kind, entity_id)
+        return self._pending_docs.get(key) or sync_state.crdt_doc(key)
+
+    def save_doc(self, kind: str, entity_id: str, doc_b64: str) -> None:
+        self._pending_docs[self._doc_key(kind, entity_id)] = doc_b64
+
+    def flush_docs(self) -> None:
+        sync_state.save_crdt_docs(self._pending_docs)
+        self._pending_docs = {}
+
+    def _attach_crdt(self, entity: Dict[str, Any]) -> Dict[str, Any]:
+        """把实体与本地 Doc 对账并附上 update（合并权威的输入）。"""
+        kind, entity_id = entity["kind"], entity["id"]
+        doc_b64, _payload, _deleted = reconcile_doc(
+            self.local_doc(kind, entity_id),
+            None if entity.get("deleted") else dict(entity.get("payload") or {}),
+            deleted=bool(entity.get("deleted")),
+            client_id=self.client_id(),
+        )
+        self.save_doc(kind, entity_id, doc_b64)
+        entity["crdt"] = doc_b64
+        return entity
 
     # -- 懒加载真实存储 -------------------------------------------------
     @property
@@ -89,7 +123,9 @@ class SyncAdapter:
     def collect(self, kind: str, since: str = "") -> List[Dict[str, Any]]:
         entities: List[Dict[str, Any]] = []
         if kind == "workbench_bots":
-            for row in self.workbench.list_bots([self.owner]):
+            # include_archived：归档是字段状态不是删除；不含归档会让
+            # 下面的消失检测把归档误判为删除并传播墓碑。
+            for row in self.workbench.list_bots([self.owner], include_archived=True):
                 entities.append(make_entity(kind, row["id"], row.get("updated_at") or "", _bot_payload(row)))
         elif kind == "workbench_groups":
             for row in self.workbench.list_groups([self.owner]):
@@ -114,8 +150,23 @@ class SyncAdapter:
         else:
             return []
 
-        for entity_id, deleted_at in sync_state.tombstones(kind).items():
-            entities.append(make_entity(kind, entity_id, deleted_at, {}, deleted=True))
+        if kind != "conversations":
+            entities = [self._attach_crdt(e) for e in entities]
+            # 删除传播：显式墓碑 + 消失检测（曾同步过的实体不在 store
+            # 里了 = 本地已删；旧实现 record_tombstone 无生产调用方，
+            # 删除从不传播）。消失只认本 owner 的 Doc 账本，不跨账号。
+            present = {e["id"] for e in entities}
+            explicit = sync_state.tombstones(kind)
+            prefix = f"{self.owner}:{kind}:"
+            known = {
+                key[len(prefix):]
+                for key in {**sync_state.crdt_docs(), **self._pending_docs}
+                if key.startswith(prefix)
+            }
+            for entity_id in sorted((known | set(explicit)) - present):
+                entities.append(self._attach_crdt(make_entity(
+                    kind, entity_id, explicit.get(entity_id, ""), {}, deleted=True,
+                )))
         if since:
             since_key = iso_order_key(since)
             entities = [e for e in entities if iso_order_key(e.get("updated_at")) > since_key]
@@ -200,20 +251,24 @@ class SyncAdapter:
             row = self.workbench.get_bot([self.owner], entity_id)
             if row is None:
                 return None
-            return make_entity(kind, entity_id, row.get("updated_at") or "", _bot_payload(row))
+            return self._attach_crdt(
+                make_entity(kind, entity_id, row.get("updated_at") or "", _bot_payload(row)))
         if kind == "workbench_groups":
             row = self.workbench.get_group([self.owner], entity_id)
             if row is None:
                 return None
-            return make_entity(kind, entity_id, row.get("updated_at") or "", _group_payload(row))
+            return self._attach_crdt(
+                make_entity(kind, entity_id, row.get("updated_at") or "", _group_payload(row)))
         if kind == "knowledge_docs":
             for entity in self._collect_knowledge():
                 if entity["id"] == entity_id:
-                    return entity
+                    return self._attach_crdt(entity)
             return None
         if kind == "account_settings":
             entity = self._settings_entity()
-            return entity if entity and entity["id"] == entity_id else None
+            if entity and entity["id"] == entity_id:
+                return self._attach_crdt(entity)
+            return None
         return None
 
     # -- put / delete ------------------------------------------------------
@@ -236,7 +291,7 @@ class SyncAdapter:
                 metadata={
                     "source": str(payload.get("source") or "sync"),
                     "title": str(payload.get("title") or ""),
-                    "imported_from": "jarvis.sync.v1",
+                    "imported_from": "jarvis.sync.v2",
                 },
                 owner_account_id=scope.write_owner,
             )
@@ -257,8 +312,21 @@ class SyncAdapter:
                     os.utime(path, (ts, ts))
             except (ValueError, OSError):
                 pass
+        # Doc 与刚写入的 store 值对账（以合并后 Doc 为基，吸收
+        # put 时补的 id/updated_at 等字段差异）。
+        doc_b64, _p, _d = reconcile_doc(
+            entity.get("crdt") or self.local_doc(kind, entity["id"]),
+            payload, client_id=self.client_id(),
+        )
+        self.save_doc(kind, entity["id"], doc_b64)
 
     def delete(self, kind: str, entity_id: str) -> None:
+        # Doc 先写删除标记（合并账本），再删 store 当前值。
+        doc_b64, _p, _d = reconcile_doc(
+            self.local_doc(kind, entity_id), None, deleted=True,
+            client_id=self.client_id(),
+        )
+        self.save_doc(kind, entity_id, doc_b64)
         if kind == "workbench_bots":
             self.workbench.delete_bot([self.owner], entity_id)
         elif kind == "workbench_groups":

@@ -94,6 +94,12 @@ dependencies = [
     # fastmcp-slim 传递依赖、src 零 import）。锁文件再生归合并
     # 协调员（只差直接依赖边），本片只改声明、不碰锁文件。
     "authlib>=1.9.0,<2.0.0",
+    # pycrdt：跨设备同步冲突合并唯一权威（2026-12-19 V3 提前线 D
+    # 分片 B 真替换 src/sync/engine.py 手写墙钟 LWW；Yrs Rust 绑定，
+    # MIT，abi3 wheel。Automerge Python 绑定停在 0.1.2、Yjs 仅 JS
+    # 均不采用）。此前不在锁内：requirements.txt 已手加 pin
+    # pycrdt==0.14.13，uv.lock/SBOM/NOTICE 再生归合并协调员。
+    "pycrdt>=0.12.0",
     # platformdirs：平台用户数据基目录唯一权威（2026-12-19 全球扩展
     # 第十四批分片 A 真替换三套手写 LOCALAPPDATA/XDG 基目录解析
     # env_compat/device_sessions/lan_relay，单出口

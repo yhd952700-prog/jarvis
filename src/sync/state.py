@@ -49,6 +49,10 @@ def _default_state() -> Dict[str, Any]:
         "tombstones": {},
         # 设置实体的本地版本戳（与文件 mtime 取大者为准）
         "settings_stamp": "",
+        # CRDT 合并元数据：{"<owner>:<kind>:<id>": base64 update}。
+        # 只是合并账本（同墓碑/sent_shas 类），当前值真相仍在各 store；
+        # 丢失时由 store 当前值重建 Doc，降级为新因果起点，不丢数据。
+        "crdt_docs": {},
     }
 
 
@@ -193,3 +197,34 @@ def read_conflicts(limit: int = 50) -> List[Dict[str, Any]]:
         except ValueError:
             continue
     return out
+
+
+
+def client_id() -> int:
+    """本机 CRDT client id：由 node_id 确定性派生，跨重启稳定。
+
+    稳定 client id 避免每次对账都新增一个 client 使 state vector
+    无界膨胀；两台设备 node_id 不同，client id 天然不同。
+    """
+    node = str(load_state().get("node_id") or "")
+    digest = hashlib.sha256(node.encode("utf-8")).digest()
+    return int.from_bytes(digest[:6], "big") or 1
+
+
+def crdt_doc(key: str) -> Optional[str]:
+    return (load_state().get("crdt_docs") or {}).get(key)
+
+
+def crdt_docs() -> Dict[str, str]:
+    return dict(load_state().get("crdt_docs") or {})
+
+
+def save_crdt_docs(docs: Dict[str, str]) -> None:
+    """批量落盘 CRDT Doc（collect/merge 一轮只写一次状态文件）。"""
+    if not docs:
+        return
+    state = load_state()
+    merged = dict(state.get("crdt_docs") or {})
+    merged.update(docs)
+    state["crdt_docs"] = merged
+    save_state(state)
