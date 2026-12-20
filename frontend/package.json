@@ -1,5 +1,9 @@
 {
   "dependencies": {
+    "@xyflow/react": "^12.12.1",
+    "monaco-editor": "0.58.0",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
     "i18next": "23.16.8",
     "papaparse": "^5.7.2",
     "pdfjs-dist": "^6.5.438",
@@ -14,6 +18,7 @@
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.3",
+    "esbuild": "0.21.5",
     "typescript": "^5.6.3",
     "vite": "^5.4.10",
     "workbox-core": "^7.4.1",
@@ -29,10 +34,13 @@
   "name": "@jarvis-ai-os/frontend",
   "private": true,
   "scripts": {
-    "build:islands": "vite build --config vite.islands.config.ts && node scripts/inject-islands.mjs",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.sw.json",
+    "build:file-preview": "vite build --config vite.file-preview.config.ts",
+    "build:islands": "vite build --config vite.islands.config.ts && node scripts/inject-islands.mjs && vite build --config vite.xterm.config.ts && vite build --config vite.org-flow.config.ts",
+    "build:monaco": "node scripts/clean-monaco-assets.mjs && vite build --config vite.monaco.config.ts && node scripts/minify-monaco-assets.mjs",
+    "build:org-flow": "vite build --config vite.org-flow.config.ts",
     "build:sw": "vite build --config vite.sw.config.ts",
-    "build:file-preview": "vite build --config vite.file-preview.config.ts"
+    "build:xterm": "vite build --config vite.xterm.config.ts",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.sw.json"
   },
   "type": "module",
   "version": "2.0.2"

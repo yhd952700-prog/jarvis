@@ -192,7 +192,7 @@ class SandboxBackendBase(ABC):
     - execute: Run a command in the sandbox
     - is_available: Check if the backend is usable
     - get_backend_info: Return metadata about this backend
-    - cleanup: Tear down resources
+    - cleanup / cleanup_all: Tear down resources
     """
 
     @property
@@ -215,10 +215,17 @@ class SandboxBackendBase(ABC):
         """
         ...
 
-    @abstractmethod
     def get_status(self) -> SandboxBackendStatus:
-        """Return health status of this backend."""
-        ...
+        """Health status唯一权威（backend-five18 分片 B）。
+
+        六个后端此前各写一份等价判定（is_available / _unavailable_reason
+        / 恒 HEALTHY / 恒 UNAVAILABLE 均与 is_available 同值）。状态
+        只由 is_available 决定，不留第二判定；cleanup/cleanup_all
+        仍抽象，强制各后端显式声明回收语义，不许默认假成功。
+        """
+        if self.is_available():
+            return SandboxBackendStatus.HEALTHY
+        return SandboxBackendStatus.UNAVAILABLE
 
     @staticmethod
     def _extract_source(command: List[str]) -> Optional[str]:

@@ -7046,148 +7046,43 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:npm/pdfjs-dist@6.5.438",
-      "name": "pdfjs-dist",
-      "version": "6.5.438",
-      "description": "Frontend file-preview lazy chunk dependency (PDF 预览渲染（懒加载 chunk file-preview.js + worker 资产）); bundled in ui2-workbench/assets/file-preview.js, loaded on demand, not in first-screen bundle",
-      "purl": "pkg:npm/pdfjs-dist@6.5.438",
-      "externalReferences": [
-        {
-          "type": "vcs",
-          "url": "https://github.com/mozilla/pdf.js"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "Apache-2.0"
-          }
-        }
-      ]
-    },
-    {
-      "type": "library",
-      "bom-ref": "pkg:npm/read-excel-file@9.3.30",
-      "name": "read-excel-file",
-      "version": "9.3.30",
-      "description": "Frontend file-preview lazy chunk dependency (.xlsx 表格预览解析（懒加载 chunk）); bundled in ui2-workbench/assets/file-preview.js, loaded on demand, not in first-screen bundle",
-      "purl": "pkg:npm/read-excel-file@9.3.30",
-      "externalReferences": [
-        {
-          "type": "vcs",
-          "url": "https://gitlab.com/catamphetamine/read-excel-file"
-        }
-      ],
+      "bom-ref": "pkg:npm/%40xterm/xterm@6.0.0",
+      "name": "@xterm/xterm",
+      "version": "6.0.0",
+      "description": "Frontend lazy terminal presentation chunk dependency (ui2-workbench/assets/xterm-terminal.js, dynamic import from /ui2 when terminal face opens; backend argv+approval contract unchanged, not a pty)",
+      "purl": "pkg:npm/%40xterm/xterm@6.0.0",
       "licenses": [
         {
           "license": {
             "id": "MIT"
           }
         }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/xtermjs/xterm.js"
+        }
       ]
     },
     {
       "type": "library",
-      "bom-ref": "pkg:npm/papaparse@5.7.2",
-      "name": "papaparse",
-      "version": "5.7.2",
-      "description": "Frontend file-preview lazy chunk dependency (.csv 表格预览解析（懒加载 chunk）); bundled in ui2-workbench/assets/file-preview.js, loaded on demand, not in first-screen bundle",
-      "purl": "pkg:npm/papaparse@5.7.2",
-      "externalReferences": [
-        {
-          "type": "vcs",
-          "url": "https://github.com/mholt/PapaParse"
-        }
-      ],
+      "bom-ref": "pkg:npm/%40xterm/addon-fit@0.11.0",
+      "name": "@xterm/addon-fit",
+      "version": "0.11.0",
+      "description": "Frontend lazy terminal presentation chunk dependency (ui2-workbench/assets/xterm-terminal.js, dynamic import from /ui2 when terminal face opens; backend argv+approval contract unchanged, not a pty)",
+      "purl": "pkg:npm/%40xterm/addon-fit@0.11.0",
       "licenses": [
         {
           "license": {
             "id": "MIT"
           }
         }
-      ]
-    },
-    {
-      "type": "library",
-      "bom-ref": "pkg:npm/fflate@0.8.4",
-      "name": "fflate",
-      "version": "0.8.4",
-      "description": "Frontend file-preview lazy chunk dependency (read-excel-file 传递依赖（解压）); bundled in ui2-workbench/assets/file-preview.js, loaded on demand, not in first-screen bundle",
-      "purl": "pkg:npm/fflate@0.8.4",
+      ],
       "externalReferences": [
         {
           "type": "vcs",
-          "url": "https://github.com/101arrowz/fflate"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ]
-    },
-    {
-      "type": "library",
-      "bom-ref": "pkg:npm/saxen@12.1.0",
-      "name": "saxen",
-      "version": "12.1.0",
-      "description": "Frontend file-preview lazy chunk dependency (read-excel-file 传递依赖（XML 解析）); bundled in ui2-workbench/assets/file-preview.js, loaded on demand, not in first-screen bundle",
-      "purl": "pkg:npm/saxen@12.1.0",
-      "externalReferences": [
-        {
-          "type": "vcs",
-          "url": "https://github.com/NiklasPor/saxen"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ]
-    },
-    {
-      "type": "library",
-      "bom-ref": "pkg:npm/unzipper-esm@0.13.3",
-      "name": "unzipper-esm",
-      "version": "0.13.3",
-      "description": "Frontend file-preview lazy chunk dependency (read-excel-file 传递依赖（解压）); bundled in ui2-workbench/assets/file-preview.js, loaded on demand, not in first-screen bundle",
-      "purl": "pkg:npm/unzipper-esm@0.13.3",
-      "externalReferences": [
-        {
-          "type": "vcs",
-          "url": "https://github.com/ZJONSSON/node-unzipper"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ]
-    },
-    {
-      "type": "library",
-      "bom-ref": "pkg:npm/worker-f@0.1.26",
-      "name": "worker-f",
-      "version": "0.1.26",
-      "description": "Frontend file-preview lazy chunk dependency (read-excel-file 传递依赖); bundled in ui2-workbench/assets/file-preview.js, loaded on demand, not in first-screen bundle",
-      "purl": "pkg:npm/worker-f@0.1.26",
-      "externalReferences": [
-        {
-          "type": "vcs",
-          "url": "https://gitlab.com/catamphetamine/worker-f"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
+          "url": "https://github.com/xtermjs/xterm.js"
         }
       ]
     }
