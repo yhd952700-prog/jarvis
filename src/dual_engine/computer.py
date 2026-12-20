@@ -359,6 +359,31 @@ def _raise_if_supervisor_reset(supervisor: Any) -> None:
         "sidecar supervisor was reset during startup; retry")
 
 
+def _raise_if_restart_not_clean(supervisor: Any) -> dict[str, Any]:
+    """One clean-result fence for both restart surfaces.
+
+    supervisor.restart() already fences its own health result,
+    but the surfaces above it (settings endpoint status, facade
+    ok dict) must not report success over a child that crashed
+    after that fence, a live kill survivor beside the new
+    child, a landed latch, or failing health probes. Returns
+    the clean status snapshot; otherwise fail closed with the
+    honest state so the manual-restart surface stays."""
+    status = supervisor.status()
+    if (status["state"] == "running"
+            and status["pid"] is not None
+            and not status["emergency_stopped"]
+            and not status["orphaned_pids"]
+            and not status["health_probe_failures"]):
+        return status
+    raise SidecarUnavailableError(
+        "sidecar restart not clean "
+        f"(state={status['state']}, pid={status['pid']}, "
+        f"orphaned_pids={status['orphaned_pids']}, "
+        f"health_probe_failures={status['health_probe_failures']}); "
+        "refresh status and retry manual restart")
+
+
 def peek_default_supervisor() -> Any:
     """The default supervisor if created, else None (never creates)."""
     return _default_supervisor
@@ -435,6 +460,20 @@ def sidecar_health_check() -> dict[str, Any]:
         # default call refuses — degraded, never healthy/正常.
         message = ("全局急停已触发，预算/租约/例行判定已暂停（双引擎"
                    "进程仍在运行但不会被调用）；先解除急停恢复判定。")
+    elif global_estop and state in ("starting", "restarting"):
+        # Transient recovery with the latch failed: no manual
+        # restart surface exists here (needs_manual_restart is
+        # False, so the settings button is hidden) and recovery
+        # continues automatically once the stop clears — the
+        # generic click-restart instruction pointed at a button
+        # that never appears.
+        message = ("全局急停已触发，预算/租约/例行判定已暂停；先解除"
+                   "急停，双引擎将继续自动启动或恢复，恢复后判定"
+                   "自动继续。")
+    elif global_estop and state == "stopping":
+        message = ("全局急停已触发，预算/租约/例行判定已暂停；先解除"
+                   "急停，停止完成后到设置 → 系统健康点"
+                   "「重启双引擎」恢复。")
     elif global_estop:
         message = ("全局急停已触发，预算/租约/例行判定已暂停；先解除"
                    "急停，再到设置 → 系统健康点「重启双引擎」恢复。")
@@ -543,7 +582,7 @@ def restart_default_sidecar() -> dict[str, Any]:
     # refuse instead of reporting running ok under the stop.
     _raise_if_global_estop_after_start(supervisor)
     _raise_if_supervisor_reset(supervisor)
-    return supervisor.status()
+    return _raise_if_restart_not_clean(supervisor)
 
 
 def _supervisor_transport(request: dict[str, Any]) -> dict[str, Any]:
@@ -1068,6 +1107,7 @@ class ComputerSidecarClient:
             if self._obey_global_estop:
                 _raise_if_global_estop_after_start(self._supervisor)
                 _raise_if_supervisor_reset(self._supervisor)
+            _raise_if_restart_not_clean(self._supervisor)
         except Exception as exc:
             raise self._map_unavailable(exc) from exc
         return self.health()

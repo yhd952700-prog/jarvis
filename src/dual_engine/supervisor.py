@@ -449,6 +449,10 @@ class SidecarSupervisor:
             f"pid={self.pid!r}, port={self.port!r})"
         )
 
+    def _global_estop_active(self) -> bool:
+        return (self._global_estop_check is not None
+                and self._global_estop_check())
+
     def _set_state(self, state: SupervisorState) -> None:
         with self._lock:
             if self._state is state:
@@ -617,6 +621,34 @@ class SidecarSupervisor:
                 ErrorCode.SIDECAR_STARTUP_FAILED,
                 f"sidecar monitor failed to start: {exc}",
             ) from exc
+        # Completion fence (the restart() fence twin): a crash or
+        # an emergency latch landing after RUNNING was set but
+        # before start() returns must not be reported as a
+        # successful start over a corpse / under the stop. A
+        # crash fails closed retryable while the monitor's
+        # bounded recovery proceeds (ensure_running waits); a
+        # latch latch-stops whatever came up.
+        with self._lock:
+            latched = self._emergency_stopped
+            superseded = (
+                self._child is not child
+                or child.proc.poll() is not None
+                or self._state is not SupervisorState.RUNNING)
+            state = self._state
+        if latched or self._global_estop_active():
+            self.emergency_stop()
+            raise SidecarError(
+                ErrorCode.SIDECAR_UNAVAILABLE,
+                "sidecar_emergency_stopped: restart required",
+                retryable=True,
+            )
+        if superseded:
+            raise SidecarError(
+                ErrorCode.SIDECAR_UNAVAILABLE,
+                f"sidecar start superseded while in flight "
+                f"(state={state.value}); retry",
+                retryable=True,
+            )
 
     def stop(self) -> None:
         with self._lifecycle_lock:
@@ -728,8 +760,7 @@ class SidecarSupervisor:
         cancel_event: threading.Event | None = None,
         space_id: str | None = None,
     ) -> dict[str, Any]:
-        if self._global_estop_check is not None and (
-                self._global_estop_check()):
+        if self._global_estop_active():
             # Default supervisor under the process-wide stop: fail
             # closed even if latching this supervisor failed and
             # the child is still alive serving.
@@ -759,7 +790,8 @@ class SidecarSupervisor:
         result = child.client.call(
             method,
             params,
-            timeout_s=timeout_s or self._config.request_timeout_s,
+            timeout_s=(timeout_s if timeout_s is not None
+                       else self._config.request_timeout_s),
             cancel_event=cancel_event,
             space_id=space_id,
         )
@@ -777,8 +809,7 @@ class SidecarSupervisor:
                 self._child is not child
                 or self._state is not SupervisorState.RUNNING)
             state = self._state
-        if self._global_estop_check is not None and (
-                self._global_estop_check()):
+        if self._global_estop_active():
             # Global stop triggered while in flight and latching
             # this supervisor failed (or has not landed): the
             # verdict must not be delivered under the stop.
@@ -833,10 +864,16 @@ class SidecarSupervisor:
             # this stop may have cleared the latch while spawning;
             # this stop is the later lifecycle action and its latch
             # must be the final truth, not a cleared one that lets
-            # a plain start() resurrect the sidecar.
+            # a plain start() resurrect the sidecar. The generation
+            # is NOT bumped again here: the first latch above
+            # already marks this stop as later than any restart
+            # entered before it, and bumping on re-assert made a
+            # manual recovery restart entered after the stop had
+            # already landed (STOPPED + needs_manual_restart)
+            # spuriously refuse when this queued re-assert ran
+            # between its entry capture and lock acquisition.
             with self._lock:
                 self._emergency_stopped = True
-                self._emergency_generation += 1
                 if (self._state is not SupervisorState.FAILED
                         or not self._last_error):
                     self._last_error = "emergency stop latched"
@@ -875,9 +912,7 @@ class SidecarSupervisor:
                 result = self.health()
             except SidecarError:
                 if self._emergency_stopped or (
-                    self._global_estop_check is not None
-                    and self._global_estop_check()
-                ):
+                    self._global_estop_active()):
                     # Stop landed during this restart (health fence
                     # refused): latch-stop whatever came up instead
                     # of leaving it RUNNING unlatched under the
@@ -886,9 +921,7 @@ class SidecarSupervisor:
                     self.emergency_stop()
                 raise
             if self._emergency_stopped or (
-                self._global_estop_check is not None
-                and self._global_estop_check()
-            ):
+                self._global_estop_active()):
                 # Emergency stop landed after the health handshake
                 # but before this restart delivered its result:
                 # reporting ok would tell the caller (settings
