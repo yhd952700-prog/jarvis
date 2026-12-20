@@ -13,6 +13,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { OwnPick, type OwnPickSnapshot } from "./cards-island";
+import { SearchIcon } from "./icons";
 
 export interface VaultFieldSnap {
   key: string; label: string; required: boolean;

@@ -36,7 +36,9 @@
     "build:sw": "vite build --config vite.sw.config.ts",
     "build:monaco": "node scripts/clean-monaco-assets.mjs && vite build --config vite.monaco.config.ts && node scripts/minify-monaco-assets.mjs",
     "build:org-flow": "vite build --config vite.org-flow.config.ts",
-    "build:xterm": "vite build --config vite.xterm.config.ts"
+    "build:xterm": "vite build --config vite.xterm.config.ts",
+    "gate:budget": "python3 ../scripts/frontend_gates.py budget",
+    "gate:visual": "python3 ../scripts/frontend_gates.py visual"
   },
   "type": "module",
   "version": "2.0.2"

@@ -1968,6 +1968,52 @@ bundle 354,697B、build:sw 重建、sync 双入口 md5 相等；
 pytest 见 JOURNAL-frontend-five-fusion fe24 片A条。未动
 固定名/staging/releases/latest，未正式发布，enterprise/ee
 未碰。待串行合并。
+## modelset 分片B 连接模型单通道+设置页审计（2026-12-19，基线 integration 681ca196）
+
+连接模型页审计：前端只消费 /api/v2/model-hub/*，旧 model_config
+前端零消费（仅 session model_configured 标志）。真双消费在前端内：
+mhSyncLive 无 Space 三请求（listProviders/listModelsAll/
+getGlobalDefault）与 liveLoadModelHub 带 Space 复合读同写
+providers/__mhGlobalPk 竞态；discover 两包装（无 Space 原始/
+带 Space 映射）；putOwnershipB2/spaceQsB2 与单权威逐字重复。
+处置：单通道 loadModelHub(当前 Space) 一次读齐供应商/模型/
+全局默认+备用/订阅预设，live 层委托 mhSyncLive；删四旧包装+
+两重复 helper（adapter 键 -4）。全局备用 fallback_model_pk
+此前前端零消费，现逐模型设默认/设备用/清除备用真接（省略=
+保持、null=清除，同后端 model_fields_set 语义；备用=默认
+前端预检+后端拒绝双明示）。订阅 supported 状态进快照：后端
+未提供入口明示「无可用应用 ID · 先用 API Key」，加载中明示
+读取中，不再无条件「官方授权后自动回本页」。API Key 表单补
+归属空间选择（与订阅/自定义订阅同形 SpaceSelect 复用），
+创建请求带 spaceId/companyId。测试连接既有真探活不变
+（testConnection 带当前 Space、verified 门、Mock 明示）。
+
+设置页五组审计：通用/Bot/权限/保险库/用量全在 settings-island
+结构化渲染（fe4），嵌套 usage/approval-tier/cards island，
+dangerouslySetInnerHTML 0、组件内 style 0、手写 HTML 0；
+Line/Fold/SetRow 为岛内小组件，与 profile/usage 的 Row/Line
+形状不同（props 不同）不强并。全球成熟组件（Radix/shadcn 等）
+逐面审：现行行/选择/折叠已结构化+a11y 标签齐，引入组件库
+只换 DOM/类名（形态风险）+体积（现依赖仅 react/react-dom），
+无真替换面，登记触发=形态批准后设计系统立项时再审，不硬塞。
+真缺口修一处：Bot 组「默认模型」行此前只跳页不显真值，现显
+后端全局默认/备用真名（未设置/原型未连接诚实明示）。零新
+一级入口、零形态变化（同行文案、连接卡内模型行+chips）。
+
+| 计数 | 基线 681ca196 | 本批 | 说明 |
+|---|---|---|---|
+| 作者源 | 945,852B | 947,058B | 单通道删旧 + 默认/备用/诚实态 |
+| innerHTML/data-act（作者源） | 0/0 | 0/0 | 未增 |
+| addEventListener（作者源） | 2 | 2 | SW 注册基线（fe24 已修待合并） |
+| !important（作者源） | 0 | 0 | 未增，零新 CSS |
+| 双入口 md5 | 2c2cf9ed | 36660442 | ui2-clean 与 ui2-workbench 相等 |
+
+验证：typecheck 干净、canonical build:islands 53 modules
+bundle 355,469B、sync 双入口 md5 相等；pytest modelset 新测
+3 + banner 3 + secret harness 2 + settings 组测过，islands
+9 败为基线 listener2（fe24 已修未合并，非本批）。双端实拍
+归分片C（本机 chromium WebGL 策略拦）。未动固定名/staging/
+releases/latest，未正式发布，enterprise/ee 未碰。待串行合并。
 staging/releases/latest，未正式发布，enterprise/ee 未碰。
 待串行合并。
 

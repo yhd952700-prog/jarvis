@@ -341,7 +341,7 @@ function TaskList({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) 
         </div>
       )}
       {snap.detail && (
-        <div className="card" style={{ marginTop: 12 }}>
+        <div className="card" style={{ marginTop: "var(--sp-3)" }}>
           <div className="k">任务详情</div>
           <div className="work-row">
             <div>
@@ -382,7 +382,7 @@ function TaskList({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) 
         </div>
       )}
       {snap.live && (snap.recoveryRuns.length || snap.recoveryErr) ? (
-        <div className="card" style={{ marginTop: 12 }}>
+        <div className="card" style={{ marginTop: "var(--sp-3)" }}>
           <div className="k">流程运行恢复</div>
           {snap.recoveryErr ? (
             <div className="work-row">

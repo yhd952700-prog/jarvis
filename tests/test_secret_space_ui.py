@@ -149,7 +149,7 @@ globalThis.fetch = async (url, opts = {}) => {
 eval(fs.readFileSync(process.argv[2], "utf8"));
 const A = globalThis.JarvisAdapter;
 const out = {};
-const providers = await A.listProviders("space-a");
+const providers = (await A.loadModelHub("space-a")).providers;
 out.providerOwnership = providers[0].ownership;
 out.legacyOwnership = providers[1].ownership;
 await A.createProvider({ adapterType: "openai", displayName: "A",
