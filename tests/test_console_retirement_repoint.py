@@ -234,6 +234,14 @@ def test_step3_packaging_required_entries_stay_in_sync() -> None:
     )
     assert "COPY --chown=app:app ui2-workbench/ ./ui2-workbench/" in dockerfile
     assert "COPY --from=console" in dockerfile
+    # 第十三批片B 真缺口：一键启动器 start-jarvis.bat（桌面快捷方式
+    # 目标、便携包根文件）此前两处硬要求 console\index.html，不在
+    # 四处必备清单守卫内——步1 console/ 删除落定后，ui2 齐全的包
+    # 也会被启动器挡下。现改要求 ui2-workbench\index.html（随包
+    # 必备项），旧包只作回滚不再是启动前置。文件为 GBK+CRLF。
+    launcher = (root / "start-jarvis.bat").read_bytes().decode("gbk")
+    assert launcher.count('if not exist "ui2-workbench\\index.html"') == 2
+    assert 'if not exist "console\\index.html"' not in launcher
 
 
 def test_mascot_png_no_longer_depends_on_legacy_console_tree() -> None:
@@ -371,6 +379,17 @@ def test_step3_deployment_config_console_pointing_is_locked() -> None:
         if "JARVIS_CONSOLE_DIST" in text:
             dist_pointing.append(path.name)
     assert dist_pointing == ["docker-compose.prod.yml"]
+    # 第十三批片B 扩面：.env.example 模板此前不在 tripwire 内——
+    # JARVIS_CONSOLE_DIST 只许空占位、不得预填旧包路径，更不得
+    # 预设回滚入口（用户照抄模板即指已退役树）。
+    env_example = (root / ".env.example").read_text(
+        encoding="utf-8", errors="ignore"
+    )
+    for line in env_example.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("JARVIS_CONSOLE_DIST="):
+            assert stripped == "JARVIS_CONSOLE_DIST=", line
+        assert not stripped.startswith("JARVIS_DEFAULT_ENTRY="), line
     dockerignore = (root / ".dockerignore").read_text(
         encoding="utf-8", errors="ignore"
     )
