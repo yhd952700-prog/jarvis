@@ -217,6 +217,7 @@ export const METHOD_SCHEMAS: Record<
   "version.change": opMethod(1),
   "intel.proposal": opMethod(1),
   "probation.gate": opMethod(1),
+  "intel.capability": opMethod(1),
   // Runtime contract only (agent.step unwired, fail-closed in
   // dispatchRuntime); schema defined once in runtime-contract.ts.
   "runtime.agent": RUNTIME_METHOD_SCHEMA,
@@ -372,17 +373,24 @@ export function validate(schema: Schema, value: unknown, path: string = "$"): vo
   }
   if (typeMatches("object", value)) {
     const obj = value as Record<string, unknown>;
+    // Own-property checks throughout: `in` walks the prototype
+    // chain, so unknown fields named constructor/__proto__ passed
+    // additionalProperties:false (Python jsonschema rejects them).
     for (const key of schema.required ?? []) {
-      if (!(key in obj)) fail(`missing required field '${key}'`);
+      if (!Object.hasOwn(obj, key)) fail(`missing required field '${key}'`);
     }
     const properties = schema.properties ?? {};
     if (schema.additionalProperties === false) {
       for (const key of Object.keys(obj)) {
-        if (!(key in properties)) fail(`unknown field '${key}'`);
+        if (!Object.hasOwn(properties, key)) {
+          fail(`unknown field '${key}'`);
+        }
       }
     }
     for (const [key, subschema] of Object.entries(properties)) {
-      if (key in obj) validate(subschema, obj[key], `${path}.${key}`);
+      if (Object.hasOwn(obj, key)) {
+        validate(subschema, obj[key], `${path}.${key}`);
+      }
     }
   }
   if (Array.isArray(value)) {

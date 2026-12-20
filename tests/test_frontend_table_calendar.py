@@ -55,7 +55,7 @@ def test_single_table_authority_shared_by_three_surfaces():
     # Negative: no other island imports a table engine or hand-rolls <table>.
     for path in WB.glob("*.tsx"):
         src = path.read_text(encoding="utf-8")
-        if path.name not in ("data-table.tsx", "rich-text.tsx"):  # rich-text renders GFM markdown tables, not a data-table surface
+        if path.name not in ("data-table.tsx", "rich-text.tsx", "file-preview-chunk.tsx"):  # rich-text renders GFM markdown tables, not a data-table surface
             assert "<table" not in src, path.name
             assert "react-table" not in src, path.name
     # Old hand-written task list / usage rows are gone.

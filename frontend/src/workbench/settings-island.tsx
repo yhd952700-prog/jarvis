@@ -57,6 +57,7 @@ export interface SettingsSnapshot {
     ledger: string; ledgerState: string; ledgerTag: string;
     skillRun: string; skillRunState: string; skillRunTag: string;
     routineRun: string; routineRunState: string; routineRunTag: string;
+    proactive: string; proactiveState: string; proactiveTag: string;
     auditTrend: string; auditTrendState: string; auditTrendTag: string;
     backupSnap: string; backupSnapState: string; backupSnapTag: string;
     browserSync: string; browserSyncState: string; browserSyncTag: string;
@@ -296,6 +297,9 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
       </Line>
       <Line t="例行运行" d={o.routineRun} state={o.routineRunState}>
         <Tag t={o.routineRunTag} />
+      </Line>
+      <Line t="主动盯守" d={o.proactive} state={o.proactiveState}>
+        <Tag t={o.proactiveTag} />
       </Line>
       <Line t="审计趋势" d={o.auditTrend} state={o.auditTrendState}>
         <Tag t={o.auditTrendTag} />

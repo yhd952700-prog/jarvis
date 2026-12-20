@@ -956,3 +956,34 @@ innerHTML 0、data-act 0、addEventListener 2（SW 注册 1 +
 已改 ui2 必查/旧面 present-only。证据不齐，本批不删树。未动
 固定名/staging/releases/latest，未正式发布，enterprise/ee
 未碰。
+
+## 第二十五批片B 核查（基线 2fb53738，分支 fe25/console-20261219）
+
+防撞实测：基线 integration 2fb53738（fe24 合并）；sparse worktree
+YHD-fe25-console（首建撞配额，点名移除已合并干净的
+fe22/fe23/fe24-console 与 fe24-verify worktree 腾挪，分支保留）。
+主树 YHD-fwire-merge 脏态 2602 处、`console/` 69 文件删除仍为
+未提交脏态，步1 未落定，不重复、不代提交、不碰主树。
+
+实测计数（登记口径 git grep 2fb53738，排除两树）：console/
+跟踪 69、console-src/ 跟踪 106、树外引用文件 192、tests 引用
+49、src 引用 23、docs 36、scripts 27、packaging 8、.github 2、
+JARVIS_CONSOLE_DIST|JARVIS_DEFAULT_ENTRY 引用 33 文件，与
+fe24 全同无回潮。本批未触 ui2 作者源，innerHTML/data-act/
+!important 0、listener 1 口径不变。
+
+| 步 | 状态 | 本批证据 / 交接 |
+|---|---|---|
+| 1 console/ 删除落定 | **未落定** | 主树 69 删除未提交、基线仍跟踪 69 |
+| 2 观察归零 | 观察中，核销面在位 | 同 fe24，归零证据待观察期 |
+| 3 打包同步 | 门槛未齐，真缺口已修 | 新真缺口：i18n 覆盖门 scripts/i18n_coverage.py（tests/test_i18n_coverage.py 进 pytest 门）此前只读旧面 jarvis-i18n.js + console-src 13 核心文件，ui2 主面不在门内，且步1/8 删除落定后 ui2 齐全也 FileNotFound 红（sparse 树实测复现 exit1）。现 ui2-clean/index.html 必查 fail-closed 并盘点 CJK 字面量 2649 个（ui2 English 未立项，盘点即未覆盖基线如实登记，不冒充已覆盖、不设假门限），旧面 present-only（在位含残缺照查照报、整面缺席标注跳过）；守卫入 test_step3 四态功能测试。同类复扫：check_docs_ui_terms 仍只认 console-src（手动脚本，REQUIRED 10 词中我的员工/系统设置/模型管理/恢复码/下载恢复材料/成员与权限 6 词 ui2 实测 0 命中，属文档名词与 ui2 改名漂移，随后续批改指 ui2 词表 + 文档同步）；skill_share 入口只在旧面仍交按钮面；diagnostics/guardrails/readability/brand_guard/preflight/freeze/repair/cloud_bundle/a11y 均已 ui2 必查/present-only；四处必备清单原子批 + 镜像/安装冒烟仍交治理串行 |
+| 4 升级契约 | 治理移植已落地部分 | 同 fe24，签章退役与老包兼容待裁定 |
+| 5 自改/自升门禁 | 锁定待裁定 | 同 fe24，守卫 test_step5 在位 |
+| 6 CI/测试 | 前置未齐 | workflow 引 console-src 恰 ci.yml + first-run-e2e.yml 两件；tests 引用 49 逐个删/改指随删除批 |
+| 7 资产 | 已执行（第五批） | 吉祥物原图 src/desktop/assets 在位 |
+| 8 删树 | 未执行 | 前置 1/2/3/5/6 未齐，十查证据不齐不硬删 |
+
+十查状态同 fe24，构建/外部兼容/测试打包面新增 i18n 覆盖门
+已改 ui2 必查/旧面 present-only。证据不齐，本批不删树。未动
+固定名/staging/releases/latest，未正式发布，enterprise/ee
+未碰。

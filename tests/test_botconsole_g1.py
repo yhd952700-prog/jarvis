@@ -36,14 +36,18 @@ def test_adapter_real_endpoints_exported():
         "listBotTasks",
         "getTaskDetail",
         "cancelTask",
-        "observeBot",
-        "takeoverBot",
-        "releaseBot",
+        "opsObserve",
+        "opsTakeover",
+        "opsRelease",
         "replayTask",
         "desktopStatus",
-        "desktopSessionControl",
+        "desktopAct",
     ):
         assert f"{name}: {name}" in ADAPTER, name
+    # fe25 单权威：重复通道整删，不得回潮（canonical 见上）
+    for gone in ("observeBot", "takeoverBot", "releaseBot",
+                 "desktopSessionControl"):
+        assert gone not in ADAPTER, gone
 
 
 def test_console_four_zones_and_controls():

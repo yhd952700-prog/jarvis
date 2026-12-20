@@ -2047,3 +2047,52 @@ xterm/PixiJS/OpenBone 已测不采用（本表 600-604 行）不重做；
 克隆/UUID 量级小且 foundation 为内联同步源，留地基批。
 防撞未碰：连接模型/设置页（jcFmtDate 日期偏好、legacyDate、
 settings-island）、前端24 adapter/console、V3-V10 收口行。
+
+## 第二十五批片A fe25/buttons（基线 2fb53738）
+
+防合并丢失全量核对：基线 adapter 391 键唯一无重复，宿主
+零调用 18 与 fe24 登记逐项全同，无新丢失；fe24 两探针
+skillBindings/avatarSnapshot、fe23 usageByTask/testConnection、
+fe22 evaluatePermission/checkMemberEmail 宿主调用在位。
+零调用 18 逐项复核分类（无新增一级入口、零新 CSS；18 项
+能力均已有真接 canonical 通道，无可诚实新接项，不造假钮）：
+1. 精确重复/危险重复整删（函数+键，canonical 单通道在位）9 项：
+   observeBot/takeoverBot/releaseBot（=opsObserve/opsTakeover/
+   opsRelease 已接）、desktopSessionControl（=desktopAct）、
+   startDesktopSession（desktopOpen 劣化重复：不带 space_id，
+   接它会绕 Space 桌面门）、desktopScreenUrl/browserScreenUrl
+   （=desktopScreen/browserScreen blob 通道）、connectAvatarSSE
+   （avatarStream 转换包装，宿主直消费 avatarStream）、
+   replaceHostAllowlist（整表 PUT 危险重复；add/delete/rollback
+   带 confirm 为单通道）。mapDesktopSession 只供已删桌面双函数，
+   一并整删。
+2. 内部助手删键保函数（裸内部调用在位）8 项：searchBots/
+   searchSessions（globalSearch 聚合）、defaultAvatarId
+   （mapBot 回退）、listSubscriptionPresets（loadModelHub）、
+   enc/needId（adapter 全域）、standalone/jarvisBotId
+   （mode/listEmployees/sessionIdFor 内部状态）。
+3. 保留登记 1 项：apiBase 只读诊断属性，loopback 安全测试
+   （test_fullaccept_stability）消费；不为它造 UI。
+钉名测试等强重定向：botconsole g1/h1 改钉 canonical 名 +
+已删名不得回潮；mascot13 改钉单 avatarStream；pages35
+登记 C 66→65、D 19→17，harness 改走 canonical
+（globalSearch 形状、删整表 PUT 期望）。
+零调用 18→1（仅 apiBase），键 391→374。
+登记不造假：深色（待 Hughes 批准）、English（待 i18n
+立项）、Teach 录制钩子（待真机）；botconsole g1 三测
+（data-bc/模块12/员工资料页标记）在基线 2fb53738 即败、
+本批未触该面，登记交视觉/console 面。
+
+| 计数 | 基线 2fb53738 | 本批 | 说明 |
+|---|---|---|---|
+| 作者源 | 948,751B | 944,003B | -4,748，删重复通道+死键 |
+| innerHTML/data-act（作者源） | 0/0 | 0/0 | 未增 |
+| addEventListener（作者源） | 1 | 1 | on 本体 |
+| !important（作者源） | 0 | 0 | 未增，零新 CSS |
+| 双入口 md5 | fdf22f47 | ec2a851d | ui2-clean 与 ui2-workbench 相等 |
+
+验证：typecheck 干净、canonical build:islands 53 modules
+bundle 354,790B（与基线同）重注入、sync 双入口 md5
+相等；pytest 见 JOURNAL-frontend-five-fusion fe25 片A条。
+未动固定名/staging/releases/latest，未正式发布，
+enterprise/ee 未碰。待串行合并。

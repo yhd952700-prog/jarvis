@@ -788,8 +788,10 @@ def get_global_default(context: AccountContext = Depends(require_account_princip
 @router.put("/api/v2/model-hub/global-default")
 def put_global_default(body: GlobalDefaultPut, space_id: Optional[str] = Query(default=None, max_length=200), context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
     require_owner_admin(context)
-    require_existing_space(space_id)    # 换模型门：黄金回归 blocked 时拒绝切换（无基线未验放行登记）。
-    enforce_golden_gate("换全局默认模型")    fallback = (body.fallback_model_pk
+    require_existing_space(space_id)
+    # 换模型门：黄金回归 blocked 时拒绝切换（无基线未验放行登记）。
+    enforce_golden_gate("换全局默认模型")
+    fallback = (body.fallback_model_pk
                 if "fallback_model_pk" in body.model_fields_set else ...)
     try:
         return get_service().set_global_default(

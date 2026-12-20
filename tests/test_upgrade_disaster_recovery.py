@@ -574,3 +574,82 @@ def test_restore_code_falls_back_to_in_place_when_roots_cannot_be_moved(
     # 内容已经一致的成员一律不写：被占用的句柄不能被“为了写一遍”撞上。
     assert "pyproject.toml" not in written
     assert {"app.py", "main.py"} <= set(written)
+
+
+def test_restore_removes_dual_engine_roots_absent_from_old_backup(
+    tmp_path: Path,
+) -> None:
+    """回滚到无双引擎根的旧备份：新版三根不得整根残留与旧版混跑。
+
+    旧版备份的 roots 清单没有 sidecar/go-engine/runtime-node
+    （如 go-engine 入 INSTALL_ROOTS 前的备份），restore 此前只
+    处理清单内根，升级带入的三根回滚后原样留在安装树里。
+    strict 根是精确集、无用户数据：不在备份清单内即移入回收区。
+    非 strict 的用户文件不受影响。
+    """
+    app_root = _setup_app(tmp_path / "app")
+    backup_dir = tmp_path / "code-backup"
+    backup_code(app_root, ("src", "pyproject.toml"), backup_dir)
+
+    for rel in (
+        "sidecar/src/server.ts",
+        "go-engine/bin/jarvis-go-engine.exe",
+        "runtime-node/node.exe",
+        "config/user-settings.yaml",
+    ):
+        path = app_root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("new", encoding="utf-8")
+
+    restore_code(
+        app_root,
+        backup_dir,
+        trash_root=backup_dir / "rollback-trash",
+        strict_roots=("sidecar", "go-engine", "runtime-node"),
+    )
+
+    for rel in ("sidecar", "go-engine", "runtime-node"):
+        assert not (app_root / rel).exists(), f"回滚后双引擎根残留：{rel}"
+    assert (app_root / "config/user-settings.yaml").is_file()
+    assert (app_root / "src/app.py").read_text(encoding="utf-8") == "VALUE = 1\n"
+
+
+def test_restore_in_place_prunes_dotfiles_in_strict_roots_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """原地回滚（根移不走，如 node.exe 被占用）时 strict 根点文件清净。
+
+    _prune_unlisted 的点文件豁免是为保护 config/.env 类用户文件；
+    但 sidecar/.nvmrc、*.lock 类新版残留在精确集根里此前同样
+    被豁免，回滚后与旧版混跑。豁免只应适用于非 strict 根。
+    """
+    app_root = _setup_app(tmp_path / "app")
+    (app_root / "sidecar/src").mkdir(parents=True)
+    (app_root / "sidecar/src/server.ts").write_text("// old", encoding="utf-8")
+    (app_root / "config").mkdir()
+    (app_root / "config/logging.yaml").write_text("level: info\n", encoding="utf-8")
+    backup_dir = tmp_path / "code-backup"
+    backup_code(
+        app_root, ("src", "sidecar", "config", "pyproject.toml"), backup_dir
+    )
+
+    # 新版残留：strict 根点文件/锁文件 + 非 strict 根用户点文件。
+    (app_root / "sidecar/.nvmrc").write_text("24.24.0", encoding="utf-8")
+    (app_root / "sidecar/stale.lock").write_text("x", encoding="utf-8")
+    (app_root / "config/.env").write_text("SECRET=1", encoding="utf-8")
+
+    def refuse_rename(source, destination):
+        raise PermissionError(13, "另一个程序正在使用此文件", str(source))
+
+    monkeypatch.setattr(backups_module.os, "rename", refuse_rename)
+    restore_code(
+        app_root,
+        backup_dir,
+        trash_root=backup_dir / "rollback-trash",
+        strict_roots=("sidecar", "go-engine", "runtime-node"),
+    )
+
+    assert not (app_root / "sidecar/.nvmrc").exists(), "strict 根点文件回滚残留"
+    assert not (app_root / "sidecar/stale.lock").exists(), "strict 根锁文件回滚残留"
+    assert (app_root / "sidecar/src/server.ts").is_file()
+    assert (app_root / "config/.env").is_file(), "非 strict 根点文件被误删"
