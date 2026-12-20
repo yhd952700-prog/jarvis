@@ -9784,6 +9784,8 @@ window.setClearLocal=function(){
  toast("本机演示数据已清除，正在刷新");
  setTimeout(function(){location.reload()},600);
 };
+var cur="general";
+var foldOpen={};
 var APPR_TIERS=[["ask_first","先询问"],["run_all","全部运行"],["never_ask","从不询问"],["purchase_always","购买始终问"]];
 var apprTierSt={loaded:false,loading:false,tier:"",err:"",busy:false};
 function apprTierCode(v){for(var i=0;i<APPR_TIERS.length;i++){if(APPR_TIERS[i][0]===v||APPR_TIERS[i][1]===v)return APPR_TIERS[i][0]}return ""}
@@ -9922,7 +9924,7 @@ var settingsBridge={
  onPwa:function(act){if(window.pwaAction)pwaAction(act)}};
 window.setGroup=function(g){cur=g;if(window.jcClosePops)jcClosePops();
  window.renderSettings()};
-var opsSt={loaded:false,health:null,healthErr:"",subsystems:null,subsystemsErr:"",scheduler:null,schedulerErr:"",tracing:null,tracingErr:"",notify:null,notifyErr:"",logs:null,logsErr:"",egress:null,egressErr:"",identity:null,identityErr:"",plugins:null,pluginsErr:"",fleet:null,fleetErr:"",routing:null,routingErr:"",daily:null,dailyErr:"",ranking:null,rankingErr:"",inbox:null,inboxErr:"",kb:null,kbErr:"",kbScoped:false,kbDetail:"",kbDocs:"",memGraph:null,memGraphErr:"",memGraphScoped:false,identityDetail:"",identityPerms:"",readyDetail:"",desktopDetail:"",ledger:null,ledgerErr:"",skillRun:null,skillRunErr:"",routineRun:null,routineRunErr:"",auditTrend:null,auditTrendErr:"",about:null,up:null,upErr:"",backup:null,list:null,audit:null,auditErr:"",devices:null,err:"",confirm:"",pair:"",busy:""};
+var opsSt={loaded:false,health:null,healthErr:"",subsystems:null,subsystemsErr:"",scheduler:null,schedulerErr:"",tracing:null,tracingErr:"",notify:null,notifyErr:"",mediaTools:null,mediaToolsErr:"",logs:null,logsErr:"",egress:null,egressErr:"",identity:null,identityErr:"",plugins:null,pluginsErr:"",fleet:null,fleetErr:"",routing:null,routingErr:"",daily:null,dailyErr:"",ranking:null,rankingErr:"",inbox:null,inboxErr:"",kb:null,kbErr:"",kbScoped:false,kbDetail:"",kbDocs:"",memGraph:null,memGraphErr:"",memGraphScoped:false,identityDetail:"",identityPerms:"",readyDetail:"",desktopDetail:"",ledger:null,ledgerErr:"",skillRun:null,skillRunErr:"",routineRun:null,routineRunErr:"",auditTrend:null,auditTrendErr:"",about:null,up:null,upErr:"",backup:null,list:null,audit:null,auditErr:"",devices:null,err:"",confirm:"",pair:"",busy:""};
 function _zhErr(e){var _code=e&&e.code;if(_code==="ops_locked")return "操作台已锁定，先到设置里解锁操作台再接管或操作";if(_code==="not_owner")return "只有 Hughes（Owner）能用操作台和接管功能";return window.JarvisAdapter?JarvisAdapter.errorText(e):((e&&e.message)||"操作失败")}
 function opsEsc(x){return String(x==null?"":x).replace(/[<>&"]/g,function(c){return{"<":"&lt;",">":"&gt;",'&':"&amp;",'"':"&quot;"}[c]})}
 /* 结构化快照供 settings-island（旧 opsRender HTML 字符串已删）。 */
@@ -10529,6 +10531,10 @@ function opsKbView(){
   +" · "+(opsSt.kbScoped?"当前空间口径，后端验成员":"全部可见口径")
   +((d.supported_types&&d.supported_types.length)
     ?" · 支持格式 "+d.supported_types.join(" / "):"")
+  +(d.retrieval&&d.retrieval.engine
+    ?" · 检索引擎 "+(d.retrieval.available
+      ?"tantivy（中文 bigram BM25，FTS5 降级保留）"
+      :"tantivy 不可用，已降级 FTS5"):"")
   +"，计数行不摊文档名单，临期名单点「看临期文档」，文档处理走既有知识中心面";
  if(expired>0||expiring>0)return{state:"warning",
   tag:expired>0?("已过期 "+expired+" 篇"):("临期 "+expiring+" 篇"),
@@ -10758,12 +10764,26 @@ function opsNotifyView(){
   return{state:"warning",tag:"投递失败",text:text};
  return{state:"ok",tag:Number(n.channel_count||0)+" 个渠道",text:text};
 }
+function opsMediaToolsView(){
+ var m=opsSt.mediaTools;
+ if(opsSt.mediaToolsErr)return{state:"error",tag:"读取失败",
+  text:"读不到条码与 PDF 状态："+opsSt.mediaToolsErr};
+ if(!m)return{state:"loading",tag:"读取中",
+  text:opsSt.loaded?"后端未返回条码与 PDF 状态":"正在读取…"};
+ var b=m.barcode||{},r=m.pdf_render||{};
+ var text="条码解码 "+(b.enabled?("已启用（zxing-cpp"+(b.version?" "+b.version:"")+"，图片上限 "+Number(b.max_image_mb||0)+"MB，只回文本与格式）"):"未启用")
+  +" · PDF 页图渲染 "+(r.enabled?("已启用（pypdfium2"+(r.version?" "+r.version:"")+"，上限 "+Number(r.max_pdf_mb||0)+"MB / "+Number(r.max_pages||0)+" 页）"):"未启用")
+  +" · 扫描 PDF 渲染后 OCR 入库，文本层仍归 pypdf；文件只在本机处理";
+ if(!b.enabled||!r.enabled)return{state:"warning",tag:"部分未启用",text:text};
+ return{state:"ok",tag:"已启用",text:text};
+}
 function opsSnapshot(){
  var h=opsSt.health,a=opsSt.about,u=opsSt.up,b=opsSt.backup;
  var ss=opsSubsystemsView();
  var sc=opsSchedulerView();
  var tr=opsTracingView();
  var ntf=opsNotifyView();
+ var mtf=opsMediaToolsView();
  var lg=opsLogsView();
  var eg=opsEgressView();
  var idn=opsIdentityView();
@@ -10794,6 +10814,7 @@ function opsSnapshot(){
   scheduler:sc.text,schedulerState:sc.state,schedulerTag:sc.tag,
   tracing:tr.text,tracingState:tr.state,tracingTag:tr.tag,
   notify:ntf.text,notifyState:ntf.state,notifyTag:ntf.tag,
+  mediaTools:mtf.text,mediaToolsState:mtf.state,mediaToolsTag:mtf.tag,
   logs:lg.text,logsState:lg.state,logsTag:lg.tag,
   logsDays:lg.days,logsCapMiB:lg.capMiB,
   logsDaysLocked:lg.daysLocked,logsCapLocked:lg.capLocked,
@@ -10862,9 +10883,10 @@ function opsLoad(){
   A.opsScheduler().then(function(d){opsSt.scheduler=d;opsSt.schedulerErr=""})
    .catch(function(e){opsSt.scheduler=null;opsSt.schedulerErr=_zhErr(e)}),
   A.opsTracing().then(function(d){opsSt.tracing=d&&d.tracing;
-    opsSt.notify=d&&d.notify;opsSt.tracingErr="";opsSt.notifyErr=""})
-   .catch(function(e){opsSt.tracing=null;opsSt.notify=null;
-    opsSt.tracingErr=_zhErr(e);opsSt.notifyErr=_zhErr(e)}),
+    opsSt.notify=d&&d.notify;opsSt.mediaTools=d&&d.media_tools;
+    opsSt.tracingErr="";opsSt.notifyErr="";opsSt.mediaToolsErr=""})
+   .catch(function(e){opsSt.tracing=null;opsSt.notify=null;opsSt.mediaTools=null;
+    opsSt.tracingErr=_zhErr(e);opsSt.notifyErr=_zhErr(e);opsSt.mediaToolsErr=_zhErr(e)}),
   A.opsLogs().then(function(d){opsSt.logs=d;opsSt.logsErr=""})
    .catch(function(e){opsSt.logs=null;opsSt.logsErr=_zhErr(e)}),
   A.networkEgress().then(function(d){opsSt.egress=d;opsSt.egressErr=""})
