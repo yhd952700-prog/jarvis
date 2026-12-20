@@ -1641,3 +1641,23 @@ def _voice_settings_ts_core(monkeypatch):
     client = contract.oneshot_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _goal_notify_ts_core(monkeypatch):
+    """Goal notify judgement sole authority is the TS core
+    (dual53 A): inject the explicit one-shot test transport so
+    goal notify tests judge through
+    sidecar/src/goal-notify.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.goal_notify as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield

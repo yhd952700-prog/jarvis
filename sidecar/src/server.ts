@@ -96,6 +96,7 @@ import { dispatchSupportTicket } from "./support-ticket.ts";
 import { dispatchPluginMigration } from "./plugin-migration.ts";
 import { dispatchTwaStatus } from "./twa-status.ts";
 import { dispatchVoiceSettings } from "./voice-settings.ts";
+import { dispatchGoalNotify } from "./goal-notify.ts";
 import { dispatchRuntime } from "./runtime/runtime-contract.ts";
 
 interface BootConfig {
@@ -425,7 +426,8 @@ async function dispatch(
     case "support.ticket":
     case "plugin.migration":
     case "twa.status":
-    case "voice.settings": {
+    case "voice.settings":
+    case "goal.notify": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -733,6 +735,12 @@ async function dispatch(
                                               })
                                           : method === "voice.settings"
                                             ? dispatchVoiceSettings({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "goal.notify"
+                                            ? dispatchGoalNotify({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

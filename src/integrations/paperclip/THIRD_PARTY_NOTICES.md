@@ -832,3 +832,23 @@ SOFTWARE.
   path, audio, transcript or credential; core unavailable
   fails closed (call raises, no fabricated tuning verdict).
 - LICENSE.txt unchanged verbatim copy.
+## Dual-engine fifty-third batch A: goal notify core (2026-12-20)
+- sidecar/src/goal-notify.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC goal.notify with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/goal_notify_space_id cross-space claim refused);
+  JARVIS goal-notify rules preserved verbatim (303072-case
+  differential parity vs deleted Python, 0 mismatches).
+- src/tasks/goal_notify.py: Python judgement deleted, now
+  adapter over src/dual_engine/goal_notify.py; goal text,
+  artifact paths, needs-artifact text scan, notification
+  wording and delivery stay Python; only typed facts (value
+  kinds, numeric values, system state/status enum strings
+  and presence booleans) cross IPC, never a goal id, goal
+  text, artifact path or credential; core unavailable
+  fails closed (call raises, no fabricated notification
+  verdict).
+- LICENSE.txt unchanged verbatim copy.

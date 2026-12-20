@@ -946,6 +946,21 @@
       "sbom_component_name": "paperclip/dual-engine-voice-settings",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/tasks/goal_notify.py Python judgement deleted (failed-subtask counting, real-artifact counting, state normalisation, five-outcome branch selection); module is now the adapter over src/dual_engine/goal_notify.py (goal text, artifact paths, needs-artifact text scan, notification wording and delivery stay Python single truth; only typed facts -- value kinds, numeric values, system state/status enum strings and presence booleans -- cross IPC, never a goal id, goal text, artifact path or credential), sidecar unavailable fails closed (call raises), never a fabricated notification verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-goal-notify",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS goal-notify rules moved verbatim (303072-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/goal-notify.ts (IPC goal.notify; Python adapter src/dual_engine/goal_notify.py + src/tasks/goal_notify.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-goal-notify",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",
