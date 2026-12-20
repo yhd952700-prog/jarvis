@@ -18,6 +18,11 @@ dependencies = [
     "anthropic>=0.25.0",
     "httpx>=0.27.0",
     "pydantic>=2.7.0",
+    # pydantic-core：Rust 引擎 JSON 编解码底座（2026-12-19 Hughes
+    # 引擎令，src/common/json_codec 单出口真替换 stdlib json 热面；
+    # MIT，随包锁 2.50.4、SBOM/许可清单在册，此前仅 pydantic
+    # 传递依赖、src 零直接 import）。锁再生只差直接依赖边。
+    "pydantic-core>=2.50.0",
     "pydantic-settings>=2.3.0",
     # structlog：src 唯一结构化日志权威（2026-12-19 全球扩展第三批分片 C
     # 真替换手写 reliability._JsonFormatter；MIT OR Apache-2.0，随包 26.1.0）。

@@ -24,7 +24,6 @@ DB 路径：env ``JARVIS_MODEL_HUB_DB`` 优先，否则经
 
 from __future__ import annotations
 
-import json
 import os
 import sqlite3
 import threading
@@ -33,7 +32,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional
 
-from src.common.data_paths import hidden_repo_store_path
+from src.common.data_paths import hidden_repo_store_path, repo_root, resolve_store_path
+from src.common.json_codec import dumps_json
 from src.common.json_codec import loads_or as _loads
 
 DB_ENV_VAR = "JARVIS_MODEL_HUB_DB"
@@ -255,8 +255,8 @@ class ModelHubStore:
             row["provider_id"], row["display_name"], row["adapter_type"],
             row["protocol"], row.get("base_url"), row["auth_kind"],
             1 if row.get("is_mock") else 0, row.get("status", "not_connected"),
-            json.dumps(row["oauth_config"]) if row.get("oauth_config") is not None else None,
-            json.dumps(row["last_error"]) if row.get("last_error") is not None else None,
+            dumps_json(row["oauth_config"]) if row.get("oauth_config") is not None else None,
+            dumps_json(row["last_error"]) if row.get("last_error") is not None else None,
             row["created_at"], row["updated_at"],
         )
         self._execute(
@@ -287,7 +287,7 @@ class ModelHubStore:
             if key not in allowed:
                 continue
             if key in ("oauth_config", "last_error"):
-                value = json.dumps(value) if value is not None else None
+                value = dumps_json(value) if value is not None else None
             elif key == "is_mock":
                 value = 1 if value else 0
             sets.append(f"{key} = ?")
@@ -377,9 +377,9 @@ class ModelHubStore:
         values = (
             row["model_pk"], row["provider_id"], row.get("account_id"),
             row["upstream_model_id"], row["display_name"],
-            json.dumps(row.get("capabilities") or {}),
+            dumps_json(row.get("capabilities") or {}),
             row.get("capability_source", "unknown"), row.get("context_length"),
-            json.dumps(row["pricing"]) if row.get("pricing") is not None else None,
+            dumps_json(row["pricing"]) if row.get("pricing") is not None else None,
             1 if row.get("enabled", True) else 0, row.get("source", "manual"),
             row["created_at"], row["updated_at"],
         )
@@ -426,7 +426,7 @@ class ModelHubStore:
             if key not in allowed:
                 continue
             if key in ("capabilities", "pricing"):
-                value = json.dumps(value) if value is not None else None
+                value = dumps_json(value) if value is not None else None
             elif key == "enabled":
                 value = 1 if value else 0
             sets.append(f"{key} = ?")
@@ -460,7 +460,7 @@ class ModelHubStore:
                 row["agent_id"], row.get("mode", "inherit_global"),
                 row.get("default_model_pk"), row.get("fallback_model_pk"),
                 row.get("fallback_policy", "on_error"),
-                json.dumps(row.get("task_rules") or []),
+                dumps_json(row.get("task_rules") or []),
                 row["created_at"], row["updated_at"],
             ),
         )
@@ -538,7 +538,7 @@ class ModelHubStore:
         self._execute(
             "INSERT INTO audit_events (audit_event_id, ts, actor, agent_id, kind, detail) "
             "VALUES (?, ?, ?, ?, ?, ?)",
-            (audit_event_id, ts, actor, agent_id, kind, json.dumps(detail)),
+            (audit_event_id, ts, actor, agent_id, kind, dumps_json(detail)),
         )
         return {
             "audit_event_id": audit_event_id, "ts": ts, "actor": actor,

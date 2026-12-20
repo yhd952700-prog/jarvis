@@ -1515,6 +1515,20 @@ def _readiness_payload_sync(
             "user_message": f"无法读取双引擎状态：{e}",
         }
 
+    # Rust 引擎（pydantic-core JSON 编解码底座，2026-12-19 Hughes
+    # 引擎令）：只读内存态报底座与版本，告警级不阻断就绪。
+    try:
+        from ..common.json_codec import engine_info
+
+        checks["rust_json_engine"] = engine_info()
+    except Exception as e:  # noqa: BLE001 - 健康面不能因读取引擎态中断
+        checks["rust_json_engine"] = {
+            "status": "degraded",
+            "blocks_readiness": False,
+            "display_status": "Rust 引擎状态未知",
+            "user_message": f"无法读取 Rust 引擎状态：{e}",
+        }
+
     # 逐项补"人话"字段；status 等机器字段原样保留（诊断页/旧调用方不受影响）。
     for name, check in checks.items():
         decorate_health_check(name, check)

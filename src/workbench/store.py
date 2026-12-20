@@ -17,7 +17,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import sqlite3
 import threading
@@ -27,6 +26,7 @@ from typing import Any, Dict, List, Optional, Sequence
 
 from src.common.data_paths import resolve_store_path
 from src._time import utc_now_iso_aware as _now_iso
+from src.common.json_codec import dumps_json, loads_json
 from src.common.singleton import LazySingleton
 
 _log = logging.getLogger(__name__)
@@ -323,16 +323,16 @@ def _tools_json(value: Any) -> Optional[str]:
         if not value.strip():
             return None
         try:
-            parsed = json.loads(value)
+            parsed = loads_json(value)
         except (ValueError, TypeError):
             return None
         return (
-            json.dumps([str(item) for item in parsed], ensure_ascii=False)
+            dumps_json([str(item) for item in parsed])
             if isinstance(parsed, list)
             else None
         )
     if isinstance(value, list):
-        return json.dumps([str(item) for item in value], ensure_ascii=False)
+        return dumps_json([str(item) for item in value])
     return None
 
 
@@ -348,7 +348,7 @@ def _default_db_path() -> str:
 def _bot_row(row: sqlite3.Row) -> Dict[str, Any]:
     data = dict(row)
     try:
-        routines = json.loads(data.get("routines") or "[]")
+        routines = loads_json(data.get("routines") or "[]")
     except (ValueError, TypeError):
         routines = []
     data["routines"] = routines if isinstance(routines, list) else []
@@ -360,7 +360,7 @@ def _bot_row(row: sqlite3.Row) -> Dict[str, Any]:
     parsed_probation = None
     if isinstance(raw_probation, str) and raw_probation.strip():
         try:
-            parsed_probation = json.loads(raw_probation)
+            parsed_probation = loads_json(raw_probation)
         except (ValueError, TypeError):
             parsed_probation = None
     elif isinstance(raw_probation, dict):
@@ -382,7 +382,7 @@ def _bot_row(row: sqlite3.Row) -> Dict[str, Any]:
     parsed_tools = None
     if isinstance(raw_tools, str) and raw_tools.strip():
         try:
-            candidate = json.loads(raw_tools)
+            candidate = loads_json(raw_tools)
         except (ValueError, TypeError):
             candidate = None
         if isinstance(candidate, list):
@@ -413,7 +413,7 @@ def _bot_row(row: sqlite3.Row) -> Dict[str, Any]:
     parsed_cfg = None
     if isinstance(raw_cfg, str) and raw_cfg.strip() not in ("", "{}"):
         try:
-            candidate = json.loads(raw_cfg)
+            candidate = loads_json(raw_cfg)
         except (ValueError, TypeError):
             candidate = None
         if isinstance(candidate, dict):
@@ -842,10 +842,10 @@ class WorkbenchStore:
                     1 if fields.get("pinned") else 0,
                     1 if fields.get("hidden") else 0,
                     str(fields.get("group_id") or ""),
-                    json.dumps(list(fields.get("routines") or []), ensure_ascii=False),
+                    dumps_json(list(fields.get("routines") or [])),
                     int(fields.get("order_index") or 0),
                     "",
-                    json.dumps(probation_record, ensure_ascii=False),
+                    dumps_json(probation_record),
                     avatar_id,
                     parent_agent_id,
                     department,
@@ -854,7 +854,7 @@ class WorkbenchStore:
                     provider_id,
                     str(fields.get("company_id") or "").strip(),
                     str(fields.get("space_id") or "").strip(),
-                    json.dumps(advanced_config, ensure_ascii=False),
+                    dumps_json(advanced_config),
                     str(fields.get("created_at") or now),
                     str(fields.get("updated_at") or now),
                 ),
@@ -880,7 +880,7 @@ class WorkbenchStore:
                 " WHERE id = ? AND owner IN (%s)"
                 % ",".join("?" * len(principals)),
                 [
-                    json.dumps(dict(record or {}), ensure_ascii=False),
+                    dumps_json(dict(record or {})),
                     _now_iso(),
                     bot_id,
                     *principals,
@@ -967,7 +967,7 @@ class WorkbenchStore:
         if "routines" in patch and patch["routines"] is not None:
             sets.append("routines = ?")
             values.append(
-                json.dumps(list(patch["routines"]), ensure_ascii=False)
+                dumps_json(list(patch["routines"]))
             )
         # P0-6 工具权限：显式 null = 清回不限制（NULL），显式 [] = 一个
         # 工具都不许；与 routines 不同，这里 None 也有含义，不能跳过。
@@ -976,8 +976,8 @@ class WorkbenchStore:
             values.append(
                 None
                 if patch["tools"] is None
-                else json.dumps(
-                    [str(item) for item in patch["tools"]], ensure_ascii=False
+                else dumps_json(
+                    [str(item) for item in patch["tools"]]
                 )
             )
         if "order_index" in patch and patch["order_index"] is not None:
@@ -1009,7 +1009,7 @@ class WorkbenchStore:
             except AdvancedConfigError as exc:
                 raise RegistryFieldError(exc.code, str(exc)) from exc
             sets.append("advanced_config = ?")
-            values.append(json.dumps(cfg, ensure_ascii=False))
+            values.append(dumps_json(cfg))
             sets.append("memory_scope = ?")
             values.append(derive_memory_scope(cfg["model_memory"]["memory"]))
             sets.append("provider_id = ?")
@@ -1379,7 +1379,7 @@ class WorkbenchStore:
                     1 if row.get("pinned") else 0,
                     1 if row.get("hidden") else 0,
                     str(row.get("group_id") or ""),
-                    json.dumps(list(row.get("routines") or []), ensure_ascii=False),
+                    dumps_json(list(row.get("routines") or [])),
                     int(row.get("order_index") or 0),
                     "",
                     # Registry 字段随整行同步：avatar 非法按未选（宽容，
@@ -1392,9 +1392,9 @@ class WorkbenchStore:
                     _registry_text(row.get("provider_id")),
                     _registry_text(row.get("company_id")),
                     _registry_text(row.get("space_id")),
-                    json.dumps(row.get("advanced_config")
+                    dumps_json(row.get("advanced_config")
                                if isinstance(row.get("advanced_config"), dict)
-                               else {}, ensure_ascii=False),
+                               else {}),
                     1 if row.get("archived") else 0,
                     str(row.get("archived_at") or ""),
                     str(row.get("created_at") or now),
@@ -1619,7 +1619,7 @@ class WorkbenchStore:
         if row is None:
             return []
         try:
-            routines = json.loads(row["routines"] or "[]")
+            routines = loads_json(row["routines"] or "[]")
         except (ValueError, TypeError):
             return []
         return [str(r) for r in routines if isinstance(r, str) and str(r).strip()]
@@ -1632,7 +1632,7 @@ class WorkbenchStore:
                 " VALUES (?, ?, ?)"
                 " ON CONFLICT(owner) DO UPDATE SET routines = excluded.routines,"
                 " updated_at = excluded.updated_at",
-                (owner, json.dumps(cleaned, ensure_ascii=False), _now_iso()),
+                (owner, dumps_json(cleaned), _now_iso()),
             )
             conn.commit()
         return cleaned
@@ -1787,8 +1787,8 @@ class WorkbenchStore:
                         1 if merged.get("pinned") else 0,
                         1 if merged.get("hidden") else 0,
                         str(merged.get("group_id") or ""),
-                        json.dumps(
-                            list(merged.get("routines") or []), ensure_ascii=False
+                        dumps_json(
+                            list(merged.get("routines") or [])
                         ),
                         int(merged.get("order_index") or 0),
                         str(merged.get("avatar_url") or ""),
