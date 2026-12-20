@@ -32,7 +32,8 @@ export interface SettingsSnapshot {
   apprDesc: string;
   ops: {
     loaded: boolean; busy: string; confirm: string; pair: string; err: string;
-    health: string; sidecarRestart?: boolean;
+    health: string; healthState: string; healthTag: string;
+    sidecarRestart?: boolean;
     subsystems: string; subsystemsState: string; subsystemsTag: string;
     scheduler: string; schedulerState: string; schedulerTag: string;
     tracing: string; tracingState: string;
@@ -167,7 +168,8 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
   );
   return (
     <>
-      <Line t="系统健康" d={o.health}>{btn("refresh", "刷新")}
+      <Line t="系统健康" d={o.health} state={o.healthState}>
+        <Tag t={o.healthTag} />{btn("refresh", "刷新")}
         {btn("ready-check", o.busy === "ready-check" ? "检查中…" : "就绪检查",
           "", o.busy === "ready-check")}
         {o.sidecarRestart && btn("sidecar-restart",
