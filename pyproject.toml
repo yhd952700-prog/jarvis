@@ -331,6 +331,14 @@ dependencies = [
     # 权威。锁再生（uv.lock/requirements/SBOM）归合并协调员串行，
     # 本片只改声明、不碰锁文件（与历批同口径）。
     "opik>=2.5.0,<3.0.0",
+    # sacrebleu + rouge-score：文本生成指标唯一权威（2026-12-20
+    # oss-niche-be 分片 C 真装入；实测 sacrebleu 2.6.0 / rouge-score
+    # 0.1.2，均 Apache-2.0）。src/evaluation/metrics.py 的 bleu_score /
+    # code_bleu 委托 sacrebleu，rouge_n / rouge_l 委托 rouge-score
+    # （use_stemmer=False）；手写 BLEU/ROUGE/LCS 已删。生产默认依赖
+    # （非 extra）；传递 tabulate/absl-py/nltk 已登记 oss-registry。
+    "sacrebleu>=2.6.0,<3.0.0",
+    "rouge-score>=0.1.2,<0.2.0",
     # langgraph/langchain* 已于 B-15 整组移除（shadow 循环已删，src/ 零 import）。
     # langfuse 已于 2026-12-17（P0-2）从依赖中移除：唯一引用方是未接线的
     # 遗留包 src/adapters/observability/（自标 LEGACY/NOT WIRED，且用的是
