@@ -55,11 +55,12 @@ def test_frontend_consumes_enterprise_kb_surface():
     # fe17/buttons: 宿主带当前空间提示，后端验成员（非成员 404）
     assert page.count('"/v1/knowledge/enterprise/status"') == 1
     assert page.count("A.knowledgeEnterpriseStatus(curSpaceId())") == 1
-    # 明细面不开第二通道
-    assert "A.expiringEnterpriseDocuments(" not in page
+    # fe18/buttons: 临期明细经同一 adapter 单通道真接（带当前
+    # 空间、后端验成员），宿主调用恰一处，不开第二通道
+    assert page.count("A.expiringEnterpriseDocuments(30,20,curSpaceId())") == 1
     for label in ("文档 ", "分块 ", "分类 ", "已过期 ",
                   "30 天内临期", "无过期临期",
-                  "只读计数不摊文档名单",
+                  "计数行不摊文档名单",
                   "文档处理走既有知识中心面",
                   "读不到企业知识库状态", "读取失败"):
         assert label in page, label
