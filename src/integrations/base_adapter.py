@@ -678,8 +678,34 @@ class BaseIntegrationAdapter(ABC):
             extra=extra or {},
         )
 
+    #: __repr__ 附加字段（标签, 属性名）清单，子类绑定（backend-five19）：
+    #: 11 个适配器此前逐字复制同一 __repr__ 仅 user/account 属性名
+    #: 不同。medium（@username 计算）/stripe（live/test 计算）刻意
+    #: 分离保留覆写。
+    _repr_extras: tuple = ()
+
     def __repr__(self) -> str:
+        extras = "".join(
+            f" {label}={getattr(self, attr, None) or 'unknown'}"
+            for label, attr in self._repr_extras
+        )
         return (
             f"<{self.__class__.__name__} name={self.config.name} "
-            f"status={self._status.value}>"
+            f"status={self._status.value}{extras}>"
         )
+
+
+class HmacHexWebhookMixin:
+    """HMAC-SHA256 hex webhook 校验面唯一权威（backend-five19）。
+
+    airtable/asana/brevo/dropbox/linear 此前各保留一份逐字相同的
+    verify_webhook 薄包装（仅厂商参数名不同，调用方全位置传参）。
+    判定走 BaseIntegrationAdapter._verify_hmac_hex 唯一权威；
+    figma/pagerduty/shopify/stripe 签名形态不同，刻意分离不继承
+    本 mixin，避免给无关适配器扩厂商 API 面。
+    """
+
+    def verify_webhook(self, request_body: str, signature: str,
+                       secret: str) -> bool:
+        """Verify a webhook HMAC-SHA256 hex signature (fail-closed)."""
+        return self._verify_hmac_hex(request_body, signature, secret)  # type: ignore[attr-defined]

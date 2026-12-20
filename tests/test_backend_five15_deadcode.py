@@ -179,12 +179,10 @@ def test_verify_hmac_hex_single_authority_and_behavior():
         assert adapter.verify_webhook(body, sig, "") is False, cls
         assert adapter.verify_webhook(None, sig, secret) is False, cls  # type: ignore[arg-type]
         assert adapter.verify_webhook(body, "é" * 10, secret) is False, cls
-        source = Path(
-            ROOT / "src/integrations" / (
-                cls.__module__.rsplit(".", 1)[-1] + ".py")
-        ).read_text(encoding="utf-8")
-        seg = source.split("def verify_webhook", 1)[1].split("\n    def ", 1)[0]
-        assert "_verify_hmac_hex" in seg, cls
+        # backend-five19: 薄包装删，verify_webhook 身份即 mixin 唯一权威
+        from src.integrations.base_adapter import HmacHexWebhookMixin
+
+        assert cls.verify_webhook is HmacHexWebhookMixin.verify_webhook, cls
 
 
 # ------------------------------------------------------------- skill docs
@@ -192,14 +190,16 @@ def test_skill_write_document_uses_atomic_authority(tmp_path):
     from src.gateway.skill_bindings import SkillBindingStore
     from src.gateway.skill_store import SkillStore
 
-    for cls, name in ((SkillBindingStore, "bindings.json"),
-                      (SkillStore, "skills.json")):
-        source = Path(ROOT / "src/gateway" / (
-            "skill_bindings.py" if cls is SkillBindingStore
-            else "skill_store.py")).read_text(encoding="utf-8")
-        seg = source.split("def _write_document", 1)[1].split("\n    def ", 1)[0]
-        assert "atomic_write_json" in seg, cls
-        assert "mkstemp" not in seg, cls
+    # backend-five19: _write_document 身份即 JsonDocumentStoreMixin，
+    # 其实现走 atomic_write_json 唯一权威
+    from src.common.atomic_write import JsonDocumentStoreMixin
+
+    for cls in (SkillBindingStore, SkillStore):
+        assert cls._write_document is JsonDocumentStoreMixin._write_document, cls
+    source = (ROOT / "src/common/atomic_write.py").read_text(encoding="utf-8")
+    seg = source.split("def _write_document", 1)[1].split("\n    def ", 1)[0]
+    assert "atomic_write_json" in seg
+    assert "mkstemp" not in seg
 
     store = SkillStore(str(tmp_path / "skills.json"))
     doc = {"skills": []}

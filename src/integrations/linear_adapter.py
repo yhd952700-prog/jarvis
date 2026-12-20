@@ -21,6 +21,7 @@ from .base_adapter import (
     IntegrationError,
     IntegrationStatus,
     RateLimitError,
+    HmacHexWebhookMixin,
 )
 
 
@@ -176,7 +177,7 @@ class LinearWorkflowState:
     extra: Dict[str, Any] = field(default_factory=dict)
 
 
-class LinearAdapter(BaseIntegrationAdapter):
+class LinearAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
     """
     Linear integration adapter for Jarvis AI OS.
 
@@ -189,6 +190,8 @@ class LinearAdapter(BaseIntegrationAdapter):
     - Search
     - GraphQL API access
     """
+
+    _repr_extras = (('user', '_user_name'), ('org', '_org_name'))
 
     def __init__(self, config: IntegrationConfig):
         """
@@ -1098,22 +1101,6 @@ class LinearAdapter(BaseIntegrationAdapter):
     # Webhook verification
     # ------------------------------------------------------------------
 
-    def verify_webhook(self, request_body: str,
-                       signature: str,
-                       secret: str) -> bool:
-        """
-        Verify a Linear webhook signature.
-
-        Args:
-            request_body: Raw request body.
-            signature: X-Linear-Signature header value.
-            secret: Webhook signing secret.
-
-        Returns:
-            True if the webhook is verified.
-        """
-        return self._verify_hmac_hex(request_body, signature, secret)
-
     # ------------------------------------------------------------------
     # Internal GraphQL helper
     # ------------------------------------------------------------------
@@ -1206,10 +1193,3 @@ class LinearAdapter(BaseIntegrationAdapter):
         except Exception as e:
             raise self._handle_error(f"Request error: {e}")
 
-    def __repr__(self) -> str:
-        return (
-            f"<LinearAdapter name={self.config.name} "
-            f"status={self._status.value} "
-            f"user={self._user_name or 'unknown'} "
-            f"org={self._org_name or 'unknown'}>"
-        )

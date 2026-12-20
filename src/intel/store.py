@@ -28,6 +28,7 @@ from src.intel.models import (
 )
 
 from ..common.sqlite_no_mmap import apply_no_mmap
+from src.common.sqlite_store import SqliteCloseMixin
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEFAULT_DB_PATH = os.path.join(_PROJECT_ROOT, "data", "intel", "osi_intel.db")
@@ -163,7 +164,7 @@ def _ensure_columns(conn: sqlite3.Connection, table: str, columns: dict[str, str
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {declaration}")
 
 
-class IntelStore:
+class IntelStore(SqliteCloseMixin):
     """``osi_*`` 表的读写入口。"""
 
     def __init__(self, db_path: str | None = None):
@@ -204,12 +205,6 @@ class IntelStore:
         with self._lock:
             cursor = self._conn.execute(sql, params)
             return [dict(row) for row in cursor.fetchall()]
-
-    def close(self) -> None:
-        with self._lock:
-            if self._conn is not None:
-                self._conn.close()
-                self._conn = None
 
     # ------------------------------------------------------------------ #
     # osi_candidates

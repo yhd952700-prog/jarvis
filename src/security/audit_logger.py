@@ -19,8 +19,7 @@ from src.common.hash_chain import HASH_ALGORITHMS as _CHAIN_HASH_ALGORITHMS
 from src.security.hwm_counter import HwmSaveMixin
 from src.security.persistence_health import (
     ALERTING_STATES,
-    PersistenceHealth,
-    resolve_persistence_health,
+    PersistenceHealthMixin,
     unaccounted_loss,
 )
 import collections
@@ -113,7 +112,7 @@ class CryptoAuditEvent:
 from src.common.redaction import redact_secrets  # noqa: E402,F401
 
 
-class CryptoAuditLogger(HwmSaveMixin):
+class CryptoAuditLogger(HwmSaveMixin, PersistenceHealthMixin):
     """
     Tamper-evident logger for cryptographic operations.
 
@@ -128,6 +127,8 @@ class CryptoAuditLogger(HwmSaveMixin):
           process restart, so do not treat this logger as audit-grade evidence.
         - Also logs to standard logging for real-time monitoring
     """
+
+    _persistence_buffer_attr = "_events"
 
     def __init__(self, component_name: str = "crypto", hwm_path: Optional[str] = None):
         self._component = component_name
@@ -367,26 +368,6 @@ class CryptoAuditLogger(HwmSaveMixin):
     # ------------------------------------------------------------------
     # D19-A+: persistence-health accounting (telemetry, NOT evidence)
     # ------------------------------------------------------------------
-    def persistence_health(self) -> PersistenceHealth:
-        """D19-A+: reconcile HWM / evictions / buffer into one verdict.
-
-        This is the half of A+ that was never wired up: the counters existed
-        (``high_water_mark`` / ``dropped_count`` / buffer length) but nothing
-        ever reconciled them, so "evidence was DESTROYED" and "evidence was
-        evicted as expected" were indistinguishable at runtime. See
-        :mod:`src.security.persistence_health` for what each state does and
-        does not mean.
-
-        Telemetry only -- never a trust, policy or authorization input.
-        """
-        with self._lock:
-            return resolve_persistence_health(
-                self._entries_ever_written,
-                self._dropped_count,
-                len(self._events),
-                high_water_mark_at_epoch_start=self._hwm_at_epoch_start,
-            )
-
     def stats(self) -> Dict[str, Any]:
         """Telemetry snapshot (NOT audit evidence) including persistence health."""
         health = self.persistence_health()

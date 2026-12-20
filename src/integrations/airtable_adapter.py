@@ -21,6 +21,7 @@ from .base_adapter import (
     IntegrationError,
     IntegrationStatus,
     RateLimitError,
+    HmacHexWebhookMixin,
 )
 
 
@@ -155,7 +156,7 @@ class AirtableSort:
     direction: AirtableSortDirection = AirtableSortDirection.ASC
 
 
-class AirtableAdapter(BaseIntegrationAdapter):
+class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
     """
     Airtable integration adapter for Jarvis AI OS.
 
@@ -168,6 +169,8 @@ class AirtableAdapter(BaseIntegrationAdapter):
     - Attachments
     - Webhooks
     """
+
+    _repr_extras = (('user', '_user_email'),)
 
     def __init__(self, config: IntegrationConfig):
         if config.auth_type == AuthType.NONE:
@@ -757,22 +760,6 @@ class AirtableAdapter(BaseIntegrationAdapter):
             extra=result,
         )
 
-    def verify_webhook(self, request_body: str,
-                       x_airtable_content_hash: str,
-                       webhook_secret: str) -> bool:
-        """
-        Verify an Airtable webhook signature.
-
-        Args:
-            request_body: Raw request body.
-            x_airtable_content_hash: X-Airtable-Content-Hash header.
-            webhook_secret: Webhook signing secret.
-
-        Returns:
-            True if the webhook is verified.
-        """
-        return self._verify_hmac_hex(request_body, x_airtable_content_hash, webhook_secret)
-
     # ------------------------------------------------------------------
     # Internal API call helper
     # ------------------------------------------------------------------
@@ -844,9 +831,3 @@ class AirtableAdapter(BaseIntegrationAdapter):
         except Exception as e:
             raise self._handle_error(f"Request error: {e}")
 
-    def __repr__(self) -> str:
-        return (
-            f"<AirtableAdapter name={self.config.name} "
-            f"status={self._status.value} "
-            f"user={self._user_email or 'unknown'}>"
-        )

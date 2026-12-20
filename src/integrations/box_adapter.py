@@ -255,6 +255,8 @@ class BoxAdapter(BaseIntegrationAdapter):
     - Users and groups
     """
 
+    _repr_extras = (('user', '_user_name'),)
+
     def __init__(self, config: IntegrationConfig):
         if config.auth_type == AuthType.NONE:
             config.auth_type = AuthType.BEARER_TOKEN
@@ -1171,9 +1173,3 @@ class BoxAdapter(BaseIntegrationAdapter):
         except Exception as e:
             raise self._handle_error(f"Request error: {e}")
 
-    def __repr__(self) -> str:
-        return (
-            f"<BoxAdapter name={self.config.name} "
-            f"status={self._status.value} "
-            f"user={self._user_name or 'unknown'}>"
-        )
