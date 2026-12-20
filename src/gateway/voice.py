@@ -22,9 +22,9 @@ from src.common.engines import EngineUnavailableError
 from src.voice.settings import (
     DEFAULT_INTERRUPT_COOLDOWN_MS,
     DEFAULT_INTERRUPT_MIN_MS,
-    SILENCE_OPTIONS_MS,
     load_voice_settings,
     save_voice_settings,
+    validate_voice_settings,
 )
 from src.voice.providers import (
     TtsBudgetExceededError,
@@ -283,7 +283,11 @@ def update_voice_settings(
     # router-level human gate only proved authentication, not write role.)
     _: str = Depends(require_write_principal),
 ) -> Dict[str, Any]:
-    if body.min_silence_duration_ms not in SILENCE_OPTIONS_MS:
+    if validate_voice_settings(
+        min_silence_duration_ms=body.min_silence_duration_ms,
+        interrupt_min_ms=body.interrupt_min_ms,
+        interrupt_cooldown_ms=body.interrupt_cooldown_ms,
+    ) == "silence":
         raise HTTPException(
             status_code=400,
             detail="静音阈值只能是 400 / 600 / 800 / 1200（毫秒）。",

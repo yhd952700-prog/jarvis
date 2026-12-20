@@ -814,3 +814,21 @@ SOFTWARE.
   path or keystore material; core unavailable fails
   closed (call raises, no fabricated readiness verdict).
 - LICENSE.txt unchanged verbatim copy.
+## Dual-engine fifty-second batch A: voice settings core (2026-12-20)
+- sidecar/src/voice-settings.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC voice.settings with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/voice_settings_space_id cross-space claim refused);
+  JARVIS voice-settings rules preserved verbatim (24161-case
+  differential parity vs deleted Python, 0 mismatches).
+- src/voice/settings.py: Python judgement deleted, now
+  adapter over src/dual_engine/voice_settings.py; file
+  reads/writes, JSON parsing and user-facing error texts stay
+  Python; only typed facts (value kind plus numeric value)
+  and the raw environment string cross IPC, never a file
+  path, audio, transcript or credential; core unavailable
+  fails closed (call raises, no fabricated tuning verdict).
+- LICENSE.txt unchanged verbatim copy.

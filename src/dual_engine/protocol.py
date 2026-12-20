@@ -285,6 +285,7 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "support.ticket": _op_method(1),
     "plugin.migration": _op_method(1),
     "twa.status": _op_method(1),
+    "voice.settings": _op_method(1),
     # Runtime contract only (agent.step unwired, fail-closed in
     # sidecar dispatchRuntime; Python mirror guard in
     # src/dual_engine/runtime.py validate_runtime_job).

@@ -931,6 +931,21 @@
       "sbom_component_name": "paperclip/dual-engine-twa-status",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/voice/settings.py Python judgement deleted (silence-threshold option membership, interrupt duration/cooldown ranges, stored-value sanitisation on load, JARVIS_VAD_MIN_SILENCE_MS environment override verdict); module is now the adapter over src/dual_engine/voice_settings.py (file reads/writes, JSON parsing and user-facing error texts stay Python single truth; only typed facts -- value kind plus numeric value -- and the raw environment string cross IPC, never a file path, audio, transcript or credential), sidecar unavailable fails closed (call raises), never a fabricated tuning verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-voice-settings",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS voice-settings rules moved verbatim (24161-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/voice-settings.ts (IPC voice.settings; Python adapter src/dual_engine/voice_settings.py + src/voice/settings.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-voice-settings",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",
