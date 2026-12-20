@@ -2,10 +2,10 @@
   "count": 227,
   "items": [
     {
-      "license": "UNREGISTERED",
+      "license": "Apache-2.0",
       "name": "a2a-sdk",
-      "registered": false,
-      "risk": "unknown",
+      "registered": true,
+      "risk": "low",
       "version": "1.4.0"
     },
     {
@@ -30,10 +30,10 @@
       "version": "3.14.5"
     },
     {
-      "license": "UNREGISTERED",
+      "license": "ISC",
       "name": "aiologic",
-      "registered": false,
-      "risk": "unknown",
+      "registered": true,
+      "risk": "low",
       "version": "0.17.1"
     },
     {
@@ -114,10 +114,10 @@
       "version": "1.9.5"
     },
     {
-      "license": "UNREGISTERED",
+      "license": "BSD-3-Clause",
       "name": "av",
-      "registered": false,
-      "risk": "unknown",
+      "registered": true,
+      "risk": "low",
       "version": "14.4.0"
     },
     {
@@ -254,10 +254,10 @@
       "version": "50.0.2"
     },
     {
-      "license": "UNREGISTERED",
+      "license": "ISC",
       "name": "culsans",
-      "registered": false,
-      "risk": "unknown",
+      "registered": true,
+      "risk": "low",
       "version": "0.11.0"
     },
     {
@@ -275,10 +275,10 @@
       "version": "1.5.1"
     },
     {
-      "license": "UNREGISTERED",
+      "license": "Python Software Foundation License",
       "name": "defusedxml",
-      "registered": false,
-      "risk": "unknown",
+      "registered": true,
+      "risk": "low",
       "version": "0.7.1"
     },
     {
@@ -317,10 +317,10 @@
       "version": "2.3.0"
     },
     {
-      "license": "UNREGISTERED",
+      "license": "MIT",
       "name": "et-xmlfile",
-      "registered": false,
-      "risk": "unknown",
+      "registered": true,
+      "risk": "low",
       "version": "2.0.0"
     },
     {
@@ -471,10 +471,10 @@
       "version": "2.16.0"
     },
     {
-      "license": "UNREGISTERED",
+      "license": "BSD-3-Clause",
       "name": "httpx2-jsfetch",
-      "registered": false,
-      "risk": "unknown",
+      "registered": true,
+      "risk": "low",
       "version": "1.0"
     },
     {
@@ -534,10 +534,10 @@
       "version": "4.6.0"
     },
     {
-      "license": "UNREGISTERED",
+      "license": "MIT",
       "name": "jeepney",
-      "registered": false,
-      "risk": "unknown",
+      "registered": true,
+      "risk": "low",
       "version": "0.9.0"
     },
     {
@@ -562,10 +562,10 @@
       "version": "1.8.0"
     },
     {
-      "license": "UNREGISTERED",
+      "license": "MIT",
       "name": "json-rpc",
-      "registered": false,
-      "risk": "unknown",
+      "registered": true,
+      "risk": "low",
       "version": "1.15.3"
     },
     {
@@ -947,10 +947,10 @@
       "version": "0.5.4"
     },
     {
-      "license": "UNREGISTERED",
+      "license": "Apache-2.0",
       "name": "proto-plus",
-      "registered": false,
-      "risk": "unknown",
+      "registered": true,
+      "risk": "low",
       "version": "1.29.0"
     },
     {
@@ -1073,45 +1073,45 @@
       "version": "2.15.1"
     },
     {
-      "license": "UNREGISTERED",
+      "license": "MIT",
       "name": "pyobjc-core",
-      "registered": false,
-      "risk": "unknown",
+      "registered": true,
+      "risk": "low",
       "version": "13.0"
     },
     {
-      "license": "UNREGISTERED",
+      "license": "MIT",
       "name": "pyobjc-framework-cocoa",
-      "registered": false,
-      "risk": "unknown",
+      "registered": true,
+      "risk": "low",
       "version": "13.0"
     },
     {
-      "license": "UNREGISTERED",
+      "license": "MIT",
       "name": "pyobjc-framework-quartz",
-      "registered": false,
-      "risk": "unknown",
+      "registered": true,
+      "risk": "low",
       "version": "13.0"
     },
     {
-      "license": "UNREGISTERED",
+      "license": "MIT",
       "name": "pyobjc-framework-security",
-      "registered": false,
-      "risk": "unknown",
+      "registered": true,
+      "risk": "low",
       "version": "13.0"
     },
     {
-      "license": "UNREGISTERED",
+      "license": "MIT",
       "name": "pyobjc-framework-uniformtypeidentifiers",
-      "registered": false,
-      "risk": "unknown",
+      "registered": true,
+      "risk": "low",
       "version": "13.0"
     },
     {
-      "license": "UNREGISTERED",
+      "license": "MIT",
       "name": "pyobjc-framework-webkit",
-      "registered": false,
-      "risk": "unknown",
+      "registered": true,
+      "risk": "low",
       "version": "13.0"
     },
     {
@@ -1248,10 +1248,10 @@
       "version": "1.20.0"
     },
     {
-      "license": "UNREGISTERED",
+      "license": "MIT",
       "name": "qtpy",
-      "registered": false,
-      "risk": "unknown",
+      "registered": true,
+      "risk": "low",
       "version": "2.4.3"
     },
     {
@@ -1339,10 +1339,10 @@
       "version": "2026.9.1"
     },
     {
-      "license": "UNREGISTERED",
+      "license": "BSD-3-Clause",
       "name": "secretstorage",
-      "registered": false,
-      "risk": "unknown",
+      "registered": true,
+      "risk": "low",
       "version": "3.5.0"
     },
     {
@@ -1367,10 +1367,10 @@
       "version": "2.0.1"
     },
     {
-      "license": "UNREGISTERED",
+      "license": "Apache-2.0",
       "name": "sherpa-onnx-core",
-      "registered": false,
-      "risk": "unknown",
+      "registered": true,
+      "risk": "low",
       "version": "2.0.1"
     },
     {
@@ -1577,10 +1577,10 @@
       "version": "2.5.2"
     },
     {
-      "license": "UNREGISTERED",
+      "license": "BSD-2-Clause",
       "name": "xlsxwriter",
-      "registered": false,
-      "risk": "unknown",
+      "registered": true,
+      "risk": "low",
       "version": "3.3.7"
     },
     {
@@ -1594,26 +1594,5 @@
   "registry": "oss-registry.yaml",
   "sbom": "docs/compliance/sbom-cyclonedx.json",
   "source": "requirements.txt (uv pip compile lock)",
-  "unregistered": [
-    "a2a-sdk",
-    "aiologic",
-    "av",
-    "culsans",
-    "defusedxml",
-    "et-xmlfile",
-    "httpx2-jsfetch",
-    "jeepney",
-    "json-rpc",
-    "proto-plus",
-    "pyobjc-core",
-    "pyobjc-framework-cocoa",
-    "pyobjc-framework-quartz",
-    "pyobjc-framework-security",
-    "pyobjc-framework-uniformtypeidentifiers",
-    "pyobjc-framework-webkit",
-    "qtpy",
-    "secretstorage",
-    "sherpa-onnx-core",
-    "xlsxwriter"
-  ]
+  "unregistered": []
 }

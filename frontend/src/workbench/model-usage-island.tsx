@@ -61,6 +61,15 @@ export interface UsageSnapshot {
     byMetric: { metric: string; count: number; avg: number }[];
     unavailable?: boolean;
   } | null;
+  // duckdb 只读分析（extra 分档）：日×模型聚合 + 单次 p95；
+  // 未装 analytics extra 如实 unavailable，不编数字。
+  analytics?: {
+    available: boolean; reason?: string; calls: number;
+    totalTokens: number; p95TotalTokens: number | null;
+    costKnownPart: number | null; costComplete: boolean;
+    dailyByModel: { date: string; model: string; calls: number;
+      totalTokens: number }[];
+  } | null;
 }
 export interface UsageBridge {
   formatCents(cents: number): string;
@@ -364,6 +373,34 @@ function UsagePanel({ snap, bridge }: { snap: UsageSnapshot; bridge: UsageBridge
                           a={`${m.metric} · ${bridge.formatNumber(m.count)} 次`}
                           b={"均分 " + Number(m.avg).toFixed(3)} />
                       ))}
+                </div>
+                <div className="card" style={{ marginTop: 12 }}>
+                  <div className="k">分析报表（duckdb 只读聚合）</div>
+                  {!snap.analytics || !snap.analytics.available
+                    ? <p style={{ fontSize: 13 }}>
+                        {snap.analytics?.reason
+                          || "分析引擎未启用（analytics extra 未安装），其余用量数字不受影响"}
+                      </p>
+                    : !snap.analytics.calls
+                      ? <p style={{ fontSize: 13 }}>暂无可分析的调用记录</p>
+                      : (<>
+                          <Line a="单次 Token p95"
+                            b={snap.analytics.p95TotalTokens == null
+                              ? "—"
+                              : bridge.formatNumber(
+                                  Math.round(snap.analytics.p95TotalTokens))} />
+                          {snap.analytics.dailyByModel.slice(0, 7).map((r) => (
+                            <Line key={r.date + "|" + r.model}
+                              a={`${r.date} · ${r.model} · ${bridge.formatNumber(r.calls)} 次`}
+                              b={bridge.formatTokens(r.totalTokens) + " Token"} />
+                          ))}
+                          <p style={{ fontSize: "var(--fs-12)", color: "var(--ink2)" }}>
+                            SQLite 用量账本为唯一真相，duckdb 只聚合不落账
+                            {snap.analytics.costComplete
+                              ? ""
+                              : "；含未定价模型，费用只报已知部分"}
+                          </p>
+                        </>)}
                 </div>
                 <ChartCard title="按模型" rows={d.byModel} bridge={bridge} />
                 <ChartCard title="按员工" rows={d.byBot} bridge={bridge} />

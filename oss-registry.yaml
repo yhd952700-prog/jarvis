@@ -3132,3 +3132,161 @@ non_python_components:
     shipped: true
     source: https://github.com/krisk/Fuse
     evidence: 前端懒 chunk 依赖（@提及模糊搜索，2026-12-20 fe-additions 装入）；frontend/package.json+package-lock.json 实测 7.5.0；全文 docs/compliance/licenses/FuseJs-Apache-2.0.txt。
+  # ---------------- be-add2 分片 C（2026-12-20） ----------------
+  - name: tantivy
+    import_name: tantivy
+    license: MIT
+    category: search
+    used: "yes"
+    risk: low
+    action: "全文检索唯一权威（be-add2 分片 C 真装入；实测 0.27.0，PyPI License-Expression MIT，单出口 src/common/fulltext_search.py：企业知识库词法检索权威 + 会话检索，按 Space/owner 物理隔离索引，SQLite 唯一账本、索引派生可重建，FTS5 降级保留并注明；分词仍 search_tokens 唯一权威）。pyproject 直接声明 tantivy>=0.27.0,<0.28.0；锁/SBOM/NOTICE 再生归合并协调员，THIRD-PARTY-NOTICES 构建期扫描 payload dist-info 自动列示。"
+  - name: duckdb
+    import_name: duckdb
+    license: MIT
+    category: data-analysis
+    used: "yes"
+    risk: low
+    action: "只读分析报表引擎（be-add2 分片 C 真装入；实测 2.0.1，PyPI Classifier MIT，extra analytics 分档不进默认包，单出口 src/common/analytics_query.py：权限过滤后的用量行内存聚合日×模型/p95，SQLite 用量账本唯一真相，duckdb 只聚合不落账；未装如实 unavailable）。pyproject analytics extra 声明 duckdb>=2.0.0,<3.0.0；锁/SBOM/NOTICE 再生归合并协调员。"
+  # 清单未登记既有项补登记（be-add2 分片 C）：许可证逐项 PyPI
+  # 该钉版元数据实测（License-Expression/License/Classifier），
+  # 不编造；used 按 src 真实 import。
+  - name: a2a-sdk
+    import_name: a2a
+    license: Apache-2.0
+    category: agent-protocol
+    used: "yes"
+    risk: low
+    action: "Agent2Agent 互联协议唯一权威（pyproject 已声明 a2a-sdk>=1.4.0,<2.0.0，锁 1.4.0）；本轮补登记清清单未登记。"
+  - name: aiologic
+    import_name: aiologic
+    license: ISC
+    category: async
+    used: "no"
+    risk: low
+    action: "随包传递依赖（锁 0.17.1，PyPI Classifier ISC）；src 无直接 import，本轮补登记。"
+  - name: av
+    import_name: av
+    license: BSD-3-Clause
+    category: media
+    used: "yes"
+    risk: low
+    action: "PyAV 录音解码唯一权威（pyproject 已声明 av>=14,<15，锁 14.4.0；底层 FFmpeg LGPL 动态链接随 wheel，NOTICE/SBOM 再生归合并协调员）；本轮补登记。"
+  - name: culsans
+    import_name: culsans
+    license: ISC
+    category: async
+    used: "no"
+    risk: low
+    action: "随包传递依赖（锁 0.11.0，PyPI Classifier ISC）；src 无直接 import，本轮补登记。"
+  - name: defusedxml
+    import_name: defusedxml
+    license: "Python Software Foundation License"
+    category: document-parsing
+    used: "no"
+    risk: low
+    action: "odfpy 传递依赖（锁 0.7.1，PyPI License PSFL）；src 无直接 import，本轮补登记。"
+  - name: et-xmlfile
+    import_name: et_xmlfile
+    license: MIT
+    category: document-parsing
+    used: "no"
+    risk: low
+    action: "openpyxl 传递依赖（锁 2.0.0）；src 无直接 import，本轮补登记。"
+  - name: httpx2-jsfetch
+    import_name: httpx2_jsfetch
+    license: BSD-3-Clause
+    category: http
+    used: "no"
+    risk: low
+    action: "随包传递依赖（锁 1.0）；src 无直接 import，本轮补登记。"
+  - name: jeepney
+    import_name: jeepney
+    license: MIT
+    category: desktop
+    used: "no"
+    risk: low
+    action: "keyring 链传递依赖（锁 0.9.0）；src 无直接 import，本轮补登记。"
+  - name: json-rpc
+    import_name: jsonrpc
+    license: MIT
+    category: rpc
+    used: "no"
+    risk: low
+    action: "随包传递依赖（锁 1.15.3）；src 无直接 import，本轮补登记。"
+  - name: proto-plus
+    import_name: proto
+    license: Apache-2.0
+    category: rpc
+    used: "no"
+    risk: low
+    action: "google 链传递依赖（锁 1.29.0，PyPI License Apache 2.0）；src 无直接 import，本轮补登记。"
+  - name: pyobjc-core
+    import_name: objc
+    license: MIT
+    category: desktop
+    used: "no"
+    risk: low
+    action: "pywebview macOS 链传递依赖（锁 13.0，平台限定）；src 无直接 import，本轮补登记。"
+  - name: pyobjc-framework-cocoa
+    import_name: Foundation
+    license: MIT
+    category: desktop
+    used: "no"
+    risk: low
+    action: "pywebview macOS 链传递依赖（锁 13.0，平台限定）；src 无直接 import，本轮补登记。"
+  - name: pyobjc-framework-quartz
+    import_name: Quartz
+    license: MIT
+    category: desktop
+    used: "no"
+    risk: low
+    action: "pywebview macOS 链传递依赖（锁 13.0，平台限定）；src 无直接 import，本轮补登记。"
+  - name: pyobjc-framework-security
+    import_name: Security
+    license: MIT
+    category: desktop
+    used: "no"
+    risk: low
+    action: "pywebview macOS 链传递依赖（锁 13.0，平台限定）；src 无直接 import，本轮补登记。"
+  - name: pyobjc-framework-uniformtypeidentifiers
+    import_name: UniformTypeIdentifiers
+    license: MIT
+    category: desktop
+    used: "no"
+    risk: low
+    action: "pywebview macOS 链传递依赖（锁 13.0，平台限定）；src 无直接 import，本轮补登记。"
+  - name: pyobjc-framework-webkit
+    import_name: WebKit
+    license: MIT
+    category: desktop
+    used: "no"
+    risk: low
+    action: "pywebview macOS 链传递依赖（锁 13.0，平台限定）；src 无直接 import，本轮补登记。"
+  - name: qtpy
+    import_name: qtpy
+    license: MIT
+    category: desktop
+    used: "no"
+    risk: low
+    action: "pywebview 链传递依赖（锁 2.4.3）；src 无直接 import，本轮补登记。"
+  - name: secretstorage
+    import_name: secretstorage
+    license: BSD-3-Clause
+    category: security
+    used: "no"
+    risk: low
+    action: "keyring 链传递依赖（锁 3.5.0）；src 无直接 import，本轮补登记。"
+  - name: sherpa-onnx-core
+    import_name: sherpa_onnx
+    license: Apache-2.0
+    category: voice
+    used: "yes"
+    risk: low
+    action: "sherpa-onnx 引擎本体（锁 2.0.1，含 onnxruntime MIT）；src 经 sherpa_onnx import，本轮补登记。"
+  - name: xlsxwriter
+    import_name: xlsxwriter
+    license: BSD-2-Clause
+    category: document-parsing
+    used: "no"
+    risk: low
+    action: "随包传递依赖（锁 3.3.7）；src 无直接 import，本轮补登记。"

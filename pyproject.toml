@@ -175,6 +175,13 @@ dependencies = [
     # tzlocal 已在树内（charset-normalizer 锁 3.5.2 须随锁再生抬到
     # >=3.5.3）。锁/SBOM/NOTICE 再生归合并协调员。
     "trafilatura>=2.4.0,<3.0.0",
+    # tantivy：全文检索唯一权威（2026-12-20 be-add2 分片 C 真装入；
+    # MIT，实测 0.27.0，Rust 引擎绑定，单出口
+    # src/common/fulltext_search.py：企业知识库词法检索权威 +
+    # 会话检索，按 Space/owner 物理隔离索引，SQLite 仍唯一账本、
+    # 索引派生可重建；FTS5 降级保留并在响应注明。分词仍归
+    # search_tokens 唯一权威）。锁/SBOM/NOTICE 再生归合并协调员。
+    "tantivy>=0.27.0,<0.28.0",
     # 启动器 scripts/start_jarvis.py 用它把仓库根 .env 载入进程环境
     # （SECRET_KEY / APP_ENV 对网关可见），失败时回退到已导出的环境变量。
     # requirements.txt 早已锁进该包，这里补齐声明，避免"能 import 却未声明"。
@@ -779,6 +786,16 @@ knowledge = [
 # Ollama 路仍走既有 provider 归一面，不立第二模型权威。
 local-model = [
     "llama-cpp-python>=0.3",
+]
+# 只读分析报表（2026-12-20 be-add2 分片 C）：duckdb MIT 实测
+# 2.0.1，extra 分档不进默认包；单出口
+# src/common/analytics_query.py 对权限过滤后的用量行做内存
+# 聚合（日×模型/p95），SQLite 用量账本仍唯一真相，duckdb
+# 只聚合不落账、不立第二账本。未装时用量页 analytics 如实
+# unavailable，其余数字不受影响。锁/SBOM/NOTICE 再生归
+# 合并协调员（extra 钉版随锁再生）。
+analytics = [
+    "duckdb>=2.0.0,<3.0.0",
 ]
 
 [project.scripts]
