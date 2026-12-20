@@ -245,6 +245,7 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "workflow.definition": _op_method(1),
     "reminders.parse": _op_method(1),
     "bot.patrol": _op_method(1),
+    "audit.reconcile": _op_method(1),
     "computer.lifecycle": _op_method(0),
     "approval.face": _op_method(0),
     "system.idle_sweep": {

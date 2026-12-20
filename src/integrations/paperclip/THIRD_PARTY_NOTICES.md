@@ -136,3 +136,20 @@ SOFTWARE.
   closed (error entry, nothing restarted), never a fabricated
   verdict.
 - LICENSE.txt unchanged verbatim copy.
+
+## Dual-engine fifteenth batch A: audit reconcile core (2026-12-19)
+- sidecar/src/audit-reconcile.ts: approval decision/validator form after
+  packages/shared/src/validators/approval.ts and
+  packages/db/src/schema/approvals.ts
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared and
+  packages/db package.json license=MIT, root LICENSE MIT, no
+  enterprise/ee paths, no upstream root NOTICE). IPC audit.reconcile
+  with Space envelope guard (global nightly run travels under
+  global_legacy, payload space_id/approval_space_id cross-space claim
+  refused); JARVIS gap classification rules preserved verbatim.
+- src/workflow/audit_reconciliation.py: Python judgement deleted, now
+  adapter over src/dual_engine/audit_reconcile.py; store queries, event
+  matching, chain verification execution and report file stay Python;
+  core unavailable fails closed (nightly job raises and retries), never
+  a fabricated zero-gap report.
+- LICENSE.txt unchanged verbatim copy.

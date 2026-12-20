@@ -207,6 +207,7 @@ export const METHOD_SCHEMAS: Record<
   "workflow.definition": opMethod(1),
   "reminders.parse": opMethod(1),
   "bot.patrol": opMethod(1),
+  "audit.reconcile": opMethod(1),
   "computer.lifecycle": opMethod(0),
   "approval.face": opMethod(0),
   "system.idle_sweep": {
