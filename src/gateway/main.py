@@ -3666,6 +3666,11 @@ def get_app() -> FastAPI:
     # 公开；/v1/production/preflight 内部自带 require_human_principal 闸门。
     from .observability import router as observability_router
     app.include_router(observability_router)
+
+    # Evolution Center（V5-V10提前）：自改代码提案/基准/分级审批/部署/回滚，
+    # 管理员面，唯一权威 src.ai.evolution。
+    from .evolution_api import router as evolution_router
+    app.include_router(evolution_router)
     _startup_mark("路由：health / observability 完成")
 
     # 系统自生成运行状态（Phase 4 status 线）：GET /v1/status，只读。

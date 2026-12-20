@@ -41,6 +41,8 @@ subtraction; deploy permissions are real and enforced, never simulated.
 
 from __future__ import annotations
 
+import json
+import os
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -61,6 +63,40 @@ class ExperimentStatus(Enum):
     APPLIED = "APPLIED"
     ROLLED_BACK = "ROLLED_BACK"
     REJECTED = "REJECTED"
+
+
+class RiskTier(Enum):
+    """Hughes approval tiers for self-modification (2026-12-19).
+
+    LOW: preference/memory adaptation - may auto-approve once benchmarked
+    and improved. MEDIUM: skill/workflow changes - need a named approver
+    distinct from the proposer, after a passing benchmark. HIGH: core code,
+    security/permissions, data deletion, money, external operations and
+    production upgrades - need explicit owner approval on top of benchmark.
+    """
+
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+
+
+_CATEGORY_TIER = {
+    "preference": RiskTier.LOW,
+    "memory": RiskTier.LOW,
+    "skill": RiskTier.MEDIUM,
+    "workflow": RiskTier.MEDIUM,
+    "core_code": RiskTier.HIGH,
+    "security": RiskTier.HIGH,
+    "data_delete": RiskTier.HIGH,
+    "money": RiskTier.HIGH,
+    "external": RiskTier.HIGH,
+    "production_upgrade": RiskTier.HIGH,
+}
+
+
+def tier_for_category(category: str) -> RiskTier:
+    """Unknown categories fail closed to HIGH (never silently low-risk)."""
+    return _CATEGORY_TIER.get((category or "").strip().lower(), RiskTier.HIGH)
 
 
 # States from which an experiment can still be terminated by rejection.
@@ -103,6 +139,13 @@ class Experiment:
     #: 计数基准的统计判定（rate_judgement 唯一权威）；有判定只认判定，
     #: 裸 observed>baseline 不再单独放行（小样本噪声不算改进）。
     judgement: Optional[Dict[str, object]] = None
+    category: str = "skill"
+    proposer: Optional[str] = None
+    owner_approved: bool = False
+
+    @property
+    def tier(self) -> RiskTier:
+        return tier_for_category(self.category)
     history: List[Dict[str, object]] = field(default_factory=list)
     created_at: float = field(default_factory=time.time)
 
@@ -133,8 +176,70 @@ class Experiment:
 class EvolutionEngine:
     """§80 Evolution Engine - guarded, audited self-improvement pipeline."""
 
-    def __init__(self) -> None:
+    def __init__(self, store_path: Optional[str] = None) -> None:
         self._experiments: Dict[str, Experiment] = {}
+        self._store_path = store_path
+        if store_path:
+            self._load()
+
+    # --- persistence (sole store; atomic write via common面) -------------
+    def _load(self) -> None:
+        try:
+            with open(self._store_path, encoding="utf-8") as fh:
+                rows = json.load(fh)
+        except (OSError, ValueError):
+            return
+        for row in rows if isinstance(rows, list) else []:
+            try:
+                exp = Experiment(
+                    id=row["id"], description=row["description"],
+                    status=ExperimentStatus(row["status"]),
+                    baseline_metric=float(row["baseline_metric"]),
+                    proposed_change=row["proposed_change"],
+                    observed_metric=row.get("observed_metric"),
+                    approver=row.get("approver"),
+                    category=row.get("category", "skill"),
+                    proposer=row.get("proposer"),
+                    owner_approved=bool(row.get("owner_approved")),
+                    judgement=row.get("judgement"),
+                    history=list(row.get("history") or []),
+                    created_at=float(row.get("created_at") or time.time()),
+                )
+            except (KeyError, ValueError, TypeError):
+                continue
+            self._experiments[exp.id] = exp
+
+    def _save(self) -> None:
+        if not self._store_path:
+            return
+        from ..common.atomic_write import atomic_write_text
+
+        rows = [{
+            "id": e.id, "description": e.description,
+            "status": e.status.value, "baseline_metric": e.baseline_metric,
+            "proposed_change": e.proposed_change,
+            "observed_metric": e.observed_metric, "approver": e.approver,
+            "category": e.category, "proposer": e.proposer,
+            "owner_approved": e.owner_approved, "judgement": e.judgement,
+            "history": e.history,
+            "created_at": e.created_at,
+        } for e in self._experiments.values()]
+        parent = os.path.dirname(self._store_path)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        atomic_write_text(self._store_path, json.dumps(rows, ensure_ascii=False))
+
+    def list_experiments(self) -> List[Dict[str, object]]:
+        """Count/summary surface for API + frontend (no proposed_change body)."""
+        return [{
+            "id": e.id, "description": e.description,
+            "status": e.status.value, "category": e.category,
+            "tier": e.tier.value, "baseline_metric": e.baseline_metric,
+            "observed_metric": e.observed_metric,
+            "improvement": e.improvement(), "approver": e.approver,
+            "owner_approved": e.owner_approved, "created_at": e.created_at,
+        } for e in sorted(self._experiments.values(),
+                           key=lambda x: x.created_at)]
 
     # --- audit helper ---------------------------------------------------------
     @staticmethod
@@ -145,12 +250,14 @@ class EvolutionEngine:
 
     def _record(self, exp: Experiment, event: str, **details: object) -> None:
         exp.history.append(self._event(event, **details))
+        self._save()
 
     # --- lifecycle ------------------------------------------------------------
     @observe("evolution.propose")
     @audited("p19.evolution.propose", module="src.ai.evolution")
     def propose(
-        self, description: str, baseline_metric: float, proposed_change: str
+        self, description: str, baseline_metric: float, proposed_change: str,
+        category: str = "skill", proposer: Optional[str] = None,
     ) -> str:
         """Register a new improvement proposal. Status -> PROPOSED.
 
@@ -165,15 +272,19 @@ class EvolutionEngine:
             status=ExperimentStatus.PROPOSED,
             baseline_metric=float(baseline_metric),
             proposed_change=proposed_change,
+            category=(category or "skill").strip().lower(),
+            proposer=proposer,
         )
+        self._experiments[exp_id] = exp
         self._record(
             exp,
             "proposed",
             description=description,
             baseline_metric=float(baseline_metric),
             proposed_change=proposed_change,
+            category=(category or "skill").strip().lower(),
+            proposer=proposer,
         )
-        self._experiments[exp_id] = exp
         return exp_id
 
     @observe("evolution.benchmark")
@@ -239,7 +350,8 @@ class EvolutionEngine:
         }
 
     @audited("p19.evolution.approve", module="src.ai.evolution")
-    def approve(self, experiment_id: str, approver: str) -> bool:
+    def approve(self, experiment_id: str, approver: str,
+                owner_approved: bool = False) -> bool:
         """Approve a benchmarked, improved experiment. Status -> APPROVED.
 
         Returns False (and does NOT approve) unless the experiment has been
@@ -262,7 +374,21 @@ class EvolutionEngine:
             self._record(exp, "approve_rejected", reason="terminal_state",
                          state=exp.status.value)
             return False
+        tier = exp.tier
+        if tier is RiskTier.HIGH and not owner_approved:
+            self._record(exp, "approve_rejected",
+                         reason="high_tier_needs_owner_approval",
+                         category=exp.category)
+            return False
+        if tier is RiskTier.MEDIUM and exp.proposer and approver == exp.proposer:
+            self._record(exp, "approve_rejected",
+                         reason="medium_tier_needs_distinct_approver")
+            return False
+        if not approver:
+            self._record(exp, "approve_rejected", reason="no_approver")
+            return False
         exp.approver = approver
+        exp.owner_approved = bool(owner_approved)
         exp.status = ExperimentStatus.APPROVED
         self._record(
             exp,
@@ -302,6 +428,10 @@ class EvolutionEngine:
             self._record(
                 exp, "deploy_rejected", reason="not_improved", improvement=exp.improvement()
             )
+            return False
+        if exp.tier is RiskTier.HIGH and not exp.owner_approved:
+            self._record(exp, "deploy_rejected",
+                         reason="high_tier_needs_owner_approval")
             return False
         exp.status = ExperimentStatus.APPLIED
         self._record(
