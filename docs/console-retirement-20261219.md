@@ -1023,3 +1023,35 @@ JARVIS_CONSOLE_DIST|JARVIS_DEFAULT_ENTRY 引用 33 文件。
 ui2 必查/旧面 present-only。证据不齐，本批不删树。未动
 固定名/staging/releases/latest，未正式发布，enterprise/ee
 未碰。
+
+## 第二十七批片B 核查（基线 854d12c5，分支 fe27/console-20261219）
+
+防撞实测：基线 integration 854d12c5（fe26 合并）；隔离
+worktree YHD-fe27-console。主树 YHD-fwire-merge 脏态 2894 处、
+`console/` 69 文件删除仍为未提交脏态，步1 未落定，不重复、
+不代提交、不碰主树。196 旧 API 不批量删。
+
+实测计数（本批口径 git grep，排除两树）：console/ 跟踪 69、
+console-src/ 跟踪 106、树外含 `console/` 文件 193、tests 含
+`console-src|console/`（不含 .mjs）50、src 同针 26、
+JARVIS_CONSOLE_DIST|JARVIS_DEFAULT_ENTRY 引用 33 文件。与
+fe26 登记 69/106/193/50/23/env33 对比：树外/tests/env 全同；
+src 针面差为口径与基线推进（6b75ecf2→854d12c5 他线新增
+src/upgrade/backups.py 一处、tests 新增 backend-five19/20
+space negtests 两处，均非本批）；本批三文件（品牌门、退役
+守卫、本登记）改前已在计数内，改后计数不变，无回潮。
+
+| 步 | 状态 | 本批证据 / 交接 |
+|---|---|---|
+| 1 console/ 删除落定 | **未落定** | 主树 69 删除未提交、基线仍跟踪 69，不重复他线 |
+| 2 观察归零 | 观察中，证据已统一 | 同 fe26：api-usage 快照 legacy_console_observation 唯一读法在位，双归零证据待观察期，不冒充已归零 |
+| 3 打包同步 | 门槛未齐 | 同 fe26：a11y/i18n/文档名词/可读性/冻结源码/修复等门均已 ui2 必查/旧面 present-only；四处必备清单原子批 + 镜像/安装冒烟仍交治理串行 |
+| 4 升级契约 | 治理移植已落地部分 | 同 fe26：frontend-contract.json 主签章 + 旧镜像 + ui2 指纹在位，签章退役与老包升级兼容实测待裁定，不硬删 |
+| 5 自改/自升门禁 | 锁定待裁定 | 同 fe26，守卫 test_step5 在位；版本真相源迁移与前端自改面去留待治理裁定 |
+| 6 CI/测试 | 前置推进，真缺口已修 | 新真缺口：品牌一致性门 tests/test_brand_consistency.py 三项只读旧面（Workbench.tsx 锁文、console dist 标题/清单、console-src 手机导航），ui2 主面品牌漂移不在门内，步1/8 删除落定后 ui2 齐全也 FileNotFound 红（ui2-only 树实测复现三项全红）。现 ui2 作者源必查 fail-closed（定版标题 JARVIS 贾维斯工作台/清单名 JARVIS 工作台逐字钉住、中文主名在位、旧称与错字不在，形态保护不冒充 Jarvis · 贾维斯锁文字面），旧面 present-only（整面缺席跳过、残缺照报、在位照查不弱化）；守卫 test_step6_brand_gate 四态。workflow 引 console-src 仍恰 ci.yml + first-run-e2e.yml 两件（回潮守卫在位，后者改验 ui2 跑绿需 CI 证据）；其余 tests 引用逐个删/改指随删除批。skill_manifest/skill_share 旧面入口仍交按钮面 |
+| 7 资产 | 已执行（第五批） | 吉祥物原图 src/desktop/assets 在位 |
+| 8 删树 | 未执行 | 前置 1/2/3/5/6 未齐，十查证据不齐不硬删 |
+
+十查状态同 fe26，步6 新增品牌门已改 ui2 必查/旧面
+present-only。证据不齐，本批不删树。未动固定名/staging/
+releases/latest，未正式发布，enterprise/ee 未碰。

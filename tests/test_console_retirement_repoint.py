@@ -1242,3 +1242,96 @@ def test_step3_docs_ui_terms_gate_ui2_not_legacy(tmp_path: Path) -> None:
         build(tmp_path / "d", ui2=True, legacy="full"))
     assert failures == []
     assert all(t in union for t in gate.REQUIRED_UI_TERMS)
+
+
+def test_step6_brand_gate_ui2_not_legacy(tmp_path: Path, monkeypatch) -> None:
+    """第二十七批片B 步6：品牌一致性门 ui2 必查、旧面在位才查。
+
+    修前 tests/test_brand_consistency.py 三项只读旧面
+    （Workbench.tsx 锁文 / console dist 标题清单 / console-src
+    手机导航）：ui2 主面品牌漂移不在门内，步1/8 删除落定后
+    ui2 齐全也 FileNotFound 红。现 ui2 作者源必查 fail-closed
+    （定版标题/清单名逐字钉住、中文主名在位、旧称错字不在，
+    不冒充锁文字面），旧面 present-only（整面缺席跳过、残缺
+    照报、在位照查）。
+    """
+    import importlib.util
+
+    import pytest
+
+    root = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location(
+        "test_brand_consistency",
+        root / "tests" / "test_brand_consistency.py")
+    assert spec is not None and spec.loader is not None
+    brand = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(brand)
+    lockup = brand.BRAND_LOCKUP
+    zh = brand.BRAND_NAME_ZH
+
+    def write(base: Path, rel: str, text: str) -> None:
+        target = base / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+
+    def build(base: Path, *, ui2: bool, legacy: str | None) -> Path:
+        base.mkdir(parents=True)
+        if ui2:
+            write(base, "ui2-clean/index.html",
+                  f"<title>JARVIS {zh}工作台</title>{zh}")
+            write(base, "ui2-clean/manifest.webmanifest", json.dumps(
+                {"name": "JARVIS 工作台", "short_name": "JARVIS"}))
+        if legacy == "full":
+            write(base, "console-src/src/pages/Workbench.tsx", lockup)
+            write(base, "console/index.html",
+                  f'<title>{lockup}</title><meta content="{zh}">')
+            write(base, "console/manifest.webmanifest", json.dumps(
+                {"name": lockup, "short_name": zh}))
+            write(base, "console-src/src/lib/nav.ts",
+                  "export const MOBILE_NAV_KEYS = [\n  'butler',\n"
+                  "if (keys.length >= 7) break\nreturn keys.slice(0, 7)")
+            write(base, "console-src/src/components/MobileNav.tsx",
+                  "item.key === 'butler' workspaceName.name_zh")
+            write(base, "console-src/src/styles.css",
+                  "[data-key='butler'] {}")
+        elif legacy == "broken":
+            # 残缺旧面：dist 只剩 index、导航只剩 nav.ts。
+            write(base, "console/index.html",
+                  f'<title>{lockup}</title><meta content="{zh}">')
+            write(base, "console-src/src/lib/nav.ts",
+                  "export const MOBILE_NAV_KEYS = [\n  'butler',\n"
+                  "if (keys.length >= 7) break\nreturn keys.slice(0, 7)")
+        return base
+
+    checks = (
+        brand.test_frontend_lockup_matches_brand_json,
+        brand.test_static_shells_use_the_lockup,
+        brand.test_mobile_nav_points_at_butler,
+    )
+
+    # 步8 落定态：旧面全缺席、ui2 齐全 -> 三项全过。
+    monkeypatch.setattr(brand, "REPO",
+                        build(tmp_path / "a", ui2=True, legacy=None))
+    for check in checks:
+        check()
+    # ui2 缺席、旧面齐全 -> 品牌两项 fail-closed，旧面不顶替；
+    # 手机导航是旧面专属结构，在位照查通过。
+    monkeypatch.setattr(brand, "REPO",
+                        build(tmp_path / "b", ui2=False, legacy="full"))
+    with pytest.raises(AssertionError, match="ui2 作者源缺失"):
+        brand.test_frontend_lockup_matches_brand_json()
+    with pytest.raises(AssertionError, match="ui2 作者源缺失"):
+        brand.test_static_shells_use_the_lockup()
+    brand.test_mobile_nav_points_at_butler()
+    # 旧面残缺 -> 照报，不被 ui2 掩盖。
+    monkeypatch.setattr(brand, "REPO",
+                        build(tmp_path / "c", ui2=True, legacy="broken"))
+    with pytest.raises(AssertionError, match="旧 console 面残缺"):
+        brand.test_static_shells_use_the_lockup()
+    with pytest.raises(AssertionError, match="旧 console 面残缺"):
+        brand.test_mobile_nav_points_at_butler()
+    # 双面齐全 -> 全过（现行树形态）。
+    monkeypatch.setattr(brand, "REPO",
+                        build(tmp_path / "d", ui2=True, legacy="full"))
+    for check in checks:
+        check()
