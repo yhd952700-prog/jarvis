@@ -24,6 +24,8 @@ import { mountGlobalSearch, mountGlobalSearchButton }
   from "./command-palette-island";
 import { mountBotMenu, mountAppsPop } from "./menus-island";
 import { mountVoiceIsland } from "./voice-island";
+import { mountLiveBanner } from "./state-island";
+import { mountShortcuts } from "./a11y";
 initI18n();
 import { renderCalendarIsland } from "./calendar-island";
 (window as any).JarvisIslandsBoot = {
@@ -38,4 +40,5 @@ import { renderCalendarIsland } from "./calendar-island";
   mountModalIsland, mountSpaceMenu, mountInlineConfirm, mountGlobalSearch,
   mountBotMenu, mountAppsPop, mountVoiceIsland,
   mountGlobalSearchButton, renderCalendarIsland,
+  mountLiveBanner, mountShortcuts,
 };

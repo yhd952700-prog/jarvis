@@ -1,0 +1,206 @@
+// Unified state components — sole authority for loading skeleton /
+// empty / error-retry / offline banner surfaces across all islands.
+//
+// Form follows the mature open-source patterns instead of hand-rolled
+// per-island markup (不要自研先): shadcn/ui Skeleton + Alert and
+// Radix Toast/Alert semantics (both MIT; shadcn/ui is copy-in source,
+// Radix primitives are MIT — no new dependency is added, the pattern
+// is adopted into the existing single ui2 stylesheet, morphology and
+// class names of the host are preserved). Empty-state follows the
+// host's existing V-9 template (title + one line + one action).
+//
+// Notification stays on its single existing channel (notify-island
+// panel/toasts + host toast); this file creates no second toast or
+// notification channel. Retry always calls the one bridge callback
+// the host already owns for that surface — no new fetch/poll/SSE here.
+// Offline is real: navigator.onLine + window online/offline events.
+import React, { useEffect, useRef, useState } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { flushSync } from "react-dom";
+
+/** shadcn Skeleton form: pulsing bars, aria-hidden; the honest
+ * loading label stays visible + role=status for screen readers. */
+export function LoadingSkeleton({ label, rows = 3, className }: {
+  label: string; rows?: number; className?: string;
+}) {
+  return (
+    <div className={"jc-state-loading" + (className ? " " + className : "")}
+      role="status" aria-label={label} data-jc-state="loading">
+      <p className="sub jc-state-loading-label">{label}</p>
+      <div className="jc-skeleton" aria-hidden="true">
+        {Array.from({ length: rows }, (_, i) => (
+          <span key={i} className="jc-skeleton-bar"
+            style={{ width: i === rows - 1 ? "55%" : "100%" }} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Empty state. variant=page keeps the host .empty-state morphology
+ * (h3 + p + one primary action); variant=inline keeps the small
+ * .sub/.st/.bc-note line morphology of list surfaces. */
+export function EmptyState({ title, text, actionLabel, onAction,
+  variant = "inline", className, children }: {
+  title?: string; text?: string; actionLabel?: string;
+  onAction?: () => void; variant?: "page" | "inline";
+  className?: string; children?: React.ReactNode;
+}) {
+  if (variant === "page") {
+    return (
+      <div className={"empty-state" + (className ? " " + className : "")}
+        data-jc-state="empty">
+        {title && <h3>{title}</h3>}
+        {text && <p>{text}</p>}
+        {actionLabel && onAction && (
+          <button type="button" className="btn-p" onClick={onAction}>
+            {actionLabel}</button>
+        )}
+        {children}
+      </div>
+    );
+  }
+  return (
+    <p className={className || "sub"} data-jc-state="empty">
+      {title ? <><b>{title}</b>{text ? " " + text : ""}</> : text}
+      {children}
+      {actionLabel && onAction && (
+        <> <button type="button" className="chip" onClick={onAction}>
+          {actionLabel}</button></>
+      )}
+    </p>
+  );
+}
+
+/** Error + retry (shadcn Alert form: role=alert, one action).
+ * variant=page for whole-surface failure, inline for list rows.
+ * onRetry is the host's existing single retry channel for the
+ * surface; this component never fetches on its own. */
+export function ErrorRetry({ title, text, onRetry, retryLabel = "重试",
+  variant = "inline", className, buttonClassName }: {
+  title?: string; text: string; onRetry?: () => void;
+  retryLabel?: string; variant?: "page" | "inline" | "card";
+  className?: string; buttonClassName?: string;
+}) {
+  const btn = onRetry && (
+    <button type="button" className={buttonClassName || "chip"}
+      onClick={onRetry}>{retryLabel}</button>
+  );
+  if (variant === "page") {
+    return (
+      <div className={"empty-state" + (className ? " " + className : "")}
+        role="alert" data-jc-state="error">
+        {title && <h3>{title}</h3>}
+        <p>{text}</p>
+        {onRetry && (
+          <button type="button" className={buttonClassName || "btn-p"}
+            onClick={onRetry}>{retryLabel}</button>
+        )}
+      </div>
+    );
+  }
+  if (variant === "card") {
+    return (
+      <div className={className || "card"} role="alert" data-jc-state="error">
+        {title && <b>{title}</b>}
+        <p>{text}</p>
+        {btn}
+      </div>
+    );
+  }
+  return (
+    <p className={className || "sub"} role="alert" data-jc-state="error">
+      {title ? title + "：" : ""}{text}{btn ? <>{" "}{btn}</> : null}
+    </p>
+  );
+}
+
+/** Real online status: initial navigator.onLine, then the window
+ * online/offline events. No polling. */
+export function useOnlineStatus(): boolean {
+  const [online, setOnline] = useState(
+    () => typeof navigator === "undefined" || navigator.onLine !== false);
+  useEffect(() => {
+    const on = () => setOnline(true);
+    const off = () => setOnline(false);
+    window.addEventListener("online", on);
+    window.addEventListener("offline", off);
+    setOnline(navigator.onLine !== false);
+    return () => {
+      window.removeEventListener("online", on);
+      window.removeEventListener("offline", off);
+    };
+  }, []);
+  return online;
+}
+
+export interface LiveBannerBridge {
+  /** The host's single reconnect channel (liveBoot). */
+  onRetry(): void;
+}
+interface BannerSnap { cls: string; text: string; retry: boolean; }
+
+/** Offline banner + host connection banner, one surface: renders
+ * into the existing #liveBanner element keeping its morphology
+ * (dot + text + retry, .on/.ok/.bad classes). While offline the
+ * offline message wins; on reconnect it calls the host's single
+ * onRetry channel once. Host liveBanner(cls,text,retry) calls are
+ * forwarded here — there is no second banner. */
+export function LiveBannerView({ snap, bridge, hostEl }: {
+  snap: BannerSnap; bridge: LiveBannerBridge; hostEl: HTMLElement;
+}) {
+  const online = useOnlineStatus();
+  const wasOffline = useRef(!online);
+  useEffect(() => {
+    if (!online) { wasOffline.current = true; return; }
+    if (wasOffline.current) {
+      wasOffline.current = false;
+      bridge.onRetry();
+    }
+  }, [online, bridge]);
+  const shown: BannerSnap = !online
+    ? {
+        cls: "bad", retry: true,
+        text: "当前离线：未能连接后端，不显示假数据；恢复网络后自动重新连接。",
+      }
+    : snap;
+  useEffect(() => {
+    hostEl.className = shown.text ? "on " + shown.cls : "";
+    hostEl.dataset.jcState = !online ? "offline" : shown.text ? "banner" : "";
+  }, [hostEl, shown.cls, shown.text, online]);
+  if (!shown.text) return null;
+  return (
+    <>
+      <span className="dot2" />
+      <span id="liveBannerText">{shown.text}</span>
+      {shown.retry && (
+        <button type="button" onClick={() => bridge.onRetry()}>
+          重试连接</button>
+      )}
+    </>
+  );
+}
+
+const bannerRoots = new Map<string, Root>();
+export function mountLiveBanner(id: string, bridge: LiveBannerBridge) {
+  const el = document.getElementById(id);
+  if (!el) return null;
+  let root = bannerRoots.get(id);
+  if (!root || (root as any)._jcEl !== el) {
+    root = createRoot(el);
+    (root as any)._jcEl = el;
+    bannerRoots.set(id, root);
+  }
+  const r = root;
+  return {
+    render(cls: string, text: string, retry: boolean) {
+      // flushSync: banner + online/offline listeners are live before
+      // the host continues (same pattern as islands.tsx renderInto).
+      flushSync(() => {
+        r.render(
+          <LiveBannerView snap={{ cls, text, retry }} bridge={bridge}
+            hostEl={el} />);
+      });
+    },
+  };
+}

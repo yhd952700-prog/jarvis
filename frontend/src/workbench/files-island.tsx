@@ -41,6 +41,7 @@
 // style.
 import React from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { EmptyState, ErrorRetry, LoadingSkeleton } from "./state-island";
 
 export type ArtifactKind =
   | "image"
@@ -382,11 +383,9 @@ function PreviewView({
         {preview.path ? " · " + preview.path : ""}
       </small>
       {preview.loading ? (
-        <div className="bc-note">正在读取预览…</div>
+        <LoadingSkeleton label="正在读取预览…" rows={2} className="bc-note" />
       ) : preview.error ? (
-        <div className="bc-err" role="alert">
-          {preview.error}
-        </div>
+        <ErrorRetry className="bc-err" text={preview.error} />
       ) : preview.kind === "image" && preview.blobUrl ? (
         <img className="frame" alt={preview.name} src={preview.blobUrl} />
       ) : (preview.kind === "pdf" ||
@@ -481,22 +480,13 @@ function TrashView({
             未连接后端，回收站连接后显示。删除经审批执行后，文件会先移进回收站，可在这里恢复。
           </div>
         ) : trash.loading && !trash.loaded ? (
-          <div className="bc-note">正在读取回收站…</div>
+          <LoadingSkeleton label="正在读取回收站…" rows={2} className="bc-note" />
         ) : trash.error ? (
-          <>
-            <div className="bc-err" role="alert">
-              {trash.error}
-            </div>
-            <div className="bc-acts">
-              <button type="button" onClick={() => bridge.onTrashRefresh()}>
-                重试
-              </button>
-            </div>
-          </>
+          <ErrorRetry className="bc-err" text={trash.error}
+            onRetry={() => bridge.onTrashRefresh()} />
         ) : trash.entries.length === 0 ? (
-          <div className="bc-note">
-            回收站是空的。删除经审批执行后，文件会先移进回收站，可在这里恢复到原位置。
-          </div>
+          <EmptyState className="bc-note"
+            text="回收站是空的。删除经审批执行后，文件会先移进回收站，可在这里恢复到原位置。" />
         ) : (
           <>
             {trash.entries.map((entry) => {
@@ -602,11 +592,10 @@ export function FilesIslandView({
       {!snap.live ? (
         <div className="bc-note">未连接后端，成果连接后显示。</div>
       ) : snap.loading && artifacts.length === 0 ? (
-        <div className="bc-note">正在读取成果…</div>
+        <LoadingSkeleton label="正在读取成果…" rows={2} className="bc-note" />
       ) : artifacts.length === 0 ? (
-        <div className="bc-note">
-          还没有成果。任务产出的文件会沉淀在这里。
-        </div>
+        <EmptyState className="bc-note"
+          text="还没有成果。任务产出的文件会沉淀在这里。" />
       ) : (
         artifacts.map((a, i) => (
           <div className="bc-item" key={a.name + "|" + a.path + "|" + a.url + "|" + i}>

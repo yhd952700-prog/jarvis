@@ -49,7 +49,7 @@ def test_no_patch_overlap_in_replaced_modules():
                      "settings-island.tsx", "org-stage-island.tsx", "org-layout.ts",
                      "cards-island.tsx", "modal-island.tsx",
                      "menus-island.tsx", "composer-island.tsx", "voice-island.tsx",
-                     "live-updates.ts", "entry.ts")
+                     "live-updates.ts", "entry.ts", "state-island.tsx")
     )
     # Structured snapshots only: no HTML-string channel, no local style block.
     assert "dangerouslySetInnerHTML" not in workbench
@@ -76,6 +76,7 @@ def test_no_patch_overlap_in_replaced_modules():
         "lazy/monaco-env.d.ts",
         "sw-push.ts",
         "sw.ts",
+        "workbench/a11y.tsx",
         "vite-env.d.ts",
         "workbench/apps-island.tsx",
         "workbench/calendar-island.tsx",
@@ -90,6 +91,7 @@ def test_no_patch_overlap_in_replaced_modules():
         "workbench/entry.ts",
         "workbench/file-preview-chunk.tsx",
         "workbench/files-island.tsx",
+        "workbench/form-island.tsx",
         "workbench/i18n.ts",
         "workbench/icons.tsx",
         "workbench/islands.tsx",
@@ -109,6 +111,7 @@ def test_no_patch_overlap_in_replaced_modules():
         "workbench/session-island.tsx",
         "workbench/settings-island.tsx",
         "workbench/skills-island.tsx",
+        "workbench/state-island.tsx",
         "workbench/task-island.tsx",
         "workbench/terminal-island.tsx",
         "workbench/terminal-types.ts",

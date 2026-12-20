@@ -18,6 +18,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { useCombobox } from "downshift";
+import { useFocusTrap } from "./a11y";
 
 export interface GlobalSearchItem {
   id: string; g: string; t: string; s: string;
@@ -35,6 +36,8 @@ export function mountGlobalSearch(el: HTMLElement,
     const [items, setItems] = useState<GlobalSearchItem[]>([]);
     const [loading, setLoading] = useState(true);
     const seq = useRef(0);
+    const boxRef = useRef<HTMLDivElement>(null);
+    useFocusTrap(boxRef, { initialFocus: "#jcGsInput" });
     useEffect(() => {
       const mine = ++seq.current;
       setLoading(true);
@@ -70,7 +73,7 @@ export function mountGlobalSearch(el: HTMLElement,
     return (<>
       <div className="jc-gs-scrim" aria-hidden="true"
         onClick={() => bridge.onClose()} />
-      <div className="jc-gs-box" role="dialog" aria-label="全局搜索"
+      <div ref={boxRef} className="jc-gs-box" role="dialog" aria-modal="true" aria-label="全局搜索"
         onKeyDownCapture={(e) => {
           // IME composition: Enter/arrows confirm the candidate,
           // they must not pick or move the palette selection.
@@ -89,7 +92,6 @@ export function mountGlobalSearch(el: HTMLElement,
           onClick={() => bridge.onClose()}>×</button>
         <input {...getInputProps({
           id: "jcGsInput",
-          autoFocus: true,
           placeholder: "搜索员工、对话、任务、设置",
           "aria-label": "搜索员工、对话、任务、设置",
         })} />

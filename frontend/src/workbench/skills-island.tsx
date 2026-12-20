@@ -10,11 +10,14 @@
 // 无法验证, unavailable tools have no switch, unbound MCP servers are
 // owner-only, demo mode labelled local. No HTML-string channel, no
 // component-local style.
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
+import { useFocusTrap } from "./a11y";
+import { FormSelect, FormSwitch } from "./form-island";
 import { createRoot } from "react-dom/client";
 import { renderInto } from "./islands";
 import { IconSvg, type IconNode } from "./icons";
 export { IconSvg, type IconNode };
+import { EmptyState, ErrorRetry, LoadingSkeleton } from "./state-island";
 
 export interface SkillItem {
   id: string; name: string; description: string; risk: string;
@@ -125,11 +128,9 @@ function BuiltinCards({ title, items, bridge }:
               {it.icon.length ? <IconSvg nodes={it.icon} /> : it.name.charAt(0)}
             </span>
             <b className="jc-grow">{it.name}</b>
-            <button type="button" className={"jc-switch" + (it.on ? " on" : "")}
-              role="switch" aria-checked={it.on} aria-label={it.name + "开关"}
-              onClick={() => bridge.onBuiltinToggle(it.kind, it.name)}>
-              <span></span>
-            </button>
+            <FormSwitch className="jc-switch" checked={it.on}
+              aria-label={it.name + "开关"}
+              onCheckedChange={() => bridge.onBuiltinToggle(it.kind, it.name)} />
           </div>
           <p>{it.description}</p>
           {it.category ? <span className="chip">{it.category}</span> : null}{" "}
@@ -181,11 +182,11 @@ function SkillCard({ k, snap, bridge }:
         <button className="chip"
           onClick={() => bridge.onSkillTest(k.id)}>测试</button>
         {snap.employees.length ? (<>
-          <select aria-label="绑定员工" value={selected}
-            onChange={(e) => setEmpId(e.target.value)}>
+          <FormSelect aria-label="绑定员工" value={selected}
+            onValueChange={(v) => setEmpId(v)} searchable>
             {snap.employees.map((e) => (
               <option key={e.id} value={e.id}>{e.name}</option>))}
-          </select>
+          </FormSelect>
           <button className="chip"
             onClick={() => bridge.onSkillBind(k.id, selected)}>绑定员工</button>
         </>) : null}
@@ -216,14 +217,13 @@ function Drafts({ d, bridge }: { d: DraftSection; bridge: SkillsBridge }) {
         <p className="sub jc-mt2">
           原型模式未连接后端，连接后在这里审核员工自写的技能草稿。</p>
       ) : d.error ? (
-        <p className="sub jc-mt2">草稿队列读取失败：{d.error}{" "}
-          <button className="chip" onClick={() => bridge.onDraftRetry()}>
-            重试</button></p>
+        <ErrorRetry className="sub jc-mt2" text={"草稿队列读取失败：" + d.error}
+          onRetry={() => bridge.onDraftRetry()} />
       ) : !d.loaded ? (
-        <p className="sub jc-mt2">正在从后端读取…</p>
+        <LoadingSkeleton label="正在从后端读取…" rows={2} className="jc-mt2" />
       ) : !d.pending.length && !d.cards.length ? (
-        <p className="sub jc-mt2">
-          暂无待审草稿。员工自写的技能草稿经校验后会出现在这里，批准后员工默认可用。</p>
+        <EmptyState className="sub jc-mt2"
+          text="暂无待审草稿。员工自写的技能草稿经校验后会出现在这里，批准后员工默认可用。" />
       ) : (<>
         {d.pending.map((it) => (
           <div className="set-row jc-draft-row" key={it.id}>
@@ -325,7 +325,7 @@ function SkillsPage({ snap, bridge }:
             <SkillCard key={k.id} k={k} snap={snap} bridge={bridge} />))}
         </div>
       ) : q ? (
-        <div className="empty-state"><h3>没找到这个技能</h3></div>
+        <EmptyState variant="page" title="没找到这个技能" />
       ) : null}
       {snap.live && snap.library.length ? (<>
         <h3>本地技能库</h3>
@@ -398,10 +398,8 @@ function SkillsPage({ snap, bridge }:
           ＋ 添加外部工具接口</button>
       </div>
       {!snap.servers.length ? (
-        <div className="empty-state">
-          <h3>还没有外部工具接口</h3>
-          <p>从下方常用服务添加，或点上方添加自定义。未绑定的服务只有你能用，员工看不到；密钥走保险库，不在此填写。</p>
-        </div>
+        <EmptyState variant="page" title="还没有外部工具接口"
+          text="从下方常用服务添加，或点上方添加自定义。未绑定的服务只有你能用，员工看不到；密钥走保险库，不在此填写。" />
       ) : (
         <div className="cards">
           {snap.servers.map((sv) => (
@@ -484,12 +482,17 @@ export function mountSkillsIsland(id: string, snap: SkillsSnapshot,
 function ModalShell({ title, err, children, acts }:
   { title: string; err: string; children: React.ReactNode;
     acts: React.ReactNode }) {
-  return (<>
-    <h3>{title}</h3>
-    {children}
-    <p role="alert">{err}</p>
-    <div className="acts jc-card-acts">{acts}</div>
-  </>);
+  const ref = useRef<HTMLDivElement>(null);
+  useFocusTrap(ref, { initialFocus: "input, textarea, select" });
+  return (
+    <div ref={ref} role="dialog" aria-modal="true" aria-label={title}
+      tabIndex={-1}>
+      <h3>{title}</h3>
+      {children}
+      <p role="alert">{err}</p>
+      <div className="acts jc-card-acts">{acts}</div>
+    </div>
+  );
 }
 function SkillsModalView({ modal, live, bridge }:
   { modal: SkillsModal; live: boolean; bridge: SkillsBridge }) {
@@ -590,10 +593,10 @@ function SkillsModalView({ modal, live, bridge }:
         <p>{live ? "先登记名称与说明，启用与首跑另行审批。"
           : "演示模式只留本地内存。"}</p>
         <label>名称</label>
-        <input type="text" value={name}
+        <input aria-label="名称" type="text" value={name}
           onChange={(e) => setName(e.target.value)} />
         <label>说明</label>
-        <input type="text" value={desc}
+        <input aria-label="说明" type="text" value={desc}
           onChange={(e) => setDesc(e.target.value)} />
       </ModalShell>
     );
@@ -656,23 +659,23 @@ function SkillsModalView({ modal, live, bridge }:
         aria-label={editing ? "名称（不可改）" : "名称"}
         onChange={(e) => setName(e.target.value)} />
       <label>方式</label>
-      <select value={transport} onChange={(e) => setTransport(e.target.value)}>
+      <FormSelect value={transport} onValueChange={(v) => setTransport(v)} aria-label="传输方式">
         <option value="stdio">本机命令</option>
         <option value="http">网络地址</option>
-      </select>
+      </FormSelect>
       <label>命令（本机方式）</label>
-      <input type="text" value={command}
+      <input aria-label="命令（本机方式）" type="text" value={command}
         onChange={(e) => setCommand(e.target.value)} />
       <label>地址（网络方式）</label>
-      <input type="text" value={url}
+      <input aria-label="地址（网络方式）" type="text" value={url}
         onChange={(e) => setUrl(e.target.value)} />
       {mcpSpaces.length ? (<>
         <label>绑定空间（可选）</label>
-        <select value={spaceId} onChange={(e) => setSpaceId(e.target.value)}>
+        <FormSelect value={spaceId} onValueChange={(v) => setSpaceId(v)} searchable aria-label="绑定空间">
           <option value="">不绑（机主专用）</option>
           {mcpSpaces.map((s) => (
             <option key={s.spaceId} value={s.spaceId}>{s.name}</option>))}
-        </select>
+        </FormSelect>
       </>) : null}
     </ModalShell>
   );

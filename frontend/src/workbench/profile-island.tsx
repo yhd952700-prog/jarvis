@@ -12,7 +12,9 @@
 // bridge callbacks scoped to the employee's own Space by the host.
 // Styling lives in the single ui2 stylesheet — no component-local style.
 import React, { useEffect, useState } from "react";
+import { FormSelect } from "./form-island";
 import { createRoot } from "react-dom/client";
+import { EmptyState, LoadingSkeleton } from "./state-island";
 
 export interface ProfileData {
   id: string; name: string; desc: string; role: string; dept: string;
@@ -311,7 +313,7 @@ function ProfileView({ bridge, data, onEdit }: {
         {!bridge.live
           ? <p className="sub">原型模式未连接后端，精选记忆不显示假数据。</p>
           : !sections && !sectionsErr
-            ? <p className="sub">正在读取…</p>
+            ? <LoadingSkeleton label="正在读取…" rows={2} />
             : (
               <>
                 {(sectionsErr || sections?.curatedError) &&
@@ -322,7 +324,7 @@ function ProfileView({ bridge, data, onEdit }: {
                       <button type="button" className="chip" disabled={curBusy}
                         onClick={() => void curatedAct(() => bridge.removeCurated(t))}>删除</button>
                     </div>))
-                  : sections && !sections.curatedError && <p className="sub">暂无精选记忆。</p>}
+                  : sections && !sections.curatedError && <EmptyState text="暂无精选记忆。" />}
                 <label>新增精选记忆
                   <input value={curInput} placeholder="记一条精选记忆（有界，超限拒绝）"
                     onChange={(e) => setCurInput(e.target.value)} />
@@ -483,13 +485,13 @@ function ProfileEdit({ bridge, data, onSaved, onCancel }: {
   };
   const modelSelect = (id: string, value: string,
     onChange: (v: string) => void, disabledValue?: string) => (
-    <select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
+    <FormSelect id={id} value={value} onValueChange={(v) => onChange(v)} searchable aria-label="模型">
       {bridge.modelGroups.map((g) => g.label
         ? <optgroup key={g.label} label={g.label}>
             {g.options.map((o) => modelOption(o, disabledValue))}
           </optgroup>
         : g.options.map((o) => modelOption(o, disabledValue)))}
-    </select>
+    </FormSelect>
   );
   const setMainModel = (v: string) => {
     if (v !== "继承全局默认" && f.backupModel === v) {
@@ -564,12 +566,12 @@ function ProfileEdit({ bridge, data, onSaved, onCancel }: {
             <input id="fRole" value={f.role} onChange={(e) => set({ role: e.target.value })} />
           </label>
           <label>所属空间
-            <select id="fCompany" value={f.companyId}
-              onChange={(e) => set({ companyId: e.target.value })}>
+            <FormSelect id="fCompany" value={f.companyId}
+              onValueChange={(v) => set({ companyId: v })} searchable aria-label="所属空间">
               <option value="">暂不入职</option>
               {bridge.companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               <option value="__new">＋ 新建空间</option>
-            </select>
+            </FormSelect>
           </label>
           {f.companyId === "__new" && (
             <input id="fCompanyNew" placeholder="新空间名称" value={f.companyNewName}
@@ -590,11 +592,11 @@ function ProfileEdit({ bridge, data, onSaved, onCancel }: {
             </datalist>
           </details>
           <label>汇报对象
-            <select id="fBoss" value={f.parentAgentId}
-              onChange={(e) => set({ parentAgentId: e.target.value })}>
+            <FormSelect id="fBoss" value={f.parentAgentId}
+              onValueChange={(v) => set({ parentAgentId: v })} searchable aria-label="汇报对象">
               <option value="">直接向 Hughes 汇报</option>
               {bridge.bosses.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-            </select>
+            </FormSelect>
           </label>
           <label>生日</label>
           <div className="field-hint">{data.birthday || "未设置"}（创建日，不可修改）</div>
@@ -617,12 +619,12 @@ function ProfileEdit({ bridge, data, onSaved, onCancel }: {
                   {" "}连接后这里会出现真实模型名。</>}
           </div>
           <label>记忆范围
-            <select id="fMemoryScope" value={f.memoryScope}
-              onChange={(e) => set({ memoryScope: e.target.value })}>
+            <FormSelect id="fMemoryScope" value={f.memoryScope}
+              onValueChange={(v) => set({ memoryScope: v })} aria-label="记忆范围">
               <option value="private">私有：只属于它自己</option>
               <option value="department">部门：与同部门共享</option>
               <option value="global">全局：全团队共享</option>
-            </select>
+            </FormSelect>
           </label>
           <label>供应商标识（可选）
             <input id="fProviderId" value={f.providerId} placeholder="可空，创建后不可改" readOnly />
@@ -645,18 +647,18 @@ function ProfileEdit({ bridge, data, onSaved, onCancel }: {
         </>)}
         {sub(3, "安全与审批", <>
           <label>权限（它能做什么）
-            <select id="fPermProfile" value={f.permProfile}
-              onChange={(e) => set({ permProfile: e.target.value })}>
+            <FormSelect id="fPermProfile" value={f.permProfile}
+              onValueChange={(v) => set({ permProfile: v })} aria-label="权限档位">
               {["安全默认", "只读与拟稿", "开发工程师", "运营执行",
                 "全部开放（权限范围；保留边界审批不变）"]
                 .map((p) => <option key={p} value={p}>{p}</option>)}
-            </select>
+            </FormSelect>
           </label>
           <label>审批（做之前要不要等你批准）
-            <select id="fApproval" value={f.approval}
-              onChange={(e) => set({ approval: e.target.value })}>
+            <FormSelect id="fApproval" value={f.approval}
+              onValueChange={(v) => set({ approval: v })} aria-label="审批档位">
               {bridge.approvalOptions.map((p) => <option key={p} value={p}>{p}</option>)}
-            </select>
+            </FormSelect>
           </label>
           <div className="mh-note" id="approvalHint">{approvalHint(f.approval, bridge.live)}</div>
         </>)}
@@ -672,12 +674,12 @@ function ProfileEdit({ bridge, data, onSaved, onCancel }: {
               : <span className="field-hint">还没有其他员工，创建同事后可在这里勾选。</span>}
           </div>
           <label>协作范围（只同空间，禁跨空间）
-            <select id="fCollabScope" value={f.collabScope}
-              onChange={(e) => set({ collabScope: e.target.value })}>
+            <FormSelect id="fCollabScope" value={f.collabScope}
+              onValueChange={(v) => set({ collabScope: v })} aria-label="协作范围">
               <option value="same_space">同空间员工可协作</option>
               <option value="selected">只与指定员工协作</option>
               <option value="none">不协作</option>
-            </select>
+            </FormSelect>
           </label>
         </>)}
         {sub(5, "预算与限制", <>
@@ -698,8 +700,8 @@ function ProfileEdit({ bridge, data, onSaved, onCancel }: {
               ))}
           </div>
           <label>预算提醒（每月，只提醒不暂停）
-            <select id="fBudgetAlert" value={f.budgetAlert}
-              onChange={(e) => set({ budgetAlert: e.target.value })}>
+            <FormSelect id="fBudgetAlert" value={f.budgetAlert}
+              onValueChange={(v) => set({ budgetAlert: v })} aria-label="预算提醒">
               <option value="">跟随用量区全局阈值</option>
               <option value="0">不提醒</option>
               <option value="5">$5</option>
@@ -707,7 +709,7 @@ function ProfileEdit({ bridge, data, onSaved, onCancel }: {
               <option value="20">$20</option>
               <option value="50">$50</option>
               <option value="100">$100</option>
-            </select>
+            </FormSelect>
           </label>
         </>)}
       </details>
