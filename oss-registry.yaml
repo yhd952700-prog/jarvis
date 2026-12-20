@@ -967,9 +967,13 @@ components:
     import_name: pydantic_core
     license: "MIT"
     category: serialization
-    used: "no"
+    used: "yes"
     risk: low
-    action: "随包传递依赖（实测 2.46.5）；src/ 无直接 import。"
+    action: >-
+      JSON 编解码底座（src/common/json_codec 单出口直接 import，
+      pyproject 已直接声明 pydantic-core>=2.50.0、锁 2.50.4
+      requirements:574；第二十六批分片 A 声明审计订正旧 used:no
+      与实盘不符登记）。
   - name: pydantic-settings
     import_name: pydantic_settings
     license: "MIT"
@@ -1760,9 +1764,14 @@ components:
     import_name: pyasn1
     license: BSD-2-Clause
     category: runtime-transitive
-    used: "no"
+    used: "yes"
     risk: low
-    action: 保持；0.4.6 随包版本 0.6.5，传递依赖。
+    action: >-
+      ASN.1 DER 编解码唯一权威（2026-12-19 全球扩展第二十六批分片 A：
+      src/common/asn1_der 单出口真替换 trusted_timestamp/rfc3161_cms/
+      rfc3161_provider 三套手写 DER，规范 DER 重编码门 fail-closed；
+      随包锁 0.6.5 requirements:538/uv.lock 在册，此前传递依赖
+      used:no，pyproject 直接声明 pyasn1>=0.6.0，锁再生留合并协调员）。
 
   - name: pyasn1-modules
     import_name: pyasn1_modules

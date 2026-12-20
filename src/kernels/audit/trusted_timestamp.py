@@ -15,8 +15,8 @@ human-sovereignty audit trail needs.
 
 DESIGN -- honest, fail-closed, opt-in, dependency-declared
 ---------------------------------------------------------
-  * The timestamp request (``TimeStampReq``) is built with a SMALL, self-contained
-    pure-Python DER encoder (no third-party ASN.1 dependency). The attestation
+  * The timestamp request (``TimeStampReq``) is built via the single DER
+    authority ``src.common.asn1_der`` (pyasn1). The attestation
     payload bytes (the same bytes the RoT signature covers) are hashed
     (SHA-256) and sent to the TSA.
   * The TSA crypto operation (minting + verifying the RFC 3161 token) is
@@ -26,8 +26,9 @@ DESIGN -- honest, fail-closed, opt-in, dependency-declared
     instead point ``tsa_url`` at an HTTP RFC 3161 authority; the request is
     identical, only transport changes.
   * Token parsing (extracting ``genTime`` and pulling the token out of a
-    ``TimeStampResp``) is done with the same small DER walker -- no fragile
-    text scraping of ``openssl`` output.
+    ``TimeStampResp``) is done by the same DER authority (RFC 3161/5652
+    schema + canonical-DER gate) -- no fragile text scraping of
+    ``openssl`` output.
   * Verification dispatches the cryptographic check to ``openssl ts -verify``;
     we never claim "timestamped" unless that command returns 0.
 
@@ -52,228 +53,41 @@ from typing import List, Optional, Tuple
 
 #: SHA-256 OBJECT IDENTIFIER (2.16.840.1.101.3.4.2.1).
 _OID_SHA256 = "2.16.840.1.101.3.4.2.1"
-#: id-ct-TSTInfo content type (1.2.840.113549.1.9.16.1.4) -- used to spot the
-#: TimeStampToken inside a TimeStampResp.
-_OID_TST_INFO = "1.2.840.113549.1.9.16.1.4"
 
 
 # --------------------------------------------------------------------------- #
-# Minimal DER encoder (only what RFC 3161 TimeStampReq needs)
+# DER 编解码唯一权威：src.common.asn1_der（pyasn1，全球扩展第二十六批
+# 分片 A）。旧手写 DER 编码器/解析器已删：伪 OID 照编、负整数崩、
+# 不定长/尾随垃圾照收、截断裸 IndexError。以下 der_* 仅为既有调用面
+# 的薄别名，全部委托单出口 fail-closed。
 # --------------------------------------------------------------------------- #
-def _der_len(n: int) -> bytes:
-    if n < 0x80:
-        return bytes([n])
-    out: list[int] = []
-    while n:
-        out.insert(0, n & 0xFF)
-        n >>= 8
-    return bytes([0x80 | len(out)]) + bytes(out)
+from src.common.asn1_der import (
+    encode_boolean as der_boolean,
+    encode_generalized_time as der_generalized_time,
+    encode_integer as der_integer,
+    encode_null as der_null,
+    encode_octet_string as der_octet_string,
+    encode_oid as der_oid,
+    encode_sequence as der_sequence,
+)
+from src.common.asn1_der import (
+    extract_gen_time,
+    extract_token_from_response,
+)
+
+__all_der__ = [
+    "der_boolean",
+    "der_generalized_time",
+    "der_integer",
+    "der_null",
+    "der_octet_string",
+    "der_oid",
+    "der_sequence",
+    "extract_gen_time",
+    "extract_token_from_response",
+]
 
 
-def _der(tag: int, content: bytes) -> bytes:
-    return bytes([tag]) + _der_len(len(content)) + content
-
-
-def der_integer(i: int) -> bytes:
-    if i == 0:
-        body = b"\x00"
-    else:
-        body = i.to_bytes((i.bit_length() + 7) // 8 or 1, "big")
-        if body[0] & 0x80:
-            body = b"\x00" + body
-    return _der(0x02, body)
-
-
-def der_octet_string(s: bytes) -> bytes:
-    return _der(0x04, s)
-
-
-def der_sequence(*items: bytes) -> bytes:
-    return _der(0x30, b"".join(items))
-
-
-def der_null() -> bytes:
-    return _der(0x05, b"")
-
-
-def der_boolean(b: bool) -> bytes:
-    return _der(0x01, b"\xff" if b else b"\x00")
-
-
-def der_oid(oid: str) -> bytes:
-    parts = [int(x) for x in oid.split(".")]
-    first = 40 * parts[0] + parts[1]
-    enc: list[int] = []
-    remainder = [first] + parts[2:]
-    for p in remainder:
-        if p == 0:
-            enc.append(0)
-            continue
-        buf: list[int] = []
-        v = p
-        while v:
-            buf.insert(0, v & 0x7F)
-            v >>= 7
-        # Set the high bit on every byte EXCEPT the last (base-128).
-        for i in range(len(buf) - 1):
-            buf[i] |= 0x80
-        enc.extend(buf)
-    return _der(0x06, bytes(enc))
-
-
-def der_generalized_time(dt: _dt.datetime) -> bytes:
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=_dt.timezone.utc)
-    s = dt.astimezone(_dt.timezone.utc).strftime("%Y%m%d%H%M%SZ")
-    return _der(0x18, s.encode("ascii"))
-
-
-# --------------------------------------------------------------------------- #
-# Minimal DER parser (to extract genTime from a token / token from a response)
-# --------------------------------------------------------------------------- #
-def _read_der_length(data: bytes, i: int) -> Tuple[int, int]:
-    first = data[i]
-    if first < 0x80:
-        return first, i + 1
-    nbytes = first & 0x7F
-    length = 0
-    for j in range(nbytes):
-        length = (length << 8) | data[i + 1 + j]
-    return length, i + 1 + nbytes
-
-
-def _parse_der(data: bytes, i: int = 0):
-    tag = data[i]
-    length, j = _read_der_length(data, i + 1)
-    content_start = j
-    content_end = j + length
-    children = []
-    if tag & 0x20:  # constructed -> recurse
-        k = content_start
-        while k < content_end:
-            child, k = _parse_der(data, k)
-            children.append(child)
-    return (
-        {
-            "tag": tag,
-            "start": content_start,
-            "len": length,
-            "end": content_end,
-            "children": children,
-            "raw": data[content_start:content_end],
-            "full": data[i:content_end],
-        },
-        content_end,
-    )
-
-
-def _find_node(node: dict, pred) -> Optional[dict]:
-    if pred(node):
-        return node
-    for c in node.get("children", []):
-        r = _find_node(c, pred)
-        if r:
-            return r
-    return None
-
-
-def _extract_tstinfo(token_der: bytes) -> Optional[dict]:
-    """Locate the TSTInfo SEQUENCE inside an RFC 3161 TimeStampToken.
-
-    Token = ContentInfo -> SignedData -> EncapsulatedContentInfo
-    (eContent is [0] IMPLICIT OCTET STRING whose value is the TSTInfo DER).
-    """
-    root, _ = _parse_der(token_der)
-
-    def pred(n: dict) -> bool:
-        # An [0] EXPLICIT container (0xA0) holding an OCTET STRING (0x04) that
-        # itself parses as a SEQUENCE (0x30) == the TSTInfo.
-        if n["tag"] != 0xA0:
-            return False
-        for cc in n["children"]:
-            if cc["tag"] == 0x04:
-                try:
-                    inner, _ = _parse_der(cc["raw"])
-                    if inner["tag"] == 0x30:
-                        return True
-                except Exception:
-                    return False
-        return False
-
-    container = _find_node(root, pred)
-    if container is None:
-        return None
-    for cc in container["children"]:
-        if cc["tag"] == 0x04:
-            inner, _ = _parse_der(cc["raw"])
-            return inner
-    return None
-
-
-def _find_generalized_time(node: dict) -> Optional[_dt.datetime]:
-    for c in node.get("children", []):
-        if c["tag"] == 0x18:
-            return _parse_generalized_time(c["raw"])
-        if c["tag"] & 0x20:
-            r = _find_generalized_time(c)
-            if r:
-                return r
-    return None
-
-
-def _parse_generalized_time(raw: bytes) -> _dt.datetime:
-    s = raw.decode("ascii").strip()
-    # Accept 'YYYYMMDDHHMMSSZ' (and tolerate fractional seconds).
-    if s.endswith("Z"):
-        s = s[:-1]
-    if "." in s:
-        head, frac = s.split(".", 1)
-        frac = (frac + "000000")[:6]
-        s = head + "." + frac
-        return _dt.datetime.strptime(s, "%Y%m%d%H%M%S.%f").replace(
-            tzinfo=_dt.timezone.utc
-        )
-    return _dt.datetime.strptime(s, "%Y%m%d%H%M%S").replace(
-        tzinfo=_dt.timezone.utc
-    )
-
-
-def extract_gen_time(token_der: bytes) -> Optional[_dt.datetime]:
-    """Extract the TSTInfo genTime from a TimeStampToken, or None if not found."""
-    tstinfo = _extract_tstinfo(token_der)
-    if tstinfo is None:
-        return None
-    return _find_generalized_time(tstinfo)
-
-
-def _find_content_info(node: dict) -> Optional[dict]:
-    """Find the ContentInfo SEQUENCE (TimeStampToken) anywhere in a DER tree.
-
-    A ContentInfo is a SEQUENCE whose first child is an OID (the contentType).
-    This is robust to whether the token is wrapped in a ``[0]`` context tag or
-    appears directly, as both real and hand-built responses do.
-    """
-    if node["tag"] == 0x30 and node["children"] and node["children"][0]["tag"] == 0x06:
-        return node
-    for c in node.get("children", []):
-        r = _find_content_info(c)
-        if r:
-            return r
-    return None
-
-
-def extract_token_from_response(resp_der: bytes) -> Optional[bytes]:
-    """Pull the TimeStampToken (ContentInfo) out of a TimeStampResp DER blob."""
-    root, _ = _parse_der(resp_der)
-    node = _find_content_info(root)
-    if node is None:
-        return None
-    return node["full"]
-
-
-# --------------------------------------------------------------------------- #
-# TimeStampReq construction
-# --------------------------------------------------------------------------- #
 def build_timestamp_query(data: bytes, nonce: int) -> bytes:
     """Build an RFC 3161 TimeStampReq (version 1) over SHA-256(data)."""
     digest = hashlib.sha256(data).digest()
@@ -286,6 +100,7 @@ def build_timestamp_query(data: bytes, nonce: int) -> bytes:
         der_integer(nonce),
         der_boolean(True),
     )
+
 
 
 # --------------------------------------------------------------------------- #

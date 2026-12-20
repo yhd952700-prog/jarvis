@@ -34,16 +34,24 @@ from src.security.evidence import Rfc3161TimestampProvider, TimestampVerificatio
 # Offline DER fixtures (real, structurally valid)
 # ---------------------------------------------------------------------------
 
-def _make_timestamp_resp_fixture(gen_time: str) -> bytes:
-    """A minimal TimeStampResp-shaped DER containing a GeneralizedTime.
+def _make_timestamp_resp_fixture() -> bytes:
+    """A real TimeStampResp DER: ``SEQUENCE { PKIStatusInfo, ContentInfo }``.
 
-    Layout: ``SEQUENCE { GeneralizedTime }``. Real CMS/PKCS#7 SignedData trust
-    validation is phase 2; here we only need a structurally valid ``genTime``
-    so :meth:`Rfc3161TimestampProvider.parse_response` is exercised against a
-    blob that looks like a real response.
+    Built with the provider's own CMS builder (self-attested anchor) and
+    wrapped via the DER single exit. The previous fixture was a bare
+    ``SEQUENCE { GeneralizedTime }`` with a non-RFC3161 ``T``-separated
+    time that only the old byte-search parser accepted; parse_response
+    now goes through the RFC 3161/5652 schema gate (global26 shard A).
     """
-    gt = b"\x18" + bytes([len(gen_time)]) + gen_time.encode("ascii")
-    return b"\x30" + bytes([len(gt)]) + gt
+    from src.common.asn1_der import encode_integer, encode_sequence
+
+    provider = Rfc3161TimestampProvider()
+    token = provider.timestamp(b"fixture-artifact")
+    import base64
+
+    token_der = base64.b64decode(token.token)
+    status = encode_sequence(encode_integer(0))
+    return encode_sequence(status, token_der)
 
 
 def test_build_timestamp_request_is_valid_der() -> None:
@@ -58,9 +66,12 @@ def test_build_timestamp_request_is_valid_der() -> None:
 
 def test_parse_response_extracts_gen_time_from_fixture() -> None:
     p = Rfc3161TimestampProvider()
-    fixture = _make_timestamp_resp_fixture("20260925T120000Z")
+    fixture = _make_timestamp_resp_fixture()
     parsed = p.parse_response(fixture)
-    assert parsed["genTime"] == "20260925T120000Z"
+    # RFC 3161 GeneralizedTime: YYYYMMDDHHMMSSZ (no T separator).
+    assert len(parsed["genTime"]) == 15
+    assert parsed["genTime"].endswith("Z")
+    assert parsed["genTime"][:8].isdigit()
     assert parsed["time_tag"] == "GeneralizedTime"
 
 
