@@ -1051,6 +1051,16 @@ components:
           type: array
       title: BindingPut
       type: object
+    Body_barcode_decode_v1_barcode_decode_post:
+      properties:
+        file:
+          contentMediaType: application/octet-stream
+          title: File
+          type: string
+      required:
+      - file
+      title: Body_barcode_decode_v1_barcode_decode_post
+      type: object
     Body_expense_from_image_v1_ledger_expenses_from_image_post:
       properties:
         file:
@@ -1224,6 +1234,26 @@ components:
       required:
       - file
       title: Body_ocr_recognize_v1_ocr_recognize_post
+      type: object
+    Body_pdf_info_v1_pdf_info_post:
+      properties:
+        file:
+          contentMediaType: application/octet-stream
+          title: File
+          type: string
+      required:
+      - file
+      title: Body_pdf_info_v1_pdf_info_post
+      type: object
+    Body_pdf_render_v1_pdf_render_post:
+      properties:
+        file:
+          contentMediaType: application/octet-stream
+          title: File
+          type: string
+      required:
+      - file
+      title: Body_pdf_render_v1_pdf_render_post
       type: object
     Body_upgrade_skill_v1_skills__skill_id__upgrade_post:
       properties:
@@ -19101,6 +19131,67 @@ paths:
       summary: Stream Avatar State
       tags:
       - avatar-state
+  /v1/barcode/decode:
+    post:
+      operationId: barcode_decode_v1_barcode_decode_post
+      parameters:
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Body_barcode_decode_v1_barcode_decode_post'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Barcode Decode V1 Barcode Decode Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Barcode Decode
+      tags:
+      - media-tools
   /v1/be-suggest-c/status:
     get:
       operationId: be_suggest_c_status_v1_be_suggest_c_status_get
@@ -46690,6 +46781,143 @@ paths:
       summary: Owner Tasks
       tags:
       - owner
+  /v1/pdf/info:
+    post:
+      operationId: pdf_info_v1_pdf_info_post
+      parameters:
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Body_pdf_info_v1_pdf_info_post'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Pdf Info V1 Pdf Info Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Pdf Info
+      tags:
+      - media-tools
+  /v1/pdf/render:
+    post:
+      operationId: pdf_render_v1_pdf_render_post
+      parameters:
+      - in: query
+        name: page
+        required: false
+        schema:
+          default: 0
+          maximum: 10000
+          minimum: 0
+          title: Page
+          type: integer
+      - in: query
+        name: scale
+        required: false
+        schema:
+          default: 2.0
+          exclusiveMinimum: 0
+          maximum: 10
+          title: Scale
+          type: number
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Body_pdf_render_v1_pdf_render_post'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Pdf Render
+      tags:
+      - media-tools
   /v1/pet/settings:
     get:
       deprecated: true
