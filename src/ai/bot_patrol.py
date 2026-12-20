@@ -332,6 +332,7 @@ async def run_patrol_once(
     client: Any = None,
     goals: Optional[List[Dict[str, Any]]] = None,
     goal_stall_seconds: float = GOAL_STALL_SECONDS,
+    radar_scan: Optional[Callable[..., Any]] = None,
 ) -> Dict[str, Any]:
     """跑一轮巡检：判定每个泵 → 护栏内拉起 → 审计 + 通报 → 落盘。
 
@@ -528,6 +529,24 @@ async def run_patrol_once(
             entry.update({"verdict": "error", "action": "none", "error": type(exc).__name__})
         goal_report.append(entry)
 
+    # ── 机会与风险雷达（V3-V10前五项之三）：同巡检链一轮 ──
+    # 判定唯一权威在 opportunity_radar（numpy 异常/趋势、watchfiles
+    # 文件事件、goal_watch verdict 转发现）；先备方案再提醒，
+    # 不代执行、不绕审批。best-effort：雷达失败只记计数不拖垮巡检。
+    radar_report: Dict[str, Any] = {"fresh": 0, "opportunities": 0,
+                                    "risks": 0, "watches": 0, "errors": 0}
+    try:
+        if radar_scan is None:
+            from src.ai.opportunity_radar import scan_once as radar_scan
+        radar_out = radar_scan(goal_report=goal_report)
+        if asyncio.iscoroutine(radar_out):
+            radar_out = await radar_out
+        for key in radar_report:
+            radar_report[key] = int(radar_out.get(key) or 0)
+    except Exception:  # noqa: BLE001 - 雷达失败不拖垮巡检
+        logger.warning("opportunity radar scan failed", exc_info=True)
+        radar_report["errors"] += 1
+
     try:
         _save_state(state, state_path)
     except Exception:  # noqa: BLE001 - 落盘失败只记日志（护栏记忆丢失要在报告里如实标注）
@@ -540,6 +559,7 @@ async def run_patrol_once(
         "escalated": sum(1 for r in report if r.get("action") == "escalated"),
         "goals": goal_report,
         "goals_flagged": sum(1 for r in goal_report if r.get("action") == "notified"),
+        "radar": radar_report,
     }
 
 

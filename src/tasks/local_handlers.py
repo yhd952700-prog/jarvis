@@ -18,6 +18,9 @@ audit_reconciliation，本体在 `src/tasks/system_jobs.py`）也归这里
 * `jarvis.retention.daily` —— 每日自动清理（R5-24a，
   `src/data_retention.py`），每天本地时间 03:30 按保留期清理对话 /
   知识 / 工作流 / 简报四类过期数据，缺文件跳过；跑完自续排下一天。
+* `jarvis.memory.sleep.daily` —— 记忆睡眠整理（V3-V10 前五项之二），
+  每天本地时间 03:45 逐 Space 合并近重复/删过期/沉淀偏好决定
+  （kernels/memory 唯一权威）；跑完自续排下一天。
 * `jarvis.email.poll` —— 邮件规则轮询（`src/ai/email_rules.py`），
   周期拉 Gmail 未读按规则建草稿计划；开关默认关、Google 没接通时
   如实跳过，只按间隔重新入队自己。
@@ -81,6 +84,12 @@ RETENTION_JOB = "jarvis.retention.daily"
 RETENTION_JOB_KEY_PREFIX = "jarvis.retention.daily"
 RETENTION_HOUR = 3
 RETENTION_MINUTE = 30
+
+#: 记忆睡眠整理：每天本地时间 03:45（避开 03:00 备份、03:30 清理）。
+MEMORY_SLEEP_JOB = "jarvis.memory.sleep.daily"
+MEMORY_SLEEP_JOB_KEY_PREFIX = "jarvis.memory.sleep.daily"
+MEMORY_SLEEP_HOUR = 3
+MEMORY_SLEEP_MINUTE = 45
 
 EMAIL_POLL_JOB = "jarvis.email.poll"
 EMAIL_POLL_KEY_PREFIX = "jarvis.email.poll"
@@ -477,6 +486,75 @@ async def retention_daily(
     return {**result, "next_run_at": next_run_at.isoformat()}
 
 
+def next_daily_memory_sleep_run(now: Optional[datetime] = None) -> datetime:
+    """下一个本地时间 03:45（避开 03:00 备份与 03:30 保留清理）。"""
+    tz = local_timezone()
+    current = now or datetime.now(timezone.utc)
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=timezone.utc)
+    current = current.astimezone(tz)
+    target = current.replace(
+        hour=MEMORY_SLEEP_HOUR, minute=MEMORY_SLEEP_MINUTE,
+        second=0, microsecond=0,
+    )
+    if target <= current:
+        target += timedelta(days=1)
+    return target
+
+
+def _memory_sleep_job_key(run_at: datetime) -> str:
+    return f"{MEMORY_SLEEP_JOB_KEY_PREFIX}:{run_at.date().isoformat()}"
+
+
+def run_memory_sleep_all_spaces() -> Dict[str, Any]:
+    """逐 Space 桶睡眠整理（kernels/memory 唯一权威，绝不跨桶合并）。"""
+    from src.kernels.memory import get_memory_kernel
+
+    kernel = get_memory_kernel()
+    totals = {
+        "spaces": 0, "scanned": 0, "expired_removed": 0,
+        "merged_clusters": 0, "merged_away": 0,
+        "preference_sedimented": 0, "bad_rows_skipped": 0,
+    }
+    for space_id in kernel.space_ids():
+        result = kernel.sleep_consolidate(space_id=space_id)
+        totals["spaces"] += 1
+        for key in totals:
+            if key != "spaces":
+                totals[key] += int(result.get(key) or 0)
+    return totals
+
+
+async def memory_sleep_daily(
+    scheduler: LocalScheduler,
+    **_: Any,
+) -> Dict[str, Any]:
+    """每夜记忆睡眠整理，并自续排下一天 03:45（先排后跑，失败不断链）。"""
+    next_run_at = next_daily_memory_sleep_run(scheduler.now())
+    await scheduler.enqueue_async(
+        MEMORY_SLEEP_JOB,
+        run_at=next_run_at,
+        job_key=_memory_sleep_job_key(next_run_at),
+        payload={},
+    )
+    try:
+        result = await asyncio.to_thread(run_memory_sleep_all_spaces)
+    except Exception as exc:  # noqa: BLE001 - 失败进死信，不能静默
+        logger.exception("记忆睡眠整理失败：%s", exc)
+        scheduler.audit_event(
+            "local_scheduler.memory_sleep.daily",
+            "error",
+            {"error": str(exc), "scheduler_owner": scheduler.owner},
+        )
+        raise
+    scheduler.audit_event(
+        "local_scheduler.memory_sleep.daily",
+        "success",
+        {"counts": result, "scheduler_owner": scheduler.owner},
+    )
+    return {**result, "next_run_at": next_run_at.isoformat()}
+
+
 def email_poll_interval_seconds() -> float:
     """``JARVIS_EMAIL_POLL_INTERVAL`` in seconds (default 900, min 60)."""
     raw = os.environ.get("JARVIS_EMAIL_POLL_INTERVAL")
@@ -774,6 +852,8 @@ def local_job_manifest() -> tuple:
                      True, "_seed_daily_backup", 2),
         LocalJobSpec(RETENTION_JOB, "_make_retention_handler",
                      True, "_seed_retention", 3),
+        LocalJobSpec(MEMORY_SLEEP_JOB, "_make_memory_sleep_handler",
+                     True, "_seed_memory_sleep", 8),
         LocalJobSpec(EMAIL_POLL_JOB, "_make_email_poll_handler",
                      True, "seed_email_poll", 4),
         LocalJobSpec(ROUTINE_TRIGGERS_JOB,
@@ -834,6 +914,15 @@ def _seed_retention(scheduler: LocalScheduler) -> int:
     return scheduler.enqueue(
         RETENTION_JOB, run_at=run_at,
         job_key=_retention_job_key(run_at), payload={})
+
+
+
+def _seed_memory_sleep(scheduler: LocalScheduler) -> int:
+    """记忆睡眠整理播种：首启排到下一个本地时间 03:45。"""
+    run_at = next_daily_memory_sleep_run(scheduler.now())
+    return scheduler.enqueue(
+        MEMORY_SLEEP_JOB, run_at=run_at,
+        job_key=_memory_sleep_job_key(run_at), payload={})
 
 
 def register_local_jobs(
@@ -1065,6 +1154,14 @@ def _make_daily_backup_handler(scheduler: LocalScheduler):
 def _make_retention_handler(scheduler: LocalScheduler):
     async def handler(**payload: Any) -> Dict[str, Any]:
         return await retention_daily(scheduler, **payload)
+
+    return handler
+
+
+
+def _make_memory_sleep_handler(scheduler: LocalScheduler):
+    async def handler(**payload: Any) -> Dict[str, Any]:
+        return await memory_sleep_daily(scheduler, **payload)
 
     return handler
 
