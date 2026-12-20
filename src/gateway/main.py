@@ -4237,6 +4237,11 @@ def get_app() -> FastAPI:
 
     app.include_router(f_voice_router, dependencies=[Depends(_require_human)])
     app.include_router(f_ocr_router, dependencies=[Depends(_require_human)])
+    # be-add2 分片 B：条码解码（zxing-cpp）/ PDF 页图渲染（pypdfium2）；
+    # 路由内另做 owner+Space 门（space_id 服务端验成员）。
+    from .media_tools import router as media_tools_router
+
+    app.include_router(media_tools_router, dependencies=[Depends(_require_human)])
     app.include_router(f_calendar_router, dependencies=[Depends(_require_human)])
     app.include_router(f_ledger_router, dependencies=[Depends(_require_human)])
 

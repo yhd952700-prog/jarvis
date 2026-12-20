@@ -394,6 +394,13 @@ dependencies = [
     # 无 Pillow 也能输出 SVG；缺失时惰性导入失败，前端退到手动输入密钥
     # （见 src/gateway/totp.py qr_svg_data_uri），绝不因此拦住设置。
     "segno>=1.6.0",
+    # zxing-cpp：条码/二维码解码唯一权威（2026-12-20 后端新增第二批
+    # 分片 B 真装入；Apache-2.0，实测 3.2.2，wheel 1.1MiB，单出口
+    # src/common/barcode_decode.py，结果只回文本+格式；生成面仍 segno
+    # 不双写，pyzbar 依赖 zbar LGPL 登记不装）。体积评估：原生轮子
+    # 约 2MB 安装体积、生产 API 路径，入核心依赖不设 extra 分档；
+    # 懒导入，缺失时端点 503 不编结果。锁/SBOM 再生归合并协调员。
+    "zxing-cpp>=3.0.0,<4.0.0",
     # TOTP 唯一权威（第十九批分片 A）：pyotp 此前只在 [security] extra，
     # gateway/security 两处手写 RFC 6238 并存。升基础依赖，单出口
     # src/common/totp_core.py 全委托、删手写 HMAC 回退（锁已有 2.10.0，
@@ -485,6 +492,15 @@ dependencies = [
     # 第二十七批分片 A 真替换手写解析器，lxml 声明见上）。
     # 三者均已登记 oss-registry.yaml；requirements.txt 已锁定实测版本。
     "pypdf>=5.0.0",
+    # pypdfium2：PDF 页图渲染唯一权威（2026-12-20 后端新增第二批
+    # 分片 B 真装入；本体 BSD-3-Clause、PDFium Apache-2.0、文档
+    # CC-BY-4.0 不随运行期面，捆绑原生依赖均为宽松许可、全文随
+    # wheel dist-info/licenses；实测 5.15.2，wheel 3.8MiB，单出口
+    # src/common/pdf_render.py）。分工：文本层 pypdf、渲染 pypdfium2，
+    # pdfium 文本 API 不暴露不双写；扫描 PDF 渲染+OCR、文档预览走
+    # 此面。体积评估：安装约 8MB、知识摄入生产路径，入核心依赖不
+    # 设 extra 分档；懒导入缺失 503。锁/SBOM 再生归合并协调员。
+    "pypdfium2>=5.0.0,<6.0.0",
     "python-docx>=1.1.0",
     # ---- 文档全格式解析（全球新缺口分片 A，2026-12-19；单一提取出口
     # src/knowledge/extractors.py，企业 KB 手写 XLSX 解析已删）----
