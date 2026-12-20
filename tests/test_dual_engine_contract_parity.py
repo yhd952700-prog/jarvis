@@ -248,6 +248,21 @@ def test_contract_ci_covers_all_dual_engine_tests():
                     "src/integrations/*/THIRD_PARTY_NOTICES.md",
                     "packaging/licenses/**"):
         assert workflow.count(f'"{surface}"') == 2, surface
+    # Fourteenth C: the Python adapter call sites the contract
+    # suites import (member/email policy, rakazo email/message
+    # adapters, paperclip budget, hermes skill draft) must
+    # trigger this workflow like the tasks/gateway/workflow/
+    # computer call sites already did -- drift there merged
+    # without the contract ever running.
+    for surface in ("src/company_space/member_policy.py",
+                    "src/company_space/email_policy.py",
+                    "src/company_space/roles.py",
+                    "src/integrations/rakazo/email_typo.py",
+                    "src/integrations/rakazo/organization_domains.py",
+                    "src/integrations/rakazo/message_pages.py",
+                    "src/integrations/paperclip/budget_policy.py",
+                    "src/integrations/hermes/skill_draft.py"):
+        assert workflow.count(f'"{surface}"') == 2, surface
     run_list = workflow.split("-m pytest", 1)[1]
     for name in ("test_installer_required_files.py",
                  "test_toolchain_pins.py",

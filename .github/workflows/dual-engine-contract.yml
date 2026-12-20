@@ -66,6 +66,14 @@ on:
       - "src/integrations/*/NOTICE.txt"
       - "src/integrations/*/THIRD_PARTY_NOTICES.md"
       - "packaging/licenses/**"
+      - "src/company_space/member_policy.py"
+      - "src/company_space/email_policy.py"
+      - "src/company_space/roles.py"
+      - "src/integrations/rakazo/email_typo.py"
+      - "src/integrations/rakazo/organization_domains.py"
+      - "src/integrations/rakazo/message_pages.py"
+      - "src/integrations/paperclip/budget_policy.py"
+      - "src/integrations/hermes/skill_draft.py"
   pull_request:
     paths:
       - "sidecar/**"
@@ -124,6 +132,14 @@ on:
       - "src/integrations/*/NOTICE.txt"
       - "src/integrations/*/THIRD_PARTY_NOTICES.md"
       - "packaging/licenses/**"
+      - "src/company_space/member_policy.py"
+      - "src/company_space/email_policy.py"
+      - "src/company_space/roles.py"
+      - "src/integrations/rakazo/email_typo.py"
+      - "src/integrations/rakazo/organization_domains.py"
+      - "src/integrations/rakazo/message_pages.py"
+      - "src/integrations/paperclip/budget_policy.py"
+      - "src/integrations/hermes/skill_draft.py"
   workflow_dispatch:
 
 permissions:

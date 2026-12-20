@@ -97,6 +97,12 @@ def _exact_keys(label: str, section: Mapping[str, Any],
             f"got {sorted(str(k) for k in section)}")
 
 
+def _nonblank(value: Any) -> bool:
+    """Text registration must carry content (fourteenth C):
+    whitespace-only strings passed every non-empty text gate."""
+    return isinstance(value, str) and bool(value.strip())
+
+
 def validate_manifest(manifest: Any) -> list[str]:
     """返回错误列表，空=合格。任何结构不确定都算错误（fail-closed）。"""
     errors: list[str] = []
@@ -120,7 +126,7 @@ def validate_manifest(manifest: Any) -> list[str]:
         errors.append("python.license must be 'PSF-2.0'")
     # 文本登记字段须为非空字符串（第十二批 C：local_gap=123
     # 等非字符串登记此前放行，登记面漂移无门）。
-    if not isinstance(python.get("note"), str) or not python.get("note"):
+    if not _nonblank(python.get("note")):
         errors.append("python.note must be a non-empty string")
 
     node = _section(manifest, "node", errors)
@@ -195,7 +201,7 @@ def validate_manifest(manifest: Any) -> list[str]:
                       "'runtime-node/LICENSE'")
 
     for field in ("local_gap", "sha256_note"):
-        if not isinstance(node.get(field), str) or not node.get(field):
+        if not _nonblank(node.get(field)):
             errors.append(f"node.{field} must be a non-empty string")
     if tuple(node.get("pin_surfaces") or ()) != (
             "packaging/dual-engine-manifest.json",
@@ -232,12 +238,23 @@ def validate_manifest(manifest: Any) -> list[str]:
             "compliance/DUAL-ENGINE-SBOM.json"):
         errors.append("bundling.payload_paths must be the registered "
                       "dual-engine payload set")
-    if not isinstance(bundling.get("formal_package_built"), bool):
-        errors.append("bundling.formal_package_built must be a bool "
-                      "(honest registration, currently false)")
-    for field in ("staged_by", "node_runtime_source", "note"):
-        if not isinstance(bundling.get(field), str) or \
-                not bundling.get(field):
+    # Honest registration (fourteenth C): no formal package has
+    # been built; manifest+SBOM drifting to true together passed
+    # every gate while stage still records False. Flipping this
+    # requires the formal-build change to update the validator
+    # in the same commit (fail-closed, not a silent claim).
+    if bundling.get("formal_package_built") is not False:
+        errors.append("bundling.formal_package_built must be false "
+                      "(no formal package built yet)")
+    if bundling.get("staged_by") != (
+            "packaging/stage_payload.py copy_sidecar (Windows payload "
+            "require_node_runtime=True; Linux probe tree copies "
+            "sidecar sources, node runtime recorded as Windows-only "
+            "skip)"):
+        errors.append("bundling.staged_by must register the "
+                      "stage_payload copy_sidecar mechanism")
+    for field in ("node_runtime_source", "note"):
+        if not _nonblank(bundling.get(field)):
             errors.append(
                 f"bundling.{field} must be a non-empty string")
 
@@ -263,8 +280,13 @@ def validate_manifest(manifest: Any) -> list[str]:
                       "registered four checks (Space probe included)")
     timeout = health.get("timeout_seconds")
     if not isinstance(timeout, (int, float)) or isinstance(timeout, bool) \
-            or not math.isfinite(timeout) or timeout <= 0:
-        errors.append("upgrade.health_gate.timeout_seconds must be > 0")
+            or not math.isfinite(timeout) \
+            or not 1 <= timeout <= 3600:
+        # Bounds (fourteenth C): 0.0001s or 1e9s both passed --
+        # a health gate that times out instantly or never is
+        # no gate. Registered value is 60.
+        errors.append("upgrade.health_gate.timeout_seconds must be "
+                      "within [1, 3600]")
 
     authority = _section(manifest, "authority", errors)
     # 清单登记的是 AUTHORITY_DECLARATION 的七键子集（permission/
@@ -330,11 +352,38 @@ def _reject_constant(name: str) -> Any:
     raise ValueError(f"non-JSON constant {name}")
 
 
+def _reject_surrogates(value: Any) -> None:
+    """Lone-surrogate strings refuse (fourteenth C, same rule as
+    packaging.dual_engine_payload.strict_json_loads; src cannot
+    import packaging, so the check lives with each parser)."""
+    if isinstance(value, str):
+        index = 0
+        while index < len(value):
+            code = ord(value[index])
+            if 0xD800 <= code <= 0xDBFF:
+                if index + 1 >= len(value) or not (
+                        0xDC00 <= ord(value[index + 1]) <= 0xDFFF):
+                    raise ValueError("lone surrogate in JSON string")
+                index += 2
+                continue
+            if 0xDC00 <= code <= 0xDFFF:
+                raise ValueError("lone surrogate in JSON string")
+            index += 1
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            _reject_surrogates(key)
+            _reject_surrogates(item)
+    elif isinstance(value, list):
+        for item in value:
+            _reject_surrogates(item)
+
+
 def load_manifest(path: str | Path) -> dict[str, Any]:
     data = json.loads(
         Path(path).read_text(encoding="utf-8"),
         object_pairs_hook=_strict_object,
         parse_constant=_reject_constant)
+    _reject_surrogates(data)
     if not isinstance(data, dict):
         raise ValueError("manifest must be a JSON object")
     return data
