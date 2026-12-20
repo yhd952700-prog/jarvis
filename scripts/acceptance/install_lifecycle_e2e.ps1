@@ -344,6 +344,19 @@ foreach ($rel in @('runtime\python.exe', 'runtime\pythonw.exe', 'scripts\jarvis_
                    'install-manifest.json', 'data-dir.txt', 'unins000.exe')) {
     if (-not (Test-Path -LiteralPath (Join-Path $InstallDir $rel))) { $problems += "缺 $rel" }
 }
+# 双引擎随包六件（第二十批 C）：manifest payload_paths 六项在安装树
+# 里的代表件，真安装后逐项核对——此前 L01 不验，Inno 漏装/隔离
+# 双引擎文件时生命周期 E2E 仍报 PASS。
+# DUAL-ENGINE-REQUIRED-BEGIN
+foreach ($rel in @('sidecar\src\server.ts',
+                   'go-engine\bin\jarvis-go-engine.exe',
+                   'runtime-node\node.exe',
+                   'runtime-node\LICENSE',
+                   'packaging\dual-engine-manifest.json',
+                   'compliance\DUAL-ENGINE-SBOM.json')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $InstallDir $rel))) { $problems += "缺双引擎件 $rel" }
+}
+# DUAL-ENGINE-REQUIRED-END
 $marker = ''
 $markerPath = Join-Path $InstallDir 'data-dir.txt'
 if (Test-Path -LiteralPath $markerPath) {

@@ -450,6 +450,21 @@
       "sbom_component_name": "jarvis-go-engine",
       "type": "first_party",
       "version": "1.0.0"
+    },
+    {
+      "delete_old": "src/intel/proposals.py Python judgement deleted (licence not adoptable never adoptable/borrow only, missing/fake adopt, partial adapt, no gap borrow, effort/risk/summary texts); module is now adapter over src/dual_engine/intel_proposal.py (GitHub fetching, gap analysis, proposal persistence and report assembly stay Python single truth; candidate name/repo, licence conclusion and gap statuses are public repository metadata crossing IPC, never user content), sidecar unavailable fails closed (scan raises), never a fabricated proposal",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-intel-proposal",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS intel-proposal rules moved verbatim (2867-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/intel-proposal.ts (IPC intel.proposal; Python adapter src/dual_engine/intel_proposal.py + src/intel/proposals.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-intel-proposal",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

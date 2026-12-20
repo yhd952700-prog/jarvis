@@ -2360,3 +2360,165 @@ def test_cold_start_ms_and_huge_line_diagnostics_honest(tmp_path):
         assert all(len(d) <= 1014 for d in sup.diagnostics())
     finally:
         sup.stop()
+
+
+def _pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except (ProcessLookupError, PermissionError):
+        return False
+    return True
+
+
+@pytest.mark.skipif(os.name != "posix", reason="process groups are POSIX")
+def test_spawn_failure_kill_sweeps_grandchild_process_group(tmp_path):
+    """Regression (20B): the child runs in its own session, but the
+    kill path signalled only the child pid — a grandchild the
+    sidecar spawned survived a spawn-failure kill (and likewise a
+    graceful shutdown / emergency stop) as an orphan outside
+    supervision. Kill/shutdown now sweep the whole process group."""
+    entry_dir = tmp_path / "src"
+    entry_dir.mkdir()
+    entry = entry_dir / "server.ts"
+    entry.write_text(
+        'import {spawn} from "node:child_process";\n'
+        'import * as fs from "node:fs";\n'
+        'const gc = spawn(process.execPath,'
+        ' ["-e", "setTimeout(()=>{},60000)"], {stdio: "ignore"});\n'
+        'fs.writeFileSync(new URL("./gc.pid", import.meta.url),'
+        ' String(gc.pid));\n'
+        'import * as readline from "node:readline";\n'
+        'const rl = readline.createInterface({input: process.stdin});\n'
+        'rl.once("line", () => {\n'
+        '  console.log(JSON.stringify({event: "ready",'
+        'host: "127.0.0.1", port: 9, pid: process.pid,'
+        'protocol: "x", sidecar_version: "y",'
+        'node_version: process.version}));\n'
+        '});\n'
+        'setTimeout(()=>{}, 60000);\n',
+        encoding="utf-8")
+    sup = SidecarSupervisor(SidecarConfig(
+        server_entry=entry, startup_timeout_s=8.0,
+        shutdown_grace_s=1.0))
+    gc_pid = None
+    try:
+        with pytest.raises(SidecarError):
+            sup.start()
+        gc_pid = int((entry_dir / "gc.pid").read_text(encoding="utf-8"))
+        assert wait_until(lambda: not _pid_alive(gc_pid),
+                          timeout_s=5.0), "grandchild orphan survived kill"
+    finally:
+        sup.stop()
+        if gc_pid is not None and _pid_alive(gc_pid):
+            os.kill(gc_pid, signal.SIGKILL)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="process groups are POSIX")
+def test_graceful_shutdown_sweeps_grandchild_process_group(tmp_path):
+    """Regression (20B) shutdown twin: the child exits gracefully
+    on stdin EOF while its grandchild keeps running — shutdown
+    reported success and left the grandchild orphaned."""
+    import subprocess as sp
+
+    from src.dual_engine.supervisor import _Child
+
+    pid_file = tmp_path / "gc.pid"
+    proc = sp.Popen(
+        ["/bin/sh", "-c",
+         f"sleep 60 & echo $! > {pid_file}; cat > /dev/null; exit 0"],
+        stdin=sp.PIPE, stdout=sp.DEVNULL, stderr=sp.DEVNULL,
+        start_new_session=True)
+    assert wait_until(lambda: pid_file.exists(), timeout_s=5.0)
+    gc_pid = int(pid_file.read_text(encoding="utf-8"))
+    sup = SidecarSupervisor(SidecarConfig(shutdown_grace_s=2.0))
+    try:
+        assert sup._shutdown_child(_Child(proc=proc, token="t" * 64))
+        assert wait_until(lambda: not _pid_alive(gc_pid),
+                          timeout_s=5.0), "grandchild orphan survived"
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        if _pid_alive(gc_pid):
+            os.kill(gc_pid, signal.SIGKILL)
+
+
+def test_verify_node_output_bounded_not_captured_whole(tmp_path):
+    """Regression (20B): _verify_node captured --version output
+    unbounded; a corrupt/fake runtime flooding stdout was read
+    whole into memory before any version check. The verify read
+    is now capped and the flooding runtime is refused fast."""
+    fake = tmp_path / "fakenode"
+    fake.write_text(
+        "#!/bin/sh\n"
+        "i=0; while [ $i -lt 200000 ]; do "
+        "echo 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'; i=$((i+1)); done\n"
+        "echo v24.24.0\n",
+        encoding="utf-8")
+    fake.chmod(0o755)
+    sup = SidecarSupervisor(SidecarConfig(
+        node_executable=str(fake), startup_timeout_s=10.0,
+        shutdown_grace_s=1.0))
+    started = time.monotonic()
+    with pytest.raises(SidecarError) as exc:
+        sup.start()
+    assert time.monotonic() - started < 8.0
+    assert "output" in exc.value.message, exc.value.message
+    assert sup.state is SupervisorState.FAILED
+
+
+def test_diagnostic_token_fragment_across_chunks_redacted():
+    """Regression (20B): 64KiB chunked pumps split a token the
+    child echoes across chunk boundaries; whole-string redaction
+    missed both halves and the second half landed verbatim in
+    diagnostics (and from there in last_error/status)."""
+    from src.dual_engine.supervisor import _Child
+
+    sup = SidecarSupervisor(FAST)
+    token = "a" * 32 + "b" * 32
+    child = _Child(proc=None, token=token)  # type: ignore[arg-type]
+    sup._record_diagnostic(child, "x" * 100 + token[:32])
+    sup._record_diagnostic(child, token[32:] + "y" * 10)
+    joined = "\n".join(sup.diagnostics())
+    assert token[:32] not in joined
+    assert token[32:] not in joined
+    assert "[redacted]" in joined
+
+
+def test_failed_restart_clears_stale_cold_start(tmp_path):
+    """Regression (20B): cold_start_ms kept describing the previous
+    child after a manual restart failed and no child was running
+    (the 19B respawn re-measure twin on the start path)."""
+    sup = SidecarSupervisor(FAST)
+    sup.start()
+    try:
+        assert sup.cold_start_ms is not None
+        assert sup.cold_start_ms > 0
+        sup._config = SidecarConfig(
+            server_entry=tmp_path / "nope.ts",
+            startup_timeout_s=3.0, shutdown_grace_s=1.0)
+        with pytest.raises(SidecarError):
+            sup.restart()
+        status = sup.status()
+        assert status["state"] == "failed"
+        assert status["cold_start_ms"] is None, status
+    finally:
+        sup.stop()
+
+
+def test_verify_node_env_allowlist_no_parent_secret(tmp_path, monkeypatch):
+    """Regression (20B): _verify_node inherited the full parent
+    environment while spawn used the allowlist — a fake/corrupt
+    runtime could read parent credentials at --version time."""
+    fake = tmp_path / "fakenode"
+    fake.write_text(
+        "#!/bin/sh\n"
+        "if [ -n \"$JARVIS_TEST_SECRET\" ]; then echo leaked; "
+        "else echo v24.24.0; fi\n",
+        encoding="utf-8")
+    fake.chmod(0o755)
+    monkeypatch.setenv("JARVIS_TEST_SECRET", "s3cret")
+    sup = SidecarSupervisor(SidecarConfig(
+        node_executable=str(fake), startup_timeout_s=5.0,
+        shutdown_grace_s=1.0))
+    sup._verify_node()  # must see the allowlist env, not the secret
+    assert sup.node_version == "v24.24.0"

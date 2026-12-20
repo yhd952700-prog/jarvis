@@ -197,6 +197,12 @@ Type: filesandordirs; Name: "{app}\console\assets"
 ; rig/图标/sw.js 等旧文件残留被根入口或 Service Worker 命中。程序目录内
 ; 无用户数据（数据在 {code:GetDataDir}），清空安全。
 Type: filesandordirs; Name: "{app}\ui2-workbench"
+; 双引擎三根同理（第二十批 C）：sidecar 源码集、Go 引擎二进制、
+; 钉版 Node 运行时都是组装门精确集，覆盖升级前整根清空，避免新版
+; 已删除的旧 TS 核心/旧二进制残留与新版混跑（程序目录无用户数据）。
+Type: filesandordirs; Name: "{app}\sidecar"
+Type: filesandordirs; Name: "{app}\go-engine"
+Type: filesandordirs; Name: "{app}\runtime-node"
 ; 开始菜单组是**固定名字**：上一次安装（包括用 /DIR= 指向临时目录的验收安装）
 ; 留下的快捷方式会原样指向旧目录，点开始菜单就拉起另一份副本、另一个数据目录。
 ; 安装/升级前整组清掉，随后由 [Icons] 按当前 {app} 重新创建。
@@ -1577,6 +1583,55 @@ begin
   end;
 end;
 
+
+{ 装后必备文件核对（第二十批 C）：与 diagnostics.py
+  _INSTALL_REQUIRED_ENTRIES 单一清单逐项一致（NSI/PS1/stage 同口径，
+  tests/test_installer_required_files.py 钉住五面）。杀毒软件隔离
+  node.exe / Go 引擎二进制等文件时，Inno 复制本身不报错——装后逐项
+  核对并明确提示，避免用户装完才发现双引擎 fail-closed 不可用。 }
+procedure CheckRequiredFiles;
+var
+  RequiredFiles: TArrayOfString;
+  Missing: String;
+  I: Integer;
+begin
+  { ; REQUIRED-FILES-CHECK-BEGIN }
+  SetArrayLength(RequiredFiles, 17);
+  RequiredFiles[0] := 'src\__init__.py';
+  RequiredFiles[1] := 'src\gateway\__init__.py';
+  RequiredFiles[2] := 'src\desktop\__init__.py';
+  RequiredFiles[3] := 'config\logging.yaml';
+  RequiredFiles[4] := 'Jarvis.bat';
+  RequiredFiles[5] := 'runtime\python.exe';
+  RequiredFiles[6] := 'runtime\pythonw.exe';
+  RequiredFiles[7] := 'scripts\jarvis_desktop.py';
+  RequiredFiles[8] := 'console\index.html';
+  RequiredFiles[9] := 'ui2-workbench\index.html';
+  RequiredFiles[10] := 'START-HERE.txt';
+  RequiredFiles[11] := 'sidecar\src\server.ts';
+  RequiredFiles[12] := 'go-engine\bin\jarvis-go-engine.exe';
+  RequiredFiles[13] := 'runtime-node\node.exe';
+  RequiredFiles[14] := 'runtime-node\LICENSE';
+  RequiredFiles[15] := 'packaging\dual-engine-manifest.json';
+  RequiredFiles[16] := 'compliance\DUAL-ENGINE-SBOM.json';
+  { ; REQUIRED-FILES-CHECK-END }
+  Missing := '';
+  for I := 0 to GetArrayLength(RequiredFiles) - 1 do
+  begin
+    if not FileExists(ExpandConstant('{app}') + '\' + RequiredFiles[I]) then
+    begin
+      Log('安装不完整：缺少 ' + RequiredFiles[I]);
+      if Missing <> '' then
+        Missing := Missing + #13#10;
+      Missing := Missing + RequiredFiles[I];
+    end;
+  end;
+  if Missing <> '' then
+    MsgBox('安装不完整：缺少以下文件：' + #13#10 + Missing + #13#10 +
+      '请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。',
+      mbError, MB_OK);
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Marker: TArrayOfString;
@@ -1594,6 +1649,7 @@ begin
     SetArrayLength(Marker, 1);
     Marker[0] := ResolvedDataDir;
     SaveStringsToUTF8File(ExpandConstant('{app}') + '\data-dir.txt', Marker, False);
+    CheckRequiredFiles;
     { 安装器自己回读 marker 时走 ReadDataDirMarker（UTF8Decode + 往返校验），
       能解 UTF-8（带/不带 BOM）与旧版 ANSI；同一份路径另存到卸载键 DataDir
       （REG_SZ，Unicode 原生），供覆盖升级与卸载读取。两处都由同一次解析结果

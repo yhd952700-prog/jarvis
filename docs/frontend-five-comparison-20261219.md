@@ -1916,3 +1916,55 @@ bundle 354,456B、sync 双入口 md5 相等；pytest 见
 JOURNAL-frontend-five-fusion fe23 片A条。未动固定名/
 staging/releases/latest，未正式发布，enterprise/ee 未碰。
 待串行合并。
+
+## 第二十四批片A fe24/buttons（基线 79de371e）
+
+防合并丢失全量核对：基线 adapter 395 键唯一无重复（fe23 的
+394 + v3d 合并新增 ocrStatus 宿主真调用），宿主真调用
+371（调用 366 + 属性 5）、零调用 24 与 fe23 登记逐项全同，
+无新丢失；fe23 两探针 usageByTask/testConnection 各 1 在位。
+真缺口 2 项真接（不新增一级入口、零新 CSS、adapter 单通道）：
+1. skillBindings：绑定面只有按员工查（listSkillBindings），
+   按技能查 GET /v1/skills/{id}/bindings（human 门、技能
+   不存在 404）无面；接既有 p35f 技能行「查技能绑定」，
+   复用单一 bindings 列表。
+2. avatarSnapshot：一次性 GET /v1/avatar-state/snapshot
+   （账号子树可见性、看不见当不存在）无面，此前只消费 SSE
+   流；接既有 p35e 设置面「看状态快照」，无真实事件如实
+   离线不冒充待命。
+四精确重复死包装整删（canonical 单通道在位）：
+skillLibraryCatalog（=skillLibrary）、backupList
+（=opsBackupList）、createSupportTicket（与 submitFeedback
+同 handler）、adapter pushUnsubscribe
+（=unregisterPushSubscription，宿主 pushUnsubscribe() 保留）；
+pages35 登记表同步（B 33→32、C 68→66，harness 改走
+canonical）。另修 v3d SW 注册 load 监听致作者源 listener
+1→2（9 测基线即败）：改立即注册（注册串/strip 形状不变），
+build:sw 重建 precache 修订；islands 文件清单补 sw.ts/
+sw-push.ts 登记。
+零调用 24→18，键 395→391。余 18 登记：重复/内部通道
+observeBot/takeoverBot/releaseBot（opsObserve/opsTakeover/
+opsRelease 已接）、desktopSessionControl/startDesktopSession/
+desktopScreenUrl/browserScreenUrl（desktopAct/desktopOpen/
+desktopScreen/browserScreen 已接）、searchBots/searchSessions
+（globalSearch 内部 + searchChatSessions 已接）、
+defaultAvatarId（mapBot 内部回退）、listSubscriptionPresets
+（loadModelHub presets 已加载）、connectAvatarSSE
+（avatarStream 快照对齐）；危险重复 replaceHostAllowlist；
+内部助手/属性 standalone/apiBase/jarvisBotId/enc/needId。
+登记不造假：深色（待 Hughes 批准）、English（待 i18n
+立项）、Teach 录制钩子（待真机）。
+
+| 计数 | 基线 79de371e | 本批 | 说明 |
+|---|---|---|---|
+| 作者源 | 943,811B | 944,272B | 两真接宿主 + 岛行 - 四死包装 - SW 监听 |
+| innerHTML/data-act（作者源） | 0/0 | 0/0 | 未增 |
+| addEventListener（作者源） | 2 | 1 | on 本体，SW 改立即注册 |
+| !important（作者源） | 0 | 0 | 未增，零新 CSS |
+| 双入口 md5 | 72d659d2 | 37f5f419 | ui2-clean 与 ui2-workbench 相等 |
+
+验证：typecheck 干净、canonical build:islands 53 modules
+bundle 354,697B、build:sw 重建、sync 双入口 md5 相等；
+pytest 见 JOURNAL-frontend-five-fusion fe24 片A条。未动
+固定名/staging/releases/latest，未正式发布，enterprise/ee
+未碰。待串行合并。

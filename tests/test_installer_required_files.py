@@ -1,12 +1,18 @@
-"""安装器必备文件清单四处一致性测试。
+"""安装器必备文件清单五处一致性测试。
 
 单一来源：``src/desktop/diagnostics.py`` 的 ``_INSTALL_REQUIRED_ENTRIES``。
-另三处必须与它逐项一致：
+另四处必须与它逐项一致：
   * ``Install-Jarvis.ps1`` 的 ``$RequiredFiles`` 数组；
   * ``installer/jarvis-setup.nsi`` 解压后核对块（REQUIRED-FILES-CHECK 标记内）
     的 ``IfFileExists "$INSTDIR\\..."`` 路径；
+  * ``installer/jarvis.iss`` 装后核对块（REQUIRED-FILES-CHECK 标记内，
+    第二十批 C 补：Inno 是 CI 真安装器，此前无装后核对）；
   * ``packaging/stage_payload.py`` 的 ``_INSTALL_REQUIRED_PATHS``（打包时对
     这 17 项逐项算 SHA256 写进随包的 ``install-manifest.json``）。
+
+另钉住双引擎根传播（第二十批 C）：升级器 INSTALL_ROOTS 覆盖升级包
+全部根、双引擎三根严格剪枝、ISS [InstallDelete] 整根清、生命周期
+E2E L01 验双引擎六件。
 
 另钉住两处防护：
   * NSI ``.onInit`` 的注册表旧路径探测只用三件（src/__init__.py、
@@ -174,3 +180,151 @@ def test_ps1_missing_files_hint():
     text = PS1.read_text(encoding="utf-8-sig")
     assert "隔离" in text, "PS1 缺失报错未提示检查杀毒软件隔离区"
     assert "Test-RequiredFiles" in text, "PS1 缺 Test-RequiredFiles 自检函数"
+
+
+# ---------------------------------------------------------------------------
+# 第二十批 C：双引擎根传播到升级/安装生命周期面。
+# 十九批 C 把 go-engine 二进制带进 payload/升级包/required17，但升级器
+# 白名单、严格剪枝、Inno 安装器、生命周期 E2E 四面未同步——升级包会被
+# 白名单整包拒绝，Inno 装后隔离缺件静默。以下探针钉住四面同口径。
+# ---------------------------------------------------------------------------
+
+ISS = ROOT / "installer" / "jarvis.iss"
+LIFECYCLE = ROOT / "scripts" / "acceptance" / "install_lifecycle_e2e.ps1"
+UPGRADE_MANAGER = ROOT / "src" / "upgrade" / "manager.py"
+MAKE_RELEASE = ROOT / "packaging" / "make_release.py"
+
+#: 双引擎随包根（组装门精确集，整根由构建产物决定、无用户数据）。
+DUAL_ENGINE_ROOTS = {"sidecar", "go-engine", "runtime-node"}
+
+#: manifest payload_paths 六项在安装树里的代表件（sidecar/ 以入口代表）。
+DUAL_ENGINE_REQUIRED = {
+    "sidecar/src/server.ts",
+    "go-engine/bin/jarvis-go-engine.exe",
+    "runtime-node/node.exe",
+    "runtime-node/LICENSE",
+    "packaging/dual-engine-manifest.json",
+    "compliance/DUAL-ENGINE-SBOM.json",
+}
+
+
+def _ast_tuple(path: Path, name: str) -> list[str]:
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    for node in ast.walk(tree):
+        targets = []
+        if isinstance(node, ast.Assign):
+            targets = node.targets
+        elif isinstance(node, ast.AnnAssign):
+            targets = [node.target]
+        for target in targets:
+            if isinstance(target, ast.Name) and target.id == name:
+                values = ast.literal_eval(node.value)
+                assert isinstance(values, (tuple, list)), name
+                assert values, name
+                assert all(isinstance(v, str) for v in values), name
+                return list(values)
+    raise AssertionError(f"{path.name} 里找不到 {name}")
+
+
+def test_upgrade_install_roots_cover_release_tree():
+    """升级包每个根都必须在升级器白名单内，否则整包被拒绝。"""
+    roots = set(_ast_tuple(UPGRADE_MANAGER, "INSTALL_ROOTS"))
+    app_dirs = set(_ast_tuple(MAKE_RELEASE, "APP_TREE_DIRS"))
+    assert app_dirs <= roots, (
+        f"升级包根不在 INSTALL_ROOTS 白名单（整包会被拒绝）："
+        f"{sorted(app_dirs - roots)}"
+    )
+    for rel in _ast_tuple(MAKE_RELEASE, "REQUIRED_RELEASE_FILES"):
+        assert rel.split("/")[0] in roots, f"必备件 {rel} 的根不在白名单"
+
+
+def test_upgrade_zip_with_go_engine_validates(tmp_path):
+    """功能探针：带 go-engine 二进制的升级包必须通过白名单校验。"""
+    import io
+    import zipfile
+
+    from src.upgrade.archive import validate_release_zip
+    from src.upgrade.manager import INSTALL_ROOTS
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("go-engine/bin/jarvis-go-engine.exe", b"MZ")
+        zf.writestr("sidecar/src/server.ts", b"// sidecar")
+        zf.writestr("runtime-node/node.exe", b"MZ")
+    buf.seek(0)
+    with zipfile.ZipFile(buf) as zf:
+        members = validate_release_zip(
+            zf, install_roots=INSTALL_ROOTS, protected_prefixes=()
+        )
+    assert {rel for rel, _ in members} == {
+        "go-engine/bin/jarvis-go-engine.exe",
+        "sidecar/src/server.ts",
+        "runtime-node/node.exe",
+    }
+
+
+def test_dual_engine_roots_strict_prune():
+    """双引擎三根是精确集，升级后旧件必须严格清（同 console/ui2）。"""
+    strict = set(_ast_tuple(UPGRADE_MANAGER, "_STRICT_PRUNE_ROOTS"))
+    assert strict >= DUAL_ENGINE_ROOTS, (
+        f"双引擎根未入严格剪枝，升级残留旧件："
+        f"{sorted(DUAL_ENGINE_ROOTS - strict)}"
+    )
+
+
+def _iss_check_paths() -> list[str]:
+    text = ISS.read_text(encoding="utf-8-sig")
+    begin = text.index("; REQUIRED-FILES-CHECK-BEGIN")
+    end = text.index("; REQUIRED-FILES-CHECK-END", begin)
+    block = text[begin:end]
+    # 标记块内只放数组字面量（消息文案在块外），逐个引号串即清单。
+    paths = [p.replace("\\", "/") for p in re.findall(r"'([^']+)'", block)]
+    assert paths, "ISS 核对块内找不到路径"
+    return paths
+
+
+def test_canonical_list_matches_iss():
+    """Inno 真安装器装后核对必须与 required 清单逐项一致。"""
+    canonical = _canonical_paths()
+    iss = _iss_check_paths()
+    assert sorted(iss) == sorted(canonical), (
+        f"ISS 清单与 diagnostics.py 不一致：\nISS 独有："
+        f"{sorted(set(iss) - set(canonical))}\n清单独有："
+        f"{sorted(set(canonical) - set(iss))}"
+    )
+    text = ISS.read_text(encoding="utf-8-sig")
+    assert "隔离" in text, "ISS 缺失报错未提示检查杀毒软件隔离区"
+
+
+def test_iss_install_delete_clears_dual_engine_roots():
+    """覆盖升级前整根清双引擎三根，旧 sidecar/二进制不残留混跑。"""
+    text = ISS.read_text(encoding="utf-8-sig")
+    start = text.index("[InstallDelete]")
+    stop = text.index("[Dirs]", start)
+    block = text[start:stop]
+    cleared = set(
+        re.findall(
+            r'Type:\s*filesandordirs;\s*Name:\s*"\{app\}\\([A-Za-z0-9_\-]+)"',
+            block,
+        )
+    )
+    assert cleared >= DUAL_ENGINE_ROOTS, (
+        f"ISS [InstallDelete] 未清双引擎根："
+        f"{sorted(DUAL_ENGINE_ROOTS - cleared)}"
+    )
+
+
+def test_lifecycle_e2e_checks_dual_engine_files():
+    """生命周期 E2E L01 装后必须验双引擎六件（真安装面）。"""
+    text = LIFECYCLE.read_text(encoding="utf-8-sig")
+    begin = text.index("# DUAL-ENGINE-REQUIRED-BEGIN")
+    end = text.index("# DUAL-ENGINE-REQUIRED-END", begin)
+    block = text[begin:end]
+    paths = {
+        p.replace("\\", "/")
+        for p in re.findall(r"'([A-Za-z0-9_.\-\\]+\\[A-Za-z0-9_.\-\\]+)'", block)
+    }
+    assert paths == DUAL_ENGINE_REQUIRED, (
+        f"L01 双引擎核对集不符：独有 {sorted(paths - DUAL_ENGINE_REQUIRED)}"
+        f"，缺 {sorted(DUAL_ENGINE_REQUIRED - paths)}"
+    )
