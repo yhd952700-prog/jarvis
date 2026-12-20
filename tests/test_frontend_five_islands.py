@@ -75,6 +75,7 @@ def test_no_patch_overlap_in_replaced_modules():
         "sw.ts",
         "workbench/apps-island.tsx",
         "workbench/cards-island.tsx",
+        "workbench/command-palette-island.tsx",
         "workbench/composer-island.tsx",
         "workbench/computer-island.tsx",
         "workbench/connect-island.tsx",
