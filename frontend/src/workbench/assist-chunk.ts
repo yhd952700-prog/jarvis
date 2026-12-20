@@ -1,9 +1,12 @@
 // Assist lazy chunk: pairing QR + fuzzy/pinyin mention ranking +
-// selfmod proposal diff parsing.
+// selfmod proposal diff parsing + clipboard copy.
 // uqr 0.1.3 (MIT, Copyright Project Nayuki / Anthony Fu) is the sole
 // QR encoder; fuse.js 7.5.0 (Apache-2.0) is the sole fuzzy matcher;
 // diff 9.0.0 (BSD-3-Clause, Copyright Kevin Decker) is
-// the sole unified-diff parser. Ships as a standalone ES chunk
+// the sole unified-diff parser; copy-to-clipboard 4.0.2 (MIT,
+// Copyright sudodoki) is the sole clipboard writer (async
+// Clipboard API with execCommand fallback for non-secure
+// LAN/localhost contexts, prompt fallback stays off). Ships as a standalone ES chunk
 // (ui2-clean/assets/assist.js, synced to ui2-workbench/assets/)
 // dynamic-imported only when a pairing code is shown, an @mention
 // query is typed, or a selfmod proposal diff is opened, so the
@@ -15,6 +18,7 @@
 import { renderSVG } from "uqr";
 import Fuse from "fuse.js";
 import { parsePatch } from "diff";
+import copy from "copy-to-clipboard";
 
 export function pairingQrDataUri(code: string): string {
   const svg = renderSVG(code, { border: 2 });
@@ -84,4 +88,8 @@ export function parseDiff(text: string): DiffFile[] {
       hunks, added, removed,
     };
   });
+}
+
+export function copyText(text: string): Promise<boolean> {
+  return copy(text);
 }
