@@ -3668,6 +3668,8 @@ def get_app() -> FastAPI:
     # 管理员面，唯一权威 src.ai.evolution。
     from .evolution_api import router as evolution_router
     app.include_router(evolution_router)
+    from .golden_api import router as golden_router
+    app.include_router(golden_router)
     _startup_mark("路由：health / observability 完成")
 
     # 系统自生成运行状态（Phase 4 status 线）：GET /v1/status，只读。
