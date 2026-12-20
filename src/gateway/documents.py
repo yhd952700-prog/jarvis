@@ -1,0 +1,125 @@
+"""文档生成 HTTP 面（2026-12-19 后端建议 D 分片 A）。
+
+* ``POST /v1/documents/pdf``  — 标题/段落/表格 -> PDF 下载
+* ``POST /v1/documents/xlsx`` — 工作表（公式单元格）-> XLSX 下载
+* ``POST /v1/documents/pptx`` — 标题/幻灯片 -> PPTX 下载
+
+生成核心单出口 ``src.documents.generate``（reportlab/openpyxl/
+python-pptx 成熟核心）。写操作走 ``require_write_account_principal``；
+带 ``space_id`` 必须服务端验 membership（与语音面同口径，非成员
+中性 404、绝不静默降全局）。挂载时由 ``main.py`` 加人类主权闸门。
+引擎缺失 503 + 人话，输入非法 400 人话，不编文件。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import re
+from typing import Any, Dict, List
+
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import Response
+from pydantic import BaseModel, Field
+
+from src.common.engines import EngineUnavailableError
+from src.documents.generate import generate_pdf, generate_pptx, generate_xlsx
+
+from .account_context import AccountContext, require_write_account_principal
+from .space_guard import require_space_context
+
+router = APIRouter(prefix="/v1/documents", tags=["documents"])
+
+logger = logging.getLogger(__name__)
+
+
+def _validated_space_id(context: AccountContext, space_id: str) -> str:
+    space = str(space_id or "").strip()
+    if not space or space == "global":
+        return ""
+    require_space_context(context, space)
+    return space
+
+
+def _filename(title: str, ext: str) -> str:
+    base = re.sub(r"[^A-Za-z0-9._-]+", "-", str(title or "")).strip("-.")
+    return f"{base or 'document'}.{ext}"
+
+
+class PdfRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=200)
+    paragraphs: List[str] = Field(default_factory=list, max_length=200)
+    table: List[List[str]] = Field(default_factory=list, max_length=500)
+    space_id: str = Field(default="", max_length=200)
+
+
+class XlsxRequest(BaseModel):
+    title: str = Field(default="workbook", max_length=200)
+    sheets: List[Dict[str, Any]] = Field(..., min_length=1, max_length=20)
+    space_id: str = Field(default="", max_length=200)
+
+
+class PptxRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=200)
+    slides: List[Dict[str, Any]] = Field(default_factory=list, max_length=100)
+    space_id: str = Field(default="", max_length=200)
+
+
+async def _generate(func, *args) -> bytes:
+    try:
+        return await asyncio.to_thread(func, *args)
+    except EngineUnavailableError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={"message": exc.detail, "install_hint": exc.install_hint},
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+def _download(data: bytes, filename: str, media_type: str) -> Response:
+    return Response(
+        content=data,
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.post("/pdf")
+async def documents_pdf(
+    body: PdfRequest,
+    context: AccountContext = Depends(require_write_account_principal),
+) -> Response:
+    _validated_space_id(context, body.space_id)
+    data = await _generate(
+        generate_pdf, body.title, body.paragraphs, body.table or None
+    )
+    return _download(data, _filename(body.title, "pdf"), "application/pdf")
+
+
+@router.post("/xlsx")
+async def documents_xlsx(
+    body: XlsxRequest,
+    context: AccountContext = Depends(require_write_account_principal),
+) -> Response:
+    _validated_space_id(context, body.space_id)
+    data = await _generate(generate_xlsx, body.sheets)
+    return _download(
+        data,
+        _filename(body.title, "xlsx"),
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+
+
+@router.post("/pptx")
+async def documents_pptx(
+    body: PptxRequest,
+    context: AccountContext = Depends(require_write_account_principal),
+) -> Response:
+    _validated_space_id(context, body.space_id)
+    data = await _generate(generate_pptx, body.title, body.slides)
+    return _download(
+        data,
+        _filename(body.title, "pptx"),
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    )
