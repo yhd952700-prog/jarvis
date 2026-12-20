@@ -3668,6 +3668,8 @@ def get_app() -> FastAPI:
     # 管理员面，唯一权威 src.ai.evolution。
     from .evolution_api import router as evolution_router
     app.include_router(evolution_router)
+    from .golden_api import router as golden_router
+    app.include_router(golden_router)
 
     # 记忆睡眠整理状态（V3-V10前五项之二）：管理员只读计数，
     # 唯一权威 kernels/memory，整理只由夜间系统作业触发。
