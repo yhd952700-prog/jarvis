@@ -26,7 +26,6 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import os
 import threading
 import time
 from typing import Any, Dict, Iterable, List, Optional, Tuple
@@ -52,13 +51,9 @@ _lock = threading.Lock()
 
 
 def store_path() -> str:
-    from src.common.data_paths import resolve_store_path
+    from src.common.data_paths import data_store_path
 
-    return resolve_store_path(
-        _DEFAULT_FILENAME,
-        os.path.join("data", _DEFAULT_FILENAME),
-        env_var=STORE_ENV,
-    )
+    return data_store_path(_DEFAULT_FILENAME, env_var=STORE_ENV)
 
 
 def _default_store() -> Dict[str, Any]:

@@ -8,8 +8,6 @@ and Paper docs.
 
 from __future__ import annotations
 
-import hashlib
-import hmac
 import json
 import time
 from dataclasses import dataclass, field
@@ -242,13 +240,8 @@ class DropboxAdapter(BaseIntegrationAdapter):
         })
 
     def test_connection(self) -> bool:
-        try:
-            if not self.is_connected():
-                return False
-            result = self._api_call("users/get_current_account")
-            return "account_id" in result
-        except Exception:
-            return False
+        return self._probe_connection(
+            lambda: "account_id" in self._api_call("users/get_current_account"))
 
     # ------------------------------------------------------------------
     # File metadata
@@ -836,16 +829,7 @@ class DropboxAdapter(BaseIntegrationAdapter):
         Returns:
             True if the webhook is verified.
         """
-        # Slack 硬化模式：畸形签名（None/bytes/非ASCII/空）返回 False 不抛异常。
-        if not isinstance(request_body, str) or not isinstance(signature, str) or not signature or not isinstance(app_secret, str) or not app_secret:
-            return False
-        expected = hmac.new(
-            app_secret.encode("utf-8"),
-            request_body.encode("utf-8"),
-            hashlib.sha256,
-        ).hexdigest()
-        return hmac.compare_digest(
-            signature.encode("utf-8"), expected.encode("utf-8"))
+        return self._verify_hmac_hex(request_body, signature, app_secret)
 
     # ------------------------------------------------------------------
     # Internal API call helper

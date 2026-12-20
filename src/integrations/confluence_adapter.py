@@ -272,13 +272,8 @@ class ConfluenceAdapter(BaseIntegrationAdapter):
         })
 
     def test_connection(self) -> bool:
-        try:
-            if not self.is_connected():
-                return False
-            result = self._api_call("user/current")
-            return "accountId" in result
-        except Exception:
-            return False
+        return self._probe_connection(
+            lambda: "accountId" in self._api_call("user/current"))
 
     # ------------------------------------------------------------------
     # Pages

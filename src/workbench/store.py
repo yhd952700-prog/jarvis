@@ -22,11 +22,12 @@ import logging
 import sqlite3
 import threading
 import uuid
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
 from src.common.data_paths import resolve_store_path
+from src._time import utc_now_iso_aware as _now_iso
+from src.common.singleton import LazySingleton
 
 _log = logging.getLogger(__name__)
 
@@ -334,9 +335,6 @@ def _tools_json(value: Any) -> Optional[str]:
         return json.dumps([str(item) for item in value], ensure_ascii=False)
     return None
 
-
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
 
 
 def _default_db_path() -> str:
@@ -1862,20 +1860,16 @@ class WorkbenchStore:
         return counts
 
 
-_store: Optional[WorkbenchStore] = None
-_store_lock = threading.Lock()
+
+
+_store_singleton: LazySingleton[WorkbenchStore] = LazySingleton(
+    lambda: WorkbenchStore())
 
 
 def get_workbench_store() -> WorkbenchStore:
-    global _store
-    with _store_lock:
-        if _store is None:
-            _store = WorkbenchStore()
-        return _store
+    return _store_singleton.get()
 
 
 def _reset_workbench_store() -> None:
     """测试用：丢弃进程内单例，下次按当前环境变量重建。"""
-    global _store
-    with _store_lock:
-        _store = None
+    _store_singleton.reset()

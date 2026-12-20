@@ -47,4 +47,19 @@ def json_safe_inputs(value: Any) -> Dict[str, Any]:
         return {str(k): str(v) for k, v in value.items()}
 
 
-__all__ = ["dumps_json", "json_safe_inputs", "loads_or"]
+__all__ = ["dumps_json", "json_safe_inputs", "loads_or", "merge_known_fields"]
+
+
+def merge_known_fields(raw: Any, empty: Dict[str, Any]) -> Dict[str, Any]:
+    """已知字段合并唯一权威（backend-five15）。
+
+    gateway.totp / voice.voiceprint 的 ``_get_record`` 此前逐字
+    复制同一判定：以空记录为底、只认已知键、未知键丢弃、raw
+    非 dict 时回空记录。调用方传入各自的空记录副本与原始行。
+    """
+    record = empty
+    if isinstance(raw, dict):
+        for key in record:
+            if key in raw:
+                record[key] = raw[key]
+    return record

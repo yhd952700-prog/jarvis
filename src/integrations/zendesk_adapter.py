@@ -281,13 +281,8 @@ class ZendeskAdapter(BaseIntegrationAdapter):
         })
 
     def test_connection(self) -> bool:
-        try:
-            if not self.is_connected():
-                return False
-            result = self._api_call("GET", "users/me")
-            return "user" in result
-        except Exception:
-            return False
+        return self._probe_connection(
+            lambda: "user" in self._api_call("GET", "users/me"))
 
     # ------------------------------------------------------------------
     # Tickets

@@ -33,7 +33,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional
 
-from src.common.data_paths import repo_root, resolve_store_path
+from src.common.data_paths import hidden_repo_store_path
 from src.common.json_codec import loads_or as _loads
 
 DB_ENV_VAR = "JARVIS_MODEL_HUB_DB"
@@ -42,11 +42,7 @@ DB_FILENAME = "model_hub.db"
 
 def default_db_path() -> str:
     """解析 Model Hub DB 路径：JARVIS_MODEL_HUB_DB > JARVIS_DATA_DIR > 仓库根。"""
-    return resolve_store_path(
-        DB_FILENAME,
-        repo_root() / f".jarvis_{DB_FILENAME}",
-        env_var=DB_ENV_VAR,
-    )
+    return hidden_repo_store_path(DB_FILENAME, env_var=DB_ENV_VAR)
 
 
 def utc_now_iso() -> str:

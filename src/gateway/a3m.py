@@ -75,7 +75,6 @@
 from __future__ import annotations
 
 import logging
-import os
 import secrets
 import threading
 import uuid
@@ -87,6 +86,7 @@ from pydantic import BaseModel, Field
 
 from ..kernels.identity import _accounts, get_identity_manager
 from .account_context import AccountContext, deny, require_account_principal
+from src._time import utc_now_iso_aware as _now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -128,18 +128,11 @@ def _principal(context=Depends(require_account_principal)):
     return context
 
 
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
-
 
 def _state_path() -> str:
-    from ..common.data_paths import resolve_store_path
+    from ..common.data_paths import data_store_path
 
-    return resolve_store_path(
-        "a3m_state.json",
-        os.path.join("data", "a3m_state.json"),
-        env_var=_STATE_ENV,
-    )
+    return data_store_path("a3m_state.json", env_var=_STATE_ENV)
 
 
 def _default_state() -> Dict[str, Any]:

@@ -33,6 +33,7 @@ from contextlib import contextmanager
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from src.tasks.teach import redact_text
+from src.common.singleton import LazySingleton
 
 logger = logging.getLogger(__name__)
 
@@ -269,16 +270,14 @@ class ExampleStore:
         return cursor.rowcount > 0
 
 
-_store: Optional[ExampleStore] = None
-_store_lock = threading.Lock()
+
+
+_store_singleton: LazySingleton[ExampleStore] = LazySingleton(
+    lambda: ExampleStore())
 
 
 def get_example_store() -> ExampleStore:
-    global _store
-    with _store_lock:
-        if _store is None:
-            _store = ExampleStore()
-        return _store
+    return _store_singleton.get()
 
 
 # ── 入库（两道关） ───────────────────────────────────────────────

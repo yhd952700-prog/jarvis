@@ -29,6 +29,7 @@ from pydantic import BaseModel, Field
 from src.workflow.engine import get_workflow_runtime
 from src.workflow.store import StoreError, get_workflow_store
 from .approvals import _is_root, _owners_for, _principal
+from src.kernels.audit.state_change import make_state_auditor
 
 logger = logging.getLogger(__name__)
 
@@ -128,27 +129,7 @@ def _emit_step_resolved(plan: Dict[str, Any], step: Dict[str, Any]) -> None:
         logger.warning("plan step resolved event failed", exc_info=True)
 
 
-def _audit(
-    action: str,
-    *,
-    principal_id: str,
-    outcome: str,
-    details: Dict[str, Any],
-    correlation_id: str,
-) -> None:
-    try:
-        from src.kernels.audit import AuditEventType, AuditScope, log_event
-
-        log_event(
-            AuditEventType.STATE_CHANGE,
-            principal_id or "system",
-            AuditScope.L1,
-            outcome,
-            {"action": action, **details},
-            correlation_id=correlation_id,
-        )
-    except Exception:  # noqa: BLE001 - 审计写不进去不能拖垮计划操作
-        logger.warning("plan audit failed: %s", action)
+_audit = make_state_auditor(logger, "plan")
 
 
 def _validate_steps(raw: Any) -> List[Dict[str, Any]]:

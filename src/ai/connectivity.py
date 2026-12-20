@@ -30,17 +30,14 @@ import os
 import socket
 import threading
 import time
-from datetime import datetime, timezone
 from typing import Any, Callable, Dict, Optional
+from src._time import utc_now_iso_z as _now_iso
 
 DEFAULT_PROBE_HOST = "1.1.1.1"
 DEFAULT_PROBE_PORT = 443
 DEFAULT_TIMEOUT_SECONDS = 3.0
 DEFAULT_MAX_AGE_SECONDS = 30.0
 
-
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
 def _default_probe(timeout: float = DEFAULT_TIMEOUT_SECONDS) -> bool:

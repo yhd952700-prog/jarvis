@@ -50,6 +50,7 @@ from .providers import (
     MODEL_NOT_CONFIGURED_MESSAGE,
 )
 from .team_store import STORE_MODULE_IMPORTED_AT, get_team_store
+from src.kernels.audit.state_change import make_state_auditor
 
 logger = logging.getLogger(__name__)
 
@@ -184,21 +185,7 @@ def _avatar_event(agent_id: str, event_type: str, **payload) -> None:
         pass
 
 
-def _audit(action: str, *, principal_id: str, outcome: str,
-           details: Dict[str, Any], correlation_id: str) -> None:
-    try:
-        from src.kernels.audit import AuditEventType, AuditScope, log_event
-
-        log_event(
-            AuditEventType.STATE_CHANGE,
-            principal_id or "system",
-            AuditScope.L1,
-            outcome,
-            {"action": action, **details},
-            correlation_id=correlation_id,
-        )
-    except Exception:  # noqa: BLE001 - 审计写不进去不能拖垮派活
-        logger.warning("team audit failed: %s", action)
+_audit = make_state_auditor(logger, "team")
 
 
 class TeamService:

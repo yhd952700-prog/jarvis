@@ -286,15 +286,9 @@ class MondayAdapter(BaseIntegrationAdapter):
         })
 
     def test_connection(self) -> bool:
-        try:
-            if not self.is_connected():
-                return False
-            query = "query { me { id } }"
-            result = self._graphql(query)
-            me = result.get("data", {}).get("me", {})
-            return "id" in me
-        except Exception:
-            return False
+        return self._probe_connection(
+            lambda: "id" in self._graphql(
+                "query { me { id } }").get("data", {}).get("me", {}))
 
     # ------------------------------------------------------------------
     # Boards
