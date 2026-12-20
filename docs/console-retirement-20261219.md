@@ -920,3 +920,39 @@ ui2，旧 Node 阶段待删除批；启动器/发布预检/品牌门/发布核�
 打包未齐（四处同步 + 各 tripwire 已锁）、回滚已备。证据不齐，
 本批不删树。未动固定名/staging/releases/latest，未正式发布，
 enterprise/ee 未碰。
+
+## 第二十四批片B 核查（基线 79de371e，分支 fe24/console-20261219）
+
+防撞实测：基线 integration 79de371e（fe23 合并 + v3d 合并）；
+sparse worktree YHD-fe24-console。主树 YHD-fwire-merge 脏态
+2574 处、`console/` 69 文件删除仍为未提交脏态，步1 未落定，
+不重复、不代提交、不碰主树。
+
+实测计数（登记口径 git grep 79de371e，排除两树）：console/
+跟踪 69、console-src/ 跟踪 106、树外引用文件 192（fe23 登记
+190，+2 均为 tests：fe23 repair 测试文件入计数 + v3d 新增
+tests/gateway/test_skill_share.py 读 console-src
+CapabilityCenter 钉技能分享入口——该入口目前只在旧面、ui2
+技能面无同等入口，登记交按钮/ui2 真接面，不在本批双改）、
+tests 引用 49、src 引用 23、docs 36（与 fe23 基线同口径实测
+36 全同）、scripts 27、packaging 8、.github 2、
+JARVIS_CONSOLE_DIST|JARVIS_DEFAULT_ENTRY 引用 33 文件。
+除上两测试文件外无回潮。作者源（剥 islands bundle）943,811B，
+innerHTML 0、data-act 0、addEventListener 2（SW 注册 1 +
+委托分发 1）、!important 0。
+
+| 步 | 状态 | 本批证据 / 交接 |
+|---|---|---|
+| 1 console/ 删除落定 | **未落定** | 主树 69 删除未提交、基线仍跟踪 69 |
+| 2 观察归零 | 观察中，核销面在位 | 同 fe23，归零证据待观察期 |
+| 3 打包同步 | 门槛未齐，真缺口已修 | 新真缺口：WCAG 对比度门 scripts/a11y_contrast.py（tests/test_a11y_contrast.py 进 pytest 门）此前只解析旧三面 tokens/classic/future，ui2 主面调色板不在门内，且步1/8 删除落定后 ui2 齐全也 FileNotFound 红（sparse 树实测复现 exit1）。现 ui2-clean/index.html :root 必查 fail-closed（19 对按实有 color: 用法：正文/次要/弱化/强调/语义色/on-ink/on-accent/电脑区/焦点，4.5:1、焦点 3:1），旧三面 present-only（在位含残缺照查照报、整文件缺席标注跳过）；旧三面在位全量 46 对 0 失败实测，守卫入 test_step3 四态功能测试。同类复扫：i18n_coverage/check_docs_ui_terms 仍只指旧面（前者有 pytest 门、后者手动），随后续批同法改指或删除批处置；skill_share 入口只在旧面登记交按钮面；diagnostics/guardrails/readability/brand_guard/preflight/freeze/repair/cloud_bundle 均已 ui2 必查/present-only；四处必备清单原子批 + 镜像/安装冒烟仍交治理串行 |
+| 4 升级契约 | 治理移植已落地部分 | 同 fe23，签章退役与老包兼容待裁定 |
+| 5 自改/自升门禁 | 锁定待裁定 | 同 fe23 |
+| 6 CI/测试 | 前置未齐，sup_frontend 无过期 | workflow 引 console-src 恰 ci.yml + first-run-e2e.yml 两件；tests 引用 49 逐个删/改指随删除批。sup_frontend 5/5 实跑全过，无陈旧断言待核销 |
+| 7 资产 | 已执行（第五批） | 同 fe23 |
+| 8 删树 | 未执行 | 前置 1/2/3/5/6 未齐，十查证据不齐不硬删 |
+
+十查状态同 fe23，构建/外部兼容/测试打包面新增 a11y 对比度门
+已改 ui2 必查/旧面 present-only。证据不齐，本批不删树。未动
+固定名/staging/releases/latest，未正式发布，enterprise/ee
+未碰。
