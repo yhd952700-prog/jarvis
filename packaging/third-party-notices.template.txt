@@ -457,6 +457,19 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   cron。许可证/NOTICE 文本：
   src/integrations/rakazo/LICENSE.txt、
   src/integrations/rakazo/NOTICE.txt。
+- Rakazo dual-engine reminder time — Apache License 2.0，commit
+  1cf4ae3349e602973d8212eb30edb941a26698b3，判定形态移植于
+  sidecar/src/reminder-time.ts（上游
+  packages/core/src/routines/schedule.ts，目录级根 package.json
+  license=Apache-2.0、根 LICENSE/NOTICE，无 enterprise/ee
+  路径）；提醒自然语言时间判定（相对延迟/每天/每周/绝对日期/
+  时段词/中文数字/提前量/反问文案）自 Python reminder_time.py
+  移入本核（Python 适配 src/dual_engine/reminder_time.py，墙钟
+  换算复用 routines-schedule.ts wallTime/instantOfWallTime，
+  DST gap 落 gap 末端为登记偏差），Python 判定已删、核心不可用
+  fail-closed 503 不伪造时间。许可证/NOTICE 文本：
+  src/integrations/rakazo/LICENSE.txt、
+  src/integrations/rakazo/NOTICE.txt。
 - Paperclip dual-engine governance form — MIT License，commit
   76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，审计事件形态适配于
   src/dual_engine/gate.py（DB store 未移植，避免第二真相）。

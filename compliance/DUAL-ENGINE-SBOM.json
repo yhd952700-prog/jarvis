@@ -303,6 +303,22 @@
       "sbom_component_name": "rakazo/dual-engine-natural-schedule",
       "type": "upstream_core_port",
       "version": "1cf4ae3349e602973d8212eb30edb941a26698b3"
+    },
+    {
+      "delete_old": "src/tasks/reminder_time.py Python judgement deleted (Chinese reminder grammar: relative delay, daily/weekly repeat, absolute/month-day dates, relative day, weekday prefixes, period words, Chinese numerals, lead-time phrase, title extraction, clarification questions); module is now adapter over src/dual_engine/reminder_time.py (local_timezone environment resolution stays as shape/seam), ambiguous text keeps NeedsClarification 422 semantics, sidecar unavailable fails closed 503 reminder_time_unavailable, never a fabricated run time",
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/rakazo/LICENSE.txt",
+      "name": "rakazo-reminder-time",
+      "notice_file": "src/integrations/rakazo/NOTICE.txt",
+      "notice_note": "Directory-level licence: root package.json declares Apache-2.0, covered by repository root LICENSE and NOTICE; no enterprise/ee/AGPL/BSL/SSPL paths. Schedule judgement form after packages/core/src/routines/schedule.ts; wall-clock conversion reuses routines-schedule.ts wallTime/instantOfWallTime (no second copy; DST gap resolves to gap end, registered deviation from Python ZoneInfo fold=0); Chinese grammar/clarification questions are JARVIS judgement moved verbatim (400-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/core/src/routines/schedule.ts"
+      ],
+      "ported_into": "sidecar/src/reminder-time.ts (IPC reminders.parse; Python adapter src/dual_engine/reminder_time.py + src/tasks/reminder_time.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "rakazo/dual-engine-reminder-time",
+      "type": "upstream_core_port",
+      "version": "1cf4ae3349e602973d8212eb30edb941a26698b3"
     }
   ],
   "date": "2026-12-19",
