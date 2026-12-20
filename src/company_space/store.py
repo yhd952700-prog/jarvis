@@ -759,6 +759,37 @@ def resolve_space_context(space_id, principal_id, required_roles=None):
                                        required_roles)
 
 
+def is_space_member(space_id, principal_id) -> bool:
+    """同 Space 成员判定（唯一实现，任务市场独立审查门用）。
+
+    成员 = space_memberships 行（人类 principal）或员工归属该
+    Space（bot_bindings 与 workbench bots.space_id 双边一致口径，
+    与 assert_ownership_space_exists 同源）；jarvis 本体属全部
+    Space，但 Space 必须真实存在。无公司库/空 id/任何异常一律
+    False（fail-closed，不为校验副作用建库）。
+    """
+    space_id = str(space_id or "").strip()
+    principal_id = str(principal_id or "").strip()
+    if not space_id or not principal_id:
+        return False
+    try:
+        store = _store_if_exists()
+        if store is None or not store.get_space(space_id):
+            return False
+        if principal_id == JARVIS_AGENT_ID:
+            return True
+        if store.get_membership(space_id, principal_id):
+            return True
+        binding = store.bot_binding(principal_id)
+        bind_space = str((binding or {}).get("space_id") or "").strip()
+        exists, bot_space = _workbench_bot_space(principal_id)
+        if exists and bot_space and bind_space and bot_space != bind_space:
+            return False
+        return space_id in {s for s in (bind_space, bot_space) if s}
+    except Exception:
+        return False
+
+
 def bot_space_map_if_exists():
     try:
         store = _store_if_exists()
