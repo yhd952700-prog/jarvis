@@ -1722,7 +1722,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `9ee3962be631df381c376d17ab6a2c25`, 25696 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `de12575aa6f24ebb7185fb2f09e36879`, 26893 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -2190,9 +2190,30 @@ SOFTWARE.
   closed (assessment raises, scan records an error finding, no
   verdict fabricated).
 - LICENSE.txt unchanged verbatim copy.
+## Dual-engine thirty-fourth batch A: cost anomaly core (2026-12-20)
+- sidecar/src/cost-anomaly.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC cost.anomaly with Space
+  envelope guard (global_legacy bucket, payload
+  space_id/cost_anomaly_space_id cross-space claim refused);
+  statistics delegated inside TS to descriptive-stats core (no
+  second formula); JARVIS cost-anomaly tier rules preserved
+  verbatim (2000-case differential parity vs deleted Python, 0
+  mismatches).
+- src/ai/cost_anomaly.py: Python judgement deleted, now adapter
+  over src/dual_engine/cost_anomaly.py; usage-row aggregation,
+  report construction and ops single-ledger pause stay Python;
+  bot identities and day strings never cross IPC, only integer
+  bot indices, daily cost series and known/unknown row counts,
+  never a name, an id, user content or a credential; core
+  unavailable fails closed (scan raises, probe error tier,
+  scan_and_pause pauses nobody, no verdict fabricated).
+- LICENSE.txt unchanged verbatim copy.
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `83bcf17a71f6c406d14d93dc507a9e61`, 43587 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `82fa15b5995e3a70d41674257aea1535`, 45510 bytes, verbatim)
 
 ````json
 {
@@ -2707,6 +2728,29 @@ SOFTWARE.
         "src/ai/opportunity_radar.py"
       ],
       "wiring_status": "wired default on: radar assessment"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, scan raises, no verdict fabricated)",
+      "jarvis_path": "src/dual_engine/cost_anomaly.py",
+      "jarvis_paths": [
+        "src/dual_engine/cost_anomaly.py",
+        "sidecar/src/cost-anomaly.ts",
+        "src/ai/cost_anomaly.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine thirty-fourth batch A (2026-12-20): cost anomaly tier judgement (per-bot anomaly/normal/insufficient_data, overall not_configured/degraded/ready) true-ported to TypeScript sole authority sidecar/src/cost-anomaly.ts (IPC cost.anomaly, Space envelope guard with global_legacy bucket, fail-closed no fallback, no verdict fabricated when the core is down; statistics delegated inside TS to descriptive-stats core, no second formula); Python src/ai/cost_anomaly.py judgement deleted, adapter only over src/dual_engine/cost_anomaly.py (usage-row aggregation, report construction and ops single-ledger pause stay Python; bot identities and day strings never cross IPC, only integer bot indices, daily cost series and known/unknown row counts, never a name, an id, user content or a credential). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (2000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/cost-anomaly.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/cost_anomaly.py"
+      ],
+      "wiring_status": "wired default on: cost anomaly"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

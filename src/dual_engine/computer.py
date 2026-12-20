@@ -595,7 +595,7 @@ def emergency_stop_default_sidecar() -> dict[str, Any]:
     return {"latched": True, "state": supervisor.state.value}
 
 
-def restart_default_sidecar() -> dict[str, Any]:
+def restart_default_sidecar(*, cancel_event: Any = None) -> dict[str, Any]:
     """Explicit manual recovery of the default sidecar (settings UI).
 
     Clears the emergency latch / restart budget and respawns; raises
@@ -608,8 +608,12 @@ def restart_default_sidecar() -> dict[str, Any]:
     # supervisor beside the current default.
     _raise_if_supervisor_reset(supervisor)
     try:
-        supervisor.restart()
+        supervisor.restart(cancel_event=cancel_event)
     except Exception as exc:
+        from src.dual_engine.client import SidecarCancelled
+
+        if isinstance(exc, SidecarCancelled):
+            raise
         raise SidecarUnavailableError(
             str(getattr(exc, "message", exc))) from exc
     # Stop triggered in the never-started window (trigger does
@@ -1072,7 +1076,7 @@ class ComputerSidecarClient:
         self._ensure_started(cancel_event=cancel_event)
         try:
             if method == "sidecar.health":
-                return self.health()
+                return self.health(cancel_event=cancel_event)
             if method in _LIFECYCLE_METHODS or method in _APPROVAL_METHODS:
                 ipc = (
                     "computer.lifecycle"
@@ -1112,15 +1116,26 @@ class ComputerSidecarClient:
                 raise SidecarRefused(match.group(1)) from exc
             raise self._map_unavailable(exc) from exc
 
-    def health(self) -> dict[str, Any]:
-        self._ensure_started()
+    def health(self, *, cancel_event: Any = None) -> dict[str, Any]:
+        # Cancel threaded like call() (34B): a cancelled health
+        # caller must not spawn/wait, and cancellation is never
+        # dressed up as retryable unavailable.
+        from src.dual_engine.client import SidecarCancelled
+
+        if cancel_event is not None and cancel_event.is_set():
+            raise SidecarCancelled()
+        self._ensure_started(cancel_event=cancel_event)
         try:
             handshake = self._supervisor.handshake()
+            if cancel_event is not None and cancel_event.is_set():
+                raise SidecarCancelled()
             info = self.call("approval.face", {
-                "space_id": "", "op": "info", "payload": {}})
+                "space_id": "", "op": "info", "payload": {}},
+                cancel_event=cancel_event)
             policy = self.call("computer.lifecycle", {
-                "space_id": "", "op": "idlePolicy", "payload": {}})
-        except SidecarUnavailable:
+                "space_id": "", "op": "idlePolicy", "payload": {}},
+                cancel_event=cancel_event)
+        except (SidecarUnavailable, SidecarCancelled):
             raise
         except Exception as exc:
             raise self._map_unavailable(exc) from exc
@@ -1139,7 +1154,11 @@ class ComputerSidecarClient:
     def emergency_stop(self) -> None:
         self._supervisor.emergency_stop()
 
-    def restart(self) -> dict[str, Any]:
+    def restart(self, *, cancel_event: Any = None) -> dict[str, Any]:
+        from src.dual_engine.client import SidecarCancelled
+
+        if cancel_event is not None and cancel_event.is_set():
+            raise SidecarCancelled()
         if self._obey_global_estop and _global_estop_active():
             raise SidecarUnavailable(
                 "sidecar_emergency_stopped",
@@ -1157,14 +1176,16 @@ class ComputerSidecarClient:
                 "sidecar_unavailable",
                 "sidecar supervisor was reset; retry")
         try:
-            self._supervisor.restart()
+            self._supervisor.restart(cancel_event=cancel_event)
             if self._obey_global_estop:
                 _raise_if_global_estop_after_start(self._supervisor)
                 _raise_if_supervisor_reset(self._supervisor)
             _raise_if_restart_not_clean(self._supervisor)
+        except SidecarCancelled:
+            raise
         except Exception as exc:
             raise self._map_unavailable(exc) from exc
-        return self.health()
+        return self.health(cancel_event=cancel_event)
 
     def kill_child_for_test(self) -> None:
         self._supervisor.kill_child_for_test()

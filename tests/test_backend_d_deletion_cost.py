@@ -7,7 +7,8 @@ ops 单账本。
 """
 from __future__ import annotations
 
-import statistics
+import os
+import shutil
 
 import pytest
 from fastapi import FastAPI
@@ -115,32 +116,25 @@ def _rows(bot, daily_costs, start_day=1):
     ]
 
 
-def _outliers(values, threshold=2.0):
-    if len(values) < 2:
-        return []
-    mean = statistics.fmean(values)
-    std = statistics.stdev(values)
-    if std == 0:
-        return []
-    return [i for i, v in enumerate(values)
-            if abs((v - mean) / std) > threshold]
+
+@pytest.fixture
+def ts_core(monkeypatch):
+    """Route cost anomaly calls to the one-shot TS core (34A)."""
+    import src.dual_engine.cost_anomaly as contract
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        pytest.skip("node not on PATH")
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    return client
 
 
-def _summary(values):
-    return {"count": float(len(values)),
-            "mean": statistics.fmean(values),
-            "median": statistics.median(values),
-            "std": statistics.stdev(values) if len(values) > 1 else 0.0,
-            "min": min(values), "max": max(values), "sum": sum(values)}
-
-
-def test_cost_spike_detected_unknown_price_never_zero():
+def test_cost_spike_detected_unknown_price_never_zero(ts_core):
     rows = _rows("bot-a", [1.0, 1.1, 0.9, 1.0, 1.05, 1.0, 40.0])
     rows += _rows("bot-b", [2.0, 2.1, 1.9, 2.0, 2.05, 2.0, 2.1])
     rows.append({"actor": "bot-a", "created_at": "2026-12-07T01:00:00",
                  "cost": None})
-    report = scan_cost_anomaly(
-        rows, outlier_fn=_outliers, summary_fn=_summary)
+    report = scan_cost_anomaly(rows)
     assert [a["bot_id"] for a in report["anomalies"]] == ["bot-a"]
     assert report["unknown_price_rows"] == 1
     assert report["tier"] == "degraded"
@@ -149,33 +143,28 @@ def test_cost_spike_detected_unknown_price_never_zero():
     assert bot_a["last_day_cost"] == 40.0
 
 
-def test_cost_insufficient_and_all_unknown_honest_tiers():
-    report = scan_cost_anomaly(
-        _rows("bot-a", [1.0, 50.0]),
-        outlier_fn=_outliers, summary_fn=_summary)
+def test_cost_insufficient_and_all_unknown_honest_tiers(ts_core):
+    report = scan_cost_anomaly(_rows("bot-a", [1.0, 50.0]))
     assert report["anomalies"] == []
     assert report["bots"][0]["tier"] == "insufficient_data"
     report = scan_cost_anomaly(
         [{"actor": "bot-a", "created_at": "2026-12-01T00:00:00",
-          "cost": None}],
-        outlier_fn=_outliers, summary_fn=_summary)
+          "cost": None}])
     assert report["tier"] == "not_configured"
     assert report["counts"]["known_price_rows"] == 0
 
 
-def test_scan_and_pause_uses_ops_single_ledger(tmp_path, monkeypatch):
+def test_scan_and_pause_uses_ops_single_ledger(tmp_path, monkeypatch, ts_core):
     monkeypatch.setattr(ops, "_audit", lambda *a, **k: None)
     store = OpsStateStore(tmp_path / "ops.json")
     rows = _rows("bot-a", [1.0, 1.1, 0.9, 1.0, 1.05, 1.0, 40.0])
-    report = scan_and_pause(
-        rows, actor="owner", store=store,
-        outlier_fn=_outliers, summary_fn=_summary)
+    report = scan_and_pause(rows, actor="owner", store=store)
     assert report["actions"][0]["bot_id"] == "bot-a"
     assert report["actions"][0]["paused"] is True
     assert store.is_paused("bot-a") is True
 
 
-def test_ops_endpoints_owner_gated(tmp_path, monkeypatch):
+def test_ops_endpoints_owner_gated(tmp_path, monkeypatch, ts_core):
     from src.gateway.ops_console import build_router
 
     monkeypatch.setattr(ops, "_audit", lambda *a, **k: None)
@@ -183,10 +172,6 @@ def test_ops_endpoints_owner_gated(tmp_path, monkeypatch):
     monkeypatch.setattr(
         ops, "_default_usage_rows",
         lambda: _rows("bot-a", [1.0, 1.1, 0.9, 1.0, 1.05, 1.0, 40.0]))
-    monkeypatch.setattr(
-        "src.common.descriptive_stats.zscore_outlier_indices", _outliers)
-    monkeypatch.setattr(
-        "src.common.descriptive_stats.descriptive_summary", _summary)
 
     from src.gateway.ai_management import GoalViewer
 

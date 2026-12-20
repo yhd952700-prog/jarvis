@@ -1,21 +1,19 @@
-"""成本异常唯一判定面（后端建议 D 分片 B：成本异常告警）。
+"""成本异常判定适配面（双引擎第三十四批 A 真移植）。
 
-此前成本面只有余额告警线（Paperclip budget policy，ops
-``balance_alerts``）与单位成本汇总，没有「单员工花费突增」的统计
-判定。本模块补这一面，口径写死：
+分档判定唯一权威是 TS 核心 ``sidecar/src/cost-anomaly.ts``
+（IPC ``cost.anomaly``；统计判定在 TS 内委托 descriptive-stats
+唯一权威，不造第二 mean/median/z 公式）。本模块只做事实提取
+（按员工按日聚合已知价花费、未知价计数）与报告拼装，旧 Python
+分档公式已删。bot 身份与日期串不进 IPC，只送整数 index、日
+花费序列与已知/未知行数。核心不可用上抛 fail-closed：探针如实
+分档 error，``scan_and_pause`` 一个也不暂停，绝不本地编造判定。
 
-* 统计判定唯一权威是成熟统计核心 ``src.common.descriptive_stats``
-  （TS 双引擎 descriptive-stats，z-score 异常下标）；本模块只做
-  事实提取（按员工按日聚合已知价花费）与分档适配，绝不手写
-  mean/std/z 公式。核心不可用上抛，探针如实分档 error。
-* 未知价（``cost=None``）绝不作 0：未知价行单独计数，窗口内有
-  未知价时整档降为 ``degraded`` 并标注判定只覆盖已知价部分；
-  全部未知价时 ``not_configured``，不编造异常结论。
-* 样本不足（某员工已知价日序列 < ``MIN_DAYS``）如实标
-  ``insufficient_data``，不判异常也不判正常。
-* 异常 = 最近一日花费落在 z-score 异常下标且高于中位（突增，
-  不是突降）；自动暂停只经 ops 既有单账本 ``control_bot(pause)``
-  执行并审计，本模块不另造暂停状态。
+口径（判定在 TS，文案在此登记）：未知价（``cost=None``）绝不作
+0——未知价行单独计数，窗口内有未知价整档 ``degraded``，全部
+未知价 ``not_configured``；样本不足（已知价日序列 < ``MIN_DAYS``）
+标 ``insufficient_data``；异常 = 最近一日 z-score 异常且高于中位
+（突增非突降）；自动暂停只经 ops 既有单账本 ``control_bot(pause)``
+执行并审计，本模块不另造暂停状态。
 """
 from __future__ import annotations
 
@@ -36,20 +34,10 @@ def _day(row: Dict[str, Any]) -> str:
 def scan_cost_anomaly(
     rows: List[Dict[str, Any]],
     *,
-    outlier_fn: Optional[Callable[..., List[int]]] = None,
-    summary_fn: Optional[Callable[..., Dict[str, float]]] = None,
     min_days: int = MIN_DAYS,
     threshold: float = Z_THRESHOLD,
 ) -> Dict[str, Any]:
     """按员工日花费序列判突增；只读判定，不执行暂停。"""
-    if outlier_fn is None or summary_fn is None:
-        from src.common.descriptive_stats import (
-            descriptive_summary,
-            zscore_outlier_indices,
-        )
-
-        outlier_fn = outlier_fn or zscore_outlier_indices
-        summary_fn = summary_fn or descriptive_summary
     per_bot: Dict[str, Dict[str, float]] = {}
     unknown_rows = 0
     known_rows = 0
@@ -66,32 +54,50 @@ def scan_cost_anomaly(
         per_bot.setdefault(bot, {})[day] = (
             per_bot.setdefault(bot, {}).get(day, 0.0) + float(cost)
         )
+    ordered = sorted(per_bot)
+    series_by_bot = {
+        bot: [per_bot[bot][d] for d in sorted(per_bot[bot])]
+        for bot in ordered
+    }
+    from src.dual_engine.cost_anomaly import GLOBAL_SPACE, default_client
+
+    verdict = default_client().call(
+        "scan",
+        GLOBAL_SPACE,
+        {
+            "space_id": GLOBAL_SPACE,
+            "cost_anomaly_space_id": GLOBAL_SPACE,
+            "min_days": int(min_days),
+            "threshold": float(threshold),
+            "known_rows": known_rows,
+            "unknown_rows": unknown_rows,
+            "bots": [
+                {"index": index, "series": series_by_bot[bot]}
+                for index, bot in enumerate(ordered)
+            ],
+        },
+    )
+    judged = {int(item["index"]): item for item in verdict["bots"]}
     bots: List[Dict[str, Any]] = []
     anomalies: List[Dict[str, Any]] = []
-    for bot in sorted(per_bot):
+    for index, bot in enumerate(ordered):
         days = sorted(per_bot[bot])
-        series = [per_bot[bot][d] for d in days]
+        series = series_by_bot[bot]
+        item = judged[index]
         entry: Dict[str, Any] = {
             "bot_id": bot,
             "days": len(days),
             "last_day": days[-1] if days else "",
             "last_day_cost": round(series[-1], 6) if series else None,
         }
-        if len(days) < int(min_days):
-            entry["tier"] = "insufficient_data"
-            bots.append(entry)
-            continue
-        summary = summary_fn(series)
-        outliers = outlier_fn(series, threshold)
-        entry["median_daily_cost"] = round(float(summary["median"]), 6)
-        entry["mean_daily_cost"] = round(float(summary["mean"]), 6)
-        last_is_spike = (
-            (len(series) - 1) in outliers
-            and series[-1] > float(summary["median"])
-        )
-        entry["tier"] = "anomaly" if last_is_spike else "normal"
+        if "median_daily_cost" in item:
+            entry["median_daily_cost"] = round(
+                float(item["median_daily_cost"]), 6)
+            entry["mean_daily_cost"] = round(
+                float(item["mean_daily_cost"]), 6)
+        entry["tier"] = item["tier"]
         bots.append(entry)
-        if last_is_spike:
+        if item["tier"] == "anomaly":
             anomalies.append({
                 "bot_id": bot,
                 "day": days[-1],
@@ -99,19 +105,9 @@ def scan_cost_anomaly(
                 "median_daily_cost": entry["median_daily_cost"],
                 "days": len(days),
             })
-    if known_rows == 0:
-        tier = "not_configured"
-    elif anomalies:
-        tier = "degraded"
-    elif unknown_rows:
-        tier = "degraded"
-    elif any(b["tier"] == "insufficient_data" for b in bots):
-        tier = "degraded"
-    else:
-        tier = "ready"
     return {
         "schema": SCHEMA,
-        "tier": tier,
+        "tier": verdict["tier"],
         "bots": bots,
         "anomalies": anomalies,
         "counts": {

@@ -661,6 +661,21 @@
       "sbom_component_name": "paperclip/dual-engine-radar-assessment",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/cost_anomaly.py Python judgement deleted (per-bot anomaly/normal/insufficient_data tiers, overall not_configured/degraded/ready tier); module is now adapter over src/dual_engine/cost_anomaly.py (usage-row aggregation, report construction and ops single-ledger pause stay Python single truth; bot identities and day strings never cross IPC, only integer bot indices, daily cost series and known/unknown row counts, never a name, an id, user content or a credential), statistics delegated inside TS to descriptive-stats core, sidecar unavailable fails closed (scan raises, probe error tier, scan_and_pause pauses nobody), never a fabricated verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-cost-anomaly",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS cost-anomaly rules moved verbatim (2000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/cost-anomaly.ts (IPC cost.anomaly; Python adapter src/dual_engine/cost_anomaly.py + src/ai/cost_anomaly.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-cost-anomaly",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

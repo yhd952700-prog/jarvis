@@ -297,6 +297,18 @@ Type: files; Name: "{app}\install-info.json"
 ; 已删程序树；与 NSI 卸载同集删除。
 Type: files; Name: "{autodesktop}\Jarvis.lnk"
 Type: files; Name: "{userprograms}\Jarvis.lnk"
+; PS1/NSI 面已知开始菜单组快捷方式逐个删（第三十四批 C，同 NSI
+; 卸载同集）：ISS 清单只删自己 [Icons] 建的组链，无组安装覆盖
+; PS1 装后卸载会留孤儿组链指向已删程序树；不整组递归删，用户
+; 自加件保留，组目录空了才删。
+Type: files; Name: "{userprograms}\Jarvis\Jarvis.lnk"
+Type: files; Name: "{userprograms}\Jarvis\使用说明.lnk"
+Type: files; Name: "{userprograms}\Jarvis\许可证与合规材料（离线）.lnk"
+Type: files; Name: "{userprograms}\Jarvis\收集诊断信息（离线）.lnk"
+Type: files; Name: "{userprograms}\Jarvis\测试证书工具（安装信任）.lnk"
+Type: files; Name: "{userprograms}\Jarvis\测试证书工具（移除信任）.lnk"
+Type: files; Name: "{userprograms}\Jarvis\卸载 Jarvis.lnk"
+Type: dirifempty; Name: "{userprograms}\Jarvis"
 ; ── 卸载不留「能直接登录的残迹」（无条件的运行痕迹，不问用户）──────────────
 ; run\instance.json 含进程 pid 与地址；config\current_url.txt 记录本次控制台地址；
 ; .jarvis-startup-probe-* 是启动探针临时文件；bootstrap.log 可能含异常堆栈与

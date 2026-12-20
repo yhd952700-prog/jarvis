@@ -463,3 +463,24 @@ SOFTWARE.
   closed (assessment raises, scan records an error finding, no
   verdict fabricated).
 - LICENSE.txt unchanged verbatim copy.
+## Dual-engine thirty-fourth batch A: cost anomaly core (2026-12-20)
+- sidecar/src/cost-anomaly.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC cost.anomaly with Space
+  envelope guard (global_legacy bucket, payload
+  space_id/cost_anomaly_space_id cross-space claim refused);
+  statistics delegated inside TS to descriptive-stats core (no
+  second formula); JARVIS cost-anomaly tier rules preserved
+  verbatim (2000-case differential parity vs deleted Python, 0
+  mismatches).
+- src/ai/cost_anomaly.py: Python judgement deleted, now adapter
+  over src/dual_engine/cost_anomaly.py; usage-row aggregation,
+  report construction and ops single-ledger pause stay Python;
+  bot identities and day strings never cross IPC, only integer
+  bot indices, daily cost series and known/unknown row counts,
+  never a name, an id, user content or a credential; core
+  unavailable fails closed (scan raises, probe error tier,
+  scan_and_pause pauses nobody, no verdict fabricated).
+- LICENSE.txt unchanged verbatim copy.

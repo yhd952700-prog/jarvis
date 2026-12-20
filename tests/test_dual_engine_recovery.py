@@ -4185,3 +4185,63 @@ def test_facade_call_cancel_event_threaded_and_not_mapped():
             sup._state = SupervisorState.RUNNING
     finally:
         sup.stop()
+
+
+def test_facade_health_and_restart_cancel_event():
+    """Regression (34B): facade call() honours cancel_event (33B),
+    but health()/restart() -- and call("sidecar.health") routing
+    into health() -- neither accepted nor forwarded it, so a
+    cancelled health/restart caller still spawned/waited and a
+    restart queued on the lifecycle lock respawned after its
+    caller had already cancelled."""
+    import threading
+
+    from src.dual_engine.client import SidecarCancelled
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=2.0,
+        request_timeout_s=30.0, backoff_base_s=0.05,
+        backoff_max_s=0.2, health_probe_interval_s=60.0,
+        health_probe_timeout_s=0.5, health_probe_max_failures=3)
+    sup = SidecarSupervisor(config)
+    facade = ComputerSidecarClient(supervisor=sup)
+    pre = threading.Event()
+    pre.set()
+    with pytest.raises(SidecarCancelled):
+        facade.health(cancel_event=pre)
+    assert not sup.ever_started
+    with pytest.raises(SidecarCancelled):
+        facade.call("sidecar.health", {}, cancel_event=pre)
+    assert not sup.ever_started
+    with pytest.raises(SidecarCancelled):
+        facade.restart(cancel_event=pre)
+    assert not sup.ever_started
+
+    sup.start()
+    try:
+        child = sup._child
+        # Restart queued behind the lifecycle lock: cancelling
+        # while queued must abandon promptly and never respawn.
+        cancel = threading.Event()
+        outcome = {}
+
+        def queued_restart():
+            try:
+                sup.restart(cancel_event=cancel)
+                outcome["result"] = "restarted"
+            except SidecarCancelled:
+                outcome["result"] = "cancelled"
+            except Exception as exc:  # noqa: BLE001
+                outcome["result"] = f"error:{exc}"
+
+        with sup._lifecycle_lock:
+            worker = threading.Thread(target=queued_restart)
+            worker.start()
+            threading.Timer(0.3, cancel.set).start()
+            worker.join(timeout=5)
+            assert not worker.is_alive(), "queued restart ignored cancel"
+        assert outcome["result"] == "cancelled"
+        assert sup._child is child
+        assert sup.health()["status"] == "ok"
+    finally:
+        sup.stop()

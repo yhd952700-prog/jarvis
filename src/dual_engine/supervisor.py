@@ -1307,16 +1307,31 @@ class SidecarSupervisor:
                     self._last_error = "emergency stop latched"
             self._stop_locked(force=True)
 
-    def restart(self) -> dict[str, Any]:
+    def restart(
+        self, *, cancel_event: threading.Event | None = None,
+    ) -> dict[str, Any]:
         """Explicit manual recovery: clear the emergency-stop latch
         and the restart budget, respawn, return health. This is the
         only path out of FAILED/emergency; ensure_running never does
         it silently. Serialized on the lifecycle lock: a double
         click / concurrent restart waits and then restarts the
-        recovered child once more, never two children at once."""
+        recovered child once more, never two children at once. A
+        caller cancelled while queued behind the lifecycle lock
+        abandons promptly and never respawns / clears the latch
+        for a caller that already left (34B)."""
+        if cancel_event is not None and cancel_event.is_set():
+            raise SidecarCancelled()
         with self._lock:
             latch_generation_at_entry = self._emergency_generation
-        with self._lifecycle_lock:
+        if cancel_event is None:
+            self._lifecycle_lock.acquire()
+        else:
+            while not self._lifecycle_lock.acquire(timeout=0.05):
+                if cancel_event.is_set():
+                    raise SidecarCancelled()
+        try:
+            if cancel_event is not None and cancel_event.is_set():
+                raise SidecarCancelled()
             with self._lock:
                 if (self._emergency_stopped
                         and self._emergency_generation
@@ -1384,6 +1399,8 @@ class SidecarSupervisor:
                     retryable=True,
                 )
             return result
+        finally:
+            self._lifecycle_lock.release()
 
     def kill_child_for_test(self) -> None:
         """Hard-kill the child without latching stop (crash drill);

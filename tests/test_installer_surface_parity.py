@@ -827,3 +827,32 @@ def test_iss_uninstall_removes_ps1_top_level_shortcuts() -> None:
         uninstall_delete)
     assert 'Type: files; Name: "{userprograms}\\Jarvis.lnk"' in (
         uninstall_delete)
+
+
+def test_iss_uninstall_removes_known_group_shortcuts() -> None:
+    """Thirty-fourth C: the PS1 face creates the known start-menu
+    group link set (Jarvis group, seven links) and NSI uninstall
+    deletes that exact set plus the empty group dir, but ISS
+    uninstall only removed group links its own [Icons] manifest
+    created. An ISS install with no start-menu group over a PS1
+    install (or a group name the manifest does not own) left the
+    known group links as orphans pointing at the deleted tree.
+    ISS [UninstallDelete] must delete the same known set NSI
+    deletes, then the group dir only if empty (user-added links
+    are preserved)."""
+    known = (
+        "Jarvis.lnk", "使用说明.lnk", "许可证与合规材料（离线）.lnk",
+        "收集诊断信息（离线）.lnk", "测试证书工具（安装信任）.lnk",
+        "测试证书工具（移除信任）.lnk", "卸载 Jarvis.lnk",
+    )
+    for name in known:
+        assert f'Delete "$SMPROGRAMS\\Jarvis\\{name}"' in NSI, name
+    uninstall_delete = ISS.split("[UninstallDelete]", 1)[1].split(
+        "[UninstallRun]", 1)[0]
+    for name in known:
+        assert (
+            f'Type: files; Name: "{{userprograms}}\\Jarvis\\{name}"'
+            in uninstall_delete
+        ), name
+    assert 'Type: dirifempty; Name: "{userprograms}\\Jarvis"' in (
+        uninstall_delete)
