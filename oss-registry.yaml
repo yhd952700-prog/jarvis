@@ -848,9 +848,9 @@ components:
     import_name: multidict
     license: "Apache License 2.0"
     category: http
-    used: "no"
+    used: "yes"
     risk: low
-    action: "随包传递依赖（实测 6.9.1）；src/ 无直接 import。"
+    action: "大小写不敏感多值 HTTP 头唯一权威（global25-a 单出口 src/common/http_headers.py 委托 CIMultiDict，删 view_as/api_usage 两处手写 lower-dict；锁实测 7.2.1，旧记 6.9.1 已订正）；pyproject 直接声明，锁再生归合并协调员。"
   - name: opentelemetry-exporter-http-transport
     import_name: opentelemetry_exporter_http_transport
     license: "Apache-2.0"
@@ -1018,7 +1018,7 @@ components:
     category: tooling
     used: "yes"
     risk: low
-    action: "终端文本表格单元格宽度/截断/填充唯一权威（2026-12-19 全球扩展第二十二批分片 B：src/common/text_table.py 单出口，删 artifacts/cli 手写 east_asian_width 计宽/_pad/_render_table 与 pipelines/sinks 手写 len/ljust/切片截断两处，参差行崩溃/组合字与 ZWJ 宽度误计/ESC 直通终端/CJK 错位/后行新键丢弃 fail-closed 治愈；pyproject 直接声明 rich>=13.0.0，requirements 锁定 15.0.0、uv.lock 在册，uv.lock 直接依赖边待合并协调员锁再生）；许可证 MIT，随包实测 15.0.0。"
+    action: "终端文本表格单元格宽度/截断/填充唯一权威（2026-12-19 全球扩展第二十二批分片 B：src/common/text_table.py 单出口，删 artifacts/cli 手写 east_asian_width 计宽/_pad/_render_table 与 pipelines/sinks 手写 len/ljust/切片截断两处，参差行崩溃/组合字与 ZWJ 宽度误计/ESC 直通终端/CJK 错位/后行新键丢弃 fail-closed 治愈；pyproject 直接声明 rich>=13.0.0，requirements 锁定 15.0.0、uv.lock 在册，uv.lock 直接依赖边待合并协调员锁再生）；第二十五批分片 B 扩面 filesize 单位选取唯一权威（src/common/byte_format.py 单出口，删 artifacts/cli、backup_manager size_human/total_size_human、cli/status_commands、desktop/diagnostics 五处手写 1024 单位循环，NaN/inf/负数/bool/封顶不一致 fail-closed 治愈）；许可证 MIT，随包实测 15.0.0。"
   - name: sniffio
     import_name: sniffio
     license: "Apache Software License"
@@ -1649,7 +1649,7 @@ components:
     category: runtime-transitive
     used: "yes"
     risk: low
-    action: 保持；pyproject 直接声明 numpy>=2.5.4,<3.0.0、锁 2.5.4。voice 音频数值计算在用；2026-12-19 全球扩展第十八批分片 B 扩面为余弦相似度唯一权威（src/common/cosine.py 单出口，删 knowledge/vector_store 与 model_gateway/prompt_cache 手写点积/范数循环、收 voice/voiceprint 原 numpy 版；损坏/非有限/维度不一致 fail-closed 0.0）；2026-12-19 全球扩展第二十三批分片 B 扩面为百分位唯一权威（src/common/percentile.py 单出口，删 observability/metrics 延迟摘要 int(p*n)+模块级 round 最近秩、evaluation/metrics 线性插值、pipelines/aggregation nearest-rank ceil 四处手写，numpy method higher/nearest/linear/inverted_cdf brute force 逐值等价，非有限/非数值样本与非法百分位 typed error fail-closed）。
+    action: 保持；pyproject 直接声明 numpy>=2.5.4,<3.0.0、锁 2.5.4。voice 音频数值计算在用；2026-12-19 全球扩展第十八批分片 B 扩面为余弦相似度唯一权威（src/common/cosine.py 单出口，删 knowledge/vector_store 与 model_gateway/prompt_cache 手写点积/范数循环、收 voice/voiceprint 原 numpy 版；损坏/非有限/维度不一致 fail-closed 0.0）；2026-12-19 全球扩展第二十三批分片 B 扩面为百分位唯一权威（src/common/percentile.py 单出口，删 observability/metrics 延迟摘要 int(p*n)+模块级 round 最近秩、evaluation/metrics 线性插值、pipelines/aggregation nearest-rank ceil 四处手写，numpy method higher/nearest/linear/inverted_cdf brute force 逐值等价，非有限/非数值样本与非法百分位 typed error fail-closed）；2026-12-19 V3学习进化提前线扩面为成功率统计判定唯一权威（src/common/rate_judgement.py 单出口 Beta 后验，进化计数基准守卫与学习成效展示只认判定，删裸 observed>baseline 单独放行，非法计数 fail-closed）。
 
   - name: openapi-pydantic
     import_name: openapi_pydantic

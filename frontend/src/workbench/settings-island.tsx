@@ -53,13 +53,14 @@ export interface SettingsSnapshot {
     routineRun: string; routineRunState: string; routineRunTag: string;
     auditTrend: string; auditTrendState: string; auditTrendTag: string;
     backupSnap: string; backupSnapState: string; backupSnapTag: string;
+    learning: string; learningState: string; learningTag: string;
     evolution: string; evolutionState: string; evolutionTag: string;
     logsDays: number; logsCapMiB: number;
     logsDaysLocked: boolean; logsCapLocked: boolean;
     about: string; version: string; update: string;
     backup: string; backups: { id: string; label: string }[];
     devices: string; revokes: { id: string; name: string }[];
-    audit: string;
+    audit: string; auditState: string; auditTag: string;
   } | null;
   legacy: {
     live: boolean; loaded: boolean; loading: boolean; total: number;
@@ -254,6 +255,9 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
       <Line t="更新" d={o.update}>
         {btn("check", o.busy === "check" ? "检查中…" : "检查更新", "", o.busy === "check")}
       </Line>
+      <Line t="学习进化" d={o.learning} state={o.learningState}>
+        <Tag t={o.learningTag} />
+      </Line>
       <Line t="进化中心" d={o.evolution} state={o.evolutionState}>
         <Tag t={o.evolutionTag} />
       </Line>
@@ -278,7 +282,9 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
             : btn("revoke-ask", "撤销", d.id)}
         </Line>
       ))}
-      <Line t="审计记录" d={o.audit}>{btn("refresh", "刷新")}</Line>
+      <Line t="审计记录" d={o.audit} state={o.auditState}>
+        <Tag t={o.auditTag} />{btn("refresh", "刷新")}
+      </Line>
       <Line t="诊断包" d="导出日志与版本信息，自动剔除密钥">{btn("diag", "导出诊断包")}</Line>
       {o.err && <Line t="提示" d={o.err} />}
     </>
