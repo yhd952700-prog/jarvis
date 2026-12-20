@@ -770,12 +770,15 @@ def test_step3_a11y_contrast_gates_ui2_not_legacy(tmp_path: Path) -> None:
         return base
 
     # 步8 落定态：旧三面全缺席、ui2 齐全 -> 放行且 ui2 对全查。
+    # fe26 片B 核销：深色合并（a1642a97）新增 ui2dark 必查面，
+    # 守卫同步登记（面数与对数只增不减，非弱化）。
     absent = build(tmp_path / "a", ui2=True, legacy=None)
     report = a11y.check(absent)
     assert report["failures"] == []
     assert report["surfaces"] == {
-        "ui2": True, "tokens": False, "classic": False, "future": False}
-    assert len(report["pairs"]) == len(a11y.UI2_PAIRS) >= 19
+        "ui2": True, "ui2dark": True,
+        "tokens": False, "classic": False, "future": False}
+    assert len(report["pairs"]) == 2 * len(a11y.UI2_PAIRS) >= 38
     # ui2 缺席、旧面在位 -> fail-closed，不许旧 console 顶替权威。
     legacy_only = build(
         tmp_path / "b", ui2=False,
@@ -1132,3 +1135,110 @@ def test_step5_selfmod_surface_locked_until_ruling() -> None:
         assert "console-src" in text, rel
         assert "ui2-clean" not in text, rel
         assert '"frontend/' not in text and "'frontend/" not in text, rel
+
+
+def test_step2_api_usage_snapshot_carries_legacy_console_evidence(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """第二十六批片B 步2：删除门证据统一面。
+
+    196/legacy 调用观察在管理员 /observability/api-usage，console
+    双计数此前只有回环 /v1/startup 一个读者，两面分离、核销须拼
+    两处。现 api-usage 快照加法字段经 app.state provider 带同一
+    唯一读法；未挂载如实 None（与双归零可分）。本模块零旧包
+    服务模块引用，不增退役引用面。
+    """
+    from types import SimpleNamespace
+
+    from src.gateway.observability import api_usage_observation
+    from src.observability import api_usage
+
+    monkeypatch.setattr(
+        api_usage, "_STORE",
+        api_usage.ApiUsageStore(str(tmp_path / "api_usage.db")))
+    monkeypatch.delenv("JARVIS_DEFAULT_ENTRY", raising=False)
+    console_dir = tmp_path / "console"
+    _write_index(console_dir, "index.html")
+    ui2_dir = tmp_path / "ui2-workbench"
+    _write_index(ui2_dir, "index.html")
+    app = FastAPI()
+    mount_console(app, dist=console_dir, ui2_dir=ui2_dir)
+    with TestClient(app) as client:
+        assert client.get("/console/").status_code == 200
+    snapshot = api_usage_observation(
+        SimpleNamespace(app=app))  # type: ignore[arg-type]
+    assert snapshot["legacy_console_observation"] == (
+        legacy_console_observation(app))
+    assert snapshot["legacy_console_observation"]["prefix_hits"] == 1
+    assert snapshot["candidate196"]["registered_ops"] == 0
+    # 未挂载：如实 None，不编造双归零。
+    bare = FastAPI()
+    bare_snapshot = api_usage_observation(
+        SimpleNamespace(app=bare))  # type: ignore[arg-type]
+    assert bare_snapshot["legacy_console_observation"] is None
+    observability_text = (
+        Path(__file__).resolve().parents[1]
+        / "src" / "gateway" / "observability.py"
+    ).read_text(encoding="utf-8")
+    assert "console_static" not in observability_text
+
+
+def test_step3_docs_ui_terms_gate_ui2_not_legacy(tmp_path: Path) -> None:
+    """第二十六批片B 步3：文档↔UI 名词门 ui2 必查、旧面在位才查。
+
+    修前门只读 console-src/src（且恢复码等 3 词只在 theme 面、
+    全树亦红），ui2 主面不在门内，步1/8 删除落定后 ui2 齐全也
+    报目录为空。现 ui2 作者源必查 fail-closed，旧面 present-only
+    （src + theme），6 个 legacy-only 词登记漂移：删树后逐词报
+    文档词表须同步，不静默放行。
+    """
+    import importlib.util
+
+    root = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location(
+        "check_docs_ui_terms", root / "scripts" / "check_docs_ui_terms.py")
+    assert spec is not None and spec.loader is not None
+    gate = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gate)
+
+    ui2_terms = [t for t in gate.REQUIRED_UI_TERMS
+                 if t not in gate.LEGACY_ONLY_UI_TERMS]
+    assert len(ui2_terms) == 4 and len(gate.LEGACY_ONLY_UI_TERMS) == 6
+
+    def build(base: Path, *, ui2: bool, legacy: str | None) -> Path:
+        base.mkdir(parents=True)
+        if ui2:
+            target = base / "ui2-clean" / "index.html"
+            target.parent.mkdir(parents=True)
+            target.write_text(" ".join(ui2_terms), encoding="utf-8")
+        if legacy == "broken":
+            target = base / "console-src" / "src" / "App.tsx"
+            target.parent.mkdir(parents=True)
+            target.write_text("总览", encoding="utf-8")
+        elif legacy == "full":
+            target = base / "console-src" / "src" / "App.tsx"
+            target.parent.mkdir(parents=True)
+            target.write_text(
+                " ".join(gate.REQUIRED_UI_TERMS), encoding="utf-8")
+        return base
+
+    # 步8 落定态：旧面全缺席、ui2 齐全 -> 只报 6 个登记漂移词，
+    # 不报目录为空、不崩。
+    failures, _union = gate.ui_term_failures(
+        build(tmp_path / "a", ui2=True, legacy=None))
+    assert len(failures) == 6, failures
+    assert all("文档词表须同步" in f for f in failures)
+    # ui2 缺席、旧面齐全 -> fail-closed，旧 console 不顶替权威。
+    failures, _union = gate.ui_term_failures(
+        build(tmp_path / "b", ui2=False, legacy="full"))
+    assert any("ui2 作者源缺失" in f for f in failures)
+    # 旧面在位但残缺 -> 照报缺词，不被 ui2 掩盖。
+    failures, _union = gate.ui_term_failures(
+        build(tmp_path / "c", ui2=True, legacy="broken"))
+    assert len(failures) == 6, failures
+    assert all("界面名词在前端找不到" in f for f in failures)
+    # 双面齐全 -> 全过。
+    failures, union = gate.ui_term_failures(
+        build(tmp_path / "d", ui2=True, legacy="full"))
+    assert failures == []
+    assert all(t in union for t in gate.REQUIRED_UI_TERMS)
