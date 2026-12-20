@@ -1,0 +1,45 @@
+"""证据链前端呈现接线契约（分片 B）。
+
+守四件事：适配器单通道真路径、宿主双面板挂载、岛屿四态文案
+（支持/冲突并排/查不到/未接通分开）、无 Mock 假证据。
+后端账本归分片 A；A 未合并时前端对 404 明示未接通。
+"""
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+INDEX = (ROOT / "ui2-clean" / "index.html").read_text(encoding="utf-8")
+ISLAND = (ROOT / "frontend" / "src" / "workbench"
+          / "evidence-island.tsx").read_text(encoding="utf-8")
+
+
+def test_adapter_single_channel():
+    assert 'request("/v1/evidence"' in INDEX
+    assert "listEvidence: listEvidence" in INDEX
+    # 页面代码不写后端路径：证据路径只在适配器段出现一次
+    assert INDEX.count("/v1/evidence") == 1
+
+
+def test_host_mounts_both_panels():
+    assert "mountEvidence(e,c)" in INDEX
+    assert '"bcEvidenceIsland"' in INDEX
+    assert '"phEvidenceIsland"' in INDEX
+    assert "renderEvidenceIsland" in INDEX
+    # 404/501 = 未接通，与查不到分开
+    assert "evidenceNotWired" in INDEX
+
+
+def test_island_states_and_badges():
+    for marker in ("有来源支持", "来源冲突", "查不到", "未核实",
+                   "一手来源", "权威来源", "二手来源", "社区来源",
+                   "证据链未接通或无权读取", "未选择 Space", "查不到证据记录",
+                   "jc-ev-compare", "展开原文摘录", "查看文件版本",
+                   "查看截图引用"):
+        assert marker in ISLAND, marker
+    # 来源链接新窗口打开原文
+    assert 'target="_blank"' in ISLAND
+    assert "noopener" in ISLAND
+
+
+def test_no_mock_evidence():
+    for banned in ("mock", "Mock", "假证据数据", "example.com"):
+        assert banned not in ISLAND

@@ -26,6 +26,11 @@
 // market read is shown as-is — never dressed up as an empty market
 // or as independent review. Live mode only; demo shows no card.
 //
+// External requests (capability round 2 shard C): the same work
+// page consumes GET /v1/external-requests/status + POST register /
+// request-send-approval through the single adapter channel. Trade
+// is one configured profile; the card is generic. Sending only
+// creates an approval; approved means ready-to-send, never sent.
 // Workflow run recovery (global3 shard B): the work page also
 // consumes GET /v1/workflow/runs + /runs/{id}/recovery-status
 // (durable contract {space_id, run_id, workflow_id,
@@ -102,6 +107,14 @@ export interface IslandRecoveryRun {
   recoveryState: string;
   recoveryLabel: string;
 }
+export interface IslandInquiryItem {
+  id: string; statusLabel: string; contact: string;
+  belowFloor: boolean; lineLabel: string;
+}
+export interface IslandInquiry {
+  err: string; configured: boolean; summaryLabel: string;
+  items: IslandInquiryItem[];
+}
 export interface TaskSnapshot {
   live: boolean;
   employees: { id: string; name: string }[];
@@ -113,6 +126,7 @@ export interface TaskSnapshot {
   recoveryErr: string;
   recoveryRuns: IslandRecoveryRun[];
   market: IslandMarket | null;
+  inquiry: IslandInquiry | null;
 }
 export interface TaskBridge {
   onFilter(status: string, sort: string): void;
@@ -127,6 +141,8 @@ export interface TaskBridge {
   onMarketAutoAssign(taskId: string): void;
   onBatchCancel(ids: string[]): void;
   onBatchDemoDone(ids: string[]): void;
+  onInquiryCreate(text: string): Promise<boolean>;
+  onInquiryRequestSend(id: string): void;
 }
 
 const CANCELLABLE = ["pending", "pending_assignment", "running", "reviewing"];
@@ -303,6 +319,71 @@ function MarketSection({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridg
                 暂无开放任务
                 <small>有待指派任务时会出现在这里。</small>
               </div>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function InquirySection({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const inquiry = snap.inquiry;
+  if (!snap.live || !inquiry) return null;
+  async function create() {
+    const value = text.trim();
+    if (!value || busy) return;
+    setBusy(true);
+    try {
+      if (await bridge.onInquiryCreate(value)) setText("");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="card" style={{ marginBottom: 12 }}>
+      <div className="k">外部请求</div>
+      {inquiry.err ? (
+        <div className="work-row">
+          <div>外部请求读取失败<small>{inquiry.err}</small></div>
+        </div>
+      ) : !inquiry.configured ? (
+        <div className="work-row">
+          <div>尚未配置目录
+            <small>先为当前空间配置目录与定价，粘贴的请求才能匹配出草稿。</small>
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="work-row">
+            <div>请求处理<small>{inquiry.summaryLabel}</small></div>
+          </div>
+          <div className="work-form">
+            <input placeholder="粘贴外部请求文本（询盘/咨询）"
+              aria-label="外部请求文本" value={text}
+              onChange={(e) => setText(e.target.value)} />
+            <button className="chip" disabled={busy}
+              onClick={() => void create()}>登记并出草稿</button>
+          </div>
+          {inquiry.items.length ? inquiry.items.map((r) => (
+            <div className="work-row" key={r.id}>
+              <div>
+                <b>{r.contact || "外部请求"}</b>
+                <small>{r.statusLabel + (r.lineLabel ? " · " + r.lineLabel : "")
+                  + (r.belowFloor ? " · 破底线标红" : "")}</small>
+              </div>
+              <div className="work-acts">
+                <button className="chip" disabled={r.belowFloor}
+                  onClick={() => bridge.onInquiryRequestSend(r.id)}>
+                  申请发送审批
+                </button>
+              </div>
+            </div>
+          )) : (
+            <div className="work-row">
+              <div>暂无外部请求<small>粘贴文本登记后，草稿与跟进会出现在这里。</small></div>
             </div>
           )}
         </>
@@ -662,6 +743,7 @@ function TaskList({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) 
     <>
       <TaskForm snap={snap} bridge={bridge} />
       <MarketSection snap={snap} bridge={bridge} />
+      <InquirySection snap={snap} bridge={bridge} />
       <div className="work-form" role="group" aria-label="任务视图">
         <button className="chip" type="button" aria-pressed={!board}
           onClick={() => pickBoard(false)}>

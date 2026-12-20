@@ -16,11 +16,11 @@
 无归属目标/员工由根账号在此查看并人工认领（写入显式归属），
 认领写审计。非根账号一律中性 404，不泄露待归属区存在。
 
-替代认领面（二十五批分片 D，global_legacy 认领）：``GET
+认领面（二十五批分片 D，global_legacy 认领）：``GET
 /v1/export/unassigned/items`` 查无主 + ``POST
-/v1/export/unassigned/claim`` 认领给账号，与旧两接口共用本模块
-单一认领核心（旧接口 HOLD 保留、待 Hughes 批准删除，不双写逻辑）。
-新面门控严于旧面：真 root 以活树判定（admin 声称/树外 legacy/
+/v1/export/unassigned/claim`` 认领给账号，单一认领核心。
+旧两接口 /v1/accounts/unassigned/* 已于 2026-12-20 Hughes 批删。
+门控：真 root 以活树判定（admin 声称/树外 legacy/
 非成员/被移出成员/ViewAs 一律中性 404）；条目所属 Space 的目标
 账号须为现成员；幂等重放不重复审计；并发认领锁内只成一笔；审计
 只走 identity ``record_event`` 单账本；清单白名单字段不带凭证；
@@ -54,7 +54,6 @@ from src._time import utc_now_iso as _now_iso
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/v1/accounts", tags=["accounts"], deprecated=True)
 knowledge_router = APIRouter(prefix="/v1/knowledge", tags=["knowledge"])
 export_router = APIRouter(prefix="/v1/export", tags=["export-claim"])
 
@@ -363,15 +362,8 @@ def build_org_export_archive(
 # 待归属区（无归属目标/员工：根查看与人工认领）
 # --------------------------------------------------------------------------- #
 
-def _require_root(context: AccountContext) -> None:
-    if not context.is_root or context.standalone:
-        raise deny(
-            404, _accounts.CODE_SUBTREE_DENIED, _accounts.NEUTRAL_NOT_FOUND_MESSAGE
-        )
-
-
 def _require_claim_root(context: AccountContext) -> None:
-    """新认领面真 root 门：活树判定，声称不算数。
+    """认领面真 root 门：活树判定，声称不算数。
 
     ``principal_is_root`` 现查账号树（零账号 standalone 本地主人
     同口径放行）；admin 声称的非 root 成员、树外 legacy 身份、
@@ -443,20 +435,6 @@ def _unassigned_rows(context: AccountContext):
     return manager, goals, employees
 
 
-def list_unassigned(context: AccountContext) -> Dict[str, Any]:
-    _require_root(context)
-    _manager, goal_rows, employee_rows = _unassigned_rows(context)
-    goals = [
-        {"goal_id": r.get("goal_id"), "state": r.get("state"),
-         "created_at": r.get("created_at")}
-        for r in goal_rows
-    ]
-    employees = [
-        {"name": r.get("name"), "display_name": r.get("display_name")}
-        for r in employee_rows
-    ]
-    return {"goals": goals, "employees": employees,
-            "counts": {"goals": len(goals), "employees": len(employees)}}
 
 
 def list_export_claim_items(context: AccountContext) -> Dict[str, Any]:
@@ -494,13 +472,6 @@ def list_export_claim_items(context: AccountContext) -> Dict[str, Any]:
     }
 
 
-@router.get("/unassigned/items")
-def get_unassigned(
-    context: AccountContext = Depends(require_account_principal),
-) -> Dict[str, Any]:
-    return list_unassigned(context)
-
-
 @export_router.get("/unassigned/items")
 def get_export_claim_items(
     context: AccountContext = Depends(require_account_principal),
@@ -509,7 +480,7 @@ def get_export_claim_items(
     return list_export_claim_items(context)
 
 
-class AssignUnassignedRequest(BaseModel):
+class ExportClaimRequest(BaseModel):
     kind: str = Field(..., description="goal 或 employee")
     item_id: str = Field(..., min_length=1, max_length=500)
     owner: str = Field(..., min_length=1, max_length=200)
@@ -534,7 +505,7 @@ def _find_claim_row(manager, context: AccountContext, kind: str,
 def claim_unassigned_item(context: AccountContext, *, kind: str,
                           item_id: str, owner: str,
                           surface: str) -> Dict[str, Any]:
-    """单一认领核心（新旧两面共用，不双写逻辑）。
+    """单一认领核心。
 
     幂等：已认领给同一 owner 重放返回成功且不重复审计；已认领
     给他人 409 不改归属。Space 门：条目绑 Space 时目标账号须为
@@ -604,22 +575,6 @@ def claim_unassigned_item(context: AccountContext, *, kind: str,
                 "idempotent": False}
 
 
-@router.post("/unassigned/assign")
-def assign_unassigned(
-    payload: AssignUnassignedRequest,
-    context: AccountContext = Depends(require_write_account_principal),
-) -> Dict[str, Any]:
-    """人工认领（旧面 HOLD 保留）：委托单一认领核心。"""
-    _require_root(context)
-    result = claim_unassigned_item(
-        context, kind=payload.kind, item_id=payload.item_id,
-        owner=payload.owner, surface="legacy_unassigned")
-    return {"ok": True, "kind": result["kind"],
-            "item_id": result["item_id"], "owner": result["owner"]}
-
-
-class ExportClaimRequest(AssignUnassignedRequest):
-    """新认领面请求（与旧面同形，kind/item_id/owner）。"""
 
 
 @export_router.post("/unassigned/claim")
@@ -640,6 +595,4 @@ __all__ = [
     "export_router",
     "knowledge_router",
     "list_export_claim_items",
-    "list_unassigned",
-    "router",
 ]

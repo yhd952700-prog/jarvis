@@ -93,6 +93,7 @@ export function renderCalendarIsland(...args: any[]): void {
 }
 export const renderFilesIsland = proxyMount("renderFilesIsland");
 export const renderTaskIsland = proxyMount("renderTaskIsland");
+export const renderEvidenceIsland = proxyMount("renderEvidenceIsland");
 
 // Profile returns an unmount function the host keeps; proxy it so an
 // unmount before the chunk lands cancels the pending mount.

@@ -704,6 +704,20 @@ tests = [
     "pytest-cov>=4.1.0",
     "pytest-xdist>=3.0.0",
 ]
+# 合并门安全扫描工具（能力差距 P0-5，2026-12-20 分片A）：只进开发门禁，
+# 不进运行期 dependencies、不进 requirements.txt，产品运行面零新增。
+# bandit（Apache-2.0）扫 src/ Python 静态、pip-audit（Apache-2.0）审
+# requirements.txt 锁版集合已知漏洞，单一入口 scripts/security_gate.py
+# （密钥面复用 src/common/leak_scan 单出口，不引 gitleaks 二进制，评估
+# 证据见该脚本 docstring）。钉死版本与 CI security job 既有钉版同版：
+# 此前两者只在 CI 里 pip install / uv tool run 钉版、未进声明面，CI 注释
+# 自认「长期应进 dev 依赖组随 lock 一起锁」，本 extra 即该正式化。升级
+# 须 dev extra / security_gate.py 钉版常量 / CI 三处同改并重跑合并门。
+# 本地装：pip install -e .[dev]；未装时门禁回落 uv tool run 钉版隔离跑。
+dev = [
+    "bandit==1.9.4",
+    "pip-audit==2.10.1",
+]
 # 第三个协调后端（etcd）：**不需要额外的 pip 包**。实现走 etcd v3 的 HTTP/JSON
 # gateway（src/distribution/coordination.py 的 _EtcdHttpAdapter，复用运行期已声明的
 # requests），所以这里刻意**不设 [etcd] extra**。原先声明的 etcd3>=0.12.0 已移除：

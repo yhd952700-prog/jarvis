@@ -73,6 +73,11 @@ export interface SettingsSnapshot {
     federation: string; federationState: string; federationTag: string;
     radar: string; radarState: string; radarTag: string;
     rss: string; rssState: string; rssTag: string;
+    rssSubs: { id: string; name: string; url: string;
+      intervalMin: number; enabled: boolean; detail: string }[];
+    rssEntries: { id: string; title: string; link: string;
+      source: string; at: string }[];
+    rssMsg: string;
     selfHeal?: string; selfHealState?: string; selfHealTag?: string;
     multimodal?: string; multimodalState?: string; multimodalTag?: string;
     enterpriseMail?: string; enterpriseMailState?: string; enterpriseMailTag?: string;
@@ -239,6 +244,136 @@ function AuditLogPanel({ rows }: { rows: AuditLineSnap[] }) {
   return <div ref={hostRef} />;
 }
 
+
+// RSS subscription management panel (capability round 2 shard B):
+// expands under the 订阅监测 status row inside settings — no new
+// top-level entry, morphology unchanged. Structured snapshot in,
+// intents out via bridge.onOps("rss-*", json); all network stays
+// with the adapter single channel opsRss in the host.
+function RssManage({ snap, bridge }: {
+  snap: SettingsSnapshot; bridge: SettingsBridge;
+}) {
+  const o = snap.ops!;
+  const [open, setOpen] = useState(false);
+  const [editId, setEditId] = useState("");
+  const [name, setName] = useState("");
+  const [url, setUrl] = useState("");
+  const [mins, setMins] = useState("60");
+  const [enabled, setEnabled] = useState(true);
+  const busy = o.busy.startsWith("rss-");
+  const reset = () => { setEditId(""); setName(""); setUrl("");
+    setMins("60"); setEnabled(true); };
+  const submit = () => {
+    const payload = JSON.stringify({ id: editId, name: name.trim(),
+      url: url.trim(), intervalMin: Number(mins) || 60, enabled });
+    bridge.onOps(editId ? "rss-update" : "rss-add", payload);
+    if (!editId) reset();
+  };
+  return (
+    <>
+      <Line t="订阅监测" d={o.rss} state={o.rssState}>
+        <Tag t={o.rssTag} />
+        <button className="set-btn" aria-expanded={open}
+          onClick={() => setOpen(!open)}>
+          {open ? "收起" : "管理订阅"}</button>
+      </Line>
+      {open && (
+        <div className="card" data-rss-manage="1">
+          <p className="sub" style={{ marginTop: "var(--sp-2)" }}>
+            订阅 RSS/Atom 源后，贾维斯会按间隔巡检拉取，新条目只提醒、
+            不代对外发送。地址只支持 http/https，指向内网/本机的地址
+            会被安全策略拒绝。</p>
+          {o.rssMsg && <p className="sub" role="status"
+            style={{ marginTop: "var(--sp-2)" }}>{o.rssMsg}</p>}
+          <div className="set-row" style={{ flexWrap: "wrap",
+            alignItems: "flex-end", gap: "var(--sp-2)" }}>
+            <label style={{ fontSize: "var(--fs-13)" }}>订阅源名称<br />
+              <input aria-label="订阅源名称" placeholder="如 行业新闻"
+                value={name} maxLength={80}
+                onChange={(e) => setName(e.target.value)} /></label>
+            <label style={{ fontSize: "var(--fs-13)", flex: "1 1 240px" }}>
+              订阅源地址<br />
+              <input aria-label="订阅源地址" style={{ width: "100%" }}
+                placeholder="https://example.com/feed.xml"
+                value={url} onChange={(e) => setUrl(e.target.value)} />
+            </label>
+            <label style={{ fontSize: "var(--fs-13)" }}>拉取间隔（分钟）<br />
+              <input aria-label="拉取间隔（分钟）" type="number"
+                min="5" max="10080" style={{ maxWidth: 110 }}
+                value={mins} onChange={(e) => setMins(e.target.value)} />
+            </label>
+            <label style={{ fontSize: "var(--fs-13)" }}>
+              <input type="checkbox" aria-label="启用订阅源"
+                checked={enabled}
+                onChange={(e) => setEnabled(e.target.checked)} /> 启用
+            </label>
+            <button className="set-btn" disabled={busy || !name.trim() || !url.trim()}
+              onClick={submit}>
+              {busy ? "处理中…" : editId ? "保存修改" : "添加订阅源"}</button>
+            {editId && <button className="set-btn" disabled={busy}
+              onClick={reset}>取消编辑</button>}
+            <button className="set-btn" disabled={busy}
+              onClick={() => bridge.onOps("rss-refresh", "")}>刷新</button>
+          </div>
+          {!(o.rssSubs || []).length
+            ? <EmptyState text="暂无订阅源，在上面添加第一个。" />
+            : (o.rssSubs || []).map((sub) => (
+              <div className="set-row" key={sub.id}
+                style={{ alignItems: "flex-start", flexWrap: "wrap" }}>
+                <div className="tx" style={{ flex: "1 1 220px", minWidth: 0 }}>
+                  <b>{sub.name}{sub.enabled ? "" : "（已停用）"}</b>
+                  <small>{sub.url}</small>
+                  <small>{sub.detail}</small>
+                </div>
+                <span style={{ display: "flex", gap: "var(--sp-2)",
+                  flexWrap: "wrap" }}>
+                  <button className="set-btn" disabled={busy}
+                    onClick={() => { setEditId(sub.id); setName(sub.name);
+                      setUrl(sub.url); setMins(String(sub.intervalMin));
+                      setEnabled(sub.enabled); }}>编辑</button>
+                  <button className="set-btn" disabled={busy}
+                    onClick={() => bridge.onOps("rss-toggle", sub.id)}>
+                    {sub.enabled ? "停用" : "启用"}</button>
+                  <button className="set-btn" disabled={busy}
+                    onClick={() => bridge.onOps("rss-fetch", sub.id)}>
+                    立即拉取</button>
+                  {o.confirm === "rss-delete:" + sub.id ? (
+                    <>
+                      <button className="set-btn" disabled={busy}
+                        onClick={() => bridge.onOps("rss-delete", sub.id)}>
+                        确认删除</button>
+                      <button className="set-btn" disabled={busy}
+                        onClick={() => bridge.onOps("cancel", "")}>取消</button>
+                    </>
+                  ) : (
+                    <button className="set-btn" disabled={busy}
+                      onClick={() => bridge.onOps("rss-delete-ask", sub.id)}>
+                      删除</button>
+                  )}
+                </span>
+              </div>
+            ))}
+          <p className="sub" style={{ marginTop: "var(--sp-2)" }}>
+            <b>最新条目</b></p>
+          {!(o.rssEntries || []).length
+            ? <EmptyState text="暂无条目，添加订阅源后点「立即拉取」。" />
+            : (o.rssEntries || []).map((e) => (
+              <div className="set-row" key={e.id}>
+                <div className="tx" style={{ minWidth: 0 }}>
+                  {e.link
+                    ? <a href={e.link} target="_blank" rel="noreferrer">
+                        <b>{e.title}</b></a>
+                    : <b>{e.title}</b>}
+                  <small>{e.source}{e.at ? " · " + e.at : ""}</small>
+                </div>
+              </div>
+            ))}
+        </div>
+      )}
+    </>
+  );
+}
+
 function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBridge }) {
   const o = snap.ops;
   const daysRef = useRef<HTMLInputElement>(null);
@@ -371,9 +506,7 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
       <Line t="机会风险雷达" d={o.radar} state={o.radarState}>
         <Tag t={o.radarTag} />
       </Line>
-      <Line t="订阅监测" d={o.rss} state={o.rssState}>
-        <Tag t={o.rssTag} />
-      </Line>
+      <RssManage snap={snap} bridge={bridge} />
       <Line t="故障自愈" d={o.selfHeal || "网关/员工运行时/后台进程/连接器健康看护状态待读取"}
         state={o.selfHealState}>
         <Tag t={o.selfHealTag || "看护"} />
