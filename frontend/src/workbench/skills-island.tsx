@@ -13,17 +13,9 @@
 import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { renderInto } from "./islands";
+import { IconSvg, type IconNode } from "./icons";
+export { IconSvg, type IconNode };
 
-export interface IconNode { tag: string; attrs: Record<string, string> }
-export function IconSvg({ nodes }: { nodes: IconNode[] }) {
-  return (
-    <svg viewBox="0 0 24 24" width="20" height="20" fill="none"
-      stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"
-      strokeLinejoin="round" aria-hidden="true">
-      {nodes.map((n, i) => React.createElement(n.tag, { key: i, ...n.attrs }))}
-    </svg>
-  );
-}
 export interface SkillItem {
   id: string; name: string; description: string; risk: string;
   riskLabel: string; enabled: boolean; executionAllowed: boolean;

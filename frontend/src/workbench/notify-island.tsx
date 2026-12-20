@@ -11,6 +11,7 @@
 // surface: host precomputes honest tier labels, island only renders).
 import React from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { BellIcon } from "./icons";
 
 export interface NotifyItem {
   id: string; kindLabel: string; title: string; body: string;
@@ -52,10 +53,7 @@ export function NotifyBellView({ unread, bridge }: { unread: number; bridge: Not
   return (
     <button className="jc-bell" type="button" aria-label="通知" title="通知"
       onClick={(e) => { e.stopPropagation(); bridge.onBell(); }}>
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round">
-        <path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8" />
-        <path d="M13.7 20a2 2 0 0 1-3.4 0" />
-      </svg>
+      <BellIcon />
       <span className={"bdg" + (unread > 0 ? " on" : "")}>{unread > 99 ? "99+" : String(unread)}</span>
     </button>
   );

@@ -423,9 +423,9 @@
           badge = document.createElement("span");
           badge.id = pair[1];
           badge.setAttribute("role", "status");
-          badge.style.cssText = "display:inline-flex;align-items:center;padding:2px 8px;" +
-            "border-radius:99px;background:var(--surface-chip,#f3ead9);font-size:11px;" +
-            "font-weight:650;color:var(--amber,#a65210);white-space:nowrap;flex:none;margin-top:6px";
+          badge.style.cssText = "display:inline-flex;align-items:center;padding:var(--spx-2) var(--sp-2);" +
+            "border-radius:var(--rd-pill);background:var(--surface-chip);font-size:var(--fs-11);" +
+            "font-weight:650;color:var(--amber);white-space:nowrap;flex:none;margin-top:var(--spx-6)";
           host.appendChild(badge);
         }
         badge.textContent = ""; badge.style.display = "none";
