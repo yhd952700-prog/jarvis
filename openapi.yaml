@@ -372,6 +372,131 @@ components:
       - api_key
       title: ApiKeyConnectIn
       type: object
+    AppConnIn:
+      properties:
+        base_url:
+          default: ''
+          maxLength: 512
+          title: Base Url
+          type: string
+        service:
+          pattern: ^(jira|hubspot|zendesk)$
+          title: Service
+          type: string
+        space_id:
+          title: Space Id
+          type: string
+        token:
+          maxLength: 1024
+          minLength: 1
+          title: Token
+          type: string
+        username:
+          default: ''
+          maxLength: 255
+          title: Username
+          type: string
+      required:
+      - space_id
+      - service
+      - token
+      title: AppConnIn
+      type: object
+    AppCreateIn:
+      properties:
+        approval_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Approval Id
+        base_url:
+          default: ''
+          maxLength: 512
+          title: Base Url
+          type: string
+        body:
+          default: ''
+          maxLength: 20000
+          title: Body
+          type: string
+        email:
+          default: ''
+          maxLength: 320
+          title: Email
+          type: string
+        project_key:
+          default: ''
+          maxLength: 64
+          title: Project Key
+          type: string
+        service:
+          pattern: ^(jira|hubspot|zendesk)$
+          title: Service
+          type: string
+        space_id:
+          title: Space Id
+          type: string
+        title:
+          maxLength: 500
+          minLength: 1
+          title: Title
+          type: string
+        token:
+          maxLength: 1024
+          minLength: 1
+          title: Token
+          type: string
+        username:
+          default: ''
+          maxLength: 255
+          title: Username
+          type: string
+      required:
+      - space_id
+      - service
+      - token
+      - title
+      title: AppCreateIn
+      type: object
+    AppListIn:
+      properties:
+        base_url:
+          default: ''
+          maxLength: 512
+          title: Base Url
+          type: string
+        limit:
+          default: 20
+          title: Limit
+          type: integer
+        query:
+          default: ''
+          maxLength: 1000
+          title: Query
+          type: string
+        service:
+          pattern: ^(jira|hubspot|zendesk)$
+          title: Service
+          type: string
+        space_id:
+          title: Space Id
+          type: string
+        token:
+          maxLength: 1024
+          minLength: 1
+          title: Token
+          type: string
+        username:
+          default: ''
+          maxLength: 255
+          title: Username
+          type: string
+      required:
+      - space_id
+      - service
+      - token
+      title: AppListIn
+      type: object
     ApplyRequest:
       properties:
         confirm:
@@ -565,6 +690,13 @@ components:
           minLength: 1
           title: Instruction
           type: string
+        priority:
+          anyOf:
+          - maxLength: 32
+            type: string
+          - type: 'null'
+          description: 任务优先级 critical/high/medium/low（别名 urgent/normal）；缺省 medium
+          title: Priority
         project_id:
           anyOf:
           - type: string
@@ -831,7 +963,7 @@ components:
     BatchTasksRequest:
       properties:
         action:
-          description: set_status（批量改状态）/ assign（批量派活）/ delete（批量删除）/ set_deferred（批量移桶：进行中 ↔ 以后再说）
+          description: set_status（批量改状态）/ assign（批量派活）/ delete（批量删除）/ set_deferred（批量移桶）/ set_priority（批量改优先级）
           title: Action
           type: string
         assignee_id:
@@ -856,6 +988,13 @@ components:
           - type: 'null'
           description: set_deferred 用：true=移到以后再说，false=移回进行中
           title: Deferred
+        priority:
+          anyOf:
+          - maxLength: 32
+            type: string
+          - type: 'null'
+          description: set_priority 用：critical/high/medium/low（别名 urgent/normal）
+          title: Priority
         status:
           anyOf:
           - type: string
@@ -1053,6 +1192,28 @@ components:
       required:
       - file
       title: Body_knowledge_upload_document_v1_knowledge_documents_upload_post
+      type: object
+    Body_multimodal_perceive_v1_multimodal_perceive_post:
+      properties:
+        files:
+          items:
+            contentMediaType: application/octet-stream
+            type: string
+          title: Files
+          type: array
+        modalities:
+          items:
+            type: string
+          title: Modalities
+          type: array
+        note:
+          default: ''
+          title: Note
+          type: string
+      required:
+      - files
+      - modalities
+      title: Body_multimodal_perceive_v1_multimodal_perceive_post
       type: object
     Body_ocr_recognize_v1_ocr_recognize_post:
       properties:
@@ -3337,6 +3498,13 @@ components:
           description: '计划模式: auto/manual'
           title: Plan Mode
           type: string
+        priority:
+          anyOf:
+          - maxLength: 32
+            type: string
+          - type: 'null'
+          description: 任务优先级 critical/high/medium/low（别名 urgent/normal）；缺省 medium，重要先做调度
+          title: Priority
         project_id:
           anyOf:
           - type: string
@@ -4289,6 +4457,17 @@ components:
       required:
       - task_id
       title: MarketAutoAssignRequest
+      type: object
+    MarketClaimNextRequest:
+      properties:
+        bot_id:
+          maxLength: 128
+          minLength: 1
+          title: Bot Id
+          type: string
+      required:
+      - bot_id
+      title: MarketClaimNextRequest
       type: object
     MarketClaimRequest:
       properties:
@@ -6499,13 +6678,17 @@ components:
       type: object
     RunBody:
       properties:
+        agent_id:
+          default: ''
+          title: Agent Id
+          type: string
         outputs:
-          additionalProperties:
-            type: string
+          anyOf:
+          - additionalProperties:
+              type: string
+            type: object
+          - type: 'null'
           title: Outputs
-          type: object
-      required:
-      - outputs
       title: RunBody
       type: object
     RunCreate:
@@ -8427,6 +8610,71 @@ components:
       required:
       - enabled
       title: WakeListeningBody
+      type: object
+    WeightsDownload:
+      properties:
+        expected_sha256:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Expected Sha256
+        expected_size:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Expected Size
+        filename:
+          title: Filename
+          type: string
+        space_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Space Id
+        url:
+          title: Url
+          type: string
+      required:
+      - url
+      - filename
+      title: WeightsDownload
+      type: object
+    WeightsRegister:
+      properties:
+        path:
+          title: Path
+          type: string
+        space_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Space Id
+      required:
+      - path
+      title: WeightsRegister
+      type: object
+    WeightsRegisterProvider:
+      properties:
+        space_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Space Id
+        weight_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Weight Id
+      title: WeightsRegisterProvider
+      type: object
+    WeightsSpace:
+      properties:
+        space_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Space Id
+      title: WeightsSpace
       type: object
     WhatsAppSendIn:
       properties:
@@ -10501,6 +10749,445 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Put Global Default
+      tags:
+      - model-hub
+  /api/v2/model-hub/local-weights:
+    get:
+      operationId: list_local_weights_api_v2_model_hub_local_weights_get
+      parameters:
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 200
+            type: string
+          - type: 'null'
+          title: Space Id
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response List Local Weights Api V2 Model Hub Local Weights Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: List Local Weights
+      tags:
+      - model-hub
+  /api/v2/model-hub/local-weights/cleanup:
+    post:
+      operationId: cleanup_local_weights_api_v2_model_hub_local_weights_cleanup_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WeightsSpace'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Cleanup Local Weights Api V2 Model Hub Local Weights Cleanup Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Cleanup Local Weights
+      tags:
+      - model-hub
+  /api/v2/model-hub/local-weights/download:
+    post:
+      operationId: download_local_weight_api_v2_model_hub_local_weights_download_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WeightsDownload'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Download Local Weight Api V2 Model Hub Local Weights Download Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Download Local Weight
+      tags:
+      - model-hub
+  /api/v2/model-hub/local-weights/register:
+    post:
+      operationId: register_local_weight_api_v2_model_hub_local_weights_register_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WeightsRegister'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Register Local Weight Api V2 Model Hub Local Weights Register Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Register Local Weight
+      tags:
+      - model-hub
+  /api/v2/model-hub/local-weights/register-provider:
+    post:
+      operationId: register_local_weights_provider_api_v2_model_hub_local_weights_register_provider_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WeightsRegisterProvider'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Register Local Weights Provider Api V2 Model Hub Local Weights Register
+                  Provider Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Register Local Weights Provider
+      tags:
+      - model-hub
+  /api/v2/model-hub/local-weights/scan:
+    post:
+      operationId: scan_local_weights_api_v2_model_hub_local_weights_scan_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WeightsSpace'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Scan Local Weights Api V2 Model Hub Local Weights Scan Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Scan Local Weights
+      tags:
+      - model-hub
+  /api/v2/model-hub/local-weights/{weight_id}:
+    delete:
+      operationId: delete_local_weight_api_v2_model_hub_local_weights__weight_id__delete
+      parameters:
+      - in: path
+        name: weight_id
+        required: true
+        schema:
+          title: Weight Id
+          type: string
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 200
+            type: string
+          - type: 'null'
+          title: Space Id
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Delete Local Weight Api V2 Model Hub Local Weights  Weight Id  Delete
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Delete Local Weight
+      tags:
+      - model-hub
+  /api/v2/model-hub/local-weights/{weight_id}/verify:
+    post:
+      operationId: verify_local_weight_api_v2_model_hub_local_weights__weight_id__verify_post
+      parameters:
+      - in: path
+        name: weight_id
+        required: true
+        schema:
+          title: Weight Id
+          type: string
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 200
+            type: string
+          - type: 'null'
+          title: Space Id
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Verify Local Weight Api V2 Model Hub Local Weights  Weight Id  Verify
+                  Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Verify Local Weight
       tags:
       - model-hub
   /api/v2/model-hub/models:
@@ -28787,6 +29474,214 @@ paths:
       tags:
       - ai-management
       - employees
+  /v1/enterprise/apps/create:
+    post:
+      operationId: apps_create_v1_enterprise_apps_create_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AppCreateIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Apps Create V1 Enterprise Apps Create Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Apps Create
+      tags:
+      - enterprise-apps
+  /v1/enterprise/apps/list:
+    post:
+      operationId: apps_list_v1_enterprise_apps_list_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AppListIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Apps List V1 Enterprise Apps List Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Apps List
+      tags:
+      - enterprise-apps
+  /v1/enterprise/apps/status:
+    get:
+      operationId: apps_status_v1_enterprise_apps_status_get
+      parameters:
+      - in: query
+        name: space_id
+        required: true
+        schema:
+          title: Space Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Apps Status V1 Enterprise Apps Status Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Apps Status
+      tags:
+      - enterprise-apps
+  /v1/enterprise/apps/test:
+    post:
+      operationId: apps_test_v1_enterprise_apps_test_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AppConnIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Apps Test V1 Enterprise Apps Test Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Apps Test
+      tags:
+      - enterprise-apps
   /v1/enterprise/mail/fetch:
     post:
       operationId: mail_fetch_v1_enterprise_mail_fetch_post
@@ -40835,6 +41730,104 @@ paths:
       summary: Test Saved Model
       tags:
       - models
+  /v1/multimodal/perceive:
+    post:
+      operationId: multimodal_perceive_v1_multimodal_perceive_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Body_multimodal_perceive_v1_multimodal_perceive_post'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Multimodal Perceive V1 Multimodal Perceive Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Multimodal Perceive
+      tags:
+      - multimodal
+  /v1/multimodal/status:
+    get:
+      operationId: multimodal_status_endpoint_v1_multimodal_status_get
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Multimodal Status Endpoint V1 Multimodal Status Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Multimodal Status Endpoint
+      tags:
+      - multimodal
   /v1/network/egress:
     get:
       description: '出站登记表的只读投影：「关于与隐私」页的清单与代码同源。
@@ -55692,6 +56685,17 @@ paths:
           - type: 'null'
           description: true=只看以后再说，false=只看进行中
           title: Deferred
+      - description: 按优先级过滤 critical/high/medium/low
+        in: query
+        name: priority
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 32
+            type: string
+          - type: 'null'
+          description: 按优先级过滤 critical/high/medium/low
+          title: Priority
       - in: query
         name: limit
         required: false
@@ -56192,6 +57196,82 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Material Supplied Task
+      tags:
+      - ai-management
+      - task-ledger
+  /v1/tasks/{task_id}/priority:
+    patch:
+      description: '改任务优先级：重要先做的调度输入。
+
+
+        Space 门沿既有口径：可见性 + Space 成员双门，跨 Space
+
+        与不存在同形 404；非法档位 400 不落盘。'
+      operationId: set_task_priority_v1_tasks__task_id__priority_patch
+      parameters:
+      - in: path
+        name: task_id
+        required: true
+        schema:
+          title: Task Id
+          type: string
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              additionalProperties: true
+              title: Req
+              type: object
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Set Task Priority V1 Tasks  Task Id  Priority Patch
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Set Task Priority
       tags:
       - ai-management
       - task-ledger
@@ -57531,6 +58611,61 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Claim Market Task
+      tags:
+      - team
+  /v1/team/market/claim-next:
+    post:
+      description: '按调度序认领下一件：有效优先级（含 aging）最高、同档
+
+        最早的待分配任务真认领给所选员工；无可认领如实 claimed=False。'
+      operationId: claim_next_market_task_v1_team_market_claim_next_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MarketClaimNextRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Claim Next Market Task V1 Team Market Claim Next Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Claim Next Market Task
       tags:
       - team
   /v1/team/members:
