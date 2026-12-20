@@ -236,6 +236,13 @@ _default_client: "ComputerRecoveryClient | None" = None
 # callers must share the ONE supervisor, never race-create two and
 # orphan the loser outside supervision/health.
 _default_lock = threading.RLock()
+# Supervisors with a reset in flight: reset keeps the old
+# supervisor as the default truth until its stop completes (a
+# survivor must stay visible), so identity alone no longer
+# proves "not being reset" — ensure/restart/facade checks also
+# refuse a supervisor in this set instead of succeeding on one
+# that is about to be stopped and forgotten.
+_resetting_supervisors: set[int] = set()
 
 
 def default_supervisor() -> Any:
@@ -329,9 +336,19 @@ def _raise_if_supervisor_reset(supervisor: Any) -> None:
     supervisor while health reported the new default not_started —
     two truths. The forgotten child is stopped so nothing runs
     unsupervised; callers retry against the current default."""
-    if peek_default_supervisor() is supervisor:
+    global _default_supervisor
+    if (peek_default_supervisor() is supervisor
+            and id(supervisor) not in _resetting_supervisors):
         return
     supervisor.stop()
+    if not supervisor.is_fully_stopped():
+        # The forgotten supervisor still has a live survivor:
+        # restore it as the default truth (when nothing replaced
+        # it) instead of leaving the survivor invisible to health
+        # beside a not_started report.
+        with _default_lock:
+            if _default_supervisor is None:
+                _default_supervisor = supervisor
     raise SidecarUnavailableError(
         "sidecar supervisor was reset during startup; retry")
 
@@ -468,7 +485,13 @@ def emergency_stop_default_sidecar() -> dict[str, Any]:
     if supervisor is None or (
         not supervisor.ever_started
         and supervisor.state.value in ("stopped", "failed")
+        and supervisor.is_fully_stopped()
     ):
+        # Never-started / failed-first-start with no live process
+        # is not latched (no lazy-start poisoning). A failed first
+        # start whose child survived the kill IS latched below:
+        # a live process must not stay unlatched under the global
+        # emergency stop just because it never came up cleanly.
         # Honest state: not_started before any attempt, failed after
         # a failed first start (manual restart already required).
         state = (supervisor.status()["state"]
@@ -523,15 +546,39 @@ def default_client() -> "ComputerRecoveryClient":
 
 
 def reset_default_client() -> None:
-    """Stop the default supervisor and forget the default clients."""
+    """Stop the default supervisor and forget the default clients.
+
+    The supervisor is forgotten only once it is fully stopped:
+    forgetting first used to hide a kill survivor behind a
+    not_started health report while the next ensure spawned a
+    second child beside it. While the stop is in flight the old
+    supervisor stays the default truth, so concurrent ensure
+    fail-closes on its stopping/stopped/failed state instead of
+    creating a replacement beside it; identity re-checks in
+    ensure/restart still refuse a supervisor forgotten meanwhile.
+    If the stop cannot kill a survivor, the supervisor is kept
+    as the default (FAILED + survivor pid on health, manual
+    restart retries the kill) and a later reset forgets it once
+    it is actually dead."""
     global _default_supervisor, _default_client
     global _default_sidecar_client
     with _default_lock:
         _default_sidecar_client = None
-        supervisor, _default_supervisor = _default_supervisor, None
+        supervisor = _default_supervisor
         _default_client = None
-    if supervisor is not None:
+    if supervisor is None:
+        return
+    with _default_lock:
+        _resetting_supervisors.add(id(supervisor))
+    try:
         supervisor.stop()
+        if supervisor.is_fully_stopped():
+            with _default_lock:
+                if _default_supervisor is supervisor:
+                    _default_supervisor = None
+    finally:
+        with _default_lock:
+            _resetting_supervisors.discard(id(supervisor))
 
 
 def default_idle_ts_core_path() -> Path:
@@ -877,7 +924,8 @@ class ComputerSidecarClient:
                 "sidecar_emergency_stopped: global emergency stop "
                 "active; 先解除急停，再重启双引擎")
         if self._obey_global_estop and (
-                peek_default_supervisor() is not self._supervisor):
+                peek_default_supervisor() is not self._supervisor
+                or id(self._supervisor) in _resetting_supervisors):
             # Default facade held across reset_default_client():
             # never start/serve the forgotten supervisor beside
             # the current default (two processes, health blind).
@@ -985,7 +1033,8 @@ class ComputerSidecarClient:
                 "sidecar_emergency_stopped: global emergency stop "
                 "active; 先解除急停，再重启双引擎")
         if self._obey_global_estop and (
-                peek_default_supervisor() is not self._supervisor):
+                peek_default_supervisor() is not self._supervisor
+                or id(self._supervisor) in _resetting_supervisors):
             # Default facade held across reset_default_client():
             # refuse before respawning the forgotten supervisor
             # beside the current default (health-blind second

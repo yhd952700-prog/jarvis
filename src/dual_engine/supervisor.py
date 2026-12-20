@@ -303,11 +303,21 @@ class SidecarSupervisor:
                     and not self._emergency_stopped
                     and self._last_error is None):
                 state_value = "not_started"
+            orphaned_pids = [
+                survivor.proc.pid for survivor in self._survivors
+                if survivor.proc.poll() is None]
             return {
                 "state": state_value,
                 "emergency_stopped": self._emergency_stopped,
+                # A live kill survivor beside the reported child
+                # also needs the manual restart surface (its kill
+                # is retried there): running+orphan used to report
+                # needs_manual_restart=False, so health said
+                # "manual restart" while the settings button —
+                # gated on this flag — never appeared.
                 "needs_manual_restart": bool(
                     self._emergency_stopped
+                    or orphaned_pids
                     or self._state is SupervisorState.FAILED
                     or (self._ever_started
                         and self._state is SupervisorState.STOPPED)),
@@ -320,9 +330,7 @@ class SidecarSupervisor:
                 "health_probe_failures": self._health_probe_failures,
                 # Kill survivors beside the reported child: never
                 # hidden behind a running/ok snapshot.
-                "orphaned_pids": [
-                    survivor.proc.pid for survivor in self._survivors
-                    if survivor.proc.poll() is None],
+                "orphaned_pids": orphaned_pids,
                 "node_version": self._node_version,
                 "restarts_in_window": in_window,
                 "max_restarts": self._config.max_restarts,
@@ -330,6 +338,25 @@ class SidecarSupervisor:
                 "last_error": self._last_error,
                 "cold_start_ms": self.cold_start_ms,
             }
+
+    def is_fully_stopped(self) -> bool:
+        """True only when no sidecar process or monitor survives:
+        the reported child, kill survivors, an in-flight spawn and
+        the monitor thread are all gone. Reset/forget paths must
+        not drop a supervisor that is not fully stopped, or a live
+        survivor becomes invisible to health and the next start
+        spawns beside it."""
+        with self._lock:
+            if self._child is not None and (
+                    self._child.proc.poll() is None):
+                return False
+            if any(c.proc.poll() is None for c in self._survivors):
+                return False
+            if self._spawning_child is not None and (
+                    self._spawning_child.proc.poll() is None):
+                return False
+            monitor = self._monitor
+        return monitor is None or not monitor.is_alive()
 
     def ensure_running(
         self, *, allow_start: bool = True, wait_s: float = 15.0
@@ -540,7 +567,27 @@ class SidecarSupervisor:
             name="dual-engine-sidecar-monitor",
             daemon=True,
         )
-        self._monitor.start()
+        try:
+            self._monitor.start()
+        except Exception as exc:
+            # RUNNING without a monitor would never recover from a
+            # crash and would report running until the child died,
+            # then restarting forever with no recovery surface.
+            # Kill the child (survivor stays reported) and land
+            # honest FAILED instead.
+            self._monitor = None
+            killed = self._kill_child(child)
+            with self._lock:
+                self._last_error = (
+                    f"sidecar monitor failed to start: {exc}"
+                    + ("" if killed else
+                       f"; child pid={child.proc.pid} did not die "
+                       "after kill"))[:300]
+            self._set_state(SupervisorState.FAILED)
+            raise SidecarError(
+                ErrorCode.SIDECAR_STARTUP_FAILED,
+                f"sidecar monitor failed to start: {exc}",
+            ) from exc
 
     def stop(self) -> None:
         with self._lifecycle_lock:
@@ -872,19 +919,23 @@ class SidecarSupervisor:
         with self._lock:
             self._spawning_child = child
         ready_queue: queue.Queue[str] = queue.Queue(maxsize=100)
-        threading.Thread(
-            target=self._pump_stdout,
-            args=(child, ready_queue),
-            name="dual-engine-sidecar-stdout",
-            daemon=True,
-        ).start()
-        threading.Thread(
-            target=self._pump_stderr,
-            args=(child,),
-            name="dual-engine-sidecar-stderr",
-            daemon=True,
-        ).start()
         try:
+            # Pump setup is inside the containment try: a thread
+            # start failure after Popen used to leak the live
+            # child outside supervision, invisible in status
+            # (pid=None, orphaned=[]) with _spawning_child stale.
+            threading.Thread(
+                target=self._pump_stdout,
+                args=(child, ready_queue),
+                name="dual-engine-sidecar-stdout",
+                daemon=True,
+            ).start()
+            threading.Thread(
+                target=self._pump_stderr,
+                args=(child,),
+                name="dual-engine-sidecar-stderr",
+                daemon=True,
+            ).start()
             assert proc.stdin is not None
             # Token travels only over this pipe: not argv, not env, not disk.
             proc.stdin.write(
