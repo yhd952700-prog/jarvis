@@ -1701,8 +1701,9 @@ def test_running_with_orphan_health_message_not_claim_paused():
     """Regression (15B): running beside a kill survivor, health
     said decisions were paused while the new child actually
     served them normally — message contradicted the real state.
-    Degraded + manual-restart surface stays; the wording now
-    matches whether decisions are serving or paused."""
+    Degraded stays; since 29B the monitor owns the orphan reap,
+    so no manual-restart surface is owed and the wording says
+    the old process is being ended automatically."""
     import subprocess
 
     from src.dual_engine.supervisor import _Child
@@ -1713,7 +1714,9 @@ def test_running_with_orphan_health_message_not_claim_paused():
     try:
         health = sidecar_health_check()
         assert health["status"] == "degraded", health
-        assert health["needs_manual_restart"] is True, health
+        assert health["needs_manual_restart"] is False, health
+        assert health["survivor_auto_recovery"] is True, health
+        assert "自动结束" in health["user_message"], health
         assert "已暂停" not in health["user_message"], health
         facade = get_default_sidecar_client()
         assert facade.call(
@@ -1818,7 +1821,10 @@ def test_health_display_emergency_and_orphan_probe_wording():
         assert health["status"] == "degraded", health
         assert "正常提供判定" not in health["user_message"], health
         assert "探针" in health["user_message"], health
-        assert health["needs_manual_restart"] is True, health
+        # 29B: the monitor owns the orphan reap, so the manual
+        # restart surface is not owed for the orphan itself.
+        assert health["needs_manual_restart"] is False, health
+        assert health["survivor_auto_recovery"] is True, health
     finally:
         sup._health_probe_failures = 0
         sleeper.kill()
@@ -1977,7 +1983,10 @@ def test_restart_surfaces_not_ok_over_corpse_or_orphan():
         health = sidecar_health_check()
         assert health["status"] == "degraded", health
         assert health["orphaned_pids"] == [sleeper.pid], health
-        assert health["needs_manual_restart"] is True, health
+        # 29B: the monitor owns the reap beside the running
+        # child, so no manual-restart surface is promised.
+        assert health["needs_manual_restart"] is False, health
+        assert health["survivor_auto_recovery"] is True, health
     finally:
         sup.restart = real_restart
         if sleeper is not None:
@@ -2142,8 +2151,12 @@ def test_facade_health_not_ok_beside_orphan_or_probe_failures():
         with sup._lock:
             sup._survivors.append(
                 _Child(proc=sleeper, token="<redacted>"))
-        with pytest.raises(SidecarUnavailable):
-            facade.health()
+        # 29B: monitor auto-reaps killable survivor beside
+        # running child; health ok only once it is gone.
+        assert wait_until(
+            lambda: sleeper.poll() is not None
+            and not sup.status()["orphaned_pids"], timeout_s=20.0)
+        assert facade.health()["ok"] is True
         with sup._lock:
             sup._survivors.clear()
             sup._health_probe_failures = 2
@@ -3590,4 +3603,374 @@ def test_shutdown_rpc_refused_on_public_call_surface():
         assert sup.status()["restarts_in_window"] == 0
         assert sup.status()["state"] == "running"
     finally:
+        sup.stop()
+
+
+def test_orphan_survivor_beside_running_auto_reaped():
+    """Regression (29B): a kill survivor beside a healthy running
+    child stayed orphaned forever until a manual restart killed
+    the healthy child too. The monitor (the one recovery
+    authority) must retry the survivor's kill on its probe tick
+    and clear the orphan without touching the serving child."""
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import _Child
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=2.0,
+        request_timeout_s=2.0, backoff_base_s=0.05,
+        backoff_max_s=0.2, health_probe_interval_s=0.2,
+        health_probe_timeout_s=0.5, health_probe_max_failures=3)
+    sup = SidecarSupervisor(config)
+    sup.start()
+    sleeper = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"],
+        start_new_session=True)
+    try:
+        main_pid = sup.pid
+        sup._survivors.append(
+            _Child(proc=sleeper, token="x" * 32))
+        assert wait_until(
+            lambda: sup.status()["orphaned_pids"] == []
+            and sleeper.poll() is not None, timeout_s=10.0), \
+            sup.status()
+        # The serving child was never restarted to clear the orphan.
+        assert sup.pid == main_pid
+        assert sup.status()["needs_manual_restart"] is False
+        assert sup.health()["status"] == "ok"
+    finally:
+        if sleeper.poll() is None:
+            sleeper.kill()
+            sleeper.wait(timeout=5)
+        sup.stop()
+
+
+def test_wedged_survivor_auto_recovers_when_killable():
+    """Regression (29B): the watchdog's kill survivor landed FAILED
+    and the monitor exited, so even after the survivor became
+    killable/died nothing recovered without a manual restart. The
+    monitor must keep retrying the kill and, once the survivor is
+    gone, resume the same bounded restart-budget recovery."""
+    import subprocess
+    import threading
+
+    from src.dual_engine.supervisor import _Child
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=0.2,
+        request_timeout_s=2.0, backoff_base_s=0.05,
+        backoff_max_s=0.2, health_probe_interval_s=0.1,
+        health_probe_timeout_s=0.1, health_probe_max_failures=1)
+    sup = SidecarSupervisor(config)
+
+    class StubProc:
+        pid = 999990
+        stdin = None
+        returncode = None
+
+        def __init__(self):
+            self.alive = True
+            self.kill_calls = 0
+
+        def poll(self):
+            return None if self.alive else 0
+
+        def wait(self, timeout=None):
+            if self.alive:
+                raise subprocess.TimeoutExpired("node", timeout)
+            return 0
+
+        def terminate(self):
+            pass
+
+        def kill(self):
+            # Unkillable for the watchdog's first kill and the
+            # first reap retry; killable after that (D-state
+            # clearing, modelled deterministically).
+            self.kill_calls += 1
+            if self.kill_calls >= 3:
+                self.alive = False
+
+    class WedgedClient:
+        def health(self, timeout_s=None):
+            raise SidecarError(
+                ErrorCode.SIDECAR_UNAVAILABLE, "wedged")
+
+    stub = StubProc()
+    child = _Child(proc=stub, token="x" * 32)  # type: ignore[arg-type]
+    child.client = WedgedClient()  # type: ignore[assignment]
+    sup._child = child
+    sup._state = SupervisorState.RUNNING
+    sup._ever_started = True
+    sup._monitor = threading.Thread(
+        target=sup._monitor_loop, args=(sup._generation,),
+        daemon=True)
+    sup._monitor.start()
+    try:
+        assert wait_until(
+            lambda: sup.state is SupervisorState.RUNNING
+            and sup.pid not in (None, stub.pid), timeout_s=20.0), \
+            sup.status()
+        assert sup.health()["status"] == "ok"
+        assert sup.status()["needs_manual_restart"] is False
+        assert sup.status()["restarts_in_window"] >= 1
+    finally:
+        stub.alive = False
+        sup.stop()
+
+
+def test_health_probe_call_hang_watchdog_still_recovers():
+    """Regression (29B): the watchdog probe ran on the monitor
+    thread itself, so a health call that hung past its own
+    timeout (client/socket layer wedged) froze the monitor: no
+    failure was ever counted, the wedged child was never killed,
+    and status stayed running forever. The probe must be
+    hard-bounded off the monitor thread; an overrunning probe
+    counts as a failure and the bounded recovery proceeds."""
+    import subprocess
+    import threading
+
+    from src.dual_engine.supervisor import _Child
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=0.2,
+        request_timeout_s=2.0, backoff_base_s=0.05,
+        backoff_max_s=0.2, health_probe_interval_s=0.1,
+        health_probe_timeout_s=0.2, health_probe_max_failures=2)
+    sup = SidecarSupervisor(config)
+    release = threading.Event()
+
+    class StubProc:
+        pid = 999989
+        stdin = None
+        returncode = None
+
+        def __init__(self):
+            self.alive = True
+
+        def poll(self):
+            return None if self.alive else 0
+
+        def wait(self, timeout=None):
+            if self.alive:
+                raise subprocess.TimeoutExpired("node", timeout)
+            return 0
+
+        def terminate(self):
+            pass
+
+        def kill(self):
+            self.alive = False
+
+    class HungClient:
+        def health(self, timeout_s=None):
+            release.wait(timeout=30)
+            raise SidecarError(
+                ErrorCode.SIDECAR_UNAVAILABLE, "hung health")
+
+    stub = StubProc()
+    child = _Child(proc=stub, token="x" * 32)  # type: ignore[arg-type]
+    child.client = HungClient()  # type: ignore[assignment]
+    sup._child = child
+    sup._state = SupervisorState.RUNNING
+    sup._ever_started = True
+    sup._monitor = threading.Thread(
+        target=sup._monitor_loop, args=(sup._generation,),
+        daemon=True)
+    sup._monitor.start()
+    try:
+        assert wait_until(
+            lambda: sup.state is SupervisorState.RUNNING
+            and sup.pid not in (None, stub.pid), timeout_s=15.0), \
+            sup.status()
+        assert sup.health()["status"] == "ok"
+    finally:
+        release.set()
+        stub.alive = False
+        sup.stop()
+
+
+def test_public_health_hang_hard_deadline_circuit_breaker():
+    """Regression (29B): supervisor.health() trusted the client
+    deadline alone; a health call hung past it blocked the caller
+    (restart() holds the lifecycle lock across health(), so even
+    emergency-stop cleanup queued behind the hang) and every
+    retry spawned another hung call. health() must return a
+    timeout at its hard deadline and fail fast while the
+    abandoned call is still stuck (one stuck thread, not many)."""
+    import threading
+
+    from src.dual_engine.client import SidecarTimeout
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=2.0,
+        request_timeout_s=0.3, backoff_base_s=0.05,
+        backoff_max_s=0.2, health_probe_interval_s=60.0,
+        health_probe_timeout_s=0.5, health_probe_max_failures=3)
+    sup = SidecarSupervisor(config)
+    sup.start()
+    release = threading.Event()
+    calls = []
+
+    class HungClient:
+        def call(self, method, params=None, timeout_s=None,
+                 cancel_event=None, space_id=None):
+            calls.append(method)
+            release.wait(timeout=30)
+            return {"status": "ok"}
+
+        def health(self, timeout_s=None):
+            return self.call("health", {}, timeout_s=timeout_s)
+
+    real_client = sup._child.client
+    sup._child.client = HungClient()  # type: ignore[assignment]
+    outcome = {}
+
+    def call_health():
+        try:
+            outcome["result"] = sup.health()
+        except BaseException as exc:  # noqa: BLE001 - asserted below
+            outcome["error"] = exc
+
+    thread = threading.Thread(target=call_health, daemon=True)
+    try:
+        started = time.monotonic()
+        thread.start()
+        thread.join(timeout=3.0)
+        assert not thread.is_alive(), "health() hung past its deadline"
+        assert time.monotonic() - started < 3.0
+        assert isinstance(outcome.get("error"), SidecarTimeout), outcome
+        # Circuit breaker: a second health() fails fast instead of
+        # piling up another hung call behind the stuck one.
+        started = time.monotonic()
+        with pytest.raises(SidecarTimeout):
+            sup.health()
+        assert time.monotonic() - started < 1.0
+        assert calls == ["health"]
+    finally:
+        release.set()
+        thread.join(timeout=5)
+        sup._child.client = real_client
+        sup.stop()
+
+
+def test_stop_survivor_auto_cleanup_when_killable():
+    """Regression (29B): a stop/emergency kill survivor landed
+    FAILED with no thread left to retry: the process could die
+    minutes later and status still reported FAILED + live pid
+    until a manual restart. Cleanup must continue automatically
+    (without respawning: stop intent stands) until the survivor
+    is actually gone, then report honest STOPPED."""
+    import subprocess
+
+    from src.dual_engine.supervisor import _Child
+
+    sup = SidecarSupervisor(SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=0.01,
+        request_timeout_s=2.0, backoff_base_s=0.05,
+        backoff_max_s=0.2, health_probe_interval_s=0.1,
+        health_probe_timeout_s=0.1, health_probe_max_failures=1))
+
+    class StubProc:
+        pid = 999988
+        stdin = None
+        returncode = None
+
+        def __init__(self):
+            self.alive = True
+            self.kill_calls = 0
+
+        def poll(self):
+            return None if self.alive else 0
+
+        def wait(self, timeout=None):
+            if self.alive:
+                raise subprocess.TimeoutExpired("node", timeout)
+            return 0
+
+        def terminate(self):
+            pass
+
+        def kill(self):
+            self.kill_calls += 1
+            if self.kill_calls >= 3:
+                self.alive = False
+
+    stub = StubProc()
+    sup._child = _Child(proc=stub, token="x" * 32)  # type: ignore[arg-type]
+    sup._state = SupervisorState.RUNNING
+    sup._ever_started = True
+    try:
+        sup.stop()
+        assert sup.state is SupervisorState.FAILED, sup.status()
+        assert wait_until(
+            lambda: sup.state is SupervisorState.STOPPED
+            and sup.pid is None and sup.is_fully_stopped(),
+            timeout_s=15.0), sup.status()
+        # Stop intent stands: no silent respawn after cleanup.
+        assert sup.status()["state"] == "stopped"
+    finally:
+        stub.alive = False
+        sup.stop()
+
+
+def test_emergency_survivor_auto_cleanup_latch_stands():
+    """Regression (29B): cleanup reaping must continue under the
+    emergency latch (killing the survivor is the stop's intent)
+    and land STOPPED+latched once it dies — never respawn, and
+    manual restart remains the only recovery."""
+    import subprocess
+
+    from src.dual_engine.supervisor import _Child
+
+    sup = SidecarSupervisor(SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=0.01,
+        request_timeout_s=2.0, backoff_base_s=0.05,
+        backoff_max_s=0.2, health_probe_interval_s=0.1,
+        health_probe_timeout_s=0.1, health_probe_max_failures=1))
+
+    class StubProc:
+        pid = 999987
+        stdin = None
+        returncode = None
+
+        def __init__(self):
+            self.alive = True
+            self.kill_calls = 0
+
+        def poll(self):
+            return None if self.alive else 0
+
+        def wait(self, timeout=None):
+            if self.alive:
+                raise subprocess.TimeoutExpired("node", timeout)
+            return 0
+
+        def terminate(self):
+            pass
+
+        def kill(self):
+            self.kill_calls += 1
+            if self.kill_calls >= 3:
+                self.alive = False
+
+    stub = StubProc()
+    sup._child = _Child(proc=stub, token="x" * 32)  # type: ignore[arg-type]
+    sup._state = SupervisorState.RUNNING
+    sup._ever_started = True
+    try:
+        sup.emergency_stop()
+        assert sup.emergency_stopped is True
+        assert wait_until(
+            lambda: sup.state is SupervisorState.STOPPED
+            and sup.pid is None and sup.is_fully_stopped(),
+            timeout_s=15.0), sup.status()
+        status = sup.status()
+        assert status["emergency_stopped"] is True
+        assert status["needs_manual_restart"] is True
+        with pytest.raises(SidecarError):
+            sup.ensure_running(allow_start=True)
+    finally:
+        stub.alive = False
         sup.stop()
