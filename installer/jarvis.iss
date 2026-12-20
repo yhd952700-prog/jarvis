@@ -1370,6 +1370,7 @@ var
   Deepest: Integer;
   Issue: String;
   BackupRoot, BackupOverride: String;
+  StopCode: Integer;
 begin
   Result := '';
   Dir := WizardForm.DirEdit.Text;
@@ -1561,6 +1562,27 @@ begin
       '请清理该盘空间，或返回上一步在「数据目录」页改选其他磁盘；' +
       '静默安装请用 /DATA="D:\JarvisData" 指定。';
     Exit;
+  end;
+
+  { 覆盖升级先停服（第二十三批 C）：全部校验通过后、写盘前，用已装
+    runtime 停掉正在运行的 Jarvis（托盘/网关 + 钉版 node sidecar +
+    Go 引擎，src/desktop/stop.py 精确匹配、幂等）。CloseApplications
+    只对将被替换的文件走 Restart Manager，[InstallDelete] 整根清
+    sidecar/go-engine/runtime-node 时孤儿 node.exe/go 二进制锁根
+    不在其保证内。首装无旧 runtime 跳过；停不干净返回错误串中止
+    （尚未写入任何文件），不带锁硬清。 }
+  if FileExists(Dir + '\runtime\python.exe') then
+  begin
+    if (not Exec(Dir + '\runtime\python.exe',
+            '-m src.desktop stop --root "' + Dir + '" --timeout 10',
+            Dir, SW_HIDE, ewWaitUntilTerminated, StopCode)) or
+       (StopCode <> 0) then
+    begin
+      Result := '安装已停止：正在运行的贾维斯未能停干净，继续覆盖升级会撞锁半装。' +
+        #13#10#13#10 +
+        '没有写入任何文件。请先退出托盘图标里的贾维斯，再重新运行安装包。';
+      Exit;
+    end;
   end;
 end;
 
