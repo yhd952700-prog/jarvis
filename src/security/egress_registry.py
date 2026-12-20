@@ -255,6 +255,32 @@ EGRESS_REGISTRY: Dict[str, EgressEntry] = {
         default_state="关闭",
         disclosed_in=_RESEARCH_DISCLOSURE,
     ),
+    # 通用网页搜索（2026-12-20 ddgs 真装入）：引擎钉死三家逐主机登记，
+    # 与 web_research._ddgs backend="duckduckgo,bing,brave" 一致。
+    "html.duckduckgo.com": EgressEntry(
+        feature="联网检索（通用网页搜索 DuckDuckGo，经 ddgs）",
+        trigger="用户在设置页开启「联网检索」后，助手调用检索工具",
+        fields="q=提炼后的关键词；User-Agent",
+        personal_data="否（关键词已清洗：去邮箱/电话/密钥/链接并截断）",
+        default_state="关闭",
+        disclosed_in=_RESEARCH_DISCLOSURE,
+    ),
+    "www.bing.com": EgressEntry(
+        feature="联网检索（通用网页搜索 Bing，经 ddgs）",
+        trigger="用户在设置页开启「联网检索」后，助手调用检索工具",
+        fields="q=提炼后的关键词；User-Agent",
+        personal_data="否（关键词已清洗：去邮箱/电话/密钥/链接并截断）",
+        default_state="关闭",
+        disclosed_in=_RESEARCH_DISCLOSURE,
+    ),
+    "search.brave.com": EgressEntry(
+        feature="联网检索（通用网页搜索 Brave，经 ddgs）",
+        trigger="用户在设置页开启「联网检索」后，助手调用检索工具",
+        fields="q=提炼后的关键词；User-Agent",
+        personal_data="否（关键词已清洗：去邮箱/电话/密钥/链接并截断）",
+        default_state="关闭",
+        disclosed_in=_RESEARCH_DISCLOSURE,
+    ),
     # ── 运维可选功能（默认全部关闭） ─────────────────────────────────────
     "api.osv.dev": EgressEntry(
         feature="依赖漏洞情报（OSV）",
@@ -615,6 +641,9 @@ EGRESS_GROUPS: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
     (
         "联网检索（默认关闭，开启后才发关键词）",
         (
+            "html.duckduckgo.com",
+            "www.bing.com",
+            "search.brave.com",
             "hn.algolia.com",
             "api.github.com",
             "export.arxiv.org",
