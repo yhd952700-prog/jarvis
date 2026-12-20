@@ -65,6 +65,7 @@ import { dispatchLicenseAssessment } from "./license-assessment.ts";
 import { dispatchVersionChange } from "./version-change.ts";
 import { dispatchIntelProposal } from "./intel-proposal.ts";
 import { dispatchProbationGate } from "./probation-gate.ts";
+import { dispatchIntelCapability } from "./intel-capability.ts";
 import { dispatchRuntime } from "./runtime/runtime-contract.ts";
 
 interface BootConfig {
@@ -321,7 +322,8 @@ async function dispatch(
     case "license.assessment":
     case "version.change":
     case "intel.proposal":
-    case "probation.gate": {
+    case "probation.gate":
+    case "intel.capability": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -443,6 +445,12 @@ async function dispatch(
                                   })
                               : method === "probation.gate"
                                 ? dispatchProbationGate({
+                                    space_id: params.space_id as string,
+                                    method: params.op as string,
+                                    params: params.payload as Record<string, unknown>,
+                                  })
+                              : method === "intel.capability"
+                                ? dispatchIntelCapability({
                                     space_id: params.space_id as string,
                                     method: params.op as string,
                                     params: params.payload as Record<string, unknown>,

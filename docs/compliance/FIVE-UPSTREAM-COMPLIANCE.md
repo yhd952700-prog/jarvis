@@ -1722,7 +1722,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `521e32f82bfc530f10680dec6c46978c`, 12992 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `2a3421631c291347842b36370219fc85`, 14030 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -1966,9 +1966,28 @@ SOFTWARE.
   key/summary/approver/reason; core unavailable fails closed
   (nothing allowed/submitted/counted).
 - LICENSE.txt unchanged verbatim copy.
+
+## Dual-engine twenty-second batch A: intel capability core (2026-12-19)
+- sidecar/src/intel-capability.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC intel.capability with Space
+  envelope guard (global_legacy bucket, payload
+  space_id/capability_space_id cross-space claim refused); JARVIS
+  capability-gap rules preserved verbatim (4822-case differential
+  parity vs deleted Python, 0 mismatches).
+- src/intel/capabilities.py: Python judgement deleted, now adapter
+  over src/dual_engine/intel_capability.py; capability-map file
+  reading, GitHub fetching, gap persistence and report assembly
+  stay Python; candidate name/description/topics/repo and in-repo
+  capability map text cross IPC, never user content or
+  credentials; core unavailable fails closed (scan raises, no gap
+  record fabricated).
+- LICENSE.txt unchanged verbatim copy.
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `4a69724d87219a907d5e4b4a10fe8e9f`, 19927 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `a6fdec7127cfb52218ab69f09d385459`, 21833 bytes, verbatim)
 
 ````json
 {
@@ -2207,6 +2226,29 @@ SOFTWARE.
         "src/ai/probation.py"
       ],
       "wiring_status": "wired default on: Bot probation/graduated-authority judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, scan raises, no gap record fabricated)",
+      "jarvis_path": "src/dual_engine/intel_capability.py",
+      "jarvis_paths": [
+        "src/dual_engine/intel_capability.py",
+        "sidecar/src/intel-capability.ts",
+        "src/intel/capabilities.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine twenty-second batch A (2026-12-19): capability-gap judgement (capability-map four-state parsing, candidate topic relevance matching with stopword fence, full gap records with exact note texts) true-ported to TypeScript sole authority sidecar/src/intel-capability.ts (IPC intel.capability, Space envelope guard with global_legacy bucket, fail-closed no fallback, no gap record fabricated when the core is down); Python src/intel/capabilities.py judgement deleted, adapter only over src/dual_engine/intel_capability.py (capability-map file reading, GitHub fetching, gap persistence, report assembly stay Python; candidate name/description/topics/repo and in-repo capability map text cross IPC, never user content or credentials). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (4822-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/intel-capability.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/intel/capabilities.py"
+      ],
+      "wiring_status": "wired default on: intel capability-gap judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

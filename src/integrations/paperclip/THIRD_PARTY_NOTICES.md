@@ -239,3 +239,22 @@ SOFTWARE.
   key/summary/approver/reason; core unavailable fails closed
   (nothing allowed/submitted/counted).
 - LICENSE.txt unchanged verbatim copy.
+
+## Dual-engine twenty-second batch A: intel capability core (2026-12-19)
+- sidecar/src/intel-capability.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC intel.capability with Space
+  envelope guard (global_legacy bucket, payload
+  space_id/capability_space_id cross-space claim refused); JARVIS
+  capability-gap rules preserved verbatim (4822-case differential
+  parity vs deleted Python, 0 mismatches).
+- src/intel/capabilities.py: Python judgement deleted, now adapter
+  over src/dual_engine/intel_capability.py; capability-map file
+  reading, GitHub fetching, gap persistence and report assembly
+  stay Python; candidate name/description/topics/repo and in-repo
+  capability map text cross IPC, never user content or
+  credentials; core unavailable fails closed (scan raises, no gap
+  record fabricated).
+- LICENSE.txt unchanged verbatim copy.
