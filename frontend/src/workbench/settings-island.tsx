@@ -1006,10 +1006,10 @@ function General({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
     <>
       <div className="card"><div className="k">外观</div>
         <Line t="主题" d="浅色为默认形态，深色为可选外观">
-          <select className="set-sel" aria-label="主题" value={p.theme || "light"}
-            onChange={(e) => bridge.onPref("jarvis-theme", e.target.value)}>
+          <FormSelect className="set-sel" aria-label="主题" value={p.theme || "light"}
+            onValueChange={(v) => bridge.onPref("jarvis-theme", v)}>
             <option value="light">浅色</option><option value="dark">深色</option>
-          </select>
+          </FormSelect>
         </Line>
         <Line t="语言" d="界面语言">
           <FormSelect className="set-sel" aria-label="语言" value={p.lang || "zh-CN"}

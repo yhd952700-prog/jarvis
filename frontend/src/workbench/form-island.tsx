@@ -1,7 +1,7 @@
 // 成熟表单组件唯一权威 (fe-suggest-a 片3, Hughes 全部批准 2026-12-19):
 // Radix UI Select/Switch/Tabs/Popover + cmdk 搜索选择 (均为 MIT, 直接依赖
 // 成熟开源核心, 不自研下拉/开关/分段交互)。各岛只从这里取表单控件,
-// 原生 <select>/手写 switch/tablist 已逐面删除。形态保护: 触发器保留各面
+// 原生 select/手写 switch/tablist 已逐面删除。形态保护: 触发器保留各面
 // 原 className (set-sel/chip/宿主 cls 等) 与 id/aria-label/style, CSS 在
 // ui2 单一样式表 .jf-* 段复刻原生 select 形态; 后端仍走各面既有 bridge
 // 单通道, 本文件不发请求、不持有业务状态。

@@ -234,15 +234,15 @@ function MarketSection({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridg
           {market.openTasks.length ? (
             <>
               <div className="work-form">
-                <select
+                <FormSelect searchable
                   aria-label="认领员工"
                   value={selected}
-                  onChange={(e) => setEmployeeId(e.target.value)}
+                  onValueChange={(v) => setEmployeeId(v)}
                 >
                   {market.candidates.map((c) => (
                     <option key={c.id} value={c.id}>{c.name}</option>
                   ))}
-                </select>
+                </FormSelect>
                 <span className="sub">开放任务可认领给所选员工，或自动派工。</span>
               </div>
               {market.openTasks.map((t) => (
