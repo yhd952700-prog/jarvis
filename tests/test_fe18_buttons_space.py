@@ -149,7 +149,7 @@ def test_ops_rows_host_wiring_not_lost_in_merge():
         assert author.count(call) == 1, call
     # handler kind 在位且单定义
     for kind in ('act==="kb-expiring"', 'kind==="gov-tool-list"',
-                 'kind==="routines-summary"', 'kind==="ops-balance"'):
+                 'kind==="ops-balance"'):
         assert author.count(kind) == 1, kind
     for fn in ("function opsInboxView()", "function opsKbView()",
                "function opsLedgerView()", "function opsSkillRunView()",

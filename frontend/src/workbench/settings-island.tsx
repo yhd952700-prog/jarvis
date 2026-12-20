@@ -514,7 +514,6 @@ function P35OpsFold({ group, snap, bridge }: {
           {rows("reminders", (_r, i) => btn("删除", "act", "reminders-delete", i))}
           {head("例行程序", "启停/手动跑/跳过下次/删除；新建/改名/运行记录在下一卡", "routines")}
           {row("全部例行", o.routinesPausedAll ? "当前全部暂停中" : "暂停后例行不自动执行", <>
-            {btn("例行汇总", "do", "routines-summary")}
             {btn(o.routinesPausedAll ? "恢复全部" : "暂停全部", "do", "routines-pause-all")}</>)}
           {rows("routines", (r, i) => <>
             {btn(r.enabled ? "停用" : "启用", "act", "routines-toggle", i)}
