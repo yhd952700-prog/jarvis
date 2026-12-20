@@ -17,7 +17,7 @@ VersionInfo 后填写，不随包清单自动变化；第 7 节五家上游移�
 
 ## 1. 汇总
 
-- Python 第三方包：72 个（现算自本包 runtime/Lib/site-packages）。
+- Python 第三方包：73 个（现算自本包 runtime/Lib/site-packages）。
 - 运行时/内嵌组件：26 项（CPython、OpenSSL、libffi、SQLite、
   Tcl/Tk、Tix、MSVC、expat、zlib、libmpdec、Unicode、bzip2、liblzma、adodbapi、
   iconv、libxml2、libxslt 等）。本节按随包文件/DLL 逐项列示；审计脚本按逻辑
@@ -88,25 +88,26 @@ VersionInfo 后填写，不随包清单自动变化；第 7 节五家上游移�
 | 49 | pypdf | 7.0.1 | BSD-3-Clause | `pypdf-7.0.1.dist-info/licenses/LICENSE` | https://github.com/py-pdf/pypdf | 已验证 |
 | 50 | python-docx | 1.2.0 | MIT | `python_docx-1.2.0.dist-info/licenses/LICENSE` | https://github.com/python-openxml/python-docx | 已验证 |
 | 51 | python-dotenv | 1.2.4 | BSD-3-Clause | `python_dotenv-1.2.4.dist-info/licenses/LICENSE` | https://github.com/theskumar/python-dotenv | 已验证 |
-| 52 | python-multipart | 0.0.33 | Apache-2.0 | `python_multipart-0.0.33.dist-info/licenses/LICENSE.txt` | https://github.com/Kludex/python-multipart | 已验证 |
-| 53 | pywin32 | 312 | BSD-3-Clause（随包文本）；见第 5 节说明 | `pywin32-312.dist-info/licenses/adodbapi/license.txt`<br>`pywin32-312.dist-info/licenses/com/License.txt`<br>`pywin32-312.dist-info/licenses/com/win32comext/mapi/src/MAPIStubLibrary/LICENSE` 等 8 个 | https://github.com/mhammond/pywin32 | 已验证 |
-| 54 | PyYAML | 6.0.3 | MIT | `pyyaml-6.0.3.dist-info/licenses/LICENSE` | https://github.com/yaml/pyyaml | 已验证 |
-| 55 | requests | 2.34.2 | Apache-2.0 | `requests-2.34.2.dist-info/licenses/LICENSE`<br>`requests-2.34.2.dist-info/licenses/NOTICE` | https://github.com/psf/requests | 已验证 |
-| 56 | RestrictedPython | 9.0 | ZPL-2.1 | `restrictedpython-9.0.dist-info/licenses/LICENSE.txt` | https://github.com/zopefoundation/RestrictedPython | 已验证 |
-| 57 | rich | 15.0.0 | MIT | `rich-15.0.0.dist-info/licenses/LICENSE` | https://github.com/Textualize/rich | 已验证 |
-| 58 | sniffio | 1.3.1 | MIT OR Apache-2.0 | `sniffio-1.3.1.dist-info/LICENSE`<br>`sniffio-1.3.1.dist-info/LICENSE.APACHE2`<br>`sniffio-1.3.1.dist-info/LICENSE.MIT` | https://github.com/python-trio/sniffio | 已验证 |
-| 59 | SQLAlchemy | 2.1.8 | MIT | `sqlalchemy-2.1.8.dist-info/licenses/AUTHORS`<br>`sqlalchemy-2.1.8.dist-info/licenses/LICENSE` | https://www.sqlalchemy.org | 已验证 |
-| 60 | starlette | 1.10.0 | BSD-3-Clause | `starlette-1.10.0.dist-info/licenses/LICENSE.md` | https://github.com/Kludex/starlette | 已验证 |
-| 61 | tenacity | 9.1.4 | Apache 2.0 | `tenacity-9.1.4.dist-info/licenses/LICENSE` | https://github.com/jd/tenacity | 已验证 |
-| 62 | truststore | 0.10.5 | MIT | `truststore-0.10.5.dist-info/licenses/LICENSE` | https://github.com/sethmlarson/truststore | 已验证 |
-| 63 | typing-inspection | 0.4.5 | MIT | `typing_inspection-0.4.5.dist-info/licenses/LICENSE` | https://github.com/pydantic/typing-inspection | 已验证 |
-| 64 | typing_extensions | 4.16.0 | PSF-2.0 | `typing_extensions-4.16.0.dist-info/licenses/LICENSE` | https://github.com/python/typing_extensions | 已验证 |
-| 65 | urllib3 | 2.8.0 | MIT | `urllib3-2.8.0.dist-info/licenses/LICENSE.txt` | https://urllib3.readthedocs.io | 已验证 |
-| 66 | uvicorn | 0.54.0 | BSD-3-Clause | `uvicorn-0.54.0.dist-info/licenses/LICENSE.md` | https://uvicorn.dev/ | 已验证 |
-| 67 | watchfiles | 1.3.0 | MIT | `watchfiles-1.3.0.dist-info/licenses/LICENSE` | https://github.com/samuelcolvin/watchfiles | 已验证 |
-| 68 | websockets | 17.4 | BSD-3-Clause | `websockets-17.4.dist-info/licenses/LICENSE` | https://github.com/python-websockets/websockets | 已验证 |
-| 69 | yarl | 1.25.1 | Apache-2.0 | `yarl-1.25.1.dist-info/licenses/LICENSE`<br>`yarl-1.25.1.dist-info/licenses/NOTICE` | https://matrix.to/#/#aio-libs:matrix.org | 已验证 |
-| 70 | zstandard | 0.25.0 | BSD-3-Clause | `zstandard-0.25.0.dist-info/licenses/LICENSE` | https://github.com/indygreg/python-zstandard | 已验证 |
+| 52 | python-frontmatter | 1.3.0 | MIT | `python_frontmatter-1.3.0.dist-info/licenses/LICENSE` | https://github.com/eyeseast/python-frontmatter | 已验证 |
+| 53 | python-multipart | 0.0.33 | Apache-2.0 | `python_multipart-0.0.33.dist-info/licenses/LICENSE.txt` | https://github.com/Kludex/python-multipart | 已验证 |
+| 54 | pywin32 | 312 | BSD-3-Clause（随包文本）；见第 5 节说明 | `pywin32-312.dist-info/licenses/adodbapi/license.txt`<br>`pywin32-312.dist-info/licenses/com/License.txt`<br>`pywin32-312.dist-info/licenses/com/win32comext/mapi/src/MAPIStubLibrary/LICENSE` 等 8 个 | https://github.com/mhammond/pywin32 | 已验证 |
+| 55 | PyYAML | 6.0.3 | MIT | `pyyaml-6.0.3.dist-info/licenses/LICENSE` | https://github.com/yaml/pyyaml | 已验证 |
+| 56 | requests | 2.34.2 | Apache-2.0 | `requests-2.34.2.dist-info/licenses/LICENSE`<br>`requests-2.34.2.dist-info/licenses/NOTICE` | https://github.com/psf/requests | 已验证 |
+| 57 | RestrictedPython | 9.0 | ZPL-2.1 | `restrictedpython-9.0.dist-info/licenses/LICENSE.txt` | https://github.com/zopefoundation/RestrictedPython | 已验证 |
+| 58 | rich | 15.0.0 | MIT | `rich-15.0.0.dist-info/licenses/LICENSE` | https://github.com/Textualize/rich | 已验证 |
+| 59 | sniffio | 1.3.1 | MIT OR Apache-2.0 | `sniffio-1.3.1.dist-info/LICENSE`<br>`sniffio-1.3.1.dist-info/LICENSE.APACHE2`<br>`sniffio-1.3.1.dist-info/LICENSE.MIT` | https://github.com/python-trio/sniffio | 已验证 |
+| 60 | SQLAlchemy | 2.1.8 | MIT | `sqlalchemy-2.1.8.dist-info/licenses/AUTHORS`<br>`sqlalchemy-2.1.8.dist-info/licenses/LICENSE` | https://www.sqlalchemy.org | 已验证 |
+| 61 | starlette | 1.10.0 | BSD-3-Clause | `starlette-1.10.0.dist-info/licenses/LICENSE.md` | https://github.com/Kludex/starlette | 已验证 |
+| 62 | tenacity | 9.1.4 | Apache 2.0 | `tenacity-9.1.4.dist-info/licenses/LICENSE` | https://github.com/jd/tenacity | 已验证 |
+| 63 | truststore | 0.10.5 | MIT | `truststore-0.10.5.dist-info/licenses/LICENSE` | https://github.com/sethmlarson/truststore | 已验证 |
+| 64 | typing-inspection | 0.4.5 | MIT | `typing_inspection-0.4.5.dist-info/licenses/LICENSE` | https://github.com/pydantic/typing-inspection | 已验证 |
+| 65 | typing_extensions | 4.16.0 | PSF-2.0 | `typing_extensions-4.16.0.dist-info/licenses/LICENSE` | https://github.com/python/typing_extensions | 已验证 |
+| 66 | urllib3 | 2.8.0 | MIT | `urllib3-2.8.0.dist-info/licenses/LICENSE.txt` | https://urllib3.readthedocs.io | 已验证 |
+| 67 | uvicorn | 0.54.0 | BSD-3-Clause | `uvicorn-0.54.0.dist-info/licenses/LICENSE.md` | https://uvicorn.dev/ | 已验证 |
+| 68 | watchfiles | 1.3.0 | MIT | `watchfiles-1.3.0.dist-info/licenses/LICENSE` | https://github.com/samuelcolvin/watchfiles | 已验证 |
+| 69 | websockets | 17.4 | BSD-3-Clause | `websockets-17.4.dist-info/licenses/LICENSE` | https://github.com/python-websockets/websockets | 已验证 |
+| 70 | yarl | 1.25.1 | Apache-2.0 | `yarl-1.25.1.dist-info/licenses/LICENSE`<br>`yarl-1.25.1.dist-info/licenses/NOTICE` | https://matrix.to/#/#aio-libs:matrix.org | 已验证 |
+| 71 | zstandard | 0.25.0 | BSD-3-Clause | `zstandard-0.25.0.dist-info/licenses/LICENSE` | https://github.com/indygreg/python-zstandard | 已验证 |
 
 > `许可证文本随包位置` 相对于安装目录 runtime/Lib/site-packages/。
 > 正式发布时不要删除这些 *.dist-info/licenses/ 目录。

@@ -146,9 +146,9 @@ def test_selfupgrade_golden_gate_passed():
 
 def test_selfupgrade_only_filter_excludes_golden_gate(tmp_path: Path):
     results = upgrade_gates.run_gates(
-        tmp_path, only=["前端 vitest"],
+        tmp_path, only=["前端类型检查"],
         golden_status_provider=_provider(BLOCKED))
-    assert [r.name for r in results] == ["前端 vitest"]
+    assert [r.name for r in results] == ["前端类型检查"]
 
 
 # --- 门 3：换模型 / 技能启用 / 草稿批准（HTTP 映射） ------------------------

@@ -14000,6 +14000,7 @@ function U1({ snap: e, bridge: t }) {
         children: /* @__PURE__ */ i.jsx(J, { t: n.selfHealTag || "看护" })
       }
     ),
+    /* @__PURE__ */ i.jsx(G, { t: "多模态理解", d: n.multimodal || "图 / 屏幕 / 语音 / 视频理解状态待读取（本机识别）", state: n.multimodalState, children: /* @__PURE__ */ i.jsx(J, { t: n.multimodalTag || "多模态" }) }),
     /* @__PURE__ */ i.jsx(G, { t: "企业邮箱", d: n.enterpriseMail || "通用邮箱（IMAP/SMTP）状态待读取", state: n.enterpriseMailState, children: /* @__PURE__ */ i.jsx(J, { t: n.enterpriseMailTag || "邮箱" }) }),
     /* @__PURE__ */ i.jsx(G, { t: "推演与孪生", d: n.twin, state: n.twinState, children: /* @__PURE__ */ i.jsx(J, { t: n.twinTag }) }),
     /* @__PURE__ */ i.jsx(G, { t: "迁移与投递", d: n.beSuggestC, state: n.beSuggestCState, children: /* @__PURE__ */ i.jsx(J, { t: n.beSuggestCTag }) }),

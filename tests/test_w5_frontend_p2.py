@@ -13,13 +13,37 @@ import re
 import shutil
 import subprocess
 
+import pytest
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC = ROOT / "console-src" / "src"
-CSS = (ROOT / "console" / "theme" / "jarvis-future-theme.css").read_text(encoding="utf-8")
-AUTH = (SRC / "auth.ts").read_text(encoding="utf-8")
-API = (SRC / "api.ts").read_text(encoding="utf-8")
+# console 退役步6（第三十一批）：旧面 present-only——整面缺席
+# （步1/8 删除落定态）跳过旧面用例、不在收集期 FileNotFound 全红；
+# 旧面在位但残缺照报（read_text 直接抛）。ui2 主面等价钉必查
+# fail-closed（见 test_ui2_local_session_channel_present）。
+LEGACY_PRESENT = SRC.is_dir() or (ROOT / "console").is_dir()
 
 
+def _legacy(path: pathlib.Path) -> str:
+    return path.read_text(encoding="utf-8") if LEGACY_PRESENT else ""
+
+
+CSS = _legacy(ROOT / "console" / "theme" / "jarvis-future-theme.css")
+AUTH = _legacy(SRC / "auth.ts")
+API = _legacy(SRC / "api.ts")
+
+_legacy_only = pytest.mark.skipif(
+    not LEGACY_PRESENT, reason="旧 console 面已退役缺席，旧面用例 present-only 跳过"
+)
+
+
+def test_ui2_local_session_channel_present():
+    """ui2 主面必查：本机直达 local-session 通道在作者源在位。"""
+    ui2 = (ROOT / "ui2-clean" / "index.html").read_text(encoding="utf-8")
+    assert 'rawFetch("/v1/auth/local-session"' in ui2
+
+
+@_legacy_only
 def test_node_executes_auth_refresh_behaviour():
     node = shutil.which("node")
     assert node, "node is required for the auth refresh behaviour tests"
@@ -32,12 +56,14 @@ def test_node_executes_auth_refresh_behaviour():
     assert "pass 11" in proc.stdout
 
 
+@_legacy_only
 def test_no_proactive_refresh_timer():
     """W4M-9① 只被动：auth.ts 不得出现定时刷新。"""
     assert "setInterval" not in AUTH
     assert "setTimeout" not in AUTH
 
 
+@_legacy_only
 def test_all_authenticated_fetch_sites_use_auth_fetch():
     """带 authHeaders 的直连 fetch 必须走 authFetch（401 被动刷新全站一致）；
     例外：IdleLock 登出（会话即弃）、/v1/ready 无鉴权探针。"""
@@ -51,6 +77,7 @@ def test_all_authenticated_fetch_sites_use_auth_fetch():
     assert offenders == [], f"direct fetch bypassing authFetch: {offenders}"
 
 
+@_legacy_only
 def test_remember_me_wired_to_storage_choice():
     # 无账号墙：无登录表单/记住我勾选，本机直达静默换会话并持久保存；
     # saveSession 的 remember 存储选择参数保留（解锁/刷新回写仍用）。
@@ -65,6 +92,7 @@ def test_remember_me_wired_to_storage_choice():
     assert 'kind !== "tab"' in AUTH
 
 
+@_legacy_only
 def test_stage_left_edge_clears_chat_column():
     """P2(e)②：舞台 left 658 = 聊天列右缘 644 + 14 间隙（静态零交叠前提）。"""
     m = re.search(r"#jf-stage \{[^}]*left: (\d+)px; right: (\d+)px", CSS, re.S)
@@ -74,6 +102,7 @@ def test_stage_left_edge_clears_chat_column():
     assert main and int(main.group(1)) + int(main.group(2)) + 14 == 658
 
 
+@_legacy_only
 def test_narrow_desktop_bands_present():
     assert "@media (min-width: 1100px) and (max-width: 1400px)" in CSS
     assert "body.jf-on #jf-stage { left: 586px; }" in CSS
@@ -81,6 +110,7 @@ def test_narrow_desktop_bands_present():
     assert "body.jf-on #jf-stage { display: none; }" in CSS
 
 
+@_legacy_only
 def test_theme_switch_reloads_and_default_matches_overlay():
     """关联缺陷：classic 重载后切未来必须重载才建舞台/#jf-tabs；
     默认主题与 overlay 一致（future），首载不被写回 classic。"""

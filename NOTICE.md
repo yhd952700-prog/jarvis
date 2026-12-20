@@ -344,3 +344,11 @@ Security gate tooling (2026-12-20, dev/CI only, not shipped): Bandit
 dependency CVE scan, Gitleaks 8.24.3 (MIT) secret scan -- unified by
 scripts/security_gate.py, report-only first, hard gate after baseline
 calibration; secret values are never echoed (--redact).
+
+json-repair 0.64.10 (MIT License, Copyright (c) Stefano Baccianella,
+https://github.com/mangiucugna/json_repair) is the sole authority for
+repairing malformed LLM JSON output (`src/common/llm_json.py`, niche
+open-source line B shard A, 2026-12-20). Used unmodified as an
+installed package with zero runtime dependencies; license text ships
+with the package and is inventoried in
+compliance/LICENSE-INVENTORY.md and docs/compliance/sbom-cyclonedx.json.

@@ -270,9 +270,14 @@ def verify_console_set(
                 "ui2 文件数量与契约签章不一致"
                 f"（签章 {stamp.get('ui2_files')} ≠ 实际 {len(ui2_files)}）。已拒绝升级。"
             )
-    elif ui2_files and not console_files:
+    elif ui2_files:
+        # 第三十一批步4：ui2 在位即必签章。旧口径只在无旧 console
+        # 面时才查 ui2 签章，双面在位 + 旧签章（只签 console）会
+        # 放行未签章的 ui2——默认入口正是 ui2，未签章即无法确认
+        # 它与后端同一次构建，必须拒绝（旧包兼容只认旧面签章
+        # 本身，不替 ui2 背书）。
         raise FrontendContractError(
-            "ui2 产物未签章（签章无 ui2 指纹且无旧 console 面）："
+            "ui2 产物未签章（签章无 ui2 指纹）："
             "无法确认 ui2 与后端属于同一次构建，已拒绝升级。"
         )
     if version is not None and str(stamp.get("frontend_version") or "") != str(version):
