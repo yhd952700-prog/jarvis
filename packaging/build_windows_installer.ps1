@@ -553,7 +553,8 @@ if ($SkipSigning) {
     }
 }
 
-# 把信任脚本与公钥证书随安装包一起放到产物目录，方便交付后一步信任。
+# 把信任脚本与公钥证书随安装包一起放到产物目录，方便交付后由用户主动
+# 运行独立工具、核对指纹并明确确认后导入（安装本身绝不自动导入）。
 foreach ($name in @("Jarvis-CodeSigning.cer", "trust-jarvis-signing.ps1", "信任签名证书.cmd", "移除测试证书.cmd")) {
     $source = Join-Path $Root "signing\$name"
     if (Test-Path $source) {

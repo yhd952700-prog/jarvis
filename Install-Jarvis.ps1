@@ -854,6 +854,7 @@ Write-Host "程序：$InstallDir"
 Write-Host "数据：$DataDir（卸载默认保留）"
 Write-Host "首次启动会弹出设置向导：数据目录 → 管理员账号 → 模型（可跳过，稍后在控制台设置里配）。"
 Write-Host "检查更新：控制台设置里可查；升级包用 src\upgrade（检查 / 下载 / 校验 / 备份 / 应用 / 回滚）。"
+Write-Host "证书：安装不会自动导入签名证书、也不静默写信任存储；如需本机信任，主动运行开始菜单「测试证书工具（安装信任）」，核对 SHA-256 指纹并明确确认后才导入当前用户存储。"
 if (-not $NoLaunch) {
   Write-Host "正在启动贾维斯…"
   Start-Process -FilePath $target -ArgumentList $args -WorkingDirectory $InstallDir
