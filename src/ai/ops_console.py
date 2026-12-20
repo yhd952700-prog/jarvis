@@ -421,6 +421,73 @@ def _default_audit_events(limit: int = 500) -> List[Dict[str, Any]]:
 
 
 # ---------------------------------------------------------------------------
+# Ops overview judgement adapter (dual-engine fifty-sixth A): the
+# layer-0 four-number and inbox de-duplication judgement lives ONLY
+# in the TS core sidecar/src/ops-overview.ts; this module keeps the
+# data sources and item id/title/bot id as single truth and passes
+# typed facts only (numeric value facts, is-today booleans, system
+# outcome/event-type strings, bucket counts, identity-encoded id
+# codes) -- never an item id, title, bot id or credential. Core
+# unavailable fails closed (raises); no verdict is fabricated and
+# no Python fallback judgement runs.
+# ---------------------------------------------------------------------------
+
+def _overview_decimal_of_int(value: int) -> str:
+    if value == 0:
+        return "0"
+    sign = "-" if value < 0 else ""
+    rest = abs(value)
+    chunks = []
+    while rest:
+        rest, chunk = divmod(rest, 10 ** 9)
+        chunks.append(chunk)
+    head = str(chunks.pop())
+    return sign + head + "".join(f"{c:09d}" for c in reversed(chunks))
+
+
+def _overview_int_from_decimal(text: str) -> int:
+    sign = -1 if text.startswith("-") else 1
+    digits = text.lstrip("+-").lstrip("0") or "0"
+    value = 0
+    for start in range(0, len(digits), 9):
+        chunk = digits[start:start + 9]
+        value = value * (10 ** len(chunk)) + int(chunk)
+    return sign * value
+
+
+def _overview_fact(value: Any) -> Dict[str, Any]:
+    """Shape conversion: Python value -> typed fact, no judgement."""
+    import math
+
+    if value is None:
+        return {"kind": "null", "value": None, "truthy": False}
+    if isinstance(value, bool):
+        return {"kind": "bool", "value": value, "truthy": value}
+    if isinstance(value, int):
+        return {"kind": "int", "value": _overview_decimal_of_int(value),
+                "truthy": value != 0}
+    if isinstance(value, float):
+        if math.isfinite(value):
+            payload: Any = value
+        else:
+            payload = "nan" if math.isnan(value) else (
+                "inf" if value > 0 else "-inf")
+        return {"kind": "float", "value": payload, "truthy": value != 0.0}
+    if isinstance(value, str):
+        return {"kind": "string", "value": value, "truthy": bool(value)}
+    if isinstance(value, (bytes, bytearray)):
+        return {"kind": "bytes", "value": bytes(value).decode("latin-1"),
+                "truthy": bool(value)}
+    return {"kind": "other", "value": None, "truthy": bool(value)}
+
+
+def _overview_call(method: str, params: Dict[str, Any]) -> Any:
+    from src.dual_engine.ops_overview import GLOBAL_SPACE, default_client
+
+    return default_client().call(method, GLOBAL_SPACE, params)
+
+
+# ---------------------------------------------------------------------------
 # 1. Layer-0 four numbers -- payload has EXACTLY these four keys
 # ---------------------------------------------------------------------------
 
@@ -436,32 +503,47 @@ def layer0(*, pump_status: Optional[Dict[str, Any]] = None,
            day: Optional[date] = None) -> Dict[str, Any]:
     day = day or _today()
     pumps = pump_status if pump_status is not None else _default_pump_status()
-    running = int((pumps.get("counts") or {}).get("running") or 0)
+    running = (pumps.get("counts") or {}).get("running")
     rows = usage_rows if usage_rows is not None else _default_usage_rows()
-    today_rows = [r for r in rows if _row_day(r) == day.isoformat()]
-    today_tokens = sum(int(r.get("total_tokens") or (
-        int(r.get("tokens_in") or 0) + int(r.get("tokens_out") or 0))) for r in today_rows)
+    row_facts = [{
+        "is_today": _row_day(row) == day.isoformat(),
+        "total": _overview_fact(row.get("total_tokens")),
+        "tokens_in": _overview_fact(row.get("tokens_in")),
+        "tokens_out": _overview_fact(row.get("tokens_out")),
+    } for row in rows]
     events = audit_events if audit_events is not None else _default_audit_events()
-    outputs = 0
+    event_facts = []
     for event in events:
-        ts = event.get("timestamp")
         try:
-            event_day = datetime.fromtimestamp(float(ts), tz=timezone.utc).date()
+            event_day = datetime.fromtimestamp(
+                float(event.get("timestamp")), tz=timezone.utc).date()
+            is_today = event_day == day
         except Exception:  # noqa: BLE001
-            continue
-        if event_day == day and str(event.get("outcome") or "") in ("success", "allow", "allowed"):
-            if str(event.get("event_type") or "") not in ("state_change",):
-                outputs += 1
-    if not events:
-        outputs = len(today_rows)
+            is_today = False
+        outcome = event.get("outcome")
+        event_type = event.get("event_type")
+        event_facts.append({
+            "is_today": is_today,
+            "outcome": outcome if isinstance(outcome, str) else "",
+            "event_type": event_type if isinstance(event_type, str) else "",
+        })
     pend = pending if pending is not None else _default_pending()
-    pending_count = sum(len(v) for k, v in pend.items() if k in ("workflow", "gate"))
-    return {
-        "running_bots": running,
-        "today_outputs": outputs,
-        "today_tokens": today_tokens,
-        "pending_approvals": pending_count,
-    }
+    counts = {kind: (len(pend[kind]) if kind in pend else 0)
+              for kind in ("workflow", "gate", "probation")}
+    verdict = _overview_call("layer0", {
+        "running": _overview_fact(running),
+        "rows": row_facts,
+        "events": event_facts,
+        "pending_counts": counts,
+    })
+    error = verdict.get("error")
+    if error:
+        raise {"ValueError": ValueError, "TypeError": TypeError,
+               "OverflowError": OverflowError}.get(error, ValueError)(
+                   f"layer0 numeric conversion failed: {error}")
+    return {key: _overview_int_from_decimal(str(verdict[key]))
+            for key in ("running_bots", "today_outputs", "today_tokens",
+                        "pending_approvals")}
 
 
 # ---------------------------------------------------------------------------
@@ -500,30 +582,24 @@ def fleet_view(*, bots: Optional[List[Dict[str, Any]]] = None,
 
 def inbox_view(*, pending: Optional[Dict[str, List[Dict[str, Any]]]] = None) -> Dict[str, Any]:
     pend = pending if pending is not None else _default_pending()
-    items: List[Dict[str, Any]] = []
+    flat: List[Dict[str, Any]] = []
+    entries: List[Dict[str, Any]] = []
+    codes: Dict[str, int] = {}
     for kind in ("workflow", "gate", "probation"):
-        seen = set()
         for entry in pend.get(kind) or []:
-            key = (kind, str(entry.get("id") or ""))
-            if key in seen:
-                continue
-            seen.add(key)
-            items.append({
+            item = {
                 "id": str(entry.get("id") or ""), "kind": kind,
-                "title": str(entry.get("title") or ""), "bot_id": str(entry.get("bot_id") or ""),
+                "title": str(entry.get("title") or ""),
+                "bot_id": str(entry.get("bot_id") or ""),
                 "read_only": True,
-            })
-    # gate and probation describe the same underlying approvals; the
-    # aggregated inbox de-duplicates by id across those two buckets.
-    deduped: List[Dict[str, Any]] = []
-    seen_ids = set()
-    for item in items:
-        if item["kind"] in ("gate", "probation") and item["id"] in seen_ids:
-            continue
-        if item["kind"] in ("gate", "probation"):
-            seen_ids.add(item["id"])
-        deduped.append(item)
-    return {"items": deduped, "count": len(deduped), "read_only": True}
+            }
+            if item["id"] not in codes:
+                codes[item["id"]] = len(codes)
+            entries.append({"kind": kind, "id_code": codes[item["id"]]})
+            flat.append(item)
+    verdict = _overview_call("inbox", {"entries": entries})
+    items = [flat[index] for index in verdict["kept"]]
+    return {"items": items, "count": len(items), "read_only": True}
 
 
 

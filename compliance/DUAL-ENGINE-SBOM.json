@@ -991,6 +991,21 @@
       "sbom_component_name": "paperclip/dual-engine-backend-d-status",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/ops_console.py Python judgement deleted (layer-0 four numbers: running bots, today outputs, today tokens, pending approvals with Python int(value or 0) quirks, total-vs-in+out token branch, audit-event output count with empty-events fallback, workflow+gate-only pending sum; aggregated inbox de-duplication within bucket then across gate/probation); module is now the adapter over src/dual_engine/ops_overview.py (data sources and item id/title/bot id stay Python single truth; only typed facts -- numeric value facts, is-today booleans, system outcome/event-type strings, bucket counts and identity-encoded id codes -- cross IPC, never an item id, title, bot id or credential), sidecar unavailable fails closed (call raises), never a fabricated overview verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-ops-overview",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS ops-overview rules moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/ops-overview.ts (IPC ops.overview; Python adapter src/dual_engine/ops_overview.py + src/ai/ops_console.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-ops-overview",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

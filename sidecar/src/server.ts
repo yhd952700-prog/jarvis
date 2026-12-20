@@ -99,6 +99,7 @@ import { dispatchVoiceSettings } from "./voice-settings.ts";
 import { dispatchGoalNotify } from "./goal-notify.ts";
 import { dispatchPushLedger } from "./push-ledger.ts";
 import { dispatchBackendDStatus } from "./backend-d-status.ts";
+import { dispatchOpsOverview } from "./ops-overview.ts";
 import { dispatchRuntime } from "./runtime/runtime-contract.ts";
 
 interface BootConfig {
@@ -431,7 +432,8 @@ async function dispatch(
     case "voice.settings":
     case "goal.notify":
     case "push.ledger":
-    case "ops.backend_d": {
+    case "ops.backend_d":
+    case "ops.overview": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -757,6 +759,12 @@ async function dispatch(
                                               })
                                           : method === "ops.backend_d"
                                             ? dispatchBackendDStatus({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "ops.overview"
+                                            ? dispatchOpsOverview({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

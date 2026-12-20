@@ -891,3 +891,21 @@ SOFTWARE.
   bot name, file path or credential; core unavailable fails
   closed (call raises, no fabricated status verdict).
 - LICENSE.txt unchanged verbatim copy.
+## Dual-engine fifty-sixth batch A: ops overview core (2026-12-20)
+- sidecar/src/ops-overview.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC ops.overview with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/ops_overview_space_id cross-space claim refused);
+  JARVIS ops-overview rules preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).
+- src/ai/ops_console.py: Python judgement deleted, now
+  adapter over src/dual_engine/ops_overview.py; data sources
+  and item id/title/bot id stay Python; only typed facts
+  (numeric value facts, is-today booleans, system
+  outcome/event-type strings, bucket counts and
+  identity-encoded id codes) cross IPC, never an item id,
+  title, bot id or credential; core unavailable fails
+  closed (call raises, no fabricated overview verdict).
+- LICENSE.txt unchanged verbatim copy.

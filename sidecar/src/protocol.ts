@@ -251,6 +251,7 @@ export const METHOD_SCHEMAS: Record<
   "goal.notify": opMethod(1),
   "push.ledger": opMethod(1),
   "ops.backend_d": opMethod(1),
+  "ops.overview": opMethod(1),
   // Runtime contract only (agent.step unwired, fail-closed in
   // dispatchRuntime); schema defined once in runtime-contract.ts.
   "runtime.agent": RUNTIME_METHOD_SCHEMA,
