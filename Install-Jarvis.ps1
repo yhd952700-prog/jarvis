@@ -19,7 +19,11 @@ param(
   [switch]$NoLaunch,
   [switch]$SkipCopy,
   # NSIS 面已持有产品安装互斥时声明，避免收尾脚本与父安装器自撞。
-  [switch]$SetupMutexHeld
+  [switch]$SetupMutexHeld,
+  # 只跑写盘前预检（目录护栏/数据目录解析/路径长/可写/空间/备份根）
+  # 后零改动退出：NSIS 面在停服/清根/解压前以 -SkipCopy 调用本模式，
+  # 数据目录解析与预检口径与收尾面单一权威，不在 NSIS 里重实现一份。
+  [switch]$PreflightOnly
 )
 $ErrorActionPreference = "Stop"
 $SourceDir = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -319,9 +323,12 @@ $BackupRoot = Get-UpgradeBackupRoot $DataDir
 Assert-DirWritablePreflight $InstallDir
 Assert-DirWritablePreflight $DataDir
 Assert-DirWritablePreflight $BackupRoot
+# 数据盘空间全程查（第二十七批 C）：此前在 -SkipCopy 守卫内，NSI 面
+# 连收尾都不查数据盘，数据盘满时解压清根后首启才失败。程序盘 400
+# 只在复制面查（NSI 面由 DriveSpace 在解压前预检同口径）。
+Assert-FreeSpaceMB $DataDir 100
 if (-not $SkipCopy) {
   Assert-FreeSpaceMB $InstallDir 400
-  Assert-FreeSpaceMB $DataDir 100
   $deepestRel = 0
   foreach ($srcFile in (Get-ChildItem -LiteralPath $SourceDir -Recurse -Force -File -ErrorAction SilentlyContinue)) {
     $relLen = $srcFile.FullName.Length - $SourceDir.TrimEnd("\").Length - 1
@@ -335,6 +342,10 @@ if (Test-SameOrChildDir $DataDir $InstallDir) { throw "数据目录不能放在�
 if (Test-SameOrChildDir $InstallDir $DataDir) { throw "程序目录不能放在数据目录里：$InstallDir（数据目录 $DataDir）。请选一个专用程序目录（默认 D:\Jarvis）。" }
 Write-Host "程序目录：$InstallDir"
 Write-Host "数据目录：$DataDir"
+if ($PreflightOnly) {
+  Write-Host "写盘前预检通过（PreflightOnly，未改动任何文件）。"
+  return
+}
 
 # 3. 复制程序文件（跳过安装脚本自身与 zip 包；数据目录绝不动）
 # REQUIRED-FILES-LIST-BEGIN（与 src/desktop/diagnostics.py 的 _INSTALL_REQUIRED_ENTRIES 逐项一致；改动须同步四处，见 tests/test_installer_required_files.py）

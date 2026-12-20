@@ -375,6 +375,25 @@ Section "Jarvis 程序文件" SecMain
     MessageBox MB_ICONSTOP "磁盘空间不足：安装大约需要 400 MB，所选目录 $INSTDIR 所在盘当前只剩 $R0 MB。$\r$\n未改动任何文件；请清理空间或改选其他目录后重试。"
     Abort
   ${EndIf}
+  ; 数据目录预检（第二十七批 C，补第二十六批剩余）：数据目录解析
+  ; （data-dir.txt marker → 注册表 DataDir → 默认）与全套写盘前预检
+  ; （数据护栏/路径长/可写/数据盘 100 MB/备份根）只在
+  ; Install-Jarvis.ps1 一处实现，NSIS 不重写一份以免口径漂移。把
+  ; 收尾 PS1 与版本真源临时抽到 $PLUGINSDIR 先跑 -PreflightOnly，
+  ; 失败在停服/清根/解压前中止零改动——此前数据目录不安全/数据盘
+  ; 满时先清根解压、收尾才拒绝，旧版已毁且半装。同 ISS
+  ; PrepareToInstall / zip PS1 写盘前预检口径。
+  InitPluginsDir
+  SetOutPath "$PLUGINSDIR\jarvis-preflight"
+  File "../dist/Jarvis-${VERSION}/Install-Jarvis.ps1"
+  SetOutPath "$PLUGINSDIR\jarvis-preflight\src"
+  File "../dist/Jarvis-${VERSION}/src/version.py"
+  nsExec::ExecToLog 'powershell -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\jarvis-preflight\Install-Jarvis.ps1" -SkipCopy -PreflightOnly -SetupMutexHeld -InstallDir "$INSTDIR"'
+  Pop $0
+  ${If} $0 != 0
+    MessageBox MB_ICONSTOP "安装已中止：写盘前预检未通过（Install-Jarvis.ps1 -PreflightOnly 返回 $0，原因见上方日志）。$\r$\n未改动任何文件，现有安装不受影响；请按日志提示处理（数据目录/磁盘空间/目录权限）后重试。"
+    Abort
+  ${EndIf}
   SetOutPath "$INSTDIR"
   !insertmacro JarvisStopRunning "安装已中止：正在运行的贾维斯未能停干净（src.desktop stop 返回 $0），继续覆盖会撞锁半装。$\r$\n未改动任何文件；请先退出托盘图标里的贾维斯，再重新运行安装包。"
   ; 覆盖清根集与 ISS [InstallDelete] / Install-Jarvis.ps1 同集（第二十四批 C）：
@@ -451,13 +470,9 @@ Section "Jarvis 程序文件" SecMain
   IfFileExists "$INSTDIR\install-manifest.json" +2 0
   MessageBox MB_ICONSTOP "安装不完整：缺少 install-manifest.json（安装哈希清单）。$\r$\n请用同一个安装包重新安装。"
   Abort
-  ; 安装收尾（数据目录、快捷方式、首次启动）与 zip 安装共用 Install-Jarvis.ps1
-  nsExec::ExecToLog 'powershell -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\Install-Jarvis.ps1" -SkipCopy -SetupMutexHeld'
-  Pop $0
-  ${If} $0 != 0
-    MessageBox MB_ICONSTOP "安装收尾失败（Install-Jarvis.ps1 返回 $0）。程序文件已解压到 $INSTDIR，可以手动双击 Install-Jarvis.bat 重试。"
-    Abort
-  ${EndIf}
+  ; 卸载入口与跨面登记在收尾 PS1 之前写（第二十七批 C）：收尾失败
+  ; 半装时用户仍有卸载入口清理残树，其它安装面也能检测到这份副本；
+  ; 此前登记在收尾之后，半装无卸载入口且对第二份检测不可见。
   WriteUninstaller "$INSTDIR\Uninstall-Jarvis.exe"
   WriteRegStr HKLM "Software\LIUHAO GLOBAL\Jarvis" "InstallDir" "$INSTDIR"
   WriteRegStr HKLM "Software\LIUHAO GLOBAL\Jarvis" "Version" "${VERSION}"
@@ -467,7 +482,68 @@ Section "Jarvis 程序文件" SecMain
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "UninstallString" '"$INSTDIR\Uninstall-Jarvis.exe"'
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "DisplayIcon" "$INSTDIR\assets\jarvis.ico"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "InstallLocation" "$INSTDIR"
+  ; 安装收尾（数据目录、快捷方式、首次启动）与 zip 安装共用 Install-Jarvis.ps1
+  nsExec::ExecToLog 'powershell -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\Install-Jarvis.ps1" -SkipCopy -SetupMutexHeld'
+  Pop $0
+  ${If} $0 != 0
+    MessageBox MB_ICONSTOP "安装收尾失败（Install-Jarvis.ps1 返回 $0）。程序文件已解压到 $INSTDIR，可以手动双击 Install-Jarvis.bat 重试。"
+    Abort
+  ${EndIf}
 SectionEnd
+
+Var JarvisDataDir
+
+; 卸载清自有数据目录运行痕迹（第二十七批 C，同 ISS
+; CurUninstallStepChanged）：run\instance.json（含 pid/地址）、
+; config\current_url.txt、.jarvis-startup-probe-* 留着等于把「上次
+; 怎么登录」写在磁盘上。只清本副本自有数据目录：注册表 DataDir 且
+; 其 InstallLocation 指向本目录优先（Unicode 原生，中文路径准确），
+; 否则程序目录 data-dir.txt marker（UTF-8 BOM 按 ANSI 读入为三字符
+; 前缀，剥掉后用；中文路径 marker 在此面可能乱码而删不到，注册表
+; 面覆盖 ISS 装过的副本，如实登记）。数据本体一律保留。
+Function un.JarvisCleanDataTraces
+  StrCpy $JarvisDataDir ""
+  ReadRegStr $R0 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1" "InstallLocation"
+  ${If} $R0 == $INSTDIR
+  ${OrIf} $R0 == "$INSTDIR\"
+    ReadRegStr $JarvisDataDir HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1" "DataDir"
+  ${EndIf}
+  ${If} $JarvisDataDir == ""
+    ReadRegStr $R0 HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1" "InstallLocation"
+    ${If} $R0 == $INSTDIR
+    ${OrIf} $R0 == "$INSTDIR\"
+      ReadRegStr $JarvisDataDir HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1" "DataDir"
+    ${EndIf}
+  ${EndIf}
+  ${If} $JarvisDataDir == ""
+  ${AndIf} ${FileExists} "$INSTDIR\data-dir.txt"
+    FileOpen $R0 "$INSTDIR\data-dir.txt" r
+    FileRead $R0 $JarvisDataDir
+    FileClose $R0
+    StrCpy $R1 $JarvisDataDir 1 1
+    StrCpy $R2 $JarvisDataDir 1 4
+    ${If} $R1 != ":"
+    ${AndIf} $R2 == ":"
+      StrCpy $JarvisDataDir $JarvisDataDir "" 3
+    ${EndIf}
+    JarvisTrimDataDir:
+      StrCpy $R1 $JarvisDataDir 1 -1
+      ${If} $R1 == "$\r"
+      ${OrIf} $R1 == "$\n"
+        StrLen $R2 $JarvisDataDir
+        IntOp $R2 $R2 - 1
+        StrCpy $JarvisDataDir $JarvisDataDir $R2
+        Goto JarvisTrimDataDir
+      ${EndIf}
+  ${EndIf}
+  StrLen $R0 $JarvisDataDir
+  ${If} $R0 > 3
+  ${AndIf} ${FileExists} "$JarvisDataDir\*.*"
+    Delete "$JarvisDataDir\run\instance.json"
+    Delete "$JarvisDataDir\config\current_url.txt"
+    Delete "$JarvisDataDir\.jarvis-startup-probe-*"
+  ${EndIf}
+FunctionEnd
 
 Section "Uninstall"
   ; 递归删目录前的最后护栏（AUDIT2 A2-04）：先过目录黑名单，再校验
@@ -504,6 +580,9 @@ Section "Uninstall"
       DetailPrint "警告：移除自有测试证书失败（trust-jarvis-signing.ps1 返回 $0），卸载继续。"
     ${EndIf}
   ${EndIf}
+  ; 停服后清自有数据目录运行痕迹（第二十七批 C，同 ISS 顺序），
+  ; 数据本体保留；须在删程序树（data-dir.txt marker）之前。
+  Call un.JarvisCleanDataTraces
   SetOutPath "$TEMP"
   Delete "$DESKTOP\Jarvis.lnk"
   Delete "$SMPROGRAMS\Jarvis.lnk"

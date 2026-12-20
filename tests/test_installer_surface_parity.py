@@ -465,3 +465,76 @@ def test_inject_upgrade_trust_stamping_validated() -> None:
             pass
         else:
             raise AssertionError(f"应拒绝盖章：{kwargs}")
+
+
+# ---- NSI 数据目录预检 / 半装卸载入口 / 卸载痕迹（第二十七批 C）----
+# 第二十六批剩余明记：NSI 数据目录预检仍由 PS1 收尾面承担（解压后），
+# 数据盘空间 NSI 面未预检——数据目录不安全/数据盘满时 NSI 先停服清根
+# 解压、收尾 PS1 才拒绝，旧版已毁且半装。且 PS1 数据盘 100MB 检查在
+# -SkipCopy 守卫内，NSI 面连收尾都不查。另：NSI WriteUninstaller/登记
+# 在收尾 PS1 之后，收尾失败半装无卸载入口；NSI 卸载不清自有数据目录
+# 运行痕迹（ISS 清 run/instance.json 等），卸载后留能直接登录的残迹。
+
+def test_ps1_preflight_only_mode_and_data_space_always() -> None:
+    assert "[switch]$PreflightOnly" in PS1
+    # 数据盘空间全程查（SkipCopy/NSI 面不豁免），程序盘 400 仍只在
+    # 复制面查（NSI 面由 DriveSpace 预检）。
+    assert PS1.index("Assert-FreeSpaceMB $DataDir 100") < PS1.index(
+        "Assert-FreeSpaceMB $InstallDir 400"
+    )
+    guard = PS1.index("if (-not $SkipCopy) {", PS1.index("Assert-FreeSpaceMB"))
+    assert PS1.index("Assert-FreeSpaceMB $DataDir 100") < guard, (
+        "数据盘空间检查不得在 -SkipCopy 守卫内"
+    )
+    # PreflightOnly 在全部写盘前预检后、停服/清根/复制前退出零改动。
+    preflight_exit = PS1.index("if ($PreflightOnly)")
+    assert PS1.index("Assert-FreeSpaceMB $DataDir 100") < preflight_exit
+    assert preflight_exit < PS1.index("-m src.desktop stop")
+    assert preflight_exit < PS1.index("OVERLAY-CLEAR-BEGIN")
+
+
+def test_nsi_data_preflight_via_ps1_before_stop_clear_extract() -> None:
+    # NSI 不重实现数据目录解析（marker/注册表/默认三级与 PS1 单一
+    # 权威）：把收尾 PS1 + 版本真源临时抽到 $PLUGINSDIR，以
+    # -SkipCopy -PreflightOnly -InstallDir $INSTDIR 先跑全套预检，
+    # 失败在停服/清根/解压前中止零改动。
+    section = NSI[NSI.index('Section "Jarvis'):]
+    assert "-PreflightOnly" in section
+    assert "$PLUGINSDIR" in section
+    assert 'File "../dist/Jarvis-${VERSION}/Install-Jarvis.ps1"' in section
+    assert 'File "../dist/Jarvis-${VERSION}/src/version.py"' in section
+    preflight = section.index("-PreflightOnly")
+    assert preflight < section.index("JarvisStopRunning")
+    assert preflight < section.index('RMDir /r "$INSTDIR\\sidecar"')
+    assert preflight < section.index('File /r "../dist')
+    assert "-SetupMutexHeld" in section[: section.index("JarvisStopRunning")]
+
+
+def test_nsi_uninstaller_and_registration_before_finish_ps1() -> None:
+    # 收尾 PS1 失败时半装必须留卸载入口与跨面登记，否则用户只能手动
+    # 删树、其它安装面也检测不到这份半装副本。
+    section = NSI[NSI.index('Section "Jarvis'):]
+    finish = section.index('-SkipCopy -SetupMutexHeld')
+    assert section.index('WriteUninstaller "$INSTDIR\\Uninstall-Jarvis.exe"') < finish
+    assert section.index('"InstallDir" "$INSTDIR"') < finish
+    assert section.index('"UninstallString"') < finish
+
+
+def test_nsi_uninstall_cleans_owned_data_traces() -> None:
+    # 同 ISS CurUninstallStepChanged：只清本副本自有数据目录（注册表
+    # DataDir 且 InstallLocation 指向本目录，或程序目录 data-dir.txt
+    # marker）的运行痕迹，数据本体保留；痕迹在删程序树前清。
+    uninstall = NSI[NSI.index('Section "Uninstall"'):]
+    assert "JarvisCleanDataTraces" in NSI
+    for trace in (
+        "run\\instance.json",
+        "config\\current_url.txt",
+        ".jarvis-startup-probe-*",
+    ):
+        assert trace in NSI, trace
+    assert '"DataDir"' in NSI
+    assert "data-dir.txt" in uninstall or "data-dir.txt" in NSI
+    call = uninstall.index("JarvisCleanDataTraces")
+    assert call < uninstall.index('RMDir /r "$INSTDIR"')
+    # 停服后才清痕迹（进程在跑时会重写 instance.json）。
+    assert uninstall.index("JarvisStopRunning") < call
