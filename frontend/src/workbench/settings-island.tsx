@@ -557,8 +557,9 @@ function P35OpsFold({ group, snap, bridge }: {
           {row("提交反馈", "主题必填，内容可空", <>
             {inp("fbSubject", "反馈主题", 160)}{inp("fbBody", "反馈内容", 200)}
             {btn("提交反馈", "do", "feedback")}</>)}
-          {rows("tickets", (r, i) => r.status === "closed" ? null
-            : btn("关闭", "act", "tickets-close", i))}
+          {rows("tickets", (r, i) => <>
+            {btn("看详情", "act", "tickets-detail", i)}
+            {r.status !== "closed" && btn("关闭", "act", "tickets-close", i)}</>)}
           {row("备份与恢复", "立即备份；恢复最近备份双确认（回退后端数据）", <>
             {btn("查看状态", "load", "backup")}
             {btn("立即备份", "do", "backup-run")}
@@ -566,6 +567,12 @@ function P35OpsFold({ group, snap, bridge }: {
           {row("时区同步到后端",
             "把本机时区选择（" + o.tzLabel + "）写入后端，提醒/例行按它走",
             btn("同步时区", "do", "timezone-sync"))}
+          {row("每日摘要 / 成本路由",
+            "账号级开关（只影响自己）：点按即按后端当前状态取反并回读确认",
+            <>
+              {btn("每日摘要开关", "do", "digest-toggle")}
+              {btn("成本路由开关", "do", "cost-routing-toggle")}
+            </>)}
           {row("治理", "全局暂停/恢复；紧急停止双确认，解除需确认", <>
             {btn("查看状态", "load", "governance")}
             {btn("全局暂停", "do", "gov-pause")}
