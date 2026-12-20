@@ -10964,7 +10964,7 @@ function opsSnapshot(){
     return {id:String(x.id||""),label:String(x.label||x.id||""),
      tier:String(x.tier||"error"),
      count:(x.count==null?null:Number(x.count)),
-     countLabel:String(x.count_label||""),detail:String(x.detail||"")}})}}
+     countLabel:String(x.count_label||""),detail:String(x.detail||"")}})}}}
 function opsRender(){if(cur==="general")window.renderSettings()}
 function opsLoad(){
  if(!(window.JarvisAdapter&&JarvisAdapter.live))return;
