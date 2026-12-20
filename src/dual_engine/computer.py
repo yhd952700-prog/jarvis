@@ -270,6 +270,24 @@ def _raise_if_global_estop() -> None:
             "active; 先解除急停，再重启双引擎")
 
 
+def _raise_if_global_estop_after_start(supervisor: Any) -> None:
+    """Post-start emergency-stop fence (first-start window).
+
+    A caller can pass the pre-start global check, then the stop
+    triggers while the supervisor is still STOPPED/never-started
+    (so emergency_stop_default_sidecar correctly does not latch a
+    never-started sidecar), and the first start then completes
+    RUNNING unlatched under the active stop. Refusing the caller
+    is not enough: the process must be latched stopped here, or
+    it stays alive with needs_manual_restart=False and silently
+    serves again once the stop clears. Latch-then-raise is the
+    same state a started sidecar lands in when the stop triggers
+    normally; clear-then-manual-restart recovers."""
+    if _global_estop_active():
+        supervisor.emergency_stop()
+        _raise_if_global_estop()
+
+
 def ensure_default_supervisor() -> Any:
     """Running default supervisor via the supervisor's one recovery
    判定 (ensure_running): lazy first start only, waits out crash
@@ -279,6 +297,11 @@ def ensure_default_supervisor() -> Any:
     is the explicit manual recovery."""
     _raise_if_global_estop()
     supervisor = default_supervisor()
+    # Reset raced the capture: refuse before spawning the
+    # forgotten supervisor beside the current default (the
+    # post-start identity re-check below covers reset landing
+    # during the start itself).
+    _raise_if_supervisor_reset(supervisor)
     try:
         # ever_started is the supervisor's own truth (no second flag
         # beside it): a failed first start is FAILED and refuses
@@ -288,11 +311,12 @@ def ensure_default_supervisor() -> Any:
     except Exception as exc:
         raise SidecarUnavailableError(
             str(getattr(exc, "message", exc))) from exc
-    # Emergency stop triggered while the first start was in flight:
-    # the latch (emergency_stop_default_sidecar) kills the child,
-    # and this re-check refuses instead of handing callers a
-    # supervisor that came up under the emergency stop.
-    _raise_if_global_estop()
+    # Emergency stop triggered while the first start was in flight
+    # (including the window before STARTING, where the trigger
+    # does not latch a never-started sidecar): latch-stop whatever
+    # came up and refuse, never hand callers — or leave running —
+    # a supervisor that came up under the emergency stop.
+    _raise_if_global_estop_after_start(supervisor)
     _raise_if_supervisor_reset(supervisor)
     return supervisor
 
@@ -452,11 +476,18 @@ def restart_default_sidecar() -> dict[str, Any]:
     clearing the stop first is the one recovery order."""
     _raise_if_global_estop()
     supervisor = default_supervisor()
+    # Reset raced the capture: never respawn the forgotten
+    # supervisor beside the current default.
+    _raise_if_supervisor_reset(supervisor)
     try:
         supervisor.restart()
     except Exception as exc:
         raise SidecarUnavailableError(
             str(getattr(exc, "message", exc))) from exc
+    # Stop triggered in the never-started window (trigger does
+    # not latch) while this restart respawned: latch-stop and
+    # refuse instead of reporting running ok under the stop.
+    _raise_if_global_estop_after_start(supervisor)
     _raise_if_supervisor_reset(supervisor)
     return supervisor.status()
 
@@ -849,6 +880,10 @@ class ComputerSidecarClient:
             raise self._map_unavailable(exc) from exc
         if self._obey_global_estop:
             try:
+                # Stop triggered in the never-started window while
+                # this first start respawned: latch-stop before
+                # any call executes a decision under the stop.
+                _raise_if_global_estop_after_start(self._supervisor)
                 _raise_if_supervisor_reset(self._supervisor)
             except SidecarUnavailableError as exc:
                 raise self._map_unavailable(exc) from exc
@@ -938,9 +973,20 @@ class ComputerSidecarClient:
                 "sidecar_emergency_stopped",
                 "sidecar_emergency_stopped: global emergency stop "
                 "active; 先解除急停，再重启双引擎")
+        if self._obey_global_estop and (
+                peek_default_supervisor() is not self._supervisor):
+            # Default facade held across reset_default_client():
+            # refuse before respawning the forgotten supervisor
+            # beside the current default (health-blind second
+            # process); the post-restart re-check covers reset
+            # landing during the restart itself.
+            raise SidecarUnavailable(
+                "sidecar_unavailable",
+                "sidecar supervisor was reset; retry")
         try:
             self._supervisor.restart()
             if self._obey_global_estop:
+                _raise_if_global_estop_after_start(self._supervisor)
                 _raise_if_supervisor_reset(self._supervisor)
         except Exception as exc:
             raise self._map_unavailable(exc) from exc
