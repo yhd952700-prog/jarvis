@@ -76,6 +76,13 @@ on:
       - "src/integrations/rakazo/message_pages.py"
       - "src/integrations/paperclip/budget_policy.py"
       - "src/integrations/hermes/skill_draft.py"
+      - "src/automation/estop.py"
+      - "src/common/loopback.py"
+      - "src/computer/__init__.py"
+      - "src/computer/sandbox_policy.py"
+      - "src/gateway/health.py"
+      - "src/gateway/system_health.py"
+      - "src/tasks/routines.py"
   pull_request:
     paths:
       - "sidecar/**"
@@ -144,6 +151,13 @@ on:
       - "src/integrations/rakazo/message_pages.py"
       - "src/integrations/paperclip/budget_policy.py"
       - "src/integrations/hermes/skill_draft.py"
+      - "src/automation/estop.py"
+      - "src/common/loopback.py"
+      - "src/computer/__init__.py"
+      - "src/computer/sandbox_policy.py"
+      - "src/gateway/health.py"
+      - "src/gateway/system_health.py"
+      - "src/tasks/routines.py"
   workflow_dispatch:
 
 permissions:

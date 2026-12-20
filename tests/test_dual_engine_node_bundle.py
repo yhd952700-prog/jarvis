@@ -658,6 +658,19 @@ def test_post_assembly_gate_accepts_good_tree(tmp_path):
     ("package_surrogate", "无法解析"),
     ("package_description_space", "description"),
     ("sbom_upstream_license", "登记家族"),
+    # Fifteenth C: import graph, exact shape, outer case-variant
+    # squatters, SBOM field types, hardlink, NFC/NFD collision.
+    ("import_bare", "裸包"),
+    ("import_escape", "逃逸"),
+    ("import_missing_test", "逃逸"),
+    ("dynamic_import", "非字面动态"),
+    ("escape_builtin", "逃逸面内置"),
+    ("extra_json", "未登记形态"),
+    ("root_ts", "未登记形态"),
+    ("case_variant_top", "大小写变体"),
+    ("sbom_field_types", "字段类型"),
+    ("manifest_hardlink", "硬链接"),
+    ("nfc_collision", "归一化碰撞"),
 ])
 def test_post_assembly_gate_rejects_drift(tmp_path, mutate, needle):
     gate = _load("pack_dual_engine_payload9b",
@@ -884,6 +897,54 @@ def test_post_assembly_gate_rejects_drift(tmp_path, mutate, needle):
             else:
                 text = text.replace('"x"', '" "')
             path.write_text(text, encoding="utf-8")
+    elif mutate in ("import_bare", "import_escape",
+                    "import_missing_test", "dynamic_import",
+                    "escape_builtin"):
+        snippet = {
+            "import_bare": 'import x from "evil-pkg";',
+            "import_escape": 'import x from "../../outside.ts";',
+            "import_missing_test":
+                'import x from "./budget-policy.test.ts";',
+            "dynamic_import": "const m = await import(name);",
+            "escape_builtin":
+                'import { spawn } from "node:child_process";',
+        }[mutate]
+        for root in (app, source):
+            path = root / "sidecar" / "src" / "server.ts"
+            path.write_text(
+                path.read_text(encoding="utf-8") + "\n" + snippet,
+                encoding="utf-8")
+    elif mutate in ("extra_json", "root_ts"):
+        rel = "evil.json" if mutate == "extra_json" else "root.ts"
+        for root in (app, source):
+            (root / "sidecar" / rel).write_text(
+                "{not json" if rel.endswith(".json") else "export {};",
+                encoding="utf-8")
+    elif mutate == "case_variant_top":
+        (app / "Sidecar").mkdir()
+        (app / "Sidecar" / "evil.ts").write_text(
+            "export {};", encoding="utf-8")
+    elif mutate == "sbom_field_types":
+        for root in (app, source):
+            path = root / "compliance" / "DUAL-ENGINE-SBOM.json"
+            registration = json.loads(path.read_text(encoding="utf-8"))
+            entry = registration["components"][1]
+            entry["evil_key"] = 1
+            entry["paths"] = 123
+            entry["notice_file"] = None
+            path.write_text(json.dumps(registration), encoding="utf-8")
+    elif mutate == "manifest_hardlink":
+        path = app / "packaging" / "dual-engine-manifest.json"
+        elsewhere = app / "elsewhere.json"
+        elsewhere.write_bytes(path.read_bytes())
+        path.unlink()
+        os.link(elsewhere, path)
+    elif mutate == "nfc_collision":
+        for root in (app, source):
+            (root / "sidecar" / "src" / "café.ts").write_text(
+                "export {};", encoding="utf-8")
+            (root / "sidecar" / "src" / "cafe\u0301.ts").write_text(
+                "export {};", encoding="utf-8")
     problems = gate.check_dual_engine_payload(app, source_root=source)
     assert any(needle in problem for problem in problems), problems
 

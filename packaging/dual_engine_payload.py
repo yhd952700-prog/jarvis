@@ -52,6 +52,15 @@
   为真实 ISO 日期，文本登记非空白；严格 JSON 另拒孤代理
   （各解析器对 \\ud800 的接受口径不一致）。
   畸形结构（section/scripts/engines 非对象等）一律记问题不裸抛。
+* 导入图与随包形态精确（第十五批 C）：sidecar TS 只能静态导入
+  node: 内置（逃逸面子进程/VM/网络等除外）与 sidecar/src 内
+  存在的非测试 .ts——裸包/逃逸/缺失/.test.ts 导入与非字面
+  动态 import 此前全链放行，零 npm 依赖契约只有 package.json
+  一道门；随包文件恰为登记根文件 + src/**/*.ts，额外
+  JSON/MD/根目录 TS 不随包。app 根与 packaging/compliance
+  内大小写变体件（NTFS 解包碰撞）、随包文件硬链接（写穿
+  树外）、NFC/NFD 碰撞与超长 Windows 路径、SBOM 组件
+  未知键/字段类型漂移同批补门。
 
 只读校验，不写树。返回问题列表，空 = 合格（fail-closed：任何
 解析不确定都算问题）。
@@ -62,7 +71,10 @@ from __future__ import annotations
 import datetime
 import hashlib
 import json
+import posixpath
+import re
 import sys
+import unicodedata
 from collections.abc import Iterable
 from pathlib import Path
 from typing import List, Optional
@@ -193,9 +205,13 @@ def strict_json_loads(text: str):
 
 
 _WINDOWS_RESERVED = (
-    {"CON", "PRN", "AUX", "NUL"}
-    | {f"COM{digit}" for digit in range(1, 10)}
-    | {f"LPT{digit}" for digit in range(1, 10)})
+    {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"}
+    | {f"COM{digit}" for digit in range(10)}
+    | {f"LPT{digit}" for digit in range(10)}
+    # Superscript-digit device aliases are reserved by Win32 too
+    # (fifteenth C).
+    | {f"COM{digit}" for digit in "¹²³"}
+    | {f"LPT{digit}" for digit in "¹²³"})
 _WINDOWS_ILLEGAL = set('<>:"|?*\\')
 
 
@@ -212,12 +228,21 @@ def sidecar_windows_path_problems(relpaths: Iterable[str]) -> list[str]:
     problems: list[str] = []
     seen: dict = {}
     for rel in relpaths:
-        folded = rel.casefold()
+        # NFC/NFD spellings of one name collide on normalization-
+        # insensitive extraction targets (fifteenth C); casefold
+        # alone treats them as distinct paths.
+        folded = unicodedata.normalize("NFC", rel).casefold()
         if folded in seen and seen[folded] != rel:
             problems.append(
-                f"sidecar 路径大小写碰撞（Windows 同名）"
-                f"{seen[folded]} / {rel}")
+                f"sidecar 路径大小写碰撞/Unicode 归一化碰撞"
+                f"（Windows 同名）{seen[folded]} / {rel}")
         seen.setdefault(folded, rel)
+        # Legacy MAX_PATH: even at a drive-root install
+        # (D:\Jarvis\sidecar\ = 18 chars) a longer relative path
+        # cannot be copied by non-long-path-aware tooling
+        # (Inno Setup / PowerShell surfaces).
+        if len(rel) > 240:
+            problems.append(f"sidecar 路径过长（Windows MAX_PATH）{rel}")
         for segment in rel.split("/"):
             if not segment or segment in (".", ".."):
                 problems.append(f"sidecar 路径段非法 {rel}")
@@ -229,13 +254,148 @@ def sidecar_windows_path_problems(relpaths: Iterable[str]) -> list[str]:
             if segment.split(".")[0].upper() in _WINDOWS_RESERVED:
                 problems.append(
                     f"sidecar 路径含 Windows 保留名 {rel}")
-            if segment != segment.rstrip(". "):
+            if segment != segment.rstrip(". ") or \
+                    segment.startswith(" "):
                 problems.append(
-                    f"sidecar 路径段尾点/空格（Windows 改名）{rel}")
+                    f"sidecar 路径段首/尾点/空格（Windows 改名）{rel}")
+            # NTFS component limit is 255 UTF-16 code units.
+            if len(segment.encode("utf-16-le")) // 2 > 255:
+                problems.append(
+                    f"sidecar 路径段过长（Windows 255 上限）{rel}")
             if any(char in _WINDOWS_ILLEGAL or ord(char) < 0x20
                    for char in segment):
                 problems.append(
                     f"sidecar 路径含 Windows 非法字符 {rel}")
+    return problems
+
+
+#: sidecar 随包形态精确（第十五批 C）：登记根文件 + src 下
+#: 非测试 TS。此前形态白名单只看后缀，额外 JSON（甚至无效
+#: JSON）/MD/根目录 TS（tsconfig include 只含 src/**，直跑
+#: 面根本不加载）都随包，登记面与随包面静默错位。
+_SIDECAR_ROOT_FILES = {".nvmrc", "NOTICE.md", "package.json",
+                       "tsconfig.json"}
+
+
+def sidecar_shape_problems(entries: Iterable) -> list[str]:
+    """entries: (relpath, is_dir) 可迭代；组装门与 stage 共用。"""
+    problems: list[str] = []
+    for rel, is_dir in entries:
+        parts = rel.split("/")
+        if "node_modules" in parts or rel.endswith(".test.ts"):
+            continue  # 既有门处理（源排除/随包拒绝）
+        if is_dir:
+            if parts[0] != "src":
+                problems.append(
+                    f"sidecar 随包含未登记目录 {rel}")
+        elif rel in _SIDECAR_ROOT_FILES or (
+                len(parts) >= 2 and parts[0] == "src"
+                and rel.endswith(".ts")):
+            continue
+        else:
+            problems.append(
+                f"sidecar 随包含未登记形态文件 {rel}"
+                "（恰为登记根文件 + src/**/*.ts）")
+    return problems
+
+
+#: node: 内置逃逸面（第十五批 C）：子进程/VM/worker/网络/
+#: inspector 等不进零依赖 sidecar 的静态导入图；其余 node:
+#: 内置放行，新核心用 node:util 等不需改登记。
+_NODE_ESCAPE_BUILTINS = {
+    "child_process", "cluster", "dgram", "dns", "inspector",
+    "net", "tls", "vm", "worker_threads",
+}
+# Specifier charset is restricted so prose/code like
+# "close-from", "command-timeout" is not read as an import.
+_SPECIFIER_RE = re.compile(
+    r"""(?:\bfrom|\bimport)\s*\(?\s*["']([A-Za-z0-9@./:_+~-]+)["']""")
+_DYNAMIC_NONLITERAL_RE = re.compile(r"""\bimport\s*\(\s*(?!["'])""")
+_REQUIRE_RE = re.compile(r"\b(?:require|createRequire)\s*\(")
+
+
+def sidecar_import_problems(sidecar_root: Path) -> list[str]:
+    """sidecar 静态导入图（第十五批 C，组装门与 stage 共用）。
+
+    零 npm 依赖契约此前只有 package.json 一道门：TS 里写裸包
+    导入、逃逸到 sidecar 外、指向缺失/.test.ts（随包集排除
+    测试文件）或非字面动态 import，全链放行，装完 Node 解析
+    才爆或拉入包外代码。静态字面导入只许 node: 内置（逃逸
+    面除外）与 sidecar/src 内存在的非测试 .ts（大小写精确，
+    Windows 不敏感解析掩盖的拼写错误在此拦）。
+    """
+    problems: list[str] = []
+    sidecar_root = Path(sidecar_root)
+    src_root = sidecar_root / "src"
+    if not src_root.is_dir():
+        return ["sidecar/src 缺失，导入图无法复核"]
+    for path in sorted(src_root.rglob("*.ts")):
+        if path.name.endswith(".test.ts") or path.is_symlink() \
+                or not path.is_file():
+            continue
+        rel = path.relative_to(sidecar_root).as_posix()
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, ValueError):
+            continue  # UTF-8 门另报
+        if _DYNAMIC_NONLITERAL_RE.search(text):
+            problems.append(
+                f"sidecar {rel} 含非字面动态 import（导入图不可核）")
+        if _REQUIRE_RE.search(text):
+            problems.append(
+                f"sidecar {rel} 含 require/createRequire"
+                "（CJS 逃逸面不进静态导入图）")
+        for specifier in _SPECIFIER_RE.findall(text):
+            if specifier.startswith("node:"):
+                builtin = specifier[5:].split("/")[0]
+                if builtin in _NODE_ESCAPE_BUILTINS:
+                    problems.append(
+                        f"sidecar {rel} 导入 node:{builtin} 逃逸面内置")
+                continue
+            if not specifier.startswith(("./", "../")):
+                problems.append(
+                    f"sidecar {rel} 导入未登记裸包/绝对路径 "
+                    f"{specifier!r}（零 npm 依赖契约）")
+                continue
+            target = posixpath.normpath(posixpath.join(
+                posixpath.dirname(rel), specifier))
+            if not target.startswith("src/") or \
+                    not target.endswith(".ts") or \
+                    target.endswith(".test.ts"):
+                problems.append(
+                    f"sidecar {rel} 导入逃逸/非随包目标 "
+                    f"{specifier!r}")
+            elif not (sidecar_root / target).is_file():
+                problems.append(
+                    f"sidecar {rel} 导入缺失目标 {specifier!r}")
+    return problems
+
+
+def payload_case_variant_problems(app_root: Path) -> list[str]:
+    """随包面外层大小写变体（第十五批 C，组装门与 stage 共用）。
+
+    sidecar 内部大小写碰撞第十四批已拦，但 app 根的 Sidecar/
+    Runtime-Node 变体目录、packaging 内 manifest 变体文件在
+    Linux 与正件共存、NTFS 解包时同名碰撞或静默覆盖。
+    """
+    problems: list[str] = []
+    app_root = Path(app_root)
+    surfaces = (
+        (app_root, {"sidecar", "runtime-node", "packaging",
+                    "compliance"}),
+        (app_root / "packaging", {"dual-engine-manifest.json"}),
+        (app_root / "compliance", {"DUAL-ENGINE-SBOM.json"}),
+    )
+    for directory, names in surfaces:
+        if not directory.is_dir() or directory.is_symlink():
+            continue
+        for entry in directory.iterdir():
+            folded = unicodedata.normalize(
+                "NFC", entry.name).casefold()
+            if folded in names and entry.name not in names:
+                problems.append(
+                    "双引擎随包面大小写变体件（Windows 同名碰撞）"
+                    f"{entry.relative_to(app_root).as_posix()}")
     return problems
 
 
@@ -350,9 +510,15 @@ def check_dual_engine_payload(
                        if str(parent) != "."}):
         if (app_root / rel).is_symlink():
             problems.append(f"双引擎随包目录是符号链接 {rel}")
+    problems.extend(payload_case_variant_problems(app_root))
     for rel in PAYLOAD_FILES:
         if not (app_root / rel).is_file():
             problems.append(f"缺少双引擎随包文件 {rel}")
+        elif (app_root / rel).stat().st_nlink > 1:
+            # Hardlink (fifteenth C): same write-through class as
+            # a symlink -- the payload file aliases a mutable
+            # inode outside the app tree.
+            problems.append(f"双引擎随包文件是硬链接 {rel}")
         elif (app_root / rel).is_symlink():
             # 第十二批 C：sidecar/runtime-node 内符号链接已拦，
             # manifest/SBOM 本体为符号链接（字节同源）此前放行——
@@ -527,6 +693,82 @@ def check_dual_engine_payload(
                         f"家族不一致：{name!r} "
                         f"{entry.get('license')!r} != "
                         f"{expected_license!r}")
+        # Component field exactness (fifteenth C): unknown keys
+        # and mistyped optional fields (paths/ported_into/
+        # delete_old/license_file/notice_file=null in the live
+        # bot-patrol entry) passed every gate -- the registration
+        # surface drifted silently under byte identity.
+        _component_keys = {
+            "candidate_scope", "compatibility", "delete_old",
+            "existing_sbom", "license", "license_file",
+            "license_note", "license_sha256", "name", "not_ported",
+            "note", "notice_file", "notice_note", "official_sha256",
+            "paths", "payload_path", "pinned_in", "ported_into",
+            "sbom_action", "sbom_component_name", "shasums_url",
+            "source", "type", "version"}
+        _component_text = (
+            "candidate_scope", "compatibility", "delete_old",
+            "existing_sbom", "license_file", "license_note",
+            "not_ported", "note", "notice_file", "notice_note",
+            "payload_path", "pinned_in", "shasums_url", "source")
+        for entry in components:
+            if not isinstance(entry, dict):
+                continue
+            name = str(entry.get("name") or "")
+            if not set(entry) <= _component_keys or \
+                    entry.get("type") not in (
+                        "runtime", "first_party",
+                        "upstream_core_port",
+                        "upstream_security_port",
+                        "upstream_governance_model") or \
+                    any(field in entry and not (
+                        isinstance(entry[field], str)
+                        and entry[field].strip())
+                        for field in _component_text) or \
+                    ("paths" in entry and not (
+                        isinstance(entry["paths"], list)
+                        and entry["paths"] and all(
+                            isinstance(item, str) and item.strip()
+                            and "\\" not in item
+                            and ".." not in item.split("/")
+                            for item in entry["paths"]))) or \
+                    ("ported_into" in entry and not (
+                        (isinstance(entry["ported_into"], str)
+                         and entry["ported_into"].strip())
+                        or (isinstance(entry["ported_into"], list)
+                            and entry["ported_into"] and all(
+                                isinstance(item, str)
+                                and item.strip()
+                                for item in entry["ported_into"])))) or \
+                    not re.fullmatch(
+                        r"\d+\.\d+\.\d+"
+                        if entry.get("type") in (
+                            "runtime", "first_party")
+                        else r"[0-9a-f]{40}",
+                        str(entry.get("version") or "")) or \
+                    not (entry.get("sbom_component_name") == name
+                         or re.fullmatch(
+                             r"(rakazo|openmausbot|openclaw|hermes|"
+                             r"paperclip)/dual-engine-[a-z0-9-]+",
+                             str(entry.get(
+                                 "sbom_component_name") or ""))):
+                problems.append(
+                    "DUAL-ENGINE-SBOM components 条目键集/字段类型/"
+                    f"版本形态漂移：{name!r}")
+            # Registered licence/notice files must exist where the
+            # integrations tree is in place (repo source or the
+            # assembled payload's src/); a dangling registration
+            # ships a notices surface pointing at nothing.
+            if (source_root / "src" / "integrations").is_dir():
+                for field in ("license_file", "notice_file",
+                              "existing_sbom"):
+                    rel = entry.get(field)
+                    if isinstance(rel, str) and rel.startswith(
+                            "src/integrations/") and not (
+                            source_root / rel).is_file():
+                        problems.append(
+                            "DUAL-ENGINE-SBOM components 条目登记"
+                            f"文件不存在：{name!r} {field}={rel!r}")
         names = [entry.get("name") for entry in components
                  if isinstance(entry, dict)]
         duplicates = sorted({name for name in names
@@ -671,6 +913,11 @@ def check_dual_engine_payload(
     problems.extend(sidecar_windows_path_problems(
         path.relative_to(app_root / "sidecar").as_posix()
         for path in sidecar_paths))
+    problems.extend(sidecar_shape_problems(
+        (path.relative_to(app_root / "sidecar").as_posix(),
+         path.is_dir() and not path.is_symlink())
+        for path in sidecar_paths))
+    problems.extend(sidecar_import_problems(app_root / "sidecar"))
     problems.extend(sidecar_static_problems(app_root / "sidecar"))
     for path in sidecar_paths:
         rel = path.relative_to(app_root).as_posix()
@@ -692,6 +939,8 @@ def check_dual_engine_payload(
         elif path.is_dir() and not any(path.iterdir()):
             problems.append(f"sidecar 随包含空目录残留 {rel}")
         elif path.is_file():
+            if path.stat().st_nlink > 1:
+                problems.append(f"sidecar 随包含硬链接 {rel}")
             if path.name.casefold().endswith(".test.ts"):
                 problems.append(f"sidecar 测试文件误入随包面 {rel}")
             elif path.name != ".nvmrc" and \
