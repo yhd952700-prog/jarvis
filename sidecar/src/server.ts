@@ -60,6 +60,7 @@ import { dispatchAuditReconcile } from "./audit-reconcile.ts";
 import { dispatchDataRetention } from "./data-retention.ts";
 import { executeJob } from "./job.ts";
 import { dispatchKnowledgeAbstention } from "./knowledge-abstention.ts";
+import { dispatchRuntime } from "./runtime/runtime-contract.ts";
 
 interface BootConfig {
   token: string;
@@ -420,6 +421,35 @@ async function dispatch(
           "CONTRACT_INVALID",
           reason ? `${name}[${reason}]: ${message}` : `${name}: ${message}`,
           400,
+        );
+      }
+    }
+    case "runtime.agent": {
+      // Space layer (final): signed envelope space must match params
+      // space exactly; dispatchRuntime re-checks and applies the
+      // state-write/delegation/credential/approval guards before the
+      // unwired agent.step refusal (503, preserved, never faked).
+      if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
+        throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
+      }
+      try {
+        const outcome = dispatchRuntime({
+          space_id: params.space_id as string,
+          method: params.op as string,
+          params: params.payload as Record<string, unknown>,
+        }, envelopeSpaceId);
+        return { outcome };
+      } catch (error) {
+        const name = error instanceof Error ? error.name : "Error";
+        const message = error instanceof Error ? error.message : String(error);
+        const reason = (error as { reason?: string }).reason;
+        const status = (error as { status?: number }).status ?? 400;
+        const code = (error as { code?: string }).code;
+        throw new RpcError(
+          code === "SIDECAR_UNAVAILABLE"
+            ? "SIDECAR_UNAVAILABLE" : "CONTRACT_INVALID",
+          reason ? `${name}[${reason}]: ${message}` : `${name}: ${message}`,
+          status,
         );
       }
     }

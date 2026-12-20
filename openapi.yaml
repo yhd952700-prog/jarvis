@@ -3025,6 +3025,16 @@ components:
       - enabled
       title: EnabledRequest
       type: object
+    EndSessionRequest:
+      properties:
+        reason:
+          default: user_ended
+          description: 结束原因（Hermes end_reason，服务端清洗）
+          maxLength: 128
+          title: Reason
+          type: string
+      title: EndSessionRequest
+      type: object
     EstopRequest:
       properties:
         reason:
@@ -25839,6 +25849,83 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Chat Compact Session
+      tags:
+      - chat
+  /v1/chat/sessions/{session_id}/end:
+    post:
+      description: '结束**自己的**会话（Hermes lifecycle 终态，幂等）。
+
+
+        唯一实现是 conversation_store.end_session；本路由只做归属
+
+        解析与中性 404。ended 后发送由 _assert_session_active 409
+
+        拒绝。未知/他人/跨 Space 会话按不存在处理，不创建空会话。'
+      operationId: chat_end_session_v1_chat_sessions__session_id__end_post
+      parameters:
+      - in: path
+        name: session_id
+        required: true
+        schema:
+          title: Session Id
+          type: string
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              anyOf:
+              - $ref: '#/components/schemas/EndSessionRequest'
+              - type: 'null'
+              title: Body
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Chat End Session V1 Chat Sessions  Session Id  End Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Chat End Session
       tags:
       - chat
   /v1/chat/sessions/{session_id}/undo-last:

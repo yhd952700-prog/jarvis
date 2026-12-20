@@ -51,7 +51,7 @@ DUTIES = {
     },
     "runtime": {
         "engine": "node_sidecar", "label": "Runtime（Agent 执行运行时/loop）",
-        "authority": "目标：sidecar agent loop 为唯一执行循环；现状：Python loop 仍在跑、agent.step 未注册如实拒绝，替换序停写删除未完成",
+        "authority": "目标：sidecar agent loop 为唯一执行循环；现状：runtime.agent 契约已注册（30 方法之一）、agent.step 未接线 fail-closed 如实拒绝，Python loop 仍在跑，替换序停写删除未完成（见 RUNTIME_CONTRACT）",
         "borrow": "Hermes Python 件只作 Python 侧辅助，不保留第二 loop",
         "candidates": [
             "1 OpenClaw packages/agent-core + embedded-agent-runner（MIT 66c4daa）",
@@ -230,7 +230,7 @@ EXISTING_NODE_SURFACES = {
         "disposition": "外部 MCP server 进程，非 sidecar；连接状态权威仍 connect_apps",
     },
     "ts_sidecar": {
-        "evidence": "sidecar/src/server.ts（TS 单宿主，signed loopback IPC，Node 24.24.0 钉版随包，28 方法契约 parity 锁定（data.retention+job.execute）；B-15 js.syntax_check/信封/禁状态写已收编 job.execute，无第二 sidecar，agent.step 未注册如实拒绝）",
+        "evidence": "sidecar/src/server.ts（TS 单宿主，signed loopback IPC，Node 24.24.0 钉版随包，30 方法契约 parity 锁定（data.retention+job.execute+runtime.agent）；B-15 js.syntax_check/信封/禁状态写已收编 job.execute，无第二 sidecar，runtime.agent 只登记契约、agent.step 未接线 fail-closed 如实拒绝（见 RUNTIME_CONTRACT））",
         "disposition": "双引擎 Node 执行面唯一本体（Runtime/Computer/Connector 落点），非影子路径；agent.step 移植接入同一契约",
     },
     "ui2_foundation": {
@@ -261,3 +261,48 @@ SEQUENCING = [
     "5 核心移植：Runtime loop 替换（Python 旧 loop 停写-删除，未完成）",
     "6 Space 层收尾：SpaceContext 信封守卫已执行，隔离路径与跨 Space 统一负测收尾",
 ]
+
+
+# TS Runtime 契约登记（核心融合第四批分片 D，2026-12-19 语义收编入
+# integration）：只登记契约、未接线。执行面落点为唯一收敛 sidecar
+# （sidecar/src/runtime/，METHOD_SCHEMAS op 登记形状
+# {space_id, op, payload}->{outcome}，信封 Space 精确匹配）；Python
+# 镜像守卫并入既有契约权威 src/dual_engine/runtime.py。不建第二
+# sidecar/第二真相/第二 IPC。Orchestrator 委派真相恒 Python
+# （DUTIES.orchestrator）。
+RUNTIME_CONTRACT = {
+    "method": "runtime.agent",
+    "capability": "agent.step",
+    "wired": False,
+    "contract_faces": [
+        "sidecar/src/runtime/runtime-contract.ts（dispatchRuntime + RUNTIME_METHOD_SCHEMA，零依赖；protocol.ts 一 schema + server.ts 一 case 注册）",
+        "src/dual_engine/runtime.py validate_runtime_job（双侧镜像守卫，既有契约权威内）",
+    ],
+    "guards": [
+        "无状态写方法：state/task/session/approval/memory/run 写 op 契约层拒绝",
+        "凭证明文拒绝：嵌套明文密钥字段拒绝，只许 vault:// 引用，零凭证持有",
+        "审批绕过拒绝：auto_approve/skip_approval 等旗标拒绝；敏感类（对外发送/发布/花费/合同/付款/凭证使用）须非 Bot 审批人先行裁定",
+        "跨 Space 拒绝：信封 Space 与 params/payload/run Space 精确匹配，委派目标跨 Space 拒绝",
+        "未接线 fail-closed：agent.step 只登记契约，执行如实拒绝（503 runtime_not_wired）不冒充",
+        "委派拒绝：orchestrator.delegate/task.dispatch 等不在契约内，委派真相留 Python",
+    ],
+    "vendor": {
+        "upstream": "openclaw/openclaw packages/agent-core+llm-core+normalization-core",
+        "upstream_commit": "66c4daa2e1182e05f4b58a4629e603a9e7b3ce5b",
+        "license": "MIT",
+        "prepared_in": "corefusion4 分片 D c75ec23c（164 文件 verbatim vendor，未合并未接线未默认开，不在现行树内）",
+        "sbom_status": "未入包、未登记组件：vendor 代码与两 npm 依赖均不在现行树/SBOM 内，触发条件齐备并真入包时才并根 SBOM/NOTICES 登记，不预先硬塞登记状态",
+        "zero_dependency": False,
+        "trigger": (
+            "vendor 非 sidecar 零依赖形态（约 20MB 含上游测试 + typebox 1.4.5/"
+            "libphonenumber-js 1.13.17 两 npm 依赖 + agent-loop 入口缺 "
+            "@openclaw/ai 四符号 prepareSystemPrompt/"
+            "providerToolResultObserver/isResponsesOutputLimitToolCallError/"
+            "createEmptyTransportUsage，Provider 线权威），不硬塞。触发条件："
+            "@openclaw/ai 接缝由 Provider 权威供给或正式 fail-closed 桩定版 + "
+            "两依赖钉版许可入根 SBOM/NOTICES 并接受进 sidecar 包 + 上游测试"
+            "在 sidecar 环境全绿，三者齐才 vendor 进 sidecar/src/runtime/ "
+            "并接线、删 Python 旧 loop"
+        ),
+    },
+}

@@ -133,11 +133,11 @@ AUTHORITY_REGISTRY = {
         },
         "node_sidecar": {
             "role": "execution",
-            "code": "sidecar/src/server.ts（TS 单宿主零依赖，signed loopback IPC，Node 24.24.0 钉版，15 批收敛唯一宿主）；B-15 job 契约收编 job.execute/js.syntax_check（分片 D），无第二 sidecar 进程；随包登记 packaging/dual-engine-manifest.json + compliance/DUAL-ENGINE-SBOM.json",
+            "code": "sidecar/src/server.ts（TS 单宿主零依赖，signed loopback IPC，Node 24.24.0 钉版，15 批收敛唯一宿主）；B-15 job 契约收编 job.execute/js.syntax_check（治理分片 D），runtime.agent 契约已注册（30 方法，核心融合第四批分片 D）、agent.step 未接线 fail-closed，无第二 sidecar 进程；随包登记 packaging/dual-engine-manifest.json + compliance/DUAL-ENGINE-SBOM.json",
             "write": "无状态写：不持久化任务/会话/审批、不直写状态库、不双写；job 内存用完即弃，结果经 RPC/网关 API 回写 Python 权威",
             "read": "只收 Python 下发的不可变 job 信封；X-Jarvis-Client: node-sidecar 为调用方契约（常量单源 dual_engine_registry，api_usage 已 import 单源计数）；审批经 approval.validate/face 与 Python 裁定",
             "retain_reason": "Hughes 双引擎裁定：TS 生态 agent-loop/JS 工具执行宿主，与 Python 主引擎职责不重叠；执行引擎非状态权威",
-            "clear_plan": "不清除；agent.step 移植（OpenClaw/Rakazo，许可/NOTICE 流程）接入同一契约，未注册能力如实拒绝；Node 24.24.0 已钉版，SBOM/notices 已登记（compliance/DUAL-ENGINE-SBOM.json + 根 sbom-cyclonedx）",
+            "clear_plan": "不清除；agent.step 移植（OpenClaw agent-core，许可/NOTICE 流程）触发条件齐备后接入已注册 runtime.agent 契约，未接线能力如实拒绝（见 dual_engine_registry.RUNTIME_CONTRACT）；Node 24.24.0 已钉版，SBOM/notices 已登记（compliance/DUAL-ENGINE-SBOM.json + 根 sbom-cyclonedx）",
         },
         "goal_task_graph": {
             "role": "execution",
