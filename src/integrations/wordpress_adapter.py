@@ -400,15 +400,10 @@ class WordPressAdapter(BaseIntegrationAdapter):
         Returns:
             True on success.
         """
-        try:
-            params = {"force": "true"} if force else {}
-            self._api_call(
-                "DELETE", f"wp/v2/posts/{post_id}",
-                params=params if params else None,
-            )
-            return True
-        except Exception:
-            return False
+        return self._call_bool(
+            "DELETE", f"wp/v2/posts/{post_id}",
+            params={"force": "true"} if force else None,
+        )
 
     # ------------------------------------------------------------------
     # Pages
@@ -492,15 +487,10 @@ class WordPressAdapter(BaseIntegrationAdapter):
 
     def delete_page(self, page_id: int, force: bool = False) -> bool:
         """Delete a page. Returns True on success."""
-        try:
-            params = {"force": "true"} if force else {}
-            self._api_call(
-                "DELETE", f"wp/v2/pages/{page_id}",
-                params=params if params else None,
-            )
-            return True
-        except Exception:
-            return False
+        return self._call_bool(
+            "DELETE", f"wp/v2/pages/{page_id}",
+            params={"force": "true"} if force else None,
+        )
 
     # ------------------------------------------------------------------
     # Media upload
@@ -817,15 +807,10 @@ class WordPressAdapter(BaseIntegrationAdapter):
 
     def delete_comment(self, comment_id: int, force: bool = False) -> bool:
         """Delete a comment. Returns True on success."""
-        try:
-            params = {"force": "true"} if force else {}
-            self._api_call(
-                "DELETE", f"wp/v2/comments/{comment_id}",
-                params=params if params else None,
-            )
-            return True
-        except Exception:
-            return False
+        return self._call_bool(
+            "DELETE", f"wp/v2/comments/{comment_id}",
+            params={"force": "true"} if force else None,
+        )
 
     # ------------------------------------------------------------------
     # Users

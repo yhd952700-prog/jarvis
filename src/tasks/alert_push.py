@@ -186,6 +186,21 @@ def notify_event(
     )
 
 
+def _emit_guarded(kind: str, event_id: str, payload: Dict[str, str],
+                  account: Optional[str], sender: Optional[Sender],
+                  log_label: str) -> Dict[str, Any]:
+    """emit_* 信源入口唯一判定（backend-five22）：永不抛异常，
+    钩子层异常兜底 failed/hook_error。"""
+    try:
+        return notify_event(
+            kind=kind, event_id=event_id, payload=payload,
+            account=account, sender=sender,
+        )
+    except Exception:  # noqa: BLE001 - 钩子层兜底
+        logger.exception(log_label)
+        return {"status": "failed", "sent": 0, "failed": 0, "reason": "hook_error"}
+
+
 def emit_bot_anomaly(
     bot_id: str,
     event_id: str,
@@ -195,17 +210,9 @@ def emit_bot_anomaly(
     sender: Optional[Sender] = None,
 ) -> Dict[str, Any]:
     """Bot 异常信源入口（泵 stuck 上报 / 巡检调用）。永不抛异常。"""
-    try:
-        return notify_event(
-            kind=KIND_BOT_ANOMALY,
-            event_id=event_id,
-            payload=bot_anomaly_payload(bot_id, summary),
-            account=account,
-            sender=sender,
-        )
-    except Exception:  # noqa: BLE001 - 钩子层兜底
-        logger.exception("Bot 异常推送钩子异常")
-        return {"status": "failed", "sent": 0, "failed": 0, "reason": "hook_error"}
+    return _emit_guarded(
+        KIND_BOT_ANOMALY, event_id, bot_anomaly_payload(bot_id, summary),
+        account, sender, "Bot 异常推送钩子异常")
 
 
 def emit_patrol_event(
@@ -217,17 +224,9 @@ def emit_patrol_event(
     sender: Optional[Sender] = None,
 ) -> Dict[str, Any]:
     """巡检动作信源入口（自动拉起 / 拉起上限升级）。永不抛异常。"""
-    try:
-        return notify_event(
-            kind=KIND_PATROL,
-            event_id=event_id,
-            payload=patrol_payload(title, body),
-            account=account,
-            sender=sender,
-        )
-    except Exception:  # noqa: BLE001
-        logger.exception("巡检推送钩子异常")
-        return {"status": "failed", "sent": 0, "failed": 0, "reason": "hook_error"}
+    return _emit_guarded(
+        KIND_PATROL, event_id, patrol_payload(title, body),
+        account, sender, "巡检推送钩子异常")
 
 
 # --------------------------------------------------------------------------- #

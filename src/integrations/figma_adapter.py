@@ -540,53 +540,28 @@ class FigmaAdapter(BaseIntegrationAdapter):
         )
         return result.get("files", [])
 
+    def _get_team_library(self, kind: str, team_id: str,
+                          page_size: int, cursor: Optional[str]
+                          ) -> Dict[str, Any]:
+        """get_team_components/styles 唯一判定（backend-five22）。"""
+        params: Dict[str, Any] = {"page_size": page_size}
+        if cursor:
+            params["cursor"] = cursor
+        return self._api_call(f"teams/{team_id}/{kind}", params=params)
+
     def get_team_components(self, team_id: str,
                             page_size: int = 30,
                             cursor: Optional[str] = None
                             ) -> Dict[str, Any]:
-        """
-        Get all published components in a team library.
-
-        Args:
-            team_id: Team ID.
-            page_size: Number of items per page.
-            cursor: Pagination cursor.
-
-        Returns:
-            Dictionary with components and pagination info.
-        """
-        params: Dict[str, Any] = {"page_size": page_size}
-        if cursor:
-            params["cursor"] = cursor
-
-        result = self._api_call(
-            f"teams/{team_id}/components", params=params
-        )
-        return result
+        """Get all published components in a team library."""
+        return self._get_team_library("components", team_id, page_size, cursor)
 
     def get_team_styles(self, team_id: str,
                         page_size: int = 30,
                         cursor: Optional[str] = None
                         ) -> Dict[str, Any]:
-        """
-        Get all published styles in a team library.
-
-        Args:
-            team_id: Team ID.
-            page_size: Number of items per page.
-            cursor: Pagination cursor.
-
-        Returns:
-            Dictionary with styles and pagination info.
-        """
-        params: Dict[str, Any] = {"page_size": page_size}
-        if cursor:
-            params["cursor"] = cursor
-
-        result = self._api_call(
-            f"teams/{team_id}/styles", params=params
-        )
-        return result
+        """Get all published styles in a team library."""
+        return self._get_team_library("styles", team_id, page_size, cursor)
 
     # ------------------------------------------------------------------
     # Components and styles

@@ -378,17 +378,20 @@ def _install_parsed(
     }
 
 
-def _rollback_record(store: SkillStore, skill_id: str) -> None:
+def _rollback_record(store: SkillStore, skill_id: str,
+                     label: str = "skill_packages") -> None:
+    """安装失败回滚唯一判定（backend-five22）：skills 侧同名函数
+    委托此处，label 只绑日志前缀。"""
     if not skill_id:
         return
     try:
         store.delete(skill_id)
     except Exception:  # noqa: BLE001 - 回滚尽力而为，但要留日志
-        logger.exception("skill_packages: rollback record %s failed", skill_id)
+        logger.exception("%s: rollback record %s failed", label, skill_id)
     try:
         SkillRuntime().remove_package(skill_id)
     except Exception:  # noqa: BLE001
-        logger.exception("skill_packages: rollback package %s failed", skill_id)
+        logger.exception("%s: rollback package %s failed", label, skill_id)
 
 
 def install_from_path(

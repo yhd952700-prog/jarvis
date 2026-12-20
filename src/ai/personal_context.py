@@ -389,24 +389,9 @@ class PersonalContextManager:
         一次的路径。残余风险只剩「内核已删、SQLite 提交失败」（如磁盘满），跨
         两种存储无法真正两阶段提交。
         """
-        with self._lock:
-            cursor = self._conn.execute(
-                "DELETE FROM profile_facts WHERE principal_id = ? AND key = ?",
-                (principal_id, key),
-            )
-            if not cursor.rowcount:
-                # DELETE 已隐式开启事务，回滚掉以免留下空事务占用写锁。
-                self._conn.rollback()
-                return False
-            try:
-                self._delete_kernel_key(
-                    f"profile:{principal_id}:fact:{key}", requested_by=requested_by
-                )
-            except Exception:
-                self._conn.rollback()
-                raise
-            self._conn.commit()
-            return True
+        return self._delete_profile_entry(
+            "profile_facts", "fact", principal_id, key,
+            requested_by=requested_by)
 
     def delete_preference(
         self, principal_id: str, key: str, *, requested_by: Optional[str] = None
@@ -415,17 +400,28 @@ class PersonalContextManager:
 
         与 :meth:`delete_fact` 相同的两侧一致策略：两边都成功才提交。
         """
+        return self._delete_profile_entry(
+            "profile_preferences", "preference", principal_id, key,
+            requested_by=requested_by)
+
+    def _delete_profile_entry(
+        self, table: str, kind: str, principal_id: str, key: str,
+        *, requested_by: Optional[str] = None,
+    ) -> bool:
+        """delete_fact/preference 唯一判定（backend-five22）：表名/kind
+        只来自内部常量绑定；两侧一致策略见 delete_fact docstring。"""
         with self._lock:
             cursor = self._conn.execute(
-                "DELETE FROM profile_preferences WHERE principal_id = ? AND key = ?",
+                f"DELETE FROM {table} WHERE principal_id = ? AND key = ?",
                 (principal_id, key),
             )
             if not cursor.rowcount:
+                # DELETE 已隐式开启事务，回滚掉以免留下空事务占用写锁。
                 self._conn.rollback()
                 return False
             try:
                 self._delete_kernel_key(
-                    f"profile:{principal_id}:preference:{key}",
+                    f"profile:{principal_id}:{kind}:{key}",
                     requested_by=requested_by,
                 )
             except Exception:

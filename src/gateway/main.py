@@ -46,6 +46,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException  # noqa
 # 拉起 encryption / authentication / authorization 全家（importtime 实测
 # 累计约 1.8s），而本模块顶层并不直接用它：唯一的 ``get_jwt_handler``
 # 使用点在 lifespan 内，已改为函数内惰性导入（与相邻 api_keys 的写法一致）。
+from ..common.env_parse import env_clamped_float  # noqa: E402
 from ..common.input_guard import (  # noqa: E402
     body_model_from_field,
     field_label_from_info,
@@ -1389,26 +1390,14 @@ def _scheduler_retry_budget_seconds() -> float:
     预算内循环阻塞解除即成功，不必重拉网关。``JARVIS_SCHEDULER_RETRY_S``
     可覆盖（0 = 不重试，保持 R4 行为：一次失败即报 unhealthy）。
     """
-    raw = (os.environ.get("JARVIS_SCHEDULER_RETRY_S") or "").strip()
-    if raw:
-        try:
-            return max(0.0, float(raw))
-        except ValueError:
-            logger.warning("JARVIS_SCHEDULER_RETRY_S=%r 不是数字，按默认 300s", raw)
-    return 300.0
+    return env_clamped_float("JARVIS_SCHEDULER_RETRY_S", 300.0, 0.0,
+                             logger=logger)
 
 
 def _scheduler_retry_pause_seconds() -> float:
     """两次重试启动之间的等待（秒），默认 5s。``JARVIS_SCHEDULER_RETRY_PAUSE_S`` 可覆盖。"""
-    raw = (os.environ.get("JARVIS_SCHEDULER_RETRY_PAUSE_S") or "").strip()
-    if raw:
-        try:
-            return max(0.0, float(raw))
-        except ValueError:
-            logger.warning(
-                "JARVIS_SCHEDULER_RETRY_PAUSE_S=%r 不是数字，按默认 5s", raw
-            )
-    return 5.0
+    return env_clamped_float("JARVIS_SCHEDULER_RETRY_PAUSE_S", 5.0, 0.0,
+                             logger=logger)
 
 
 def _start_scheduler_with_retry(
@@ -2409,13 +2398,8 @@ async def lifespan(app: FastAPI):
     # ``JARVIS_WARMUP_GRACE_S`` 秒（默认 10s，没有浏览器打开时兜底）。
     # 设为 0 恢复"就绪后立刻预热"的旧行为（用于 A/B）。
     def _warmup_grace_seconds() -> float:
-        raw = (os.environ.get("JARVIS_WARMUP_GRACE_S") or "").strip()
-        if raw:
-            try:
-                return max(0.0, float(raw))
-            except ValueError:
-                logger.warning("JARVIS_WARMUP_GRACE_S=%r 不是数字，按默认 10s", raw)
-        return 10.0
+        return env_clamped_float("JARVIS_WARMUP_GRACE_S", 10.0, 0.0,
+                                 logger=logger)
 
     def _start_local_scheduler() -> None:
         """在网关事件循环里托管本地排程器，并把失败如实上报。
@@ -2494,15 +2478,8 @@ async def lifespan(app: FastAPI):
         这里给它一个比对话链更长的窗口，等登录框渲染完再起；提醒是分钟级
         节奏，晚几秒无感。``JARVIS_SCHEDULER_GRACE_S`` 可覆盖，0 = 旧行为。
         """
-        raw = (os.environ.get("JARVIS_SCHEDULER_GRACE_S") or "").strip()
-        if raw:
-            try:
-                return max(0.0, float(raw))
-            except ValueError:
-                logger.warning(
-                    "JARVIS_SCHEDULER_GRACE_S=%r 不是数字，按默认 8s", raw
-                )
-        return 8.0
+        return env_clamped_float("JARVIS_SCHEDULER_GRACE_S", 8.0, 0.0,
+                                 logger=logger)
 
     def _scheduler_start_timeout_seconds() -> float:
         """后台启动线程的总预算（含宽限窗口）。
@@ -2511,15 +2488,8 @@ async def lifespan(app: FastAPI):
         "启动中"。超过本阈值即视为启动超时并报 unhealthy。
         ``JARVIS_SCHEDULER_START_TIMEOUT_S`` 可覆盖（秒，默认 60）。
         """
-        raw = (os.environ.get("JARVIS_SCHEDULER_START_TIMEOUT_S") or "").strip()
-        if raw:
-            try:
-                return max(1.0, float(raw))
-            except ValueError:
-                logger.warning(
-                    "JARVIS_SCHEDULER_START_TIMEOUT_S=%r 不是数字，按默认 60s", raw
-                )
-        return 60.0
+        return env_clamped_float("JARVIS_SCHEDULER_START_TIMEOUT_S", 60.0, 1.0,
+                                 logger=logger)
 
     def _deferred_background() -> None:
         grace = _warmup_grace_seconds()

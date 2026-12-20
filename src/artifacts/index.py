@@ -501,15 +501,16 @@ class ArtifactIndex(SqliteCloseMixin, CloseContextMixin):
     # ------------------------------------------------------------------ #
     # 反查
     # ------------------------------------------------------------------ #
-    def artifacts_for_execution(
-        self, execution_id: str, *, latest_only: bool = True
+    def _artifacts_for(
+        self, column: str, value: str, *, latest_only: bool = True
     ) -> List[ArtifactRecord]:
-        """给定一次执行，它产出了哪些文件（默认每条路径只取最新一次写入）。"""
+        """artifacts_for_execution/goal 唯一判定（backend-five22）：
+        列名只来自内部常量绑定；latest_only 每路径只取最新写入。"""
         with self._lock:
             rows = self._conn.execute(
-                "SELECT * FROM artifact_writes WHERE execution_id = ?"
+                f"SELECT * FROM artifact_writes WHERE {column} = ?"
                 " ORDER BY version DESC",
-                (execution_id,),
+                (value,),
             ).fetchall()
         records = [_row_to_record(r) for r in rows]
         if not latest_only:
@@ -522,28 +523,20 @@ class ArtifactIndex(SqliteCloseMixin, CloseContextMixin):
             seen.add(rec.path)
             out.append(rec)
         return out
+
+    def artifacts_for_execution(
+        self, execution_id: str, *, latest_only: bool = True
+    ) -> List[ArtifactRecord]:
+        """给定一次执行，它产出了哪些文件（默认每条路径只取最新一次写入）。"""
+        return self._artifacts_for(
+            "execution_id", execution_id, latest_only=latest_only)
 
     def paths_for_execution(self, execution_id: str) -> List[str]:
         """只要路径列表（便于和 ``goal_entry["artifacts"]`` 直接对比）。"""
         return [rec.path for rec in self.artifacts_for_execution(execution_id)]
 
     def artifacts_for_goal(self, goal_id: str, *, latest_only: bool = True) -> List[ArtifactRecord]:
-        with self._lock:
-            rows = self._conn.execute(
-                "SELECT * FROM artifact_writes WHERE goal_id = ? ORDER BY version DESC",
-                (goal_id,),
-            ).fetchall()
-        records = [_row_to_record(r) for r in rows]
-        if not latest_only:
-            return records
-        seen: set[str] = set()
-        out: List[ArtifactRecord] = []
-        for rec in records:
-            if rec.path in seen:
-                continue
-            seen.add(rec.path)
-            out.append(rec)
-        return out
+        return self._artifacts_for("goal_id", goal_id, latest_only=latest_only)
 
     def artifacts_for_task(self, task_id: str) -> List[ArtifactRecord]:
         with self._lock:

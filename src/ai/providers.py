@@ -4013,27 +4013,21 @@ class OllamaProvider(BaseProvider):
                 pass
 
 
-# Moonshot provider
-class MoonshotProvider(BaseProvider):
-    """Moonshot AI provider integration."""
+# OpenAI 兼容 chat/completions provider 唯一权威（backend-five22）：
+# Moonshot/DeepSeek 此前逐字复制 _post/_payload_text/generate/chat/
+# chat_stream，差异仅 label/env 名/默认 base/capabilities 数值，
+# 由子类类属性绑定；公开类名与 PROVIDER_KEY 全保留。
+class _OpenAIChatCompletionsMixin:
+    _LABEL = ""
+    _BASE_URL_ENV = ""
+    _DEFAULT_BASE_URL = ""
+    _CAPABILITIES: Dict[str, Any] = {}
 
-    PROVIDER_KEY = "moonshot"
-
-    def __init__(self, name: str, model: str, api_key: Optional[str] = None, **kwargs):
+    def __init__(self, name: str, model: str,
+                 api_key: Optional[str] = None, **kwargs):
         super().__init__(name, model, api_key, **kwargs)
-        self._capabilities = ProviderCapabilities(
-            supports_streaming=True,
-            supports_structured_output=False,
-            supports_function_calling=True,
-            supports_vision=False,
-            supports_embeddings=False,
-            max_context_tokens=32768,
-            max_output_tokens=4096,
-            rate_limit_rpm=60,
-            rate_limit_tpm=40000,
-        )
+        self._capabilities = ProviderCapabilities(**self._CAPABILITIES)
 
-    # ─── 统一解析（Moonshot 只走这一条路径） ─────────
 
     def _post(self, messages, *, stream: bool, **kwargs):
         """一次真实请求：``(model, response)``；非 200 已转成中性异常。"""
@@ -4041,13 +4035,13 @@ class MoonshotProvider(BaseProvider):
 
         model = kwargs.get("model", self.model)
         base_url = kwargs.get("base_url") or self.base_url or os.environ.get(
-            "MOONSHOT_BASE_URL", "https://api.moonshot.ai/v1"
+            self._BASE_URL_ENV, self._DEFAULT_BASE_URL
         )
         api_key = self.api_key or os.environ.get("MOONSHOT_API_KEY", "[REDACTED]")
         headers = {"Authorization": f"Bearer {api_key}"} if api_key != "[REDACTED]" else {}
         assert_safe_runtime_target(
             base_url,
-            context="Moonshot 服务",
+            context=f"{self._LABEL} 服务",
             has_credential=api_key != "[REDACTED]",
             # 下方 requests 显式 proxies={"http": None, "https": None}：直连。
             proxied=False,
@@ -4055,8 +4049,7 @@ class MoonshotProvider(BaseProvider):
         try:
             response = requests.post(
                 f"{base_url}/chat/completions",
-                # S3-3：hard 档合并深度参数（K3 reasoning_effort / K2.x
-                # thinking 开关），其余逐字不变。
+                # S3-3：hard 档合并深度参数，其余逐字不变。
                 json={"model": model, "messages": messages, "stream": stream, **self._reasoning_wire(kwargs)},
                 headers=headers,
                 timeout=self.first_token_timeout,
@@ -4065,35 +4058,35 @@ class MoonshotProvider(BaseProvider):
                 allow_redirects=False,
             )
         except requests.exceptions.RequestException as exc:
-            logger.warning("Moonshot request failed: %s", type(exc).__name__)
-            raise _requests_exception_error("Moonshot ", exc) from exc
+            logger.warning("%s request failed: %s", self._LABEL, type(exc).__name__)
+            raise _requests_exception_error(f"{self._LABEL} ", exc) from exc
         if response.status_code != 200:
             try:
-                _raise_upstream_http("Moonshot", response, had_success=self._ever_succeeded)
+                _raise_upstream_http(self._LABEL, response, had_success=self._ever_succeeded)
             finally:
                 response.close()
         return model, response
 
     def _payload_text(self, result: Any) -> str:
         if not isinstance(result, dict):
-            _raise_invalid_response("Moonshot")
+            _raise_invalid_response(self._LABEL)
         if result.get("error"):
             _raise_embedded_upstream_error(
-                "Moonshot", result.get("error"), status=200
+                self._LABEL, result.get("error"), status=200
             )
         return _extract_openai_payload_text(result)
 
     def generate(self, prompt: str, **kwargs) -> str:
-        """Generate response via Moonshot API."""
+        """Generate response via the chat/completions API."""
         return self.chat([{"role": "user", "content": prompt}], **kwargs)
 
     def chat(self, messages, **kwargs) -> str:
-        """Moonshot 的 messages 接口（非流式）。"""
+        """messages 接口（非流式）。"""
         model, response = self._post(messages, stream=False, **kwargs)
         try:
             result = response.json()
         except ValueError as exc:
-            _raise_invalid_response("Moonshot", exc)
+            _raise_invalid_response(self._LABEL, exc)
         finally:
             response.close()
         text = self._payload_text(result)
@@ -4113,7 +4106,7 @@ class MoonshotProvider(BaseProvider):
             yield from _iter_with_cancel(
                 _iter_sse_text(
                     _iter_raw_lines(response),
-                    label="Moonshot 服务",
+                    label=f"{self._LABEL} 服务",
                     idle_timeout=self.timeout,
                     first_token_timeout=self.first_token_timeout,
                     on_usage=lambda u: self._note_usage_obj(model, u),
@@ -4122,112 +4115,48 @@ class MoonshotProvider(BaseProvider):
             )
         finally:
             response.close()
+
+
+# Moonshot provider
+class MoonshotProvider(_OpenAIChatCompletionsMixin, BaseProvider):
+    """Moonshot AI provider integration."""
+
+    PROVIDER_KEY = "moonshot"
+    _LABEL = "Moonshot"
+    _BASE_URL_ENV = "MOONSHOT_BASE_URL"
+    _DEFAULT_BASE_URL = "https://api.moonshot.ai/v1"
+    _CAPABILITIES = {
+        "supports_streaming": True,
+        "supports_structured_output": False,
+        "supports_function_calling": True,
+        "supports_vision": False,
+        "supports_embeddings": False,
+        "max_context_tokens": 32768,
+        "max_output_tokens": 4096,
+        "rate_limit_rpm": 60,
+        "rate_limit_tpm": 40000,
+    }
 
 
 # DeepSeek provider
-class DeepSeekProvider(BaseProvider):
+class DeepSeekProvider(_OpenAIChatCompletionsMixin, BaseProvider):
     """DeepSeek API provider integration."""
 
     PROVIDER_KEY = "deepseek"
-
-    def __init__(self, name: str, model: str, api_key: Optional[str] = None, **kwargs):
-        super().__init__(name, model, api_key, **kwargs)
-        self._capabilities = ProviderCapabilities(
-            supports_streaming=True,
-            supports_structured_output=False,
-            supports_function_calling=True,
-            supports_vision=False,
-            supports_embeddings=False,
-            max_context_tokens=65536,
-            max_output_tokens=8192,
-            rate_limit_rpm=60,
-            rate_limit_tpm=40000,
-        )
-
-    def _post(self, messages, *, stream: bool, **kwargs):
-        """一次真实请求：``(model, response)``；非 200 已转成中性异常。"""
-        import requests
-
-        model = kwargs.get("model", self.model)
-        base_url = kwargs.get("base_url") or self.base_url or os.environ.get(
-            "DEEPSEEK_BASE_URL", "https://api.deepseek.com/v1"
-        )
-        api_key = self.api_key or os.environ.get("DEEPSEEK_API_KEY", "[REDACTED]")
-        headers = {"Authorization": f"Bearer {api_key}"} if api_key != "[REDACTED]" else {}
-
-        # 地址由用户填写：每次请求前复核一次，堵住保存后改 DNS 的绕过路径。
-        assert_safe_runtime_target(
-            base_url,
-            context="DeepSeek 服务",
-            has_credential=api_key != "[REDACTED]",
-            # 下方 requests 显式 proxies={"http": None, "https": None}：直连。
-            # 本沙箱解析到 198.18/15 时由第 1 层内置厂商身份放行（B 类）。
-            proxied=False,
-        )
-        try:
-            response = requests.post(
-                f"{base_url}/chat/completions",
-                # S3-3：hard 档合并 thinking 开关 + reasoning_effort，其余逐字不变。
-                json={"model": model, "messages": messages, "stream": stream, **self._reasoning_wire(kwargs)},
-                headers=headers,
-                timeout=self.first_token_timeout,
-                stream=stream,
-                proxies={"http": None, "https": None},
-                allow_redirects=False,
-            )
-        except requests.exceptions.RequestException as exc:
-            logger.warning("DeepSeek request failed: %s", type(exc).__name__)
-            raise _requests_exception_error("DeepSeek ", exc) from exc
-        if response.status_code != 200:
-            try:
-                _raise_upstream_http("DeepSeek", response, had_success=self._ever_succeeded)
-            finally:
-                response.close()
-        return model, response
-
-    def generate(self, prompt: str, **kwargs) -> str:
-        """Generate response via DeepSeek API."""
-        return self.chat([{"role": "user", "content": prompt}], **kwargs)
-
-    def chat(self, messages, **kwargs) -> str:
-        """DeepSeek 的 messages 接口（非流式）。"""
-        model, response = self._post(messages, stream=False, **kwargs)
-        try:
-            result = response.json()
-        except ValueError as exc:
-            _raise_invalid_response("DeepSeek", exc)
-        finally:
-            response.close()
-        if not isinstance(result, dict):
-            _raise_invalid_response("DeepSeek")
-        if result.get("error"):
-            _raise_embedded_upstream_error("DeepSeek", result.get("error"), status=200)
-        text = _extract_openai_payload_text(result)
-        _require_nonempty_text(self.name, text)
-        usage = result.get("usage") or {}
-        self._note_usage_obj(model, usage)
-        self._note_success()
-        return text
-
-    def chat_stream(self, messages, **kwargs):
-        """真实 SSE 流式；缺 ``[DONE]``/坏帧/连接中断按"不完整"处理。"""
-        cancel_token = kwargs.get("cancel_token")
-        model, response = self._post(messages, stream=True, **kwargs)
-        try:
-            if cancel_token is not None:
-                cancel_token.bind_closer(response.close)
-            yield from _iter_with_cancel(
-                _iter_sse_text(
-                    _iter_raw_lines(response),
-                    label="DeepSeek 服务",
-                    idle_timeout=self.timeout,
-                    first_token_timeout=self.first_token_timeout,
-                    on_usage=lambda u: self._note_usage_obj(model, u),
-                ),
-                cancel_token,
-            )
-        finally:
-            response.close()
+    _LABEL = "DeepSeek"
+    _BASE_URL_ENV = "DEEPSEEK_BASE_URL"
+    _DEFAULT_BASE_URL = "https://api.deepseek.com/v1"
+    _CAPABILITIES = {
+        "supports_streaming": True,
+        "supports_structured_output": False,
+        "supports_function_calling": True,
+        "supports_vision": False,
+        "supports_embeddings": False,
+        "max_context_tokens": 65536,
+        "max_output_tokens": 8192,
+        "rate_limit_rpm": 60,
+        "rate_limit_tpm": 40000,
+    }
 
 
 # AutoGen integrator

@@ -506,25 +506,17 @@ class ShopifyAdapter(BaseIntegrationAdapter):
     def add_product_to_collection(self, collection_id: int,
                                   product_id: int) -> bool:
         """Add a product to a custom collection."""
-        try:
-            self._api_call(
-                "PUT", "collects.json",
-                json_body={"collect": {
-                    "collection_id": collection_id,
-                    "product_id": product_id,
-                }},
-            )
-            return True
-        except Exception:
-            return False
+        return self._call_bool(
+            "PUT", "collects.json",
+            json_body={"collect": {
+                "collection_id": collection_id,
+                "product_id": product_id,
+            }},
+        )
 
     def remove_product_from_collection(self, collect_id: int) -> bool:
         """Remove a product from a collection (by collect ID)."""
-        try:
-            self._api_call("DELETE", f"collects/{collect_id}.json")
-            return True
-        except Exception:
-            return False
+        return self._call_bool("DELETE", f"collects/{collect_id}.json")
 
     # ------------------------------------------------------------------
     # Orders

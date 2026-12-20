@@ -841,43 +841,26 @@ class AsanaAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
     # Dependencies
     # ------------------------------------------------------------------
 
+    def _set_dependency(self, action: str, task_gid: str,
+                        depends_on_gid: str) -> bool:
+        """add/remove_dependency 唯一判定（backend-five22）。"""
+        self._api_call(
+            f"tasks/{task_gid}/{action}",
+            data={"data": {"depends_on": [depends_on_gid]}},
+            http_method="POST",
+        )
+        return True
+
     def add_dependency(self, task_gid: str,
                        depends_on_gid: str) -> bool:
-        """
-        Make a task depend on another task.
-
-        Args:
-            task_gid: The task that depends on another.
-            depends_on_gid: The task that must be completed first.
-
-        Returns:
-            True if dependency was added.
-        """
-        self._api_call(
-            f"tasks/{task_gid}/addDependencies",
-            data={"data": {"depends_on": [depends_on_gid]}},
-            http_method="POST",
-        )
-        return True
+        """Make a task depend on another task. Returns True on success."""
+        return self._set_dependency("addDependencies", task_gid, depends_on_gid)
 
     def remove_dependency(self, task_gid: str,
-                          depends_on_gid: str) -> bool:
-        """
-        Remove a task dependency.
+                       depends_on_gid: str) -> bool:
+        """Remove a task dependency. Returns True on success."""
+        return self._set_dependency("removeDependencies", task_gid, depends_on_gid)
 
-        Args:
-            task_gid: The task that depends on another.
-            depends_on_gid: The task dependency to remove.
-
-        Returns:
-            True if dependency was removed.
-        """
-        self._api_call(
-            f"tasks/{task_gid}/removeDependencies",
-            data={"data": {"depends_on": [depends_on_gid]}},
-            http_method="POST",
-        )
-        return True
 
     # ------------------------------------------------------------------
     # Webhook verification

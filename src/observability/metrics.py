@@ -571,84 +571,62 @@ jarvis_executor_fence_install_failures_total = Counter(
 )
 
 
-def set_fence_installed(installed: bool) -> None:
-    """Set the executor-fence installation gauge (1 attached / 0 not attached)."""
+def _safe_metric(fn) -> None:
+    """fence 指标包装唯一判定（backend-five22）：指标永不抛异常。"""
     try:
-        jarvis_executor_fence_installed.set(1 if installed else 0)
+        fn()
     except Exception:  # pragma: no cover - metrics must never raise
         pass
+
+
+def set_fence_installed(installed: bool) -> None:
+    """Set the executor-fence installation gauge (1 attached / 0 not attached)."""
+    _safe_metric(lambda: jarvis_executor_fence_installed.set(1 if installed else 0))
 
 
 def record_fence_install_failure() -> None:
     """Count one failed attempt to attach the default executor fence."""
-    try:
-        jarvis_executor_fence_install_failures_total.inc()
-    except Exception:  # pragma: no cover - metrics must never raise
-        pass
+    _safe_metric(lambda: jarvis_executor_fence_install_failures_total.inc())
 
 
 def record_fence_denial(reason: str) -> None:
     """Record one executor-fence denial, labelled by its reason class name."""
-    try:
-        executor_fence_denials_total.labels(reason=reason).inc()
-    except Exception:  # pragma: no cover - metrics must never raise
-        pass
+    _safe_metric(lambda: executor_fence_denials_total.labels(reason=reason).inc())
 
 
 def observe_fence_enforce(duration: float) -> None:
     """Record the latency of a single enforce() call."""
-    try:
-        executor_fence_enforce_seconds.observe(duration)
-    except Exception:  # pragma: no cover - metrics must never raise
-        pass
+    _safe_metric(lambda: executor_fence_enforce_seconds.observe(duration))
 
 
 def set_fence_active_leases(n: int) -> None:
     """Set the gauge of currently-active executor leases."""
-    try:
-        executor_fence_active_leases.set(int(n))
-    except Exception:  # pragma: no cover - metrics must never raise
-        pass
+    _safe_metric(lambda: executor_fence_active_leases.set(int(n)))
 
 
 def set_fence_epoch(epoch: int) -> None:
     """Set the gauge of the current executor-fence era/epoch."""
-    try:
-        executor_fence_epoch.set(int(epoch))
-    except Exception:  # pragma: no cover - metrics must never raise
-        pass
+    _safe_metric(lambda: executor_fence_epoch.set(int(epoch)))
 
 
 def record_fence_heartbeat_failure() -> None:
     """Record one executor-fence heartbeat failure."""
-    try:
-        executor_fence_heartbeat_failures_total.inc()
-    except Exception:  # pragma: no cover - metrics must never raise
-        pass
+    _safe_metric(lambda: executor_fence_heartbeat_failures_total.inc())
 
 
 def record_fence_backend_error() -> None:
     """Record one coordination-backend failure that forced a fail-closed deny."""
-    try:
-        executor_fence_backend_errors_total.inc()
-    except Exception:  # pragma: no cover - metrics must never raise
-        pass
+    _safe_metric(lambda: executor_fence_backend_errors_total.inc())
 
 
 def record_fence_renew_failure() -> None:
     """Record one executor-fence renew() failure."""
-    try:
-        executor_fence_renew_failures_total.inc()
-    except Exception:  # pragma: no cover - metrics must never raise
-        pass
+    _safe_metric(lambda: executor_fence_renew_failures_total.inc())
 
 
 def record_coordinator_admission_contention() -> None:
     """Record one coordinator admission-section contention event."""
-    try:
-        coordinator_admission_contention_total.inc()
-    except Exception:  # pragma: no cover - metrics must never raise
-        pass
+    _safe_metric(lambda: coordinator_admission_contention_total.inc())
 
 
 # ============================================================

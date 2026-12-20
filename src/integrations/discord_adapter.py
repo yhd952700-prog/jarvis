@@ -489,11 +489,7 @@ class DiscordAdapter(BaseIntegrationAdapter):
         else:
             path = f"applications/{self._application_id}/commands/{command_id}"
 
-        try:
-            self._api_call("DELETE", path)
-            return True
-        except Exception:
-            return False
+        return self._call_bool("DELETE", path)
 
     def parse_interaction(self, payload: Dict[str, Any]) -> DiscordInteraction:
         """
@@ -552,15 +548,11 @@ class DiscordAdapter(BaseIntegrationAdapter):
             "data": data,
         }
 
-        try:
-            self._api_call(
-                "POST",
-                f"interactions/{interaction.id}/{interaction.token}/callback",
-                json_body=payload,
-            )
-            return True
-        except Exception:
-            return False
+        return self._call_bool(
+            "POST",
+            f"interactions/{interaction.id}/{interaction.token}/callback",
+            json_body=payload,
+        )
 
     # ------------------------------------------------------------------
     # Server / guild management

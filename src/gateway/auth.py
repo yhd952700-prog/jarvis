@@ -65,6 +65,7 @@ from fastapi import APIRouter, Body, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from src.common.base64_codec import b64_decode as _unb64, b64_encode as _b64
+from src.common.env_parse import env_int as _env_int
 from src.common.atomic_write import (
     atomic_write_text,
     exclusive_file_lock,
@@ -979,30 +980,16 @@ def _audit(
 
 
 def _ttl_seconds() -> int:
-    raw = os.environ.get(AUTH_TTL_ENV)
-    if not raw:
-        return DEFAULT_TTL_SECONDS
-    try:
-        value = int(float(raw))
-    except (TypeError, ValueError):
-        logger.warning("%s=%r is not a number -- using %d", AUTH_TTL_ENV, raw, DEFAULT_TTL_SECONDS)
-        return DEFAULT_TTL_SECONDS
-    return max(MIN_TTL_SECONDS, min(MAX_TTL_SECONDS, value))
+    return _env_int(AUTH_TTL_ENV, DEFAULT_TTL_SECONDS,
+                    minimum=MIN_TTL_SECONDS, maximum=MAX_TTL_SECONDS,
+                    parse_float=True, warn_logger=logger)
 
 
 def _refresh_ttl_seconds() -> int:
-    raw = os.environ.get(AUTH_REFRESH_TTL_ENV)
-    if not raw:
-        return DEFAULT_REFRESH_TTL_SECONDS
-    try:
-        value = int(float(raw))
-    except (TypeError, ValueError):
-        logger.warning(
-            "%s=%r is not a number -- using %d",
-            AUTH_REFRESH_TTL_ENV, raw, DEFAULT_REFRESH_TTL_SECONDS,
-        )
-        return DEFAULT_REFRESH_TTL_SECONDS
-    return max(MIN_REFRESH_TTL_SECONDS, min(MAX_REFRESH_TTL_SECONDS, value))
+    return _env_int(AUTH_REFRESH_TTL_ENV, DEFAULT_REFRESH_TTL_SECONDS,
+                    minimum=MIN_REFRESH_TTL_SECONDS,
+                    maximum=MAX_REFRESH_TTL_SECONDS,
+                    parse_float=True, warn_logger=logger)
 
 
 _HUMAN_ID_PREFIX = "human:"

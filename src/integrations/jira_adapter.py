@@ -393,14 +393,10 @@ class JiraAdapter(BaseIntegrationAdapter):
         if not fields:
             return False
 
-        try:
-            self._api_call(
-                "PUT", f"rest/api/3/issue/{issue_key}",
-                json_body={"fields": fields},
-            )
-            return True
-        except Exception:
-            return False
+        return self._call_bool(
+            "PUT", f"rest/api/3/issue/{issue_key}",
+            json_body={"fields": fields},
+        )
 
     def transition_issue(self, issue_key: str,
                          transition_name: str,
@@ -448,15 +444,11 @@ class JiraAdapter(BaseIntegrationAdapter):
         if fields:
             payload["fields"] = fields
 
-        try:
-            self._api_call(
-                "POST",
-                f"rest/api/3/issue/{issue_key}/transitions",
-                json_body=payload,
-            )
-            return True
-        except Exception:
-            return False
+        return self._call_bool(
+            "POST",
+            f"rest/api/3/issue/{issue_key}/transitions",
+            json_body=payload,
+        )
 
     def delete_issue(self, issue_key: str) -> bool:
         """Delete an issue. Returns True on success."""
@@ -464,14 +456,10 @@ class JiraAdapter(BaseIntegrationAdapter):
 
     def assign_issue(self, issue_key: str, account_id: str) -> bool:
         """Assign an issue to a user. Use None for unassigned."""
-        try:
-            self._api_call(
-                "PUT", f"rest/api/3/issue/{issue_key}/assignee",
-                json_body={"accountId": account_id},
-            )
-            return True
-        except Exception:
-            return False
+        return self._call_bool(
+            "PUT", f"rest/api/3/issue/{issue_key}/assignee",
+            json_body={"accountId": account_id},
+        )
 
     # ------------------------------------------------------------------
     # JQL Search
@@ -733,14 +721,10 @@ class JiraAdapter(BaseIntegrationAdapter):
         if goal:
             payload["goal"] = goal
 
-        try:
-            self._api_call(
-                "POST", f"rest/agile/1.0/sprint/{sprint_id}",
-                json_body=payload,
-            )
-            return True
-        except Exception:
-            return False
+        return self._call_bool(
+            "POST", f"rest/agile/1.0/sprint/{sprint_id}",
+            json_body=payload,
+        )
 
     def complete_sprint(self, sprint_id: int,
                         end_date: Optional[str] = None) -> bool:
@@ -749,14 +733,10 @@ class JiraAdapter(BaseIntegrationAdapter):
         if end_date:
             payload["endDate"] = end_date
 
-        try:
-            self._api_call(
-                "POST", f"rest/agile/1.0/sprint/{sprint_id}",
-                json_body=payload,
-            )
-            return True
-        except Exception:
-            return False
+        return self._call_bool(
+            "POST", f"rest/agile/1.0/sprint/{sprint_id}",
+            json_body=payload,
+        )
 
     # ------------------------------------------------------------------
     # Comments
@@ -802,15 +782,11 @@ class JiraAdapter(BaseIntegrationAdapter):
     def update_comment(self, issue_key: str, comment_id: str,
                        body: str) -> bool:
         """Update an existing comment."""
-        try:
-            self._api_call(
-                "PUT",
-                f"rest/api/3/issue/{issue_key}/comment/{comment_id}",
-                json_body={"body": self._text_to_adf(body)},
-            )
-            return True
-        except Exception:
-            return False
+        return self._call_bool(
+            "PUT",
+            f"rest/api/3/issue/{issue_key}/comment/{comment_id}",
+            json_body={"body": self._text_to_adf(body)},
+        )
 
     def delete_comment(self, issue_key: str, comment_id: str) -> bool:
         """Delete a comment."""

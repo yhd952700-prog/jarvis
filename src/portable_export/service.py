@@ -42,6 +42,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from .sentinel import assert_clean
 from src.common.safe_name import safe_file_name as _safe_name
 from src.common.csv_guard import csv_safe_cell as _csv_cell
+from src.common.atomic_write import fsync_directory as _fsync_dir
 
 #: 导出格式标识与版本。格式文档：docs/portable-export-format.md。
 FORMAT_NAME = "jarvis.portable-export"
@@ -511,19 +512,6 @@ class ExportResult:
     directory: Path
     zip_path: Path
     manifest: Dict[str, Any]
-
-
-def _fsync_dir(path: Path) -> None:
-    try:
-        fd = os.open(str(path), os.O_RDONLY)
-    except OSError:
-        return
-    try:
-        os.fsync(fd)
-    except OSError:
-        pass
-    finally:
-        os.close(fd)
 
 
 def build_zip_bytes(assembled: AssembledExport) -> bytes:

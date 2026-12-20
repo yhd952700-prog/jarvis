@@ -412,17 +412,19 @@ class TeamStore(SqliteCloseMixin):
             self._conn.commit()
             return self.get_task(task_id)
 
-    def reject_task(self, task_id: str, reason: str = "") -> Dict[str, Any]:
-        """Hughes 拒绝：任务标 rejected，什么都没执行；队员回空闲。"""
+    def _terminate_task(self, task_id: str, status: str,
+                        default_reason: str, reason: str) -> Dict[str, Any]:
+        """reject/cancel 唯一判定（backend-five22）：终态守卫、标状态、
+        队员回空闲；status/default_reason 只来自内部常量绑定。"""
         now = time.time()
         with self._lock:
             task = self.get_task(task_id)
             if task["status"] in TERMINAL_TASK_STATUSES:
                 return task
             self._conn.execute(
-                "UPDATE team_tasks SET status = 'rejected',"
+                "UPDATE team_tasks SET status = ?,"
                 " error = ?, ended_at = ? WHERE task_id = ?",
-                (reason or "Hughes 拒绝了", now, task_id),
+                (status, reason or default_reason, now, task_id),
             )
             self._conn.execute(
                 "UPDATE team_members SET status = 'idle', updated_at = ? WHERE role = ?",
@@ -430,6 +432,10 @@ class TeamStore(SqliteCloseMixin):
             )
             self._conn.commit()
             return self.get_task(task_id)
+
+    def reject_task(self, task_id: str, reason: str = "") -> Dict[str, Any]:
+        """Hughes 拒绝：任务标 rejected，什么都没执行；队员回空闲。"""
+        return self._terminate_task(task_id, "rejected", "Hughes 拒绝了", reason)
 
     def mark_interrupted(self, task_id: str, reason: str) -> Dict[str, Any]:
         """重启恢复：上次网关退出前还在跑的任务标失败、写清中断原因。
@@ -640,22 +646,7 @@ class TeamStore(SqliteCloseMixin):
     def cancel_task(self, task_id: str, reason: str = "") -> Dict[str, Any]:
         """叫停：记录标已取消；队员回空闲。正在跑的那一次调用结束后
         结果不再采用（见 team_service 派活的终态守卫）。"""
-        now = time.time()
-        with self._lock:
-            task = self.get_task(task_id)
-            if task["status"] in TERMINAL_TASK_STATUSES:
-                return task
-            self._conn.execute(
-                "UPDATE team_tasks SET status = 'cancelled',"
-                " error = ?, ended_at = ? WHERE task_id = ?",
-                (reason or "已叫停", now, task_id),
-            )
-            self._conn.execute(
-                "UPDATE team_members SET status = 'idle', updated_at = ? WHERE role = ?",
-                (now, task["role"]),
-            )
-            self._conn.commit()
-            return self.get_task(task_id)
+        return self._terminate_task(task_id, "cancelled", "已叫停", reason)
 
     # ── 队内消息 ──
 

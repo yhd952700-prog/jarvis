@@ -256,12 +256,17 @@ class ModelHubStore(SqliteCloseMixin, CloseContextMixin):
         )
         return self.get_provider(row["provider_id"])  # type: ignore[return-value]
 
-    def get_provider(self, provider_id: str) -> Optional[Dict[str, Any]]:
+    def _get_row(self, table: str, column: str, value: str, row_fn):
+        """get_provider/account/model/binding 唯一判定（backend-five22）：
+        表名/列名只来自内部常量绑定。"""
         with self._lock:
             row = self._conn.execute(
-                "SELECT * FROM providers WHERE provider_id = ?", (provider_id,)
+                f"SELECT * FROM {table} WHERE {column} = ?", (value,)
             ).fetchone()
-        return _provider_row(row) if row else None
+        return row_fn(row) if row else None
+
+    def get_provider(self, provider_id: str) -> Optional[Dict[str, Any]]:
+        return self._get_row("providers", "provider_id", provider_id, _provider_row)
 
     def list_providers(self) -> List[Dict[str, Any]]:
         with self._lock:
@@ -315,11 +320,7 @@ class ModelHubStore(SqliteCloseMixin, CloseContextMixin):
         return self.get_account(row["account_id"])  # type: ignore[return-value]
 
     def get_account(self, account_id: str) -> Optional[Dict[str, Any]]:
-        with self._lock:
-            row = self._conn.execute(
-                "SELECT * FROM provider_accounts WHERE account_id = ?", (account_id,)
-            ).fetchone()
-        return _account_row(row) if row else None
+        return self._get_row("provider_accounts", "account_id", account_id, _account_row)
 
     def list_accounts(self, provider_id: Optional[str] = None) -> List[Dict[str, Any]]:
         with self._lock:
@@ -381,11 +382,7 @@ class ModelHubStore(SqliteCloseMixin, CloseContextMixin):
         return self.get_model(row["model_pk"])  # type: ignore[return-value]
 
     def get_model(self, model_pk: str) -> Optional[Dict[str, Any]]:
-        with self._lock:
-            row = self._conn.execute(
-                "SELECT * FROM models WHERE model_pk = ?", (model_pk,)
-            ).fetchone()
-        return _model_row(row) if row else None
+        return self._get_row("models", "model_pk", model_pk, _model_row)
 
     def get_model_by_ref(self, provider_id: str, upstream_model_id: str) -> Optional[Dict[str, Any]]:
         with self._lock:
@@ -457,11 +454,7 @@ class ModelHubStore(SqliteCloseMixin, CloseContextMixin):
         return self.get_binding(row["agent_id"])  # type: ignore[return-value]
 
     def get_binding(self, agent_id: str) -> Optional[Dict[str, Any]]:
-        with self._lock:
-            row = self._conn.execute(
-                "SELECT * FROM agent_model_bindings WHERE agent_id = ?", (agent_id,)
-            ).fetchone()
-        return _binding_row(row) if row else None
+        return self._get_row("agent_model_bindings", "agent_id", agent_id, _binding_row)
 
     def list_bindings(self) -> List[Dict[str, Any]]:
         with self._lock:

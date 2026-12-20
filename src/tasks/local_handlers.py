@@ -340,23 +340,31 @@ def seed_bot_patrol(scheduler: LocalScheduler) -> int:
     )
 
 
-def next_daily_backup_run(now: Optional[datetime] = None) -> datetime:
-    """下一个本地时间 03:00（aware；入队时排程器转成 naive UTC 存库）。
-
-    ``now`` 只给测试用；生产永远用当前时间算。naive 的 ``now`` 按 UTC
-    理解（排程器的时钟就是 naive UTC），不按系统本地时区猜。
-    """
+def _next_daily_run(hour: int, minute: int,
+                    now: Optional[datetime] = None) -> datetime:
+    """下一个本地时间 hour:minute 唯一判定（backend-five22）：
+    backup/retention/memory_sleep 三处此前逐字复制；naive now
+    按 UTC 理解（排程器时钟口径），已过点顺延一天。"""
     tz = local_timezone()
     current = now or datetime.now(timezone.utc)
     if current.tzinfo is None:
         current = current.replace(tzinfo=timezone.utc)
     current = current.astimezone(tz)
     target = current.replace(
-        hour=AUTO_BACKUP_HOUR, minute=0, second=0, microsecond=0
+        hour=hour, minute=minute, second=0, microsecond=0
     )
     if target <= current:
         target += timedelta(days=1)
     return target
+
+
+def next_daily_backup_run(now: Optional[datetime] = None) -> datetime:
+    """下一个本地时间 03:00（aware；入队时排程器转成 naive UTC 存库）。
+
+    ``now`` 只给测试用；生产永远用当前时间算。naive 的 ``now`` 按 UTC
+    理解（排程器的时钟就是 naive UTC），不按系统本地时区猜。
+    """
+    return _next_daily_run(AUTO_BACKUP_HOUR, 0, now)
 
 
 def _daily_backup_job_key(run_at: datetime) -> str:
@@ -412,17 +420,7 @@ def next_daily_retention_run(now: Optional[datetime] = None) -> datetime:
 
     03:30 刻意避开 03:00 的每日备份：清理与备份不同时抢库。
     """
-    tz = local_timezone()
-    current = now or datetime.now(timezone.utc)
-    if current.tzinfo is None:
-        current = current.replace(tzinfo=timezone.utc)
-    current = current.astimezone(tz)
-    target = current.replace(
-        hour=RETENTION_HOUR, minute=RETENTION_MINUTE, second=0, microsecond=0
-    )
-    if target <= current:
-        target += timedelta(days=1)
-    return target
+    return _next_daily_run(RETENTION_HOUR, RETENTION_MINUTE, now)
 
 
 def _retention_job_key(run_at: datetime) -> str:
@@ -475,18 +473,7 @@ async def retention_daily(
 
 def next_daily_memory_sleep_run(now: Optional[datetime] = None) -> datetime:
     """下一个本地时间 03:45（避开 03:00 备份与 03:30 保留清理）。"""
-    tz = local_timezone()
-    current = now or datetime.now(timezone.utc)
-    if current.tzinfo is None:
-        current = current.replace(tzinfo=timezone.utc)
-    current = current.astimezone(tz)
-    target = current.replace(
-        hour=MEMORY_SLEEP_HOUR, minute=MEMORY_SLEEP_MINUTE,
-        second=0, microsecond=0,
-    )
-    if target <= current:
-        target += timedelta(days=1)
-    return target
+    return _next_daily_run(MEMORY_SLEEP_HOUR, MEMORY_SLEEP_MINUTE, now)
 
 
 def _memory_sleep_job_key(run_at: datetime) -> str:

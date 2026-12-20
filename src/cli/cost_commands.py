@@ -166,39 +166,24 @@ class CostManager:
             "daily": {k: v for k, v in sorted(daily.items(), reverse=True)},
         }
 
-    def get_weekly_cost(self, weeks: int = 4) -> Dict[str, Any]:
-        """Get weekly cost for the last N weeks.
-
-        Args:
-            weeks: Number of weeks to include.
-
-        Returns:
-            Dict with weekly cost data.
-        """
-        breakdown = self.get_breakdown(period="weekly")
-        items = list(breakdown["breakdown"].items())[-weeks:]
+    def _period_cost(self, period: str, count_key: str,
+                     count: int) -> Dict[str, Any]:
+        """weekly/monthly cost 唯一判定（backend-five22）。"""
+        breakdown = self.get_breakdown(period=period)
+        items = list(breakdown["breakdown"].items())[-count:]
         return {
-            "weeks": len(items),
-            "weekly": dict(items),
+            count_key: len(items),
+            period: dict(items),
             "total": round(sum(v for _, v in items), 2),
         }
+
+    def get_weekly_cost(self, weeks: int = 4) -> Dict[str, Any]:
+        """Get weekly cost for the last N weeks."""
+        return self._period_cost("weekly", "weeks", weeks)
 
     def get_monthly_cost(self, months: int = 6) -> Dict[str, Any]:
-        """Get monthly cost for the last N months.
-
-        Args:
-            months: Number of months to include.
-
-        Returns:
-            Dict with monthly cost data.
-        """
-        breakdown = self.get_breakdown(period="monthly")
-        items = list(breakdown["breakdown"].items())[-months:]
-        return {
-            "months": len(items),
-            "monthly": dict(items),
-            "total": round(sum(v for _, v in items), 2),
-        }
+        """Get monthly cost for the last N months."""
+        return self._period_cost("monthly", "months", months)
 
     def list_budgets(self) -> Dict[str, Any]:
         """List all budget configurations.

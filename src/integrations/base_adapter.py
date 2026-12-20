@@ -458,18 +458,23 @@ class BaseIntegrationAdapter(ABC):
             _retry_count,
         )
 
-    def _delete_bool(self, path: str) -> bool:
-        """DELETE 成功 True / 任何异常 False 唯一判定（backend-five21）。
+    def _call_bool(self, method: str, path: str, **kwargs: Any) -> bool:
+        """单次 _api_call 成功 True / 任何异常 False 唯一判定。
 
-        github/gitlab/hubspot/jira/notion/shopify/trello/wordpress/
-        zendesk/discord/salesforce 共 29 处 delete_* 此前逐字复制
-        try/True/except/False；带日志或变体形状的 delete 刻意分离。
+        backend-five21 收 delete_* 29 处；five22 泛化收其余纯单调用
+        面 22 处（remove_*/assign_*/update_*/trigger_*/带 params 的
+        wordpress delete_* 等此前漏网逐字复制）。带日志的变体
+        （jira delete_attachment）刻意分离，不走本权威。
         """
         try:
-            self._api_call("DELETE", path)
+            self._api_call(method, path, **kwargs)
             return True
         except Exception:
             return False
+
+    def _delete_bool(self, path: str) -> bool:
+        """DELETE 版 _call_bool（backend-five21 公开面保留）。"""
+        return self._call_bool("DELETE", path)
 
     def _path_json_api_call(self, path: str,
                             params: Optional[Dict[str, Any]] = None,

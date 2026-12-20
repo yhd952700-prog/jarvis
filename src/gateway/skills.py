@@ -57,6 +57,7 @@ from .skill_import import McpConfigDetected, SkillImportError, ImportedSkill, pa
 from .skill_manifest import approval_problems, manifest_from_declared
 from .skill_packages import (
     SkillPackageError,
+    _rollback_record as _rollback_record_impl,
     dependency_problems,
     find_dependents,
     inspect_upload as _inspect_skill_upload,
@@ -1231,17 +1232,11 @@ def _install_parsed(
 
 
 def _rollback_record(store: SkillStore, skill_id: str) -> None:
-    """安装包失败时把刚建的技能记录删掉，避免留下半装好的技能。"""
-    if not skill_id:
-        return
-    try:
-        store.delete(skill_id)
-    except Exception:  # noqa: BLE001 - 回滚尽力而为，但要留日志
-        logger.exception("skills: rollback record %s failed", skill_id)
-    try:
-        SkillRuntime().remove_package(skill_id)
-    except Exception:  # noqa: BLE001
-        logger.exception("skills: rollback package %s failed", skill_id)
+    """安装包失败时把刚建的技能记录删掉，避免留下半装好的技能。
+
+    判定唯一权威 skill_packages._rollback_record（backend-five22）。
+    """
+    _rollback_record_impl(store, skill_id, label="skills")
 
 
 @router.post("/install/local", status_code=201)

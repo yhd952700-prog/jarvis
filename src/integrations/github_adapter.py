@@ -586,15 +586,11 @@ class GitHubAdapter(BaseIntegrationAdapter):
         if inputs:
             payload["inputs"] = inputs
 
-        try:
-            self._api_call(
-                "POST",
-                f"repos/{repo}/actions/workflows/{workflow_id}/dispatches",
-                json_body=payload,
-            )
-            return True
-        except Exception:
-            return False
+        return self._call_bool(
+            "POST",
+            f"repos/{repo}/actions/workflows/{workflow_id}/dispatches",
+            json_body=payload,
+        )
 
     def list_workflow_runs(self, repo: str,
                            status: Optional[str] = None,
@@ -621,11 +617,8 @@ class GitHubAdapter(BaseIntegrationAdapter):
 
     def cancel_workflow_run(self, repo: str, run_id: int) -> bool:
         """Cancel a workflow run. Returns True on success."""
-        try:
-            self._api_call("POST", f"repos/{repo}/actions/runs/{run_id}/cancel")
-            return True
-        except Exception:
-            return False
+        return self._call_bool(
+            "POST", f"repos/{repo}/actions/runs/{run_id}/cancel")
 
     # ------------------------------------------------------------------
     # Commits, branches, releases

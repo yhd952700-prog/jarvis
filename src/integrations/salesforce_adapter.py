@@ -299,14 +299,10 @@ class SalesforceAdapter(BaseIntegrationAdapter):
         Returns:
             True on success.
         """
-        try:
-            self._api_call(
-                "PATCH", f"sobjects/{object_type}/{record_id}",
-                json_body=fields,
-            )
-            return True
-        except Exception:
-            return False
+        return self._call_bool(
+            "PATCH", f"sobjects/{object_type}/{record_id}",
+            json_body=fields,
+        )
 
     def delete_record(self, object_type: str, record_id: str) -> bool:
         """Delete a record. Returns True on success."""
@@ -526,15 +522,11 @@ class SalesforceAdapter(BaseIntegrationAdapter):
         body_lines = [json.dumps(r) for r in records]
         body = "\n".join(body_lines)
 
-        try:
-            self._api_call(
-                "PUT", f"jobs/ingest/{job_id}/batches",
-                raw_body=body,
-                content_type="application/json",
-            )
-            return True
-        except Exception:
-            return False
+        return self._call_bool(
+            "PUT", f"jobs/ingest/{job_id}/batches",
+            raw_body=body,
+            content_type="application/json",
+        )
 
     def close_bulk_job(self, job_id: str,
                        state: str = "UploadComplete") -> BulkJob:

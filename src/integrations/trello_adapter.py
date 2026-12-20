@@ -676,24 +676,15 @@ class TrelloAdapter(BaseIntegrationAdapter):
 
     def add_label_to_card(self, card_id: str, label_id: str) -> bool:
         """Add a label to a card. Returns True on success."""
-        try:
-            self._api_call(
-                "POST", f"cards/{card_id}/idLabels",
-                params={"value": label_id},
-            )
-            return True
-        except Exception:
-            return False
+        return self._call_bool(
+            "POST", f"cards/{card_id}/idLabels",
+            params={"value": label_id},
+        )
 
     def remove_label_from_card(self, card_id: str, label_id: str) -> bool:
         """Remove a label from a card. Returns True on success."""
-        try:
-            self._api_call(
-                "DELETE", f"cards/{card_id}/idLabels/{label_id}",
-            )
-            return True
-        except Exception:
-            return False
+        return self._call_bool(
+            "DELETE", f"cards/{card_id}/idLabels/{label_id}")
 
     # ------------------------------------------------------------------
     # Members
@@ -736,35 +727,21 @@ class TrelloAdapter(BaseIntegrationAdapter):
     def remove_member_from_board(self, board_id: str,
                                  member_id: str) -> bool:
         """Remove a member from a board. Returns True on success."""
-        try:
-            self._api_call(
-                "DELETE", f"boards/{board_id}/members/{member_id}",
-            )
-            return True
-        except Exception:
-            return False
+        return self._call_bool(
+            "DELETE", f"boards/{board_id}/members/{member_id}")
 
     def add_member_to_card(self, card_id: str, member_id: str) -> bool:
         """Add a member to a card. Returns True on success."""
-        try:
-            self._api_call(
-                "POST", f"cards/{card_id}/idMembers",
-                params={"value": member_id},
-            )
-            return True
-        except Exception:
-            return False
+        return self._call_bool(
+            "POST", f"cards/{card_id}/idMembers",
+            params={"value": member_id},
+        )
 
     def remove_member_from_card(self, card_id: str,
                                 member_id: str) -> bool:
         """Remove a member from a card. Returns True on success."""
-        try:
-            self._api_call(
-                "DELETE", f"cards/{card_id}/idMembers/{member_id}",
-            )
-            return True
-        except Exception:
-            return False
+        return self._call_bool(
+            "DELETE", f"cards/{card_id}/idMembers/{member_id}")
 
     # ------------------------------------------------------------------
     # Actions / Activity

@@ -45,7 +45,8 @@ def truthy_in(value, values) -> bool:
 def env_int(name: str, default: int, *, minimum: int | None = None,
             maximum: int | None = None, clamp_default: bool = False,
             empty_clamps_default: bool = False,
-            parse_float: bool = False) -> int:
+            parse_float: bool = False,
+            warn_logger: logging.Logger | None = None) -> int:
     """env 整数唯一判定（backend-five17 收 jarvis/providers/
     kernels.audit/logging_config 四份）。
 
@@ -53,6 +54,8 @@ def env_int(name: str, default: int, *, minimum: int | None = None,
     clamp_default：默认也 clamp（jarvis）；empty_clamps_default：
     仅空值走默认时 clamp、非法不 clamp（providers）；
     parse_float：int(float()) 口径（kernels.audit）。
+    warn_logger：非法值 warning 一次（auth TTL 两处，
+    backend-five22；文案与原 auth 版逐字一致）。
     process_supervisor 的 fail-fast 版刻意分离。
     """
     raw = (os.environ.get(name) or "").strip()
@@ -63,6 +66,9 @@ def env_int(name: str, default: int, *, minimum: int | None = None,
     try:
         value = int(float(raw)) if parse_float else int(raw)
     except ValueError:
+        if warn_logger is not None:
+            warn_logger.warning(
+                "%s=%r is not a number -- using %d", name, raw, default)
         return _clamp_env_int(default, minimum, maximum) \
             if clamp_default else default
     return _clamp_env_int(value, minimum, maximum)
@@ -130,6 +136,26 @@ def env_interval_seconds(name: str, default: float,
     return value
 
 
+def env_clamped_float(name: str, default: float, minimum: float, *,
+                      logger: logging.Logger | None = None) -> float:
+    """env 秒数 warning+下限 clamp 唯一判定（backend-five22）。
+
+    gateway/main 五个调度/预热秒数此前逐字复制：空/未设回默认
+    （不告警）；非法回默认并 warning 一次；合法值 clamp 到
+    minimum（负数不回落、只钳下限）。与 env_float 静默回落、
+    env_positive_float 非正回落、env_interval_seconds fail-fast
+    三口径刻意分离。告警 logger 由调用方绑定（绑模块名）。
+    """
+    raw = (os.environ.get(name) or "").strip()
+    if raw:
+        try:
+            return max(minimum, float(raw))
+        except ValueError:
+            log = logger or logging.getLogger(__name__)
+            log.warning("%s=%r 不是数字，按默认 %gs", name, raw, default)
+    return default
+
+
 def env_flag(name: str, default: bool = True) -> bool:
     raw = (os.environ.get(name) or "").strip().lower()
     if not raw:
@@ -174,6 +200,7 @@ __all__ = [
     "env_flag",
     "env_float",
     "env_int",
+    "env_clamped_float",
     "env_interval_seconds",
     "sanitize_no_proxy_env",
 ]
