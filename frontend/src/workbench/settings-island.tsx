@@ -56,6 +56,7 @@ export interface SettingsSnapshot {
     backupSnap: string; backupSnapState: string; backupSnapTag: string;
     learning: string; learningState: string; learningTag: string;
     evolution: string; evolutionState: string; evolutionTag: string;
+    golden: string; goldenState: string; goldenTag: string;
     logsDays: number; logsCapMiB: number;
     logsDaysLocked: boolean; logsCapLocked: boolean;
     about: string; version: string; update: string;
@@ -264,6 +265,9 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
       </Line>
       <Line t="进化中心" d={o.evolution} state={o.evolutionState}>
         <Tag t={o.evolutionTag} />
+      </Line>
+      <Line t="黄金回归" d={o.golden} state={o.goldenState}>
+        <Tag t={o.goldenTag} />
       </Line>
       <Line t="备份清单" d={o.backupSnap} state={o.backupSnapState}>
         <Tag t={o.backupSnapTag} />
