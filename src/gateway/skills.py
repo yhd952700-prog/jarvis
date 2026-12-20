@@ -46,6 +46,7 @@ from fastapi import (
 from pydantic import BaseModel
 
 from .account_context import AccountContext, require_account_principal
+from .golden_gate_http import enforce_golden_gate
 from .policy import require_admin_principal, require_human_principal
 from .skill_bindings import (
     SkillBindingConflict,
@@ -1606,6 +1607,8 @@ def enable_skill(
                     f"启用前必须明确确认：请提交 {required_body}。本版不提供一键全开。"
                 ),
             )
+    # 技能启用门：黄金回归 blocked 时拒绝启用（无基线未验放行登记）。
+    golden = enforce_golden_gate("启用技能")
     was_enabled = bool(record.get("enabled"))
     store = _store()
     try:
@@ -1623,6 +1626,7 @@ def enable_skill(
             "risk": risk,
             "previous_enabled": was_enabled,
             "enabled": True,
+            "golden_gate": golden.to_dict(),
         }
     )
     logger.info("skills: enabled %s (risk=%s) by %s", skill_id, risk, principal)
@@ -1868,6 +1872,8 @@ def approve_learn_draft(
     principal: str = Depends(require_admin_principal),
 ) -> Dict[str, Any]:
     """Hughes 点批准：注册为可用 Skill（员工默认可用可关）；D 级永不上线。"""
+    # 草稿批准即技能上线：黄金回归 blocked 时拒绝（无基线未验放行登记）。
+    enforce_golden_gate("批准技能草稿")
     updated = _decide_learn_draft(skill_id, "approved", principal)
     logger.info("skills: learned draft %s approved by %s", skill_id, principal)
     return _evaluate_current(updated, principal)

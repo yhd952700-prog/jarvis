@@ -176,9 +176,13 @@ class Experiment:
 class EvolutionEngine:
     """§80 Evolution Engine - guarded, audited self-improvement pipeline."""
 
-    def __init__(self, store_path: Optional[str] = None) -> None:
+    def __init__(self, store_path: Optional[str] = None,
+                 golden_status_provider=None) -> None:
         self._experiments: Dict[str, Experiment] = {}
         self._store_path = store_path
+        # 黄金回归门状态注入点（测试用）；生产 None=走 golden_gate 适配层
+        # 调分片 A 的 golden_regression 契约函数，判定不另造。
+        self._golden_status_provider = golden_status_provider
         if store_path:
             self._load()
 
@@ -433,6 +437,19 @@ class EvolutionEngine:
             self._record(exp, "deploy_rejected",
                          reason="high_tier_needs_owner_approval")
             return False
+        # 黄金任务回归门（Hughes 2026-12-19）：基线已设且最近运行
+        # blocked/无最近通过 -> fail-closed 拒绝 deploy；无基线放行
+        # 但 deployed 事件如实登记 golden_gate=no_baseline（未验）。
+        from ..evaluation.golden_gate import check_golden_gate
+
+        golden = check_golden_gate(
+            "evolution deploy",
+            status_provider=self._golden_status_provider)
+        if not golden.allowed:
+            self._record(exp, "deploy_rejected",
+                         reason="golden_regression_blocked",
+                         golden_gate=golden.to_dict())
+            return False
         exp.status = ExperimentStatus.APPLIED
         self._record(
             exp,
@@ -441,6 +458,7 @@ class EvolutionEngine:
             baseline_metric=exp.baseline_metric,
             observed_metric=exp.observed_metric,
             improvement=exp.improvement(),
+            golden_gate=golden.to_dict(),
         )
         return True
 
