@@ -181,9 +181,11 @@ class OpsStateStore:
     # lock (A5) ---------------------------------------------------------
     def lock_record(self) -> Dict[str, Any]:
         rec = self._load().get("lock") or {}
+        cooldown = max(0.0, float(rec.get("cooldown_until") or 0) - time.time())
         return {
             "locked": bool(rec.get("locked", False)),
             "password_set": bool(rec.get("hash")),
+            "unlock_cooldown_seconds": int(cooldown + 0.999) if cooldown else 0,
             # Fingerprint: platform hook only. No real hardware is wired;
             # this is stated honestly wherever the status is surfaced.
             "fingerprint_hook": "platform_hook_only_not_connected",
@@ -197,7 +199,43 @@ class OpsStateStore:
         ).hex()
 
         def fn(data: Dict[str, Any]) -> None:
-            data["lock"] = {"salt": salt, "hash": digest, "locked": False}
+            # Preserve the locked flag: setting/changing a password must
+            # never silently unlock a locked console. Failure counters
+            # reset with the new credential.
+            rec = dict(data.get("lock") or {})
+            data["lock"] = {"salt": salt, "hash": digest,
+                            "locked": bool(rec.get("locked", False))}
+        self._mutate(fn)
+
+    def clear_password(self) -> Dict[str, Any]:
+        def fn(data: Dict[str, Any]) -> None:
+            data["lock"] = {"locked": False}
+        self._mutate(fn)
+        return self.lock_record()
+
+    def note_unlock_failure(self) -> float:
+        """Count a failed unlock; returns cooldown seconds now in force.
+
+        Five consecutive failures start a 60s cooldown during which
+        even the correct password is refused (brute-force brake on a
+        >=6-char credential). Persisted with the lock record so a
+        gateway restart does not reset the brake."""
+        def fn(data: Dict[str, Any]) -> float:
+            rec = dict(data.get("lock") or {})
+            fails = int(rec.get("unlock_fails") or 0) + 1
+            rec["unlock_fails"] = fails
+            if fails >= UNLOCK_FAIL_LIMIT:
+                rec["cooldown_until"] = time.time() + UNLOCK_COOLDOWN_SECONDS
+            data["lock"] = rec
+            return max(0.0, float(rec.get("cooldown_until") or 0) - time.time())
+        return float(self._mutate(fn))
+
+    def reset_unlock_failures(self) -> None:
+        def fn(data: Dict[str, Any]) -> None:
+            rec = dict(data.get("lock") or {})
+            rec.pop("unlock_fails", None)
+            rec.pop("cooldown_until", None)
+            data["lock"] = rec
         self._mutate(fn)
 
     def verify_password(self, password: str) -> bool:
@@ -217,12 +255,12 @@ class OpsStateStore:
             digest.encode("utf-8"), str(rec.get("hash")).encode("utf-8"))
 
     def set_locked(self, locked: bool) -> Dict[str, Any]:
-        def fn(data: Dict[str, Any]) -> Dict[str, Any]:
+        def fn(data: Dict[str, Any]) -> None:
             rec = dict(data.get("lock") or {})
             rec["locked"] = bool(locked)
             data["lock"] = rec
-            return self.lock_record()
-        return self._mutate(fn)
+        self._mutate(fn)
+        return self.lock_record()
 
 
 _store_singleton: Optional[OpsStateStore] = None
@@ -754,21 +792,59 @@ def replay_task(task_id: str, *, audit_events: Optional[List[Dict[str, Any]]] = 
 # 6. A5 lock operations
 # ---------------------------------------------------------------------------
 
+UNLOCK_FAIL_LIMIT = 5
+UNLOCK_COOLDOWN_SECONDS = 60
+
+
+class OpsLockRateLimited(PermissionError):
+    """Unlock refused during the post-failure cooldown."""
+
+    def __init__(self, retry_after_seconds: int) -> None:
+        super().__init__("ops-console unlock rate limited")
+        self.retry_after_seconds = int(retry_after_seconds)
+
+
 def lock_status(*, store: Optional[OpsStateStore] = None) -> Dict[str, Any]:
     return (store or get_ops_store()).lock_record()
 
 
-def set_lock_password(password: str, *, actor: str = "owner",
+def set_lock_password(password: str, *, current_password: Optional[str] = None,
+                      actor: str = "owner",
                       store: Optional[OpsStateStore] = None) -> Dict[str, Any]:
     if len(str(password or "")) < 6:
         raise ValueError("password must be at least 6 characters")
-    (store or get_ops_store()).set_password(str(password))
+    store = store or get_ops_store()
+    # Changing an existing password requires proving the current one;
+    # first-time set (no hash on disk) needs none. Without this an
+    # unlocked owner session could silently replace the credential.
+    if store.lock_record()["password_set"] and not store.verify_password(
+            str(current_password or "")):
+        _audit("ops.lock.set_password", actor, outcome="denied")
+        raise PermissionError("current ops-console password required")
+    store.set_password(str(password))
     _audit("ops.lock.set_password", actor)
     return lock_status(store=store)
 
 
+def clear_lock_password(current_password: str, *, actor: str = "owner",
+                        store: Optional[OpsStateStore] = None) -> Dict[str, Any]:
+    store = store or get_ops_store()
+    if not store.verify_password(str(current_password or "")):
+        _audit("ops.lock.clear_password", actor, outcome="denied")
+        raise PermissionError("current ops-console password required")
+    result = store.clear_password()
+    _audit("ops.lock.clear_password", actor)
+    return result
+
+
 def lock_console(*, actor: str = "owner", store: Optional[OpsStateStore] = None) -> Dict[str, Any]:
     store = store or get_ops_store()
+    # Anti-lockout: with no password on disk verify can never succeed,
+    # so locking would brick the ops console until the state file is
+    # hand-edited. Refuse until a password is set.
+    if not store.lock_record()["password_set"]:
+        _audit("ops.lock.lock", actor, outcome="denied")
+        raise ValueError("set an ops-console lock password before locking")
     result = store.set_locked(True)
     _audit("ops.lock.lock", actor)
     return result
@@ -777,9 +853,15 @@ def lock_console(*, actor: str = "owner", store: Optional[OpsStateStore] = None)
 def unlock_console(password: str, *, actor: str = "owner",
                    store: Optional[OpsStateStore] = None) -> Dict[str, Any]:
     store = store or get_ops_store()
+    cooldown = store.lock_record()["unlock_cooldown_seconds"]
+    if cooldown > 0:
+        _audit("ops.lock.unlock", actor, outcome="denied")
+        raise OpsLockRateLimited(cooldown)
     if not store.verify_password(str(password or "")):
+        store.note_unlock_failure()
         _audit("ops.lock.unlock", actor, outcome="denied")
         raise PermissionError("wrong ops-console password")
+    store.reset_unlock_failures()
     result = store.set_locked(False)
     _audit("ops.lock.unlock", actor)
     return result
@@ -899,6 +981,7 @@ __all__ = [
     "assert_owner_clean", "balance_alerts", "bot_ranking", "control_bot",
     "drilldown", "export_drilldown", "fleet_view", "get_ops_store",
     "inbox_view", "layer0", "lock_console", "lock_status", "observe_bot",
+    "clear_lock_password", "OpsLockRateLimited",
     "release_bot", "replay_task", "routing_view", "set_lock_password",
     "set_ops_store", "takeover_bot", "unit_cost_view", "unlock_console",
     "weekly_token_report",
