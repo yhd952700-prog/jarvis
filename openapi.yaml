@@ -1167,6 +1167,26 @@ components:
       - file
       title: Body_upload_file_v1_files_upload_post
       type: object
+    Body_voice_diarize_v1_voice_diarize_post:
+      properties:
+        file:
+          contentMediaType: application/octet-stream
+          title: File
+          type: string
+      required:
+      - file
+      title: Body_voice_diarize_v1_voice_diarize_post
+      type: object
+    Body_voice_transcribe_segments_v1_voice_transcribe_segments_post:
+      properties:
+        file:
+          contentMediaType: application/octet-stream
+          title: File
+          type: string
+      required:
+      - file
+      title: Body_voice_transcribe_segments_v1_voice_transcribe_segments_post
+      type: object
     Body_voice_transcribe_v1_voice_transcribe_post:
       properties:
         file:
@@ -5133,6 +5153,36 @@ components:
       - paused
       title: PauseAllRequest
       type: object
+    PdfRequest:
+      properties:
+        paragraphs:
+          items:
+            type: string
+          maxItems: 200
+          title: Paragraphs
+          type: array
+        space_id:
+          default: ''
+          maxLength: 200
+          title: Space Id
+          type: string
+        table:
+          items:
+            items:
+              type: string
+            type: array
+          maxItems: 500
+          title: Table
+          type: array
+        title:
+          maxLength: 200
+          minLength: 1
+          title: Title
+          type: string
+      required:
+      - title
+      title: PdfRequest
+      type: object
     PeerIn:
       properties:
         base_url:
@@ -5306,6 +5356,29 @@ components:
           title: Include Files
           type: boolean
       title: PortableExportRequest
+      type: object
+    PptxRequest:
+      properties:
+        slides:
+          items:
+            additionalProperties: true
+            type: object
+          maxItems: 100
+          title: Slides
+          type: array
+        space_id:
+          default: ''
+          maxLength: 200
+          title: Space Id
+          type: string
+        title:
+          maxLength: 200
+          minLength: 1
+          title: Title
+          type: string
+      required:
+      - title
+      title: PptxRequest
       type: object
     ProbationStateRequest:
       description: 机主手动改试用期状态（转正/打回）的请求体。
@@ -7401,29 +7474,6 @@ components:
       - tool_id
       title: ToolGrantIn
       type: object
-    TranslateRequest:
-      description: 翻译请求体（R5-16 / R3 翻译 UI 入口）。
-      properties:
-        source_language:
-          anyOf:
-          - type: string
-          - type: 'null'
-          description: 源语种；不填则自动检测
-          title: Source Language
-        target_language:
-          description: 目标语种，如 zh-CN / en / ja
-          title: Target Language
-          type: string
-        text:
-          description: 待翻译文本
-          minLength: 1
-          title: Text
-          type: string
-      required:
-      - text
-      - target_language
-      title: TranslateRequest
-      type: object
     TransmissionPreviewRequest:
       properties:
         host:
@@ -8105,6 +8155,30 @@ components:
           type: string
       title: WrapUpIn
       type: object
+    XlsxRequest:
+      properties:
+        sheets:
+          items:
+            additionalProperties: true
+            type: object
+          maxItems: 20
+          minItems: 1
+          title: Sheets
+          type: array
+        space_id:
+          default: ''
+          maxLength: 200
+          title: Space Id
+          type: string
+        title:
+          default: workbook
+          maxLength: 200
+          title: Title
+          type: string
+      required:
+      - sheets
+      title: XlsxRequest
+      type: object
     _ApprovalMetrics:
       properties:
         approved:
@@ -8707,6 +8781,29 @@ components:
           title: Permission Grants
       title: GlobalDefaultPut
       type: object
+    src__gateway__plugins__TranslateRequest:
+      description: 翻译请求体（R5-16 / R3 翻译 UI 入口）。
+      properties:
+        source_language:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: 源语种；不填则自动检测
+          title: Source Language
+        target_language:
+          description: 目标语种，如 zh-CN / en / ja
+          title: Target Language
+          type: string
+        text:
+          description: 待翻译文本
+          minLength: 1
+          title: Text
+          type: string
+      required:
+      - text
+      - target_language
+      title: TranslateRequest
+      type: object
     src__gateway__tasks_api__MigrateRequest:
       properties:
         force:
@@ -8725,6 +8822,38 @@ components:
       required:
       - migration_id
       title: RollbackRequest
+      type: object
+    src__gateway__voice__TranslateRequest:
+      properties:
+        agent_id:
+          default: ''
+          maxLength: 200
+          title: Agent Id
+          type: string
+        source_language:
+          default: auto
+          maxLength: 50
+          title: Source Language
+          type: string
+        space_id:
+          default: ''
+          maxLength: 200
+          title: Space Id
+          type: string
+        target_language:
+          maxLength: 50
+          minLength: 1
+          title: Target Language
+          type: string
+        text:
+          maxLength: 5000
+          minLength: 1
+          title: Text
+          type: string
+      required:
+      - text
+      - target_language
+      title: TranslateRequest
       type: object
     src__gateway__workbench__MigrateRequest:
       properties:
@@ -26344,6 +26473,153 @@ paths:
       summary: Get Example
       tags:
       - distill
+  /v1/documents/pdf:
+    post:
+      operationId: documents_pdf_v1_documents_pdf_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PdfRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Documents Pdf
+      tags:
+      - documents
+  /v1/documents/pptx:
+    post:
+      operationId: documents_pptx_v1_documents_pptx_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PptxRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Documents Pptx
+      tags:
+      - documents
+  /v1/documents/xlsx:
+    post:
+      operationId: documents_xlsx_v1_documents_xlsx_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/XlsxRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Documents Xlsx
+      tags:
+      - documents
   /v1/employees:
     get:
       description: '列出**当前账号可见**的真实 AI Employee（来自 EmployeeStore，按名）。
@@ -40120,6 +40396,52 @@ paths:
       summary: Offline Status
       tags:
       - offline
+  /v1/ops/backend-d-status:
+    get:
+      operationId: get_backend_d_status_v1_ops_backend_d_status_get
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Get Backend D Status V1 Ops Backend D Status Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Backend D Status
+      tags:
+      - ops-console
   /v1/ops/balance-alerts:
     get:
       operationId: get_balance_v1_ops_balance_alerts_get
@@ -40380,6 +40702,98 @@ paths:
       summary: Post Takeover
       tags:
       - ops-console
+  /v1/ops/chaos-drill:
+    post:
+      operationId: post_chaos_drill_v1_ops_chaos_drill_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Post Chaos Drill V1 Ops Chaos Drill Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Post Chaos Drill
+      tags:
+      - ops-console
+  /v1/ops/chaos-drill/last:
+    get:
+      operationId: get_chaos_drill_last_v1_ops_chaos_drill_last_get
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Get Chaos Drill Last V1 Ops Chaos Drill Last Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Chaos Drill Last
+      tags:
+      - ops-console
   /v1/ops/control/{bot_id}:
     post:
       operationId: post_control_v1_ops_control__bot_id__post
@@ -40436,6 +40850,98 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Post Control
+      tags:
+      - ops-console
+  /v1/ops/cost-anomaly:
+    get:
+      operationId: get_cost_anomaly_v1_ops_cost_anomaly_get
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Get Cost Anomaly V1 Ops Cost Anomaly Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Cost Anomaly
+      tags:
+      - ops-console
+  /v1/ops/cost-anomaly/scan-and-pause:
+    post:
+      operationId: post_cost_anomaly_pause_v1_ops_cost_anomaly_scan_and_pause_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Post Cost Anomaly Pause V1 Ops Cost Anomaly Scan And Pause Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Post Cost Anomaly Pause
       tags:
       - ops-console
   /v1/ops/daily-summary:
@@ -40536,6 +41042,60 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Post Daily
+      tags:
+      - ops-console
+  /v1/ops/deletion-proof/verify:
+    post:
+      operationId: post_deletion_proof_verify_v1_ops_deletion_proof_verify_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              additionalProperties: true
+              title: Body
+              type: object
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Post Deletion Proof Verify V1 Ops Deletion Proof Verify Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Post Deletion Proof Verify
       tags:
       - ops-console
   /v1/ops/fleet:
@@ -44811,7 +45371,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/TranslateRequest'
+              $ref: '#/components/schemas/src__gateway__plugins__TranslateRequest'
         required: true
       responses:
         '200':
@@ -58535,6 +59095,113 @@ paths:
       summary: Check Item
       tags:
       - verification
+  /v1/voice/deep/status:
+    get:
+      description: 语音深化可用状态：分离/字幕/翻译各报各的，不合并造假。
+      operationId: voice_deep_status_v1_voice_deep_status_get
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Voice Deep Status V1 Voice Deep Status Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Voice Deep Status
+      tags:
+      - voice
+  /v1/voice/diarize:
+    post:
+      description: 录音 -> 说话人轮次（sherpa-onnx；模型缺失 503 不猜）。
+      operationId: voice_diarize_v1_voice_diarize_post
+      parameters:
+      - in: query
+        name: num_speakers
+        required: false
+        schema:
+          default: -1
+          title: Num Speakers
+          type: integer
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Body_voice_diarize_v1_voice_diarize_post'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Voice Diarize V1 Voice Diarize Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Voice Diarize
+      tags:
+      - voice
   /v1/voice/settings:
     get:
       description: 当前语音调参（静音阈值四档 + 打断阈值；只含数字）。
@@ -58792,6 +59459,126 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Voice Transcribe
+      tags:
+      - voice
+  /v1/voice/transcribe/segments:
+    post:
+      description: 录音 -> 带时间戳字幕段 + SRT/VTT；diarize=true 时附说话人。
+      operationId: voice_transcribe_segments_v1_voice_transcribe_segments_post
+      parameters:
+      - in: query
+        name: language
+        required: false
+        schema:
+          default: zh
+          title: Language
+          type: string
+      - in: query
+        name: diarize
+        required: false
+        schema:
+          default: false
+          title: Diarize
+          type: boolean
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Body_voice_transcribe_segments_v1_voice_transcribe_segments_post'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Voice Transcribe Segments V1 Voice Transcribe Segments Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Voice Transcribe Segments
+      tags:
+      - voice
+  /v1/voice/translate:
+    post:
+      description: 文本翻译（模型网关档；凭证只经 Model Hub 引用，不出网关）。
+      operationId: voice_translate_v1_voice_translate_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/src__gateway__voice__TranslateRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Voice Translate V1 Voice Translate Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Voice Translate
       tags:
       - voice
   /v1/voice/turns:
