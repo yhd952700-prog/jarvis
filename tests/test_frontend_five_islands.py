@@ -71,6 +71,7 @@ def test_no_patch_overlap_in_replaced_modules():
         str(p.relative_to(ROOT / "frontend/src"))
         for p in (ROOT / "frontend/src").rglob("*") if p.is_file())
     assert src_files == [
+        "generated/api-client.ts",
         "sw-push.ts",
         "sw.ts",
         "workbench/apps-island.tsx",
@@ -82,8 +83,10 @@ def test_no_patch_overlap_in_replaced_modules():
         "workbench/create-island.tsx",
         "workbench/entry.ts",
         "workbench/files-island.tsx",
+        "workbench/i18n.ts",
         "workbench/islands.tsx",
         "workbench/live-updates.ts",
+        "workbench/locales/en.json",
         "workbench/markdown-stream-blocks.ts",
         "workbench/menus-island.tsx",
         "workbench/mobile-island.tsx",
@@ -1078,8 +1081,8 @@ def test_fe11_buttons_steer_reset_wired():
     # Dark / English: no fake switch, settings stays honestly disabled.
     settings = (ROOT / "frontend/src/workbench/settings-island.tsx").read_text(
         encoding="utf-8")
-    assert "深色外观未接通" in settings
-    assert "English · 未接通" in settings
+    assert "深色为可选外观" in settings
+    assert '<option value="en">English</option>' in settings
     author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     assert "prefers-color-scheme" not in author
@@ -1117,8 +1120,8 @@ def test_fe12_buttons_gaps_wired():
     assert 'bridge.onSimple("devices")' in settings
     assert "管理设备</button>" in settings
     # The two formerly disabled fake buttons are gone; dark/English stay.
-    assert settings.count("未接通") == 2
-    assert "深色外观未接通" in settings and "English · 未接通" in settings
+    assert settings.count("未接通") == 0  # dark + English connected
+    assert "深色为可选外观" in settings and '<option value="en">English</option>' in settings
     # Host import: live createEmployee into current space, dedupe, counts.
     assert "await JarvisAdapter.createEmployee({" in HTML
     assert "companyId:companyId,spaceId:spaceId" in HTML
@@ -1255,7 +1258,7 @@ def test_fe14_buttons_remaining_wired():
     assert "设锁/改密码" in settings  # fe15: lock flow wired
     assert "操作台设锁密码（防锁死，待专门" not in settings
     assert "保险库卡/联系人条目表单与条目编辑、例行分享/导入与月历" not in settings
-    assert settings.count("未接通") == 2  # dark + English only
+    assert settings.count("未接通") == 0  # dark + English connected (fe-dark-i18n)
     # Adapter single channel + host wiring.
     for needle in ("function uploadBotAvatar(id, file, spaceId)",
                    "function deleteBotAvatar(id, spaceId)",
@@ -1326,7 +1329,7 @@ def test_fe16_buttons_remaining_wired():
         assert needle in HTML, needle
     settings = (ROOT / "frontend/src/workbench/settings-island.tsx").read_text(
         encoding="utf-8")
-    assert settings.count("未接通") == 2  # dark + English only
+    assert settings.count("未接通") == 0  # dark + English connected (fe-dark-i18n)
     author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     assert author.count("innerHTML") == 0
