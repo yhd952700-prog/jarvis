@@ -5,6 +5,14 @@ which scores only through llm_eval.score_local; this module only adapts
 HTTP. Admin-gated owner surface, same gate as evolution_api. Missing
 outputs, no baseline, scorer unavailable or regression all report
 blocked=true (fail-closed); no score is fabricated.
+
+Production run (2026-12-20 转正): POST /run without ``outputs`` has the
+configured real model answer every case -- resolved through Model Hub
+runtime (``provider_for_agent``: employee binding > global default,
+sole model authority, credentials by reference only). No model
+configured or only a mock demo model => 503 honest guidance; an
+invalid binding => 409, never a silent model switch. Explicit
+``outputs`` remain accepted for owner-supplied answer sets.
 """
 from __future__ import annotations
 
@@ -14,7 +22,10 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from ..common.data_paths import workspace_store_path
-from ..evaluation.golden_regression import GoldenRegression
+from ..evaluation.golden_regression import (
+    GoldenModelUnavailable,
+    GoldenRegression,
+)
 from .policy import require_admin_principal
 
 router = APIRouter(prefix="/v1/golden", tags=["golden"],
@@ -33,7 +44,11 @@ def get_runner() -> GoldenRegression:
 
 
 class RunBody(BaseModel):
-    outputs: Dict[str, str]
+    # Absent outputs => production run against the configured real
+    # model (agent_id selects that employee's binding; empty = global
+    # default). Present outputs => score the supplied answer set.
+    outputs: Optional[Dict[str, str]] = None
+    agent_id: str = ""
 
 
 @router.get("/status")
@@ -43,7 +58,27 @@ def status() -> Dict[str, Any]:
 
 @router.post("/run")
 def run(body: RunBody) -> Dict[str, Any]:
-    return get_runner().run(body.outputs)
+    if body.outputs is not None:
+        return get_runner().run(body.outputs)
+    from ..model_hub.runtime import provider_for_agent
+    from ..model_hub.service import BindingInvalidError
+
+    try:
+        provider = provider_for_agent(body.agent_id)
+    except BindingInvalidError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": getattr(exc, "code", None)
+                    or "model_binding_invalid",
+                    "message": str(exc) or "当前模型绑定不可用，"
+                    "请到「连接模型」检查供应商配置"})
+    try:
+        return get_runner().run_with_provider(provider)
+    except GoldenModelUnavailable as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "golden_model_unavailable",
+                    "message": str(exc)})
 
 
 @router.post("/baseline")
