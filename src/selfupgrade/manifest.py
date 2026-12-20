@@ -57,7 +57,7 @@ def normalize_content(target: str, mode: str, data: bytes) -> bytes:
 
 
 def relaxed_version_test(source: str) -> str:
-    """把硬编码版本断言换成「格式 + 跨文件一致」，并补 console package 断言。
+    """把硬编码版本断言换成「格式 + 跨文件一致」，并补 frontend package 断言。
 
     这是 ``tests/test_version_consistency.py`` 盖章副本的派生规则：仓库原件不改，
     自升级在 staging 里用这份副本，升版后不会自己挡住自己。
@@ -65,11 +65,12 @@ def relaxed_version_test(source: str) -> str:
     out = re.sub(r'(?m)^\s*assert APP_VERSION == "[^"]+"\s*$', "", source)
     extra = '''
 
-def test_console_package_version_matches():
-    """控制台子包版本也必须跟真源一致（原测试漏了这份）。"""
-    assert json.loads(_read(REPO / "console-src" / "package.json"))["version"] == APP_VERSION
+def test_frontend_package_version_matches():
+    """前端子包版本也必须跟真源一致（版本真相源已迁 frontend/，
+    console 退役步5；旧 console-src 版本不再是门）。"""
+    assert json.loads(_read(REPO / "frontend" / "package.json"))["version"] == APP_VERSION
 '''
-    if "test_console_package_version_matches" not in out:
+    if "test_frontend_package_version_matches" not in out:
         out = out.rstrip() + "\n" + extra
     return out
 

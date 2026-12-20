@@ -17,7 +17,11 @@ from _ui2_adapter import write_adapter as _write_adapter
 from _ui2_adapter import adapter_text as _adapter_text
 ADAPTER = _adapter_text()  # index 内嵌段（F-02 旧 fork 已删）
 INDEX = (ROOT / "ui2-workbench" / "index.html").read_text(encoding="utf-8")
-REGISTRY = (ROOT / "console-src" / "src" / "pages" / "registry.ts").read_text(encoding="utf-8")
+# console 退役步6（第三十一批）：旧 registry present-only——整面
+# 缺席不在收集期 FileNotFound 全红（ui2 用例照跑），在位残缺照报。
+_REGISTRY_PATH = ROOT / "console-src" / "src" / "pages" / "registry.ts"
+LEGACY_PRESENT = (ROOT / "console-src").is_dir()
+REGISTRY = _REGISTRY_PATH.read_text(encoding="utf-8") if LEGACY_PRESENT else ""
 
 
 def _page_code():
@@ -81,6 +85,8 @@ NEW_EXPORTS = [
 
 
 def test_registry_32_routes_and_36_page_files_after_zero_account_retire():
+    if not LEGACY_PRESENT:
+        import pytest; pytest.skip("旧 console 面已退役缺席，registry 旧面核对 present-only 跳过")
     ids = re.findall(r'\{id:"([^"]+)"', REGISTRY)
     assert len(ids) == 32, ids  # 三零账号页 2026-12-17 Hughes 批准退役
     pages = sorted((ROOT / "console-src" / "src" / "pages").glob("*.tsx"))
@@ -541,7 +547,8 @@ def test_zero_account_pages_retired_frontend_and_dedicated_backend():
     # 三页文件与 registry 入口已删；专属端点已删；共用身份底座保留。
     for label in ("Members", "MembersPermissions", "MyAccountSecurity"):
         assert not (ROOT / "console-src" / "src" / "pages" / f"{label}.tsx").exists(), label
-        assert f'id:"{label}"' not in REGISTRY, label
+        if LEGACY_PRESENT:
+            assert f'id:"{label}"' not in REGISTRY, label
     doc = (ROOT / "docs" / "jarvis-2.0-pages35-migration.md").read_text(encoding="utf-8")
     assert "零账号3页退役" in doc
     assert "专属后端已删" in doc and "共用身份底座保留" in doc

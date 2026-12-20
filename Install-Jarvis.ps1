@@ -457,7 +457,6 @@ $RequiredFiles = @(
   "runtime/python.exe",
   "runtime/pythonw.exe",
   "scripts/jarvis_desktop.py",
-  "console/index.html",
   "ui2-workbench/index.html",
   "START-HERE.txt",
   "sidecar/src/server.ts",

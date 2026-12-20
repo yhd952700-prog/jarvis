@@ -96,7 +96,6 @@ NSIS_REQUIRED_FILES: Tuple[str, ...] = (
     "runtime/python.exe",
     "runtime/pythonw.exe",
     "scripts/jarvis_desktop.py",
-    "console/index.html",
     "ui2-workbench/index.html",
     "START-HERE.txt",
 )
