@@ -872,7 +872,7 @@ def test_fe9_important_layer_cleanup():
     assert author.count("@layer workbench{") == 1
     assert author.count("@layer guarantees{") == 1
     guarantees = author.split("@layer guarantees{", 1)[1].split("</style>", 1)[0]
-    for rule in ("select{padding-right:34px}",
+    for rule in ("select{padding-right:var(--spx-34)}",  # spx token sync
                  "@media(prefers-reduced-motion:reduce){*,*::before,*::after"
                  "{animation:none;transition:none;scroll-behavior:auto}}",
                  "body.mobile button{min-height:44px;min-width:44px}"):
