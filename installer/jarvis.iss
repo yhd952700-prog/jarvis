@@ -102,6 +102,9 @@ WizardStyle=modern
 ; 写 x64 会被 Inno 6.3+ 当作已弃用的 x64os，把本可运行的 ARM64 机器拒之门外。
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
+; Node 24 与 Python 3.12 要求 Windows 10 / Server 2016（build 10240）起；
+; 与 Install-Jarvis.ps1 Assert-SupportedEnvironment 同口径（第二十八批 C）。
+MinVersion=10.0.10240
 UninstallDisplayName={#AppName}
 ; 卸载列表里的图标也必须是我们自己的，否则会显示为默认空白图标。
 UninstallDisplayIcon={app}\assets\jarvis.ico
@@ -359,7 +362,7 @@ const
     Global 对象权限时退回 Local\（覆盖同会话重复双击，也就是真实并发来源）。 }
   SETUP_MUTEX_GLOBAL = 'Global\JarvisSetup-{#AppIdGuid}';
   SETUP_MUTEX_LOCAL = 'Local\JarvisSetup-{#AppIdGuid}';
-  DUPLICATE_SETUP_MSG = '另一个安装/升级正在进行，请稍候。';
+  DUPLICATE_SETUP_MSG = '另一个安装/升级/卸载正在进行，请稍候。';
   ERROR_ALREADY_EXISTS = 183;
 
 var
@@ -1419,6 +1422,123 @@ begin
   end;
 end;
 
+{ 降级守卫（第二十八批 C，与 Install-Jarvis.ps1 Assert-NotDowngrade
+  同口径）：升级管理器降级须显式 --allow-same-or-downgrade 并做数据
+  形态兼容降级（src/upgrade/compat.py），安装包覆盖却不查版本——拿
+  旧 Setup 覆盖新版会静默把程序降回去、数据形态留在新版。已装版本
+  以程序目录 src\version.py 的 APP_VERSION 为准（与
+  src/upgrade/versioning.py 同一真源）；树残缺读不到时回退登记
+  Version/DisplayVersion（登记目录须指向本目标才认，跨面登记只对
+  产品 AppId 生效）。版本串无法解析时返回 -2 不误拦修复重装。 }
+function VersionSegmentAt(const V: String; var PosIdx: Integer;
+  var Ok: Boolean): Integer;
+begin
+  Result := 0;
+  Ok := True;
+  if PosIdx > Length(V) then
+    Exit;
+  if (V[PosIdx] < '0') or (V[PosIdx] > '9') then
+  begin
+    Ok := False;
+    Exit;
+  end;
+  while (PosIdx <= Length(V)) and (V[PosIdx] >= '0') and (V[PosIdx] <= '9') do
+  begin
+    Result := Result * 10 + StrToInt(V[PosIdx]);
+    Inc(PosIdx);
+  end;
+  if PosIdx <= Length(V) then
+  begin
+    if V[PosIdx] = '.' then
+      Inc(PosIdx)
+    else
+      Ok := False;
+  end;
+end;
+
+function CompareAppVersion(const Left, Right: String): Integer;
+var
+  LI, RI, I, LV, RV: Integer;
+  LOk, ROk: Boolean;
+begin
+  Result := 0;
+  LI := 1;
+  RI := 1;
+  for I := 0 to 3 do
+  begin
+    LV := VersionSegmentAt(Left, LI, LOk);
+    RV := VersionSegmentAt(Right, RI, ROk);
+    if (not LOk) or (not ROk) then
+    begin
+      Result := -2;
+      Exit;
+    end;
+    if (Result = 0) and (LV > RV) then
+      Result := 1
+    else if (Result = 0) and (LV < RV) then
+      Result := -1;
+  end;
+  if (LI <= Length(Left)) or (RI <= Length(Right)) then
+    Result := -2;
+end;
+
+function RegisteredVersionFor(const Target: String; RootKey: Integer;
+  const KeyPath, DirValue, VersionValue: String): String;
+var
+  Dir, Ver: String;
+begin
+  Result := '';
+  Dir := '';
+  Ver := '';
+  if RegQueryStringValue(RootKey, KeyPath, DirValue, Dir) and
+     (Dir <> '') and SameDir(Dir, Target) and
+     RegQueryStringValue(RootKey, KeyPath, VersionValue, Ver) then
+    Result := Ver;
+end;
+
+function InstalledAppVersion(const Target: String): String;
+var
+  Raw, Rest: String;
+  P, Q: Integer;
+begin
+  Result := '';
+  if LoadStringFromFile(Target + '\src\version.py', Raw) then
+  begin
+    P := Pos('APP_VERSION', Raw);
+    if P > 0 then
+    begin
+      Rest := Copy(Raw, P, Length(Raw));
+      P := Pos('"', Rest);
+      if P > 0 then
+      begin
+        Rest := Copy(Rest, P + 1, Length(Rest));
+        Q := Pos('"', Rest);
+        if Q > 1 then
+          Result := Copy(Rest, 1, Q - 1);
+      end;
+    end;
+  end;
+  if Result <> '' then
+    Exit;
+  Result := RegisteredVersionFor(Target, HKCU, UninstallKeyPath,
+    'InstallLocation', 'DisplayVersion');
+  if Result = '' then
+    Result := RegisteredVersionFor(Target, HKLM, UninstallKeyPath,
+      'InstallLocation', 'DisplayVersion');
+  if (Result = '') and IsProductAppId then
+  begin
+    Result := RegisteredVersionFor(Target, HKLM,
+      'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+      'InstallLocation', 'DisplayVersion');
+    if Result = '' then
+      Result := RegisteredVersionFor(Target, HKLM,
+        'Software\LIUHAO GLOBAL\Jarvis', 'InstallDir', 'Version');
+    if Result = '' then
+      Result := RegisteredVersionFor(Target, HKCU,
+        'Software\LIUHAO GLOBAL\Jarvis', 'InstallDir', 'Version');
+  end;
+end;
+
 { 安装开始前的最后一道关：目录不可写 / 空间不足都给中文、可行动的提示，
   避免装到一半才弹出 “CreateFile failed; code 5（拒绝访问）”。 }
 function PrepareToInstall(var NeedsRestart: Boolean): String;
@@ -1430,6 +1550,7 @@ var
   Issue: String;
   BackupRoot, BackupOverride: String;
   StopCode: Integer;
+  InstalledVersion: String;
 begin
   Result := '';
   Dir := WizardForm.DirEdit.Text;
@@ -1450,6 +1571,22 @@ begin
       '请二选一：' + #13#10 +
       '  1) 升级 / 修复：把程序目录改回上面的路径，再点「下一步」；' + #13#10 +
       '  2) 换位置：先卸载现有副本，再安装到 ' + Dir + '。';
+    Exit;
+  end;
+
+  { 降级守卫（第二十八批 C）：已装版本比本包新即拒绝，零改动；
+    同版修复与升级放行。静默安装同样走 PrepareToInstall。 }
+  InstalledVersion := InstalledAppVersion(Dir);
+  if (InstalledVersion <> '') and
+     (CompareAppVersion(InstalledVersion, '{#AppVersion}') = 1) then
+  begin
+    Result := '不能降级安装：这台机器上已装的贾维斯是 ' + InstalledVersion +
+      '，比本安装包的 {#AppVersion} 更新。' + #13#10#13#10 +
+      '直接用旧安装包覆盖会把程序降回去、数据形态却留在新版，' +
+      '旧代码读新数据可能损坏或无法启动。没有写入任何文件。' + #13#10#13#10 +
+      '请改用 ' + InstalledVersion + ' 或更新的安装包升级/修复；' +
+      '确需回退旧版，请在控制台里用升级回滚（带数据兼容降级），' +
+      '不要直接覆盖旧安装包。';
     Exit;
   end;
 
@@ -1825,6 +1962,15 @@ var
   RegInstall: String;
 begin
   Result := True;
+  { 卸载与安装/升级共用同一产品互斥（第二十八批 C）：删树时另一
+    安装不得并发写同一棵树，反之亦然。静默卸载不弹框直接退出。 }
+  if not AcquireSetupMutex then
+  begin
+    if not UninstallSilent then
+      MsgBox(DUPLICATE_SETUP_MSG, mbError, MB_OK);
+    Result := False;
+    Exit;
+  end;
   UninstallResidue := '';
   Marker := ReadDataDirMarker(ExpandConstant('{app}') + '\data-dir.txt');
   if Marker = '' then

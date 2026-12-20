@@ -395,10 +395,14 @@ def test_setup_mutex_cross_face() -> None:
     assert "-SetupMutexHeld" in NSI
     # PS1 互斥在停服/清根/复制之前取得（并发第二份零改动拒绝）。
     assert PS1.index("Enter-SetupMutex") < PS1.index("-m src.desktop stop")
-    # NSI 互斥在 .onInit 取得（目录页/解压之前）。
+    # NSI 互斥在 .onInit 取得（目录页/解压之前；第二十八批 C 抽为
+    # 安装/卸载共用宏，CreateMutex 在宏体内）。
     oninit = NSI[NSI.index("Function .onInit"):]
     oninit = oninit[:oninit.index("FunctionEnd")]
-    assert "CreateMutex" in oninit
+    assert "JarvisAcquireSetupMutex" in oninit
+    macro = NSI[NSI.index("!macro JarvisAcquireSetupMutex"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "CreateMutex" in macro
 
 
 def test_nsi_preflight_space_length_dirname_before_stop_extract() -> None:
@@ -538,3 +542,89 @@ def test_nsi_uninstall_cleans_owned_data_traces() -> None:
     assert call < uninstall.index('RMDir /r "$INSTDIR"')
     # 停服后才清痕迹（进程在跑时会重写 instance.json）。
     assert uninstall.index("JarvisStopRunning") < call
+
+
+# ---- 降级守卫 / 环境预检 / 卸载互斥（第二十八批 C）----
+# 升级管理器降级须显式 --allow-same-or-downgrade 并做数据形态兼容降级
+# （src/upgrade/compat.py），但四安装面覆盖安装不查版本：拿旧 Setup/zip
+# 覆盖新版会静默把程序降回去、数据形态留在新版，旧代码读新形态可能
+# 损坏或首启失败。NSI/zip 面无架构/OS 预检（ISS 有 x64compatible）：
+# 32 位/Win8 机器装完才发现 x64 runtime 与 Node 24 跑不起来。卸载器
+# 不持产品安装互斥：安装与卸载可同时竞态写/删同一棵树。
+
+def test_ps1_downgrade_guard_before_stop_and_in_preflight() -> None:
+    # 已装版本以程序目录 src/version.py APP_VERSION 为准（与
+    # src/upgrade/versioning.py 同一真源）；树残缺读不到时回退登记
+    # Version/DisplayVersion（须登记目录指向本目标才认）。已装更新
+    # 即在停服/清根/复制前拒绝零改动；同版修复与升级放行。
+    assert "function Assert-NotDowngrade" in PS1
+    assert "function Compare-AppVersion" in PS1
+    guard = PS1[PS1.index("function Assert-NotDowngrade"):]
+    guard = guard[: guard.index("\nfunction ", 10)]
+    assert "src\\version.py" in guard
+    assert "APP_VERSION" in guard
+    assert "DisplayVersion" in guard
+    assert '"Version"' in guard
+    assert "降级" in guard
+    call = PS1.index("Assert-NotDowngrade $InstallDir")
+    assert call < PS1.index("-m src.desktop stop")
+    assert call < PS1.index("OVERLAY-CLEAR-BEGIN")
+    # NSI 面经 -PreflightOnly 在解压前同享守卫：调用须在预检退出前。
+    assert call < PS1.index("if ($PreflightOnly)")
+
+
+def test_iss_downgrade_guard_in_prepare_to_install() -> None:
+    assert "function InstalledAppVersion" in ISS
+    assert "function CompareAppVersion" in ISS
+    helper = ISS[ISS.index("function InstalledAppVersion"):]
+    helper = helper[: helper.index("function PrepareToInstall")]
+    assert "src\\version.py" in helper
+    assert "APP_VERSION" in helper
+    prepare = ISS[ISS.index("function PrepareToInstall"):]
+    prepare = prepare[: prepare.index("procedure CurPageChanged")]
+    assert "InstalledAppVersion(Dir)" in prepare
+    assert "{#AppVersion}" in prepare
+    assert "降级" in prepare
+    # 拒绝须在停服 Exec 之前（零改动），静默安装同样走 PrepareToInstall。
+    assert prepare.index("InstalledAppVersion(Dir)") < prepare.index(
+        "-m src.desktop stop"
+    )
+
+
+def test_environment_guard_arch_and_os_floor() -> None:
+    # payload 为 win-x64（ARM64 靠 x64 模拟，同 ISS x64compatible）；
+    # Node 24 / Python 3.12 要求 Windows 10 / Server 2016（build
+    # 10240）起。PS1 单一权威（zip 直跑 + NSI -PreflightOnly 解压前），
+    # ISS 以 MinVersion + ArchitecturesAllowed 同口径。
+    assert "function Assert-SupportedEnvironment" in PS1
+    env = PS1[PS1.index("function Assert-SupportedEnvironment"):]
+    env = env[: env.index("\nfunction ", 10)]
+    assert "PROCESSOR_ARCHITEW6432" in env, "32 位 PowerShell 在 x64 上须认 WOW64"
+    assert "AMD64" in env
+    assert "ARM64" in env
+    assert "10240" in env
+    assert PS1.rindex("Assert-SupportedEnvironment") < PS1.index(
+        "if ($PreflightOnly)"
+    )
+    assert PS1.rindex("Assert-SupportedEnvironment") < PS1.index(
+        "-m src.desktop stop"
+    )
+    assert "MinVersion=10.0.10240" in ISS
+    assert "ArchitecturesAllowed=x64compatible" in ISS
+
+
+def test_uninstallers_hold_setup_mutex() -> None:
+    # 安装/升级与卸载共用同一产品互斥：卸载删树时另一安装不得并发
+    # 写同一棵树，反之亦然（第二十六批 C 只闭了安装侧）。
+    init_un = ISS[ISS.index("function InitializeUninstall"):]
+    init_un = init_un[: init_un.index("function DeleteStartupProbes")]
+    assert "AcquireSetupMutex" in init_un, "ISS 卸载器未持产品互斥"
+    # NSI 安装/卸载共用同一宏实现（单一实现，不复制两份逻辑）。
+    assert "!macro JarvisAcquireSetupMutex" in NSI
+    oninit = NSI[NSI.index("Function .onInit"):]
+    oninit = oninit[: oninit.index("FunctionEnd")]
+    assert "JarvisAcquireSetupMutex" in oninit
+    assert "Function un.onInit" in NSI, "NSI 卸载器无 un.onInit 持互斥"
+    uninit = NSI[NSI.index("Function un.onInit"):]
+    uninit = uninit[: uninit.index("FunctionEnd")]
+    assert "JarvisAcquireSetupMutex" in uninit

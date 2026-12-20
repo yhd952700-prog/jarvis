@@ -309,12 +309,13 @@ Function JarvisCheckDirName
     Goto JarvisDirNameSegmentLoop
 FunctionEnd
 
-Function .onInit
-  ; 并发安装互斥（第二十六批 C，与 ISS SETUP_MUTEX_GLOBAL/LOCAL、
-  ; Install-Jarvis.ps1 Enter-SetupMutex 同名）：并发双装只有第一个
-  ; 能继续，第二个零改动退出，避免竞态清根/写登记。Global 拿不到
-  ; 权限时退回 Local（同 ISS）。句柄保留到进程退出由系统回收；
-  ; 收尾 PS1 以 -SetupMutexHeld 声明已持锁，不自撞。
+; 并发互斥单一实现（第二十六批 C 安装侧、第二十八批 C 扩到卸载侧，
+; 与 ISS SETUP_MUTEX_GLOBAL/LOCAL、Install-Jarvis.ps1
+; Enter-SetupMutex 同名）：安装/升级/卸载只有一个能继续，第二个零
+; 改动退出，避免竞态清根/删树/写登记。Global 拿不到权限时退回
+; Local（同 ISS）。句柄保留到进程退出由系统回收；收尾 PS1 以
+; -SetupMutexHeld 声明已持锁，不自撞。
+!macro JarvisAcquireSetupMutex
   System::Call 'kernel32::CreateMutexW(i 0, i 0, w "Global\JarvisSetup-{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}") i .r0'
   System::Call 'kernel32::GetLastError() i .r1'
   ${If} $0 == 0
@@ -323,9 +324,17 @@ Function .onInit
   ${EndIf}
   StrCpy $JarvisSetupMutexHandle $0
   ${If} $1 == 183
-    MessageBox MB_ICONSTOP "另一个安装/升级正在进行，请稍候。$\r$\n未改动任何文件。"
+    MessageBox MB_ICONSTOP "另一个安装/升级/卸载正在进行，请稍候。$\r$\n未改动任何文件。"
     Abort
   ${EndIf}
+!macroend
+
+Function un.onInit
+  !insertmacro JarvisAcquireSetupMutex
+FunctionEnd
+
+Function .onInit
+  !insertmacro JarvisAcquireSetupMutex
   ; 先沿用任一安装面登记的有效安装位置（第二十五批 C）：本面 HKLM
   ; InstallDir、zip/ISS 的 HKCU InstallDir、ISS 卸载键 InstallLocation
   ; 双 hive，任一三件齐全即默认同目录升级。必须在无 D 盘回退之前，
@@ -375,7 +384,8 @@ Section "Jarvis 程序文件" SecMain
     MessageBox MB_ICONSTOP "磁盘空间不足：安装大约需要 400 MB，所选目录 $INSTDIR 所在盘当前只剩 $R0 MB。$\r$\n未改动任何文件；请清理空间或改选其他目录后重试。"
     Abort
   ${EndIf}
-  ; 数据目录预检（第二十七批 C，补第二十六批剩余）：数据目录解析
+  ; 数据目录预检（第二十七批 C，补第二十六批剩余；第二十八批 C
+  ; 同享降级守卫与架构/OS 环境预检，口径在 PS1 单一权威）：数据目录解析
   ; （data-dir.txt marker → 注册表 DataDir → 默认）与全套写盘前预检
   ; （数据护栏/路径长/可写/数据盘 100 MB/备份根）只在
   ; Install-Jarvis.ps1 一处实现，NSIS 不重写一份以免口径漂移。把
