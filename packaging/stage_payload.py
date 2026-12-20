@@ -131,9 +131,12 @@ def _load_packaging_build_info():
 
 
 from src.upgrade.console_contract import (  # noqa: E402
+    CONTRACT_RELPATH,
+    FRONTEND_CONTRACT_RELPATH,
     build_stamp,
     console_files_under,
     read_backend_contract_from_source,
+    ui2_files_under,
 )
 
 #: 随程序走的源码目录。
@@ -285,7 +288,6 @@ EXPLICIT_DISTS: Tuple[str, ...] = (
     "pypdf",             # .pdf 知识导入
     "sqlalchemy",        # 记忆/知识库 ORM（方法体内延迟导入）
     "greenlet",          # SQLAlchemy 的协程运行时
-    "taskiq",            # src/tasks/broker.py 任务代理（方法体内延迟导入）
     "pywin32",           # 系统托盘 win32api/win32gui（importlib 延迟导入）
 )
 
@@ -829,7 +831,6 @@ import google.genai  # noqa: F401  # Gemini provider（方法体内延迟导入�
 import docx  # noqa: F401       # python-docx：.docx 知识导入
 import pypdf  # noqa: F401      # .pdf 知识导入
 import sqlalchemy  # noqa: F401  # 记忆/知识库 ORM
-import taskiq  # noqa: F401     # src/tasks/broker.py 任务代理
 import uvicorn  # noqa: F401
 import uvicorn.main  # noqa: F401
 import uvicorn.protocols.http.auto  # noqa: F401
@@ -2044,7 +2045,7 @@ def _validate_runtime(app_dir: Path) -> None:
         "uvicorn, uvicorn.main, uvicorn.protocols.http.auto, "
         "dotenv, aiosqlite, src.gateway.main, src.desktop.app, "
         "openai, httpx2, httpcore2, truststore, jiter, httpx, httpcore, "
-        "anthropic, google.genai, docx, pypdf, sqlalchemy, taskiq; "
+        anthropic, google.genai, docx, pypdf, sqlalchemy; "
         "tkinter.Tcl().eval('info patchlevel'); "
         "print(sys.version.split()[0])"
     )
@@ -2225,30 +2226,33 @@ def build(out_dir: Path, version: str, prune: bool = True,
             "      console 来源记录 -> canonical-dist，"
             f"正典指纹 {meta['source_sha256'][:12]}…"
         )
+    ui2_count = copy_ui2_workbench(app_dir)
+    print(f"      ui2-workbench -> {ui2_count} 个文件（/ui2 同源挂载）")
     backend_contract = read_backend_contract_from_source(
         (app_dir / "src" / "gateway" / "contract.py").read_text(encoding="utf-8")
     )
-    console_files = console_files_under(
-        {
+
+    def _tree_files(tree: str) -> dict:
+        return {
             path.relative_to(app_dir).as_posix(): path.read_bytes()
-            for path in (app_dir / "console").rglob("*")
+            for path in (app_dir / tree).rglob("*")
             if path.is_file()
         }
-    )
+
     console_stamp = build_stamp(
-        console_files, backend_contract=backend_contract, version=version
+        console_files_under(_tree_files("console")),
+        backend_contract=backend_contract, version=version,
+        ui2_files=ui2_files_under(_tree_files("ui2-workbench")),
     )
-    (app_dir / "console" / "console-contract.json").write_text(
-        json.dumps(console_stamp, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
+    stamp_text = json.dumps(console_stamp, ensure_ascii=False, indent=2) + "\n"
+    (app_dir / FRONTEND_CONTRACT_RELPATH).write_text(stamp_text, encoding="utf-8")
+    # 过渡镜像：旧校验器只认 console/console-contract.json，两处逐字节一致。
+    (app_dir / CONTRACT_RELPATH).write_text(stamp_text, encoding="utf-8")
     print(
-        f"      console 契约签章 -> api_contract={console_stamp['api_contract']}，"
-        f"{console_stamp['console_files']} 个文件，"
-        f"指纹 {console_stamp['console_fingerprint'][:12]}…"
+        f"      前端契约签章 -> api_contract={console_stamp['api_contract']}，"
+        f"console {console_stamp['console_files']} 个文件，"
+        f"ui2 {console_stamp['ui2_files']} 个文件"
     )
-    ui2_count = copy_ui2_workbench(app_dir)
-    print(f"      ui2-workbench -> {ui2_count} 个文件（/ui2 同源挂载）")
     sidecar_info = copy_sidecar(app_dir)
     print(f"      sidecar  -> {sidecar_info['sidecar_files']} 个文件"
           f"（v{sidecar_info['sidecar_version']}）+ runtime-node "

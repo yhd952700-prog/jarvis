@@ -1,11 +1,10 @@
-"""Casbin 正式判定（2026-12-17 切换）：Casbin 定版、回滚 flag、
+"""Casbin 唯一判定（B-03：影子层与 env 回滚已删）：双判交集定版、
 缺包/异常 fail-closed、root/chief 例外逐字不变、全矩阵负向、性能抽测。
 
 单一权威仍是 space_memberships：policy 由 membership 行派生、
 不双写；本文件同时验证成员增删/改角色后判定立即随之变化。
 """
 import itertools
-import logging
 import statistics
 import sys
 import time
@@ -15,11 +14,8 @@ from fastapi import HTTPException
 
 from src.company_space import (CompanySpaceStore, IsolationError,
                                _reset_company_space_store,
-                               casbin_enforce_enabled,
-                               casbin_shadow_divergences,
-                               casbin_shadow_stats,
                                get_company_space_store)
-from src.company_space import casbin_shadow
+from src.company_space import casbin_decision
 from src.gateway.account_context import AccountContext
 from src.gateway.space_guard import require_space_context
 from src.kernels.identity import _accounts
@@ -27,9 +23,7 @@ from src.kernels.identity import _accounts
 
 @pytest.fixture()
 def store(tmp_path, monkeypatch):
-    monkeypatch.delenv("JARVIS_CASBIN_SHADOW", raising=False)
-    monkeypatch.delenv("JARVIS_CASBIN_ENFORCE", raising=False)
-    casbin_shadow.reset_shadow_state()
+    casbin_decision.reset_decision_cache()
     s = CompanySpaceStore(tmp_path / "cs.db")
     a = s.create_company("公司A", "boss")
     b = s.create_company("公司B", "other")
@@ -38,22 +32,24 @@ def store(tmp_path, monkeypatch):
     s.add_member(a["space_id"], "carol", "viewer", actor="boss")
     yield s, a, b
     s.close()
-    casbin_shadow.reset_shadow_state()
+    casbin_decision.reset_decision_cache()
 
 
-def test_enforce_is_default(store):
+def test_no_env_rollback(store, monkeypatch):
+    # B-03: 影子/env 回滚已删，旧 env 取值不改变判定。
     s, a, _b = store
-    assert casbin_enforce_enabled() is True
+    monkeypatch.setenv("JARVIS_CASBIN_ENFORCE", "0")
+    monkeypatch.setenv("JARVIS_CASBIN_SHADOW", "0")
     assert s.resolve_space_context(a["space_id"], "alice").role == "admin"
-    stats = casbin_shadow_stats()
-    assert stats["enforced"] is True
-    assert stats["total"] == 1 and stats["match"] == 1
+    with pytest.raises(IsolationError):
+        s.resolve_space_context(a["space_id"], "mallory")
+    assert not hasattr(casbin_decision, "enforce_enabled")
+    assert not hasattr(casbin_decision, "shadow_compare")
 
 
 def test_full_matrix_negative_and_positive(store):
     """全矩阵：principal x space x required_roles，结果逐格等于
-    membership 语义期望表（负向格一律 IsolationError），且与旧
-    直判零差异（影子差异日志保留并证明一致）。"""
+    membership 语义期望表（负向格一律 IsolationError）。"""
     s, a, b = store
     membership = {(a["space_id"], "boss"): "owner",
                   (b["space_id"], "other"): "owner",
@@ -85,42 +81,25 @@ def test_full_matrix_negative_and_positive(store):
                 s.resolve_space_context(space_id, principal, required)
     assert cases == 9 * 5 * 8 == 360
     assert allows > 0 and denies > allows  # 负向格占多数且全拒
-    stats = casbin_shadow_stats()
-    assert stats["total"] == cases and stats["mismatch"] == 0
-    assert stats["error"] == 0 and stats["agreement_rate"] == 1.0
-    assert casbin_shadow_divergences() == []
 
 
-def test_casbin_result_governs_both_directions(store, monkeypatch, caplog):
+def test_casbin_result_governs_both_directions(store, monkeypatch):
     """注入 Casbin 反判：正式判定双判取交集（P1 收紧）——任一路
-    拒绝即拒绝，Casbin 放行不得越过 membership 角色上限；
-    差异进日志与可查记录。"""
+    拒绝即拒绝，Casbin 放行不得越过 membership 角色上限。"""
     s, a, _b = store
-    real_decide = casbin_shadow.casbin_decide
+    real_decide = casbin_decision.casbin_decide
     monkeypatch.setattr(
-        casbin_shadow, "casbin_decide",
+        casbin_decision, "casbin_decide",
         lambda *args, **kwargs: not real_decide(*args, **kwargs))
-    with caplog.at_level(logging.WARNING, logger="jarvis.casbin_shadow"):
-        # Casbin 拒 -> 成员也被拒（旧直判本会放行）。
-        with pytest.raises(IsolationError):
-            s.resolve_space_context(a["space_id"], "alice")
-        # Casbin 放行但角色不足（旧直判拒）-> 交集仍拒，
-        # 绝不借 Casbin 异常放行越过 membership 角色上限。
-        with pytest.raises(IsolationError):
-            s.resolve_space_context(a["space_id"], "alice", ("owner",))
-        # Casbin 放行但无 membership 行 -> fail-closed 仍拒
-        # （无 role 可构造上下文，绝不凭空放行）。
-        with pytest.raises(IsolationError):
-            s.resolve_space_context(a["space_id"], "mallory")
-    stats = casbin_shadow_stats()
-    assert stats["total"] == 3 and stats["mismatch"] == 3
-    divergences = casbin_shadow_divergences()
-    assert divergences[0]["authoritative"] is False
-    assert divergences[0]["shadow"] is True
-    assert divergences[0]["enforced"] is True
-    assert divergences[0]["casbin"] is False
-    assert divergences[0]["legacy"] is True
-    assert "casbin shadow divergence" in caplog.text
+    # Casbin 拒 -> 成员也被拒（membership 直判本会放行）。
+    with pytest.raises(IsolationError):
+        s.resolve_space_context(a["space_id"], "alice")
+    # Casbin 放行但角色不足 -> 交集仍拒，不越 membership 上限。
+    with pytest.raises(IsolationError):
+        s.resolve_space_context(a["space_id"], "alice", ("owner",))
+    # Casbin 放行但无 membership 行 -> fail-closed 仍拒。
+    with pytest.raises(IsolationError):
+        s.resolve_space_context(a["space_id"], "mallory")
 
 
 def test_enforce_error_fails_closed(store, monkeypatch):
@@ -130,76 +109,22 @@ def test_enforce_error_fails_closed(store, monkeypatch):
     def boom(*args, **kwargs):
         raise RuntimeError("casbin exploded")
 
-    monkeypatch.setattr(casbin_shadow, "casbin_decide", boom)
+    monkeypatch.setattr(casbin_decision, "casbin_decide", boom)
     with pytest.raises(IsolationError) as ei:
         s.resolve_space_context(a["space_id"], "boss")
     assert "unavailable" in str(ei.value)
     with pytest.raises(IsolationError):
         s.resolve_space_context(a["space_id"], "mallory")
-    stats = casbin_shadow_stats()
-    assert stats["error"] == 2 and stats["total"] == 0
 
 
 def test_missing_package_fails_closed(store, monkeypatch):
-    """缺包（pycasbin 未装）：正式判定一律拒绝并计数 unavailable。"""
+    """缺包（pycasbin 未装）：判定一律拒绝。"""
     s, a, _b = store
+    casbin_decision.reset_decision_cache()  # 缓存命中不重 import
     monkeypatch.setitem(sys.modules, "casbin", None)
     with pytest.raises(IsolationError) as ei:
         s.resolve_space_context(a["space_id"], "boss")
     assert "unavailable" in str(ei.value)
-    stats = casbin_shadow_stats()
-    assert stats["unavailable"] == 1 and stats["total"] == 0
-
-
-def test_rollback_flag_restores_legacy_and_shadow(store, monkeypatch):
-    """JARVIS_CASBIN_ENFORCE=0：旧直判定版，Casbin 退回影子；
-    影子反判/异常/缺包都不改变旧结果（旧语义逐字保留）。"""
-    s, a, _b = store
-    monkeypatch.setenv("JARVIS_CASBIN_ENFORCE", "0")
-    assert casbin_enforce_enabled() is False
-    real_decide = casbin_shadow.casbin_decide
-    monkeypatch.setattr(
-        casbin_shadow, "casbin_decide",
-        lambda *args, **kwargs: not real_decide(*args, **kwargs))
-    assert s.resolve_space_context(a["space_id"], "alice").role == "admin"
-    with pytest.raises(IsolationError):
-        s.resolve_space_context(a["space_id"], "mallory")
-
-    def boom(*args, **kwargs):
-        raise RuntimeError("shadow exploded")
-
-    monkeypatch.setattr(casbin_shadow, "casbin_decide", boom)
-    assert s.resolve_space_context(a["space_id"], "alice").role == "admin"
-    monkeypatch.setattr(casbin_shadow, "casbin_decide", real_decide)
-    casbin_shadow._enforcer_cache.clear()  # 缓存命中不重 import
-    monkeypatch.setitem(sys.modules, "casbin", None)
-    assert s.resolve_space_context(a["space_id"], "alice").role == "admin"
-    stats = casbin_shadow_stats()
-    assert stats["enforced"] is False
-    assert stats["mismatch"] == 2 and stats["error"] == 1
-    assert stats["unavailable"] == 1
-
-
-def test_unrecognized_enforce_value_stays_enforced(store, monkeypatch):
-    """flag 打错字绝不静默回滚：按正式判定处理。"""
-    s, a, _b = store
-    monkeypatch.setenv("JARVIS_CASBIN_ENFORCE", "flase")
-    assert casbin_enforce_enabled() is True
-    assert s.resolve_space_context(a["space_id"], "alice").role == "admin"
-    with pytest.raises(IsolationError):
-        s.resolve_space_context(a["space_id"], "mallory")
-
-
-def test_shadow_switch_off_keeps_enforcement(store, monkeypatch):
-    """JARVIS_CASBIN_SHADOW=0 只关对比记录，正式判定照常。"""
-    s, a, _b = store
-    monkeypatch.setenv("JARVIS_CASBIN_SHADOW", "0")
-    assert s.resolve_space_context(a["space_id"], "alice").role == "admin"
-    with pytest.raises(IsolationError):
-        s.resolve_space_context(a["space_id"], "mallory")
-    stats = casbin_shadow_stats()
-    assert stats["disabled"] == 2 and stats["total"] == 0
-    assert stats["enforced"] is True
 
 
 def test_membership_change_updates_decision_immediately(store):
@@ -218,8 +143,6 @@ def test_membership_change_updates_decision_immediately(store):
     s.remove_member(a["space_id"], "dave", actor="boss")
     with pytest.raises(IsolationError):
         s.resolve_space_context(a["space_id"], "dave")
-    stats = casbin_shadow_stats()
-    assert stats["mismatch"] == 0
 
 
 def test_chief_jarvis_exception_unchanged(store):
@@ -248,8 +171,7 @@ def _ctx(principal, subtree, root=False):
 def gateway_env(tmp_path, monkeypatch):
     monkeypatch.setenv("JARVIS_COMPANY_SPACE_DB",
                        str(tmp_path / "company_space.db"))
-    monkeypatch.delenv("JARVIS_CASBIN_ENFORCE", raising=False)
-    casbin_shadow.reset_shadow_state()
+    casbin_decision.reset_decision_cache()
     _reset_company_space_store()
     store = get_company_space_store()
     a = store.create_company("公司A", "alice")
@@ -257,10 +179,10 @@ def gateway_env(tmp_path, monkeypatch):
     store.add_member(a["space_id"], "carol", "viewer", actor="alice")
     yield store, a, b
     _reset_company_space_store()
-    casbin_shadow.reset_shadow_state()
+    casbin_decision.reset_decision_cache()
 
 
-def test_root_exception_unchanged_under_enforcement(gateway_env):
+def test_root_exception_unchanged(gateway_env):
     """root 例外逐字不变：root 子树可见 Space 得 owner 等效；
     非 root 祖先/跨 Space 仍中性 404；成员角色不足仍 403。"""
     _store, a, b = gateway_env
@@ -291,7 +213,7 @@ def test_root_exception_survives_casbin_outage(gateway_env, monkeypatch):
     def boom(*args, **kwargs):
         raise RuntimeError("casbin exploded")
 
-    monkeypatch.setattr(casbin_shadow, "casbin_decide", boom)
+    monkeypatch.setattr(casbin_decision, "casbin_decide", boom)
     boss = _ctx("boss", ["boss", "alice"], root=True)
     assert require_space_context(boss, a["space_id"]).role == "owner"
     carol = _ctx("carol", ["carol"])
@@ -302,7 +224,7 @@ def test_root_exception_survives_casbin_outage(gateway_env, monkeypatch):
 
 def test_decision_performance_spot_check(store):
     """性能抽测：热缓存下正式判定（含 membership 查询+指纹+
-    Casbin enforce+对比记录）均值与 p95 均远低于 5ms。"""
+    Casbin enforce）均值与 p95 均远低于 5ms。"""
     s, a, _b = store
     for i in range(50):
         s.add_member(a["space_id"], f"user{i}", "member", actor="boss")

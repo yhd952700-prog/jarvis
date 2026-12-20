@@ -44,7 +44,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
     from .approvals import _is_root, _no_viewer
 
     dependency = viewer_dependency or _no_viewer
-    router = APIRouter(prefix="/v1/distill", tags=["distill"])
+    router = APIRouter(prefix="/v1/distill", tags=["distill"], deprecated=True)
     _store = store
 
     def _get_store() -> ExampleStore:

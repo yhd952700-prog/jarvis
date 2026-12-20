@@ -29,7 +29,7 @@ def post_license_verify(payload: Dict[str, Any] = Body(...)) -> Dict[str, Any]:
     return verify_license_payload(payload)
 
 
-@router.get("/v1/commerce/reserved")
+@router.get("/v1/commerce/reserved", deprecated=True)
 def get_commerce_reserved() -> Dict[str, Any]:
     return {
         "payment": {"enabled": False, "provider": None, "note": "未接真实收款（等 W9 定价/收款决定）"},

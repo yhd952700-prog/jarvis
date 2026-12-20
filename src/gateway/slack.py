@@ -32,7 +32,7 @@ from .connection_center import get_center
 from src.integrations.base_adapter import AuthType, IntegrationConfig
 from src.integrations.slack_adapter import SlackAdapter
 
-slack_webhook_router = APIRouter(prefix="/v1/slack", tags=["slack"])
+slack_webhook_router = APIRouter(prefix="/v1/slack", tags=["slack"], deprecated=True)
 
 
 def _verifier() -> SlackAdapter:

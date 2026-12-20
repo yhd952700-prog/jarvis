@@ -38,7 +38,7 @@ from ..common.request_context import (
 )
 from .auth import issue_token_for
 
-router = APIRouter(prefix="/v1", tags=["auth"])
+router = APIRouter(prefix="/v1", tags=["auth"], deprecated=True)
 
 RELAY_HEADER = "x-jarvis-relay"
 CHANNEL_HEADER = "x-jarvis-channel"

@@ -6,18 +6,24 @@
 旧界面：字段改名、接口路径变化时表现为随机 400、空面板或按钮点了没反应。
 这种缺陷不会让 ``/v1/health`` 变红，所以必须单独设卡。
 
-做法：安装树与控制台产物里带一份签章 ``console/console-contract.json``，
-内容包含后端声明的契约版本、控制台文件指纹、本次发布的版本号。打包端生成，
-安装端在两处校验：
+做法：安装树带一份签章（主址 ``frontend-contract.json``，旧址
+``console/console-contract.json`` 为过渡镜像、两处在位必须逐字节
+一致），内容包含后端声明的契约版本、前端文件指纹、本次发布的
+版本号。打包端生成，安装端在两处校验：
 
-* **落盘前**：包里必须有 ``console/index.html``；签章必须存在、格式正确、
-  版本等于本次发布版本、契约版本等于**包内后端**声明、指纹等于**包内控制台**
-  实际字节。任一项不符即拒绝升级，不做任何改动。
-* **落盘后**：安装目录里的控制台与后端必须仍然一致，且真实启动的服务在
-  ``/v1/health`` 上报告的 ``api_contract`` 必须与签章相同。不符即自检失败，
-  管理器自动回滚。
+* **落盘前**：签章必须存在、格式正确、版本等于本次发布版本、
+  契约版本等于**包内后端**声明。前端面 present-only（console
+  退役步4，治理接管分片 D 裁定）：ui2-workbench 在签章内即必验
+  其 index 与指纹；旧 console 在位才验其 index 与指纹（旧包
+  兼容）；两面皆无、或在位面未签章，一律拒绝升级不做改动。
+  新打包端两面在位时两面都签；ui2-only 包只带主址签章，旧
+  校验器会因缺旧 console 显式拒绝（fail-closed，不静默装错）。
+* **落盘后**：安装目录里的前端与后端必须仍然一致，且真实启动的
+  服务在 ``/v1/health`` 上报告的 ``api_contract`` 必须与签章
+  相同。不符即自检失败，管理器自动回滚。
 
-纯开发/仓库布局（安装根根本没有 ``console/``）不受此门禁约束，但仍会记录
+纯开发/仓库布局（安装根既无 ``console/`` 也无
+``ui2-workbench/``）不受此门禁约束，但仍会记录
 ``not_applicable``，避免把开发流程卡死。
 """
 
@@ -34,8 +40,12 @@ from typing import Any, Dict, Mapping, Optional, Tuple
 from .errors import UpgradeError
 
 CONTRACT_SCHEMA = "jarvis.console-contract/1"
+#: 过渡镜像址（旧校验器只认此处）；删除批随 console 树一并退役。
 CONTRACT_RELPATH = "console/console-contract.json"
+#: 签章主址（app 根，不进任一前端树、不被静态服务）。
+FRONTEND_CONTRACT_RELPATH = "frontend-contract.json"
 INDEX_RELPATH = "console/index.html"
+UI2_INDEX_RELPATH = "ui2-workbench/index.html"
 BACKEND_SOURCE_RELPATH = "src/gateway/contract.py"
 _CONTRACT_ASSIGN = re.compile(
     r"""API_CONTRACT_VERSION\s*(?::\s*str\s*)?=\s*["']([^"']+)["']"""
@@ -50,16 +60,25 @@ def _sha256_bytes(payload: bytes) -> str:
     return hashlib.sha256(payload).hexdigest()
 
 
-def console_files_under(mapping: Mapping[str, bytes]) -> Dict[str, bytes]:
-    """挑出 ``console/`` 下的文件，排除签章自身，键统一成 POSIX 相对路径。"""
+def _files_under(mapping: Mapping[str, bytes], prefix: str) -> Dict[str, bytes]:
     picked: Dict[str, bytes] = {}
     for rel, data in mapping.items():
         normalized = rel.replace("\\", "/")
-        if normalized == CONTRACT_RELPATH:
+        if normalized in (CONTRACT_RELPATH, FRONTEND_CONTRACT_RELPATH):
             continue
-        if normalized.startswith("console/"):
+        if normalized.startswith(prefix):
             picked[normalized] = data
     return picked
+
+
+def console_files_under(mapping: Mapping[str, bytes]) -> Dict[str, bytes]:
+    """挑出 ``console/`` 下的文件，排除签章自身，键统一成 POSIX 相对路径。"""
+    return _files_under(mapping, "console/")
+
+
+def ui2_files_under(mapping: Mapping[str, bytes]) -> Dict[str, bytes]:
+    """挑出 ``ui2-workbench/`` 下的文件，排除签章自身。"""
+    return _files_under(mapping, "ui2-workbench/")
 
 
 def console_fingerprint(console_files: Mapping[str, bytes]) -> str:
@@ -117,21 +136,31 @@ def build_stamp(
     backend_contract: str,
     version: str,
     built_at: Optional[str] = None,
+    ui2_files: Optional[Mapping[str, bytes]] = None,
 ) -> Dict[str, Any]:
-    """生成可直接写盘的签章内容（不含签章文件自身）。"""
-    if not console_files:
+    """生成可直接写盘的签章内容（不含签章文件自身）。
+
+    两面 present-only：传入哪面签哪面；两面皆空拒绝。旧校验器
+    忽略 ui2_* 字段，console 在位时旧路径不变。
+    """
+    if not console_files and not ui2_files:
         raise FrontendContractError(
             "控制台产物为空：升级包没有可用于校验的前端文件，已拒绝升级。"
         )
-    return {
+    stamp: Dict[str, Any] = {
         "schema": CONTRACT_SCHEMA,
         "api_contract": str(backend_contract),
         "frontend_version": str(version),
-        "console_fingerprint": console_fingerprint(console_files),
-        "console_files": len(console_files),
         "built_at": built_at
         or datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
     }
+    if console_files:
+        stamp["console_fingerprint"] = console_fingerprint(console_files)
+        stamp["console_files"] = len(console_files)
+    if ui2_files:
+        stamp["ui2_fingerprint"] = console_fingerprint(ui2_files)
+        stamp["ui2_files"] = len(ui2_files)
+    return stamp
 
 
 def verify_console_set(
@@ -143,20 +172,32 @@ def verify_console_set(
 ) -> Dict[str, Any]:
     """校验一份「安装根整体文件集合」的前后端一致性。
 
-    ``all_files`` 至少应包含 ``console/**`` 与 ``src/gateway/contract.py``。
+    ``all_files`` 应包含前端面（``ui2-workbench/**`` 和/或
+    ``console/**``）、签章与 ``src/gateway/contract.py``。
     返回值是签章内容，供写入 ledger 作为证据。
     """
-    if INDEX_RELPATH not in all_files:
+    console_files = console_files_under(all_files)
+    ui2_files = ui2_files_under(all_files)
+    if INDEX_RELPATH not in all_files and UI2_INDEX_RELPATH not in all_files:
         raise FrontendContractError(
-            f"{source}缺少控制台构建产物 {INDEX_RELPATH}："
+            f"{source}缺少控制台构建产物 {INDEX_RELPATH}（亦无 "
+            f"{UI2_INDEX_RELPATH}）："
             "安装后界面会停留在旧版本（或直接空白），已拒绝继续。"
             "请用包含前端的安装树重新打包："
             "packaging/stage_payload.py → packaging/make_release.py --app-root。"
         )
-    raw_stamp = all_files.get(CONTRACT_RELPATH)
+    raw_primary = all_files.get(FRONTEND_CONTRACT_RELPATH)
+    raw_legacy = all_files.get(CONTRACT_RELPATH)
+    if (raw_primary is not None and raw_legacy is not None
+            and raw_primary != raw_legacy):
+        raise FrontendContractError(
+            f"{source}两处契约签章不一致（{FRONTEND_CONTRACT_RELPATH} ≠ "
+            f"{CONTRACT_RELPATH}）：过渡镜像漂移，已拒绝继续。"
+        )
+    raw_stamp = raw_primary if raw_primary is not None else raw_legacy
     if raw_stamp is None:
         raise FrontendContractError(
-            f"{source}缺少前后端契约签章 {CONTRACT_RELPATH}："
+            f"{source}缺少前后端契约签章 {FRONTEND_CONTRACT_RELPATH}："
             "无法确认前端与后端属于同一次构建，已拒绝继续。"
         )
     try:
@@ -188,18 +229,51 @@ def verify_console_set(
             "为避免界面与接口错配（例如旧界面调用新接口），已拒绝升级。"
         )
 
-    console_files = console_files_under(all_files)
-    actual_fingerprint = console_fingerprint(console_files)
-    if actual_fingerprint != stamp.get("console_fingerprint"):
+    if console_files:
+        if INDEX_RELPATH not in all_files:
+            raise FrontendContractError(
+                f"{source}缺少控制台构建产物 {INDEX_RELPATH}："
+                "旧 console 在位却无入口，界面会空白，已拒绝继续。"
+            )
+        actual_fingerprint = console_fingerprint(console_files)
+        if actual_fingerprint != stamp.get("console_fingerprint"):
+            raise FrontendContractError(
+                "控制台产物与契约签章不匹配"
+                f"（签章 {stamp.get('console_fingerprint')!r} ≠ 实际 {actual_fingerprint!r}）。"
+                "常见原因：旧前端被混进了新包，或打包后没有重新签章。已拒绝升级。"
+            )
+        if int(stamp.get("console_files") or 0) != len(console_files):
+            raise FrontendContractError(
+                "控制台文件数量与契约签章不一致"
+                f"（签章 {stamp.get('console_files')} ≠ 实际 {len(console_files)}）。已拒绝升级。"
+            )
+    elif stamp.get("console_fingerprint"):
         raise FrontendContractError(
-            "控制台产物与契约签章不匹配"
-            f"（签章 {stamp.get('console_fingerprint')!r} ≠ 实际 {actual_fingerprint!r}）。"
-            "常见原因：旧前端被混进了新包，或打包后没有重新签章。已拒绝升级。"
+            "契约签章声明了旧 console 指纹但包内无 console 文件："
+            "前端面与签章不一致，已拒绝升级。"
         )
-    if int(stamp.get("console_files") or 0) != len(console_files):
+    if stamp.get("ui2_fingerprint"):
+        if UI2_INDEX_RELPATH not in all_files:
+            raise FrontendContractError(
+                f"{source}缺少 ui2 构建产物 {UI2_INDEX_RELPATH}："
+                "签章声明 ui2 面却无入口，界面会空白，已拒绝继续。"
+            )
+        actual_ui2 = console_fingerprint(ui2_files)
+        if actual_ui2 != stamp.get("ui2_fingerprint"):
+            raise FrontendContractError(
+                "ui2 产物与契约签章不匹配"
+                f"（签章 {stamp.get('ui2_fingerprint')!r} ≠ 实际 {actual_ui2!r}）。"
+                "常见原因：旧 ui2 被混进了新包，或打包后没有重新签章。已拒绝升级。"
+            )
+        if int(stamp.get("ui2_files") or 0) != len(ui2_files):
+            raise FrontendContractError(
+                "ui2 文件数量与契约签章不一致"
+                f"（签章 {stamp.get('ui2_files')} ≠ 实际 {len(ui2_files)}）。已拒绝升级。"
+            )
+    elif ui2_files and not console_files:
         raise FrontendContractError(
-            "控制台文件数量与契约签章不一致"
-            f"（签章 {stamp.get('console_files')} ≠ 实际 {len(console_files)}）。已拒绝升级。"
+            "ui2 产物未签章（签章无 ui2 指纹且无旧 console 面）："
+            "无法确认 ui2 与后端属于同一次构建，已拒绝升级。"
         )
     if version is not None and str(stamp.get("frontend_version") or "") != str(version):
         raise FrontendContractError(
@@ -216,7 +290,9 @@ def verify_package(zip_file: Any, version: str) -> Dict[str, Any]:
     payload: Dict[str, bytes] = {}
     for name in names:
         normalized = name.replace("\\", "/")
-        if normalized.startswith("console/") or normalized == BACKEND_SOURCE_RELPATH:
+        if (normalized.startswith(("console/", "ui2-workbench/"))
+                or normalized in (BACKEND_SOURCE_RELPATH,
+                                  FRONTEND_CONTRACT_RELPATH)):
             payload[normalized] = zip_file.read(name)
     return verify_console_set(payload, version=version, source="升级包")
 
@@ -224,20 +300,24 @@ def verify_package(zip_file: Any, version: str) -> Dict[str, Any]:
 def verify_installed(app_root: Path | str) -> Tuple[bool, Dict[str, Any], str]:
     """校验安装目录。返回 ``(是否适用, 签章, 说明)``。
 
-    安装根没有 ``console/`` 时视为纯开发布局，不适用（返回 False），
-    但调用方必须把 ``not_applicable`` 记进 ledger，不能静默。
+    安装根既无 ``console/`` 也无 ``ui2-workbench/`` 时视为纯开发
+    布局，不适用（返回 False），但调用方必须把
+    ``not_applicable`` 记进 ledger，不能静默。
     """
     root = Path(app_root)
-    console_dir = root / "console"
-    if not console_dir.is_dir():
-        return False, {}, "安装根没有 console/（开发/便携布局），前后端契约门禁不适用"
+    if not (root / "console").is_dir() and not (root / "ui2-workbench").is_dir():
+        return False, {}, "安装根没有 console/ 与 ui2-workbench/（开发/便携布局），前后端契约门禁不适用"
     files: Dict[str, bytes] = {}
-    for path in console_dir.rglob("*"):
-        if path.is_file():
-            files[path.relative_to(root).as_posix()] = path.read_bytes()
-    backend_path = root / BACKEND_SOURCE_RELPATH
-    if backend_path.is_file():
-        files[BACKEND_SOURCE_RELPATH] = backend_path.read_bytes()
+    for tree in ("console", "ui2-workbench"):
+        tree_dir = root / tree
+        if tree_dir.is_dir():
+            for path in tree_dir.rglob("*"):
+                if path.is_file():
+                    files[path.relative_to(root).as_posix()] = path.read_bytes()
+    for rel in (FRONTEND_CONTRACT_RELPATH, BACKEND_SOURCE_RELPATH):
+        target = root / rel
+        if target.is_file():
+            files[rel] = target.read_bytes()
     stamp = verify_console_set(files, source="安装目录")
     return True, stamp, ""
 

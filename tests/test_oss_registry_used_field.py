@@ -85,7 +85,7 @@ def test_scanner_detects_guarded_imports():
     2026-09-13 初版把 mem0 / langgraph 误判为「零引用」的同款错误。
     """
     roots = _src_import_roots()
-    assert "langgraph" in roots, "扫描器看不到 src/ai/langgraph_workflow.py 里的受保护导入"
+    assert "langgraph" not in roots, "langgraph shadow 已于 B-15 删除，src/ 不应再有其导入"
     assert "mem0" in roots, "扫描器看不到 src/knowledge/memory.py 里的受保护导入"
     assert "langfuse" not in roots, "langfuse 已于 2026-12-17 P0-2 删除，src/ 不应再有其导入"
     assert "phoenix" not in roots, "phoenix guarded import 随遗留包删除，src/ 不应再有其导入"

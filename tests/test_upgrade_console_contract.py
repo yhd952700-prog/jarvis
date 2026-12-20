@@ -13,6 +13,7 @@ from src.upgrade import PreflightError, UpgradeConfig, UpgradeManager, LocalDire
 from src.upgrade.console_contract import (
     CONTRACT_RELPATH,
     CONTRACT_SCHEMA,
+    FRONTEND_CONTRACT_RELPATH,
     FrontendContractError,
     build_stamp,
     console_fingerprint,
@@ -180,3 +181,83 @@ def test_manager_refuses_package_without_console(tmp_path: Path) -> None:
     assert not (root / "upgrade-backups").exists() or not any(
         (root / "upgrade-backups").iterdir()
     )
+
+
+UI2 = {"ui2-workbench/index.html": b"<html>ui2</html>",
+       "ui2-workbench/app.js": b"console.log(2)"}
+
+
+def _ui2_package(tmp_path: Path, *, version: str = "0.2.0",
+                 ui2=UI2, console=None) -> Path:
+    files = dict(ui2)
+    if console:
+        files.update(console)
+    files["src/gateway/contract.py"] = BACKEND
+    stamp = build_stamp(
+        console or {},
+        backend_contract=read_backend_contract_from_source(BACKEND),
+        version=version, ui2_files=ui2)
+    stamp_text = json.dumps(stamp).encode("utf-8")
+    files[FRONTEND_CONTRACT_RELPATH] = stamp_text
+    if console:
+        files[CONTRACT_RELPATH] = stamp_text
+    path = tmp_path / f"jarvis-ui2-{version}.zip"
+    with zipfile.ZipFile(path, "w") as zf:
+        for name, data in files.items():
+            zf.writestr(name, data)
+    return path
+
+
+def test_ui2_only_package_passes(tmp_path: Path) -> None:
+    """console 退役步4：ui2-only 包（无旧 console）可验。"""
+    stamp = _verify(_ui2_package(tmp_path))
+    assert stamp["ui2_files"] == len(UI2)
+    assert "console_fingerprint" not in stamp
+
+
+def test_both_faces_package_passes_and_mirror_drift_refused(
+        tmp_path: Path) -> None:
+    path = _ui2_package(tmp_path, console=CONSOLE)
+    stamp = _verify(path)
+    assert stamp["console_files"] == len(CONSOLE)
+    assert stamp["ui2_files"] == len(UI2)
+    with zipfile.ZipFile(path) as zf:
+        files = {n: zf.read(n) for n in zf.namelist()}
+    files[CONTRACT_RELPATH] = b"{}"
+    path.unlink()
+    with zipfile.ZipFile(path, "w") as zf:
+        for name, data in files.items():
+            zf.writestr(name, data)
+    with pytest.raises(FrontendContractError, match="两处契约签章不一致"):
+        _verify(path)
+
+
+def test_ui2_tamper_refused(tmp_path: Path) -> None:
+    path = _ui2_package(tmp_path)
+    with zipfile.ZipFile(path) as zf:
+        files = {n: zf.read(n) for n in zf.namelist()}
+    files["ui2-workbench/app.js"] = b"tampered"
+    path.unlink()
+    with zipfile.ZipFile(path, "w") as zf:
+        for name, data in files.items():
+            zf.writestr(name, data)
+    with pytest.raises(FrontendContractError, match="ui2 产物与契约签章不匹配"):
+        _verify(path)
+
+
+def test_installed_ui2_only_tree_applicable(tmp_path: Path) -> None:
+    root = tmp_path / "app"
+    for name, data in UI2.items():
+        target = root / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+    (root / "src" / "gateway").mkdir(parents=True)
+    (root / "src" / "gateway" / "contract.py").write_text(
+        BACKEND, encoding="utf-8")
+    stamp = build_stamp({}, backend_contract="1", version="0.2.0",
+                        ui2_files=UI2)
+    (root / FRONTEND_CONTRACT_RELPATH).write_text(
+        json.dumps(stamp), encoding="utf-8")
+    applicable, read_back, _note = verify_installed(root)
+    assert applicable is True
+    assert read_back["ui2_files"] == len(UI2)

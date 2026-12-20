@@ -3,7 +3,8 @@
 Modules adapted from NousResearch/hermes-agent
 (commit f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785, MIT): bounded
 curated memory (kernel-backed, Space-isolated), skill-draft
-validation, terminal-text sanitizing, and tool-argument coercion.
+validation, terminal-text sanitizing, tool-argument coercion, and
+the session lifecycle model (chat_sessions sole persistence).
 All three feature flags default ON; explicit 0/false/no/off is the
 per-module rollback. Skill-draft parse/scan validation also runs in
 the draft chain (src/gateway/skill_draft_chain.py), ON by default
@@ -27,6 +28,10 @@ from .bounded_memory import (
     memory_enabled,
     parse_curated,
     scan_memory_content,
+)
+from .session_lifecycle import (
+    safe_session_filename_component,
+    session_lifecycle_enabled,
 )
 from .skill_draft import (
     HermesSkillDraftDisabled,
@@ -69,6 +74,8 @@ __all__ = [
     "curated_render",
     "curated_snapshot",
     "memory_enabled",
+    "safe_session_filename_component",
+    "session_lifecycle_enabled",
     "parse_curated",
     "parse_skill_markdown",
     "reject_skill_draft",

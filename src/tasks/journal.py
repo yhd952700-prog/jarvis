@@ -4,8 +4,8 @@
 
 * **执行 journal**（`ExecutionJournal`，由 `ExecutionEngine` 写入）：记录
   goal 执行过程中的 execution/task 事件。恢复扫描读它。
-* **任务 journal**（同一个 `ExecutionJournal` 类，另一份文件）：记录 taskiq
-  任务的幂等键与结果，防止队列重投递把同一次副作用执行两遍。
+* **任务 journal**（同一个 `ExecutionJournal` 类，另一份文件）：记录
+  任务幂等键与结果，防止重投递把同一次副作用执行两遍。
 
 两者都是 append-only SQLite（DELETE journal，无 mmap），多进程共享同一文件是安全的。
 

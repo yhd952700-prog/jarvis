@@ -54,7 +54,7 @@ from .policy import require_bearer_payload, require_bearer_payload_allow_locked
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/v1/auth", tags=["auth"])
+router = APIRouter(prefix="/v1/auth", tags=["auth"], deprecated=True)
 
 #: 环境变量：闲置超时（秒）。环境变量权威，优先于持久化设置文件；
 #: 未设时读设置文件；都没有时用默认值。0 = 关闭闲置锁。

@@ -39,7 +39,7 @@ Gap kinds:
     cover the chain tail.
 
 Run as ``python -m src.workflow.audit_reconciliation`` (nightly cron) or
-via the ``audit_reconciliation_nightly`` taskiq task (03:30 daily).
+via the ``jarvis.system.audit_reconciliation`` LocalScheduler job (03:30 UTC daily).
 Exit code: 0 = no critical gaps, 2 = critical gaps found, 1 = error.
 """
 from __future__ import annotations

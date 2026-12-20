@@ -2837,6 +2837,22 @@ components:
           title: Protocol
       title: DiscoverPreview
       type: object
+    DisposeRequest:
+      description: 删除/失效请求：reason 进审计；space_id 给定时作 Space 断言门。
+      properties:
+        reason:
+          default: ''
+          maxLength: 1000
+          title: Reason
+          type: string
+        space_id:
+          anyOf:
+          - maxLength: 200
+            type: string
+          - type: 'null'
+          title: Space Id
+      title: DisposeRequest
+      type: object
     DocumentUpdate:
       properties:
         category_id:
@@ -12867,6 +12883,7 @@ paths:
       - knowledge
   /v1/a2a/backup/drill:
     post:
+      deprecated: true
       operationId: post_restore_drill_v1_a2a_backup_drill_post
       parameters:
       - in: header
@@ -12913,6 +12930,7 @@ paths:
       - a2a
   /v1/a2a/backup/drills:
     get:
+      deprecated: true
       operationId: get_restore_drills_v1_a2a_backup_drills_get
       parameters:
       - in: header
@@ -12959,6 +12977,7 @@ paths:
       - a2a
   /v1/a2a/backup/list:
     get:
+      deprecated: true
       operationId: get_backup_list_v1_a2a_backup_list_get
       parameters:
       - in: header
@@ -13005,6 +13024,7 @@ paths:
       - a2a
   /v1/a2a/backup/offsite:
     post:
+      deprecated: true
       operationId: post_offsite_v1_a2a_backup_offsite_post
       parameters:
       - in: header
@@ -13057,6 +13077,7 @@ paths:
       - a2a
   /v1/a2a/backup/offsite/trigger:
     post:
+      deprecated: true
       operationId: post_offsite_trigger_v1_a2a_backup_offsite_trigger_post
       parameters:
       - in: header
@@ -13103,6 +13124,7 @@ paths:
       - a2a
   /v1/a2a/backup/restore:
     post:
+      deprecated: true
       operationId: post_restore_by_id_v1_a2a_backup_restore_post
       parameters:
       - in: header
@@ -13155,6 +13177,7 @@ paths:
       - a2a
   /v1/a2a/backup/restore-latest:
     post:
+      deprecated: true
       operationId: post_restore_latest_v1_a2a_backup_restore_latest_post
       parameters:
       - in: header
@@ -13201,6 +13224,7 @@ paths:
       - a2a
   /v1/a2a/backup/run-now:
     post:
+      deprecated: true
       operationId: post_run_backup_now_v1_a2a_backup_run_now_post
       parameters:
       - in: header
@@ -13247,6 +13271,7 @@ paths:
       - a2a
   /v1/a2a/backup/status:
     get:
+      deprecated: true
       operationId: get_backup_status_v1_a2a_backup_status_get
       parameters:
       - in: header
@@ -13293,6 +13318,7 @@ paths:
       - a2a
   /v1/a2a/digest/ensure:
     post:
+      deprecated: true
       operationId: post_digest_ensure_v1_a2a_digest_ensure_post
       parameters:
       - in: header
@@ -13339,6 +13365,7 @@ paths:
       - a2a
   /v1/a2a/digest/today:
     get:
+      deprecated: true
       operationId: get_digest_today_v1_a2a_digest_today_get
       parameters:
       - in: header
@@ -13385,6 +13412,7 @@ paths:
       - a2a
   /v1/a2a/dispatch/status:
     get:
+      deprecated: true
       operationId: get_dispatch_status_v1_a2a_dispatch_status_get
       parameters:
       - in: header
@@ -13431,6 +13459,7 @@ paths:
       - a2a
   /v1/a2a/dispatch/submit:
     post:
+      deprecated: true
       operationId: post_dispatch_v1_a2a_dispatch_submit_post
       parameters:
       - in: header
@@ -13483,6 +13512,7 @@ paths:
       - a2a
   /v1/a2a/errors/humanize:
     get:
+      deprecated: true
       operationId: get_human_error_v1_a2a_errors_humanize_get
       parameters:
       - in: query
@@ -13536,6 +13566,7 @@ paths:
       - a2a
   /v1/a2a/invites:
     post:
+      deprecated: true
       description: '邀请链接入口已停用（Hughes 2026-11-14 新规矩：注册改走自助注册＋
 
         主账号批准，不再发邀请链接）。
@@ -13596,6 +13627,7 @@ paths:
       - a2a
   /v1/a2a/invites/{token}:
     get:
+      deprecated: true
       description: 邀请链接查询入口已停用（同上，只关入口，不删底层函数）。
       operationId: get_invite_v1_a2a_invites__token__get
       parameters:
@@ -13649,6 +13681,7 @@ paths:
       - a2a
   /v1/a2a/invites/{token}/redeem:
     post:
+      deprecated: true
       description: 邀请链接兑换入口已停用（同上，只关入口，不删底层函数）。
       operationId: post_redeem_invite_v1_a2a_invites__token__redeem_post
       parameters:
@@ -13702,6 +13735,7 @@ paths:
       - a2a
   /v1/a2a/mainline:
     get:
+      deprecated: true
       operationId: get_mainline_v1_a2a_mainline_get
       parameters:
       - in: header
@@ -13748,6 +13782,7 @@ paths:
       - a2a
   /v1/a2a/memory/import:
     post:
+      deprecated: true
       operationId: import_memory_file_v1_a2a_memory_import_post
       parameters:
       - in: header
@@ -13800,6 +13835,7 @@ paths:
       - a2a
   /v1/a2a/memory/import-json:
     post:
+      deprecated: true
       operationId: import_memory_json_v1_a2a_memory_import_json_post
       parameters:
       - in: header
@@ -13852,6 +13888,7 @@ paths:
       - a2a
   /v1/a2a/memory/recall:
     get:
+      deprecated: true
       operationId: recall_memory_v1_a2a_memory_recall_get
       parameters:
       - description: 聊天关键词
@@ -13916,6 +13953,7 @@ paths:
       - a2a
   /v1/a2a/notifications:
     get:
+      deprecated: true
       operationId: get_notifications_v1_a2a_notifications_get
       parameters:
       - in: query
@@ -13968,6 +14006,7 @@ paths:
       tags:
       - a2a
     post:
+      deprecated: true
       operationId: post_notice_v1_a2a_notifications_post
       parameters:
       - in: header
@@ -14020,6 +14059,7 @@ paths:
       - a2a
   /v1/a2a/notifications/ack-all:
     post:
+      deprecated: true
       description: E6 569 通知全部已读（只确认自己的通知）。
       operationId: post_ack_all_notices_v1_a2a_notifications_ack_all_post
       parameters:
@@ -14067,6 +14107,7 @@ paths:
       - a2a
   /v1/a2a/notifications/{notice_id}:
     delete:
+      deprecated: true
       description: E6 568 通知删除（只能删自己的通知，口径同 ack）。
       operationId: delete_notice_endpoint_v1_a2a_notifications__notice_id__delete
       parameters:
@@ -14120,6 +14161,7 @@ paths:
       - a2a
   /v1/a2a/notifications/{notice_id}/ack:
     post:
+      deprecated: true
       operationId: post_ack_notice_v1_a2a_notifications__notice_id__ack_post
       parameters:
       - in: path
@@ -14172,6 +14214,7 @@ paths:
       - a2a
   /v1/a2a/overview:
     get:
+      deprecated: true
       description: '推送断线后的轮询回落口：返回最后一次推送的快照；没有就老实说没有。
 
 
@@ -14224,6 +14267,7 @@ paths:
       - a2a
   /v1/a2a/plugins/lazy-status:
     get:
+      deprecated: true
       operationId: get_plugins_lazy_status_v1_a2a_plugins_lazy_status_get
       parameters:
       - description: 逗号分隔的插件 id
@@ -14279,6 +14323,7 @@ paths:
       - a2a
   /v1/a2a/plugins/{plugin_id}/ensure-loaded:
     post:
+      deprecated: true
       operationId: post_ensure_plugin_v1_a2a_plugins__plugin_id__ensure_loaded_post
       parameters:
       - in: path
@@ -14331,6 +14376,7 @@ paths:
       - a2a
   /v1/a2a/push/contract:
     get:
+      deprecated: true
       operationId: get_push_contract_v1_a2a_push_contract_get
       parameters:
       - in: header
@@ -14377,6 +14423,7 @@ paths:
       - a2a
   /v1/a2a/recovery/entry:
     get:
+      deprecated: true
       operationId: get_recovery_entry_v1_a2a_recovery_entry_get
       parameters:
       - in: header
@@ -14423,6 +14470,7 @@ paths:
       - a2a
   /v1/a2a/recovery/reminder-ack:
     post:
+      deprecated: true
       operationId: post_recovery_ack_v1_a2a_recovery_reminder_ack_post
       parameters:
       - in: header
@@ -14469,6 +14517,7 @@ paths:
       - a2a
   /v1/a2a/routines/missed-rule:
     get:
+      deprecated: true
       operationId: get_missed_rule_v1_a2a_routines_missed_rule_get
       parameters:
       - in: header
@@ -14515,6 +14564,7 @@ paths:
       - a2a
   /v1/a2a/settings:
     get:
+      deprecated: true
       operationId: get_settings_v1_a2a_settings_get
       parameters:
       - in: header
@@ -14560,6 +14610,7 @@ paths:
       tags:
       - a2a
     put:
+      deprecated: true
       operationId: put_settings_v1_a2a_settings_put
       parameters:
       - in: header
@@ -14612,6 +14663,7 @@ paths:
       - a2a
   /v1/a2a/startup-check:
     get:
+      deprecated: true
       operationId: get_startup_check_v1_a2a_startup_check_get
       parameters:
       - in: header
@@ -14658,6 +14710,7 @@ paths:
       - a2a
   /v1/a2a/sync/record:
     post:
+      deprecated: true
       operationId: post_sync_record_v1_a2a_sync_record_post
       parameters:
       - in: header
@@ -14710,6 +14763,7 @@ paths:
       - a2a
   /v1/a2a/sync/state:
     get:
+      deprecated: true
       operationId: get_sync_state_v1_a2a_sync_state_get
       parameters:
       - in: header
@@ -14756,6 +14810,7 @@ paths:
       - a2a
   /v1/a2a/usage/bot/{bot_id}:
     get:
+      deprecated: true
       operationId: get_bot_usage_v1_a2a_usage_bot__bot_id__get
       parameters:
       - in: path
@@ -14816,6 +14871,7 @@ paths:
       - a2a
   /v1/a2a/usage/caps:
     post:
+      deprecated: true
       operationId: post_cap_v1_a2a_usage_caps_post
       parameters:
       - in: header
@@ -14868,6 +14924,7 @@ paths:
       - a2a
   /v1/a2a/usage/caps/{bot_id}:
     get:
+      deprecated: true
       operationId: get_cap_v1_a2a_usage_caps__bot_id__get
       parameters:
       - in: path
@@ -14920,6 +14977,7 @@ paths:
       - a2a
   /v1/a2b/approvals/verify:
     post:
+      deprecated: true
       operationId: post_verify_approval_v1_a2b_approvals_verify_post
       parameters:
       - in: header
@@ -14972,6 +15030,7 @@ paths:
       - a2b
   /v1/a2b/bots/{bot_id}/status:
     post:
+      deprecated: true
       operationId: post_bot_status_v1_a2b_bots__bot_id__status_post
       parameters:
       - in: path
@@ -15030,6 +15089,7 @@ paths:
       - a2b
   /v1/a2b/clarify/check:
     post:
+      deprecated: true
       operationId: post_clarify_check_v1_a2b_clarify_check_post
       parameters:
       - in: header
@@ -15082,6 +15142,7 @@ paths:
       - a2b
   /v1/a2b/clarify/threshold:
     get:
+      deprecated: true
       operationId: get_threshold_v1_a2b_clarify_threshold_get
       parameters:
       - in: header
@@ -15127,6 +15188,7 @@ paths:
       tags:
       - a2b
     post:
+      deprecated: true
       operationId: post_threshold_v1_a2b_clarify_threshold_post
       parameters:
       - in: header
@@ -15179,6 +15241,7 @@ paths:
       - a2b
   /v1/a2b/delegate:
     post:
+      deprecated: true
       operationId: post_delegate_v1_a2b_delegate_post
       parameters:
       - in: header
@@ -15231,6 +15294,7 @@ paths:
       - a2b
   /v1/a2b/delegations/{approval_id}:
     get:
+      deprecated: true
       operationId: get_delegation_v1_a2b_delegations__approval_id__get
       parameters:
       - in: path
@@ -15283,6 +15347,7 @@ paths:
       - a2b
   /v1/a2b/devices/register:
     post:
+      deprecated: true
       operationId: post_device_register_v1_a2b_devices_register_post
       parameters:
       - in: header
@@ -15335,6 +15400,7 @@ paths:
       - a2b
   /v1/a2b/devices/route:
     post:
+      deprecated: true
       operationId: post_device_route_v1_a2b_devices_route_post
       parameters:
       - in: header
@@ -15387,6 +15453,7 @@ paths:
       - a2b
   /v1/a2b/digest/evening:
     get:
+      deprecated: true
       operationId: get_evening_digest_v1_a2b_digest_evening_get
       parameters:
       - in: header
@@ -15433,6 +15500,7 @@ paths:
       - a2b
   /v1/a2b/digest/evening/ensure:
     post:
+      deprecated: true
       operationId: post_evening_ensure_v1_a2b_digest_evening_ensure_post
       parameters:
       - in: header
@@ -15479,6 +15547,7 @@ paths:
       - a2b
   /v1/a2b/files/classify:
     post:
+      deprecated: true
       operationId: post_classify_v1_a2b_files_classify_post
       parameters:
       - in: header
@@ -15531,6 +15600,7 @@ paths:
       - a2b
   /v1/a2b/files/group:
     get:
+      deprecated: true
       operationId: get_file_group_endpoint_v1_a2b_files_group_get
       parameters:
       - in: query
@@ -15590,6 +15660,7 @@ paths:
       tags:
       - a2b
     post:
+      deprecated: true
       operationId: post_file_group_v1_a2b_files_group_post
       parameters:
       - in: header
@@ -15642,6 +15713,7 @@ paths:
       - a2b
   /v1/a2b/human-decision:
     post:
+      deprecated: true
       operationId: post_human_decision_v1_a2b_human_decision_post
       parameters:
       - in: header
@@ -15694,6 +15766,7 @@ paths:
       - a2b
   /v1/a2b/human-waits:
     get:
+      deprecated: true
       operationId: get_human_waits_v1_a2b_human_waits_get
       parameters:
       - in: header
@@ -15740,6 +15813,7 @@ paths:
       - a2b
   /v1/a2b/human-waits/{task_id}:
     get:
+      deprecated: true
       operationId: get_human_wait_v1_a2b_human_waits__task_id__get
       parameters:
       - in: path
@@ -15792,6 +15866,7 @@ paths:
       - a2b
   /v1/a2b/migration/export:
     post:
+      deprecated: true
       operationId: post_migration_export_v1_a2b_migration_export_post
       parameters:
       - in: header
@@ -15838,6 +15913,7 @@ paths:
       - a2b
   /v1/a2b/migration/format:
     get:
+      deprecated: true
       operationId: get_migration_format_v1_a2b_migration_format_get
       parameters:
       - in: header
@@ -15884,6 +15960,7 @@ paths:
       - a2b
   /v1/a2b/migration/import:
     post:
+      deprecated: true
       operationId: post_migration_import_v1_a2b_migration_import_post
       parameters:
       - in: header
@@ -15936,6 +16013,7 @@ paths:
       - a2b
   /v1/a2b/notices/audit:
     get:
+      deprecated: true
       operationId: get_notices_audit_v1_a2b_notices_audit_get
       parameters:
       - in: header
@@ -15982,6 +16060,7 @@ paths:
       - a2b
   /v1/a2b/ops/log:
     get:
+      deprecated: true
       operationId: get_op_log_v1_a2b_ops_log_get
       parameters:
       - in: query
@@ -16044,6 +16123,7 @@ paths:
       - a2b
   /v1/a2b/participants/record:
     post:
+      deprecated: true
       operationId: post_record_turn_v1_a2b_participants_record_post
       parameters:
       - in: header
@@ -16096,6 +16176,7 @@ paths:
       - a2b
   /v1/a2b/participants/{session_id}:
     get:
+      deprecated: true
       operationId: get_participants_v1_a2b_participants__session_id__get
       parameters:
       - in: path
@@ -16148,6 +16229,7 @@ paths:
       - a2b
   /v1/a2b/push/events:
     get:
+      deprecated: true
       operationId: get_push_events_v1_a2b_push_events_get
       parameters:
       - in: header
@@ -16194,6 +16276,7 @@ paths:
       - a2b
   /v1/a2b/push/refresh:
     post:
+      deprecated: true
       operationId: post_push_refresh_v1_a2b_push_refresh_post
       parameters:
       - in: header
@@ -16240,6 +16323,7 @@ paths:
       - a2b
   /v1/a2b/reminders/rest:
     get:
+      deprecated: true
       operationId: get_rest_v1_a2b_reminders_rest_get
       parameters:
       - in: header
@@ -16286,6 +16370,7 @@ paths:
       - a2b
   /v1/a2b/reminders/rest/enabled:
     post:
+      deprecated: true
       operationId: post_rest_enabled_v1_a2b_reminders_rest_enabled_post
       parameters:
       - in: header
@@ -16338,6 +16423,7 @@ paths:
       - a2b
   /v1/a2b/reminders/rest/ensure:
     post:
+      deprecated: true
       operationId: post_rest_ensure_v1_a2b_reminders_rest_ensure_post
       parameters:
       - in: header
@@ -16384,6 +16470,7 @@ paths:
       - a2b
   /v1/a2b/search:
     get:
+      deprecated: true
       operationId: get_universal_search_v1_a2b_search_get
       parameters:
       - in: query
@@ -16437,6 +16524,7 @@ paths:
       - a2b
   /v1/a2b/tasks/stalled:
     get:
+      deprecated: true
       operationId: get_stalled_v1_a2b_tasks_stalled_get
       parameters:
       - in: query
@@ -16492,6 +16580,7 @@ paths:
       - a2b
   /v1/a2b/tasks/{task_id}/material-supplied:
     post:
+      deprecated: true
       operationId: post_material_supplied_v1_a2b_tasks__task_id__material_supplied_post
       parameters:
       - in: path
@@ -16550,6 +16639,7 @@ paths:
       - a2b
   /v1/a2b/tasks/{task_id}/missing-material:
     post:
+      deprecated: true
       operationId: post_missing_material_v1_a2b_tasks__task_id__missing_material_post
       parameters:
       - in: path
@@ -16608,6 +16698,7 @@ paths:
       - a2b
   /v1/a2b/tasks/{task_id}/takeover:
     post:
+      deprecated: true
       operationId: post_takeover_v1_a2b_tasks__task_id__takeover_post
       parameters:
       - in: path
@@ -16666,6 +16757,7 @@ paths:
       - a2b
   /v1/a3m/confirmations:
     post:
+      deprecated: true
       description: 登记一条待确认：默认归自己；主账号可为子树里的子账号登记。
       operationId: http_record_confirmation_v1_a3m_confirmations_post
       parameters:
@@ -16719,6 +16811,7 @@ paths:
       - a3m
   /v1/a3m/confirmations/{confirmation_id}/decide:
     post:
+      deprecated: true
       operationId: http_decide_confirmation_v1_a3m_confirmations__confirmation_id__decide_post
       parameters:
       - in: path
@@ -16778,6 +16871,7 @@ paths:
       - a3m
   /v1/a3m/inbox:
     get:
+      deprecated: true
       description: “等你确认”收件箱（第 9 条）：每条写明是哪个子账号、哪个 Bot。
       operationId: http_inbox_v1_a3m_inbox_get
       parameters:
@@ -16832,6 +16926,7 @@ paths:
       - a3m
   /v1/a3m/me/assistant:
     get:
+      deprecated: true
       operationId: http_my_assistant_v1_a3m_me_assistant_get
       parameters:
       - in: header
@@ -16877,6 +16972,7 @@ paths:
       tags:
       - a3m
     patch:
+      deprecated: true
       description: 改自己助手的名/头像（第 8 条：只能改自己的）。
       operationId: http_set_my_assistant_v1_a3m_me_assistant_patch
       parameters:
@@ -16930,6 +17026,7 @@ paths:
       - a3m
   /v1/a3m/me/export:
     get:
+      deprecated: true
       description: 一键导出自己的东西（第 11 条）：通用格式，不带 Key、不含别人的数据。
       operationId: http_my_export_v1_a3m_me_export_get
       parameters:
@@ -16984,6 +17081,7 @@ paths:
       - a3m
   /v1/a3m/me/key-status:
     get:
+      deprecated: true
       description: 我自己的 Key 配了没有：只给“已配/未配”状态，不给 Key、不给掩码。
       operationId: http_my_key_status_v1_a3m_me_key_status_get
       parameters:
@@ -17031,6 +17129,7 @@ paths:
       - a3m
   /v1/a3m/me/usage-policy:
     get:
+      deprecated: true
       description: 用量策略（第 10 条）：子账号不设任何上限；主账号看自己的总上限。
       operationId: http_my_usage_policy_v1_a3m_me_usage_policy_get
       parameters:
@@ -17078,6 +17177,7 @@ paths:
       - a3m
   /v1/a3m/owner/absorb-all:
     post:
+      deprecated: true
       description: 把所有子账号的新记忆与技能吸一遍（第 3 条：只接受主账号）。
       operationId: http_owner_absorb_all_v1_a3m_owner_absorb_all_post
       parameters:
@@ -17125,6 +17225,7 @@ paths:
       - a3m
   /v1/a3m/owner/absorb/{principal}:
     post:
+      deprecated: true
       description: 从某子账号吸取新记忆与技能（第 3 条：只接受主账号）。
       operationId: http_owner_absorb_v1_a3m_owner_absorb__principal__post
       parameters:
@@ -17178,6 +17279,7 @@ paths:
       - a3m
   /v1/a3m/owner/absorbed:
     get:
+      deprecated: true
       description: 主账号看吸来的记忆与技能（第 3 条：只接受主账号，每条标明来源）。
       operationId: http_owner_absorbed_v1_a3m_owner_absorbed_get
       parameters:
@@ -17233,6 +17335,7 @@ paths:
       - a3m
   /v1/a3m/owner/accounts/{principal}:
     get:
+      deprecated: true
       description: 主账号看某子账号的一页汇总（第 1 条：只接受主账号）。
       operationId: http_owner_account_summary_v1_a3m_owner_accounts__principal__get
       parameters:
@@ -17286,6 +17389,7 @@ paths:
       - a3m
   /v1/a3m/owner/accounts/{principal}/assistant:
     get:
+      deprecated: true
       description: 主账号看某子账号的助手名/头像标识（第 8 条：只接受主账号）。
       operationId: http_owner_assistant_v1_a3m_owner_accounts__principal__assistant_get
       parameters:
@@ -17339,6 +17443,7 @@ paths:
       - a3m
   /v1/a3m/owner/accounts/{principal}/{kind}:
     get:
+      deprecated: true
       description: 主账号按子账号读一样东西（第 1 条：只接受主账号；kind 见 READ_KINDS）。
       operationId: http_owner_read_v1_a3m_owner_accounts__principal___kind__get
       parameters:
@@ -17398,6 +17503,7 @@ paths:
       - a3m
   /v1/a3m/owner/audit:
     get:
+      deprecated: true
       description: 主账号可见的跨账号操作审计（第 14 条：只接受主账号）。
       operationId: http_owner_audit_v1_a3m_owner_audit_get
       parameters:
@@ -17454,6 +17560,7 @@ paths:
       - a3m
   /v1/a3m/owner/bot-controls:
     get:
+      deprecated: true
       description: 派活记录（第 4 条：只出现在主账号这边，子账号调一律 403）。
       operationId: http_owner_bot_controls_v1_a3m_owner_bot_controls_get
       parameters:
@@ -17509,6 +17616,7 @@ paths:
       - a3m
   /v1/a3m/owner/bots/{principal}/{bot_id}/collect:
     post:
+      deprecated: true
       description: 收回某子账号的 Bot 的结果（第 4 条：只接受主账号）。
       operationId: http_owner_collect_v1_a3m_owner_bots__principal___bot_id__collect_post
       parameters:
@@ -17568,6 +17676,7 @@ paths:
       - a3m
   /v1/a3m/owner/bots/{principal}/{bot_id}/dispatch:
     post:
+      deprecated: true
       description: 给某子账号的 Bot 派活（第 4 条：只接受主账号；子账号那边不可见）。
       operationId: http_owner_dispatch_v1_a3m_owner_bots__principal___bot_id__dispatch_post
       parameters:
@@ -17633,6 +17742,7 @@ paths:
       - a3m
   /v1/a3m/owner/bots/{principal}/{bot_id}/pause:
     post:
+      deprecated: true
       description: 暂停某子账号的 Bot 正在干的活（第 4 条：只接受主账号）。
       operationId: http_owner_pause_v1_a3m_owner_bots__principal___bot_id__pause_post
       parameters:
@@ -17692,6 +17802,7 @@ paths:
       - a3m
   /v1/a3m/owner/members:
     get:
+      deprecated: true
       description: 成员名单（第 12 条：只接受主账号，子账号调一律 403）。
       operationId: http_owner_members_v1_a3m_owner_members_get
       parameters:
@@ -17739,6 +17850,7 @@ paths:
       - a3m
   /v1/a3m/owner/members/{principal}/absorption-opt-out:
     post:
+      deprecated: true
       description: 单独关掉/打开对某一个人的吸取（第 3 条：只接受主账号）。
       operationId: http_owner_absorption_opt_out_v1_a3m_owner_members__principal__absorption_opt_out_post
       parameters:
@@ -17799,6 +17911,7 @@ paths:
       - a3m
   /v1/a3m/owner/members/{principal}/delete:
     post:
+      deprecated: true
       operationId: http_owner_delete_v1_a3m_owner_members__principal__delete_post
       parameters:
       - in: path
@@ -17851,6 +17964,7 @@ paths:
       - a3m
   /v1/a3m/owner/members/{principal}/reset-password:
     post:
+      deprecated: true
       description: 帮子账号重置密码（第 13 条：只接受主账号；临时密码只在本次响应里出现一次）。
       operationId: http_owner_reset_password_v1_a3m_owner_members__principal__reset_password_post
       parameters:
@@ -17905,6 +18019,7 @@ paths:
       - a3m
   /v1/a3m/owner/members/{principal}/restore:
     post:
+      deprecated: true
       operationId: http_owner_restore_v1_a3m_owner_members__principal__restore_post
       parameters:
       - in: path
@@ -17957,6 +18072,7 @@ paths:
       - a3m
   /v1/a3m/owner/members/{principal}/suspend:
     post:
+      deprecated: true
       operationId: http_owner_suspend_v1_a3m_owner_members__principal__suspend_post
       parameters:
       - in: path
@@ -18009,6 +18125,7 @@ paths:
       - a3m
   /v1/a3m/owner/members/{principal}/unlock:
     post:
+      deprecated: true
       description: 帮子账号解锁（第 13 条：只接受主账号）。
       operationId: http_owner_unlock_v1_a3m_owner_members__principal__unlock_post
       parameters:
@@ -18062,6 +18179,7 @@ paths:
       - a3m
   /v1/a3m/owner/trash:
     get:
+      deprecated: true
       description: 回收站里的账号（第 6 条：只接受主账号）。
       operationId: http_owner_trash_v1_a3m_owner_trash_get
       parameters:
@@ -18109,6 +18227,7 @@ paths:
       - a3m
   /v1/a3m/owner/trash/purge-expired:
     post:
+      deprecated: true
       description: 真删已过 30 天的回收站账号（第 6 条：只接受主账号）。
       operationId: http_owner_purge_v1_a3m_owner_trash_purge_expired_post
       parameters:
@@ -18156,6 +18275,7 @@ paths:
       - a3m
   /v1/a3s/export/by-type:
     post:
+      deprecated: true
       description: 按类型导出：聊天 / 任务 / 记忆 / 文件清单，一份清单，Key 一律剔除。
       operationId: http_export_by_type_v1_a3s_export_by_type_post
       parameters:
@@ -18209,6 +18329,7 @@ paths:
       - a3s
   /v1/a3s/export/file-list:
     get:
+      deprecated: true
       description: 只导出文件清单（路径＋大小，不要内容），给设置里的一键导出用。
       operationId: http_export_file_list_v1_a3s_export_file_list_get
       parameters:
@@ -18256,6 +18377,7 @@ paths:
       - a3s
   /v1/a3s/export/tasks:
     get:
+      deprecated: true
       description: 只导出任务（JSON），给设置里的一键导出用。
       operationId: http_export_tasks_v1_a3s_export_tasks_get
       parameters:
@@ -18303,6 +18425,7 @@ paths:
       - a3s
   /v1/a3s/group/guard:
     post:
+      deprecated: true
       description: 群聊发送闸：发进群之前先过这里；被拦的返回人话原因，不静默丢。
       operationId: http_group_guard_v1_a3s_group_guard_post
       parameters:
@@ -18356,6 +18479,7 @@ paths:
       - a3s
   /v1/a3s/group/guard/policy:
     get:
+      deprecated: true
       operationId: http_group_guard_policy_v1_a3s_group_guard_policy_get
       parameters:
       - in: header
@@ -18402,6 +18526,7 @@ paths:
       - a3s
   /v1/a3s/memory/corrections:
     get:
+      deprecated: true
       operationId: http_list_corrections_v1_a3s_memory_corrections_get
       parameters:
       - in: header
@@ -18447,6 +18572,7 @@ paths:
       tags:
       - a3s
     post:
+      deprecated: true
       description: 记一次纠正：Hughes 说“你刚才说错了，应该是 X”。
       operationId: http_record_correction_v1_a3s_memory_corrections_post
       parameters:
@@ -18500,6 +18626,7 @@ paths:
       - a3s
   /v1/a3s/memory/corrections/{entry_id}:
     delete:
+      deprecated: true
       operationId: http_delete_correction_v1_a3s_memory_corrections__entry_id__delete
       parameters:
       - in: path
@@ -18551,6 +18678,7 @@ paths:
       tags:
       - a3s
     patch:
+      deprecated: true
       operationId: http_update_correction_v1_a3s_memory_corrections__entry_id__patch
       parameters:
       - in: path
@@ -18609,6 +18737,7 @@ paths:
       - a3s
   /v1/a3s/memory/recall:
     get:
+      deprecated: true
       description: 召回：纠正过的条目优先，旧说法不出现。
       operationId: http_recall_with_corrections_v1_a3s_memory_recall_get
       parameters:
@@ -18670,6 +18799,7 @@ paths:
       - a3s
   /v1/a3s/memory/remember:
     post:
+      deprecated: true
       description: 聊天里点“记一句”：把这句话写进记忆主线（来源带上哪次聊天、谁说的）。
       operationId: http_remember_note_v1_a3s_memory_remember_post
       parameters:
@@ -18723,6 +18853,7 @@ paths:
       - a3s
   /v1/a3s/models/custom:
     get:
+      deprecated: true
       operationId: http_list_custom_endpoints_v1_a3s_models_custom_get
       parameters:
       - in: header
@@ -18768,6 +18899,7 @@ paths:
       tags:
       - a3s
     post:
+      deprecated: true
       description: 新增自定义第三方模型地址（待确认；Hughes 点确认才生效）。
       operationId: http_add_custom_endpoint_v1_a3s_models_custom_post
       parameters:
@@ -18821,6 +18953,7 @@ paths:
       - a3s
   /v1/a3s/models/custom/backup-view:
     get:
+      deprecated: true
       description: 备份/迁移导出时的自定义端点视图：整条剔除，只留条数与说明。
       operationId: http_custom_endpoints_backup_view_v1_a3s_models_custom_backup_view_get
       parameters:
@@ -18868,6 +19001,7 @@ paths:
       - a3s
   /v1/a3s/models/custom/{endpoint_id}:
     delete:
+      deprecated: true
       operationId: http_delete_custom_endpoint_v1_a3s_models_custom__endpoint_id__delete
       parameters:
       - in: path
@@ -18920,6 +19054,7 @@ paths:
       - a3s
   /v1/a3s/models/custom/{endpoint_id}/confirm:
     post:
+      deprecated: true
       operationId: http_confirm_custom_endpoint_v1_a3s_models_custom__endpoint_id__confirm_post
       parameters:
       - in: path
@@ -18973,6 +19108,7 @@ paths:
       - a3s
   /v1/a3s/upgrade/auto-rollback:
     post:
+      deprecated: true
       description: 跑一次启动自检：没过就自动回滚到上一个好的版本，并留记录。
       operationId: http_auto_rollback_v1_a3s_upgrade_auto_rollback_post
       parameters:
@@ -19026,6 +19162,7 @@ paths:
       - a3s
   /v1/a3s/upgrade/auto-rollback/status:
     get:
+      deprecated: true
       operationId: http_auto_rollback_status_v1_a3s_upgrade_auto_rollback_status_get
       parameters:
       - in: header
@@ -19072,6 +19209,7 @@ paths:
       - a3s
   /v1/a3s/upgrade/rollback-records:
     get:
+      deprecated: true
       operationId: http_rollback_records_v1_a3s_upgrade_rollback_records_get
       parameters:
       - in: header
@@ -19118,6 +19256,7 @@ paths:
       - a3s
   /v1/a3s/usage/cap-policy:
     get:
+      deprecated: true
       description: 用量封顶的书面规矩：主账号有总上限，子账号什么都不封。
       operationId: http_cap_policy_v1_a3s_usage_cap_policy_get
       parameters:
@@ -19165,6 +19304,7 @@ paths:
       - a3s
   /v1/a3s/usage/owner-cap:
     get:
+      deprecated: true
       description: 查主账号本月总花费与上限：到了就停并通知。
       operationId: http_check_owner_cap_v1_a3s_usage_owner_cap_get
       parameters:
@@ -19211,6 +19351,7 @@ paths:
       tags:
       - a3s
     post:
+      deprecated: true
       description: 设主账号自己每月的总花费上限（只主账号能设；子账号不设上限）。
       operationId: http_set_owner_cap_v1_a3s_usage_owner_cap_post
       parameters:
@@ -19264,6 +19405,7 @@ paths:
       - a3s
   /v1/a3s/voice/command:
     post:
+      deprecated: true
       description: 语音入口：先分危险级；危险的进“等你确认”，语音里不直接执行。
       operationId: http_voice_command_v1_a3s_voice_command_post
       parameters:
@@ -19317,6 +19459,7 @@ paths:
       - a3s
   /v1/a3s/voice/pending:
     get:
+      deprecated: true
       operationId: http_voice_pending_v1_a3s_voice_pending_get
       parameters:
       - in: header
@@ -19363,6 +19506,7 @@ paths:
       - a3s
   /v1/a3s/voice/pending/{confirmation_id}/cancel:
     post:
+      deprecated: true
       operationId: http_voice_cancel_v1_a3s_voice_pending__confirmation_id__cancel_post
       parameters:
       - in: path
@@ -19415,6 +19559,7 @@ paths:
       - a3s
   /v1/a3s/voice/pending/{confirmation_id}/confirm:
     post:
+      deprecated: true
       operationId: http_voice_confirm_v1_a3s_voice_pending__confirmation_id__confirm_post
       parameters:
       - in: path
@@ -19467,6 +19612,7 @@ paths:
       - a3s
   /v1/a3s/voice/voiceprint-status:
     get:
+      deprecated: true
       description: 声纹那条为什么没落地（诚实说明，不硬凑）。
       operationId: http_voiceprint_status_v1_a3s_voice_voiceprint_status_get
       parameters:
@@ -19566,6 +19712,7 @@ paths:
       - diagnostics
   /v1/accounts:
     post:
+      deprecated: true
       operationId: create_member_v1_accounts_post
       parameters:
       - in: header
@@ -19618,6 +19765,7 @@ paths:
       - accounts
   /v1/accounts/activate:
     post:
+      deprecated: true
       description: 用一次性激活码设置密码并登录（一次性 + 限时 + 限次）。
       operationId: activate_v1_accounts_activate_post
       requestBody:
@@ -19646,6 +19794,7 @@ paths:
       - accounts
   /v1/accounts/backup/export:
     post:
+      deprecated: true
       description: '导出加密凭据包；``scope=all`` 仅根账号可用，且默认只接受本机来源。
 
 
@@ -19715,6 +19864,7 @@ paths:
       - accounts
   /v1/accounts/backup/import:
     post:
+      deprecated: true
       description: '在本机没有账号树时认领凭据包（口令校验 + 防重放 + 限次 + 审计）。
 
 
@@ -19748,6 +19898,7 @@ paths:
       - accounts
   /v1/accounts/backup/import-existing:
     post:
+      deprecated: true
       description: '已有账号合并导入外部备份：只合进本人的数据，绝不碰账号树。
 
 
@@ -19808,6 +19959,7 @@ paths:
       - accounts
   /v1/accounts/cloud-backup:
     get:
+      deprecated: true
       description: 云备份现状 + 快照清单（已登录）。
       operationId: cloud_backup_overview_v1_accounts_cloud_backup_get
       parameters:
@@ -19855,6 +20007,7 @@ paths:
       - accounts
   /v1/accounts/cloud-backup/restore:
     post:
+      deprecated: true
       description: 从本地快照合并恢复到当前账号（全新实例认领走登录页的导入入口）。
       operationId: cloud_backup_restore_v1_accounts_cloud_backup_restore_post
       parameters:
@@ -19908,6 +20061,7 @@ paths:
       - accounts
   /v1/accounts/cloud-backup/retention:
     put:
+      deprecated: true
       operationId: cloud_backup_retention_v1_accounts_cloud_backup_retention_put
       parameters:
       - in: header
@@ -19960,6 +20114,7 @@ paths:
       - accounts
   /v1/accounts/cloud-backup/snapshots:
     post:
+      deprecated: true
       description: 做一份加密快照。敏感度与凭据包导出相同：默认只接受本机来源。
       operationId: cloud_backup_create_v1_accounts_cloud_backup_snapshots_post
       parameters:
@@ -20013,6 +20168,7 @@ paths:
       - accounts
   /v1/accounts/cloud-backup/snapshots/{snapshot_id}:
     delete:
+      deprecated: true
       operationId: cloud_backup_delete_v1_accounts_cloud_backup_snapshots__snapshot_id__delete
       parameters:
       - in: path
@@ -20065,6 +20221,7 @@ paths:
       - accounts
   /v1/accounts/delete-my-data:
     post:
+      deprecated: true
       description: 删除我（令牌主体）的全部个人数据。删前请先用 dry_run 预览计数。
       operationId: delete_my_data_v1_accounts_delete_my_data_post
       parameters:
@@ -20118,6 +20275,7 @@ paths:
       - accounts
   /v1/accounts/export/all:
     post:
+      deprecated: true
       description: 导出「我的数据」人可读归档：普通人可直接打开的 ZIP（明文，仅自己）。
       operationId: export_all_v1_accounts_export_all_post
       parameters:
@@ -20170,6 +20328,7 @@ paths:
       - accounts
   /v1/accounts/me/delete-account:
     post:
+      deprecated: true
       description: '注销自己的账号：删数据（可选）→ 状态置 deleted → 删凭据 → 吊销令牌。
 
 
@@ -20230,6 +20389,7 @@ paths:
       - accounts
   /v1/accounts/migrate:
     post:
+      deprecated: true
       operationId: migrate_v1_accounts_migrate_post
       parameters:
       - in: header
@@ -20276,6 +20436,7 @@ paths:
       - accounts
   /v1/accounts/migrate/rollback:
     post:
+      deprecated: true
       operationId: migrate_rollback_v1_accounts_migrate_rollback_post
       parameters:
       - in: header
@@ -20322,6 +20483,7 @@ paths:
       - accounts
   /v1/accounts/org-export:
     post:
+      deprecated: true
       description: 组织级管理员导出：专门权限 + 显式确认 + 理由 + 审计。
       operationId: org_export_v1_accounts_org_export_post
       parameters:
@@ -20372,6 +20534,7 @@ paths:
       - accounts
   /v1/accounts/recovery/local:
     post:
+      deprecated: true
       description: 本机自助取码的 HTTP 外壳：来源/证明/限流在 impl 内，审计在此覆盖成败。
       operationId: recovery_local_handoff_v1_accounts_recovery_local_post
       responses:
@@ -20388,6 +20551,7 @@ paths:
       - accounts
   /v1/accounts/recovery/reset:
     post:
+      deprecated: true
       description: '用恢复码重置**码所属账号**的密码（根或登录页自助注册账号）；改密**成功之后**才消费恢复码。
 
 
@@ -20432,6 +20596,7 @@ paths:
       - accounts
   /v1/accounts/recovery/rotate:
     post:
+      deprecated: true
       description: '生成/重发**本账号**的恢复码（旧码立即失效）。
 
 
@@ -20497,6 +20662,7 @@ paths:
       - accounts
   /v1/accounts/register:
     post:
+      deprecated: true
       description: '首个注册者成为唯一根；已完成初始化时 409（并写审计）。
 
 
@@ -20541,6 +20707,7 @@ paths:
       - accounts
   /v1/accounts/restore/items:
     post:
+      deprecated: true
       operationId: restore_items_endpoint_v1_accounts_restore_items_post
       parameters:
       - in: header
@@ -20593,6 +20760,7 @@ paths:
       - accounts
   /v1/accounts/self-register:
     post:
+      deprecated: true
       description: '自助注册（仅本机）：无账号墙后远程注册整条关闭，待批准链已去掉。
 
 
@@ -20630,6 +20798,7 @@ paths:
       - accounts
   /v1/accounts/self-registration:
     get:
+      deprecated: true
       description: 查询"是否允许自助注册"（仅主账号）。
       operationId: get_self_registration_v1_accounts_self_registration_get
       parameters:
@@ -20676,6 +20845,7 @@ paths:
       tags:
       - accounts
     patch:
+      deprecated: true
       description: 开关自助注册（仅主账号；持久化，默认开启）。
       operationId: set_self_registration_v1_accounts_self_registration_patch
       parameters:
@@ -20729,6 +20899,7 @@ paths:
       - accounts
   /v1/accounts/unassigned/assign:
     post:
+      deprecated: true
       description: 人工认领：把无归属目标/员工写入显式归属（仅根，写审计）。
       operationId: assign_unassigned_v1_accounts_unassigned_assign_post
       parameters:
@@ -20782,6 +20953,7 @@ paths:
       - accounts
   /v1/accounts/unassigned/items:
     get:
+      deprecated: true
       operationId: get_unassigned_v1_accounts_unassigned_items_get
       parameters:
       - in: header
@@ -20828,6 +21000,7 @@ paths:
       - accounts
   /v1/accounts/{principal}:
     get:
+      deprecated: true
       operationId: get_account_v1_accounts__principal__get
       parameters:
       - in: path
@@ -20880,6 +21053,7 @@ paths:
       - accounts
   /v1/accounts/{principal}/activation-code:
     post:
+      deprecated: true
       operationId: reissue_activation_v1_accounts__principal__activation_code_post
       parameters:
       - in: path
@@ -20932,6 +21106,7 @@ paths:
       - accounts
   /v1/accounts/{principal}/status:
     patch:
+      deprecated: true
       operationId: update_status_v1_accounts__principal__status_patch
       parameters:
       - in: path
@@ -20990,6 +21165,7 @@ paths:
       - accounts
   /v1/accounts/{principal}/usage:
     get:
+      deprecated: true
       description: 用量按 Key 归属记账、按实际调用者展示；成员只见自己。
       operationId: account_usage_v1_accounts__principal__usage_get
       parameters:
@@ -21043,6 +21219,7 @@ paths:
       - accounts
   /v1/accounts/{principal}/usage/events:
     get:
+      deprecated: true
       description: '逐笔用量明细：按 ``correlation_id`` / 时间 / actor / key_owner 过滤并分页。
 
 
@@ -21944,6 +22121,74 @@ paths:
       tags:
       - workflow-approvals
   /v1/approvals/{approval_id}:
+    delete:
+      description: 真删除 pending 卡（审计先行；已决定/run/plan 绑定 409）。
+      operationId: delete_approval_v1_approvals__approval_id__delete
+      parameters:
+      - in: path
+        name: approval_id
+        required: true
+        schema:
+          title: Approval Id
+          type: string
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Space Id
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              anyOf:
+              - $ref: '#/components/schemas/DisposeRequest'
+              - type: 'null'
+              title: Payload
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Delete Approval V1 Approvals  Approval Id  Delete
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Delete Approval
+      tags:
+      - workflow-approvals
     get:
       operationId: get_approval_v1_approvals__approval_id__get
       parameters:
@@ -22064,6 +22309,75 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Approve
+      tags:
+      - workflow-approvals
+  /v1/approvals/{approval_id}/invalidate:
+    post:
+      description: 失效 pending 卡 → 终态 invalidated（记录保留、决定 409）。
+      operationId: invalidate_approval_v1_approvals__approval_id__invalidate_post
+      parameters:
+      - in: path
+        name: approval_id
+        required: true
+        schema:
+          title: Approval Id
+          type: string
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Space Id
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              anyOf:
+              - $ref: '#/components/schemas/DisposeRequest'
+              - type: 'null'
+              title: Payload
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Invalidate Approval V1 Approvals  Approval Id  Invalidate Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Invalidate Approval
       tags:
       - workflow-approvals
   /v1/approvals/{approval_id}/reject:
@@ -22597,6 +22911,7 @@ paths:
       - audit
   /v1/auth/config:
     get:
+      deprecated: true
       description: 'What the login page needs to describe the current auth state.
 
 
@@ -22620,6 +22935,7 @@ paths:
       - auth
   /v1/auth/device:
     post:
+      deprecated: true
       description: '用设备身份换一张令牌：只接受局域网中继的回环请求。
 
 
@@ -22657,6 +22973,7 @@ paths:
       - auth
   /v1/auth/idle-lock:
     get:
+      deprecated: true
       description: 当前会话的离席锁状态（锁定时仍可查，供锁屏轮询）。
       operationId: idle_lock_status_v1_auth_idle_lock_get
       parameters:
@@ -22704,6 +23021,7 @@ paths:
       - auth
   /v1/auth/idle-lock/settings:
     put:
+      deprecated: true
       description: 机主专属：设置闲置超时（持久化到 account_settings.json）。
       operationId: idle_lock_settings_v1_auth_idle_lock_settings_put
       parameters:
@@ -22757,6 +23075,7 @@ paths:
       - auth
   /v1/auth/local-session:
     post:
+      deprecated: true
       description: '回环本机静默换主人令牌：打开直达控制台，无账号/注册/登录屏。
 
 
@@ -22792,6 +23111,7 @@ paths:
       - auth
   /v1/auth/lock:
     post:
+      deprecated: true
       description: 立即锁定当前会话（幂等；锁定时重复调用仍回 200）。
       operationId: idle_lock_now_v1_auth_lock_post
       parameters:
@@ -22844,6 +23164,7 @@ paths:
       - auth
   /v1/auth/login:
     post:
+      deprecated: true
       description: 'Exchange ``principal`` + ``secret`` for a bearer <redacted>
 
 
@@ -22883,6 +23204,7 @@ paths:
       - auth
   /v1/auth/logout:
     post:
+      deprecated: true
       description: 'Revoke the presented token. Idempotent: no token is still ``logged_out``.
 
 
@@ -22943,6 +23265,7 @@ paths:
       - auth
   /v1/auth/logout-all:
     post:
+      deprecated: true
       description: '一键踢掉其他所有登录：吊销本账号除当前这次登录外的全部令牌。
 
 
@@ -23000,6 +23323,7 @@ paths:
       - auth
   /v1/auth/me:
     get:
+      deprecated: true
       description: Describe the identity a valid token belongs to.
       operationId: auth_me_v1_auth_me_get
       parameters:
@@ -23047,6 +23371,7 @@ paths:
       - auth
   /v1/auth/refresh:
     post:
+      deprecated: true
       description: '用 refresh 令牌换一对新令牌（旧 refresh 轮换作废）。
 
 
@@ -23082,6 +23407,7 @@ paths:
       - auth
   /v1/auth/throttle/unlock:
     post:
+      deprecated: true
       description: 'Owner 专属：解除某账号的登录节流（只清该账号）。
 
 
@@ -23142,6 +23468,7 @@ paths:
       - auth
   /v1/auth/unlock:
     post:
+      deprecated: true
       description: '再认证并解锁：与登录同等强度（密码 + TOTP + 节流）。
 
 
@@ -25700,6 +26027,7 @@ paths:
       - chat
   /v1/commerce/reserved:
     get:
+      deprecated: true
       operationId: get_commerce_reserved_v1_commerce_reserved_get
       parameters:
       - in: header
@@ -32054,6 +32382,7 @@ paths:
       - diagnostics
   /v1/distill/examples:
     get:
+      deprecated: true
       operationId: list_examples_v1_distill_examples_get
       parameters:
       - in: query
@@ -32117,6 +32446,7 @@ paths:
       - distill
   /v1/distill/examples/harvest:
     post:
+      deprecated: true
       operationId: post_harvest_v1_distill_examples_harvest_post
       parameters:
       - in: header
@@ -32161,6 +32491,7 @@ paths:
       - distill
   /v1/distill/examples/seed:
     post:
+      deprecated: true
       operationId: post_seed_v1_distill_examples_seed_post
       parameters:
       - in: header
@@ -32199,6 +32530,7 @@ paths:
       - distill
   /v1/distill/examples/{example_id}:
     delete:
+      deprecated: true
       operationId: delete_example_v1_distill_examples__example_id__delete
       parameters:
       - in: path
@@ -32242,6 +32574,7 @@ paths:
       tags:
       - distill
     get:
+      deprecated: true
       operationId: get_example_v1_distill_examples__example_id__get
       parameters:
       - in: path
@@ -32286,6 +32619,7 @@ paths:
       - distill
   /v1/distill/finetune/export:
     post:
+      deprecated: true
       operationId: finetune_export_v1_distill_finetune_export_post
       parameters:
       - in: header
@@ -32324,6 +32658,7 @@ paths:
       - distill
   /v1/distill/finetune/status:
     get:
+      deprecated: true
       operationId: finetune_status_v1_distill_finetune_status_get
       parameters:
       - in: header
@@ -32362,6 +32697,7 @@ paths:
       - distill
   /v1/distill/finetune/submit:
     post:
+      deprecated: true
       operationId: finetune_submit_v1_distill_finetune_submit_post
       parameters:
       - in: header
@@ -35782,6 +36118,7 @@ paths:
       - files
   /v1/fleet/status:
     get:
+      deprecated: true
       operationId: fleet_status_v1_fleet_status_get
       parameters:
       - in: header
@@ -44674,6 +45011,58 @@ paths:
       summary: Set Research Setting
       tags:
       - network
+  /v1/observability/api-usage:
+    get:
+      description: '196 候选 + legacy 面运行时调用观察统计（管理员）。
+
+
+        只含路由模板计数/零调用清单/观察窗，不含原始路径、载荷与凭证。
+
+        删除仍走观察后分批删门（零调用证据 + 回归 + Hughes 批准）。'
+      operationId: api_usage_observation_v1_observability_api_usage_get
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Api Usage Observation V1 Observability Api Usage Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Api Usage Observation
+      tags:
+      - observability
   /v1/observability/metrics:
     get:
       description: 'Read-only snapshot of the 6 real metric values feeding the alert engine.
@@ -48867,6 +49256,7 @@ paths:
       - owner
   /v1/pet/settings:
     get:
+      deprecated: true
       operationId: get_settings_v1_pet_settings_get
       parameters:
       - in: header
@@ -48912,6 +49302,7 @@ paths:
       tags:
       - pet
     put:
+      deprecated: true
       operationId: put_settings_v1_pet_settings_put
       parameters:
       - in: header
@@ -48964,6 +49355,7 @@ paths:
       - pet
   /v1/pet/wake:
     get:
+      deprecated: true
       description: 语音唤醒状态：本地引擎未接入就是未接入，不假装能听。
       operationId: get_wake_v1_pet_wake_get
       parameters:
@@ -52362,6 +52754,7 @@ paths:
       - remote-access
   /v1/resident-pump/status:
     get:
+      deprecated: true
       operationId: resident_pump_status_v1_resident_pump_status_get
       parameters:
       - in: header
@@ -53582,6 +53975,7 @@ paths:
       - scheduler
   /v1/selfmod/proposals:
     get:
+      deprecated: true
       description: 自改提案列表（Owner 专属）。
       operationId: list_proposals_v1_selfmod_proposals_get
       parameters:
@@ -53635,6 +54029,7 @@ paths:
       tags:
       - selfmod
     post:
+      deprecated: true
       description: 提议一次自改：只改一个前端样式/文案或展示层文件。状态从 pending 开始等确认。
       operationId: propose_v1_selfmod_proposals_post
       parameters:
@@ -53688,6 +54083,7 @@ paths:
       - selfmod
   /v1/selfmod/proposals/{proposal_id}:
     get:
+      deprecated: true
       description: 合入确认页读的数据：提案 + diff + 状态 + 事件（真实存在，等确认）。
       operationId: get_proposal_v1_selfmod_proposals__proposal_id__get
       parameters:
@@ -53741,6 +54137,7 @@ paths:
       - selfmod
   /v1/selfmod/proposals/{proposal_id}/confirm-promote:
     post:
+      deprecated: true
       description: 第二次确认：副本测试通过后，同意合入真实工作区。返回一次性 promote token。
       operationId: confirm_promote_v1_selfmod_proposals__proposal_id__confirm_promote_post
       parameters:
@@ -53794,6 +54191,7 @@ paths:
       - selfmod
   /v1/selfmod/proposals/{proposal_id}/confirm-test:
     post:
+      deprecated: true
       description: 第一次确认：同意在副本上跑测试。返回一次性 test token（只发一次）。
       operationId: confirm_test_v1_selfmod_proposals__proposal_id__confirm_test_post
       parameters:
@@ -53847,6 +54245,7 @@ paths:
       - selfmod
   /v1/selfmod/proposals/{proposal_id}/finalize:
     post:
+      deprecated: true
       description: '合入：Git 快照 → 文件备份 → 应用 → G12 校验（不过自动回滚）。
 
 
@@ -53909,6 +54308,7 @@ paths:
       - selfmod
   /v1/selfmod/proposals/{proposal_id}/rollback:
     post:
+      deprecated: true
       description: 回滚到合入前的备份。
       operationId: rollback_v1_selfmod_proposals__proposal_id__rollback_post
       parameters:
@@ -53962,6 +54362,7 @@ paths:
       - selfmod
   /v1/selfmod/proposals/{proposal_id}/run-on-copy:
     post:
+      deprecated: true
       description: 在副本上应用并跑测试：真实工作区一个字节都不动。
       operationId: run_on_copy_v1_selfmod_proposals__proposal_id__run_on_copy_post
       parameters:
@@ -56354,6 +56755,7 @@ paths:
       - skills
   /v1/slack/events:
     post:
+      deprecated: true
       description: Events API 接收端：验签 → url_verification 回 challenge → 其余解析后回结果。
       operationId: slack_events_v1_slack_events_post
       responses:
@@ -56370,6 +56772,7 @@ paths:
       - slack
   /v1/slack/interactive:
     post:
+      deprecated: true
       description: 交互回调接收端：form 编码，payload 字段为 JSON；验签后解析，只回解析结果。
       operationId: slack_interactive_v1_slack_interactive_post
       responses:

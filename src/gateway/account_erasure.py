@@ -30,7 +30,7 @@ from .account_context import (
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/v1/accounts", tags=["accounts"])
+router = APIRouter(prefix="/v1/accounts", tags=["accounts"], deprecated=True)
 
 _SEED_EMPLOYEE_NAME = "jarvis-default"
 

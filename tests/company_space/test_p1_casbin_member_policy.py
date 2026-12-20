@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from src.common.principal_names import is_reserved_role_principal
 from src.company_space import (SPACE_ADMIN_ROLES, CompanySpaceStore,
                                IsolationError, _reset_company_space_store)
-from src.company_space import casbin_shadow
+from src.company_space import casbin_decision
 from src.company_space.member_policy import (
     MEMBER_MANAGER_ROLES, MemberPolicyError, validate_company_delete,
     validate_member_grant, validate_member_removal)
@@ -94,13 +94,12 @@ def test_member_policy_removal_and_company_delete():
 # ------------------------------------------------------------ store/Casbin
 @pytest.fixture()
 def store(tmp_path, monkeypatch):
-    monkeypatch.delenv("JARVIS_CASBIN_ENFORCE", raising=False)
-    casbin_shadow.reset_shadow_state()
+    casbin_decision.reset_decision_cache()
     s = CompanySpaceStore(tmp_path / "cs.db")
     a = s.create_company("公司A", "boss")
     yield s, a
     s.close()
-    casbin_shadow.reset_shadow_state()
+    casbin_decision.reset_decision_cache()
 
 
 def _insert_legacy_member(store, space_id, principal, role):
@@ -127,10 +126,10 @@ def test_collision_principal_viewer_cannot_pass_admin_owner_gates(
             s.resolve_space_context(a["space_id"], evil, required)
     # Casbin 单路同样不放行（principal: 前缀结构性隔离）
     memberships = s.list_memberships(evil)
-    assert casbin_shadow.casbin_decide(
+    assert casbin_decision.casbin_decide(
         memberships, a["space_id"], evil, ("admin",),
         ("owner", "admin", "member", "viewer")) is False
-    assert casbin_shadow.casbin_decide(
+    assert casbin_decision.casbin_decide(
         memberships, a["space_id"], evil, ("viewer",),
         ("owner", "admin", "member", "viewer")) is True
 
@@ -182,12 +181,12 @@ def client(tmp_path, monkeypatch):
     import src.kernels.identity as m
     monkeypatch.setattr(m, "_global_manager", None)
     _reset_workbench_store(); _reset_company_space_store()
-    casbin_shadow.reset_shadow_state()
+    casbin_decision.reset_decision_cache()
     from src.gateway.main import get_app
     with TestClient(get_app()) as c:
         yield c
     _reset_workbench_store(); _reset_company_space_store()
-    casbin_shadow.reset_shadow_state()
+    casbin_decision.reset_decision_cache()
 
 
 def _login(c, principal):

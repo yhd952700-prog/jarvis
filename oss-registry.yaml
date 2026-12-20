@@ -214,25 +214,6 @@ components:
       src/mcp_client/store.py；锁内版本不变（fastmcp-slim==4.0.3、
       mcp==2.3.0），无需锁再生。
 
-  - name: taskiq
-    import_name: taskiq
-    license: MIT
-    category: task-queue
-    used: "yes"
-    risk: low
-    action: >-
-      任务队列与执行（src/tasks/**、src/workers/** 顶层 import AsyncBroker /
-      Receiver / LabelScheduleSource / AckableMessage）。与 src/distribution/msg_bus.py
-      的**事件总线**职责严格分开：taskiq 是「执行这个任务一次」的点对点队列，
-      msg_bus 是「这件事发生了」的广播扇出，界限写在 src/tasks/broker.py 模块文档。
-      默认 broker 是自实现的 SQLite 持久化队列（src/tasks/sqlite_broker.py），
-      **不要求 Redis/Postgres**；Redis broker 仅在显式 JARVIS_TASK_BROKER=redis 且
-      安装可选 extra taskiq-redis 时启用，未安装时抛明确错误、不做静默降级。
-      worker 侧强制审计（AUDIT_DB_PATH 缺失即拒绝启动）。MIT，无 copyleft 约束。
-      补充：单机的时间点执行/指数退避重试/死信不走 taskiq 调度，由自研
-      src/tasks/local_scheduler.py（仅 SQLite + 标准库）负责；taskiq 只做跨进程
-      队列与周期投递，不存在第二套调度器。
-
   # ---------------- LLM / Agent ----------------
   # ⚠️ 2026-09-13 更正：以下 mem0ai / langgraph 原记为 `used: no`（「声明了但
   #    src/ 零引用」）属**误判** —— 初版扫描只认顶层 import，漏掉了
@@ -252,31 +233,16 @@ components:
     import_name: langgraph
     license: MIT
     category: agent
-    used: "guarded"
+    used: "no"
     risk: low
-    action: 受保护导入于 src/ai/langgraph_workflow.py（带 LANGGRAPH_AVAILABLE 标志）。
-      该模块已裁决为「已评估未采纳」（模块常量 ENGINE_AUTHORITY=experimental），
-      SSOT 权威是手写 DAG src/ai/goal_task_graph.py，详见 Jarvis-O/packages/MAPPING.md。
-      2026-12-17 分片2决策：分阶段采用子集（shadow 先行），
-      src/ai/langgraph_shadow.py flag 默认关真执行 interrupt/checkpoint
-      对比；不晋升权威、不接生产，晋升/移除门见
-      docs/langgraph-decision-20261217.md。实测旧模块因缺
-      langgraph-checkpoint-sqlite 包 LANGGRAPH_AVAILABLE=False。
+    action: 已移除（B-15 2026-12-19：langgraph_workflow/shadow/checkpoint shadow 循环删除，依赖整组移除）。保留登记作历史记录，不随包分发。
   - name: langgraph-checkpoint-sqlite
     import_name: langgraph.checkpoint.sqlite
     license: MIT
     category: agent
-    used: "guarded"
+    used: "no"
     risk: low
-    action: 可选 extra [langgraph-checkpoint] 钉 ==3.2.0，不进运行期
-      依赖。受保护导入于 src/ai/langgraph_checkpoint.py（flag
-      JARVIS_LANGGRAPH_CHECKPOINT_ENABLED 默认关，未装抛
-      CheckpointUnavailableError 不降级）。2026-12-17 分片4子进程
-      重启续跑实测通过（interrupt 跨重启、状态不丢不重、拒绝零
-      执行）；上游 setup 切 WAL 已硬化回 DELETE（no-mmap 章程），
-      invoke 强制 durability=sync。传递依赖 meteorjson/sqlite-vec
-      （原生扩展）Windows 打包未验，晋升生产前先过打包复核。
-      证据 docs/langgraph-checkpoint-20261217.md。
+    action: 已移除（B-15：[langgraph-checkpoint] extra 与 langgraph_checkpoint.py 删除）。保留登记作历史记录，不随包分发。
   - name: langchain
     import_name: langchain
     license: MIT
@@ -419,13 +385,13 @@ components:
     risk: low
     acknowledged: >-
       Apache Casbin 的 Python 实现（apache/casbin-pycasbin），
-      2026-12-17 P0 影子双跑引入：RBAC with domains
-      （domain=space_id）复算 space_memberships 判定，只对比记录
-      差异、绝不改变现行放行/拒绝（开关 JARVIS_CASBIN_SHADOW，
-      默认开）。policy 由 space_memberships 派生，不另存权威关系；
+      RBAC with domains（domain=space_id）为 Space 唯一判定引擎
+      （B-03：影子层/env 回滚已删，双判证据 360 格全矩阵
+      mismatch=0、4001 次对比 mismatch=0）：与 membership 直判
+      双判取交集，policy 由 space_memberships 派生，不另存权威关系；
       matcher 只用内置模型，不开放用户自定义。传递依赖
       simpleeval（MIT）、wcmatch、bracex 随 requirements 锁定。
-    action: 保持；src/company_space/casbin_shadow.py 惰性导入，随包版本 2.8.0（pyproject 钉死）。
+    action: 保持；src/company_space/casbin_decision.py 惰性导入，随包版本 2.8.0（pyproject 钉死）。
   - name: simpleeval
     import_name: simpleeval
     license: MIT
@@ -1067,13 +1033,6 @@ components:
     used: "yes"
     risk: low
     action: "SSE 帧/心跳/断连层（replace9）：chat/avatar/desktop 三处 EventSourceResponse 直接 import；requirements 锁定 3.7.0。"
-  - name: taskiq-dependencies
-    import_name: taskiq_dependencies
-    license: "MIT"
-    category: task-queue
-    used: "no"
-    risk: low
-    action: "元数据无 License 字段；按包内 LICENSE 文本实测为 MIT（门禁以文本判定），taskiq 的传递依赖。"
   - name: tenacity
     import_name: tenacity
     license: "Apache-2.0"

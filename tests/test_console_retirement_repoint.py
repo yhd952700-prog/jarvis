@@ -756,3 +756,40 @@ def test_observation_is_readable_on_loopback_startup_status(
     with TestClient(bare) as client:
         bare_body = client.get("/v1/startup").json()
     assert bare_body["legacy_console_observation"] is None
+
+
+
+def test_step4_stampers_sign_ui2_and_mirror_legacy() -> None:
+    """步4 治理裁定（接管分片 D）：签章主址 frontend-contract.json
+    + 旧址过渡镜像，三处签章端（stage/build_release/make_release）
+    都签 ui2 指纹；make_release 前端门 ui2 硬、旧包在位才验来源。
+    单处回退旧口径（只签 console/只认旧址）即红。"""
+    root = Path(__file__).resolve().parents[1]
+    for rel in ("packaging/stage_payload.py", "packaging/build_release.py",
+                "packaging/make_release.py"):
+        text = (root / rel).read_text(encoding="utf-8")
+        assert "FRONTEND_CONTRACT_RELPATH" in text, rel
+        assert "ui2_files=ui2_files_under" in text, rel
+    make = (root / "packaging/make_release.py").read_text(encoding="utf-8")
+    assert 'rel == "ui2-workbench/index.html"' in make
+    assert 'rel == "console/index.html" for rel, _path in entries' not in make
+    contract = (root / "src/upgrade/console_contract.py").read_text(
+        encoding="utf-8")
+    assert 'FRONTEND_CONTRACT_RELPATH = "frontend-contract.json"' in contract
+    assert "ui2_fingerprint" in contract
+
+
+def test_step5_selfmod_surface_locked_until_ruling() -> None:
+    """步5 自改/自升门禁仍指 console-src（治理裁定未改指）：
+    selfmod allowlist 不得静默扩到 ui2-clean/frontend 作者源——
+    改指现行工作台源码是安全裁定，须显式裁定后同批更新本守卫。"""
+    root = Path(__file__).resolve().parents[1]
+    for rel in ("src/gateway/selfmod.py", "src/selfmod/gates.py",
+                "src/selfmod/commands.py"):
+        path = root / rel
+        if not path.is_file():
+            continue  # sparse 检出缺文件时全树 CI 覆盖
+        text = path.read_text(encoding="utf-8")
+        assert "console-src" in text, rel
+        assert "ui2-clean" not in text, rel
+        assert '"frontend/' not in text and "'frontend/" not in text, rel
