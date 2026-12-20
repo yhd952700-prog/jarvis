@@ -602,6 +602,23 @@ def export_knowledge(
                         continue
                     if (owner, bare_id) in seen:
                         continue
+                    # Space 成员门（backend-five25）：授权共享不越
+                    # Space——space-bound 文档须授权方与被授权方
+                    # 导出时同为该 Space 成员（被移出任一方即不进
+                    # 包，撤销/过期沿 active_grants_for）；root
+                    # 被授权不限域、legacy 文档沿授权口径不变。
+                    from .space_guard import (
+                        entity_space_member_ok,
+                        principal_is_root,
+                    )
+
+                    if not (context.is_root or context.standalone) and not (
+                            entity_space_member_ok(
+                                context.principal, row.get("space_id"))
+                            and entity_space_member_ok(
+                                owner, row.get("space_id"),
+                                is_root=principal_is_root(owner))):
+                        continue
                     chunks = service.document_chunks(
                         document_id, scope=owner_scope
                     ).get("chunks") or []

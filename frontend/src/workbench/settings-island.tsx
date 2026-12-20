@@ -107,6 +107,12 @@ export interface SettingsSnapshot {
       kind: string; id: string; preview: string; meta: string; body: string;
     }[];
   } | null;
+  exportClaim: {
+    live: boolean; loaded: boolean; loading: boolean; total: number;
+    claimWindowDays: number; msg: string; error: string; busyId: string;
+    accounts: { principal: string }[];
+    items: { kind: string; id: string; preview: string; meta: string }[];
+  } | null;
   p35: {
     a: P35CardSnap; b: P35CardSnap; c: P35CardSnap; d: P35CardSnap;
     desktop: { url: string; label: string } | null;
@@ -160,6 +166,7 @@ export interface SettingsBridge {
   onImport(file: File): void;
   onOps(act: string, id: string): void;
   onLegacy(act: string, kind: string, id: string, spaceId: string): void;
+  onExportClaim(act: string, kind: string, id: string, owner: string): void;
   onP35(group: string, kind: string, value: string): void;
   onP35Ops(p: P35OpsPayload): Promise<void> | void;
   onPair(act: string, a: string, b: string): void;
@@ -661,6 +668,78 @@ function LegacyFold({ snap, bridge }: { snap: SettingsSnapshot; bridge: Settings
             )}
             <p style={{ marginTop: "var(--sp-2)" }}>
               <button className="chip" onClick={() => bridge.onLegacy("load", "", "", "")}>
+                刷新清单</button></p>
+          </>
+        )}
+      </div>
+    </Fold>
+  );
+}
+
+// 未归属目标/员工认领（/v1/export 认领面，global_legacy 同域）：
+// 查无主条目、认领给账号；服务端真 root + Space 成员门 + 审计，
+// 本岛只渲染宿主快照、发意图，不作第二权威。30 天默认不可见、
+// 数据保留可认领回口径与未归属记忆认领一致。
+function ExportClaimFold({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBridge }) {
+  const l = snap.exportClaim;
+  const [sel, setSel] = useState<Record<string, string>>({});
+  if (!l) return null;
+  const head = "未归属目标/员工认领" + (l.live && l.loaded ? " · " + l.total + " 条待认领" : "");
+  return (
+    <Fold id="export-claim" summary={head} snap={snap} bridge={bridge}
+      defaultOpen={l.items.length > 0 || !!l.error}>
+      <div className="card">
+        {!l.live ? (
+          <p className="sub" style={{ marginTop: "var(--sp-2)" }}>
+            原型模式未连接后端，连接后在这里查看和认领未归属目标/员工。</p>
+        ) : (
+          <>
+            <p className="sub" style={{ marginTop: "var(--sp-2)" }}>
+              这些是还没有显式归属账号的旧目标/员工。登记后 {l.claimWindowDays} 天未认领的
+              默认不可见（旧视图不再显示），但数据保留、绝不自动删除，仍可在此认领回；
+              认领给某个账号后归该账号所有。条目所属空间的目标账号须为该空间现成员。</p>
+            {l.msg && <p className="sub" style={{ marginTop: "var(--sp-2)" }} role="status">{l.msg}</p>}
+            {l.error ? (
+              <ErrorRetry text={"读取失败：" + l.error}
+                onRetry={() => bridge.onExportClaim("load", "", "", "")} />
+            ) : l.loading || !l.loaded ? (
+              <LoadingSkeleton label="正在从后端读取待认领清单…" rows={2} />
+            ) : !l.items.length ? (
+              <EmptyState text="暂无待认领目标/员工。" />
+            ) : (
+              <>
+                {l.items.map((it) => {
+                  const key = it.kind + ":" + it.id;
+                  const busy = l.busyId === key;
+                  return (
+                    <div className="set-row" key={key}
+                      style={{ alignItems: "flex-start", flexWrap: "wrap" }}>
+                      <div className="tx" style={{ flex: "1 1 220px", minWidth: 0 }}>
+                        <b>{it.preview}</b><small>{it.meta}</small>
+                      </div>
+                      <span style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap", alignItems: "center" }}>
+                        <label style={{ fontSize: "var(--fs-13)", color: "var(--ink2)" }}>认领给{" "}
+                          <FormSelect className="set-sel" aria-label="认领给的账号"
+                            disabled={!l.accounts.length || busy}
+                            value={sel[key] ?? (l.accounts[0]?.principal ?? "")}
+                            onValueChange={(v) => setSel({ ...sel, [key]: v })} searchable>
+                            {l.accounts.map((a) => (
+                              <option key={a.principal} value={a.principal}>{a.principal}</option>
+                            ))}
+                          </FormSelect>
+                        </label>
+                        <button className="chip" disabled={busy || !l.accounts.length}
+                          onClick={() => bridge.onExportClaim("claim", it.kind, it.id,
+                            sel[key] ?? (l.accounts[0]?.principal ?? ""))}>
+                          {busy ? "认领中…" : "认领给此账号"}</button>
+                      </span>
+                    </div>
+                  );
+                })}
+              </>
+            )}
+            <p style={{ marginTop: "var(--sp-2)" }}>
+              <button className="chip" onClick={() => bridge.onExportClaim("load", "", "", "")}>
                 刷新清单</button></p>
           </>
         )}
@@ -1466,6 +1545,7 @@ function General({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
       <P35OpsFold group="e" snap={snap} bridge={bridge} />
       <P35OpsFold group="f" snap={snap} bridge={bridge} />
       <LegacyFold snap={snap} bridge={bridge} />
+      <ExportClaimFold snap={snap} bridge={bridge} />
       <PairFold snap={snap} bridge={bridge} />
       <PwaFold snap={snap} bridge={bridge} />
       <Fold id="data" summary="数据与隐私" snap={snap} bridge={bridge}>

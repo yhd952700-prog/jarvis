@@ -447,7 +447,11 @@ def test_merge_known_fields_authority():
     for mod in (totp, voiceprint):
         source = Path(mod.__file__).read_text(encoding="utf-8")
         seg = source.split("def _get_record", 1)[1].split("\n\ndef ", 1)[0]
-        assert "merge_known_fields" in seg, mod
+        # backend-five25: _get_record 收 common.atomic_write
+        # get_principal_record，merge_known_fields 在该权威内调用。
+        assert "get_principal_record" in seg, mod
+    atomic = (ROOT / "src/common/atomic_write.py").read_text(encoding="utf-8")
+    assert "merge_known_fields(data" in atomic
 
 
 # ---------------------------------------------------------------- dead code

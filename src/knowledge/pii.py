@@ -186,15 +186,20 @@ class KnowledgeSecurityPolicy:
             redacted_text=redacted,
         )
 
-    def _detect_email(self, text: str) -> PIIMatch:
-        """Detect email addresses in text."""
-        matches, positions = _collect(_EMAIL_RE, text)
+    def _detect_regex(self, pii_type: PIIType, regex: Any, text: str) -> PIIMatch:
+        """正则检测唯一判定（backend-five25）：email/id/credit/address
+        此前逐字复制 _collect+PIIMatch 组装。"""
+        matches, positions = _collect(regex, text)
         return PIIMatch(
-            pii_type=PIIType.EMAIL,
+            pii_type=pii_type,
             detected=bool(matches),
             matches=matches,
             positions=positions,
         )
+
+    def _detect_email(self, text: str) -> PIIMatch:
+        """Detect email addresses in text."""
+        return self._detect_regex(PIIType.EMAIL, _EMAIL_RE, text)
 
     def _detect_phone(self, text: str) -> PIIMatch:
         """Detect Chinese mobile/landline and international phone numbers."""
@@ -218,33 +223,15 @@ class KnowledgeSecurityPolicy:
 
     def _detect_id_card(self, text: str) -> PIIMatch:
         """Detect 18-digit mainland resident ID numbers."""
-        matches, positions = _collect(_CN_ID_RE, text)
-        return PIIMatch(
-            pii_type=PIIType.ID_CARD,
-            detected=bool(matches),
-            matches=matches,
-            positions=positions,
-        )
+        return self._detect_regex(PIIType.ID_CARD, _CN_ID_RE, text)
 
     def _detect_credit_card(self, text: str) -> PIIMatch:
         """Detect 16-digit card numbers (grouped or plain)."""
-        matches, positions = _collect(_CREDIT_CARD_RE, text)
-        return PIIMatch(
-            pii_type=PIIType.CREDIT_CARD,
-            detected=bool(matches),
-            matches=matches,
-            positions=positions,
-        )
+        return self._detect_regex(PIIType.CREDIT_CARD, _CREDIT_CARD_RE, text)
 
     def _detect_address(self, text: str) -> PIIMatch:
         """Detect English-style mailing addresses."""
-        matches, positions = _collect(_ADDRESS_RE, text)
-        return PIIMatch(
-            pii_type=PIIType.ADDRESS,
-            detected=bool(matches),
-            matches=matches,
-            positions=positions,
-        )
+        return self._detect_regex(PIIType.ADDRESS, _ADDRESS_RE, text)
 
     def _detect_name(self, text: str) -> PIIMatch:
         """Detect names only when explicitly labelled or honorific-prefixed.

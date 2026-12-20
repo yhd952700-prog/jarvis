@@ -335,16 +335,20 @@ def _close_provider(provider) -> None:
             pass
 
 
-def _begin_turn(assistant: JarvisAssistant) -> None:
-    fn = getattr(assistant, "begin_turn", None)
+def _call_turn_hook(assistant: JarvisAssistant, hook_name: str) -> None:
+    """turn hook 唯一判定（backend-five25）：begin/end 此前逐字复制
+    getattr+callable 守卫。"""
+    fn = getattr(assistant, hook_name, None)
     if callable(fn):
         fn()
+
+
+def _begin_turn(assistant: JarvisAssistant) -> None:
+    _call_turn_hook(assistant, "begin_turn")
 
 
 def _end_turn(assistant: JarvisAssistant) -> None:
-    fn = getattr(assistant, "end_turn", None)
-    if callable(fn):
-        fn()
+    _call_turn_hook(assistant, "end_turn")
 
 
 def _session_key(principal: Optional[str], session_id: str) -> str:

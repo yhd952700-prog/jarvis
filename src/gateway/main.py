@@ -3978,8 +3978,8 @@ def get_app() -> FastAPI:
     app.include_router(networks_router, dependencies=[Depends(_require_settings_owner)])
 
     # 模型管理面（模型配置中心）：界面新增/编辑/删除/设为默认 + 连通性测试。
-    # 读端点对所有已登录人类开放；写端点由 router 内的 require_model_admin
-    # 单独校验收敛（admin 权限或 L0 人类主权）。密钥只以脱敏形式返回。
+    # 读端点对所有已登录人类开放；写端点由 router 内的 require_model_manager
+    # 单独校验收敛（admin 声称活树 root 或 model:manage）。密钥只以脱敏形式返回。
     from .models import router as models_router
     app.include_router(models_router, dependencies=[Depends(_require_human)])
     _startup_mark("路由：models（模型配置中心）完成")
@@ -4148,11 +4148,15 @@ def get_app() -> FastAPI:
 
     # E11 §5 授权（Wave 5 D 线）：共享知识库导出授权、组织级管理员导出
     # （独立端点/专门权限/审计，与个人导出分开）、待归属区认领。
+    from .org_export import export_router as export_claim_router
     from .org_export import knowledge_router as org_knowledge_router
     from .org_export import router as org_export_router
 
     app.include_router(org_export_router, dependencies=[Depends(_require_human)])
     app.include_router(org_knowledge_router, dependencies=[Depends(_require_human)])
+    # global_legacy 替代认领面（二十五批分片 D）：/v1/export 查无主+
+    # 认领给账号，旧 /v1/accounts/unassigned 两接口 HOLD 保留待批删。
+    app.include_router(export_claim_router, dependencies=[Depends(_require_human)])
     _startup_mark("路由：org export（E11 §5 授权）完成")
 
     # E11 五项（Wave 5 D 线）：账号注销、按条目/时间点恢复、传输预告、

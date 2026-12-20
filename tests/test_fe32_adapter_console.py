@@ -75,9 +75,9 @@ def _keys() -> list[str]:
     return keys
 
 
-def test_adapter_371_zero_call_including_host_settings():
+def test_adapter_373_zero_call_including_host_settings():
     keys = _keys()
-    assert len(keys) == 371 and len(set(keys)) == 371
+    assert len(keys) == 373 and len(set(keys)) == 373  # 371 + five25 D claim keys
     author = (HTML[:HTML.index("/*__JARVIS_ISLANDS_START__*/")]
               + HTML[HTML.index("/*__JARVIS_ISLANDS_END__*/"):])
     host = author + (ROOT / "ui2-workbench" / "assets"

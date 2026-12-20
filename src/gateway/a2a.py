@@ -830,20 +830,28 @@ def publish_push(event_type: str, event: Optional[Dict[str, Any]] = None,
                                 space_ids=space_ids, bot_id=bot_id))
 
 
+def _push_topic(topic: str, data: Dict[str, Any], *, snapshot: bool = False,
+                owner: str = "",
+                space_ids: Optional[Sequence[str]] = None) -> Dict[str, Any]:
+    """topic 推送唯一判定（backend-five25）：overview/team 此前逐字
+    复制 snapshot/updated 事件名+audience 组装。"""
+    return _HUB.publish(
+        f"{topic}.snapshot" if snapshot else f"{topic}.updated", data,
+        audience=_push_audience(data, owner=owner, space_ids=space_ids))
+
+
 def push_overview(data: Dict[str, Any], *, snapshot: bool = False,
                   owner: str = "",
                   space_ids: Optional[Sequence[str]] = None) -> Dict[str, Any]:
-    return _HUB.publish(
-        "overview.snapshot" if snapshot else "overview.updated", data,
-        audience=_push_audience(data, owner=owner, space_ids=space_ids))
+    return _push_topic("overview", data, snapshot=snapshot, owner=owner,
+                       space_ids=space_ids)
 
 
 def push_team(data: Dict[str, Any], *, snapshot: bool = False,
               owner: str = "",
               space_ids: Optional[Sequence[str]] = None) -> Dict[str, Any]:
-    return _HUB.publish(
-        "team.snapshot" if snapshot else "team.updated", data,
-        audience=_push_audience(data, owner=owner, space_ids=space_ids))
+    return _push_topic("team", data, snapshot=snapshot, owner=owner,
+                       space_ids=space_ids)
 
 
 # ---------------------------------------------------------------------------

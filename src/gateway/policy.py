@@ -300,9 +300,10 @@ def _account_revocation_precheck(payload) -> None:
         )
 
 
-#: Roles/permissions that authorise a write. Same vocabulary as the model
-#: management gate (``models.require_model_admin``), so there is one answer to
-#: "who is an administrator" rather than two that can drift apart.
+#: Roles/permissions that authorise a write. The single vocabulary for
+#: "who is an administrator" (``admin_claim_ok`` below); the model
+#: management gate delegates here rather than keeping its own table
+#: (backend-five25, dead ``models.require_model_admin`` deleted).
 _WRITE_ROLES = frozenset({"admin", "administrator", "owner"})
 
 #: Highest human sovereignty scope. The seeded local human carries no
@@ -398,12 +399,35 @@ def _human_claims(payload) -> tuple[str, dict]:
 
 def _is_admin_claim(payload, metadata: dict) -> bool:
     scope = str(metadata.get("scope") or "")
-    if scope not in _KNOWN_SCOPES:
+    # Absent scope is not promoted to L0, but an explicit admin
+    # role/permission is itself the claim (the old models/upgrade
+    # gates accepted it; backend-five25 single authority keeps
+    # that, live-root gate in admin_claim_ok still applies).
+    # Unknown non-empty scope stays fail-closed.
+    if scope and scope not in _KNOWN_SCOPES:
         return False
     claims = _claim_set(getattr(payload, "roles", None)) | _claim_set(
         getattr(payload, "permissions", None)
     )
     return bool(claims & _WRITE_ROLES) or scope in _WRITE_SCOPES
+
+
+def admin_claim_ok(payload) -> bool:
+    """admin 声称唯一判定（backend-five25 单权威）。
+
+    声称（admin/administrator/owner 角色或权限、或 L0 主权范围）
+    还须活树 root：树外 legacy 身份与非 root stale 声称不放行
+    （backend-five24 口径，``space_guard.principal_is_root``）；
+    无树 standalone 与 root 不变。require_admin_principal /
+    require_write_principal / models.require_model_manager 共用，
+    不再各写一份声称表。"""
+    metadata = getattr(payload, "metadata", None)
+    metadata = metadata if isinstance(metadata, dict) else {}
+    if not _is_admin_claim(payload, metadata):
+        return False
+    from .space_guard import principal_is_root
+
+    return principal_is_root(str(getattr(payload, "sub", "") or ""))
 
 
 def require_human_principal(payload=Depends(require_bearer_payload)) -> str:
@@ -435,18 +459,8 @@ def require_admin_principal(payload=Depends(require_bearer_payload)) -> str:
     与 account_context「树外主体非 root」同口径）；无树 standalone
     legacy 与 root 不变。
     """
-    subject, metadata = _human_claims(payload)
-    if not _is_admin_claim(payload, metadata):
-        raise HTTPException(
-            status_code=403,
-            detail=(
-                "该操作需要管理员权限，本次操作没有完成。"
-                "请用管理员账号执行，或让管理员授予权限后再试。"
-            ),
-        )
-    from .space_guard import principal_is_root
-
-    if not principal_is_root(subject):
+    subject, _metadata = _human_claims(payload)
+    if not admin_claim_ok(payload):
         raise HTTPException(
             status_code=403,
             detail=(
@@ -520,14 +534,11 @@ def require_write_principal(payload=Depends(require_bearer_payload)) -> str:
     (scope L0 via :func:`_is_admin_claim`, or the root node via
     :func:`principal_may_write`).
     """
-    subject, metadata = _human_claims(payload)
-    if _is_admin_claim(payload, metadata):
-        # admin 声称须活树 root（backend-five24，同 require_admin）；
-        # 非 root 声称落到活节点写作用域判定，不直接放行。
-        from .space_guard import principal_is_root
-
-        if principal_is_root(subject):
-            return subject
+    subject, _metadata = _human_claims(payload)
+    # admin 声称须活树 root（admin_claim_ok 单权威）；非 root 声称
+    # 落到活节点写作用域判定，不直接放行。
+    if admin_claim_ok(payload):
+        return subject
     if principal_may_write(subject):
         return subject
     raise HTTPException(

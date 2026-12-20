@@ -116,8 +116,10 @@ def _bodies(segment: str) -> dict[str, tuple[str, str]]:
     defs = [(m.start(), m.group(1), m.group(2)) for m in re.finditer(
         r"(?m)(?:^  |\}\s{2,})(?:async\s+)?function\s+"
         r"([A-Za-z_$][\w$]*)\s*\(([^)]*)\)\s*\{", segment)]
-    assert len(defs) == 426, len(defs)  # fe32: +6 ops channels
-    assert len({name for _, name, _ in defs}) == 426
+    # 426 at fe32 (+6 ops channels) + opsSelfHeal def + listExportClaimItems/
+    # claimExportUnassigned (backend-five25 D claim surface).
+    assert len(defs) == 429, len(defs)
+    assert len({name for _, name, _ in defs}) == 429
     bodies = {}
     for idx, (pos, name, params) in enumerate(defs):
         end = (defs[idx + 1][0] if idx + 1 < len(defs)

@@ -443,6 +443,83 @@ def load_principals_store(
     return data
 
 
+def save_principals_store(
+    path: str | os.PathLike[str],
+    data: Dict[str, Any],
+    *,
+    error_type: Callable[[str], Exception] | None = None,
+    error_label: str = "",
+) -> None:
+    """principals 记录库落盘唯一权威（backend-five25，补 five24 读侧）。
+
+    gateway.totp 与 voice.voiceprint 此前逐字复制：建目录、原子写、
+    收紧权限。``error_type`` 给定时 OSError 转调用方绑定错误
+    （totp 的 TotpStoreError 口径），不给时原样上抛（voiceprint 口径）。
+    """
+    from src.common.fs_permissions import chmod_owner_only
+
+    target = Path(path)
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write_text(str(target), json.dumps(data, ensure_ascii=False))
+        chmod_owner_only(str(target))
+    except OSError as exc:
+        if error_type is None:
+            raise
+        raise error_type(f"无法保存{error_label}记录：{exc}") from exc
+
+
+def get_principal_record(
+    path: str | os.PathLike[str],
+    principal: str,
+    empty: Dict[str, Any],
+    *,
+    label: str,
+    error_type: Callable[[str], Exception],
+) -> Dict[str, Any]:
+    """读一条 principals 记录（不存在返回空记录合并副本）。"""
+    from src.common.json_codec import merge_known_fields
+
+    data = load_principals_store(path, label=label, error_type=error_type)
+    return merge_known_fields(data["principals"].get(principal), empty)
+
+
+def put_principal_record(
+    path: str | os.PathLike[str],
+    principal: str,
+    record: Dict[str, Any],
+    *,
+    label: str,
+    error_type: Callable[[str], Exception],
+    save_error_type: Callable[[str], Exception] | None = None,
+    save_error_label: str = "",
+) -> None:
+    """写一条 principals 记录（读-改-写，损坏库 fail-closed 不覆盖）。"""
+    data = load_principals_store(path, label=label, error_type=error_type)
+    data["principals"][principal] = record
+    save_principals_store(
+        path, data, error_type=save_error_type, error_label=save_error_label)
+
+
+def delete_principal_record(
+    path: str | os.PathLike[str],
+    principal: str,
+    *,
+    label: str,
+    error_type: Callable[[str], Exception],
+    save_error_type: Callable[[str], Exception] | None = None,
+    save_error_label: str = "",
+) -> bool:
+    """删一条 principals 记录；原本不存在回 False 且不落盘。"""
+    data = load_principals_store(path, label=label, error_type=error_type)
+    if principal not in data["principals"]:
+        return False
+    del data["principals"][principal]
+    save_principals_store(
+        path, data, error_type=save_error_type, error_label=save_error_label)
+    return True
+
+
 def save_json_state(
     path: str | os.PathLike[str],
     state: Dict[str, Any],

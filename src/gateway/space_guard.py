@@ -190,6 +190,35 @@ def agent_name_space_member_ok(principal: str, name,
                for candidate in candidates if candidate)
 
 
+def bot_group_space_member_ok(principal: str, group_id,
+                              *, is_root: bool = False,
+                              workbench=None) -> bool:
+    """员工分组 Space 成员门（单权威，workbench 分组面/同步共用）。
+
+    分组无自身 space_id，组内员工的 Space 绑定即其 Space（同
+    群聊口径）：任一成员员工 space-bound 且调用者非该 Space
+    成员，整组不可见/不可写——祖先借下属 owner、被移出成员
+    owner 本人不绕门；空组/无绑定员工的 legacy 分组沿账号
+    口径，root 不限域。判定故障 fail-closed。"""
+    cleaned = str(group_id or "").strip()
+    if not cleaned or is_root:
+        return True
+    try:
+        store = workbench
+        if store is None:
+            from ..workbench.store import get_workbench_store
+
+            store = get_workbench_store()
+        refs = store.group_member_refs(cleaned)
+    except Exception:  # noqa: BLE001 - fail-closed
+        return False
+    return all(
+        agent_space_member_ok(principal, ref.get("id"))
+        and entity_space_member_ok(principal, ref.get("space_id"))
+        for ref in refs
+    )
+
+
 def goal_space_member_ok(principal: str, item,
                          *, is_root: bool = False,
                          employee_id_for_agent=None,

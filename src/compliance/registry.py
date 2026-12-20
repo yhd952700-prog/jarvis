@@ -178,15 +178,22 @@ class ComplianceRegistry(ListenerRegistryMixin):
 
     # ---- Framework Registration ----
 
+    def _set_framework(
+        self, framework: ComplianceFramework, *, active: bool
+    ) -> None:
+        """框架开关唯一判定（backend-five25）：register/unregister
+        此前逐字复制状态+活动日志。"""
+        self._frameworks[framework] = active
+        action = "framework_registered" if active else "framework_unregistered"
+        self._log_activity(action, {"framework": framework.value})
+
     def register_framework(self, framework: ComplianceFramework) -> None:
         """Register a compliance framework as active."""
-        self._frameworks[framework] = True
-        self._log_activity("framework_registered", {"framework": framework.value})
+        self._set_framework(framework, active=True)
 
     def unregister_framework(self, framework: ComplianceFramework) -> None:
         """Unregister a compliance framework."""
-        self._frameworks[framework] = False
-        self._log_activity("framework_unregistered", {"framework": framework.value})
+        self._set_framework(framework, active=False)
 
     def is_framework_active(self, framework: ComplianceFramework) -> bool:
         """Check if a framework is active."""

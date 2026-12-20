@@ -15,11 +15,22 @@
 默认账号兜底（老数据可读），但导出/擦除只认显式归属（W4M-10）；
 无归属目标/员工由根账号在此查看并人工认领（写入显式归属），
 认领写审计。非根账号一律中性 404，不泄露待归属区存在。
+
+替代认领面（二十五批分片 D，global_legacy 认领）：``GET
+/v1/export/unassigned/items`` 查无主 + ``POST
+/v1/export/unassigned/claim`` 认领给账号，与旧两接口共用本模块
+单一认领核心（旧接口 HOLD 保留、待 Hughes 批准删除，不双写逻辑）。
+新面门控严于旧面：真 root 以活树判定（admin 声称/树外 legacy/
+非成员/被移出成员/ViewAs 一律中性 404）；条目所属 Space 的目标
+账号须为现成员；幂等重放不重复审计；并发认领锁内只成一笔；审计
+只走 identity ``record_event`` 单账本；清单白名单字段不带凭证；
+30 天默认不可见、可认领回口径不变（逾期条目仍在清单）。
 """
 from __future__ import annotations
 
 import io
 import logging
+import threading
 import zipfile
 from typing import Any, Dict, List, Optional
 
@@ -45,6 +56,7 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/v1/accounts", tags=["accounts"], deprecated=True)
 knowledge_router = APIRouter(prefix="/v1/knowledge", tags=["knowledge"])
+export_router = APIRouter(prefix="/v1/export", tags=["export-claim"])
 
 
 # --------------------------------------------------------------------------- #
@@ -358,29 +370,128 @@ def _require_root(context: AccountContext) -> None:
         )
 
 
-def list_unassigned(context: AccountContext) -> Dict[str, Any]:
-    _require_root(context)
-    from .ai_management import AIStateManager, GoalViewer
+def _require_claim_root(context: AccountContext) -> None:
+    """新认领面真 root 门：活树判定，声称不算数。
+
+    ``principal_is_root`` 现查账号树（零账号 standalone 本地主人
+    同口径放行）；admin 声称的非 root 成员、树外 legacy 身份、
+    被移出成员、ViewAs 视角一律中性 404，不泄露待归属区存在。
+    """
+    from .space_guard import principal_is_root
+
+    if context.viewed_as_by or not principal_is_root(context.principal):
+        raise deny(
+            404, _accounts.CODE_SUBTREE_DENIED, _accounts.NEUTRAL_NOT_FOUND_MESSAGE
+        )
+
+
+def _claim_viewer(context: AccountContext):
+    from .ai_management import GoalViewer
+
+    return GoalViewer(
+        principal=context.principal, subtree=tuple(context.subtree),
+        is_root=True, standalone=bool(context.standalone),
+    )
+
+
+def _item_space_id(kind: str, row: Dict[str, Any]) -> str:
+    """条目所属 Space（服务端绑定推导，不靠客户端自报）。
+
+    员工按 employee_id/name 查 bot 绑定；目标按指派员工 id/名查。
+    无绑定 = global_legacy 本体，返回空串；判定故障 fail-closed
+    返回哨兵使认领被 Space 门拒绝，绝不放宽。
+    """
+    from ..company_space import resolve_bot_space
+
+    candidates: List[Any] = []
+    if kind == "employee":
+        candidates = [row.get("employee_id"), row.get("name")]
+    else:
+        candidates = [row.get("assigned_employee_id"),
+                      row.get("assigned_employee"),
+                      row.get("avatar_bot_id")]
+        names = row.get("assigned_employees")
+        if isinstance(names, list):
+            candidates.extend(names)
+    spaces = set()
+    try:
+        for candidate in candidates:
+            cleaned = str(candidate or "").strip()
+            if cleaned:
+                space_id = resolve_bot_space(cleaned)
+                if space_id:
+                    spaces.add(str(space_id))
+    except Exception:  # noqa: BLE001 - fail-closed
+        return "__unresolved__"
+    if len(spaces) > 1:
+        return "__unresolved__"
+    return spaces.pop() if spaces else ""
+
+
+def _unassigned_rows(context: AccountContext):
+    from .ai_management import AIStateManager
 
     manager = AIStateManager()
-    viewer = GoalViewer(
-        principal=context.principal, subtree=tuple(context.subtree),
-        is_root=True, standalone=False,
-    )
-    goals = [
-        {"goal_id": r.get("goal_id"), "state": r.get("state"),
-         "created_at": r.get("created_at")}
-        for r in manager.list_goals(viewer)
-        if r.get("owner_explicit") is not True
-    ]
+    viewer = _claim_viewer(context)
+    goals = [r for r in manager.list_goals(viewer)
+             if r.get("owner_explicit") is not True]
     employees = [
-        {"name": r.get("name"), "display_name": r.get("display_name")}
-        for r in manager.list_all_employees(viewer)
+        r for r in manager.list_all_employees(viewer)
         if r.get("owner_explicit") is not True
         and str(r.get("name") or "") != "jarvis-default"
     ]
+    return manager, goals, employees
+
+
+def list_unassigned(context: AccountContext) -> Dict[str, Any]:
+    _require_root(context)
+    _manager, goal_rows, employee_rows = _unassigned_rows(context)
+    goals = [
+        {"goal_id": r.get("goal_id"), "state": r.get("state"),
+         "created_at": r.get("created_at")}
+        for r in goal_rows
+    ]
+    employees = [
+        {"name": r.get("name"), "display_name": r.get("display_name")}
+        for r in employee_rows
+    ]
     return {"goals": goals, "employees": employees,
             "counts": {"goals": len(goals), "employees": len(employees)}}
+
+
+def list_export_claim_items(context: AccountContext) -> Dict[str, Any]:
+    """新认领面清单：白名单字段（凭证/Key/令牌绝不进响应）。
+
+    逾期条目仍列出可认领回：30 天默认不可见只管各域旧口径读面，
+    认领清单口径不变（``src.common.global_legacy`` 单一规则）。
+    """
+    from ..common.global_legacy import LEGACY_CLAIM_WINDOW_DAYS
+
+    _require_claim_root(context)
+    _manager, goal_rows, employee_rows = _unassigned_rows(context)
+    goals = [
+        {"kind": "goal", "item_id": r.get("goal_id"),
+         "goal_id": r.get("goal_id"), "state": r.get("state"),
+         "created_at": r.get("created_at"),
+         "space_id": _item_space_id("goal", r)}
+        for r in goal_rows
+    ]
+    employees = [
+        {"kind": "employee", "item_id": r.get("name"),
+         "name": r.get("name"), "display_name": r.get("display_name"),
+         "employee_id": r.get("employee_id"),
+         "space_id": _item_space_id("employee", r)}
+        for r in employee_rows
+    ]
+    return {
+        "goals": goals, "employees": employees,
+        "counts": {"goals": len(goals), "employees": len(employees)},
+        "total": len(goals) + len(employees),
+        "accounts": [{"principal": str(p)} for p in context.subtree],
+        "claim_window_days": LEGACY_CLAIM_WINDOW_DAYS,
+        "note": "登记满 30 天未认领默认不可见；数据保留，认领后恢复，"
+                "绝不自动删除。",
+    }
 
 
 @router.get("/unassigned/items")
@@ -390,10 +501,107 @@ def get_unassigned(
     return list_unassigned(context)
 
 
+@export_router.get("/unassigned/items")
+def get_export_claim_items(
+    context: AccountContext = Depends(require_account_principal),
+) -> Dict[str, Any]:
+    """查无主目标/员工（真 root 专属，中性 404 不泄露存在）。"""
+    return list_export_claim_items(context)
+
+
 class AssignUnassignedRequest(BaseModel):
     kind: str = Field(..., description="goal 或 employee")
     item_id: str = Field(..., min_length=1, max_length=500)
     owner: str = Field(..., min_length=1, max_length=200)
+
+
+#: 认领核心锁：查-判-写-审计整段串行，并发认领只成一笔。
+_claim_lock = threading.Lock()
+
+
+def _find_claim_row(manager, context: AccountContext, kind: str,
+                    item_id: str) -> Optional[Dict[str, Any]]:
+    viewer = _claim_viewer(context)
+    if kind == "goal":
+        rows = manager.list_goals(viewer)
+        return next((r for r in rows
+                     if str(r.get("goal_id") or "") == item_id), None)
+    rows = manager.list_all_employees(viewer)
+    return next((r for r in rows
+                 if str(r.get("name") or "") == item_id), None)
+
+
+def claim_unassigned_item(context: AccountContext, *, kind: str,
+                          item_id: str, owner: str,
+                          surface: str) -> Dict[str, Any]:
+    """单一认领核心（新旧两面共用，不双写逻辑）。
+
+    幂等：已认领给同一 owner 重放返回成功且不重复审计；已认领
+    给他人 409 不改归属。Space 门：条目绑 Space 时目标账号须为
+    现成员（非成员/被移出拒绝且零副作用）。审计只写 identity
+    ``record_event`` 单账本，成功首笔一记。
+    """
+    kind = str(kind or "").strip()
+    item_id = str(item_id or "").strip()
+    owner = str(owner or "").strip()
+    if kind not in ("goal", "employee"):
+        raise deny(400, "UNASSIGNED_KIND_INVALID", "kind 必须是 goal 或 employee")
+    if owner not in context.subtree:
+        raise deny(403, "UNASSIGNED_ASSIGN_DENIED", "认领目标不在你的管理范围")
+    from .ai_management import AIStateManager
+
+    with _claim_lock:
+        manager = AIStateManager()
+        row = _find_claim_row(manager, context, kind, item_id)
+        if row is None or (kind == "employee"
+                           and item_id == "jarvis-default"):
+            raise deny(
+                404, _accounts.CODE_SUBTREE_DENIED,
+                _accounts.NEUTRAL_NOT_FOUND_MESSAGE,
+            )
+        space_id = _item_space_id(kind, row)
+        if row.get("owner_explicit") is True:
+            if str(row.get("owner_account_id") or "") == owner:
+                return {"ok": True, "kind": kind, "item_id": item_id,
+                        "owner": owner, "space_id": space_id,
+                        "idempotent": True}
+            raise deny(409, "EXPORT_CLAIM_CONFLICT", "该条目已被认领")
+        if space_id:
+            from ..company_space import is_space_member
+
+            if not is_space_member(space_id, owner):
+                raise deny(
+                    403, "EXPORT_CLAIM_SPACE_DENIED",
+                    "认领目标账号不是该条目所属空间的成员",
+                )
+        if kind == "goal":
+            ok = manager.assign_goal_owner(item_id, owner)
+        else:
+            ok = manager.assign_employee_owner(item_id, owner)
+        if not ok:
+            # 锁外直写竞态兜底：复查归属，同 owner 幂等、他人 409。
+            row = _find_claim_row(manager, context, kind, item_id)
+            if row is not None and row.get("owner_explicit") is True:
+                if str(row.get("owner_account_id") or "") == owner:
+                    return {"ok": True, "kind": kind, "item_id": item_id,
+                            "owner": owner, "space_id": space_id,
+                            "idempotent": True}
+                raise deny(409, "EXPORT_CLAIM_CONFLICT", "该条目已被认领")
+            raise deny(
+                404, _accounts.CODE_SUBTREE_DENIED,
+                _accounts.NEUTRAL_NOT_FOUND_MESSAGE,
+            )
+        get_identity_manager().record_event(
+            action="account.unassigned.assign",
+            actor=context.principal,
+            target=owner,
+            outcome="allowed",
+            details={"kind": kind, "item_id": item_id,
+                     "space_id": space_id, "surface": surface},
+        )
+        return {"ok": True, "kind": kind, "item_id": item_id,
+                "owner": owner, "space_id": space_id,
+                "idempotent": False}
 
 
 @router.post("/unassigned/assign")
@@ -401,37 +609,37 @@ def assign_unassigned(
     payload: AssignUnassignedRequest,
     context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
-    """人工认领：把无归属目标/员工写入显式归属（仅根，写审计）。"""
+    """人工认领（旧面 HOLD 保留）：委托单一认领核心。"""
     _require_root(context)
-    if payload.owner not in context.subtree:
-        raise deny(403, "UNASSIGNED_ASSIGN_DENIED", "认领目标不在你的管理范围")
-    from .ai_management import AIStateManager
+    result = claim_unassigned_item(
+        context, kind=payload.kind, item_id=payload.item_id,
+        owner=payload.owner, surface="legacy_unassigned")
+    return {"ok": True, "kind": result["kind"],
+            "item_id": result["item_id"], "owner": result["owner"]}
 
-    manager = AIStateManager()
-    if payload.kind == "goal":
-        ok = manager.assign_goal_owner(payload.item_id, payload.owner)
-    elif payload.kind == "employee":
-        ok = manager.assign_employee_owner(payload.item_id, payload.owner)
-    else:
-        raise deny(400, "UNASSIGNED_KIND_INVALID", "kind 必须是 goal 或 employee")
-    if not ok:
-        raise deny(
-            404, _accounts.CODE_SUBTREE_DENIED, _accounts.NEUTRAL_NOT_FOUND_MESSAGE
-        )
-    get_identity_manager().record_event(
-        action="account.unassigned.assign",
-        actor=context.principal,
-        target=payload.owner,
-        outcome="allowed",
-        details={"kind": payload.kind, "item_id": payload.item_id},
-    )
-    return {"ok": True, "kind": payload.kind, "item_id": payload.item_id,
-            "owner": payload.owner}
+
+class ExportClaimRequest(AssignUnassignedRequest):
+    """新认领面请求（与旧面同形，kind/item_id/owner）。"""
+
+
+@export_router.post("/unassigned/claim")
+def claim_export_unassigned(
+    payload: ExportClaimRequest,
+    context: AccountContext = Depends(require_write_account_principal),
+) -> Dict[str, Any]:
+    """认领无主目标/员工给账号（真 root + Space 门 + 审计单账本）。"""
+    _require_claim_root(context)
+    return claim_unassigned_item(
+        context, kind=payload.kind, item_id=payload.item_id,
+        owner=payload.owner, surface="export_claim")
 
 
 __all__ = [
     "build_org_export_archive",
+    "claim_unassigned_item",
+    "export_router",
     "knowledge_router",
+    "list_export_claim_items",
     "list_unassigned",
     "router",
 ]

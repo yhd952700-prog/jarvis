@@ -38,7 +38,6 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import json
 import logging
 import os
 import secrets
@@ -49,15 +48,17 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from src.common.atomic_write import (
     atomic_write_bytes,
-    atomic_write_text,
+    delete_principal_record,
+    get_principal_record,
     load_principals_store,
+    put_principal_record,
+    save_principals_store,
 )
 from src.common.cosine import cosine_similarity as _cosine_authority
 from src.common.engines import EngineUnavailableError, data_dir
 from src.voice.sherpa_probe import sherpa_available as _sherpa_available
 from src.common.fs_permissions import chmod_owner_only as _secure_chmod
 from src._time import utc_now_iso_aware as _now_iso
-from src.common.json_codec import merge_known_fields
 
 try:  # numpy 是 onnxruntime 的依赖，正常都有；没有时调用方如实报错。
     import numpy as np
@@ -379,34 +380,27 @@ def _load_store() -> Dict[str, Any]:
 
 
 def _save_store(data: Dict[str, Any]) -> None:
-    path = Path(store_path())
-    path.parent.mkdir(parents=True, exist_ok=True)
-    atomic_write_text(str(path), json.dumps(data, ensure_ascii=False))
-    _secure_chmod(str(path))
+    save_principals_store(store_path(), data)
 
 
 def _get_record(principal: str) -> Dict[str, Any]:
-    data = _load_store()
-    return merge_known_fields(
-        data["principals"].get(principal), _empty_record())
+    return get_principal_record(
+        store_path(), principal, _empty_record(),
+        label="声纹", error_type=ValueError)
 
 
 def _put_record(principal: str, record: Dict[str, Any]) -> None:
     with _store_lock:
-        data = _load_store()
-        data["principals"][principal] = record
-        _save_store(data)
+        put_principal_record(
+            store_path(), principal, record,
+            label="声纹", error_type=ValueError)
 
 
 def _delete_record(principal: str) -> bool:
     with _store_lock:
-        data = _load_store()
-        if principal not in data["principals"]:
-            return False
-        del data["principals"][principal]
-        _save_store(data)
-        return True
-
+        return delete_principal_record(
+            store_path(), principal,
+            label="声纹", error_type=ValueError)
 
 
 # --------------------------------------------------------------------------- #
