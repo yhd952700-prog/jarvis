@@ -22,8 +22,8 @@ export interface NotifyFoot {
   live: boolean;
   push: { err: boolean; enabled: boolean; subscriptionsHere: number } | null;
   voice: { err: boolean; sttLabel: string; ttsLabel: string;
-    wakeLabel: string; voiceprintLabel: string } | null;
-  ocr: { err: boolean; label: string } | null;
+    wakeLabel: string; voiceprintLabel: string; interruptLabel: string } | null;
+  ocr: { err: boolean; label: string; privacyLabel: string } | null;
 }
 export interface NotifySnapshot {
   live: boolean;
@@ -89,6 +89,8 @@ function Foot({ foot, bridge }: { foot: NotifyFoot; bridge: NotifyBridge }) {
             唤醒词：{foot.voice.wakeLabel}
             <br />
             声纹认人：{foot.voice.voiceprintLabel}
+            <br />
+            插话打断：{foot.voice.interruptLabel}
           </div>
           <div className="row2">
             <button type="button" onClick={() => bridge.onSpeak()}>试听语音</button>
@@ -96,7 +98,11 @@ function Foot({ foot, bridge }: { foot: NotifyFoot; bridge: NotifyBridge }) {
         </>
       ) : <div className="jc-nvoice">{foot.voice ? "语音状态读取失败（后端未返回）" : "语音状态读取中…"}</div>}
       {foot.ocr && !foot.ocr.err ? (
-        <div className="jc-nvoice">拍照识字：{foot.ocr.label}</div>
+        <div className="jc-nvoice">
+          拍照识字：{foot.ocr.label}
+          <br />
+          屏幕隐私区：{foot.ocr.privacyLabel}
+        </div>
       ) : <div className="jc-nvoice">{foot.ocr ? "拍照识字状态读取失败（后端未返回）" : "拍照识字状态读取中…"}</div>}
     </div>
   );

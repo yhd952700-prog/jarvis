@@ -479,6 +479,10 @@ pathable==0.6.0
     # via
     #   -c requirements.txt
     #   jsonschema-path
+phonenumberslite==9.0.45
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 pillow==13.0.0
     # via
     #   -c requirements.txt
