@@ -3639,12 +3639,8 @@ class AIStateManager(SingletonMixin):
     def _normalise_artifact_path(path: str) -> str:
         return str(path or "").replace("\\", "/").strip().strip("/")
 
-    def artifact_owner_index(self) -> Dict[str, Set[str]]:
-        """``工作区相对路径 -> {所属账号}`` 的索引（内存 ∪ 磁盘）。
-
-        只用已知产物：目标条目里的 ``artifacts`` 是"真实写出且落在工作区内"的
-        路径。没有归属记录的文件不在此索引里，下载时按"公共文件"处理 ——
-        既不假装是某人的产物，也不会误挡通用文件浏览。
+    def _artifact_goal_entries(self) -> Dict[str, Any]:
+        """产物索引的 goal 条目集（内存 ∪ 磁盘，owner/goal 两索引共用）。
 
         读磁盘是为了同机多 worker：另一个进程刚产生的产物，本进程内存里还
         没有，但下载判定必须立刻生效。
@@ -3654,6 +3650,34 @@ class AIStateManager(SingletonMixin):
         for gid, entry in self._read_goals_file(self._goals_path).items():
             if gid not in entries:
                 entries[gid] = entry
+        return entries
+
+    def artifact_goal_index(self) -> Dict[str, List[Dict[str, Any]]]:
+        """``工作区相对路径 -> [引用它的 goal 条目]`` 索引。
+
+        产物无 Space 绑定列，Space 归属经引用 goal 的指派员工推导
+        （backend-five24）；判定归 space_guard 单权威，本索引只供
+        条目形状，不另造判定。"""
+        index: Dict[str, List[Dict[str, Any]]] = {}
+        for entry in self._artifact_goal_entries().values():
+            if not isinstance(entry, dict):
+                continue
+            for path in entry.get("artifacts") or []:
+                if not isinstance(path, str):
+                    continue
+                normalised = self._normalise_artifact_path(path)
+                if normalised:
+                    index.setdefault(normalised, []).append(entry)
+        return index
+
+    def artifact_owner_index(self) -> Dict[str, Set[str]]:
+        """``工作区相对路径 -> {所属账号}`` 的索引（内存 ∪ 磁盘）。
+
+        只用已知产物：目标条目里的 ``artifacts`` 是"真实写出且落在工作区内"的
+        路径。没有归属记录的文件不在此索引里，下载时按"公共文件"处理 ——
+        既不假装是某人的产物，也不会误挡通用文件浏览。
+        """
+        entries = self._artifact_goal_entries()
         index: Dict[str, Set[str]] = {}
         for entry in entries.values():
             if not isinstance(entry, dict):
@@ -4448,15 +4472,24 @@ class AIStateManager(SingletonMixin):
         principal = str(principal or "").strip()
         if not principal:
             return {"goals": 0, "archived_goals": 0}
+        # Space 绑定 goal 被移出成员不连带销毁（backend-five24）；
+        # 判定归 _goal_space_ok -> space_guard 单权威，root/legacy
+        # 不限域、成员在位照删。
+        from .space_guard import principal_is_root
+
+        viewer = GoalViewer(
+            principal=principal, subtree=(principal,),
+            is_root=principal_is_root(principal), standalone=False)
         with self._goal_lock:
             owned_ids = {
                 str(gid)
                 for gid, entry in self._goals.items()
                 if isinstance(entry, dict)
                 and explicit_owner_of_entry(entry) == principal
+                and self._goal_space_ok(entry, viewer)
             }
             if dry_run:
-                archived = self._count_archived_goals(principal)
+                archived = self._count_archived_goals(principal, viewer)
                 return {"goals": len(owned_ids), "archived_goals": archived}
             for gid in owned_ids:
                 self._goals.pop(gid, None)
@@ -4481,7 +4514,7 @@ class AIStateManager(SingletonMixin):
                         except OSError:
                             pass
                         raise
-        removed_archived = self._purge_archived_goals(principal)
+        removed_archived = self._purge_archived_goals(principal, viewer)
         with self._goal_lock:
             for gid in owned_ids:
                 self._archived_summaries.pop(gid, None)
@@ -4523,7 +4556,7 @@ class AIStateManager(SingletonMixin):
         self._agent_map_cache = None
         return True
 
-    def _count_archived_goals(self, principal: str) -> int:
+    def _count_archived_goals(self, principal: str, viewer=None) -> int:
         """归档分片里属于该账号的目标条数（full 族为准，index 族不重复计）。"""
         count = 0
         base = self._goals_archive_paths()[0]
@@ -4533,11 +4566,13 @@ class AIStateManager(SingletonMixin):
                     entry = json.loads(line)
                 except json.JSONDecodeError:
                     continue
-                if isinstance(entry, dict) and explicit_owner_of_entry(entry) == principal:
+                if (isinstance(entry, dict)
+                        and explicit_owner_of_entry(entry) == principal
+                        and self._goal_space_ok(entry, viewer)):
                     count += 1
         return count
 
-    def _purge_archived_goals(self, principal: str) -> int:
+    def _purge_archived_goals(self, principal: str, viewer=None) -> int:
         """重写归档分片，滤掉属于该账号的行（full + index 两族，含 .gz）。
 
         分片是追加写，平时不重写；只有显式擦除才重写。写临时文件 + 原子
@@ -4555,7 +4590,9 @@ class AIStateManager(SingletonMixin):
                     except json.JSONDecodeError:
                         kept.append(line)
                         continue
-                    if isinstance(entry, dict) and explicit_owner_of_entry(entry) == principal:
+                    if (isinstance(entry, dict)
+                            and explicit_owner_of_entry(entry) == principal
+                            and self._goal_space_ok(entry, viewer)):
                         dropped += 1
                     else:
                         kept.append(line)

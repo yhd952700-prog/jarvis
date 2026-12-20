@@ -435,6 +435,32 @@ def _artifact_owner_index() -> Dict[str, Any]:
     return AIStateManager().artifact_owner_index()
 
 
+def _artifact_goal_index() -> Dict[str, Any]:
+    from .ai_management import AIStateManager
+
+    return AIStateManager().artifact_goal_index()
+
+
+def _files_space_ok(principals, include_public, owners, goals) -> bool:
+    """files 产物 Space 成员门（backend-five24，space_guard 单权威）。
+
+    产物无 Space 绑定列，归属经引用 goal 推导；整树导出不限域，
+    self 导出任一归属 actor 对引用 goal 可见即放行，被移出成员
+    owner 本人不绕门。"""
+    if include_public:
+        return True
+    from .space_guard import artifact_goals_space_member_ok, principal_is_root
+
+    allowed = {str(x) for x in principals if x}
+    actors = [str(o) for o in (owners or ()) if str(o) in allowed]
+    if not actors and len(allowed) == 1:
+        actors = list(allowed)
+    return any(
+        artifact_goals_space_member_ok(
+            actor, goals, is_root=principal_is_root(actor))
+        for actor in actors)
+
+
 def _export_space_ok(principals, include_public, *, space_id="",
                      agent_ids=(), goal=None, owner="") -> bool:
     """导出 Space 成员门（backend-five23，space_guard 单权威）。
@@ -1942,6 +1968,7 @@ def _collect_files(
 
     root = workspace_root()
     index = _artifact_owner_index()
+    goal_index = {} if include_public else _artifact_goal_index()
     allowed = set(principals)
     entries: List[Dict[str, Any]] = []
     skipped: List[str] = []
@@ -1968,6 +1995,9 @@ def _collect_files(
             owners = set(index.get(rel, set()))
             if not include_public:
                 if not owners or not (owners & allowed):
+                    continue
+                if not _files_space_ok(principals, include_public, owners,
+                                       goal_index.get(rel)):
                     continue
             try:
                 stat = os.stat(absolute)
@@ -2029,6 +2059,7 @@ def _stream_files_value(fh, *, principals, include_public, diff=None):
 
     root = workspace_root()
     index = _artifact_owner_index()
+    goal_index = {} if include_public else _artifact_goal_index()
     allowed = set(principals)
     skipped: List[str] = []
     total = 0
@@ -2052,6 +2083,9 @@ def _stream_files_value(fh, *, principals, include_public, diff=None):
             owners = set(index.get(rel, set()))
             if not include_public:
                 if not owners or not (owners & allowed):
+                    continue
+                if not _files_space_ok(principals, include_public, owners,
+                                       goal_index.get(rel)):
                     continue
             try:
                 stat = os.stat(absolute)

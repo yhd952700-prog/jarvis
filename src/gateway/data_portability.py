@@ -825,7 +825,11 @@ def collect_workspace_files(context: AccountContext) -> Tuple[List[Dict[str, Any
     from .ai_management import AIStateManager
 
     root = workspace_root()
-    index = AIStateManager().artifact_owner_index()
+    manager = AIStateManager()
+    index = manager.artifact_owner_index()
+    # 产物 Space 门（backend-five24）：引用 goal 指派 space-bound
+    # 员工时被移出成员不带走；root 本人导出不限域。
+    goal_index = {} if context.is_root else manager.artifact_goal_index()
     entries: List[Dict[str, Any]] = []
     skipped: List[str] = []
     # 跳过原因与 skipped 同步记录（路径 + 原因），供清单如实说明；他人的
@@ -852,6 +856,12 @@ def collect_workspace_files(context: AccountContext) -> Tuple[List[Dict[str, Any
             # 的数据内容，E11 §5 第 8 条）。
             if context.principal not in owners:
                 continue
+            if not context.is_root:
+                from .space_guard import artifact_goals_space_member_ok
+
+                if not artifact_goals_space_member_ok(
+                        context.principal, goal_index.get(rel)):
+                    continue
             try:
                 stat = os.stat(absolute)
             except OSError:

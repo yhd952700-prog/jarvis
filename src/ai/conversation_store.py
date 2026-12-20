@@ -810,17 +810,35 @@ class ConversationStore:
                 ) from exc
         return self.get_chat_session(existing["session_id"])
 
-    def delete_chat_sessions_for_owner(self, owner_principal: str) -> int:
-        """删某 owner 的全部 ChatSession 实体行，返回删除行数。
+    def delete_chat_sessions_for_owner(
+        self, owner_principal: str, *, visible_space_ids=None
+    ) -> int:
+        """删某 owner 的 ChatSession 实体行，返回删除行数。
 
         账号擦除用：消息已逐会话清掉后，标题-only/归档空会话的
         实体（带标题，属个人数据）不能残留。只删实体行本身，
-        消息/标题走各自既有清理路径。
+        消息/标题走各自既有清理路径。``visible_space_ids`` 给定时
+        （backend-five24）Space 绑定行只删清单内 Space 的——被移出
+        成员擦除不连带销毁甲 Space 会话实体；None 不限域
+        （root/legacy/内部调用口径不变）。
         """
+        clause = "owner_principal = ?"
+        params = [str(owner_principal or "")]
+        if visible_space_ids is not None:
+            visible = [str(s) for s in visible_space_ids if s]
+            if visible:
+                marks = ",".join("?" for _ in visible)
+                clause += (
+                    " AND (space_id IS NULL OR space_id = ''"
+                    f" OR space_id IN ({marks}))"
+                )
+                params.extend(visible)
+            else:
+                clause += " AND (space_id IS NULL OR space_id = '')"
         with self._lock:
             cursor = self._conn.execute(
-                "DELETE FROM chat_sessions WHERE owner_principal = ?",
-                (str(owner_principal or ""),),
+                f"DELETE FROM chat_sessions WHERE {clause}",
+                params,
             )
             self._conn.commit()
             return int(cursor.rowcount or 0)

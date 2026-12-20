@@ -1198,7 +1198,12 @@ def collect_file_list(owner: str) -> List[Dict[str, Any]]:
     from .data_portability import _looks_like_credential
 
     root = workspace_root()
-    index = AIStateManager().artifact_owner_index()
+    manager = AIStateManager()
+    index = manager.artifact_owner_index()
+    from .space_guard import principal_is_root
+
+    is_root = principal_is_root(str(owner))
+    goal_index = {} if is_root else manager.artifact_goal_index()
     out: List[Dict[str, Any]] = []
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = [n for n in dirnames if n not in (".git", "__pycache__", "node_modules")]
@@ -1209,6 +1214,12 @@ def collect_file_list(owner: str) -> List[Dict[str, Any]]:
                 continue
             if str(owner) not in set(index.get(rel, set())):
                 continue
+            if not is_root:
+                from .space_guard import artifact_goals_space_member_ok
+
+                if not artifact_goals_space_member_ok(
+                        str(owner), goal_index.get(rel)):
+                    continue
             try:
                 size = os.stat(absolute).st_size
             except OSError:
