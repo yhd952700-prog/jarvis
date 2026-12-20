@@ -121,8 +121,8 @@ def _adapter_keys(author: str) -> tuple[list[str], str]:
 def test_adapter_keys_unique_and_zero_call_only_apibase():
     author = _author()
     keys, host = _adapter_keys(author)
-    assert len(keys) == 382, len(keys)  # fe25 374 + integration sync 8
-    assert len(set(keys)) == 382
+    assert len(keys) == 383, len(keys)  # fe25 374 + integration sync 9
+    assert len(set(keys)) == 383
     zero = [k for k in keys
             if not re.search(r"\." + re.escape(k) + r"\b", host)]
     assert zero == ["apiBase"], zero
