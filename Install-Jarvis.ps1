@@ -16,6 +16,9 @@
 param(
   [string]$InstallDir = "",
   [string]$DataDir = "",
+  # 显式备份根（第五十一批 C，同 ISS /BACKUPS= 最高优先级）：
+  # 不给时认构建盖章的备份根，再不给才按数据盘推导。
+  [string]$BackupRoot = "",
   [switch]$NoLaunch,
   [switch]$SkipCopy,
   # NSIS 面已持有产品安装互斥时声明，避免收尾脚本与父安装器自撞。
@@ -34,6 +37,12 @@ if (-not (Test-Path -LiteralPath $VersionPy)) { throw "找不到版本号唯一�
 $VersionMatch = Select-String -LiteralPath $VersionPy -Pattern '^APP_VERSION\s*=\s*["'']([^"'']+)["'']' | Select-Object -First 1
 if (-not $VersionMatch) { throw "无法从 $VersionPy 解析 APP_VERSION（版本号唯一真源缺失）" }
 $Version = $VersionMatch.Matches[0].Groups[1].Value
+# 备份根优先级（第五十一批 C，同 ISS GetBackupRoot）：显式
+# -BackupRoot（/BACKUPS=）> 构建盖章值（-UpgradeBackupRoot 宏）
+# > 数据盘推导。此前 zip/NSI 面无此两级，换面覆盖 ISS 自定义
+# 备份根安装时会静默改回推导值并覆盖环境登记，旧备份成孤儿。
+$script:BackupRootOverride = $BackupRoot
+$script:StampedBackupRoot = "__UPGRADE_BACKUP_ROOT__"
 
 function Test-WritableDir([string]$Path) {
   try {
@@ -163,6 +172,29 @@ function Test-UsableNonSystemDrive {
 }
 
 function Get-UpgradeBackupRoot([string]$DataDirPath) {
+  # 显式/盖章备份根先行（第五十一批 C，同 ISS 优先级）：两者都须是
+  # 绝对盘符路径且不是盘根，写盘前预检阶段判定，拒绝时零改动。
+  # 显式值同 ISS /BACKUPS= 可落系统盘；盖章值同 ISS 宏，落系统盘
+  # 且本机有可用非系统盘时拒绝（NSI 收尾已解压时只警告不半装，
+  # 预检面仍拒绝）。
+  foreach ($candidate in @($script:BackupRootOverride, $script:StampedBackupRoot)) {
+    if (-not $candidate -or $candidate -like "__*__") { continue }
+    if ($candidate -notmatch '^[A-Za-z]:\\' -or $candidate.TrimEnd("\").Length -le 3) {
+      throw "备份目录不可用：$candidate（必须是绝对路径且不能是盘根，例如 D:\JarvisBackups）。未改动任何文件。"
+    }
+    $isOverride = ($candidate -eq $script:BackupRootOverride)
+    if (-not $isOverride) {
+      $candidateRoot = [System.IO.Path]::GetPathRoot([System.IO.Path]::GetFullPath($candidate))
+      $systemRoot = [System.IO.Path]::GetPathRoot($env:SystemRoot)
+      if (($candidateRoot -ieq $systemRoot) -and (Test-UsableNonSystemDrive)) {
+        if ($PreflightOnly -or -not $SkipCopy) {
+          throw "备份目录默认会落在系统盘，安装已停止（未改动任何文件）：构建盖章的备份根是 $candidate。本产品要求备份不占系统盘；请用 -BackupRoot 指定非系统盘目录（例如 D:\JarvisBackups）后重试。"
+        }
+        Write-Host "警告：构建盖章的备份根在系统盘（$candidate）且本机有可用非系统盘，本次照用；建议用 -BackupRoot 改到非系统盘后重跑安装。" -ForegroundColor Yellow
+      }
+    }
+    return $candidate.TrimEnd("\")
+  }
   # 与 ISS GetBackupRoot/PrepareToInstall 同口径：数据盘 \JarvisBackups；
   # 数据在系统盘且有可用非系统盘时拒绝（备份不占系统盘）；整机无可用
   # 非系统盘时与数据一起放 %LOCALAPPDATA%\Jarvis\backups。

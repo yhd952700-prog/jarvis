@@ -842,14 +842,19 @@ def test_reset_racing_ensure_no_forgotten_supervisor_success(monkeypatch):
 
 
 
-def test_global_estop_first_start_window_latches_after_start():
+def test_global_estop_first_start_window_refuses_before_spawn():
     """Stop triggering after the caller's pre-start global check
     but before STARTING (trigger does not latch a never-started
     sidecar) used to leave the first start RUNNING unlatched
     under the stop: ensure raised yet the process stayed alive
     with needs_manual_restart=False, the facade executed calls,
-    and manual restart reported running ok. The post-start fence
-    must latch-stop whatever came up, then refuse."""
+    and manual restart reported running ok. Since 51B the
+    supervisor start/restart entry fence refuses before any
+    spawn in this window, so nothing comes up and nothing is
+    latch-poisoned: stopped/not_started, pid None, refuse --
+    the same safety truth without spawn-then-kill. (A stop
+    landing mid-spawn still latch-stops via the completion /
+    post-start fences.)"""
     from src.automation.estop import get_emergency_stop
 
     estop = get_emergency_stop()
@@ -871,8 +876,9 @@ def test_global_estop_first_start_window_latches_after_start():
         assert "sidecar_emergency_stopped" in str(exc.value)
         assert sup.state is SupervisorState.STOPPED
         assert sup.pid is None
-        assert sup.status()["emergency_stopped"] is True
-        assert sup.status()["needs_manual_restart"] is True
+        assert sup.status()["emergency_stopped"] is False
+        assert sup.status()["needs_manual_restart"] is False
+        assert sup.status()["state"] == "not_started"
 
         # Facade direct-call window (fresh default).
         estop.reset()
@@ -891,7 +897,8 @@ def test_global_estop_first_start_window_latches_after_start():
         assert facade_exc.value.reason == "sidecar_emergency_stopped"
         assert sup.state is SupervisorState.STOPPED
         assert sup.pid is None
-        assert sup.status()["emergency_stopped"] is True
+        assert sup.status()["emergency_stopped"] is False
+        assert sup.status()["state"] == "not_started"
 
         # Manual-restart window (fresh default, never started).
         estop.reset()
@@ -909,8 +916,9 @@ def test_global_estop_first_start_window_latches_after_start():
         assert "sidecar_emergency_stopped" in str(restart_exc.value)
         assert sup.state is SupervisorState.STOPPED
         assert sup.pid is None
-        assert sup.status()["emergency_stopped"] is True
-        assert sup.status()["needs_manual_restart"] is True
+        assert sup.status()["emergency_stopped"] is False
+        assert sup.status()["needs_manual_restart"] is False
+        assert sup.status()["state"] == "not_started"
         sup.restart = real_restart
     finally:
         estop.reset()
@@ -4996,3 +5004,77 @@ def test_public_properties_match_status_in_crash_window(monkeypatch):
     sup._node_version = "v0.0.0-stale"
     assert sup.status()["node_version"] is None
     assert sup.node_version is None
+
+
+def test_supervisor_start_restart_entry_global_estop_fence(monkeypatch):
+    """Regression (51B): facade ensure/restart and supervisor
+    call/ensure all fence a pre-active global emergency stop at
+    entry, but the direct supervisor lifecycle surface did not --
+    start() on a running child returned ok under the stop,
+    start() on a never-started supervisor spawned a real child
+    only for the completion fence to kill+latch it (poisoning
+    lazy first start after the stop clears), and restart()
+    stopped+respawned a fresh child under the stop before its
+    health fence latch-killed it. Entry fence: no spawn under a
+    pre-active stop, running child reported honestly (not ok,
+    not killed -- clear-then-serve twin of ensure), restart
+    latch-stops what exists without respawning."""
+    active = [True]
+    sup = SidecarSupervisor(
+        FAST, global_estop_check=lambda: active[0])
+    spawns = []
+    real_spawn = sup._spawn_and_handshake
+
+    def counting_spawn():
+        spawns.append(1)
+        return real_spawn()
+
+    monkeypatch.setattr(sup, "_spawn_and_handshake", counting_spawn)
+    try:
+        # Never-started start under the stop: refuse, no spawn,
+        # no latch poisoning lazy first start.
+        with pytest.raises(SidecarError) as exc:
+            sup.start()
+        assert "sidecar_emergency_stopped" in exc.value.message
+        assert spawns == []
+        assert sup.ever_started is False
+        assert sup.emergency_stopped is False
+        assert sup.status()["state"] == "not_started"
+        # Never-started restart under the stop: same, no spawn.
+        with pytest.raises(SidecarError) as exc:
+            sup.restart()
+        assert "sidecar_emergency_stopped" in exc.value.message
+        assert spawns == []
+        assert sup.emergency_stopped is False
+        # Stop clears: lazy start works, one real spawn.
+        active[0] = False
+        sup.start()
+        assert sup.state is SupervisorState.RUNNING
+        assert len(spawns) == 1
+        pid = sup.pid
+        # Running start() under a newly active stop must not
+        # report ok; the child stays (ensure/call twin: clear
+        # the stop and it serves again, no manual restart).
+        active[0] = True
+        with pytest.raises(SidecarError) as exc:
+            sup.start()
+        assert "sidecar_emergency_stopped" in exc.value.message
+        assert sup.pid == pid
+        assert len(spawns) == 1
+        # Restart under the stop: latch-stop what exists, never
+        # respawn a fresh child under the stop first.
+        with pytest.raises(SidecarError) as exc:
+            sup.restart()
+        assert "sidecar_emergency_stopped" in exc.value.message
+        assert len(spawns) == 1
+        assert sup.emergency_stopped is True
+        assert sup.pid is None
+        assert sup.status()["needs_manual_restart"] is True
+        # One recovery order: clear, then explicit restart.
+        active[0] = False
+        assert sup.restart()["status"] == "ok"
+        assert len(spawns) == 2
+        assert sup.state is SupervisorState.RUNNING
+    finally:
+        active[0] = False
+        sup.stop()
