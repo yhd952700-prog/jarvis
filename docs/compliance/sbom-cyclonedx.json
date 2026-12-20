@@ -6696,6 +6696,48 @@
           "value": "static"
         }
       ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40xterm/xterm@6.0.0",
+      "name": "@xterm/xterm",
+      "version": "6.0.0",
+      "description": "Frontend lazy terminal presentation chunk dependency (ui2-workbench/assets/xterm-terminal.js, dynamic import from /ui2 when terminal face opens; backend argv+approval contract unchanged, not a pty)",
+      "purl": "pkg:npm/%40xterm/xterm@6.0.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/xtermjs/xterm.js"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40xterm/addon-fit@0.11.0",
+      "name": "@xterm/addon-fit",
+      "version": "0.11.0",
+      "description": "Frontend lazy terminal presentation chunk dependency (ui2-workbench/assets/xterm-terminal.js, dynamic import from /ui2 when terminal face opens; backend argv+approval contract unchanged, not a pty)",
+      "purl": "pkg:npm/%40xterm/addon-fit@0.11.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/xtermjs/xterm.js"
+        }
+      ]
     }
   ],
   "dependencies": [
