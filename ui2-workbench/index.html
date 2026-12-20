@@ -10106,6 +10106,8 @@ function opsLoad(){
   keep(A.opsBackupStatus(),"backup"),
   A.opsBackupList().then(function(d){opsSt.list=d;opsSt.listErr=""})
    .catch(function(e){opsSt.list=null;opsSt.listErr=_zhErr(e)}),
+   A.opsEvolution().then(function(d){opsSt.evolution=d;opsSt.evolutionErr=""})
+    .catch(function(e){opsSt.evolution=null;opsSt.evolutionErr=_zhErr(e)}),
   keep(A.opsAudit(),"audit"),keep(A.opsDevices(),"devices")])
   .then(function(){opsSt.loaded=true;opsRender()});
 }
