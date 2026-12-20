@@ -46,7 +46,7 @@ def test_frontend_consumes_system_health_counts():
         assert label in page, label
     # 不摊名单明细：view 只数 methods 个数，不读方法名/go 版本
     view = page[page.index("function opsHealthView()"):]
-    view = view[:view.index("function opsEvolutionView()")]
+    view = view[:view.index("function opsSnapshot()")]
     assert "methods.length" in view
     for leaked in ("go_version", ".join(", "orphaned_pids.join"):
         assert leaked not in view, leaked
