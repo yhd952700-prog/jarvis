@@ -41,6 +41,7 @@ subtraction; deploy permissions are real and enforced, never simulated.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import time
@@ -142,6 +143,9 @@ class Experiment:
     category: str = "skill"
     proposer: Optional[str] = None
     owner_approved: bool = False
+    #: 沙盒演练结果（selfmod.sandbox.run_isolated 唯一隔离面）；
+    #: medium/high deploy 须演练通过，low 偏好类豁免（分级不变）。
+    rehearsal: Optional[Dict[str, object]] = None
 
     @property
     def tier(self) -> RiskTier:
@@ -201,6 +205,7 @@ class EvolutionEngine:
                     category=row.get("category", "skill"),
                     proposer=row.get("proposer"),
                     owner_approved=bool(row.get("owner_approved")),
+                    rehearsal=row.get("rehearsal"),
                     judgement=row.get("judgement"),
                     history=list(row.get("history") or []),
                     created_at=float(row.get("created_at") or time.time()),
@@ -221,6 +226,7 @@ class EvolutionEngine:
             "observed_metric": e.observed_metric, "approver": e.approver,
             "category": e.category, "proposer": e.proposer,
             "owner_approved": e.owner_approved, "judgement": e.judgement,
+            "rehearsal": e.rehearsal,
             "history": e.history,
             "created_at": e.created_at,
         } for e in self._experiments.values()]
@@ -238,6 +244,8 @@ class EvolutionEngine:
             "observed_metric": e.observed_metric,
             "improvement": e.improvement(), "approver": e.approver,
             "owner_approved": e.owner_approved, "created_at": e.created_at,
+            "rehearsed": bool(e.rehearsal and e.rehearsal.get("passed")),
+            "replay_ok": self.replay(e.id)["ok"],
         } for e in sorted(self._experiments.values(),
                            key=lambda x: x.created_at)]
 
@@ -248,9 +256,105 @@ class EvolutionEngine:
         rec.update(details)
         return rec
 
+    @staticmethod
+    def _chain_hash(prev_hash: str, rec: Dict[str, object]) -> str:
+        from ..common.json_codec import dumps_json
+
+        body = {k: v for k, v in rec.items() if k != "hash"}
+        return hashlib.sha256(
+            (prev_hash + dumps_json(body)).encode("utf-8")).hexdigest()
+
     def _record(self, exp: Experiment, event: str, **details: object) -> None:
-        exp.history.append(self._event(event, **details))
+        rec = self._event(event, **details)
+        rec["seq"] = len(exp.history)
+        rec["prev_hash"] = exp.history[-1].get("hash", "") if exp.history else ""
+        rec["hash"] = self._chain_hash(str(rec["prev_hash"]), rec)
+        exp.history.append(rec)
         self._save()
+
+    def replay(self, experiment_id: str) -> Dict[str, object]:
+        """决策回放：验哈希链并折叠事件重建状态，与账本比对。
+
+        任一事件被篡改/删除/重排，链断裂 ok=False。旧账本无链
+        事件（hash 缺失）如实标 legacy，不冒充已验证。
+        """
+        exp = self._get(experiment_id)
+        state: Dict[str, object] = {"status": None, "approver": None,
+                                    "owner_approved": False,
+                                    "observed_metric": None,
+                                    "rehearsed": False}
+        prev = ""
+        for i, rec in enumerate(exp.history):
+            if "hash" not in rec:
+                return {"id": exp.id, "ok": False, "legacy": True,
+                        "events": len(exp.history), "state": state}
+            if rec.get("seq") != i or rec.get("prev_hash") != prev:
+                return {"id": exp.id, "ok": False, "legacy": False,
+                        "broken_at": i, "events": len(exp.history),
+                        "state": state}
+            if self._chain_hash(prev, rec) != rec["hash"]:
+                return {"id": exp.id, "ok": False, "legacy": False,
+                        "broken_at": i, "events": len(exp.history),
+                        "state": state}
+            prev = str(rec["hash"])
+            ev = rec.get("event")
+            if ev == "proposed":
+                state["status"] = "PROPOSED"
+            elif ev in ("benchmarked", "benchmarked_counts"):
+                state["status"] = "RUNNING"
+                if "observed_metric" in rec:
+                    state["observed_metric"] = rec["observed_metric"]
+            elif ev == "rehearsed":
+                state["rehearsed"] = bool(rec.get("passed"))
+            elif ev == "approved":
+                state["status"] = "APPROVED"
+                state["approver"] = rec.get("approver")
+            elif ev == "deployed":
+                state["status"] = "APPLIED"
+            elif ev == "rolled_back":
+                state["status"] = "ROLLED_BACK"
+            elif ev == "rejected":
+                state["status"] = "REJECTED"
+        ok = (state["status"] == exp.status.value
+              and state["approver"] == exp.approver
+              and state["rehearsed"] == bool(
+                  exp.rehearsal and exp.rehearsal.get("passed")))
+        return {"id": exp.id, "ok": ok, "legacy": False,
+                "events": len(exp.history), "state": state,
+                "head_hash": prev}
+
+    def rehearse(self, experiment_id: str, command, cwd: str,
+                 timeout_seconds: float = 120.0) -> Dict[str, object]:
+        """沙盒演练：委托 selfmod.sandbox.run_isolated 唯一隔离面。
+
+        改自己前先在隔离进程试；结果入账本，medium/high deploy
+        须最近一次演练通过。命令不经 shell（command_from）。
+        """
+        from ..selfmod.models import ResourceLimits
+        from ..selfmod.sandbox import command_from, run_isolated
+
+        exp = self._get(experiment_id)
+        if exp.status in _TERMINAL:
+            raise ValueError(f"cannot rehearse a {exp.status.value} experiment")
+        argv = command_from(command)
+        result = run_isolated(
+            argv, cwd=cwd,
+            limits=ResourceLimits(timeout_seconds=float(timeout_seconds)))
+        passed = result.passed
+        exp.rehearsal = {
+            "passed": passed, "returncode": result.returncode,
+            "timed_out": result.timed_out,
+            "limit_reason": result.limit_reason,
+            "duration_seconds": result.duration_seconds,
+            "command": argv, "ts": time.time(),
+        }
+        self._record(exp, "rehearsed", passed=passed,
+                     returncode=result.returncode,
+                     timed_out=result.timed_out, command=argv)
+        return {"experiment_id": exp.id, "passed": passed,
+                "returncode": result.returncode,
+                "timed_out": result.timed_out,
+                "duration_seconds": result.duration_seconds}
 
     # --- lifecycle ------------------------------------------------------------
     @observe("evolution.propose")
@@ -432,6 +536,11 @@ class EvolutionEngine:
         if exp.tier is RiskTier.HIGH and not exp.owner_approved:
             self._record(exp, "deploy_rejected",
                          reason="high_tier_needs_owner_approval")
+            return False
+        if exp.tier is not RiskTier.LOW and not (
+                exp.rehearsal and exp.rehearsal.get("passed")):
+            self._record(exp, "deploy_rejected",
+                         reason="sandbox_rehearsal_not_passed")
             return False
         exp.status = ExperimentStatus.APPLIED
         self._record(

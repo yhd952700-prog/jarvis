@@ -9640,7 +9640,8 @@ function opsEvolutionView(){
    text:opsSt.loaded?"后端未返回进化中心":"正在读取…"};
   return{state:"ok",tag:"分级审批",
    text:"自改代码提案 "+(d.total||0)+" 个 · 待处理 "+(d.pending||0)
-    +" · 已应用 "+(d.applied||0)+" · 核心/安全/动钱类须你批准"};
+    +" · 已应用 "+(d.applied||0)+" · 沙盒演练通过 "+(d.rehearsed||0)
+    +" · 决策回放验真 "+(d.replay_ok||0)+" · 核心/安全/动钱类须你批准"};
 }
 function opsTwinView(){
   var d=opsSt.twin;
