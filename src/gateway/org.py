@@ -460,6 +460,54 @@ def _neutral(message: str = "资源不存在或无权访问") -> HTTPException:
     return deny(404, "ORG_NODE_NOT_FOUND", message)
 
 
+def _assignment_space_ok(viewer: Any, item: Dict[str, Any]) -> bool:
+    """任职 Space 成员门（十八批）：employee 任职引用 space-bound
+    员工时，非 root 调用者须本人是该 Space 成员——祖先借下属
+    owner、被移出成员 owner 本人不绕门（space_guard 单权威）；
+    human 任职与未绑员工沿账号口径，standalone 本地不回退。"""
+    if str(item.get("subject_type") or "") != "employee":
+        return True
+    from .space_guard import agent_name_space_member_ok, agent_space_member_ok
+
+    is_root = bool(getattr(viewer, "is_root", False)
+                   or getattr(viewer, "standalone", False))
+    principal = str(getattr(viewer, "principal", "") or "")
+    agent_id = str(item.get("subject_agent_id") or "").strip()
+    if agent_id and not agent_space_member_ok(
+            principal, agent_id, is_root=is_root):
+        return False
+    return agent_name_space_member_ok(
+        principal, item.get("subject_id"), is_root=is_root)
+
+
+def _visible_assignments(viewer: Any, items):
+    return [item for item in items if _assignment_space_ok(viewer, item)]
+
+
+def _require_assignment_space(viewer: Any, item: Dict[str, Any]) -> None:
+    if not _assignment_space_ok(viewer, item):
+        raise _neutral()
+
+
+def _version_for_viewer(viewer: Any, row, include_snapshot: bool = False):
+    """版本读面同门：快照任职过滤，summary 主体字段脱敏。"""
+    payload = _version_row_to_dict(row, include_snapshot=include_snapshot)
+    summary = payload.get("summary") or {}
+    if summary.get("subject_type") == "employee" and not _assignment_space_ok(
+            viewer, {"subject_type": "employee",
+                     "subject_id": summary.get("subject_id") or "",
+                     "subject_agent_id": summary.get("subject_agent_id") or ""}):
+        payload["summary"] = {
+            k: v for k, v in summary.items()
+            if k not in ("subject_id", "subject_agent_id", "subject_label")}
+    snapshot = payload.get("snapshot")
+    if isinstance(snapshot, dict) and isinstance(
+            snapshot.get("assignments"), list):
+        snapshot["assignments"] = _visible_assignments(
+            viewer, snapshot["assignments"])
+    return payload
+
+
 def _read_account(viewer: Any, view_account: Optional[str]) -> str:
     """读视角：默认自己；主账号可显式看子树账号，越权一律中性 404。"""
     target = (view_account or "").strip() or viewer.principal
@@ -552,6 +600,7 @@ def _clean_subject(
     subject_type: Any,
     subject_id: Any,
     subject_agent_id: Any = None,
+    viewer: Any = None,
 ) -> Tuple[str, str, str, str]:
     """校验成员主体，返回 ``(kind, subject_id, label, subject_agent_id)``。
 
@@ -645,6 +694,12 @@ def _clean_subject(
         agent_id = explicit_agent_id if not agent_id else agent_id
     role = str((by_name.get(name) or {}).get("role_description") or "").strip()
     label = f"{name}（{role}）" if role else name
+    if viewer is not None and not _assignment_space_ok(viewer, {
+            "subject_type": "employee", "subject_id": name,
+            "subject_agent_id": agent_id}):
+        # 非成员把他 Space 员工挂进自己组织：与不存在同形 404，
+        # 名字/agent id 不泄漏、零落盘（十八批）。
+        raise _neutral()
     return kind, name, label, agent_id
 
 
@@ -866,6 +921,12 @@ def _impact(
     """计算一次计划调整的影响面。只描述本模块真正掌握的事实。"""
     nodes = _load_nodes(connection, account_id)
     assignments = _load_assignments(connection, account_id)
+    if assignment_id:
+        target = next((i for i in assignments
+                       if i["assignment_id"] == assignment_id), None)
+        if target is not None:
+            _require_assignment_space(viewer, target)
+    assignments = _visible_assignments(viewer, assignments)
     node_names = {node["node_id"]: node["name"] for node in nodes}
     node_by_id = {node["node_id"]: node for node in nodes}
     assignment_by_id = {item["assignment_id"]: item for item in assignments}
@@ -1486,7 +1547,8 @@ def get_tree(
 
     def _build(connection: sqlite3.Connection) -> Dict[str, Any]:
         nodes = _load_nodes(connection, account)
-        assignments = _load_assignments(connection, account)
+        assignments = _visible_assignments(
+            viewer, _load_assignments(connection, account))
         latest = connection.execute(
             "SELECT * FROM org_versions WHERE account_id = ? ORDER BY seq DESC LIMIT 1",
             (account,),
@@ -1496,7 +1558,7 @@ def get_tree(
             "roots": _build_tree(nodes, assignments),
             "node_count": len(nodes),
             "assignment_count": len(assignments),
-            "latest_version": _version_row_to_dict(latest) if latest is not None else None,
+            "latest_version": _version_for_viewer(viewer, latest) if latest is not None else None,
             "view_account": (view_account or "").strip() or None,
         }
 
@@ -1512,7 +1574,9 @@ def get_node(node_id: str, viewer=Depends(_org_viewer)) -> Dict[str, Any]:
         row = _node_row(connection, account, node_id)
         node = _node_dict(row)
         assignments = [
-            item for item in _load_assignments(connection, account) if item["node_id"] == node_id
+            item for item in _visible_assignments(
+                viewer, _load_assignments(connection, account))
+            if item["node_id"] == node_id
         ]
         children = [
             _node_dict(child)
@@ -1658,6 +1722,10 @@ def delete_node(
     account = viewer.principal
     with _tx() as connection:
         _node_row(connection, account, node_id)
+        _subtree = set(_subtree_ids(connection, account, node_id))
+        for _item in _load_assignments(connection, account):
+            if _item["node_id"] in _subtree:
+                _require_assignment_space(viewer, _item)
         impact = _impact(connection, viewer, account, "delete_node", node_id=node_id, cascade=cascade)
         if not impact["allowed"]:
             raise deny(
@@ -1708,7 +1776,7 @@ def delete_node(
 def set_lead(node_id: str, req: LeadRequest, viewer=Depends(_org_viewer)) -> Dict[str, Any]:
     """设置/更换节点负责人。已在岗的成员会被就地提升为负责人，不重复建记录。"""
     account = viewer.principal
-    subject_type, subject_id, label, subject_agent_id = _clean_subject(req.subject_type, req.subject_id, req.subject_agent_id)
+    subject_type, subject_id, label, subject_agent_id = _clean_subject(req.subject_type, req.subject_id, req.subject_agent_id, viewer=viewer)
     title = str(req.title or "").strip()[:MAX_TITLE]
     with _tx() as connection:
         _node_row(connection, account, node_id)
@@ -1716,6 +1784,9 @@ def set_lead(node_id: str, req: LeadRequest, viewer=Depends(_org_viewer)) -> Dic
             "SELECT * FROM org_assignments WHERE account_id = ? AND node_id = ? AND is_lead = 1",
             (account, node_id),
         ).fetchone()
+        if existing_lead is not None:
+            _require_assignment_space(
+                viewer, _assignment_dict(existing_lead))
         member = connection.execute(
             "SELECT * FROM org_assignments WHERE account_id = ? AND node_id = ? "
             "AND subject_type = ? AND (subject_id = ? "
@@ -1791,6 +1862,7 @@ def clear_lead(
         ).fetchone()
         if lead is None:
             raise deny(404, "ORG_LEAD_NOT_SET", "该节点还没有设置负责人。")
+        _require_assignment_space(viewer, _assignment_dict(lead))
         subordinates = connection.execute(
             "SELECT assignment_id FROM org_assignments "
             "WHERE account_id = ? AND reports_to_assignment_id = ?",
@@ -1850,12 +1922,15 @@ def add_member(
 ) -> Dict[str, Any]:
     """把 AI 员工 / 账号挂到节点上，可设主岗与汇报对象。"""
     account = viewer.principal
-    subject_type, subject_id, auto_label, subject_agent_id = _clean_subject(req.subject_type, req.subject_id, req.subject_agent_id)
+    subject_type, subject_id, auto_label, subject_agent_id = _clean_subject(req.subject_type, req.subject_id, req.subject_agent_id, viewer=viewer)
     label = str(req.subject_label or "").strip()[:MAX_LABEL] or auto_label
     title = str(req.title or "").strip()[:MAX_TITLE]
     with _tx() as connection:
         _node_row(connection, account, node_id)
         reports_to = _validate_reports_to(connection, account, None, req.reports_to_assignment_id)
+        if reports_to:
+            _require_assignment_space(viewer, _assignment_dict(
+                _assignment_row(connection, account, reports_to)))
         if req.is_lead:
             existing_lead = connection.execute(
                 "SELECT assignment_id FROM org_assignments "
@@ -1956,6 +2031,7 @@ def patch_assignment(
     account = viewer.principal
     with _tx() as connection:
         current = _assignment_row(connection, account, assignment_id)
+        _require_assignment_space(viewer, _assignment_dict(current))
         fields: Dict[str, Any] = {}
         if req.title is not None:
             fields["title"] = str(req.title).strip()[:MAX_TITLE]
@@ -1982,6 +2058,11 @@ def patch_assignment(
             fields["reports_to_assignment_id"] = _validate_reports_to(
                 connection, account, assignment_id, req.reports_to_assignment_id
             )
+            if fields["reports_to_assignment_id"]:
+                _require_assignment_space(viewer, _assignment_dict(
+                    _assignment_row(
+                        connection, account,
+                        fields["reports_to_assignment_id"])))
         fields["updated_at"] = time.time()
         sql = ", ".join(f"{key} = ?" for key in fields)
         connection.execute(
@@ -2017,6 +2098,7 @@ def remove_assignment(
     account = viewer.principal
     with _tx() as connection:
         target = _assignment_row(connection, account, assignment_id)
+        _require_assignment_space(viewer, _assignment_dict(target))
         subordinates = connection.execute(
             "SELECT assignment_id FROM org_assignments "
             "WHERE account_id = ? AND reports_to_assignment_id = ?",
@@ -2089,7 +2171,7 @@ def list_versions(
         ).fetchone()["n"]
         return {
             "account_id": account,
-            "versions": [_version_row_to_dict(row) for row in rows],
+            "versions": [_version_for_viewer(viewer, row) for row in rows],
             "count": len(rows),
             "total": int(total),
         }
@@ -2109,7 +2191,7 @@ def get_version(version_id: str, viewer=Depends(_org_viewer)) -> Dict[str, Any]:
         ).fetchone()
         if row is None:
             raise deny(404, "ORG_VERSION_NOT_FOUND", "资源不存在或无权访问")
-        return _version_row_to_dict(row, include_snapshot=True)
+        return _version_for_viewer(viewer, row, include_snapshot=True)
 
     return _read(_load)
 
@@ -2130,6 +2212,10 @@ def rollback_version(version_id: str, viewer=Depends(_org_viewer)) -> Dict[str, 
         except (TypeError, ValueError):
             raise deny(422, "ORG_SNAPSHOT_INVALID", "历史版本快照已损坏，无法回滚。")
         nodes, assignments = _validate_snapshot(snapshot)
+        for _item in assignments:
+            _require_assignment_space(viewer, _item)
+        for _item in _load_assignments(connection, account):
+            _require_assignment_space(viewer, _item)
         # 目标版本若是"回滚产生"的，也允许继续回滚——历史只读，不递归改写。
         connection.execute("DELETE FROM org_assignments WHERE account_id = ?", (account,))
         connection.execute("DELETE FROM org_nodes WHERE account_id = ?", (account,))

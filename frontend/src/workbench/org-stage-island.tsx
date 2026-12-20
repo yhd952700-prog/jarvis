@@ -58,7 +58,7 @@ export interface OrgSnapshot {
 }
 export interface OrgBridge { onPick(id: string): void; onCreate(): void }
 
-export function OrgView({ snap, bridge }: { snap: OrgSnapshot; bridge: OrgBridge }) {
+function OrgStaticView({ snap, bridge }: { snap: OrgSnapshot; bridge: OrgBridge }) {
   const root = showJarvisRoot(snap.employees, snap.jarvisId) ? (
     <div className="org-root" style={{ textAlign: "center", margin: "var(--sp-2) 0 var(--sp-4)" }}>
       <b>JARVIS 总负责人</b>
@@ -117,6 +117,84 @@ export function OrgView({ snap, bridge }: { snap: OrgSnapshot; bridge: OrgBridge
         </div>
       </div>
     </div></>);
+}
+
+/* ---------- org chart lazy React Flow shell ---------- */
+// React Flow (@xyflow/react, MIT) ships as a standalone lazy ES chunk
+// (ui2-clean/assets/org-flow.js, synced to ui2-workbench/assets/);
+// it is dynamic-imported only when the org surface first renders
+// with employees, so the first-screen islands bundle stays free of
+// it. Data/hierarchy authority is unchanged: this shell passes the
+// existing org snapshot to mount(el, props, bridge); org-layout.ts
+// judgement runs inside the chunk. While loading or if the chunk
+// cannot load (offline/file), the static chart renders the same
+// snapshot and the failure is labelled, never hidden.
+interface OrgFlowHandle {
+  update(props: OrgSnapshot): void;
+  unmount(): void;
+}
+interface OrgFlowModule {
+  mount(el: HTMLElement, props: OrgSnapshot,
+    bridge: { onPick(id: string): void }): OrgFlowHandle;
+}
+let orgFlowModule: Promise<OrgFlowModule> | null = null;
+function loadOrgFlow(): Promise<OrgFlowModule> {
+  if (!orgFlowModule) {
+    let base = window.location.pathname.replace(/\/index\.html$/, "/");
+    if (!base.endsWith("/")) base += "/";
+    const url = base + "assets/org-flow.js";
+    orgFlowModule = import(/* @vite-ignore */ url) as Promise<OrgFlowModule>;
+    orgFlowModule.catch(() => { orgFlowModule = null; });
+  }
+  return orgFlowModule;
+}
+
+export function OrgView({ snap, bridge }: { snap: OrgSnapshot; bridge: OrgBridge }) {
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const handleRef = useRef<OrgFlowHandle | null>(null);
+  const snapRef = useRef(snap);
+  snapRef.current = snap;
+  const bridgeRef = useRef(bridge);
+  bridgeRef.current = bridge;
+  const [flowState, setFlowState] = useState<"loading" | "ready" | "failed">("loading");
+  const hasEmployees = snap.employees.length > 0;
+  useEffect(() => {
+    if (!hasEmployees) return;
+    let cancelled = false;
+    loadOrgFlow().then((mod) => {
+      if (cancelled || !hostRef.current) return;
+      if (!handleRef.current) {
+        handleRef.current = mod.mount(hostRef.current, snapRef.current, {
+          onPick: (id) => bridgeRef.current.onPick(id),
+        });
+      } else {
+        handleRef.current.update(snapRef.current);
+      }
+      setFlowState("ready");
+    }).catch(() => { if (!cancelled) setFlowState("failed"); });
+    return () => { cancelled = true; };
+  }, [hasEmployees, snap]);
+  useEffect(() => () => {
+    handleRef.current?.unmount();
+    handleRef.current = null;
+  }, []);
+  if (!hasEmployees) return <OrgStaticView snap={snap} bridge={bridge} />;
+  const root = showJarvisRoot(snap.employees, snap.jarvisId) ? (
+    <div className="org-root" style={{ textAlign: "center", margin: "8px 0 16px" }}>
+      <b>JARVIS 总负责人</b>
+      <div style={{ color: "var(--ink3)", fontSize: 13 }}>管理所有空间与员工</div>
+    </div>
+  ) : null;
+  return (<>{flowState === "ready" ? root : null}
+    <div ref={hostRef} className="org-flow-host" data-org-flow={flowState}
+      style={{ display: flowState === "ready" ? undefined : "none" }} />
+    {flowState !== "ready" ? (<>
+      {flowState === "failed" ? (
+        <p className="sub" role="status">组织图交互层未加载，已显示静态组织图。</p>
+      ) : null}
+      <OrgStaticView snap={snap} bridge={bridge} />
+    </>) : null}
+  </>);
 }
 
 /* ---------- space list (left rail section) ---------- */

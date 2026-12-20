@@ -678,29 +678,9 @@ async def knowledge_upload_document(
         return result
 
 
-class IngestJobRequest(BaseModel):
-    text: str = Field(..., min_length=1, max_length=200_000)
-    doc_id: Optional[str] = Field(default=None, max_length=128)
-    metadata: Dict[str, Any] = Field(default_factory=dict)
-
-    @field_validator("text")
-    @classmethod
-    def _check_text(cls, value: str) -> str:
-        return normalize_required_text(value, "文档内容", max_chars=200_000)
-
-    @field_validator("doc_id")
-    @classmethod
-    def _check_doc_id(cls, value: Optional[str]) -> Optional[str]:
-        if value is None:
-            return value
-        return normalize_required_name(value, "文档 id", max_chars=128)
-
-    @field_validator("metadata")
-    @classmethod
-    def _check_metadata(cls, value: Dict[str, Any]) -> Dict[str, Any]:
-        if value:
-            ensure_json_serializable(value, "metadata")
-        return value
+class IngestJobRequest(IngestRequest):
+    """异步入库请求：字段/校验与 IngestRequest 逐字相同，继承单权威
+    （backend-five18 分片 B），不留第二份校验判定。"""
 
 
 #: 上传文件名 / 显式文档 id 的上限。文件名会同时写进 ``source`` 元数据，

@@ -1174,6 +1174,10 @@ def apply_template(
         removed_assignments = 0
 
         if plan["mode"] == "replace":
+            # 十八批：replace 会整删任职，含调用者无权 Space 的
+            # space-bound 任职时中性 404 零副作用（org 单权威）。
+            for _item in org._load_assignments(connection, account_id):
+                org._require_assignment_space(viewer, _item)
             removed_nodes = len(org._load_nodes(connection, account_id))
             removed_assignments = len(org._load_assignments(connection, account_id))
             connection.execute("DELETE FROM org_assignments WHERE account_id = ?", (account_id,))

@@ -2622,3 +2622,52 @@ non_python_components:
     shipped: true
     source: https://github.com/facebook/react/tree/main/packages/scheduler
     evidence: 前端 bundle 依赖（React 传递依赖）；console/node_modules/scheduler/package.json 实测 0.27.0；全文 licenses/React-MIT.txt。
+  - name: "@xyflow/react"
+    version: 12.12.1
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/xyflow/xyflow
+    evidence: 前端懒加载 chunk 依赖（组织/工作流图渲染层，ui2-clean/assets/org-flow.js）；frontend/package.json 声明 ^12.12.1、package-lock 实测 12.12.1，node_modules/@xyflow/react/LICENSE 为 MIT 全文（Copyright (c) 2019-2025 webkid GmbH）。
+  - name: "@xyflow/system"
+    version: 0.0.84
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/xyflow/xyflow
+    evidence: "@xyflow/react 传递依赖，随 org-flow.js chunk 打包；package-lock 实测 0.0.84，LICENSE 为 MIT 全文。"
+  - name: zustand
+    version: 4.5.7
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/pmndrs/zustand
+    evidence: "@xyflow/react 传递依赖，随 org-flow.js chunk 打包；package-lock 实测 4.5.7，LICENSE 为 MIT 全文。"
+  - name: classcat
+    version: 5.0.5
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/jorgebucaran/classcat
+    evidence: "@xyflow/react 传递依赖，随 org-flow.js chunk 打包；package-lock 实测 5.0.5，LICENSE 为 MIT 全文。"
+  - name: monaco-editor
+    version: 0.58.0
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/microsoft/monaco-editor
+    evidence: 前端懒加载 chunk 依赖（trigger-fe 片B 2026-12-19）；frontend/package.json 精确声明 0.58.0、package-lock 锁定，node_modules/monaco-editor/package.json 实测 0.58.0 / MIT；产物 ui2-clean/assets/monaco*.js（同步 ui2-workbench/assets/，/ui2/assets/ 按需加载，不进首屏）；全文 licenses/Monaco-MIT.txt。
+  - name: "@xterm/xterm"
+    version: 6.0.0
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/xtermjs/xterm.js
+    evidence: 前端懒加载 chunk 依赖（右区终端呈现层，2026-12-19 触发候选装入）；frontend/package.json+package-lock.json 实测 6.0.0，构建落 ui2-clean/assets/xterm-terminal.js 同步 ui2-workbench/assets/，/ui2 同源 dynamic import，首屏零增重；后端仍 argv+逐条审批非 pty，xterm 只呈现真实历史/输出；全文 docs/compliance/licenses/Xterm-MIT.txt。
+  - name: "@xterm/addon-fit"
+    version: 0.11.0
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/xtermjs/xterm.js/tree/master/addons/addon-fit
+    evidence: xterm 终端尺寸适配 addon（同上懒加载 chunk）；frontend/package.json+package-lock.json 实测 0.11.0；全文 docs/compliance/licenses/Xterm-MIT.txt。

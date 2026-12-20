@@ -117,9 +117,20 @@ audited for form only; no code copied from either.
 Terminal + files islands (2026-12-19, fe3): `frontend/src/workbench/terminal-island.tsx`
 extracts the persistent-session / scrollback / follow-scroll / history-recall
 logic of the Hermes terminal surface (commit f475d8c5, MIT License, Copyright
-(c) 2025 Nous Research; Electron IPC not carried over). xterm is not included:
-the backend contract is argv request/response with per-command approval, not a
-pty stream, so no new third-party dependency or SBOM entry arises.
+(c) 2025 Nous Research; Electron IPC not carried over).
+
+xterm.js (MIT License, Copyright (c) 2017-2019 The xterm.js authors,
+Copyright (c) 2014-2016 SourceLair Private Company, Copyright (c) 2012-2013
+Christopher Jeffrey): `@xterm/xterm` 6.0.0 and `@xterm/addon-fit` 0.11.0
+(npm dependencies of `frontend/`) build the lazy terminal presentation chunk
+`ui2-clean/assets/xterm-terminal.js` (synced to `ui2-workbench/assets/`),
+dynamic-imported same-origin from /ui2 only when the right-zone terminal
+face opens. Presentation only: the backend contract remains argv
+request/response with per-command approval, not a pty stream; typed input
+routes through the existing approval gate. Licence full text:
+`docs/compliance/licenses/Xterm-MIT.txt`; SBOM/registry entries in
+`docs/compliance/sbom-cyclonedx.json`, `docs/compliance/THIRD-PARTY-NOTICES.txt`
+and `oss-registry.yaml`.
 `frontend/src/workbench/files-island.tsx` adapts the artifact-card presentation
 of Paperclip artifacts (commit 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77, MIT
 License, Copyright (c) 2025 Paperclip AI) and the preview-pane shape of
@@ -134,6 +145,29 @@ build the workbench service worker `ui2-workbench/sw.js`. Workbox is
 the sole caching/routing authority for the PWA shell; /v1 API traffic
 is NetworkOnly and never cached.
 
+React Flow (MIT): `ui2-clean/assets/org-flow.js` (synced to
+`ui2-workbench/assets/org-flow.js`) bundles @xyflow/react 12.12.1 and
+its @xyflow/system 0.0.84, zustand 4.5.7 and classcat 5.0.5
+dependencies, dynamic-imported only when the organization surface
+opens. MIT License, Copyright (c) 2019-2025 webkid GmbH
+(@xyflow/react/@xyflow/system); zustand and classcat under their own
+MIT licenses. Full texts ship in the npm packages and are registered
+in oss-registry.yaml.
+## Monaco Editor (MIT)
+
+The workbench code preview bundles Monaco Editor 0.58.0
+(https://github.com/microsoft/monaco-editor) as a lazy-loaded ES
+chunk (`ui2-clean/assets/monaco*.js`, mirrored to
+`ui2-workbench/assets/` and served same-origin under
+`/ui2/assets/`), under the MIT License:
+
+MIT License
+
+Copyright (c) 2016 - present Microsoft Corporation
+
+Full text: docs/compliance/licenses/Monaco-MIT.txt. Language
+support is trimmed to selected basic-languages definitions; file
+content authority stays with the backend.
 i18next (MIT License, Copyright (c) 2024 i18next): `frontend/src/workbench/i18n.ts`
 uses i18next 23.16.8 (npm, dependencies) as the sole i18n core for the
 workbench zh-CN/en interface language; English resources live in
