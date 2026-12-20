@@ -311,6 +311,44 @@ def test_step3_packaging_required_entries_stay_in_sync() -> None:
     ).read_text(encoding="utf-8")
     assert 'UI2_INDEX = "ui2-workbench/index.html"' in drift
     assert "两侧都没有前端构建产物" not in drift
+    # 第十八批片B 真缺口：单端口发布包构建 build_cloud_bundle 此前
+    # 只带旧 console、硬要求 console/index.html、ui2-workbench 不入
+    # 包——包内根入口只能回落旧包、/ui2 不挂载，便携包根
+    # start-jarvis.bat（第十三批已改要求 ui2 入口）被自家包挡启动，
+    # 步1 删除落定后 ui2 齐全也构建 FAIL。现 ui2 为硬门并入包，
+    # 旧包在位才带（回滚面）、缺席只标注。
+    cloud_bundle = (root / "scripts" / "build_cloud_bundle.py").read_text(
+        encoding="utf-8"
+    )
+    assert 'UI2_WORKBENCH_SRC = REPO_ROOT / "ui2-workbench"' in cloud_bundle
+    assert "_frontend_gate_error" in cloud_bundle
+    assert "驾驶舱构建产物缺失" not in cloud_bundle
+
+
+def test_step3_cloud_bundle_gates_ui2_not_legacy(tmp_path: Path) -> None:
+    """第十八批片B：发布包构建 ui2 硬门、旧包缺席不挡。"""
+    import importlib.util
+
+    root = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location(
+        "build_cloud_bundle",
+        root / "scripts" / "build_cloud_bundle.py",
+    )
+    assert spec is not None and spec.loader is not None
+    bundle = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(bundle)
+
+    assert bundle.UI2_WORKBENCH_REL == Path("ui2-workbench")
+    # ui2 在位（旧包在不在都一样）：放行。
+    ui2 = tmp_path / "ui2-workbench"
+    ui2.mkdir()
+    (ui2 / "index.html").write_text("<html></html>", encoding="utf-8")
+    assert bundle._frontend_gate_error(ui2) is None
+    # ui2 缺席：硬门报错（不许拿旧 console 顶替唯一权威）。
+    assert bundle._frontend_gate_error(tmp_path / "missing") is not None
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    assert bundle._frontend_gate_error(empty) is not None
 
 
 def test_step3_installed_copy_drift_gates_ui2_not_legacy(
