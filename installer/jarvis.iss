@@ -771,6 +771,42 @@ begin
   end;
 end;
 
+{ 跨面登记的数据目录（第二十九批 C）：zip/NSI 面此前只把数据目录记在
+  程序目录 data-dir.txt marker，marker 缺失时换面升级沿用不到、默认目录
+  冒充，卸载也认不出自有数据目录。LIUHAO 登记集扩到 DataDir（PS1 收尾
+  与本面 ssPostInstall 写）后在此回落；InstallDir 须指向目标程序目录才
+  认，防读到另一份副本的数据目录。沙箱异 GUID 不读真实登记。 }
+function CrossFaceDataDir(const TargetDir: String): String;
+var
+  Dir: String;
+  Data: String;
+begin
+  Result := '';
+  if (TargetDir = '') or (not IsProductAppId) then
+    Exit;
+  Dir := '';
+  Data := '';
+  if RegQueryStringValue(HKCU, 'Software\LIUHAO GLOBAL\Jarvis',
+       'InstallDir', Dir) and
+     (CompareText(RemoveBackslashUnlessRoot(Dir),
+        RemoveBackslashUnlessRoot(TargetDir)) = 0) and
+     RegQueryStringValue(HKCU, 'Software\LIUHAO GLOBAL\Jarvis',
+       'DataDir', Data) and (Data <> '') then
+    Result := Data
+  else
+  begin
+    Dir := '';
+    Data := '';
+    if RegQueryStringValue(HKLM, 'Software\LIUHAO GLOBAL\Jarvis',
+         'InstallDir', Dir) and
+       (CompareText(RemoveBackslashUnlessRoot(Dir),
+          RemoveBackslashUnlessRoot(TargetDir)) = 0) and
+       RegQueryStringValue(HKLM, 'Software\LIUHAO GLOBAL\Jarvis',
+         'DataDir', Data) and (Data <> '') then
+      Result := Data;
+  end;
+end;
+
 { 上一次安装登记的安装位置（HKCU 优先，再 HKLM）。 }
 function PreviousInstallLocation: String;
 var
@@ -908,6 +944,8 @@ begin
   if HasPrevInstall then
   begin
     RegData := RegisteredDataDir;
+    if RegData = '' then
+      RegData := CrossFaceDataDir(PrevInstallDir);
     { 旧版 marker 可能是 ANSI / UTF-8 无 BOM / 带 BOM / 带换行，ReadDataDirMarker 全兼容。 }
     Marker := ReadDataDirMarker(PrevInstallDir + '\data-dir.txt');
   end;
@@ -1347,6 +1385,8 @@ begin
   end;
   { 换目录的后果必须说清楚：旧目录**不会搬走也不会删除**，新目录是全新空环境。 }
   Prev := RegisteredDataDir;
+  if Prev = '' then
+    Prev := CrossFaceDataDir(PrevInstallDir);
   if (Prev <> '') and (not SameDir(Prev, Dir)) and DataDirHasUserData(Prev) then
   begin
     if MsgBox('你换了一个新的数据目录：' + #13#10 + Dir + #13#10#13#10 +
@@ -1892,6 +1932,8 @@ begin
         'InstallDir', ExpandConstant('{app}'));
       RegWriteStringValue(HKCU, 'Software\LIUHAO GLOBAL\Jarvis',
         'Version', '{#AppVersion}');
+      RegWriteStringValue(HKCU, 'Software\LIUHAO GLOBAL\Jarvis',
+        'DataDir', ResolvedDataDir);
     end;
     { 静默安装时用户看不到向导页；最终位置与选择原因必须落盘可查。 }
     if ProgramFallback or DataFallback then
@@ -1983,6 +2025,8 @@ begin
        SameDir(RegInstall, ExpandConstant('{app}')) and
        (RegDir <> '') then
       Marker := RegDir;
+    if Marker = '' then
+      Marker := CrossFaceDataDir(ExpandConstant('{app}'));
   end;
   UninstallDataDirOwned := (Marker <> '') and DirExists(Marker);
   if UninstallDataDirOwned then
@@ -2032,6 +2076,7 @@ var
   StopCode: Integer;
   HadCompliance: Boolean;
   CrossRegDir: String;
+  AutoCmd: String;
 begin
   if CurUninstallStep = usUninstall then
   begin
@@ -2059,12 +2104,20 @@ begin
       if RegQueryStringValue(HKCU, 'Software\LIUHAO GLOBAL\Jarvis',
            'InstallDir', CrossRegDir) and
          SameDir(CrossRegDir, ExpandConstant('{app}')) then
+      begin
         RegDeleteValue(HKCU, 'Software\LIUHAO GLOBAL\Jarvis', 'InstallDir');
+        RegDeleteValue(HKCU, 'Software\LIUHAO GLOBAL\Jarvis', 'Version');
+        RegDeleteValue(HKCU, 'Software\LIUHAO GLOBAL\Jarvis', 'DataDir');
+      end;
       CrossRegDir := '';
       if RegQueryStringValue(HKLM, 'Software\LIUHAO GLOBAL\Jarvis',
            'InstallDir', CrossRegDir) and
          SameDir(CrossRegDir, ExpandConstant('{app}')) then
+      begin
         RegDeleteValue(HKLM, 'Software\LIUHAO GLOBAL\Jarvis', 'InstallDir');
+        RegDeleteValue(HKLM, 'Software\LIUHAO GLOBAL\Jarvis', 'Version');
+        RegDeleteValue(HKLM, 'Software\LIUHAO GLOBAL\Jarvis', 'DataDir');
+      end;
       CrossRegDir := '';
       if RegQueryStringValue(HKLM,
            'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
@@ -2113,6 +2166,24 @@ begin
 
   if CurUninstallStep = usPostUninstall then
   begin
+    { 自启孤儿兜底清扫（第二十九批 C）：关自启走 [UninstallRun] 的
+      runtime python autostart disable，runtime 缺失/被杀毒隔离/禁用
+      失败时 HKCU Run 的 JarvisAIOS 仍指向已删程序树，每次登录报错。
+      产品入口已跑完仍在、且命令确实指向本安装目录时才删该值；
+      指向别处（另一份副本）绝不动。静默卸载同样清。 }
+    AutoCmd := '';
+    if RegQueryStringValue(HKCU,
+         'Software\Microsoft\Windows\CurrentVersion\Run',
+         'JarvisAIOS', AutoCmd) and
+       (Pos(Lowercase(ExpandConstant('{app}') + '\'),
+          Lowercase(AutoCmd)) <= 2) and
+       (Pos(Lowercase(ExpandConstant('{app}') + '\'),
+          Lowercase(AutoCmd)) >= 1) then
+    begin
+      RegDeleteValue(HKCU,
+        'Software\Microsoft\Windows\CurrentVersion\Run', 'JarvisAIOS');
+      Log('卸载：已清理指向本安装目录的自启残留 JarvisAIOS。');
+    end;
     { 应用自有残留清单：删不掉的文件已经跳过，其余内容照常清理完。
       静默卸载只写日志；交互模式额外告知，并说明重启后通常会自动清除。 }
     if UninstallResidue <> '' then

@@ -525,6 +525,23 @@ Function un.JarvisCleanDataTraces
       ReadRegStr $JarvisDataDir HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1" "DataDir"
     ${EndIf}
   ${EndIf}
+  ; 跨面登记 DataDir（第二十九批 C）：zip/NSI 面收尾 PS1 把数据目录
+  ; 写进 LIUHAO 登记（Unicode 原生），中文数据路径不再靠 marker 的
+  ; ANSI 读入猜。InstallDir 指向本目录才认，防清到另一份副本痕迹。
+  ${If} $JarvisDataDir == ""
+    ReadRegStr $R0 HKCU "Software\LIUHAO GLOBAL\Jarvis" "InstallDir"
+    ${If} $R0 == $INSTDIR
+    ${OrIf} $R0 == "$INSTDIR\"
+      ReadRegStr $JarvisDataDir HKCU "Software\LIUHAO GLOBAL\Jarvis" "DataDir"
+    ${EndIf}
+  ${EndIf}
+  ${If} $JarvisDataDir == ""
+    ReadRegStr $R0 HKLM "Software\LIUHAO GLOBAL\Jarvis" "InstallDir"
+    ${If} $R0 == $INSTDIR
+    ${OrIf} $R0 == "$INSTDIR\"
+      ReadRegStr $JarvisDataDir HKLM "Software\LIUHAO GLOBAL\Jarvis" "DataDir"
+    ${EndIf}
+  ${EndIf}
   ${If} $JarvisDataDir == ""
   ${AndIf} ${FileExists} "$INSTDIR\data-dir.txt"
     FileOpen $R0 "$INSTDIR\data-dir.txt" r
@@ -552,6 +569,38 @@ Function un.JarvisCleanDataTraces
     Delete "$JarvisDataDir\run\instance.json"
     Delete "$JarvisDataDir\config\current_url.txt"
     Delete "$JarvisDataDir\.jarvis-startup-probe-*"
+  ${EndIf}
+FunctionEnd
+
+; 自启孤儿兜底清扫（第二十九批 C，同 ISS usPostUninstall）：关自启
+; 走 runtime python 的 autostart disable，runtime 缺失/被杀毒隔离/
+; 禁用失败时 HKCU Run 的 JarvisAIOS 仍指向已删程序树，每次登录
+; 报错。产品入口尝试后仍在、且命令确实指向本安装目录（带引号或
+; 不带）时才删该值；指向别处（另一份副本）绝不动。
+Function un.JarvisCleanAutostartOrphan
+  ReadRegStr $R0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "JarvisAIOS"
+  ${If} $R0 == ""
+    Return
+  ${EndIf}
+  StrLen $R1 $INSTDIR
+  StrCpy $R2 $R0 $R1
+  StrCpy $R3 $R0 1 $R1
+  ${If} $R2 == $INSTDIR
+  ${AndIf} $R3 == "\"
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "JarvisAIOS"
+    DetailPrint "已清理指向本安装目录的自启残留 JarvisAIOS。"
+    Return
+  ${EndIf}
+  StrCpy $R2 $R0 1
+  ${If} $R2 == '"'
+    StrCpy $R2 $R0 $R1 1
+    IntOp $R1 $R1 + 1
+    StrCpy $R3 $R0 1 $R1
+    ${If} $R2 == $INSTDIR
+    ${AndIf} $R3 == "\"
+      DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "JarvisAIOS"
+      DetailPrint "已清理指向本安装目录的自启残留 JarvisAIOS。"
+    ${EndIf}
   ${EndIf}
 FunctionEnd
 
@@ -590,6 +639,9 @@ Section "Uninstall"
       DetailPrint "警告：移除自有测试证书失败（trust-jarvis-signing.ps1 返回 $0），卸载继续。"
     ${EndIf}
   ${EndIf}
+  ; 自启孤儿兜底清扫（第二十九批 C）：autostart disable 尝试之后、
+  ; 删树之前，只删命令指向本安装目录的 Run 值。
+  Call un.JarvisCleanAutostartOrphan
   ; 停服后清自有数据目录运行痕迹（第二十七批 C，同 ISS 顺序），
   ; 数据本体保留；须在删程序树（data-dir.txt marker）之前。
   Call un.JarvisCleanDataTraces
@@ -619,6 +671,8 @@ Section "Uninstall"
   ${If} $R0 == $INSTDIR
   ${OrIf} $R0 == "$INSTDIR\"
     DeleteRegValue HKCU "Software\LIUHAO GLOBAL\Jarvis" "InstallDir"
+    DeleteRegValue HKCU "Software\LIUHAO GLOBAL\Jarvis" "Version"
+    DeleteRegValue HKCU "Software\LIUHAO GLOBAL\Jarvis" "DataDir"
   ${EndIf}
   ReadRegStr $R0 HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "InstallLocation"
   ${If} $R0 == ""
