@@ -156,3 +156,18 @@ __all__ = [
     "utc_now_iso_z",
     "utc_now_iso_z_seconds",
 ]
+
+
+def epoch_local_text_or_none(value) -> str | None:
+    """epoch 秒 -> 本地 ``YYYY-MM-DD HH:MM:SS`` 文本唯一出口（backend-five24）。
+
+    gateway.approvals._text_time 与 gateway.workflow._iso 此前逐字
+    复制：None/空串/非法一律回 None，合法值按本地时区格式化
+    （与 UTC 版 iso 出口口径不同，不可混用）。
+    """
+    if value in (None, ""):
+        return None
+    try:
+        return datetime.fromtimestamp(float(value)).strftime("%Y-%m-%d %H:%M:%S")
+    except (TypeError, ValueError, OSError):
+        return None

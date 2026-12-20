@@ -3560,3 +3560,34 @@ def test_authenticated_idle_sockets_cannot_starve_health():
             sock.close()
         proc.stdin.close()
         proc.wait(timeout=10)
+
+
+def test_shutdown_rpc_refused_on_public_call_surface():
+    """Regression (28B): "shutdown" is a lifecycle method, but the
+    public supervisor.call surface (and the facade's raw-IPC
+    passthrough above it) happily delivered it: each call killed
+    the child, the monitor respawned it against the restart
+    budget, and a handful of calls exhausted the budget into
+    FAILED/manual-restart -- a decision-path caller could pause
+    every判定 with no emergency stop involved. Lifecycle belongs
+    to stop()/restart()/emergency_stop() only; the supervisor's
+    own graceful shutdown uses the client directly, unaffected."""
+    sup = SidecarSupervisor(FAST)
+    sup.start()
+    try:
+        pid = sup.pid
+        for _ in range(3):
+            with pytest.raises(SidecarError) as exc:
+                sup.call("shutdown", {})
+            assert exc.value.code is ErrorCode.METHOD_UNKNOWN
+            assert "shutdown" in exc.value.message
+        facade = ComputerSidecarClient(supervisor=sup)
+        with pytest.raises(SidecarUnavailable):
+            facade.call("shutdown", {})
+        # Same child, still serving, no budget burned.
+        assert sup.pid == pid
+        assert sup.health()["status"] == "ok"
+        assert sup.status()["restarts_in_window"] == 0
+        assert sup.status()["state"] == "running"
+    finally:
+        sup.stop()

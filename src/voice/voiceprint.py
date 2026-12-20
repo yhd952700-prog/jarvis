@@ -47,7 +47,11 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from src.common.atomic_write import atomic_write_bytes, atomic_write_text
+from src.common.atomic_write import (
+    atomic_write_bytes,
+    atomic_write_text,
+    load_principals_store,
+)
 from src.common.cosine import cosine_similarity as _cosine_authority
 from src.common.engines import EngineUnavailableError, data_dir
 from src.voice.sherpa_probe import sherpa_available as _sherpa_available
@@ -370,16 +374,8 @@ def _empty_record() -> Dict[str, Any]:
 
 
 def _load_store() -> Dict[str, Any]:
-    path = Path(store_path())
-    if not path.is_file():
-        return {"version": 1, "principals": {}}
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise ValueError(f"声纹记录文件损坏，拒绝读写：{exc}") from exc
-    if not isinstance(data, dict) or not isinstance(data.get("principals"), dict):
-        raise ValueError("声纹记录文件格式不对，拒绝读写")
-    return data
+    return load_principals_store(
+        store_path(), label="声纹", error_type=ValueError)
 
 
 def _save_store(data: Dict[str, Any]) -> None:

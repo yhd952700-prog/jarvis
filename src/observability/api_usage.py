@@ -24,6 +24,15 @@ resolve_store_path 落数据根，重启不归零——零调用证据跨重启�
 观察起点在建库时写入 meta，snapshot 如实报告观察时长；
 观察时长不足时零调用只表示「观察窗内未见调用」，不构成删除授权。
 写入失败 fail-open：计数绝不拖垮请求，失败计入 dropped 暴露。
+
+观察时钟启动（2026-12-20 分片 A 审计修复）：网关 lifespan 启动即调
+``start_observation()`` 建库写起点，不再等首个登记面请求——惰性建库
+下无登记面流量时 DB 永不存在、时钟永不走，而零流量恰是删除门最
+关心的场景。审计实态（同日）：合并后本机无常驻网关跑新代码，
+DB 不存在、起点无值、计数 0 行属「观察从未启动」，不是零调用证据。
+删除退出门（Hughes 2026-12-20 加速门）：静态零引用十查 + 本计数
+核对（实态如实、测试流量不冒充）+ 完整回归 + Hughes 一次批准，
+不再等日历天数。
 """
 from __future__ import annotations
 
@@ -192,6 +201,21 @@ class ApiUsageStore:
             self._conn = conn
         return self._conn
 
+    def start(self) -> bool:
+        """启动观察时钟：建库并写 observation_started_at（已有不重置）。
+
+        网关 lifespan 启动时调用，使零登记面流量时观察窗也如实走动；
+        此前惰性建库（首个登记面请求/管理员读才建）致时钟永不启动。
+        fail-open：建库失败返回 False 并计 dropped，绝不阻断启动。
+        """
+        try:
+            with self._lock:
+                self._connect()
+            return True
+        except Exception:
+            self._dropped += 1
+            return False
+
     def record(self, method: Any, scope: Any, status_code: Any,
                headers: Any = None) -> bool:
         """记一次登记面调用；非登记面返回 False 且零写入。永不抛错。"""
@@ -287,8 +311,10 @@ class ApiUsageStore:
             "legacy_surfaces": surfaces,
             "legacy_zero_call_ops": _zero(legacy_registered),
             "ops": sorted(ops.values(), key=lambda e: (-e["count"], e["template"])),
-            "deletion_gate": "观察后分批删：每批须观察窗零调用证据 + "
-                             "完整回归 + Hughes 批准；本统计不构成删除授权",
+            "deletion_gate": "加速门（Hughes 2026-12-20）：静态零引用十查 + "
+                             "运行时计数核对（实态如实、测试流量不冒充）+ "
+                             "完整回归 + Hughes 一次批准；不再等日历天数，"
+                             "本统计不构成删除授权",
         }
 
 
@@ -308,6 +334,11 @@ def record_api_usage(method: Any, scope: Any, status_code: Any,
                      headers: Any = None) -> bool:
     """网关 logging_middleware 唯一喂入口（与 record_http_request 同点）。"""
     return get_store().record(method, scope, status_code, headers)
+
+
+def start_observation() -> bool:
+    """网关 lifespan 唯一时钟启动口：建库写起点，零流量也走窗。"""
+    return get_store().start()
 
 
 def registered_ops(routes: Iterable[Any]) -> Tuple[List[Tuple[str, str]],

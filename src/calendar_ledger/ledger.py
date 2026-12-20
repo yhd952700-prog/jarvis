@@ -18,7 +18,7 @@ from typing import Collection, Dict, List, Optional
 
 from src.common.data_paths import resolve_store_path
 from src.common.engines import data_dir
-from src.common.sqlite_store import SqlitePathConnectMixin
+from src.common.sqlite_store import SqlitePathConnectMixin, ensure_column
 
 #: 默认分类关键词（用户以后可在设置里改；先给一套能用的默认值）。
 CATEGORY_KEYWORDS: Dict[str, tuple] = {
@@ -142,9 +142,8 @@ class LedgerStore(SqlitePathConnectMixin):
                     account_id TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL)"""
             )
-            cols = [r[1] for r in conn.execute("PRAGMA table_info(expenses)")]
-            if "account_id" not in cols:
-                conn.execute("ALTER TABLE expenses ADD COLUMN account_id TEXT NOT NULL DEFAULT ''")
+            ensure_column(conn, "expenses", "account_id",
+                          "TEXT NOT NULL DEFAULT ''")
 
     def add(self, expense: Expense) -> Expense:
         if expense.amount_cents <= 0:

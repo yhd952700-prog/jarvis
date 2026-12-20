@@ -137,8 +137,25 @@ __all__ = [
     "json_safe_inputs",
     "loads_json",
     "loads_or",
+    "deep_merge",
     "merge_known_fields",
 ]
+
+
+def deep_merge(base: Dict[str, Any], override: Dict[str, Any]) -> Dict[str, Any]:
+    """dict 深合并唯一权威（backend-five24）。
+
+    gateway.main 配置层叠与 knowledge.embedding 此前逐字复制：
+    override 的 dict 值与 base 同键 dict 递归合并，其余覆盖；
+    不改 base，override 为 None 按空处理。
+    """
+    merged = dict(base)
+    for key, value in (override or {}).items():
+        if isinstance(value, dict) and isinstance(merged.get(key), dict):
+            merged[key] = deep_merge(merged[key], value)
+        else:
+            merged[key] = value
+    return merged
 
 
 def merge_known_fields(raw: Any, empty: Dict[str, Any]) -> Dict[str, Any]:

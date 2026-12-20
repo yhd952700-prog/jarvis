@@ -37,6 +37,7 @@ from pathlib import Path
 from typing import Optional, Union
 
 from src._time import utc_now
+from src.common.env_parse import env_clamped_float, env_int
 from src.common.instance_lock import (
     InstanceGuardUnavailable,
     InstanceLock,
@@ -78,32 +79,17 @@ START_HANDSHAKE_ATTEMPTS = 3
 
 def _handshake_total_seconds() -> float:
     """单次握手提交的总预算（秒），环境变量可覆盖（非法值回默认并告警）。"""
-    raw = (os.environ.get("JARVIS_SCHEDULER_HANDSHAKE_TOTAL_S") or "").strip()
-    if raw:
-        try:
-            return max(1.0, float(raw))
-        except ValueError:
-            logger.warning(
-                "JARVIS_SCHEDULER_HANDSHAKE_TOTAL_S=%r 不是数字，按默认 %.0fs",
-                raw,
-                START_HANDSHAKE_TOTAL_SECONDS,
-            )
-    return START_HANDSHAKE_TOTAL_SECONDS
+    return env_clamped_float(
+        "JARVIS_SCHEDULER_HANDSHAKE_TOTAL_S",
+        START_HANDSHAKE_TOTAL_SECONDS, 1.0, logger=logger)
 
 
 def _handshake_attempts() -> int:
     """握手提交的最大次数，环境变量可覆盖（非法值回默认并告警）。"""
-    raw = (os.environ.get("JARVIS_SCHEDULER_HANDSHAKE_ATTEMPTS") or "").strip()
-    if raw:
-        try:
-            return max(1, int(raw))
-        except ValueError:
-            logger.warning(
-                "JARVIS_SCHEDULER_HANDSHAKE_ATTEMPTS=%r 不是数字，按默认 %d 次",
-                raw,
-                START_HANDSHAKE_ATTEMPTS,
-            )
-    return START_HANDSHAKE_ATTEMPTS
+    return env_int(
+        "JARVIS_SCHEDULER_HANDSHAKE_ATTEMPTS", START_HANDSHAKE_ATTEMPTS,
+        minimum=1, warn_logger=logger,
+        warn_message="%s=%r 不是数字，按默认 %d 次")
 
 #: R6 Fix-S：握手耗尽异常 -- ``_schedule_run`` 在全部提交（默认 3 次 ×
 #: 15s）都未能让排程器协程进入网关事件循环时抛出。调用方（网关启动器）

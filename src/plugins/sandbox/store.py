@@ -90,20 +90,16 @@ class PluginSandboxStore(HashChainStoreMixin):
 
     # ==================== Context Operations ====================
 
-    def create_context(self, context: SandboxExecutionContext) -> str:
-        """
-        Create (store) a sandbox execution context.
-
-        Args:
-            context: The context to store
-
-        Returns:
-            The execution ID
-        """
+    def _store_context(self, context: SandboxExecutionContext) -> str:
+        """context 落盘唯一判定（backend-five24）：create/update 同为 upsert。"""
         eid = context.execution_id
         self._contexts[eid] = context
         self._save()
         return eid
+
+    def create_context(self, context: SandboxExecutionContext) -> str:
+        """Create (store) a sandbox execution context; returns execution ID."""
+        return self._store_context(context)
 
     def get_context(self, execution_id: str) -> Optional[SandboxExecutionContext]:
         """Get a context by execution ID."""
@@ -134,10 +130,7 @@ class PluginSandboxStore(HashChainStoreMixin):
 
     def update_context(self, context: SandboxExecutionContext) -> str:
         """Update an existing context."""
-        eid = context.execution_id
-        self._contexts[eid] = context
-        self._save()
-        return eid
+        return self._store_context(context)
 
     # ==================== Result Operations ====================
 

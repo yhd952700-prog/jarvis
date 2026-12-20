@@ -251,6 +251,90 @@ function Assert-NoSecondCopy([string]$Target) {
   }
 }
 
+# 降级守卫（第二十八批 C，与 ISS PrepareToInstall 同口径）：升级管理器
+# 降级须显式 --allow-same-or-downgrade 并做数据形态兼容降级
+# （src/upgrade/compat.py），安装包覆盖却不查版本——拿旧 Setup/zip
+# 覆盖新版会静默把程序降回去、数据形态留在新版，旧代码读新形态可能
+# 损坏或首启失败。已装版本以程序目录 src/version.py 的 APP_VERSION
+# 为准（与 src/upgrade/versioning.py 同一真源）；树残缺读不到时回退
+# 登记 Version/DisplayVersion（登记目录须指向本目标才认）。已装更新
+# 即在停服/清根/复制前拒绝零改动；同版修复与升级放行；版本串无法
+# 解析时不误拦修复重装（只拦确证的降级）。
+function Compare-AppVersion([string]$Left, [string]$Right) {
+  $parse = {
+    param([string]$Text)
+    if ($Text -notmatch '^\s*(\d+(?:\.\d+){0,3})') { return $null }
+    return ,@($Matches[1].Split(".") | ForEach-Object { [int]$_ })
+  }
+  $l = & $parse $Left
+  $r = & $parse $Right
+  if ($null -eq $l -or $null -eq $r) { return $null }
+  for ($i = 0; $i -lt 4; $i++) {
+    $lv = if ($i -lt $l.Count) { $l[$i] } else { 0 }
+    $rv = if ($i -lt $r.Count) { $r[$i] } else { 0 }
+    if ($lv -gt $rv) { return 1 }
+    if ($lv -lt $rv) { return -1 }
+  }
+  return 0
+}
+
+function Assert-NotDowngrade([string]$Target) {
+  $installed = ""
+  $versionPy = Join-Path $Target "src\version.py"
+  if (Test-Path -LiteralPath $versionPy -PathType Leaf) {
+    $match = Select-String -LiteralPath $versionPy -Pattern '^APP_VERSION\s*=\s*"([^"]+)"' |
+      Select-Object -First 1
+    if ($match) { $installed = $match.Matches[0].Groups[1].Value }
+  }
+  if (-not $installed) {
+    $sources = @(
+      @("HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1", "InstallLocation", "DisplayVersion"),
+      @("HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1", "InstallLocation", "DisplayVersion"),
+      @("HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis", "InstallLocation", "DisplayVersion"),
+      @("HKLM:\Software\LIUHAO GLOBAL\Jarvis", "InstallDir", "Version"),
+      @("HKCU:\Software\LIUHAO GLOBAL\Jarvis", "InstallDir", "Version")
+    )
+    foreach ($source in $sources) {
+      $props = Get-ItemProperty -Path $source[0] -ErrorAction SilentlyContinue
+      if ($props -and $props.($source[1]) -and $props.($source[2]) -and
+          (Test-SameDir ([string]$props.($source[1])) $Target)) {
+        $installed = [string]$props.($source[2])
+        break
+      }
+    }
+  }
+  if (-not $installed) { return }
+  $cmp = Compare-AppVersion $installed $Version
+  if ($null -ne $cmp -and $cmp -gt 0) {
+    throw "不能降级安装：这台机器上已装的贾维斯是 $installed，比本安装包的 $Version 更新。直接用旧安装包覆盖会把程序降回去、数据形态却留在新版，旧代码读新数据可能损坏或无法启动。未改动任何文件。请改用 $installed 或更新的安装包升级/修复；确需回退旧版，请在控制台里用升级回滚（带数据兼容降级），不要直接覆盖旧安装包。"
+  }
+}
+
+# 环境预检（第二十八批 C，与 ISS ArchitecturesAllowed/MinVersion 同
+# 口径）：payload 为 win-x64（ARM64 靠 x64 模拟），Node 24 与
+# Python 3.12 要求 Windows 10 / Server 2016（build 10240）起。此前
+# zip/NSI 面不查，32 位/Win8 机器装完才发现 runtime 跑不起来。
+# NSI 面经 -PreflightOnly 在解压前同享本守卫。32 位 PowerShell 在
+# x64 上 PROCESSOR_ARCHITECTURE=x86，须认 PROCESSOR_ARCHITEW6432。
+function Assert-SupportedEnvironment {
+  $arch = $env:PROCESSOR_ARCHITEW6432
+  if (-not $arch) { $arch = $env:PROCESSOR_ARCHITECTURE }
+  if ($arch -notin @("AMD64", "ARM64")) {
+    throw "这台机器的处理器架构不受支持：$arch。贾维斯需要 64 位 Windows（x64，或 ARM64 的 x64 模拟）；32 位 Windows 无法运行随包的 runtime。未改动任何文件。"
+  }
+  $build = 0
+  $currentBuild = (Get-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion" -Name "CurrentBuildNumber" -ErrorAction SilentlyContinue).CurrentBuildNumber
+  if ($currentBuild -and [int]::TryParse([string]$currentBuild, [ref]$build)) {
+    if ($build -lt 10240) {
+      throw "Windows 版本过旧：当前 build $build，贾维斯需要 Windows 10 / Server 2016（build 10240）或更新版本（随包 Node 24 与 Python 3.12 的运行下限）。未改动任何文件；请升级 Windows 后重试。"
+    }
+    return
+  }
+  if ([System.Environment]::OSVersion.Version.Major -lt 10) {
+    throw "Windows 版本过旧：贾维斯需要 Windows 10 / Server 2016（build 10240）或更新版本（随包 Node 24 与 Python 3.12 的运行下限）。未改动任何文件；请升级 Windows 后重试。"
+  }
+}
+
 # 并发互斥最先取得（同 ISS InitializeSetup）：第二份并发安装零改动拒绝。
 if (-not $SetupMutexHeld) { $script:SetupMutex = Enter-SetupMutex }
 
@@ -310,6 +394,10 @@ if (-not $DataDir) {
 }
 Assert-SafeInstallDir $InstallDir
 Assert-NoSecondCopy $InstallDir
+# 环境与降级守卫（第二十八批 C）：与目录护栏同在停服/清根/复制之前，
+# 且在 -PreflightOnly 退出之前，NSI 面解压前同享，拒绝时零改动。
+Assert-SupportedEnvironment
+Assert-NotDowngrade $InstallDir
 # 写盘前预检（第二十六批 C，同 ISS PrepareToInstall 顺序在停服之前）：
 # 保留名/尾点尾空格、数据护栏、数据路径长、备份根推导、可写、空间、
 # 程序路径长（按源树最深相对路径实测）全部先判定，拒绝时零改动。

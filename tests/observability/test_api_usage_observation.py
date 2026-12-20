@@ -166,3 +166,40 @@ def test_registered_ops_expands_included_router_wrapper():
     candidate, legacy = registered_ops([_Included()])
     assert candidate == [("GET", "/v1/a2a/settings")]
     assert legacy == [("GET", "/v1/team/members")]
+
+
+def test_start_observation_creates_db_and_clock_without_traffic(tmp_path):
+    # 2026-12-20 分片 A：时钟须启动即走，不等首个登记面请求。
+    import os
+    import time
+
+    db = tmp_path / "usage.db"
+    store = ApiUsageStore(str(db))
+    assert not db.exists()
+    before = time.time()
+    assert store.start() is True
+    assert db.exists()
+    snap = store.snapshot([], [])
+    assert before <= snap["observation_started_at"] <= time.time()
+    assert snap["total_calls"] == 0
+    # 重启（新实例）不重置起点
+    store2 = ApiUsageStore(str(db))
+    assert store2.start() is True
+    assert store2.snapshot([], [])["observation_started_at"] == \
+        snap["observation_started_at"]
+    assert os.path.getsize(db) > 0
+
+
+def test_start_observation_fail_open(tmp_path):
+    blocker = tmp_path / "file"
+    blocker.write_text("x")
+    store = ApiUsageStore(str(blocker / "usage.db"))
+    assert store.start() is False
+    assert store._dropped == 1
+
+
+def test_deletion_gate_wording_accelerated(tmp_path):
+    store = ApiUsageStore(str(tmp_path / "usage.db"))
+    gate = store.snapshot([], [])["deletion_gate"]
+    assert "十查" in gate and "Hughes 一次批准" in gate
+    assert "不构成删除授权" in gate

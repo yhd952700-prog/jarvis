@@ -240,6 +240,24 @@ class SandboxBackendBase(ABC):
             return command[2]
         return None
 
+    _unavailable_default = "backend is unavailable"
+
+    def _unavailable_result(self, execution_id: str) -> ExecutionResult:
+        """后端不可用结果唯一判定（backend-five24）。
+
+        monty/restricted_python 此前逐字复制，差异仅默认文案
+        （类属性绑定）；探测原因在位时优先报原因。
+        """
+        return ExecutionResult(
+            execution_id=execution_id,
+            success=False,
+            exit_code=None,
+            error=getattr(self, "_unavailable_reason", None)
+            or self._unavailable_default,
+            status=ExecutionStatus.BACKEND_UNAVAILABLE,
+            backend_info=self.get_backend_info(),
+        )
+
     @abstractmethod
     def execute(
         self,

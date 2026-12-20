@@ -3105,3 +3105,17 @@ non_python_components:
     shipped: true
     source: https://github.com/fullcalendar/fullcalendar
     evidence: 前端 islands bundle 依赖（日历 React 绑定，2026-12-19 前端新建议 B 片A 装入）；frontend/package.json+package-lock.json 实测 6.1.15；全文 docs/compliance/licenses/FullCalendar-MIT.txt。
+  - name: uqr
+    version: 0.1.3
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/unjs/uqr
+    evidence: 前端懒 chunk 依赖（配对二维码，2026-12-20 fe-additions 装入）；frontend/package.json+package-lock.json 实测 0.1.3；全文 docs/compliance/licenses/Uqr-MIT.txt。
+  - name: fuse.js
+    version: 7.5.0
+    license: Apache-2.0
+    category: frontend
+    shipped: true
+    source: https://github.com/krisk/Fuse
+    evidence: 前端懒 chunk 依赖（@提及模糊搜索，2026-12-20 fe-additions 装入）；frontend/package.json+package-lock.json 实测 7.5.0；全文 docs/compliance/licenses/FuseJs-Apache-2.0.txt。

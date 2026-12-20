@@ -485,18 +485,30 @@ def get_assistant(
     # 模型失败自动换下一个（A2a 第 10 项）：指定模型解析失败时，按
     # “指定 → 默认 → 其余已配模型”的顺序换下一个，每次失败都记日志；
     # 全部失败才把原始错误抛回，绝不编造一个能用的 provider。
-    # W3 Model Hub 运行时桥：工作台员工会话优先按员工绑定/全局默认
-    # 构造真实 provider（用户在连接模型页添加的供应商必须真的驱动
-    # 聊天）；未配置时回落旧配置链，绑定失效原样上抛不静默换模型。
+    # W3 Model Hub 运行时桥：工作台员工会话按显式 pk 模型/员工绑定/
+    # 全局默认构造真实 provider（用户在连接模型页添加的供应商必须
+    # 真的驱动聊天）；绑定失效原样上抛不静默换模型。
+    # B-13 去回落：Hub 未配置时诚实未配置（明示去「连接模型」），
+    # 绝不回落旧 ai_model_configs 链假装可用——旧链只服务非工作台
+    # legacy 会话。Bot 卡 model_id 是上游模型名、旧配置 id 同样不
+    # 再驱动工作台聊天；只有 pk:<model_pk> 是 Hub 显式引用。
     provider = None
-    # Bot 卡上的 model_id 是上游模型名（如 deepseek-flash），不是旧配置
-    # 中心 id；工作台会话必须先走 Model Hub 绑定，否则已连接的供应商
-    # 会被显式 model_id 绕过、聊天误报未配置。桥未配置时才回落旧链。
     _agent_id = _workbench_bot_id(session_id)
     if _agent_id:
         from ..model_hub.runtime import provider_for_agent
 
-        provider = provider_for_agent(_agent_id)
+        _pk = (model_id[3:] if model_id
+               and str(model_id).startswith("pk:") else None)
+        provider = (provider_for_agent(_agent_id, model_pk=_pk)
+                    if _pk else provider_for_agent(_agent_id))
+        if provider is None:
+            from ..ai.providers import MockProvider
+
+            provider = MockProvider(
+                "jarvis-assistant", "mock-model",
+                notice=("还没有连接模型，因此无法生成真实回答。"
+                        "请到「连接模型」添加供应商并选择模型，"
+                        "然后重新发送这条消息。"))
     try:
         if provider is None:
             provider = provider_for_task("chat", model_id=model_id, key_scope=key_scope, light_first=light_first, sensitivity=sensitivity, metadata=metadata, bot_card=bot_card)
@@ -976,35 +988,19 @@ def _bot_row_for_session(
 def _bot_model_for_session(
     session_id: Optional[str], principal: Optional[str] = None
 ) -> Optional[str]:
-    """工作台会话所属 Bot 的专用模型 id（B11）；无 Bot 会话 / 未设置时 None。
+    """工作台会话所属 Bot 的专用模型引用；无 Bot 会话 / 未设置时 None。
 
-    首选 workbench store 的 bots 表 ``model_id``（P0-5）；为空时回落
-    员工库（E24：员工模型端点写 EmployeeStore、双写未同步，只读
-    workbench 会让员工专用模型永不生效），回落时核 owner 归属。
+    B-13/B-17 调用方清零：只认 bots 表 ``model_id`` 的
+    ``pk:<model_pk>`` Hub 引用（画像模型选择写入，运行时桥显式
+    解析）；旧配置中心 id 与 EmployeeStore 回落（E24）不再驱动
+    工作台聊天——员工专用模型唯一权威是 Model Hub 绑定
+    （PUT /api/v2/agents/{id}/model-binding）。
     """
     bot = _bot_row_for_session(session_id, principal)
     if bot is not None:
         model_id = str(bot.get("model_id") or "").strip()
-        # W3: pk:<model_pk> 是 Model Hub 引用，不是旧配置中心 id；
-        # 运行时桥按绑定解析，这里不把它当显式 model_id 传下去。
-        if model_id and not model_id.startswith("pk:"):
+        if model_id.startswith("pk:") and model_id[3:].strip():
             return model_id
-    # E24: 员工模型端点（PUT /v1/employees/{name}/model）写的是
-    # EmployeeStore，与 workbench bots 表双写未同步——只读 workbench
-    # 时员工专用模型永远不生效。回落读员工库，但按 E11 口径核归属：
-    # owner 为空（旧数据）或与调用方一致才认，他人员工模型不取。
-    bot_id = _workbench_bot_id(session_id)
-    if not bot_id or not principal:
-        return None
-    try:
-        from ..ai.employee_store import EmployeeStore
-
-        model_id, owner = EmployeeStore().get_model_and_owner(bot_id)
-    except Exception:  # noqa: BLE001 - 查不到就回落默认，不拖垮聊天
-        logger.warning("chat: employee model lookup failed for %s", bot_id, exc_info=True)
-        return None
-    if model_id and (not owner or owner == principal):
-        return model_id
     return None
 
 
@@ -1142,7 +1138,9 @@ def _assistant_for(req: "ChatRequest", principal: str,
     # 只在 picked 模型是该账号可见的已配模型时才生效，否则原样回落
     # （静态目录模型不在配置中心时不强行指定，避免解析失败）。
     auto_pick_info: Optional[Dict[str, Any]] = None
-    if not effective_model_id:
+    # B-13：auto_pick 选的是旧 catalog 模型，工作台会话已去旧链
+    # 回落，选型结果对工作台无效且会误报——工作台不跑 auto_pick。
+    if not effective_model_id and not _workbench_bot_id(req.session_id):
         try:
             from ..ai.auto_pick import auto_pick_enabled, pick_model
             from ..ai.model_router import catalog_from_store

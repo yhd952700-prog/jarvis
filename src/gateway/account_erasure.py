@@ -5,6 +5,9 @@ E11（Wave 3）：导出（``data_portability.py``）的另一面 —— 用户�
 
 * 只删**令牌主体自己**的数据：会话、记忆、决定规则、知识库、员工、目标
   （含目标归档分片）。别人的数据一行不动；根账号在这里也不聚合、不删成员数据；
+* Space 绑定数据另须本人仍是该 Space 成员（backend-five24）：被移出
+  成员擦除自己数据时不连带销毁甲 Space 的会话/记忆/决定/知识/目标，
+  成员在位与 root/legacy 擦除口径不变；判定收敛 space_guard 单权威；
 * 种子员工 ``jarvis-default`` 是基础设施，不是用户数据，不删；
 * 不删三类东西，并如实在响应与正式声明里写明原因：用量账本（计费与审计
   记录，不含对话内容）、审计事件（只记动作与条数，不记内容）、工作区
@@ -35,12 +38,22 @@ router = APIRouter(prefix="/v1/accounts", tags=["accounts"], deprecated=True)
 _SEED_EMPLOYEE_NAME = "jarvis-default"
 
 
-def _erase_conversations(principal: str, *, dry_run: bool) -> int:
-    from .chat import delete_session, list_sessions
+def _erase_conversations(context: AccountContext, *, dry_run: bool) -> int:
+    from .chat import _session_space_id, delete_session, list_sessions
+    from .space_guard import entity_space_member_ok
 
-    sessions = list_sessions(
-        principal, known_principals=[principal], allow_legacy=False
-    )
+    principal = context.principal
+    sessions = [
+        session_id
+        for session_id in list_sessions(
+            principal, known_principals=[principal], allow_legacy=False
+        )
+        if entity_space_member_ok(
+            principal,
+            _session_space_id(session_id, principal),
+            is_root=context.is_root,
+        )
+    ]
     if dry_run:
         return len(sessions)
     removed = 0
@@ -62,7 +75,17 @@ def _erase_conversations(principal: str, *, dry_run: bool) -> int:
             get_conversation_store(), "delete_chat_sessions_for_owner", None
         )
         if callable(purge):
-            purge(principal)
+            from .space_guard import viewer_visible_space_ids
+
+            store = get_conversation_store()
+            try:
+                store.backfill_chat_session_space_ids()
+            except Exception:  # noqa: BLE001 - 回填失败按行内 space_id 过滤
+                pass
+            purge(
+                principal,
+                visible_space_ids=viewer_visible_space_ids(context),
+            )
     except Exception:  # noqa: BLE001 - 实体清理失败不阻断其余删除
         logger.warning(
             "account erasure: purge chat sessions failed", exc_info=True
@@ -70,40 +93,59 @@ def _erase_conversations(principal: str, *, dry_run: bool) -> int:
     return removed
 
 
-def _erase_owner_table(table: str, principal: str, *, dry_run: bool) -> int:
+def _erase_owner_table(
+    table: str, context: AccountContext, *, dry_run: bool
+) -> int:
     """按 owner 擦表唯一判定（backend-five23）：记忆/决定两表此前
-    逐字复制 count+dry_run+delete+commit；表名只来自内部常量。"""
+    逐字复制 count+dry_run+delete+commit；表名只来自内部常量。
+    Space 绑定行另须本人仍是成员（backend-five24）：可见 Space
+    清单收敛 space_guard.viewer_visible_space_ids 单权威，root/
+    legacy 不限域（None），无 Space 行照删。"""
     from .account_memory import _connect
+    from .space_guard import viewer_visible_space_ids
 
+    principal = context.principal
+    visible = viewer_visible_space_ids(context)
+    clause = "owner = ?"
+    params: List[Any] = [principal]
+    if visible is not None:
+        if visible:
+            marks = ",".join("?" for _ in visible)
+            clause += f" AND (space_id = '' OR space_id IN ({marks}))"
+            params.extend(visible)
+        else:
+            clause += " AND space_id = ''"
     with _connect() as connection:
         row = connection.execute(
-            f"SELECT COUNT(*) FROM {table} WHERE owner = ?",
-            (principal,),
+            f"SELECT COUNT(*) FROM {table} WHERE {clause}",
+            params,
         ).fetchone()
         count = int(row[0]) if row else 0
         if dry_run:
             return count
         connection.execute(
-            f"DELETE FROM {table} WHERE owner = ?", (principal,)
+            f"DELETE FROM {table} WHERE {clause}",
+            params,
         )
         connection.commit()
     return count
 
 
-def _erase_memories(principal: str, *, dry_run: bool) -> int:
+def _erase_memories(context: AccountContext, *, dry_run: bool) -> int:
     return _erase_owner_table(
-        "account_memory_entries", principal, dry_run=dry_run)
+        "account_memory_entries", context, dry_run=dry_run)
 
 
-def _erase_decisions(principal: str, *, dry_run: bool) -> int:
+def _erase_decisions(context: AccountContext, *, dry_run: bool) -> int:
     """决定规则随账号删除一并清除：它是个人数据，不是基础设施。"""
     return _erase_owner_table(
-        "account_memory_decisions", principal, dry_run=dry_run)
+        "account_memory_decisions", context, dry_run=dry_run)
 
 
 def _erase_knowledge(
-    principal: str, *, dry_run: bool, service: Optional[Any] = None
+    context: AccountContext, *, dry_run: bool, service: Optional[Any] = None
 ) -> int:
+    principal = context.principal
     from src.knowledge.documents import KnowledgeScope, get_knowledge_service
 
     if service is None:
@@ -124,7 +166,14 @@ def _erase_knowledge(
         total = int(page.get("total") or 0)
         for row in rows:
             document_id = str(row.get("document_id") or "")
-            if document_id:
+            if not document_id:
+                continue
+            # Space 绑定文档被移出成员不连带销毁（backend-five24）。
+            from .space_guard import entity_space_member_ok
+
+            if entity_space_member_ok(
+                principal, row.get("space_id"), is_root=context.is_root
+            ):
                 document_ids.append(document_id)
         offset += len(rows)
         if not rows or offset >= total:
@@ -197,11 +246,11 @@ def erase_my_data(
 ) -> Dict[str, Any]:
     """删除令牌主体自己的全部个人数据，返回分项计数与保留说明。"""
     principal = context.principal
-    conversations = _erase_conversations(principal, dry_run=dry_run)
-    memories = _erase_memories(principal, dry_run=dry_run)
-    decisions = _erase_decisions(principal, dry_run=dry_run)
+    conversations = _erase_conversations(context, dry_run=dry_run)
+    memories = _erase_memories(context, dry_run=dry_run)
+    decisions = _erase_decisions(context, dry_run=dry_run)
     knowledge = _erase_knowledge(
-        principal, dry_run=dry_run, service=knowledge_service
+        context, dry_run=dry_run, service=knowledge_service
     )
     employees = _erase_employees(context, dry_run=dry_run)
     goals = _erase_goals(context, dry_run=dry_run)
@@ -225,11 +274,15 @@ def erase_my_data(
         "usage_ledger": "用量账本保留（计费与审计记录，不含对话内容）。",
         "audit_events": "审计事件保留（只记动作与条数，不记内容）。",
         "workspace_files": (
-                "工作区产物文件保留（你的工作成果，误删不可逆；"
-                "请在“文件”页自行删除）。"
-            ),
+            "工作区产物文件保留（你的工作成果，误删不可逆；"
+            "请在“文件”页自行删除）。"
+        ),
+        "space_bound": (
+            "你已不在其中的 Space 绑定数据保留（属该 Space，"
+            "不随个人擦除销毁）。"
+        ),
         "account_identity": (
-                "登录身份保留：删数据后账号仍可登录，空账号可继续使用；"
+            "登录身份保留：删数据后账号仍可登录，空账号可继续使用；"
             "注销账号请走账号管理流程。"
         ),
     }
@@ -246,12 +299,11 @@ def erase_my_data(
         # 回执签发失败如实报错字段，不冒充已证明。
         try:
             residual = {
-                "conversations": _erase_conversations(
-                    principal, dry_run=True),
-                "memories": _erase_memories(principal, dry_run=True),
-                "decisions": _erase_decisions(principal, dry_run=True),
+                "conversations": _erase_conversations(context, dry_run=True),
+                "memories": _erase_memories(context, dry_run=True),
+                "decisions": _erase_decisions(context, dry_run=True),
                 "knowledge_documents": _erase_knowledge(
-                    principal, dry_run=True, service=knowledge_service),
+                    context, dry_run=True, service=knowledge_service),
                 "employees": _erase_employees(context, dry_run=True),
             }
             goals_residual = _erase_goals(context, dry_run=True)

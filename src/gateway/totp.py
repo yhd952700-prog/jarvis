@@ -59,7 +59,11 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 
-from src.common.atomic_write import atomic_write_bytes, atomic_write_text
+from src.common.atomic_write import (
+    atomic_write_bytes,
+    atomic_write_text,
+    load_principals_store,
+)
 from src.common.data_paths import data_root
 from ..kernels.identity import _accounts, get_identity_manager
 from .account_context import deny
@@ -297,16 +301,8 @@ def _empty_record() -> Dict[str, Any]:
 
 
 def _load_store() -> Dict[str, Any]:
-    path = Path(store_path())
-    if not path.is_file():
-        return {"version": 1, "principals": {}}
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise TotpStoreError(f"TOTP 记录文件损坏，拒绝读写：{exc}") from exc
-    if not isinstance(data, dict) or not isinstance(data.get("principals"), dict):
-        raise TotpStoreError("TOTP 记录文件格式不对，拒绝读写")
-    return data
+    return load_principals_store(
+        store_path(), label="TOTP ", error_type=TotpStoreError)
 
 
 def _save_store(data: Dict[str, Any]) -> None:

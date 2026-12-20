@@ -429,33 +429,28 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                details={"server": name}, correlation_id="")
         return {"deleted": name}
 
-    @router.post("/servers/{name}/enable")
-    def mcp_server_enable(name: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+    def _set_server_enabled(name: str, viewer: Any, enabled: bool) -> Dict[str, Any]:
+        """MCP server 启停唯一判定（backend-five24）。"""
         owner = _require_root(viewer)
         store = _store()
         try:
-            entry = store.set_enabled(name, True)
+            entry = store.set_enabled(name, enabled)
         except Exception as exc:  # noqa: BLE001
             raise HTTPException(status_code=404, detail={
                 "code": "no_such_server", "message": str(exc)}) from exc
-        _audit("mcp.server.enable", principal_id=owner, outcome="success",
+        _audit("mcp.server.enable" if enabled else "mcp.server.disable",
+               principal_id=owner, outcome="success",
                details={"server": name}, correlation_id="")
         _invalidate()
         return {"server": store.redact_server(entry)}
 
+    @router.post("/servers/{name}/enable")
+    def mcp_server_enable(name: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        return _set_server_enabled(name, viewer, True)
+
     @router.post("/servers/{name}/disable")
     def mcp_server_disable(name: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
-        owner = _require_root(viewer)
-        store = _store()
-        try:
-            entry = store.set_enabled(name, False)
-        except Exception as exc:  # noqa: BLE001
-            raise HTTPException(status_code=404, detail={
-                "code": "no_such_server", "message": str(exc)}) from exc
-        _audit("mcp.server.disable", principal_id=owner, outcome="success",
-               details={"server": name}, correlation_id="")
-        _invalidate()
-        return {"server": store.redact_server(entry)}
+        return _set_server_enabled(name, viewer, False)
 
     @router.post("/servers/{name}/discover")
     async def mcp_server_discover(name: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:

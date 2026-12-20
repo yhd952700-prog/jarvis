@@ -2465,18 +2465,29 @@ def remove_group_chat_member(
     return {"group_chat": chat}
 
 
+def _update_group_chat_flag(
+    chat_id: str, context: AccountContext, patch: Dict[str, Any]
+) -> Dict[str, Any]:
+    """群聊标志位更新唯一判定（backend-five24）。
+
+    archive/restore/leave/rejoin 四处此前逐字复制可见性检查 +
+    update + 404；patch 由路由绑定。
+    """
+    _visible_group_chat_or_404(context, chat_id)
+    chat = get_workbench_store().update_group_chat(
+        _principals(context), chat_id, patch
+    )
+    if chat is None:
+        raise _not_found()
+    return {"group_chat": chat}
+
+
 @router.post("/group-chats/{chat_id}/archive")
 def archive_group_chat(
     chat_id: str,
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
-    _visible_group_chat_or_404(context, chat_id)
-    chat = get_workbench_store().update_group_chat(
-        _principals(context), chat_id, {"archived": True}
-    )
-    if chat is None:
-        raise _not_found()
-    return {"group_chat": chat}
+    return _update_group_chat_flag(chat_id, context, {"archived": True})
 
 
 @router.post("/group-chats/{chat_id}/restore")
@@ -2484,13 +2495,7 @@ def restore_group_chat(
     chat_id: str,
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
-    _visible_group_chat_or_404(context, chat_id)
-    chat = get_workbench_store().update_group_chat(
-        _principals(context), chat_id, {"archived": False}
-    )
-    if chat is None:
-        raise _not_found()
-    return {"group_chat": chat}
+    return _update_group_chat_flag(chat_id, context, {"archived": False})
 
 
 @router.post("/group-chats/{chat_id}/leave")
@@ -2498,13 +2503,7 @@ def leave_group_chat(
     chat_id: str,
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
-    _visible_group_chat_or_404(context, chat_id)
-    chat = get_workbench_store().update_group_chat(
-        _principals(context), chat_id, {"left": True}
-    )
-    if chat is None:
-        raise _not_found()
-    return {"group_chat": chat}
+    return _update_group_chat_flag(chat_id, context, {"left": True})
 
 
 @router.post("/group-chats/{chat_id}/rejoin")
@@ -2512,13 +2511,7 @@ def rejoin_group_chat(
     chat_id: str,
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
-    _visible_group_chat_or_404(context, chat_id)
-    chat = get_workbench_store().update_group_chat(
-        _principals(context), chat_id, {"left": False}
-    )
-    if chat is None:
-        raise _not_found()
-    return {"group_chat": chat}
+    return _update_group_chat_flag(chat_id, context, {"left": False})
 
 
 @router.delete("/group-chats/{chat_id}")

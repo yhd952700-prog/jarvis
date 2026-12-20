@@ -13,9 +13,12 @@ provider 仍只读旧模型配置中心/env——用户在工作台连了模型�
   日志/异常/返回值；
 - 备用模型按 fallback_policy=on_error/on_rate_limit 用
   FailoverProvider 串联（主模型失败换备用，记账按实际应答模型）；
-- 未配置（no_model_configured）返回 None，调用方回落旧配置链；
+- 未配置（no_model_configured）返回 None，调用方须诚实呈现
+  未配置（B-13：工作台聊天不再回落旧 ai_model_configs 链）；
   绑定失效（模型删/停用/供应商停用/缺凭证）原样抛
-  BindingInvalidError，不静默换模型。
+  BindingInvalidError，不静默换模型；
+- model_pk 显式选中（composer pk:<model_pk>）优先于绑定/全局
+  默认，失效同样原样抛错。
 """
 
 from __future__ import annotations
@@ -108,9 +111,10 @@ def _provider_from_resolved(
 
 
 def provider_for_agent(
-    agent_id: str, service: Optional[ModelHubService] = None
+    agent_id: str, service: Optional[ModelHubService] = None,
+    model_pk: Optional[str] = None,
 ) -> Optional[Any]:
-    """按员工绑定/全局默认构造聊天 provider；未配置返回 None。
+    """按显式模型/员工绑定/全局默认构造聊天 provider；未配置 None。
 
     ``service`` 缺省用网关单例（与 Model Hub API 同一库/密钥仓）。
     """
@@ -118,6 +122,10 @@ def provider_for_agent(
         from src.gateway.model_hub_api import get_service
 
         service = get_service()
+    if model_pk:
+        resolved = service.resolve_explicit_model(model_pk,
+                                                  agent_id=agent_id)
+        return _provider_from_resolved(service, resolved)
     try:
         resolved = service.resolve(agent_id)
     except BindingInvalidError as exc:

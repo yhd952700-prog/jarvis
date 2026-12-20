@@ -43,6 +43,10 @@ import threading
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
+from src.common.input_guard import (
+    normalize_optional_space_id as _normalize_scope,
+)
+
 logger = logging.getLogger(__name__)
 
 __all__ = [
@@ -187,10 +191,7 @@ class ProviderRegistration:
 
     def __post_init__(self) -> None:
         self.provider_id = normalize_provider_id(self.provider_id)
-        if self.space_id is not None:
-            if not isinstance(self.space_id, str) or not self.space_id.strip():
-                raise ValueError("space_id must be a non-empty string or None")
-            self.space_id = self.space_id.strip()
+        self.space_id = _normalize_scope(self.space_id)
 
     @property
     def name(self) -> str:
@@ -218,14 +219,6 @@ class ProviderRegistration:
                 }
             ),
         }
-
-
-def _normalize_scope(space_id: Optional[str]) -> Optional[str]:
-    if space_id is None:
-        return None
-    if not isinstance(space_id, str) or not space_id.strip():
-        raise ValueError("space_id must be a non-empty string or None")
-    return space_id.strip()
 
 
 class ProviderRegistryCore:

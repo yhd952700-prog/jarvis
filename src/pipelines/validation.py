@@ -80,6 +80,28 @@ class ValidationReport:
         """Whether validation passed (no errors)."""
         return self.error_count == 0
 
+    def _add_issue(
+        self,
+        issues: List[ValidationIssue],
+        severity: str,
+        field: str,
+        message: str,
+        record_index: int = -1,
+        value: Any = None,
+        validator: str = "",
+    ) -> None:
+        """issue 入列唯一判定（backend-five24）。"""
+        issues.append(
+            ValidationIssue(
+                severity=severity,
+                field=field,
+                message=message,
+                record_index=record_index,
+                value=value,
+                validator=validator,
+            )
+        )
+
     def add_error(
         self,
         field: str,
@@ -97,16 +119,9 @@ class ValidationReport:
             value: The invalid value.
             validator: Validator name.
         """
-        self.errors.append(
-            ValidationIssue(
-                severity="error",
-                field=field,
-                message=message,
-                record_index=record_index,
-                value=value,
-                validator=validator,
-            )
-        )
+        self._add_issue(
+            self.errors, "error", field, message,
+            record_index=record_index, value=value, validator=validator)
 
     def add_warning(
         self,
@@ -125,16 +140,9 @@ class ValidationReport:
             value: The problematic value.
             validator: Validator name.
         """
-        self.warnings.append(
-            ValidationIssue(
-                severity="warning",
-                field=field,
-                message=message,
-                record_index=record_index,
-                value=value,
-                validator=validator,
-            )
-        )
+        self._add_issue(
+            self.warnings, "warning", field, message,
+            record_index=record_index, value=value, validator=validator)
 
     def merge(self, other: "ValidationReport") -> None:
         """Merge another report into this one.

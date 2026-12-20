@@ -493,26 +493,27 @@ class ReminderStore(SqliteCloseMixin):
 
     # -- deliveries -------------------------------------------------------
 
-    def has_delivered(self, reminder_id: str, occurrence: str) -> bool:
-        with self._lock:
-            row = self._conn.execute(
-                "SELECT 1 FROM reminder_deliveries"
-                " WHERE reminder_id = ? AND occurrence = ? AND status = 'delivered'"
-                " LIMIT 1",
-                (reminder_id, occurrence),
-            ).fetchone()
-        return row is not None
-
-    def has_recorded(self, reminder_id: str, occurrence: str) -> bool:
-        """该 occurrence 是否已经记过账（送达/错过/已延后都算，避免重复处理）。"""
+    def _has_delivery_status(
+        self, reminder_id: str, occurrence: str, statuses: tuple
+    ) -> bool:
+        """delivery 状态存在判定唯一权威（backend-five24）。"""
+        placeholders = ",".join("?" * len(statuses))
         with self._lock:
             row = self._conn.execute(
                 "SELECT 1 FROM reminder_deliveries"
                 " WHERE reminder_id = ? AND occurrence = ?"
-                " AND status IN ('delivered', 'missed', 'deferred') LIMIT 1",
-                (reminder_id, occurrence),
+                f" AND status IN ({placeholders}) LIMIT 1",
+                (reminder_id, occurrence, *statuses),
             ).fetchone()
         return row is not None
+
+    def has_delivered(self, reminder_id: str, occurrence: str) -> bool:
+        return self._has_delivery_status(reminder_id, occurrence, ("delivered",))
+
+    def has_recorded(self, reminder_id: str, occurrence: str) -> bool:
+        """该 occurrence 是否已经记过账（送达/错过/已延后都算，避免重复处理）。"""
+        return self._has_delivery_status(
+            reminder_id, occurrence, ("delivered", "missed", "deferred"))
 
     def record_delivery(
         self,

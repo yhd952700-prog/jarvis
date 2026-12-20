@@ -231,6 +231,28 @@ class CryptoAuditLogger(HwmSaveMixin, PersistenceHealthMixin):
 
         return event
 
+    def _log_crypto(
+        self,
+        operation: CryptoOperation,
+        algorithm: str,
+        key_name: Optional[str] = None,
+        key_id: Optional[str] = None,
+        success: bool = True,
+        details: Optional[Dict[str, Any]] = None,
+        **kwargs: Any,
+    ) -> CryptoAuditEvent:
+        """crypto 操作留痕唯一判定（backend-five24）。"""
+        details = details or {}
+        details.setdefault("algorithm", algorithm)
+        return self.log(
+            operation,
+            key_name=key_name,
+            key_id=key_id,
+            success=success,
+            details=details,
+            component=kwargs.get("component"),
+        )
+
     def log_encryption(
         self,
         algorithm: str,
@@ -241,16 +263,9 @@ class CryptoAuditLogger(HwmSaveMixin, PersistenceHealthMixin):
         **kwargs: Any,
     ) -> CryptoAuditEvent:
         """Log an encryption operation."""
-        details = details or {}
-        details.setdefault("algorithm", algorithm)
-        return self.log(
-            CryptoOperation.ENCRYPT,
-            key_name=key_name,
-            key_id=key_id,
-            success=success,
-            details=details,
-            component=kwargs.get("component"),
-        )
+        return self._log_crypto(
+            CryptoOperation.ENCRYPT, algorithm, key_name=key_name,
+            key_id=key_id, success=success, details=details, **kwargs)
 
     def log_decryption(
         self,
@@ -262,16 +277,9 @@ class CryptoAuditLogger(HwmSaveMixin, PersistenceHealthMixin):
         **kwargs: Any,
     ) -> CryptoAuditEvent:
         """Log a decryption operation."""
-        details = details or {}
-        details.setdefault("algorithm", algorithm)
-        return self.log(
-            CryptoOperation.DECRYPT,
-            key_name=key_name,
-            key_id=key_id,
-            success=success,
-            details=details,
-            component=kwargs.get("component"),
-        )
+        return self._log_crypto(
+            CryptoOperation.DECRYPT, algorithm, key_name=key_name,
+            key_id=key_id, success=success, details=details, **kwargs)
 
     def log_signing(
         self,
@@ -283,16 +291,9 @@ class CryptoAuditLogger(HwmSaveMixin, PersistenceHealthMixin):
         **kwargs: Any,
     ) -> CryptoAuditEvent:
         """Log a signing operation."""
-        details = details or {}
-        details.setdefault("algorithm", algorithm)
-        return self.log(
-            CryptoOperation.SIGN,
-            key_name=key_name,
-            key_id=key_id,
-            success=success,
-            details=details,
-            component=kwargs.get("component"),
-        )
+        return self._log_crypto(
+            CryptoOperation.SIGN, algorithm, key_name=key_name,
+            key_id=key_id, success=success, details=details, **kwargs)
 
     def log_key_generation(
         self,
@@ -304,16 +305,9 @@ class CryptoAuditLogger(HwmSaveMixin, PersistenceHealthMixin):
         **kwargs: Any,
     ) -> CryptoAuditEvent:
         """Log a key generation operation."""
-        details = details or {}
-        details.setdefault("algorithm", algorithm)
-        return self.log(
-            CryptoOperation.KEY_GENERATE,
-            key_name=key_name,
-            key_id=key_id,
-            success=success,
-            details=details,
-            component=kwargs.get("component"),
-        )
+        return self._log_crypto(
+            CryptoOperation.KEY_GENERATE, algorithm, key_name=key_name,
+            key_id=key_id, success=success, details=details, **kwargs)
 
     def get_events(self, limit: Optional[int] = None) -> List[CryptoAuditEvent]:
         """Get recent audit events (newest first)."""

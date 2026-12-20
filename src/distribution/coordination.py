@@ -260,6 +260,19 @@ class _InjectedClientCloseMixin:
     _injected_client: bool = False
     _connected: bool = False
 
+    def _require_client(self, backend_label: str) -> Any:
+        """已连接客户端判定唯一权威（backend-five24）。
+
+        Redis _client_or_raise / etcd _kv 此前逐字复制，差异仅
+        后端名文案（调用方绑定）。
+        """
+        if self._client is None:
+            raise CoordinationUnavailableError(
+                f"{backend_label} coordination backend is not connected; "
+                "call connect() first"
+            )
+        return self._client
+
     def close(self) -> None:
         client, self._client = self._client, None
         self._connected = False
@@ -1089,11 +1102,7 @@ if r then return 1 else return 0 end
 
     @property
     def _client_or_raise(self) -> Any:
-        if self._client is None:
-            raise CoordinationUnavailableError(
-                "Redis coordination backend is not connected; call connect() first"
-            )
-        return self._client
+        return self._require_client("Redis")
 
     def _run(self, script: str, keys: List[str], args: List[Any]):
         client = self._client_or_raise
@@ -1539,11 +1548,7 @@ class EtcdLease(_InjectedClientCloseMixin, DistributedLease):
 
     @property
     def _kv(self):
-        if self._client is None:
-            raise CoordinationUnavailableError(
-                "etcd coordination backend is not connected; call connect() first"
-            )
-        return self._client
+        return self._require_client("etcd")
 
     def _run(self, fn, what: str):
         try:

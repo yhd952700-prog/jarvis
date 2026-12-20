@@ -418,6 +418,31 @@ def load_json_state(
     return merged
 
 
+def load_principals_store(
+    path: str | os.PathLike[str],
+    *,
+    label: str,
+    error_type: Callable[[str], Exception],
+) -> Dict[str, Any]:
+    """principals 记录库 fail-closed 读唯一权威（backend-five24）。
+
+    gateway.totp 与 voice.voiceprint 此前逐字复制：文件不存在回
+    空库，损坏/格式不对抛调用方绑定的错误类型（绝不回空库冒充
+    无记录——那会把已注册凭据静默抹掉）。与 load_json_state 的
+    损坏回默认口径刻意分离。
+    """
+    target = Path(path)
+    if not target.is_file():
+        return {"version": 1, "principals": {}}
+    try:
+        data = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise error_type(f"{label}记录文件损坏，拒绝读写：{exc}") from exc
+    if not isinstance(data, dict) or not isinstance(data.get("principals"), dict):
+        raise error_type(f"{label}记录文件格式不对，拒绝读写")
+    return data
+
+
 def save_json_state(
     path: str | os.PathLike[str],
     state: Dict[str, Any],

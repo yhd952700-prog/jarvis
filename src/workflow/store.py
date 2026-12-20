@@ -665,12 +665,26 @@ class WorkflowStore(SqliteTxMixin):
                 (now, current_node_id, now, run_id),
             )
 
-    def set_run_node(self, run_id: str, node_id: Optional[str]) -> None:
+    def _update_run_node(
+        self, run_id: str, node_id: Optional[str], *, status: Optional[str] = None
+    ) -> None:
+        """run 当前节点写唯一判定（backend-five24）。"""
         with self._tx() as conn:
-            conn.execute(
-                "UPDATE workflow_runs SET current_node_id=?, updated_at=? WHERE run_id=?",
-                (node_id, time.time(), run_id),
-            )
+            if status is None:
+                conn.execute(
+                    "UPDATE workflow_runs SET current_node_id=?, updated_at=?"
+                    " WHERE run_id=?",
+                    (node_id, time.time(), run_id),
+                )
+            else:
+                conn.execute(
+                    "UPDATE workflow_runs SET status=?, current_node_id=?,"
+                    " updated_at=? WHERE run_id=?",
+                    (status, node_id, time.time(), run_id),
+                )
+
+    def set_run_node(self, run_id: str, node_id: Optional[str]) -> None:
+        self._update_run_node(run_id, node_id)
 
     def update_run_variables(self, run_id: str, variables: Dict[str, Any]) -> None:
         with self._tx() as conn:
@@ -680,12 +694,7 @@ class WorkflowStore(SqliteTxMixin):
             )
 
     def set_run_waiting_approval(self, run_id: str, node_id: str) -> None:
-        with self._tx() as conn:
-            conn.execute(
-                "UPDATE workflow_runs SET status='waiting_approval', current_node_id=?,"
-                " updated_at=? WHERE run_id=?",
-                (node_id, time.time(), run_id),
-            )
+        self._update_run_node(run_id, node_id, status="waiting_approval")
 
     def finish_run(
         self,

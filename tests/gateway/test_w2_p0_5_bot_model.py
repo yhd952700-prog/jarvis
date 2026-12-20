@@ -1,6 +1,8 @@
 """Wave 2 P0-5：Bot 选模型接线。
 
-workbench store 的 bots 表 ``model_id`` 是 Bot 模型唯一事实源；
+workbench store 的 bots 表 ``model_id`` 的 ``pk:<model_pk>``
+引用是 Bot 显式模型事实源（B-13：旧上游模型名/旧配置 id 不再
+驱动工作台聊天，员工专用模型唯一权威是 Model Hub 绑定）；
 ``_bot_model_for_session`` 改读它，不再读 JSON 员工库
 ``EmployeeStore().get_model(bot_id)``（旧读法下 Bot 选模型改了白改：
 workbench 全程不同步 EmployeeStore，且 ``bot-<uuid>`` 不可能命中以
@@ -69,18 +71,22 @@ def _bot(store, **fields):
 
 def test_bot_model_reads_workbench_store(env):
     """建 Bot 设模型 → _bot_model_for_session 返回该模型。"""
-    bot = _bot(env, model_id="deepseek-flash")
+    bot = _bot(env, model_id="pk:model-1")
     got = chat_module._bot_model_for_session(f"workbench-{bot['id']}", ALICE)
-    assert got == "deepseek-flash"
+    assert got == "pk:model-1"
+    # 旧上游模型名不再驱动工作台聊天（B-13 去回落）。
+    legacy = _bot(env, name="旧 Bot", model_id="deepseek-flash")
+    assert chat_module._bot_model_for_session(
+        f"workbench-{legacy['id']}", ALICE) is None
 
 
 def test_bot_model_switch_takes_effect_next_message(env):
     """换模型后下一条消息即用新模型（读库实时，无缓存）。"""
-    bot = _bot(env, model_id="deepseek-flash")
+    bot = _bot(env, model_id="pk:model-1")
     session = f"workbench-{bot['id']}"
-    assert chat_module._bot_model_for_session(session, ALICE) == "deepseek-flash"
-    env.update_bot([ALICE], bot["id"], {"model_id": "deepseek-v4-pro"})
-    assert chat_module._bot_model_for_session(session, ALICE) == "deepseek-v4-pro"
+    assert chat_module._bot_model_for_session(session, ALICE) == "pk:model-1"
+    env.update_bot([ALICE], bot["id"], {"model_id": "pk:model-2"})
+    assert chat_module._bot_model_for_session(session, ALICE) == "pk:model-2"
 
 
 def test_bot_model_none_when_unset_or_not_workbench(env):
@@ -106,10 +112,10 @@ def test_employee_store_not_consulted(env, monkeypatch):
     monkeypatch.setattr(
         "src.ai.employee_store.EmployeeStore", _BoomStore
     )
-    bot = _bot(env, model_id="deepseek-flash")
+    bot = _bot(env, model_id="pk:model-1")
     assert (
         chat_module._bot_model_for_session(f"workbench-{bot['id']}", ALICE)
-        == "deepseek-flash"
+        == "pk:model-1"
     )
 
 
@@ -182,7 +188,7 @@ def test_http_stream_uses_bot_model_then_new_model(
 ):
     """Bot 模型决定实际调用模型；换模型后下一条消息即用新模型。"""
     client, _, captured = http_env
-    bot = _bot(store, model_id="deepseek-flash")
+    bot = _bot(store, model_id="pk:model-1")
     session_id = f"workbench-{bot['id']}"
     payload = {
         "message": "hi",
@@ -194,12 +200,12 @@ def test_http_stream_uses_bot_model_then_new_model(
     ) as resp:
         assert resp.status_code == 200, resp.text
         list(resp.iter_lines())
-    assert captured["model_id"] == "deepseek-flash", captured
+    assert captured["model_id"] == "pk:model-1", captured
     assert captured["session_id"] == session_id
 
     # 换模型：下一条消息即用新模型（消息内容须不同，否则命中去重回放，
     # 根本不会走到 _assistant_for）。
-    store.update_bot(["alice"], bot["id"], {"model_id": "deepseek-v4-pro"})
+    store.update_bot(["alice"], bot["id"], {"model_id": "pk:model-2"})
     with client.stream(
         "POST",
         "/v1/chat/stream",
@@ -208,4 +214,4 @@ def test_http_stream_uses_bot_model_then_new_model(
     ) as resp:
         assert resp.status_code == 200, resp.text
         list(resp.iter_lines())
-    assert captured["model_id"] == "deepseek-v4-pro", captured
+    assert captured["model_id"] == "pk:model-2", captured

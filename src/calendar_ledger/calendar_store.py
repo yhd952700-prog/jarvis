@@ -16,7 +16,7 @@ from typing import Collection, List, Optional
 
 from src.common.data_paths import resolve_store_path
 from src.common.engines import EngineUnavailableError, data_dir
-from src.common.sqlite_store import SqlitePathConnectMixin
+from src.common.sqlite_store import SqlitePathConnectMixin, ensure_column
 
 #: caldav 双许可（GPL-3.0-or-later / Apache-2.0）——本项目**按 Apache-2.0 使用**。
 CALDAV_LICENSE_ELECTION = "Apache-2.0"
@@ -76,9 +76,8 @@ class CalendarStore(SqlitePathConnectMixin):
                     created_at TEXT NOT NULL)"""
             )
             # 旧库迁移：补列（旧行 account_id 留空串 = 分账前数据，默认归根）。
-            cols = [r[1] for r in conn.execute("PRAGMA table_info(calendar_events)")]
-            if "account_id" not in cols:
-                conn.execute("ALTER TABLE calendar_events ADD COLUMN account_id TEXT NOT NULL DEFAULT ''")
+            ensure_column(conn, "calendar_events", "account_id",
+                          "TEXT NOT NULL DEFAULT ''")
 
     @staticmethod
     def _to_row(event: CalendarEvent) -> tuple:

@@ -35,10 +35,15 @@ function ModelGate({onDone}:{onDone:()=>void}){
  async function submit(){
   setErr("");setBusy(true);
   try{
-   const r=await authFetch("/v1/models/onboard",{method:"POST",headers:authHeaders({"Content-Type":"application/json"}),body:JSON.stringify({name:preset.label+" "+model.trim(),provider:provider==="openai-compatible"?"openai":provider,model:model.trim(),api_key:apiKey.trim()||undefined,base_url:baseUrl.trim()||undefined})});
-   const d:any=await r.json().catch(()=>({}));
-   if(r.ok&&d.ok!==false){try{localStorage.removeItem(MODEL_SKIP_KEY)}catch{}onDone();return}
-   setErr(d.detail||d.reason||"连接未成功，请检查模型名和 Key 后重试，也可以先跳过。");
+   /* B-13 调用方清零：连模型一屏直写 Model Hub（唯一权威）——
+      建供应商（Key 只加密落库、响应不回显）→ 建模型 → 设全局
+      默认，与工作台「连接模型」同一账本，不再写旧配置中心。 */
+   const adapter=provider==="openai-compatible"?"openai_compatible":provider;
+   const call=async(path:string,method:string,body:any)=>{const r=await authFetch(path,{method,headers:authHeaders({"Content-Type":"application/json"}),body:JSON.stringify(body)});const d:any=await r.json().catch(()=>({}));if(!r.ok)throw new Error((typeof d.detail==="string"?d.detail:d.detail?.message)||d.reason||"连接未成功，请检查模型名和 Key 后重试，也可以先跳过。");return d};
+   const prov:any=await call("/api/v2/model-hub/providers","POST",{display_name:preset.label,adapter_type:adapter,auth_kind:preset.key?"api_key":"none",api_key:apiKey.trim()||undefined,base_url:baseUrl.trim()||undefined});
+   const created:any=await call(`/api/v2/model-hub/providers/${encodeURIComponent(prov.provider_id)}/models`,"POST",{upstream_model_id:model.trim(),source:"manual"});
+   await call("/api/v2/model-hub/global-default","PUT",{model_pk:created.model_pk});
+   try{localStorage.removeItem(MODEL_SKIP_KEY)}catch{}onDone();return;
   }catch(e:any){setErr(e?.message||"连接未成功，请稍后重试，也可以先跳过。")}finally{setBusy(false)}
  }
  return <div className="wb-wizard"><div className="wb-wizard-card">

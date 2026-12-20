@@ -40,6 +40,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
+from src.common.thread_stop import StoppableThreadMixin
+
 from .tray import STATE_ERROR, STATE_IDLE, STATE_WAITING, STATE_WORKING
 
 logger = logging.getLogger(__name__)
@@ -431,7 +433,7 @@ def fetch_snapshot(
     }
 
 
-class TrayStatePoller:
+class TrayStatePoller(StoppableThreadMixin):
     """后台轮询托盘状态；暂停期间负责把"新来的员工"一并暂停。"""
 
     def __init__(
@@ -460,13 +462,7 @@ class TrayStatePoller:
         self._pause_retry_at: dict[str, float] = {}
 
     def start(self) -> None:
-        if self._thread is not None and self._thread.is_alive():
-            return
-        self._stop.clear()
-        self._thread = threading.Thread(
-            target=self._run, name="jarvis-tray-state", daemon=True
-        )
-        self._thread.start()
+        self._spawn_thread("jarvis-tray-state", self._run, clear_stop=True)
 
     def stop(self) -> None:
         self._stop.set()

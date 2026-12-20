@@ -72,13 +72,9 @@ class SkillDraftValidationError(ValueError):
 
 def _audit(event: Dict[str, Any]) -> None:
     """技能审计留痕，fail-open：审计故障不阻断草稿链主流程。"""
-    try:
-        from .skill_runtime import append_audit
+    from .skill_runtime import append_audit_fail_open
 
-        append_audit(event)
-    except Exception:  # noqa: BLE001 - 留痕失败只记日志
-        logger.warning("skill_draft_chain audit failed: %s", event.get("event"),
-                       exc_info=True)
+    append_audit_fail_open(event, source="skill_draft_chain", log=logger)
 
 
 def _invalidate_chat_cache() -> None:

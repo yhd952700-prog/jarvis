@@ -34,6 +34,7 @@
 // same text as a new turn through the same adapter chatStream (new
 // request id, attachments not resent). The button title says so.
 import React, { useEffect, useId, useRef, useState } from "react";
+import { loadAssist, type AssistModule } from "./assist-loader";
 import { createRoot } from "react-dom/client";
 import { createPortal } from "react-dom";
 
@@ -72,6 +73,8 @@ function ComposerView({ bridge, input, chipsEl, attachNames, sending, queued, re
   const fileRef = useRef<HTMLInputElement>(null);
   const [mention, setMention] = useState<MentionState | null>(null);
   const [mentionCur, setMentionCur] = useState(0);
+  const assistRef = useRef<AssistModule | null>(null);
+  const assistLoadingRef = useRef(false);
   const mentionRef = useRef<MentionState | null>(null);
   const mentionCurRef = useRef(0);
   const listId = "jc-mention-" + useId().replace(/[^a-zA-Z0-9]/g, "");
@@ -135,8 +138,18 @@ function ComposerView({ bridge, input, chipsEl, attachNames, sending, queued, re
       const m = /(^|\s)@([^\s@]*)$/.exec(input.value);
       if (!m) { setMentionBoth(null); return; }
       const q = m[2];
-      const hits = bridge.names()
-        .filter((n) => !q || n.indexOf(q) >= 0).slice(0, 8);
+      // fuse.js fuzzy ranking via the assist lazy chunk (sole fuzzy
+      // matcher); until it loads, plain substring keeps the picker
+      // working and the next keystroke switches to fuzzy order.
+      if (!assistRef.current && !assistLoadingRef.current) {
+        assistLoadingRef.current = true;
+        loadAssist().then((mod) => { assistRef.current = mod; })
+          .catch(() => { assistLoadingRef.current = false; });
+      }
+      const names = bridge.names();
+      const hits = assistRef.current
+        ? assistRef.current.fuzzyRank(names, q, 8)
+        : names.filter((n) => !q || n.indexOf(q) >= 0).slice(0, 8);
       if (!hits.length) { setMentionBoth(null); return; }
       const r = input.getBoundingClientRect();
       setMentionBoth({ hits, left: r.left, bottom: window.innerHeight - r.top + 6 });

@@ -14,7 +14,7 @@ import {States,DataView,EmptyState} from "../lib/ui";
    （文件上传），本地安装走 POST /v1/skills/install/local。 */
 async function postJson(path:string,body:unknown):Promise<any>{const r=await authFetch(path,{method:"POST",credentials:"include",headers:authHeaders({"Content-Type":"application/json"}),body:JSON.stringify(body)});if(!r.ok){let detail="";try{const j=await r.json();detail=j?.detail||""}catch{}throw new Error(detail||`请求未成功（${r.status}），请稍后重试`)}const t=await r.text();try{return JSON.parse(t)}catch{return t}}
 async function deleteJson(path:string):Promise<any>{const r=await authFetch(path,{method:"DELETE",credentials:"include",headers:authHeaders()});if(!r.ok){let detail="";try{const j=await r.json();detail=j?.detail||""}catch{}throw new Error(detail||`请求未成功（${r.status}），请稍后重试`)}const t=await r.text();try{return JSON.parse(t)}catch{return t}}
-const EXTRA_GET=['/v1/plugins', '/v1/mcp/servers', '/v1/models'];
+const EXTRA_GET=['/v1/plugins', '/v1/mcp/servers', '/api/v2/model-hub/models'];
 export default function CapabilityCenter(){
  const list=useApi('/v1/skills');const usage=useApi('/v1/skills/library/usage');const catalog=useApi('/v1/skills/library/catalog');const spacesApi=useApi('/v1/spaces');
  const[shareSpace,setShareSpace]=useState("");const[shareFingerprint,setShareFingerprint]=useState("");const[confirmPerms,setConfirmPerms]=useState(false);const shareFileRef=useRef<HTMLInputElement|null>(null);

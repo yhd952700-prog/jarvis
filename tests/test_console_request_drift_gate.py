@@ -538,7 +538,7 @@ WRITE_CALLS: dict[Site, str] = {
     (('auth.ts', 'POST', '/v1/auth/refresh', 'json', frozenset({'refresh_token'}))): 'exact',
     (('auth.ts', 'POST', '/v1/auth/unlock', 'json', frozenset({'secret', 'totp_code'}))): 'exact',
     (('auth.ts', 'PUT', '/v1/auth/idle-lock/settings', 'json', frozenset({'idle_timeout_seconds'}))): 'exact',
-    (('components/BotModelPicker.tsx', 'PUT', '/v1/employees/${encodeURIComponent(name)}/model', 'json', frozenset({'model_id'}))): 'exact',
+    (('components/BotModelPicker.tsx', 'PUT', '/api/v2/agents/${encodeURIComponent(bot.id)}/model-binding', 'dynamic', frozenset())): 'dynamic',
     (('components/IdleLock.tsx', 'POST', '/v1/auth/logout', 'none', frozenset())): 'empty',
     (('components/SharedThread.tsx', 'POST', '/v1/threads/${thread.thread_id}/handoff', 'json', frozenset({'to_bot'}))): 'exact',
     (('components/SharedThread.tsx', 'POST', '/v1/threads/${thread.thread_id}/message', 'json', frozenset({'bot_name', 'text'}))): 'exact',
@@ -581,6 +581,7 @@ WRITE_CALLS: dict[Site, str] = {
     (('pages/Knowledge.tsx', 'POST', '/v1/knowledge/search', 'json', frozenset({'query'}))): 'subset',
     (('pages/Memory.tsx', 'DELETE', '/v1/memory/entries/${encodeURIComponent(id)}', 'none', frozenset())): 'empty',
     (('pages/Memory.tsx', 'POST', '/v1/memory/export', 'json', frozenset({'format', 'scope'}))): 'exact',
+    (('pages/ModelManager.tsx', 'POST', '/api/v2/model-hub/discover-preview', 'json', frozenset({'adapter_type'}))): 'subset',
     (('pages/ModelManager.tsx', 'POST', '/v1/models/auto-pick', 'json', frozenset({'task_text'}))): 'subset',
     (('pages/ModelManager.tsx', 'PUT', '/v1/models/auto-pick/settings', 'json', frozenset({'enabled'}))): 'exact',
     (('pages/MyData.tsx', 'POST', '/v1/accounts/delete-my-data', 'json', frozenset({'confirm', 'dry_run'}))): 'exact',
@@ -643,6 +644,7 @@ WRITE_CALLS: dict[Site, str] = {
     (('pages/Workbench.tsx', 'POST', '/v1/workbench/bots/reorder', 'json', frozenset({'ids'}))): 'exact',
     (('pages/Workbench.tsx', 'POST', '/v1/workbench/groups', 'json', frozenset({'name'}))): 'exact',
     (('pages/Workbench.tsx', 'POST', '/v1/workbench/groups/reorder', 'json', frozenset({'ids'}))): 'exact',
+    (('pages/Workbench.tsx', 'PUT', '/api/v2/agents/${encodeURIComponent(sel.id)}/model-binding', 'dynamic', frozenset())): 'dynamic',
 }
 
 #: 通用 helper 的变量路径调用点（文件，调用名）：路径是形参，无法静态比对；

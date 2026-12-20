@@ -256,23 +256,12 @@ class MemoryWatchdog(StoppableThreadMixin):
 
     def start(self) -> None:
         """起后台采样线程（daemon；失败不抛）。"""
-        if self._thread is not None and self._thread.is_alive():
+        if not self._start_probe(
+            name="memory-watchdog",
+            failure_message="memory watchdog iteration failed",
+            log=logger,
+        ):
             return
-
-        def _loop() -> None:
-            while not self._stop.is_set():
-                try:
-                    self.check_once()
-                except Exception:  # noqa: BLE001 - 看门狗永不杀网关
-                    logger.warning(
-                        "memory watchdog iteration failed", exc_info=True
-                    )
-                self._stop.wait(self.interval_s)
-
-        self._thread = threading.Thread(
-            target=_loop, name="memory-watchdog", daemon=True
-        )
-        self._thread.start()
         logger.info(
             "Memory watchdog started (warn >%.0fMB, flush >%.0fMB, "
             "restart >%.0fMB, interval %.0fs)",

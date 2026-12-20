@@ -52,6 +52,8 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from error_types import ProviderError
 
+from src.common.json_codec import deep_merge as _merge
+
 from .chunker import chunk_text
 from .vector_store import tokenize_for_index
 
@@ -76,16 +78,6 @@ def _read_yaml(path: Path) -> Dict[str, Any]:
         return document if isinstance(document, dict) else {}
     except Exception:  # noqa: BLE001 - config must never break embedding selection
         return {}
-
-
-def _merge(base: Dict[str, Any], override: Dict[str, Any]) -> Dict[str, Any]:
-    merged = dict(base)
-    for key, value in (override or {}).items():
-        if isinstance(value, dict) and isinstance(merged.get(key), dict):
-            merged[key] = _merge(merged[key], value)
-        else:
-            merged[key] = value
-    return merged
 
 
 def local_ollama_settings() -> Tuple[str, str]:

@@ -121,29 +121,27 @@ def generate_keypair() -> KeyPair:
     return KeyPair(private_pem=priv, public_pem=pub)
 
 
-def load_rot_private_key(path: Optional[str] = None) -> Optional[bytes]:
-    """Load the RoT private key PEM. Returns None when not configured (opt-in)."""
-    path = path or os.environ.get(ROOT_TRUST_KEY_ENV)
+def _load_rot_key(path: Optional[str], env_name: str) -> Optional[bytes]:
+    """RoT 钥文件读唯一判定（backend-five24）：未配置回 None，
+    配置了却缺文件 fail-closed 抛错，绝不静默当未配置。"""
+    path = path or os.environ.get(env_name)
     if not path:
         return None
     if not os.path.exists(path):
         raise FileNotFoundError(
-            "%s points to a missing key: %s" % (ROOT_TRUST_KEY_ENV, path)
+            "%s points to a missing key: %s" % (env_name, path)
         )
     with open(path, "rb") as fh:
         return fh.read()
+
+
+def load_rot_private_key(path: Optional[str] = None) -> Optional[bytes]:
+    """Load the RoT private key PEM. Returns None when not configured (opt-in)."""
+    return _load_rot_key(path, ROOT_TRUST_KEY_ENV)
 
 
 def load_rot_public_key(path: Optional[str] = None) -> Optional[bytes]:
-    path = path or os.environ.get(ROOT_TRUST_PUBKEY_ENV)
-    if not path:
-        return None
-    if not os.path.exists(path):
-        raise FileNotFoundError(
-            "%s points to a missing key: %s" % (ROOT_TRUST_PUBKEY_ENV, path)
-        )
-    with open(path, "rb") as fh:
-        return fh.read()
+    return _load_rot_key(path, ROOT_TRUST_PUBKEY_ENV)
 
 
 @dataclass

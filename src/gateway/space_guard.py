@@ -103,12 +103,15 @@ def viewer_space_principals(viewer, owners=None):
 
 def principal_is_root(principal: str) -> bool:
     """主体是否 root/零账号本地主人（与 account_context standalone
-    同口径）；判定故障按非 root 收窄。"""
+    同口径）；判定故障按非 root 收窄。账号树已存在时树外主体
+    （无节点 legacy 身份）不是 root——admin 声称不替代活树判定
+    （backend-five24）。脚本令牌 ``human:<name>`` 形先归一。"""
     try:
-        from ..kernels.identity import get_identity_manager
+        from ..kernels.identity import get_identity_manager, normalize_principal
 
         manager = get_identity_manager()
-        node = manager.get_account(str(principal or ""))
+        node = manager.get_account(
+            normalize_principal(str(principal or "")).strip())
         return bool(node is not None and node.is_root) or (
             node is None and not manager.account_nodes())
     except Exception:  # noqa: BLE001 - fail-closed
@@ -227,6 +230,23 @@ def goal_space_member_ok(principal: str, item,
     return (all(agent_space_member_ok(principal, i) for i in ids if i)
             and all(agent_name_space_member_ok(principal, n)
                     for n in names if n))
+
+
+def artifact_goals_space_member_ok(principal: str, goals,
+                                   *, is_root: bool = False) -> bool:
+    """工作区产物 Space 成员门（单权威，导出/文件清单共用）。
+
+    产物本身无 Space 绑定列，归属经引用它的 goal 推导：任一引用
+    goal 对调用者可见（未绑员工/本人仍是成员）即放行；全部引用
+    goal 都指派 space-bound 员工且调用者非成员（被移出 owner
+    本人/祖先）即过滤。无引用 goal 的 legacy 产物沿既有 owner
+    口径，root 不限域。判定仍归 ``goal_space_member_ok``。"""
+    if is_root:
+        return True
+    rows = [g for g in (goals or ()) if isinstance(g, dict)]
+    if not rows:
+        return True
+    return any(goal_space_member_ok(principal, goal) for goal in rows)
 
 
 def viewer_visible_space_ids(viewer):
