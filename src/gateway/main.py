@@ -3674,6 +3674,10 @@ def get_app() -> FastAPI:
     from .memory_sleep_api import router as memory_sleep_router
     app.include_router(memory_sleep_router)
 
+    # 机会与风险雷达（V3-V10前五项之三）：信号登记/扫描/计数状态，
+    # 管理员面，唯一权威 src.ai.opportunity_radar，挂巡检链不造第二调度。
+    from .radar_api import router as radar_router
+    app.include_router(radar_router)
     # 情景推演+决策孪生（V3-V10下一档D）：蒙特卡洛多方案对比 +
     # 决策风格/关系图（同意门、可查可删），管理员面，唯一权威
     # src.common.scenario_sim / src.ai.decision_twin。
