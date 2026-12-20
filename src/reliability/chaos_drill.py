@@ -1,0 +1,245 @@
+"""故障自愈演练（后端建议 D-20）：杀进程 / 断网 / 磁盘满 / 数据库锁。
+
+唯一权威实现。安全边界（硬性）：
+
+* 全部场景只在 ``tempfile.TemporaryDirectory`` 隔离目录内的替身
+  （子进程、回环端口、临时文件、临时 SQLite 库）上执行；
+  绝不杀真实进程、绝不断真实网络、绝不填真实磁盘、
+  绝不锁真实数据库，真数据零触碰。
+* 磁盘满用既有 ``src.common.disk_pressure.probe_write`` 的
+  ``min_free_bytes`` 阈值注入 ENOSPC（成熟分类器
+  ``is_disk_full_error`` 裁定），报告中如实标注为阈值模拟，
+  不冒充真实填盘。
+* 恢复判定用既有成熟面：``atomic_write_text``（原子写）、
+  ``is_database_busy``（锁分类）、回环 HTTP 真请求、子进程
+  重启后读回持久计数。没有第二套账本：报告由调用方写入
+  ops 单账本（``OpsStateStore``），本模块不落盘。
+"""
+from __future__ import annotations
+
+import json
+import socket
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.request
+import uuid
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, Callable, Dict, List
+
+from src.common.atomic_write import atomic_write_text, is_database_busy
+from src.common.disk_pressure import is_disk_full_error, probe_write
+
+SCENARIO_IDS = ("process_kill", "network_outage", "disk_full", "db_lock")
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _scenario(sid: str, label: str, fn: Callable[[Path], Dict[str, Any]],
+              root: Path) -> Dict[str, Any]:
+    started = time.monotonic()
+    try:
+        evidence = fn(root / sid)
+        status = "passed"
+        detail = str(evidence.pop("detail", "恢复验证通过"))
+    except Exception as exc:  # noqa: BLE001 - 演练失败如实入报告，不抛
+        evidence = {"error": f"{type(exc).__name__}: {exc}"[:300]}
+        status = "failed"
+        detail = "演练未通过，见 evidence.error"
+    return {
+        "id": sid,
+        "label": label,
+        "status": status,
+        "detail": detail,
+        "evidence": evidence,
+        "duration_ms": round((time.monotonic() - started) * 1000),
+    }
+
+
+def _drill_process_kill(work: Path) -> Dict[str, Any]:
+    """杀替身子进程 -> 重启 -> 持久计数不丢且继续递增。"""
+    work.mkdir(parents=True)
+    state = work / "counter.json"
+    child = (
+        "import json,sys,time,pathlib;"
+        "p=pathlib.Path(sys.argv[1]);"
+        "n=json.loads(p.read_text())['count'] if p.exists() else 0;"
+        "p.write_text(json.dumps({'count':n+1}));"
+        "print('ready',flush=True);time.sleep(60)"
+    )
+
+    def spawn() -> subprocess.Popen:
+        proc = subprocess.Popen(
+            [sys.executable, "-c", child, str(state)],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        line = proc.stdout.readline() if proc.stdout else ""
+        if "ready" not in line:
+            proc.kill()
+            raise RuntimeError("替身子进程未就绪")
+        return proc
+
+    first = spawn()
+    before = json.loads(state.read_text(encoding="utf-8"))["count"]
+    first.kill()  # 只杀本演练刚拉起的替身子进程
+    first.wait(timeout=10)
+    second = spawn()
+    try:
+        after = json.loads(state.read_text(encoding="utf-8"))["count"]
+    finally:
+        second.kill()
+        second.wait(timeout=10)
+    if after != before + 1:
+        raise RuntimeError(f"重启后计数异常 before={before} after={after}")
+    return {"detail": "替身进程被杀后重启，持久计数不丢并继续递增",
+            "count_before_kill": before, "count_after_restart": after,
+            "killed_pid_was_drill_child": True}
+
+
+def _drill_network_outage(work: Path) -> Dict[str, Any]:
+    """回环端口无服务（断网替身）-> 待发队列保留 -> 服务恢复后送达。"""
+    work.mkdir(parents=True)
+    queue = work / "pending.json"
+    atomic_write_text(queue, json.dumps({"pending": ["drill-message"]}))
+    # 取一个已释放的回环端口作为“断网”替身：连接必然被拒。
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        dead_port = probe.getsockname()[1]
+    outage_error = ""
+    try:
+        urllib.request.urlopen(
+            f"http://127.0.0.1:{dead_port}/", timeout=2).read()
+    except Exception as exc:  # noqa: BLE001 - 断网期失败即预期
+        outage_error = type(exc).__name__
+    if not outage_error:
+        raise RuntimeError("断网替身端口竟然可达，演练前提不成立")
+    if json.loads(queue.read_text(encoding="utf-8"))["pending"] != ["drill-message"]:
+        raise RuntimeError("断网期间待发队列丢失")
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802 - http.server 约定名
+            body = b'{"ok":true}'
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):  # 静默
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        with urllib.request.urlopen(
+                f"http://127.0.0.1:{server.server_address[1]}/",
+                timeout=5) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+    finally:
+        server.shutdown()
+        server.server_close()
+    if payload.get("ok") is not True:
+        raise RuntimeError("恢复后回环请求未成功")
+    atomic_write_text(queue, json.dumps({"pending": []}))
+    return {"detail": "断网期请求失败且待发队列保留，恢复后请求成功并清空队列",
+            "outage_error": outage_error, "recovered": True,
+            "pending_after_recovery": 0}
+
+
+def _drill_disk_full(work: Path) -> Dict[str, Any]:
+    """阈值注入 ENOSPC -> 分类器识别 -> 原文件不损坏 -> 恢复后原子写成功。"""
+    work.mkdir(parents=True)
+    target = work / "state.txt"
+    atomic_write_text(target, "before")
+    classified = False
+    try:
+        # 阈值模拟磁盘满：不写满任何真实磁盘，只触发既有探针的 ENOSPC。
+        probe_write(work, min_free_bytes=10**18)
+    except OSError as exc:
+        classified = is_disk_full_error(exc)
+    if not classified:
+        raise RuntimeError("磁盘满模拟未被 is_disk_full_error 识别")
+    if target.read_text(encoding="utf-8") != "before":
+        raise RuntimeError("磁盘满期间原文件被损坏")
+    atomic_write_text(target, "after")
+    if target.read_text(encoding="utf-8") != "after":
+        raise RuntimeError("恢复后原子写未生效")
+    return {"detail": "磁盘满（阈值模拟）被正确分类，原文件完好，恢复后原子写成功",
+            "simulation": "probe_write min_free_bytes threshold (ENOSPC)",
+            "classified_disk_full": True, "prior_content_intact": True}
+
+
+def _drill_db_lock(work: Path) -> Dict[str, Any]:
+    """临时库独占锁 -> 写被拒且分类为 busy -> 释放后写成功、完整性 ok。"""
+    work.mkdir(parents=True)
+    db = work / "drill.db"
+    holder = sqlite3.connect(str(db), timeout=5)
+    writer = sqlite3.connect(str(db), timeout=0.2)
+    try:
+        holder.execute("CREATE TABLE t (v TEXT)")
+        holder.commit()
+        holder.execute("BEGIN EXCLUSIVE")
+        holder.execute("INSERT INTO t VALUES ('held')")
+        busy = False
+        try:
+            writer.execute("INSERT INTO t VALUES ('blocked')")
+            writer.commit()
+        except sqlite3.OperationalError as exc:
+            busy = is_database_busy(exc)
+            writer.rollback()
+        if not busy:
+            raise RuntimeError("数据库锁未被 is_database_busy 识别")
+        holder.commit()  # 释放独占锁
+        writer.execute("INSERT INTO t VALUES ('after')")
+        writer.commit()
+        rows = writer.execute("SELECT COUNT(*) FROM t").fetchone()[0]
+        integrity = writer.execute("PRAGMA integrity_check").fetchone()[0]
+    finally:
+        holder.close()
+        writer.close()
+    if rows != 2 or integrity != "ok":
+        raise RuntimeError(f"锁释放后数据异常 rows={rows} integrity={integrity}")
+    return {"detail": "临时库锁定期写被拒并分类为 busy，释放后写成功且完整性 ok",
+            "classified_busy": True, "rows_after_recovery": rows,
+            "integrity_check": integrity}
+
+
+_DRILLS: List[tuple] = [
+    ("process_kill", "杀进程恢复", _drill_process_kill),
+    ("network_outage", "断网恢复", _drill_network_outage),
+    ("disk_full", "磁盘满恢复", _drill_disk_full),
+    ("db_lock", "数据库锁恢复", _drill_db_lock),
+]
+
+
+def run_chaos_drill() -> Dict[str, Any]:
+    """跑四项隔离演练并返回报告（不落盘；落盘走 ops 单账本）。"""
+    started_at = _now()
+    with tempfile.TemporaryDirectory(prefix="jarvis-chaos-drill-") as tmp:
+        root = Path(tmp)
+        scenarios = [_scenario(sid, label, fn, root)
+                     for sid, label, fn in _DRILLS]
+    passed = sum(1 for s in scenarios if s["status"] == "passed")
+    return {
+        "schema": "jarvis.chaos-drill/v1",
+        "drill_id": uuid.uuid4().hex[:16],
+        "started_at": started_at,
+        "finished_at": _now(),
+        "isolated": True,
+        "real_data_touched": False,
+        "isolation": "temporary directory stand-ins only",
+        "scenarios": scenarios,
+        "counts": {"total": len(scenarios), "passed": passed,
+                   "failed": len(scenarios) - passed},
+        "tier": "ready" if passed == len(scenarios) else "degraded",
+    }
+
+
+__all__ = ["SCENARIO_IDS", "run_chaos_drill"]

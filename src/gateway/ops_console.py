@@ -255,6 +255,27 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
         _guard(viewer)
         return ops.bot_ranking()
 
+    # Backend-D five-item status: the settings ops surface reads this
+    # single channel (document/voice/retention/cost/chaos), honest tiers.
+    @router.get("/backend-d-status")
+    def get_backend_d_status(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _guard(viewer)
+        return ops.backend_d_status(store=_get_store())
+
+    # Chaos drill: isolated temp-dir stand-ins only, never real data.
+    @router.post("/chaos-drill")
+    def post_chaos_drill(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _guard(viewer)
+        return ops.run_and_record_chaos_drill(
+            store=_get_store(), actor=_actor(viewer))
+
+    @router.get("/chaos-drill/last")
+    def get_chaos_drill_last(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _guard(viewer)
+        report = _get_store().last_chaos_drill()
+        return {"report": report,
+                "count": _get_store().chaos_drill_count()}
+
     return router
 
 

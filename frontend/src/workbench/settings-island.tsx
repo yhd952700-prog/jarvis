@@ -82,6 +82,11 @@ export interface SettingsSnapshot {
     audit: string; auditState: string; auditTag: string;
     auditRows: { id: string; action: string; category: string; at: string }[];
     auditLines: AuditLineSnap[];
+    backendD: {
+      loaded: boolean; error: string;
+      items: { id: string; label: string; tier: string;
+        count: number | null; countLabel: string; detail: string }[];
+    } | null;
   } | null;
   legacy: {
     live: boolean; loaded: boolean; loading: boolean; total: number;
@@ -398,6 +403,33 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
       )}
       {auditLogOpen && <AuditLogPanel rows={o.auditLines || []} />}
       <Line t="诊断包" d="导出日志与版本信息，自动剔除密钥">{btn("diag", "导出诊断包")}</Line>
+      {/* 后端 D 五项：只渲染单通道快照（GET /v1/ops/backend-d-status），
+          未加载/读取失败如实分档，不写死假状态。 */}
+      {!o.backendD || !o.backendD.loaded
+        ? <Line t="后端能力" d={o.backendD?.error
+            ? "五项状态读取失败：" + o.backendD.error
+            : "正在读取文档生成 / 语音 / 数据留存与删除 / 成本异常 / 故障自愈演练状态…"}
+            state={o.backendD?.error ? "error" : "loading"}>
+            <Tag t={o.backendD?.error ? "读取失败" : "读取中"} /></Line>
+        : o.backendD.items.map((it) => {
+            const tierTag: Record<string, string> = {
+              ready: "就绪", degraded: "需关注", unavailable: "未就绪",
+              not_configured: "未配置", not_run: "未运行", error: "读取失败",
+            };
+            const tierState = it.tier === "ready" ? "ok"
+              : it.tier === "error" ? "error" : "warning";
+            const countText = it.count === null
+              ? "计数读不到" : it.count + it.countLabel;
+            return (
+              <Line key={it.id} t={it.label}
+                d={countText + " · " + it.detail} state={tierState}>
+                <Tag t={tierTag[it.tier] || it.tier} />
+                {it.id === "chaos_drill" && btn("chaos-drill",
+                  o.busy === "chaos-drill" ? "演练中…" : "运行隔离演练",
+                  "", o.busy === "chaos-drill")}
+              </Line>
+            );
+          })}
       {o.err && <Line t="提示" d={o.err} />}
     </>
   );
