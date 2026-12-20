@@ -191,6 +191,16 @@ Section "Jarvis 程序文件" SecMain
   !insertmacro JarvisGuardInstDir "不能把 Jarvis 装到这个目录：$INSTDIR$\r$\n它可能是数据目录（D:\JarvisData）、盘根、系统目录或用户目录根。$\r$\n请选一个专用目录（默认 D:\Jarvis）；数据目录仍为 D:\JarvisData，不会被删除。"
   SetOutPath "$INSTDIR"
   !insertmacro JarvisStopRunning "安装已中止：正在运行的贾维斯未能停干净（src.desktop stop 返回 $0），继续覆盖会撞锁半装。$\r$\n未改动任何文件；请先退出托盘图标里的贾维斯，再重新运行安装包。"
+  ; 覆盖清根集与 ISS [InstallDelete] / Install-Jarvis.ps1 同集（第二十四批 C）：
+  ; 只清双引擎三根时，旧 console\assets 哈希件、ui2-workbench 旧件与
+  ; config 旧配置（production.yaml 等）会残留与新版混跑。程序目录无用户数据。
+  RMDir /r "$INSTDIR\console\assets"
+  RMDir /r "$INSTDIR\ui2-workbench"
+  RMDir /r "$INSTDIR\config\production"
+  RMDir /r "$INSTDIR\config\external_anchor"
+  Delete "$INSTDIR\config\production.yaml"
+  Delete "$INSTDIR\config\docker.env"
+  Delete "$INSTDIR\config\*.lock"
   RMDir /r "$INSTDIR\sidecar"
   RMDir /r "$INSTDIR\go-engine"
   RMDir /r "$INSTDIR\runtime-node"
@@ -288,9 +298,43 @@ Section "Uninstall"
   uninstall_guard_ok:
   SetOutPath "$INSTDIR"
   !insertmacro JarvisStopRunning "卸载已中止：正在运行的贾维斯未能停干净（src.desktop stop 返回 $0），继续删树会留下被锁残骸。$\r$\n未删除任何文件；请先退出托盘图标里的贾维斯，再重新运行卸载。"
+  ; 停服后关自启、移除自有测试证书（第二十四批 C，同 ISS [UninstallRun]
+  ; 顺序 stop → autostart disable → cert remove）：不关自启，卸载后登录
+  ; 自启仍指向已删的 runtime\pythonw.exe；证书只删工具自己装入的
+  ; （所有权记录判定，无记录不动）。两者失败不阻断卸载（同 ISS
+  ; UninstallRun 忽略退出码），但日志显性记录，不静默。
+  ${If} ${FileExists} "$INSTDIR\runtime\python.exe"
+    nsExec::ExecToLog '"$INSTDIR\runtime\python.exe" -m src.desktop autostart disable --root "$INSTDIR"'
+    Pop $0
+    ${If} $0 != 0
+      DetailPrint "警告：关闭自启失败（src.desktop autostart disable 返回 $0），卸载继续；如登录仍自启贾维斯，请在任务管理器启动项里禁用。"
+    ${EndIf}
+  ${EndIf}
+  ${If} ${FileExists} "$INSTDIR\signing\trust-jarvis-signing.ps1"
+    nsExec::ExecToLog 'powershell -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\signing\trust-jarvis-signing.ps1" -Action Remove -Yes'
+    Pop $0
+    ${If} $0 != 0
+      DetailPrint "警告：移除自有测试证书失败（trust-jarvis-signing.ps1 返回 $0），卸载继续。"
+    ${EndIf}
+  ${EndIf}
   SetOutPath "$TEMP"
   Delete "$DESKTOP\Jarvis.lnk"
   Delete "$SMPROGRAMS\Jarvis.lnk"
+  ; ISS 面开始菜单组已知快捷方式逐个删（跨安装面升级后卸载不留孤儿；
+  ; 不整组递归删，用户自加件保留，组目录空了才删）。
+  Delete "$SMPROGRAMS\Jarvis\Jarvis.lnk"
+  Delete "$SMPROGRAMS\Jarvis\使用说明.lnk"
+  Delete "$SMPROGRAMS\Jarvis\许可证与合规材料（离线）.lnk"
+  Delete "$SMPROGRAMS\Jarvis\收集诊断信息（离线）.lnk"
+  Delete "$SMPROGRAMS\Jarvis\测试证书工具（安装信任）.lnk"
+  Delete "$SMPROGRAMS\Jarvis\测试证书工具（移除信任）.lnk"
+  Delete "$SMPROGRAMS\Jarvis\卸载 Jarvis.lnk"
+  RMDir "$SMPROGRAMS\Jarvis"
+  ; ISS 面写入的 HKCU 升级环境值随卸载删除（同 ISS uninsdeletevalue）；
+  ; 只删这三个自有值名，不动用户其它环境变量。
+  DeleteRegValue HKCU "Environment" "JARVIS_UPGRADE_BACKUP_ROOT"
+  DeleteRegValue HKCU "Environment" "JARVIS_UPGRADE_PUBLIC_KEY"
+  DeleteRegValue HKCU "Environment" "JARVIS_UPGRADE_MANIFEST_URL"
   DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis"
   DeleteRegKey HKLM "Software\LIUHAO GLOBAL\Jarvis"
   RMDir /r "$INSTDIR"

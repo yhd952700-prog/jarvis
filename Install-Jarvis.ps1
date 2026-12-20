@@ -39,6 +39,34 @@ function Test-WritableDir([string]$Path) {
   } catch { return $false }
 }
 
+# 目录护栏（第二十四批 C，与 NSI JarvisGuardInstDir / ISS PrepareToInstall
+# 同口径）：显式 -InstallDir/-DataDir 不得绕过。程序目录绝不能是盘根、
+# 数据目录树（D:\JarvisData）、系统树，或程序文件/用户目录根（卸载与
+# 覆盖清根是递归删，装进这些目录等于删整树）；数据与程序互为子目录
+# 同样拒绝（卸载/清根会连带数据）。拒绝发生在停服/清根/复制之前，零改动。
+function Test-SameOrChildDir([string]$Child, [string]$Parent) {
+  $c = [System.IO.Path]::GetFullPath($Child).TrimEnd("\")
+  $par = [System.IO.Path]::GetFullPath($Parent).TrimEnd("\")
+  return ($c -ieq $par) -or $c.StartsWith($par + "\", [System.StringComparison]::OrdinalIgnoreCase)
+}
+
+function Assert-SafeInstallDir([string]$Path) {
+  $full = [System.IO.Path]::GetFullPath($Path).TrimEnd("\")
+  $reject = "不能把 Jarvis 装到这个目录：$Path。它可能是数据目录（D:\JarvisData）、盘根、系统目录或用户目录根，卸载/覆盖时会递归删除整个目录。请选一个专用目录（默认 D:\Jarvis）；数据目录仍为 D:\JarvisData，不会被删除。"
+  if ($full.Length -le 3 -or $full -notmatch '^[A-Za-z]:\\') { throw $reject }
+  foreach ($tree in @("D:\JarvisData", $env:SystemRoot, (Join-Path $env:SystemRoot "System32"))) {
+    if ($tree -and (Test-SameOrChildDir $full $tree)) { throw $reject }
+  }
+  $exactRoots = @(
+    $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
+    (Join-Path $env:USERPROFILE "Documents"), (Join-Path $env:USERPROFILE "Desktop"),
+    $env:LOCALAPPDATA, $env:APPDATA, $env:TEMP
+  )
+  foreach ($root in $exactRoots) {
+    if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
+  }
+}
+
 Write-Host ""
 Write-Host "Jarvis $Version 安装器" -ForegroundColor Cyan
 Write-Host "来源目录：$SourceDir"
@@ -61,7 +89,9 @@ if (-not $DataDir) {
   } elseif (Test-WritableDir "D:\") { $DataDir = $dData }
   else { $DataDir = Join-Path $env:LOCALAPPDATA "Jarvis\data" }
 }
-if ($InstallDir.TrimEnd("\") -eq $DataDir.TrimEnd("\")) { throw "程序目录与数据目录不能相同：$InstallDir" }
+Assert-SafeInstallDir $InstallDir
+if (Test-SameOrChildDir $DataDir $InstallDir) { throw "数据目录不能放在程序目录里：$DataDir（程序目录 $InstallDir）。卸载或升级程序目录时会连带影响数据；请用 -DataDir 指定程序目录以外的位置（默认 D:\JarvisData）。" }
+if (Test-SameOrChildDir $InstallDir $DataDir) { throw "程序目录不能放在数据目录里：$InstallDir（数据目录 $DataDir）。请选一个专用程序目录（默认 D:\Jarvis）。" }
 Write-Host "程序目录：$InstallDir"
 Write-Host "数据目录：$DataDir"
 
@@ -171,22 +201,31 @@ if ($SkipCopy) {
   })
   Write-Host "正在复制程序文件…（共 $($copyItems.Count) 项）"
   New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
-  # DUAL-ENGINE-CLEAR-BEGIN（第二十一批 C，同 ISS [InstallDelete]/NSI 清根）
+  # OVERLAY-CLEAR-BEGIN（第二十四批 C，清根集与 ISS [InstallDelete]/NSI 同集）
   # 覆盖复制只写新清单里的文件：新版已删除的旧 TS 核心/旧 Go 二进制/
-  # runtime-node 多余件不清就会残留与新版混跑，组装门精确集破功。
-  # 只在复制面清（SkipCopy 时文件已由 NSIS 解压并清过根）；来源目录
-  # 与程序目录相同时绝不清（那会删掉正要复制的来源本身）。
-  $sourceFull = [System.IO.Path]::GetFullPath($SourceDir).TrimEnd("\")
-  $installFull = [System.IO.Path]::GetFullPath($InstallDir).TrimEnd("\")
-  if ($sourceFull -ine $installFull) {
-    foreach ($dualRoot in @("sidecar", "go-engine", "runtime-node")) {
-      $dualPath = Join-Path $InstallDir $dualRoot
-      if (Test-Path -LiteralPath $dualPath) {
-        Remove-Item -LiteralPath $dualPath -Recurse -Force
+  # runtime-node 多余件、旧 console\assets 哈希件、ui2-workbench 旧件与
+  # config 旧配置不清就会残留与新版混跑，组装门精确集破功。
+  # 只在复制面清（SkipCopy 时文件已由 NSIS 解压并清过根）；来源与程序
+  # 目录互为子目录时绝不清（那会删掉正要复制的来源本身）。
+  if (-not (Test-SameOrChildDir $SourceDir $InstallDir) -and
+      -not (Test-SameOrChildDir $InstallDir $SourceDir)) {
+    foreach ($clearDir in @(
+      "console\assets", "ui2-workbench", "config\production",
+      "config\external_anchor", "sidecar", "go-engine", "runtime-node"
+    )) {
+      $clearPath = Join-Path $InstallDir $clearDir
+      if (Test-Path -LiteralPath $clearPath) {
+        Remove-Item -LiteralPath $clearPath -Recurse -Force
       }
     }
+    foreach ($clearFile in @(
+      "config\production.yaml", "config\docker.env", "config\*.lock"
+    )) {
+      Get-ChildItem -Path (Join-Path $InstallDir $clearFile) -Force -ErrorAction SilentlyContinue |
+        Remove-Item -Force
+    }
   }
-  # DUAL-ENGINE-CLEAR-END
+  # OVERLAY-CLEAR-END
   $copied = 0
   foreach ($item in $copyItems) {
     Copy-Item -LiteralPath $item.FullName -Destination $InstallDir -Recurse -Force
@@ -241,6 +280,21 @@ if ($mismatchedFiles.Count -gt 0) {
   throw "安装后文件哈希不符（共 $($mismatchedFiles.Count) 个）：$($details -join '；')。文件可能损坏、错版或被旧文件顶替；请检查杀毒软件隔离区是否隔离过这些文件，恢复后用同一个安装包重新安装。"
 }
 Write-Host "文件核对通过：$($RequiredFiles.Count) 项齐全，哈希逐项比对通过。"
+
+# 覆盖残留清理（第二十四批 C，同 ISS [Run]）：按新包 prune-manifest.json
+# 删已剪枝旧件 + config 旧配置。zip 复制面与 NSI -SkipCopy 收尾面共用
+# 本段，两面都清；静态清根集已在复制/解压前清过，这里失败不阻断安装
+# （同 ISS 忽略退出码），但显性警告不静默，可重跑脚本补清。
+$purgeScript = Join-Path $InstallDir "scripts\purge_upgrade_residue.py"
+$purgePython = Join-Path $InstallDir "runtime\python.exe"
+if ((Test-Path -LiteralPath $purgeScript) -and (Test-Path -LiteralPath $purgePython)) {
+  & $purgePython $purgeScript --root $InstallDir | Out-Null
+  if ($LASTEXITCODE -ne 0) {
+    Write-Host "警告：覆盖残留清理未完全成功（purge_upgrade_residue.py 返回 $LASTEXITCODE），安装继续；可重跑该脚本补清。" -ForegroundColor Yellow
+  }
+} else {
+  Write-Host "警告：覆盖残留清理未完全成功（缺 scripts\purge_upgrade_residue.py 或 runtime\python.exe），安装继续。" -ForegroundColor Yellow
+}
 
 # 5. 写 data-dir.txt（UTF-8 带 BOM，供启动器读取）与安装回执
 [System.IO.File]::WriteAllText((Join-Path $InstallDir "data-dir.txt"), $DataDir, (New-Object System.Text.UTF8Encoding($true)))
