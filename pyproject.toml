@@ -318,7 +318,12 @@ dependencies = [
     #   langchain-core 是本仓**直接 import** 的那个包（langchain 元包与
     #   langchain-community 零 import 已删，见上）。
     "langchain-core>=0.3.0",
-    # psutil：src/observability/metrics.py（主机指标采集）。
+    # psutil：主机/进程指标采样唯一权威（2026-12-19 全球扩展第二十批
+    # 分片 B 扩面：src/common/system_metrics.py 单出口删五处手写回退
+    # resource_steward/system_health/memory_watchdog/metrics/
+    # health_commands 的 loadavg//proc/getrusage/sysconf/os.times 解析；
+    # BSD-3-Clause，锁 requirements.txt psutil==7.2.2 在册，声明已在位
+    # 无需锁再生）。
     "psutil>=5.9.0",
     # pydantic-monty-client（import pydantic_monty）：
     #   src/plugins/sandbox/backends/monty_backend.py —— 受限执行后端。

@@ -754,9 +754,10 @@ def generate_metrics() -> bytes:
 # below are the HONEST emitters: every value is measured from the real process
 # / OS / audit store. No value is invented or hard-coded to "look healthy".
 #
-# ``psutil`` is used when importable (it is the cleanest cross-platform source
-# for RSS and CPU); when it is absent we fall back to dependency-free
-# platform calls. psutil is never added to requirements.
+# psutil is the sole authority for RSS/CPU sampling via
+# src/common/system_metrics (global-expansion batch 20 shard B deleted the
+# handwritten platform fallbacks, which reported
+# peak RSS as current and process CPU as host CPU).
 
 
 def _percentile(values: list, quantile: float) -> float:
@@ -776,35 +777,6 @@ def _percentile(values: list, quantile: float) -> float:
     idx = int(round(quantile * (len(ordered) - 1)))
     idx = max(0, min(len(ordered) - 1, idx))
     return float(ordered[idx])
-
-
-def _system_memory_total_bytes() -> float:
-    """Best-effort total system RAM in bytes, dependency-free.
-
-    Tries sysconf (POSIX) first; callers may also short-circuit via psutil.
-    Returns 0.0 if it cannot be determined (caller then reports best-effort).
-    """
-    try:
-        import os
-
-        page_size = os.sysconf("SC_PAGE_SIZE")  # type: ignore[attr-defined]
-        phys_pages = os.sysconf("SC_PHYS_PAGES")  # type: ignore[attr-defined]
-        if page_size and phys_pages:
-            return float(page_size * phys_pages)
-    except (ValueError, OSError, AttributeError):
-        pass
-    # Windows / fallback: parse /proc/meminfo if present.
-    try:
-        with open("/proc/meminfo", "r", encoding="utf-8") as fh:
-            for line in fh:
-                if line.startswith("MemTotal:"):
-                    # e.g. "MemTotal:       16384256 kB"
-                    parts = line.split()
-                    if len(parts) >= 2:
-                        return float(parts[1]) * 1024.0
-    except (OSError, ValueError):
-        pass
-    return 0.0
 
 
 class MetricCollector:
@@ -879,57 +851,32 @@ class MetricCollector:
     # -- measurement helpers (each wrapped so one bad source can't sink all) -
 
     def _memory_usage_percent(self) -> float:
-        """Process RSS / system RAM * 100. Real, never faked."""
-        try:
-            import psutil  # type: ignore
+        """Process RSS / system RAM * 100. Real, never faked.
 
-            rss = psutil.Process().memory_info().rss
-            total = psutil.virtual_memory().total
-            if total > 0:
-                return float(rss) / float(total) * 100.0
-        except Exception:
-            pass
-        # Dependency-free fallback (POSIX). On platforms without psutil and
-        # without sysconf, return 0.0 honestly (source genuinely unavailable)
-        # rather than inventing a number.
+        psutil sole authority (common.system_metrics); unavailable -> 0.0
+        honestly rather than inventing a number.
+        """
         try:
-            import resource  # type: ignore
+            from ..common.system_metrics import process_memory_percent
 
-            rss_kb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss  # type: ignore
-            total = _system_memory_total_bytes()
-            if total > 0 and rss_kb > 0:
-                # ru_maxrss is KB on Linux/Unix.
-                return float(rss_kb) * 1024.0 / total * 100.0
+            return process_memory_percent()
         except Exception:
-            pass
-        return 0.0
+            return 0.0
 
     def _cpu_usage_percent(self) -> float:
-        """Process/Host CPU usage percent. Real, never faked."""
-        try:
-            import psutil  # type: ignore
+        """Host CPU usage percent. Real, never faked.
 
-            # interval=None => % since the previous call; the 15s loop makes
-            # this a meaningful rolling average while staying non-blocking for
-            # the synchronous /v1/observability/metrics endpoint.
-            return float(psutil.cpu_percent())
-        except Exception:
-            pass
-        # Dependency-free fallback: sample os.times() twice ~0.1s apart.
+        interval=None => % since the previous call; the 15s loop makes
+        this a meaningful rolling average while staying non-blocking for
+        the synchronous /v1/observability/metrics endpoint. psutil sole
+        authority (common.system_metrics); unavailable -> 0.0.
+        """
         try:
-            import os
+            from ..common.system_metrics import cpu_percent
 
-            t0 = os.times()  # type: ignore[attr-defined]
-            time.sleep(0.1)
-            t1 = os.times()  # type: ignore[attr-defined]
-            utime = t1.user - t0.user
-            stime = t1.system - t0.system
-            wall = (t1.elapsed - t0.elapsed) if hasattr(t1, "elapsed") else 0.1
-            if wall > 0:
-                return (utime + stime) / wall * 100.0
+            return cpu_percent()
         except Exception:
-            pass
-        return 0.0
+            return 0.0
 
     def _error_rate_percent(self) -> float:
         with self._lock:

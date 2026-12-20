@@ -123,7 +123,7 @@ def classify(path: str, method: str = "GET") -> str:
 
 
 def default_rss_fn() -> int:
-    """默认 RSS 读数：内存看门狗的同一路读数（/proc/self/status）。"""
+    """默认 RSS 读数：内存看门狗的同一路读数（psutil 唯一权威）。"""
     try:
         from .memory_watchdog import read_rss_bytes
 

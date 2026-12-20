@@ -81,8 +81,9 @@ def test_sampling_failure_falls_back_to_normal(monkeypatch):
     assert "unavailable" in info["reason"]
 
 
-def test_stdlib_sampler_returns_plausible_values():
-    cpu, mem = steward._sample_stdlib()
+def test_sampler_returns_plausible_values():
+    cpu, mem, source = steward._sample_system()
+    assert source == "psutil"
     assert 0.0 <= cpu <= 100.0
     assert 0.0 <= mem <= 100.0
 

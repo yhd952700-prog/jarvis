@@ -526,8 +526,10 @@ components:
     used: "yes"
     risk: low
     action: >-
-      主机指标采集（src/observability/metrics.py）与受控自改测试进程树的
-      RSS/CPU 监控（src/selfmod/sandbox.py）。BSD-3-Clause，无 copyleft 传染。
+      主机/进程指标采样唯一权威（src/common/system_metrics.py 单出口，
+      全球扩展第二十批分片B 删五处手写 loadavg//proc/getrusage/sysconf/
+      os.times 回退）与受控自改测试进程树的 RSS/CPU 监控
+      （src/selfmod/sandbox.py）。BSD-3-Clause，无 copyleft 传染。
   - name: httpx
     import_name: httpx
     license: BSD-3-Clause

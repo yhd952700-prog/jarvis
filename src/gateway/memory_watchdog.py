@@ -16,7 +16,9 @@
 重启动作每进程只做一次。瞬时峰值（单次采样超阈值）只 flush 不重启。
 
 可注入 ``rss_fn`` / ``on_flush`` / ``on_restart`` 做单元测试；生产
-默认读 ``/proc/self/status`` 的 VmRSS（Linux）。
+默认 RSS 走 psutil 唯一权威（common.system_metrics 单出口，跨平台；
+全球扩展第二十批分片B 删手写回退——旧面 Windows 无回退模块时
+ImportError 逃逸、macOS 峰值单位误乘）。
 """
 from __future__ import annotations
 
@@ -58,19 +60,10 @@ RESTART_CONFIRM_SAMPLES = 2
 def read_rss_bytes() -> int:
     """当前进程 RSS（字节）；读不到返回 0（不猜数字）。"""
     try:
-        with open("/proc/self/status", encoding="utf-8") as handle:
-            for line in handle:
-                if line.startswith("VmRSS:"):
-                    parts = line.split()
-                    return int(parts[1]) * 1024
-    except (OSError, ValueError, IndexError):
-        pass
-    try:
-        import resource
+        from ..common.system_metrics import process_rss_bytes
 
-        # 非 Linux 回落：ru_maxrss 是峰值不是现值，仅作近似。
-        return int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss) * 1024
-    except (ValueError, OSError):
+        return process_rss_bytes()
+    except Exception:  # noqa: BLE001 - 读不到就不触发阈值动作
         return 0
 
 

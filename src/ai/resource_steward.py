@@ -14,9 +14,8 @@
   * ``pressure()`` 永不抛异常：采样失败保守返回 normal 并在 reason
     注明采样不可用——资源管家坏了不能把调用方一起带走，但也不能
     编造数字（cpu/mem 返回 None 表示未知）。
-  * 采样优先 psutil（与 src/observability/metrics.py 同口径，跨平台
-    以 psutil 为准），无 psutil 时标准库回退（Linux /proc + loadavg）。
-    本机只验到 Linux 路径；Windows 口径以 psutil 为准，未在真机验。
+  * 采样唯一权威 psutil（src/common/system_metrics 单出口，全球扩展
+    第二十批分片B 删 loadavg//proc 手写回退）；测不到报未知不编数。
   * 单次调用开销小：采样结果缓存 CACHE_TTL_SEC 秒。
 
 机主活跃判定（近似，不是精确感知，如实标注）：
@@ -122,57 +121,16 @@ def _owner_active(now: Optional[float] = None) -> bool:
     return False
 
 
-def _sample_psutil() -> Tuple[float, float]:
-    """psutil 采样：(cpu_pct, mem_pct)。失败抛异常由上层回退。"""
-    import psutil  # type: ignore
-
-    cpu = float(psutil.cpu_percent(interval=0.1))
-    mem = float(psutil.virtual_memory().percent)
-    return cpu, mem
-
-
-def _sample_stdlib() -> Tuple[float, float]:
-    """标准库回退采样（Linux）：loadavg 近似 CPU，/proc/meminfo 算内存。
-
-    CPU 口径：1 分钟 loadavg / 逻辑核数 * 100，封顶 100——这是队列
-    压力的近似，不是瞬时占用率，与 psutil 口径不完全等价。
-    内存：(MemTotal - MemAvailable) / MemTotal。
-    """
-    cpu_pct: Optional[float] = None
-    try:
-        load1, _l5, _l15 = os.getloadavg()
-        cores = os.cpu_count() or 1
-        cpu_pct = min(100.0, float(load1) / float(cores) * 100.0)
-    except (OSError, AttributeError):
-        pass
-    mem_pct: Optional[float] = None
-    try:
-        total = available = None
-        with open("/proc/meminfo", "r", encoding="utf-8") as fh:
-            for line in fh:
-                if line.startswith("MemTotal:"):
-                    total = float(line.split()[1])
-                elif line.startswith("MemAvailable:"):
-                    available = float(line.split()[1])
-                if total is not None and available is not None:
-                    break
-        if total and available is not None:
-            mem_pct = (total - available) / total * 100.0
-    except (OSError, ValueError, IndexError):
-        pass
-    if cpu_pct is None and mem_pct is None:
-        raise RuntimeError("stdlib sampling unavailable")
-    return (cpu_pct or 0.0), (mem_pct or 0.0)
-
-
 def _sample_system() -> Tuple[float, float, str]:
-    """采样入口（测试可 monkeypatch 本函数）。返回 (cpu, mem, source)。"""
-    try:
-        cpu, mem = _sample_psutil()
-        return cpu, mem, "psutil"
-    except Exception:
-        cpu, mem = _sample_stdlib()
-        return cpu, mem, "stdlib"
+    """采样入口（测试可 monkeypatch 本函数）。返回 (cpu, mem, source)。
+
+    psutil 唯一权威（common.system_metrics 单出口）；失败上抛由
+    pressure() 报未知，绝不回落手写近似编数。
+    """
+    from ..common.system_metrics import cpu_memory_percent
+
+    cpu, mem = cpu_memory_percent(interval=0.1)
+    return cpu, mem, "psutil"
 
 
 def _raw_level(cpu_pct: float, mem_pct: float, owner_active: bool) -> str:
@@ -227,7 +185,7 @@ def pressure() -> dict:
             "cpu_pct": None,
             "mem_pct": None,
             "owner_active": owner,
-            "reason": "sampling unavailable (psutil and stdlib fallback both failed); conservatively normal",
+            "reason": "sampling unavailable (psutil); conservatively normal",
         }
         with _lock:
             _cache = result

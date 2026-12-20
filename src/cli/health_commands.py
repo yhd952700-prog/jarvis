@@ -18,11 +18,6 @@ from datetime import datetime, timedelta
 from enum import Enum
 from typing import Any, Dict, List, Optional
 
-try:  # psutil is a declared dependency (requirements.txt / pyproject.toml).
-    import psutil as _psutil
-except ImportError:  # pragma: no cover - degraded environment
-    _psutil = None
-
 # Components below have no live probe wired in this module, so their
 # status must NOT be reported as healthy. They are "unknown" until a
 # real probe is wired for each of them.
@@ -38,24 +33,16 @@ _DISK_DEGRADED_USAGE = 0.90
 
 
 def _probe_process() -> ComponentHealth:
-    """Probe the current process (real measurement, psutil or stdlib)."""
+    """Probe the current process (real RSS via psutil sole authority)."""
     started = time.monotonic()
     try:
-        if _psutil is not None:
-            rss_mb = _psutil.Process().memory_info().rss / (1024 * 1024)
-            return ComponentHealth(
-                name="process",
-                status=HealthStatus.HEALTHY,
-                message=f"Process running (RSS {rss_mb:.1f} MB)",
-                response_time_ms=round((time.monotonic() - started) * 1000, 2),
-            )
-        import resource
+        from ..common.system_metrics import process_rss_bytes
 
-        rss_kb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        rss_mb = process_rss_bytes() / (1024 * 1024)
         return ComponentHealth(
             name="process",
             status=HealthStatus.HEALTHY,
-            message=f"Process running (peak RSS {rss_kb / 1024:.1f} MB, psutil unavailable)",
+            message=f"Process running (RSS {rss_mb:.1f} MB)",
             response_time_ms=round((time.monotonic() - started) * 1000, 2),
         )
     except Exception as exc:  # noqa: BLE001 - probe must never raise
@@ -123,7 +110,7 @@ class HealthChecker:
     """Health checker for CLI operations.
 
     Only the process itself and the local disk are really probed here
-    (psutil / shutil). The other components have no live check wired in
+    (system_metrics / shutil). The other components have no live check wired in
     this module and are reported as UNKNOWN, never as healthy.
     In production this would integrate with the real health check system
     in src.health.health_check.
