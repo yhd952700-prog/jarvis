@@ -108,7 +108,10 @@ def test_pptx_rejects_oversize():
 
 
 def test_single_authority_no_handwritten_formats():
-    """生成面单出口：src 内只有 documents/generate.py import 三库。"""
+    """生成面单出口：生成只在 documents/generate.py、字幕只在
+    voice/subtitles.py；knowledge/extractors.py 是解析面单出口
+    （全球新缺口线，load_workbook/Presentation 只读提取），
+    与生成面分工不双写。"""
     import pathlib
     import re
 
@@ -120,6 +123,7 @@ def test_single_authority_no_handwritten_formats():
     allowed = {
         root / "documents" / "generate.py",
         root / "voice" / "subtitles.py",
+        root / "knowledge" / "extractors.py",
     }
     for path in root.rglob("*.py"):
         if path in allowed:
