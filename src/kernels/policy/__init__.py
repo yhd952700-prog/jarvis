@@ -31,6 +31,7 @@ from src.kernels._crosscutting import kernel_action
 from dataclasses import dataclass, field
 from datetime import datetime
 from src._time import utc_now
+from src.common.dot_path import MISSING, resolve_dot_path
 from enum import Enum
 from typing import Any, Dict, List, Optional
 import threading
@@ -390,19 +391,20 @@ class PolicyCondition:
         return missing
 
     def _get_nested(self, obj: Dict[str, Any], path: str) -> Any:
-        """Get nested attribute using dot notation."""
-        keys = path.split('.')
-        current = obj
-        for key in keys:
-            if isinstance(current, dict):
-                current = current.get(key)
-            elif hasattr(current, key):
-                current = getattr(current, key)
-            else:
-                return None
-            if current is None:
-                return None
-        return current
+        """Get nested value using dot notation (dict-only).
+
+        Traversal is owned by the jsonpointer sole authority via
+        ``src.common.dot_path.resolve_dot_path`` (global-expansion
+        batch 15 shard B; the previous hand-written loop was the
+        fourth ``split(".")`` traversal in src). Its non-dict branch
+        resolved object attributes, so ``a.__class__`` / ``a.upper``
+        matched EXISTS against scalar context values -- attribute
+        leakage in a policy decision point. Contexts are plain dicts,
+        so non-dict values now fail closed as missing. Present
+        ``None`` and missing both read as ``None``, as before.
+        """
+        value = resolve_dot_path(obj, path)
+        return None if value is MISSING else value
 
 
 @dataclass

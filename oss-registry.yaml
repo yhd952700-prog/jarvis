@@ -1474,6 +1474,9 @@ components:
     action: >-
       唯一点号路径取值遍历权威（2026-12-19 全球扩展第十四批分片 B 真替换三处手写
       split(".") 遍历 pipelines FileSource/APISource + workflow resolve_field，
+      第十五批分片 B 再收第四处 kernels/policy PolicyCondition._get_nested
+      （旧非 dict 分支对象属性解析致 a.__class__/a.upper 命中 EXISTS，现
+      dict-only fail-closed），
       单出口 src/common/dot_path.py 逐段委托 resolve_pointer；BSD-3-Clause
       dist-info License-Expression 实测，随包锁 jsonpointer==3.12（订正旧
       action 随包版本 3.1.1 误记），pyproject 已补直接声明、锁再生只差直接
